@@ -1588,20 +1588,27 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
             let better = |&(alt, bound): &(f64, f64)| {
                 !y.is_finite() || (y - alt).abs() > 2.0 * bound * alt.abs()
             };
-            // Unlike in xsf, for x > 1 and `a` or `b` near (not at) a negative integer, that with
-            // it rounded to the integer, as the series then doesn't terminate, and diverges
-            let round = |t: f64| {
-                if x > 1.0 && t < -0.5 && near_neg_int(t) {
-                    t.round()
-                } else {
-                    t
-                }
-            };
-            let [ra, rb] = [a, b].map(round);
-            let poly = hyp2f1_poly_dd(a, b, c, x).or_else(|| hyp2f1_poly_dd(ra, rb, c, x));
-            let poly = poly.map(Scaled::to_f64);
+            let poly = hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64);
             if let Some((y, _)) = poly.filter(accurate).filter(better) {
                 return y;
+            }
+            // Unlike in xsf, retry with near-negative-integer parameters rounded for x > 1, where
+            // the unrounded series diverges. Its bound adds its distance to the real part of the
+            // principal branch at the original parameters, which estimates the term that the
+            // rounding drops.
+            let round = |t: f64, near: bool, it: f64| if near && it < 0.0 { it } else { t };
+            let (ra, rb) = (round(a, neg_int_a, ia), round(b, neg_int_b, ib));
+            if poly.is_none() && x > 1.0 && (ra, rb) != (a, b) {
+                let rounded = hyp2f1_poly_dd(ra, rb, c, x)
+                    .map(Scaled::to_f64)
+                    .filter(accurate);
+                let rounded = rounded.map(|(alt, bound)| {
+                    let principal = crate::hyp2f1(a, b, c, num_complex::Complex::new(x, 0.0)).re;
+                    (alt, bound + ((principal - alt) / alt).abs())
+                });
+                if let Some((y, _)) = rounded.filter(|&(_, e)| e < HYP2F1_LOST).filter(better) {
+                    return y;
+                }
             }
         }
 
