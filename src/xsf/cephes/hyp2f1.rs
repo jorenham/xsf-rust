@@ -1219,9 +1219,10 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
         return if err < HYP2F1_ETHRESH { y } else { f64::NAN };
     }
 
-    // Unlike in xsf, for x > 1 with exactly one of `a` and `b` near (not at) a negative integer
-    // and `c` minus the other a non-positive integer, use the Euler transformation (DLMF 15.8.1)
-    // with its polynomial in double-double: the paths below sum a diverging power series.
+    // Unlike in xsf, for finite x > 1 with exactly one of `a` and `b` near (not at) a
+    // non-positive integer and `c` minus the other a non-positive integer, use the Euler
+    // transformation (DLMF 15.8.1) with its polynomial in double-double: the paths below sum a
+    // diverging power series.
     //
     // The real part of the power has the factor `cos(pi (c - a - b))`, which rounds to `(-1)^id`
     // as `c - a - b` is within `HYP2F1_EPS` of the integer `id`.
