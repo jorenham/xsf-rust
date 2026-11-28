@@ -242,7 +242,8 @@ fn chgm_pole_poly_kummer(a: f64, b: f64, x: f64) -> Option<f64> {
     let r = mul_gamma_ratio(num, den, || Some(r))?;
 
     let (p, err) = add_exp(q.into_iter().chain([r]))?.to_f64();
-    // where `e^x M(alpha, beta, y)` is subnormal, only if `P` keeps half of its digits
+    // where `e^x M(alpha, beta, y)` is subnormal or rounds to 0, only if `P` keeps half of its
+    // digits
     (err <= SQRT_EPSILON || (tail * (x - x0).exp()).is_normal()).then_some(p)
 }
 
