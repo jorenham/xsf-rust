@@ -15,8 +15,11 @@ table=$RUNNER_TEMP/table.md
 code=0
 uv run --project tools tools/accuracy/domain_diff.py \
   --base HEAD^1 --affected --max-inputs 2097152 > "$table" || code=$?
-# (the log has only the rows that differ, fail, or are marked SLOW; the summary has all)
-awk -F ' [|] ' '!/^\|/ || NR <= 2 || NF != 11 || $3 !~ /^0 \// || $10 != "" || $11 ~ /SLOW/' "$table"
+# (the log has only the rows that differ, fail, or are marked SLOW, and the count of the others;
+# the summary has all)
+awk -F ' [|] ' '!/^\|/ || NR <= 2 || NF != 11 || $3 !~ /^0 \// || $10 != "" || $11 ~ /SLOW/ { print; next }
+  { hidden++ }
+  END { print hidden + 0 " unchanged rows hidden (see the job summary)" }' "$table"
 {
   echo "## Accuracy over whole domains"
   cat "$table"
