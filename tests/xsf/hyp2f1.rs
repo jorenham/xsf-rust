@@ -856,14 +856,18 @@ fn test_hyp2f1_c64_binomial_overflow() {
 }
 
 #[test]
-fn test_hyp2f1_c64_infinite_c_inverse() {
-    // This used to overflow the stack.
-    let (a, b, z) = (
-        1.567_132_625_001_231_5e-16,
-        1.284_758_354_935_429_4e-168,
-        c64(277_030_705.063_883_84, 1.0),
-    );
-    assert!(xsf::hyp2f1(a, b, f64::INFINITY, z).is_nan());
+fn test_hyp2f1_c64_infinite_c() {
+    // unlike in xsf: these were NaN (the limit 1, DLMF 15.12.2)
+    let (a, b) = (1.567_132_625_001_231_5e-16, 1.284_758_354_935_429_4e-168);
+    for (a, b, z) in [
+        (a, b, c64(277_030_705.063_883_84, 1.0)),
+        (0.5, 0.75, c64(0.95, 0.1)),
+        (0.5, 0.75, c64(-300.0, 5.0)),
+        (0.5, 0.75, c64(2.0, 0.0)),
+        (0.5, 0.75, c64(2.0, -0.0)),
+    ] {
+        assert_eq!(xsf::hyp2f1(a, b, f64::INFINITY, z), c64(1.0, 0.0), "{a}, {b}, {z}");
+    }
 }
 
 #[test]
@@ -2839,20 +2843,21 @@ fn test_hyp2f1_f64_psi_expansion_error() {
 
 #[test]
 fn test_hyp2f1_f64_huge_c() {
-    // unlike in xsf: these were NaN, and the first and fourth hung (Arb, or the limit 1)
+    // unlike in xsf: these were NaN or inf (Arb, or the limit 1)
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         tx.send([
             xsf::hyp2f1(1.3, 6.5, f64::INFINITY, 0.999),
             xsf::hyp2f1(1.3, 6.5, f64::INFINITY, 1.0),
             xsf::hyp2f1(1.3, 6.5, f64::INFINITY, -3.0),
+            xsf::hyp2f1(1.3, 6.5, f64::INFINITY, 2.0),
             xsf::hyp2f1(1.3, 6.5, 1e300, 0.999),
             xsf::hyp2f1(100_000_000.5, 1_000_000_000.5, 1e17, 0.95),
         ])
         .unwrap();
     });
     let actual = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
-    let desired = [1.0, 1.0, 1.0, 1.0, 2.585_709_685_660_995_7];
+    let desired = [1.0, 1.0, 1.0, 1.0, 1.0, 2.585_709_685_660_995_7];
     np_assert_allclose!(actual, desired, rtol = 1e-15);
 }
 

@@ -2324,6 +2324,10 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     if a == 0.0 || b == 0.0 {
         return C64::ONE;
     }
+    // Unlike in xsf, 2F1 -> 1 as c -> inf (DLMF 15.12.2), also at z = 1 (DLMF 15.4.20)
+    if c == f64::INFINITY && a.is_finite() && b.is_finite() && z.is_finite() {
+        return C64::ONE;
+    }
     let z_abs = z.norm();
     // Equals 1 when z i 0, unless c is 0.
     if z_abs == 0.0 {
@@ -2634,7 +2638,8 @@ impl Hyp2F1Arg for num_complex::Complex<f64> {
 /// with the rising factorial $\rpow \square n$ ([`pow_rising`](crate::pow_rising)), and the
 /// analytic continuation elsewhere [^1]. A non-positive integer $a_1$ or $a_2$ equal to $-n$ makes
 /// it a polynomial of degree at most $n$. At $z = 1$, away from poles of $b$, the series also
-/// converges when $b - a_1 - a_2 > 0$ [^2].
+/// converges when $b - a_1 - a_2 > 0$ [^2]. For $b = +\infty$ and finite $a_1$, $a_2$ and $z$, it is
+/// $1$ [^3].
 ///
 /// For `f64` $z$, it is:
 ///
@@ -2649,6 +2654,7 @@ impl Hyp2F1Arg for num_complex::Complex<f64> {
 ///
 /// [^1]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/15.2>
 /// [^2]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/15.4.E20>
+/// [^3]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/15.12.E2>
 ///
 /// # See also
 /// - [`hyp0f1`](crate::hyp0f1): Confluent hypergeometric limit function,

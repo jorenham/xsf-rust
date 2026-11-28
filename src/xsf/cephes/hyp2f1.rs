@@ -1048,8 +1048,9 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
         return 1.0;
     }
 
-    // Unlike in xsf, 2F1 -> 1 as c -> inf (DLMF 15.12.2), also at x = 1 (DLMF 15.4.20)
-    if c == f64::INFINITY && a.is_finite() && b.is_finite() && x.is_finite() && x <= 1.0 {
+    // Unlike in xsf, 2F1 -> 1 as c -> inf (DLMF 15.12.2), also at x = 1 (DLMF 15.4.20) and on
+    // both lips of the cut x > 1
+    if c == f64::INFINITY && a.is_finite() && b.is_finite() && x.is_finite() {
         return 1.0;
     }
 
