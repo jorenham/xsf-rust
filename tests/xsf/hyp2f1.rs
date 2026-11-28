@@ -901,7 +901,7 @@ fn test_hyp2f1_c64_inverse_near_integer_index() {
         }
     }
 
-    // No phase may be added on the negative real axis.
+    // No phase may be added on the negative real axis, and the small one just above it is kept.
     let c = f64::from_bits(6.5_f64.to_bits() - 1);
     assert_eq!(xsf::hyp2f1(3.5, 2.5, c, c64(-1.2, 0.0)).im, 0.0);
     let actual = xsf::hyp2f1(3.5, 2.5, c, c64(-1.2, 1e-30));
@@ -915,7 +915,7 @@ fn test_hyp2f1_c64_inverse_near_integer_index() {
 
 #[test]
 fn test_hyp2f1_c64_inverse_near_integer_c_minus_a() {
-    // a - b at or within an ulp of an integer, and c - a within a few ulp of one.
+    // a - b at or within an ulp of an integer, and c - a close to an integer.
     // Arb references at the exact binary64 arguments.
     for (a, b, c, z, expected) in [
         (
@@ -946,10 +946,23 @@ fn test_hyp2f1_c64_inverse_near_integer_c_minus_a() {
             c64(-2.0, 0.5),
             c64(1.267_677_530_937_559_2, -0.047_682_872_820_897_51),
         ),
+        (
+            0.75,
+            -31.25,
+            f64::from_bits(3.75_f64.to_bits() + 1),
+            c64(1.3, -1e-20),
+            c64(0.130_000_381_251_430_4, 6.759_950_303_208_839e-22),
+        ),
+        (
+            -0.75,
+            -1.75,
+            f64::from_bits((-0.75_f64).to_bits() - 1),
+            c64(1.3, -1e-20),
+            c64(0.085_989_851_298_392_26, -0.085_989_851_298_392_98),
+        ),
     ] {
         for (a, b) in [(a, b), (b, a)] {
-            let actual = xsf::hyp2f1(a, b, c, z);
-            assert!((actual - expected).norm() <= 1e-14 * expected.norm(), "{actual}");
+            np_assert_allclose!([xsf::hyp2f1(a, b, c, z)], [expected], rtol = 1e-14);
         }
     }
 }
