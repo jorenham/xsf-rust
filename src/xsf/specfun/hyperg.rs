@@ -1417,7 +1417,8 @@ pub(crate) fn chgm_long_poly(a: f64, b: f64, x: f64) -> Option<f64> {
 /// 2. Non-integer `b - a < 0`, `30 + |b| < -x0 < 100000`, or `b > 0` and `0 < -x0` if rounding
 ///    `b - a` errs by more than a rounding: the series of DLMF 13.2.39 in double-double with the
 ///    exact `b - a`, if its error bound is below `eps` (no issue).
-/// 3. Non-integer `b < 0`: `chgm_neg_b`, if that is accurate (scipy/xsf#365).
+/// 3. Non-integer `b < 0`: `chgm_neg_b`, if that is accurate (scipy/xsf#365); `a = -n >= -10^6`,
+///    `b > 0`, `x0 < -n`: `chgm_poly` (no issue).
 /// 4. `a = -n >= -10^6`, `b > 0`, `n x > b`, `x0 > -700`: `chgm_poly`, if finite (scipy/xsf#365).
 /// 5. `a >= 2`, `b > 0`, or `a > -1`, `x > 30 + |b|`: the series in full (scipy/xsf#365).
 /// 6. No recurrence in `a` over 10^6 steps, nor for the series with non-integer `b < 0`, but that
@@ -1507,6 +1508,12 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
         if let Some(hg) = chgm_neg_b(x, a, b) {
             return hg;
         }
+    }
+
+    // Unlike in xsf, the polynomial M(-n, b, x) itself for x < -n, where its terms have one sign
+    // and are fewer than those of the series of DLMF 13.2.39 (over -x)
+    if x < a && b > 0.0 && is_nonpos_int(a) && a >= -MAX_SERIES_ITERATIONS {
+        return chgm_poly(-a as i32, b, x, 0.0);
     }
 
     //  DLMF 13.2.39
