@@ -4140,6 +4140,25 @@ fn test_hyp2f1_f64_x_gt_1_near_neg_int() {
 }
 
 #[test]
+fn test_hyp2f1_f64_x_gt_1_near_neg_int_euler() {
+    // unlike in xsf: for x > 1 with b near a negative integer and c - a a non-positive integer,
+    // (1 - x)^(c - a - b) times the polynomial 2F1(c - a, c - b; c; x) (DLMF 15.8.1), in either
+    // order of a and b; references: Re(Arb)
+    let args = [
+        (5.5, -0.999_999_999_999_98, 0.5, 1.000_159_5, -16.272_746_765_329_217),
+        (2.5, -2.000_000_000_000_01, 0.5, 1.001, 2.680_011_666_666_517),
+        (-0.75, -3.000_000_000_000_02, -0.75, 1.000_01, -1.000_000_000_019_423_6e-15),
+        (3.75, -0.999_999_999_999_99, -2.25, 1.01, 2.682_370_649_614_782_6),
+        (1.5, -1.999_999_999_999_97, -0.5, 25.0, -9_223.999_999_998_825),
+        (0.3, -4.999_999_999_999_99, 0.3, 1.000_001, -9.999_999_995_888_018e-31),
+    ];
+    for (a, b, c, x, expected) in args {
+        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+        np_assert_allclose!(actual, [expected; 2], rtol = 1e-14);
+    }
+}
+
+#[test]
 fn test_hyp2f1_f64_c_eq_b_large_exponent() {
     // for c = b and -1 <= x < 1, (1 - x)^-a (DLMF 15.4.6) without rounding 1 - x first, in
     // either order of a and b; references: Arb

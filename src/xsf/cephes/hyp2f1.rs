@@ -20,7 +20,7 @@ use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, exp_rounded, fold_exp,
     hyp2f1_poly_dd, hyp2f1_recur, ln_dd, mul_gamma_ratio,
 };
-use crate::utils::{is_nonpos_int, neg_one_pow, pow2};
+use crate::utils::{is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod, two_sum};
 use crate::xsf::cephes::{gamma, gammasgn, lgam_ratio, lgam_sgn, psi, rgamma};
@@ -1032,12 +1032,12 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
     // whether its power is real depends on that order.
     let (ab, ba) = (c - a - b, c - b - a);
     let key = |t: f64| (t == t.round(), (t - t.round()).abs(), t);
-    let terminates = |param: f64| {
+    let euler_ends = |param: f64| {
         let t = c - Dd::new(param);
         t.is_integer() && t.hi <= 0.0
     };
     let d = match (x > 1.0 && ab != ba).then(|| c - (Dd::new(a) + b)) {
-        Some(exact) if exact.is_integer() && (terminates(a) || terminates(b)) => exact.hi,
+        Some(exact) if exact.is_integer() && (euler_ends(a) || euler_ends(b)) => exact.hi,
         Some(_) if key(ba) < key(ab) => ba,
         _ => ab,
     };
@@ -1217,6 +1217,33 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
             hys2f1_pfaff(a, b, c, x)
         };
         return if err < HYP2F1_ETHRESH { y } else { f64::NAN };
+    }
+
+    // Unlike in xsf, for finite x > 1 with exactly one of `a` and `b` near (not at) a
+    // non-positive integer and `c` minus the other a non-positive integer, use the Euler
+    // transformation (DLMF 15.8.1) with its polynomial in double-double: the paths below sum a
+    // diverging power series.
+    //
+    // The real part of the power has the factor `cos(pi (c - a - b))`, which rounds to `(-1)^id`
+    // as `c - a - b` is within `HYP2F1_EPS` of the integer `id`.
+    let (perturbed, other) = if neg_int_a { (a, b) } else { (b, a) };
+    if outer
+        && x > 1.0
+        && x.is_finite()
+        && neg_int_a != neg_int_b
+        && !is_nonpos_int(perturbed)
+        && euler_ends(other)
+    {
+        let c_dd = Dd::new(c);
+        let ln_p = (c_dd - a - b) * ln_dd(Dd::new(x) - 1.0);
+        let poly = if c_eq {
+            Scaled::new(1.0, 0, 0.0)
+        } else {
+            hyp2f1_poly_dd(c_dd - a, c_dd - b, c_dd, x)
+        };
+        if let Some((y, _)) = poly.map(|y| y.mul_exp(ln_p).to_f64()).filter(accurate) {
+            return neg_if_odd(id, y);
+        }
     }
 
     // Unlike in xsf, do not use a rounded Euler exponent as an integer on the cut.
