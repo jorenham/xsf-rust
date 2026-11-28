@@ -4225,6 +4225,16 @@ fn test_hyp2f1_f64_x_gt_1_near_neg_int_principal() {
         (2.0, -1.000_000_000_000_000_9, -2.000_000_000_000_000_4, 1.000_000_000_000_001_8);
     let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
     np_assert_allclose!(actual, [3.568_119_231_764_857e44; 2], rtol = 2e-14);
+
+    // near a pole of c, with a near a negative integer and a tiny b, the series
+    let (a, b, c, x) = (
+        -1.999_999_999_999_993,
+        -2.220_446_049_250_313e-16,
+        -2.999_999_999_999_999_6,
+        1.000_000_01,
+    );
+    let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+    np_assert_allclose!(actual, [0.999_999_881_576_146_2; 2], rtol = 2.4e-7);
 }
 
 #[test]

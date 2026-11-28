@@ -1635,11 +1635,16 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
                     .filter(accurate)
                     .map(|(alt, bound)| (alt, bound + ((principal - alt) / alt).abs()))
                     .filter(|&(_, e)| e < HYP2F1_LOST);
-                // an estimate of the error of `principal` from the rounding of `c - perturbed`,
-                // which a pole of `c` amplifies (as in `hys2f1_pfaff`); infinite if it rounds to
-                // an integer
+                // an estimate of the error of `principal` from the rounding of `c - a` and
+                // `c - b`, which a pole of `c` amplifies (as in `hys2f1_pfaff`); infinite if that
+                // of a rounded parameter rounds to an integer with a nonzero residual, not counted
+                // for the other parameter
+                let rounding = |t: f64, r: f64| {
+                    let e = pole_rounding(c, t);
+                    if r == t && e.is_infinite() { 0.0 } else { e }
+                };
                 let bound = if near_pole(c) {
-                    pole_rounding(c, perturbed)
+                    rounding(a, ra) + rounding(b, rb)
                 } else {
                     0.0
                 };
