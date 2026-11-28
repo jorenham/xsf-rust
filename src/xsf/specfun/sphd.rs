@@ -889,7 +889,7 @@ fn rmn2l(
     // look at the value of Id to check for convergence; the returned
     // Status value is only checked for the occurrence of Status::NoMemory.
     //
-    // Unlike in xsf, r2d is also computed in this case, and only rswfp looks at id: rswfo
+    // Unlike in xsf, r2d is also computed in this case, and rswfo does not look at id: it
     // compares the truncated series with rmn2so by the Wronskian.
     let truncated = np >= nm2;
 
@@ -1427,9 +1427,10 @@ pub(crate) fn rswfo(
             return Status::NoMemory;
         }
         let small = |f: &mut f64, d: &mut f64| rmn2so(m, n, c, x, cv, kd, &df, f, d);
-        // Unlike in xsf, rmn2so replaces rmn2l only if it satisfies the Wronskian more closely,
-        // also if id > -1 (e.g. for a series truncated where sphy overflows at small c): rmn2l
-        // can still be more accurate than rmn2so, which cancels for x > 1.
+        // Unlike in xsf, rmn2so replaces rmn2l only if it satisfies the Wronskian more closely
+        // or only the residual of rmn2l is NaN, also if id > -1 (e.g. for a series truncated
+        // where sphy overflows at small c): rmn2l can still be more accurate than rmn2so, which
+        // cancels for x > 1.
         let status = if x <= 1e-8 {
             small(r2f, r2d)
         } else {
