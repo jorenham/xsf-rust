@@ -99,26 +99,24 @@ fn near_pole(c: f64) -> bool {
     c < 0.0 && c != c.round() && near(c, c.round())
 }
 
-/// The rounding error of `c - t` relative to its distance to an integer
-fn pole_rounding(c: f64, t: f64) -> f64 {
-    let (d, e) = two_sum(c, -t);
-    if e == 0.0 {
-        0.0
-    } else {
-        (e / (d - d.round())).abs()
-    }
-}
-
 /// The series of the Pfaff transformations (DLMF 15.8.1) in `x / (x - 1)`, by `hys2f1_min`, with
 /// the smaller error estimate. Unlike in xsf, for c `near_pole`, that includes the rounding of
 /// `c - b` (or `c - a`) relative to its distance to an integer, which the pole of `1 / (c)_k`
 /// near it amplifies (e.g. for a tiny `b`).
 fn hys2f1_pfaff(a: f64, b: f64, c: f64, x: f64) -> (f64, f64) {
+    let rounding = |t: f64| {
+        let (d, e) = two_sum(c, -t);
+        if e == 0.0 {
+            0.0
+        } else {
+            (e / (d - d.round())).abs()
+        }
+    };
     let w = x / (x - 1.0);
     let (ya, mut ea) = hys2f1_min(a, c - b, c, w);
     let (yb, mut eb) = hys2f1_min(b, c - a, c, w);
     if near_pole(c) {
-        (ea, eb) = (ea + pole_rounding(c, b), eb + pole_rounding(c, a));
+        (ea, eb) = (ea + rounding(b), eb + rounding(a));
     }
     // if one of these overflows, its error estimate is NaN, so use the other
     let (y, err, p) = if ea <= eb || eb.is_nan() {
@@ -1612,8 +1610,8 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
         let retry =
             !(y.is_finite() && err_full <= HYP2F1_ETHRESH) || low_degree(a) || low_degree(b);
         if outer && inexact.is_none() && retry && (neg_int_a || neg_int_b) {
-            // Not `less_accurate`: a disagreement beyond twice the error estimate of `alt` means
-            // that the error of `y` exceeds it; a non-finite `y` is always worse
+            // Not `less_accurate`: the bound is proven, so a larger disagreement means that the
+            // error of `y` exceeds that of `alt`
             let better = |&(alt, bound): &(f64, f64)| {
                 !y.is_finite() || (y - alt).abs() > 2.0 * bound * alt.abs()
             };
@@ -1635,28 +1633,16 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
                     .filter(accurate)
                     .map(|(alt, bound)| (alt, bound + ((principal - alt) / alt).abs()))
                     .filter(|&(_, e)| e < HYP2F1_LOST);
-                // an estimate of the error of `principal` from the rounding of `c - a` and
-                // `c - b`, which a pole of `c` amplifies (as in `hys2f1_pfaff`); infinite if that
-                // of a rounded parameter rounds to an integer with a nonzero residual, not counted
-                // for the other parameter
-                let rounding = |t: f64, r: f64| {
-                    let e = pole_rounding(c, t);
-                    if r == t && e.is_infinite() { 0.0 } else { e }
-                };
-                let bound = if near_pole(c) {
-                    rounding(a, ra) + rounding(b, rb)
-                } else {
-                    0.0
-                };
                 match rounded {
                     Some(alt) if better(&alt) => return alt.0,
                     // Unlike in xsf, if the rounded polynomial is rejected, the real part of a
-                    // finite principal value that `y` differs from by more than twice its
-                    // estimated error, as `y` sums a diverging series; for large parameters, where
-                    // the complex transformations can lose all precision, only if `y` is finite.
-                    None if principal.is_finite()
+                    // finite principal value away from a pole of `c` that `y` differs from, as
+                    // `y` sums a diverging series; for large parameters, where the complex
+                    // transformations can lose all precision, only if `y` is finite.
+                    None if !near_pole(c)
+                        && principal.is_finite()
                         && (y.is_finite() || !is_large(a, b, c))
-                        && better(&(principal, bound)) =>
+                        && y != principal =>
                     {
                         return principal;
                     },
