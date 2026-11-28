@@ -3827,19 +3827,19 @@ def _log_wright_bessel(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
 WRIGHT_DOMAIN: Final = Rule(
     lambda a: min(a) < 0, math.nan, "only a, b, x >= 0 are supported, like in xsf"
 )
-WRIGHT_NONNEGATIVE_A: Final = Rule(
+WRIGHT_DOMAIN_NONNEGATIVE_A: Final = Rule(
     lambda a: a[0] >= 0 > min(a) and all(map(math.isfinite, a)),
     WRIGHT_DOMAIN.value,
     WRIGHT_DOMAIN.why,
 )
 WRIGHT_DOMAIN_GAP: Final = _finite_gap(
-    WRIGHT_NONNEGATIVE_A,
+    WRIGHT_DOMAIN_NONNEGATIVE_A,
     _wright_bessel_arb,
     "but Phi(a, b; x) is finite for a >= 0",
     zero=True,
 )
 LOG_WRIGHT_DOMAIN_GAP: Final = _finite_gap(
-    WRIGHT_NONNEGATIVE_A,
+    WRIGHT_DOMAIN_NONNEGATIVE_A,
     _log_wright_bessel_arb,
     "but ln Phi(a, b; x) is finite for a >= 0 where Phi(a, b; x) > 0",
 )
