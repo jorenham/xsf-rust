@@ -4205,7 +4205,7 @@ fn test_hyp2f1_f64_x_gt_1_near_neg_int_principal() {
         np_assert_allclose!(actual, [expected; 2], rtol = 1e-13);
     }
 
-    // near x = 1, where the principal value is not finite, the series
+    // near x = 1, where the complex `hyp2f1` returns inf, the series
     let (a, b, c, x) = (3.25, -0.999_999_999_999_91, 1.75, 1.000_000_000_000_000_4);
     let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
     np_assert_allclose!(actual, [-0.857_142_857_142_918_4; 2], rtol = 1e-10);

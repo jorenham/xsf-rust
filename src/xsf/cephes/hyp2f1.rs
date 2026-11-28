@@ -1612,8 +1612,8 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
         let retry =
             !(y.is_finite() && err_full <= HYP2F1_ETHRESH) || low_degree(a) || low_degree(b);
         if outer && inexact.is_none() && retry && (neg_int_a || neg_int_b) {
-            // Not `less_accurate`: a disagreement beyond twice the error bound of `alt` means
-            // that the error of `y` exceeds it
+            // Not `less_accurate`: a disagreement beyond twice the error estimate of `alt` means
+            // that the error of `y` exceeds it; a non-finite `y` is always worse
             let better = |&(alt, bound): &(f64, f64)| {
                 !y.is_finite() || (y - alt).abs() > 2.0 * bound * alt.abs()
             };
@@ -1635,8 +1635,9 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
                     .filter(accurate)
                     .map(|(alt, bound)| (alt, bound + ((principal - alt) / alt).abs()))
                     .filter(|&(_, e)| e < HYP2F1_LOST);
-                // the error of `principal` from the rounding of `c - a` and `c - b`, which a
-                // pole of `c` amplifies (as in `hys2f1_pfaff`)
+                // an estimate of the error of `principal` from the rounding of `c - a` and
+                // `c - b`, which a pole of `c` amplifies (as in `hys2f1_pfaff`); infinite if one
+                // of them rounds to an integer
                 let bound = if near_pole(c) {
                     pole_rounding(c, a) + pole_rounding(c, b)
                 } else {
@@ -1645,9 +1646,9 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
                 match rounded {
                     Some(alt) if better(&alt) => return alt.0,
                     // Unlike in xsf, if the rounded polynomial is rejected, the real part of a
-                    // finite principal value that `y` differs from by more than twice its `bound`,
-                    // as `y` sums a diverging series; for large parameters, where the complex
-                    // transformations can lose all precision, only if `y` is finite.
+                    // finite principal value that `y` differs from by more than twice its
+                    // estimated error, as `y` sums a diverging series; for large parameters, where
+                    // the complex transformations can lose all precision, only if `y` is finite.
                     None if principal.is_finite()
                         && (y.is_finite() || !is_large(a, b, c))
                         && better(&(principal, bound)) =>
