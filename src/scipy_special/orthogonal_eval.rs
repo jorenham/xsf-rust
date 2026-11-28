@@ -1317,10 +1317,13 @@ fn jacobi_binom(n: f64, alpha: f64) -> f64 {
     }
 }
 
-// binom(n + alpha, n) = 1 / (n B(alpha + 1, n)) (DLMF 5.12.1), keeping the digits of alpha + 1 for
-// alpha near -1, unless that isn't finite (for subnormal n, or at a pole)
+// binom(n + alpha, n) = 1 / (n B(alpha + 1, n)) (DLMF 5.12.1) for finite alpha < -0.5 and n > -1,
+// keeping the digits of a small alpha + 1 or n + alpha + 1, unless that isn't finite (for n = 0,
+// subnormal n, or at a pole)
 fn binom_alpha(n: f64, alpha: f64) -> f64 {
-    if alpha < -0.5 && n > 0.0 {
+    // Unlike in xsf, also for `-1 < n < 1` (xsf: `n >= 1`), where rounding `n + alpha` loses the
+    // digits of a small `n + alpha + 1`
+    if alpha > f64::NEG_INFINITY && alpha < -0.5 && n > -1.0 {
         let b = 1.0 / n / crate::beta(alpha + 1.0, n);
         if b.is_finite() {
             return b;
