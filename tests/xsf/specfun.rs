@@ -1707,6 +1707,27 @@ fn test_hyp1f1_long_terminating_series_at_pole() {
 }
 
 #[test]
+fn test_hyp1f1_terminating_series_at_pole_past_cap() {
+    // Arb evaluation of the positive terminating polynomial.
+    let actual = [
+        xsf::hyp1f1(-1931.0, -1933.0, 394.0),
+        xsf::hyp1f1(-2086.0, -3804.0, 800.0),
+        xsf::hyp1f1(-2e6, -3e6, 1000.0),
+        xsf::hyp1f1(-1e12, -2e12, 1000.0),
+    ];
+    xsref::np_assert_allclose!(
+        actual,
+        [
+            8.204_538_065_236_115e170,
+            2.509_564_864_626_795e181,
+            3.262_634_502_916_207e289,
+            1.403_592_130_128_326_5e217,
+        ],
+        rtol = 4e-15
+    );
+}
+
+#[test]
 fn test_hyp1f1_overflowing_terminating_denominator() {
     assert_eq!(xsf::hyp1f1(-2.0, -1e308, 1e308), 4.0);
     assert!((xsf::hyp1f1(-3.0, -1e308, 1e308) - 8.0).abs() <= 2.0 * f64::EPSILON * 8.0);

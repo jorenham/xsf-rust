@@ -1223,7 +1223,7 @@ impl KummerSum {
 
 // Every term before termination is positive.
 fn chgm_positive_pole(a: f64, b: f64, x0: f64) -> bool {
-    (-MAX_SERIES_ITERATIONS..-500.0).contains(&a)
+    a < -500.0
         && b < a
         && b.is_finite()
         && x0 > 0.0
@@ -1238,10 +1238,16 @@ fn chgm_positive_term(t: f64, a: f64, b: f64, x: f64, n: f64) -> f64 {
 
 #[cold]
 fn chgm_positive_tail(a: f64, b: f64, x: f64, start: i32, head: f64, seed: f64) -> Option<f64> {
-    // With degree at most 10^6, both products in the retry stay in range at this scale.
+    // With at most about 10^6 terms per sum, both products in the retry stay in range
+    // at this scale.
     const RATIO_SCALE: f64 = pow2(-20);
     // (a+k)/(b+k) decreases until termination; include rounding in the bound.
     let radius = x * (a / b) * (1.0 + 4.0 * f64::EPSILON);
+    // Only if each sum below ends within about 10^6 terms: from n = 2 radius on the term ratio
+    // is at most 1/2, so they end within about min(-a, 2 radius + 106) terms.
+    if (-a).min(2.0 * radius) > MAX_SERIES_ITERATIONS {
+        return None;
+    }
     let tail_term = |t, n| chgm_positive_term(t, a, b, x, n + f64::from(start));
     let degree = -a as i32 - start;
     let half_seed = seed * 0.5;
@@ -1365,11 +1371,11 @@ fn chgm_fallback(
     sum: &KummerSum,
 ) -> Option<f64> {
     // Unlike in xsf, finish a positive terminating series when the first
-    // omitted term at the 500-term cap exceeds the rounding estimate.
+    // omitted term at the 500-term cap isn't negligible.
     if sum.terms == 500
         && hg.is_finite()
         && chgm_positive_pole(a, b, x0)
-        && chgm_positive_term(sum.rg / hg, a, b, x, 500.0) > 2.0 * SQRT_EPSILON
+        && !KummerSum::negligible(chgm_positive_term(sum.rg, a, b, x, 500.0), hg)
     {
         if let Some(value) = chgm_positive_tail(a, b, x, 500, hg, sum.rg) {
             return Some(value);
