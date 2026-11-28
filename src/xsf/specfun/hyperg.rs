@@ -1238,13 +1238,14 @@ fn chgm_positive_term(t: f64, a: f64, b: f64, x: f64, n: f64) -> f64 {
 
 #[cold]
 fn chgm_positive_tail(a: f64, b: f64, x: f64, start: i32, head: f64, seed: f64) -> Option<f64> {
-    // With at most about 10^6 terms, both products in the retry stay in range at this scale.
+    // With at most about 10^6 terms per sum, both products in the retry stay in range
+    // at this scale.
     const RATIO_SCALE: f64 = pow2(-20);
     // (a+k)/(b+k) decreases until termination; include rounding in the bound.
     let radius = x * (a / b) * (1.0 + 4.0 * f64::EPSILON);
-    // For a < -10^6, only if the sums below end within about 10^6 terms: from n = 2 radius on the
-    // term ratio is at most 1/2, so they end within about min(-a, 2 radius + 106) terms.
-    if a < -MAX_SERIES_ITERATIONS && 2.0 * radius > MAX_SERIES_ITERATIONS {
+    // Only if each sum below ends within about 10^6 terms: from n = 2 radius on the term ratio
+    // is at most 1/2, so they end within about min(-a, 2 radius + 106) terms.
+    if (-a).min(2.0 * radius) > MAX_SERIES_ITERATIONS {
         return None;
     }
     let tail_term = |t, n| chgm_positive_term(t, a, b, x, n + f64::from(start));
