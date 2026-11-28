@@ -326,9 +326,8 @@ def compare(
         rest = [i for i in diff if i not in {*cand_a, *cand_b}]
         rest = random.Random(seed).sample(rest, min(opts.max_refs, len(rest)))
         ids = [*cand_a, *cand_b, *rest]
-        accuracy.log(
-            f"{spec.name}: {len(cand_a) + len(cand_b)} inputs of (a) or (b) need references"
-        )
+        if need := len(cand_a) + len(cand_b):
+            accuracy.log(f"{spec.name}: {need} inputs of (a) or (b) need references")
         refs = references(spec, [lines[i][1] for i in ids], pool)
         errs = {
             i: (error(b[i], r), error(h[i], r))
