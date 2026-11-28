@@ -1588,7 +1588,18 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
             let better = |&(alt, bound): &(f64, f64)| {
                 !y.is_finite() || (y - alt).abs() > 2.0 * bound * alt.abs()
             };
-            let poly = hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64);
+            // Unlike in xsf, for x > 1 and `a` or `b` near (not at) a negative integer, that with
+            // it rounded to the integer, as the series then doesn't terminate, and diverges
+            let round = |t: f64| {
+                if x > 1.0 && t < -0.5 && near_neg_int(t) {
+                    t.round()
+                } else {
+                    t
+                }
+            };
+            let [ra, rb] = [a, b].map(round);
+            let poly = hyp2f1_poly_dd(a, b, c, x).or_else(|| hyp2f1_poly_dd(ra, rb, c, x));
+            let poly = poly.map(Scaled::to_f64);
             if let Some((y, _)) = poly.filter(accurate).filter(better) {
                 return y;
             }

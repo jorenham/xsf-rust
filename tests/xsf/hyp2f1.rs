@@ -3998,6 +3998,27 @@ fn test_hyp2f1_f64_x_gt_1() {
 }
 
 #[test]
+fn test_hyp2f1_f64_x_gt_1_near_neg_int() {
+    // unlike in xsf: the polynomial for b within `HYP2F1_EPS` of -1, in either order of a and b;
+    // xsf gives -inf, -1.7e23 and inf (#2404). References: Re(Arb)
+    let args = [
+        (0.5, -0.999_999_999_999_99, 1.5, 1.5, 0.500_000_000_000_001),
+        (1.0, -0.999_999_999_999_99, 1.0, 1.01, -0.010_000_000_000_000_469),
+        (
+            2.664_535_205_830_433e-14,
+            -0.999_999_999_999_973_4,
+            2.664_535_259_100_375_7e-14,
+            1.037_289_193_389_011_8,
+            -0.037_289_172_651_313_957,
+        ),
+    ];
+    for (a, b, c, x, expected) in args {
+        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+        np_assert_allclose!(actual, [expected; 2], rtol = 1e-13);
+    }
+}
+
+#[test]
 fn test_hyp2f1_f64_c_eq_b_large_exponent() {
     // for c = b and -1 <= x < 1, (1 - x)^-a (DLMF 15.4.6) without rounding 1 - x first, in
     // either order of a and b; references: Arb
