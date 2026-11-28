@@ -1782,9 +1782,10 @@ pub(crate) fn segv(m: i32, n: i32, c: f64, kd: i32, cv: &mut f64, eg: &mut [f64]
                     }
                 }
             }
-            // Unlike in xsf, take the diagonal entry, the expansion of cv to O(c^2)
-            // (DLMF 30.3.8), where the O(c^4) remainder is below rounding: the bisection only
-            // resolves cv to a relative 1e-14, and sdmn divides `d[k] - cv` by O(c^2).
+            // Unlike in xsf, take the diagonal entry, the approximation of cv through c^2
+            // (DLMF 30.3.8), which the omitted O(c^4) term changes by at most one ulp: the
+            // bisection only resolves cv to a relative 1e-14, which sdmn amplifies by dividing
+            // `d[k] - cv` by O(c^2).
             let dk = d[(k - 1) as usize];
             if cs * cs < f64::EPSILON * dk.abs() {
                 x1 = dk;
