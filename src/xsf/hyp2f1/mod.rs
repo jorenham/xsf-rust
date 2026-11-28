@@ -1899,9 +1899,9 @@ pub(crate) fn hyp2f1_continued_c64(
 
 /// `hyp2f1_continued` if its error estimate is below half its distance from `result`, which is
 /// then less accurate, or below the estimated error of `result`. For Re z > 1, where a small
-/// component may stem from the cut, a `result` within sqrt(eps) relative to it, with an estimated
-/// error below that too, is also kept if the estimate exceeds a component, or only that component
-/// if the error of `result` is larger.
+/// component may stem from the cut, if the continuation's error estimate exceeds that component
+/// and both the distance and the error of `result` are below sqrt(eps) relative to it, `result`
+/// is kept: only in that component if its error exceeds the continuation's, else entirely.
 fn hyp2f1_continuation(
     a: f64,
     b: f64,
