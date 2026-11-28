@@ -47,6 +47,7 @@ removing it).
 
 import argparse
 import cmath
+import contextlib
 import fcntl
 import functools
 import hashlib
@@ -60,7 +61,8 @@ import subprocess
 import sys
 import time
 import zlib
-from collections.abc import Iterator
+from collections import Counter, defaultdict
+from collections.abc import Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing.pool import Pool
 from pathlib import Path
@@ -91,6 +93,8 @@ BUDGET: Final = 10  # seconds of wall-clock per domain; REPEATS pairs of runs of
 ROUNDS: Final = 8
 MIN_SECONDS: Final = 0.03
 SLOWDOWN: Final = 1.25
+# seconds between the logged running totals, so that a cancelled run keeps them
+PROGRESS_SECONDS: Final = 60.0
 CACHE: Final = accuracy.CACHE / "domain-diff"
 TSV: Final = accuracy.CACHE / "domain-diff.tsv"
 COLUMNS: Final = (
@@ -106,6 +110,23 @@ COLUMNS: Final = (
     "fails",
     "time",
 )
+SIDES: Final = ("base", "head")
+# the wall-clock seconds of each phase and the coverage, logged at the end
+TIMES: Final = defaultdict[str, float](float)
+COUNTS: Final = Counter[str]()
+
+
+@contextlib.contextmanager
+def timed(phase: str) -> Generator[None]:
+    start = time.monotonic()
+    try:
+        yield
+    finally:
+        TIMES[phase] += time.monotonic() - start
+
+
+def times() -> str:
+    return ", ".join(f"{phase} {t:.1f} s" for phase, t in TIMES.items())
 
 
 class Quasi(random.Random):
@@ -199,6 +220,8 @@ def references(
     keys = [key(a) for a in args]
     todo = {k: a for k, a in zip(keys, args, strict=True) if k not in cache}
     new: dict[str, accuracy.Ref | str] = {}
+    COUNTS["cached references"] += len(keys) - len(todo)
+    COUNTS["reference cache misses"] += len(todo)
     if todo:
         accuracy.log(f"{spec.name}: computing {len(todo)} references")
         tasks = [(spec.name, a) for a in todo.values()]
@@ -286,6 +309,11 @@ class Comparison(NamedTuple):
     slow: bool
 
 
+def evaluate(side: str, exe: Path, lines: list[fuzz_diff.Line]) -> list[Value] | str:
+    with timed(f"{side} values (overlapping)"):
+        return fuzz_diff.evaluate(exe, lines)
+
+
 def compare(
     spec: specs.Spec, exes: list[Path], pool: Pool, opts: argparse.Namespace
 ) -> Comparison:
@@ -297,18 +325,22 @@ def compare(
     seeds = [zlib.crc32(f"{opts.seed}:{spec.name}: {d}".encode()) for d in descs]
     # (in the worker processes, as some samplers compute their inputs, e.g. by mpmath)
     tasks = [(spec.name, i, opts.points, seed) for i, seed in enumerate(seeds)]
-    for dom, xs in zip(spec.domains, pool.starmap(sample, tasks), strict=True):
+    with timed("sampling"):
+        samples = pool.starmap(sample, tasks)
+    for dom, xs in zip(spec.domains, samples, strict=True):
         spans.append(range(len(lines), len(lines) + len(xs)))
         lines += [(dom.call or spec.func, x) for x in xs]
-    with ThreadPoolExecutor() as threads:
-        res = list(threads.map(fuzz_diff.evaluate, exes, [lines] * len(exes)))
-    # a timeout of one revision only is probably the load of the machine, so it gets a retry
-    timed_out = [y == "timeout" for y in res]
-    if sum(timed_out) == 1 and not any(
-        isinstance(y, str) and y != "timeout" for y in res
-    ):
-        i = timed_out.index(True)
-        res[i] = fuzz_diff.evaluate(exes[i], lines)
+    # (both revisions at once, so also timed together)
+    with timed("values (both sides, elapsed)"):
+        with ThreadPoolExecutor() as threads:
+            res = list(threads.map(evaluate, SIDES, exes, [lines] * len(exes)))
+        # a timeout of one revision only is probably the load of the machine, so it gets a retry
+        timed_out = [y == "timeout" for y in res]
+        if sum(timed_out) == 1 and not any(
+            isinstance(y, str) and y != "timeout" for y in res
+        ):
+            i = timed_out.index(True)
+            res[i] = evaluate(SIDES[i], exes[i], lines)
     b, h = res
     if isinstance(b, str) or isinstance(h, str):
         status = [y if isinstance(y, str) else "ok" for y in (b, h)]
@@ -321,9 +353,11 @@ def compare(
     rows: list[list[str]] = []
     flagged: list[tuple[float, str]] = []
     failed = inconclusive = slow = False
+    COUNTS["evaluated"] += len(descs)
     for desc, span, seed in zip(descs, spans, seeds, strict=True):
         # the differing inputs, the candidates of (a) and (b), and a sample of the others
         diff = [i for i in span if fuzz_diff.differ(b[i], h[i], 0.0)]
+        COUNTS["with differences"] += bool(diff)
         cand_a = [i for i in diff if not bad(b[i]) and bad(h[i])]
         cand_b = [i for i in diff if nan(b[i]) and not bad(h[i])]
         rest = [i for i in diff if i not in {*cand_a, *cand_b}]
@@ -331,7 +365,8 @@ def compare(
         ids = [*cand_a, *cand_b, *rest]
         if need := len(cand_a) + len(cand_b):
             accuracy.log(f"{spec.name}: {need} inputs of (a) or (b) need references")
-        refs = references(spec, [lines[i][1] for i in ids], pool)
+        with timed("references (lookup and computation)"):
+            refs = references(spec, [lines[i][1] for i in ids], pool)
         errs = {
             i: (error(b[i], r), error(h[i], r))
             for i, r in zip(ids, refs, strict=True)
@@ -375,8 +410,10 @@ def compare(
         )
         failed |= bool(fails)
         inconclusive |= unknown or hidden
-        times = seconds(exes, lines[span.start : span.stop])
+        with timed("timing"):
+            times = seconds(exes, lines[span.start : span.stop])
         ratio = None if times is None or times[0] < MIN_SECONDS else times[1] / times[0]
+        COUNTS["timed"] += ratio is not None
         slow |= ratio is not None and ratio > SLOWDOWN
         rows.append(
             [
@@ -492,7 +529,11 @@ def main() -> None:
             ap.error(f"--max-inputs is below {MIN_POINTS} inputs per domain")
         opts.points = min(opts.points, 1 << (each.bit_length() - 1))
     fuzz_diff.CACHE.mkdir(parents=True, exist_ok=True)
-    exes = [fuzz_diff.program(opts.base), fuzz_diff.program(opts.head)]
+    exes: list[Path] = []
+    for side, rev in zip(SIDES, (opts.base, opts.head), strict=True):
+        with timed(f"{side} build"):
+            exes.append(fuzz_diff.program(rev))
+        accuracy.log(f"{side} build: {TIMES[f'{side} build']:.1f} s")
     mp.mp.dps = specs.DPS
 
     print("|", " | ".join(COLUMNS), "|")
@@ -500,8 +541,12 @@ def main() -> None:
     flagged: list[tuple[float, str]] = []
     failed = inconclusive = slow = False
     with multiprocessing.Pool(opts.jobs, maxtasksperchild=500) as pool:
-        for spec in chosen:
+        last = time.monotonic()
+        for i, spec in enumerate(chosen, 1):
             res = compare(spec, exes, pool, opts)
+            if time.monotonic() - last >= PROGRESS_SECONDS:
+                last = time.monotonic()
+                accuracy.log(f"{i}/{len(chosen)} specs: {times()}")
             for row in res.rows:
                 print("|", " | ".join(row), "|", flush=True)
             flagged += res.flagged
@@ -514,6 +559,18 @@ def main() -> None:
     )
     lines = [line for _, line in sorted(flagged, reverse=True)]
     TSV.write_text("".join(f"{line}\n" for line in [head, *lines]))
+    accuracy.log(times())
+    accuracy.log(
+        f"{COUNTS['cached references']} references cached, "
+        f"{COUNTS['reference cache misses']} cache misses"
+    )
+    domains = sum(len(s.domains) for s in chosen)
+    accuracy.log(
+        f"{len(chosen)} specs with {domains} domains selected, "
+        + ", ".join(
+            f"{COUNTS[k]} {k}" for k in ("evaluated", "with differences", "timed")
+        )
+    )
     code = 1 if failed else 3 if slow else 2 if inconclusive else 0
     print(
         f"\n{len(lines)} inputs flagged, in {TSV}; "
