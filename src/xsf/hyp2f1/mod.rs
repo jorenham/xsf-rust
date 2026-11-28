@@ -768,12 +768,7 @@ fn hyp2f1_transform2_limit_series_cminus_a_int_generator(
                 * crate::binom(c - 1.0, b - 1.0)
                 * poch(c - a + 1.0, m - 1.0)
                 * ldexp_sat(gammas.mantissa.re, gammas.exponent - scaled_factor.exponent);
-            // Unlike in xsf, use an integer power for the rounded index to retain small phases.
-            factor = if n != c - a {
-                (1.0 / z).powi(k as i32) * f
-            } else {
-                f / z.powf(k_)
-            };
+            factor = f / z.powf(k_);
         }
         let term = factor;
         let f = (b + m + k_) * (k_ + a - c + 1.0) / ((k + 1) as f64 * (m + k_ + 1.0));
@@ -1076,19 +1071,19 @@ fn hyp2f1_transform2_limiting_case(a: f64, b: f64, c: f64, m: f64, z: C64) -> (S
     let finite = finite_factor.mantissa * finite_sum;
     let n = c - a;
     let n_int = n.round();
-    let near_int = (n - n_int).abs() < HYP2F1_EPS;
-    // Unlike in xsf, take x - m as c - a for c - a below 1/2 and not near an integer, so that a
-    // zero of 1 / Gamma(c - a) cancels the pole of digamma(c - a) exactly.
-    let x_m = if near_int || n_int > 0.0 {
+    // Unlike in xsf, take the limit in c - a only at an integer, as near one the general series
+    // cancels the pole of each digamma(c - a - k) with a zero of its factor.
+    let int = n == n_int;
+    // Unlike in xsf, take x - m as c - a for c - a below 1/2 and not an integer, so that a zero of
+    // 1 / Gamma(c - a) cancels the pole of digamma(c - a) exactly.
+    let x_m = if int || n_int > 0.0 {
         cb - m
     } else {
         Dd::new(n)
     };
     let mut factor = gamma_ratio([c_dd, b_dd + m], [a_dd, b_dd, x_m, (m + 1.0).into()]);
     factor.mantissa *= neg_one_pow(m);
-    let series = if near_int {
-        // Unlike in xsf, pass an integer at the positive-parameter coefficient switch.
-        let n = if n_int > 0.0 && b > 0.0 { n_int } else { n };
+    let series = if int {
         let g = hyp2f1_transform2_limit_series_cminus_a_int_generator(a, b, c, m, n, factor, z);
         series_eval(weighted(g, &mut series_abs))
     } else {
