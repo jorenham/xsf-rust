@@ -427,7 +427,16 @@ fn kmn(
     Status::Ok
 }
 
-fn qstar(m: i32, n: i32, c: f64, ck1: f64, ck: &[f64], qs: &mut f64, qt: &mut f64) -> Status {
+fn qstar(
+    m: i32,
+    n: i32,
+    c: f64,
+    ck1: f64,
+    ck: &[f64],
+    qs: &mut f64,
+    qt: &mut f64,
+    scale: &mut f64,
+) -> Status {
     // ==========================================================
     // Return value:
     //          Status::OK
@@ -470,6 +479,14 @@ fn qstar(m: i32, n: i32, c: f64, ck1: f64, ck: &[f64], qs: &mut f64, qt: &mut f6
     }
     *qs = neg_one_pow(ip) * ck1 * (ck1 * qs0) / c;
     *qt = -2.0 / ck1 * (*qs);
+    // Unlike in xsf, if qs overflows (at small c, where the radial function need not), it is
+    // divided by `scale = ck1`, by which the caller multiplies R1 instead.
+    *scale = 1.0;
+    if !qs.is_finite() {
+        *qs = neg_one_pow(ip) * (ck1 * qs0) / c;
+        *qt = -2.0 * (*qs);
+        *scale = ck1;
+    }
     Status::Ok
 }
 
@@ -844,6 +861,11 @@ fn rmn2l(
         }
 
         np = m + 2 * k - 2 + ip;
+        // Unlike in xsf, stop at the highest order nm2 that sphy computed without overflow, so
+        // that the truncated sum is finite.
+        if np > nm2 {
+            break;
+        }
         // NOTE: `sy[np]` (and `dy[np]` below) is out of bounds (C++ UB, panics here) once np >= 252
         // before convergence; since convergence is only checked for k > nm1 and np == n at
         // k == nm1 + 1, this always happens for n >= 252 (if sphy didn't overflow first).
@@ -861,17 +883,17 @@ fn rmn2l(
     let id1 = int_x86((eps1 / r2f.abs() + eps).log10());
     *r2f *= a0;
 
-    if np >= nm2 {
-        // On page 584 of "Computation of Special functions" by Shanjie Zhang
-        // and Jian-Ming Jin, there is a comment next to this code that says
-        // this condition indicates that convergence is not achieved, so we
-        // return Status::Other in addition to setting *Id = 10.  But the
-        // functions that call rmn2l (namely rswfp and rswfo) will actually
-        // look at the value of Id to check for convergence; the returned
-        // Status value is only checked for the occurrence of Status::NoMemory.
-        *id = 10;
-        return Status::Other;
-    }
+    // On page 584 of "Computation of Special functions" by Shanjie Zhang
+    // and Jian-Ming Jin, there is a comment next to this code that says
+    // this condition indicates that convergence is not achieved, so we
+    // return Status::Other in addition to setting *Id = 10.  But the
+    // functions that call rmn2l (namely rswfp and rswfo) will actually
+    // look at the value of Id to check for convergence; the returned
+    // Status value is only checked for the occurrence of Status::NoMemory.
+    //
+    // Unlike in xsf, r2d is also computed in this case, so that rswfo can compare the truncated
+    // series with rmn2so.
+    let truncated = np >= nm2;
 
     let b0 = f64::from(kd * m) / x.powf(3.0) / (1.0 - f64::from(kd) / (x * x)) * (*r2f);
     let mut sud = 0.0;
@@ -890,6 +912,10 @@ fn rmn2l(
         }
 
         np = m + 2 * k - 2 + ip;
+        // Unlike in xsf, likewise stop, but below nm2, since dy[nm2] can overflow.
+        if np >= nm2 {
+            break;
+        }
         sud += lg * r * (df[(k - 1) as usize] * dy[np as usize]);
         eps2 = (sud - sw).abs();
         if (k > nm1) && (eps2 < sud.abs() * eps) {
@@ -899,6 +925,10 @@ fn rmn2l(
     }
 
     *r2d = b0 + a0 * c * sud;
+    if truncated {
+        *id = 10;
+        return Status::Other;
+    }
     // NOTE: same `(int)` of NaN or +-inf as for id1 above
     let id2 = int_x86((eps2 / sud.abs() + eps).log10());
     *id = if id1 > id2 { id1 } else { id2 };
@@ -943,6 +973,7 @@ fn rmn2so(
     let mut r1d = 0.0;
     let mut qs = 0.0;
     let mut qt = 0.0;
+    let mut scale = 1.0;
     let mut gf = 0.0;
     let mut gd = 0.0;
     let eps = 1.0e-14;
@@ -972,13 +1003,14 @@ fn rmn2so(
     if kmn(m, n, c, cv, kd, df, &mut dn, &mut ck1, &mut ck2) == Status::NoMemory {
         return Status::NoMemory;
     }
-    if qstar(m, n, c, ck1, &ck, &mut qs, &mut qt) == Status::NoMemory {
+    if qstar(m, n, c, ck1, &ck, &mut qs, &mut qt, &mut scale) == Status::NoMemory {
         return Status::NoMemory;
     }
     if cbk(m, n, c, cv, qt, &ck, &mut bk) == Status::NoMemory {
         return Status::NoMemory;
     }
 
+    // Unlike in xsf, r1f and r1d are multiplied by the scale of qs (see qstar).
     if x == 0.0 {
         let mut sum = 0.0;
         let mut sw = 0.0;
@@ -992,11 +1024,11 @@ fn rmn2so(
         }
 
         if ip == 0 {
-            r1f = sum / ck1;
+            r1f = sum / ck1 * scale;
             *r2f = -FRAC_PI_2 * qs * r1f;
             *r2d = qs * r1f + bk[0];
         } else {
-            r1d = sum / ck1;
+            r1d = sum / ck1 * scale;
             *r2f = bk[0];
             *r2d = -FRAC_PI_2 * qs * r1d;
         }
@@ -1005,6 +1037,7 @@ fn rmn2so(
         if rmn1(m, n, c, x, kd, false, df, &mut r1f, &mut r1d) == Status::NoMemory {
             return Status::NoMemory;
         }
+        let (r1f, r1d) = (scale * r1f, scale * r1d);
         let h0 = x.atan() - FRAC_PI_2;
         *r2f = qs * r1f * h0 + gf;
         *r2d = qs * (r1d * h0 + r1f / (1.0 + x * x)) + gd;
@@ -1284,7 +1317,8 @@ pub(crate) fn rswfp(
 }
 
 /// Replaces the rmn2l result `(r2f, r2d)` with that of `small` (rmn2sp or rmn2so) if the latter
-/// satisfies the Wronskian `R1 R2' - R1' R2 = 1 / (c (x^2 - kd))` (DLMF 30.11.7) more closely.
+/// satisfies the Wronskian `R1 R2' - R1' R2 = 1 / (c (x^2 - kd))` (DLMF 30.11.7) more closely,
+/// or if that of rmn2l is NaN.
 /// Computes `(r1f, r1d)` with rmn1 if `kf == 2`.
 //
 // Unlike in xsf, rmn2l is not simply accepted when `id` is small enough: `id` only estimates the
@@ -1312,7 +1346,7 @@ fn r2_by_wronskian(
     }
     let w = c * (x * x - f64::from(kd));
     let err = |f: f64, d: f64| ((*r1f * d - *r1d * f) * w - 1.0).abs();
-    if err(f, d) < err(*r2f, *r2d) {
+    if !(err(*r2f, *r2d) <= err(f, d)) {
         (*r2f, *r2d) = (f, d);
     }
     Status::Ok
@@ -1388,7 +1422,10 @@ pub(crate) fn rswfo(
             return Status::NoMemory;
         }
         let small = |f: &mut f64, d: &mut f64| rmn2so(m, n, c, x, cv, kd, &df, f, d);
-        let status = if id > -1 {
+        // Unlike in xsf, rmn2so replaces rmn2l only if it satisfies the Wronskian more closely,
+        // also if id > -1: at small c, the series of rmn2l is truncated where sphy overflows, but
+        // can still be more accurate than rmn2so, which cancels for x > 1.
+        let status = if x <= 1e-8 {
             small(r2f, r2d)
         } else {
             r2_by_wronskian(m, n, c, x, kd, &df, kf, r1f, r1d, r2f, r2d, small)

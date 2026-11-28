@@ -312,3 +312,18 @@ fn test_segv_small_c() {
     let expected = [-0.002_250_805_395_307_858_3, -3.119_934_534_249_762e-11];
     xsref::np_assert_allclose!([value, derivative], expected, rtol = 1e-13);
 }
+
+/// https://github.com/jorenham/xsf-rust/issues/2411
+#[test]
+fn test_oblate_radial2_small_c() {
+    // from the 50-digit reference of tools/accuracy
+    let (value, derivative) =
+        xsf::oblate_radial2_nocv(8, 19, 4.147_344_170_044_534e-7, 5.475_576_946_239_01);
+    let expected = [-5.076_313_295_172_717e134, 1.818_669_076_558_074_5e135];
+    xsref::np_assert_allclose!([value, derivative], expected, rtol = 1e-10);
+
+    let (value, derivative) =
+        xsf::oblate_radial2_nocv(19, 19, 9.555_140_286_702_855e-8, 0.063_032_648_302_037_8);
+    let expected = [-1.159_990_116_974_147_6e163, 6.238_767_872_002_473e163];
+    xsref::np_assert_allclose!([value, derivative], expected, rtol = 1e-13);
+}
