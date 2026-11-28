@@ -4159,6 +4159,55 @@ fn test_hyp2f1_f64_x_gt_1_near_neg_int_euler() {
 }
 
 #[test]
+fn test_hyp2f1_f64_x_gt_1_near_neg_int_principal() {
+    // unlike in xsf: for x > 1 with b near a negative integer, where the rounded polynomial differs
+    // from 2F1, the real part of the complex principal value, in either order of a and b; xsf
+    // gives a partial sum of the diverging series (-1.7e80 for the first, #2419). References:
+    // Re(Arb)
+    let args = [
+        (
+            7.842_304_986_253_621,
+            -0.999_999_999_999_999_6,
+            -1.639_915_185_018_953,
+            1.007_450_945_706_36,
+            -235.985_550_604_958_7,
+        ),
+        (
+            -8.058_433_294_790_19,
+            -3.000_000_000_000_022,
+            -8.927_402_261_485_85,
+            331_474.542_274_269_2,
+            5.746_788_154_918_454e27,
+        ),
+        (
+            4.596_629_420_347_643,
+            -10.999_999_999_999_973,
+            -14.286_225_097_570_325,
+            1.001_000_574_002_516,
+            2_834_398_890.943_625,
+        ),
+        (
+            -1.999_999_999_999_998,
+            -8.999_999_999_999_975,
+            7.445_597_991_396_426,
+            124_439.194_534_226_47,
+            -7.764_468_032_721_78e24,
+        ),
+        (
+            10.210_970_698_475_201,
+            -0.999_999_999_999_999_2,
+            2.779_366_158_836_762,
+            1.000_006_709_290_152,
+            -222_869_112_499_984.06,
+        ),
+    ];
+    for (a, b, c, x, expected) in args {
+        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+        np_assert_allclose!(actual, [expected; 2], rtol = 1e-13);
+    }
+}
+
+#[test]
 fn test_hyp2f1_f64_c_eq_b_large_exponent() {
     // for c = b and -1 <= x < 1, (1 - x)^-a (DLMF 15.4.6) without rounding 1 - x first, in
     // either order of a and b; references: Arb

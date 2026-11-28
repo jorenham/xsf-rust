@@ -1627,15 +1627,19 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
             let (ra, rb) = (round(a, neg_int_a, ia), round(b, neg_int_b, ib));
             let keep = ra != a && rb != b && near_pole(c) && y.is_finite();
             if poly.is_none() && x > 1.0 && (ra, rb) != (a, b) && !keep {
+                let principal = crate::hyp2f1(a, b, c, num_complex::Complex::new(x, 0.0)).re;
                 let rounded = hyp2f1_poly_dd(ra, rb, c, x)
                     .map(Scaled::to_f64)
-                    .filter(accurate);
-                let rounded = rounded.map(|(alt, bound)| {
-                    let principal = crate::hyp2f1(a, b, c, num_complex::Complex::new(x, 0.0)).re;
-                    (alt, bound + ((principal - alt) / alt).abs())
-                });
-                if let Some((y, _)) = rounded.filter(|&(_, e)| e < HYP2F1_LOST).filter(better) {
-                    return y;
+                    .filter(accurate)
+                    .map(|(alt, bound)| (alt, bound + ((principal - alt) / alt).abs()))
+                    .filter(|&(_, e)| e < HYP2F1_LOST);
+                match rounded {
+                    Some(alt) if better(&alt) => return alt.0,
+                    // Unlike in xsf, else the real part of the principal value, as `y` sums a
+                    // diverging series. For large parameters, where its transformations can lose
+                    // all precision, only if that sum is finite (and so wrong).
+                    None if y.is_finite() || !is_large(a, b, c) => return principal,
+                    _ => {},
                 }
             }
         }
