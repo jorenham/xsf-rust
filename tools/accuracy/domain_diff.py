@@ -37,7 +37,8 @@ The "time" column is the head/base ratio of the time of the calls (not of the st
 parsing), as the dump programs measure with the option `time`: the least of interleaved runs per
 revision, of at least `REPEATS` pairs, and of up to `ROUNDS` while the ratio exceeds `SLOWDOWN`,
 within `BUDGET` seconds of wall-clock. It is "-" if the base time is below `MIN_SECONDS`, a run
-panics, fewer than `REPEATS` pairs fit in the budget, or a revision lacks the option.
+panics, fewer than `REPEATS` pairs fit in the budget (it stops at the first of their runs that
+ends after its share of the budget), or a revision lacks the option.
 
 Exit with 3 if there is no failure, but a ratio above `SLOWDOWN` (marked "SLOW"), even if a
 comparison is inconclusive. The precedence is FAIL (1) over SLOW (3) over INCONCLUSIVE (2). CI
@@ -132,10 +133,13 @@ def key(args: accuracy.Args) -> str:
     return " ".join(map(repr, args))
 
 
-def sample(
-    spec: specs.Spec, dom: specs.Domain, n: int, seed: int
-) -> list[accuracy.Args]:
-    """The distinct inputs at `n` Sobol points (rounded up to a power of 2)."""
+def sample(name: str, i: int, n: int, seed: int) -> list[accuracy.Args]:
+    """The distinct inputs of domain `i` of the spec `name` at `n` Sobol points (rounded up to
+    a power of 2)."""
+    # (also in a worker process, which does not inherit it)
+    mp.mp.dps = specs.DPS
+    spec = specs.BY_NAME[name]
+    dom = spec.domains[i]
     # (a value and a sign per argument, as for `LU(..., sign=0)`)
     points = qmc.Sobol(2 * len(spec.args), rng=seed).random_base2((n - 1).bit_length())
     rng = Quasi(seed)
@@ -248,10 +252,13 @@ def seconds(exes: list[Path], lines: list[fuzz_diff.Line]) -> list[float] | None
     best = [math.inf] * len(exes)
     done: list[float] | None = None  # the least times once `REPEATS` pairs are complete
     inp = accuracy.dump_input(lines)
-    deadline = time.monotonic() + BUDGET
+    start = time.monotonic()
     for i in range(ROUNDS):
         # (alternating the order, as the first of two runs may be slower)
-        for j in ((0, 1), (1, 0))[i % 2]:
+        for k, j in enumerate(((0, 1), (1, 0))[i % 2]):
+            # (until `REPEATS` pairs are complete, a run must end within its share of the
+            # budget, as they would not fit at that pace)
+            deadline = start + BUDGET * min(1, (2 * i + k + 1) / (2 * REPEATS))
             if (left := deadline - time.monotonic()) <= 0:
                 return done
             try:
@@ -290,11 +297,11 @@ def compare(
     errors), whether it fails, whether it is inconclusive, and whether it got slower."""
     lines: list[fuzz_diff.Line] = []
     spans: list[range] = []
-    seeds: list[int] = []
     descs = [d.desc(spec.args) for d in spec.domains]
-    for dom, desc in zip(spec.domains, descs, strict=True):
-        seeds.append(zlib.crc32(f"{opts.seed}:{spec.name}: {desc}".encode()))
-        xs = sample(spec, dom, opts.points, seeds[-1])
+    seeds = [zlib.crc32(f"{opts.seed}:{spec.name}: {d}".encode()) for d in descs]
+    # (in the worker processes, as some samplers compute their inputs, e.g. by mpmath)
+    tasks = [(spec.name, i, opts.points, seed) for i, seed in enumerate(seeds)]
+    for dom, xs in zip(spec.domains, pool.starmap(sample, tasks), strict=True):
         spans.append(range(len(lines), len(lines) + len(xs)))
         lines += [(dom.call or spec.func, x) for x in xs]
     with ThreadPoolExecutor() as threads:
