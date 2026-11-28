@@ -215,10 +215,21 @@ fn chgm_pole_poly_kummer(a: f64, b: f64, x: f64) -> Option<f64> {
     // (none if it underflows)
     let q = Scaled::new(q, 0, err_q / q).map(|q| q.with_l(Dd::new(x - l)));
 
-    // R, with `M(n - m + 1, n + 2, x) = e^x M(m + 1, n + 2, -x)`, but not if that is subnormal,
-    // i.e. has lost precision before its scale is applied
-    let (m, err_m) = chgm_series(1.0 - a, 2.0 - b, -x, x).filter(|&(m, _)| m.is_normal())?;
-    let r = Scaled::new(neg_if_odd(a, m), 0, err_m / m)?.with_l(ln_dd(-x) * (1.0 - b));
+    // R, with `M(n - m + 1, n + 2, x) = e^x M(alpha, beta, y)` for `(alpha, beta, y) =
+    // (m + 1, n + 2, -x)`, as `e^(x - x0)` times the sum `e^x0 M(alpha, beta, y)`, which stays
+    // normal: `x0 = x`, unless that puts the largest term `t_k` below `e^GRADUAL_EXP_X0`, then
+    // `x0 = -ln(t_k)`
+    //
+    // (`t_(k+1) / t_k = (alpha + k) y / ((beta + k) (k + 1))` is 1 at the larger root `k` of
+    // `k^2 + (beta + 1 - y) k + beta - alpha y`)
+    let (alpha, beta, y) = (1.0 - a, 2.0 - b, -x);
+    let h = (beta + 1.0 - y) / 2.0;
+    let k = ((h * h + alpha * y - beta).sqrt() - h).max(0.0);
+    let ln_t = gammaln(alpha + k) - gammaln(alpha) + gammaln(beta) - gammaln(beta + k) + k * y.ln()
+        - gammaln(k + 1.0);
+    let x0 = if x + ln_t > GRADUAL_EXP_X0 { x } else { -ln_t };
+    let (m, err_m) = chgm_series(alpha, beta, y, x0).filter(|&(m, _)| m.is_normal())?;
+    let r = Scaled::new(neg_if_odd(a, m), 0, err_m / m)?.with_l(ln_dd(y) * (1.0 - b) + x - x0);
     // |c| = gamma(a - b + 1) gamma(1 - a) / (gamma(1 - b) gamma(2 - b))
     let [num, den] = [[a - b + 1.0, 1.0 - a], [1.0 - b, 2.0 - b]].map(|g| g.map(Dd::new));
     let r = mul_gamma_ratio(num, den, || Some(r))?;

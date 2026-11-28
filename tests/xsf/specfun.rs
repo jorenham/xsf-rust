@@ -1427,6 +1427,19 @@ fn test_hyp1f1_pole_polynomial() {
 }
 
 #[test]
+fn test_hyp1f1_pole_polynomial_underflow() {
+    // exact rational sums; these were NaN, as e^x M(1 - a, 2 - b, -x) is subnormal or 0
+    let actual = [
+        xsf::hyp1f1(-100.0, -760.0, -965.0),
+        xsf::hyp1f1(-100.0, -760.0, -1030.0),
+        xsf::hyp1f1(-1032.0, -2762.0, -2465.7),
+    ];
+    let desired =
+        [1.551_008_270_220_962_9e-28, 2.521_344_158_728_501e-22, 4.000_499_303_663_996_5e-283];
+    xsref::np_assert_allclose!(actual, desired, rtol = 5e-15);
+}
+
+#[test]
 fn test_hyp1f1_huge_b_minus_a() {
     // Arb; these took ~(b - a) steps (up to 21 s), and were 0
     let abx = [(0.5, 1e9, -1e8), (100.3, 2e8, -2e6), (3.7, 2.1e9, -1e9), (-3.7, 1e7, -5e6)];
