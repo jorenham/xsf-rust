@@ -768,12 +768,7 @@ fn hyp2f1_transform2_limit_series_cminus_a_int_generator(
                 * crate::binom(c - 1.0, b - 1.0)
                 * poch(c - a + 1.0, m - 1.0)
                 * ldexp_sat(gammas.mantissa.re, gammas.exponent - scaled_factor.exponent);
-            // Unlike in xsf, use an integer power for the rounded index to retain small phases.
-            factor = if n != c - a {
-                (1.0 / z).powi(k as i32) * f
-            } else {
-                f / z.powf(k_)
-            };
+            factor = f / z.powf(k_);
         }
         let term = factor;
         let f = (b + m + k_) * (k_ + a - c + 1.0) / ((k + 1) as f64 * (m + k_ + 1.0));
@@ -1076,19 +1071,18 @@ fn hyp2f1_transform2_limiting_case(a: f64, b: f64, c: f64, m: f64, z: C64) -> (S
     let finite = finite_factor.mantissa * finite_sum;
     let n = c - a;
     let n_int = n.round();
-    let near_int = (n - n_int).abs() < HYP2F1_EPS;
-    // Unlike in xsf, take x - m as c - a for c - a below 1/2 and not near an integer, so that a
-    // zero of 1 / Gamma(c - a) cancels the pole of digamma(c - a) exactly.
-    let x_m = if near_int || n_int > 0.0 {
-        cb - m
-    } else {
+    // Unlike in xsf, require an integer c - a (in binary64), so that the switch at k == n occurs.
+    let n_is_integer = n == n_int;
+    // Unlike in xsf, take x - m as c - a for c - a below 1/2 and not an integer, so that a zero of
+    // 1 / Gamma(c - a) cancels the pole of digamma(c - a) exactly.
+    let x_m = if n < 0.5 && !n_is_integer {
         Dd::new(n)
+    } else {
+        cb - m
     };
     let mut factor = gamma_ratio([c_dd, b_dd + m], [a_dd, b_dd, x_m, (m + 1.0).into()]);
     factor.mantissa *= neg_one_pow(m);
-    let series = if near_int {
-        // Unlike in xsf, pass an integer at the positive-parameter coefficient switch.
-        let n = if n_int > 0.0 && b > 0.0 { n_int } else { n };
+    let series = if n_is_integer {
         let g = hyp2f1_transform2_limit_series_cminus_a_int_generator(a, b, c, m, n, factor, z);
         series_eval(weighted(g, &mut series_abs))
     } else {
@@ -1905,8 +1899,9 @@ pub(crate) fn hyp2f1_continued_c64(
 
 /// `hyp2f1_continued` if its error estimate is below half its distance from `result`, which is
 /// then less accurate, or below the estimated error of `result`. For Re z > 1, where a small
-/// component may stem from the cut, a `result` within sqrt(eps) relative to it is also kept if the
-/// estimate exceeds a component, or only that component if the error of `result` is larger.
+/// component may stem from the cut, if the continuation's error estimate exceeds that component
+/// and both the distance and the error of `result` are below sqrt(eps) relative to it, `result`
+/// is kept: only in that component if its error exceeds the continuation's, else entirely.
 fn hyp2f1_continuation(
     a: f64,
     b: f64,
@@ -1926,7 +1921,8 @@ fn hyp2f1_continuation(
         return None;
     }
     // (keep a close `result` if the estimate does not resolve a component)
-    let unresolved = z.re > 1.0 && error >= f.re.abs().min(f.im.abs()) && distance < tolerance;
+    let close = distance < tolerance && result_error < tolerance;
+    let unresolved = z.re > 1.0 && error >= f.re.abs().min(f.im.abs()) && close;
     if !unresolved {
         return Some(f);
     }
@@ -2159,17 +2155,18 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
         value: result,
         error: f64::EPSILON * best.cancellation * result.norm(),
     };
-    let continued = (result.is_nan() || best.is_lossy())
+    let lossy = result.is_nan() || best.is_lossy();
+    let continued = lossy
         .then(|| hyp2f1_continuation(a, b, c, z, estimate))
         .flatten();
     continued.unwrap_or_else(|| {
-        // Unlike in xsf, if that fails for a NaN limit, use the Euler form even if it does not
-        // reduce a and b, if usable.
-        if euler || !result.is_nan() {
+        // Unlike in xsf, if that fails, use the Euler form even if it does not reduce a and b:
+        // for a NaN limit if usable, else if not lossy.
+        if euler || !lossy {
             return result;
         }
         hyp2f1_inverse_euler_limit(a, b, c, m, z)
-            .filter(|l| l.is_usable())
+            .filter(|l| l.is_usable() && (result.is_nan() || !l.is_lossy()))
             .map_or(result, |l| l.value)
     })
 }

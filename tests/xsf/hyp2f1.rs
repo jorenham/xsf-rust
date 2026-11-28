@@ -901,7 +901,7 @@ fn test_hyp2f1_c64_inverse_near_integer_index() {
         }
     }
 
-    // The integer power at the switch must not add a phase on the negative real axis.
+    // No phase may be added on the negative real axis, and the small one just above it is kept.
     let c = f64::from_bits(6.5_f64.to_bits() - 1);
     assert_eq!(xsf::hyp2f1(3.5, 2.5, c, c64(-1.2, 0.0)).im, 0.0);
     let actual = xsf::hyp2f1(3.5, 2.5, c, c64(-1.2, 1e-30));
@@ -911,6 +911,60 @@ fn test_hyp2f1_c64_inverse_near_integer_index() {
         rtol = 1e-11,
         atol = 0.0
     );
+}
+
+#[test]
+fn test_hyp2f1_c64_inverse_near_integer_c_minus_a() {
+    // a - b at or within an ulp of an integer, and c - a close to an integer.
+    // Arb references at the exact binary64 arguments.
+    for (a, b, c, z, expected) in [
+        (
+            0.5,
+            -0.499_999_999_999_999_94,
+            0.499_999_999_999_999_94,
+            c64(-2.0, 0.0),
+            c64(1.732_050_807_568_877_2, 0.0),
+        ),
+        (
+            2.152_796_829_691_755_4e-10,
+            -0.999_999_999_784_720_2,
+            2.152_796_829_690_828_4e-10,
+            c64(1.321_685_274_458_378_5, -0.023_711_884_501_149_47),
+            c64(-0.321_685_274_521_643_4, 0.023_711_884_719_402_66),
+        ),
+        (
+            2.75,
+            0.75,
+            f64::from_bits(1.75_f64.to_bits() + 1),
+            c64(-2.0, 0.5),
+            c64(0.304_865_472_105_141_5, 0.048_091_901_933_671),
+        ),
+        (
+            3.75,
+            -0.25,
+            f64::from_bits(4.75_f64.to_bits() + 1),
+            c64(-2.0, 0.5),
+            c64(1.267_677_530_937_559_2, -0.047_682_872_820_897_51),
+        ),
+        (
+            0.75,
+            -31.25,
+            f64::from_bits(3.75_f64.to_bits() + 1),
+            c64(1.3, -1e-20),
+            c64(0.130_000_381_251_430_4, 6.759_950_303_208_839e-22),
+        ),
+        (
+            -0.75,
+            -1.75,
+            f64::from_bits((-0.75_f64).to_bits() - 1),
+            c64(1.3, -1e-20),
+            c64(0.085_989_851_298_392_26, -0.085_989_851_298_392_98),
+        ),
+    ] {
+        for (a, b) in [(a, b), (b, a)] {
+            np_assert_allclose!([xsf::hyp2f1(a, b, c, z)], [expected], rtol = 1e-14);
+        }
+    }
 }
 
 #[test]
