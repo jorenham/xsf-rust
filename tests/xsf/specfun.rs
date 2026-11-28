@@ -1427,8 +1427,8 @@ fn test_hyp1f1_pole_polynomial() {
 }
 
 #[test]
-fn test_hyp1f1_pole_polynomial_underflow() {
-    // exact rational sums; these were NaN, as e^x M(1 - a, 2 - b, -x) is subnormal or 0
+fn test_hyp1f1_pole_polynomial_tail_underflow() {
+    // exact rational sums at the binary64 inputs
     let actual = [
         xsf::hyp1f1(-100.0, -760.0, -965.0),
         xsf::hyp1f1(-100.0, -760.0, -1030.0),
