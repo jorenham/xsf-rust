@@ -1977,6 +1977,15 @@ fn hyp2f1_continuation(
     })
 }
 
+/// Whether `hyp2f1_c64` at a real z = x > 1 can take the Euler polynomial for a negative integer
+/// c - a or c - b, or the limit for an integer c - a - b (`hyp2f1_near_one`) or a - b
+/// (`hyp2f1_inverse`), each up to rounding
+pub(crate) fn hyp2f1_cut_limit(a: f64, b: f64, c: f64, x: f64) -> bool {
+    let neg_int = |t: f64| t == t.trunc() && t < 0.0;
+    let near_int = |t: f64| (t - t.round()).abs() < HYP2F1_EPS;
+    neg_int(c - a) || neg_int(c - b) || near_int(if x < 1.1 { c - a - b } else { a - b })
+}
+
 fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64) -> C64 {
     if let Some(value) = hyp2f1_incomplete_beta(a, b, c, z) {
         return value;
@@ -2716,7 +2725,8 @@ impl Hyp2F1Arg for num_complex::Complex<f64> {
 /// - NaN where the internal error estimates say that none of its digits are correct;
 /// - usually NaN for $z > 1$, where it is generally complex, unless $a_1$, $a_2$, $b - a_1$ or
 ///   $b - a_2$ is a non-positive integer, so that it is a polynomial, or a polynomial times a power
-///   of $1 - z$, if that is real;
+///   of $1 - z$, if that is real; if $a_1$ or $a_2$ is only near a non-positive integer, it can be
+///   the real part of the principal value;
 /// - $\pm\infty$ at $z = 1$ where it diverges, and $+\infty$ e.g. at a pole of $b$, or where
 ///   $b - a_1$ or $b - a_2$ rounds to $b$.
 ///
