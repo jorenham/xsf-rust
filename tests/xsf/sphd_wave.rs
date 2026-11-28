@@ -295,3 +295,20 @@ fn test_prolate_radial1_tiny_c_derivative() {
     let (_, derivative) = xsf::prolate_radial1_nocv(16, 21, 1e-300, 1.302_378_006_364_801_5e303);
     xsref::np_assert_allclose!([derivative], [7.169_240_660_491_026e-304], rtol = 1e-12);
 }
+
+/// https://github.com/jorenham/xsf-rust/issues/2079
+#[test]
+fn test_segv_small_c() {
+    // within [n (n + 1), n (n + 1) + c^2] (prolate) or [n (n + 1) - c^2, n (n + 1)] (oblate)
+    let c = 2.0_f64.powi(-32);
+    assert_eq!(xsf::prolate_segv(16, 33, c), 1122.0);
+    assert_eq!(xsf::oblate_segv(16, 33, c), 1122.0);
+
+    let (_, derivative) = xsf::prolate_radial1_nocv(16, 33, c, 16_690_387_510_334.95);
+    xsref::np_assert_allclose!([derivative], [-1.687_887_547_722_283_4e-15], rtol = 1e-12);
+
+    let (value, derivative) =
+        xsf::prolate_radial1_nocv(2, 42, 5.128_591_692_677_307e-9, 29_523_974_979.971_622);
+    let expected = [-0.002_250_805_395_307_858_3, -3.119_934_534_249_762e-11];
+    xsref::np_assert_allclose!([value, derivative], expected, rtol = 1e-13);
+}
