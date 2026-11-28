@@ -1966,6 +1966,15 @@ fn hyp2f1_continuation(
     })
 }
 
+/// Whether `hyp2f1_c64` at a real z = x > 1 takes the Euler polynomial for a negative integer
+/// c - a or c - b, or the limit for an integer c - a - b (`hyp2f1_near_one`) or a - b
+/// (`hyp2f1_inverse`), each up to rounding
+pub(crate) fn hyp2f1_cut_limit(a: f64, b: f64, c: f64, x: f64) -> bool {
+    let neg_int = |t: f64| t == t.trunc() && t < 0.0;
+    let near_int = |t: f64| (t - t.round()).abs() < HYP2F1_EPS;
+    neg_int(c - a) || neg_int(c - b) || near_int(if x < 1.1 { c - a - b } else { a - b })
+}
+
 fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64) -> C64 {
     if let Some(value) = hyp2f1_incomplete_beta(a, b, c, z) {
         return value;

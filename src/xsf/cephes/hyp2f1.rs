@@ -24,6 +24,7 @@ use crate::utils::{is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod, two_sum};
 use crate::xsf::cephes::{gamma, gammasgn, lgam_ratio, lgam_sgn, psi, rgamma};
+use crate::xsf::hyp2f1_cut_limit;
 
 pub(crate) const HYP2F1_EPS: f64 = 1.0e-13;
 
@@ -1636,10 +1637,12 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
                 match rounded {
                     Some(alt) if better(&alt) => return alt.0,
                     // Unlike in xsf, if the rounded polynomial is rejected, the real part of a
-                    // finite principal value away from a pole of `c` that `y` differs from, as
-                    // `y` sums a diverging series; for large parameters, where the complex
+                    // finite principal value that `y` differs from, as `y` sums a diverging
+                    // series: away from a pole of `c` and where that value takes no limit
+                    // (`hyp2f1_cut_limit`); for large parameters, where the complex
                     // transformations can lose all precision, only if `y` is finite.
                     None if !near_pole(c)
+                        && !hyp2f1_cut_limit(a, b, c, x)
                         && principal.is_finite()
                         && (y.is_finite() || !is_large(a, b, c))
                         && y != principal =>
