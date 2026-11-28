@@ -1391,8 +1391,8 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
     let positive_parameters = a > 0.0 && a.is_finite() && b > 0.0 && b < c && c.is_finite();
     if z.is_real() || !positive_parameters {
         // Unlike in xsf, for b < 0 < a and c < a, or a and b swapped, use the transform in the
-        // negative upper parameter if it cancels less or this one is not finite, and continue the
-        // selected series analytically if it cancels.
+        // negative upper parameter if it cancels less or this one is not finite, and try analytic
+        // continuation if the selected series cancels.
         let series = series_eval_conditioned(series_generator, HYP2F1_EPS, 0.0);
         let pfaff = Cancelled {
             value: (1.0 - z).powf(-a) * series.value,
@@ -1768,7 +1768,8 @@ fn hyp2f1_taylor_step<const N: usize>(
 
 /// F(a, b; c; z) for c > 0, a or b > 0 and |1 - z| < 1 by analytic continuation of the Maclaurin
 /// series at x0 = min(1/2, 1 - |1 - z|) along the real axis to 1 - |1 - z| and then along the
-/// circle about 1 through z, with its estimated error, and whether F or F' overflowed on the way.
+/// circle about 1 through z, with its estimated error, and whether it recovered from overflow:
+/// x0 was halved, as a Maclaurin sum at x0 overflowed, or F or F' left the f64 range on the path.
 /// If a b < 0, x0 is also at most c / (4 |a b|). While F or F' at x0 is not finite, x0 is
 /// halved. For |1 - z| > 1 and Re z < 1, the same for its Pfaff transform.
 //
@@ -1830,7 +1831,7 @@ fn hyp2f1_continued(a: f64, b: f64, c: f64, z: C64) -> Option<(Estimate, bool)> 
     // F' = (a b / c) F(a + 1, b + 1; c + 1) (DLMF 15.5.1)
     let ab_c = Some(ab / c).filter(|ab_c| ab_c.is_finite())?;
     // (halving x0 while F or F' is not finite, as they tend to 1 and a b / c with x0, until 0)
-    let mut overflowed = false;
+    let mut recovered = false;
     let (x, errors) = loop {
         let [f, g] =
             [(a, b, c), (a + 1.0, b + 1.0, c + 1.0)].map(|(a, b, c)| maclaurin(a, b, c, x0));
@@ -1839,7 +1840,7 @@ fn hyp2f1_continued(a: f64, b: f64, c: f64, z: C64) -> Option<(Estimate, bool)> 
         if x[0].is_finite() && x[1].is_finite() {
             break (x, [f_error, g_error * ab_c.abs()]);
         }
-        (x0, overflowed) = (x0 / 2.0, true);
+        (x0, recovered) = (x0 / 2.0, true);
         if x0 == 0.0 {
             return None;
         }
@@ -1883,7 +1884,7 @@ fn hyp2f1_continued(a: f64, b: f64, c: f64, z: C64) -> Option<(Estimate, bool)> 
         // (rescaled, as the equation is linear, exactly while the scaled values stay normal)
         let (next, shift) = normalized(next);
         (x, p, scale) = (next, q, scale + shift);
-        overflowed |= scale > f64::MAX_EXP;
+        recovered |= scale > f64::MAX_EXP;
     }
     // (with the row times 2^-row_scale, as it grows like F and F')
     let (mut row, mut row_scale, mut error) = ([C64::ONE, C64::ZERO], 0, 0.0);
@@ -1902,7 +1903,7 @@ fn hyp2f1_continued(a: f64, b: f64, c: f64, z: C64) -> Option<(Estimate, bool)> 
         value: value.ldexp(scale),
         error: ldexp_f64(error, scale),
     };
-    Some((estimate, overflowed))
+    Some((estimate, recovered))
 }
 
 /// `x` times 2^-shift, with its largest component magnitude in [0.5, 1) if finite and nonzero,
@@ -1923,8 +1924,8 @@ pub(crate) fn hyp2f1_continued_c64(
 }
 
 /// `hyp2f1_continued` if its error estimate is below half its distance from `result`, which is
-/// then less accurate, or below the estimated error of `result` if neither F nor F' overflowed
-/// on the way. For Re z > 1, where a small component may stem from the cut, if the
+/// then less accurate, or below the estimated error of `result` if `hyp2f1_continued` did not
+/// recover from overflow. For Re z > 1, where a small component may stem from the cut, if the
 /// continuation's error estimate exceeds that component and both the distance and the error of
 /// `result` are below sqrt(eps) relative to it, `result` is kept: only in that component if its
 /// error exceeds the continuation's, else entirely.
@@ -1938,13 +1939,13 @@ fn hyp2f1_continuation(
         error: result_error,
     }: Estimate,
 ) -> Option<C64> {
-    let (Estimate { value: f, error }, overflowed) = hyp2f1_continued(a, b, c, z)?;
+    let (Estimate { value: f, error }, recovered) = hyp2f1_continued(a, b, c, z)?;
     // (a first-order estimate, so only if well below one; NaN `result` is less accurate)
     let (tolerance, distance) = (f64::EPSILON.sqrt() * f.norm(), (result - f).norm());
     let less_accurate = result_error > error;
-    // (unless F or F' overflowed: for such large parameters, both estimates exceed the errors by
-    // different factors, so the smaller one need not be the more accurate)
-    let preferred = less_accurate && !overflowed;
+    // (unless it recovered from overflow: for such large parameters, both estimates exceed the
+    // errors by different factors, so the smaller one need not be the more accurate)
+    let preferred = less_accurate && !recovered;
     let accurate = error < tolerance && (preferred || !(distance <= 2.0 * error));
     if !accurate {
         return None;

@@ -1746,8 +1746,8 @@ fn test_hyp2f1_c64_continued_overflow() {
             c64(-38_039_042_057_091.81, -23_039_642_408_117.945),
             5e-14,
         ),
-        // For a > 0 > b and Re z < 0, the Pfaff transform in b is kept, as its continuation
-        // overflows and agrees with it
+        // For a > 0 > b and Re z < 0, the Pfaff transform in b is kept, as the continuation of
+        // the transform in a recovers from overflow and agrees with it
         (
             384.713_658_287_211_96,
             -384.032_782_080_174_4,
