@@ -4219,6 +4219,12 @@ fn test_hyp2f1_f64_x_gt_1_near_neg_int_principal() {
     );
     let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
     np_assert_allclose!(actual, [0.063_339_404_539_645_7; 2], rtol = 5e-13);
+
+    // near a pole of c, where c - a rounds to an integer, the principal value
+    let (a, b, c, x) =
+        (2.0, -1.000_000_000_000_000_9, -2.000_000_000_000_000_4, 1.000_000_000_000_001_8);
+    let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+    np_assert_allclose!(actual, [3.568_119_231_764_857e44; 2], rtol = 2e-14);
 }
 
 #[test]
