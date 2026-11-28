@@ -968,6 +968,40 @@ fn test_hyp2f1_c64_inverse_near_integer_c_minus_a() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_near_integer_c_minus_b() {
+    // a - b a few ulps off an integer, and c - b an integer or close to one (#2408).
+    // Arb at the binary64 inputs, relative to the norm.
+    for (a, b, c, z, expected) in [
+        (
+            2.647_768_371_308_627_5,
+            5.647_768_371_308_625,
+            6.647_768_371_308_625,
+            c64(0.906_413_185_721_517_1, 0.639_373_329_776_489_1),
+            c64(-3.177_249_389_437_122_3, 0.147_230_242_990_553_62),
+        ),
+        (
+            4.999_999_995_243_706,
+            -4.756_295_372_180_719_5e-9,
+            7.999_999_995_243_705,
+            c64(-1.106_803_320_725_049, 0.808_325_165_937_730_6),
+            c64(1.000_000_002_674_220_6, -1.355_099_589_656_194_8e-9),
+        ),
+        (
+            4.450_121_311_954_057,
+            1.450_121_311_954_054_8,
+            6.450_121_311_954_056,
+            c64(1.376_522_893_313_343_8, 1.283_799_978_708_977),
+            c64(-0.456_295_124_945_590_8, 0.954_520_511_153_198_4),
+        ),
+    ] {
+        for (z, expected) in [(z, expected), (z.conj(), expected.conj())] {
+            let actual = xsf::hyp2f1(a, b, c, z);
+            assert!((actual - expected).norm() <= 1e-14 * expected.norm(), "{z}: {actual}");
+        }
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_triangle_map() {
     // Schwarz–Christoffel maps for thin triangles. Arb references at the binary64 inputs.
     for (a, d, x, y, re, im) in [
