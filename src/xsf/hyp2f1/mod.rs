@@ -2673,7 +2673,8 @@ impl Hyp2F1Arg for num_complex::Complex<f64> {
 /// - NaN where the internal error estimates say that none of its digits are correct;
 /// - usually NaN for $z > 1$, where it is generally complex, unless $a_1$, $a_2$, $b - a_1$ or
 ///   $b - a_2$ is a non-positive integer, so that it is a polynomial, or a polynomial times a power
-///   of $1 - z$, if that is real;
+///   of $1 - z$, if that is real; if $a_1$ or $a_2$ is only near a non-positive integer, it can be
+///   the real part of the principal value;
 /// - $\pm\infty$ at $z = 1$ where it diverges, and $+\infty$ e.g. at a pole of $b$, or where
 ///   $b - a_1$ or $b - a_2$ rounds to $b$.
 ///

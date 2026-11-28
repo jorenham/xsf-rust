@@ -1635,10 +1635,13 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
                     .filter(|&(_, e)| e < HYP2F1_LOST);
                 match rounded {
                     Some(alt) if better(&alt) => return alt.0,
-                    // Unlike in xsf, else the real part of the principal value, as `y` sums a
-                    // diverging series. For large parameters, where its transformations can lose
-                    // all precision, only if that sum is finite (and so wrong).
-                    None if y.is_finite() || !is_large(a, b, c) => return principal,
+                    // Unlike in xsf, if the rounded polynomial is rejected, the real part of a
+                    // finite principal value, as `y` sums a diverging series; for large
+                    // parameters, where the complex transformations can lose all precision, only
+                    // if `y` is finite.
+                    None if principal.is_finite() && (y.is_finite() || !is_large(a, b, c)) => {
+                        return principal;
+                    },
                     _ => {},
                 }
             }
