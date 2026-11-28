@@ -1408,7 +1408,7 @@ pub(crate) fn chgm_long_poly(a: f64, b: f64, x: f64) -> Option<f64> {
 
 /// Kummer's function `M(a, b, x)`.
 ///
-/// Unlike in xsf, in code order (`x0` is the argument; from 4 on, `a` and `x` are `b - a` and
+/// Unlike in xsf, in code order (`x0` is the argument; from 5 on, `a` and `x` are `b - a` and
 /// `-x0` if `x0 < 0`, DLMF 13.2.39):
 ///
 /// 1. NaNs, `a = 0`, and `a = b` for finite non-pole `b` return at once (scipy/xsf#365). At the
@@ -1418,18 +1418,19 @@ pub(crate) fn chgm_long_poly(a: f64, b: f64, x: f64) -> Option<f64> {
 ///    `b - a` errs by more than a rounding: the series of DLMF 13.2.39 in double-double with the
 ///    exact `b - a`, if its error bound is below `eps` (no issue).
 /// 3. Non-integer `b < 0`: `chgm_neg_b`, if that is accurate (scipy/xsf#365).
-/// 4. `a = -n >= -10^6`, `b > 0`, `n x > b`, `x0 > -700`: `chgm_poly`, if finite (scipy/xsf#365).
-/// 5. `a >= 2`, `b > 0`, or `a > -1`, `x > 30 + |b|`: the series in full (scipy/xsf#365).
-/// 6. No recurrence in `a` over 10^6 steps, nor for the series with non-integer `b < 0`, but that
+/// 4. `a = -n >= -10^6`, `b > 0`, `x0 < -n`: `chgm_poly` (#2251).
+/// 5. `a = -n >= -10^6`, `b > 0`, `n x > b`, `x0 > -700`: `chgm_poly`, if finite (scipy/xsf#365).
+/// 6. `a >= 2`, `b > 0`, or `a > -1`, `x > 30 + |b|`: the series in full (scipy/xsf#365).
+/// 7. No recurrence in `a` over 10^6 steps, nor for the series with non-integer `b < 0`, but that
 ///    series at `a` itself, or the one at `x0 < 0`, if accurate, or else an overflow (see below), 0
 ///    or NaN (scipy/xsf#365).
-/// 7. The terms don't underflow (see `rescale_term`, scipy/xsf#544), and a negligible nonzero term
+/// 8. The terms don't underflow (see `rescale_term`, scipy/xsf#544), and a negligible nonzero term
 ///    only marks convergence if they can't grow again (scipy/xsf#454).
-/// 8. Non-integer `b < 0`: up to 100000 terms, until the rest is negligible (scipy/xsf#365).
-/// 9. An unconverged sum is scaled by `e^x0` (DLMF 13.2.39) too, and past 500 terms with
-///    `mul_exp` for `x0 <= -700` (scipy/xsf#365).
-/// 10. A sum that cancels or doesn't converge: see `chgm_fallback` (scipy/xsf#365).
-/// 11. NaN if a sum is wrong or lossy (see `KummerSum`), for finite `a`, `x0` and non-pole `b`
+/// 9. Non-integer `b < 0`: up to 100000 terms, until the rest is negligible (scipy/xsf#365).
+/// 10. An unconverged sum is scaled by `e^x0` (DLMF 13.2.39) too, and past 500 terms with
+///     `mul_exp` for `x0 <= -700` (scipy/xsf#365).
+/// 11. A sum that cancels or doesn't converge: see `chgm_fallback` (scipy/xsf#365).
+/// 12. NaN if a sum is wrong or lossy (see `KummerSum`), for finite `a`, `x0` and non-pole `b`
 ///     (scipy/xsf#365).
 #[allow(clippy::needless_late_init)]
 pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
@@ -1507,6 +1508,12 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
         if let Some(hg) = chgm_neg_b(x, a, b) {
             return hg;
         }
+    }
+
+    // Unlike in xsf, sum the polynomial M(-n, b, x) directly for x < -n, where its terms have one
+    // sign and are fewer than those of the series of DLMF 13.2.39 (over -x)
+    if x < a && b > 0.0 && is_nonpos_int(a) && a >= -MAX_SERIES_ITERATIONS {
+        return chgm_poly(-a as i32, b, x, 0.0);
     }
 
     //  DLMF 13.2.39

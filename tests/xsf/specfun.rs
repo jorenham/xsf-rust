@@ -1530,6 +1530,29 @@ fn test_hyp1f1_neg_int_a() {
 }
 
 #[test]
+fn test_hyp1f1_neg_int_a_large_neg_x() {
+    // Arb; in xsf these are 0, 0, NaN, NaN, NaN, and 0
+    let abx = [
+        (-20.0, 112.0, -1e5),
+        (-20.0, 112.5, -1e5),
+        (-14.0, 178.0, -1e5),
+        (-14.0, 178.0, -30_876_068.237_608_302),
+        (-14.0, 178.0, -1e6),
+        (-20.0, 112.0, -7e4),
+    ];
+    let expected = [
+        2.136_220_915_354_391e58,
+        1.967_605_997_530_539_6e58,
+        1.945_825_504_001_227e38,
+        1.355_964_082_479_270_9e73,
+        1.899_607_476_553_516e52,
+        1.723_751_295_724_496_3e55,
+    ];
+    let actual = abx.map(|(a, b, x)| xsf::hyp1f1(a, b, x));
+    xsref::np_assert_allclose!(actual, expected, rtol = 1e-15);
+}
+
+#[test]
 fn test_hyp1f1_long_laguerre() {
     // Arb at b = 2.5 and x = 3. The recurrence loses accuracy at these degrees.
     let cases = [(-100_000.0, 6.385_968_463_628_578e-6), (-1_000_000.0, 5.349_303_121_651_742e-7)];
