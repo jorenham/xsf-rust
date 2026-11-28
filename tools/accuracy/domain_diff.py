@@ -93,6 +93,8 @@ BUDGET: Final = 10  # seconds of wall-clock per domain; REPEATS pairs of runs of
 ROUNDS: Final = 8
 MIN_SECONDS: Final = 0.03
 SLOWDOWN: Final = 1.25
+# seconds between the logged running totals, so that a cancelled run keeps them
+PROGRESS_SECONDS: Final = 60.0
 CACHE: Final = accuracy.CACHE / "domain-diff"
 TSV: Final = accuracy.CACHE / "domain-diff.tsv"
 COLUMNS: Final = (
@@ -121,6 +123,10 @@ def timed(phase: str) -> Generator[None]:
         yield
     finally:
         TIMES[phase] += time.monotonic() - start
+
+
+def times() -> str:
+    return ", ".join(f"{phase} {t:.1f} s" for phase, t in TIMES.items())
 
 
 class Quasi(random.Random):
@@ -215,7 +221,7 @@ def references(
     todo = {k: a for k, a in zip(keys, args, strict=True) if k not in cache}
     new: dict[str, accuracy.Ref | str] = {}
     COUNTS["cached references"] += len(keys) - len(todo)
-    COUNTS["computed references"] += len(todo)
+    COUNTS["reference cache misses"] += len(todo)
     if todo:
         accuracy.log(f"{spec.name}: computing {len(todo)} references")
         tasks = [(spec.name, a) for a in todo.values()]
@@ -304,7 +310,7 @@ class Comparison(NamedTuple):
 
 
 def evaluate(side: str, exe: Path, lines: list[fuzz_diff.Line]) -> list[Value] | str:
-    with timed(f"{side} values"):
+    with timed(f"{side} values (overlapping)"):
         return fuzz_diff.evaluate(exe, lines)
 
 
@@ -325,7 +331,7 @@ def compare(
         spans.append(range(len(lines), len(lines) + len(xs)))
         lines += [(dom.call or spec.func, x) for x in xs]
     # (both revisions at once, so also timed together)
-    with timed("values"):
+    with timed("values (both sides, elapsed)"):
         with ThreadPoolExecutor() as threads:
             res = list(threads.map(evaluate, SIDES, exes, [lines] * len(exes)))
         # a timeout of one revision only is probably the load of the machine, so it gets a retry
@@ -359,7 +365,7 @@ def compare(
         ids = [*cand_a, *cand_b, *rest]
         if need := len(cand_a) + len(cand_b):
             accuracy.log(f"{spec.name}: {need} inputs of (a) or (b) need references")
-        with timed("references"):
+        with timed("references (lookup and computation)"):
             refs = references(spec, [lines[i][1] for i in ids], pool)
         errs = {
             i: (error(b[i], r), error(h[i], r))
@@ -527,6 +533,7 @@ def main() -> None:
     for side, rev in zip(SIDES, (opts.base, opts.head), strict=True):
         with timed(f"{side} build"):
             exes.append(fuzz_diff.program(rev))
+        accuracy.log(f"{side} build: {TIMES[f'{side} build']:.1f} s")
     mp.mp.dps = specs.DPS
 
     print("|", " | ".join(COLUMNS), "|")
@@ -534,8 +541,12 @@ def main() -> None:
     flagged: list[tuple[float, str]] = []
     failed = inconclusive = slow = False
     with multiprocessing.Pool(opts.jobs, maxtasksperchild=500) as pool:
-        for spec in chosen:
+        last = time.monotonic()
+        for i, spec in enumerate(chosen, 1):
             res = compare(spec, exes, pool, opts)
+            if time.monotonic() - last >= PROGRESS_SECONDS:
+                last = time.monotonic()
+                accuracy.log(f"{i}/{len(chosen)} specs: {times()}")
             for row in res.rows:
                 print("|", " | ".join(row), "|", flush=True)
             flagged += res.flagged
@@ -548,11 +559,10 @@ def main() -> None:
     )
     lines = [line for _, line in sorted(flagged, reverse=True)]
     TSV.write_text("".join(f"{line}\n" for line in [head, *lines]))
-    for phase, t in TIMES.items():
-        accuracy.log(f"{phase}: {t:.1f} s")
+    accuracy.log(times())
     accuracy.log(
         f"{COUNTS['cached references']} references cached, "
-        f"{COUNTS['computed references']} computed"
+        f"{COUNTS['reference cache misses']} cache misses"
     )
     domains = sum(len(s.domains) for s in chosen)
     accuracy.log(

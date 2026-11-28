@@ -70,12 +70,15 @@ jobs:
       - id: key
         if: always() && steps.src.outputs.changed
         run: |
+          # (the default shell has no pipefail)
+          set -o pipefail
           if [ -d tools/accuracy/.cache/domain-diff ]; then
             sums=$(find tools/accuracy/.cache/domain-diff -name "*.json" -print0 | sort -z |
               xargs -0r sha256sum)
             # (no key without a reference file, so that an empty cache is not saved)
             if [ -n "$sums" ]; then
-              echo "key=domain-diff-$(sha256sum <<< "$sums" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+              hash=$(sha256sum <<< "$sums" | cut -c1-16)
+              echo "key=domain-diff-$hash" >> "$GITHUB_OUTPUT"
             fi
           fi
 
