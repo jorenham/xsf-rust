@@ -4209,6 +4209,16 @@ fn test_hyp2f1_f64_x_gt_1_near_neg_int_principal() {
     let (a, b, c, x) = (3.25, -0.999_999_999_999_91, 1.75, 1.000_000_000_000_000_4);
     let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
     np_assert_allclose!(actual, [-0.857_142_857_142_918_4; 2], rtol = 1e-10);
+
+    // near a pole of c, the series, as the rounding of c - b makes the principal value inaccurate
+    let (a, b, c, x) = (
+        -14.123_838_229_358_9,
+        -3.000_000_000_000_017_3,
+        -11.000_000_000_000_009,
+        1.000_000_000_000_001_6,
+    );
+    let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+    np_assert_allclose!(actual, [0.063_339_404_539_645_7; 2], rtol = 5e-13);
 }
 
 #[test]
