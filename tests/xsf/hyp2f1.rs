@@ -1719,7 +1719,7 @@ fn test_hyp2f1_c64_continued_overflow() {
             c64(-9.638_761_507_193_255e210, -1.290_666_613_726_215_8e211),
             2e-12,
         ),
-        // and its Maclaurin sums at 1 - |1 - z| overflow
+        // and its Maclaurin sums at 1 - |1 - w| for w = z / (z - 1) overflow
         (
             590.796_455_369_661_2,
             -358.053_583_879_815,
@@ -1745,6 +1745,16 @@ fn test_hyp2f1_c64_continued_overflow() {
             c64(-0.348_213_442_582_391_95, 0.292_302_070_167_259_84),
             c64(-38_039_042_057_091.81, -23_039_642_408_117.945),
             5e-14,
+        ),
+        // For a > 0 > b and Re z < 0, the Pfaff transform in b is kept, as its continuation
+        // overflows and agrees with it
+        (
+            384.713_658_287_211_96,
+            -384.032_782_080_174_4,
+            3.948_307_973_443_121_5,
+            c64(-0.455_316_871_513_820_94, 0.916_123_168_792_220_4),
+            c64(7.556_223_313_985_868e268, 7.472_128_681_962_508e269),
+            1e-13,
         ),
     ] {
         let actual = xsf::hyp2f1(a, b, c, z);
