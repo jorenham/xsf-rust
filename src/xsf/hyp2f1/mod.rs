@@ -1966,7 +1966,7 @@ fn hyp2f1_continuation(
     })
 }
 
-/// Whether `hyp2f1_c64` at a real z = x > 1 takes the Euler polynomial for a negative integer
+/// Whether `hyp2f1_c64` at a real z = x > 1 can take the Euler polynomial for a negative integer
 /// c - a or c - b, or the limit for an integer c - a - b (`hyp2f1_near_one`) or a - b
 /// (`hyp2f1_inverse`), each up to rounding
 pub(crate) fn hyp2f1_cut_limit(a: f64, b: f64, c: f64, x: f64) -> bool {
