@@ -522,25 +522,34 @@ fn series_eval_conditioned(mut g: impl FnMut() -> C64, tol: f64, first: f64) -> 
 }
 
 /// `series_eval_cancellation` of the sums of the pairs of terms, but with both their norms in the
-/// cancellation if `pairs`, and with the first `head` terms summed regardless of their size
+/// cancellation if `pairs`, and where only a small term k >= `head` ends the sum, or else the first
+/// small term if the sum does not converge
 fn series_eval_pairs(mut g: impl FnMut() -> (C64, C64), pairs: bool, head: u64) -> Cancelled {
-    let mut abs_sum = 0.0;
-    let mut terms = || {
+    let (mut sum, mut abs_sum, mut early) = (C64::ZERO, 0.0, None);
+    for k in 0..HYP2F1_MAXITER {
         let (first, second) = g();
         let term = first + second;
+        sum += term;
         abs_sum += if pairs {
             first.norm() + second.norm()
         } else {
             term.norm()
         };
-        term
-    };
-    let start = series_eval_fixed_length(&mut terms, C64::ZERO, head);
-    let sum = tools::series_eval(terms, start, HYP2F1_EPS, HYP2F1_MAXITER - head);
-    Cancelled {
-        value: sum,
-        cancellation: cancellation(abs_sum, sum),
+        if term.norm() < sum.norm() * HYP2F1_EPS {
+            let result = Cancelled {
+                value: sum,
+                cancellation: cancellation(abs_sum, sum),
+            };
+            if k >= head {
+                return result;
+            }
+            early.get_or_insert(result);
+        }
     }
+    early.unwrap_or(Cancelled {
+        value: C64::NAN,
+        cancellation: f64::INFINITY,
+    })
 }
 
 /// `series_eval_cancellation`, and the estimated relative size of the omitted tail, a geometric
@@ -2213,8 +2222,10 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64) -> C64 {
     // Unlike in xsf, pair the two series for a - b near an integer if that clearly cancels less,
     // counting for a near b both parts of each unpaired term, whose poles cancel within it.
     let near = (a - b).abs() < TRANSFORM2_POLE_OFFSET;
-    // Unlike in xsf, for |a - b| near an integer m, do not stop either sum before the m-th term,
-    // whose pole in a - b cancels that of the first term of the other series.
+    // Unlike in xsf, for |a - b| near an integer m < HYP2F1_MAXITER, start the tolerance check on
+    // the combined terms at index m instead of the first term, as the pole in a - b of term m
+    // cancels that of the first term of the other series; if that sum does not converge, use the
+    // first one that passes the check.
     let m = (a - b).abs().round();
     let near_integer = ((a - b).abs() - m).abs() < TRANSFORM2_POLE_OFFSET;
     let head = if near_integer && m < HYP2F1_MAXITER as f64 {
@@ -2251,24 +2262,23 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64) -> C64 {
     // Unlike in xsf, continue the Maclaurin series analytically if the 1/z series cancel.
     let value = if series.is_lossy() {
         hyp2f1_continuation(a, b, c, z, estimate).unwrap_or_else(|| {
-            // Unlike in xsf, else the paired 1/z series of the Euler transform if they clearly
-            // cancel less, as they also apply where c - max(a, b) is near a positive integer.
-            let paired = || {
-                let (series, full) =
-                    hyp2f1_transform2_near_integer((c - a, a), (c - b, b), Dd::new(b) - a, c, z)?;
-                // (compared with the rounding of the powers, also that of the Euler transform)
-                let cancellation = full + ((1.0 - z).ln() * (c - a - b)).norm();
-                let series = Cancelled {
-                    cancellation,
-                    ..series
-                };
-                Some((times_euler_power(a, b, c, z, series)?, cancellation))
-            };
             if euler {
-                series.value
-            } else {
-                hyp2f1_transform2_pick(series, paired).value
+                return series.value;
             }
+            // Unlike in xsf, else the paired 1/z series of the Euler transform if they clearly
+            // cancel less, also counting the rounding of its power, as they also apply where
+            // c - max(a, b) is near a positive integer.
+            hyp2f1_transform2_pick(series, || {
+                let (paired, full) =
+                    hyp2f1_transform2_near_integer((c - a, a), (c - b, b), Dd::new(b) - a, c, z)?;
+                let cancellation = full + ((1.0 - z).ln() * (c - a - b)).norm();
+                let paired = Cancelled {
+                    cancellation,
+                    ..paired
+                };
+                Some((times_euler_power(a, b, c, z, paired)?, cancellation))
+            })
+            .value
         })
     } else {
         series.value
