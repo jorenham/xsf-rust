@@ -1593,12 +1593,13 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
                 return y;
             }
             // Unlike in xsf, retry with near-negative-integer parameters rounded for x > 1, where
-            // the unrounded series diverges. Its bound adds its distance to the real part of the
-            // principal branch at the original parameters, which estimates the term that the
-            // rounding drops.
+            // the unrounded series diverges. Use its disagreement with the complex principal value
+            // as a heuristic estimate of the effect of rounding, and keep a finite result near a
+            // pole of `c` when both are rounded.
             let round = |t: f64, near: bool, it: f64| if near && it < 0.0 { it } else { t };
             let (ra, rb) = (round(a, neg_int_a, ia), round(b, neg_int_b, ib));
-            if poly.is_none() && x > 1.0 && (ra, rb) != (a, b) {
+            let keep = ra != a && rb != b && near_pole(c) && y.is_finite();
+            if poly.is_none() && x > 1.0 && (ra, rb) != (a, b) && !keep {
                 let rounded = hyp2f1_poly_dd(ra, rb, c, x)
                     .map(Scaled::to_f64)
                     .filter(accurate);
