@@ -522,10 +522,10 @@ fn series_eval_conditioned(mut g: impl FnMut() -> C64, tol: f64, first: f64) -> 
 }
 
 /// `series_eval_cancellation` of the sums of the pairs of terms, but with both their norms in the
-/// cancellation if `pairs`
-fn series_eval_pairs(mut g: impl FnMut() -> (C64, C64), pairs: bool) -> Cancelled {
+/// cancellation if `pairs`, and with the first `head` terms summed regardless of their size
+fn series_eval_pairs(mut g: impl FnMut() -> (C64, C64), pairs: bool, head: u64) -> Cancelled {
     let mut abs_sum = 0.0;
-    let sum = series_eval(|| {
+    let mut terms = || {
         let (first, second) = g();
         let term = first + second;
         abs_sum += if pairs {
@@ -534,7 +534,9 @@ fn series_eval_pairs(mut g: impl FnMut() -> (C64, C64), pairs: bool) -> Cancelle
             term.norm()
         };
         term
-    });
+    };
+    let start = series_eval_fixed_length(&mut terms, C64::ZERO, head);
+    let sum = tools::series_eval(terms, start, HYP2F1_EPS, HYP2F1_MAXITER - head);
     Cancelled {
         value: sum,
         cancellation: cancellation(abs_sum, sum),
@@ -2211,25 +2213,27 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64) -> C64 {
     // Unlike in xsf, pair the two series for a - b near an integer if that clearly cancels less,
     // counting for a near b both parts of each unpaired term, whose poles cancel within it.
     let near = (a - b).abs() < TRANSFORM2_POLE_OFFSET;
+    // Unlike in xsf, for |a - b| near an integer m, do not stop either sum before the m-th term,
+    // whose pole in a - b cancels that of the first term of the other series.
+    let m = (a - b).abs().round();
+    let near_integer = ((a - b).abs() - m).abs() < TRANSFORM2_POLE_OFFSET;
+    let head = if near_integer && m < HYP2F1_MAXITER as f64 {
+        m as u64
+    } else {
+        0
+    };
     let mut series = hyp2f1_transform2_pick(
-        series_eval_pairs(hyp2f1_transform2_generator(a, b, c, z), near),
+        series_eval_pairs(hyp2f1_transform2_generator(a, b, c, z), near, head),
         || hyp2f1_transform2_near_integer((a, c - a), (b, c - b), Dd::new(a) - b, c, z),
     );
     if euler {
         // use the one that cancels less (also paired)
         let euler_series = hyp2f1_transform2_pick(
-            series_eval_pairs(hyp2f1_transform2_euler_generator(a, b, c, z), near),
+            series_eval_pairs(hyp2f1_transform2_euler_generator(a, b, c, z), near, head),
             || hyp2f1_transform2_near_integer((c - a, a), (c - b, b), Dd::new(b) - a, c, z),
         );
         if euler_series.cancellation < series.cancellation {
-            // (times (1 - z)^(c - a - b), if both are normal)
-            let prefactor = (1.0 - z).powf(c - a - b);
-            if prefactor.norm().is_normal() && euler_series.value.norm().is_normal() {
-                series = Cancelled {
-                    value: prefactor * euler_series.value,
-                    ..euler_series
-                };
-            }
+            series = times_euler_power(a, b, c, z, euler_series).unwrap_or(series);
         }
     }
     // Unlike in xsf, if the 1/z series lose more than HYP2F1_EPS to cancellation, use the Pfaff
@@ -2246,12 +2250,41 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64) -> C64 {
     }
     // Unlike in xsf, continue the Maclaurin series analytically if the 1/z series cancel.
     let value = if series.is_lossy() {
-        hyp2f1_continuation(a, b, c, z, estimate).unwrap_or(series.value)
+        hyp2f1_continuation(a, b, c, z, estimate).unwrap_or_else(|| {
+            // Unlike in xsf, else the paired 1/z series of the Euler transform if they clearly
+            // cancel less, as they also apply where c - max(a, b) is near a positive integer.
+            let paired = || {
+                let (series, full) =
+                    hyp2f1_transform2_near_integer((c - a, a), (c - b, b), Dd::new(b) - a, c, z)?;
+                // (compared with the rounding of the powers, also that of the Euler transform)
+                let cancellation = full + ((1.0 - z).ln() * (c - a - b)).norm();
+                let series = Cancelled {
+                    cancellation,
+                    ..series
+                };
+                Some((times_euler_power(a, b, c, z, series)?, cancellation))
+            };
+            if euler {
+                series.value
+            } else {
+                hyp2f1_transform2_pick(series, paired).value
+            }
+        })
     } else {
         series.value
     };
     // Unlike in xsf, also try the paired 1 - z series if the 1/z series cancel.
     hyp2f1_near_balance_retry(a, b, c, 1.0 - z, value, series.cancellation)
+}
+
+/// `series` times the power (1 - z)^(c - a - b) of the Euler transform, if both are normal
+fn times_euler_power(a: f64, b: f64, c: f64, z: C64, series: Cancelled) -> Option<Cancelled> {
+    let prefactor = (1.0 - z).powf(c - a - b);
+    let normal = prefactor.norm().is_normal() && series.value.norm().is_normal();
+    normal.then(|| Cancelled {
+        value: prefactor * series.value,
+        ..series
+    })
 }
 
 /// F(a, b; c; z) from the Lopez-Temme series, if it cancels less than half as much as the 1/z
