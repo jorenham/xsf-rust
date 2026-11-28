@@ -479,8 +479,8 @@ fn qstar(
     }
     *qs = neg_one_pow(ip) * ck1 * (ck1 * qs0) / c;
     *qt = -2.0 / ck1 * (*qs);
-    // Unlike in xsf, if qs overflows (at small c, where the radial function need not), it is
-    // divided by `scale = ck1`, by which the caller multiplies R1 instead.
+    // Unlike in xsf, if qs is not finite (it overflows at small c, where the radial function
+    // need not), it is divided by `scale = ck1`, by which the caller multiplies R1 instead.
     *scale = 1.0;
     if !qs.is_finite() {
         *qs = neg_one_pow(ip) * (ck1 * qs0) / c;
@@ -861,14 +861,11 @@ fn rmn2l(
         }
 
         np = m + 2 * k - 2 + ip;
-        // Unlike in xsf, stop at the highest order nm2 that sphy computed without overflow, so
-        // that the truncated sum is finite.
+        // Unlike in xsf, stop at the highest order nm2 that sphy computed without overflow,
+        // instead of summing higher orders.
         if np > nm2 {
             break;
         }
-        // NOTE: `sy[np]` (and `dy[np]` below) is out of bounds (C++ UB, panics here) once np >= 252
-        // before convergence; since convergence is only checked for k > nm1 and np == n at
-        // k == nm1 + 1, this always happens for n >= 252 (if sphy didn't overflow first).
         *r2f += lg * r * (df[(k - 1) as usize] * sy[np as usize]);
         eps1 = (*r2f - sw).abs();
         if k > nm1 && eps1 < r2f.abs() * eps {
@@ -878,8 +875,9 @@ fn rmn2l(
     }
 
     // NOTE: `(int)` of NaN or +-inf is UB (see `int_x86`), and reachable here, e.g. when `*R2f`
-    // overflows, as for `c == 0`, so that rswfp/rswfo skip rmn2sp/rmn2so, which would otherwise
-    // return NaN or 1e300.
+    // overflows, as for `c == 0`, so that in xsf rswfp/rswfo skip rmn2sp/rmn2so, which would
+    // otherwise return NaN or 1e300. Here, rswfp compares their Wronskians instead, as rswfo does
+    // for all x > 1e-8.
     let id1 = int_x86((eps1 / r2f.abs() + eps).log10());
     *r2f *= a0;
 
@@ -891,8 +889,8 @@ fn rmn2l(
     // look at the value of Id to check for convergence; the returned
     // Status value is only checked for the occurrence of Status::NoMemory.
     //
-    // Unlike in xsf, r2d is also computed in this case, so that rswfo can compare the truncated
-    // series with rmn2so.
+    // Unlike in xsf, r2d is also computed in this case, and only rswfp looks at id: rswfo
+    // compares the truncated series with rmn2so by the Wronskian.
     let truncated = np >= nm2;
 
     let b0 = f64::from(kd * m) / x.powf(3.0) / (1.0 - f64::from(kd) / (x * x)) * (*r2f);
@@ -912,8 +910,9 @@ fn rmn2l(
         }
 
         np = m + 2 * k - 2 + ip;
-        // Unlike in xsf, likewise stop, but below nm2, since dy[nm2] can overflow.
-        if np >= nm2 {
+        // Unlike in xsf, likewise stop the truncated series, but below nm2, since dy[nm2] can
+        // overflow.
+        if truncated && np >= nm2 {
             break;
         }
         sud += lg * r * (df[(k - 1) as usize] * dy[np as usize]);
@@ -926,6 +925,11 @@ fn rmn2l(
 
     *r2d = b0 + a0 * c * sud;
     if truncated {
+        // Unlike in xsf, a series truncated below the order n (e.g. an empty sum) is NaN, so that
+        // rswfo does not select it.
+        if nm2 < n {
+            (*r2f, *r2d) = (f64::NAN, f64::NAN);
+        }
         *id = 10;
         return Status::Other;
     }
@@ -1318,7 +1322,7 @@ pub(crate) fn rswfp(
 
 /// Replaces the rmn2l result `(r2f, r2d)` with that of `small` (rmn2sp or rmn2so) if the latter
 /// satisfies the Wronskian `R1 R2' - R1' R2 = 1 / (c (x^2 - kd))` (DLMF 30.11.7) more closely,
-/// or if that of rmn2l is NaN.
+/// or if only that of rmn2l is NaN.
 /// Computes `(r1f, r1d)` with rmn1 if `kf == 2`.
 //
 // Unlike in xsf, rmn2l is not simply accepted when `id` is small enough: `id` only estimates the
@@ -1346,7 +1350,8 @@ fn r2_by_wronskian(
     }
     let w = c * (x * x - f64::from(kd));
     let err = |f: f64, d: f64| ((*r1f * d - *r1d * f) * w - 1.0).abs();
-    if !(err(*r2f, *r2d) <= err(f, d)) {
+    let (err_large, err_small) = (err(*r2f, *r2d), err(f, d));
+    if err_small < err_large || err_large.is_nan() && !err_small.is_nan() {
         (*r2f, *r2d) = (f, d);
     }
     Status::Ok
@@ -1423,7 +1428,7 @@ pub(crate) fn rswfo(
         }
         let small = |f: &mut f64, d: &mut f64| rmn2so(m, n, c, x, cv, kd, &df, f, d);
         // Unlike in xsf, rmn2so replaces rmn2l only if it satisfies the Wronskian more closely,
-        // also if id > -1: at small c, the series of rmn2l is truncated where sphy overflows, but
+        // also if id > -1 (e.g. for a series truncated where sphy overflows at small c): rmn2l
         // can still be more accurate than rmn2so, which cancels for x > 1.
         let status = if x <= 1e-8 {
             small(r2f, r2d)
