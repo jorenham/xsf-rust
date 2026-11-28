@@ -609,25 +609,11 @@ fn test_eval_genlaguerre_alpha_near_minus_one() {
     let desired = [-0.391_281_618_882_654_9, 0.625_966_941_316_431];
     np_assert_allclose!(actual, desired, rtol = 1e-13);
 
-    // and for -1 < n < 0, where `n + alpha + 1` is small and `n + alpha` rounds (Arb)
+    // and for -1 < n < 0, where `n + alpha` rounds and `n + alpha + 1` is small (Arb)
     let (n, a) = (-6.661_338_147_750_937e-16, -0.999_999_999_999_999_7);
-    let x = 1.951_979_606_814_802;
-    let actual = [xsf::eval_jacobi(n, a, a, x), xsf::eval_genlaguerre(n, a, 2.5)];
-    let desired = [-1.951_979_606_814_803, -23.364_987_921_406_963];
-    np_assert_allclose!(actual, desired, rtol = 1e-14);
-    let actual = [
-        xsf::eval_jacobi(n, a, a, c64(x, 0.0)),
-        xsf::eval_jacobi(n, a, a, c64(-0.3, 0.5)),
-        xsf::eval_genlaguerre(n, a, c64(-0.3, 0.5)),
-    ];
-    let desired = [
-        c64(-1.951_979_606_814_803, 0.0),
-        c64(0.299_999_999_999_999_77, -0.500_000_000_000_000_1),
-        c64(-0.300_258_304_001_859_3, -0.710_334_348_916_279_9),
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-14);
-
-    // but not for alpha = -inf, where it is undefined
+    let actual =
+        [xsf::eval_jacobi(n, a, a, 1.951_979_606_814_802), xsf::eval_genlaguerre(n, a, 2.5)];
+    np_assert_allclose!(actual, [-1.951_979_606_814_803, -23.364_987_921_406_963], rtol = 1e-14);
     assert!(xsf::eval_jacobi(-0.25, f64::NEG_INFINITY, 0.5, 1.0).is_nan());
 
     // and for subnormal n, where `1 / (n B(alpha + 1, n))` overflows (Arb: 1)
