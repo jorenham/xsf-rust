@@ -132,10 +132,13 @@ def key(args: accuracy.Args) -> str:
     return " ".join(map(repr, args))
 
 
-def sample(
-    spec: specs.Spec, dom: specs.Domain, n: int, seed: int
-) -> list[accuracy.Args]:
-    """The distinct inputs at `n` Sobol points (rounded up to a power of 2)."""
+def sample(name: str, i: int, n: int, seed: int) -> list[accuracy.Args]:
+    """The distinct inputs of domain `i` of the spec `name` at `n` Sobol points (rounded up to
+    a power of 2)."""
+    # (set per task, for the worker processes)
+    mp.mp.dps = specs.DPS
+    spec = specs.BY_NAME[name]
+    dom = spec.domains[i]
     # (a value and a sign per argument, as for `LU(..., sign=0)`)
     points = qmc.Sobol(2 * len(spec.args), rng=seed).random_base2((n - 1).bit_length())
     rng = Quasi(seed)
@@ -290,11 +293,11 @@ def compare(
     errors), whether it fails, whether it is inconclusive, and whether it got slower."""
     lines: list[fuzz_diff.Line] = []
     spans: list[range] = []
-    seeds: list[int] = []
     descs = [d.desc(spec.args) for d in spec.domains]
-    for dom, desc in zip(spec.domains, descs, strict=True):
-        seeds.append(zlib.crc32(f"{opts.seed}:{spec.name}: {desc}".encode()))
-        xs = sample(spec, dom, opts.points, seeds[-1])
+    seeds = [zlib.crc32(f"{opts.seed}:{spec.name}: {d}".encode()) for d in descs]
+    # (in the worker processes, as some samplers compute their inputs, e.g. by mpmath)
+    tasks = [(spec.name, i, opts.points, seed) for i, seed in enumerate(seeds)]
+    for dom, xs in zip(spec.domains, pool.starmap(sample, tasks), strict=True):
         spans.append(range(len(lines), len(lines) + len(xs)))
         lines += [(dom.call or spec.func, x) for x in xs]
     with ThreadPoolExecutor() as threads:
@@ -458,7 +461,10 @@ def main() -> None:
     )
     ap.add_argument("--seed", default="0", help="the seed of the inputs")
     ap.add_argument(
-        "--jobs", type=positive, default=2, help="reference worker processes"
+        "--jobs",
+        type=positive,
+        default=2,
+        help="worker processes for sampling and references",
     )
     opts = ap.parse_args()
     only = set(opts.only)
