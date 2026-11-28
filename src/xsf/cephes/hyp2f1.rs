@@ -1592,6 +1592,25 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
             if let Some((y, _)) = poly.filter(accurate).filter(better) {
                 return y;
             }
+            // Unlike in xsf, retry with near-negative-integer parameters rounded for x > 1, where
+            // the unrounded series diverges. Use its disagreement with the complex principal value
+            // as a heuristic estimate of the effect of rounding, and keep a finite result near a
+            // pole of `c` when both are rounded.
+            let round = |t: f64, near: bool, it: f64| if near && it < 0.0 { it } else { t };
+            let (ra, rb) = (round(a, neg_int_a, ia), round(b, neg_int_b, ib));
+            let keep = ra != a && rb != b && near_pole(c) && y.is_finite();
+            if poly.is_none() && x > 1.0 && (ra, rb) != (a, b) && !keep {
+                let rounded = hyp2f1_poly_dd(ra, rb, c, x)
+                    .map(Scaled::to_f64)
+                    .filter(accurate);
+                let rounded = rounded.map(|(alt, bound)| {
+                    let principal = crate::hyp2f1(a, b, c, num_complex::Complex::new(x, 0.0)).re;
+                    (alt, bound + ((principal - alt) / alt).abs())
+                });
+                if let Some((y, _)) = rounded.filter(|&(_, e)| e < HYP2F1_LOST).filter(better) {
+                    return y;
+                }
+            }
         }
 
         // Unlike in xsf, the result of `hyp2f1_recur` instead if its error bound is below the
