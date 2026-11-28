@@ -3,6 +3,8 @@
 
 use core::f64::consts::FRAC_PI_2;
 
+use num_complex::Complex64;
+
 use super::{SPECFUN_INF, Status, lpmns, lqmns, sphj, sphy, try_zeroed};
 use crate::utils::neg_one_pow;
 use crate::xsf::tools::int_x86;
@@ -1348,13 +1350,47 @@ fn r2_by_wronskian(
     {
         return Status::NoMemory;
     }
-    let w = c * (x * x - f64::from(kd));
-    let err = |f: f64, d: f64| ((*r1f * d - *r1d * f) * w - 1.0).abs();
+    let err = |f: f64, d: f64| wronskian_residual(c, x, kd, *r1f, *r1d, f, d);
     let (err_large, err_small) = (err(*r2f, *r2d), err(f, d));
     if err_small < err_large || err_large.is_nan() && !err_small.is_nan() {
         (*r2f, *r2d) = (f, d);
     }
     Status::Ok
+}
+
+/// The residual `|c (x^2 - kd) (R1 R2' - R1' R2) - 1|` of the Wronskian (DLMF 30.11.7)
+fn wronskian_residual(c: f64, x: f64, kd: i32, r1f: f64, r1d: f64, r2f: f64, r2d: f64) -> f64 {
+    ((r1f * r2d - r1d * r2f) * (c * (x * x - f64::from(kd))) - 1.0).abs()
+}
+
+/// The oblate R2 and R2' from the expansion `sum_k d_k Q_(m+2k+ip)^m(i x)` in Legendre functions
+/// of the second kind (su0 in rmn2sp for the prolate ones), normalized by the Wronskian with
+/// `(r1f, r1d)`; and an estimate of the relative error from omitting its terms of negative index.
+fn rmn2_legendre(m: i32, n: i32, c: f64, x: f64, df: &[f64], r1f: f64, r1d: f64) -> [f64; 3] {
+    let ip = (n - m) % 2;
+    let nm1 = (n - m) / 2;
+    let nm = 25 + nm1 + c as i32;
+    let degree = |k: i32| (m + 2 * k + ip) as usize;
+    let (q, qd) = crate::assoc_legendre_q_all(degree(nm - 1), m as usize, Complex64::new(0.0, x));
+    let (q, qd) = (|k| q[degree(k)][m as usize], |k| qd[degree(k)][m as usize]);
+    let (mut s, mut sd) = (Complex64::ZERO, Complex64::ZERO);
+    for k in 0..nm {
+        let t = df[k as usize] * q(k);
+        s += t;
+        sd += df[k as usize] * qd(k);
+        if k > nm1 && t.norm() < s.norm() * f64::EPSILON {
+            break;
+        }
+    }
+    // d/dx Q(i x) = i Q'(i x)
+    sd *= Complex64::I;
+    let w = c * (x * x + 1.0) * (r1f * sd - r1d * s);
+    // the real `s / w` and `sd / w`, without the underflow of `|w|^2` in the complex division
+    let norm = w.norm();
+    let phase = w.conj() / norm;
+    // the omitted terms start at about (c x)^2 times the first one
+    let est = (c * x).powi(2) * (df[0] * q(0)).norm() / s.norm();
+    [(s * phase).re / norm, (sd * phase).re / norm, est]
 }
 
 pub(crate) fn rswfo(
@@ -1438,6 +1474,18 @@ pub(crate) fn rswfo(
         };
         if status == Status::NoMemory {
             return Status::NoMemory;
+        }
+        // Unlike in xsf, for x > 1, where the power series of rmn2so diverges and rmn2l can
+        // converge slowly or stop where sphy overflows, the expansion in Legendre functions
+        // replaces their result if it fails the Wronskian check by more than the tolerance of
+        // their series and the estimated error of the expansion.
+        let eps = 1.0e-14;
+        let err = wronskian_residual(c, x, kd, *r1f, *r1d, *r2f, *r2d);
+        if x > 1.0 && err > eps {
+            let [f, d, est] = rmn2_legendre(m, n, c, x, &df, *r1f, *r1d);
+            if est < err {
+                (*r2f, *r2d) = (f, d);
+            }
         }
     }
     Status::Ok
