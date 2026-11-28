@@ -37,8 +37,7 @@ The "time" column is the head/base ratio of the time of the calls (not of the st
 parsing), as the dump programs measure with the option `time`: the least of interleaved runs per
 revision, of at least `REPEATS` pairs, and of up to `ROUNDS` while the ratio exceeds `SLOWDOWN`,
 within `BUDGET` seconds of wall-clock. It is "-" if the base time is below `MIN_SECONDS`, a run
-panics, fewer than `REPEATS` pairs fit in the budget (it stops at the first of their runs that
-ends after its share of the budget), or a revision lacks the option.
+panics, fewer than `REPEATS` pairs fit in the budget, or a revision lacks the option.
 
 Exit with 3 if there is no failure, but a ratio above `SLOWDOWN` (marked "SLOW"), even if a
 comparison is inconclusive. The precedence is FAIL (1) over SLOW (3) over INCONCLUSIVE (2). CI
@@ -136,7 +135,7 @@ def key(args: accuracy.Args) -> str:
 def sample(name: str, i: int, n: int, seed: int) -> list[accuracy.Args]:
     """The distinct inputs of domain `i` of the spec `name` at `n` Sobol points (rounded up to
     a power of 2)."""
-    # (also in a worker process, which does not inherit it)
+    # (set per task, for the worker processes)
     mp.mp.dps = specs.DPS
     spec = specs.BY_NAME[name]
     dom = spec.domains[i]
@@ -252,13 +251,10 @@ def seconds(exes: list[Path], lines: list[fuzz_diff.Line]) -> list[float] | None
     best = [math.inf] * len(exes)
     done: list[float] | None = None  # the least times once `REPEATS` pairs are complete
     inp = accuracy.dump_input(lines)
-    start = time.monotonic()
+    deadline = time.monotonic() + BUDGET
     for i in range(ROUNDS):
         # (alternating the order, as the first of two runs may be slower)
-        for k, j in enumerate(((0, 1), (1, 0))[i % 2]):
-            # (until `REPEATS` pairs are complete, a run must end within its share of the
-            # budget, as they would not fit at that pace)
-            deadline = start + BUDGET * min(1, (2 * i + k + 1) / (2 * REPEATS))
+        for j in ((0, 1), (1, 0))[i % 2]:
             if (left := deadline - time.monotonic()) <= 0:
                 return done
             try:
@@ -465,7 +461,10 @@ def main() -> None:
     )
     ap.add_argument("--seed", default="0", help="the seed of the inputs")
     ap.add_argument(
-        "--jobs", type=positive, default=2, help="reference worker processes"
+        "--jobs",
+        type=positive,
+        default=2,
+        help="worker processes for sampling and references",
     )
     opts = ap.parse_args()
     only = set(opts.only)
