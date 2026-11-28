@@ -1707,6 +1707,62 @@ fn test_hyp2f1_c64_pfaff_mixed_signs_rest() {
 }
 
 #[test]
+fn test_hyp2f1_c64_continued_overflow() {
+    // Arb at the exact binary64 inputs (#2317)
+    for (a, b, c, z, expected, rtol) in [
+        // For a > 0 > b and Re z > 1/2, the continued Pfaff transform overflows on the way to z,
+        (
+            546.529_405_935_349_2,
+            -392.537_959_556_220_1,
+            158.285_331_549_692_6,
+            c64(0.830_682_123_307_093_8, -1.524_510_546_471_417_7),
+            c64(-9.638_761_507_193_255e210, -1.290_666_613_726_215_8e211),
+            2e-12,
+        ),
+        // and its Maclaurin sums at 1 - |1 - w| for w = z / (z - 1) overflow
+        (
+            590.796_455_369_661_2,
+            -358.053_583_879_815,
+            230.080_078_480_964_3,
+            c64(0.536_731_513_560_681_6, 1.849_317_918_687_468_9),
+            c64(9.819_703_627_549_192e199, -4.565_271_777_536_275_3e198),
+            2e-12,
+        ),
+        // For Re z < 0, the Pfaff transform cancels, and none in a negative upper parameter
+        // applies
+        (
+            203.845_898_380_427_17,
+            522.892_951_554_695_1,
+            81.641_136_355_275_72,
+            c64(-0.251_714_058_350_738_23, 0.416_357_289_318_802_8),
+            c64(6.190_160_214_443_562e-51, -8.912_390_094_437_145e-51),
+            2e-12,
+        ),
+        (
+            -227.673_421_349_906_25,
+            14.368_043_500_994_77,
+            51.401_087_730_175_06,
+            c64(-0.348_213_442_582_391_95, 0.292_302_070_167_259_84),
+            c64(-38_039_042_057_091.81, -23_039_642_408_117.945),
+            5e-14,
+        ),
+        // For a > 0 > b and Re z < 0, the Pfaff transform in b is kept, as the continuation of
+        // the transform in a recovers from overflow and agrees with it
+        (
+            384.713_658_287_211_96,
+            -384.032_782_080_174_4,
+            3.948_307_973_443_121_5,
+            c64(-0.455_316_871_513_820_94, 0.916_123_168_792_220_4),
+            c64(7.556_223_313_985_868e268, 7.472_128_681_962_508e269),
+            1e-13,
+        ),
+    ] {
+        let actual = xsf::hyp2f1(a, b, c, z);
+        assert!((actual - expected).norm() <= rtol * expected.norm(), "{actual}");
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_euler_tiny_cut_lips() {
     let a = 32.000_000_000_000_01;
     for (a, b) in [(a, 106.0), (106.0, a)] {
