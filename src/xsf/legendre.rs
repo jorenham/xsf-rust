@@ -1591,8 +1591,9 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
         }
 
         let exterior_root = c64(-zq.im, zq.re);
-        let mut check = complex_interior;
-        let mut km = None;
+        let km = (complex_interior && m >= LQ_INTERIOR_CHECK_ORDER)
+            .then(|| lq_backward_start(z, exterior_root, n))
+            .flatten();
         for i in 2..=m {
             let factor = z * (-2.0 * f64::from(i - 1)) / zq;
             for j in 0..=n {
@@ -1601,7 +1602,7 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
             }
             // Unlike in xsf, check the completed row while it is still in cache. The forward
             // recurrence then has no per-degree branch, even on rows that need checking.
-            if !check || i < LQ_INTERIOR_CHECK_ORDER {
+            if km.is_none() || i < LQ_INTERIOR_CHECK_ORDER {
                 continue;
             }
             for j in 0..=n {
@@ -1609,13 +1610,6 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
                 if first.get(degree).is_none_or(|&start| start == i32::MAX)
                     && lqmn_interior_needs_repair(z, zq, &cqm, i, j)
                 {
-                    if km.is_none() {
-                        km = lq_backward_start(z, exterior_root, n);
-                        if km.is_none() {
-                            check = false;
-                            break;
-                        }
-                    }
                     if degree >= first.len() {
                         first.resize(degree + 1, i32::MAX);
                     }
@@ -1624,7 +1618,7 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
             }
         }
 
-        if let Some(km) = km {
+        if let Some(km) = km.filter(|_| !first.is_empty()) {
             lqmn_interior(z, exterior_root, cq0, km, &first, &cqm, &mut cqd);
         }
     } else {
@@ -1646,6 +1640,7 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
     } else {
         // Consume the packed repair rows backwards: each derivative lands at or after its
         // source, and both forward orders are still available for the derivative's zero signs.
+        // Unlike in xsf, this traversal reverses the ascending derivative write order.
         let width = first.len();
         for i in (1..=m).rev() {
             for j in (0..=n).rev() {
