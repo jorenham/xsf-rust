@@ -143,6 +143,12 @@ fn test_rgamma_c64_negative_real_axis() {
         let z = xsf::rgamma(c64(-DENORM_MIN, im));
         assert_eq!(z.re, -DENORM_MIN);
         assert_eq!(z.im.to_bits(), im.to_bits());
+
+        // Regression test: exp(-loggamma(z)) lost accuracy and gave a nonzero imaginary part.
+        let z = xsf::rgamma(c64(-2.5, im));
+        xsref::np_assert_allclose!([z.re], [-1.057_855_469_152_043], rtol = 1e-14);
+        assert_eq!(z.im, 0.0);
+        assert_eq!(z.im.is_sign_negative(), im.is_sign_negative());
     }
 }
 
