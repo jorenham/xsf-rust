@@ -4361,18 +4361,15 @@ def _pmv_degree(v: float | mp.mpf) -> int | None:
     return -int(v) - 1 if v < 0 else int(v)
 
 
-def _pmv_f64_degree(v: float) -> float:
-    """The degree of P_v as xsf computes it in f64: -v - 1 for v < 0 (DLMF 14.9.5), else v."""
-    return -v - 1 if v < 0 else v
-
-
-PMV_NEGATIVE_ORDER: Final = Rule(
+PMV_FERRERS: Final = Override(
     lambda a: (
-        a[0] < 0 and (n := _pmv_f64_degree(a[1])).is_integer() and n + a[0] + 1 <= 0
+        a[0].is_integer()
+        and a[0] >= -(2**31)
+        and (n := _pmv_degree(a[1])) is not None
+        and n < -a[0]
+        and abs(a[2]) <= 1
     ),
-    math.nan,
-    "xsf has no formula for a negative order -k and an integer degree n < k, where "
-    "DLMF 14.9.3 does not help",
+    "xsf returns NaN for negative order -k and integer degree n < k",
 )
 PMV_RULES: Final = (
     NAN,
@@ -4386,8 +4383,11 @@ PMV_RULES: Final = (
         math.nan,
         "xsf has NaN for |x| > 1 and m != 0, where the Ferrers function has its sqrt(1 - x^2)",
     ),
-    _finite_gap(PMV_NEGATIVE_ORDER, _pmv_arb, "but P_n^-k(x) is finite (#2363)"),
-    PMV_NEGATIVE_ORDER,
+    Rule(
+        lambda a: a[2] == -1 and PMV_FERRERS.when(a),
+        math.inf,
+        "the Ferrers function diverges to positive infinity at the left endpoint",
+    ),
 )
 
 
@@ -6022,7 +6022,9 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
             for i in range(2)
         )
     ),
-    ("pmv", "d_d_d-d"): Entry((Out("pmv", (_pmv_scaled,), (_pmv_arb,), PMV_RULES),)),
+    ("pmv", "d_d_d-d"): Entry(
+        (Out("pmv", (_pmv_scaled,), (_pmv_arb,), PMV_RULES, (PMV_FERRERS,)),)
+    ),
     ("pbvv", "d_d-d_d"): Entry(
         tuple(
             Out(

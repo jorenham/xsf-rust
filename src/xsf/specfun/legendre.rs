@@ -4,7 +4,8 @@
 use core::f64::consts::PI;
 
 use super::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, gamma2, psi_spec, specfun_convinf};
-use crate::utils::{MIN_SUBNORMAL_EXP, neg_one_pow};
+use crate::ext::{exp_rounded, ln_dd, ln_gamma};
+use crate::utils::{EPSILON_SQ, MIN_SUBNORMAL_EXP, neg_one_pow};
 use crate::xsf::cephes::dd_real::DoubleDouble;
 use crate::xsf::tools::int_x86;
 
@@ -127,8 +128,8 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
             }
             mx = -m;
         } else {
-            // We don't handle cases where DLMF 14.9.3 doesn't help
-            return f64::NAN;
+            // Unlike in xsf, expand the terminating Ferrers polynomial about x = -1.
+            return lpmv_negative_order(x, -f64::from(m), vx);
         }
     }
     // NOTE: `(int)vx` is UB for vx >= 2^31 (see `int_x86`), so lpmv0 is called directly (instead
@@ -199,6 +200,45 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         pmv = pmv * g1 / g2 * neg_one_pow(mx);
     }
     specfun_convinf(pmv)
+}
+
+/// The Ferrers function `P_n^-k(x)` for an integer degree `0 <= n < k` (DLMF 14.3.1).
+fn lpmv_negative_order(x: f64, k: f64, n: f64) -> f64 {
+    if n < 0.0 || !(-1.0..=1.0).contains(&x) {
+        return f64::NAN;
+    }
+    if x.abs() == 1.0 {
+        return if x < 0.0 { f64::INFINITY } else { 0.0 };
+    }
+    // The Euler integral bounds the 2F1 in DLMF 14.3.1 by 1. For k(1+x) >= 1,
+    // P <= (e sqrt(2/k))^k < 2^-1075 at k >= 512. Otherwise the term ratios
+    // below are <= k(1+x)/j < 1/j for these orders.
+    if k >= 512.0 && k * (1.0 + x) >= 1.0 {
+        return 0.0;
+    }
+    let u = (DoubleDouble::new(x) + 1.0) * 0.5;
+    // Taylor expansion at z = 1 and Chu-Vandermonde give the positive polynomial
+    // F(-n,n+1;1-k;u) times Gamma(k) / (Gamma(k-n) Gamma(k+n+1)).
+    let mut term = DoubleDouble::ONE;
+    let mut sum = term;
+    for j in 1..=n as i32 {
+        let j = f64::from(j);
+        term = term * (u * (n - j + 1.0) / (k - j) * (n + j) / j);
+        sum = sum + term;
+        if term.hi <= EPSILON_SQ * sum.hi {
+            break;
+        }
+    }
+    // Factorials through 22! are exact in binary64.
+    let log_gamma = |a| {
+        if a <= 23.0 {
+            ln_dd(crate::xsf::cephes::gamma(a))
+        } else {
+            ln_gamma(a).expect("`a` is a finite integer above 23").0
+        }
+    };
+    let power = ln_dd((1.0 - u) / u) * (0.5 * k);
+    exp_rounded(power + log_gamma(k) - log_gamma(k - n) - log_gamma(k + n + 1.0) + ln_dd(sum))
 }
 
 #[cold]

@@ -169,6 +169,21 @@ fn test_assoc_legendre_p_negative_degree() {
 }
 
 #[test]
+fn test_assoc_legendre_p_ferrers_negative_order() {
+    // Arb at the exact binary64 inputs, including the neighbor of -1.
+    let near = -1.0 + 0.5 * f64::EPSILON;
+    for (n, m, x, expected) in [
+        (0.0, -10, -0.5, 6.696_428_571_428_572e-5),
+        (-1.0, -1, 0.001, 0.999_000_499_500_374_6),
+        (91_210_395.0, -91_210_396, near, 1_232.054_081_147_147_6),
+        (47.0, -48, near, 3.415_407_392_770_131_6e301),
+    ] {
+        let values = [xsf::assoc_legendre_p(n, m, x), xsf::assoc_legendre_p(-1.0 - n, m, x)];
+        xsref::np_assert_allclose!(values, [expected; 2], rtol = f64::EPSILON, atol = 0.0);
+    }
+}
+
+#[test]
 fn test_assoc_legendre_p_zero_and_infinity() {
     // P_n^m(0) = 0 for odd n + m (DLMF 14.5.1), also where the diagonal (-1)^m (2m-1)!! overflows;
     // and P_n has a positive leading coefficient (DLMF 18.5.16)
