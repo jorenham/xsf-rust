@@ -4364,6 +4364,7 @@ def _pmv_degree(v: float | mp.mpf) -> int | None:
 PMV_FERRERS: Final = Override(
     lambda a: (
         a[0].is_integer()
+        and a[0] >= -(2**31)
         and (n := _pmv_degree(a[1])) is not None
         and n < -a[0]
         and abs(a[2]) <= 1

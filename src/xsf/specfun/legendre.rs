@@ -128,7 +128,6 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
             }
             mx = -m;
         } else {
-            // We don't handle cases where DLMF 14.9.3 doesn't help
             // Unlike in xsf, expand the terminating Ferrers polynomial about x = -1.
             return lpmv_negative_order(x, -f64::from(m), vx);
         }
@@ -235,7 +234,7 @@ fn lpmv_negative_order(x: f64, k: f64, n: f64) -> f64 {
         if a <= 23.0 {
             ln_dd(crate::xsf::cephes::gamma(a))
         } else {
-            ln_gamma(a).unwrap().0
+            ln_gamma(a).expect("`a` is a finite integer above 23").0
         }
     };
     let power = ln_dd((1.0 - u) / u) * (0.5 * k);
