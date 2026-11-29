@@ -1,4 +1,4 @@
-//! Mathieu functions, translated into pure Rust from `xsf/specfun/specfun.h` (scipy/xsf@65d313a).
+//! Mathieu functions, translated into pure Rust from `xsf/cpu/specfun/specfun.h` (scipy/xsf@0e03761).
 //!
 //! The `cv0` polynomials in `q` are stored as a coefficient table (highest degree first) and
 //! evaluated with `polevl`, instead of the unrolled `if` branches in the C++ code, which evaluates
@@ -133,8 +133,13 @@ pub(crate) fn cva2(kd: i32, m: i32, q: f64) -> f64 {
     //           values for q ≥ m*m
     // ======================================================
 
-    let mut a = 0.0;
+    const TINY_Q: f64 = 1e-160;
 
+    if m == 0 && q.abs() < TINY_Q {
+        // DLMF 28.6.1. The secant starting points in refine can coincide here.
+        return (-0.5 * q) * q;
+    }
+    let mut a = 0.0;
     let m2 = f64::from(m) * f64::from(m);
     if (m <= 12) || (q <= 3.0 * f64::from(m)) || (q > m2) {
         a = cv0(f64::from(kd), f64::from(m), q);

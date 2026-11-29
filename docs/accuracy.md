@@ -1,7 +1,7 @@
 # Accuracy
 
 Relative error versus mpmath of xsf-rust 0.8.0-dev, the C++ [xsf](https://github.com/scipy/xsf)
-it is translated from (commit [`1abba7f`](https://github.com/scipy/xsf/tree/1abba7f86998ef3e58ce8d765837ed0a0018441f)), and
+it is translated from (commit [`0e03761`](https://github.com/scipy/xsf/tree/0e03761bdbc3445a327fbbac89315c848785652e)), and
 the Rust standard library where it has the function. Where xsf lacks a function, SciPy 1.18.1
 or NumPy 2.5.4 takes its place.
 
@@ -1334,7 +1334,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tbody>
 <tr><td><code>mathieu_a</code><sup>*†‡</sup></td><td>m ∈ {0, …, 30}<br>q ∈ [0, 10]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.1e-14</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap><samp>2.1e-14</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>mathieu_a</code><sup>*†‡</sup></td><td>m ∈ {0, …, 30}<br>q ∈ [0, 100]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>1.7e-12</samp></b></td><td align="right" nowrap><b><samp>1.2e-16</samp></b></td><td align="right" nowrap>❗<samp>9.7e-01</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>99.4%</td></tr>
-<tr><td><code>mathieu_a</code><sup>*†‡</sup></td><td>m ∈ {0, …, 30}<br>q ∈ ±⁠[10⁻³⁰⁰, 1] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>2.4e-16</samp></b></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>❗<samp>∞ (152)</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>98.4%</td></tr>
+<tr><td><code>mathieu_a</code><sup>*†‡</sup></td><td>m ∈ {0, …, 30}<br>q ∈ ±⁠[10⁻³⁰⁰, 1] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>2.4e-16</samp></b></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.5e-14</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>99.9%</td></tr>
 <tr><td><code>mathieu_a</code><sup>*†‡</sup></td><td>m ∈ {0, …, 30}<br>q ∈ ±⁠[100, 10⁴] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>1.1e-13</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap>❗<samp>9.9e+00</samp></td><td align="right" nowrap><samp>2.4e-13</samp></td><td align="right" nowrap>45.6%</td></tr>
 <tr><td><code>mathieu_b</code><sup>*†‡</sup></td><td>m ∈ {1, …, 30}<br>q ∈ [0, 10]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>7.8e-13</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap><samp>7.8e-13</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>mathieu_b</code><sup>*†‡</sup></td><td>m ∈ {1, …, 30}<br>q ∈ [0, 100]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>3.9e-14</samp></b></td><td align="right" nowrap><b><samp>1.2e-16</samp></b></td><td align="right" nowrap>❗<samp>1.2e+00</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>99.2%</td></tr>
