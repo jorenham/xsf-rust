@@ -1187,6 +1187,9 @@ fn msta_secant(a0: f64, mut n0: i32, obj: f64) -> i32 {
     nn
 }
 
+/// Below this `|x|`, `sphj` returns the values and derivatives at x = 0
+pub(crate) const SPHJ_TINY: f64 = 1e-100;
+
 pub(crate) fn sphj(x: f64, n: i32, nm: &mut i32, sj: &mut [f64], dj: &mut [f64]) {
     //  MODIFIED to ALLOW N=0 CASE (ALSO IN SPHY)
     //
@@ -1210,7 +1213,7 @@ pub(crate) fn sphj(x: f64, n: i32, nm: &mut i32, sj: &mut [f64], dj: &mut [f64])
     // NOTE: for x NaN, msta1/msta2 hit their `(int)NaN` UB (see there), so `*nm` (and therefore
     // which elements of `sj` / `dj` are written) may differ from C++; the values are all NaN.
     *nm = n;
-    if x.abs() < 1e-100 {
+    if x.abs() < SPHJ_TINY {
         for k in 0..=n {
             sj[k as usize] = 0.0;
             dj[k as usize] = 0.0;

@@ -5,7 +5,7 @@ use core::f64::consts::FRAC_PI_2;
 
 use num_complex::Complex64;
 
-use super::{SPECFUN_INF, Status, lpmns, lqmns, sphj, sphy, try_zeroed};
+use super::{SPECFUN_INF, SPHJ_TINY, Status, lpmns, lqmns, sphj, sphy, try_zeroed};
 use crate::utils::neg_one_pow;
 use crate::xsf::c64::C64;
 use crate::xsf::tools::int_x86;
@@ -509,7 +509,7 @@ fn rmn1_equator(
     let rho = ((x - 1.0) * (x + 1.0)).sqrt();
     let z = c * rho;
     let half_precision = f64::EPSILON.sqrt();
-    if !(z >= 1e-100 && z * half_precision < 1.0) {
+    if !(z >= SPHJ_TINY && z * half_precision < 1.0) {
         return None;
     }
     let mut last = order;
@@ -591,7 +591,7 @@ fn rmn1(
     //          Status::NoMemory
     //              An internal memory allocation failed.
     //          Status::Other (unlike in xsf)
-    //              SPHJ stopped below order n.
+    //              The Bessel sequence ends below order n.
     //
     // Routines called:
     //      (1) SCKB for computing expansion coefficients c2k
@@ -697,12 +697,28 @@ fn rmn1(
     }
 
     let cx = c * x;
-    let mut nm2 = 2 * nm + m;
+    let nm2 = 2 * nm + m;
+    let mut last = nm2;
     // NOTE: sphj writes sj/dj up to index nm2 (or less if msta1(cx, 200) < nm2), which is out of
     // bounds of the 252-element buffers if nm2 = 2 * (25 + (n - m) / 2 + (int)c) + m >= 252.
-    sphj(cx, nm2, &mut nm2, &mut sj, &mut dj);
-    // Unlike in xsf, report if sphj stops below order n, so that R1 lacks its leading term.
-    let status = if nm2 < n { Status::Other } else { Status::Ok };
+    // Unlike in xsf, recover missing Bessel orders when sphj truncates below the leading term
+    // or uses its values at zero for nonzero cx.
+    if cx > 0.0 && cx < SPHJ_TINY {
+        last = -1;
+    } else {
+        sphj(cx, nm2, &mut last, &mut sj, &mut dj);
+    }
+    if last < n && cx > 0.0 {
+        for l in last + 1..=nm2 {
+            sj[l as usize] = crate::sph_bessel_j(i64::from(l), cx);
+            dj[l as usize] = crate::sph_bessel_j_prime(i64::from(l), cx);
+            if sj[l as usize] == 0.0 {
+                break;
+            }
+            last = l;
+        }
+    }
+    let status = if last < n { Status::Other } else { Status::Ok };
 
     let a0 = (1.0 - f64::from(kd) / (x * x)).powf(0.5 * f64::from(m)) / suc;
     *r1f = 0.0;
