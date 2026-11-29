@@ -9,7 +9,7 @@ use num_complex::Complex;
 use crate::utils::pow2;
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MACHEP;
-use crate::xsf::cephes::dd_real::DoubleDouble;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 
 // cephes/const.h
 const MAXITER: u64 = 500;
@@ -35,7 +35,7 @@ pub(crate) fn clog(z: C64) -> C64 {
         let r = x.hypot(y);
         if (0.5..=2.0).contains(&r) {
             // ln(r) = log1p(x^2 + y^2 - 1) / 2, with x^2 + y^2 - 1 in double-double precision
-            let (dx, dy) = (DoubleDouble::new(x), DoubleDouble::new(y));
+            let (dx, dy) = (Dd::new(x), Dd::new(y));
             0.5 * f64::from(dx * dx + dy * dy + -1.0).ln_1p()
         } else {
             r.ln()
@@ -45,9 +45,9 @@ pub(crate) fn clog(z: C64) -> C64 {
 }
 
 fn clog1p_ddouble(zr: f64, zi: f64) -> C64 {
-    let r = DoubleDouble::new(zr);
-    let i = DoubleDouble::new(zi);
-    let two = DoubleDouble::new(2.0);
+    let r = Dd::new(zr);
+    let i = Dd::new(zi);
+    let two = Dd::new(2.0);
 
     let rsqr = r * r;
     let isqr = i * i;

@@ -8,7 +8,7 @@
 use crate::utils::{EGAMMA, FRAC_PI_SQ_6, SQRT_EPSILON, SQRT_TAU_DOWN};
 use crate::xsf::cephes::beta::BETA_ASYMP_FACTOR;
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
-use crate::xsf::cephes::dd_real::DoubleDouble;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::{beta, lbeta, lgam_stirling_corr, ln_pow_beta, psi, zeta};
 use crate::xsf::faddeeva::erfcx;
 use crate::xsf::log::log1pmx;
@@ -270,11 +270,11 @@ pub(super) fn incbet_corr(a: f64, b: f64) -> f64 {
 }
 
 /// `x` and `y = 1 - x` in double-double, with the larger as `1 -` the smaller (see `incbet_pow`)
-fn incbet_xy_dd(x: f64, y: f64) -> (DoubleDouble, DoubleDouble) {
+fn incbet_xy_dd(x: f64, y: f64) -> (Dd, Dd) {
     if x <= y {
-        (DoubleDouble::new(x), DoubleDouble::ONE - x)
+        (Dd::new(x), Dd::ONE - x)
     } else {
-        (DoubleDouble::ONE - y, DoubleDouble::new(y))
+        (Dd::ONE - y, Dd::new(y))
     }
 }
 
@@ -282,7 +282,7 @@ fn incbet_xy_dd(x: f64, y: f64) -> (DoubleDouble, DoubleDouble) {
 /// and `y` (see `incbet_xy_dd`)
 fn incbet_lambda(a: f64, b: f64, x: f64, y: f64) -> f64 {
     let (x, y) = incbet_xy_dd(x, y);
-    DoubleDouble::dot([(DoubleDouble::new(a), y), (DoubleDouble::new(-b), x)]).hi
+    Dd::dot([(Dd::new(a), y), (Dd::new(-b), x)]).hi
 }
 
 /// `ln(x^a y^b / B(a, b))` for `a, b >= 13` and `x <= a / (a + b)`, with `y = 1 - x`

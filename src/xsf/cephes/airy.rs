@@ -9,7 +9,7 @@
 
 use crate::utils::{FRAC_1_SQRT_PI, SQRT_3, pow2};
 use crate::xsf::cephes::consts::MACHEP;
-use crate::xsf::cephes::dd_real::{DoubleDouble, two_prod};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::phase::{self, ReducedPhase};
 use core::f64::consts::FRAC_PI_4;
@@ -29,7 +29,7 @@ const MINAIRY: f64 = -1e16;
 /// Below this, where the phase error of `sin_cos_theta` reaches eps, the phase is reduced exactly
 pub(in crate::xsf) const AIRY_WIDE_NEGATIVE: f64 = -pow2(36);
 /// 2/3 in double-double, as 2/3 - fl(2/3) = 2^-53 / 3
-pub(crate) const TWO_THIRDS: DoubleDouble = DoubleDouble {
+pub(crate) const TWO_THIRDS: Dd = Dd {
     hi: 2.0 / 3.0,
     lo: pow2(-53) / 3.0,
 };
@@ -221,10 +221,10 @@ const APGD: [f64; 10] = [
 ];
 
 /// `zeta = 2/3 a^(3/2)` in double-double, given `t = sqrt(a)`
-pub(crate) fn zeta_dd(a: f64, t: f64) -> DoubleDouble {
+pub(crate) fn zeta_dd(a: f64, t: f64) -> Dd {
     // sqrt(a) = t + (a - t^2) / (2 t)
     let (tt, e) = two_prod(t, t);
-    let t = DoubleDouble {
+    let t = Dd {
         hi: t,
         lo: ((a - tt) - e) / (2.0 * t),
     };

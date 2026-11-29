@@ -5,7 +5,7 @@ use num_complex::Complex64;
 use crate::utils::mul_exp;
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::DoubleDouble;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::{self, TWO_THIRDS};
 use crate::xsf::phase::ReducedPhase;
 
@@ -255,7 +255,7 @@ fn zeta_err(z: C64) -> Option<(C64, C64)> {
     let s = z.sqrt();
     // (for real z < 0, AMOS also drops the sign of Re zta = -0)
     let zta = z * s * (2.0 / 3.0);
-    let dd = DoubleDouble::new;
+    let dd = Dd::new;
     let (zr, zi, sr, si) = (dd(z.re), dd(z.im), dd(s.re), dd(s.im));
     // sqrt(z) = s + (z - s^2) / (2 s)
     let e = c64((zr - sr * sr + si * si).hi, (zi - sr * si * 2.0).hi) / (2.0 * s);

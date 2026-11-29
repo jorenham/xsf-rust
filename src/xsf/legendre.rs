@@ -22,7 +22,7 @@ use num_complex::Complex64;
 
 use crate::utils;
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble, frexp_f64, ldexp_f64};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 use crate::xsf::complex::Num;
 use crate::xsf::specfun::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF};
 
@@ -1162,7 +1162,7 @@ fn lq_is_extreme(z: C64) -> bool {
 // part back into range, also one far below the other part.
 fn lqmn_extreme(z: C64, mut qm: Mdspan<'_, C64, 2>, mut qd: Mdspan<'_, C64, 2>) {
     // `m 2^e` as `(m, e)`, with `m` zero or normalized
-    type Part = (DoubleDouble, i64);
+    type Part = (Dd, i64);
     let norm = |(m, e): Part| {
         if m.hi == 0.0 {
             (m, e)
@@ -1171,7 +1171,7 @@ fn lqmn_extreme(z: C64, mut qm: Mdspan<'_, C64, 2>, mut qd: Mdspan<'_, C64, 2>) 
             (m, e + i64::from(k))
         }
     };
-    let real = |v: f64| norm((DoubleDouble::new(v), 0));
+    let real = |v: f64| norm((Dd::new(v), 0));
     // Exact zero parts, as on the axes, stay +0.
     let mul = |a: Part, b: Part| {
         if a.0.hi == 0.0 || b.0.hi == 0.0 {
@@ -1260,7 +1260,7 @@ fn lqmn_extreme(z: C64, mut qm: Mdspan<'_, C64, 2>, mut qd: Mdspan<'_, C64, 2>) 
         let mut c = c0;
         for m in 0..int(qm.extent(0)) {
             let k = f64::from(m) * f64::from(m) + next * (next + 1.0);
-            let k = norm((DoubleDouble::new(k) / (4.0 * next + 2.0), 0));
+            let k = norm((Dd::new(k) / (4.0 * next + 2.0), 0));
             // The parts of `c (w_0 z^-(n+1+i) + w_1 z^-(n+3+i))`
             let series = |i: usize, w: [Part; 2]| {
                 [0, 1].map(|r| {
@@ -1294,13 +1294,13 @@ fn lqmn_extreme_real<T>(
 ) {
     let (xm, xe) = frexp_f64(x);
     let xe = i64::from(xe);
-    let inv = DoubleDouble::ONE / xm;
+    let inv = Dd::ONE / xm;
     let (mut seed, e) = inv.frexp();
     let mut seed_e = i64::from(e) - xe;
     let order_sign = -x.signum();
     // A value mantissa is normalized; a derivative multiplies two such mantissas.
     // Their magnitudes lie between 1/4 and 1.
-    let scaled = |a: DoubleDouble, e: i64| {
+    let scaled = |a: Dd, e: i64| {
         if e > i64::from(f64::MIN_EXP) {
             return ldexp_f64(a.hi, e.min(i64::from(i32::MAX)) as i32);
         }

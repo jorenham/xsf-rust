@@ -5,14 +5,14 @@
 //!
 //! The C++ generators (callable objects that produce a value each time they are called) are
 //! `FnMut` closures here, and the C++ template parameter `T` of the working type is generic over
-//! [`Real`], which is implemented for `f64` and `DoubleDouble`.
+//! [`Real`], which is implemented for `f64` and `Dd`.
 //!
 //! It also has `int_x86`, which some ports use for undefined `double` -> `int` conversions.
 
 use core::ops::{Add, Div, Mul, Neg, Sub};
 
 use crate::xsf::c64::C64;
-use crate::xsf::cephes::dd_real::DoubleDouble;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 
 /// The working type of the series and continued fraction evaluators
 pub(crate) trait Real:
@@ -56,7 +56,7 @@ impl Real for f64 {
     }
 }
 
-impl Real for DoubleDouble {
+impl Real for Dd {
     #[inline]
     fn from_f64(x: f64) -> Self {
         Self::new(x)
@@ -69,12 +69,12 @@ impl Real for DoubleDouble {
 
     #[inline]
     fn abs(self) -> Self {
-        DoubleDouble::abs(self)
+        Dd::abs(self)
     }
 
     #[inline]
     fn fma(self, y: Self, z: Self) -> Self {
-        DoubleDouble::fma(self, y, z)
+        Dd::fma(self, y, z)
     }
 }
 

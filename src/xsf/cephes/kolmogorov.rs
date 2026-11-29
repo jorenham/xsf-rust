@@ -68,7 +68,7 @@ use core::f64::consts::{E, LN_2, PI, SQRT_2};
 
 use crate::utils::{LN_SQRT_TAU, SQRT_TAU_DOWN};
 use crate::xsf::cephes::consts::MINLOG;
-use crate::xsf::cephes::dd_real::DoubleDouble;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 
 // cephes/const.h
 const SCIPY_EL: f64 = E; // (a `long double` in xsf)
@@ -421,7 +421,7 @@ fn mod_nx(n: i32, x: f64) -> (f64, i32, f64) {
      * Compute floor(n*x) and remainder *exactly*.
      * If remainder is too close to 1 (E.g. (1, -std::numeric_limits<double>::epsilon()/2))
      *  round up and adjust   */
-    let nx_d = f64::from(n) * DoubleDouble::new(x);
+    let nx_d = f64::from(n) * Dd::new(x);
     let nxfloor_d = nx_d.floor();
     let alpha_d = nx_d - nxfloor_d;
     let mut alpha = alpha_d.hi;
@@ -443,8 +443,8 @@ fn mod_nx(n: i32, x: f64) -> (f64, i32, f64) {
  *  I.e a Mantissa/significand, and an exponent.
  *  Cman lies between 0.5 and 1, and the exponent has >=32-bit.
  */
-fn update_binomial(cman: &mut DoubleDouble, cexpt: &mut i32, n: i32, j: i32) {
-    let rat = DoubleDouble::new(f64::from(n - j)) / (f64::from(j) + 1.0);
+fn update_binomial(cman: &mut Dd, cexpt: &mut i32, n: i32, j: i32) {
+    let rat = Dd::new(f64::from(n - j)) / (f64::from(j) + 1.0);
     let man2 = *cman * rat;
     let (man2, expt) = man2.frexp();
     debug_assert!(man2 != 0.0);
@@ -452,7 +452,7 @@ fn update_binomial(cman: &mut DoubleDouble, cexpt: &mut i32, n: i32, j: i32) {
     *cman = man2;
 }
 
-fn pow_d(a: DoubleDouble, m: i32) -> DoubleDouble {
+fn pow_d(a: Dd, m: i32) -> Dd {
     /*
      * Using dd_npwr() here would be quite time-consuming.
      * Tradeoff accuracy-time by using pow().
@@ -460,12 +460,12 @@ fn pow_d(a: DoubleDouble, m: i32) -> DoubleDouble {
 
     if m <= 0 {
         if m == 0 {
-            return DoubleDouble::ONE;
+            return Dd::ONE;
         }
         return 1.0 / pow_d(a, -m);
     }
     if a == 0.0 {
-        return DoubleDouble::ZERO;
+        return Dd::ZERO;
     }
     let ans = a.hi.powf(f64::from(m));
     let r = a.lo / a.hi;
@@ -479,11 +479,11 @@ fn pow_d(a: DoubleDouble, m: i32) -> DoubleDouble {
             adj = (f64::from(m) * r.ln_1p()).exp_m1();
         }
     }
-    DoubleDouble::new(ans) + ans * adj
+    Dd::new(ans) + ans * adj
 }
 
 fn pow2(a: f64, b: f64, m: i32) -> f64 {
-    f64::from(pow_d(DoubleDouble::new(a) + b, m))
+    f64::from(pow_d(Dd::new(a) + b, m))
 }
 
 /*
@@ -492,13 +492,13 @@ fn pow2(a: f64, b: f64, m: i32) -> f64 {
  */
 const SM_MAX_EXPONENT: i32 = 960;
 
-fn pow2_scaled_d(a: DoubleDouble, m: i32) -> (DoubleDouble, i32) {
+fn pow2_scaled_d(a: Dd, m: i32) -> (Dd, i32) {
     /* Compute a^m = significand*2^expt and return as (significand, expt) */
     let mut max_expt = SM_MAX_EXPONENT;
 
     if m <= 0 {
         if m == 0 {
-            return (DoubleDouble::ONE, 0);
+            return (Dd::ONE, 0);
         }
         let (ans, a_e1) = pow2_scaled_d(a, -m);
         let (ans, a_e2) = (1.0 / ans).frexp();
@@ -544,29 +544,21 @@ fn pow2_scaled_d(a: DoubleDouble, m: i32) -> (DoubleDouble, i32) {
     (ans, ans_e)
 }
 
-fn pow4_d(a: f64, b: f64, c: f64, d: f64, m: i32) -> DoubleDouble {
+fn pow4_d(a: f64, b: f64, c: f64, d: f64, m: i32) -> Dd {
     /* Compute ((a+b)/(c+d)) ^ m */
     if m <= 0 {
         if m == 0 {
-            return DoubleDouble::ONE;
+            return Dd::ONE;
         }
         return pow4_d(c, d, a, b, -m);
     }
-    let A = DoubleDouble::new(a) + b;
-    let C = DoubleDouble::new(c) + d;
+    let A = Dd::new(a) + b;
+    let C = Dd::new(c) + d;
     if A == 0.0 {
-        return if C == 0.0 {
-            DoubleDouble::NAN
-        } else {
-            DoubleDouble::ZERO
-        };
+        return if C == 0.0 { Dd::NAN } else { Dd::ZERO };
     }
     if C == 0.0 {
-        return if A < 0.0 {
-            -DoubleDouble::INFINITY
-        } else {
-            DoubleDouble::INFINITY
-        };
+        return if A < 0.0 { -Dd::INFINITY } else { Dd::INFINITY };
     }
     let X = A / C;
     pow_d(X, m)
@@ -577,26 +569,22 @@ fn pow4(a: f64, b: f64, c: f64, d: f64, m: i32) -> f64 {
     f64::from(ret)
 }
 
-fn logpow4_d(a: f64, b: f64, c: f64, d: f64, m: i32) -> DoubleDouble {
+fn logpow4_d(a: f64, b: f64, c: f64, d: f64, m: i32) -> Dd {
     /*
      * Compute log(((a+b)/(c+d)) ^ m)
      *    == m * log((a+b)/(c+d))
      *    == m * log( 1 + (a+b-c-d)/(c+d))
      */
     if m == 0 {
-        return DoubleDouble::ZERO;
+        return Dd::ZERO;
     }
-    let A = DoubleDouble::new(a) + b;
-    let C = DoubleDouble::new(c) + d;
+    let A = Dd::new(a) + b;
+    let C = Dd::new(c) + d;
     if A == 0.0 {
-        return if C == 0.0 {
-            DoubleDouble::ZERO
-        } else {
-            -DoubleDouble::INFINITY
-        };
+        return if C == 0.0 { Dd::ZERO } else { -Dd::INFINITY };
     }
     if C == 0.0 {
-        return DoubleDouble::INFINITY;
+        return Dd::INFINITY;
     }
     let X = A / C;
     debug_assert!(X.hi >= 0.0);
@@ -619,10 +607,10 @@ fn logpow4(a: f64, b: f64, c: f64, d: f64, m: i32) -> f64 {
  *  Compute a single term in the summation, A_v(n, x):
  *  A_v(n, x) =  Binomial(n,v) * (1-x-v/n)^(n-v) * (x+v/n)^(v-1)
  */
-fn compute_av(n: i32, x: f64, v: i32, cman: DoubleDouble, cexpt: i32) -> DoubleDouble {
-    let t2x = DoubleDouble::new(f64::from(n - v)) / f64::from(n) - x; /*  1 - x - v/n */
+fn compute_av(n: i32, x: f64, v: i32, cman: Dd, cexpt: i32) -> Dd {
+    let t2x = Dd::new(f64::from(n - v)) / f64::from(n) - x; /*  1 - x - v/n */
     let (t2, t2_e) = pow2_scaled_d(t2x, n - v);
-    let t1x = DoubleDouble::new(f64::from(v)) / f64::from(n) + x; /* x + v/n */
+    let t1x = Dd::new(f64::from(v)) / f64::from(n) + x; /* x + v/n */
     let (t1, t1_e) = pow2_scaled_d(t1x, v - 1);
     let mut ans = t1 * t2;
     ans = ans * cman;
@@ -631,8 +619,8 @@ fn compute_av(n: i32, x: f64, v: i32, cman: DoubleDouble, cexpt: i32) -> DoubleD
 }
 
 fn smirnov_(n: i32, x: f64) -> ThreeProbs {
-    let mut aj_sum = DoubleDouble::ZERO;
-    let mut daj_sum = DoubleDouble::ZERO;
+    let mut aj_sum = Dd::ZERO;
+    let mut daj_sum = Dd::ZERO;
     let (cdf, sf, mut pdf);
 
     let mut use_upper_sum;
@@ -739,10 +727,10 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
         let (mut start, mut step, mut n_terms) = (0, 1, n1mxfl + 1);
         let mut first_j = 0;
         let vmid = n / 2;
-        let mut cman = DoubleDouble::ONE;
+        let mut cman = Dd::ONE;
         let mut cexpt = 0;
         let (mut aj, mut daj_coeff);
-        let one_over_x = DoubleDouble::ONE / x;
+        let one_over_x = Dd::ONE / x;
 
         if use_upper_sum {
             start = n;
@@ -752,13 +740,13 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
             let t1 = pow4_d(1.0, x, 1.0, 0.0, n - 1);
             aj = t1;
 
-            daj_coeff = f64::from(n - 1) / (DoubleDouble::ONE + x);
+            daj_coeff = f64::from(n - 1) / (Dd::ONE + x);
             daj_coeff = daj_coeff + one_over_x;
         } else {
             let t2 = pow4_d(1.0, -x, 1.0, 0.0, n);
             aj = t2 / x;
 
-            daj_coeff = (-1.0 - DoubleDouble::new(f64::from(n - 1)) * x) / (DoubleDouble::ONE - x);
+            daj_coeff = (-1.0 - Dd::new(f64::from(n - 1)) * x) / (Dd::ONE - x);
             daj_coeff = daj_coeff / x;
             daj_coeff = daj_coeff + one_over_x;
         }
@@ -778,9 +766,9 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
             if aj.is_finite() && (aj != 0.0) {
                 /* coeff = 1/x + (j-1)/(x+j/n) - (n-j)/(1-x-j/n) */
                 daj_coeff = (f64::from(n) * f64::from(v - 1))
-                    / (DoubleDouble::new(f64::from(nxfl + v)) + alpha)
+                    / (Dd::new(f64::from(nxfl + v)) + alpha)
                     - (f64::from(n - v) * f64::from(n))
-                        / (DoubleDouble::new(f64::from(n - nxfl - v)) - alpha);
+                        / (Dd::new(f64::from(n - nxfl - v)) - alpha);
                 daj_coeff = daj_coeff + one_over_x;
                 daj = aj * daj_coeff;
 

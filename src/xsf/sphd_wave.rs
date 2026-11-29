@@ -3,7 +3,7 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use crate::xsf::cephes::dd_real::DoubleDouble;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::phase::Quadrant;
 use crate::xsf::specfun::{self, Status, try_zeroed};
 
@@ -616,7 +616,7 @@ fn radial_nocv(m: f64, n: f64, c: f64, x: f64, kd: i32, kf: i32) -> (f64, f64) {
 #[cold]
 fn prolate_radial1_far(m: f64, n: i32, c: f64, cv: f64, x: f64) -> Option<(f64, f64)> {
     const N: usize = 6;
-    let product = DoubleDouble::from(c) * x;
+    let product = Dd::from(c) * x;
     let z = product.hi;
     let d = (c / z).powi(2);
     let alpha = c.mul_add(c, -cv) / z;

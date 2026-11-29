@@ -77,7 +77,7 @@ use num_complex::Complex;
 
 use crate::utils::{is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble, frexp_f64, ldexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 
 pub trait Hyp1F1Arg: crate::sealed::Sealed {
     fn hyp1f1(self, a: f64, b: f64) -> Self;
@@ -262,8 +262,8 @@ pub(crate) fn xsf_hypu_digits(a: f64, b: f64, x: f64) -> (f64, i32, i32) {
 #[cold]
 fn hypu_scaled_rising(b: f64, m: u32) -> f64 {
     const SHIFT: i32 = 512;
-    let mut r = DoubleDouble::new(pow2(-SHIFT));
-    let b = DoubleDouble::new(b);
+    let mut r = Dd::new(pow2(-SHIFT));
+    let b = Dd::new(b);
     for k in 0..m {
         r = r * (b + f64::from(k));
         if !r.is_finite() || r.hi >= pow2(SHIFT) {
