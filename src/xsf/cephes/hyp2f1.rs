@@ -1078,6 +1078,30 @@ fn euler_excess(a: f64, b: f64, c: f64, x: f64) -> f64 {
     }
 }
 
+/// `F(a, b; c; x)` for an exact nonpositive integer `b` and an exact integer `c - a` with
+/// `b < c - a < 0` (or with `a` and `b` swapped), and `c` not a pole, by its Euler transformation
+/// (DLMF 15.8.1). Unlike in xsf, this factors the Chu-Vandermonde zero at x = 1 (DLMF 15.4.24)
+/// out of the polynomial.
+fn terminating_euler(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
+    let (a, b) = if is_nonpos_int(a) { (b, a) } else { (a, b) };
+    if !is_nonpos_int(b) || x <= 0.0 || x == 1.0 || is_nonpos_int(c) {
+        return None;
+    }
+    let (ca, tail) = two_sum(c, -a);
+    if !(tail == 0.0 && b < ca && ca < 0.0 && is_nonpos_int(ca)) {
+        return None;
+    }
+    let poly = hyp2f1_poly_dd(ca, Dd::new(c) - b, c, x)?;
+    let ln_p = (Dd::new(ca) - b) * ln_dd((Dd::ONE - x).abs());
+    let (y, _) = Some(poly.mul_exp(ln_p).to_f64()).filter(is_accurate)?;
+    let y = if x > 1.0 {
+        neg_if_odd(ca, neg_if_odd(b, y))
+    } else {
+        y
+    };
+    y.is_finite().then_some(y)
+}
+
 /// Early Cephes special values, plus outermost-only exact equalities and terminating sums at
 /// x = 1. `None` resumes dispatch.
 fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
@@ -1352,6 +1376,11 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     let saved = recur_first(a, b, c, x, call).map(Scaled::to_f64);
     if let Some((y, _)) = saved.filter(is_accurate) {
         return y;
+    }
+    if outer && (neg_int_a || neg_int_b) {
+        if let Some(y) = terminating_euler(a, b, c, x) {
+            return y;
+        }
     }
 
     // Unlike in xsf, the divergent 2F1 at x = 1 has the sign of its limit from below, that of
