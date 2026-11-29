@@ -938,6 +938,34 @@ fn test_assoc_legendre_q_all_interior_high_order() {
 }
 
 #[test]
+#[expect(clippy::excessive_precision, reason = "17-digit Arb references")]
+fn test_assoc_legendre_q_all_interior_near_cut_low_orders() {
+    // Arb type 2 at the exact binary64 argument.
+    let (q, d) = xsf::assoc_legendre_q_all(3000, 2, c64(0.995, 6.5e-5));
+    xsref::np_assert_allclose!(
+        [q[8][0], q[8][1], d[8][0], d[8][1]],
+        [
+            c64(0.060_469_654_575_613_790, 0.008_028_590_737_497_465_5),
+            c64(-12.336_273_041_345_604, -0.077_146_350_853_238_656),
+            c64(123.504_401_970_826_85, 1.573_145_888_572_411_9),
+            c64(-1_186.674_388_769_712_8, -17.658_471_624_620_875),
+        ],
+        rtol = 4e-14
+    );
+}
+
+#[test]
+#[expect(clippy::excessive_precision, reason = "17-digit Arb reference")]
+fn test_assoc_legendre_q_all_interior_imaginary_axis_zero() {
+    // Arb type 2. The real part of Q_0^2 = 2z / (1 - z^2) approaches zero from above.
+    for (n, m) in [(0, 2), (60, 58)] {
+        let (q, _) = xsf::assoc_legendre_q_all(n, m, c64(0.0, 0.95));
+        assert_eq!(q[0][2].re.to_bits(), 0);
+        xsref::np_assert_allclose!([q[0][2].im], [0.998_685_939_553_219_45], rtol = 5e-16);
+    }
+}
+
+#[test]
 fn test_assoc_legendre_q_all_interior_diagonals() {
     // Arb type 2 at the exact binary64 argument.
     let z = c64(0.0, 0.95);

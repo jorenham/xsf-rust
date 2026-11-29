@@ -375,9 +375,8 @@ fn assoc_legendre_p_recurrence_n<const NORM: bool, T: Num>(m: i32, z: T, n: i32,
         fac0 = -(T::from((2.0 * n + 1.0) * ((n - 1.0) * (n - 1.0) - m * m)) / den).sqrt();
         fac1 = (T::from((2.0 * n + 1.0) * (4.0 * (n - 1.0) * (n - 1.0) - 1.0)) / den).sqrt();
     } else {
-        // Unlike in xsf, divide the real coefficients before converting to the argument type.
-        fac0 = T::from(-(n + m - 1.0) / (n - m));
-        fac1 = T::from((2.0 * n - 1.0) / (n - m));
+        fac0 = -T::from(n + m - 1.0) / T::from(n - m);
+        fac1 = T::from(2.0 * n - 1.0) / T::from(n - m);
     }
 
     res[0] = degree_n_minus_2_coefficient(fac0, z);
@@ -903,9 +902,9 @@ fn lq_backward_start(z: C64, root: C64, n: i32) -> Option<i32> {
     // Unlike in xsf, select the recurrence direction using the large-degree roots.
     // An extra k steps dampen contamination by about rho^(-2k), with rho the larger modulus.
     let log_rho = (z + root).norm().max((z - root).norm()).max(1.0).ln();
-    let extra = (18.0 / log_rho).ceil(); // exp(-2 * 18) ≈ f64::EPSILON
+    let extra = (18.0 / log_rho).ceil(); // exp(-2 * 18) is about f64::EPSILON
     // If backward iteration would take too long, n * log(rho) < 1.5 limits forward growth.
-    (extra <= 12.0 * (f64::from(n) + 1.0)).then(|| n.saturating_add(extra as i32))
+    (extra <= (18.0 / 1.5) * (f64::from(n) + 1.0)).then(|| n.saturating_add(extra as i32))
 }
 
 // ==================================================
@@ -1458,6 +1457,69 @@ fn lqmn(x: f64, mut qm: Mdspan<'_, f64, 2>, mut qd: Mdspan<'_, f64, 2>) {
     }
 }
 
+// On the interior Arb grid, order 8 was the first to lose 1e-13 relative accuracy.
+const LQ_INTERIOR_CHECK_ORDER: i32 = 8;
+
+// Unlike in xsf, separate the minimal degree solution before raising the order.
+// Restore the Ferrers phase and add the P term (DLMF 14.23.2).
+fn lqmn_interior(
+    z: C64,
+    zq: C64,
+    cq0: C64,
+    qm: &mut Mdspan<'_, C64, 2>,
+    work: &mut Mdspan<'_, C64, 2>,
+) {
+    let m = int(qm.extent(0)) - 1;
+    let n = int(qm.extent(1)) - 1;
+    let exterior_root = c64(-zq.im, zq.re);
+    let Some(km) = lq_backward_start(z, exterior_root, n) else {
+        return;
+    };
+    // Check sqrt(1-z^2) Q_j^i using order i-1 at degrees j and j-1 (j+1 at zero).
+    // Allow 64 eps of the largest term for roundoff in the two forward recurrences.
+    // Subsequent orders inherit a discrepancy at the same degree.
+    let first: Vec<_> = (0..=n)
+        .map(|j| {
+            (LQ_INTERIOR_CHECK_ORDER..=m)
+                .find(|&i| {
+                    let (k, a, b) = if j == 0 {
+                        (1, -i, 2 - i)
+                    } else {
+                        (j - 1, j - i + 1, 1 - j - i)
+                    };
+                    let u = z * qm[(i - 1, j)] * f64::from(a);
+                    let v = qm[(i - 1, k)] * f64::from(b);
+                    let q = zq * qm[(i, j)];
+                    let scale = u.l1_norm().max(v.l1_norm()).max(q.l1_norm());
+                    let residual = (q - (u + v)).l1_norm();
+                    !residual.is_finite() || residual > 64.0 * f64::EPSILON * scale
+                })
+                .unwrap_or(i32::MAX)
+        })
+        .collect();
+    let Some(last) = first.iter().rposition(|&i| i <= m) else {
+        return;
+    };
+    // Use the derivative buffer for the minimal solution, up to the last affected degree.
+    let extents = [qm.extent(0), last + 1];
+    let size = extents[0] * extents[1];
+    let work = Mdspan::new(&mut work.data[..size], extents);
+    let jump = core::f64::consts::FRAC_PI_2.copysign(z.im);
+    lqmn_large(z, exterior_root, cq0 - c64(0.0, jump), Mdspan::new(work.data, extents), km);
+    assoc_legendre_p_for_each_m_abs_m::<false, _>(m, z, 2, false, |i, v, e| {
+        if let Some(last) = first[..=last].iter().rposition(|&start| i >= start) {
+            assoc_legendre_p_for_each_n_from::<false, _>(int(last), i, z, (v, e), |j, p| {
+                if i >= first[j as usize] {
+                    let q = work[(i, j)];
+                    // The odd-order swap and neg_if_odd(i / 2, ...) multiply q by i^m.
+                    let q = if i % 2 == 0 { q } else { c64(-q.im, q.re) };
+                    qm[(i, j)] = utils::neg_if_odd(i / 2, q) + c64(-p.im, p.re) * jump;
+                }
+            });
+        }
+    });
+}
+
 // =======================================================
 // Purpose: Compute the associated Legendre functions of
 //          the second kind, Qmn(z) and Qmn'(z), for a
@@ -1506,27 +1568,8 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
     let zs = denominator * f64::from(ls);
     let zq = near.map_or_else(|| zs.sqrt(), |near| near.root);
     let cq0 = q0_c64(z);
-    let root = c64(-zq.im, zq.re);
-    let interior_start = if xc <= 1.0 && !z.is_real() && m >= 2 {
-        lq_backward_start(z, root, n)
-    } else {
-        None
-    };
-    if let Some(km) = interior_start {
-        // Unlike in xsf, separate the minimal degree solution before raising the order.
-        // Restore the Ferrers phase and the polynomial term (DLMF 14.23.2).
-        let jump = core::f64::consts::FRAC_PI_2.copysign(z.im);
-        lqmn_large(z, root, cq0 - c64(0.0, jump), Mdspan::new(cqm.data, cqm.extents), km);
-        assoc_legendre_p_for_each_m_abs_m::<false, _>(m, z, 2, false, |i, v, e| {
-            assoc_legendre_p_for_each_n_from::<false, _>(n, i, z, (v, e), |j, p| {
-                let q = cqm[(i, j)];
-                let q = if i % 2 == 0 { q } else { c64(-q.im, q.re) };
-                cqm[(i, j)] = utils::neg_if_odd(i / 2, q) + c64(-p.im, p.re) * jump;
-            });
-        });
-        cqm[(0, 0)] = cq0;
-        cqm[(1, 0)] = -1.0 / zq;
-    } else if near.map_or(xc < 1.0001, |near| near.backward_start.is_none()) {
+    let complex_interior = xc <= 1.0 && !z.is_real();
+    if near.map_or(xc < 1.0001, |near| near.backward_start.is_none()) {
         cqm[(0, 0)] = cq0;
         cqm[(1, 0)] = -1.0 / zq;
         cqm[(0, 1)] = z * cq0 - 1.0;
@@ -1551,6 +1594,10 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
                     - cqm[(i - 2, j)] * int_product(&[ls, j + i - 1, j - i + 2]);
             }
         }
+
+        if complex_interior && m >= LQ_INTERIOR_CHECK_ORDER {
+            lqmn_interior(z, zq, cq0, &mut cqm, &mut cqd);
+        }
     } else {
         let km = near
             .and_then(|near| near.backward_start)
@@ -1572,7 +1619,7 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
 
     // Unlike in xsf, form the interior diagonal from Q_(m-1)^m and the
     // preceding diagonal, then advance one degree at fixed order.
-    if xc <= 1.0 && !z.is_real() && n.min(m) >= 2 {
+    if complex_interior && n.min(m) >= 2 {
         // Unlike in xsf, lift a subnormal real part before computing its linear contribution.
         // The lifted x is at most 2^-254; the even components are unchanged to working precision.
         let lift = z.re.is_subnormal();
