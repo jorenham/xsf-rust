@@ -22,7 +22,8 @@
 
 use crate::utils::{LN_PI, LN_SQRT_TAU, is_nonpos_int, neg_if_odd, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble, LOG2};
+use crate::xsf::cephes::consts::MAXLOG;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, frexp_f64};
 use crate::xsf::complex::Num;
 use crate::xsf::digamma::negative_real_psi_sign;
 
@@ -182,6 +183,14 @@ pub(crate) fn cloggamma(z: C64) -> C64 {
     loggamma_recurrence(z.conj()).conj()
 }
 
+fn scaled_stirling_terms(z: C64, exponent: i32) -> (Dd, Dd, Dd, Dd) {
+    let scale = pow2(exponent);
+    let x = Dd::new(z.re / scale);
+    let y = Dd::new(z.im / scale);
+    let log_r_minus_one = (x * x + y * y).sqrt().log() + (LOG2 * f64::from(exponent) - 1.0);
+    (x, y, log_r_minus_one, y.atan2(x))
+}
+
 fn cloggamma_public(z: C64) -> C64 {
     let mut w = cloggamma(z);
     // Unlike in xsf, avoid forming a subnormal angle before multiplying it by x.
@@ -200,11 +209,7 @@ fn cloggamma_public(z: C64) -> C64 {
         // Scale by the largest finite power of two so both coordinates have magnitude below 2.
         const SCALE_EXPONENT: i32 = f64::MAX_EXP - 1;
         const SCALE: f64 = pow2(SCALE_EXPONENT);
-        let x = DoubleDouble::new(z.re / SCALE);
-        let y = DoubleDouble::new(z.im / SCALE);
-        let log_r_minus_one =
-            (x * x + y * y).sqrt().log() + (LOG2 * f64::from(SCALE_EXPONENT) - 1.0);
-        let arg = y.atan2(x);
+        let (x, y, log_r_minus_one, arg) = scaled_stirling_terms(z, SCALE_EXPONENT);
         if !w.re.is_finite() {
             w.re = (x * log_r_minus_one - y * arg).hi * SCALE;
         }
@@ -213,6 +218,23 @@ fn cloggamma_public(z: C64) -> C64 {
         }
     }
     w
+}
+
+fn stirling_real_error(z: C64) -> f64 {
+    let ln_z = z.ln();
+    let scaled = 4.0 * f64::EPSILON * z;
+    scaled.re.abs() * (ln_z.re + 1.0) + scaled.im.abs() * ln_z.im.abs()
+}
+
+fn rgamma_magnitude_overflows(z: C64, log_magnitude: f64) -> bool {
+    if log_magnitude - stirling_real_error(z) > MAXLOG {
+        return true;
+    }
+    // Near cancellation, compare the scaled real terms of DLMF 5.11.1 before exponentiating.
+    let exponent = frexp_f64(z.linf_norm()).1 - 1;
+    let (x, y, log_r_minus_one, arg) = scaled_stirling_terms(z, exponent);
+    let limit = (MAXLOG + LN_SQRT_TAU - 0.5 * (log_r_minus_one + 1.0)).ldexp(-exponent);
+    y * arg - x * log_r_minus_one > limit
 }
 
 /// `exp(w)` for `w = +-loggamma(z)`, with only the magnitude where the computed `Im(w)` is
@@ -226,9 +248,7 @@ pub(crate) fn exp_loggamma(w: C64, z: C64) -> C64 {
     // bound is far beyond the range of exp, so a larger |Re(w)| means 0, or inf + NaN i like
     // C's cexp(inf + i inf). This assumes round-to-nearest and errors of about one ulp in
     // hypot, ln and atan2, which leave an error below 3.5*eps times the same scale.
-    let ln_z = z.ln();
-    let scaled = 4.0 * f64::EPSILON * z;
-    let tol = scaled.re.abs() * (ln_z.re + 1.0) + scaled.im.abs() * ln_z.im.abs();
+    let tol = stirling_real_error(z);
     if w.re < -tol {
         // (with the sign of conj(Gamma(z)) = Gamma(conj(z)))
         c64(0.0, 0.0f64.copysign(z.im))
@@ -304,7 +324,19 @@ fn crgamma(z: C64) -> C64 {
     }
     // Unlike in xsf, keep only the magnitude where the computed Im(log Gamma) is non-finite, and
     // exp(-log Gamma) where Re(log Gamma) = +inf.
-    exp_loggamma(-cloggamma(z), z)
+    let w = -cloggamma(z);
+    let value = exp_loggamma(w, z);
+    // Unlike in xsf, keep only the magnitude on overflow if the Stirling phase is unresolved.
+    // At |Im(w)| >= 2^53 in DLMF 5.11.1, its binary64 spacing is at least 2 radians (> pi/2).
+    if (pow2(53)..f64::INFINITY).contains(&w.im.abs())
+        && uses_stirling(z)
+        && (value.re.is_infinite() || value.im.is_infinite())
+        && rgamma_magnitude_overflows(z, w.re)
+    {
+        c64(f64::INFINITY, f64::NAN)
+    } else {
+        value
+    }
 }
 
 pub trait LogGammaArg: crate::sealed::Sealed {
@@ -359,6 +391,7 @@ pub fn loggamma<T: LogGammaArg>(z: T) -> T {
 /// On the negative real axis, the imaginary zero of a finite, nonzero result follows
 /// the sign of `y * (1/Γ)′(x)` for input `x + i y` with `y = ±0`.
 /// An imaginary residual can remain near a stationary point.
+/// Complex overflow with unresolved phase can return positive infinity with a NaN imaginary part.
 ///
 /// Corresponds to [`scipy.special.rgamma`][rgamma] in scipy
 ///

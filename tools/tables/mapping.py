@@ -4877,40 +4877,18 @@ def _mathieu_radial2(odd: int) -> Entry:
 GAMMA_HUGE: Final = 8.98846567431105e307  # an xsref input, about 2^1023
 RGAMMA_BIG: Final = 2.99807699606115e154  # an xsref input, |Re z| or |Im z| of rgamma
 RGAMMA_SMALL: Final = 10.0  # bound on the smaller coordinate in these xsref rows
-# the rows where both output signs of xsf-rust already agree with Arb, by Re z
-RGAMMA_SIGN_OK: Final = (5.0, 5 / 3, -20 / 3)
 # the Im z at Re z = -RGAMMA_BIG where xsf already matches Arb
 RGAMMA_XSF_OK: Final = (-20 / 7, -30 / 7, 10 / 3)
 
 
 RGAMMA_HUGE_GAPS: Final = (
     Rule(
-        lambda a: abs(a[1]) == GAMMA_HUGE and a[0] < GAMMA_HUGE,
-        complex(math.inf, math.nan),
-        "xsf-rust has NaN where Im ln Gamma overflows (#2358)",
-        gap=True,
-    ),
-    Rule(
-        lambda a: abs(a[1]) == RGAMMA_BIG and a[0] == -GAMMA_HUGE,
-        complex(math.inf, math.nan),
-        "xsf-rust has NaN where Im ln Gamma overflows (#2358)",
-        gap=True,
-    ),
-    *_signed_rules(
-        lambda a, s: abs(a[1]) == RGAMMA_BIG and a[0] == -RGAMMA_BIG and a[1] * s > 0,
-        lambda s: complex(-math.inf, -s * math.inf),
-        "xsf-rust has the wrong sign where Im ln Gamma is unresolved (#2358)",
-        gap=True,
-    ),
-    *_signed_rules(
-        lambda a, s: (
-            abs(a[1]) == RGAMMA_BIG
-            and abs(a[0]) <= RGAMMA_SMALL
-            and a[0] not in RGAMMA_SIGN_OK
-            and a[1] * s > 0
+        lambda a: (
+            (abs(a[1]) == GAMMA_HUGE and a[0] < GAMMA_HUGE)
+            or (abs(a[1]) == RGAMMA_BIG and a[0] <= RGAMMA_SMALL)
         ),
-        lambda s: complex(-math.inf, s * math.inf),
-        "xsf-rust has the wrong sign where Im ln Gamma is unresolved (#2358)",
+        complex(math.inf, math.nan),
+        "xsf-rust keeps only the magnitude where the overflow phase is unresolved (#2458)",
         gap=True,
     ),
 )
