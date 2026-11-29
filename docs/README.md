@@ -25,8 +25,10 @@ Usage: `just fuzz-diff [--base REV] [--head REV] [--only NAME ...] [--cases N]` 
 | 3 `SLOW`           | a time ratio above 1.25 (`-`: base too fast, a panic, too few runs, or an old base) |
 | 2 `INCONCLUSIVE`   | a comparison or reference is missing                                                |
 
-CI runs the accuracy and the timing (`--phase`) in separate jobs, and fails on `SLOW` unless the
-PR has the label `allow-slowdown`; re-run the timing job after adding or removing it.
+`--phase accuracy` or `--phase timing` runs only that phase (without it, both run); the timing runs
+the calls but discards their values, so it evaluates no values or references. CI runs the two
+phases in separate jobs, and fails on `SLOW` unless the PR has the label `allow-slowdown`; re-run
+the timing job after adding or removing it.
 
 CI runs [`check_loosened_tests.py`](../tools/check_loosened_tests.py), which warns about loosened
 tolerances, new property-test exclusions, and removed or ignored tests. It fails the PR unless it has

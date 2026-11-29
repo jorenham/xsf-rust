@@ -44,9 +44,10 @@ comparison is inconclusive. The precedence is FAIL (1) over SLOW (3) over INCONC
 fails on SLOW unless the PR has the label `allow-slowdown` (re-run the job after adding or
 removing it).
 
-With `--phase`, only the accuracy (exit codes 1 and 2) or the timing (exit code 3) is compared;
-the timing samples the same inputs, but evaluates and references none, and its table has only
-the counts of the inputs and the "time" column.
+With `--phase accuracy` or `--phase timing`, only the accuracy (exit codes 1 and 2) or the timing
+(exit code 3) is compared, and without it both are; the timing samples the same inputs and runs
+the calls, but discards their values (it evaluates no values or references), and its table has
+only the counts of the inputs and the "time" column.
 """
 
 import argparse
@@ -602,11 +603,11 @@ def main() -> None:
         )
     domains = sum(len(s.domains) for s in chosen)
     # (only the counts of the phases that ran)
-    counts = [
-        f"{COUNTS[k]} {k}"
-        for k in ("evaluated", "with differences", "timed")
-        if k in COUNTS
+    keys = [
+        *(("evaluated", "with differences") if opts.phase != "timing" else ()),
+        *(("timed",) if opts.phase != "accuracy" else ()),
     ]
+    counts = [f"{COUNTS[k]} {k}" for k in keys]
     accuracy.log(
         ", ".join([f"{len(chosen)} specs with {domains} domains selected", *counts])
     )
