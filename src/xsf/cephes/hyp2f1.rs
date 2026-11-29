@@ -862,36 +862,34 @@ fn is_accurate(&(_, err): &(f64, f64)) -> bool {
     err <= HYP2F1_RECUR_TOL
 }
 
-/// Unlike in xsf, for large parameters first try the backward recurrence in c of `hyp2f1_recur`,
-/// since the series and transformations of `hyp2f1_impl` can lose all precision then. This
-/// excludes c close to (but not at) a non-positive integer, unless c is tiny negative normal, and
-/// a zero or subnormal negative a, b, c - a or c - b. In the transformations, `in_recur_regime`
-/// counts only if `call.regime_recur`, so that the other results are unchanged.
+/// Unlike in xsf, first try the backward recurrence in c of `hyp2f1_recur` where the series and
+/// transformations of `hyp2f1_impl` can lose all digits:
 ///
-/// Unlike in xsf, a tiny negative normal `c` is not the integer 0 (see `near`), so it isn't
-/// excluded: the other paths lose as much precision for it as for any other `c`.
+/// - large parameters (`is_large`)
+/// - `near_log`: it combines the two terms of the 1/x or the 1 - x transformation up to their
+///   limit at an integer (DLMF 15.8.9, 15.8.10). The other paths add the two terms (for x < -2,
+///   and the nonintegral AMS55 #15.3.6 in `hyt2f1`), which loses about the inverse of the
+///   distance to the integer. At an integer `b - a` (up to `HYP2F1_EPS`) they use the Pfaff
+///   transformation (DLMF 15.8.1), where `hyt2f1` rounds `1 - w` for its `w = x / (x - 1)` near
+///   1, which loses about `log10(-x)` digits.
+/// - `near_poly`: where the other paths take the polynomial path, they take 2F1 for the
+///   polynomial at that integer, whose series doesn't terminate. It diverges for x < -1 and can
+///   lose all digits elsewhere (it cancels by 1e43 for `F(65.9, -57.6; 7.9; 0.861)`, where c - a
+///   is -58 - 5e-15).
+/// - a tiny negative normal `a` or `b` (scipy/xsf#470), also in the transformations:
+///   `hyp2f1_impl` counts it as the integer 0, and its polynomial paths lose it
 ///
-/// Unlike in xsf (scipy/xsf#470), also try it for a tiny negative normal `a` or `b`, also in the
-/// transformations: `hyp2f1_impl` counts it as the integer 0, and its polynomial paths lose it.
+/// In the transformations, the first three count only if `call.regime_recur`, so that the other
+/// results are unchanged.
 ///
-/// Unlike in xsf, also try it in the outermost call for an integer c <= 0 below an integer
-/// a or b < 0 (DLMF 15.2.5): it sums that polynomial in double-double, as the other paths lose
-/// all digits when its terms cancel. Not in the transformations, where c - a can round to one.
+/// Never try it for a zero or negative subnormal `poly_params`. Nor for c near a nonpositive
+/// integer, except:
 ///
-/// Unlike in xsf, also try it for `near_log`, where it combines the two terms of the 1/x or the
-/// 1 - x transformation, up to their limit at an integer (DLMF 15.8.9, 15.8.10), while the other
-/// paths:
-///
-/// - add the two terms (for x < -2, and the nonintegral AMS55 #15.3.6 in `hyt2f1`), which loses
-///   about the inverse of the distance to the integer
-/// - at an integer `b - a` (up to `HYP2F1_EPS`), use the Pfaff transformation (DLMF 15.8.1),
-///   where `hyt2f1` needs `1 - w` for its `w = x / (x - 1)` near 1, whose rounding loses about
-///   `log10(-x)` digits of it
-///
-/// Unlike in xsf, also try it for `near_poly`. Where the other paths take the polynomial path,
-/// they take 2F1 for the polynomial at that integer, whose series doesn't terminate: it diverges
-/// for x < -1, and can lose all digits elsewhere (it cancels by 1e43 for
-/// `F(65.9, -57.6; 7.9; 0.861)`, where c - a is -58 - 5e-15).
+/// - a tiny negative normal `c`, which isn't the integer 0 (see `near`): the other paths lose as
+///   many digits for it as for any other `c`
+/// - in the outermost call, an integer c <= 0 below an integer a or b < 0 (DLMF 15.2.5): it sums
+///   that polynomial in double-double, as the other paths lose all digits when its terms cancel.
+///   Not in the transformations, where c - a can round to one.
 fn recur_first(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<Scaled> {
     let tiny = |t: f64| t < 0.0 && -t < HYP2F1_EPS && t.is_normal();
     // (0 or a negative subnormal)
