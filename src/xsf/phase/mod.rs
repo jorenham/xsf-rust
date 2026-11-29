@@ -35,6 +35,29 @@ impl Quadrant {
     }
 }
 
+// A phase of `quadrant` quarter turns plus `angle`.
+// The exact reducers give |angle| <= pi/4.
+#[derive(Clone, Copy)]
+pub(super) struct ReducedPhase {
+    pub(super) quadrant: Quadrant,
+    pub(super) angle: f64,
+}
+
+impl ReducedPhase {
+    pub(super) fn new(index: u64, angle: f64) -> Self {
+        Self {
+            quadrant: Quadrant::from_index(index),
+            angle,
+        }
+    }
+
+    // Return (cos, sin) of the phase.
+    pub(super) fn cos_sin(self) -> (f64, f64) {
+        let (sin, cos) = self.angle.sin_cos();
+        self.quadrant.rotate(sin, cos)
+    }
+}
+
 // Little-endian limbs of floor(2^2305/pi), with two high zero words for the window.
 const RECIPROCAL_BITS: i32 = 2304;
 const INV_PIO2: [u64; 38] = [
@@ -91,7 +114,7 @@ pub(super) const MIN_DIAGONAL_TAIL_ARG: f64 = pow2(55);
 // Payne–Hanek reduction of pi/4 + 2*x^2 without rounding the doubled square.
 #[cold]
 pub(super) fn sin_diagonal_tail_phase(x: f64) -> f64 {
-    let (quadrant, angle) = reduce_diagonal_phase(x, 2.0);
+    let ReducedPhase { quadrant, angle } = reduce_diagonal_phase(x, 2.0);
     // Unlike in xsf, absorb the first erfc tail correction into the reduced angle.
     // The leading term alone has a relative remainder below 2^-57 from 2^82.
     let angle = if x.abs() < pow2(82) {
@@ -131,21 +154,21 @@ fn read_quadrant_window(words: &[u64; 5], offset: usize) -> [u64; 4] {
 }
 
 // Reduction of pi/4 + k*x^2 for k = 1 or 2.
-pub(super) fn reduce_diagonal_phase(x: f64, k: f64) -> (Quadrant, f64) {
+pub(super) fn reduce_diagonal_phase(x: f64, k: f64) -> ReducedPhase {
     debug_assert!(x.is_finite() && x.abs() >= MIN_DIAGONAL_TAIL_ARG && (k == 1.0 || k == 2.0));
     let (mantissa, exponent) = decompose(x);
     // The exact distance from an axis is > 2^-117 quadrants (continued-fraction bound).
     center_pi_4(quadrant_window(u128::from(mantissa).pow(2), 2 * exponent + i32::from(k == 2.0)))
 }
 
-fn center_pi_4([quadrant, lo, mid, hi]: [u64; 4]) -> (Quadrant, f64) {
+fn center_pi_4([quadrant, lo, mid, hi]: [u64; 4]) -> ReducedPhase {
     // Adding pi/4 gives remainder f - 1/2 and advances the quadrant by one.
     // In the window, pi/4 is half a quadrant: flip the top bit, and carry if it was set.
     center([quadrant + (hi >> 63), lo, mid, hi ^ (1 << 63)])
 }
 
 // Reduce the quadrant plus fraction f to the nearest quadrant, with |angle| <= pi/4.
-fn center([quadrant, lo, mid, hi]: [u64; 4]) -> (Quadrant, f64) {
+fn center([quadrant, lo, mid, hi]: [u64; 4]) -> ReducedPhase {
     // From f >= 1/2 on, the remainder is f - 1, in the next quadrant.
     let sign = if hi >> 63 == 0 { 0 } else { u64::MAX };
     // One's complement differs from the negative magnitude by only 2^-192 quadrants.
@@ -154,13 +177,13 @@ fn center([quadrant, lo, mid, hi]: [u64; 4]) -> (Quadrant, f64) {
     let hi = (hi ^ sign) as f64;
     let frac = ((lo * pow2(-64) + mid) * pow2(-64) + hi) * pow2(-64);
     let angle = frac * FRAC_PI_2;
-    (Quadrant::from_index(quadrant + (sign & 1)), if sign == 0 { angle } else { -angle })
+    ReducedPhase::new(quadrant + (sign & 1), if sign == 0 { angle } else { -angle })
 }
 
 // The erfc sign margin needs only 64 fractional bits. The wide product implies
 // normal inputs and a shift in 361..=2356, within the reciprocal window above.
 #[cold]
-pub(super) fn reduce_product_phase(x: f64, y: f64) -> (Quadrant, f64) {
+pub(super) fn reduce_product_phase(x: f64, y: f64) -> ReducedPhase {
     debug_assert!(x.is_normal() && y.is_normal() && (2.0 * (x * y)).abs() > pow2(53));
     let (mx, ex) = decompose(x);
     let (my, ey) = decompose(y);
@@ -168,8 +191,8 @@ pub(super) fn reduce_product_phase(x: f64, y: f64) -> (Quadrant, f64) {
     let q = q + (frac >> 63);
     let r = (i64::from_ne_bytes(frac.to_ne_bytes()) as f64) * (FRAC_PI_2 * pow2(-64));
     if x.is_sign_negative() ^ y.is_sign_negative() {
-        (Quadrant::from_index(q.wrapping_neg()), -r)
+        ReducedPhase::new(q.wrapping_neg(), -r)
     } else {
-        (Quadrant::from_index(q), r)
+        ReducedPhase::new(q, r)
     }
 }

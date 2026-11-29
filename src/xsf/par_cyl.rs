@@ -703,13 +703,13 @@ fn pbwa_gamma_phase(a: f64) -> Dd {
 /// `exp(i (y^2 + pi/4 + delta))`, including when the square overflows.
 fn pbwa_phase(y: f64, delta: Dd) -> C64 {
     let (q, angle) = if y >= phase::MIN_DIAGONAL_TAIL_ARG {
-        let (q, r) = phase::reduce_diagonal_phase(y, 1.0);
-        (q, delta + r)
+        let phase::ReducedPhase { quadrant, angle } = phase::reduce_diagonal_phase(y, 1.0);
+        (quadrant, delta + angle)
     } else {
         let offset = delta + FRAC_PI_2_DD * 0.5;
         if y * y > 2.0 / f64::EPSILON {
-            let (q, r) = phase::reduce_product_phase(0.5 * y, y);
-            (q, offset + r)
+            let phase::ReducedPhase { quadrant, angle } = phase::reduce_product_phase(0.5 * y, y);
+            (quadrant, offset + angle)
         } else {
             (phase::Quadrant::Zero, Dd::new(y) * y + offset)
         }
