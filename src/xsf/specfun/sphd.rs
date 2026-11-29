@@ -1604,11 +1604,13 @@ pub(crate) fn rswfo(
             // The Legendre pair is normalized by the Wronskian, so the continuation must also be
             // within one digit of series accuracy to replace it.
             let mut bound = err;
+            let mut legendre = false;
             if x > 1.0 && (err > eps || err.is_nan()) {
                 let [f, d, est] = rmn2_legendre(m, n, c, x, &df, *r1f, *r1d);
                 if (est <= eps || est < err) && f.is_finite() && d.is_finite() {
                     (*r2f, *r2d) = (f, d);
                     (err, bound) = (est, est.min(R2_CONTINUE_TOL));
+                    legendre = true;
                 }
             }
             // Unlike in xsf, continue inward when the expansions lose a digit of series accuracy.
@@ -1618,7 +1620,11 @@ pub(crate) fn rswfo(
                     let agrees = |a: f64, b: f64| (a - b).abs() < R2_CONTINUE_TOL * b.abs();
                     let f = if agrees(*r2f, f) { *r2f } else { f };
                     let d = if agrees(*r2d, d) { *r2d } else { d };
-                    if residual(f, d) < bound {
+                    // Keep the Legendre pair if the continuation, normalized by the Wronskian as
+                    // that pair is, agrees with it.
+                    let w = (c * x * x + c) * (*r1f * d - *r1d * f);
+                    let same = legendre && agrees(*r2f, f / w) && agrees(*r2d, d / w);
+                    if !same && residual(f, d) < bound {
                         (*r2f, *r2d) = (f, d);
                     }
                 }
