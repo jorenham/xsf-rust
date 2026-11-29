@@ -4078,6 +4078,25 @@ fn test_hyp2f1_f64_neg_int_c_x_1() {
 }
 
 #[test]
+fn test_hyp2f1_f64_polynomial_zero_near_1() {
+    // Arb at the exact f64 inputs. In the last row c - a only rounds to -2.
+    for (a, b, c, x, expected) in [
+        (
+            0.886_787_948_638_072_8,
+            -5.0,
+            -0.113_212_051_361_927_25,
+            1.000_000_541_629_928,
+            3.800_915_270_384_028_5e-24,
+        ),
+        (0.75, -11.0, -1.25, 1.000_001, -3.520_006_861_397_141e-52),
+        (0.749_999_999_999_999_9, -11.0, -1.25, 0.999_999, 1.693_062_220_279_541_1e-16),
+    ] {
+        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+        np_assert_allclose!(actual, [expected; 2], rtol = 1e-15);
+    }
+}
+
+#[test]
 fn test_hyp2f1_f64_polynomial_x_1() {
     // unlike in xsf: the Chu-Vandermonde product (DLMF 15.4.24) at x = 1 for a non-integer c,
     // where xsf loses most digits, and gives 1.3365133773992304e17 for the fifth (references:
