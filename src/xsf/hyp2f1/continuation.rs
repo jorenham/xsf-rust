@@ -240,8 +240,8 @@ pub(crate) fn hyp2f1_continued_c64(
 /// then less accurate, or below the estimated error of `result` if `hyp2f1_continued` did not
 /// recover from overflow. For Re z > 1, where a small component may stem from the cut, if the
 /// continuation's error estimate exceeds that component and both the distance and the error of
-/// `result` are below sqrt(eps) relative to it, `result` is kept: only in that component if its
-/// error exceeds the continuation's, else entirely.
+/// `result` are below sqrt(eps) times the modulus of the continuation, `result` is kept: only in
+/// that component if its error exceeds the continuation's, else entirely.
 pub(super) fn hyp2f1_continuation(
     a: f64,
     b: f64,
