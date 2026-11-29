@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/loggamma.h` (scipy/xsf@b910883) and `xsf/zlog1.h`
+//! Translated into pure Rust from `xsf/loggamma.h` (scipy/xsf@cfcd469) and `xsf/zlog1.h`
 //! (scipy/xsf@075f2a4). Original header comment appears below.
 //!
 //! An implementation of the principal branch of the logarithm of
@@ -54,7 +54,14 @@ fn loggamma_stirling(z: C64) -> C64 {
     let rz = 1.0 / z;
     let rzz = rz / z;
 
-    (z - 0.5) * z.ln() - z + LN_SQRT_TAU + rz * rzz.evalpoly(&coeffs)
+    let logz = z.ln();
+    let mut w = (z - 0.5) * logz - z + LN_SQRT_TAU + rz * rzz.evalpoly(&coeffs);
+    if z.im.abs() <= z.re * f64::MIN_POSITIVE && !z.is_real() && z.re.is_finite() {
+        // Unlike in xsf, which corrects only the leading terms by y (log(x) - 1/(2x)).
+        // At this ratio the linear term y * psi(x) (DLMF 5.2.2) resolves the imaginary component.
+        w.im = z.im * crate::xsf::cephes::psi(z.re);
+    }
+    w
 }
 
 fn loggamma_recurrence(mut z: C64) -> C64 {
@@ -193,15 +200,6 @@ fn scaled_stirling_terms(z: C64, exponent: i32) -> (Dd, Dd, Dd, Dd) {
 
 fn cloggamma_public(z: C64) -> C64 {
     let mut w = cloggamma(z);
-    // Unlike in xsf, avoid forming a subnormal angle before multiplying it by x.
-    // At this ratio the linear term y * psi(x) (DLMF 5.2.2) resolves the imaginary component.
-    if z.re > LOGGAMMA_SMALLX
-        && z.im != 0.0
-        && z.im.abs() <= z.re * f64::MIN_POSITIVE
-        && z.re.is_finite()
-    {
-        w.im = z.im * crate::xsf::cephes::psi(z.re);
-    }
     // Unlike in xsf, the public loggamma recomputes overflowing Stirling
     // components using the leading term z * (log(z) - 1) (DLMF 5.11.1),
     // with scaling and double-double intermediates.
