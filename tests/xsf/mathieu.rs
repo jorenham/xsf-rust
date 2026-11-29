@@ -465,6 +465,45 @@ fn test_mathieu_fourier_index() {
     clippy::excessive_precision,
     reason = "retain 17 digits of the Arb references"
 )]
+fn test_mathieu_mod_turning_point() {
+    // Arb Bessel products with the indexed Fourier eigenpair, at the exact f64 inputs.
+    for (m, q, x, expected) in [
+        (
+            48,
+            298.246_507_128_614_95,
+            1.092_424_176_021_162_2,
+            [0.178_395_621_076_283_77, -0.838_969_036_910_728_51],
+        ),
+        (
+            46,
+            245.782_983_579_776_67,
+            1.150_140_305_657_018_3,
+            [0.180_127_078_436_682_17, -0.873_158_047_214_589_27],
+        ),
+        // The first Fourier coefficient underflows at this order.
+        (398, 110.0, 3.625, [0.030_369_911_314_608_520, 2.224_737_737_408_204_2]),
+    ] {
+        for f in [xsf::mathieu_modcem1, xsf::mathieu_modsem1] {
+            xsref::np_assert_allclose!(<[f64; 2]>::from(f(m, q, x)), expected, rtol = 5e-14);
+        }
+    }
+    let x = 1.140_198_644_384_731_6;
+    for (x, expected) in [
+        (x, [-0.042_368_641_706_702_910, 3.245_663_050_446_866_3]),
+        (-x, [-2.691_552_567_923_902_6e26, 1.032_052_229_776_553_3e26]),
+    ] {
+        for f in [xsf::mathieu_modcem2, xsf::mathieu_modsem2] {
+            let (y, dy) = f(40, 185.413_503_618_180_93, x);
+            xsref::np_assert_allclose!([y, dy], expected, rtol = 5e-14);
+        }
+    }
+}
+
+#[test]
+#[expect(
+    clippy::excessive_precision,
+    reason = "retain 17 digits of the Arb references"
+)]
 fn test_mathieu_mod1_large_order_before_turning_point() {
     let (y, dy) = xsf::mathieu_modcem1(310, 892.1875, 0.25);
     xsref::np_assert_allclose!(

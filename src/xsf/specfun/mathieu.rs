@@ -9,7 +9,7 @@
 use core::f64::consts::SQRT_2;
 
 use super::{Status, jynb, try_zeroed};
-use crate::utils::{neg_one_pow, pow2};
+use crate::utils::{SQRT_EPSILON, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::polevl::polevl;
 
 /// The `cv0` polynomials in `q` (highest degree first), as `(m, kd, q_max, coefficients)`
@@ -996,6 +996,26 @@ fn first_kind_near_origin(
     })
 }
 
+// |J_k(t)| <= min(1, (t/2)^k/k!) for real t. Keep the unshifted sum
+// if its Fourier-Bessel factors are small relative to the first coefficient.
+fn radial_shift(fg: &[f64], t: f64) -> i32 {
+    let limit = fg[0].abs() / SQRT_EPSILON.sqrt();
+    if limit < 1.0 {
+        let mut bound: f64 = 1.0;
+        for (k, c) in fg.iter().enumerate() {
+            if c.abs() * bound.min(1.0) >= limit {
+                return fg
+                    .iter()
+                    .zip(0..)
+                    .max_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
+                    .map_or(0, |(_, k)| k);
+            }
+            bound *= 0.5 * t / (k + 1) as f64;
+        }
+    }
+    0
+}
+
 pub(crate) fn mtu12(
     kf: i32,
     kc: i32,
@@ -1064,8 +1084,9 @@ pub(crate) fn mtu12(
 
     // allocate memory after a possible NAN return
     let fg = try_zeroed(251);
+    // Unlike in xsf, allow Bessel orders up to two Fourier indices plus their offset.
     let [bj1, dj1, bj2, dj2, by1, dy1, by2, dy2] =
-        core::array::from_fn(|_| try_zeroed(252));
+        core::array::from_fn(|_| try_zeroed(2 * km as usize + 2));
 
     let (
         Some(mut fg),
@@ -1098,8 +1119,53 @@ pub(crate) fn mtu12(
     let c2 = x.exp();
     let u1 = q.sqrt() * c1;
     let u2 = q.sqrt() * c2;
-    jynb(km + 1, u1, &mut nm, &mut bj1, &mut dj1, &mut by1, &mut dy1);
-    jynb(km + 1, u2, &mut nm, &mut bj2, &mut dj2, &mut by2, &mut dy2);
+    let coeffs = &fg[..km as usize];
+    // Unlike in xsf, shift the cross-products to a large Fourier coefficient where
+    // the small Bessel argument can cost a quarter of the significand (DLMF 28.24.2-5).
+    // One Airy length inside the turning point, the gap a - V is |V'|^(2/3).
+    // Keep the Bessel phases within half-significand accuracy outside it.
+    let (v1, v2) = (u1 * u1, u2 * u2);
+    let gap = a - (v1 + v2);
+    let shift = if a > 2.0 * q
+        && q > 1.0e-7
+        && v1.max(v2) * f64::EPSILON < 1.0
+        && (gap <= 0.0 || gap.powi(3) <= (2.0 * (v2 - v1)).powi(2))
+        && (kc == 1 || x >= 0.0)
+    {
+        radial_shift(coeffs, u1.min(u2))
+    } else {
+        0
+    };
+    let n = km + shift + 1;
+    jynb(n, u1, &mut nm, &mut bj1, &mut dj1, &mut by1, &mut dy1);
+    jynb(n, u2, &mut nm, &mut bj2, &mut dj2, &mut by2, &mut dy2);
+    if shift != 0 {
+        let shift = shift as usize;
+        let sign = if kf == 1 { 1.0 } else { -1.0 };
+        let scale = neg_one_pow(ic - 1) / coeffs[shift];
+        let sum = |b: &[f64], db: &[f64]| {
+            coeffs
+                .iter()
+                .enumerate()
+                .fold((0.0, 0.0), |(y, dy), (k, &c)| {
+                    let lo = k.abs_diff(shift);
+                    let hi = k + shift + (kd / 2) as usize;
+                    // J_(-n) = (-1)^n J_n, and likewise for Y and their derivatives.
+                    let t = neg_if_odd(k.max(shift), scale * c);
+                    let v = bj1[lo] * b[hi] + sign * bj1[hi] * b[lo];
+                    let d = u2 * (bj1[lo] * db[hi] + sign * bj1[hi] * db[lo])
+                        - u1 * (dj1[lo] * b[hi] + sign * dj1[hi] * b[lo]);
+                    (y + t * v, dy + t * d)
+                })
+        };
+        if kc != 2 {
+            (*f1r, *d1r) = sum(&bj2, &dj2);
+        }
+        if kc != 1 {
+            (*f2r, *d2r) = sum(&by2, &dy2);
+        }
+        return Status::Ok;
+    }
     let mut w1 = 0.0;
     let mut w2 = 0.0;
 
