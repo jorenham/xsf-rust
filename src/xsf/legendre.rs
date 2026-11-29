@@ -375,8 +375,9 @@ fn assoc_legendre_p_recurrence_n<const NORM: bool, T: Num>(m: i32, z: T, n: i32,
         fac0 = -(T::from((2.0 * n + 1.0) * ((n - 1.0) * (n - 1.0) - m * m)) / den).sqrt();
         fac1 = (T::from((2.0 * n + 1.0) * (4.0 * (n - 1.0) * (n - 1.0) - 1.0)) / den).sqrt();
     } else {
-        fac0 = -T::from(n + m - 1.0) / T::from(n - m);
-        fac1 = T::from(2.0 * n - 1.0) / T::from(n - m);
+        // Unlike in xsf, divide the real coefficients before converting to the argument type.
+        fac0 = T::from(-(n + m - 1.0) / (n - m));
+        fac1 = T::from((2.0 * n - 1.0) / (n - m));
     }
 
     res[0] = degree_n_minus_2_coefficient(fac0, z);
@@ -891,18 +892,20 @@ fn lq_near_exterior(z: C64, radius: f64, n: i32) -> Option<LqNearExterior> {
     let xy = z.re * z.im;
     let square = c64((z.re - 1.0).mul_add(z.re + 1.0, -(z.im * z.im)), xy + xy);
     let root = square.sqrt();
-    // Unlike in xsf, select the recurrence direction using the large-degree roots.
-    // An extra k steps dampen contamination by about rho^(-2k), with rho the larger modulus.
-    let log_rho = (z + root).norm().max((z - root).norm()).ln();
-    let extra = (18.0 / log_rho).ceil(); // exp(-2 * 18) ≈ f64::EPSILON
-    // If backward iteration would take too long, n * log(rho) < 1.5 limits forward growth.
-    let backward_start =
-        (extra <= 12.0 * (f64::from(n) + 1.0)).then(|| n.saturating_add(extra as i32));
     Some(LqNearExterior {
         square,
         root,
-        backward_start,
+        backward_start: lq_backward_start(z, root, n),
     })
+}
+
+fn lq_backward_start(z: C64, root: C64, n: i32) -> Option<i32> {
+    // Unlike in xsf, select the recurrence direction using the large-degree roots.
+    // An extra k steps dampen contamination by about rho^(-2k), with rho the larger modulus.
+    let log_rho = (z + root).norm().max((z - root).norm()).max(1.0).ln();
+    let extra = (18.0 / log_rho).ceil(); // exp(-2 * 18) ≈ f64::EPSILON
+    // If backward iteration would take too long, n * log(rho) < 1.5 limits forward growth.
+    (extra <= 12.0 * (f64::from(n) + 1.0)).then(|| n.saturating_add(extra as i32))
 }
 
 // ==================================================
@@ -1503,7 +1506,27 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
     let zs = denominator * f64::from(ls);
     let zq = near.map_or_else(|| zs.sqrt(), |near| near.root);
     let cq0 = q0_c64(z);
-    if near.map_or(xc < 1.0001, |near| near.backward_start.is_none()) {
+    let root = c64(-zq.im, zq.re);
+    let interior_start = if xc <= 1.0 && !z.is_real() && m >= 2 {
+        lq_backward_start(z, root, n)
+    } else {
+        None
+    };
+    if let Some(km) = interior_start {
+        // Unlike in xsf, separate the minimal degree solution before raising the order.
+        // Restore the Ferrers phase and the polynomial term (DLMF 14.23.2).
+        let jump = core::f64::consts::FRAC_PI_2.copysign(z.im);
+        lqmn_large(z, root, cq0 - c64(0.0, jump), Mdspan::new(cqm.data, cqm.extents), km);
+        assoc_legendre_p_for_each_m_abs_m::<false, _>(m, z, 2, false, |i, v, e| {
+            assoc_legendre_p_for_each_n_from::<false, _>(n, i, z, (v, e), |j, p| {
+                let q = cqm[(i, j)];
+                let q = if i % 2 == 0 { q } else { c64(-q.im, q.re) };
+                cqm[(i, j)] = utils::neg_if_odd(i / 2, q) + c64(-p.im, p.re) * jump;
+            });
+        });
+        cqm[(0, 0)] = cq0;
+        cqm[(1, 0)] = -1.0 / zq;
+    } else if near.map_or(xc < 1.0001, |near| near.backward_start.is_none()) {
         cqm[(0, 0)] = cq0;
         cqm[(1, 0)] = -1.0 / zq;
         cqm[(0, 1)] = z * cq0 - 1.0;
