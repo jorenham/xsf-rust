@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/cpu/legendre.h` (scipy/xsf@8583e73) and `xsf/cpu/recur.h`
+//! Translated into pure Rust from `xsf/cpu/legendre.h` (scipy/xsf@60177e9) and `xsf/cpu/recur.h`
 //! (scipy/xsf@b1eb270), for `T` either `double` or `std::complex<double>`. The dual numbers of
 //! `xsf/cpu/dual.h`, which xsf uses for derivatives, are not translated.
 //!
@@ -799,6 +799,13 @@ fn lqn(x: f64, mut qn: Mdspan<'_, f64, 1>, mut qd: Mdspan<'_, f64, 1>) {
         return;
     }
 
+    // The code below assumes n >= 1.
+    if n == 0 {
+        qn[0] = lq0(x);
+        qd[0] = 1.0 / (1.0 - x * x);
+        return;
+    }
+
     if x.abs() <= 1.021 {
         q0 = lq0(x);
         q1 = x * q0 - 1.0;
@@ -816,7 +823,7 @@ fn lqn(x: f64, mut qn: Mdspan<'_, f64, 1>, mut qd: Mdspan<'_, f64, 1>) {
             q1 = qf;
         }
     } else {
-        let mut qc1 = if n == 0 { 0.0 } else { 1.0 / x };
+        let mut qc1 = 1.0 / x;
         let mut qc2 = 1.0 / x;
 
         for j in 1..=n {
@@ -921,10 +928,6 @@ fn lq_backward_start(z: C64, root: C64, n: i32) -> Option<i32> {
 fn lqn_c64(z: C64, mut cqn: Mdspan<'_, C64, 1>, mut cqd: Mdspan<'_, C64, 1>) {
     let n = int(cqn.size()) - 1;
 
-    let (cq0, cq1);
-    let mut cqf0 = C64::ZERO;
-    let (mut cqf1, mut cqf2);
-
     if z.re == 1.0 && z.is_real() {
         for k in 0..=n {
             cqn[k] = c64(SPECFUN_INF, 0.0);
@@ -940,74 +943,93 @@ fn lqn_c64(z: C64, mut cqn: Mdspan<'_, C64, 1>, mut cqd: Mdspan<'_, C64, 1>) {
         return;
     }
 
-    cq0 = q0_c64(z);
-    cq1 = z * cq0 - 1.0;
-
+    let cq0 = q0_c64(z);
     cqn[0] = cq0;
-    cqn[1] = cq1;
 
     let radius = z.norm();
     let near = lq_near_exterior(z, radius, n);
     let zz = near.map_or_else(|| z * z - 1.0, |near| near.square);
-    if near.map_or(radius < 1.0001, |near| near.backward_start.is_none()) {
-        cqf0 = cq0;
-        cqf1 = cq1;
-        for k in 2..=n {
-            let k_ = f64::from(k);
-            cqf2 = (z * (2.0 * k_ - 1.0) * cqf1 - cqf0 * (k_ - 1.0)) / k_;
-            cqn[k] = cqf2;
-            cqf0 = cqf1;
-            cqf1 = cqf2;
-        }
+    if n == 0 {
+        cqd[0] = q0_derivative_near_pole(z).unwrap_or_else(|| {
+            // Unlike in xsf, propagate NaNs even when the other coordinate is infinite.
+            if cq0.is_nan() {
+                cq0
+            } else if zz == C64::ZERO {
+                // At z = -1, 1 - z*z has a positive real zero.
+                1.0 / C64::ZERO
+            } else {
+                // Preserve the signed zeros of the degree-zero derivative.
+                // Unlike in xsf, which computes 1 / (1 - z*z), so the zero signs can differ.
+                -1.0 / zz
+            }
+        });
     } else {
-        let km = near
-            .and_then(|near| near.backward_start)
-            .unwrap_or_else(|| {
-                let base = 40_i32.wrapping_add(n);
-                if radius > 1.1 {
-                    base
-                } else {
-                    // Unlike in xsf, use `|z| - 1` instead of `|z - 1|`.
-                    (f64::from(base) * (-1.0 - 1.8 * (radius - 1.0).ln()).floor()) as i32
-                }
-            });
+        // The recurrences below assume n >= 1.
+        let cq1 = z * cq0 - 1.0;
+        cqn[1] = cq1;
 
-        cqf2 = C64::ZERO;
-        cqf1 = C64::ONE;
-        for k in (0..=km).rev() {
-            let k_ = f64::from(k);
-            cqf0 = (z * (2.0 * k_ + 3.0) * cqf1 - cqf2 * (k_ + 2.0)) / (k_ + 1.0);
-            if k <= n {
-                cqn[k] = cqf0;
+        let mut cqf0 = C64::ZERO;
+        let (mut cqf1, mut cqf2);
+        if near.map_or(radius < 1.0001, |near| near.backward_start.is_none()) {
+            cqf0 = cq0;
+            cqf1 = cq1;
+            for k in 2..=n {
+                let k_ = f64::from(k);
+                cqf2 = (z * (2.0 * k_ - 1.0) * cqf1 - cqf0 * (k_ - 1.0)) / k_;
+                cqn[k] = cqf2;
+                cqf0 = cqf1;
+                cqf1 = cqf2;
             }
-            // Unlike in xsf, this rescales by a power of 2 (as xsf's `lqmn` does), since `cqf0`
-            // grows like `(2 z)^k` and overflowed for large `|z|`
-            if cqf0.l1_norm() > SPECFUN_BIG {
-                (cqf0, cqf1) = (cqf0 / SPECFUN_BIG, cqf1 / SPECFUN_BIG);
-                for j in k.min(n)..=n {
-                    cqn[j] /= SPECFUN_BIG;
-                }
-            }
-            cqf2 = cqf1;
-            cqf1 = cqf0;
-        }
-        for k in 1..=n {
-            cqn[k] *= cq0 / cqf0;
-        }
-        cqn[0] = cq0;
-    }
-    cqd[0] = q0_derivative_near_pole(z).unwrap_or_else(|| {
-        if near.is_some() {
-            // Unlike in xsf, use the exact numerator −1 for Q₀′ here.
-            -1.0 / zz
         } else {
-            (cqn[1] - z * cqn[0]) / zz
-        }
-    });
+            let km = near
+                .and_then(|near| near.backward_start)
+                .unwrap_or_else(|| {
+                    let base = 40_i32.wrapping_add(n);
+                    if radius > 1.1 {
+                        base
+                    } else {
+                        // Unlike in xsf, use `|z| - 1` instead of `|z - 1|`.
+                        (f64::from(base) * (-1.0 - 1.8 * (radius - 1.0).ln()).floor()) as i32
+                    }
+                });
 
-    for k in 1..=n {
-        let k_ = f64::from(k);
-        cqd[k] = (z * k_ * cqn[k] - cqn[k - 1] * k_) / zz;
+            cqf2 = C64::ZERO;
+            cqf1 = C64::ONE;
+            for k in (0..=km).rev() {
+                let k_ = f64::from(k);
+                cqf0 = (z * (2.0 * k_ + 3.0) * cqf1 - cqf2 * (k_ + 2.0)) / (k_ + 1.0);
+                if k <= n {
+                    cqn[k] = cqf0;
+                }
+                // Unlike in xsf, this rescales by a power of 2 (as xsf's `lqmn` does), since `cqf0`
+                // grows like `(2 z)^k` and overflowed for large `|z|`
+                if cqf0.l1_norm() > SPECFUN_BIG {
+                    (cqf0, cqf1) = (cqf0 / SPECFUN_BIG, cqf1 / SPECFUN_BIG);
+                    for j in k.min(n)..=n {
+                        cqn[j] /= SPECFUN_BIG;
+                    }
+                }
+                cqf2 = cqf1;
+                cqf1 = cqf0;
+            }
+            for k in 1..=n {
+                cqn[k] *= cq0 / cqf0;
+            }
+            cqn[0] = cq0;
+        }
+        cqd[0] = q0_derivative_near_pole(z).unwrap_or_else(|| {
+            if near.is_some() {
+                // Unlike in xsf, use the exact numerator -1 for Q_0' here.
+                -1.0 / zz
+            } else {
+                (cqn[1] - z * cqn[0]) / zz
+            }
+        });
+
+        for k in 1..=n {
+            let k_ = f64::from(k);
+            cqd[k] = (z * k_ * cqn[k] - cqn[k - 1] * k_) / zz;
+        }
     }
 
     // Unlike in xsf, the imaginary parts for a tiny `Im z` are those at a lifted one, since the
@@ -1832,19 +1854,16 @@ macro_rules! impl_legendre_q_arg {
         impl LegendreQArg for $T {
             #[inline]
             fn legendre_q_all(self, n: usize) -> (Vec<Self>, Vec<Self>) {
-                // like in scipy, since `lqn` writes at least 2 terms
-                let n1 = n.max(1);
-
-                let mut qn = vec![<$K>::from(f64::NAN); n1 + 1];
-                let mut qd = vec![<$K>::from(f64::NAN); n1 + 1];
+                let extents = [n + 1];
+                let mut qn = vec![<$K>::from(f64::NAN); n + 1];
+                let mut qd = vec![<$K>::from(f64::NAN); n + 1];
 
                 $lqn(
                     <$K>::from(self),
-                    Mdspan::new(&mut qn, [n1 + 1]),
-                    Mdspan::new(&mut qd, [n1 + 1]),
+                    Mdspan::new(&mut qn, extents),
+                    Mdspan::new(&mut qd, extents),
                 );
-                let head = |q: Vec<$K>| q.into_iter().take(n + 1).map(Into::into).collect();
-                (head(qn), head(qd))
+                (qn.into_iter().map(Into::into).collect(), qd.into_iter().map(Into::into).collect())
             }
 
             #[inline]

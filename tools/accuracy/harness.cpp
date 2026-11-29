@@ -126,9 +126,8 @@ template <typename T> T legendre_p_all(int n, T x) {
 }
 
 // degree `n` of the values (I = 0) or derivatives (I = 1) of xsf::lqn with the degrees 0, ..., n
-// (at least 1, like in SciPy)
 template <int I, typename T> T lqn(int n, T x) {
-    const int len = std::max(n, 1) + 1;
+    const int len = n + 1;
     std::vector<T> o(2 * len, NAN);
     xsf::lqn(x, vec<T>(o.data(), len), vec<T>(o.data() + len, len));
     return o[I * len + n];

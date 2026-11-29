@@ -400,13 +400,39 @@ fn test_legendre_q_all_f64_reflection() {
 
 #[test]
 fn test_legendre_q_all_n0() {
-    // computed with n = 1, since `lqn` writes at least 2 terms
     let (qn, qd) = xsf::legendre_q_all(1, 1.5);
-    assert_eq!(xsf::legendre_q_all(0, 1.5), (qn[..1].to_vec(), qd[..1].to_vec()));
+    let (q, d) = xsf::legendre_q_all(0, 1.5);
+    xsref::np_assert_allclose!(q, &qn[..1], rtol = 5e-16);
+    xsref::np_assert_allclose!(d, &qd[..1], rtol = 5e-16);
 
     let z = c64(1.5, 0.0);
     let (qn, qd) = xsf::legendre_q_all(1, z);
-    assert_eq!(xsf::legendre_q_all(0, z), (qn[..1].to_vec(), qd[..1].to_vec()));
+    let (q, d) = xsf::legendre_q_all(0, z);
+    xsref::np_assert_allclose!(q, &qn[..1], rtol = 5e-16);
+    xsref::np_assert_allclose!(d, &qd[..1], rtol = 5e-16);
+
+    // mpmath legenq with type=2 for x = 0.5 and type=3 for the exterior cases.
+    for (x, expected_q, expected_d) in [
+        (0.5, 0.549_306_144_334_054_9, 1.333_333_333_333_333_3),
+        (3.0, 0.346_573_590_279_972_64, -0.125),
+    ] {
+        let (q, d) = xsf::legendre_q_all(0, x);
+        xsref::np_assert_allclose!(q, [expected_q], rtol = 5e-16);
+        xsref::np_assert_allclose!(d, [expected_d], rtol = 5e-16);
+    }
+
+    let (q, d) = xsf::legendre_q_all(0, c64(2.0, 1.0));
+    xsref::np_assert_allclose!(
+        q,
+        [c64(0.402_359_478_108_525_07, -0.231_823_804_500_403_05)],
+        rtol = 5e-16
+    );
+    xsref::np_assert_allclose!(d, [c64(-0.1, 0.2)], rtol = 5e-16);
+
+    let (_, d) = xsf::legendre_q_all(0, I);
+    assert_eq!(d[0].im.to_bits(), (-0.0_f64).to_bits());
+    let (_, d) = xsf::legendre_q_all(0, c64(f64::INFINITY, f64::NAN));
+    assert!(d[0].re.is_nan() && d[0].im.is_nan());
 }
 
 // assoc_legendre_q_all
