@@ -1387,6 +1387,8 @@ fn test_eval_jacobi_endpoints() {
         assert_eq!(eval_jacobi(f64::from(n), a, b, x), expected);
         assert_eq!(eval_jacobi(f64::from(n), a, b, c64(x, 0.0)), c64(expected, 0.0));
     }
+    // The reciprocal of a subnormal shape overflows, while the exact value rounds to 1.
+    assert_eq!(eval_jacobi(1e15, 5.562_684_646_268_003e-309, 0.25, 1.0), 1.0);
     // The rounded top is an integer. The exact product underflows to positive zero at -1.
     let z = eval_jacobi(1_000_001.0, 0.25, -499.999_999_999_999_94, c64(-1.0, 0.0));
     assert_eq!(z.re.to_bits(), 0);

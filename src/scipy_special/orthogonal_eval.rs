@@ -535,8 +535,10 @@ fn jacobi_endpoint_binom(k: f64, b: f64) -> f64 {
             // The reflected numerator -b is exact. On the positive side this tests k + b + 1.
             let (x, y) = if k > b.abs() { (b, k) } else { (k, b) };
             let beta = crate::beta(x, y + 1.0);
-            if beta.is_normal() {
-                return 1.0 / x / beta;
+            // A subnormal x can overflow the reciprocal even if beta is normal.
+            let p = 1.0 / x / beta;
+            if beta.is_normal() && p.is_finite() {
+                return p;
             }
         }
         crate::binom(top, k).copysign(sign)
