@@ -3561,6 +3561,14 @@ def _gdtrib() -> Out:
             ),
             Rule(lambda a: a[1] == 1, 0.0, "the limit for p -> 1-"),
         ),
+        floors=(
+            Floor(
+                lambda _: True,
+                4e-16,
+                "the root depends on the platform's libm through `igamc`"
+                " (1.09e-15 at (17.78, 0.6429, 3.162e-8) on Windows)",
+            ),
+        ),
     )
 
 
