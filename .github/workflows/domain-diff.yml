@@ -15,7 +15,16 @@ env:
 jobs:
   domain-diff:
     runs-on: ubuntu-latest
-    name: Accuracy over whole domains
+    strategy:
+      # (a failure of one phase does not cancel the other)
+      fail-fast: false
+      matrix:
+        include:
+          - phase: accuracy
+            name: Accuracy over whole domains
+          - phase: timing
+            name: Timing over whole domains
+    name: ${{ matrix.name }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -49,7 +58,8 @@ jobs:
         run: uv sync --project tools
 
       # the references are keyed by their input and sources, so a stale file is only unused
-      - if: steps.src.outputs.changed
+      # (the timing has none)
+      - if: steps.src.outputs.changed && matrix.phase == 'accuracy'
         id: restore
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -64,11 +74,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          PHASE: ${{ matrix.phase }}
+          TITLE: ${{ matrix.name }}
         run: .github/scripts/domain-diff.sh
 
       # (only with new references; the cache of a PR is not read by other PRs)
       - id: key
-        if: always() && steps.src.outputs.changed
+        if: always() && steps.src.outputs.changed && matrix.phase == 'accuracy'
         run: |
           # (the default shell has no pipefail)
           set -o pipefail
@@ -89,7 +101,7 @@ jobs:
           key: ${{ steps.key.outputs.key }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && steps.src.outputs.changed
+        if: always() && steps.src.outputs.changed && matrix.phase == 'accuracy'
         with:
           name: domain-diff
           path: tools/accuracy/.cache/domain-diff.tsv

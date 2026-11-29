@@ -43,6 +43,10 @@ Exit with 3 if there is no failure, but a ratio above `SLOWDOWN` (marked "SLOW")
 comparison is inconclusive. The precedence is FAIL (1) over SLOW (3) over INCONCLUSIVE (2). CI
 fails on SLOW unless the PR has the label `allow-slowdown` (re-run the job after adding or
 removing it).
+
+With `--phase`, only the accuracy (exit codes 1 and 2) or the timing (exit code 3) is compared;
+the timing samples the same inputs, but evaluates and references none, and its table has only
+the counts of the inputs and the "time" column.
 """
 
 import argparse
@@ -123,6 +127,16 @@ def timed(phase: str) -> Generator[None]:
         yield
     finally:
         TIMES[phase] += time.monotonic() - start
+
+
+def columns(phase: str | None) -> tuple[str, ...]:
+    """The columns of the table with `--phase`."""
+    match phase:
+        case "accuracy":
+            return COLUMNS[:-1]
+        case "timing":
+            return (*COLUMNS[:2], "inputs", COLUMNS[-1])
+    return COLUMNS
 
 
 def times() -> str:
@@ -330,31 +344,50 @@ def compare(
     for dom, xs in zip(spec.domains, samples, strict=True):
         spans.append(range(len(lines), len(lines) + len(xs)))
         lines += [(dom.call or spec.func, x) for x in xs]
-    # (both revisions at once, so also timed together)
-    with timed("values (both sides, elapsed)"):
-        with ThreadPoolExecutor() as threads:
-            res = list(threads.map(evaluate, SIDES, exes, [lines] * len(exes)))
-        # a timeout of one revision only is probably the load of the machine, so it gets a retry
-        timed_out = [y == "timeout" for y in res]
-        if sum(timed_out) == 1 and not any(
-            isinstance(y, str) and y != "timeout" for y in res
-        ):
-            i = timed_out.index(True)
-            res[i] = evaluate(SIDES[i], exes[i], lines)
+    # (no values for the timing)
+    res: list[list[Value] | str] = [[], []]
+    if opts.phase != "timing":
+        # (both revisions at once, so also timed together)
+        with timed("values (both sides, elapsed)"):
+            with ThreadPoolExecutor() as threads:
+                res = list(threads.map(evaluate, SIDES, exes, [lines] * len(exes)))
+            # a timeout of one revision only is probably the load of the machine, so it gets a
+            # retry
+            timed_out = [y == "timeout" for y in res]
+            if sum(timed_out) == 1 and not any(
+                isinstance(y, str) and y != "timeout" for y in res
+            ):
+                i = timed_out.index(True)
+                res[i] = evaluate(SIDES[i], exes[i], lines)
     b, h = res
     if isinstance(b, str) or isinstance(h, str):
         status = [y if isinstance(y, str) else "ok" for y in (b, h)]
         accuracy.log(f"{spec.name}: skipped, base {status[0]}, head {status[1]}")
         note = f"skipped: base {status[0]}, head {status[1]}"
         # The reason takes the place of the counts.
-        row = [spec.name, "-", note, *["-"] * (len(COLUMNS) - 3)]
+        row = [spec.name, "-", note, *["-"] * (len(columns(opts.phase)) - 3)]
         return Comparison([row], [], False, True, False)
 
     rows: list[list[str]] = []
     flagged: list[tuple[float, str]] = []
     failed = inconclusive = slow = False
-    COUNTS["evaluated"] += len(descs)
     for desc, span, seed in zip(descs, spans, seeds, strict=True):
+        time_cell: list[str] = []
+        if opts.phase != "accuracy":
+            with timed("timing"):
+                times = seconds(exes, lines[span.start : span.stop])
+            ratio = (
+                None if times is None or times[0] < MIN_SECONDS else times[1] / times[0]
+            )
+            COUNTS["timed"] += ratio is not None
+            slow |= ratio is not None and ratio > SLOWDOWN
+            time_cell.append(
+                "-" if ratio is None else f"{ratio:.2f}x" + " SLOW" * (ratio > SLOWDOWN)
+            )
+        if opts.phase == "timing":
+            rows.append([spec.name, desc, str(len(span)), *time_cell])
+            continue
+        COUNTS["evaluated"] += 1
         # the differing inputs, the candidates of (a) and (b), and a sample of the others
         diff = [i for i in span if fuzz_diff.differ(b[i], h[i], 0.0)]
         COUNTS["with differences"] += bool(diff)
@@ -410,11 +443,6 @@ def compare(
         )
         failed |= bool(fails)
         inconclusive |= unknown or hidden
-        with timed("timing"):
-            times = seconds(exes, lines[span.start : span.stop])
-        ratio = None if times is None or times[0] < MIN_SECONDS else times[1] / times[0]
-        COUNTS["timed"] += ratio is not None
-        slow |= ratio is not None and ratio > SLOWDOWN
         rows.append(
             [
                 spec.name,
@@ -427,9 +455,7 @@ def compare(
                 str(len(cand_b)),
                 str(len(panics)),
                 fails + "?" * unknown + f" ({len(noref_rest)} no ref)" * hidden,
-                "-"
-                if ratio is None
-                else f"{ratio:.2f}x" + " SLOW" * (ratio > SLOWDOWN),
+                *time_cell,
             ]
         )
 
@@ -496,6 +522,11 @@ def main() -> None:
         default=500,
         help="references per domain and kind (default: %(default)s)",
     )
+    ap.add_argument(
+        "--phase",
+        choices=("accuracy", "timing"),
+        help="compare only this (default: both)",
+    )
     ap.add_argument("--seed", default="0", help="the seed of the inputs")
     ap.add_argument(
         "--jobs",
@@ -536,8 +567,9 @@ def main() -> None:
         accuracy.log(f"{side} build: {TIMES[f'{side} build']:.1f} s")
     mp.mp.dps = specs.DPS
 
-    print("|", " | ".join(COLUMNS), "|")
-    print("|", " | ".join("---" for _ in COLUMNS), "|")
+    cols = columns(opts.phase)
+    print("|", " | ".join(cols), "|")
+    print("|", " | ".join("---" for _ in cols), "|")
     flagged: list[tuple[float, str]] = []
     failed = inconclusive = slow = False
     with multiprocessing.Pool(opts.jobs, maxtasksperchild=500) as pool:
@@ -554,28 +586,32 @@ def main() -> None:
             inconclusive |= res.inconclusive
             slow |= res.slow
 
-    head = (
-        "function\tdomain\tinput\tbase\thead\treference\tbase error\thead error\tnote"
-    )
-    lines = [line for _, line in sorted(flagged, reverse=True)]
-    TSV.write_text("".join(f"{line}\n" for line in [head, *lines]))
     accuracy.log(times())
-    accuracy.log(
-        f"{COUNTS['cached references']} references cached, "
-        f"{COUNTS['reference cache misses']} cache misses"
-    )
-    domains = sum(len(s.domains) for s in chosen)
-    accuracy.log(
-        f"{len(chosen)} specs with {domains} domains selected, "
-        + ", ".join(
-            f"{COUNTS[k]} {k}" for k in ("evaluated", "with differences", "timed")
+    flagged_line = ""
+    if opts.phase != "timing":
+        head = (
+            "function\tdomain\tinput\tbase\thead\treference\tbase error\thead error"
+            "\tnote"
         )
+        lines = [line for _, line in sorted(flagged, reverse=True)]
+        TSV.write_text("".join(f"{line}\n" for line in [head, *lines]))
+        flagged_line = f"{len(lines)} inputs flagged, in {TSV}; "
+        accuracy.log(
+            f"{COUNTS['cached references']} references cached, "
+            f"{COUNTS['reference cache misses']} cache misses"
+        )
+    domains = sum(len(s.domains) for s in chosen)
+    # (only the counts of the phases that ran)
+    counts = [
+        f"{COUNTS[k]} {k}"
+        for k in ("evaluated", "with differences", "timed")
+        if k in COUNTS
+    ]
+    accuracy.log(
+        ", ".join([f"{len(chosen)} specs with {domains} domains selected", *counts])
     )
     code = 1 if failed else 3 if slow else 2 if inconclusive else 0
-    print(
-        f"\n{len(lines)} inputs flagged, in {TSV}; "
-        f"{('ok', 'FAIL', 'INCONCLUSIVE', 'SLOW')[code]}"
-    )
+    print(f"\n{flagged_line}{('ok', 'FAIL', 'INCONCLUSIVE', 'SLOW')[code]}")
     sys.exit(code)
 
 

@@ -2,26 +2,31 @@
 # Runs domain_diff.py in CI and writes its table to the job summary.
 #
 # Compares the merge commit with the base tip for the functions that depend on the changed files
-# of src/. Exit code 1 is a regression. Exit code 2 is a comparison that could not be made (e.g. a
-# new function, which the base lacks, or a missing reference), which only warns. Exit code 3 is a
+# of src/, in the phase PHASE (accuracy or timing, see `--phase` of domain_diff.py). Exit code 1
+# is a regression. Exit code 2 is a comparison that could not be made (e.g. a new function, which
+# the base lacks, or a missing reference), which only warns. Exit code 3 (of the timing) is a
 # function that got slower, which fails unless the PR has the label `allow-slowdown`; re-run the
 # job after adding or removing it (a label event starts no run). The last line of the table tells
 # these from a failure of the script itself (e.g. a build error).
 #
-# Needs PR (the number of the PR) and GH_TOKEN and GH_REPO for `gh`.
+# Needs PHASE, TITLE (the heading of the summary), PR (the number of the PR) and GH_TOKEN and
+# GH_REPO for `gh`.
 set -euo pipefail
 
 table=$RUNNER_TEMP/table.md
 code=0
 uv run --project tools tools/accuracy/domain_diff.py \
-  --base HEAD^1 --affected --max-inputs 2097152 > "$table" || code=$?
+  --base HEAD^1 --affected --max-inputs 2097152 --phase "$PHASE" > "$table" || code=$?
 # (the log has only the rows that differ, fail, or are marked SLOW, and the count of the others;
-# the summary has all)
-awk -F ' [|] ' '!/^\|/ || NR <= 2 || NF != 11 || $3 !~ /^0 \// || $10 != "" || $11 ~ /SLOW/ { print; next }
+# the summary has all; the fields are split without the last " |", and those of the timing are
+# function, domain, inputs and time)
+awk -F ' [|] ' '{ line = $0; sub(/ [|]$/, "") }
+  NR == 1 { n = NF; timing = $3 == "inputs" }
+  !/^\|/ || NR <= 2 || NF != n || $NF ~ /SLOW/ || !timing && ($3 !~ /^0 \// || $10 != "") { print line; next }
   { hidden++ }
   END { print hidden + 0 " unchanged rows hidden (see the job summary)" }' "$table"
 {
-  echo "## Accuracy over whole domains"
+  echo "## $TITLE"
   cat "$table"
 } >> "$GITHUB_STEP_SUMMARY"
 case "$code:$(tail -n 1 "$table")" in
