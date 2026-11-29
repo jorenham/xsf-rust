@@ -1187,7 +1187,7 @@ fn msta_secant(a0: f64, mut n0: i32, obj: f64) -> i32 {
     nn
 }
 
-/// Below this `|x|`, `sphj` returns the values at x = 0
+/// Below this `|x|`, `sphj` returns the values and derivatives at x = 0
 pub(crate) const SPHJ_TINY: f64 = 1e-100;
 
 pub(crate) fn sphj(x: f64, n: i32, nm: &mut i32, sj: &mut [f64], dj: &mut [f64]) {

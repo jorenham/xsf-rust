@@ -591,7 +591,7 @@ fn rmn1(
     //          Status::NoMemory
     //              An internal memory allocation failed.
     //          Status::Other (unlike in xsf)
-    //              The leading Bessel term at order n is missing.
+    //              The Bessel sequence ends below order n.
     //
     // Routines called:
     //      (1) SCKB for computing expansion coefficients c2k
@@ -702,7 +702,7 @@ fn rmn1(
     // NOTE: sphj writes sj/dj up to index nm2 (or less if msta1(cx, 200) < nm2), which is out of
     // bounds of the 252-element buffers if nm2 = 2 * (25 + (n - m) / 2 + (int)c) + m >= 252.
     // Unlike in xsf, recover missing Bessel orders when sphj truncates below the leading term
-    // or uses its values at zero for nonzero cx (DLMF 10.53.1 and 10.51.2).
+    // or uses its values at zero for nonzero cx.
     if cx > 0.0 && cx < SPHJ_TINY {
         last = -1;
     } else {
