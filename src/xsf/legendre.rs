@@ -891,18 +891,20 @@ fn lq_near_exterior(z: C64, radius: f64, n: i32) -> Option<LqNearExterior> {
     let xy = z.re * z.im;
     let square = c64((z.re - 1.0).mul_add(z.re + 1.0, -(z.im * z.im)), xy + xy);
     let root = square.sqrt();
-    // Unlike in xsf, select the recurrence direction using the large-degree roots.
-    // An extra k steps dampen contamination by about rho^(-2k), with rho the larger modulus.
-    let log_rho = (z + root).norm().max((z - root).norm()).ln();
-    let extra = (18.0 / log_rho).ceil(); // exp(-2 * 18) ≈ f64::EPSILON
-    // If backward iteration would take too long, n * log(rho) < 1.5 limits forward growth.
-    let backward_start =
-        (extra <= 12.0 * (f64::from(n) + 1.0)).then(|| n.saturating_add(extra as i32));
     Some(LqNearExterior {
         square,
         root,
-        backward_start,
+        backward_start: lq_backward_start(z, root, n),
     })
+}
+
+fn lq_backward_start(z: C64, root: C64, n: i32) -> Option<i32> {
+    // Unlike in xsf, select the recurrence direction using the large-degree roots.
+    // An extra k steps dampen contamination by about rho^(-2k), with rho the larger modulus.
+    let log_rho = (z + root).norm().max((z - root).norm()).max(1.0).ln();
+    let extra = (18.0 / log_rho).ceil(); // exp(-2 * 18) is about f64::EPSILON
+    // If backward iteration would take too long, n * log(rho) < 1.5 limits forward growth.
+    (extra <= (18.0 / 1.5) * (f64::from(n) + 1.0)).then(|| n.saturating_add(extra as i32))
 }
 
 // ==================================================
@@ -1455,6 +1457,71 @@ fn lqmn(x: f64, mut qm: Mdspan<'_, f64, 2>, mut qd: Mdspan<'_, f64, 2>) {
     }
 }
 
+// On the interior Arb grid, order 8 was the first to lose 1e-13 relative accuracy.
+const LQ_INTERIOR_CHECK_ORDER: i32 = 8;
+
+// Check sqrt(1-z^2) Q_j^i using order i-1 at degrees j and j-1 (j+1 at zero).
+// Allow 64 eps of the largest term for roundoff in the two forward recurrences.
+// Subsequent orders inherit a discrepancy at the same degree.
+fn lqmn_interior_needs_repair(z: C64, zq: C64, qm: &Mdspan<'_, C64, 2>, i: i32, j: i32) -> bool {
+    let (k, a, b) = if j == 0 {
+        (1, -i, 2 - i)
+    } else {
+        (j - 1, j - i + 1, 1 - j - i)
+    };
+    let u = z * qm[(i - 1, j)] * f64::from(a);
+    let v = qm[(i - 1, k)] * f64::from(b);
+    let q = zq * qm[(i, j)];
+    let scale = u.l1_norm().max(v.l1_norm()).max(q.l1_norm());
+    let residual = (q - (u + v)).l1_norm();
+    !residual.is_finite() || residual > 64.0 * f64::EPSILON * scale
+}
+
+fn lq_keep_zero(value: C64, forward: C64) -> C64 {
+    let keep_zero = |v, f| if v == 0.0 && f == 0.0 { f } else { v };
+    c64(keep_zero(value.re, forward.re), keep_zero(value.im, forward.im))
+}
+
+// Unlike in xsf, separate the minimal degree solution before raising the order.
+// Restore the Ferrers phase and add the P term (DLMF 14.23.2).
+fn lqmn_interior(
+    z: C64,
+    exterior_root: C64,
+    cq0: C64,
+    km: i32,
+    first: &[i32],
+    qm: &Mdspan<'_, C64, 2>,
+    work: &mut Mdspan<'_, C64, 2>,
+) {
+    let m = int(qm.extent(0)) - 1;
+    // Use the derivative buffer for the minimal solution, up to the last affected degree.
+    let extents = [qm.extent(0), first.len()];
+    let size = extents[0] * extents[1];
+    let mut work = Mdspan::new(&mut work.data[..size], extents);
+    let jump = core::f64::consts::FRAC_PI_2.copysign(z.im);
+    lqmn_large(z, exterior_root, cq0 - c64(0.0, jump), Mdspan::new(work.data, extents), km);
+    assoc_legendre_p_for_each_m_abs_m::<false, _>(m, z, 2, false, |i, v, e| {
+        if let Some(last) = first.iter().rposition(|&start| i >= start - 1) {
+            assoc_legendre_p_for_each_n_from::<false, _>(int(last), i, z, (v, e), |j, p| {
+                let start = first[j as usize];
+                if i >= start - 1 {
+                    let q = work[(i, j)];
+                    // The odd-order swap and neg_if_odd(i / 2, ...) multiply q by i^m.
+                    let q = if i % 2 == 0 { q } else { c64(-q.im, q.re) };
+                    let q = utils::neg_if_odd(i / 2, q) + c64(-p.im, p.re) * jump;
+                    work[(i, j)] = if i == start - 1 {
+                        // Only the first repaired derivative uses this predecessor.
+                        q
+                    } else {
+                        // Keep the forward sign of each component that remains zero.
+                        lq_keep_zero(q, qm[(i, j)])
+                    };
+                }
+            });
+        }
+    });
+}
+
 // =======================================================
 // Purpose: Compute the associated Legendre functions of
 //          the second kind, Qmn(z) and Qmn'(z), for a
@@ -1503,6 +1570,8 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
     let zs = denominator * f64::from(ls);
     let zq = near.map_or_else(|| zs.sqrt(), |near| near.root);
     let cq0 = q0_c64(z);
+    let complex_interior = xc <= 1.0 && !z.is_real();
+    let mut first = Vec::new();
     if near.map_or(xc < 1.0001, |near| near.backward_start.is_none()) {
         cqm[(0, 0)] = cq0;
         cqm[(1, 0)] = -1.0 / zq;
@@ -1521,12 +1590,36 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
             }
         }
 
+        let exterior_root = c64(-zq.im, zq.re);
+        let km = (complex_interior && m >= LQ_INTERIOR_CHECK_ORDER)
+            .then(|| lq_backward_start(z, exterior_root, n))
+            .flatten();
         for i in 2..=m {
+            let factor = z * (-2.0 * f64::from(i - 1)) / zq;
             for j in 0..=n {
-                let i_ = f64::from(i);
-                cqm[(i, j)] = z * (-2.0 * (i_ - 1.0)) / zq * cqm[(i - 1, j)]
+                cqm[(i, j)] = factor * cqm[(i - 1, j)]
                     - cqm[(i - 2, j)] * int_product(&[ls, j + i - 1, j - i + 2]);
             }
+            // Unlike in xsf, check the completed row while it is still in cache. The forward
+            // recurrence then has no per-degree branch, even on rows that need checking.
+            if km.is_none() || i < LQ_INTERIOR_CHECK_ORDER {
+                continue;
+            }
+            for j in 0..=n {
+                let degree = j as usize;
+                if first.get(degree).is_none_or(|&start| start == i32::MAX)
+                    && lqmn_interior_needs_repair(z, zq, &cqm, i, j)
+                {
+                    if degree >= first.len() {
+                        first.resize(degree + 1, i32::MAX);
+                    }
+                    first[degree] = i;
+                }
+            }
+        }
+
+        if let Some(km) = km.filter(|_| !first.is_empty()) {
+            lqmn_interior(z, exterior_root, cq0, km, &first, &cqm, &mut cqd);
         }
     } else {
         let km = near
@@ -1535,21 +1628,48 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
         lqmn_large(z, zq, cq0, Mdspan::new(cqm.data, cqm.extents), km);
     }
 
+    let derivative = |i, j, q: C64, prev: C64| {
+        z * f64::from(ls * i) / zs * q + int_product(&[i + j, j - i + 1]) / zq * prev
+    };
+    if first.is_empty() {
+        for i in 1..=m {
+            for j in 0..=n {
+                cqd[(i, j)] = derivative(i, j, cqm[(i, j)], cqm[(i - 1, j)]);
+            }
+        }
+    } else {
+        // Consume the packed repair rows backwards: each derivative lands at or after its
+        // source, and both forward orders are still available for the derivative's zero signs.
+        // Unlike in xsf, this traversal reverses the ascending derivative write order.
+        let width = first.len();
+        for i in (1..=m).rev() {
+            for j in (0..=n).rev() {
+                let forward = cqm[(i, j)];
+                let prev = cqm[(i - 1, j)];
+                cqd[(i, j)] = if first.get(j as usize).is_some_and(|&start| i >= start) {
+                    let index = i as usize * width + j as usize;
+                    let q = cqd.data[index];
+                    let d = derivative(i, j, q, cqd.data[index - width]);
+                    cqm[(i, j)] = q;
+                    if d.re == 0.0 || d.im == 0.0 {
+                        lq_keep_zero(d, derivative(i, j, forward, prev))
+                    } else {
+                        d
+                    }
+                } else {
+                    derivative(i, j, forward, prev)
+                };
+            }
+        }
+    }
     cqd[(0, 0)] = q0_derivative_near_pole(z).unwrap_or_else(|| f64::from(ls) / zs);
     for j in 1..=n {
         cqd[(0, j)] = (cqm[(0, j - 1)] - z * cqm[(0, j)]) * (f64::from(ls) * f64::from(j)) / zs;
     }
 
-    for i in 1..=m {
-        for j in 0..=n {
-            cqd[(i, j)] = z * f64::from(ls * i) / zs * cqm[(i, j)]
-                + int_product(&[i + j, j - i + 1]) / zq * cqm[(i - 1, j)];
-        }
-    }
-
     // Unlike in xsf, form the interior diagonal from Q_(m-1)^m and the
     // preceding diagonal, then advance one degree at fixed order.
-    if xc <= 1.0 && !z.is_real() && n.min(m) >= 2 {
+    if complex_interior && n.min(m) >= 2 {
         // Unlike in xsf, lift a subnormal real part before computing its linear contribution.
         // The lifted x is at most 2^-254; the even components are unchanged to working precision.
         let lift = z.re.is_subnormal();

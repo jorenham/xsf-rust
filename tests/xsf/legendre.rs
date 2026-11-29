@@ -899,6 +899,101 @@ fn test_complex_legendre_q_exterior_near_unit_circle() {
 }
 
 #[test]
+#[expect(clippy::excessive_precision, reason = "17-digit Arb references")]
+fn test_assoc_legendre_q_all_interior_high_order() {
+    // Arb type 2 values and derivatives at the exact binary64 arguments.
+    for (n, m, z, value, derivative) in [
+        (
+            48,
+            44,
+            c64(0.792_269_086_272_488_2, 0.506_809_197_579_404_5),
+            c64(-2.083_843_661_547_236_7e73, 6.797_782_098_725_933_1e72),
+            c64(2.976_490_379_266_638_3e74, 8.902_406_008_814_751_5e74),
+        ),
+        (
+            60,
+            58,
+            c64(0.0, 0.95),
+            c64(0.0, -6.286_323_723_192_018_7e106),
+            c64(-1.951_761_049_736_325_8e108, 0.0),
+        ),
+        (
+            32,
+            25,
+            c64(-0.55, -0.61),
+            c64(-1.131_167_909_982_625_8e41, -1.412_986_801_915_826_3e41),
+            c64(3.429_614_892_087_653_3e42, -2.314_877_261_365_591_0e42),
+        ),
+        (
+            45,
+            48,
+            c64(0.625, -0.5),
+            c64(-4.066_058_487_967_119_5e72, 3.539_790_616_845_663_5e72),
+            c64(7.121_689_212_596_618_7e73, 1.763_636_709_655_573_0e74),
+        ),
+    ] {
+        let (q, d) = xsf::assoc_legendre_q_all(n, m, z);
+        xsref::np_assert_allclose!([q[n][m], d[n][m]], [value, derivative], rtol = 2e-14);
+    }
+}
+
+#[test]
+#[expect(clippy::excessive_precision, reason = "17-digit Arb references")]
+fn test_assoc_legendre_q_all_interior_near_cut_low_orders() {
+    // Arb type 2 at the exact binary64 argument.
+    let (q, d) = xsf::assoc_legendre_q_all(3000, 2, c64(0.995, 6.5e-5));
+    xsref::np_assert_allclose!(
+        [q[8][0], q[8][1], d[8][0], d[8][1]],
+        [
+            c64(0.060_469_654_575_613_790, 0.008_028_590_737_497_465_5),
+            c64(-12.336_273_041_345_604, -0.077_146_350_853_238_656),
+            c64(123.504_401_970_826_85, 1.573_145_888_572_411_9),
+            c64(-1_186.674_388_769_712_8, -17.658_471_624_620_875),
+        ],
+        rtol = 4e-14
+    );
+}
+
+#[test]
+#[expect(clippy::excessive_precision, reason = "17-digit Arb reference")]
+fn test_assoc_legendre_q_all_interior_imaginary_axis_zero() {
+    // Arb type 2. The real part of Q_0^2 = 2z / (1 - z^2) approaches zero from above.
+    for (n, m) in [(0, 2), (60, 58)] {
+        let (q, _) = xsf::assoc_legendre_q_all(n, m, c64(0.0, 0.95));
+        assert_eq!(q[0][2].re.to_bits(), 0);
+        xsref::np_assert_allclose!([q[0][2].im], [0.998_685_939_553_219_45], rtol = 5e-16);
+    }
+}
+
+#[test]
+#[expect(clippy::excessive_precision, reason = "17-digit Arb reference")]
+fn test_assoc_legendre_q_all_first_repaired_derivative() {
+    // Arb type 2 at the exact binary64 argument.
+    let (_, d) = xsf::assoc_legendre_q_all(800, 8, c64(0.99995, 2.2e-5));
+    xsref::np_assert_allclose!(
+        [d[800][8]],
+        [c64(2.167_277_622_038_701_7e27, -1.267_218_627_317_067_9e27)],
+        rtol = 1e-12
+    );
+}
+
+#[test]
+fn test_assoc_legendre_q_all_repaired_imaginary_axis_zero() {
+    // Arb type 2 gives a negative real part at Re z = 2^-80 on approach to the axis.
+    let (q, _) = xsf::assoc_legendre_q_all(18, 12, c64(0.0, -0.95));
+    assert_eq!(q[18][12].re.to_bits(), (-0.0_f64).to_bits());
+    xsref::np_assert_allclose!([q[18][12].im], [2.567_494_919_832_237_5e19], rtol = 2e-14);
+}
+
+#[test]
+fn test_assoc_legendre_q_all_repaired_derivative_imaginary_axis_zero() {
+    // Arb type 2 gives a positive real derivative at Re z = 2^-80 on approach to the axis.
+    let (_, d) = xsf::assoc_legendre_q_all(48, 49, c64(0.0, 0.95));
+    assert_eq!(d[48][49].re.to_bits(), 0);
+    xsref::np_assert_allclose!([d[48][49].im], [-1.225_996_686_761_601e70], rtol = 2e-14);
+}
+
+#[test]
 fn test_assoc_legendre_q_all_interior_diagonals() {
     // Arb type 2 at the exact binary64 argument.
     let z = c64(0.0, 0.95);
