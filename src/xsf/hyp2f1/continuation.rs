@@ -1,0 +1,306 @@
+//! Rust-only analytic continuation of the Gauss hypergeometric function by Taylor series.
+
+use num_complex::Complex64;
+
+use super::{Estimate, HYP2F1_MAXITER, hypergeometric_series_generator, pfaff_power};
+use crate::xsf::c64::{C64, c64};
+use crate::xsf::cephes::dd_real::{frexp_f64, ldexp_f64, two_sum};
+use crate::xsf::cephes::hyp2f1::max_term_index;
+use crate::xsf::complex::Num;
+use crate::xsf::tools::{self, series_eval_fixed_length};
+
+// A step is at most this fraction of the distance to the nearest singular point, 0 or 1, for
+// Taylor terms that decay asymptotically as 4^-k.
+const TAYLOR_STEP_RATIO: f64 = 0.25;
+// A step h also has |kappa h| at most this, for the local exponents kappa of the equation, as
+// the Taylor terms of a solution near exp(kappa h) cancel by up to exp(|kappa h| - Re(kappa h)).
+// (measured for large a, b and c near a + b: 4 sums up to 45% more terms, 16 cancels too much)
+const TAYLOR_STEP_PHASE: f64 = 8.0;
+// The Taylor terms of a continuation, as many as of 20 series: about that many were measured for
+// a, b <= 400, c near a + b and |1 - z| near 1, as the steps shrink with the distance to 0
+const TAYLOR_MAX_TERMS: u64 = 20 * HYP2F1_MAXITER;
+
+/// F(p + h) and F'(p + h) from F(p) and F'(p), for each solution in `x`, by the Taylor series
+/// at p of the hypergeometric equation (DLMF 15.10.1), and the sums of the absolute values of
+/// the terms of the first, if they converge within `terms`, which it reduces by the number of
+/// terms
+//
+// With e_k = F^(k)(p) h^k / k!, the equation gives p (1 - p) (k + 2) (k + 1) e_(k+2) =
+// (k + a) (k + b) h^2 e_k - ((1 - 2p) k + c - (a + b + 1) p) (k + 1) h e_(k+1).
+fn hyp2f1_taylor_step<const N: usize>(
+    a: f64,
+    b: f64,
+    c: f64,
+    p: C64,
+    h: C64,
+    x: [[C64; 2]; N],
+    terms: &mut u64,
+) -> Option<([[C64; 2]; N], [f64; 2])> {
+    let g = h / (p * (1.0 - p));
+    // c - (a + b + 1) p, without rounding a + b near p = 1 or cancelling near p = 0
+    let t = if p.norm() < (1.0 - p).norm() {
+        c - (a + b + 1.0) * p
+    } else {
+        let (a_plus_b, low) = two_sum(a, b);
+        (c - a_plus_b - low - 1.0) + (1.0 - p) * (a + b + 1.0)
+    };
+    let (u, v, s) = (g * h, g * (1.0 - 2.0 * p), g * t);
+    // For each solution, [e_k, e_(k+1)], the sums of the terms of F and h F', their absolute
+    // values, and whether they have yet to converge
+    let mut solutions = x.map(|[f, fp]| {
+        let (e0, e1) = (f, fp * h);
+        ([e0, e1], [e0 + e1, e1], [e0.l1_norm() + e1.l1_norm(), e1.l1_norm()], true)
+    });
+    let mut k = 0.0;
+    while solutions.iter().any(|solution| solution.3) {
+        let (ab, vs, w) = ((k + a) * (k + b), v * k + s, (k + 2.0) * (k + 1.0));
+        for ([e0, e1], [sum, derivative], [abs_sum, abs_derivative], pending) in
+            solutions.iter_mut().filter(|solution| solution.3)
+        {
+            *terms = terms.checked_sub(1)?;
+            let e2 = (u * *e0 * ab - vs * *e1 * (k + 1.0)) / w;
+            *sum += e2;
+            *derivative += e2 * (k + 2.0);
+            *abs_sum += e2.l1_norm();
+            *abs_derivative += e2.l1_norm() * (k + 2.0);
+            // (also for the derivative, whose terms have an extra factor k + 2)
+            let tail = (k + 2.0) * (e1.l1_norm() + e2.l1_norm());
+            // (stop at a non-finite sum, which no later term repairs)
+            if !(sum.is_finite() && derivative.is_finite()) {
+                return None;
+            }
+            *pending = !(tail <= f64::EPSILON * abs_sum.min(*abs_derivative));
+            (*e0, *e1) = (*e1, e2);
+        }
+        k += 1.0;
+    }
+    let [abs_sum, abs_derivative] = solutions[0].2;
+    let next = solutions.map(|(_, [sum, derivative], _, _)| [sum, derivative / h]);
+    Some((next, [abs_sum, abs_derivative / h.norm()]))
+}
+
+/// F(a, b; c; z) for c > 0, a or b > 0 and |1 - z| < 1 by analytic continuation of the Maclaurin
+/// series at x0 = min(1/2, 1 - |1 - z|) along the real axis to 1 - |1 - z| and then along the
+/// circle about 1 through z, with its estimated error, and whether it recovered from overflow:
+/// x0 was halved, as a Maclaurin sum at x0 overflowed, or F or F' left the f64 range on the path.
+/// If a b < 0, x0 is also at most c / (4 |a b|). While F or F' at x0 is not finite, x0 is
+/// halved. For |1 - z| > 1 and Re z < 1, the same for its Pfaff transform.
+//
+// On that path, the nearest singular point is 1, or 0 near x0 if x0 < 1/2.
+fn hyp2f1_continued(a: f64, b: f64, c: f64, z: C64) -> Option<(Estimate, bool)> {
+    // Unlike in xsf, also continue the Pfaff transform: F(a, b; c; z) = (1 - z)^(-a)
+    // F(a, c - b; c; z / (z - 1)) (DLMF 15.8.1), whose argument is within the unit circle about 1
+    // if z is not, and off the cut for Re z < 1.
+    let (power, a, b, z) = if (1.0 - z).norm() > 1.0 && z.re < 1.0 {
+        // (in b if a < 0 < b and c <= b, where the upper parameters of the one in a are both
+        // nonpositive)
+        let (a, b) = if a < 0.0 && 0.0 < b && c <= b {
+            (b, a)
+        } else {
+            (a, b)
+        };
+        // (only if normal, as the error estimate omits the rounding of a subnormal power)
+        let power = Some(pfaff_power(a, z)).filter(|p| p.norm().is_normal())?;
+        (Some(power), a, c - b, z / (z - 1.0))
+    } else {
+        (None, a, b, z)
+    };
+    let w = 1.0 - z;
+    let r = w.norm();
+    let (end, angle) = (1.0 - r, w.im.atan2(w.re));
+    // (and only if the real axis reaches the circle, and the first Maclaurin term keeps a b)
+    let ab = a * b;
+    if !(a.max(b) > 0.0 && c > 0.0 && r < 1.0 && end < 1.0 && ab.is_normal()) {
+        return None;
+    }
+    // Unlike in xsf, also continue for a b < 0. The Maclaurin terms then alternate in sign up to
+    // the index -min(a, b), and cancel: start where the first term ratio |a b| x0 / c is at most
+    // `TAYLOR_STEP_RATIO`.
+    let mut x0 = end.min(if ab < 0.0 {
+        (TAYLOR_STEP_RATIO * c / -ab).min(0.5)
+    } else {
+        0.5
+    });
+    // The Maclaurin terms at x0 grow up to `max_term_index`: sum past it before stopping at a
+    // small term. Each of its n terms errs by about eps times the sum of their magnitudes, by
+    // rounding it, the roundings of the recurrence for it, or its part of the omitted tail.
+    let maclaurin = |a: f64, b: f64, c: f64, x0: f64| {
+        let start = c64(x0, 0.0);
+        let head = (max_term_index(a, b, c, x0) + 1.0).max(2.0);
+        if !(head <= HYP2F1_MAXITER as f64) {
+            return None;
+        }
+        let mut series_generator = hypergeometric_series_generator(a, b, c, start);
+        let (mut n, mut abs_sum) = (0.0, 0.0);
+        let mut terms = || {
+            let term = series_generator();
+            (n, abs_sum) = (n + 1.0, abs_sum + term.l1_norm());
+            term
+        };
+        let head = series_eval_fixed_length(&mut terms, C64::ZERO, head as u64);
+        let sum = tools::series_eval(terms, head, f64::EPSILON, HYP2F1_MAXITER);
+        Some((sum, n * abs_sum))
+    };
+    // F' = (a b / c) F(a + 1, b + 1; c + 1) (DLMF 15.5.1)
+    let ab_c = Some(ab / c).filter(|ab_c| ab_c.is_finite())?;
+    // (halving x0 while F or F' is not finite, as they tend to 1 and a b / c with x0, until 0)
+    let mut recovered = false;
+    let (x, errors) = loop {
+        let [f, g] =
+            [(a, b, c), (a + 1.0, b + 1.0, c + 1.0)].map(|(a, b, c)| maclaurin(a, b, c, x0));
+        let ((f, f_error), (g, g_error)) = (f?, g?);
+        let x = [f, g * ab_c];
+        if x[0].is_finite() && x[1].is_finite() {
+            break (x, [f_error, g_error * ab_c.abs()]);
+        }
+        (x0, recovered) = (x0 / 2.0, true);
+        if x0 == 0.0 {
+            return None;
+        }
+    };
+    let start = c64(x0, 0.0);
+    // The local exponents are the roots of p (1 - p) kappa^2 + (c - (a + b + 1) p) kappa = a b.
+    let step = |p: C64, distance: f64| {
+        let (s, t) = ((p * (1.0 - p)).norm(), (c - (a + b + 1.0) * p).norm());
+        let kappa = (t + t.hypot(2.0 * (s * a * b).abs().sqrt())) / (2.0 * s);
+        (TAYLOR_STEP_RATIO * distance).min(TAYLOR_STEP_PHASE / kappa)
+    };
+    // The error of F at z is estimated by the rounding errors of F and F' of the Maclaurin sums
+    // and of each step, times the first row of the product of the transfer matrices of the later
+    // steps, whose columns start from F = 1, F' = 0 and F = 0, F' = 1. The estimate does not count
+    // the roundings of the partial sums, so it may fall short by about 10%, which
+    // the factor 2 in the comparison below absorbs.
+    // (the Maclaurin sums first, before any step, each with the scale of its x as below)
+    let mut steps = vec![([[C64::ZERO; 2]; 2], errors, 0)];
+    // (with x = [F, F'] 2^-scale, as they can overflow on the way to a result in range)
+    let (mut x, mut p, mut turned, mut terms, mut scale) = (x, start, 0.0, TAYLOR_MAX_TERMS, 0);
+    let columns = [[C64::ONE, C64::ZERO], [C64::ZERO, C64::ONE]];
+    while p != z {
+        let q = if p.re < end {
+            c64((p.re + step(p, p.re.min(1.0 - p.re))).min(end), 0.0)
+        } else {
+            turned = (turned + step(p, r.min(p.norm())) / r).min(angle.abs());
+            if turned < angle.abs() {
+                1.0 - r * C64::cis(turned.copysign(angle))
+            } else {
+                z
+            }
+        };
+        // (not if it rounds to no step)
+        if q == p {
+            return None;
+        }
+        let h = q - p;
+        let ([next, t0, t1], abs) =
+            hyp2f1_taylor_step(a, b, c, p, h, [x, columns[0], columns[1]], &mut terms)?;
+        steps.push(([t0, t1], abs, scale));
+        // (rescaled, as the equation is linear, exactly while the scaled values stay normal)
+        let (next, shift) = normalized(next);
+        (x, p, scale) = (next, q, scale + shift);
+        recovered |= scale > f64::MAX_EXP;
+    }
+    // (with the row times 2^-row_scale, as it grows like F and F')
+    let (mut row, mut row_scale, mut error) = ([C64::ONE, C64::ZERO], 0, 0.0);
+    for (transfer, abs, at) in steps.into_iter().rev() {
+        let unit = ldexp_f64(f64::EPSILON, row_scale + at - scale);
+        error += (row[0].l1_norm() * abs[0] + row[1].l1_norm() * abs[1]) * unit;
+        let (next, shift) = normalized(transfer.map(|t| row[0] * t[0] + row[1] * t[1]));
+        (row, row_scale) = (next, row_scale + shift);
+    }
+    // (for the Pfaff transform, also the rounding of its argument z / (z - 1), times |F'| there)
+    let (value, error) = power.map_or((x[0], error), |power| {
+        let argument = x[1].norm() * z.norm() * f64::EPSILON;
+        (power * x[0], power.norm() * (error + argument))
+    });
+    let estimate = Estimate {
+        value: value.ldexp(scale),
+        error: ldexp_f64(error, scale),
+    };
+    Some((estimate, recovered))
+}
+
+/// `x` times 2^-shift, with its largest component magnitude in [0.5, 1) if finite and nonzero,
+/// and `shift`
+fn normalized(x: [C64; 2]) -> ([C64; 2], i32) {
+    let (_, shift) = frexp_f64(x[0].linf_norm().max(x[1].linf_norm()));
+    (x.map(|v| v.ldexp(-shift)), shift)
+}
+
+/// `hyp2f1_continued` as `(F, error)`
+pub(crate) fn hyp2f1_continued_c64(
+    a: f64,
+    b: f64,
+    c: f64,
+    z: Complex64,
+) -> Option<(Complex64, f64)> {
+    hyp2f1_continued(a, b, c, z.into()).map(|(f, _)| (f.value.into(), f.error))
+}
+
+/// `hyp2f1_continued` if its error estimate is below half its distance from `result`, which is
+/// then less accurate, or below the estimated error of `result` if `hyp2f1_continued` did not
+/// recover from overflow. For Re z > 1, where a small component may stem from the cut, if the
+/// continuation's error estimate exceeds that component and both the distance and the error of
+/// `result` are below sqrt(eps) times the modulus of the continuation, `result` is kept: only in
+/// that component if its error exceeds the continuation's, else entirely.
+pub(super) fn hyp2f1_continuation(
+    a: f64,
+    b: f64,
+    c: f64,
+    z: C64,
+    Estimate {
+        value: result,
+        error: result_error,
+    }: Estimate,
+) -> Option<C64> {
+    let (Estimate { value: f, error }, recovered) = hyp2f1_continued(a, b, c, z)?;
+    // (a first-order estimate, so only if well below one; NaN `result` is less accurate)
+    let (tolerance, distance) = (f64::EPSILON.sqrt() * f.norm(), (result - f).norm());
+    let less_accurate = result_error > error;
+    // (unless it recovered from overflow: for such large parameters, both estimates exceed the
+    // errors by different factors, so the smaller one need not be the more accurate)
+    let preferred = less_accurate && !recovered;
+    let accurate = error < tolerance && (preferred || !(distance <= 2.0 * error));
+    if !accurate {
+        return None;
+    }
+    // (keep a close `result` if the estimate does not resolve a component)
+    let close = distance < tolerance && result_error < tolerance;
+    let unresolved = z.re > 1.0 && error >= f.re.abs().min(f.im.abs()) && close;
+    if !unresolved {
+        return Some(f);
+    }
+    // (only that smaller component if `result` is less accurate)
+    less_accurate.then(|| {
+        if f.re.abs() < f.im.abs() {
+            c64(result.re, f.im)
+        } else {
+            c64(f.re, result.im)
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_hyp2f1_continuation_maclaurin_growth() {
+        // The Maclaurin terms at 1/2 first decay below eps and then grow.
+        let half = c64(0.5, 0.0);
+        let value = hyp2f1_continuation(1e-20, 700.0, 240.125, half, C64::NAN.into()).unwrap();
+        xsref::np_assert_allclose!(
+            [value.re, value.im],
+            [1.000_007_275_456_677, 0.0],
+            rtol = 1e-14
+        );
+        // Its terms stay below eps, so the sum rounds to 1, which the error estimate covers.
+        let exact = c64(1.000_000_000_000_007_3, 0.0);
+        assert_eq!(hyp2f1_continuation(1e-29, 700.0, 240.125, half, exact.into()), None);
+    }
+
+    #[test]
+    fn test_hyp2f1_continued_maclaurin_overflow_at_0() {
+        // The Maclaurin term recurrence overflows for any x0.
+        assert!(hyp2f1_continued(0.5, -1.3e308, 1.0, c64(0.25, 0.25)).is_none());
+    }
+}
