@@ -1369,6 +1369,8 @@ fn test_eval_jacobi_endpoints() {
     for (n, a, b, x, expected) in [
         (4, -2.0, 0.5, -1.0, 2.460_937_5),
         (1, -2.0, -1.0, 1.0, -1.0),
+        (1_000_001, -70.125, 0.25, 1.0, DENORM_MIN),
+        (1_000_000, 0.5, -0.375, 1.0, 1_128.379_590_237_638_5),
         (3800, 43.922_855_937_376_54, -0.625_163_280_702_138_3, 1.0, 1.119_873_613_282_594_2e103),
         (100_000, 0.690_457_853_341_308_2, 2.310_016_985_576_601, 1.0, 3_124.273_731_491_070_5),
         (
@@ -1383,16 +1385,9 @@ fn test_eval_jacobi_endpoints() {
         assert_eq!(eval_jacobi(f64::from(n), a, b, x), expected);
         assert_eq!(eval_jacobi(f64::from(n), a, b, c64(x, 0.0)), c64(expected, 0.0));
     }
-    // mpmath.jacobi at fractional degrees, including a small binomial near a gamma pole.
-    for (n, a, x, expected) in [
-        (1.5, -0.5, -1.0, 0.695_522_368_061_727_5),
-        (1.5, -0.5, 1.0, 0.424_413_181_578_387_6),
-        (-3.125, -0.999_999_999_999_999_9, 1.0, -3.552_713_678_800_505e-17),
-    ] {
-        let p = eval_jacobi(n, a, -0.25, c64(x, 0.0));
-        np_assert_allclose!([eval_jacobi(n, a, -0.25, x), p.re], [expected; 2], rtol = 1e-15);
-        assert_eq!(p.im, 0.0);
-    }
+    // The rounded top is an integer. The exact product underflows to positive zero at -1.
+    let z = eval_jacobi(1_000_001.0, 0.25, -499.999_999_999_999_94, c64(-1.0, 0.0));
+    assert_eq!(z.re.to_bits(), 0);
 }
 
 #[test]

@@ -8,8 +8,8 @@ use core::f64::consts::{LN_2, SQRT_2};
 use core::ops::Range;
 use num_traits::Zero;
 
-use crate::ext::hyp2f1_poly_dd;
-use crate::utils::{LN_PI, SQRT_EPSILON, SQRT_PI, neg_one_pow, pow2};
+use crate::ext::{HYP2F1_RECUR_MAXITER, hyp2f1_poly_dd};
+use crate::utils::{LN_PI, SQRT_EPSILON, SQRT_PI, is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::cephes::dd_real::{DoubleDouble, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum};
 use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH};
@@ -21,6 +21,9 @@ const EXACT_N_MINUS_1: core::ops::RangeInclusive<f64> = 1.0..=2.0 / f64::EPSILON
 /// The `|x|` below which `hyp2f1_sh` uses `gegenbauer_hyp2f1_origin` for the integer degrees of
 /// the Gegenbauer case: the odd ones for real x, and all of them for complex x
 const ORIGIN_RADIUS: f64 = 1e-5;
+
+// Above 1e5 factors, agreeing binom and beta values were within one ulp on the endpoint sweep.
+const JACOBI_LONG_PRODUCT: core::ops::RangeInclusive<f64> = 100_001.0..=HYP2F1_RECUR_MAXITER;
 
 // The cubic recurrence coefficient overflows if comparable parameters reach this size.
 const JACOBI_QUADRATIC_MIN_PARAM: f64 = pow2(342);
@@ -447,28 +450,21 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
         // other integer degrees, as `2F1(-n, -beta; 1; 1)` (DLMF 15.4.24) with exact parameters,
         // since the 2F1 below rounds `n + alpha + beta + 1`. Only for `n < 2^53`, where a degree
         // `n - 1` from the ported recursion above is exact.
-        // At +1 the binomial in alpha also holds for fractional degrees (DLMF 18.5.7).
-        let integer = n.fract() == 0.0;
-        let int_n = integer && (0.0..2.0 / f64::EPSILON).contains(&n);
-        if endpoint && (int_n || (z.re == 1.0 && n.is_finite() && !integer)) {
-            let b = if z.re == 1.0 { a } else { b };
-            let neg_int = b < 0.0 && b.fract() == 0.0;
+        // At +1 the corresponding binomial uses alpha, without the parity factor.
+        if endpoint && (0.0..2.0 / f64::EPSILON).contains(&n) && n.fract() == 0.0 {
+            let shape = if z.re == 1.0 { a } else { b };
+            let neg_int = shape != 0.0 && is_nonpos_int(shape);
             // (the zero factor `beta + 1 + k`, which the capped product misses for huge `n`)
-            if neg_int && (!int_n || b >= -n) {
+            if neg_int && shape >= -n {
                 return Self::ZERO;
             }
             // (for an integer `beta < -n`, it is `binom(-beta - 1, n)`, which is symmetric in `n`
             // and `m = -beta - 1 - n`, so with the shorter product)
-            let m = -(n + b) - 1.0;
-            let k = if int_n && neg_int && (0.0..n).contains(&m) {
-                m
-            } else {
-                n
-            };
+            let m = -(n + shape) - 1.0;
+            let k = if neg_int && m < n { m } else { n };
             let sign = neg_one_pow(if z.re < 0.0 { k } else { n - k });
-            // (`self * -p` keeps the sign of an underflow, unlike `ZERO + p`)
-            // From<f64> also preserves that sign for a complex endpoint.
-            return Self::from(sign * jacobi_endpoint_binom(k, b));
+            // From<f64> keeps the real component's signed zero.
+            return Self::from(sign * jacobi_endpoint_binom(k, shape));
         }
         // Unlike in xsf (scipy/xsf#457), if `|alpha + 1| < HYP2F1_EPS` (where the real `hyp2f1`
         // loses precision), alpha is shifted up by a relation that follows from DLMF 18.5.7 term by
@@ -510,17 +506,29 @@ fn jacobi_endpoint_binom(k: f64, b: f64) -> f64 {
         1.0
     } else if k == 1.0 {
         b + 1.0
-    } else if let Some(p) = hyp2f1_poly_dd(-k, -b, 1.0, 1.0) {
-        p.to_f64().0
     } else {
+        let binom = || {
+            // Rounding k + b to an integer can lose the sign of an underflow.
+            let negative_factors = (-b).floor().clamp(0.0, k);
+            crate::binom(k + b, k).copysign(neg_one_pow(negative_factors))
+        };
         // 1 / (k B(k, b + 1)) avoids rounding k + b near a gamma pole.
-        let (k, b) = if k.abs() > b.abs() { (b, k) } else { (k, b) };
-        let beta = crate::beta(k, b + 1.0);
-        if beta.is_normal() {
-            1.0 / k / beta
-        } else {
-            crate::binom(k + b, k)
+        let beta_binom = || {
+            let (x, y) = if k > b.abs() { (b, k) } else { (k, b) };
+            let beta = crate::beta(x, y + 1.0);
+            beta.is_normal().then(|| 1.0 / x / beta)
+        };
+        // An integer b can terminate the product after only b factors.
+        if JACOBI_LONG_PRODUCT.contains(&k) && b > -1.0 && b.fract() != 0.0 {
+            let p = binom();
+            if beta_binom() == Some(p) {
+                return p;
+            }
         }
+        hyp2f1_poly_dd(-k, -b, 1.0, 1.0)
+            .map(|p| p.to_f64().0)
+            .or_else(beta_binom)
+            .unwrap_or_else(binom)
     }
 }
 
