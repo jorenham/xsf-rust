@@ -1839,9 +1839,8 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64) -> C64 {
     // terms are huge, but the first Maclaurin terms decay fast for large c > 0 (DLMF 15.12.2),
     // e.g. for hyp2f1(4.5, 2.5, 57, 0.64+0.65i).
     if c > 0.0 && estimate.is_lossy() {
-        // Unlike in xsf, use the same Maclaurin recurrence in either order near an integer.
-        // This applies to positive upper parameters when the balance computed in the incoming
-        // order is near a negative integer.
+        // Unlike in xsf, sum the Maclaurin series with the smaller upper parameter first when
+        // both are positive and the balance is near a negative integer.
         let (a, b) = if near_integer && balance.round() < 0.0 && 0.0 < b && b < a {
             (b, a)
         } else {
