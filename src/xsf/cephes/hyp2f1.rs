@@ -1329,14 +1329,83 @@ fn hyp2f1_euler(
     poly.and_then(rescale).unwrap_or(euler)
 }
 
+/// The two-term 1/x transformation (DLMF 15.8.2).
+fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(f64, f64)>) -> f64 {
+    // Unlike in xsf (scipy/xsf#465), also sum the series of the Pfaff transformations
+    // as for x < -1, since the inner functions of the 1/x transformation can be
+    // inaccurate
+    let (pfaff, pfaff_err) = hys2f1_pfaff(a, b, c, x);
+    let pfaff_ok = pfaff_err < HYP2F1_ETHRESH;
+    // The rounding of `t` relative to its distance to the nearest pole of `Gamma(t)`.
+    // Unlike in xsf, at a pole of `Gamma(c - a)` or `Gamma(c - b)`, keep the series if
+    // it is accurate.
+    let pole = |t: f64| MACHEP * (t / (t - t.round().min(0.0))).abs();
+    let (pa, pb) = (pole(c - a), pole(c - b));
+    if pfaff_ok && !(pa + pb).is_finite() {
+        return pfaff;
+    }
+
+    /* This transform has a pole for b-a integer, and
+     * may produce large cancellation errors for |1/x| close 1
+     */
+    // Unlike in xsf, round `b - a` only once, since the poles of `Gamma(b - a)` and
+    // `Gamma(a - b)` only cancel those of `p` and `q` at the same `b - a`
+    let e = b - a;
+    // Unlike in xsf, near an integer `b - a`, where `u` and `v` below can cancel, first
+    // try `hyp2f1_recur` (as for `near_log`), unless `recur_first` gave a result or the
+    // series is accurate
+    if saved.is_none() && near_int(e) && !pfaff_ok {
+        let log = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
+        if let Some((y, _)) = log.filter(is_accurate) {
+            return y;
+        }
+    }
+
+    // Unlike in xsf, if the series is accurate, the inner functions are by `hyt2f1`,
+    // for its error estimate
+    let inner = |a, b, c| {
+        if pfaff_ok {
+            let (y, _, err) = hyt2f1(a, b, c, 1.0 / x);
+            (y, err)
+        } else {
+            (hyp2f1_impl(a, b, c, 1.0 / x, call.child()), f64::NAN)
+        }
+    };
+    let (p, ep) = inner(a, 1.0 - c + a, 1.0 - e);
+    let (q, eq) = inner(b, 1.0 - c + b, 1.0 + e);
+    let p = p * (-x).powf(-a);
+    let q = q * (-x).powf(-b);
+    let gamma_c = gamma(c);
+    let coeff_a = gamma_c * gamma(e) * (rgamma(b) * rgamma(c - a));
+    let coeff_b = gamma_c * gamma(-e) * (rgamma(a) * rgamma(c - b));
+
+    // Unlike in xsf, keep the series if its error estimate is smaller than the
+    // cancellation of `u + v`, or if it is accurate, unless a heuristic error
+    // estimate of `u + v` is smaller and below `HYP2F1_RECIP_MAX_ERR`, and `p`,
+    // `q` and the sum are normal (the estimate misses the rounding of a subnormal).
+    //
+    // That adds, for `p` and `q` by their share of the sum, their error estimates and
+    // the rounding of `b - a` and of `c - a` or `c - b`, each as in `pole`.
+    let (u, v) = (coeff_a * p, coeff_b * q);
+    let sum = u + v;
+    let canc = MACHEP * u.abs().max(v.abs()) / sum.abs();
+    let weigh = |t: f64, err: f64| (t / sum).abs() * (err + pole(-e.abs()));
+    let full = canc + weigh(u, ep + pa) + weigh(v, eq + pb);
+    let normal = [p, q, sum].into_iter().all(f64::is_normal);
+    if pfaff_err < canc || pfaff_ok && !(normal && full < pfaff_err.min(HYP2F1_RECIP_MAX_ERR)) {
+        return pfaff;
+    }
+    prefer_recur(sum, saved)
+}
+
 /// `hyp2f1` for the `call`, bypassing its special cases at x = 1 (but not the Gauss sum there)
 fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
-    let (mut p, mut q, mut r, mut y);
+    let (mut r, mut y);
     let mut neg_int_ca_or_cb = false;
     let Call { outer, .. } = call;
 
     let ax = x.abs();
-    let mut s = 1.0 - x;
+    let s = 1.0 - x;
     let mut ia = a.round(); /* nearest integer to a */
     let mut ib = b.round();
 
@@ -1471,70 +1540,9 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
                 break 'hypok;
             }
 
-            let mut t1 = (b - a).abs();
-            if x < -2.0 && (t1 - t1.round()).abs() > HYP2F1_EPS {
-                // Unlike in xsf (scipy/xsf#465), also sum the series of the Pfaff transformations
-                // as for x < -1, since the inner functions of the 1/x transformation can be
-                // inaccurate
-                let (y1, e1) = hys2f1_pfaff(a, b, c, x);
-                let y1_ok = e1 < HYP2F1_ETHRESH;
-                // The rounding of `t` relative to its distance to the nearest pole of `Gamma(t)`.
-                // Unlike in xsf, at a pole of `Gamma(c - a)` or `Gamma(c - b)`, keep the series if
-                // it is accurate.
-                let pole = |t: f64| MACHEP * (t / (t - t.round().min(0.0))).abs();
-                let (pa, pb) = (pole(c - a), pole(c - b));
-                if y1_ok && !(pa + pb).is_finite() {
-                    return y1;
-                }
-                /* This transform has a pole for b-a integer, and
-                 * may produce large cancellation errors for |1/x| close 1
-                 */
-                // Unlike in xsf, round `b - a` only once, since the poles of `Gamma(b - a)` and
-                // `Gamma(a - b)` only cancel those of `p` and `q` at the same `b - a`
-                let e = b - a;
-                // Unlike in xsf, near an integer `b - a`, where `s p` and `y q` below cancel, first
-                // try `hyp2f1_recur` (as for `near_log`), unless `recur_first` gave a result or the
-                // series is accurate
-                if saved.is_none() && near_int(e) && !y1_ok {
-                    let log = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
-                    if let Some((y, _)) = log.filter(is_accurate) {
-                        return y;
-                    }
-                }
-                // Unlike in xsf, if the series is accurate, the inner functions are by `hyt2f1`,
-                // for its error estimate
-                let f = |a, b, c| {
-                    if y1_ok {
-                        let (y, _, err) = hyt2f1(a, b, c, 1.0 / x);
-                        (y, err)
-                    } else {
-                        (hyp2f1_impl(a, b, c, 1.0 / x, call.child()), f64::NAN)
-                    }
-                };
-                let (ep, eq);
-                (p, ep) = f(a, 1.0 - c + a, 1.0 - e);
-                (q, eq) = f(b, 1.0 - c + b, 1.0 + e);
-                p *= (-x).powf(-a);
-                q *= (-x).powf(-b);
-                t1 = gamma(c);
-                s = t1 * gamma(e) * (rgamma(b) * rgamma(c - a));
-                y = t1 * gamma(-e) * (rgamma(a) * rgamma(c - b));
-                // Unlike in xsf, keep the series if its error estimate is smaller than the
-                // cancellation of `s p + y q`, or if it is accurate, unless a heuristic error
-                // estimate of `s p + y q` is smaller and at most `HYP2F1_RECIP_MAX_ERR`, and `p`,
-                // `q` and the sum are normal (the estimate misses the rounding of a subnormal).
-                //
-                // That adds, for `p` and `q` by their share of the sum, their error estimates and
-                // the rounding of `b - a` and of `c - a` or `c - b`, each as in `pole`.
-                let (u, v) = (s * p, y * q);
-                let canc = MACHEP * u.abs().max(v.abs()) / (u + v).abs();
-                let weigh = |t: f64, err: f64| (t / (u + v)).abs() * (err + pole(-e.abs()));
-                let full = canc + weigh(u, ep + pa) + weigh(v, eq + pb);
-                let normal = [p, q, u + v].into_iter().all(f64::is_normal);
-                if e1 < canc || y1_ok && !(normal && full < e1.min(HYP2F1_RECIP_MAX_ERR)) {
-                    return y1;
-                }
-                return prefer_recur(u + v, saved);
+            let abs_diff = (b - a).abs();
+            if x < -2.0 && (abs_diff - abs_diff.round()).abs() > HYP2F1_EPS {
+                return hyp2f1_reciprocal(a, b, c, x, call, saved);
             } else if x < -1.0 || lost && near(x, -1.0) {
                 // Unlike in xsf (scipy/xsf#470), also near x = -1 if `a` or `b` is lost (see
                 // above), as the power series diverges there if c - a - b <= -1.
@@ -1565,7 +1573,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
                 return if inf { f64::INFINITY } else { f64::NAN };
             }
 
-            p = c - a;
+            let p = c - a;
             ia = p.round(); /* nearest integer to c-a */
             if (ia <= 0.0) && near(p, ia) {
                 /* negative int c - a */
@@ -1662,7 +1670,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
                 }
                 let mut d2 = hyp2f1_impl(a, b, e, x, call.child());
                 let mut d1 = hyp2f1_impl(a, b, e + 1.0, x, call.child());
-                q = a + b + 1.0;
+                let q = a + b + 1.0;
                 for _ in 0..aid {
                     r = e - 1.0;
                     y = (e * (r - (2.0 * e - q) * x) * d2 + (e - a) * (e - b) * x * d1)
