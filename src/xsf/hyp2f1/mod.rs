@@ -454,11 +454,11 @@ impl<T: Sub<Output = T>> Sub for Estimate<T> {
 }
 
 impl Estimate<f64> {
-    // The value with an estimated absolute error of eps |value|
-    fn with_eps_error(value: f64) -> Self {
+    // The value with an estimated absolute error of rel_error |value|
+    fn from_relative(value: f64, rel_error: f64) -> Self {
         Self {
             value,
-            error: f64::EPSILON * value.abs(),
+            error: rel_error * value.abs(),
         }
     }
 }
@@ -1713,7 +1713,8 @@ fn hyp2f1_transform1_paired(a: f64, b: f64, c: f64, d: f64, w: C64) -> Option<Bo
     // log(A_0 / B_0)
     let log_ratio = || {
         let [ln_a, ln_b] = [a, b].map(|x| digamma_integral(x, d));
-        let [plus, minus] = [d, -d].map(|x| Estimate::with_eps_error(crate::lgam1p(x)));
+        let [plus, minus] =
+            [d, -d].map(|x| Estimate::from_relative(crate::lgam1p(x), f64::EPSILON));
         plus - minus - ln_a - ln_b
     };
     let gammas = four_gammas_estimate(c, -d, a, b);
@@ -1999,7 +2000,7 @@ fn hyp2f1_transform2_near_integer(
     let p = b + m;
     let log_ratio = || {
         let [ln_m, ln_p, ln_ca] = [m + 1.0, p, ca].map(|x| digamma_integral(x, d));
-        ln_m - Estimate::with_eps_error(crate::lgam1p(-d)) - ln_p - ln_ca
+        ln_m - Estimate::from_relative(crate::lgam1p(-d), f64::EPSILON) - ln_p - ln_ca
     };
     // Gamma(-m-d) / Gamma(b) = (-1)^m (b)_m / (1+d)_m Gamma(-d) / Gamma(p), a balanced ratio.
     let rising = neg_one_pow(m) * (poch(b, m) / poch(1.0 + d, m));
