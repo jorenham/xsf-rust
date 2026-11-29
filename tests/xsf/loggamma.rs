@@ -169,7 +169,7 @@ fn test_rgamma_c64_overflow_at_large_even_real_part() {
 
 #[test]
 fn test_rgamma_c64_unresolved_phase() {
-    for z in [c64(10.0, -9e307), c64(0.0, -3e154), c64(10.0, -3e154)] {
+    for z in [c64(426_364_106_138_368.0, 1e16), c64(0.0, -3e154), c64(10.0, -3e154)] {
         let w = xsf::rgamma(z);
         assert!(w.re == f64::INFINITY && w.im.is_nan(), "{z:?}: {w:?}");
     }

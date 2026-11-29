@@ -234,7 +234,7 @@ fn rgamma_magnitude_overflows(z: C64, log_magnitude: f64) -> bool {
         return true;
     }
     // Near cancellation, compare the scaled real terms of DLMF 5.11.1 before exponentiating.
-    let exponent = frexp_f64(z.re.abs().max(z.im.abs())).1 - 1;
+    let exponent = frexp_f64(z.linf_norm()).1 - 1;
     let (x, y, log_r_minus_one, arg) = scaled_stirling_terms(z, exponent);
     let limit = (MAXLOG + LN_SQRT_TAU - 0.5 * (log_r_minus_one + 1.0)).ldexp(-exponent);
     y * arg - x * log_r_minus_one > limit
