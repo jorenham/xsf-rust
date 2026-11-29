@@ -8,8 +8,9 @@
 
 use core::f64::consts::FRAC_1_SQRT_2;
 
-use crate::utils::{mul_exp, pow2};
+use crate::utils::{SQRT_FRAC_2_PI, mul_exp, pow2};
 use crate::xsf::cephes::consts::MINLOG;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod, two_sum};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::faddeeva::erfcx;
 
@@ -195,8 +196,8 @@ pub(crate) fn erf(x: f64) -> f64 {
 ///             =  erfc(z) / 2
 /// ```
 ///
-/// where z = x/sqrt(2). Computation is via the functions
-/// erf and erfcx.
+/// where z = x/sqrt(2). Computation is via a Taylor series of the density
+/// for |z| < 1 and via the function erfcx otherwise, before the lower tail underflows.
 ///
 /// ACCURACY:
 ///
@@ -214,7 +215,8 @@ pub(crate) fn ndtr(a: f64) -> f64 {
     let z = x.abs();
 
     if z < 1.0 {
-        0.5 + 0.5 * erf(x)
+        // Unlike in xsf, integrate the density at the unscaled argument to preserve monotonicity.
+        ndtr_central(a)
     } else {
         // Unlike in xsf, erfc(z) / 2 is erfcx(z) exp(-a^2 / 2) / 2 with the exponential of the
         // unrounded a: rounding z = |a| / sqrt(2) and z^2 costs up to ~z^2 ulp in exp(-z^2).
@@ -225,6 +227,96 @@ pub(crate) fn ndtr(a: f64) -> f64 {
         };
         if x > 0.0 { 1.0 - y } else { y }
     }
+}
+
+// Integrate the density around 0 or +/-1, so |h| <= 1/2. The Taylor coefficients
+// follow from F''(x) = -x F'(x); degree 24 leaves less than 1e-20 in the CDF.
+const DEGREE: usize = 24;
+
+struct Center {
+    x: f64,
+    // High and low parts of the CDF at the center, and of its density (the linear coefficient).
+    cdf: Dd,
+    density: Dd,
+    // coef[n] multiplies h^n in F(x + h).
+    coef: [f64; DEGREE + 1],
+}
+
+impl Center {
+    const fn new(x: f64, cdf: Dd, density: Dd) -> Self {
+        let mut coef = [0.0; DEGREE + 1];
+        coef[0] = cdf.hi;
+        coef[1] = density.hi;
+        let mut n = 1;
+        while n < DEGREE {
+            let k = n as f64;
+            coef[n + 1] = -(x * coef[n] + (1.0 - 1.0 / k) * coef[n - 1]) / (k + 1.0);
+            n += 1;
+        }
+        Self {
+            x,
+            cdf,
+            density,
+            coef,
+        }
+    }
+}
+
+const LEFT: Center = Center::new(
+    -1.0,
+    Dd {
+        hi: 0.158_655_253_931_457_05,
+        lo: 4.946_855_290_178_633_5e-18,
+    },
+    Dd {
+        hi: 0.241_970_724_519_143_34,
+        lo: 1.222_588_322_066_023_4e-17,
+    },
+);
+const MIDDLE: Center = Center::new(
+    0.0,
+    Dd::new(0.5),
+    Dd {
+        hi: 0.5 * SQRT_FRAC_2_PI,
+        lo: -2.492_327_202_277_73e-17,
+    },
+);
+// Phi(1) = 1 - Phi(-1). Carry the roundoff of the subtraction into the low part.
+const RIGHT: Center = {
+    let hi = 1.0 - LEFT.cdf.hi;
+    let lo = ((1.0 - hi) - LEFT.cdf.hi) - LEFT.cdf.lo;
+    Center::new(1.0, Dd { hi, lo }, LEFT.density)
+};
+
+fn ndtr_central(a: f64) -> f64 {
+    let (center, h, q) = if a.abs() <= 0.5 {
+        // At zero the nonlinear terms are h^3 Q(h^2). Only odd powers contribute.
+        // Keep the multiplications around the dominant cubic term in Horner order
+        // to preserve their rounding near the joins at +/-0.5.
+        let h = a;
+        let h2 = h * h;
+        let higher = MIDDLE.coef[5..DEGREE - 1]
+            .iter()
+            .step_by(2)
+            .rev()
+            .fold(MIDDLE.coef[DEGREE - 1], |acc, c| acc * h2 + c);
+        let q = h * (h * (h * higher) + MIDDLE.coef[3]);
+        (&MIDDLE, h, q)
+    } else {
+        let center = if a < 0.0 { &LEFT } else { &RIGHT };
+        let h = a - center.x;
+        let q = (2..DEGREE)
+            .rev()
+            .fold(center.coef[DEGREE], |acc, i| acc * h + center.coef[i]);
+        (center, h, q)
+    };
+    // Retain the roundoff of the constant and linear terms until the small correction is added.
+    let (linear, err) = two_prod(h, center.density.hi);
+    let (hi, lo) = two_sum(center.cdf.hi, linear);
+    // Group the low parts with the nonlinear terms. The trivariate normal CDF is sensitive
+    // to their rounding when nearly equal probabilities are subtracted.
+    let correction = center.cdf.lo + h * (center.density.lo + h * q);
+    hi + ((lo + err) + correction)
 }
 
 /// `m exp(c x^2)`, without amplifying the rounding error of `x^2`
