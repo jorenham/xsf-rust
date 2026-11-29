@@ -46,7 +46,7 @@ removing it).
 
 With `--phase accuracy` or `--phase timing`, only the accuracy (exit codes 1 and 2) or the timing
 (exit code 3) is compared, and without it both are; the timing samples the same inputs and runs
-the calls, but discards their values (it evaluates no values or references), and its table has
+the calls, but discards their values (and looks up or computes no references), and its table has
 only the counts of the inputs and the "time" column.
 """
 

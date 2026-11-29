@@ -20,11 +20,11 @@ uv run --project tools tools/accuracy/domain_diff.py \
 # (the log has only the rows that differ, fail, or are marked SLOW, and the count of the others;
 # the summary has all; the fields are split without the last " |", and those of the timing are
 # function, domain, inputs and time, whose hidden rows have no slowdown flag)
-awk -F ' [|] ' '{ line = $0; sub(/ [|]$/, "") }
-  NR == 1 { n = NF; timing = $3 == "inputs" }
-  !/^\|/ || NR <= 2 || NF != n || $NF ~ /SLOW/ || !timing && ($3 !~ /^0 \// || $10 != "") { print line; next }
+awk -F ' [|] ' -v phase="$PHASE" '{ line = $0; sub(/ [|]$/, "") }
+  NR == 1 { n = NF }
+  !/^\|/ || NR <= 2 || NF != n || $NF ~ /SLOW/ || phase != "timing" && ($3 !~ /^0 \// || $10 != "") { print line; next }
   { hidden++ }
-  END { print hidden + 0 (timing ? " rows without a slowdown flag" : " unchanged rows") " hidden (see the job summary)" }' "$table"
+  END { print hidden + 0 (phase == "timing" ? " rows without a slowdown flag" : " unchanged rows") " hidden (see the job summary)" }' "$table"
 {
   echo "## $TITLE"
   cat "$table"

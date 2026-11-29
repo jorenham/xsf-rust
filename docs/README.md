@@ -26,7 +26,7 @@ Usage: `just fuzz-diff [--base REV] [--head REV] [--only NAME ...] [--cases N]` 
 | 2 `INCONCLUSIVE`   | a comparison or reference is missing                                                |
 
 `--phase accuracy` or `--phase timing` runs only that phase (without it, both run); the timing runs
-the calls but discards their values, so it evaluates no values or references. CI runs the two
+the calls but discards their values, and looks up or computes no references. CI runs the two
 phases in separate jobs, and fails on `SLOW` unless the PR has the label `allow-slowdown`; re-run
 the timing job after adding or removing it.
 
