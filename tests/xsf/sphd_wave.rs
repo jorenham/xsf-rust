@@ -296,6 +296,27 @@ fn test_prolate_radial1_tiny_c_derivative() {
     xsref::np_assert_allclose!([derivative], [7.169_240_660_491_026e-304], rtol = 1e-12);
 }
 
+/// https://github.com/jorenham/xsf-rust/issues/2433
+#[test]
+fn test_radial1_tiny_c_large_x() {
+    // 80-digit mpmath references at the binary64 inputs.
+    for radial in [xsf::oblate_radial1_nocv, xsf::prolate_radial1_nocv] {
+        let (value, derivative) =
+            radial(0, 1, 9.770_414_260_603_943e-194, 2.839_399_727_332_131_6e79);
+        let expected = [9.247_370_529_160_269e-115, 3.256_804_753_534_647_5e-194];
+        xsref::np_assert_allclose!([value, derivative], expected, rtol = 1e-15);
+    }
+}
+
+/// https://github.com/jorenham/xsf-rust/issues/2411
+#[test]
+fn test_oblate_radial1_small_c_x_lt_1() {
+    // 80-digit mpmath references at the binary64 inputs.
+    let (value, derivative) = xsf::oblate_radial1_nocv(17, 19, 1.39e-10, 0.00112);
+    xsref::np_assert_allclose!([value], [4.407_412_811_475_313e-213], rtol = 1e-14);
+    xsref::np_assert_allclose!([derivative], [4.491_864_553_034_694e-214], rtol = 2e-11);
+}
+
 /// https://github.com/jorenham/xsf-rust/issues/2079
 #[test]
 fn test_segv_small_c() {
@@ -333,6 +354,7 @@ fn test_oblate_radial2_small_c() {
 fn test_oblate_radial2_small_c_x_gt_1() {
     // from the 50-digit reference of tools/accuracy
     let cases = [
+        (13, 20, 3.38e-10, 1.989, [-2.525_880_908_660_243_6e215, 2.284_672_817_110_203e216]),
         (
             13,
             20,
