@@ -175,13 +175,15 @@ def key(args: accuracy.Args) -> str:
 def sample(name: str, i: int, n: int, seed: int) -> list[accuracy.Args]:
     """The distinct inputs of domain `i` of the spec `name` at `n` Sobol points (rounded up to
     a power of 2), cached in a file keyed by the arguments, the sources and the versions."""
+    m = (n - 1).bit_length()
     src = [
         name,
         i,
-        n,
+        m,
         seed,
         inspect.getsource(sample),
         inspect.getsource(Quasi),
+        inspect.getsource(key),
         np.__version__,
         scipy.__version__,
         mp.__version__,
@@ -199,7 +201,7 @@ def sample(name: str, i: int, n: int, seed: int) -> list[accuracy.Args]:
     spec = specs.BY_NAME[name]
     dom = spec.domains[i]
     # (a value and a sign per argument, as for `LU(..., sign=0)`)
-    points = qmc.Sobol(2 * len(spec.args), rng=seed).random_base2((n - 1).bit_length())
+    points = qmc.Sobol(2 * len(spec.args), rng=seed).random_base2(m)
     rng = Quasi(seed)
     xs: dict[str, accuracy.Args] = {}
     for p in points:
