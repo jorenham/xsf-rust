@@ -996,8 +996,10 @@ fn first_kind_near_origin(
     })
 }
 
-// |J_k(t)| <= min(1, (t/2)^k/k!) for real t. Keep the unshifted sum
-// if its Fourier-Bessel factors are small relative to the first coefficient.
+// |J_k(t)| <= min(1, (t/2)^k/k!) for real t >= 0. Keep the unshifted sum
+// if its Fourier-Bessel factors are small relative to the first coefficient
+// (at most eps^(-1/4) times larger: a quarter of the significand); else shift to
+// the largest one.
 fn radial_shift(fg: &[f64], t: f64) -> i32 {
     let limit = fg[0].abs() / SQRT_EPSILON.sqrt();
     if limit < 1.0 {
@@ -1122,7 +1124,8 @@ pub(crate) fn mtu12(
     let coeffs = &fg[..km as usize];
     // Unlike in xsf, shift the cross-products to a large Fourier coefficient where
     // the small Bessel argument can cost a quarter of the significand (DLMF 28.24.2-5).
-    // One Airy length inside the turning point, the gap a - V is |V'|^(2/3).
+    // One Airy length inside the turning point, the gap a - V is about |V'|^(2/3)
+    // for the potential V = 2q cosh 2x, linearized there.
     // Keep the Bessel phases within half-significand accuracy outside it.
     let (v1, v2) = (u1 * u1, u2 * u2);
     let gap = a - (v1 + v2);

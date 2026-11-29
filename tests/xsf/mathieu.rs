@@ -497,6 +497,19 @@ fn test_mathieu_mod_turning_point() {
             xsref::np_assert_allclose!([y, dy], expected, rtol = 5e-14);
         }
     }
+    // Odd orders take the other Bessel index offset.
+    let (y, dy) = xsf::mathieu_modcem1(49, 290.0, 1.053_183_376_653_047);
+    xsref::np_assert_allclose!(
+        [y, dy],
+        [0.122_689_519_777_818_21, 1.472_571_450_006_350_8],
+        rtol = 5e-14
+    );
+    let (y, dy) = xsf::mathieu_modsem2(39, 130.0, 1.228);
+    xsref::np_assert_allclose!(
+        [y, dy],
+        [-0.228_792_513_984_064_91, 2.455_250_199_897_938_1],
+        rtol = 5e-14
+    );
 }
 
 #[test]
