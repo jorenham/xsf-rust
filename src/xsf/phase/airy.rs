@@ -36,7 +36,7 @@ fn sqrt_scaled(radicand: u64, fractional_bits: usize) -> [u64; AIRY_ROOT_WORDS] 
 }
 
 // Reduce (2/3) x^(3/2) + pi/4 in the Airy asymptotic expansion.
-// Unlike in xsf, reuse this reduction for the phase of the exponential scaling.
+// Also return the unshifted (2/3) x^(3/2), the phase of the exponential scaling.
 #[cold]
 pub(in crate::xsf) fn reduce_airy_phase(x: f64) -> Option<[(Quadrant, f64); 2]> {
     // (x >= 1 keeps d + 53 + 195 > 0 below)
