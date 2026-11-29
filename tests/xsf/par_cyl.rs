@@ -26,6 +26,10 @@ fn test_pbwa_large_x() {
 }
 
 #[test]
+#[expect(
+    clippy::excessive_precision,
+    reason = "keep 17 digits of the Arb references"
+)]
 fn test_pbwa_extended_range() {
     // Arb references, including the recessive solution and both large-order expansions.
     for (a, x, w, wp) in [
@@ -34,10 +38,25 @@ fn test_pbwa_extended_range() {
         (20.0, 8.0, 4.381_158_190_670_900_4e-14, -7.277_037_354_609_254e-14),
         (128.0, 1.0, 2.576_517_770_311_15e-6, -2.911_885_709_740_729e-5),
         (-128.0, -50.0, -0.061_600_468_148_786_95, 4.957_663_869_655_939),
+        (-63.874_536_105_3, 1e6, -0.001_414_213_562_278_866_5, -0.001_659_850_708_804_390_6),
         (0.0, 1e250, 4.792_013_922_507_948_6e-126, -3.869_086_295_274_020_8e124),
     ] {
         let (y, yp) = xsf::pbwa(a, x);
         xsref::np_assert_allclose!(&[y, yp], &[w, wp], rtol = 1e-14, atol = 0.0);
+    }
+    // Near a zero of W', scale the absolute tolerance by |W| + |W'|.
+    for (a, x, w, wp) in [
+        (100.0, 39.525_383_892_598_72, 1.034_799_632_563_394_0e-69, 5.883_936_700_818_365_2e-81),
+        (
+            140.0,
+            44.959_811_676_695_71,
+            -5.040_384_925_091_536_7e-97,
+            -1.429_417_671_243_126_3e-108,
+        ),
+    ] {
+        let (y, yp) = xsf::pbwa(a, x);
+        let atol = 1e-14 * (f64::abs(w) + f64::abs(wp));
+        xsref::np_assert_allclose!(&[y, yp], &[w, wp], rtol = 0.0, atol = atol);
     }
 }
 
