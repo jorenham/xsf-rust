@@ -1440,8 +1440,7 @@ fn hyp2f1_pfaff_negative_retry(
         .filter(|p| p.cancellation < series.cancellation && p.is_accurate())
 }
 
-// Subtract the b = 0 binomial series term by term so the small correction to 1
-// survives multiplication by the Pfaff prefactor.
+// The Pfaff series (DLMF 15.8.1) minus its b = 0 terms, so the small correction to 1 survives.
 #[cold]
 fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     let (a, b) = (a.min(b), a.max(b));
@@ -1449,19 +1448,16 @@ fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     let end = ((n - 1.0) as u64).min(HYP2F1_MAXITER);
     let w = z / (z - 1.0);
     let r = w.norm();
-    // From k = 1 on, the binomial ratios are bounded by max(1, (-a-1)/2) * r.
-    // Keep these terms from growing before the tail check starts.
+    // The terms must not grow before the first tail check.
     if !(r < 1.0 && (-a - 1.0) * r <= 2.0) {
         return None;
     }
     let d = c + n;
-    // For j <= n-2, |c+j| >= 2-d, so |1 - b/(c+j)| <= 1 under this gate.
+    // Keeps |1 - b/(c+j)| <= 1 for j <= n-2.
     if !(d > 0.0 && -b <= 2.0 * (2.0 - d)) {
         return None;
     }
-    // Budget an eighth of an epsilon at the first correction's scale for each tail bound.
-    // Their sum stays below a quarter of an epsilon, leaving room for roundoff.
-    // The tolerance bounds the omitted tail only. The recurrence and final addition can round.
+    // eps/8 per tail bound, at the scale of the first correction.
     let tol = (f64::EPSILON / 8.0) * (a * b / c).abs() * r;
     if !tol.is_normal() {
         return None;
@@ -1474,26 +1470,18 @@ fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
         let ratio = (a + k) / (k + 1.0);
         term = term * ratio * w;
         delta += (1.0 + delta) * (-b / (c + k));
-        // delta_(k+1) = (c-b)_(k+1)/(c)_(k+1) - 1 has magnitude at most 2 for k+1 < n.
-        // Each factor of the product has magnitude at most 1 by the gate above.
+        // |delta| <= 2 for k+1 < n.
         let mag = term.l1_norm();
         if k >= next_late_check && 2.0 * mag <= tol {
-            // The bound from the current ratio applies to all remaining binomial ratios:
-            // while a+k < 0, a+k is nondecreasing (also in binary64) and k+1 grows,
-            // and after that |a+k|/(k+1) is at most 1.
+            // |a+k|/(k+1) never exceeds max(1, |ratio|) again, so q bounds the rest.
             let q = ratio.abs().max(1.0) * r;
             let gap = 1.0 - q;
             if 2.0 * mag > tol * gap || q >= 1.0 {
                 continue;
             }
-            // With m = ceil(-b), (d+m)_j/(d)_j <= (m/d) * binom(j+m,m), whose
-            // generating function contributes gap^(-m-1). The crossing adds m/(1-d),
-            // giving m^2 in the numerator. The subtracted binomial adds 1.
-            // The same q bounds the binomial ratios after the crossing as well.
+            // Bound the terms past the sign change of c + k, with m = ceil(-b).
             let crossing = n - k - 1.0;
-            // For q <= 1/2, m <= 4 and d*(1-d) >= 2^-52 give growth <= 1 + 2^60.
-            // The latter bound on d*(1-d) follows from the spacing of c < -2.
-            // After 64 steps, q^crossing * growth is then below 1.
+            // For q <= 1/2, growth <= 1 + 2^60, so 64 steps suffice.
             let late_is_small = (q <= 0.5 && crossing >= 64.0) || {
                 let m = (-b).ceil();
                 let growth = 1.0 + m * m / (d * (1.0 - d) * gap.powf(m));
@@ -1503,8 +1491,7 @@ fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
             if late_is_small {
                 return Some(C64::ONE + pfaff_power(a, z) * sum);
             }
-            // Double the retry index after a failed late-tail check, so that a failing path
-            // evaluates O(log n) powers.
+            // Doubling keeps a failing path at O(log n) checks.
             next_late_check = 2.0 * k;
         }
     }
@@ -1522,9 +1509,7 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64) -> C64 {
     // The guard compares signed values, so both magnitudes can grow (a = 0.375, b = 0.25,
     // c = -0.6875 gives c - a = -1.0625, c - b = -0.9375).
     if c - a < a && c - b < b {
-        // Unlike in xsf, try a tail-bounded Pfaff series before Euler when both upper parameters are
-        // negative.
-        // The tail check starts at k >= 1, so the loop needs n = ceil(-c) > 2.
+        // Unlike in xsf, for a, b < 0 and c < -2, first try a tail-bounded Pfaff series.
         if c < -2.0 && a < 0.0 && b < 0.0 {
             if let Some(value) = hyp2f1_pfaff_small_negative(a, b, c, z) {
                 return value;
