@@ -351,6 +351,27 @@ fn test_oblate_radial2_small_c() {
 
 /// https://github.com/jorenham/xsf-rust/issues/2411
 #[test]
+fn test_oblate_radial2_inward() {
+    // High-precision radial series and ODE references at the binary64 inputs.
+    let cases = [
+        (17, 19, 1.39e-10, 0.00112, [-1.674_939_914_168_243_5e221, 1.615_233_210_976_511e222]),
+        (
+            7,
+            18,
+            0.001_982_725_087_587_201_7,
+            0.947_128_007_689_896_9,
+            [-1.769_378_916_422_139_4e70, 2.333_294_544_496_267_6e71],
+        ),
+        (9, 10, 0.0535, 1.292, [-4.280_015_994_398_62e20, 2.482_117_066_731_609_4e21]),
+    ];
+    for (m, n, c, x, expected) in cases {
+        let (value, derivative) = xsf::oblate_radial2_nocv(m, n, c, x);
+        xsref::np_assert_allclose!([value, derivative], expected, rtol = 2e-13);
+    }
+}
+
+/// https://github.com/jorenham/xsf-rust/issues/2411
+#[test]
 fn test_oblate_radial2_small_c_x_gt_1() {
     // 50-digit mpmath references at the binary64 inputs.
     let cases = [

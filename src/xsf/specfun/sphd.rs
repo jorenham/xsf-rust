@@ -790,6 +790,10 @@ fn rmn1(
     status
 }
 
+// One decimal digit of slack when comparing independent expansions at series precision.
+const R2_SERIES_EPS: f64 = 1e-14;
+const R2_CONTINUE_TOL: f64 = 10.0 * R2_SERIES_EPS;
+
 fn rmn2l(
     m: i32,
     n: i32,
@@ -820,7 +824,7 @@ fn rmn2l(
     //          functions of the second kind
     // ========================================================
 
-    let eps = 1.0e-14;
+    let eps = R2_SERIES_EPS;
 
     let (Some(mut sy), Some(mut dy)) = (try_zeroed(252), try_zeroed(252)) else {
         return Status::NoMemory;
@@ -913,7 +917,8 @@ fn rmn2l(
     // Status value is only checked for the occurrence of Status::NoMemory.
     //
     // Unlike in xsf, r2d is also computed in this case, and rswfo does not look at id: it
-    // compares the truncated series with rmn2so by the Wronskian.
+    // compares the truncated series with rmn2so by the Wronskian. Only the seed of
+    // `rmn2_continue` also requires Status::Ok and a small id.
     let truncated = np >= nm2;
 
     let b0 = f64::from(kd * m) / x.powf(3.0) / (1.0 - f64::from(kd) / (x * x)) * (*r2f);
@@ -972,6 +977,7 @@ fn rmn2so(
     df: &[f64],
     r2f: &mut f64,
     r2d: &mut f64,
+    roundoff: &mut f64,
 ) -> Status {
     // =============================================================
     // Purpose: Compute oblate radial functions of the second kind
@@ -1003,7 +1009,7 @@ fn rmn2so(
     let mut scale = 1.0;
     let mut gf = 0.0;
     let mut gd = 0.0;
-    let eps = 1.0e-14;
+    let eps = R2_SERIES_EPS;
 
     if df[0].abs() <= 1.0e-280 {
         *r2f = SPECFUN_INF;
@@ -1066,8 +1072,12 @@ fn rmn2so(
         }
         let (r1f, r1d) = (scale * r1f, scale * r1d);
         let h0 = x.atan() - FRAC_PI_2;
-        *r2f = qs * r1f * h0 + gf;
-        *r2d = qs * (r1d * h0 + r1f / (1.0 + x * x)) + gd;
+        let f = qs * r1f * h0;
+        let d = qs * (r1d * h0 + r1f / (1.0 + x * x));
+        *r2f = f + gf;
+        *r2d = d + gd;
+        *roundoff =
+            f64::EPSILON * ((f.abs() + gf.abs()) / r2f.abs()).max((d.abs() + gd.abs()) / r2d.abs());
     }
     Status::Ok
 }
@@ -1427,6 +1437,71 @@ fn rmn2_legendre(m: i32, n: i32, c: f64, x: f64, df: &[f64], r1f: f64, r1d: f64)
     [r2.re, (ratio * r2).re, est]
 }
 
+/// R2 and its derivative continued inward from an `rmn2l` seed checked by the Wronskian
+/// (DLMF 30.11.7).
+/// For `p = 1+x^2` and `s = -m`, `g = R2 / p^(s/2)` satisfies
+/// `p g'' + 2(s+1)x g' + (c^2 x^2 + s(s+1) - cv) g = 0` (DLMF 30.14.7).
+fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<(f64, f64)> {
+    // The Y series converges for x > 1 (DLMF 30.11.3). Doubling cuts its asymptotic
+    // term ratio by four and makes more Bessel orders representable.
+    let mut at = 2.0 * x.max(1.0);
+    // Before the radial turning point, z^2 + m^2/p < cv. Oblate eigenvalues are at most n(n+1);
+    // this also keeps the Bessel argument in range for an arbitrary supplied cv.
+    let cv_bound = cv.min(f64::from(n * (n + 1)));
+    let (mut f, mut d, mut y, mut dy, mut id) = (0.0, 0.0, 0.0, 0.0, 10);
+    let p0 = loop {
+        let p = 1.0 + at * at;
+        let z = c * at;
+        if !(c > 0.0 && p.is_finite() && z * z < cv_bound - f64::from(m * m) / p) {
+            return None;
+        }
+        if rmn2l(m, n, c, at, -1, df, &mut y, &mut dy, &mut id) == Status::Ok
+            && f64::from(id) <= R2_CONTINUE_TOL.log10()
+            && rmn1(m, n, c, at, -1, false, df, &mut f, &mut d) == Status::Ok
+            && wronskian_residual(c * p, f, d, y, dy) <= R2_SERIES_EPS
+        {
+            break p;
+        }
+        at *= 2.0;
+    };
+    let s = -f64::from(m);
+    let (mut g, mut dg) = (1.0, dy / y - s * at / p0);
+    while at > x {
+        let p = 1.0 + at * at;
+        // At an eighth of the radius to +/-i the geometric tail loses three bits per term.
+        // Allow a full mantissa of terms for the algebraic factors and the derivative.
+        let end = x.max(at - p.sqrt() / 8.0);
+        let h = end - at;
+        let h1 = 2.0 * at * h / p;
+        let h2 = h * h / p;
+        let q = (c * at).powi(2) + s * (s + 1.0) - cv;
+        // Four consecutive Taylor terms, including their powers of h.
+        let (mut a, mut b, mut u, mut v) = (0.0, 0.0, g, h * dg);
+        (g, dg) = (u + v, v);
+        let mut orders = (0..f64::MANTISSA_DIGITS).map(f64::from);
+        loop {
+            let k = orders.next()?;
+            let t = -((k + 1.0) * (k + s + 1.0) * h1 * v
+                + (k * (k + 2.0 * s + 1.0) + q) * h2 * u
+                + (c * h).powi(2) * (h1 * b + h2 * a))
+                / ((k + 2.0) * (k + 1.0));
+            (a, b, u, v) = (b, u, v, t);
+            g += t;
+            dg += (k + 2.0) * t;
+            if a.abs().max(b.abs()).max(u.abs()).max(v.abs()) * (k + 2.0)
+                <= f64::EPSILON * g.abs().min(dg.abs())
+            {
+                break;
+            }
+        }
+        dg /= h;
+        at = end;
+    }
+    let p = 1.0 + x * x;
+    let scale = y * (p / p0).powf(s / 2.0);
+    Some((scale * g, scale * (dg + s * x / p * g)))
+}
+
 pub(crate) fn rswfo(
     m: i32,
     n: i32,
@@ -1501,7 +1576,9 @@ pub(crate) fn rswfo(
         if x > 1e-8 && rmn2l(m, n, c, x, kd, &df, r2f, r2d, &mut id) == Status::NoMemory {
             return Status::NoMemory;
         }
-        let small = |f: &mut f64, d: &mut f64| rmn2so(m, n, c, x, cv, kd, &df, f, d);
+        let mut roundoff = 0.0;
+        let mut small =
+            |f: &mut f64, d: &mut f64| rmn2so(m, n, c, x, cv, kd, &df, f, d, &mut roundoff);
         // Unlike in xsf, rmn2so replaces rmn2l only if it satisfies the Wronskian more closely
         // or only the residual of rmn2l is NaN, also if id > -1 (e.g. for a series truncated
         // where sphy overflows at small c): rmn2l can still be more accurate than rmn2so, which
@@ -1520,13 +1597,36 @@ pub(crate) fn rswfo(
         // their series and the estimated error of the expansion, unless R1 lacks its leading
         // term, or the expansion underflows or is not finite. If the check is NaN, the estimated
         // error of the expansion must be within that tolerance.
-        if x > 1.0 && r1 != Status::Other && status != Status::Other {
-            let eps = 1.0e-14;
-            let err = wronskian_residual(c * x * x + c, *r1f, *r1d, *r2f, *r2d);
-            if err > eps || err.is_nan() {
+        if r1 != Status::Other && status != Status::Other {
+            let eps = R2_SERIES_EPS;
+            let residual = |f, d| wronskian_residual(c * x * x + c, *r1f, *r1d, f, d);
+            let mut err = residual(*r2f, *r2d);
+            // The Legendre pair is normalized by the Wronskian, so the continuation must also be
+            // within one digit of series accuracy to replace it.
+            let mut bound = err;
+            let mut legendre = false;
+            if x > 1.0 && (err > eps || err.is_nan()) {
                 let [f, d, est] = rmn2_legendre(m, n, c, x, &df, *r1f, *r1d);
                 if (est <= eps || est < err) && f.is_finite() && d.is_finite() {
                     (*r2f, *r2d) = (f, d);
+                    (err, bound) = (est, est.min(R2_CONTINUE_TOL));
+                    legendre = true;
+                }
+            }
+            // Unlike in xsf, continue inward when the expansions lose a digit of series accuracy.
+            if err > eps && err.max(roundoff) > R2_CONTINUE_TOL {
+                if let Some((f, d)) = rmn2_continue(m, n, c, x, cv, &df) {
+                    // Retain each component that agrees within tolerance, then check the pair.
+                    let agrees = |a: f64, b: f64| (a - b).abs() < R2_CONTINUE_TOL * b.abs();
+                    let f = if agrees(*r2f, f) { *r2f } else { f };
+                    let d = if agrees(*r2d, d) { *r2d } else { d };
+                    // Keep the Legendre pair if the continuation, normalized by the Wronskian as
+                    // that pair is, agrees with it.
+                    let w = (c * x * x + c) * (*r1f * d - *r1d * f);
+                    let same = legendre && agrees(*r2f, f / w) && agrees(*r2d, d / w);
+                    if !same && residual(f, d) < bound {
+                        (*r2f, *r2d) = (f, d);
+                    }
                 }
             }
         }
