@@ -1440,6 +1440,56 @@ fn hyp2f1_pfaff_negative_retry(
         .filter(|p| p.cancellation < series.cancellation && p.is_accurate())
 }
 
+// Subtract the b = 0 binomial series term by term so the small correction to 1
+// survives multiplication by the Pfaff prefactor.
+#[cold]
+fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
+    let (a, b) = (a.min(b), a.max(b));
+    let w = z / (z - 1.0);
+    let r = w.norm();
+    // From k = 1 on, the binomial ratios are bounded by max(1, (-a-1)/2) * r.
+    // Keep these terms from growing before the tail check starts.
+    if !(r < 1.0 && (-a - 1.0) * r <= 2.0) {
+        return None;
+    }
+    let n = (-c).ceil();
+    let d = c + n;
+    // For j <= n-2, |c+j| >= 2-d, so |1 - b/(c+j)| <= 1 under this gate.
+    if !(d > 0.0 && -b <= 2.0 * (2.0 - d)) {
+        return None;
+    }
+    let gap = 1.0 - r;
+    // Budget an eighth of an epsilon at the first correction's scale for each tail bound.
+    // Their sum stays below a quarter of an epsilon, leaving room for roundoff.
+    let tol = (f64::EPSILON / 8.0) * (a * b / c).abs() * r;
+    if !tol.is_normal() {
+        return None;
+    }
+    let (mut term, mut delta, mut sum) = (C64::ONE, 0.0, C64::ZERO);
+    for k in 0..((n - 1.0) as u64).min(HYP2F1_MAXITER) {
+        let k = k as f64;
+        sum += term * delta;
+        term = term * ((a + k) / (k + 1.0)) * w;
+        delta += (1.0 + delta) * (-b / (c + k));
+        // delta_k = (c-b)_k/(c)_k - 1 has magnitude at most 2 for k < n.
+        // Each factor of the product has magnitude at most 1 by the gate above.
+        let mag = term.l1_norm();
+        if k >= 1.0 && a + k >= -(k + 1.0) && 2.0 * mag <= tol * gap {
+            // For -b <= 2:
+            // At n the last ratio is bounded by 2/(1-d). Beyond n the ratios
+            // are bounded by (d+j+2)/(d+j). Sum that quadratic bound geometrically.
+            // With m >= -b, (d+m)_j/(d)_j <= (m/d) * binom(j+m,m), whose
+            // generating function contributes gap^(-m-1). The crossing adds m/(1-d),
+            // giving m^2 = 4 in the quadratic case. The subtracted binomial adds 1.
+            let m = (-b).ceil();
+            let growth = 1.0 + m * m / (d * (1.0 - d) * gap.powf(m));
+            let late = mag * (r.powf(n - k - 1.0) * growth);
+            return (late <= tol * gap).then(|| C64::ONE + pfaff_power(a, z) * sum);
+        }
+    }
+    None
+}
+
 /// F(a, b; c; z) in the Maclaurin region: the Gauss series (DLMF 15.2.1), after the Euler
 /// transformation (DLMF 15.8.1) where it applies.
 fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64) -> C64 {
@@ -1451,6 +1501,13 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64) -> C64 {
     // The guard compares signed values, so both magnitudes can grow (a = 0.375, b = 0.25,
     // c = -0.6875 gives c - a = -1.0625, c - b = -0.9375).
     if c - a < a && c - b < b {
+        // Unlike in xsf, try a Pfaff series with a bounded tail before enlarging two small
+        // negative upper parameters.
+        if c < 0.0 && a < 0.0 && b < 0.0 {
+            if let Some(value) = hyp2f1_pfaff_small_negative(a, b, c, z) {
+                return value;
+            }
+        }
         let prefactor = (1.0 - z).powf(c - a - b);
         // Unlike in xsf, track cancellation and try a certified recurrence down in c, then
         // `hyp2f1_negative_c`.

@@ -98,6 +98,17 @@ fn test_hyp2f1_c64_linear_subnormal_denominator() {
 }
 
 #[test]
+fn test_hyp2f1_c64_small_negative_upper_parameters() {
+    // Arb at the exact binary64 inputs.
+    let actual = xsf::hyp2f1(-0.9, -0.9, -159.5, c64(0.3, -0.5));
+    np_assert_allclose!(
+        [actual.re, actual.im],
+        [0.998_476_463_477_104_6, 0.002_539_136_897_072_809],
+        rtol = 4e-15
+    );
+}
+
+#[test]
 fn test_hyp2f1_c64_pfaff_accuracy() {
     // Arb at the exact binary64 inputs.
     for sign in [-1.0, 1.0] {
