@@ -125,4 +125,12 @@ fn test_log_wright_bessel_ax_overflow() {
     let actual = abx.map(|(a, b, x)| xsf::log_wright_bessel(a, b, x));
     let expected = [8.772_053_214_638_599e102, 2.780_995_443_939_785e52];
     xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-13);
+
+    let (a, b, x) = (1.5, 0.3, 1.5e308);
+    let actual = [xsf::log_wright_bessel(a, b, x)];
+    let expected = [3.653_606_379_054_813_5e123];
+    // The rounded exponent 1/(1+a) gives Z a relative error of about log(a*x) * eps.
+    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-12);
+    assert_eq!(xsf::wright_bessel(a, b, x), f64::INFINITY);
+    assert_eq!(xsf::wright_bessel(4.9, 1.0, f64::MAX), f64::INFINITY);
 }
