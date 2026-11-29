@@ -344,13 +344,13 @@ fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cance
     }
 }
 
-fn hyp2f1_transform1_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> C64 {
+fn hyp2f1_transform1_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> (C64, C64) {
     /* 1 -z transformation of standard series.*/
     let factor1 = c64(four_gammas(c, c - a - b, c - a, c - b), 0.0);
     let factor2 = (1.0 - z).powf(c - a - b) * four_gammas(c, a + b - c, a, b);
     let mut generator1 = hypergeometric_series_generator(a, b, a + b - c + 1.0, 1.0 - z);
     let mut generator2 = hypergeometric_series_generator(c - a, c - b, c - a - b + 1.0, 1.0 - z);
-    move || factor1 * generator1() + factor2 * generator2()
+    move || (factor1 * generator1(), factor2 * generator2())
 }
 
 fn hyp2f1_transform1_limit_series_generator(a: f64, b: f64, m: f64, z: C64) -> impl FnMut() -> C64 {
@@ -1814,6 +1814,7 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64) -> C64 {
     }
     let balance = c - a - b;
     let offset = (balance - balance.round()).abs();
+    let near_integer = offset.powi(3) < f64::EPSILON;
     let w = 1.0 - z;
     // (with the loss of the unpaired 1 - z series to their cancelling poles)
     let (mut estimate, poles) = if offset < HYP2F1_EPS {
@@ -1827,7 +1828,9 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64) -> C64 {
         (hyp2f1_transform1_limiting_case(a, b, c, z, false), 0.0)
     } else {
         // Unlike in xsf, pair the two series for a balance near zero.
-        let unpaired = || series_eval_cancellation(hyp2f1_transform1_generator(a, b, c, z));
+        // Unlike in xsf, count both terms before their poles cancel near an integer balance.
+        let unpaired =
+            || series_eval_pairs(hyp2f1_transform1_generator(a, b, c, z), near_integer, 0);
         hyp2f1_transform1_near_balance(a, b, c, w)
             .map_or_else(|| (unpaired(), 1.0 / balance.abs()), |paired| (paired, 0.0))
     };
@@ -1836,6 +1839,13 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64) -> C64 {
     // terms are huge, but the first Maclaurin terms decay fast for large c > 0 (DLMF 15.12.2),
     // e.g. for hyp2f1(4.5, 2.5, 57, 0.64+0.65i).
     if c > 0.0 && estimate.is_lossy() {
+        // Unlike in xsf, sum the Maclaurin series with the smaller upper parameter first when
+        // both are positive and the balance is near a negative integer.
+        let (a, b) = if near_integer && balance.round() < 0.0 && 0.0 < b && b < a {
+            (b, a)
+        } else {
+            (a, b)
+        };
         let series_generator = hypergeometric_series_generator(a, b, c, z);
         let maclaurin = series_eval_cancellation(series_generator);
         if maclaurin.cancellation < estimate.cancellation {
@@ -1848,7 +1858,7 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64) -> C64 {
     // relative eps / offset, for an error near eps / offset^2, where the limit is off by its
     // sensitivity to the balance: the two meet at an offset near cbrt(eps).
     // (not for a balance beyond the term limit, which the limit sums as many terms for)
-    let near = offset >= HYP2F1_EPS && offset.powi(3) < f64::EPSILON;
+    let near = offset >= HYP2F1_EPS && near_integer;
     if near && balance.abs() <= HYP2F1_MAXITER as f64 {
         result = hyp2f1_transform1_near_limit(a, b, c, z, offset, result);
     }

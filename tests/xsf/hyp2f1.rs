@@ -4982,3 +4982,53 @@ fn test_hyp2f1_c64_maclaurin_tail_below_head_rounding() {
     np_assert_allclose!([actual.re], [expected.re], rtol = 2e-16, atol = 0.0);
     np_assert_allclose!([actual.im], [expected.im], rtol = 2e-13, atol = 0.0);
 }
+
+#[test]
+#[expect(
+    clippy::excessive_precision,
+    reason = "keep 17 digits of the Arb references"
+)]
+fn test_hyp2f1_c64_near_integer_balance_large_upper_parameter() {
+    // Arb at the exact binary64 inputs. Swapping a and b changes whether c - a - b rounds to -1.
+    for (a, b, c, z, expected) in [
+        (
+            87.0,
+            14.128_213_467_658_496,
+            100.128_213_467_658_5,
+            c64(0.900_000_000_000_522_8, -1.102_182_119_233_258_1e-16),
+            c64(15_177_735_042.591_150, -0.000_129_792_268_759_835_37),
+        ),
+        (
+            98.892_847_372_234_46,
+            11.083_148_115_601_771,
+            108.975_995_487_836_23,
+            c64(0.908_519_192_611_298_7, 0.0),
+            c64(812_270_098.874_600_64, 0.0),
+        ),
+        (
+            106.084_570_371_679_9,
+            15.460_410_628_027_416,
+            120.544_980_999_707_32,
+            c64(0.920_908_283_034_062_1, 5.757e-8),
+            c64(1_735_826_476_396.611_8, 10_326_804.787_820_954),
+        ),
+    ] {
+        let actual = xsf::hyp2f1(a, b, c, z);
+        assert_eq!(actual, xsf::hyp2f1(b, a, c, z));
+        np_assert_allclose!(
+            [actual.re, actual.im],
+            [expected.re, expected.im],
+            rtol = 1e-13,
+            atol = 0.0
+        );
+    }
+}
+
+#[test]
+fn test_hyp2f1_c64_near_integer_balance_mixed_sign_maclaurin() {
+    // Arb at the binary64 inputs. Swapping the mixed-sign upper parameters before
+    // summing the Maclaurin series raises the relative error to 1.2e-14.
+    let actual = xsf::hyp2f1(10.63, -4.1, 3.53, c64(0.901, 0.00013));
+    let expected = c64(0.360_029_764_022_936_8, 0.000_583_110_770_898_608_3);
+    assert!((actual - expected).norm() <= 6e-15 * expected.norm(), "{actual}");
+}
