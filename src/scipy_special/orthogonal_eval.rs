@@ -1358,7 +1358,13 @@ pub trait LaguerreArg<N>: sealed::OrthoPolyArg {
 /// `beta = +-1`.
 fn jacobi_binom(n: f64, alpha: f64) -> f64 {
     if alpha < 0.0 && EXACT_N_MINUS_1.contains(&n) {
-        xsf_binom(n + alpha, n - 1.0) * (alpha + 1.0) / n
+        // Unlike in xsf, for integer n and noninteger alpha < -1, keep small k + alpha factors
+        // in the product for binom(n + alpha, n).
+        if alpha < -1.0 && n.fract() == 0.0 && !is_nonpos_int(alpha) {
+            jacobi_endpoint_binom(n, alpha)
+        } else {
+            xsf_binom(n + alpha, n - 1.0) * (alpha + 1.0) / n
+        }
     } else {
         binom_alpha(n, alpha)
     }
