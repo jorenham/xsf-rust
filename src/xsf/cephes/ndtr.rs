@@ -10,7 +10,7 @@ use core::f64::consts::FRAC_1_SQRT_2;
 
 use crate::utils::{SQRT_FRAC_2_PI, mul_exp, pow2};
 use crate::xsf::cephes::consts::MINLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble, two_prod, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod, two_sum};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::faddeeva::erfcx;
 
@@ -236,14 +236,14 @@ const DEGREE: usize = 24;
 struct Center {
     x: f64,
     // High and low parts of the CDF at the center, and of its density (the linear coefficient).
-    cdf: DoubleDouble,
-    density: DoubleDouble,
+    cdf: Dd,
+    density: Dd,
     // coef[n] multiplies h^n in F(x + h).
     coef: [f64; DEGREE + 1],
 }
 
 impl Center {
-    const fn new(x: f64, cdf: DoubleDouble, density: DoubleDouble) -> Self {
+    const fn new(x: f64, cdf: Dd, density: Dd) -> Self {
         let mut coef = [0.0; DEGREE + 1];
         coef[0] = cdf.hi;
         coef[1] = density.hi;
@@ -264,19 +264,19 @@ impl Center {
 
 const LEFT: Center = Center::new(
     -1.0,
-    DoubleDouble {
+    Dd {
         hi: 0.158_655_253_931_457_05,
         lo: 4.946_855_290_178_633_5e-18,
     },
-    DoubleDouble {
+    Dd {
         hi: 0.241_970_724_519_143_34,
         lo: 1.222_588_322_066_023_4e-17,
     },
 );
 const MIDDLE: Center = Center::new(
     0.0,
-    DoubleDouble::new(0.5),
-    DoubleDouble {
+    Dd::new(0.5),
+    Dd {
         hi: 0.5 * SQRT_FRAC_2_PI,
         lo: -2.492_327_202_277_73e-17,
     },
@@ -285,7 +285,7 @@ const MIDDLE: Center = Center::new(
 const RIGHT: Center = {
     let hi = 1.0 - LEFT.cdf.hi;
     let lo = ((1.0 - hi) - LEFT.cdf.hi) - LEFT.cdf.lo;
-    Center::new(1.0, DoubleDouble { hi, lo }, LEFT.density)
+    Center::new(1.0, Dd { hi, lo }, LEFT.density)
 };
 
 fn ndtr_central(a: f64) -> f64 {
