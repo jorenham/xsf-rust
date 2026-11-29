@@ -8,7 +8,7 @@ use num_complex::Complex64;
 use crate::utils::{SQRT_FRAC_2_PI, SQRT_TAU_DOWN, mul_exp, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, two_prod};
-use crate::xsf::phase::{self, Quadrant};
+use crate::xsf::phase::{self, Quadrant, ReducedPhase};
 
 pub trait ErfArg: crate::sealed::Sealed {
     fn erf(self) -> Self;
@@ -220,14 +220,11 @@ fn gaussian_tail_zeros(z: C64, k: f64, result: C64) -> C64 {
         let (rotation, error) = if phase.abs() > pow2(53) {
             // Unlike in xsf, reduce the original product even when it overflows.
             // The reducer doubles its product; x/2 is exact in this wide-phase region.
-            let (quadrant, r) = phase::reduce_product_phase((-0.5 * k) * x, y);
-            let (sin, cos) = r.sin_cos();
-            let (re, im) = quadrant.rotate(sin, cos);
+            let (re, im) = phase::reduce_product_phase((-0.5 * k) * x, y).cos_sin();
             (c64(re, im), 0.0)
         } else {
             let lo = (-x).mul_add(y, -hi);
-            let (quadrant, r) = recentered_phase(phase, k * lo);
-            let Some(rotation) = phase_rotation(quadrant, r) else {
+            let Some(rotation) = phase_rotation(recentered_phase(phase, k * lo)) else {
                 return result;
             };
             rotation
@@ -251,7 +248,7 @@ fn gaussian_tail_zeros(z: C64, k: f64, result: C64) -> C64 {
 #[cold]
 fn erfc_overrange_diagonal(z: C64, k: f64, result: C64) -> C64 {
     let x = z.re.abs();
-    let (quadrant, r) = phase::reduce_diagonal_phase(x, k);
+    let ReducedPhase { quadrant, angle: r } = phase::reduce_diagonal_phase(x, k);
     let (sin, cos) = r.sin_cos();
     let (re, im) = quadrant.rotate(sin.abs().copysign(r), cos.abs());
     // On |r| <= pi/4, Taylor bounds give 7|r|/8 <= |sin r| <= |r|
@@ -320,7 +317,7 @@ fn erfc_overflow(z: C64, k: f64) -> Option<C64> {
         }
         exponent
     };
-    let (quadrant, r) = if phase.abs() > pow2(53) {
+    let ReducedPhase { quadrant, angle: r } = if phase.abs() > pow2(53) {
         phase::reduce_product_phase((-0.5 * k) * x, y)
     } else {
         // Keep the rounded quadrant within the exact-integer range of f64.
@@ -355,7 +352,7 @@ fn erfc_overflow(z: C64, k: f64) -> Option<C64> {
     }
 }
 
-fn phase_rotation(quadrant: Quadrant, r: f64) -> Option<(C64, f64)> {
+fn phase_rotation(ReducedPhase { quadrant, angle: r }: ReducedPhase) -> Option<(C64, f64)> {
     if r.abs() > 1.0 {
         return None;
     }
@@ -366,15 +363,15 @@ fn phase_rotation(quadrant: Quadrant, r: f64) -> Option<(C64, f64)> {
     Some((c64(re, im), r2 * r2 / 20.0))
 }
 
-fn recentered_phase(phase: f64, lo: f64) -> (Quadrant, f64) {
+fn recentered_phase(phase: f64, lo: f64) -> ReducedPhase {
     let quadrant = (phase * FRAC_2_PI).round();
     let r = (-quadrant).mul_add(FRAC_PI_2_DD.hi, phase) + (-quadrant).mul_add(FRAC_PI_2_DD.lo, lo);
     // Unlike in xsf, recenter if the rounded product picked a neighboring quadrant.
     if r.abs() > 1.0 {
         let step = 1.0_f64.copysign(r);
-        (Quadrant::from_index((quadrant + step) as i64 as u64), r - step * FRAC_PI_2_DD.hi)
+        ReducedPhase::new((quadrant + step) as i64 as u64, r - step * FRAC_PI_2_DD.hi)
     } else {
-        (Quadrant::from_index(quadrant as i64 as u64), r)
+        ReducedPhase::new(quadrant as i64 as u64, r)
     }
 }
 

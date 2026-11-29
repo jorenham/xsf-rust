@@ -11,7 +11,7 @@ use crate::utils::{FRAC_1_SQRT_PI, SQRT_3, pow2};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{DoubleDouble, two_prod};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
-use crate::xsf::phase;
+use crate::xsf::phase::{self, ReducedPhase};
 use core::f64::consts::FRAC_PI_4;
 
 const C1: f64 = 0.35502805388781723926;
@@ -340,8 +340,8 @@ fn airy_negative_asymptotic(t: f64, f: f64, g: f64, z: f64) -> [f64; 4] {
 }
 
 #[cold]
-pub(in crate::xsf) fn airy_wide_negative(a: f64) -> Option<([f64; 4], (phase::Quadrant, f64))> {
-    let [(quadrant, angle), scale_phase] = phase::reduce_airy_phase(a)?;
+pub(in crate::xsf) fn airy_wide_negative(a: f64) -> Option<([f64; 4], ReducedPhase)> {
+    let [ReducedPhase { quadrant, angle }, scale_phase] = phase::reduce_airy_phase(a)?;
     let t = a.sqrt();
     // Unlike in xsf, compute the reciprocal without forming an overflowing zeta.
     let z = (1.5 / a) / t;
