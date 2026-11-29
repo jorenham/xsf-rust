@@ -1467,6 +1467,7 @@ fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
         return None;
     }
     let (mut term, mut delta, mut sum) = (C64::ONE, 0.0, C64::ZERO);
+    let mut next_late_check = 1.0;
     for k in 0..end {
         let k = k as f64;
         sum += term * delta;
@@ -1476,10 +1477,10 @@ fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
         // delta_(k+1) = (c-b)_(k+1)/(c)_(k+1) - 1 has magnitude at most 2 for k+1 < n.
         // Each factor of the product has magnitude at most 1 by the gate above.
         let mag = term.l1_norm();
-        if k >= 1.0 && 2.0 * mag <= tol {
-            // The bound from the current ratio applies to all remaining terms: while a+k < 0,
-            // a+k is nondecreasing (also in binary64) and k+1 grows, and after that
-            // |a+k|/(k+1) is at most 1.
+        if k >= next_late_check && 2.0 * mag <= tol {
+            // The bound from the current ratio applies to all remaining binomial ratios:
+            // while a+k < 0, a+k is nondecreasing (also in binary64) and k+1 grows,
+            // and after that |a+k|/(k+1) is at most 1.
             let q = ratio.abs().max(1.0) * r;
             let gap = 1.0 - q;
             if 2.0 * mag > tol * gap || q >= 1.0 {
@@ -1502,6 +1503,9 @@ fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
             if late_is_small {
                 return Some(C64::ONE + pfaff_power(a, z) * sum);
             }
+            // Double the retry index after a failed late-tail check, so that a failing path
+            // evaluates O(log n) powers.
+            next_late_check = 2.0 * k;
         }
     }
     None
