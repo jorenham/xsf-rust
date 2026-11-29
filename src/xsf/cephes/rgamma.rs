@@ -3,6 +3,7 @@
 //! Cephes Math Library Release 2.0:  April, 1987,
 //! Copyright 1985, 1987 by Stephen L. Moshier.
 
+use crate::utils::is_neg_int;
 use crate::xsf::cephes::chbevl::chbevl;
 use crate::xsf::cephes::gamma;
 
@@ -60,7 +61,7 @@ pub(crate) fn rgamma(x: f64) -> f64 {
         return x;
     }
 
-    if x < 0.0 && x == x.floor() {
+    if is_neg_int(x) {
         // Gamma poles.
         return 0.0;
     }

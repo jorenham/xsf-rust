@@ -50,7 +50,9 @@ use core::f64::consts::{FRAC_1_PI, PI, TAU};
 use num_complex::Complex64;
 
 use crate::ext::{HYP2F1_RECUR_TOL, Scaled, fold_exp, hyp2f1_poly_dd, ln_dd, mul_gamma_ratio};
-use crate::utils::{is_nonpos_int, neg_one_pow, next_down_nonneg, next_up_nonneg, pow2};
+use crate::utils::{
+    is_neg_int, is_nonpos_int, neg_one_pow, next_down_nonneg, next_up_nonneg, pow2,
+};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, hyp2f1_at_1, ln_max_growth, max_term_index};
@@ -1975,11 +1977,6 @@ fn hyp2f1_continuation(
             c64(f.re, result.im)
         }
     })
-}
-
-/// Whether `t` is a negative integer or negative infinity.
-fn is_neg_int(t: f64) -> bool {
-    t < 0.0 && t == t.trunc()
 }
 
 /// Whether `hyp2f1_c64` at a real z = x > 1 can take the Euler polynomial for a negative integer

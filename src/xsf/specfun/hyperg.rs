@@ -13,7 +13,8 @@ use super::{SPECFUN_INF, cgama, gamma2, psi_spec};
 use crate::ext::{Scaled, add_exp, gamma_quot, ln_dd, ln_gamma, mul_gamma_ratio};
 use crate::numpy::sinc;
 use crate::utils::{
-    EGAMMA, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, is_nonpos_int, mul_exp, neg_if_odd, pow2,
+    EGAMMA, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, is_neg_int, is_nonpos_int, mul_exp,
+    neg_if_odd, pow2,
 };
 use crate::xsf::bessel::cyl_bessel_j_f64;
 use crate::xsf::c64::{C64, c64};
@@ -1551,7 +1552,7 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
     }
     // Unlike in xsf (scipy/xsf#365), the polynomial M(-n, b, x) from `chgm_poly` if finite, up to
     // n = 10^6 (the cost bound of `hyp1f1_neg_a`)
-    let poly = a < 0.0 && a == a.trunc() && a >= -MAX_SERIES_ITERATIONS && b > 0.0 && -a * x > b;
+    let poly = is_neg_int(a) && a >= -MAX_SERIES_ITERATIONS && b > 0.0 && -a * x > b;
     if poly {
         let ordinary = x0 > GRADUAL_EXP_X0;
         // Unlike in xsf, keep the exponential separate for an exactly terminating Kummer

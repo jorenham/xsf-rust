@@ -1,10 +1,10 @@
 use super::power::{ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt};
 use super::{
     Estimate, HYP2F1_MAX_FIXED_TERMS, hyp2f1_euler_cut_lip, hyp2f1_ferrers,
-    hypergeometric_series_generator, is_neg_int,
+    hypergeometric_series_generator,
 };
 use crate::ext::{Scaled, fold_exp, hyp2f1_poly_dd};
-use crate::utils::{DENORM_MIN, MIN_SUBNORMAL_EXP, pow2};
+use crate::utils::{DENORM_MIN, MIN_SUBNORMAL_EXP, is_neg_int, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
@@ -255,6 +255,7 @@ fn estimated_sum(a: f64, b: f64, c: f64, n: u64, z: C64, relative: f64) -> Estim
 pub(super) fn euler(a: f64, b: f64, c: f64, z: C64) -> C64 {
     let (upper, other) = if is_neg_int(c - b) { (b, a) } else { (a, b) };
     let max_degree = (c - upper).abs();
+
     if a == 0.5
         && b == 0.5
         && c.fract() == -0.5
@@ -266,6 +267,7 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64) -> C64 {
             return value;
         }
     }
+
     if max_degree <= u64::MAX as f64 {
         // Unlike in xsf, retain the exact cut phase for certified tiny ordinates.
         // The power term alone limits |Im z| to about eps^2 (Re z - 1).
@@ -277,6 +279,7 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64) -> C64 {
                 return value;
             }
         }
+
         let w = 1.0 - z;
         let regular = w.is_finite() && w != C64::ZERO;
         // Unlike in xsf, retain the phase of exactly integral Euler powers across the cut.
@@ -285,12 +288,14 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64) -> C64 {
             .then(|| cpow_integral(w, Dd::new(-max_degree) - other))
             .filter(|power| power.is_finite())
             .unwrap_or_else(|| w.powf(c - a - b));
+
         // Unlike in xsf, sum the polynomial like a directly terminating one.
         let estimate = terminating(c - a, c - b, c, z);
         // Unlike in xsf, keep a small other parameter that c - other loses.
         let estimate = complement(other, c, max_degree as u64, z, estimate);
         let polynomial = estimate.value;
         let value = prefactor * polynomial;
+
         // Unlike in xsf, carry the scale of a prefactor or product that under- or overflows.
         let peak = prefactor.linf_norm();
         let in_range = peak.is_normal();
@@ -302,11 +307,13 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64) -> C64 {
         } else {
             !(value.is_finite() && in_range) && polynomial.is_finite() && polynomial != C64::ZERO
         };
+
         if regular && scale {
             // (with the exponent as the sum of two words, which keeps an integral one exact)
             let Dd { hi, lo } = Dd::new(c) - a - b;
             let power = one_minus_z_pow_sqrt(z, hi) * one_minus_z_pow_sqrt(z, lo);
             let scaled = (power * polynomial).to_c64();
+
             // Keep a finite component of a product with the prefactor in range, and an
             // infinite one where the scaled power loses a component far below the other.
             let pick = |scaled: f64, value: f64| {
@@ -318,6 +325,7 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64) -> C64 {
             };
             return c64(pick(scaled.re, value.re), pick(scaled.im, value.im));
         }
+
         value
     } else {
         C64::NAN
