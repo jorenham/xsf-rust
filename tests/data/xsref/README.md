@@ -6,7 +6,8 @@ tables in `src/xsref/tables/scipy_special_tests` of
 [`9890a90`](https://github.com/scipy/xsref/tree/9890a90db2fb85a50f62d84b02e611526c06e1e7)
 (BSD-3-Clause, see [`LICENSE`](LICENSE)). Only the tables that a test uses are included.
 
-They were generated with [`tools/tables/convert.py`](../../../tools/tables/convert.py):
+They were converted with [`tools/tables/convert.py`](../../../tools/tables/convert.py).
+The checked-in files also need `tools/tables/generate.py` (see [Generated tables](#generated-tables)):
 
 ```sh
 git clone https://github.com/scipy/xsref /tmp/xsref
