@@ -486,12 +486,7 @@ fn test_hyp2f1_c64_inverse_integer_c_minus_a() {
     // Arb at the exact binary64 inputs.
     let actual = xsf::hyp2f1(1.0, 1.0, 10.0, c64(10.0, -1.0));
     let expected = c64(0.630_028_722_980_97, -1.115_775_674_015_055_5);
-    np_assert_allclose!(
-        [actual.re, actual.im],
-        [expected.re, expected.im],
-        rtol = 6e-16,
-        atol = 0.0
-    );
+    np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 6e-16);
 }
 
 #[test]
