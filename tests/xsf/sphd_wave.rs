@@ -352,9 +352,16 @@ fn test_oblate_radial2_small_c() {
 /// https://github.com/jorenham/xsf-rust/issues/2411
 #[test]
 fn test_oblate_radial2_small_c_x_gt_1() {
-    // from the 50-digit reference of tools/accuracy
+    // 50-digit mpmath references at the binary64 inputs.
     let cases = [
         (13, 20, 3.38e-10, 1.989, [-2.525_880_908_660_243_6e215, 2.284_672_817_110_203e216]),
+        (
+            21,
+            25,
+            3.141_108_843_687_833_6e-10,
+            4.143_798_072_551_242,
+            [-3.349_066_787_148_906e262, 2.005_317_396_225_132_4e263],
+        ),
         (
             13,
             20,

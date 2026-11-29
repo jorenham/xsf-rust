@@ -1518,13 +1518,14 @@ pub(crate) fn rswfo(
         // converge slowly or stop where sphy overflows, the expansion in Legendre functions
         // replaces their result if it fails the Wronskian check by more than the tolerance of
         // their series and the estimated error of the expansion, unless R1 lacks its leading
-        // term, or the expansion underflows or is not finite.
+        // term, or the expansion underflows or is not finite. If the check is NaN, the estimated
+        // error of the expansion must be within that tolerance.
         if x > 1.0 && r1 != Status::Other && status != Status::Other {
             let eps = 1.0e-14;
             let err = wronskian_residual(c * x * x + c, *r1f, *r1d, *r2f, *r2d);
-            if err > eps {
+            if err > eps || err.is_nan() {
                 let [f, d, est] = rmn2_legendre(m, n, c, x, &df, *r1f, *r1d);
-                if est < err && f.is_finite() && d.is_finite() {
+                if (est <= eps || est < err) && f.is_finite() && d.is_finite() {
                     (*r2f, *r2d) = (f, d);
                 }
             }
