@@ -1358,7 +1358,8 @@ fn r2_by_wronskian(
     if r1 == Status::NoMemory || small(&mut f, &mut d) == Status::NoMemory {
         return Status::NoMemory;
     }
-    let err = |f: f64, d: f64| wronskian_residual(c, x, kd, *r1f, *r1d, f, d);
+    let w = c * (x * x - f64::from(kd));
+    let err = |f: f64, d: f64| wronskian_residual(w, *r1f, *r1d, f, d);
     let (err_large, err_small) = (err(*r2f, *r2d), err(f, d));
     if err_small < err_large || err_large.is_nan() && !err_small.is_nan() {
         (*r2f, *r2d) = (f, d);
@@ -1366,14 +1367,16 @@ fn r2_by_wronskian(
     r1
 }
 
-/// The residual `|c (x^2 - kd) (R1 R2' - R1' R2) - 1|` of the Wronskian (DLMF 30.11.7)
-fn wronskian_residual(c: f64, x: f64, kd: i32, r1f: f64, r1d: f64, r2f: f64, r2d: f64) -> f64 {
-    ((r1f * r2d - r1d * r2f) * (c * (x * x - f64::from(kd))) - 1.0).abs()
+/// The residual `|w (R1 R2' - R1' R2) - 1|` of the Wronskian `1 / w`, with `w = c (x^2 - kd)`
+/// (DLMF 30.11.7)
+fn wronskian_residual(w: f64, r1f: f64, r1d: f64, r2f: f64, r2d: f64) -> f64 {
+    ((r1f * r2d - r1d * r2f) * w - 1.0).abs()
 }
 
 /// The oblate R2 and R2' from the expansion `sum_k d_k Q_(m+2k+ip)^m(i x)` in Legendre functions
 /// of the second kind (su0 in rmn2sp for the prolate ones), normalized by the Wronskian with
-/// `(r1f, r1d)`; and an estimate of the relative error from the terms it omits.
+/// `(r1f, r1d)`; and an estimate of the relative error from the terms it omits, infinite if the
+/// sums underflow.
 fn rmn2_legendre(m: i32, n: i32, c: f64, x: f64, df: &[f64], r1f: f64, r1d: f64) -> [f64; 3] {
     let ip = (n - m) % 2;
     let nm1 = (n - m) / 2;
@@ -1393,12 +1396,18 @@ fn rmn2_legendre(m: i32, n: i32, c: f64, x: f64, df: &[f64], r1f: f64, r1d: f64)
     }
     // d/dx Q(i x) = i Q'(i x)
     let ratio = C64::I * sd / s;
-    let r2 = 1.0 / (c * (x * x + 1.0) * (r1f * ratio - r1d));
+    // c x^2 + c, since x^2 alone can overflow
+    let r2 = 1.0 / ((c * x * x + c) * (r1f * ratio - r1d));
     // the omitted terms start at about (c x)^2 times the first nonzero one
     let first = (0..nm)
         .map(|k| (df[k as usize] * q(k)).norm())
         .find(|&t| t > 0.0);
-    let est = (c * x).powi(2) * first.unwrap_or(0.0) / s.norm();
+    // the sums lose their digits where the Legendre functions underflow
+    let est = if s.norm().is_normal() && sd.norm().is_normal() {
+        (c * x).powi(2) * first.unwrap_or(0.0) / s.norm()
+    } else {
+        f64::INFINITY
+    };
     [r2.re, (ratio * r2).re, est]
 }
 
@@ -1493,10 +1502,10 @@ pub(crate) fn rswfo(
         // converge slowly or stop where sphy overflows, the expansion in Legendre functions
         // replaces their result if it fails the Wronskian check by more than the tolerance of
         // their series and the estimated error of the expansion, unless R1 lacks its leading
-        // term or the expansion is not finite.
+        // term, or the expansion underflows or is not finite.
         if x > 1.0 && r1 != Status::Other && status != Status::Other {
             let eps = 1.0e-14;
-            let err = wronskian_residual(c, x, kd, *r1f, *r1d, *r2f, *r2d);
+            let err = wronskian_residual(c * x * x + c, *r1f, *r1d, *r2f, *r2d);
             if err > eps {
                 let [f, d, est] = rmn2_legendre(m, n, c, x, &df, *r1f, *r1d);
                 if est < err && f.is_finite() && d.is_finite() {
