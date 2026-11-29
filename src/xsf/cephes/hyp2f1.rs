@@ -1400,8 +1400,6 @@ fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(
 
 /// `hyp2f1` for the `call`, bypassing its special cases at x = 1 (but not the Gauss sum there)
 fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
-    let (mut r, mut y);
-    let mut neg_int_ca_or_cb = false;
     let Call { outer, .. } = call;
 
     let ax = x.abs();
@@ -1414,7 +1412,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     }
 
     let d = euler_excess(a, b, c, x);
-    let mut id = d.round();
+    let id = d.round(); /* nearest integer to d */
     if let Some(y) = special_value(a, b, c, x, call) {
         return y;
     }
@@ -1494,7 +1492,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     // transformation (DLMF 15.8.1) loses `a` or `b` and returns about 1, as its power factor
     // cancels `F(c, c - b; c; x) = (1 - x)^(b - c)` (DLMF 15.4.6). Only if c > 0, as for c < 0
     // the other paths can be less accurate (in the recurrence in `a`).
-    let lost = c > 0.0 && (c - a == c || c - b == c);
+    let lost = loses_upper(a, b, c);
     if d <= -1.0 && !((d - id).abs() > HYP2F1_EPS && s < 0.0) && !(neg_int_a || neg_int_b || lost) {
         return hyp2f1_euler(a, b, c, x, d, call, saved);
     }
@@ -1503,19 +1501,19 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         if near(b, c) {
             /* b = c */
             // Unlike in xsf, skip the polynomial when b rounds to zero
-            if neg_int_b && ib < 0.0 {
-                y = hyp2f1_neg_c_equal_bc(a, b, x);
+            // goto hypdon
+            return if neg_int_b && ib < 0.0 {
+                hyp2f1_neg_c_equal_bc(a, b, x)
             } else {
                 // Unlike in xsf, without rounding 1 - x first
-                y = pow_1mx(x, -a); /* s to the -a power */
-            }
-            return y; // goto hypdon
+                pow_1mx(x, -a) /* s to the -a power */
+            };
         }
         if near(a, c) {
             /* a = c */
             // Unlike in xsf, without rounding 1 - x first
-            y = pow_1mx(x, -b); /* s to the -b power */
-            return y; // goto hypdon
+            // goto hypdon
+            return pow_1mx(x, -b); /* s to the -b power */
         }
     }
 
@@ -1568,112 +1566,112 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         return if inf { f64::INFINITY } else { f64::NAN };
     }
 
-    let p = c - a;
-    let ia = p.round(); /* nearest integer to c-a */
-    if (ia <= 0.0) && near(p, ia) {
-        /* negative int c - a */
-        neg_int_ca_or_cb = true;
-    }
-
-    r = c - b;
-    let ib = r.round(); /* nearest integer to c-b */
-    if (ib <= 0.0) && near(r, ib) {
-        /* negative int c - b */
-        neg_int_ca_or_cb = true;
-    }
-
-    id = d.round(); /* nearest integer to d */
+    let euler_poly = [c - a, c - b].into_iter().any(|t| {
+        let i = t.round(); /* nearest integer to c-a or c-b */
+        i <= 0.0 && near(t, i)
+    });
 
     /* Thanks to Christian Burger <BURGER@DMRHRZ11.HRZ.Uni-Marburg.DE>
      * for reporting a bug here.  */
-    if (ax - 1.0).abs() < HYP2F1_EPS {
-        /* |x| == 1.0   */
-        // Unlike in xsf, only at x = 1 itself: up to `HYP2F1_EPS` below it, 2F1 is finite
-        // for d <= 0, and differs from its value at 1 by about `(1 - x)^min(d, 1)` (times
-        // `ln(1 - x)` if d = 1) for d > 0, while the transformations of `hyt2f1` converge.
-        if x == 1.0 {
-            if neg_int_ca_or_cb {
-                return if d >= 0.0 {
-                    hypf(a, b, c, x, d, saved)
-                } else {
-                    f64::INFINITY // goto hypdiv
-                };
-            }
-            if d <= 0.0 {
-                return f64::INFINITY; // goto hypdiv
-            }
-            y = gamma(c) * gamma(d) * (rgamma(p) * rgamma(r));
-            // Unlike in xsf, if a factor over- or underflows (e.g. `Gamma(c)` for
-            // c > 171.6, where xsf gives NaN)
-            if !y.is_normal() && d.is_finite() {
-                let c_dd = Dd::new(c);
-                y = hyp2f1_series_at_1(a, b, c)
-                    .or_else(|| {
-                        hyp2f1_gauss_dd(c, c_dd - a - b, [(c_dd - a, None), (c_dd - b, None)])
-                    })
-                    .unwrap_or(y);
-            }
-            return y; // goto hypdon
-        }
-        if x < 0.0 && d <= -1.0 {
-            return f64::INFINITY; // goto hypdiv
-        }
+    // Unlike in xsf, only at x = 1 itself: up to `HYP2F1_EPS` below it, 2F1 is finite
+    // for d <= 0, and differs from its value at 1 by about `(1 - x)^min(d, 1)` (times
+    // `ln(1 - x)` if d = 1) for d > 0, while the transformations of `hyt2f1` converge.
+    if x == 1.0 {
+        return if !euler_poly {
+            hyp2f1_gauss(a, b, c) // goto hypdon
+        } else if d >= 0.0 {
+            hypf(a, b, c, x, d, saved)
+        } else {
+            f64::INFINITY // goto hypdiv
+        };
     }
 
-    /* Conditionally make d > 0 by recurrence on c
-     * AMS55 #15.2.27
-     */
     if d < 0.0 {
-        /* Try the power series first */
-        let (err, err_full);
-        (y, err, err_full) = hyt2f1(a, b, c, x);
-        // Unlike in xsf, a negative integer c - a or c - b uses the polynomial
-        // transformation (as for d >= 0) if its error estimate is smaller than that of `y`
-        // including the recurrence in `a`, and it shows `y` to be less accurate: `err`
-        // misses that error, and the recurrence in `c` below can lose all digits (e.g.
-        // across c = 0).
-        if neg_int_ca_or_cb && !(err_full < HYP2F1_ETHRESH) {
-            let (f, _, f_full) = hys2f1(c - a, c - b, c, x);
-            let z = s.powf(d) * f;
-            if !(err_full <= f_full) && less_accurate(y, z, f_full) {
-                return z;
-            }
-        }
-        if err < HYP2F1_ETHRESH {
-            return y; // goto hypdon
-        }
-        /* Apply the recurrence if power series fails */
-        let aid = (2.0 - id) as i32;
-        let mut e = c + f64::from(aid);
-        // Unlike in xsf (scipy/xsf#466, scipy/xsf#470), use Euler (DLMF 15.8.1), or Pfaff
-        // for x < 0.5 if its error estimate is smaller: for |e| >= 2^53, where the unit
-        // shifts can round and recurse forever, or if `a` or `b` is lost in `c - a` or
-        // `c - b` (see above), as the recurrence can then amplify the rounding of its
-        // starting values
-        if e.abs() * MACHEP >= 1.0 || lost {
-            let (z, err, _) = hyt2f1(c - a, c - b, c, x);
-            return match (x < 0.5).then(|| hys2f1_pfaff(a, b, c, x)) {
-                Some((y, pfaff_err)) if pfaff_err < err => y,
-                _ => s.powf(d) * z,
-            };
-        }
-        let mut d2 = hyp2f1_impl(a, b, e, x, call.child());
-        let mut d1 = hyp2f1_impl(a, b, e + 1.0, x, call.child());
-        let q = a + b + 1.0;
-        for _ in 0..aid {
-            r = e - 1.0;
-            y = (e * (r - (2.0 * e - q) * x) * d2 + (e - a) * (e - b) * x * d1) / (e * r * s);
-            e = r;
-            d1 = d2;
-            d2 = y;
-        }
-        return y; // goto hypdon
+        return hyp2f1_negative_excess(a, b, c, x, d, call, euler_poly);
     }
-
-    if neg_int_ca_or_cb {
+    if euler_poly {
         return hypf(a, b, c, x, d, saved); /* negative integer c-a or c-b */
     }
     hypok(a, b, c, x, outer, saved, neg)
+}
+
+/// Whether the Euler transformation loses an upper parameter for positive c
+fn loses_upper(a: f64, b: f64, c: f64) -> bool {
+    c > 0.0 && (c - a == c || c - b == c)
+}
+
+/// Gauss's sum at x = 1 (DLMF 15.4.20)
+fn hyp2f1_gauss(a: f64, b: f64, c: f64) -> f64 {
+    let d = c - a - b;
+    let y = gamma(c) * gamma(d) * (rgamma(c - a) * rgamma(c - b));
+    // Unlike in xsf, if a factor over- or underflows (e.g. `Gamma(c)` for
+    // c > 171.6, where xsf can give inf or NaN)
+    if !y.is_normal() && d.is_finite() {
+        let c_dd = Dd::new(c);
+        return hyp2f1_series_at_1(a, b, c)
+            .or_else(|| hyp2f1_gauss_dd(c, c_dd - a - b, [(c_dd - a, None), (c_dd - b, None)]))
+            .unwrap_or(y);
+    }
+    y
+}
+
+/// `F(a, b; c; x)` with a negative excess `d = c - a - b`
+fn hyp2f1_negative_excess(
+    a: f64,
+    b: f64,
+    c: f64,
+    x: f64,
+    d: f64,
+    call: Call,
+    euler_poly: bool,
+) -> f64 {
+    /* Conditionally make d > 0 by recurrence on c
+     * AMS55 #15.2.27
+     */
+    let s = 1.0 - x;
+    /* Try the power series first */
+    let (y, err, err_full) = hyt2f1(a, b, c, x);
+    // Unlike in xsf, a negative integer c - a or c - b uses the polynomial
+    // transformation (as for d >= 0) if its error estimate is smaller than that of `y`
+    // including the recurrence in `a`, and it shows `y` to be less accurate: `err`
+    // misses that error, and the recurrence in `c` below can lose all digits (e.g.
+    // across c = 0).
+    if euler_poly && !(err_full < HYP2F1_ETHRESH) {
+        let (f, _, f_full) = hys2f1(c - a, c - b, c, x);
+        let z = s.powf(d) * f;
+        if !(err_full <= f_full) && less_accurate(y, z, f_full) {
+            return z;
+        }
+    }
+    if err < HYP2F1_ETHRESH {
+        return y; // goto hypdon
+    }
+    /* Apply the recurrence if power series fails */
+    let aid = (2.0 - d.round()) as i32;
+    let mut e = c + f64::from(aid);
+    // Unlike in xsf (scipy/xsf#466, scipy/xsf#470), use Euler (DLMF 15.8.1), or Pfaff
+    // for x < 0.5 if its error estimate is smaller: for |e| >= 2^53, where the unit
+    // shifts can round and recurse forever, or if `a` or `b` is lost in `c - a` or
+    // `c - b` (see above), as the recurrence can then amplify the rounding of its
+    // starting values
+    if e.abs() * MACHEP >= 1.0 || loses_upper(a, b, c) {
+        let (z, err, _) = hyt2f1(c - a, c - b, c, x);
+        return match (x < 0.5).then(|| hys2f1_pfaff(a, b, c, x)) {
+            Some((y, pfaff_err)) if pfaff_err < err => y,
+            _ => s.powf(d) * z,
+        };
+    }
+    let mut d2 = hyp2f1_impl(a, b, e, x, call.child());
+    let mut d1 = hyp2f1_impl(a, b, e + 1.0, x, call.child());
+    let q = a + b + 1.0;
+    for _ in 0..aid {
+        let r = e - 1.0;
+        let y = (e * (r - (2.0 * e - q) * x) * d2 + (e - a) * (e - b) * x * d1) / (e * r * s);
+        e = r;
+        d1 = d2;
+        d2 = y;
+    }
+    d2 // goto hypdon
 }
 
 // hypok:
