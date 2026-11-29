@@ -1364,6 +1364,38 @@ fn test_eval_jacobi_alpha_lt_minus_one() {
 }
 
 #[test]
+fn test_eval_jacobi_endpoints() {
+    // Exact rational products at the binary64 shapes, rounded once.
+    for (n, a, b, x, expected) in [
+        (4, -2.0, 0.5, -1.0, 2.460_937_5),
+        (1, -2.0, -1.0, 1.0, -1.0),
+        (3800, 43.922_855_937_376_54, -0.625_163_280_702_138_3, 1.0, 1.119_873_613_282_594_2e103),
+        (100_000, 0.690_457_853_341_308_2, 2.310_016_985_576_601, 1.0, 3_124.273_731_491_070_5),
+        (
+            99_999,
+            -0.678_543_013_068_764_4,
+            -0.844_570_322_817_249_2,
+            -1.0,
+            -9.991_068_881_291_102e-6,
+        ),
+    ] {
+        assert_eq!(eval_jacobi(n, a, b, x), expected);
+        assert_eq!(eval_jacobi(f64::from(n), a, b, x), expected);
+        assert_eq!(eval_jacobi(f64::from(n), a, b, c64(x, 0.0)), c64(expected, 0.0));
+    }
+    // mpmath.jacobi at fractional degrees, including a small binomial near a gamma pole.
+    for (n, a, x, expected) in [
+        (1.5, -0.5, -1.0, 0.695_522_368_061_727_5),
+        (1.5, -0.5, 1.0, 0.424_413_181_578_387_6),
+        (-3.125, -0.999_999_999_999_999_9, 1.0, -3.552_713_678_800_505e-17),
+    ] {
+        let p = eval_jacobi(n, a, -0.25, c64(x, 0.0));
+        np_assert_allclose!([eval_jacobi(n, a, -0.25, x), p.re], [expected; 2], rtol = 1e-15);
+        assert_eq!(p.im, 0.0);
+    }
+}
+
+#[test]
 fn test_eval_jacobi_minus_one() {
     // P_n(-1) = (-1)^n (beta + 1)_n / n! (Arb)
     let actual = [
