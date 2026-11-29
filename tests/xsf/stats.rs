@@ -380,6 +380,14 @@ fn test_ndtr_complex_underflow_signs() {
 }
 
 #[test]
+fn test_ndtr_adjacent_central_inputs() {
+    let x = -1.25_f64;
+    let next = f64::from_bits(x.to_bits() - 1);
+    // Arb gives 0.10564977366685525769 and 0.10564977366685529825 at the exact inputs.
+    assert_eq!([x, next].map(xsf::ndtr), [0.105_649_773_666_855_25, 0.105_649_773_666_855_3]);
+}
+
+#[test]
 fn test_ndtr_tails() {
     // Reference values from mpmath (`ncdf`, `owens_t` in tools/accuracy/specs.py, 50 digits),
     // confirmed with Wolfram (`CDF[NormalDistribution[], x]`, NIntegrate of Owen's T)

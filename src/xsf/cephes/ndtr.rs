@@ -8,8 +8,9 @@
 
 use core::f64::consts::FRAC_1_SQRT_2;
 
-use crate::utils::{mul_exp, pow2};
+use crate::utils::{SQRT_FRAC_2_PI, mul_exp, pow2};
 use crate::xsf::cephes::consts::MINLOG;
+use crate::xsf::cephes::dd_real::{two_prod, two_sum};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::faddeeva::erfcx;
 
@@ -214,7 +215,8 @@ pub(crate) fn ndtr(a: f64) -> f64 {
     let z = x.abs();
 
     if z < 1.0 {
-        0.5 + 0.5 * erf(x)
+        // Unlike in xsf, integrate the density at the unscaled argument to preserve monotonicity.
+        ndtr_central(a)
     } else {
         // Unlike in xsf, erfc(z) / 2 is erfcx(z) exp(-a^2 / 2) / 2 with the exponential of the
         // unrounded a: rounding z = |a| / sqrt(2) and z^2 costs up to ~z^2 ulp in exp(-z^2).
@@ -225,6 +227,42 @@ pub(crate) fn ndtr(a: f64) -> f64 {
         };
         if x > 0.0 { 1.0 - y } else { y }
     }
+}
+
+fn ndtr_central(a: f64) -> f64 {
+    // Integrate the density around 0 or +/-1, so |h| <= 1/2. The Taylor coefficients
+    // follow from F''(x) = -x F'(x); degree 24 leaves less than 1e-20 in the CDF.
+    const DEGREE: usize = 24;
+    const fn series(c: f64, density: f64) -> [f64; DEGREE] {
+        let mut p = [0.0; DEGREE];
+        p[DEGREE - 1] = density;
+        p[DEGREE - 2] = -0.5 * c * density;
+        let mut n = 2;
+        while n < DEGREE {
+            let k = n as f64;
+            p[DEGREE - n - 1] =
+                -(c * p[DEGREE - n] + (1.0 - 1.0 / k) * p[DEGREE - n + 1]) / (k + 1.0);
+            n += 1;
+        }
+        p
+    }
+    const DENSITY_ONE: f64 = 0.241_970_724_519_143_34;
+    const LEFT: [f64; DEGREE] = series(-1.0, DENSITY_ONE);
+    const MIDDLE: [f64; DEGREE] = series(0.0, 0.5 * SQRT_FRAC_2_PI);
+    const RIGHT: [f64; DEGREE] = series(1.0, DENSITY_ONE);
+    const DENSITY_ONE_LO: f64 = 1.222_588_322_066_023_4e-17;
+    // High and low parts of the CDF at the center, and the low part of its density.
+    let (h, base, base_lo, slope_lo, p) = if a < -0.5 {
+        (a + 1.0, 0.158_655_253_931_457_05, 4.946_855_290_178_633_5e-18, DENSITY_ONE_LO, &LEFT)
+    } else if a > 0.5 {
+        (a - 1.0, 0.841_344_746_068_542_9, 2.280_872_032_545_028e-17, DENSITY_ONE_LO, &RIGHT)
+    } else {
+        (a, 0.5, 0.0, -2.492_327_202_277_73e-17, &MIDDLE)
+    };
+    // Retain the roundoff of the constant and linear terms until the small correction is added.
+    let (linear, err) = two_prod(h, p[DEGREE - 1]);
+    let (hi, lo) = two_sum(base, linear);
+    hi + ((lo + err) + (base_lo + h * (slope_lo + h * polevl(h, &p[..DEGREE - 1]))))
 }
 
 /// `m exp(c x^2)`, without amplifying the rounding error of `x^2`
