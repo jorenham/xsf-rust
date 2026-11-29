@@ -48,6 +48,7 @@ mod polynomial;
 mod power;
 
 use core::f64::consts::{FRAC_1_PI, PI, TAU};
+use core::ops::{Add, Sub};
 
 use crate::ext::{HYP2F1_RECUR_TOL, Scaled, fold_exp, hyp2f1_poly_dd, ln_dd, mul_gamma_ratio};
 use crate::utils::{
@@ -426,6 +427,38 @@ impl From<Cancelled> for Estimate<C64> {
         Self {
             value: series.value,
             error: f64::EPSILON * series.cancellation * series.value.norm(),
+        }
+    }
+}
+
+impl<T: Add<Output = T>> Add for Estimate<T> {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self {
+            value: self.value + other.value,
+            error: self.error + other.error,
+        }
+    }
+}
+
+impl<T: Sub<Output = T>> Sub for Estimate<T> {
+    type Output = Self;
+
+    fn sub(self, other: Self) -> Self {
+        Self {
+            value: self.value - other.value,
+            error: self.error + other.error,
+        }
+    }
+}
+
+impl Estimate<f64> {
+    // A value within a relative eps of its true value
+    fn within_eps(value: f64) -> Self {
+        Self {
+            value,
+            error: f64::EPSILON * value.abs(),
         }
     }
 }
@@ -1680,11 +1713,8 @@ fn hyp2f1_transform1_paired(a: f64, b: f64, c: f64, d: f64, w: C64) -> Option<Bo
     // log(A_0 / B_0)
     let log_ratio = || {
         let [ln_a, ln_b] = [a, b].map(|x| digamma_integral(x, d));
-        let (plus, minus) = (crate::lgam1p(d), crate::lgam1p(-d));
-        Estimate {
-            value: plus - minus - ln_a.value - ln_b.value,
-            error: ln_a.error + ln_b.error + f64::EPSILON * (plus.abs() + minus.abs()),
-        }
+        let [plus, minus] = [d, -d].map(|x| Estimate::within_eps(crate::lgam1p(x)));
+        plus - minus - ln_a - ln_b
     };
     let gammas = four_gammas_estimate(c, -d, a, b);
     let prefactor = log_power.exp() * -gammas.value;
@@ -1822,10 +1852,7 @@ fn hyp2f1_transform1_offset(a: f64, b: f64, c: f64, w: C64) -> Option<Estimate> 
     };
     let second = series(c - a, c - b, -d, second, w.powi(m as i32) * log_power.exp())?;
     let first = series(a, b, d, first, C64::ONE)?;
-    Some(Estimate {
-        value: first.value + second.value,
-        error: first.error + second.error,
-    })
+    Some(first + second)
 }
 
 /// The limit of the 1 - z series for an integer balance, if it is closer than `result`.
@@ -1972,11 +1999,7 @@ fn hyp2f1_transform2_near_integer(
     let p = b + m;
     let log_ratio = || {
         let [ln_m, ln_p, ln_ca] = [m + 1.0, p, ca].map(|x| digamma_integral(x, d));
-        let minus = crate::lgam1p(-d);
-        Estimate {
-            value: ln_m.value - minus - ln_p.value - ln_ca.value,
-            error: ln_m.error + ln_p.error + ln_ca.error + f64::EPSILON * minus.abs(),
-        }
+        ln_m - Estimate::within_eps(crate::lgam1p(-d)) - ln_p - ln_ca
     };
     // Gamma(-m-d) / Gamma(b) = (-1)^m (b)_m / (1+d)_m Gamma(-d) / Gamma(p), a balanced ratio.
     let rising = neg_one_pow(m) * (poch(b, m) / poch(1.0 + d, m));
