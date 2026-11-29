@@ -581,7 +581,7 @@ fn pbwa_impl(a: f64, x: f64) -> [f64; 4] {
 
 /// `W(a, x)` and `W'(a, x)` from DLMF 12.14.17 and 12.14.23 at `x >= 10`, followed by Taylor
 /// steps of `w'' = (a - x^2 / 4) w` (DLMF 12.2.3) toward `x`, a direction in which `W` does not
-/// decay
+/// decay between the turning points. Outside them the solution oscillates.
 ///
 /// For larger orders start at `|a|` or beyond, so the first term ratio is at most about 1/2.
 /// Start at least at `|x|` and reflect the seed on the negative oscillatory side.
@@ -611,7 +611,8 @@ fn pbwa_ode(a: f64, x: f64) -> (f64, f64) {
     // On the negative oscillatory side use Im(u) / k (12.14.18).
     let reflect = x < -5.0 && -x >= 2.0 * a.max(0.0).sqrt();
     let scale = if reflect { 2.0 / k } else { 2.0 * k };
-    let f = if a.abs() <= 5.0 && x.abs() <= 5.0 {
+    let in_box = a.abs() <= 5.0 && x.abs() <= 5.0;
+    let f = if in_box {
         let gamma_phase = cgama(z, 0).im / 2.0;
         (scale / X).sqrt() * C64::cis(X * X / 4.0 - a * X.ln() + FRAC_PI_4 + gamma_phase)
     } else {
@@ -631,9 +632,16 @@ fn pbwa_ode(a: f64, x: f64) -> (f64, f64) {
     // steps `h` of at most 1/2 from `x0`, with `b_m = c_m h^m` the terms of `w(x0 + h)`
     let rate = ((0.25 * start * start + a.abs()) / 8.0).sqrt().max(2.0);
     let n = (rate * (start - x).abs()).ceil() as i32;
-    let h = (x - start) / f64::from(n);
-    for i in 0..n {
-        let x0 = start + f64::from(i) * h;
+    let step = (x - start) / f64::from(n);
+    let mut x0 = start;
+    for i in 1..=n {
+        let x1 = if i == n {
+            x
+        } else {
+            start + f64::from(i) * step
+        };
+        // Keep the constant step in the original box. Elsewhere follow the mesh to the endpoint.
+        let h = if in_box { step } else { x1 - x0 };
         let q = a - x0 * x0 / 4.0;
         // `b_(m-2)`, `b_(m-1)`, `b_m`, `b_(m+1)`
         let mut b = [0.0, 0.0, w, dw * h];
@@ -649,6 +657,7 @@ fn pbwa_ode(a: f64, x: f64) -> (f64, f64) {
             dw += (m + 2.0) * next;
         }
         dw /= h;
+        x0 = x1;
     }
     (w, dw)
 }
@@ -750,6 +759,10 @@ fn pbwa_uniform(a: f64, x: f64) -> (f64, f64) {
         return (mul_exp(w, e.hi), mul_exp(if x < 0.0 { -dw } else { dw }, e.hi));
     }
 
+    // Beyond the turning point even f64::MAX * exp(-pi a / 2) rounds to zero at the cap.
+    if x > 0.0 && a >= f64::from(f64::MAX_EXP) {
+        return (0.0, 0.0);
+    }
     let (momentum, phase_x, delta) = if t.hi < 0.5 {
         // Integrate the binomial series of sqrt(1+t^2) from zero, with term ratio below 1/4.
         let t2 = t * t;
@@ -1380,7 +1393,8 @@ pub fn pbwa(a: f64, mut x: f64) -> (f64, f64) {
     }
     // Unlike in xsf, which returns NaN outside [-5, 5]^2, use large-x or large-order expansions.
     // The first omitted term of l(mu) in 12.14.29 is below 1.3e-16 at |a| >= 64.
-    if a.abs() >= 64.0 {
+    // At a <= -48 the uniform expansion avoids accumulated roundoff in the oscillatory march.
+    if a.abs() >= 64.0 || (a <= -48.0 && x.abs() < a.abs().ceil()) {
         return pbwa_uniform(a, x);
     }
     if x.abs() > 0.5 || a.abs() > 5.0 {
