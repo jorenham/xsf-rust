@@ -459,3 +459,24 @@ fn test_mathieu_fourier_index() {
         rtol = 3e-13
     );
 }
+
+#[test]
+#[expect(
+    clippy::excessive_precision,
+    reason = "retain 17 digits of the Arb references"
+)]
+fn test_mathieu_mod1_large_order_before_turning_point() {
+    let (y, dy) = xsf::mathieu_modcem1(310, 892.1875, 0.25);
+    xsref::np_assert_allclose!(
+        [y, dy],
+        [9.949_884_460_328_270_1e-243, 3.052_118_647_790_734_7e-240],
+        rtol = 5e-14
+    );
+    // An odd order at a negative argument.
+    let (y, dy) = xsf::mathieu_modsem1(309, 875.0, -0.25);
+    xsref::np_assert_allclose!(
+        [y, dy],
+        [-8.062_252_517_602_887_1e-243, 2.465_449_803_700_293_4e-240],
+        rtol = 5e-14
+    );
+}
