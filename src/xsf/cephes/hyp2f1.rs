@@ -1730,7 +1730,9 @@ fn hypok(
     y
 }
 
-/// The terminating `F(a, b; c; x)` in scaled double-double, if it is more accurate than `y`.
+/// The terminating `F(a, b; c; x)` in scaled double-double if it is more accurate than `y`, else
+/// for x > 1 the polynomial with near-negative-integer `a` or `b` rounded, or the real part of
+/// the complex principal value.
 fn hypok_polynomial(
     a: f64,
     b: f64,
@@ -1744,6 +1746,7 @@ fn hypok_polynomial(
     let better =
         |&(alt, bound): &(f64, f64)| !y.is_finite() || (y - alt).abs() > 2.0 * bound * alt.abs();
     let poly = hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64);
+    // A present polynomial excludes the rounded retry, even if a filter rejects it
     if poly.is_some() {
         return poly.filter(is_accurate).filter(better).map(|(y, _)| y);
     }
@@ -1768,11 +1771,11 @@ fn hypok_polynomial(
         .filter(|&(_, e)| e < HYP2F1_LOST);
     match rounded {
         Some(alt) if better(&alt) => Some(alt.0),
-        // Unlike in xsf, if the rounded polynomial fails its error filters, the real part of a
-        // finite principal value that `y` differs from, as `y` sums a diverging series: away from a
-        // pole of `c` and where that value takes no limit (`hyp2f1_cut_limit`); for large
-        // parameters, where the complex transformations can lose all precision, only if `y` is
-        // finite.
+        // Unlike in xsf, if the rounded polynomial is unavailable or fails its error filters, the
+        // real part of a finite principal value that `y` differs from, as `y` sums a diverging
+        // series: away from a pole of `c` and where that value takes no limit
+        // (`hyp2f1_cut_limit`); for large parameters, where the complex transformations can lose
+        // all precision, only if `y` is finite.
         None if !near_pole(c)
             && !hyp2f1_cut_limit(a, b, c, x)
             && principal.is_finite()
