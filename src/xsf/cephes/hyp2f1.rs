@@ -1194,7 +1194,7 @@ fn cut_value(
     None
 }
 
-/// The series tried before the Euler transformation (DLMF 15.8.1)
+/// `F(a, b; c; x)` by its power series or the series of the Pfaff transformations (DLMF 15.8.1)
 fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     // Unlike in xsf (scipy/xsf#464), if c < 0 is more than `HYP2F1_EPS` from an integer,
     // where this transformation tends to overflow or cancel, and -1 < x < 0, first try the
@@ -1214,7 +1214,7 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
         let (y, err) = hys2f1_min(a, b, c, x);
         // for c > 0, also keep it if it didn't fail (estimate 1) and its estimate is smaller
         // than that of `hyt2f1` for the Euler child; not compared if c - (c - a) or c - (c - b)
-        // rounds to a non-positive integer
+        // is `near_neg_int`
         let special = [c - (c - a), c - (c - b)].into_iter().any(near_neg_int);
         let euler_worse = || c > 0.0 && err < 1.0 && !special && err < hyt2f1(c - a, c - b, c, x).1;
         if err < HYP2F1_ETHRESH || euler_worse() {
@@ -1224,7 +1224,7 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     None
 }
 
-/// The Euler transformation `(1 - x)^d F(c - a, c - b; c; x)` (DLMF 15.8.1)
+/// The Euler transformation `(1 - x)^d F(c - a, c - b; c; x)` with `d = c - a - b` (DLMF 15.8.1)
 fn hyp2f1_euler(
     a: f64,
     b: f64,
@@ -1288,8 +1288,9 @@ fn hyp2f1_euler(
             euler = h * y * h;
         } else if x < 0.0 && x / (x - 1.0) < 1.0 {
             // Unlike in xsf (scipy/xsf#471), else for x < 0 try the Pfaff series (as for
-            // x < -2 in `hyp2f1_impl`) and keep a normal result (e.g. about 1 for a tiny `b` and c < 0);
-            // not if their argument x / (x - 1) rounds to 1, which their error estimate misses
+            // x < -2 in `hyp2f1_impl`) and keep a normal result (e.g. about 1 for a tiny `b`
+            // and c < 0); not if their argument x / (x - 1) rounds to 1, which their error
+            // estimate misses
             let (y1, e1) = hys2f1_pfaff(a, b, c, x);
             if e1 < HYP2F1_ETHRESH && y1.is_normal() {
                 return y1;
