@@ -19,7 +19,7 @@ use crate::utils::{
     EPSILON_SQ, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI, SQRT_TAU, mul_exp, neg_one_pow, pow2,
 };
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble, FRAC_PI_2_DD, LOG2};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{lgam, lgam_stirling_corr, zeta_dd};
 use crate::xsf::phase;
@@ -579,6 +579,18 @@ fn pbwa_impl(a: f64, x: f64) -> [f64; 4] {
     ]
 }
 
+/// Half-width of the original Zhang and Jin box in both a and x.
+const PBWA_BOX: f64 = 5.0;
+
+/// Real solution on the positive side, or imaginary solution with reflected derivative.
+fn pbwa_components(reflect: bool, w: C64, dw: C64) -> (f64, f64) {
+    if reflect {
+        (w.im, -dw.im)
+    } else {
+        (w.re, dw.re)
+    }
+}
+
 /// `W(a, x)` and `W'(a, x)` from DLMF 12.14.17 and 12.14.23 at `x >= 10`, followed by Taylor
 /// steps of `w'' = (a - x^2 / 4) w` (DLMF 12.2.3) toward `x`, a direction in which `W` does not
 /// decay between the turning points. Outside them the solution oscillates.
@@ -609,36 +621,37 @@ fn pbwa_ode(a: f64, x: f64) -> (f64, f64) {
     let e = (PI * a).exp();
     let k = 1.0 / ((1.0 + e * e).sqrt() + e);
     // On the negative oscillatory side use Im(u) / k (12.14.18).
-    let reflect = x < -5.0 && -x >= 2.0 * a.max(0.0).sqrt();
-    let scale = if reflect { 2.0 / k } else { 2.0 * k };
-    let in_box = a.abs() <= 5.0 && x.abs() <= 5.0;
-    let f = if in_box {
-        let gamma_phase = cgama(z, 0).im / 2.0;
-        (scale / X).sqrt() * C64::cis(X * X / 4.0 - a * X.ln() + FRAC_PI_4 + gamma_phase)
+    let reflect = x < -PBWA_BOX && -x >= 2.0 * a.max(0.0).sqrt();
+    let (seed_x, scale) = if reflect {
+        (-start, 2.0 / k)
     } else {
-        (scale.sqrt() / start.sqrt())
-            * pbwa_phase(0.5 * start, ln_dd(start) * -a + pbwa_gamma_phase(a))
+        (start, 2.0 * k)
     };
+    let in_box = a.abs() <= PBWA_BOX && x.abs() <= PBWA_BOX;
+    let (rho, phase) = if in_box {
+        let omega = X * X / 4.0 - a * X.ln() + FRAC_PI_4 + cgama(z, 0).im / 2.0;
+        ((scale / X).sqrt(), C64::cis(omega))
+    } else {
+        let delta = ln_dd(start) * -a + pbwa_gamma_phase(a);
+        (scale.sqrt() / start.sqrt(), pbwa_phase(0.5 * start, delta))
+    };
+    let f = rho * phase;
     let u = s * f;
     let du = u * c64(-0.5 / start, start / 2.0 - a / start) + ds * f;
-    let (start, mut w, mut dw) = if reflect {
-        (-start, u.im, -du.im)
-    } else {
-        (start, u.re, du.re)
-    };
-    if start == x {
+    let (mut w, mut dw) = pbwa_components(reflect, u, du);
+    if seed_x == x {
         return (w, dw);
     }
     // steps `h` of at most 1/2 from `x0`, with `b_m = c_m h^m` the terms of `w(x0 + h)`
-    let rate = ((0.25 * start * start + a.abs()) / 8.0).sqrt().max(2.0);
-    let n = (rate * (start - x).abs()).ceil() as i32;
-    let step = (x - start) / f64::from(n);
-    let mut x0 = start;
+    let rate = ((0.25 * seed_x * seed_x + a.abs()) / 8.0).sqrt().max(2.0);
+    let n = (rate * (seed_x - x).abs()).ceil() as i32;
+    let step = (x - seed_x) / f64::from(n);
+    let mut x0 = seed_x;
     for i in 1..=n {
         let x1 = if i == n {
             x
         } else {
-            start + f64::from(i) * step
+            seed_x + f64::from(i) * step
         };
         // Keep the constant step in the original box. Elsewhere follow the mesh to the endpoint.
         let h = if in_box { step } else { x1 - x0 };
@@ -663,10 +676,11 @@ fn pbwa_ode(a: f64, x: f64) -> (f64, f64) {
 }
 
 /// Half the imaginary part of log Gamma(1/2 + i a), from Stirling's series (DLMF 5.11.1).
-fn pbwa_gamma_phase(a: f64) -> DoubleDouble {
-    let y = DoubleDouble::new(a.abs());
+fn pbwa_gamma_phase(a: f64) -> Dd {
+    const LAST_B: u16 = 20; // Last Bernoulli number in the Stirling series.
+    let y = Dd::new(a.abs());
     let mut x = 0.5;
-    let mut shift = DoubleDouble::ZERO;
+    let mut shift = Dd::ZERO;
     // Shift small arguments until the first omitted Stirling term is below 1e-23.
     while x < 16.0 && y.hi < 16.0 {
         shift = shift + (y / x).atan();
@@ -675,17 +689,18 @@ fn pbwa_gamma_phase(a: f64) -> DoubleDouble {
     let norm = y * y + x * x;
     let inv = c64(x, -y.hi) / norm.hi;
     let inv2 = inv * inv;
-    let bern = crate::bernoulli::<21>();
-    let tail = (2..=10).rev().fold(C64::ZERO, |s, k| {
-        let n = 2 * k;
-        s * inv2 + bern[n] / (n * (n - 1)) as f64
-    });
+    // The B_2 term is -y / (12 norm). Sum the remaining even terms in reverse order.
+    let bern = crate::bernoulli::<{ LAST_B as usize + 1 }>();
+    let tail = (4..=LAST_B)
+        .rev()
+        .step_by(2)
+        .fold(C64::ZERO, |s, n| s * inv2 + bern[usize::from(n)] / f64::from(n * (n - 1)));
     let angle = (y * (ln_dd(norm) * 0.5 - 1.0) - shift) + (x - 0.5) * (y / x).atan();
-    (angle - y / (12.0 * norm) + (inv * inv2 * tail).im) * 0.5_f64.copysign(a)
+    (angle - y / (12.0 * norm) + (inv * inv2 * tail).im) * f64::copysign(0.5, a)
 }
 
 /// `exp(i (y^2 + pi/4 + delta))`, including when the square overflows.
-fn pbwa_phase(y: f64, delta: DoubleDouble) -> C64 {
+fn pbwa_phase(y: f64, delta: Dd) -> C64 {
     let (q, angle) = if y >= phase::MIN_DIAGONAL_TAIL_ARG {
         let (q, r) = phase::reduce_diagonal_phase(y, 1.0);
         (q, delta + r)
@@ -695,7 +710,7 @@ fn pbwa_phase(y: f64, delta: DoubleDouble) -> C64 {
             let (q, r) = phase::reduce_product_phase(0.5 * y, y);
             (q, offset + r)
         } else {
-            (phase::Quadrant::Zero, DoubleDouble::new(y) * y + offset)
+            (phase::Quadrant::Zero, Dd::new(y) * y + offset)
         }
     };
     let (s, c) = angle.sin_cos();
@@ -705,68 +720,89 @@ fn pbwa_phase(y: f64, delta: DoubleDouble) -> C64 {
 
 /// Large-order expansions (DLMF 12.14.25-36), using the same coefficients as `pbdv`.
 fn pbwa_uniform(a: f64, x: f64) -> (f64, f64) {
-    // A double-double phase loses half the f64 digits at eps^(-3/2).
-    const PHASE_LIMIT: f64 = 1.0 / (f64::EPSILON * SQRT_EPSILON);
+    /// l_0, the constant term (DLMF 12.14.30).
+    const L0: f64 = 1.0;
+    /// l_1, the coefficient of mu^(-4) (DLMF 12.14.30).
+    const L1: f64 = -1.0 / 1_152.0;
+    /// l_2, the coefficient of mu^(-8) (DLMF 12.14.30).
+    const L2: f64 = -16_123.0 / 39_813_120.0;
+
     let b = a.abs();
-    let root = DoubleDouble::new(b).sqrt();
-    let ax = x.abs();
-    let y = 0.5 * ax;
-    let t = DoubleDouble::new(y) / root;
+    let root = Dd::new(b).sqrt();
+    let t = Dd::new(0.5 * x.abs()) / root;
     let inv = 0.5 / b; // 1 / mu^2
     let inv4 = inv * inv;
     // l(mu) times |a|^(1/4), 12.14.29-30
-    let l = 1.0 - inv4 * (1.0 / 1152.0 + inv4 * (16123.0 / 39813120.0));
-    // Beyond this cap exp(pi a / 2) overflows even with a subnormal prefactor.
-    let osc_exp = FRAC_PI_2_DD * -a.clamp(0.0, f64::from(f64::MAX_EXP));
+    let l = L0 + inv4 * (L1 + inv4 * L2);
     // Use the Airy form through the turning point t = 1, where the elementary coefficients diverge.
     // At a (t-1)^(3/2) >= 64 the elementary expansion needs no Airy phase correction.
     let dt = t - 1.0;
     let outer = dt.hi.max(0.0);
     if a > 0.0 && b * outer * outer.sqrt() < 64.0 {
-        let (zeta, phi, coefs) = airy_coefs(t.hi, dt.hi);
-        let [sa, sb, sc, sd] = coefs.map(|cs| cs.iter().rev().fold(0.0, |s, &c| c - s * inv4));
-        let mu23 = b.cbrt() * 2.0_f64.cbrt();
-        let mu43 = mu23 * mu23;
-        let z = -mu43 * zeta;
-        // Combine the Airy exponential with exp(-pi a / 2) before either rounds.
-        let ([ai, aip, bi, bip], e) = if z > 1.0 {
-            let t = t.hi;
-            (
-                airy_scaled(z),
-                DoubleDouble::new(-(y * root.hi * ((1.0 - t) * (1.0 + t)).sqrt() + b * t.asin())),
-            )
-        } else {
-            (airy(z), osc_exp)
-        };
-        let (v, vp, factor, e) = if x < 0.0 {
-            (ai, aip, SQRT_2, -e)
-        } else {
-            (bi, bip, 1.0 / SQRT_2, e)
-        };
-        // Correct the rounded oscillatory Airy argument using its action and w'' = z w.
-        let (v, vp) = if dt.hi > SQRT_EPSILON {
-            let p = (dt * (t + 1.0)).sqrt();
-            let action = (t * p - ln_dd(t + p)) * b;
-            let sz = (-z).sqrt();
-            let dz = ((zeta_dd(-z, sz) - action) / sz).hi;
-            (v + dz * vp, vp + dz * z * v)
-        } else {
-            (v, vp)
-        };
-        let pre = SQRT_PI * l * factor * (mu23 / root.hi).sqrt() * (1.0 + e.lo);
-        let w = pre * phi * (v * sa + vp * (inv / mu23) * sb);
-        let dw = pre * (0.5 * mu43 / root.hi) / phi * (v * (sc / mu43) - vp * sd);
-        return (mul_exp(w, e.hi), mul_exp(if x < 0.0 { -dw } else { dw }, e.hi));
+        pbwa_airy(b, x, root, t, dt, inv, l)
+    } else {
+        pbwa_elementary(a, x, root, t, inv, l)
     }
+}
 
+/// Oscillatory exponent -pi a / 2 for positive a.
+fn pbwa_osc_exp(a: f64) -> Dd {
+    // Beyond this cap exp(pi a / 2) overflows even with a subnormal prefactor.
+    FRAC_PI_2_DD * -a.min(f64::from(f64::MAX_EXP))
+}
+
+/// Airy expansions through the turning point (DLMF 12.14.32-33).
+fn pbwa_airy(b: f64, x: f64, root: Dd, t: Dd, dt: Dd, inv: f64, l: f64) -> (f64, f64) {
+    let inv4 = inv * inv;
+    let (zeta, phi, coefs) = airy_coefs(t.hi, dt.hi);
+    let [sa, sb, sc, sd] = coefs.map(|cs| cs.iter().rev().fold(0.0, |s, &c| c - s * inv4));
+    let mu23 = b.cbrt() * f64::cbrt(2.0);
+    let mu43 = mu23 * mu23;
+    let z = -mu43 * zeta;
+    // Combine the Airy exponential with exp(-pi a / 2) before either rounds.
+    let ([ai, aip, bi, bip], e) = if z > 1.0 {
+        let t = t.hi;
+        let y = 0.5 * x.abs();
+        (airy_scaled(z), Dd::new(-(y * root.hi * ((1.0 - t) * (1.0 + t)).sqrt() + b * t.asin())))
+    } else {
+        (airy(z), pbwa_osc_exp(b))
+    };
+    let reflect = x < 0.0;
+    let (v, vp, factor, e) = if reflect {
+        (ai, aip, SQRT_2, -e)
+    } else {
+        (bi, bip, 1.0 / SQRT_2, e)
+    };
+    // Correct the rounded oscillatory Airy argument using its action and w'' = z w.
+    let (v, vp) = if dt.hi > SQRT_EPSILON {
+        let p = (dt * (t + 1.0)).sqrt();
+        let action = (t * p - ln_dd(t + p)) * b;
+        let sz = (-z).sqrt();
+        let dz = ((zeta_dd(-z, sz) - action) / sz).hi;
+        (v + dz * vp, vp + dz * z * v)
+    } else {
+        (v, vp)
+    };
+    let pre = SQRT_PI * l * factor * (mu23 / root.hi).sqrt() * (1.0 + e.lo);
+    let w = pre * phi * (v * sa + vp * (inv / mu23) * sb);
+    let dw = pre * (0.5 * mu43 / root.hi) / phi * (v * (sc / mu43) - vp * sd);
+    (mul_exp(w, e.hi), mul_exp(if reflect { -dw } else { dw }, e.hi))
+}
+
+/// Elementary oscillatory expansions (DLMF 12.14.25-27 and 12.14.34-36).
+fn pbwa_elementary(a: f64, x: f64, root: Dd, t: Dd, inv: f64, l: f64) -> (f64, f64) {
+    // A double-double phase loses half the f64 digits at eps^(-3/2).
+    const PHASE_LIMIT: f64 = 1.0 / (f64::EPSILON * SQRT_EPSILON);
     // Beyond the turning point even f64::MAX * exp(-pi a / 2) rounds to zero at the cap.
     if x > 0.0 && a >= f64::from(f64::MAX_EXP) {
         return (0.0, 0.0);
     }
+    let ax = x.abs();
+    let y = 0.5 * ax;
     let (momentum, phase_x, delta) = if t.hi < 0.5 {
         // Integrate the binomial series of sqrt(1+t^2) from zero, with term ratio below 1/4.
         let t2 = t * t;
-        let mut term = DoubleDouble::ONE;
+        let mut term = Dd::ONE;
         let mut sum = term;
         for k in 1..=f64::MANTISSA_DIGITS {
             let k = f64::from(k);
@@ -788,7 +824,7 @@ fn pbwa_uniform(a: f64, x: f64) -> (f64, f64) {
     }
     let osc = pbwa_phase(phase_x, delta);
     // The scaled polynomials tend to their limits with an O(1/t^2) remainder.
-    let u = t.hi.min(1.0 / f64::EPSILON.sqrt());
+    let u = t.hi.min(1.0 / SQRT_EPSILON);
     let q = u * u - a.signum();
     let r = c64(0.0, inv / (q * q.sqrt()));
     let sum = |coeff: &[&[f64]]| {
@@ -801,15 +837,13 @@ fn pbwa_uniform(a: f64, x: f64) -> (f64, f64) {
     let w = osc * sum(&U_POLY);
     let dw = C64::I * osc * sum(&V_POLY);
     let e = if a > 0.0 {
-        osc_exp - LOG2 * 0.5
+        pbwa_osc_exp(a) - LOG2 * 0.5
     } else {
-        DoubleDouble::ZERO
+        Dd::ZERO
     };
-    let (w, dw, e) = if x < 0.0 {
-        (w.im, -dw.im, -e)
-    } else {
-        (w.re, dw.re, e)
-    };
+    let reflect = x < 0.0;
+    let (w, dw) = pbwa_components(reflect, w, dw);
+    let e = if reflect { -e } else { e };
     let amp = momentum.sqrt();
     let l = l * (1.0 + e.lo);
     (mul_exp(l * w / amp, e.hi), mul_exp(l * dw * amp, e.hi))
@@ -1397,7 +1431,7 @@ pub fn pbwa(a: f64, mut x: f64) -> (f64, f64) {
     if a.abs() >= 64.0 || (a <= -48.0 && x.abs() < a.abs().ceil()) {
         return pbwa_uniform(a, x);
     }
-    if x.abs() > 0.5 || a.abs() > 5.0 {
+    if x.abs() > 0.5 || a.abs() > PBWA_BOX {
         return pbwa_ode(a, x);
     }
     let mut flag = false;
