@@ -1796,11 +1796,13 @@ fn hyp2f1_paired(
 fn hyp2f1_transform1_offset(a: f64, b: f64, c: f64, w: C64) -> Option<Estimate> {
     let [a, b, c] = [a.min(b), a.max(b), c].map(Dd::new);
     let d = c - a - b;
-    let log_power = w.ln() * d.hi;
+    // Keep the small phase near the cut by evaluating the integer power with multiplications.
+    let m = d.hi.round();
+    let log_power = w.ln() * (d - m).hi;
     // Reflect Gamma(-d) at its unrounded distance to the pole.
     let reflection = -PI / crate::xsf::trig::sinpi_sub(d.hi, -d.lo);
     let second = mul_gamma_ratio([c], [d + 1.0, a, b], || {
-        Scaled::new(reflection, 0, f64::EPSILON * (1.0 + log_power.norm()))
+        Scaled::new(reflection, 0, f64::EPSILON * (1.0 + m + log_power.norm()))
     })?;
     let first = mul_gamma_ratio([c, d], [c - a, c - b], || Scaled::new(1.0, 0, 0.0))?;
     let series = |p, q, d: Dd, factor: Scaled, power: C64| {
@@ -1818,7 +1820,7 @@ fn hyp2f1_transform1_offset(a: f64, b: f64, c: f64, w: C64) -> Option<Estimate> 
             error: (error + f64::EPSILON * sum.cancellation) * norm,
         })
     };
-    let second = series(c - a, c - b, -d, second, log_power.exp())?;
+    let second = series(c - a, c - b, -d, second, w.powi(m as i32) * log_power.exp())?;
     let first = series(a, b, d, first, C64::ONE)?;
     Some(Estimate {
         value: first.value + second.value,
@@ -1911,8 +1913,9 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64) -> C64 {
     if estimate.is_lossy() {
         result = hyp2f1_continuation(a, b, c, z, result.into()).unwrap_or(result);
     }
-    // Unlike in xsf, near an upper pole check the positive integer limit against the nonintegral
-    // connection with the pole offsets retained. Its digamma sensitivity can reject a good limit.
+    // Unlike in xsf, near an upper pole check the current result against the nonintegral connection
+    // with the pole offsets retained. The earlier integer-limit check can reject a good limit
+    // because of its digamma sensitivity, leaving the nonintegral series as the current result.
     if near && balance.round() > 0.0 && pole_rounding(a).max(pole_rounding(b)) > f64::EPSILON.sqrt()
     {
         if let Some(check) = hyp2f1_transform1_offset(a, b, c, w).filter(Estimate::accurate) {
