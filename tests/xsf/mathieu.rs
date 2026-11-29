@@ -465,6 +465,41 @@ fn test_mathieu_fourier_index() {
     clippy::excessive_precision,
     reason = "retain 17 digits of the Arb references"
 )]
+fn test_mathieu_mod_turning_point() {
+    let check = |(y, dy): (f64, f64), expected: [f64; 2]| {
+        xsref::np_assert_allclose!([y, dy], expected, rtol = 5e-14);
+    };
+    // Arb Bessel products with the indexed Fourier eigenpair, at the exact f64 inputs.
+    for (m, q, x, expected) in [
+        (48, 298.0, 1.092, [0.179_079_518_567_062_72, -0.784_808_763_072_281_38]),
+        (46, 246.0, 1.15, [0.179_857_728_452_621_90, -0.892_291_899_447_345_54]),
+        // The first Fourier coefficient underflows at this order.
+        (398, 110.0, 3.625, [0.030_369_911_314_608_520, 2.224_737_737_408_204_2]),
+    ] {
+        for f in [xsf::mathieu_modcem1, xsf::mathieu_modsem1] {
+            check(f(m, q, x), expected);
+        }
+    }
+    for (x, expected) in [
+        (1.13, [-0.078_413_910_132_724_980, 3.108_960_582_460_831_8]),
+        (-1.13, [-2.889_241_264_228_568_6e26, 7.796_970_037_157_059_4e26]),
+    ] {
+        for f in [xsf::mathieu_modcem2, xsf::mathieu_modsem2] {
+            check(f(40, 185.0, x), expected);
+        }
+    }
+    // Odd orders take the other Bessel index offset.
+    let mc1 = xsf::mathieu_modcem1(49, 290.0, 1.053);
+    check(mc1, [0.122_419_485_145_372_18, 1.472_561_778_225_545_4]);
+    let ms2 = xsf::mathieu_modsem2(39, 130.0, 1.228);
+    check(ms2, [-0.228_792_513_984_064_91, 2.455_250_199_897_938_1]);
+}
+
+#[test]
+#[expect(
+    clippy::excessive_precision,
+    reason = "retain 17 digits of the Arb references"
+)]
 fn test_mathieu_mod1_large_order_before_turning_point() {
     let (y, dy) = xsf::mathieu_modcem1(310, 892.1875, 0.25);
     xsref::np_assert_allclose!(
