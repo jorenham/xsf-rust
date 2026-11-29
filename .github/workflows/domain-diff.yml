@@ -60,8 +60,8 @@ jobs:
         run: uv sync --project tools
 
       # the references are keyed by their input and sources, so a stale file is only unused
-      # (the timing has none)
-      - if: steps.src.outputs.changed && matrix.phase == 'accuracy'
+      # (the timing has none, but restores the sampled inputs, which are keyed likewise)
+      - if: steps.src.outputs.changed
         id: restore
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -80,7 +80,7 @@ jobs:
           TITLE: ${{ matrix.name }}
         run: .github/scripts/domain-diff.sh
 
-      # (only with new references; the cache of a PR is not read by other PRs)
+      # (only with new references or sampled inputs; the cache of a PR is not read by other PRs)
       - id: key
         if: always() && steps.src.outputs.changed && matrix.phase == 'accuracy'
         run: |
@@ -89,7 +89,7 @@ jobs:
           if [ -d tools/accuracy/.cache/domain-diff ]; then
             sums=$(find tools/accuracy/.cache/domain-diff -name "*.json" -print0 | sort -z |
               xargs -0r sha256sum)
-            # (no key without a reference file, so that an empty cache is not saved)
+            # (no key without a reference or input file, so that an empty cache is not saved)
             if [ -n "$sums" ]; then
               hash=$(sha256sum <<< "$sums" | cut -c1-16)
               echo "key=domain-diff-$hash" >> "$GITHUB_OUTPUT"
