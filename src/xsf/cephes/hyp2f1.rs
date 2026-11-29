@@ -1577,14 +1577,13 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     // for d <= 0, and differs from its value at 1 by about `(1 - x)^min(d, 1)` (times
     // `ln(1 - x)` if d = 1) for d > 0, while the transformations of `hyt2f1` converge.
     if x == 1.0 {
-        if euler_poly {
-            return if d >= 0.0 {
-                hypf(a, b, c, x, d, saved)
-            } else {
-                f64::INFINITY // goto hypdiv
-            };
-        }
-        return hyp2f1_gauss(a, b, c); // goto hypdon
+        return if !euler_poly {
+            hyp2f1_gauss(a, b, c) // goto hypdon
+        } else if d >= 0.0 {
+            hypf(a, b, c, x, d, saved)
+        } else {
+            f64::INFINITY // goto hypdiv
+        };
     }
 
     if d < 0.0 {
@@ -1606,7 +1605,7 @@ fn hyp2f1_gauss(a: f64, b: f64, c: f64) -> f64 {
     let d = c - a - b;
     let y = gamma(c) * gamma(d) * (rgamma(c - a) * rgamma(c - b));
     // Unlike in xsf, if a factor over- or underflows (e.g. `Gamma(c)` for
-    // c > 171.6, where xsf gives NaN)
+    // c > 171.6, where xsf can give inf or NaN)
     if !y.is_normal() && d.is_finite() {
         let c_dd = Dd::new(c);
         return hyp2f1_series_at_1(a, b, c)
@@ -1616,7 +1615,8 @@ fn hyp2f1_gauss(a: f64, b: f64, c: f64) -> f64 {
     y
 }
 
-/// `F(a, b; c; x)` for |x| <= 1 with a negative excess `d = c - a - b`
+/// `F(a, b; c; x)` with a negative excess `d = c - a - b`, by its power series or the
+/// recurrence in `c` (AMS55 15.2.27)
 fn hyp2f1_negative_excess(
     a: f64,
     b: f64,
