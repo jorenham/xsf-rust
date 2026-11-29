@@ -966,6 +966,26 @@ fn test_assoc_legendre_q_all_interior_imaginary_axis_zero() {
 }
 
 #[test]
+#[expect(clippy::excessive_precision, reason = "17-digit Arb reference")]
+fn test_assoc_legendre_q_all_first_repaired_derivative() {
+    // Arb type 2 at the exact binary64 argument.
+    let (_, d) = xsf::assoc_legendre_q_all(800, 8, c64(0.99995, 2.2e-5));
+    xsref::np_assert_allclose!(
+        [d[800][8]],
+        [c64(2.167_277_622_038_701_7e27, -1.267_218_627_317_067_9e27)],
+        rtol = 1e-12
+    );
+}
+
+#[test]
+fn test_assoc_legendre_q_all_repaired_imaginary_axis_zero() {
+    // Arb type 2 gives a negative real part at Re z = 2^-80 on approach to the axis.
+    let (q, _) = xsf::assoc_legendre_q_all(18, 12, c64(0.0, -0.95));
+    assert_eq!(q[18][12].re.to_bits(), (-0.0_f64).to_bits());
+    xsref::np_assert_allclose!([q[18][12].im], [2.567_494_919_832_237_5e19], rtol = 2e-14);
+}
+
+#[test]
 fn test_assoc_legendre_q_all_interior_diagonals() {
     // Arb type 2 at the exact binary64 argument.
     let z = c64(0.0, 0.95);

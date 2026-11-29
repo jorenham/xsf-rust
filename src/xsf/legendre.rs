@@ -1460,60 +1460,59 @@ fn lqmn(x: f64, mut qm: Mdspan<'_, f64, 2>, mut qd: Mdspan<'_, f64, 2>) {
 // On the interior Arb grid, order 8 was the first to lose 1e-13 relative accuracy.
 const LQ_INTERIOR_CHECK_ORDER: i32 = 8;
 
+// Check sqrt(1-z^2) Q_j^i using order i-1 at degrees j and j-1 (j+1 at zero).
+// Allow 64 eps of the largest term for roundoff in the two forward recurrences.
+// Subsequent orders inherit a discrepancy at the same degree.
+fn lqmn_interior_needs_repair(z: C64, zq: C64, qm: &Mdspan<'_, C64, 2>, i: i32, j: i32) -> bool {
+    let (k, a, b) = if j == 0 {
+        (1, -i, 2 - i)
+    } else {
+        (j - 1, j - i + 1, 1 - j - i)
+    };
+    let u = z * qm[(i - 1, j)] * f64::from(a);
+    let v = qm[(i - 1, k)] * f64::from(b);
+    let q = zq * qm[(i, j)];
+    let scale = u.l1_norm().max(v.l1_norm()).max(q.l1_norm());
+    let residual = (q - (u + v)).l1_norm();
+    !residual.is_finite() || residual > 64.0 * f64::EPSILON * scale
+}
+
 // Unlike in xsf, separate the minimal degree solution before raising the order.
 // Restore the Ferrers phase and add the P term (DLMF 14.23.2).
 fn lqmn_interior(
     z: C64,
-    zq: C64,
+    exterior_root: C64,
     cq0: C64,
+    km: i32,
+    first: &mut [(i32, C64)],
     qm: &mut Mdspan<'_, C64, 2>,
     work: &mut Mdspan<'_, C64, 2>,
 ) {
     let m = int(qm.extent(0)) - 1;
-    let n = int(qm.extent(1)) - 1;
-    let exterior_root = c64(-zq.im, zq.re);
-    let Some(km) = lq_backward_start(z, exterior_root, n) else {
-        return;
-    };
-    // Check sqrt(1-z^2) Q_j^i using order i-1 at degrees j and j-1 (j+1 at zero).
-    // Allow 64 eps of the largest term for roundoff in the two forward recurrences.
-    // Subsequent orders inherit a discrepancy at the same degree.
-    let first: Vec<_> = (0..=n)
-        .map(|j| {
-            (LQ_INTERIOR_CHECK_ORDER..=m)
-                .find(|&i| {
-                    let (k, a, b) = if j == 0 {
-                        (1, -i, 2 - i)
-                    } else {
-                        (j - 1, j - i + 1, 1 - j - i)
-                    };
-                    let u = z * qm[(i - 1, j)] * f64::from(a);
-                    let v = qm[(i - 1, k)] * f64::from(b);
-                    let q = zq * qm[(i, j)];
-                    let scale = u.l1_norm().max(v.l1_norm()).max(q.l1_norm());
-                    let residual = (q - (u + v)).l1_norm();
-                    !residual.is_finite() || residual > 64.0 * f64::EPSILON * scale
-                })
-                .unwrap_or(i32::MAX)
-        })
-        .collect();
-    let Some(last) = first.iter().rposition(|&i| i <= m) else {
-        return;
-    };
     // Use the derivative buffer for the minimal solution, up to the last affected degree.
-    let extents = [qm.extent(0), last + 1];
+    let extents = [qm.extent(0), first.len()];
     let size = extents[0] * extents[1];
     let work = Mdspan::new(&mut work.data[..size], extents);
     let jump = core::f64::consts::FRAC_PI_2.copysign(z.im);
     lqmn_large(z, exterior_root, cq0 - c64(0.0, jump), Mdspan::new(work.data, extents), km);
     assoc_legendre_p_for_each_m_abs_m::<false, _>(m, z, 2, false, |i, v, e| {
-        if let Some(last) = first[..=last].iter().rposition(|&start| i >= start) {
+        if let Some(last) = first.iter().rposition(|&(start, _)| i >= start - 1) {
             assoc_legendre_p_for_each_n_from::<false, _>(int(last), i, z, (v, e), |j, p| {
-                if i >= first[j as usize] {
+                let (start, predecessor) = &mut first[j as usize];
+                if i >= *start - 1 {
                     let q = work[(i, j)];
                     // The odd-order swap and neg_if_odd(i / 2, ...) multiply q by i^m.
                     let q = if i % 2 == 0 { q } else { c64(-q.im, q.re) };
-                    qm[(i, j)] = utils::neg_if_odd(i / 2, q) + c64(-p.im, p.re) * jump;
+                    let q = utils::neg_if_odd(i / 2, q) + c64(-p.im, p.re) * jump;
+                    if i == *start - 1 {
+                        // Only the first repaired derivative uses this predecessor.
+                        *predecessor = q;
+                    } else {
+                        // Keep the forward sign of each component that remains zero.
+                        let old = qm[(i, j)];
+                        let keep_zero = |v, f| if v == 0.0 && f == 0.0 { f } else { v };
+                        qm[(i, j)] = c64(keep_zero(q.re, old.re), keep_zero(q.im, old.im));
+                    }
                 }
             });
         }
@@ -1569,6 +1568,7 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
     let zq = near.map_or_else(|| zs.sqrt(), |near| near.root);
     let cq0 = q0_c64(z);
     let complex_interior = xc <= 1.0 && !z.is_real();
+    let mut first = Vec::new();
     if near.map_or(xc < 1.0001, |near| near.backward_start.is_none()) {
         cqm[(0, 0)] = cq0;
         cqm[(1, 0)] = -1.0 / zq;
@@ -1587,16 +1587,33 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
             }
         }
 
+        let exterior_root = c64(-zq.im, zq.re);
+        let km = (complex_interior && m >= LQ_INTERIOR_CHECK_ORDER)
+            .then(|| lq_backward_start(z, exterior_root, n))
+            .flatten();
         for i in 2..=m {
+            let check = km.is_some() && i >= LQ_INTERIOR_CHECK_ORDER;
             for j in 0..=n {
                 let i_ = f64::from(i);
                 cqm[(i, j)] = z * (-2.0 * (i_ - 1.0)) / zq * cqm[(i - 1, j)]
                     - cqm[(i - 2, j)] * int_product(&[ls, j + i - 1, j - i + 2]);
+                let degree = j as usize;
+                if check
+                    && first
+                        .get(degree)
+                        .is_none_or(|&(start, _)| start == i32::MAX)
+                    && lqmn_interior_needs_repair(z, zq, &cqm, i, j)
+                {
+                    if degree >= first.len() {
+                        first.resize(degree + 1, (i32::MAX, C64::ZERO));
+                    }
+                    first[degree].0 = i;
+                }
             }
         }
 
-        if complex_interior && m >= LQ_INTERIOR_CHECK_ORDER {
-            lqmn_interior(z, zq, cq0, &mut cqm, &mut cqd);
+        if let Some(km) = km.filter(|_| !first.is_empty()) {
+            lqmn_interior(z, exterior_root, cq0, km, &mut first, &mut cqm, &mut cqd);
         }
     } else {
         let km = near
@@ -1612,8 +1629,12 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
 
     for i in 1..=m {
         for j in 0..=n {
+            let prev = first
+                .get(j as usize)
+                .filter(|&&(start, _)| start == i)
+                .map_or_else(|| cqm[(i - 1, j)], |&(_, predecessor)| predecessor);
             cqd[(i, j)] = z * f64::from(ls * i) / zs * cqm[(i, j)]
-                + int_product(&[i + j, j - i + 1]) / zq * cqm[(i - 1, j)];
+                + int_product(&[i + j, j - i + 1]) / zq * prev;
         }
     }
 
