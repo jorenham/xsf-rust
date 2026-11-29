@@ -8,7 +8,7 @@ use core::f64::consts::{LN_2, SQRT_2};
 use core::ops::Range;
 use num_traits::Zero;
 
-use crate::ext::{HYP2F1_RECUR_MAXITER, hyp2f1_poly_dd};
+use crate::ext::{abs_gamma_ratio_dd, hyp2f1_poly_dd};
 use crate::utils::{LN_PI, SQRT_EPSILON, SQRT_PI, is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::cephes::dd_real::{DoubleDouble, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum};
@@ -21,9 +21,6 @@ const EXACT_N_MINUS_1: core::ops::RangeInclusive<f64> = 1.0..=2.0 / f64::EPSILON
 /// The `|x|` below which `hyp2f1_sh` uses `gegenbauer_hyp2f1_origin` for the integer degrees of
 /// the Gegenbauer case: the odd ones for real x, and all of them for complex x
 const ORIGIN_RADIUS: f64 = 1e-5;
-
-// Above 1e5 factors, agreeing binom and beta values were within one ulp on the endpoint sweep.
-const JACOBI_LONG_PRODUCT: core::ops::RangeInclusive<f64> = 100_001.0..=HYP2F1_RECUR_MAXITER;
 
 // The cubic recurrence coefficient overflows if comparable parameters reach this size.
 const JACOBI_QUADRATIC_MIN_PARAM: f64 = pow2(342);
@@ -507,28 +504,42 @@ fn jacobi_endpoint_binom(k: f64, b: f64) -> f64 {
     } else if k == 1.0 {
         b + 1.0
     } else {
-        let binom = || {
-            // Rounding k + b to an integer can lose the sign of an underflow.
-            let negative_factors = (-b).floor().clamp(0.0, k);
-            crate::binom(k + b, k).copysign(neg_one_pow(negative_factors))
+        let integer = b.fract() == 0.0;
+        // An integer b can terminate the product after only b factors.
+        // After symmetry, an integer binomial with at least MAX_EXP factors is at least
+        // binom(2 MAX_EXP, MAX_EXP) >= 2^MAX_EXP. Bound the noninteger product at the same cost.
+        let limit = f64::from(f64::MAX_EXP);
+        // Rounding k + b to an integer can lose the sign of an underflow.
+        let sign = neg_one_pow((-b).floor().clamp(0.0, k));
+        if k < limit || (integer && (0.0..limit).contains(&b)) {
+            if let Some(p) = hyp2f1_poly_dd(-k, -b, 1.0, 1.0) {
+                return p.to_f64().0;
+            }
+        } else if integer {
+            return sign * f64::INFINITY;
+        }
+        // For noninteger b <= -k/2, k + b is exact (Sterbenz up to |b| = 2k, then k is a
+        // smaller integer). Reflect to binom(-1 - b, k) to avoid large negative Gamma arguments.
+        let top = k + b;
+        let u = if b <= -0.5 * k {
+            DoubleDouble::new(-top)
+        } else {
+            DoubleDouble::new(b) + 1.0
         };
-        // 1 / (k B(k, b + 1)) avoids rounding k + b near a gamma pole.
-        let beta_binom = || {
+        let numerator = u + k;
+        if let Some(p) = abs_gamma_ratio_dd([numerator], [DoubleDouble::new(k + 1.0), u]) {
+            return p.copysign(sign);
+        }
+        if numerator.lo != 0.0 {
+            // 1 / (k B(k, b + 1)) avoids rounding k + b near a gamma pole.
+            // The reflected numerator -b is exact. On the positive side this tests k + b + 1.
             let (x, y) = if k > b.abs() { (b, k) } else { (k, b) };
             let beta = crate::beta(x, y + 1.0);
-            beta.is_normal().then(|| 1.0 / x / beta)
-        };
-        // An integer b can terminate the product after only b factors.
-        if JACOBI_LONG_PRODUCT.contains(&k) && b > -1.0 && b.fract() != 0.0 {
-            let p = binom();
-            if beta_binom() == Some(p) {
-                return p;
+            if beta.is_normal() {
+                return 1.0 / x / beta;
             }
         }
-        hyp2f1_poly_dd(-k, -b, 1.0, 1.0)
-            .map(|p| p.to_f64().0)
-            .or_else(beta_binom)
-            .unwrap_or_else(binom)
+        crate::binom(top, k).copysign(sign)
     }
 }
 

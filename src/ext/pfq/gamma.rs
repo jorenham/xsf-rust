@@ -2,7 +2,8 @@
 
 use super::asymptotic::Alg;
 use super::{Dd, Scaled, SeriesReal, ln_dd, ln_gamma};
-use crate::xsf::cephes::dd_real::{LN_SQRT_2PI_DD, frexp_f64};
+use crate::ext::exp_rounded;
+use crate::xsf::cephes::dd_real::{LN_SQRT_2PI_DD, LOG2, frexp_f64};
 
 /// The `|x|` below which `ln_gamma` is by `lgam`, so that `mul_gammas` shifts `x` to Stirling's
 /// formula
@@ -154,6 +155,19 @@ fn mul_gammas_in(
         }
     }
     Some(y)
+}
+
+/// The absolute Gamma ratio if its estimated relative error before rounding fits in one unit
+/// roundoff. Subtracting large log-Gamma values can lose precision even in double-double.
+pub(crate) fn abs_gamma_ratio_dd(
+    num: impl IntoIterator<Item = Dd>,
+    den: impl IntoIterator<Item = Dd>,
+) -> Option<f64> {
+    let y = mul_gammas_in(num, den, Scaled::new(1.0, 0, 0.0)?, true, &mut [])?;
+    (y.err <= 0.5 * f64::EPSILON).then(|| {
+        let l = y.l + ln_dd(y.m.abs()) + LOG2 * f64::from(y.e);
+        exp_rounded(l)
+    })
 }
 
 /// `exp(l) sum` times `Gamma(num_0) ... / (Gamma(den_0) ...)`, where `err` is the absolute
