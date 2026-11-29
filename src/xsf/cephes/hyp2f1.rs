@@ -283,9 +283,9 @@ pub(crate) fn max_term_index(a: f64, b: f64, c: f64, x: f64) -> f64 {
 fn hyt2f1(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
     let ia = a.round() as i32;
     let ib = b.round() as i32;
-    // a is a negative integer (including zero, up to HYP2F1_EPS)
+    // a is a negative integer (including zero, up to HYP2F1_EPS, in the i32 range)
     let neg_int_a = a <= 0.0 && (a - f64::from(ia)).abs() < HYP2F1_EPS;
-    // b is a negative integer (including zero, up to HYP2F1_EPS)
+    // b is a negative integer (including zero, up to HYP2F1_EPS, in the i32 range)
     let neg_int_b = b <= 0.0 && (b - f64::from(ib)).abs() < HYP2F1_EPS;
 
     let s = 1.0 - x;
@@ -324,7 +324,8 @@ fn hyt2f1(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
     hys2f1_checked(a, b, c, x)
 }
 
-/// Two-term connection at 1 - x for nonintegral c - a - b (DLMF 15.8.4, AMS55 15.3.6).
+/// Two-term connection at 1 - x (DLMF 15.8.4, AMS55 15.3.6), for c - a - b away from an integer
+/// or beyond `HYP2F1_MAXITER`.
 fn hyt2f1_connection(
     a: f64,
     b: f64,
@@ -387,9 +388,10 @@ fn hyt2f1_connection(
     }
 }
 
-/// Psi expansion at 1 - x for integral c - a - b (Cephes, AMS55 15.3.10-12).
+/// Psi expansion at 1 - x for c - a - b within `HYP2F1_EPS` of an integer (Cephes, AMS55
+/// 15.3.10-12).
 fn hyt2f1_psi(a: f64, b: f64, c: f64, s: f64, d: f64, id: f64) -> (f64, f64, f64) {
-    // Although AMS55 does not explicitly state it, this expansion fails
+    // Although AMS55 does not explicitly state it, this expansion can fail
     // for negative integer a or b, since the psi and Gamma functions
     // involved have poles.
     let (e, d1, d2, aid) = if id >= 0.0 {
@@ -428,7 +430,7 @@ fn hyt2f1_psi(a: f64, b: f64, c: f64, s: f64, d: f64, id: f64) -> (f64, f64, f64
         p *= (b + t + d1) / (t + 1.0 + e);
         t += 1.0;
         if t > HYP2F1_MAXITER as f64 {
-            // should never happen
+            // not converged, e.g. for large parameters
             return (f64::NAN, 1.0, 1.0);
         }
         if !(y == 0.0 || (q / y).abs() > HYP2F1_EPS) {
@@ -454,7 +456,6 @@ fn hyt2f1_psi(a: f64, b: f64, c: f64, s: f64, d: f64, id: f64) -> (f64, f64, f64
         y1_err += t * p.abs();
     }
 
-    // nosum:
     let gamma_c = gamma(c);
     let f1 = gamma(e) * gamma_c * (rgamma(a + d1) * rgamma(b + d1));
     let f = gamma_c * (rgamma(a + d2) * rgamma(b + d2));
