@@ -7,7 +7,7 @@ use core::f64::consts::{FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, LN_2, PI, TAU};
 use num_complex::Complex;
 use num_traits::ToPrimitive;
 
-use crate::utils::{EGAMMA, FRAC_PI_SQ_6, LN_PI, mul_exp, neg_if_odd, pow2};
+use crate::utils::{EGAMMA, FRAC_PI_SQ_6, LN_PI, is_neg_int, mul_exp, neg_if_odd, pow2};
 use crate::xsf::airy::{airy, airy_scaled};
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, ViaC64, c64};
@@ -2176,7 +2176,7 @@ pub fn besselpoly(a: f64, lambda: f64, v: f64) -> f64 {
         };
     }
 
-    let n = if v < 0.0 && v.floor() == v { -v } else { v }; // J_(-n) = (-1)^n J_n
+    let n = if is_neg_int(v) { -v } else { v }; // J_(-n) = (-1)^n J_n
     let negate = n != v && n % 2.0 == 1.0;
 
     // Unlike in xsf, +-inf at the poles of the series (lambda + n + 1 = 0, -2, ...), with the sign
