@@ -3095,7 +3095,7 @@ def _inverse_arb(
     ref: Callable[[mp.mpf], mp.mpf]
     | Callable[[mp.mpf, mp.mpf], mp.mpf]
     | Callable[[mp.mpf, mp.mpf, mp.mpf], mp.mpf],
-) -> RealArb:
+) -> Callable[..., flint.arb]:
     """The root x of f(*a, x) = y for the inputs (*a, y), for a monotonic f: a ball around
     `ref(*a, y)` at 50 digits, which Arb confirms by the signs of f - y at its ends."""
 
@@ -3525,6 +3525,50 @@ def _chdtri() -> Out:
         (specs.r_chdtri,),
         (_inverse_arb(lambda v, x: _gammaincc_arb(v / 2, x / 2), specs.r_chdtri),),
         _rules_at(_gammaincinv_rules(True, 0.0), _chdtri_args, "(v / 2, y)"),
+    )
+
+
+def _gdtrib() -> Out:
+    """The shape b with P(b, a x) = p."""
+    arb = _inverse_arb(
+        lambda a, x, b: _gammainc_arb(b, a * x),
+        lambda a, x, p: specs.r_gdtrib(a, p, x),
+    )
+
+    def ball(a: flint.arb, p: flint.arb, x: flint.arb) -> flint.arb:
+        return arb(a, x, p)
+
+    return Out(
+        "gdtrib",
+        (specs.r_gdtrib,),
+        (ball,),
+        (
+            NAN,
+            Rule(
+                lambda a: not 0 <= a[1] <= 1,
+                math.nan,
+                "NaN outside of 0 <= p <= 1",
+            ),
+            Rule(
+                lambda a: not 0 < a[0] < math.inf or not 0 <= a[2] < math.inf,
+                math.nan,
+                "NaN outside of finite a > 0, finite x >= 0",
+            ),
+            Rule(
+                lambda a: a[1] == 0 and a[2] > 0,
+                math.inf,
+                "the limit for p -> 0+ at x > 0",
+            ),
+            Rule(lambda a: a[1] == 1, 0.0, "the limit for p -> 1-"),
+        ),
+        floors=(
+            Floor(
+                lambda _: True,
+                4e-16,
+                "the root depends on the platform's libm through `igamc`"
+                " (1.09e-15 at (17.78, 0.6429, 3.162e-8) on Windows)",
+            ),
+        ),
     )
 
 
@@ -5880,6 +5924,7 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
             ),
         )
     ),
+    ("gdtrib", "d_d_d-d"): Entry((_gdtrib(),)),
     ("pdtr", "d_d-d"): Entry(
         (_distribution("pdtr", True, _poisson, "(floor(k) + 1, m)", (K_M_NEG,)),)
     ),
@@ -6111,8 +6156,8 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
         "prolate_radial1", (SW_PROLATE_X,), overrides=(SW_PROLATE_R1_CANCELLATION,)
     ),
     **_spheroidal("prolate_radial2", (SW_PROLATE_X,)),
-    **_spheroidal("oblate_radial1", (), (False,)),
-    **_spheroidal("oblate_radial2", (), (False,)),
+    **_spheroidal("oblate_radial1", ()),
+    **_spheroidal("oblate_radial2", ()),
     ("mcm1", "d_d_d-d_d"): _mathieu_radial1(0),
     ("msm1", "d_d_d-d_d"): _mathieu_radial1(1),
     ("mcm2", "d_d_d-d_d"): _mathieu_radial2(0),
