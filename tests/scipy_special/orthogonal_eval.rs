@@ -47,6 +47,24 @@ fn test_jacobi_real_polynomial_negative_alpha() {
 }
 
 #[test]
+fn test_jacobi_integer_degree_near_negative_integer_alpha() {
+    let ulp = 2.0_f64.powi(-50);
+    let offsets = [(8.0, 2.0), (8.0, 11.0), (8.0, 113.0), (7.0, 2.0), (6.0, 2.0)];
+    let alphas = offsets.map(|(k, offset)| -k + offset * ulp);
+    // Arb, using the exact binary64 inputs.
+    let expected = [
+        3.700_810_803_933_901e-9,
+        3.700_810_803_914_124_4e-9,
+        3.700_810_803_689_987_8e-9,
+        -8.778_265_934_137_324e-8,
+        1.614_830_260_535_902_6e-6,
+    ];
+    let (n, b, x) = (20, 1.0, 0.9585);
+    np_assert_allclose!(alphas.map(|a| eval_jacobi(n, a, b, x)), expected, rtol = 1e-14);
+    np_assert_allclose!(alphas.map(|a| eval_jacobi(f64::from(n), a, b, x)), expected, rtol = 1e-14);
+}
+
+#[test]
 fn test_jacobi_symmetric_degree_one() {
     let a = f64::MAX;
     let x = 2f64.powi(-20);
