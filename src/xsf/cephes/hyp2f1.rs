@@ -1551,10 +1551,8 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
             regime_recur: call.regime_recur && w < HYP2F1_RECUR_NEAR1,
             ..call.child()
         };
-        if a.abs() < b.abs() {
-            return prefer_recur(s.powf(-a) * hyp2f1_impl(a, c - b, c, w, child), saved);
-        }
-        return prefer_recur(s.powf(-b) * hyp2f1_impl(b, c - a, c, w, child), saved);
+        let (u, v) = if a.abs() < b.abs() { (a, b) } else { (b, a) };
+        return prefer_recur(s.powf(-u) * hyp2f1_impl(u, c - v, c, w, child), saved);
     }
 
     // Unlike in xsf, NaN instead of inf for x > 1 (x < -1 returned above), where 2F1 is
@@ -1595,10 +1593,11 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         // `ln(1 - x)` if d = 1) for d > 0, while the transformations of `hyt2f1` converge.
         if x == 1.0 {
             if neg_int_ca_or_cb {
-                if d >= 0.0 {
-                    return hypf(a, b, c, x, d, saved);
-                }
-                return f64::INFINITY; // goto hypdiv
+                return if d >= 0.0 {
+                    hypf(a, b, c, x, d, saved)
+                } else {
+                    f64::INFINITY // goto hypdiv
+                };
             }
             if d <= 0.0 {
                 return f64::INFINITY; // goto hypdiv
@@ -1653,13 +1652,10 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         // starting values
         if e.abs() * MACHEP >= 1.0 || lost {
             let (z, err, _) = hyt2f1(c - a, c - b, c, x);
-            if x < 0.5 {
-                let (y, pfaff_err) = hys2f1_pfaff(a, b, c, x);
-                if pfaff_err < err {
-                    return y;
-                }
-            }
-            return s.powf(d) * z;
+            return match (x < 0.5).then(|| hys2f1_pfaff(a, b, c, x)) {
+                Some((y, pfaff_err)) if pfaff_err < err => y,
+                _ => s.powf(d) * z,
+            };
         }
         let mut d2 = hyp2f1_impl(a, b, e, x, call.child());
         let mut d1 = hyp2f1_impl(a, b, e + 1.0, x, call.child());
@@ -1725,9 +1721,10 @@ fn hypok(
     // estimate also exceeds 1, while `y` is accurate in absolute terms.
     let wrong = err_full > 1.0 && err_full.is_finite() && !(neg_int_a || neg_int_b);
     if y.is_finite() && (no_digit(err) && no_digit(err_full) || wrong) {
-        return f64::NAN;
+        f64::NAN
+    } else {
+        y
     }
-    y
 }
 
 /// The terminating `F(a, b; c; x)` in scaled double-double if it is more accurate than `y`, else
