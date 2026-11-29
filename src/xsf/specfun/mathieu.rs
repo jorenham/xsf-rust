@@ -1064,14 +1064,8 @@ pub(crate) fn mtu12(
 
     // allocate memory after a possible NAN return
     let fg = try_zeroed(251);
-    let bj1 = try_zeroed(252);
-    let dj1 = try_zeroed(252);
-    let bj2 = try_zeroed(252);
-    let dj2 = try_zeroed(252);
-    let by1 = try_zeroed(252);
-    let dy1 = try_zeroed(252);
-    let by2 = try_zeroed(252);
-    let dy2 = try_zeroed(252);
+    let [bj1, dj1, bj2, dj2, by1, dy1, by2, dy2] =
+        core::array::from_fn(|_| try_zeroed(252));
 
     let (
         Some(mut fg),
