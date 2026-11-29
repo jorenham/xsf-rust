@@ -1041,6 +1041,33 @@ fn test_hyp2f1_c64_triangle_map() {
 }
 
 #[test]
+fn test_hyp2f1_c64_near_negative_integer_upper_and_integer_balance() {
+    // Arb at the exact binary64 inputs, with 2000 bits.
+    let c = 1.0 - 3.6e-15;
+    let h = 2e-12;
+    let (cut_a, cut_c) = (-7.0 - 1.4e-14, 0.3 + 5.6e-15);
+    let (cut_re, cut_im) = (-3.725_280_998_440_896e-9, 1.663_145_302_359_262e-22);
+    for ((a, b, c, x, y), (re, im)) in [
+        ((-4.0 - 2e-15, 2.0, c, 0.7, 0.6), (0.904_500_000_000_011_2, 0.756_000_000_000_000_3)),
+        (
+            (-3.0 + 1e-15, 1.0, 1.0 + 3e-14, 0.9, 0.4),
+            (-0.046_999_999_999_990_515, 0.051_999_999_999_988_75),
+        ),
+        // Subtracting the upper parameters in reverse order rounds the balance to 1.
+        ((-18.0 - h, 0.1, -16.9 - h, 1.04, 0.2), (5.464_124_202_688_048, 2.171_701_175_684_294)),
+        ((cut_a, 0.3, cut_c, 1.0625, -1e-25), (cut_re, -cut_im)),
+        ((cut_a, 0.3, cut_c, 1.0625, 1e-25), (cut_re, cut_im)),
+        // Nearby controls, including the terminating polynomial.
+        ((-4.0, 2.0, c, 0.7, 0.6), (0.904_500_000_000_009_9, 0.756_000_000_000_002_3)),
+    ] {
+        let z = c64(x, y);
+        let value = xsf::hyp2f1(a, b, c, z);
+        assert_components_close(value, c64(re, im));
+        assert_eq!(value, xsf::hyp2f1(b, a, c, z));
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_rounded_integer_balance() {
     for (a, b, c, x, y, re, im) in [
         (
