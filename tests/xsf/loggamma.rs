@@ -168,6 +168,17 @@ fn test_rgamma_c64_overflow_at_large_even_real_part() {
 }
 
 #[test]
+fn test_rgamma_c64_unresolved_phase() {
+    for z in [c64(10.0, -9e307), c64(0.0, -3e154), c64(10.0, -3e154)] {
+        let w = xsf::rgamma(z);
+        assert!(w.re == f64::INFINITY && w.im.is_nan(), "{z:?}: {w:?}");
+    }
+
+    // Arb at the binary64 input, where the phase spacing is still one radian.
+    assert_eq!(xsf::rgamma(c64(10.0, 2.791e14)), c64(f64::INFINITY, f64::NEG_INFINITY));
+}
+
+#[test]
 fn test_rgamma_c64_log_overflow() {
     // 1/Gamma overflows, and so does the imaginary part of its logarithm.
     let y = 8.988_465_674_311_05e307;
