@@ -1053,6 +1053,147 @@ fn rounded_euler_power_is_complex(a: f64, b: f64, c: f64, x: f64) -> bool {
     rounded && (nonzero(a, b) || nonzero(b, a))
 }
 
+/// Whether `c - upper` is exactly a nonpositive integer in double-double
+fn euler_ends(c: f64, upper: f64) -> bool {
+    let t = c - Dd::new(upper);
+    t.is_integer() && t.hi <= 0.0
+}
+
+/// Cephes' excess `c - a - b`
+fn euler_excess(a: f64, b: f64, c: f64, x: f64) -> f64 {
+    // Unlike in xsf, for x > 1 where the two upper orders round differently, take the exact
+    // double-double excess if it is an integer and `c - a` or `c - b` is exactly a nonpositive
+    // integer. Else prefer a nonintegral rounding, then the one closest to an integer, then
+    // the smaller one. Then neither the Euler entry nor whether its power is real depends on
+    // the order of `a` and `b`.
+    let (ab, ba) = (c - a - b, c - b - a);
+    let key = |t: f64| {
+        let i = t.round();
+        (t == i, (t - i).abs(), t)
+    };
+    match (x > 1.0 && ab != ba).then(|| c - (Dd::new(a) + b)) {
+        Some(exact) if exact.is_integer() && (euler_ends(c, a) || euler_ends(c, b)) => exact.hi,
+        Some(_) if key(ba) < key(ab) => ba,
+        _ => ab,
+    }
+}
+
+/// Early Cephes special values, plus outermost-only exact equalities and terminating sums at
+/// x = 1. `None` resumes dispatch.
+fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
+    // Unlike in xsf, also for c = 0 (DLMF 15.2.5 with m = 0).
+    if a == 0.0 || b == 0.0 {
+        return Some(1.0);
+    }
+
+    // Unlike in xsf, return the limit 1 as c -> +inf (DLMF 15.12.2), also at x = 1
+    // (DLMF 15.4.20) and on both lips of the cut.
+    if c == f64::INFINITY && a.is_finite() && b.is_finite() && x.is_finite() {
+        return Some(1.0);
+    }
+
+    // Unlike in xsf, also for b = -1, where later paths can give NaN. And evaluate
+    // `(c - b x) / c` in double-double, without flushing results below 1e-15 to 0.
+    if (a == -1.0 || b == -1.0) && c != 0.0 {
+        let b = if a == -1.0 { b } else { a };
+        /* hyp2f1(-1, b; c; x) = 1 - (b/c)*x, c != 0 */
+        let rounded = 1.0 - (b / c) * x;
+        // As `(c' - b' x') / c'` for the significands `b'`, `c'` and `x' = x 2^(e_b - e_c)`,
+        // so the product (and its rounding error) is subnormal only if negligible next to
+        // `c'`. If it overflows, fall back to the rounded value.
+        let ((b, e_b), (c, e_c)) = (frexp_f64(b), frexp_f64(c));
+        let x = ldexp_f64(x, e_b - e_c);
+        let exact = f64::from((Dd::new(c) - Dd::new(b) * x) / c);
+        return Some(if exact.is_nan() { rounded } else { exact });
+    }
+
+    // In the transformations, c - a or c - b can round to c.
+    if !call.outer {
+        return None;
+    }
+
+    // Unlike in xsf, for exact c = a = -m or c = b = -m, first try the degree m polynomial
+    // (DLMF 15.2.5) in double-double, also beyond the Cephes region |x| < 1 or x = -1. At
+    // this pole of c, it takes the terminating polynomial, not the power of DLMF 15.2.6.
+    //
+    // Unlike in xsf, at x = 1 also try the Chu-Vandermonde product (DLMF 15.4.24) of
+    // `hyp2f1_recur` if an upper is a negative integer above c, as later paths can give NaN.
+    let c_eq = a == c || b == c;
+    let ends = |t: f64| is_nonpos_int(t) && t > c;
+    if c.is_finite() && is_nonpos_int(c) && (c_eq || x == 1.0 && (ends(a) || ends(b))) {
+        // If the recurrence is inaccurate, use (1 - x)^m for a = b = c, return an exact zero
+        // if proven, or else resume dispatch.
+        let y = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
+        if let Some((y, _)) = y.filter(is_accurate) {
+            return Some(y);
+        }
+        if a == b && b == c {
+            return Some(pow_1mx(x, -c));
+        }
+        if c_eq && sums_to_zero(if a == c { b } else { a }, -c, x) {
+            return Some(0.0);
+        }
+    }
+
+    // Unlike in xsf, for exact c = a or c = b, the power of (1 - x) to minus the other upper
+    // (DLMF 15.4.6) before the other cases, also beyond the Cephes region |x| < 1 or x = -1,
+    // where later paths can lose digits or diverge. Below the cut by `pow_1mx`, where Cephes
+    // and the recurrence for large parameters round 1 - x. Not for a nonpositive integer c
+    // (see above), nor for a nonfinite c with -1 <= x < 1. On the cut, the power for an
+    // integral exponent, inf at a distance of at least `HYP2F1_EPS` from an integer, and
+    // else resume dispatch.
+    if (x.abs() > 1.0 || x < 1.0 && c.is_finite()) && c_eq && !is_nonpos_int(c) {
+        let e = if a == c { b } else { a };
+        if x < 1.0 {
+            return Some(pow_1mx(x, -e));
+        }
+        let ie = e.round();
+        if e == ie {
+            return Some((1.0 - x).powf(-e));
+        }
+        if (e - ie).abs() >= HYP2F1_EPS {
+            return Some(f64::INFINITY);
+        }
+    }
+    None
+}
+
+/// Boundary values on the finite cut in the outermost call, with `id` the rounded
+/// `euler_excess`. `Some(NaN)` is final and `None` resumes dispatch.
+fn cut_value(
+    a: f64,
+    b: f64,
+    c: f64,
+    x: f64,
+    id: f64,
+    [neg_int_a, neg_int_b]: [bool; 2],
+) -> Option<f64> {
+    // Unlike in xsf, use the Euler transformation (DLMF 15.8.1) with its polynomial in
+    // double-double when exactly one upper is near (not at) a nonpositive integer and the
+    // other's complement `c - other` terminates, as the ordinary series diverges.
+    let (perturbed, other) = if neg_int_a { (a, b) } else { (b, a) };
+    if neg_int_a != neg_int_b && !is_nonpos_int(perturbed) && euler_ends(c, other) {
+        let c_dd = Dd::new(c);
+        let ln_p = (c_dd - a - b) * ln_dd(Dd::new(x) - 1.0);
+        let poly = if a == c || b == c {
+            Scaled::new(1.0, 0, 0.0)
+        } else {
+            hyp2f1_poly_dd(c_dd - a, c_dd - b, c_dd, x)
+        };
+        if let Some((y, _)) = poly.map(|y| y.mul_exp(ln_p).to_f64()).filter(is_accurate) {
+            // Take the sign of the real-part factor `cos(pi (c - a - b))` from the parity of
+            // `id`, assuming the exact exponent is close to it.
+            return Some(neg_if_odd(id, y));
+        }
+    }
+
+    // Unlike in xsf, do not use a rounded Euler exponent as an integer on the cut.
+    if !(neg_int_a || neg_int_b) && rounded_euler_power_is_complex(a, b, c, x) {
+        return Some(f64::NAN);
+    }
+    None
+}
+
 /// `hyp2f1` for the `call`, bypassing its special cases at x = 1 (but not the Gauss sum there)
 fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     let (mut p, mut q, mut r, mut y);
@@ -1068,88 +1209,10 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         return 1.0;
     }
 
-    // Unlike in xsf, for x > 1 where `c - a - b` rounds differently in the two orders of `a` and
-    // `b`, take the integer it is exactly (in double-double) if the Euler transformation below
-    // terminates (`c - a` or `c - b` is exactly a nonpositive integer). Else take the rounding
-    // closest to an integer without being one. Then neither the entry into that transformation nor
-    // whether its power is real depends on that order.
-    let (ab, ba) = (c - a - b, c - b - a);
-    let key = |t: f64| (t == t.round(), (t - t.round()).abs(), t);
-    let euler_ends = |param: f64| {
-        let t = c - Dd::new(param);
-        t.is_integer() && t.hi <= 0.0
-    };
-    let d = match (x > 1.0 && ab != ba).then(|| c - (Dd::new(a) + b)) {
-        Some(exact) if exact.is_integer() && (euler_ends(a) || euler_ends(b)) => exact.hi,
-        Some(_) if key(ba) < key(ab) => ba,
-        _ => ab,
-    };
+    let d = euler_excess(a, b, c, x);
     let mut id = d.round();
-
-    // Unlike in xsf, also for c = 0 (DLMF 15.2.5 for m = 0, see below)
-    if a == 0.0 || b == 0.0 {
-        return 1.0;
-    }
-
-    // Unlike in xsf, 2F1 -> 1 as c -> inf (DLMF 15.12.2), also at x = 1 (DLMF 15.4.20) and on
-    // both lips of the cut x > 1
-    if c == f64::INFINITY && a.is_finite() && b.is_finite() && x.is_finite() {
-        return 1.0;
-    }
-
-    // Unlike in xsf, also for b = -1, where the paths below can give NaN. And as `(c - b x) / c`
-    // in double-double, instead of rounding results below 1e-15 to 0.
-    if (a == -1.0 || b == -1.0) && c != 0.0 {
-        let b = if a == -1.0 { b } else { a };
-        /* hyp2f1(-1, b; c; x) = 1 - (b/c)*x, c != 0 */
-        let rounded = 1.0 - (b / c) * x;
-        // As `(c' - b' x') / c'` for the significands `b'` and `c'` of `b` and `c`, and
-        // `x' = x 2^(e_b - e_c)`, so that the product (and its rounding error) is subnormal only
-        // if it is negligible next to `c'`, and NaN if it overflows
-        let ((b, e_b), (c, e_c)) = (frexp_f64(b), frexp_f64(c));
-        let x = ldexp_f64(x, e_b - e_c);
-        let exact = f64::from((Dd::new(c) - Dd::new(b) * x) / c);
-        return if exact.is_nan() { rounded } else { exact };
-    }
-
-    // Unlike in xsf, the polynomial of degree m of DLMF 15.2.5 for c = a = -m or c = b = -m, not
-    // (1 - x)^(-b) of DLMF 15.2.6 or inf.
-    //
-    // Unlike in xsf, also at x = 1 for a or b a negative integer above c, the Chu-Vandermonde
-    // product of `hyp2f1_recur` (DLMF 15.4.24), as the paths below can give NaN there.
-    //
-    // (only in the outermost call, as in the transformations c - a can round to c)
-    let (c_eq, ends) = (a == c || b == c, |t: f64| is_nonpos_int(t) && t > c);
-    if outer && c.is_finite() && is_nonpos_int(c) && (c_eq || x == 1.0 && (ends(a) || ends(b))) {
-        // By `hyp2f1_recur` in double-double, else for a = b = c by (1 - x)^m (as both are that
-        // then), or 0 if exactly that, else by the paths below
-        let y = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
-        if let Some((y, _)) = y.filter(is_accurate) {
-            return y;
-        }
-        if a == b && b == c {
-            return pow_1mx(x, -c);
-        }
-        if c_eq && sums_to_zero(if a == c { b } else { a }, -c, x) {
-            return 0.0;
-        }
-    }
-
-    // Unlike in xsf, for c = a or c = b, the power `(1 - x)^-b` or `(1 - x)^-a` of DLMF 15.4.6,
-    // as the paths below lose digits or diverge for |x| > 1, and round 1 - x for -1 <= x < 1 (as
-    // does the recurrence for large parameters). For x > 1 only if the exponent is an integer,
-    // else inf, as for the other powers (see below). Not for an integer c <= 0 (see above), nor
-    // for x > 1 with an exponent within `HYP2F1_EPS` of an integer, nor for -1 <= x < 1 and an
-    // infinite c, nor in the transformations, where c - a or c - b can round to c.
-    if outer && (ax > 1.0 || x < 1.0 && c.is_finite()) && (a == c || b == c) && !is_nonpos_int(c) {
-        let e = if a == c { b } else { a };
-        if x < 1.0 {
-            return pow_1mx(x, -e);
-        } else if e == e.round() {
-            return s.powf(-e);
-        } else if (e - e.round()).abs() >= HYP2F1_EPS {
-            return f64::INFINITY;
-        }
+    if let Some(y) = special_value(a, b, c, x, call) {
+        return y;
     }
 
     let neg_int_a = near_neg_int(a);
@@ -1196,15 +1259,15 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     // integer that terminates it before that term, nor if x / (x - 1) rounds to 1 or exceeds it
     // (x >= 1).
     let ic = c.round(); /* nearest integer to c */
-    // (whether a or b is an integer `is_int` that terminates the series before the term 1 - c)
-    let terminates = |is_int: fn(f64) -> bool| is_int(a) && ia > ic || is_int(b) && ib > ic;
+    // (whether a or b is an exact nonpositive integer above `ic`)
+    let terminates_before_pole = || is_nonpos_int(a) && ia > ic || is_nonpos_int(b) && ib > ic;
     // Unlike in xsf, +inf at a pole of c (as below) for any finite x, where xsf can return -inf,
     // NaN or a finite value. Not for c = a or c = b (see above).
-    let pole = c.is_finite() && is_nonpos_int(c) && !terminates(is_nonpos_int);
+    let pole = c.is_finite() && is_nonpos_int(c) && !terminates_before_pole();
     if pole && a != c && b != c && x.is_finite() {
         return f64::INFINITY; // goto hypdiv
     }
-    if near_pole(c) && !terminates(is_nonpos_int) && x / (x - 1.0) < 1.0 {
+    if near_pole(c) && !terminates_before_pole() && x / (x - 1.0) < 1.0 {
         let (y, err) = if x > 0.0 {
             hys2f1_min(a, b, c, x)
         } else {
@@ -1213,41 +1276,10 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         return if err < HYP2F1_ETHRESH { y } else { f64::NAN };
     }
 
-    // Unlike in xsf, for finite x > 1 with exactly one of `a` and `b` near (not at) a
-    // non-positive integer and `c` minus the other a non-positive integer, use the Euler
-    // transformation (DLMF 15.8.1) with its polynomial in double-double: the paths below sum a
-    // diverging power series.
-    //
-    // The real part of the power has the factor `cos(pi (c - a - b))`, which rounds to `(-1)^id`
-    // as `c - a - b` is within `HYP2F1_EPS` of the integer `id`.
-    let (perturbed, other) = if neg_int_a { (a, b) } else { (b, a) };
-    if outer
-        && x > 1.0
-        && x.is_finite()
-        && neg_int_a != neg_int_b
-        && !is_nonpos_int(perturbed)
-        && euler_ends(other)
-    {
-        let c_dd = Dd::new(c);
-        let ln_p = (c_dd - a - b) * ln_dd(Dd::new(x) - 1.0);
-        let poly = if c_eq {
-            Scaled::new(1.0, 0, 0.0)
-        } else {
-            hyp2f1_poly_dd(c_dd - a, c_dd - b, c_dd, x)
-        };
-        if let Some((y, _)) = poly.map(|y| y.mul_exp(ln_p).to_f64()).filter(is_accurate) {
-            return neg_if_odd(id, y);
+    if outer && x > 1.0 && x.is_finite() {
+        if let Some(y) = cut_value(a, b, c, x, id, [neg_int_a, neg_int_b]) {
+            return y;
         }
-    }
-
-    // Unlike in xsf, do not use a rounded Euler exponent as an integer on the cut.
-    if outer
-        && x > 1.0
-        && x.is_finite()
-        && !(neg_int_a || neg_int_b)
-        && rounded_euler_power_is_complex(a, b, c, x)
-    {
-        return f64::NAN;
     }
 
     // Unlike in xsf (scipy/xsf#470), not if `c - a` or `c - b` rounds to `c`, where the Euler
@@ -1373,7 +1405,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
             if c <= 0.0 && near(c, ic) {
                 /* c is a negative integer */
                 /* check if termination before explosion */
-                if terminates(near_neg_int) {
+                if neg_int_a && ia > ic || neg_int_b && ib > ic {
                     break 'hypok;
                 }
                 // Unlike in xsf, the polynomial in scaled double-double for an integer a or b <= 0
