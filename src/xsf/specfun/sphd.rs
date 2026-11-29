@@ -917,7 +917,8 @@ fn rmn2l(
     // Status value is only checked for the occurrence of Status::NoMemory.
     //
     // Unlike in xsf, r2d is also computed in this case, and rswfo does not look at id: it
-    // compares the truncated series with rmn2so by the Wronskian.
+    // compares the truncated series with rmn2so by the Wronskian. Only the seed of
+    // `rmn2_continue` also requires Status::Ok and a small id.
     let truncated = np >= nm2;
 
     let b0 = f64::from(kd * m) / x.powf(3.0) / (1.0 - f64::from(kd) / (x * x)) * (*r2f);
@@ -1600,11 +1601,14 @@ pub(crate) fn rswfo(
             let eps = R2_SERIES_EPS;
             let residual = |f, d| wronskian_residual(c * x * x + c, *r1f, *r1d, f, d);
             let mut err = residual(*r2f, *r2d);
+            // The Legendre pair is normalized by the Wronskian, so the continuation must also be
+            // within one digit of series accuracy to replace it.
+            let mut bound = err;
             if x > 1.0 && (err > eps || err.is_nan()) {
                 let [f, d, est] = rmn2_legendre(m, n, c, x, &df, *r1f, *r1d);
                 if (est <= eps || est < err) && f.is_finite() && d.is_finite() {
                     (*r2f, *r2d) = (f, d);
-                    err = est;
+                    (err, bound) = (est, est.min(R2_CONTINUE_TOL));
                 }
             }
             // Unlike in xsf, continue inward when the expansions lose a digit of series accuracy.
@@ -1614,7 +1618,7 @@ pub(crate) fn rswfo(
                     let agrees = |a: f64, b: f64| (a - b).abs() < R2_CONTINUE_TOL * b.abs();
                     let f = if agrees(*r2f, f) { *r2f } else { f };
                     let d = if agrees(*r2d, d) { *r2d } else { d };
-                    if residual(f, d) < err {
+                    if residual(f, d) < bound {
                         (*r2f, *r2d) = (f, d);
                     }
                 }
