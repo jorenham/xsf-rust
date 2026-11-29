@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/cpu/legendre.h` (scipy/xsf@a0c50d0) and `xsf/cpu/recur.h`
+//! Translated into pure Rust from `xsf/cpu/legendre.h` (scipy/xsf@a0bd85c) and `xsf/cpu/recur.h`
 //! (scipy/xsf@b1eb270), for `T` either `double` or `std::complex<double>`. The dual numbers of
 //! `xsf/cpu/dual.h`, which xsf uses for derivatives, are not translated.
 //!
@@ -925,7 +925,6 @@ fn lqn_c64(z: C64, mut cqn: Mdspan<'_, C64, 1>, mut cqd: Mdspan<'_, C64, 1>) {
     let mut cqf0 = C64::ZERO;
     let (mut cqf1, mut cqf2);
 
-    // Unlike in xsf, require zero imaginary part for the pole at 1.
     if z.re == 1.0 && z.is_real() {
         for k in 0..=n {
             cqn[k] = c64(SPECFUN_INF, 0.0);

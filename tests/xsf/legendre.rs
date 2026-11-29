@@ -321,6 +321,14 @@ fn test_legendre_q_all_c64_pole_at_one() {
         let (q, d) = xsf::legendre_q_all(0, c64(1.0, sign * 0.0));
         assert_eq!([q[0], d[0]], [c64(1e300, 0.0); 2]);
     }
+
+    // The backward recurrence needs a positive start degree at z = 1 + 0.4i.
+    let (_, d) = xsf::legendre_q_all(1, c64(1.0, 0.4));
+    xsref::np_assert_allclose!(
+        [d[0].re, d[0].im],
+        [0.240_384_615_384_615_4, 1.201_923_076_923_076_9],
+        rtol = 1e-15
+    );
 }
 
 #[test]
