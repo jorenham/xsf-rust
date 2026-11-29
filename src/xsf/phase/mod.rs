@@ -37,7 +37,6 @@ impl Quadrant {
 
 // A phase of `quadrant` quarter turns plus `angle`.
 // The exact reducers give |angle| <= pi/4.
-#[derive(Clone, Copy)]
 pub(super) struct ReducedPhase {
     pub(super) quadrant: Quadrant,
     pub(super) angle: f64,
