@@ -1113,7 +1113,8 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
     }
 
     // Unlike in xsf, for exact c = a = -m or c = b = -m, first try the degree m polynomial
-    // (DLMF 15.2.5) in double-double, also beyond the Cephes region |x| < 1 or x = -1.
+    // (DLMF 15.2.5) in double-double, also beyond the Cephes region |x| < 1 or x = -1. At
+    // this pole of c, it takes the terminating polynomial, not the power of DLMF 15.2.6.
     //
     // Unlike in xsf, at x = 1 also try the Chu-Vandermonde product (DLMF 15.4.24) of
     // `hyp2f1_recur` if an upper is a negative integer above c, as later paths can give NaN.
@@ -1136,9 +1137,9 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
 
     // Unlike in xsf, for exact c = a or c = b, the power of (1 - x) to minus the other upper
     // (DLMF 15.4.6) before the other cases, also beyond the Cephes region |x| < 1 or x = -1,
-    // where later paths can lose digits or diverge, and below the cut without rounding 1 - x
-    // (as Cephes and the recurrence for large parameters can). Not for a nonpositive integer
-    // c (see above), nor for a nonfinite c with -1 <= x < 1. On the cut, the power for an
+    // where later paths can lose digits or diverge. Below the cut by `pow_1mx`, where Cephes
+    // and the recurrence for large parameters round 1 - x. Not for a nonpositive integer c
+    // (see above), nor for a nonfinite c with -1 <= x < 1. On the cut, the power for an
     // integral exponent, inf at a distance of at least `HYP2F1_EPS` from an integer, and
     // else resume dispatch.
     if (x.abs() > 1.0 || x < 1.0 && c.is_finite()) && c_eq && !is_nonpos_int(c) {
@@ -1258,7 +1259,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     // integer that terminates it before that term, nor if x / (x - 1) rounds to 1 or exceeds it
     // (x >= 1).
     let ic = c.round(); /* nearest integer to c */
-    // (whether a or b is an exact integer that terminates the series before the term 1 - ic)
+    // (whether a or b is an exact nonpositive integer above `ic`)
     let terminates_before_pole = || is_nonpos_int(a) && ia > ic || is_nonpos_int(b) && ib > ic;
     // Unlike in xsf, +inf at a pole of c (as below) for any finite x, where xsf can return -inf,
     // NaN or a finite value. Not for c = a or c = b (see above).
