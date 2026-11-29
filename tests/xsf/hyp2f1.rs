@@ -5023,3 +5023,12 @@ fn test_hyp2f1_c64_near_integer_balance_large_upper_parameter() {
         );
     }
 }
+
+#[test]
+fn test_hyp2f1_c64_near_integer_balance_mixed_sign_maclaurin() {
+    // Arb at the binary64 inputs. Swapping the mixed-sign upper parameters before
+    // summing the Maclaurin series raises the relative error to 1.2e-14.
+    let actual = xsf::hyp2f1(10.63, -4.1, 3.53, c64(0.901, 0.00013));
+    let expected = c64(0.360_029_764_022_936_8, 0.000_583_110_770_898_608_3);
+    assert!((actual - expected).norm() <= 6e-15 * expected.norm(), "{actual}");
+}
