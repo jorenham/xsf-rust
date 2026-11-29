@@ -947,6 +947,9 @@ fn first_kind_near_origin(
 
     // Unlike in xsf, continue the origin-normalized Fourier series to i*x
     // while its hyperbolic terms are well conditioned.
+    //
+    // Mc1 and Ms1 are multiples of Ce(x) = ce(ix) and Se(x) = -i se(ix) (DLMF 28.22.1-28.22.2,
+    // 28.20.3-28.20.4), so the cos/sin series 28.4.1-28.4.4 become cosh/sinh sums.
     if !taylor {
         let (mut norm0, mut y, mut dy, mut abs_y, mut abs_dy) = (0.0, 0.0, 0.0, 0.0, 0.0);
         for (k, &c) in fg.iter().enumerate() {
