@@ -1062,9 +1062,9 @@ fn euler_ends(c: f64, upper: f64) -> bool {
 /// Cephes' excess `c - a - b`
 fn euler_excess(a: f64, b: f64, c: f64, x: f64) -> f64 {
     // Unlike in xsf, for x > 1 where the two upper orders round differently, take the exact
-    // double-double integer if `c - a` or `c - b` is exactly a nonpositive integer. Else take
-    // the rounding closest to an integer while still nonintegral, or the smaller one if both
-    // are integral. Then neither the Euler entry nor whether its power is real depends on
+    // double-double excess if it is an integer and `c - a` or `c - b` is exactly a nonpositive
+    // integer. Else prefer a nonintegral rounding, then the one closest to an integer, then
+    // the smaller one. Then neither the Euler entry nor whether its power is real depends on
     // the order of `a` and `b`.
     let (ab, ba) = (c - a - b, c - b - a);
     let key = |t: f64| {
@@ -1078,7 +1078,8 @@ fn euler_excess(a: f64, b: f64, c: f64, x: f64) -> f64 {
     }
 }
 
-/// Early Cephes special values, plus outermost-only exact equalities. `None` resumes dispatch.
+/// Early Cephes special values, plus outermost-only exact equalities and terminating sums at
+/// x = 1. `None` resumes dispatch.
 fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
     // Unlike in xsf, also for c = 0 (DLMF 15.2.5 with m = 0).
     if a == 0.0 || b == 0.0 {
@@ -1111,9 +1112,8 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
         return None;
     }
 
-    // Unlike in xsf, try the degree m polynomial (DLMF 15.2.5) in double-double for either
-    // exact equality c = a = -m or c = b = -m, also for |x| >= 1, instead of the power of
-    // DLMF 15.2.6 or the pole.
+    // Unlike in xsf, for exact c = a = -m or c = b = -m, first try the degree m polynomial
+    // (DLMF 15.2.5) in double-double, also beyond the Cephes region |x| < 1 or x = -1.
     //
     // Unlike in xsf, at x = 1 also try the Chu-Vandermonde product (DLMF 15.4.24) of
     // `hyp2f1_recur` if an upper is a negative integer above c, as later paths can give NaN.
@@ -1135,10 +1135,12 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
     }
 
     // Unlike in xsf, for exact c = a or c = b, the power of (1 - x) to minus the other upper
-    // (DLMF 15.4.6), as later paths lose digits or diverge for |x| > 1, and round 1 - x for
-    // -1 <= x < 1. Not for a nonpositive integer c (see above), nor for a nonfinite c with
-    // -1 <= x < 1. On the cut, the power for an integral exponent, inf at a distance of at
-    // least `HYP2F1_EPS` from an integer, and else resume dispatch.
+    // (DLMF 15.4.6) before the other cases, also beyond the Cephes region |x| < 1 or x = -1,
+    // where later paths can lose digits or diverge, and below the cut without rounding 1 - x
+    // (as Cephes and the recurrence for large parameters can). Not for a nonpositive integer
+    // c (see above), nor for a nonfinite c with -1 <= x < 1. On the cut, the power for an
+    // integral exponent, inf at a distance of at least `HYP2F1_EPS` from an integer, and
+    // else resume dispatch.
     if (x.abs() > 1.0 || x < 1.0 && c.is_finite()) && c_eq && !is_nonpos_int(c) {
         let e = if a == c { b } else { a };
         if x < 1.0 {
@@ -1178,8 +1180,8 @@ fn cut_value(
             hyp2f1_poly_dd(c_dd - a, c_dd - b, c_dd, x)
         };
         if let Some((y, _)) = poly.map(|y| y.mul_exp(ln_p).to_f64()).filter(is_accurate) {
-            // The real-part factor `cos(pi (c - a - b))` rounds to `(-1)^id`, as the exponent
-            // is within `HYP2F1_EPS` of `id`.
+            // Take the sign of the real-part factor `cos(pi (c - a - b))` from the parity of
+            // `id`, assuming the exact exponent is close to it.
             return Some(neg_if_odd(id, y));
         }
     }
@@ -1256,7 +1258,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     // integer that terminates it before that term, nor if x / (x - 1) rounds to 1 or exceeds it
     // (x >= 1).
     let ic = c.round(); /* nearest integer to c */
-    // (whether a or b is an exact integer that terminates the series before the term 1 - c)
+    // (whether a or b is an exact integer that terminates the series before the term 1 - ic)
     let terminates_before_pole = || is_nonpos_int(a) && ia > ic || is_nonpos_int(b) && ib > ic;
     // Unlike in xsf, +inf at a pole of c (as below) for any finite x, where xsf can return -inf,
     // NaN or a finite value. Not for c = a or c = b (see above).
