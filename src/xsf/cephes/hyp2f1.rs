@@ -1615,8 +1615,7 @@ fn hyp2f1_gauss(a: f64, b: f64, c: f64) -> f64 {
     y
 }
 
-/// `F(a, b; c; x)` with a negative excess `d = c - a - b`, by its power series or the
-/// recurrence in `c` (AMS55 15.2.27)
+/// `F(a, b; c; x)` with a negative excess `d = c - a - b`
 fn hyp2f1_negative_excess(
     a: f64,
     b: f64,
