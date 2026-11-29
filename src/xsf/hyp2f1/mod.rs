@@ -239,7 +239,10 @@ fn four_gammas_estimate(mut u: f64, mut v: f64, mut w: f64, mut x: f64) -> Estim
     }
 }
 
-fn hypergeometric_series_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> C64 {
+fn hypergeometric_series_generator<T>(a: T, b: T, c: T, z: C64) -> impl FnMut() -> C64
+where
+    T: Copy + core::ops::Add<f64, Output = T> + Into<f64>,
+{
     /* Maclaurin series for hyp2f1.
      *
      * Series is convergent for |z| < 1 but is only practical for numerical
@@ -250,7 +253,7 @@ fn hypergeometric_series_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut
     move || {
         let output = term;
         let k_ = k as f64;
-        term = term * (a + k_) * (b + k_) / ((k + 1) as f64 * (c + k_)) * z;
+        term = term * (a + k_).into() * (b + k_).into() / ((k + 1) as f64 * (c + k_).into()) * z;
         k += 1;
         output
     }
@@ -1781,6 +1784,41 @@ fn hyp2f1_paired(
     })
 }
 
+/// The nonintegral 1 - z connection (DLMF 15.8.4) near a positive integer balance.
+fn hyp2f1_transform1_offset(a: f64, b: f64, c: f64, w: C64) -> Option<Estimate> {
+    let (a, b, c) = (Dd::new(a.min(b)), Dd::new(a.max(b)), Dd::new(c));
+    let d = c - a - b;
+    // Reflect Gamma(-d) at its unrounded distance to the pole.
+    let reflection = -PI / crate::xsf::trig::sinpi_sub(d.hi, -d.lo);
+    if !reflection.is_finite() {
+        return None;
+    }
+    let first = mul_gamma_ratio([c, d], [c - a, c - b], || Scaled::new(1.0, 0, 0.0))?;
+    let second =
+        mul_gamma_ratio([c], [d + 1.0, a, b], || Scaled::new(reflection, 0, f64::EPSILON))?;
+    let series = |p: Dd, q: Dd, d: Dd, factor: Scaled, power: C64| {
+        let (g, error) = factor.to_f64();
+        if !(g.is_normal() && power.norm().is_normal()) {
+            return None;
+        }
+        let terms = hypergeometric_series_generator(p, q, 1.0 - d, w);
+        // The denominator n - d can revive small terms at n = m.
+        let sum = series_eval_conditioned(terms, f64::EPSILON, d.hi.round());
+        let value = sum.value * g * power;
+        value.norm().is_normal().then_some(Estimate {
+            value,
+            error: (error + f64::EPSILON * sum.cancellation) * value.norm(),
+        })
+    };
+    let first = series(a, b, d, first, C64::ONE)?;
+    let power = w.ln() * d.hi;
+    let second = series(c - a, c - b, -d, second, power.exp())?;
+    Some(Estimate {
+        value: first.value + second.value,
+        error: first.error + second.error + f64::EPSILON * power.norm() * second.value.norm(),
+    })
+}
+
 /// The limit of the 1 - z series for an integer balance, if it is closer than `result`.
 #[cold]
 fn hyp2f1_transform1_near_limit(a: f64, b: f64, c: f64, z: C64, offset: f64, result: C64) -> C64 {
@@ -1858,13 +1896,30 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64) -> C64 {
     // relative eps / offset, for an error near eps / offset^2, where the limit is off by its
     // sensitivity to the balance: the two meet at an offset near cbrt(eps).
     // (not for a balance beyond the term limit, which the limit sums as many terms for)
-    let near = offset >= HYP2F1_EPS && near_integer;
-    if near && balance.abs() <= HYP2F1_MAXITER as f64 {
+    let near = near_integer && balance.abs() <= HYP2F1_MAXITER as f64;
+    if near && offset >= HYP2F1_EPS {
         result = hyp2f1_transform1_near_limit(a, b, c, z, offset, result);
     }
     // Unlike in xsf, continue the Maclaurin series analytically if both still cancel.
     if estimate.is_lossy() {
         result = hyp2f1_continuation(a, b, c, z, result.into()).unwrap_or(result);
+    }
+    // Unlike in xsf, near an upper pole check the positive integer limit against the nonintegral
+    // connection with the pole offsets retained. Its digamma sensitivity can reject a good limit.
+    if near && balance.round() > 0.0 && pole_rounding(a).max(pole_rounding(b)) > f64::EPSILON.sqrt()
+    {
+        if let Some(check) = hyp2f1_transform1_offset(a, b, c, w).filter(Estimate::accurate) {
+            let candidate = if result.is_finite() {
+                result
+            } else {
+                hyp2f1_transform1_limiting_case(a, b, c, z, true).value
+            };
+            return if (candidate - check.value).norm() <= 2.0 * check.error {
+                candidate
+            } else {
+                check.value
+            };
+        }
     }
     // Unlike in xsf, also try the paired 1 - z series if the 1 - z series still cancel.
     hyp2f1_near_balance_retry(a, b, c, w, result, estimate.cancellation.max(poles))
