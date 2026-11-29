@@ -1447,11 +1447,6 @@ fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     let (a, b) = (a.min(b), a.max(b));
     let n = (-c).ceil();
     let end = ((n - 1.0) as u64).min(HYP2F1_MAXITER);
-    let last = end as f64 - 1.0;
-    // If the ratio condition fails at the last index, it fails at every earlier index.
-    if a + last < -(last + 1.0) {
-        return None;
-    }
     let w = z / (z - 1.0);
     let r = w.norm();
     // From k = 1 on, the binomial ratios are bounded by max(1, (-a-1)/2) * r.
@@ -1464,7 +1459,6 @@ fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     if !(d > 0.0 && -b <= 2.0 * (2.0 - d)) {
         return None;
     }
-    let gap = 1.0 - r;
     // Budget an eighth of an epsilon at the first correction's scale for each tail bound.
     // Their sum stays below a quarter of an epsilon, leaving room for roundoff.
     // The tolerance bounds the omitted tail only. The recurrence and final addition can round.
@@ -1476,19 +1470,36 @@ fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     for k in 0..end {
         let k = k as f64;
         sum += term * delta;
-        term = term * ((a + k) / (k + 1.0)) * w;
+        let ratio = (a + k) / (k + 1.0);
+        term = term * ratio * w;
         delta += (1.0 + delta) * (-b / (c + k));
         // delta_(k+1) = (c-b)_(k+1)/(c)_(k+1) - 1 has magnitude at most 2 for k+1 < n.
         // Each factor of the product has magnitude at most 1 by the gate above.
         let mag = term.l1_norm();
-        if k >= 1.0 && a + k >= -(k + 1.0) && 2.0 * mag <= tol * gap {
+        if k >= 1.0 && 2.0 * mag <= tol {
+            // The bound from the current ratio applies to all remaining terms: while a+k < 0,
+            // a+k is nondecreasing (also in binary64) and k+1 grows, and after that
+            // |a+k|/(k+1) is at most 1.
+            let q = ratio.abs().max(1.0) * r;
+            let gap = 1.0 - q;
+            if 2.0 * mag > tol * gap || q >= 1.0 {
+                continue;
+            }
             // With m = ceil(-b), (d+m)_j/(d)_j <= (m/d) * binom(j+m,m), whose
             // generating function contributes gap^(-m-1). The crossing adds m/(1-d),
             // giving m^2 in the numerator. The subtracted binomial adds 1.
-            let m = (-b).ceil();
-            let growth = 1.0 + m * m / (d * (1.0 - d) * gap.powf(m));
-            let late = mag * (r.powf(n - k - 1.0) * growth);
-            if late <= tol * gap {
+            // The same q bounds the binomial ratios after the crossing as well.
+            let crossing = n - k - 1.0;
+            // For q <= 1/2, m <= 4 and d*(1-d) >= 2^-52 give growth <= 1 + 2^60.
+            // The latter bound on d*(1-d) follows from the spacing of c < -2.
+            // After 64 steps, q^crossing * growth is then below 1.
+            let late_is_small = (q <= 0.5 && crossing >= 64.0) || {
+                let m = (-b).ceil();
+                let growth = 1.0 + m * m / (d * (1.0 - d) * gap.powf(m));
+                let late = mag * (q.powf(crossing) * growth);
+                late <= tol * gap
+            };
+            if late_is_small {
                 return Some(C64::ONE + pfaff_power(a, z) * sum);
             }
         }
