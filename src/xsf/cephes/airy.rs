@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/cephes/airy.h` (scipy/xsf@09c93c7).
+//! Translated into pure Rust from `xsf/cephes/airy.h` (scipy/xsf@313be90).
 //!
 //! Cephes Math Library Release 2.8:  June, 2000
 //! Copyright 1984, 1987, 1989, 2000 by Stephen L. Moshier
@@ -242,7 +242,7 @@ fn exp_zeta(x: f64, t: f64) -> f64 {
 
 /// `sin` and `cos` of `theta = 2/3 a^(3/2) + pi/4`, given `t = sqrt(a)`
 ///
-/// Unlike in xsf (scipy/xsf#532), `theta` is computed in double-double, since its rounding error
+/// `theta` is computed in double-double, since its rounding error
 /// (~ `theta` eps) is the error of Ai, Bi, Ai', Bi' relative to their amplitude.
 fn sin_cos_theta(a: f64, t: f64) -> (f64, f64) {
     (zeta_dd(a, t) + FRAC_PI_4).sin_cos()

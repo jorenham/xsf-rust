@@ -295,8 +295,9 @@ fn airye_f64(z: f64) -> [f64; 4] {
     [f64::NAN, f64::NAN, bi(0), bi(1)]
 }
 
+// Translated into pure Rust from `xsf/cpu/airy.h` (scipy/xsf@313be90).
 fn airy_f64(x: f64) -> [f64; 4] {
-    // Unlike in xsf, Cephes is used instead of AMOS for x > 10 (and x < -10, scipy/xsf#532), as
+    // Unlike in xsf, Cephes is used instead of AMOS for x > 10, as
     // its double-double zeta makes it more accurate.
     if x > AIRY_REAL_UNSCALING_START && x < AIRY_REAL_UNDERFLOW_BOUND {
         // Unlike in xsf (scipy/xsf#614), `airye` is unscaled here, as Cephes returns
@@ -320,7 +321,7 @@ fn airy_f64(x: f64) -> [f64; 4] {
 
 fn airy_cephes(x: f64) -> ([f64; 4], Option<ReducedPhase>) {
     // Unlike in xsf, reduce the phase exactly for a large negative x, with Cephes where that
-    // declines.
+    // declines. xsf uses AMOS for x < -2^34.
     let wide = (x < cephes::AIRY_WIDE_NEGATIVE).then(|| cephes::airy_wide_negative(-x));
     if let Some((values, phase)) = wide.flatten() {
         (values, Some(phase))
@@ -411,7 +412,7 @@ fn ai_tail(zeta: C64) -> C64 {
     (sum + 0.5) * (-zeta).exp() * (2.0 * H / PI) / (6.0 * zeta).sqrt()
 }
 
-// Translated from `xsf/cpu/airy.h` (scipy/xsf@306433e)
+// Translated from `xsf/cpu/airy.h` (scipy/xsf@313be90)
 fn itairy_impl(x: f64) -> [f64; 4] {
     // ======================================================
     // Purpose: Compute the integrals of Airy fnctions with
