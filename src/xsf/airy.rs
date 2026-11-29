@@ -7,6 +7,7 @@ use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble;
 use crate::xsf::cephes::{self, TWO_THIRDS};
+use crate::xsf::phase::Quadrant;
 
 const AIRY_REAL_UNSCALING_START: f64 = 103.892;
 const AIRY_REAL_UNDERFLOW_BOUND: f64 = 108.0;
@@ -55,8 +56,23 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
     }
     // Unlike in xsf, use the real Airy functions on the negative real axis beyond the power
     // series of AMOS (|z| > 1), as their phase is more accurate.
-    if kode == 1 && z.im == 0.0 && (f64::MIN..-1.0).contains(&z.re) {
-        return airy_f64(z.re).map(|w| c64(w, 0.0));
+    if z.is_real() && (f64::MIN..-1.0).contains(&z.re) {
+        let (values, phase) = airy_cephes(z.re);
+        if kode == 2 {
+            // Unlike in xsf, apply exp(-i 2/3 |x|^(3/2)) directly to real Ai and Ai'.
+            let (cos, sin) = if let Some((quadrant, angle)) = phase {
+                let (s, c) = angle.sin_cos();
+                quadrant.rotate(s, c)
+            } else {
+                let x = -z.re;
+                let (s, c) = cephes::zeta_dd(x, x.sqrt()).sin_cos();
+                (c, s)
+            };
+            let scale = c64(cos, -sin);
+            let [ai, aip, bi, bip] = values;
+            return [ai * scale, aip * scale, bi.into(), bip.into()];
+        }
+        return values.map(Into::into);
     }
     let zeta = zeta_err(z);
     // whether Ai decays: AMOS evaluates it as sqrt(z) K(zta) for |ph z| <= pi/3, and continues K
@@ -298,16 +314,20 @@ fn airy_f64(x: f64) -> [f64; 4] {
             mul_exp(bip, zeta.hi),
         ]
     } else {
-        // Unlike in xsf, reduce the phase exactly for a large negative x, with Cephes where that
-        // declines.
-        (x < cephes::AIRY_WIDE_NEGATIVE)
-            .then(|| cephes::airy_wide_negative(-x))
-            .flatten()
-            .unwrap_or_else(|| {
-                let (_, ai, aip, bi, bip) = cephes::airy(x);
-                [ai, aip, bi, bip]
-            })
+        airy_cephes(x).0
     }
+}
+
+fn airy_cephes(x: f64) -> ([f64; 4], Option<(Quadrant, f64)>) {
+    // Unlike in xsf, reduce the phase exactly for a large negative x, with Cephes where that
+    // declines.
+    if x < cephes::AIRY_WIDE_NEGATIVE {
+        if let Some((values, phase)) = cephes::airy_wide_negative(-x) {
+            return (values, Some(phase));
+        }
+    }
+    let (_, ai, aip, bi, bip) = cephes::airy(x);
+    ([ai, aip, bi, bip], None)
 }
 
 /// Airy functions and derivatives

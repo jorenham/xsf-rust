@@ -36,8 +36,9 @@ fn sqrt_scaled(radicand: u64, fractional_bits: usize) -> [u64; AIRY_ROOT_WORDS] 
 }
 
 // Reduce (2/3) x^(3/2) + pi/4 in the Airy asymptotic expansion.
+// Unlike in xsf, reuse this reduction for the phase of the exponential scaling.
 #[cold]
-pub(in crate::xsf) fn reduce_airy_phase(x: f64) -> Option<(Quadrant, f64)> {
+pub(in crate::xsf) fn reduce_airy_phase(x: f64) -> Option<[(Quadrant, f64); 2]> {
     // (x >= 1 keeps d + 53 + 195 > 0 below)
     if !(1.0..=f64::MAX).contains(&x) {
         return None;
@@ -80,7 +81,7 @@ pub(in crate::xsf) fn reduce_airy_phase(x: f64) -> Option<(Quadrant, f64)> {
     let (word, bit) = (shift / 64, shift % 64);
     let words = product.get(word - 3..)?.first_chunk()?;
     let window = read_quadrant_window(words, bit);
-    let [_, lo, mid, hi] = window;
+    let [q, lo, mid, hi] = window;
     // Unlike in xsf, decline if the quadrant or the remainder sign cannot be resolved.
     // Truncation is downward and costs < two quanta of the 192-bit window.
     if hi == u64::MAX && mid == u64::MAX && lo >= u64::MAX - 2 {
@@ -88,5 +89,10 @@ pub(in crate::xsf) fn reduce_airy_phase(x: f64) -> Option<(Quadrant, f64)> {
     }
     let (quadrant, angle) = center_pi_4(window);
     // Leave enough bits in the remainder to resolve its sign and magnitude.
-    (angle.abs() >= pow2(-119)).then_some((quadrant, angle))
+    (angle.abs() >= pow2(-119)).then(|| {
+        // To subtract half a quadrant before centering, flip the top fractional bit and
+        // borrow one quadrant (add three modulo four) if that bit was clear.
+        let unshifted = center_pi_4([q + 3 + (hi >> 63), lo, mid, hi ^ (1 << 63)]);
+        [(quadrant, angle), unshifted]
+    })
 }

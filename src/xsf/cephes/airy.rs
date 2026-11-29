@@ -340,8 +340,8 @@ fn airy_negative_asymptotic(t: f64, f: f64, g: f64, z: f64) -> [f64; 4] {
 }
 
 #[cold]
-pub(in crate::xsf) fn airy_wide_negative(a: f64) -> Option<[f64; 4]> {
-    let (quadrant, angle) = phase::reduce_airy_phase(a)?;
+pub(in crate::xsf) fn airy_wide_negative(a: f64) -> Option<([f64; 4], (phase::Quadrant, f64))> {
+    let [(quadrant, angle), scale_phase] = phase::reduce_airy_phase(a)?;
     let t = a.sqrt();
     // Unlike in xsf, compute the reciprocal without forming an overflowing zeta.
     let z = (1.5 / a) / t;
@@ -351,7 +351,7 @@ pub(in crate::xsf) fn airy_wide_negative(a: f64) -> Option<[f64; 4]> {
     }
     let (sin, cos) = angle.sin_cos();
     let (g, f) = quadrant.rotate(sin.abs().copysign(angle), cos.abs());
-    Some(airy_negative_asymptotic(t, f, g, z))
+    Some((airy_negative_asymptotic(t, f, g, z), scale_phase))
 }
 
 /// Unlike in xsf, `scaled` leaves out the exponentials of `airy(x)`, for `airye`.
