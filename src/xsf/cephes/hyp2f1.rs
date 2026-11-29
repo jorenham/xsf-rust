@@ -1501,19 +1501,19 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         if near(b, c) {
             /* b = c */
             // Unlike in xsf, skip the polynomial when b rounds to zero
-            let y = if neg_int_b && ib < 0.0 {
+            // goto hypdon
+            return if neg_int_b && ib < 0.0 {
                 hyp2f1_neg_c_equal_bc(a, b, x)
             } else {
                 // Unlike in xsf, without rounding 1 - x first
                 pow_1mx(x, -a) /* s to the -a power */
             };
-            return y; // goto hypdon
         }
         if near(a, c) {
             /* a = c */
             // Unlike in xsf, without rounding 1 - x first
-            let y = pow_1mx(x, -b); /* s to the -b power */
-            return y; // goto hypdon
+            // goto hypdon
+            return pow_1mx(x, -b); /* s to the -b power */
         }
     }
 
@@ -1588,7 +1588,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     }
 
     if d < 0.0 {
-        return hyp2f1_negative_excess(a, b, c, x, id, call, euler_poly);
+        return hyp2f1_negative_excess(a, b, c, x, d, call, euler_poly);
     }
     if euler_poly {
         return hypf(a, b, c, x, d, saved); /* negative integer c-a or c-b */
@@ -1616,21 +1616,20 @@ fn hyp2f1_gauss(a: f64, b: f64, c: f64) -> f64 {
     y
 }
 
-/* Conditionally make d > 0 by recurrence on c
- * AMS55 #15.2.27
- */
+/// `F(a, b; c; x)` for |x| <= 1 with a negative excess `d = c - a - b`
 fn hyp2f1_negative_excess(
     a: f64,
     b: f64,
     c: f64,
     x: f64,
-    id: f64,
+    d: f64,
     call: Call,
     euler_poly: bool,
 ) -> f64 {
+    /* Conditionally make d > 0 by recurrence on c
+     * AMS55 #15.2.27
+     */
     let s = 1.0 - x;
-    // Below the cut, euler_excess is c - a - b.
-    let euler_factor = || s.powf(c - a - b);
     /* Try the power series first */
     let (y, err, err_full) = hyt2f1(a, b, c, x);
     // Unlike in xsf, a negative integer c - a or c - b uses the polynomial
@@ -1640,7 +1639,7 @@ fn hyp2f1_negative_excess(
     // across c = 0).
     if euler_poly && !(err_full < HYP2F1_ETHRESH) {
         let (f, _, f_full) = hys2f1(c - a, c - b, c, x);
-        let z = euler_factor() * f;
+        let z = s.powf(d) * f;
         if !(err_full <= f_full) && less_accurate(y, z, f_full) {
             return z;
         }
@@ -1649,7 +1648,7 @@ fn hyp2f1_negative_excess(
         return y; // goto hypdon
     }
     /* Apply the recurrence if power series fails */
-    let aid = (2.0 - id) as i32;
+    let aid = (2.0 - d.round()) as i32;
     let mut e = c + f64::from(aid);
     // Unlike in xsf (scipy/xsf#466, scipy/xsf#470), use Euler (DLMF 15.8.1), or Pfaff
     // for x < 0.5 if its error estimate is smaller: for |e| >= 2^53, where the unit
@@ -1660,7 +1659,7 @@ fn hyp2f1_negative_excess(
         let (z, err, _) = hyt2f1(c - a, c - b, c, x);
         return match (x < 0.5).then(|| hys2f1_pfaff(a, b, c, x)) {
             Some((y, pfaff_err)) if pfaff_err < err => y,
-            _ => euler_factor() * z,
+            _ => s.powf(d) * z,
         };
     }
     let mut d2 = hyp2f1_impl(a, b, e, x, call.child());
