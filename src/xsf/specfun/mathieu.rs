@@ -1121,7 +1121,8 @@ pub(crate) fn mtu12(
     let c2 = x.exp();
     let u1 = q.sqrt() * c1;
     let u2 = q.sqrt() * c2;
-    let coeffs = &fg[..km as usize];
+    let fg = &fg[..km as usize];
+    let offset = (kd / 2) as usize;
     // Unlike in xsf, shift the cross-products to a large Fourier coefficient where
     // the small Bessel argument can cost a quarter of the significand (DLMF 28.24.2-5).
     // One Airy length inside the turning point, the gap a - V is about |V'|^(2/3)
@@ -1132,10 +1133,10 @@ pub(crate) fn mtu12(
     let shift = if a > 2.0 * q
         && q > 1.0e-7
         && v1.max(v2) * f64::EPSILON < 1.0
-        && (gap <= 0.0 || gap.powi(3) <= (2.0 * (v2 - v1)).powi(2))
+        && gap.powi(3) <= (2.0 * (v2 - v1)).powi(2)
         && (kc == 1 || x >= 0.0)
     {
-        radial_shift(coeffs, u1.min(u2))
+        radial_shift(fg, u1.min(u2))
     } else {
         0
     };
@@ -1144,22 +1145,18 @@ pub(crate) fn mtu12(
     jynb(n, u2, &mut nm, &mut bj2, &mut dj2, &mut by2, &mut dy2);
     if shift != 0 {
         let shift = shift as usize;
-        let sign = if kf == 1 { 1.0 } else { -1.0 };
-        let scale = neg_one_pow(ic - 1) / coeffs[shift];
+        let sign = neg_one_pow(kf - 1);
+        let scale = neg_one_pow(ic - 1) / fg[shift];
         let sum = |b: &[f64], db: &[f64]| {
-            coeffs
-                .iter()
-                .enumerate()
-                .fold((0.0, 0.0), |(y, dy), (k, &c)| {
-                    let lo = k.abs_diff(shift);
-                    let hi = k + shift + (kd / 2) as usize;
-                    // J_(-n) = (-1)^n J_n, and likewise for Y and their derivatives.
-                    let t = neg_if_odd(k.max(shift), scale * c);
-                    let v = bj1[lo] * b[hi] + sign * bj1[hi] * b[lo];
-                    let d = u2 * (bj1[lo] * db[hi] + sign * bj1[hi] * db[lo])
-                        - u1 * (dj1[lo] * b[hi] + sign * dj1[hi] * b[lo]);
-                    (y + t * v, dy + t * d)
-                })
+            fg.iter().enumerate().fold((0.0, 0.0), |(y, dy), (k, &c)| {
+                let lo = k.abs_diff(shift);
+                let hi = k + shift + offset;
+                let cross = |p: &[f64], q: &[f64]| p[lo] * q[hi] + sign * p[hi] * q[lo];
+                // J_(-n) = (-1)^n J_n, and likewise for Y and their derivatives.
+                let t = neg_if_odd(k.max(shift), scale * c);
+                let d = u2 * cross(&bj1, db) - u1 * cross(&dj1, b);
+                (y + t * cross(&bj1, b), dy + t * d)
+            })
         };
         if kc != 2 {
             (*f1r, *d1r) = sum(&bj2, &dj2);
@@ -1226,13 +1223,7 @@ pub(crate) fn mtu12(
         if kc == 1 {
             // Unlike in xsf, use origin normalization only for components
             // where cancellation can amplify cross-product roundoff by 32.
-            let fg = &fg[..km as usize];
             if let Some((value, derivative)) = first_kind_near_origin(kd, m, q, a, x, fg) {
-                let offset = match kd {
-                    1 => 0,
-                    4 => 2,
-                    _ => 1,
-                };
                 let (mut abs_value, mut abs_derivative) = (0.0, 0.0);
                 for (n, &c) in fg.iter().enumerate() {
                     let j = n + offset;
