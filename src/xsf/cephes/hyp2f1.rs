@@ -781,7 +781,7 @@ pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
         }
     }
 
-    hyp2f1_impl(a, b, c, x, in_recur_regime(a, b, c, x), true)
+    hyp2f1_impl(a, b, c, x, Call::outermost(a, b, c, x))
 }
 
 /// Unlike in xsf, `hyp2f1_recur` is tried first if `max(|a|, |b|, |c|)` is at least this
@@ -823,9 +823,90 @@ fn near_poly(a: f64, b: f64, c: f64) -> bool {
     poly_params(a, b, c).into_iter().any(near)
 }
 
-/// Whether `hyp2f1_impl` first tries `hyp2f1_recur`, if this also holds for the outermost call
+/// One input to whether `recur_first` tries `hyp2f1_recur`, with `Call::regime_recur`
 fn in_recur_regime(a: f64, b: f64, c: f64, x: f64) -> bool {
     is_large(a, b, c) || near_log(a, b, c, x) || near_poly(a, b, c)
+}
+
+/// How `hyp2f1_impl` is called
+#[derive(Clone, Copy)]
+struct Call {
+    /// Whether this is the outermost call, not that of a transformation
+    outer: bool,
+    /// Whether the outermost call is `in_recur_regime` (and, in the Pfaff transformation for
+    /// x < -1, its argument below `HYP2F1_RECUR_NEAR1`)
+    regime_recur: bool,
+}
+
+impl Call {
+    fn outermost(a: f64, b: f64, c: f64, x: f64) -> Self {
+        let regime_recur = in_recur_regime(a, b, c, x);
+        Self {
+            outer: true,
+            regime_recur,
+        }
+    }
+
+    /// The call of a transformation in this one
+    const fn child(self) -> Self {
+        Self {
+            outer: false,
+            ..self
+        }
+    }
+}
+
+/// Whether the error bound of a result of `hyp2f1_recur` or `hyp2f1_poly_dd` is within
+/// `HYP2F1_RECUR_TOL`
+fn is_accurate(&(_, err): &(f64, f64)) -> bool {
+    err <= HYP2F1_RECUR_TOL
+}
+
+/// Unlike in xsf, first try the backward recurrence in c of `hyp2f1_recur` where the series and
+/// transformations of `hyp2f1_impl` can lose all digits:
+///
+/// - large parameters (`is_large`)
+/// - `near_log`: it combines the two terms of the 1/x or the 1 - x transformation up to their
+///   limit at an integer (DLMF 15.8.9, 15.8.10). The other paths add the two terms (for x < -2,
+///   and the nonintegral AMS55 #15.3.6 in `hyt2f1`), which loses about the inverse of the
+///   distance to the integer. At an integer `b - a` (up to `HYP2F1_EPS`) they use the Pfaff
+///   transformation (DLMF 15.8.1), where `hyt2f1` rounds `1 - w` for its `w = x / (x - 1)` near
+///   1, which loses about `log10(-x)` digits.
+/// - `near_poly`: where the other paths take the polynomial path, they take 2F1 for the
+///   polynomial at that integer, whose series doesn't terminate. It diverges for x < -1 and can
+///   lose all digits elsewhere (it cancels by 1e43 for `F(65.9, -57.6; 7.9; 0.861)`, where c - a
+///   is -58 - 5e-15).
+/// - a tiny negative normal `a` or `b` (scipy/xsf#470), also in the transformations:
+///   `hyp2f1_impl` counts it as the integer 0, and its polynomial paths lose it
+///
+/// In the transformations, the first three count only if `call.regime_recur`, so that the other
+/// results are unchanged.
+///
+/// Never try it for a zero or negative subnormal `poly_params`. Nor for c near a nonpositive
+/// integer, except:
+///
+/// - a tiny negative normal `c`, which isn't the integer 0 (see `near`): the other paths lose as
+///   many digits for it as for any other `c`
+/// - in the outermost call, an integer c <= 0 below an integer a or b < 0 (DLMF 15.2.5): it sums
+///   that polynomial in double-double, as the other paths lose all digits when its terms cancel.
+///   Not in the transformations, where c - a can round to one.
+fn recur_first(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<Scaled> {
+    let tiny = |t: f64| t < 0.0 && -t < HYP2F1_EPS && t.is_normal();
+    // (0 or a negative subnormal)
+    let degenerate = |t: Dd| t.hi <= 0.0 && !t.hi.is_normal();
+    let first = (call.regime_recur && in_recur_regime(a, b, c, x) || tiny(a) || tiny(b))
+        && (tiny(c) || !near_neg_int(c) || call.outer && c == c.round())
+        && !poly_params(a, b, c).into_iter().any(degenerate);
+    first.then(|| hyp2f1_recur(a, b, c, x)).flatten()
+}
+
+/// Unlike in xsf, the result `y` of a transformation, or the `saved` result of `recur_first` if
+/// its error bound is below `HYP2F1_LOST` and shows `y` to be less accurate, or `y` is not finite
+fn prefer_recur(y: f64, saved: Option<(f64, f64)>) -> f64 {
+    let worse = |&(alt, bound): &(f64, f64)| {
+        bound < HYP2F1_LOST && (!y.is_finite() || less_accurate(y, alt, bound))
+    };
+    saved.filter(worse).map_or(y, |(alt, _)| alt)
 }
 
 /// Term `k` of the series of `hyp2f1_series_at_1`, and its partial sums up to it
@@ -1010,12 +1091,11 @@ fn rounded_euler_power_is_complex(a: f64, b: f64, c: f64, x: f64) -> bool {
     rounded && (nonzero(a, b) || nonzero(b, a))
 }
 
-/// `hyp2f1`, where `recur` is whether to try `hyp2f1_recur` in its regime: if the outermost call
-/// is `in_recur_regime` (and not in the Pfaff transformation below for x <= -9), and `outer`
-/// whether this is the outermost call
-fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 {
+/// `hyp2f1` for the `call`, bypassing its special cases at x = 1 (but not the Gauss sum there)
+fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     let (mut p, mut q, mut r, mut y);
     let mut neg_int_ca_or_cb = false;
+    let Call { outer, .. } = call;
 
     let ax = x.abs();
     let mut s = 1.0 - x;
@@ -1070,7 +1150,6 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
         return if exact.is_nan() { rounded } else { exact };
     }
 
-    let accurate = |&(_, err): &(f64, f64)| err <= HYP2F1_RECUR_TOL;
     // Unlike in xsf, the polynomial of degree m of DLMF 15.2.5 for c = a = -m or c = b = -m, not
     // (1 - x)^(-b) of DLMF 15.2.6 or inf.
     //
@@ -1083,7 +1162,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
         // By `hyp2f1_recur` in double-double, else for a = b = c by (1 - x)^m (as both are that
         // then), or 0 if exactly that, else by the paths below
         let y = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
-        if let Some((y, _)) = y.filter(accurate) {
+        if let Some((y, _)) = y.filter(is_accurate) {
             return y;
         }
         if a == b && b == c {
@@ -1132,60 +1211,12 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
         }
     }
 
-    // Unlike in xsf, for large parameters first try the backward recurrence in c of
-    // `hyp2f1_recur`, since the series and transformations below can lose all precision then. This
-    // excludes c close to (but not at) a non-positive integer (unless tiny), and a zero or
-    // subnormal negative a, b, c - a or c - b. The transformations below also use it, but only if
-    // the outermost call is `in_recur_regime`, so that the other results are unchanged.
-    //
-    // Unlike in xsf, a tiny negative `c` is not the integer 0 (see `near`), so it isn't excluded:
-    // the paths below lose as much precision for it as for any other `c`.
-    //
-    // Unlike in xsf (scipy/xsf#470), also try it for a tiny negative `a` or `b`. That counts as the
-    // integer 0 below, but the paths for polynomials lose it: their power series stops after its
-    // tiny first term, or diverges for x < -1. Not for a subnormal one, where the series of
-    // `hyp2f1_recur` underflow.
-    //
-    // Unlike in xsf, also try it in the outermost call for an integer c <= 0 below an integer
-    // a or b < 0 (DLMF 15.2.5): it sums that polynomial in double-double, as the paths below lose
-    // all digits when its terms cancel. Not in the transformations, where c - a can round to one.
-    //
-    // Unlike in xsf, also try it for `near_log`, where it combines the two terms of the 1/x or the
-    // 1 - x transformation, up to their limit at an integer (DLMF 15.8.9, 15.8.10), while the paths
-    // below:
-    //
-    // - add the two terms (for x < -2, and AMS55 #15.3.6 in `hyt2f1`), which loses about the
-    //   inverse of the distance to the integer
-    // - at an integer `b - a` (up to `HYP2F1_EPS`), use the Pfaff transformation (DLMF 15.8.1),
-    //   where `hyt2f1` needs `1 - w` for its `w = x / (x - 1)` near 1, whose rounding loses about
-    //   `log10(-x)` digits of it
-    //
-    // Unlike in xsf, also try it for `near_poly`, where the paths below take 2F1 for the
-    // polynomial at that integer, whose series doesn't terminate: it diverges for x < -1, and
-    // can lose all digits elsewhere (it cancels by 1e43 for `F(65.9, -57.6; 7.9; 0.861)`, where
-    // c - a is -58 - 5e-15).
-    let tiny = |t: f64| t < 0.0 && -t < HYP2F1_EPS && t.is_normal();
-    // (0 or a negative subnormal)
-    let degenerate = |t: Dd| t.hi <= 0.0 && !t.hi.is_normal();
-    let recur_first = |a: f64, b: f64, c: f64| {
-        let first = (recur && in_recur_regime(a, b, c, x) || tiny(a) || tiny(b))
-            && (tiny(c) || !near_neg_int(c) || outer && c == c.round())
-            && !poly_params(a, b, c).into_iter().any(degenerate);
-        first.then(|| hyp2f1_recur(a, b, c, x)).flatten()
-    };
-    // the result of `hyp2f1_recur` and its error bound, if that exceeds its tolerance
-    let inexact = recur_first(a, b, c).map(Scaled::to_f64);
-    if let Some((y, _)) = inexact.filter(accurate) {
+    // Unlike in xsf, first try `hyp2f1_recur` (see `recur_first`), and keep an inaccurate result
+    // for `prefer_recur`
+    let saved = recur_first(a, b, c, x, call).map(Scaled::to_f64);
+    if let Some((y, _)) = saved.filter(is_accurate) {
         return y;
     }
-    // Unlike in xsf, the result `y` of a transformation below is replaced by that of
-    // `hyp2f1_recur` if this shows `y` to be less accurate, or `y` is not finite
-    let or_recur = |y: f64| {
-        let worse = |&(alt, bound): &(f64, f64)| {
-            bound < HYP2F1_LOST && (!y.is_finite() || less_accurate(y, alt, bound))
-        };
-        inexact.filter(worse).map_or(y, |(alt, _)| alt)
-    };
 
     // Unlike in xsf, the divergent 2F1 at x = 1 has the sign of its limit from below, that of
     // `Gamma(c) / (Gamma(a) Gamma(b))` (DLMF 15.4.21, 15.4.23). Also for c - a - b <= -1, where
@@ -1242,7 +1273,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
         } else {
             hyp2f1_poly_dd(c_dd - a, c_dd - b, c_dd, x)
         };
-        if let Some((y, _)) = poly.map(|y| y.mul_exp(ln_p).to_f64()).filter(accurate) {
+        if let Some((y, _)) = poly.map(|y| y.mul_exp(ln_p).to_f64()).filter(is_accurate) {
             return neg_if_odd(id, y);
         }
     }
@@ -1290,7 +1321,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
             }
         }
         let p = s.powf(d);
-        let y = hyp2f1_impl(c - a, c - b, c, x, recur, false);
+        let y = hyp2f1_impl(c - a, c - b, c, x, call.child());
         // Unlike in xsf, for a tiny `c` and a non-finite `y`, multiply its scaled value by `s^d`,
         // as their product can still be finite.
         //
@@ -1303,14 +1334,14 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
         // `s`)
         let times_p = |y: Scaled| {
             let ln_p = (c_dd - a - b) * ln_dd(Dd::ONE - x);
-            Some(y.mul_exp(ln_p).to_f64()).filter(accurate)
+            Some(y.mul_exp(ln_p).to_f64()).filter(is_accurate)
         };
         let rescale = |y: Scaled| {
             let large = |&(y, _): &(f64, f64)| y.abs() * HYP2F1_ETHRESH >= 1.0;
             times_p(y).filter(large).map(|(y, _)| y)
         };
         if tiny_c && y.is_infinite() {
-            if let Some(y) = recur_first(c - a, c - b, c).and_then(rescale) {
+            if let Some(y) = recur_first(c - a, c - b, c, x, call).and_then(rescale) {
                 return y;
             }
         }
@@ -1326,7 +1357,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
             && dist <= HYP2F1_EULER_NEAR_POLE
             && dist * HYP2F1_ETHRESH < c.abs() * f64::EPSILON;
         let rounds = [a, b].into_iter().any(|t| two_sum(c, -t).1 != 0.0);
-        if inexact.is_some() && x < -1.0 && sensitive && (rounds || !y.is_finite()) {
+        if saved.is_some() && x < -1.0 && sensitive && (rounds || !y.is_finite()) {
             if let Some((y, _)) = hyp2f1_recur(c_dd - a, c_dd - b, c_dd, x).and_then(times_p) {
                 return y;
             }
@@ -1348,7 +1379,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
                 }
             }
         }
-        let euler = or_recur(euler);
+        let euler = prefer_recur(euler, saved);
         // (the polynomial last, as the paths above can be more accurate)
         let rescue = tiny_c && !y.is_finite() && !euler.is_finite();
         let poly = rescue.then(|| hyp2f1_poly_dd(c - a, c - b, c, x)).flatten();
@@ -1386,7 +1417,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
                 // Unlike in xsf, the polynomial in scaled double-double for an integer a or b <= 0
                 // (in the outermost call, as the calling transformations have their own fallbacks)
                 let poly = outer.then(|| hyp2f1_poly_dd(a, b, c, x)).flatten();
-                let poly = poly.map(Scaled::to_f64).filter(accurate);
+                let poly = poly.map(Scaled::to_f64).filter(is_accurate);
                 return poly.map_or(f64::INFINITY, |(y, _)| y); // else goto hypdiv
             }
 
@@ -1417,11 +1448,11 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
                 // `Gamma(a - b)` only cancel those of `p` and `q` at the same `b - a`
                 let e = b - a;
                 // Unlike in xsf, near an integer `b - a`, where `s p` and `y q` below cancel, first
-                // try `hyp2f1_recur` (as for `near_log`), unless it was tried above or the series
-                // is accurate
-                if inexact.is_none() && near_int(e) && !y1_ok {
+                // try `hyp2f1_recur` (as for `near_log`), unless `recur_first` gave a result or the
+                // series is accurate
+                if saved.is_none() && near_int(e) && !y1_ok {
                     let log = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
-                    if let Some((y, _)) = log.filter(accurate) {
+                    if let Some((y, _)) = log.filter(is_accurate) {
                         return y;
                     }
                 }
@@ -1432,7 +1463,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
                         let (y, _, err) = hyt2f1(a, b, c, 1.0 / x);
                         (y, err)
                     } else {
-                        (hyp2f1_impl(a, b, c, 1.0 / x, recur, false), f64::NAN)
+                        (hyp2f1_impl(a, b, c, 1.0 / x, call.child()), f64::NAN)
                     }
                 };
                 let (ep, eq);
@@ -1458,19 +1489,22 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
                 if e1 < canc || y1_ok && !(normal && full < e1.min(HYP2F1_RECIP_MAX_ERR)) {
                     return y1;
                 }
-                return or_recur(u + v);
+                return prefer_recur(u + v, saved);
             } else if x < -1.0 || lost && near(x, -1.0) {
                 // Unlike in xsf (scipy/xsf#470), also near x = -1 if `a` or `b` is lost (see
                 // above), as the power series diverges there if c - a - b <= -1.
                 //
-                // (not `hyp2f1_recur` at x / (x - 1) >= 0.9, i.e. x <= -9, since its 1 - x
+                // (not `hyp2f1_recur` where x / (x - 1) rounds to >= 0.9, since its 1 - x
                 // transformation and combinations there are those that it tried for x)
                 let w = x / (x - 1.0);
-                let recur = recur && w < HYP2F1_RECUR_NEAR1;
+                let child = Call {
+                    regime_recur: call.regime_recur && w < HYP2F1_RECUR_NEAR1,
+                    ..call.child()
+                };
                 if a.abs() < b.abs() {
-                    return or_recur(s.powf(-a) * hyp2f1_impl(a, c - b, c, w, recur, false));
+                    return prefer_recur(s.powf(-a) * hyp2f1_impl(a, c - b, c, w, child), saved);
                 }
-                return or_recur(s.powf(-b) * hyp2f1_impl(b, c - a, c, w, recur, false));
+                return prefer_recur(s.powf(-b) * hyp2f1_impl(b, c - a, c, w, child), saved);
             }
 
             // Unlike in xsf, NaN instead of inf for x > 1 (x < -1 returned above), where 2F1 is
@@ -1581,8 +1615,8 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
                     }
                     return s.powf(d) * z;
                 }
-                let mut d2 = hyp2f1_impl(a, b, e, x, recur, false);
-                let mut d1 = hyp2f1_impl(a, b, e + 1.0, x, recur, false);
+                let mut d2 = hyp2f1_impl(a, b, e, x, call.child());
+                let mut d1 = hyp2f1_impl(a, b, e + 1.0, x, call.child());
                 q = a + b + 1.0;
                 for _ in 0..aid {
                     r = e - 1.0;
@@ -1610,14 +1644,14 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
         let low_degree = |p: f64| is_nonpos_int(p) && p > -HYP2F1_RECUR_MIN;
         let retry =
             !(y.is_finite() && err_full <= HYP2F1_ETHRESH) || low_degree(a) || low_degree(b);
-        if outer && inexact.is_none() && retry && (neg_int_a || neg_int_b) {
+        if outer && saved.is_none() && retry && (neg_int_a || neg_int_b) {
             // Not `less_accurate`: the bound is proven, so a larger disagreement means that the
             // error of `y` exceeds that of `alt`
             let better = |&(alt, bound): &(f64, f64)| {
                 !y.is_finite() || (y - alt).abs() > 2.0 * bound * alt.abs()
             };
             let poly = hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64);
-            if let Some((y, _)) = poly.filter(accurate).filter(better) {
+            if let Some((y, _)) = poly.filter(is_accurate).filter(better) {
                 return y;
             }
             // Unlike in xsf, retry with near-negative-integer parameters rounded for x > 1, where
@@ -1631,7 +1665,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
                 let principal = crate::hyp2f1(a, b, c, num_complex::Complex::new(x, 0.0)).re;
                 let rounded = hyp2f1_poly_dd(ra, rb, c, x)
                     .map(Scaled::to_f64)
-                    .filter(accurate)
+                    .filter(is_accurate)
                     .map(|(alt, bound)| (alt, bound + ((principal - alt) / alt).abs()))
                     .filter(|&(_, e)| e < HYP2F1_LOST);
                 match rounded {
@@ -1656,7 +1690,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
 
         // Unlike in xsf, the result of `hyp2f1_recur` instead if its error bound is below the
         // estimate of `y`, or shows `y` to be less accurate.
-        if let Some((alt, bound)) = inexact.filter(|&(_, e)| e < HYP2F1_LOST) {
+        if let Some((alt, bound)) = saved.filter(|&(_, e)| e < HYP2F1_LOST) {
             if !(err_full <= bound) || less_accurate(y, alt, bound) {
                 return alt;
             }
@@ -1683,10 +1717,10 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, recur: bool, outer: bool) -> f64 
      */
     // hypf:
     (y, _, _) = hys2f1(c - a, c - b, c, x);
-    // Unlike in xsf, checked by `or_recur`: for `c - a` or `c - b` near (not at) a negative
+    // Unlike in xsf, checked by `prefer_recur`: for `c - a` or `c - b` near (not at) a negative
     // integer, e.g. for a tiny `c` and an integer `b`, this polynomial misses the tail of the
     // series, which can dominate near x = 1
-    or_recur(s.powf(d) * y) // goto hypdon
+    prefer_recur(s.powf(d) * y, saved) // goto hypdon
 }
 
 #[cfg(test)]
