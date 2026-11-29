@@ -1393,6 +1393,96 @@ fn hyp2f1_pfaff_negative_retry(
         .filter(|p| p.cancellation < series.cancellation && p.is_accurate())
 }
 
+/// F(a, b; c; z) in the Maclaurin region: the Gauss series (DLMF 15.2.1), after the Euler
+/// transformation (DLMF 15.8.1) where it applies.
+fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64) -> C64 {
+    /* Apply Euler Hypergeometric Transformation (DLMF 15.8.1) to reduce
+     * size of a and b if possible. We follow Zhang and Jin's
+     * implementation [1] although there is very likely a better heuristic
+     * to determine when this transformation should be applied. As it
+     * stands, this hurts precision in some cases. */
+    // The guard compares signed values, so both magnitudes can grow (a = 0.375, b = 0.25,
+    // c = -0.6875 gives c - a = -1.0625, c - b = -0.9375).
+    if c - a < a && c - b < b {
+        let prefactor = (1.0 - z).powf(c - a - b);
+        // Unlike in xsf, track cancellation and try a certified recurrence down in c, then
+        // `hyp2f1_negative_c`.
+        if a > 0.0 && b > 0.0 && c < 0.0 {
+            let mut series_generator = hypergeometric_series_generator(c - a, c - b, c, z);
+            let (mut mass, mut terms) = (0.0, 0.0);
+            let sum = series_eval(|| {
+                let term = series_generator();
+                mass += term.l1_norm();
+                terms += 1.0;
+                term
+            });
+            let value = prefactor * sum;
+            if !(8.0 * CERT_U * terms * mass <= crate::ext::HYP2F1_RECUR_TOL * sum.l1_norm()) {
+                let current = certified_c_down(a, b, c, z, value).unwrap_or(value);
+                // Take each component of the connection, if it keeps some digits, that differs
+                // from `current` by more than twice the estimated error, so that `current` is
+                // estimated to be less accurate there.
+                return match hyp2f1_negative_c(a, b, c, z) {
+                    Some((alt, error)) if error < alt.norm() => {
+                        let pick = |alt: f64, current: f64| {
+                            if (alt - current).abs() <= 2.0 * error {
+                                current
+                            } else {
+                                alt
+                            }
+                        };
+                        c64(pick(alt.re, current.re), pick(alt.im, current.im))
+                    },
+                    _ => current,
+                };
+            }
+            return value;
+        }
+        // Unlike in xsf, account for the rounding of `c - a` or `c - b` near a nonpositive
+        // integer, as the later terms are proportional to their distance to it.
+        let rounding = pole_rounding(c - a).max(pole_rounding(c - b));
+        return prefactor * hypergeometric_series(c - a, c - b, c, z, rounding).value;
+    }
+    let series = hypergeometric_series(a, b, c, z, 0.0);
+    // Unlike in xsf, for c < 0, where this series is not continued analytically, use the
+    // Pfaff transform in a negative upper parameter instead if this one is lossy and the
+    // other cancels less and is accurate.
+    let series = if c < 0.0 {
+        hyp2f1_pfaff_negative_retry(a, b, c, z, series).unwrap_or(series)
+    } else {
+        series
+    };
+    // Unlike in xsf, also try the paired 1 - z series if the Maclaurin series cancels.
+    hyp2f1_near_balance_retry(a, b, c, 1.0 - z, series.value, series.cancellation)
+}
+
+/// F(a, b; c; z) in the Lopez-Temme region: the series in powers of z / (z - 2) of
+/// Lopez and Temme \[5\].
+fn hyp2f1_lopez_temme(a: f64, b: f64, c: f64, z: C64) -> C64 {
+    let (p, q, prefactor, euler) = lopez_temme_form(a, b, c, z);
+    let series = lopez_temme_series(p, q, c, z, None);
+    // Unlike in xsf, for c < 0, where this series is not continued analytically, use the
+    // Pfaff transform in a negative upper parameter instead if this one is lossy and the
+    // other cancels less and is accurate.
+    if c < 0.0 {
+        if let Some(pfaff) = hyp2f1_pfaff_negative_retry(a, b, c, z, series) {
+            return pfaff.value;
+        }
+    }
+    let result = if series.is_lossy() {
+        lopez_temme_reordered(p, q, c, z, prefactor, series)
+    } else {
+        prefactor * series.value
+    };
+    let value = euler.map_or(result, |euler| euler * result);
+    // Unlike in xsf, continue the Maclaurin series analytically if this series cancels.
+    if series.is_continued() {
+        hyp2f1_continuation(a, b, c, z, value.into()).unwrap_or(value)
+    } else {
+        value
+    }
+}
+
 fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
     let (a, b) = if 0.0 < b && b < a && a < c {
         (b, a)
@@ -2479,92 +2569,16 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     if z.re == 1.0 && z.is_real() && c - a - b > 0.0 && !c_non_pos_int {
         return c64(four_gammas(c, c - a - b, c - a, c - b), 0.0);
     }
-    /* |z| < 0.9, z.real() >= 0. Use the Maclaurin Series.
-     * -----------------------------------------------------------------------
-     * Apply Euler Hypergeometric Transformation (DLMF 15.8.1) to reduce
-     * size of a and b if possible. We follow Zhang and Jin's
-     * implementation [1] although there is very likely a better heuristic
-     * to determine when this transformation should be applied. As it
-     * stands, this hurts precision in some cases. */
+    /* |z| < 0.9, z.real() >= 0. Use the Maclaurin Series. */
     if z_abs < 0.9 && z.re >= 0.0 {
-        if c - a < a && c - b < b {
-            let prefactor = (1.0 - z).powf(c - a - b);
-            // Unlike in xsf, track cancellation and try a certified recurrence down in c, or else
-            // `hyp2f1_negative_c`.
-            if a > 0.0 && b > 0.0 && c < 0.0 {
-                let mut series_generator = hypergeometric_series_generator(c - a, c - b, c, z);
-                let (mut mass, mut terms) = (0.0, 0.0);
-                let sum = series_eval(|| {
-                    let term = series_generator();
-                    mass += term.l1_norm();
-                    terms += 1.0;
-                    term
-                });
-                let value = prefactor * sum;
-                if !(8.0 * CERT_U * terms * mass <= crate::ext::HYP2F1_RECUR_TOL * sum.l1_norm()) {
-                    let current = certified_c_down(a, b, c, z, value).unwrap_or(value);
-                    // Take each component of the connection, if it keeps some digits, that differs
-                    // from `current` by more than twice the estimated error, so that `current` is
-                    // estimated to be less accurate there.
-                    return match hyp2f1_negative_c(a, b, c, z) {
-                        Some((alt, error)) if error < alt.norm() => {
-                            let pick = |alt: f64, current: f64| {
-                                if (alt - current).abs() <= 2.0 * error {
-                                    current
-                                } else {
-                                    alt
-                                }
-                            };
-                            c64(pick(alt.re, current.re), pick(alt.im, current.im))
-                        },
-                        _ => current,
-                    };
-                }
-                return value;
-            }
-            // Unlike in xsf, account for the rounding of `c - a` or `c - b` near a nonpositive
-            // integer, as the later terms are proportional to their distance to it.
-            let rounding = pole_rounding(c - a).max(pole_rounding(c - b));
-            return prefactor * hypergeometric_series(c - a, c - b, c, z, rounding).value;
-        }
-        // Unlike in xsf, also try the paired 1 - z series if the Maclaurin series cancels.
-        let series = hypergeometric_series(a, b, c, z, 0.0);
-        // Unlike in xsf, for c < 0, where this series is not continued analytically, use the
-        // Pfaff transform in a negative upper parameter instead if this one is lossy and the
-        // other cancels less and is accurate.
-        let series = if c < 0.0 {
-            hyp2f1_pfaff_negative_retry(a, b, c, z, series).unwrap_or(series)
-        } else {
-            series
-        };
-        return hyp2f1_near_balance_retry(a, b, c, 1.0 - z, series.value, series.cancellation);
+        return hyp2f1_maclaurin(a, b, c, z);
     }
     /* Points near exp(iπ/3), exp(-iπ/3) not handled by any of the standard
      * transformations. Use series of López and Temme [5]. These regions
      * were not correctly handled by Zhang and Jin's implementation.
      * -------------------------------------------------------------------------*/
     if (0.9..1.1).contains(&z_abs) && (1.0 - z).norm() >= 0.9 && z.re >= 0.0 {
-        let (p, q, prefactor, euler) = lopez_temme_form(a, b, c, z);
-        let series = lopez_temme_series(p, q, c, z, None);
-        // Unlike in xsf, for c < 0, where this series is not continued analytically, use the
-        // Pfaff transform in a negative upper parameter instead if this one is lossy and the
-        // other cancels less and is accurate.
-        if c < 0.0 {
-            if let Some(pfaff) = hyp2f1_pfaff_negative_retry(a, b, c, z, series) {
-                return pfaff.value;
-            }
-        }
-        let result = if series.is_lossy() {
-            lopez_temme_reordered(p, q, c, z, prefactor, series)
-        } else {
-            prefactor * series.value
-        };
-        let value = euler.map_or(result, |euler| euler * result);
-        // Unlike in xsf, continue the Maclaurin series analytically if this series cancels.
-        if series.is_continued() {
-            return hyp2f1_continuation(a, b, c, z, value.into()).unwrap_or(value);
-        }
-        return value;
+        return hyp2f1_lopez_temme(a, b, c, z);
     }
     /* z/(z - 1) transformation (DLMF 15.8.1). Avoids cancellation issues that
      * occur with Maclaurin series for real(z) < 0.
