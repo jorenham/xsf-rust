@@ -3,7 +3,9 @@
 Each domain of the specs of `specs.py` is sampled at `--points` scrambled Sobol points (rounded
 up to a power of 2, and lowered so that all domains have at most `--max-inputs`), which its
 distributions map into the domain; repeated inputs count once. A sampler that runs out of
-coordinates of its point (e.g. when it rejects draws) draws pseudo-randomly instead. With
+coordinates of its point (e.g. when it rejects draws) draws pseudo-randomly instead. The inputs
+of each domain are cached in `.cache/domain-diff/`, keyed by the sources and versions that
+the sampling depends on, as some samplers are slow (e.g. those that compute by mpmath). With
 `--affected`, only the specs that depend on the files of `src/` changed since `--base` (see
 `affected.py`) are compared.
 
@@ -77,6 +79,8 @@ import affected
 import flint
 import fuzz_diff
 import mpmath as mp
+import numpy as np
+import scipy
 import specs
 from fuzz_diff import Value
 from scipy.stats import qmc
@@ -170,20 +174,43 @@ def key(args: accuracy.Args) -> str:
 
 def sample(name: str, i: int, n: int, seed: int) -> list[accuracy.Args]:
     """The distinct inputs of domain `i` of the spec `name` at `n` Sobol points (rounded up to
-    a power of 2)."""
+    a power of 2), cached in a file keyed by the arguments, the sources and the versions."""
+    m = (n - 1).bit_length()
+    src = [
+        name,
+        i,
+        m,
+        seed,
+        inspect.getsource(sample),
+        inspect.getsource(Quasi),
+        inspect.getsource(key),
+        np.__version__,
+        scipy.__version__,
+        mp.__version__,
+        flint.__version__,
+        # (the contents of specs.py, for the domains and their samplers)
+        hashlib.sha1(Path(specs.__file__).read_bytes()).hexdigest(),
+    ]
+    digest = hashlib.sha1(json.dumps(src).encode()).hexdigest()
+    path = CACHE / f"sample-{name}-{digest}.json"
+    # (JSON keeps the signs of zeros and ints apart from floats)
+    with contextlib.suppress(OSError, json.JSONDecodeError):
+        return [tuple(x) for x in json.loads(path.read_text())]
     # (set per task, for the worker processes)
     mp.mp.dps = specs.DPS
     spec = specs.BY_NAME[name]
     dom = spec.domains[i]
     # (a value and a sign per argument, as for `LU(..., sign=0)`)
-    points = qmc.Sobol(2 * len(spec.args), rng=seed).random_base2((n - 1).bit_length())
+    points = qmc.Sobol(2 * len(spec.args), rng=seed).random_base2(m)
     rng = Quasi(seed)
     xs: dict[str, accuracy.Args] = {}
     for p in points:
         rng.coords = iter(p.tolist())
         x = dom.sample(rng)
         xs[key(x)] = x
-    return list(xs.values())
+    inputs = list(xs.values())
+    write(path, inputs)
+    return inputs
 
 
 def nan(y: Value) -> bool:
@@ -204,6 +231,14 @@ def load(path: Path) -> dict[str, accuracy.Ref]:
         return json.loads(path.read_text())
     except OSError, json.JSONDecodeError:
         return {}
+
+
+def write(path: Path, data: object) -> None:
+    """Write `data` as JSON to a file of the process and rename it into place, so that a
+    concurrent reader sees the old or new contents in full."""
+    part = path.with_suffix(f".{os.getpid()}")
+    part.write_text(json.dumps(data))
+    part.replace(path)
 
 
 def references(
@@ -229,7 +264,6 @@ def references(
         hashlib.sha1(Path(specs.__file__).read_bytes()).hexdigest(),
     ]
     digest = hashlib.sha1(json.dumps(src).encode()).hexdigest()
-    CACHE.mkdir(parents=True, exist_ok=True)
     path = CACHE / f"{spec.name}-{digest}.json"
     cache = load(path)
     keys = [key(a) for a in args]
@@ -245,9 +279,7 @@ def references(
         with path.with_suffix(".lock").open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             merged = load(path) | {k: r for k, r in new.items() if isinstance(r, list)}
-            part = path.with_suffix(f".{os.getpid()}")
-            part.write_text(json.dumps(merged))
-            part.replace(path)
+            write(path, merged)
     return [cache[k] if k in cache else new[k] for k in keys]
 
 
@@ -561,6 +593,7 @@ def main() -> None:
             ap.error(f"--max-inputs is below {MIN_POINTS} inputs per domain")
         opts.points = min(opts.points, 1 << (each.bit_length() - 1))
     fuzz_diff.CACHE.mkdir(parents=True, exist_ok=True)
+    CACHE.mkdir(parents=True, exist_ok=True)
     exes: list[Path] = []
     for side, rev in zip(SIDES, (opts.base, opts.head), strict=True):
         with timed(f"{side} build"):
