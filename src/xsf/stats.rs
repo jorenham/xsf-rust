@@ -15,7 +15,7 @@ use num_complex::Complex64;
 use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, pow2};
 use crate::xsf::bessel::{cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::dd_real::DoubleDouble;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum, lgam, lgam1p, mul_exp_sq,
@@ -236,10 +236,8 @@ fn stdtr_two_tiny_tail(x: f64) -> f64 {
     }
     // The next term is negligible. With t = |x| 2^-512, 1/(2x²) is 2^49/t²
     // in units of the smallest subnormal.
-    let t = DoubleDouble::new(-x * const { pow2(-512) });
-    (DoubleDouble::ONE / (t * t))
-        .ldexp(49)
-        .round_subnormal_units()
+    let t = Dd::new(-x * const { pow2(-512) });
+    (Dd::ONE / (t * t)).ldexp(49).round_subnormal_units()
 }
 
 /// Above this `nu`, `stdtr` underflows below `x = -40`, where `stdtr_tail` clamps `x`
@@ -269,7 +267,7 @@ fn stdtr_tail(nu: f64, x: f64) -> f64 {
     // F underflows below -40 if nu > STDTR_TAIL_NU, and x^2 can overflow
     let t = x.max(-40.0);
     let a = 0.5 * nu;
-    let t2 = DoubleDouble::new(t) * t;
+    let t2 = Dd::new(t) * t;
     let xc = t2.hi / (nu + t2.hi);
     let (cf, _) = incbet_cf_factor(a, 0.5, nu / (nu + t2.hi), xc);
     let g = 1.0 + STDTR_GAMMA_RATIO.iter().fold(0.0, |s, &c| (s + c) / nu);

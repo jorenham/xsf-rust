@@ -6,7 +6,7 @@ use core::f64::consts::PI;
 use super::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, gamma2, psi_spec, specfun_convinf};
 use crate::ext::{exp_rounded, ln_dd, ln_gamma};
 use crate::utils::{EPSILON_SQ, MIN_SUBNORMAL_EXP, neg_one_pow};
-use crate::xsf::cephes::dd_real::DoubleDouble;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::tools::int_x86;
 
 pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
@@ -216,10 +216,10 @@ fn lpmv_negative_order(x: f64, k: f64, n: f64) -> f64 {
     if k >= 512.0 && k * (1.0 + x) >= 1.0 {
         return 0.0;
     }
-    let u = (DoubleDouble::new(x) + 1.0) * 0.5;
+    let u = (Dd::new(x) + 1.0) * 0.5;
     // Taylor expansion at z = 1 and Chu-Vandermonde give the positive polynomial
     // F(-n,n+1;1-k;u) times Gamma(k) / (Gamma(k-n) Gamma(k+n+1)).
-    let mut term = DoubleDouble::ONE;
+    let mut term = Dd::ONE;
     let mut sum = term;
     for j in 1..=n as i32 {
         let j = f64::from(j);
@@ -249,11 +249,11 @@ fn lpmv_scaled_integer(x: f64, m: i32, gap: i32) -> f64 {
         return neg_one_pow(m + (gap - 1) / 2) * x;
     }
 
-    let xx = DoubleDouble::new(x);
+    let xx = Dd::new(x);
     let square = xx * xx;
     let xq = (1.0 - square).sqrt();
     // DLMF 14.7.10 gives the diagonal factor (-1)^m (2m - 1)!! (1 - x²)^(m/2).
-    let mut diagonal = DoubleDouble::new(neg_one_pow(m));
+    let mut diagonal = Dd::new(neg_one_pow(m));
     let mut exponent = 0_i64;
     for j in 1..=m {
         diagonal = diagonal * (xq * (2.0 * f64::from(j) - 1.0));

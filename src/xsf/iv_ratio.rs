@@ -6,7 +6,7 @@
 
 use core::ops::Mul;
 
-use crate::xsf::cephes::dd_real::{DoubleDouble, frexp_f64, ldexp_f64};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 use crate::xsf::complex::atanh;
 use crate::xsf::tools::{
     Real, bracket_root_for_cdf_inversion, continued_fraction_series, find_root_chandrupatla,
@@ -168,7 +168,7 @@ pub fn iv_ratio_c(v: f64, x: f64) -> f64 {
     } else if v > 0.5 {
         // double-double arithmetic is needed for 0.5 < v < 1 to
         // achieve relative error on the scale of machine precision.
-        let (ret, terms) = iv_ratio_cf::<DoubleDouble>(v, x, true);
+        let (ret, terms) = iv_ratio_cf::<Dd>(v, x, true);
         if terms == 0 {
             // failed to converge; should not happen
             return f64::NAN;

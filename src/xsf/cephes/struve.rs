@@ -84,7 +84,7 @@ use crate::ext::{ln_dd, ln_gamma};
 use crate::utils::{SQRT_PI, neg_one_pow};
 use crate::xsf::bessel::{cyl_bessel_j_f64, cyl_bessel_y_f64};
 use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
-use crate::xsf::cephes::dd_real::DoubleDouble;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::{gammasgn, iv, lgam, pow_rgamma, rgamma};
 
 const STRUVE_MAXITER: i32 = 10000;
@@ -106,7 +106,7 @@ fn exp_rgamma_dd(h: f64, v: f64, k: i32, dg: f64, scale: f64) -> Option<f64> {
     if !(MINLOG..MAXLOG).contains(&ln_t_approx) {
         return None;
     }
-    let v_dd = DoubleDouble::new(v);
+    let v_dd = Dd::new(v);
     let (ln_g, sign, _) = ln_gamma(v_dd + dg)?;
     let ln_t = (v_dd + f64::from(k)) * ln_dd(h) - ln_g - scale;
     let t = sign * f64::from(ln_t.exp());
@@ -212,17 +212,17 @@ fn struve_power_series(v: f64, z: f64, is_h: bool, err: &mut f64) -> f64 {
     sum = term;
     let mut maxterm: f64 = 0.0;
 
-    let mut cterm = DoubleDouble::new(term);
-    let mut csum = DoubleDouble::new(sum);
+    let mut cterm = Dd::new(term);
+    let mut csum = Dd::new(sum);
     // Unlike in xsf, z^2 is exact (instead of rounded) unless it or its rounding error under- or
     // overflows: the n-th term would have n times its rounding error, which cancellation amplifies
-    let z2 = DoubleDouble::new(f64::from(sgn) * z) * DoubleDouble::new(z);
-    let c2v = DoubleDouble::new(2.0 * v);
+    let z2 = Dd::new(f64::from(sgn) * z) * Dd::new(z);
+    let c2v = Dd::new(2.0 * v);
 
     for n in 0..STRUVE_MAXITER {
         /* cdiv = (3 + 2*n) * (3 + 2*n + 2*v)) */
-        cdiv = DoubleDouble::new(f64::from(3 + 2 * n));
-        ctmp = DoubleDouble::new(f64::from(3 + 2 * n));
+        cdiv = Dd::new(f64::from(3 + 2 * n));
+        ctmp = Dd::new(f64::from(3 + 2 * n));
         ctmp = ctmp + c2v;
         cdiv = cdiv * ctmp;
 

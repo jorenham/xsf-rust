@@ -53,7 +53,7 @@ use core::f64::consts::{FRAC_2_PI, PI, TAU};
 use crate::ext::ln_dd;
 use crate::utils::{EGAMMA, mul_exp, neg_if_odd};
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
-use crate::xsf::cephes::dd_real::DoubleDouble;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::{gamma, rgamma};
 use crate::xsf::complex::Num;
 use crate::xsf::trig::cephes_sinpi as sinpi;
@@ -239,17 +239,17 @@ pub(crate) fn ikv_asymptotic_uniform(
     // The low word of v eta goes into the scales.
     let eta_approx = z2p1.sqrt() + (z / (1.0 + 1.0 / t)).ln();
     let eta = if (v * eta_approx).abs() < IKV_UNIFORM_DD_MAX + V_ETA_APPROX_ERR * v / t {
-        let z_dd = DoubleDouble::new(x) / v;
+        let z_dd = Dd::new(x) / v;
         let s = (z_dd * z_dd + 1.0).sqrt();
         s + ln_dd(z_dd / (s + 1.0))
     } else {
-        DoubleDouble::new(eta_approx)
+        Dd::new(eta_approx)
     };
     let v_eta_approx = eta.hi * v;
     let v_eta = if v_eta_approx.abs() < IKV_UNIFORM_DD_MAX {
         eta * v
     } else {
-        DoubleDouble::new(v_eta_approx)
+        Dd::new(v_eta_approx)
     };
     // Unlike in xsf, 2 pi v and 2 v saturate instead of overflowing, where a zero scale would
     // multiply an infinite exponential.

@@ -643,7 +643,7 @@ fn best_combination(combs: Combinations, c: Dd, z: f64, w: Dd, ln_1mx: Dd) -> Op
     }))
 }
 
-/// `ln(v)` for `v > 0`, after scaling `v` to `[1, 2)` by a power of 2, since `DoubleDouble::log`
+/// `ln(v)` for `v > 0`, after scaling `v` to `[1, 2)` by a power of 2, since `Dd::log`
 /// fails for `v` beyond about `e^709` (as it computes `exp(-ln(v))`)
 pub(crate) fn ln_dd(v: impl Into<Dd>) -> Dd {
     let v = v.into();
@@ -1404,7 +1404,7 @@ pub(crate) fn hyp2f1_recur(
     if x >= 1.0 {
         return None;
     }
-    // (`log1p` of `DoubleDouble` is only as accurate as that of `f64`, but `ln_dd` is accurate)
+    // (`log1p` of `Dd` is only as accurate as that of `f64`, but `ln_dd` is accurate)
     let ln_1mx = ln_dd(Dd::ONE - x);
     let mut best = hyp2f1_recur_dd(a, b, c, x, ln_1mx);
     // step 6

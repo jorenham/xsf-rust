@@ -11,7 +11,9 @@ use num_traits::Zero;
 use crate::ext::{abs_gamma_ratio_dd, hyp2f1_poly_dd};
 use crate::utils::{LN_PI, SQRT_EPSILON, SQRT_PI, is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MAXGAM;
-use crate::xsf::cephes::dd_real::{DoubleDouble, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum};
+use crate::xsf::cephes::dd_real::{
+    DoubleDouble as Dd, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum,
+};
 use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH};
 use crate::xsf::{hyp2f1_continued_c64, xsf_binom};
 
@@ -522,12 +524,12 @@ fn jacobi_endpoint_binom(k: f64, b: f64) -> f64 {
         // smaller integer). Reflect to binom(-1 - b, k) to avoid large negative Gamma arguments.
         let top = k + b;
         let u = if b <= -0.5 * k {
-            DoubleDouble::new(-top)
+            Dd::new(-top)
         } else {
-            DoubleDouble::new(b) + 1.0
+            Dd::new(b) + 1.0
         };
         let numerator = u + k;
-        if let Some(p) = abs_gamma_ratio_dd([numerator], [DoubleDouble::new(k + 1.0), u]) {
+        if let Some(p) = abs_gamma_ratio_dd([numerator], [Dd::new(k + 1.0), u]) {
             return p.copysign(sign);
         }
         if numerator.lo != 0.0 {
@@ -640,7 +642,7 @@ fn jacobi_large_quadratic(a: f64, b: f64, z: num_complex::Complex64) -> Option<f
 
     // Complete the square in DLMF 18.5.7 at n = 2, using q = (a - b + (a + b + 3)x)/2.
     let (sh, sl) = two_sum(0.5 * a, 0.5 * b);
-    let q = (DoubleDouble::new(sh) * x + 0.5 * (a - b)) + DoubleDouble::new(sl) * x + 1.5 * x;
+    let q = (Dd::new(sh) * x + 0.5 * (a - b)) + Dd::new(sl) * x + 1.5 * x;
     // A lost intermediate here is possible only for large |x|, when
     // |a - b| / (a + b) <= 1/3 ensures that the square forces overflow.
     if !(q.hi.abs() < pow2(513)) {
@@ -651,12 +653,11 @@ fn jacobi_large_quadratic(a: f64, b: f64, z: num_complex::Complex64) -> Option<f
         // Center a*x² - 1/2 before adding the product residuals near a root.
         let (ax, ax_lo) = two_prod(a, x);
         let (axx, axx_lo) = two_prod(ax, x);
-        let t = (DoubleDouble::new(axx) - 0.5 + axx_lo) + DoubleDouble::new(ax_lo) * x;
-        t * (DoubleDouble::new(a / 16.0) + 7.0 / 32.0) + 3.0 / 64.0 + (3.0 / 16.0) * x * x
+        let t = (Dd::new(axx) - 0.5 + axx_lo) + Dd::new(ax_lo) * x;
+        t * (Dd::new(a / 16.0) + 7.0 / 32.0) + 3.0 / 64.0 + (3.0 / 16.0) * x * x
     } else {
         let delta = x.mul_add(x, -1.0);
-        let correction =
-            (DoubleDouble::new(sh / 32.0) + sl / 32.0 + 3.0 / 64.0) * delta - 1.0 / 64.0;
+        let correction = (Dd::new(sh / 32.0) + sl / 32.0 + 3.0 / 64.0) * delta - 1.0 / 64.0;
         q.mul_pwr2(1.0 / 16.0) * q + correction
     };
     Some(8.0 * eighth.hi)
@@ -675,8 +676,8 @@ fn endpoint_growth(n: i32, e: f64) -> f64 {
 /// The recurrence of `eval_jacobi_l` in double-double, for real x, `n >= 1` and `alpha != -1`,
 /// rounded to `f64`
 fn eval_jacobi_l_dd(n: i32, alpha: f64, beta: f64, x: f64) -> f64 {
-    let (a1, b) = (DoubleDouble::new(alpha) + 1.0, DoubleDouble::new(beta));
-    let (ab2, xm1) = (a1 + (b + 1.0), DoubleDouble::new(x) - 1.0);
+    let (a1, b) = (Dd::new(alpha) + 1.0, Dd::new(beta));
+    let (ab2, xm1) = (a1 + (b + 1.0), Dd::new(x) - 1.0);
     let mut d = xm1 * ab2 / (a1 * 2.0);
     let (mut p, mut binom) = (d + 1.0, a1);
     for kk in 0..n - 1 {
@@ -1557,7 +1558,7 @@ fn hermite_negative_integer(x: f64, degree: u32, scale: f64) -> f64 {
     }
     // Below OVERFLOW_X, the recurrence can grow by at most exp(x+1) between
     // rescalings: each step grows the larger term by at most max(1, (x+1)/k).
-    let exponent = DoubleDouble::new(scale * x) * x;
+    let exponent = Dd::new(scale * x) * x;
     let power = (exponent.hi / LN_2).round();
     let (mut previous, mut current) =
         ((-exponent.hi).exp(), (0.5 * SQRT_PI / scale.sqrt()) * crate::erfc(-scale.sqrt() * x));
@@ -1583,7 +1584,7 @@ fn hermite_negative_fractional(x: f64, p: f64, scale: f64) -> Option<f64> {
     // room for rounding the parameters, gamma prefactor and final arithmetic.
     const OVERFLOW_MARGIN: f64 = 256.0 * f64::EPSILON;
 
-    let exponent = DoubleDouble::new(scale * x) * x;
+    let exponent = Dd::new(scale * x) * x;
     if exponent.hi >= 1500.0 {
         // The beta integral on [0, 1/z] bounds the correction below by
         // p exp(z)/(e pi sqrt(z)), which overflows even for p = 2^-1074.
