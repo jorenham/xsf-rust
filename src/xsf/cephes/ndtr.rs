@@ -10,7 +10,7 @@ use core::f64::consts::FRAC_1_SQRT_2;
 
 use crate::utils::{SQRT_FRAC_2_PI, mul_exp, pow2};
 use crate::xsf::cephes::consts::MINLOG;
-use crate::xsf::cephes::dd_real::{two_prod, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble, two_prod, two_sum};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::faddeeva::erfcx;
 
@@ -229,62 +229,94 @@ pub(crate) fn ndtr(a: f64) -> f64 {
     }
 }
 
-fn ndtr_central(a: f64) -> f64 {
-    // Integrate the density around 0 or +/-1, so |h| <= 1/2. The Taylor coefficients
-    // follow from F''(x) = -x F'(x); degree 24 leaves less than 1e-20 in the CDF.
-    // In descending order, p[i] multiplies h^(DEGREE - i) in F(c + h).
-    const DEGREE: usize = 24;
-    const fn series(c: f64, density: f64) -> [f64; DEGREE] {
-        let mut p = [0.0; DEGREE];
-        p[DEGREE - 1] = density;
-        p[DEGREE - 2] = -0.5 * c * density;
-        let mut n = 2;
+// Integrate the density around 0 or +/-1, so |h| <= 1/2. The Taylor coefficients
+// follow from F''(x) = -x F'(x); degree 24 leaves less than 1e-20 in the CDF.
+const DEGREE: usize = 24;
+
+struct Center {
+    x: f64,
+    // High and low parts of the CDF at the center, and of its density (the linear coefficient).
+    cdf: DoubleDouble,
+    density: DoubleDouble,
+    // coef[n] multiplies h^n in F(x + h).
+    coef: [f64; DEGREE + 1],
+}
+
+impl Center {
+    const fn new(x: f64, cdf: DoubleDouble, density: DoubleDouble) -> Self {
+        let mut coef = [0.0; DEGREE + 1];
+        coef[0] = cdf.hi;
+        coef[1] = density.hi;
+        let mut n = 1;
         while n < DEGREE {
             let k = n as f64;
-            let i = DEGREE - n;
-            p[i - 1] = -(c * p[i] + (1.0 - 1.0 / k) * p[i + 1]) / (k + 1.0);
+            coef[n + 1] = -(x * coef[n] + (1.0 - 1.0 / k) * coef[n - 1]) / (k + 1.0);
             n += 1;
         }
-        p
+        Self {
+            x,
+            cdf,
+            density,
+            coef,
+        }
     }
-    const CDF_NEG_ONE_HI: f64 = 0.158_655_253_931_457_05;
-    const CDF_NEG_ONE_LO: f64 = 4.946_855_290_178_633_5e-18;
-    // Phi(1) = 1 - Phi(-1). Carry the roundoff of the subtraction into the low part.
-    const CDF_ONE_HI: f64 = 1.0 - CDF_NEG_ONE_HI;
-    const CDF_ONE_LO: f64 = ((1.0 - CDF_ONE_HI) - CDF_NEG_ONE_HI) - CDF_NEG_ONE_LO;
-    const DENSITY_ONE_HI: f64 = 0.241_970_724_519_143_34;
-    const DENSITY_ONE_LO: f64 = 1.222_588_322_066_023_4e-17;
-    const DENSITY_ZERO_HI: f64 = 0.5 * SQRT_FRAC_2_PI;
-    const DENSITY_ZERO_LO: f64 = -2.492_327_202_277_73e-17;
-    const LEFT: [f64; DEGREE] = series(-1.0, DENSITY_ONE_HI);
-    const MIDDLE: [f64; DEGREE] = series(0.0, DENSITY_ZERO_HI);
-    const RIGHT: [f64; DEGREE] = series(1.0, DENSITY_ONE_HI);
-    // High and low parts of the CDF at the center, and the low part of its density.
-    let (h, base, base_lo, slope, slope_lo, correction) = if a.abs() <= 0.5 {
+}
+
+const LEFT: Center = Center::new(
+    -1.0,
+    DoubleDouble {
+        hi: 0.158_655_253_931_457_05,
+        lo: 4.946_855_290_178_633_5e-18,
+    },
+    DoubleDouble {
+        hi: 0.241_970_724_519_143_34,
+        lo: 1.222_588_322_066_023_4e-17,
+    },
+);
+const MIDDLE: Center = Center::new(
+    0.0,
+    DoubleDouble::new(0.5),
+    DoubleDouble {
+        hi: 0.5 * SQRT_FRAC_2_PI,
+        lo: -2.492_327_202_277_73e-17,
+    },
+);
+// Phi(1) = 1 - Phi(-1). Carry the roundoff of the subtraction into the low part.
+const RIGHT: Center = {
+    let hi = 1.0 - LEFT.cdf.hi;
+    let lo = ((1.0 - hi) - LEFT.cdf.hi) - LEFT.cdf.lo;
+    Center::new(1.0, DoubleDouble { hi, lo }, LEFT.density)
+};
+
+fn ndtr_central(a: f64) -> f64 {
+    let (center, h, q) = if a.abs() <= 0.5 {
         // At zero the nonlinear terms are h^3 Q(h^2). Only odd powers contribute.
-        let h2 = a * a;
-        let higher = MIDDLE[1..DEGREE - 3]
-            .iter()
-            .step_by(2)
-            .copied()
-            .reduce(|v, c| v * h2 + c)
-            .unwrap();
         // Keep the multiplications around the dominant cubic term in Horner order
         // to preserve their rounding near the joins at +/-0.5.
-        let q = a * (a * higher) + MIDDLE[DEGREE - 3];
-        (a, 0.5, 0.0, DENSITY_ZERO_HI, DENSITY_ZERO_LO, a * (a * q))
+        let h = a;
+        let h2 = h * h;
+        let higher = MIDDLE.coef[5..DEGREE - 1]
+            .iter()
+            .step_by(2)
+            .rev()
+            .fold(MIDDLE.coef[DEGREE - 1], |acc, c| acc * h2 + c);
+        let q = h * (h * (h * higher) + MIDDLE.coef[3]);
+        (&MIDDLE, h, q)
     } else {
-        let (h, base, base_lo, p) = if a < 0.0 {
-            (a + 1.0, CDF_NEG_ONE_HI, CDF_NEG_ONE_LO, &LEFT)
-        } else {
-            (a - 1.0, CDF_ONE_HI, CDF_ONE_LO, &RIGHT)
-        };
-        (h, base, base_lo, DENSITY_ONE_HI, DENSITY_ONE_LO, h * polevl(h, &p[..DEGREE - 1]))
+        let center = if a < 0.0 { &LEFT } else { &RIGHT };
+        let h = a - center.x;
+        let q = (2..DEGREE)
+            .rev()
+            .fold(center.coef[DEGREE], |acc, i| acc * h + center.coef[i]);
+        (center, h, q)
     };
     // Retain the roundoff of the constant and linear terms until the small correction is added.
-    let (linear, err) = two_prod(h, slope);
-    let (hi, lo) = two_sum(base, linear);
-    hi + ((lo + err) + (base_lo + h * (slope_lo + correction)))
+    let (linear, err) = two_prod(h, center.density.hi);
+    let (hi, lo) = two_sum(center.cdf.hi, linear);
+    // Group the low parts with the nonlinear terms. The trivariate normal CDF is sensitive
+    // to their rounding when nearly equal probabilities are subtracted.
+    let correction = center.cdf.lo + h * (center.density.lo + h * q);
+    hi + ((lo + err) + correction)
 }
 
 /// `m exp(c x^2)`, without amplifying the rounding error of `x^2`
