@@ -872,7 +872,6 @@ fn prefer_recur(y: f64, saved: Option<(f64, f64)>) -> f64 {
 }
 
 /// Term `k` of the series of `hyp2f1_series_at_1`, and its partial sums up to it
-#[derive(Clone, Copy)]
 struct SeriesStep {
     k: f64,
     term: f64,
