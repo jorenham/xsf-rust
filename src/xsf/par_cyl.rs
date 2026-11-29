@@ -689,7 +689,8 @@ fn pbwa_gamma_phase(a: f64) -> Dd {
     let norm = y * y + x * x;
     let inv = c64(x, -y.hi) / norm.hi;
     let inv2 = inv * inv;
-    // The imaginary part of the B_2 term is -y / (12 norm). Sum the remaining even terms in reverse order.
+    // The imaginary part of the B_2 term is -y / (12 norm).
+    // Sum the remaining even terms in reverse order.
     let bern = crate::bernoulli::<{ LAST_B as usize + 1 }>();
     let tail = (4..=LAST_B)
         .rev()
