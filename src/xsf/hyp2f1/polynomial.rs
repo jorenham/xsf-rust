@@ -251,7 +251,7 @@ fn estimated_sum(a: f64, b: f64, c: f64, n: u64, z: C64, relative: f64) -> Estim
     Estimate { value, error }
 }
 
-/// `(1-z)^(c-a-b) F(c-a, c-b; c; z)` when the transformed series terminates.
+/// `(1-z)^(c-a-b) F(c-a, c-b; c; z)` when the rounded `c - a` or `c - b` is a negative integer.
 pub(super) fn euler(a: f64, b: f64, c: f64, z: C64) -> C64 {
     let (upper, other) = if is_neg_int(c - b) { (b, a) } else { (a, b) };
     let max_degree = (c - upper).abs();
