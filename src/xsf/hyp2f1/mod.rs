@@ -762,7 +762,7 @@ fn hyp2f1_transform2_limit_series_cminus_a_int_generator(
     c: f64,
     m: f64,
     n: f64,
-    scaled_factor: ScaledC64,
+    scaled_factor: Option<ScaledC64>,
     z: C64,
 ) -> impl FnMut() -> C64 {
     /* 1/z transform in limit as a - b approaches a non-negative integer m, and c - a approaches
@@ -773,8 +773,8 @@ fn hyp2f1_transform2_limit_series_cminus_a_int_generator(
     let mut d4 = digamma(n);
     let log_neg_z = (-z).ln();
     // Unlike in xsf, start from the caller's factor, which includes the gammas of the prefactor,
-    // relative to its scale.
-    let mut factor = scaled_factor.mantissa;
+    // relative to its scale. For the unscaled sum, the caller keeps those gammas outside.
+    let mut factor = scaled_factor.map_or(C64::ONE, |scale| scale.mantissa);
     let mut k: u64 = 0;
     move || {
         let k_ = k as f64;
@@ -823,11 +823,17 @@ fn hyp2f1_transform2_limit_series_cminus_a_int_generator(
              * = (-1)**(c - b - 1)*Gamma(k + a - c + 1)
              */
             // Unlike in xsf, times the gammas of the prefactor, relative to the scale.
-            let gammas = gamma_ratio([c.into()], [a.into(), (c - b).into()]);
-            let f = (-1.0_f64).powf(m + n)
-                * crate::binom(c - 1.0, b - 1.0)
-                * poch(c - a + 1.0, m - 1.0)
-                * ldexp_sat(gammas.mantissa.re, gammas.exponent - scaled_factor.exponent);
+            let f = if let Some(scale) = scaled_factor {
+                let gammas = gamma_ratio([c.into()], [a.into(), (c - b).into()]);
+                (-1.0_f64).powf(m + n)
+                    * crate::binom(c - 1.0, b - 1.0)
+                    * poch(c - a + 1.0, m - 1.0)
+                    * ldexp_sat(gammas.mantissa.re, gammas.exponent - scale.exponent)
+            } else {
+                // With unit initial coefficient, the restart is (-1)^n (a)_n / (n (m+1)_n).
+                // Here m = 0, so (a)_n / (m+1)_n = binom(c-1, n).
+                neg_one_pow(n) * crate::binom(c - 1.0, n) / n
+            };
             factor = f / z.powf(k_);
         }
         let term = factor;
@@ -1109,6 +1115,20 @@ fn weighted<'s>(mut g: impl FnMut() -> C64 + 's, abs_sum: &'s mut f64) -> impl F
     }
 }
 
+fn unscaled_inverse_limit(a: f64, b: f64, c: f64, n: f64, z: C64) -> bool {
+    // Bound the binomial growth of the terms and keep z^n representable at the restart.
+    // For equal positive upper parameters there is no finite part to cancel against.
+    // The coefficients are bounded by 2^(n-1) times those of (1-1/|z|)^(-a), whose
+    // sum thus stays below 2^(4c) for |z| >= 1.1. This also bounds binom(c-1, n).
+    // Require c - n == a so the restart binomial retains even a fractional a.
+    a == b
+        && a > 0.0
+        && n > 0.0
+        && n == n.round()
+        && c - n == a
+        && (4.0 * c).max(n * z.l1_norm().log2()) < f64::from(f64::MAX_EXP - 1)
+}
+
 /// The result, and its estimated cancellation as in `series_eval_cancellation`
 fn hyp2f1_transform2_limiting_case(a: f64, b: f64, c: f64, m: f64, z: C64) -> (ScaledC64, f64) {
     /* 1 / z transform in limiting case where a - b approaches a non-negative integer m. Negative integer case
@@ -1143,8 +1163,16 @@ fn hyp2f1_transform2_limiting_case(a: f64, b: f64, c: f64, m: f64, z: C64) -> (S
     let mut factor = gamma_ratio([c_dd, b_dd + m], [a_dd, b_dd, x_m, (m + 1.0).into()]);
     factor.mantissa *= neg_one_pow(m);
     let series = if n_is_integer {
-        let g = hyp2f1_transform2_limit_series_cminus_a_int_generator(a, b, c, m, n, factor, z);
-        series_eval(weighted(g, &mut series_abs))
+        let unscaled = unscaled_inverse_limit(a, b, c, n, z);
+        let scale = (!unscaled).then_some(factor);
+        let g = hyp2f1_transform2_limit_series_cminus_a_int_generator(a, b, c, m, n, scale, z);
+        let sum = series_eval(weighted(g, &mut series_abs));
+        if unscaled {
+            series_abs *= factor.mantissa.re.abs();
+            sum * factor.mantissa.re
+        } else {
+            sum
+        }
     } else {
         let g = hyp2f1_transform2_limit_series_generator(a, b, c, m, factor.mantissa.re, z);
         series_eval(weighted(g, &mut series_abs))
@@ -2127,11 +2155,24 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
     continued.unwrap_or_else(|| {
         // Unlike in xsf, if that fails, use the Euler form even if it does not reduce a and b:
         // for a NaN limit if usable, else if not lossy.
+        // For the unscaled limit, also accept a lossier retry if it reduces severe cancellation.
         if euler || !lossy {
             return result;
         }
+        // For the unscaled sum, allow for rounding amplified by the extra Euler power.
+        // The Euler form also raises -z to a larger exponent, increasing its roundoff.
+        let unscaled = unscaled_inverse_limit(a, b, c, c - a, z);
+        let power_loss = if unscaled { (c - a - b).abs() } else { 0.0 };
+        if unscaled && !result.is_nan() && best.cancellation <= 1.0 + power_loss {
+            return result;
+        }
         hyp2f1_inverse_euler_limit(a, b, c, m, z)
-            .filter(|l| l.is_usable() && (result.is_nan() || !l.is_lossy()))
+            .filter(|l| {
+                l.is_usable()
+                    && (result.is_nan()
+                        || ((!l.is_lossy() || (unscaled && best.is_continued()))
+                            && l.cancellation + power_loss < best.cancellation))
+            })
             .map_or(result, |l| l.value)
     })
 }
