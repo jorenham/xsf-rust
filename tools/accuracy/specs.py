@@ -6431,6 +6431,7 @@ for i in range(2):
         "a x",
         lambda a, x, i=i: r_pbwa(a, x)[i],
         D(U(-5, 5), U(-5, 5), n=2000),
+        D(U(-20, 20), U(-20, 20), n=2000),
         note="zeros_c",
     )
 for i in range(2):

@@ -16,8 +16,10 @@ use num_traits::ToPrimitive;
 
 use crate::utils::{EPSILON_SQ, SQRT_FRAC_2_PI, SQRT_PI, SQRT_TAU, mul_exp, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, c64};
+use crate::xsf::cephes::dd_real::DoubleDouble;
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{lgam, lgam_stirling_corr};
+use crate::xsf::phase;
 use crate::xsf::specfun::{cgama, cpbdn, gamma2};
 use crate::xsf::tools::INT_OVERFLOW;
 use crate::{airy, airy_scaled, cospi, log1pmx, rgamma, sinpi};
@@ -576,20 +578,24 @@ fn pbwa_impl(a: f64, x: f64) -> [f64; 4] {
 
 /// `W(a, x)` and `W'(a, x)` from DLMF 12.14.17 and 12.14.23 at `x = 10`, followed by Taylor steps
 /// of `w'' = (a - x^2 / 4) w` (DLMF 12.2.3) down to `x`, a direction in which `W` does not decay
+///
+/// For larger orders start at `|a|` or beyond, so the first term ratio is at most about 1/2.
 fn pbwa_ode(a: f64, x: f64) -> (f64, f64) {
     const X: f64 = 10.0;
+    let start = X.max(a.abs().ceil()).max(x.abs());
 
     // `s = s1 + i s2` (12.14.23) and its derivative `ds`, where the terms `t` of `s` decrease
     // until `r ~ X^2 / 2 = 50`, and drop below eps by `r = 24`
+    // for |a| <= 5 at X. Larger orders can require more terms.
     let z = c64(0.5, a);
     let mut t = C64::ONE;
     let mut s = t;
     let mut ds = C64::ZERO;
     for r in 1..=50 {
         let r = f64::from(r);
-        t *= -C64::I * (z + 2.0 * r - 2.0) * (z + 2.0 * r - 1.0) / (2.0 * r * X * X);
+        t *= -C64::I * (z + 2.0 * r - 2.0) * (z + 2.0 * r - 1.0) / (2.0 * r * start * start);
         s += t;
-        ds -= t * (2.0 * r / X);
+        ds -= t * (2.0 * r / start);
         if t.norm() < f64::EPSILON {
             break;
         }
@@ -597,18 +603,32 @@ fn pbwa_ode(a: f64, x: f64) -> (f64, f64) {
     // 12.14.17 as `Re(u)` with `u = sqrt(2 k / x) s e^(i omega)` (12.14.5, 12.14.19)
     let e = (PI * a).exp();
     let k = 1.0 / ((1.0 + e * e).sqrt() + e);
-    let omega = X * X / 4.0 - a * X.ln() + FRAC_PI_4 + cgama(z, 0).im / 2.0;
-    let rho = (2.0 * k / X).sqrt();
-    let f = rho * C64::cis(omega);
+    // On the negative oscillatory side use Im(u) / k (12.14.18).
+    let reflect = x < -5.0 && -x >= 2.0 * a.max(0.0).sqrt();
+    let scale = if reflect { 2.0 / k } else { 2.0 * k };
+    let gamma_phase = cgama(z, 0).im / 2.0;
+    let f = if start == X {
+        (scale / X).sqrt() * C64::cis(X * X / 4.0 - a * X.ln() + FRAC_PI_4 + gamma_phase)
+    } else {
+        (scale.sqrt() / start.sqrt())
+            * pbwa_phase(0.5 * start, crate::ext::ln_dd(start) * -a + gamma_phase)
+    };
     let u = s * f;
-    let du = u * c64(-0.5 / X, X / 2.0 - a / X) + ds * f;
-    let (mut w, mut dw) = (u.re, du.re);
-
+    let du = u * c64(-0.5 / start, start / 2.0 - a / start) + ds * f;
+    let (start, mut w, mut dw) = if reflect {
+        (-start, u.im, -du.im)
+    } else {
+        (start, u.re, du.re)
+    };
+    if start == x {
+        return (w, dw);
+    }
     // steps `h` of at most 1/2 from `x0`, with `b_m = c_m h^m` the terms of `w(x0 + h)`
-    let n = (2.0 * (X - x)).ceil() as i32;
-    let h = (x - X) / f64::from(n);
+    let rate = ((0.25 * start * start + a.abs()) / 8.0).sqrt().max(2.0);
+    let n = (rate * (start - x).abs()).ceil() as i32;
+    let h = (x - start) / f64::from(n);
     for i in 0..n {
-        let x0 = X + f64::from(i) * h;
+        let x0 = start + f64::from(i) * h;
         let q = a - x0 * x0 / 4.0;
         // `b_(m-2)`, `b_(m-1)`, `b_m`, `b_(m+1)`
         let mut b = [0.0, 0.0, w, dw * h];
@@ -626,6 +646,109 @@ fn pbwa_ode(a: f64, x: f64) -> (f64, f64) {
         dw /= h;
     }
     (w, dw)
+}
+
+/// `exp(i (y^2 + pi/4 + delta))`, including when the square overflows.
+fn pbwa_phase(y: f64, delta: DoubleDouble) -> C64 {
+    let osc = if y >= phase::MIN_DIAGONAL_TAIL_ARG {
+        let (q, r) = phase::reduce_diagonal_phase(y, 1.0);
+        let (c, s) = q.rotate(r.sin(), r.cos());
+        c64(c, s)
+    } else {
+        let (s, c) = (DoubleDouble::new(y) * y).sin_cos();
+        c64(c, s) * C64::cis(FRAC_PI_4)
+    };
+    let (sd, cd) = delta.sin_cos();
+    osc * c64(cd, sd)
+}
+
+/// Large-order expansions (DLMF 12.14.25-36), using the same coefficients as `pbdv`.
+fn pbwa_uniform(a: f64, x: f64) -> (f64, f64) {
+    // A double-double phase loses half the f64 digits at eps^(-3/2).
+    const PHASE_LIMIT: f64 = pow2(78);
+    let b = a.abs();
+    let root = DoubleDouble::new(b).sqrt();
+    let ax = x.abs();
+    let y = 0.5 * ax;
+    let t = DoubleDouble::new(y) / root;
+    let inv = 0.5 / b; // 1 / mu^2
+    let inv4 = inv * inv;
+    // l(mu) times |a|^(1/4), 12.14.29-30
+    let l = 1.0 - inv4 * (1.0 / 1152.0 + inv4 * (16123.0 / 39813120.0));
+    // Use the Airy form through the turning point t = 1, where the elementary coefficients diverge.
+    if a > 0.0 && t.hi < 2.0 {
+        let t = t.hi;
+        let (zeta, phi, coefs) = airy_coefs(t);
+        let [sa, sb, sc, sd] = coefs.map(|cs| cs.iter().rev().fold(0.0, |s, &c| c - s * inv4));
+        let mu23 = b.cbrt() * 2.0_f64.cbrt();
+        let mu43 = mu23 * mu23;
+        let z = -mu43 * zeta;
+        // Combine the Airy exponential with exp(-pi a / 2) before either rounds.
+        let ([ai, aip, bi, bip], e) = if t < 1.0 {
+            (airy_scaled(z), -(y * root.hi * ((1.0 - t) * (1.0 + t)).sqrt() + b * t.asin()))
+        } else {
+            (airy(z), -FRAC_PI_2 * b)
+        };
+        let (v, vp, factor, e) = if x < 0.0 {
+            (ai, aip, SQRT_2, -e)
+        } else {
+            (bi, bip, 1.0 / SQRT_2, e)
+        };
+        let pre = SQRT_PI * l * factor * (mu23 / root.hi).sqrt();
+        let w = pre * phi * (v * sa + vp * (inv / mu23) * sb);
+        let dw = pre * (0.5 * mu43 / root.hi) / phi * (v * (sc / mu43) - vp * sd);
+        return (mul_exp(w, e), mul_exp(if x < 0.0 { -dw } else { dw }, e));
+    }
+
+    let (momentum, phase_x, delta) = if t.hi < 0.5 {
+        // Integrate the binomial series of sqrt(1+t^2) from zero, with term ratio below 1/4.
+        let t2 = t * t;
+        let mut term = DoubleDouble::ONE;
+        let mut sum = term;
+        for k in 1..=f64::MANTISSA_DIGITS {
+            let k = f64::from(k);
+            term = term * t2 * (1.5 - k) / k;
+            sum = sum + term / (2.0 * k + 1.0);
+            if term.hi.abs() <= EPSILON_SQ {
+                break;
+            }
+        }
+        (y.hypot(root.hi), 0.0, root * ax * sum)
+    } else {
+        // y p = y^2 - a y/(y+p). Separate the square before reducing the phase.
+        let p = (1.0 - a.signum() / t / t).sqrt();
+        let d = p + 1.0;
+        (y * p.hi, y, (1.0 / d + crate::ext::ln_dd(t * d)) * -a)
+    };
+    if delta.hi.abs() > PHASE_LIMIT {
+        return (f64::NAN, f64::NAN);
+    }
+    let osc = pbwa_phase(phase_x, delta);
+    // The scaled polynomials tend to their limits with an O(1/t^2) remainder.
+    let u = t.hi.min(1.0 / f64::EPSILON.sqrt());
+    let q = u * u - a.signum();
+    let r = c64(0.0, inv / (q * q.sqrt()));
+    let sum = |coeff: &[&[f64]]| {
+        coeff
+            .iter()
+            .enumerate()
+            .rev()
+            .fold(C64::ZERO, |s, (i, p)| s * r + uv_poly(p, i, u, a < 0.0))
+    };
+    let w = osc * sum(&U_POLY);
+    let dw = C64::I * osc * sum(&V_POLY);
+    let e = if a > 0.0 {
+        -FRAC_PI_2 * a - 0.5 * LN_2
+    } else {
+        0.0
+    };
+    let (w, dw, e) = if x < 0.0 {
+        (w.im, -dw.im, -e)
+    } else {
+        (w.re, dw.re, e)
+    };
+    let amp = momentum.sqrt();
+    (mul_exp(l * w / amp, e), mul_exp(l * dw * amp, e))
 }
 
 /// `|v|` from which `pbdv` uses only its uniform asymptotic expansions (for finite `x`)
@@ -1190,6 +1313,8 @@ fn pbvv_maclaurin(v: f64, x: f64) -> (f64, f64) {
 /// - *w*: Value of the function
 /// - *wp*: Value of the derivative in `x`
 ///
+/// Both values are NaN for nonfinite inputs or when the oscillatory phase cannot be resolved.
+///
 /// # See also
 /// - [`pbdv`]
 /// - [`pbvv`]
@@ -1200,14 +1325,19 @@ pub fn pbwa(a: f64, mut x: f64) -> (f64, f64) {
      * If x > 0 return w1f and w1d. Otherwise set x = abs(x) and return
      * w2f and -w2d.
      */
-    if x < -5.0 || x > 5.0 || a < -5.0 || a > 5.0 {
-        /*
-         * The Zhang and Jin implementation only uses Taylor series;
-         * return NaN outside of the range which they are accurate.
-         */
+    /*
+     * The Zhang and Jin implementation only uses Taylor series;
+     * return NaN outside of the range which they are accurate.
+     */
+    // Unlike in xsf, use large-x or large-order expansions outside the Taylor series range.
+    if !x.is_finite() || !a.is_finite() {
         return (f64::NAN, f64::NAN);
     }
-    if x.abs() > 0.5 {
+    // The first omitted term of l(mu) in 12.14.29 is below 1.3e-16 at |a| >= 64.
+    if a.abs() >= 64.0 {
+        return pbwa_uniform(a, x);
+    }
+    if x.abs() > 0.5 || a.abs() > 5.0 {
         return pbwa_ode(a, x);
     }
     let mut flag = false;
