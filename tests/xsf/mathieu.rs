@@ -459,3 +459,17 @@ fn test_mathieu_fourier_index() {
         rtol = 3e-13
     );
 }
+
+#[test]
+#[expect(
+    clippy::excessive_precision,
+    reason = "retain 17 digits of the Arb references"
+)]
+fn test_mathieu_modcem1_large_order_before_turning_point() {
+    let (y, dy) = xsf::mathieu_modcem1(310, 892.1875, 0.25);
+    xsref::np_assert_allclose!(
+        [y, dy],
+        [9.949_884_460_328_270_1e-243, 3.052_118_647_790_734_7e-240],
+        rtol = 5e-14
+    );
+}

@@ -895,11 +895,14 @@ fn first_kind_near_origin(
     let w = a - 2.0 * q;
     // Use the low-q characteristic solver above fcoef's linear approximation.
     // Stay away from a turning point and keep the Taylor step small.
+    let taylor = a.sqrt() * x.abs() <= 1.0 / 64.0;
+    // The unnormalized origin value or slope is proportional to fg[0]^2.
+    let tiny_origin = fg[0].abs() < f64::MIN_POSITIVE.sqrt();
     if !(q > 1.0e-7
         && q <= 3.0 * f64::from(m)
         && a >= 1.0
         && w >= a / 32.0
-        && a.sqrt() * x.abs() <= 1.0 / 64.0)
+        && (taylor || (tiny_origin && 2.0 * q * (2.0 * x).cosh() < a)))
     {
         return None;
     }
@@ -940,6 +943,26 @@ fn first_kind_near_origin(
     let anchor = neg_one_pow(m / 2) * (scale * fg[0]) / norm;
     if !anchor.is_normal() {
         return None;
+    }
+
+    // Unlike in xsf, continue the origin-normalized Fourier series to i*x
+    // while its hyperbolic terms are well conditioned.
+    if !taylor {
+        let (mut norm0, mut y, mut dy, mut abs_y, mut abs_dy) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        for (k, &c) in fg.iter().enumerate() {
+            let n = f64::from(2 * k as u32) + f64::from(kd / 2);
+            let z = n * x;
+            let (sh, ch) = (z.sinh(), z.cosh());
+            let (v, d) = if kd >= 3 { (sh, ch) } else { (ch, sh) };
+            norm0 += if kd >= 3 { n * c } else { c };
+            let (v, d) = (c * v, n * c * d);
+            y += v;
+            dy += d;
+            abs_y += v.abs();
+            abs_dy += d.abs();
+        }
+        return (y.abs() >= abs_y / 8.0 && dy.abs() >= abs_dy / 8.0)
+            .then_some((anchor * (y / norm0), anchor * (dy / norm0)));
     }
 
     // Power series of y'' = (a - 2q cosh(2x)) y (DLMF 28.20.1), with exact parity.
