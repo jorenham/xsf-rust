@@ -772,8 +772,7 @@ fn hyp2f1_transform2_limit_series_cminus_a_int_generator(
     let mut d3 = digamma(a);
     let mut d4 = digamma(n);
     let log_neg_z = (-z).ln();
-    // Unlike in xsf, the scaled branch starts with the caller's gamma prefactor
-    // relative to its scale. Both xsf and the unscaled branch apply it after summation.
+    // Unlike in xsf, if scaled, start with the gamma prefactor relative to its scale.
     let mut factor = scaled_factor.map_or(C64::ONE, |scale| scale.mantissa);
     let mut k: u64 = 0;
     move || {
@@ -822,19 +821,16 @@ fn hyp2f1_transform2_limit_series_cminus_a_int_generator(
              * (-1)**(a - b + k) * gamma(c - b) * (-1)**(k + a - c + 1)(k + a - c)!
              * = (-1)**(c - b - 1)*Gamma(k + a - c + 1)
              */
-            // The sine ratio only needs the integer a - b = m, so the unscaled branch also takes a
-            // fractional a = b with an exact integer c - a.
+            // Only a - b and c - a need to be integers, so a = b may be fractional.
             let f = if let Some(scale) = scaled_factor {
                 // Unlike in xsf, include the gamma prefactor relative to the scale.
-                // Both xsf and the unscaled branch apply it after summation.
                 let gammas = gamma_ratio([c.into()], [a.into(), (c - b).into()]);
                 (-1.0_f64).powf(m + n)
                     * crate::binom(c - 1.0, b - 1.0)
                     * poch(c - a + 1.0, m - 1.0)
                     * ldexp_sat(gammas.mantissa.re, gammas.exponent - scale.exponent)
             } else {
-                // With unit initial coefficient, the restart is (-1)^n (a)_n / (n (m+1)_n).
-                // Here m = 0, so (a)_n / (m+1)_n = binom(c-1, n).
+                // (-1)^n (a)_n / (n n!) = (-1)^n binom(c-1, n) / n, since m = 0 and c = a + n.
                 neg_one_pow(n) * crate::binom(c - 1.0, n) / n
             };
             factor = f / z.powf(k_);
@@ -1119,14 +1115,8 @@ fn weighted<'s>(mut g: impl FnMut() -> C64 + 's, abs_sum: &'s mut f64) -> impl F
 }
 
 fn unscaled_inverse_limit(a: f64, b: f64, c: f64, n: f64, z: C64) -> bool {
-    // Bound the binomial growth of the terms and keep z^n representable at the restart.
-    // For equal positive upper parameters there is no finite part to cancel against.
-    // The coefficients are bounded by 2^(n-1) times those of (1-1/|z|)^(-a).
-    // The inverse dispatcher guarantees |z| >= 1.1, so their sum is bounded
-    // by 2^(n-1) * 11^a < 2^(4c). This also bounds binom(c-1, n).
-    // The separate n * log2(|z|_1) bound keeps the restart power z^n finite.
-    // MAX_EXP - 1 leaves exponent headroom.
-    // Require c - n == a so the restart binomial retains even a fractional a.
+    // a = b > 0 and an integer c - a = n > 0. For |z| >= 1.1, the terms stay
+    // below 2^(n-1) * 11^a < 2^(4c), and z^n must stay finite.
     a == b
         && a > 0.0
         && n > 0.0
@@ -2161,13 +2151,11 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
     continued.unwrap_or_else(|| {
         // Unlike in xsf, if that fails, use the Euler form even if it does not reduce a and b:
         // for a NaN limit if usable, else if not lossy.
-        // For the unscaled limit, a lossy Euler retry can also win when
-        // best.is_continued() and the retry reduces the estimated loss.
+        // For the unscaled limit, also if it loses fewer digits.
         if euler || !lossy {
             return result;
         }
-        // For the unscaled sum, power_loss uses the magnitude of the exponent
-        // as a heuristic for roundoff from the extra Euler power.
+        // Heuristic loss of the extra Euler power (1 - z)^(c - a - b).
         let unscaled = unscaled_inverse_limit(a, b, c, c - a, z);
         let power_loss = if unscaled { (c - a - b).abs() } else { 0.0 };
         if unscaled && !result.is_nan() && best.cancellation <= 1.0 + power_loss {
