@@ -677,7 +677,7 @@ fn pbwa_ode(a: f64, x: f64) -> (f64, f64) {
 
 /// Half the imaginary part of log Gamma(1/2 + i a), from Stirling's series (DLMF 5.11.1).
 fn pbwa_gamma_phase(a: f64) -> Dd {
-    const LAST_B: u16 = 20; // Last Bernoulli number in the Stirling series.
+    const LAST_B: u16 = 20; // Index of the last retained Bernoulli number of the Stirling series.
     let y = Dd::new(a.abs());
     let mut x = 0.5;
     let mut shift = Dd::ZERO;
@@ -689,7 +689,7 @@ fn pbwa_gamma_phase(a: f64) -> Dd {
     let norm = y * y + x * x;
     let inv = c64(x, -y.hi) / norm.hi;
     let inv2 = inv * inv;
-    // The B_2 term is -y / (12 norm). Sum the remaining even terms in reverse order.
+    // The imaginary part of the B_2 term is -y / (12 norm). Sum the remaining even terms in reverse order.
     let bern = crate::bernoulli::<{ LAST_B as usize + 1 }>();
     let tail = (4..=LAST_B)
         .rev()
@@ -745,7 +745,7 @@ fn pbwa_uniform(a: f64, x: f64) -> (f64, f64) {
     }
 }
 
-/// Oscillatory exponent -pi a / 2 for positive a.
+/// Oscillatory exponent -pi a / 2 for positive a, with a capped at `f64::MAX_EXP`.
 fn pbwa_osc_exp(a: f64) -> Dd {
     // Beyond this cap exp(pi a / 2) overflows even with a subnormal prefactor.
     FRAC_PI_2_DD * -a.min(f64::from(f64::MAX_EXP))
