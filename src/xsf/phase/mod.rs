@@ -52,7 +52,7 @@ impl ReducedPhase {
     }
 
     // Return (cos, sin) of the phase.
-    pub(super) fn cos_sin(self) -> (f64, f64) {
+    pub(super) fn cos_sin(&self) -> (f64, f64) {
         let (sin, cos) = self.angle.sin_cos();
         self.quadrant.rotate(sin, cos)
     }
