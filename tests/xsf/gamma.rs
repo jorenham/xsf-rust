@@ -228,6 +228,10 @@ fn test_gammaincc_continued_fraction() {
         2.866_515_837_729_502_4e-7,
     ];
     xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+
+    let actual = [xsf::gammaincc(1e16, 1.000_000_06e16)];
+    let expected = [9.865_883_538_909_2e-10];
+    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-13);
 }
 
 xsref::tests! {
