@@ -1194,11 +1194,11 @@ fn cut_value(
     None
 }
 
-/// The series tried before the Euler transformation (DLMF 15.8.1), if accurate
+/// The series tried before the Euler transformation (DLMF 15.8.1)
 fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     // Unlike in xsf (scipy/xsf#464), if c < 0 is more than `HYP2F1_EPS` from an integer,
     // where this transformation tends to overflow or cancel, and -1 < x < 0, first try the
-    // series of the Pfaff transformations (as for x < -2 below)
+    // series of the Pfaff transformations (as for x < -2 in `hyp2f1_impl`)
     let away_from_pole = c < 0.0 && (c - c.round()).abs() > HYP2F1_EPS;
     if away_from_pole && x < 0.0 && x > -1.0 {
         let (y, err) = hys2f1_pfaff(a, b, c, x);
@@ -1213,8 +1213,8 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     if x > 0.0 && x < 1.0 && (away_from_pole || lossy()) {
         let (y, err) = hys2f1_min(a, b, c, x);
         // for c > 0, also keep it if it didn't fail (estimate 1) and its estimate is smaller
-        // than that of `hyt2f1`, which the child call of `hyp2f1_euler` uses unless c - (c - a)
-        // or c - (c - b) rounds to a non-positive integer
+        // than that of `hyt2f1` for the Euler child; not compared if c - (c - a) or c - (c - b)
+        // rounds to a non-positive integer
         let special = [c - (c - a), c - (c - b)].into_iter().any(near_neg_int);
         let euler_worse = || c > 0.0 && err < 1.0 && !special && err < hyt2f1(c - a, c - b, c, x).1;
         if err < HYP2F1_ETHRESH || euler_worse() {
@@ -1224,8 +1224,7 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     None
 }
 
-/// The Euler transformation (DLMF 15.8.1) with `d = c - a - b`, for the `call` and its `saved`
-/// recurrence result
+/// The Euler transformation `(1 - x)^d F(c - a, c - b; c; x)` (DLMF 15.8.1)
 fn hyp2f1_euler(
     a: f64,
     b: f64,
@@ -1245,7 +1244,7 @@ fn hyp2f1_euler(
     // Unlike in xsf, for a tiny `c` and a non-finite `y`, multiply its scaled value by `s^d`,
     // as their product can still be finite.
     //
-    // Only if that is at least `1 / HYP2F1_ETHRESH`: the rounding of `c - a` and `c - b` (e.g.
+    // Only if `|s^d y|` is at least `1 / HYP2F1_ETHRESH`: the rounding of `c - a` and `c - b` (e.g.
     // to a negative integer, where `y` is a polynomial) loses a part of the result that
     // isn't proportional to `1 / c`.
     let tiny_c = c.abs() < HYP2F1_EPS;
@@ -1254,12 +1253,11 @@ fn hyp2f1_euler(
     // `s`)
     let times_p = |y: Scaled| {
         let ln_p = (c_dd - a - b) * ln_dd(Dd::ONE - x);
-        Some(y.mul_exp(ln_p).to_f64()).filter(is_accurate)
+        Some(y.mul_exp(ln_p).to_f64())
+            .filter(is_accurate)
+            .map(|(y, _)| y)
     };
-    let rescale = |y: Scaled| {
-        let large = |&(y, _): &(f64, f64)| y.abs() * HYP2F1_ETHRESH >= 1.0;
-        times_p(y).filter(large).map(|(y, _)| y)
-    };
+    let rescale = |y: Scaled| times_p(y).filter(|y| y.abs() * HYP2F1_ETHRESH >= 1.0);
     if tiny_c && y.is_infinite() {
         if let Some(y) = recur_first(c - a, c - b, c, x, call).and_then(rescale) {
             return y;
@@ -1277,7 +1275,7 @@ fn hyp2f1_euler(
         c < 0.0 && dist <= HYP2F1_EULER_NEAR_POLE && dist * HYP2F1_ETHRESH < c.abs() * f64::EPSILON;
     let rounds = [a, b].into_iter().any(|t| two_sum(c, -t).1 != 0.0);
     if saved.is_some() && x < -1.0 && sensitive && (rounds || !y.is_finite()) {
-        if let Some((y, _)) = hyp2f1_recur(c_dd - a, c_dd - b, c_dd, x).and_then(times_p) {
+        if let Some(y) = hyp2f1_recur(c_dd - a, c_dd - b, c_dd, x).and_then(times_p) {
             return y;
         }
     }
@@ -1290,7 +1288,7 @@ fn hyp2f1_euler(
             euler = h * y * h;
         } else if x < 0.0 && x / (x - 1.0) < 1.0 {
             // Unlike in xsf (scipy/xsf#471), else for x < 0 try the Pfaff series (as for
-            // x < -2 below) and keep a normal result (e.g. about 1 for a tiny `b` and c < 0);
+            // x < -2 in `hyp2f1_impl`) and keep a normal result (e.g. about 1 for a tiny `b` and c < 0);
             // not if their argument x / (x - 1) rounds to 1, which their error estimate misses
             let (y1, e1) = hys2f1_pfaff(a, b, c, x);
             if e1 < HYP2F1_ETHRESH && y1.is_normal() {
@@ -1299,7 +1297,8 @@ fn hyp2f1_euler(
         }
     }
     let euler = prefer_recur(euler, saved);
-    // (the polynomial last, as the paths above can be more accurate)
+    // Unlike in xsf, for a tiny `c` if neither `y` nor `euler` is finite, the polynomial (last,
+    // as the paths above can be more accurate)
     let rescue = tiny_c && !y.is_finite() && !euler.is_finite();
     let poly = rescue.then(|| hyp2f1_poly_dd(c - a, c - b, c, x)).flatten();
     poly.and_then(rescale).unwrap_or(euler)
