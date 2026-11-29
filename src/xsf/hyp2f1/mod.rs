@@ -1393,13 +1393,16 @@ fn hyp2f1_pfaff_negative_retry(
         .filter(|p| p.cancellation < series.cancellation && p.is_accurate())
 }
 
-/// F(a, b; c; z) in the Maclaurin region.
+/// F(a, b; c; z) in the Maclaurin region: the Gauss series (DLMF 15.2.1), after the Euler
+/// transformation (DLMF 15.8.1) where it applies.
 fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64) -> C64 {
     /* Apply Euler Hypergeometric Transformation (DLMF 15.8.1) to reduce
      * size of a and b if possible. We follow Zhang and Jin's
      * implementation [1] although there is very likely a better heuristic
      * to determine when this transformation should be applied. As it
      * stands, this hurts precision in some cases. */
+    // The guard compares signed values, so both magnitudes can grow (a = 0.375, b = 0.25,
+    // c = -0.6875 gives c - a = -1.0625, c - b = -0.9375).
     if c - a < a && c - b < b {
         let prefactor = (1.0 - z).powf(c - a - b);
         // Unlike in xsf, track cancellation and try a certified recurrence down in c, then
@@ -1453,7 +1456,8 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64) -> C64 {
     hyp2f1_near_balance_retry(a, b, c, 1.0 - z, series.value, series.cancellation)
 }
 
-/// F(a, b; c; z) in the Lopez-Temme region.
+/// F(a, b; c; z) in the Lopez-Temme region: the series in powers of z / (z - 2) of
+/// Lopez and Temme \[5\].
 fn hyp2f1_lopez_temme(a: f64, b: f64, c: f64, z: C64) -> C64 {
     let (p, q, prefactor, euler) = lopez_temme_form(a, b, c, z);
     let series = lopez_temme_series(p, q, c, z, None);
