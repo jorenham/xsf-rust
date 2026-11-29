@@ -140,14 +140,21 @@ pub(super) fn reduce_diagonal_phase(x: f64, k: f64) -> (Quadrant, f64) {
 
 fn center_pi_4([quadrant, lo, mid, hi]: [u64; 4]) -> (Quadrant, f64) {
     // Adding pi/4 gives remainder f - 1/2 and advances the quadrant by one.
-    let sign = if hi >> 63 == 0 { u64::MAX } else { 0 };
+    // In the window, pi/4 is half a quadrant: flip the top bit, and carry if it was set.
+    center([quadrant + (hi >> 63), lo, mid, hi ^ (1 << 63)])
+}
+
+// Reduce the quadrant plus fraction f to the nearest quadrant, with |angle| <= pi/4.
+fn center([quadrant, lo, mid, hi]: [u64; 4]) -> (Quadrant, f64) {
+    // From f >= 1/2 on, the remainder is f - 1, in the next quadrant.
+    let sign = if hi >> 63 == 0 { 0 } else { u64::MAX };
     // One's complement differs from the negative magnitude by only 2^-192 quadrants.
     let lo = (lo ^ sign) as f64;
     let mid = (mid ^ sign) as f64;
-    let hi = (hi ^ (1 << 63) ^ sign) as f64;
+    let hi = (hi ^ sign) as f64;
     let frac = ((lo * pow2(-64) + mid) * pow2(-64) + hi) * pow2(-64);
     let angle = frac * FRAC_PI_2;
-    (Quadrant::from_index(quadrant + 1), if sign == 0 { angle } else { -angle })
+    (Quadrant::from_index(quadrant + (sign & 1)), if sign == 0 { angle } else { -angle })
 }
 
 // The erfc sign margin needs only 64 fractional bits. The wide product implies
