@@ -3713,7 +3713,7 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                     y[1] = s2;
                 }
                 ascle = bry[0];
-                nz = kscl(zd, fnu, n, y, rz, &mut ascle, tol, elim);
+                nz = kscl(zd, fnu, n, y, rz, ascle, tol, elim);
                 inu = n - nz;
                 if inu <= 0 {
                     return nz;
@@ -4266,16 +4266,7 @@ fn mlri(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64) -> i32 {
     nz
 }
 
-fn kscl(
-    zr: C64,
-    fnu: f64,
-    n: i32,
-    y: &mut [C64],
-    rz: C64,
-    ascle: &mut f64,
-    tol: f64,
-    elim: f64,
-) -> i32 {
+fn kscl(zr: C64, fnu: f64, n: i32, y: &mut [C64], rz: C64, ascle: f64, tol: f64, elim: f64) -> i32 {
     //***BEGIN PROLOGUE  ZKSCL
     //***REFER TO  ZBESK
     //
@@ -4316,7 +4307,7 @@ fn kscl(
         }
         cs = -zr + s1.ln();
         cs = (cs.re.exp() / tol) * C64::cis(cs.im);
-        if uchk(cs, *ascle, tol) == 0 {
+        if uchk(cs, ascle, tol) == 0 {
             y[(i - 1) as usize] = cs;
             nz -= 1;
             ic = i;
@@ -4358,7 +4349,7 @@ fn kscl(
             cs = s2.ln();
             cs -= zd;
             cs = (cs.re.exp() / tol) * C64::cis(cs.im);
-            if uchk(cs, *ascle, tol) == 0 {
+            if uchk(cs, ascle, tol) == 0 {
                 y[(i - 1) as usize] = cs;
                 nz -= 1;
                 if ic == kk - 1 {
