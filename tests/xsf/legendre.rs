@@ -863,6 +863,19 @@ fn test_assoc_legendre_q_all_unit_circle_derivative() {
             }
         }
     }
+
+    // mpmath legenq with type=2 on the unit circle.
+    for (z, q31, d00) in [
+        (I, c64(0.0, 19.895_981_547_467_99), c64(0.5, 0.0)),
+        (
+            c64(0.28, 0.96),
+            c64(11.167_540_892_337_268, 15.542_883_693_804_391),
+            c64(0.5, 0.145_833_333_333_333_34),
+        ),
+    ] {
+        let (q, dq) = xsf::assoc_legendre_q_all(3, 1, z);
+        xsref::np_assert_allclose!([q[3][1], dq[0][0]], [q31, d00], rtol = 1e-15);
+    }
 }
 
 #[test]
