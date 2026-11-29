@@ -833,6 +833,15 @@ fn test_assoc_legendre_q_all_exterior_forward_seed() {
         let expected_dq = c64(0.364_058_770_999_769_7, 0.185_370_137_953_699_2_f64.copysign(re));
         xsref::np_assert_allclose!([q[3][1], dq[3][1]], [expected, expected_dq], rtol = 2e-14);
     }
+
+    // Cancellation in 1 - z*z near z = 1 warrants a looser tolerance.
+    for (z, m, expected) in [
+        (c64(1.00005, 0.0), 1, c64(-99.760_811_143_703_26, 0.0)),
+        (c64(0.6, 0.800_000_001), 2, c64(-0.062_931_177_480_390_97, 0.616_599_156_297_062_4)),
+    ] {
+        let (q, _) = xsf::assoc_legendre_q_all(3, m, z);
+        xsref::np_assert_allclose!([q[3][m]], [expected], rtol = 1e-11);
+    }
 }
 
 #[test]
