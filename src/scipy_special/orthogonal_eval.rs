@@ -8,8 +8,8 @@ use core::f64::consts::{LN_2, SQRT_2};
 use core::ops::Range;
 use num_traits::Zero;
 
-use crate::ext::hyp2f1_poly_dd;
-use crate::utils::{LN_PI, SQRT_EPSILON, SQRT_PI, neg_one_pow, pow2};
+use crate::ext::{abs_gamma_ratio_dd, hyp2f1_poly_dd};
+use crate::utils::{LN_PI, SQRT_EPSILON, SQRT_PI, is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::cephes::dd_real::{DoubleDouble, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum};
 use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH};
@@ -33,6 +33,7 @@ mod sealed {
         + num_traits::NumOps
         + core::ops::Neg<Output = Self>
         + Into<num_complex::Complex64>
+        + From<f64>
         + Clone
     {
         const ZERO: Self;
@@ -422,10 +423,12 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
     /// Corresponds to `xsf::detail::eval_jacobi`
     #[inline]
     fn eval_jacobi(self, n: f64, a: f64, b: f64) -> Self {
+        let z = self.clone().into();
+        let endpoint = z.im == 0.0 && z.re.abs() == 1.0 && a.is_finite() && b.is_finite();
         // Unlike in xsf, integer degrees with `alpha, beta > -1` use the recurrence of the integer
         // degrees, since the series cancels catastrophically for large degrees, unless the
-        // recurrence is nonfinite.
-        let degree = int_degree(n, a, b);
+        // recurrence is nonfinite. At the endpoints the product below avoids recurrence drift.
+        let degree = int_degree(n, a, b).filter(|_| !endpoint);
         let tried = degree.is_some();
         if let Some(p) = degree.and_then(|n| eval_jacobi_l_reflected(n, a, b, self.clone())) {
             return p;
@@ -444,27 +447,21 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
         // other integer degrees, as `2F1(-n, -beta; 1; 1)` (DLMF 15.4.24) with exact parameters,
         // since the 2F1 below rounds `n + alpha + beta + 1`. Only for `n < 2^53`, where a degree
         // `n - 1` from the ported recursion above is exact.
-        let int_n = (1.0..2.0 / f64::EPSILON).contains(&n) && n.fract() == 0.0;
-        if self.as_f64() == Some(-1.0) && int_n && a.is_finite() {
+        // At +1 the corresponding binomial uses alpha, without the parity factor.
+        if endpoint && (0.0..2.0 / f64::EPSILON).contains(&n) && n.fract() == 0.0 {
+            let shape = if z.re == 1.0 { a } else { b };
+            let neg_int = shape != 0.0 && is_nonpos_int(shape);
             // (the zero factor `beta + 1 + k`, which the capped product misses for huge `n`)
-            if b.fract() == 0.0 && (-n..=-1.0).contains(&b) {
+            if neg_int && shape >= -n {
                 return Self::ZERO;
             }
             // (for an integer `beta < -n`, it is `binom(-beta - 1, n)`, which is symmetric in `n`
             // and `m = -beta - 1 - n`, so with the shorter product)
-            let m = -(n + b) - 1.0;
-            let n = if b.fract() == 0.0 && (0.0..n).contains(&m) {
-                m
-            } else {
-                n
-            };
-            if n == 0.0 {
-                return Self::ZERO + 1.0;
-            }
-            if let Some(p) = hyp2f1_poly_dd(-n, -b, 1.0, 1.0) {
-                // (`self * -p` keeps the sign of an underflow, unlike `ZERO + p`)
-                return self * -(p.to_f64().0 * neg_one_pow(n));
-            }
+            let m = -(n + shape) - 1.0;
+            let k = if neg_int && m < n { m } else { n };
+            let sign = neg_one_pow(if z.re < 0.0 { k } else { n - k });
+            // From<f64> keeps the real component's signed zero.
+            return Self::from(sign * jacobi_endpoint_binom(k, shape));
         }
         // Unlike in xsf (scipy/xsf#457), if `|alpha + 1| < HYP2F1_EPS` (where the real `hyp2f1`
         // loses precision), alpha is shifted up by a relation that follows from DLMF 18.5.7 term by
@@ -497,6 +494,54 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
             .map(|(n, x)| Self::ZERO + x.eval_legendre(n));
         p.filter(sealed::OrthoPolyArg::is_finite)
             .unwrap_or_else(|| self.hyp2f1_sh(n, n + 1.0, 1.0, 1.0, true))
+    }
+}
+
+/// `binom(k + b, k)` at a Jacobi endpoint, including the polynomial at a negative integer top.
+fn jacobi_endpoint_binom(k: f64, b: f64) -> f64 {
+    if k == 0.0 || b == 0.0 {
+        1.0
+    } else if k == 1.0 {
+        b + 1.0
+    } else {
+        let integer = b.fract() == 0.0;
+        // An integer b can terminate the product after only b factors.
+        // After symmetry, an integer binomial with at least MAX_EXP factors is at least
+        // binom(2 MAX_EXP, MAX_EXP) >= 2^MAX_EXP. Bound the noninteger product at the same cost.
+        let limit = f64::from(f64::MAX_EXP);
+        // Rounding k + b to an integer can lose the sign of an underflow.
+        let sign = neg_one_pow((-b).floor().clamp(0.0, k));
+        if k < limit || (integer && (0.0..limit).contains(&b)) {
+            if let Some(p) = hyp2f1_poly_dd(-k, -b, 1.0, 1.0) {
+                return p.to_f64().0;
+            }
+        } else if integer {
+            return sign * f64::INFINITY;
+        }
+        // For noninteger b <= -k/2, k + b is exact (Sterbenz up to |b| = 2k, then k is a
+        // smaller integer). Reflect to binom(-1 - b, k) to avoid large negative Gamma arguments.
+        let top = k + b;
+        let u = if b <= -0.5 * k {
+            DoubleDouble::new(-top)
+        } else {
+            DoubleDouble::new(b) + 1.0
+        };
+        let numerator = u + k;
+        if let Some(p) = abs_gamma_ratio_dd([numerator], [DoubleDouble::new(k + 1.0), u]) {
+            return p.copysign(sign);
+        }
+        if numerator.lo != 0.0 {
+            // 1 / (k B(k, b + 1)) avoids rounding k + b near a gamma pole.
+            // The reflected numerator -b is exact. On the positive side this tests k + b + 1.
+            let (x, y) = if k > b.abs() { (b, k) } else { (k, b) };
+            let beta = crate::beta(x, y + 1.0);
+            // A subnormal x can overflow the reciprocal even if beta is normal.
+            let p = 1.0 / x / beta;
+            if beta.is_normal() && p.is_finite() {
+                return p;
+            }
+        }
+        crate::binom(top, k).copysign(sign)
     }
 }
 
@@ -648,7 +693,8 @@ fn eval_jacobi_l_dd(n: i32, alpha: f64, beta: f64, x: f64) -> f64 {
 impl JacobiArg<i32> for f64 {
     #[inline]
     fn eval_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self {
-        if n < 0 {
+        // Unlike in xsf, share the endpoint product with the real-degree evaluator.
+        if n < 0 || (self.abs() == 1.0 && alpha.is_finite() && beta.is_finite()) {
             return self.eval_jacobi(f64::from(n), alpha, beta);
         }
         // Unlike in xsf, x < 0 is reflected if alpha, beta > -1, unless that is nonfinite
@@ -889,7 +935,7 @@ pub trait GegenbauerArg<N>: sealed::OrthoPolyArg {
     fn eval_gegenbauer(self, n: N, alpha: f64) -> Self;
 }
 
-impl<Z: sealed::OrthoPolyArg + From<f64>> GegenbauerArg<f64> for Z {
+impl<Z: sealed::OrthoPolyArg> GegenbauerArg<f64> for Z {
     /// Corresponds to `xsf::detail::eval_gegenbauer`
     #[inline]
     fn eval_gegenbauer(self, n: f64, alpha: f64) -> Self {
