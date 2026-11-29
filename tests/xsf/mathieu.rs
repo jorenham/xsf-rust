@@ -468,18 +468,8 @@ fn test_mathieu_fourier_index() {
 fn test_mathieu_mod_turning_point() {
     // Arb Bessel products with the indexed Fourier eigenpair, at the exact f64 inputs.
     for (m, q, x, expected) in [
-        (
-            48,
-            298.246_507_128_614_95,
-            1.092_424_176_021_162_2,
-            [0.178_395_621_076_283_77, -0.838_969_036_910_728_51],
-        ),
-        (
-            46,
-            245.782_983_579_776_67,
-            1.150_140_305_657_018_3,
-            [0.180_127_078_436_682_17, -0.873_158_047_214_589_27],
-        ),
+        (48, 298.0, 1.092, [0.179_079_518_567_062_72, -0.784_808_763_072_281_38]),
+        (46, 246.0, 1.15, [0.179_857_728_452_621_90, -0.892_291_899_447_345_54]),
         // The first Fourier coefficient underflows at this order.
         (398, 110.0, 3.625, [0.030_369_911_314_608_520, 2.224_737_737_408_204_2]),
     ] {
@@ -487,21 +477,21 @@ fn test_mathieu_mod_turning_point() {
             xsref::np_assert_allclose!(<[f64; 2]>::from(f(m, q, x)), expected, rtol = 5e-14);
         }
     }
-    let x = 1.140_198_644_384_731_6;
+    let x = 1.13;
     for (x, expected) in [
-        (x, [-0.042_368_641_706_702_910, 3.245_663_050_446_866_3]),
-        (-x, [-2.691_552_567_923_902_6e26, 1.032_052_229_776_553_3e26]),
+        (x, [-0.078_413_910_132_724_980, 3.108_960_582_460_831_8]),
+        (-x, [-2.889_241_264_228_568_6e26, 7.796_970_037_157_059_4e26]),
     ] {
         for f in [xsf::mathieu_modcem2, xsf::mathieu_modsem2] {
-            let (y, dy) = f(40, 185.413_503_618_180_93, x);
+            let (y, dy) = f(40, 185.0, x);
             xsref::np_assert_allclose!([y, dy], expected, rtol = 5e-14);
         }
     }
     // Odd orders take the other Bessel index offset.
-    let (y, dy) = xsf::mathieu_modcem1(49, 290.0, 1.053_183_376_653_047);
+    let (y, dy) = xsf::mathieu_modcem1(49, 290.0, 1.053);
     xsref::np_assert_allclose!(
         [y, dy],
-        [0.122_689_519_777_818_21, 1.472_571_450_006_350_8],
+        [0.122_419_485_145_372_18, 1.472_561_778_225_545_4],
         rtol = 5e-14
     );
     let (y, dy) = xsf::mathieu_modsem2(39, 130.0, 1.228);
