@@ -1351,7 +1351,7 @@ fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(
     // Unlike in xsf, round `b - a` only once, since the poles of `Gamma(b - a)` and
     // `Gamma(a - b)` only cancel those of `p` and `q` at the same `b - a`
     let e = b - a;
-    // Unlike in xsf, near an integer `b - a`, where `u` and `v` below cancel, first
+    // Unlike in xsf, near an integer `b - a`, where `u` and `v` below can cancel, first
     // try `hyp2f1_recur` (as for `near_log`), unless `recur_first` gave a result or the
     // series is accurate
     if saved.is_none() && near_int(e) && !pfaff_ok {
@@ -1387,9 +1387,8 @@ fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(
     // That adds, for `p` and `q` by their share of the sum, their error estimates and
     // the rounding of `b - a` and of `c - a` or `c - b`, each as in `pole`.
     let (u, v) = (coeff_a * p, coeff_b * q);
-    let roundoff = MACHEP * u.abs().max(v.abs());
     let sum = u + v;
-    let canc = roundoff / sum.abs();
+    let canc = MACHEP * u.abs().max(v.abs()) / sum.abs();
     let weigh = |t: f64, err: f64| (t / sum).abs() * (err + pole(-e.abs()));
     let full = canc + weigh(u, ep + pa) + weigh(v, eq + pb);
     let normal = [p, q, sum].into_iter().all(f64::is_normal);
