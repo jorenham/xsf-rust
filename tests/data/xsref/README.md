@@ -49,7 +49,8 @@ uv run --project tools tools/tables/convert.py /tmp/xsref /tmp/baseline
 uv run --project tools tools/tables/generate.py /tmp/baseline
 ```
 
-The inputs, the row order, and the row flags stay xsref's. Each output gets a status (see below):
+Only the `cv` inputs of `oblate_radial1` and `oblate_radial2` are replaced, by the mode's characteristic value.
+The row order and row flags stay xsref's. Each output gets a status (see below):
 
 - computed: an mpmath reference of `tools/accuracy/specs.py` with 50 and with 100 digits, which
   must agree to 1e-30. Arb must confirm it where the Arb version of the mapping applies; an output

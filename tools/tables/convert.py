@@ -31,7 +31,11 @@ import sys
 from pathlib import Path
 from typing import Final
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "accuracy"))
+
+import mpmath as mp
 import polars as pl
+import spheroidal
 
 ROOT: Final = Path(__file__).resolve().parents[2]
 TABLES: Final = Path("src/xsref/tables/scipy_special_tests")
@@ -130,11 +134,22 @@ def thin_rows(x: pl.Series) -> pl.Series:
     return ~dense | (dense.cast(pl.UInt32).cum_sum() % THIN_STEP == 1)
 
 
+def oblate_radial_cv(inputs: list[pl.Series]) -> pl.Series:
+    # The radial function is defined only at the mode's characteristic value.
+    segv = spheroidal.segv(-1)
+    m, n, c, cv, _ = inputs
+    with mp.workdps(100):
+        values = [float(segv(*map(mp.mpf, row))) for row in zip(m, n, c, strict=True)]
+    return pl.Series(cv.name, values, dtype=pl.Float64)
+
+
 def convert(src: Path, table: str, sig: str, *, cap: bool) -> tuple[bytes, int]:
     """The flat file of a table and signature, and its number of source rows."""
     spence_pair = (table, sig) == ("spence", "d-d_d")
     source_sig = "d-d" if spence_pair else sig
     inputs = read_columns(src / f"In_{source_sig}.parquet")
+    if table in {"oblate_radial1", "oblate_radial2"} and sig == "d_d_d_d_d-d_d":
+        inputs[3] = oblate_radial_cv(inputs)
     out = pl.read_parquet(src / f"Out_{source_sig}.parquet")
     tols = read_columns(src / f"Err_{source_sig}_other.parquet")
 
