@@ -23,7 +23,7 @@
 use crate::utils::{LN_PI, LN_SQRT_TAU, is_nonpos_int, neg_if_odd, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble, LOG2, frexp_f64};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, frexp_f64};
 use crate::xsf::complex::Num;
 use crate::xsf::digamma::negative_real_psi_sign;
 
@@ -183,13 +183,10 @@ pub(crate) fn cloggamma(z: C64) -> C64 {
     loggamma_recurrence(z.conj()).conj()
 }
 
-fn scaled_stirling_terms(
-    z: C64,
-    exponent: i32,
-) -> (DoubleDouble, DoubleDouble, DoubleDouble, DoubleDouble) {
+fn scaled_stirling_terms(z: C64, exponent: i32) -> (Dd, Dd, Dd, Dd) {
     let scale = pow2(exponent);
-    let x = DoubleDouble::new(z.re / scale);
-    let y = DoubleDouble::new(z.im / scale);
+    let x = Dd::new(z.re / scale);
+    let y = Dd::new(z.im / scale);
     let log_r_minus_one = (x * x + y * y).sqrt().log() + (LOG2 * f64::from(exponent) - 1.0);
     (x, y, log_r_minus_one, y.atan2(x))
 }
