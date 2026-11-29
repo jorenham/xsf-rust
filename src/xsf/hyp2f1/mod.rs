@@ -56,7 +56,7 @@ use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, hyp2f1_at_1, ln_max_growth, max_term_index};
 use crate::xsf::cephes::lanczos::LANCZOS_G;
 use crate::xsf::cephes::{gamma, gammasgn, lanczos_sum_expg_scaled, lgam, poch, rgamma};
-use crate::xsf::complex::{Num, cpow_integral};
+use crate::xsf::complex::Num;
 use crate::xsf::tools::{self, series_eval_fixed_length};
 use crate::{cospi, digamma, sinpi};
 
@@ -1977,13 +1977,17 @@ fn hyp2f1_continuation(
     })
 }
 
+/// Whether `t` is a negative integer or negative infinity.
+fn is_neg_int(t: f64) -> bool {
+    t < 0.0 && t == t.trunc()
+}
+
 /// Whether `hyp2f1_c64` at a real z = x > 1 can take the Euler polynomial for a negative integer
 /// c - a or c - b, or the limit for an integer c - a - b (`hyp2f1_near_one`) or a - b
 /// (`hyp2f1_inverse`), each up to rounding
 pub(crate) fn hyp2f1_cut_limit(a: f64, b: f64, c: f64, x: f64) -> bool {
-    let neg_int = |t: f64| t == t.trunc() && t < 0.0;
     let near_int = |t: f64| (t - t.round()).abs() < HYP2F1_EPS;
-    neg_int(c - a) || neg_int(c - b) || near_int(if x < 1.1 { c - a - b } else { a - b })
+    is_neg_int(c - a) || is_neg_int(c - b) || near_int(if x < 1.1 { c - a - b } else { a - b })
 }
 
 fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64) -> C64 {
@@ -2416,15 +2420,15 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
         // Returning real part NAN and imaginary part 0 follows mpmath.
         return C64::NAN_RE;
     }
-    let a_neg_int = a == a.trunc() && a < 0.0;
-    let b_neg_int = b == b.trunc() && b < 0.0;
+    let a_neg_int = is_neg_int(a);
+    let b_neg_int = is_neg_int(b);
     let c_non_pos_int = is_nonpos_int(c);
     /* Diverges when c is a non-positive integer unless a is an integer with
      * c <= a <= 0 or b is an integer with c <= b <= 0, (or z equals 0 with
      * c != 0) Cases z = 0, a = 0, or b = 0 have already been handled. We follow
      * mpmath in handling the degenerate cases where any of a, b, c are
      * non-positive integers. See [3] for a treatment of degenerate cases. */
-    if c_non_pos_int && !((a_neg_int && c <= a && a < 0.0) || (b_neg_int && c <= b && b < 0.0)) {
+    if c_non_pos_int && !((a_neg_int && c <= a) || (b_neg_int && c <= b)) {
         return C64::INFINITY;
     }
     // Unlike in xsf, cancel a finite common upper and lower parameter:
@@ -2460,82 +2464,13 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
             return c64(y, 0.0);
         }
     }
-    let c_minus_a_neg_int = c - a == (c - a).trunc() && c - a < 0.0;
-    let c_minus_b_neg_int = c - b == (c - b).trunc() && c - b < 0.0;
+    let c_minus_a_neg_int = is_neg_int(c - a);
+    let c_minus_b_neg_int = is_neg_int(c - b);
     /* If one of c - a or c - b is a negative integer, reduces to evaluating
      * a polynomial through an Euler hypergeometric transformation.
      * (DLMF 15.8.1) */
     if c_minus_a_neg_int || c_minus_b_neg_int {
-        let (terminating, other) = if c_minus_b_neg_int { (b, a) } else { (a, b) };
-        let max_degree = (c - terminating).abs();
-        if a == 0.5
-            && b == 0.5
-            && c.fract() == -0.5
-            && (2.0..=(HYP2F1_MAX_FIXED_TERMS - 2) as f64).contains(&max_degree)
-            && z.is_finite()
-        {
-            let value = hyp2f1_ferrers(max_degree as u64, z);
-            if value.is_finite() {
-                return value;
-            }
-        }
-        if max_degree <= u64::MAX as f64 {
-            // Unlike in xsf, retain the exact cut phase for certified tiny ordinates.
-            // The power term alone limits |Im z| to about eps² (Re z - 1).
-            if z.re > 1.0
-                && z.re.is_finite()
-                && z.im.abs() <= f64::EPSILON.powi(2) * (z.re - 1.0).min(1.0)
-            {
-                if let Some(value) = hyp2f1_euler_cut_lip(a, b, c, z) {
-                    return value;
-                }
-            }
-            let w = 1.0 - z;
-            let regular = w.is_finite() && w != C64::ZERO;
-            // Unlike in xsf, retain the phase of exactly integral Euler powers across the cut.
-            let integral = other.fract() == 0.0 && regular && two_sum(c, -terminating).1 == 0.0;
-            let prefactor = integral
-                .then(|| cpow_integral(w, Dd::new(-max_degree) - other))
-                .filter(|power| power.is_finite())
-                .unwrap_or_else(|| w.powf(c - a - b));
-            // Unlike in xsf, sum the polynomial like a directly terminating one.
-            let terminating = polynomial::terminating(c - a, c - b, c, z);
-            // Unlike in xsf, keep a small other parameter that c - other loses.
-            let estimate = polynomial::complement(other, c, max_degree as u64, z, terminating);
-            let polynomial = estimate.value;
-            let value = prefactor * polynomial;
-            // Unlike in xsf, carry the scale of a prefactor or product that under- or overflows.
-            let peak = prefactor.linf_norm();
-            let in_range = peak.is_normal();
-            // (a prefactor below the range needs a resolved polynomial, as the error of a
-            // cancelled sum would surface instead of underflowing; otherwise a finite nonzero
-            // one is rescaled when the prefactor overflows or the product is not finite)
-            let scale = if peak < f64::MIN_POSITIVE {
-                estimate.resolved()
-            } else {
-                !(value.is_finite() && in_range)
-                    && polynomial.is_finite()
-                    && polynomial != C64::ZERO
-            };
-            if regular && scale {
-                // (with the exponent as the sum of two words, which keeps an integral one exact)
-                let Dd { hi, lo } = Dd::new(c) - a - b;
-                let power = power::one_minus_z_pow_sqrt(z, hi) * power::one_minus_z_pow_sqrt(z, lo);
-                let scaled = (power * polynomial).to_c64();
-                // Keep a finite component of a product with the prefactor in range, and an
-                // infinite one where the scaled power loses a component far below the other.
-                let pick = |scaled: f64, value: f64| {
-                    if (in_range && value.is_finite()) || (scaled == 0.0 && value.is_infinite()) {
-                        value
-                    } else {
-                        scaled
-                    }
-                };
-                return c64(pick(scaled.re, value.re), pick(scaled.im, value.im));
-            }
-            return value;
-        }
-        return C64::NAN;
+        return polynomial::euler(a, b, c, z);
     }
     /* Diverges as real(z) -> 1 when c <= a + b.
      * Todo: Actually check for overflow instead of using a fixed tolerance for
