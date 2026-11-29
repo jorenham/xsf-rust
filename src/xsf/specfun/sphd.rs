@@ -3,8 +3,11 @@
 
 use core::f64::consts::FRAC_PI_2;
 
+use num_complex::Complex64;
+
 use super::{SPECFUN_INF, Status, lpmns, lqmns, sphj, sphy, try_zeroed};
 use crate::utils::neg_one_pow;
+use crate::xsf::c64::C64;
 use crate::xsf::tools::int_x86;
 
 pub(crate) fn aswfa(
@@ -587,6 +590,8 @@ fn rmn1(
     //              Normal return.
     //          Status::NoMemory
     //              An internal memory allocation failed.
+    //          Status::Other (unlike in xsf)
+    //              SPHJ stopped below order n.
     //
     // Routines called:
     //      (1) SCKB for computing expansion coefficients c2k
@@ -696,6 +701,8 @@ fn rmn1(
     // NOTE: sphj writes sj/dj up to index nm2 (or less if msta1(cx, 200) < nm2), which is out of
     // bounds of the 252-element buffers if nm2 = 2 * (25 + (n - m) / 2 + (int)c) + m >= 252.
     sphj(cx, nm2, &mut nm2, &mut sj, &mut dj);
+    // Unlike in xsf, report if sphj stops below order n, so that R1 lacks its leading term.
+    let status = if nm2 < n { Status::Other } else { Status::Ok };
 
     let a0 = (1.0 - f64::from(kd) / (x * x)).powf(0.5 * f64::from(m)) / suc;
     *r1f = 0.0;
@@ -764,7 +771,7 @@ fn rmn1(
         }
     }
     *r1d = b0 + slope;
-    Status::Ok
+    status
 }
 
 fn rmn2l(
@@ -1323,7 +1330,7 @@ pub(crate) fn rswfp(
 /// Replaces the rmn2l result `(r2f, r2d)` with that of `small` (rmn2sp or rmn2so) if the latter
 /// satisfies the Wronskian `R1 R2' - R1' R2 = 1 / (c (x^2 - kd))` (DLMF 30.11.7) more closely,
 /// or if only that of rmn2l is NaN.
-/// Computes `(r1f, r1d)` with rmn1 if `kf == 2`.
+/// Computes `(r1f, r1d)` with rmn1 if `kf == 2`, and returns its status.
 //
 // Unlike in xsf, rmn2l is not simply accepted when `id` is small enough: `id` only estimates the
 // convergence of its series, not the cancellation for small `c x`, so it can be far less accurate
@@ -1343,18 +1350,65 @@ fn r2_by_wronskian(
     small: impl FnOnce(&mut f64, &mut f64) -> Status,
 ) -> Status {
     let (mut f, mut d) = (0.0, 0.0);
-    if small(&mut f, &mut d) == Status::NoMemory
-        || kf == 2 && rmn1(m, n, c, x, kd, false, df, r1f, r1d) == Status::NoMemory
-    {
+    let r1 = if kf == 2 {
+        rmn1(m, n, c, x, kd, false, df, r1f, r1d)
+    } else {
+        Status::Ok
+    };
+    if r1 == Status::NoMemory || small(&mut f, &mut d) == Status::NoMemory {
         return Status::NoMemory;
     }
     let w = c * (x * x - f64::from(kd));
-    let err = |f: f64, d: f64| ((*r1f * d - *r1d * f) * w - 1.0).abs();
+    let err = |f: f64, d: f64| wronskian_residual(w, *r1f, *r1d, f, d);
     let (err_large, err_small) = (err(*r2f, *r2d), err(f, d));
     if err_small < err_large || err_large.is_nan() && !err_small.is_nan() {
         (*r2f, *r2d) = (f, d);
     }
-    Status::Ok
+    r1
+}
+
+/// The residual `|w (R1 R2' - R1' R2) - 1|` of the Wronskian `1 / w`, with `w = c (x^2 - kd)`
+/// (DLMF 30.11.7)
+fn wronskian_residual(w: f64, r1f: f64, r1d: f64, r2f: f64, r2d: f64) -> f64 {
+    ((r1f * r2d - r1d * r2f) * w - 1.0).abs()
+}
+
+/// The oblate R2 and R2' from the expansion `sum_k d_k Q_(m+2k+ip)^m(i x)` in Legendre functions
+/// of the second kind (su0 in rmn2sp for the prolate ones), normalized by the Wronskian with
+/// `(r1f, r1d)`; and an estimate of the relative error from the terms it omits, infinite if the
+/// sums underflow.
+fn rmn2_legendre(m: i32, n: i32, c: f64, x: f64, df: &[f64], r1f: f64, r1d: f64) -> [f64; 3] {
+    let ip = (n - m) % 2;
+    let nm1 = (n - m) / 2;
+    let nm = 25 + nm1 + c as i32;
+    let degree = |k: i32| (m + 2 * k + ip) as usize;
+    let (q, qd) = crate::assoc_legendre_q_all(degree(nm - 1), m as usize, Complex64::new(0.0, x));
+    let (q, qd) =
+        (|k| C64::from(q[degree(k)][m as usize]), |k| C64::from(qd[degree(k)][m as usize]));
+    let (mut s, mut sd) = (C64::ZERO, C64::ZERO);
+    for k in 0..nm {
+        let t = df[k as usize] * q(k);
+        s += t;
+        sd += df[k as usize] * qd(k);
+        if k > nm1 && t.norm() < s.norm() * f64::EPSILON {
+            break;
+        }
+    }
+    // d/dx Q(i x) = i Q'(i x)
+    let ratio = C64::I * sd / s;
+    // c x^2 + c, since x^2 alone can overflow
+    let r2 = 1.0 / ((c * x * x + c) * (r1f * ratio - r1d));
+    // the omitted terms start at about (c x)^2 times the first nonzero one
+    let first = (0..nm)
+        .map(|k| (df[k as usize] * q(k)).norm())
+        .find(|&t| t > 0.0);
+    // the sums lose their digits where the Legendre functions underflow
+    let est = if s.norm().is_normal() && sd.norm().is_normal() {
+        (c * x).powi(2) * first.unwrap_or(0.0) / s.norm()
+    } else {
+        f64::INFINITY
+    };
+    [r2.re, (ratio * r2).re, est]
 }
 
 pub(crate) fn rswfo(
@@ -1418,7 +1472,12 @@ pub(crate) fn rswfo(
         return Status::NoMemory;
     }
 
-    if kf != 2 && rmn1(m, n, c, x, kd, false, &df, r1f, r1d) == Status::NoMemory {
+    let r1 = if kf == 2 {
+        Status::Ok
+    } else {
+        rmn1(m, n, c, x, kd, false, &df, r1f, r1d)
+    };
+    if r1 == Status::NoMemory {
         return Status::NoMemory;
     }
     if kf > 1 {
@@ -1438,6 +1497,21 @@ pub(crate) fn rswfo(
         };
         if status == Status::NoMemory {
             return Status::NoMemory;
+        }
+        // Unlike in xsf, for x > 1, where the power series of rmn2so diverges and rmn2l can
+        // converge slowly or stop where sphy overflows, the expansion in Legendre functions
+        // replaces their result if it fails the Wronskian check by more than the tolerance of
+        // their series and the estimated error of the expansion, unless R1 lacks its leading
+        // term, or the expansion underflows or is not finite.
+        if x > 1.0 && r1 != Status::Other && status != Status::Other {
+            let eps = 1.0e-14;
+            let err = wronskian_residual(c * x * x + c, *r1f, *r1d, *r2f, *r2d);
+            if err > eps {
+                let [f, d, est] = rmn2_legendre(m, n, c, x, &df, *r1f, *r1d);
+                if est < err && f.is_finite() && d.is_finite() {
+                    (*r2f, *r2d) = (f, d);
+                }
+            }
         }
     }
     Status::Ok
