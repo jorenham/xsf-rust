@@ -197,7 +197,7 @@ pub(crate) fn erf(x: f64) -> f64 {
 /// ```
 ///
 /// where z = x/sqrt(2). Computation is via a Taylor series of the density
-/// for |z| < 1 and via the function erfcx otherwise.
+/// for |z| < 1 and via the function erfcx otherwise, before the lower tail underflows.
 ///
 /// ACCURACY:
 ///
