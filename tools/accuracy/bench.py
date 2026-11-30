@@ -152,7 +152,7 @@ Nanoseconds per call of xsf-rust and the C++ [xsf](https://github.com/scipy/xsf)
 - **{bad}** marks a ratio of {slow:g}x or more, and **{good}** a ratio of {fast:g}x or less,
   before rounding. The faster of the xsf-rust and xsf times is bold.
 - **scipy (ns)** is the time per input of a SciPy array call, including output allocation.
-  For functions with multiple outputs, each row shows the cost of the full call.
+  Each multi-output SciPy timing includes computing and allocating all outputs.
 - **{na}** indicates an unavailable timing or ratio.
 
 {compared:,} domains compared, {slower:,} at or above {slow:g}x and {faster:,} at or below {fast:g}x.
