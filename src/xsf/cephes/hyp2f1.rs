@@ -1215,7 +1215,7 @@ fn cut_value(
     if !(neg_int_a || neg_int_b) && rounded_euler_power_is_complex(a, b, c, x) {
         return Some(f64::NAN);
     }
-    if d == id {
+    if d == id && (is_nonpos_int(c - a) || is_nonpos_int(c - b)) {
         cut_euler_poly(a, b, c, x, d, neg_int_a || neg_int_b)
     } else {
         None
@@ -1241,6 +1241,10 @@ fn cut_euler_poly(a: f64, b: f64, c: f64, x: f64, d: f64, neg_int: bool) -> Opti
     let poly = hyp2f1_poly_dd(p, q, c, x)?;
     let ln_p = power * ln_dd(Dd::new(x) - 1.0);
     let (y, err) = poly.mul_exp(ln_p).to_f64();
+    // An overflowed product keeps the original dispatch.
+    if y.is_nan() {
+        return None;
+    }
     let y = neg_if_odd(power.hi, neg_if_odd(power.lo, y));
     if is_accurate(&(y, err)) {
         return Some(y);
