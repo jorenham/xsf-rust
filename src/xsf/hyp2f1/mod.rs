@@ -603,28 +603,31 @@ fn series_eval_pairs(mut g: impl FnMut() -> (C64, C64), pairs: bool, head: u64) 
 
 /// `series_eval_cancellation`, and the estimated relative size of the omitted tail, a geometric
 /// series in the ratio of the last two terms
-///
-/// A supplied ratio bounds all ratios past the last term.
-fn series_eval_tail(
-    mut g: impl FnMut() -> C64,
-    bound: Option<impl FnOnce(f64) -> f64>,
-) -> (Cancelled, f64) {
-    let (mut previous, mut last, mut k) = (0.0, 0.0, -1.0);
-    let mut series = series_eval_cancellation(|| {
+fn series_eval_tail(mut g: impl FnMut() -> C64) -> (Cancelled, f64) {
+    let (mut previous, mut last) = (0.0, 0.0);
+    let series = series_eval_cancellation(|| {
         let term = g();
         (previous, last) = (last, term.norm());
+        term
+    });
+    (series, geometric_tail(last, last / previous) / series.value.norm())
+}
+
+// Bound the omitted tail using a bound on every ratio past the last term k.
+fn series_eval_bounded(
+    mut g: impl FnMut() -> C64,
+    ratio_bound: impl FnOnce(f64) -> f64,
+) -> (Cancelled, f64) {
+    let (mut last, mut k) = (0.0, -1.0);
+    let mut series = series_eval_cancellation(|| {
+        let term = g();
+        last = term.norm();
         k += 1.0;
         term
     });
-    let ratio = if let Some(bound) = bound {
-        // Count the roundings of the term updates and partial sums.
-        // Allow 16 unit roundoffs (8 eps) per term update and addition.
-        series.cancellation *= 8.0 * (k + 1.0);
-        bound(k)
-    } else {
-        last / previous
-    };
-    (series, geometric_tail(last, ratio) / series.value.norm())
+    // Allow 16 unit roundoffs (8 eps) per term update and addition.
+    series.cancellation *= 8.0 * (k + 1.0);
+    (series, geometric_tail(last, ratio_bound(k)) / series.value.norm())
 }
 
 /// The sum of the terms after `last` of a geometric series in `ratio`, or infinity unless that is
@@ -956,34 +959,35 @@ fn lopez_temme_reordered(
         f64::INFINITY
     };
     let swapped_series = lopez_temme_series(q, p, c, z, Some(limit));
-    let swapped = (1.0 - z * 0.5).powf(-q) * swapped_series.value; // Lopez-Temme prefactor.
-    let swapped_error = swapped_series.cancellation * f64::EPSILON;
-    let primary = Cancelled {
+    let swapped = Cancelled {
+        value: (1.0 - z * 0.5).powf(-q) * swapped_series.value, // Lopez-Temme prefactor.
+        ..swapped_series
+    };
+    let swapped_error = swapped.cancellation * f64::EPSILON;
+    let primary = Some(Cancelled {
         value: prefactor * series.value,
         ..series
-    };
-    let primary = Some(primary).filter(|p| p.is_usable() && p.value.is_finite());
-    let certified = Some(Cancelled {
-        value: swapped,
-        ..swapped_series
     })
-    .filter(|s| swapped_error <= crate::ext::HYP2F1_RECUR_TOL && s.value.is_finite());
+    .filter(|p| p.is_usable() && p.value.is_finite());
+    let certified = (swapped_error <= crate::ext::HYP2F1_RECUR_TOL && swapped.value.is_finite())
+        .then_some(swapped);
     // xsf's sum, if the usable swapped one confirms it within its estimated error, or else the
     // swapped one, if within USABLE_ERROR of xsf's. Both are finite if the distance is that small.
     let checked = || {
         let xsf = prefactor * series_eval(lopez_temme_series_generator(p, q, c, z));
-        let distance = (xsf - swapped).norm() / swapped.norm();
+        let distance = (xsf - swapped.value).norm() / swapped.value.norm();
         let confirmed = if distance <= swapped_error {
             xsf
         } else {
-            swapped
+            swapped.value
         };
-        (swapped_series.is_usable() && distance <= USABLE_ERROR).then_some(Cancelled {
+        // Both branches carry the swapped series' cancellation estimate.
+        (swapped.is_usable() && distance <= USABLE_ERROR).then_some(Cancelled {
             value: confirmed,
-            ..swapped_series
+            ..swapped
         })
     };
-    let preferred = if 4.0 * swapped_series.cancellation < series.cancellation {
+    let preferred = if 4.0 * swapped.cancellation < series.cancellation {
         certified.or_else(checked).or(primary)
     } else {
         primary.or(certified).or_else(checked)
@@ -1411,52 +1415,72 @@ fn certified_c_down(a: f64, b: f64, c: f64, z: C64, current: C64) -> Option<C64>
     ))
 }
 
-// DLMF 15.10.17 solved for w1 = F(a,b;c;z), with w2 = z^(1-c) (1-z)^(c-a-b) F(1-a,1-b;2-c;z)
-// (DLMF 15.10.12, 15.8.1), w3 = F(a,b;a+b+1-c;1-z), and Gamma(c-1) by reflection (DLMF 5.5.3),
-// and an estimated bound of its absolute error. For a, b > 0 > c, the gamma ratios are positive
-// except for the sine.
-// For a, b < 0, also include the signs of Gamma(a + 1) and Gamma(b + 1).
-fn hyp2f1_negative_c(a: f64, b: f64, c: f64, z: C64) -> Option<(C64, f64)> {
-    let w = 1.0 - z;
-    let bounded = a < 0.0;
-    let d = if bounded {
-        f64::from(Dd::new(a) + b - c + 1.0)
-    } else {
-        a + b + 1.0 - c
-    };
-    let gauss = |a: f64, b: f64, c: f64, z: C64| {
-        let bound = |k: f64| {
-            let (p, q) = ((a + k).abs() / (k + 1.0), (b + k).abs() / (c + k));
-            z.norm()
-                * OUTWARD
-                * if a > 0.0 && c > a + b {
-                    (p * q).max(1.0)
-                } else {
-                    p.max(1.0) * q.max(1.0)
-                }
+// Requires c > 0 so the ratio bound can divide by c + k directly.
+fn gauss_series_bounded(a: f64, b: f64, c: f64, z: C64) -> (Cancelled, f64) {
+    let ratio_bound = |k: f64| {
+        let (p, q) = ((a + k).abs() / (k + 1.0), (b + k).abs() / (c + k));
+        let ratio = if a > 0.0 && c > a + b {
+            // For f2 with c > a + b, the product's positive excess over 1 decreases.
+            // This needs b > 0 too, as for f2 = F(1-a,1-b;2-c;z) with the caller's a, b < 0.
+            (p * q).max(1.0)
+        } else {
+            // For w3 or if rounding closes the f2 gap, bound each factor separately.
+            p.max(1.0) * q.max(1.0)
         };
-        series_eval_tail(hypergeometric_series_generator(a, b, c, z), bounded.then_some(bound))
+        z.norm() * OUTWARD * ratio
     };
-    // On the Gauss-only path, for |1 - z| > 1, this is NaN unless the terms first decrease
-    // below the tolerance.
-    let (w3, w3_tail) = if bounded && w.norm_sqr() >= 1.0 {
+    series_eval_bounded(hypergeometric_series_generator(a, b, c, z), ratio_bound)
+}
+
+fn hyp2f1_negative_c_positive_ab(a: f64, b: f64, c: f64, z: C64) -> Option<(C64, f64)> {
+    let w = 1.0 - z;
+    // For |1 - z| > 1, this is NaN unless the terms first decrease below the tolerance.
+    let w3 = series_eval_tail(hypergeometric_series_generator(a, b, a + b + 1.0 - c, w));
+    hyp2f1_negative_c_connection(a, b, c, z, w, w3, || {
+        series_eval_tail(hypergeometric_series_generator(1.0 - a, 1.0 - b, 2.0 - c, z))
+    })
+}
+
+fn hyp2f1_negative_c_bounded(a: f64, b: f64, c: f64, z: C64) -> Option<(C64, f64)> {
+    let w = 1.0 - z;
+    let d = f64::from(Dd::new(a) + b - c + 1.0);
+    let w3 = if w.norm_sqr() >= 1.0 {
         // Unlike in xsf, use the convergent Lopez-Temme series and bound its beta moments.
         let r = (w / (w - 2.0)).norm() * OUTWARD;
         if r >= 1.0 {
             return None;
         }
         let bound = |k: f64| r * ((a + k).abs() / (k + 1.0)).max(1.0) * (1.0 - 2.0 * b / (d + k));
-        let (mut s, tail) = series_eval_tail(lopez_temme_series_generator(a, b, d, w), Some(bound));
+        let (mut s, tail) = series_eval_bounded(lopez_temme_series_generator(a, b, d, w), bound);
         s.value *= (1.0 - w * 0.5).powf(-a);
         s.cancellation += 2.0 * (1.0 - a);
         (s, tail)
     } else {
-        gauss(a, b, d, w)
+        gauss_series_bounded(a, b, d, w)
     };
+    hyp2f1_negative_c_connection(a, b, c, z, w, w3, || {
+        gauss_series_bounded(1.0 - a, 1.0 - b, 2.0 - c, z)
+    })
+}
+
+// DLMF 15.10.17 solved for w1 = F(a,b;c;z), with w2 = z^(1-c) (1-z)^(c-a-b) F(1-a,1-b;2-c;z)
+// (DLMF 15.10.12, 15.8.1), w3 = F(a,b;a+b+1-c;1-z), and Gamma(c-1) by reflection (DLMF 5.5.3),
+// and an estimated bound of its absolute error. For a, b > 0 > c, the gamma ratios are positive
+// except for the sine.
+// For a, b < 0, also include the signs of Gamma(a + 1) and Gamma(b + 1).
+fn hyp2f1_negative_c_connection(
+    a: f64,
+    b: f64,
+    c: f64,
+    z: C64,
+    w: C64,
+    (w3, w3_tail): (Cancelled, f64),
+    eval_f2: impl FnOnce() -> (Cancelled, f64),
+) -> Option<(C64, f64)> {
     if !(w3.value.is_finite() && w3_tail.is_finite()) {
         return None;
     }
-    let (f2, f2_tail) = gauss(1.0 - a, 1.0 - b, 2.0 - c, z);
+    let (f2, f2_tail) = eval_f2();
     // The gamma ratios can over- or underflow where the terms do not, so keep their logs.
     let one_c = -Dd::new(c) + 1.0;
     let (a1, b1) = (one_c + a, one_c + b);
@@ -1488,7 +1512,7 @@ fn hyp2f1_negative_c_retry(a: f64, b: f64, c: f64, z: C64, r: f64, value: C64) -
     if !(c < 0.0 && a < 0.0 && b < 0.0 && c < a + b && r < 1.0) {
         return value;
     }
-    hyp2f1_negative_c(a, b, c, z)
+    hyp2f1_negative_c_bounded(a, b, c, z)
         .map(|(alt, error)| Estimate { value: alt, error })
         .filter(Estimate::resolved)
         .map_or(value, |check| check.keep_if_close(value))
@@ -1619,7 +1643,7 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         }
         let prefactor = (1.0 - z).powf(c - a - b);
         // Unlike in xsf, track cancellation and try a certified recurrence down in c, then
-        // `hyp2f1_negative_c`.
+        // `hyp2f1_negative_c_positive_ab`.
         if a > 0.0 && b > 0.0 && c < 0.0 {
             let mut series_generator = hypergeometric_series_generator(c - a, c - b, c, z);
             let (mut mass, mut terms) = (0.0, 0.0);
@@ -1635,7 +1659,7 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
                 // Take each component of the connection, if it keeps some digits, that differs
                 // from `current` by more than twice the estimated error, so that `current` is
                 // estimated to be less accurate there.
-                return match hyp2f1_negative_c(a, b, c, z) {
+                return match hyp2f1_negative_c_positive_ab(a, b, c, z) {
                     Some((alt, error)) if error < alt.norm() => {
                         let pick = |alt: f64, current: f64| {
                             if (alt - current).abs() <= 2.0 * error {
@@ -1707,6 +1731,7 @@ fn hyp2f1_lopez_temme(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     };
     let value = euler.map_or(selected.value, |euler| euler * selected.value);
     // Unlike in xsf, continue the Maclaurin series analytically if this series cancels.
+    // The original sum still decides whether to continue after reordering.
     let value = if series.is_continued() {
         hyp2f1_continuation(a, b, c, z, value.into()).unwrap_or(value)
     } else {
