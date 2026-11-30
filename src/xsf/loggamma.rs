@@ -1,5 +1,5 @@
-//! Translated into pure Rust from `xsf/loggamma.h` and `xsf/zlog1.h` (scipy/xsf@075f2a4). Original
-//! header comment appears below.
+//! Translated into pure Rust from `xsf/loggamma.h` (scipy/xsf@b910883) and `xsf/zlog1.h`
+//! (scipy/xsf@075f2a4). Original header comment appears below.
 //!
 //! An implementation of the principal branch of the logarithm of
 //! Gamma. Also contains implementations of Gamma and 1/Gamma which are
@@ -22,7 +22,7 @@
 
 use crate::utils::{LN_PI, LN_SQRT_TAU, is_nonpos_int, neg_if_odd, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::consts::MAXLOG;
+use crate::xsf::cephes::consts::{MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, frexp_f64};
 use crate::xsf::complex::Num;
 use crate::xsf::digamma::negative_real_psi_sign;
@@ -284,6 +284,8 @@ pub(crate) fn rgamma_large_negative(z: C64) -> Option<C64> {
 
 /// `xsf::rgamma` for complex `z`
 fn crgamma(z: C64) -> C64 {
+    const MIN_REAL: f64 = -178.0;
+
     // Unlike in xsf, keep the limit 0 at positive real infinity.
     if !z.is_finite() && z != c64(f64::INFINITY, 0.0) {
         return C64::NAN;
@@ -293,15 +295,21 @@ fn crgamma(z: C64) -> C64 {
         // Zeros at 0, -1, -2, ...
         return C64::ZERO;
     }
-    // Unlike in xsf, use the real reciprocal gamma on the negative real axis.
-    if z.is_real() && z.re < 0.0 {
-        if let Some(psi_negative) = negative_real_psi_sign(z.re) {
-            let re = crate::xsf::cephes::rgamma(z.re);
-            if re.is_finite() && re != 0.0 {
-                let derivative_negative = re.is_sign_negative() == psi_negative;
-                return c64(re, if derivative_negative { -z.im } else { z.im });
-            }
+    // Unlike in xsf, keep the directional imaginary zero on the negative real axis.
+    let psi_negative = if z.is_real() && z.re < 0.0 {
+        negative_real_psi_sign(z.re)
+    } else {
+        None
+    };
+    if let Some(psi_negative) = psi_negative {
+        let re = crate::xsf::cephes::rgamma(z.re);
+        if re.is_finite() && re != 0.0 {
+            let derivative_negative = re.is_sign_negative() == psi_negative;
+            return c64(re, if derivative_negative { -z.im } else { z.im });
         }
+    } else if MIN_REAL < z.re && z.re < MAXGAM && z.is_real() {
+        // The real 1/Gamma is more accurate, and does not underflow or overflow too early here.
+        return c64(crate::xsf::cephes::rgamma(z.re), z.im);
     }
     // Unlike in xsf, recover the signs from the reflected phase (DLMF 5.5.3).
     if let Some(w) = rgamma_large_negative(z) {
@@ -392,6 +400,7 @@ pub fn loggamma<T: LogGammaArg>(z: T) -> T {
 /// the sign of `y * (1/Γ)′(x)` for input `x + i y` with `y = ±0`.
 /// An imaginary residual can remain near a stationary point.
 /// Complex overflow with unresolved phase can return positive infinity with a NaN imaginary part.
+/// On the positive real axis where Γ(x) does not overflow, the input imaginary zero is preserved.
 ///
 /// Corresponds to [`scipy.special.rgamma`][rgamma] in scipy
 ///

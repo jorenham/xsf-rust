@@ -32,6 +32,20 @@ fn test_gamma_c64_real_axis() {
         let w = xsf::gamma(c64(-f64::from_bits(1 << 50), im));
         assert_eq!(w.re, f64::NEG_INFINITY);
         assert_eq!(w.im.to_bits(), (-im).to_bits());
+
+        // Regression test: exp(loggamma(z)) lost accuracy and gave a nonzero imaginary part.
+        for (x, expected) in
+            [(-150.7, -2.029_162_431_825_101e-264), (-2.5, -0.945_308_720_482_941_9)]
+        {
+            let w = xsf::gamma(c64(x, im));
+            xsref::np_assert_allclose!([w.re], [expected], rtol = 1e-14);
+            assert_eq!(w.im, 0.0);
+            assert_eq!(w.im.is_sign_negative(), (-im).is_sign_negative());
+        }
+
+        let w = xsf::gamma(c64(150.7, im));
+        xsref::np_assert_allclose!([w.re], [1.269_878_477_586_582e262], rtol = 1e-14);
+        assert_eq!(w.im.to_bits(), im.to_bits());
     }
 }
 

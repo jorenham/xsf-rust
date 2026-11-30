@@ -2,6 +2,7 @@ use num_complex::Complex;
 
 use crate::utils::{is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
+use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::digamma::negative_real_psi_sign;
 use crate::xsf::loggamma::{cloggamma, exp_loggamma, rgamma_large_negative};
 
@@ -23,7 +24,7 @@ impl GammaArg for Complex<f64> {
     }
 }
 
-/// `xsf::gamma` for complex `z`, translated into pure Rust from `xsf/gamma.h` (scipy/xsf@56a9b96)
+/// `xsf::gamma` for complex `z`, translated into pure Rust from `xsf/gamma.h` (scipy/xsf@b910883)
 pub(crate) fn cgamma(z: C64) -> C64 {
     // Compute Gamma(z) using loggamma.
     if z.is_real() && is_nonpos_int(z.re) {
@@ -38,7 +39,7 @@ pub(crate) fn cgamma(z: C64) -> C64 {
             c64(0.0_f64.copysign(w.re), 0.0_f64.copysign(-w.im))
         });
     }
-    // Unlike in xsf, evaluate negative real non-poles on the real axis.
+    // Unlike in xsf, keep the directional imaginary zero on the negative real axis.
     if z.is_real() && z.re < 0.0 {
         if let Some(psi_negative) = negative_real_psi_sign(z.re) {
             let mut re = crate::xsf::cephes::gamma(z.re);
@@ -49,6 +50,10 @@ pub(crate) fn cgamma(z: C64) -> C64 {
             let derivative_negative = re.is_sign_negative() ^ psi_negative;
             return c64(re, if derivative_negative { -z.im } else { z.im });
         }
+    }
+    if -(MAXGAM - 1.0) < z.re && z.re < MAXGAM && z.is_real() {
+        // The real Gamma is more accurate, and its reflection formula cannot overflow here.
+        return c64(crate::xsf::cephes::gamma(z.re), z.im);
     }
     // Unlike in xsf, keep only the magnitude where the computed Im(log Gamma) is non-finite, and
     // exp(log Gamma) where Re(log Gamma) = -inf, or where it overflows with x, |y| > sqrt(max).
@@ -67,6 +72,7 @@ pub(crate) fn cgamma(z: C64) -> C64 {
 /// On the negative real axis away from poles and stationary points, the imaginary zero follows
 /// the sign of `y * Γ′(x)` for input `x + i y` with `y = ±0`.
 /// A small imaginary residual can remain near a stationary point.
+/// On the positive real axis where Γ(x) does not overflow, the input imaginary zero is preserved.
 ///
 /// # Types
 /// - `T`: either [`f64`] or [`Complex<f64>`](num_complex::Complex)
