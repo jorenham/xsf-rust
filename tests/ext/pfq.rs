@@ -321,7 +321,7 @@ fn test_hyp3f2_positive_at_one() {
     let a = [3.224_388_537_437_811, 10.385_285_271_587_83, 6.986_213_275_602_182];
     let b = [2.652_215_882_748_146, 17.943_671_203_742_323];
     assert!(hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0).is_nan());
-    assert_eq!(hyppfq(a, b, 1.0), None);
+    assert_hyppfq(&a, &b, 1.0, 159_337_211_800_435.78);
 }
 
 #[test]
@@ -418,9 +418,11 @@ fn test_hyp3f2_positive_integer_shift_at_one() {
     let b = [12.0, 20.0];
     assert_hyp3f2(a, b, 1.0, 3.410_937_780_168_550_5);
     assert_eq!(hyppfq(a, b, 1.0), Some(hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0)));
+    // A difference that rounds to 4 but is not integral.
+    let (a, b) = ([1.0, 0.75, 4.0], [2.0_f64.powi(-55), 10.0]);
+    assert!(hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0).is_nan());
+    assert_hyppfq(&a, &b, 1.0, 3.918_615_005_147_226e16);
     for (a, b, z) in [
-        // A difference that rounds to 4 but is not integral.
-        ([1.0, 0.75, 4.0], [2.0_f64.powi(-55), 10.0], 1.0),
         ([1.0, 3.25, 58.0], [2.0, 100.0], 1.0),
         ([1.0, 2.0_f64.powi(1022), 5.0], [4.0, 2.0_f64.powi(1023)], 1.0),
         ([1.0, 14.0, 14.0], [12.0, 20.0], next_down(1.0)),

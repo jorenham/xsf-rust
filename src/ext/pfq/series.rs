@@ -455,8 +455,6 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     if !balanced || !NEAR_ONE.contains(&z) || (unit_upper && next_up_nonneg(z) == 1.0) {
         return None;
     }
-    // Compatibility gate preserving None in test_hyp3f2_positive_integer_shift_at_one.
-    (z != 1.0 || !unit_upper || b.iter().all(|&v| 1.0 + v > 1.0)).then_some(())?;
 
     // Build Norlund's coefficients and their total shift.
     let mut s = 0.0;
@@ -483,7 +481,6 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let drift = (a.len() + b.len() + 2) as f64 * Dd::EPSILON * (size + 1.0);
     (2.0 * start <= f64::from(LAST_PREFIX) && (z != 1.0 || gap > drift)).then_some(())?;
 
-    let sensitive_gap = z == 1.0 && a.len() == 3 && !unit_upper;
     let checked = pfq_extreme(a, b);
     let (mut sum, mut term, mut abs_sum) = (Dd::ZERO, Dd::ONE, 0.0);
     let mut previous = f64::INFINITY;
@@ -526,9 +523,7 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         let err = rounding + weight.abs() * (omitted + noise) + (y - previous).abs();
         let estimate = Estimate::absolute((y, err + f64::EPSILON * y.abs()));
 
-        // Compatibility gate preserving None in test_hyp3f2_positive_at_one.
-        let resolved = !sensitive_gap || f64::EPSILON * correction.abs() <= gap * PFQ_TOL * y.abs();
-        if estimate.is_accurate() && resolved {
+        if estimate.is_accurate() {
             return Some(estimate);
         }
         previous = y;

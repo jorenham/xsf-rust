@@ -417,6 +417,7 @@ fn pfq_accurate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let series: Method = |a, b, z| Some(series::pfq_series(a, b, z));
     let weniger: Method = |a, b, z| series::pfq_weniger::<f64>(a, b, z).map(Estimate::absolute);
     let polynomial = first_zero(a).is_finite();
+    let mut best = None;
     let methods: &[Method] = if polynomial {
         &[series, hyp3f2::legendre_square]
     } else if z > 0.0 && a.len() == 2 && b.len() == 1 {
@@ -426,7 +427,13 @@ fn pfq_accurate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
                 .filter(|v| v.is_accurate())
         }]
     } else if z > PFQ_WENIGER_MAX_Z {
-        &[series]
+        // Call the common series directly and skip the method list when it is accurate.
+        let estimate = series::pfq_series(a, b, z);
+        if estimate.is_accurate() {
+            return Some(estimate);
+        }
+        best = Some(estimate);
+        &[]
     } else if z > -1.0 {
         &[weniger, series]
     } else if z == -1.0 {
@@ -444,7 +451,7 @@ fn pfq_accurate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     };
     let overflow: Option<Method> = (!polynomial).then_some(series::pfq_overflow);
     let methods = methods.iter().chain(&last).chain(inside).chain(&overflow);
-    methods.fold(None, |y, method| y.or_better(|| method(a, b, z)))
+    methods.fold(best, |y, method| y.or_better(|| method(a, b, z)))
 }
 
 /// The sum of `v` in double-double
