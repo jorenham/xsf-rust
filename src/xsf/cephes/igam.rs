@@ -26,8 +26,9 @@
 
 #![allow(clippy::if_same_then_else)]
 
-use core::f64::consts::{E, TAU};
+use core::f64::consts::{E, LN_2, TAU};
 
+use crate::utils::{DENORM_MIN, LN_SQRT_TAU, SQRT_EPSILON, mul_exp};
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
 use crate::xsf::cephes::dd_real::two_sum;
 use crate::xsf::cephes::lanczos::{LANCZOS_G, lanczos_sum_expg_scaled};
@@ -176,9 +177,25 @@ fn igamc_continued_fraction(a: f64, x: f64) -> f64 {
 #[cold]
 #[inline(never)]
 fn igamc_underflow(a: f64, x: f64) -> f64 {
+    if x < IGAMC_CF_MAX_X {
+        let cutoff = DENORM_MIN.ln() - LN_2;
+        let ax = a * x.ln();
+        let aa = (a - 0.5) * a.ln();
+        let ln_fac_upper = (ax - aa) - (x - a) - LN_SQRT_TAU;
+        let roundoff = SQRT_EPSILON * (ax.abs() + aa.abs() + x);
+        // Allow for cancellation in the prefactor bound from DLMF 5.6.1.
+        if ln_fac_upper + roundoff < cutoff {
+            return 0.0;
+        }
+        let ln_fac = igamc_ln_fac(a, x);
+        // The fraction is at most one, so below half a subnormal the tail rounds to zero.
+        if ln_fac < cutoff {
+            return 0.0;
+        }
+        return mul_exp(igamc_cf(a, x), ln_fac);
+    }
     let (m, ln_fac) = igamc_exp_scaled(a, x);
-    let h = (0.5 * ln_fac).exp();
-    (m * h) * h
+    mul_exp(m, ln_fac)
 }
 
 // a call, since inlined rescaling slows `igamc_cf` down by ~25% (measured)
@@ -237,18 +254,22 @@ pub(crate) fn igamc_exp_scaled(a: f64, x: f64) -> (f64, f64) {
         // `a` is then so large that the asymptotic series is accurate
         return asymptotic_series_scaled(a, x, IGAMC);
     }
-    let ln_fac = if a < 1.0 {
-        // `ln_igam_fac` overflows for tiny `a`
-        a * x.ln() - x - lgam(a)
-    } else {
-        ln_igam_fac(a, x)
-    };
+    let ln_fac = igamc_ln_fac(a, x);
     let m = if x < IGAMC_CF_MAX_X {
         igamc_cf(a, x)
     } else {
         igamc_large_x_sum(a, x) / x
     };
     (m, ln_fac)
+}
+
+fn igamc_ln_fac(a: f64, x: f64) -> f64 {
+    if a < 1.0 {
+        // `ln_igam_fac` overflows for tiny `a`
+        a * x.ln() - x - lgam(a)
+    } else {
+        ln_igam_fac(a, x)
+    }
 }
 
 /// The series `sum_k (a - 1) ... (a - k) / x^k` of DLMF 8.11.2, i.e.
