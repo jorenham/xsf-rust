@@ -2281,7 +2281,7 @@ pub fn besselpoly(a: f64, lambda: f64, v: f64) -> f64 {
 
 /* Integrals of bessel functions */
 
-fn itika(x: f64) -> (f64, f64) {
+fn itika(x: f64, k0: bool) -> (f64, f64) {
     // =======================================================
     // Purpose: Integrate modified Bessel functions I0(t) and
     //          K0(t) with respect to t from 0 to x
@@ -2341,8 +2341,8 @@ fn itika(x: f64) -> (f64, f64) {
                 * x2;
             ti += r;
             // Unlike in xsf (scipy/xsf#379), stop at machine epsilon instead of 1e-12, which loses
-            // up to 2e-13
-            if (r / ti).abs() < f64::EPSILON {
+            // up to 2e-13. Scaling the positive, normal sum by epsilon is exact.
+            if r < ti * f64::EPSILON {
                 break;
             }
         }
@@ -2357,6 +2357,11 @@ fn itika(x: f64) -> (f64, f64) {
         }
         let rc1 = 1.0 / (TAU * x).sqrt();
         ti *= rc1 * x.exp();
+    }
+
+    // Unlike in xsf, skip the K0 integral for negative arguments, where it is undefined.
+    if !k0 {
+        return (ti, f64::NAN);
     }
 
     if x < 0.5 {
@@ -2556,7 +2561,7 @@ fn itjya(x: f64) -> (f64, f64) {
     (tj, ty)
 }
 
-fn ittika(x: f64) -> (f64, f64) {
+fn ittika(x: f64, k0: bool) -> (f64, f64) {
     // =========================================================
     // Purpose: Integrate [I0(t)-1]/t with respect to t from 0
     //          to x, and K0(t)/t with respect to t from x to ∞
@@ -2612,8 +2617,8 @@ fn ittika(x: f64) -> (f64, f64) {
             r = 0.25 * r * (f64::from(k) - 1.0) / f64::from(k * k * k) * x * x;
             tti += r;
             // Unlike in xsf (scipy/xsf#379), stop at machine epsilon instead of 1e-12, which loses
-            // up to 2e-13
-            if (r / tti).abs() < f64::EPSILON {
+            // up to 2e-13. Scaling the positive, normal sum by epsilon is exact.
+            if r < tti * f64::EPSILON {
                 break;
             }
         }
@@ -2628,6 +2633,12 @@ fn ittika(x: f64) -> (f64, f64) {
         let rc = x * (TAU * x).sqrt();
         tti = tti * x.exp() / rc;
     }
+
+    // Unlike in xsf, skip the K0 integral for negative arguments, where it is undefined.
+    if !k0 {
+        return (tti, f64::NAN);
+    }
+
     let ttk = if x <= 1.0 {
         let ln_half_x = (x / 2.0).ln();
         let e0 = (0.5 * ln_half_x + el) * ln_half_x + PI * PI / 24.0 + 0.5 * el * el;
@@ -2866,10 +2877,9 @@ pub fn it1i0k0(mut x: f64) -> (f64, f64) {
         x = -x;
         flag = true;
     }
-    let (mut i0int, mut k0int) = itika(x);
+    let (mut i0int, k0int) = itika(x, !flag);
     if flag {
         i0int = -i0int;
-        k0int = f64::NAN; /* domain error */
     }
     (i0int, k0int)
 }
@@ -2897,11 +2907,7 @@ pub fn it2i0k0(mut x: f64) -> (f64, f64) {
         x = -x;
         flag = true;
     }
-    let (i0int, mut k0int) = ittika(x);
-    if flag {
-        k0int = f64::NAN; /* domain error */
-    }
-    (i0int, k0int)
+    ittika(x, !flag)
 }
 
 // Riccati-Bessel
