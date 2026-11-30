@@ -603,7 +603,8 @@ fn series_eval_pairs(mut g: impl FnMut() -> (C64, C64), pairs: bool, head: u64) 
 
 /// `series_eval_cancellation`, and the estimated relative size of the omitted tail, a geometric
 /// series in the ratio of the last two terms
-// A supplied ratio bounds all ratios past the last term.
+///
+/// A supplied ratio bounds all ratios past the last term.
 fn series_eval_tail(
     mut g: impl FnMut() -> C64,
     bound: Option<impl FnOnce(f64) -> f64>,
@@ -615,14 +616,14 @@ fn series_eval_tail(
         k += 1.0;
         term
     });
-    let ratio = bound.map_or_else(
-        || last / previous,
-        |bound| {
-            // Count the roundings of the term updates and partial sums.
-            series.cancellation *= 8.0 * (k + 1.0);
-            bound(k)
-        },
-    );
+    let ratio = if let Some(bound) = bound {
+        // Count the roundings of the term updates and partial sums.
+        // Allow 16 unit roundoffs (8 eps) per term update and addition.
+        series.cancellation *= 8.0 * (k + 1.0);
+        bound(k)
+    } else {
+        last / previous
+    };
     (series, geometric_tail(last, ratio) / series.value.norm())
 }
 
@@ -1395,6 +1396,7 @@ fn certified_c_down(a: f64, b: f64, c: f64, z: C64, current: C64) -> Option<C64>
 // (DLMF 15.10.12, 15.8.1), w3 = F(a,b;a+b+1-c;1-z), and Gamma(c-1) by reflection (DLMF 5.5.3),
 // and an estimated bound of its absolute error. For a, b > 0 > c, the gamma ratios are positive
 // except for the sine.
+// For a, b < 0, also include the signs of Gamma(a + 1) and Gamma(b + 1).
 fn hyp2f1_negative_c(a: f64, b: f64, c: f64, z: C64) -> Option<(C64, f64)> {
     let w = 1.0 - z;
     let bounded = a < 0.0;
@@ -1404,18 +1406,17 @@ fn hyp2f1_negative_c(a: f64, b: f64, c: f64, z: C64) -> Option<(C64, f64)> {
         a + b + 1.0 - c
     };
     let gauss = |a: f64, b: f64, c: f64, z: C64| {
-        let bound = bounded.then(|| {
-            let r = z.norm() * OUTWARD;
-            move |k: f64| {
-                let (p, q) = ((a + k).abs() / (k + 1.0), (b + k).abs() / (c + k));
-                r * if a > 0.0 && c > a + b {
+        let bound = |k: f64| {
+            let (p, q) = ((a + k).abs() / (k + 1.0), (b + k).abs() / (c + k));
+            z.norm()
+                * OUTWARD
+                * if a > 0.0 && c > a + b {
                     (p * q).max(1.0)
                 } else {
                     p.max(1.0) * q.max(1.0)
                 }
-            }
-        });
-        series_eval_tail(hypergeometric_series_generator(a, b, c, z), bound)
+        };
+        series_eval_tail(hypergeometric_series_generator(a, b, c, z), bounded.then_some(bound))
     };
     // For |1 - z| > 1, this is NaN unless the terms first decrease below the tolerance.
     let (w3, w3_tail) = if bounded && w.norm_sqr() >= 1.0 {
@@ -1464,15 +1465,13 @@ fn hyp2f1_negative_c(a: f64, b: f64, c: f64, z: C64) -> Option<(C64, f64)> {
 // Unlike in xsf, retry with the negative-c connection when its series have positive denominators.
 #[inline]
 fn hyp2f1_negative_c_retry(a: f64, b: f64, c: f64, z: C64, r: f64, value: C64) -> C64 {
-    if c < 0.0 && a < 0.0 && b < 0.0 && c < a + b && r < 1.0 {
-        if let Some((alt, error)) = hyp2f1_negative_c(a, b, c, z) {
-            let check = Estimate { value: alt, error };
-            if check.accurate() {
-                return check.keep_if_close(value);
-            }
-        }
+    if !(c < 0.0 && a < 0.0 && b < 0.0 && c < a + b && r < 1.0) {
+        return value;
     }
-    value
+    hyp2f1_negative_c(a, b, c, z)
+        .map(|(alt, error)| Estimate { value: alt, error })
+        .filter(Estimate::accurate)
+        .map_or(value, |check| check.keep_if_close(value))
 }
 
 /// The Pfaff transform (1 - z)^(-b) F(b, c - a; c; z / (z - 1)) (DLMF 15.8.1) for b < 0 < a,
