@@ -113,14 +113,16 @@ def log(*a: object) -> None:
 
 
 def fetch_xsf() -> Path:
-    source = CACHE / f"xsf-{XSF_COMMIT}"
+    # Every tree in this directory comes from a completed extraction.
+    root = CACHE / "xsf"
+    source = root / f"xsf-{XSF_COMMIT}"
     inc = source / "include"
     if not inc.is_dir():
         log(f"downloading {XSF_URL}")
         with urllib.request.urlopen(XSF_URL) as r:
             data = r.read()
-        CACHE.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=CACHE) as directory:
+        root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=root) as directory:
             with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
                 tf.extractall(directory, filter="data")
             # Publish the tree only after extraction succeeds.
