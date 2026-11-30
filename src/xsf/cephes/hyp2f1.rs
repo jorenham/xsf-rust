@@ -1380,7 +1380,7 @@ fn hyp2f1_reciprocal<const ROUNDED_PFAFF: bool>(
     // Unlike in xsf (scipy/xsf#465), also sum the series of the Pfaff transformations
     // as for x < -1, since the inner functions of the 1/x transformation can be
     // inaccurate
-    // Unlike in xsf, skip the Pfaff series at a rounded endpoint.
+    // Unlike in xsf, skip the Pfaff series if its distance to the endpoint is rounded.
     let (pfaff, pfaff_err) = if ROUNDED_PFAFF {
         (f64::NAN, f64::INFINITY)
     } else {
@@ -1455,7 +1455,7 @@ fn hyp2f1_reciprocal<const ROUNDED_PFAFF: bool>(
     // Unlike in xsf, use a scaled result if the unscaled sum is out of range or cancels.
     if ROUNDED_PFAFF && !(sum.is_normal() && canc < HYP2F1_RECIP_MAX_ERR) {
         let scaled = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
-        return scaled.filter(is_accurate).map_or(sum, |(y, _)| y);
+        return scaled.filter(is_accurate).map_or(f64::NAN, |(y, _)| y);
     }
     let weigh = |t: f64, err: f64| (t / sum).abs() * (err + pole(-e.abs()));
     let full = canc + weigh(u, ep + pa) + weigh(v, eq + pb);
@@ -1464,6 +1464,27 @@ fn hyp2f1_reciprocal<const ROUNDED_PFAFF: bool>(
         return pfaff;
     }
     prefer_recur(sum, saved)
+}
+
+/// `hyp2f1_reciprocal` without the Pfaff series, if its distance to 1 is rounded and `c - a - b`
+/// rounds to -1, or `None`
+#[cold]
+#[inline(never)]
+fn hyp2f1_rounded_pfaff(
+    a: f64,
+    b: f64,
+    c: f64,
+    x: f64,
+    call: Call,
+    saved: Option<(f64, f64)>,
+) -> Option<f64> {
+    if ((1.0 - x / (x - 1.0)) * (1.0 - x) - 1.0).abs() > HYP2F1_ETHRESH
+        && ((Dd::new(c) - a - b) + 1.0).hi.abs() <= f64::EPSILON * (a.abs() + b.abs() + c.abs())
+    {
+        let y = hyp2f1_reciprocal::<true>(a, b, c, x, call, saved);
+        return (!y.is_nan()).then_some(y);
+    }
+    None
 }
 
 /// `hyp2f1` for the `call`, bypassing its special cases at x = 1 (but not the Gauss sum there)
@@ -1561,14 +1582,11 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     // cancels `F(c, c - b; c; x) = (1 - x)^(b - c)` (DLMF 15.4.6). Only if c > 0, as for c < 0
     // the other paths can be less accurate (in the recurrence in `a`).
     let lost = loses_upper(a, b, c);
-    // Unlike in xsf, prefer 1/x if rounding can change the Euler gate and Pfaff rounds to 1.
-    if x < -2.0
-        && id == -1.0
-        && x / (x - 1.0) == 1.0
-        && !(neg_int_a || neg_int_b)
-        && ((Dd::new(c) - a - b) + 1.0).hi.abs() <= f64::EPSILON * (a.abs() + b.abs() + c.abs())
-    {
-        return hyp2f1_reciprocal::<true>(a, b, c, x, call, saved);
+    // Unlike in xsf, prefer 1/x if rounding can change the Euler gate and the Pfaff distance to 1.
+    if x < -2.0 && id == -1.0 && a != b && !(neg_int_a || neg_int_b) {
+        if let Some(y) = hyp2f1_rounded_pfaff(a, b, c, x, call, saved) {
+            return y;
+        }
     }
     if d <= -1.0 && !((d - id).abs() > HYP2F1_EPS && s < 0.0) && !(neg_int_a || neg_int_b || lost) {
         return hyp2f1_euler(a, b, c, x, d, call, saved);

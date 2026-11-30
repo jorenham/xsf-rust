@@ -651,11 +651,13 @@ pub(crate) fn ln_dd(v: impl Into<Dd>) -> Dd {
     v.ldexp(1 - k).log() + LOG2 * f64::from(k - 1)
 }
 
+const NEAREST_POLE_CUTOFF: f64 = 0.5;
+
 /// A lower bound `d` of the distance of `g.hi + [-|g.lo|, |g.lo|]` to the integers (negative if it
 /// contains one), or `None` if `g < 1/2` and `d <= 0`, i.e. at (or too close to) a pole of `Gamma`
 pub(crate) fn pole_distance(g: Dd) -> Option<f64> {
     let d = (g.hi - g.hi.round()).abs() - g.lo.abs();
-    (!(g.hi < 0.5 && d <= 0.0)).then_some(d)
+    (!(g.hi < NEAREST_POLE_CUTOFF && d <= 0.0)).then_some(d)
 }
 
 /// The relative rounding error of a few `f64` operations, in the error bounds of `ln_gamma`
@@ -688,7 +690,11 @@ pub(crate) fn ln_gamma(g: impl Into<Dd>) -> Option<(Dd, f64, f64)> {
         return Some((v, 1.0, 2.0 * MACHEP + 16.0 * MACHEP * MACHEP * v.hi.abs()));
     }
     match pole_distance(g) {
-        Some(d) if g.hi > -13.0 && (g.hi >= 0.5 || g.lo.abs() <= d * HYP2F1_ETHRESH.sqrt()) => {
+        // Unlike in xsf, reflect if the Taylor error near a pole can exceed tolerance.
+        Some(d)
+            if g.hi > -13.0
+                && (g.hi >= NEAREST_POLE_CUTOFF || g.lo.abs() <= d * HYP2F1_ETHRESH.sqrt()) =>
+        {
             let (v, sign) = lgam_sgn(g.hi);
             if !v.is_finite() {
                 return None;
@@ -746,7 +752,7 @@ pub(crate) fn trigamma_lo(g: Dd, d: f64) -> f64 {
     let lo = g.lo.abs();
     if lo == 0.0 {
         0.0
-    } else if g.hi < 0.5 {
+    } else if g.hi < NEAREST_POLE_CUTOFF {
         (d.powi(-2) + PI * PI) * lo
     } else {
         let g = g.hi - lo;

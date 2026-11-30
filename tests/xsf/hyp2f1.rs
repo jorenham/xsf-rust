@@ -39,6 +39,17 @@ fn test_hyp2f1_tiny_upper_balance_minus_one() {
             np_assert_allclose!([xsf::hyp2f1(a, b, c, x)], [expected], rtol = 8e-15);
         }
     }
+    np_assert_allclose!(
+        [xsf::hyp2f1(1e-16, 1e-16, -0.999_999_999_999_999_9, -9_007_199_254_740_992.0)],
+        [0.999_999_999_999_996_8],
+        rtol = 8e-15
+    );
+    let (a, b, c) = (-0.968_926_769_533_066_8, -3.557_101_111_995_986e-7, -1.968_927_125_243_178);
+    np_assert_allclose!(
+        [xsf::hyp2f1(a, b, c, -1e12), xsf::hyp2f1(b, a, c, -1e12)],
+        [0.094_065_111_463_328_15; 2],
+        rtol = 1e-12
+    );
 }
 
 #[test]
