@@ -354,13 +354,81 @@ fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cance
     }
 }
 
-fn hyp2f1_transform1_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> (C64, C64) {
+fn hyp2f1_transform1_unpaired(
+    a: f64,
+    b: f64,
+    c: f64,
+    z: C64,
+    near_integer: bool,
+) -> (Cancelled, bool) {
     /* 1 -z transformation of standard series.*/
-    let factor1 = c64(four_gammas(c, c - a - b, c - a, c - b), 0.0);
-    let factor2 = (1.0 - z).powf(c - a - b) * four_gammas(c, a + b - c, a, b);
-    let mut generator1 = hypergeometric_series_generator(a, b, a + b - c + 1.0, 1.0 - z);
-    let mut generator2 = hypergeometric_series_generator(c - a, c - b, c - a - b + 1.0, 1.0 - z);
-    move || (factor1 * generator1(), factor2 * generator2())
+    let w = 1.0 - z;
+    let d = c - a - b;
+    let minus_d = a + b - c;
+    let first = four_gammas_estimate(c, d, c - a, c - b);
+    let second = four_gammas_estimate(c, minus_d, a, b);
+    let factor1 = c64(first.value, 0.0);
+    let factor2 = w.powf(d) * second.value;
+    let lower = minus_d + 1.0;
+    let mut generator1 = hypergeometric_series_generator(a, b, lower, w);
+    let mut generator2 = hypergeometric_series_generator(c - a, c - b, 1.0 + d, w);
+    let (mut last1, mut last2) = (C64::ZERO, C64::ZERO);
+    let mut terms = 0;
+    let sum = series_eval_pairs(
+        || {
+            (last1, last2) = (factor1 * generator1(), factor2 * generator2());
+            terms += 1;
+            (last1, last2)
+        },
+        near_integer,
+        0,
+    );
+    // Unlike in xsf, check the errors of both tails before retrying with beta endpoints.
+    let (positive, negative) = (a.max(b), a.min(b));
+    if near_integer || sum.is_lossy() || !(0.0 < positive && positive < c && negative < 0.0) {
+        return (sum, false);
+    }
+    let radius = w.l1_norm();
+    let distance = if lower > 0.0 {
+        lower
+    } else {
+        (lower - lower.round()).abs()
+    };
+    // Split halfway to the denominator pole to bound the two factors on each interval.
+    let split = (-0.5 * lower).floor().max(0.0);
+    let delta = (negative - lower).abs();
+    let early = positive.max(1.0) * (1.0 + delta / (lower + split).abs());
+    let late = ((positive + split + 1.0) / (split + 2.0)).max(1.0) * (1.0 + delta / distance);
+    let rho1 = radius * early.max(late);
+    let rho2 = radius * (c - positive).max(1.0) * ((c - negative) / (1.0 + d)).max(1.0);
+    // Ratios below 1/2 bound each tail by its last term and each absolute sum by twice its first.
+    if !(rho1 < 0.5 && rho2 < 0.5 && distance > 0.0 && first.value.is_normal()) {
+        return (sum, false);
+    }
+    let tail = last1.l1_norm() + last2.l1_norm();
+    let roundoff1 = first.error + pole_rounding(lower);
+    let roundoff2 = second.error + f64::EPSILON * d * (w.norm().ln().abs() + PI);
+    let (first_magnitude, second_magnitude) = (first.value.abs(), factor2.l1_norm());
+    // Allow a subnormal second power to lose its phase or underflow in the generator.
+    let underflow = f64::MIN_POSITIVE * second.value.abs();
+    // Allow nine roundings per recurrence update, two for scaling, and one per addition.
+    let roundings = 9 * (terms - 1) + 2 + terms;
+    let arithmetic = f64::EPSILON * f64::from(roundings);
+    let other_error = tail + 2.0 * (second_magnitude * (roundoff2 + arithmetic) + underflow);
+    let first_roundoff = first_magnitude * (roundoff1 + arithmetic);
+    let error = other_error + 2.0 * first_roundoff;
+    let magnitude = sum.value.linf_norm();
+    let component_tol = f64::EPSILON.sqrt();
+    // Each imaginary contribution from the first series contains a factor Im(w).
+    let certified = magnitude.is_normal()
+        && error <= HYP2F1_ETHRESH * magnitude
+        && error <= component_tol * sum.value.re.abs()
+        && (error <= component_tol * sum.value.im.abs()
+            || other_error
+                + first_roundoff * (positive * (negative / lower).abs() * w.im.abs())
+                    / (1.0 - rho1).powi(2)
+                <= component_tol * sum.value.im.abs());
+    (sum, certified)
 }
 
 fn hyp2f1_transform1_limit_series_generator(a: f64, b: f64, m: f64, z: C64) -> impl FnMut() -> C64 {
@@ -1706,7 +1774,7 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
 
 /// F(a, b; c; z) in the Lopez-Temme region: the series in powers of z / (z - 2) of
 /// Lopez and Temme \[5\].
-fn hyp2f1_lopez_temme(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
+fn hyp2f1_lopez_temme(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> (C64, bool) {
     let (p, q, prefactor, euler) = lopez_temme_form(a, b, c, z);
     let series = lopez_temme_series(p, q, c, z, None);
     let can_try_pfaff = || a < 0.0 && b < 0.0 && c < a + b && z_abs < 1.0;
@@ -1716,13 +1784,20 @@ fn hyp2f1_lopez_temme(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let mut tried_bounded_pfaff = false;
     if c < 0.0 {
         if let Some(pfaff) = hyp2f1_pfaff_negative_retry(a, b, c, z, series) {
-            return pfaff.value;
+            // Allow the nine rounds of a term update and seven for its Pfaff argument and scale.
+            let error =
+                (16.0 * f64::EPSILON * pfaff.cancellation + HYP2F1_EPS) * pfaff.value.l1_norm();
+            let tolerance = (HYP2F1_ETHRESH * pfaff.value.linf_norm())
+                .min(f64::EPSILON.sqrt() * pfaff.value.re.abs().min(pfaff.value.im.abs()));
+            let certified = tolerance.is_normal() && two_sum(c, -a.max(b)).1 == 0.0;
+            return (pfaff.value, certified && error <= tolerance);
         }
         // Unlike in xsf, try bounded Pfaff before reordering a severely lossy sum.
+        // Its two negative upper parameters are outside the beta endpoint retry.
         if !series.is_accurate() && can_try_pfaff() {
             tried_bounded_pfaff = true;
             if let Some(pfaff) = hyp2f1_pfaff_small_negative(a, b, c, z) {
-                return pfaff;
+                return (pfaff, false);
             }
         }
     }
@@ -1747,11 +1822,11 @@ fn hyp2f1_lopez_temme(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         let value = hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
         // Unlike in xsf, try bounded Pfaff once if the connection leaves a nonfinite result.
         if !tried_bounded_pfaff && !value.is_finite() && can_try_pfaff() {
-            return hyp2f1_pfaff_small_negative(a, b, c, z).unwrap_or(value);
+            return (hyp2f1_pfaff_small_negative(a, b, c, z).unwrap_or(value), false);
         }
-        return value;
+        return (value, false);
     }
-    value
+    (value, false)
 }
 
 fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
@@ -2113,8 +2188,9 @@ pub(crate) fn hyp2f1_cut_limit(a: f64, b: f64, c: f64, x: f64) -> bool {
 }
 
 fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
+    let retry = |value| beta_endpoints::retry(a, b, c, z, z_abs, value);
     if let Some(value) = hyp2f1_incomplete_beta(a, b, c, z) {
-        return value;
+        return retry(value);
     }
     let balance = c - a - b;
     let offset = (balance - balance.round()).abs();
@@ -2127,16 +2203,21 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         // terms vanish fast.
         if c > HYP2F1_MAXITER as f64 * (1.0 + a.abs()) * (1.0 + b.abs()) {
             let series_generator = hypergeometric_series_generator(a, b, c, z);
-            return series_eval(series_generator);
+            return retry(series_eval(series_generator));
         }
         (hyp2f1_transform1_limiting_case(a, b, c, z, false), 0.0)
     } else {
         // Unlike in xsf, pair the two series for a balance near zero.
         // Unlike in xsf, count both terms before their poles cancel near an integer balance.
-        let unpaired =
-            || series_eval_pairs(hyp2f1_transform1_generator(a, b, c, z), near_integer, 0);
-        hyp2f1_transform1_near_balance(a, b, c, w)
-            .map_or_else(|| (unpaired(), 1.0 / balance.abs()), |paired| (paired, 0.0))
+        if let Some(paired) = hyp2f1_transform1_near_balance(a, b, c, w) {
+            (paired, 0.0)
+        } else {
+            let (unpaired, certified) = hyp2f1_transform1_unpaired(a, b, c, z, near_integer);
+            if certified {
+                return unpaired.value;
+            }
+            (unpaired, 1.0 / balance.abs())
+        }
     };
     // Unlike in xsf, if the 1 - z series lose more than HYP2F1_EPS to cancellation, also sum
     // the Maclaurin series, and keep the one that cancels less: for large c - a - b the 1 - z
@@ -2179,16 +2260,19 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
             if !result.is_finite() {
                 result = hyp2f1_transform1_limiting_case(a, b, c, z, true).value;
             }
-            return check.keep_if_close(result);
+            return retry(check.keep_if_close(result));
         }
     }
     // Unlike in xsf, also try the paired 1 - z series if the 1 - z series still cancel.
     let value = hyp2f1_near_balance_retry(a, b, c, w, result, estimate.cancellation.max(poles));
     // Unlike in xsf, retry a nonfinite 1 - z result, or one past the continuation threshold.
-    if estimate.is_continued() || !value.is_finite() {
-        return hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
-    }
-    value
+    // The beta endpoint retry below requires a positive upper parameter.
+    let value = if estimate.is_continued() || !value.is_finite() {
+        hyp2f1_negative_c_retry(a, b, c, z, z_abs, value)
+    } else {
+        value
+    };
+    retry(value)
 }
 
 /// The offset of a - b from an integer below which `hyp2f1_inverse` pairs the two 1/z series,
@@ -2610,10 +2694,24 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     if a_neg_int || b_neg_int {
         return polynomial::terminating_direct(a, b, c, z);
     }
+    let in_annulus = (0.9..1.1).contains(&z_abs);
+    let lopez_temme = in_annulus && (1.0 - z).norm() >= 0.9 && z.re >= 0.0;
+    let euler = || is_neg_int(c - a) || is_neg_int(c - b);
+    let mut continuation = None;
     // Unlike in xsf, try a beta contour for a large negative nonintegral upper parameter.
-    if let Some(value) = beta_endpoints::evaluate(a, b, c, z, z_abs) {
-        return value;
-    }
+    // Reuse the strict pass for an uncertified Lopez-Temme result when Euler cannot return.
+    let endpoint = match beta_endpoints::evaluate(a, b, c, z, z_abs, || {
+        lopez_temme
+            && a.max(b) > 0.0
+            && !euler()
+            && !continuation
+                .get_or_insert_with(|| hyp2f1_lopez_temme(a, b, c, z, z_abs))
+                .1
+    }) {
+        Some(beta_endpoints::Endpoint::Accepted(value)) => return value,
+        Some(beta_endpoints::Endpoint::Bounded(estimate)) => Some(estimate),
+        None => None,
+    };
     // Kummer's Theorem for z = -1; c = 1 + a - b (DLMF 15.4.26)
     if (z + 1.0).norm() < HYP2F1_EPS && (1.0 + a - b - c).abs() < HYP2F1_EPS && !c_non_pos_int {
         return c64(four_gammas(a - b + 1.0, 0.5 * a + 1.0, a + 1.0, 0.5 * a - b + 1.0), 0.0);
@@ -2626,12 +2724,10 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
             return c64(y, 0.0);
         }
     }
-    let c_minus_a_neg_int = is_neg_int(c - a);
-    let c_minus_b_neg_int = is_neg_int(c - b);
     /* If one of c - a or c - b is a negative integer, reduces to evaluating
      * a polynomial through an Euler hypergeometric transformation.
      * (DLMF 15.8.1) */
-    if c_minus_a_neg_int || c_minus_b_neg_int {
+    if euler() {
         return polynomial::euler(a, b, c, z);
     }
     /* Diverges as real(z) -> 1 when c <= a + b.
@@ -2652,8 +2748,9 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
      * transformations. Use series of López and Temme [5]. These regions
      * were not correctly handled by Zhang and Jin's implementation.
      * -------------------------------------------------------------------------*/
-    if (0.9..1.1).contains(&z_abs) && (1.0 - z).norm() >= 0.9 && z.re >= 0.0 {
-        return hyp2f1_lopez_temme(a, b, c, z, z_abs);
+    if lopez_temme {
+        let (value, _) = continuation.unwrap_or_else(|| hyp2f1_lopez_temme(a, b, c, z, z_abs));
+        return endpoint.map_or(value, |estimate| estimate.keep_if_close(value));
     }
     /* z/(z - 1) transformation (DLMF 15.8.1). Avoids cancellation issues that
      * occur with Maclaurin series for real(z) < 0.
@@ -2662,7 +2759,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
         return hyp2f1_pfaff(a, b, c, z);
     }
     /* 1 - z transformation (DLMF 15.8.4). */
-    if (0.9..1.1).contains(&z_abs) {
+    if in_annulus {
         return hyp2f1_near_one(a, b, c, z, z_abs);
     }
     /* 1/z transformation (DLMF 15.8.2). */

@@ -7,9 +7,22 @@ use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 
 const U: f64 = f64::EPSILON / 2.0;
 const TOL: f64 = 1e-13;
+const MAX_TERMS: i32 = 48;
+
+pub(super) enum Endpoint {
+    Accepted(C64),
+    Bounded(Estimate),
+}
 
 #[inline]
-pub(super) fn evaluate(a: f64, b: f64, c: f64, z: C64, radius: f64) -> Option<C64> {
+pub(super) fn evaluate(
+    a: f64,
+    b: f64,
+    c: f64,
+    z: C64,
+    radius: f64,
+    mut check: impl FnMut() -> bool,
+) -> Option<Endpoint> {
     // Skip short Maclaurin sums and angles too small to certify both components.
     // For Re z < 1, p|Im z|/(1-Re z) bounds the phases in the beta integral.
     let p = -a.min(b);
@@ -20,10 +33,24 @@ pub(super) fn evaluate(a: f64, b: f64, c: f64, z: C64, radius: f64) -> Option<C6
         && p * radius >= 6.0
         && p * imag > 0.005 * (1.0 - z.re)
     {
-        contour(a.max(b), p, c, z)
+        contour(a.max(b), p, c, z, &mut check)
     } else {
         None
     }
+}
+
+// Keep a bounded estimate only for the Lopez-Temme and 1 - z branches below.
+#[cold]
+#[inline(never)]
+pub(super) fn retry(a: f64, b: f64, c: f64, z: C64, radius: f64, value: C64) -> C64 {
+    if a.max(b) > 0.0 {
+        match evaluate(a, b, c, z, radius, || true) {
+            Some(Endpoint::Accepted(endpoint)) => return endpoint,
+            Some(Endpoint::Bounded(estimate)) => return estimate.keep_if_close(value),
+            None => {},
+        }
+    }
+    value
 }
 
 // Unlike in xsf, deform the Euler beta integral from [0, 1] through t = 1/z.
@@ -35,8 +62,13 @@ pub(super) fn evaluate(a: f64, b: f64, c: f64, z: C64, radius: f64) -> Option<C6
 // These are the two terms of DLMF 15.10.33, so by meromorphic continuation they
 // hold for all a and c.
 #[cold]
-fn contour(a: f64, p: f64, c: f64, z: C64) -> Option<C64> {
+#[inline(never)]
+fn contour(a: f64, p: f64, c: f64, z: C64, check: &mut dyn FnMut() -> bool) -> Option<Endpoint> {
     if !c.is_finite() {
+        return None;
+    }
+    // The first shape can reject the strict contour before either series is formed.
+    if endpoint_roundoff(a).is_none() && !check() {
         return None;
     }
     let a = Dd::new(a);
@@ -54,8 +86,9 @@ fn contour(a: f64, p: f64, c: f64, z: C64) -> Option<C64> {
     let p1 = Dd::new(p) + 1.0;
     let left = (a, d, q);
     let right = (d, a, r);
-    let left_mean = endpoint_mean(left, p1)?;
-    let right_mean = endpoint_mean(right, p1)?;
+    let (left_mean, left_accept) = endpoint_mean(left, p1, check)?;
+    let (right_mean, right_accept) = endpoint_mean(right, p1, check)?;
+    let accept = left_accept && right_accept;
     let numerator = mul_gamma_ratio([c, p1], [], || Scaled::new(1.0, 0, 0.0))?;
     let shared = (p1, numerator);
     let left = scale_endpoint(left, left_mean, shared, ScaledC64::ONE)?;
@@ -65,19 +98,39 @@ fn contour(a: f64, p: f64, c: f64, z: C64) -> Option<C64> {
     let magnitude = value.norm();
     // The modulus estimate alone does not protect a tiny real or imaginary part.
     let component = value.re.abs().min(value.im.abs());
-    (magnitude.is_finite() && error <= TOL * magnitude && error <= 1e-12 * component)
-        .then_some(value)
+    if !magnitude.is_finite() {
+        None
+    } else if accept && error <= TOL * magnitude && error <= 1e-12 * component {
+        Some(Endpoint::Accepted(value))
+    } else if error <= f64::EPSILON.sqrt() * component && check() {
+        // Unlike in xsf, keep a bounded endpoint sum to check the continuation near the unit circle.
+        Some(Endpoint::Bounded(Estimate { value, error }))
+    } else {
+        None
+    }
+}
+
+fn shape_roundoff(shape: f64) -> f64 {
+    (128.0 + 20.0 * shape.abs()) * U
 }
 
 pub(super) fn endpoint_roundoff(shape: f64) -> Option<f64> {
-    let roundoff = (128.0 + 20.0 * shape.abs()) * U;
+    let roundoff = shape_roundoff(shape);
     (roundoff < TOL).then_some(roundoff)
 }
 
-fn endpoint_mean((a, d, q): (Dd, Dd, C64), p1: Dd) -> Option<Estimate> {
+fn endpoint_mean(
+    (a, d, q): (Dd, Dd, C64),
+    p1: Dd,
+    check: &mut dyn FnMut() -> bool,
+) -> Option<(Estimate, bool)> {
     // Taylor expand (1-q*u)^(d-1) against the beta(a,p+1) weight, termwise the
     // series F(1-d,a;a+p+1;q). Argument error can be amplified by the shape in q^a.
-    let roundoff = endpoint_roundoff(a.hi)?;
+    let roundoff = shape_roundoff(a.hi);
+    let exceeds_tol = roundoff >= TOL;
+    if exceeds_tol && (roundoff >= f64::EPSILON.sqrt() || !check()) {
+        return None;
+    }
     let radius = q.norm();
     let min_distance = q.im.abs() / radius * (1.0 - 64.0 * U);
     let beta_sum = p1 + a;
@@ -106,7 +159,8 @@ fn endpoint_mean((a, d, q): (Dd, Dd, C64), p1: Dd) -> Option<Estimate> {
     };
     let mut term = C64::ONE;
     let (mut sum, mut abs_term, mut roundoff_sum) = (term, 1.0, roundoff);
-    for k in 0..48 {
+    for k in 0..MAX_TERMS {
+        let last = k == MAX_TERMS - 1;
         let k = f64::from(k);
         let n = k + 1.0;
         let exponent = (d - n).hi;
@@ -116,20 +170,29 @@ fn endpoint_mean((a, d, q): (Dd, Dd, C64), p1: Dd) -> Option<Estimate> {
         if abs_term == 0.0 {
             // Only a zero factor terminates the series, not an underflow.
             let terminated = exponent == 0.0 || (a + k).hi == 0.0;
-            return terminated.then_some(Estimate {
-                value: sum,
-                error: roundoff_sum,
-            });
+            return terminated.then_some((
+                Estimate {
+                    value: sum,
+                    error: roundoff_sum,
+                },
+                !exceeds_tol,
+            ));
         }
-        if abs_term <= 2.0 * U * sum.l1_norm() {
-            let tail = tail(n, abs_term);
-            if tail <= 2.0 * U * sum.norm() {
+        // At the work limit the full tail bound can still resolve a discrepancy.
+        let small = abs_term <= 2.0 * U * sum.l1_norm();
+        if last || small {
+            let small_tail = small.then(|| tail(n, abs_term));
+            let converged = small_tail.is_some_and(|tail| tail <= 2.0 * U * sum.norm());
+            if converged || (last && check()) {
                 // Bound the input and multiplication roundings of each term, all
                 // additions, and the rounding of the complex prefactors.
-                return Some(Estimate {
-                    value: sum,
-                    error: roundoff_sum + tail,
-                });
+                return Some((
+                    Estimate {
+                        value: sum,
+                        error: roundoff_sum + small_tail.unwrap_or_else(|| tail(n, abs_term)),
+                    },
+                    converged && !exceeds_tol,
+                ));
             }
         }
         sum += term;
