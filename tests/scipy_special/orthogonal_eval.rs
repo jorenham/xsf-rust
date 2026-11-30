@@ -9,6 +9,41 @@ use xsref::np_assert_allclose;
 use crate::DENORM_MIN;
 
 #[test]
+fn test_eval_legendre_fractional_real() {
+    // Arb at the exact binary64 inputs.
+    let actual = [eval_legendre(7.915, -0.5436), eval_legendre(8.118, -0.7768)];
+    let expected = [-3.502_291_805_796_471e-5, -0.005_216_649_363_260_183_5];
+    np_assert_allclose!(actual, expected, rtol = 2e-12);
+}
+
+#[test]
+fn test_eval_legendre_fractional_real_near_roots() {
+    // Arb at the exact binary64 inputs, including a replay from logarithmic seeds.
+    let actual = [
+        eval_legendre(20.25, 0.9933),
+        eval_legendre(2.5, -0.255_432_082_287_526_6),
+        eval_legendre(7.914, -0.5436),
+        xsf::eval_sh_legendre(999.999_999_046_325_7, 0.999_998_555_880_416_1),
+    ];
+    let expected = [
+        0.000_656_882_681_330_271_5,
+        -4.999_952_904_494_385e-5,
+        -0.000_678_069_452_669_641_8,
+        0.000_100_007_982_269_643_24,
+    ];
+    np_assert_allclose!(actual, expected, rtol = 1e-14);
+}
+
+#[test]
+fn test_eval_legendre_fractional_real_endpoints() {
+    // Arb at the floats adjacent to -1 and 1.
+    let half_eps = f64::EPSILON / 2.0;
+    let actual = [eval_legendre(100.5, -1.0 + half_eps), eval_legendre(999.5, 1.0 - half_eps)];
+    let expected = [-8.608_775_929_889_472, 0.999_999_999_944_488_8];
+    np_assert_allclose!(actual, expected, rtol = 1e-13);
+}
+
+#[test]
 fn test_hyp2f1_inverse_near_integer_difference() {
     // Arb. The 2F1 have b - a within 2^-42 of an integer, and |z| = 2 and |3 + 1.5i|.
     let actual = eval_jacobi(-50.25, 129.625, -15.124_999_999_999_773, c64(5.0, 0.0));

@@ -130,10 +130,10 @@ use core::cmp::Ordering;
 use core::f64::consts::{LN_2, LOG2_E, PI};
 
 use crate::numpy::sinc;
-use crate::utils::{DENORM_MIN, MIN_SUBNORMAL_EXP, neg_one_pow, pow2};
+use crate::utils::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64,
+    DoubleDouble as Dd, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
 };
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, HYP2F1_RECUR_NEAR1};
 use crate::xsf::cephes::{lgam_sgn, lgam_stirling_corr, psi};
@@ -408,6 +408,111 @@ fn series_weighted(
 /// `series_weighted` without weights
 fn series_w(p: Dd, r: Dd, c: Dd, w: Dd, budget: &mut f64) -> Option<Scaled> {
     series_weighted(p, r, c, w, budget, None, f64::INFINITY)
+}
+
+/// The local series of `2F1(-n, n + 1; 1; w)`, given the complementary argument `t = 1 - w`.
+/// Returns the value and its relative error bound.
+pub(crate) fn legendre_series(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
+    let b = Dd::new(n) + 1.0;
+    // At n < 2 the ratios after k = 2 are bounded by w. Require w^2 <= 1/2 to halve the
+    // tail every two terms and budget two terms per mantissa bit plus the first two terms.
+    if w.hi * w.hi <= 0.5 {
+        let mut budget = 2.0 * f64::from(f64::MANTISSA_DIGITS + 1);
+        let y = series_w(Dd::new(-n), b, Dd::ONE, w, &mut budget)?;
+        return (y.err <= HYP2F1_RECUR_TOL).then(|| (ldexp_f64(y.m, y.e), y.err));
+    }
+    // Pfaff's transformation makes the two upper parameters equal in recip_log.
+    let lnt = ln_dd(t);
+    // Keep the true log for tiny t. Round up the series argument to reduce underflow risk.
+    // The change is about one squared unit roundoff in the first unweighted term ratio.
+    let min_t = MACHEP * MACHEP / (b.hi * b.hi).max(1.0);
+    let t = if t.hi < min_t { Dd::new(min_t) } else { t };
+    let y = recip_log(b, b, Dd::ONE, t, -lnt)?.mul_exp(-b * lnt);
+    (y.err <= HYP2F1_RECUR_TOL).then(|| y.to_f64())
+}
+
+/// Value and absolute error bound of a Legendre recurrence seed with `0 < n < 2`.
+pub(crate) fn legendre_seed(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
+    let z = w.hi;
+    if z * z > 0.5 {
+        return legendre_series(n, w, t).map(|(p, err)| (p, err * p.abs()));
+    }
+    // The small degree and geometric tail keep the terms in range up to the tolerance.
+    // Compensate the sum so its bound does not charge a unit roundoff of it per term.
+    let tail_factor = z / (1.0 - z);
+    let tol = (MACHEP / 2.0) / tail_factor;
+    let (mut sum, mut lo, mut moment, mut mass) = (1.0, 0.0, 0.0, 0.0);
+    let (mut term, mut k) = (1.0_f64, 0.0_f64);
+    loop {
+        let next = k + 1.0;
+        term *= (k - n) * (next + n) / (next * next) * z;
+        let (hi, error) = two_sum(sum, term);
+        (sum, lo) = (hi, lo + error);
+        k = next;
+        let weighted = k * term;
+        moment += weighted;
+        mass += weighted.abs();
+        if k >= 2.0 && term.abs() <= tol {
+            break;
+        }
+    }
+    // Six roundings per term ratio and update, plus one unit for higher orders. The low
+    // word of w corrects the argument to first order, with the compensated sum rounded once.
+    let p = sum + (lo + moment * (w.lo / z));
+    Some((p, MACHEP * (7.0 * mass + p.abs()) + term.abs() * tail_factor))
+}
+
+/// Double-double seeds for `0 < n < 1`. Sum the ordinary series or match its logarithmic
+/// continuation at `t = 1/2` to avoid slowly converging series near the left endpoint.
+#[cold]
+#[inline(never)]
+pub(crate) fn legendre_seeds_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
+    let nn = Dd::new(n) * (Dd::new(n) + 1.0);
+    // The series denominators are exact doubles. One residual correction recovers the low word
+    // without the additional correction of division by a double-double denominator.
+    let div = |v: Dd, d: f64| {
+        let q = v.hi / d;
+        Dd::new(q) + ((-q).mul_add(d, v.hi) + v.lo) / d
+    };
+    // F(z) and its second solution Q(z) = F(z) ln(z) + S(z). Differentiating the Frobenius
+    // term ratio z ((k - 1 + e)(k + e) - n(n + 1)) / (k + e)^2 at e = 0 gives the recurrence
+    // for the terms of S, without a division by k - 1 - n near integer degrees.
+    let series = |z: Dd, log: bool| {
+        let (mut f, mut df, mut s, mut ds) = (Dd::ONE, Dd::ZERO, Dd::ZERO, Dd::ZERO);
+        let (mut term, mut weight, mut k) = (Dd::ONE, Dd::ZERO, 1.0);
+        loop {
+            let ratio = div(z * (Dd::new((k - 1.0) * k) - nn), k * k);
+            if log {
+                weight = weight * ratio + div(term * z * (nn.mul_pwr2(2.0) + k), k * k * k);
+                s = s + weight;
+                ds = ds + weight * Dd::new(k);
+            }
+            term = term * ratio;
+            f = f + term;
+            df = df + term * Dd::new(k);
+            // From k >= 3, the unweighted ratio is bounded by z, and the derivative of
+            // the ratio decreases. The extra k accounts for the terms of z F'(z).
+            if k >= 3.0 && k * term.hi.abs().max(weight.hi.abs()) <= EPSILON_SQ {
+                return (f, df, s, ds);
+            }
+            k += 1.0;
+        }
+    };
+    let (p, slope) = if w.hi * w.hi <= 0.5 {
+        let (f, df, _, _) = series(w, false);
+        (f, t * df)
+    } else {
+        let (f0, df0, s0, _) = series(Dd::new(0.5), true);
+        let (f, df, s, ds) = series(t, true);
+        // W(F, Q) = 1/(t(1-t)). At 1/2, F(1-t) = F(t) and their derivatives have opposite
+        // signs. Thus F(1-t) = F(t) + F'(1/2) (Q(1/2) F(t) - F(1/2) Q(t)) / 2.
+        let c = s0 + f0 * (-LOG2 - ln_dd(t));
+        let p = f + df0 * (c * f - f0 * s);
+        let derivative = df + df0 * (c * df - f0 * (f + ds));
+        (p, -w * derivative)
+    };
+    // DLMF 14.10.4 gives P_(n+1) = x P_n - (1 - x^2) P_n' / (n + 1).
+    (p, x * p + slope.mul_pwr2(2.0) / (Dd::new(n) + 1.0))
 }
 
 /// `y_0` from `y_n` and `y_(n+1)` by the recurrence `A_k y_(k-1) + B_k y_k + C_k y_(k+1) = 0`,

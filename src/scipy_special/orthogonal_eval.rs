@@ -8,7 +8,9 @@ use core::f64::consts::{LN_2, SQRT_2};
 use core::ops::Range;
 use num_traits::Zero;
 
-use crate::ext::{abs_gamma_ratio_dd, hyp2f1_poly_dd};
+use crate::ext::{
+    abs_gamma_ratio_dd, hyp2f1_poly_dd, legendre_seed, legendre_seeds_dd, legendre_series,
+};
 use crate::utils::{LN_PI, SQRT_EPSILON, SQRT_PI, is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::cephes::dd_real::{
@@ -550,8 +552,77 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
             .zip(self.as_f64())
             .map(|(n, x)| Self::ZERO + x.eval_legendre(n));
         p.filter(sealed::OrthoPolyArg::is_finite)
+            .or_else(|| legendre_fractional(n, Dd::new(self.as_f64()?)).map(Self::from))
             .unwrap_or_else(|| self.hyp2f1_sh(n, n + 1.0, 1.0, 1.0, true))
     }
+}
+
+/// Legendre function of fractional degree on the open real segment.
+fn legendre_fractional(n: f64, x: Dd) -> Option<f64> {
+    // Unlike in xsf, reflect the degree before selecting the series or recurrence.
+    let n = if n < -1.0 { -1.0 - n } else { n }; // P_n = P_(-n-1)
+    if !(n <= MAX_RECURRENCE_DEGREE && n.fract() != 0.0 && x.abs() < Dd::ONE) {
+        return None;
+    }
+    // Unlike in xsf, restrict the direct series to low degrees or to a small endpoint argument.
+    let (w, t) = ((Dd::ONE - x).mul_pwr2(0.5), (Dd::ONE + x).mul_pwr2(0.5));
+    // |(k - n)(k + n + 1)| / (k + 1)^2 <= max(1, n(n + 1)) for every k >= 0.
+    // A ratio of at most 1/4 bounds the absolute tail by 1/3 of the last retained term.
+    let scale = (n * (n + 1.0)).max(1.0);
+    // Round the ratio bound upward for the low word of w and the three rounded operations.
+    let rho = (w.hi * scale) * (1.0 + 3.0 * f64::EPSILON);
+    if rho <= 0.25 {
+        // Stop once the geometric tail is within half a unit roundoff of the sum.
+        let (mut sum, mut term, mut k) = (Dd::ONE, Dd::ONE, 0.0);
+        let nn = Dd::new(n) * (Dd::new(n) + 1.0);
+        loop {
+            term = term * w * (Dd::new(k * (k + 1.0)) - nn) / ((k + 1.0) * (k + 1.0));
+            sum = sum + term;
+            if term.hi.abs() * rho <= sum.hi.abs() * (1.0 - rho) * (f64::EPSILON / 4.0) {
+                return Some(sum.hi);
+            }
+            k += 1.0;
+        }
+    }
+    // At the left endpoint, the logarithmic series uses unweighted ratios bounded by
+    // (n + 1)^2 * t <= 3/8 for n >= 2 under this cutoff.
+    if n < 2.0 || t.hi * scale <= 0.25 {
+        return legendre_series(n, w, t).map(|(p, _)| p);
+    }
+    let m = n.floor();
+    let a = n - m;
+    // Unlike in xsf, recur up from two low-degree seeds away from the endpoints.
+    let ((p0, e0), (p1, e1)) = (legendre_seed(a, w, t)?, legendre_seed(a + 1.0, w, t)?);
+    // DLMF 14.10.3. Subtract integer offsets from n to keep its fractional part exact.
+    let degrees = || (0..m as u32 - 1).rev().map(|j| n - f64::from(j));
+    let (mut prev, mut p, mut sum_abs) = (p0, p1, p0.abs() + p1.abs());
+    for v in degrees() {
+        (prev, p) = (p, ((2.0 * v - 1.0) * x.hi).mul_add(p, -(v - 1.0) * prev) / v);
+        sum_abs += p.abs();
+    }
+    // Let s = sqrt(1 - x*x) and q = (prev - x*p)/s. The step scales q by r = (v - 1)/v
+    // and rotates (p, r*q) to (x*p - s*r*q, s*p + x*r*q). The norm contracts, and a local
+    // error in p costs at most its magnitude divided by s. Summing the errors of the two
+    // products, FMA and division counts each iterate at most five times at unit roundoff.
+    // Allow six for higher orders, and 2*|x.lo| for rounding x since (2v - 1)/v < 2.
+    // Each seed error also costs at most its absolute error divided by s, with 1 - x^2 = 4*w*t.
+    // Unlike in xsf, replay with double-double seeds and steps if the combined estimate
+    // exceeds the relative error target of hyp2f1.
+    let roundoff = (3.0 * f64::EPSILON + 2.0 * x.lo.abs()) * sum_abs;
+    let seed_error = e0 + e1;
+    if roundoff + seed_error > HYP2F1_ETHRESH * p.abs() * (2.0 * (w.hi * t.hi).sqrt()) {
+        p = degrees()
+            .fold(legendre_seeds_dd(a, x, w, t), |(prev, p), v| {
+                // Use the same r as in the error bound, with its low word from the residual.
+                let r = (v - 1.0) / v;
+                let r = Dd::new(r) + (-r).mul_add(v, v - 1.0) / v;
+                let xp = x * p;
+                (p, xp + r * (xp - prev))
+            })
+            .1
+            .hi;
+    }
+    Some(p)
 }
 
 #[cold]
