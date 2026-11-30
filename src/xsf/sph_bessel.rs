@@ -140,7 +140,8 @@ fn sph_bessel_jac_tiny<T: Num, const REAL_J: bool>(n: i64, z: T) -> Option<T> {
         if REAL_J {
             // Unlike in xsf, skip the product if its rounded factors force it to zero.
             // Each factor is at most 2^-e since |z| <= 2^(1-e) and every divisor is at least 3.
-            // The rounded product stays <= the least subnormal, and n/(2n+1) <= 1/2 rounds it to 0.
+            // At this cutoff the rounded product is at most the least subnormal, and n/(2n+1) <= 1/2
+            // rounds it to zero.
             let biased = (abs_z.to_bits() >> (f64::MANTISSA_DIGITS - 1)) as u16;
             let e = i64::from(f64::MAX_EXP - 1) - i64::from(biased);
             if (n - 1).saturating_mul(e) >= i64::from(1 - MIN_SUBNORMAL_EXP) {
