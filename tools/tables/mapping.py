@@ -1000,6 +1000,7 @@ def _complex_out(
         | Callable[[flint.arb, flint.acb], flint.acb | None]
         | Callable[[flint.acb, flint.arb, flint.arb], flint.acb]
         | Callable[[flint.arb, flint.arb, flint.acb], flint.acb]
+        | Callable[[flint.arb, flint.arb, flint.arb, flint.acb], flint.acb]
     ),
     rules: tuple[Rule, ...] = (),
     overrides: tuple[Override, ...] = (),
@@ -4167,18 +4168,18 @@ HYPU_OVERRIDES: Final = (
 )
 
 
-def _wright_wrong(why: str, *points: tuple[float, float, float]) -> Override:
+def _xsf_wrong_at(why: str, *points: tuple[float, ...]) -> Override:
     """At these inputs (found from the tables), xsf is wrong."""
     return Override(lambda a: a in points, why)
 
 
 WRIGHT_OVERRIDES: Final = (
     WRIGHT_NAN,
-    _wright_wrong(
+    _xsf_wrong_at(
         "xsf's quadrature of the integral representation has a relative error of 5e-8",
         (0.5, 100.0, 1000.0),
     ),
-    _wright_wrong(
+    _xsf_wrong_at(
         "xsf's asymptotic expansion has a relative error of 8e-8 (its source says up to 1e-7)",
         (0.5, 10.0, 709.7827128933841),
     ),
@@ -4186,20 +4187,20 @@ WRIGHT_OVERRIDES: Final = (
 
 LOG_WRIGHT_OVERRIDES: Final = (
     WRIGHT_NAN,
-    _wright_wrong(
+    _xsf_wrong_at(
         "xsf returns NaN, where its quadrature of the integral representation fails",
         (0.001, 100.0, 1e5),
     ),
-    _wright_wrong(
+    _xsf_wrong_at(
         "xsf's quadrature of the integral representation has a relative error of 4e-4",
         (0.001, 50.0, 1e5),
     ),
-    _wright_wrong(
+    _xsf_wrong_at(
         "xsf takes the ln of a series that rounds to about 1 + 1e-10, without ln_1p",
         (10.0, 1.0, 1e-3),
         (10.0, 2.0, 1e-3),
     ),
-    _wright_wrong(
+    _xsf_wrong_at(
         "xsf's Taylor series around the maximum term is off by up to 1e-4 for a = 5, b = 100, "
         "x >= 1e12",
         (5.0, 100.0, 1e12),
@@ -4681,6 +4682,99 @@ HYP2F1_FLOORS: Final = (
         "and so rounds differently (5.8e-15 at (1.8, 1, -1.8, 0.95), where xsf has 7.8e-16)",
     ),
 )
+
+
+def _hyp2f1_prefactor(args: tuple[float, ...]) -> bool:
+    """Whether a row of the complex table reaches the Lopez-Temme or the z / (z - 1)
+    transformation, whose prefactor is a complex power (this does not exclude the earlier beta
+    contour of xsf-rust)."""
+    a, b, c, x, y = args
+    r = math.hypot(x, y)
+    if not (r < 1.1 and all(map(math.isfinite, (a, b, c)))):
+        return False
+    if not (x < 0 or (r >= 0.9 and math.hypot(1 - x, y) >= 0.9)):
+        return False
+    if any(map(_nonpos_int, (a, b, c, c - a, c - b))):
+        return False
+    return not (math.hypot(x + 1, y) < 1e-15 and abs(1 + a - b - c) < 1e-15)
+
+
+HYP2F1_PREFACTOR_FLOOR: Final = Floor(
+    _hyp2f1_prefactor,
+    5e-16,
+    "the Lopez-Temme and Pfaff prefactors round differently on the platform's libm (1.78e-15"
+    " at (-15.98, 4.00, -1.96, -0.737, 0.526) on macOS and Windows, 1.40e-15 at (1.03, 8.00,"
+    " -15.96, 0.114, -0.948) on macOS)",
+)
+
+
+def _hyp2f1_complex_poly(
+    args: tuple[float, ...], degree: int
+) -> tuple[Fraction, Fraction]:
+    """Evaluate polynomials of degree <= 10 exactly to preserve zeros."""
+    a, b, c, x, y = map(Fraction, args)
+    coefficients = [Fraction(1)]
+    for k in range(degree):
+        coefficients.append(coefficients[-1] * (a + k) * (b + k) / ((c + k) * (k + 1)))
+    re, im = coefficients.pop(), Fraction(0)
+    for coefficient in reversed(coefficients):
+        re, im = coefficient + x * re - y * im, y * re + x * im
+    return re, im
+
+
+def _hyp2f1_complex_ref(
+    a: mp.mpf, b: mp.mpf, c: mp.mpf, x: mp.mpf, y: mp.mpf
+) -> mp.mpc:
+    """`specs.c_hyp2f1` with exact rationals for polynomials of degree <= 10.
+
+    Sum longer polynomials term by term. For c = a or c = b, use (1 - z)^(-b)
+    or (1 - z)^(-a), respectively (DLMF 15.4.6).
+    """
+    args = tuple(map(float, (a, b, c, x, y)))
+    z = mp.mpc(x, y)
+    degree = _hyp2f1_degree(*args[:3])
+    if degree is not None:
+        if degree <= 10:
+            re, im = _hyp2f1_complex_poly(args, degree)
+            return mp.mpc(
+                mp.mpf(re.numerator) / re.denominator,
+                mp.mpf(im.numerator) / im.denominator,
+            )
+        term = total = mp.mpc(1)
+        for k in range(degree):
+            term *= z * (a + k) * (b + k) / ((c + k) * (k + 1))
+            total += term
+        return total
+    if a == c or b == c:
+        return (1 - z) ** -(b if a == c else a)
+    return specs.c_hyp2f1(a, b, c, x, y)
+
+
+def _hyp2f1_complex_arb(
+    a: flint.arb, b: flint.arb, c: flint.arb, z: flint.acb
+) -> flint.acb:
+    """Arb's 2F1 with exact rationals for polynomials of degree <= 10.
+
+    Sum longer polynomials term by term. For c = a or c = b, use (1 - z)^(-b)
+    or (1 - z)^(-a), respectively (DLMF 15.4.6).
+    """
+    args = tuple(map(float, (a, b, c, z.real, z.imag)))
+    degree = _hyp2f1_degree(*args[:3])
+    if degree is not None:
+        if degree <= 10:
+            re, im = _hyp2f1_complex_poly(args, degree)
+            return flint.acb(
+                flint.arb(flint.fmpq(re.numerator, re.denominator)),
+                flint.arb(flint.fmpq(im.numerator, im.denominator)),
+            )
+        term = total = flint.acb(1)
+        for k in range(degree):
+            term = term * z * (a + k) * (b + k) / ((c + k) * (k + 1))
+            total += term
+        return total
+    if a == c or b == c:
+        return (1 - z) ** -(b if a == c else a)
+    return z.hypgeom_2f1(a, b, c)
 
 
 def _hyp1f1_terminates_at_pole(a: float, b: float) -> bool:
@@ -6136,6 +6230,104 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
                 HYP2F1_RULES,
                 HYP2F1_OVERRIDES,
                 HYP2F1_FLOORS,
+            ),
+        )
+    ),
+    ("hyp2f1", "d_d_d_cd-cd"): Entry(
+        (
+            _complex_out(
+                "hyp2f1",
+                _hyp2f1_complex_ref,
+                _hyp2f1_complex_arb,
+                rules=(
+                    Rule(
+                        lambda a: (
+                            _nonpos_int(a[2])
+                            and _hyp2f1_degree(*a[:3]) is None
+                            and (a[3] != 0 or a[4] != 0)
+                        ),
+                        complex(math.inf, 0),
+                        "+inf + 0i at a pole of c before termination when z != 0",
+                    ),
+                    Rule(
+                        lambda a: a[2:] == (0, 0, 0) and a[0] != 0 and a[1] != 0,
+                        complex(math.nan, 0),
+                        "NaN + 0i at c = z = 0 with nonzero upper parameters",
+                    ),
+                ),
+                overrides=(
+                    Override(
+                        lambda a: (
+                            a[0] == a[1] == a[2] in (1, 10)
+                            and {abs(a[3]), abs(a[4])} <= {1, 10}
+                        ),
+                        "xsf has NaN for coincident parameters (#1901, #2139, #2142, fixed by "
+                        "#2194)",
+                    ),
+                    _xsf_wrong_at(
+                        "xsf loses accuracy in the Lopez-Temme series (#2196)",
+                        (
+                            16.087593263474208,
+                            -15.964218273004214,
+                            4.0,
+                            0.6448275862068968,
+                            0.8724137931034486,
+                        ),
+                        (16.25, -15.75, 1.5, 0.18965517241379315, 1.024137931034483),
+                        (
+                            2.02764642551431,
+                            -15.964218273004214,
+                            4.0,
+                            0.4931034482758623,
+                            -0.7965517241379311,
+                        ),
+                        (
+                            4.080187217753502,
+                            -15.5,
+                            -7.5,
+                            0.5689655172413794,
+                            -0.8724137931034484,
+                        ),
+                        (
+                            -1.9214641416286231,
+                            -15.964218273004214,
+                            -7.93846038215665,
+                            0.6448275862068968,
+                            -0.8724137931034484,
+                        ),
+                        (
+                            2.5,
+                            -15.5,
+                            1.0561196186065624,
+                            0.6448275862068968,
+                            0.8724137931034486,
+                        ),
+                        (16.25, -1.75, -1.5, 0.4931034482758623, 0.9482758620689657),
+                    ),
+                    _xsf_wrong_at(
+                        "xsf stops the Lopez-Temme series at its first odd term (#1869, #2105)",
+                        (16.25, 2.25, 4.5, 0.11379310344827598, -1.024137931034483),
+                        (2.25, 8.25, 16.5, 0.11379310344827598, 0.9482758620689657),
+                        (-15.75, -0.75, -1.5, 0.4931034482758623, 0.7965517241379312),
+                    ),
+                    _xsf_wrong_at(
+                        "xsf loses accuracy in the 1 - z series at the integer excess "
+                        "c - a - b = -4 (#1495)",
+                        (4.25, 16.25, 16.5, 0.5263157894736841, 0.7368421052631575),
+                    ),
+                    _xsf_wrong_at(
+                        "xsf loses accuracy in the Euler-transformed series (#2470)",
+                        (
+                            -0.9220024191881196,
+                            -0.9629749245209605,
+                            -159.6351140160986,
+                            0.3157894736842106,
+                            -0.5263157894736843,
+                        ),
+                    ),
+                ),
+                floors=(HYP2F1_PREFACTOR_FLOOR,),
+                reals=3,
             ),
         )
     ),
