@@ -1656,8 +1656,8 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         let rounding = pole_rounding(c - a).max(pole_rounding(c - b));
         let series = hypergeometric_series(c - a, c - b, c, z, rounding);
         let value = prefactor * series.value;
-        // Unlike in xsf, retry a lossy or nonfinite Euler result.
-        if series.is_lossy() || !value.is_finite() {
+        // Unlike in xsf, retry a nonfinite Euler result, or one past the continuation threshold.
+        if series.is_continued() || !value.is_finite() {
             return hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
         }
         return value;
@@ -1712,12 +1712,10 @@ fn hyp2f1_lopez_temme(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     } else {
         value
     };
-    // Unlike in xsf, retry a lossy or nonfinite Lopez-Temme result.
-    // Use the continuation threshold for finite results to avoid retrying small roundoff.
+    // Unlike in xsf, retry a nonfinite Lopez-Temme result, or one past the continuation threshold.
     if selected.is_continued() || !value.is_finite() {
         let value = hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
-        // Unlike in xsf, try bounded Pfaff if the connection leaves a nonfinite result.
-        // Only if the initial sum had not already triggered this check.
+        // Unlike in xsf, try bounded Pfaff once if the connection leaves a nonfinite result.
         if !tried_bounded_pfaff && !value.is_finite() && can_try_pfaff() {
             return hyp2f1_pfaff_small_negative(a, b, c, z).unwrap_or(value);
         }
@@ -2151,8 +2149,7 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     }
     // Unlike in xsf, also try the paired 1 - z series if the 1 - z series still cancel.
     let value = hyp2f1_near_balance_retry(a, b, c, w, result, estimate.cancellation.max(poles));
-    // Unlike in xsf, retry a lossy or nonfinite 1 - z result.
-    // Use the continuation threshold for finite results.
+    // Unlike in xsf, retry a nonfinite 1 - z result, or one past the continuation threshold.
     if estimate.is_continued() || !value.is_finite() {
         return hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
     }
