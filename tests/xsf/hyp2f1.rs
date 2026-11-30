@@ -21,6 +21,8 @@ fn test_hyp2f1_terminating_euler_above_one() {
             np_assert_allclose!([xsf::hyp2f1(a, b, c, x)], [expected], rtol = 2e-15);
         }
     }
+    // Arb exceeds f64::MAX.
+    assert_eq!(xsf::hyp2f1(1e308, 1002.5, 1000.5, 1.01), f64::INFINITY);
 }
 
 #[test]
