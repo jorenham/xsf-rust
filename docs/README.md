@@ -22,7 +22,7 @@ Usage: `just fuzz-diff [--base REV] [--head REV] [--only NAME ...] [--cases N]` 
 [`fuzz_diff.py`](../tools/accuracy/fuzz_diff.py) and [`domain_diff.py`](../tools/accuracy/domain_diff.py).
 
 `just bench [NAME ...] [--section TITLE] [--points N]` prints to stdout when given names or
-`--section`, and rewrites [`performance.md`](performance.md) when run without arguments. Quote
+`--section`, and otherwise rewrites [`performance.md`](performance.md). Quote
 titles that contain spaces, as in `just bench --section "Airy functions"`.
 
 | `domain-diff` exit | meaning (checked in this order)                                                     |
