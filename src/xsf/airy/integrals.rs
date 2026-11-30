@@ -298,6 +298,7 @@ const INTEGRAL_LO: [[f64; 4]; SEEDS.len()] = [
 ];
 
 /// Anchors of the oscillating Bi integral, chosen within each cell to reduce cancellation.
+/// A zero of the integral where the cell has one, else the endpoint where it is smaller.
 const BI_NEG_ANCHORS: [f64; SEEDS.len()] = [
     2.43588696957725,
     2.5,
@@ -365,7 +366,7 @@ static COEFFS: [[[f64; DEGREE + 1]; 4]; SEEDS.len()] = {
 
 /// The four integrals on 2 < x <= 20 from local Taylor series.
 pub(super) fn airy_integrals_taylor(x: f64) -> [f64; 4] {
-    let cell = (x / CELL_WIDTH) as usize - (FIRST_ANCHOR / CELL_WIDTH) as usize;
+    let cell = ((x - FIRST_ANCHOR) / CELL_WIDTH) as usize;
     let i = cell.min(COEFFS.len() - 1);
     // Sterbenz's lemma makes h exact. Since h >= 0, the growing Bi terms all have the same sign.
     let h = x - anchor(i);

@@ -109,6 +109,9 @@ def main() -> None:
     print(
         "\n/// Anchors of the oscillating Bi integral, chosen within each cell to reduce cancellation."
     )
+    print(
+        "/// A zero of the integral where the cell has one, else the endpoint where it is smaller."
+    )
     print("const BI_NEG_ANCHORS: [f64; SEEDS.len()] = [")
     for a in bi_anchors:
         print(f"    {f64(a)},")
