@@ -7,8 +7,11 @@
 // real and imaginary parts of a complex result.
 // The function names are those of the xsf-rust functions in specs.py, and must match
 // src/main.rs.
+// With `harness time < INPUT`, it reads all lines, resolves the functions, and prints only the
+// seconds that the calls took.
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstdio>
@@ -17,6 +20,7 @@
 #include <limits>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "xsf/agm.h"
@@ -321,50 +325,61 @@ static cd airyc(double x, double y, int index, bool scaled) {
     return o[index];
 }
 
-static bool eval(const std::string &f, const std::vector<double> &a, double &r, cd &rc, bool &cplx) {
+struct Call {
+    cd (*eval)(const std::vector<double> &);
+    bool cplx;
+};
+
+static Call resolve(const std::string &f, std::size_t arity) {
 #define F1(name, expr)                                                                             \
-    if (f == name && a.size() == 1) {                                                              \
-        const double x = a[0];                                                                     \
-        r = (expr);                                                                                \
-        return true;                                                                               \
+    if (f == name && arity == 1) {                                                                 \
+        return {[](const std::vector<double> &a) {                                                 \
+            const double x = a[0];                                                                 \
+            return cd(expr);                                                                       \
+        }, false};                                                                                 \
     }
 #define F2(name, expr)                                                                             \
-    if (f == name && a.size() == 2) {                                                              \
-        const double x = a[0], y = a[1];                                                           \
-        r = (expr);                                                                                \
-        return true;                                                                               \
+    if (f == name && arity == 2) {                                                                 \
+        return {[](const std::vector<double> &a) {                                                 \
+            const double x = a[0], y = a[1];                                                       \
+            return cd(expr);                                                                       \
+        }, false};                                                                                 \
     }
 #define F3(name, expr)                                                                             \
-    if (f == name && a.size() == 3) {                                                              \
-        const double x = a[0], y = a[1], z = a[2];                                                 \
-        r = (expr);                                                                                \
-        return true;                                                                               \
+    if (f == name && arity == 3) {                                                                 \
+        return {[](const std::vector<double> &a) {                                                 \
+            const double x = a[0], y = a[1], z = a[2];                                             \
+            return cd(expr);                                                                       \
+        }, false};                                                                                 \
     }
 // functions of an array: the K scalar arguments, followed by the elements `xs` of the array
 #define A(name, K, expr)                                                                           \
-    if (f == name && a.size() >= K) {                                                              \
-        const vec<const double> xs(a.data() + K, static_cast<int>(a.size()) - K);                  \
-        r = (expr);                                                                                \
-        return true;                                                                               \
+    if (f == name && arity >= K) {                                                                 \
+        return {[](const std::vector<double> &a) {                                                 \
+            const vec<const double> xs(a.data() + K, static_cast<int>(a.size()) - K);              \
+            return cd(expr);                                                                       \
+        }, false};                                                                                 \
     }
 #define F4(name, expr)                                                                             \
-    if (f == name && a.size() == 4) {                                                              \
-        const double x = a[0], y = a[1], z = a[2], w = a[3];                                       \
-        r = (expr);                                                                                \
-        return true;                                                                               \
+    if (f == name && arity == 4) {                                                                 \
+        return {[](const std::vector<double> &a) {                                                 \
+            const double x = a[0], y = a[1], z = a[2], w = a[3];                                   \
+            return cd(expr);                                                                       \
+        }, false};                                                                                 \
     }
 #define F5(name, expr)                                                                             \
-    if (f == name && a.size() == 5) {                                                              \
-        const double x = a[0], y = a[1], z = a[2], w = a[3], v = a[4];                             \
-        r = (expr);                                                                                \
-        return true;                                                                               \
+    if (f == name && arity == 5) {                                                                 \
+        return {[](const std::vector<double> &a) {                                                 \
+            const double x = a[0], y = a[1], z = a[2], w = a[3], v = a[4];                         \
+            return cd(expr);                                                                       \
+        }, false};                                                                                 \
     }
 // complex results; the complex arguments are passed as (real, imaginary) pairs
 #define C(name, n, expr)                                                                           \
-    if (f == name && a.size() == n) {                                                              \
-        rc = (expr);                                                                               \
-        cplx = true;                                                                               \
-        return true;                                                                               \
+    if (f == name && arity == n) {                                                                 \
+        return {[](const std::vector<double> &a) {                                                 \
+            return cd(expr);                                                                       \
+        }, true};                                                                                  \
     }
 #define OUT2(I, call) nth<I>([&](double &o0, double &o1, double &, double &) { call; })
 #define OUT4(I, call) nth<I>([&](double &o0, double &o1, double &o2, double &o3) { call; })
@@ -375,8 +390,8 @@ static bool eval(const std::string &f, const std::vector<double> &a, double &r, 
     F4(#name "_nocv.1", OUT2(1, xsf::name##_nocv(x, y, z, w, o0, o1)))                             \
     F5(#name ".0", OUT2(0, xsf::name(x, y, z, w, v, o0, o1)))                                      \
     F5(#name ".1", OUT2(1, xsf::name(x, y, z, w, v, o0, o1)))
-    const auto l = [](double x) { return static_cast<long>(x); };
-    const auto i = [](double x) { return static_cast<int>(x); };
+    static constexpr auto l = [](double x) { return static_cast<long>(x); };
+    static constexpr auto i = [](double x) { return static_cast<int>(x); };
     // gamma and related
     F1("gamma", xsf::gamma(x))
     F1("gammaln", xsf::gammaln(x))
@@ -462,9 +477,10 @@ static bool eval(const std::string &f, const std::vector<double> &a, double &r, 
     F1("ndtri_exp", xsf::ndtri_exp(x))
     F2("owens_t", xsf::owens_t(x, y))
     F3("bivariate_normal_cdf", xsf::bivariate_normal_cdf(x, y, z))
-    if (f == "trivariate_normal_cdf" && a.size() == 6) {
-        r = xsf::trivariate_normal_cdf(a[0], a[1], a[2], a[3], a[4], a[5], 1e-14);
-        return true;
+    if (f == "trivariate_normal_cdf" && arity == 6) {
+        return {[](const std::vector<double> &a) {
+            return cd(xsf::trivariate_normal_cdf(a[0], a[1], a[2], a[3], a[4], a[5], 1e-14));
+        }, false};
     }
     F3("nrdtrimn", xsf::nrdtrimn(x, y, z))
     F3("nrdtrisd", xsf::nrdtrisd(x, y, z))
@@ -521,8 +537,8 @@ static bool eval(const std::string &f, const std::vector<double> &a, double &r, 
     F2("sph_bessel_i_prime", xsf::sph_bessel_i_jac(l(x), y))
     F2("sph_bessel_k_prime", xsf::sph_bessel_k_jac(l(x), y))
     // Riccati-Bessel functions
-    const auto rctj = [](double x, vec<double> rj, vec<double> dj) { xsf::rctj(x, rj, dj); };
-    const auto rcty = [](double x, vec<double> ry, vec<double> dy) { xsf::rcty(x, ry, dy); };
+    static constexpr auto rctj = [](double x, vec<double> rj, vec<double> dj) { xsf::rctj(x, rj, dj); };
+    static constexpr auto rcty = [](double x, vec<double> ry, vec<double> dy) { xsf::rcty(x, ry, dy); };
     F2("riccati_j.0", riccati<0>(rctj, i(x), y))
     F2("riccati_j.1", riccati<1>(rctj, i(x), y))
     F2("riccati_y.0", riccati<0>(rcty, i(x), y))
@@ -874,10 +890,10 @@ static bool eval(const std::string &f, const std::vector<double> &a, double &r, 
     C("pbdn_seq.1", 3, pbdn_seq<1>(i(a[0]), cd(a[1], a[2])))
     C("sph_harm_y_all", 4, all_nm<cd>([&](mat<cd> r) { xsf::sph_harm_y_all(a[2], a[3], r); }, i(a[0]), i(a[1])))
     // the coefficients follow z
-    if (f == "cevalpoly" && a.size() >= 3) {
-        rc = xsf::evalpoly(a.data() + 2, static_cast<int>(a.size()) - 3, cd(a[0], a[1]));
-        cplx = true;
-        return true;
+    if (f == "cevalpoly" && arity >= 3) {
+        return {[](const std::vector<double> &a) {
+            return xsf::evalpoly(a.data() + 2, static_cast<int>(a.size()) - 3, cd(a[0], a[1]));
+        }, true};
     }
     // for the reference tables (tools/tables/mapping.py); the parts are above
     C("kelvin.0", 1, kelvin(a[0], 0))
@@ -888,14 +904,17 @@ static bool eval(const std::string &f, const std::vector<double> &a, double &r, 
 #undef F2
 #undef F3
 #undef F4
+#undef F5
 #undef A
 #undef C
 #undef OUT2
 #undef OUT4
-    return false;
+    return {};
 }
 
-int main() {
+int main(int argc, char **argv) {
+    const bool time = argc > 1 && std::string(argv[1]) == "time";
+    std::vector<std::pair<Call, std::vector<double>>> calls;
     std::string line, f;
     std::vector<double> a;
     while (std::getline(std::cin, line)) {
@@ -906,18 +925,31 @@ int main() {
         while (ss >> tok) {
             a.push_back(std::strtod(tok.c_str(), nullptr));
         }
-        double r;
-        cd rc;
-        bool cplx = false;
-        if (!eval(f, a, r, rc, cplx)) {
+        const auto call = resolve(f, a.size());
+        if (!call.eval) {
             std::fprintf(stderr, "unknown function: %s\n", line.c_str());
             return 1;
         }
-        if (cplx) {
-            std::printf("%.17g %.17g\n", rc.real(), rc.imag());
+        if (time) {
+            calls.emplace_back(call, std::move(a));
         } else {
-            std::printf("%.17g\n", r);
+            const auto r = call.eval(a);
+            if (call.cplx) {
+                std::printf("%.17g %.17g\n", r.real(), r.imag());
+            } else {
+                std::printf("%.17g\n", r.real());
+            }
         }
+    }
+    if (time) {
+        [[maybe_unused]] volatile double sink;
+        const auto start = std::chrono::steady_clock::now();
+        for (const auto &[call, args] : calls) {
+            const auto r = call.eval(args);
+            sink = r.real() + r.imag();
+        }
+        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+        std::printf("%.17g\n", elapsed.count());
     }
     return 0;
 }
