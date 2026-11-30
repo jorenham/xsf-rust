@@ -493,7 +493,8 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
                 || !uses_direct_beta && (a <= -0.5 || n + a <= -0.5) && {
                     let (top, lo) = two_sum(n, a);
                     let shift = if a < 0.0 && n >= 1.0 { 1.0 } else { 0.0 };
-                    let shape = 1.0 + top - (n - shift);
+                    let k = n - shift;
+                    let shape = 1.0 + top - k;
                     // Reflection via sinpi_sub uses the unshifted top.
                     let reflected = shape < 0.0 && top.fract() != 0.0;
                     let err = if reflected {
@@ -501,7 +502,13 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
                     } else {
                         shape - (a + (1.0 + shift))
                     };
-                    loses_digits(top, lo) || loses_digits(a, err)
+                    loses_digits(top, lo)
+                        || loses_digits(a, err)
+                        || !reflected && {
+                            // The beta sum reconstructs top + 2, with its first pole at top = -2.
+                            let (sum, rem) = two_sum(shape, 1.0 + k);
+                            loses_digits(top + 1.0, (sum - (top + 2.0)) + (rem - lo))
+                        }
                 };
             return Self::from(if retry {
                 jacobi_fractional_endpoint(n, a).unwrap_or(d)
