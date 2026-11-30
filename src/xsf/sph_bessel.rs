@@ -4,11 +4,11 @@
 //!
 //! Unlike in xsf, the order `n` is always 64-bit (C++ `long` is 32-bit on Windows).
 
-use core::f64::consts::{FRAC_PI_2, LOG2_E, PI};
+use core::f64::consts::{FRAC_PI_2, LN_2, LOG2_E, PI};
 
 use num_complex::Complex64;
 
-use crate::utils::{neg_if_odd, neg_one_pow};
+use crate::utils::{MIN_SUBNORMAL_EXP, neg_if_odd, neg_one_pow, next_down_nonneg};
 use crate::xsf::amos::MACH;
 use crate::xsf::bessel::{
     cyl_bessel_i_c64, cyl_bessel_j_c64, cyl_bessel_j_f64, cyl_bessel_k_c64, cyl_bessel_k_f64,
@@ -130,14 +130,31 @@ fn sph_bessel_tiny<T: Num>(n: i64, z: T) -> T {
     res
 }
 
+/// `floor(log2(x))` for positive normal `x`, or -1023 for positive subnormals and `+0.0`.
+#[inline]
+fn binary_exponent(x: f64) -> i32 {
+    ((x.to_bits() >> (f64::MANTISSA_DIGITS - 1)) as i32) - (f64::MAX_EXP - 1)
+}
+
 /// `j_n'(z)` and `i_n'(z)` for tiny `z`, or `None`
-fn sph_bessel_jac_tiny<T: Num>(n: i64, z: T) -> Option<T> {
+fn sph_bessel_jac_tiny<T: Num, const REAL_J: bool>(n: i64, z: T) -> Option<T> {
     // Leading term n z^(n - 1) / (2n + 1)!! of the derivative of https://dlmf.nist.gov/10.52.E1,
     // as DLMF 10.51.2 fails when j_n(z) underflows; the first correction term is below eps / 2 here.
     // |z| < 1 keeps the product from overflowing for huge n, as in sph_bessel_j.
     let (nf, abs_z) = (n as f64, z.abs());
-    (abs_z < 1.0 && abs_z * abs_z < (nf + 0.5) * f64::EPSILON)
-        .then(|| sph_bessel_tiny(n - 1, z) * (nf / (2.0 * nf + 1.0)))
+    (abs_z < 1.0 && abs_z * abs_z < (nf + 0.5) * f64::EPSILON).then(|| {
+        if REAL_J {
+            // Unlike in xsf, skip the product if its rounded factors force it to zero.
+            // Each factor is at most 2^-e since |z| <= 2^(1-e) and every divisor is at least 3.
+            // At this cutoff the rounded product is at most the least subnormal, and
+            // n/(2n+1) <= 1/2 rounds it to zero.
+            let e = -i64::from(binary_exponent(abs_z));
+            if (n - 1).saturating_mul(e) >= i64::from(1 - MIN_SUBNORMAL_EXP) {
+                return T::from(0.0);
+            }
+        }
+        sph_bessel_tiny(n - 1, z) * (nf / (2.0 * nf + 1.0))
+    })
 }
 
 /// The power series of `j_n(x)` (DLMF 10.53.1) if `x^2 < 2n + 3`, so that each term is at most
@@ -160,19 +177,36 @@ fn sph_bessel_j_series(n: i64, x: f64) -> Option<f64> {
 
 /// `f_n'(x) = f_{n-1}(x) - (n + 1) f_n(x) / x` (DLMF 10.51.2, 10.51.5) for `f = j` (`c = -1`)
 /// or `f = i` (`c = 1`).
-fn sph_bessel_ji_jac(f: fn(i64, f64) -> f64, c: f64, n: i64, x: f64) -> f64 {
+fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
+    let (f, c) = if J {
+        (sph_bessel_j_f64 as fn(i64, f64) -> f64, -1.0)
+    } else {
+        (sph_bessel_i_f64 as fn(i64, f64) -> f64, 1.0)
+    };
     let nf = n as f64;
+    let abs_x = x.abs();
 
     // Unlike in xsf, the sign is from f_n'(-x) = (-1)^(n+1) f_n'(x), so that it's also right if
     // the product underflows.
-    if let Some(res) = sph_bessel_jac_tiny(n, x.abs()) {
+    if let Some(res) = sph_bessel_jac_tiny::<_, J>(n, abs_x) {
         let sign = if x < 0.0 && n % 2 == 0 { -1.0 } else { 1.0 };
         return sign * res;
     }
 
+    // Unlike in xsf, share the upward recurrence when both orders of j_n use it.
+    let (f_m, f_n) = if J && n > 0 && abs_x > nf && abs_x.is_finite() {
+        let (j_m, j_n) = sph_bessel_j_recur(n, abs_x);
+        if x < 0.0 {
+            (neg_if_odd(n - 1, j_m), neg_if_odd(n, j_n))
+        } else {
+            (j_m, j_n)
+        }
+    } else {
+        (f(n.wrapping_sub(1), x), f(n, x))
+    };
+
     // Unlike in xsf, use (2n + 1) f_n' = n f_{n-1} + c (n + 1) f_{n+1} (DLMF 10.51.1, 10.51.4)
     // if f_n(x) underflows, since (n + 1) f_n(x) / x then loses precision.
-    let (f_m, f_n) = (f(n.wrapping_sub(1), x), f(n, x));
     if f_n.abs() < f64::MIN_POSITIVE {
         let f_p = f(n.saturating_add(1), x);
         return (nf * f_m + c * np1(n) * f_p) / (2.0 * nf + 1.0);
@@ -295,32 +329,42 @@ fn sph_bessel_overflow(n: i64, z: C64, s: f64, g_m1: C64, g_0: C64, x: f64) -> O
 /// `f_(k+1) = (2k + 1) f_k / x - f_(k-1)` of `j_n` and `y_n` (DLMF 10.51.1), which stops at the
 /// first infinite `f_k`.
 ///
+/// Unlike in xsf, also return the preceding value, or `f_0` for `n = 0`.
+///
 /// Unlike in xsf, `j_n` and `y_n` share this implementation (xsf duplicates it).
-fn sph_bessel_recur(n: i64, x: f64, mut s0: f64, mut s1: f64) -> f64 {
+#[inline]
+fn sph_bessel_recur(n: i64, x: f64, mut s0: f64, mut s1: f64) -> (f64, f64) {
     if n == 0 {
-        return s0;
+        return (s0, s0);
     }
 
     // If s1 overflows (tiny x, only for y_n), so does y_n(x); if s0 does too, the recurrence would
     // give inf - inf.
     if n == 1 || s1.is_infinite() {
-        return s1;
+        return (s0, s1);
     }
 
-    let mut sn = 0.0;
     let mut i: i64 = 0;
     while i < n - 1 {
-        sn = (2 * i + 3) as f64 * s1 / x - s0;
+        let sn = (2 * i + 3) as f64 * s1 / x - s0;
         s0 = s1;
         s1 = sn;
         if sn.is_infinite() {
             // Overflow occurred already: terminate recurrence.
-            return sn;
+            return (s0, s1);
         }
         i += 1;
     }
 
-    sn
+    (s0, s1)
+}
+
+/// `(j_{n-1}(x), j_n(x))` by upward recurrence (stable for `x > n`), or `(j_0(x), j_0(x))` for
+/// `n = 0`.
+#[inline]
+fn sph_bessel_j_recur(n: i64, x: f64) -> (f64, f64) {
+    let s0 = x.sin() / x;
+    sph_bessel_recur(n, x, s0, (s0 - x.cos()) / x)
 }
 
 fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
@@ -361,7 +405,20 @@ fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
     }
 
     if n > 0 && n as f64 >= x {
-        let jv = cyl_bessel_j_f64(half(n), x);
+        let v = half(n);
+        // Unlike in xsf, skip the cylindrical kernel if its Airy and series factors underflow.
+        // For x < 1 and v > 21, the Cephes fallback in jv also uses the ascending series
+        // (cephes/jv.rs). The left side bounds both decay exponents from below (Stirling for the
+        // series), and LN_2 puts the half-least-subnormal cutoff in natural-log units.
+        let jv = if x < 1.0 && v > 21.0 && {
+            // Step down one float in case division rounded up.
+            let e = binary_exponent(next_down_nonneg(2.0 * v / x));
+            v * (f64::from(e) * LN_2 - 1.0) > f64::from(1 - MIN_SUBNORMAL_EXP) * LN_2
+        } {
+            0.0
+        } else {
+            cyl_bessel_j_f64(v, x)
+        };
         // Unlike in xsf, use the power series if J_{n + 1/2}(x) underflows.
         if jv.abs() < f64::MIN_POSITIVE {
             if let Some(res) = sph_bessel_j_series(n, x) {
@@ -371,8 +428,7 @@ fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
         return (FRAC_PI_2 / x).sqrt() * jv;
     }
 
-    let s0 = x.sin() / x;
-    sph_bessel_recur(n, x, s0, (s0 - x.cos()) / x)
+    sph_bessel_j_recur(n, x).1
 }
 
 fn sph_bessel_j_c64(n: i64, z: C64) -> C64 {
@@ -423,7 +479,7 @@ fn sph_bessel_j_jac_f64(n: i64, z: f64) -> f64 {
         return -sph_bessel_j_f64(1, z);
     }
 
-    sph_bessel_ji_jac(sph_bessel_j_f64, -1.0, n, z)
+    sph_bessel_ji_jac::<true>(n, z)
 }
 
 fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
@@ -431,7 +487,7 @@ fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
         return -sph_bessel_j_c64(1, z);
     }
 
-    if let Some(res) = sph_bessel_jac_tiny(n, z) {
+    if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
         return res;
     }
 
@@ -462,7 +518,7 @@ fn sph_bessel_y_f64(n: i64, x: f64) -> f64 {
     }
 
     let s0 = -x.cos() / x;
-    sph_bessel_recur(n, x, s0, (s0 - x.sin()) / x)
+    sph_bessel_recur(n, x, s0, (s0 - x.sin()) / x).1
 }
 
 fn sph_bessel_y_c64(n: i64, z: C64) -> C64 {
@@ -622,7 +678,7 @@ fn sph_bessel_i_jac_f64(n: i64, z: f64) -> f64 {
         return sph_bessel_i_f64(1, z);
     }
 
-    sph_bessel_ji_jac(sph_bessel_i_f64, 1.0, n, z)
+    sph_bessel_ji_jac::<false>(n, z)
 }
 
 fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
@@ -630,7 +686,7 @@ fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
         return sph_bessel_i_c64(1, z);
     }
 
-    if let Some(res) = sph_bessel_jac_tiny(n, z) {
+    if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
         return res;
     }
 
