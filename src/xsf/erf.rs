@@ -116,14 +116,15 @@ pub(super) fn gaussian_tail(z: C64, k: f64) -> C64 {
 }
 
 #[cold]
+#[inline(never)]
 fn erfc_rescale_overflow(z: C64, k: f64, result: C64) -> Option<C64> {
     // The continued fraction takes the scaled argument, the phase and exponent the unscaled one.
     let t = z * (0.5 * k).sqrt();
     let (x, y) = (t.re.abs(), t.im);
     let partial = result.is_nan();
     let min_real = if partial { 8.0 } else { 32.0 };
-    // In this region the general Gaussian continued fraction has degree four through nine.
-    if !(x >= min_real && x < y.abs() && x + y.abs() <= 512.0) {
+    // In this region the general Gaussian continued fraction has degree three through nine.
+    if !(x >= min_real && x < y.abs() && t.is_finite()) {
         return None;
     }
     let (w, degree) = crate::xsf::faddeeva::w_continued_fraction(-y, x);
@@ -134,13 +135,17 @@ fn erfc_rescale_overflow(z: C64, k: f64, result: C64) -> Option<C64> {
     let exp = ((Dd::new(y0.abs()) - x0) * (Dd::new(y0.abs()) + x0)).mul_pwr2(0.5 * k);
     // Keep the upper and lower overflow tests at the same scaled magnitude.
     let scale = mul_exp(f64::MIN_POSITIVE, exp.hi) * (1.0 + exp.lo) * (0.5 * k);
+    if !scale.is_finite() {
+        return None;
+    }
     let limit = f64::MAX * f64::MIN_POSITIVE;
 
     // Bound the remainder of the Gaussian Cauchy transform (DLMF 7.7.2)
     // by 1/(x*(|z|-4)^8).
+    // For degree three use its Hermite norm and six powers of the same distance.
     // Pad for the continued fraction and its rotation and scale.
     let distance_squared = (t.norm() - 4.0).powi(2);
-    let remainder = 1.0 / (x * distance_squared.powi(4));
+    let remainder = 1.0 / (x * distance_squared.powi(if degree < 4.0 { 3 } else { 4 }));
     let roundoff = w.l1_norm() * pow2(-44);
     let error = scale * (remainder + roundoff);
     let scaled = projected * scale;
