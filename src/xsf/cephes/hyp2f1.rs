@@ -1188,6 +1188,7 @@ fn cut_value(
     b: f64,
     c: f64,
     x: f64,
+    d: f64,
     id: f64,
     [neg_int_a, neg_int_b]: [bool; 2],
 ) -> Option<f64> {
@@ -1213,6 +1214,41 @@ fn cut_value(
     // Unlike in xsf, do not use a rounded Euler exponent as an integer on the cut.
     if !(neg_int_a || neg_int_b) && rounded_euler_power_is_complex(a, b, c, x) {
         return Some(f64::NAN);
+    }
+    if d == id {
+        cut_euler_poly(a, b, c, x, d, neg_int_a || neg_int_b)
+    } else {
+        None
+    }
+}
+
+// Unlike in xsf, keep the exactly terminating Euler polynomial and power scaled on the cut.
+#[cold]
+fn cut_euler_poly(a: f64, b: f64, c: f64, x: f64, d: f64, neg_int: bool) -> Option<f64> {
+    // At a pole of c, dispatch preserves the original terminating polynomial.
+    if is_nonpos_int(c) {
+        return None;
+    }
+    let (p, q) = (Dd::new(c) - a, Dd::new(c) - b);
+    let ends = |p: Dd, b: f64| p.hi <= 0.0 && p.is_integer() && b.fract() == 0.0;
+    let power = if ends(p, b) {
+        p - b
+    } else if ends(q, a) {
+        q - a
+    } else {
+        return None;
+    };
+    let poly = hyp2f1_poly_dd(p, q, c, x)?;
+    let ln_p = power * ln_dd(Dd::new(x) - 1.0);
+    let (y, err) = poly.mul_exp(ln_p).to_f64();
+    let y = neg_if_odd(power.hi, neg_if_odd(power.lo, y));
+    if is_accurate(&(y, err)) {
+        return Some(y);
+    }
+    // Compare a weaker bound with the legacy Euler result if dispatch would take it.
+    if err < HYP2F1_LOST && d <= -1.0 && !neg_int && !loses_upper(a, b, c) {
+        let call = Call::outermost(a, b, c, x);
+        return Some(hyp2f1_euler(a, b, c, x, d, call, Some((y, err))));
     }
     None
 }
@@ -1482,7 +1518,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     }
 
     if outer && x > 1.0 && x.is_finite() {
-        if let Some(y) = cut_value(a, b, c, x, id, neg) {
+        if let Some(y) = cut_value(a, b, c, x, d, id, neg) {
             return y;
         }
     }
