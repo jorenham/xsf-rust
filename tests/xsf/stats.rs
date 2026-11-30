@@ -1165,6 +1165,21 @@ fn test_poisson_zero_count() {
 }
 
 #[test]
+fn test_pdtr_subnormal_tail() {
+    // Arb at 256 bits, rounded to f64.
+    assert_eq!(xsf::pdtr(0.0, 730.0), 9.226_315e-318);
+    assert_eq!(xsf::pdtr(1.0, 730.0), 6.744_435_22e-315);
+    assert_eq!(xsf::pdtr(1.0, 744.5), 3.47e-321);
+    assert_eq!(xsf::pdtr(0.0, 2000.0), 0.0);
+    assert_eq!(xsf::gammaincc(0.25, 750.0), 0.0);
+
+    for m in [730.0, 744.5] {
+        let tails = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0].map(|k| xsf::pdtr(k, m));
+        assert!(tails.windows(2).all(|pair| pair[0] <= pair[1]));
+    }
+}
+
+#[test]
 fn test_pdtri_k_max() {
     // `k + 1` overflows `int` in xsf; the median of Gamma(k + 1), from mpmath
     let m = xsf::pdtri(i32::MAX, 0.5);
