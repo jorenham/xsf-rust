@@ -1,7 +1,7 @@
 """Benchmark xsf-rust against xsf (C++) over the domains of specs.py.
 
 Both programs time the same distinct inputs from a scrambled Sobol net, repeated to target
-`MIN_SECONDS` of Rust time per run. The table uses the least time per program over
+`MIN_SECONDS` of time per run for each program. The table uses the least time per program over
 `REPEATS` interleaved runs within `BUDGET`, divided by the total number of calls.
 """
 
@@ -55,19 +55,19 @@ def row(cells: list[str]) -> None:
     print("|", " | ".join(cell.replace("|", r"\|") for cell in cells), "|", flush=True)
 
 
-def repetitions(rust: list[str], inp: str) -> int:
+def repetitions(command: list[str], inp: str) -> int:
     # Use the probe only to choose the repeat count for the measured rounds.
     count = 1
     try:
         while True:
-            cmd = [*rust, str(count)]
+            cmd = [*command, str(count)]
             elapsed = parse_seconds(accuracy.feed(cmd, inp, BUDGET))
-            if not elapsed:
+            if elapsed is None:
                 return 0
             if elapsed >= PROBE_SECONDS:
                 # Confirm the batch to reduce the effect of a slow probe.
                 confirmed = parse_seconds(accuracy.feed(cmd, inp, BUDGET))
-                if not confirmed:
+                if confirmed is None:
                     return 0
                 if confirmed >= PROBE_SECONDS:
                     return math.ceil(count * MIN_SECONDS / min(elapsed, confirmed))
@@ -115,7 +115,8 @@ def main() -> None:
             xs = sample(spec.name, i, opts.points, seed)
             inp = accuracy.dump_input([(dom.call or spec.func, x) for x in xs])
             cmds = [rust, cpp] if spec.cpp and dom.cpp else [rust]
-            repeats = repetitions(rust, inp)
+            counts = [repetitions(cmd, inp) for cmd in cmds]
+            repeats = max(counts) if all(counts) else 0
             calls = len(xs) * repeats
             times = (
                 best_seconds([[*cmd, str(repeats)] for cmd in cmds], inp)
@@ -133,7 +134,8 @@ def main() -> None:
                         ratio = f"{times[0] / times[1]:.2f}x"
             row([spec.name, desc, str(len(xs)), rust_ns, cpp_ns, ratio])
 
-    rustc_version = subprocess.check_output(["rustc", "--version"], text=True).strip()
+    rustc = os.environ.get("RUSTC", "rustc")
+    rustc_version = subprocess.check_output([rustc, "--version"], text=True).strip()
     footer = [cpu_model(), rustc_version]
     if compiler is not None:
         footer.append(compiler.version.splitlines()[0])

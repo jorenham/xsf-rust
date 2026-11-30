@@ -148,13 +148,10 @@ def build_cpp(compiler: CppCompiler | None = None) -> list[str]:
     exe = CACHE / f"harness-{XSF_COMMIT[:12]}-{key[:12]}"
     if not exe.exists():
         log(f"compiling {src.name}")
-        with tempfile.NamedTemporaryFile(dir=CACHE, delete=False) as output:
-            tmp = Path(output.name)
-        try:
+        with tempfile.TemporaryDirectory(dir=CACHE) as directory:
+            tmp = Path(directory) / exe.name
             subprocess.run([*cmd, str(tmp)], check=True)
             tmp.replace(exe)
-        finally:
-            tmp.unlink(missing_ok=True)
     return [str(exe)]
 
 
