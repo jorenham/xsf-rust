@@ -1,16 +1,19 @@
 //! Evaluates xsf-rust or Rust std functions for the accuracy table and the test tables (see
 //! `accuracy.py` and `tools/tables/generate.py`).
 //!
-//! Usage: `xsf-accuracy {xsf|std} [time] < INPUT > OUTPUT`
+//! Usage: `xsf-accuracy {xsf|std} [time [N]] < INPUT > OUTPUT`
 //!
 //! Each input line is `<function> <arg>...`; each output line is the f64 result (or the real
 //! and imaginary parts of a complex result), printed in the shortest form that round-trips. The
 //! function names are those of `specs.py`, and must match the C++ harness `harness.cpp`. With
 //! `time`, it reads all lines, and prints only the seconds that the calls took.
 //! It resolves the function names before starting the timer.
+//! The timed loop runs over the resolved calls `N` times (a positive integer, default 1).
+//! `N` is written in decimal digits with an optional leading `+`.
 
 use std::hint::black_box;
 use std::io::{self, BufRead, BufWriter, Write};
+use std::num::NonZeroUsize;
 use std::time::Instant;
 
 use num_complex::Complex;
@@ -911,9 +914,15 @@ fn main() {
     let evals = match argv.next().as_deref() {
         Some("xsf") => (eval_xsf as Eval, Some(eval_xsf_complex as Eval)),
         Some("std") => (eval_std as Eval, None),
-        _ => panic!("usage: xsf-accuracy {{xsf|std}} [time] < INPUT > OUTPUT"),
+        _ => panic!("usage: xsf-accuracy {{xsf|std}} [time [N]] < INPUT > OUTPUT"),
     };
     let time = argv.next().as_deref() == Some("time");
+    let repeat_arg = if time { argv.next() } else { None };
+    let repeats = repeat_arg.map_or(1, |n| {
+        n.parse::<NonZeroUsize>()
+            .expect("N must be a positive integer")
+            .get()
+    });
     let mut out = BufWriter::new(io::stdout().lock());
     let mut calls = Vec::new();
     let mut args = Vec::new();
@@ -938,8 +947,10 @@ fn main() {
     }
     if time {
         let start = Instant::now();
-        for (call, args) in &calls {
-            black_box(call.run(args));
+        for _ in 0..repeats {
+            for (call, args) in &calls {
+                black_box(call.run(args));
+            }
         }
         writeln!(out, "{}", start.elapsed().as_secs_f64()).unwrap();
     }

@@ -9,7 +9,7 @@ Steps:
 
 1. Generate the inputs of every domain in `specs.py` (seeded, so reproducible).
 2. Evaluate them with xsf-rust and Rust std (`cargo run` of the dump program in this
-   directory), and with xsf (C++), using `harness.cpp` compiled with `g++ -O2` against
+   directory), and with xsf (C++), using `harness.cpp` compiled with `g++ -O3` against
    the xsf commit `XSF_COMMIT`, which is downloaded into `.cache/`; where xsf lacks the
    function, with SciPy or NumPy instead (see `scipy_funcs.py`).
 3. Compute the mpmath references in parallel (with `--jobs` worker processes, 8 by default);
@@ -34,11 +34,13 @@ import math
 import multiprocessing
 import platform
 import random
+import shutil
 import signal
 import struct
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import tomllib
 import urllib.request
@@ -121,13 +123,37 @@ def fetch_xsf() -> Path:
     return inc
 
 
-def build_cpp() -> list[str]:
+class CppCompiler(NamedTuple):
+    path: Path
+    version: str
+
+
+def cpp_compiler() -> CppCompiler:
+    if (found := shutil.which("g++")) is None:
+        raise FileNotFoundError("g++ not found on PATH")
+    # Keep the invocation name for compiler wrappers such as ccache.
+    path = Path(found).absolute()
+    return CppCompiler(path, subprocess.check_output([path, "--version"], text=True))
+
+
+def build_cpp(compiler: CppCompiler | None = None) -> list[str]:
+    compiler = compiler or cpp_compiler()
     inc = fetch_xsf()
-    exe = CACHE / f"harness-{XSF_COMMIT[:12]}"
     src = HERE / "harness.cpp"
-    log(f"compiling {src.name}")
-    cmd = ["g++", "-O2", "-std=c++17", "-I", str(inc), str(src), "-o", str(exe)]
-    subprocess.run(cmd, check=True)
+    # The flags of SciPy's wheels: meson-python's buildtype=release and b_ndebug=if-release.
+    flags = ["-O3", "-DNDEBUG", "-std=c++17"]
+    cmd = [str(compiler.path), *flags, "-I", str(inc), str(src), "-o"]
+    # (reuse the build of the same source, xsf commit and command)
+    # Include the compiler version and executable, which can change at the same path.
+    identity = [*cmd, str(compiler.path.resolve()), compiler.version]
+    key = hashlib.sha256(src.read_bytes() + "\0".join(identity).encode()).hexdigest()
+    exe = CACHE / f"harness-{XSF_COMMIT[:12]}-{key[:12]}"
+    if not exe.exists():
+        log(f"compiling {src.name}")
+        with tempfile.TemporaryDirectory(dir=CACHE) as directory:
+            tmp = Path(directory) / exe.name
+            subprocess.run([*cmd, str(tmp)], check=True)
+            tmp.replace(exe)
     return [str(exe)]
 
 
@@ -517,14 +543,14 @@ def table(names: list[str], rows: list[list[str]]) -> str:
     return "\n".join(lines)
 
 
-def versions() -> dict[str, str]:
+def versions(compiler: CppCompiler) -> dict[str, str]:
     def first_line(cmd: list[str]) -> str:
         return subprocess.check_output(cmd, text=True).splitlines()[0]
 
     return {
         "crate": tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"],
         "rustc": first_line(["rustc", "--version"]),
-        "gxx": first_line(["g++", "--version"]),
+        "gxx": compiler.version.splitlines()[0],
         "mpmath": mp.__version__,
         "platform": f"{platform.machine()} {platform.system()}",
     }
@@ -565,7 +591,7 @@ METHOD: Final = """\
   or both underflow ($`\\lvert f\\rvert`$ < 2.2e-308).
 - **same** is rounded down, and counts any two NaNs as equal.
 - Built on {platform}: xsf-rust with `{rustc}` (release profile), xsf with `{gxx}`
-  (`-O2 -std=c++17`).
+  (`-O3 -DNDEBUG -std=c++17`, as in SciPy's wheels).
 - To regenerate, run `just accuracy` (needs `cargo`, `g++`, `uv`, and internet access to
   download xsf). The references are cached in `tools/accuracy/.cache/`.
 """
@@ -683,9 +709,10 @@ def main() -> None:
         f"{sum(len(job.args) for job in jobs)} inputs, {len(jobs)} domains, {len(chosen)} functions"
     )
     rust = build_rust()
+    compiler = cpp_compiler()
     outs: dict[str, Iterator[complex]] = {
         "rust": iter(run([*rust, "xsf"], lines("rust"))),
-        "cpp": iter(run(build_cpp(), lines("cpp"))),
+        "cpp": iter(run(build_cpp(compiler), lines("cpp"))),
         "std": iter(run([*rust, "std"], lines("std"))),
     }
 
@@ -726,7 +753,7 @@ def main() -> None:
         results.append(Result(spec, dom.pretty(spec.args), len(ok), st, same))
 
     (CACHE / "worst.txt").write_text("\n".join(worst) + "\n")
-    md = render(results, versions())
+    md = render(results, versions(compiler))
     if opts.only or opts.section or opts.n:
         print(md)
     else:

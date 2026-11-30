@@ -31,6 +31,10 @@ fuzz-diff *args:
 domain-diff *args:
     uv run --project tools tools/accuracy/domain_diff.py {{ args }}
 
+[positional-arguments]
+bench *args:
+    uv run --project tools tools/accuracy/bench.py "$@"
+
 [working-directory("tools")]
 lint-py:
     uv run ruff check
