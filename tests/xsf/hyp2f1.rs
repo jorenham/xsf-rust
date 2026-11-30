@@ -5082,6 +5082,7 @@ fn test_hyp2f1_c64_near_integer_balance_mixed_sign_maclaurin() {
 #[test]
 fn test_hyp2f1_c64_mixed_sign_negative_c_near_balance() {
     // Arb at the exact binary64 inputs, in the inverse and Maclaurin regions.
+    // The last case exercises the direct Pfaff series.
     for (a, b, c, z, expected) in [
         (
             313.366_245_277_410_5,
@@ -5103,6 +5104,13 @@ fn test_hyp2f1_c64_mixed_sign_negative_c_near_balance() {
             -82.25,
             c64(0.46, -0.58),
             c64(-1.412_834_571_430_058e208, 3.565_913_795_130_545_6e207),
+        ),
+        (
+            27.875,
+            -187.875,
+            -157.5,
+            c64(-0.78, 0.63),
+            c64(1.833_319_250_314_022_3e78, 2.619_641_169_801_212_7e78),
         ),
     ] {
         let actual = xsf::hyp2f1(a, b, c, z);

@@ -263,6 +263,11 @@ fn mixed_second_solution(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     let (omitted, omitted_error) = mul_gamma_ratio([], [a + p], || Some(shared))?
         .mul_exp(-a * ln_dd(z.im.abs()))
         .to_f64();
+    // Reject a nonfinite omission bound before continuing the second solution.
+    let omitted = omitted * (1.0 + omitted_error);
+    if !omitted.is_finite() {
+        return None;
+    }
     let g = mul_gamma_ratio([c - 1.0], [a, c - b], || Some(shared))?;
     let left = one_c.hi * (-z).ln();
     let right = balance.hi * (1.0 - z).ln();
@@ -274,7 +279,7 @@ fn mixed_second_solution(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     let value = -scale * (C64::cis(left.im + right.im) * f.value);
     let rounding = f64::EPSILON * (one_c.hi + balance.hi.abs() + left.norm() + right.norm());
     // Cover underflow in the unscaled continuation before applying the prefactor.
-    let error = omitted * (1.0 + omitted_error)
+    let error = omitted
         + scale.abs() * (f.error + f64::MIN_POSITIVE)
         + (gamma_error + rounding) * value.norm();
 
