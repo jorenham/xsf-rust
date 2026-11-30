@@ -254,7 +254,7 @@ fn cchg_exprel(z: C64) -> C64 {
     const CANCELLATION_LIMIT: f64 = 16.0;
 
     if !(z.re.abs() < 1.0 && z.im.is_finite()) {
-        if z.re > MAXLOG {
+        if z.re > MAXLOG && z.re.is_finite() {
             // Unlike in xsf, divide before scaling by exp(z.re) so that it does not overflow first.
             return (C64::cis(z.im) / z).mul_exp(z.re);
         }

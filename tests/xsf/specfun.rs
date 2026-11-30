@@ -1285,6 +1285,8 @@ fn test_hyp1f1_complex_exprel_overflow() {
             rtol = 1e-15
         );
     }
+    let actual = xsf::hyp1f1(1.0, 2.0, c64(f64::INFINITY, 0.2));
+    assert!(actual.re.is_nan() && actual.im.is_nan());
 }
 
 #[test]
