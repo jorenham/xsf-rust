@@ -93,32 +93,30 @@ fn complex(z: Complex<f64>) -> Value {
 }
 
 // Match the name and argument shape now, then unpack the same arguments at the call site.
-// Arms marked with @ handle additional resolution, such as parsing a suffix.
+// The fallback handles additional resolution, such as parsing a suffix.
 macro_rules! resolve {
-    ($result:ident, match $input:tt {
-        $($pattern:tt $(if $guard:expr)? => $(@ $prepare:block)? $($body:expr)?,)*
+    ($result:ident; match $input:tt {
+        $(($name:pat, $args:pat) $(if $guard:expr)? => $body:expr,)*
+        _ => $fallback:expr,
     }) => {
         #[allow(unused_variables)]
         match $input {
-            $($pattern $(if $guard)? => resolve!(@arm $result, $pattern, $(@ $prepare)? $($body)?),)*
+            $(($name, $args) $(if $guard)? => Some(Call {
+                eval: |args, _| {
+                    #[allow(irrefutable_let_patterns)]
+                    let $args = args else { unreachable!() };
+                    $result($body)
+                },
+                index: 0,
+            }),)*
+            _ => $fallback,
         }
     };
-    (@arm $result:ident, ($name:pat, $args:pat), $body:expr) => {
-        Some(Call {
-            eval: |args, _| {
-                #[allow(irrefutable_let_patterns)]
-                let $args = args else { unreachable!() };
-                $result($body)
-            },
-            index: 0,
-        })
-    };
-    (@arm $result:ident, $pattern:tt, @ $prepare:block) => { $prepare };
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
-    resolve!(real, match (f, a) {
+    resolve!(real; match (f, a) {
         // gamma and related
         ("gamma", &[x]) => xsf::gamma(x),
         ("gammaln", &[x]) => xsf::gammaln(x),
@@ -201,7 +199,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("round", &[x]) => xsf::round(x),
         ("wrightomega", &[x]) => xsf::wrightomega(x),
         ("stirling2", &[n, k]) => xsf::stirling2::<f64>(n as u32, k as u32),
-        _ => @ { eval_xsf_2(f, a) },
+        _ => eval_xsf_2(f, a),
     })
 }
 
@@ -211,7 +209,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
     clippy::too_many_lines
 )]
 fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
-    resolve!(real, match (f, a) {
+    resolve!(real; match (f, a) {
         // gamma and related
         ("loggamma", &[x]) => xsf::loggamma(x),
         ("gammasgn", &[x]) => xsf::gammasgn(x),
@@ -397,19 +395,20 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("hyp1f2", &[a, b1, b2, z]) => xsf::hyp1f2(a, b1, b2, z),
         ("hyp0f2", &[b1, b2, z]) => xsf::hyp0f2(b1, b2, z),
         ("hyp2f0", &[a1, a2, z]) => xsf::hyp2f0(a1, a2, z),
-        // p = q + 1, or the p after the name, and NaN for `None`
-        (name, [ab @ .., _]) if name.starts_with("hyppfq") => @ {
-            let p = name["hyppfq".len()..].parse();
+        _ => {
+            let (Some(p), [ab @ .., _]) = (f.strip_prefix("hyppfq"), a) else {
+                return eval_xsf_3(f, a);
+            };
+            // p = q + 1, or the p after the name, and NaN for `None`
             Some(Call {
                 eval: |args, p| {
                     let (&z, ab) = args.split_last().unwrap();
                     let (a, b) = ab.split_at(p);
                     real(xsf::hyppfq(a, b, z).unwrap_or(f64::NAN))
                 },
-                index: p.unwrap_or(ab.len() / 2 + 1),
+                index: p.parse().unwrap_or(ab.len() / 2 + 1),
             })
         },
-        _ => @ { eval_xsf_3(f, a) },
     })
 }
 
@@ -419,7 +418,7 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
     clippy::too_many_lines
 )]
 fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
-    resolve!(real, match (f, a) {
+    resolve!(real; match (f, a) {
         // orthogonal polynomials; the `_l` variants have an integer degree
         ("eval_jacobi", &[n, a, b, x]) => xsf::eval_jacobi(n, a, b, x),
         ("eval_jacobi_l", &[n, a, b, x]) => xsf::eval_jacobi(n as i32, a, b, x),
@@ -585,7 +584,7 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
         ("wilcoxon_pmf", &[n, k]) => xsf::wilcoxon_pmf(k, xsf::wilcoxon_pmf_all(n as usize)),
         ("wilcoxon_cdf", &[n, k]) => xsf::wilcoxon_cdf(k, xsf::wilcoxon_cdf_all(n as usize)),
         ("wilcoxon_sf", &[n, k]) => xsf::wilcoxon_sf(k, xsf::wilcoxon_cdf_all(n as usize)),
-        _ => @ { eval_spheroidal(f, a).or_else(|| eval_xsf_zeros(f, a)) },
+        _ => eval_spheroidal(f, a).or_else(|| eval_xsf_zeros(f, a)),
     })
 }
 
@@ -593,7 +592,7 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn eval_xsf_zeros(f: &str, a: &[f64]) -> Option<Call> {
     const N: usize = ZEROS_N;
-    resolve!(real, match (f, a) {
+    resolve!(real; match (f, a) {
         ("airy_ai_zeros.0", &[k]) => kth(&xsf::airy_ai_zeros::<N>()[0], k),
         ("airy_ai_zeros.1", &[k]) => kth(&xsf::airy_ai_zeros::<N>()[1], k),
         ("airy_ai_zeros.2", &[k]) => kth(&xsf::airy_ai_zeros::<N>()[2], k),
@@ -634,7 +633,13 @@ fn eval_xsf_zeros(f: &str, a: &[f64]) -> Option<Call> {
         ("roots_gegenbauer.1", &[n, k, a]) => kth(&xsf::roots_gegenbauer(n as usize, a).1, k),
         ("roots_genlaguerre.0", &[n, k, a]) => kth(&xsf::roots_genlaguerre(n as usize, a).0, k),
         ("roots_genlaguerre.1", &[n, k, a]) => kth(&xsf::roots_genlaguerre(n as usize, a).1, k),
-        (name, &[_, _]) if name.starts_with("roots_") => @ {
+        // `n` from 0
+        ("bernoulli", &[n]) => xsf::bernoulli::<N>()[n as usize],
+        ("euler", &[n]) => xsf::euler::<N>()[n as usize],
+        _ => {
+            if a.len() != 2 || !f.starts_with("roots_") {
+                return None;
+            }
             macro_rules! root {
                 ($roots:path) => {
                     |args: &[f64], index| {
@@ -644,7 +649,8 @@ fn eval_xsf_zeros(f: &str, a: &[f64]) -> Option<Call> {
                     }
                 };
             }
-            let eval: Invoke = match name.rsplit_once('.')?.0 {
+            let (base, suffix) = f.rsplit_once('.')?;
+            let eval: Invoke = match base {
                 "roots_legendre" => root!(xsf::roots_legendre),
                 "roots_sh_legendre" => root!(xsf::roots_sh_legendre),
                 "roots_chebyshev_t" => root!(xsf::roots_chebyshev_t),
@@ -660,13 +666,9 @@ fn eval_xsf_zeros(f: &str, a: &[f64]) -> Option<Call> {
             };
             Some(Call {
                 eval,
-                index: usize::from(!name.ends_with(".0")),
+                index: usize::from(suffix != "0"),
             })
         },
-        // `n` from 0
-        ("bernoulli", &[n]) => xsf::bernoulli::<N>()[n as usize],
-        ("euler", &[n]) => xsf::euler::<N>()[n as usize],
-        _ => @ { None },
     })
 }
 
@@ -678,6 +680,9 @@ fn eval_spheroidal(f: &str, a: &[f64]) -> Option<Call> {
         None => (f, false),
     };
     macro_rules! sph {
+        (seq $func:path) => {
+            sph!(|m, n, c| ($func(m, SEGV_N, c)[(n - m) as usize], f64::NAN))
+        };
         ($func:path, $($arg:ident),+) => {
             sph!(|m, n, $($arg),+| $func(m, n, $($arg),+))
         };
@@ -694,12 +699,8 @@ fn eval_spheroidal(f: &str, a: &[f64]) -> Option<Call> {
         ("prolate_segv", &[_]) => sph!(|m, n, c| (xsf::prolate_segv(m, n, c), f64::NAN)),
         ("oblate_segv", &[_]) => sph!(|m, n, c| (xsf::oblate_segv(m, n, c), f64::NAN)),
         // mode `n` of the modes `m..=SEGV_N`
-        ("prolate_segv_seq", &[_]) => {
-            sph!(|m, n, c| (xsf::prolate_segv_seq(m, SEGV_N, c)[(n - m) as usize], f64::NAN))
-        },
-        ("oblate_segv_seq", &[_]) => {
-            sph!(|m, n, c| (xsf::oblate_segv_seq(m, SEGV_N, c)[(n - m) as usize], f64::NAN))
-        },
+        ("prolate_segv_seq", &[_]) => sph!(seq xsf::prolate_segv_seq),
+        ("oblate_segv_seq", &[_]) => sph!(seq xsf::oblate_segv_seq),
         ("prolate_aswfa_nocv", &[_, _]) => sph!(xsf::prolate_aswfa_nocv, c, x),
         ("oblate_aswfa_nocv", &[_, _]) => sph!(xsf::oblate_aswfa_nocv, c, x),
         ("prolate_radial1_nocv", &[_, _]) => sph!(xsf::prolate_radial1_nocv, c, x),
@@ -734,7 +735,7 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
     fn c(x: f64, y: f64) -> Complex<f64> {
         Complex::new(x, y)
     }
-    resolve!(complex, match (f, a) {
+    resolve!(complex; match (f, a) {
         ("gamma", &[x, y]) => xsf::gamma(c(x, y)),
         ("loggamma", &[x, y]) => xsf::loggamma(c(x, y)),
         ("rgamma", &[x, y]) => xsf::rgamma(c(x, y)),
@@ -868,7 +869,7 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
         ("kelvin.1", &[x]) => xsf::kelvin(x)[1],
         ("kelvin.2", &[x]) => xsf::kelvin(x)[2],
         ("kelvin.3", &[x]) => xsf::kelvin(x)[3],
-        _ => @ { eval_xsf_zeros_complex(f, a) },
+        _ => eval_xsf_zeros_complex(f, a),
     })
 }
 
@@ -876,7 +877,7 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn eval_xsf_zeros_complex(f: &str, a: &[f64]) -> Option<Call> {
     const N: usize = ZEROS_N;
-    resolve!(complex, match (f, a) {
+    resolve!(complex; match (f, a) {
         ("bessel_y0_zeros.0", &[c, k]) => kth(&xsf::bessel_y0_zeros::<N>(c != 0.0)[0], k),
         ("bessel_y0_zeros.1", &[c, k]) => kth(&xsf::bessel_y0_zeros::<N>(c != 0.0)[1], k),
         ("bessel_y1_zeros.0", &[c, k]) => kth(&xsf::bessel_y1_zeros::<N>(c != 0.0)[0], k),
@@ -891,17 +892,17 @@ fn eval_xsf_zeros_complex(f: &str, a: &[f64]) -> Option<Call> {
         // zero `k` of the first `k` zeros
         ("fresnel_zeros.0", &[k]) => kth(&xsf::fresnel_zeros(k as usize).0, k),
         ("fresnel_zeros.1", &[k]) => kth(&xsf::fresnel_zeros(k as usize).1, k),
-        _ => @ { None },
+        _ => None,
     })
 }
 
 fn eval_std(f: &str, a: &[f64]) -> Option<Call> {
-    resolve!(real, match (f, a) {
+    resolve!(real; match (f, a) {
         ("expm1", &[x]) => x.exp_m1(),
         ("log1p", &[x]) => x.ln_1p(),
         ("cbrt", &[x]) => x.cbrt(),
         ("exp2", &[x]) => x.exp2(),
-        _ => @ { None },
+        _ => None,
     })
 }
 

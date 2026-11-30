@@ -331,56 +331,27 @@ struct Call {
 };
 
 static Call resolve(const std::string &f, std::size_t arity) {
+#define ENTRY(name, arity_check, is_complex, ...)                                                  \
+    if (f == name && (arity_check)) {                                                              \
+        return {[](const std::vector<double> &a) { __VA_ARGS__ }, is_complex};                     \
+    }
 #define F1(name, expr)                                                                             \
-    if (f == name && arity == 1) {                                                                 \
-        return {[](const std::vector<double> &a) {                                                 \
-            const double x = a[0];                                                                 \
-            return cd(expr);                                                                       \
-        }, false};                                                                                 \
-    }
+    ENTRY(name, arity == 1, false, const double x = a[0]; return cd(expr);)
 #define F2(name, expr)                                                                             \
-    if (f == name && arity == 2) {                                                                 \
-        return {[](const std::vector<double> &a) {                                                 \
-            const double x = a[0], y = a[1];                                                       \
-            return cd(expr);                                                                       \
-        }, false};                                                                                 \
-    }
+    ENTRY(name, arity == 2, false, const double x = a[0], y = a[1]; return cd(expr);)
 #define F3(name, expr)                                                                             \
-    if (f == name && arity == 3) {                                                                 \
-        return {[](const std::vector<double> &a) {                                                 \
-            const double x = a[0], y = a[1], z = a[2];                                             \
-            return cd(expr);                                                                       \
-        }, false};                                                                                 \
-    }
+    ENTRY(name, arity == 3, false, const double x = a[0], y = a[1], z = a[2]; return cd(expr);)
 // functions of an array: the K scalar arguments, followed by the elements `xs` of the array
 #define A(name, K, expr)                                                                           \
-    if (f == name && arity >= K) {                                                                 \
-        return {[](const std::vector<double> &a) {                                                 \
-            const vec<const double> xs(a.data() + K, static_cast<int>(a.size()) - K);              \
-            return cd(expr);                                                                       \
-        }, false};                                                                                 \
-    }
+    ENTRY(name, arity >= K, false,                                                                 \
+        const vec<const double> xs(a.data() + K, static_cast<int>(a.size()) - K);                  \
+        return cd(expr);)
 #define F4(name, expr)                                                                             \
-    if (f == name && arity == 4) {                                                                 \
-        return {[](const std::vector<double> &a) {                                                 \
-            const double x = a[0], y = a[1], z = a[2], w = a[3];                                   \
-            return cd(expr);                                                                       \
-        }, false};                                                                                 \
-    }
+    ENTRY(name, arity == 4, false, const double x = a[0], y = a[1], z = a[2], w = a[3]; return cd(expr);)
 #define F5(name, expr)                                                                             \
-    if (f == name && arity == 5) {                                                                 \
-        return {[](const std::vector<double> &a) {                                                 \
-            const double x = a[0], y = a[1], z = a[2], w = a[3], v = a[4];                         \
-            return cd(expr);                                                                       \
-        }, false};                                                                                 \
-    }
+    ENTRY(name, arity == 5, false, const double x = a[0], y = a[1], z = a[2], w = a[3], v = a[4]; return cd(expr);)
 // complex results; the complex arguments are passed as (real, imaginary) pairs
-#define C(name, n, expr)                                                                           \
-    if (f == name && arity == n) {                                                                 \
-        return {[](const std::vector<double> &a) {                                                 \
-            return cd(expr);                                                                       \
-        }, true};                                                                                  \
-    }
+#define C(name, n, expr) ENTRY(name, arity == n, true, return cd(expr);)
 #define OUT2(I, call) nth<I>([&](double &o0, double &o1, double &, double &) { call; })
 #define OUT4(I, call) nth<I>([&](double &o0, double &o1, double &o2, double &o3) { call; })
 // the value (.0) and the derivative (.1) of a spheroidal wave function, without and with a given
@@ -477,11 +448,7 @@ static Call resolve(const std::string &f, std::size_t arity) {
     F1("ndtri_exp", xsf::ndtri_exp(x))
     F2("owens_t", xsf::owens_t(x, y))
     F3("bivariate_normal_cdf", xsf::bivariate_normal_cdf(x, y, z))
-    if (f == "trivariate_normal_cdf" && arity == 6) {
-        return {[](const std::vector<double> &a) {
-            return cd(xsf::trivariate_normal_cdf(a[0], a[1], a[2], a[3], a[4], a[5], 1e-14));
-        }, false};
-    }
+    ENTRY("trivariate_normal_cdf", arity == 6, false, return cd(xsf::trivariate_normal_cdf(a[0], a[1], a[2], a[3], a[4], a[5], 1e-14));)
     F3("nrdtrimn", xsf::nrdtrimn(x, y, z))
     F3("nrdtrisd", xsf::nrdtrisd(x, y, z))
     // elementary functions
@@ -890,16 +857,13 @@ static Call resolve(const std::string &f, std::size_t arity) {
     C("pbdn_seq.1", 3, pbdn_seq<1>(i(a[0]), cd(a[1], a[2])))
     C("sph_harm_y_all", 4, all_nm<cd>([&](mat<cd> r) { xsf::sph_harm_y_all(a[2], a[3], r); }, i(a[0]), i(a[1])))
     // the coefficients follow z
-    if (f == "cevalpoly" && arity >= 3) {
-        return {[](const std::vector<double> &a) {
-            return xsf::evalpoly(a.data() + 2, static_cast<int>(a.size()) - 3, cd(a[0], a[1]));
-        }, true};
-    }
+    ENTRY("cevalpoly", arity >= 3, true, return xsf::evalpoly(a.data() + 2, static_cast<int>(a.size()) - 3, cd(a[0], a[1]));)
     // for the reference tables (tools/tables/mapping.py); the parts are above
     C("kelvin.0", 1, kelvin(a[0], 0))
     C("kelvin.1", 1, kelvin(a[0], 1))
     C("kelvin.2", 1, kelvin(a[0], 2))
     C("kelvin.3", 1, kelvin(a[0], 3))
+#undef ENTRY
 #undef F1
 #undef F2
 #undef F3
