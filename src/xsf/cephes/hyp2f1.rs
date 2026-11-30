@@ -1452,14 +1452,14 @@ fn hyp2f1_reciprocal<const ROUNDED_PFAFF: bool>(
     let (u, v) = (coeff_a * p, coeff_b * q);
     let sum = u + v;
     let canc = MACHEP * u.abs().max(v.abs()) / sum.abs();
-    // Unlike in xsf, use a scaled result if the unscaled sum is out of range or cancels.
-    if ROUNDED_PFAFF && !(sum.is_normal() && canc < HYP2F1_RECIP_MAX_ERR) {
-        let scaled = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
-        return scaled.filter(is_accurate).map_or(f64::NAN, |(y, _)| y);
-    }
     if ROUNDED_PFAFF {
-        // Unlike in xsf, count errors from the three unshared gamma factors and the products.
         const GAMMA_PEAK_ERR: f64 = 1.1e-15; // Peak relative error on [-33, 33] in gamma.rs.
+        // Unlike in xsf, use a scaled result if the unscaled sum is out of range or cancels.
+        if !(sum.is_normal() && canc < HYP2F1_RECIP_MAX_ERR) {
+            let scaled = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
+            return scaled.filter(is_accurate).map_or(f64::NAN, |(y, _)| y);
+        }
+        // Unlike in xsf, count errors from the three unshared gamma factors and the products.
         let coeff_err = (3.0 * GAMMA_PEAK_ERR + 4.0 * MACHEP) * ((u / sum).abs() + (v / sum).abs());
         if canc + coeff_err >= HYP2F1_RECIP_MAX_ERR {
             return f64::NAN;
@@ -1496,7 +1496,7 @@ fn hyp2f1_rounded_pfaff(
     }
     // Unlike in xsf, factor the degree-one Euler reduction before evaluating it.
     for (u, v) in [(a, b), (b, a)] {
-        if c - u == -1.0 && euler_ends(c, u) {
+        if two_sum(c, -u) == (-1.0, 0.0) {
             let correction = (v / c) * (x / s);
             // Keep 1 + correction at least half the magnitude of its largest term.
             if correction.abs() <= 0.5 {

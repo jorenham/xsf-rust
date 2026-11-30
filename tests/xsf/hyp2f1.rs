@@ -29,27 +29,20 @@ fn test_hyp2f1_terminating_euler_above_one() {
 fn test_hyp2f1_tiny_upper_balance_minus_one() {
     let (a, b) = (0.527, 3.7e-16);
     let (p, q) = (-0.1, -2e-7);
+    let equal_uppers = [1e-16, 1e-16, -0.999_999_999_999_999_9, -2.0_f64.powi(53)];
+    let near_endpoint =
+        [-0.968_926_769_533_066_8, -3.557_101_111_995_986e-7, -1.968_927_125_243_178, -1e12];
     // Arb at the exact binary64 inputs.
-    for (a, b, c, x, expected) in [
-        (a, b, (a - 1.0) + b, 1.0 - 8e-6, 0.999_999_999_902_225),
-        (p, q, (p + q) - 1.0, -2.8e138, -257.553_559_504_284),
-        (-0.684, 0.001, -1.683, -1.46e222, -2.965_803_117_109_016e146),
+    for ([a, b, c, x], expected, rtol) in [
+        ([a, b, (a - 1.0) + b, 1.0 - 8e-6], 0.999_999_999_902_225, 8e-15),
+        ([p, q, (p + q) - 1.0, -2.8e138], -257.553_559_504_284, 8e-15),
+        ([-0.684, 0.001, -1.683, -1.46e222], -2.965_803_117_109_016e146, 8e-15),
+        (equal_uppers, 0.999_999_999_999_996_8, 8e-15),
+        (near_endpoint, 0.094_065_111_463_328_15, 1e-12),
     ] {
-        for (a, b) in [(a, b), (b, a)] {
-            np_assert_allclose!([xsf::hyp2f1(a, b, c, x)], [expected], rtol = 8e-15);
-        }
+        let values = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+        np_assert_allclose!(values, [expected; 2], rtol = rtol);
     }
-    np_assert_allclose!(
-        [xsf::hyp2f1(1e-16, 1e-16, -0.999_999_999_999_999_9, -9_007_199_254_740_992.0)],
-        [0.999_999_999_999_996_8],
-        rtol = 8e-15
-    );
-    let (a, b, c) = (-0.968_926_769_533_066_8, -3.557_101_111_995_986e-7, -1.968_927_125_243_178);
-    np_assert_allclose!(
-        [xsf::hyp2f1(a, b, c, -1e12), xsf::hyp2f1(b, a, c, -1e12)],
-        [0.094_065_111_463_328_15; 2],
-        rtol = 1e-12
-    );
 }
 
 #[test]
