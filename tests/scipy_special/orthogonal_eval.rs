@@ -249,6 +249,18 @@ fn test_eval_integer_degree_reflection() {
 }
 
 #[test]
+fn test_eval_jacobi_near_roots() {
+    // Arb at the exact binary64 inputs.
+    let p = eval_jacobi(37_i32, -0.3, 6.1, -0.115);
+    let q = xsf::eval_sh_jacobi(29_i32, 0.0, 6.5, 0.4286);
+    np_assert_allclose!(
+        [p, q],
+        [-1.025_892_776_798_645_4e-8, 2.077_363_800_083_366e-8],
+        rtol = 1e-14
+    );
+}
+
+#[test]
 fn test_eval_integer_degree_below_minus_one() {
     // the recurrence lost all digits or was NaN for alpha or beta below -1 (Arb, or exact)
     let cases: [(i32, f64, f64, f64, f64); 12] = [
