@@ -1464,6 +1464,64 @@ fn hyp2f1_pfaff_negative_retry(
         .filter(|p| p.cancellation < series.cancellation && p.is_accurate())
 }
 
+// The Pfaff series (DLMF 15.8.1) minus its b = 0 terms, so the small correction to 1 survives.
+#[cold]
+fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
+    let (a, b) = (a.min(b), a.max(b));
+    let n = (-c).ceil();
+    let end = ((n - 1.0) as u64).min(HYP2F1_MAXITER);
+    let w = z / (z - 1.0);
+    let r = w.norm();
+    // The terms must not grow before the first tail check.
+    if !(r < 1.0 && (-a - 1.0) * r <= 2.0) {
+        return None;
+    }
+    let d = c + n;
+    // Keeps |1 - b/(c+j)| <= 1 for j <= n-2.
+    if !(d > 0.0 && -b <= 2.0 * (2.0 - d)) {
+        return None;
+    }
+    // eps/8 per tail bound, at the scale of the first correction.
+    let tol = (f64::EPSILON / 8.0) * (a * b / c).abs() * r;
+    if !tol.is_normal() {
+        return None;
+    }
+    let (mut term, mut delta, mut sum) = (C64::ONE, 0.0, C64::ZERO);
+    let mut next_late_check = 1.0;
+    for k in 0..end {
+        let k = k as f64;
+        sum += term * delta;
+        let ratio = (a + k) / (k + 1.0);
+        term = term * ratio * w;
+        delta += (1.0 + delta) * (-b / (c + k));
+        // |delta| <= 2 for k+1 < n.
+        let mag = term.l1_norm();
+        if k >= next_late_check && 2.0 * mag <= tol {
+            // |a+k|/(k+1) never exceeds max(1, |ratio|) again, so q bounds the rest.
+            let q = ratio.abs().max(1.0) * r;
+            let gap = 1.0 - q;
+            if 2.0 * mag > tol * gap || q >= 1.0 {
+                continue;
+            }
+            // Bound the terms past the sign change of c + k, with m = ceil(-b).
+            let crossing = n - k - 1.0;
+            // For q <= 1/2, growth <= 1 + 2^60, so 64 steps suffice.
+            let late_is_small = (q <= 0.5 && crossing >= 64.0) || {
+                let m = (-b).ceil();
+                let growth = 1.0 + m * m / (d * (1.0 - d) * gap.powf(m));
+                let late = mag * (q.powf(crossing) * growth);
+                late <= tol * gap
+            };
+            if late_is_small {
+                return Some(C64::ONE + pfaff_power(a, z) * sum);
+            }
+            // Doubling keeps a failing path at O(log n) checks.
+            next_late_check = 2.0 * k;
+        }
+    }
+    None
+}
+
 /// F(a, b; c; z) in the Maclaurin region: the Gauss series (DLMF 15.2.1), after the Euler
 /// transformation (DLMF 15.8.1) where it applies.
 fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64) -> C64 {
@@ -1475,6 +1533,12 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64) -> C64 {
     // The guard compares signed values, so both magnitudes can grow (a = 0.375, b = 0.25,
     // c = -0.6875 gives c - a = -1.0625, c - b = -0.9375).
     if c - a < a && c - b < b {
+        // Unlike in xsf, for a, b < 0 and c < -2, first try a tail-bounded Pfaff series.
+        if c < -2.0 && a < 0.0 && b < 0.0 {
+            if let Some(value) = hyp2f1_pfaff_small_negative(a, b, c, z) {
+                return value;
+            }
+        }
         let prefactor = (1.0 - z).powf(c - a - b);
         // Unlike in xsf, track cancellation and try a certified recurrence down in c, then
         // `hyp2f1_negative_c`.
