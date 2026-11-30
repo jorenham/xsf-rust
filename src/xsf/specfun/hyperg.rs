@@ -18,7 +18,7 @@ use crate::utils::{
 };
 use crate::xsf::bessel::cyl_bessel_j_f64;
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::consts::{MACHEP, MAXGAM};
+use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
 };
@@ -254,6 +254,11 @@ fn cchg_exprel(z: C64) -> C64 {
     const CANCELLATION_LIMIT: f64 = 16.0;
 
     if !(z.re.abs() < 1.0 && z.im.is_finite()) {
+        if z.re > MAXLOG {
+            // Unlike in xsf, split exp(z) so that it does not overflow before the division.
+            let h = (0.5 * z.re).exp();
+            return c64(0.5 * z.re, z.im).exp() / z * h;
+        }
         return (z.exp() - 1.0) / z;
     }
     if z.im.abs() < 1.0 {

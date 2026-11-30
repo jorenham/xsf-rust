@@ -1270,6 +1270,23 @@ fn test_hyp1f1_complex_exprel() {
 }
 
 #[test]
+fn test_hyp1f1_complex_exprel_overflow() {
+    // Arb at the exact binary64 inputs.
+    for (z, expected) in [
+        (c64(711.0, 0.2), c64(8.371_192_724_717_913e305, 1.694_473_387_843_096_5e305)),
+        (c64(716.0, 0.2), c64(1.233_718_724_022_403_2e308, 2.497_284_118_349_510_5e307)),
+        (c64(712.0, 0.0), c64(2.318_414_698_298_643_6e306, 0.0)),
+    ] {
+        let actual = xsf::hyp1f1(1.0, 2.0, z);
+        xsref::np_assert_allclose!(
+            [actual.re, actual.im],
+            [expected.re, expected.im],
+            rtol = 1e-15
+        );
+    }
+}
+
+#[test]
 fn test_hyp1f1_complex_exprel_near_period() {
     // Arb; check each component so the much smaller imaginary part is tested.
     let x = -9.933_270_367_293_171e-17;
