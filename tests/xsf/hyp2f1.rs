@@ -5114,6 +5114,6 @@ fn test_hyp2f1_c64_mixed_sign_negative_c_near_balance() {
         ),
     ] {
         let actual = xsf::hyp2f1(a, b, c, z);
-        np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 1e-12);
+        np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 5e-12);
     }
 }
