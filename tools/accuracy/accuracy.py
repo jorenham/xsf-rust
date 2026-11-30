@@ -113,7 +113,7 @@ def log(*a: object) -> None:
 
 
 def fetch_xsf() -> Path:
-    # Every tree in this directory comes from a completed extraction.
+    # Published xsf-<commit> trees come from completed extractions.
     root = CACHE / "xsf"
     source = root / f"xsf-{XSF_COMMIT}"
     inc = source / "include"
