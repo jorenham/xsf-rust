@@ -5,7 +5,8 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use crate::utils::{EGAMMA, FRAC_PI_SQ_6, SQRT_EPSILON, SQRT_TAU_DOWN};
+use crate::ext::ln_dd;
+use crate::utils::{EGAMMA, FRAC_PI_SQ_6, SQRT_EPSILON, SQRT_TAU_DOWN, mul_exp};
 use crate::xsf::cephes::beta::BETA_ASYMP_FACTOR;
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
@@ -14,7 +15,7 @@ use crate::xsf::faddeeva::erfcx;
 use crate::xsf::log::log1pmx;
 use crate::xsf::trigamma;
 
-use core::f64::consts::{SQRT_2, TAU};
+use core::f64::consts::{LN_2, SQRT_2, TAU};
 
 const INCBET_BIG: f64 = 4.503_599_627_370_496e15;
 const INCBET_BIGINV: f64 = 2.220_446_049_250_313e-16;
@@ -280,9 +281,9 @@ fn incbet_xy_dd(x: f64, y: f64) -> (Dd, Dd) {
 
 /// `lambda = a y - b x` by a compensated dot product, with `y = 1 - x` exact for the smaller of `x`
 /// and `y` (see `incbet_xy_dd`)
-fn incbet_lambda(a: f64, b: f64, x: f64, y: f64) -> f64 {
+fn incbet_lambda(a: f64, b: f64, x: f64, y: f64) -> Dd {
     let (x, y) = incbet_xy_dd(x, y);
-    Dd::dot([(Dd::new(a), y), (Dd::new(-b), x)]).hi
+    Dd::dot([(Dd::new(a), y), (Dd::new(-b), x)])
 }
 
 /// `ln(x^a y^b / B(a, b))` for `a, b >= 13` and `x <= a / (a + b)`, with `y = 1 - x`
@@ -518,7 +519,7 @@ fn incbet_cf(a: f64, z: f64, mut k2: f64, mut k6: f64, step: f64, nmax: f64) -> 
 /// \[1\] See `incbet_lnpow`.
 fn incbet_bfrac(a: f64, b: f64, x: f64, y: f64, nmax: f64) -> Option<(f64, bool)> {
     // with a compensated `lambda`, as it cancels
-    let c = 1.0 + incbet_lambda(a, b, x, y);
+    let c = 1.0 + incbet_lambda(a, b, x, y).hi;
     let inv_a = 1.0 / a;
     let c0 = b * inv_a;
     let c1 = 1.0 + inv_a;
@@ -556,6 +557,37 @@ fn incbet_bfrac(a: f64, b: f64, x: f64, y: f64, nmax: f64) -> Option<(f64, bool)
             delta *= INCBET_BIGINV * INCBET_BIGINV;
         }
     }
+}
+
+/// `a log1pmx(d / a)` for `|d| <= a / 8`, from the series of `atanh`.
+fn incbet_deviance(a: f64, d: Dd) -> Dd {
+    let r = d / (d + 2.0 * a);
+    let r2 = r.hi * r.hi;
+    let tail = (2..=8)
+        .rev()
+        .fold(0.0, |s, k| r2 * s + 1.0 / f64::from(2 * k + 1));
+    let r3 = r * r * r;
+    -d * r + r3 * (2.0 * a) / 3.0 + (2.0 * a * r3.hi * r2 * tail)
+}
+
+/// Stirling's prefactor times the positive continued fraction of TOMS 708.
+#[inline(never)]
+fn incbet_deep_tail(a: f64, b: f64, x: f64, y: f64, lambda: Dd) -> Option<f64> {
+    let l = if lambda.hi <= a.min(b) / 8.0 {
+        incbet_deviance(a, -lambda) + incbet_deviance(b, lambda)
+    } else {
+        let (x, y) = incbet_xy_dd(x, y);
+        let c = Dd::new(a) + b;
+        ln_dd(x * c / a) * a + ln_dd(y * c / b) * b
+    };
+    if !l.hi.is_finite() || l.hi < MINLOG {
+        return None;
+    }
+    let (w, cut_off) = incbet_bfrac(a, b, x, y, b.floor().min(incbet_maxiter(a, b, x)))?;
+    (!cut_off).then(|| {
+        let m = (a / (a + b) * (b / TAU)).sqrt() * (w / a);
+        mul_exp(m * (l.lo + incbet_corr(a, b)).exp(), l.hi)
+    })
 }
 
 /// Incomplete beta integral
@@ -644,7 +676,7 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
             break 'done bb / (aa + bb);
         }
         if (bb * xx) <= 1.0 && xx <= 0.95 {
-            break 'done incbet_pseries(aa, bb, xx, yy);
+            return incbet_pseries(aa, bb, xx, yy);
         }
         // Unlike in xsf, `I_x(a, b) = O(b)` is `incbet_apser(b, a, 1 - x)` for tiny `b`, i.e.
         // `b <= eps min(1, a)` as in TOMS 708. Being off by a relative ~`1.3 m^2`, with
@@ -686,10 +718,19 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
         // Unlike in xsf (scipy/xsf#358), `incbet_basym` is used near the mean (as in TOMS 708),
         // where it is generally more accurate than the continued fractions.
         // Unlike in xsf, `lambda` is a compensated dot product (see `incbet_lambda`), as it cancels
-        let lambda =
-            lambda.map_or_else(|| incbet_lambda(a, b, x, xc), |l| if flag { -l } else { l });
-        if a.min(b) > 100.0 && lambda <= 0.03 * a.min(b) {
-            break 'done incbet_basym(a, b, lambda);
+        if a.min(b) > 100.0 {
+            let l = lambda
+                .map_or_else(|| incbet_lambda(a, b, x, xc), |l| Dd::new(if flag { -l } else { l }));
+            if l.hi <= 0.03 * a.min(b) {
+                break 'done incbet_basym(a, b, l.hi);
+            }
+            // Unlike in xsf, use a compensated Stirling prefactor when B(a, b) must be subnormal.
+            if a.min(b) > 1.0 + MAXLOG / (2.0 * LN_2) && a + b < MACHEP.recip() && lambda.is_none()
+            {
+                if let Some(p) = incbet_deep_tail(a, b, x, xc, l) {
+                    break 'done p;
+                }
+            }
         }
 
         let (w, cut_off) = incbet_cf_factor(a, b, x, xc);

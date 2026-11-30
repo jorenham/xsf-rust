@@ -113,6 +113,15 @@ fn test_betainc_asymptotic_near_mean() {
 }
 
 #[test]
+fn test_betainc_deep_tails() {
+    // Arb at the exact binary64 arguments.
+    let actual =
+        [xsf::betainc(75_630.0, 84_230.0, 0.452), xsf::betaincc(47_970.0, 60_000.0, 0.4893)];
+    let expected = [1.318_888_788_374_579_6e-64, 3.505_263_019_962_934_5e-193];
+    xsref::np_assert_allclose!(actual, expected, rtol = 2e-15, atol = 0.0);
+}
+
+#[test]
 fn test_betainc_large_ab_near_mean() {
     // reference values from Arb (python-flint)
     for &(a, b, x, p) in &[
