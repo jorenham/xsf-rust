@@ -333,7 +333,8 @@ def cpu_model() -> str:
 @contextmanager
 def measurement_lock() -> Generator[None]:
     """Hold the host-wide benchmark lock, so that concurrent runs measure one at a time."""
-    with BENCH_LOCK.open("a") as lock:
+    # (read-only, so that any user can lock it)
+    with open(os.open(BENCH_LOCK, os.O_RDONLY | os.O_CREAT, 0o666)) as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -380,7 +381,7 @@ def turbo_off() -> Generator[str]:
     min_perf = NO_TURBO.with_name("min_perf_pct")
     try:
         original_min = min_perf.read_text()
-    except OSError:
+    except FileNotFoundError:
         original_min = None
     try:
         NO_TURBO.write_text("1\n")
@@ -394,7 +395,8 @@ def turbo_off() -> Generator[str]:
     try:
         yield "off for this run"
     finally:
-        # Ignore SIGTERM until both settings are restored.
+        # Ignore SIGTERM and SIGINT until both settings are restored.
+        previous_int = signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         NO_TURBO.write_text(original)
         if original_min is not None:
@@ -406,6 +408,7 @@ def turbo_off() -> Generator[str]:
                     f"warning: could not restore min_perf_pct to {original_min.strip()} ({error})"
                 )
         signal.signal(signal.SIGTERM, previous)
+        signal.signal(signal.SIGINT, previous_int)
 
 
 def significant(ns: float) -> str:
