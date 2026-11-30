@@ -7,6 +7,7 @@
 //! and imaginary parts of a complex result), printed in the shortest form that round-trips. The
 //! function names are those of `specs.py`, and must match the C++ harness `harness.cpp`. With
 //! `time`, it reads all lines, and prints only the seconds that the calls took.
+//! It resolves the function names before starting the timer.
 
 use std::hint::black_box;
 use std::io::{self, BufRead, BufWriter, Write};
@@ -67,9 +68,55 @@ fn jnjnp(nt: f64, k: f64, i: usize) -> f64 {
     by_nt!(100 200 300 400 500 600 700 800 900 1000 1100 1200)
 }
 
+/// The result of `f(args)`: a real number, or the real and imaginary parts of a complex one
+type Value = (f64, Option<f64>);
+type Eval = fn(&str, &[f64]) -> Option<Call>;
+type Invoke = fn(&[f64], usize) -> Value;
+
+struct Call {
+    eval: Invoke,
+    index: usize,
+}
+
+impl Call {
+    fn run(&self, args: &[f64]) -> Value {
+        (self.eval)(args, self.index)
+    }
+}
+
+fn real(y: f64) -> Value {
+    (y, None)
+}
+
+fn complex(z: Complex<f64>) -> Value {
+    (z.re, Some(z.im))
+}
+
+// Match the name and argument shape now, then unpack the same arguments at the call site.
+// The fallback handles additional resolution, such as parsing a suffix.
+macro_rules! resolve {
+    ($result:ident; match $input:tt {
+        $(($name:pat, $args:pat) $(if $guard:expr)? => $body:expr,)*
+        _ => $fallback:expr,
+    }) => {
+        #[allow(unused_variables)]
+        match $input {
+            $(($name, $args) $(if $guard)? => Some(Call {
+                eval: |args, _| {
+                    #[allow(irrefutable_let_patterns)]
+                    let $args = args else { unreachable!() };
+                    $result($body)
+                },
+                index: 0,
+            }),)*
+            _ => $fallback,
+        }
+    };
+}
+
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn eval_xsf(f: &str, a: &[f64]) -> Option<f64> {
-    Some(match (f, a) {
+fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
+    resolve!(real; match (f, a) {
         // gamma and related
         ("gamma", &[x]) => xsf::gamma(x),
         ("gammaln", &[x]) => xsf::gammaln(x),
@@ -152,7 +199,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<f64> {
         ("round", &[x]) => xsf::round(x),
         ("wrightomega", &[x]) => xsf::wrightomega(x),
         ("stirling2", &[n, k]) => xsf::stirling2::<f64>(n as u32, k as u32),
-        _ => return eval_xsf_2(f, a),
+        _ => eval_xsf_2(f, a),
     })
 }
 
@@ -161,8 +208,8 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<f64> {
     clippy::cast_sign_loss,
     clippy::too_many_lines
 )]
-fn eval_xsf_2(f: &str, a: &[f64]) -> Option<f64> {
-    Some(match (f, a) {
+fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
+    resolve!(real; match (f, a) {
         // gamma and related
         ("loggamma", &[x]) => xsf::loggamma(x),
         ("gammasgn", &[x]) => xsf::gammasgn(x),
@@ -348,13 +395,20 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<f64> {
         ("hyp1f2", &[a, b1, b2, z]) => xsf::hyp1f2(a, b1, b2, z),
         ("hyp0f2", &[b1, b2, z]) => xsf::hyp0f2(b1, b2, z),
         ("hyp2f0", &[a1, a2, z]) => xsf::hyp2f0(a1, a2, z),
-        // p = q + 1, or the p after the name, and NaN for `None`
-        (name, [ab @ .., z]) if name.starts_with("hyppfq") => {
-            let p = name["hyppfq".len()..].parse();
-            let (a, b) = ab.split_at(p.unwrap_or(ab.len() / 2 + 1));
-            xsf::hyppfq(a, b, *z).unwrap_or(f64::NAN)
+        _ => {
+            let (Some(p), [ab @ .., _]) = (f.strip_prefix("hyppfq"), a) else {
+                return eval_xsf_3(f, a);
+            };
+            // p = q + 1, or the p after the name, and NaN for `None`
+            Some(Call {
+                eval: |args, p| {
+                    let (&z, ab) = args.split_last().unwrap();
+                    let (a, b) = ab.split_at(p);
+                    real(xsf::hyppfq(a, b, z).unwrap_or(f64::NAN))
+                },
+                index: p.parse().unwrap_or(ab.len() / 2 + 1),
+            })
         },
-        _ => return eval_xsf_3(f, a),
     })
 }
 
@@ -363,8 +417,8 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<f64> {
     clippy::cast_sign_loss,
     clippy::too_many_lines
 )]
-fn eval_xsf_3(f: &str, a: &[f64]) -> Option<f64> {
-    Some(match (f, a) {
+fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
+    resolve!(real; match (f, a) {
         // orthogonal polynomials; the `_l` variants have an integer degree
         ("eval_jacobi", &[n, a, b, x]) => xsf::eval_jacobi(n, a, b, x),
         ("eval_jacobi_l", &[n, a, b, x]) => xsf::eval_jacobi(n as i32, a, b, x),
@@ -407,7 +461,7 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<f64> {
         // NaN for a non-integer `m`, like xsf
         ("pmv", &[m, v, x]) => {
             if m.fract() == 0.0 { xsf::assoc_legendre_p(v, m as i32, x) } else { f64::NAN }
-        }
+        },
         // the last degree `n` (and order `m`) of the `_all` functions up to `n` (and `|m|`)
         ("legendre_p_all", &[n, x]) => xsf::legendre_p_all(n as usize, x)[n as usize],
         ("assoc_legendre_p_all", &[n, m, x]) => nm(|n, m| xsf::assoc_legendre_p_all(n, m, x), n, m),
@@ -530,15 +584,15 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<f64> {
         ("wilcoxon_pmf", &[n, k]) => xsf::wilcoxon_pmf(k, xsf::wilcoxon_pmf_all(n as usize)),
         ("wilcoxon_cdf", &[n, k]) => xsf::wilcoxon_cdf(k, xsf::wilcoxon_cdf_all(n as usize)),
         ("wilcoxon_sf", &[n, k]) => xsf::wilcoxon_sf(k, xsf::wilcoxon_cdf_all(n as usize)),
-        _ => return eval_spheroidal(f, a).or_else(|| eval_xsf_zeros(f, a)),
+        _ => eval_spheroidal(f, a).or_else(|| eval_xsf_zeros(f, a)),
     })
 }
 
 /// Zeros, Gauss quadrature rules, and number sequences: element `k` (from 1), or `n` (from 0)
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn eval_xsf_zeros(f: &str, a: &[f64]) -> Option<f64> {
+fn eval_xsf_zeros(f: &str, a: &[f64]) -> Option<Call> {
     const N: usize = ZEROS_N;
-    Some(match (f, a) {
+    resolve!(real; match (f, a) {
         ("airy_ai_zeros.0", &[k]) => kth(&xsf::airy_ai_zeros::<N>()[0], k),
         ("airy_ai_zeros.1", &[k]) => kth(&xsf::airy_ai_zeros::<N>()[1], k),
         ("airy_ai_zeros.2", &[k]) => kth(&xsf::airy_ai_zeros::<N>()[2], k),
@@ -579,76 +633,109 @@ fn eval_xsf_zeros(f: &str, a: &[f64]) -> Option<f64> {
         ("roots_gegenbauer.1", &[n, k, a]) => kth(&xsf::roots_gegenbauer(n as usize, a).1, k),
         ("roots_genlaguerre.0", &[n, k, a]) => kth(&xsf::roots_genlaguerre(n as usize, a).0, k),
         ("roots_genlaguerre.1", &[n, k, a]) => kth(&xsf::roots_genlaguerre(n as usize, a).1, k),
-        (name, &[n, k]) if name.starts_with("roots_") => {
-            let roots = match name.rsplit_once('.')?.0 {
-                "roots_legendre" => xsf::roots_legendre,
-                "roots_sh_legendre" => xsf::roots_sh_legendre,
-                "roots_chebyshev_t" => xsf::roots_chebyshev_t,
-                "roots_chebyshev_u" => xsf::roots_chebyshev_u,
-                "roots_chebyshev_c" => xsf::roots_chebyshev_c,
-                "roots_chebyshev_s" => xsf::roots_chebyshev_s,
-                "roots_sh_chebyshev_t" => xsf::roots_sh_chebyshev_t,
-                "roots_sh_chebyshev_u" => xsf::roots_sh_chebyshev_u,
-                "roots_laguerre" => xsf::roots_laguerre,
-                "roots_hermite_h" => xsf::roots_hermite_h,
-                "roots_hermite_he" => xsf::roots_hermite_he,
-                _ => return None,
-            };
-            let (x, w) = roots(n as usize);
-            kth(if name.ends_with(".0") { &x } else { &w }, k)
-        },
         // `n` from 0
         ("bernoulli", &[n]) => xsf::bernoulli::<N>()[n as usize],
         ("euler", &[n]) => xsf::euler::<N>()[n as usize],
-        _ => return None,
+        _ => {
+            if a.len() != 2 || !f.starts_with("roots_") {
+                return None;
+            }
+            macro_rules! root {
+                ($roots:path) => {
+                    |args: &[f64], index| {
+                        let &[n, k] = args else { unreachable!() };
+                        let (x, w) = $roots(n as usize);
+                        real(kth(if index == 0 { &x } else { &w }, k))
+                    }
+                };
+            }
+            let (base, suffix) = f.rsplit_once('.')?;
+            let eval: Invoke = match base {
+                "roots_legendre" => root!(xsf::roots_legendre),
+                "roots_sh_legendre" => root!(xsf::roots_sh_legendre),
+                "roots_chebyshev_t" => root!(xsf::roots_chebyshev_t),
+                "roots_chebyshev_u" => root!(xsf::roots_chebyshev_u),
+                "roots_chebyshev_c" => root!(xsf::roots_chebyshev_c),
+                "roots_chebyshev_s" => root!(xsf::roots_chebyshev_s),
+                "roots_sh_chebyshev_t" => root!(xsf::roots_sh_chebyshev_t),
+                "roots_sh_chebyshev_u" => root!(xsf::roots_sh_chebyshev_u),
+                "roots_laguerre" => root!(xsf::roots_laguerre),
+                "roots_hermite_h" => root!(xsf::roots_hermite_h),
+                "roots_hermite_he" => root!(xsf::roots_hermite_he),
+                _ => return None,
+            };
+            Some(Call {
+                eval,
+                index: usize::from(suffix != "0"),
+            })
+        },
     })
 }
 
 /// Spheroidal wave functions: the value (`.0`) or the derivative (`.1`) of the mode `(m, n)`
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn eval_spheroidal(f: &str, a: &[f64]) -> Option<f64> {
+fn eval_spheroidal(f: &str, a: &[f64]) -> Option<Call> {
     let (name, derivative) = match f.rsplit_once('.') {
         Some((name, i)) => (name, i == "1"),
         None => (f, false),
     };
-    let eval: &dyn Fn(u64, u64) -> (f64, f64) = match (name, a.get(2..)?) {
-        ("prolate_segv", &[c]) => &move |m, n| (xsf::prolate_segv(m, n, c), f64::NAN),
-        ("oblate_segv", &[c]) => &move |m, n| (xsf::oblate_segv(m, n, c), f64::NAN),
+    macro_rules! sph {
+        (seq $func:path) => {
+            sph!(|m, n, c| ($func(m, SEGV_N, c)[(n - m) as usize], f64::NAN))
+        };
+        ($func:path, $($arg:ident),+) => {
+            sph!(|m, n, $($arg),+| $func(m, n, $($arg),+))
+        };
+        (|$m:ident, $n:ident, $($arg:ident),+| $value:expr) => {
+            |args: &[f64], index| {
+                let &[$m, $n, $($arg),+] = args else { unreachable!() };
+                let ($m, $n) = ($m as u64, $n as u64);
+                let (y, dy) = $value;
+                real(if index == 1 { dy } else { y })
+            }
+        };
+    }
+    let eval: Invoke = match (name, a.get(2..)?) {
+        ("prolate_segv", &[_]) => sph!(|m, n, c| (xsf::prolate_segv(m, n, c), f64::NAN)),
+        ("oblate_segv", &[_]) => sph!(|m, n, c| (xsf::oblate_segv(m, n, c), f64::NAN)),
         // mode `n` of the modes `m..=SEGV_N`
-        ("prolate_segv_seq", &[c]) => {
-            &move |m, n| (xsf::prolate_segv_seq(m, SEGV_N, c)[(n - m) as usize], f64::NAN)
-        },
-        ("oblate_segv_seq", &[c]) => {
-            &move |m, n| (xsf::oblate_segv_seq(m, SEGV_N, c)[(n - m) as usize], f64::NAN)
-        },
-        ("prolate_aswfa_nocv", &[c, x]) => &move |m, n| xsf::prolate_aswfa_nocv(m, n, c, x),
-        ("oblate_aswfa_nocv", &[c, x]) => &move |m, n| xsf::oblate_aswfa_nocv(m, n, c, x),
-        ("prolate_radial1_nocv", &[c, x]) => &move |m, n| xsf::prolate_radial1_nocv(m, n, c, x),
-        ("oblate_radial1_nocv", &[c, x]) => &move |m, n| xsf::oblate_radial1_nocv(m, n, c, x),
-        ("prolate_radial2_nocv", &[c, x]) => &move |m, n| xsf::prolate_radial2_nocv(m, n, c, x),
-        ("oblate_radial2_nocv", &[c, x]) => &move |m, n| xsf::oblate_radial2_nocv(m, n, c, x),
-        ("prolate_aswfa", &[c, cv, x]) => &move |m, n| xsf::prolate_aswfa(m, n, c, cv, x),
-        ("oblate_aswfa", &[c, cv, x]) => &move |m, n| xsf::oblate_aswfa(m, n, c, cv, x),
-        ("prolate_radial1", &[c, cv, x]) => &move |m, n| xsf::prolate_radial1(m, n, c, cv, x),
-        ("oblate_radial1", &[c, cv, x]) => &move |m, n| xsf::oblate_radial1(m, n, c, cv, x),
-        ("prolate_radial2", &[c, cv, x]) => &move |m, n| xsf::prolate_radial2(m, n, c, cv, x),
-        ("oblate_radial2", &[c, cv, x]) => &move |m, n| xsf::oblate_radial2(m, n, c, cv, x),
+        ("prolate_segv_seq", &[_]) => sph!(seq xsf::prolate_segv_seq),
+        ("oblate_segv_seq", &[_]) => sph!(seq xsf::oblate_segv_seq),
+        ("prolate_aswfa_nocv", &[_, _]) => sph!(xsf::prolate_aswfa_nocv, c, x),
+        ("oblate_aswfa_nocv", &[_, _]) => sph!(xsf::oblate_aswfa_nocv, c, x),
+        ("prolate_radial1_nocv", &[_, _]) => sph!(xsf::prolate_radial1_nocv, c, x),
+        ("oblate_radial1_nocv", &[_, _]) => sph!(xsf::oblate_radial1_nocv, c, x),
+        ("prolate_radial2_nocv", &[_, _]) => sph!(xsf::prolate_radial2_nocv, c, x),
+        ("oblate_radial2_nocv", &[_, _]) => sph!(xsf::oblate_radial2_nocv, c, x),
+        ("prolate_aswfa", &[_, _, _]) => sph!(xsf::prolate_aswfa, c, cv, x),
+        ("oblate_aswfa", &[_, _, _]) => sph!(xsf::oblate_aswfa, c, cv, x),
+        ("prolate_radial1", &[_, _, _]) => sph!(xsf::prolate_radial1, c, cv, x),
+        ("oblate_radial1", &[_, _, _]) => sph!(xsf::oblate_radial1, c, cv, x),
+        ("prolate_radial2", &[_, _, _]) => sph!(xsf::prolate_radial2, c, cv, x),
+        ("oblate_radial2", &[_, _, _]) => sph!(xsf::oblate_radial2, c, cv, x),
         _ => return None,
     };
-    let mode = |k: f64| (k >= 0.0 && k.fract() == 0.0).then_some(k as u64);
+    let valid_mode = |k: f64| k >= 0.0 && k.fract() == 0.0;
     // NaN for a negative or fractional m or n, like xsf
-    let Some((m, n)) = mode(a[0]).zip(mode(a[1])) else {
-        return Some(f64::NAN);
-    };
-    let (y, dy) = eval(m, n);
-    Some(if derivative { dy } else { y })
+    if !valid_mode(a[0]) || !valid_mode(a[1]) {
+        return Some(Call {
+            eval: |_, _| real(f64::NAN),
+            index: 0,
+        });
+    }
+    Some(Call {
+        eval,
+        index: usize::from(derivative),
+    })
 }
 
 /// Complex-valued functions; the complex arguments are passed as (real, imaginary) pairs.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Complex<f64>> {
-    let c = Complex::new;
-    Some(match (f, a) {
+fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
+    fn c(x: f64, y: f64) -> Complex<f64> {
+        Complex::new(x, y)
+    }
+    resolve!(complex; match (f, a) {
         ("gamma", &[x, y]) => xsf::gamma(c(x, y)),
         ("loggamma", &[x, y]) => xsf::loggamma(c(x, y)),
         ("rgamma", &[x, y]) => xsf::rgamma(c(x, y)),
@@ -782,15 +869,15 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Complex<f64>> {
         ("kelvin.1", &[x]) => xsf::kelvin(x)[1],
         ("kelvin.2", &[x]) => xsf::kelvin(x)[2],
         ("kelvin.3", &[x]) => xsf::kelvin(x)[3],
-        _ => return eval_xsf_zeros_complex(f, a),
+        _ => eval_xsf_zeros_complex(f, a),
     })
 }
 
 /// Complex zeros: element `k` (from 1); `c` is 1 for the complex zeros, and 0 for the real ones
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn eval_xsf_zeros_complex(f: &str, a: &[f64]) -> Option<Complex<f64>> {
+fn eval_xsf_zeros_complex(f: &str, a: &[f64]) -> Option<Call> {
     const N: usize = ZEROS_N;
-    Some(match (f, a) {
+    resolve!(complex; match (f, a) {
         ("bessel_y0_zeros.0", &[c, k]) => kth(&xsf::bessel_y0_zeros::<N>(c != 0.0)[0], k),
         ("bessel_y0_zeros.1", &[c, k]) => kth(&xsf::bessel_y0_zeros::<N>(c != 0.0)[1], k),
         ("bessel_y1_zeros.0", &[c, k]) => kth(&xsf::bessel_y1_zeros::<N>(c != 0.0)[0], k),
@@ -805,38 +892,24 @@ fn eval_xsf_zeros_complex(f: &str, a: &[f64]) -> Option<Complex<f64>> {
         // zero `k` of the first `k` zeros
         ("fresnel_zeros.0", &[k]) => kth(&xsf::fresnel_zeros(k as usize).0, k),
         ("fresnel_zeros.1", &[k]) => kth(&xsf::fresnel_zeros(k as usize).1, k),
-        _ => return None,
+        _ => None,
     })
 }
 
-fn eval_std(f: &str, a: &[f64]) -> Option<f64> {
-    Some(match (f, a) {
+fn eval_std(f: &str, a: &[f64]) -> Option<Call> {
+    resolve!(real; match (f, a) {
         ("expm1", &[x]) => x.exp_m1(),
         ("log1p", &[x]) => x.ln_1p(),
         ("cbrt", &[x]) => x.cbrt(),
         ("exp2", &[x]) => x.exp2(),
-        _ => return None,
+        _ => None,
     })
-}
-
-type Eval = fn(&str, &[f64]) -> Option<f64>;
-type EvalComplex = fn(&str, &[f64]) -> Option<Complex<f64>>;
-
-/// The result of `f(args)`: a real number, or the real and imaginary parts of a complex one
-fn call(
-    (eval, complex): (Eval, Option<EvalComplex>),
-    f: &str,
-    args: &[f64],
-) -> Option<(f64, Option<f64>)> {
-    eval(f, args)
-        .map(|y| (y, None))
-        .or_else(|| complex.and_then(|g| g(f, args)).map(|z| (z.re, Some(z.im))))
 }
 
 fn main() {
     let mut argv = std::env::args().skip(1);
     let evals = match argv.next().as_deref() {
-        Some("xsf") => (eval_xsf as Eval, Some(eval_xsf_complex as EvalComplex)),
+        Some("xsf") => (eval_xsf as Eval, Some(eval_xsf_complex as Eval)),
         Some("std") => (eval_std as Eval, None),
         _ => panic!("usage: xsf-accuracy {{xsf|std}} [time] < INPUT > OUTPUT"),
     };
@@ -850,21 +923,23 @@ fn main() {
         let f = it.next().unwrap();
         args.clear();
         args.extend(it.map(|s| s.parse::<f64>().unwrap()));
+        let call = (evals.0)(f, &args)
+            .or_else(|| evals.1.and_then(|eval| eval(f, &args)))
+            .unwrap_or_else(|| panic!("unknown function: {line}"));
         if time {
-            calls.push((f.to_owned(), std::mem::take(&mut args)));
-        } else if let Some((re, im)) = call(evals, f, &args) {
+            calls.push((call, std::mem::take(&mut args)));
+        } else {
+            let (re, im) = call.run(&args);
             match im {
                 Some(im) => writeln!(out, "{re:?} {im:?}").unwrap(),
                 None => writeln!(out, "{re:?}").unwrap(),
             }
-        } else {
-            panic!("unknown function: {line}");
         }
     }
     if time {
         let start = Instant::now();
-        for (f, args) in &calls {
-            black_box(call(evals, f, args).expect("unknown function"));
+        for (call, args) in &calls {
+            black_box(call.run(args));
         }
         writeln!(out, "{}", start.elapsed().as_secs_f64()).unwrap();
     }
