@@ -115,7 +115,8 @@ pub(super) fn sort_by<T: Copy>(arr: &mut [T], comp: impl Fn(&T, &T) -> bool) {
 ///   norm) stays above `min`, and the smallest nonzero part normal, and `None` if that leaves no
 ///   downscaling, e.g. for `[1e300, 1e-310]` with `min = f64::MIN_POSITIVE`
 ///
-/// So the callers' own handling of tiny or huge arguments is still reachable.
+/// So the callers' own handling of tiny or huge arguments is still reachable. `min` must be a
+/// normal power of 2.
 pub(super) fn scale_factor<T: super::typing::Num>(args: &[T], min: f64) -> Option<f64> {
     scale_factor_of_parts(args, min, |a| [a.real().abs(), a.imag().abs()])
 }
@@ -172,8 +173,8 @@ fn scale_factor_of_parts<T: super::typing::Num>(
     }
     let mut f = top_factor(e);
     if f < 1.0 {
-        // Unlike in xsf, downscaling is limited by the exponents of the smallest nonzero part and
-        // argument, so that both stay above their lower bounds.
+        // Downscaling is limited by the exponents of the smallest nonzero part and argument, so
+        // that both stay above their lower bounds.
         let amin = parts.filter(|&a| a > 0.0).fold(f64::INFINITY, f64::min);
         let mut shift = downscale_shift(amin, f64::MIN_POSITIVE);
         // At least the largest part of each argument is kept, even for relaxed scaling, so the

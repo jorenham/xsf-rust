@@ -1160,8 +1160,9 @@ fn test_carlson_near_overflow_and_tiny() {
 
 #[test]
 fn test_elliprc_maximum_scale_bound() {
-    let max = f64::MAX;
-    assert_eq!(xsf::elliprc(max, max), max.sqrt().recip());
+    // Arb: 2^-512
+    let actual = xsf::elliprc(f64::MAX, f64::MAX);
+    xsref::np_assert_allclose!(&[actual], &[2.0_f64.powi(-512)], rtol = 1e-15);
 }
 
 #[test]
