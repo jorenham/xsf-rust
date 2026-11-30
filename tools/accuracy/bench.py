@@ -48,17 +48,16 @@ DEFAULT_POINTS: Final = 2**7
 PROBE_SECONDS: Final = MIN_SECONDS / REPEATS
 # A batch this size amortizes ufunc dispatch for cheap functions such as erf.
 SCIPY_BATCH_POINTS: Final = 2**10
-COMPLEX_PARTS: Final = {
-    ("re", "im"),
-    ("xr", "xi"),
-    ("yr", "yi"),
-    ("zr", "zi"),
-    ("pr", "pi"),
-}
 SCIPY_CALLS: Final[dict[str, Callable[..., object] | None]] = {
     # SciPy's shifted Jacobi uses different parameters and normalization.
     "eval_sh_jacobi": None,
     "eval_sh_jacobi#c": None,
+}
+SCIPY_INT_ARGS: Final = {
+    # The custom binomial samplers leave dom.dists empty.
+    "bdtr": (1,),
+    "bdtrc": (1,),
+    "bdtri": (1,),
 }
 NS_PER_SECOND: Final = 10**9  # nanoseconds in one second
 SLOW_RATIO: Final = 2.0
@@ -84,7 +83,7 @@ Nanoseconds per call of xsf-rust and the C++ [xsf](https://github.com/scipy/xsf)
 - **inputs** counts distinct inputs from the Sobol points.
 - **ratio** is xsf-rust time divided by xsf time. A ratio below 1 means xsf-rust is faster.
 - **{bad}** marks a ratio of {slow:g}x or more, and **{good}** a ratio of {fast:g}x or less,
-  before rounding. The faster time is bold.
+  before rounding. The faster of the xsf-rust and xsf times is bold.
 - **scipy (ns)** is the time per input of a SciPy array call, including output allocation.
 - **{na}** indicates an unavailable timing or ratio.
 
@@ -97,9 +96,10 @@ METHOD: Final = """\
 
 - CPU `{cpu}`
 - Rust compiler `{rustc}` (release profile)
-{cpp_compiler}- Each program repeats calls on the same inputs to target {seconds:g} s per run. The table
-  uses the least of {repeats} interleaved runs for each program, divided by its number of calls.
-- SciPy `{scipy}` / NumPy `{numpy}`, up to {batch:,} inputs per batch, best of {repeats} separate runs.
+{cpp_compiler}- xsf-rust and xsf repeat calls on the same inputs to target {seconds:g} s per run. The table
+  uses the least time from {repeats} interleaved runs for each, divided by its number of calls.
+- SciPy `{scipy}` / NumPy `{numpy}` targets the same run duration with up to {batch:,} inputs per
+  batch and uses the best of {repeats} separate runs.
 - Run `just bench` to regenerate this report. It needs `cargo`, `g++`, `uv`, and internet
   access for the first download of xsf.
 """
@@ -244,6 +244,10 @@ def scipy_call(spec: specs.Spec, arity: int) -> Callable[..., object] | None:
     return None
 
 
+class ScipyCallError(RuntimeError):
+    """An error raised by the SciPy call itself."""
+
+
 def time_scipy(f: Callable[..., object], cols: tuple[np.ndarray, ...]) -> float:
     deadline = time.perf_counter() + BUDGET
     size = len(cols[0])
@@ -254,9 +258,20 @@ def time_scipy(f: Callable[..., object], cols: tuple[np.ndarray, ...]) -> float:
 
     def elapsed(count: int) -> float:
         end = start = time.perf_counter()
+        if start >= deadline:
+            raise TimeoutError(f"exceeded {BUDGET:g} s timing budget")
         for _ in range(count):
             for batch in batches:
-                f(*batch)
+                try:
+                    f(*batch)
+                except (
+                    ArithmeticError,
+                    RuntimeError,
+                    TypeError,
+                    ValueError,
+                    sp.SpecialFunctionError,
+                ) as error:
+                    raise ScipyCallError(str(error)) from error
                 end = time.perf_counter()
                 if end > deadline:
                     raise TimeoutError(f"exceeded {BUDGET:g} s timing budget")
@@ -282,41 +297,37 @@ def time_scipy(f: Callable[..., object], cols: tuple[np.ndarray, ...]) -> float:
 def scipy_ns(
     spec: specs.Spec, dom: specs.Domain, xs: list[accuracy.Args], desc: str
 ) -> float | None:
-    pairs = {i for i, pair in enumerate(pairwise(spec.args)) if pair in COMPLEX_PARTS}
+    pairs = {
+        i
+        for i, pair in enumerate(pairwise(spec.args))
+        if pair in specs.COMPLEX_ARG_PAIRS
+    }
     if (f := scipy_call(spec, len(spec.args) - len(pairs))) is None:
         return None
-    try:
-        ints = {
-            i
-            for i, dist in enumerate(dom.dists)
-            if isinstance(dist, (specs.Int, specs.ILU))
-        }
-        if dom.call.endswith("_l"):
-            ints.add(0)
-        cols: list[np.ndarray] = []
-        raw = iter(enumerate(zip(*xs, strict=True)))
-        for i, values in raw:
-            if i in pairs:
-                # Assign the parts separately to keep the signs of zeros on branch cuts.
-                z = np.empty(len(xs), dtype=np.complex128)
-                z.real, z.imag = values, next(raw)[1]
-                cols.append(z)
-            else:
-                cols.append(
-                    np.array(values, dtype=np.int64 if i in ints else np.float64)
-                )
-        with np.errstate(all="ignore"), warnings.catch_warnings(action="ignore"):
+    ints = {
+        i
+        for i, dist in enumerate(dom.dists)
+        if isinstance(dist, (specs.Int, specs.ILU))
+    }
+    ints.update(SCIPY_INT_ARGS.get(spec.name, ()))
+    if dom.call.endswith("_l"):
+        ints.add(0)
+    cols: list[np.ndarray] = []
+    raw = iter(enumerate(zip(*xs, strict=True)))
+    for i, values in raw:
+        if i in pairs:
+            # Assign the parts separately to keep the signs of zeros on branch cuts.
+            z = np.empty(len(xs), dtype=np.complex128)
+            z.real, z.imag = values, next(raw)[1]
+            cols.append(z)
+        else:
+            cols.append(np.array(values, dtype=np.int64 if i in ints else np.float64))
+    with np.errstate(all="ignore"), warnings.catch_warnings(action="ignore"):
+        try:
             return time_scipy(f, tuple(cols))
-    except (
-        ArithmeticError,
-        RuntimeError,
-        TimeoutError,
-        TypeError,
-        ValueError,
-        sp.SpecialFunctionError,
-    ) as error:
-        accuracy.log(f"{spec.name} [{desc}]: SciPy timing unavailable ({error})")
-        return None
+        except (ScipyCallError, TimeoutError) as error:
+            accuracy.log(f"{spec.name} [{desc}]: SciPy timing unavailable ({error})")
+            return None
 
 
 def measure(
