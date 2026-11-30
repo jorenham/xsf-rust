@@ -98,8 +98,8 @@ METHOD: Final = """\
 - Rust compiler `{rustc}` (release profile)
 {cpp_compiler}- xsf-rust and xsf repeat calls on the same inputs to target {seconds:g} s per run. The table
   uses the least time from {repeats} interleaved runs for each, divided by its number of calls.
-- SciPy `{scipy}` / NumPy `{numpy}` targets the same run duration with up to {batch:,} inputs per
-  batch and uses the best of {repeats} separate runs.
+- SciPy `{scipy}` / NumPy `{numpy}` targets the same run duration, with the same inputs repeated
+  to fill batches of up to {batch:,}, and uses the best of {repeats} separate runs.
 - Run `just bench` to regenerate this report. It needs `cargo`, `g++`, `uv`, and internet
   access for the first download of xsf.
 """
