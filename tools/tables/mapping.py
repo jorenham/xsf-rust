@@ -4687,7 +4687,7 @@ HYP2F1_FLOORS: Final = (
 def _hyp2f1_complex_poly(
     args: tuple[float, ...], degree: int
 ) -> tuple[Fraction, Fraction]:
-    """Evaluate short terminating series exactly to preserve zeros."""
+    """Evaluate polynomials of degree <= 10 exactly to preserve zeros."""
     a, b, c, x, y = map(Fraction, args)
     coefficients = [Fraction(1)]
     for k in range(degree):
@@ -4701,7 +4701,11 @@ def _hyp2f1_complex_poly(
 def _hyp2f1_complex_ref(
     a: mp.mpf, b: mp.mpf, c: mp.mpf, x: mp.mpf, y: mp.mpf
 ) -> mp.mpc:
-    """`specs.c_hyp2f1`, but exact for polynomials and c = a or c = b (DLMF 15.4.6)."""
+    """`specs.c_hyp2f1` with exact rationals for polynomials of degree <= 10.
+
+    Sum longer polynomials term by term. For c = a or c = b, use (1 - z)^(-b)
+    or (1 - z)^(-a), respectively (DLMF 15.4.6).
+    """
     args = tuple(map(float, (a, b, c, x, y)))
     z = mp.mpc(x, y)
     degree = _hyp2f1_degree(*args[:3])
@@ -4725,7 +4729,11 @@ def _hyp2f1_complex_ref(
 def _hyp2f1_complex_arb(
     a: flint.arb, b: flint.arb, c: flint.arb, z: flint.acb
 ) -> flint.acb:
-    """Arb's 2F1, but exact for polynomials and c = a or c = b (DLMF 15.4.6)."""
+    """Arb's 2F1 with exact rationals for polynomials of degree <= 10.
+
+    Sum longer polynomials term by term. For c = a or c = b, use (1 - z)^(-b)
+    or (1 - z)^(-a), respectively (DLMF 15.4.6).
+    """
     args = tuple(map(float, (a, b, c, z.real, z.imag)))
     degree = _hyp2f1_degree(*args[:3])
     if degree is not None:
@@ -6225,8 +6233,12 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
                 ),
                 overrides=(
                     Override(
-                        lambda a: a[0] == a[1] == a[2] > 0,
-                        "xsf has NaN for coincident parameters (#1495, #1901, #2139, #2142)",
+                        lambda a: (
+                            a[0] == a[1] == a[2] in (1, 10)
+                            and {abs(a[3]), abs(a[4])} <= {1, 10}
+                        ),
+                        "xsf has NaN for coincident parameters (#1901, #2139, #2142, fixed by "
+                        "#2194)",
                     ),
                     _xsf_wrong_at(
                         "xsf loses accuracy in the Lopez-Temme series (#2196)",
@@ -6266,6 +6278,7 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
                             0.6448275862068968,
                             0.8724137931034486,
                         ),
+                        (16.25, -1.75, -1.5, 0.4931034482758623, 0.9482758620689657),
                     ),
                     _xsf_wrong_at(
                         "xsf stops the Lopez-Temme series at its first odd term (#1869, #2105)",
@@ -6274,7 +6287,8 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
                         (-15.75, -0.75, -1.5, 0.4931034482758623, 0.7965517241379312),
                     ),
                     _xsf_wrong_at(
-                        "xsf loses accuracy in the integer-excess 1 - z series (#1495)",
+                        "xsf loses accuracy in the 1 - z series at the integer excess "
+                        "c - a - b = -4 (#1495)",
                         (4.25, 16.25, 16.5, 0.5263157894736841, 0.7368421052631575),
                     ),
                     _xsf_wrong_at(
