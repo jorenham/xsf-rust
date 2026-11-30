@@ -4,6 +4,8 @@ Both programs time the same distinct inputs from a scrambled Sobol net, repeated
 `MIN_SECONDS` of time per run for each program. The table uses the least time per program over
 `REPEATS` interleaved runs within `BUDGET`, divided by the total number of calls.
 
+SciPy times array calls on the same inputs where a matching ufunc is available.
+
 Run `just bench` to write docs/performance.md, or pass function names or `--section TITLE`
 to print a filtered report.
 """
@@ -13,13 +15,18 @@ import math
 import os
 import platform
 import subprocess
+import time
+import warnings
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import Final
 
 import fuzz_diff
+import numpy as np
+import scipy_funcs
 import specs
 from domain_diff import (
     BUDGET,
@@ -31,6 +38,7 @@ from domain_diff import (
     positive,
     sample,
 )
+from scipy import special as sp
 
 import accuracy
 
@@ -38,10 +46,32 @@ import accuracy
 DEFAULT_POINTS: Final = 2**7
 # Use a fraction of the target to reduce probe noise without timing a full run.
 PROBE_SECONDS: Final = MIN_SECONDS / REPEATS
+# A batch this size amortizes ufunc dispatch for cheap functions such as erf.
+SCIPY_BATCH_POINTS: Final = 2**10
+COMPLEX_PARTS: Final = {
+    ("re", "im"),
+    ("xr", "xi"),
+    ("yr", "yi"),
+    ("zr", "zi"),
+    ("pr", "pi"),
+}
+SCIPY_CALLS: Final[dict[str, Callable[..., object] | None]] = {
+    # SciPy's shifted Jacobi uses different parameters and normalization.
+    "eval_sh_jacobi": None,
+    "eval_sh_jacobi#c": None,
+}
 NS_PER_SECOND: Final = 10**9  # nanoseconds in one second
 SLOW_RATIO: Final = 2.0
 FAST_MARK: Final = "\u26a1"  # high voltage, a yellow emoji
-COLUMNS: Final = ("function", "domain", "inputs", "xsf-rust (ns)", "xsf (ns)", "ratio")
+COLUMNS: Final = (
+    "function",
+    "domain",
+    "inputs",
+    "xsf-rust (ns)",
+    "xsf (ns)",
+    "ratio",
+    "scipy (ns)",
+)
 REPORT: Final = accuracy.ROOT / "docs" / "performance.md"
 
 HEADER: Final = """\
@@ -55,9 +85,11 @@ Nanoseconds per call of xsf-rust and the C++ [xsf](https://github.com/scipy/xsf)
 - **ratio** is xsf-rust time divided by xsf time. A ratio below 1 means xsf-rust is faster.
 - **{bad}** marks a ratio of {slow:g}x or more, and **{good}** a ratio of {fast:g}x or less,
   before rounding. The faster time is bold.
+- **scipy (ns)** is the time per input of a SciPy array call, including output allocation.
 - **{na}** indicates an unavailable timing or ratio.
 
 {compared:,} domains compared, {slower:,} at or above {slow:g}x and {faster:,} at or below {fast:g}x.
+SciPy timings for {scipy_count:,} of {total:,} domains.
 """
 
 METHOD: Final = """\
@@ -67,6 +99,7 @@ METHOD: Final = """\
 - Rust compiler `{rustc}` (release profile)
 {cpp_compiler}- Each program repeats calls on the same inputs to target {seconds:g} s per run. The table
   uses the least of {repeats} interleaved runs for each program, divided by its number of calls.
+- SciPy `{scipy}` / NumPy `{numpy}`, up to {batch:,} inputs per batch, best of {repeats} separate runs.
 - Run `just bench` to regenerate this report. It needs `cargo`, `g++`, `uv`, and internet
   access for the first download of xsf.
 """
@@ -79,6 +112,7 @@ class Result:
     inputs: int
     rust_ns: float | None
     cpp_ns: float | None
+    scipy_ns: float | None
 
     @property
     def ratio(self) -> float | None:
@@ -106,10 +140,12 @@ def row(*cells: str) -> str:
 
 
 def table(results: list[Result]) -> str:
-    lines = [row(*COLUMNS), row("---", "---", "---:", "---:", "---:", "---:")]
+    lines = [row(*COLUMNS), row("---", "---", "---:", "---:", "---:", "---:", "---:")]
     for r in results:
-        rust = accuracy.NA if r.rust_ns is None else f"{r.rust_ns:,.1f}"
-        cpp = accuracy.NA if r.cpp_ns is None else f"{r.cpp_ns:,.1f}"
+        rust, cpp, scipy = (
+            accuracy.NA if ns is None else f"{ns:,.1f}"
+            for ns in (r.rust_ns, r.cpp_ns, r.scipy_ns)
+        )
         # bold the faster time, unless both are equal at the displayed precision
         if r.rust_ns is not None and r.cpp_ns is not None and rust != cpp:
             if r.rust_ns < r.cpp_ns:
@@ -124,7 +160,7 @@ def table(results: list[Result]) -> str:
             elif value <= 1 / SLOW_RATIO:
                 ratio = FAST_MARK + ratio
         lines.append(
-            row(f"`{r.spec.name}`", r.domain, f"{r.inputs:,}", rust, cpp, ratio)
+            row(f"`{r.spec.name}`", r.domain, f"{r.inputs:,}", rust, cpp, ratio, scipy)
         )
     return "\n".join(lines)
 
@@ -147,6 +183,8 @@ def render(
             fast=fast,
             slower=sum(ratio >= SLOW_RATIO for ratio in ratios),
             faster=sum(ratio <= fast for ratio in ratios),
+            scipy_count=sum(r.scipy_ns is not None for r in results),
+            total=len(results),
         ).rstrip("\n")
     ]
     for headings, sec in accuracy.sections(results, lambda r: r.spec):
@@ -162,6 +200,8 @@ def render(
             cpp_compiler=cpp_compiler,
             seconds=MIN_SECONDS,
             repeats=REPEATS,
+            batch=SCIPY_BATCH_POINTS,
+            **scipy_funcs.VERSIONS,
         ).rstrip("\n")
     )
     return "\n\n".join(out) + "\n"
@@ -186,6 +226,97 @@ def repetitions(command: list[str], inp: str) -> int:
             count *= 2
     except subprocess.SubprocessError:
         return 0
+
+
+def scipy_call(spec: specs.Spec, arity: int) -> Callable[..., object] | None:
+    if spec.name in SCIPY_CALLS:
+        return SCIPY_CALLS[spec.name]
+    name = spec.func
+    if (
+        spec.name in scipy_funcs.FUNCS
+        or name.startswith("_")
+        or spec.name not in (name, f"{name}#c")
+    ):
+        return None
+    f = getattr(sp, name, None)
+    if isinstance(f, np.ufunc) and f.nin == arity and f.nout == 1:
+        return f
+    return None
+
+
+def time_scipy(f: Callable[..., object], cols: tuple[np.ndarray, ...]) -> float:
+    deadline = time.perf_counter() + BUDGET
+    size = len(cols[0])
+    batches = [
+        tuple(col[i : i + SCIPY_BATCH_POINTS] for col in cols)
+        for i in range(0, size, SCIPY_BATCH_POINTS)
+    ]
+
+    def elapsed(count: int) -> float:
+        end = start = time.perf_counter()
+        for _ in range(count):
+            for batch in batches:
+                f(*batch)
+                end = time.perf_counter()
+                if end > deadline:
+                    raise TimeoutError(f"exceeded {BUDGET:g} s timing budget")
+        return end - start
+
+    probe = elapsed(1)
+    tiles = SCIPY_BATCH_POINTS // size
+    if tiles > 1 and probe * tiles > PROBE_SECONDS:
+        tiles = int(PROBE_SECONDS / probe)
+    if tiles > 1:
+        batches = [tuple(np.tile(col, tiles) for col in cols)]
+        probe = elapsed(1)
+
+    count = 1
+    while probe < PROBE_SECONDS:
+        count *= 2
+        probe = elapsed(count)
+    count = math.ceil(count * MIN_SECONDS / probe)
+    best = min(elapsed(count) for _ in range(REPEATS))
+    return best * NS_PER_SECOND / (sum(len(batch[0]) for batch in batches) * count)
+
+
+def scipy_ns(
+    spec: specs.Spec, dom: specs.Domain, xs: list[accuracy.Args], desc: str
+) -> float | None:
+    pairs = {i for i, pair in enumerate(pairwise(spec.args)) if pair in COMPLEX_PARTS}
+    if (f := scipy_call(spec, len(spec.args) - len(pairs))) is None:
+        return None
+    try:
+        ints = {
+            i
+            for i, dist in enumerate(dom.dists)
+            if isinstance(dist, (specs.Int, specs.ILU))
+        }
+        if dom.call.endswith("_l"):
+            ints.add(0)
+        cols: list[np.ndarray] = []
+        raw = iter(enumerate(zip(*xs, strict=True)))
+        for i, values in raw:
+            if i in pairs:
+                # Assign the parts separately to keep the signs of zeros on branch cuts.
+                z = np.empty(len(xs), dtype=np.complex128)
+                z.real, z.imag = values, next(raw)[1]
+                cols.append(z)
+            else:
+                cols.append(
+                    np.array(values, dtype=np.int64 if i in ints else np.float64)
+                )
+        with np.errstate(all="ignore"), warnings.catch_warnings(action="ignore"):
+            return time_scipy(f, tuple(cols))
+    except (
+        ArithmeticError,
+        RuntimeError,
+        TimeoutError,
+        TypeError,
+        ValueError,
+        sp.SpecialFunctionError,
+    ) as error:
+        accuracy.log(f"{spec.name} [{desc}]: SciPy timing unavailable ({error})")
+        return None
 
 
 def measure(
@@ -220,7 +351,8 @@ def measure(
                     for t, n in zip(times, counts, strict=True)
                 )
                 cpp_ns = other_ns[0] if other_ns else None
-            yield Result(spec, dom.pretty(spec.args), len(xs), rust_ns, cpp_ns)
+            scipy = scipy_ns(spec, dom, xs, desc)
+            yield Result(spec, dom.pretty(spec.args), len(xs), rust_ns, cpp_ns, scipy)
 
 
 def main() -> None:
