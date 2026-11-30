@@ -109,6 +109,36 @@ fn test_hyp2f1_c64_small_negative_upper_parameters() {
 }
 
 #[test]
+fn test_hyp2f1_c64_small_negative_outside_pfaff_tail() {
+    // Arb at the exact binary64 inputs.
+    for (a, b, c, z, expected) in [
+        (
+            -0.3932,
+            -0.3472,
+            -435.8,
+            c64(0.5021, -0.2831),
+            c64(0.999_787_053_799_284_6, 8.494_333_769_585_359e-5),
+        ),
+        (
+            -1.741,
+            -1.994,
+            -319.8,
+            c64(0.2426, -0.9674),
+            c64(0.997_355_484_401_739_6, 0.010_495_618_998_555_919),
+        ),
+        (
+            -0.3847,
+            -0.9426,
+            -308.9,
+            c64(0.6158, 0.6614),
+            c64(2_435_920_105_637_012.5, 2_627_472_522_091_448.0),
+        ),
+    ] {
+        np_assert_allclose!([xsf::hyp2f1(a, b, c, z)], [expected], rtol = 8e-14);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_pfaff_accuracy() {
     // Arb at the exact binary64 inputs.
     for sign in [-1.0, 1.0] {
