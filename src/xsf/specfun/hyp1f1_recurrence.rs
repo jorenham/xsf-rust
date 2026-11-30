@@ -92,15 +92,30 @@ fn apply_recurrence_relation_backward(
     mut second: f64,
     log_scaling: &mut i64,
 ) -> (f64, f64) {
+    /// The rescaling margin for the two terms in a backward step.
+    const MARGIN: f64 = 2048.0;
+    /// A factor of two inside the rescaling limits, to allow for rounding in the tests.
+    const SAFE_TERM: core::ops::RangeInclusive<f64> =
+        f64::MIN_POSITIVE * (2.0 * MARGIN)..=f64::MAX / (2.0 * MARGIN);
     for k in 0..number_of_steps {
         let (a, b, c) = get_coefs(-k);
+        let rb = b / -a;
+        let rc = c / -a;
+        let mut left = rb * second;
+        let mut right = rc * first;
 
-        // NOTE: `MIN_POSITIVE * 2048` comes first, as a subnormal `MIN_POSITIVE * (a / b)` is slow.
-        if (second != 0.0)
-            && (((f64::MAX * (a / b) / 2048.0).abs() < second.abs())
-                || ((f64::MAX * (a / c) / 2048.0).abs() < first.abs())
-                || ((f64::MIN_POSITIVE * 2048.0 * (a / b)).abs() > second.abs())
-                || ((f64::MIN_POSITIVE * 2048.0 * (a / c)).abs() > first.abs()))
+        // Unlike in xsf, skip the scaling tests if both products are safely inside their limits.
+        let safe = SAFE_TERM.contains(&left.abs())
+            && SAFE_TERM.contains(&right.abs())
+            && rb.is_normal()
+            && rc.is_normal();
+        // NOTE: `MIN_POSITIVE * MARGIN` goes first; a subnormal `MIN_POSITIVE * (a / b)` is slow.
+        if !safe
+            && (second != 0.0)
+            && (((f64::MAX * (a / b) / MARGIN).abs() < second.abs())
+                || ((f64::MAX * (a / c) / MARGIN).abs() < first.abs())
+                || ((f64::MIN_POSITIVE * MARGIN * (a / b)).abs() > second.abs())
+                || ((f64::MIN_POSITIVE * MARGIN * (a / c)).abs() > first.abs()))
         {
             // Rescale everything:
             let log_scale = second.abs().ln() as i32;
@@ -108,9 +123,11 @@ fn apply_recurrence_relation_backward(
             second *= scale;
             first *= scale;
             *log_scaling += i64::from(log_scale);
+            left = rb * second;
+            right = rc * first;
         }
         // scale each part separately to avoid spurious overflow:
-        let next = (b / -a) * second + (c / -a) * first;
+        let next = left + right;
 
         first = second;
         second = next;

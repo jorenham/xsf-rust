@@ -499,12 +499,12 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
     chg
 }
 
-/// The terms of `hyp1f1_sum`: complex, or double-double for about twice the precision.
+/// The terms of `hyp1f1_sum`: real, complex, or double-double for about twice the precision.
 trait Term: Copy + Default + Mul<f64, Output = Self> {
     /// the relative precision `2 u` of the error bound
     const EPS: f64;
     fn norm(self) -> f64;
-    /// `sum += self`, with the Kahan compensation `comp` for `C64`
+    /// `sum += self`, with the Kahan compensation `comp` for `f64` and `C64`
     fn add_to(self, sum: &mut Self, comp: &mut Self);
 }
 
@@ -765,8 +765,24 @@ fn chgm_series(a: f64, b: f64, x: f64, x0: f64) -> Option<(f64, f64)> {
     } else {
         0.0
     };
-    hyp1f1_series(a, b, c64(x, 0.0), c64(s.exp(), 0.0), x0.min(0.0) - s, None)
-        .map(|(hg, err)| (hg.re, err))
+    let scale = s.exp();
+    let log_scale = x0.min(0.0) - s;
+    let abs_x = x.abs();
+    // Unlike in xsf, use real Kahan summation where the absolute series stays near exp(MAXLOG/2).
+    if b > 0.0
+        && b.is_finite()
+        && log_scale == 0.0
+        && abs_x <= MAXLOG / 2.0
+        && a.abs() * (abs_x / b) <= MAXLOG / 2.0
+    {
+        let next_term = |t, n| t * ((a + n) / (n + 1.0) * (x / (b + n)));
+        let result = hyp1f1_sum(a, b, abs_x, next_term, scale, 0.0, None);
+        // Keep the complex path for the sign of a zero sum.
+        if result.is_none_or(|(hg, _)| hg != 0.0) {
+            return result;
+        }
+    }
+    hyp1f1_series(a, b, c64(x, 0.0), c64(scale, 0.0), log_scale, None).map(|(hg, err)| (hg.re, err))
 }
 
 /// `chgm_series` in double-double, with `log_scale = min(x0, 0)`.
@@ -1114,22 +1130,23 @@ fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, correct_phase: bool) -> Option<
             dt.mul_add(derivative, value)
         }
     };
-    let f = |n| {
-        if scaled {
-            hyp0f1(b + n, -t * t / 4.0)
-        } else if n == 0.0 {
-            // J_(b-1) = (2b/t) J_b - J_(b+1) (DLMF 10.6.1), since `b - 1` can round off a tiny `b`
-            2.0 * b / t * j(b) - j(b + 1.0)
-        } else {
-            j(b - 1.0 + n)
-        }
+    let f = |n| hyp0f1(b + n, -t * t / 4.0);
+    let (jb, jb1) = if scaled {
+        (0.0, 0.0)
+    } else {
+        (j(b), j(b + 1.0))
     };
     let amplitude = if correct_phase {
         (2.0 / (PI * t)).sqrt()
     } else {
         0.0
     };
-    let mut sum = f(0.0);
+    let mut sum = if scaled {
+        f(0.0)
+    } else {
+        // J_(b-1) = (2b/t) J_b - J_(b+1) (DLMF 10.6.1), since `b - 1` can round off a tiny `b`
+        2.0 * b / t * jb - jb1
+    };
     let mut abs_sum = sum.abs();
     let mut p = 1.0;
     // B_(n-2), B_(n-1) and B_n, with B_0 = 1 and B_1 = 0
@@ -1138,7 +1155,20 @@ fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, correct_phase: bool) -> Option<
         if scaled {
             p *= t / 2.0 / (b + n - 1.0);
         }
-        let term = bn * p * f(n);
+        // Unlike in xsf, reuse the Tricomi seed values at matching rounded Bessel orders.
+        let value = if scaled {
+            f(n)
+        } else {
+            let v = b - 1.0 + n;
+            if v == b {
+                jb
+            } else if v == b + 1.0 {
+                jb1
+            } else {
+                j(v)
+            }
+        };
+        let term = bn * p * value;
         sum += term;
         abs_sum += term.abs();
         // Decline at a small or cancelling projection without waiting for convergence.
