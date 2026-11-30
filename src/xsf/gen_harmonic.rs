@@ -138,13 +138,15 @@ fn normalized_sum_powers(j: u64, k: u64, n: u64, a: f64) -> f64 {
         if a == 1.0 && m == 1 {
             0
         } else {
-            em_tail_start(m, n, a).map_or(n - m + 1, |start| start - m)
+            // Count each tail as the direct terms it replaces at the cutoff.
+            em_tail_start(m, n, a).map_or(n - m + 1, |start| start - m + EM_TAIL_LIMIT)
         }
     };
     // Split long ranges when they require fewer direct terms.
-    if (n > DIRECT_LIMIT && direct_terms(j, k).saturating_add(direct_terms(1, n)) < n)
-        // Overflow at the upper endpoint lets the denominator return immediately.
-        || (n as f64).powf(-a).is_infinite()
+    if n > DIRECT_LIMIT
+        && (direct_terms(j, k).saturating_add(direct_terms(1, n)) < n
+            // Overflow at the upper endpoint lets the denominator return immediately.
+            || (n as f64).powf(-a).is_infinite())
     {
         return long_sum_powers(j, k, a) / long_sum_powers(1, n, a);
     }
