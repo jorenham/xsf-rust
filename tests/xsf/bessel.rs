@@ -2041,7 +2041,12 @@ fn test_riccati_n1() {
 
 #[test]
 fn test_riccati_j_all_orders() {
-    // Arb; NaN or 0 in xsf above `msta1(x, 200)` (here 177) and for `|x| < 1e-100`, and `rj[1]`
+    fn check<const N: usize>(x: f64, k: usize, expected: [f64; 2]) {
+        let (rj, dj) = xsf::riccati_j::<N>(x);
+        np_assert_allclose!([rj[k], dj[k]], expected, rtol = 1e-12);
+    }
+
+    // Arb; 0 in xsf for `|x| < 1e-100`, and `rj[1]`
     // cancels for `N = 2`
     let (rj, dj) = xsf::riccati_j::<201>(10.0);
     np_assert_allclose!(
@@ -2061,6 +2066,14 @@ fn test_riccati_j_all_orders() {
         [3.333_333_333_300_000_5e-11, 6.666_666_666_533_334e-6],
         rtol = 1e-15
     );
+
+    // High orders and underflow cases from xsf's `test_rctj.cpp`.
+    check::<301>(1.0, 105, [1.959_972_852_810_204_7e-201, 2.077_479_204_464_568_3e-199]);
+    check::<121>(1e-3, 45, [3.113_038_425_054_582_7e-209, 1.431_997_675_190_372_7e-204]);
+    check::<301>(10.0, 176, [3.054_504_440_501_071_4e-198, 5.397_861_821_994_432e-197]);
+    check::<301>(1.0, 300, [0.0, 0.0]); // underflows
+    check::<9>(1e-40, 7, [0.0, 3.946_670_613_337_28e-286]); // underflows, but the derivative does not
+    check::<5>(1e-90, 3, [0.0, 3.809_523_809_523_81e-272]);
 }
 
 /// Ported from xsf's `test_rctj.cpp` (rtol 1e-13 instead of 1e-12)
