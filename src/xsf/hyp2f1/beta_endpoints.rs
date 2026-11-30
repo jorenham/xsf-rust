@@ -43,14 +43,11 @@ pub(super) fn evaluate(
 #[cold]
 #[inline(never)]
 pub(super) fn retry(a: f64, b: f64, c: f64, z: C64, radius: f64, value: C64) -> C64 {
-    if a.max(b) > 0.0 {
-        match evaluate(a, b, c, z, radius, || true) {
-            Some(Endpoint::Accepted(endpoint)) => return endpoint,
-            Some(Endpoint::Bounded(estimate)) => return estimate.keep_if_close(value),
-            None => {},
-        }
+    match evaluate(a, b, c, z, radius, || true) {
+        Some(Endpoint::Accepted(endpoint)) => endpoint,
+        Some(Endpoint::Bounded(estimate)) => estimate.keep_if_close(value),
+        None => value,
     }
-    value
 }
 
 // Unlike in xsf, deform the Euler beta integral from [0, 1] through t = 1/z.
