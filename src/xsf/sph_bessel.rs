@@ -146,8 +146,8 @@ fn sph_bessel_jac_tiny<T: Num, const REAL_J: bool>(n: i64, z: T) -> Option<T> {
         if REAL_J {
             // Unlike in xsf, skip the product if its rounded factors force it to zero.
             // Each factor is at most 2^-e since |z| <= 2^(1-e) and every divisor is at least 3.
-            // At this cutoff the rounded product is at most the least subnormal, and n/(2n+1) <= 1/2
-            // rounds it to zero.
+            // At this cutoff the rounded product is at most the least subnormal, and
+            // n/(2n+1) <= 1/2 rounds it to zero.
             let e = -i64::from(binary_exponent(abs_z));
             if (n - 1).saturating_mul(e) >= i64::from(1 - MIN_SUBNORMAL_EXP) {
                 return T::from(0.0);
@@ -359,7 +359,8 @@ fn sph_bessel_recur(n: i64, x: f64, mut s0: f64, mut s1: f64) -> (f64, f64) {
     (s0, s1)
 }
 
-/// `(j_{n-1}(x), j_n(x))` by upward recurrence (stable for `x > n`), or `(j_0(x), j_0(x))` for `n = 0`.
+/// `(j_{n-1}(x), j_n(x))` by upward recurrence (stable for `x > n`), or `(j_0(x), j_0(x))` for
+/// `n = 0`.
 #[inline]
 fn sph_bessel_j_recur(n: i64, x: f64) -> (f64, f64) {
     let s0 = x.sin() / x;
