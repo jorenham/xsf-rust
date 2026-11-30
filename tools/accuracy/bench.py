@@ -115,23 +115,25 @@ def main() -> None:
             xs = sample(spec.name, i, opts.points, seed)
             inp = accuracy.dump_input([(dom.call or spec.func, x) for x in xs])
             cmds = [rust, cpp] if spec.cpp and dom.cpp else [rust]
+            # Each program gets its own repeat count, so neither exceeds the budget.
             counts = [repetitions(cmd, inp) for cmd in cmds]
-            repeats = max(counts) if all(counts) else 0
-            calls = len(xs) * repeats
             times = (
-                best_seconds([[*cmd, str(repeats)] for cmd in cmds], inp)
-                if repeats
+                best_seconds(
+                    [[*cmd, str(n)] for cmd, n in zip(cmds, counts, strict=True)], inp
+                )
+                if all(counts)
                 else None
             )
             rust_ns, cpp_ns, ratio = "-", "-", "-"
             if times is None:
                 accuracy.log(f"{spec.name} [{desc}]: timing unavailable")
             else:
-                rust_ns = f"{times[0] * NS_PER_SECOND / calls:.1f}"
-                if len(times) > 1:
-                    cpp_ns = f"{times[1] * NS_PER_SECOND / calls:.1f}"
-                    if times[1]:
-                        ratio = f"{times[0] / times[1]:.2f}x"
+                ns = [t * NS_PER_SECOND / (len(xs) * n) for t, n in zip(times, counts)]
+                rust_ns = f"{ns[0]:.1f}"
+                if len(ns) > 1:
+                    cpp_ns = f"{ns[1]:.1f}"
+                    if ns[1]:
+                        ratio = f"{ns[0] / ns[1]:.2f}x"
             row([spec.name, desc, str(len(xs)), rust_ns, cpp_ns, ratio])
 
     rustc = os.environ.get("RUSTC", "rustc")
