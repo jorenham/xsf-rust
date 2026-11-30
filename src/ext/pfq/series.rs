@@ -448,6 +448,7 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     const LAST_PREFIX: u32 = 1 << PFQ_LONG_MAXITER.ilog2();
     // For positive z below this interval, z^n falls by a factor of e or more every 16 terms.
     const NEAR_ONE: core::ops::RangeInclusive<f64> = (1.0 - 1.0 / 16.0)..=1.0;
+
     let balanced = a.len() >= 3 && a.len() == b.len() + 1;
     // Preserve the unit-upper 3F2 endpoint dispatch at the immediate neighbor below unity.
     let unit_upper = a.len() == 3 && a.contains(&1.0) && pfq_settled(a, b) == 0.0;
@@ -456,6 +457,8 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     }
     // Compatibility gate preserving None in test_hyp3f2_positive_integer_shift_at_one.
     (z != 1.0 || !unit_upper || b.iter().all(|&v| 1.0 + v > 1.0)).then_some(())?;
+
+    // Build Norlund's coefficients and their total shift.
     let mut s = 0.0;
     let mut c = [0.0; ORDER + 1];
     c[0] = 1.0;
@@ -471,6 +474,7 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         }
         s += shift;
     }
+
     // Two dyadic prefixes must reach the quadratic scale of the gamma-ratio corrections.
     let start = a.iter().chain(b).fold(s * s + 1.0, |v, x| v + x * x);
     let exponent = super::sum_dd(b) - super::sum_dd(a) + 1.0;
@@ -478,6 +482,7 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let size = a.iter().chain(b).map(|v| v.abs()).sum::<f64>();
     let drift = (a.len() + b.len() + 2) as f64 * Dd::EPSILON * (size + 1.0);
     (2.0 * start <= f64::from(LAST_PREFIX) && (z != 1.0 || gap > drift)).then_some(())?;
+
     let sensitive_gap = z == 1.0 && a.len() == 3 && !unit_upper;
     let checked = pfq_extreme(a, b);
     let (mut sum, mut term, mut abs_sum) = (Dd::ZERO, Dd::ONE, 0.0);
@@ -490,6 +495,8 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         if n < N || !n.is_power_of_two() || f64::from(n) < start {
             continue;
         }
+
+        // Sum the inverse-factorial expansion at this prefix.
         let n = f64::from(n);
         let (mut scale, mut factor, mut tail, mut noise) = (1.0, 0.0, 0.0, 0.0);
         let mut last_kernel = 0.0;
@@ -511,12 +518,14 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         }
         // Raising the lower Gauss parameter decreases the first omitted kernel.
         let omitted = (c[ORDER] * scale).abs() * (last_kernel + (tail / factor).abs());
+
         let weight = term.hi / factor;
         let correction = weight * tail;
         let y = (sum + correction).hi;
         let rounding = n * pfq_ratio_roundings(a, b) * Dd::EPSILON * (abs_sum + correction.abs());
         let err = rounding + weight.abs() * (omitted + noise) + (y - previous).abs();
         let estimate = Estimate::absolute((y, err + f64::EPSILON * y.abs()));
+
         // Compatibility gate preserving None in test_hyp3f2_positive_at_one.
         let resolved = !sensitive_gap || f64::EPSILON * correction.abs() <= gap * PFQ_TOL * y.abs();
         if estimate.is_accurate() && resolved {
