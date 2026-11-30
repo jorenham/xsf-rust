@@ -363,7 +363,12 @@ fn hyp2f1_transform1_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -
     move || (factor1 * generator1(), factor2 * generator2())
 }
 
-fn hyp2f1_transform1_limit_series_generator(a: f64, b: f64, m: f64, z: C64) -> impl FnMut() -> C64 {
+fn hyp2f1_transform1_limit_series_generator(
+    a: f64,
+    b: f64,
+    m: f64,
+    z: C64,
+) -> impl FnMut() -> (C64, C64, [f64; 4]) {
     /* 1 - z transform in limit as c - a - b approaches an integer m. */
     let mut d1 = digamma(a);
     let mut d2 = digamma(b);
@@ -374,6 +379,7 @@ fn hyp2f1_transform1_limit_series_generator(a: f64, b: f64, m: f64, z: C64) -> i
     let mut k: i32 = 0;
     move || {
         let term = (d1 + d2 - d3 - d4 + log_1_z) * factor;
+        let state = (term, factor, [d1, d2, d3, d4]);
         let k_ = f64::from(k);
         // Use digamma(x + 1) = digamma(x) + 1/x
         d1 += 1.0 / (a + k_); // d1 = digamma(a + k)
@@ -382,7 +388,7 @@ fn hyp2f1_transform1_limit_series_generator(a: f64, b: f64, m: f64, z: C64) -> i
         d4 += 1.0 / (1.0 + k_); // d4 = digamma(1 + k)
         factor *= (1.0 - z) * ((a + k_) * (b + k_) / ((k_ + 1.0) * (m + k_ + 1.0)));
         k += 1;
-        term
+        state
     }
 }
 
@@ -646,12 +652,13 @@ fn geometric_tail(last: f64, ratio: f64) -> f64 {
 }
 
 /// `series_eval_cancellation`, but converged only after three successive small terms
+/// and when the generator allows stopping
 //
 // One term of the limit or paired series can vanish with its logarithmic coefficient.
-fn series_eval_settled(mut g: impl FnMut() -> C64) -> Cancelled {
+fn series_eval_settled(mut g: impl FnMut(f64) -> (C64, bool)) -> Cancelled {
     let (mut sum, mut abs_sum, mut small) = (C64::ZERO, 0.0, 0);
-    for _ in 0..HYP2F1_MAXITER {
-        let term = g();
+    for k in 0..HYP2F1_MAXITER {
+        let (term, can_stop) = g(k as f64);
         sum += term;
         abs_sum += term.norm();
         // (a NaN sum never settles)
@@ -663,7 +670,7 @@ fn series_eval_settled(mut g: impl FnMut() -> C64) -> Cancelled {
         } else {
             0
         };
-        if small == 3 {
+        if small >= 3 && can_stop {
             return Cancelled {
                 value: sum,
                 cancellation: cancellation(abs_sum, sum),
@@ -1070,12 +1077,14 @@ fn lopez_temme_form(a: f64, b: f64, c: f64, z: C64) -> (f64, f64, C64, Option<C6
 /// and the relative error estimate of the recovered gamma prefactor
 //
 // Unlike in xsf, `settled` or a cancelled gamma ratio sums the series with `series_eval_settled`.
+// The recovered prefactor's relative error estimate is also returned.
 fn hyp2f1_transform1_limiting_case(
     a: f64,
     b: f64,
     c: f64,
     z: C64,
     settled: bool,
+    retry_error: Option<&mut f64>,
 ) -> (Cancelled, f64) {
     /* 1 - z transform in limiting case where c - a - b approaches an integer m. */
     let m = (c - a - b).round();
@@ -1097,7 +1106,7 @@ fn hyp2f1_transform1_limiting_case(
         recovered.map_or(ratio, |(value, _)| value)
     };
     let mut result = C64::ZERO;
-    let (prefactor, series_generator) = if m >= 0.0 {
+    let (prefactor, mut series_generator) = if m >= 0.0 {
         if m != 0.0 {
             let series_generator = hypergeometric_series_generator(a, b, 1.0 - m, 1.0 - z);
             result +=
@@ -1116,10 +1125,30 @@ fn hyp2f1_transform1_limiting_case(
         let series_generator2 = hyp2f1_transform1_limit_series_generator(a, b, -m, z);
         (c64(prefactor, 0.0), series_generator2)
     };
-    let series = if settled || recovered.is_some() {
-        series_eval_settled(series_generator)
+    let series = if let Some(error) = retry_error {
+        let w = 1.0 - z;
+        let (radius, log_error) = (w.norm(), f64::EPSILON * w.ln().norm());
+        let (mut digamma_roundoff, mut tail) = (0.0, f64::INFINITY);
+        let series = series_eval_settled(|k| {
+            let (term, factor, d) = series_generator();
+            digamma_roundoff += f64::EPSILON * d.into_iter().map(f64::abs).sum::<f64>();
+            let factor_norm = factor.norm();
+            let roundoff = (digamma_roundoff + log_error) * factor_norm;
+            *error += roundoff;
+            // Past both upper poles, the factor ratios are bounded by radius.
+            if k > (-a).max(-b) {
+                let slope = 1.0 / (a + k) + 1.0 / (b + k);
+                let head = term.norm() + roundoff + factor_norm * slope / (1.0 - radius);
+                tail = geometric_tail(head, radius);
+            }
+            (term, tail.is_finite())
+        });
+        *error = prefactor.norm() * (*error + tail);
+        series
+    } else if settled || recovered.is_some() {
+        series_eval_settled(|_| (series_generator().0, true))
     } else {
-        series_eval_cancellation(series_generator)
+        series_eval_cancellation(|| series_generator().0)
     };
     let abs_sum = result.norm() + prefactor.norm() * series.value.norm() * series.cancellation;
     result += prefactor * series.value;
@@ -2017,11 +2046,14 @@ fn hyp2f1_near_balance_retry(
 #[cold]
 #[inline(never)]
 fn hyp2f1_zero_balance(a: f64, b: f64, c: f64, w: C64) -> Bounded {
-    let (series, prefactor_error) = hyp2f1_transform1_limiting_case(a, b, c, 1.0 - w, true);
+    let mut series_error = 0.0;
+    let (series, prefactor_error) =
+        hyp2f1_transform1_limiting_case(a, b, c, 1.0 - w, true, Some(&mut series_error));
     // Allow for the accumulated roundoff of the term recurrence.
     // The term cap is a roundoff heuristic.
     let error = Estimate::from(series).error * HYP2F1_MAXITER as f64
-        + prefactor_error * series.value.norm();
+        + prefactor_error * series.value.norm()
+        + series_error;
     Bounded { series, error }
 }
 
@@ -2055,7 +2087,7 @@ fn hyp2f1_paired(
     let (mut error, mut last, mut ratio) = (0.0, 0.0, 0.0);
     let mut upper = C64::ONE; // w^k B_k
     let mut k = 0.0;
-    let series = series_eval_settled(|| {
+    let series = series_eval_settled(|_| {
         let expm1 = crate::xsf::cexpm1(log_ratio - log_power);
         let term = upper * expm1;
         // (that of the exponent, and the rounding of the k factors of w^k B_k)
@@ -2074,7 +2106,7 @@ fn hyp2f1_paired(
         let factor = w * (shifted / (n * (n + m + d)));
         upper *= factor;
         (last, ratio, k) = (term.norm(), factor.norm(), n);
-        term
+        (term, true)
     });
     let value = series.value * prefactor;
     // A product whose imaginary part cancels by more than 1 / |d| loses more than the unpaired
@@ -2130,7 +2162,8 @@ fn hyp2f1_transform1_offset(a: f64, b: f64, c: f64, w: C64) -> Option<Estimate> 
 #[cold]
 fn hyp2f1_transform1_near_limit(a: f64, b: f64, c: f64, z: C64, offset: f64, result: C64) -> C64 {
     // At the integer balance, which its gamma ratios assume.
-    let (limit, _) = hyp2f1_transform1_limiting_case(a, b, a + b + (c - a - b).round(), z, true);
+    let (limit, _) =
+        hyp2f1_transform1_limiting_case(a, b, a + b + (c - a - b).round(), z, true, None);
     // A heuristic for the relative derivative of the terms of the limit in the balance, from
     // their logarithm and digammas (DLMF 15.8.10). The sum amplifies it by its cancellation.
     let sensitivity =
@@ -2170,7 +2203,7 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
             let series_generator = hypergeometric_series_generator(a, b, c, z);
             return series_eval(series_generator);
         }
-        (hyp2f1_transform1_limiting_case(a, b, c, z, false).0, 0.0)
+        (hyp2f1_transform1_limiting_case(a, b, c, z, false, None).0, 0.0)
     } else {
         // Unlike in xsf, pair the two series for a balance near zero.
         // Unlike in xsf, count both terms before their poles cancel near an integer balance.
@@ -2218,7 +2251,9 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     {
         if let Some(check) = hyp2f1_transform1_offset(a, b, c, w).filter(Estimate::accurate) {
             if !result.is_finite() {
-                result = hyp2f1_transform1_limiting_case(a, b, c, z, true).0.value;
+                result = hyp2f1_transform1_limiting_case(a, b, c, z, true, None)
+                    .0
+                    .value;
             }
             return check.keep_if_close(result);
         }
