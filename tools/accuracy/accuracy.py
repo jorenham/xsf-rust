@@ -46,7 +46,7 @@ import tomllib
 import urllib.request
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from operator import itemgetter
 from pathlib import Path
@@ -136,13 +136,15 @@ def cpp_compiler() -> CppCompiler:
     return CppCompiler(path, subprocess.check_output([path, "--version"], text=True))
 
 
+# The flags of SciPy's wheels: meson-python's buildtype=release and b_ndebug=if-release.
+CPP_FLAGS: Final = ("-O3", "-DNDEBUG", "-std=c++17")
+
+
 def build_cpp(compiler: CppCompiler | None = None) -> list[str]:
     compiler = compiler or cpp_compiler()
     inc = fetch_xsf()
     src = HERE / "harness.cpp"
-    # The flags of SciPy's wheels: meson-python's buildtype=release and b_ndebug=if-release.
-    flags = ["-O3", "-DNDEBUG", "-std=c++17"]
-    cmd = [str(compiler.path), *flags, "-I", str(inc), str(src), "-o"]
+    cmd = [str(compiler.path), *CPP_FLAGS, "-I", str(inc), str(src), "-o"]
     # (reuse the build of the same source, xsf commit and command)
     # Include the compiler version and executable, which can change at the same path.
     identity = [*cmd, str(compiler.path.resolve()), compiler.version]
@@ -591,10 +593,31 @@ METHOD: Final = """\
   or both underflow ($`\\lvert f\\rvert`$ < 2.2e-308).
 - **same** is rounded down, and counts any two NaNs as equal.
 - Built on {platform}: xsf-rust with `{rustc}` (release profile), xsf with `{gxx}`
-  (`-O3 -DNDEBUG -std=c++17`, as in SciPy's wheels).
+  (`{cxxflags}`, as in SciPy's wheels).
 - To regenerate, run `just accuracy` (needs `cargo`, `g++`, `uv`, and internet access to
   download xsf). The references are cached in `tools/accuracy/.cache/`.
 """
+
+
+GROUP_LEVEL: Final = 2  # the heading level of a group of sections
+
+
+def sections[T](
+    results: list[T], spec: Callable[[T], specs.Spec]
+) -> Iterator[tuple[list[str], list[T]]]:
+    group = None  # the heading of a group without a table, until one of its subgroups has one
+    for title, level in specs.SECTIONS.items():
+        heading = f"{'#' * level} {title}"
+        if level == GROUP_LEVEL:
+            group = heading
+        sec = [r for r in results if spec(r).section == title]
+        if not sec:
+            continue
+        # the rows of a function together, in the order of their first row
+        rank = {f: i for i, f in enumerate(dict.fromkeys(spec(r).func for r in sec))}
+        sec.sort(key=lambda r: rank[spec(r).func])
+        yield ([group, heading] if level == 3 and group else [heading]), sec
+        group = None
 
 
 def render(results: list[Result], ver: dict[str, str]) -> str:
@@ -607,20 +630,7 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
             **ver,
         ).rstrip("\n")
     ]
-    group = None  # the heading of a group without a table, until one of its subgroups has one
-    for title, level in specs.SECTIONS.items():
-        heading = f"{'#' * level} {title}"
-        if level == 2:
-            group = heading
-        sec = [r for r in results if r.spec.section == title]
-        if not sec:
-            continue
-        # the rows of a function together, in the order of their first row
-        rank = {f: i for i, f in enumerate(dict.fromkeys(r.spec.func for r in sec))}
-        sec.sort(key=lambda r: rank[r.spec.func])
-        if level == 3 and group:
-            out.append(group)
-        group = None
+    for headings, sec in sections(results, lambda r: r.spec):
         impls = ["rust", "cpp"] + (["std"] if any(r.spec.std for r in sec) else [])
         # the notes of this section, as footnote marks in order of first use, SciPy's last
         notes = dict.fromkeys(note for r in sec for note in r.spec.note.split())
@@ -650,11 +660,11 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
         used = {r.second for r in sec}
         second = " / ".join(s for s in (IMPLS["cpp"], "SciPy", "NumPy") if s in used)
         names = [(second or IMPLS[i]) if i == "cpp" else IMPLS[i] for i in impls]
-        out += [heading, table(names, rows)]
+        out += [*headings, table(names, rows)]
         texts = specs.NOTES | scipy_funcs.NOTES
         out += [f"<sup>{m}</sup> {texts[note]}" for note, m in marks.items()]
     out.append(specs.NOT_COVERED.rstrip("\n"))
-    out.append(METHOD.format(**ver).rstrip("\n"))
+    out.append(METHOD.format(**ver, cxxflags=" ".join(CPP_FLAGS)).rstrip("\n"))
     return "\n\n".join(out) + "\n"
 
 

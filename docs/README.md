@@ -1,16 +1,18 @@
 # Docs
 
-| file                         | contents                                                                              |
-| ---------------------------- | ------------------------------------------------------------------------------------- |
-| [`accuracy.md`](accuracy.md) | relative errors versus mpmath, next to xsf (or SciPy or NumPy) and the Rust std       |
-| [`hyppfq.md`](hyppfq.md)     | where `hyppfq` returns `None`, and its errors elsewhere, for $`p \le 4`$, $`q \le 3`$ |
-| [`scipy.md`](scipy.md)       | the `scipy.special` functions that SciPy computes partly or entirely without xsf      |
+| file                               | contents                                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------------- |
+| [`accuracy.md`](accuracy.md)       | relative errors versus mpmath, next to xsf (or SciPy or NumPy) and the Rust std       |
+| [`hyppfq.md`](hyppfq.md)           | where `hyppfq` returns `None`, and its errors elsewhere, for $`p \le 4`$, $`q \le 3`$ |
+| [`performance.md`](performance.md) | time per call of xsf-rust and xsf over the accuracy domains                           |
+| [`scipy.md`](scipy.md)             | the `scipy.special` functions that SciPy computes partly or entirely without xsf      |
 
 ## Tools
 
 | `just` recipe | does                                                                                                 |
 | ------------- | ---------------------------------------------------------------------------------------------------- |
 | `accuracy`    | regenerates [`accuracy.md`](accuracy.md)                                                             |
+| `bench`       | regenerates [`performance.md`](performance.md)                                                       |
 | `pfq-map`     | regenerates the maps of [`hyppfq.md`](hyppfq.md)                                                     |
 | `fuzz-diff`   | finds random inputs where the working tree (or `--head`) is less accurate than `--base` (Arb checks) |
 | `domain-diff` | counts per domain the better and worse inputs, and the time ratio, of the working tree vs `--base`   |
@@ -18,6 +20,10 @@
 Usage: `just fuzz-diff [--base REV] [--head REV] [--only NAME ...] [--cases N]` and
 `just domain-diff [--base REV] [--head REV] [--only NAME ...] [--points N] [--phase PHASE]`; see
 [`fuzz_diff.py`](../tools/accuracy/fuzz_diff.py) and [`domain_diff.py`](../tools/accuracy/domain_diff.py).
+
+`just bench [NAME ...] [--section TITLE] [--points N]` prints to stdout when given names or
+`--section`, and otherwise rewrites [`performance.md`](performance.md). Quote
+titles that contain spaces, as in `just bench --section "Airy functions"`.
 
 | `domain-diff` exit | meaning (checked in this order)                                                     |
 | ------------------ | ----------------------------------------------------------------------------------- |
