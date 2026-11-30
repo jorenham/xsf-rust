@@ -110,6 +110,7 @@ SCIPY_ALIASES: Final = {
     "prolate_radial2": "pro_rad2_cv",
     "prolate_radial2_nocv": "pro_rad2",
     "prolate_segv": "pro_cv",
+    "riemann_zeta": "zeta",
     "struve_h": "struve",
     "struve_l": "modstruve",
     "tukeylambdacdf": "tklmbda",
@@ -169,7 +170,6 @@ SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
     "kolmogp": kolmogp,
     "lambertw": sp.lambertw,
     "legendre_p": sp.legendre_p,
-    "riemann_zeta": sp.zeta,
     "smirnovc": smirnovc,
     "smirnovci": smirnovci,
     "smirnovp": smirnovp,
@@ -228,7 +228,8 @@ Nanoseconds per call of xsf-rust and the C++ [xsf](https://github.com/scipy/xsf)
 - **ratio** is xsf-rust time divided by xsf time. A ratio below 1 means xsf-rust is faster.
 - **{bad}** marks a ratio of {slow:g}x or more, and **{good}** a ratio of {fast:g}x or less,
   before rounding. The faster of the xsf-rust and xsf times is bold.
-- **scipy (ns)** is the time per input of a SciPy or NumPy array call, including output allocation.
+- **scipy (ns)** is the time per input of a SciPy or NumPy array call, including adapter work
+  (e.g. negating a pdf) and output allocation.
   Each multi-output SciPy timing includes computing and allocating all outputs.
 - **{na}** indicates an unavailable timing or ratio.
 
@@ -244,8 +245,8 @@ METHOD: Final = """\
 {cpp_compiler}- xsf-rust and xsf repeat calls on the same inputs to target {seconds:g} s per run. The table
   uses the least time from {repeats} interleaved runs for each, divided by its number of calls.
 - SciPy `{scipy}` / NumPy `{numpy}` targets the same run duration and uses the best of {repeats}
-  separate runs. Ufuncs repeat inputs in batches of up to {batch:,}. Other array calls use the
-  distinct inputs, grouped where an argument must be a scalar.
+  separate runs. Every call, including grouped and non-ufunc calls, repeats inputs in batches
+  of up to {batch:,}. Input arrays are prepared before timing.
 - Run `just bench` to regenerate this report. It needs `cargo`, `g++`, `uv`, and internet
   access for the first download of xsf.
 """
@@ -425,22 +426,37 @@ def time_scipy(
     f: Callable[..., object], cols: tuple[np.ndarray, ...], grouped: bool
 ) -> float:
     deadline = time.perf_counter() + BUDGET
-    size = len(cols[0])
-    tiles = 1
-    batches: list[tuple[np.ndarray | int, ...]] = []
+    groups: list[tuple[tuple[np.ndarray, ...], tuple[int, ...]]] = []
     if grouped:
-        *arrays, scalars = cols
+        *group_cols, scalars = cols
         for value in np.unique(scalars):
             mask = scalars == value
-            batches.append((*[col[mask] for col in arrays], int(value)))
-    elif isinstance(f, np.ufunc):
-        tiles = SCIPY_BATCH_POINTS // size
-        batches = [
-            tuple(col[i : i + SCIPY_BATCH_POINTS] for col in cols)
-            for i in range(0, size, SCIPY_BATCH_POINTS)
-        ]
+            groups.append((tuple(col[mask] for col in group_cols), (int(value),)))
     else:
-        batches = [cols]
+        groups.append((cols, ()))
+
+    def prepare_batches(
+        max_tiles: int,
+    ) -> tuple[list[tuple[np.ndarray | int, ...]], int]:
+        prepared: list[tuple[np.ndarray | int, ...]] = []
+        points = 0
+        for arrays, scalar in groups:
+            size = len(arrays[0])
+            if size > SCIPY_BATCH_POINTS:
+                prepared.extend(
+                    (*[col[i : i + SCIPY_BATCH_POINTS] for col in arrays], *scalar)
+                    for i in range(0, size, SCIPY_BATCH_POINTS)
+                )
+            else:
+                tiles = min(max_tiles, SCIPY_BATCH_POINTS // size)
+                if tiles > 1:
+                    arrays = tuple(np.tile(col, tiles) for col in arrays)
+                prepared.append((*arrays, *scalar))
+                size *= tiles
+            points += size
+        return prepared, points
+
+    batches, size = prepare_batches(1)
 
     def elapsed(count: int) -> float:
         end = start = time.perf_counter()
@@ -464,12 +480,13 @@ def time_scipy(
         return end - start
 
     probe = elapsed(1)
-    if tiles > 1 and probe * tiles > PROBE_SECONDS:
-        tiles = int(PROBE_SECONDS / probe)
-    if tiles > 1:
-        batches = [tuple(np.tile(col, tiles) for col in cols)]
-        size *= tiles
-        probe = elapsed(1)
+    # Cap repetition using the time for one pass over all of the distinct inputs.
+    max_tiles = int(PROBE_SECONDS / probe)
+    if max_tiles > 1:
+        batches, tiled_size = prepare_batches(max_tiles)
+        if tiled_size > size:
+            probe = elapsed(1)
+        size = tiled_size
 
     count = 1
     while probe < PROBE_SECONDS:
