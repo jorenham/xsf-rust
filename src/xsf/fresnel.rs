@@ -369,7 +369,7 @@ fn fcszo(kf: i32, nt: usize, zo: &mut [C64]) {
     }
 }
 
-/// The first `nt` zeros of C(z) (`kf = 1`) or S(z) (`kf = 2`), see [`fcszo`].
+/// The first `nt` first-quadrant zeros of C(z) (`kf = 1`) or S(z) (`kf = 2`), see [`fcszo`].
 fn fcszo_vec(kf: i32, nt: usize) -> Vec<Complex<f64>> {
     assert!(nt <= c_int::MAX as usize);
 
@@ -488,7 +488,7 @@ pub fn fresnel_zeros(nt: usize) -> (Vec<Complex<f64>>, Vec<Complex<f64>>) {
 
 /// Zeros of the Fresnel integral $S(z)$
 ///
-/// Compute `nt` complex zeros of the Fresnel integral $S(z)$.
+/// Compute the first `nt` complex zeros of the Fresnel integral $S(z)$ in the first quadrant.
 ///
 /// Corresponds to [`scipy.special.fresnels_zeros`][scipy]
 ///
@@ -510,7 +510,7 @@ pub fn fresnel_s_zeros(nt: usize) -> Vec<Complex<f64>> {
 
 /// Zeros of the Fresnel integral $C(z)$
 ///
-/// Compute `nt` complex zeros of the Fresnel integral $C(z)$.
+/// Compute the first `nt` complex zeros of the Fresnel integral $C(z)$ in the first quadrant.
 ///
 /// Corresponds to [`scipy.special.fresnelc_zeros`][scipy]
 ///
