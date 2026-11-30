@@ -1701,7 +1701,7 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         series
     };
     // Unlike in xsf, also try the paired 1 - z series if the Maclaurin series cancels.
-    hyp2f1_near_balance_retry(a, b, c, 1.0 - z, series.value, series.cancellation)
+    hyp2f1_near_balance_retry(a, b, c, 1.0 - z, series.value, series.cancellation, true)
 }
 
 /// F(a, b; c; z) in the Lopez-Temme region: the series in powers of z / (z - 2) of
@@ -1962,14 +1962,31 @@ fn hyp2f1_transform1_paired(a: f64, b: f64, c: f64, d: f64, w: C64) -> Option<Bo
 /// `cancellation`, the 1 - z series, w = 1 - z, for a balance near zero, if their error bound
 /// makes them usable and, by the triangle inequality, closer (or accurate, if `value` is not
 /// finite)
-fn hyp2f1_near_balance_retry(a: f64, b: f64, c: f64, w: C64, value: C64, cancellation: f64) -> C64 {
+///
+/// Also try the logarithmic limit at exact balance where `try_limit` is set.
+fn hyp2f1_near_balance_retry(
+    a: f64,
+    b: f64,
+    c: f64,
+    w: C64,
+    value: C64,
+    cancellation: f64,
+    try_limit: bool,
+) -> C64 {
     let lossy = cancellation * f64::EPSILON > HYP2F1_ETHRESH;
     // The bound also covers `four_gammas` reflecting near a pole, as it includes its error.
     let eligible = a < 0.0 && b < 0.0 && lossy && w.norm() < 1.0;
     eligible
         .then(|| small_balance(a, b, c))
         .flatten()
-        .and_then(|d| hyp2f1_transform1_paired(a, b, c, d, w))
+        .and_then(|d| {
+            if try_limit && d == 0.0 {
+                // Unlike in xsf, retry with the convergent 1 - z logarithmic series at zero balance.
+                Some(hyp2f1_zero_balance(a, b, c, w))
+            } else {
+                hyp2f1_transform1_paired(a, b, c, d, w)
+            }
+        })
         .map(|paired| Estimate {
             value: paired.series.value,
             error: paired.error,
@@ -1982,6 +1999,15 @@ fn hyp2f1_near_balance_retry(a: f64, b: f64, c: f64, w: C64, value: C64, cancell
             }
         })
         .map_or(value, |paired| paired.keep_if_close(value))
+}
+
+#[cold]
+#[inline(never)]
+fn hyp2f1_zero_balance(a: f64, b: f64, c: f64, w: C64) -> Bounded {
+    let series = hyp2f1_transform1_limiting_case(a, b, c, 1.0 - w, true);
+    // Allow for the accumulated roundoff of the term recurrence.
+    let error = Estimate::from(series).error * HYP2F1_MAXITER as f64;
+    Bounded { series, error }
 }
 
 /// `prefactor` times the sum of w^k B_k expm1(log_ratio() + log(A_k / B_k) - log_power) over
@@ -2183,7 +2209,8 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         }
     }
     // Unlike in xsf, also try the paired 1 - z series if the 1 - z series still cancel.
-    let value = hyp2f1_near_balance_retry(a, b, c, w, result, estimate.cancellation.max(poles));
+    let value =
+        hyp2f1_near_balance_retry(a, b, c, w, result, estimate.cancellation.max(poles), false);
     // Unlike in xsf, retry a nonfinite 1 - z result, or one past the continuation threshold.
     if estimate.is_continued() || !value.is_finite() {
         return hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
@@ -2459,7 +2486,7 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64) -> C64 {
         series.value
     };
     // Unlike in xsf, also try the paired 1 - z series if the 1/z series cancel.
-    hyp2f1_near_balance_retry(a, b, c, 1.0 - z, value, series.cancellation)
+    hyp2f1_near_balance_retry(a, b, c, 1.0 - z, value, series.cancellation, z.re > 1.0)
 }
 
 /// `series` times the power (1 - z)^(c - a - b) of the Euler transform, if both are normal
