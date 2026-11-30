@@ -13,7 +13,7 @@ Nanoseconds per call of xsf-rust and the C++ [xsf](https://github.com/scipy/xsf)
   Each multi-output SciPy timing includes computing and allocating all outputs.
 - **—** indicates an unavailable timing or ratio.
 
-821 domains compared, 112 at or above 2x and 48 at or below 0.5x.
+821 domains compared, 104 at or above 2x and 50 at or below 0.5x.
 SciPy/NumPy timings for 721 of 1,001 domains.
 
 ## Airy functions
@@ -79,26 +79,26 @@ SciPy/NumPy timings for 721 of 1,001 domains.
 | `ellipeinc` | φ ∈ ±⁠[10⁻³, 10³⁰⁰] (log)<br>m ∈ 1 − [10⁻³, 10³⁰⁰] (log) | 128 | 15.5 | **15.4** | 1.00x | 132.2 |
 | `ellipkm1` | p ∈ [0, 1] | 128 | 16.9 | **15.8** | 1.07x | 16.1 |
 | `ellipkm1` | p ∈ [10⁻³⁰⁰, 1] (log) | 128 | 13.3 | **10.3** | 1.29x | 11.4 |
-| `elliprc` | x, y ∈ [10⁻³, 1000] (log) | 128 | 133.2 | **107.6** | 1.24x | 114.1 |
-| `elliprc` | x, y ∈ [10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | 1,465.6 | **160.0** | ❗9.16x | 161.8 |
-| `elliprc#c` | Re x, Re y ∈ [0, 10]<br>Im x, Im y ∈ [−10, 10] | 128 | **879.8** | 884.7 | 0.99x | 764.8 |
-| `elliprc#c` | Re x, Re y ∈ [10⁻³⁰⁰, 10³⁰⁰] (log)<br>Im x, Im y ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | 6,695.4 | **1,170.1** | ❗5.72x | 1,068.6 |
-| `elliprd` | x, y, z ∈ [0, 10] | 128 | 325.5 | **258.8** | 1.26x | 252.9 |
-| `elliprd` | x, y, z ∈ [10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | 3,743.0 | **573.5** | ❗6.53x | 530.4 |
-| `elliprd#c` | Re x, Re y, Re z ∈ [0, 10]<br>Im x, Im y, Im z ∈ [−10, 10] | 128 | **1,946.7** | 2,143.3 | 0.91x | 1,571.0 |
-| `elliprd#c` | Re x, Re y, Re z ∈ [10⁻³⁰⁰, 10³⁰⁰] (log)<br>Im x, Im y, Im z ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | 12,910.0 | **3,509.1** | ❗3.68x | 2,585.6 |
-| `elliprf` | x, y, z ∈ [0, 10] | 128 | 238.4 | **206.5** | 1.15x | 187.6 |
-| `elliprf` | x, y, z ∈ [10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | 3,354.1 | **494.7** | ❗6.78x | 450.6 |
-| `elliprf#c` | Re x, Re y, Re z ∈ [0, 10]<br>Im x, Im y, Im z ∈ [−10, 10] | 128 | **1,345.0** | 1,400.7 | 0.96x | 1,077.5 |
-| `elliprf#c` | Re x, Re y, Re z ∈ [10⁻³⁰⁰, 10³⁰⁰] (log)<br>Im x, Im y, Im z ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | 12,895.9 | **2,450.6** | ❗5.26x | 1,783.3 |
-| `elliprg` | x, y, z ∈ [0, 10] | 128 | 1,072.6 | **803.0** | 1.34x | 783.2 |
-| `elliprg` | x, y, z ∈ [10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | 3,242.4 | **1,841.9** | 1.76x | 1,686.6 |
-| `elliprg#c` | Re x, Re y, Re z ∈ [0, 10]<br>Im x, Im y, Im z ∈ [−10, 10] | 128 | **6,234.0** | 6,759.1 | 0.92x | 5,045.5 |
-| `elliprg#c` | Re x, Re y, Re z ∈ [10⁻³⁰⁰, 10³⁰⁰] (log)<br>Im x, Im y, Im z ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | **8,712.7** | 11,400.8 | 0.76x | 8,167.8 |
-| `elliprj` | x, y, z, p ∈ [0, 10] | 128 | 503.1 | **358.8** | 1.40x | 353.4 |
-| `elliprj` | x, y, z, p ∈ [10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | 3,671.6 | **1,433.0** | ❗2.56x | 1,380.3 |
-| `elliprj#c` | Re x, Re y, Re z, Re p ∈ [0, 10]<br>Im x, Im y, Im z, Im p ∈ [−10, 10] | 128 | 2,728.2 | **2,444.1** | 1.12x | 2,050.0 |
-| `elliprj#c` | Re x, Re y, Re z, Re p ∈ [10⁻³⁰⁰, 10³⁰⁰] (log)<br>Im x, Im y, Im z, Im p ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | 26,946.8 | **12,787.0** | ❗2.11x | 9,828.7 |
+| `elliprc` | x, y ∈ [10⁻³, 1000] (log) | 128 | 52.5 | **44.6** | 1.18x | 46.2 |
+| `elliprc` | x, y ∈ [10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | 102.5 | **66.4** | 1.54x | 67.6 |
+| `elliprc#c` | Re x, Re y ∈ [0, 10]<br>Im x, Im y ∈ [−10, 10] | 128 | **351.6** | 366.0 | 0.96x | 328.1 |
+| `elliprc#c` | Re x, Re y ∈ [10⁻³⁰⁰, 10³⁰⁰] (log)<br>Im x, Im y ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | 511.4 | **485.1** | 1.05x | 444.1 |
+| `elliprd` | x, y, z ∈ [0, 10] | 128 | 131.7 | **109.0** | 1.21x | 106.1 |
+| `elliprd` | x, y, z ∈ [10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | 298.2 | **229.2** | 1.30x | 224.2 |
+| `elliprd#c` | Re x, Re y, Re z ∈ [0, 10]<br>Im x, Im y, Im z ∈ [−10, 10] | 128 | **765.9** | 859.7 | 0.89x | 682.4 |
+| `elliprd#c` | Re x, Re y, Re z ∈ [10⁻³⁰⁰, 10³⁰⁰] (log)<br>Im x, Im y, Im z ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | **1,358.0** | 1,492.8 | 0.91x | 1,112.3 |
+| `elliprf` | x, y, z ∈ [0, 10] | 128 | 96.3 | **85.1** | 1.13x | 77.6 |
+| `elliprf` | x, y, z ∈ [10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | 243.7 | **207.9** | 1.17x | 187.5 |
+| `elliprf#c` | Re x, Re y, Re z ∈ [0, 10]<br>Im x, Im y, Im z ∈ [−10, 10] | 128 | **529.3** | 590.1 | 0.90x | 472.6 |
+| `elliprf#c` | Re x, Re y, Re z ∈ [10⁻³⁰⁰, 10³⁰⁰] (log)<br>Im x, Im y, Im z ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | **1,012.1** | 1,048.3 | 0.97x | 767.1 |
+| `elliprg` | x, y, z ∈ [0, 10] | 128 | 432.4 | **344.8** | 1.25x | 328.6 |
+| `elliprg` | x, y, z ∈ [10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | **51.5** | 745.0 | ⚡0.07x | 702.5 |
+| `elliprg#c` | Re x, Re y, Re z ∈ [0, 10]<br>Im x, Im y, Im z ∈ [−10, 10] | 128 | **2,616.4** | 2,840.5 | 0.92x | 2,235.8 |
+| `elliprg#c` | Re x, Re y, Re z ∈ [10⁻³⁰⁰, 10³⁰⁰] (log)<br>Im x, Im y, Im z ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | **191.6** | 4,782.5 | ⚡0.04x | 3,460.0 |
+| `elliprj` | x, y, z, p ∈ [0, 10] | 128 | 205.1 | **154.9** | 1.32x | 145.3 |
+| `elliprj` | x, y, z, p ∈ [10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | **594.6** | 620.4 | 0.96x | 596.9 |
+| `elliprj#c` | Re x, Re y, Re z, Re p ∈ [0, 10]<br>Im x, Im y, Im z, Im p ∈ [−10, 10] | 128 | 1,104.2 | **1,026.3** | 1.08x | 861.3 |
+| `elliprj#c` | Re x, Re y, Re z, Re p ∈ [10⁻³⁰⁰, 10³⁰⁰] (log)<br>Im x, Im y, Im z, Im p ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | 9,166.1 | **5,422.8** | 1.69x | 4,283.4 |
 | `ellipj.0` | u ∈ [−10, 10]<br>m ∈ [0, 1] | 128 | 362.0 | **358.0** | 1.01x | 353.2 |
 | `ellipj.0` | u ∈ ±⁠[10⁻³, 1000] (log)<br>m ∈ 1 − [10⁻¹⁶, 1] (log) | 128 | 352.9 | **301.0** | 1.17x | 303.5 |
 | `ellipj.1` | u ∈ [−10, 10]<br>m ∈ [0, 1] | 128 | 358.2 | **352.5** | 1.02x | 353.5 |
