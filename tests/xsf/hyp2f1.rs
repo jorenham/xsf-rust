@@ -11,6 +11,21 @@ xsref::tests! {
 }
 
 #[test]
+fn test_hyp2f1_terminating_euler_above_one() {
+    // Arb at the exact f64 inputs.
+    for (a, b, c, x, expected) in [
+        (87.0, 200.0, 117.0, 1.451, 2.105_148_817_130_883e48),
+        (21.0, 39.5, -37.5, 2320.0, 2.008_717_506_057_971e-66),
+    ] {
+        for (a, b) in [(a, b), (b, a)] {
+            np_assert_allclose!([xsf::hyp2f1(a, b, c, x)], [expected], rtol = 2e-15);
+        }
+    }
+    // Arb exceeds f64::MAX.
+    assert_eq!(xsf::hyp2f1(1e308, 1002.5, 1000.5, 1.01), f64::INFINITY);
+}
+
+#[test]
 fn test_hyp2f1_symmetric_real() {
     // Arb at the two ends of the transformed parameter range.
     for (h, expected) in [(0.5, 1.372_880_500_618_350_2), (32.0, 105_012_102.535_169_36)] {
