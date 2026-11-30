@@ -477,7 +477,37 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
         let d = jacobi_binom(n, a);
         // Unlike in xsf, use the real endpoint binomial directly and recover its pole offsets.
         if endpoint && z.re == 1.0 && self.as_f64().is_some() {
-            return Self::from(jacobi_fractional_endpoint(n, a, d).unwrap_or(d));
+            if !n.is_finite() || n.fract() == 0.0 {
+                return Self::from(d);
+            }
+            if a < 0.0 && is_nonpos_int(a) {
+                return Self::from(0.0_f64.copysign(d));
+            }
+            // Mirror binom_alpha's -0.5 cutoff for 1 / (n B(alpha + 1, n)).
+            let uses_direct_beta = n.abs() < 1.0 && a < -0.5;
+            // Near a pole, error / distance > sqrt(eps) loses half the precision.
+            let loses_digits =
+                |x: f64, err: f64| x <= -0.5 && SQRT_EPSILON * (x - x.round()).abs() < err.abs();
+            let retry = !d.is_finite()
+                || d == 0.0
+                || !uses_direct_beta && (a <= -0.5 || n + a <= -0.5) && {
+                    let (top, lo) = two_sum(n, a);
+                    let shift = if a < 0.0 && n >= 1.0 { 1.0 } else { 0.0 };
+                    let shape = 1.0 + top - (n - shift);
+                    // Reflection via sinpi_sub uses the unshifted top.
+                    let reflected = shape < 0.0 && top.fract() != 0.0;
+                    let err = if reflected {
+                        lo
+                    } else {
+                        shape - (a + (1.0 + shift))
+                    };
+                    loses_digits(top, lo) || loses_digits(a, err)
+                };
+            return Self::from(if retry {
+                jacobi_fractional_endpoint(n, a).unwrap_or(d)
+            } else {
+                d
+            });
         }
         // the Legendre case of `hyp2f1_sh` is the recurrence that failed above, and the real
         // one needs an exact `lam = 2a + 1`
@@ -504,18 +534,9 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
 }
 
 #[cold]
-fn jacobi_fractional_endpoint(n: f64, a: f64, p: f64) -> Option<f64> {
-    if !n.is_finite() || n.fract() == 0.0 {
-        return None;
-    }
-    let top = Dd::new(n) + a;
-    let loses_digits = |x: f64| x <= -0.5 && SQRT_EPSILON * (x - x.round()).abs() < top.lo.abs();
-    let uses_beta = n.abs() < 1.0 && a < -0.5;
-    // Only retry finite values if rounding the binomial top loses half the precision.
-    if p.is_finite() && p != 0.0 && (uses_beta || !(loses_digits(top.hi) || loses_digits(a))) {
-        return None;
-    }
-    let top = top + 1.0;
+#[inline(never)]
+fn jacobi_fractional_endpoint(n: f64, a: f64) -> Option<f64> {
+    let top = Dd::new(n) + a + 1.0;
     let den = [Dd::new(n) + 1.0, Dd::new(a) + 1.0];
     let p = abs_gamma_ratio_dd([top], den)?;
     let sign = |g: Dd| {
