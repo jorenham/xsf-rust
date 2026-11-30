@@ -234,7 +234,7 @@ so compare ratios.
 - **scipy (ns)** and **{scipy_mark}** cells in **xsf (ns)** show SciPy or NumPy array time
   per input where xsf has no timing command, including adapter work (e.g. negating a pdf)
   and output allocation. Each multi-output SciPy timing includes computing and allocating all outputs.
-- **ratio** is xsf-rust time divided by reference time, with an estimated uncertainty.
+- **ratio** is xsf-rust time divided by reference time, and **±** its estimated uncertainty.
 - **{bad}** marks intervals entirely at or above {slow:g}x and **{good}** intervals entirely
   at or below {fast:g}x, before rounding. The faster time is bold when the times differ
   at the displayed precision.
@@ -416,7 +416,7 @@ def significant(ns: float) -> str:
     return f"{Decimal(f'{ns:.2e}'):,f}"
 
 
-def ratio_cell(estimate: Ratio) -> str:
+def ratio_cells(estimate: Ratio) -> tuple[str, str]:
     center = f"{estimate.value:#.3g}"
     rounded = Decimal(center)
     unit = Decimal(1).scaleb(int(rounded.as_tuple().exponent))
@@ -424,7 +424,7 @@ def ratio_cell(estimate: Ratio) -> str:
         Decimal(str(estimate.value)) - rounded
     )
     outward = max(unit, radius.quantize(unit, rounding=ROUND_CEILING))
-    return f"{estimate.mark}{center}x \u00b1{outward:f}"
+    return f"{estimate.mark}{center}x", f"{outward:f}"
 
 
 def row(*cells: str) -> str:
@@ -440,6 +440,7 @@ def table(results: list[Result]) -> str:
         "xsf-rust (ns)",
         "xsf (ns)" if has_cpp else "scipy (ns)",
         "ratio",
+        "\u00b1",
     )
     rows = []
     for r in results:
@@ -455,18 +456,26 @@ def table(results: list[Result]) -> str:
                 reference = f"**{reference}**"
         if has_cpp and r.scipy is not None:
             reference += SCIPY_MARK
-        ratio = accuracy.NA
+        ratio = radius = accuracy.NA
         if (estimate := r.ratio) is not None:
-            ratio = ratio_cell(estimate)
+            ratio, radius = ratio_cells(estimate)
         rows.append(
-            (f"`{r.spec.name}`", r.domain, f"{r.inputs:,}", rust, reference, ratio)
+            (
+                f"`{r.spec.name}`",
+                r.domain,
+                f"{r.inputs:,}",
+                rust,
+                reference,
+                ratio,
+                radius,
+            )
         )
     kept = [
         i
         for i, column in enumerate(zip(*rows, strict=True))
         if any(cell != accuracy.NA for cell in column)
     ]
-    alignment = ("---", "---", "---:", "---:", "---:", "---:")
+    alignment = ("---", "---", "---:", "---:", "---:", "---:", ":---")
     return "\n".join(
         row(*(cells[i] for i in kept)) for cells in (columns, alignment, *rows)
     )
