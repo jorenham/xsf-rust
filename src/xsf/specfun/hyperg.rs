@@ -18,7 +18,7 @@ use crate::utils::{
 };
 use crate::xsf::bessel::cyl_bessel_j_f64;
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::consts::{MACHEP, MAXGAM};
+use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
 };
@@ -248,12 +248,26 @@ fn chgm_pole_poly_kummer(a: f64, b: f64, x: f64) -> Option<f64> {
     (err <= SQRT_EPSILON || (tail * (x - x0).exp()).is_normal()).then_some(p)
 }
 
+// M(1, 2, z) for Re z > ln(f64::MAX).
+#[cold]
+#[inline(never)]
+fn cchg_exprel_large(z: C64) -> C64 {
+    if !z.re.is_finite() {
+        return (z.exp() - 1.0) / z;
+    }
+    // Unlike in xsf, divide before scaling by exp(z.re) so that it does not overflow first.
+    (C64::cis(z.im) / z).mul_exp(z.re)
+}
+
 // M(1, 2, z) = (exp(z) - 1) / z for nonzero z.
 fn cchg_exprel(z: C64) -> C64 {
     // Allow at most four bits of cancellation in either Smith numerator.
     const CANCELLATION_LIMIT: f64 = 16.0;
 
     if !(z.re.abs() < 1.0 && z.im.is_finite()) {
+        if z.re > MAXLOG {
+            return cchg_exprel_large(z);
+        }
         return (z.exp() - 1.0) / z;
     }
     if z.im.abs() < 1.0 {
