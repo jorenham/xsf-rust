@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/wright_bessel.h` (scipy/xsf@45447c5).
+//! Translated into pure Rust from `xsf/wright_bessel.h` (scipy/xsf@dc7c86f).
 //!
 //! Implementation of Wright's generalized Bessel function Phi, see
 //! <https://dlmf.nist.gov/10.46.E1>
@@ -749,22 +749,18 @@ fn wb_asymptotic<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
                 - 156_998_277_198_784.0 * a
                 + 573_840_801_152.0);
 
-    let (ax, p) = (a * x, 1.0 / Ap1[1]);
-    // Unlike in xsf, split the power if a x overflows, as Z is still finite.
-    let Z = if ax.is_finite() {
-        ax.powf(p)
-    } else {
-        a.powf(p) * x.powf(p)
-    };
+    let p = 1.0 / Ap1[1];
+    let mut Z = (a * x).powf(p);
+    if Z.is_infinite() {
+        // a * x overflowed, but Z does not
+        Z = a.powf(p) * x.powf(p);
+    }
     let mut Zp = 1.;
     let mut res = C[0];
     for k in 1..9 {
         Zp /= Z;
         let sign = neg_one_pow(k);
         res += sign * C[k] * Zp;
-    }
-    if !LOG_WB && Z.is_infinite() {
-        return f64::INFINITY;
     }
     if !LOG_WB && Ap1[1] / a * Z <= MAX_EXP {
         res *= Z.powf(0.5 - b) * (Ap1[1] / a * Z).exp();
