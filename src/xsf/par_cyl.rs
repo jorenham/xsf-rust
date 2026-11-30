@@ -151,7 +151,16 @@ fn vvla_qe(x: f64, va: f64, qe: f64) -> f64 {
     pv
 }
 
+/// The term limit of the small-argument series for V, excluding the constant term.
+const VVSA_TERMS: usize = 250;
+
+/// The small-argument series for V.
 fn vvsa(x: f64, va: f64) -> f64 {
+    vvsa_with_gamma(x, va, |_, z| gamma2(z))
+}
+
+/// The small-argument series with `gamma(m, z) = Gamma(z)` in term `m`.
+fn vvsa_with_gamma(x: f64, va: f64, mut gamma: impl FnMut(usize, f64) -> f64) -> f64 {
     // ===================================================
     // Purpose: Compute parabolic cylinder function Vv(x)
     //          for small argument
@@ -180,15 +189,15 @@ fn vvsa(x: f64, va: f64) -> f64 {
         let a0 = (-0.5 * va).exp2() * ep / TAU;
         let sv = (-(va + 0.5) * PI).sin();
         let v1 = -0.5 * va;
-        let g1 = gamma2(v1);
+        let g1 = gamma(0, v1);
         pv = (sv + 1.0) * g1;
         let mut r = 1.0;
         let mut fac = 1.0;
 
-        for m in 1..=250 {
-            let vm = 0.5 * (f64::from(m) - va);
-            let gm = gamma2(vm);
-            r = r * sq2 * x / f64::from(m);
+        for m in 1..=VVSA_TERMS {
+            let vm = 0.5 * (m as f64 - va);
+            let gm = gamma(m, vm);
+            r = r * sq2 * x / m as f64;
             fac = -fac;
             let gw = fac * sv + 1.0;
             let r1 = gw * r * gm;
@@ -201,6 +210,12 @@ fn vvsa(x: f64, va: f64) -> f64 {
         pv *= a0;
     }
     pv
+}
+
+/// Whether `pbvv_impl` uses its backward series branch, for the shifted order `v = w + 1`.
+#[inline]
+fn pbvv_impl_uses_series(x: f64, v: f64) -> bool {
+    (0.0..=7.5).contains(&x) || (x.abs() <= 10.0 && v <= 0.5 * x * x)
 }
 
 /// `pbdv` with `dv` and `dp` as `buf[..num]` and `buf[num..]`, like the C++ `malloc` block
@@ -404,7 +419,7 @@ fn pbvv_impl(x: f64, mut v: f64, buf: &mut [f64], num: usize) -> (f64, f64) {
             f0 = f1;
             f1 = f;
         }
-    } else if (0.0..=7.5).contains(&x) || (xa <= 10.0 && v <= 0.5 * x * x) {
+    } else if pbvv_impl_uses_series(x, v) {
         // Unlike in xsf (scipy/xsf#374 for 7.5 < |x| <= 10), this branch is also used for
         // -10 <= x < 0 and 7.5 < x <= 10 if v <= x^2 / 2 (here v is the order + 1), where the
         // recurrences below are unstable or have not converged.
@@ -912,6 +927,26 @@ fn pb_seeds(w: f64, next: f64, f: impl Fn(f64) -> f64) -> (f64, f64) {
     let first = f(w);
     // A rejected first seed makes the second seed unnecessary.
     (first, if first.is_normal() { f(next) } else { first })
+}
+
+/// The two scalar V values used to start the sequence, sharing the small-argument series work.
+fn pbvv_seeds(w: f64, next: f64, x: f64) -> (f64, f64) {
+    // The series branch returns the value at (v + 1) - 1 for the scalar order v.
+    let (lo, hi) = ((w + 1.0) - 1.0, (next + 1.0) - 1.0);
+    if x > 0.0 && next < 20.0 && pbvv_impl_uses_series(x, next + 1.0) && hi - 1.0 == lo {
+        // Unlike in xsf, evaluate just the two needed series and reuse their common gamma factors.
+        // An exact gap of 1 shifts the gamma factor by one term.
+        let mut gs = [0.0; VVSA_TERMS + 1];
+        let mut terms = 0;
+        let high = vvsa_with_gamma(x, hi, |m, z| {
+            terms = m;
+            gs[m] = gamma2(z);
+            gs[m]
+        });
+        let low = vvsa_with_gamma(x, lo, |m, z| if m < terms { gs[m + 1] } else { gamma2(z) });
+        return (low, high);
+    }
+    pb_seeds(w, next, |v| pbvv(v, x).0)
 }
 
 /// `c y_{w+1} = x y_w - a y_{w-1}` for `k = 0..=n + 1`, in both directions from seeds near `start`
@@ -1722,8 +1757,7 @@ pub fn pbvv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
     // (w + 1) V_{w+1} = x V_w - V_{w-1} is only stable for x >= 0, away from w = x^2 / 4
     let y = x.abs();
     let ys = || {
-        let seeds = |w, next| pb_seeds(w, next, |v| pbvv(v, y).0);
-        let vy = pb_recur(orders, y, seeds, ca, 0.25 * y * y)?;
+        let vy = pb_recur(orders, y, |w, next| pbvv_seeds(w, next, y), ca, 0.25 * y * y)?;
         if x < 0.0 {
             // V_w(x) = -sin(pi w) D_w(-x) / Gamma(w + 1) - cos(pi w) V_w(-x) (DLMF 12.2.16), with
             // D_w(-x) / Gamma(w + 1) by the recurrence of V_w, since D_w(-x) can overflow
