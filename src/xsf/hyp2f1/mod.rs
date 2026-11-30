@@ -940,7 +940,14 @@ fn lopez_temme_series(a: f64, b: f64, c: f64, z: C64, retry: Option<f64>) -> Can
 // upper parameters swapped, and prefer that if it cancels 4 times less. Take the preferred finite
 // order with a small estimated error, smaller if swapped since that can replace a NaN, or a swapped
 // sum that checks xsf's, or else NaN.
-fn lopez_temme_reordered(p: f64, q: f64, c: f64, z: C64, prefactor: C64, series: Cancelled) -> C64 {
+fn lopez_temme_reordered(
+    p: f64,
+    q: f64,
+    c: f64,
+    z: C64,
+    prefactor: C64,
+    series: Cancelled,
+) -> Cancelled {
     // A usable sum estimates the swapped one, so stop that at twice the term magnitudes it can
     // have if preferred.
     let limit = if series.is_usable() {
@@ -951,10 +958,16 @@ fn lopez_temme_reordered(p: f64, q: f64, c: f64, z: C64, prefactor: C64, series:
     let swapped_series = lopez_temme_series(q, p, c, z, Some(limit));
     let swapped = (1.0 - z * 0.5).powf(-q) * swapped_series.value; // Lopez-Temme prefactor.
     let swapped_error = swapped_series.cancellation * f64::EPSILON;
-    let primary =
-        Some(prefactor * series.value).filter(|value| series.is_usable() && value.is_finite());
-    let certified = Some(swapped)
-        .filter(|value| swapped_error <= crate::ext::HYP2F1_RECUR_TOL && value.is_finite());
+    let primary = Cancelled {
+        value: prefactor * series.value,
+        ..series
+    };
+    let primary = Some(primary).filter(|p| p.is_usable() && p.value.is_finite());
+    let certified = Some(Cancelled {
+        value: swapped,
+        ..swapped_series
+    })
+    .filter(|s| swapped_error <= crate::ext::HYP2F1_RECUR_TOL && s.value.is_finite());
     // xsf's sum, if the usable swapped one confirms it within its estimated error, or else the
     // swapped one, if within USABLE_ERROR of xsf's. Both are finite if the distance is that small.
     let checked = || {
@@ -965,14 +978,20 @@ fn lopez_temme_reordered(p: f64, q: f64, c: f64, z: C64, prefactor: C64, series:
         } else {
             swapped
         };
-        (swapped_series.is_usable() && distance <= USABLE_ERROR).then_some(confirmed)
+        (swapped_series.is_usable() && distance <= USABLE_ERROR).then_some(Cancelled {
+            value: confirmed,
+            ..swapped_series
+        })
     };
     let preferred = if 4.0 * swapped_series.cancellation < series.cancellation {
         certified.or_else(checked).or(primary)
     } else {
         primary.or(certified).or_else(checked)
     };
-    preferred.unwrap_or(C64::NAN)
+    preferred.unwrap_or(Cancelled {
+        value: C64::NAN,
+        cancellation: f64::INFINITY,
+    })
 }
 
 /// The Lopez-Temme series and its estimated cancellation, once a tail bound holds for a pair of
@@ -1661,20 +1680,32 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
 fn hyp2f1_lopez_temme(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let (p, q, prefactor, euler) = lopez_temme_form(a, b, c, z);
     let series = lopez_temme_series(p, q, c, z, None);
+    let can_try_pfaff = || a < 0.0 && b < 0.0 && c < a + b && z_abs < 1.0;
     // Unlike in xsf, for c < 0, where this series is not continued analytically, use the
     // Pfaff transform in a negative upper parameter instead if this one is lossy and the
     // other cancels less and is accurate.
+    let mut tried_bounded_pfaff = false;
     if c < 0.0 {
         if let Some(pfaff) = hyp2f1_pfaff_negative_retry(a, b, c, z, series) {
             return pfaff.value;
         }
+        // Unlike in xsf, try bounded Pfaff before reordering a severely lossy sum.
+        if !series.is_accurate() && can_try_pfaff() {
+            tried_bounded_pfaff = true;
+            if let Some(pfaff) = hyp2f1_pfaff_small_negative(a, b, c, z) {
+                return pfaff;
+            }
+        }
     }
-    let result = if series.is_lossy() {
+    let selected = if series.is_lossy() {
         lopez_temme_reordered(p, q, c, z, prefactor, series)
     } else {
-        prefactor * series.value
+        Cancelled {
+            value: prefactor * series.value,
+            ..series
+        }
     };
-    let value = euler.map_or(result, |euler| euler * result);
+    let value = euler.map_or(selected.value, |euler| euler * selected.value);
     // Unlike in xsf, continue the Maclaurin series analytically if this series cancels.
     let value = if series.is_continued() {
         hyp2f1_continuation(a, b, c, z, value.into()).unwrap_or(value)
@@ -1682,10 +1713,12 @@ fn hyp2f1_lopez_temme(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         value
     };
     // Unlike in xsf, retry a lossy or nonfinite Lopez-Temme result.
-    if series.is_lossy() || !value.is_finite() {
+    // Use the continuation threshold for finite results to avoid retrying small roundoff.
+    if selected.is_continued() || !value.is_finite() {
         let value = hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
         // Unlike in xsf, try bounded Pfaff if the connection leaves a nonfinite result.
-        if !value.is_finite() && a < 0.0 && b < 0.0 && c < a + b && z_abs < 1.0 {
+        // Only if the initial sum had not already triggered this check.
+        if !tried_bounded_pfaff && !value.is_finite() && can_try_pfaff() {
             return hyp2f1_pfaff_small_negative(a, b, c, z).unwrap_or(value);
         }
         return value;
@@ -2119,7 +2152,8 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // Unlike in xsf, also try the paired 1 - z series if the 1 - z series still cancel.
     let value = hyp2f1_near_balance_retry(a, b, c, w, result, estimate.cancellation.max(poles));
     // Unlike in xsf, retry a lossy or nonfinite 1 - z result.
-    if estimate.is_lossy() || !value.is_finite() {
+    // Use the continuation threshold for finite results.
+    if estimate.is_continued() || !value.is_finite() {
         return hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
     }
     value

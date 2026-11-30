@@ -109,7 +109,7 @@ fn test_hyp2f1_c64_small_negative_upper_parameters() {
 }
 
 #[test]
-fn test_hyp2f1_c64_small_negative_outside_pfaff_tail() {
+fn test_hyp2f1_c64_negative_c_retries() {
     // Arb at the exact binary64 inputs.
     for ((a, b, c), z, expected, rtol) in [
         (
@@ -140,6 +140,12 @@ fn test_hyp2f1_c64_small_negative_outside_pfaff_tail() {
             (-0.4, -0.3, -400.5),
             c64(0.0, 0.99),
             c64(0.999_999_845_635_528_5, -0.000_296_628_865_792_090_4),
+            5e-16,
+        ),
+        (
+            (-0.4, -0.3, -250.5),
+            c64(0.0, 0.99),
+            c64(0.999_999_604_832_118_2, -0.000_474_250_069_701_968_2),
             5e-16,
         ),
     ] {
