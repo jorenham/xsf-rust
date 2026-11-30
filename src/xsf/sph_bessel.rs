@@ -8,7 +8,7 @@ use core::f64::consts::{FRAC_PI_2, LN_2, LOG2_E, PI};
 
 use num_complex::Complex64;
 
-use crate::utils::{MIN_SUBNORMAL_EXP, neg_if_odd, neg_one_pow};
+use crate::utils::{MIN_SUBNORMAL_EXP, neg_if_odd, neg_one_pow, next_down_nonneg};
 use crate::xsf::amos::MACH;
 use crate::xsf::bessel::{
     cyl_bessel_i_c64, cyl_bessel_j_c64, cyl_bessel_j_f64, cyl_bessel_k_c64, cyl_bessel_k_f64,
@@ -130,6 +130,12 @@ fn sph_bessel_tiny<T: Num>(n: i64, z: T) -> T {
     res
 }
 
+/// `floor(log2(x))` for positive normal `x`, or -1023 for positive subnormals and `+0.0`.
+#[inline]
+fn binary_exponent(x: f64) -> i32 {
+    ((x.to_bits() >> (f64::MANTISSA_DIGITS - 1)) as i32) - (f64::MAX_EXP - 1)
+}
+
 /// `j_n'(z)` and `i_n'(z)` for tiny `z`, or `None`
 fn sph_bessel_jac_tiny<T: Num, const REAL_J: bool>(n: i64, z: T) -> Option<T> {
     // Leading term n z^(n - 1) / (2n + 1)!! of the derivative of https://dlmf.nist.gov/10.52.E1,
@@ -142,8 +148,7 @@ fn sph_bessel_jac_tiny<T: Num, const REAL_J: bool>(n: i64, z: T) -> Option<T> {
             // Each factor is at most 2^-e since |z| <= 2^(1-e) and every divisor is at least 3.
             // At this cutoff the rounded product is at most the least subnormal, and n/(2n+1) <= 1/2
             // rounds it to zero.
-            let biased = (abs_z.to_bits() >> (f64::MANTISSA_DIGITS - 1)) as u16;
-            let e = i64::from(f64::MAX_EXP - 1) - i64::from(biased);
+            let e = -i64::from(binary_exponent(abs_z));
             if (n - 1).saturating_mul(e) >= i64::from(1 - MIN_SUBNORMAL_EXP) {
                 return T::from(0.0);
             }
@@ -190,8 +195,7 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
 
     // Unlike in xsf, share the upward recurrence when both orders of j_n use it.
     let (f_m, f_n) = if J && n > 0 && abs_x > nf && abs_x.is_finite() {
-        let s0 = abs_x.sin() / abs_x;
-        let (j_m, j_n) = sph_bessel_recur(n, abs_x, s0, (s0 - abs_x.cos()) / abs_x);
+        let (j_m, j_n) = sph_bessel_j_recur(n, abs_x);
         if x < 0.0 {
             (neg_if_odd(n - 1, j_m), neg_if_odd(n, j_n))
         } else {
@@ -355,6 +359,13 @@ fn sph_bessel_recur(n: i64, x: f64, mut s0: f64, mut s1: f64) -> (f64, f64) {
     (s0, s1)
 }
 
+/// `(j_{n-1}(x), j_n(x))` by upward recurrence, or `(j_0(x), j_0(x))` for `n = 0`.
+#[inline]
+fn sph_bessel_j_recur(n: i64, x: f64) -> (f64, f64) {
+    let s0 = x.sin() / x;
+    sph_bessel_recur(n, x, s0, (s0 - x.cos()) / x)
+}
+
 fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
     if x.is_nan() {
         return x;
@@ -399,9 +410,8 @@ fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
         // (cephes/jv.rs). The left side bounds both decay exponents from below (Stirling for the
         // series), and LN_2 puts the half-least-subnormal cutoff in natural-log units.
         let jv = if x < 1.0 && v > 21.0 && {
-            // Step down one float before extracting the exponent in case division rounded up.
-            let biased = (((2.0 * v / x).to_bits() - 1) >> (f64::MANTISSA_DIGITS - 1)) as i32;
-            let e = biased - (f64::MAX_EXP - 1);
+            // Step down one float in case division rounded up.
+            let e = binary_exponent(next_down_nonneg(2.0 * v / x));
             v * (f64::from(e) * LN_2 - 1.0) > f64::from(1 - MIN_SUBNORMAL_EXP) * LN_2
         } {
             0.0
@@ -417,8 +427,7 @@ fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
         return (FRAC_PI_2 / x).sqrt() * jv;
     }
 
-    let s0 = x.sin() / x;
-    sph_bessel_recur(n, x, s0, (s0 - x.cos()) / x).1
+    sph_bessel_j_recur(n, x).1
 }
 
 fn sph_bessel_j_c64(n: i64, z: C64) -> C64 {
