@@ -12,7 +12,8 @@ where SciPy has the same function, with the same definition and argument convent
 """
 
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import dataclass
 from typing import Final
 
 import numpy as np
@@ -40,18 +41,35 @@ NOTES: Final = {
 VERSIONS: Final = {"scipy": scipy.__version__, "numpy": np.__version__}
 
 
-def cols(
-    f: Callable[..., np.ndarray], ints: Sequence[int] = ()
-) -> Callable[[list[Args]], Values]:
+def columns(
+    args: list[Args], ints: Collection[int] = (), pairs: Collection[int] = ()
+) -> tuple[np.ndarray, ...]:
+    """Contiguous argument columns, with integers at `ints` and complex pairs at `pairs`."""
+    xs: list[np.ndarray] = []
+    raw = iter(enumerate(zip(*args, strict=True)))
+    for i, values in raw:
+        if i in pairs:
+            # Assign the parts separately to keep the signs of zeros on branch cuts.
+            z = np.empty(len(args), dtype=np.complex128)
+            z.real, z.imag = values, next(raw)[1]
+            xs.append(z)
+        else:
+            xs.append(np.array(values, dtype=np.int64 if i in ints else np.float64))
+    return tuple(xs)
+
+
+@dataclass(frozen=True)
+class ColumnCall:
+    f: Callable[..., np.ndarray]
+    ints: Sequence[int]
+
+    def __call__(self, args: list[Args]) -> np.ndarray:
+        return self.f(*columns(args, self.ints))
+
+
+def cols(f: Callable[..., np.ndarray], ints: Sequence[int] = ()) -> ColumnCall:
     """`f` of the argument columns, with those at `ints` as integers."""
-
-    def g(args: list[Args]) -> Values:
-        xs = list(np.array(args).T)
-        for i in ints:
-            xs[i] = xs[i].astype(np.int64)
-        return f(*xs)
-
-    return g
+    return ColumnCall(f, ints)
 
 
 def each(f: Callable[..., object]) -> Callable[[list[Args]], Values]:
