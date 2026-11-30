@@ -122,6 +122,13 @@ fn test_betainc_deep_tails() {
 }
 
 #[test]
+fn test_betainc_deep_tail_dd_log() {
+    // Arb at the exact binary64 arguments.
+    let p = xsf::betainc(2500.0, 120_000.0, 0.011);
+    xsref::np_assert_allclose!([p], [2.194_501_718_959_969e-175], rtol = 2e-15, atol = 0.0);
+}
+
+#[test]
 fn test_betainc_large_ab_near_mean() {
     // reference values from Arb (python-flint)
     for &(a, b, x, p) in &[

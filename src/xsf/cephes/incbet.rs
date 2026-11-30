@@ -559,11 +559,15 @@ fn incbet_bfrac(a: f64, b: f64, x: f64, y: f64, nmax: f64) -> Option<(f64, bool)
     }
 }
 
+const INCBET_DEVIANCE_CUTOFF: f64 = 1.0 / 8.0;
+const INCBET_DEVIANCE_LAST_TERM: i32 = 8;
+
 /// `a log1pmx(d / a)` for `|d| <= a / 8`, from the series of `atanh`.
+/// The omitted terms change the exponent of a representable tail by less than `1e-18`.
 fn incbet_deviance(a: f64, d: Dd) -> Dd {
     let r = d / (d + 2.0 * a);
     let r2 = r.hi * r.hi;
-    let tail = (2..=8)
+    let tail = (2..=INCBET_DEVIANCE_LAST_TERM)
         .rev()
         .fold(0.0, |s, k| r2 * s + 1.0 / f64::from(2 * k + 1));
     let r3 = r * r * r;
@@ -573,7 +577,7 @@ fn incbet_deviance(a: f64, d: Dd) -> Dd {
 /// Stirling's prefactor times the positive continued fraction of TOMS 708.
 #[inline(never)]
 fn incbet_deep_tail(a: f64, b: f64, x: f64, y: f64, lambda: Dd) -> Option<f64> {
-    let l = if lambda.hi <= a.min(b) / 8.0 {
+    let l = if lambda.hi <= INCBET_DEVIANCE_CUTOFF * a.min(b) {
         incbet_deviance(a, -lambda) + incbet_deviance(b, lambda)
     } else {
         let (x, y) = incbet_xy_dd(x, y);
@@ -725,8 +729,17 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
                 break 'done incbet_basym(a, b, l.hi);
             }
             // Unlike in xsf, use a compensated Stirling prefactor when B(a, b) must be subnormal.
-            if a.min(b) > 1.0 + MAXLOG / (2.0 * LN_2) && a + b < MACHEP.recip() && lambda.is_none()
+            if !flag
+                && a.min(b) > 1.0 + MAXLOG / (2.0 * LN_2)
+                && a + b < MACHEP.recip()
+                && lambda.is_none()
             {
+                // The Chernoff bound certifies underflow with a margin for rounding.
+                const BOUND_ROUNDING_MARGIN: f64 = 8.0 * MACHEP;
+                const UNDERFLOW_BOUND: f64 = -2.0 * MINLOG * (1.0 + BOUND_ROUNDING_MARGIN);
+                if l.hi * l.hi > UNDERFLOW_BOUND * a {
+                    return 0.0;
+                }
                 if let Some(p) = incbet_deep_tail(a, b, x, xc, l) {
                     break 'done p;
                 }
