@@ -206,6 +206,9 @@ fn overflowed_real(ierr: i32, z: C64) -> bool {
     ierr == 2 && z.re >= 0.0 && z.is_real()
 }
 
+/// The largest order AMOS accepts, 2^51.
+const AMOS_MAX_ORDER: f64 = 0.5 / amos::MACH.0;
+
 /// Whether `J_v(x) = 0` and `Y_v(x) = -inf` in f64, for real `z = x` and a finite order `v` above
 /// the AMOS limit of 2^51.
 ///
@@ -215,8 +218,24 @@ fn overflowed_real(ierr: i32, z: C64) -> bool {
 fn jy_huge_order(v: f64, z: C64) -> bool {
     let s = z.re.abs() / v;
     let w2 = (1.0 - s) * (1.0 + s);
-    let huge = v > 0.5 / f64::EPSILON && v.is_finite();
+    let huge = v > AMOS_MAX_ORDER && v.is_finite();
     huge && z.is_real() && v * w2 * w2.sqrt() / 3.0 > 2.0 * MAXLOG
+}
+
+/// Whether the Airy exponent of `J_v(x)` and `Y_v(x)` exceeds `2 MAXLOG`, for `v >= 1`.
+///
+/// The exponent is `v (ln((1 + w) v / x) - w)`, with `w` in `[0, 1]`. Dropping `ln(1 + w)` and
+/// `ln(v)` and replacing `w` by 1 gives a lower bound without evaluating the Airy parameters.
+fn jy_beyond_airy_range(v: f64, x: f64) -> bool {
+    0.0 < x && x <= 1.0 && v * (-x.ln() - 1.0) > 2.0 * MAXLOG
+}
+
+/// `jy_beyond_airy_range` for the orders where AMOS reaches its overflow check.
+///
+/// This keeps AMOS's small-order formulas and its order-limit error unchanged: `besh` uses the
+/// small-z formulas up to order 2 before its overflow check.
+fn jy_beyond_amos_range(v: f64, x: f64) -> bool {
+    v > 2.0 && v <= AMOS_MAX_ORDER && jy_beyond_airy_range(v, x)
 }
 
 /// `amos1` of `besj`. Unlike in xsf, 0 instead of NaN for a `jy_huge_order`, with the sign of
@@ -238,6 +257,12 @@ fn amos_j(z: C64, v: f64, kode: i32) -> (C64, i32) {
         let (h, ierr) = amos1(besh1, z, v, 1);
         return (c64(h.re, 0.0), ierr);
     }
+    // Unlike in xsf, skip the power series when its leading exponent v * ln(x/2) - ln(Gamma(v + 1))
+    // is already below AMOS's -elim cutoff.
+    if z.is_real() && jy_beyond_amos_range(v, z.re.abs()) {
+        let ierr = if v > AMOS_MAX_ORDER.sqrt() { 3 } else { 0 };
+        return (C64::ZERO, ierr);
+    }
     amos1(amos::besj, z, v, kode)
 }
 
@@ -245,6 +270,11 @@ fn amos_j(z: C64, v: f64, kode: i32) -> (C64, i32) {
 /// `jy_huge_order`.
 fn amos_y(z: C64, v: f64, kode: i32) -> (C64, i32) {
     if jy_huge_order(v, z) {
+        return (C64::NAN, 2);
+    }
+    // Unlike in xsf, skip both Hankel kernels when the Airy exponent already exceeds their AMOS
+    // overflow cutoff, MAXLOG, by a factor of two.
+    if z.is_real() && jy_beyond_amos_range(v, z.re) {
         return (C64::NAN, 2);
     }
     amos1(amos::besy, z, v, kode)
@@ -332,6 +362,9 @@ pub(crate) fn cyl_bessel_ke_f64(v: f64, x: f64) -> f64 {
     cyl_bessel_overflow(cyl_bessel_ke_c64, 1.0, v.abs(), x, ke)
 }
 
+/// The most orders below `v` at which `cyl_bessel_overflow` starts its recurrence.
+const MAX_OVERFLOW_RETRY: u8 = 16;
+
 // AMOS overflows above about 1e304; recur from lower orders (DLMF 10.29.1).
 // Unlike in xsf, retry on an infinite wrapper result, try starting more than one order lower,
 // and share the recurrence with I, J, and Y (DLMF 10.6.1, 10.29.1).
@@ -340,7 +373,7 @@ fn cyl_bessel_overflow(f: fn(f64, C64) -> C64, c: f64, v: f64, x: f64, res: f64)
         return res;
     }
     let (d, z) = (v.signum(), c64(x, 0.0));
-    for m in [1, 2, 4, 8, 16_u8] {
+    for m in [1, 2, 4, 8, MAX_OVERFLOW_RETRY] {
         if f64::from(m) >= v.abs() {
             break;
         }
@@ -355,6 +388,23 @@ fn cyl_bessel_overflow(f: fn(f64, C64) -> C64, c: f64, v: f64, x: f64, res: f64)
         return if f1.is_finite() { f1 } else { res };
     }
     res
+}
+
+/// `cyl_bessel_overflow` for J and Y. Unlike in xsf, skip the retries if every upper seed would
+/// hit the AMOS overflow cutoff. At fixed x, the bound increases with order when it can pass the
+/// cutoff. A negative half-integer can reflect Y to a finite J, so it keeps the retries.
+#[inline]
+fn cyl_bessel_jy_overflow(f: fn(f64, C64) -> C64, v: f64, x: f64, res: f64) -> f64 {
+    if !res.is_infinite() {
+        return res;
+    }
+    if v.abs() <= AMOS_MAX_ORDER
+        && jy_beyond_amos_range(v.abs() - f64::from(MAX_OVERFLOW_RETRY), x)
+        && (v >= 0.0 || v.fract() != -0.5)
+    {
+        return res;
+    }
+    cyl_bessel_overflow(f, -1.0, v, x, res)
 }
 
 /// Whether a real AMOS J or I result underflowed to 0, which AMOS does early: from about 1e-290
@@ -599,9 +649,16 @@ fn cyl_bessel_je_f64(v: f64, x: f64) -> f64 {
     let je = cyl_bessel_je_c64(v, c64(x, 0.0)).re;
     // Unlike in xsf (scipy/xsf#402), use the cephes fallback of J_v(x) if AMOS underflowed.
     if amos_underflow(je, v, x) {
-        return cyl_bessel_j_f64(v, x);
+        // The large-order expansion has already declined. For |x| <= 1, the AMOS power series
+        // subtracts zero from its real exponent for kode = 2. Unlike in xsf, skip the second AMOS
+        // call there and keep the scaled result if cephes returns NaN.
+        return if x.abs() <= 1.0 {
+            bessel_j_cephes_or(v, x, je)
+        } else {
+            cyl_bessel_j_amos(v, x)
+        };
     }
-    cyl_bessel_overflow(cyl_bessel_je_c64, -1.0, v, x, je)
+    cyl_bessel_jy_overflow(cyl_bessel_je_c64, v, x, je)
 }
 
 fn cyl_bessel_ye_c64(v: f64, z: C64) -> C64 {
@@ -660,7 +717,7 @@ fn cyl_bessel_ye_f64(v: f64, x: f64) -> f64 {
     }
 
     let ye = cyl_bessel_ye_c64(v, c64(x, 0.0)).re;
-    cyl_bessel_overflow(cyl_bessel_ye_c64, -1.0, v, x, ye)
+    cyl_bessel_jy_overflow(cyl_bessel_ye_c64, v, x, ye)
 }
 
 fn scaled_bessel(
@@ -1123,10 +1180,11 @@ const LARGE_ORDER_MIN_V: f64 = 10.0;
 /// Whether Debye's expansion in `bessel_jy_debye` is accurate to a few eps
 ///
 /// Measured: with `w^2 = x^2 - v^2`, its 11 terms are for `1/w + 3 v^2/w^3 < 1/70`.
+/// The caller checks the minimum order first.
 fn debye_is_accurate(v: f64, x: f64) -> bool {
     let cos2 = (v / x).powi(2);
     let sin2 = 1.0 - cos2;
-    v.abs() >= LARGE_ORDER_MIN_V && x * sin2 * sin2.sqrt() > 70.0 * (1.0 + 2.0 * cos2)
+    x * sin2 * sin2.sqrt() > 70.0 * (1.0 + 2.0 * cos2)
 }
 
 /// `(J_v(x), Y_v(x))` by Debye's expansions (DLMF 10.19.6), for `debye_is_accurate(v, x)`
@@ -1235,7 +1293,7 @@ fn bessel_jy_airy(v: f64, x: f64) -> Option<(f64, f64)> {
 /// `v`, by their continued fraction (DLMF 10.10.1).
 fn bessel_jy_airy_recur(v: f64, x: f64) -> Option<(f64, f64)> {
     let jy = bessel_jy_airy(v, x);
-    if jy.is_some() || !(v >= LARGE_ORDER_MIN_V && x > 0.0) {
+    if jy.is_some() || !(x > 0.0) {
         return jy;
     }
     // eta = v |w - a| (DLMF 10.20.2, 10.20.3)
@@ -1283,10 +1341,19 @@ fn bessel_jy_airy_recur(v: f64, x: f64) -> Option<(f64, f64)> {
 
 /// `(J_v(x), Y_v(x))` for `x > 0` by an expansion for large `|v|`, where one is accurate
 fn bessel_jy_large_order(v: f64, x: f64) -> Option<(f64, f64)> {
+    let order = v.abs();
+    if !(order >= LARGE_ORDER_MIN_V) {
+        return None;
+    }
     if debye_is_accurate(v, x) {
         return Some(bessel_jy_debye(v, x));
     }
-    let (j, y) = bessel_jy_airy_recur(v.abs(), x)?;
+    // Unlike in xsf, our large-order expansion leaves this range to AMOS. Its exponent would reach
+    // the cutoff before any Airy evaluation.
+    if jy_beyond_airy_range(order, x) {
+        return None;
+    }
+    let (j, y) = bessel_jy_airy_recur(order, x)?;
     if v > 0.0 {
         return Some((j, y));
     }
@@ -1319,13 +1386,16 @@ fn cyl_bessel_j_amos(v: f64, x: f64) -> f64 {
     // Unlike in xsf (scipy/xsf#402), also if AMOS underflowed.
     if !res.re.is_finite() || amos_underflow(res.re, v, x) {
         /* AMOS returned NaN or inf, possibly due to overflow */
-        let r = crate::xsf::cephes::jv(v, x);
-        if !r.is_nan() {
-            return r;
-        }
+        return bessel_j_cephes_or(v, x, res.re);
     }
 
     res.re
+}
+
+/// cephes `J_v(x)`, or `res` if cephes returns NaN.
+fn bessel_j_cephes_or(v: f64, x: f64, res: f64) -> f64 {
+    let j = crate::xsf::cephes::jv(v, x);
+    if j.is_nan() { res } else { j }
 }
 
 pub(crate) fn cyl_bessel_y_c64(v: f64, z: C64) -> C64 {
@@ -1498,7 +1568,7 @@ fn bessel_j_axis_rounding_is_clear(v: f64, x: f64, log_y_leading: f64, j: f64) -
 }
 
 fn cyl_bessel_y_overflow(v: f64, x: f64, y: f64) -> f64 {
-    cyl_bessel_overflow(|v, z| cyl_bessel_y_kode(v, z, 1), -1.0, v, x, y)
+    cyl_bessel_jy_overflow(|v, z| cyl_bessel_y_kode(v, z, 1), v, x, y)
 }
 
 /// Unlike in xsf, `Y_v` and `e^-|Im z| Y_v` share this implementation (xsf duplicates it), with
