@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/cpu/legendre.h` (scipy/xsf@a0bd85c) and `xsf/cpu/recur.h`
+//! Translated into pure Rust from `xsf/cpu/legendre.h` (scipy/xsf@61b7cc3) and `xsf/cpu/recur.h`
 //! (scipy/xsf@b1eb270), for `T` either `double` or `std::complex<double>`. The dual numbers of
 //! `xsf/cpu/dual.h`, which xsf uses for derivatives, are not translated.
 //!
@@ -1575,10 +1575,8 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
         cqm[(0, 0)] = cq0;
         cqm[(1, 0)] = -1.0 / zq;
         cqm[(0, 1)] = z * cq0 - 1.0;
-        // Unlike in xsf, use the exterior square-root branch for Q_1^1 when ls < 0.
         // The derivative relation on x > 1 is DLMF 14.7.12.
-        let root = if ls < 0 { zq } else { -zq };
-        cqm[(1, 1)] = root * (cq0 + z / denominator);
+        cqm[(1, 1)] = f64::from(-ls) * zq * (cq0 + z / denominator);
 
         for i in 0..=1 {
             for j in 2..=n {
