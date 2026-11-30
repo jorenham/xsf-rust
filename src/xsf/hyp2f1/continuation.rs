@@ -263,9 +263,9 @@ fn mixed_second_solution(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     let (omitted, omitted_error) = mul_gamma_ratio([], [a + p], || Some(shared))?
         .mul_exp(-a * ln_dd(z.im.abs()))
         .to_f64();
-    // Reject a nonfinite omission bound before continuing the second solution.
+    // Reject an omission bound that the final check below cannot accept before continuing.
     let omitted = omitted * (1.0 + omitted_error);
-    if !omitted.is_finite() {
+    if !(omitted < f64::EPSILON.sqrt() * f64::MAX) {
         return None;
     }
     let g = mul_gamma_ratio([c - 1.0], [a, c - b], || Some(shared))?;
