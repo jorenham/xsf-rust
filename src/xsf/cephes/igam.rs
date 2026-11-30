@@ -167,9 +167,18 @@ fn igam_fac_exponent(a: f64, x: f64) -> f64 {
 fn igamc_continued_fraction(a: f64, x: f64) -> f64 {
     let ax = igam_fac(a, x);
     if ax == 0.0 {
-        return 0.0;
+        // Unlike in xsf, recover subnormal tails after the prefactor underflows.
+        return igamc_underflow(a, x);
     }
     igamc_cf(a, x) * ax
+}
+
+#[cold]
+#[inline(never)]
+fn igamc_underflow(a: f64, x: f64) -> f64 {
+    let (m, ln_fac) = igamc_exp_scaled(a, x);
+    let h = (0.5 * ln_fac).exp();
+    (m * h) * h
 }
 
 // a call, since inlined rescaling slows `igamc_cf` down by ~25% (measured)
