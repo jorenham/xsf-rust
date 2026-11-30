@@ -222,7 +222,7 @@ mod sealed {
                     let mut p = if z.norm() < super::ORIGIN_RADIUS {
                         super::gegenbauer_hyp2f1_origin(n, 0.5 * lam, z)
                     } else if c == 1.0 {
-                        super::eval_jacobi_l(n, 0.0, 0.0, z)
+                        super::eval_jacobi_l::<_, false>(n, 0.0, 0.0, z)
                     } else {
                         super::gegenbauer_hyp2f1_l(i64::from(n), 0.5 * lam, z)
                     };
@@ -443,7 +443,9 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
         // recurrence is nonfinite. At the endpoints the product below avoids recurrence drift.
         let degree = int_degree(n, a, b).filter(|_| !endpoint);
         let tried = degree.is_some();
-        if let Some(p) = degree.and_then(|n| eval_jacobi_l_reflected(n, a, b, self.clone())) {
+        if let Some(p) =
+            degree.and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, self.clone()))
+        {
             return p;
         }
         if a == -1.0 && b.abs() == 1.0 {
@@ -629,7 +631,7 @@ fn int_degree(n: f64, alpha: f64, beta: f64) -> Option<i32> {
 ///
 /// The recurrence starts at x = 1, and loses the small values near x = -1 (e.g. for beta near
 /// -1, or alpha far above beta). The reflected one can be nonfinite where the other one isn't.
-fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg>(
+fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     n: i32,
     alpha: f64,
     beta: f64,
@@ -648,15 +650,29 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg>(
     }
     let y = if is_classical(alpha, beta) && x.re() < 0.0 {
         let sign = neg_one_pow(n);
-        eval_jacobi_l(n, beta, alpha, x * -1.0) * sign
+        eval_jacobi_l::<_, REPLAY>(n, beta, alpha, x * -1.0) * sign
     } else {
-        eval_jacobi_l(n, alpha, beta, x)
+        eval_jacobi_l::<_, REPLAY>(n, alpha, beta, x)
     };
     y.is_finite().then_some(y)
 }
 
 /// Corresponds to `xsf::detail::eval_jacobi_l`, for `n >= 0`
-fn eval_jacobi_l<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, beta: f64, x: Z) -> Z {
+fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
+    n: i32,
+    alpha: f64,
+    beta: f64,
+    x: Z,
+) -> Z {
+    // Unlike in xsf, replay where the last denominator and division alone can exceed the
+    // relative error tolerance of the Jacobi 2F1 fallback (1e-12). With normal intermediates,
+    // the positive denominator accumulates at most 10 roundings: 2 in k + alpha + 1, 3 in each
+    // of k - 1 + ab2 and t, and 2 products (doubling is exact). The division adds one.
+    // Holding the numerator fixed, the resulting error in p = p_prev + d is bounded by
+    // gamma_11 * |d|, where gamma_m = m*u/(1-m*u) and u is the unit roundoff.
+    const ROUNDOFF: f64 = 11.0 * (f64::EPSILON / 2.0);
+    const REPLAY_RATIO: f64 = (ROUNDOFF / (1.0 - ROUNDOFF)) / HYP2F1_ETHRESH;
+
     // Unlike in xsf, `alpha + beta + 2` is `(alpha + 1) + (beta + 1)`, which doesn't cancel
     // for alpha and beta near -1.
     let ab2 = (alpha + 1.0) + (beta + 1.0);
@@ -685,12 +701,35 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, beta: f64, x: Z) -
             p = p + d.clone();
             binom *= (k + 1.0 + alpha) / (k + 1.0);
         }
+        if REPLAY {
+            let value = x
+                .as_f64()
+                .filter(|_| p.norm() < REPLAY_RATIO * d.norm())
+                .and_then(|x| replay_jacobi_l(n, alpha, beta, x, p.norm()));
+            if let Some(value) = value {
+                return Z::from(value);
+            }
+        }
         if alpha > -1.0 {
             p * binom
         } else {
             p * jacobi_binom(f64::from(n), alpha)
         }
     }
+}
+
+/// Retry an interior classical evaluation without replacing a zero by a rounding residual.
+#[cold]
+fn replay_jacobi_l(n: i32, alpha: f64, beta: f64, x: f64, p_abs: f64) -> Option<f64> {
+    if p_abs == 0.0 || x.abs() >= 1.0 || !is_classical(alpha, beta) {
+        return None;
+    }
+    // Unlike in xsf, return the exact central root of odd symmetric polynomials.
+    if x == 0.0 && alpha == beta && n % 2 == 1 {
+        return Some(0.0);
+    }
+    let value = eval_jacobi_l_dd(n, alpha, beta, x);
+    value.is_finite().then_some(value)
 }
 
 // Unlike in xsf, use the quadratic only for comparable finite parameters, so the difference is exact.
@@ -757,67 +796,71 @@ fn eval_jacobi_l_dd(n: i32, alpha: f64, beta: f64, x: f64) -> f64 {
     f64::from(p * binom)
 }
 
+/// Evaluate the real Jacobi function at integer degree, with optional near-root replay.
+pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(n: i32, alpha: f64, beta: f64, x: f64) -> f64 {
+    // Unlike in xsf, share the endpoint product with the real-degree evaluator.
+    if n < 0 || (x.abs() == 1.0 && alpha.is_finite() && beta.is_finite()) {
+        return x.eval_jacobi(f64::from(n), alpha, beta);
+    }
+    // Unlike in xsf, x < 0 is reflected if alpha, beta > -1, unless that is nonfinite
+    let p = eval_jacobi_l_reflected::<_, REPLAY>(n, alpha, beta, x)
+        .unwrap_or_else(|| eval_jacobi_l::<_, REPLAY>(n, alpha, beta, x));
+    if is_classical(alpha, beta) {
+        return p;
+    }
+    // Unlike in xsf, on the side of an endpoint whose exponent e < -1, the recurrence cancels
+    // the growth of P_k there, binom(k + e, k), beyond the error threshold of the 2F1. Repeat
+    // it in double-double, whose error is then about EPSILON times that of `p`, and use it
+    // while that stays below the threshold. An exact zero of either gives no estimate. For
+    // alpha = -1, `p` is already the 2F1 of P_{n-1}^{(1, beta)}.
+    let amplifies = |e: f64| e < -1.0 && !(endpoint_growth(n, e) <= HYP2F1_ETHRESH / f64::EPSILON);
+    let near = (x < 0.0 && amplifies(beta)) || (x > 0.0 && amplifies(alpha));
+    if p.is_finite() && (!near || alpha == -1.0) {
+        return p;
+    }
+    let p_dd = if alpha == -1.0 {
+        // no p_dd for alpha = -1
+        f64::NAN
+    } else {
+        eval_jacobi_l_dd(n, alpha, beta, x)
+    };
+    let close =
+        |u: f64, v: f64| (u - v).abs() * f64::EPSILON < HYP2F1_ETHRESH * u.abs().min(v.abs());
+    if close(p, p_dd) {
+        return p_dd;
+    }
+    // Unlike in xsf, use the 2F1 where those are nonfinite or cancel. For an integer
+    // alpha = -l with 1 <= l <= n, the terms below l of DLMF 18.5.7 vanish, so it is
+    // binom(n + beta, l) / binom(n, l) ((x - 1) / 2)^l P_m^{(l, beta)} with m = n - l. For
+    // such a beta, reflect (DLMF Table 18.6.1).
+    let int_in_range = |t: f64| t.fract() == 0.0 && (-f64::from(n)..=-1.0).contains(&t);
+    let f = if int_in_range(alpha) {
+        let (l, m) = (-alpha as i32, n + alpha as i32);
+        let c: f64 = (m + 1..=n)
+            .map(|k| (f64::from(k) + beta) / f64::from(k))
+            .product();
+        c * (0.5 * (x - 1.0)).powi(l) * x.eval_jacobi(m, -alpha, beta)
+    } else if int_in_range(beta) {
+        neg_one_pow(n) * (-x).eval_jacobi(n, beta, alpha)
+    } else {
+        x.eval_jacobi(f64::from(n), alpha, beta)
+    };
+    // At a root, the 2F1 can be NaN or noise where `p` is an exact zero, so keep that zero
+    // unless the 2F1 is close to `p_dd`. Where the 2F1 is nonfinite, use a finite `p_dd` or
+    // `p`, and else `p` where the 2F1 is NaN.
+    if p == 0.0 && !close(f, p_dd) {
+        return p;
+    }
+    [f, p_dd, p]
+        .into_iter()
+        .find(|v| v.is_finite())
+        .unwrap_or(if f.is_nan() { p } else { f })
+}
+
 impl JacobiArg<i32> for f64 {
     #[inline]
     fn eval_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self {
-        // Unlike in xsf, share the endpoint product with the real-degree evaluator.
-        if n < 0 || (self.abs() == 1.0 && alpha.is_finite() && beta.is_finite()) {
-            return self.eval_jacobi(f64::from(n), alpha, beta);
-        }
-        // Unlike in xsf, x < 0 is reflected if alpha, beta > -1, unless that is nonfinite
-        let p = eval_jacobi_l_reflected(n, alpha, beta, self)
-            .unwrap_or_else(|| eval_jacobi_l(n, alpha, beta, self));
-        if is_classical(alpha, beta) {
-            return p;
-        }
-        // Unlike in xsf, on the side of an endpoint whose exponent e < -1, the recurrence cancels
-        // the growth of P_k there, binom(k + e, k), beyond the error threshold of the 2F1. Repeat
-        // it in double-double, whose error is then about EPSILON times that of `p`, and use it
-        // while that stays below the threshold. An exact zero of either gives no estimate. For
-        // alpha = -1, `p` is already the 2F1 of P_{n-1}^{(1, beta)}.
-        let amplifies =
-            |e: f64| e < -1.0 && !(endpoint_growth(n, e) <= HYP2F1_ETHRESH / f64::EPSILON);
-        let near = (self < 0.0 && amplifies(beta)) || (self > 0.0 && amplifies(alpha));
-        if p.is_finite() && (!near || alpha == -1.0) {
-            return p;
-        }
-        let p_dd = if alpha == -1.0 {
-            // no p_dd for alpha = -1
-            f64::NAN
-        } else {
-            eval_jacobi_l_dd(n, alpha, beta, self)
-        };
-        let close =
-            |u: f64, v: f64| (u - v).abs() * f64::EPSILON < HYP2F1_ETHRESH * u.abs().min(v.abs());
-        if close(p, p_dd) {
-            return p_dd;
-        }
-        // Unlike in xsf, use the 2F1 where those are nonfinite or cancel. For an integer
-        // alpha = -l with 1 <= l <= n, the terms below l of DLMF 18.5.7 vanish, so it is
-        // binom(n + beta, l) / binom(n, l) ((x - 1) / 2)^l P_m^{(l, beta)} with m = n - l. For
-        // such a beta, reflect (DLMF Table 18.6.1).
-        let int_in_range = |t: f64| t.fract() == 0.0 && (-f64::from(n)..=-1.0).contains(&t);
-        let f = if int_in_range(alpha) {
-            let (l, m) = (-alpha as i32, n + alpha as i32);
-            let c: f64 = (m + 1..=n)
-                .map(|k| (f64::from(k) + beta) / f64::from(k))
-                .product();
-            c * (0.5 * (self - 1.0)).powi(l) * self.eval_jacobi(m, -alpha, beta)
-        } else if int_in_range(beta) {
-            neg_one_pow(n) * (-self).eval_jacobi(n, beta, alpha)
-        } else {
-            self.eval_jacobi(f64::from(n), alpha, beta)
-        };
-        // At a root, the 2F1 can be NaN or noise where `p` is an exact zero, so keep that zero
-        // unless the 2F1 is close to `p_dd`. Where the 2F1 is nonfinite, use a finite `p_dd` or
-        // `p`, and else `p` where the 2F1 is NaN.
-        if p == 0.0 && !close(f, p_dd) {
-            return p;
-        }
-        [f, p_dd, p]
-            .into_iter()
-            .find(|v| v.is_finite())
-            .unwrap_or(if f.is_nan() { p } else { f })
+        eval_jacobi_l_real::<true>(n, alpha, beta, self)
     }
 
     /// Corresponds to `xsf::detail::eval_legendre_l`

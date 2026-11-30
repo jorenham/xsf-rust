@@ -8,8 +8,8 @@
 use core::f64::consts::{LN_2, PI, SQRT_2};
 
 use super::orthogonal_eval::{
-    eval_gegenbauer, eval_genlaguerre, eval_hermite_h, eval_hermite_he, eval_jacobi, eval_legendre,
-    gegenbauer_hyp2f1_l,
+    eval_gegenbauer, eval_genlaguerre, eval_hermite_h, eval_hermite_he, eval_jacobi_l_real,
+    eval_legendre, gegenbauer_hyp2f1_l,
 };
 use crate::ext::ln_gamma;
 use crate::ext::tridiag::eigvals;
@@ -200,6 +200,8 @@ fn check_n(n: usize) {
 ///
 /// # See also
 /// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha,\beta)}$
+///
+/// [`eval_jacobi`]: crate::eval_jacobi
 #[must_use]
 pub fn roots_jacobi(n: usize, alpha: f64, beta: f64) -> (Vec<f64>, Vec<f64>) {
     check_jacobi(n, alpha, beta);
@@ -259,8 +261,11 @@ fn jacobi(n: usize, a: f64, b: f64, mu0: f64, nodes: Nodes) -> (Vec<f64>, Vec<f6
         let s = ((k - 1.0 + (a + 1.0)) * (k - 1.0 + (b + 1.0)) / (2.0 * k - 1.0 + ab2)).sqrt();
         2.0 / (2.0 * k - 2.0 + ab2) * s * r
     };
-    let f = |n, x| eval_jacobi(n, a, b, x);
-    let df = |n, x| 0.5 * (f64::from(n) - 1.0 + ab2) * eval_jacobi(n - 1, a + 1.0, b + 1.0, x);
+    // Newton refinement uses absolute residuals near the roots, so disable relative-error replay.
+    let f = |n, x| eval_jacobi_l_real::<false>(n, a, b, x);
+    let df = |n, x| {
+        0.5 * (f64::from(n) - 1.0 + ab2) * eval_jacobi_l_real::<false>(n - 1, a + 1.0, b + 1.0, x)
+    };
     gen_roots_and_weights(n, mu0, an, bn, f, df, one_minus_x2, |x| b - a - ab2 * x, nodes)
 }
 
