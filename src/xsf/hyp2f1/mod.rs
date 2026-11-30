@@ -1418,7 +1418,8 @@ fn hyp2f1_negative_c(a: f64, b: f64, c: f64, z: C64) -> Option<(C64, f64)> {
         };
         series_eval_tail(hypergeometric_series_generator(a, b, c, z), bounded.then_some(bound))
     };
-    // For |1 - z| > 1, this is NaN unless the terms first decrease below the tolerance.
+    // On the Gauss-only path, for |1 - z| > 1, this is NaN unless the terms first decrease
+    // below the tolerance.
     let (w3, w3_tail) = if bounded && w.norm_sqr() >= 1.0 {
         // Unlike in xsf, use the convergent Lopez-Temme series and bound its beta moments.
         let r = (w / (w - 2.0)).norm() * OUTWARD;
@@ -1470,7 +1471,7 @@ fn hyp2f1_negative_c_retry(a: f64, b: f64, c: f64, z: C64, r: f64, value: C64) -
     }
     hyp2f1_negative_c(a, b, c, z)
         .map(|(alt, error)| Estimate { value: alt, error })
-        .filter(Estimate::accurate)
+        .filter(Estimate::resolved)
         .map_or(value, |check| check.keep_if_close(value))
 }
 
@@ -1634,8 +1635,13 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         // Unlike in xsf, account for the rounding of `c - a` or `c - b` near a nonpositive
         // integer, as the later terms are proportional to their distance to it.
         let rounding = pole_rounding(c - a).max(pole_rounding(c - b));
-        let value = prefactor * hypergeometric_series(c - a, c - b, c, z, rounding).value;
-        return hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
+        let series = hypergeometric_series(c - a, c - b, c, z, rounding);
+        let value = prefactor * series.value;
+        // Unlike in xsf, retry a lossy or nonfinite Euler result.
+        if series.is_lossy() || !value.is_finite() {
+            return hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
+        }
+        return value;
     }
     let series = hypergeometric_series(a, b, c, z, 0.0);
     // Unlike in xsf, for c < 0, where this series is not continued analytically, use the
@@ -1652,7 +1658,7 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
 
 /// F(a, b; c; z) in the Lopez-Temme region: the series in powers of z / (z - 2) of
 /// Lopez and Temme \[5\].
-fn hyp2f1_lopez_temme(a: f64, b: f64, c: f64, z: C64) -> C64 {
+fn hyp2f1_lopez_temme(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let (p, q, prefactor, euler) = lopez_temme_form(a, b, c, z);
     let series = lopez_temme_series(p, q, c, z, None);
     // Unlike in xsf, for c < 0, where this series is not continued analytically, use the
@@ -1670,11 +1676,21 @@ fn hyp2f1_lopez_temme(a: f64, b: f64, c: f64, z: C64) -> C64 {
     };
     let value = euler.map_or(result, |euler| euler * result);
     // Unlike in xsf, continue the Maclaurin series analytically if this series cancels.
-    if series.is_continued() {
+    let value = if series.is_continued() {
         hyp2f1_continuation(a, b, c, z, value.into()).unwrap_or(value)
     } else {
         value
+    };
+    // Unlike in xsf, retry a lossy or nonfinite Lopez-Temme result.
+    if series.is_lossy() || !value.is_finite() {
+        let value = hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
+        // Unlike in xsf, try bounded Pfaff if the connection leaves a nonfinite result.
+        if !value.is_finite() && a < 0.0 && b < 0.0 && c < a + b && z_abs < 1.0 {
+            return hyp2f1_pfaff_small_negative(a, b, c, z).unwrap_or(value);
+        }
+        return value;
     }
+    value
 }
 
 fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
@@ -2030,7 +2046,7 @@ pub(crate) fn hyp2f1_cut_limit(a: f64, b: f64, c: f64, x: f64) -> bool {
     is_neg_int(c - a) || is_neg_int(c - b) || near_int(if x < 1.1 { c - a - b } else { a - b })
 }
 
-fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64) -> C64 {
+fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     if let Some(value) = hyp2f1_incomplete_beta(a, b, c, z) {
         return value;
     }
@@ -2101,7 +2117,12 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64) -> C64 {
         }
     }
     // Unlike in xsf, also try the paired 1 - z series if the 1 - z series still cancel.
-    hyp2f1_near_balance_retry(a, b, c, w, result, estimate.cancellation.max(poles))
+    let value = hyp2f1_near_balance_retry(a, b, c, w, result, estimate.cancellation.max(poles));
+    // Unlike in xsf, retry a lossy or nonfinite 1 - z result.
+    if estimate.is_lossy() || !value.is_finite() {
+        return hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
+    }
+    value
 }
 
 /// The offset of a - b from an integer below which `hyp2f1_inverse` pairs the two 1/z series,
@@ -2561,8 +2582,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
      * were not correctly handled by Zhang and Jin's implementation.
      * -------------------------------------------------------------------------*/
     if (0.9..1.1).contains(&z_abs) && (1.0 - z).norm() >= 0.9 && z.re >= 0.0 {
-        let value = hyp2f1_lopez_temme(a, b, c, z);
-        return hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
+        return hyp2f1_lopez_temme(a, b, c, z, z_abs);
     }
     /* z/(z - 1) transformation (DLMF 15.8.1). Avoids cancellation issues that
      * occur with Maclaurin series for real(z) < 0.
@@ -2572,8 +2592,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     }
     /* 1 - z transformation (DLMF 15.8.4). */
     if (0.9..1.1).contains(&z_abs) {
-        let value = hyp2f1_near_one(a, b, c, z);
-        return hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
+        return hyp2f1_near_one(a, b, c, z, z_abs);
     }
     /* 1/z transformation (DLMF 15.8.2). */
     hyp2f1_inverse(a, b, c, z)
