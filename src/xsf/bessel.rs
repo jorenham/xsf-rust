@@ -2386,7 +2386,8 @@ fn itika(x: f64, compute_k0: bool) -> (f64, f64) {
         tk *= x;
     } else if x < 40.0 {
         // Unlike in xsf (scipy/xsf#379), use pi/2 - int_x^inf K0 for 0.5 <= x < 40, with split
-        // pi/2 and int_x^inf K0 = int_0^inf exp(-x cosh(u)) / cosh(u) du (DLMF 10.32.9).
+        // pi/2 and the tail int_x^inf K0 = int_0^inf exp(-x cosh(u)) / cosh(u) du (DLMF 10.32.9)
+        // evaluated by quadrature.
         // The xsf series runs up to x = 12, where its asymptotic expansion takes over.
         let tail = trapezoid_cosh::<true>(x, |_, c| (-x * c).exp() / (1.0 + c)) * (-x).exp();
         tk = FRAC_PI_2 + (FRAC_PI_2_DD.lo - tail);
@@ -2404,9 +2405,8 @@ fn itika(x: f64, compute_k0: bool) -> (f64, f64) {
 }
 
 /// `h * (f(0, 0) / 2 + sum_j f(j h, c_j))` for `j >= 1` and `c_j = cosh(j h) - 1`, i.e. the
-/// trapezoidal rule for `int_0^inf f(u, cosh(u) - 1) du`. The callback's second argument is
-/// `cosh(u) - 1`. The integrands decay like `exp(-x (cosh(u) - 1))` on the real axis and have
-/// their nearest singularities at `u = +-i pi/2`.
+/// trapezoidal rule for `int_0^inf f(u, cosh(u) - 1) du`. The integrands decay like
+/// `exp(-x (cosh(u) - 1))` on the real axis and have their nearest singularities at `u = +-i pi/2`.
 ///
 /// The exponential factor grows to `exp(x)` at the singularities, so the step
 /// `h = pi^2 / (x + 45)` sets the relative mesh error scale to `exp(x - pi^2 / h) = exp(-45)`
