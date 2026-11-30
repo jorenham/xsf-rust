@@ -32,7 +32,8 @@ pub fn expit<T: Float>(x: T) -> T {
 #[inline]
 pub fn exprel<T: Float>(x: T) -> T {
     if x.abs() < T::epsilon() {
-        return T::one();
+        // Unlike in xsf, `1 + x / 2` instead of 1, which is too large for `-eps < x < -eps / 2`
+        return T::one() + x / (T::one() + T::one());
     }
     let y = x.exp_m1();
     if x == T::infinity() {
