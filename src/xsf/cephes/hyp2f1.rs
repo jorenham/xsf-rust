@@ -1457,7 +1457,15 @@ fn hyp2f1_reciprocal<const ROUNDED_PFAFF: bool>(
         // Unlike in xsf, use a scaled result if the unscaled sum is out of range or cancels.
         if !(sum.is_normal() && canc < HYP2F1_RECIP_MAX_ERR) {
             let scaled = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
-            return scaled.filter(is_accurate).map_or(f64::NAN, |(y, _)| y);
+            // Unlike in xsf, a cancelling normal sum needs a scaled result as accurate as itself.
+            let tol = if sum.is_normal() {
+                HYP2F1_RECIP_MAX_ERR
+            } else {
+                HYP2F1_RECUR_TOL
+            };
+            return scaled
+                .filter(|&(_, err)| err <= tol)
+                .map_or(f64::NAN, |(y, _)| y);
         }
         // Unlike in xsf, count errors from the three unshared gamma factors and the products.
         let coeff_err = (3.0 * GAMMA_PEAK_ERR + 4.0 * MACHEP) * ((u / sum).abs() + (v / sum).abs());

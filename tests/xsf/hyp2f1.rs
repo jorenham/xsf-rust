@@ -39,6 +39,7 @@ fn test_hyp2f1_tiny_upper_balance_minus_one() {
         ([-0.684, 0.001, -1.683, -1.46e222], -2.965_803_117_109_016e146, 8e-15),
         (equal_uppers, 0.999_999_999_999_996_8, 8e-15),
         (near_endpoint, 0.094_065_111_463_328_15, 1e-12),
+        ([-0.85, 0.0005, -1.8495, -10_171_660.0], 0.000_420_961_581_976_008_53, 1e-13),
     ] {
         let values = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
         np_assert_allclose!(values, [expected; 2], rtol = rtol);
