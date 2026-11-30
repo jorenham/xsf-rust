@@ -73,7 +73,7 @@ fn jnjnp(nt: f64, k: f64, i: usize) -> f64 {
 
 /// The result of `f(args)`: a real number, or the real and imaginary parts of a complex one
 ///
-/// Real results have a zero imaginary part. On x86-64 SysV, the two parts are returned in registers.
+/// Real results have a zero imaginary part. On x86-64 Linux, rustc returns both parts in registers.
 type Value = Complex<f64>;
 type Eval = fn(&str, &[f64]) -> Option<Call>;
 type Invoke = fn(&[f64], usize) -> Value;
