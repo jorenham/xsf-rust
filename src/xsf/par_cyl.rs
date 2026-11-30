@@ -875,19 +875,25 @@ fn seq_orders(v: f64) -> (f64, usize) {
     (v - f64::from(n), n.max(1) as usize)
 }
 
-/// `f(w, x)` for `w = v0 + k`, `k = 0..=n`, or from finite `ys` by `y_w' = x / 2 y_w - c y_{w+1}`
+/// `f(w, x)` for `w = v0 + k`, `k = 0..=n`, or from the finite values `recur` returns by
+/// `y_w' = x / 2 y_w - c y_{w+1}`, where `recur` runs only on an exact order lattice
 fn pb_seq(
     (v0, n): (f64, usize),
     x: f64,
     f: fn(f64, f64) -> (f64, f64),
-    ca: fn(f64) -> (f64, f64),
-    ys: Option<Vec<f64>>,
+    ca: impl Fn(f64) -> (f64, f64),
+    recur: impl FnOnce() -> Option<Vec<f64>>,
 ) -> (Vec<f64>, Vec<f64>) {
     let w = |k: usize| v0 + k as f64;
-    // `ys` steps w by exactly 1, so it is unusable if v0 + 1 rounds off v0 (only if v < 1, since
+    // `recur` steps w by exactly 1, so it is unusable if v0 + 1 rounds off v0 (only if v < 1, since
     // v0 + k is exact for k <= n otherwise, and rounding v0 + n + 1 only shifts it by ulp(n))
     let exact = v0 + 1.0 - 1.0 == v0;
-    let Some(mut y) = ys.filter(|y| exact && y.iter().all(|t| t.is_finite())) else {
+    // Unlike in xsf, use scalar evaluations if the order lattice or the recurrence fails.
+    let Some(mut y) = exact
+        .then(recur)
+        .flatten()
+        .filter(|y| y.iter().all(|t| t.is_finite()))
+    else {
         return (0..=n).map(|k| f(w(k), x)).unzip();
     };
     let dy = (0..=n)
@@ -901,21 +907,29 @@ fn pb_seq(
     (y, dy)
 }
 
-/// `c y_{w+1} = x y_w - a y_{w-1}` for `k = 0..=n + 1`, in both directions from `f` near `start`
+/// Seed values at `w` and `next`, with the second needed only if the first is normal.
+fn pb_seeds(w: f64, next: f64, f: impl Fn(f64) -> f64) -> (f64, f64) {
+    let first = f(w);
+    // A rejected first seed makes the second seed unnecessary.
+    (first, if first.is_normal() { f(next) } else { first })
+}
+
+/// `c y_{w+1} = x y_w - a y_{w-1}` for `k = 0..=n + 1`, in both directions from seeds near `start`
 fn pb_recur(
     (v0, n): (f64, usize),
     x: f64,
-    f: fn(f64, f64) -> (f64, f64),
-    ca: fn(f64) -> (f64, f64),
+    seeds: impl FnOnce(f64, f64) -> (f64, f64),
+    ca: impl Fn(f64) -> (f64, f64),
     start: f64,
 ) -> Option<Vec<f64>> {
     let w = |k: usize| v0 + k as f64;
     let s = ((start - v0).ceil().max(0.0) as usize).min(n);
-    let mut y = vec![0.0; n + 2];
-    (y[s], y[s + 1]) = (f(w(s), x).0, f(w(s + 1), x).0);
-    if !(y[s].is_normal() && y[s + 1].is_normal()) {
+    let (first, second) = seeds(w(s), w(s + 1));
+    if !(first.is_normal() && second.is_normal()) {
         return None;
     }
+    let mut y = vec![0.0; n + 2];
+    (y[s], y[s + 1]) = (first, second);
     for k in s + 1..=n {
         let (c, a) = ca(w(k));
         y[k + 1] = (x * y[k] - a * y[k - 1]) / c;
@@ -928,12 +942,13 @@ fn pb_recur(
 }
 
 /// `c cos(pi w) a_w + s sin(pi w) b(k)` for `w = v0 + k`, `k < a.len()`
-fn pb_reflect(v0: f64, (c, s): (f64, f64), a: &[f64], b: impl Fn(usize) -> f64) -> Vec<f64> {
+fn pb_reflect(v0: f64, (c, s): (f64, f64), mut a: Vec<f64>, b: impl Fn(usize) -> f64) -> Vec<f64> {
     let (c, s) = (c * cospi(v0), s * sinpi(v0));
     // cos(pi w) and sin(pi w) alternate in sign
-    (0..a.len())
-        .map(|k| (c * a[k] + s * b(k)) * neg_one_pow(k))
-        .collect()
+    for (k, ak) in a.iter_mut().enumerate() {
+        *ak = (c * *ak + s * b(k)) * neg_one_pow(k);
+    }
+    a
 }
 
 // Uniform asymptotic expansions of D_v(x) = U(-v - 1/2, x) for large |v| (not in xsf), following
@@ -1654,20 +1669,22 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
 #[must_use]
 pub fn pbdv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
     let orders @ (v0, n) = seq_orders(v);
-    let ca: fn(f64) -> (f64, f64) = |w| (1.0, w);
+    let ca = |w| (1.0, w);
+    let recur = |y| pb_recur(orders, y, |w, next| pb_seeds(w, next, |v| pbdv(v, y).0), ca, 0.0);
     // D_{w+1} = x D_w - w D_{w-1} (DLMF 12.8.1) is stable upwards for x >= 0, and for -4 <= x < 0
     // only unstable for the orders below x^2 / 4 <= 4
-    let ys = if x >= -4.0 {
-        pb_recur(orders, x, pbdv, ca, 0.0)
-    } else {
+    let ys = || {
+        if x >= -4.0 {
+            return recur(x);
+        }
         // D_w(x) = cos(pi w) D_w(-x) - sin(pi w) Ubar_w(-x) (DLMF 12.2.15, 12.2.21), like in
         // `pbdv_reflect`
-        let d = pb_recur(orders, -x, pbdv, ca, 0.0);
+        let d = recur(-x)?;
         if v0 == 0.0 {
-            d.map(|d| pb_reflect(v0, (1.0, 0.0), &d, |_| 0.0))
+            Some(pb_reflect(v0, (1.0, 0.0), d, |_| 0.0))
         } else {
             let (ub, _, eb) = pbdv_ubar(v0, (n + 1).max(20), -x);
-            d.map(|d| pb_reflect(v0, (1.0, -1.0), &d, |k| mul_exp(ub[k], eb)))
+            Some(pb_reflect(v0, (1.0, -1.0), d, |k| mul_exp(ub[k], eb)))
         }
     };
     pb_seq(orders, x, pbdv, ca, ys)
@@ -1701,19 +1718,21 @@ pub fn pbdv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
 #[must_use]
 pub fn pbvv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
     let orders @ (v0, _) = seq_orders(v);
-    let ca: fn(f64) -> (f64, f64) = |w| (w + 1.0, 1.0);
+    let ca = |w| (w + 1.0, 1.0);
     // (w + 1) V_{w+1} = x V_w - V_{w-1} is only stable for x >= 0, away from w = x^2 / 4
     let y = x.abs();
-    let vy = pb_recur(orders, y, pbvv, ca, 0.25 * y * y);
-    let ys = if x < 0.0 {
-        // V_w(x) = -sin(pi w) D_w(-x) / Gamma(w + 1) - cos(pi w) V_w(-x) (DLMF 12.2.16), with
-        // D_w(-x) / Gamma(w + 1) by the recurrence of V_w, since D_w(-x) can overflow
-        let dg: fn(f64, f64) -> (f64, f64) = |w, y| (pbdv(w, y).0 * rgamma(w + 1.0), 0.0);
-        let e = pb_recur(orders, y, dg, ca, 0.0);
-        vy.zip(e)
-            .map(|(vy, e)| pb_reflect(v0, (-1.0, -1.0), &vy, |k| e[k]))
-    } else {
-        vy
+    let ys = || {
+        let seeds = |w, next| pb_seeds(w, next, |v| pbvv(v, y).0);
+        let vy = pb_recur(orders, y, seeds, ca, 0.25 * y * y)?;
+        if x < 0.0 {
+            // V_w(x) = -sin(pi w) D_w(-x) / Gamma(w + 1) - cos(pi w) V_w(-x) (DLMF 12.2.16), with
+            // D_w(-x) / Gamma(w + 1) by the recurrence of V_w, since D_w(-x) can overflow
+            let dg = |w, next| pb_seeds(w, next, |v| pbdv(v, y).0 * rgamma(v + 1.0));
+            let e = pb_recur(orders, y, dg, ca, 0.0)?;
+            Some(pb_reflect(v0, (-1.0, -1.0), vy, |k| e[k]))
+        } else {
+            Some(vy)
+        }
     };
     pb_seq(orders, x, pbvv, ca, ys)
 }
