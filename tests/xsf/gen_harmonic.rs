@@ -55,3 +55,49 @@ fn test_normalized_gen_harmonic() {
     assert!(normalized_gen_harmonic(1, 2, 3, f64::NEG_INFINITY).is_nan());
     assert_eq!(normalized_gen_harmonic(2, 3, 4, 0.0), 0.5);
 }
+
+#[test]
+fn test_gen_harmonic_long_ranges() {
+    // Arb: digamma difference at a = 1; Hurwitz zeta difference otherwise.
+    let n = 1_000_000_000_000_000;
+    let cases = [
+        (n, 1.0, 35.115_992_059_812_22),
+        (160, 1.0, 5.655_511_224_939_742),
+        (161, 1.0, 5.661_722_405_063_966),
+        (161, -0.5, 1_368.047_009_011_938_4),
+        (n, 1.0 + f64::EPSILON, 35.115_992_059_812_086),
+    ];
+    xsref::np_assert_allclose!(
+        cases.map(|(n, a, _)| gen_harmonic(n, a)),
+        cases.map(|(.., h)| h),
+        rtol = 1e-15
+    );
+
+    let cases = [
+        (1, n / 2, n, 1.0, 0.980_261_210_351_701_8),
+        (1, 80, 160, 1.0, 0.877_989_465_753_102_2),
+        (1, 80, 161, 1.0, 0.877_026_269_338_865_1),
+        (n - 160, n, n, 1.0 + f64::EPSILON, 4.584_805_684_139_148e-15),
+        // Exact ratio of integer sums of i^16.
+        (1, 160, 161, -16.0, 0.899_788_239_429_473_4),
+    ];
+    xsref::np_assert_allclose!(
+        cases.map(|(j, k, n, a, _)| normalized_gen_harmonic(j, k, n, a)),
+        cases.map(|(.., r)| r),
+        rtol = 1e-15
+    );
+    assert_eq!(normalized_gen_harmonic(1, 1, n, -1.25e14), 0.0);
+}
+
+#[test]
+fn test_normalized_gen_harmonic_near_one() {
+    let ratio = normalized_gen_harmonic(1, 100_000_000_000_213, 100_000_000_000_214, 0.99);
+    assert!(ratio <= 1.0);
+    // Arb: Hurwitz zeta differences at the exact binary64 exponent.
+    xsref::np_assert_allclose!([ratio], [0.999_999_999_999_999_7], rtol = 1e-15);
+
+    let ratio = normalized_gen_harmonic(1, 41_243_827_704_392, 41_243_827_704_393, 1.0033);
+    assert!(ratio <= 1.0);
+    // Arb: 0.9999999999999992798922492629 rounds to the value below.
+    xsref::np_assert_allclose!([ratio], [0.999_999_999_999_999_3], rtol = 1e-15);
+}

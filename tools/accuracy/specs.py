@@ -2396,6 +2396,23 @@ def r_normalized_gen_harmonic(j, k, n, a):
         return mp.fsum(p[int(j) - 1 : int(k)]) / mp.fsum(p)
 
 
+def _harmonic_range(j, k, a):
+    s, lo, hi = flint.arb(a), flint.arb(int(j)), flint.arb(int(k) + 1)
+    if a == 1:
+        return hi.digamma() - lo.digamma()
+    return s.zeta(lo) - s.zeta(hi)
+
+
+def r_gen_harmonic_large(n, a):
+    with flint.ctx.workprec(192):
+        return mp.mpf(_harmonic_range(1, n, a))
+
+
+def r_normalized_gen_harmonic_large(j, k, n, a):
+    with flint.ctx.workprec(192):
+        return mp.mpf(_harmonic_range(j, k, a) / _harmonic_range(1, n, a))
+
+
 def r_exp1(x):
     with wdps(xd(x)):
         return mp.e1(x)
@@ -6701,10 +6718,23 @@ add(
     D(Int(1, 1000), U(-5, 5)),
     D(ILU(1, 10**15), Offset(1, LU(1e-2, 20))),
 )
+add(
+    "gen_harmonic#large",
+    "n a",
+    r_gen_harmonic_large,
+    D(ILU(1, 10**15), U(-5, 1), n=2000, cpp=False),
+    note="harmonic_large",
+)
 
 
 def ngh_sampler(r: Random) -> tuple[int, int, int, float]:
     n = r.randint(1, 1000)
+    j = r.randint(1, n)
+    return j, r.randint(j, n), n, r.uniform(-5, 5)
+
+
+def ngh_large_sampler(r: Random) -> tuple[int, int, int, float]:
+    n = int(ILU(1, 10**15).sample(r))
     j = r.randint(1, n)
     return j, r.randint(j, n), n, r.uniform(-5, 5)
 
@@ -6720,6 +6750,20 @@ add(
         + nobreak("a", IN, U(-5, 5).pretty()),
         n=2000,
     ),
+)
+add(
+    "normalized_gen_harmonic#large",
+    "j k n a",
+    r_normalized_gen_harmonic_large,
+    D(
+        sampler=ngh_large_sampler,
+        label="n in {1, ..., 10^15} (log), 1 <= j <= k <= n, a in [-5, 5]",
+        pretty=f"{nobreak('n', IN, ILU(1, 10**15).pretty())} (log), 1 \u2264 j \u2264 k \u2264 n, "
+        + nobreak("a", IN, U(-5, 5).pretty()),
+        n=2000,
+        cpp=False,
+    ),
+    note="harmonic_large",
 )
 
 section("Lambert W and related functions")
@@ -7077,6 +7121,7 @@ for f, r in [
 NOTES = {
     "zeros_c": "Ill-conditioned near the zeros.",
     "zeros": "Ill-conditioned near the zeros, where the largest errors are.",
+    "harmonic_large": "Arb reference. The C++ loop can take linear time in the sampled range.",
     "osc": r"For $`x > \lvert v\rvert`$: $`A = \sqrt{J_v(x)^2 + Y_v(x)^2}`$.",
     "neg": (
         r"Ill-conditioned for negative non-integer $`a`$ with large $`\lvert a\rvert`$, and near the "

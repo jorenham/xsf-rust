@@ -12,7 +12,7 @@ use crate::xsf::cephes::consts::MACHEP;
 /// for Euler-Maclaurin summation formula
 /// (2k)! / B2k
 /// where B2k are Bernoulli numbers
-const ZETA_A: [f64; 12] = [
+pub(crate) const ZETA_A: [f64; 12] = [
     12.0,
     -720.0,
     30_240.0,
