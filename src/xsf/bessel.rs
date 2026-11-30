@@ -15,7 +15,6 @@ use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, two_sum};
 use crate::xsf::cephes::ikv_asymptotic_uniform_sums;
 use crate::xsf::complex::Num as _;
-use crate::xsf::expint::scaled_exp1;
 use crate::xsf::phase::Quadrant;
 use crate::xsf::specfun;
 use crate::xsf::specfun::{SPECFUN_BIG, SPECFUN_INF};
@@ -2388,7 +2387,9 @@ fn itika(x: f64, k0: bool) -> (f64, f64) {
         // Unlike in xsf (scipy/xsf#379), pi/2 - int_x^inf K0 for 0.5 <= x < 40 (instead of the
         // series for x < 12), with int_x^inf K0 = int_0^inf exp(-x cosh(u)) / cosh(u) du
         // (DLMF 10.32.9)
-        tk = FRAC_PI_2 - trapezoid_cosh(x, |w| (-w).exp() / (x + w)) * x * (-x).exp();
+        let tail = trapezoid_cosh::<true>(x, |_, w| (-w).exp() / (x + w)) * x * (-x).exp();
+        // Unlike in xsf, include the low part of pi/2 before rounding the difference.
+        tk = FRAC_PI_2 + (FRAC_PI_2_DD.lo - tail);
     } else {
         tk = 1.0;
         r = 1.0;
@@ -2408,13 +2409,35 @@ fn itika(x: f64, k0: bool) -> (f64, f64) {
 ///
 /// Toward it, `|f|` grows like `exp(x)`, so the step `h = pi^2 / (x + 45)` gives a relative
 /// discretization error of order `exp(x - pi^2 / h) = exp(-45)`.
-fn trapezoid_cosh(x: f64, f: impl Fn(f64) -> f64) -> f64 {
+/// The callback takes `j h` and `w_j`.
+fn trapezoid_cosh<const RECURRENCE: bool>(x: f64, f: impl Fn(f64, f64) -> f64) -> f64 {
     let h = PI * PI / (x + 45.0);
-    let mut s = 0.5 * f(0.0);
+    let mut s = 0.5 * f(0.0, 0.0);
+    let mut error = 0.0;
+    let twice_cosh_h_m1 = if RECURRENCE {
+        let v = (0.5 * h).sinh();
+        4.0 * v * v
+    } else {
+        0.0
+    };
+    let (mut cosh_m1, mut delta) = (0.0, 0.5 * twice_cosh_h_m1);
     for j in 1..=40 {
-        let v = (0.5 * h * f64::from(j)).sinh();
-        let t = f(2.0 * x * v * v);
-        s += t;
+        let u = h * f64::from(j);
+        let w = if RECURRENCE {
+            // Unlike in xsf, advance cosh(j h) - 1 by the addition formula with positive steps.
+            cosh_m1 += delta;
+            delta += twice_cosh_h_m1 * (1.0 + cosh_m1);
+            x * cosh_m1
+        } else {
+            let v = (0.5 * u).sinh();
+            2.0 * x * v * v
+        };
+        let t = f(u, w);
+        // Unlike in xsf, sum the quadrature terms with compensation.
+        let y = t - error;
+        let next = s + y;
+        error = (next - s) - y;
+        s = next;
         if t < 1e-17 * s {
             break;
         }
@@ -2633,7 +2656,6 @@ fn ittika(x: f64, k0: bool) -> (f64, f64) {
         let rc = x * (TAU * x).sqrt();
         tti = tti * x.exp() / rc;
     }
-
     // Unlike in xsf, skip the K0 integral for negative arguments, where it is undefined.
     if !k0 {
         return (tti, f64::NAN);
@@ -2657,8 +2679,8 @@ fn ittika(x: f64, k0: bool) -> (f64, f64) {
         e0 - 0.125 * x * x * b1
     } else if x < 40.0 {
         // Unlike in xsf (scipy/xsf#379), the trapezoidal rule on int_0^inf E1(x cosh(u)) du
-        // (DLMF 10.32.9)
-        trapezoid_cosh(x, |w| (-w).exp() * scaled_exp1(x + w) / (x + w)) * (-x).exp()
+        // (DLMF 10.32.9), integrated by parts to int_0^inf u tanh(u) exp(-x cosh(u)) du.
+        trapezoid_cosh::<false>(x, |u, w| (u * u.tanh()) * (-w).exp()) * (-x).exp()
     } else {
         let mut ttk_ = 1.0;
         r = 1.0;
