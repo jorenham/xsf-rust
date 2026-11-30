@@ -86,6 +86,7 @@ fn test_gen_harmonic_long_ranges() {
         cases.map(|(.., r)| r),
         rtol = 1e-15
     );
+    assert_eq!(normalized_gen_harmonic(1, 1, n, -1.25e14), 0.0);
 }
 
 #[test]
@@ -94,4 +95,9 @@ fn test_normalized_gen_harmonic_near_one() {
     assert!(ratio <= 1.0);
     // Arb: Hurwitz zeta differences at the exact binary64 exponent.
     xsref::np_assert_allclose!([ratio], [0.999_999_999_999_999_7], rtol = 1e-15);
+
+    let ratio = normalized_gen_harmonic(1, 41_243_827_704_392, 41_243_827_704_393, 1.0033);
+    assert!(ratio <= 1.0);
+    // Arb: 0.9999999999999992798922492629 rounds to the value below.
+    xsref::np_assert_allclose!([ratio], [0.999_999_999_999_999_3], rtol = 1e-15);
 }

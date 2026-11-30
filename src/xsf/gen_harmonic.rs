@@ -134,11 +134,19 @@ fn long_sum_powers(m: u64, n: u64, a: f64) -> f64 {
 //
 fn normalized_sum_powers(j: u64, k: u64, n: u64, a: f64) -> f64 {
     // Unlike in xsf, long ranges can sum the numerator and denominator separately (capped at 1).
-    // The shared loop is cheaper when both sums would be direct.
-    if n > DIRECT_LIMIT && (a == 1.0 || em_tail_start(1, n, a).is_some()) {
-        let ratio = long_sum_powers(j, k, a) / long_sum_powers(1, n, a);
-        // Keep NaN from overflowing sums.
-        return if ratio > 1.0 { 1.0 } else { ratio };
+    let direct_terms = |m, n| {
+        if a == 1.0 && m == 1 {
+            0
+        } else {
+            em_tail_start(m, n, a).map_or(n - m + 1, |start| start - m)
+        }
+    };
+    // Split long ranges when they require fewer direct terms.
+    if (n > DIRECT_LIMIT && direct_terms(j, k).saturating_add(direct_terms(1, n)) < n)
+        // Overflow at the upper endpoint lets the denominator return immediately.
+        || (n as f64).powf(-a).is_infinite()
+    {
+        return long_sum_powers(j, k, a) / long_sum_powers(1, n, a);
     }
     let mut numer = 0.0;
     let mut denom = 0.0;
@@ -272,7 +280,7 @@ pub fn normalized_gen_harmonic(j: u64, k: u64, n: u64, a: f64) -> f64 {
         return (k - j + 1) as f64 / n as f64;
     }
     // Unlike in xsf, skip both zeta subtractions when the full range fails the ratio test.
-    if a < ZETA_MIN_EXPONENT {
+    let ratio = if a < ZETA_MIN_EXPONENT {
         normalized_sum_powers(j, k, n, a)
     } else {
         // If here, we know a is finite and a > 1, n > 1, and 1 <= j <= k <= n.
@@ -298,5 +306,7 @@ pub fn normalized_gen_harmonic(j: u64, k: u64, n: u64, a: f64) -> f64 {
         } else {
             normalized_sum_powers(j, k, n, a)
         }
-    }
+    };
+    // Keep NaN from overflowing sums.
+    if ratio > 1.0 { 1.0 } else { ratio }
 }
