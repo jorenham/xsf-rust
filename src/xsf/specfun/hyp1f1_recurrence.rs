@@ -109,9 +109,9 @@ fn apply_recurrence_relation_backward(
             && SAFE_TERM.contains(&right.abs())
             && rb.is_normal()
             && rc.is_normal();
-        // NOTE: `MIN_POSITIVE * 2048` comes first, as a subnormal `MIN_POSITIVE * (a / b)` is slow.
-        if (second != 0.0)
-            && !safe
+        // NOTE: `MIN_POSITIVE * MARGIN` goes first; a subnormal `MIN_POSITIVE * (a / b)` is slow.
+        if !safe
+            && (second != 0.0)
             && (((f64::MAX * (a / b) / MARGIN).abs() < second.abs())
                 || ((f64::MAX * (a / c) / MARGIN).abs() < first.abs())
                 || ((f64::MIN_POSITIVE * MARGIN * (a / b)).abs() > second.abs())

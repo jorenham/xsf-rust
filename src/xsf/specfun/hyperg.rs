@@ -499,12 +499,12 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
     chg
 }
 
-/// The terms of `hyp1f1_sum`: complex, or double-double for about twice the precision.
+/// The terms of `hyp1f1_sum`: real, complex, or double-double for about twice the precision.
 trait Term: Copy + Default + Mul<f64, Output = Self> {
     /// the relative precision `2 u` of the error bound
     const EPS: f64;
     fn norm(self) -> f64;
-    /// `sum += self`, with the Kahan compensation `comp` for `C64`
+    /// `sum += self`, with the Kahan compensation `comp` for `f64` and `C64`
     fn add_to(self, sum: &mut Self, comp: &mut Self);
 }
 
@@ -768,7 +768,7 @@ fn chgm_series(a: f64, b: f64, x: f64, x0: f64) -> Option<(f64, f64)> {
     let scale = s.exp();
     let log_scale = x0.min(0.0) - s;
     let abs_x = x.abs();
-    // Unlike in xsf, bound the absolute series by exp(MAXLOG/2) before using real Kahan summation.
+    // Unlike in xsf, use real Kahan summation where the absolute series stays near exp(MAXLOG/2).
     if b > 0.0
         && b.is_finite()
         && log_scale == 0.0
