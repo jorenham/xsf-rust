@@ -321,7 +321,7 @@ fn test_hyp3f2_positive_at_one() {
     let a = [3.224_388_537_437_811, 10.385_285_271_587_83, 6.986_213_275_602_182];
     let b = [2.652_215_882_748_146, 17.943_671_203_742_323];
     assert!(hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0).is_nan());
-    assert_eq!(hyppfq(a, b, 1.0), None);
+    assert_hyppfq(&a, &b, 1.0, 159_337_211_800_435.78);
 }
 
 #[test]
@@ -418,9 +418,11 @@ fn test_hyp3f2_positive_integer_shift_at_one() {
     let b = [12.0, 20.0];
     assert_hyp3f2(a, b, 1.0, 3.410_937_780_168_550_5);
     assert_eq!(hyppfq(a, b, 1.0), Some(hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0)));
+    // A difference that rounds to 4 but is not integral.
+    let (a, b) = ([1.0, 0.75, 4.0], [2.0_f64.powi(-55), 10.0]);
+    assert!(hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0).is_nan());
+    assert_hyppfq(&a, &b, 1.0, 3.918_615_005_147_226e16);
     for (a, b, z) in [
-        // A difference that rounds to 4 but is not integral.
-        ([1.0, 0.75, 4.0], [2.0_f64.powi(-55), 10.0], 1.0),
         ([1.0, 3.25, 58.0], [2.0, 100.0], 1.0),
         ([1.0, 2.0_f64.powi(1022), 5.0], [4.0, 2.0_f64.powi(1023)], 1.0),
         ([1.0, 14.0, 14.0], [12.0, 20.0], next_down(1.0)),
@@ -2079,9 +2081,12 @@ fn test_hyppfq_at_one() {
     let a = [0.5, 1.5, 2.5, 3.5];
     assert_eq!(hyppfq(a, [1.25, 2.25, 3.25], 1.0), Some(f64::INFINITY));
     assert_eq!(hyppfq(a, [1.25, 2.25, 4.5], 1.0), Some(f64::INFINITY));
-    // no method where it converges, as to zeta(6) (30/0011 of the formulas above)
-    assert_eq!(hyppfq(a, [1.25, 2.25, 4.75], 1.0), None);
-    assert_eq!(hyppfq([1.0; 7], [2.0; 6], 1.0), None);
+    // Arb values where it converges, as to zeta(6) (30/0011 of the formulas above).
+    assert_hyppfq(&a, &[1.25, 2.25, 4.75], 1.0, 8.237_992_263_495_638);
+    assert_hyppfq(&[1.0; 7], &[2.0; 6], 1.0, 1.017_343_061_984_449_2);
+    assert_hyppfq(&[1.0, 0.25, 0.25], &[1.25; 2], 1.0, 1.074_833_072_156_694_4);
+    assert_hyppfq(&a, &[1.25, 2.25, 4.501], 1.0, 1_722.752_462_321_898_4);
+    assert_hyppfq(&[1.0, 3.5, 6.5, 0.75], &[2.5, 5.5, 3.751], 1.0, 264.251_066_774_334_07);
     // sum(b) - sum(a) = 2^-99 - 254 2^-200 > 0 is within the rounding errors of the sums
     let pow2 = |n| 2.0_f64.powi(n);
     let mut a = vec![0.5, 0.5, pow2(-54), pow2(-54), pow2(-99)];
@@ -2089,6 +2094,13 @@ fn test_hyppfq_at_one() {
     let mut b = vec![1.0, pow2(-53)];
     b.extend([pow2(-106); 256]);
     assert_eq!(hyppfq(&a, &b, 1.0), None);
+}
+
+#[test]
+fn test_hyppfq_trilogarithm() {
+    // Arb Li_3(z)/z at the exact binary64 arguments (DLMF 25.12.10).
+    assert_hyppfq(&[1.0; 4], &[2.0; 3], 1.0, 1.202_056_903_159_594_3);
+    assert_hyppfq(&[1.0; 4], &[2.0; 3], 1.0 - 2.0_f64.powi(-30), 1.202_056_902_747_132_8);
 }
 
 #[test]

@@ -437,6 +437,100 @@ pub(super) fn pfq_series_long(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> 
     estimate.is_accurate().then_some(estimate)
 }
 
+/// Inverse-factorial tail with Norlund's coefficients (Karp and Prilepkina, Eq. 19).
+/// See <https://arxiv.org/pdf/1902.04936#page=9>.
+#[cold]
+#[inline(never)]
+pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    use super::hyp3f2_endpoint::N;
+    // Each inverse power at the first prefix supplies about log2(N) bits before its coefficient.
+    const ORDER: usize = f64::MANTISSA_DIGITS.div_ceil(N.ilog2()) as usize;
+    const LAST_PREFIX: u32 = 1 << PFQ_LONG_MAXITER.ilog2();
+    // For positive z below this interval, z^n falls by a factor of e or more every 16 terms.
+    const NEAR_ONE: core::ops::RangeInclusive<f64> = (1.0 - 1.0 / 16.0)..=1.0;
+
+    let balanced = a.len() >= 3 && a.len() == b.len() + 1;
+    // Preserve the unit-upper 3F2 endpoint dispatch at the immediate neighbor below unity.
+    let unit_upper = a.len() == 3 && a.contains(&1.0) && pfq_settled(a, b) == 0.0;
+    if !balanced || !NEAR_ONE.contains(&z) || (unit_upper && next_up_nonneg(z) == 1.0) {
+        return None;
+    }
+
+    // Build Norlund's coefficients and their total shift.
+    let mut s = 0.0;
+    let mut c = [0.0; ORDER + 1];
+    c[0] = 1.0;
+    for (&x, y) in zip(a, b.iter().copied().chain(once(1.0))) {
+        let shift = y - x;
+        for i in (0..ORDER).rev() {
+            let mut v = c[i];
+            for (j, u) in c.iter_mut().enumerate().skip(i + 1) {
+                let k = (j - i) as f64;
+                v *= (shift + (k - 1.0)) * (s - x + (j - 1) as f64) / k;
+                *u += v;
+            }
+        }
+        s += shift;
+    }
+
+    // Two dyadic prefixes must reach the quadratic scale of the gamma-ratio corrections.
+    let start = a.iter().chain(b).fold(s * s + 1.0, |v, x| v + x * x);
+    let exponent = super::sum_dd(b) - super::sum_dd(a) + 1.0;
+    let gap = (exponent - 1.0).hi;
+    let size = a.iter().chain(b).map(|v| v.abs()).sum::<f64>();
+    let drift = (a.len() + b.len() + 2) as f64 * Dd::EPSILON * (size + 1.0);
+    (2.0 * start <= f64::from(LAST_PREFIX) && (z != 1.0 || gap > drift)).then_some(())?;
+
+    let checked = pfq_extreme(a, b);
+    let (mut sum, mut term, mut abs_sum) = (Dd::ZERO, Dd::ONE, 0.0);
+    let mut previous = f64::INFINITY;
+    for n in 1..=LAST_PREFIX {
+        sum = sum + term;
+        abs_sum += term.hi.abs();
+        term = pfq_next(a, b, f64::from(n - 1), z, term, checked);
+        is_normal(term).then_some(())?;
+        if n < N || !n.is_power_of_two() || f64::from(n) < start {
+            continue;
+        }
+
+        // Sum the inverse-factorial expansion at this prefix.
+        let n = f64::from(n);
+        let (mut scale, mut factor, mut tail, mut noise) = (1.0, 0.0, 0.0, 0.0);
+        let mut last_kernel = 0.0;
+        for (j, &coef) in c[..ORDER].iter().enumerate() {
+            let (g, err) = if z == 1.0 {
+                let gap = gap + j as f64;
+                (1.0 + n / gap, drift / (gap - drift))
+            } else {
+                crate::ext::hyp2f1_recur(1.0, n, exponent + n + j as f64, z)?.to_f64()
+            };
+            (g >= 1.0).then_some(())?;
+            let w = scale * coef;
+            factor += w;
+            let contribution = w * g;
+            tail += contribution;
+            noise += contribution.abs() * (err + f64::EPSILON * (ORDER + 1) as f64);
+            scale /= n + s + j as f64;
+            last_kernel = g;
+        }
+        // Raising the lower Gauss parameter decreases the first omitted kernel.
+        let omitted = (c[ORDER] * scale).abs() * (last_kernel + (tail / factor).abs());
+
+        let weight = term.hi / factor;
+        let correction = weight * tail;
+        let y = (sum + correction).hi;
+        let rounding = n * pfq_ratio_roundings(a, b) * Dd::EPSILON * (abs_sum + correction.abs());
+        let err = rounding + weight.abs() * (omitted + noise) + (y - previous).abs();
+        let estimate = Estimate::absolute((y, err + f64::EPSILON * y.abs()));
+
+        if estimate.is_accurate() {
+            return Some(estimate);
+        }
+        previous = y;
+    }
+    None
+}
+
 /// Largest partial sum, in units of `unit`, whose square is added to the sums of squares
 const PFQ_SQUARE_MAX: f64 = 1e150;
 

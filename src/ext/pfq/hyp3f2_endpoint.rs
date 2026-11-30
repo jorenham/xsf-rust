@@ -9,7 +9,7 @@ use super::{Estimate, PFQ_TOL};
 use crate::utils::{next_down_nonneg, next_up_nonneg};
 
 const ORDER: usize = 6;
-const N: u32 = 256;
+pub(super) const N: u32 = 256;
 const X: f64 = 1.0 / N as f64;
 const U: f64 = f64::EPSILON / 2.0;
 
