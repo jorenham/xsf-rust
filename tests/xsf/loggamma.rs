@@ -74,6 +74,15 @@ fn test_loggamma_c64_subnormal_angle() {
     xsref::np_assert_allclose!([w.im], [7.090_895_657_128_241e-28], rtol = 4.0 * f64::EPSILON);
     assert_eq!(xsf::loggamma(z.conj()), w.conj());
 
+    // Regression test: the imaginary part lost the (x - 1/2) arg(z) term when arg(z) underflowed.
+    for (z, expected) in [
+        (c64(1e100, 1e-300), 2.302_585_092_994_046e-298),
+        (c64(x, -1e-30), -7.090_895_657_128_241e-28),
+    ] {
+        let w = xsf::loggamma(z);
+        xsref::np_assert_allclose!([w.im], [expected], rtol = 1e-15);
+    }
+
     for y in [DENORM_MIN, -DENORM_MIN] {
         let w = xsf::loggamma(c64(x, y));
         assert_eq!(w.re, f64::INFINITY);
