@@ -72,13 +72,16 @@ fn jnjnp(nt: f64, k: f64, i: usize) -> f64 {
 }
 
 /// The result of `f(args)`: a real number, or the real and imaginary parts of a complex one
-type Value = (f64, Option<f64>);
+///
+/// Real results have a zero imaginary part. On x86-64 SysV, the two parts are returned in registers.
+type Value = Complex<f64>;
 type Eval = fn(&str, &[f64]) -> Option<Call>;
 type Invoke = fn(&[f64], usize) -> Value;
 
 struct Call {
     eval: Invoke,
     index: usize,
+    cplx: bool,
 }
 
 impl Call {
@@ -88,11 +91,11 @@ impl Call {
 }
 
 fn real(y: f64) -> Value {
-    (y, None)
+    Value::from(y)
 }
 
 fn complex(z: Complex<f64>) -> Value {
-    (z.re, Some(z.im))
+    z
 }
 
 // Match the name and argument shape now, then unpack the same arguments at the call site.
@@ -111,10 +114,13 @@ macro_rules! resolve {
                     $result($body)
                 },
                 index: 0,
+                cplx: resolve!(@cplx $result),
             }),)*
             _ => $fallback,
         }
     };
+    (@cplx real) => { false };
+    (@cplx complex) => { true };
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -410,6 +416,7 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
                     real(xsf::hyppfq(a, b, z).unwrap_or(f64::NAN))
                 },
                 index: p.parse().unwrap_or(ab.len() / 2 + 1),
+                cplx: false,
             })
         },
     })
@@ -670,6 +677,7 @@ fn eval_xsf_zeros(f: &str, a: &[f64]) -> Option<Call> {
             Some(Call {
                 eval,
                 index: usize::from(suffix != "0"),
+                cplx: false,
             })
         },
     })
@@ -724,11 +732,13 @@ fn eval_spheroidal(f: &str, a: &[f64]) -> Option<Call> {
         return Some(Call {
             eval: |_, _| real(f64::NAN),
             index: 0,
+            cplx: false,
         });
     }
     Some(Call {
         eval,
         index: usize::from(derivative),
+        cplx: false,
     })
 }
 
@@ -938,10 +948,11 @@ fn main() {
         if time {
             calls.push((call, std::mem::take(&mut args)));
         } else {
-            let (re, im) = call.run(&args);
-            match im {
-                Some(im) => writeln!(out, "{re:?} {im:?}").unwrap(),
-                None => writeln!(out, "{re:?}").unwrap(),
+            let Complex { re, im } = call.run(&args);
+            if call.cplx {
+                writeln!(out, "{re:?} {im:?}").unwrap();
+            } else {
+                writeln!(out, "{re:?}").unwrap();
             }
         }
     }
@@ -949,7 +960,9 @@ fn main() {
         let start = Instant::now();
         for _ in 0..repeats {
             for (call, args) in &calls {
-                black_box(call.run(args));
+                let Complex { re, im } = call.run(args);
+                // Match the C++ harness's scalar sink.
+                black_box(re + im);
             }
         }
         writeln!(out, "{}", start.elapsed().as_secs_f64()).unwrap();
