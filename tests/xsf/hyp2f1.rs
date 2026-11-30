@@ -482,6 +482,14 @@ fn test_hyp2f1_c64_inverse_near_equal_edges() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_integer_c_minus_a() {
+    // Arb at the exact binary64 inputs.
+    let actual = xsf::hyp2f1(1.0, 1.0, 10.0, c64(10.0, -1.0));
+    let expected = c64(0.630_028_722_980_97, -1.115_775_674_015_055_5);
+    np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 6e-16);
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_integer_large_a() {
     // a - b is an integer and Gamma(a) overflows (gh-2244); in the last two, (1 - z)^(c - a - b)
     // underflows. Arb at the binary64 inputs, compared componentwise.
