@@ -772,8 +772,7 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
             (aa, bb, yy, xx)
         };
 
-        let bx = b * x;
-        if flag && bx <= 1.0 && x <= 0.95 {
+        if flag && (b * x) <= 1.0 && x <= 0.95 {
             /// At this `b * x` or above, `frexp((a + b) * x)` has exponent at least `-1`.
             const BX_TAIL_LIMIT: f64 = pow2(-2);
             /// Base-2 exponent of half the spacing below 1.
@@ -788,7 +787,7 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
                 return incbet_pseries_compl(a, b, x);
             }
             // Unlike in xsf, round to 1 when the tail is below half the spacing below 1.
-            if bx < BX_TAIL_LIMIT && incbet_pseries_tail_below(a, b, x, HALF_GAP_BELOW_ONE_EXP) {
+            if b * x < BX_TAIL_LIMIT && incbet_pseries_tail_below(a, b, x, HALF_GAP_BELOW_ONE_EXP) {
                 return 1.0;
             }
             break 'done incbet_pseries(a, b, x, xc);
