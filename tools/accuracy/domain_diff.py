@@ -69,7 +69,7 @@ import sys
 import time
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing.pool import Pool
 from pathlib import Path
@@ -318,17 +318,37 @@ def seconds(exes: list[Path], lines: list[fuzz_diff.Line]) -> list[float] | None
     `MIN_SECONDS`, it returns at once, as its least time can only fall."""
     if not all(has_time(exe) for exe in exes):
         return None
-    best = [math.inf] * len(exes)
+    return best_seconds(
+        [[str(exe), "xsf", "time"] for exe in exes],
+        accuracy.dump_input(lines),
+        enough=lambda best: best[1] <= SLOWDOWN * best[0],
+        min_first=MIN_SECONDS,
+    )
+
+
+def best_seconds(
+    cmds: list[list[str]],
+    inp: str,
+    *,
+    enough: Callable[[list[float]], bool],
+    min_first: float | None = None,
+) -> list[float] | None:
+    """Time the commands in alternating order, keeping the least times of complete rounds.
+
+    Stop when `enough` holds after `REPEATS` rounds, or immediately if the first command
+    falls below `min_first`. A timeout keeps the last completed set of least times.
+    """
+    best = [math.inf] * len(cmds)
     done: list[float] | None = None  # the least times once `REPEATS` pairs are complete
-    inp = accuracy.dump_input(lines)
+    order = range(len(cmds))
     deadline = time.monotonic() + BUDGET
     for i in range(ROUNDS):
         # (alternating the order, as the first of two runs may be slower)
-        for j in ((0, 1), (1, 0))[i % 2]:
+        for j in reversed(order) if i % 2 else order:
             if (left := deadline - time.monotonic()) <= 0:
                 return done
             try:
-                out = accuracy.feed([str(exes[j]), "xsf", "time"], inp, left)
+                out = accuracy.feed(cmds[j], inp, left)
             except subprocess.TimeoutExpired:
                 return done
             except subprocess.SubprocessError:
@@ -339,11 +359,11 @@ def seconds(exes: list[Path], lines: list[fuzz_diff.Line]) -> list[float] | None
             if time.monotonic() > deadline:
                 return done
             best[j] = min(best[j], t)
-            if j == 0 and best[0] < MIN_SECONDS:
+            if j == 0 and min_first is not None and best[0] < min_first:
                 return best
         if i + 1 >= REPEATS:
             done = best.copy()
-            if best[1] <= SLOWDOWN * best[0]:
+            if enough(best):
                 break
     return best
 
