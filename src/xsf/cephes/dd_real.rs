@@ -1,4 +1,4 @@
-//! The subset of `xsf/cephes/dd_real.h` (scipy/xsf@09c93c7) that is needed by the complex `log1p`,
+//! The subset of `xsf/cephes/dd_real.h` (scipy/xsf@313be90) that is needed by the complex `log1p`,
 //! `smirnov`, and `iv_ratio_c`.
 //!
 //! The parts of the qd double-double floating point package used in SciPy have been reworked in a
