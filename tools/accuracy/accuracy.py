@@ -123,11 +123,14 @@ def fetch_xsf() -> Path:
 
 def build_cpp() -> list[str]:
     inc = fetch_xsf()
-    exe = CACHE / f"harness-{XSF_COMMIT[:12]}"
     src = HERE / "harness.cpp"
-    log(f"compiling {src.name}")
-    cmd = ["g++", "-O2", "-std=c++17", "-I", str(inc), str(src), "-o", str(exe)]
-    subprocess.run(cmd, check=True)
+    cmd = ["g++", "-O2", "-std=c++17", "-I", str(inc), str(src), "-o"]
+    # (reuse the build of the same source, xsf commit and command)
+    key = hashlib.sha256(src.read_bytes() + "\0".join(cmd).encode()).hexdigest()
+    exe = CACHE / f"harness-{XSF_COMMIT[:12]}-{key[:12]}"
+    if not exe.exists():
+        log(f"compiling {src.name}")
+        subprocess.run([*cmd, str(exe)], check=True)
     return [str(exe)]
 
 

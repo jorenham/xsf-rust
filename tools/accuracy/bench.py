@@ -1,11 +1,12 @@
 """Benchmark xsf-rust against xsf (C++) over the domains of specs.py.
 
-Both programs time the same distinct inputs from a scrambled Sobol net. The table uses the
-least time per program over interleaved runs, divided by the number of calls. Short runs
-get extra attempts within the timing budget and can give noisier ratios.
+Both programs time the same distinct inputs from a scrambled Sobol net, repeated to target
+`MIN_SECONDS` of Rust time per run. The table uses the least time per program over
+`REPEATS` interleaved runs within `BUDGET`, divided by the total number of calls.
 """
 
 import argparse
+import math
 import os
 import platform
 import subprocess
@@ -15,7 +16,15 @@ from typing import Final
 
 import fuzz_diff
 import specs
-from domain_diff import CACHE, MIN_SECONDS, best_seconds, positive, sample
+from domain_diff import (
+    BUDGET,
+    CACHE,
+    MIN_SECONDS,
+    best_seconds,
+    parse_seconds,
+    positive,
+    sample,
+)
 
 import accuracy
 
@@ -41,6 +50,15 @@ def cpu_model() -> str:
 
 def row(cells: list[str]) -> None:
     print("|", " | ".join(cell.replace("|", r"\|") for cell in cells), "|", flush=True)
+
+
+def repetitions(rust: list[str], inp: str) -> int:
+    # Use the probe only to choose the repeat count for the measured rounds.
+    try:
+        elapsed = parse_seconds(accuracy.feed([*rust, "1"], inp, BUDGET))
+    except subprocess.SubprocessError:
+        return 0
+    return math.ceil(MIN_SECONDS / elapsed) if elapsed else 0
 
 
 def main() -> None:
@@ -80,16 +98,22 @@ def main() -> None:
             xs = sample(spec.name, i, opts.points, seed)
             inp = accuracy.dump_input([(dom.call or spec.func, x) for x in xs])
             cmds = [rust, cpp] if spec.cpp and dom.cpp else [rust]
-            times = best_seconds(
-                cmds, inp, enough=lambda best: min(best) >= MIN_SECONDS
+            repeats = repetitions(rust, inp)
+            calls = len(xs) * repeats
+            times = (
+                best_seconds(
+                    [[*cmd, str(repeats)] for cmd in cmds], inp, enough=lambda _: True
+                )
+                if repeats
+                else None
             )
             rust_ns, cpp_ns, ratio = "-", "-", "-"
             if times is None:
                 accuracy.log(f"{spec.name} [{desc}]: timing unavailable")
             else:
-                rust_ns = f"{times[0] * NS_PER_SECOND / len(xs):.1f}"
+                rust_ns = f"{times[0] * NS_PER_SECOND / calls:.1f}"
                 if len(times) > 1:
-                    cpp_ns = f"{times[1] * NS_PER_SECOND / len(xs):.1f}"
+                    cpp_ns = f"{times[1] * NS_PER_SECOND / calls:.1f}"
                     if times[1]:
                         ratio = f"{times[0] / times[1]:.2f}x"
             row([spec.name, desc, str(len(xs)), rust_ns, cpp_ns, ratio])

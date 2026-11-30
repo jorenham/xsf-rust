@@ -7,10 +7,12 @@
 // real and imaginary parts of a complex result.
 // The function names are those of the xsf-rust functions in specs.py, and must match
 // src/main.rs.
-// With `harness time < INPUT`, it reads all lines, resolves the functions, and prints only the
+// With `harness time [N] < INPUT`, it reads all lines, resolves the functions, and prints only the
 // seconds that the calls took.
+// The timed loop runs over the resolved calls `N` times (a positive integer, default 1).
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <complex>
@@ -20,6 +22,7 @@
 #include <limits>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -878,6 +881,15 @@ static Call resolve(const std::string &f, std::size_t arity) {
 
 int main(int argc, char **argv) {
     const bool time = argc > 1 && std::string(argv[1]) == "time";
+    std::size_t repeats = 1;
+    if (time && argc > 2) {
+        const std::string_view n(argv[2]);
+        const auto [end, error] = std::from_chars(n.data(), n.data() + n.size(), repeats);
+        if (error != std::errc{} || end != n.data() + n.size() || repeats == 0) {
+            std::fprintf(stderr, "N must be a positive integer\n");
+            return 1;
+        }
+    }
     std::vector<std::pair<Call, std::vector<double>>> calls;
     std::string line, f;
     std::vector<double> a;
@@ -908,9 +920,11 @@ int main(int argc, char **argv) {
     if (time) {
         [[maybe_unused]] volatile double sink;
         const auto start = std::chrono::steady_clock::now();
-        for (const auto &[call, args] : calls) {
-            const auto r = call.eval(args);
-            sink = r.real() + r.imag();
+        for (std::size_t i = 0; i < repeats; ++i) {
+            for (const auto &[call, args] : calls) {
+                const auto r = call.eval(args);
+                sink = r.real() + r.imag();
+            }
         }
         const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
         std::printf("%.17g\n", elapsed.count());
