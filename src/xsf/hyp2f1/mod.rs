@@ -363,6 +363,7 @@ fn hyp2f1_transform1_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -
     move || (factor1 * generator1(), factor2 * generator2())
 }
 
+// Unlike in xsf, each term comes with its factor and digammas, for the roundoff bound.
 fn hyp2f1_transform1_limit_series_generator(
     a: f64,
     b: f64,
