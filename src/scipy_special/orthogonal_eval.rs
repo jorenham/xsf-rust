@@ -475,6 +475,48 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
             return (p + q) / (n + c);
         }
         let d = jacobi_binom(n, a);
+        // Unlike in xsf, use the real endpoint binomial directly and recover its pole offsets.
+        if endpoint && z.re == 1.0 && self.as_f64().is_some() {
+            if !n.is_finite() || n.fract() == 0.0 {
+                return Self::from(d);
+            }
+            if a < 0.0 && is_nonpos_int(a) {
+                return Self::from(0.0_f64.copysign(d));
+            }
+            // Mirror binom_alpha's -0.5 cutoff for 1 / (n B(alpha + 1, n)).
+            let uses_direct_beta = n.abs() < 1.0 && a < -0.5;
+            // Near a pole, error / distance > sqrt(eps) loses half the precision.
+            let loses_digits =
+                |x: f64, err: f64| x <= -0.5 && SQRT_EPSILON * (x - x.round()).abs() < err.abs();
+            let retry = !d.is_finite()
+                || d == 0.0
+                || !uses_direct_beta && (a <= -0.5 || n + a <= -0.5) && {
+                    let (top, lo) = two_sum(n, a);
+                    let shift = if a < 0.0 && n >= 1.0 { 1.0 } else { 0.0 };
+                    let k = n - shift;
+                    let shape = 1.0 + top - k;
+                    // Reflection via sinpi_sub uses the unshifted top.
+                    let reflected = shape < 0.0 && top.fract() != 0.0;
+                    let err = if reflected {
+                        lo
+                    } else {
+                        shape - (a + (1.0 + shift))
+                    };
+                    loses_digits(top, lo)
+                        || loses_digits(a, err)
+                        || !reflected && {
+                            // The beta sum reconstructs top + 2, with its first pole at top = -2.
+                            // That pole is of the Gamma factor in 1/B.
+                            let (sum, rem) = two_sum(shape, 1.0 + k);
+                            loses_digits(top + 1.0, (sum - (top + 2.0)) + (rem - lo))
+                        }
+                };
+            return Self::from(if retry {
+                jacobi_fractional_endpoint(n, a).unwrap_or(d)
+            } else {
+                d
+            });
+        }
         // the Legendre case of `hyp2f1_sh` is the recurrence that failed above, and the real
         // one needs an exact `lam = 2a + 1`
         let exact_lam = self.as_f64().is_none() || two_sum(a + b, 1.0).1 == 0.0;
@@ -497,6 +539,19 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
         p.filter(sealed::OrthoPolyArg::is_finite)
             .unwrap_or_else(|| self.hyp2f1_sh(n, n + 1.0, 1.0, 1.0, true))
     }
+}
+
+#[cold]
+#[inline(never)]
+fn jacobi_fractional_endpoint(n: f64, a: f64) -> Option<f64> {
+    let top = Dd::new(n) + a + 1.0;
+    let den = [Dd::new(n) + 1.0, Dd::new(a) + 1.0];
+    let p = abs_gamma_ratio_dd([top], den)?;
+    let sign = |g: Dd| {
+        let k = if g.hi < 0.0 { g.floor() } else { Dd::ZERO };
+        neg_one_pow(k.hi) * neg_one_pow(k.lo)
+    };
+    Some(p.copysign(sign(top) * sign(den[0]) * sign(den[1])))
 }
 
 /// `binom(k + b, k)` at a Jacobi endpoint, including the polynomial at a negative integer top.
