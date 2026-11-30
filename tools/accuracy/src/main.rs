@@ -903,8 +903,8 @@ fn eval_xsf_zeros_complex(f: &str, a: &[f64]) -> Option<Call> {
         },
         ("erf_zeros", &[k]) => kth(&xsf::erf_zeros::<N>(), k),
         // zero `k` of the first `k` zeros
-        ("fresnel_zeros.0", &[k]) => kth(&xsf::fresnel_zeros(k as usize).0, k),
-        ("fresnel_zeros.1", &[k]) => kth(&xsf::fresnel_zeros(k as usize).1, k),
+        ("fresnel_zeros.0", &[k]) => kth(&xsf::fresnel_s_zeros(k as usize), k),
+        ("fresnel_zeros.1", &[k]) => kth(&xsf::fresnel_c_zeros(k as usize), k),
         _ => None,
     })
 }

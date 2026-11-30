@@ -1,4 +1,4 @@
-use num_complex::c64;
+use num_complex::{Complex64, c64};
 
 xsref::tests! {
     test_fresnel_f64: "fresnel", "d-d_d", |x| xsf::fresnel(x[0]);
@@ -74,6 +74,16 @@ fn test_fresnel_zeros_large() {
         xsref::np_assert_allclose!(&[szo[n - 1]], &[s], rtol = 1e-15);
         xsref::np_assert_allclose!(&[czo[n - 1]], &[c], rtol = 1e-15);
     }
+}
+
+#[test]
+fn test_fresnel_zeros_by_kind() {
+    let (szo, czo) = xsf::fresnel_zeros(5);
+    assert_eq!(xsf::fresnel_s_zeros(5), szo);
+    assert_eq!(xsf::fresnel_c_zeros(5), czo);
+    let empty: [Complex64; 0] = [];
+    assert_eq!(xsf::fresnel_s_zeros(0), empty);
+    assert_eq!(xsf::fresnel_c_zeros(0), empty);
 }
 
 /// Ported from `scipy.special.tests.test_basic.TestFresnel.test_fresnel_zeros`

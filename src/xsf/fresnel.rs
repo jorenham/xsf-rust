@@ -369,6 +369,15 @@ fn fcszo(kf: i32, nt: usize, zo: &mut [C64]) {
     }
 }
 
+/// The first `nt` zeros of C(z) (`kf = 1`) or S(z) (`kf = 2`), see [`fcszo`].
+fn fcszo_vec(kf: i32, nt: usize) -> Vec<Complex<f64>> {
+    assert!(nt <= c_int::MAX as usize);
+
+    let mut zo = vec![C64::NAN_RE; nt];
+    fcszo(kf, nt, &mut zo);
+    zo.into_iter().map(Into::into).collect()
+}
+
 pub trait FresnelArg: crate::sealed::Sealed + Sized {
     fn fresnel(self) -> (Self, Self);
 }
@@ -402,6 +411,8 @@ impl FresnelArg for Complex<f64> {
 ///
 /// # See also
 /// - [`fresnel_zeros`] - Zeros of $S(z)$ and $C(z)$
+/// - [`fresnel_s_zeros`] - Zeros of $S(z)$
+/// - [`fresnel_c_zeros`] - Zeros of $C(z)$
 /// - [`modified_fresnel_plus`] - Modified Fresnel positive integrals
 /// - [`modified_fresnel_minus`] - Modified Fresnel negative integrals
 #[must_use]
@@ -465,17 +476,56 @@ pub fn modified_fresnel_minus(x: f64) -> (Complex<f64>, Complex<f64>) {
 ///
 /// # See also
 /// - [`fresnel`] - Fresnel integrals $S(z)$ and $C(z)$
+/// - [`fresnel_s_zeros`] - Zeros of $S(z)$
+/// - [`fresnel_c_zeros`] - Zeros of $C(z)$
 /// - [`modified_fresnel_plus`] - Modified Fresnel positive integrals $F_+(x)$ and $K_+(x)$
 /// - [`modified_fresnel_minus`] - Modified Fresnel negative integrals $F_-(x)$ and $K_-(x)$
-#[doc(alias = "fresnelc_zeros", alias = "fresnels_zeros")]
 #[must_use]
 #[inline]
 pub fn fresnel_zeros(nt: usize) -> (Vec<Complex<f64>>, Vec<Complex<f64>>) {
-    assert!(nt <= c_int::MAX as usize);
+    (fresnel_s_zeros(nt), fresnel_c_zeros(nt))
+}
 
-    let mut szo = vec![C64::NAN_RE; nt];
-    let mut czo = vec![C64::NAN_RE; nt];
-    fcszo(2, nt, &mut szo);
-    fcszo(1, nt, &mut czo);
-    (szo.into_iter().map(Into::into).collect(), czo.into_iter().map(Into::into).collect())
+/// Zeros of the Fresnel integral $S(z)$
+///
+/// Compute `nt` complex zeros of the Fresnel integral $S(z)$.
+///
+/// Corresponds to [`scipy.special.fresnels_zeros`][scipy]
+///
+/// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnels_zeros.html
+///
+/// # Panics
+/// - if `nt` is greater than [`c_int::MAX`](core::ffi::c_int::MAX)
+///
+/// # See also
+/// - [`fresnel`] - Fresnel integrals $S(z)$ and $C(z)$
+/// - [`fresnel_zeros`] - Zeros of $S(z)$ and $C(z)$
+/// - [`fresnel_c_zeros`] - Zeros of $C(z)$
+#[doc(alias = "fresnels_zeros")]
+#[must_use]
+#[inline]
+pub fn fresnel_s_zeros(nt: usize) -> Vec<Complex<f64>> {
+    fcszo_vec(2, nt)
+}
+
+/// Zeros of the Fresnel integral $C(z)$
+///
+/// Compute `nt` complex zeros of the Fresnel integral $C(z)$.
+///
+/// Corresponds to [`scipy.special.fresnelc_zeros`][scipy]
+///
+/// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnelc_zeros.html
+///
+/// # Panics
+/// - if `nt` is greater than [`c_int::MAX`](core::ffi::c_int::MAX)
+///
+/// # See also
+/// - [`fresnel`] - Fresnel integrals $S(z)$ and $C(z)$
+/// - [`fresnel_zeros`] - Zeros of $S(z)$ and $C(z)$
+/// - [`fresnel_s_zeros`] - Zeros of $S(z)$
+#[doc(alias = "fresnelc_zeros")]
+#[must_use]
+#[inline]
+pub fn fresnel_c_zeros(nt: usize) -> Vec<Complex<f64>> {
+    fcszo_vec(1, nt)
 }

@@ -405,6 +405,8 @@
 //! | [`dawsn`]                  | Dawson function $D(z) = \frac{\sqrt{\pi}}{2} e^{-z^2} \erfi(z)$ |
 //! | [`fresnel`]                | Fresnel integrals $S(z)$ and $C(z)$                             |
 //! | [`fresnel_zeros`]          | Zeros (roots) of Fresnel integrals $S(z)$ and $C(z)$            |
+//! | [`fresnel_s_zeros`]        | Zeros (roots) of the Fresnel integral $S(z)$                    |
+//! | [`fresnel_c_zeros`]        | Zeros (roots) of the Fresnel integral $C(z)$                    |
 //! | [`modified_fresnel_plus`]  | Modified Fresnel positive integrals                             |
 //! | [`modified_fresnel_minus`] | Modified Fresnel negative integrals                             |
 //! | [`voigt_profile`]          | Voigt profile                                                   |
