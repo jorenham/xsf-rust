@@ -19,17 +19,21 @@ clippy *args:
 fmt *args:
     cargo fmt {{ args }}
 
+[positional-arguments]
 accuracy *args:
-    uv run --project tools tools/accuracy/accuracy.py {{ args }}
+    uv run --project tools tools/accuracy/accuracy.py "$@"
 
+[positional-arguments]
 pfq-map *args:
-    uv run --project tools tools/accuracy/pfq_map.py {{ args }}
+    uv run --project tools tools/accuracy/pfq_map.py "$@"
 
+[positional-arguments]
 fuzz-diff *args:
-    uv run --project tools tools/accuracy/fuzz_diff.py {{ args }}
+    uv run --project tools tools/accuracy/fuzz_diff.py "$@"
 
+[positional-arguments]
 domain-diff *args:
-    uv run --project tools tools/accuracy/domain_diff.py {{ args }}
+    uv run --project tools tools/accuracy/domain_diff.py "$@"
 
 [positional-arguments]
 bench *args:
