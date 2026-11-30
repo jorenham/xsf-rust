@@ -223,7 +223,7 @@ fn test_bessel_i_complex_reflection_overflow_signs() {
         (-3.5, c64(1e-100, 1e-100), c64(inf, inf)),
         (-4.5, c64(1e-100, 3e-101), c64(inf, -inf)),
         (-4.25, c64(1e-100, 3e-101), c64(inf, -inf)),
-        (-2.0000000000000004, c64(1e-170, 2e-171), c64(inf, -inf)),
+        (-2.000_000_000_000_000_4, c64(1e-170, 2e-171), c64(inf, -inf)),
     ] {
         assert_eq!(xsf::bessel_i(v, z), expected);
         assert_eq!(xsf::bessel_i(v, z.conj()), expected.conj());
