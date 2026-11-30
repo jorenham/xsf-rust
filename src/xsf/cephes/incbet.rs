@@ -6,10 +6,13 @@
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::ext::ln_dd;
-use crate::utils::{EGAMMA, FRAC_PI_SQ_6, SQRT_EPSILON, SQRT_TAU_DOWN, mul_exp};
+use crate::utils::{
+    EGAMMA, FRAC_PI_SQ_6, MIN_SUBNORMAL_EXP, SQRT_EPSILON, SQRT_TAU_DOWN, mul_exp, pow2,
+};
 use crate::xsf::cephes::beta::BETA_ASYMP_FACTOR;
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
+use crate::xsf::cephes::unity::ZETA;
 use crate::xsf::cephes::{beta, lbeta, lgam_stirling_corr, ln_pow_beta, psi, zeta};
 use crate::xsf::faddeeva::erfcx;
 use crate::xsf::log::log1pmx;
@@ -47,10 +50,11 @@ const INCBET_PSERIES_COMPL_AY_MAX: f64 = 0.5;
 /// Here `1 / (a B(a, b)) = b / (a + b) Gamma(a + b + 1) / (Gamma(a + 1) Gamma(b + 1))`, and the
 /// ratio of Gamma functions is 1 up to `min(a, b) (psi(a + b + 1) + gamma) < eps`. If `b / (a + b)`
 /// is subnormal, `t` is divided first, so that the product keeps its digits.
-fn incbet_subnormal_div_a_beta(a: f64, b: f64, t: f64) -> Option<f64> {
+fn incbet_subnormal_div_a_beta(a: f64, b: f64, t: impl FnOnce() -> f64) -> Option<f64> {
     if a.min(b) >= f64::MIN_POSITIVE {
         return None;
     }
+    let t = t();
     let r = b / (a + b);
     Some(if r >= f64::MIN_POSITIVE {
         t * r
@@ -117,22 +121,38 @@ fn incbet_ln(x: f64, y: f64) -> f64 {
     }
 }
 
+/// Whether `I_x(a, b)` rounds away below `2^exp` for `b >= 1`.
+fn incbet_pseries_rounds_away(a: f64, b: f64, x: f64, exp: f64) -> bool {
+    if b < 1.0 {
+        return false;
+    }
+    // Unlike in xsf, bound I_x by e ((a + b) x)^a, with one exponent bit for rounding (a + b) x.
+    let (_, e) = frexp_f64(((a + b) * x).max(f64::MIN_POSITIVE));
+    a * f64::from(e + 1) <= exp - 2.0
+}
+
 /// Power series for incomplete beta integral.
 /// Use when b*x is small and x not too close to 1.
 fn incbet_pseries(a: f64, b: f64, x: f64, y: f64) -> f64 {
+    let ln_x = x.ln();
     // Unlike in xsf, `I_x(a, b) = 1 - O(a)` is computed as `1 - incbet_apser` for tiny `a`, up to
     // where the series cancels (`INCBET_APSER_COMPL_MAX`)
-    if a * x.ln().abs().max(1.0 / b) <= INCBET_APSER_COMPL_MAX {
+    if a * ln_x.abs().max(1.0 / b) <= INCBET_APSER_COMPL_MAX {
         return 1.0 - incbet_apser(a, b, x);
     }
     let ai = 1.0 / a;
     let mut s = incbet_pseries_sum(a, b, x);
-    if let Some(p) = incbet_subnormal_div_a_beta(a, b, x.powf(a) * (a * s + 1.0)) {
+    // Unlike in xsf, the subnormal beta normalization evaluates its power only if needed.
+    if let Some(p) = incbet_subnormal_div_a_beta(a, b, || x.powf(a) * (a * s + 1.0)) {
         return p;
     }
     s += ai;
 
-    let u = a * incbet_ln(x, y);
+    let u = a * if x <= y { ln_x } else { incbet_ln(x, y) };
+    // Unlike in xsf, test the underflow bound before evaluating log beta.
+    if u < -MAXLOG && incbet_pseries_rounds_away(a, b, x, f64::from(MIN_SUBNORMAL_EXP - 1)) {
+        return 0.0;
+    }
     // Unlike in xsf, also for `a + b >= MAXGAM` (see `incbet_xy`)
     let bt = if u > -MAXLOG { beta(a, b) } else { 0.0 };
     if bt >= f64::MIN_POSITIVE {
@@ -201,11 +221,16 @@ fn incbet_pseries_compl(a: f64, b: f64, x: f64) -> f64 {
     let s = incbet_pseries_sum_to(a, b, x, MACHEP);
     let mut ln_i = a * (incbet_ln_x_psi(1.0 + b, x) + EGAMMA) + (a * s).ln_1p() - (a / b).ln_1p();
     let mut t = -a;
-    let mut k = 1.0;
-    loop {
-        k += 1.0;
+    // Unlike in xsf, reuse the integer Hurwitz zeta evaluations at 1 from lgam1p.
+    let zetas = &*ZETA;
+    for k in 2_u32.. {
         t *= -a;
-        let term = t * (zeta(k, 1.0) - zeta(k, 1.0 + b)) / k;
+        let z = zetas
+            .get((k - 2) as usize)
+            .copied()
+            .unwrap_or_else(|| zeta(f64::from(k), 1.0));
+        let k = f64::from(k);
+        let term = t * (z - zeta(k, 1.0 + b)) / k;
         ln_i -= term;
         if term.abs() <= MACHEP * ln_i.abs() || ln_i.is_nan() {
             break;
@@ -393,9 +418,9 @@ fn incbet_basym(a: f64, b: f64, lambda: f64) -> f64 {
 ///
 /// Unlike in xsf, the ratios are taken first if a product overflows (e.g. `k3 k4 ~ a^2` for
 /// `a > 1.3e154`).
-fn incbet_term(x: f64, k1: f64, k2: f64, k3: f64, k4: f64) -> f64 {
+fn incbet_term<const CHECK_OVERFLOW: bool>(x: f64, k1: f64, k2: f64, k3: f64, k4: f64) -> f64 {
     let (num, den) = (x * k1 * k2, k3 * k4);
-    if num.is_finite() && den.is_finite() {
+    if !CHECK_OVERFLOW || num.is_finite() && den.is_finite() {
         num / den
     } else {
         x * (k1 / k3) * (k2 / k4)
@@ -414,6 +439,18 @@ fn incbd(a: f64, b: f64, x: f64, xc: f64) -> (f64, bool) {
     incbet_cf(a, x / xc, b - 1.0, a + b, -1.0, incbet_maxiter(a, b, x))
 }
 
+/// Selects the continued fraction loop according to the range of its products.
+fn incbet_cf(a: f64, z: f64, k2: f64, k6: f64, step: f64, nmax: f64) -> (f64, bool) {
+    /// Starting magnitude for finite three-factor products, with one bit for coefficient growth.
+    const LIMIT: f64 = pow2(f64::MAX_EXP / 3 - 1);
+    // Unlike in xsf, keep overflow checks only when the products can overflow.
+    if a.abs() < LIMIT && z.abs() < LIMIT && k2.abs() < LIMIT && k6.abs() < LIMIT {
+        incbet_cf_loop::<false>(a, z, k2, k6, step, nmax)
+    } else {
+        incbet_cf_loop::<true>(a, z, k2, k6, step, nmax)
+    }
+}
+
 /// The continued fraction of `incbcf` and `incbd`, with iteration limit `nmax`, and whether it was
 /// cut off there
 ///
@@ -426,7 +463,14 @@ fn incbd(a: f64, b: f64, x: f64, xc: f64) -> (f64, bool) {
 /// incbcf    x        a + b    b - 1     1
 /// incbd     x / xc   b - 1    a + b    -1
 /// ```
-fn incbet_cf(a: f64, z: f64, mut k2: f64, mut k6: f64, step: f64, nmax: f64) -> (f64, bool) {
+fn incbet_cf_loop<const CHECK_OVERFLOW: bool>(
+    a: f64,
+    z: f64,
+    mut k2: f64,
+    mut k6: f64,
+    step: f64,
+    nmax: f64,
+) -> (f64, bool) {
     let mut xk;
     let mut pk;
     let mut qk;
@@ -448,7 +492,7 @@ fn incbet_cf(a: f64, z: f64, mut k2: f64, mut k6: f64, step: f64, nmax: f64) -> 
     let mut n = 0;
     let thresh = 3.0 * MACHEP;
     loop {
-        xk = -incbet_term(z, k1, k2, k3, k4);
+        xk = -incbet_term::<CHECK_OVERFLOW>(z, k1, k2, k3, k4);
         pk = pkm1 + pkm2 * xk;
         qk = qkm1 + qkm2 * xk;
         pkm2 = pkm1;
@@ -456,7 +500,7 @@ fn incbet_cf(a: f64, z: f64, mut k2: f64, mut k6: f64, step: f64, nmax: f64) -> 
         qkm2 = qkm1;
         qkm1 = qk;
 
-        xk = incbet_term(z, k5, k6, k7, k8);
+        xk = incbet_term::<CHECK_OVERFLOW>(z, k5, k6, k7, k8);
         pk = pkm1 + pkm2 * xk;
         qk = qkm1 + qkm2 * xk;
         pkm2 = pkm1;
@@ -700,10 +744,10 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
         // `b <= eps min(1, a)` as in TOMS 708. Being off by a relative ~`1.3 m^2`, with
         // `m = b max(|ln(1 - x)|, 1/a)`, it is also used up to `INCBET_APSER_MAX` where the
         // continued fractions would be cut off at `INCBET_MAXITER`, and are worse.
-        let m = bb * yy.ln().abs().max(1.0 / aa);
         if aa * yy <= 1.0
             && (bb <= MACHEP * aa.min(1.0)
-                || m <= INCBET_APSER_MAX && incbet_maxiter(aa, bb, xx) >= INCBET_MAXITER)
+                || bb * yy.ln().abs().max(1.0 / aa) <= INCBET_APSER_MAX
+                    && incbet_maxiter(aa, bb, xx) >= INCBET_MAXITER)
         {
             break 'done incbet_apser(bb, aa, yy);
         }
@@ -716,9 +760,9 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
         // complement applies and its absolute error of ~(1 - ln(b)) eps, relative to its result of
         // at least ~b/5 (both measured), is below the ~0.1 eps / y of the continued fractions, or
         // for `incbet_pseries_compl`.
-        let pseries_y = aa * yy <= 1.0 && 50.0 * (1.0 - bb.ln()) * yy < bb
+        flag = past_mean
+            || aa * yy <= 1.0 && 50.0 * (1.0 - bb.ln()) * yy < bb
             || bb <= INCBET_PSERIES_COMPL_MAX && aa * yy <= INCBET_PSERIES_COMPL_AY_MAX;
-        flag = past_mean || pseries_y;
         let (a, b, xc, x) = if flag {
             (bb, aa, xx, yy)
         } else {
@@ -729,6 +773,10 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
             // Unlike in xsf, the small `1 - I_x(a, b)` is computed directly for small `a`
             if a <= INCBET_PSERIES_COMPL_MAX {
                 return incbet_pseries_compl(a, b, x);
+            }
+            // Unlike in xsf, round to 1 when the tail is below half the spacing below 1.
+            if incbet_pseries_rounds_away(a, b, x, -f64::from(f64::MANTISSA_DIGITS + 1)) {
+                return 1.0;
             }
             break 'done incbet_pseries(a, b, x, xc);
         }
@@ -782,7 +830,7 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
         if bt >= f64::MIN_POSITIVE {
             t = incbet_pow(xc, x, b);
             t *= incbet_pow(x, xc, a);
-            if let Some(p) = incbet_subnormal_div_a_beta(a, b, t * w) {
+            if let Some(p) = incbet_subnormal_div_a_beta(a, b, || t * w) {
                 break 'done p;
             }
             t /= a;
