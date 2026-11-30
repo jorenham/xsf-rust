@@ -2026,6 +2026,13 @@ fn test_hyp2f1_c64_terminating_degree_recurrence() {
             c64(-1.8866, 1e-6),
             [6.186_007_911_393_417e81, -9.764_231_892_551_742e77],
         ),
+        (
+            -600.0,
+            -600.5,
+            200.0,
+            c64(-5.0, 1.0),
+            [-6.448_865_097_309_917e304, 1.323_704_770_936_329e305],
+        ),
     ] {
         let value = xsf::hyp2f1(a, b, c, z);
         np_assert_allclose!([value.re, value.im], expected, rtol = 4e-15, atol = 0.0);
