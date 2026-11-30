@@ -154,12 +154,16 @@ fn vvla_qe(x: f64, va: f64, qe: f64) -> f64 {
 /// The term limit of the small-argument series for V, excluding the constant term.
 const VVSA_TERMS: usize = 250;
 
+/// `|v|` from which `pbvv` uses only its uniform expansions (for `|v| < INT_OVERFLOW`)
+const UNIFORM_V: f64 = 20.0;
+
 /// The small-argument series for V.
 fn vvsa(x: f64, va: f64) -> f64 {
     vvsa_with_gamma(x, va, |_, z| gamma2(z))
 }
 
-/// The small-argument series with `gamma(m, z) = Gamma(z)` in term `m`.
+/// `vvsa` with `gamma(m, z)` for `gamma2(z)` in term `m` of the series for nonzero `x`, where
+/// `m = 0` is the constant term.
 fn vvsa_with_gamma(x: f64, va: f64, mut gamma: impl FnMut(usize, f64) -> f64) -> f64 {
     // ===================================================
     // Purpose: Compute parabolic cylinder function Vv(x)
@@ -212,7 +216,8 @@ fn vvsa_with_gamma(x: f64, va: f64, mut gamma: impl FnMut(usize, f64) -> f64) ->
     pv
 }
 
-/// Whether `pbvv_impl` uses its backward series branch, for the shifted order `v = w + 1`.
+/// Whether `pbvv_impl` uses its backward series branch, for the positive shifted order
+/// `v = w + 1`.
 #[inline]
 fn pbvv_impl_uses_series(x: f64, v: f64) -> bool {
     (0.0..=7.5).contains(&x) || (x.abs() <= 10.0 && v <= 0.5 * x * x)
@@ -933,17 +938,17 @@ fn pb_seeds(w: f64, next: f64, f: impl Fn(f64) -> f64) -> (f64, f64) {
 fn pbvv_seeds(w: f64, next: f64, x: f64) -> (f64, f64) {
     // The series branch returns the value at (v + 1) - 1 for the scalar order v.
     let (lo, hi) = ((w + 1.0) - 1.0, (next + 1.0) - 1.0);
-    if x > 0.0 && next < 20.0 && pbvv_impl_uses_series(x, next + 1.0) && hi - 1.0 == lo {
+    if x > 0.0 && next < UNIFORM_V && pbvv_impl_uses_series(x, next + 1.0) && hi - 1.0 == lo {
         // Unlike in xsf, evaluate just the two needed series and reuse their common gamma factors.
         // An exact gap of 1 shifts the gamma factor by one term.
         let mut gs = [0.0; VVSA_TERMS + 1];
-        let mut terms = 0;
+        let mut last_term = 0;
         let high = vvsa_with_gamma(x, hi, |m, z| {
-            terms = m;
+            last_term = m;
             gs[m] = gamma2(z);
             gs[m]
         });
-        let low = vvsa_with_gamma(x, lo, |m, z| if m < terms { gs[m + 1] } else { gamma2(z) });
+        let low = vvsa_with_gamma(x, lo, |m, z| if m < last_term { gs[m + 1] } else { gamma2(z) });
         return (low, high);
     }
     pb_seeds(w, next, |v| pbvv(v, x).0)
@@ -1630,7 +1635,7 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
     //     integer,
     //
     // and its V_v'(x) is NaN where it overflows.
-    if (20.0..INT_OVERFLOW).contains(&v.abs()) {
+    if (UNIFORM_V..INT_OVERFLOW).contains(&v.abs()) {
         return if x.abs() * (v + 0.5).abs().sqrt() < 1.0 {
             pbvv_maclaurin(v, x)
         } else if v > 0.0 {
