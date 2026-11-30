@@ -652,10 +652,11 @@ fn cyl_bessel_je_f64(v: f64, x: f64) -> f64 {
         // The large-order expansion has already declined. For |x| <= 1, the AMOS power series
         // subtracts zero from its real exponent for kode = 2. Unlike in xsf, skip the second AMOS
         // call there and keep the scaled result if cephes returns NaN.
-        if x.abs() <= 1.0 {
-            return bessel_j_cephes_or(v, x, je);
-        }
-        return cyl_bessel_j_amos(v, x);
+        return if x.abs() <= 1.0 {
+            bessel_j_cephes_or(v, x, je)
+        } else {
+            cyl_bessel_j_amos(v, x)
+        };
     }
     cyl_bessel_jy_overflow(cyl_bessel_je_c64, v, x, je)
 }
