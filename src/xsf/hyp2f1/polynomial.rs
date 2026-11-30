@@ -91,6 +91,7 @@ fn degree_recurrence(a: f64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
         steps.push((head / d, tail / d, local));
     }
     // Weight each absolute rounding error by its complex sensitivity at the final degree.
+    // Unlike relative errors in `recur_down`, these stay defined at intermediate zeros.
     let (u, _, error) = steps
         .into_iter()
         .rfold((C64::ONE, C64::ZERO, 0.0), |(u, v, error), (head, tail, local)| {
