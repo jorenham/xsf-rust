@@ -14,6 +14,7 @@ import argparse
 import math
 import os
 import platform
+import re
 import subprocess
 import time
 import warnings
@@ -48,11 +49,77 @@ DEFAULT_POINTS: Final = 2**7
 PROBE_SECONDS: Final = MIN_SECONDS / REPEATS
 # A batch this size amortizes ufunc dispatch for cheap functions such as erf.
 SCIPY_BATCH_POINTS: Final = 2**10
-SCIPY_CALLS: Final[dict[str, Callable[..., object] | None]] = {
-    # SciPy's shifted Jacobi uses different parameters and normalization.
-    "eval_sh_jacobi": None,
-    "eval_sh_jacobi#c": None,
+SCIPY_ALIASES: Final = {
+    "airy_integrals": "itairy",
+    "airy_scaled": "airye",
+    "bessel_i": "iv",
+    "bessel_i0": "i0",
+    "bessel_i0e": "i0e",
+    "bessel_i1": "i1",
+    "bessel_i1e": "i1e",
+    "bessel_ie": "ive",
+    "bessel_j": "jv",
+    "bessel_j0": "j0",
+    "bessel_j1": "j1",
+    "bessel_je": "jve",
+    "bessel_k": "kv",
+    "bessel_k0": "k0",
+    "bessel_k0e": "k0e",
+    "bessel_k1": "k1",
+    "bessel_k1e": "k1e",
+    "bessel_ke": "kve",
+    "bessel_y": "yv",
+    "bessel_y0": "y0",
+    "bessel_y1": "y1",
+    "bessel_ye": "yve",
+    "eval_chebyshev_c": "eval_chebyc",
+    "eval_chebyshev_s": "eval_chebys",
+    "eval_chebyshev_t": "eval_chebyt",
+    "eval_chebyshev_u": "eval_chebyu",
+    "eval_gengegenbauer": "eval_sh_jacobi",
+    # SciPy's Hermite ufuncs take integer degrees.
+    "eval_hermite_h_l": "eval_hermite",
+    "eval_hermite_he_l": "eval_hermitenorm",
+    "eval_sh_chebyshev_t": "eval_sh_chebyt",
+    "eval_sh_chebyshev_u": "eval_sh_chebyu",
+    "hankel_1": "hankel1",
+    "hankel_1e": "hankel1e",
+    "hankel_2": "hankel2",
+    "hankel_2e": "hankel2e",
+    "hypu": "hyperu",
+    "it1i0k0": "iti0k0",
+    "it1j0y0": "itj0y0",
+    "legendre_p#c": "eval_legendre",
+    "modified_fresnel_minus": "modfresnelm",
+    "modified_fresnel_plus": "modfresnelp",
+    "oblate_aswfa": "obl_ang1_cv",
+    "oblate_aswfa_nocv": "obl_ang1",
+    "oblate_radial1": "obl_rad1_cv",
+    "oblate_radial1_nocv": "obl_rad1",
+    "oblate_radial2": "obl_rad2_cv",
+    "oblate_radial2_nocv": "obl_rad2",
+    "oblate_segv": "obl_cv",
+    "pmv": "lpmv",
+    "pow_rising": "poch",
+    "prolate_aswfa": "pro_ang1_cv",
+    "prolate_aswfa_nocv": "pro_ang1",
+    "prolate_radial1": "pro_rad1_cv",
+    "prolate_radial1_nocv": "pro_rad1",
+    "prolate_radial2": "pro_rad2_cv",
+    "prolate_radial2_nocv": "pro_rad2",
+    "prolate_segv": "pro_cv",
+    "struve_h": "struve",
+    "struve_l": "modstruve",
+    "tukeylambdacdf": "tklmbda",
 }
+SCIPY_EXCLUDED_SPECS: Final = {
+    # SciPy's shifted Jacobi uses different parameters and normalization.
+    "eval_sh_jacobi",
+    "eval_sh_jacobi#c",
+}
+# SciPy returns NaN for pbwa outside its supported argument range.
+SCIPY_UNIFORM_LIMITS: Final = {"pbwa": 5}
+SCIPY_OUTPUT_SUFFIX: Final = re.compile(r"(?:\[([0-9]+)\]|\.([0-9]+))$")
 SCIPY_INT_ARGS: Final = {
     # The custom binomial samplers leave dom.dists empty.
     "bdtr": (1,),
@@ -85,6 +152,7 @@ Nanoseconds per call of xsf-rust and the C++ [xsf](https://github.com/scipy/xsf)
 - **{bad}** marks a ratio of {slow:g}x or more, and **{good}** a ratio of {fast:g}x or less,
   before rounding. The faster of the xsf-rust and xsf times is bold.
 - **scipy (ns)** is the time per input of a SciPy array call, including output allocation.
+  For functions with multiple outputs, each row shows the cost of the full call.
 - **{na}** indicates an unavailable timing or ratio.
 
 {compared:,} domains compared, {slower:,} at or above {slow:g}x and {faster:,} at or below {fast:g}x.
@@ -228,20 +296,40 @@ def repetitions(command: list[str], inp: str) -> int:
         return 0
 
 
-def scipy_call(spec: specs.Spec, arity: int) -> Callable[..., object] | None:
-    if spec.name in SCIPY_CALLS:
-        return SCIPY_CALLS[spec.name]
+def scipy_call(
+    spec: specs.Spec, dom: specs.Domain, arity: int
+) -> Callable[..., object] | None:
     name = spec.func
     if (
-        spec.name in scipy_funcs.FUNCS
+        spec.name in SCIPY_EXCLUDED_SPECS
+        or spec.name in scipy_funcs.FUNCS
         or name.startswith("_")
         or spec.name not in (name, f"{name}#c")
     ):
         return None
-    f = getattr(sp, name, None)
-    if isinstance(f, np.ufunc) and f.nin == arity and f.nout == 1:
-        return f
-    return None
+    output = None
+    if match := SCIPY_OUTPUT_SUFFIX.search(name):
+        output = int(match[1] or match[2])
+        name = name[: match.start()]
+    if (limit := SCIPY_UNIFORM_LIMITS.get(name)) is not None and (
+        dom.sampler is not None
+        or any(
+            not isinstance(dist, specs.U) or not -limit <= dist.lo <= dist.hi <= limit
+            for dist in dom.dists
+        )
+    ):
+        return None
+    target = (
+        SCIPY_ALIASES.get(dom.call)
+        or SCIPY_ALIASES.get(spec.name)
+        or SCIPY_ALIASES.get(name, name)
+    )
+    f = getattr(sp, target, None)
+    if not isinstance(f, np.ufunc) or f.nin != arity:
+        return None
+    if f.nout == 1:
+        return f if output is None else None
+    return f if output is not None and output < f.nout else None
 
 
 class ScipyCallError(RuntimeError):
@@ -302,7 +390,7 @@ def scipy_ns(
         for i, pair in enumerate(pairwise(spec.args))
         if pair in specs.COMPLEX_ARG_PAIRS
     }
-    if (f := scipy_call(spec, len(spec.args) - len(pairs))) is None:
+    if (f := scipy_call(spec, dom, len(spec.args) - len(pairs))) is None:
         return None
     ints = {
         i
@@ -324,6 +412,7 @@ def scipy_ns(
             cols.append(np.array(values, dtype=np.int64 if i in ints else np.float64))
     with np.errstate(all="ignore"), warnings.catch_warnings(action="ignore"):
         try:
+            # Time the full call regardless of the requested output.
             return time_scipy(f, tuple(cols))
         except (ScipyCallError, TimeoutError) as error:
             accuracy.log(f"{spec.name} [{desc}]: SciPy timing unavailable ({error})")
