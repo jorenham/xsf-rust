@@ -21,7 +21,7 @@ fn dd_candidate(y: Scaled) -> Option<(f64, Option<[f64; 2]>)> {
 }
 
 /// The series terminated by the negative integer `a` or `b`, or NaN if it is too long.
-pub(super) fn terminating(a: f64, b: f64, c: f64, z: C64) -> Estimate {
+pub(super) fn terminating(a: f64, b: f64, c: f64, z: C64, direct: bool) -> Estimate {
     let degree = match (is_neg_int(a), is_neg_int(b)) {
         (true, true) => -a.max(b),
         (true, false) => -a,
@@ -29,10 +29,58 @@ pub(super) fn terminating(a: f64, b: f64, c: f64, z: C64) -> Estimate {
     };
     // Unlike in xsf, cap the number of terms in the finite series.
     if degree < HYP2F1_MAX_FIXED_TERMS as f64 {
-        evaluate(a, b, c, z, degree as u64)
+        let n = degree as u64;
+        let sum = evaluate(a, b, c, z, n);
+        // Unlike in xsf, recur in the degree when the directly terminating forms all cancel.
+        if direct && a.max(b) < 0.0 && c > 0.0 && z.re < 0.0 && !z.is_real() && !sum.resolved() {
+            let other = if a == -degree { b } else { a };
+            if let Some(estimate) = degree_recurrence(n, other, c, z)
+                .filter(|v| !((v.value - sum.value).norm() <= 2.0 * v.error))
+            {
+                return estimate;
+            }
+        }
+        sum
     } else {
         Estimate::from(C64::NAN)
     }
+}
+
+// F(-k,b;c;z) from degrees zero and one by DLMF 15.5.11.
+#[cold]
+fn degree_recurrence(n: u64, b: f64, c: f64, z: C64) -> Option<Estimate> {
+    let slope = b / c;
+    let mut prev = C64::ONE;
+    let mut value = 1.0 - z * slope;
+    let radius = z.norm();
+    let mut size = value.norm();
+    if !(slope.is_normal() && size.is_normal()) {
+        return None;
+    }
+    let mut delta = (4.0 * f64::EPSILON) * (1.0 + radius * slope.abs()) / size;
+    let mut error = delta;
+    let mut prev_size = 1.0;
+    for k in 1..n {
+        let k = k as f64;
+        let tail = k * (z - 1.0) * prev;
+        let head = (c + 2.0 * k - (b + k) * z) * value;
+        let numerator = head + tail;
+        let magnitude = numerator.norm();
+        (prev, value) = (value, numerator / (c + k));
+        let mass = (c + 2.0 * k + (b.abs() + k) * radius) * size + k * (1.0 + radius) * prev_size;
+        // Propagate roundoff in successive value ratios, as in hyp2f1_recur::recur_down.
+        delta = (tail.norm() * delta + (8.0 * f64::EPSILON) * mass) / magnitude;
+        (prev_size, size) = (size, value.norm());
+        error += delta;
+        if !(error < f64::EPSILON.sqrt() && size.is_normal() && magnitude.is_normal()) {
+            return None;
+        }
+    }
+    let estimate = Estimate {
+        value,
+        error: error * size,
+    };
+    estimate.accurate().then_some(estimate)
 }
 
 // The polynomial and the estimated absolute error of an origin or Pfaff sum (zero for other
@@ -290,7 +338,7 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64) -> C64 {
             .unwrap_or_else(|| w.powf(c - a - b));
 
         // Unlike in xsf, sum the polynomial like a directly terminating one.
-        let estimate = terminating(c - a, c - b, c, z);
+        let estimate = terminating(c - a, c - b, c, z, false);
         // Unlike in xsf, keep a small other parameter that c - other loses.
         let estimate = complement(other, c, max_degree as u64, z, estimate);
         let polynomial = estimate.value;

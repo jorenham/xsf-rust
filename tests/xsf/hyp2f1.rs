@@ -2003,6 +2003,16 @@ fn test_hyp2f1_c64_euler_polynomial_tiny_a() {
 }
 
 #[test]
+fn test_hyp2f1_c64_terminating_degree_recurrence() {
+    // Arb at the exact binary64 inputs of #2368.
+    let expected = [-5.851_348_010_217_263e-26, 6.227_041_026_613_784e-26];
+    for (a, b) in [(-236.0, -216.097), (-216.097, -236.0)] {
+        let value = xsf::hyp2f1(a, b, 244.755, c64(-0.6305, 0.2058));
+        np_assert_allclose!([value.re, value.im], expected, rtol = 5e-14);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_pfaff_polynomial_arb() {
     // Arb at the exact binary64 inputs, for both orders of (a, b): (a, b, c, z, expected, rtols).
     for (a, b, c, z, expected, rtol) in [
