@@ -5078,3 +5078,34 @@ fn test_hyp2f1_c64_near_integer_balance_mixed_sign_maclaurin() {
     let expected = c64(0.360_029_764_022_936_8, 0.000_583_110_770_898_608_3);
     assert!((actual - expected).norm() <= 6e-15 * expected.norm(), "{actual}");
 }
+
+#[test]
+fn test_hyp2f1_c64_mixed_sign_negative_c_near_balance() {
+    // Arb at the exact binary64 inputs, in the inverse and Maclaurin regions.
+    for (a, b, c, z, expected) in [
+        (
+            313.366_245_277_410_5,
+            -327.431_794_056_947_35,
+            -18.985_446_493_584_558,
+            c64(0.908_288_730_951_033_2, 1.225_971_957_839_730_6),
+            c64(-1.052_632_788_595_928_2e266, 1.290_959_035_331_306_5e267),
+        ),
+        (
+            242.25,
+            -343.5,
+            -103.375,
+            c64(0.8, 0.85),
+            c64(-5.197_294_548_512_191e261, 1.216_954_673_312_898_1e262),
+        ),
+        (
+            266.5,
+            -350.25,
+            -82.25,
+            c64(0.46, -0.58),
+            c64(-1.412_834_571_430_058e208, 3.565_913_795_130_545_6e207),
+        ),
+    ] {
+        let actual = xsf::hyp2f1(a, b, c, z);
+        np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 1e-12);
+    }
+}

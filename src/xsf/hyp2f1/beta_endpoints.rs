@@ -69,13 +69,15 @@ fn contour(a: f64, p: f64, c: f64, z: C64) -> Option<C64> {
         .then_some(value)
 }
 
+pub(super) fn endpoint_roundoff(shape: f64) -> Option<f64> {
+    let roundoff = (128.0 + 20.0 * shape.abs()) * U;
+    (roundoff < TOL).then_some(roundoff)
+}
+
 fn endpoint_mean((a, d, q): (Dd, Dd, C64), p1: Dd) -> Option<Estimate> {
     // Taylor expand (1-q*u)^(d-1) against the beta(a,p+1) weight, termwise the
     // series F(1-d,a;a+p+1;q). Argument error can be amplified by the shape in q^a.
-    let roundoff = (128.0 + 20.0 * a.hi.abs()) * U;
-    if roundoff >= TOL {
-        return None;
-    }
+    let roundoff = endpoint_roundoff(a.hi)?;
     let radius = q.norm();
     let min_distance = q.im.abs() / radius * (1.0 - 64.0 * U);
     let beta_sum = p1 + a;
