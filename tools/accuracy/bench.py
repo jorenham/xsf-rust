@@ -4,7 +4,7 @@ Both programs time the same distinct inputs from a scrambled Sobol net, repeated
 `MIN_SECONDS` of time per run for each program. The table uses the least time per program over
 `REPEATS` interleaved runs within `BUDGET`, divided by the total number of calls.
 
-SciPy times array calls on the same inputs where a matching ufunc is available.
+SciPy and NumPy time array calls on the same inputs where a matching API is available.
 
 Run `just bench` to write docs/performance.md, or pass function names or `--section TITLE`
 to print a filtered report.
@@ -21,6 +21,7 @@ import warnings
 import zlib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from typing import Final
@@ -40,6 +41,7 @@ from domain_diff import (
     sample,
 )
 from scipy import special as sp
+from scipy import stats as st
 
 import accuracy
 
@@ -108,6 +110,7 @@ SCIPY_ALIASES: Final = {
     "prolate_radial2": "pro_rad2_cv",
     "prolate_radial2_nocv": "pro_rad2",
     "prolate_segv": "pro_cv",
+    "riemann_zeta": "zeta",
     "struve_h": "struve",
     "struve_l": "modstruve",
     "tukeylambdacdf": "tklmbda",
@@ -116,6 +119,74 @@ SCIPY_EXCLUDED_SPECS: Final = {
     # SciPy's shifted Jacobi uses different parameters and normalization.
     "eval_sh_jacobi",
     "eval_sh_jacobi#c",
+    # SciPy's corresponding wrappers only accept real inputs.
+    "sph_legendre_p#c",
+    "trigamma#c",
+}
+# These APIs require a scalar last argument.
+SCIPY_GROUPED: Final[dict[str, Callable[..., object]]] = {
+    "bessel_i_prime": sp.ivp,
+    "bessel_j_prime": sp.jvp,
+    "bessel_k_prime": sp.kvp,
+    "bessel_y_prime": sp.yvp,
+    "hankel_1_prime": sp.h1vp,
+    "hankel_2_prime": sp.h2vp,
+    "multigammaln": sp.multigammaln,
+}
+
+
+def kolmogp(x: np.ndarray) -> object:
+    return -st.kstwobign.pdf(x)
+
+
+def smirnovc(n: np.ndarray, x: np.ndarray) -> object:
+    return st.ksone.cdf(x, n)
+
+
+def smirnovci(n: np.ndarray, p: np.ndarray) -> object:
+    return st.ksone.ppf(p, n)
+
+
+def smirnovp(n: np.ndarray, x: np.ndarray) -> object:
+    return -st.ksone.pdf(x, n)
+
+
+def von_mises_cdf(k: np.ndarray, x: np.ndarray) -> object:
+    return st.vonmises.cdf(x, k)
+
+
+SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
+    "assoc_legendre_p": sp.assoc_legendre_p,
+    "assoc_legendre_p_norm": partial(sp.assoc_legendre_p, norm=True),
+    "cosine_cdf": st.cosine.cdf,
+    "cosine_invcdf": st.cosine.ppf,
+    "genhyperbolic_logpdf": st.genhyperbolic.logpdf,
+    "genhyperbolic_pdf": st.genhyperbolic.pdf,
+    "geninvgauss_logpdf": st.geninvgauss.logpdf,
+    "geninvgauss_pdf": st.geninvgauss.pdf,
+    "hyp0f0": np.exp,
+    "kolmogc": st.kstwobign.cdf,
+    "kolmogci": st.kstwobign.ppf,
+    "kolmogp": kolmogp,
+    "lambertw": sp.lambertw,
+    "legendre_p": sp.legendre_p,
+    "smirnovc": smirnovc,
+    "smirnovci": smirnovci,
+    "smirnovp": smirnovp,
+    "sph_bessel_i": sp.spherical_in,
+    "sph_bessel_i_prime": partial(sp.spherical_in, derivative=True),
+    "sph_bessel_j": sp.spherical_jn,
+    "sph_bessel_j_prime": partial(sp.spherical_jn, derivative=True),
+    "sph_bessel_k": sp.spherical_kn,
+    "sph_bessel_k_prime": partial(sp.spherical_kn, derivative=True),
+    "sph_bessel_y": sp.spherical_yn,
+    "sph_bessel_y_prime": partial(sp.spherical_yn, derivative=True),
+    "sph_harm_y": sp.sph_harm_y,
+    "sph_legendre_p": sp.sph_legendre_p,
+    "stirling2": sp.stirling2,
+    "trigamma": partial(sp.polygamma, 1),  # polygamma of order one
+    "von_mises_cdf": von_mises_cdf,
+    "zeta": sp.zeta,
 }
 # SciPy returns NaN for pbwa outside its supported argument range.
 SCIPY_UNIFORM_LIMITS: Final = {"pbwa": 5}
@@ -125,6 +196,12 @@ SCIPY_INT_ARGS: Final = {
     "bdtr": (1,),
     "bdtrc": (1,),
     "bdtri": (1,),
+    # These custom samplers also leave dom.dists empty.
+    "assoc_legendre_p": (0, 1),
+    "assoc_legendre_p_norm": (0, 1),
+    "sph_harm_y": (0, 1),
+    "sph_legendre_p": (0, 1),
+    "stirling2": (0, 1),
 }
 NS_PER_SECOND: Final = 10**9  # nanoseconds in one second
 SLOW_RATIO: Final = 2.0
@@ -151,12 +228,13 @@ Nanoseconds per call of xsf-rust and the C++ [xsf](https://github.com/scipy/xsf)
 - **ratio** is xsf-rust time divided by xsf time. A ratio below 1 means xsf-rust is faster.
 - **{bad}** marks a ratio of {slow:g}x or more, and **{good}** a ratio of {fast:g}x or less,
   before rounding. The faster of the xsf-rust and xsf times is bold.
-- **scipy (ns)** is the time per input of a SciPy array call, including output allocation.
+- **scipy (ns)** is the time per input of a SciPy or NumPy array call, including adapter work
+  (e.g. negating a pdf) and output allocation.
   Each multi-output SciPy timing includes computing and allocating all outputs.
 - **{na}** indicates an unavailable timing or ratio.
 
 {compared:,} domains compared, {slower:,} at or above {slow:g}x and {faster:,} at or below {fast:g}x.
-SciPy timings for {scipy_count:,} of {total:,} domains.
+SciPy/NumPy timings for {scipy_count:,} of {total:,} domains.
 """
 
 METHOD: Final = """\
@@ -166,8 +244,9 @@ METHOD: Final = """\
 - Rust compiler `{rustc}` (release profile)
 {cpp_compiler}- xsf-rust and xsf repeat calls on the same inputs to target {seconds:g} s per run. The table
   uses the least time from {repeats} interleaved runs for each, divided by its number of calls.
-- SciPy `{scipy}` / NumPy `{numpy}` targets the same run duration, with the same inputs repeated
-  to fill batches of up to {batch:,}, and uses the best of {repeats} separate runs.
+- SciPy `{scipy}` / NumPy `{numpy}` targets the same run duration and uses the best of {repeats}
+  separate runs. Every call, including grouped and non-ufunc calls, repeats inputs where the
+  probe allows, in batches of up to {batch:,}. Input arrays are prepared before timing.
 - Run `just bench` to regenerate this report. It needs `cargo`, `g++`, `uv`, and internet
   access for the first download of xsf.
 """
@@ -302,11 +381,16 @@ def scipy_call(
     name = spec.func
     if (
         spec.name in SCIPY_EXCLUDED_SPECS
-        or spec.name in scipy_funcs.FUNCS
         or name.startswith("_")
         or spec.name not in (name, f"{name}#c")
     ):
         return None
+    if f := SCIPY_GROUPED.get(name):
+        return f
+    if entry := scipy_funcs.FUNCS.get(spec.name):
+        # The remaining accuracy adapters call SciPy separately for each input.
+        adapter, _ = entry
+        return adapter if isinstance(adapter, scipy_funcs.ColumnCall) else None
     output = None
     if match := SCIPY_OUTPUT_SUFFIX.search(name):
         output = int(match[1] or match[2])
@@ -324,6 +408,8 @@ def scipy_call(
         or SCIPY_ALIASES.get(spec.name)
         or SCIPY_ALIASES.get(name, name)
     )
+    if f := SCIPY_WRAPPERS.get(target):
+        return f
     f = getattr(sp, target, None)
     if not isinstance(f, np.ufunc) or f.nin != arity:
         return None
@@ -336,13 +422,41 @@ class ScipyCallError(RuntimeError):
     """An error raised by the SciPy call itself."""
 
 
-def time_scipy(f: Callable[..., object], cols: tuple[np.ndarray, ...]) -> float:
+def time_scipy(
+    f: Callable[..., object], cols: tuple[np.ndarray, ...], grouped: bool
+) -> float:
     deadline = time.perf_counter() + BUDGET
-    size = len(cols[0])
-    batches = [
-        tuple(col[i : i + SCIPY_BATCH_POINTS] for col in cols)
-        for i in range(0, size, SCIPY_BATCH_POINTS)
-    ]
+    groups: list[tuple[tuple[np.ndarray, ...], tuple[int, ...]]] = []
+    if grouped:
+        *group_cols, scalars = cols
+        for value in np.unique(scalars):
+            mask = scalars == value
+            groups.append((tuple(col[mask] for col in group_cols), (int(value),)))
+    else:
+        groups.append((cols, ()))
+
+    def prepare_batches(
+        max_tiles: int,
+    ) -> tuple[list[tuple[np.ndarray | int, ...]], int]:
+        prepared: list[tuple[np.ndarray | int, ...]] = []
+        points = 0
+        for arrays, scalar in groups:
+            size = len(arrays[0])
+            if size > SCIPY_BATCH_POINTS:
+                prepared.extend(
+                    (*[col[i : i + SCIPY_BATCH_POINTS] for col in arrays], *scalar)
+                    for i in range(0, size, SCIPY_BATCH_POINTS)
+                )
+            else:
+                tiles = min(max_tiles, SCIPY_BATCH_POINTS // size)
+                if tiles > 1:
+                    arrays = tuple(np.tile(col, tiles) for col in arrays)
+                prepared.append((*arrays, *scalar))
+                size *= tiles
+            points += size
+        return prepared, points
+
+    batches, size = prepare_batches(1)
 
     def elapsed(count: int) -> float:
         end = start = time.perf_counter()
@@ -366,12 +480,13 @@ def time_scipy(f: Callable[..., object], cols: tuple[np.ndarray, ...]) -> float:
         return end - start
 
     probe = elapsed(1)
-    tiles = SCIPY_BATCH_POINTS // size
-    if tiles > 1 and probe * tiles > PROBE_SECONDS:
-        tiles = int(PROBE_SECONDS / probe)
-    if tiles > 1:
-        batches = [tuple(np.tile(col, tiles) for col in cols)]
-        probe = elapsed(1)
+    # Cap repetition using the time for one pass over all of the distinct inputs.
+    max_tiles = int(PROBE_SECONDS / probe) if probe else SCIPY_BATCH_POINTS
+    if max_tiles > 1:
+        batches, tiled_size = prepare_batches(max_tiles)
+        if tiled_size > size:
+            probe = elapsed(1)
+        size = tiled_size
 
     count = 1
     while probe < PROBE_SECONDS:
@@ -379,7 +494,7 @@ def time_scipy(f: Callable[..., object], cols: tuple[np.ndarray, ...]) -> float:
         probe = elapsed(count)
     count = math.ceil(count * MIN_SECONDS / probe)
     best = min(elapsed(count) for _ in range(REPEATS))
-    return best * NS_PER_SECOND / (sum(len(batch[0]) for batch in batches) * count)
+    return best * NS_PER_SECOND / (size * count)
 
 
 def scipy_ns(
@@ -397,23 +512,17 @@ def scipy_ns(
         for i, dist in enumerate(dom.dists)
         if isinstance(dist, (specs.Int, specs.ILU))
     }
-    ints.update(SCIPY_INT_ARGS.get(spec.name, ()))
+    ints.update(SCIPY_INT_ARGS.get(spec.func, ()))
     if dom.call.endswith("_l"):
         ints.add(0)
-    cols: list[np.ndarray] = []
-    raw = iter(enumerate(zip(*xs, strict=True)))
-    for i, values in raw:
-        if i in pairs:
-            # Assign the parts separately to keep the signs of zeros on branch cuts.
-            z = np.empty(len(xs), dtype=np.complex128)
-            z.real, z.imag = values, next(raw)[1]
-            cols.append(z)
-        else:
-            cols.append(np.array(values, dtype=np.int64 if i in ints else np.float64))
+    if isinstance(f, scipy_funcs.ColumnCall):
+        ints.update(f.ints)
+        f = f.f
+    cols = scipy_funcs.columns(xs, ints, pairs)
     with np.errstate(all="ignore"), warnings.catch_warnings(action="ignore"):
         try:
             # Time the full call regardless of the requested output.
-            return time_scipy(f, tuple(cols))
+            return time_scipy(f, cols, spec.func in SCIPY_GROUPED)
         except (ScipyCallError, TimeoutError) as error:
             accuracy.log(f"{spec.name} [{desc}]: SciPy timing unavailable ({error})")
             return None
