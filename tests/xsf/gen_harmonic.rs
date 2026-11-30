@@ -64,6 +64,7 @@ fn test_gen_harmonic_long_ranges() {
         (n, 1.0, 35.115_992_059_812_22),
         (160, 1.0, 5.655_511_224_939_742),
         (161, 1.0, 5.661_722_405_063_966),
+        (161, -0.5, 1_368.047_009_011_938_4),
         (n, 1.0 + f64::EPSILON, 35.115_992_059_812_086),
     ];
     xsref::np_assert_allclose!(
@@ -77,10 +78,20 @@ fn test_gen_harmonic_long_ranges() {
         (1, 80, 160, 1.0, 0.877_989_465_753_102_2),
         (1, 80, 161, 1.0, 0.877_026_269_338_865_1),
         (n - 160, n, n, 1.0 + f64::EPSILON, 4.584_805_684_139_148e-15),
+        // Exact ratio of integer sums of i^16.
+        (1, 160, 161, -16.0, 0.899_788_239_429_473_4),
     ];
     xsref::np_assert_allclose!(
         cases.map(|(j, k, n, a, _)| normalized_gen_harmonic(j, k, n, a)),
         cases.map(|(.., r)| r),
         rtol = 1e-15
     );
+}
+
+#[test]
+fn test_normalized_gen_harmonic_near_one() {
+    let ratio = normalized_gen_harmonic(1, 100_000_000_000_213, 100_000_000_000_214, 0.99);
+    assert!(ratio <= 1.0);
+    // Arb: Hurwitz zeta differences at the exact binary64 exponent.
+    xsref::np_assert_allclose!([ratio], [0.999_999_999_999_999_7], rtol = 1e-15);
 }

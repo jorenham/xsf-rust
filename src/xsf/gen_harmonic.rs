@@ -31,6 +31,8 @@ const ZETA_MIN_EXPONENT: f64 =
 const EM_TERMS: usize = 5;
 // Smallest power-of-two shift with |B10| / (10! * EM_STEP^10) < 2^-53 (DLMF 2.10.1).
 const EM_STEP: u64 = 8;
+// Use 20 terms to leave margin above the measured tail crossover near 5 terms.
+const EM_TAIL_LIMIT: u64 = 20;
 // Round up the measured crossover near 152 terms for the split normalized sum at a = -5.
 const DIRECT_LIMIT: u64 = 160;
 
@@ -66,7 +68,15 @@ fn sum_powers(m: u64, n: u64, a: f64) -> f64 {
     }
 }
 
+fn em_tail_start(m: u64, n: u64, a: f64) -> Option<u64> {
+    // Keep the fifth-order Euler-Maclaurin remainder below roundoff.
+    let start = m.max((EM_STEP as f64 * (a.abs() + EM_TERMS as f64 - 0.5)).ceil() as u64);
+    // Short tails cost less to sum than to evaluate the endpoint corrections.
+    (n.saturating_sub(start) >= EM_TAIL_LIMIT).then_some(start)
+}
+
 fn long_sum_powers(m: u64, n: u64, a: f64) -> f64 {
+    // Unlike in xsf, the harmonic prefix uses digamma.
     if a == 1.0 && m == 1 {
         return digamma(succ_f64(n)) + EGAMMA;
     }
@@ -78,12 +88,9 @@ fn long_sum_powers(m: u64, n: u64, a: f64) -> f64 {
     if upper.is_infinite() {
         return upper;
     }
-    // Keep the fifth-order Euler-Maclaurin remainder below roundoff.
-    let start = m.max((EM_STEP as f64 * (a.abs() + EM_TERMS as f64 - 0.5)).ceil() as u64);
-    // Short tails cost less to sum than to evaluate the endpoint corrections.
-    if n.saturating_sub(start) < 4 * EM_TERMS as u64 {
+    let Some(start) = em_tail_start(m, n, a) else {
         return direct_sum_powers(m, n, a);
-    }
+    };
     let (x, y) = (start as f64, n as f64);
     let lower = x.powf(-a);
     let log_ratio = ((n - start) as f64 / x).ln_1p();
@@ -126,9 +133,12 @@ fn long_sum_powers(m: u64, n: u64, a: f64) -> f64 {
 // Requires 1 <= j <= k <= n and finite a.
 //
 fn normalized_sum_powers(j: u64, k: u64, n: u64, a: f64) -> f64 {
-    // Unlike in xsf, evaluate long ranges separately to avoid cancellation near the upper end.
-    if n > DIRECT_LIMIT {
-        return long_sum_powers(j, k, a) / long_sum_powers(1, n, a);
+    // Unlike in xsf, long ranges can sum the numerator and denominator separately (capped at 1).
+    // The shared loop is cheaper when both sums would be direct.
+    if n > DIRECT_LIMIT && (a == 1.0 || em_tail_start(1, n, a).is_some()) {
+        let ratio = long_sum_powers(j, k, a) / long_sum_powers(1, n, a);
+        // Keep NaN from overflowing sums.
+        return if ratio > 1.0 { 1.0 } else { ratio };
     }
     let mut numer = 0.0;
     let mut denom = 0.0;
