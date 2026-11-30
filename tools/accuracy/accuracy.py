@@ -56,7 +56,7 @@ import mpmath as mp
 import scipy_funcs
 import specs
 
-XSF_COMMIT: Final = "313be90a9a8cf5b79c676ff206104e52b49fe263"
+XSF_COMMIT: Final = "6e8c1bbd40e574eac2c0679a66c55c8912ac0bbc"
 XSF_URL: Final = f"https://codeload.github.com/scipy/xsf/tar.gz/{XSF_COMMIT}"
 
 HERE: Final = Path(__file__).resolve().parent

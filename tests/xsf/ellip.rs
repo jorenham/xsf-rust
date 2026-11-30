@@ -27,6 +27,20 @@ fn test_ellipkinc_ellipeinc_huge_phi() {
 }
 
 #[test]
+fn test_ellipkinc_ellipeinc_agm_phase() {
+    // Regression test for scipy/scipy#19498: the AGM loop chose the wrong multiple of pi.
+    // Reference values from mpmath.ellipf(phi, m) and mpmath.ellipe(phi, m) at 50 digits.
+    let (phi, m) = (0.554_999_034_829_781_9, 0.127_060_253_286_362_56);
+    for (got, expected) in [
+        (xsf::ellipkinc(phi, m), 0.558_458_912_179_125_1),
+        (xsf::ellipeinc(phi, m), 0.551_576_816_785_566),
+    ] {
+        let rel = (got - expected).abs() / expected.abs();
+        assert!(rel <= 1e-15, "rel = {rel:e}");
+    }
+}
+
+#[test]
 fn test_ellipkinc_m1_pi2() {
     // fl(pi/2) < pi/2, so F(fl(pi/2) | 1) is finite (reference value from mpmath and Arb)
     let expected = 38.025_003_373_828_866;

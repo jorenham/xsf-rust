@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/cephes/ellie.h` (scipy/xsf@ccf3c6c).
+//! Translated into pure Rust from `xsf/cephes/ellie.h` (scipy/xsf@6e8c1bb).
 //!
 //! Cephes Math Library Release 2.0:  April, 1987
 //! Copyright 1984, 1987, 1993 by Stephen L. Moshier
@@ -249,11 +249,10 @@ pub(crate) fn ellie(phi: f64, m: f64) -> f64 {
             let denom = 1.0 - temp * t * t;
             if denom.abs() > 10.0 * MACHEP {
                 t = t * (1.0 + temp) / denom;
-                r#mod = ((lphi + FRAC_PI_2) / PI) as i32;
             } else {
                 t = lphi.tan();
-                r#mod = ((lphi - t.atan()) / PI).floor() as i32;
             }
+            r#mod = ((lphi - t.atan()) / PI).round() as i32;
             c = (a - b) / 2.0;
             let temp = (a * b).sqrt();
             a = f64::midpoint(a, b);
