@@ -115,7 +115,8 @@ pub(super) fn sort_by<T: Copy>(arr: &mut [T], comp: impl Fn(&T, &T) -> bool) {
 ///   norm) stays above `min`, and the smallest nonzero part normal, and `None` if that leaves no
 ///   downscaling, e.g. for `[1e300, 1e-310]` with `min = f64::MIN_POSITIVE`
 ///
-/// So the callers' own handling of tiny or huge arguments is still reachable.
+/// So the callers' own handling of tiny or huge arguments is still reachable. `min` must be a
+/// normal power of 2.
 pub(super) fn scale_factor<T: super::typing::Num>(args: &[T], min: f64) -> Option<f64> {
     scale_factor_of_parts(args, min, |a| [a.real().abs(), a.imag().abs()])
 }
@@ -162,18 +163,45 @@ fn scale_factor_of_parts<T: super::typing::Num>(
 ) -> Option<f64> {
     let parts = args.iter().flat_map(&parts);
     let amax = parts.clone().fold(0.0, f64::max);
-    let amin = parts.filter(|&a| a > 0.0).fold(f64::INFINITY, f64::min);
-    let sizes = args.iter().map(|a| a.max_norm());
-    let smin = sizes.filter(|&a| a > 0.0).fold(f64::INFINITY, f64::min);
+    if (const { pow2(-256) }..=const { pow2(256) }).contains(&amax) {
+        return None;
+    }
+    // Keep the log2 check just outside the interval, where it can round to +/-256.
     let e = amax.log2();
     if !(e.is_finite() && e.abs() > 256.0) {
         return None;
     }
     let mut f = top_factor(e);
-    while f < 1.0 && (smin * f * f < min || amin * f * f < f64::MIN_POSITIVE) {
-        f *= 2.0;
+    if f < 1.0 {
+        // Downscaling is limited by the exponents of the smallest nonzero part and argument, so
+        // that both stay above their lower bounds.
+        let amin = parts.filter(|&a| a > 0.0).fold(f64::INFINITY, f64::min);
+        let mut shift = downscale_shift(amin, f64::MIN_POSITIVE);
+        // At least the largest part of each argument is kept, even for relaxed scaling, so the
+        // argument bound only matters when it is stricter.
+        if min > f64::MIN_POSITIVE {
+            let smin = args
+                .iter()
+                .map(|a| a.max_norm())
+                .filter(|&a| a > 0.0)
+                .fold(f64::INFINITY, f64::min);
+            shift = shift.min(downscale_shift(smin, min));
+        }
+        // The initial factor is normal, so a subnormal lower bound cannot constrain it.
+        f = f.max(pow2((-shift).max(f64::MIN_EXP - 1)));
     }
     (f != 1.0).then_some(f)
+}
+
+/// The largest `k >= 0` such that two multiplications by `2^-k` keep `x` at or above `min`, a
+/// normal power of two, or 0 if `x` is already below `min`.
+fn downscale_shift(x: f64, min: f64) -> i32 {
+    let (m, e) = frexp_f64(x);
+    let (_, min_e) = frexp_f64(min);
+    // Only at MIN_POSITIVE can a scaled value below min round up to it. The midpoint has the
+    // largest mantissa below 1, and the first product is normal.
+    let rounds_up = min == f64::MIN_POSITIVE && m == 1.0 - f64::EPSILON * 0.5;
+    (e - min_e + i32::from(rounds_up)).max(0) / 2
 }
 
 /// The power of 2 whose square scales `2^e` to at most 2^254, and to above 2^252

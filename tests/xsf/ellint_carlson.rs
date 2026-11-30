@@ -1159,6 +1159,13 @@ fn test_carlson_near_overflow_and_tiny() {
 }
 
 #[test]
+fn test_elliprc_maximum_scale_bound() {
+    // Arb: 2^-512
+    let actual = xsf::elliprc(f64::MAX, f64::MAX);
+    xsref::np_assert_allclose!(&[actual], &[2.0_f64.powi(-512)], rtol = 1e-15);
+}
+
+#[test]
 fn test_elliprd_near_underflow() {
     // Arb: 1.4583051862293731565e-308
     let actual = xsf::elliprd(6.5e-314, 2e211, 4.6e202);
