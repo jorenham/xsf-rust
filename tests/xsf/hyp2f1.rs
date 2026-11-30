@@ -90,6 +90,23 @@ fn test_hyp2f1_c64_zero_balance_negative_parameters() {
         let actual = xsf::hyp2f1(a, b, -165.300_765_040_164_72, c64(0.84375, 0.0));
         np_assert_allclose!([actual], [c64(5.646_948_386_747_037e-18, 0.0)], rtol = 1e-13);
     }
+    for ((a, b, c), z, expected, rtol) in [
+        (
+            (-32.25, -19.25, -51.5),
+            c64(1.95, 1e-6),
+            c64(7.626_150_741_736_944e-8, -3.033_742_282_363_948e-8),
+            1e-9,
+        ),
+        (
+            (-158.999_999_999_999_77, -17.125, -176.124_999_999_999_77),
+            c64(0.3, 0.01),
+            c64(0.004_331_066_283_932_032, -0.000_936_964_960_657_527_6),
+            5e-13,
+        ),
+    ] {
+        let actual = xsf::hyp2f1(a, b, c, z);
+        np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = rtol);
+    }
 }
 
 #[test]
