@@ -40,6 +40,7 @@ DEFAULT_POINTS: Final = 2**7
 PROBE_SECONDS: Final = MIN_SECONDS / REPEATS
 NS_PER_SECOND: Final = 10**9  # nanoseconds in one second
 SLOW_RATIO: Final = 2.0
+GROUP_LEVEL: Final = 2
 COLUMNS: Final = ("function", "domain", "inputs", "xsf-rust ns", "xsf ns", "ratio")
 REPORT: Final = accuracy.ROOT / "docs" / "performance.md"
 
@@ -63,8 +64,7 @@ METHOD: Final = """\
 
 - CPU `{cpu}`
 - Rust compiler `{rustc}` (release profile)
-- C++ compiler `{gxx}` (`{cxxflags}`, as in SciPy's wheels)
-- Each program repeats calls on the same inputs to target {seconds:g} s per run. The table
+{cpp_compiler}- Each program repeats calls on the same inputs to target {seconds:g} s per run. The table
   uses the least of {repeats} interleaved runs for each program, divided by its number of calls.
 - Run `just bench` to regenerate this report. It needs `cargo`, `g++`, `uv`, and internet
   access for the first download of xsf.
@@ -120,7 +120,9 @@ def table(results: list[Result]) -> str:
     return "\n".join(lines)
 
 
-def render(results: list[Result], points: int, cpu: str, rustc: str, gxx: str) -> str:
+def render(
+    results: list[Result], points: int, cpu: str, rustc: str, gxx: str | None
+) -> str:
     ratios = [ratio for r in results if (ratio := r.ratio) is not None]
     fast = 1 / SLOW_RATIO
     out = [
@@ -139,12 +141,15 @@ def render(results: list[Result], points: int, cpu: str, rustc: str, gxx: str) -
     ]
     for headings, sec in accuracy.sections(results, lambda r: r.spec):
         out += [*headings, table(sec)]
+    cpp_compiler = ""
+    if gxx is not None:
+        flags = " ".join(accuracy.CPP_FLAGS)
+        cpp_compiler = f"- C++ compiler `{gxx}` (`{flags}`, as in SciPy's wheels)\n"
     out.append(
         METHOD.format(
             cpu=cpu,
             rustc=rustc,
-            gxx=gxx,
-            cxxflags=" ".join(accuracy.CPP_FLAGS),
+            cpp_compiler=cpp_compiler,
             seconds=MIN_SECONDS,
             repeats=REPEATS,
         ).rstrip("\n")
@@ -176,7 +181,11 @@ def repetitions(command: list[str], inp: str) -> int:
 def measure(
     chosen: list[specs.Spec], rust: list[str], cpp: list[str], points: int, seed: str
 ) -> Iterator[Result]:
+    started: set[str] = set()
     for spec in chosen:
+        if spec.section not in started:
+            accuracy.log(f"measuring {spec.section}")
+            started.add(spec.section)
         for i, dom in enumerate(spec.domains):
             desc = dom.desc(spec.args)
             domain_seed = zlib.crc32(f"{seed}:{spec.name}: {desc}".encode())
@@ -212,7 +221,7 @@ def main() -> None:
         "functions", nargs="*", help="spec or function names; print to stdout"
     )
     ap.add_argument(
-        "--section", help="only the functions of this section; print to stdout"
+        "--section", help="only this section and its subgroups; print to stdout"
     )
     ap.add_argument(
         "--points",
@@ -227,12 +236,25 @@ def main() -> None:
     only = set(opts.functions)
     if unknown := only - {n for s in specs.SPECS for n in (s.name, s.func)}:
         ap.error(f"unknown spec or function: {', '.join(sorted(unknown))}")
+    titles: set[str] = set()
+    if opts.section is not None:
+        if opts.section not in specs.SECTIONS:
+            ap.error(f"unknown section: {opts.section}")
+        group = None
+        for title, level in specs.SECTIONS.items():
+            if level == GROUP_LEVEL:
+                group = title
+            if opts.section in (title, group):
+                titles.add(title)
     chosen = [
         s
         for s in specs.SPECS
-        if (not only or only & {s.name, s.func})
-        and (opts.section is None or s.section == opts.section)
+        if s.domains
+        and (not only or only & {s.name, s.func})
+        and (opts.section is None or s.section in titles)
     ]
+    if not chosen:
+        ap.error("no domains match the selection")
 
     CACHE.mkdir(parents=True, exist_ok=True)
     target = Path(os.environ.get("CARGO_TARGET_DIR", accuracy.HERE / "target"))
@@ -248,7 +270,7 @@ def main() -> None:
     results = list(measure(chosen, rust, cpp, points, opts.seed))
     rustc = os.environ.get("RUSTC", "rustc")
     rustc_version = subprocess.check_output([rustc, "--version"], text=True).strip()
-    gxx = compiler.version.splitlines()[0] if compiler is not None else accuracy.NA
+    gxx = compiler.version.splitlines()[0] if compiler is not None else None
     md = render(results, points, cpu_model(), rustc_version, gxx)
     if only or opts.section is not None:
         print(md, end="")
