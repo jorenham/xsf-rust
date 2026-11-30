@@ -1457,6 +1457,14 @@ fn hyp2f1_reciprocal<const ROUNDED_PFAFF: bool>(
         let scaled = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
         return scaled.filter(is_accurate).map_or(f64::NAN, |(y, _)| y);
     }
+    if ROUNDED_PFAFF {
+        // Unlike in xsf, count errors from the three unshared gamma factors and the products.
+        const GAMMA_PEAK_ERR: f64 = 1.1e-15; // Peak relative error on [-33, 33] in gamma.rs.
+        let coeff_err = (3.0 * GAMMA_PEAK_ERR + 4.0 * MACHEP) * ((u / sum).abs() + (v / sum).abs());
+        if canc + coeff_err >= HYP2F1_RECIP_MAX_ERR {
+            return f64::NAN;
+        }
+    }
     let weigh = |t: f64, err: f64| (t / sum).abs() * (err + pole(-e.abs()));
     let full = canc + weigh(u, ep + pa) + weigh(v, eq + pb);
     let normal = [p, q, sum].into_iter().all(f64::is_normal);
@@ -1468,6 +1476,7 @@ fn hyp2f1_reciprocal<const ROUNDED_PFAFF: bool>(
 
 /// `hyp2f1_reciprocal` without the Pfaff series, if its distance to 1 is rounded and `c - a - b`
 /// rounds to -1, or `None`
+/// (preserving an exact Euler termination).
 #[cold]
 #[inline(never)]
 fn hyp2f1_rounded_pfaff(
@@ -1477,14 +1486,30 @@ fn hyp2f1_rounded_pfaff(
     x: f64,
     call: Call,
     saved: Option<(f64, f64)>,
+    rounding: f64,
 ) -> Option<f64> {
-    if ((1.0 - x / (x - 1.0)) * (1.0 - x) - 1.0).abs() > HYP2F1_ETHRESH
-        && ((Dd::new(c) - a - b) + 1.0).hi.abs() <= f64::EPSILON * (a.abs() + b.abs() + c.abs())
+    let s = 1.0 - x;
+    if !(((1.0 - x / (x - 1.0)) * s - 1.0).abs() > HYP2F1_ETHRESH
+        && ((Dd::new(c) - a - b) + 1.0).hi.abs() <= rounding)
     {
-        let y = hyp2f1_reciprocal::<true>(a, b, c, x, call, saved);
-        return (!y.is_nan()).then_some(y);
+        return None;
     }
-    None
+    // Unlike in xsf, factor the degree-one Euler reduction before evaluating it.
+    for (u, v) in [(a, b), (b, a)] {
+        if c - u == -1.0 && euler_ends(c, u) {
+            let correction = (v / c) * (x / s);
+            // Keep 1 + correction at least half the magnitude of its largest term.
+            if correction.abs() <= 0.5 {
+                return Some(s.powf(-v) * (1.0 + correction));
+            }
+        }
+    }
+    // Keep other exactly terminating Euler reductions when already selected.
+    if c - a - b <= -1.0 && !loses_upper(a, b, c) && (euler_ends(c, a) || euler_ends(c, b)) {
+        return None;
+    }
+    let y = hyp2f1_reciprocal::<true>(a, b, c, x, call, saved);
+    (!y.is_nan()).then_some(y)
 }
 
 /// `hyp2f1` for the `call`, bypassing its special cases at x = 1 (but not the Gauss sum there)
@@ -1583,9 +1608,14 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     // the other paths can be less accurate (in the recurrence in `a`).
     let lost = loses_upper(a, b, c);
     // Unlike in xsf, prefer 1/x if rounding can change the Euler gate and the Pfaff distance to 1.
-    if x < -2.0 && id == -1.0 && a != b && !(neg_int_a || neg_int_b) {
-        if let Some(y) = hyp2f1_rounded_pfaff(a, b, c, x, call, saved) {
-            return y;
+    // Skip the override if rounding the Pfaff distance cannot exceed tolerance.
+    if id == -1.0 && s > HYP2F1_ETHRESH / f64::EPSILON && a != b && !(neg_int_a || neg_int_b) {
+        let rounding = f64::EPSILON * (a.abs() + b.abs() + c.abs());
+        // Allow one more rounding bound here for the two subtractions in d.
+        if (d + 1.0).abs() <= 2.0 * rounding {
+            if let Some(y) = hyp2f1_rounded_pfaff(a, b, c, x, call, saved, rounding) {
+                return y;
+            }
         }
     }
     if d <= -1.0 && !((d - id).abs() > HYP2F1_EPS && s < 0.0) && !(neg_int_a || neg_int_b || lost) {

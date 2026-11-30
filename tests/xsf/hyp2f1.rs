@@ -53,6 +53,31 @@ fn test_hyp2f1_tiny_upper_balance_minus_one() {
 }
 
 #[test]
+fn test_hyp2f1_rounded_pfaff_cancellation() {
+    let (a, b, c, x) = (
+        -1.115_058_616_596_956_3,
+        -1.110_565_838_504_421_7,
+        -3.225_624_455_101_377_7,
+        -19_501_739.210_507_188,
+    );
+    // Arb at the exact binary64 inputs.
+    np_assert_allclose!([xsf::hyp2f1(a, b, c, x)], [6_260_156.503_465_168], rtol = 8e-15);
+}
+
+#[test]
+fn test_hyp2f1_rounded_pfaff_terminating_euler() {
+    // Arb at the exact binary64 inputs.
+    for (a, b, x, expected) in [
+        (0.25, 1e-16, -1e5, 0.999_999_999_999_999),
+        (0.5, 2.0_f64.powi(-56), -1e6, 0.999_999_999_999_999_9),
+    ] {
+        let c = a - 1.0;
+        let values = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+        np_assert_allclose!(values, [expected; 2], rtol = 2e-15);
+    }
+}
+
+#[test]
 fn test_hyp2f1_symmetric_real() {
     // Arb at the two ends of the transformed parameter range.
     for (h, expected) in [(0.5, 1.372_880_500_618_350_2), (32.0, 105_012_102.535_169_36)] {
