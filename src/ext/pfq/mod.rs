@@ -1025,7 +1025,11 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             .or_better(|| borel::hyp3f0_gamma_product(&a, &b, z)),
         _ => None,
     };
-    polynomial.or_better(|| y)
+    if degree.is_finite() {
+        polynomial.or_better(|| y)
+    } else {
+        y.or_better(|| series::pfq_endpoint(&a, &b, z))
+    }
 }
 
 // Use the coefficient identity DLMF 18.26.20 when the terminating Racah series loses accuracy.

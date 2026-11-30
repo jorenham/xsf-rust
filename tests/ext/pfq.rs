@@ -2079,9 +2079,9 @@ fn test_hyppfq_at_one() {
     let a = [0.5, 1.5, 2.5, 3.5];
     assert_eq!(hyppfq(a, [1.25, 2.25, 3.25], 1.0), Some(f64::INFINITY));
     assert_eq!(hyppfq(a, [1.25, 2.25, 4.5], 1.0), Some(f64::INFINITY));
-    // no method where it converges, as to zeta(6) (30/0011 of the formulas above)
-    assert_eq!(hyppfq(a, [1.25, 2.25, 4.75], 1.0), None);
-    assert_eq!(hyppfq([1.0; 7], [2.0; 6], 1.0), None);
+    // Arb values where it converges, as to zeta(6) (30/0011 of the formulas above).
+    assert_hyppfq(&a, &[1.25, 2.25, 4.75], 1.0, 8.237_992_263_495_638);
+    assert_hyppfq(&[1.0; 7], &[2.0; 6], 1.0, 1.017_343_061_984_449_2);
     // sum(b) - sum(a) = 2^-99 - 254 2^-200 > 0 is within the rounding errors of the sums
     let pow2 = |n| 2.0_f64.powi(n);
     let mut a = vec![0.5, 0.5, pow2(-54), pow2(-54), pow2(-99)];
@@ -2089,6 +2089,13 @@ fn test_hyppfq_at_one() {
     let mut b = vec![1.0, pow2(-53)];
     b.extend([pow2(-106); 256]);
     assert_eq!(hyppfq(&a, &b, 1.0), None);
+}
+
+#[test]
+fn test_hyppfq_trilogarithm() {
+    // Arb Li_3(z)/z at the exact binary64 arguments (DLMF 25.12.10).
+    assert_hyppfq(&[1.0; 4], &[2.0; 3], 1.0, 1.202_056_903_159_594_3);
+    assert_hyppfq(&[1.0; 4], &[2.0; 3], 1.0 - 2.0_f64.powi(-30), 1.202_056_902_747_132_8);
 }
 
 #[test]
