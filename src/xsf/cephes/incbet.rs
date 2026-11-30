@@ -577,6 +577,20 @@ fn incbet_deviance(a: f64, d: Dd) -> Dd {
 /// Stirling's prefactor times the positive continued fraction of TOMS 708.
 #[inline(never)]
 fn incbet_deep_tail(a: f64, b: f64, x: f64, y: f64, lambda: Dd) -> Option<f64> {
+    const BOUND_ROUNDING_MARGIN: f64 = 8.0 * MACHEP;
+    const UNDERFLOW_BOUND: f64 = -2.0 * MINLOG * (1.0 + BOUND_ROUNDING_MARGIN);
+
+    let l2 = lambda.hi * lambda.hi;
+    let a_shifted = a - lambda.hi;
+    // Keep the legacy prefactor when the deviance has O(eps) absolute rounding error.
+    if l2 * (a_shifted + b) <= 2.0 * a_shifted * b {
+        return None;
+    }
+    // The Chernoff bound certifies underflow with a margin for rounding.
+    let b_shifted = b + (2.0 / 3.0) * lambda.hi;
+    if l2 * (a + b_shifted) > UNDERFLOW_BOUND * a * b_shifted {
+        return Some(0.0);
+    }
     let l = if lambda.hi <= INCBET_DEVIANCE_CUTOFF * a.min(b) {
         incbet_deviance(a, -lambda) + incbet_deviance(b, lambda)
     } else {
@@ -734,12 +748,6 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
                 && a + b < MACHEP.recip()
                 && lambda.is_none()
             {
-                // The Chernoff bound certifies underflow with a margin for rounding.
-                const BOUND_ROUNDING_MARGIN: f64 = 8.0 * MACHEP;
-                const UNDERFLOW_BOUND: f64 = -2.0 * MINLOG * (1.0 + BOUND_ROUNDING_MARGIN);
-                if l.hi * l.hi > UNDERFLOW_BOUND * a {
-                    return 0.0;
-                }
                 if let Some(p) = incbet_deep_tail(a, b, x, xc, l) {
                     break 'done p;
                 }
