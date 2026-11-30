@@ -1369,11 +1369,23 @@ fn hyp2f1_euler(
 }
 
 /// The two-term 1/x transformation (DLMF 15.8.2).
-fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(f64, f64)>) -> f64 {
+fn hyp2f1_reciprocal<const ROUNDED_PFAFF: bool>(
+    a: f64,
+    b: f64,
+    c: f64,
+    x: f64,
+    call: Call,
+    saved: Option<(f64, f64)>,
+) -> f64 {
     // Unlike in xsf (scipy/xsf#465), also sum the series of the Pfaff transformations
     // as for x < -1, since the inner functions of the 1/x transformation can be
     // inaccurate
-    let (pfaff, pfaff_err) = hys2f1_pfaff(a, b, c, x);
+    // Unlike in xsf, skip the Pfaff series at a rounded endpoint.
+    let (pfaff, pfaff_err) = if ROUNDED_PFAFF {
+        (f64::NAN, f64::INFINITY)
+    } else {
+        hys2f1_pfaff(a, b, c, x)
+    };
     let pfaff_ok = pfaff_err < HYP2F1_ETHRESH;
     // The rounding of `t` relative to its distance to the nearest pole of `Gamma(t)`.
     // Unlike in xsf, at a pole of `Gamma(c - a)` or `Gamma(c - b)`, keep the series if
@@ -1415,8 +1427,20 @@ fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(
     let p = p * (-x).powf(-a);
     let q = q * (-x).powf(-b);
     let gamma_c = gamma(c);
-    let coeff_a = gamma_c * gamma(e) * (rgamma(b) * rgamma(c - a));
-    let coeff_b = gamma_c * gamma(-e) * (rgamma(a) * rgamma(c - b));
+    let inv_gamma = |t: f64| {
+        if !ROUNDED_PFAFF {
+            return rgamma(c - t);
+        }
+        let (hi, lo) = two_sum(c, -t);
+        // Unlike in xsf, preserve the distance to the pole using the gamma recurrence.
+        if lo != 0.0 && hi.round() == -1.0 {
+            hi * ((hi + 1.0) + lo) * rgamma(hi + 2.0)
+        } else {
+            rgamma(hi)
+        }
+    };
+    let coeff_a = gamma_c * gamma(e) * (rgamma(b) * inv_gamma(a));
+    let coeff_b = gamma_c * gamma(-e) * (rgamma(a) * inv_gamma(b));
 
     // Unlike in xsf, keep the series if its error estimate is smaller than the
     // cancellation of `u + v`, or if it is accurate, unless a heuristic error
@@ -1428,6 +1452,11 @@ fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(
     let (u, v) = (coeff_a * p, coeff_b * q);
     let sum = u + v;
     let canc = MACHEP * u.abs().max(v.abs()) / sum.abs();
+    // Unlike in xsf, use a scaled result if the unscaled sum is out of range or cancels.
+    if ROUNDED_PFAFF && !(sum.is_normal() && canc < HYP2F1_RECIP_MAX_ERR) {
+        let scaled = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
+        return scaled.filter(is_accurate).map_or(sum, |(y, _)| y);
+    }
     let weigh = |t: f64, err: f64| (t / sum).abs() * (err + pole(-e.abs()));
     let full = canc + weigh(u, ep + pa) + weigh(v, eq + pb);
     let normal = [p, q, sum].into_iter().all(f64::is_normal);
@@ -1532,6 +1561,15 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     // cancels `F(c, c - b; c; x) = (1 - x)^(b - c)` (DLMF 15.4.6). Only if c > 0, as for c < 0
     // the other paths can be less accurate (in the recurrence in `a`).
     let lost = loses_upper(a, b, c);
+    // Unlike in xsf, prefer 1/x if rounding can change the Euler gate and Pfaff rounds to 1.
+    if x < -2.0
+        && id == -1.0
+        && x / (x - 1.0) == 1.0
+        && !(neg_int_a || neg_int_b)
+        && ((Dd::new(c) - a - b) + 1.0).hi.abs() <= f64::EPSILON * (a.abs() + b.abs() + c.abs())
+    {
+        return hyp2f1_reciprocal::<true>(a, b, c, x, call, saved);
+    }
     if d <= -1.0 && !((d - id).abs() > HYP2F1_EPS && s < 0.0) && !(neg_int_a || neg_int_b || lost) {
         return hyp2f1_euler(a, b, c, x, d, call, saved);
     }
@@ -1576,7 +1614,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
 
     let abs_diff = (b - a).abs();
     if x < -2.0 && (abs_diff - abs_diff.round()).abs() > HYP2F1_EPS {
-        return hyp2f1_reciprocal(a, b, c, x, call, saved);
+        return hyp2f1_reciprocal::<false>(a, b, c, x, call, saved);
     } else if x < -1.0 || lost && near(x, -1.0) {
         // Unlike in xsf (scipy/xsf#470), also near x = -1 if `a` or `b` is lost (see
         // above), as the power series diverges there if c - a - b <= -1.

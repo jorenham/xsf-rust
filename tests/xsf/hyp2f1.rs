@@ -26,6 +26,22 @@ fn test_hyp2f1_terminating_euler_above_one() {
 }
 
 #[test]
+fn test_hyp2f1_tiny_upper_balance_minus_one() {
+    let (a, b) = (0.527, 3.7e-16);
+    let (p, q) = (-0.1, -2e-7);
+    // Arb at the exact binary64 inputs.
+    for (a, b, c, x, expected) in [
+        (a, b, (a - 1.0) + b, 1.0 - 8e-6, 0.999_999_999_902_225),
+        (p, q, (p + q) - 1.0, -2.8e138, -257.553_559_504_284),
+        (-0.684, 0.001, -1.683, -1.46e222, -2.965_803_117_109_016e146),
+    ] {
+        for (a, b) in [(a, b), (b, a)] {
+            np_assert_allclose!([xsf::hyp2f1(a, b, c, x)], [expected], rtol = 8e-15);
+        }
+    }
+}
+
+#[test]
 fn test_hyp2f1_symmetric_real() {
     // Arb at the two ends of the transformed parameter range.
     for (h, expected) in [(0.5, 1.372_880_500_618_350_2), (32.0, 105_012_102.535_169_36)] {

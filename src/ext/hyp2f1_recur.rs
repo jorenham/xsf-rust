@@ -670,6 +670,7 @@ const DD_ROUNDING: f64 = 4.0 * MACHEP * MACHEP;
 ///   (DLMF 5.11.1)
 /// - for `g <= -13` or within `|g.lo|` of a pole, by the reflection formula
 ///   `Gamma(g) Gamma(1 - g) = pi / sin(pi g)` (DLMF 5.5.3), with `ln_sinpi`
+///   (also if the quadratic error near a pole can exceed `HYP2F1_ETHRESH`)
 /// - else by `lgam` at `g.hi`, to first order in `g.lo`
 ///
 /// The second-order term `f'' g.lo^2 / 2` of `f = ln Gamma` is bounded between `g.hi` and
@@ -687,7 +688,7 @@ pub(crate) fn ln_gamma(g: impl Into<Dd>) -> Option<(Dd, f64, f64)> {
         return Some((v, 1.0, 2.0 * MACHEP + 16.0 * MACHEP * MACHEP * v.hi.abs()));
     }
     match pole_distance(g) {
-        Some(d) if g.hi > -13.0 => {
+        Some(d) if g.hi > -13.0 && (g.hi >= 0.5 || g.lo.abs() <= d * HYP2F1_ETHRESH.sqrt()) => {
             let (v, sign) = lgam_sgn(g.hi);
             if !v.is_finite() {
                 return None;
