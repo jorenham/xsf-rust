@@ -5,7 +5,7 @@
 //! In xsf, the integer arguments are templated on `T`, which is either `long long` or `double`,
 //! where the *values* are expected to be positive integers less than 2**53. Here they are `u64`.
 
-use crate::utils::EGAMMA;
+use crate::utils::{EGAMMA, MIN_SUBNORMAL_EXP};
 use crate::xsf::cephes::{ZETA_A, zeta};
 use crate::xsf::digamma;
 
@@ -29,8 +29,10 @@ const ZETA_MIN_EXPONENT: f64 =
     1.0 + (1.0 - ZETA_RATIO_THRESHOLD) / (1.0 + u64::BITS as f64 * std::f64::consts::LN_2);
 
 const EM_TERMS: usize = 5;
+// Smallest power-of-two shift with |B10| / (10! * EM_STEP^10) < 2^-53 (DLMF 2.10.1).
 const EM_STEP: u64 = 8;
-const DIRECT_LIMIT: u64 = 4 * EM_STEP * EM_TERMS as u64;
+// Round up the measured crossover near 152 terms for the split normalized sum at a = -5.
+const DIRECT_LIMIT: u64 = 160;
 
 /// `(n + 1) as f64` without overflowing at `u64::MAX` (which rounds to 2**64 either way)
 #[inline]
@@ -69,7 +71,7 @@ fn long_sum_powers(m: u64, n: u64, a: f64) -> f64 {
         return digamma(succ_f64(n)) + EGAMMA;
     }
     // Beyond the half-subnormal exponent at 2, all terms after 1 round away.
-    if a > f64::from(f64::MANTISSA_DIGITS) - f64::from(f64::MIN_EXP) + 1.0 {
+    if a > f64::from(1 - MIN_SUBNORMAL_EXP) {
         return f64::from(u8::from(m == 1));
     }
     let upper = (n as f64).powf(-a);
@@ -79,7 +81,7 @@ fn long_sum_powers(m: u64, n: u64, a: f64) -> f64 {
     // Keep the fifth-order Euler-Maclaurin remainder below roundoff.
     let start = m.max((EM_STEP as f64 * (a.abs() + EM_TERMS as f64 - 0.5)).ceil() as u64);
     // Short tails cost less to sum than to evaluate the endpoint corrections.
-    if n.saturating_sub(start) < EM_STEP * EM_TERMS as u64 / 2 {
+    if n.saturating_sub(start) < 4 * EM_TERMS as u64 {
         return direct_sum_powers(m, n, a);
     }
     let (x, y) = (start as f64, n as f64);
