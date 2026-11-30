@@ -9,7 +9,7 @@ Steps:
 
 1. Generate the inputs of every domain in `specs.py` (seeded, so reproducible).
 2. Evaluate them with xsf-rust and Rust std (`cargo run` of the dump program in this
-   directory), and with xsf (C++), using `harness.cpp` compiled with `g++ -O2` against
+   directory), and with xsf (C++), using `harness.cpp` compiled with `g++ -O3` against
    the xsf commit `XSF_COMMIT`, which is downloaded into `.cache/`; where xsf lacks the
    function, with SciPy or NumPy instead (see `scipy_funcs.py`).
 3. Compute the mpmath references in parallel (with `--jobs` worker processes, 8 by default);
@@ -140,7 +140,9 @@ def build_cpp(compiler: CppCompiler | None = None) -> list[str]:
     compiler = compiler or cpp_compiler()
     inc = fetch_xsf()
     src = HERE / "harness.cpp"
-    cmd = [str(compiler.path), "-O2", "-std=c++17", "-I", str(inc), str(src), "-o"]
+    # The flags of SciPy's wheels: meson-python's buildtype=release and b_ndebug=if-release.
+    flags = ["-O3", "-DNDEBUG", "-std=c++17"]
+    cmd = [str(compiler.path), *flags, "-I", str(inc), str(src), "-o"]
     # (reuse the build of the same source, xsf commit and command)
     # Include the compiler version and executable, which can change at the same path.
     identity = [*cmd, str(compiler.path.resolve()), compiler.version]
@@ -589,7 +591,7 @@ METHOD: Final = """\
   or both underflow ($`\\lvert f\\rvert`$ < 2.2e-308).
 - **same** is rounded down, and counts any two NaNs as equal.
 - Built on {platform}: xsf-rust with `{rustc}` (release profile), xsf with `{gxx}`
-  (`-O2 -std=c++17`).
+  (`-O3 -DNDEBUG -std=c++17`, as in SciPy's wheels).
 - To regenerate, run `just accuracy` (needs `cargo`, `g++`, `uv`, and internet access to
   download xsf). The references are cached in `tools/accuracy/.cache/`.
 """

@@ -1822,6 +1822,6 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
   or both underflow ($`\lvert f\rvert`$ < 2.2e-308).
 - **same** is rounded down, and counts any two NaNs as equal.
 - Built on x86_64 Linux: xsf-rust with `rustc 1.100.0 (0ef1bc386 2026-11-09)` (release profile), xsf with `g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0`
-  (`-O2 -std=c++17`).
+  (`-O3 -DNDEBUG -std=c++17`, as in SciPy's wheels).
 - To regenerate, run `just accuracy` (needs `cargo`, `g++`, `uv`, and internet access to
   download xsf). The references are cached in `tools/accuracy/.cache/`.
