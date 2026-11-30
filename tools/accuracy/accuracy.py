@@ -136,13 +136,15 @@ def cpp_compiler() -> CppCompiler:
     return CppCompiler(path, subprocess.check_output([path, "--version"], text=True))
 
 
+# The flags of SciPy's wheels: meson-python's buildtype=release and b_ndebug=if-release.
+CPP_FLAGS: Final = ("-O3", "-DNDEBUG", "-std=c++17")
+
+
 def build_cpp(compiler: CppCompiler | None = None) -> list[str]:
     compiler = compiler or cpp_compiler()
     inc = fetch_xsf()
     src = HERE / "harness.cpp"
-    # The flags of SciPy's wheels: meson-python's buildtype=release and b_ndebug=if-release.
-    flags = ["-O3", "-DNDEBUG", "-std=c++17"]
-    cmd = [str(compiler.path), *flags, "-I", str(inc), str(src), "-o"]
+    cmd = [str(compiler.path), *CPP_FLAGS, "-I", str(inc), str(src), "-o"]
     # (reuse the build of the same source, xsf commit and command)
     # Include the compiler version and executable, which can change at the same path.
     identity = [*cmd, str(compiler.path.resolve()), compiler.version]
@@ -591,7 +593,7 @@ METHOD: Final = """\
   or both underflow ($`\\lvert f\\rvert`$ < 2.2e-308).
 - **same** is rounded down, and counts any two NaNs as equal.
 - Built on {platform}: xsf-rust with `{rustc}` (release profile), xsf with `{gxx}`
-  (`-O3 -DNDEBUG -std=c++17`, as in SciPy's wheels).
+  (`{cxxflags}`, as in SciPy's wheels).
 - To regenerate, run `just accuracy` (needs `cargo`, `g++`, `uv`, and internet access to
   download xsf). The references are cached in `tools/accuracy/.cache/`.
 """
@@ -659,7 +661,7 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
         texts = specs.NOTES | scipy_funcs.NOTES
         out += [f"<sup>{m}</sup> {texts[note]}" for note, m in marks.items()]
     out.append(specs.NOT_COVERED.rstrip("\n"))
-    out.append(METHOD.format(**ver).rstrip("\n"))
+    out.append(METHOD.format(**ver, cxxflags=" ".join(CPP_FLAGS)).rstrip("\n"))
     return "\n\n".join(out) + "\n"
 
 

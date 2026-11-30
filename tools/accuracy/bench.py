@@ -63,7 +63,7 @@ METHOD: Final = """\
 
 - CPU `{cpu}`
 - Rust compiler `{rustc}` (release profile)
-- C++ compiler `{gxx}` (`-O2 -std=c++17`)
+- C++ compiler `{gxx}` (`{cxxflags}`, as in SciPy's wheels)
 - Each program repeats calls on the same inputs to target {seconds:g} s per run. The table
   uses the least of {repeats} interleaved runs for each program, divided by its number of calls.
 - Run `just bench` to regenerate this report. It needs `cargo`, `g++`, `uv`, and internet
@@ -141,7 +141,12 @@ def render(results: list[Result], points: int, cpu: str, rustc: str, gxx: str) -
         out += [*headings, table(sec)]
     out.append(
         METHOD.format(
-            cpu=cpu, rustc=rustc, gxx=gxx, seconds=MIN_SECONDS, repeats=REPEATS
+            cpu=cpu,
+            rustc=rustc,
+            gxx=gxx,
+            cxxflags=" ".join(accuracy.CPP_FLAGS),
+            seconds=MIN_SECONDS,
+            repeats=REPEATS,
         ).rstrip("\n")
     )
     return "\n\n".join(out) + "\n"
