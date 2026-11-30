@@ -599,13 +599,16 @@ METHOD: Final = """\
 """
 
 
+GROUP_LEVEL: Final = 2  # the heading level of a group of sections
+
+
 def sections[T](
     results: list[T], spec: Callable[[T], specs.Spec]
 ) -> Iterator[tuple[list[str], list[T]]]:
     group = None  # the heading of a group without a table, until one of its subgroups has one
     for title, level in specs.SECTIONS.items():
         heading = f"{'#' * level} {title}"
-        if level == 2:
+        if level == GROUP_LEVEL:
             group = heading
         sec = [r for r in results if spec(r).section == title]
         if not sec:

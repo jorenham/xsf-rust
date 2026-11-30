@@ -40,7 +40,6 @@ DEFAULT_POINTS: Final = 2**7
 PROBE_SECONDS: Final = MIN_SECONDS / REPEATS
 NS_PER_SECOND: Final = 10**9  # nanoseconds in one second
 SLOW_RATIO: Final = 2.0
-GROUP_LEVEL: Final = 2
 COLUMNS: Final = ("function", "domain", "inputs", "xsf-rust ns", "xsf ns", "ratio")
 REPORT: Final = accuracy.ROOT / "docs" / "performance.md"
 
@@ -242,7 +241,7 @@ def main() -> None:
             ap.error(f"unknown section: {opts.section}")
         group = None
         for title, level in specs.SECTIONS.items():
-            if level == GROUP_LEVEL:
+            if level == accuracy.GROUP_LEVEL:
                 group = title
             if opts.section in (title, group):
                 titles.add(title)
