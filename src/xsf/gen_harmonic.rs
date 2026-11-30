@@ -146,7 +146,9 @@ fn normalized_sum_powers(j: u64, k: u64, n: u64, a: f64) -> f64 {
     if n > DIRECT_LIMIT
         && (direct_terms(j, k).saturating_add(direct_terms(1, n)) < n
             // Overflow at the upper endpoint lets the denominator return immediately.
-            || (n as f64).powf(-a).is_infinite())
+            // It needs -a * log2(n) > MAX_EXP with log2(n) <= 64.
+            || (-a > f64::from(f64::MAX_EXP) / f64::from(u64::BITS)
+                && (n as f64).powf(-a).is_infinite()))
     {
         return long_sum_powers(j, k, a) / long_sum_powers(1, n, a);
     }
