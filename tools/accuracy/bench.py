@@ -40,7 +40,8 @@ DEFAULT_POINTS: Final = 2**7
 PROBE_SECONDS: Final = MIN_SECONDS / REPEATS
 NS_PER_SECOND: Final = 10**9  # nanoseconds in one second
 SLOW_RATIO: Final = 2.0
-COLUMNS: Final = ("function", "domain", "inputs", "xsf-rust ns", "xsf ns", "ratio")
+FAST_MARK: Final = "\u26a1"  # high voltage, a yellow emoji
+COLUMNS: Final = ("function", "domain", "inputs", "xsf-rust (ns)", "xsf (ns)", "ratio")
 REPORT: Final = accuracy.ROOT / "docs" / "performance.md"
 
 HEADER: Final = """\
@@ -52,7 +53,8 @@ Nanoseconds per call of xsf-rust and the C++ [xsf](https://github.com/scipy/xsf)
 
 - **inputs** counts distinct inputs from the Sobol points.
 - **ratio** is xsf-rust time divided by xsf time. A ratio below 1 means xsf-rust is faster.
-- **{bad}** marks a ratio of {slow:g}x or more before rounding.
+- **{bad}** marks a ratio of {slow:g}x or more, and **{good}** a ratio of {fast:g}x or less,
+  before rounding. The faster time is bold.
 - **{na}** indicates an unavailable timing or ratio.
 
 {compared:,} domains compared, {slower:,} at or above {slow:g}x and {faster:,} at or below {fast:g}x.
@@ -106,13 +108,21 @@ def row(*cells: str) -> str:
 def table(results: list[Result]) -> str:
     lines = [row(*COLUMNS), row("---", "---", "---:", "---:", "---:", "---:")]
     for r in results:
-        rust = accuracy.NA if r.rust_ns is None else f"{r.rust_ns:.1f}"
-        cpp = accuracy.NA if r.cpp_ns is None else f"{r.cpp_ns:.1f}"
+        rust = accuracy.NA if r.rust_ns is None else f"{r.rust_ns:,.1f}"
+        cpp = accuracy.NA if r.cpp_ns is None else f"{r.cpp_ns:,.1f}"
+        # bold the faster time, unless both are equal at the displayed precision
+        if r.rust_ns is not None and r.cpp_ns is not None and rust != cpp:
+            if r.rust_ns < r.cpp_ns:
+                rust = f"**{rust}**"
+            else:
+                cpp = f"**{cpp}**"
         ratio = accuracy.NA
         if (value := r.ratio) is not None:
             ratio = f"{value:.2f}x"
             if value >= SLOW_RATIO:
                 ratio = accuracy.BAD_MARK + ratio
+            elif value <= 1 / SLOW_RATIO:
+                ratio = FAST_MARK + ratio
         lines.append(
             row(f"`{r.spec.name}`", r.domain, f"{r.inputs:,}", rust, cpp, ratio)
         )
@@ -130,6 +140,7 @@ def render(
             commit=accuracy.XSF_COMMIT,
             points=points,
             bad=accuracy.BAD_MARK,
+            good=FAST_MARK,
             na=accuracy.NA,
             compared=len(ratios),
             slow=SLOW_RATIO,
