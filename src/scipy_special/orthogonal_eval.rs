@@ -260,7 +260,6 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg + Copy>(x: Z, n: f64, b: f64, c: f64
     // catastrophically for large non-integer degrees.
     let nu = n.max(-b); // the 2F1 is symmetric in n and -n - lam
     let w = x * -0.5 + 0.5;
-    // evaluated once, and only if needed
     let mut y = None;
     let mut series = || *y.get_or_insert_with(|| crate::hyp2f1(-n, b, c, w));
     // the estimated error of `y` if it is the analytic continuation of the complex `hyp2f1`
