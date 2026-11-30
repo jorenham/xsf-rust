@@ -22,6 +22,13 @@ fn test_expit_subnormal() {
 }
 
 #[test]
+fn test_exprel_below_zero() {
+    // exprel(x) = 1 + x / 2 + O(x^2) rounds to the float below 1 for -eps < x < -eps / 2
+    assert_eq!(xsf::exprel(-1.7e-16), 1.0 - f64::EPSILON / 2.0);
+    assert_eq!(xsf::exprel(-9e-8_f32), 1.0 - f32::EPSILON / 2.0);
+}
+
+#[test]
 fn test_exprel_near_overflow() {
     // mpmath
     let x = [709.0, 710.0, 715.0, 716.0];
