@@ -231,6 +231,16 @@ fn test_mathieu_a_nan() {
 }
 
 #[test]
+fn test_mathieu_a_tiny_q() {
+    // DLMF 28.6.1, rounded to a multiple of the smallest subnormal.
+    let q = [1e-161, 5e-162, 2.5e-162, 1e-162, -1e-200];
+    let actual = q.map(|q| xsf::mathieu_a(0, q));
+    let expected = [-5e-323, -1.5e-323, -5e-324, -0.0, -0.0];
+    xsref::np_assert_allclose!(actual, expected, rtol = 0.0);
+    assert!(actual.into_iter().all(f64::is_sign_negative));
+}
+
+#[test]
 fn test_mathieu_modcem1_small_q_derivative() {
     let expected = 1.499_999_924_999_998e-16;
     for sign in [1.0, -1.0] {
