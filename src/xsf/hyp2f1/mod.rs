@@ -2457,7 +2457,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
      * handling of situations like a < c < b <= 0, a, b, c all non-positive
      * integers, where terminating at a would lead to a term of the form 0 / 0. */
     if a_neg_int || b_neg_int {
-        return polynomial::terminating(a, b, c, z, true).value;
+        return polynomial::terminating_direct(a, b, c, z);
     }
     // Unlike in xsf, try a beta contour for a large negative nonintegral upper parameter.
     if let Some(value) = beta_endpoints::evaluate(a, b, c, z, z_abs) {

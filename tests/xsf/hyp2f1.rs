@@ -2010,6 +2010,26 @@ fn test_hyp2f1_c64_terminating_degree_recurrence() {
         let value = xsf::hyp2f1(a, b, 244.755, c64(-0.6305, 0.2058));
         np_assert_allclose!([value.re, value.im], expected, rtol = 5e-14);
     }
+    // Arb at the exact inputs, with a near-zero seed or cancellation late in the recurrence.
+    for (a, b, c, z, expected) in [
+        (
+            -100.0,
+            -100.5,
+            100.5,
+            c64(-1.0, 1e-8),
+            [-7.345_231_466_472_935e-16, 8.969_860_988_676_501e-22],
+        ),
+        (
+            -350.0,
+            -393.75,
+            89.0,
+            c64(-1.8866, 1e-6),
+            [6.186_007_911_393_417e81, -9.764_231_892_551_742e77],
+        ),
+    ] {
+        let value = xsf::hyp2f1(a, b, c, z);
+        np_assert_allclose!([value.re, value.im], expected, rtol = 4e-15, atol = 0.0);
+    }
 }
 
 #[test]
