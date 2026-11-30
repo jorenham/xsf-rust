@@ -44,6 +44,13 @@ HALF, MU, SIGMA, GAMMA, EPSILON, PSI = (
 SUP = str.maketrans(
     "-0123456789", "\u207b\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079"
 )
+COMPLEX_ARG_PAIRS: Final = {
+    ("re", "im"): "z",
+    ("xr", "xi"): "x",
+    ("yr", "yi"): "y",
+    ("zr", "zi"): "z",
+    ("pr", "pi"): "p",
+}
 GREEK = {
     "phi": "\u03c6",
     "lambda": "\u03bb",
@@ -54,8 +61,6 @@ GREEK = {
     "nu": "\u03bd",
     "alpha": "\u03b1",
     "beta": "\u03b2",
-    "re": "Re\u00a0z",
-    "im": "Im\u00a0z",
     "a1": "a\u2081",
     "a2": "a\u2082",
     "a3": "a\u2083",
@@ -65,10 +70,11 @@ GREEK = {
     "b2": "b\u2082",
     "b3": "b\u2083",
     "b4": "b\u2084",
-    "xr": "Re\u00a0x",
-    "xi": "Im\u00a0x",
-    "yr": "Re\u00a0y",
-    "yi": "Im\u00a0y",
+    **{
+        arg: f"{part}\u00a0{var}"
+        for (real, imag), var in COMPLEX_ARG_PAIRS.items()
+        for arg, part in ((real, "Re"), (imag, "Im"))
+    },
 }
 
 
