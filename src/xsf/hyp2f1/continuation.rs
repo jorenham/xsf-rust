@@ -3,8 +3,9 @@
 use num_complex::Complex64;
 
 use super::{Estimate, HYP2F1_MAXITER, hypergeometric_series_generator, pfaff_power};
+use crate::ext::{Scaled, ln_dd, mul_gamma_ratio};
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::{frexp_f64, ldexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::hyp2f1::max_term_index;
 use crate::xsf::complex::Num;
 use crate::xsf::tools::{self, series_eval_fixed_length};
@@ -236,12 +237,63 @@ pub(crate) fn hyp2f1_continued_c64(
     hyp2f1_continued(a, b, c, z.into()).map(|(f, _)| (f.value.into(), f.error))
 }
 
+// Unlike in xsf, continue the second solution at zero if it dominates in DLMF 15.10.19.
+#[cold]
+#[inline(never)]
+fn mixed_second_solution(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
+    // Retry only where the larger endpoint shape already exceeds its roundoff budget.
+    if super::beta_endpoints::endpoint_roundoff(c - a).is_some() {
+        return None;
+    }
+    let (a, b, c) = (Dd::new(a), Dd::new(b), Dd::new(c));
+    let balance = c - a - b;
+    let (p, q, r) = (1.0 - b, 1.0 - a, 2.0 - c);
+    // Near balance use the Euler form of w2 (DLMF 15.10.12), with exact shifted parameters.
+    // Restrict the retry to near balance, where w2 can dominate the omitted solution.
+    if balance.hi.abs() >= a.hi.min((c - b).hi) {
+        return None;
+    }
+    // Require exact shifts so the continuation uses the intended parameters.
+    if [p, q, r].iter().any(|s| s.lo != 0.0) {
+        return None;
+    }
+    let one_c = 1.0 - c;
+    let shared = mul_gamma_ratio([one_c + a, p], [one_c], || Scaled::new(1.0, 0, 0.0))?;
+    // The Euler integral for w5 is a beta mean of (t-z)^(-a), bounded by |Im z|^(-a).
+    let (omitted, omitted_error) = mul_gamma_ratio([], [a + p], || Some(shared))?
+        .mul_exp(-a * ln_dd(z.im.abs()))
+        .to_f64();
+    // Reject an omission bound that the final check below cannot accept before continuing.
+    let omitted = omitted * (1.0 + omitted_error);
+    if !(omitted < f64::EPSILON.sqrt() * f64::MAX) {
+        return None;
+    }
+    let g = mul_gamma_ratio([c - 1.0], [a, c - b], || Some(shared))?;
+    let left = one_c.hi * (-z).ln();
+    let right = balance.hi * (1.0 - z).ln();
+    let (scale, gamma_error) = g.mul_exp(Dd::new(left.re) + right.re).to_f64();
+    if !scale.is_normal() {
+        return None;
+    }
+    let (f, _) = hyp2f1_continued(p.hi, q.hi, r.hi, z)?;
+    let value = -scale * (C64::cis(left.im + right.im) * f.value);
+    let rounding = f64::EPSILON * (one_c.hi + balance.hi.abs() + left.norm() + right.norm());
+    // Cover underflow in the unscaled continuation before applying the prefactor.
+    let error = omitted
+        + scale.abs() * (f.error + f64::MIN_POSITIVE)
+        + (gamma_error + rounding) * value.norm();
+
+    (value.norm().is_normal() && error < f64::EPSILON.sqrt() * value.re.abs().min(value.im.abs()))
+        .then_some(Estimate { value, error })
+}
+
 /// `hyp2f1_continued` if its error estimate is below half its distance from `result`, which is
 /// then less accurate, or below the estimated error of `result` if `hyp2f1_continued` did not
 /// recover from overflow. For Re z > 1, where a small component may stem from the cut, if the
 /// continuation's error estimate exceeds that component and both the distance and the error of
 /// `result` are below sqrt(eps) times the modulus of the continuation, `result` is kept: only in
 /// that component if its error exceeds the continuation's, else entirely.
+/// For mixed-sign parameters with negative `c`, also try the second solution at zero.
 pub(super) fn hyp2f1_continuation(
     a: f64,
     b: f64,
@@ -252,6 +304,16 @@ pub(super) fn hyp2f1_continuation(
         error: result_error,
     }: Estimate,
 ) -> Option<C64> {
+    if c < 0.0 && a.min(b) < c && a.max(b) > 0.0 && !z.is_real() {
+        let tolerance = f64::EPSILON.sqrt() * result.re.abs().min(result.im.abs());
+        if result.is_finite() && 0.0 < result_error && result_error <= tolerance {
+            return None;
+        }
+        let f = mixed_second_solution(a.max(b), a.min(b), c, z)?;
+        // Replace a failed sum only when the two values disagree beyond twice the estimated error.
+        return (!result.is_finite() || (f.value - result).norm() > 2.0 * f.error)
+            .then_some(f.value);
+    }
     let (Estimate { value: f, error }, recovered) = hyp2f1_continued(a, b, c, z)?;
     // (a first-order estimate, so only if well below one; NaN `result` is less accurate)
     let (tolerance, distance) = (f64::EPSILON.sqrt() * f.norm(), (result - f).norm());

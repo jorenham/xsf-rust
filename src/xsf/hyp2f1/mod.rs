@@ -281,7 +281,12 @@ fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cance
     });
     // Unlike in xsf, continue the series analytically if it cancels.
     if head.is_continued() {
-        if let Some(value) = hyp2f1_continuation(a, b, c, z, head.value.into()) {
+        let estimate = if c < 0.0 {
+            head.into()
+        } else {
+            head.value.into()
+        };
+        if let Some(value) = hyp2f1_continuation(a, b, c, z, estimate) {
             return Cancelled { value, ..head };
         }
     }
@@ -1778,13 +1783,18 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
         } else {
             None
         };
-        let best = match negative {
-            Some(n) if n.cancellation <= pfaff.cancellation || !pfaff.value.is_finite() => n,
-            _ => pfaff,
-        };
-        let continued = best
-            .is_continued()
-            .then(|| hyp2f1_continuation(a, b, c, z, best.into()));
+        let negative =
+            negative.filter(|n| n.cancellation <= pfaff.cancellation || !pfaff.value.is_finite());
+        let best = negative.unwrap_or(pfaff);
+        let continued = best.is_continued().then(|| {
+            // For c < 0, the direct Pfaff series can stop before large terms past the pole.
+            let estimate = if c < 0.0 && negative.is_none() {
+                best.value.into()
+            } else {
+                best.into()
+            };
+            hyp2f1_continuation(a, b, c, z, estimate)
+        });
         // (else the negative one only if accurate, as both can lose all digits)
         return continued.flatten().unwrap_or(if best.is_accurate() {
             best.value
@@ -2411,7 +2421,12 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64) -> C64 {
     // transform in a negative upper parameter instead if it cancels less and is accurate, with its
     // estimated error.
     let pfaff = hyp2f1_pfaff_negative_retry(a, b, c, z, series);
-    let (series, estimate) = pfaff.map_or((series, series.value.into()), |p| (p, p.into()));
+    let (series, estimate) = match pfaff {
+        Some(p) => (p, p.into()),
+        // For c < 0, allow a skip only within the existing continuation roundoff budget.
+        None if c < 0.0 && !series.is_continued() => (series, series.into()),
+        None => (series, series.value.into()),
+    };
     // Unlike in xsf, if the 1/z series lose more than HYP2F1_EPS to cancellation, also sum the
     // Lopez-Temme series for Re z < 1 where its tail is bounded.
     if z.re < 1.0 && series.is_lossy() {
