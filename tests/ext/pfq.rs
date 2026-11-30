@@ -2082,6 +2082,9 @@ fn test_hyppfq_at_one() {
     // Arb values where it converges, as to zeta(6) (30/0011 of the formulas above).
     assert_hyppfq(&a, &[1.25, 2.25, 4.75], 1.0, 8.237_992_263_495_638);
     assert_hyppfq(&[1.0; 7], &[2.0; 6], 1.0, 1.017_343_061_984_449_2);
+    assert_hyppfq(&[1.0, 0.25, 0.25], &[1.25; 2], 1.0, 1.074_833_072_156_694_4);
+    assert_hyppfq(&a, &[1.25, 2.25, 4.501], 1.0, 1_722.752_462_321_898_4);
+    assert_hyppfq(&[1.0, 3.5, 6.5, 0.75], &[2.5, 5.5, 3.751], 1.0, 264.251_066_774_334_07);
     // sum(b) - sum(a) = 2^-99 - 254 2^-200 > 0 is within the rounding errors of the sums
     let pow2 = |n| 2.0_f64.powi(n);
     let mut a = vec![0.5, 0.5, pow2(-54), pow2(-54), pow2(-99)];
