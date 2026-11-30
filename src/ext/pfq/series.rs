@@ -440,6 +440,7 @@ pub(super) fn pfq_series_long(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> 
 /// Inverse-factorial tail with Norlund's coefficients (Karp and Prilepkina, Eq. 19).
 /// See <https://arxiv.org/pdf/1902.04936#page=9>.
 #[cold]
+#[inline(never)]
 pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     use super::hyp3f2_endpoint::N;
     // Each inverse power at the first prefix supplies about log2(N) bits before its coefficient.
@@ -453,7 +454,7 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     if !balanced || !NEAR_ONE.contains(&z) || (unit_upper && next_up_nonneg(z) == 1.0) {
         return None;
     }
-    // At unity the unit-upper 3F2 tail needs lower parameters resolved at the unit shift.
+    // Compatibility gate preserving None in test_hyp3f2_positive_integer_shift_at_one.
     (z != 1.0 || !unit_upper || b.iter().all(|&v| 1.0 + v > 1.0)).then_some(())?;
     let mut s = 0.0;
     let mut c = [0.0; ORDER + 1];
@@ -516,7 +517,7 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         let rounding = n * pfq_ratio_roundings(a, b) * Dd::EPSILON * (abs_sum + correction.abs());
         let err = rounding + weight.abs() * (omitted + noise) + (y - previous).abs();
         let estimate = Estimate::absolute((y, err + f64::EPSILON * y.abs()));
-        // Keep the non-unit 3F2 tail within tolerance under a unit-scale perturbation of the gap.
+        // Compatibility gate preserving None in test_hyp3f2_positive_at_one.
         let resolved = !sensitive_gap || f64::EPSILON * correction.abs() <= gap * PFQ_TOL * y.abs();
         if estimate.is_accurate() && resolved {
             return Some(estimate);
