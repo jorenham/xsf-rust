@@ -249,7 +249,12 @@ fn mixed_second_solution(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     let balance = c - a - b;
     let (p, q, r) = (1.0 - b, 1.0 - a, 2.0 - c);
     // Near balance use the Euler form of w2 (DLMF 15.10.12), with exact shifted parameters.
-    if balance.hi.abs() >= a.hi.min((c - b).hi) || [p, q, r].iter().any(|s| s.lo != 0.0) {
+    // Restrict the retry to near balance, where w2 can dominate the omitted solution.
+    if balance.hi.abs() >= a.hi.min((c - b).hi) {
+        return None;
+    }
+    // Require exact shifts so the continuation uses the intended parameters.
+    if [p, q, r].iter().any(|s| s.lo != 0.0) {
         return None;
     }
     let one_c = 1.0 - c;
@@ -268,6 +273,7 @@ fn mixed_second_solution(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     let (f, _) = hyp2f1_continued(p.hi, q.hi, r.hi, z)?;
     let value = -scale * (C64::cis(left.im + right.im) * f.value);
     let rounding = f64::EPSILON * (one_c.hi + balance.hi.abs() + left.norm() + right.norm());
+    // Cover underflow in the unscaled continuation before applying the prefactor.
     let error = omitted * (1.0 + omitted_error)
         + scale.abs() * (f.error + f64::MIN_POSITIVE)
         + (gamma_error + rounding) * value.norm();
@@ -282,6 +288,7 @@ fn mixed_second_solution(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
 /// continuation's error estimate exceeds that component and both the distance and the error of
 /// `result` are below sqrt(eps) times the modulus of the continuation, `result` is kept: only in
 /// that component if its error exceeds the continuation's, else entirely.
+/// For mixed-sign parameters with negative `c`, also try the second solution at zero.
 pub(super) fn hyp2f1_continuation(
     a: f64,
     b: f64,
@@ -293,10 +300,14 @@ pub(super) fn hyp2f1_continuation(
     }: Estimate,
 ) -> Option<C64> {
     if c < 0.0 && a.min(b) < c && a.max(b) > 0.0 && !z.is_real() {
+        let tolerance = f64::EPSILON.sqrt() * result.re.abs().min(result.im.abs());
+        if result.is_finite() && 0.0 < result_error && result_error <= tolerance {
+            return None;
+        }
         let f = mixed_second_solution(a.max(b), a.min(b), c, z)?;
-        // Replace a failed sum only when the two values disagree beyond the continuation tolerance.
-        let tolerance = (2.0 * f.error).max(f64::EPSILON.sqrt() * f.value.norm());
-        return (!result.is_finite() || (f.value - result).norm() > tolerance).then_some(f.value);
+        // Replace a failed sum only when the two values disagree beyond twice the estimated error.
+        return (!result.is_finite() || (f.value - result).norm() > 2.0 * f.error)
+            .then_some(f.value);
     }
     let (Estimate { value: f, error }, recovered) = hyp2f1_continued(a, b, c, z)?;
     // (a first-order estimate, so only if well below one; NaN `result` is less accurate)
