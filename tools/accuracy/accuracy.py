@@ -46,7 +46,7 @@ import tomllib
 import urllib.request
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from operator import itemgetter
 from pathlib import Path
@@ -597,6 +597,24 @@ METHOD: Final = """\
 """
 
 
+def sections[T](
+    results: list[T], spec: Callable[[T], specs.Spec]
+) -> Iterator[tuple[list[str], list[T]]]:
+    group = None  # the heading of a group without a table, until one of its subgroups has one
+    for title, level in specs.SECTIONS.items():
+        heading = f"{'#' * level} {title}"
+        if level == 2:
+            group = heading
+        sec = [r for r in results if spec(r).section == title]
+        if not sec:
+            continue
+        # the rows of a function together, in the order of their first row
+        rank = {f: i for i, f in enumerate(dict.fromkeys(spec(r).func for r in sec))}
+        sec.sort(key=lambda r: rank[spec(r).func])
+        yield ([group, heading] if level == 3 and group else [heading]), sec
+        group = None
+
+
 def render(results: list[Result], ver: dict[str, str]) -> str:
     out = [
         HEADER.format(
@@ -607,20 +625,7 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
             **ver,
         ).rstrip("\n")
     ]
-    group = None  # the heading of a group without a table, until one of its subgroups has one
-    for title, level in specs.SECTIONS.items():
-        heading = f"{'#' * level} {title}"
-        if level == 2:
-            group = heading
-        sec = [r for r in results if r.spec.section == title]
-        if not sec:
-            continue
-        # the rows of a function together, in the order of their first row
-        rank = {f: i for i, f in enumerate(dict.fromkeys(r.spec.func for r in sec))}
-        sec.sort(key=lambda r: rank[r.spec.func])
-        if level == 3 and group:
-            out.append(group)
-        group = None
+    for headings, sec in sections(results, lambda r: r.spec):
         impls = ["rust", "cpp"] + (["std"] if any(r.spec.std for r in sec) else [])
         # the notes of this section, as footnote marks in order of first use, SciPy's last
         notes = dict.fromkeys(note for r in sec for note in r.spec.note.split())
@@ -650,7 +655,7 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
         used = {r.second for r in sec}
         second = " / ".join(s for s in (IMPLS["cpp"], "SciPy", "NumPy") if s in used)
         names = [(second or IMPLS[i]) if i == "cpp" else IMPLS[i] for i in impls]
-        out += [heading, table(names, rows)]
+        out += [*headings, table(names, rows)]
         texts = specs.NOTES | scipy_funcs.NOTES
         out += [f"<sup>{m}</sup> {texts[note]}" for note, m in marks.items()]
     out.append(specs.NOT_COVERED.rstrip("\n"))
