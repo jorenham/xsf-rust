@@ -1355,8 +1355,9 @@ pub(crate) fn cyl_bessel_y_c64(v: f64, z: C64) -> C64 {
 fn bessel_small_argument_overflow(v: f64, z: C64, weight: f64) -> Option<C64> {
     let m = z.linf_norm();
     let fraction = v.fract();
-    let supported =
-        matches!(fraction, 0.0 | 0.5) || v >= 1.0 && (0.125..=0.875).contains(&fraction);
+    let supported = matches!(fraction, 0.0 | 0.5)
+        || v >= 1.0 && (0.125..=0.875).contains(&fraction)
+        || v > 1.0 && m <= f64::EPSILON / 2.0;
     if v <= 0.0 || !supported || !z.is_finite() || z.re == 0.0 || z.im == 0.0 || m > 0.125 {
         return None;
     }
@@ -1368,6 +1369,7 @@ fn bessel_small_argument_overflow(v: f64, z: C64, weight: f64) -> Option<C64> {
     // This and |sin(pi*v)| >= sin(pi/8) bound the series and connection terms
     // (DLMF 10.2.2–3, 10.25.2 and 10.27.4) by the same relative 8m
     // when v >= 1 and |z|/2 <= 1/8.
+    // For noninteger v > 1, binary64 spacing gives a tail bound of 4m^2/eps <= 2m if m <= eps/2.
     let clearance = re.abs().min(im.abs()) - 8.0 * m - 16.0 * f64::EPSILON * v;
     if clearance <= 0.0 {
         return None;
