@@ -1929,6 +1929,19 @@ fn test_besselpoly_odd_nu_large() {
 }
 
 #[test]
+fn test_besselpoly_negative_a_upstream() {
+    for (a, lambda, v, expected) in
+        [(-2.0, 0.0, 1.0, -0.349_287_452_465_961_8), (-7.0, 0.0, 0.0, 0.080_048_416_665_887_81)]
+    {
+        let actual = xsf::besselpoly(a, lambda, v);
+        assert!(
+            xsref::extended_relative_error(actual, expected) <= 1e-14,
+            "{actual:e} != {expected:e}"
+        );
+    }
+}
+
+#[test]
 fn test_besselpoly_negative_a_and_poles() {
     // mpmath: `quad(lambda t: t**l * besselj(v, 2 * a * t), [0, 0.5, 1])`
     for (a, lambda, v, expected) in [

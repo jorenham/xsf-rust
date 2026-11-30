@@ -143,7 +143,7 @@ impl BesselArg for Complex<f64> {
     }
 }
 
-// Translated from `xsf/cpu/bessel.h` (scipy/xsf@0f44f5d)
+// Translated from `xsf/cpu/bessel.h` (scipy/xsf@32b31a6)
 
 fn rotate(z: C64, v: f64) -> C64 {
     let c = cephes_cospi(v);
@@ -2164,16 +2164,13 @@ fn besselpoly_neumann(a: f64, lambda: f64, nu: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn besselpoly(a: f64, lambda: f64, v: f64) -> f64 {
-    // Unlike in xsf, J_v(-y) = (-1)^v J_v(y) for a < 0 and integer v, instead of NaN
     if a < 0.0 {
-        let s = besselpoly(-a, lambda, v);
-        return if v % 2.0 == 0.0 {
-            s
-        } else if v.fract() == 0.0 {
-            -s
-        } else {
-            f64::NAN
-        };
+        if v.fract() != 0.0 {
+            return f64::NAN;
+        }
+        // J_n(-z) = J_(-n)(z), DLMF 10.11.1, 10.4.1
+        let s = besselpoly(-a, lambda, v.abs());
+        return if v % 2.0 == 1.0 { -s } else { s };
     }
 
     let n = if is_neg_int(v) { -v } else { v }; // J_(-n) = (-1)^n J_n
