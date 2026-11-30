@@ -90,7 +90,6 @@ pub(super) fn gaussian_tail(z: C64, k: f64) -> C64 {
         return erfc_overflow(z, k)
             .or_else(|| {
                 // Unlike in xsf, recover a finite component independently of its infinite companion.
-                // The remainder bound also covers the large-argument continued fraction.
                 if result.re.is_infinite() || result.im.is_infinite() {
                     erfc_rescale_overflow(z, k, result)
                 } else {
@@ -124,6 +123,7 @@ fn erfc_rescale_overflow(z: C64, k: f64, result: C64) -> Option<C64> {
     let (x, y) = (t.re.abs(), t.im);
     let partial = result.is_nan();
     let min_real = if partial { 8.0 } else { 32.0 };
+    // In this region the general Gaussian continued fraction has degree three through nine.
     if !(x >= min_real && x < y.abs() && t.is_finite()) {
         return None;
     }

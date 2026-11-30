@@ -244,6 +244,7 @@ fn test_complex_erfc_rescales_finite_overflow_companion() {
             f64::INFINITY,
             3.3e-8,
         ),
+        (c64(-601.0, -601.597), -1.720_345_756_680_622e308, f64::INFINITY, 6e-10),
     ] {
         let actual = xsf::erfc(z);
         xsref::np_assert_allclose!([actual.re], [re], rtol = rtol);
