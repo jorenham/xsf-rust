@@ -587,8 +587,8 @@ fn incbet_deep_tail(a: f64, b: f64, x: f64, y: f64, lambda: Dd) -> Option<f64> {
         return None;
     }
     // The Chernoff bound certifies underflow with a margin for rounding.
-    let b_shifted = b + (2.0 / 3.0) * lambda.hi;
-    if l2 * (a + b_shifted) > UNDERFLOW_BOUND * a * b_shifted {
+    let (a_lower, b_shifted) = (a - (2.0 / 3.0) * lambda.hi, b + (2.0 / 3.0) * lambda.hi);
+    if l2 * (a_lower + b_shifted) > UNDERFLOW_BOUND * a_lower * b_shifted {
         return Some(0.0);
     }
     let l = if lambda.hi <= INCBET_DEVIANCE_CUTOFF * a.min(b) {
@@ -694,7 +694,7 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
             break 'done bb / (aa + bb);
         }
         if (bb * xx) <= 1.0 && xx <= 0.95 {
-            return incbet_pseries(aa, bb, xx, yy);
+            break 'done incbet_pseries(aa, bb, xx, yy);
         }
         // Unlike in xsf, `I_x(a, b) = O(b)` is `incbet_apser(b, a, 1 - x)` for tiny `b`, i.e.
         // `b <= eps min(1, a)` as in TOMS 708. Being off by a relative ~`1.3 m^2`, with
