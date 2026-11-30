@@ -245,8 +245,8 @@ METHOD: Final = """\
 {cpp_compiler}- xsf-rust and xsf repeat calls on the same inputs to target {seconds:g} s per run. The table
   uses the least time from {repeats} interleaved runs for each, divided by its number of calls.
 - SciPy `{scipy}` / NumPy `{numpy}` targets the same run duration and uses the best of {repeats}
-  separate runs. Every call, including grouped and non-ufunc calls, repeats inputs in batches
-  of up to {batch:,}. Input arrays are prepared before timing.
+  separate runs. Every call, including grouped and non-ufunc calls, repeats inputs where the
+  probe allows, in batches of up to {batch:,}. Input arrays are prepared before timing.
 - Run `just bench` to regenerate this report. It needs `cargo`, `g++`, `uv`, and internet
   access for the first download of xsf.
 """
@@ -481,7 +481,7 @@ def time_scipy(
 
     probe = elapsed(1)
     # Cap repetition using the time for one pass over all of the distinct inputs.
-    max_tiles = int(PROBE_SECONDS / probe)
+    max_tiles = int(PROBE_SECONDS / probe) if probe else SCIPY_BATCH_POINTS
     if max_tiles > 1:
         batches, tiled_size = prepare_batches(max_tiles)
         if tiled_size > size:

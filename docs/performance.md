@@ -1277,7 +1277,7 @@ SciPy/NumPy timings for 721 of 1,001 domains.
 - xsf-rust and xsf repeat calls on the same inputs to target 0.03 s per run. The table
   uses the least time from 3 interleaved runs for each, divided by its number of calls.
 - SciPy `1.18.1` / NumPy `2.5.5` targets the same run duration and uses the best of 3
-  separate runs. Every call, including grouped and non-ufunc calls, repeats inputs in batches
-  of up to 1,024. Input arrays are prepared before timing.
+  separate runs. Every call, including grouped and non-ufunc calls, repeats inputs where the
+  probe allows, in batches of up to 1,024. Input arrays are prepared before timing.
 - Run `just bench` to regenerate this report. It needs `cargo`, `g++`, `uv`, and internet
   access for the first download of xsf.
