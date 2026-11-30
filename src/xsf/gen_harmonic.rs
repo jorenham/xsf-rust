@@ -5,7 +5,9 @@
 //! In xsf, the integer arguments are templated on `T`, which is either `long long` or `double`,
 //! where the *values* are expected to be positive integers less than 2**53. Here they are `u64`.
 
-use crate::xsf::cephes::zeta;
+use crate::utils::EGAMMA;
+use crate::xsf::cephes::{ZETA_A, zeta};
+use crate::xsf::digamma;
 
 //
 // If zeta(a, n + 1) / zeta(a, 1) exceeds zeta_ratio_threshold, the two
@@ -22,6 +24,13 @@ use crate::xsf::cephes::zeta;
 // 2.6e-12 for normalized_gen_harmonic(74, 133, 439, 163.53) = 2.4e-306.)
 //
 const ZETA_RATIO_THRESHOLD: f64 = 0.9;
+// Near the pole even the largest finite range fails the zeta ratio test.
+const ZETA_MIN_EXPONENT: f64 =
+    1.0 + (1.0 - ZETA_RATIO_THRESHOLD) / (1.0 + u64::BITS as f64 * std::f64::consts::LN_2);
+
+const EM_TERMS: usize = 5;
+const EM_STEP: u64 = 8;
+const DIRECT_LIMIT: u64 = 4 * EM_STEP * EM_TERMS as u64;
 
 /// `(n + 1) as f64` without overflowing at `u64::MAX` (which rounds to 2**64 either way)
 #[inline]
@@ -34,14 +43,75 @@ fn succ_f64(n: u64) -> f64 {
 // Compute sum_{i=m}^{n} i**-a.
 //
 // This function assumes 1 <= m <= n and `a` is finite.
+// An empty prefix also sums to zero.
 //
-fn sum_powers(m: u64, n: u64, a: f64) -> f64 {
+fn direct_sum_powers(m: u64, n: u64, a: f64) -> f64 {
     let add_term = |sum: f64, i: u64| sum + (i as f64).powf(-a);
     if a >= 0.0 {
         (m..=n).rev().fold(0.0, add_term)
     } else {
         (m..=n).fold(0.0, add_term)
     }
+}
+
+// Unlike in xsf, long sums use the finite Euler-Maclaurin formula.
+fn sum_powers(m: u64, n: u64, a: f64) -> f64 {
+    // Amortize the endpoint work over a range longer than the shifted prefix.
+    if n - m < DIRECT_LIMIT {
+        direct_sum_powers(m, n, a)
+    } else {
+        long_sum_powers(m, n, a)
+    }
+}
+
+fn long_sum_powers(m: u64, n: u64, a: f64) -> f64 {
+    if a == 1.0 && m == 1 {
+        return digamma(succ_f64(n)) + EGAMMA;
+    }
+    // Beyond the half-subnormal exponent at 2, all terms after 1 round away.
+    if a > f64::from(f64::MANTISSA_DIGITS) - f64::from(f64::MIN_EXP) + 1.0 {
+        return f64::from(u8::from(m == 1));
+    }
+    let upper = (n as f64).powf(-a);
+    if upper.is_infinite() {
+        return upper;
+    }
+    // Keep the fifth-order Euler-Maclaurin remainder below roundoff.
+    let start = m.max((EM_STEP as f64 * (a.abs() + EM_TERMS as f64 - 0.5)).ceil() as u64);
+    // Short tails cost less to sum than to evaluate the endpoint corrections.
+    if n.saturating_sub(start) < EM_STEP * EM_TERMS as u64 / 2 {
+        return direct_sum_powers(m, n, a);
+    }
+    let (x, y) = (start as f64, n as f64);
+    let lower = x.powf(-a);
+    let log_ratio = ((n - start) as f64 / x).ln_1p();
+    let (base, scale) = if a <= 1.0 { (y, upper) } else { (x, lower) };
+    let decay = -(1.0 - a).abs();
+    let factor = base
+        * if a == 1.0 {
+            log_ratio
+        } else {
+            (decay * log_ratio).exp_m1() / decay
+        };
+    let integral = if scale < f64::MIN_POSITIVE {
+        let half = base.powf(-0.5 * a);
+        half * (half * factor)
+    } else {
+        scale * factor
+    };
+    let correction = |x: f64| {
+        let inv = x.recip();
+        let mut term = a * inv;
+        let mut sum = 0.0;
+        for (i, c) in ZETA_A[..EM_TERMS].iter().enumerate() {
+            sum += term / c;
+            let j = (2 * i + 1) as f64;
+            term *= ((a + j) * inv) * ((a + j + 1.0) * inv);
+        }
+        sum
+    };
+    let endpoints = lower * (0.5 + correction(x)) + upper * (0.5 - correction(y));
+    (integral + endpoints) + direct_sum_powers(m, start - 1, a)
 }
 
 //
@@ -54,6 +124,10 @@ fn sum_powers(m: u64, n: u64, a: f64) -> f64 {
 // Requires 1 <= j <= k <= n and finite a.
 //
 fn normalized_sum_powers(j: u64, k: u64, n: u64, a: f64) -> f64 {
+    // Unlike in xsf, evaluate long ranges separately to avoid cancellation near the upper end.
+    if n > DIRECT_LIMIT {
+        return long_sum_powers(j, k, a) / long_sum_powers(1, n, a);
+    }
     let mut numer = 0.0;
     let mut denom = 0.0;
     if a >= 0.0 {
@@ -77,9 +151,6 @@ fn normalized_sum_powers(j: u64, k: u64, n: u64, a: f64) -> f64 {
 }
 
 /// Generalized harmonic number $H_{n,a} = \sum_{i=1}^n i^{-a}$
-///
-/// If $a > 1$ and not too close to $1$, the sum is computed using the Hurwitz zeta function as
-/// $\zeta(a, 1) - \zeta(a, n + 1)$. Otherwise it is computed as a simple sum of the powers.
 ///
 /// Returns NaN if $n = 0$.
 ///
@@ -115,7 +186,8 @@ pub fn gen_harmonic(n: u64, a: f64) -> f64 {
     if a == 0.0 {
         return n as f64;
     }
-    if a <= 1.0 {
+    // Unlike in xsf, skip the zeta subtraction when the pole dominates both terms.
+    if a < ZETA_MIN_EXPONENT {
         sum_powers(1, n, a)
     } else {
         // If here, we know a is finite and a > 1, and n > 1.
@@ -187,7 +259,8 @@ pub fn normalized_gen_harmonic(j: u64, k: u64, n: u64, a: f64) -> f64 {
     if a == 0.0 {
         return (k - j + 1) as f64 / n as f64;
     }
-    if a <= 1.0 {
+    // Unlike in xsf, skip both zeta subtractions when the full range fails the ratio test.
+    if a < ZETA_MIN_EXPONENT {
         normalized_sum_powers(j, k, n, a)
     } else {
         // If here, we know a is finite and a > 1, n > 1, and 1 <= j <= k <= n.

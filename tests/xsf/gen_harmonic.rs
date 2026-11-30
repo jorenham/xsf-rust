@@ -55,3 +55,32 @@ fn test_normalized_gen_harmonic() {
     assert!(normalized_gen_harmonic(1, 2, 3, f64::NEG_INFINITY).is_nan());
     assert_eq!(normalized_gen_harmonic(2, 3, 4, 0.0), 0.5);
 }
+
+#[test]
+fn test_gen_harmonic_long_ranges() {
+    // Arb: digamma difference at a = 1; Hurwitz zeta difference otherwise.
+    let n = 1_000_000_000_000_000;
+    let cases = [
+        (n, 1.0, 35.115_992_059_812_22),
+        (160, 1.0, 5.655_511_224_939_742),
+        (161, 1.0, 5.661_722_405_063_966),
+        (n, 1.0 + f64::EPSILON, 35.115_992_059_812_086),
+    ];
+    xsref::np_assert_allclose!(
+        cases.map(|(n, a, _)| gen_harmonic(n, a)),
+        cases.map(|(.., h)| h),
+        rtol = 1e-15
+    );
+
+    let cases = [
+        (1, n / 2, n, 1.0, 0.980_261_210_351_701_8),
+        (1, 80, 160, 1.0, 0.877_989_465_753_102_2),
+        (1, 80, 161, 1.0, 0.877_026_269_338_865_1),
+        (n - 160, n, n, 1.0 + f64::EPSILON, 4.584_805_684_139_148e-15),
+    ];
+    xsref::np_assert_allclose!(
+        cases.map(|(j, k, n, a, _)| normalized_gen_harmonic(j, k, n, a)),
+        cases.map(|(.., r)| r),
+        rtol = 1e-15
+    );
+}

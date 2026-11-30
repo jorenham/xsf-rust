@@ -1598,11 +1598,15 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
 </thead>
 <tbody>
-<tr><td><code>gen_harmonic</code></td><td>n ∈ {1, …, 1000}<br>a ∈ [−5, 5]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.2e-15</samp></td><td align="right" nowrap><samp>2.2e-16</samp></td><td align="right" nowrap><samp>2.2e-15</samp></td><td align="right" nowrap><samp>2.2e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>gen_harmonic</code></td><td>n ∈ {1, …, 10¹⁵} (log)<br>a ∈ 1 + [0.01, 20] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>4.6e-15</samp></td><td align="right" nowrap><samp>2.0e-16</samp></td><td align="right" nowrap><samp>4.6e-15</samp></td><td align="right" nowrap><samp>2.0e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>normalized_gen_harmonic</code></td><td>n ∈ {1, …, 1000}<br>1 ≤ j ≤ k ≤ n<br>a ∈ [−5, 5]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>3.4e-15</samp></td><td align="right" nowrap><samp>2.7e-16</samp></td><td align="right" nowrap><samp>3.4e-15</samp></td><td align="right" nowrap><samp>2.7e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>gen_harmonic</code></td><td>n ∈ {1, …, 1000}<br>a ∈ [−5, 5]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>1.9e-15</samp></b></td><td align="right" nowrap><b><samp>1.5e-16</samp></b></td><td align="right" nowrap><samp>2.2e-15</samp></td><td align="right" nowrap><samp>2.2e-16</samp></td><td align="right" nowrap>58.2%</td></tr>
+<tr><td><code>gen_harmonic</code></td><td>n ∈ {1, …, 10¹⁵} (log)<br>a ∈ 1 + [0.01, 20] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>4.6e-15</samp></td><td align="right" nowrap><samp>2.0e-16</samp></td><td align="right" nowrap><samp>4.6e-15</samp></td><td align="right" nowrap><samp>2.0e-16</samp></td><td align="right" nowrap>99.5%</td></tr>
+<tr><td><code>gen_harmonic</code><sup>*</sup></td><td>n ∈ {1, …, 10¹⁵} (log)<br>a ∈ [−5, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>5.0e-16</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>normalized_gen_harmonic</code></td><td>n ∈ {1, …, 1000}<br>1 ≤ j ≤ k ≤ n<br>a ∈ [−5, 5]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>3.4e-15</samp></td><td align="right" nowrap><b><samp>2.0e-16</samp></b></td><td align="right" nowrap><samp>3.4e-15</samp></td><td align="right" nowrap><samp>2.7e-16</samp></td><td align="right" nowrap>57.1%</td></tr>
+<tr><td><code>normalized_gen_harmonic</code><sup>*</sup></td><td>n ∈ {1, …, 10¹⁵} (log)<br>1 ≤ j ≤ k ≤ n<br>a ∈ [−5, 5]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>2.4e-15</samp></td><td align="right" nowrap><samp>1.8e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 </tbody>
 </table>
+
+<sup>*</sup> Arb reference. The C++ loop can take linear time in the sampled range.
 
 ## Lambert W and related functions
 
