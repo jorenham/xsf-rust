@@ -4684,6 +4684,24 @@ HYP2F1_FLOORS: Final = (
 )
 
 
+def _hyp2f1_pfaff(args: tuple[float, ...]) -> bool:
+    """Whether the complex table input reaches the z / (z - 1) transformation."""
+    a, b, c, x, y = args
+    if not (x < 0 and math.hypot(x, y) < 1.1 and all(map(math.isfinite, (a, b, c)))):
+        return False
+    if any(map(_nonpos_int, (a, b, c, c - a, c - b))):
+        return False
+    return not (math.hypot(x + 1, y) < 1e-15 and abs(1 + a - b - c) < 1e-15)
+
+
+HYP2F1_PFAFF_FLOOR: Final = Floor(
+    _hyp2f1_pfaff,
+    5e-16,
+    "the Pfaff prefactor rounds differently on the platform's libm"
+    " (1.78e-15 at (-15.98, 4.00, -1.96, -0.737, 0.526) on macOS and Windows)",
+)
+
+
 def _hyp2f1_complex_poly(
     args: tuple[float, ...], degree: int
 ) -> tuple[Fraction, Fraction]:
@@ -6302,6 +6320,7 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
                         ),
                     ),
                 ),
+                floors=(HYP2F1_PFAFF_FLOOR,),
                 reals=3,
             ),
         )
