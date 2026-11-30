@@ -359,7 +359,7 @@ fn sph_bessel_recur(n: i64, x: f64, mut s0: f64, mut s1: f64) -> (f64, f64) {
     (s0, s1)
 }
 
-/// `(j_{n-1}(x), j_n(x))` by upward recurrence, or `(j_0(x), j_0(x))` for `n = 0`.
+/// `(j_{n-1}(x), j_n(x))` by upward recurrence (stable for `x > n`), or `(j_0(x), j_0(x))` for `n = 0`.
 #[inline]
 fn sph_bessel_j_recur(n: i64, x: f64) -> (f64, f64) {
     let s0 = x.sin() / x;
