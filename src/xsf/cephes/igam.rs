@@ -1,5 +1,5 @@
-//! Translated into pure Rust from `xsf/cephes/igam.h` and `xsf/cephes/igam_asymp_coeff.h`
-//! (scipy/xsf@b6c79b5).
+//! Translated into pure Rust from `xsf/cephes/igam.h` (scipy/xsf@433d368) and
+//! `xsf/cephes/igam_asymp_coeff.h` (scipy/xsf@b6c79b5).
 //!
 //! Cephes Math Library Release 2.0:  April, 1987
 //! Copyright 1985, 1987 by Stephen L. Moshier
@@ -185,7 +185,7 @@ fn igam_rescale(qk: f64, qkm1: f64) -> (f64, f64) {
 fn igamc_cf(a: f64, x: f64) -> f64 {
     // `1 / (b_0 + a_1 / (b_1 + a_2 / (b_2 + ...)))`
     //
-    // Unlike in xsf, with `x - a` first, which is exact for `x <= 2 a`.
+    // Form `x - a` first, which is exact for `x <= 2 a` here.
     let gap = x - a;
     let b_k = |k: f64| gap + (2.0 * k + 1.0);
     let a_k = |k: f64| k * (a - k);

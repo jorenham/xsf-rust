@@ -1,7 +1,7 @@
 # Accuracy
 
 Relative error versus mpmath of xsf-rust 0.8.0-dev, the C++ [xsf](https://github.com/scipy/xsf)
-it is translated from (commit [`61b7cc3`](https://github.com/scipy/xsf/tree/61b7cc30a963ac6d0dcbbee012f21659c79769af)), and
+it is translated from (commit [`433d368`](https://github.com/scipy/xsf/tree/433d36826824b6f39c96706382f30ccab8356a50)), and
 the Rust standard library where it has the function. Where xsf lacks a function, SciPy 1.18.1
 or NumPy 2.5.4 takes its place.
 
@@ -536,7 +536,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>gdtr</code></td><td>a ∈ [10⁻⁵, 10⁵] (log)<br>b ∈ [10, 10⁸] (log)<br>ax ∈ b ± 6√b</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>2.6e-12</samp></b></td><td align="right" nowrap><b><samp>2.2e-15</samp></b></td><td align="right" nowrap>❗<samp>3.5e-01</samp></td><td align="right" nowrap><samp>6.3e-15</samp></td><td align="right" nowrap>71.3%</td></tr>
 <tr><td><code>gdtrc</code></td><td>a, b, x ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>5,000</td><td align="right" nowrap><b><samp>1.8e-13</samp></b></td><td align="right" nowrap><b><samp>2.2e-16</samp></b></td><td align="right" nowrap><samp>1.1e-12</samp></td><td align="right" nowrap><samp>2.8e-16</samp></td><td align="right" nowrap>61.4%</td></tr>
 <tr><td><code>gdtrc</code></td><td>a ∈ [10⁻⁵, 10⁵] (log)<br>b ∈ [10, 10⁸] (log)<br>ax ∈ b ± 6√b</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>3.7e-12</samp></b></td><td align="right" nowrap><b><samp>2.0e-15</samp></b></td><td align="right" nowrap><samp>4.8e-07</samp></td><td align="right" nowrap><samp>4.0e-15</samp></td><td align="right" nowrap>65.6%</td></tr>
-<tr><td><code>gdtria</code><sup>*</sup></td><td>p ∈ [0, 1]<br>b, x ∈ [0.01, 100] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>3.3e-14</samp></b></td><td align="right" nowrap><b><samp>3.5e-16</samp></b></td><td align="right" nowrap><samp>1.2e-13</samp></td><td align="right" nowrap><samp>5.3e-16</samp></td><td align="right" nowrap>41.1%</td></tr>
+<tr><td><code>gdtria</code><sup>*</sup></td><td>p ∈ [0, 1]<br>b, x ∈ [0.01, 100] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>3.3e-14</samp></b></td><td align="right" nowrap><b><samp>3.5e-16</samp></b></td><td align="right" nowrap><samp>1.2e-13</samp></td><td align="right" nowrap><samp>5.3e-16</samp></td><td align="right" nowrap>41.2%</td></tr>
 <tr><td><code>gdtrib</code><sup>*</sup></td><td>a ∈ [0.01, 100] (log)<br>p ∈ [0, 1]<br>x ∈ [0.01, 100] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.4e-15</samp></b></td><td align="right" nowrap><b><samp>1.6e-16</samp></b></td><td align="right" nowrap><samp>7.1e-15</samp></td><td align="right" nowrap><samp>1.8e-16</samp></td><td align="right" nowrap>45.9%</td></tr>
 <tr><td><code>gdtrix</code><sup>*</sup></td><td>a, b ∈ [0.01, 100] (log)<br>p ∈ [0, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>2.8e-14</samp></b></td><td align="right" nowrap><b><samp>3.7e-16</samp></b></td><td align="right" nowrap><samp>9.3e-14</samp></td><td align="right" nowrap><samp>5.5e-16</samp></td><td align="right" nowrap>41.3%</td></tr>
 </tbody>
