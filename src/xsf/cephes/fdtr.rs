@@ -287,7 +287,12 @@ fn igam_half(d: f64, t: f64) -> (f64, f64) {
 fn fdtr_tiny_y(a: f64, b: f64, x: f64) -> Option<(f64, f64)> {
     // y = b / (a x), in the division order that does not underflow spuriously (e.g. `b / a`
     // does for fdtr(4, 1e-323, 5e-324), where `1 - w = 1/3`)
-    let y = (b / a / x).max(b / x / a);
+    let y = b / a / x;
+    // Unlike in xsf, try the second division order only if the first leaves subnormal `y` possible.
+    if y >= f64::MIN_POSITIVE {
+        return None;
+    }
+    let y = y.max(b / x / a);
     if !(0.0..f64::MIN_POSITIVE).contains(&y) {
         return None;
     }
