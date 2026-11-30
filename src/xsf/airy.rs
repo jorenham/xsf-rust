@@ -1,8 +1,10 @@
+mod integrals;
+
 use core::f64::consts::{PI, SQRT_2};
 
 use num_complex::Complex64;
 
-use crate::utils::mul_exp;
+use crate::utils::{mul_exp, pow2};
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
@@ -385,32 +387,12 @@ pub fn airy_scaled<T: AiryArg>(z: T) -> [T; 4] {
     z.airye()
 }
 
-/// `int_z^inf Ai(t) dt` for `|ph z| <= pi/3`, given `zeta = 2/3 z^(3/2)`
-///
-/// By DLMF 9.6.2 and 10.32.9, this is
-/// `1/(pi sqrt(3)) int_0^inf e^(-zeta cosh u) cosh(u/3) / cosh(u) du`. On the path
-/// `cosh u = 1 + v^2 / zeta`, i.e. `u = 2 asinh(v / sqrt(2 zeta))`, the exponent is `-zeta - v^2`,
-/// so that the trapezoidal rule in `v` converges exponentially:
-///
-/// - the step `H` keeps the error from the poles at `v = +-i sqrt(zeta)`, i.e.
-///   `exp(-pi sqrt(2 |zeta|) / H)` for `ph zeta = pi/2`, below `2^-53` for `|zeta| > 1.88`
-///   (`x > 2`)
-/// - the last node `v = 41 H` has `e^(-v^2) < 2^-54`
-fn ai_tail(zeta: C64) -> C64 {
-    const H: f64 = 0.15;
-    let r = 1.0 / (2.0 * zeta).sqrt();
-    let sum = (1..=41)
-        .map(|k| {
-            let v = H * f64::from(k);
-            let s = v * r; // sinh(u/2)
-            let c = (1.0 + s * s).sqrt(); // cosh(u/2)
-            let u3 = (s + c).ln() * (2.0 / 3.0); // u/3
-            (-v * v).exp() * u3.cosh() / ((1.0 + 2.0 * s * s) * c)
-        })
-        .fold(C64::ZERO, |sum, t| sum + t);
-    // (+ 0.5 for the node v = 0, whose integrand is 1, with the trapezoidal weight 1/2)
-    (sum + 0.5) * (-zeta).exp() * (2.0 * H / PI) / (6.0 * zeta).sqrt()
-}
+/// Base-2 exponent below which `x^3 <= 2^-54` in `itairy_impl`.
+#[expect(
+    clippy::cast_possible_wrap,
+    reason = "the binary64 mantissa width fits i32"
+)]
+const ITAIRY_TINY_EXP: i32 = -(f64::MANTISSA_DIGITS.div_ceil(3) as i32);
 
 // Translated from `xsf/cpu/airy.h` (scipy/xsf@313be90)
 fn itairy_impl(x: f64) -> [f64; 4] {
@@ -458,13 +440,19 @@ fn itairy_impl(x: f64) -> [f64; 4] {
     if x == 0.0 {
         return [apt, bpt, ant, bnt];
     }
+    // Unlike in xsf, keep just the leading terms when x^3 <= 2^-54.
+    if x <= pow2(ITAIRY_TINY_EXP) {
+        let f = c1 * x;
+        let g = c2 * (0.5 * x * x);
+        let sum = f + g;
+        return [f - g, sr3 * sum, sum, -(sr3 * (g - f))];
+    }
     // the power series of int_0^x of f and g (DLMF 9.4.1-9.4.3), whose term ratios are
     // (3k + o0) / (3k + o1) x^3 / (3k (3k + o2)) with the offsets `o`
     let series = |x: f64| {
         let sum = |mut r: f64, o: [f64; 3]| {
             let mut sum = r;
-            // Unlike in xsf (scipy/xsf#448), allow 80 terms instead of 40, which cover x <= 20
-            for k in 1..81 {
+            for k in 1..41 {
                 let k = 3.0 * f64::from(k);
                 r = r * (k + o[0]) / (k + o[1]) * x / k * x / (k + o[2]) * x;
                 sum += r;
@@ -485,16 +473,8 @@ fn itairy_impl(x: f64) -> [f64; 4] {
         ant = -ant;
         bnt = -bnt;
     } else if x <= 20.0 {
-        // Unlike in xsf (scipy/xsf#448), use the series of BPT (with positive terms) and the tail
-        // integral of Ai for 2 < x <= 20:
-        // - APT = 1/3 - int_x^inf Ai(t) dt
-        // - ANT + i BNT = 2/3 - 2 int_w^inf Ai(t) dt with w = x e^(i pi/3), by DLMF 9.2.10 and
-        //   9.2.12
-        bpt = series(x).1;
-        apt = q0 - ai_tail(c64(xe, 0.0)).re;
-        let t = ai_tail(c64(0.0, xe));
-        ant = q1 - 2.0 * t.re;
-        bnt = -2.0 * t.im;
+        // Unlike in xsf (scipy/xsf#448), use local Airy Taylor series for all four integrals here.
+        return integrals::airy_integrals_mid(x);
     } else {
         let xp6 = 1.0 / (6.0 * PI * xe).sqrt();
         if xp6 == 0.0 {
@@ -502,17 +482,17 @@ fn itairy_impl(x: f64) -> [f64; 4] {
             return [q0, f64::INFINITY, q1, 0.0];
         }
         let mut su1 = 1.0;
+        let mut su2 = 1.0;
         let mut r = 1.0;
         let xr1 = 1.0 / xe;
-        for k in 1..17 {
-            r = -r * xr1;
-            su1 += A[k - 1] * r;
-        }
-        let mut su2 = 1.0;
-        r = 1.0;
-        for k in 1..17 {
+        // Unlike in xsf, share the powers of 1/xe between the two nonoscillating expansions.
+        for pair in A.chunks_exact(2) {
             r *= xr1;
-            su2 += A[k - 1] * r;
+            let odd = pair[0] * r;
+            r *= xr1;
+            let even = pair[1] * r;
+            su1 = (su1 - odd) + even;
+            su2 = (su2 + odd) + even;
         }
         apt = q0 - (-xe).exp() * xp6 * su1;
         bpt = 2.0 * xe.exp() * xp6 * su2;
