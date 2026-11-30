@@ -475,6 +475,10 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
             return (p + q) / (n + c);
         }
         let d = jacobi_binom(n, a);
+        // Unlike in xsf, use the real endpoint binomial directly and recover its pole offsets.
+        if endpoint && z.re == 1.0 && self.as_f64().is_some() {
+            return Self::from(jacobi_fractional_endpoint(n, a, d).unwrap_or(d));
+        }
         // the Legendre case of `hyp2f1_sh` is the recurrence that failed above, and the real
         // one needs an exact `lam = 2a + 1`
         let exact_lam = self.as_f64().is_none() || two_sum(a + b, 1.0).1 == 0.0;
@@ -497,6 +501,28 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
         p.filter(sealed::OrthoPolyArg::is_finite)
             .unwrap_or_else(|| self.hyp2f1_sh(n, n + 1.0, 1.0, 1.0, true))
     }
+}
+
+#[cold]
+fn jacobi_fractional_endpoint(n: f64, a: f64, p: f64) -> Option<f64> {
+    if !n.is_finite() || n.fract() == 0.0 {
+        return None;
+    }
+    let top = Dd::new(n) + a;
+    let loses_digits = |x: f64| x <= -0.5 && SQRT_EPSILON * (x - x.round()).abs() < top.lo.abs();
+    let uses_beta = n.abs() < 1.0 && a < -0.5;
+    // Only retry finite values if rounding the binomial top loses half the precision.
+    if p.is_finite() && p != 0.0 && (uses_beta || !(loses_digits(top.hi) || loses_digits(a))) {
+        return None;
+    }
+    let top = top + 1.0;
+    let den = [Dd::new(n) + 1.0, Dd::new(a) + 1.0];
+    let p = abs_gamma_ratio_dd([top], den)?;
+    let sign = |g: Dd| {
+        let k = if g.hi < 0.0 { g.floor() } else { Dd::ZERO };
+        neg_one_pow(k.hi) * neg_one_pow(k.lo)
+    };
+    Some(p.copysign(sign(top) * sign(den[0]) * sign(den[1])))
 }
 
 /// `binom(k + b, k)` at a Jacobi endpoint, including the polynomial at a negative integer top.

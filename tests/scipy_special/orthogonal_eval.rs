@@ -1413,6 +1413,20 @@ fn test_eval_jacobi_endpoints() {
 }
 
 #[test]
+fn test_eval_jacobi_fractional_endpoint() {
+    // Arb gamma ratios at the exact binary64 parameters.
+    for (n, a, expected) in [
+        (-4.546_139_636_652_192_5, -2.999_999_999_999_999_6, -5.381_227_846_161_774e-18),
+        (20.685_780_841_825_675, -5.999_999_999_999_999, -3.025_998_650_142_776e-21),
+        (-14.747_084_469_599_649, -2.252_915_530_400_350_5, 279_925_606_450.481_57),
+        (-43.751_851_068_166_03, 2.751_851_068_166_033_5, -3.302_750_473_970_664e18),
+        (5.25, -1.999_999_999_999_999_3, -2.985_473_679_664_288e-17),
+    ] {
+        np_assert_allclose!([eval_jacobi(n, a, -0.375, 1.0)], [expected], rtol = 1e-15);
+    }
+}
+
+#[test]
 fn test_eval_jacobi_minus_one() {
     // P_n(-1) = (-1)^n (beta + 1)_n / n! (Arb)
     let actual = [
