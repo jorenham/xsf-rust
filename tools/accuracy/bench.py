@@ -20,7 +20,8 @@ import subprocess
 import time
 import warnings
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import partial
@@ -210,6 +211,7 @@ NS_PER_SECOND: Final = 10**9  # nanoseconds in one second
 SLOW_RATIO: Final = 2.0
 FAST_MARK: Final = "\u26a1"  # high voltage, a yellow emoji
 SCIPY_MARK: Final = "\u2021"
+NO_TURBO: Final = Path("/sys/devices/system/cpu/intel_pstate/no_turbo")
 REPORT: Final = accuracy.ROOT / "docs" / "performance.md"
 
 HEADER: Final = """\
@@ -334,6 +336,24 @@ def pin_cpu() -> str:
     cpu = max(preferred or allowed)
     os.sched_setaffinity(0, {cpu})
     return f"CPU {cpu} ({'performance core' if preferred else kind})"
+
+
+@contextmanager
+def turbo_off() -> Generator[str]:
+    try:
+        original = NO_TURBO.read_text()
+    except OSError:
+        yield "left unchanged (unknown)"
+        return
+    if not os.access(NO_TURBO, os.W_OK):
+        state = {"0": "on", "1": "off"}.get(original.strip(), "unknown")
+        yield f"left unchanged ({state})"
+        return
+    try:
+        NO_TURBO.write_text("1\n")
+        yield "off for this run"
+    finally:
+        NO_TURBO.write_text(original)
 
 
 def significant(ns: float) -> str:
@@ -714,11 +734,14 @@ def main() -> None:
 
     affinity = pin_cpu()
     points = 1 << (opts.points - 1).bit_length()
-    results = list(measure(chosen, rust, cpp, points, opts.seed))
+    with turbo_off() as turbo:
+        results = list(measure(chosen, rust, cpp, points, opts.seed))
     rustc = os.environ.get("RUSTC", os.environ.get("CARGO_BUILD_RUSTC", "rustc"))
     rustc_version = subprocess.check_output([rustc, "--version"], text=True).strip()
     gxx = compiler.version.splitlines()[0] if compiler is not None else None
-    md = render(results, points, cpu_model(), affinity, rustc_version, gxx)
+    md = render(
+        results, points, cpu_model(), f"{affinity}. Turbo {turbo}", rustc_version, gxx
+    )
     if only or opts.section is not None:
         print(md, end="")
     else:
