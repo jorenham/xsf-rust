@@ -90,7 +90,10 @@ pub use evalpoly::cevalpoly;
 pub use exp::{exp2, exp10, expm1};
 pub use expint::{exp1, expi, scaled_exp1};
 pub use fp_error_metrics::{extended_absolute_error, extended_relative_error};
-pub use fresnel::{fresnel, fresnel_zeros, modified_fresnel_minus, modified_fresnel_plus};
+pub use fresnel::{
+    fresnel, fresnel_c_zeros, fresnel_s_zeros, fresnel_zeros, modified_fresnel_minus,
+    modified_fresnel_plus,
+};
 pub use gamma::{gamma, gammainc, gammaincc, gammainccinv, gammaincinv, gammaln, gammasgn};
 pub use gen_harmonic::{gen_harmonic, normalized_gen_harmonic};
 pub use hyp2f1::hyp2f1;

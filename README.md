@@ -141,8 +141,8 @@ lists the functions that SciPy computes with another library than xsf.
 | [`fdtridfd`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fdtridfd.html)                         | `fdtridfd`                                          |
 | [`fresnel`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnel.html)                           | `fresnel`                                           |
 | [`fresnel_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnel_zeros.html)               | `fresnel_zeros`                                     |
-| [`fresnelc_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnelc_zeros.html)             | `fresnel_zeros`                                     |
-| [`fresnels_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnels_zeros.html)             | `fresnel_zeros`                                     |
+| [`fresnelc_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnelc_zeros.html)             | `fresnel_c_zeros`                                   |
+| [`fresnels_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnels_zeros.html)             | `fresnel_s_zeros`                                   |
 | [`gamma`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gamma.html)                               | `gamma`                                             |
 | [`gammainc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gammainc.html)                         | `gammainc`                                          |
 | [`gammaincc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gammaincc.html)                       | `gammaincc`                                         |
