@@ -467,14 +467,14 @@ fn itairy_impl(x: f64) -> [f64; 4] {
     };
 
     let xe = x * x.sqrt() / 1.5;
-    if x <= 2.0 {
+    if x <= integrals::FIRST_ANCHOR {
         (apt, bpt) = series(x);
         (ant, bnt) = series(-x);
         ant = -ant;
         bnt = -bnt;
-    } else if x <= 20.0 {
+    } else if x <= integrals::LAST_ENDPOINT {
         // Unlike in xsf (scipy/xsf#448), use local Airy Taylor series for all four integrals here.
-        return integrals::airy_integrals_mid(x);
+        return integrals::airy_integrals_taylor(x);
     } else {
         let xp6 = 1.0 / (6.0 * PI * xe).sqrt();
         if xp6 == 0.0 {
