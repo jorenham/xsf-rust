@@ -619,7 +619,7 @@ def main() -> None:
 
     points = 1 << (opts.points - 1).bit_length()
     results = list(measure(chosen, rust, cpp, points, opts.seed))
-    rustc = os.environ.get("RUSTC", "rustc")
+    rustc = os.environ.get("RUSTC", os.environ.get("CARGO_BUILD_RUSTC", "rustc"))
     rustc_version = subprocess.check_output([rustc, "--version"], text=True).strip()
     gxx = compiler.version.splitlines()[0] if compiler is not None else None
     md = render(results, points, cpu_model(), rustc_version, gxx)
