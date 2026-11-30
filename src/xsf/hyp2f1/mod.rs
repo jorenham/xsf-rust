@@ -571,15 +571,12 @@ fn series_eval_maclaurin_retry(a: f64, b: f64, c: f64, z: C64, limit: f64) -> Ca
     let mut g = hypergeometric_series_generator(a, b, c, z);
     let cap = HYP2F1_MAXITER as f64;
     let radius = z.norm_sqr().sqrt();
-    // The rejection bound uses the range of glibc's binary64 hypot on this target.
-    // For finite vectors in range, 0 <= hypot(v) <= 2 * |v|, even for tiny sums.
-    // For |v| >= floor, hypot(v) >= |v| / 2.
+    // Assume repeatable hypot results with 0 <= hypot(v) <= 2 * |v| for the vectors bounded here.
+    // The growth test also needs hypot(v) >= |v| / 2 when |v| >= floor.
     // The radius check keeps the exact norm strictly between one half and two.
     // The [0.75, 1.25] window leaves rounding slack and ensures upper >= 0.75.
-    let can_bound = cfg!(all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"))
-        && [a, b, c].iter().all(|x| x.abs() <= cap)
-        && c > 0.0
-        && (0.75..=1.25).contains(&radius);
+    let can_bound =
+        [a, b, c].iter().all(|x| x.abs() <= cap) && c > 0.0 && (0.75..=1.25).contains(&radius);
     if !can_bound {
         return series_eval_cancellation(g);
     }
