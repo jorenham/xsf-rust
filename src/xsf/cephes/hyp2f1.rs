@@ -1368,24 +1368,38 @@ fn hyp2f1_euler(
     poly.and_then(rescale).unwrap_or(euler)
 }
 
-/// The two-term 1/x transformation (DLMF 15.8.2).
-fn hyp2f1_reciprocal<const ROUNDED_PFAFF: bool>(
+/// Apply the gamma coefficients to the inner values multiplied by their powers of `-x`.
+#[inline]
+fn weight_reciprocal_terms(
     a: f64,
     b: f64,
     c: f64,
-    x: f64,
-    call: Call,
-    saved: Option<(f64, f64)>,
-) -> f64 {
+    e: f64,
+    p: f64,
+    q: f64,
+    inv_gamma: impl Fn(f64) -> f64,
+) -> (f64, f64) {
+    // Both inner series use the same rounded `b - a` as the gamma factors.
+    let gamma_c = gamma(c);
+    let coeff_a = gamma_c * gamma(e) * (rgamma(b) * inv_gamma(a));
+    let coeff_b = gamma_c * gamma(-e) * (rgamma(a) * inv_gamma(b));
+    (coeff_a * p, coeff_b * q)
+}
+
+#[inline]
+fn try_reciprocal_recur(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
+    hyp2f1_recur(a, b, c, x)
+        .map(Scaled::to_f64)
+        .filter(is_accurate)
+        .map(|(y, _)| y)
+}
+
+/// The two-term 1/x transformation (DLMF 15.8.2).
+fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(f64, f64)>) -> f64 {
     // Unlike in xsf (scipy/xsf#465), also sum the series of the Pfaff transformations
     // as for x < -1, since the inner functions of the 1/x transformation can be
     // inaccurate
-    // Unlike in xsf, skip the Pfaff series if its distance to the endpoint is rounded.
-    let (pfaff, pfaff_err) = if ROUNDED_PFAFF {
-        (f64::NAN, f64::INFINITY)
-    } else {
-        hys2f1_pfaff(a, b, c, x)
-    };
+    let (pfaff, pfaff_err) = hys2f1_pfaff(a, b, c, x);
     let pfaff_ok = pfaff_err < HYP2F1_ETHRESH;
     // The rounding of `t` relative to its distance to the nearest pole of `Gamma(t)`.
     // Unlike in xsf, at a pole of `Gamma(c - a)` or `Gamma(c - b)`, keep the series if
@@ -1406,8 +1420,7 @@ fn hyp2f1_reciprocal<const ROUNDED_PFAFF: bool>(
     // try `hyp2f1_recur` (as for `near_log`), unless `recur_first` gave a result or the
     // series is accurate
     if saved.is_none() && near_int(e) && !pfaff_ok {
-        let log = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
-        if let Some((y, _)) = log.filter(is_accurate) {
+        if let Some(y) = try_reciprocal_recur(a, b, c, x) {
             return y;
         }
     }
@@ -1426,21 +1439,7 @@ fn hyp2f1_reciprocal<const ROUNDED_PFAFF: bool>(
     let (q, eq) = inner(b, 1.0 - c + b, 1.0 + e);
     let p = p * (-x).powf(-a);
     let q = q * (-x).powf(-b);
-    let gamma_c = gamma(c);
-    let inv_gamma = |t: f64| {
-        if !ROUNDED_PFAFF {
-            return rgamma(c - t);
-        }
-        let (hi, lo) = two_sum(c, -t);
-        // Unlike in xsf, preserve the distance to the pole using the gamma recurrence.
-        if lo != 0.0 && hi.round() == -1.0 {
-            hi * ((hi + 1.0) + lo) * rgamma(hi + 2.0)
-        } else {
-            rgamma(hi)
-        }
-    };
-    let coeff_a = gamma_c * gamma(e) * (rgamma(b) * inv_gamma(a));
-    let coeff_b = gamma_c * gamma(-e) * (rgamma(a) * inv_gamma(b));
+    let (u, v) = weight_reciprocal_terms(a, b, c, e, p, q, |t| rgamma(c - t));
 
     // Unlike in xsf, keep the series if its error estimate is smaller than the
     // cancellation of `u + v`, or if it is accurate, unless a heuristic error
@@ -1449,30 +1448,8 @@ fn hyp2f1_reciprocal<const ROUNDED_PFAFF: bool>(
     //
     // That adds, for `p` and `q` by their share of the sum, their error estimates and
     // the rounding of `b - a` and of `c - a` or `c - b`, each as in `pole`.
-    let (u, v) = (coeff_a * p, coeff_b * q);
     let sum = u + v;
     let canc = MACHEP * u.abs().max(v.abs()) / sum.abs();
-    if ROUNDED_PFAFF {
-        const GAMMA_PEAK_ERR: f64 = 1.1e-15; // Peak relative error on [-33, 33] in gamma.rs.
-        // Unlike in xsf, use a scaled result if the unscaled sum is out of range or cancels.
-        if !(sum.is_normal() && canc < HYP2F1_RECIP_MAX_ERR) {
-            let scaled = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
-            // Unlike in xsf, a cancelling normal sum needs a scaled result as accurate as itself.
-            let tol = if sum.is_normal() {
-                HYP2F1_RECIP_MAX_ERR
-            } else {
-                HYP2F1_RECUR_TOL
-            };
-            return scaled
-                .filter(|&(_, err)| err <= tol)
-                .map_or(f64::NAN, |(y, _)| y);
-        }
-        // Unlike in xsf, count errors from the three unshared gamma factors and the products.
-        let coeff_err = (3.0 * GAMMA_PEAK_ERR + 4.0 * MACHEP) * ((u / sum).abs() + (v / sum).abs());
-        if canc + coeff_err >= HYP2F1_RECIP_MAX_ERR {
-            return f64::NAN;
-        }
-    }
     let weigh = |t: f64, err: f64| (t / sum).abs() * (err + pole(-e.abs()));
     let full = canc + weigh(u, ep + pa) + weigh(v, eq + pb);
     let normal = [p, q, sum].into_iter().all(f64::is_normal);
@@ -1482,9 +1459,9 @@ fn hyp2f1_reciprocal<const ROUNDED_PFAFF: bool>(
     prefer_recur(sum, saved)
 }
 
-/// `hyp2f1_reciprocal` without the Pfaff series, if its distance to 1 is rounded and `c - a - b`
-/// rounds to -1, or `None`
-/// (preserving an exact Euler termination).
+/// Confirm the Pfaff distance and Euler excess after the cheap checks in `hyp2f1_impl`.
+/// Preserve exact Euler terminations where possible.
+/// Returning `None` resumes the normal transformation dispatch.
 #[cold]
 #[inline(never)]
 fn hyp2f1_rounded_pfaff(
@@ -1497,9 +1474,8 @@ fn hyp2f1_rounded_pfaff(
     rounding: f64,
 ) -> Option<f64> {
     let s = 1.0 - x;
-    if !(((1.0 - x / (x - 1.0)) * s - 1.0).abs() > HYP2F1_ETHRESH
-        && ((Dd::new(c) - a - b) + 1.0).hi.abs() <= rounding)
-    {
+    let pfaff_distance_inaccurate = ((1.0 - x / (x - 1.0)) * s - 1.0).abs() > HYP2F1_ETHRESH;
+    if !(pfaff_distance_inaccurate && ((Dd::new(c) - a - b) + 1.0).hi.abs() <= rounding) {
         return None;
     }
     // Unlike in xsf, factor the degree-one Euler reduction before evaluating it.
@@ -1516,8 +1492,65 @@ fn hyp2f1_rounded_pfaff(
     if c - a - b <= -1.0 && !loses_upper(a, b, c) && (euler_ends(c, a) || euler_ends(c, b)) {
         return None;
     }
-    let y = hyp2f1_reciprocal::<true>(a, b, c, x, call, saved);
+
+    // Unlike in xsf, skip the Pfaff series if its distance to the endpoint is rounded.
+    let y = hyp2f1_reciprocal_without_pfaff(a, b, c, x, call, saved);
     (!y.is_nan()).then_some(y)
+}
+
+#[cold]
+#[inline(never)]
+fn hyp2f1_reciprocal_without_pfaff(
+    a: f64,
+    b: f64,
+    c: f64,
+    x: f64,
+    call: Call,
+    saved: Option<(f64, f64)>,
+) -> f64 {
+    const GAMMA_PEAK_ERR: f64 = 1.1e-15; // Peak relative error on [-33, 33] in gamma.rs.
+
+    let e = b - a;
+    if saved.is_none() && near_int(e) {
+        if let Some(y) = try_reciprocal_recur(a, b, c, x) {
+            return y;
+        }
+    }
+    let p = hyp2f1_impl(a, 1.0 - c + a, 1.0 - e, 1.0 / x, call.child());
+    let q = hyp2f1_impl(b, 1.0 - c + b, 1.0 + e, 1.0 / x, call.child());
+    let p = p * (-x).powf(-a);
+    let q = q * (-x).powf(-b);
+    let inv_gamma = |t: f64| {
+        let (hi, lo) = two_sum(c, -t);
+        // Unlike in xsf, preserve the distance to the pole using the gamma recurrence.
+        if lo != 0.0 && hi.round() == -1.0 {
+            hi * ((hi + 1.0) + lo) * rgamma(hi + 2.0)
+        } else {
+            rgamma(hi)
+        }
+    };
+    let (u, v) = weight_reciprocal_terms(a, b, c, e, p, q, inv_gamma);
+    let sum = u + v;
+    let canc = MACHEP * u.abs().max(v.abs()) / sum.abs();
+    // Unlike in xsf, use a scaled result if the unscaled sum is out of range or cancels.
+    if !(sum.is_normal() && canc < HYP2F1_RECIP_MAX_ERR) {
+        let scaled = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
+        // Unlike in xsf, a cancelling normal sum needs a scaled result as accurate as itself.
+        let tol = if sum.is_normal() {
+            HYP2F1_RECIP_MAX_ERR
+        } else {
+            HYP2F1_RECUR_TOL
+        };
+        return scaled
+            .filter(|&(_, err)| err <= tol)
+            .map_or(f64::NAN, |(y, _)| y);
+    }
+    // Unlike in xsf, count errors from the three unshared gamma factors and the products.
+    let coeff_err = (3.0 * GAMMA_PEAK_ERR + 4.0 * MACHEP) * ((u / sum).abs() + (v / sum).abs());
+    if canc + coeff_err >= HYP2F1_RECIP_MAX_ERR {
+        return f64::NAN;
+    }
+    prefer_recur(sum, saved)
 }
 
 /// `hyp2f1` for the `call`, bypassing its special cases at x = 1 (but not the Gauss sum there)
@@ -1615,8 +1648,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     // cancels `F(c, c - b; c; x) = (1 - x)^(b - c)` (DLMF 15.4.6). Only if c > 0, as for c < 0
     // the other paths can be less accurate (in the recurrence in `a`).
     let lost = loses_upper(a, b, c);
-    // Unlike in xsf, prefer 1/x if rounding can change the Euler gate and the Pfaff distance to 1.
-    // Skip the override if rounding the Pfaff distance cannot exceed tolerance.
+    // Unlike in xsf, prefer 1/x near d = -1 if rounding makes the Pfaff distance inaccurate.
     if id == -1.0 && s > HYP2F1_ETHRESH / f64::EPSILON && a != b && !(neg_int_a || neg_int_b) {
         let rounding = f64::EPSILON * (a.abs() + b.abs() + c.abs());
         // Allow one more rounding bound here for the two subtractions in d.
@@ -1670,7 +1702,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
 
     let abs_diff = (b - a).abs();
     if x < -2.0 && (abs_diff - abs_diff.round()).abs() > HYP2F1_EPS {
-        return hyp2f1_reciprocal::<false>(a, b, c, x, call, saved);
+        return hyp2f1_reciprocal(a, b, c, x, call, saved);
     } else if x < -1.0 || lost && near(x, -1.0) {
         // Unlike in xsf (scipy/xsf#470), also near x = -1 if `a` or `b` is lost (see
         // above), as the power series diverges there if c - a - b <= -1.

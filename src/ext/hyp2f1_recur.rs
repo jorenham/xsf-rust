@@ -651,6 +651,7 @@ pub(crate) fn ln_dd(v: impl Into<Dd>) -> Dd {
     v.ldexp(1 - k).log() + LOG2 * f64::from(k - 1)
 }
 
+// Below this midpoint, the nearest integer is a Gamma pole.
 const NEAREST_POLE_CUTOFF: f64 = 0.5;
 
 /// A lower bound `d` of the distance of `g.hi + [-|g.lo|, |g.lo|]` to the integers (negative if it
@@ -689,11 +690,11 @@ pub(crate) fn ln_gamma(g: impl Into<Dd>) -> Option<(Dd, f64, f64)> {
         // (the correction is below 0.01, and its error below eps)
         return Some((v, 1.0, 2.0 * MACHEP + 16.0 * MACHEP * MACHEP * v.hi.abs()));
     }
+    let taylor_tol = HYP2F1_ETHRESH.sqrt();
     match pole_distance(g) {
         // Unlike in xsf, reflect if the Taylor error near a pole can exceed tolerance.
         Some(d)
-            if g.hi > -13.0
-                && (g.hi >= NEAREST_POLE_CUTOFF || g.lo.abs() <= d * HYP2F1_ETHRESH.sqrt()) =>
+            if g.hi > -13.0 && (g.hi >= NEAREST_POLE_CUTOFF || g.lo.abs() <= d * taylor_tol) =>
         {
             let (v, sign) = lgam_sgn(g.hi);
             if !v.is_finite() {
