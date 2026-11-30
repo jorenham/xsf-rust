@@ -875,17 +875,17 @@ fn seq_orders(v: f64) -> (f64, usize) {
     (v - f64::from(n), n.max(1) as usize)
 }
 
-/// `f(w, x)` for `w = v0 + k`, `k = 0..=n`, or from finite `ys` by `y_w' = x / 2 y_w - c y_{w+1}`
+/// `f(w, x)` for `w = v0 + k`, `k = 0..=n`, or from the finite values `recur` returns by
+/// `y_w' = x / 2 y_w - c y_{w+1}`, where `recur` runs only on an exact order lattice
 fn pb_seq(
     (v0, n): (f64, usize),
     x: f64,
     f: fn(f64, f64) -> (f64, f64),
     ca: impl Fn(f64) -> (f64, f64),
     recur: impl FnOnce() -> Option<Vec<f64>>,
-    fallback: impl FnOnce() -> (Vec<f64>, Vec<f64>),
 ) -> (Vec<f64>, Vec<f64>) {
     let w = |k: usize| v0 + k as f64;
-    // `ys` steps w by exactly 1, so it is unusable if v0 + 1 rounds off v0 (only if v < 1, since
+    // `recur` steps w by exactly 1, so it is unusable if v0 + 1 rounds off v0 (only if v < 1, since
     // v0 + k is exact for k <= n otherwise, and rounding v0 + n + 1 only shifts it by ulp(n))
     let exact = v0 + 1.0 - 1.0 == v0;
     // Unlike in xsf, use scalar evaluations if the order lattice or the recurrence fails.
@@ -894,7 +894,7 @@ fn pb_seq(
         .flatten()
         .filter(|y| y.iter().all(|t| t.is_finite()))
     else {
-        return fallback();
+        return (0..=n).map(|k| f(w(k), x)).unzip();
     };
     let dy = (0..=n)
         .map(|k| {
@@ -1687,8 +1687,7 @@ pub fn pbdv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
             Some(pb_reflect(v0, (1.0, -1.0), d, |k| mul_exp(ub[k], eb)))
         }
     };
-    let fallback = || (0..=n).map(|k| pbdv(v0 + k as f64, x)).unzip();
-    pb_seq(orders, x, pbdv, ca, ys, fallback)
+    pb_seq(orders, x, pbdv, ca, ys)
 }
 
 /// Parabolic cylinder functions $V_v(x)$ and their derivatives for a sequence of orders
@@ -1718,24 +1717,24 @@ pub fn pbdv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
 /// - Panics if `v` is too large to convert to `c_int`
 #[must_use]
 pub fn pbvv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
-    let orders @ (v0, n) = seq_orders(v);
+    let orders @ (v0, _) = seq_orders(v);
     let ca = |w| (w + 1.0, 1.0);
     // (w + 1) V_{w+1} = x V_w - V_{w-1} is only stable for x >= 0, away from w = x^2 / 4
     let y = x.abs();
     let ys = || {
         let seeds = |w, next| pb_seeds(w, next, |v| pbvv(v, y).0);
         let vy = pb_recur(orders, y, seeds, ca, 0.25 * y * y)?;
-        if x >= 0.0 {
-            return Some(vy);
+        if x < 0.0 {
+            // V_w(x) = -sin(pi w) D_w(-x) / Gamma(w + 1) - cos(pi w) V_w(-x) (DLMF 12.2.16), with
+            // D_w(-x) / Gamma(w + 1) by the recurrence of V_w, since D_w(-x) can overflow
+            let dg = |w, next| pb_seeds(w, next, |v| pbdv(v, y).0 * rgamma(v + 1.0));
+            let e = pb_recur(orders, y, dg, ca, 0.0)?;
+            Some(pb_reflect(v0, (-1.0, -1.0), vy, |k| e[k]))
+        } else {
+            Some(vy)
         }
-        // V_w(x) = -sin(pi w) D_w(-x) / Gamma(w + 1) - cos(pi w) V_w(-x) (DLMF 12.2.16), with
-        // D_w(-x) / Gamma(w + 1) by the recurrence of V_w, since D_w(-x) can overflow
-        let dg = |w, next| pb_seeds(w, next, |v| pbdv(v, y).0 * rgamma(v + 1.0));
-        let e = pb_recur(orders, y, dg, ca, 0.0)?;
-        Some(pb_reflect(v0, (-1.0, -1.0), vy, |k| e[k]))
     };
-    let fallback = || (0..=n).map(|k| pbvv(v0 + k as f64, x)).unzip();
-    pb_seq(orders, x, pbvv, ca, ys, fallback)
+    pb_seq(orders, x, pbvv, ca, ys)
 }
 
 /// Parabolic cylinder functions $D_n(z)$ and their derivatives for the orders $0, \ldots, n$
