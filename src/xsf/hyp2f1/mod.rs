@@ -566,6 +566,117 @@ fn series_eval_cancellation_to(mut g: impl FnMut() -> C64, tol: f64) -> Cancelle
     }
 }
 
+/// Maclaurin comparison for the near-one expansion, with an early rejection bound.
+fn series_eval_maclaurin_retry(a: f64, b: f64, c: f64, z: C64, limit: f64) -> Cancelled {
+    let mut g = hypergeometric_series_generator(a, b, c, z);
+    let cap = HYP2F1_MAXITER as f64;
+    let radius = z.norm_sqr().sqrt();
+    // The rejection bound uses the range of glibc's binary64 hypot on this target.
+    // For finite vectors in range, 0 <= hypot(v) <= 2 * |v|, even for tiny sums.
+    // For |v| >= floor, hypot(v) >= |v| / 2.
+    // The radius check keeps the exact norm strictly between one half and two.
+    // The [0.75, 1.25] window leaves rounding slack and ensures upper >= 0.75.
+    let can_bound = cfg!(all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"))
+        && [a, b, c].iter().all(|x| x.abs() <= cap)
+        && c > 0.0
+        && (0.75..=1.25).contains(&radius);
+    if !can_bound {
+        return series_eval_cancellation(g);
+    }
+
+    let (mut sum, mut abs_sum) = (C64::ZERO, 0.0);
+    for n in 1..=HYP2F1_MAXITER {
+        let term = g();
+        let term_norm = term.norm();
+        abs_sum += term_norm;
+        sum += term;
+        if term_norm < sum.norm() * HYP2F1_EPS {
+            return Cancelled {
+                value: sum,
+                cancellation: cancellation(abs_sum, sum),
+            };
+        }
+        // Check at powers of two (12 checks through the cap).
+        if n.is_power_of_two()
+            && maclaurin_retry_cannot_win([a, b, c], radius, n, term, sum, abs_sum, limit)
+        {
+            break;
+        }
+    }
+    Cancelled {
+        value: C64::NAN,
+        cancellation: f64::INFINITY,
+    }
+}
+
+/// Whether all remaining Maclaurin terms either lose the cancellation comparison or fail to stop.
+fn maclaurin_retry_cannot_win(
+    [a, b, c]: [f64; 3],
+    radius: f64,
+    n: u64,
+    term: C64,
+    sum: C64,
+    abs_sum: f64,
+    limit: f64,
+) -> bool {
+    let k = (n - 1) as f64;
+    let (ak, bk) = (a + k, b + k);
+    if !(k >= 1.0 && ak > 1.0 && bk > 1.0) {
+        return false;
+    }
+    // Leave room for both upper factors, the complex multiply, and the sum of all terms.
+    // Twice the cap bounds each shifted factor. Use a power of two for exact scaling.
+    let scale = (2 * HYP2F1_MAXITER).next_power_of_two() as f64;
+    // The denominator can shrink a term by scale^2.
+    let floor = f64::MIN_POSITIVE * scale * scale;
+    // Two products with coordinates below 2 cost a factor of 4. The extra scale covers the
+    // sum and roundoff.
+    let safe = f64::MAX / (4.0 * scale * scale * scale);
+    let (term_upper, sum_upper) = (next_up_nonneg(term.l1_norm()), next_up_nonneg(sum.l1_norm()));
+    if !(term_upper <= safe && sum_upper <= safe) {
+        return false;
+    }
+
+    // Each positive linear ratio stays between its current value and one. The padding bounds
+    // rounding in the ratios and in one generator update, with a floor for underflow.
+    let (ra, rb) = (ak / n as f64, bk / (c + k));
+    // 64 * EPSILON = 128u covers <16u in the ratios, <40u in the update, and the padding roundoff.
+    let pad = 64.0 * f64::EPSILON;
+    let upper = radius * ra.max(1.0) * rb.max(1.0) * (1.0 + pad);
+    let pending = (HYP2F1_MAXITER - n) as f64;
+    if upper < 1.0 {
+        // With upper >= 0.75, 1 - upper is exact by Sterbenz's lemma.
+        let length = pending.min(next_up_nonneg(upper / (1.0 - upper)));
+        let tail = next_up_nonneg(term_upper.max(floor) * length);
+        let tail = next_up_nonneg(tail + pending * floor);
+        // The accumulated mass can only increase, while the rounded sum norm is bounded by
+        // twice the magnitude bound, including the rounding of the remaining additions.
+        // The factor of two covers hypot.
+        let bound =
+            2.0 * next_up_nonneg(next_up_nonneg(sum_upper + tail) * (1.0 + pending * f64::EPSILON));
+        return abs_sum / bound >= limit;
+    }
+
+    let lower = radius * ra.min(1.0) * rb.min(1.0) * (1.0 - pad);
+    let term_lower = term.linf_norm();
+    if !(lower >= 1.0 && upper <= 2.0 && term_lower >= floor) {
+        return false;
+    }
+    // All later terms must stay finite and at least as large as their predecessors.
+    // Since ln(2) > 1/2, 2^ceil(2 m (upper - 1)) bounds upper^m.
+    let exponent = (2.0 * next_up_nonneg((upper - 1.0) * pending)).ceil();
+    if exponent >= f64::from(f64::MAX_EXP)
+        || next_up_nonneg(term_upper * pow2(exponent as i32)) > safe
+    {
+        return false;
+    }
+    // At a later stop test, the current term bounds those added since the check.
+    // The factor of eight allows a factor of two each for
+    // sum roundoff and for the upper sum and lower term norms in the stopping test.
+    let relative_sum = next_up_nonneg(next_up_nonneg(sum_upper / term_lower) + pending);
+    (8.0 * HYP2F1_EPS) * relative_sum < 1.0
+}
+
 /// `series_eval_cancellation_to`, but with sum((k + 1) |term k| + |partial sum k|) for the terms
 /// k = 0, 1, ... in the cancellation, which also counts the roundings of the term ratios, of the
 /// series argument in them, and of the partial sums, and where only a small term k >= `first` ends
@@ -2241,6 +2352,7 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // the Maclaurin series, and keep the one that cancels less: for large c - a - b the 1 - z
     // terms are huge, but the first Maclaurin terms decay fast for large c > 0 (DLMF 15.12.2),
     // e.g. for hyp2f1(4.5, 2.5, 57, 0.64+0.65i).
+    // Stop the retry once its result cannot win.
     if c > 0.0 && estimate.is_lossy() {
         // Unlike in xsf, sum the Maclaurin series with the smaller upper parameter first when
         // both are positive and the balance is near a negative integer.
@@ -2249,8 +2361,7 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         } else {
             (a, b)
         };
-        let series_generator = hypergeometric_series_generator(a, b, c, z);
-        let maclaurin = series_eval_cancellation(series_generator);
+        let maclaurin = series_eval_maclaurin_retry(a, b, c, z, estimate.cancellation);
         if maclaurin.cancellation < estimate.cancellation {
             estimate = maclaurin;
         }
