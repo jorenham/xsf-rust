@@ -4,26 +4,33 @@ Both programs time the same distinct inputs from a scrambled Sobol net, repeated
 `MIN_SECONDS` of time per run for each program. The table uses the least time per program over
 `REPEATS` interleaved runs within `BUDGET`, divided by the total number of calls.
 
-SciPy and NumPy time array calls on the same inputs where a matching API is available.
+SciPy and NumPy time array calls on the same inputs where a matching API is available
+and xsf has no timing command.
 
 Run `just bench` to write docs/performance.md, or pass function names or `--section TITLE`
 to print a filtered report.
 """
 
 import argparse
+import fcntl
 import math
 import os
 import platform
 import re
+import signal
 import subprocess
+import sys
 import time
 import warnings
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from decimal import ROUND_CEILING, Decimal
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
+from statistics import median
 from typing import Final
 
 import fuzz_diff
@@ -206,15 +213,11 @@ SCIPY_INT_ARGS: Final = {
 NS_PER_SECOND: Final = 10**9  # nanoseconds in one second
 SLOW_RATIO: Final = 2.0
 FAST_MARK: Final = "\u26a1"  # high voltage, a yellow emoji
-COLUMNS: Final = (
-    "function",
-    "domain",
-    "inputs",
-    "xsf-rust (ns)",
-    "xsf (ns)",
-    "ratio",
-    "scipy (ns)",
-)
+SCIPY_MARK: Final = "\u2021"
+CPU_CORE_LIST: Final = Path("/sys/devices/cpu_core/cpus")
+# Fixed rather than in the temp directory, which can differ between sessions.
+BENCH_LOCK: Final = Path("/tmp/xsf-rust-bench.lock")
+NO_TURBO: Final = Path("/sys/devices/system/cpu/intel_pstate/no_turbo")
 REPORT: Final = accuracy.ROOT / "docs" / "performance.md"
 
 HEADER: Final = """\
@@ -224,32 +227,69 @@ Nanoseconds per call of xsf-rust and the C++ [xsf](https://github.com/scipy/xsf)
 (commit [`{short}`](https://github.com/scipy/xsf/tree/{commit})) over the
 [accuracy domains](accuracy.md), with {points:,} scrambled Sobol points per domain.
 
+Typical spread across repeats was {spread}. Absolute times vary by run and machine,
+so compare ratios.
+
 - **inputs** counts distinct inputs from the Sobol points.
-- **ratio** is xsf-rust time divided by xsf time. A ratio below 1 means xsf-rust is faster.
-- **{bad}** marks a ratio of {slow:g}x or more, and **{good}** a ratio of {fast:g}x or less,
-  before rounding. The faster of the xsf-rust and xsf times is bold.
-- **scipy (ns)** is the time per input of a SciPy or NumPy array call, including adapter work
-  (e.g. negating a pdf) and output allocation.
-  Each multi-output SciPy timing includes computing and allocating all outputs.
+- **scipy (ns)** and **{scipy_mark}** cells in **xsf (ns)** show SciPy or NumPy array time
+  per input where xsf has no timing command, including adapter work (e.g. negating a pdf)
+  and output allocation. Each multi-output SciPy timing includes computing and allocating all outputs.
+- **ratio** is xsf-rust time divided by reference time, and **±** its estimated uncertainty.
+- **{bad}** marks intervals entirely at or above {slow:g}x and **{good}** intervals entirely
+  at or below {fast:g}x, before rounding. The faster time is bold when the times differ
+  at the displayed precision.
 - **{na}** indicates an unavailable timing or ratio.
 
-{compared:,} domains compared, {slower:,} at or above {slow:g}x and {faster:,} at or below {fast:g}x.
-SciPy/NumPy timings for {scipy_count:,} of {total:,} domains.
+Of {total:,} domains, {cpp_count:,} compared against xsf and {scipy_count:,} against SciPy/NumPy.
+Intervals at or above {slow:g}x: {slower:,}, at or below {fast:g}x: {faster:,}.
 """
 
 METHOD: Final = """\
 ## Method
 
 - CPU `{cpu}`
+- Timing affinity is {affinity}
 - Rust compiler `{rustc}` (release profile)
 {cpp_compiler}- xsf-rust and xsf repeat calls on the same inputs to target {seconds:g} s per run. The table
   uses the least time from {repeats} interleaved runs for each, divided by its number of calls.
-- SciPy `{scipy}` / NumPy `{numpy}` targets the same run duration and uses the best of {repeats}
-  separate runs. Every call, including grouped and non-ufunc calls, repeats inputs where the
-  probe allows, in batches of up to {batch:,}. Input arrays are prepared before timing.
+- Where xsf has no timing command, SciPy `{scipy}` / NumPy `{numpy}` targets the same run
+  duration and uses the best of {repeats} separate runs. Every call, including grouped and
+  non-ufunc calls, repeats inputs where the probe allows, in batches of up to {batch:,}.
+  Input arrays are prepared before timing.
+- Each timing's relative spread across repeats is the median run time divided by the
+  minimum, minus one.
+  The typical spread is the median across all timings. The ratio's ± radius covers the range
+  from Rust minimum / reference median to Rust median / reference minimum.
+  Marks and counts use the symmetric interval ratio ± radius before rounding; the displayed
+  radius also covers the rounding of the ratio.
 - Run `just bench` to regenerate this report. It needs `cargo`, `g++`, `uv`, and internet
   access for the first download of xsf.
 """
+
+
+@dataclass(frozen=True)
+class Timing:
+    ns: float
+    spread: float
+
+    @classmethod
+    def from_runs(cls, seconds: list[float], calls: int) -> Timing:
+        best = min(seconds)
+        return cls(best * NS_PER_SECOND / calls, median(seconds) / best - 1)
+
+
+@dataclass(frozen=True)
+class Ratio:
+    value: float
+    uncertainty: float
+
+    @property
+    def mark(self) -> str:
+        if self.value - self.uncertainty >= SLOW_RATIO:
+            return accuracy.BAD_MARK
+        if self.value + self.uncertainty <= 1 / SLOW_RATIO:
+            return FAST_MARK
+        return ""
 
 
 @dataclass(frozen=True)
@@ -257,15 +297,23 @@ class Result:
     spec: specs.Spec
     domain: str
     inputs: int
-    rust_ns: float | None
-    cpp_ns: float | None
-    scipy_ns: float | None
+    rust: Timing | None
+    cpp: Timing | None
+    scipy: Timing | None
 
     @property
-    def ratio(self) -> float | None:
-        if self.rust_ns is not None and self.cpp_ns:
-            return self.rust_ns / self.cpp_ns
-        return None
+    def reference(self) -> Timing | None:
+        return self.cpp or self.scipy
+
+    @property
+    def ratio(self) -> Ratio | None:
+        if self.rust is None or (reference := self.reference) is None:
+            return None
+        value = self.rust.ns / reference.ns
+        uncertainty = value * max(
+            self.rust.spread, reference.spread / (1 + reference.spread)
+        )
+        return Ratio(value, uncertainty)
 
 
 def cpu_model() -> str:
@@ -282,41 +330,173 @@ def cpu_model() -> str:
     return platform.processor() or platform.machine()
 
 
+@contextmanager
+def measurement_lock() -> Generator[None]:
+    """Hold the host-wide benchmark lock, so that concurrent runs measure one at a time."""
+    # (read-only, so that any user can lock it)
+    with open(os.open(BENCH_LOCK, os.O_RDONLY | os.O_CREAT, 0o666)) as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            accuracy.log("waiting for another benchmark to finish measuring")
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def pin_cpu() -> str:
+    if not hasattr(os, "sched_setaffinity"):
+        return "unavailable on this platform"
+    try:
+        allowed = os.sched_getaffinity(0)
+        performance: set[int] = set()
+        kind = "core type unknown"
+        if CPU_CORE_LIST.is_file():
+            if spans := CPU_CORE_LIST.read_text().strip():
+                for span in spans.split(","):
+                    first, _, last = span.partition("-")
+                    performance.update(range(int(first), int(last or first) + 1))
+                kind = "outside the performance-core list"
+            else:
+                kind = "performance-core list is empty"
+        preferred = allowed & performance
+        cpu = max(preferred or allowed)
+        os.sched_setaffinity(0, {cpu})
+    except OSError as error:
+        return f"unavailable ({error})"
+    return f"CPU {cpu} ({'performance core' if preferred else kind})"
+
+
+@contextmanager
+def turbo_off() -> Generator[str]:
+    """Turn turbo off while measuring, if the user may, and restore it afterwards."""
+    try:
+        original = NO_TURBO.read_text()
+    except OSError:
+        yield "left unchanged (unknown)"
+        return
+    if original.strip() == "1":
+        yield "already off"
+        return
+    # The kernel can clamp min_perf_pct when turbo turns off.
+    min_perf = NO_TURBO.with_name("min_perf_pct")
+    try:
+        original_min = min_perf.read_text()
+    except FileNotFoundError:
+        original_min = None
+    try:
+        NO_TURBO.write_text("1\n")
+    except OSError as error:
+        yield f"left unchanged ({error})"
+        return
+    # SIGTERM exits through the finally below, like SIGINT.
+    previous = signal.signal(
+        signal.SIGTERM, lambda *_: sys.exit("terminated by SIGTERM")
+    )
+    try:
+        yield "off for this run"
+    finally:
+        # Ignore SIGTERM and SIGINT until both settings are restored.
+        previous_int = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        NO_TURBO.write_text(original)
+        if original_min is not None:
+            try:
+                if min_perf.read_text() != original_min:
+                    min_perf.write_text(original_min)
+            except OSError as error:
+                accuracy.log(
+                    f"warning: could not restore min_perf_pct to {original_min.strip()} ({error})"
+                )
+        signal.signal(signal.SIGTERM, previous)
+        signal.signal(signal.SIGINT, previous_int)
+
+
+def significant(ns: float) -> str:
+    """Format nanoseconds to three significant digits in decimal notation."""
+    return f"{Decimal(f'{ns:.2e}'):,f}"
+
+
+def ratio_cells(estimate: Ratio) -> tuple[str, str]:
+    center = f"{estimate.value:#.3g}"
+    rounded = Decimal(center)
+    unit = Decimal(1).scaleb(int(rounded.as_tuple().exponent))
+    radius = Decimal(str(estimate.uncertainty)) + abs(
+        Decimal(str(estimate.value)) - rounded
+    )
+    outward = max(unit, radius.quantize(unit, rounding=ROUND_CEILING))
+    return f"{estimate.mark}{center}x", f"{outward:f}"
+
+
 def row(*cells: str) -> str:
     return "| " + " | ".join(cell.replace("|", r"\|") for cell in cells) + " |"
 
 
 def table(results: list[Result]) -> str:
-    lines = [row(*COLUMNS), row("---", "---", "---:", "---:", "---:", "---:", "---:")]
+    has_cpp = any(r.cpp is not None for r in results)
+    columns = (
+        "function",
+        "domain",
+        "inputs",
+        "xsf-rust (ns)",
+        "xsf (ns)" if has_cpp else "scipy (ns)",
+        "ratio",
+        "\u00b1",
+    )
+    rows = []
     for r in results:
-        rust, cpp, scipy = (
-            accuracy.NA if ns is None else f"{ns:,.1f}"
-            for ns in (r.rust_ns, r.cpp_ns, r.scipy_ns)
+        ref = r.reference
+        rust, reference = (
+            accuracy.NA if t is None else significant(t.ns) for t in (r.rust, ref)
         )
         # bold the faster time, unless both are equal at the displayed precision
-        if r.rust_ns is not None and r.cpp_ns is not None and rust != cpp:
-            if r.rust_ns < r.cpp_ns:
+        if r.rust is not None and ref is not None and rust != reference:
+            if r.rust.ns < ref.ns:
                 rust = f"**{rust}**"
             else:
-                cpp = f"**{cpp}**"
-        ratio = accuracy.NA
-        if (value := r.ratio) is not None:
-            ratio = f"{value:.2f}x"
-            if value >= SLOW_RATIO:
-                ratio = accuracy.BAD_MARK + ratio
-            elif value <= 1 / SLOW_RATIO:
-                ratio = FAST_MARK + ratio
-        lines.append(
-            row(f"`{r.spec.name}`", r.domain, f"{r.inputs:,}", rust, cpp, ratio, scipy)
+                reference = f"**{reference}**"
+        if has_cpp and r.scipy is not None:
+            reference += SCIPY_MARK
+        ratio = radius = accuracy.NA
+        if (estimate := r.ratio) is not None:
+            ratio, radius = ratio_cells(estimate)
+        rows.append(
+            (
+                f"`{r.spec.name}`",
+                r.domain,
+                f"{r.inputs:,}",
+                rust,
+                reference,
+                ratio,
+                radius,
+            )
         )
-    return "\n".join(lines)
+    kept = [
+        i
+        for i, column in enumerate(zip(*rows, strict=True))
+        if any(cell != accuracy.NA for cell in column)
+    ]
+    alignment = ("---", "---", "---:", "---:", "---:", "---:", ":---")
+    return "\n".join(
+        row(*(cells[i] for i in kept)) for cells in (columns, alignment, *rows)
+    )
 
 
 def render(
-    results: list[Result], points: int, cpu: str, rustc: str, gxx: str | None
+    results: list[Result],
+    points: int,
+    cpu: str,
+    affinity: str,
+    rustc: str,
+    gxx: str | None,
 ) -> str:
-    ratios = [ratio for r in results if (ratio := r.ratio) is not None]
-    fast = 1 / SLOW_RATIO
+    compared = [(r, ratio) for r in results if (ratio := r.ratio) is not None]
+    scipy_count = sum(r.scipy is not None for r, _ in compared)
+    spreads = [
+        timing.spread
+        for r in results
+        for timing in (r.rust, r.reference)
+        if timing is not None
+    ]
     out = [
         HEADER.format(
             short=accuracy.XSF_COMMIT[:7],
@@ -325,12 +505,14 @@ def render(
             bad=accuracy.BAD_MARK,
             good=FAST_MARK,
             na=accuracy.NA,
-            compared=len(ratios),
+            scipy_mark=SCIPY_MARK,
+            cpp_count=len(compared) - scipy_count,
+            scipy_count=scipy_count,
             slow=SLOW_RATIO,
-            fast=fast,
-            slower=sum(ratio >= SLOW_RATIO for ratio in ratios),
-            faster=sum(ratio <= fast for ratio in ratios),
-            scipy_count=sum(r.scipy_ns is not None for r in results),
+            fast=1 / SLOW_RATIO,
+            spread=f"{median(spreads):.2%}" if spreads else accuracy.NA,
+            slower=sum(ratio.mark == accuracy.BAD_MARK for _, ratio in compared),
+            faster=sum(ratio.mark == FAST_MARK for _, ratio in compared),
             total=len(results),
         ).rstrip("\n")
     ]
@@ -343,6 +525,7 @@ def render(
     out.append(
         METHOD.format(
             cpu=cpu,
+            affinity=affinity,
             rustc=rustc,
             cpp_compiler=cpp_compiler,
             seconds=MIN_SECONDS,
@@ -424,7 +607,7 @@ class ScipyCallError(RuntimeError):
 
 def time_scipy(
     f: Callable[..., object], cols: tuple[np.ndarray, ...], grouped: bool
-) -> float:
+) -> Timing:
     deadline = time.perf_counter() + BUDGET
     groups: list[tuple[tuple[np.ndarray, ...], tuple[int, ...]]] = []
     if grouped:
@@ -493,13 +676,12 @@ def time_scipy(
         count *= 2
         probe = elapsed(count)
     count = math.ceil(count * MIN_SECONDS / probe)
-    best = min(elapsed(count) for _ in range(REPEATS))
-    return best * NS_PER_SECOND / (size * count)
+    return Timing.from_runs([elapsed(count) for _ in range(REPEATS)], size * count)
 
 
-def scipy_ns(
+def scipy_timing(
     spec: specs.Spec, dom: specs.Domain, xs: list[accuracy.Args], desc: str
-) -> float | None:
+) -> Timing | None:
     pairs = {
         i
         for i, pair in enumerate(pairwise(spec.args))
@@ -541,27 +723,33 @@ def measure(
             domain_seed = zlib.crc32(f"{seed}:{spec.name}: {desc}".encode())
             xs = sample(spec.name, i, points, domain_seed)
             inp = accuracy.dump_input([(dom.call or spec.func, x) for x in xs])
-            cmds = [rust, cpp] if spec.cpp and dom.cpp else [rust]
+            has_cpp = spec.cpp and dom.cpp
+            cmds = [rust, cpp] if has_cpp else [rust]
             # Each program gets its own repeat count, so neither exceeds the budget.
             counts = [repetitions(cmd, inp) for cmd in cmds]
-            times = (
+            runs: list[list[float]] = [[] for _ in cmds]
+            best = (
                 best_seconds(
-                    [[*cmd, str(n)] for cmd, n in zip(cmds, counts, strict=True)], inp
+                    [[*cmd, str(n)] for cmd, n in zip(cmds, counts, strict=True)],
+                    inp,
+                    runs=runs,
                 )
                 if all(counts)
                 else None
             )
-            rust_ns, cpp_ns = None, None
-            if times is None:
+            rust_timing, cpp_timing = None, None
+            if best is None or not all(best):
                 accuracy.log(f"{spec.name} [{desc}]: timing unavailable")
             else:
-                rust_ns, *other_ns = (
-                    t * NS_PER_SECOND / (len(xs) * n)
-                    for t, n in zip(times, counts, strict=True)
+                rust_timing, *other = (
+                    Timing.from_runs(seconds, len(xs) * n)
+                    for seconds, n in zip(runs, counts, strict=True)
                 )
-                cpp_ns = other_ns[0] if other_ns else None
-            scipy = scipy_ns(spec, dom, xs, desc)
-            yield Result(spec, dom.pretty(spec.args), len(xs), rust_ns, cpp_ns, scipy)
+                cpp_timing = other[0] if other else None
+            scipy = None if has_cpp else scipy_timing(spec, dom, xs, desc)
+            yield Result(
+                spec, dom.pretty(spec.args), len(xs), rust_timing, cpp_timing, scipy
+            )
 
 
 def main() -> None:
@@ -618,11 +806,16 @@ def main() -> None:
     cpp = [*accuracy.build_cpp(compiler), "time"] if compiler is not None else []
 
     points = 1 << (opts.points - 1).bit_length()
-    results = list(measure(chosen, rust, cpp, points, opts.seed))
+    with measurement_lock():
+        affinity = pin_cpu()
+        with turbo_off() as turbo:
+            results = list(measure(chosen, rust, cpp, points, opts.seed))
     rustc = os.environ.get("RUSTC", os.environ.get("CARGO_BUILD_RUSTC", "rustc"))
     rustc_version = subprocess.check_output([rustc, "--version"], text=True).strip()
     gxx = compiler.version.splitlines()[0] if compiler is not None else None
-    md = render(results, points, cpu_model(), rustc_version, gxx)
+    md = render(
+        results, points, cpu_model(), f"{affinity}. Turbo {turbo}", rustc_version, gxx
+    )
     if only or opts.section is not None:
         print(md, end="")
     else:

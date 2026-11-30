@@ -332,12 +332,14 @@ def best_seconds(
     *,
     enough: Callable[[list[float]], bool] | None = None,
     min_first: float | None = None,
+    runs: list[list[float]] | None = None,
 ) -> list[float] | None:
     """Time the commands in alternating order, keeping the least times of complete rounds.
 
     Stop when `enough` holds after `REPEATS` rounds, or immediately if the first command
     falls below `min_first`. A timeout keeps the last completed set of least times.
     Without `enough`, stop after `REPEATS` rounds.
+    If supplied, `runs` has one list per command for accepted times, including partial rounds.
     """
     best = [math.inf] * len(cmds)
     # The least times once `REPEATS` rounds are complete.
@@ -360,6 +362,8 @@ def best_seconds(
             # (a run that ends after the deadline does not count)
             if time.monotonic() > deadline:
                 return done
+            if runs is not None:
+                runs[j].append(t)
             best[j] = min(best[j], t)
             if j == 0 and min_first is not None and best[0] < min_first:
                 return best
