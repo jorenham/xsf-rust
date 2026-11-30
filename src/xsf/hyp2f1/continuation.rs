@@ -294,7 +294,12 @@ fn mixed_second_solution(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
 /// `result` are below sqrt(eps) times the modulus of the continuation, `result` is kept: only in
 /// that component if its error exceeds the continuation's, else entirely.
 /// For mixed-sign parameters with negative `c`, also try the second solution at zero.
-pub(super) fn hyp2f1_continuation(
+pub(super) fn hyp2f1_continuation(a: f64, b: f64, c: f64, z: C64, result: Estimate) -> Option<C64> {
+    hyp2f1_continuation_estimate(a, b, c, z, result).map(|f| f.value)
+}
+
+// Retain the continuation's error estimate when deciding whether to retry with beta endpoints.
+pub(super) fn hyp2f1_continuation_estimate(
     a: f64,
     b: f64,
     c: f64,
@@ -303,7 +308,7 @@ pub(super) fn hyp2f1_continuation(
         value: result,
         error: result_error,
     }: Estimate,
-) -> Option<C64> {
+) -> Option<Estimate> {
     if c < 0.0 && a.min(b) < c && a.max(b) > 0.0 && !z.is_real() {
         let tolerance = f64::EPSILON.sqrt() * result.re.abs().min(result.im.abs());
         if result.is_finite() && 0.0 < result_error && result_error <= tolerance {
@@ -311,8 +316,7 @@ pub(super) fn hyp2f1_continuation(
         }
         let f = mixed_second_solution(a.max(b), a.min(b), c, z)?;
         // Replace a failed sum only when the two values disagree beyond twice the estimated error.
-        return (!result.is_finite() || (f.value - result).norm() > 2.0 * f.error)
-            .then_some(f.value);
+        return (!result.is_finite() || (f.value - result).norm() > 2.0 * f.error).then_some(f);
     }
     let (Estimate { value: f, error }, recovered) = hyp2f1_continued(a, b, c, z)?;
     // (a first-order estimate, so only if well below one; NaN `result` is less accurate)
@@ -329,15 +333,16 @@ pub(super) fn hyp2f1_continuation(
     let close = distance < tolerance && result_error < tolerance;
     let unresolved = z.re > 1.0 && error >= f.re.abs().min(f.im.abs()) && close;
     if !unresolved {
-        return Some(f);
+        return Some(Estimate { value: f, error });
     }
     // (only that smaller component if `result` is less accurate)
-    less_accurate.then(|| {
-        if f.re.abs() < f.im.abs() {
+    less_accurate.then(|| Estimate {
+        value: if f.re.abs() < f.im.abs() {
             c64(result.re, f.im)
         } else {
             c64(f.re, result.im)
-        }
+        },
+        error: error + result_error,
     })
 }
 

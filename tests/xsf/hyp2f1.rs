@@ -4932,6 +4932,67 @@ fn test_hyp2f1_c64_continued_beta_endpoints() {
 }
 
 #[test]
+fn test_hyp2f1_c64_bounded_beta_endpoints() {
+    // Arb at the exact binary64 inputs, for the 1-z and Lopez-Temme branches.
+    for ([a, b, c], z, expected) in [
+        (
+            [17.436_526_379_426_883, -262.607_783_337_137_56, -4.107_616_462_053_837],
+            c64(0.692_319_341_845_220_6, 0.771_824_920_500_580_2),
+            c64(3.788_486_882_792_124_4e18, 1.294_448_414_931_332_6e18),
+        ),
+        (
+            [17.5, -112.25, -4.25],
+            c64(0.69, 0.77),
+            c64(1.033_660_244_712_832e22, -3.088_906_435_499_98e22),
+        ),
+        (
+            [17.5, -160.25, -8.25],
+            c64(0.5, 0.875),
+            c64(2.423_205_835_774_955_5e38, -1.034_238_544_106_626_8e39),
+        ),
+        (
+            [19.75, -140.5, -19.75],
+            c64(0.5, 0.875),
+            c64(-7.256_005_258_380_462e49, -1.742_596_665_142_389_3e50),
+        ),
+    ] {
+        let actual = xsf::hyp2f1(a, b, c, z);
+        np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 1e-13);
+    }
+}
+
+#[test]
+fn test_hyp2f1_c64_keeps_continuation() {
+    for ([a, b, c], z, expected, rtol, overlap) in [
+        // Arb at the exact binary64 inputs. The bounded endpoint is 6.8e-12 away in relative norm.
+        (
+            [19.75, -33.13, -20.75],
+            c64(0.1, -0.9),
+            c64(6.356_880_644_111_257e22, 3.537_475_363_802_102_5e23),
+            1e-13,
+            None,
+        ),
+        // The second solution agrees with Arb to 7.8e-15 and differs from the endpoint by 7e-15.
+        (
+            [22.625, -51.1875, -16.3125],
+            c64(0.75, 0.625),
+            c64(5.418_190_619_225_868e27, 1.191_138_096_612_474_5e27),
+            1e-14,
+            Some((
+                c64(5.418_190_619_225_911e27, 1.191_138_096_612_468e27),
+                c64(5.418_190_619_225_872e27, 1.191_138_096_612_481_8e27),
+            )),
+        ),
+    ] {
+        let actual = xsf::hyp2f1(a, b, c, z);
+        assert!((actual - expected).norm() <= rtol * expected.norm(), "{actual}");
+        if let Some((continuation, endpoint)) = overlap {
+            assert!((actual - continuation).norm() < (actual - endpoint).norm(), "{actual}");
+        }
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_beta_endpoints_tiny_imaginary_part() {
     // The series retains a small imaginary part that is poorly resolved by the contour.
     let value = xsf::hyp2f1(1.0, -48.125, 2.0, c64(0.01, 1e-24));
