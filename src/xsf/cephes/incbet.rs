@@ -50,6 +50,8 @@ const INCBET_PSERIES_COMPL_AY_MAX: f64 = 0.5;
 /// Here `1 / (a B(a, b)) = b / (a + b) Gamma(a + b + 1) / (Gamma(a + 1) Gamma(b + 1))`, and the
 /// ratio of Gamma functions is 1 up to `min(a, b) (psi(a + b + 1) + gamma) < eps`. If `b / (a + b)`
 /// is subnormal, `t` is divided first, so that the product keeps its digits.
+///
+/// Unlike in xsf, `t` is evaluated only if subnormal beta normalization is needed.
 fn incbet_subnormal_div_a_beta(a: f64, b: f64, t: impl FnOnce() -> f64) -> Option<f64> {
     if a.min(b) >= f64::MIN_POSITIVE {
         return None;
@@ -121,14 +123,14 @@ fn incbet_ln(x: f64, y: f64) -> f64 {
     }
 }
 
-/// Whether `I_x(a, b)` rounds away below `2^exp` for `b >= 1`.
-fn incbet_pseries_rounds_away(a: f64, b: f64, x: f64, exp: f64) -> bool {
+/// Whether the bound `e ((a + b) x)^a` puts `I_x(a, b)` below `2^cutoff_exp` for `b >= 1`.
+/// The `+ 1` covers rounding of `(a + b) x`, and the `- 2` covers Euler's number `e < 2^2`.
+fn incbet_pseries_tail_below(a: f64, b: f64, x: f64, cutoff_exp: i32) -> bool {
     if b < 1.0 {
         return false;
     }
-    // Unlike in xsf, bound I_x by e ((a + b) x)^a, with one exponent bit for rounding (a + b) x.
-    let (_, e) = frexp_f64(((a + b) * x).max(f64::MIN_POSITIVE));
-    a * f64::from(e + 1) <= exp - 2.0
+    let (_, exp) = frexp_f64(((a + b) * x).max(f64::MIN_POSITIVE));
+    a * f64::from(exp + 1) <= f64::from(cutoff_exp - 2)
 }
 
 /// Power series for incomplete beta integral.
@@ -142,7 +144,6 @@ fn incbet_pseries(a: f64, b: f64, x: f64, y: f64) -> f64 {
     }
     let ai = 1.0 / a;
     let mut s = incbet_pseries_sum(a, b, x);
-    // Unlike in xsf, the subnormal beta normalization evaluates its power only if needed.
     if let Some(p) = incbet_subnormal_div_a_beta(a, b, || x.powf(a) * (a * s + 1.0)) {
         return p;
     }
@@ -150,7 +151,7 @@ fn incbet_pseries(a: f64, b: f64, x: f64, y: f64) -> f64 {
 
     let u = a * if x <= y { ln_x } else { incbet_ln(x, y) };
     // Unlike in xsf, test the underflow bound before evaluating log beta.
-    if u < -MAXLOG && incbet_pseries_rounds_away(a, b, x, f64::from(MIN_SUBNORMAL_EXP - 1)) {
+    if u < -MAXLOG && incbet_pseries_tail_below(a, b, x, MIN_SUBNORMAL_EXP - 1) {
         return 0.0;
     }
     // Unlike in xsf, also for `a + b >= MAXGAM` (see `incbet_xy`)
@@ -440,10 +441,12 @@ fn incbd(a: f64, b: f64, x: f64, xc: f64) -> (f64, bool) {
 }
 
 /// Selects the continued fraction loop according to the range of its products.
+///
+/// Unlike in xsf, which divides the products directly, the loop can recover from overflow.
 fn incbet_cf(a: f64, z: f64, k2: f64, k6: f64, step: f64, nmax: f64) -> (f64, bool) {
     /// Starting magnitude for finite three-factor products, with one bit for coefficient growth.
     const LIMIT: f64 = pow2(f64::MAX_EXP / 3 - 1);
-    // Unlike in xsf, keep overflow checks only when the products can overflow.
+    // Skip overflow recovery when the starting magnitudes guarantee finite products.
     if a.abs() < LIMIT && z.abs() < LIMIT && k2.abs() < LIMIT && k6.abs() < LIMIT {
         incbet_cf_loop::<false>(a, z, k2, k6, step, nmax)
     } else {
@@ -769,13 +772,23 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
             (aa, bb, yy, xx)
         };
 
-        if flag && (b * x) <= 1.0 && x <= 0.95 {
+        let bx = b * x;
+        if flag && bx <= 1.0 && x <= 0.95 {
+            /// At this `b * x` or above, `frexp((a + b) * x)` has exponent at least `-1`.
+            const BX_TAIL_LIMIT: f64 = pow2(-2);
+            /// Base-2 exponent of half the spacing below 1.
+            #[expect(
+                clippy::cast_possible_wrap,
+                reason = "the binary64 mantissa width fits i32"
+            )]
+            const HALF_GAP_BELOW_ONE_EXP: i32 = -(f64::MANTISSA_DIGITS as i32 + 1);
+
             // Unlike in xsf, the small `1 - I_x(a, b)` is computed directly for small `a`
             if a <= INCBET_PSERIES_COMPL_MAX {
                 return incbet_pseries_compl(a, b, x);
             }
             // Unlike in xsf, round to 1 when the tail is below half the spacing below 1.
-            if incbet_pseries_rounds_away(a, b, x, -f64::from(f64::MANTISSA_DIGITS + 1)) {
+            if bx < BX_TAIL_LIMIT && incbet_pseries_tail_below(a, b, x, HALF_GAP_BELOW_ONE_EXP) {
                 return 1.0;
             }
             break 'done incbet_pseries(a, b, x, xc);
