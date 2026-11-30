@@ -35,6 +35,79 @@ pub(super) fn terminating(a: f64, b: f64, c: f64, z: C64) -> Estimate {
     }
 }
 
+#[allow(clippy::inline_always)]
+#[inline(always)] // Avoid an extra call on short terminating polynomials.
+pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64) -> C64 {
+    let sum = terminating(a, b, c, z);
+    // Negative upper parameters give positive initial coefficients when c is positive.
+    let positive_terms = a < 0.0 && b < 0.0 && c > 0.0;
+    // Powers of z cause cancellation on the left, and real z already uses double-double.
+    let complex_left = z.re < 0.0 && !z.is_real();
+    // Unlike in xsf, recur in the degree when the directly terminating forms all cancel.
+    if positive_terms && complex_left && !sum.resolved() {
+        degree_recurrence(a, b, c, z, sum.value)
+    } else {
+        sum.value
+    }
+}
+
+// F(-k,b;c;z) from degrees zero and one by DLMF 15.5.11.
+#[cold]
+#[inline(never)]
+fn degree_recurrence(a: f64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
+    let (a, b) = if is_neg_int(b) && (!is_neg_int(a) || b > a) {
+        (b, a)
+    } else {
+        (a, b)
+    };
+    if -a >= HYP2F1_MAX_FIXED_TERMS as f64 {
+        return sum;
+    }
+    let n = -a as usize;
+    let slope = b / c;
+    let mut prev = C64::ONE;
+    let mut value = 1.0 - z * slope;
+    let radius = z.norm();
+    // Four epsilons allow one each for division, scaling and subtraction, plus rounding the bound.
+    let seed = (4.0 * f64::EPSILON) * (1.0 + radius * slope.abs());
+    if !seed.is_finite() {
+        return sum;
+    }
+    let mut steps = Vec::with_capacity(n);
+    for k in 1..n {
+        let k = k as f64;
+        let head = c + 2.0 * k - (b + k) * z;
+        let tail = k * (z - 1.0);
+        let d = c + k;
+        // Allow three epsilons for coefficients, three for complex products, two for sum/division.
+        let round = 8.0 * f64::EPSILON;
+        let local = (round * (c + 2.0 * k + (b.abs() + k) * radius) / d) * value.norm()
+            + (round * k * (1.0 + radius) / d) * prev.norm()
+            + DENORM_MIN;
+        (prev, value) = (value, (head * value + tail * prev) / d);
+        if !value.is_finite() || !local.is_finite() {
+            return sum;
+        }
+        steps.push((head / d, tail / d, local));
+    }
+    // Weight each absolute rounding error by its complex sensitivity at the final degree.
+    // Unlike relative errors in `recur_down`, these stay defined at intermediate zeros.
+    let (u, _, error) = steps
+        .into_iter()
+        .rfold((C64::ONE, C64::ZERO, 0.0), |(u, v, error), (head, tail, local)| {
+            (u * head + v, u * tail, error + u.norm() * local)
+        });
+    let estimate = Estimate {
+        value,
+        error: error + u.norm() * seed,
+    };
+    if estimate.accurate() {
+        estimate.keep_if_close(sum)
+    } else {
+        sum
+    }
+}
+
 // The polynomial and the estimated absolute error of an origin or Pfaff sum (zero for other
 // forms).
 fn evaluate(a: f64, b: f64, c: f64, z: C64, n: u64) -> Estimate {

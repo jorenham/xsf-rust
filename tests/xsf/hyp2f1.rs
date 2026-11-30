@@ -2063,6 +2063,43 @@ fn test_hyp2f1_c64_euler_polynomial_tiny_a() {
 }
 
 #[test]
+fn test_hyp2f1_c64_terminating_degree_recurrence() {
+    // Arb at the exact binary64 inputs of #2368.
+    let expected = [-5.851_348_010_217_263e-26, 6.227_041_026_613_784e-26];
+    for (a, b) in [(-236.0, -216.097), (-216.097, -236.0)] {
+        let value = xsf::hyp2f1(a, b, 244.755, c64(-0.6305, 0.2058));
+        np_assert_allclose!([value.re, value.im], expected, rtol = 5e-14);
+    }
+    // Arb at the exact inputs, with a near-zero seed or cancellation late in the recurrence.
+    for (a, b, c, z, expected) in [
+        (
+            -100.0,
+            -100.5,
+            100.5,
+            c64(-1.0, 1e-8),
+            [-7.345_231_466_472_935e-16, 8.969_860_988_676_501e-22],
+        ),
+        (
+            -350.0,
+            -393.75,
+            89.0,
+            c64(-1.8866, 1e-6),
+            [6.186_007_911_393_417e81, -9.764_231_892_551_742e77],
+        ),
+        (
+            -600.0,
+            -600.5,
+            200.0,
+            c64(-5.0, 1.0),
+            [-6.448_865_097_309_917e304, 1.323_704_770_936_329e305],
+        ),
+    ] {
+        let value = xsf::hyp2f1(a, b, c, z);
+        np_assert_allclose!([value.re, value.im], expected, rtol = 4e-15, atol = 0.0);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_pfaff_polynomial_arb() {
     // Arb at the exact binary64 inputs, for both orders of (a, b): (a, b, c, z, expected, rtols).
     for (a, b, c, z, expected, rtol) in [
