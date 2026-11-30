@@ -34,11 +34,13 @@ import math
 import multiprocessing
 import platform
 import random
+import shutil
 import signal
 import struct
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import tomllib
 import urllib.request
@@ -121,16 +123,38 @@ def fetch_xsf() -> Path:
     return inc
 
 
-def build_cpp() -> list[str]:
+class CppCompiler(NamedTuple):
+    path: Path
+    version: str
+
+
+def cpp_compiler() -> CppCompiler:
+    if (found := shutil.which("g++")) is None:
+        raise FileNotFoundError("g++ not found on PATH")
+    # Keep the invocation name for compiler wrappers such as ccache.
+    path = Path(found).absolute()
+    return CppCompiler(path, subprocess.check_output([path, "--version"], text=True))
+
+
+def build_cpp(compiler: CppCompiler | None = None) -> list[str]:
+    compiler = compiler or cpp_compiler()
     inc = fetch_xsf()
     src = HERE / "harness.cpp"
-    cmd = ["g++", "-O2", "-std=c++17", "-I", str(inc), str(src), "-o"]
+    cmd = [str(compiler.path), "-O2", "-std=c++17", "-I", str(inc), str(src), "-o"]
     # (reuse the build of the same source, xsf commit and command)
-    key = hashlib.sha256(src.read_bytes() + "\0".join(cmd).encode()).hexdigest()
+    # Include the compiler version and executable, which can change at the same path.
+    identity = [*cmd, str(compiler.path.resolve()), compiler.version]
+    key = hashlib.sha256(src.read_bytes() + "\0".join(identity).encode()).hexdigest()
     exe = CACHE / f"harness-{XSF_COMMIT[:12]}-{key[:12]}"
     if not exe.exists():
         log(f"compiling {src.name}")
-        subprocess.run([*cmd, str(exe)], check=True)
+        with tempfile.NamedTemporaryFile(dir=CACHE, delete=False) as output:
+            tmp = Path(output.name)
+        try:
+            subprocess.run([*cmd, str(tmp)], check=True)
+            tmp.replace(exe)
+        finally:
+            tmp.unlink(missing_ok=True)
     return [str(exe)]
 
 
@@ -520,14 +544,14 @@ def table(names: list[str], rows: list[list[str]]) -> str:
     return "\n".join(lines)
 
 
-def versions() -> dict[str, str]:
+def versions(compiler: CppCompiler) -> dict[str, str]:
     def first_line(cmd: list[str]) -> str:
         return subprocess.check_output(cmd, text=True).splitlines()[0]
 
     return {
         "crate": tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"],
         "rustc": first_line(["rustc", "--version"]),
-        "gxx": first_line(["g++", "--version"]),
+        "gxx": compiler.version.splitlines()[0],
         "mpmath": mp.__version__,
         "platform": f"{platform.machine()} {platform.system()}",
     }
@@ -686,9 +710,10 @@ def main() -> None:
         f"{sum(len(job.args) for job in jobs)} inputs, {len(jobs)} domains, {len(chosen)} functions"
     )
     rust = build_rust()
+    compiler = cpp_compiler()
     outs: dict[str, Iterator[complex]] = {
         "rust": iter(run([*rust, "xsf"], lines("rust"))),
-        "cpp": iter(run(build_cpp(), lines("cpp"))),
+        "cpp": iter(run(build_cpp(compiler), lines("cpp"))),
         "std": iter(run([*rust, "std"], lines("std"))),
     }
 
@@ -729,7 +754,7 @@ def main() -> None:
         results.append(Result(spec, dom.pretty(spec.args), len(ok), st, same))
 
     (CACHE / "worst.txt").write_text("\n".join(worst) + "\n")
-    md = render(results, versions())
+    md = render(results, versions(compiler))
     if opts.only or opts.section or opts.n:
         print(md)
     else:

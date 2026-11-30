@@ -9,9 +9,11 @@
 //! `time`, it reads all lines, and prints only the seconds that the calls took.
 //! It resolves the function names before starting the timer.
 //! The timed loop runs over the resolved calls `N` times (a positive integer, default 1).
+//! `N` is written in decimal digits with an optional leading `+`.
 
 use std::hint::black_box;
 use std::io::{self, BufRead, BufWriter, Write};
+use std::num::NonZeroUsize;
 use std::time::Instant;
 
 use num_complex::Complex;
@@ -917,10 +919,9 @@ fn main() {
     let time = argv.next().as_deref() == Some("time");
     let repeat_arg = if time { argv.next() } else { None };
     let repeats = repeat_arg.map_or(1, |n| {
-        n.parse::<usize>()
-            .ok()
-            .filter(|&n| n > 0)
+        n.parse::<NonZeroUsize>()
             .expect("N must be a positive integer")
+            .get()
     });
     let mut out = BufWriter::new(io::stdout().lock());
     let mut calls = Vec::new();

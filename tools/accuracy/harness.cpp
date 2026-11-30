@@ -10,6 +10,7 @@
 // With `harness time [N] < INPUT`, it reads all lines, resolves the functions, and prints only the
 // seconds that the calls took.
 // The timed loop runs over the resolved calls `N` times (a positive integer, default 1).
+// `N` is written in decimal digits with an optional leading `+`.
 
 #include <algorithm>
 #include <charconv>
@@ -883,7 +884,10 @@ int main(int argc, char **argv) {
     const bool time = argc > 1 && std::string(argv[1]) == "time";
     std::size_t repeats = 1;
     if (time && argc > 2) {
-        const std::string_view n(argv[2]);
+        std::string_view n(argv[2]);
+        if (!n.empty() && n.front() == '+') {
+            n.remove_prefix(1);
+        }
         const auto [end, error] = std::from_chars(n.data(), n.data() + n.size(), repeats);
         if (error != std::errc{} || end != n.data() + n.size() || repeats == 0) {
             std::fprintf(stderr, "N must be a positive integer\n");

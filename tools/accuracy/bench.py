@@ -20,6 +20,7 @@ from domain_diff import (
     BUDGET,
     CACHE,
     MIN_SECONDS,
+    REPEATS,
     best_seconds,
     parse_seconds,
     positive,
@@ -30,6 +31,8 @@ import accuracy
 
 # This Sobol net lets the Bessel-zero domains fit repeated runs in the timing budget.
 DEFAULT_POINTS: Final = 2**7
+# Use a fraction of the target to reduce probe noise without timing a full run.
+PROBE_SECONDS: Final = MIN_SECONDS / REPEATS
 NS_PER_SECOND: Final = 10**9  # nanoseconds in one second
 COLUMNS: Final = ("function", "domain", "inputs", "xsf-rust ns", "xsf ns", "ratio")
 
@@ -54,11 +57,23 @@ def row(cells: list[str]) -> None:
 
 def repetitions(rust: list[str], inp: str) -> int:
     # Use the probe only to choose the repeat count for the measured rounds.
+    count = 1
     try:
-        elapsed = parse_seconds(accuracy.feed([*rust, "1"], inp, BUDGET))
+        while True:
+            cmd = [*rust, str(count)]
+            elapsed = parse_seconds(accuracy.feed(cmd, inp, BUDGET))
+            if not elapsed:
+                return 0
+            if elapsed >= PROBE_SECONDS:
+                # Confirm the batch to reduce the effect of a slow probe.
+                confirmed = parse_seconds(accuracy.feed(cmd, inp, BUDGET))
+                if not confirmed:
+                    return 0
+                if confirmed >= PROBE_SECONDS:
+                    return math.ceil(count * MIN_SECONDS / min(elapsed, confirmed))
+            count *= 2
     except subprocess.SubprocessError:
         return 0
-    return math.ceil(MIN_SECONDS / elapsed) if elapsed else 0
 
 
 def main() -> None:
@@ -72,7 +87,8 @@ def main() -> None:
         default=DEFAULT_POINTS,
         help="Sobol points per domain, rounded up to a power of 2 (default: %(default)s)",
     )
-    # Match domain-diff's default seed so it can reuse the same samples.
+    # Match domain-diff's default seed so it can reuse the same samples
+    # when the rounded point counts also match.
     ap.add_argument("--seed", default="0", help="the seed of the inputs")
     opts = ap.parse_intermixed_args()
     only = set(opts.functions)
@@ -83,11 +99,12 @@ def main() -> None:
     CACHE.mkdir(parents=True, exist_ok=True)
     target = Path(os.environ.get("CARGO_TARGET_DIR", accuracy.HERE / "target"))
     rust = [str(fuzz_diff.build(accuracy.ROOT, target.resolve())), "xsf", "time"]
-    cpp = (
-        [*accuracy.build_cpp(), "time"]
+    compiler = (
+        accuracy.cpp_compiler()
         if any(s.cpp and d.cpp for s in chosen for d in s.domains)
-        else []
+        else None
     )
+    cpp = [*accuracy.build_cpp(compiler), "time"] if compiler is not None else []
 
     row(list(COLUMNS))
     row(["---"] * len(COLUMNS))
@@ -101,9 +118,7 @@ def main() -> None:
             repeats = repetitions(rust, inp)
             calls = len(xs) * repeats
             times = (
-                best_seconds(
-                    [[*cmd, str(repeats)] for cmd in cmds], inp, enough=lambda _: True
-                )
+                best_seconds([[*cmd, str(repeats)] for cmd in cmds], inp)
                 if repeats
                 else None
             )
@@ -119,10 +134,10 @@ def main() -> None:
             row([spec.name, desc, str(len(xs)), rust_ns, cpp_ns, ratio])
 
     rustc_version = subprocess.check_output(["rustc", "--version"], text=True).strip()
-    cpp_version = subprocess.check_output(["g++", "--version"], text=True).splitlines()[
-        0
-    ]
-    print(f"\n{cpu_model()} · {rustc_version} · {cpp_version}")
+    footer = [cpu_model(), rustc_version]
+    if compiler is not None:
+        footer.append(compiler.version.splitlines()[0])
+    print("\n" + " \u00b7 ".join(footer))
 
 
 if __name__ == "__main__":
