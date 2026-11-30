@@ -506,6 +506,7 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
                         || loses_digits(a, err)
                         || !reflected && {
                             // The beta sum reconstructs top + 2, with its first pole at top = -2.
+                            // That pole is of the Gamma factor in 1/B.
                             let (sum, rem) = two_sum(shape, 1.0 + k);
                             loses_digits(top + 1.0, (sum - (top + 2.0)) + (rem - lo))
                         }
