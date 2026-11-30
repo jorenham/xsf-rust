@@ -140,6 +140,7 @@ fn sph_bessel_jac_tiny<T: Num, const REAL_J: bool>(n: i64, z: T) -> Option<T> {
         if REAL_J {
             // Unlike in xsf, skip the product if its rounded factors force it to zero.
             // Each factor is at most 2^-e since |z| <= 2^(1-e) and every divisor is at least 3.
+            // The rounded product stays <= the least subnormal, and n/(2n+1) <= 1/2 rounds it to 0.
             let biased = (abs_z.to_bits() >> (f64::MANTISSA_DIGITS - 1)) as u16;
             let e = i64::from(f64::MAX_EXP - 1) - i64::from(biased);
             if (n - 1).saturating_mul(e) >= i64::from(1 - MIN_SUBNORMAL_EXP) {
@@ -170,7 +171,12 @@ fn sph_bessel_j_series(n: i64, x: f64) -> Option<f64> {
 
 /// `f_n'(x) = f_{n-1}(x) - (n + 1) f_n(x) / x` (DLMF 10.51.2, 10.51.5) for `f = j` (`c = -1`)
 /// or `f = i` (`c = 1`).
-fn sph_bessel_ji_jac<const J: bool>(f: fn(i64, f64) -> f64, c: f64, n: i64, x: f64) -> f64 {
+fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
+    let (f, c) = if J {
+        (sph_bessel_j_f64 as fn(i64, f64) -> f64, -1.0)
+    } else {
+        (sph_bessel_i_f64 as fn(i64, f64) -> f64, 1.0)
+    };
     let nf = n as f64;
     let abs_x = x.abs();
 
@@ -387,12 +393,16 @@ fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
 
     if n > 0 && n as f64 >= x {
         let v = half(n);
-        // Unlike in xsf, skip the cylindrical kernel if its Airy and series exponents underflow.
-        // For x < 1 and v > 21, the Cephes fallback in jv also uses the ascending series.
-        let jv = if x < 1.0
-            && v > 21.0
-            && v * ((2.0 * v / x).ln() - 1.0) > f64::from(1 - MIN_SUBNORMAL_EXP) * LN_2
-        {
+        // Unlike in xsf, skip the cylindrical kernel if its Airy and series factors underflow.
+        // For x < 1 and v > 21, the Cephes fallback in jv also uses the ascending series
+        // (cephes/jv.rs). The left side bounds both decay exponents from below (Stirling for the
+        // series), and LN_2 puts the half-least-subnormal cutoff in natural-log units.
+        let jv = if x < 1.0 && v > 21.0 && {
+            // Step down one float before extracting the exponent in case division rounded up.
+            let biased = (((2.0 * v / x).to_bits() - 1) >> (f64::MANTISSA_DIGITS - 1)) as i32;
+            let e = biased - (f64::MAX_EXP - 1);
+            v * (f64::from(e) * LN_2 - 1.0) > f64::from(1 - MIN_SUBNORMAL_EXP) * LN_2
+        } {
             0.0
         } else {
             cyl_bessel_j_f64(v, x)
@@ -458,7 +468,7 @@ fn sph_bessel_j_jac_f64(n: i64, z: f64) -> f64 {
         return -sph_bessel_j_f64(1, z);
     }
 
-    sph_bessel_ji_jac::<true>(sph_bessel_j_f64, -1.0, n, z)
+    sph_bessel_ji_jac::<true>(n, z)
 }
 
 fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
@@ -657,7 +667,7 @@ fn sph_bessel_i_jac_f64(n: i64, z: f64) -> f64 {
         return sph_bessel_i_f64(1, z);
     }
 
-    sph_bessel_ji_jac::<false>(sph_bessel_i_f64, 1.0, n, z)
+    sph_bessel_ji_jac::<false>(n, z)
 }
 
 fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
