@@ -255,9 +255,8 @@ fn cchg_exprel(z: C64) -> C64 {
 
     if !(z.re.abs() < 1.0 && z.im.is_finite()) {
         if z.re > MAXLOG {
-            // Unlike in xsf, split exp(z) so that it does not overflow before the division.
-            let h = (0.5 * z.re).exp();
-            return c64(0.5 * z.re, z.im).exp() / z * h;
+            // Unlike in xsf, divide before scaling by exp(z.re) so that it does not overflow first.
+            return (C64::cis(z.im) / z).mul_exp(z.re);
         }
         return (z.exp() - 1.0) / z;
     }
