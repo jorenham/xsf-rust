@@ -15,7 +15,6 @@ use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, two_sum};
 use crate::xsf::cephes::ikv_asymptotic_uniform_sums;
 use crate::xsf::complex::Num as _;
-use crate::xsf::expint::scaled_exp1;
 use crate::xsf::phase::Quadrant;
 use crate::xsf::specfun;
 use crate::xsf::specfun::{SPECFUN_BIG, SPECFUN_INF};
@@ -2281,7 +2280,8 @@ pub fn besselpoly(a: f64, lambda: f64, v: f64) -> f64 {
 
 /* Integrals of bessel functions */
 
-fn itika(x: f64) -> (f64, f64) {
+/// For nonzero `x`, the K0 integral is NaN when `compute_k0` is false.
+fn itika(x: f64, compute_k0: bool) -> (f64, f64) {
     // =======================================================
     // Purpose: Integrate modified Bessel functions I0(t) and
     //          K0(t) with respect to t from 0 to x
@@ -2341,8 +2341,8 @@ fn itika(x: f64) -> (f64, f64) {
                 * x2;
             ti += r;
             // Unlike in xsf (scipy/xsf#379), stop at machine epsilon instead of 1e-12, which loses
-            // up to 2e-13
-            if (r / ti).abs() < f64::EPSILON {
+            // up to 2e-13. Scaling the positive, normal sum by epsilon is exact.
+            if r < ti * f64::EPSILON {
                 break;
             }
         }
@@ -2357,6 +2357,11 @@ fn itika(x: f64) -> (f64, f64) {
         }
         let rc1 = 1.0 / (TAU * x).sqrt();
         ti *= rc1 * x.exp();
+    }
+
+    // Unlike in xsf, skip the K0 integral for negative arguments, where it is undefined.
+    if !compute_k0 {
+        return (ti, f64::NAN);
     }
 
     if x < 0.5 {
@@ -2380,10 +2385,12 @@ fn itika(x: f64) -> (f64, f64) {
         }
         tk *= x;
     } else if x < 40.0 {
-        // Unlike in xsf (scipy/xsf#379), pi/2 - int_x^inf K0 for 0.5 <= x < 40 (instead of the
-        // series for x < 12), with int_x^inf K0 = int_0^inf exp(-x cosh(u)) / cosh(u) du
-        // (DLMF 10.32.9)
-        tk = FRAC_PI_2 - trapezoid_cosh(x, |w| (-w).exp() / (x + w)) * x * (-x).exp();
+        // Unlike in xsf (scipy/xsf#379), use pi/2 - int_x^inf K0 for 0.5 <= x < 40, with split
+        // pi/2 and the tail int_x^inf K0 = int_0^inf exp(-x cosh(u)) / cosh(u) du (DLMF 10.32.9)
+        // evaluated by quadrature.
+        // The xsf series runs up to x = 12, where its asymptotic expansion takes over.
+        let tail = trapezoid_cosh::<true>(x, |_, c| (-x * c).exp() / (1.0 + c)) * (-x).exp();
+        tk = FRAC_PI_2 + (FRAC_PI_2_DD.lo - tail);
     } else {
         tk = 1.0;
         r = 1.0;
@@ -2397,19 +2404,41 @@ fn itika(x: f64) -> (f64, f64) {
     (ti, tk)
 }
 
-/// `h (f(0) / 2 + f(w_1) + f(w_2) + ...)` with `w_j = x (cosh(j h) - 1)`, i.e. the trapezoidal
-/// rule for `int_0^inf f(x (cosh(u) - 1)) du`, for `f(w)` that decays like `exp(-w)` and has its
-/// nearest singularity at `u = i pi/2` (`w = -x`).
+/// `h * (f(0, 0) / 2 + sum_j f(j h, c_j))` for `j >= 1` and `c_j = cosh(j h) - 1`, i.e. the
+/// trapezoidal rule for `int_0^inf f(u, cosh(u) - 1) du`. The integrands decay like
+/// `exp(-x (cosh(u) - 1))` on the real axis and have their nearest singularities at `u = +-i pi/2`.
 ///
-/// Toward it, `|f|` grows like `exp(x)`, so the step `h = pi^2 / (x + 45)` gives a relative
-/// discretization error of order `exp(x - pi^2 / h) = exp(-45)`.
-fn trapezoid_cosh(x: f64, f: impl Fn(f64) -> f64) -> f64 {
+/// The exponential factor grows to `exp(x)` at the singularities, so the step
+/// `h = pi^2 / (x + 45)` sets the relative mesh error scale to `exp(x - pi^2 / h) = exp(-45)`
+/// times an integrand-dependent prefactor.
+fn trapezoid_cosh<const RECURRENCE: bool>(x: f64, f: impl Fn(f64, f64) -> f64) -> f64 {
     let h = PI * PI / (x + 45.0);
-    let mut s = 0.5 * f(0.0);
+    let mut s = 0.5 * f(0.0, 0.0);
+    let mut error = 0.0;
+    let twice_cosh_h_m1 = if RECURRENCE {
+        let v = (0.5 * h).sinh();
+        4.0 * v * v
+    } else {
+        0.0
+    };
+    let (mut cosh_m1, mut delta) = (0.0, 0.5 * twice_cosh_h_m1);
     for j in 1..=40 {
-        let v = (0.5 * h * f64::from(j)).sinh();
-        let t = f(2.0 * x * v * v);
-        s += t;
+        let u = h * f64::from(j);
+        let c = if RECURRENCE {
+            // Advance cosh(j h) - 1 by the addition formula with positive steps.
+            cosh_m1 += delta;
+            delta += twice_cosh_h_m1 * (1.0 + cosh_m1);
+            cosh_m1
+        } else {
+            let v = (0.5 * u).sinh();
+            2.0 * v * v
+        };
+        let t = f(u, c);
+        // Sum the quadrature terms with compensation.
+        let y = t - error;
+        let next = s + y;
+        error = (next - s) - y;
+        s = next;
         if t < 1e-17 * s {
             break;
         }
@@ -2556,7 +2585,8 @@ fn itjya(x: f64) -> (f64, f64) {
     (tj, ty)
 }
 
-fn ittika(x: f64) -> (f64, f64) {
+/// For nonzero `x`, the K0 integral is NaN when `compute_k0` is false.
+fn ittika(x: f64, compute_k0: bool) -> (f64, f64) {
     // =========================================================
     // Purpose: Integrate [I0(t)-1]/t with respect to t from 0
     //          to x, and K0(t)/t with respect to t from x to ∞
@@ -2612,8 +2642,8 @@ fn ittika(x: f64) -> (f64, f64) {
             r = 0.25 * r * (f64::from(k) - 1.0) / f64::from(k * k * k) * x * x;
             tti += r;
             // Unlike in xsf (scipy/xsf#379), stop at machine epsilon instead of 1e-12, which loses
-            // up to 2e-13
-            if (r / tti).abs() < f64::EPSILON {
+            // up to 2e-13. Scaling the positive, normal sum by epsilon is exact.
+            if r < tti * f64::EPSILON {
                 break;
             }
         }
@@ -2628,6 +2658,11 @@ fn ittika(x: f64) -> (f64, f64) {
         let rc = x * (TAU * x).sqrt();
         tti = tti * x.exp() / rc;
     }
+    // Unlike in xsf, skip the K0 integral for negative arguments, where it is undefined.
+    if !compute_k0 {
+        return (tti, f64::NAN);
+    }
+
     let ttk = if x <= 1.0 {
         let ln_half_x = (x / 2.0).ln();
         let e0 = (0.5 * ln_half_x + el) * ln_half_x + PI * PI / 24.0 + 0.5 * el * el;
@@ -2645,9 +2680,9 @@ fn ittika(x: f64) -> (f64, f64) {
         }
         e0 - 0.125 * x * x * b1
     } else if x < 40.0 {
-        // Unlike in xsf (scipy/xsf#379), the trapezoidal rule on int_0^inf E1(x cosh(u)) du
-        // (DLMF 10.32.9)
-        trapezoid_cosh(x, |w| (-w).exp() * scaled_exp1(x + w) / (x + w)) * (-x).exp()
+        // Unlike in xsf (scipy/xsf#379), apply the trapezoidal rule to int_0^inf u tanh(u)
+        // exp(-x cosh(u)) du, from int_0^inf E1(x cosh(u)) du by parts (DLMF 10.32.9).
+        trapezoid_cosh::<false>(x, |u, c| (u * u.tanh()) * (-x * c).exp()) * (-x).exp()
     } else {
         let mut ttk_ = 1.0;
         r = 1.0;
@@ -2860,16 +2895,13 @@ pub fn it2j0y0(mut x: f64) -> (f64, f64) {
 #[must_use]
 #[inline]
 pub fn it1i0k0(mut x: f64) -> (f64, f64) {
-    let mut flag = false;
-
-    if x < 0.0 {
+    let negative = x < 0.0;
+    if negative {
         x = -x;
-        flag = true;
     }
-    let (mut i0int, mut k0int) = itika(x);
-    if flag {
+    let (mut i0int, k0int) = itika(x, !negative);
+    if negative {
         i0int = -i0int;
-        k0int = f64::NAN; /* domain error */
     }
     (i0int, k0int)
 }
@@ -2891,17 +2923,11 @@ pub fn it1i0k0(mut x: f64) -> (f64, f64) {
 #[must_use]
 #[inline]
 pub fn it2i0k0(mut x: f64) -> (f64, f64) {
-    let mut flag = false;
-
-    if x < 0.0 {
+    let negative = x < 0.0;
+    if negative {
         x = -x;
-        flag = true;
     }
-    let (i0int, mut k0int) = ittika(x);
-    if flag {
-        k0int = f64::NAN; /* domain error */
-    }
-    (i0int, k0int)
+    ittika(x, !negative)
 }
 
 // Riccati-Bessel
