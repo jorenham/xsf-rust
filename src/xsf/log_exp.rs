@@ -31,10 +31,11 @@ pub fn expit<T: Float>(x: T) -> T {
 #[must_use]
 #[inline]
 pub fn exprel<T: Float>(x: T) -> T {
-    let y = x.exp_m1();
     if x.abs() < T::epsilon() {
-        T::one()
-    } else if x == T::infinity() {
+        return T::one();
+    }
+    let y = x.exp_m1();
+    if x == T::infinity() {
         x
     } else if y.is_infinite() {
         // Unlike in xsf, not infinite where e^x overflows but e^x / x does not (x < ~716.4)
