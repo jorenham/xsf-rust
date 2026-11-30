@@ -651,11 +651,14 @@ pub(crate) fn ln_dd(v: impl Into<Dd>) -> Dd {
     v.ldexp(1 - k).log() + LOG2 * f64::from(k - 1)
 }
 
+// Below this midpoint, the nearest integer is a Gamma pole.
+const NEAREST_POLE_CUTOFF: f64 = 0.5;
+
 /// A lower bound `d` of the distance of `g.hi + [-|g.lo|, |g.lo|]` to the integers (negative if it
 /// contains one), or `None` if `g < 1/2` and `d <= 0`, i.e. at (or too close to) a pole of `Gamma`
 pub(crate) fn pole_distance(g: Dd) -> Option<f64> {
     let d = (g.hi - g.hi.round()).abs() - g.lo.abs();
-    (!(g.hi < 0.5 && d <= 0.0)).then_some(d)
+    (!(g.hi < NEAREST_POLE_CUTOFF && d <= 0.0)).then_some(d)
 }
 
 /// The relative rounding error of a few `f64` operations, in the error bounds of `ln_gamma`
@@ -670,6 +673,7 @@ const DD_ROUNDING: f64 = 4.0 * MACHEP * MACHEP;
 ///   (DLMF 5.11.1)
 /// - for `g <= -13` or within `|g.lo|` of a pole, by the reflection formula
 ///   `Gamma(g) Gamma(1 - g) = pi / sin(pi g)` (DLMF 5.5.3), with `ln_sinpi`
+///   (also if the quadratic error near a pole can exceed `HYP2F1_ETHRESH`)
 /// - else by `lgam` at `g.hi`, to first order in `g.lo`
 ///
 /// The second-order term `f'' g.lo^2 / 2` of `f = ln Gamma` is bounded between `g.hi` and
@@ -686,8 +690,12 @@ pub(crate) fn ln_gamma(g: impl Into<Dd>) -> Option<(Dd, f64, f64)> {
         // (the correction is below 0.01, and its error below eps)
         return Some((v, 1.0, 2.0 * MACHEP + 16.0 * MACHEP * MACHEP * v.hi.abs()));
     }
+    let taylor_tol = HYP2F1_ETHRESH.sqrt();
     match pole_distance(g) {
-        Some(d) if g.hi > -13.0 => {
+        // Unlike in xsf, reflect if the Taylor error near a pole can exceed tolerance.
+        Some(d)
+            if g.hi > -13.0 && (g.hi >= NEAREST_POLE_CUTOFF || g.lo.abs() <= d * taylor_tol) =>
+        {
             let (v, sign) = lgam_sgn(g.hi);
             if !v.is_finite() {
                 return None;
@@ -745,7 +753,7 @@ pub(crate) fn trigamma_lo(g: Dd, d: f64) -> f64 {
     let lo = g.lo.abs();
     if lo == 0.0 {
         0.0
-    } else if g.hi < 0.5 {
+    } else if g.hi < NEAREST_POLE_CUTOFF {
         (d.powi(-2) + PI * PI) * lo
     } else {
         let g = g.hi - lo;

@@ -26,6 +26,52 @@ fn test_hyp2f1_terminating_euler_above_one() {
 }
 
 #[test]
+fn test_hyp2f1_tiny_upper_balance_minus_one() {
+    let (a, b) = (0.527, 3.7e-16);
+    let (p, q) = (-0.1, -2e-7);
+    let equal_uppers = [1e-16, 1e-16, -0.999_999_999_999_999_9, -2.0_f64.powi(53)];
+    let near_endpoint =
+        [-0.968_926_769_533_066_8, -3.557_101_111_995_986e-7, -1.968_927_125_243_178, -1e12];
+    // Arb at the exact binary64 inputs.
+    for ([a, b, c, x], expected, rtol) in [
+        ([a, b, (a - 1.0) + b, 1.0 - 8e-6], 0.999_999_999_902_225, 8e-15),
+        ([p, q, (p + q) - 1.0, -2.8e138], -257.553_559_504_284, 8e-15),
+        ([-0.684, 0.001, -1.683, -1.46e222], -2.965_803_117_109_016e146, 8e-15),
+        (equal_uppers, 0.999_999_999_999_996_8, 8e-15),
+        (near_endpoint, 0.094_065_111_463_328_15, 1e-12),
+        ([-0.85, 0.0005, -1.8495, -10_171_660.0], 0.000_420_961_581_976_008_53, 1e-13),
+    ] {
+        let values = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+        np_assert_allclose!(values, [expected; 2], rtol = rtol);
+    }
+}
+
+#[test]
+fn test_hyp2f1_rounded_pfaff_cancellation() {
+    let (a, b, c, x) = (
+        -1.115_058_616_596_956_3,
+        -1.110_565_838_504_421_7,
+        -3.225_624_455_101_377_7,
+        -19_501_739.210_507_188,
+    );
+    // Arb at the exact binary64 inputs.
+    np_assert_allclose!([xsf::hyp2f1(a, b, c, x)], [6_260_156.503_465_168], rtol = 8e-15);
+}
+
+#[test]
+fn test_hyp2f1_rounded_pfaff_terminating_euler() {
+    // Arb at the exact binary64 inputs.
+    for (a, b, x, expected) in [
+        (0.25, 1e-16, -1e5, 0.999_999_999_999_999),
+        (0.5, 2.0_f64.powi(-56), -1e6, 0.999_999_999_999_999_9),
+    ] {
+        let c = a - 1.0;
+        let values = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+        np_assert_allclose!(values, [expected; 2], rtol = 2e-15);
+    }
+}
+
+#[test]
 fn test_hyp2f1_symmetric_real() {
     // Arb at the two ends of the transformed parameter range.
     for (h, expected) in [(0.5, 1.372_880_500_618_350_2), (32.0, 105_012_102.535_169_36)] {
