@@ -74,23 +74,20 @@ fn test_hyp2f1_rounded_pfaff_terminating_euler() {
 #[test]
 fn test_hyp2f1_c64_zero_balance_negative_parameters() {
     // Arb at the exact binary64 inputs, using the upper lip for real z > 1.
-    for (z, expected) in [
+    let outside = (-31.996_093_75, -19.000_000_016_726_645, -50.996_093_766_726_645);
+    for ((a, b, c), z, expected, rtol) in [
         (
+            outside,
             c64(1.95625, -1.171_068_501_684_656_5e-16),
             c64(8.909_902_740_001_373e-8, 4.682_022_754_125_853e-15),
+            3e-9,
         ),
-        (c64(1.1, 0.0), c64(-2.249_716_020_648_990_7e-14, 1.182_192_817_485_151_7e-21)),
-    ] {
-        let actual =
-            xsf::hyp2f1(-31.996_093_75, -19.000_000_016_726_645, -50.996_093_766_726_645, z);
-        np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 3e-9);
-    }
-    let (a, b) = (-32.003_906_25, -133.296_858_790_164_72);
-    for (a, b) in [(a, b), (b, a)] {
-        let actual = xsf::hyp2f1(a, b, -165.300_765_040_164_72, c64(0.84375, 0.0));
-        np_assert_allclose!([actual], [c64(5.646_948_386_747_037e-18, 0.0)], rtol = 1e-13);
-    }
-    for ((a, b, c), z, expected, rtol) in [
+        (
+            outside,
+            c64(1.1, 0.0),
+            c64(-2.249_716_020_648_990_7e-14, 1.182_192_817_485_151_7e-21),
+            3e-9,
+        ),
         (
             (-32.25, -19.25, -51.5),
             c64(1.95, 1e-6),
@@ -124,6 +121,11 @@ fn test_hyp2f1_c64_zero_balance_negative_parameters() {
     ] {
         let actual = xsf::hyp2f1(a, b, c, z);
         np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = rtol);
+    }
+    let (a, b) = (-32.003_906_25, -133.296_858_790_164_72);
+    for (a, b) in [(a, b), (b, a)] {
+        let actual = xsf::hyp2f1(a, b, -165.300_765_040_164_72, c64(0.84375, 0.0));
+        np_assert_allclose!([actual], [c64(5.646_948_386_747_037e-18, 0.0)], rtol = 1e-13);
     }
 }
 
