@@ -1355,8 +1355,10 @@ pub(crate) fn cyl_bessel_y_c64(v: f64, z: C64) -> C64 {
 fn bessel_small_argument_overflow(v: f64, z: C64, weight: f64) -> Option<C64> {
     let m = z.linf_norm();
     let fraction = v.fract();
-    let supported =
-        matches!(fraction, 0.0 | 0.5) || v >= 1.0 && (0.125..=0.875).contains(&fraction);
+    let supported = matches!(fraction, 0.0 | 0.5)
+        || v >= 1.0 && (0.125..=0.875).contains(&fraction)
+        // For noninteger v > 1, binary64 spacing bounds the tail by 4m^2/eps <= 2m if m <= eps/2.
+        || v > 1.0 && m <= f64::EPSILON / 2.0;
     if v <= 0.0 || !supported || !z.is_finite() || z.re == 0.0 || z.im == 0.0 || m > 0.125 {
         return None;
     }

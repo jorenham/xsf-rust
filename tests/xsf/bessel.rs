@@ -74,6 +74,13 @@ fn test_bessel_y_and_k_signed_half_order_overflow() {
 #[test]
 fn test_bessel_y_and_k_signed_small_argument_overflow() {
     let inf = f64::INFINITY;
+    for (z, y, k) in [
+        (c64(1e-110, 1e-110), c64(inf, inf), c64(-inf, -inf)),
+        (c64(1e-110, -1e-110), c64(inf, -inf), c64(-inf, inf)),
+    ] {
+        assert_eq!(xsf::bessel_y(3.01, z), y);
+        assert_eq!(xsf::bessel_k(3.01, z), k);
+    }
     for re_sign in [-1.0, 1.0] {
         for im_sign in [-1.0, 1.0] {
             let z = c64(re_sign * 1e-100, im_sign * 3e-101);
@@ -216,6 +223,7 @@ fn test_bessel_i_complex_reflection_overflow_signs() {
         (-3.5, c64(1e-100, 1e-100), c64(inf, inf)),
         (-4.5, c64(1e-100, 3e-101), c64(inf, -inf)),
         (-4.25, c64(1e-100, 3e-101), c64(inf, -inf)),
+        (-2.000_000_000_000_000_4, c64(1e-170, 2e-171), c64(inf, -inf)),
     ] {
         assert_eq!(xsf::bessel_i(v, z), expected);
         assert_eq!(xsf::bessel_i(v, z.conj()), expected.conj());
