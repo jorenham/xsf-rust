@@ -49,6 +49,16 @@ fn test_betainc_gamma_overflow_threshold() {
         x,
     ];
     xsref::np_assert_allclose!(actual, expected, rtol = 2e-15);
+
+    // Gamma overflows both when a + b equals MAXGAM and when a itself equals MAXGAM.
+    let (a, b) = (171.624_376_956_302_7, -0.5);
+    let actual = [xsf::beta(a, b)];
+    let expected = [-46.338_677_662_334_405];
+    xsref::np_assert_allclose!(actual, expected, rtol = 5e-13);
+
+    let actual = [xsf::betaln(a, b)];
+    let expected = [3.835_976_983_041_071_3];
+    xsref::np_assert_allclose!(actual, expected, rtol = 2e-13);
 }
 
 #[test]
