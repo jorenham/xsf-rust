@@ -223,6 +223,32 @@ fn test_complex_erfc_rescales_finite_overflow_companion() {
             );
         }
     }
+
+    // Arb at the exact binary64 inputs. Use componentwise condition number times epsilon.
+    for (z, re, im, rtol) in [
+        (
+            c64(399.789_557_723_586_7, 400.685_326_346_863_46),
+            1.795_685_372_057_100_6e308,
+            f64::NEG_INFINITY,
+            1.5e-10,
+        ),
+        (
+            c64(400.0, 400.899_613_369_731_24),
+            3.556_498_518_822_336_7e307,
+            f64::NEG_INFINITY,
+            3.3e-8,
+        ),
+        (
+            c64(-400.0, -400.899_613_369_731_24),
+            -3.556_498_518_822_336_7e307,
+            f64::INFINITY,
+            3.3e-8,
+        ),
+    ] {
+        let actual = xsf::erfc(z);
+        xsref::np_assert_allclose!([actual.re], [re], rtol = rtol);
+        assert_eq!(actual.im, im);
+    }
 }
 
 #[test]
