@@ -20,7 +20,6 @@ import re
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 import warnings
 import zlib
@@ -216,6 +215,8 @@ SLOW_RATIO: Final = 2.0
 FAST_MARK: Final = "\u26a1"  # high voltage, a yellow emoji
 SCIPY_MARK: Final = "\u2021"
 CPU_CORE_LIST: Final = Path("/sys/devices/cpu_core/cpus")
+# Fixed rather than in the temp directory, which can differ between sessions.
+BENCH_LOCK: Final = Path("/tmp/xsf-rust-bench.lock")
 NO_TURBO: Final = Path("/sys/devices/system/cpu/intel_pstate/no_turbo")
 REPORT: Final = accuracy.ROOT / "docs" / "performance.md"
 
@@ -259,7 +260,8 @@ METHOD: Final = """\
   minimum, minus one.
   The typical spread is the median across all timings. The ratio's ± radius covers the range
   from Rust minimum / reference median to Rust median / reference minimum.
-  Marks and counts use the symmetric interval ratio ± radius before rounding.
+  Marks and counts use the symmetric interval ratio ± radius before rounding; the displayed
+  radius also covers the rounding of the ratio.
 - Run `just bench` to regenerate this report. It needs `cargo`, `g++`, `uv`, and internet
   access for the first download of xsf.
 """
@@ -331,7 +333,7 @@ def cpu_model() -> str:
 @contextmanager
 def measurement_lock() -> Generator[None]:
     """Hold the host-wide benchmark lock, so that concurrent runs measure one at a time."""
-    with (Path(tempfile.gettempdir()) / "xsf-rust-bench.lock").open("a") as lock:
+    with BENCH_LOCK.open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -376,7 +378,10 @@ def turbo_off() -> Generator[str]:
         return
     # The kernel can clamp min_perf_pct when turbo turns off.
     min_perf = NO_TURBO.with_name("min_perf_pct")
-    original_min = min_perf.read_text()
+    try:
+        original_min = min_perf.read_text()
+    except OSError:
+        original_min = None
     try:
         NO_TURBO.write_text("1\n")
     except OSError as error:
@@ -389,15 +394,18 @@ def turbo_off() -> Generator[str]:
     try:
         yield "off for this run"
     finally:
-        signal.signal(signal.SIGTERM, previous)
+        # Ignore SIGTERM until both settings are restored.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
         NO_TURBO.write_text(original)
-        if min_perf.read_text() != original_min:
+        if original_min is not None:
             try:
-                min_perf.write_text(original_min)
+                if min_perf.read_text() != original_min:
+                    min_perf.write_text(original_min)
             except OSError as error:
                 accuracy.log(
                     f"warning: could not restore min_perf_pct to {original_min.strip()} ({error})"
                 )
+        signal.signal(signal.SIGTERM, previous)
 
 
 def significant(ns: float) -> str:
