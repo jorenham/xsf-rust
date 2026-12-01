@@ -445,32 +445,44 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num>(
     if exponent == 0 {
         forward_recur(m_abs, n.wrapping_add(1), recurrence, &mut p, |j, p| f(j, p[1]));
     } else {
+        // ldexp applies at most three binary64 factors.
+        const MAX_SCALE: i64 = 3 * (f64::MAX_EXP as i64 - 1);
         // Unlike in xsf, retain the scale as the degree recurrence grows (DLMF 14.10.3).
         legendre_recur_pair(m_abs, n, p, recurrence, |j, pair| {
-            if exponent < 0 && pair[0].abs().max(pair[1].abs()) > SPECFUN_BIG {
+            if (!NORM || exponent < 0) && pair[0].abs().max(pair[1].abs()) > SPECFUN_BIG {
                 *pair = pair.map(|v| v / SPECFUN_BIG);
                 exponent += i64::from(SPECFUN_BIG_LOG2);
             }
-            f(j, pair[1].ldexp(exponent.max(-4096) as i32));
+            f(j, pair[1].ldexp(exponent.clamp(-MAX_SCALE, MAX_SCALE) as i32));
         });
     }
 }
 
 // Unlike in xsf, scale diagonals that can underflow.
-fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(m: i32, z: T, branch_cut: i32) -> bool {
-    let order = m.unsigned_abs();
+fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
+    n: i32,
+    m: i32,
+    z: T,
+    branch_cut: i32,
+) -> bool {
+    #[expect(clippy::cast_possible_wrap, reason = "binary64 precision fits i32")]
+    const SMALL_ORDER: i32 = f64::MANTISSA_DIGITS.next_power_of_two() as i32;
+    let order = m.wrapping_abs();
+    // Off z = +-1, orders below 32 lose at most 31 * (53 + 12) / 2 bits. i32::MIN wraps.
+    if T::COMPLEX || (NORM && branch_cut != 2) || order < SMALL_ORDER / 2 {
+        return false;
+    }
     if !NORM {
-        const SMALL_ORDER: u32 = f64::MANTISSA_DIGITS.next_power_of_two();
         const MIN_NORMAL_EXP: i32 = f64::MIN_EXP - 1;
-        // Up to SMALL_ORDER, allow log2(2 |m|) bits per order for the negative-order divisor.
-        #[expect(clippy::cast_possible_wrap, reason = "both constants fit i32")]
+        // Speed shortcut: allow log2(2 |m|) bits per order for the negative-order divisor.
+        #[expect(clippy::cast_possible_wrap, reason = "logarithm fits i32")]
         const FAR_DISTANCE: f64 =
-            utils::pow2(2 * (MIN_NORMAL_EXP / SMALL_ORDER as i32 + 1 + SMALL_ORDER.ilog2() as i32));
-        // Off z = +-1, orders below 32 lose at most 31 * (53 + 12) / 2 bits.
-        if T::COMPLEX || order < SMALL_ORDER / 2 || m == i32::MIN {
+            utils::pow2(2 * (MIN_NORMAL_EXP / SMALL_ORDER + 1 + SMALL_ORDER.ilog2() as i32));
+        if order <= SMALL_ORDER && z.real().abs() <= 1.0 - FAR_DISTANCE {
             return false;
         }
-        if order <= SMALL_ORDER && z.real().abs() <= 1.0 - FAR_DISTANCE {
+        // Orders above the degree give zero without the diagonal.
+        if order > n {
             return false;
         }
         // Lower bounds use the nearer endpoint and the largest negative-order divisor.
@@ -480,7 +492,7 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(m: i32, z: T, branch_
         return distance > 0.0
             && order * (distance / (divisor * divisor)).log2() < 2.0 * f64::from(MIN_NORMAL_EXP);
     }
-    if T::COMPLEX || branch_cut != 2 || m == i32::MIN || order < 32 || z.abs() >= 1.0 {
+    if z.abs() >= 1.0 {
         return false;
     }
     // For binary64 |z| < 1, 1 - z² is at least 2^-52, so orders below 32 are safe.
@@ -492,7 +504,7 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(m: i32, z: T, branch_
 /// Compute the associated Legendre polynomial of degree n and order m.
 fn assoc_legendre_p_t<const NORM: bool, T: Num>(n: i32, m: i32, z: T, branch_cut: i32) -> T {
     let mut diagonal = (T::from(0.0), 0);
-    let scale = assoc_legendre_scale_diagonal::<NORM, T>(m, z, branch_cut);
+    let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, m, z, branch_cut);
     assoc_legendre_p_for_each_m_abs_m::<NORM, T>(m, z, branch_cut, scale, |_, v, e| {
         diagonal = (v, e);
     });
@@ -514,7 +526,7 @@ fn assoc_legendre_p_all_t<const NORM: bool, T: Num>(
     let limit = m.min(n);
     // Unlike in xsf, gate scaling on the negative-order diagonal, which has smaller factors.
     let limit = if NORM { limit } else { limit.wrapping_neg() };
-    let scale = assoc_legendre_scale_diagonal::<NORM, T>(limit, z, branch_cut);
+    let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, limit, z, branch_cut);
     for order in [m, m.wrapping_neg()] {
         assoc_legendre_p_for_each_m_abs_m::<NORM, T>(order, z, branch_cut, scale, |m, v, e| {
             let column = if m >= 0 { m } else { m + extent1 };

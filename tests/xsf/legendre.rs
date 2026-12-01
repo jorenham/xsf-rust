@@ -241,6 +241,13 @@ fn test_assoc_legendre_p_diagonal_underflow() {
         assert_eq!(xsf::assoc_legendre_p(n, 60, x), expected);
         assert_eq!(values[n as usize][60], expected);
     }
+
+    let x = 1.0 - 1e-7;
+    xsref::np_assert_allclose!(
+        [xsf::assoc_legendre_p(2143, 340, x), xsf::assoc_legendre_p_all(2143, 340, x)[2143][340]],
+        [1.079_206_871_310_483_3e308; 2],
+        rtol = 3e-13
+    );
 }
 
 #[test]
