@@ -6,11 +6,14 @@ use core::f64::consts::PI;
 use super::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, gamma2, psi_spec, specfun_convinf};
 use crate::ext::{exp_rounded, ln_dd, ln_gamma};
 use crate::utils::{EPSILON_SQ, MIN_SUBNORMAL_EXP, neg_one_pow};
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod};
 use crate::xsf::tools::int_x86;
 
 /// The relative tolerance of the series in `lpmv0`
 const LPMV0_EPS: f64 = 1e-14;
+const LPMV0_MAX_TERMS: u32 = 100;
+// Near -1, where the relative roundoff bound EPSILON / (1 + x) of 1 - x*x exceeds LPMV0_EPS
+const LPMV0_NEAR_X: f64 = -1.0 + f64::EPSILON / LPMV0_EPS;
 
 pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
     // ========================================================
@@ -175,13 +178,25 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         return lpmv_scaled_integer(x, m, nv - m);
     }
     if (nv > 2) && (nv > mx) {
-        // Near -1, where the relative roundoff bound EPSILON / (1 + x) of 1 - x*x exceeds LPMV0_EPS
-        if x < -1.0 + f64::EPSILON / LPMV0_EPS && v0 != 0.0 && excess >= 2.0 && x > -1.0 {
+        // Reserve half the term budget to lose two significands, plus two small terms.
+        const TAIL_TERMS: u32 = LPMV0_MAX_TERMS / 2;
+        const BITS: u32 = (2 * f64::MANTISSA_DIGITS).div_ceil(TAIL_TERMS - 2);
+        const RATIO: f64 = 1.0 / (1_u32 << BITS) as f64;
+        // Unlike in xsf, use the endpoint expansion if its tail has room to decay.
+        if x <= -1.0 + RATIO && v0 != 0.0 && excess >= 2.0 && x > -1.0 {
             let distance = 1.0 + x;
             let step = order + 1.0;
+            let k = f64::from(TAIL_TERMS);
+            let a = k + order;
+            let fits = if x < LPMV0_NEAR_X {
+                distance * order <= 1.0
+            } else {
+                // Bound both signs of the regular term ratio from k onward.
+                // The coefficient ratios are at most RATIO from term 50 onward.
+                order <= k && distance * (vx * (vx + 1.0) - a * (a - 1.0)) <= 2.0 * RATIO * k * a
+            };
             // Bound the regular 2F1 term ratios by 1/2 from k = 2(m + 1), before log/psi weighting.
-            if distance * order <= 1.0 && 0.5 * distance * vx * (vx + 1.0) <= step * (step + order)
-            {
+            if fits && 0.5 * distance * vx * (vx + 1.0) <= step * (step + order) {
                 // Unlike in xsf, try the endpoint series at the requested degree.
                 let endpoint = lpmv0::<true>(vx, mx, x, false, false);
                 if endpoint.is_finite() && (neg_m == 0 || endpoint.abs() < SPECFUN_INF) {
@@ -471,8 +486,6 @@ fn lpmv0<const ENDPOINT: bool>(
         neg_one_pow(m) * c0 * pmv
     } else {
         // DLMF 14.3.5, 15.8.10
-        const MAX_TERMS: i32 = 100;
-
         // Unlike in xsf, reduce the endpoint phase before multiplying the degree by pi.
         let (vs, cot) = if ENDPOINT {
             (crate::sinpi(v) / PI, PI / (PI * (v - v.round())).tan())
@@ -504,9 +517,44 @@ fn lpmv0<const ENDPOINT: bool>(
                 / (f64::from(j) * (f64::from(j) * f64::from(j) - v * v));
         }
         let mut pmv = pa + s1 - 1.0 / (f64::from(m) - v) + (0.5 * (1.0 + x)).ln();
+        let u = 0.5 * (1.0 + x);
+        let order = f64::from(m);
+        // Unlike in xsf, use double-double for wider or initially growing endpoint series.
+        // The first coefficient ratio may exceed one in magnitude.
+        if ENDPOINT && (x >= LPMV0_NEAR_X || u * v * (v + 1.0) > order + 1.0) {
+            let mut term = Dd::from(pmv);
+            let mut sum = term;
+            let mut coefficient = Dd::ONE;
+            let mut previous_small = false;
+            let v = Dd::from(v);
+            for k in 1..=LPMV0_MAX_TERMS {
+                let k = f64::from(k);
+                let a = k + order;
+                let product = (-v + (a - 1.0)) * (v + a);
+                let denominator = k * a;
+                let inv = 1.0 / denominator;
+                let (hi, lo) = two_prod(denominator, inv);
+                let inv = Dd::from(inv) + ((1.0 - hi) - lo) * inv;
+                let scale = inv * u;
+                let ratio = product * scale;
+                // Multiply the psi weight difference by the coefficient ratio.
+                let weight_step = scale * (2.0 * a - 1.0) - ratio * inv * (k + a);
+                term = term * ratio + coefficient * weight_step;
+                coefficient = coefficient * ratio;
+                sum = sum + term;
+                let small = term.hi.abs() < eps * sum.hi.abs();
+                if small && previous_small {
+                    return pv0 + sum.hi * vs * c0;
+                }
+                previous_small = small;
+            }
+            if x >= LPMV0_NEAR_X {
+                return f64::NAN;
+            }
+        }
         let mut r = 1.0;
         let mut previous_small = false;
-        for k in 1..=MAX_TERMS {
+        for k in 1..=LPMV0_MAX_TERMS {
             r = 0.5
                 * r
                 * (-v + f64::from(m) + f64::from(k) - 1.0)
@@ -534,7 +582,7 @@ fn lpmv0<const ENDPOINT: bool>(
                 break;
             }
             previous_small = small;
-            if ENDPOINT && k == MAX_TERMS {
+            if ENDPOINT && k == LPMV0_MAX_TERMS {
                 // Unlike in xsf, discard the series if it has yet to converge at the cap.
                 return f64::NAN;
             }
