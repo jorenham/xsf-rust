@@ -4,7 +4,7 @@
 
 use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::Real;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 
 /// The `|q|` above which [`recurrence`] rescales, so that its products stay finite
 const BIG: f64 = pow2(BIG_EXP);
@@ -185,24 +185,38 @@ fn hahn_q_x_retry(
 
 /// `t0 Q_n(x)` for `x < 1` by its 3F2 sum (DLMF 18.20.5), whose terms after the first all have the
 /// sign of `-t0 x`
-fn hahn_q_sum(n: u32, a1: f64, b1: f64, big_n: f64, x: f64, mut t: f64) -> f64 {
+///
+/// `SCALED` keeps the terms at most 1 in magnitude, and returns the sum as `(s, e)` for `s 2^e`;
+/// unscaled, `e = 0`.
+fn hahn_q_sum<const SCALED: bool>(
+    n: u32,
+    a1: f64,
+    b1: f64,
+    big_n: f64,
+    x: f64,
+    mut t: f64,
+) -> (f64, i64) {
     // For subnormal x, the terms after the first (which are proportional to x, since `k - x = k`
     // for `k >= 1`) are scaled by 2^52, so that they stay normal.
     if x != 0.0 && x.abs() < f64::MIN_POSITIVE {
         let scale = pow2(52);
-        let s = hahn_q_sum(n, a1, b1, big_n, x * scale, t);
-        return t + (s - t) / scale;
+        let (s, _) = hahn_q_sum::<false>(n, a1, b1, big_n, x * scale, t);
+        return (t + (s - t) / scale, 0);
     }
     let n = f64::from(n);
-    let mut s = t;
+    let (mut s, mut exp) = (t, 0);
     let mut k = 0.0;
     while k < n {
         // `k - x` last, so that a tiny x doesn't underflow
         t *= (n - k) / (k + 1.0) * ((n + k - 1.0 + a1 + b1) / (k + a1)) / (big_n - k) * (k - x);
+        if SCALED && t.abs() > 1.0 {
+            let (m, e) = frexp_f64(t);
+            (s, t, exp) = (ldexp_f64(s, -e), m, exp + i64::from(e));
+        }
         s += t;
         k += 1.0;
     }
-    s
+    (s, exp)
 }
 
 /// `Q_n(N) = (-1)^n (beta + 1)_n / (alpha + 1)_n`, the factor of the reflection
@@ -235,6 +249,25 @@ fn hahn_q_scaled_seed(n: u32, a1: Dd, b1: Dd) -> (Dd, i64) {
         (q, exp) = (m, exp + i64::from(be - ae + e));
     }
     (q, exp)
+}
+
+/// `q 2^exp`, saturating the exponent, as `as i32` would wrap
+fn ldexp_i64(q: f64, exp: i64) -> f64 {
+    ldexp_f64(q, exp.clamp(i32::MIN.into(), i32::MAX.into()) as i32)
+}
+
+/// `Q_n(x)` for `x > N - 1` by the reflected sum, from a seed with its own binary exponent, for
+/// when `Q_n(N) = q0` is not normal
+#[cold]
+fn hahn_q_sum_reflected(n: u32, a1: f64, b1: f64, big_n: f64, x: f64, q0: f64) -> f64 {
+    let (seed, exp0) = hahn_q_scaled_seed(n, Dd::new(a1), Dd::new(b1));
+    let (q, exp) = hahn_q_sum::<true>(n, b1, a1, big_n, big_n - x, seed.hi);
+    // With terms at most 1, only an overflowing term ratio makes the sum nonfinite.
+    if q.is_finite() {
+        ldexp_i64(q, exp0 + exp)
+    } else {
+        hahn_q_sum::<false>(n, b1, a1, big_n, big_n - x, q0).0
+    }
 }
 
 /// Error bound of the scaled `A_k + C_k`, relative to the computed value: 18 roundings (at most 8
@@ -275,13 +308,11 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
         // A normalized seed keeps the lattice products away from underflow and overflow.
         let (q, scale, _) =
             hahn_q_x::<_, true>(n, Dd::new(a), Dd::new(b), big_n, steps as u32, q0, 0.0);
-        // Saturate, as `as i32` would wrap.
-        let ldexp = |q: Dd, exp: i64| q.ldexp(exp.clamp(i32::MIN.into(), i32::MAX.into()) as i32);
         // A nonfinite recurrence from a tiny seed: keep the seed.
         if exp < 0 && !q.is_finite() {
-            return ldexp(q0, exp).hi;
+            return ldexp_i64(q0.hi, exp);
         }
-        return ldexp(q, exp + scale * i64::from(BIG_EXP)).hi;
+        return ldexp_i64(q.hi, exp + scale * i64::from(BIG_EXP));
     }
     hahn_q_n::<true>(n, a, b, big_n, x)
 }
@@ -328,9 +359,14 @@ pub fn eval_hahn(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
     // x < 1 and x > N - 1 (reflected): the sum, whose terms after the first have one sign; in
     // between, it can cancel catastrophically
     if x < 1.0 {
-        hahn_q_sum(n, a1, b1, big_nf, x, 1.0)
+        hahn_q_sum::<false>(n, a1, b1, big_nf, x, 1.0).0
     } else if x > big_nf - 1.0 {
-        hahn_q_sum(n, b1, a1, big_nf, big_nf - x, hahn_q_big_n(n, a1, b1))
+        let q0 = hahn_q_big_n(n, a1, b1);
+        if q0.is_normal() {
+            hahn_q_sum::<false>(n, b1, a1, big_nf, big_nf - x, q0).0
+        } else {
+            hahn_q_sum_reflected(n, a1, b1, big_nf, x, q0)
+        }
     } else if x.fract() == 0.0 && nf > x.min(big_nf - x) {
         // At integer x, Q_n(x) is a minimal solution of the recurrence in n for large n and x near
         // 0 or N. By the duality DLMF 18.21.1, the difference equation in x is stable there, if

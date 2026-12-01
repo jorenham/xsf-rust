@@ -220,3 +220,22 @@ fn test_eval_hahn_cancelling_shapes() {
     ];
     np_assert_allclose!(actual, desired, rtol = 1e-14, atol = 0.0);
 }
+
+#[test]
+fn test_eval_hahn_beyond_n() {
+    // Q_n(N) underflows here.
+    let actual = [
+        eval_hahn(500, 1000, 1e6, 0.0, 1500.5),
+        eval_hahn(500, 1000, 1e6, 0.0, 1100.0),
+        eval_hahn(33, 100, 1e20, -0.9, 101.0),
+        eval_hahn(5, 20, 1e200, -0.9, 21.0),
+    ];
+    // Terminating 3F2 sums evaluated by Arb at the binary64 inputs.
+    let desired = [
+        1.029_019_008_421_615,
+        1.084_256_613_955_041_9e-184,
+        -3.393_368_503_234_426e-27,
+        -6.449_948_400_412_796e-5,
+    ];
+    np_assert_allclose!(actual, desired, rtol = 1e-14, atol = 0.0);
+}
