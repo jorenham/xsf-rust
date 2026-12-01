@@ -14,7 +14,7 @@ use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, LN_2, PI, SQRT_2, TAU};
 use num_complex::Complex64;
 use num_traits::ToPrimitive;
 
-use crate::ext::ln_dd;
+use crate::ext::{exp_rounded, ln_dd};
 use crate::utils::{
     DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI, SQRT_TAU, mul_exp, neg_one_pow,
     pow2,
@@ -165,6 +165,7 @@ const UNIFORM_V: f64 = 20.0;
 
 const D_X_MIN: f64 = 53.0;
 const D_X_MAX: f64 = 60.0;
+// One quarter of the Gaussian exponent coefficient in exp(-x^2 / 4).
 const PB_GAUSSIAN_SCALE: f64 = 1.0 / 16.0;
 
 /// The small-argument series for V.
@@ -1747,17 +1748,44 @@ fn pb_scaled_d(orders @ (v0, n): (f64, usize), x: f64) -> Option<(Vec<f64>, Vec<
     let f = |v| (y.powf(v) * dvla_series(y, v, f64::EPSILON)) * (q * q * q);
     let ca = |w| (1.0, w);
     let ys = pb_recur(orders, y, |a, b| (f(a), f(b)), ca, 0.0)?;
-    pb_scaled_finish(orders, x, ys, h, 1.0, ca, f64::from(DVLA_TERMS) * f64::EPSILON)
+    pb_scaled_finish(orders, x, ys, (h, 1.0), ca, f64::from(DVLA_TERMS) * f64::EPSILON, |v| {
+        pb_scaled_d_cutoff(v, x)
+    })
+}
+
+fn pb_scaled_d_cutoff(v: f64, x: f64) -> (f64, f64) {
+    // DLMF 12.9.1 with the Gaussian and the final rounding evaluated in double-double.
+    let y = x.abs();
+    let p = 0.5 * y;
+    let yy = Dd::new(y) * y;
+    let (mut term, mut sum, mut weighted) = (Dd::ONE, Dd::ONE, Dd::ZERO);
+    for k in 1..=DVLA_TERMS {
+        let k = f64::from(k);
+        term = term * (2.0 * k - v - 1.0) * (2.0 * k - v - 2.0) / (yy * -2.0 * k);
+        sum = sum + term;
+        weighted = weighted + term * (2.0 * k);
+        if term.hi.abs() <= EPSILON_SQ {
+            break;
+        }
+    }
+    let e = ln_dd(y) * v - Dd::new(p) * p;
+    let dp = (p - Dd::new(v) / y) * sum + weighted / y;
+    let t = if x < 0.0 {
+        neg_one_pow(v as usize)
+    } else {
+        1.0
+    };
+    (t * exp_rounded(e + ln_dd(sum)), -x.signum() * t * exp_rounded(e + ln_dd(dp)))
 }
 
 fn pb_scaled_finish(
     (v0, n): (f64, usize),
     x: f64,
     mut ys: Vec<f64>,
-    h: f64,
-    sign: f64,
+    (h, sign): (f64, f64),
     ca: impl Fn(f64) -> (f64, f64),
     seed_error: f64,
+    resolve: impl Fn(f64) -> (f64, f64),
 ) -> Option<(Vec<f64>, Vec<f64>)> {
     // At t >= sqrt(2), ratio errors contract by at least 1/2. Allow 4 eps per step
     // after summing the geometric series. The derivative subtraction amplifies by at most 5.
@@ -1769,19 +1797,32 @@ fn pb_scaled_finish(
     };
     let band = cutoff * (1.0 - error)..=cutoff * (1.0 + error);
     let mut dy = Vec::with_capacity(n + 1);
+    let y = x.abs();
+    let th = sign * h;
     for k in 0..=n {
+        let w = v0 + k as f64;
         let d = ys[k];
-        let dp = 0.5 * x.abs() * d - ca(v0 + k as f64).0 * ys[k + 1];
+        let dp = 0.5 * y * d - ca(w).0 * ys[k + 1];
         if !(d.is_finite() && dp.is_finite()) {
             return None;
         }
-        let t = sign * if x < 0.0 { neg_one_pow(k) } else { 1.0 };
-        let (d, dp) = (t * d * h, x.signum() * t * dp * h);
-        if band.contains(&d.abs()) || band.contains(&dp.abs()) {
-            return None;
+        let t = if x < 0.0 { th * neg_one_pow(k) } else { th };
+        // Apply the reflection with the first scale factor to keep small products normal.
+        let (d, dp) = (t * d, x.signum() * t * dp);
+        let (bd, bdp) = (band.contains(&d.abs()), band.contains(&dp.abs()));
+        let (mut d, mut dp) = (d * h, dp * h);
+        if bd || bdp {
+            // Resolve just the components whose rounding at the cutoff is uncertain.
+            let (value, deriv) = resolve(w);
+            if bd {
+                d = value;
+            }
+            if bdp {
+                dp = deriv;
+            }
         }
-        ys[k] = d * h;
-        dy.push(dp * h);
+        ys[k] = d;
+        dy.push(dp);
     }
     ys.truncate(n + 1);
     Some((ys, dy))

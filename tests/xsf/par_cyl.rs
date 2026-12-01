@@ -907,6 +907,17 @@ fn test_pbdv_seq_scaled_seed() {
 }
 
 #[test]
+fn test_pbdv_seq_scaled_underflow_cutoff() {
+    // Arb values straddle half the smallest subnormal.
+    let (d, _) = xsf::pbdv_seq(20.808_331_296_246_205, 54.858_906_927_250_87);
+    assert_eq!(d[1].to_bits(), 1);
+    let (d, _) = xsf::pbdv_seq(20.700_841_195_702_058, 54.989_275_429_729_11);
+    assert_eq!(d[2].to_bits(), 1);
+    let (d, _) = xsf::pbdv_seq(20.303_058_792_100_853, 54.638_657_172_047_27);
+    assert_eq!(d[0].to_bits(), 0);
+}
+
+#[test]
 fn test_pbdv_pbvv_seq_nan() {
     for (y, yp) in [xsf::pbdv_seq(2.5, f64::NAN), xsf::pbvv_seq(2.5, f64::NAN)] {
         assert_eq!((y.len(), yp.len()), (3, 3));
