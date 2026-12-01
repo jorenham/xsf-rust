@@ -135,7 +135,7 @@ use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
 };
-use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, HYP2F1_RECUR_NEAR1};
+use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1};
 use crate::xsf::cephes::{lgam_sgn, lgam_stirling_corr, psi};
 use crate::xsf::{Real, cospi, sinpi};
 
@@ -455,6 +455,45 @@ pub(crate) fn legendre_seed(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
     // order.
     let p = sum + (lo + moment * (w.lo / z));
     Some((p, MACHEP * (7.0 * mass + p.abs()) + term.abs() * tail_factor))
+}
+
+/// `2F1(-u, b; c; w)` for `0 < u < 2`, `b > -1`, `c > 0` and `0 < w < 1`, and an estimate of its
+/// absolute error, or `None` if the accumulated roundoff of the terms exceeds `HYP2F1_ETHRESH`
+/// times their absolute sum so far, or if it needs more terms than the series of `hyp2f1`.
+pub(crate) fn jacobi_seed(u: f64, b: Dd, c: f64, w: Dd) -> Option<(f64, f64)> {
+    let z = w.hi;
+    // The later ratios are at most z (1 + max(0, b - c) / (k + c)).
+    let excess = (b.hi - c).max(0.0);
+    let rho = |k: f64| z * (1.0 + excess / (k + c));
+    let terms = HYP2F1_MAXITER as u32;
+    // rho is nonincreasing in k, so if it isn't below 1 at the last term, no tail test passes.
+    if rho(f64::from(terms)) >= 1.0 {
+        return None;
+    }
+    let (mut sum, mut lo, mut moment, mut mass, mut size) = (1.0, 0.0, 0.0, 0.0, 1.0);
+    let mut term = 1.0_f64;
+    for k in (1..=terms).map(f64::from) {
+        term *= (k - 1.0 - u) * ((k - 1.0 + b.hi) + b.lo) / (k * (k - 1.0 + c)) * z;
+        let (hi, error) = two_sum(sum, term);
+        (sum, lo) = (hi, lo + error);
+        let weighted = k * term;
+        moment += weighted;
+        mass += weighted.abs();
+        size += term.abs();
+        // Nine roundings per term, plus one for higher orders.
+        let bound = 10.0 * MACHEP * mass;
+        if !(bound <= HYP2F1_ETHRESH * size) {
+            return None;
+        }
+        let rho = rho(k);
+        let tail = term.abs() * rho / (1.0 - rho);
+        if rho < 1.0 && tail <= MACHEP * mass {
+            // w.lo corrects the argument to first order.
+            let p = sum + (lo + moment * (w.lo / z));
+            return Some((p, bound + MACHEP * p.abs() + tail));
+        }
+    }
+    None
 }
 
 /// Double-double seeds for `0 < n < 1`: the series in w, or near the left endpoint its

@@ -54,6 +54,8 @@ fn test_eval_jacobi_fractional_real_near_minus_one() {
         eval_gegenbauer(10.5, 0.7, x),
         eval_jacobi(0.5, 2.0, 1.5, y),
         eval_jacobi(46.5, 3.7, 8.5, y),
+        eval_jacobi(3.25, -0.5, -0.75, x),
+        eval_jacobi(3.125, 0.25, -0.9, x),
     ];
     let expected = [
         -34_314.669_885_653_78,
@@ -62,6 +64,30 @@ fn test_eval_jacobi_fractional_real_near_minus_one() {
         -2_692.024_253_898_030_6,
         -3_493_856_387_519.923_3,
         -8.369_696_414_641_317e67,
+        -0.156_463_541_232_688_32,
+        -0.078_045_593_896_339_22,
+    ];
+    np_assert_allclose!(actual, expected, rtol = 1e-13);
+}
+
+#[test]
+fn test_eval_jacobi_fractional_real_interior() {
+    // Arb at the exact binary64 inputs.
+    let actual = [
+        eval_jacobi(45.78, 7.48, 0.0, 0.838),
+        eval_jacobi(3.5, -0.44, 1.18, -0.853),
+        eval_jacobi(3.4, 4.15, 0.57, -0.724),
+        eval_gegenbauer(6.15, 0.72, -0.946),
+        eval_gegenbauer(8.37, -0.48, -0.726),
+        eval_gegenbauer(44.89, 3.5, -0.683),
+    ];
+    let expected = [
+        2.008_108_903_164_181_7,
+        0.052_766_512_104_258_04,
+        -0.010_591_772_955_283_104,
+        1.010_041_128_933_082_2,
+        -0.024_522_479_506_912_83,
+        2_601.267_891_269_378_7,
     ];
     np_assert_allclose!(actual, expected, rtol = 1e-13);
 }

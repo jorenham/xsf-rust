@@ -36,7 +36,7 @@ const HYP2F1_RECIP_MAX_ERR: f64 = 1.0e-13;
 /// The estimated relative error from which `hyp2f1` and the fixed-arity pFq functions return NaN:
 /// if a sum is only rounding error, then its estimate is about 1/2 to 1.
 pub(crate) const HYP2F1_LOST: f64 = 0.5;
-const HYP2F1_MAXITER: u64 = 10000;
+pub(crate) const HYP2F1_MAXITER: u64 = 10000;
 /// The largest distance of `c` to a negative integer for which the Euler transformation retries
 /// `hyp2f1_recur` (above 1.1e-7, that of the known failures it fixes)
 const HYP2F1_EULER_NEAR_POLE: f64 = 1e-6;
