@@ -1109,15 +1109,36 @@ fn tricomi_bessel_batch(b: f64, t: f64) -> Option<[C64; TRICOMI_BESSEL_BATCH as 
 /// 10.14.4), the rest after `B_n` is at most `3 p_n` times that maximum, and `sum |B_n| < 5`.
 /// `None` if `q > 1/2`, after 500 terms, if underflowing terms aren't negligible, or if the result
 /// isn't finite.
-fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, correct_phase: bool) -> Option<f64> {
+/// For `x0 > 0`, a converged `series` is first retried in double-double.
+fn chgm_tricomi(
+    a: f64,
+    b: f64,
+    x: f64,
+    x0: f64,
+    correct_phase: bool,
+    series: Option<&KummerSum>,
+) -> Option<f64> {
     let c = b - 2.0 * a;
-    let t = (2.0 * c * x).sqrt();
     let w2 = x / (2.0 * c);
     let cw3 = c * w2 * w2.sqrt();
     let q = ((b + 3.0) * w2 + cw3) / 3.0;
     if !(q <= 0.5) {
         return None;
     }
+    // Unlike in xsf, retry the power series in double-double before Tricomi for positive x.
+    // Estimate the hyp1f1_sum roundoff with its largest term weight n + 1 = terms + 1.
+    if x0 > 0.0
+        && series.is_some_and(|s| {
+            s.converged && 4.0 * f64::EPSILON * f64::from(s.terms + 1) * s.rs <= s.hg.abs()
+        })
+    {
+        if let Some((hg, _)) = chgm_series_dd(Dd::new(a), Dd::new(b), x, x0)
+            .filter(|&(hg, err)| hg.is_normal() && err <= f64::EPSILON * hg.abs())
+        {
+            return Some(hg);
+        }
+    }
+    let t = (2.0 * c * x).sqrt();
     let (t, dt) = if correct_phase {
         // Unlike in xsf, retain the Bessel argument residual for long polynomials.
         let arg = ((Dd::new(b) - 2.0 * a) * 2.0 * x).sqrt();
@@ -1463,7 +1484,7 @@ fn chgm_fallback(
     // doesn't converge; below that the series is usually more accurate
     let neg_a = a < -1.0 && b > 0.0;
     if neg_a && sum.cancellation() > 1e3 {
-        if let Some(hg) = chgm_tricomi(a, b, x, x0, false) {
+        if let Some(hg) = chgm_tricomi(a, b, x, x0, false, Some(sum)) {
             return Some(hg);
         }
     }
@@ -1499,7 +1520,7 @@ pub(crate) fn chgm_long_poly(a: f64, b: f64, x: f64) -> Option<f64> {
         && (0.5..=8.0).contains(&b)
         && -a * x > b
     {
-        chgm_tricomi(a, b, x, x, true)
+        chgm_tricomi(a, b, x, x, true, None)
     } else {
         None
     }
