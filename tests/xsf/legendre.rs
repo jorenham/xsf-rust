@@ -203,6 +203,39 @@ fn test_assoc_legendre_p_zero_and_infinity() {
     );
 }
 
+#[test]
+fn test_assoc_legendre_p_near_one() {
+    // Arb at the exact binary64 inputs, on and above the diagonal.
+    let values = [
+        xsf::assoc_legendre_p(37, 37, -0.999_999_9),
+        xsf::assoc_legendre_p(40, 20, 0.999_999_9),
+        xsf::assoc_legendre_p(50, -30, -0.9999),
+        xsf::assoc_legendre_p_norm(37, 37, -0.999_999_9),
+    ];
+    let expected = [
+        -2.050_020_772_757_035_8e-71,
+        1.372_853_445_569_146_4e-28,
+        1.146_646_079_117_185_7e-97,
+        -2.182_723_203_681_194_5e-124,
+    ];
+    xsref::np_assert_allclose!(values, expected, rtol = 4e-15);
+    xsref::np_assert_allclose!(
+        [xsf::assoc_legendre_p(40, 20, c64(0.999_999_9, 1e-9))],
+        [c64(1.366_678_492_430_162e-28, -1.371_205_902_775_487_2e-29)],
+        rtol = 4e-15
+    );
+}
+
+#[test]
+fn test_assoc_legendre_p_complex_diagonal() {
+    let value = xsf::assoc_legendre_p(1, 1, c64(f64::INFINITY, f64::NAN));
+    assert!(value.re.is_nan());
+    assert!(value.im.is_infinite());
+
+    let x = f64::from(1 << 27);
+    assert_eq!(xsf::assoc_legendre_p(2, 2, c64(x, x)).re, 3.0);
+}
+
 // assoc_legendre_p_all
 
 #[test]
