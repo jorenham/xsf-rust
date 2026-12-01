@@ -9,11 +9,11 @@ use core::ops::Range;
 use num_traits::Zero;
 
 use crate::ext::{
-    HYP2F1_RECUR_TOL, abs_gamma_ratio_dd, hyp2f1_poly_dd, hyp2f1_recur, legendre_seed,
+    HYP2F1_RECUR_TOL, abs_gamma_ratio_dd, hyp2f1_poly_dd, hyp2f1_recur, jacobi_seed, legendre_seed,
     legendre_seeds_dd, legendre_series, ln_dd,
 };
 use crate::utils::{LN_PI, SQRT_EPSILON, SQRT_PI, is_nonpos_int, neg_one_pow, pow2};
-use crate::xsf::cephes::consts::MAXGAM;
+use crate::xsf::cephes::consts::{MACHEP, MAXGAM};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum,
 };
@@ -318,14 +318,18 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 ///   `binom(n + alpha, n) G_n`, also for non-integer `n` (as a contiguous relation of 2F1).
 /// - It needs `alpha, beta > -1` (positive denominators), `n > 2` (at least one step), and
 ///   `n < MAX_RECURRENCE_DEGREE` (to bound its cost).
-/// - For real `-1 < x < 1`, where `G_n` oscillates, it is always tried.
+/// - For real `-1 < x < 1`, where `G_n` oscillates, it is always tried, first from seeds with an
+///   error estimate `e < |G_n|` (see `jacobi_segment_recurrence`). It replaces `series` if that
+///   isn't finite or differs from it by more than `e`, and without computing `series` if
+///   `e <= HYP2F1_ETHRESH |G_n|` and `series` is estimated to cancel as below.
 /// - Elsewhere, it is tried only if `series` isn't finite or is estimated to cancel by more than
 ///   `HYP2F1_ETHRESH / EPSILON`, and if `x != -1`. There, `alpha, beta > -1` is checked as
 ///   `c, lam + 1 - c > -4 EPSILON`, which keeps the digits of a small `beta + 1` and admits the
 ///   rounding of `c` and `lam`, and `alpha, beta` a few ulps below -1 (the recurrence is
 ///   continuous in `alpha` and `beta`).
-/// - The recurrence replaces `series` if that isn't finite, or if they differ by more than
-///   `tol * growth`, the estimated effect of relative errors `tol` in the two starting values.
+/// - Otherwise, from starting values of `hyp2f1`, the recurrence replaces `series` if that isn't
+///   finite, or if they differ by more than `tol * growth`, the estimated effect of relative errors
+///   `tol` in the two starting values.
 ///   Off `-1 < x < 1`, it also does if that threshold, lowered as below, is at most
 ///   `HYP2F1_ETHRESH |G_n|` or below `series_error(y)`. There, where `series` can overflow, the
 ///   recurrence must also be finite.
@@ -355,11 +359,11 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
         return None;
     }
     let beta = lam - c;
-    let segment = x.as_f64().is_some_and(|x| x.abs() < 1.0);
-    let eligible = if segment {
+    let segment = x.as_f64().filter(|x| x.abs() < 1.0);
+    let ln_tol = (HYP2F1_ETHRESH / f64::EPSILON).ln();
+    let eligible = if segment.is_some() {
         c > 0.0 && beta > -1.0
     } else {
-        let ln_tol = (HYP2F1_ETHRESH / f64::EPSILON).ln();
         let slack = 4.0 * f64::EPSILON;
         // at `x = -1`, `hyp2f1` uses Gauss's sum (DLMF 15.4.20)
         let valid = c > -slack && lam + 1.0 - c > -slack && (x + 1.0).norm() > 0.0;
@@ -368,7 +372,25 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
     if !eligible {
         return None;
     }
-    let pqr = |v: f64| jacobi_pqr(x, v, lam, c);
+    // Unlike in xsf, on the segment, first recur from seeds with error bounds.
+    let resolved = segment
+        .and_then(|x| jacobi_segment_recurrence(x, n, lam, c))
+        // else from `hyp2f1` values as below, where its estimate can't resolve the sign
+        .filter(|&(rec, error)| error < rec.abs());
+    if let Some((rec, error)) = resolved {
+        // skip `series` where it cancels and the recurrence is accurate to `HYP2F1_ETHRESH`
+        if error <= HYP2F1_ETHRESH * rec.abs() && series_loss(x, n) > ln_tol {
+            return Some(Z::from(rec));
+        }
+        let series = series();
+        let better = !series.is_finite() || (Z::from(rec) - series).norm() > error;
+        return better.then(|| Z::from(rec));
+    }
+    let segment = segment.is_some();
+    let pqr = |v: f64| {
+        let (p, q, r, _) = jacobi_pqr(x, v, lam, c);
+        (p, q, r)
+    };
     let w = x * -0.5 + 0.5;
     // `lam` is passed separately, so that `c - a - b` is the same as in the caller's 2F1
     let g = |v: f64| hyp2f1_shifted(-v, v + lam, c, x, w);
@@ -437,14 +459,50 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
     better.then_some(rec)
 }
 
-/// `(p, q, r)` of the recurrence `G_v = (p G_{v-1} - q G_{v-2}) / r` of `jacobi_hyp2f1_recurrence`
-fn jacobi_pqr<Z: sealed::OrthoPolyArg + Copy>(x: Z, v: f64, lam: f64, c: f64) -> (Z, f64, f64) {
+/// `(p, q, r)` of the recurrence `G_v = (p G_{v-1} - q G_{v-2}) / r` of `jacobi_hyp2f1_recurrence`,
+/// and a bound of the sum of the absolute values of the terms of `p` for `|x| <= 1`
+fn jacobi_pqr<Z: sealed::OrthoPolyArg + Copy>(
+    x: Z,
+    v: f64,
+    lam: f64,
+    c: f64,
+) -> (Z, f64, f64, f64) {
     let (alpha, beta, ab) = (c - 1.0, lam - c, lam - 1.0);
     let t = 2.0 * v + ab;
-    let p = (x * (t * (t - 2.0)) + (alpha - beta) * ab) * (t - 1.0);
+    let (tt, ab_term) = (t * (t - 2.0), (alpha - beta) * ab);
+    let p = (x * tt + ab_term) * (t - 1.0);
     let q = 2.0 * (v - 1.0) * (v + beta - 1.0) * t;
     let r = 2.0 * (v + ab) * (t - 2.0) * (v + alpha);
-    (p, q, r)
+    (p, q, r, (tt.abs() + ab_term.abs()) * (t - 1.0).abs())
+}
+
+/// The rounding errors in a step of `jacobi_segment_recurrence`, relative to
+/// `(|p_terms G_{k-1}| + |q G_{k-2}|) / |r|`: 11 in `p`, 6 in `r`, and 3 in the step
+const JACOBI_STEP_ROUNDINGS: f64 = 20.0;
+
+/// `G_n` of `jacobi_hyp2f1_recurrence` for `-1 < x < 1`, `c > 0` and `lam - c > -1`, from the
+/// seeds of `jacobi_seed`, and a first-order estimate of its absolute error
+fn jacobi_segment_recurrence(x: f64, n: f64, lam: f64, c: f64) -> Option<(f64, f64)> {
+    let (m, w) = (n.floor(), (Dd::ONE - x).mul_pwr2(0.5));
+    // `n - m + 1` is exact, as `n - j` is for integer `0 <= j <= n`
+    let (v, b) = (n - m, Dd::new(n - m) + lam);
+    let ((g0, e0), (g1, e1)) = (jacobi_seed(v, b, c, w)?, jacobi_seed(v + 1.0, b + 1.0, c, w)?);
+    // `U` and `S` from `(1, 0)` and `(0, 1)`, and their Casoratian `C_k = (q / r) C_{k-1}`
+    let (mut g, mut u, mut s) = ((g0, g1), (1.0, 0.0), (0.0, 1.0));
+    let (mut casoratian, mut u_error, mut s_error) = (1.0, e0, e1);
+    for j in (0..m as u32 - 1).rev() {
+        let (p, q, r, p_abs) = jacobi_pqr(x, n - f64::from(j), lam, c);
+        // the square root of the count is an empirical scale: the roundings share intermediates
+        let e =
+            JACOBI_STEP_ROUNDINGS.sqrt() * MACHEP * (p_abs * g.1.abs() + (q * g.0).abs()) / r.abs();
+        casoratian *= q / r;
+        // an error `e` in `G_k` adds `e (U_{k-1} S_n - S_{k-1} U_n) / C_k` to `G_n`
+        u_error += e * (s.1 / casoratian).abs();
+        s_error += e * (u.1 / casoratian).abs();
+        let step = |(a, b): (f64, f64)| (b, (p * b - q * a) / r);
+        (g, u, s) = (step(g), step(u), step(s));
+    }
+    Some((g.1, u.1.abs() * u_error + s.1.abs() * s_error))
 }
 
 ///////////////////////////////
