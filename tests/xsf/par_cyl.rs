@@ -915,6 +915,16 @@ fn test_pbvv_seq_scaled_reflection() {
 }
 
 #[test]
+fn test_pbvv_reflection_near_overflow() {
+    // Arb references for overflow before applying the reflection factor.
+    let expected =
+        [1.797_434_852_169_557_3e308, 1.797_434_852_169_552_5e308, -1.592_773_444_451_851_3e308];
+    let actual =
+        [xsf::pbvv_seq(20.18, -53.92).0[3], xsf::pbvv(3.18, -53.92).0, xsf::pbvv(3.25, -53.81).1];
+    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-13, atol = 0.0);
+}
+
+#[test]
 fn test_pbdv_pbvv_seq_nan() {
     for (y, yp) in [xsf::pbdv_seq(2.5, f64::NAN), xsf::pbvv_seq(2.5, f64::NAN)] {
         assert_eq!((y.len(), yp.len()), (3, 3));
