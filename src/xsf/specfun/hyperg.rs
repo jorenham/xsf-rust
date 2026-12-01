@@ -1087,14 +1087,14 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
         .or_else(|| checked(x, ends, SQRT_EPSILON, || *ln_max, series_dd))
 }
 
-const TRICOMI_BESSEL_BATCH: usize = f64::MANTISSA_DIGITS as usize;
+// Batch length measured on the small terms of the fractional Laguerre expansion.
+const TRICOMI_BESSEL_BATCH: i32 = 53;
 
 #[cold]
-fn tricomi_bessel_batch(b: f64, t: f64) -> Option<[C64; TRICOMI_BESSEL_BATCH]> {
-    let mut js = [C64::ZERO; TRICOMI_BESSEL_BATCH];
+fn tricomi_bessel_batch(b: f64, t: f64) -> Option<[C64; TRICOMI_BESSEL_BATCH as usize]> {
+    let mut js = [C64::ZERO; TRICOMI_BESSEL_BATCH as usize];
     let mut ierr = 0;
-    let count = i32::try_from(TRICOMI_BESSEL_BATCH).ok()?;
-    let nz = crate::xsf::amos::besj(c64(t, 0.0), b, 1, count, &mut js, &mut ierr);
+    let nz = crate::xsf::amos::besj(c64(t, 0.0), b, 1, TRICOMI_BESSEL_BATCH, &mut js, &mut ierr);
     (ierr == 0 && nz == 0).then_some(js)
 }
 
@@ -1131,8 +1131,8 @@ fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, correct_phase: bool) -> Option<
     let ln_scale = gammaln(b) + (1.0 - b) * (t / 2.0).ln();
     let scaled = b > t && ln_scale > 0.0;
     // Unlike in xsf, use one AMOS Bessel sequence for the small Tricomi terms.
-    // AMOS estimates argument reduction error as eps times the largest argument.
-    let batch_roundoff = f64::EPSILON * t.max(b + (TRICOMI_BESSEL_BATCH - 1) as f64);
+    // Heuristic relative AMOS error from the larger of the argument and highest order.
+    let batch_roundoff = f64::EPSILON * t.max(b + f64::from(TRICOMI_BESSEL_BATCH - 1));
     let batch = LazyCell::new(|| tricomi_bessel_batch(b, t));
     let j = |v: f64| {
         let value = cyl_bessel_j_f64(v, t);
@@ -1171,6 +1171,7 @@ fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, correct_phase: bool) -> Option<
             p *= t / 2.0 / (b + n - 1.0);
         }
         let largest = bn.abs().max(bn1.abs()).max(bn2.abs());
+        // One current coefficient plus three for the remaining tail.
         let tail = 4.0 * largest;
         // Unlike in xsf, reuse the Tricomi seed values at matching rounded Bessel orders.
         let value = if scaled {
@@ -1183,10 +1184,9 @@ fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, correct_phase: bool) -> Option<
                 jb1
             } else if !correct_phase
                 && b <= t
-                && n <= TRICOMI_BESSEL_BATCH as f64
-                && batch_roundoff <= SKIP_RECURRENCE_TOL
-                // Include the current term in the tail bound and budget one eps of the result.
-                && tail * batch_roundoff <= f64::EPSILON * (sum.abs() - tail)
+                && n <= f64::from(TRICOMI_BESSEL_BATCH)
+                // Spend half the unit roundoff of the result on the Bessel sequence.
+                && tail * batch_roundoff <= (f64::EPSILON / 4.0) * (sum.abs() - tail)
             {
                 batch
                     .as_ref()
