@@ -273,6 +273,31 @@ fn test_hyp2f1_c64_negative_c_retries() {
 }
 
 #[test]
+fn test_hyp2f1_c64_cancelled_euler_series() {
+    // Arb at the exact binary64 inputs.
+    for ((a, b, c), z, expected) in [
+        (
+            (-70.5, -2.5, -150.2),
+            c64(0.4, 0.1),
+            c64(0.590_446_737_690_260_1, -0.086_077_900_332_356_45),
+        ),
+        (
+            (-94.36, -129.5, -383.1),
+            c64(0.05525, 0.8148),
+            c64(25.662_306_888_555_1, -0.197_879_960_075_994_82),
+        ),
+        (
+            (-0.06223, -5.353, -369.1),
+            c64(0.003_404, -0.7933),
+            c64(1.000_000_077_247_830_6, 0.000_715_975_080_324_823_9),
+        ),
+    ] {
+        let actual = [xsf::hyp2f1(a, b, c, z), xsf::hyp2f1(b, a, c, z)];
+        np_assert_allclose!(actual, [expected; 2], rtol = 4e-14);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_pfaff_accuracy() {
     // Arb at the exact binary64 inputs.
     for sign in [-1.0, 1.0] {

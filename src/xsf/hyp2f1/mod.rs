@@ -1681,6 +1681,86 @@ fn hyp2f1_negative_c_retry(a: f64, b: f64, c: f64, z: C64, r: f64, value: C64) -
         .map_or(value, |check| check.keep_if_close(value))
 }
 
+/// For beta moments about s, integration by parts gives
+/// (c+k) mu_(k+1) = (b-c*s+k*(1-2*s)) mu_k + k*s*(1-s) mu_(k-1).
+// Unlike in xsf, sum weighted beta moments with a roundoff and tail estimate.
+fn centered_series(a: f64, b: f64, c: f64, z: C64, s: f64) -> Option<Estimate> {
+    let (pz, spread) = (z * s, s * (1.0 - s));
+    let w = z / (1.0 - pz);
+    let r = w.norm() * OUTWARD;
+    // Add a series budget for crossing the pole before bounding the tail.
+    let limit = 2 * HYP2F1_MAXITER;
+    if !(r * s.max(1.0 - s) < 1.0 && -c < limit as f64) {
+        return None;
+    }
+    let (offset, slope) = (Dd::new(b) - Dd::new(c) * s, 1.0 - Dd::new(s) * 2.0);
+    let excess = (offset - slope * c).hi.abs();
+    let [mut prev, mut term, mut sum] = [C64::ZERO, C64::ONE, C64::ZERO].map(Estimate::from);
+    let mut prev_ratio = C64::ZERO;
+    // Allow 64 unit roundoffs for two argument factors and one complex update.
+    let roundoff = 64.0 * CERT_U;
+    for k in 0..limit {
+        let k = k as f64;
+        let d = c + k;
+        let (mass, prev_mass) = (term.value.norm(), prev.value.norm());
+        sum = sum + term;
+        let sum_mass = sum.value.norm();
+        sum.error = (sum.error + f64::EPSILON * sum_mass) * OUTWARD;
+        if !sum.error.is_finite() {
+            break;
+        }
+        // Past the pole, the binomial factors are at most one.
+        if d > 0.0 {
+            let q = r * r * spread * (k / d);
+            let rho = (r * (slope.hi.abs() + excess / d) + q) * OUTWARD;
+            let tail = geometric_tail(mass + term.error + prev_mass + prev.error, rho);
+            if tail <= f64::EPSILON * sum_mass {
+                let power = pfaff_power(a, pz);
+                let (scale, value) = (power.norm(), power * sum.value);
+                // Allow 8 unit roundoffs for the power's log, exponent and phase.
+                let rounding = 8.0 * CERT_U * (1.0 + a.abs() * (1.0 + (1.0 - pz).ln().norm()));
+                return (scale.is_normal() && value.linf_norm().is_normal()).then_some(Estimate {
+                    value,
+                    error: (sum.error + tail) * scale + rounding * value.norm(),
+                });
+            }
+        }
+        let ratio = w * ((a + k) / (k + 1.0));
+        let p = ratio * ((offset + slope * k).hi / d);
+        let q = (ratio * prev_ratio) * (spread * (k / d));
+        let (x, y) = (p * term.value, q * prev.value);
+        let error = (1.0 + roundoff) * (p.norm() * term.error + q.norm() * prev.error)
+            + roundoff * (x.norm() + y.norm())
+            + f64::MIN_POSITIVE * mass.max(prev_mass).max(1.0);
+        let next = Estimate {
+            value: x + y,
+            error,
+        };
+        (prev, term, prev_ratio) = (term, next, ratio);
+    }
+    None
+}
+
+#[cold]
+fn hyp2f1_centered_retry(a: f64, b: f64, c: f64, z: C64, value: C64) -> C64 {
+    if !(a < 0.0 && b < 0.0 && c < a + b) {
+        return value;
+    }
+    let (lo, hi) = (a.min(b), a.max(b));
+    let orders = [(lo, hi), (hi, lo)];
+    [[0.5; 2], [hi / c, lo / c], [1.0; 2]]
+        .into_iter()
+        .find_map(|centers| {
+            orders
+                .into_iter()
+                .zip(centers)
+                .filter_map(|((a, b), s)| centered_series(a, b, c, z, s))
+                .filter(Estimate::accurate)
+                .min_by(|x, y| x.error.total_cmp(&y.error))
+        })
+        .map_or(value, |check| check.keep_if_close(value))
+}
+
 /// The Pfaff transform (1 - z)^(-b) F(b, c - a; c; z / (z - 1)) (DLMF 15.8.1) for b < 0 < a,
 /// c < a and Re z < 1/2, or with a and b swapped, and the estimated cancellation of its series, if
 /// that sum is finite
@@ -1845,7 +1925,9 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         let value = prefactor * series.value;
         // Unlike in xsf, retry a nonfinite Euler result, or one past the continuation threshold.
         if series.is_continued() || !value.is_finite() {
-            return hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
+            let value = hyp2f1_negative_c_retry(a, b, c, z, z_abs, value);
+            // Unlike in xsf, retry a cancelled Euler series with centered beta moments.
+            return hyp2f1_centered_retry(a, b, c, z, value);
         }
         return value;
     }
