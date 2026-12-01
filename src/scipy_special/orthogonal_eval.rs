@@ -581,7 +581,7 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
         // Unlike in xsf, integer degrees keep the rounding error of Re(2z - 1) in the recurrence.
         let lo = two_sum(2.0 * self.re(), -1.0).1;
         let z = self * 2.0 - 1.0;
-        if lo != 0.0 {
+        if lo != 0.0 && lo.is_finite() {
             if let Some(p) = int_degree(n, a, b)
                 .and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, z.clone(), lo))
             {
@@ -866,7 +866,7 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     // Unlike in xsf, `alpha + beta + 2` is `(alpha + 1) + (beta + 1)`, which doesn't cancel
     // for alpha and beta near -1.
     let ab2 = (alpha + 1.0) + (beta + 1.0);
-    // Unlike in xsf, add `lo` to `x - 1`.
+    // Unlike in xsf, keep the residual of a rounded argument, which survives the reflection.
     let xm1 = x.clone() - 1.0 + lo;
     if n == 0 {
         Z::ZERO + 1.0
@@ -998,14 +998,20 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     lo: f64,
 ) -> f64 {
     // Unlike in xsf, share the endpoint product with the real-degree evaluator.
-    if n < 0 || (x.abs() == 1.0 && lo == 0.0 && alpha.is_finite() && beta.is_finite()) {
+    // A rounded classical endpoint keeps its residual, unless the recurrence below overflows.
+    let endpoint = x.abs() == 1.0 && alpha.is_finite() && beta.is_finite();
+    if n < 0 || endpoint && (lo == 0.0 || !is_classical(alpha, beta)) {
         return x.eval_jacobi(f64::from(n), alpha, beta);
     }
     // Unlike in xsf, x < 0 is reflected if alpha, beta > -1, unless that is nonfinite
     let p = eval_jacobi_l_reflected::<_, REPLAY>(n, alpha, beta, x, lo)
         .unwrap_or_else(|| eval_jacobi_l::<_, REPLAY>(n, alpha, beta, x, lo));
     if is_classical(alpha, beta) {
-        return p;
+        return if endpoint && !p.is_finite() {
+            x.eval_jacobi(f64::from(n), alpha, beta)
+        } else {
+            p
+        };
     }
     // Unlike in xsf, on the side of an endpoint whose exponent e < -1, the recurrence cancels
     // the growth of P_k there, binom(k + e, k), beyond the error threshold of the 2F1. Repeat
