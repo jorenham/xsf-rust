@@ -597,7 +597,7 @@ impl Num for C64 {
     }
     #[inline]
     fn one_minus_square(self) -> Self {
-        if self.is_finite() && (0.5..=2.0).contains(&self.re.abs()) {
+        if (0.5..=2.0).contains(&self.re.abs()) && self.im.is_finite() {
             let xy = self.re * self.im;
             // `0 - ...` keeps the `+0` imaginary part of `1 - z*z` for real `z`
             c64(self.re.one_minus_square() + self.im * self.im, 0.0 - (xy + xy))

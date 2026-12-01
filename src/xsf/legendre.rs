@@ -323,6 +323,7 @@ fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
     mut f: impl FnMut(i32, T, i64),
 ) {
     let mut diagonal = [T::from(0.0); 2];
+    // Unlike in xsf, compute 1 - z^2 once, for the order recurrence and the branch-2 seed.
     let one_minus_z2 = z.one_minus_square();
     assoc_legendre_p_initializer_m_abs_m::<NORM, T>(
         m < 0,
@@ -331,7 +332,6 @@ fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
         branch_cut,
         &mut diagonal,
     );
-    // Unlike in xsf, the recurrence reuses the factored 1 - z^2 of the seed.
     let recurrence = |j, c: &mut _| {
         assoc_legendre_p_recurrence_m_abs_m::<NORM, T>(one_minus_z2, branch_cut, j, c);
     };

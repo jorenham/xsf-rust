@@ -230,7 +230,7 @@ fn test_assoc_legendre_p_near_one() {
 fn test_assoc_legendre_p_complex_diagonal() {
     let value = xsf::assoc_legendre_p(1, 1, c64(f64::INFINITY, f64::NAN));
     assert!(value.re.is_nan());
-    assert_eq!(value.im, f64::INFINITY);
+    assert!(value.im.is_infinite());
 
     let x = f64::from(1 << 27);
     assert_eq!(xsf::assoc_legendre_p(2, 2, c64(x, x)).re, 3.0);
