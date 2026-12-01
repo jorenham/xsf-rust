@@ -1832,7 +1832,7 @@ fn test_hyp1f1_kummer_linear_subnormal() {
 fn test_hyp1f1_tricomi_bessel_tail() {
     // Arb references where Tricomi's expansion uses a Bessel sequence.
     for (a, b, x, expected) in
-        [(-45.75, 1.0, 5.5, 1.989_622_392_154_572), (-21.25, 2.5, 1.0, 0.054_807_616_619_110_7)]
+        [(-77.25, 1.0, 8.5, 7.792_039_960_651_613), (-48.5, 2.5, 8.5, 0.125_724_629_414_054_32)]
     {
         xsref::np_assert_allclose!([xsf::hyp1f1(a, b, x)], [expected], rtol = 3e-15);
     }
