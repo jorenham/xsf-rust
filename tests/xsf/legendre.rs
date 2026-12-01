@@ -190,6 +190,21 @@ fn test_assoc_legendre_p_fractional_near_minus_one() {
 }
 
 #[test]
+fn test_assoc_legendre_p_fractional_left_endpoint_series() {
+    // Arb at the exact binary64 inputs.
+    xsref::np_assert_allclose!(
+        [
+            xsf::assoc_legendre_p(84.9, -20, -0.9717),
+            xsf::assoc_legendre_p(95.5, 7, -0.978),
+            xsf::assoc_legendre_p(44.03, 10, -0.96),
+        ],
+        [-7.062_867_763_595_388e-40, 2_336_175_972_334.611_3, 7_996_923_035_198_274.0],
+        rtol = 5e-12,
+        atol = 0.0
+    );
+}
+
+#[test]
 fn test_assoc_legendre_p_ferrers_negative_order() {
     // Arb at the exact binary64 inputs, including the neighbor of -1.
     let near = -1.0 + 0.5 * f64::EPSILON;
