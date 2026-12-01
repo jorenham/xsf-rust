@@ -1829,6 +1829,16 @@ fn test_hyp1f1_kummer_linear_subnormal() {
 }
 
 #[test]
+fn test_hyp1f1_tricomi_bessel_tail() {
+    // Arb references where Tricomi's expansion uses a Bessel sequence.
+    for (a, b, x, expected) in
+        [(-45.75, 1.0, 5.5, 1.989_622_392_154_572), (-21.25, 2.5, 1.0, 0.054_807_616_619_110_7)]
+    {
+        xsref::np_assert_allclose!([xsf::hyp1f1(a, b, x)], [expected], rtol = 3e-15);
+    }
+}
+
+#[test]
 fn test_hyp1f1_huge_neg_a_tricomi() {
     // Arb; the series cancels, and the recurrences in a lose digits or take over 10^6 steps
     // (condition numbers 1e3, 1e2, 4e2, 1e2, 2e5, and 3e3)

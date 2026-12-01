@@ -1087,6 +1087,17 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
         .or_else(|| checked(x, ends, SQRT_EPSILON, || *ln_max, series_dd))
 }
 
+const TRICOMI_BESSEL_BATCH: usize = f64::MANTISSA_DIGITS as usize;
+
+#[cold]
+fn tricomi_bessel_batch(b: f64, t: f64) -> Option<[C64; TRICOMI_BESSEL_BATCH]> {
+    let mut js = [C64::ZERO; TRICOMI_BESSEL_BATCH];
+    let mut ierr = 0;
+    let count = i32::try_from(TRICOMI_BESSEL_BATCH).ok()?;
+    let nz = crate::xsf::amos::besj(c64(t, 0.0), b, 1, count, &mut js, &mut ierr);
+    (ierr == 0 && nz == 0).then_some(js)
+}
+
 /// `e^(x0/2 - x/2) M(a, b, x)` for `b, x > 0` and `c = b - 2a > 0` from Tricomi's expansion
 /// `Gamma(b) e^(x0/2) (t/2)^(1-b) sum_n B_n J_(b-1+n)(t)` (DLMF 13.11.3, 13.11.4), with
 /// `t = sqrt(2 c x)`, `B_n = A_n w^n` and `w = sqrt(x / (2c))`. If `b > t` and
@@ -1119,6 +1130,10 @@ fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, correct_phase: bool) -> Option<
     };
     let ln_scale = gammaln(b) + (1.0 - b) * (t / 2.0).ln();
     let scaled = b > t && ln_scale > 0.0;
+    // Unlike in xsf, use one AMOS Bessel sequence for the small Tricomi terms.
+    // AMOS estimates argument reduction error as eps times the largest argument.
+    let batch_roundoff = f64::EPSILON * t.max(b + (TRICOMI_BESSEL_BATCH - 1) as f64);
+    let batch = LazyCell::new(|| tricomi_bessel_batch(b, t));
     let j = |v: f64| {
         let value = cyl_bessel_j_f64(v, t);
         if dt == 0.0 {
@@ -1155,6 +1170,8 @@ fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, correct_phase: bool) -> Option<
         if scaled {
             p *= t / 2.0 / (b + n - 1.0);
         }
+        let largest = bn.abs().max(bn1.abs()).max(bn2.abs());
+        let tail = 4.0 * largest;
         // Unlike in xsf, reuse the Tricomi seed values at matching rounded Bessel orders.
         let value = if scaled {
             f(n)
@@ -1164,6 +1181,16 @@ fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, correct_phase: bool) -> Option<
                 jb
             } else if v == b + 1.0 {
                 jb1
+            } else if !correct_phase
+                && b <= t
+                && n <= TRICOMI_BESSEL_BATCH as f64
+                && batch_roundoff <= SKIP_RECURRENCE_TOL
+                // Include the current term in the tail bound and budget one eps of the result.
+                && tail * batch_roundoff <= f64::EPSILON * (sum.abs() - tail)
+            {
+                batch
+                    .as_ref()
+                    .map_or_else(|| j(v), |js| js[n as usize - 1].re)
             } else {
                 j(v)
             }
@@ -1175,7 +1202,7 @@ fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, correct_phase: bool) -> Option<
         if correct_phase && sum.abs() < abs_sum.max(amplitude) / 8.0 {
             return None;
         }
-        if 3.0 * bn.abs().max(bn1.abs()).max(bn2.abs()) * p <= f64::EPSILON * abs_sum {
+        if 3.0 * largest * p <= f64::EPSILON * abs_sum {
             // the terms that underflow add less than `5 MIN_POSITIVE`, i.e. `5 EPSILON abs_sum`
             if abs_sum < f64::MIN_POSITIVE / f64::EPSILON {
                 return None;
