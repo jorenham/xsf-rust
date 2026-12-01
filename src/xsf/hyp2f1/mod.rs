@@ -408,7 +408,7 @@ fn hyp2f1_transform2_generator(
     move || (factor1 * generator1(), factor2 * generator2())
 }
 
-/// `hyp2f1_transform2_generator(c - a, c - b, c, z)`, but without `c - (c - a)` losing `a` if tiny
+/// `hyp2f1_transform2_generator` for `(c - a, c - b, c)`, but without `c - (c - a)` losing `a` if tiny
 fn hyp2f1_transform2_euler_generator(
     a: f64,
     b: f64,
@@ -2764,7 +2764,6 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     } else {
         0
     };
-    // Unlike in xsf, share the power base and reciprocal across both series.
     let pow = prepare_cpow(-z, Some(z_abs));
     let w = 1.0 / z;
     let (ca, cb) = (c - a, c - b);
@@ -2776,9 +2775,10 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     });
     if euler {
         // use the one that cancels less (also paired)
-        // Strictly ordered magnitudes give the same four_gammas order after swapping.
+        // Unequal magnitudes give the same four_gammas order after swapping; ties keep the argument
+        // order, which its logarithmic fallback depends on.
         let euler_gamma = |v, x: f64, y: f64, previous| {
-            if x.abs().partial_cmp(&y.abs()).is_some_and(|o| !o.is_eq()) {
+            if x.abs() != y.abs() {
                 previous
             } else {
                 four_gammas(c, v, x, y)
