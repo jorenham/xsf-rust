@@ -415,13 +415,14 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
     let (one, zero) = (Z::ZERO + 1.0, Z::ZERO);
     let start = [(g0, g1), (one, zero), (zero, one)];
     // each step's `(p, q, r)` and term magnitudes, for the roundoff estimate below
+    // Keep the products so the backward pass can bound or compute their norms.
     let mut steps = Vec::with_capacity(if segment { 0 } else { m as usize - 1 });
     let [(_, rec), (_, rec10), (_, rec01)] = (0..m as u32 - 1).rev().fold(start, |sols, j| {
         let (p, q, r) = pqr(n - f64::from(j));
         let terms = sols.map(|(a, b)| (b, p * b, a * q));
         if !segment {
             let (_, pb, aq) = terms[0];
-            steps.push((p, q, r, pb.norm() + aq.norm()));
+            steps.push((p, q, r, pb, aq));
         }
         terms.map(|(b, pb, aq)| (b, (pb - aq) / r))
     });
@@ -434,19 +435,39 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
     } else {
         1.0
     };
+    let limit = HYP2F1_ETHRESH * rec_norm;
     let estimate = if trusted && !segment {
-        // the derivatives `(dG_n / dG_{k-1}, dG_n / dG_k)` from `k = n` down to `n - m + 1`, and
-        // the effect on `G_n` of the rounding error in each step, `EPSILON` times the sum of its
-        // two term magnitudes divided by `|r|`
-        let (mut d0, mut d1, mut step_error) = (zero, one, 0.0);
-        for &(p, q, r, term_norms) in steps.iter().rev() {
-            step_error += d1.norm() * term_norms / r.abs();
-            (d0, d1) = (d1 * (-q / r), d0 + d1 * (p / r));
-        }
         let near_int = (n - n.round()).abs() < HYP2F1_EPS;
         let shared = if near_int { HYP2F1_ETHRESH } else { 0.0 };
         let start_error = residual * growth + HIDDEN_START_ERROR * (growth - rec_norm);
-        2.0 * (2.0 * start_error + f64::EPSILON * step_error) + shared * rec_norm
+        let roundoff =
+            |step_error| 2.0 * (2.0 * start_error + f64::EPSILON * step_error) + shared * rec_norm;
+        // the derivatives `(dG_n / dG_{k-1}, dG_n / dG_k)` from `k = n` down to `n - m + 1`, and
+        // the effect on `G_n` of the rounding error in each step, `EPSILON` times the sum of its
+        // two term magnitudes divided by `|r|`
+        let estimate_with_norm = |norm: fn(Z) -> f64, bounded: bool| {
+            let (mut d0, mut d1, mut step_error) = (zero, one, 0.0);
+            for &(p, q, r, pb, aq) in steps.iter().rev() {
+                step_error += norm(d1) * (norm(pb) + norm(aq)) / r.abs();
+                // Nonnegative terms make the estimate monotone, so a failed partial fails overall.
+                if bounded && !(roundoff(step_error) <= limit) {
+                    return f64::INFINITY;
+                }
+                (d0, d1) = (d1 * (-q / r), d0 + d1 * (p / r));
+            }
+            roundoff(step_error)
+        };
+        if x.into().im != 0.0 && rec_norm.is_finite() && roundoff(0.0) <= limit {
+            // Twice the l1 norm bounds hypot with a factor-of-two error allowance.
+            let upper_norm = |v: Z| {
+                let v: num_complex::Complex64 = v.into();
+                2.0 * (v.re.abs() + v.im.abs())
+            };
+            if estimate_with_norm(upper_norm, true) <= limit {
+                return Some(rec);
+            }
+        }
+        estimate_with_norm(|v| v.norm(), false)
     } else {
         f64::INFINITY
     };
@@ -455,7 +476,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
     if !(segment || rec.is_finite()) {
         return None;
     }
-    if estimate <= HYP2F1_ETHRESH * rec_norm {
+    if estimate <= limit {
         return Some(rec);
     }
     let series = series();
