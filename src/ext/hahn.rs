@@ -126,15 +126,15 @@ fn hahn_q_x<T: Real, const SCALED: bool>(
     };
     let scaled = |v: T| if SCALED { v * unit } else { v };
     let (a1, b1, j) = (scaled(a1), scaled(b1), scaled(n - one));
-    let lambda = n * (j + a1 + b1);
-    let denominator = a1 * big_n;
+    let (nj, denominator) = (n * j, a1 * big_n);
+    // Expanded, so that small terms survive when n is close to big_n.
+    let numerator = (big_n - n) * a1 - n * b1 - nj;
     let (q1, initial_scale) = if SCALED {
-        // Expanded, so that small terms survive when n is close to big_n.
-        let mut numerator = q0 * ((big_n - n) * a1 - n * b1 - n * j);
+        let mut numerator = q0 * numerator;
         let scale = rescale_before_division(&mut q0, &mut numerator, denominator);
         (numerator / denominator, scale)
     } else {
-        (q0 * (one - lambda / denominator), 0)
+        (q0 * (numerator / denominator), 0)
     };
     let (q, scale, cancels) = recurrence::<_, SCALED>(
         x,
@@ -144,7 +144,9 @@ fn hahn_q_x<T: Real, const SCALED: bool>(
             let k = T::from_f64(k);
             let kn = k - big_n;
             let (a, c) = ((scaled(k) + a1) * kn, k * (scaled(kn) - b1));
-            (lambda + a + c, c, a)
+            // Expanded likewise, as the a1 and b1 terms vanish at k = N - n and k = n.
+            let u = a1 * (n + kn) + b1 * (n - k) + (nj + scaled((k + k) * kn));
+            (u, c, a)
         },
         cancellation_tol,
     );
@@ -212,6 +214,14 @@ fn hahn_q_big_n<T: Real>(n: u32, a1: T, b1: T) -> T {
         let j = T::from_f64(f64::from(j));
         q * ((b1 + j) / (a1 + j))
     })
+}
+
+/// `Q_n(1) = 1 - n (n + alpha + beta + 1) / ((alpha + 1) N)`, with the exact shape products
+/// subtracted before the unit offsets are added, as they can cancel
+fn hahn_q_one(n: u32, big_n: f64, alpha: f64, beta: f64) -> f64 {
+    let (n, big_n, alpha) = (Dd::new(f64::from(n)), Dd::new(big_n), Dd::new(alpha));
+    let numerator = (big_n - n) * alpha - n * beta + (big_n - n * (n + Dd::ONE));
+    (numerator / ((alpha + Dd::ONE) * big_n)).hi
 }
 
 /// A reflected seed with its own binary exponent, so it can recover from underflow or overflow.
@@ -336,10 +346,18 @@ pub fn eval_hahn(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
         } else {
             ((big_nf - x) as u32, b1, a1, hahn_q_big_n(n, a1, b1), true)
         };
+        if x == 1 {
+            let (a, b) = if reflect {
+                (beta, alpha)
+            } else {
+                (alpha, beta)
+            };
+            return q0 * hahn_q_one(n, big_nf, a, b);
+        }
         // Bound the work of the higher-precision endpoint product and difference equation.
         let work = x.saturating_add(if reflect { n } else { 0 });
         // A relative error of order 1e-13 can arise from rounding the final products alone.
-        let tol = if x > 1 && work <= 128 { 1e-3 } else { 0.0 };
+        let tol = if work <= 128 { 1e-3 } else { 0.0 };
         let (q, _, retry) = hahn_q_x::<_, false>(n, a, b, big_nf, x, q0, tol);
         if retry {
             hahn_q_x_retry(n, big_nf, x, alpha, beta, reflect, q)
