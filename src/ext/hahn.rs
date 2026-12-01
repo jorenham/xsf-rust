@@ -70,18 +70,15 @@ fn hahn_a_c<const SCALED: bool>(k: f64, a1: f64, b1: f64, big_n: f64) -> (f64, f
     let unit = if SCALED { SHAPE_UNIT } else { 1.0 };
     let (ab2, j) = (a1 + b1, (k - 1.0) * unit);
     let t = 2.0 * j + ab2; // 2k + alpha + beta, multiplied by unit
-    let (a, c) = if SCALED {
-        (
-            ((j + ab2) / (t + unit)) * ((k * unit + a1) / (t + 2.0 * unit)) * (big_n - k),
-            ((j + ab2 + big_n * unit) / t) * ((j + b1) / (t + unit)) * k,
-        )
+    let (t1, t2) = (t + unit, t + 2.0 * unit);
+    let (jab, ka, jb) = (j + ab2, k * unit + a1, j + b1);
+    let jabn = jab + big_n * unit;
+    // Scaled, divide before multiplying to stay in range.
+    if SCALED {
+        ((jab / t1) * (ka / t2) * (big_n - k), (jabn / t) * (jb / t1) * k)
     } else {
-        (
-            (j + ab2) * (k + a1) * (big_n - k) / ((t + 1.0) * (t + 2.0)),
-            k * (j + ab2 + big_n) * (j + b1) / (t * (t + 1.0)),
-        )
-    };
-    (a, c)
+        (jab * ka * (big_n - k) / (t1 * t2), k * jabn * jb / (t * t1))
+    }
 }
 
 /// `Q_n(x)` by the recurrence in `n` (DLMF 18.22.2-3)
@@ -237,6 +234,10 @@ fn hahn_q_scaled_seed(n: u32, a1: Dd, b1: Dd) -> (Dd, i64) {
     (q, exp)
 }
 
+/// Rounding factors in the scaled `A_k + C_k`: at most 8 and 7 in [`hahn_a_c`], plus two products
+/// and the sum.
+const CENTER_ROUNDINGS: f64 = 8.0 + 7.0 + 2.0 + 1.0;
+
 /// Evaluate an interior lattice point with scaled coefficients when `A + C` is nonfinite.
 #[cold]
 fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
@@ -250,9 +251,8 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
     let (a, b) = (a1 * SHAPE_UNIT, b1 * SHAPE_UNIT);
     let (a_k, c_k) = hahn_a_c::<true>(f64::from(n - 1), a, b, big_n);
     let center = a_k + c_k;
-    // If the center is within its rounding error of x, start at the nearer endpoint. The two
-    // coefficients have at most 8 and 7 rounding factors, plus two products and the sum.
-    let error = (8.0 + 7.0 + 2.0 + 1.0) * (f64::EPSILON / 2.0);
+    // If the center is within its rounding error of x, start at the nearer endpoint.
+    let error = CENTER_ROUNDINGS * (f64::EPSILON / 2.0);
     let reflect = if (x - center).abs() <= center * (error / (1.0 - error)) {
         x > big_n - x
     } else {
