@@ -414,13 +414,16 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
     // the solution from (g0, g1), and those with starting values (1, 0) and (0, 1)
     let (one, zero) = (Z::ZERO + 1.0, Z::ZERO);
     let start = [(g0, g1), (one, zero), (zero, one)];
-    // `G_{n - m}, ..., G_n`
-    let mut gs = vec![g0, g1];
+    // each step's `(p, q, r)` and term magnitudes, for the roundoff estimate below
+    let mut steps = Vec::with_capacity(if segment { 0 } else { m as usize - 1 });
     let [(_, rec), (_, rec10), (_, rec01)] = (0..m as u32 - 1).rev().fold(start, |sols, j| {
         let (p, q, r) = pqr(n - f64::from(j));
-        let sols = sols.map(|(a, b)| (b, (p * b - a * q) / r));
-        gs.push(sols[0].1);
-        sols
+        let terms = sols.map(|(a, b)| (b, p * b, a * q));
+        if !segment {
+            let (_, pb, aq) = terms[0];
+            steps.push((p, q, r, pb.norm() + aq.norm()));
+        }
+        terms.map(|(b, pb, aq)| (b, (pb - aq) / r))
     });
     let growth = (rec10 * g0).norm() + (rec01 * g1).norm();
     let rec_norm = rec.norm();
@@ -436,9 +439,8 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
         // the effect on `G_n` of the rounding error in each step, `EPSILON` times the sum of its
         // two term magnitudes divided by `|r|`
         let (mut d0, mut d1, mut step_error) = (zero, one, 0.0);
-        for (j, w) in (0..m as u32 - 1).zip(gs.windows(3).rev()) {
-            let (p, q, r) = pqr(n - f64::from(j));
-            step_error += d1.norm() * ((p * w[1]).norm() + (w[0] * q).norm()) / r.abs();
+        for &(p, q, r, term_norms) in steps.iter().rev() {
+            step_error += d1.norm() * term_norms / r.abs();
             (d0, d1) = (d1 * (-q / r), d0 + d1 * (p / r));
         }
         let near_int = (n - n.round()).abs() < HYP2F1_EPS;
