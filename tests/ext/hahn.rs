@@ -207,6 +207,7 @@ fn test_eval_hahn_cancelling_shapes() {
         eval_hahn(5, 41, 1e20, 0.3, 37.0),
         eval_hahn(2, 4, 1e20, 1e20, 1.0),
         eval_hahn(10, 20, 1e20, 1e20, 9.0),
+        eval_hahn(2, 7, 2e20, 5e20, 1.0),
     ];
     // Terminating 3F2 sums evaluated by Arb at the binary64 inputs.
     let desired = [
@@ -215,6 +216,7 @@ fn test_eval_hahn_cancelling_shapes() {
         -2.616_767_058_358_842_7e-24,
         -5e-21,
         -7.501_786_139_557_038e-23,
+        7.142_857_142_857_143e-22,
     ];
     np_assert_allclose!(actual, desired, rtol = 1e-14, atol = 0.0);
 }

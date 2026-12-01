@@ -144,12 +144,14 @@ fn hahn_q_x<T: Real, const SCALED: bool>(
             let k = T::from_f64(k);
             let kn = k - big_n;
             let (a, c) = ((scaled(k) + a1) * kn, k * (scaled(kn) - b1));
-            // Expanded likewise, as the shape terms cancel at k = N - n.
+            // Expanded likewise, as the a1 and b1 terms vanish at k = N - n and k = n.
             let u = a1 * (n + kn) + b1 * (n - k) + (nj + scaled((k + k) * kn));
             (u, c, a)
         },
         cancellation_tol,
     );
+    // The first step has no recurrence difference to check.
+    let cancels = cancels || (x == 1 && q.abs().to_f64() < cancellation_tol * q0.abs().to_f64());
     (q, initial_scale + scale, cancels)
 }
 
@@ -341,7 +343,7 @@ pub fn eval_hahn(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
         // Bound the work of the higher-precision endpoint product and difference equation.
         let work = x.saturating_add(if reflect { n } else { 0 });
         // A relative error of order 1e-13 can arise from rounding the final products alone.
-        let tol = if x > 1 && work <= 128 { 1e-3 } else { 0.0 };
+        let tol = if work <= 128 { 1e-3 } else { 0.0 };
         let (q, _, retry) = hahn_q_x::<_, false>(n, a, b, big_nf, x, q0, tol);
         if retry {
             hahn_q_x_retry(n, big_nf, x, alpha, beta, reflect, q)
