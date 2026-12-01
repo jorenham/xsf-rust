@@ -4,23 +4,45 @@
 
 use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::Real;
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
 
 /// The `|q|` above which [`recurrence`] rescales, so that its products stay finite
-const BIG: f64 = pow2(512);
+const BIG: f64 = pow2(BIG_EXP);
+const BIG_EXP: i32 = f64::MAX_EXP / 2;
+
+/// Scale for the shapes and lattice offsets in the coefficients.
+///
+/// Reserves a u32 factor and three bits for products with recurrence values at most BIG: two
+/// for the coefficient sums, one for the recurrence difference.
+#[allow(clippy::cast_possible_wrap)]
+const SHAPE_EXP: i32 = f64::MAX_EXP - BIG_EXP - u32::BITS as i32 - 3;
+const SHAPE_UNIT: f64 = pow2(SHAPE_EXP - f64::MAX_EXP);
+
+/// Rescale the pair before division, bounding the quotient by BIG.
+fn rescale_before_division<T: Real>(q: &mut T, numerator: &mut T, w: T) -> i64 {
+    let big = T::from_f64(BIG);
+    let limit = w.abs() * big;
+    let mut scale = 0;
+    while numerator.to_f64().is_finite() && numerator.abs() > limit {
+        (*q, *numerator) = (*q / big, *numerator / big);
+        scale += 1;
+    }
+    scale
+}
 
 /// `q_n` of `q_{k+1} = (u q_k - v q_{k-1}) / w`, where `(u, v, w) = coef(k)`
 ///
-/// The values are rescaled by powers of 2, so that the result only overflows if `q_n` does.
-fn recurrence<T: Real>(
+/// The values are rescaled by powers of 2 to reduce intermediate overflow. `SCALED` also rescales
+/// before the division, and returns the number of rescalings by BIG instead of applying it.
+fn recurrence<T: Real, const SCALED: bool>(
     n: u32,
     mut q0: T,
     mut q1: T,
     coef: impl Fn(f64) -> (T, T, T),
     cancellation_tol: f64,
-) -> (T, bool) {
+) -> (T, i64, bool) {
     if n == 0 {
-        return (q0, false);
+        return (q0, 0, false);
     }
     let big = T::from_f64(BIG);
     let mut scale = 0;
@@ -29,6 +51,9 @@ fn recurrence<T: Real>(
         let (u, v, w) = coef(f64::from(k));
         (p, q) = (u * q1, v * q0);
         difference = p - q;
+        if SCALED {
+            scale += rescale_before_division(&mut q1, &mut difference, w);
+        }
         (q0, q1) = (q1, difference / w);
         if q1.abs() > big {
             (q0, q1, scale) = (q0 / big, q1 / big, scale + 1);
@@ -38,27 +63,38 @@ fn recurrence<T: Real>(
         let mass = p.abs().to_f64() + q.abs().to_f64();
         mass.is_normal() && difference.abs().to_f64() <= cancellation_tol * mass
     };
-    ((0..scale).fold(q1, |q, _| q * big), cancels)
+    if SCALED {
+        (q1, scale, cancels)
+    } else {
+        ((0..scale).fold(q1, |q, _| q * big), 0, cancels)
+    }
 }
 
 /// `(A_k, C_k)` of the recurrence in `n` (DLMF 18.22.3), for `k >= 1`
-fn hahn_a_c(k: f64, a1: f64, b1: f64, big_n: f64) -> (f64, f64) {
-    let (ab2, j) = (a1 + b1, k - 1.0);
-    let t = 2.0 * j + ab2; // 2k + alpha + beta
-    let a = (j + ab2) * (k + a1) * (big_n - k) / ((t + 1.0) * (t + 2.0));
-    let c = k * (j + ab2 + big_n) * (j + b1) / (t * (t + 1.0));
-    (a, c)
+fn hahn_a_c<const SCALED: bool>(k: f64, a1: f64, b1: f64, big_n: f64) -> (f64, f64) {
+    let unit = if SCALED { SHAPE_UNIT } else { 1.0 };
+    let (ab2, j) = (a1 + b1, (k - 1.0) * unit);
+    let t = 2.0 * j + ab2; // 2k + alpha + beta, multiplied by unit
+    let (t1, t2) = (t + unit, t + 2.0 * unit);
+    let (jab, ka, jb) = (j + ab2, k * unit + a1, j + b1);
+    let jabn = jab + big_n * unit;
+    // Scaled, divide before multiplying to stay in range.
+    if SCALED {
+        ((jab / t1) * (ka / t2) * (big_n - k), (jabn / t) * (jb / t1) * k)
+    } else {
+        (jab * ka * (big_n - k) / (t1 * t2), k * jabn * jb / (t * t1))
+    }
 }
 
 /// `Q_n(x)` by the recurrence in `n` (DLMF 18.22.2-3)
-fn hahn_q_n(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
+fn hahn_q_n<const SCALED: bool>(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
     let q1 = 1.0 - (a1 + b1) * x / (a1 * big_n);
-    recurrence(
+    recurrence::<_, false>(
         n,
         1.0,
         q1,
         |k| {
-            let (a, c) = hahn_a_c(k, a1, b1, big_n);
+            let (a, c) = hahn_a_c::<SCALED>(k, a1, b1, big_n);
             (a + c - x, c, a)
         },
         0.0,
@@ -68,31 +104,51 @@ fn hahn_q_n(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
 
 /// `Q_n(x)` for integer `x` by the difference equation in `x` (DLMF 18.22.10-11), from
 /// `Q_n(0) = q0`
-fn hahn_q_x<T: Real>(
+fn hahn_q_x<T: Real, const SCALED: bool>(
     n: u32,
     a1: T,
     b1: T,
     big_n: f64,
     x: u32,
-    q0: T,
+    mut q0: T,
     cancellation_tol: f64,
-) -> (T, bool) {
+) -> (T, i64, bool) {
     let n = T::from_f64(f64::from(n));
     let big_n = T::from_f64(big_n);
     let one = T::from_f64(1.0);
-    let lambda = n * (n - one + a1 + b1);
-    let q1 = q0 * (one - lambda / (a1 * big_n));
-    recurrence(
+    // Scale by the larger shape to keep the lattice products away from underflow. The
+    // normalized seed and the rescaling before the division keep both starting values below BIG.
+    let unit = if SCALED {
+        let (_, exp) = frexp_f64(a1.to_f64().max(b1.to_f64()));
+        T::from_f64(pow2(SHAPE_EXP - exp))
+    } else {
+        one
+    };
+    let scaled = |v: T| if SCALED { v * unit } else { v };
+    let (a1, b1, j) = (scaled(a1), scaled(b1), scaled(n - one));
+    let lambda = n * (j + a1 + b1);
+    let denominator = a1 * big_n;
+    let (q1, initial_scale) = if SCALED {
+        // Expanded, so that small terms survive when n is close to big_n.
+        let mut numerator = q0 * ((big_n - n) * a1 - n * b1 - n * j);
+        let scale = rescale_before_division(&mut q0, &mut numerator, denominator);
+        (numerator / denominator, scale)
+    } else {
+        (q0 * (one - lambda / denominator), 0)
+    };
+    let (q, scale, cancels) = recurrence::<_, SCALED>(
         x,
         q0,
         q1,
         |k| {
             let k = T::from_f64(k);
-            let (a, c) = ((k + a1) * (k - big_n), k * (k - b1 - big_n));
+            let kn = k - big_n;
+            let (a, c) = ((scaled(k) + a1) * kn, k * (scaled(kn) - b1));
             (lambda + a + c, c, a)
         },
         cancellation_tol,
-    )
+    );
+    (q, initial_scale + scale, cancels)
 }
 
 /// Repeat the same difference equation with the original shape parameters.
@@ -117,7 +173,7 @@ fn hahn_q_x_retry(
     }
     // Keep the original zero when the replay still cancels near double-double precision.
     let tol = if original == 0.0 { pow2(-96) } else { 0.0 };
-    let (q, cancels) = hahn_q_x(n, a1, b1, big_n, x, q0, tol);
+    let (q, _, cancels) = hahn_q_x::<_, false>(n, a1, b1, big_n, x, q0, tol);
     if q.is_finite() && !cancels && (q.hi != 0.0 || original != 0.0) {
         q.hi
     } else {
@@ -156,6 +212,68 @@ fn hahn_q_big_n<T: Real>(n: u32, a1: T, b1: T) -> T {
         let j = T::from_f64(f64::from(j));
         q * ((b1 + j) / (a1 + j))
     })
+}
+
+/// A reflected seed with its own binary exponent, so it can recover from underflow or overflow.
+fn hahn_q_scaled_seed(n: u32, a1: Dd, b1: Dd) -> (Dd, i64) {
+    let mut q = Dd::new(neg_one_pow(n));
+    let mut exp = 0;
+    for j in 0..n {
+        let j = f64::from(j);
+        let ((a, ae), (b, be)) = ((a1 + j).frexp(), (b1 + j).frexp());
+        let (m, e) = (q * (b / a)).frexp();
+        (q, exp) = (m, exp + i64::from(be - ae + e));
+    }
+    (q, exp)
+}
+
+/// Error bound of the scaled `A_k + C_k`, relative to the computed value: 18 roundings (at most 8
+/// and 7 in [`hahn_a_c`], plus two products and the sum) of at most `eps / 2` give `u / (1 - u)`.
+const CENTER_ERROR: f64 = {
+    let u = 9.0 * f64::EPSILON;
+    u / (1.0 - u)
+};
+
+/// Evaluate an interior lattice point with scaled coefficients when `A + C` is nonfinite.
+#[cold]
+fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
+    if !a1.max(b1).is_finite() {
+        return f64::NAN;
+    }
+    // At the midpoint, odd degrees vanish for equal shapes by reflection.
+    if a1 == b1 && x == big_n - x && n % 2 == 1 {
+        return -0.0;
+    }
+    let (a, b) = (a1 * SHAPE_UNIT, b1 * SHAPE_UNIT);
+    let (a_k, c_k) = hahn_a_c::<true>(f64::from(n - 1), a, b, big_n);
+    let center = a_k + c_k;
+    // If the center is within its rounding error of x, start at the nearer endpoint.
+    let reflect = if (x - center).abs() <= center * CENTER_ERROR {
+        x > big_n - x
+    } else {
+        x > center
+    };
+    let steps = if reflect { big_n - x } else { x };
+    // The lattice recurrence if the stable endpoint is within n steps, else the degree one.
+    if steps <= f64::from(n) {
+        let (a, b, q0, exp) = if reflect {
+            let (q, e) = hahn_q_scaled_seed(n, Dd::new(a1), Dd::new(b1));
+            (b1, a1, q, e)
+        } else {
+            (a1, b1, Dd::ONE, 0)
+        };
+        // A normalized seed keeps the lattice products away from underflow and overflow.
+        let (q, scale, _) =
+            hahn_q_x::<_, true>(n, Dd::new(a), Dd::new(b), big_n, steps as u32, q0, 0.0);
+        // Saturate, as `as i32` would wrap.
+        let ldexp = |q: Dd, exp: i64| q.ldexp(exp.clamp(i32::MIN.into(), i32::MAX.into()) as i32);
+        // A nonfinite recurrence from a tiny seed: keep the seed.
+        if exp < 0 && !q.is_finite() {
+            return ldexp(q0, exp).hi;
+        }
+        return ldexp(q, exp + scale * i64::from(BIG_EXP)).hi;
+    }
+    hahn_q_n::<true>(n, a, b, big_n, x)
 }
 
 /// Evaluate the Hahn polynomial $Q_n(x; \alpha, \beta, N)$ at a point.
@@ -208,8 +326,12 @@ pub fn eval_hahn(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
         // 0 or N. By the duality DLMF 18.21.1, the difference equation in x is stable there, if
         // it starts on the same side of the center A + C of the oscillatory region in x (where
         // the characteristic roots of the recurrence in n at n - 1 are complex).
-        let (a, c) = hahn_a_c(nf - 1.0, a1, b1, big_nf);
-        let (x, a, b, q0, reflect) = if x <= a + c {
+        let (a, c) = hahn_a_c::<false>(nf - 1.0, a1, b1, big_nf);
+        let center = a + c;
+        if !center.is_finite() {
+            return hahn_q_large(n, a1, b1, big_nf, x);
+        }
+        let (x, a, b, q0, reflect) = if x <= center {
             (x as u32, a1, b1, 1.0, false)
         } else {
             ((big_nf - x) as u32, b1, a1, hahn_q_big_n(n, a1, b1), true)
@@ -218,13 +340,13 @@ pub fn eval_hahn(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
         let work = x.saturating_add(if reflect { n } else { 0 });
         // A relative error of order 1e-13 can arise from rounding the final products alone.
         let tol = if x > 1 && work <= 128 { 1e-3 } else { 0.0 };
-        let (q, retry) = hahn_q_x(n, a, b, big_nf, x, q0, tol);
+        let (q, _, retry) = hahn_q_x::<_, false>(n, a, b, big_nf, x, q0, tol);
         if retry {
             hahn_q_x_retry(n, big_nf, x, alpha, beta, reflect, q)
         } else {
             q
         }
     } else {
-        hahn_q_n(n, a1, b1, big_nf, x)
+        hahn_q_n::<false>(n, a1, b1, big_nf, x)
     }
 }
