@@ -336,12 +336,17 @@ fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
         assoc_legendre_p_recurrence_m_abs_m::<NORM, T>(one_minus_z2, branch_cut, j, c);
     };
     if scaled {
-        // Unlike in xsf, lift the pair before the normalized diagonal seed underflows.
+        // Unlike in xsf, lift the pair before normalized or unnormalized diagonal seeds underflow.
         let mut exponent = 0;
         legendre_recur_pair(0, m, diagonal, recurrence, |j, pair| {
-            if pair[0].abs().max(pair[1].abs()) < 1.0 / SPECFUN_BIG {
+            let size = pair[0].abs().max(pair[1].abs());
+            if size < 1.0 / SPECFUN_BIG {
                 *pair = pair.map(|v| v * SPECFUN_BIG);
                 exponent -= i64::from(SPECFUN_BIG_LOG2);
+            } else if !NORM && exponent < 0 && size > SPECFUN_BIG {
+                // Unlike in xsf, reduce the scale when the unnormalized diagonal grows.
+                *pair = pair.map(|v| v / SPECFUN_BIG);
+                exponent += i64::from(SPECFUN_BIG_LOG2);
             }
             f(j, pair[1], exponent);
         });
@@ -416,6 +421,7 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num>(
     m: i32,
     z: T,
     diagonal: (T, i64),
+    scaled: bool,
     mut f: impl FnMut(i32, T),
 ) {
     let m_abs = m.wrapping_abs();
@@ -437,23 +443,57 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num>(
     let (diagonal, mut exponent) = diagonal;
     assoc_legendre_p_initializer_n::<NORM, T>(m, z, diagonal, &mut p);
     let recurrence = |j, c: &mut _| assoc_legendre_p_recurrence_n::<NORM, T>(m, z, j, c);
-    if exponent == 0 {
+    if exponent == 0 && (NORM || !scaled) {
         forward_recur(m_abs, n.wrapping_add(1), recurrence, &mut p, |j, p| f(j, p[1]));
     } else {
+        // ldexp applies at most three binary64 factors.
+        const MAX_SCALE: i64 = 3 * (f64::MAX_EXP as i64 - 1);
         // Unlike in xsf, retain the scale as the degree recurrence grows (DLMF 14.10.3).
         legendre_recur_pair(m_abs, n, p, recurrence, |j, pair| {
-            if exponent < 0 && pair[0].abs().max(pair[1].abs()) > SPECFUN_BIG {
+            if (!NORM || exponent < 0) && pair[0].abs().max(pair[1].abs()) > SPECFUN_BIG {
                 *pair = pair.map(|v| v / SPECFUN_BIG);
                 exponent += i64::from(SPECFUN_BIG_LOG2);
             }
-            f(j, pair[1].ldexp(exponent.max(-4096) as i32));
+            f(j, pair[1].ldexp(exponent.clamp(-MAX_SCALE, MAX_SCALE) as i32));
         });
     }
 }
 
-fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(m: i32, z: T, branch_cut: i32) -> bool {
-    let order = m.unsigned_abs();
-    if !NORM || T::COMPLEX || branch_cut != 2 || m == i32::MIN || order < 32 || z.abs() >= 1.0 {
+// Unlike in xsf, scale diagonals that can underflow.
+fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
+    n: i32,
+    m: i32,
+    z: T,
+    branch_cut: i32,
+) -> bool {
+    #[expect(clippy::cast_possible_wrap, reason = "binary64 precision fits i32")]
+    const SMALL_ORDER: i32 = f64::MANTISSA_DIGITS.next_power_of_two() as i32;
+    let order = m.wrapping_abs();
+    // Off z = +-1, orders below 32 lose at most 31 * (53 + 12) / 2 bits. i32::MIN wraps.
+    if T::COMPLEX || (NORM && branch_cut != 2) || order < SMALL_ORDER / 2 {
+        return false;
+    }
+    if !NORM {
+        const MIN_NORMAL_EXP: i32 = f64::MIN_EXP - 1;
+        // Speed shortcut: allow log2(2 |m|) bits per order for the negative-order divisor.
+        #[expect(clippy::cast_possible_wrap, reason = "logarithm fits i32")]
+        const FAR_DISTANCE: f64 =
+            utils::pow2(2 * (MIN_NORMAL_EXP / SMALL_ORDER + 1 + SMALL_ORDER.ilog2() as i32));
+        if order <= SMALL_ORDER && z.real().abs() <= 1.0 - FAR_DISTANCE {
+            return false;
+        }
+        // Skip scaling for orders above the degree.
+        if order > n {
+            return false;
+        }
+        // Lower bounds use the nearer endpoint and the largest negative-order divisor.
+        let distance = (1.0 - z.real().abs()).abs();
+        let order = f64::from(order);
+        let divisor = if m < 0 { 2.0 * order } else { 1.0 };
+        return distance > 0.0
+            && order * (distance / (divisor * divisor)).log2() < 2.0 * f64::from(MIN_NORMAL_EXP);
+    }
+    if z.abs() >= 1.0 {
         return false;
     }
     // For binary64 |z| < 1, 1 - z² is at least 2^-52, so orders below 32 are safe.
@@ -465,12 +505,12 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(m: i32, z: T, branch_
 /// Compute the associated Legendre polynomial of degree n and order m.
 fn assoc_legendre_p_t<const NORM: bool, T: Num>(n: i32, m: i32, z: T, branch_cut: i32) -> T {
     let mut diagonal = (T::from(0.0), 0);
-    let scale = assoc_legendre_scale_diagonal::<NORM, T>(m, z, branch_cut);
+    let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, m, z, branch_cut);
     assoc_legendre_p_for_each_m_abs_m::<NORM, T>(m, z, branch_cut, scale, |_, v, e| {
         diagonal = (v, e);
     });
     let mut value = T::from(0.0);
-    assoc_legendre_p_for_each_n_from::<NORM, T>(n, m, z, diagonal, |_, v| value = v);
+    assoc_legendre_p_for_each_n_from::<NORM, T>(n, m, z, diagonal, scale, |_, v| value = v);
     value
 }
 
@@ -484,11 +524,14 @@ fn assoc_legendre_p_all_t<const NORM: bool, T: Num>(
     let n = int(res.extent(0)) - 1;
     let extent1 = int(res.extent(1));
     let m = (extent1 - 1) / 2;
-    let scale = assoc_legendre_scale_diagonal::<NORM, T>(m.min(n), z, branch_cut);
+    let limit = m.min(n);
+    // Unlike in xsf, gate scaling on the negative-order diagonal, which has smaller factors.
+    let limit = if NORM { limit } else { limit.wrapping_neg() };
+    let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, limit, z, branch_cut);
     for order in [m, m.wrapping_neg()] {
         assoc_legendre_p_for_each_m_abs_m::<NORM, T>(order, z, branch_cut, scale, |m, v, e| {
             let column = if m >= 0 { m } else { m + extent1 };
-            assoc_legendre_p_for_each_n_from::<NORM, T>(n, m, z, (v, e), |n, v| {
+            assoc_legendre_p_for_each_n_from::<NORM, T>(n, m, z, (v, e), scale, |n, v| {
                 res[(n, column)] = v;
             });
         });
@@ -1534,7 +1577,7 @@ fn lqmn_interior(
     lqmn_large(z, exterior_root, cq0 - c64(0.0, jump), Mdspan::new(work.data, extents), km);
     assoc_legendre_p_for_each_m_abs_m::<false, _>(m, z, 2, false, |i, v, e| {
         if let Some(last) = first.iter().rposition(|&start| i >= start - 1) {
-            assoc_legendre_p_for_each_n_from::<false, _>(int(last), i, z, (v, e), |j, p| {
+            assoc_legendre_p_for_each_n_from::<false, _>(int(last), i, z, (v, e), false, |j, p| {
                 let start = first[j as usize];
                 if i >= start - 1 {
                     let q = work[(i, j)];
