@@ -248,6 +248,16 @@ fn test_assoc_legendre_p_diagonal_underflow() {
         [1.079_206_871_310_483_3e308; 2],
         rtol = 3e-13
     );
+
+    let x = 1.0 - 2.34e-7;
+    xsref::np_assert_allclose!(
+        [
+            xsf::assoc_legendre_p(2160, 1990, x),
+            xsf::assoc_legendre_p_all(2160, 1990, x)[2160][1990]
+        ],
+        [1.776_512_992_595_543e308; 2],
+        rtol = 3e-13
+    );
 }
 
 #[test]

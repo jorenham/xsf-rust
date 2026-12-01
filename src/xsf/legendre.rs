@@ -421,6 +421,7 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num>(
     m: i32,
     z: T,
     diagonal: (T, i64),
+    scaled: bool,
     mut f: impl FnMut(i32, T),
 ) {
     let m_abs = m.wrapping_abs();
@@ -442,7 +443,7 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num>(
     let (diagonal, mut exponent) = diagonal;
     assoc_legendre_p_initializer_n::<NORM, T>(m, z, diagonal, &mut p);
     let recurrence = |j, c: &mut _| assoc_legendre_p_recurrence_n::<NORM, T>(m, z, j, c);
-    if exponent == 0 {
+    if exponent == 0 && (NORM || !scaled) {
         forward_recur(m_abs, n.wrapping_add(1), recurrence, &mut p, |j, p| f(j, p[1]));
     } else {
         // ldexp applies at most three binary64 factors.
@@ -481,7 +482,7 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
         if order <= SMALL_ORDER && z.real().abs() <= 1.0 - FAR_DISTANCE {
             return false;
         }
-        // Orders above the degree give zero without the diagonal.
+        // Skip scaling for orders above the degree.
         if order > n {
             return false;
         }
@@ -509,7 +510,7 @@ fn assoc_legendre_p_t<const NORM: bool, T: Num>(n: i32, m: i32, z: T, branch_cut
         diagonal = (v, e);
     });
     let mut value = T::from(0.0);
-    assoc_legendre_p_for_each_n_from::<NORM, T>(n, m, z, diagonal, |_, v| value = v);
+    assoc_legendre_p_for_each_n_from::<NORM, T>(n, m, z, diagonal, scale, |_, v| value = v);
     value
 }
 
@@ -530,7 +531,7 @@ fn assoc_legendre_p_all_t<const NORM: bool, T: Num>(
     for order in [m, m.wrapping_neg()] {
         assoc_legendre_p_for_each_m_abs_m::<NORM, T>(order, z, branch_cut, scale, |m, v, e| {
             let column = if m >= 0 { m } else { m + extent1 };
-            assoc_legendre_p_for_each_n_from::<NORM, T>(n, m, z, (v, e), |n, v| {
+            assoc_legendre_p_for_each_n_from::<NORM, T>(n, m, z, (v, e), scale, |n, v| {
                 res[(n, column)] = v;
             });
         });
@@ -1576,7 +1577,7 @@ fn lqmn_interior(
     lqmn_large(z, exterior_root, cq0 - c64(0.0, jump), Mdspan::new(work.data, extents), km);
     assoc_legendre_p_for_each_m_abs_m::<false, _>(m, z, 2, false, |i, v, e| {
         if let Some(last) = first.iter().rposition(|&start| i >= start - 1) {
-            assoc_legendre_p_for_each_n_from::<false, _>(int(last), i, z, (v, e), |j, p| {
+            assoc_legendre_p_for_each_n_from::<false, _>(int(last), i, z, (v, e), false, |j, p| {
                 let start = first[j as usize];
                 if i >= start - 1 {
                     let q = work[(i, j)];
