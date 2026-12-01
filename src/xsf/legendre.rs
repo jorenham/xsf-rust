@@ -459,9 +459,10 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num>(
     }
 }
 
+// The degree-recurrence seed and coefficient sums are at most (n + 1)^2.
 const RECURRENCE_OVERFLOW_MARGIN: i32 = 2;
 
-/// Bound |P_n^m| by (n + 1)^|m|, with two powers for recurrence intermediates.
+/// Bound the real Ferrers |P_n^m| by (n + 1)^|m|, with two powers for recurrence intermediates.
 #[cold]
 fn assoc_legendre_may_overflow(n: i32, order: i32) -> bool {
     let bits = (n.unsigned_abs() + 1).ilog2() + 1;
