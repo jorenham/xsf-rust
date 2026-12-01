@@ -915,9 +915,9 @@ fn test_pbvv_seq_scaled_reflection() {
 }
 
 #[test]
-fn test_pbvv_seq_near_overflow() {
+fn test_pbvv_reflection_near_overflow() {
     // Arb reference. V_v(53.92) overflows, but cos(pi v) V_v(53.92) does not.
-    let expected = [1.797_434_852_169_557e308; 2];
+    let expected = [1.797_434_852_169_557_3e308, 1.797_434_852_169_552_5e308];
     let actual = [xsf::pbvv_seq(20.18, -53.92).0[3], xsf::pbvv(3.18, -53.92).0];
     xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-13, atol = 0.0);
 }

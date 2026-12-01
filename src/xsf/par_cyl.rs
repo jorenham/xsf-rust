@@ -1433,7 +1433,7 @@ fn pbvv_airy(v: f64, x: f64) -> (f64, f64) {
 }
 
 /// `V_v(x)`, `V_v'(x)` for `0 <= v < 20`, `x >= 0`, by `V_v = Ubar_v / Gamma(v + 1)` (see
-/// `pbdv_ubar`) and `V_v' = x / 2 V_v - (v + 1) V_{v+1}`, both times `c` before the exponent
+/// `pbdv_ubar`) and `V_v' = x / 2 V_v - (v + 1) V_{v+1}`, both times `c`
 fn pbvv_recur(v: f64, x: f64, c: f64) -> (f64, f64) {
     let x = x.min(100.0); // V_v(x) overflows for x > 57 anyway
     let (ub, _, eb) = pbdv_ubar(v, (20.0 - v).ceil() as usize, x);
@@ -1442,8 +1442,16 @@ fn pbvv_recur(v: f64, x: f64, c: f64) -> (f64, f64) {
 
 /// `pbvv_recur` from `Ubar_v(x)`, `Ubar_{v+1}(x)` and their exponent `eb`, times `c`
 fn pbvv_from_ubar(v: f64, x: f64, (u0, u1): (f64, f64), eb: f64, c: f64) -> (f64, f64) {
-    let r = c * rgamma(v + 1.0);
-    (mul_exp(r * u0, eb), mul_exp(r * (0.5 * x * u0 - u1), eb))
+    let r = rgamma(v + 1.0);
+    let weighted = |u| {
+        let w = c * mul_exp(r * u, eb);
+        if w.is_infinite() && c.abs() < 1.0 {
+            mul_exp((c * r) * u, eb)
+        } else {
+            w
+        }
+    };
+    (weighted(u0), weighted(0.5 * x * u0 - u1))
 }
 
 /// `V_v(-y)`, `V_v'(-y)` by 12.2.16 from `positive(c)` = `c V_v(y)`, `c V_v'(y)`
@@ -1454,7 +1462,7 @@ fn pbvv_reflect(
     positive: impl FnOnce(f64) -> (f64, f64),
 ) -> (f64, f64) {
     // V_v(y) can overflow, so skip it if c = 0
-    let (w, wp) = if c == 0.0 { (0.0, 0.0) } else { positive(c) };
+    let (w, wp) = if c == 0.0 { (c, c) } else { positive(c) };
     let (d, dp) = pbdv(v, y);
     (-s * d - w, s * dp + wp)
 }
@@ -1708,20 +1716,22 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
         let wp = (0.5 - h).exp2() * cospi(h) * rgamma(0.5 + h);
         return (w, wp);
     }
-    if (0.0..20.0).contains(&v) && x > 10.0 {
+    if (0.0..UNIFORM_V).contains(&v) && x > 10.0 {
         return pbvv_recur(v, x, 1.0);
     }
     if x < 0.0 {
-        // Unlike in xsf (scipy/xsf#374), V_v(x) for x < -10 and v >= 0 is computed from V_v(-x)
-        // and D_v(-x) (DLMF 12.2.16), with c = cos(pi v) and s = sin(pi v) / Gamma(v + 1):
+        // Unlike in xsf (scipy/xsf#374), V_v(x) for x < -10 and 0 <= v < 20 is computed from
+        // V_v(-x) and D_v(-x) (DLMF 12.2.16), with c = cos(pi v) and s = sin(pi v) / Gamma(v + 1):
         //
         //   V_v(x) = -s D_v(-x) - c V_v(-x)
+        //
+        // Apply c before the exponent when c V_v(-x) would otherwise overflow.
         //
         // Unlike in xsf (scipy/xsf#520), so is V_v(x) for any x < 0 at a half-integer v (c = 0)
         // if s is normal (-172 < v < 170): `vvsa` and `vvla` round c to about 1e-16, so that the
         // growing V_v(-x) ~ e^(x^2 / 4) swamps V_v(x) ~ e^(-x^2 / 4).
         let (c, s) = (cospi(v), sinpi(v) * rgamma(v + 1.0));
-        if (c == 0.0 && s.is_normal()) || (x < -10.0 && (0.0..20.0).contains(&v)) {
+        if (c == 0.0 && s.is_normal()) || (x < -10.0 && (0.0..UNIFORM_V).contains(&v)) {
             return pbvv_reflect(v, -x, (c, s), |c| pbvv_recur(v, -x, c));
         }
     }
