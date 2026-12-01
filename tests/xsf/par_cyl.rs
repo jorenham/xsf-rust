@@ -900,6 +900,13 @@ fn test_pbdv_seq_near_overflow() {
 }
 
 #[test]
+fn test_pbdv_seq_scaled_seed() {
+    // Arb reference.
+    let (d, _) = xsf::pbdv_seq(20.0, 54.0);
+    xsref::np_assert_allclose!(&d[6..7], &[6.186_539_221_516_194e-307], rtol = 1e-14, atol = 0.0);
+}
+
+#[test]
 fn test_pbdv_pbvv_seq_nan() {
     for (y, yp) in [xsf::pbdv_seq(2.5, f64::NAN), xsf::pbvv_seq(2.5, f64::NAN)] {
         assert_eq!((y.len(), yp.len()), (3, 3));

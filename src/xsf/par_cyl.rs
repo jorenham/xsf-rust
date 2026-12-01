@@ -14,14 +14,15 @@ use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, LN_2, PI, SQRT_2, TAU};
 use num_complex::Complex64;
 use num_traits::ToPrimitive;
 
-use crate::ext::ln_dd;
+use crate::ext::{exp_rounded, ln_dd};
 use crate::utils::{
-    EPSILON_SQ, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI, SQRT_TAU, mul_exp, neg_one_pow, pow2,
+    DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI, SQRT_TAU, mul_exp, neg_one_pow,
+    pow2,
 };
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2};
 use crate::xsf::cephes::polevl::polevl;
-use crate::xsf::cephes::{lgam, lgam_stirling_corr, zeta_dd};
+use crate::xsf::cephes::{lgam, lgam_stirling_corr, mul_exp_sq, zeta_dd};
 use crate::xsf::phase;
 use crate::xsf::specfun::{cgama, cpbdn, gamma2};
 use crate::xsf::tools::INT_OVERFLOW;
@@ -86,25 +87,30 @@ fn dvla(x: f64, va: f64) -> f64 {
     //       (2) GAMMA2 for computing Г(x)
     // ====================================================
 
-    let eps = 1.0e-12;
     let ep = (-0.25 * x * x).exp();
     let a0 = x.abs().powf(va) * ep;
+    let mut pd = dvla_series(x, va, 1.0e-12) * a0;
+    if x < 0.0 {
+        let x1 = -x;
+        let vl = vvla(x1, va);
+        let gl = gamma2(-va);
+        pd = PI * vl / gl + (PI * va).cos() * pd;
+    }
+    pd
+}
+
+const DVLA_TERMS: i32 = 16;
+
+fn dvla_series(x: f64, va: f64, eps: f64) -> f64 {
     let mut r = 1.0;
     let mut pd = 1.0;
-    for k in 1..=16 {
+    for k in 1..=DVLA_TERMS {
         let kf = f64::from(k);
         r = -0.5 * r * (2.0 * kf - va - 1.0) * (2.0 * kf - va - 2.0) / (kf * x * x);
         pd += r;
         if (r / pd).abs() < eps {
             break;
         }
-    }
-    pd *= a0;
-    if x < 0.0 {
-        let x1 = -x;
-        let vl = vvla(x1, va);
-        let gl = gamma2(-va);
-        pd = PI * vl / gl + (PI * va).cos() * pd;
     }
     pd
 }
@@ -156,6 +162,11 @@ const VVSA_TERMS: usize = 250;
 
 /// `|v|` from which `pbvv` uses only its uniform expansions (for `|v| < INT_OVERFLOW`)
 const UNIFORM_V: f64 = 20.0;
+
+const D_X_MIN: f64 = 53.0;
+const D_X_MAX: f64 = 60.0;
+// One quarter of the Gaussian exponent coefficient in exp(-x^2 / 4).
+const PB_GAUSSIAN_SCALE: f64 = 1.0 / 16.0;
 
 /// The small-argument series for V.
 fn vvsa(x: f64, va: f64) -> f64 {
@@ -903,18 +914,20 @@ fn pb_seq(
     mut f: impl FnMut(f64) -> (f64, f64),
     ca: impl Fn(f64) -> (f64, f64),
     recur: impl FnOnce() -> Option<Vec<f64>>,
+    recover: impl FnOnce() -> Option<(Vec<f64>, Vec<f64>)>,
 ) -> (Vec<f64>, Vec<f64>) {
     let w = |k: usize| v0 + k as f64;
     // `recur` steps w by exactly 1, so it is unusable if v0 + 1 rounds off v0 (only if v < 1, since
     // v0 + k is exact for k <= n otherwise, and rounding v0 + n + 1 only shifts it by ulp(n))
     let exact = v0 + 1.0 - 1.0 == v0;
     // Unlike in xsf, use scalar evaluations if the order lattice or the recurrence fails.
+    // Retry with scaled seeds in the outer region before evaluating each order.
     let Some(mut y) = exact
         .then(recur)
         .flatten()
         .filter(|y| y.iter().all(|t| t.is_finite()))
     else {
-        return (0..=n).map(|k| f(w(k))).unzip();
+        return recover().unwrap_or_else(|| (0..=n).map(|k| f(w(k))).unzip());
     };
     let dy = (0..=n)
         .map(|k| {
@@ -1300,7 +1313,7 @@ fn pbdv_uniform(v: f64, x: f64) -> Option<(f64, f64)> {
         return Some(pbdv_maclaurin(v, x));
     }
     if x >= 0.0 {
-        return (v >= 20.0 && (x >= 53.0 || v >= 300.0)).then(|| {
+        return (v >= 20.0 && (x >= D_X_MIN || v >= 300.0)).then(|| {
             let ([d, dp, ..], ea, _) = pbdv_airy(v, x);
             (mul_exp(d, ea), mul_exp(dp, ea))
         });
@@ -1595,8 +1608,8 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
         // Unlike in xsf, for 1 < x < 12 (4.5 < x for v >= 0), where `dvsa` and `dvla` lose up to
         // 2e-8, and for 36.5 <= x < 60 (53 <= x for v >= 0), where xsf underflows prematurely,
         // D_v(x) is computed by recurrence from D_{v-n}(x) with v - n <= -20.
-        let (lo, hi) = if v < 0.0 { (1.0, 36.5) } else { (4.5, 53.0) };
-        if (x > lo && x < 12.0) || (hi..60.0).contains(&x) {
+        let (lo, hi) = if v < 0.0 { (1.0, 36.5) } else { (4.5, D_X_MIN) };
+        if (x > lo && x < 12.0) || (hi..D_X_MAX).contains(&x) {
             let n = (v + 20.0).ceil();
             let w = v - n;
             let ([d, dp], l) = pbdv_elementary(w, x);
@@ -1706,6 +1719,118 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
     pbvv_impl(x, v, &mut buf, num)
 }
 
+fn pb_scaled_outer(w: f64, y: f64) -> bool {
+    let extra = 1.0 + 0.5; // next order plus the half-order offset
+    // t = y / (2 sqrt(w + extra)) >= sqrt(2), even at the extra order.
+    w >= UNIFORM_V
+        && (D_X_MIN..D_X_MAX).contains(&y)
+        && w + extra <= y * y / (4.0 * 2.0)
+        && w + extra - extra == w
+}
+
+fn pb_scaled_gaussian(w: f64, y: f64) -> Option<f64> {
+    let scale = PB_GAUSSIAN_SCALE * y * y;
+    // The D ratios are at most y. Bound the last y * D product in the scaled recurrence.
+    let log_bound = (w + 2.0) * y.ln() - 3.0 * scale;
+    (log_bound < f64::from(f64::MAX_EXP - 1) * LN_2).then_some(scale)
+}
+
+#[cold]
+#[inline(never)]
+fn pb_scaled_d(orders @ (v0, n): (f64, usize), x: f64) -> Option<(Vec<f64>, Vec<f64>)> {
+    let y = x.abs();
+    let w = v0 + n as f64;
+    if (x < 0.0 && v0 != 0.0) || !pb_scaled_outer(w, y) {
+        return None;
+    }
+    pb_scaled_gaussian(w, y)?;
+    // Unlike in xsf, split the Gaussian and truncate the seed series at epsilon.
+    let h = mul_exp_sq(1.0, -0.5 * PB_GAUSSIAN_SCALE, y);
+    let q = h * h;
+    let f = |v| (y.powf(v) * dvla_series(y, v, f64::EPSILON)) * (q * q * q);
+    let ca = |w| (1.0, w);
+    let ys = pb_recur(orders, y, |a, b| (f(a), f(b)), ca, 0.0)?;
+    pb_scaled_finish(orders, x, ys, (h, 1.0), ca, f64::from(DVLA_TERMS) * f64::EPSILON, |v| {
+        pb_scaled_d_cutoff(v, x)
+    })
+}
+
+fn pb_scaled_d_cutoff(v: f64, x: f64) -> (f64, f64) {
+    // DLMF 12.9.1 with the Gaussian and the final rounding evaluated in double-double.
+    // Unlike in xsf, recompute cutoff-adjacent components before rounding.
+    let y = x.abs();
+    let p = 0.5 * y;
+    let yy = Dd::new(y) * y;
+    let (mut term, mut sum, mut weighted) = (Dd::ONE, Dd::ONE, Dd::ZERO);
+    for k in 1..=DVLA_TERMS {
+        let k = f64::from(k);
+        term = term * (2.0 * k - v - 1.0) * (2.0 * k - v - 2.0) / (yy * -2.0 * k);
+        sum = sum + term;
+        weighted = weighted + term * (2.0 * k);
+        if term.hi.abs() <= EPSILON_SQ {
+            break;
+        }
+    }
+    let e = ln_dd(y) * v - Dd::new(p) * p;
+    let dp = (p - Dd::new(v) / y) * sum + weighted / y;
+    let t = if x < 0.0 {
+        neg_one_pow(v as usize)
+    } else {
+        1.0
+    };
+    (t * exp_rounded(e + ln_dd(sum)), -x.signum() * t * exp_rounded(e + ln_dd(dp)))
+}
+
+fn pb_scaled_finish(
+    (v0, n): (f64, usize),
+    x: f64,
+    mut ys: Vec<f64>,
+    (h, sign): (f64, f64),
+    ca: impl Fn(f64) -> (f64, f64),
+    seed_error: f64,
+    resolve: impl Fn(f64) -> (f64, f64),
+) -> Option<(Vec<f64>, Vec<f64>)> {
+    // At t >= sqrt(2), ratio errors contract by at least 1/2. Allow 4 eps per step
+    // after summing the geometric series. The derivative subtraction amplifies by at most 5.
+    let error = 5.0 * (seed_error + 4.0 * (n + 2) as f64 * f64::EPSILON);
+    let cutoff = if h < 1.0 {
+        (DENORM_MIN / h) * 0.5
+    } else {
+        f64::MAX / h
+    };
+    let band = cutoff * (1.0 - error)..=cutoff * (1.0 + error);
+    let mut dy = Vec::with_capacity(n + 1);
+    let y = x.abs();
+    let th = sign * h;
+    for k in 0..=n {
+        let w = v0 + k as f64;
+        let d = ys[k];
+        let dp = 0.5 * y * d - ca(w).0 * ys[k + 1];
+        if !(d.is_finite() && dp.is_finite()) {
+            return None;
+        }
+        let t = if x < 0.0 { th * neg_one_pow(k) } else { th };
+        // Apply the reflection with the first scale factor to keep small products normal.
+        let (d, dp) = (t * d, x.signum() * t * dp);
+        let (bd, bdp) = (band.contains(&d.abs()), band.contains(&dp.abs()));
+        let (mut d, mut dp) = (d * h, dp * h);
+        if bd || bdp {
+            // Resolve just the components whose rounding at the cutoff is uncertain.
+            let (value, deriv) = resolve(w);
+            if bd {
+                d = value;
+            }
+            if bdp {
+                dp = deriv;
+            }
+        }
+        ys[k] = d;
+        dy.push(dp);
+    }
+    ys.truncate(n + 1);
+    Some((ys, dy))
+}
+
 /// Parabolic cylinder functions $D_v(x)$ and their derivatives for a sequence of orders
 ///
 /// Corresponds to [`scipy.special.pbdv_seq`][scipy]. Unlike in SciPy, which can lose all
@@ -1770,7 +1895,7 @@ pub fn pbdv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
         }
         pbdv(w, x)
     };
-    pb_seq(orders, x, scalar, ca, ys)
+    pb_seq(orders, x, scalar, ca, ys, || pb_scaled_d(orders, x))
 }
 
 /// Parabolic cylinder functions $V_v(x)$ and their derivatives for a sequence of orders
@@ -1836,7 +1961,7 @@ pub fn pbvv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
         }
         pbvv(w, x)
     };
-    pb_seq(orders, x, scalar, ca, ys)
+    pb_seq(orders, x, scalar, ca, ys, || None)
 }
 
 /// Parabolic cylinder functions $D_n(z)$ and their derivatives for the orders $0, \ldots, n$
