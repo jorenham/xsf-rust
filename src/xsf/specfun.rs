@@ -18,7 +18,7 @@ mod sphd;
 
 pub(crate) use bessel::{SPHJ_TINY, cyzo, jdzo, jynb, jyzo, lamn, lamv, msta2, sphj, sphy};
 pub(crate) use erf::cerzo;
-pub(crate) use gamma::{cgama, gamma2, psi_spec};
+pub(crate) use gamma::{cgama, gamma2, gamma2_memo, psi_spec};
 pub(crate) use hyperg::{
     cchg, chgm, chgm_neg_x_asymptotic, chgu, hyp1f1_neg_b_fallback, hyp1f1_small_b,
 };
