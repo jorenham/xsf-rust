@@ -293,7 +293,7 @@ fn test_hyp2f1_c64_cancelled_euler_series() {
         ),
     ] {
         let actual = [xsf::hyp2f1(a, b, c, z), xsf::hyp2f1(b, a, c, z)];
-        np_assert_allclose!(actual, [expected; 2], rtol = 4e-14);
+        np_assert_allclose!(actual, [expected; 2], rtol = 1e-14);
     }
 }
 
