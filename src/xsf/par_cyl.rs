@@ -1443,13 +1443,18 @@ fn pbvv_recur(v: f64, x: f64, c: f64) -> (f64, f64) {
 /// `pbvv_recur` from `Ubar_v(x)`, `Ubar_{v+1}(x)` and their exponent `eb`, times `c`
 fn pbvv_from_ubar(v: f64, x: f64, (u0, u1): (f64, f64), eb: f64, c: f64) -> (f64, f64) {
     let r = rgamma(v + 1.0);
-    let weighted = |u| {
+    let weighted = |u: f64| {
         let w = c * mul_exp(r * u, eb);
-        if w.is_infinite() && c.abs() < 1.0 {
-            mul_exp((c * r) * u, eb)
-        } else {
-            w
+        if !w.is_infinite() || c.abs() >= 1.0 {
+            return w;
         }
+        let m = (c * r) * u;
+        // A normal m has |m| >= 2^k. Leave one bit of slack above overflow for rounding.
+        let k = (m.abs().to_bits() >> 52) as i32 - (f64::MAX_EXP - 1);
+        if m.is_normal() && eb >= f64::from(f64::MAX_EXP + 1 - k) * LN_2 {
+            return w;
+        }
+        mul_exp(m, eb)
     };
     (weighted(u0), weighted(0.5 * x * u0 - u1))
 }
@@ -1725,7 +1730,7 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
         //
         //   V_v(x) = -s D_v(-x) - c V_v(-x)
         //
-        // Apply c before the exponent when c V_v(-x) would otherwise overflow.
+        // If |c| < 1, retry an overflowing value or derivative term with c before the exponential.
         //
         // Unlike in xsf (scipy/xsf#520), so is V_v(x) for any x < 0 at a half-integer v (c = 0)
         // if s is normal (-172 < v < 170): `vvsa` and `vvla` round c to about 1e-16, so that the
