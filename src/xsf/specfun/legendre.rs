@@ -278,24 +278,8 @@ fn lpmv_scaled_integer(x: f64, m: i32, gap: i32) -> f64 {
 
     // In the upward recurrence (DLMF 14.10.3), defer the factor x in odd members
     // (DLMF 14.7.17) until the final rescaling.
-    let mut p0 = diagonal;
-    let mut p1 = if gap == 0 {
-        diagonal
-    } else {
-        diagonal * (2.0 * f64::from(m) + 1.0)
-    };
-    for k in 2..=gap {
-        let j = f64::from(m + k);
-        let previous = if k % 2 == 0 { p1 * square } else { p1 };
-        let next = (previous * (2.0 * j - 1.0) - p0 * (j - 1.0 + f64::from(m))) / f64::from(k);
-        p0 = p1;
-        p1 = next;
-        if p0.hi.abs().max(p1.hi.abs()) > SPECFUN_BIG {
-            p0 = p0.ldexp(-SPECFUN_BIG_LOG2);
-            p1 = p1.ldexp(-SPECFUN_BIG_LOG2);
-            exponent += i64::from(SPECFUN_BIG_LOG2);
-        }
-    }
+    let ([_, mut p1], shift) = ferrers_degree_pair(square, m, gap, diagonal);
+    exponent += shift;
     if odd {
         let (mantissa, shift) = xx.frexp();
         p1 = p1 * mantissa;
@@ -308,6 +292,32 @@ fn lpmv_scaled_integer(x: f64, m: i32, gap: i32) -> f64 {
     } else {
         rounded
     }
+}
+
+/// The members of degrees `m + gap - 1` and `m + gap` of the upward recurrence (DLMF 14.10.3)
+/// from `diagonal` at degree `m` (returned twice for `gap == 0`), for `square` = x^2, and the
+/// binary exponent of their common scale. Odd members relative to degree `m` omit the factor x.
+fn ferrers_degree_pair(square: Dd, m: i32, gap: i32, diagonal: Dd) -> ([Dd; 2], i64) {
+    let mut p0 = diagonal;
+    let mut p1 = if gap == 0 {
+        diagonal
+    } else {
+        diagonal * (2.0 * f64::from(m) + 1.0)
+    };
+    let mut exponent = 0;
+    for k in 2..=gap {
+        let j = f64::from(m + k);
+        let previous = if k % 2 == 0 { p1 * square } else { p1 };
+        let next = (previous * (2.0 * j - 1.0) - p0 * (j - 1.0 + f64::from(m))) / f64::from(k);
+        p0 = p1;
+        p1 = next;
+        if p0.hi.abs().max(p1.hi.abs()) > SPECFUN_BIG {
+            p0 = p0.ldexp(-SPECFUN_BIG_LOG2);
+            p1 = p1.ldexp(-SPECFUN_BIG_LOG2);
+            exponent += i64::from(SPECFUN_BIG_LOG2);
+        }
+    }
+    ([p0, p1], exponent)
 }
 
 #[cold]
