@@ -343,8 +343,9 @@ fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
             if size < 1.0 / SPECFUN_BIG {
                 *pair = pair.map(|v| v * SPECFUN_BIG);
                 exponent -= i64::from(SPECFUN_BIG_LOG2);
-            } else if !NORM && exponent < 0 && size > SPECFUN_BIG {
-                // Unlike in xsf, reduce the scale when the unnormalized diagonal grows.
+            } else if !NORM && size > SPECFUN_BIG {
+                // Unlike in xsf, reduce the scale when the unnormalized diagonal grows,
+                // even at nonnegative scale exponents.
                 *pair = pair.map(|v| v / SPECFUN_BIG);
                 exponent += i64::from(SPECFUN_BIG_LOG2);
             }
@@ -459,12 +460,21 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num>(
     }
 }
 
-// Unlike in xsf, scale diagonals that can underflow.
+/// Bound |P_n^m| by (n + |m|)^|m|, with two powers for recurrence intermediates.
+#[cold]
+fn assoc_legendre_may_overflow(n: i32, order: i32) -> bool {
+    let bits = (n.unsigned_abs() + order.unsigned_abs()).ilog2() + 1;
+    (i64::from(order) + 2) * i64::from(bits) >= i64::from(f64::MAX_EXP - 1)
+}
+
+/// Test the scaling bounds for one order or for both signs.
+// Unlike in xsf, scale diagonals that can underflow, or can lead to overflow.
 fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
     n: i32,
     m: i32,
     z: T,
     branch_cut: i32,
+    all: bool,
 ) -> bool {
     #[expect(clippy::cast_possible_wrap, reason = "binary64 precision fits i32")]
     const SMALL_ORDER: i32 = f64::MANTISSA_DIGITS.next_power_of_two() as i32;
@@ -479,12 +489,17 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
         #[expect(clippy::cast_possible_wrap, reason = "logarithm fits i32")]
         const FAR_DISTANCE: f64 =
             utils::pow2(2 * (MIN_NORMAL_EXP / SMALL_ORDER + 1 + SMALL_ORDER.ilog2() as i32));
-        if order <= SMALL_ORDER && z.real().abs() <= 1.0 - FAR_DISTANCE {
+        // Below this degree, the overflow bound is safe for orders up to SMALL_ORDER.
+        const SMALL_DEGREE: i32 = (1 << ((f64::MAX_EXP - 1) / (SMALL_ORDER + 2))) - SMALL_ORDER;
+        if order <= SMALL_ORDER && n < SMALL_DEGREE && z.real().abs() <= 1.0 - FAR_DISTANCE {
             return false;
         }
         // Skip scaling for orders above the degree.
         if order > n {
             return false;
+        }
+        if (m >= 0 || all) && z.real().abs() < 1.0 && assoc_legendre_may_overflow(n, order) {
+            return true;
         }
         // Lower bounds use the nearer endpoint and the largest negative-order divisor.
         let distance = (1.0 - z.real().abs()).abs();
@@ -505,7 +520,7 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
 /// Compute the associated Legendre polynomial of degree n and order m.
 fn assoc_legendre_p_t<const NORM: bool, T: Num>(n: i32, m: i32, z: T, branch_cut: i32) -> T {
     let mut diagonal = (T::from(0.0), 0);
-    let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, m, z, branch_cut);
+    let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, m, z, branch_cut, false);
     assoc_legendre_p_for_each_m_abs_m::<NORM, T>(m, z, branch_cut, scale, |_, v, e| {
         diagonal = (v, e);
     });
@@ -525,9 +540,10 @@ fn assoc_legendre_p_all_t<const NORM: bool, T: Num>(
     let extent1 = int(res.extent(1));
     let m = (extent1 - 1) / 2;
     let limit = m.min(n);
-    // Unlike in xsf, gate scaling on the negative-order diagonal, which has smaller factors.
+    // Unlike in xsf, gate scaling on the negative-order diagonal, which has smaller factors,
+    // and on the positive orders for overflow.
     let limit = if NORM { limit } else { limit.wrapping_neg() };
-    let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, limit, z, branch_cut);
+    let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, limit, z, branch_cut, true);
     for order in [m, m.wrapping_neg()] {
         assoc_legendre_p_for_each_m_abs_m::<NORM, T>(order, z, branch_cut, scale, |m, v, e| {
             let column = if m >= 0 { m } else { m + extent1 };
