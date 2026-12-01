@@ -563,10 +563,14 @@ fn series_eval_cancellation(g: impl FnMut() -> C64) -> Cancelled {
 // Unlike in xsf, bound the sum norm before evaluating it.
 #[inline]
 fn series_term_small(term_norm: f64, sum: C64, tol: f64) -> bool {
+    term_norm < series_stop_bound(sum, tol) && term_norm < sum.norm() * tol
+}
+
+#[inline]
+fn series_stop_bound(sum: C64, tol: f64) -> f64 {
     // |sum| <= sqrt(2) * linf_norm(sum), so 4 * linf_norm(sum) also covers the factor-of-two
     // hypot allowance.
-    let upper = 4.0 * sum.linf_norm();
-    term_norm < upper * tol && term_norm < sum.norm() * tol
+    (4.0 * sum.linf_norm()) * tol
 }
 
 /// `series_eval_cancellation` to the relative tolerance `tol`
@@ -722,6 +726,18 @@ fn series_eval_conditioned(mut g: impl FnMut() -> C64, tol: f64, first: f64) -> 
     }
 }
 
+/// |term|, by its cheaper squared norm where that is accurate
+#[inline]
+fn cancellation_norm(term: C64) -> f64 {
+    let square = term.norm_sqr();
+    // A subnormal square of the smaller component has negligible error above this floor.
+    if (f64::MIN_POSITIVE / f64::EPSILON..=f64::MAX).contains(&square) {
+        square.sqrt()
+    } else {
+        term.norm()
+    }
+}
+
 /// `series_eval_cancellation` of the sums of the pairs of terms, but with both their norms in the
 /// cancellation if `pairs`, and where only a small term k >= `head` ends the sum, or else the first
 /// small term if the sum does not converge
@@ -731,13 +747,17 @@ fn series_eval_pairs(mut g: impl FnMut() -> (C64, C64), pairs: bool, head: u64) 
         let (first, second) = g();
         let term = first + second;
         sum += term;
-        let term_norm = term.norm();
+        // Unlike in xsf, use a cheaper norm to accumulate cancellation.
+        let term_norm = cancellation_norm(term);
         abs_sum += if pairs {
-            first.norm() + second.norm()
+            cancellation_norm(first) + cancellation_norm(second)
         } else {
             term_norm
         };
-        if series_term_small(term_norm, sum, HYP2F1_EPS) {
+        // Assume hypot is at least half the estimated norm.
+        if 0.5 * term_norm < series_stop_bound(sum, HYP2F1_EPS)
+            && series_term_small(term.norm(), sum, HYP2F1_EPS)
+        {
             let result = Cancelled {
                 value: sum,
                 cancellation: cancellation(abs_sum, sum),
