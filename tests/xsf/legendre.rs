@@ -227,6 +227,23 @@ fn test_assoc_legendre_p_near_one() {
 }
 
 #[test]
+fn test_assoc_legendre_p_diagonal_underflow() {
+    // Arb at the exact binary64 inputs.
+    let x = 1.0 - 1e-15;
+    xsref::np_assert_allclose!(
+        [xsf::assoc_legendre_p(100, 60, -x), xsf::assoc_legendre_p_all(100, 60, -x)[100][60]],
+        [6.314_204_314_769_359e-305; 2],
+        rtol = 3e-14
+    );
+
+    let values = xsf::assoc_legendre_p_all(74, 60, x);
+    for (n, expected) in [(73, 0.0), (74, DENORM_MIN)] {
+        assert_eq!(xsf::assoc_legendre_p(n, 60, x), expected);
+        assert_eq!(values[n as usize][60], expected);
+    }
+}
+
+#[test]
 fn test_assoc_legendre_p_complex_diagonal() {
     let value = xsf::assoc_legendre_p(1, 1, c64(f64::INFINITY, f64::NAN));
     assert!(value.re.is_nan());

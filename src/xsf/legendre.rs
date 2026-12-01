@@ -336,12 +336,17 @@ fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
         assoc_legendre_p_recurrence_m_abs_m::<NORM, T>(one_minus_z2, branch_cut, j, c);
     };
     if scaled {
-        // Unlike in xsf, lift the pair before the normalized diagonal seed underflows.
+        // Unlike in xsf, lift the pair before normalized or unnormalized diagonal seeds underflow.
         let mut exponent = 0;
         legendre_recur_pair(0, m, diagonal, recurrence, |j, pair| {
-            if pair[0].abs().max(pair[1].abs()) < 1.0 / SPECFUN_BIG {
+            let size = pair[0].abs().max(pair[1].abs());
+            if size < 1.0 / SPECFUN_BIG {
                 *pair = pair.map(|v| v * SPECFUN_BIG);
                 exponent -= i64::from(SPECFUN_BIG_LOG2);
+            } else if !NORM && exponent < 0 && size > SPECFUN_BIG {
+                // Unlike in xsf, reduce the scale when the unnormalized diagonal grows.
+                *pair = pair.map(|v| v / SPECFUN_BIG);
+                exponent += i64::from(SPECFUN_BIG_LOG2);
             }
             f(j, pair[1], exponent);
         });
@@ -451,9 +456,31 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num>(
     }
 }
 
+// Unlike in xsf, scale diagonals that can underflow.
 fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(m: i32, z: T, branch_cut: i32) -> bool {
     let order = m.unsigned_abs();
-    if !NORM || T::COMPLEX || branch_cut != 2 || m == i32::MIN || order < 32 || z.abs() >= 1.0 {
+    if !NORM {
+        const SMALL_ORDER: u32 = f64::MANTISSA_DIGITS.next_power_of_two();
+        const MIN_NORMAL_EXP: i32 = f64::MIN_EXP - 1;
+        // Up to SMALL_ORDER, allow log2(2 |m|) bits per order for the negative-order divisor.
+        #[expect(clippy::cast_possible_wrap, reason = "both constants fit i32")]
+        const FAR_DISTANCE: f64 =
+            utils::pow2(2 * (MIN_NORMAL_EXP / SMALL_ORDER as i32 + 1 + SMALL_ORDER.ilog2() as i32));
+        // Off z = +-1, orders below 32 lose at most 31 * (53 + 12) / 2 bits.
+        if T::COMPLEX || order < SMALL_ORDER / 2 || m == i32::MIN {
+            return false;
+        }
+        if order <= SMALL_ORDER && z.real().abs() <= 1.0 - FAR_DISTANCE {
+            return false;
+        }
+        // Lower bounds use the nearer endpoint and the largest negative-order divisor.
+        let distance = (1.0 - z.real().abs()).abs();
+        let order = f64::from(order);
+        let divisor = if m < 0 { 2.0 * order } else { 1.0 };
+        return distance > 0.0
+            && order * (distance / (divisor * divisor)).log2() < 2.0 * f64::from(MIN_NORMAL_EXP);
+    }
+    if T::COMPLEX || branch_cut != 2 || m == i32::MIN || order < 32 || z.abs() >= 1.0 {
         return false;
     }
     // For binary64 |z| < 1, 1 - z² is at least 2^-52, so orders below 32 are safe.
@@ -484,7 +511,10 @@ fn assoc_legendre_p_all_t<const NORM: bool, T: Num>(
     let n = int(res.extent(0)) - 1;
     let extent1 = int(res.extent(1));
     let m = (extent1 - 1) / 2;
-    let scale = assoc_legendre_scale_diagonal::<NORM, T>(m.min(n), z, branch_cut);
+    let limit = m.min(n);
+    // Unlike in xsf, gate scaling on the negative-order diagonal, which has smaller factors.
+    let limit = if NORM { limit } else { limit.wrapping_neg() };
+    let scale = assoc_legendre_scale_diagonal::<NORM, T>(limit, z, branch_cut);
     for order in [m, m.wrapping_neg()] {
         assoc_legendre_p_for_each_m_abs_m::<NORM, T>(order, z, branch_cut, scale, |m, v, e| {
             let column = if m >= 0 { m } else { m + extent1 };
