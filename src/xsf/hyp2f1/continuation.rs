@@ -85,10 +85,16 @@ fn hyp2f1_taylor_step<T: Num + AddAssign, const N: usize>(
     Some((next, [abs_sum, abs_derivative / h.abs()], terms))
 }
 
-#[derive(Clone, Copy)]
-enum TaylorTransfer {
-    Ready([[C64; 2]; 2]),
-    Deferred { center: C64, step: C64 },
+/// A Taylor step from center to center + increment, kept for the backward error pass.
+struct TaylorStep {
+    center: C64,
+    increment: C64,
+    /// Absolute term sums of F and F', used to estimate the step's rounding errors.
+    abs_sums: [f64; 2],
+    /// The scale of [F, F'] at the step's start.
+    input_scale: i32,
+    /// How unit perturbations of [F, F'] at the start reach the end; None until needed.
+    columns: Option<[[C64; 2]; 2]>,
 }
 
 /// F(a, b; c; z) for c > 0, a or b > 0 and |1 - z| < 1 by analytic continuation of the Maclaurin
@@ -191,15 +197,16 @@ fn hyp2f1_continued(
     let mut steps = Vec::new();
     // (with x = [F, F'] 2^-scale, as they can overflow on the way to a result in range)
     let (mut x, mut p, mut turned, mut terms, mut scale) = (x, start, 0.0, TAYLOR_MAX_TERMS, 0);
-    let columns = [[C64::ONE, C64::ZERO], [C64::ZERO, C64::ONE]];
-    let resolve = |transfer, terms: &mut u64| match transfer {
-        TaylorTransfer::Ready(transfer) => Some(transfer),
-        TaylorTransfer::Deferred { center, step } => {
-            let (transfer, _, remaining) =
-                hyp2f1_taylor_step(a, b, c, center, step, columns, *terms)?;
-            *terms = remaining;
-            Some(transfer)
-        },
+    // Advancing the two unit perturbations in [F, F'] gives the transfer columns.
+    let basis = [[C64::ONE, C64::ZERO], [C64::ZERO, C64::ONE]];
+    let transfer_columns = |step: &TaylorStep, terms: &mut u64| -> Option<[[C64; 2]; 2]> {
+        if let Some(columns) = step.columns {
+            return Some(columns);
+        }
+        let (columns, _, remaining) =
+            hyp2f1_taylor_step(a, b, c, step.center, step.increment, basis, *terms)?;
+        *terms = remaining;
+        Some(columns)
     };
     while p != z {
         let radial = p.re < end;
@@ -218,14 +225,15 @@ fn hyp2f1_continued(
             return None;
         }
         let h = q - p;
-        // Defer arc-step transfer columns while a finite reference with zero reported error may
-        // still reject the retry.
+        // With a reference, the backward pass often rejects the retry before needing the arc
+        // columns. Radial steps compute them with the solution to keep the real recurrence and
+        // its complex fallback on the same term budget.
         let defer = reference.is_some() && !radial;
-        let (next, transfer, abs, remaining) = if defer {
-            let ([next], abs, remaining) = hyp2f1_taylor_step(a, b, c, p, h, [x], terms)?;
-            (next, TaylorTransfer::Deferred { center: p, step: h }, abs, remaining)
+        let (next, abs_sums, remaining, columns) = if defer {
+            let ([next], abs_sums, remaining) = hyp2f1_taylor_step(a, b, c, p, h, [x], terms)?;
+            (next, abs_sums, remaining, None)
         } else {
-            let initial = [x, columns[0], columns[1]];
+            let initial = [x, basis[0], basis[1]];
             let real_step = if radial
                 // Preserve signed zeros at real targets.
                 && !z.is_real()
@@ -243,17 +251,23 @@ fn hyp2f1_continued(
             } else {
                 None
             };
-            let ([next, t0, t1], abs, remaining) =
+            let ([next, t0, t1], abs_sums, remaining) =
                 real_step.or_else(|| hyp2f1_taylor_step(a, b, c, p, h, initial, terms))?;
-            (next, TaylorTransfer::Ready([t0, t1]), abs, remaining)
+            (next, abs_sums, remaining, Some([t0, t1]))
         };
         terms = remaining;
-        steps.push((transfer, abs, scale));
-        // An intermediate arc point should have Re(q) >= end. If cos overshoots one,
-        // settle the term budget before another radial step can try the real recurrence.
+        steps.push(TaylorStep {
+            center: p,
+            increment: h,
+            abs_sums,
+            input_scale: scale,
+            columns,
+        });
+        // If cos rounds above 1, an intermediate arc point can land left of end and trigger
+        // another radial step. Charge deferred columns to the budget before that step.
         if defer && q != z && q.re < end {
-            for (transfer, _, _) in &mut steps {
-                *transfer = TaylorTransfer::Ready(resolve(*transfer, &mut terms)?);
+            for step in &mut steps {
+                step.columns = Some(transfer_columns(step, &mut terms)?);
             }
         }
         // (rescaled, as the equation is linear, exactly while the scaled values stay normal)
@@ -280,15 +294,15 @@ fn hyp2f1_continued(
     };
     // (with the row times 2^-row_scale, as it grows like F and F')
     let (mut row, mut row_scale, mut error) = ([C64::ONE, C64::ZERO], 0, 0.0);
-    for (transfer, abs, at) in steps.into_iter().rev() {
-        error += contribution(row, abs, row_scale + at - scale);
+    for step in steps.iter().rev() {
+        error += contribution(row, step.abs_sums, row_scale + step.input_scale - scale);
         // Reject once twice the rescaled partial error covers the distance to the reference.
         // Finite contributions only increase it, and a nonfinite total fails the accuracy check.
         if distance.is_some_and(|distance| distance <= 2.0 * absolute_error(error)) {
             return None;
         }
-        let transfer = resolve(transfer, &mut terms)?;
-        let (next, shift) = normalized(transfer.map(|t| row[0] * t[0] + row[1] * t[1]));
+        let columns = transfer_columns(step, &mut terms)?;
+        let (next, shift) = normalized(columns.map(|t| row[0] * t[0] + row[1] * t[1]));
         (row, row_scale) = (next, row_scale + shift);
     }
     error += contribution(row, errors, row_scale - scale);
