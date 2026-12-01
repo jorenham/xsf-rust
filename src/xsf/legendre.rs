@@ -258,6 +258,7 @@ fn legendre_p_all_t<T: Num>(z: T, mut res: Mdspan<'_, T, 1>) {
 fn assoc_legendre_p_initializer_m_abs_m<const NORM: bool, T: Num>(
     m_signbit: bool,
     z: T,
+    one_minus_z2: T,
     branch_cut: i32,
     res: &mut [T; 2],
 ) {
@@ -265,7 +266,8 @@ fn assoc_legendre_p_initializer_m_abs_m<const NORM: bool, T: Num>(
     if branch_cut == 3 {
         w = (z - T::from(1.0)).sqrt() * (z + T::from(1.0)).sqrt(); // form for this branch cut
     } else {
-        w = -(T::from(1.0) - z * z).sqrt(); // form for this branch cut
+        // Unlike in xsf, the seed uses the factored 1 - z^2 near z = +-1.
+        w = -one_minus_z2.sqrt(); // form for this branch cut
         if m_signbit {
             w = -w;
         }
@@ -286,7 +288,7 @@ fn assoc_legendre_p_initializer_m_abs_m<const NORM: bool, T: Num>(
 
 // other square roots can be avoided if each iteration increments by 2
 fn assoc_legendre_p_recurrence_m_abs_m<const NORM: bool, T: Num>(
-    z: T,
+    one_minus_z2: T,
     branch_cut: i32,
     m: i32,
     res: &mut [T; 2],
@@ -309,7 +311,7 @@ fn assoc_legendre_p_recurrence_m_abs_m<const NORM: bool, T: Num>(
         branch_cut_sign * T::from((2.0 * m_abs - 1.0) * (2.0 * m_abs - 3.0))
     };
 
-    res[0] = fac * (T::from(1.0) - z * z);
+    res[0] = fac * one_minus_z2;
     res[1] = T::from(0.0);
 }
 
@@ -321,9 +323,18 @@ fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
     mut f: impl FnMut(i32, T, i64),
 ) {
     let mut diagonal = [T::from(0.0); 2];
-    assoc_legendre_p_initializer_m_abs_m::<NORM, T>(m < 0, z, branch_cut, &mut diagonal);
-    let recurrence =
-        |j, c: &mut _| assoc_legendre_p_recurrence_m_abs_m::<NORM, T>(z, branch_cut, j, c);
+    let one_minus_z2 = z.one_minus_square();
+    assoc_legendre_p_initializer_m_abs_m::<NORM, T>(
+        m < 0,
+        z,
+        one_minus_z2,
+        branch_cut,
+        &mut diagonal,
+    );
+    // Unlike in xsf, the recurrence reuses the factored 1 - z^2 of the seed.
+    let recurrence = |j, c: &mut _| {
+        assoc_legendre_p_recurrence_m_abs_m::<NORM, T>(one_minus_z2, branch_cut, j, c);
+    };
     if scaled {
         // Unlike in xsf, lift the pair before the normalized diagonal seed underflows.
         let mut exponent = 0;

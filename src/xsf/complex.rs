@@ -494,6 +494,8 @@ pub(crate) trait Num:
     fn is_finite(self) -> bool;
     /// `std::ldexp(x, e)`, i.e. `x 2^e` (each part, if complex)
     fn ldexp(self, e: i32) -> Self;
+    /// `1 - x^2`, without cancellation near `x = +-1`
+    fn one_minus_square(self) -> Self;
 }
 
 impl Num for f64 {
@@ -539,6 +541,15 @@ impl Num for f64 {
     fn ldexp(self, e: i32) -> Self {
         ldexp_f64(self, e)
     }
+    #[inline]
+    fn one_minus_square(self) -> Self {
+        // Sterbenz makes 1 - |x| exact for 1/2 <= |x| <= 2
+        if (0.5..=2.0).contains(&self.abs()) {
+            (1.0 - self) * (1.0 + self)
+        } else {
+            1.0 - self * self
+        }
+    }
 }
 
 impl Num for C64 {
@@ -583,6 +594,16 @@ impl Num for C64 {
     #[inline]
     fn ldexp(self, e: i32) -> Self {
         c64(ldexp_f64(self.re, e), ldexp_f64(self.im, e))
+    }
+    #[inline]
+    fn one_minus_square(self) -> Self {
+        if self.is_finite() && (0.5..=2.0).contains(&self.re.abs()) {
+            let xy = self.re * self.im;
+            // `0 - ...` keeps the `+0` imaginary part of `1 - z*z` for real `z`
+            c64(self.re.one_minus_square() + self.im * self.im, 0.0 - (xy + xy))
+        } else {
+            Self::from(1.0) - self * self
+        }
     }
 }
 
