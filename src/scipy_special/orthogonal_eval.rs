@@ -225,7 +225,7 @@ mod sealed {
                     let mut p = if z.norm() < super::ORIGIN_RADIUS {
                         super::gegenbauer_hyp2f1_origin(n, 0.5 * lam, z)
                     } else if c == 1.0 {
-                        super::eval_jacobi_l::<_, false>(n, 0.0, 0.0, z)
+                        super::eval_jacobi_l::<_, false>(n, 0.0, 0.0, z, 0.0)
                     } else {
                         super::gegenbauer_hyp2f1_l(i64::from(n), 0.5 * lam, z)
                     };
@@ -435,6 +435,9 @@ pub trait JacobiArg<N>: sealed::OrthoPolyArg {
     fn eval_legendre(self, n: N) -> Self;
 
     #[doc(hidden)]
+    fn eval_sh_jacobi(self, n: N, alpha: f64, beta: f64) -> Self;
+
+    #[doc(hidden)]
     #[inline]
     fn eval_sh_legendre(self, n: N) -> Self {
         (self * 2.0 - 1.0).eval_legendre(n)
@@ -453,7 +456,7 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
         let degree = int_degree(n, a, b).filter(|_| !endpoint);
         let tried = degree.is_some();
         if let Some(p) =
-            degree.and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, self.clone()))
+            degree.and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, self.clone(), 0.0))
         {
             return p;
         }
@@ -571,6 +574,21 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
         p.filter(sealed::OrthoPolyArg::is_finite)
             .or_else(|| legendre_fractional(n, Dd::new(self.as_f64()?)).map(Self::from))
             .unwrap_or_else(|| self.hyp2f1_sh(n, n + 1.0, 1.0, 1.0, true))
+    }
+
+    #[inline]
+    fn eval_sh_jacobi(self, n: f64, a: f64, b: f64) -> Self {
+        // Unlike in xsf, integer degrees keep the rounding error of Re(2z - 1) in the recurrence.
+        let lo = two_sum(2.0 * self.re(), -1.0).1;
+        let z = self * 2.0 - 1.0;
+        if lo != 0.0 {
+            if let Some(p) = int_degree(n, a, b)
+                .and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, z.clone(), lo))
+            {
+                return p;
+            }
+        }
+        z.eval_jacobi(n, a, b)
     }
 
     #[inline]
@@ -797,6 +815,8 @@ fn int_degree(n: f64, alpha: f64, beta: f64) -> Option<i32> {
 
 /// `eval_jacobi_l`, where `Re x < 0` is reflected (DLMF Table 18.6.1) if `alpha, beta > -1`
 ///
+/// The argument is `x + lo` (see `eval_jacobi_l`).
+///
 /// The recurrence starts at x = 1, and loses the small values near x = -1 (e.g. for beta near
 /// -1, or alpha far above beta). The reflected one can be nonfinite where the other one isn't.
 fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
@@ -804,6 +824,7 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     alpha: f64,
     beta: f64,
     x: Z,
+    lo: f64,
 ) -> Option<Z> {
     // Unlike in xsf, evaluate the symmetric degree-one polynomial as (1 + alpha) * x
     // without forming 2 * (1 + alpha) or subtracting a constant term.
@@ -818,19 +839,20 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     }
     let y = if is_classical(alpha, beta) && x.re() < 0.0 {
         let sign = neg_one_pow(n);
-        eval_jacobi_l::<_, REPLAY>(n, beta, alpha, x * -1.0) * sign
+        eval_jacobi_l::<_, REPLAY>(n, beta, alpha, x * -1.0, -lo) * sign
     } else {
-        eval_jacobi_l::<_, REPLAY>(n, alpha, beta, x)
+        eval_jacobi_l::<_, REPLAY>(n, alpha, beta, x, lo)
     };
     y.is_finite().then_some(y)
 }
 
-/// Corresponds to `xsf::detail::eval_jacobi_l`, for `n >= 0`
+/// Corresponds to `xsf::detail::eval_jacobi_l`, for `n >= 0`, at `x + lo` for a small real `lo`
 fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     n: i32,
     alpha: f64,
     beta: f64,
     x: Z,
+    lo: f64,
 ) -> Z {
     // Unlike in xsf, replay where the last denominator and division alone can exceed the
     // relative error tolerance of the Jacobi 2F1 fallback (1e-12). With normal intermediates,
@@ -844,17 +866,19 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     // Unlike in xsf, `alpha + beta + 2` is `(alpha + 1) + (beta + 1)`, which doesn't cancel
     // for alpha and beta near -1.
     let ab2 = (alpha + 1.0) + (beta + 1.0);
+    // Unlike in xsf, add `lo` to `x - 1`.
+    let xm1 = x.clone() - 1.0 + lo;
     if n == 0 {
         Z::ZERO + 1.0
     } else if n == 1 {
-        ((x - 1.0) * ab2 + 2.0 * (alpha + 1.0)) * 0.5
+        (xm1 * ab2 + 2.0 * (alpha + 1.0)) * 0.5
     } else if alpha == -1.0 {
         // Unlike in xsf, for every beta (not only |beta| = 1), since the recurrence below
         // divides by alpha + 1. This follows from DLMF 18.5.7 term by term.
         let n = f64::from(n);
-        (x.clone() - 1.0) * ((n + beta) / (2.0 * n)) * x.eval_jacobi(n - 1.0, 1.0, beta)
+        xm1 * ((n + beta) / (2.0 * n)) * x.eval_jacobi(n - 1.0, 1.0, beta)
     } else {
-        let mut d = (x.clone() - 1.0) * ab2 / (2.0 * (alpha + 1.0));
+        let mut d = xm1.clone() * ab2 / (2.0 * (alpha + 1.0));
         let mut p = d.clone() + 1.0;
         // Unlike in xsf, `binom(n + alpha, n)` is the product of `(k + alpha) / k` for
         // `alpha > -1`, without the rounding of `n + alpha` in `jacobi_binom`, which costs up to
@@ -863,7 +887,7 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
         for kk in 0..n - 1 {
             let k = f64::from(kk) + 1.0;
             let t = 2.0 * (k - 1.0) + ab2;
-            d = ((x.clone() - 1.0) * (t * (t + 1.0) * (t + 2.0)) * p.clone()
+            d = (xm1.clone() * (t * (t + 1.0) * (t + 2.0)) * p.clone()
                 + d * (2.0 * k * (k + beta) * (t + 2.0)))
                 / (2.0 * (k + alpha + 1.0) * ((k - 1.0) + ab2) * t);
             p = p + d.clone();
@@ -873,7 +897,7 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
             let value = x
                 .as_f64()
                 .filter(|_| p.norm() < REPLAY_RATIO * d.norm())
-                .and_then(|x| replay_jacobi_l(n, alpha, beta, x, p.norm()));
+                .and_then(|x| replay_jacobi_l(n, alpha, beta, x, lo, p.norm()));
             if let Some(value) = value {
                 return Z::from(value);
             }
@@ -888,7 +912,7 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
 
 /// Retry an interior classical evaluation without replacing a zero by a rounding residual.
 #[cold]
-fn replay_jacobi_l(n: i32, alpha: f64, beta: f64, x: f64, p_abs: f64) -> Option<f64> {
+fn replay_jacobi_l(n: i32, alpha: f64, beta: f64, x: f64, lo: f64, p_abs: f64) -> Option<f64> {
     if p_abs == 0.0 || x.abs() >= 1.0 || !is_classical(alpha, beta) {
         return None;
     }
@@ -896,7 +920,7 @@ fn replay_jacobi_l(n: i32, alpha: f64, beta: f64, x: f64, p_abs: f64) -> Option<
     if x == 0.0 && alpha == beta && n % 2 == 1 {
         return Some(0.0);
     }
-    let value = eval_jacobi_l_dd(n, alpha, beta, x);
+    let value = eval_jacobi_l_dd(n, alpha, beta, x, lo);
     value.is_finite().then_some(value)
 }
 
@@ -948,9 +972,9 @@ fn endpoint_growth(n: i32, e: f64) -> f64 {
 
 /// The recurrence of `eval_jacobi_l` in double-double, for real x, `n >= 1` and `alpha != -1`,
 /// rounded to `f64`
-fn eval_jacobi_l_dd(n: i32, alpha: f64, beta: f64, x: f64) -> f64 {
+fn eval_jacobi_l_dd(n: i32, alpha: f64, beta: f64, x: f64, lo: f64) -> f64 {
     let (a1, b) = (Dd::new(alpha) + 1.0, Dd::new(beta));
-    let (ab2, xm1) = (a1 + (b + 1.0), Dd::new(x) - 1.0);
+    let (ab2, xm1) = (a1 + (b + 1.0), Dd::new(x) - 1.0 + lo);
     let mut d = xm1 * ab2 / (a1 * 2.0);
     let (mut p, mut binom) = (d + 1.0, a1);
     for kk in 0..n - 1 {
@@ -964,15 +988,22 @@ fn eval_jacobi_l_dd(n: i32, alpha: f64, beta: f64, x: f64) -> f64 {
     f64::from(p * binom)
 }
 
-/// Evaluate the real Jacobi function at integer degree, with optional near-root replay.
-pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(n: i32, alpha: f64, beta: f64, x: f64) -> f64 {
+/// Evaluate the real Jacobi function at integer degree, with optional near-root replay, at
+/// `x + lo` for a small `lo` (see `eval_jacobi_l`).
+pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
+    n: i32,
+    alpha: f64,
+    beta: f64,
+    x: f64,
+    lo: f64,
+) -> f64 {
     // Unlike in xsf, share the endpoint product with the real-degree evaluator.
-    if n < 0 || (x.abs() == 1.0 && alpha.is_finite() && beta.is_finite()) {
+    if n < 0 || (x.abs() == 1.0 && lo == 0.0 && alpha.is_finite() && beta.is_finite()) {
         return x.eval_jacobi(f64::from(n), alpha, beta);
     }
     // Unlike in xsf, x < 0 is reflected if alpha, beta > -1, unless that is nonfinite
-    let p = eval_jacobi_l_reflected::<_, REPLAY>(n, alpha, beta, x)
-        .unwrap_or_else(|| eval_jacobi_l::<_, REPLAY>(n, alpha, beta, x));
+    let p = eval_jacobi_l_reflected::<_, REPLAY>(n, alpha, beta, x, lo)
+        .unwrap_or_else(|| eval_jacobi_l::<_, REPLAY>(n, alpha, beta, x, lo));
     if is_classical(alpha, beta) {
         return p;
     }
@@ -990,7 +1021,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(n: i32, alpha: f64, beta: f
         // no p_dd for alpha = -1
         f64::NAN
     } else {
-        eval_jacobi_l_dd(n, alpha, beta, x)
+        eval_jacobi_l_dd(n, alpha, beta, x, lo)
     };
     let close =
         |u: f64, v: f64| (u - v).abs() * f64::EPSILON < HYP2F1_ETHRESH * u.abs().min(v.abs());
@@ -1026,7 +1057,15 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(n: i32, alpha: f64, beta: f
 impl JacobiArg<i32> for f64 {
     #[inline]
     fn eval_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self {
-        eval_jacobi_l_real::<true>(n, alpha, beta, self)
+        eval_jacobi_l_real::<true>(n, alpha, beta, self, 0.0)
+    }
+
+    #[inline]
+    fn eval_sh_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self {
+        // Unlike in xsf, keep the rounding error of a finite 2x - 1.
+        let (y, lo) = two_sum(2.0 * self, -1.0);
+        let lo = if y.is_finite() { lo } else { 0.0 };
+        eval_jacobi_l_real::<true>(n, alpha, beta, y, lo)
     }
 
     /// Corresponds to `xsf::detail::eval_legendre_l`
@@ -1159,7 +1198,7 @@ pub fn eval_legendre<N, Z: JacobiArg<N>>(n: N, z: Z) -> Z {
 /// - [`eval_gengegenbauer`]: Evaluate generalized Gegenbauer polynomials, $G_n^{(p,q)}$
 #[inline]
 pub fn eval_sh_jacobi<N, Z: JacobiArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z {
-    (z * 2.0 - 1.0).eval_jacobi(n, alpha, beta)
+    z.eval_sh_jacobi(n, alpha, beta)
 }
 
 /// Evaluate generalized Gegenbauer polynomial $G_n^{(p,q)}$ at a point.

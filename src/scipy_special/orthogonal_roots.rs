@@ -262,9 +262,10 @@ fn jacobi(n: usize, a: f64, b: f64, mu0: f64, nodes: Nodes) -> (Vec<f64>, Vec<f6
         2.0 / (2.0 * k - 2.0 + ab2) * s * r
     };
     // Newton refinement uses absolute residuals near the roots, so disable relative-error replay.
-    let f = |n, x| eval_jacobi_l_real::<false>(n, a, b, x);
+    let f = |n, x| eval_jacobi_l_real::<false>(n, a, b, x, 0.0);
     let df = |n, x| {
-        0.5 * (f64::from(n) - 1.0 + ab2) * eval_jacobi_l_real::<false>(n - 1, a + 1.0, b + 1.0, x)
+        0.5 * (f64::from(n) - 1.0 + ab2)
+            * eval_jacobi_l_real::<false>(n - 1, a + 1.0, b + 1.0, x, 0.0)
     };
     gen_roots_and_weights(n, mu0, an, bn, f, df, one_minus_x2, |x| b - a - ab2 * x, nodes)
 }

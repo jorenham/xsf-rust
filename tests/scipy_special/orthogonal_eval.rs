@@ -1607,6 +1607,19 @@ fn test_eval_sh_jacobi() {
 }
 
 #[test]
+fn test_eval_sh_jacobi_near_root_small_x() {
+    // Arb with the exact shifted arguments, near the smallest roots.
+    let actual = [
+        xsf::eval_sh_jacobi(7_i32, 2.4, 2.8, 0.09123),
+        xsf::eval_sh_jacobi(7.0, 2.4, 2.8, 0.09123),
+        xsf::eval_gengegenbauer(7_i32, 3.5, 0.75, 0.0134),
+        xsf::eval_gengegenbauer(7.0, 3.5, 0.75, 0.0134),
+    ];
+    let (p, g) = (3.896_807_322_900_173e-5, -4.985_151_401_190_752e-9);
+    np_assert_allclose!(actual, [p, p, g, g], rtol = 1e-13);
+}
+
+#[test]
 fn test_nan_and_domain() {
     let nan = f64::NAN;
     assert!(eval_legendre(0_i32, nan).is_nan());
