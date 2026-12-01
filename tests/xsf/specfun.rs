@@ -1839,6 +1839,13 @@ fn test_hyp1f1_tricomi_bessel_tail() {
 }
 
 #[test]
+fn test_hyp1f1_double_double_before_tricomi() {
+    // Arb. The plain series loses over half its digits and Tricomi errs by about 2e-13.
+    let hg = xsf::hyp1f1(-38.75, 7.5, 4.5);
+    xsref::np_assert_allclose!([hg], [1.545_243_543_761_355e-6], rtol = f64::EPSILON);
+}
+
+#[test]
 fn test_hyp1f1_huge_neg_a_tricomi() {
     // Arb; the series cancels, and the recurrences in a lose digits or take over 10^6 steps
     // (condition numbers 1e3, 1e2, 4e2, 1e2, 2e5, and 3e3)
