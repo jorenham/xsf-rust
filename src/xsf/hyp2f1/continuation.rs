@@ -29,7 +29,6 @@ const TAYLOR_MAX_TERMS: u64 = 20 * HYP2F1_MAXITER;
 //
 // With e_k = F^(k)(p) h^k / k!, the equation gives p (1 - p) (k + 2) (k + 1) e_(k+2) =
 // (k + a) (k + b) h^2 e_k - ((1 - 2p) k + c - (a + b + 1) p) (k + 1) h e_(k+1).
-#[inline(never)]
 fn hyp2f1_taylor_step<T: Num + AddAssign, const N: usize>(
     a: f64,
     b: f64,
@@ -218,7 +217,7 @@ fn hyp2f1_continued(
             return None;
         }
         let h = q - p;
-        // Unlike in xsf, defer the transfer columns on arc steps.
+        // Defer arc-step transfer columns while a finite zero-error reference may reject the retry.
         let defer = reference.is_some() && !radial;
         let (next, transfer, abs, remaining) = if defer {
             let ([next], abs, remaining) = hyp2f1_taylor_step(a, b, c, p, h, [x], terms)?;
@@ -273,13 +272,16 @@ fn hyp2f1_continued(
         ldexp_f64(error, scale)
     };
     let distance = reference.map(|reference| (reference - value).norm());
+    let contribution = |row: [C64; 2], abs: [f64; 2], exponent| {
+        let unit = ldexp_f64(f64::EPSILON, exponent);
+        (row[0].l1_norm() * abs[0] + row[1].l1_norm() * abs[1]) * unit
+    };
     // (with the row times 2^-row_scale, as it grows like F and F')
     let (mut row, mut row_scale, mut error) = ([C64::ONE, C64::ZERO], 0, 0.0);
     for (transfer, abs, at) in steps.into_iter().rev() {
-        let unit = ldexp_f64(f64::EPSILON, row_scale + at - scale);
-        error += (row[0].l1_norm() * abs[0] + row[1].l1_norm() * abs[1]) * unit;
-        // Unlike in xsf, reject the retry once its partial error covers the disagreement.
-        // All remaining additions and the final rescaling are monotone for nonnegative errors.
+        error += contribution(row, abs, row_scale + at - scale);
+        // Reject once twice the rescaled partial error covers the distance to the reference.
+        // Remaining contributions are nonnegative and rescaling is monotone.
         if distance.is_some_and(|distance| distance <= 2.0 * absolute_error(error)) {
             return None;
         }
@@ -287,8 +289,7 @@ fn hyp2f1_continued(
         let (next, shift) = normalized(transfer.map(|t| row[0] * t[0] + row[1] * t[1]));
         (row, row_scale) = (next, row_scale + shift);
     }
-    let unit = ldexp_f64(f64::EPSILON, row_scale - scale);
-    error += (row[0].l1_norm() * errors[0] + row[1].l1_norm() * errors[1]) * unit;
+    error += contribution(row, errors, row_scale - scale);
     let estimate = Estimate {
         value,
         error: absolute_error(error),
