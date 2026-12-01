@@ -261,6 +261,28 @@ fn test_assoc_legendre_p_diagonal_underflow() {
 }
 
 #[test]
+fn test_assoc_legendre_p_overflow() {
+    // Arb at the exact binary64 inputs.
+    let x = 0.05723;
+    let values = xsf::assoc_legendre_p_all(154, 151, x);
+    xsref::np_assert_allclose!(
+        [xsf::assoc_legendre_p(153, 151, x), values[153][151]],
+        [1.391_840_399_815_264_4e308; 2],
+        rtol = 3e-13
+    );
+    assert_eq!(xsf::assoc_legendre_p(151, 151, x), f64::NEG_INFINITY);
+    assert_eq!(values[151][151], f64::NEG_INFINITY);
+    assert_eq!(xsf::assoc_legendre_p(154, 151, x), f64::INFINITY);
+    assert_eq!(values[154][151], f64::INFINITY);
+
+    xsref::np_assert_allclose!(
+        [xsf::assoc_legendre_p(387, 120, 0.5), xsf::assoc_legendre_p_all(387, 120, 0.5)[387][120]],
+        [5.524_443_182_710_142e307; 2],
+        rtol = 3e-13
+    );
+}
+
+#[test]
 fn test_assoc_legendre_p_complex_diagonal() {
     let value = xsf::assoc_legendre_p(1, 1, c64(f64::INFINITY, f64::NAN));
     assert!(value.re.is_nan());
