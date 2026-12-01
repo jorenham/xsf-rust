@@ -263,8 +263,8 @@ fn hyp2f1_continued(
             input_scale: scale,
             columns,
         });
-        // If the computed cosine exceeds 1, an intermediate arc point can land left of end and trigger
-        // another radial step. Charge deferred columns to the budget before that step.
+        // If the computed cosine exceeds 1, an intermediate arc point can land left of end and
+        // trigger another radial step. Charge deferred columns to the budget before that step.
         if defer && q != z && q.re < end {
             for step in &mut steps {
                 step.columns = Some(transfer_columns(step, &mut terms)?);
