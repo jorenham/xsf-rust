@@ -747,15 +747,15 @@ fn series_eval_pairs(mut g: impl FnMut() -> (C64, C64), pairs: bool, head: u64) 
         let (first, second) = g();
         let term = first + second;
         sum += term;
-        // Unlike in xsf, use a cheaper norm to accumulate cancellation.
-        let term_norm = cancellation_norm(term);
+        // Unlike in xsf, estimate cancellation from the term norms.
+        let norm_estimate = cancellation_norm(term);
         abs_sum += if pairs {
             cancellation_norm(first) + cancellation_norm(second)
         } else {
-            term_norm
+            norm_estimate
         };
         // Assume hypot is at least half the estimated norm.
-        if 0.5 * term_norm < series_stop_bound(sum, HYP2F1_EPS)
+        if 0.5 * norm_estimate < series_stop_bound(sum, HYP2F1_EPS)
             && series_term_small(term.norm(), sum, HYP2F1_EPS)
         {
             let result = Cancelled {
