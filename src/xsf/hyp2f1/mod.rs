@@ -1701,7 +1701,7 @@ fn centered_series(a: f64, b: f64, c: f64, z: C64, s: f64) -> Option<Estimate> {
     let excess = (offset - slope * c).hi.abs();
     let [mut prev, mut term, mut sum] = [C64::ZERO, C64::ONE, C64::ZERO].map(Estimate::from);
     let mut prev_ratio = C64::ZERO;
-    // Allow 64u for two 12-op w factors, 19 scalar ops, three 6-op complex products and 2 adds.
+    // Estimate 64u for the w factors, coefficients, complex products and adds.
     let roundoff = 64.0 * CERT_U;
     for k in 0..limit {
         let k = k as f64;
@@ -1722,8 +1722,7 @@ fn centered_series(a: f64, b: f64, c: f64, z: C64, s: f64) -> Option<Estimate> {
             if tail <= f64::EPSILON * sum_mass {
                 let power = pfaff_power(a, pz);
                 let (scale, value) = (power.norm(), power * sum.value);
-                // Allow 8u for exp, both trig results, two scales and 3 final ops per component,
-                // plus 8u*|a|*(1+|log|) for the log and phase inputs.
+                // Estimate 8u for log, exp, sin_cos and products, scaled by log and phase sizes.
                 let rounding = 8.0 * CERT_U * (1.0 + a.abs() * (1.0 + (1.0 - pz).ln().norm()));
                 return (scale.is_normal() && value.linf_norm().is_normal()).then_some(Estimate {
                     value,
@@ -1935,7 +1934,9 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         if series.is_continued() || !value.is_finite() {
             if let Some(check) = hyp2f1_negative_c_estimate(a, b, c, z, z_abs) {
                 value = check.keep_if_close(value);
-                if check.error <= CONTINUED_ROUNDOFF * check.value.linf_norm() {
+                if value == check.value
+                    && check.error <= CONTINUED_ROUNDOFF * check.value.linf_norm()
+                {
                     return value;
                 }
             }
