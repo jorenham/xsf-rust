@@ -89,11 +89,11 @@ fn hyp2f1_taylor_step<T: Num + AddAssign, const N: usize>(
 struct TaylorStep {
     center: C64,
     increment: C64,
-    /// Absolute term sums of F and F', used to estimate the step's rounding errors.
+    /// Absolute term sums of F and of h F' / |h|, used to estimate the step's rounding errors.
     abs_sums: [f64; 2],
     /// The scale of [F, F'] at the step's start.
     input_scale: i32,
-    /// How unit perturbations of [F, F'] at the start reach the end; None until needed.
+    /// How unit perturbations of [F, F'] at the start reach the end, or None if deferred.
     columns: Option<[[C64; 2]; 2]>,
 }
 
@@ -226,8 +226,8 @@ fn hyp2f1_continued(
         }
         let h = q - p;
         // With a reference, the backward pass often rejects the retry before needing the arc
-        // columns. Radial steps compute them with the solution to keep the real recurrence and
-        // its complex fallback on the same term budget.
+        // columns. Radial steps count theirs in the real trial, so that running out of terms
+        // still triggers the complex fallback.
         let defer = reference.is_some() && !radial;
         let (next, abs_sums, remaining, columns) = if defer {
             let ([next], abs_sums, remaining) = hyp2f1_taylor_step(a, b, c, p, h, [x], terms)?;
@@ -263,7 +263,7 @@ fn hyp2f1_continued(
             input_scale: scale,
             columns,
         });
-        // If cos rounds above 1, an intermediate arc point can land left of end and trigger
+        // If the computed cosine exceeds 1, an intermediate arc point can land left of end and trigger
         // another radial step. Charge deferred columns to the budget before that step.
         if defer && q != z && q.re < end {
             for step in &mut steps {
