@@ -150,8 +150,6 @@ fn hahn_q_x<T: Real, const SCALED: bool>(
         },
         cancellation_tol,
     );
-    // The first step has no recurrence difference to check.
-    let cancels = cancels || (x == 1 && q.abs().to_f64() < cancellation_tol * q0.abs().to_f64());
     (q, initial_scale + scale, cancels)
 }
 
@@ -216,6 +214,14 @@ fn hahn_q_big_n<T: Real>(n: u32, a1: T, b1: T) -> T {
         let j = T::from_f64(f64::from(j));
         q * ((b1 + j) / (a1 + j))
     })
+}
+
+/// `Q_n(1) = 1 - n (n + alpha + beta + 1) / ((alpha + 1) N)`, with the exact shape products
+/// subtracted before the unit offsets are added, as they can cancel
+fn hahn_q_one(n: u32, big_n: f64, alpha: f64, beta: f64) -> f64 {
+    let (n, big_n, alpha) = (Dd::new(f64::from(n)), Dd::new(big_n), Dd::new(alpha));
+    let numerator = (big_n - n) * alpha - n * beta + (big_n - n * (n + Dd::ONE));
+    (numerator / ((alpha + Dd::ONE) * big_n)).hi
 }
 
 /// A reflected seed with its own binary exponent, so it can recover from underflow or overflow.
@@ -340,10 +346,18 @@ pub fn eval_hahn(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
         } else {
             ((big_nf - x) as u32, b1, a1, hahn_q_big_n(n, a1, b1), true)
         };
+        if x == 1 {
+            let (a, b) = if reflect {
+                (beta, alpha)
+            } else {
+                (alpha, beta)
+            };
+            return q0 * hahn_q_one(n, big_nf, a, b);
+        }
         // Bound the work of the higher-precision endpoint product and difference equation.
         let work = x.saturating_add(if reflect { n } else { 0 });
         // A relative error of order 1e-13 can arise from rounding the final products alone.
-        let tol = if work <= 128 { 1e-3 } else { 0.0 };
+        let tol = if x > 1 && work <= 128 { 1e-3 } else { 0.0 };
         let (q, _, retry) = hahn_q_x::<_, false>(n, a, b, big_nf, x, q0, tol);
         if retry {
             hahn_q_x_retry(n, big_nf, x, alpha, beta, reflect, q)

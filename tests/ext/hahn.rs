@@ -216,7 +216,7 @@ fn test_eval_hahn_cancelling_shapes() {
         -2.616_767_058_358_842_7e-24,
         -5e-21,
         -7.501_786_139_557_038e-23,
-        7.142_857_142_857_143e-22,
+        7.142_857_142_857_142e-22,
     ];
     np_assert_allclose!(actual, desired, rtol = 1e-14, atol = 0.0);
 }
