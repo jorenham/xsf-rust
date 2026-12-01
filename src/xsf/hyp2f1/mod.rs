@@ -59,6 +59,7 @@ use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, hyp2f1_at_1, ln_max_growth, max_term_index};
 use crate::xsf::cephes::lanczos::LANCZOS_G;
 use crate::xsf::cephes::{gamma, gammasgn, lanczos_sum_expg_scaled, lgam, poch, rgamma};
+use crate::xsf::complex::prepare_cpow;
 use crate::xsf::tools::{self, series_eval_fixed_length};
 use crate::{cospi, digamma, sinpi};
 
@@ -393,22 +394,30 @@ fn hyp2f1_transform1_limit_series_generator(
     }
 }
 
-fn hyp2f1_transform2_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> (C64, C64) {
+fn hyp2f1_transform2_generator(
+    a: f64,
+    b: f64,
+    c: f64,
+    w: C64,
+    [factor1, factor2]: [C64; 2],
+) -> impl FnMut() -> (C64, C64) {
     /* 1/z transformation of standard series.*/
-    let factor1 = (-z).powf(-a) * four_gammas(c, b - a, b, c - a);
-    let factor2 = (-z).powf(-b) * four_gammas(c, a - b, a, c - b);
-    let mut generator1 = hypergeometric_series_generator(a, a - c + 1.0, a - b + 1.0, 1.0 / z);
-    let mut generator2 = hypergeometric_series_generator(b, b - c + 1.0, b - a + 1.0, 1.0 / z);
+    let mut generator1 = hypergeometric_series_generator(a, a - c + 1.0, a - b + 1.0, w);
+    let mut generator2 = hypergeometric_series_generator(b, b - c + 1.0, b - a + 1.0, w);
     // Unlike in xsf, the terms of both series are returned apart, for `series_eval_pairs`.
     move || (factor1 * generator1(), factor2 * generator2())
 }
 
-/// `hyp2f1_transform2_generator(c - a, c - b, c, z)`, but without `c - (c - a)` losing `a` if tiny
-fn hyp2f1_transform2_euler_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> (C64, C64) {
-    let factor1 = (-z).powf(a - c) * four_gammas(c, a - b, c - b, a);
-    let factor2 = (-z).powf(b - c) * four_gammas(c, b - a, c - a, b);
-    let mut generator1 = hypergeometric_series_generator(c - a, 1.0 - a, b - a + 1.0, 1.0 / z);
-    let mut generator2 = hypergeometric_series_generator(c - b, 1.0 - b, a - b + 1.0, 1.0 / z);
+/// `hyp2f1_transform2_generator` for `(c - a, c - b, c)`, but without `c - (c - a)` losing `a` if tiny
+fn hyp2f1_transform2_euler_generator(
+    a: f64,
+    b: f64,
+    c: f64,
+    w: C64,
+    [factor1, factor2]: [C64; 2],
+) -> impl FnMut() -> (C64, C64) {
+    let mut generator1 = hypergeometric_series_generator(c - a, 1.0 - a, b - a + 1.0, w);
+    let mut generator2 = hypergeometric_series_generator(c - b, 1.0 - b, a - b + 1.0, w);
     // (the terms of both series apart, for `series_eval_pairs`)
     move || (factor1 * generator1(), factor2 * generator2())
 }
@@ -2734,7 +2743,7 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
     }
 }
 
-fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64) -> C64 {
+fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // Unlike in xsf (scipy/xsf#387), also try it on the Euler transform (DLMF 15.8.1) if that
     // reduces a and b, as for |z| < 0.9.
     let euler = c - a < a && c - b < b;
@@ -2755,16 +2764,33 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64) -> C64 {
     } else {
         0
     };
-    let mut series = hyp2f1_transform2_pick(
-        series_eval_pairs(hyp2f1_transform2_generator(a, b, c, z), near, head),
-        || hyp2f1_transform2_near_integer((a, c - a), (b, c - b), Dd::new(a) - b, c, z),
-    );
+    let pow = prepare_cpow(-z, Some(z_abs));
+    let w = 1.0 / z;
+    let (ca, cb) = (c - a, c - b);
+    let ga = four_gammas(c, b - a, b, ca);
+    let gb = four_gammas(c, a - b, a, cb);
+    let g = hyp2f1_transform2_generator(a, b, c, w, [pow(-a) * ga, pow(-b) * gb]);
+    let mut series = hyp2f1_transform2_pick(series_eval_pairs(g, near, head), || {
+        hyp2f1_transform2_near_integer((a, c - a), (b, c - b), Dd::new(a) - b, c, z)
+    });
     if euler {
         // use the one that cancels less (also paired)
-        let euler_series = hyp2f1_transform2_pick(
-            series_eval_pairs(hyp2f1_transform2_euler_generator(a, b, c, z), near, head),
-            || hyp2f1_transform2_near_integer((c - a, a), (c - b, b), Dd::new(b) - a, c, z),
-        );
+        // Unequal magnitudes give the same four_gammas order after swapping; ties keep the argument
+        // order, which its logarithmic fallback depends on.
+        let euler_gamma = |v, x: f64, y: f64, previous| {
+            if x.abs() != y.abs() {
+                previous
+            } else {
+                four_gammas(c, v, x, y)
+            }
+        };
+        let ea = euler_gamma(a - b, cb, a, gb);
+        let eb = euler_gamma(b - a, ca, b, ga);
+        let factors = [pow(a - c) * ea, pow(b - c) * eb];
+        let g = hyp2f1_transform2_euler_generator(a, b, c, w, factors);
+        let euler_series = hyp2f1_transform2_pick(series_eval_pairs(g, near, head), || {
+            hyp2f1_transform2_near_integer((c - a, a), (c - b, b), Dd::new(b) - a, c, z)
+        });
         if euler_series.cancellation < series.cancellation {
             series = times_euler_power(a, b, c, z, euler_series).unwrap_or(series);
         }
@@ -3031,7 +3057,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
         return hyp2f1_near_one(a, b, c, z, z_abs);
     }
     /* 1/z transformation (DLMF 15.8.2). */
-    hyp2f1_inverse(a, b, c, z)
+    hyp2f1_inverse(a, b, c, z, z_abs)
 }
 
 pub trait Hyp2F1Arg: crate::sealed::Sealed {

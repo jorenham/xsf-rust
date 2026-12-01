@@ -135,21 +135,47 @@ pub(crate) fn csqrt(z: C64) -> C64 {
 pub(crate) fn cpow(z: C64, y: f64) -> C64 {
     if y == 0.0 {
         C64::ONE
-    } else if z.is_real() && z.re > 0.0 {
-        c64(z.re.powf(y), 0.0)
     } else {
-        let t = clog(z);
-        let rho = pow_magnitude(z, y, t.re);
-        // std::polar(rho, y * t.imag())
-        let (sin, cos) = (y * t.im).sin_cos();
-        c64(rho * cos, rho * sin)
+        prepare_cpow(z, None)(y)
     }
 }
 
-fn pow_magnitude(z: C64, y: f64, ln_abs: f64) -> f64 {
-    let r = z.norm();
+#[inline]
+pub(crate) fn prepare_cpow(z: C64, norm: Option<f64>) -> impl Fn(f64) -> C64 {
+    let positive = z.is_real() && z.re > 0.0;
+    let radius = if positive {
+        Some(z.re)
+    } else {
+        pow_radius(z, norm.unwrap_or_else(|| z.norm()))
+    };
+    let t = if positive {
+        C64::ZERO
+    } else if radius.is_some() {
+        c64(0.0, z.im.atan2(z.re))
+    } else {
+        clog(z)
+    };
+    move |y| {
+        if y == 0.0 {
+            C64::ONE
+        } else if positive {
+            c64(z.re.powf(y), 0.0)
+        } else {
+            let rho = pow_magnitude(radius, y, t.re);
+            // std::polar(rho, y * t.imag())
+            let (sin, cos) = (y * t.im).sin_cos();
+            c64(rho * cos, rho * sin)
+        }
+    }
+}
+
+fn pow_radius(z: C64, r: f64) -> Option<f64> {
     // `r` is exact on the axes.
-    if z.re == 0.0 || z.im == 0.0 || !(0.5..=2.0).contains(&r) && r.is_normal() {
+    (z.re == 0.0 || z.im == 0.0 || !(0.5..=2.0).contains(&r) && r.is_normal()).then_some(r)
+}
+
+fn pow_magnitude(radius: Option<f64>, y: f64, ln_abs: f64) -> f64 {
+    if let Some(r) = radius {
         r.powf(y)
     } else {
         (y * ln_abs).exp()
@@ -170,7 +196,7 @@ pub(crate) fn cpow_integral(z: C64, n: Dd) -> C64 {
     } else {
         let ln_abs = clog(w).re;
         let rho = if n.lo == 0.0 {
-            pow_magnitude(w, n.hi, ln_abs)
+            pow_magnitude(pow_radius(w, w.norm()), n.hi, ln_abs)
         } else {
             (n * ln_abs).hi.exp()
         };
