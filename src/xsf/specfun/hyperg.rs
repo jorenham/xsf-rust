@@ -1087,7 +1087,7 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
         .or_else(|| checked(x, ends, SQRT_EPSILON, || *ln_max, series_dd))
 }
 
-// Batch length measured on the small terms of the fractional Laguerre expansion.
+// Bessel batch length; fractional Laguerre traces consume terms up to its last slot.
 const TRICOMI_BESSEL_BATCH: i32 = 53;
 
 #[cold]
