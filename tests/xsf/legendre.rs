@@ -169,6 +169,27 @@ fn test_assoc_legendre_p_negative_degree() {
 }
 
 #[test]
+fn test_assoc_legendre_p_fractional_near_minus_one() {
+    // Arb at the exact binary64 inputs.
+    xsref::np_assert_allclose!(
+        [
+            xsf::assoc_legendre_p(44.03, 10, -1.0 + 1e-14),
+            xsf::assoc_legendre_p(80.3, -20, -1.0 + 1e-6),
+            xsf::assoc_legendre_p(9.161, 0, -1.0 + 5.062e-3),
+            xsf::assoc_legendre_p(13.18, 1, -1.0 + 5.001e-3),
+        ],
+        [
+            -3.492_427_763_084_251e75,
+            -2_457.264_734_667_892,
+            -0.712_662_300_089_691_9,
+            -2.517_165_023_074_915_6,
+        ],
+        rtol = 1e-14,
+        atol = 0.0
+    );
+}
+
+#[test]
 fn test_assoc_legendre_p_ferrers_negative_order() {
     // Arb at the exact binary64 inputs, including the neighbor of -1.
     let near = -1.0 + 0.5 * f64::EPSILON;

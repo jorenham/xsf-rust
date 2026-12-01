@@ -148,7 +148,6 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
             return value;
         }
     }
-    let seed = |degree| lpmv0(degree, mx, x, linear_seed, false);
     // Unlike in xsf, factor the first quadratic and cubic above the diagonal
     // from the Ferrers Rodrigues formula (DLMF 14.7.10).
     let order = f64::from(mx);
@@ -176,6 +175,21 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         return lpmv_scaled_integer(x, m, nv - m);
     }
     if (nv > 2) && (nv > mx) {
+        // Near -1, where the relative rounding EPSILON / (1 + x) of 1 - x*x exceeds LPMV0_EPS
+        if x < -1.0 + f64::EPSILON / LPMV0_EPS && v0 != 0.0 && excess >= 2.0 && x > -1.0 {
+            let distance = 1.0 + x;
+            let step = order + 1.0;
+            // Bound the regular 2F1 term ratios by 1/2 from k = 2(m + 1), before log/psi weighting.
+            if distance * order <= 1.0 && 0.5 * distance * vx * (vx + 1.0) <= step * (step + order)
+            {
+                // Unlike in xsf, try the endpoint series at the requested degree.
+                let endpoint = lpmv0::<true>(vx, mx, x, false, false);
+                if endpoint.is_finite() && (neg_m == 0 || endpoint.abs() < SPECFUN_INF) {
+                    return lpmv_finish(endpoint, neg_m, mx, vx);
+                }
+            }
+        }
+        let seed = |degree| lpmv0::<false>(degree, mx, x, linear_seed, false);
         // Up-recursion on degree, AMS 8.5.3 / DLMF 14.10.3
         let mut p0 = seed(v0 + f64::from(mx));
         let mut p1 = seed(v0 + f64::from(mx) + 1.0);
@@ -201,8 +215,13 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     } else {
         // For binary64 |x| < 1, sqrt(1-x²) rounds to at least 2^-26.
         // At m = 33 the separate normalization is still above 2^-1022.
-        pmv = lpmv0(vx, mx, x, linear_seed, m >= 34);
+        pmv = lpmv0::<false>(vx, mx, x, linear_seed, m >= 34);
     }
+    lpmv_finish(pmv, neg_m, mx, vx)
+}
+
+#[inline]
+fn lpmv_finish(mut pmv: f64, neg_m: i32, mx: i32, vx: f64) -> f64 {
     if (neg_m != 0) && (pmv.abs() < SPECFUN_INF) {
         // DLMF 14.9.3
         let g1 = gamma2(vx - f64::from(mx) + 1.0);
@@ -354,7 +373,13 @@ fn lpmv_origin_subnormal(x: f64, m: i32, n: i32) -> Option<f64> {
     (units <= f64::MIN_POSITIVE.to_bits()).then(|| f64::from_bits(units).copysign(phase))
 }
 
-fn lpmv0(v: f64, m: i32, x: f64, linear_seed: bool, recover_diagonal: bool) -> f64 {
+fn lpmv0<const ENDPOINT: bool>(
+    v: f64,
+    m: i32,
+    x: f64,
+    linear_seed: bool,
+    recover_diagonal: bool,
+) -> f64 {
     // =======================================================
     // Purpose: Compute the associated Legendre function
     //          Pmv(x) with an integer order and an arbitrary
@@ -391,7 +416,12 @@ fn lpmv0(v: f64, m: i32, x: f64, linear_seed: bool, recover_diagonal: bool) -> f
         for j in 1..m {
             rg *= v * v - f64::from(j) * f64::from(j);
         }
-        let xq = (1.0 - x * x).sqrt();
+        // Unlike in xsf, factor 1 - x*x near -1.
+        let xq = if ENDPOINT {
+            ((1.0 - x) * (1.0 + x)).sqrt()
+        } else {
+            (1.0 - x * x).sqrt()
+        };
         let mut r0 = 1.0;
         for j in 1..=m {
             r0 = 0.5 * r0 * xq / f64::from(j);
@@ -441,7 +471,14 @@ fn lpmv0(v: f64, m: i32, x: f64, linear_seed: bool, recover_diagonal: bool) -> f
         neg_one_pow(m) * c0 * pmv
     } else {
         // DLMF 14.3.5, 15.8.10
-        let vs = (v * PI).sin() / PI;
+        const MAX_TERMS: i32 = 100;
+
+        // Unlike in xsf, reduce the endpoint phase before multiplying the degree by pi.
+        let (vs, cot) = if ENDPOINT {
+            (crate::sinpi(v) / PI, PI / (PI * (v - v.round())).tan())
+        } else {
+            ((v * PI).sin() / PI, PI / (PI * v).tan())
+        };
         let mut pv0 = 0.0;
         if m != 0 {
             let qr = ((1.0 - x) / (1.0 + x)).sqrt();
@@ -460,7 +497,7 @@ fn lpmv0(v: f64, m: i32, x: f64, linear_seed: bool, recover_diagonal: bool) -> f
             pv0 = -vs * r2 / f64::from(m) * s0;
         }
 
-        let pa = 2.0 * (psi_spec(v) + el) + PI / (PI * v).tan() + 1.0 / v;
+        let pa = 2.0 * (psi_spec(v) + el) + cot + 1.0 / v;
         let mut s1 = 0.0;
         for j in 1..=m {
             s1 += (f64::from(j) * f64::from(j) + v * v)
@@ -468,7 +505,8 @@ fn lpmv0(v: f64, m: i32, x: f64, linear_seed: bool, recover_diagonal: bool) -> f
         }
         let mut pmv = pa + s1 - 1.0 / (f64::from(m) - v) + (0.5 * (1.0 + x)).ln();
         let mut r = 1.0;
-        for k in 1..=100 {
+        let mut previous_small = false;
+        for k in 1..=MAX_TERMS {
             r = 0.5
                 * r
                 * (-v + f64::from(m) + f64::from(k) - 1.0)
@@ -490,8 +528,15 @@ fn lpmv0(v: f64, m: i32, x: f64, linear_seed: bool, recover_diagonal: bool) -> f
                 + (0.5 * (1.0 + x)).ln();
             let r2 = pss * r;
             pmv += r2;
-            if (r2 / pmv).abs() < eps {
+            let small = (r2 / pmv).abs() < eps;
+            // Unlike in xsf, require two small terms because the log/psi weight can vanish.
+            if small && (!ENDPOINT || previous_small) {
                 break;
+            }
+            previous_small = small;
+            if ENDPOINT && k == MAX_TERMS {
+                // Unlike in xsf, discard the series if it has yet to converge at the cap.
+                return f64::NAN;
             }
         }
         pv0 + pmv * vs * c0
