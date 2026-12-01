@@ -324,7 +324,7 @@ fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
 ) {
     let mut diagonal = [T::from(0.0); 2];
     // Unlike in xsf, compute 1 - z^2 once, for the order recurrence and the branch-2 seed.
-    let one_minus_z2 = z.one_minus_square();
+    let mut one_minus_z2 = z.one_minus_square();
     assoc_legendre_p_initializer_m_abs_m::<NORM, T>(
         m < 0,
         z,
@@ -332,6 +332,18 @@ fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
         branch_cut,
         &mut diagonal,
     );
+    let mut shift = 0;
+    // Unlike in xsf, pre-shift a tiny complex 1 - z^2 and carry the shift as an exponent.
+    if T::COMPLEX && scaled {
+        let size = one_minus_z2.real().abs().max(one_minus_z2.imag().abs());
+        // Leave headroom for the negative-order divisor and both parities.
+        if size > 0.0 && size < const { utils::pow2(-SPECFUN_BIG_LOG2 / 2) } {
+            // Keep the scaled factor's magnitude below one.
+            shift = frexp_f64(size).1.div_euclid(2) + 1;
+            diagonal[1] = diagonal[1].ldexp(-shift);
+            one_minus_z2 = one_minus_z2.ldexp(-2 * shift);
+        }
+    }
     let recurrence = |j, c: &mut _| {
         assoc_legendre_p_recurrence_m_abs_m::<NORM, T>(one_minus_z2, branch_cut, j, c);
     };
@@ -343,12 +355,12 @@ fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
             if size < 1.0 / SPECFUN_BIG {
                 *pair = pair.map(|v| v * SPECFUN_BIG);
                 exponent -= i64::from(SPECFUN_BIG_LOG2);
-            } else if !NORM && size > SPECFUN_BIG {
+            } else if !NORM && (!T::COMPLEX || exponent < 0 || shift != 0) && size > SPECFUN_BIG {
                 // Unlike in xsf, downscale growing unnormalized diagonal pairs.
                 *pair = pair.map(|v| v / SPECFUN_BIG);
                 exponent += i64::from(SPECFUN_BIG_LOG2);
             }
-            f(j, pair[1], exponent);
+            f(j, pair[1], exponent + i64::from(shift) * i64::from(j.wrapping_abs()));
         });
     } else {
         let emit = |j, p: &[T; 2]| f(j, p[1], 0);
@@ -424,6 +436,8 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num>(
     scaled: bool,
     mut f: impl FnMut(i32, T),
 ) {
+    // ldexp applies at most three binary64 factors.
+    const MAX_SCALE: i64 = 3 * (f64::MAX_EXP as i64 - 1);
     let m_abs = m.wrapping_abs();
     let mut p = [T::from(0.0); 2];
     for j in 0..m_abs.min(n.saturating_add(1)) {
@@ -440,14 +454,20 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num>(
         return;
     }
 
-    let (diagonal, mut exponent) = diagonal;
+    let (mut diagonal, mut exponent) = diagonal;
+    // Unlike in xsf, fold a complex exponent back into the diagonal where its parts stay normal.
+    if T::COMPLEX && exponent != 0 {
+        let value = diagonal.ldexp(exponent.clamp(-MAX_SCALE, MAX_SCALE) as i32);
+        let normal = |v: f64, d: f64| v.is_normal() || d == 0.0;
+        if normal(value.real(), diagonal.real()) && normal(value.imag(), diagonal.imag()) {
+            (diagonal, exponent) = (value, 0);
+        }
+    }
     assoc_legendre_p_initializer_n::<NORM, T>(m, z, diagonal, &mut p);
     let recurrence = |j, c: &mut _| assoc_legendre_p_recurrence_n::<NORM, T>(m, z, j, c);
-    if exponent == 0 && (NORM || !scaled) {
+    if exponent == 0 && (NORM || !scaled || T::COMPLEX) {
         forward_recur(m_abs, n.wrapping_add(1), recurrence, &mut p, |j, p| f(j, p[1]));
     } else {
-        // ldexp applies at most three binary64 factors.
-        const MAX_SCALE: i64 = 3 * (f64::MAX_EXP as i64 - 1);
         // Unlike in xsf, retain the scale as the degree recurrence grows (DLMF 14.10.3).
         legendre_recur_pair(m_abs, n, p, recurrence, |j, pair| {
             if (!NORM || exponent < 0) && pair[0].abs().max(pair[1].abs()) > SPECFUN_BIG {
@@ -481,17 +501,38 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
 ) -> bool {
     #[expect(clippy::cast_possible_wrap, reason = "binary64 precision fits i32")]
     const SMALL_ORDER: i32 = f64::MANTISSA_DIGITS.next_power_of_two() as i32;
+    const MIN_NORMAL_EXP: i32 = f64::MIN_EXP - 1;
+    // Speed shortcut: allow log2(2 |m|) bits per order for the negative-order divisor.
+    #[expect(clippy::cast_possible_wrap, reason = "logarithm fits i32")]
+    const FAR_DISTANCE: f64 =
+        utils::pow2(2 * (MIN_NORMAL_EXP / SMALL_ORDER + 1 + SMALL_ORDER.ilog2() as i32));
     let order = m.wrapping_abs();
+    if T::COMPLEX {
+        let x = z.real().abs();
+        if (order <= SMALL_ORDER && x <= 1.0 - FAR_DISTANCE) || order < 2 || order > n {
+            return false;
+        }
+        // Off Re z = +-1, the endpoint distance is at least 2^-53.
+        if order < SMALL_ORDER / 2 && x != 1.0 {
+            return false;
+        }
+        // The farther endpoint has distance at least one, so this bounds |1 - z^2| below.
+        let distance = (1.0 - x).abs().max(z.imag().abs());
+        let divisor = if m < 0 && !NORM {
+            2.0 * f64::from(order)
+        } else {
+            1.0
+        };
+        // Allow one bit for the normalized seed constant.
+        return distance > 0.0
+            && f64::from(order) * (distance.log2() - 2.0 * divisor.log2())
+                < 2.0 * f64::from(MIN_NORMAL_EXP + i32::from(NORM));
+    }
     // Off z = +-1, orders below 32 lose at most 31 * (53 + 12) / 2 bits. i32::MIN wraps.
-    if T::COMPLEX || (NORM && branch_cut != 2) || order < SMALL_ORDER / 2 {
+    if (NORM && branch_cut != 2) || order < SMALL_ORDER / 2 {
         return false;
     }
     if !NORM {
-        const MIN_NORMAL_EXP: i32 = f64::MIN_EXP - 1;
-        // Speed shortcut: allow log2(2 |m|) bits per order for the negative-order divisor.
-        #[expect(clippy::cast_possible_wrap, reason = "logarithm fits i32")]
-        const FAR_DISTANCE: f64 =
-            utils::pow2(2 * (MIN_NORMAL_EXP / SMALL_ORDER + 1 + SMALL_ORDER.ilog2() as i32));
         // Below this degree, the overflow bound is safe for orders up to SMALL_ORDER.
         const SMALL_DEGREE: i32 =
             (1 << ((f64::MAX_EXP - 1) / (SMALL_ORDER + RECURRENCE_OVERFLOW_MARGIN))) - 1;
