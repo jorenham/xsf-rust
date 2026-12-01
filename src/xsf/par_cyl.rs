@@ -172,12 +172,13 @@ const D_X_MAX: f64 = 60.0;
 // One quarter of the Gaussian exponent coefficient in exp(-x^2 / 4).
 const PB_GAUSSIAN_SCALE: f64 = 1.0 / 16.0;
 
-/// `Gamma(z)` for term `m` of the small-argument series of order `va`, with `z = (m - va) / 2`
+/// `Gamma(z)` for term `m` of the small-argument series of order `va`, with `z = (m - va) / 2`.
+/// Pass `m = 0, 1, 2, ...` in order to reuse the previous term of the same parity.
 fn series_gamma(va: f64) -> impl FnMut(usize, f64) -> f64 {
     // Unlike in xsf, reuse the gamma2 series for each parity of m.
     let mut memo = [(f64::NAN, 0.0); 2];
     // Unlike in xsf, Gamma(z) = (z - 1) Gamma(z - 1) in double-double for z > 1, starting from
-    // the (possibly virtual) term with z in (0, 1], away from the poles.
+    // the (possibly virtual) term with z in (0, 1] up to the rounding of z, away from the poles.
     let mut prev = [(f64::NAN, Dd::ZERO); 2];
     move |m, z| {
         let (i, m) = (m % 2, m as f64);
