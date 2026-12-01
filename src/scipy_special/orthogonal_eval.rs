@@ -354,7 +354,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
     if !(n > 2.0 && n < MAX_RECURRENCE_DEGREE && n.fract() != 0.0) {
         return None;
     }
-    let (alpha, beta, ab) = (c - 1.0, lam - c, lam - 1.0);
+    let beta = lam - c;
     let segment = x.as_f64().is_some_and(|x| x.abs() < 1.0);
     let eligible = if segment {
         c > 0.0 && beta > -1.0
@@ -368,14 +368,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
     if !eligible {
         return None;
     }
-    // `G_v = (p G_{v-1} - q G_{v-2}) / r`
-    let pqr = |v: f64| {
-        let t = 2.0 * v + ab;
-        let p = (x * (t * (t - 2.0)) + (alpha - beta) * ab) * (t - 1.0);
-        let q = 2.0 * (v - 1.0) * (v + beta - 1.0) * t;
-        let r = 2.0 * (v + ab) * (t - 2.0) * (v + alpha);
-        (p, q, r)
-    };
+    let pqr = |v: f64| jacobi_pqr(x, v, lam, c);
     let w = x * -0.5 + 0.5;
     // `lam` is passed separately, so that `c - a - b` is the same as in the caller's 2F1
     let g = |v: f64| hyp2f1_shifted(-v, v + lam, c, x, w);
@@ -442,6 +435,16 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
         || (rec - series).norm() > estimate.min(tol * growth)
         || (estimate.is_finite() && estimate < series_error(series));
     better.then_some(rec)
+}
+
+/// `(p, q, r)` of the recurrence `G_v = (p G_{v-1} - q G_{v-2}) / r` of `jacobi_hyp2f1_recurrence`
+fn jacobi_pqr<Z: sealed::OrthoPolyArg + Copy>(x: Z, v: f64, lam: f64, c: f64) -> (Z, f64, f64) {
+    let (alpha, beta, ab) = (c - 1.0, lam - c, lam - 1.0);
+    let t = 2.0 * v + ab;
+    let p = (x * (t * (t - 2.0)) + (alpha - beta) * ab) * (t - 1.0);
+    let q = 2.0 * (v - 1.0) * (v + beta - 1.0) * t;
+    let r = 2.0 * (v + ab) * (t - 2.0) * (v + alpha);
+    (p, q, r)
 }
 
 ///////////////////////////////
