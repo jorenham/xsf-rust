@@ -1433,15 +1433,28 @@ fn pbvv_airy(v: f64, x: f64) -> (f64, f64) {
 }
 
 /// `V_v(x)`, `V_v'(x)` for `0 <= v < 20`, `x >= 0`, by `V_v = Ubar_v / Gamma(v + 1)` (see
-/// `pbdv_ubar`) and `V_v' = x / 2 V_v - (v + 1) V_{v+1}`, both times `c`
-fn pbvv_recur(v: f64, x: f64, c: f64) -> (f64, f64) {
+/// `pbdv_ubar`) and `V_v' = x / 2 V_v - (v + 1) V_{v+1}`
+fn pbvv_recur(v: f64, x: f64) -> (f64, f64) {
+    let (x, ub, eb) = pbvv_ubar(v, x);
+    pbvv_from_ubar(v, x, (ub[0], ub[1]), eb)
+}
+
+/// `min(x, 100)`, `Ubar_v`, `Ubar_{v+1}` there and their exponent, for `pbvv_recur`
+#[inline]
+fn pbvv_ubar(v: f64, x: f64) -> (f64, Vec<f64>, f64) {
     let x = x.min(100.0); // V_v(x) overflows for x > 57 anyway
     let (ub, _, eb) = pbdv_ubar(v, (20.0 - v).ceil() as usize, x);
-    pbvv_from_ubar(v, x, (ub[0], ub[1]), eb, c)
+    (x, ub, eb)
+}
+
+/// `pbvv_recur` from `Ubar_v(x)`, `Ubar_{v+1}(x)` and their exponent `eb`
+fn pbvv_from_ubar(v: f64, x: f64, (u0, u1): (f64, f64), eb: f64) -> (f64, f64) {
+    let r = rgamma(v + 1.0);
+    (mul_exp(r * u0, eb), mul_exp(r * (0.5 * x * u0 - u1), eb))
 }
 
 /// `pbvv_recur` from `Ubar_v(x)`, `Ubar_{v+1}(x)` and their exponent `eb`, times `c`
-fn pbvv_from_ubar(v: f64, x: f64, (u0, u1): (f64, f64), eb: f64, c: f64) -> (f64, f64) {
+fn pbvv_weighted_from_ubar(v: f64, x: f64, (u0, u1): (f64, f64), eb: f64, c: f64) -> (f64, f64) {
     let r = rgamma(v + 1.0);
     let weighted = |u: f64| {
         let w = c * mul_exp(r * u, eb);
@@ -1450,7 +1463,7 @@ fn pbvv_from_ubar(v: f64, x: f64, (u0, u1): (f64, f64), eb: f64, c: f64) -> (f64
         }
         let m = (c * r) * u;
         // A normal m has |m| >= 2^k. Leave one bit of slack above overflow for rounding.
-        let k = (m.abs().to_bits() >> 52) as i32 - (f64::MAX_EXP - 1);
+        let k = (m.abs().to_bits() >> (f64::MANTISSA_DIGITS - 1)) as i32 - (f64::MAX_EXP - 1);
         if m.is_normal() && eb >= f64::from(f64::MAX_EXP + 1 - k) * LN_2 {
             return w;
         }
@@ -1722,7 +1735,7 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
         return (w, wp);
     }
     if (0.0..UNIFORM_V).contains(&v) && x > 10.0 {
-        return pbvv_recur(v, x, 1.0);
+        return pbvv_recur(v, x);
     }
     if x < 0.0 {
         // Unlike in xsf (scipy/xsf#374), V_v(x) for x < -10 and 0 <= v < 20 is computed from
@@ -1737,7 +1750,10 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
         // growing V_v(-x) ~ e^(x^2 / 4) swamps V_v(x) ~ e^(-x^2 / 4).
         let (c, s) = (cospi(v), sinpi(v) * rgamma(v + 1.0));
         if (c == 0.0 && s.is_normal()) || (x < -10.0 && (0.0..UNIFORM_V).contains(&v)) {
-            return pbvv_reflect(v, -x, (c, s), |c| pbvv_recur(v, -x, c));
+            return pbvv_reflect(v, -x, (c, s), |c| {
+                let (y, ub, eb) = pbvv_ubar(v, -x);
+                pbvv_weighted_from_ubar(v, y, (ub[0], ub[1]), eb, c)
+            });
         }
     }
     let Some((mut buf, num)) = alloc_buf(v) else {
@@ -2045,15 +2061,19 @@ pub fn pbvv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
             // Unlike in xsf, use one Ubar sweep for the low-order scalar fallback.
             let z = y.min(100.0);
             let k = w as usize;
-            let mut positive = |c| {
+            let mut ubar_pair = || {
                 let (ub, _, eb) = ubar.get_or_insert_with(|| pbdv_ubar(v0, 20, z));
-                pbvv_from_ubar(w, z, (ub[k], ub[k + 1]), *eb, c)
+                ((ub[k], ub[k + 1]), *eb)
             };
             if x > 0.0 {
-                return positive(1.0);
+                let (u, eb) = ubar_pair();
+                return pbvv_from_ubar(w, z, u, eb);
             }
             let (c, s) = (cospi(w), sinpi(w) * rgamma(w + 1.0));
-            return pbvv_reflect(w, y, (c, s), positive);
+            return pbvv_reflect(w, y, (c, s), |c| {
+                let (u, eb) = ubar_pair();
+                pbvv_weighted_from_ubar(w, z, u, eb, c)
+            });
         }
         pbvv(w, x)
     };
