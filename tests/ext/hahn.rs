@@ -168,3 +168,33 @@ fn test_eval_hahn_integer_cancellation() {
     ];
     np_assert_allclose!(actual, desired, rtol = 1e-14, atol = 0.0);
 }
+
+#[test]
+fn test_eval_hahn_huge_shapes() {
+    let actual = [
+        eval_hahn(316, 3800, 1.797e308, 0.0, 38.0),
+        eval_hahn(772, 2200, 8.526e228, 90.0, 1.0),
+        eval_hahn(605, 9000, 1.175e295, 0.0, 57.0),
+        eval_hahn(20, 1000, 1e205, 1e205, 10.0),
+        eval_hahn(21, 1000, 1e308, 1e308, 990.0),
+        eval_hahn(5, 20, 1e200, 1e180, 16.0),
+        eval_hahn(11, 22, 3e160, 3e144, 12.0),
+        eval_hahn(4, 7, 1e154, -0.99, 4.0),
+        eval_hahn(3, 3, 1.53e200, 1e110, 1.0),
+        eval_hahn(1028, 2054, 1e153, 1.01e153, 1027.0),
+    ];
+    // Terminating 3F2 sums evaluated by Arb at the binary64 inputs.
+    let desired = [
+        0.036_295_694_384_192_13,
+        0.649_090_909_090_909,
+        0.018_697_454_969_244_527,
+        0.662_260_598_775_095_8,
+        -0.648_458_012_262_198_8,
+        -1.031_991_744_066_047_5e-23,
+        -1.701_085_292_416_552_4e-21,
+        -3.44e-155,
+        -6.535_947_712_418_301e-91,
+        6.449_883_601_668_728e-308,
+    ];
+    np_assert_allclose!(actual, desired, rtol = 1e-14, atol = 0.0);
+}
