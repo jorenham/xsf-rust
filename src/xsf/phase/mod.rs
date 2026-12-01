@@ -1,6 +1,7 @@
-use core::f64::consts::FRAC_PI_2;
+use core::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use crate::utils::pow2;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD};
 
 mod airy;
 
@@ -143,6 +144,44 @@ fn quadrant_window(mantissa: u128, exponent: i32) -> [u64; 4] {
         low as u64
     });
     read_quadrant_window(&[lo, mid, hi, top, next], offset)
+}
+
+/// Double-double cosine of a finite binary64 angle.
+#[cold]
+#[expect(clippy::cast_possible_wrap, reason = "the word widths fit i32")]
+pub(super) fn cos_dd(theta: f64) -> Dd {
+    const HALF: i32 = u32::BITS as i32;
+    const WORD: i32 = u64::BITS as i32;
+
+    let theta = theta.abs();
+    let (quadrant, r) = if theta <= FRAC_PI_4 {
+        (0, Dd::new(theta))
+    } else {
+        let (mantissa, exponent) = decompose(theta);
+        let [q, lo, mid, hi] = quadrant_window(u128::from(mantissa), exponent);
+        // Center the fraction as a signed fixed-point number about the nearest quadrant.
+        let r = Dd::new(f64::from((hi >> HALF) as i32) * pow2(-HALF))
+            + f64::from(hi as u32) * pow2(-WORD)
+            + f64::from((mid >> HALF) as u32) * pow2(-WORD - HALF)
+            + f64::from(mid as u32) * pow2(-2 * WORD)
+            + f64::from((lo >> HALF) as u32) * pow2(-2 * WORD - HALF)
+            + f64::from(lo as u32) * pow2(-3 * WORD);
+        (q + (hi >> (WORD - 1)), r * FRAC_PI_2_DD)
+    };
+    let odd = (quadrant & 1) as i32;
+    let square = -(r * r);
+    // At |r| <= pi/4, the first omitted cosine term (pi/4)^28 / 28! is below 2^-107.
+    let mut sum = Dd::ONE;
+    for k in (1..=13).rev() {
+        let j = 2 * k + odd;
+        sum = Dd::ONE + sum * square / f64::from(j * (j - 1));
+    }
+    match Quadrant::from_index(quadrant) {
+        Quadrant::Zero => sum,
+        Quadrant::QuarterTurn => -r * sum,
+        Quadrant::HalfTurn => -sum,
+        Quadrant::ThreeQuarterTurns => r * sum,
+    }
 }
 
 // The first three words are below the quadrant, with a high word for alignment.

@@ -59,6 +59,16 @@ fn test_sph_legendre_p_f64() {
 }
 
 #[test]
+fn test_sph_legendre_p_near_root() {
+    // Arb at the exact binary64 theta and phi.
+    let (theta, phi) = (1.698, 0.25);
+    let expected = 3.915_705_706_415_522e-6;
+    xsref::np_assert_allclose!([xsf::sph_legendre_p(12, 2, theta)], [expected], rtol = 5e-14);
+    let expected = c64(3.436_355_045_444_885e-6, 1.877_289_317_313_812_7e-6);
+    xsref::np_assert_allclose!([xsf::sph_harm_y(12, 2, theta, phi)], [expected], rtol = 5e-14);
+}
+
+#[test]
 fn test_sph_legendre_p_scaled_diagonal() {
     // Arb applied to the spherical normalization of P_n^m(cos(theta)).
     let expected = -5.828_985_299_854_025e-252;
