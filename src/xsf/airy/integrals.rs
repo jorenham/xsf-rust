@@ -1,5 +1,4 @@
 use crate::xsf::cephes::dd_real::{two_prod, two_sum};
-use crate::xsf::cephes::polevl::polevl;
 
 /// Degree 29 leaves a Taylor remainder below `2^-65 (|y| + |y'|/2)` for |h| <= 1/2.
 /// With `p_n = |[h^n] y(a + h)| / 2^n`, the Airy ODE gives
@@ -346,19 +345,25 @@ const fn anchor(i: usize) -> f64 {
 /// Right endpoint of the last Taylor cell, included in that cell.
 pub(super) const LAST_ENDPOINT: f64 = anchor(SEEDS.len());
 
-/// Each row covers a half-unit cell starting at its grid anchor.
-static COEFFS: [[[f64; DEGREE + 1]; 4]; SEEDS.len()] = {
-    let mut table = [[[0.0; DEGREE + 1]; 4]; SEEDS.len()];
+/// Each row covers a half-unit cell starting at its grid anchor. The coefficients are grouped by
+/// degree so each Horner step loads all four lanes together.
+static COEFFS: [[[f64; 4]; DEGREE + 1]; SEEDS.len()] = {
+    let mut table = [[[0.0; 4]; DEGREE + 1]; SEEDS.len()];
     let mut i = 0;
     while i < SEEDS.len() {
         let a = anchor(i);
         let [ap, bp, an, bn] = SEEDS[i];
-        table[i] = [
+        let [ap, bp, an, bn] = [
             coefficients(a, 1.0, ap),
             coefficients(a, 1.0, bp),
             coefficients(a, -1.0, an),
             coefficients(BI_NEG_ANCHORS[i], -1.0, bn),
         ];
+        let mut k = 0;
+        while k <= DEGREE {
+            table[i][k] = [ap[k], bp[k], an[k], bn[k]];
+            k += 1;
+        }
         i += 1;
     }
     table
@@ -371,11 +376,14 @@ pub(super) fn airy_integrals_taylor(x: f64) -> [f64; 4] {
     // Sterbenz's lemma makes h exact. Since h >= 0, the growing Bi terms all have the same sign.
     let h = x - anchor(i);
     let steps = [h, h, h, x - BI_NEG_ANCHORS[i]];
+    let c = &COEFFS[i];
+    let mut acc = c[0];
+    for coeff in &c[1..DEGREE] {
+        acc = core::array::from_fn(|j| acc[j] * steps[j] + coeff[j]);
+    }
     core::array::from_fn(|j| {
-        let c = &COEFFS[i][j];
-        let h = steps[j];
-        let (hi, lo) = two_prod(h, polevl(h, &c[..DEGREE]));
-        let (sum, residual) = two_sum(c[DEGREE], hi);
+        let (hi, lo) = two_prod(steps[j], acc[j]);
+        let (sum, residual) = two_sum(c[DEGREE][j], hi);
         sum + (residual + (INTEGRAL_LO[i][j] + lo))
     })
 }
