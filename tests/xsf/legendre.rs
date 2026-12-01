@@ -242,6 +242,9 @@ fn test_assoc_legendre_p_diagonal_underflow() {
         assert_eq!(values[n as usize][60], expected);
     }
 
+    // The cancelled last step rounds to negative zero.
+    assert_eq!(xsf::assoc_legendre_p(161, -153, 0.0863).to_bits(), (-0.0_f64).to_bits());
+
     let x = 1.0 - 1e-7;
     xsref::np_assert_allclose!(
         [xsf::assoc_legendre_p(2143, 340, x), xsf::assoc_legendre_p_all(2143, 340, x)[2143][340]],
@@ -315,6 +318,13 @@ fn test_assoc_legendre_p_overflow() {
     assert_eq!(xsf::assoc_legendre_p(154, 151, x), f64::INFINITY);
     assert_eq!(values[154][151], f64::INFINITY);
 
+    // The last step cancels before either the previous value or its leading term can overflow.
+    xsref::np_assert_allclose!(
+        [xsf::assoc_legendre_p(153, 151, 0.057_259_8), xsf::assoc_legendre_p(152, 150, 0.05745)],
+        [1.559_701_215_522_987_8e305, 2.303_633_366_290_928_4e304],
+        rtol = 3e-13
+    );
+
     xsref::np_assert_allclose!(
         [xsf::assoc_legendre_p(387, 120, 0.5), xsf::assoc_legendre_p_all(387, 120, 0.5)[387][120]],
         [5.524_443_182_710_142e307; 2],
@@ -330,6 +340,28 @@ fn test_assoc_legendre_p_complex_diagonal() {
 
     let x = f64::from(1 << 27);
     assert_eq!(xsf::assoc_legendre_p(2, 2, c64(x, x)).re, 3.0);
+}
+
+#[test]
+fn test_assoc_legendre_p_near_roots() {
+    // Arb at the exact binary64 inputs, where the last degree step cancels
+    xsref::np_assert_allclose!(
+        [
+            xsf::legendre_p(12, 0.7699),
+            xsf::assoc_legendre_p(11, 2, 0.5271),
+            xsf::assoc_legendre_p(12, -3, 0.7048),
+            xsf::assoc_legendre_p_norm(7, 1, 0.5917),
+            xsf::assoc_legendre_p_norm(11, -2, 0.5271),
+        ],
+        [
+            -1.481_184_002_178_101_2e-5,
+            1.036_416_110_628_803_7e-3,
+            -5.293_188_317_061_332e-9,
+            -1.492_404_838_159_055e-6,
+            2.683_023_235_125_780_8e-5,
+        ],
+        rtol = 1e-15
+    );
 }
 
 // assoc_legendre_p_all
