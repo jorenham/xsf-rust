@@ -611,16 +611,17 @@ fn legendre_fractional(n: f64, x: Dd) -> Option<f64> {
     let roundoff = (3.0 * f64::EPSILON + 2.0 * x.lo.abs()) * sum_abs;
     let seed_error = e0 + e1;
     if roundoff + seed_error > HYP2F1_ETHRESH * p.abs() * (2.0 * (w.hi * t.hi).sqrt()) {
-        p = degrees()
-            .fold(legendre_seeds_dd(a, x, w, t), |(prev, p), v| {
+        p = {
+            let (mut prev, mut p) = legendre_seeds_dd(a, x, w, t);
+            for v in degrees() {
                 // Use the same r as in the error bound, with its low word from the residual.
                 let r = (v - 1.0) / v;
                 let r = Dd::new(r) + (-r).mul_add(v, v - 1.0) / v;
                 let xp = x * p;
-                (p, xp + r * (xp - prev))
-            })
-            .1
-            .hi;
+                (prev, p) = (p, xp + r * (xp - prev));
+            }
+            p.hi
+        };
     }
     Some(p)
 }

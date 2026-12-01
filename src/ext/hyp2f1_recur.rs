@@ -442,13 +442,11 @@ pub(crate) fn legendre_seed(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
     let tail_factor = z / (1.0 - z);
     let tol = (MACHEP / 2.0) / tail_factor;
     let (mut sum, mut lo, mut moment, mut mass) = (1.0, 0.0, 0.0, 0.0);
-    let (mut term, mut k) = (1.0_f64, 0.0_f64);
-    loop {
-        let next = k + 1.0;
-        term *= (k - n) * (next + n) / (next * next) * z;
+    let mut term = 1.0_f64;
+    for k in (1_u32..).map(f64::from) {
+        term *= (k - 1.0 - n) * (k + n) / (k * k) * z;
         let (hi, error) = two_sum(sum, term);
         (sum, lo) = (hi, lo + error);
-        k = next;
         let weighted = k * term;
         moment += weighted;
         mass += weighted.abs();
