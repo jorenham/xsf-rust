@@ -551,18 +551,33 @@ fn series_eval_cancellation(g: impl FnMut() -> C64) -> Cancelled {
     series_eval_cancellation_to(g, HYP2F1_EPS)
 }
 
+// Unlike in xsf, bound the sum norm before evaluating it.
+#[inline]
+fn series_term_small(term_norm: f64, sum: C64, tol: f64) -> bool {
+    // |sum| <= sqrt(2) * linf_norm(sum), so 4 * linf_norm(sum) also covers the factor-of-two
+    // hypot allowance.
+    let upper = 4.0 * sum.linf_norm();
+    term_norm < upper * tol && term_norm < sum.norm() * tol
+}
+
 /// `series_eval_cancellation` to the relative tolerance `tol`
 fn series_eval_cancellation_to(mut g: impl FnMut() -> C64, tol: f64) -> Cancelled {
-    let mut abs_sum = 0.0;
-    let g = || {
+    let (mut value, mut abs_sum) = (C64::ZERO, 0.0);
+    for _ in 0..HYP2F1_MAXITER {
         let term = g();
-        abs_sum += term.norm();
-        term
-    };
-    let result = tools::series_eval(g, C64::ZERO, tol, HYP2F1_MAXITER);
+        let term_norm = term.norm();
+        abs_sum += term_norm;
+        value += term;
+        if series_term_small(term_norm, value, tol) {
+            return Cancelled {
+                value,
+                cancellation: cancellation(abs_sum, value),
+            };
+        }
+    }
     Cancelled {
-        value: result,
-        cancellation: cancellation(abs_sum, result),
+        value: C64::NAN,
+        cancellation: f64::INFINITY,
     }
 }
 
@@ -587,7 +602,7 @@ fn series_eval_maclaurin_retry(a: f64, b: f64, c: f64, z: C64, limit: f64) -> Ca
         let term_norm = term.norm();
         abs_sum += term_norm;
         sum += term;
-        if term_norm < sum.norm() * HYP2F1_EPS {
+        if series_term_small(term_norm, sum, HYP2F1_EPS) {
             return Cancelled {
                 value: sum,
                 cancellation: cancellation(abs_sum, sum),
@@ -707,12 +722,13 @@ fn series_eval_pairs(mut g: impl FnMut() -> (C64, C64), pairs: bool, head: u64) 
         let (first, second) = g();
         let term = first + second;
         sum += term;
+        let term_norm = term.norm();
         abs_sum += if pairs {
             first.norm() + second.norm()
         } else {
-            term.norm()
+            term_norm
         };
-        if term.norm() < sum.norm() * HYP2F1_EPS {
+        if series_term_small(term_norm, sum, HYP2F1_EPS) {
             let result = Cancelled {
                 value: sum,
                 cancellation: cancellation(abs_sum, sum),
