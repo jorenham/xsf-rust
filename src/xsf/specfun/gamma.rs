@@ -11,6 +11,12 @@ use crate::utils::{EGAMMA, LN_TAU};
 use crate::xsf::c64::{C64, c64};
 
 pub(crate) fn gamma2(x: f64) -> f64 {
+    gamma2_memo(x, &mut (f64::NAN, 0.0))
+}
+
+/// `gamma2(x)`, with `memo = (z, 1 / (z Gamma(z)))` for the reduced argument `z` of the last call,
+/// reused if `z` repeats
+pub(crate) fn gamma2_memo(x: f64, memo: &mut (f64, f64)) -> f64 {
     // ==================================================
     // Purpose: Compute gamma function Г(x)
     // Input :  x  --- Argument of Г(x)
@@ -84,12 +90,15 @@ pub(crate) fn gamma2(x: f64) -> f64 {
         } else {
             z = x;
         }
-        let mut gr = G[25];
-        for k in (1..=25).rev() {
-            gr *= z;
-            gr += G[k - 1];
+        if z != memo.0 {
+            let mut gr = G[25];
+            for k in (1..=25).rev() {
+                gr *= z;
+                gr += G[k - 1];
+            }
+            *memo = (z, gr);
         }
-        ga = 1.0 / (gr * z);
+        ga = 1.0 / (memo.1 * z);
         if x.abs() > 1.0 {
             ga *= r;
             if x < 0.0 {

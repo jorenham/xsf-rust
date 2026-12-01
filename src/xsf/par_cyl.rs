@@ -25,7 +25,7 @@ use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{lgam, lgam_stirling_corr, mul_exp_sq, zeta_dd};
 use crate::xsf::phase;
-use crate::xsf::specfun::{cgama, cpbdn, gamma2};
+use crate::xsf::specfun::{cgama, cpbdn, gamma2, gamma2_memo};
 use crate::xsf::tools::INT_OVERFLOW;
 use crate::{airy, airy_scaled, cospi, log1pmx, rgamma, sinpi};
 
@@ -61,9 +61,11 @@ fn dvsa(x: f64, va: f64) -> f64 {
         let g0 = gamma2(vt);
         pd = g0;
         let mut r = 1.0;
+        // Unlike in xsf, reuse the gamma2 series for each parity of m.
+        let mut memo = [(f64::NAN, 0.0); 2];
         for m in 1..=250 {
             let vm = 0.5 * (f64::from(m) - va);
-            let gm = gamma2(vm);
+            let gm = gamma2_memo(vm, &mut memo[m as usize % 2]);
             r = -r * sq2 * x / f64::from(m);
             let r1 = gm * r;
             pd += r1;
@@ -164,6 +166,8 @@ const VVSA_TERMS: usize = 250;
 /// `|v|` from which `pbvv` uses only its uniform expansions (for `|v| < INT_OVERFLOW`)
 const UNIFORM_V: f64 = 20.0;
 
+/// The largest `x >= 0` for which `pbdv` uses `pbdv_impl` if `0 <= v < 20` is not near an integer
+const D_X_IMPL: f64 = 4.5;
 const D_X_MIN: f64 = 53.0;
 const D_X_MAX: f64 = 60.0;
 // One quarter of the Gaussian exponent coefficient in exp(-x^2 / 4).
@@ -171,7 +175,9 @@ const PB_GAUSSIAN_SCALE: f64 = 1.0 / 16.0;
 
 /// The small-argument series for V.
 fn vvsa(x: f64, va: f64) -> f64 {
-    vvsa_with_gamma(x, va, |_, z| gamma2(z))
+    // Unlike in xsf, reuse the gamma2 series for each parity of m.
+    let mut memo = [(f64::NAN, 0.0); 2];
+    vvsa_with_gamma(x, va, |m, z| gamma2_memo(z, &mut memo[m % 2]))
 }
 
 /// `vvsa` with `gamma(m, z)` for `gamma2(z)` in term `m` of the series for nonzero `x`, where
@@ -952,20 +958,37 @@ fn pb_seeds(w: f64, next: f64, f: impl Fn(f64) -> f64) -> (f64, f64) {
 fn pbvv_seeds(w: f64, next: f64, x: f64) -> (f64, f64) {
     // The series branch returns the value at (v + 1) - 1 for the scalar order v.
     let (lo, hi) = ((w + 1.0) - 1.0, (next + 1.0) - 1.0);
-    if x > 0.0 && next < UNIFORM_V && pbvv_impl_uses_series(x, next + 1.0) && hi - 1.0 == lo {
+    if x > 0.0 && next < UNIFORM_V && pbvv_impl_uses_series(x, next + 1.0) {
         // Unlike in xsf, evaluate just the two needed series and reuse their common gamma factors.
+        if hi - 1.0 != lo {
+            return pb_seeds(lo, hi, |v| vvsa(x, v));
+        }
         // An exact gap of 1 shifts the gamma factor by one term.
         let mut gs = [0.0; VVSA_TERMS + 1];
         let mut last_term = 0;
+        let mut memo = [(f64::NAN, 0.0); 2];
         let high = vvsa_with_gamma(x, hi, |m, z| {
             last_term = m;
-            gs[m] = gamma2(z);
+            gs[m] = gamma2_memo(z, &mut memo[m % 2]);
             gs[m]
         });
         let low = vvsa_with_gamma(x, lo, |m, z| if m < last_term { gs[m + 1] } else { gamma2(z) });
         return (low, high);
     }
     pb_seeds(w, next, |v| pbvv(v, x).0)
+}
+
+/// The two scalar values `D_w(y) / Gamma(w + 1)` used to start the reflected V sequence.
+fn pbdv_seeds(w: f64, next: f64, y: f64) -> (f64, f64) {
+    if (0.0..=D_X_IMPL).contains(&y) && next < 2.0 && !near_int(w) && !near_int(next) {
+        // Unlike in xsf, evaluate just the needed series: for v < 2, `pbdv_impl` returns `dvsa`
+        // at v0 + n - 1, with n = floor(v + 1) and v0 = v + 1 - n.
+        return pb_seeds(w, next, |v| {
+            let (u, n) = (v + 1.0, (v + 1.0).trunc());
+            dvsa(y, (u - n) + (n - 1.0)) * rgamma(u)
+        });
+    }
+    pb_seeds(w, next, |v| pbdv(v, y).0 * rgamma(v + 1.0))
 }
 
 /// `c y_{w+1} = x y_w - a y_{w-1}` for `k = 0..=n + 1`, in both directions from seeds near `start`
@@ -1646,7 +1669,11 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
         // Unlike in xsf, for 1 < x < 12 (4.5 < x for v >= 0), where `dvsa` and `dvla` lose up to
         // 2e-8, and for 36.5 <= x < 60 (53 <= x for v >= 0), where xsf underflows prematurely,
         // D_v(x) is computed by recurrence from D_{v-n}(x) with v - n <= -20.
-        let (lo, hi) = if v < 0.0 { (1.0, 36.5) } else { (4.5, D_X_MIN) };
+        let (lo, hi) = if v < 0.0 {
+            (1.0, 36.5)
+        } else {
+            (D_X_IMPL, D_X_MIN)
+        };
         if (x > lo && x < 12.0) || (hi..D_X_MAX).contains(&x) {
             let n = (v + 20.0).ceil();
             let w = v - n;
@@ -2046,8 +2073,7 @@ pub fn pbvv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
         if x < 0.0 {
             // V_w(x) = -sin(pi w) D_w(-x) / Gamma(w + 1) - cos(pi w) V_w(-x) (DLMF 12.2.16), with
             // D_w(-x) / Gamma(w + 1) by the recurrence of V_w, since D_w(-x) can overflow
-            let dg = |w, next| pb_seeds(w, next, |v| pbdv(v, y).0 * rgamma(v + 1.0));
-            let e = pb_recur(orders, y, dg, ca, 0.0)?;
+            let e = pb_recur(orders, y, |w, next| pbdv_seeds(w, next, y), ca, 0.0)?;
             Some(pb_reflect(v0, (-1.0, -1.0), vy, |k| e[k]))
         } else {
             Some(vy)
