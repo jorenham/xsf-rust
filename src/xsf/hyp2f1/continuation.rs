@@ -29,6 +29,7 @@ const TAYLOR_MAX_TERMS: u64 = 20 * HYP2F1_MAXITER;
 //
 // With e_k = F^(k)(p) h^k / k!, the equation gives p (1 - p) (k + 2) (k + 1) e_(k+2) =
 // (k + a) (k + b) h^2 e_k - ((1 - 2p) k + c - (a + b + 1) p) (k + 1) h e_(k+1).
+#[inline(never)]
 fn hyp2f1_taylor_step<T: Num + AddAssign, const N: usize>(
     a: f64,
     b: f64,
@@ -217,7 +218,8 @@ fn hyp2f1_continued(
             return None;
         }
         let h = q - p;
-        // Defer arc-step transfer columns while a finite zero-error reference may reject the retry.
+        // Defer arc-step transfer columns while a finite reference with zero reported error may
+        // still reject the retry.
         let defer = reference.is_some() && !radial;
         let (next, transfer, abs, remaining) = if defer {
             let ([next], abs, remaining) = hyp2f1_taylor_step(a, b, c, p, h, [x], terms)?;
@@ -281,7 +283,7 @@ fn hyp2f1_continued(
     for (transfer, abs, at) in steps.into_iter().rev() {
         error += contribution(row, abs, row_scale + at - scale);
         // Reject once twice the rescaled partial error covers the distance to the reference.
-        // Remaining contributions are nonnegative and rescaling is monotone.
+        // Finite contributions only increase it, and a nonfinite total fails the accuracy check.
         if distance.is_some_and(|distance| distance <= 2.0 * absolute_error(error)) {
             return None;
         }
