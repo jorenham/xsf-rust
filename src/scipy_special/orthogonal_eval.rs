@@ -17,7 +17,7 @@ use crate::xsf::cephes::consts::{MACHEP, MAXGAM};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum,
 };
-use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH};
+use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_RECUR_NEAR1};
 use crate::xsf::{hyp2f1_continued_c64, xsf_binom};
 
 /// The degrees `n` with an exact `n - 1`
@@ -321,7 +321,8 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 /// - For real `-1 < x < 1`, where `G_n` oscillates, it is always tried, first from seeds with an
 ///   error estimate `e < |G_n|` (see `jacobi_segment_recurrence`). It replaces `series` if that
 ///   isn't finite or differs from it by more than `e`, and without computing `series` if
-///   `e <= HYP2F1_ETHRESH |G_n|` and `series` is estimated to cancel as below.
+///   `e <= HYP2F1_ETHRESH |G_n|`, `(1 - x) / 2 < HYP2F1_RECUR_NEAR1`, and `series` is estimated to
+///   cancel as below.
 /// - Elsewhere, it is tried only if `series` isn't finite or is estimated to cancel by more than
 ///   `HYP2F1_ETHRESH / EPSILON`, and if `x != -1`. There, `alpha, beta > -1` is checked as
 ///   `c, lam + 1 - c > -4 EPSILON`, which keeps the digits of a small `beta + 1` and admits the
@@ -359,9 +360,10 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
         return None;
     }
     let beta = lam - c;
-    let segment = x.as_f64().filter(|x| x.abs() < 1.0);
+    let segment_x = x.as_f64().filter(|x| x.abs() < 1.0);
+    let segment = segment_x.is_some();
     let ln_tol = (HYP2F1_ETHRESH / f64::EPSILON).ln();
-    let eligible = if segment.is_some() {
+    let eligible = if segment {
         c > 0.0 && beta > -1.0
     } else {
         let slack = 4.0 * f64::EPSILON;
@@ -372,26 +374,27 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
     if !eligible {
         return None;
     }
-    // Unlike in xsf, on the segment, first recur from seeds with error bounds.
-    let resolved = segment
+    // Unlike in xsf, on the segment, first recur from seeds with error estimates.
+    let resolved = segment_x
         .and_then(|x| jacobi_segment_recurrence(x, n, lam, c))
-        // else from `hyp2f1` values as below, where its estimate can't resolve the sign
+        // else, if a seed fails or the estimate can't resolve the sign, from `hyp2f1` values below
         .filter(|&(rec, error)| error < rec.abs());
+    let w = x * -0.5 + 0.5;
     if let Some((rec, error)) = resolved {
-        // skip `series` where it cancels and the recurrence is accurate to `HYP2F1_ETHRESH`
-        if error <= HYP2F1_ETHRESH * rec.abs() && series_loss(x, n) > ln_tol {
+        // skip `series` where it cancels and the recurrence is accurate to `HYP2F1_ETHRESH`, but
+        // not where `hyp2f1` can use `1 - w`, as `series_loss` is that of the series in `w`
+        let transformed = w.as_f64().is_some_and(|w| w >= HYP2F1_RECUR_NEAR1);
+        if error <= HYP2F1_ETHRESH * rec.abs() && series_loss(x, n) > ln_tol && !transformed {
             return Some(Z::from(rec));
         }
         let series = series();
         let better = !series.is_finite() || (Z::from(rec) - series).norm() > error;
         return better.then(|| Z::from(rec));
     }
-    let segment = segment.is_some();
     let pqr = |v: f64| {
         let (p, q, r, _) = jacobi_pqr(x, v, lam, c);
         (p, q, r)
     };
-    let w = x * -0.5 + 0.5;
     // `lam` is passed separately, so that `c - a - b` is the same as in the caller's 2F1
     let g = |v: f64| hyp2f1_shifted(-v, v + lam, c, x, w);
     // `n - j` is exact for integer `0 <= j <= n`
@@ -486,7 +489,9 @@ fn jacobi_segment_recurrence(x: f64, n: f64, lam: f64, c: f64) -> Option<(f64, f
     let (m, w) = (n.floor(), (Dd::ONE - x).mul_pwr2(0.5));
     // `n - m + 1` is exact, as `n - j` is for integer `0 <= j <= n`
     let (v, b) = (n - m, Dd::new(n - m) + lam);
-    let ((g0, e0), (g1, e1)) = (jacobi_seed(v, b, c, w)?, jacobi_seed(v + 1.0, b + 1.0, c, w)?);
+    // first the seed with the larger `b`, whose tail bound in `jacobi_seed` is larger
+    let (g1, e1) = jacobi_seed(v + 1.0, b + 1.0, c, w)?;
+    let (g0, e0) = jacobi_seed(v, b, c, w)?;
     // `U` and `S` from `(1, 0)` and `(0, 1)`, and their Casoratian `C_k = (q / r) C_{k-1}`
     let (mut g, mut u, mut s) = ((g0, g1), (1.0, 0.0), (0.0, 1.0));
     let (mut casoratian, mut u_error, mut s_error) = (1.0, e0, e1);

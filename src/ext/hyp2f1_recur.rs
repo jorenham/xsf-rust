@@ -464,9 +464,15 @@ pub(crate) fn jacobi_seed(u: f64, b: Dd, c: f64, w: Dd) -> Option<(f64, f64)> {
     let z = w.hi;
     // The later ratios are at most z (1 + max(0, b - c) / (k + c)).
     let excess = (b.hi - c).max(0.0);
+    let rho = |k: f64| z * (1.0 + excess / (k + c));
+    let terms = HYP2F1_MAXITER as u32;
+    // rho is nonincreasing in k, so if it isn't below 1 at the last term, no tail test passes.
+    if rho(f64::from(terms)) >= 1.0 {
+        return None;
+    }
     let (mut sum, mut lo, mut moment, mut mass, mut size) = (1.0, 0.0, 0.0, 0.0, 1.0);
     let mut term = 1.0_f64;
-    for k in (1..=HYP2F1_MAXITER as u32).map(f64::from) {
+    for k in (1..=terms).map(f64::from) {
         term *= (k - 1.0 - u) * ((k - 1.0 + b.hi) + b.lo) / (k * (k - 1.0 + c)) * z;
         let (hi, error) = two_sum(sum, term);
         (sum, lo) = (hi, lo + error);
@@ -479,7 +485,7 @@ pub(crate) fn jacobi_seed(u: f64, b: Dd, c: f64, w: Dd) -> Option<(f64, f64)> {
         if !(bound <= HYP2F1_ETHRESH * size) {
             return None;
         }
-        let rho = z * (1.0 + excess / (k + c));
+        let rho = rho(k);
         let tail = term.abs() * rho / (1.0 - rho);
         if rho < 1.0 && tail <= MACHEP * mass {
             // w.lo corrects the argument to first order.
