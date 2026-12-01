@@ -998,7 +998,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     lo: f64,
 ) -> f64 {
     // Unlike in xsf, share the endpoint product with the real-degree evaluator.
-    // A rounded classical endpoint keeps its residual, unless the recurrence below overflows.
+    // At a rounded classical endpoint, try the recurrence with the residual.
     let endpoint = x.abs() == 1.0 && alpha.is_finite() && beta.is_finite();
     if n < 0 || endpoint && (lo == 0.0 || !is_classical(alpha, beta)) {
         return x.eval_jacobi(f64::from(n), alpha, beta);
