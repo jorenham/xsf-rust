@@ -131,13 +131,16 @@ fn forward_recur_rotate_left<T: Copy, const K: usize>(res: &mut [T; K]) {
 /// - `r`: recurrence
 /// - `res`: values, initialised to the leading K values
 /// - `f`: a function to be called as `f(it, res)`
+///
+/// Returns the leading term of the last step, or zero if only the seeds were visited.
 fn forward_recur<T: Num, const K: usize>(
     first: i32,
     last: i32,
     r: impl Fn(i32, &mut [T; K]),
     res: &mut [T; K],
     mut f: impl FnMut(i32, &[T; K]),
-) {
+) -> T {
+    let mut lead = T::from(0.0);
     let mut it = first;
     while it.wrapping_sub(first) != int(K) && it != last {
         forward_recur_rotate_left(res);
@@ -152,6 +155,9 @@ fn forward_recur<T: Num, const K: usize>(
             r(it, &mut coef);
 
             let tmp = dot(&coef, res);
+            if !T::COMPLEX {
+                lead = mul_recurrence_term(coef[K - 1], res[K - 1]);
+            }
             forward_recur_shift_left(res);
             res[K - 1] = tmp;
 
@@ -159,6 +165,7 @@ fn forward_recur<T: Num, const K: usize>(
             it = it.wrapping_add(1);
         }
     }
+    lead
 }
 
 fn backward_recur<T: Num, const K: usize>(
@@ -221,11 +228,11 @@ fn degree_n_minus_2_coefficient<T: Num>(fac0: T, z: T) -> T {
 /// - `z`: argument of the polynomial, either real or complex
 /// - `f`: a function to be called as `callback(j, res)` for `0 <= j <= n`
 /// - `res`: value and derivatives of the polynomial
-fn legendre_p_for_each_n<T: Num>(n: i32, z: T, res: &mut [T; 2], f: impl FnMut(i32, &[T; 2])) {
+fn legendre_p_for_each_n<T: Num>(n: i32, z: T, res: &mut [T; 2], f: impl FnMut(i32, &[T; 2])) -> T {
     legendre_p_initializer_n(z, res);
 
     let re_n = |n, res: &mut _| legendre_p_recurrence_n(z, n, res);
-    forward_recur(0, n.wrapping_add(1), re_n, res, f);
+    forward_recur(0, n.wrapping_add(1), re_n, res, f)
 }
 
 /// Compute the Legendre polynomial of degree n.
@@ -236,30 +243,21 @@ fn legendre_p_for_each_n<T: Num>(n: i32, z: T, res: &mut [T; 2], f: impl FnMut(i
 /// Returns the value of the polynomial
 fn legendre_p_t<T: Num>(n: i32, z: T) -> T {
     let mut res_n = [T::from(0.0); 2];
-    legendre_p_for_each_n(n, z, &mut res_n, |_, _| {});
+    let lead = legendre_p_for_each_n(n, z, &mut res_n, |_, _| {});
 
     // Unlike in xsf, replay a cancelled last degree step for real arguments.
-    replay_cancelled_degree_step(n, 0, z, res_n, |n, c| legendre_p_recurrence_n(z, n, c))
+    replay_cancelled_degree_step(n, 0, z, res_n[1], lead)
 }
 
 /// The last-step cancellation above which it is replayed: 8 bits, to keep replays rare
-const DEGREE_STEP_CANCELLATION: f64 = utils::pow2(8);
+const DEGREE_STEP_CANCELLATION: f64 = utils::pow2(-8);
 
 /// `value`, or the last real degree step (DLMF 14.10.3) in double-double where it cancels
-fn replay_cancelled_degree_step<T: Num>(
-    n: i32,
-    m: i32,
-    z: T,
-    [previous, value]: [T; 2],
-    recurrence: impl Fn(i32, &mut [T; 2]),
-) -> T {
-    if T::COMPLEX || i64::from(n) < i64::from(m.unsigned_abs()) + 2 {
+fn replay_cancelled_degree_step<T: Num>(n: i32, m: i32, z: T, value: T, lead: T) -> T {
+    if T::COMPLEX {
         return value;
     }
-    let mut c = [T::from(0.0); 2];
-    recurrence(n, &mut c);
-    let lead = c[1] * previous;
-    if value.abs() * DEGREE_STEP_CANCELLATION < lead.abs() {
+    if value.abs() < lead.abs() * DEGREE_STEP_CANCELLATION {
         lead * T::from(lpmv_degree_step_ratio(z.real(), m.abs(), n))
     } else {
         value
@@ -280,6 +278,14 @@ fn legendre_p_all_t<T: Num>(z: T, mut res: Mdspan<'_, T, 1>) {
 
 // `NORM` replaces the `assoc_legendre_unnorm_policy` and `assoc_legendre_norm_policy` types
 
+fn assoc_legendre_p_seed_00<const NORM: bool, T: Num>() -> T {
+    if NORM {
+        T::from(1.0) / T::from(2.0).sqrt()
+    } else {
+        T::from(1.0)
+    }
+}
+
 fn assoc_legendre_p_initializer_m_abs_m<const NORM: bool, T: Num>(
     m_signbit: bool,
     z: T,
@@ -298,11 +304,10 @@ fn assoc_legendre_p_initializer_m_abs_m<const NORM: bool, T: Num>(
         }
     }
 
+    res[0] = assoc_legendre_p_seed_00::<NORM, T>();
     if NORM {
-        res[0] = T::from(1.0) / T::from(2.0).sqrt();
         res[1] = T::from(3.0).sqrt() * w / T::from(2.0);
     } else {
-        res[0] = T::from(1.0);
         res[1] = w;
 
         if m_signbit {
@@ -453,30 +458,36 @@ fn assoc_legendre_p_pm1<const NORM: bool, T: Num>(n: i32, m: i32, z: T, res: &mu
 }
 
 // Visit the degree recurrence starting from the diagonal value and its scale.
-fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num>(
+fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num, const ALL: bool>(
     n: i32,
     m: i32,
     z: T,
     diagonal: (T, i64),
     scaled: bool,
     mut f: impl FnMut(i32, T),
-) {
+) -> T {
     // ldexp applies at most three binary64 factors.
     const MAX_SCALE: i64 = 3 * (f64::MAX_EXP as i64 - 1);
     let m_abs = m.wrapping_abs();
     let mut p = [T::from(0.0); 2];
-    for j in 0..m_abs.min(n.saturating_add(1)) {
-        f(j, p[1]);
+    if ALL {
+        for j in 0..m_abs.min(n.saturating_add(1)) {
+            f(j, p[1]);
+        }
     }
     if m_abs > n {
-        return;
+        return p[1];
     }
     if z.real().abs() == 1.0 && z.imag() == 0.0 {
+        if !ALL {
+            assoc_legendre_p_pm1::<NORM, T>(n, m, z, &mut p[1]);
+            return p[1];
+        }
         for j in m_abs..=n {
             assoc_legendre_p_pm1::<NORM, T>(j, m, z, &mut p[1]);
             f(j, p[1]);
         }
-        return;
+        return p[1];
     }
 
     let (mut diagonal, mut exponent) = diagonal;
@@ -491,16 +502,31 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num>(
     assoc_legendre_p_initializer_n::<NORM, T>(m, z, diagonal, &mut p);
     let recurrence = |j, c: &mut _| assoc_legendre_p_recurrence_n::<NORM, T>(m, z, j, c);
     if exponent == 0 && (NORM || !scaled || T::COMPLEX) {
-        forward_recur(m_abs, n.wrapping_add(1), recurrence, &mut p, |j, p| f(j, p[1]));
+        let lead = forward_recur(m_abs, n.wrapping_add(1), recurrence, &mut p, |j, p| f(j, p[1]));
+        // Unlike in xsf, replay a cancelled last degree step for real arguments.
+        if ALL {
+            p[1]
+        } else {
+            replay_cancelled_degree_step(n, m, z, p[1], lead)
+        }
     } else {
         // Unlike in xsf, retain the scale as the degree recurrence grows (DLMF 14.10.3).
-        legendre_recur_pair(m_abs, n, p, recurrence, |j, pair| {
+        let (p, coefficient) = legendre_recur_pair(m_abs, n, p, recurrence, |j, pair| {
             if (!NORM || exponent < 0) && pair[0].abs().max(pair[1].abs()) > SPECFUN_BIG {
                 *pair = pair.map(|v| v / SPECFUN_BIG);
                 exponent += i64::from(SPECFUN_BIG_LOG2);
             }
-            f(j, pair[1].ldexp(exponent.clamp(-MAX_SCALE, MAX_SCALE) as i32));
+            if ALL {
+                f(j, pair[1].ldexp(exponent.clamp(-MAX_SCALE, MAX_SCALE) as i32));
+            }
         });
+        // Check and replay in the common scale before rounding the final value.
+        let value = if ALL {
+            p[1]
+        } else {
+            replay_cancelled_degree_step(n, m, z, p[1], coefficient * p[0])
+        };
+        value.ldexp(exponent.clamp(-MAX_SCALE, MAX_SCALE) as i32)
     }
 }
 
@@ -589,18 +615,24 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
 
 /// Compute the associated Legendre polynomial of degree n and order m.
 fn assoc_legendre_p_t<const NORM: bool, T: Num>(n: i32, m: i32, z: T, branch_cut: i32) -> T {
-    let mut diagonal = (T::from(0.0), 0);
     let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, m, z, branch_cut, m >= 0);
-    assoc_legendre_p_for_each_m_abs_m::<NORM, T>(m, z, branch_cut, scale, |_, v, e| {
-        diagonal = (v, e);
-    });
-    let mut last = [T::from(0.0); 2];
-    assoc_legendre_p_for_each_n_from::<NORM, T>(n, m, z, diagonal, scale, |_, v| {
-        last = [last[1], v];
-    });
-    let recurrence = |j, c: &mut _| assoc_legendre_p_recurrence_n::<NORM, T>(m, z, j, c);
-    // Unlike in xsf, replay a cancelled last degree step for real arguments.
-    replay_cancelled_degree_step(n, m, z, last, recurrence)
+    let mut diagonal = (T::from(0.0), 0);
+    if !T::COMPLEX && m == 0 {
+        diagonal.0 = assoc_legendre_p_seed_00::<NORM, T>();
+    } else {
+        assoc_legendre_p_for_each_m_abs_m::<NORM, T>(m, z, branch_cut, scale, |_, v, e| {
+            diagonal = (v, e);
+        });
+    }
+    if T::COMPLEX {
+        let mut value = T::from(0.0);
+        assoc_legendre_p_for_each_n_from::<NORM, T, true>(n, m, z, diagonal, scale, |_, v| {
+            value = v;
+        });
+        value
+    } else {
+        assoc_legendre_p_for_each_n_from::<NORM, T, false>(n, m, z, diagonal, scale, |_, _| {})
+    }
 }
 
 /// Compute all associated Legendre polynomials of degree j and order i, where 0 <= j <= n and
@@ -620,7 +652,7 @@ fn assoc_legendre_p_all_t<const NORM: bool, T: Num>(
     for order in [m, m.wrapping_neg()] {
         assoc_legendre_p_for_each_m_abs_m::<NORM, T>(order, z, branch_cut, scale, |m, v, e| {
             let column = if m >= 0 { m } else { m + extent1 };
-            assoc_legendre_p_for_each_n_from::<NORM, T>(n, m, z, (v, e), scale, |n, v| {
+            assoc_legendre_p_for_each_n_from::<NORM, T, true>(n, m, z, (v, e), scale, |n, v| {
                 res[(n, column)] = v;
             });
         });
@@ -699,13 +731,15 @@ fn sph_legendre_p_for_each_m_abs_m<T: Num>(m: i32, theta: T, mut f: impl FnMut(i
 }
 
 // Unlike in xsf, let a Legendre recurrence carry its scale between steps.
+// Return the final pair and its leading coefficient, or zero for a seed.
 fn legendre_recur_pair<T: Num>(
     first: i32,
     last: i32,
     mut p: [T; 2],
     coefficients: impl Fn(i32, &mut [T; 2]),
     mut emit: impl FnMut(i32, &mut [T; 2]),
-) {
+) -> ([T; 2], T) {
+    let mut c = [T::from(0.0); 2];
     p.swap(0, 1);
     emit(first, &mut p);
     if first != last {
@@ -715,12 +749,13 @@ fn legendre_recur_pair<T: Num>(
         emit(j, &mut p);
         while j != last {
             j += step;
-            let mut c = [T::from(0.0); 2];
+            c = [T::from(0.0); 2];
             coefficients(j, &mut c);
             p = [p[1], dot(&c, &p)];
             emit(j, &mut p);
         }
     }
+    (p, c[1])
 }
 
 fn sph_legendre_p_initializer_n<T: Num>(m: i32, theta_cos: T, res_m_abs_m: T, res: &mut [T; 2]) {
@@ -1666,22 +1701,30 @@ fn lqmn_interior(
     lqmn_large(z, exterior_root, cq0 - c64(0.0, jump), Mdspan::new(work.data, extents), km);
     assoc_legendre_p_for_each_m_abs_m::<false, _>(m, z, 2, false, |i, v, e| {
         if let Some(last) = first.iter().rposition(|&start| i >= start - 1) {
-            assoc_legendre_p_for_each_n_from::<false, _>(int(last), i, z, (v, e), false, |j, p| {
-                let start = first[j as usize];
-                if i >= start - 1 {
-                    let q = work[(i, j)];
-                    // The odd-order swap and neg_if_odd(i / 2, ...) multiply q by i^m.
-                    let q = if i % 2 == 0 { q } else { c64(-q.im, q.re) };
-                    let q = utils::neg_if_odd(i / 2, q) + c64(-p.im, p.re) * jump;
-                    work[(i, j)] = if i == start - 1 {
-                        // Only the first repaired derivative uses this predecessor.
-                        q
-                    } else {
-                        // Keep the forward sign of each component that remains zero.
-                        lq_keep_zero(q, qm[(i, j)])
-                    };
-                }
-            });
+            let last = int(last);
+            assoc_legendre_p_for_each_n_from::<false, _, true>(
+                last,
+                i,
+                z,
+                (v, e),
+                false,
+                |j, p| {
+                    let start = first[j as usize];
+                    if i >= start - 1 {
+                        let q = work[(i, j)];
+                        // The odd-order swap and neg_if_odd(i / 2, ...) multiply q by i^m.
+                        let q = if i % 2 == 0 { q } else { c64(-q.im, q.re) };
+                        let q = utils::neg_if_odd(i / 2, q) + c64(-p.im, p.re) * jump;
+                        work[(i, j)] = if i == start - 1 {
+                            // Only the first repaired derivative uses this predecessor.
+                            q
+                        } else {
+                            // Keep the forward sign of each component that remains zero.
+                            lq_keep_zero(q, qm[(i, j)])
+                        };
+                    }
+                },
+            );
         }
     });
 }
