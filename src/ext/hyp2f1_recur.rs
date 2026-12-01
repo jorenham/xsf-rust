@@ -130,10 +130,10 @@ use core::cmp::Ordering;
 use core::f64::consts::{LN_2, LOG2_E, PI};
 
 use crate::numpy::sinc;
-use crate::utils::{DENORM_MIN, MIN_SUBNORMAL_EXP, neg_one_pow, pow2};
+use crate::utils::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64,
+    DoubleDouble as Dd, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
 };
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, HYP2F1_RECUR_NEAR1};
 use crate::xsf::cephes::{lgam_sgn, lgam_stirling_corr, psi};
@@ -408,6 +408,104 @@ fn series_weighted(
 /// `series_weighted` without weights
 fn series_w(p: Dd, r: Dd, c: Dd, w: Dd, budget: &mut f64) -> Option<Scaled> {
     series_weighted(p, r, c, w, budget, None, f64::INFINITY)
+}
+
+/// `2F1(-n, n + 1; 1; w)` with `t = 1 - w`, and its relative error bound.
+pub(crate) fn legendre_series(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
+    let b = Dd::new(n) + 1.0;
+    // For n < 2 the ratios after k = 2 are at most w, so w^2 <= 1/2 halves the tail every two
+    // terms: two terms per bit, plus the first two.
+    if w.hi * w.hi <= 0.5 {
+        let mut budget = 2.0 * f64::from(f64::MANTISSA_DIGITS + 1);
+        let y = series_w(Dd::new(-n), b, Dd::ONE, w, &mut budget)?;
+        return (y.err <= HYP2F1_RECUR_TOL).then(|| (ldexp_f64(y.m, y.e), y.err));
+    }
+    // Pfaff's transformation, with equal upper parameters.
+    let lnt = ln_dd(t);
+    // Clamp tiny t against underflow, but keep its true log. The first ratio changes by ~eps^2.
+    let min_t = MACHEP * MACHEP / (b.hi * b.hi).max(1.0);
+    let t = if t.hi < min_t { Dd::new(min_t) } else { t };
+    let y = recip_log(b, b, Dd::ONE, t, -lnt)?.mul_exp(-b * lnt);
+    (y.err <= HYP2F1_RECUR_TOL).then(|| y.to_f64())
+}
+
+/// Legendre recurrence seed for `0 < n < 2`, and its absolute error bound.
+pub(crate) fn legendre_seed(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
+    let z = w.hi;
+    if z * z > 0.5 {
+        return legendre_series(n, w, t).map(|(p, err)| (p, err * p.abs()));
+    }
+    // Compensated, so the bound does not charge a rounding of the sum per term.
+    let tail_factor = z / (1.0 - z);
+    let tol = (MACHEP / 2.0) / tail_factor;
+    let (mut sum, mut lo, mut moment, mut mass) = (1.0, 0.0, 0.0, 0.0);
+    let mut term = 1.0_f64;
+    for k in (1_u32..).map(f64::from) {
+        term *= (k - 1.0 - n) * (k + n) / (k * k) * z;
+        let (hi, error) = two_sum(sum, term);
+        (sum, lo) = (hi, lo + error);
+        let weighted = k * term;
+        moment += weighted;
+        mass += weighted.abs();
+        if k >= 2.0 && term.abs() <= tol {
+            break;
+        }
+    }
+    // Six roundings per term, plus one for higher orders. w.lo corrects the argument to first
+    // order.
+    let p = sum + (lo + moment * (w.lo / z));
+    Some((p, MACHEP * (7.0 * mass + p.abs()) + term.abs() * tail_factor))
+}
+
+/// Double-double seeds for `0 < n < 1`: the series in w, or near the left endpoint its
+/// logarithmic continuation matched at `t = 1/2`.
+#[cold]
+#[inline(never)]
+pub(crate) fn legendre_seeds_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
+    let nn = Dd::new(n) * (Dd::new(n) + 1.0);
+    // The denominators are exact doubles, so one residual correction gives the low word.
+    let div = |v: Dd, d: f64| {
+        let q = v.hi / d;
+        Dd::new(q) + ((-q).mul_add(d, v.hi) + v.lo) / d
+    };
+    // F(z) and Q(z) = F(z) ln(z) + S(z). The terms of S follow from the e-derivative of the
+    // Frobenius ratio z ((k - 1 + e)(k + e) - n(n + 1)) / (k + e)^2 at e = 0, which avoids
+    // dividing by k - 1 - n.
+    let series = |z: Dd, log: bool| {
+        let (mut f, mut df, mut s, mut ds) = (Dd::ONE, Dd::ZERO, Dd::ZERO, Dd::ZERO);
+        let (mut term, mut weight, mut k) = (Dd::ONE, Dd::ZERO, 1.0);
+        loop {
+            let ratio = div(z * (Dd::new((k - 1.0) * k) - nn), k * k);
+            if log {
+                weight = weight * ratio + div(term * z * (nn.mul_pwr2(2.0) + k), k * k * k);
+                s = s + weight;
+                ds = ds + weight * Dd::new(k);
+            }
+            term = term * ratio;
+            f = f + term;
+            df = df + term * Dd::new(k);
+            // From k >= 3 the ratio is at most z and decreasing; the factor k covers z F'(z).
+            if k >= 3.0 && k * term.hi.abs().max(weight.hi.abs()) <= EPSILON_SQ {
+                return (f, df, s, ds);
+            }
+            k += 1.0;
+        }
+    };
+    let (p, slope) = if w.hi * w.hi <= 0.5 {
+        let (f, df, _, _) = series(w, false);
+        (f, t * df)
+    } else {
+        let (f0, df0, s0, _) = series(Dd::new(0.5), true);
+        let (f, df, s, ds) = series(t, true);
+        // From W(F, Q) = 1/(t(1-t)) and the symmetry about t = 1/2:
+        // F(1-t) = F(t) + F'(1/2) (Q(1/2) F(t) - F(1/2) Q(t)) / 2.
+        let c = s0 + f0 * (-LOG2 - ln_dd(t));
+        let p = f + df0 * (c * f - f0 * s);
+        let derivative = df + df0 * (c * df - f0 * (f + ds));
+        (p, -w * derivative)
+    };
+    // DLMF 14.10.4 gives P_(n+1) = x P_n - (1 - x^2) P_n' / (n + 1).
+    (p, x * p + slope.mul_pwr2(2.0) / (Dd::new(n) + 1.0))
 }
 
 /// `y_0` from `y_n` and `y_(n+1)` by the recurrence `A_k y_(k-1) + B_k y_k + C_k y_(k+1) = 0`,
