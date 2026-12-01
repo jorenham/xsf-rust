@@ -344,8 +344,7 @@ fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
                 *pair = pair.map(|v| v * SPECFUN_BIG);
                 exponent -= i64::from(SPECFUN_BIG_LOG2);
             } else if !NORM && size > SPECFUN_BIG {
-                // Unlike in xsf, reduce the scale when the unnormalized diagonal grows,
-                // even at nonnegative scale exponents.
+                // Unlike in xsf, downscale growing unnormalized diagonal pairs.
                 *pair = pair.map(|v| v / SPECFUN_BIG);
                 exponent += i64::from(SPECFUN_BIG_LOG2);
             }
@@ -460,11 +459,14 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num>(
     }
 }
 
-/// Bound |P_n^m| by (n + |m|)^|m|, with two powers for recurrence intermediates.
+const RECURRENCE_OVERFLOW_MARGIN: i32 = 2;
+
+/// Bound |P_n^m| by (n + 1)^|m|, with two powers for recurrence intermediates.
 #[cold]
 fn assoc_legendre_may_overflow(n: i32, order: i32) -> bool {
-    let bits = (n.unsigned_abs() + order.unsigned_abs()).ilog2() + 1;
-    (i64::from(order) + 2) * i64::from(bits) >= i64::from(f64::MAX_EXP - 1)
+    let bits = (n.unsigned_abs() + 1).ilog2() + 1;
+    (i64::from(order) + i64::from(RECURRENCE_OVERFLOW_MARGIN)) * i64::from(bits)
+        >= i64::from(f64::MAX_EXP - 1)
 }
 
 /// Test the scaling bounds for one order or for both signs.
@@ -474,7 +476,7 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
     m: i32,
     z: T,
     branch_cut: i32,
-    all: bool,
+    check_overflow: bool,
 ) -> bool {
     #[expect(clippy::cast_possible_wrap, reason = "binary64 precision fits i32")]
     const SMALL_ORDER: i32 = f64::MANTISSA_DIGITS.next_power_of_two() as i32;
@@ -490,7 +492,8 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
         const FAR_DISTANCE: f64 =
             utils::pow2(2 * (MIN_NORMAL_EXP / SMALL_ORDER + 1 + SMALL_ORDER.ilog2() as i32));
         // Below this degree, the overflow bound is safe for orders up to SMALL_ORDER.
-        const SMALL_DEGREE: i32 = (1 << ((f64::MAX_EXP - 1) / (SMALL_ORDER + 2))) - SMALL_ORDER;
+        const SMALL_DEGREE: i32 =
+            (1 << ((f64::MAX_EXP - 1) / (SMALL_ORDER + RECURRENCE_OVERFLOW_MARGIN))) - 1;
         if order <= SMALL_ORDER && n < SMALL_DEGREE && z.real().abs() <= 1.0 - FAR_DISTANCE {
             return false;
         }
@@ -498,7 +501,7 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
         if order > n {
             return false;
         }
-        if (m >= 0 || all) && z.real().abs() < 1.0 && assoc_legendre_may_overflow(n, order) {
+        if check_overflow && z.real().abs() < 1.0 && assoc_legendre_may_overflow(n, order) {
             return true;
         }
         // Lower bounds use the nearer endpoint and the largest negative-order divisor.
@@ -520,7 +523,7 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
 /// Compute the associated Legendre polynomial of degree n and order m.
 fn assoc_legendre_p_t<const NORM: bool, T: Num>(n: i32, m: i32, z: T, branch_cut: i32) -> T {
     let mut diagonal = (T::from(0.0), 0);
-    let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, m, z, branch_cut, false);
+    let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, m, z, branch_cut, m >= 0);
     assoc_legendre_p_for_each_m_abs_m::<NORM, T>(m, z, branch_cut, scale, |_, v, e| {
         diagonal = (v, e);
     });
@@ -540,8 +543,7 @@ fn assoc_legendre_p_all_t<const NORM: bool, T: Num>(
     let extent1 = int(res.extent(1));
     let m = (extent1 - 1) / 2;
     let limit = m.min(n);
-    // Unlike in xsf, gate scaling on the negative-order diagonal, which has smaller factors,
-    // and on the positive orders for overflow.
+    // Unlike in xsf, check negative-order underflow and positive-order overflow.
     let limit = if NORM { limit } else { limit.wrapping_neg() };
     let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, limit, z, branch_cut, true);
     for order in [m, m.wrapping_neg()] {
