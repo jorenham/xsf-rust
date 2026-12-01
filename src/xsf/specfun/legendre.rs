@@ -175,7 +175,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         return lpmv_scaled_integer(x, m, nv - m);
     }
     if (nv > 2) && (nv > mx) {
-        // Near -1, where the relative rounding EPSILON / (1 + x) of 1 - x*x exceeds LPMV0_EPS
+        // Near -1, where the relative roundoff bound EPSILON / (1 + x) of 1 - x*x exceeds LPMV0_EPS
         if x < -1.0 + f64::EPSILON / LPMV0_EPS && v0 != 0.0 && excess >= 2.0 && x > -1.0 {
             let distance = 1.0 + x;
             let step = order + 1.0;
