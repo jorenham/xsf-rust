@@ -1,11 +1,11 @@
 //! Rust-only analytic continuation of the Gauss hypergeometric function by Taylor series.
 
-use core::ops::{AddAssign, Sub};
+use core::ops::AddAssign;
 use num_complex::Complex64;
 
 use super::{Estimate, HYP2F1_MAXITER, hypergeometric_series_generator, pfaff_power};
 use crate::ext::{Scaled, ln_dd, mul_gamma_ratio};
-use crate::xsf::c64::{C64, c64};
+use crate::xsf::c64::{C64, DIV_SCALE_BELOW, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::hyp2f1::max_term_index;
 use crate::xsf::complex::Num;
@@ -36,22 +36,20 @@ fn hyp2f1_taylor_step<T: Num + AddAssign, const N: usize>(
     p: T,
     h: T,
     x: [[T; 2]; N],
-    terms: &mut u64,
-) -> Option<([[T; 2]; N], [f64; 2])>
-where
-    f64: Sub<T, Output = T>,
-{
+    mut terms: u64,
+) -> Option<([[T; 2]; N], [f64; 2], u64)> {
     let l1 = |z: T| z.real().abs() + z.imag().abs();
-    let g = h / (p * (1.0 - p));
+    let one_minus_p = -p + 1.0;
+    let g = h / (p * one_minus_p);
+    let upper_sum = a + b + 1.0;
     // c - (a + b + 1) p, without rounding a + b near p = 1 or cancelling near p = 0
-    let t = if p.abs() < (1.0 - p).abs() {
-        c - p * (a + b + 1.0)
+    let t = if p.abs() < one_minus_p.abs() {
+        -(p * upper_sum) + c
     } else {
         let (a_plus_b, low) = two_sum(a, b);
-        let balance = [a_plus_b, low, 1.0].into_iter().fold(c, Sub::<f64>::sub);
-        (1.0 - p) * (a + b + 1.0) + balance
+        one_minus_p * upper_sum + (c - a_plus_b - low - 1.0)
     };
-    let (u, v, s) = (g * h, g * (1.0 - p * 2.0), g * t);
+    let (u, v, s) = (g * h, g * (-(p * 2.0) + 1.0), g * t);
     // For each solution, [e_k, e_(k+1)], the sums of the terms of F and h F', their absolute
     // values, and whether they have yet to converge
     let mut solutions = x.map(|[f, fp]| {
@@ -64,7 +62,7 @@ where
         for ([e0, e1], [sum, derivative], [abs_sum, abs_derivative], pending) in
             solutions.iter_mut().filter(|solution| solution.3)
         {
-            *terms = terms.checked_sub(1)?;
+            terms = terms.checked_sub(1)?;
             let e2 = (u * *e0 * ab - vs * *e1 * (k + 1.0)) / w;
             *sum += e2;
             *derivative += e2 * (k + 2.0);
@@ -83,7 +81,7 @@ where
     }
     let [abs_sum, abs_derivative] = solutions[0].2;
     let next = solutions.map(|(_, [sum, derivative], _, _)| [sum, derivative / h]);
-    Some((next, [abs_sum, abs_derivative / h.abs()]))
+    Some((next, [abs_sum, abs_derivative / h.abs()], terms))
 }
 
 /// F(a, b; c; z) for c > 0, a or b > 0 and |1 - z| < 1 by analytic continuation of the Maclaurin
@@ -200,31 +198,26 @@ fn hyp2f1_continued(a: f64, b: f64, c: f64, z: C64) -> Option<(Estimate, bool)> 
         }
         let h = q - p;
         let initial = [x, columns[0], columns[1]];
-        // Keep the complex arc and signed zeros at a real target.
         let real_step = if radial
+            // Preserve signed zeros at real targets.
             && !z.is_real()
-            // Both divisors exceed the range of scaled complex division.
-            && h.re >= f64::MIN_POSITIVE.sqrt().sqrt()
-            // Replay if the current solution is off the real axis or out of range.
+            // Avoid scaled division since p * (1 - p) >= h / 2 on radial steps.
+            && h.re >= 2.0 * DIV_SCALE_BELOW
             && x.iter().all(|v| v.is_real() && v.re.is_normal())
         {
-            let mut remaining = terms;
             let real = initial.map(|v| v.map(|v| v.re));
-            hyp2f1_taylor_step(a, b, c, p.re, h.re, real, &mut remaining)
-                .filter(|(next, abs)| {
-                    // Replay zeros and exceptional results with complex arithmetic.
+            hyp2f1_taylor_step(a, b, c, p.re, h.re, real, terms)
+                .filter(|(next, abs, _)| {
                     next.iter().flatten().all(|v| v.is_normal())
                         && abs.iter().all(|v| v.is_finite())
                 })
-                .map(|(next, abs)| {
-                    terms = remaining;
-                    (next.map(|v| v.map(C64::from)), abs)
-                })
+                .map(|(next, abs, remaining)| (next.map(|v| v.map(C64::from)), abs, remaining))
         } else {
             None
         };
-        let ([next, t0, t1], abs) =
-            real_step.or_else(|| hyp2f1_taylor_step(a, b, c, p, h, initial, &mut terms))?;
+        let ([next, t0, t1], abs, remaining) =
+            real_step.or_else(|| hyp2f1_taylor_step(a, b, c, p, h, initial, terms))?;
+        terms = remaining;
         steps.push(([t0, t1], abs, scale));
         // (rescaled, as the equation is linear, exactly while the scaled values stay normal)
         let (next, shift) = normalized(next);

@@ -324,6 +324,8 @@ impl_op!(
     div(c64(x, 0.0), w)
 );
 
+pub(super) const DIV_SCALE_BELOW: f64 = pow2(-400);
+
 /// Complex division `a / b` using Smith's algorithm, which avoids the overflow and underflow of
 /// `|b|^2` in the naive formula. For a tiny `b`, the operands are first scaled by the same power
 /// of 2, so that the intermediate results don't lose precision by becoming subnormal, and finite
@@ -334,13 +336,12 @@ impl_op!(
 ///
 /// R. L. Smith, "Algorithm 116: Complex division", Communications of the ACM 5(8), 1962.
 fn div(mut a: C64, mut b: C64) -> C64 {
-    const TWO_M400: f64 = pow2(-400);
     const TWO_424: f64 = pow2(424);
     const TWO_600: f64 = pow2(600);
 
     // Not for an `a` of 2^424 or more, which the scaling would overflow: its quotient is only
     // finite for a `b` of about 2^-600 or more, where nothing significant is subnormal.
-    if b.linf_norm() < TWO_M400 && a.linf_norm() < TWO_424 {
+    if b.linf_norm() < DIV_SCALE_BELOW && a.linf_norm() < TWO_424 {
         a *= TWO_600;
         b *= TWO_600;
     }
