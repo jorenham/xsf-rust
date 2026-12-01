@@ -44,6 +44,18 @@ fn test_eval_legendre_fractional_real_endpoints() {
 }
 
 #[test]
+fn test_eval_sh_legendre_fractional_real() {
+    // Arb with the exact shifted arguments.
+    let actual = [
+        xsf::eval_sh_legendre(100.5, 1e-20),
+        xsf::eval_sh_legendre(100.5, DENORM_MIN),
+        xsf::eval_sh_legendre(8.118, 0.1116),
+    ];
+    let expected = [-11.353_165_499_240_074, -233.657_088_085_599_33, -0.005_216_649_363_259_922];
+    np_assert_allclose!(actual, expected, rtol = 1e-13);
+}
+
+#[test]
 fn test_hyp2f1_inverse_near_integer_difference() {
     // Arb. The 2F1 have b - a within 2^-42 of an integer, and |z| = 2 and |3 + 1.5i|.
     let actual = eval_jacobi(-50.25, 129.625, -15.124_999_999_999_773, c64(5.0, 0.0));

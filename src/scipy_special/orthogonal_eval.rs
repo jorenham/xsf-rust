@@ -432,6 +432,12 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
 pub trait JacobiArg<N>: sealed::OrthoPolyArg {
     fn eval_jacobi(self, n: N, alpha: f64, beta: f64) -> Self;
     fn eval_legendre(self, n: N) -> Self;
+
+    #[doc(hidden)]
+    #[inline]
+    fn eval_sh_legendre(self, n: N) -> Self {
+        (self * 2.0 - 1.0).eval_legendre(n)
+    }
 }
 
 impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
@@ -554,6 +560,20 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
         p.filter(sealed::OrthoPolyArg::is_finite)
             .or_else(|| legendre_fractional(n, Dd::new(self.as_f64()?)).map(Self::from))
             .unwrap_or_else(|| self.hyp2f1_sh(n, n + 1.0, 1.0, 1.0, true))
+    }
+
+    #[inline]
+    fn eval_sh_legendre(self, n: f64) -> Self {
+        // Unlike in xsf, keep the complementary argument when the shift rounds near -1.
+        // For 1/4 <= t <= 1, Sterbenz's lemma makes 2*t - 1 exact.
+        if let Some(p) = self
+            .as_f64()
+            .filter(|&t| 0.0 < t && t < 0.25)
+            .and_then(|t| legendre_fractional(n, Dd::new(2.0 * t) - 1.0))
+        {
+            return Self::from(p);
+        }
+        (self * 2.0 - 1.0).eval_legendre(n)
     }
 }
 
@@ -1102,7 +1122,7 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: JacobiArg<N>>(n: N, p: f64, q:
 /// - [`eval_legendre`]: Evaluate Legendre polynomials, $P_n$
 #[inline]
 pub fn eval_sh_legendre<N, Z: JacobiArg<N>>(n: N, z: Z) -> Z {
-    (z * 2.0 - 1.0).eval_legendre(n)
+    z.eval_sh_legendre(n)
 }
 
 ///////////////////////////////
