@@ -234,9 +234,9 @@ fn hahn_q_scaled_seed(n: u32, a1: Dd, b1: Dd) -> (Dd, i64) {
     (q, exp)
 }
 
-/// Rounding factors in the scaled `A_k + C_k`: at most 8 and 7 in [`hahn_a_c`], plus two products
-/// and the sum.
-const CENTER_ROUNDINGS: f64 = 8.0 + 7.0 + 2.0 + 1.0;
+/// Relative error bound of the scaled `A_k + C_k`: 18 roundings (at most 8 and 7 in [`hahn_a_c`],
+/// plus two products and the sum) of at most `eps / 2`.
+const CENTER_ERROR: f64 = 9.0 * f64::EPSILON;
 
 /// Evaluate an interior lattice point with scaled coefficients when `A + C` is nonfinite.
 #[cold]
@@ -252,8 +252,7 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
     let (a_k, c_k) = hahn_a_c::<true>(f64::from(n - 1), a, b, big_n);
     let center = a_k + c_k;
     // If the center is within its rounding error of x, start at the nearer endpoint.
-    let error = CENTER_ROUNDINGS * (f64::EPSILON / 2.0);
-    let reflect = if (x - center).abs() <= center * (error / (1.0 - error)) {
+    let reflect = if (x - center).abs() <= center * (CENTER_ERROR / (1.0 - CENTER_ERROR)) {
         x > big_n - x
     } else {
         x > center
@@ -270,14 +269,13 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
         // A normalized seed keeps the lattice products away from underflow and overflow.
         let (q, scale, _) =
             hahn_q_x::<_, true>(n, Dd::new(a), Dd::new(b), big_n, steps as u32, q0, 0.0);
+        // Saturate, as `as i32` would wrap.
+        let ldexp = |q: Dd, exp: i64| q.ldexp(exp.clamp(i32::MIN.into(), i32::MAX.into()) as i32);
         // A nonfinite recurrence from a tiny seed: keep the seed.
         if exp < 0 && !q.is_finite() {
-            return q0.ldexp(exp.max(i64::from(i32::MIN)) as i32).hi;
+            return ldexp(q0, exp).hi;
         }
-        let exp = exp + scale * i64::from(BIG_EXP);
-        return q
-            .ldexp(exp.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
-            .hi;
+        return ldexp(q, exp + scale * i64::from(BIG_EXP)).hi;
     }
     hahn_q_n::<true>(n, a, b, big_n, x)
 }
