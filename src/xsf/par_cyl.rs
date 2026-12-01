@@ -21,7 +21,7 @@ use crate::utils::{
     pow2,
 };
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{lgam, lgam_stirling_corr, mul_exp_sq, zeta_dd};
 use crate::xsf::phase;
@@ -58,14 +58,13 @@ fn dvsa(x: f64, va: f64) -> f64 {
         let g1 = gamma2(-va);
         let a0 = (-0.5 * va - 1.0).exp2() * ep / g1;
         let vt = -0.5 * va;
-        let g0 = gamma2(vt);
+        let mut gamma = series_gamma(va);
+        let g0 = gamma(0, vt);
         pd = g0;
         let mut r = 1.0;
-        // Unlike in xsf, reuse the gamma2 series for each parity of m.
-        let mut memo = [(f64::NAN, 0.0); 2];
         for m in 1..=250 {
             let vm = 0.5 * (f64::from(m) - va);
-            let gm = gamma2_memo(vm, &mut memo[m as usize % 2]);
+            let gm = gamma(m as usize, vm);
             r = -r * sq2 * x / f64::from(m);
             let r1 = gm * r;
             pd += r1;
@@ -173,11 +172,38 @@ const D_X_MAX: f64 = 60.0;
 // One quarter of the Gaussian exponent coefficient in exp(-x^2 / 4).
 const PB_GAUSSIAN_SCALE: f64 = 1.0 / 16.0;
 
-/// The small-argument series for V.
-fn vvsa(x: f64, va: f64) -> f64 {
+/// `Gamma(z)` for term `m` of the small-argument series of order `va`, with `z = (m - va) / 2`
+fn series_gamma(va: f64) -> impl FnMut(usize, f64) -> f64 {
     // Unlike in xsf, reuse the gamma2 series for each parity of m.
     let mut memo = [(f64::NAN, 0.0); 2];
-    vvsa_with_gamma(x, va, |m, z| gamma2_memo(z, &mut memo[m % 2]))
+    // Unlike in xsf, Gamma(z) = (z - 1) Gamma(z - 1) in double-double for z > 1, starting from
+    // the (possibly virtual) term with z in (0, 1], away from the poles.
+    let mut prev = [(f64::NAN, Dd::ZERO); 2];
+    move |m, z| {
+        let (i, m) = (m % 2, m as f64);
+        let g = if z > 1.0 {
+            let (mut k, mut g) = prev[i];
+            if k.is_nan() {
+                k = m - 2.0 * (z - 1.0).ceil();
+                g = Dd::new(gamma2_memo(0.5 * (k - va), &mut memo[i]));
+            }
+            while k < m {
+                let (hi, lo) = two_sum(k, -va);
+                g = g * Dd { hi, lo }.mul_pwr2(0.5);
+                k += 2.0;
+            }
+            g
+        } else {
+            Dd::new(gamma2_memo(z, &mut memo[i]))
+        };
+        prev[i] = (m, g);
+        g.hi
+    }
+}
+
+/// The small-argument series for V.
+fn vvsa(x: f64, va: f64) -> f64 {
+    vvsa_with_gamma(x, va, series_gamma(va))
 }
 
 /// `vvsa` with `gamma(m, z)` for `gamma2(z)` in term `m` of the series for nonzero `x`, where
@@ -968,10 +994,10 @@ fn pbvv_seeds(w: f64, next: f64, x: f64) -> (f64, f64) {
         // An exact gap of 1 shifts the gamma factor by one term.
         let mut gs = [0.0; VVSA_TERMS + 1];
         let mut last_term = 0;
-        let mut memo = [(f64::NAN, 0.0); 2];
+        let mut gamma = series_gamma(hi);
         let high = vvsa_with_gamma(x, hi, |m, z| {
             last_term = m;
-            gs[m] = gamma2_memo(z, &mut memo[m % 2]);
+            gs[m] = gamma(m, z);
             gs[m]
         });
         let low = vvsa_with_gamma(x, lo, |m, z| if m < last_term { gs[m + 1] } else { gamma2(z) });
