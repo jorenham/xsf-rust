@@ -234,9 +234,12 @@ fn hahn_q_scaled_seed(n: u32, a1: Dd, b1: Dd) -> (Dd, i64) {
     (q, exp)
 }
 
-/// Relative error bound of the scaled `A_k + C_k`: 18 roundings (at most 8 and 7 in [`hahn_a_c`],
-/// plus two products and the sum) of at most `eps / 2`.
-const CENTER_ERROR: f64 = 9.0 * f64::EPSILON;
+/// Error bound of the scaled `A_k + C_k`, relative to the computed value: 18 roundings (at most 8
+/// and 7 in [`hahn_a_c`], plus two products and the sum) of at most `eps / 2` give `u / (1 - u)`.
+const CENTER_ERROR: f64 = {
+    let u = 9.0 * f64::EPSILON;
+    u / (1.0 - u)
+};
 
 /// Evaluate an interior lattice point with scaled coefficients when `A + C` is nonfinite.
 #[cold]
@@ -252,7 +255,7 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
     let (a_k, c_k) = hahn_a_c::<true>(f64::from(n - 1), a, b, big_n);
     let center = a_k + c_k;
     // If the center is within its rounding error of x, start at the nearer endpoint.
-    let reflect = if (x - center).abs() <= center * (CENTER_ERROR / (1.0 - CENTER_ERROR)) {
+    let reflect = if (x - center).abs() <= center * CENTER_ERROR {
         x > big_n - x
     } else {
         x > center
