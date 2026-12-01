@@ -410,35 +410,32 @@ fn series_w(p: Dd, r: Dd, c: Dd, w: Dd, budget: &mut f64) -> Option<Scaled> {
     series_weighted(p, r, c, w, budget, None, f64::INFINITY)
 }
 
-/// The local series of `2F1(-n, n + 1; 1; w)`, given the complementary argument `t = 1 - w`.
-/// Returns the value and its relative error bound.
+/// `2F1(-n, n + 1; 1; w)` with `t = 1 - w`, and its relative error bound.
 pub(crate) fn legendre_series(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
     let b = Dd::new(n) + 1.0;
-    // At n < 2 the ratios after k = 2 are bounded by w. Require w^2 <= 1/2 to halve the
-    // tail every two terms and budget two terms per mantissa bit plus the first two terms.
+    // For n < 2 the ratios after k = 2 are at most w, so w^2 <= 1/2 halves the tail every two
+    // terms: two terms per bit, plus the first two.
     if w.hi * w.hi <= 0.5 {
         let mut budget = 2.0 * f64::from(f64::MANTISSA_DIGITS + 1);
         let y = series_w(Dd::new(-n), b, Dd::ONE, w, &mut budget)?;
         return (y.err <= HYP2F1_RECUR_TOL).then(|| (ldexp_f64(y.m, y.e), y.err));
     }
-    // Pfaff's transformation makes the two upper parameters equal in recip_log.
+    // Pfaff's transformation, with equal upper parameters.
     let lnt = ln_dd(t);
-    // Keep the true log for tiny t. Round up the series argument to reduce underflow risk.
-    // The change is about one squared unit roundoff in the first unweighted term ratio.
+    // Clamp tiny t against underflow, but keep its true log. The first ratio changes by ~eps^2.
     let min_t = MACHEP * MACHEP / (b.hi * b.hi).max(1.0);
     let t = if t.hi < min_t { Dd::new(min_t) } else { t };
     let y = recip_log(b, b, Dd::ONE, t, -lnt)?.mul_exp(-b * lnt);
     (y.err <= HYP2F1_RECUR_TOL).then(|| y.to_f64())
 }
 
-/// Value and absolute error bound of a Legendre recurrence seed with `0 < n < 2`.
+/// Legendre recurrence seed for `0 < n < 2`, and its absolute error bound.
 pub(crate) fn legendre_seed(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
     let z = w.hi;
     if z * z > 0.5 {
         return legendre_series(n, w, t).map(|(p, err)| (p, err * p.abs()));
     }
-    // The small degree and geometric tail keep the terms in range up to the tolerance.
-    // Compensate the sum so its bound does not charge a unit roundoff of it per term.
+    // Compensated, so the bound does not charge a rounding of the sum per term.
     let tail_factor = z / (1.0 - z);
     let tol = (MACHEP / 2.0) / tail_factor;
     let (mut sum, mut lo, mut moment, mut mass) = (1.0, 0.0, 0.0, 0.0);
@@ -454,27 +451,26 @@ pub(crate) fn legendre_seed(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
             break;
         }
     }
-    // Six roundings per term ratio and update, plus one unit for higher orders. The low
-    // word of w corrects the argument to first order, with the compensated sum rounded once.
+    // Six roundings per term, plus one for higher orders. w.lo corrects the argument to first
+    // order.
     let p = sum + (lo + moment * (w.lo / z));
     Some((p, MACHEP * (7.0 * mass + p.abs()) + term.abs() * tail_factor))
 }
 
-/// Double-double seeds for `0 < n < 1`. Sum the ordinary series or match its logarithmic
-/// continuation at `t = 1/2` to avoid slowly converging series near the left endpoint.
+/// Double-double seeds for `0 < n < 1`: the series in w, or near the left endpoint its
+/// logarithmic continuation matched at `t = 1/2`.
 #[cold]
 #[inline(never)]
 pub(crate) fn legendre_seeds_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
     let nn = Dd::new(n) * (Dd::new(n) + 1.0);
-    // The series denominators are exact doubles. One residual correction recovers the low word
-    // without the additional correction of division by a double-double denominator.
+    // The denominators are exact doubles, so one residual correction gives the low word.
     let div = |v: Dd, d: f64| {
         let q = v.hi / d;
         Dd::new(q) + ((-q).mul_add(d, v.hi) + v.lo) / d
     };
-    // F(z) and its second solution Q(z) = F(z) ln(z) + S(z). Differentiating the Frobenius
-    // term ratio z ((k - 1 + e)(k + e) - n(n + 1)) / (k + e)^2 at e = 0 gives the recurrence
-    // for the terms of S, without a division by k - 1 - n near integer degrees.
+    // F(z) and Q(z) = F(z) ln(z) + S(z). The terms of S follow from the e-derivative of the
+    // Frobenius ratio z ((k - 1 + e)(k + e) - n(n + 1)) / (k + e)^2 at e = 0, which avoids
+    // dividing by k - 1 - n.
     let series = |z: Dd, log: bool| {
         let (mut f, mut df, mut s, mut ds) = (Dd::ONE, Dd::ZERO, Dd::ZERO, Dd::ZERO);
         let (mut term, mut weight, mut k) = (Dd::ONE, Dd::ZERO, 1.0);
@@ -488,8 +484,7 @@ pub(crate) fn legendre_seeds_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
             term = term * ratio;
             f = f + term;
             df = df + term * Dd::new(k);
-            // From k >= 3, the unweighted ratio is bounded by z, and the derivative of
-            // the ratio decreases. The extra k accounts for the terms of z F'(z).
+            // From k >= 3 the ratio is at most z and decreasing; the factor k covers z F'(z).
             if k >= 3.0 && k * term.hi.abs().max(weight.hi.abs()) <= EPSILON_SQ {
                 return (f, df, s, ds);
             }
@@ -502,8 +497,8 @@ pub(crate) fn legendre_seeds_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
     } else {
         let (f0, df0, s0, _) = series(Dd::new(0.5), true);
         let (f, df, s, ds) = series(t, true);
-        // W(F, Q) = 1/(t(1-t)). At 1/2, F(1-t) = F(t) and their derivatives have opposite
-        // signs. Thus F(1-t) = F(t) + F'(1/2) (Q(1/2) F(t) - F(1/2) Q(t)) / 2.
+        // From W(F, Q) = 1/(t(1-t)) and the symmetry about t = 1/2:
+        // F(1-t) = F(t) + F'(1/2) (Q(1/2) F(t) - F(1/2) Q(t)) / 2.
         let c = s0 + f0 * (-LOG2 - ln_dd(t));
         let p = f + df0 * (c * f - f0 * s);
         let derivative = df + df0 * (c * df - f0 * (f + ds));
