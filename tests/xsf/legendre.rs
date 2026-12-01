@@ -332,6 +332,28 @@ fn test_assoc_legendre_p_complex_diagonal() {
     assert_eq!(xsf::assoc_legendre_p(2, 2, c64(x, x)).re, 3.0);
 }
 
+#[test]
+fn test_assoc_legendre_p_near_roots() {
+    // Arb at the exact binary64 inputs, where the last degree step cancels
+    xsref::np_assert_allclose!(
+        [
+            xsf::legendre_p(12, 0.7699),
+            xsf::assoc_legendre_p(11, 2, 0.5271),
+            xsf::assoc_legendre_p(12, -3, 0.7048),
+            xsf::assoc_legendre_p_norm(7, 1, 0.5917),
+            xsf::assoc_legendre_p_norm(11, -2, 0.5271),
+        ],
+        [
+            -1.481_184_002_178_101_2e-5,
+            1.036_416_110_628_803_7e-3,
+            -5.293_188_317_061_332e-9,
+            -1.492_404_838_159_055e-6,
+            2.683_023_235_125_780_8e-5,
+        ],
+        rtol = 1e-15
+    );
+}
+
 // assoc_legendre_p_all
 
 #[test]

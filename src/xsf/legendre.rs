@@ -24,7 +24,7 @@ use crate::utils;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 use crate::xsf::complex::Num;
-use crate::xsf::specfun::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF};
+use crate::xsf::specfun::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, lpmv_degree_step_ratio};
 
 /// A mutable view of a row-major array, like `std::mdspan` with `R` extents and `int` indices
 pub(crate) struct Mdspan<'a, T, const R: usize> {
@@ -238,7 +238,32 @@ fn legendre_p_t<T: Num>(n: i32, z: T) -> T {
     let mut res_n = [T::from(0.0); 2];
     legendre_p_for_each_n(n, z, &mut res_n, |_, _| {});
 
-    res_n[1]
+    // Unlike in xsf, replay a cancelled last degree step for real arguments.
+    replay_cancelled_degree_step(n, 0, z, res_n, |n, c| legendre_p_recurrence_n(z, n, c))
+}
+
+/// The last-step cancellation above which it is replayed: 8 bits, to keep replays rare
+const DEGREE_STEP_CANCELLATION: f64 = utils::pow2(8);
+
+/// `value`, or the last real degree step (DLMF 14.10.3) in double-double where it cancels
+fn replay_cancelled_degree_step<T: Num>(
+    n: i32,
+    m: i32,
+    z: T,
+    [previous, value]: [T; 2],
+    recurrence: impl Fn(i32, &mut [T; 2]),
+) -> T {
+    if T::COMPLEX || i64::from(n) < i64::from(m.unsigned_abs()) + 2 {
+        return value;
+    }
+    let mut c = [T::from(0.0); 2];
+    recurrence(n, &mut c);
+    let lead = c[1] * previous;
+    if value.abs() * DEGREE_STEP_CANCELLATION < lead.abs() {
+        lead * T::from(lpmv_degree_step_ratio(z.real(), m.abs(), n))
+    } else {
+        value
+    }
 }
 
 /// Compute all Legendre polynomials of degree j, where 0 <= j <= n.
@@ -569,9 +594,13 @@ fn assoc_legendre_p_t<const NORM: bool, T: Num>(n: i32, m: i32, z: T, branch_cut
     assoc_legendre_p_for_each_m_abs_m::<NORM, T>(m, z, branch_cut, scale, |_, v, e| {
         diagonal = (v, e);
     });
-    let mut value = T::from(0.0);
-    assoc_legendre_p_for_each_n_from::<NORM, T>(n, m, z, diagonal, scale, |_, v| value = v);
-    value
+    let mut last = [T::from(0.0); 2];
+    assoc_legendre_p_for_each_n_from::<NORM, T>(n, m, z, diagonal, scale, |_, v| {
+        last = [last[1], v];
+    });
+    let recurrence = |j, c: &mut _| assoc_legendre_p_recurrence_n::<NORM, T>(m, z, j, c);
+    // Unlike in xsf, replay a cancelled last degree step for real arguments.
+    replay_cancelled_degree_step(n, m, z, last, recurrence)
 }
 
 /// Compute all associated Legendre polynomials of degree j and order i, where 0 <= j <= n and
