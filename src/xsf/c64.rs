@@ -389,6 +389,20 @@ fn div(mut a: C64, mut b: C64) -> C64 {
 /// computed as NaN + NaN i, e.g. `(inf + inf i) * (1 + 0i)`.
 #[inline]
 fn mul(a: C64, b: C64) -> C64 {
+    let (x, y) = (a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re);
+    // The recovery is out of line, so that this stays small enough to inline in hot loops.
+    if x.is_nan() && y.is_nan() {
+        mul_annex_g(a, b)
+    } else {
+        c64(x, y)
+    }
+}
+
+/// The full C99 Annex G multiplication, for when both components of the initial product of [`mul`]
+/// are NaN
+#[cold]
+#[inline(never)]
+fn mul_annex_g(a: C64, b: C64) -> C64 {
     let (
         C64 {
             re: mut a,
@@ -440,7 +454,7 @@ fn mul(a: C64, b: C64) -> C64 {
     c64(x, y)
 }
 
-/// `isnan(x) ? copysign(0, x) : x`, used by [`mul`]
+/// `isnan(x) ? copysign(0, x) : x`, used by [`mul_annex_g`]
 fn nan_to_zero(x: f64) -> f64 {
     if x.is_nan() { 0.0_f64.copysign(x) } else { x }
 }
