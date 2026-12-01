@@ -112,6 +112,18 @@ fn test_jacobi_integer_degree_near_negative_integer_alpha() {
 }
 
 #[test]
+fn test_jacobi_left_endpoint_zero() {
+    let x = -1.0 - f64::EPSILON;
+    // Arb, using the exact binary64 inputs.
+    let actual = eval_jacobi(284.0, 43.9, -2.0, x);
+    np_assert_allclose!([actual], [6.606_125_214_843_137_5e-28], rtol = 2e-14);
+    let actual = eval_jacobi(284.0, 43.9, -2.0, c64(x, f64::EPSILON / 8.0));
+    let expected = [6.502_904_508_360_504e-28, -1.651_531_303_713_574_4e-28];
+    np_assert_allclose!([actual.re, actual.im], expected, rtol = 2e-14);
+    assert_eq!(eval_jacobi(284.0, 43.9, -2.0, -1.0), 0.0);
+}
+
+#[test]
 fn test_jacobi_symmetric_degree_one() {
     let a = f64::MAX;
     let x = 2f64.powi(-20);

@@ -36,6 +36,7 @@ mod sealed {
         + num_traits::NumOps<f64>
         + num_traits::NumOps
         + core::ops::Neg<Output = Self>
+        + num_traits::One
         + Into<num_complex::Complex64>
         + From<f64>
         + Clone
@@ -543,7 +544,17 @@ impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
         let exact_lam = self.as_f64().is_none() || two_sum(a + b, 1.0).1 == 0.0;
         // Unlike in xsf, use the symmetric recurrence only for finite parameters.
         let sym = a == b && a.is_finite() && !(tried && a == 0.0) && exact_lam;
-        self.hyp2f1_sh(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym) * d
+        let p = self
+            .clone()
+            .hyp2f1_sh(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym)
+            * d;
+        // Unlike in xsf, factor the left endpoint zero if the original evaluation loses digits.
+        if b <= -1.0 && a + 1.0 >= HYP2F1_EPS {
+            if let Some(p) = jacobi_left_zero(n, a, b, &self, &p) {
+                return p;
+            }
+        }
+        p
     }
 
     /// Corresponds to `xsf::detail::eval_legendre`
@@ -640,6 +651,75 @@ fn legendre_fractional(n: f64, x: Dd) -> Option<f64> {
         };
     }
     Some(p)
+}
+
+/// `P_n^(alpha,-l)(x)` with the zero `((1 + x) / 2)^l` factored out (DLMF Table 18.6.1 and
+/// 18.5.8), if it differs from the 2F1 form `value` by more than its error.
+#[cold]
+fn jacobi_left_zero<Z: sealed::OrthoPolyArg>(
+    n: f64,
+    a: f64,
+    b: f64,
+    x: &Z,
+    value: &Z,
+) -> Option<Z> {
+    // Sterbenz's factor-of-two interval keeps the real subtraction exact.
+    if !a.is_finite() || b < -n || b.fract() != 0.0 || !(0.5..=2.0).contains(&-x.re()) {
+        return None;
+    }
+    let degree = int_degree(n, -b, a)?;
+    let l = -b as i32;
+    let m = degree - l;
+    let t = (x.clone() + 1.0) * 0.5;
+    let distance = t.norm();
+    let top = n + a + 1.0;
+    let c = 1.0 - b;
+    let rho = distance * f64::from(m) * (top / c);
+    // Allow 8 eps per degree and 2 eps for scaling, with sum |terms| <= exp(rho).
+    let u = (8.0 * n + 2.0) * f64::EPSILON;
+    let error = u / (1.0 - u) * rho.exp();
+    if !(error <= SQRT_EPSILON) {
+        return None;
+    }
+    let power = num_traits::pow(-t.clone(), l as usize);
+    let power_magnitude = power.norm();
+    if !power_magnitude.is_normal() {
+        return None;
+    }
+    let factor = power * jacobi_endpoint_ratio(degree, l, a);
+    if !factor.norm().is_normal() {
+        return None;
+    }
+    let binom = jacobi_endpoint_binom(-b, f64::from(m));
+    let series = crate::hyp2f1(-f64::from(m), top, c, t);
+    let relative_error = error / series.norm();
+    let p = series * binom;
+    if !p.norm().is_normal() || !(relative_error <= SQRT_EPSILON) {
+        return None;
+    }
+    let result = factor * p * neg_one_pow(degree);
+    let magnitude = result.norm();
+    if !magnitude.is_normal() {
+        return None;
+    }
+    // Rounding the original argument perturbs the power by about l * (eps / 2) / |t|.
+    let resolved_power =
+        power_magnitude > HYP2F1_ETHRESH && HYP2F1_ETHRESH * distance > (-b) * (f64::EPSILON / 2.0);
+    // Where it is resolved, switch only on a half-precision discrepancy.
+    let threshold = if resolved_power {
+        SQRT_EPSILON.max(2.0 * relative_error)
+    } else {
+        2.0 * relative_error
+    };
+    let discrepancy = (value.clone() - result.clone()).norm();
+    (!value.is_finite() || discrepancy / magnitude > threshold).then_some(result)
+}
+
+/// The binomial ratio in the factorization of P_n^(-l,beta)(x). See DLMF 18.5.8.
+fn jacobi_endpoint_ratio(n: i32, l: i32, beta: f64) -> f64 {
+    (n - l + 1..=n)
+        .map(|k| (f64::from(k) + beta) / f64::from(k))
+        .product()
 }
 
 #[cold]
@@ -924,9 +1004,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(n: i32, alpha: f64, beta: f
     let int_in_range = |t: f64| t.fract() == 0.0 && (-f64::from(n)..=-1.0).contains(&t);
     let f = if int_in_range(alpha) {
         let (l, m) = (-alpha as i32, n + alpha as i32);
-        let c: f64 = (m + 1..=n)
-            .map(|k| (f64::from(k) + beta) / f64::from(k))
-            .product();
+        let c = jacobi_endpoint_ratio(n, l, beta);
         c * (0.5 * (x - 1.0)).powi(l) * x.eval_jacobi(m, -alpha, beta)
     } else if int_in_range(beta) {
         neg_one_pow(n) * (-x).eval_jacobi(n, beta, alpha)
