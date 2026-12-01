@@ -11,19 +11,17 @@ use crate::utils::{EGAMMA, LN_TAU};
 use crate::xsf::c64::{C64, c64};
 
 pub(crate) fn gamma2(x: f64) -> f64 {
-    gamma2_memo(x, &mut (f64::NAN, 0.0))
+    gamma2_impl(x, None)
 }
 
-/// `gamma2(x)`, with `memo = (z, 1 / (z Gamma(z)))` for the reduced argument `z` of the last call,
-/// reused if `z` repeats
+/// `gamma2(x)`, with `memo = (z, polynomial)` for the reduced argument `z` of the last call
+/// that reached the polynomial. A NaN first entry means empty. Integer calls leave it untouched.
 pub(crate) fn gamma2_memo(x: f64, memo: &mut (f64, f64)) -> f64 {
-    // ==================================================
-    // Purpose: Compute gamma function Г(x)
-    // Input :  x  --- Argument of Г(x)
-    //                 ( x is not equal to 0,-1,-2,…)
-    // Output:  GA --- Г(x)
-    // ==================================================
+    gamma2_impl(x, Some(memo))
+}
 
+#[inline]
+fn gamma2_poly(z: f64, memo: Option<&mut (f64, f64)>) -> f64 {
     const G: [f64; 26] = [
         1.0000000000000000e+00,
         0.5772156649015329e+00,
@@ -53,6 +51,33 @@ pub(crate) fn gamma2_memo(x: f64, memo: &mut (f64, f64)) -> f64 {
         0.1000000000000000e-15,
     ];
 
+    // Unlike in xsf, reuse the polynomial when the reduced argument repeats.
+    if let Some(memo) = memo.as_ref().filter(|memo| z == memo.0) {
+        return memo.1;
+    }
+
+    let mut gr = G[25];
+    for k in (1..=25).rev() {
+        gr *= z;
+        gr += G[k - 1];
+    }
+    if let Some(memo) = memo {
+        *memo = (z, gr);
+    }
+    gr
+}
+
+// Inline the known memo option into each wrapper.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+fn gamma2_impl(x: f64, memo: Option<&mut (f64, f64)>) -> f64 {
+    // ==================================================
+    // Purpose: Compute gamma function Г(x)
+    // Input :  x  --- Argument of Г(x)
+    //                 ( x is not equal to 0,-1,-2,…)
+    // Output:  GA --- Г(x)
+    // ==================================================
+
     // Unlike in xsf (scipy/xsf#380), the integers |x| >= 2^31 are also recognized, and the loops
     // stop once the product overflows
     let mut ga;
@@ -72,7 +97,10 @@ pub(crate) fn gamma2_memo(x: f64, memo: &mut (f64, f64)) -> f64 {
     } else if (-1.0..-0.5).contains(&x) {
         // Unlike in xsf, Gamma(x + 1) / x, as the series of 1 / Gamma below loses about
         // eps / |x + 1| near its zero at -1
-        ga = gamma2(x + 1.0) / x;
+        ga = match memo {
+            Some(memo) => gamma2_memo(x + 1.0, memo),
+            None => gamma2(x + 1.0),
+        } / x;
     } else {
         let mut r = 1.0;
         let mut z;
@@ -90,15 +118,7 @@ pub(crate) fn gamma2_memo(x: f64, memo: &mut (f64, f64)) -> f64 {
         } else {
             z = x;
         }
-        if z != memo.0 {
-            let mut gr = G[25];
-            for k in (1..=25).rev() {
-                gr *= z;
-                gr += G[k - 1];
-            }
-            *memo = (z, gr);
-        }
-        ga = 1.0 / (memo.1 * z);
+        ga = 1.0 / (gamma2_poly(z, memo) * z);
         if x.abs() > 1.0 {
             ga *= r;
             if x < 0.0 {

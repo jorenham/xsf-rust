@@ -166,8 +166,8 @@ const VVSA_TERMS: usize = 250;
 /// `|v|` from which `pbvv` uses only its uniform expansions (for `|v| < INT_OVERFLOW`)
 const UNIFORM_V: f64 = 20.0;
 
-/// The largest `x >= 0` for which `pbdv` uses `pbdv_impl` if `0 <= v < 20` is not near an integer
-const D_X_IMPL: f64 = 4.5;
+/// For `v >= 0`, the lower cutoff of the small-order recurrence in `pbdv`.
+const D_X_SMALL: f64 = 4.5;
 const D_X_MIN: f64 = 53.0;
 const D_X_MAX: f64 = 60.0;
 // One quarter of the Gaussian exponent coefficient in exp(-x^2 / 4).
@@ -959,10 +959,12 @@ fn pbvv_seeds(w: f64, next: f64, x: f64) -> (f64, f64) {
     // The series branch returns the value at (v + 1) - 1 for the scalar order v.
     let (lo, hi) = ((w + 1.0) - 1.0, (next + 1.0) - 1.0);
     if x > 0.0 && next < UNIFORM_V && pbvv_impl_uses_series(x, next + 1.0) {
-        // Unlike in xsf, evaluate just the two needed series and reuse their common gamma factors.
         if hi - 1.0 != lo {
+            // Unlike in xsf, call `vvsa` directly for the two seeds on an inexact gap.
             return pb_seeds(lo, hi, |v| vvsa(x, v));
         }
+        // Unlike in xsf, evaluate just the two needed series and reuse their common gamma factors
+        // when the gap is exact.
         // An exact gap of 1 shifts the gamma factor by one term.
         let mut gs = [0.0; VVSA_TERMS + 1];
         let mut last_term = 0;
@@ -980,11 +982,13 @@ fn pbvv_seeds(w: f64, next: f64, x: f64) -> (f64, f64) {
 
 /// The two scalar values `D_w(y) / Gamma(w + 1)` used to start the reflected V sequence.
 fn pbdv_seeds(w: f64, next: f64, y: f64) -> (f64, f64) {
-    if (0.0..=D_X_IMPL).contains(&y) && next < 2.0 && !near_int(w) && !near_int(next) {
-        // Unlike in xsf, evaluate just the needed series: for v < 2, `pbdv_impl` returns `dvsa`
-        // at v0 + n - 1, with n = floor(v + 1) and v0 = v + 1 - n.
+    if (0.0..=D_X_SMALL).contains(&y) && next < 2.0 && !near_int(w) && !near_int(next) {
+        // Unlike in xsf, evaluate just the needed series: for 0 <= v < 2, `pbdv_impl` returns
+        // `dvsa` at v0 + n - 1, with n = floor(v + 1) and v0 = v + 1 - n.
+        // The caller guarantees 0 <= w <= next, and this branch requires next < 2.
         return pb_seeds(w, next, |v| {
-            let (u, n) = (v + 1.0, (v + 1.0).trunc());
+            let u = v + 1.0;
+            let n = u.trunc();
             dvsa(y, (u - n) + (n - 1.0)) * rgamma(u)
         });
     }
@@ -1672,7 +1676,7 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
         let (lo, hi) = if v < 0.0 {
             (1.0, 36.5)
         } else {
-            (D_X_IMPL, D_X_MIN)
+            (D_X_SMALL, D_X_MIN)
         };
         if (x > lo && x < 12.0) || (hi..D_X_MAX).contains(&x) {
             let n = (v + 20.0).ceil();
