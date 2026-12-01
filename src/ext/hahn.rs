@@ -126,15 +126,15 @@ fn hahn_q_x<T: Real, const SCALED: bool>(
     };
     let scaled = |v: T| if SCALED { v * unit } else { v };
     let (a1, b1, j) = (scaled(a1), scaled(b1), scaled(n - one));
-    let lambda = n * (j + a1 + b1);
-    let denominator = a1 * big_n;
+    let (nj, denominator) = (n * j, a1 * big_n);
+    // Expanded, so that small terms survive when n is close to big_n.
+    let numerator = (big_n - n) * a1 - n * b1 - nj;
     let (q1, initial_scale) = if SCALED {
-        // Expanded, so that small terms survive when n is close to big_n.
-        let mut numerator = q0 * ((big_n - n) * a1 - n * b1 - n * j);
+        let mut numerator = q0 * numerator;
         let scale = rescale_before_division(&mut q0, &mut numerator, denominator);
         (numerator / denominator, scale)
     } else {
-        (q0 * (one - lambda / denominator), 0)
+        (q0 * (numerator / denominator), 0)
     };
     let (q, scale, cancels) = recurrence::<_, SCALED>(
         x,
@@ -144,7 +144,9 @@ fn hahn_q_x<T: Real, const SCALED: bool>(
             let k = T::from_f64(k);
             let kn = k - big_n;
             let (a, c) = ((scaled(k) + a1) * kn, k * (scaled(kn) - b1));
-            (lambda + a + c, c, a)
+            // Expanded likewise, as the shape terms cancel at k = N - n.
+            let u = a1 * (n + kn) + b1 * (n - k) + (nj + scaled((k + k) * kn));
+            (u, c, a)
         },
         cancellation_tol,
     );
