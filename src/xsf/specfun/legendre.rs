@@ -191,8 +191,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
             let fits = if x < LPMV0_NEAR_X {
                 distance * order <= 1.0
             } else {
-                // Bound both signs of the regular term ratio from k onward.
-                // The coefficient ratios are at most RATIO from term 50 onward.
+                // Bound both signs of the regular coefficient ratios by RATIO from k onward.
                 order <= k && distance * (vx * (vx + 1.0) - a * (a - 1.0)) <= 2.0 * RATIO * k * a
             };
             // Bound the regular 2F1 term ratios by 1/2 from k = 2(m + 1), before log/psi weighting.
@@ -519,8 +518,7 @@ fn lpmv0<const ENDPOINT: bool>(
         let mut pmv = pa + s1 - 1.0 / (f64::from(m) - v) + (0.5 * (1.0 + x)).ln();
         let u = 0.5 * (1.0 + x);
         let order = f64::from(m);
-        // Unlike in xsf, use double-double for wider or initially growing endpoint series.
-        // The first coefficient ratio may exceed one in magnitude.
+        // Unlike in xsf, use double-double for wide or possibly growing endpoint series.
         if ENDPOINT && (x >= LPMV0_NEAR_X || u * v * (v + 1.0) > order + 1.0) {
             let mut term = Dd::from(pmv);
             let mut sum = term;
