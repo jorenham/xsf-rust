@@ -895,12 +895,12 @@ fn seq_orders(v: f64) -> (f64, usize) {
     (v - f64::from(n), n.max(1) as usize)
 }
 
-/// `f(w, x)` for `w = v0 + k`, `k = 0..=n`, or from the finite values `recur` returns by
+/// `f(w)` for `w = v0 + k`, `k = 0..=n`, or from the finite values `recur` returns by
 /// `y_w' = x / 2 y_w - c y_{w+1}`, where `recur` runs only on an exact order lattice
 fn pb_seq(
     (v0, n): (f64, usize),
     x: f64,
-    f: fn(f64, f64) -> (f64, f64),
+    mut f: impl FnMut(f64) -> (f64, f64),
     ca: impl Fn(f64) -> (f64, f64),
     recur: impl FnOnce() -> Option<Vec<f64>>,
 ) -> (Vec<f64>, Vec<f64>) {
@@ -914,13 +914,13 @@ fn pb_seq(
         .flatten()
         .filter(|y| y.iter().all(|t| t.is_finite()))
     else {
-        return (0..=n).map(|k| f(w(k), x)).unzip();
+        return (0..=n).map(|k| f(w(k))).unzip();
     };
     let dy = (0..=n)
         .map(|k| {
             let dy = 0.5 * x * y[k] - ca(w(k)).0 * y[k + 1];
             // its terms can overflow where y_w' does not
-            if dy.is_finite() { dy } else { f(w(k), x).1 }
+            if dy.is_finite() { dy } else { f(w(k)).1 }
         })
         .collect();
     y.truncate(n + 1);
@@ -1326,6 +1326,17 @@ fn pbdv_reflect(v: f64, y: f64) -> (f64, f64) {
     }
 
     let (ub, ea, eb) = pbdv_ubar(v, (20.0 - v).ceil() as usize, y);
+    pbdv_reflect_from_ubar(v, y, (c, s), (ub[0], ub[1]), (ea, eb))
+}
+
+/// `pbdv_reflect` from `Ubar_v(y)`, `Ubar_{v+1}(y)` and their exponents `(ea, eb)`
+fn pbdv_reflect_from_ubar(
+    v: f64,
+    y: f64,
+    (c, s): (f64, f64),
+    (u0, u1): (f64, f64),
+    (ea, eb): (f64, f64),
+) -> (f64, f64) {
     if ea < -HUGE_EXP {
         // D_v(y) underflows, and sin(pi v) Ubar_v(y) overflows unless v is tiny
         let ub = mul_exp(s, eb);
@@ -1336,7 +1347,6 @@ fn pbdv_reflect(v: f64, y: f64) -> (f64, f64) {
         };
     }
     let (dy, dpy) = pbdv(v, y);
-    let (u0, u1) = (ub[0], ub[1]);
     // sin(pi v) = pi v loses precision for subnormal v, so then ln|v| moves to the exponent
     let (s, eb) = if v.is_subnormal() {
         (PI.copysign(v), eb + v.abs().ln())
@@ -1402,8 +1412,26 @@ fn pbvv_airy(v: f64, x: f64) -> (f64, f64) {
 fn pbvv_recur(v: f64, x: f64) -> (f64, f64) {
     let x = x.min(100.0); // V_v(x) overflows for x > 57 anyway
     let (ub, _, eb) = pbdv_ubar(v, (20.0 - v).ceil() as usize, x);
+    pbvv_from_ubar(v, x, (ub[0], ub[1]), eb)
+}
+
+/// `pbvv_recur` from `Ubar_v(x)`, `Ubar_{v+1}(x)` and their exponent `eb`
+fn pbvv_from_ubar(v: f64, x: f64, (u0, u1): (f64, f64), eb: f64) -> (f64, f64) {
     let r = rgamma(v + 1.0);
-    (mul_exp(r * ub[0], eb), mul_exp(r * (0.5 * x * ub[0] - ub[1]), eb))
+    (mul_exp(r * u0, eb), mul_exp(r * (0.5 * x * u0 - u1), eb))
+}
+
+/// `V_v(-y)`, `V_v'(-y)` by 12.2.16 from `positive` = `V_v(y)`, `V_v'(y)`
+fn pbvv_reflect(
+    v: f64,
+    y: f64,
+    (c, s): (f64, f64),
+    positive: impl FnOnce() -> (f64, f64),
+) -> (f64, f64) {
+    // V_v(y) can overflow, so skip it if c = 0
+    let (w, wp) = if c == 0.0 { (0.0, 0.0) } else { positive() };
+    let (d, dp) = pbdv(v, y);
+    (-s * d - c * w, s * dp + c * wp)
 }
 
 /// `V_v(x)`, `V_v'(x)` for `v <= -20`, by `V_v(x) = Gamma(-v) / pi (D_v(-x) - cos(pi v) D_v(x))`
@@ -1669,10 +1697,7 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
         // growing V_v(-x) ~ e^(x^2 / 4) swamps V_v(x) ~ e^(-x^2 / 4).
         let (c, s) = (cospi(v), sinpi(v) * rgamma(v + 1.0));
         if (c == 0.0 && s.is_normal()) || (x < -10.0 && v >= 0.0) {
-            // V_v(-x) can overflow, so skip it if c = 0
-            let (w, wp) = if c == 0.0 { (0.0, 0.0) } else { pbvv(v, -x) };
-            let (d, dp) = pbdv(v, -x);
-            return (-s * d - c * w, s * dp + c * wp);
+            return pbvv_reflect(v, -x, (c, s), || pbvv(v, -x));
         }
     }
     let Some((mut buf, num)) = alloc_buf(v) else {
@@ -1727,7 +1752,25 @@ pub fn pbdv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
             Some(pb_reflect(v0, (1.0, -1.0), d, |k| mul_exp(ub[k], eb)))
         }
     };
-    pb_seq(orders, x, pbdv, ca, ys)
+    // For n >= 20, w + ceil(20 - w) is exactly v0 + 20 for each w < 20.
+    let share = n >= 20 && v0 != 0.0 && x < -4.0 && x.is_finite();
+    let mut ubar = None;
+    let scalar = |w: f64| {
+        if share && (2.0..20.0).contains(&w) {
+            // Unlike in xsf, use one Ubar sweep for the low-order scalar fallback.
+            let (ub, ea, eb) = ubar.get_or_insert_with(|| pbdv_ubar(v0, 20, -x));
+            let k = w as usize;
+            return pbdv_reflect_from_ubar(
+                w,
+                -x,
+                (cospi(w), sinpi(w)),
+                (ub[k], ub[k + 1]),
+                (*ea, *eb),
+            );
+        }
+        pbdv(w, x)
+    };
+    pb_seq(orders, x, scalar, ca, ys)
 }
 
 /// Parabolic cylinder functions $V_v(x)$ and their derivatives for a sequence of orders
@@ -1757,7 +1800,7 @@ pub fn pbdv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
 /// - Panics if `v` is too large to convert to `c_int`
 #[must_use]
 pub fn pbvv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
-    let orders @ (v0, _) = seq_orders(v);
+    let orders @ (v0, n) = seq_orders(v);
     let ca = |w| (w + 1.0, 1.0);
     // (w + 1) V_{w+1} = x V_w - V_{w-1} is only stable for x >= 0, away from w = x^2 / 4
     let y = x.abs();
@@ -1773,7 +1816,27 @@ pub fn pbvv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
             Some(vy)
         }
     };
-    pb_seq(orders, x, pbvv, ca, ys)
+    // For n >= 20, w + ceil(20 - w) is exactly v0 + 20 for each w < 20.
+    let share = n >= 20 && y > 10.0;
+    let mut ubar = None;
+    let scalar = |w: f64| {
+        if share && w < 20.0 {
+            // Unlike in xsf, use one Ubar sweep for the low-order scalar fallback.
+            let z = y.min(100.0);
+            let k = w as usize;
+            let mut positive = || {
+                let (ub, _, eb) = ubar.get_or_insert_with(|| pbdv_ubar(v0, 20, z));
+                pbvv_from_ubar(w, z, (ub[k], ub[k + 1]), *eb)
+            };
+            if x > 0.0 {
+                return positive();
+            }
+            let (c, s) = (cospi(w), sinpi(w) * rgamma(w + 1.0));
+            return pbvv_reflect(w, y, (c, s), positive);
+        }
+        pbvv(w, x)
+    };
+    pb_seq(orders, x, scalar, ca, ys)
 }
 
 /// Parabolic cylinder functions $D_n(z)$ and their derivatives for the orders $0, \ldots, n$
