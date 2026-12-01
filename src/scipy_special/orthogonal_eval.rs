@@ -4,7 +4,7 @@
 //! - <https://github.com/scipy/xsf/blob/21e4d6e/include/xsf/orthogonal_eval.h>
 //! - <https://github.com/scipy/xsf/blob/e1800e8/include/xsf/cpu/orthogonal_eval.h>
 
-use core::f64::consts::{LN_2, SQRT_2};
+use core::f64::consts::{LN_2, PI, SQRT_2};
 use core::ops::Range;
 use num_traits::Zero;
 
@@ -14,7 +14,7 @@ use crate::ext::{
 use crate::utils::{LN_PI, SQRT_EPSILON, SQRT_PI, is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum,
+    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum,
 };
 use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH};
 use crate::xsf::{hyp2f1_continued_c64, xsf_binom};
@@ -1359,17 +1359,120 @@ pub fn eval_gegenbauer<N, Z: GegenbauerArg<N>>(n: N, alpha: f64, z: Z) -> Z {
 pub trait ChebyshevArg<N>: sealed::OrthoPolyArg {
     fn eval_chebyshev_t(self, n: N) -> Self;
     fn eval_chebyshev_u(self, n: N) -> Self;
+
+    #[doc(hidden)]
+    #[inline]
+    fn eval_sh_chebyshev_t(self, n: N) -> Self {
+        (self * 2.0 - 1.0).eval_chebyshev_t(n)
+    }
+
+    #[doc(hidden)]
+    #[inline]
+    fn eval_sh_chebyshev_u(self, n: N) -> Self {
+        (self * 2.0 - 1.0).eval_chebyshev_u(n)
+    }
 }
 
 impl<Z: sealed::OrthoPolyArg> ChebyshevArg<f64> for Z {
     #[inline]
     fn eval_chebyshev_t(self, n: f64) -> Self {
-        self.hyp2f1_sh(n, n, 0.5, 0.0, true)
+        chebyshev::<false, false, _>(n, self)
     }
 
     #[inline]
     fn eval_chebyshev_u(self, n: f64) -> Self {
-        self.hyp2f1_sh(n, n + 2.0, 1.5, 2.0, true) * (n + 1.0)
+        chebyshev::<true, false, _>(n, self)
+    }
+
+    #[inline]
+    fn eval_sh_chebyshev_t(self, n: f64) -> Self {
+        chebyshev::<false, true, _>(n, self)
+    }
+
+    #[inline]
+    fn eval_sh_chebyshev_u(self, n: f64) -> Self {
+        chebyshev::<true, true, _>(n, self)
+    }
+}
+
+#[inline]
+fn chebyshev<const SECOND: bool, const SHIFTED: bool, Z: sealed::OrthoPolyArg>(n: f64, z: Z) -> Z {
+    // Unlike in xsf, use the trigonometric formula (DLMF 18.5.1-2) for real fractional degrees.
+    // (|n| + 1) pi <= 1/sqrt(eps) keeps the double-double phase error O(eps^1.5).
+    const MAX_DEGREE: f64 = 1.0 / (PI * SQRT_EPSILON) - 1.0;
+    if let Some(x) = z.as_f64() {
+        if n != f64::from(n as i32)
+            && n.abs() <= MAX_DEGREE
+            && (if SHIFTED {
+                0.0 < x && x < 1.0
+            } else {
+                x.abs() < 1.0
+            })
+        {
+            return Z::from(chebyshev_fractional::<SECOND, SHIFTED>(n, x));
+        }
+    }
+    let x = if SHIFTED { z * 2.0 - 1.0 } else { z };
+    if SECOND {
+        x.hyp2f1_sh(n, n + 2.0, 1.5, 2.0, true) * (n + 1.0)
+    } else {
+        x.hyp2f1_sh(n, n, 0.5, 0.0, true)
+    }
+}
+
+/// Real Chebyshev T or U of fractional degree at an interior point.
+fn chebyshev_fractional<const SECOND: bool, const SHIFTED: bool>(n: f64, x: f64) -> f64 {
+    // Unlike in xsf, keep the shifted argument exact near -1.
+    let x = if SHIFTED {
+        Dd::new(2.0 * x) - 1.0
+    } else {
+        Dd::new(x)
+    };
+    let frequency = if SECOND { Dd::new(n) + 1.0 } else { Dd::new(n) };
+    // Unlike in xsf, return exact zeros at roots. By Niven's theorem, for a fractional degree
+    // these need x = +/-1/2.
+    if x.lo == 0.0 && x.hi.abs() == 0.5 {
+        // pi/theta for theta = 2 pi/3 or pi/3.
+        let period = if x.hi < 0.0 { 1.5 } else { 3.0 };
+        let exact = if SECOND {
+            frequency.lo == 0.0 && frequency.hi % period == 0.0
+        } else {
+            n.abs() % period == period * 0.5
+        };
+        if exact {
+            return if SECOND {
+                0.0_f64.copysign(frequency.hi)
+            } else {
+                0.0
+            };
+        }
+    }
+
+    let sin_theta = ((1.0 - x) * (x + 1.0)).sqrt();
+    let numerator = if x.hi < 0.0 {
+        // Unlike in xsf, use theta = pi - atan2(sin(theta), -x) to keep the small endpoint phase,
+        // reduced at k pi for U and (k + 1/2) pi for T.
+        let k = if SECOND {
+            frequency.hi.round()
+        } else {
+            n.floor()
+        };
+        let zero = if SECOND { k } else { k + 0.5 };
+        let angle = sin_theta.atan2(-x);
+        let phase = (frequency - zero) * (2.0 * FRAC_PI_2_DD) - frequency * angle;
+        neg_one_pow(k as i32 + i32::from(!SECOND)) * phase.sin_cos().0
+    } else {
+        let (sin, cos) = (sin_theta.atan2(x) * frequency).sin_cos();
+        if SECOND { sin } else { cos }
+    };
+
+    if SECOND {
+        let quotient = numerator / sin_theta.hi;
+        // One residual correction against both words of sin(theta).
+        let residual = (-quotient).mul_add(sin_theta.hi, numerator) - quotient * sin_theta.lo;
+        quotient + residual / sin_theta.hi
+    } else {
+        numerator
     }
 }
 
@@ -1516,7 +1619,7 @@ pub fn eval_chebyshev_s<N, Z: ChebyshevArg<N>>(n: N, z: Z) -> Z {
 #[doc(alias = "eval_sh_chebyt")]
 #[inline]
 pub fn eval_sh_chebyshev_t<N, Z: ChebyshevArg<N>>(n: N, z: Z) -> Z {
-    (z * 2.0 - 1.0).eval_chebyshev_t(n)
+    z.eval_sh_chebyshev_t(n)
 }
 
 /// Evaluate shifted Chebyshev polynomial of the second kind $U_n^*$ at a point.
@@ -1534,7 +1637,7 @@ pub fn eval_sh_chebyshev_t<N, Z: ChebyshevArg<N>>(n: N, z: Z) -> Z {
 #[doc(alias = "eval_sh_chebyu")]
 #[inline]
 pub fn eval_sh_chebyshev_u<N, Z: ChebyshevArg<N>>(n: N, z: Z) -> Z {
-    (z * 2.0 - 1.0).eval_chebyshev_u(n)
+    z.eval_sh_chebyshev_u(n)
 }
 
 ///////////////////////////////

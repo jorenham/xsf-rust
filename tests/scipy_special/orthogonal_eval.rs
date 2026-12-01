@@ -1155,6 +1155,23 @@ fn test_eval_chebyshev_u() {
 }
 
 #[test]
+fn test_chebyshev_fractional_real() {
+    // Arb, using the exact binary64 inputs.
+    let actual = [
+        eval_chebyshev_t(87.73, 0.5827),
+        eval_chebyshev_u(70.99, -0.3424),
+        xsf::eval_sh_chebyshev_t(0.5, 1e-30),
+        xsf::eval_sh_chebyshev_u(0.5, 1e-30),
+    ];
+    let expected = [0.018_431_099_785_475_4, 0.010_541_421_842_499_258, 1e-15, -5e14];
+    np_assert_allclose!(actual, expected, rtol = 1e-15);
+
+    assert_eq!(eval_chebyshev_t(3.75, -0.5_f64).to_bits(), 0.0_f64.to_bits());
+    assert_eq!(eval_chebyshev_u(3.5, -0.5_f64).to_bits(), 0.0_f64.to_bits());
+    assert_eq!(eval_chebyshev_u(-2.5, -0.5_f64).to_bits(), (-0.0_f64).to_bits());
+}
+
+#[test]
 fn test_eval_gegenbauer_negative_alpha() {
     // mpmath: gegenbauer(n, alpha, x)
     let c = xsf::eval_gegenbauer(3_i32, -0.3, 0.5);
