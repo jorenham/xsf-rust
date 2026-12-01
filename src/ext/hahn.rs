@@ -357,7 +357,7 @@ pub fn eval_hahn(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
         // Bound the work of the higher-precision endpoint product and difference equation.
         let work = x.saturating_add(if reflect { n } else { 0 });
         // A relative error of order 1e-13 can arise from rounding the final products alone.
-        let tol = if x > 1 && work <= 128 { 1e-3 } else { 0.0 };
+        let tol = if work <= 128 { 1e-3 } else { 0.0 };
         let (q, _, retry) = hahn_q_x::<_, false>(n, a, b, big_nf, x, q0, tol);
         if retry {
             hahn_q_x_retry(n, big_nf, x, alpha, beta, reflect, q)
