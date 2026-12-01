@@ -44,6 +44,29 @@ fn test_eval_legendre_fractional_real_endpoints() {
 }
 
 #[test]
+fn test_eval_jacobi_fractional_real_near_minus_one() {
+    // Arb at the exact binary64 inputs, where (1 - x) / 2 rounds.
+    let (x, y) = (-1.0 + f64::EPSILON / 2.0, -1.0 + 1e-9);
+    let actual = [
+        eval_jacobi(10.5, 0.5, 0.3, x),
+        eval_jacobi(10.5, 0.5, -0.3, x),
+        eval_jacobi(10.5, 2.5, 1.0, x),
+        eval_gegenbauer(10.5, 0.7, x),
+        eval_jacobi(0.5, 2.0, 1.5, y),
+        eval_jacobi(46.5, 3.7, 8.5, y),
+    ];
+    let expected = [
+        -34_314.669_885_653_78,
+        -0.273_676_078_286_248_4,
+        -409_582_938_516_022.06,
+        -2_692.024_253_898_030_6,
+        -3_493_856_387_519.923_3,
+        -8.369_696_414_641_317e67,
+    ];
+    np_assert_allclose!(actual, expected, rtol = 1e-13);
+}
+
+#[test]
 fn test_eval_sh_legendre_fractional_real() {
     // Arb with the exact shifted arguments.
     let actual = [

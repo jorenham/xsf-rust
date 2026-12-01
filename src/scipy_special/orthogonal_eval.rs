@@ -9,7 +9,8 @@ use core::ops::Range;
 use num_traits::Zero;
 
 use crate::ext::{
-    abs_gamma_ratio_dd, hyp2f1_poly_dd, legendre_seed, legendre_seeds_dd, legendre_series,
+    HYP2F1_RECUR_TOL, abs_gamma_ratio_dd, hyp2f1_poly_dd, hyp2f1_recur, legendre_seed,
+    legendre_seeds_dd, legendre_series, ln_dd,
 };
 use crate::utils::{LN_PI, SQRT_EPSILON, SQRT_PI, is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MAXGAM;
@@ -264,7 +265,7 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg + Copy>(x: Z, n: f64, b: f64, c: f64
     let nu = n.max(-b); // the 2F1 is symmetric in n and -n - lam
     let w = x * -0.5 + 0.5;
     let mut y = None;
-    let mut series = || *y.get_or_insert_with(|| crate::hyp2f1(-n, b, c, w));
+    let mut series = || *y.get_or_insert_with(|| hyp2f1_shifted(-n, b, c, x, w));
     // the estimated error of `y` if it is the analytic continuation of the complex `hyp2f1`
     let y_error = |y: Z| match x.as_f64() {
         Some(_) => f64::NAN,
@@ -273,6 +274,23 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg + Copy>(x: Z, n: f64, b: f64, c: f64
             .map_or(f64::NAN, |(_, error)| error),
     };
     jacobi_hyp2f1_recurrence(x, nu, lam, c, &mut series, y_error).unwrap_or_else(series)
+}
+
+/// `2F1(a, b; c; (1 - x) / 2)`, given its rounded argument `w`
+fn hyp2f1_shifted<Z: sealed::OrthoPolyArg + Copy>(a: f64, b: f64, c: f64, x: Z, w: Z) -> Z {
+    // Unlike in xsf, when `(1 - x) / 2` rounds, use Pfaff (DLMF 15.8.1) in the exact
+    // `t = (1 + x) / 2`, as the 2F1's part `t^(c - a - b)` (DLMF 15.8.4) amplifies that rounding
+    // for non-integer `a`.
+    x.as_f64()
+        .filter(|&x| -1.0 < x && x < -0.5 && two_sum(0.5, -0.5 * x).1 != 0.0 && a.fract() != 0.0)
+        .and_then(|x| {
+            let t = (x + 1.0) * 0.5;
+            let y = hyp2f1_recur(a, Dd::new(c) - b, c, 1.0 - 1.0 / t)?;
+            let (y, err) = y.mul_exp(ln_dd(t) * -a).to_f64();
+            // the 2F1 can overflow where the Jacobi function doesn't
+            (y.is_finite() && err <= HYP2F1_RECUR_TOL).then(|| Z::from(y))
+        })
+        .unwrap_or_else(|| crate::hyp2f1(a, b, c, w))
 }
 
 /// A large-degree estimate of the cancellation `ln(sum |terms| / |G_n|)` in the series of
@@ -358,8 +376,9 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
         let r = 2.0 * (v + ab) * (t - 2.0) * (v + alpha);
         (p, q, r)
     };
+    let w = x * -0.5 + 0.5;
     // `lam` is passed separately, so that `c - a - b` is the same as in the caller's 2F1
-    let g = |v: f64| crate::hyp2f1(-v, v + lam, c, x * -0.5 + 0.5);
+    let g = |v: f64| hyp2f1_shifted(-v, v + lam, c, x, w);
     // `n - j` is exact for integer `0 <= j <= n`
     let m = n.floor();
     let (g0, g1) = (g(n - m), g(n - m + 1.0));
