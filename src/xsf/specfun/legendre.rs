@@ -356,9 +356,8 @@ fn ferrers_degree_pair(square: Dd, m: i32, gap: i32, diagonal: Dd) -> ([Dd; 2], 
 /// `P_n^m(x)` over `(2n - 1) x P_(n-1)^m(x) / (n - m)`, the leading term of its upward recurrence
 /// (DLMF 14.10.3), for `0 <= m <= n - 2`. Each normalization and the order `-m` give this ratio.
 #[cold]
-pub(crate) fn lpmv_degree_step_ratio(x: f64, m: i32, n: i32) -> f64 {
-    let xx = Dd::new(x);
-    let square = xx * xx;
+pub(crate) fn lpmv_degree_step_ratio(x: Dd, m: i32, n: i32) -> f64 {
+    let square = x * x;
     let gap = n - m;
     let ([p0, p1], _) = ferrers_degree_pair(square, m, gap, Dd::ONE);
     // x P_(n-1)^m, over x where P_n^m is the odd member

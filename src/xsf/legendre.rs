@@ -24,6 +24,7 @@ use crate::utils;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 use crate::xsf::complex::Num;
+use crate::xsf::phase::cos_dd;
 use crate::xsf::specfun::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, lpmv_degree_step_ratio};
 
 /// A mutable view of a row-major array, like `std::mdspan` with `R` extents and `int` indices
@@ -248,19 +249,26 @@ fn legendre_p_t<T: Num>(n: i32, z: T) -> T {
     let lead = legendre_p_for_each_n(n, z, &mut res_n, |_, _| {});
 
     // Unlike in xsf, replay a cancelled last degree step for real arguments.
-    replay_cancelled_degree_step(n, 0, z, res_n[1], lead)
+    replay_cancelled_degree_step(n, 0, res_n[1], lead, || Dd::new(z.real()))
 }
 
 /// The last-step cancellation above which it is replayed: 8 bits, to keep replays rare
 const DEGREE_STEP_CANCELLATION: f64 = utils::pow2(-8);
 
 /// `value`, or the last real degree step (DLMF 14.10.3) in double-double where it cancels
-fn replay_cancelled_degree_step<T: Num>(n: i32, m: i32, z: T, value: T, lead: T) -> T {
+/// `x` is evaluated only for a replay, and may carry more precision than the recurrence used.
+fn replay_cancelled_degree_step<T: Num>(
+    n: i32,
+    m: i32,
+    value: T,
+    lead: T,
+    x: impl FnOnce() -> Dd,
+) -> T {
     if T::COMPLEX {
         return value;
     }
     if value.abs() < lead.abs() * DEGREE_STEP_CANCELLATION {
-        lead * T::from(lpmv_degree_step_ratio(z.real(), m.abs(), n))
+        lead * T::from(lpmv_degree_step_ratio(x(), m.abs(), n))
     } else {
         value
     }
@@ -510,7 +518,7 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num, const ALL: bool>(
         if ALL {
             p[1]
         } else {
-            replay_cancelled_degree_step(n, m, z, p[1], lead)
+            replay_cancelled_degree_step(n, m, p[1], lead, || Dd::new(z.real()))
         }
     } else {
         // Unlike in xsf, retain the scale as the degree recurrence grows (DLMF 14.10.3).
@@ -527,7 +535,7 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num, const ALL: bool>(
         let value = if ALL {
             p[1]
         } else {
-            replay_cancelled_degree_step(n, m, z, p[1], coefficient * p[0])
+            replay_cancelled_degree_step(n, m, p[1], coefficient * p[0], || Dd::new(z.real()))
         };
         value.ldexp(exponent.clamp(-MAX_SCALE, MAX_SCALE) as i32)
     }
@@ -781,7 +789,7 @@ fn sph_legendre_p_recurrence_n<T: Num>(m: i32, theta_cos: T, n: i32, res: &mut [
 
 // Send each mantissa and its scale to the consumer so the harmonic phase can be
 // applied before rounding.
-fn sph_legendre_p_for_each_n_from<T: Num>(
+fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
     n: i32,
     m: i32,
     theta: T,
@@ -809,17 +817,33 @@ fn sph_legendre_p_for_each_n_from<T: Num>(
     let recurrence = |n, coefficients: &mut _| {
         sph_legendre_p_recurrence_n(m, theta_cos, n, coefficients);
     };
+    // Unlike in xsf, replay the last real degree step using a double-double cosine if it cancels.
+    let replay_last = SCALAR && !T::COMPLEX;
+    let cosine = || cos_dd(theta.real());
     if scale == 0 {
-        forward_recur(m_abs, n.wrapping_add(1), recurrence, &mut p, |n, p| f(n, p[1], 0));
+        if replay_last {
+            // Keep the last lead coefficient so the replay need not recompute its square roots.
+            let lead = forward_recur(m_abs, n.wrapping_add(1), recurrence, &mut p, |_, _| {});
+            f(n, replay_cancelled_degree_step(n, m, p[1], lead, cosine), 0);
+        } else {
+            forward_recur(m_abs, n.wrapping_add(1), recurrence, &mut p, |n, p| f(n, p[1], 0));
+        }
     } else {
         // Unlike in xsf, rescale the degree recurrence (DLMF 14.10.3) as its mantissas grow.
-        legendre_recur_pair(m_abs, n, p, recurrence, |n, p| {
+        let (p, coefficient) = legendre_recur_pair(m_abs, n, p, recurrence, |j, p| {
             if p[0].abs().max(p[1].abs()) > SPECFUN_BIG {
                 *p = p.map(|value| value / SPECFUN_BIG);
                 scale += i64::from(SPECFUN_BIG_LOG2);
             }
-            f(n, p[1], scale.clamp(-4096, 4096) as i32);
+            if !replay_last {
+                f(j, p[1], scale.clamp(-4096, 4096) as i32);
+            }
         });
+        if replay_last {
+            // Check and replay in the common scale before rounding the final value.
+            let value = replay_cancelled_degree_step(n, m, p[1], coefficient * p[0], cosine);
+            f(n, value, scale.clamp(-4096, 4096) as i32);
+        }
     }
 }
 
@@ -831,7 +855,7 @@ pub(crate) fn sph_legendre_p_for_each_n_m<T: Num>(
 ) {
     for order in [m, m.wrapping_neg()] {
         sph_legendre_p_for_each_m_abs_m(order, theta, |m, p, scale| {
-            sph_legendre_p_for_each_n_from(n, m, theta, (p, scale), |n, p, scale| {
+            sph_legendre_p_for_each_n_from::<false, _>(n, m, theta, (p, scale), |n, p, scale| {
                 f(n, m, p, scale);
             });
         });
@@ -842,7 +866,9 @@ pub(crate) fn sph_legendre_p_scaled<T: Num>(n: i32, m: i32, theta: T) -> (T, i32
     let mut diagonal = (T::from(0.0), 0);
     sph_legendre_p_for_each_m_abs_m(m, theta, |_, p, scale| diagonal = (p, scale));
     let mut result = (T::from(0.0), 0);
-    sph_legendre_p_for_each_n_from(n, m, theta, diagonal, |_, p, scale| result = (p, scale));
+    sph_legendre_p_for_each_n_from::<true, _>(n, m, theta, diagonal, |_, p, scale| {
+        result = (p, scale);
+    });
     result
 }
 
