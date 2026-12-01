@@ -1735,6 +1735,8 @@ fn pb_scaled_gaussian(w: f64, y: f64) -> Option<f64> {
     (log_bound < f64::from(f64::MAX_EXP - 1) * LN_2).then_some(scale)
 }
 
+#[cold]
+#[inline(never)]
 fn pb_scaled_d(orders @ (v0, n): (f64, usize), x: f64) -> Option<(Vec<f64>, Vec<f64>)> {
     let y = x.abs();
     let w = v0 + n as f64;
@@ -1755,6 +1757,7 @@ fn pb_scaled_d(orders @ (v0, n): (f64, usize), x: f64) -> Option<(Vec<f64>, Vec<
 
 fn pb_scaled_d_cutoff(v: f64, x: f64) -> (f64, f64) {
     // DLMF 12.9.1 with the Gaussian and the final rounding evaluated in double-double.
+    // Unlike in xsf, recompute cutoff-adjacent components before rounding.
     let y = x.abs();
     let p = 0.5 * y;
     let yy = Dd::new(y) * y;
