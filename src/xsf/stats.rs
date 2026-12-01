@@ -1234,9 +1234,17 @@ fn wilcoxon_pmf_all_impl(n: usize, res: &mut [f64]) {
 
     for k in 1..=n {
         let curr_max = k * (k + 1) / 2;
-        // Iterate backwards so res(i - k) still holds its previous-step value.
-        for i in (0..=curr_max).rev() {
-            res[i] = 0.5 * (res[i] + if i >= k { res[i - k] } else { 0.0 });
+        // Update high chunks first so each reads the previous step's values k slots below.
+        let mut chunks = res[..=curr_max].chunks_mut(k).rev();
+        let mut dest = chunks.next().unwrap();
+        for src in chunks {
+            for (p, &shifted) in dest.iter_mut().zip(src.iter()) {
+                *p = 0.5 * (*p + shifted);
+            }
+            dest = src;
+        }
+        for p in dest {
+            *p *= 0.5;
         }
     }
 }
