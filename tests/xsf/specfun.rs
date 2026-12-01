@@ -1135,6 +1135,9 @@ fn test_pmv_integer_degree_near_parity_zero() {
         (5, 10.0, 1e-30, -2.533_781_25e-25),
         (1, 2.0, 1e-20, -3e-20),
         (5, -11.0, 1e-6, -0.253_378_124_996_494_9),
+        (-1, 2.0, 1e-20, 5e-21),
+        (-2, 5.0, 1e-8, -6.249_999_999_999_998e-10),
+        (-7, 30.0, -1e-12, 1.884_203_542_161_870_8e-22),
     ] {
         let values = [xsf::assoc_legendre_p(v, m, x), xsf::assoc_legendre_p(v, m, -x)];
         xsref::np_assert_allclose!(values, [expected, -expected], rtol = 1e-14);
@@ -1154,12 +1157,23 @@ fn test_pmv_integer_degree_near_parity_zero() {
         assert_eq!(xsf::assoc_legendre_p(v, m, -x).to_bits(), value.to_bits());
     }
 
-    // Control a negative-order subnormal and a point beside a nonzero root.
-    assert_eq!(
-        xsf::assoc_legendre_p(4.0, -1, f64::from_bits(4)).to_bits(),
-        (-DENORM_MIN).to_bits()
-    );
+    // A negative-order subnormal just below a midpoint, and a point beside a nonzero root.
+    assert_eq!(xsf::assoc_legendre_p(2.0, -1, f64::from_bits(3)), DENORM_MIN);
     assert!(xsf::assoc_legendre_p(8.0, 0, 0.183_434_642_495_649_8) < 0.0);
+}
+
+#[test]
+fn test_pmv_integer_degree_near_roots() {
+    // Arb at the exact binary64 inputs.
+    for (m, v, x, expected) in [
+        (0, 8.0, 0.1834, 8.275_411_972_913_402e-5),
+        (-2, 10.0, 0.8814, -6.026_729_021_678_244e-7),
+        (3, 20.0, 0.7008, 0.099_113_900_267_416_52),
+        (-5, 25.0, 0.6393, -1.791_213_747_022_152_7e-13),
+    ] {
+        let values = [xsf::assoc_legendre_p(v, m, x), xsf::assoc_legendre_p(-v - 1.0, m, x)];
+        xsref::np_assert_allclose!(values, [expected; 2], rtol = 1e-15);
+    }
 }
 
 #[test]

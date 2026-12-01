@@ -9,6 +9,9 @@ use crate::utils::{EPSILON_SQ, MIN_SUBNORMAL_EXP, neg_one_pow};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::tools::int_x86;
 
+/// The relative tolerance of the series in `lpmv0`
+const LPMV0_EPS: f64 = 1e-14;
+
 pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
     // ========================================================
     // Purpose: Compute associated Legendre functions Pmn(x)
@@ -138,11 +141,10 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     let v0 = vx - f64::from(nv);
     // Near the origin, successive Taylor terms of the polynomial factor
     // shrink by at least half when |x|(v+1) <= 1, excluding other roots.
-    let linear_seed =
-        m >= 0 && v0 == 0.0 && (vx == f64::from(mx) + 1.0 || x.abs() * (vx + 1.0) <= 1.0);
+    let linear_seed = v0 == 0.0 && (vx == f64::from(mx) + 1.0 || x.abs() * (vx + 1.0) <= 1.0);
     // Unlike in xsf, round subnormal odd values once using the integer origin slope.
     if linear_seed && x.is_subnormal() && nv > mx && (nv - mx) % 2 == 1 {
-        if let Some(value) = lpmv_origin_subnormal(x, mx, nv) {
+        if let Some(value) = lpmv_origin_subnormal(x, m, nv) {
             return value;
         }
     }
@@ -187,6 +189,15 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
                 / (v0 + f64::from(j) - f64::from(mx));
             p0 = p1;
             p1 = pmv;
+        }
+        // Unlike in xsf, repeat an integer degree in double-double where the last step cancels by
+        // more than LPMV0_EPS / EPSILON, e.g. near a nonzero root.
+        let gap = vx - f64::from(mx);
+        if v0 == 0.0 && gap >= 2.0 && x.abs() < 1.0 {
+            let lead = (2.0 * vx - 1.0) * x * p0;
+            if pmv.abs() * gap * (LPMV0_EPS / f64::EPSILON) < lead.abs() {
+                pmv = lpmv_scaled_integer(x, mx, nv - mx);
+            }
         }
     } else {
         // For binary64 |x| < 1, sqrt(1-x²) rounds to at least 2^-26.
@@ -306,14 +317,14 @@ fn lpmv_origin_subnormal(x: f64, m: i32, n: i32) -> Option<f64> {
     if m >= 14 {
         return None;
     }
+    let (n, m) = (i64::from(n), i64::from(m));
     let phase = neg_one_pow(m + (n - m - 1) / 2) * x.signum();
-    let m = u128::try_from(m).ok()?;
-    let n = u128::try_from(n).ok()?;
-    // DLMF 14.5.2 gives the slope at zero, with magnitude (n + m)!! / (n - m - 1)!!.
-    let numerator = (1..=n + m)
+    let (sum, gap) = (u128::try_from(n + m).ok()?, u128::try_from(n - m).ok()?);
+    // DLMF 14.5.2 and 14.9.3 give the slope at zero, with magnitude (n + m)!! / (n - m - 1)!!.
+    let numerator = (1..=sum)
         .step_by(2)
         .try_fold(u128::from(x.abs().to_bits()), u128::checked_mul)?;
-    let denominator = (2..n - m).step_by(2).try_fold(1, u128::checked_mul)?;
+    let denominator = (2..gap).step_by(2).try_fold(1, u128::checked_mul)?;
     // The odd Ferrers expansion (DLMF 14.3.11 and 14.3.14) gives a nonlinear correction
     // that decreases the magnitude if nonzero. Here it can only change rounding at a tie.
     let units = numerator / denominator + u128::from(numerator % denominator > denominator / 2);
@@ -338,7 +349,7 @@ fn lpmv0(v: f64, m: i32, x: f64, linear_seed: bool, recover_diagonal: bool) -> f
     // NOTE: `(int)v` is UB for v >= 2^31 (x86: INT_MIN; Rust saturates), see lpmv.
 
     let el = 0.5772156649015329;
-    let eps = 1e-14;
+    let eps = LPMV0_EPS;
 
     let nv = v as i32;
     let v0 = v - f64::from(nv);
@@ -373,8 +384,7 @@ fn lpmv0(v: f64, m: i32, x: f64, linear_seed: bool, recover_diagonal: bool) -> f
 
     if v0 == 0.0 {
         // DLMF 14.3.4, 14.7.17, 15.2.4
-        // Unlike in xsf, use the exact linear factor directly or as a near-origin
-        // seed when the requested order needs no final gamma ratio.
+        // Unlike in xsf, use the exact linear factor directly or as a near-origin seed.
         if linear_seed && nv - m == 1 && c0.is_normal() {
             return -neg_one_pow(nv) * c0 * x;
         }
