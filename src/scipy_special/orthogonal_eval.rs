@@ -383,8 +383,9 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
     if let Some((rec, error)) = resolved {
         // skip `series` where it cancels and the recurrence is accurate to `HYP2F1_ETHRESH`, but
         // not where `hyp2f1` can use `1 - w`, as `series_loss` is that of the series in `w`
-        let transformed = w.as_f64().is_some_and(|w| w >= HYP2F1_RECUR_NEAR1);
-        if error <= HYP2F1_ETHRESH * rec.abs() && series_loss(x, n) > ln_tol && !transformed {
+        let near_left_endpoint = w.as_f64().is_some_and(|w| w >= HYP2F1_RECUR_NEAR1);
+        if !near_left_endpoint && error <= HYP2F1_ETHRESH * rec.abs() && series_loss(x, n) > ln_tol
+        {
             return Some(Z::from(rec));
         }
         let series = series();
@@ -489,9 +490,7 @@ fn jacobi_segment_recurrence(x: f64, n: f64, lam: f64, c: f64) -> Option<(f64, f
     let (m, w) = (n.floor(), (Dd::ONE - x).mul_pwr2(0.5));
     // `n - m + 1` is exact, as `n - j` is for integer `0 <= j <= n`
     let (v, b) = (n - m, Dd::new(n - m) + lam);
-    // first the seed with the larger `b`, whose tail bound in `jacobi_seed` is larger
-    let (g1, e1) = jacobi_seed(v + 1.0, b + 1.0, c, w)?;
-    let (g0, e0) = jacobi_seed(v, b, c, w)?;
+    let ((g0, e0), (g1, e1)) = (jacobi_seed(v, b, c, w)?, jacobi_seed(v + 1.0, b + 1.0, c, w)?);
     // `U` and `S` from `(1, 0)` and `(0, 1)`, and their Casoratian `C_k = (q / r) C_{k-1}`
     let (mut g, mut u, mut s) = ((g0, g1), (1.0, 0.0), (0.0, 1.0));
     let (mut casoratian, mut u_error, mut s_error) = (1.0, e0, e1);
