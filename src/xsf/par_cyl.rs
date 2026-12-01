@@ -10,6 +10,7 @@
 //! return NaN if the allocation of their work buffer fails.
 
 use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, LN_2, PI, SQRT_2, TAU};
+use core::ops::{Add, Mul, Sub};
 
 use num_complex::Complex64;
 use num_traits::ToPrimitive;
@@ -908,13 +909,13 @@ fn seq_orders(v: f64) -> (f64, usize) {
 
 /// `f(w)` for `w = v0 + k`, `k = 0..=n`, or from the finite values `recur` returns by
 /// `y_w' = x / 2 y_w - c y_{w+1}`, where `recur` runs only on an exact order lattice
-fn pb_seq(
+fn pb_seq<F: FnMut(f64) -> (f64, f64)>(
     (v0, n): (f64, usize),
     x: f64,
-    mut f: impl FnMut(f64) -> (f64, f64),
+    mut f: F,
     ca: impl Fn(f64) -> (f64, f64),
     recur: impl FnOnce() -> Option<Vec<f64>>,
-    recover: impl FnOnce() -> Option<(Vec<f64>, Vec<f64>)>,
+    recover: impl FnOnce(&mut F) -> Option<(Vec<f64>, Vec<f64>)>,
 ) -> (Vec<f64>, Vec<f64>) {
     let w = |k: usize| v0 + k as f64;
     // `recur` steps w by exactly 1, so it is unusable if v0 + 1 rounds off v0 (only if v < 1, since
@@ -927,7 +928,7 @@ fn pb_seq(
         .flatten()
         .filter(|y| y.iter().all(|t| t.is_finite()))
     else {
-        return recover().unwrap_or_else(|| (0..=n).map(|k| f(w(k))).unzip());
+        return recover(&mut f).unwrap_or_else(|| (0..=n).map(|k| f(w(k))).unzip());
     };
     let dy = (0..=n)
         .map(|k| {
@@ -1167,6 +1168,13 @@ fn airy_coefs(t: f64, eps: f64) -> (f64, f64, [[f64; 5]; 4]) {
 /// `|l|` beyond which a mantissa of moderate size times `e^l` under- or overflows
 const HUGE_EXP: f64 = 1000.0;
 
+fn pbdv_outer_exp<T>(p: f64, s: T, m: f64, l4: f64, log: T) -> T
+where
+    T: Mul<f64, Output = T> + Add<Output = T> + Sub<f64, Output = T>,
+{
+    s * -p + log * m - 0.5 * m - l4
+}
+
 /// `D_v(y)`, `D_v'(y)`, `Gamma(v + 1) V(-v - 1/2, y)` and its derivative, for `v >= 20`, `y >= 0`,
 /// as mantissas (with exponents `ea` for `D_v`, and `eb`), by 12.10.35-38
 fn pbdv_airy(v: f64, y: f64) -> ([f64; 4], f64, f64) {
@@ -1181,7 +1189,7 @@ fn pbdv_airy(v: f64, y: f64) -> ([f64; 4], f64, f64) {
     let lh = 0.5 * m * (m.ln() - 1.0) - l4;
     let (ea, eb) = if t > 1.0 {
         let s = ((0.5 * y - rm) * (0.5 * y + rm)).sqrt();
-        let ea = -0.5 * y * s + m * (0.5 * y + s).ln() - 0.5 * m - l4;
+        let ea = pbdv_outer_exp(0.5 * y, s, m, l4, (0.5 * y + s).ln());
         (ea, 2.0 * lh - ea)
     } else {
         (lh, lh)
@@ -1398,6 +1406,10 @@ fn pbdv_large_neg_x(v: f64, y: f64) -> (f64, f64) {
     (mul_exp(r * w, e), mul_exp(r * wp, e))
 }
 
+fn pbvv_log_norm(m: f64) -> f64 {
+    -0.5 * (4.0 * TAU * m).ln() - ln_gamma_ratio(m)
+}
+
 /// `V_v(x)`, `V_v'(x)` for `v >= 20`, by 12.10.37 with `V_v = Ubar_v / Gamma(v + 1)` (see
 /// `pbdv_airy`), and by `V_v(-y) = -sin(pi v) / Gamma(v + 1) D_v(y) - cos(pi v) V_v(y)` (12.2.16)
 fn pbvv_airy(v: f64, x: f64) -> (f64, f64) {
@@ -1405,7 +1417,7 @@ fn pbvv_airy(v: f64, x: f64) -> (f64, f64) {
     let m = v + 0.5;
     // e^l = e^eb / Gamma(v + 1), with ea + eb = 2 ln h(mu) (see `pbdv_airy`) and
     // Gamma(v + 1) = sqrt(2 pi) (m / e)^m e^(ln_gamma_ratio(m))
-    let g = -0.5 * (4.0 * TAU * m).ln() - ln_gamma_ratio(m);
+    let g = pbvv_log_norm(m);
     let l = g - ea;
     if x >= 0.0 {
         return (mul_exp(ub, l), mul_exp(ubp, l));
@@ -1788,7 +1800,7 @@ fn pb_scaled_finish(
     (h, sign): (f64, f64),
     ca: impl Fn(f64) -> (f64, f64),
     seed_error: f64,
-    resolve: impl Fn(f64) -> (f64, f64),
+    mut resolve: impl FnMut(f64) -> (f64, f64),
 ) -> Option<(Vec<f64>, Vec<f64>)> {
     // At t >= sqrt(2), ratio errors contract by at least 1/2. Allow 4 eps per step
     // after summing the geometric series. The derivative subtraction amplifies by at most 5.
@@ -1829,6 +1841,69 @@ fn pb_scaled_finish(
     }
     ys.truncate(n + 1);
     Some((ys, dy))
+}
+
+fn pb_scaled_airy<const D: bool>(v: f64, y: f64) -> (f64, Dd) {
+    let ([.., ub, _], _, _) = pbdv_airy(v, y);
+    let m = v + 0.5;
+    let p = 0.5 * y;
+    let s = (Dd::new(p) * p - m).sqrt();
+    // The exponent error at each seed propagates through the sweep.
+    let l4 = 0.25 * (4.0 * m).ln();
+    let ea = pbdv_outer_exp(p, s, m, l4, ln_dd(s + p));
+    let g = if D {
+        (ln_dd(m) - 1.0) * m - 2.0 * l4
+    } else {
+        Dd::new(pbvv_log_norm(m))
+    };
+    (ub, g - ea)
+}
+
+#[cold]
+#[inline(never)]
+fn pb_scaled_backward<const D: bool>(
+    orders @ (v0, n): (f64, usize),
+    x: f64,
+    scalar: impl FnMut(f64) -> (f64, f64),
+) -> Option<(Vec<f64>, Vec<f64>)> {
+    let y = x.abs();
+    let w = v0 + n as f64;
+    if !pb_scaled_outer(w, y) {
+        return None;
+    }
+    let scale = if D {
+        0.0
+    } else {
+        // The extra power of y covers the Airy normalization in the reciprocal D bound.
+        pb_scaled_gaussian(w + 1.0, y)?
+    };
+    let sign = if D {
+        -sinpi(v0)
+    } else if x < 0.0 {
+        -cospi(v0)
+    } else {
+        1.0
+    };
+    if sign == 0.0 {
+        return None;
+    }
+    // At t >= sqrt(2) the other reflection term is below roundoff.
+    // Unlike in xsf, seed the backward recurrence at the two largest orders.
+    let (a, ea) = pb_scaled_airy::<D>(w, y);
+    let (b, eb) = pb_scaled_airy::<D>(w + 1.0, y);
+    let scale = if D { ea.hi } else { scale };
+    let seed = |u, e: Dd| mul_exp(u * (1.0 + e.lo), e.hi);
+    let seeds = |_, _| (seed(a, ea - scale), seed(b, eb - scale));
+    let ca = |w| if D { (1.0, w) } else { (w + 1.0, 1.0) };
+    let ys = pb_recur(orders, y, seeds, ca, w)?;
+    // Use the leading A and B corrections as a margin for the omitted terms (DLMF 12.10.37).
+    // Bi'/Bi is at most sqrt(z) here, so B starts at mu^-2, and A_1 at mu^-4.
+    // At t >= sqrt(2), |sqrt(zeta) B_0| < 1 and |A_1| < 2 (12.10.42).
+    // Allow eight eps for the rounded Airy mantissa, normalization and split exponential.
+    let inv_mu2 = (2.0 * (w + 0.5)).recip();
+    let seed_error = inv_mu2 * (1.0 + 2.0 * inv_mu2) + 8.0 * f64::EPSILON;
+    // Unlike in xsf, use the scalar fallback only for cutoff-adjacent components.
+    pb_scaled_finish(orders, x, ys, ((0.5 * scale).exp(), sign), ca, seed_error, scalar)
 }
 
 /// Parabolic cylinder functions $D_v(x)$ and their derivatives for a sequence of orders
@@ -1895,7 +1970,13 @@ pub fn pbdv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
         }
         pbdv(w, x)
     };
-    pb_seq(orders, x, scalar, ca, ys, || pb_scaled_d(orders, x))
+    pb_seq(orders, x, scalar, ca, ys, |scalar| {
+        if x >= 0.0 || v0 == 0.0 {
+            pb_scaled_d(orders, x)
+        } else {
+            pb_scaled_backward::<true>(orders, x, scalar)
+        }
+    })
 }
 
 /// Parabolic cylinder functions $V_v(x)$ and their derivatives for a sequence of orders
@@ -1961,7 +2042,7 @@ pub fn pbvv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
         }
         pbvv(w, x)
     };
-    pb_seq(orders, x, scalar, ca, ys, || None)
+    pb_seq(orders, x, scalar, ca, ys, |scalar| pb_scaled_backward::<false>(orders, x, scalar))
 }
 
 /// Parabolic cylinder functions $D_n(z)$ and their derivatives for the orders $0, \ldots, n$

@@ -907,6 +907,14 @@ fn test_pbdv_seq_scaled_seed() {
 }
 
 #[test]
+fn test_pbvv_seq_scaled_reflection() {
+    // Arb references. The positive-side derivative overflows before reflection.
+    let (v, vp) = xsf::pbvv_seq(20.49, -53.5);
+    let expected = [-3.880_595_088_918_655e306, 1.036_977_480_244_499e308];
+    xsref::np_assert_allclose!(&[v[0], vp[0]], &expected, rtol = 1e-14, atol = 0.0);
+}
+
+#[test]
 fn test_pbdv_pbvv_seq_nan() {
     for (y, yp) in [xsf::pbdv_seq(2.5, f64::NAN), xsf::pbvv_seq(2.5, f64::NAN)] {
         assert_eq!((y.len(), yp.len()), (3, 3));
