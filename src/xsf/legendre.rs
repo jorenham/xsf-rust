@@ -140,7 +140,6 @@ fn forward_recur<T: Num, const K: usize>(
     res: &mut [T; K],
     mut f: impl FnMut(i32, &[T; K]),
 ) -> T {
-    let mut lead = T::from(0.0);
     let mut it = first;
     while it.wrapping_sub(first) != int(K) && it != last {
         forward_recur_rotate_left(res);
@@ -150,22 +149,25 @@ fn forward_recur<T: Num, const K: usize>(
     }
 
     if last.wrapping_sub(first) > int(K) {
+        let mut coef = [T::from(0.0); K];
+        let mut previous = T::from(0.0);
         while it != last {
-            let mut coef = [T::from(0.0); K];
+            coef = [T::from(0.0); K];
             r(it, &mut coef);
 
             let tmp = dot(&coef, res);
-            if !T::COMPLEX {
-                lead = mul_recurrence_term(coef[K - 1], res[K - 1]);
-            }
+            previous = res[K - 1];
             forward_recur_shift_left(res);
             res[K - 1] = tmp;
 
             f(it, res);
             it = it.wrapping_add(1);
         }
+        if !T::COMPLEX {
+            return mul_recurrence_term(coef[K - 1], previous);
+        }
     }
-    lead
+    T::from(0.0)
 }
 
 fn backward_recur<T: Num, const K: usize>(
@@ -479,6 +481,7 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num, const ALL: bool>(
         return p[1];
     }
     if z.real().abs() == 1.0 && z.imag() == 0.0 {
+        // Unlike in xsf, scalar calls evaluate only the requested degree at z = +/-1.
         if !ALL {
             assoc_legendre_p_pm1::<NORM, T>(n, m, z, &mut p[1]);
             return p[1];
@@ -617,6 +620,7 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
 fn assoc_legendre_p_t<const NORM: bool, T: Num>(n: i32, m: i32, z: T, branch_cut: i32) -> T {
     let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, m, z, branch_cut, m >= 0);
     let mut diagonal = (T::from(0.0), 0);
+    // Unlike in xsf, use the order-zero seed directly for real arguments.
     if !T::COMPLEX && m == 0 {
         diagonal.0 = assoc_legendre_p_seed_00::<NORM, T>();
     } else {
