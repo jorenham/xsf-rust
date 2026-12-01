@@ -261,6 +261,46 @@ fn test_assoc_legendre_p_diagonal_underflow() {
 }
 
 #[test]
+fn test_assoc_legendre_p_complex_diagonal_underflow() {
+    // Arb type 2 at the exact binary64 inputs.
+    let z = c64(1.0, 1e-15);
+    let expected = c64(-1.013_272_645_025_414_8e-287, 1.013_272_645_025_263_7e-287);
+    let values = xsf::assoc_legendre_p_all(101, 60, z);
+    xsref::np_assert_allclose!(
+        [xsf::assoc_legendre_p(101, 57, z), values[101][57]],
+        [expected; 2],
+        rtol = 3e-14
+    );
+    for (n, expected) in [(73, -0.0), (74, -DENORM_MIN)] {
+        let scalar = xsf::assoc_legendre_p(n, 60, z);
+        for value in [scalar, values[n as usize][60]] {
+            assert_eq!(value.re.to_bits(), expected.to_bits());
+            assert_eq!(value.im.to_bits(), (-0.0f64).to_bits());
+        }
+    }
+
+    let z = c64(-1.0, 1e-218);
+    let expected = c64(-2.706_328_34e-315, 2.706_328_34e-315);
+    assert_eq!(xsf::assoc_legendre_p(200, 3, z), expected);
+    assert_eq!(xsf::assoc_legendre_p_all(200, 3, z)[200][3], expected);
+}
+
+#[test]
+fn test_assoc_legendre_p_norm_complex_diagonal_underflow() {
+    // Arb type 2 with the associated Legendre normalization.
+    let z = c64(1.0, 5e-12);
+    let expected = c64(-6.532_747_506_559_559e-298, -6.406_911_796_392_223e-307);
+    xsref::np_assert_allclose!(
+        [
+            xsf::assoc_legendre_p_norm(160, 60, z),
+            xsf::assoc_legendre_p_norm_all(160, 60, z)[160][60]
+        ],
+        [expected; 2],
+        rtol = 3e-14
+    );
+}
+
+#[test]
 fn test_assoc_legendre_p_overflow() {
     // Arb at the exact binary64 inputs.
     let x = 0.05723;
