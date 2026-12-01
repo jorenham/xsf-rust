@@ -19,7 +19,8 @@ const SHAPE_EXP: i32 = f64::MAX_EXP - BIG_EXP - u32::BITS as i32 - 3;
 const SHAPE_UNIT: f64 = pow2(SHAPE_EXP - f64::MAX_EXP);
 
 /// Rescale the pair before division, bounding the quotient by BIG.
-fn rescale_before_division<T: Real>(q: &mut T, numerator: &mut T, w: T, big: T) -> i64 {
+fn rescale_before_division<T: Real>(q: &mut T, numerator: &mut T, w: T) -> i64 {
+    let big = T::from_f64(BIG);
     let limit = w.abs() * big;
     let mut scale = 0;
     while numerator.to_f64().is_finite() && numerator.abs() > limit {
@@ -31,8 +32,8 @@ fn rescale_before_division<T: Real>(q: &mut T, numerator: &mut T, w: T, big: T) 
 
 /// `q_n` of `q_{k+1} = (u q_k - v q_{k-1}) / w`, where `(u, v, w) = coef(k)`
 ///
-/// The values are rescaled by powers of 2 to reduce intermediate overflow.
-/// Return the scaled value, the number of rescalings by BIG, and the cancellation flag.
+/// The values are rescaled by powers of 2 to reduce intermediate overflow. `SCALED` also rescales
+/// before the division, and returns the number of rescalings by BIG instead of applying it.
 fn recurrence<T: Real, const SCALED: bool>(
     n: u32,
     mut q0: T,
@@ -51,7 +52,7 @@ fn recurrence<T: Real, const SCALED: bool>(
         (p, q) = (u * q1, v * q0);
         difference = p - q;
         if SCALED {
-            scale += rescale_before_division(&mut q1, &mut difference, w, big);
+            scale += rescale_before_division(&mut q1, &mut difference, w);
         }
         (q0, q1) = (q1, difference / w);
         if q1.abs() > big {
@@ -62,7 +63,11 @@ fn recurrence<T: Real, const SCALED: bool>(
         let mass = p.abs().to_f64() + q.abs().to_f64();
         mass.is_normal() && difference.abs().to_f64() <= cancellation_tol * mass
     };
-    (q1, scale, cancels)
+    if SCALED {
+        (q1, scale, cancels)
+    } else {
+        ((0..scale).fold(q1, |q, _| q * big), 0, cancels)
+    }
 }
 
 /// `(A_k, C_k)` of the recurrence in `n` (DLMF 18.22.3), for `k >= 1`
@@ -84,7 +89,7 @@ fn hahn_a_c<const SCALED: bool>(k: f64, a1: f64, b1: f64, big_n: f64) -> (f64, f
 /// `Q_n(x)` by the recurrence in `n` (DLMF 18.22.2-3)
 fn hahn_q_n<const SCALED: bool>(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
     let q1 = 1.0 - (a1 + b1) * x / (a1 * big_n);
-    let (q, scale, _) = recurrence::<_, false>(
+    recurrence::<_, false>(
         n,
         1.0,
         q1,
@@ -93,8 +98,8 @@ fn hahn_q_n<const SCALED: bool>(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) ->
             (a + c - x, c, a)
         },
         0.0,
-    );
-    (0..scale).fold(q, |q, _| q * BIG)
+    )
+    .0
 }
 
 /// `Q_n(x)` for integer `x` by the difference equation in `x` (DLMF 18.22.10-11), from
@@ -119,19 +124,14 @@ fn hahn_q_x<T: Real, const SCALED: bool>(
     } else {
         one
     };
-    let (a1, b1) = if SCALED {
-        (a1 * unit, b1 * unit)
-    } else {
-        (a1, b1)
-    };
-    let j = n - one;
-    let j = if SCALED { j * unit } else { j };
+    let scaled = |v: T| if SCALED { v * unit } else { v };
+    let (a1, b1, j) = (scaled(a1), scaled(b1), scaled(n - one));
     let lambda = n * (j + a1 + b1);
     let denominator = a1 * big_n;
     let (q1, initial_scale) = if SCALED {
         // Expanded, so that small terms survive when n is close to big_n.
         let mut numerator = q0 * ((big_n - n) * a1 - n * b1 - n * j);
-        let scale = rescale_before_division(&mut q0, &mut numerator, denominator, T::from_f64(BIG));
+        let scale = rescale_before_division(&mut q0, &mut numerator, denominator);
         (numerator / denominator, scale)
     } else {
         (q0 * (one - lambda / denominator), 0)
@@ -142,20 +142,13 @@ fn hahn_q_x<T: Real, const SCALED: bool>(
         q1,
         |k| {
             let k = T::from_f64(k);
-            let (a, c) = if SCALED {
-                ((k * unit + a1) * (k - big_n), k * ((k - big_n) * unit - b1))
-            } else {
-                ((k + a1) * (k - big_n), k * (k - b1 - big_n))
-            };
+            let kn = k - big_n;
+            let (a, c) = ((scaled(k) + a1) * kn, k * (scaled(kn) - b1));
             (lambda + a + c, c, a)
         },
         cancellation_tol,
     );
-    if SCALED {
-        (q, initial_scale + scale, cancels)
-    } else {
-        ((0..scale).fold(q, |q, _| q * T::from_f64(BIG)), 0, cancels)
-    }
+    (q, initial_scale + scale, cancels)
 }
 
 /// Repeat the same difference equation with the original shape parameters.
