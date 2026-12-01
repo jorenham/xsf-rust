@@ -192,10 +192,9 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         }
         // Unlike in xsf, repeat an integer degree in double-double where the last step cancels by
         // more than LPMV0_EPS / EPSILON, e.g. near a nonzero root.
-        let gap = vx - f64::from(mx);
-        if v0 == 0.0 && gap >= 2.0 && x.abs() < 1.0 {
+        if v0 == 0.0 && excess >= 2.0 && x.abs() < 1.0 {
             let lead = (2.0 * vx - 1.0) * x * p0;
-            if pmv.abs() * gap * (LPMV0_EPS / f64::EPSILON) < lead.abs() {
+            if pmv.abs() * excess * (LPMV0_EPS / f64::EPSILON) < lead.abs() {
                 pmv = lpmv_scaled_integer(x, mx, nv - mx);
             }
         }
