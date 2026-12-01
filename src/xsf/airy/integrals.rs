@@ -345,8 +345,9 @@ const fn anchor(i: usize) -> f64 {
 /// Right endpoint of the last Taylor cell, included in that cell.
 pub(super) const LAST_ENDPOINT: f64 = anchor(SEEDS.len());
 
-/// Each row covers a half-unit cell starting at its grid anchor. The coefficients are grouped by
-/// degree so each Horner step loads all four lanes together.
+/// Taylor coefficients by cell, descending degree, and lane, so each Horner step reads the four lanes
+/// side by side. Each cell covers a half unit from its grid anchor; the oscillating Bi lane is
+/// expanded about `BI_NEG_ANCHORS` instead.
 static COEFFS: [[[f64; 4]; DEGREE + 1]; SEEDS.len()] = {
     let mut table = [[[0.0; 4]; DEGREE + 1]; SEEDS.len()];
     let mut i = 0;
