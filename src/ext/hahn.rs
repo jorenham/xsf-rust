@@ -10,11 +10,10 @@ use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
 const BIG: f64 = pow2(BIG_EXP);
 const BIG_EXP: i32 = f64::MAX_EXP / 2;
 
-/// Scale for the shape parameters and additive lattice offsets when forming coefficients.
+/// Scale for the shapes and lattice offsets in the coefficients.
 ///
-/// For products with recurrence values already at most BIG, reserve a u32 factor and three bits:
-/// two for adding the lattice coefficients and one for subtracting the recurrence products.
-/// Each scaled shape is below 2^477, so their sum is below 2^478.
+/// Reserves a u32 factor and three bits for products with recurrence values at most BIG: two
+/// for the coefficient sums, one for the recurrence difference.
 #[allow(clippy::cast_possible_wrap)]
 const SHAPE_EXP: i32 = f64::MAX_EXP - BIG_EXP - u32::BITS as i32 - 3;
 const SHAPE_UNIT: f64 = pow2(SHAPE_EXP - f64::MAX_EXP);
@@ -115,10 +114,8 @@ fn hahn_q_x<T: Real, const SCALED: bool>(
     let n = T::from_f64(f64::from(n));
     let big_n = T::from_f64(big_n);
     let one = T::from_f64(1.0);
-    // With a1 >= b1, the first update has magnitude at most about |q0|. Allow a factor of two
-    // for the degree offset and rounding when checking that both starting values fit below BIG.
-    // The normalized seed meets that bound, and pre-division rescaling also bounds |q1| when
-    // b1 > a1. Use the larger shape to keep the lattice products away from underflow.
+    // Scale by the larger shape to keep the lattice products away from underflow. The
+    // normalized seed and the rescaling before the division keep both starting values below BIG.
     let unit = if SCALED {
         let (_, exp) = frexp_f64(a1.to_f64().max(b1.to_f64()));
         T::from_f64(pow2(SHAPE_EXP - exp))
@@ -135,7 +132,7 @@ fn hahn_q_x<T: Real, const SCALED: bool>(
     let lambda = n * (j + a1 + b1);
     let denominator = a1 * big_n;
     let (q1, initial_scale) = if SCALED {
-        // Expand denominator - lambda so that small terms survive when n is close to big_n.
+        // Expanded, so that small terms survive when n is close to big_n.
         let mut numerator = q0 * ((big_n - n) * a1 - n * b1 - n * j);
         let scale = rescale_before_division(&mut q0, &mut numerator, denominator, T::from_f64(BIG));
         (numerator / denominator, scale)
@@ -227,8 +224,7 @@ fn hahn_q_big_n<T: Real>(n: u32, a1: T, b1: T) -> T {
     })
 }
 
-/// A reflected seed with a separate binary exponent, so it can grow back from underflow or
-/// shrink back from overflow.
+/// A reflected seed with its own binary exponent, so it can recover from underflow or overflow.
 fn hahn_q_scaled_seed(n: u32, a1: Dd, b1: Dd) -> (Dd, i64) {
     let mut q = Dd::new(neg_one_pow(n));
     let mut exp = 0;
@@ -254,9 +250,8 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
     let (a, b) = (a1 * SHAPE_UNIT, b1 * SHAPE_UNIT);
     let (a_k, c_k) = hahn_a_c::<true>(f64::from(n - 1), a, b, big_n);
     let center = a_k + c_k;
-    // When the center rounds to within its error bound of x, start at the nearer endpoint.
-    // The two ratios in either coefficient contribute at most 8 and 7 rounding factors,
-    // including the shape shifts. Two products and the sum give 18 factors in all.
+    // If the center is within its rounding error of x, start at the nearer endpoint. The two
+    // coefficients have at most 8 and 7 rounding factors, plus two products and the sum.
     let error = (8.0 + 7.0 + 2.0 + 1.0) * (f64::EPSILON / 2.0);
     let reflect = if (x - center).abs() <= center * (error / (1.0 - error)) {
         x > big_n - x
@@ -264,7 +259,7 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
         x > center
     };
     let steps = if reflect { big_n - x } else { x };
-    // Use the degree recurrence if the stable endpoint is farther away than the degree.
+    // The lattice recurrence if the stable endpoint is within n steps, else the degree one.
     if steps <= f64::from(n) {
         let (a, b, q0, exp) = if reflect {
             let (q, e) = hahn_q_scaled_seed(n, Dd::new(a1), Dd::new(b1));
@@ -272,11 +267,10 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
         } else {
             (a1, b1, Dd::ONE, 0)
         };
-        // Keep the seed normalized so the lattice products retain precision near underflow
-        // and have room to grow near overflow.
+        // A normalized seed keeps the lattice products away from underflow and overflow.
         let (q, scale, _) =
             hahn_q_x::<_, true>(n, Dd::new(a), Dd::new(b), big_n, steps as u32, q0, 0.0);
-        // If the recurrence is nonfinite with a small seed (negative exponent), keep the seed.
+        // A nonfinite recurrence from a tiny seed: keep the seed.
         if exp < 0 && !q.is_finite() {
             return q0.ldexp(exp.max(i64::from(i32::MIN)) as i32).hi;
         }
