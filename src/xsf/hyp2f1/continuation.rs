@@ -29,6 +29,7 @@ const TAYLOR_MAX_TERMS: u64 = 20 * HYP2F1_MAXITER;
 //
 // With e_k = F^(k)(p) h^k / k!, the equation gives p (1 - p) (k + 2) (k + 1) e_(k+2) =
 // (k + a) (k + b) h^2 e_k - ((1 - 2p) k + c - (a + b + 1) p) (k + 1) h e_(k+1).
+#[inline(never)]
 fn hyp2f1_taylor_step<T: Num + AddAssign, const N: usize>(
     a: f64,
     b: f64,
@@ -84,6 +85,12 @@ fn hyp2f1_taylor_step<T: Num + AddAssign, const N: usize>(
     Some((next, [abs_sum, abs_derivative / h.abs()], terms))
 }
 
+#[derive(Clone, Copy)]
+enum TaylorTransfer {
+    Ready([[C64; 2]; 2]),
+    Deferred { center: C64, step: C64 },
+}
+
 /// F(a, b; c; z) for c > 0, a or b > 0 and |1 - z| < 1 by analytic continuation of the Maclaurin
 /// series at x0 = min(1/2, 1 - |1 - z|) along the real axis to 1 - |1 - z| and then along the
 /// circle about 1 through z, with its estimated error, and whether it recovered from overflow:
@@ -92,7 +99,13 @@ fn hyp2f1_taylor_step<T: Num + AddAssign, const N: usize>(
 /// halved. For |1 - z| > 1 and Re z < 1, the same for its Pfaff transform.
 //
 // On that path, the nearest singular point is 1, or 0 near x0 if x0 < 1/2.
-fn hyp2f1_continued(a: f64, b: f64, c: f64, z: C64) -> Option<(Estimate, bool)> {
+fn hyp2f1_continued(
+    a: f64,
+    b: f64,
+    c: f64,
+    z: C64,
+    reference: Option<C64>,
+) -> Option<(Estimate, bool)> {
     // Unlike in xsf, also continue the Pfaff transform: F(a, b; c; z) = (1 - z)^(-a)
     // F(a, c - b; c; z / (z - 1)) (DLMF 15.8.1), whose argument is within the unit circle about 1
     // if z is not, and off the cut for Re z < 1.
@@ -175,11 +188,19 @@ fn hyp2f1_continued(a: f64, b: f64, c: f64, z: C64) -> Option<(Estimate, bool)> 
     // steps, whose columns start from F = 1, F' = 0 and F = 0, F' = 1. The estimate does not count
     // the roundings of the partial sums, so it may fall short by about 10%, which
     // the factor 2 in the comparison below absorbs.
-    // (the Maclaurin sums first, before any step, each with the scale of its x as below)
-    let mut steps = vec![([[C64::ZERO; 2]; 2], errors, 0)];
+    let mut steps = Vec::new();
     // (with x = [F, F'] 2^-scale, as they can overflow on the way to a result in range)
     let (mut x, mut p, mut turned, mut terms, mut scale) = (x, start, 0.0, TAYLOR_MAX_TERMS, 0);
     let columns = [[C64::ONE, C64::ZERO], [C64::ZERO, C64::ONE]];
+    let resolve = |transfer, terms: &mut u64| match transfer {
+        TaylorTransfer::Ready(transfer) => Some(transfer),
+        TaylorTransfer::Deferred { center, step } => {
+            let (transfer, _, remaining) =
+                hyp2f1_taylor_step(a, b, c, center, step, columns, *terms)?;
+            *terms = remaining;
+            Some(transfer)
+        },
+    };
     while p != z {
         let radial = p.re < end;
         let q = if radial {
@@ -197,49 +218,80 @@ fn hyp2f1_continued(a: f64, b: f64, c: f64, z: C64) -> Option<(Estimate, bool)> 
             return None;
         }
         let h = q - p;
-        let initial = [x, columns[0], columns[1]];
-        let real_step = if radial
-            // Preserve signed zeros at real targets.
-            && !z.is_real()
-            // Avoid scaled division since p * (1 - p) >= h / 2 on radial steps.
-            && h.re >= 2.0 * DIV_SCALE_BELOW
-            && x.iter().all(|v| v.is_real() && v.re.is_normal())
-        {
-            let real = initial.map(|v| v.map(|v| v.re));
-            hyp2f1_taylor_step(a, b, c, p.re, h.re, real, terms)
-                .filter(|(next, abs, _)| {
-                    next.iter().flatten().all(|v| v.is_normal())
-                        && abs.iter().all(|v| v.is_finite())
-                })
-                .map(|(next, abs, remaining)| (next.map(|v| v.map(C64::from)), abs, remaining))
+        // Unlike in xsf, defer the transfer columns on arc steps.
+        let defer = reference.is_some() && !radial;
+        let (next, transfer, abs, remaining) = if defer {
+            let ([next], abs, remaining) = hyp2f1_taylor_step(a, b, c, p, h, [x], terms)?;
+            (next, TaylorTransfer::Deferred { center: p, step: h }, abs, remaining)
         } else {
-            None
+            let initial = [x, columns[0], columns[1]];
+            let real_step = if radial
+                // Preserve signed zeros at real targets.
+                && !z.is_real()
+                // Avoid scaled division since p * (1 - p) >= h / 2 on radial steps.
+                && h.re >= 2.0 * DIV_SCALE_BELOW
+                && x.iter().all(|v| v.is_real() && v.re.is_normal())
+            {
+                let real = initial.map(|v| v.map(|v| v.re));
+                hyp2f1_taylor_step(a, b, c, p.re, h.re, real, terms)
+                    .filter(|(next, abs, _)| {
+                        next.iter().flatten().all(|v| v.is_normal())
+                            && abs.iter().all(|v| v.is_finite())
+                    })
+                    .map(|(next, abs, remaining)| (next.map(|v| v.map(C64::from)), abs, remaining))
+            } else {
+                None
+            };
+            let ([next, t0, t1], abs, remaining) =
+                real_step.or_else(|| hyp2f1_taylor_step(a, b, c, p, h, initial, terms))?;
+            (next, TaylorTransfer::Ready([t0, t1]), abs, remaining)
         };
-        let ([next, t0, t1], abs, remaining) =
-            real_step.or_else(|| hyp2f1_taylor_step(a, b, c, p, h, initial, terms))?;
         terms = remaining;
-        steps.push(([t0, t1], abs, scale));
+        steps.push((transfer, abs, scale));
+        // An intermediate arc point should have Re(q) >= end. If cos overshoots one,
+        // settle the term budget before another radial step can try the real recurrence.
+        if defer && q != z && q.re < end {
+            for (transfer, _, _) in &mut steps {
+                *transfer = TaylorTransfer::Ready(resolve(*transfer, &mut terms)?);
+            }
+        }
         // (rescaled, as the equation is linear, exactly while the scaled values stay normal)
         let (next, shift) = normalized(next);
         (x, p, scale) = (next, q, scale + shift);
         recovered |= scale > f64::MAX_EXP;
     }
+    let (value, pfaff_error) = match power {
+        Some(power) => {
+            let argument = x[1].norm() * z.norm() * f64::EPSILON;
+            (power * x[0], Some((power.norm(), argument)))
+        },
+        None => (x[0], None),
+    };
+    let value = value.ldexp(scale);
+    let absolute_error = |error| {
+        let error = pfaff_error.map_or(error, |(norm, argument)| norm * (error + argument));
+        ldexp_f64(error, scale)
+    };
+    let distance = reference.map(|reference| (reference - value).norm());
     // (with the row times 2^-row_scale, as it grows like F and F')
     let (mut row, mut row_scale, mut error) = ([C64::ONE, C64::ZERO], 0, 0.0);
     for (transfer, abs, at) in steps.into_iter().rev() {
         let unit = ldexp_f64(f64::EPSILON, row_scale + at - scale);
         error += (row[0].l1_norm() * abs[0] + row[1].l1_norm() * abs[1]) * unit;
+        // Unlike in xsf, reject the retry once its partial error covers the disagreement.
+        // All remaining additions and the final rescaling are monotone for nonnegative errors.
+        if distance.is_some_and(|distance| distance <= 2.0 * absolute_error(error)) {
+            return None;
+        }
+        let transfer = resolve(transfer, &mut terms)?;
         let (next, shift) = normalized(transfer.map(|t| row[0] * t[0] + row[1] * t[1]));
         (row, row_scale) = (next, row_scale + shift);
     }
-    // (for the Pfaff transform, also the rounding of its argument z / (z - 1), times |F'| there)
-    let (value, error) = power.map_or((x[0], error), |power| {
-        let argument = x[1].norm() * z.norm() * f64::EPSILON;
-        (power * x[0], power.norm() * (error + argument))
-    });
+    let unit = ldexp_f64(f64::EPSILON, row_scale - scale);
+    error += (row[0].l1_norm() * errors[0] + row[1].l1_norm() * errors[1]) * unit;
     let estimate = Estimate {
-        value: value.ldexp(scale),
-        error: ldexp_f64(error, scale),
+        value,
+        error: absolute_error(error),
     };
     Some((estimate, recovered))
 }
@@ -258,7 +310,7 @@ pub(crate) fn hyp2f1_continued_c64(
     c: f64,
     z: Complex64,
 ) -> Option<(Complex64, f64)> {
-    hyp2f1_continued(a, b, c, z.into()).map(|(f, _)| (f.value.into(), f.error))
+    hyp2f1_continued(a, b, c, z.into(), None).map(|(f, _)| (f.value.into(), f.error))
 }
 
 // Unlike in xsf, continue the second solution at zero if it dominates in DLMF 15.10.19.
@@ -299,7 +351,7 @@ fn mixed_second_solution(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     if !scale.is_normal() {
         return None;
     }
-    let (f, _) = hyp2f1_continued(p.hi, q.hi, r.hi, z)?;
+    let (f, _) = hyp2f1_continued(p.hi, q.hi, r.hi, z, None)?;
     let value = -scale * (C64::cis(left.im + right.im) * f.value);
     let rounding = f64::EPSILON * (one_c.hi + balance.hi.abs() + left.norm() + right.norm());
     // Cover underflow in the unscaled continuation before applying the prefactor.
@@ -342,7 +394,8 @@ pub(super) fn hyp2f1_continuation_estimate(
         // Replace a failed sum only when the two values disagree beyond twice the estimated error.
         return (!result.is_finite() || (f.value - result).norm() > 2.0 * f.error).then_some(f);
     }
-    let (Estimate { value: f, error }, recovered) = hyp2f1_continued(a, b, c, z)?;
+    let reference = (result_error == 0.0 && result.is_finite()).then_some(result);
+    let (Estimate { value: f, error }, recovered) = hyp2f1_continued(a, b, c, z, reference)?;
     // (a first-order estimate, so only if well below one; NaN `result` is less accurate)
     let (tolerance, distance) = (f64::EPSILON.sqrt() * f.norm(), (result - f).norm());
     let less_accurate = result_error > error;
@@ -392,6 +445,6 @@ mod tests {
     #[test]
     fn test_hyp2f1_continued_maclaurin_overflow_at_0() {
         // The Maclaurin term recurrence overflows for any x0.
-        assert!(hyp2f1_continued(0.5, -1.3e308, 1.0, c64(0.25, 0.25)).is_none());
+        assert!(hyp2f1_continued(0.5, -1.3e308, 1.0, c64(0.25, 0.25), None).is_none());
     }
 }
