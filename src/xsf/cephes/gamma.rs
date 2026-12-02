@@ -10,11 +10,13 @@
 
 use crate::utils::{EGAMMA, LN_PI, LN_SQRT_TAU, SQRT_TAU, neg_one_pow};
 use crate::xsf::cephes::consts::MAXGAM;
+use crate::xsf::cephes::dd_real::{LOG2, frexp_f64};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
+use crate::xsf::cephes::psi;
 use crate::xsf::loggamma::{LOGGAMMA_TAYLOR_RADIUS, loggamma_taylor};
 use crate::xsf::trig::cephes_sinpi;
 
-use core::f64::consts::PI;
+use core::f64::consts::{FRAC_1_SQRT_2, PI};
 
 // cephes/gamma.h
 
@@ -352,6 +354,41 @@ pub(crate) fn lgam_stirling_corr(mut x: f64) -> f64 {
     }
     let p = 1.0 / (x * x);
     s + polevl(p, &GAMMA_A) / x
+}
+
+/// Stirling's log Gamma difference for x and x + m, with the latter split into (y, dy).
+/// Both endpoints must be at least `LGAM_STIRLING_MIN`.
+pub(super) fn lgam_stirling_ratio(x: f64, m: f64, y: f64, dy: f64) -> f64 {
+    // Split ln(2) so that multiplying the high part by the binary exponent is exact.
+    const LN_2_HI: f64 = f64::from_bits(LOG2.hi.to_bits() & !0xffff_ffff);
+    const LN_2_LO: f64 = (LOG2.hi - LN_2_HI) + LOG2.lo;
+    let (z, k) = frexp_f64(y);
+    let (z, k) = if z < FRAC_1_SQRT_2 {
+        (2.0 * z, k - 1)
+    } else {
+        (z, k)
+    };
+    let k = f64::from(k);
+    let ln_y_lo = z.ln() + (k * LN_2_LO + dy / y);
+
+    let r = m / x;
+    let dr = (-r).mul_add(x, m);
+    let h = x - 0.5;
+    let corr = lgam_stirling_corr(y) - lgam_stirling_corr(x);
+    // Fuse the subtraction of m and correct the rounding of r in ln(1 + r).
+    let rest = h.mul_add(r.ln_1p(), -m) + (corr + h * (dr / y));
+    m.mul_add(k * LN_2_HI, m.mul_add(ln_y_lo, rest))
+}
+
+/// Log Gamma difference by four-point Gauss-Legendre on [x, x + d], for a short step.
+pub(crate) fn lgam_ratio_integrate(x: f64, d: f64) -> f64 {
+    const OUTER_NODE: f64 = 0.861_136_311_594_052_6 / 2.0;
+    const INNER_NODE: f64 = 0.339_981_043_584_856_26 / 2.0;
+    const OUTER_WEIGHT: f64 = 0.347_854_845_137_453_85 / 2.0;
+    const INNER_WEIGHT: f64 = 0.652_145_154_862_546_1 / 2.0;
+    let m = x + 0.5 * d;
+    d * (OUTER_WEIGHT * (psi(m - d * OUTER_NODE) + psi(m + d * OUTER_NODE))
+        + INNER_WEIGHT * (psi(m - d * INNER_NODE) + psi(m + d * INNER_NODE)))
 }
 
 /// `(x + 1/2) ln(1 + 1/x) - 1 = sum_(j >= 1) u^(2j) / (2j + 1)`, with `u = 1 / (2x + 1)`, the

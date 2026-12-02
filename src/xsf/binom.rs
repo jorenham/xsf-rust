@@ -4,10 +4,9 @@
 
 use crate::betaln;
 use crate::utils::{EGAMMA, FRAC_PI_SQ_6, LN_PI, is_neg_int, neg_one_pow};
-use crate::xsf::cephes::lanczos::lgam_ratio_integrate;
 use crate::xsf::cephes::{
-    LGAM_STIRLING_MIN, ZETA, beta, gamma, gammasgn, lbeta, lbeta_stirling, lgam_ratio, lgam1p,
-    poch, psi, rgamma,
+    LGAM_STIRLING_MIN, ZETA, beta, gamma, gammasgn, lbeta, lbeta_stirling, lgam_ratio,
+    lgam_ratio_integrate, lgam1p, poch, psi, rgamma,
 };
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi, sinpi_sub, sinpi_sub_reduce};
 
