@@ -1422,7 +1422,7 @@ pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
             p = (a + 1.0) * p + d;
             for j in 1..k {
                 const SHIFT: i32 = 512;
-                if p.abs().max(d.abs()) > const { pow2(SHIFT) } {
+                if exponent < 0 && p.abs().max(d.abs()) > const { pow2(SHIFT) } {
                     p *= const { pow2(-SHIFT) };
                     d *= const { pow2(-SHIFT) };
                     exponent += i64::from(SHIFT);
