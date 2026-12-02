@@ -72,6 +72,7 @@ fn test_cel_extreme() {
     assert_cel([1e3, 1e-6, 1e-100, 1e100], 1.569_797_107_630_740_6e100);
     assert_cel([1e3, -1e6, 1e100, -1e-100], 6.232_288_255_511_247e96);
     assert!(xsf::ellipcel(1e300, 1.0, 1.0, 1.0).is_nan());
+    assert_eq!(xsf::ellipcel(1e300, 1.0, f64::INFINITY, 1.0), f64::INFINITY);
 }
 
 fn assert_cel([kc, p, a, b]: [f64; 4], expected: f64) {

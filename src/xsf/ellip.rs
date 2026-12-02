@@ -25,7 +25,7 @@ use super::elliprc;
 /// Infinite coefficients give signed infinity when the sign is determined, and NaN otherwise.
 /// Nonfinite $k_c$ or $p$, or any NaN input, returns NaN.
 ///
-/// Extreme finite inputs can overflow or underflow, and very large $|k_c|$ returns NaN.
+/// Extreme finite inputs can overflow or underflow, and very large $|k_c|$ can return NaN.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E11>.
 ///
