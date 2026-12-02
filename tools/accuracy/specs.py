@@ -2664,6 +2664,20 @@ def r_elliprj(x, y, z, p):
     return _converged(mp.elliprj, x, y, z, p)
 
 
+def r_ellipcel(kc, p, a, b):
+    with flint.ctx.workprec(2 * mp.mp.prec):
+        kc, p, a, b = map(flint.arb, (kc, p, a, b))
+        y, z = sorted((kc * kc, flint.arb(1)))
+        # DLMF 19.25.19 and 19.20.17 (principal value).
+        rf = flint.acb.elliptic_rf(0, y, z).real
+        q = z * (y - p) / (z - p) if p < 0 else p
+        rj = flint.acb.elliptic_rj(0, y, z, q).real / 3
+        if p < 0:
+            rj = ((q - z) * rj - rf) / (z - p)
+        first, second = a * (rf - p * rj), b * rj
+        return mp.mpf(first + second), mp.mpf(abs(first) + abs(second))
+
+
 def _ellipj(u, m):
     """sn, cn, dn, and the amplitude am(u | m): for m < 1, n pi + atan2(sn(u'), cn(u')), where
     u' = u - 2 n K(m) in [-K, K), so that sn(u') = (-1)^n sn(u) and cn(u') = (-1)^n cn(u) >= 0,
@@ -4777,6 +4791,15 @@ for i in range(4):
         D(LU(1e-3, 1e3, 0), Offset(1, LU(1e-16, 1), -1)),
         note="zeros_c" if i != 2 else "",
     )
+add(
+    "ellipcel",
+    "kc p a b",
+    r_ellipcel,
+    D(LU(1e-16, 1), LU(1e-3, 100), U(-1, 1), U(-1, 1)),
+    D(LU(1e-16, 1), LU(1e-3, 10, -1), U(-1, 1), U(-1, 1)),
+    cpp=False,
+    note="ellipcel",
+)
 
 section("Ellipsoidal harmonics")
 H2, K2 = "h\u00b2", "k\u00b2"
@@ -7530,6 +7553,11 @@ for f, r in [
 NOTES = {
     "arb": "Arb reference.",
     "multibetaln": "Arb reference. Uses absolute error when the reference magnitude is below 1.",
+    "ellipcel": (
+        r"Arb reference. For $`f = aF_a + bF_b`$, the error scale is "
+        r"$`A = |aF_a| + |bF_b|`$. The integrals $`F_a`$ and $`F_b`$ each have one coefficient "
+        r"set to one and the other to zero."
+    ),
     "zeros_c": "Ill-conditioned near the zeros.",
     "zeros": "Ill-conditioned near the zeros, where the largest errors are.",
     "harmonic_large": "Arb reference. The C++ loop can take linear time in the sampled range.",

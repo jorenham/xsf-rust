@@ -1,4 +1,87 @@
+use core::f64::consts::FRAC_PI_2;
+
 use crate::DENORM_MIN;
+
+#[test]
+fn test_cel_legendre() {
+    for kc in [0.125, 0.5, 0.9, 1.0, 2.0] {
+        let kc2 = kc * kc;
+        let m = 1.0 - kc2;
+        assert_cel([kc, 1.0, 1.0, 1.0], xsf::ellipk(m));
+        assert_cel([-kc, 1.0, 1.0, kc2], xsf::ellipe(m));
+        assert_cel([kc, 1.0, 0.0, 1.0], xsf::elliprd(0.0, kc2, 1.0) / 3.0);
+    }
+}
+
+#[test]
+fn test_cel_carlson() {
+    for (kc, p, a, b) in [
+        (0.25, 4.0, -0.5, 0.25),
+        (0.5, 0.2501, 0.0, 1.0),
+        (0.5, 0.25, 1.0, 0.0),
+        (0.5, -0.4, 0.3, 0.7),
+        (2.0, -3.0, -0.25, 0.75),
+    ] {
+        let kc2 = kc * kc;
+        let expected =
+            a * xsf::elliprf(0.0, kc2, 1.0) + (b - p * a) / 3.0 * xsf::elliprj(0.0, kc2, 1.0, p);
+        assert_cel([kc, p, a, b], expected);
+    }
+    assert_cel([1.0, -3.0, 0.5, 1.5], -FRAC_PI_2 / 4.0);
+    assert_eq!(xsf::ellipcel(1.0, -3.0, 1.0, 1.0), 0.0);
+}
+
+#[test]
+fn test_cel_endpoints() {
+    assert_eq!(xsf::ellipcel(0.0, 2.0, 1.0, 1.0), f64::INFINITY);
+    assert_eq!(xsf::ellipcel(-0.0, -2.0, 1.0, 1.0), f64::NEG_INFINITY);
+    assert_eq!(xsf::ellipcel(0.5, -0.0, 1.0, -1.0), f64::NEG_INFINITY);
+    assert_eq!(xsf::ellipcel(0.0, 0.0, -1.0, 0.0), f64::NEG_INFINITY);
+    assert_eq!(xsf::ellipcel(0.0, 0.0, 0.0, 0.0), 0.0);
+    assert_cel([0.0, 1.0, 1.0, 0.0], 1.0);
+    assert_cel([0.0, -2.0, 1.0, 0.0], xsf::elliprc(1.0, -2.0));
+    assert_cel([0.5, 0.0, -1.0, 0.0], -xsf::ellipk(0.75));
+    assert_eq!(xsf::ellipcel(0.5, 2.0, f64::INFINITY, 1.0), f64::INFINITY);
+    assert_eq!(xsf::ellipcel(0.5, 2.0, 0.0, f64::NEG_INFINITY), f64::NEG_INFINITY);
+    assert_eq!(xsf::ellipcel(0.5, -2.0, 0.0, f64::INFINITY), f64::NEG_INFINITY);
+    assert_eq!(xsf::ellipcel(0.0, 2.0, f64::INFINITY, 0.0), f64::INFINITY);
+    assert_eq!(xsf::ellipcel(0.0, 2.0, f64::INFINITY, -1.0), f64::NEG_INFINITY);
+    assert_eq!(xsf::ellipcel(0.5, 0.0, f64::INFINITY, -1.0), f64::NEG_INFINITY);
+    assert_eq!(xsf::ellipcel(0.5, 1.0, f64::INFINITY, -f64::MAX), f64::INFINITY);
+    assert_eq!(xsf::ellipcel(0.5, -2.0, f64::INFINITY, f64::NEG_INFINITY), f64::INFINITY);
+    assert!(xsf::ellipcel(0.5, -2.0, f64::INFINITY, f64::INFINITY).is_nan());
+    assert!(xsf::ellipcel(0.5, 2.0, f64::INFINITY, f64::NEG_INFINITY).is_nan());
+    for i in 0..4 {
+        let mut args = [0.0; 4];
+        args[i] = f64::NAN;
+        let [kc, p, a, b] = args;
+        assert!(xsf::ellipcel(kc, p, a, b).is_nan());
+    }
+    assert!(xsf::ellipcel(f64::INFINITY, 1.0, 1.0, 1.0).is_nan());
+    assert!(xsf::ellipcel(0.5, f64::INFINITY, f64::INFINITY, 1.0).is_nan());
+}
+
+#[test]
+fn test_cel_extreme() {
+    let log_k = 4.0_f64.ln() - DENORM_MIN.ln();
+    assert_cel([DENORM_MIN, 1.0, 1.0, 1.0], log_k);
+    assert_cel([DENORM_MIN, 1.0, 1.0, 0.0], 1.0);
+    assert_cel([DENORM_MIN, 1.0, 0.0, 1.0], log_k - 1.0);
+
+    // Arb references at the measured limits for kc, p, and the coefficients.
+    assert_cel([1e3, 1e-6, 1e-100, 1e100], 1.569_797_107_630_740_6e100);
+    assert_cel([1e3, -1e6, 1e100, -1e-100], 6.232_288_255_511_247e96);
+    assert!(xsf::ellipcel(1e300, 1.0, 1.0, 1.0).is_nan());
+    assert_eq!(xsf::ellipcel(1e300, 1.0, f64::INFINITY, 1.0), f64::INFINITY);
+}
+
+fn assert_cel([kc, p, a, b]: [f64; 4], expected: f64) {
+    let got = xsf::ellipcel(kc, p, a, b);
+    assert!(
+        (got - expected).abs() <= 3e-15 * expected.abs(),
+        "ellipcel({kc:e}, {p:e}, {a:e}, {b:e}): {got:e} != {expected:e}"
+    );
+}
 
 xsref::tests! {
     test_ellipk: "ellipk", "d-d", |x| xsf::ellipk(x[0]);

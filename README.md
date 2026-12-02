@@ -99,6 +99,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`elliprf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.elliprf.html)                           | `elliprf`                                           |
 | [`elliprg`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.elliprg.html)                           | `elliprg`                                           |
 | [`elliprj`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.elliprj.html)                           | `elliprj`                                           |
+|                                                                                                                        | `ellipcel`                                          |
 | [`entr`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.entr.html)                                 | `entr`                                              |
 | [`erf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erf.html)                                   | `erf`                                               |
 | [`erf_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erf_zeros.html)                       | `erf_zeros`                                         |
