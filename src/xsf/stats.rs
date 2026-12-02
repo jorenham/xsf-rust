@@ -374,11 +374,15 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
                 return if p < 0.5 { -t } else { t };
             }
         }
-        // Unlike in xsf, invert the beta series to first order when w < 2^-28.
-        // Jensen gives a B(a, 1/2) <= sqrt(pi (a + 1/2)) < 64 in this range of nu.
+        // Unlike in xsf, invert the beta series to first order instead of `incbi` if w < 2^-28.
+        // By Jensen, w^a <= 2 q a B(a, 1/2) < 128 q, so q < 2^(-28 a - 7) suffices, and
+        // q < 2^-21 cheaply rejects the rest for nu > 1.
         if q < const { pow2(-21) } && nu > 1.0 && q < (-14.0 * nu - 7.0).exp2() {
             let t = stdtri_power_tail(nu, q);
-            return if p < 0.5 { -t } else { t };
+            // Near overflow, the rounding of t decides whether it is finite.
+            if t < 0.5 * f64::MAX {
+                return if p < 0.5 { -t } else { t };
+            }
         }
         let a = 0.5 * nu;
         let y = 2.0 * q;
@@ -537,7 +541,7 @@ fn stdtri_newton(nu: f64, q: f64, start: Option<f64>) -> f64 {
         },
         |t| (t, 1.0),
     );
-    // Unlike in xsf, accept an accurate Cornish-Fisher seed without evaluating beta.
+    // Accept an accurate Cornish-Fisher seed before computing the beta normalization.
     let tol = 4.0 * f64::EPSILON;
     if err <= tol * t {
         return t;
