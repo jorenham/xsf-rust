@@ -13,7 +13,7 @@ use core::f64::consts::{FRAC_1_PI, FRAC_1_SQRT_2, LN_2, PI, SQRT_2, TAU};
 use num_complex::Complex64;
 
 use crate::ext::{exp_rounded, ln_dd};
-use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, pow2};
+use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, next_down_nonneg, pow2};
 use crate::xsf::bessel::{cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, two_sum};
@@ -534,9 +534,9 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
             // The convergent gap bounds each fraction's relative truncation by eps/64. Allow for
             // both steps and their roundoff. Both share the approximate pdf0, which cancels.
             let step_error = f64::EPSILON * (q / (16.0 * pdf) + 8.0 * d);
-            // Decrement the bits to use the smaller spacing at a power of two.
-            let binade = f64::from_bits((next.to_bits() - 1) & f64::INFINITY.to_bits());
-            if rounding.abs() + remainder + step_error < (f64::EPSILON / 2.0) * binade {
+            // Half the smaller adjacent spacing.
+            let half_ulp = 0.5 * (next - next_down_nonneg(next));
+            if rounding.abs() + remainder + step_error < half_ulp {
                 return Some(next);
             }
         }
