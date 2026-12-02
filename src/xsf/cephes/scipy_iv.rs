@@ -171,11 +171,15 @@ const IV_ASYMPTOTIC_UFACTORS: [[f64; IV_N_UFACTOR_TERMS]; IV_N_UFACTORS] = [
 /// The sums `sum_k u_k(t) / v^k` and `sum_k (-1)^k u_k(t) / v^k` of the uniform asymptotic
 /// expansions of `I_v` and `K_v` (AMS5 9.7.7 + 9.7.8), with `t = 1 / sqrt(1 + (x / v)^2)`, up to
 /// the first of two consecutive terms below `MACHEP`
-#[allow(clippy::needless_range_loop)]
 pub(crate) fn ikv_asymptotic_uniform_sums<T: Num>(v: f64, t: T) -> (T, T) {
+    ikv_asymptotic_uniform_sums_from(v, t, T::from(1.0))
+}
+
+#[allow(clippy::needless_range_loop)]
+pub(crate) fn ikv_asymptotic_uniform_sums_from<T: Num>(v: f64, t: T, initial: T) -> (T, T) {
     let t2 = t * t;
-    let mut i_sum = T::from(1.0);
-    let mut k_sum = T::from(1.0);
+    let mut i_sum = initial;
+    let mut k_sum = initial;
 
     let mut divisor = v;
     let mut prev_small = false;

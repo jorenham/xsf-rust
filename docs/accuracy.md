@@ -200,6 +200,11 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>jahnke_emden_lambda.1</code><sup>¶</sup></td><td>v ∈ [0, 20]<br>x ∈ [0, 50]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>5.9e-15</samp></b></td><td align="right" nowrap><b><samp>2.8e-16</samp></b></td><td align="right" nowrap><samp>3.9e-12</samp></td><td align="right" nowrap><samp>9.3e-16</samp></td><td align="right" nowrap>12.3%</td></tr>
 <tr><td><code>jahnke_emden_lambda.1</code><sup>¶</sup></td><td>v ∈ [0, 100]<br>x ∈ [10⁻³⁰⁰, 10⁴] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>2.5e-15</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>2.6e-12</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>98.9%</td></tr>
 <tr><td><code>jahnke_emden_lambda.1</code><sup>¶</sup></td><td>v ∈ {0, …, 100}<br>x ∈ [10⁻³⁰⁰, 10⁴] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>1.8e-14</samp></b></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.0e-13</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>99.0%</td></tr>
+<tr><td><code>bessel_i_ln</code><sup>**</sup></td><td>v ∈ [0, 20]<br>x ∈ [0, 50]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.9e-15</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_i_ln</code><sup>**</sup></td><td>v ∈ [20, 10⁴] (log)<br>x ∈ [10⁻³⁰⁰, 10] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_i_ln</code><sup>**</sup></td><td>v ∈ [20, 10⁴] (log)<br>x ∈ [10, 10⁵] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>3.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_i_ln</code><sup>**</sup></td><td>v ∈ [0, 50]<br>x ∈ [700, 10³⁰⁰] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.0e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_i_ln</code><sup>**</sup></td><td>v ∈ [−51, −50]<br>x ∈ [10⁻³⁰⁰, 100] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 </tbody>
 </table>
 
@@ -214,6 +219,8 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <sup>‖</sup> Reference: the mpmath root of the forward reference. Ill-conditioned where the forward function is flat, e.g. in its tails.
 
 <sup>¶</sup> The last order, $`v`$. For $`x > u`$, with $`u = v`$, or $`v + 1`$ for the derivative: $`A = \Gamma(v + 1) (2/x)^v \sqrt{J_u(x)^2 + Y_u(x)^2}`$.
+
+<sup>**</sup> Arb reference.
 
 ### Zeros of Bessel functions
 
