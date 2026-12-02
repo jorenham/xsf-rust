@@ -1626,8 +1626,8 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     if let Some(y) = special_value(a, b, c, x, call) {
         return y;
     }
-    // Unlike in xsf, detect overflow for |a| or |b| beyond the i32 range, where the general
-    // path can return NaN.
+    // Unlike in xsf, certify overflow with Jensen's bound when max(|a|, |b|) > i32::MAX, where
+    // the general path can return NaN.
     if outer && a.abs().max(b.abs()) > f64::from(i32::MAX) {
         let (p, q) = if a.abs() >= b.abs() { (a, b) } else { (b, a) };
         if jensen_overflows(p, q, c, x) {
