@@ -21,7 +21,9 @@ use super::elliprc;
 /// At $p = 0$, the integral is infinite with the sign of $b$ if $b \ne 0$.
 /// For $p = b = 0$, it reduces to $a K(m)$, with zero returned when $a = 0$.
 /// At $k_c = 0$ and $p \ne 0$, the integral is infinite with the sign of $b/p$ if $b \ne 0$,
-/// and equals $a R_C(1,p)$ otherwise. Nonfinite inputs return NaN.
+/// and equals $a R_C(1,p)$ otherwise.
+/// Infinite coefficients give signed infinity when the sign is determined, and NaN otherwise.
+/// Nonfinite $k_c$ or $p$, or any NaN input, returns NaN.
 ///
 /// Extreme finite inputs can overflow or underflow, and very large $|k_c|$ returns NaN.
 ///
@@ -43,8 +45,18 @@ use super::elliprc;
 #[must_use]
 pub fn ellipcel(kc: f64, p: f64, a: f64, b: f64) -> f64 {
     let kc = kc.abs();
-    if !kc.is_finite() || !p.is_finite() || !a.is_finite() || !b.is_finite() {
+    if !kc.is_finite() || !p.is_finite() || a.is_nan() || b.is_nan() {
         f64::NAN
+    } else if a.is_infinite() || b.is_infinite() {
+        // The integral is linear in a and b.
+        let term = |c: f64, ca, cb| {
+            if c == 0.0 {
+                0.0
+            } else {
+                c * ellipcel(kc, p, ca, cb)
+            }
+        };
+        term(a, 1.0, 0.0) + term(b, 0.0, 1.0)
     } else if a == 0.0 && b == 0.0 {
         0.0
     } else if p == 0.0 && b != 0.0 {
