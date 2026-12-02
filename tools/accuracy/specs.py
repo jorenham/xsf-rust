@@ -6873,6 +6873,7 @@ add(
         n=2000,
     ),
     D(LU(1e12, 1e300), Int(1, 32), n=2000),
+    D(LU(1e50, 1e300), LU(1e-300, 0.5, 0), n=2000),
     D(
         sampler=lambda r: (n := LU(1e4, 1e15).sample(r), n - r.uniform(0.25, 8)),
         label="n in [1e4, 1e15] (log), n - k in [0.25, 8]",
