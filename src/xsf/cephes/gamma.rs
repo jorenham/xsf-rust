@@ -382,13 +382,20 @@ pub(super) fn lgam_stirling_ratio(x: f64, m: f64, y: f64, dy: f64) -> f64 {
 
 /// Log Gamma difference by four-point Gauss-Legendre on [x, x + d], for a short step.
 pub(crate) fn lgam_ratio_integrate(x: f64, d: f64) -> f64 {
+    let m = x + 0.5 * d;
+    lgam_integrate(d, |t| psi(m - d * t) + psi(m + d * t))
+}
+
+pub(super) fn lgam_integrate<T>(d: f64, pair: impl Fn(f64) -> T) -> T
+where
+    T: core::ops::Add<Output = T>,
+    f64: core::ops::Mul<T, Output = T>,
+{
     const OUTER_NODE: f64 = 0.861_136_311_594_052_6 / 2.0;
     const INNER_NODE: f64 = 0.339_981_043_584_856_26 / 2.0;
     const OUTER_WEIGHT: f64 = 0.347_854_845_137_453_85 / 2.0;
     const INNER_WEIGHT: f64 = 0.652_145_154_862_546_1 / 2.0;
-    let m = x + 0.5 * d;
-    d * (OUTER_WEIGHT * (psi(m - d * OUTER_NODE) + psi(m + d * OUTER_NODE))
-        + INNER_WEIGHT * (psi(m - d * INNER_NODE) + psi(m + d * INNER_NODE)))
+    d * (OUTER_WEIGHT * pair(OUTER_NODE) + INNER_WEIGHT * pair(INNER_NODE))
 }
 
 /// `(x + 1/2) ln(1 + 1/x) - 1 = sum_(j >= 1) u^(2j) / (2j + 1)`, with `u = 1 / (2x + 1)`, the

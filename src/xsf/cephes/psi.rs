@@ -18,6 +18,8 @@
 use core::f64::consts::PI;
 
 use crate::utils::EGAMMA;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::gamma::lgam_integrate;
 use crate::xsf::cephes::polevl::polevl;
 
 const PSI_A: [f64; 7] = [
@@ -69,12 +71,39 @@ fn digamma_imp_1_2(x: f64) -> f64 {
      * Maximum Deviation Found:               1.466e-18
      * At double precision, max error found:  2.452e-17
      */
-    let mut g = x - PSI_ROOT1;
-    g -= PSI_ROOT2;
-    g -= PSI_ROOT3;
-    let r = polevl(x - 1.0, &PSI_P) / polevl(x - 1.0, &PSI_Q);
-
+    let g = ((x - PSI_ROOT1) - PSI_ROOT2) - PSI_ROOT3;
+    let r = digamma_rational(x);
     g * f64::from(PSI_Y) + g * r
+}
+
+fn digamma_rational(x: f64) -> f64 {
+    polevl(x - 1.0, &PSI_P) / polevl(x - 1.0, &PSI_Q)
+}
+
+pub(super) fn psi_integrate_1_2(a: Dd, d: f64) -> f64 {
+    let m = a + 0.5 * d;
+    // Integrate the linear term exactly and keep the node offset in the remainder.
+    let g = ((m.hi - PSI_ROOT1) - PSI_ROOT2) + (m.lo - PSI_ROOT3);
+    let r = lgam_integrate(1.0, |t| {
+        let h = d * t;
+        (g - h) * digamma_rational(m.hi - h) + (g + h) * digamma_rational(m.hi + h)
+    });
+    d * (g * f64::from(PSI_Y) + r)
+}
+
+// Positive nodes below 5, with the rounding residual from the quadrature.
+pub(super) fn psi_with_residual(mut x: Dd) -> Dd {
+    let mut y = Dd::ZERO;
+    if x.hi < 1.0 {
+        y = -1.0 / x;
+        x = x + 1.0;
+    }
+    while x.hi > 2.0 {
+        x = x - 1.0;
+        y = y + 1.0 / x;
+    }
+    let g = ((x - PSI_ROOT1) - PSI_ROOT2) - PSI_ROOT3;
+    y + (g * f64::from(PSI_Y) + g * digamma_rational(x.hi))
 }
 
 fn psi_asy(x: f64) -> f64 {
