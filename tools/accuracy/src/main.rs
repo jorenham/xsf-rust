@@ -285,6 +285,7 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("bessel_je", &[v, x]) => xsf::bessel_je(v, x),
         ("bessel_ye", &[v, x]) => xsf::bessel_ye(v, x),
         ("bessel_ie", &[v, x]) => xsf::bessel_ie(v, x),
+        ("bessel_i_ln", &[v, x]) => xsf::bessel_i_ln(v, x),
         ("bessel_ke", &[v, x]) => xsf::bessel_ke(v, x),
         ("bessel_j_prime", &[v, x, n]) => xsf::bessel_j_prime(v, x, n as u32),
         ("bessel_y_prime", &[v, x, n]) => xsf::bessel_y_prime(v, x, n as u32),

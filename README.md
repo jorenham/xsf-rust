@@ -201,6 +201,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`itmodstruve0`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.itmodstruve0.html)                 | `itmodstruve0`                                      |
 | [`itstruve0`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.itstruve0.html)                       | `itstruve0`                                         |
 | [`iv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.iv.html)                                     | `bessel_i`                                          |
+|                                                                                                                        | `bessel_i_ln`                                       |
 |                                                                                                                        | `iv_ratio`                                          |
 |                                                                                                                        | `iv_ratio_c`                                        |
 |                                                                                                                        | `iv_ratioinv`                                       |

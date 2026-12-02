@@ -7,14 +7,20 @@ use core::f64::consts::{FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, LN_2, PI, TAU};
 use num_complex::Complex;
 use num_traits::ToPrimitive;
 
+use crate::ext::{ln_dd, ln_gamma_stirling};
 use crate::utils::{EGAMMA, FRAC_PI_SQ_6, LN_PI, is_neg_int, mul_exp, neg_if_odd, pow2};
 use crate::xsf::airy::{airy, airy_scaled};
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, two_sum};
-use crate::xsf::cephes::ikv_asymptotic_uniform_sums;
+use crate::xsf::cephes::dd_real::{
+    DoubleDouble as Dd, FRAC_PI_2_DD, LN_SQRT_2PI_DD, LOG2, two_sum,
+};
+use crate::xsf::cephes::{
+    LGAM_STIRLING_MIN, ikv_asymptotic_uniform_sums, ikv_asymptotic_uniform_sums_from, lgam1p,
+};
 use crate::xsf::complex::Num as _;
+use crate::xsf::log_exp::log1mexp;
 use crate::xsf::phase::Quadrant;
 use crate::xsf::specfun;
 use crate::xsf::specfun::{SPECFUN_BIG, SPECFUN_INF};
@@ -342,6 +348,115 @@ fn cyl_bessel_ie_f64(v: f64, x: f64) -> f64 {
         }
     }
     ie
+}
+
+// DLMF 10.25.2. Sum the terms after 1 separately for ln(I_0(x)) near x = 0.
+fn bessel_i_ln_series(v: f64, x: f64) -> f64 {
+    let h = Dd::new(0.5 * x);
+    let y = h * h;
+    let mut term = Dd::ONE;
+    let mut tail = Dd::ZERO;
+    for k in 1.. {
+        let k = f64::from(k);
+        let vk = Dd::new(v) + k;
+        term = term * y / (vk * k);
+        tail = tail + term;
+        if vk.hi > 0.0 && term.hi.abs() <= (f64::EPSILON * f64::EPSILON) * tail.hi.abs() {
+            break;
+        }
+    }
+
+    let (lg, gamma_sign) = if v.abs() <= 0.5 {
+        (Dd::new(lgam1p(v)), 1.0)
+    } else {
+        let mut a = Dd::ONE + v;
+        let mut product = Dd::ONE;
+        while a.hi < LGAM_STIRLING_MIN {
+            product = product * a;
+            a = a + 1.0;
+        }
+        let lg = ln_gamma_stirling(a) - ln_dd(product.abs());
+        (lg, product.hi.signum())
+    };
+    let sum = Dd::ONE + tail;
+    let signed = sum.hi * gamma_sign;
+    if signed <= 0.0 {
+        return signed.ln();
+    }
+    let log_sum = if tail.hi.abs() <= 0.5 {
+        tail.log1p()
+    } else {
+        ln_dd(sum.abs())
+    };
+    ((ln_dd(x) - LOG2) * v - lg + log_sum).hi
+}
+
+// DLMF 10.41.3-4. Normalize hypot and eta before rescaling by max(v, x).
+fn bessel_i_ln_debye(order: f64, x: f64) -> f64 {
+    let v = order.abs();
+    let scale = v.max(x);
+    let a = Dd::new(v) / scale;
+    let b = Dd::new(x) / scale;
+    let w = (a * a + b * b).sqrt();
+    let log_scale = ln_dd(scale);
+    let log_ratio = if b.hi < f64::MIN_POSITIVE * 4.0 {
+        ln_dd(x) - log_scale - ln_dd(a + w)
+    } else {
+        ln_dd(b / (a + w))
+    };
+    let eta = w + a * log_ratio;
+    let pref = LN_SQRT_2PI_DD + (log_scale + ln_dd(w)) * 0.5;
+    let (i_tail, k_tail) = ikv_asymptotic_uniform_sums_from(v, (a / w).hi, 0.0);
+    let i_pref = pref - i_tail.ln_1p();
+    if (eta.hi * scale).abs() > 0.25 * f64::MAX {
+        // Carry both words to the overflow boundary. Here I dominates for fractional orders.
+        let half_scale = 0.5 * scale;
+        let half_exp = eta.hi * half_scale;
+        return if half_exp.abs() > 0.75 * f64::MAX {
+            f64::INFINITY.copysign(half_exp)
+        } else {
+            2.0 * (eta * half_scale - i_pref * 0.5).hi
+        };
+    }
+    let eta = if eta.hi.abs() < 1e-12 {
+        bessel_i_debye_exponent_near_zero(v, x)
+    } else {
+        eta * scale
+    };
+    let i = eta - i_pref;
+    if order > 0.0 {
+        return i.hi;
+    }
+
+    // DLMF 10.27.2.
+    let sin = cephes_sinpi(v);
+    let k = -eta - pref + LOG2 + ln_dd(sin.abs()) + k_tail.ln_1p();
+    let delta = (k - i).hi;
+    if sin > 0.0 {
+        let hi = if delta > 0.0 { k } else { i };
+        (hi + (-delta.abs()).exp().ln_1p()).hi
+    } else if delta.abs() < 1e-8 && v <= 128.0 && x <= v {
+        // The direct series resolves cancellation at moderate-order reflection zeros.
+        bessel_i_ln_series(order, x)
+    } else if delta < 0.0 {
+        (i + log1mexp(delta)).hi
+    } else {
+        log1mexp(delta)
+    }
+}
+
+// Taylor expansion at eta(z0) = 0, with dx = x - v*z0.
+// Slope = sqrt(1 + z0^2)/z0, half-curvature = -1/(2*z0^2*sqrt(1 + z0^2)).
+fn bessel_i_debye_exponent_near_zero(v: f64, x: f64) -> Dd {
+    const Z0: [f64; 3] =
+        [0.662_743_419_349_181_6, 8.155_323_790_501_267e-18, -8.296_314_376_226_82e-35];
+    const SLOPE: Dd = Dd {
+        hi: 1.810_170_580_698_977_2,
+        lo: 9.153_657_887_938_339e-17,
+    };
+    const HALF_CURVATURE: f64 = -0.948_886_416_256_837;
+    let dx = Z0.into_iter().fold(Dd::new(x), |dx, z| dx - Dd::new(v) * z);
+    dx * (SLOPE + HALF_CURVATURE * (dx / v))
 }
 
 fn cyl_bessel_ke_c64(v: f64, z: C64) -> C64 {
@@ -1848,6 +1963,57 @@ pub fn bessel_i1e(x: f64) -> f64 {
 #[inline]
 pub fn bessel_i<T: BesselArg>(v: f64, z: T) -> T {
     z.bessel_i(v)
+}
+
+/// Natural logarithm of the modified Bessel function of the first kind, $\ln I_v(x)$.
+///
+/// For finite orders, negative integers are equivalent to their absolute values. Negative
+/// arguments are supported for even integer orders, with $I_v(x) = I_v(-x)$.
+/// A negative value of $I_v(x)$ returns NaN, and a zero returns $-\infty$.
+///
+/// At $x = 0$, the result is $0$ for $v = 0$, and $-\infty$ for positive orders and
+/// negative integer orders. For negative noninteger orders, the right-hand limit is returned
+/// ($+\infty$ if $\sin(-\pi v) > 0$, NaN otherwise).
+/// At $x = +\infty$, the result is $+\infty$ for finite orders.
+/// Nonfinite orders, NaN arguments, and negative arguments at other orders return NaN.
+///
+/// # See also
+/// - [`bessel_i`]: modified Bessel function $I_v(x)$
+/// - [`bessel_ie`]: exponentially scaled $I_v(x)$
+#[must_use]
+pub fn bessel_i_ln(mut v: f64, x: f64) -> f64 {
+    if !v.is_finite() || x.is_nan() || (x < 0.0 && v % 2.0 != 0.0) {
+        return f64::NAN;
+    }
+    let x = x.abs();
+    if is_neg_int(v) {
+        v = -v;
+    }
+    if x.is_infinite() {
+        return x;
+    }
+    if x == 0.0 {
+        return if v == 0.0 {
+            0.0
+        } else if v > 0.0 {
+            f64::NEG_INFINITY
+        } else if cephes_sinpi(-v) > 0.0 {
+            f64::INFINITY
+        } else {
+            f64::NAN
+        };
+    }
+
+    if v.abs() >= 50.0 {
+        bessel_i_ln_debye(v, x)
+    } else if x < 64.0 && (v < 0.0 || x < (2.0 * v).max(8.0)) {
+        bessel_i_ln_series(v, x)
+    } else if x <= AMOS_MAX_ORDER {
+        cyl_bessel_ie_f64(v, x).ln() + x
+    } else {
+        // DLMF 10.40.1. The O(v^2/x) correction is below an ulp of the log.
+        x - (LN_SQRT_2PI_DD.hi + 0.5 * x.ln())
+    }
 }
 
 /// Exponentially scaled modified Bessel function of the first kind,

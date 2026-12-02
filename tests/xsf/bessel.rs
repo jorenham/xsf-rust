@@ -171,6 +171,77 @@ xsref::tests! {
 }
 
 #[test]
+fn test_bessel_i_ln() {
+    // Arb at the exact binary64 inputs.
+    for (v, x, expected) in [
+        (0.0, 1e-8, 2.5e-17),
+        (1e-10, 1e-4, 1.567_372_809_415_816e-9),
+        (19.8, 14.19, -0.634_740_256_423_614_5),
+        (49.75, 35.0, 0.623_801_149_557_286_8),
+        (50.25, 35.0, 0.043_194_691_742_91),
+        (35.3, 89.65, 79.584_212_859_608_07),
+        (0.75, 720.0, 715.791_218_695_998_5),
+        (200.0, 1.0, -1_001.860_179_527_129_2),
+        (200.0, DENORM_MIN, -149_889.875_807_580_65),
+        (1e4, 5_000.0, -3_261.594_762_623_256_4),
+        (1.2e5, 9e4, 18_159.647_225_951_536),
+        (49.5, 1e300, 1e300),
+        (50.0, 1e300, 1e300),
+        (-0.5, 0.1, 0.930_492_882_673_941_9),
+        (-1.5, 1.2, -7.766_480_375_523_915),
+        (-50.5, 1e-310, 36_227.348_089_044_935),
+        (-50.5, 1e308, 1e308),
+        (-201.5, 138.0, 4.309_023_257_962_876),
+        (-8.0, -3.125, -6.766_602_027_353_311),
+    ] {
+        let actual = xsf::bessel_i_ln(v, x);
+        assert!(
+            (actual - expected).abs() <= 4.0 * f64::EPSILON * expected.abs(),
+            "bessel_i_ln({v}, {x}) = {actual}, expected {expected}"
+        );
+    }
+}
+
+#[test]
+fn test_bessel_i_ln_reflection_sign() {
+    let v = -65.72;
+    // Adjacent binary64 arguments on opposite sides of the zero, certified by Arb.
+    let x = 0x4045_d66c_e250_6abc;
+    assert!(xsf::bessel_i_ln(v, f64::from_bits(x)).is_nan());
+    let log_i = xsf::bessel_i_ln(v, f64::from_bits(x + 1));
+    assert!((log_i - (-34.181_800_191_128_14)).abs() < 1e-10);
+}
+
+#[test]
+fn test_bessel_i_ln_special_values() {
+    let f = xsf::bessel_i_ln;
+    let inf = f64::INFINITY;
+    for x in [0.0, -0.0] {
+        assert_eq!(f(0.0, x), 0.0);
+        assert_eq!(f(2.0, x), -inf);
+        assert_eq!(f(-1.0, x), -inf);
+        assert_eq!(f(-0.5, x), inf);
+        assert!(f(-1.5, x).is_nan());
+    }
+    assert_eq!(f(-2.0, -inf), inf);
+    assert_eq!(f(-3.5, inf), inf);
+    assert_eq!(f(f64::MAX, 1.0), -inf);
+    for (v, x) in [
+        (3.0, -1.0),
+        (0.5, -1.0),
+        (3.0, -inf),
+        (-1.5, 1.0),
+        (-51.5, 34.0),
+        (f64::NAN, 1.0),
+        (1.0, f64::NAN),
+        (inf, 1.0),
+        (-inf, 1.0),
+    ] {
+        assert!(f(v, x).is_nan(), "bessel_i_ln({v}, {x})");
+    }
+}
+
+#[test]
 fn test_bessel_i_near_negative_integer() {
     // mpmath: besseli(-2.0000000000000004, 1e-150) = 1.7763568394005238e285
     let (v, x) = (-2.000_000_000_000_000_4, 1e-150);

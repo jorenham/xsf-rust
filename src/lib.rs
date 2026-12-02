@@ -53,6 +53,7 @@
 //! | [`bessel_y`]            | Bessel function of the second kind, $Y_v(z)$                      |
 //! | [`bessel_ye`]           | Exponentially scaled Bessel function of the second kind           |
 //! | [`bessel_i`]            | Modified Bessel function of the first kind, $I_v(z)$              |
+//! | [`bessel_i_ln`]         | Natural logarithm of $I_v(x)$                                     |
 //! | [`bessel_ie`]           | Exponentially scaled modified Bessel function of the first kind   |
 //! | [`bessel_k`]            | Modified Bessel function of the second kind, $K_v(z)$             |
 //! | [`bessel_ke`]           | Exponentially scaled modified Bessel function of the second kind  |

@@ -136,7 +136,7 @@ use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
 };
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1};
-use crate::xsf::cephes::{lgam_sgn, lgam_stirling_corr, psi};
+use crate::xsf::cephes::{LGAM_STIRLING_MIN, lgam_sgn, lgam_stirling_corr, psi};
 use crate::xsf::{Real, cospi, sinpi};
 
 /// The largest accepted error bound. These bounds are pessimistic (the actual errors are usually
@@ -810,6 +810,11 @@ pub(crate) fn ln_dd(v: impl Into<Dd>) -> Dd {
     v.ldexp(1 - k).log() + LOG2 * f64::from(k - 1)
 }
 
+// DLMF 5.11.1 for g >= LGAM_STIRLING_MIN.
+pub(crate) fn ln_gamma_stirling(g: Dd) -> Dd {
+    (g - 0.5) * ln_dd(g) - g + LN_SQRT_2PI_DD + lgam_stirling_corr(g.hi)
+}
+
 // Below this midpoint, the nearest integer is a Gamma pole.
 const NEAREST_POLE_CUTOFF: f64 = 0.5;
 
@@ -844,8 +849,8 @@ pub(crate) fn ln_gamma(g: impl Into<Dd>) -> Option<(Dd, f64, f64)> {
     if !g.hi.is_finite() || !g.lo.is_finite() {
         return None;
     }
-    if g.hi >= 13.0 {
-        let v = (g - 0.5) * ln_dd(g) - g + LN_SQRT_2PI_DD + lgam_stirling_corr(g.hi);
+    if g.hi >= LGAM_STIRLING_MIN {
+        let v = ln_gamma_stirling(g);
         // (the correction is below 0.01, and its error below eps)
         return Some((v, 1.0, 2.0 * MACHEP + 16.0 * MACHEP * MACHEP * v.hi.abs()));
     }

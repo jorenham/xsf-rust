@@ -611,6 +611,10 @@ def r_iv(v, x):
         return mp.besseli(v, x)
 
 
+def r_bessel_i_ln(v, x):
+    return _arb("bessel_i_ln", v, x)
+
+
 def r_kv(v, x):
     with wdps(xd(v, x)):
         return mp.besselk(v, x)
@@ -4792,6 +4796,18 @@ for i, r in enumerate([r_lmbda, r_lmbdap]):
         D(Int(0, 100), LU(1e-300, 1e4)),
         note="lmbda",
     )
+add(
+    "bessel_i_ln",
+    "v x",
+    r_bessel_i_ln,
+    D(U(0, 20), U(0, 50)),
+    D(LU(20, 1e4), LU(1e-300, 10)),
+    D(LU(20, 1e4), LU(10, 1e5)),
+    D(U(0, 50), LU(700, 1e300)),
+    D(U(-51, -50), LU(1e-300, 100)),
+    cpp=False,
+    note="arb",
+)
 
 section("Zeros of Bessel functions", 3)
 for i in range(4):
@@ -7212,6 +7228,7 @@ for f, r in [
     )
 
 NOTES = {
+    "arb": "Arb reference.",
     "zeros_c": "Ill-conditioned near the zeros.",
     "zeros": "Ill-conditioned near the zeros, where the largest errors are.",
     "harmonic_large": "Arb reference. The C++ loop can take linear time in the sampled range.",
@@ -7417,6 +7434,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "bessel_j": lambda v, x: x.bessel_j(v),
     "bessel_y": lambda v, x: x.bessel_y(v),
     "bessel_i": lambda v, x: x.bessel_i(v),
+    "bessel_i_ln": lambda v, x: x.bessel_i(v, scaled=True).log() + x,
     "bessel_k": lambda v, x: x.bessel_k(v),
     "zeta": lambda x, q: x.zeta(q),
     "riemann_zeta": lambda x: x.zeta(),
