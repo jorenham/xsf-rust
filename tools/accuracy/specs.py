@@ -1177,14 +1177,17 @@ def r_erfdiff(a, b):
 
 def _erfdiff_ln_ball(a, b):
     a, b = min(a, b), max(a, b)
-    if b <= 0:
+    if -a > b:
         a, b = -b, -a
     if a >= 1e20:
         # Bound erfc(a) by exp(-a^2)/(sqrt(pi)*a) times [1 - 1/(2*a^2), 1].
         # For distinct f64 endpoints, erfc(b)/erfc(a) <= exp(-(b^2-a^2)) << 1/a^2.
         square = a * a
         return -square - (flint.arb.pi().sqrt() * a).log() + flint.arb(0, 1) / square
-    return abs(_erfdiff_ball(a, b)).log()
+    if b >= 0.375 and (a <= 0 or a <= 0.5 and b - a >= 0.5):
+        # Preserve the residual even if the difference rounds to one.
+        return (-a.erf() - b.erfc()).log1p()
+    return _erfdiff_ball(a, b).log()
 
 
 def r_erfdiff_ln(a, b):

@@ -54,6 +54,32 @@ fn test_erfdiff() {
 }
 
 #[test]
+fn test_erfdiff_ln_near_one() {
+    // Arb: (-erf(a) - erfc(b)).log1p() at the exact f64 endpoints.
+    for (a, b, expected) in [
+        (-1.348_719_536_184_052_6e-12, 5.001, 2.074_719_911_808_550_3e-29),
+        (-1.34e-12, 5.001, -9.838_942_976_820_602e-15),
+        (-6.520_722_938_295_428e-15, 5.5, 4.372_428_780_940_52e-31),
+        (-6.5e-15, 5.5, -2.338_333_185_356_643_2e-17),
+        (-1.002_350_415_242_094_2e-13, 5.25, 2.476_672_544_499_669e-30),
+        (-1e-13, 5.25, -2.652_159_593_202_780_4e-16),
+        (-2.712_613_447_454_372_3e-12, 4.932, 2.855_718_747_574_635e-29),
+    ] {
+        let actual = xsf::erfdiff_ln(a, b);
+        assert!((actual / expected - 1.0).abs() <= 2e-15, "erfdiff_ln({a}, {b}) = {actual:e}");
+    }
+
+    for (a, b, expected) in [
+        (-1.959_365_901_760_388e-307, 26.5, 2.0 * DENORM_MIN),
+        (-1.959e-307, 26.5, -4.128_759_236_250_6e-311),
+        (-1e-310, 26.65, 3.703_080_193_916e-311),
+    ] {
+        assert_eq!(xsf::erfdiff_ln(a, b), expected, "erfdiff_ln({a}, {b})");
+        assert_eq!(xsf::erfdiff_ln(-b, -a), expected, "erfdiff_ln({a}, {b}) reflected");
+    }
+}
+
+#[test]
 fn test_erfdiff_endpoints() {
     let inf = f64::INFINITY;
     for (a, b) in [(0.0, -0.0), (1.0, 1.0), (inf, inf), (-inf, -inf)] {
