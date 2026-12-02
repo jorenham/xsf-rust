@@ -3964,6 +3964,47 @@ fn test_hyp2f1_f64_log_case_cancels() {
 }
 
 #[test]
+fn test_hyp2f1_f64_excess_near_minus_one() {
+    // Arb at the exact binary64 inputs. Only the normal dispatch allows asymmetric rounding.
+    let ulp = 4.0 * f64::EPSILON;
+    for (a, b, c, x, expected, asymmetric_rtol) in [
+        (-1.0 + 1e-10, -0.084, -2.084 + 1e-10, 1.0 - 1e-6, 0.959_648_673_614_837_9, None),
+        (-4.0 - ulp, 2.0, -3.0 - ulp, 1.0 - 1e-9, 2.251_799_404_678_001_2e16, None),
+        (
+            -6.000_000_000_000_001,
+            0.999_999_999_999_899_2,
+            -6.000_000_000_000_002,
+            0.999_999,
+            500_003.499_974_430_9,
+            None,
+        ),
+        (
+            -1.000_000_000_000_000_2,
+            1.000_000_000_000_099_7,
+            -1.000_000_000_000_000_4,
+            0.999_999_999,
+            500_000_015.142_001_33,
+            None,
+        ),
+        (-2.0 - 1e-10, 0.003, -2.997 - 1e-10, -2e3, 2_008.020_609_079_703_3, None),
+        (-7.0 - ulp, 5.0, -3.0 - ulp, -1e15, 5.201_657_569_613_098e124, None),
+        // A rejected scaled connection at a rounded Pfaff endpoint resumes normal dispatch.
+        (-5.7828, -2.6724, -9.4552, -21.375, 95.317_917_676_028_56, Some(2e-13)),
+    ] {
+        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+        if asymmetric_rtol.is_none() {
+            assert_eq!(actual[0], actual[1]);
+        }
+        np_assert_allclose!(
+            actual,
+            [expected; 2],
+            rtol = asymmetric_rtol.unwrap_or(1e-14),
+            atol = 0.0
+        );
+    }
+}
+
+#[test]
 fn test_hyp2f1_f64_c_near_pole() {
     // unlike in xsf: c near (not at) a non-positive integer -n, where 2F1 is finite, and its power
     // series can jump by about 1 / (c + n) at the term n + 1; xsf gives inf (Arb)
