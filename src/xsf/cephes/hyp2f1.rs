@@ -180,16 +180,15 @@ fn hys2f1_impl(mut a: f64, mut b: f64, c: f64, x: f64, prefer_series: bool) -> (
 
 /// The power series of `hys2f1`, without the recurrence in `a`
 fn hys2f1_series(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
-    // Unlike in xsf, continue past k = -c for x > 0 and nonintegral c < 0.
-    hys2f1_sum(a, b, c, x, x > 0.0 && c < 0.0 && c.fract() != 0.0)
-}
-
-fn hys2f1_sum(a: f64, b: f64, c: f64, x: f64, pole_ahead: bool) -> (f64, f64, f64) {
     // Unlike in xsf, only if c = 0, since the series is finite for a tiny c != 0
     if c == 0.0 {
         return (f64::INFINITY, 1.0, 1.0);
     }
     let (mut sum, mut term, mut max_term) = (1.0, 1.0, 0.0);
+    // Unlike in xsf, if x > 0 and c < 0 is not an integer (even if near one), don't stop before
+    // the terms have passed k = -c and stopped growing, since they can be tiny before and huge
+    // after it.
+    let pole_ahead = x > 0.0 && c < 0.0 && c.fract() != 0.0;
     // up to `HYP2F1_MAXITER` terms before and after k = -c
     let maxiter = HYP2F1_MAXITER * if pole_ahead { 2 } else { 1 };
     // the terms are scaled by `HYP2F1_SCALE^n_scaled` so that they don't underflow, and are only
@@ -747,22 +746,12 @@ pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
     hyp2f1_impl(a, b, c, x, Call::outermost(a, b, c, x))
 }
 
-/// `|a| > i32::MAX` cases that the general path returns as NaN, or `None`
-fn hyp2f1_huge(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
-    if !(a.is_finite() && b > 0.0 && x.is_finite() && x <= 1.0) {
-        None
-    } else if 0.0 < x && x < 1.0 && c < a && c.is_finite() && is_nonpos_int(a) {
-        // Unlike in xsf, sum directly when the polynomial ends before c + k changes sign.
-        let (y, loss, _) = hys2f1_sum(a, b, c, x, false);
-        (loss < HYP2F1_ETHRESH).then_some(y)
-    } else if b < c && a * x > 0.0 {
-        // Unlike in xsf, detect overflow with Jensen's inequality on the Euler integral,
-        // 2F1 >= (1 - x b / c)^-a, with a margin above ln(f64::MAX).
-        let mean = b / c;
-        (mean.is_normal() && -a * (-x * mean).ln_1p() > 710.0).then_some(f64::INFINITY)
-    } else {
-        None
-    }
+/// Whether Jensen's inequality on the Euler integral, `2F1 >= (1 - x b / c)^-a`, shows overflow
+fn jensen_overflows(a: f64, b: f64, c: f64, x: f64) -> bool {
+    let mean = b / c;
+    0.0 < b && b < c && a * x > 0.0 && x <= 1.0 && mean.is_normal()
+        // a margin above ln(f64::MAX)
+        && -a * (-x * mean).ln_1p() > 710.0
 }
 
 /// Unlike in xsf, `hyp2f1_recur` is tried first if `max(|a|, |b|, |c|)` is at least this
@@ -1637,10 +1626,12 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     if let Some(y) = special_value(a, b, c, x, call) {
         return y;
     }
+    // Unlike in xsf, detect overflow for |a| or |b| beyond the i32 range, where the general
+    // path can return NaN.
     if outer && a.abs().max(b.abs()) > f64::from(i32::MAX) {
         let (p, q) = if a.abs() >= b.abs() { (a, b) } else { (b, a) };
-        if let Some(y) = hyp2f1_huge(p, q, c, x) {
-            return y;
+        if jensen_overflows(p, q, c, x) {
+            return f64::INFINITY;
         }
     }
 

@@ -17,11 +17,6 @@ fn test_hyp2f1_huge_upper() {
         assert_eq!(xsf::hyp2f1(a, 0.5, 1.5, x), f64::INFINITY);
         assert_eq!(xsf::hyp2f1(0.5, a, 1.5, x), f64::INFINITY);
     }
-
-    // High-precision sum of the positive polynomial terms.
-    let (a, b, c, x) = (-3e9, 0.5, -3e9 - 0.5, 0.95);
-    let values = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
-    np_assert_allclose!(values, [4.472_135_947_918_695; 2], rtol = 4e-15, atol = 0.0);
 }
 
 #[test]
