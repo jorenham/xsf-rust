@@ -119,13 +119,16 @@ fn lbeta_ratio(a: f64, b: f64) -> Option<(f64, f64)> {
     } else if a > 0.0 && b > 0.0 {
         // Stirling's formula for all three Gamma functions, with b >= a / 8 > 0 and a + b > MAXGAM
         // here, so b > MAXGAM / 9. Its large terms are combined into ln(q) and ln(1 - q).
-        let q = stirling_q(a, b);
-        let y =
-            (b - 0.5) * q.ln() + a * (-q).ln_1p() - 0.5 * a.ln() + LN_SQRT_TAU - incbet_corr(a, b);
-        Some((y, 1.0))
+        Some((lbeta_stirling(a, b), 1.0))
     } else {
         None
     }
+}
+
+// Log beta by Stirling's formula for a >= b >= LGAM_STIRLING_MIN.
+pub(crate) fn lbeta_stirling(a: f64, b: f64) -> f64 {
+    let q = stirling_q(a, b);
+    (b - 0.5) * q.ln() + a * (-q).ln_1p() - 0.5 * a.ln() + LN_SQRT_TAU - incbet_corr(a, b)
 }
 
 /// `q = b / (a + b)` for Stirling's formula, from `b / a`, as `a + b` may overflow
