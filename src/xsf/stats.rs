@@ -16,7 +16,7 @@ use crate::ext::{exp_rounded, ln_dd};
 use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, pow2};
 use crate::xsf::bessel::{cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, ZETA, betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum,
@@ -494,7 +494,8 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
         let sum = t2 + nu;
         let x = t2 / sum;
         let w = Dd::ONE - x;
-        let step = if small_nu || a * x.hi <= 1.0 {
+        let centered = small_nu || a * x.hi <= 1.0;
+        let step = if centered {
             // Centered beta series (DLMF 8.17.7), with sqrt(x) = t sqrt(w / nu).
             // The w0 > 1/2 dispatch bounds the small-nu root by x < 2/3, so use the series.
             let sum = if small_nu {
@@ -514,12 +515,23 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
         // Keep the Halley step within twice the Newton step.
         let correction = 1.0 - step * (a + 0.5) * t / sum.hi;
         let dt = step / correction;
-        let next = t + dt;
+        let (next, rounding) = two_sum(t, dt);
         if !(correction >= 0.5 && next > 0.0 && next.is_finite()) {
             break;
         }
-        if dt.abs() <= f64::EPSILON * t {
+        let d = dt.abs();
+        if d <= f64::EPSILON * t {
             return Some(next);
+        }
+        // Limit the shortcut where rounding x affects the centered series residual.
+        if !centered || x.hi <= 0.25 {
+            // Bound the cubic Halley error using the first two derivatives of log(pdf).
+            let k = (a + 0.5) / sum.hi;
+            let remainder = 4.0 * k * (1.0 + k * t2.hi) * d * d * d;
+            // EPSILON * next / 4 is at most half the smaller adjacent spacing.
+            if rounding.abs() + remainder < (f64::EPSILON / 4.0) * next {
+                return Some(next);
+            }
         }
         t = next;
     }
