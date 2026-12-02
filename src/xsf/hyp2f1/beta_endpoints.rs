@@ -100,7 +100,7 @@ fn contour(a: f64, p: f64, c: f64, z: C64, check: &mut dyn FnMut() -> bool) -> O
     } else if accept && error <= TOL * magnitude && error <= 1e-12 * component {
         Some(Endpoint::Accepted(value))
     } else if error <= f64::EPSILON.sqrt() * component && check() {
-        // Unlike in xsf, keep a bounded endpoint sum to check the continuation near the unit circle.
+        // Keep the bound to check the selected result.
         Some(Endpoint::Bounded(Estimate { value, error }))
     } else {
         None
@@ -121,24 +121,20 @@ fn endpoint_mean(
     p1: Dd,
     check: &mut dyn FnMut() -> bool,
 ) -> Option<(Estimate, bool)> {
-    // Taylor expand (1-q*u)^(d-1) against the beta(a,p+1) weight, termwise the
-    // series F(1-d,a;a+p+1;q). Argument error can be amplified by the shape in q^a.
+    // The beta mean is F(1-d, a; a+p+1; q). The power q^a amplifies argument error.
     let roundoff = shape_roundoff(a.hi);
     let exceeds_tol = roundoff >= TOL;
     if exceeds_tol && (roundoff >= f64::EPSILON.sqrt() || !check()) {
         return None;
     }
+    let estimate = |value, error, converged| (Estimate { value, error }, converged && !exceeds_tol);
     let radius = q.norm();
     let min_distance = q.im.abs() / radius * (1.0 - 64.0 * U);
     let beta_sum = p1 + a;
     let alpha = Dd::ONE - d;
     let shapes = [(a, alpha), (alpha, a)];
-    // Bound the remainder from the term n. It is the term times a mean of
-    // (1-q*u)^(-other-n) over u in [0, 1], with a positive weight if shape+n and
-    // beta_sum-shape are positive, taking either upper parameter as the shape. So
-    // it is at most the term's magnitude times min|1-q*u|^(-other-n). The distance
-    // from 1 to the full line through 0 and q is a lower bound. For |q| < 1 and
-    // positive parameters, both factors of the term ratio tend monotonically to 1.
+    // The tail from term n is that term times a beta mean of (1-q*u)^(-other-n).
+    // For positive beta shapes, use the distance from 1 to the line through 0 and q.
     let tail = |n: f64, abs_term: f64| {
         let beta_bounds = shapes.into_iter().filter_map(|(shape, other)| {
             let power = -(other + n).hi;
@@ -146,7 +142,8 @@ fn endpoint_mean(
                 .then(|| min_distance.powf(power))
         });
         let [alpha_n, a_n, gamma_n] = [alpha, a, beta_sum].map(|x| (x + n).hi);
-        // Pad rho for its roundings before testing rho < 1 and forming 1 - rho.
+        // For positive shifted parameters, both ratio factors tend monotonically to 1.
+        // Pad rho upward for roundoff before testing rho < 1 and dividing by 1 - rho.
         let rho =
             radius * (alpha_n / gamma_n).max(1.0) * (a_n / (n + 1.0)).max(1.0) * (1.0 + 16.0 * U);
         let positive = alpha_n > 0.0 && a_n > 0.0 && gamma_n > 0.0;
@@ -156,40 +153,26 @@ fn endpoint_mean(
     };
     let mut term = C64::ONE;
     let (mut sum, mut abs_term, mut roundoff_sum) = (term, 1.0, roundoff);
-    for k in 0..MAX_TERMS {
-        let last = k == MAX_TERMS - 1;
-        let k = f64::from(k);
-        let n = k + 1.0;
+    for n in 1..=MAX_TERMS {
+        let last = n == MAX_TERMS;
+        let n = f64::from(n);
+        let k = n - 1.0;
         let exponent = (d - n).hi;
-        let ratio = -exponent * (a + k).hi / (n * (beta_sum + k).hi);
+        let a_k = (a + k).hi;
+        let ratio = -exponent * a_k / (n * (beta_sum + k).hi);
         term = term * q * ratio;
         abs_term *= ratio.abs() * radius;
         if abs_term == 0.0 {
-            // Only a zero factor terminates the series, not an underflow.
-            let terminated = exponent == 0.0 || (a + k).hi == 0.0;
-            return terminated.then_some((
-                Estimate {
-                    value: sum,
-                    error: roundoff_sum,
-                },
-                !exceeds_tol,
-            ));
+            return (exponent == 0.0 || a_k == 0.0).then(|| estimate(sum, roundoff_sum, true));
         }
         // At the work limit the full tail bound can still resolve a discrepancy.
-        let small = abs_term <= 2.0 * U * sum.l1_norm();
+        let small = abs_term <= f64::EPSILON * sum.l1_norm();
         if last || small {
             let small_tail = small.then(|| tail(n, abs_term));
-            let converged = small_tail.is_some_and(|tail| tail <= 2.0 * U * sum.norm());
+            let converged = small_tail.is_some_and(|tail| tail <= f64::EPSILON * sum.norm());
             if converged || (last && check()) {
-                // Bound the input and multiplication roundings of each term, all
-                // additions, and the rounding of the complex prefactors.
-                return Some((
-                    Estimate {
-                        value: sum,
-                        error: roundoff_sum + small_tail.unwrap_or_else(|| tail(n, abs_term)),
-                    },
-                    converged && !exceeds_tol,
-                ));
+                let error = roundoff_sum + small_tail.unwrap_or_else(|| tail(n, abs_term));
+                return Some(estimate(sum, error, converged));
             }
         }
         sum += term;

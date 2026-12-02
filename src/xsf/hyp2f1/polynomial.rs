@@ -582,21 +582,23 @@ fn leading_coefficient(n: u64, b: f64, c: f64) -> (Dd, i32) {
 
 /// Polynomial in 1 - z and its absolute rounding estimate before the final projection to f64.
 fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
-    // The least exponent where the square of the least subnormal ordinate is still normal.
+    // At the scale floor, the smallest nonzero ordinate squares to a normal.
+    // A lower floor shrinks Im(P) / Im(t) relative to Re(P).
     const MIN_EXPONENT: i32 = MIN_SUBNORMAL_EXP - (f64::MIN_EXP - 1) / 2;
-    // The double-double rounding unit of the estimate, and the mass whose rounding is the least
-    // subnormal, charged per step so that the estimate also bounds underflow.
-    const ROUNDING: f64 = pow2(-104);
+    // Estimate double-double roundoff with eps^2 and charge one subnormal per Horner step.
+    const ROUNDING: f64 = f64::EPSILON * f64::EPSILON;
     const UNDERFLOW: f64 = DENORM_MIN / ROUNDING;
-    // The t = 1 - z coefficients follow from Chu–Vandermonde summation (DLMF 15.4.24).
+    const SCALE_LIMIT: i32 = 384;
+    const SIGNIFICAND_BITS: i32 = f64::MIN_EXP - MIN_SUBNORMAL_EXP;
+    // Leave two binary64 significands of exponent headroom for the quotient correction.
+    const MIN_QUOTIENT: f64 = pow2(f64::MIN_EXP - 1 + 2 * SIGNIFICAND_BITS);
     if c > 0.0 && z.is_real() && (0.0..=1.0).contains(&z.re) {
         if let Some(result) = positive_beta_real(n, b, c, z.re) {
             return result;
         }
     }
     let (leading, mut scale) = leading_coefficient(n, b, c);
-    // Run Horner in t = (1 - z) / 2^exponent, which keeps the squared ordinate normal near z = 1.
-    // Stop at MIN_EXPONENT, as Im(P) / Im(t) shrinks against Re(P) with the exponent.
+    // Run Horner in t = (1 - z) / 2^exponent, with coefficients from DLMF 15.4.24.
     let w = Dd::ONE - z.re;
     let modulus = w.hi.hypot(z.im);
     let exponent = frexp_f64(modulus).1.max(MIN_EXPONENT);
@@ -604,7 +606,7 @@ fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
     let t = w.ldexp(-exponent);
     let ordinate = ldexp_f64(z.im, -exponent);
     let square = Dd::new(ordinate) * ordinate;
-    let mut coefficient = Dd::ONE;
+    let (mut coefficient, mut coefficient_scale) = (Dd::ONE, scale);
     let (mut re, mut im) = (Dd::ONE, Dd::ZERO);
     let mut mass = 1.0;
     let h = Dd::new(c) - b;
@@ -615,16 +617,17 @@ fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
         if nonnegative && denominator.lo == 0.0 {
             let d = denominator.hi;
             let q = numerator.hi / d;
-            // Leave 106 exponent bits below q before the normal range ends.
-            if q >= pow2(-916) {
+            if q >= MIN_QUOTIENT {
                 let residual = (-q).mul_add(d, numerator.hi) + numerator.lo;
                 return Dd::new(q) + residual / d;
             }
         }
         numerator / denominator
     };
-    // Small beta-binomial weights can grow back to normal, so retain their own scale.
-    let mut coefficient_scale = scale;
+    let rescale = |re: Dd, im: Dd, mass, shift: i32| {
+        (re.ldexp(-shift), im.ldexp(-shift), ldexp_f64(mass, -shift))
+    };
+    // Keep a separate scale for weights that can grow after underflow in the Horner scale.
     for j in (1..=n).rev() {
         let j = j as f64;
         let remaining = n as f64 - j;
@@ -636,9 +639,8 @@ fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
         coefficient_scale += e + ue - le;
         let delta = coefficient_scale - scale;
         // A zero coefficient keeps the scale, as it cannot outgrow the accumulators.
-        let term = if delta > 384 && coefficient.hi != 0.0 {
-            [re, im] = [re, im].map(|v| v.ldexp(-delta));
-            mass = ldexp_f64(mass, -delta);
+        let term = if delta > SCALE_LIMIT && coefficient.hi != 0.0 {
+            (re, im, mass) = rescale(re, im, mass, delta);
             scale = coefficient_scale;
             coefficient
         } else {
@@ -648,10 +650,9 @@ fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
         (re, im) = (re * t - im * square + term, re + im * t);
         mass = mass * radius + term.hi.abs() + UNDERFLOW;
         let size = mass.max(im.hi.abs());
-        if !(pow2(-384)..=pow2(384)).contains(&size) {
+        if !(pow2(-SCALE_LIMIT)..=pow2(SCALE_LIMIT)).contains(&size) {
             let (_, shift) = frexp_f64(size);
-            [re, im] = [re, im].map(|v| v.ldexp(-shift));
-            mass = ldexp_f64(mass, -shift);
+            (re, im, mass) = rescale(re, im, mass, shift);
             scale += shift;
         }
     }
