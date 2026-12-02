@@ -470,10 +470,23 @@ def r_poch(a, m):
 
 
 def r_pow_rising_ln(x, d):
-    y = _arb_pow_rising_ln(x, d, mp.mp.prec)
+    return _mp_pow_ln(_arb_pow_rising_ln(x, d, mp.mp.prec))
+
+
+def r_pow_falling_ln(x, m):
+    return _mp_pow_ln(_arb_pow_falling_ln(x, m, mp.mp.prec))
+
+
+def _mp_pow_ln(y):
     if not y.is_finite():
         return mp.mpf("-inf" if y < 0 else "inf")
     return mp.mpf(y)
+
+
+def _arb_pow_falling_ln(x, m, bits=None):
+    bits = bits or flint.ctx.prec
+    with flint.ctx.workprec(max(2099, 2 * bits)):
+        return -_arb_pow_rising_ln(flint.arb(x) + 1, -m, bits)
 
 
 def _arb_pow_rising_ln(x, d, bits=None):
@@ -6016,6 +6029,30 @@ add(
     cpp=False,
     note="neg",
 )
+add(
+    "pow_falling_ln",
+    "x m",
+    r_pow_falling_ln,
+    D(U(0, 10), U(-10, 10)),
+    D(LU(1e-3, 100), LU(1e-3, 100, 0)),
+    D(U(-100, 0), U(-100, 100)),
+    D(LU(1e4, 1e300), LU(1e-300, 0.5, 0), n=2000),
+    D(
+        sampler=lambda r: (
+            (x := r.uniform(-32, 32)),
+            x + 1 + r.randint(0, 32) + LU(1e-15, 1e-3, 0).sample(r),
+        ),
+        label="x in [-32, 32], m = x + 1 + j + delta, j in {0, ..., 32}, "
+        "delta in +-[1e-15, 1e-3] (log)",
+        pretty=f"{nobreak('x', IN, U(-32, 32).pretty())}, m = x + 1 + j + \u03b4, "
+        + nobreak("j", IN, f"{{0, {ELLIPSIS}, 32}}")
+        + ", "
+        + nobreak("\u03b4", IN, LU(1e-15, 1e-3, 0).pretty())
+        + " (log)",
+        n=2000,
+    ),
+    cpp=False,
+)
 for f, r in [
     ("gammainc", r_gammainc),
     ("gammaincc", r_gammaincc),
@@ -7798,6 +7835,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "binomln": _arb_binomln,
     "multibetaln": _arb_multibetaln,
     "pow_rising_ln": _arb_pow_rising_ln,
+    "pow_falling_ln": _arb_pow_falling_ln,
     "eval_zernike_radial": _arb_zernike_radial,
     "gamma": lambda x: x.gamma(),
     "rgamma": lambda x: x.rgamma(),

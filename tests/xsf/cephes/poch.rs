@@ -3,6 +3,30 @@ xsref::tests! {
 }
 
 #[test]
+fn test_pow_falling_ln_reference() {
+    // Arb, evaluated at the exact binary64 inputs.
+    for (x, m, expected) in [
+        (0.1, 1.1, -37.074_355_083_388_72),
+        (2.5, 0.75, 0.725_758_935_432_137_1),
+        (-2.75, 0.625, 0.857_881_229_318_908_4),
+        (1e-300, -1.0, -1e-300),
+    ] {
+        let actual = xsf::pow_falling_ln(x, m);
+        assert!((actual / expected - 1.0).abs() <= 1e-15, "pow_falling_ln({x}, {m}) = {actual:e}");
+    }
+}
+
+#[test]
+fn test_pow_falling_ln_domain() {
+    use xsf::{pow_falling_ln, pow_rising_ln};
+
+    assert_eq!(pow_falling_ln(-1.0, 0.5), f64::INFINITY);
+    assert_eq!(pow_falling_ln(0.5, 1.5), f64::NEG_INFINITY);
+    assert_eq!(pow_falling_ln(-1.0, 0.0), 0.0);
+    assert_eq!(pow_falling_ln(-3.0, 2.0), -pow_rising_ln(-2.0, -2.0));
+}
+
+#[test]
 fn test_pow_rising_ln_reference() {
     use core::f64::consts::{LN_2, PI};
 

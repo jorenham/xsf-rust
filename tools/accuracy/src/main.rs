@@ -139,6 +139,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("binom", &[n, k]) => xsf::binom(n, k),
         ("binomln", &[n, k]) => xsf::binomln(n, k),
         ("pow_rising_ln", &[x, d]) => xsf::pow_rising_ln(x, d),
+        ("pow_falling_ln", &[x, m]) => xsf::pow_falling_ln(x, m),
         ("pow_rising", &[a, m]) => xsf::pow_rising(a, m),
         ("lanczos_sum_expg_scaled", &[x]) => xsf::lanczos_sum_expg_scaled(x),
         // error function and normal distribution

@@ -327,6 +327,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`pdtri`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pdtri.html)                               | `pdtri`                                             |
 | [`pdtrik`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pdtrik.html)                             | `pdtrik`                                            |
 | [`perm`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.perm.html)                                 | `perm`, `pow_falling`                               |
+|                                                                                                                        | `pow_falling_ln`                                    |
 | [`poch`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.poch.html)                                 | `pow_rising`                                        |
 |                                                                                                                        | `pow_rising_ln`                                     |
 | [`poisson_binom_cdf`](https://scipy.github.io/devdocs/reference/generated/scipy.special.poisson_binom_cdf.html)        | `poisson_binom_cdf`                                 |
