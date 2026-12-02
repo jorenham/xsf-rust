@@ -3,6 +3,55 @@ xsref::tests! {
 }
 
 #[test]
+fn test_pochln_reference() {
+    // Arb references for the exact f64 inputs.
+    for (x, d, expected) in [
+        (0.125, 0.375, -1.447_053_414_629_096_3),
+        (1.462, -0.0005, -5.701_483_565_029_145e-8),
+        (0.1, -1.1, 34.771_769_990_394_68),
+        (-87.57, -0.468, 0.006_428_143_175_560_735),
+        (1e-300, -2e-300, 1.154_431_329_803_065_8e-300),
+        (1e16, 0.5, 18.420_680_743_952_367),
+        (1e300, -0.5, -345.387_763_949_106_84),
+        (1.797e308, 1e305, 7.097_826_054_398_832e307),
+        (-1.797e308, -1e305, -7.097_826_054_398_832e307),
+        (-1e300, 32.0, 22_104.816_892_742_84),
+        (-7.0, -4.0, -8.977_146_484_808_472),
+    ] {
+        let actual = xsf::pochln(x, d);
+        assert!((actual / expected - 1.0).abs() <= 1e-15, "pochln({x}, {d}) = {actual:e}");
+    }
+}
+
+#[test]
+fn test_pochln_domain() {
+    use xsf::pochln;
+
+    assert_eq!(pochln(0.0, -0.0).to_bits(), 0.0f64.to_bits());
+    assert_eq!(pochln(-1.0, 1.0), 0.0);
+    assert_eq!(pochln(1e-300, -1.0), 1e-300);
+    assert_eq!(pochln(-5.0, 6.0), f64::NEG_INFINITY);
+    assert_eq!(pochln(-1e16, 0.5), f64::NEG_INFINITY);
+    assert_eq!(pochln(0.25, -1.25), f64::INFINITY);
+    assert_eq!(pochln(f64::INFINITY, 0.0), 0.0);
+    assert_eq!(pochln(f64::INFINITY, -0.5), f64::NEG_INFINITY);
+    assert_eq!(pochln(f64::INFINITY, 0.5), f64::INFINITY);
+    assert_eq!(pochln(f64::NEG_INFINITY, -1.0), f64::NEG_INFINITY);
+    assert_eq!(pochln(-0.5, f64::INFINITY), f64::INFINITY);
+    assert_eq!(pochln(-1.0, f64::INFINITY), f64::NEG_INFINITY);
+    assert_eq!(pochln(0.0, f64::NEG_INFINITY), f64::NEG_INFINITY);
+    for (x, d) in [
+        (f64::NAN, 0.0),
+        (0.0, f64::NAN),
+        (f64::NEG_INFINITY, 0.5),
+        (1.0, f64::NEG_INFINITY),
+        (f64::INFINITY, f64::INFINITY),
+    ] {
+        assert!(pochln(x, d).is_nan(), "pochln({x}, {d})");
+    }
+}
+
+#[test]
 fn test_pow_rising_lgam_ratio() {
     // unlike in xsf (scipy/xsf#357): `lgam_ratio` for 10 < a <= 1e4
     for (a, m, expected) in [

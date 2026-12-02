@@ -59,10 +59,6 @@ const STIRLING_RATIO_MIN_POSITIVE_STEP: f64 = 1.0 / 64.0;
 
 // Unlike in xsf, difference Stirling's formulas for the log Gamma ratio at large arguments.
 fn beta_lgam_ratio(x: f64, m: f64) -> f64 {
-    // Split ln(2) so that multiplying the high part by the binary exponent is exact.
-    const LN_2_HI: f64 = f64::from_bits(LOG2.hi.to_bits() & !0xffff_ffff);
-    const LN_2_LO: f64 = (LOG2.hi - LN_2_HI) + LOG2.lo;
-
     let (y, dy) = two_sum(x, m);
     if x < STIRLING_RATIO_MIN
         || !(STIRLING_RATIO_MIN..=f64::MAX).contains(&y)
@@ -70,7 +66,14 @@ fn beta_lgam_ratio(x: f64, m: f64) -> f64 {
     {
         return lgam_ratio(x, m);
     }
+    lgam_stirling_ratio(x, m, y, dy)
+}
 
+/// Stirling's log Gamma difference for x and x + m, with the latter split into (y, dy).
+pub(super) fn lgam_stirling_ratio(x: f64, m: f64, y: f64, dy: f64) -> f64 {
+    // Split ln(2) so that multiplying the high part by the binary exponent is exact.
+    const LN_2_HI: f64 = f64::from_bits(LOG2.hi.to_bits() & !0xffff_ffff);
+    const LN_2_LO: f64 = (LOG2.hi - LN_2_HI) + LOG2.lo;
     let (z, k) = frexp_f64(y);
     let (z, k) = if z < FRAC_1_SQRT_2 {
         (2.0 * z, k - 1)

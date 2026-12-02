@@ -27,7 +27,7 @@
 //!
 //! Use for double precision.
 
-use crate::xsf::cephes::polevl::ratevl_fma;
+use crate::xsf::cephes::{polevl::ratevl_fma, psi};
 
 const LANCZOS_SUM_EXPG_SCALED_NUM: [f64; 13] = [
     6.061_842_346_248_907e-3,
@@ -80,4 +80,15 @@ pub(crate) fn lgam_ratio(x: f64, m: f64) -> f64 {
     (x - 0.5) * (m / xgh).ln_1p()
         + m * ((xgh + m).ln() - 1.0)
         + (lanczos_sum_expg_scaled(x + m) / lanczos_sum_expg_scaled(x)).ln()
+}
+
+/// Log Gamma difference by four-point Gauss-Legendre on [x, x + d], for a short step.
+pub(crate) fn lgam_ratio_integrate(x: f64, d: f64) -> f64 {
+    const OUTER_NODE: f64 = 0.861_136_311_594_052_6 / 2.0;
+    const INNER_NODE: f64 = 0.339_981_043_584_856_26 / 2.0;
+    const OUTER_WEIGHT: f64 = 0.347_854_845_137_453_85 / 2.0;
+    const INNER_WEIGHT: f64 = 0.652_145_154_862_546_1 / 2.0;
+    let m = x + 0.5 * d;
+    d * (OUTER_WEIGHT * (psi(m - d * OUTER_NODE) + psi(m + d * OUTER_NODE))
+        + INNER_WEIGHT * (psi(m - d * INNER_NODE) + psi(m + d * INNER_NODE)))
 }
