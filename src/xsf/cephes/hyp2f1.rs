@@ -1475,8 +1475,8 @@ fn hyp2f1_rounded_pfaff(
 ) -> Option<f64> {
     let s = 1.0 - x;
     // Allow rounding in s and the product when checking the endpoint distance.
-    let pfaff_distance_inaccurate = ((1.0 - x / (x - 1.0)) * s - 1.0).abs() > f64::EPSILON;
-    if !(pfaff_distance_inaccurate && ((Dd::new(c) - a - b) + 1.0).hi.abs() <= rounding) {
+    let distance_err = ((1.0 - x / (x - 1.0)) * s - 1.0).abs();
+    if !(distance_err > f64::EPSILON && ((Dd::new(c) - a - b) + 1.0).hi.abs() <= rounding) {
         return None;
     }
     // Unlike in xsf, factor the degree-one Euler reduction before evaluating it.
@@ -1495,7 +1495,8 @@ fn hyp2f1_rounded_pfaff(
     }
 
     // Unlike in xsf, skip the Pfaff series if its distance to the endpoint is rounded.
-    let y = hyp2f1_reciprocal_without_pfaff(a, b, c, x, call, saved);
+    let allow_unscaled = s > HYP2F1_ETHRESH / f64::EPSILON && distance_err > HYP2F1_ETHRESH;
+    let y = hyp2f1_reciprocal_without_pfaff(a, b, c, x, call, saved, allow_unscaled);
     (!y.is_nan()).then_some(y)
 }
 
@@ -1508,6 +1509,7 @@ fn hyp2f1_reciprocal_without_pfaff(
     x: f64,
     call: Call,
     saved: Option<(f64, f64)>,
+    allow_unscaled: bool,
 ) -> f64 {
     const GAMMA_PEAK_ERR: f64 = 1.1e-15; // Peak relative error on [-33, 33] in gamma.rs.
 
@@ -1519,6 +1521,11 @@ fn hyp2f1_reciprocal_without_pfaff(
     };
     if let Some((y, _)) = scaled.filter(accurate) {
         return y;
+    }
+    // The unscaled error estimate omits the inner-series error. Use it only in the
+    // original rounded-Pfaff region.
+    if !allow_unscaled {
+        return f64::NAN;
     }
     let p = hyp2f1_impl(a, 1.0 - c + a, 1.0 - e, 1.0 / x, call.child());
     let q = hyp2f1_impl(b, 1.0 - c + b, 1.0 + e, 1.0 / x, call.child());
@@ -1634,7 +1641,11 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         }
         // Unlike in xsf, retry the connection when a near-pole series fails near d = -1.
         let rounded_upper = neg_int_a && a != ia || neg_int_b && b != ib;
-        if outer && rounded_upper && near(d, -1.0) && (x > HYP2F1_RECUR_NEAR1 || x < -2.0) {
+        if outer
+            && rounded_upper
+            && (x > HYP2F1_RECUR_NEAR1 || x < -2.0)
+            && ((Dd::new(c) - a - b) + 1.0).hi.abs() <= HYP2F1_EPS
+        {
             return try_reciprocal_recur(a, b, c, x).unwrap_or(f64::NAN);
         }
         return f64::NAN;
