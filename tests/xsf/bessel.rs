@@ -190,6 +190,7 @@ fn test_bessel_i_ln() {
         (-0.5, 0.1, 0.930_492_882_673_941_9),
         (-1.5, 1.2, -7.766_480_375_523_915),
         (-50.5, 1e-310, 36_227.348_089_044_935),
+        (-50.5, 1e308, 1e308),
         (-201.5, 138.0, 4.309_023_257_962_876),
         (-8.0, -3.125, -6.766_602_027_353_311),
     ] {
@@ -199,6 +200,16 @@ fn test_bessel_i_ln() {
             "bessel_i_ln({v}, {x}) = {actual}, expected {expected}"
         );
     }
+}
+
+#[test]
+fn test_bessel_i_ln_reflection_sign() {
+    let v = -65.72;
+    // Adjacent binary64 arguments on opposite sides of the zero, certified by Arb.
+    let x = 0x4045_d66c_e250_6abc;
+    assert!(xsf::bessel_i_ln(v, f64::from_bits(x)).is_nan());
+    let log_i = xsf::bessel_i_ln(v, f64::from_bits(x + 1));
+    assert!((log_i - (-34.181_800_191_128_14)).abs() < 1e-10);
 }
 
 #[test]
