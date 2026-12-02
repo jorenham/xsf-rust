@@ -135,6 +135,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`exp10`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.exp10.html)                               | `exp10`                                             |
 | [`exp2`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.exp2.html)                                 | `exp2`                                              |
 | [`expi`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.expi.html)                                 | `expi`                                              |
+|                                                                                                                        | `expintx`                                           |
 | [`expit`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.expit.html)                               | `expit`                                             |
 | [`expm1`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.expm1.html)                               | `expm1`                                             |
 | [`expn`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.expn.html)                                 | `expn`                                              |

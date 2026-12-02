@@ -2602,6 +2602,12 @@ def r_scaled_exp1(x):
         return x * mp.exp(x) * mp.e1(x)
 
 
+def r_expintx(nu, x):
+    if x == 0:
+        return 1 / (nu - 1) if nu > 1 else mp.inf
+    return _arb("expintx", nu, x)
+
+
 def r_si(x):
     with wdps(xd(x)):
         return mp.si(x)
@@ -7139,6 +7145,24 @@ add("expi", "x", r_expi, D(U(-20, 20)), D(LU(1e-300, 700, 0)))
 add("expn", "n x", r_expn, D(Int(0, 10), U(0, 50)), D(Int(0, 1000), LU(1e-300, 700)))
 add("exp1", "x", r_exp1, D(U(0, 20)), D(LU(1e-300, 750)))
 add("scaled_exp1", "x", r_scaled_exp1, D(U(0, 20)), D(LU(1e-300, 1e300)))
+add(
+    "expintx",
+    "nu x",
+    r_expintx,
+    D(U(-5, 20), U(0, 50)),
+    D(U(-5, 20), LU(1e-300, 1e300)),
+    D(U(20, 1000), LU(1e-12, 1e5)),
+    D(
+        sampler=lambda r: (
+            nu := r.uniform(-1000, -128),
+            1 - nu + r.random() * math.sqrt(1 - nu),
+        ),
+        label="nu in [-1000, -128], x in [a, a + sqrt(a)], a = 1 - nu",
+        pretty=f"{GREEK['nu']} {IN} [{MINUS}1000, {MINUS}128], "
+        f"x {IN} [a, a + {SQRT}a], a = 1 {MINUS} {GREEK['nu']}",
+    ),
+    cpp=False,
+)
 for f, r in [("exp1", mp.e1), ("expi", mp.ei)]:
     add(f"{f}#c", "re im", _c(r), CZ, complex=True)
 
@@ -7855,6 +7879,7 @@ BY_NAME: Final = {s.name: s for s in SPECS}
 
 # the same functions in Arb (python-flint), on balls, to check the references (`--arb-check`)
 ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
+    "expintx": lambda nu, x: x.exp() * x.expint(nu),
     "fermi_dirac": lambda j, x: -(-x.exp()).polylog(j + 1),
     "binomln": _arb_binomln,
     "multibetaln": _arb_multibetaln,

@@ -1,6 +1,7 @@
 use core::f64::consts::{FRAC_PI_4, PI};
 
 use num_complex::c64;
+use xsf::expintx;
 use xsref::np_assert_allclose;
 
 xsref::tests! {
@@ -9,6 +10,66 @@ xsref::tests! {
     test_expi_f64: "expi", "d-d", |x| xsf::expi(x[0]);
     test_expi_c64: "expi", "cd-cd", |x| xsf::expi(c64(x[0], x[1]));
     test_scaled_exp1_f64: "scaled_exp1", "d-d", |x| xsf::scaled_exp1(x[0]);
+}
+
+#[test]
+fn test_expintx_values() {
+    // Arb exp(x) * expint(nu, x), evaluated at the exact binary64 inputs.
+    let below_one = 1.0 - f64::EPSILON / 2.0;
+    let above_one = 1.0 + f64::EPSILON;
+    for (nu, x, expected) in [
+        (-4.25, 0.625, 775.588_862_890_869_8),
+        (-4.25, 5.5, 0.447_329_533_951_757_3),
+        (-0.999, 1e-150, 7.076_467_674_993_274e299),
+        (-1e-16, 1e-300, 1.000_000_000_000_069e300),
+        (0.0, 0.5, 2.0),
+        (0.0, 2.0, 0.5),
+        (0.499, 1e-320, 3.695_946_597_067_393_6e160),
+        (0.5, f64::from_bits(1), 7.974_117_080_030_036e161),
+        (0.999, 1e-300, 994.112_589_922_545_1),
+        (below_one, 1e-300, 690.198_312_233_338_6),
+        (above_one, 1e-300, 690.198_312_233_259_3),
+        (1.001, 1e-300, 498.522_977_092_898_5),
+        (1.0, 1.0, 0.596_347_362_323_194_1),
+        (1.0, 1000.0, 0.000_999_001_994_023_880_8),
+        (1.5, 1e300, 1e-300),
+        (1.999, 1.0, 0.403_790_365_847_193_5),
+        (2.0, 0.5, 0.538_544_683_758_134_8),
+        (2.001, 1.0, 0.403_514_991_320_278_5),
+        (4.501, 1.001, 0.210_629_607_416_923_53),
+        (1000.0, 1.5, 0.000_999_498_750_631_068_4),
+        (-999.5, 1000.0, 0.039_798_300_323_997_14),
+        (-999.5, 1001.0, 0.038_798_713_465_074_46),
+        (-1000.0, 1100.0, 0.009_217_635_943_789_763),
+    ] {
+        let got = expintx(nu, x);
+        assert!((got / expected - 1.0).abs() <= 2e-15, "nu={nu}, x={x}: {got} != {expected}");
+    }
+}
+
+#[test]
+fn test_expintx_special_values() {
+    let inf = f64::INFINITY;
+    let nan = f64::NAN;
+    for (nu, x) in [(1.0, -0.5), (1.0, -inf), (nan, 0.0), (nan, inf), (2.0, nan)] {
+        assert!(expintx(nu, x).is_nan());
+    }
+    for (nu, x, expected) in [
+        (2.5, -0.0, 2.0 / 3.0),
+        (2.0, 0.0, 1.0),
+        (1.0, 0.0, inf),
+        (-2.0, 0.0, inf),
+        (1.5, f64::from_bits(1), 2.0),
+        (1e308, 1e308, 5e-309),
+        (-0.5, 1e-208, inf),
+        (-2.0, inf, 0.0),
+        (inf, 0.0, 0.0),
+        (inf, 1.0, 0.0),
+        (-inf, 1.0, inf),
+        (-inf, inf, 0.0),
+    ] {
+        assert_eq!(expintx(nu, x).to_bits(), expected.to_bits(), "nu={nu}, x={x}");
+    }
 }
 
 #[test]
