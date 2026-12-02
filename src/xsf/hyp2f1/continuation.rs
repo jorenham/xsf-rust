@@ -21,6 +21,8 @@ const TAYLOR_STEP_PHASE: f64 = 8.0;
 // The Taylor terms of a continuation, as many as of 20 series: about that many were measured for
 // a, b <= 400, c near a + b and |1 - z| near 1, as the steps shrink with the distance to 0
 const TAYLOR_MAX_TERMS: u64 = 20 * HYP2F1_MAXITER;
+// Unit perturbations of F and F' give the columns of the transfer matrix.
+const BASIS: [[C64; 2]; 2] = [[C64::ONE, C64::ZERO], [C64::ZERO, C64::ONE]];
 
 /// F(p + h) and F'(p + h) from F(p) and F'(p), for each solution in `x`, by the Taylor series
 /// at p of the hypergeometric equation (DLMF 15.10.1), and the sums of the absolute values of
@@ -114,14 +116,30 @@ struct TaylorStep {
     columns: Option<[[C64; 2]; 2]>,
 }
 
-/// F(a, b; c; z) for c > 0, a or b > 0 and |1 - z| < 1 by analytic continuation of the Maclaurin
-/// series at x0 = min(1/2, 1 - |1 - z|) along the real axis to 1 - |1 - z| and then along the
-/// circle about 1 through z, with its estimated error, and whether it recovered from overflow:
-/// x0 was halved, as a Maclaurin sum at x0 overflowed, or F or F' left the f64 range on the path.
-/// If a b < 0, x0 is also at most c / (4 |a b|). While F or F' at x0 is not finite, x0 is
-/// halved. For |1 - z| > 1 and Re z < 1, the same for its Pfaff transform.
-//
-// On that path, the nearest singular point is 1, or 0 near x0 if x0 < 1/2.
+// Sum past the largest Maclaurin term. Return the sum and its error in units of epsilon.
+fn maclaurin(a: f64, b: f64, c: f64, start: C64) -> Option<(C64, f64)> {
+    let head = (max_term_index(a, b, c, start.re) + 1.0).max(2.0);
+    if !(head <= HYP2F1_MAXITER as f64) {
+        return None;
+    }
+    let mut series_generator = hypergeometric_series_generator(a, b, c, start);
+    let (mut n, mut abs_sum) = (0.0, 0.0);
+    let mut terms = || {
+        let term = series_generator();
+        (n, abs_sum) = (n + 1.0, abs_sum + term.l1_norm());
+        term
+    };
+    let head = series_eval_fixed_length(&mut terms, C64::ZERO, head as u64);
+    let sum = tools::series_eval(terms, head, f64::EPSILON, HYP2F1_MAXITER);
+    // Allow for recurrence roundoff and truncation in the seed estimate.
+    Some((sum, n * abs_sum))
+}
+
+// Unlike in xsf, use Taylor steps from a Maclaurin seed.
+// After any Pfaff transform, require c > 0, a positive upper parameter, and r = |1 - z| < 1.
+// Seed at min(1/2, 1 - r), capping the first term ratio at TAYLOR_STEP_RATIO for a b < 0.
+// Halve the seed point while F or F' is nonfinite. Continue on the real axis, then around 1.
+// The result flags overflow recovery.
 fn hyp2f1_continued(
     a: f64,
     b: f64,
@@ -129,18 +147,14 @@ fn hyp2f1_continued(
     z: C64,
     reference: Option<C64>,
 ) -> Option<(Estimate, bool)> {
-    // Unlike in xsf, also continue the Pfaff transform: F(a, b; c; z) = (1 - z)^(-a)
-    // F(a, c - b; c; z / (z - 1)) (DLMF 15.8.1), whose argument is within the unit circle about 1
-    // if z is not, and off the cut for Re z < 1.
     let (power, a, b, z) = if (1.0 - z).norm() > 1.0 && z.re < 1.0 {
-        // (in b if a < 0 < b and c <= b, where the upper parameters of the one in a are both
-        // nonpositive)
+        // Keep at least one upper parameter positive after the transform.
         let (a, b) = if a < 0.0 && 0.0 < b && c <= b {
             (b, a)
         } else {
             (a, b)
         };
-        // (only if normal, as the error estimate omits the rounding of a subnormal power)
+        // The error estimate assumes normal rounding of the prefactor.
         let power = Some(pfaff_power(a, z)).filter(|p| p.norm().is_normal())?;
         (Some(power), a, c - b, z / (z - 1.0))
     } else {
@@ -149,82 +163,49 @@ fn hyp2f1_continued(
     let w = 1.0 - z;
     let r = w.norm();
     let (end, angle) = (1.0 - r, w.im.atan2(w.re));
-    // (and only if the real axis reaches the circle, and the first Maclaurin term keeps a b)
     let ab = a * b;
     if !(a.max(b) > 0.0 && c > 0.0 && r < 1.0 && end < 1.0 && ab.is_normal()) {
         return None;
     }
-    // Unlike in xsf, also continue for a b < 0. The Maclaurin terms then alternate in sign up to
-    // the index -min(a, b), and cancel: start where the first term ratio |a b| x0 / c is at most
-    // `TAYLOR_STEP_RATIO`.
     let mut x0 = end.min(if ab < 0.0 {
         (TAYLOR_STEP_RATIO * c / -ab).min(0.5)
     } else {
         0.5
     });
-    // The Maclaurin terms at x0 grow up to `max_term_index`: sum past it before stopping at a
-    // small term. Each of its n terms errs by about eps times the sum of their magnitudes, by
-    // rounding it, the roundings of the recurrence for it, or its part of the omitted tail.
-    let maclaurin = |a: f64, b: f64, c: f64, x0: f64| {
-        let start = c64(x0, 0.0);
-        let head = (max_term_index(a, b, c, x0) + 1.0).max(2.0);
-        if !(head <= HYP2F1_MAXITER as f64) {
-            return None;
-        }
-        let mut series_generator = hypergeometric_series_generator(a, b, c, start);
-        let (mut n, mut abs_sum) = (0.0, 0.0);
-        let mut terms = || {
-            let term = series_generator();
-            (n, abs_sum) = (n + 1.0, abs_sum + term.l1_norm());
-            term
-        };
-        let head = series_eval_fixed_length(&mut terms, C64::ZERO, head as u64);
-        let sum = tools::series_eval(terms, head, f64::EPSILON, HYP2F1_MAXITER);
-        Some((sum, n * abs_sum))
-    };
     // F' = (a b / c) F(a + 1, b + 1; c + 1) (DLMF 15.5.1)
     let ab_c = Some(ab / c).filter(|ab_c| ab_c.is_finite())?;
-    // (halving x0 while F or F' is not finite, as they tend to 1 and a b / c with x0, until 0)
     let mut recovered = false;
-    let (x, errors) = loop {
+    let (mut p, mut x, errors) = loop {
+        let start = c64(x0, 0.0);
         let [f, g] =
-            [(a, b, c), (a + 1.0, b + 1.0, c + 1.0)].map(|(a, b, c)| maclaurin(a, b, c, x0));
+            [(a, b, c), (a + 1.0, b + 1.0, c + 1.0)].map(|(a, b, c)| maclaurin(a, b, c, start));
         let ((f, f_error), (g, g_error)) = (f?, g?);
         let x = [f, g * ab_c];
         if x[0].is_finite() && x[1].is_finite() {
-            break (x, [f_error, g_error * ab_c.abs()]);
+            break (start, x, [f_error, g_error * ab_c.abs()]);
         }
         (x0, recovered) = (x0 / 2.0, true);
         if x0 == 0.0 {
             return None;
         }
     };
-    let start = c64(x0, 0.0);
     // The local exponents are the roots of p (1 - p) kappa^2 + (c - (a + b + 1) p) kappa = a b.
     let step = |p: C64, distance: f64| {
         let (s, t) = ((p * (1.0 - p)).norm(), (c - (a + b + 1.0) * p).norm());
         let kappa = (t + t.hypot(2.0 * (s * a * b).abs().sqrt())) / (2.0 * s);
         (TAYLOR_STEP_RATIO * distance).min(TAYLOR_STEP_PHASE / kappa)
     };
-    // The error of F at z is estimated by the rounding errors of F and F' of the Maclaurin sums
-    // and of each step, times the first row of the product of the transfer matrices of the later
-    // steps, whose columns start from F = 1, F' = 0 and F = 0, F' = 1. The estimate does not count
-    // the roundings of the partial sums, so it may fall short by about 10%, which
-    // the factor 2 in the comparison below absorbs.
     let mut steps = Vec::new();
-    // (with x = [F, F'] 2^-scale, as they can overflow on the way to a result in range)
-    let (mut x, mut p, mut turned, mut terms, mut scale) = (x, start, 0.0, TAYLOR_MAX_TERMS, 0);
-    // Advancing the two unit perturbations in [F, F'] gives the transfer columns.
-    let basis = [[C64::ONE, C64::ZERO], [C64::ZERO, C64::ONE]];
+    let (mut turned, mut terms, mut scale) = (0.0, TAYLOR_MAX_TERMS, 0);
     let transfer_columns = |step: &TaylorStep, terms: &mut u64| -> Option<[[C64; 2]; 2]> {
         if let Some(columns) = step.columns {
             return Some(columns);
         }
         // A normal real solve matches the complex fallback in values and term count.
         let (columns, _, remaining) = if step.center.re < end {
-            real_taylor_step(a, b, c, step.center, step.increment, basis, *terms)
+            real_taylor_step(a, b, c, step.center, step.increment, BASIS, *terms)
         } else {
-            hyp2f1_taylor_step(a, b, c, step.center, step.increment, basis, *terms)
+            hyp2f1_taylor_step(a, b, c, step.center, step.increment, BASIS, *terms)
         }?;
         *terms = remaining;
         Some(columns)
@@ -242,7 +223,6 @@ fn hyp2f1_continued(
                 z
             }
         };
-        // (not if it rounds to no step)
         if q == p {
             return None;
         }
@@ -253,23 +233,25 @@ fn hyp2f1_continued(
             // Avoid scaled division since p * (1 - p) >= h / 2 on radial steps.
             && h.re >= 2.0 * DIV_SCALE_BELOW
             && x.iter().all(|v| v.is_real() && v.re.is_normal());
-        // Unscaled division and a +0 imaginary derivative keep the complex sums at +0 imaginary.
-        let defer =
-            reference.is_some() && (!radial || (real && p.is_real() && x[1].im.is_sign_positive()));
-        let deferred = match (defer, radial) {
-            (true, true) => real_taylor_step(a, b, c, p, h, [x], terms),
-            (true, false) => Some(hyp2f1_taylor_step(a, b, c, p, h, [x], terms)?),
-            (false, _) => None,
+        let deferred = if reference.is_none() {
+            None
+        } else if !radial {
+            Some(hyp2f1_taylor_step(a, b, c, p, h, [x], terms)?)
+        } else if real && p.is_real() && x[1].im.is_sign_positive() {
+            // Unscaled division and a +0 imaginary derivative preserve +0 imaginary sums.
+            real_taylor_step(a, b, c, p, h, [x], terms)
+        } else {
+            None
         };
         let (next, abs_sums, remaining, columns) = if let Some(([next], abs, left)) = deferred {
             (next, abs, left, None)
         } else {
-            // Only the last steps can have pending radial columns, as arc overshoots resolve
-            // them. Keep the primary result rather than spend the term budget here first.
+            // Arc overshoots settle pending columns before radial steps resume.
+            // Charging eager columns ahead of pending radial columns would reorder the budget.
             if radial && steps.last().is_some_and(radial_columns_pending) {
                 return None;
             }
-            let initial = [x, basis[0], basis[1]];
+            let initial = [x, BASIS[0], BASIS[1]];
             let ([next, t0, t1], abs, left) = real
                 .then(|| real_taylor_step(a, b, c, p, h, initial, terms))
                 .flatten()
@@ -284,17 +266,16 @@ fn hyp2f1_continued(
             input_scale: scale,
             columns,
         });
-        // If the computed cosine exceeds 1, an intermediate arc point can land left of end and
-        // trigger another radial step. Charge deferred columns to the budget before that step.
-        if defer && !radial && q != z && q.re < end {
-            for step in &mut steps {
+        // A rounded arc point left of end starts another radial step. Settle the budget first.
+        if columns.is_none() && !radial && q != z && q.re < end {
+            for step in steps.iter_mut().filter(|step| step.columns.is_none()) {
                 if radial_columns_pending(step) {
                     return None;
                 }
                 step.columns = Some(transfer_columns(step, &mut terms)?);
             }
         }
-        // (rescaled, as the equation is linear, exactly while the scaled values stay normal)
+        // Keep [F, F'] scaled to avoid intermediate overflow.
         let (next, shift) = normalized(next);
         (x, p, scale) = (next, q, scale + shift);
         recovered |= scale > f64::MAX_EXP;
@@ -312,29 +293,47 @@ fn hyp2f1_continued(
         ldexp_f64(error, scale)
     };
     let distance = reference.map(|reference| (reference - value).norm());
+    // Allow for omitted partial-sum roundoff with a factor of two.
+    let error = propagate_error(
+        &steps,
+        errors,
+        scale,
+        |step| transfer_columns(step, &mut terms),
+        |error| distance.is_some_and(|distance| distance <= 2.0 * absolute_error(error)),
+    )?;
+    Some((
+        Estimate {
+            value,
+            error: absolute_error(error),
+        },
+        recovered,
+    ))
+}
+
+// Weight local rounding errors by the first row of the remaining transfer product.
+fn propagate_error(
+    steps: &[TaylorStep],
+    seed_errors: [f64; 2],
+    scale: i32,
+    mut columns: impl FnMut(&TaylorStep) -> Option<[[C64; 2]; 2]>,
+    reject: impl Fn(f64) -> bool,
+) -> Option<f64> {
     let contribution = |row: [C64; 2], abs: [f64; 2], exponent| {
         let unit = ldexp_f64(f64::EPSILON, exponent);
         (row[0].l1_norm() * abs[0] + row[1].l1_norm() * abs[1]) * unit
     };
-    // (with the row times 2^-row_scale, as it grows like F and F')
     let (mut row, mut row_scale, mut error) = ([C64::ONE, C64::ZERO], 0, 0.0);
     for step in steps.iter().rev() {
         error += contribution(row, step.abs_sums, row_scale + step.input_scale - scale);
-        // Reject once twice the rescaled partial error covers the distance to the reference.
-        // Finite contributions only increase it, and a nonfinite total fails the accuracy check.
-        if distance.is_some_and(|distance| distance <= 2.0 * absolute_error(error)) {
+        // Later contributions can only increase the error or make it nonfinite.
+        if reject(error) {
             return None;
         }
-        let columns = transfer_columns(step, &mut terms)?;
+        let columns = columns(step)?;
         let (next, shift) = normalized(columns.map(|t| row[0] * t[0] + row[1] * t[1]));
         (row, row_scale) = (next, row_scale + shift);
     }
-    error += contribution(row, errors, row_scale - scale);
-    let estimate = Estimate {
-        value,
-        error: absolute_error(error),
-    };
-    Some((estimate, recovered))
+    Some(error + contribution(row, seed_errors, row_scale - scale))
 }
 
 /// `x` times 2^-shift, with its largest component magnitude in [0.5, 1) if finite and nonzero,
