@@ -2664,7 +2664,7 @@ def r_elliprj(x, y, z, p):
     return _converged(mp.elliprj, x, y, z, p)
 
 
-def r_cel(kc, p, a, b):
+def r_ellipcel(kc, p, a, b):
     with flint.ctx.workprec(2 * mp.mp.prec):
         kc, p, a, b = map(flint.arb, (kc, p, a, b))
         y, z = sorted((kc * kc, flint.arb(1)))
@@ -4792,13 +4792,13 @@ for i in range(4):
         note="zeros_c" if i != 2 else "",
     )
 add(
-    "cel",
+    "ellipcel",
     "kc p a b",
-    r_cel,
+    r_ellipcel,
     D(LU(1e-16, 1), LU(1e-3, 100), U(-1, 1), U(-1, 1)),
     D(LU(1e-16, 1), LU(1e-3, 10, -1), U(-1, 1), U(-1, 1)),
     cpp=False,
-    note="cel",
+    note="ellipcel",
 )
 
 section("Ellipsoidal harmonics")
@@ -7553,7 +7553,7 @@ for f, r in [
 NOTES = {
     "arb": "Arb reference.",
     "multibetaln": "Arb reference. Uses absolute error when the reference magnitude is below 1.",
-    "cel": (
+    "ellipcel": (
         r"Arb reference. For $`f = aF_a + bF_b`$, the error scale is "
         r"$`A = |aF_a| + |bF_b|`$. The integrals $`F_a`$ and $`F_b`$ each have one coefficient "
         r"set to one and the other to zero."

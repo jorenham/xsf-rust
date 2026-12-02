@@ -30,10 +30,10 @@ use super::elliprc;
 /// # Examples
 ///
 /// ```
-/// use xsf::{cel, ellipe};
+/// use xsf::{ellipcel, ellipe};
 ///
 /// let kc = 0.5;
-/// assert!((cel(kc, 1.0, 1.0, kc * kc) - ellipe(1.0 - kc * kc)).abs() < 1e-14);
+/// assert!((ellipcel(kc, 1.0, 1.0, kc * kc) - ellipe(1.0 - kc * kc)).abs() < 1e-14);
 /// ```
 ///
 /// # See also
@@ -41,7 +41,7 @@ use super::elliprc;
 /// - [`ellipe`]: Complete elliptic integral of the second kind
 /// - [`elliprj`](super::elliprj): Symmetric elliptic integral of the third kind
 #[must_use]
-pub fn cel(kc: f64, p: f64, a: f64, b: f64) -> f64 {
+pub fn ellipcel(kc: f64, p: f64, a: f64, b: f64) -> f64 {
     let kc = kc.abs();
     if !kc.is_finite() || !p.is_finite() || !a.is_finite() || !b.is_finite() {
         f64::NAN

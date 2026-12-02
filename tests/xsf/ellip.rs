@@ -28,16 +28,16 @@ fn test_cel_carlson() {
         assert_cel([kc, p, a, b], expected);
     }
     assert_cel([1.0, -3.0, 0.5, 1.5], -FRAC_PI_2 / 4.0);
-    assert_eq!(xsf::cel(1.0, -3.0, 1.0, 1.0), 0.0);
+    assert_eq!(xsf::ellipcel(1.0, -3.0, 1.0, 1.0), 0.0);
 }
 
 #[test]
 fn test_cel_endpoints() {
-    assert_eq!(xsf::cel(0.0, 2.0, 1.0, 1.0), f64::INFINITY);
-    assert_eq!(xsf::cel(-0.0, -2.0, 1.0, 1.0), f64::NEG_INFINITY);
-    assert_eq!(xsf::cel(0.5, -0.0, 1.0, -1.0), f64::NEG_INFINITY);
-    assert_eq!(xsf::cel(0.0, 0.0, -1.0, 0.0), f64::NEG_INFINITY);
-    assert_eq!(xsf::cel(0.0, 0.0, 0.0, 0.0), 0.0);
+    assert_eq!(xsf::ellipcel(0.0, 2.0, 1.0, 1.0), f64::INFINITY);
+    assert_eq!(xsf::ellipcel(-0.0, -2.0, 1.0, 1.0), f64::NEG_INFINITY);
+    assert_eq!(xsf::ellipcel(0.5, -0.0, 1.0, -1.0), f64::NEG_INFINITY);
+    assert_eq!(xsf::ellipcel(0.0, 0.0, -1.0, 0.0), f64::NEG_INFINITY);
+    assert_eq!(xsf::ellipcel(0.0, 0.0, 0.0, 0.0), 0.0);
     assert_cel([0.0, 1.0, 1.0, 0.0], 1.0);
     assert_cel([0.0, -2.0, 1.0, 0.0], xsf::elliprc(1.0, -2.0));
     assert_cel([0.5, 0.0, -1.0, 0.0], -xsf::ellipk(0.75));
@@ -45,9 +45,9 @@ fn test_cel_endpoints() {
         let mut args = [0.0; 4];
         args[i] = f64::NAN;
         let [kc, p, a, b] = args;
-        assert!(xsf::cel(kc, p, a, b).is_nan());
+        assert!(xsf::ellipcel(kc, p, a, b).is_nan());
     }
-    assert!(xsf::cel(f64::INFINITY, 1.0, 1.0, 1.0).is_nan());
+    assert!(xsf::ellipcel(f64::INFINITY, 1.0, 1.0, 1.0).is_nan());
 }
 
 #[test]
@@ -60,14 +60,14 @@ fn test_cel_extreme() {
     // Arb references at the measured limits for kc, p, and the coefficients.
     assert_cel([1e3, 1e-6, 1e-100, 1e100], 1.569_797_107_630_740_6e100);
     assert_cel([1e3, -1e6, 1e100, -1e-100], 6.232_288_255_511_247e96);
-    assert!(xsf::cel(1e300, 1.0, 1.0, 1.0).is_nan());
+    assert!(xsf::ellipcel(1e300, 1.0, 1.0, 1.0).is_nan());
 }
 
 fn assert_cel([kc, p, a, b]: [f64; 4], expected: f64) {
-    let got = xsf::cel(kc, p, a, b);
+    let got = xsf::ellipcel(kc, p, a, b);
     assert!(
         (got - expected).abs() <= 3e-15 * expected.abs(),
-        "cel({kc:e}, {p:e}, {a:e}, {b:e}): {got:e} != {expected:e}"
+        "ellipcel({kc:e}, {p:e}, {a:e}, {b:e}): {got:e} != {expected:e}"
     );
 }
 
