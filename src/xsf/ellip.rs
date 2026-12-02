@@ -41,7 +41,7 @@ use super::{elliprc, elliprf, elliprj};
 /// # See also
 /// - [`ellipk`]: Complete elliptic integral of the first kind
 /// - [`ellipe`]: Complete elliptic integral of the second kind
-/// - [`elliprj`](super::elliprj): Symmetric elliptic integral of the third kind
+/// - [`elliprj`]: Symmetric elliptic integral of the third kind
 #[must_use]
 pub fn ellipcel(kc: f64, p: f64, a: f64, b: f64) -> f64 {
     let kc = kc.abs();
