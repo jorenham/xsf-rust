@@ -1361,10 +1361,10 @@ pub fn eval_sh_legendre<N, Z: JacobiArg<N>>(n: N, z: Z) -> Z {
 ///
 /// For $n \ge |m|$ and even $n - |m|$, put $k = (n - |m|)/2$. Then
 ///
-/// $$ R_n^m(\rho) = (-1)^k \rho^{|m|} P_k^{(|m|,0)}(1 - 2\rho^2), $$
+/// $$ R_n^m(\rho) = \rho^{|m|} P_k^{*(0,|m|)}(\rho^2), $$
 ///
-/// where $P_k^{(|m|,0)}$ is a [Jacobi polynomial](eval_jacobi). Otherwise the result is
-/// zero. In particular, negative orders give the same value as their positive counterparts.
+/// where $P_k^{*(0,|m|)}$ is a [shifted Jacobi polynomial](eval_sh_jacobi). Otherwise the result
+/// is zero. In particular, negative orders give the same value as their positive counterparts.
 ///
 /// The usual domain is $0 \le \rho \le 1$. The polynomial extends to all real $\rho$.
 /// A NaN radius always returns NaN.
