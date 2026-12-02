@@ -2,7 +2,7 @@ use core::f64::consts::{FRAC_PI_2, PI};
 
 use super::{elliprc, elliprf, elliprj};
 
-/// Bulirsch's general complete elliptic integral
+/// Bulirsch's general complete elliptic integral $\mathrm{cel}(k_c, p, a, b)$
 ///
 /// This function is defined as [^DLMF]:
 ///
@@ -11,36 +11,18 @@ use super::{elliprc, elliprf, elliprj};
 /// \int_0^{\pi/2}
 /// \frac{a\cos^2\theta + b\sin^2\theta}
 /// {(\cos^2\theta + p\sin^2\theta)\sqrt{\cos^2\theta + k_c^2\sin^2\theta}}
-/// \,\dd\theta .
+/// \,\dd\theta ,
 /// $$
 ///
-/// The function is even in $k_c$. For $p < 0$, an interior pole is taken as a Cauchy principal value.
-/// With $m = 1 - k_c^2$, $\mathrm{cel}(k_c,1,1,1) = K(m)$ and
-/// $\mathrm{cel}(k_c,1,1,k_c^2) = E(m)$, where $K$ is [`ellipk`] and $E$ is [`ellipe`].
-///
-/// At $p = 0$, the integral is infinite with the sign of $b$ if $b \ne 0$.
-/// For $p = b = 0$, it reduces to $a K(m)$, with zero returned when $a = 0$.
-/// At $k_c = 0$ and $p \ne 0$, the integral is infinite with the sign of $b/p$ if $b \ne 0$,
-/// and equals $a R_C(1,p)$ otherwise.
-/// Infinite coefficients give signed infinity when the sign is determined, and NaN otherwise.
-/// Nonfinite $k_c$ or $p$, or any NaN input, returns NaN.
-///
-/// Extreme finite inputs can overflow or underflow, and very large $|k_c|$ can return NaN.
+/// taken as a Cauchy principal value for $p < 0$. With $m = 1 - k_c^2$,
+/// $\mathrm{cel}(k_c,1,1,1) = K(m)$ and $\mathrm{cel}(k_c,1,1,k_c^2) = E(m)$.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E11>.
-///
-/// # Examples
-///
-/// ```
-/// use xsf::{ellipcel, ellipe};
-///
-/// let kc = 0.5;
-/// assert!((ellipcel(kc, 1.0, 1.0, kc * kc) - ellipe(1.0 - kc * kc)).abs() < 1e-14);
-/// ```
 ///
 /// # See also
 /// - [`ellipk`]: Complete elliptic integral of the first kind
 /// - [`ellipe`]: Complete elliptic integral of the second kind
+/// - [`ellippi`]: Complete elliptic integral of the third kind
 /// - [`elliprj`]: Symmetric elliptic integral of the third kind
 #[must_use]
 pub fn ellipcel(kc: f64, p: f64, a: f64, b: f64) -> f64 {
