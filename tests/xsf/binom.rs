@@ -112,3 +112,54 @@ fn test_binom_negative_integer_n() {
     xsref::np_assert_allclose!(&actual, &expected, rtol = 2e-15);
     assert_eq!(xsf::binom(-1e300, 3.0), f64::NEG_INFINITY);
 }
+
+#[test]
+fn test_binomln() {
+    // Arb, with the input floats represented exactly.
+    for (n, k, expected) in [
+        (1e4, 5e3, 6_926.640_819_060_821),
+        (1e300, 10.0, 6_892.650_866_409_062),
+        (1e15, 3.0, 101.824_569_715_504),
+        (1e15, 1e15 - 3.0, 101.824_569_715_504),
+        (-1e15, 3.0, 101.824_569_715_504),
+        (-7.25, 2.0, 3.398_067_488_653_227_6),
+        (-10.0, 1e300, 6_204.177_923_603_842),
+        (-3.25, -1.7, -2.171_895_499_969_245_5),
+        (2.5, -8.25, -8.151_520_933_811_366),
+    ] {
+        let actual = xsf::binomln(n, k);
+        assert!((actual / expected - 1.0).abs() <= 4e-15, "binomln({n}, {k}) = {actual:e}");
+    }
+
+    // The rounded difference n - k lands on the pole, but the exact difference does not.
+    for (n, k, expected) in [
+        (0.1, 2.1, -37.861_730_166_662_59_f64),
+        (-1.1, 8.9, -32.756_897_299_966_83),
+        (f64::from_bits(1), 2.0, -745.133_219_101_941_2),
+    ] {
+        let actual = xsf::binomln(n, k);
+        let tolerance = 2e-14_f64.max(f64::EPSILON * expected.abs());
+        assert!((actual - expected).abs() <= tolerance, "binomln({n}, {k}) = {actual:e}");
+    }
+}
+
+#[test]
+fn test_binomln_domain() {
+    for (n, k) in [(0.0, 0.0), (1e300, 0.0), (4.25, 4.25), (-1.0, 1e300), (-3.25, -3.25)] {
+        assert_eq!(xsf::binomln(n, k), 0.0);
+    }
+    for (n, k) in [
+        (3.0, 5.0),
+        (0.5, 300.5),
+        (-3.125, -1.125),
+        (0.01, -1e300),
+        (1e306, 1e308),
+        (1e307, 1e308),
+        (3e307, f64::MAX),
+    ] {
+        assert_eq!(xsf::binomln(n, k), f64::NEG_INFINITY);
+    }
+    for (n, k) in [(-3.0, 1.25), (-3.0, -2.0), (f64::NAN, 1.0), (1.0, f64::NAN)] {
+        assert!(xsf::binomln(n, k).is_nan(), "binomln({n}, {k})");
+    }
+}

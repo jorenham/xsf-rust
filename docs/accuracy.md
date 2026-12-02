@@ -1641,6 +1641,38 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>agm</code></td><td>a, b ∈ [10⁻³⁰⁰, 10³⁰⁰] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>5.3e-16</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap><samp>5.3e-16</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>binom</code></td><td>n ∈ [0, 100]<br>k ∈ [0, n]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>2.7e-14</samp></b></td><td align="right" nowrap><b><samp>2.8e-16</samp></b></td><td align="right" nowrap><samp>3.7e-14</samp></td><td align="right" nowrap><samp>6.2e-16</samp></td><td align="right" nowrap>69.7%</td></tr>
 <tr><td><code>binom</code></td><td>n ∈ {0, …, 1000}<br>k ∈ {0, …, n}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>8.0e-16</samp></b></td><td align="right" nowrap><b><samp>1.4e-16</samp></b></td><td align="right" nowrap><samp>2.3e-12</samp></td><td align="right" nowrap><samp>3.3e-14</samp></td><td align="right" nowrap>24.1%</td></tr>
+<tr><td><code>binomln</code></td><td>n ∈ [0, 100]<br>k ∈ [0, n]</td>
+<td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.6e-09</samp></td>
+<td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>—</td>
+<td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>binomln</code></td><td>n ∈ {0, …, 1000}<br>k ∈ {0, …, n}</td>
+<td align="right" nowrap>10,000</td><td align="right" nowrap><samp>6.5e-16</samp></td>
+<td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>—</td>
+<td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>binomln</code></td><td>n ∈ [10⁴, 10³⁰⁸] (log)<br>k ∈ [n/4, n/2]</td>
+<td align="right" nowrap>2,000</td><td align="right" nowrap><samp>3.4e-16</samp></td>
+<td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>—</td>
+<td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>binomln</code></td><td>n ∈ [10¹², 10³⁰⁰] (log)<br>k ∈ {1, …, 32}</td>
+<td align="right" nowrap>2,000</td><td align="right" nowrap><samp>4.0e-16</samp></td>
+<td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>—</td>
+<td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>binomln</code></td><td>n ∈ [10⁴, 10¹⁵] (log)<br>n − k ∈ [0.25, 8]</td>
+<td align="right" nowrap>2,000</td><td align="right" nowrap><samp>6.9e-16</samp></td>
+<td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>—</td>
+<td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>binomln</code></td><td>n ∈ −round([1, 10³⁰⁰]) (log)<br>k ∈ {1, …, 10000}</td>
+<td align="right" nowrap>2,000</td><td align="right" nowrap><samp>6.6e-16</samp></td>
+<td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>—</td>
+<td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>binomln</code></td><td>n, k ∈ [−100, 100]</td><td align="right" nowrap>2,000</td>
+<td align="right" nowrap><samp>3.7e-14</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td>
+<td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>binomln</code></td>
+<td>n ∈ [−32, 32]<br>k = n + j + δ<br>j ∈ {1, …, 32}<br>δ ∈ ±⁠[10⁻¹⁵, 10⁻³] (log)</td>
+<td align="right" nowrap>2,000</td><td align="right" nowrap><samp>6.8e-15</samp></td>
+<td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>—</td>
+<td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>diric</code><sup>*‡</sup></td><td>n ∈ {1, …, 20}<br>x ∈ [−10, 10]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>3.4e-16</samp></b></td><td align="right" nowrap><b><samp>1.2e-16</samp></b></td><td align="right" nowrap><samp>4.1e-12</samp></td><td align="right" nowrap><samp>3.1e-16</samp></td><td align="right" nowrap>65.9%</td></tr>
 <tr><td><code>sici.0</code></td><td>x ∈ [−30, 30]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>4.1e-16</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap><samp>4.1e-16</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>sici.0</code></td><td>x ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.8e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>2.8e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>

@@ -109,10 +109,16 @@ pub(crate) fn cephes_cospi(mut x: f64) -> f64 {
 
 /// sin(pi (x - m)), without the rounding error of x - m near an integer
 pub(crate) fn sinpi_sub(x: f64, m: f64) -> f64 {
+    let (n, d) = sinpi_sub_reduce(x, m);
+    neg_if_odd(n, cephes_sinpi(d))
+}
+
+// Integer part and reduced distance for sin(pi * (x - m)).
+#[inline]
+pub(super) fn sinpi_sub_reduce(x: f64, m: f64) -> (f64, f64) {
     let (s, e) = two_sum(x, -m);
     let n = s.round();
-    let t = cephes_sinpi((s - n) + e);
-    neg_if_odd(n, t)
+    (n, (s - n) + e)
 }
 
 /// Sine of complex `z`

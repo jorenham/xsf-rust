@@ -2,9 +2,10 @@
 //!
 //! Original authors: Pauli Virtanen, Eric Moore
 
-use crate::utils::neg_one_pow;
-use crate::xsf::cephes::{beta, gamma, gammasgn, lbeta, poch, rgamma};
-use crate::xsf::trig::{cephes_sinpi, sinpi_sub};
+use crate::betaln;
+use crate::utils::{LN_PI, is_neg_int, neg_one_pow};
+use crate::xsf::cephes::{beta, gamma, gammasgn, lbeta, lgam_ratio, lgam1p, poch, rgamma};
+use crate::xsf::trig::{cephes_sinpi, sinpi_sub, sinpi_sub_reduce};
 
 use core::f64::consts::PI;
 
@@ -53,6 +54,97 @@ pub fn binom(n: f64, k: f64) -> f64 {
         return neg_one_pow(k) * xsf_binom(k - 1.0 - n, k.min(-n - 1.0));
     }
     xsf_binom(n, k)
+}
+
+/// Natural logarithm of the absolute binomial coefficient, $\ln\abs{\binom{n}{k}}$.
+///
+/// The real extension and domain are those of [`binom`]. The sign is dropped, and a zero
+/// coefficient gives negative infinity.
+#[must_use]
+pub fn binomln(n: f64, k: f64) -> f64 {
+    if !n.is_finite() || !k.is_finite() {
+        return binom(n, k).abs().ln();
+    }
+    if k == 1.0 {
+        return n.abs().ln();
+    }
+    if n <= -0.5 {
+        if k >= 0.0 && k.fract() == 0.0 {
+            // The polynomial reflection, with the two sides kept separate.
+            let b = -n - 1.0;
+            return binomln_beta(k + b, k, b);
+        }
+        if is_neg_int(n) {
+            return f64::NAN;
+        }
+    }
+    if is_neg_int(k) {
+        return f64::NEG_INFINITY;
+    }
+
+    let h = n - k;
+    let k_first = k <= h;
+    let (a, b) = if k_first { (k, h) } else { (h, k) };
+    if a >= -0.5 {
+        return binomln_beta(n, a, b);
+    }
+
+    // Reflect Gamma(1 + a). Reduce the sine before rounding n - k.
+    if n > -0.5 {
+        // Use k - n to avoid overflow in two_sum. A pole can leave an integer residual.
+        let d = if k_first {
+            k - k.round()
+        } else {
+            sinpi_sub_reduce(k, n).1
+        };
+        if d.fract() == 0.0 {
+            return f64::NEG_INFINITY;
+        }
+        let log_sine_over_pi = if d.abs() < f64::MIN_POSITIVE {
+            // sin(pi * d) / pi is d to working precision here.
+            d.abs().ln()
+        } else {
+            cephes_sinpi(d).abs().ln() - LN_PI
+        };
+        return log_sine_over_pi + betaln(-a, 1.0 + n);
+    }
+
+    let s = if k_first {
+        cephes_sinpi(k)
+    } else {
+        sinpi_sub(n, k)
+    };
+    if s == 0.0 {
+        return f64::NEG_INFINITY;
+    }
+
+    // Reflect Gamma(1 + n) as well.
+    let sn = cephes_sinpi(n);
+    if b < -0.5 {
+        // Both denominator Gamma factors are reflected, leaving a beta function.
+        let t = if k_first {
+            sinpi_sub(n, k)
+        } else {
+            cephes_sinpi(k)
+        }
+        .abs();
+        return s.abs().ln() + t.ln() - sn.abs().ln() - LN_PI + betaln(-a, -b);
+    }
+
+    let c = -n - 1.0;
+    binomln_beta(b + c, b, c) + (s / sn).abs().ln()
+}
+
+// ln(Gamma(1 + n) / (Gamma(1 + a) Gamma(1 + b))), with a + b = n and a, b >= -1/2.
+fn binomln_beta(n: f64, a: f64, b: f64) -> f64 {
+    let (a, b) = if a.abs() <= b.abs() { (a, b) } else { (b, a) };
+    if a == 0.0 {
+        return 0.0;
+    }
+    if a.abs() <= 0.5 && n >= -0.75 {
+        return lgam_ratio(1.0 + b, a) - lgam1p(a);
+    }
+    -betaln(1.0 + a, 1.0 + b) - (1.0 + n).ln()
 }
 
 /// `binom` without the polynomial of a negative integer `n`, where it is NaN like in xsf, for the

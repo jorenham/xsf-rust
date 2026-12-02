@@ -53,6 +53,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`betaln`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.betaln.html)                             | `betaln`                                            |
 | [`bi_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.bi_zeros.html)                         | `airy_bi_zeros`                                     |
 | [`binom`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.binom.html)                               | `binom`                                             |
+| | `binomln` |
 |                                                                                                                        | `bivariate_normal_cdf`                              |
 | [`boxcox`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.boxcox.html)                             | `boxcox`                                            |
 | [`boxcox1p`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.boxcox1p.html)                         | `boxcox1p`                                          |

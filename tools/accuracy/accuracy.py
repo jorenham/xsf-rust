@@ -378,6 +378,9 @@ def arb_task(task: tuple[str, Args, Ref]) -> str:
         ref = flint.arb(value)
         tol = abs(ref) if scale is None else abs(ref).max(flint.arb(scale))
         y = specs.ARB[name](*map(flint.arb, args))
+        if ref.is_exact() and y == ref:
+            # In particular, subtracting two equal infinities would give NaN.
+            return ""
         diff = abs(y - ref) - ARB_TOL * tol
         if diff <= 0:
             return ""
