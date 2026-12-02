@@ -61,9 +61,7 @@ pub fn cel(kc: f64, p: f64, a: f64, b: f64) -> f64 {
         // Bulirsch's principal value transformation, with the numerator simplified.
         let g = 1.0 - p;
         let root = kc.hypot((-p).sqrt()) / g.sqrt();
-        // a kc^2 - b, exact as a -> b with kc -> 1
-        let numerator = (a - b) * kc * kc - b * ((1.0 - kc) * (1.0 + kc));
-        cel_agm(kc, root, (a - b) / g, (numerator / g) / root)
+        cel_agm(kc, root, (a - b) / g, ((a * kc * kc - b) / g) / root)
     } else if p == 0.0 {
         cel_agm(kc, 1.0, a, a)
     } else {
