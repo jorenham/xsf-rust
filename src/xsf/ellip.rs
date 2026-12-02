@@ -47,16 +47,6 @@ pub fn ellipcel(kc: f64, p: f64, a: f64, b: f64) -> f64 {
     let kc = kc.abs();
     if !kc.is_finite() || !p.is_finite() || a.is_nan() || b.is_nan() {
         f64::NAN
-    } else if a.is_infinite() || b.is_infinite() {
-        // The integral is linear in a and b.
-        let term = |c: f64, ca, cb| {
-            if c == 0.0 {
-                0.0
-            } else {
-                c * ellipcel(kc, p, ca, cb)
-            }
-        };
-        term(a, 1.0, 0.0) + term(b, 0.0, 1.0)
     } else if a == 0.0 && b == 0.0 {
         0.0
     } else if p == 0.0 && b != 0.0 {
@@ -69,6 +59,9 @@ pub fn ellipcel(kc: f64, p: f64, a: f64, b: f64) -> f64 {
         } else {
             a * elliprc(1.0, p)
         }
+    } else if a.is_infinite() || b.is_infinite() {
+        // cel(kc,p,1,0) > 0 and cel(kc,p,0,1) has the sign of p, so only the signs matter.
+        a + p.signum() * b
     } else if p < 0.0 {
         // Bulirsch's principal value transformation, with the numerator simplified.
         let g = 1.0 - p;

@@ -45,7 +45,11 @@ fn test_cel_endpoints() {
     assert_eq!(xsf::ellipcel(0.5, 2.0, 0.0, f64::NEG_INFINITY), f64::NEG_INFINITY);
     assert_eq!(xsf::ellipcel(0.5, -2.0, 0.0, f64::INFINITY), f64::NEG_INFINITY);
     assert_eq!(xsf::ellipcel(0.0, 2.0, f64::INFINITY, 0.0), f64::INFINITY);
-    assert!(xsf::ellipcel(0.0, 2.0, f64::INFINITY, -1.0).is_nan());
+    assert_eq!(xsf::ellipcel(0.0, 2.0, f64::INFINITY, -1.0), f64::NEG_INFINITY);
+    assert_eq!(xsf::ellipcel(0.5, 0.0, f64::INFINITY, -1.0), f64::NEG_INFINITY);
+    assert_eq!(xsf::ellipcel(0.5, 1.0, f64::INFINITY, -f64::MAX), f64::INFINITY);
+    assert_eq!(xsf::ellipcel(0.5, -2.0, f64::INFINITY, f64::NEG_INFINITY), f64::INFINITY);
+    assert!(xsf::ellipcel(0.5, -2.0, f64::INFINITY, f64::INFINITY).is_nan());
     assert!(xsf::ellipcel(0.5, 2.0, f64::INFINITY, f64::NEG_INFINITY).is_nan());
     for i in 0..4 {
         let mut args = [0.0; 4];
