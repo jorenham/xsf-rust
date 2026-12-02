@@ -391,8 +391,15 @@ fn bessel_i_ln_series(v: f64, x: f64) -> f64 {
     ((ln_dd(x) - LOG2) * v - lg + log_sum).hi
 }
 
+struct DebyeTerms {
+    normalized_eta: Dd,
+    log_prefactor: Dd,
+    i_tail: f64,
+    k_tail: f64,
+}
+
 // DLMF 10.41.3-4. Normalize hypot and eta before rescaling by max(v, x).
-fn bessel_debye(v: f64, x: f64, scale: f64) -> (Dd, Dd, f64, f64) {
+fn bessel_debye_terms(v: f64, x: f64, scale: f64) -> DebyeTerms {
     let a = Dd::new(v) / scale;
     let b = Dd::new(x) / scale;
     let w = (a * a + b * b).sqrt();
@@ -402,22 +409,27 @@ fn bessel_debye(v: f64, x: f64, scale: f64) -> (Dd, Dd, f64, f64) {
     } else {
         ln_dd(b / (a + w))
     };
-    let eta = w + a * log_ratio;
-    let pref = LN_SQRT_2PI_DD + (log_scale + ln_dd(w)) * 0.5;
+    let normalized_eta = w + a * log_ratio;
+    let log_prefactor = LN_SQRT_2PI_DD + (log_scale + ln_dd(w)) * 0.5;
     let (i_tail, k_tail) = ikv_asymptotic_uniform_sums_from(v, (a / w).hi, 0.0);
-    (eta, pref, i_tail, k_tail)
+    DebyeTerms {
+        normalized_eta,
+        log_prefactor,
+        i_tail,
+        k_tail,
+    }
 }
 
 fn bessel_i_ln_debye(order: f64, x: f64) -> f64 {
     let v = order.abs();
     let scale = v.max(x);
-    let (eta, pref, i_tail, k_tail) = bessel_debye(v, x, scale);
-    let i_pref = pref - i_tail.ln_1p();
-    if (eta.hi * scale).abs() > 0.25 * f64::MAX {
+    let terms = bessel_debye_terms(v, x, scale);
+    let i_pref = terms.log_prefactor - terms.i_tail.ln_1p();
+    if (terms.normalized_eta.hi * scale).abs() > 0.25 * f64::MAX {
         // Carry both words to the overflow boundary. Here I dominates for fractional orders.
-        return bessel_debye_log_large(eta, scale, i_pref);
+        return bessel_debye_log_large(terms.normalized_eta, scale, i_pref);
     }
-    let eta = bessel_debye_exponent(v, x, scale, eta);
+    let eta = bessel_debye_exponent(v, x, scale, terms.normalized_eta);
     let i = eta - i_pref;
     if order > 0.0 {
         return i.hi;
@@ -425,7 +437,7 @@ fn bessel_i_ln_debye(order: f64, x: f64) -> f64 {
 
     // DLMF 10.27.2.
     let sin = cephes_sinpi(v);
-    let k = -eta - pref + LOG2 + ln_dd(sin.abs()) + k_tail.ln_1p();
+    let k = -eta - terms.log_prefactor + LOG2 + ln_dd(sin.abs()) + terms.k_tail.ln_1p();
     let delta = (k - i).hi;
     if sin > 0.0 {
         let hi = if delta > 0.0 { k } else { i };
@@ -470,39 +482,52 @@ fn bessel_debye_exponent(v: f64, x: f64, scale: f64, eta: Dd) -> Dd {
 
 fn bessel_k_ln_debye(v: f64, x: f64) -> f64 {
     let scale = v.max(x);
-    let (eta, pref, _, k_tail) = bessel_debye(v, x, scale);
-    let k_pref = LN_PI_DD - pref + k_tail.ln_1p();
-    if (eta.hi * scale).abs() > 0.25 * f64::MAX {
-        return bessel_debye_log_large(-eta, scale, -k_pref);
+    let terms = bessel_debye_terms(v, x, scale);
+    let k_pref = LN_PI_DD - terms.log_prefactor + terms.k_tail.ln_1p();
+    if (terms.normalized_eta.hi * scale).abs() > 0.25 * f64::MAX {
+        return bessel_debye_log_large(-terms.normalized_eta, scale, -k_pref);
     }
-    (k_pref - bessel_debye_exponent(v, x, scale, eta)).hi
+    (k_pref - bessel_debye_exponent(v, x, scale, terms.normalized_eta)).hi
 }
 
-// DLMF 10.32.9. The trapezoid step resolves the peak for v < 32.
+// DLMF 10.32.9. The peak narrows as the order grows.
 fn bessel_k_ln_integral(v: f64, x: f64) -> f64 {
-    const H: f64 = 0.09375;
-    const TWO_COSH_H: Dd = Dd {
-        hi: 2.008_795_501_687_86,
-        lo: 1.684_782_687_146_775_1e-16,
+    // Step h and 2*cosh(h).
+    let (h, two_cosh_h) = if v < 2.0 {
+        (
+            7.0 / 32.0,
+            Dd {
+                hi: 2.048_042_681_455_156,
+                lo: -1.110_239_912_618_147_2e-16,
+            },
+        )
+    } else {
+        (
+            3.0 / 32.0,
+            Dd {
+                hi: 2.008_795_501_687_86,
+                lo: 1.684_782_687_146_775_1e-16,
+            },
+        )
     };
     let mut prev = Dd::ONE;
-    let mut cosh = TWO_COSH_H * 0.5;
+    let mut cosh = two_cosh_h * 0.5;
     let mut sum = Dd::new((-x).exp());
     let exp = |s: Dd| {
         let e = s.hi.exp();
         Dd::new(e) + e * s.lo
     };
     for j in 1.. {
-        let t = Dd::new(v) * (H * f64::from(j));
+        let t = Dd::new(v) * (h * f64::from(j));
         let w = cosh * -x;
         let p = w + t;
         if p.hi < -40.0 - x {
             break;
         }
         sum = sum + exp(p) + exp(w - t);
-        (prev, cosh) = (cosh, TWO_COSH_H * cosh - prev);
+        (prev, cosh) = (cosh, two_cosh_h * cosh - prev);
     }
-    ln_dd(sum * (0.5 * H)).hi
+    ln_dd(sum * (0.5 * h)).hi
 }
 
 fn cyl_bessel_ke_c64(v: f64, z: C64) -> C64 {
@@ -2200,7 +2225,9 @@ pub fn bessel_k_ln(v: f64, x: f64) -> f64 {
         return v * (LN_2 - x.ln()) + (lgam(v) - LN_2);
     }
     let log_k = ke.ln() - x;
-    if x >= 0.001 && log_k.abs() < 8.0 && v != 0.5 && (v >= 2.0 || x <= 2.0) {
+    // AMOS switches at x = 2 and uses a closed form at v = 0.5.
+    // The empirical x floor also bounds the trapezoid iterations.
+    if x >= 1e-7 && (-10.0..13.0).contains(&log_k) && v != 0.5 && (v >= 2.0 || x <= 2.0) {
         bessel_k_ln_integral(v, x)
     } else {
         log_k
