@@ -8,6 +8,9 @@
 
 use crate::xsf::cephes::consts::MACHEP;
 
+/// Above this q, use the large-q asymptotic expansion.
+pub(crate) const ZETA_ASYMPTOTIC_Q: f64 = 1e8;
+
 /// Expansion coefficients
 /// for Euler-Maclaurin summation formula
 /// (2k)! / B2k
@@ -101,7 +104,7 @@ pub(crate) fn zeta(x: f64, q: f64) -> f64 {
     /* Asymptotic expansion
      * https://dlmf.nist.gov/25.11#E43
      */
-    if q > 1e8 {
+    if q > ZETA_ASYMPTOTIC_Q {
         // 1 / (2 q) + x / (12 q^2), without overflowing q^2, or inf * 0 for x = inf
         let xq = if x.is_infinite() { 0.0 } else { x / q };
         return (1.0 / (x - 1.0) + (6.0 + xq) / q / 12.0) * q.powf(1.0 - x);
