@@ -41,10 +41,10 @@
 //!
 //! # Ellipsoidal harmonics
 //!
-//! | Function         | Description                                              |
-//! | ---------------- | -------------------------------------------------------- |
-//! | [`ellip_harm`]   | Ellipsoidal harmonic functions $E^p_n(s)$                |
-//! | [`ellip_harm_2`] | Ellipsoidal harmonic functions $F^p_n(s)$                |
+//! | Function         | Description                                               |
+//! | ---------------- | --------------------------------------------------------- |
+//! | [`ellip_harm`]   | Ellipsoidal harmonic functions $E^p_n(s)$                 |
+//! | [`ellip_harm_2`] | Ellipsoidal harmonic functions $F^p_n(s)$                 |
 //! | [`ellip_normal`] | Ellipsoidal harmonic normalization constants $\gamma^p_n$ |
 //!
 //! # Bessel functions
@@ -77,7 +77,7 @@
 //! | Function                  | Description                                                              |
 //! | ------------------------- | ------------------------------------------------------------------------ |
 //! | [`bessel_zeros`]          | Zeros of Bessel functions $J_v(x)$, $J_v\'(x)$, $Y_v(x)$, and $Y_v\'(x)$ |
-//! | [`bessel_j_jprime_zeros`] | Zeros of all $J_n(x)$ and $J_n\'(x)$, in ascending order                  |
+//! | [`bessel_j_jprime_zeros`] | Zeros of all $J_n(x)$ and $J_n\'(x)$, in ascending order                 |
 //! | [`bessel_y0_zeros`]       | Real or complex zeros of $Y_0(z)$                                        |
 //! | [`bessel_y1_zeros`]       | Real or complex zeros of $Y_1(z)$                                        |
 //! | [`bessel_y1_prime_zeros`] | Real or complex zeros of $Y_1\'(z)$                                      |
@@ -368,34 +368,35 @@
 //!
 //! # Gamma and related functions
 //!
-//! | Function          | Description                                                       |
-//! | ----------------- | ----------------------------------------------------------------- |
-//! | [`gamma`]         | Gamma function, $\Gamma(z)$                                       |
-//! | [`gammaln`]       | Log-gamma function, $\ln\abs{\Gamma(z)}$                          |
-//! | [`loggamma`]      | Principal branch of $\ln \Gamma(z)$                               |
-//! | [`gammasgn`]      | Sign of [`gamma`], $\sgn(\Gamma(z))$                              |
-//! | [`gammainc`]      | Regularized lower incomplete gamma function $P(a,x) = 1 - Q(a,x)$ |
-//! | [`gammaincinv`]   | Inverse of [`gammainc`], $P^{-1}(a,y)$                            |
-//! | [`gammaincc`]     | Regularized upper incomplete gamma function $Q(a,x) = 1 - P(a,x)$ |
-//! | [`gammainccinv`]  | Inverse of [`gammaincc`], $Q^{-1}(a,y)$                           |
-//! | [`log_gammainc`]  | Log of [`gammainc`], $\ln P(a,x)$                                 |
-//! | [`log_gammaincc`] | Log of [`gammaincc`], $\ln Q(a,x)$                                |
-//! | [`beta`]          | Beta function, $\B(a,b) = {\Gamma(a)\Gamma(b) \over \Gamma(a+b)}$ |
-//! | [`betaln`]        | Log-Beta function, $\ln\abs{\B(a,b)}$                             |
-//! | [`multibetaln`]   | Log of the multivariate Beta function                           |
-//! | [`betainc`]       | Regularized incomplete beta function, $\I_x(a,b)$                 |
-//! | [`betaincinv`]    | Inverse of [`betainc`], $\I_y^{-1}(a,b)$                          |
-//! | [`betaincc`]      | Complement of [`betainc`], $1 - \I_x(a,b)$                        |
-//! | [`betainccinv`]   | Inverse of [`betaincc`]                                           |
-//! | [`digamma`]       | The digamma function, $\psi(z)$                                   |
-//! | [`digammainv`]    | Inverse of [`digamma`], $\psi^{-1}(y)$                            |
-//! | [`trigamma`]      | The trigamma function, $\psi\'(z)$                                |
-//! | [`polygamma`]     | The polygamma function, $\psi^{(n)}(x)$                           |
-//! | [`multigammaln`]  | Log of multivariate gamma, sometimes called the generalized gamma |
-//! | [`rgamma`]        | Reciprocal of the gamma function, $\frac{1}{\Gamma(z)}$           |
-//! | [`pow_rising`]    | Rising factorial $\rpow x m = {\Gamma(x+m) \over \Gamma(x)}$      |
-//! | [`pow_rising_ln`] | Natural logarithm of the absolute rising factorial                |
-//! | [`pow_falling`]   | Falling factorial $\fpow x m = {\Gamma(x+1) \over \Gamma(x+1-m)}$ |
+//! | Function           | Description                                                       |
+//! | ------------------ | ----------------------------------------------------------------- |
+//! | [`gamma`]          | Gamma function, $\Gamma(z)$                                       |
+//! | [`gammaln`]        | Log-gamma function, $\ln\abs{\Gamma(z)}$                          |
+//! | [`loggamma`]       | Principal branch of $\ln \Gamma(z)$                               |
+//! | [`gammasgn`]       | Sign of [`gamma`], $\sgn(\Gamma(z))$                              |
+//! | [`gammainc`]       | Regularized lower incomplete gamma function $P(a,x) = 1 - Q(a,x)$ |
+//! | [`gammaincinv`]    | Inverse of [`gammainc`], $P^{-1}(a,y)$                            |
+//! | [`gammaincc`]      | Regularized upper incomplete gamma function $Q(a,x) = 1 - P(a,x)$ |
+//! | [`gammainccinv`]   | Inverse of [`gammaincc`], $Q^{-1}(a,y)$                           |
+//! | [`log_gammainc`]   | Log of [`gammainc`], $\ln P(a,x)$                                 |
+//! | [`log_gammaincc`]  | Log of [`gammaincc`], $\ln Q(a,x)$                                |
+//! | [`beta`]           | Beta function, $\B(a,b) = {\Gamma(a)\Gamma(b) \over \Gamma(a+b)}$ |
+//! | [`betaln`]         | Log-Beta function, $\ln\abs{\B(a,b)}$                             |
+//! | [`multibetaln`]    | Log of the multivariate Beta function                             |
+//! | [`betainc`]        | Regularized incomplete beta function, $\I_x(a,b)$                 |
+//! | [`betaincinv`]     | Inverse of [`betainc`], $\I_y^{-1}(a,b)$                          |
+//! | [`betaincc`]       | Complement of [`betainc`], $1 - \I_x(a,b)$                        |
+//! | [`betainccinv`]    | Inverse of [`betaincc`]                                           |
+//! | [`digamma`]        | The digamma function, $\psi(z)$                                   |
+//! | [`digammainv`]     | Inverse of [`digamma`], $\psi^{-1}(y)$                            |
+//! | [`trigamma`]       | The trigamma function, $\psi\'(z)$                                |
+//! | [`polygamma`]      | The polygamma function, $\psi^{(n)}(x)$                           |
+//! | [`multigammaln`]   | Log of multivariate gamma, sometimes called the generalized gamma |
+//! | [`rgamma`]         | Reciprocal of the gamma function, $\frac{1}{\Gamma(z)}$           |
+//! | [`pow_rising`]     | Rising factorial $\rpow x m = {\Gamma(x+m) \over \Gamma(x)}$      |
+//! | [`pow_rising_ln`]  | Natural logarithm of the absolute rising factorial                |
+//! | [`pow_falling`]    | Falling factorial $\fpow x m = {\Gamma(x+1) \over \Gamma(x+1-m)}$ |
+//! | [`pow_falling_ln`] | Natural logarithm of the absolute falling factorial               |
 //!
 //! # Error function and Fresnel integrals
 //!
@@ -403,7 +404,7 @@
 //! | -------------------------- | --------------------------------------------------------------- |
 //! | [`erf`]                    | Error function, $\erf(z)$                                       |
 //! | [`erfdiff`]                | Error function difference, $\erf(b) - \erf(a)$                  |
-//! | [`erfdiff_ln`]             | Logarithm of the absolute error function difference            |
+//! | [`erfdiff_ln`]             | Logarithm of the absolute error function difference             |
 //! | [`erfc`]                   | Complementary error function, $\erfc(z) = 1 - \erf(z)$          |
 //! | [`erfcx`]                  | Scaled complementary error function, $e^{z^2} \erfc(z)$         |
 //! | [`erfi`]                   | Imaginary error function $\erfi(z) = -i \erf(i z)$              |

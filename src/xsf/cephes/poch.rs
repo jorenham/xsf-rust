@@ -167,26 +167,31 @@ pub fn pow_rising_ln(x: f64, d: f64) -> f64 {
             f64::NAN
         }
     } else {
-        pow_rising_ln_finite(x, d)
+        pow_rising_ln_finite(Dd::new(x), d)
     }
 }
 
-fn pow_rising_ln_finite(x: f64, d: f64) -> f64 {
-    if d == 1.0 {
-        return x.abs().ln();
+fn pow_rising_ln_finite(x: Dd, d: f64) -> f64 {
+    if d == 1.0 && x.hi != 0.0 {
+        return x.hi.abs().ln() + (x.lo / x.hi).ln_1p();
     }
     // Sum in magnitude order to recover the endpoint residual without spurious overflow.
-    let (y, e) = if x.abs() >= d.abs() {
-        quick_two_sum(x, d)
+    let (hi, lo) = if x.hi.abs() >= d.abs() {
+        quick_two_sum(x.hi, d)
     } else {
-        quick_two_sum(d, x)
+        quick_two_sum(d, x.hi)
     };
-    if y.is_infinite() {
+    if hi.is_infinite() {
         // A negative overflow has two poles, since both inputs are large integers.
-        return pow_rising_ln_large(x, d);
+        return pow_rising_ln_large(x.hi, d);
     }
-    let y = Dd { hi: y, lo: e };
-    let x_pole = is_nonpos_int(x);
+    let y = if x.lo == 0.0 {
+        Dd { hi, lo }
+    } else {
+        let (hi, lo) = quick_two_sum(hi, lo + x.lo);
+        Dd { hi, lo }
+    };
+    let x_pole = x.hi <= 0.0 && x.is_integer();
     let y_pole = y.hi <= 0.0 && y.is_integer();
     if x_pole != y_pole {
         if x_pole {
@@ -196,12 +201,11 @@ fn pow_rising_ln_finite(x: f64, d: f64) -> f64 {
         }
     } else if d.abs() >= pow2(1013) {
         // Below this step, d * ln(max(|x|, |x + d|)) is far from overflow.
-        pow_rising_ln_large(x, d)
+        pow_rising_ln_large(x.hi, d)
     } else if d == -1.0 {
-        let l = y.hi.abs().ln() + (e / y.hi).ln_1p();
+        let l = y.hi.abs().ln() + (y.lo / y.hi).ln_1p();
         -l + 0.0
     } else {
-        let x = Dd::new(x);
         let (a, b) = if d > 0.0 { (x, y) } else { (y, x) };
         let step = d.abs();
         let value = if x_pole {
@@ -321,6 +325,7 @@ fn lgam_with_residual(z: Dd) -> f64 {
 /// terms of the rising factorial as `pow_rising(x - m + 1, m)`.
 ///
 /// # See also
+/// - [`pow_falling_ln`]: logarithm of the absolute falling factorial
 /// - [`pow_rising`]: rising factorial $\rpow x m$
 /// - [`gamma`](crate::gamma): gamma function $\Gamma(x)$
 #[must_use]
@@ -344,4 +349,23 @@ pub fn pow_falling(x: f64, m: f64) -> f64 {
         let q = poch(x + 1.0, -m);
         if q.is_normal() { 1.0 / q } else { poch(a, m) }
     }
+}
+
+/// Logarithm of the absolute value of [`pow_falling`], $\ln\abs{\fpow x m}$
+///
+/// $$\ln\abs{\fpow x m} = \ln\abs{\Gamma(x+1) \over \Gamma(x-m+1)}$$
+///
+/// Where both gamma functions have a pole, the limit is taken with $m$ fixed.
+///
+/// # See also
+/// - [`pow_falling`]: falling factorial $\fpow x m$
+/// - [`pow_rising_ln`]: logarithm of the absolute rising factorial
+#[must_use]
+pub fn pow_falling_ln(x: f64, m: f64) -> f64 {
+    if m == 0.0 || !x.is_finite() || !m.is_finite() {
+        return 0.0 - pow_rising_ln(x + 1.0, -m);
+    }
+
+    let (hi, lo) = two_sum(x, 1.0);
+    0.0 - pow_rising_ln_finite(Dd { hi, lo }, -m)
 }

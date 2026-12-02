@@ -78,7 +78,7 @@ pub use cdflib::{gdtria, gdtrib, gdtrix};
 #[doc(inline)]
 pub use cephes::{
     betainc, betaincc, betainccinv, betaincinv, erfcinv, erfinv, expn, lanczos_sum_expg_scaled,
-    lgam1p, pow_falling, pow_rising, pow_rising_ln, round,
+    lgam1p, pow_falling, pow_falling_ln, pow_rising, pow_rising_ln, round,
 };
 pub use cosine::{cosine_cdf, cosine_invcdf};
 pub use digamma::digamma;
