@@ -359,9 +359,9 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
     } else if nu == 2.0 {
         // (p - 1/2) sqrt(2 / (p (1 - p))), rearranged so that it doesn't overflow for tiny p
         (2.0 * p - 1.0) / (2.0 * p * (1.0 - p)).sqrt()
-    } else if nu > 1e3 && nu <= 1e9 && q >= nu.recip() {
-        // For W ~ Beta(nu/2, 1/2), P(W <= 1/2) <= 2/(nu + 1) < 2q by Markov.
-        // The inverse beta root is away from zero, so start Newton at Cornish-Fisher directly.
+    } else if nu > 1e3 {
+        // I_w(a, 1/2) <= w^a / sqrt(1 - w) puts the beta root w above 1/8 for any positive q, so t
+        // is finite and Newton can start at Cornish-Fisher directly.
         let t = stdtri_newton(nu, q, None);
         if p < 0.5 { -t } else { t }
     } else {
@@ -390,10 +390,9 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
             let e = -0.25 / a;
             let c = a * crate::beta(a, 0.5) / nu.powf(a);
             t = (y.powf(e) * c.powf(e)).powi(2);
-        } else if nu > 1e3 || w > 0.5 || subnormal {
-            // `1 - w` is inaccurate if w > 1/2, and `betaincinv` too for huge `a` or subnormal q
-            let start = if nu > 1e3 { None } else { Some(t) };
-            t = stdtri_newton(nu, q, start);
+        } else if w > 0.5 || subnormal {
+            // `1 - w` is inaccurate if w > 1/2, and `betaincinv` too for subnormal q.
+            t = stdtri_newton(nu, q, Some(t));
         }
         if p < 0.5 { -t } else { t }
     }
