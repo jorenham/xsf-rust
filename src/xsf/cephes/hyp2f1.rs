@@ -1210,14 +1210,16 @@ fn cut_value(
             return Some(neg_if_odd(id, y));
         }
     }
-    // Unlike in xsf, use a real connection if rounding falsely terminates the Euler series.
-    let rounded = |u: f64| is_nonpos_int(c - u) && two_sum(c, -u).1 != 0.0;
-    if (neg_int_a || neg_int_b)
+    // Unlike in xsf, connect across the cut when an Euler complement rounds to a pole.
+    let rounded = |u: f64| {
+        let (hi, lo) = two_sum(c, -u);
+        lo != 0.0 && is_nonpos_int(hi)
+    };
+    if (neg_int_a && rounded(b) || neg_int_b && rounded(a))
         && near_pole(c)
-        && !is_nonpos_int(a)
-        && !is_nonpos_int(b)
-        && (neg_int_a && rounded(b) || neg_int_b && rounded(a))
+        && ![a, b].into_iter().any(is_nonpos_int)
     {
+        // The unrounded series diverges here.
         return Some(cut_near_pole(a, b, c, x).unwrap_or(f64::NAN));
     }
 
@@ -1237,23 +1239,15 @@ fn cut_value(
 #[cold]
 fn cut_near_pole(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     let [a, b, c] = [a.max(b), a.min(b), c].map(Dd::new);
-    let d = c - a - b;
+    let (ca, cb) = (c - a, c - b);
+    let d = ca - b;
     let q = a - b + 1.0;
     let s = 1.0 - x;
     let log_s = ln_dd(Dd::new(x) - 1.0);
-    let cospi = |v: Dd| {
-        let n = v.hi.round();
-        neg_if_odd(n, crate::cospi((v - n).hi))
-    };
+    let phase_b = crate::cospi(b.hi);
     let term = |g: Dd, w, (u, v), z, phase, power| {
-        // The second denominator gamma has positive argument.
         if phase == 0.0 || g.hi <= 0.0 && g.is_integer() {
-            return Some(Scaled {
-                m: 0.0,
-                e: 0,
-                l: Dd::ZERO,
-                err: 0.0,
-            });
+            return Some(Scaled::ZERO);
         }
         mul_gamma_ratio([], [g, w], || {
             let mut y = hyp2f1_recur(u, v, w, z)?.mul_exp(power);
@@ -1261,15 +1255,13 @@ fn cut_near_pole(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
             Some(y)
         })
     };
-    let inverse = |g, phase| term(g, q, (a, c - b), 1.0 / s, phase, -a * log_s);
+    let inverse = |g, phase| term(g, q, (a, cb), 1.0 / s, phase, -a * log_s);
     let (common, near_one, inverse) = if d.hi < 0.0 {
-        (a - c + 1.0, term(c - b, 1.0 - d, (a, b), s, cospi(b), Dd::ZERO)?, inverse(b, cospi(d))?)
+        let n = d.hi.round();
+        let phase_d = neg_if_odd(n, crate::cospi((d - n).hi));
+        (1.0 - ca, term(cb, 1.0 - d, (a, b), s, phase_b, Dd::ZERO)?, inverse(b, phase_d)?)
     } else {
-        (
-            Dd::ONE - b,
-            term(a, d + 1.0, (c - a, c - b), s, cospi(b), d * log_s)?,
-            inverse(c - a, 1.0)?,
-        )
+        (1.0 - b, term(a, d + 1.0, (ca, cb), s, phase_b, d * log_s)?, inverse(ca, 1.0)?)
     };
     let (y, err) = mul_gamma_ratio([c, common], [], || add_exp([near_one, inverse]))?.to_f64();
     (err < HYP2F1_LOST && !y.is_nan()).then_some(y)

@@ -176,6 +176,13 @@ pub(crate) struct Scaled {
 }
 
 impl Scaled {
+    pub(crate) const ZERO: Self = Self {
+        m: 0.0,
+        e: 0,
+        l: Dd::ZERO,
+        err: 0.0,
+    };
+
     /// `Some(m 2^e)` if `m` is nonzero and `err` is finite
     pub(crate) fn new(m: f64, e: i32, err: f64) -> Option<Self> {
         let l = Dd::ZERO;
@@ -1408,12 +1415,7 @@ fn chu_vandermonde(n: f64, b: Dd, c: Dd, round_subnormal: bool) -> Option<Scaled
             // (an addition, a product, and a division per factor)
             Scaled::new(m, e, MACHEP + 3.0 * n * DD_ROUNDING)
         },
-        None => Some(Scaled {
-            m: 0.0,
-            e: 0,
-            l: Dd::ZERO,
-            err: 0.0,
-        }),
+        None => Some(Scaled::ZERO),
     }
 }
 
