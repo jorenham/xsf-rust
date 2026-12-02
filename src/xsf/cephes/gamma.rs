@@ -230,6 +230,8 @@ fn lgam_large_x(x: f64) -> f64 {
     q + p
 }
 
+pub(crate) const LGAM_STIRLING_MIN: f64 = 13.0;
+
 /// [`lgam`] and the sign of the Gamma function, returned as `(lgam(x), sign)` instead of through
 /// the `int *sign` out-parameter
 pub(crate) fn lgam_sgn(mut x: f64) -> (f64, i32) {
@@ -284,7 +286,7 @@ pub(crate) fn lgam_sgn(mut x: f64) -> (f64, i32) {
     if x != 0.0 && x.abs() < f64::MIN_POSITIVE {
         return (-x.abs().ln(), if x < 0.0 { -1 } else { 1 });
     }
-    if x < 13.0 {
+    if x < LGAM_STIRLING_MIN {
         let mut z = 1.0;
         let mut p = 0.0;
         let mut u = x;
@@ -344,7 +346,7 @@ pub(crate) fn lgam_stirling_corr(mut x: f64) -> f64 {
     // Unlike in xsf, `corr(x) = corr(x + 1) + (x + 1/2) ln(1 + 1/x) - 1` up to `x >= 13`, as
     // `lgam(x) - ...` above loses `|lgam(x)| eps` against `corr(x) ~ 1 / (12 x)`
     let mut s = 0.0;
-    while x < 13.0 {
+    while x < LGAM_STIRLING_MIN {
         s += stirling_corr_step(x);
         x += 1.0;
     }

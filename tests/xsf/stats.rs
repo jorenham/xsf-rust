@@ -306,6 +306,19 @@ fn test_stdtri_large_nu() {
 }
 
 #[test]
+fn test_stdtri_halley() {
+    // Arb references at the exact f64 inputs.
+    for (nu, p, t) in [
+        (4.0, 0.25, -0.740_697_084_112_682_6),
+        (73.0, 0.026, -1.975_432_349_957_675_6),
+        (999.0, 0.4999, -0.000_250_725_566_366_989_3),
+        (999.0, 0.07, -1.476_965_651_631_032_8),
+    ] {
+        xsref::np_assert_allclose!([xsf::stdtri(nu, p)], [t], rtol = 3e-16);
+    }
+}
+
+#[test]
 fn test_stdtri_tiny_p() {
     // reference values from mpmath
     for &(nu, p, t) in &[
