@@ -41,10 +41,10 @@
 //!
 //! # Ellipsoidal harmonics
 //!
-//! | Function         | Description                                              |
-//! | ---------------- | -------------------------------------------------------- |
-//! | [`ellip_harm`]   | Ellipsoidal harmonic functions $E^p_n(s)$                |
-//! | [`ellip_harm_2`] | Ellipsoidal harmonic functions $F^p_n(s)$                |
+//! | Function         | Description                                               |
+//! | ---------------- | --------------------------------------------------------- |
+//! | [`ellip_harm`]   | Ellipsoidal harmonic functions $E^p_n(s)$                 |
+//! | [`ellip_harm_2`] | Ellipsoidal harmonic functions $F^p_n(s)$                 |
 //! | [`ellip_normal`] | Ellipsoidal harmonic normalization constants $\gamma^p_n$ |
 //!
 //! # Bessel functions
@@ -77,7 +77,7 @@
 //! | Function                  | Description                                                              |
 //! | ------------------------- | ------------------------------------------------------------------------ |
 //! | [`bessel_zeros`]          | Zeros of Bessel functions $J_v(x)$, $J_v\'(x)$, $Y_v(x)$, and $Y_v\'(x)$ |
-//! | [`bessel_j_jprime_zeros`] | Zeros of all $J_n(x)$ and $J_n\'(x)$, in ascending order                  |
+//! | [`bessel_j_jprime_zeros`] | Zeros of all $J_n(x)$ and $J_n\'(x)$, in ascending order                 |
 //! | [`bessel_y0_zeros`]       | Real or complex zeros of $Y_0(z)$                                        |
 //! | [`bessel_y1_zeros`]       | Real or complex zeros of $Y_1(z)$                                        |
 //! | [`bessel_y1_prime_zeros`] | Real or complex zeros of $Y_1\'(z)$                                      |
@@ -382,7 +382,7 @@
 //! | [`log_gammaincc`]  | Log of [`gammaincc`], $\ln Q(a,x)$                                |
 //! | [`beta`]           | Beta function, $\B(a,b) = {\Gamma(a)\Gamma(b) \over \Gamma(a+b)}$ |
 //! | [`betaln`]         | Log-Beta function, $\ln\abs{\B(a,b)}$                             |
-//! | [`multibetaln`]    | Log of the multivariate Beta function                           |
+//! | [`multibetaln`]    | Log of the multivariate Beta function                             |
 //! | [`betainc`]        | Regularized incomplete beta function, $\I_x(a,b)$                 |
 //! | [`betaincinv`]     | Inverse of [`betainc`], $\I_y^{-1}(a,b)$                          |
 //! | [`betaincc`]       | Complement of [`betainc`], $1 - \I_x(a,b)$                        |
@@ -404,7 +404,7 @@
 //! | -------------------------- | --------------------------------------------------------------- |
 //! | [`erf`]                    | Error function, $\erf(z)$                                       |
 //! | [`erfdiff`]                | Error function difference, $\erf(b) - \erf(a)$                  |
-//! | [`erfdiff_ln`]             | Logarithm of the absolute error function difference            |
+//! | [`erfdiff_ln`]             | Logarithm of the absolute error function difference             |
 //! | [`erfc`]                   | Complementary error function, $\erfc(z) = 1 - \erf(z)$          |
 //! | [`erfcx`]                  | Scaled complementary error function, $e^{z^2} \erfc(z)$         |
 //! | [`erfi`]                   | Imaginary error function $\erfi(z) = -i \erf(i z)$              |
