@@ -460,6 +460,37 @@ def r_poch(a, m):
         return mp.rf(a, m)
 
 
+def r_pochln(x, d):
+    y = _arb_pochln(x, d, mp.mp.prec)
+    if not y.is_finite():
+        return mp.mpf("-inf" if y < 0 else "inf")
+    return mp.mpf(y)
+
+
+def _arb_pochln(x, d, bits=None):
+    with flint.ctx.workprec(2099):
+        x, d = flint.arb(x), flint.arb(d)
+        y = x + d
+        x_pole = x <= 0 and x.is_integer()
+        y_pole = y <= 0 and y.is_integer()
+        reflected_x = 1 - x
+    if x_pole != y_pole:
+        return flint.arb("-inf" if x_pole else "inf")
+    if d == 0 or (d == 1 and abs(x) == 1) or (d == -1 and abs(y) == 1):
+        return flint.arb(0)
+    if x_pole:
+        return _arb_ball(
+            lambda x, d: -_pochln_lgamma(x, -d),
+            (reflected_x, d),
+            bits or flint.ctx.prec,
+        )
+    return _arb_ball(_pochln_lgamma, (x, d), bits or flint.ctx.prec)
+
+
+def _pochln_lgamma(x, d):
+    return flint.acb(x + d).lgamma().real - flint.acb(x).lgamma().real
+
+
 def r_erf(x):
     return mp.erf(x)
 
@@ -5796,6 +5827,37 @@ add(
     D(LU(1e-3, 1e6, 0), LU(1e-3, 100, 0)),
     note="neg",
 )
+add(
+    "pochln",
+    "x d",
+    r_pochln,
+    D(U(0, 5), U(-5, 5)),
+    D(U(-20, 20), LU(1e-300, 0.25, 0), n=2000),
+    D(LU(1e4, 1e300), LU(1e-300, 0.5, 0), n=2000),
+    D(U(-100, 0), U(-100, 100)),
+    D(
+        sampler=lambda r: (
+            x := r.uniform(-32, 32),
+            -x - r.randint(0, 32) + LU(1e-15, 1e-3, 0).sample(r),
+        ),
+        label="x in [-32, 32], d = -x - j + delta, j in {0, ..., 32}, "
+        "delta in +-[1e-15, 1e-3] (log)",
+        pretty=f"{nobreak('x', IN, U(-32, 32).pretty())}, d = −x − j + δ, "
+        + nobreak("j", IN, f"{{0, {ELLIPSIS}, 32}}")
+        + ", "
+        + nobreak("δ", IN, LU(1e-15, 1e-3, 0).pretty())
+        + " (log)",
+        n=2000,
+    ),
+    D(
+        sampler=lambda r: (x := LU(1e4, 1e300).sample(r), x * r.uniform(-1, 1)),
+        label="x in [1e4, 1e300] (log), d in [-x, x]",
+        pretty=f"{nobreak('x', IN, LU(1e4, 1e300).pretty())} (log), "
+        + nobreak("d", IN, "[−x, x]"),
+        n=2000,
+    ),
+    cpp=False,
+)
 add("loggamma", "x", r_loggamma, D(U(0, 30)), D(LU(1e-300, 1e300)), note="zeros_c")
 add("gammasgn", "x", r_gammasgn, D(U(-200, 200)))
 add("lgam1p", "x", r_lgam1p, D(U(-0.9, 3)), D(LU(1e-300, 0.5, 0)))
@@ -7525,6 +7587,7 @@ BY_NAME: Final = {s.name: s for s in SPECS}
 # the same functions in Arb (python-flint), on balls, to check the references (`--arb-check`)
 ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "binomln": _arb_binomln,
+    "pochln": _arb_pochln,
     "gamma": lambda x: x.gamma(),
     "rgamma": lambda x: x.rgamma(),
     "digamma": lambda x: x.digamma(),

@@ -5,8 +5,8 @@
 use crate::betaln;
 use crate::utils::{EGAMMA, FRAC_PI_SQ_6, LN_PI, is_neg_int, neg_one_pow};
 use crate::xsf::cephes::{
-    LGAM_STIRLING_MIN, ZETA, beta, gamma, gammasgn, lbeta, lbeta_stirling, lgam_ratio, lgam1p,
-    poch, psi, rgamma,
+    LGAM_STIRLING_MIN, ZETA, beta, gamma, gammasgn, lbeta, lbeta_stirling, lgam_ratio,
+    lgam_ratio_integrate, lgam1p, poch, psi, rgamma,
 };
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi, sinpi_sub, sinpi_sub_reduce};
 
@@ -187,13 +187,7 @@ fn binomln_beta(n: f64, a: f64, b: f64) -> f64 {
             a * psi(x)
         } else if a.abs() <= x.min(y) / 32.0 {
             // Four-point Gauss-Legendre on [x, y] avoids differencing the Lanczos sums.
-            const OUTER_NODE: f64 = 0.861_136_311_594_052_6 / 2.0;
-            const INNER_NODE: f64 = 0.339_981_043_584_856_26 / 2.0;
-            const OUTER_WEIGHT: f64 = 0.347_854_845_137_453_85 / 2.0;
-            const INNER_WEIGHT: f64 = 0.652_145_154_862_546_1 / 2.0;
-            let m = x + 0.5 * a;
-            a * (OUTER_WEIGHT * (psi(m - a * OUTER_NODE) + psi(m + a * OUTER_NODE))
-                + INNER_WEIGHT * (psi(m - a * INNER_NODE) + psi(m + a * INNER_NODE)))
+            lgam_ratio_integrate(x, a)
         } else {
             lgam_ratio(x, a)
         };

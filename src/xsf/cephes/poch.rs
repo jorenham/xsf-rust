@@ -2,12 +2,16 @@
 //!
 //! Pochhammer symbol (a)_m = gamma(a + m) / gamma(a)
 
-use core::f64::consts::FRAC_1_PI;
+use core::f64::consts::{FRAC_1_PI, PI};
 
-use crate::utils::{is_nonpos_int, neg_one_pow, pow2};
-use crate::xsf::cephes::dd_real::two_sum;
-use crate::xsf::cephes::{gammasgn, lgam, lgam_ratio};
-use crate::xsf::trig::{cephes_sinpi, sinpi_sub};
+use crate::ext::ln_dd;
+use crate::utils::{FRAC_PI_SQ_6, LN_PI, is_nonpos_int, neg_one_pow, pow2};
+use crate::xsf::cephes::beta::lgam_stirling_ratio;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, quick_two_sum, two_sum};
+use crate::xsf::cephes::{
+    LGAM_STIRLING_MIN, gammasgn, lgam, lgam_ratio, lgam_ratio_integrate, psi,
+};
+use crate::xsf::trig::{cephes_cospi, cephes_sinpi, sinpi_sub};
 
 /// From here on, `m - 1` and `m + 1` aren't exact, and `m` is an even integer
 const BIG: f64 = pow2(53);
@@ -135,6 +139,191 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
 #[inline]
 pub fn pow_rising(x: f64, m: f64) -> f64 {
     poch(x, m)
+}
+
+/// Natural logarithm of the absolute rising factorial.
+///
+/// $$\ln\abs{\rpow x d} = \ln\abs{\frac{\Gamma(x+d)}{\Gamma(x)}}$$
+///
+/// See [DLMF 5.2.5](https://dlmf.nist.gov/5.2.E5) for the Pochhammer symbol.
+///
+/// For finite arguments, a pole of just the denominator gives negative infinity, and a pole
+/// of just the numerator gives positive infinity. At simultaneous poles the limit is taken
+/// with $d$ fixed. Pole evaluation uses the exact sum $x+d$.
+///
+/// A NaN argument gives NaN. Otherwise $d=0$ gives zero. For $x=+\infty$ and finite nonzero $d$,
+/// or $x=-\infty$ and nonzero integer $d$, the result is infinity with the sign of $d$.
+/// For finite $x$ and infinite $d$, the result is negative infinity at a pole of $\Gamma(x)$
+/// and positive infinity elsewhere if $d=+\infty$. All other infinite inputs give NaN.
+///
+/// Where the result is much smaller in magnitude than $\ln\abs{\Gamma(x)}$ or
+/// $\ln\abs{\Gamma(x+d)}$, such as near its zeros or where nearby poles cancel, the absolute
+/// error is a few ulps of the largest of those magnitudes and one.
+///
+/// # See also
+/// - [`pow_rising`]: rising factorial $\rpow x d$
+/// - [`gammaln`](crate::gammaln): natural logarithm of $\abs{\Gamma(x)}$
+#[must_use]
+pub fn pochln(x: f64, d: f64) -> f64 {
+    if x.is_nan() || d.is_nan() {
+        f64::NAN
+    } else if d == 0.0 {
+        0.0
+    } else if !x.is_finite() || !d.is_finite() {
+        if x.is_infinite() && d.is_finite() && (x.is_sign_positive() || d.fract() == 0.0) {
+            f64::INFINITY.copysign(d)
+        } else if x.is_finite() && is_nonpos_int(x) {
+            f64::NEG_INFINITY
+        } else if x.is_finite() && d.is_sign_positive() {
+            f64::INFINITY
+        } else {
+            f64::NAN
+        }
+    } else {
+        pochln_finite(x, d)
+    }
+}
+
+fn pochln_finite(x: f64, d: f64) -> f64 {
+    if d == 1.0 {
+        return x.abs().ln();
+    }
+    // Sum in magnitude order to recover the endpoint residual without spurious overflow.
+    let (y, e) = if x.abs() >= d.abs() {
+        quick_two_sum(x, d)
+    } else {
+        quick_two_sum(d, x)
+    };
+    if y.is_infinite() {
+        // A negative overflow has two poles, since both inputs are large integers.
+        return pochln_large(x, d);
+    }
+    let y = Dd { hi: y, lo: e };
+    let x_pole = is_nonpos_int(x);
+    let y_pole = y.hi <= 0.0 && y.is_integer();
+    if x_pole != y_pole {
+        if x_pole {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        }
+    } else if d.abs() >= pow2(1013) {
+        // Below this step, d * ln(max(|x|, |x + d|)) is far from overflow.
+        pochln_large(x, d)
+    } else if d == -1.0 {
+        let l = y.hi.abs().ln() + (e / y.hi).ln_1p();
+        -l + 0.0
+    } else {
+        let x = Dd::new(x);
+        let (a, b) = if d > 0.0 { (x, y) } else { (y, x) };
+        let step = d.abs();
+        let value = if x_pole {
+            // The ratio of residues at the two poles.
+            positive_ratio(1.0 - b, 1.0 - a, step)
+        } else if b.hi <= 0.5 {
+            // Reflect both endpoints into the positive half-line.
+            positive_ratio(1.0 - b, 1.0 - a, step) + log_sin_ratio(a, b, step)
+        } else if a.hi > 0.0 {
+            positive_ratio(a, b, step)
+        } else {
+            log_abs_gamma(b) - log_abs_gamma(a)
+        };
+        if d > 0.0 { value } else { -value }
+    }
+}
+
+// Scale Stirling's leading terms to classify overflow.
+fn pochln_large(x: f64, d: f64) -> f64 {
+    const SCALE: f64 = 0.5 * pow2(-1022);
+    let (x, d) = (x * SCALE, d * SCALE);
+    let (y, e) = two_sum(x, d);
+    let (x, y) = (Dd::new(x), Dd { hi: y, lo: e });
+    let (a, b) = if d > 0.0 { (x, y) } else { (y, x) };
+    let (a, b) = if b.hi <= 0.0 { (-b, -a) } else { (a, b) };
+    let log_minus_one = |z| ln_dd(z) + LOG2 * 1023.0 - 1.0;
+    let value = if a.hi > 0.0 {
+        d.abs() * log_minus_one(b) + a * (ln_dd(b) - ln_dd(a))
+    } else {
+        // Across zero the two log Gamma magnitudes add.
+        let g = b * log_minus_one(b);
+        if a.hi == 0.0 {
+            g
+        } else {
+            g - a * log_minus_one(-a)
+        }
+    };
+    (value.hi * pow2(1023)).copysign(d)
+}
+
+// Difference at positive endpoints a <= b, with d the unrounded step.
+fn positive_ratio(a: Dd, b: Dd, d: f64) -> f64 {
+    let x = a.hi;
+    if d <= x * f64::EPSILON {
+        d * psi(x)
+    } else if d <= x / 20.0 && b.hi < f64::MAX {
+        lgam_ratio_integrate(x, d)
+    } else if x >= LGAM_STIRLING_MIN {
+        lgam_stirling_ratio(x, d, b.hi, b.lo - a.lo)
+    } else if x >= 4.0 && b.hi <= 256.0 {
+        lgam_ratio(x, d)
+    } else {
+        log_abs_gamma(b) - log_abs_gamma(a)
+    }
+}
+
+fn reduced(z: Dd) -> f64 {
+    (z.hi - z.hi.round()) + (z.lo - z.lo.round())
+}
+
+fn log_sin_ratio(a: Dd, b: Dd, d: f64) -> f64 {
+    let t = reduced(a);
+    let u = reduced(b);
+    if d.fract() == 0.0 {
+        0.0
+    } else if d <= 0.5 * t.abs().min(1.0 - t.abs()) {
+        // Use the sine difference so a step below endpoint precision still contributes.
+        let r = if t.abs() < f64::MIN_POSITIVE {
+            d / t
+        } else {
+            let h = 0.5 * d;
+            (d / cephes_sinpi(t)) * (PI * crate::sinc(h) * cephes_cospi(t + h))
+        };
+        -r.ln_1p()
+    } else if t.abs().max(u.abs()) <= pow2(-16) {
+        let (t, u) = (t.abs(), u.abs());
+        let delta = t - u;
+        let ratio = if delta.abs() <= 0.5 * u {
+            (delta / u).ln_1p()
+        } else if (t / u).is_normal() {
+            (t / u).ln()
+        } else {
+            t.ln() - u.ln()
+        };
+        ratio - FRAC_PI_SQ_6 * delta * (t + u)
+    } else {
+        log_sin_abs(t) - log_sin_abs(u)
+    }
+}
+
+fn log_sin_abs(t: f64) -> f64 {
+    if t.abs() < f64::MIN_POSITIVE {
+        t.abs().ln() + LN_PI
+    } else {
+        cephes_sinpi(t).abs().ln()
+    }
+}
+
+fn log_abs_gamma(z: Dd) -> f64 {
+    if z.hi < 0.5 {
+        LN_PI - log_sin_abs(reduced(z)) - lgam_with_residual(1.0 - z)
+    } else {
+        lgam_with_residual(z)
+    }
+}
+
+fn lgam_with_residual(z: Dd) -> f64 {
+    let v = lgam(z.hi);
+    if z.lo == 0.0 { v } else { v + z.lo * psi(z.hi) }
 }
 
 /// Falling factorial $\fpow x m$
