@@ -4440,6 +4440,23 @@ def r_euler(n):
     return mp.eulernum(int(n))
 
 
+def _legendre_endpoint_rule(i, n, k, lobatto):
+    """Use Jacobi Sturm counts for the interior nodes and Legendre values for the weights."""
+    n, k = int(n), int(k)
+    with wdps(xd(n) + 10):
+        if k == 1 or (lobatto and k == n):
+            if i == 0:
+                return mp.mpf(-1 if k == 1 else 1)
+            return mp.mpf(2) / (n * (n - int(lobatto)))
+        x, _ = _gauss_rule("j", n - 1 - int(lobatto), k - 1, int(lobatto), 1)
+        if i == 0:
+            return x
+        p = mp.legendre(n - 1, x)
+        if lobatto:
+            return 2 / (n * (n - 1) * p**2)
+        return (1 - x) / (n * n * p**2)
+
+
 def r_gauss(f, i, n, k, *p):
     """Node (i = 0) or weight (i = 1) k of the n-point rule of `roots_{f}`, with its parameters
     p, as a transformed Jacobi, Laguerre, or Hermite rule."""
@@ -4451,6 +4468,8 @@ def r_gauss(f, i, n, k, *p):
             return _gauss(i, n, k, "j", p[0] - p[1], p[1] - 1, shift=True)
         case "legendre" | "sh_legendre":
             return _gauss(i, n, k, "j", shift=f.startswith("sh_"))
+        case "legendre_lobatto" | "legendre_radau":
+            return _legendre_endpoint_rule(i, n, k, f == "legendre_lobatto")
         case "gegenbauer":
             return _gauss(i, n, k, "j", p[0] - 0.5, p[0] - 0.5)
         case "genlaguerre" | "laguerre":
@@ -6454,6 +6473,8 @@ for f, args, dom in [
     ("sh_jacobi", "alpha beta", nk_domain(NK100, AB)),
     ("gengegenbauer", "p q", GG),
     ("legendre", "", nk_domain(ILU(1, 1000), {})),
+    ("legendre_lobatto", "", nk_domain(ILU(2, 1000), {})),
+    ("legendre_radau", "", nk_domain(ILU(1, 1000), {})),
     ("sh_legendre", "", nk_domain(ILU(1, 1000), {})),
     *(
         (f"{s}chebyshev_{t}", "", nk_domain(ILU(1, 1000), {}, 2000))

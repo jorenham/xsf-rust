@@ -36,6 +36,66 @@ fn test_roots_legendre() {
     np_assert_allclose!([x[0]], [3.612_684_148_443_298e-7], rtol = 5e-15);
 }
 
+fn assert_legendre_moments((x, w): &Rule, degree: i32) {
+    assert_eq!(x.len(), w.len());
+    assert!(x.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(w.iter().all(|&wi| wi > 0.0));
+    for k in 0..=degree {
+        let expected = if k % 2 == 0 {
+            2.0 / f64::from(k + 1)
+        } else {
+            0.0
+        };
+        let sum: f64 = x.iter().zip(w).map(|(xi, wi)| wi * xi.powi(k)).sum();
+        assert!((sum - expected).abs() <= 2e-14, "k = {k}: {sum:e}, expected {expected:e}");
+    }
+}
+
+#[test]
+fn test_roots_legendre_lobatto() {
+    let (x, w) = xsf::roots_legendre_lobatto(3);
+    assert_eq!(x, [-1.0, 0.0, 1.0]);
+    np_assert_allclose!(w, [1.0 / 3.0, 4.0 / 3.0, 1.0 / 3.0], rtol = 1e-15);
+
+    for n in [2, 3, 5, 16, 50] {
+        let rule = xsf::roots_legendre_lobatto(n);
+        let (x, w) = &rule;
+        assert_eq!(x.len(), n);
+        assert_eq!((x[0], x[n - 1]), (-1.0, 1.0));
+        assert!(x.iter().copied().eq(x.iter().rev().map(|&xi| -xi)));
+        assert!(w.iter().eq(w.iter().rev()));
+        assert_legendre_moments(&rule, 2 * i32::try_from(n).expect("small n") - 3);
+    }
+}
+
+#[test]
+fn test_roots_legendre_radau() {
+    let (x, w) = xsf::roots_legendre_radau(2);
+    np_assert_allclose!(x, [-1.0, 1.0 / 3.0], rtol = 1e-15);
+    np_assert_allclose!(w, [0.5, 1.5], rtol = 1e-15);
+
+    for n in [1, 2, 5, 16, 50] {
+        let rule = xsf::roots_legendre_radau(n);
+        let x = &rule.0;
+        assert_eq!(x.len(), n);
+        assert_eq!(x[0], -1.0);
+        assert!(x[n - 1] < 1.0);
+        assert_legendre_moments(&rule, 2 * i32::try_from(n).expect("small n") - 2);
+    }
+}
+
+#[test]
+fn test_roots_legendre_endpoint_weights() {
+    // At n = 1000, rounding the interior nodes loses bits in the endpoint factors (mpmath).
+    let (_, lobatto) = xsf::roots_legendre_lobatto(1000);
+    let (_, radau) = xsf::roots_legendre_radau(1000);
+    np_assert_allclose!(
+        [lobatto[1], radau[1], radau[999]],
+        [1.234_161_750_516_769_4e-5, 1.232_927_591_785_488e-5, 7.420_755_455_606_334e-6],
+        rtol = 5e-14
+    );
+}
+
 #[test]
 fn test_roots_jacobi() {
     // the example in the SciPy docs
@@ -185,6 +245,24 @@ fn test_roots_chebyshev_t() {
 #[should_panic(expected = "n must be a positive integer")]
 fn test_roots_legendre_n_zero() {
     let _ = xsf::roots_legendre(0);
+}
+
+#[test]
+#[should_panic(expected = "n must be at least two")]
+fn test_roots_legendre_lobatto_n_zero() {
+    let _ = xsf::roots_legendre_lobatto(0);
+}
+
+#[test]
+#[should_panic(expected = "n must be at least two")]
+fn test_roots_legendre_lobatto_n_one() {
+    let _ = xsf::roots_legendre_lobatto(1);
+}
+
+#[test]
+#[should_panic(expected = "n must be a positive integer")]
+fn test_roots_legendre_radau_n_zero() {
+    let _ = xsf::roots_legendre_radau(0);
 }
 
 #[test]

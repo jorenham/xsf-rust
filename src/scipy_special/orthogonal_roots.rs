@@ -17,7 +17,7 @@ use crate::utils::{SQRT_PI, SQRT_TAU_DOWN};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, ldexp_f64, two_sum};
 use crate::xsf::cephes::{incbet_lnpow, lgam_ratio, lgam1p};
-use Nodes::{Plain, Shifted, Symmetric};
+use Nodes::{Lobatto, Plain, Radau, Shifted, Symmetric};
 
 /// Compute the Golub-Welsch nodes and refine them by Newton iteration.
 ///
@@ -69,7 +69,8 @@ fn refined_roots(
 /// The weights sum to `mu0`, and are proportional to `1 / (sigma(x) df(n, x)^2)` at the roots,
 /// where `sigma f'' + tau f' + lambda f = 0` (DLMF Table 18.8.1). For a root `x + dx` with the
 /// rounding error `dx`, `sigma(x, dx)` is `sigma(x + dx)`, and `df(n, x + dx)` is
-/// `df(n, x) (1 - tau(x) dx / sigma)` to first order, since `f(n, x + dx) = 0`.
+/// `df(n, x) (1 - tau(x) dx / sigma)` to first order, since `f(n, x + dx) = 0`. The `Lobatto` and
+/// `Radau` rules divide the weights further by `1 - x^2` and `1 + x`.
 fn gen_roots_and_weights(
     n: usize,
     mu0: f64,
@@ -96,7 +97,13 @@ fn gen_roots_and_weights(
         .zip(&dx)
         .map(|(&xi, &dxi)| {
             let s = sigma(xi, dxi);
-            s.sqrt() * df(n, xi) * (1.0 - tau(xi) * dxi / s)
+            // Absorb the endpoint factors into the Jacobi weight denominator before rounding x.
+            let root_factor = match nodes {
+                Lobatto => s,
+                Radau => (s * ((1.0 + xi) + dxi)).sqrt(),
+                _ => s.sqrt(),
+            };
+            root_factor * df(n, xi) * (1.0 - tau(xi) * dxi / s)
         })
         .collect();
     // A zero `r` is an underflow, with weight NaN, and the others 0 (relatively tiny), instead of
@@ -120,8 +127,8 @@ fn gen_roots_and_weights(
     let mut w: Vec<f64> = r.iter().map(|ri| scale / ri / ri).collect();
 
     match nodes {
-        Plain => {},
-        Symmetric => {
+        Plain | Radau => {},
+        Symmetric | Lobatto => {
             w = w
                 .iter()
                 .zip(w.iter().rev())
@@ -144,7 +151,7 @@ fn gen_roots_and_weights(
     (x, w)
 }
 
-/// What [`gen_roots_and_weights`] does with the roots
+/// Transformations of the Gaussian nodes and weights in [`gen_roots_and_weights`]
 #[derive(Clone, Copy)]
 enum Nodes {
     Plain,
@@ -153,6 +160,10 @@ enum Nodes {
     /// Shifts the roots `x` to `[0, 1]` as `(x + 1) / 2`, but with their rounding errors, so that
     /// the ones near 0 have a small relative error
     Shifted,
+    /// Symmetrizes the nodes and divides the weights by `1 - x^2` before normalization
+    Lobatto,
+    /// Divides the weights by `1 + x` before normalization
+    Radau,
 }
 
 /// The rule for `f(x / s)` from the one for `f(x)`
@@ -452,6 +463,68 @@ pub fn roots_legendre(n: usize) -> (Vec<f64>, Vec<f64>) {
         (-c * x * f(n, x) + c * f(n - 1, x)) / one_minus_x2(x, 0.0)
     };
     gen_roots_and_weights(n, 2.0, an, bn, f, df, one_minus_x2, |x| -2.0 * x, Symmetric)
+}
+
+/// Gauss-Lobatto-Legendre quadrature
+///
+/// The nodes are $-1$, the roots of $P'_{n-1}$, and $1$, in ascending order. The rule is exact
+/// for polynomials of degree $2n - 3$ on $[-1, 1]$.
+///
+/// ```
+/// let (nodes, weights) = xsf::roots_legendre_lobatto(2);
+/// assert_eq!(nodes, [-1.0, 1.0]);
+/// assert_eq!(weights, [1.0, 1.0]);
+/// ```
+///
+/// # Panics
+/// - if `n` is less than two
+///
+/// # See also
+/// - [`roots_legendre`]: Gauss-Legendre quadrature
+#[must_use]
+pub fn roots_legendre_lobatto(n: usize) -> (Vec<f64>, Vec<f64>) {
+    assert!(n >= 2, "n must be at least two");
+    if n == 2 {
+        return (vec![-1.0, 1.0], vec![1.0, 1.0]);
+    }
+    let nf = f64::from(i32::try_from(n).expect("n is too large"));
+    let endpoint = 2.0 / (nf * (nf - 1.0));
+    let (mut x, mut w) = jacobi(n - 2, 1.0, 1.0, 2.0 - 2.0 * endpoint, Lobatto);
+    x.insert(0, -1.0);
+    x.push(1.0);
+    w.insert(0, endpoint);
+    w.push(endpoint);
+    (x, w)
+}
+
+/// Gauss-Radau-Legendre quadrature
+///
+/// The nodes are $-1$ and the roots of $P_{n-1}^{(0,1)}$, in ascending order. The rule is exact
+/// for polynomials of degree $2n - 2$ on $[-1, 1]$.
+///
+/// ```
+/// let (nodes, weights) = xsf::roots_legendre_radau(1);
+/// assert_eq!(nodes, [-1.0]);
+/// assert_eq!(weights, [2.0]);
+/// ```
+///
+/// # Panics
+/// - if `n` is zero
+///
+/// # See also
+/// - [`roots_legendre`]: Gauss-Legendre quadrature
+#[must_use]
+pub fn roots_legendre_radau(n: usize) -> (Vec<f64>, Vec<f64>) {
+    check_n(n);
+    if n == 1 {
+        return (vec![-1.0], vec![2.0]);
+    }
+    let nf = f64::from(i32::try_from(n).expect("n is too large"));
+    let endpoint = 2.0 / (nf * nf);
+    let (mut x, mut w) = jacobi(n - 1, 0.0, 1.0, 2.0 - endpoint, Radau);
+    x.insert(0, -1.0);
+    w.insert(0, endpoint);
+    (x, w)
 }
 
 /// Gauss-Legendre (shifted) quadrature
