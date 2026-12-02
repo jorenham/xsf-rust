@@ -14,7 +14,7 @@ use super::elliprc;
 /// \,\dd\theta .
 /// $$
 ///
-/// The function is even in $k_c$. For $p < 0$, it returns the Cauchy principal value.
+/// The function is even in $k_c$. For $p < 0$, an interior pole is taken as a Cauchy principal value.
 /// With $m = 1 - k_c^2$, $\mathrm{cel}(k_c,1,1,1) = K(m)$ and
 /// $\mathrm{cel}(k_c,1,1,k_c^2) = E(m)$, where $K$ is [`ellipk`] and $E$ is [`ellipe`].
 ///
@@ -61,7 +61,9 @@ pub fn cel(kc: f64, p: f64, a: f64, b: f64) -> f64 {
         // Bulirsch's principal value transformation, with the numerator simplified.
         let g = 1.0 - p;
         let root = kc.hypot((-p).sqrt()) / g.sqrt();
-        cel_agm(kc, root, (a - b) / g, ((a * kc * kc - b) / g) / root)
+        // a kc^2 - b, exact as a -> b with kc -> 1
+        let numerator = (a - b) * kc * kc - b * ((1.0 - kc) * (1.0 + kc));
+        cel_agm(kc, root, (a - b) / g, (numerator / g) / root)
     } else if p == 0.0 {
         cel_agm(kc, 1.0, a, a)
     } else {

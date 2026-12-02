@@ -28,6 +28,7 @@ fn test_cel_carlson() {
         assert_cel([kc, p, a, b], expected);
     }
     assert_cel([1.0, -3.0, 0.5, 1.5], -FRAC_PI_2 / 4.0);
+    assert_cel([0.999_999_9, -1.0, 0.5, 0.5], -3.926_991_207_619_355e-8);
     assert_eq!(xsf::cel(1.0, -3.0, 1.0, 1.0), 0.0);
 }
 
