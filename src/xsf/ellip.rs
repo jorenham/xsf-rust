@@ -1,10 +1,6 @@
 use core::f64::consts::{FRAC_PI_2, PI};
 
 use super::{elliprc, elliprf, elliprj};
-use crate::utils::pow2;
-use crate::xsf::cephes::dd_real::frexp_f64;
-
-const CEL_KC_LARGE: f64 = pow2(510);
 
 /// Bulirsch's general complete elliptic integral
 ///
@@ -29,7 +25,7 @@ const CEL_KC_LARGE: f64 = pow2(510);
 /// Infinite coefficients give signed infinity when the sign is determined, and NaN otherwise.
 /// Nonfinite $k_c$ or $p$, or any NaN input, returns NaN.
 ///
-/// Extreme finite inputs can overflow or underflow during evaluation and may return NaN.
+/// Extreme finite inputs can overflow or underflow, and very large $|k_c|$ can return NaN.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E11>.
 ///
@@ -69,62 +65,34 @@ pub fn ellipcel(kc: f64, p: f64, a: f64, b: f64) -> f64 {
     } else if p < 0.0 {
         // Bulirsch's principal value transformation, with the numerator simplified.
         let g = 1.0 - p;
-        let g_root = g.sqrt();
-        let h = kc.hypot((-p).sqrt());
-        let root = h / g_root;
-        let num = a * kc * kc - b;
-        let bp = if num.is_finite() || kc <= CEL_KC_LARGE {
-            (num / g) / root
-        } else {
-            // Divide out the large factor in root before multiplying by kc.
-            (a * (kc / h)) * (kc / g_root) - (b / g) / root
-        };
-        cel_agm(kc, root, (a - b) / g, bp, 1.0)
+        let root = kc.hypot((-p).sqrt()) / g.sqrt();
+        cel_agm(kc, root, (a - b) / g, ((a * kc * kc - b) / g) / root)
     } else if p == 0.0 {
-        cel_agm(kc, 1.0, a, a, 1.0)
+        cel_agm(kc, 1.0, a, a)
     } else {
         let root = p.sqrt();
-        cel_agm(kc, root, a, b / root, 1.0)
+        cel_agm(kc, root, a, b / root)
     }
 }
 
 // Bulirsch's AGM iteration (doi:10.1007/BF02165405).
-fn cel_agm(kc: f64, p: f64, a: f64, b: f64, factor: f64) -> f64 {
-    let eval = |scale: f64| {
-        let (mut kc, mut p, mut a, mut b) = (kc * scale, p * scale, a, b * scale);
-        let mut m = scale;
-        let mut e = kc * m;
-        loop {
-            let q = e / p;
-            (a, b) = (a + b / p, 2.0 * (b + a * q));
-            p += q;
-            let next = m + kc;
-            if (m - kc).abs() <= 1.5e-8 * m {
-                let numerator = a + b / next;
-                let denominator = next + p;
-                let factor = factor * scale;
-                break if factor.abs() > 1.0 {
-                    // Apply a large numerator factor before the quotient can underflow.
-                    FRAC_PI_2 * (numerator * (factor / denominator))
-                } else {
-                    (FRAC_PI_2 * (numerator / denominator)) * factor
-                };
-            }
-            m = next;
-            kc = 2.0 * e.sqrt();
-            e = kc * m;
-            if !e.is_finite() {
-                break f64::NAN;
-            }
+fn cel_agm(mut kc: f64, mut p: f64, mut a: f64, mut b: f64) -> f64 {
+    let mut m = 1.0;
+    let mut e = kc;
+    loop {
+        let q = e / p;
+        (a, b) = (a + b / p, 2.0 * (b + a * q));
+        p += q;
+        let next = m + kc;
+        if (m - kc).abs() <= 1.5e-8 * m {
+            break FRAC_PI_2 * ((a + b / next) / (next + p));
         }
-    };
-    let result = eval(1.0);
-    if result.is_nan() && kc > CEL_KC_LARGE {
-        // Bring kc below 2^500 to leave headroom for products of AGM arguments.
-        let (_, exponent) = frexp_f64(kc);
-        eval(pow2(500 - exponent))
-    } else {
-        result
+        m = next;
+        kc = 2.0 * e.sqrt();
+        e = kc * m;
+        if !e.is_finite() {
+            break f64::NAN;
+        }
     }
 }
 
@@ -265,6 +233,7 @@ pub fn ellipeinc(phi: f64, m: f64) -> f64 {
 /// Returns $+\infty$ for $n = 1$ when $m$ is finite and $m \le 1$.
 /// At $m = 1$, the result is $-\infty$ for $n > 1$ and $+\infty$ otherwise.
 /// At $m = -\infty$, the result is zero.
+/// Extreme finite inputs can give nonfinite or inaccurate results.
 ///
 /// [pv]: https://dlmf.nist.gov/19.6.E5
 ///
@@ -299,17 +268,12 @@ pub fn ellippi(n: f64, m: f64) -> f64 {
             f64::INFINITY
         }
     } else if n > 1.0 {
-        ellippi_pv_numerator(n, m) / n
+        let q = if m > 0.5 { (n - m) / n } else { 1.0 - m / n };
+        let root = q.sqrt();
+        -m * cel_agm((1.0 - m).sqrt(), root, 0.0, root.recip()) / n
     } else {
         ellipcel((1.0 - m).sqrt(), 1.0 - n, 1.0, 1.0)
     }
-}
-
-// DLMF 19.6.5. Factor out the exact numerator -m and leave 1/n for the caller.
-fn ellippi_pv_numerator(n: f64, m: f64) -> f64 {
-    let q = if m > 0.5 { (n - m) / n } else { 1.0 - m / n };
-    let root = q.sqrt();
-    cel_agm((1.0 - m).sqrt(), root, 0.0, root.recip(), -m)
 }
 
 /// Incomplete elliptic integral of the third kind $\Pi(n, \phi \vert m)$
@@ -331,6 +295,7 @@ fn ellippi_pv_numerator(n: f64, m: f64) -> f64 {
 /// For $n = 1$ or $m = 1$, the integral diverges once the interval reaches $\pm\pi/2$.
 /// For positive $\phi$ the divergence is to $+\infty$, except for $m = 1$ with $n > 1$,
 /// when it is to $-\infty$. The floating-point value `FRAC_PI_2` lies just below $\pi/2$.
+/// Extreme finite inputs can give nonfinite or inaccurate results.
 ///
 /// [pv]: https://dlmf.nist.gov/19.7.E8
 ///
@@ -366,18 +331,12 @@ pub fn ellippiinc(n: f64, phi: f64, m: f64) -> f64 {
         let (s, c) = phi.sin_cos();
         let s = s * c.signum();
         let principal = ellippi_reduced(n, s, c.abs(), m);
-        if within_quarter || (n > 1.0 && m == 0.0) {
+        if within_quarter {
             principal
         } else {
-            // The sine of the residual differs from the angle by at most pi/2 - 1.
+            // The residual sine and angle differ by at most pi/2 - 1.
             let quarters = 2.0 * (phi / PI - s / PI).round();
-            let periodic = if n > 1.0 {
-                // Include the period count before 1/n can underflow the result.
-                (quarters / n) * ellippi_pv_numerator(n, m)
-            } else {
-                quarters * ellippi(n, m)
-            };
-            periodic + principal
+            quarters * ellippi(n, m) + principal
         }
     }
 }
@@ -385,7 +344,7 @@ pub fn ellippiinc(n: f64, phi: f64, m: f64) -> f64 {
 fn ellippi_reduced(n: f64, s: f64, c: f64, m: f64) -> f64 {
     let x = c * c;
     let ss = s * s;
-    // Rewrite 1 - (a/b)*sin^2(phi) near the quarter period.
+    // Avoid cancellation near the quarter period.
     let complement = |a, b| {
         let ratio = a / b;
         if ratio >= 0.5 && ss > 0.5 {
@@ -397,35 +356,23 @@ fn ellippi_reduced(n: f64, s: f64, c: f64, m: f64) -> f64 {
     let y = complement(m, 1.0);
     let p = complement(n, 1.0);
     s * if p < 0.0 {
-        // DLMF 19.7.8, combining the two RF terms before evaluation.
-        let rs = ((m / n) * s) * s;
+        // DLMF 19.7.8.
+        let rs = (m / n * s) * s;
         let q = complement(m, n);
-        elliprc(x * (y / q), p) / q.sqrt() - weighted_rj(x, y, q, rs / 3.0)
+        elliprc(x * (y / q), p) / q.sqrt() - (rs / 3.0) * elliprj(x, y, 1.0, q)
     } else if p == 0.0 {
         f64::INFINITY
     } else if p > 2.0 {
-        // DLMF 19.7.9, with like terms combined to keep all terms positive.
+        // DLMF 19.7.9.
         let nc = 1.0 - n;
         let r = (1.0 - m) / nc;
         let rs = (r * s) * s;
         let q = x + rs;
         let rc = c * elliprc(y / q, p) / q.sqrt();
-        elliprf(x, y, 1.0) / nc + (-n / nc) * (rc + weighted_rj(x, y, q, rs / 3.0))
+        elliprf(x, y, 1.0) / nc + (-n / nc) * (rc + (rs / 3.0) * elliprj(x, y, 1.0, q))
     } else {
         // DLMF 19.25.14.
-        elliprf(x, y, 1.0) + weighted_rj(x, y, p, ((n * s) * s) / 3.0)
-    }
-}
-
-// Keep RJ from underflowing before multiplication by a large coefficient.
-fn weighted_rj(x: f64, y: f64, p: f64, a: f64) -> f64 {
-    if a == 0.0 {
-        0.0
-    } else if a.abs() > const { pow2(500) } {
-        let scale = y.max(p).sqrt().recip();
-        ((a * scale) * scale.sqrt()) * elliprj(x * scale, y * scale, scale, p * scale)
-    } else {
-        a * elliprj(x, y, 1.0, p)
+        elliprf(x, y, 1.0) + ((n * s) * s / 3.0) * elliprj(x, y, 1.0, p)
     }
 }
 
