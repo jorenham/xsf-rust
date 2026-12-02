@@ -8,6 +8,8 @@ Interpolate F_{-1/2} at first-kind Chebyshev nodes with 420-bit Arb. Integrate t
 in powers of x - anchor, fixing both integration constants by the polylogarithm at the anchor.
 """
 
+from itertools import pairwise
+
 from flint import arb, arb_poly, ctx
 
 
@@ -47,7 +49,7 @@ if __name__ == "__main__":
     breaks_literal = ", ".join(f"{x:.1f}" for x in breaks)
     print(f"const BREAKS: [f64; {len(breaks)}] = [{breaks_literal}];")
     print(f"const COEFFICIENTS: [&[f64]; {len(node_counts)}] = [")
-    for (left, right), n in zip(zip(breaks, breaks[1:]), node_counts, strict=True):
+    for (left, right), n in zip(pairwise(breaks), node_counts, strict=True):
         print("    &[")
         print_values(coefficients(left, right, n), "        ")
         print("    ],")
