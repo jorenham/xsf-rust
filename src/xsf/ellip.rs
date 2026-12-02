@@ -287,7 +287,7 @@ pub fn ellippi(n: f64, m: f64) -> f64 {
 ///
 /// The parameter is $m = k^2$.
 /// For $n > 1$, interior poles are taken as [Cauchy principal values][pv].
-/// The result is ill-conditioned near an interior pole.
+/// Near an interior pole, rounding can cause large relative errors or an infinite result.
 /// A shift of $\phi$ by $\pi$ adds $2\Pi(n \vert m)$ where both integrals are finite.
 /// $\Pi(0, \phi \vert m) = F(\phi \vert m)$, where $F$ is [`ellipkinc`].
 ///
