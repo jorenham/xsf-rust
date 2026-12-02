@@ -45,7 +45,7 @@ pub fn betaln(a: f64, b: f64) -> f64 {
 ///
 /// $$
 /// \ln \B(\alpha) = \sum_{i=1}^n \ln \Gamma(\alpha_i)
-///     - \ln \Gamma\!\left(\sum_{i=1}^n \alpha_i\right),
+///     - \ln \Gamma\left(\sum_{i=1}^n \alpha_i\right),
 /// $$
 ///
 /// where $\Gamma$ is the Gamma function. For two positive finite components this is
