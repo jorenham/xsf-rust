@@ -1392,10 +1392,23 @@ pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
             1.0_f64.copysign(rho)
         };
         let (radius, m) = (rho.abs(), f64::from(m));
-        let mut p = radius.powf(m);
-        if k == 0 {
-            sign * p
+        let seed = radius.powf(m);
+        if k == 0 || radius == 1.0 {
+            sign * seed
+        } else if radius == 0.0 {
+            sign * neg_one_pow(k) * seed
+        } else if seed.is_infinite() || radius.is_infinite() {
+            sign * f64::INFINITY
         } else {
+            // Recover the seed's significand before it rounds to a subnormal or zero.
+            let (mut p, mut exponent) = if seed < f64::MIN_POSITIVE {
+                let log_seed = m * radius.log2();
+                let exponent = log_seed.floor();
+                ((log_seed - exponent).exp2(), exponent as i64)
+            } else {
+                (seed, 0)
+            };
+
             // Choose the closer Jacobi endpoint (DLMF 18.6.1) and form x - 1 directly.
             let (a, b, delta) = if radius < FRAC_1_SQRT_2 {
                 sign *= neg_one_pow(k);
@@ -1408,6 +1421,12 @@ pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
             let mut d = (1.0 + m * 0.5) * delta * p;
             p = (a + 1.0) * p + d;
             for j in 1..k {
+                const SHIFT: i32 = 512;
+                if p.abs().max(d.abs()) > const { pow2(SHIFT) } {
+                    p *= const { pow2(-SHIFT) };
+                    d *= const { pow2(-SHIFT) };
+                    exponent += i64::from(SHIFT);
+                }
                 let j = f64::from(j);
                 let s = 2.0 * j + m;
                 let factor = (s + 2.0) / ((j + 1.0) * (j + m + 1.0));
@@ -1416,7 +1435,7 @@ pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
                 d = (a1 * delta) * p + c * d;
                 p = ((j + a + 1.0) / (j + 1.0)) * p + d;
             }
-            sign * p
+            sign * ldexp_f64(p, exponent.clamp(i32::MIN.into(), i32::MAX.into()) as i32)
         }
     }
 }

@@ -36,6 +36,14 @@ fn test_eval_zernike_radial_edge_cases() {
 }
 
 #[test]
+fn test_eval_zernike_radial_seed_underflow() {
+    let actual = eval_zernike_radial(2100, 788, 0.375);
+    // Exact binomial sum at rho = 3/8, rounded to binary64.
+    let expected = 0.050_273_166_457_898_36;
+    assert!((actual - expected).abs() < 2e-14, "got {actual:e}");
+}
+
+#[test]
 fn test_eval_legendre_fractional_real() {
     // Arb at the exact binary64 inputs.
     let actual = [eval_legendre(7.915, -0.5436), eval_legendre(8.118, -0.7768)];
