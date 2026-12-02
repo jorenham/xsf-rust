@@ -461,31 +461,32 @@ fn erfdiff_ordered(mut a: f64, mut b: f64) -> f64 {
 /// have large relative error.
 #[must_use]
 pub fn erfdiff_ln(a: f64, b: f64) -> f64 {
-    let (mut a, mut b) = match a.partial_cmp(&b) {
-        Some(Ordering::Less) => (a, b),
-        Some(Ordering::Greater) => (b, a),
-        Some(Ordering::Equal) => return f64::NEG_INFINITY,
-        None => return f64::NAN,
-    };
-    let h = b - a;
-    if h < f64::MIN_POSITIVE {
-        // A subnormal width implies a negligible Gaussian correction.
-        return h.ln() + FRAC_2_SQRT_PI.ln();
+    match a.partial_cmp(&b) {
+        Some(Ordering::Less) => erfdiff_ln_ordered(a, b),
+        Some(Ordering::Greater) => erfdiff_ln_ordered(b, a),
+        Some(Ordering::Equal) => f64::NEG_INFINITY,
+        None => f64::NAN,
     }
+}
+
+fn erfdiff_ln_ordered(mut a: f64, mut b: f64) -> f64 {
     if -a > b {
         (a, b) = (-b, -a);
     }
-    if a < 0.0 {
-        if b < 0.375 {
-            // Sum the small terms directly before taking the logarithm.
-            return (erf(-a) + erf(b)).ln();
-        }
-        return (erf(-a) - erfc(b)).ln_1p();
+    let h = b - a;
+    if h < f64::MIN_POSITIVE {
+        // A subnormal width implies a negligible Gaussian correction.
+        h.ln() + FRAC_2_SQRT_PI.ln()
+    } else if a < 0.0 && b < 0.375 {
+        // Sum the small terms directly before taking the logarithm.
+        (erf(-a) + erf(b)).ln()
+    } else if a < 0.0 {
+        (erf(-a) - erfc(b)).ln_1p()
+    } else if a <= 0.5 && h >= 0.5 {
+        (-(erf(a) + erfc(b))).ln_1p()
+    } else {
+        erfdiff_factor(a, b, h).ln() - a * a
     }
-    if a <= 0.5 && h >= 0.5 {
-        return (-(erf(a) + erfc(b))).ln_1p();
-    }
-    erfdiff_factor(a, b, h).ln() - a * a
 }
 
 // exp(a^2) * (erf(b) - erf(a)) for 0 <= a < b.
