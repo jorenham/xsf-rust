@@ -135,6 +135,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("trigamma", &[x]) => xsf::trigamma(x),
         ("beta", &[a, b]) => xsf::beta(a, b),
         ("betaln", &[a, b]) => xsf::betaln(a, b),
+        ("multibetaln", alpha) => xsf::multibetaln(alpha),
         ("binom", &[n, k]) => xsf::binom(n, k),
         ("binomln", &[n, k]) => xsf::binomln(n, k),
         ("pochln", &[x, d]) => xsf::pochln(x, d),

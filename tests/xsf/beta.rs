@@ -4,6 +4,38 @@ xsref::tests! {
 }
 
 #[test]
+fn test_multibetaln_domain() {
+    assert!(xsf::multibetaln([]).is_nan());
+    assert_eq!(xsf::multibetaln([0.5]), 0.0);
+    for a in [0.0, -0.0, -0.5, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(xsf::multibetaln([a]).is_nan());
+        assert!(xsf::multibetaln([a, 1.0]).is_nan());
+        assert!(xsf::multibetaln([1.0, 2.0, a]).is_nan());
+    }
+
+    for (a, b) in [(1.0, 1.0), (0.25, 2.5), (1e-300, 1e3), (1e16, 0.5)] {
+        assert_eq!(xsf::multibetaln([a, b]), xsf::betaln(a, b));
+        assert_eq!(xsf::multibetaln([b, a]), xsf::betaln(a, b));
+    }
+}
+
+#[test]
+fn test_multibetaln_arb() {
+    // Arb at the exact f64 inputs.
+    let cases: [(&[f64], f64); 6] = [
+        (&[0.6, 1.0, 1.0], 0.040_821_994_520_255_18),
+        (&[1.0, 0.5, 1.5], -0.241_564_475_270_490_44),
+        (&[0.001, 2.5, 6.0, 40.0, 1300.0], -230.022_239_797_655_52),
+        (&[1e16, 0.5], -17.848_315_801_027_667),
+        (&[1e16, 0.5, 0.25], -25.770_633_648_305_772),
+        (&[0.25, 0.5, 1e16], -25.770_633_648_305_772),
+    ];
+    let actual = cases.map(|(alpha, _)| xsf::multibetaln(alpha));
+    let expected = cases.map(|(_, y)| y);
+    xsref::np_assert_allclose!(&actual, &expected, rtol = 2e-15, atol = 5e-16);
+}
+
+#[test]
 fn test_beta_lgam_ratio() {
     // unlike in xsf (scipy/scipy#26423): no cancellation in lgam(a + b) - lgam(a) for |b| << a
     for (a, b, expected) in

@@ -409,6 +409,14 @@ def r_betaln(a, b):
         return mp.log(abs(mp.beta(a, b)))
 
 
+def _arb_multibetaln(*alpha: flint.arb) -> flint.arb:
+    return sum(a.lgamma() for a in alpha) - sum(alpha, flint.arb(0)).lgamma()
+
+
+def r_multibetaln(*alpha):
+    return _arb("multibetaln", *alpha), 1
+
+
 def r_binom(n, k):
     with wdps(xd(n, k)):
         return mp.binomial(n, k)
@@ -5990,6 +5998,41 @@ for f, r in [
     )
 add("trigamma#c", "re im", _c(lambda z: mp.psi(1, z)), CZ, complex=True)
 
+
+def multibetaln_huge_sample(rng: Random) -> list[float]:
+    n = rng.randint(2, 100)
+    alpha = [LU(1e-3, 1).sample(rng) for _ in range(n - 1)]
+    alpha.insert(rng.randrange(n), LU(1e16, 1e300).sample(rng))
+    return alpha
+
+
+add(
+    "multibetaln",
+    "alpha",
+    r_multibetaln,
+    D(
+        sampler=lambda r: (LU(1e-3, 1e6).sample(r) for _ in range(3)),
+        label="n = 3, alpha_i in [1e-3, 1e6] (log)",
+        pretty=f"n = 3, {nobreak('\u03b1\u1d62', IN, LU(1e-3, 1e6).pretty())} (log)",
+    ),
+    D(
+        sampler=lambda r: (LU(1e-3, 1e6).sample(r) for _ in range(r.randint(2, 100))),
+        label="n in {2, ..., 100}, alpha_i in [1e-3, 1e6] (log)",
+        pretty=f"{nobreak('n', IN, Int(2, 100).pretty())}, "
+        f"{nobreak('\u03b1\u1d62', IN, LU(1e-3, 1e6).pretty())} (log)",
+    ),
+    D(
+        sampler=multibetaln_huge_sample,
+        label="n in {2, ..., 100}, one alpha_i in [1e16, 1e300], others in [1e-3, 1] (log)",
+        pretty=f"{nobreak('n', IN, Int(2, 100).pretty())}, "
+        f"{nobreak('one \u03b1\u1d62', IN, LU(1e16, 1e300).pretty())} (log), "
+        f"{nobreak('other \u03b1\u1d62', IN, LU(1e-3, 1).pretty())} (log)",
+        n=2000,
+    ),
+    cpp=False,
+    note="multibetaln",
+)
+
 section("Error function and Fresnel integrals")
 add("erf", "x", r_erf, D(U(-6, 6)), D(LU(1e-300, 10, 0)))
 
@@ -7456,6 +7499,7 @@ for f, r in [
 
 NOTES = {
     "arb": "Arb reference.",
+    "multibetaln": "Arb reference. Uses absolute error when the reference magnitude is below 1.",
     "zeros_c": "Ill-conditioned near the zeros.",
     "zeros": "Ill-conditioned near the zeros, where the largest errors are.",
     "harmonic_large": "Arb reference. The C++ loop can take linear time in the sampled range.",
@@ -7645,6 +7689,7 @@ BY_NAME: Final = {s.name: s for s in SPECS}
 # the same functions in Arb (python-flint), on balls, to check the references (`--arb-check`)
 ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "binomln": _arb_binomln,
+    "multibetaln": _arb_multibetaln,
     "pochln": _arb_pochln,
     "eval_zernike_radial": _arb_zernike_radial,
     "gamma": lambda x: x.gamma(),

@@ -71,7 +71,7 @@ pub use bessel::{
     hankel_1e, hankel_2, hankel_2e, it1i0k0, it1j0y0, it2i0k0, it2j0y0, jahnke_emden_lambda,
     riccati_j, riccati_y,
 };
-pub use beta::{beta, betaln};
+pub use beta::{beta, betaln, multibetaln};
 pub use binom::{binom, binomln};
 pub use cdflib::{gdtria, gdtrib, gdtrix};
 // `cephes` is `pub(crate)`, so newer rustdoc versions list these as re-exports otherwise
