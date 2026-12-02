@@ -816,6 +816,8 @@ pub fn lambertw(z: Complex<f64>, k: isize, tol: f64) -> Complex<f64> {
 ///
 /// Returns $1 + W_k(-1/e + \delta)$, where $\delta$ is the distance from the branch point at
 /// $-1/e$. See [DLMF 4.13](https://dlmf.nist.gov/4.13) for the real branches of $W_k$.
+/// Taking $\delta$ directly keeps offsets such as $\delta = 10^{-20}$, which rounding
+/// $-1/e + \delta$ to `f64` would lose in [`lambertw`].
 ///
 /// The principal branch ($k = 0$) accepts $\delta \ge 0$, including positive infinity.
 /// The lower branch ($k = -1$) accepts $0 \le \delta < 1/e$.
