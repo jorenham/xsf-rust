@@ -23,15 +23,17 @@ fn test_beta_lgam_ratio() {
 #[test]
 fn test_beta_stirling_ratio() {
     // Arb at the exact f64 inputs.
-    let ab = [(-6.758, 5_340.0), (-668.6, 8.254)];
+    let ab = [(-7.594, 217_500.0), (-975.2, 14.34)];
     let actual = ab.map(|(a, b)| xsf::beta(a, b));
-    let expected = [-2.265_427_356_373_467_6e22, 3.945_216_953_648_183_6e-20];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 4e-15);
+    let expected = [6.555_705_890_064_921e36, -1.658_179_843_960_668e-33];
+    // One ulp in the input to exp (about 85 and -75 here) gives ~1.4e-14 relative error.
+    xsref::np_assert_allclose!(&actual, &expected, rtol = 2e-14);
 
-    let ab = [(43_260.0, 0.1646), (0.1389, 728_900.0)];
+    let ab = [(49_610.0, 0.1656), (0.1882, 3_534.0)];
     let actual = ab.map(|(a, b)| xsf::betaln(a, b));
-    let expected = [-0.027_200_556_090_973_157, 0.033_659_566_517_002_94];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 4e-15);
+    let expected = [-0.066_948_124_734_915_18, 0.050_767_951_396_948_21];
+    // Subtracting two terms near 1.5 amplifies one ulp to ~4.4e-15 relative error.
+    xsref::np_assert_allclose!(&actual, &expected, rtol = 8e-15);
 }
 
 #[test]

@@ -11,10 +11,10 @@
 use crate::utils::{LN_SQRT_TAU, is_nonpos_int, neg_one_pow};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{LOG2, frexp_f64, two_sum};
-use crate::xsf::cephes::gamma::LGAM_STIRLING_MIN;
 use crate::xsf::cephes::incbet::incbet_corr;
 use crate::xsf::cephes::{
-    gamma, gammasgn, lgam, lgam_ratio, lgam_sgn, lgam_stirling_corr, lgam1p, psi, rgamma,
+    LGAM_STIRLING_MIN, gamma, gammasgn, lgam, lgam_ratio, lgam_sgn, lgam_stirling_corr, lgam1p,
+    psi, rgamma,
 };
 use crate::xsf::trig::{cephes_sinpi, sinpi_sub};
 
