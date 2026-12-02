@@ -2,13 +2,13 @@
 //! other functions use `xsf/faddeeva.rs`.
 
 use core::cmp::Ordering;
-use core::f64::consts::{FRAC_1_SQRT_2, FRAC_2_PI, FRAC_2_SQRT_PI, LOG2_E, PI};
+use core::f64::consts::{FRAC_1_SQRT_2, FRAC_2_PI, FRAC_2_SQRT_PI, PI};
 
 use num_complex::Complex64;
 
-use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_FRAC_2_PI, SQRT_TAU_DOWN, mul_exp, pow2};
+use crate::utils::{SQRT_FRAC_2_PI, SQRT_TAU_DOWN, mul_exp, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, two_prod, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, two_prod};
 use crate::xsf::cephes::mul_exp_sq;
 use crate::xsf::phase::{self, Quadrant, ReducedPhase};
 
@@ -456,6 +456,9 @@ fn erfdiff_ordered(mut a: f64, mut b: f64) -> f64 {
 /// Equal endpoints return negative infinity. Infinite endpoints use $\erf(\pm\infty)=\pm1$.
 /// A NaN endpoint returns NaN. The logarithm can remain finite even when [`erfdiff`]
 /// underflows to zero.
+///
+/// When $|\erf(b) - \erf(a)|$ is close to one, the result has small absolute error and may
+/// have large relative error.
 #[must_use]
 pub fn erfdiff_ln(a: f64, b: f64) -> f64 {
     let (mut a, mut b) = match a.partial_cmp(&b) {
@@ -472,175 +475,17 @@ pub fn erfdiff_ln(a: f64, b: f64) -> f64 {
     if -a > b {
         (a, b) = (-b, -a);
     }
-    // Scale before cancellation or underflow can lose significant bits.
-    if b >= 25.0 && (a < 0.0 || b >= 26.5) && a.abs() <= const { pow2(-900) } {
-        return erfdiff_ln_tiny_residual(a, b);
-    }
     if a < 0.0 {
         if b < 0.375 {
+            // Sum the small terms directly before taking the logarithm.
             return (erf(-a) + erf(b)).ln();
         }
-        let left = erf(-a);
-        let right = erfc(b);
-        let offset = left - right;
-        // Limit endpoint-error amplification to about 4. Below 1, the absolute
-        // error in erfc(b) comes from evaluating and subtracting erf(b).
-        let cutoff = if b < 1.0 {
-            0.375 * (1.0 - right)
-        } else {
-            0.25 * (left + right)
-        };
-        if offset.abs() < cutoff {
-            let tail = if b < 1.0 {
-                1.0 - erf_dd(b)
-            } else {
-                erfc_dd(b, 0)
-            };
-            return (erf_dd(-a) - tail).hi.ln_1p();
-        }
-        return offset.ln_1p();
+        return (erf(-a) - erfc(b)).ln_1p();
     }
     if a <= 0.5 && h >= 0.5 {
         return (-(erf(a) + erfc(b))).ln_1p();
     }
     erfdiff_factor(a, b, h).ln() - a * a
-}
-
-const FRAC_2_SQRT_PI_DD: Dd = Dd {
-    hi: FRAC_2_SQRT_PI,
-    lo: 1.533_545_961_316_588e-17,
-};
-
-// Interpolate erf(sqrt(z))/sqrt(z) at 21 Chebyshev roots on [0, 1] with 120 decimal digits.
-// Convert to powers of z and split coefficients into two f64 words (lo = 0 for |c| <= 1e-17).
-// The stored polynomial has absolute error < 1.4e-33 on [0, 1].
-const ERF_POLY: [(f64, f64); 21] = [
-    (FRAC_2_SQRT_PI_DD.hi, FRAC_2_SQRT_PI_DD.lo),
-    (-0.37612638903183754, 1.339189720603078e-17),
-    (0.11283791670955126, -4.017569161828403e-18),
-    (-0.026866170645131252, 4.609288084142524e-19),
-    (0.005223977625442188, -8.962508043758417e-20),
-    (-0.0008548327023450853, 5.014955045909527e-20),
-    (0.00012055332981789664, 6.471996959784864e-21),
-    (-1.492565035840625e-05, -5.513021093901805e-22),
-    (1.6462114365889242e-06, 4.846776537610472e-23),
-    (-1.6365844691234686e-07, -3.446006411623245e-24),
-    (1.4807192815870185e-08, -8.045503993588663e-25),
-    (-1.229055530145034e-09, 2.5675087807124226e-26),
-    (9.422759058419774e-11, 6.074743510551858e-27),
-    (-6.7113667406950235e-12, 4.089190453041908e-29),
-    (4.4632226049435803e-13, 2.3959982254938873e-29),
-    (-2.7834973641135708e-14, -1.194234654664411e-30),
-    (1.6340953506569751e-15, -2.24575165829093e-32),
-    (-9.052834408563129e-17, 1.5388834200936239e-33),
-    (4.7082344761930055e-18, 0.0),
-    (-2.1870727134115755e-19, 0.0),
-    (7.042541504460301e-21, 0.0),
-];
-
-fn erf_dd(x: f64) -> Dd {
-    if x <= 0.5 * f64::EPSILON {
-        return FRAC_2_SQRT_PI_DD * Dd::new(x);
-    }
-    let z = Dd::new(x) * Dd::new(x);
-    horner_dd(z, &ERF_POLY) * Dd::new(x)
-}
-
-fn horner_dd(z: Dd, coefficients: &[(f64, f64)]) -> Dd {
-    // Accumulate the Horner rounding errors in a separate word.
-    let (value, error) = coefficients
-        .iter()
-        .rev()
-        .fold((0.0, 0.0), |(value, error), &(hi, lo)| {
-            let (product, product_error) = two_prod(value, z.hi);
-            let (sum, sum_error) = two_sum(product, hi);
-            (sum, error * z.hi + (product_error + sum_error + value * z.lo + lo))
-        });
-    Dd::new(value) + error
-}
-
-// Interpolate erfcx(b)/z at 40 Chebyshev roots on [-1, 1] with 120 decimal digits.
-// z = (37 + 27*t)/320, b = 1/z - 4, so 1 <= b <= 28.
-// Convert to powers of t and split coefficients as above. The stored polynomial has
-// absolute error < 4e-33 on [-1, 1].
-const ERFCX_POLY: [(f64, f64); 40] = [
-    (1.0268857012228598, -1.9221493604032336e-18),
-    (0.5866846833324293, 3.3556883400389564e-17),
-    (0.30161631886168677, 1.289546179913541e-20),
-    (0.138633026809683, -8.777538125458723e-18),
-    (0.05639632034030137, 2.504521278766596e-19),
-    (0.019983543210053845, 8.198343667569427e-19),
-    (0.006004932302771206, 1.2736671231276678e-20),
-    (0.0014544460559804751, 7.727132560094206e-21),
-    (0.00025078977165314445, -1.1954688013169158e-20),
-    (1.6531112964203057e-05, 1.1015582180187523e-21),
-    (-6.138975174859071e-06, 3.11616043978979e-22),
-    (-2.2006583716630974e-06, -1.3222787475538604e-22),
-    (-1.7353517939560072e-07, 6.352628848083214e-24),
-    (8.027499515791719e-08, -3.0219990279546185e-24),
-    (2.3294549010605322e-08, -3.137367440430948e-25),
-    (-1.0777021747369677e-09, 2.0173834429333208e-26),
-    (-1.552537883443499e-09, 7.453334542891495e-26),
-    (-1.1181748294237522e-10, -1.0906724334611354e-28),
-    (9.112288823368606e-11, 5.619528909764222e-27),
-    (1.51571587161357e-11, 1.1632809429347677e-27),
-    (-5.4397796280077635e-12, -1.4849188829562595e-28),
-    (-1.390390548248802e-12, 1.0457883084078555e-29),
-    (3.589476001420701e-13, 1.8581138713822414e-29),
-    (1.1639007275714994e-13, 2.0270679493675505e-30),
-    (-2.7548430496027383e-14, 1.5027991866727116e-30),
-    (-9.453599440347656e-15, -5.406720220592127e-31),
-    (2.4658522366425796e-15, 2.596363988689971e-32),
-    (7.444120797393628e-16, -8.214346761280689e-33),
-    (-2.4662022792974905e-16, -1.3714732086889788e-32),
-    (-5.430509280746254e-17, -9.73947531096991e-34),
-    (2.5983467479074007e-17, 6.476703017066276e-34),
-    (3.1958761446165852e-18, 0.0),
-    (-2.7246283057538617e-18, 0.0),
-    (-6.346012528796204e-20, 0.0),
-    (2.65955813211804e-19, 0.0),
-    (-1.9655652290172488e-20, 0.0),
-    (-2.1346422838756517e-20, 0.0),
-    (3.486382834658267e-21, 0.0),
-    (1.0272684070112686e-21, 0.0),
-    (-2.446455670199679e-22, 0.0),
-];
-
-fn erfc_dd(b: f64, scale_exp: i32) -> Dd {
-    // Split ln(2) so k * LN_2_HI is exact throughout the range.
-    const LN_2_HI: f64 = 0.6931471803691238;
-    const LN_2_LO: Dd = Dd {
-        hi: 1.9082149292705877e-10,
-        lo: 1.1612227229362532e-26,
-    };
-    let square = Dd::new(b) * Dd::new(b);
-    let k = (square.hi * LOG2_E).round();
-    let reduced = (Dd::new(k * LN_2_HI - square.hi) - square.lo) + LN_2_LO * Dd::new(k);
-    let z = 1.0 / (Dd::new(b) + 4.0);
-    let t = (z * 320.0 - 37.0) / 27.0;
-    (reduced.exp() * horner_dd(t, &ERFCX_POLY) * z).ldexp(scale_exp - k as i32)
-}
-
-fn erfdiff_ln_tiny_residual(a: f64, b: f64) -> f64 {
-    // Scale before evaluating the tails and subtracting so subnormals round only once.
-    const SCALE_EXP: i32 = 128;
-    const SCALE: f64 = pow2(SCALE_EXP);
-    let left = FRAC_2_SQRT_PI_DD * Dd::new(-a * SCALE);
-    let offset = if b < 28.0 {
-        left - erfc_dd(b, SCALE_EXP)
-    } else if a == 0.0 {
-        return -0.0;
-    } else {
-        left
-    };
-    // log1p(offset) rounds to offset at these magnitudes.
-    if offset.hi.abs() < f64::MIN_POSITIVE * SCALE {
-        offset
-            .mul_pwr2(const { pow2(-MIN_SUBNORMAL_EXP - SCALE_EXP) })
-            .round_subnormal_units()
-    } else {
-        offset.hi / SCALE
-    }
 }
 
 // exp(a^2) * (erf(b) - erf(a)) for 0 <= a < b.
