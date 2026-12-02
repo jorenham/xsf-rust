@@ -176,6 +176,13 @@ pub(crate) struct Scaled {
 }
 
 impl Scaled {
+    pub(crate) const ZERO: Self = Self {
+        m: 0.0,
+        e: 0,
+        l: Dd::ZERO,
+        err: 0.0,
+    };
+
     /// `Some(m 2^e)` if `m` is nonzero and `err` is finite
     pub(crate) fn new(m: f64, e: i32, err: f64) -> Option<Self> {
         let l = Dd::ZERO;
@@ -271,6 +278,15 @@ fn mul_scaled((t, e): (f64, i32), f: f64, num: f64) -> Option<(f64, i32)> {
     t.is_finite().then(|| rescaled(t, e))
 }
 
+// Keep the scale of (r / c) w when the ordinary product is subnormal.
+#[cold]
+fn mul_scaled_ratio((t, e): (f64, i32), r: f64, c: f64, w: f64) -> Option<(f64, i32)> {
+    let (r, re) = frexp_f64(r);
+    let (c, ce) = frexp_f64(c);
+    let (w, we) = frexp_f64(w);
+    mul_scaled((t, e + re - ce + we), (r / c) * w, r)
+}
+
 /// `v + k`, rounded to `f64` (if `v` is a double, `v.hi + k` is the same, and faster)
 fn add_hi(v: Dd, k: f64) -> f64 {
     if v.lo == 0.0 { v.hi + k } else { (v + k).hi }
@@ -333,7 +349,13 @@ fn series_weighted(
             (t, te) = rescaled(t * f0 * fw, te);
         } else {
             (t, te) = mul_scaled((t, te), f0, pk)?;
-            (t, te) = mul_scaled((t, te), fw, rk)?;
+            (t, te) = match mul_scaled((t, te), fw, rk) {
+                Some(term) => term,
+                None if fw.abs() < f64::MIN_POSITIVE && w != 0.0 => {
+                    mul_scaled_ratio((t, te), rk, ck, w)?
+                },
+                None => return None,
+            };
         }
         let term = if te == 0 {
             t
@@ -993,6 +1015,28 @@ pub(crate) fn mul_gamma_ratio(
     Some(y)
 }
 
+// Use 1/Gamma(g) = g/Gamma(1 + g) before psi(g) can overflow.
+pub(crate) fn mul_gamma_ratio_subnormal_den(
+    num: impl IntoIterator<Item = Dd>,
+    den: [Dd; 2],
+    y: impl FnOnce() -> Option<Scaled>,
+) -> Option<Scaled> {
+    let [(a, ma, ea), (b, mb, eb)] = den.map(|g| {
+        if g.hi.is_subnormal() && g.lo == 0.0 {
+            let (m, e) = frexp_f64(g.hi);
+            (g + 1.0, m, e)
+        } else {
+            (g, 1.0, 0)
+        }
+    });
+    mul_gamma_ratio(num, [a, b], || {
+        let mut y = y()?;
+        y.m *= ma * mb;
+        y.e += ea + eb;
+        Some(y)
+    })
+}
+
 /// The sum of the `terms`, with an error bound that includes their cancellation
 pub(crate) fn add_exp(terms: impl IntoIterator<Item = Scaled, IntoIter: Clone>) -> Option<Scaled> {
     add_exp_in(terms, |r| r.hi.exp() * (1.0 + r.lo), MACHEP)
@@ -1199,7 +1243,14 @@ fn hyp2f1_recip(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd, connect: bool) -> Optio
         Some(y.with_l(y.l - a * ln_mt))
     };
     // the term `G(a, b) (-t)^-a F(a, a - c + 1; a - b + 1; 1/t)`
-    let term = |a: Dd, b: Dd| mul_gamma_ratio([c, b - a], [b, c - a], || series(a, b));
+    let term = |a: Dd, b: Dd| {
+        let (num, den) = ([c, b - a], [b, c - a]);
+        if w.hi.is_subnormal() {
+            mul_gamma_ratio_subnormal_den(num, den, || series(a, b))
+        } else {
+            mul_gamma_ratio(num, den, || series(a, b))
+        }
+    };
     let m = b - a;
     let (p, q) = if m.hi < 0.0 { (b, a) } else { (a, b) };
     // ln(-t) + ln(1 - 1/t) = ln(1 - t)
@@ -1408,12 +1459,7 @@ fn chu_vandermonde(n: f64, b: Dd, c: Dd, round_subnormal: bool) -> Option<Scaled
             // (an addition, a product, and a division per factor)
             Scaled::new(m, e, MACHEP + 3.0 * n * DD_ROUNDING)
         },
-        None => Some(Scaled {
-            m: 0.0,
-            e: 0,
-            l: Dd::ZERO,
-            err: 0.0,
-        }),
+        None => Some(Scaled::ZERO),
     }
 }
 
