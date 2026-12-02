@@ -211,7 +211,7 @@ fn hyp2f1_continued(
     // steps, whose columns start from F = 1, F' = 0 and F = 0, F' = 1. The estimate does not count
     // the roundings of the partial sums, so it may fall short by about 10%, which
     // the factor 2 in the comparison below absorbs.
-    let mut steps = Vec::<TaylorStep>::new();
+    let mut steps = Vec::new();
     // (with x = [F, F'] 2^-scale, as they can overflow on the way to a result in range)
     let (mut x, mut p, mut turned, mut terms, mut scale) = (x, start, 0.0, TAYLOR_MAX_TERMS, 0);
     // Advancing the two unit perturbations in [F, F'] gives the transfer columns.
@@ -264,7 +264,8 @@ fn hyp2f1_continued(
         let (next, abs_sums, remaining, columns) = if let Some(([next], abs, left)) = deferred {
             (next, abs, left, None)
         } else {
-            // Keep the primary result if an eager step needs the original term budget.
+            // Only the last steps can have pending radial columns, as arc overshoots resolve
+            // them. Keep the primary result rather than spend the term budget here first.
             if radial && steps.last().is_some_and(radial_columns_pending) {
                 return None;
             }
