@@ -155,8 +155,13 @@ fn small_b(a: f64, b: f64) -> bool {
 fn rgamma_sum(a: f64, b: f64) -> f64 {
     let (y, e) = two_sum(a, b);
     if y < -0.5 && y > -MAXGAM {
-        sinpi_sub(a, -b) * (-y / PI) * gamma(-y) * (1.0 - e * (0.5 - y).ln())
-    } else if y > 1.0 {
+        let r = sinpi_sub(a, -b) * (-y / PI) * gamma(-y);
+        if e == 0.0 {
+            r
+        } else {
+            r * (1.0 - e * (0.5 - y).ln())
+        }
+    } else if y > 1.0 && e != 0.0 {
         rgamma(y) * (1.0 - e * (y - 0.5).ln())
     } else {
         rgamma(y)
