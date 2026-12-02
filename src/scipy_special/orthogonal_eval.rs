@@ -1377,6 +1377,10 @@ pub fn eval_sh_legendre<N, Z: JacobiArg<N>>(n: N, z: Z) -> Z {
 /// assert_eq!(eval_zernike_radial(2, 0, 0.5), -0.5);
 /// assert_eq!(eval_zernike_radial(3, -1, 0.5), -0.625);
 /// ```
+///
+/// # See also
+/// - [`eval_sh_jacobi`]: Evaluate shifted Jacobi polynomials, $P_n^{*(\alpha,\beta)}$
+/// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha, \beta)}$
 #[must_use]
 pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
     let m = m.unsigned_abs();
