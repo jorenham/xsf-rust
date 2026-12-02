@@ -7162,6 +7162,7 @@ add(
         f"x {IN} [a, a + {SQRT}a], a = 1 {MINUS} {GREEK['nu']}",
     ),
     cpp=False,
+    note="arb",
 )
 for f, r in [("exp1", mp.e1), ("expi", mp.ei)]:
     add(f"{f}#c", "re im", _c(r), CZ, complex=True)

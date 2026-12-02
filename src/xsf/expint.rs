@@ -410,37 +410,22 @@ pub fn scaled_exp1(x: f64) -> f64 {
     1.0 + (-1.0 + (2.0 + (-6.0 + (24.0 - 120.0 / x) / x) / x) / x) / x
 }
 
-/// Exponentially scaled generalized exponential integral $e^x E_\nu(x)$ for real order
+/// Exponentially scaled generalized exponential integral, $e^x E_\nu(x)$
 ///
-/// # Definition
+/// This function is defined as [^DLMF]:
 ///
-/// For real $\nu$ and $x > 0$,
-/// $$ e^x E_\nu(x) = e^x x^{\nu-1} \Gamma(1-\nu,x), $$
-/// where $\Gamma(a,x)$ is the upper incomplete gamma function. See
-/// [DLMF 8.19.1](https://dlmf.nist.gov/8.19.E1).
+/// $$
+/// e^x E_\nu(x) = e^x x^{\nu-1} \Gamma(1-\nu, x) ,
+/// $$
 ///
-/// For integer $n \geq 0$, this is $e^x$ times [`expn(n, x)`](crate::expn).
-/// At order $\nu=1$ and $x>0$, it is [`scaled_exp1`] divided by $x$.
+/// where $\Gamma(a, x)$ is the upper incomplete gamma function. Returns NaN for $x < 0$.
 ///
-/// At $x=0$, the result is $1/(\nu-1)$ for $\nu>1$ and $+\infty$ for $\nu\leq 1$.
-/// At $x=+\infty$, the result is $0$. For finite positive $x$, the limits as
-/// $\nu\to+\infty$ and $\nu\to-\infty$ are $0$ and $+\infty$, respectively.
-/// Negative $x$ or a NaN input returns NaN.
+/// For orders far below $-1000$, results just above $x = 1 - \nu$ can be inaccurate.
 ///
-/// For orders far below $-1000$, results just above $x=1-\nu$ can have large relative errors.
-///
-/// # Examples
-///
-/// ```
-/// use xsf::expintx;
-///
-/// assert!((expintx(1.0, 1000.0) - 0.000_999_001_994_023_880_8).abs() < 1e-18);
-/// assert_eq!(expintx(1.5, 0.0), 2.0);
-/// ```
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.19.E1>.
 ///
 /// # See also
-///
-/// - [`expn`](crate::expn): unscaled generalized exponential integral for integer order
+/// - [`expn`](crate::expn): Generalized exponential integral for integer order, $E_n(x)$
 /// - [`scaled_exp1`]: $x e^x E_1(x)$
 #[must_use]
 pub fn expintx(nu: f64, x: f64) -> f64 {
