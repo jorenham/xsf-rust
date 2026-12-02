@@ -1,8 +1,8 @@
-use core::f64::consts::FRAC_PI_2;
+use core::f64::consts::{FRAC_PI_2, PI};
 
-use super::elliprc;
+use super::{elliprc, elliprf, elliprj};
 
-/// Bulirsch's general complete elliptic integral
+/// Bulirsch's general complete elliptic integral $\mathrm{cel}(k_c, p, a, b)$
 ///
 /// This function is defined as [^DLMF]:
 ///
@@ -11,37 +11,19 @@ use super::elliprc;
 /// \int_0^{\pi/2}
 /// \frac{a\cos^2\theta + b\sin^2\theta}
 /// {(\cos^2\theta + p\sin^2\theta)\sqrt{\cos^2\theta + k_c^2\sin^2\theta}}
-/// \,\dd\theta .
+/// \,\dd\theta ,
 /// $$
 ///
-/// The function is even in $k_c$. For $p < 0$, an interior pole is taken as a Cauchy principal value.
-/// With $m = 1 - k_c^2$, $\mathrm{cel}(k_c,1,1,1) = K(m)$ and
-/// $\mathrm{cel}(k_c,1,1,k_c^2) = E(m)$, where $K$ is [`ellipk`] and $E$ is [`ellipe`].
-///
-/// At $p = 0$, the integral is infinite with the sign of $b$ if $b \ne 0$.
-/// For $p = b = 0$, it reduces to $a K(m)$, with zero returned when $a = 0$.
-/// At $k_c = 0$ and $p \ne 0$, the integral is infinite with the sign of $b/p$ if $b \ne 0$,
-/// and equals $a R_C(1,p)$ otherwise.
-/// Infinite coefficients give signed infinity when the sign is determined, and NaN otherwise.
-/// Nonfinite $k_c$ or $p$, or any NaN input, returns NaN.
-///
-/// Extreme finite inputs can overflow or underflow, and very large $|k_c|$ can return NaN.
+/// taken as a Cauchy principal value for $p < 0$. With $m = 1 - k_c^2$,
+/// $\mathrm{cel}(k_c,1,1,1) = K(m)$ and $\mathrm{cel}(k_c,1,1,k_c^2) = E(m)$.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E11>.
-///
-/// # Examples
-///
-/// ```
-/// use xsf::{ellipcel, ellipe};
-///
-/// let kc = 0.5;
-/// assert!((ellipcel(kc, 1.0, 1.0, kc * kc) - ellipe(1.0 - kc * kc)).abs() < 1e-14);
-/// ```
 ///
 /// # See also
 /// - [`ellipk`]: Complete elliptic integral of the first kind
 /// - [`ellipe`]: Complete elliptic integral of the second kind
-/// - [`elliprj`](super::elliprj): Symmetric elliptic integral of the third kind
+/// - [`ellippi`]: Complete elliptic integral of the third kind
+/// - [`elliprj`]: Symmetric elliptic integral of the third kind
 #[must_use]
 pub fn ellipcel(kc: f64, p: f64, a: f64, b: f64) -> f64 {
     let kc = kc.abs();
@@ -214,6 +196,135 @@ pub fn ellipe(m: f64) -> f64 {
 #[inline]
 pub fn ellipeinc(phi: f64, m: f64) -> f64 {
     crate::xsf::cephes::ellie(phi, m)
+}
+
+/// Complete elliptic integral of the third kind $\Pi(n \vert m)$
+///
+/// This function is defined as [^DLMF]:
+///
+/// $$
+/// \Pi(n \vert m) = \int_0^{\pi/2}
+/// \frac{\dd\theta}{(1 - n\sin^2\theta)\sqrt{1 - m\sin^2\theta}} ,
+/// $$
+///
+/// with $m = k^2$, taken as a Cauchy [principal value][pv] for $n > 1$.
+///
+/// Returns NaN if $m > 1$ or $n$ is infinite. For $n = 1$ or $m = 1$, the integral diverges,
+/// to $-\infty$ if $n > 1$. Extreme inputs can give inaccurate or nonfinite results.
+///
+/// [pv]: https://dlmf.nist.gov/19.6.E5
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E7>.
+///
+/// # See also
+/// - [`ellippiinc`]: Incomplete elliptic integral of the third kind
+/// - [`ellipk`]: Complete elliptic integral of the first kind
+/// - [`ellipe`]: Complete elliptic integral of the second kind
+#[doc(alias = "ellip_pi")]
+#[must_use]
+pub fn ellippi(n: f64, m: f64) -> f64 {
+    if !n.is_finite() || m.is_nan() || m > 1.0 {
+        f64::NAN
+    } else if n == 0.0 {
+        ellipk(m)
+    } else if m == f64::NEG_INFINITY || (m == 0.0 && n > 1.0) {
+        0.0
+    } else if m == 1.0 || n == 1.0 {
+        if n > 1.0 {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        }
+    } else if n > 1.0 {
+        let q = if m > 0.5 { (n - m) / n } else { 1.0 - m / n };
+        let root = q.sqrt();
+        -m * cel_agm((1.0 - m).sqrt(), root, 0.0, root.recip()) / n
+    } else {
+        ellipcel((1.0 - m).sqrt(), 1.0 - n, 1.0, 1.0)
+    }
+}
+
+/// Incomplete elliptic integral of the third kind $\Pi(n, \phi \vert m)$
+///
+/// This function is defined as [^DLMF]:
+///
+/// $$
+/// \Pi(n, \phi \vert m) = \int_0^\phi
+/// \frac{\dd\theta}{(1 - n\sin^2\theta)\sqrt{1 - m\sin^2\theta}} ,
+/// $$
+///
+/// with $m = k^2$, taken as a Cauchy [principal value][pv] across poles for $n > 1$.
+///
+/// Returns NaN if $m > 1$ or $n$ is infinite. For $n = 1$ or $m = 1$, the integral diverges
+/// once $\lvert\phi\rvert > \pi/2$, with the sign of $\phi$, or the opposite sign if $m = 1 < n$.
+/// Near a pole or for extreme inputs, results can be inaccurate or nonfinite.
+///
+/// [pv]: https://dlmf.nist.gov/19.7.E8
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E7>.
+///
+/// # See also
+/// - [`ellippi`]: Complete elliptic integral of the third kind
+/// - [`ellipkinc`]: Incomplete elliptic integral of the first kind
+/// - [`ellipeinc`]: Incomplete elliptic integral of the second kind
+/// - [`elliprj`]: Symmetric elliptic integral of the third kind
+#[doc(alias = "ellip_pi_inc")]
+#[must_use]
+pub fn ellippiinc(n: f64, phi: f64, m: f64) -> f64 {
+    let within_quarter = phi.abs() <= FRAC_PI_2;
+    if !n.is_finite() || phi.is_nan() || m.is_nan() || m > 1.0 {
+        f64::NAN
+    } else if phi.is_infinite() || (!within_quarter && (n == 1.0 || m == 1.0)) {
+        phi * ellippi(n, m)
+    } else if phi == 0.0 || m == f64::NEG_INFINITY {
+        phi * 0.0
+    } else {
+        let (s, c) = phi.sin_cos();
+        let s = s * c.signum();
+        let principal = ellippi_reduced(n, s, c.abs(), m);
+        if within_quarter {
+            principal
+        } else {
+            // The residual sine and angle differ by at most pi/2 - 1.
+            let quarters = 2.0 * (phi / PI - s / PI).round();
+            quarters * ellippi(n, m) + principal
+        }
+    }
+}
+
+fn ellippi_reduced(n: f64, s: f64, c: f64, m: f64) -> f64 {
+    let x = c * c;
+    let ss = s * s;
+    // Avoid cancellation near the quarter period.
+    let complement = |a, b| {
+        let ratio = a / b;
+        if ratio >= 0.5 && ss > 0.5 {
+            x + ((b - a) / b) * ss
+        } else {
+            1.0 - (ratio * s) * s
+        }
+    };
+    let y = complement(m, 1.0);
+    let p = complement(n, 1.0);
+    s * if p < 0.0 {
+        // DLMF 19.7.8.
+        let rs = (m / n * s) * s;
+        let q = complement(m, n);
+        elliprc(x * (y / q), p) / q.sqrt() - (rs / 3.0) * elliprj(x, y, 1.0, q)
+    } else if p == 0.0 {
+        f64::INFINITY
+    } else if p > 2.0 {
+        // DLMF 19.7.9.
+        let nc = 1.0 - n;
+        let r = (1.0 - m) / nc;
+        let rs = (r * s) * s;
+        let q = x + rs;
+        let rc = c * elliprc(y / q, p) / q.sqrt();
+        elliprf(x, y, 1.0) / nc + (-n / nc) * (rc + (rs / 3.0) * elliprj(x, y, 1.0, q))
+    } else {
+        // DLMF 19.25.14.
+        elliprf(x, y, 1.0) + ((n * s) * s / 3.0) * elliprj(x, y, 1.0, p)
+    }
 }
 
 /// Jacobi elliptic functions

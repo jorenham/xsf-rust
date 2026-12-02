@@ -1,4 +1,4 @@
-use core::f64::consts::FRAC_PI_2;
+use core::f64::consts::{FRAC_PI_2, PI};
 
 use crate::DENORM_MIN;
 
@@ -141,6 +141,87 @@ xsref::tests! {
     test_ellipe: "ellipe", "d-d", |x| xsf::ellipe(x[0]);
     test_ellipeinc: "ellipeinc", "d_d-d", |x| xsf::ellipeinc(x[0], x[1]);
     test_ellipj: "ellipj", "d_d-d_d_d_d", |x| xsf::ellipj(x[0], x[1]);
+}
+
+#[test]
+fn test_ellippi_arb() {
+    let below = 1.0 - f64::EPSILON / 2.0;
+    let above = 1.0 + f64::EPSILON;
+    for (n, m, expected) in [
+        (0.5, 0.2, 2.369_674_499_839_966_6),
+        (2.0, 0.5, -0.313_544_683_465_184_05),
+        (1e20, 0.5, -5.034_307_962_536_964e-21),
+        (2.0, -2.0, 0.303_283_723_335_666_06),
+        (-1e-10, 0.875, 2.473_596_173_597_175),
+        (0.7501, 0.75, 4.845_348_173_107_209),
+        (below, below, 9.007_199_254_741_002e15),
+        (above, below, -4.214_834_719_445_440_5e15),
+    ] {
+        let got = xsf::ellippi(n, m);
+        let rel = ((got - expected) / expected).abs();
+        assert!(rel < 3e-15, "ellippi({n}, {m}): {got} != {expected} (rel = {rel:e})");
+    }
+}
+
+#[test]
+fn test_ellippiinc_arb() {
+    let below = 1.0 - f64::EPSILON / 2.0;
+    let above = 1.0 + f64::EPSILON;
+    for (n, phi, m, expected) in [
+        (0.0, -2.0, -2.0, -1.424_385_437_641_423_6),
+        (0.0, 1.25, 0.75, 1.543_544_340_727_297_3),
+        (0.0, 1.25, 1.0, 1.821_468_319_699_330_7),
+        (0.0, PI, -9e29, 7.550_344_855_427_378e-14),
+        (0.5, 1.2, 0.2, 1.579_054_926_250_550_9),
+        (5.0, 0.3, 0.2, 0.362_664_730_610_888_6),
+        (5.0, 1.2, 0.2, 0.074_247_959_689_255_5),
+        (5.0, 1.2, -1.0, 0.175_237_118_953_504_27),
+        (-3.0, 1.25, -3.0, 0.563_821_532_580_997_7),
+        (5.0, 2.5, 0.2, -0.469_987_306_138_522_8),
+        (5.0, -4.5, -2.0, -0.507_003_876_503_481_9),
+        (0.3, 1e5, -0.8, 101_312.147_101_792_7),
+        (2.0, 1e5, 0.0, -0.035_786_932_626_347_29),
+        (3.0, 1.3, 1.0, -0.397_517_158_326_907_9),
+        (1.0, 1.4, 1.0, 18.284_893_471_699_224),
+        (0.5, FRAC_PI_2, 1.0, 74.803_556_267_377_27),
+        (below, FRAC_PI_2, below, 9.007_199_202_397_17e15),
+        (above, FRAC_PI_2, below, -4.214_834_693_273_524_5e15),
+        (1e20, 2e-10, 0.5, 5.493_061_443_340_548e-11),
+        (-1e20, 1e-10, 0.5, 7.853_981_633_974_483e-11),
+        (0.1, 1e-310, 0.5, 1e-310),
+    ] {
+        let got = xsf::ellippiinc(n, phi, m);
+        let rel = ((got - expected) / expected).abs();
+        assert!(rel < 3e-15, "ellippiinc({n}, {phi}, {m}): {got} != {expected} (rel = {rel:e})");
+    }
+}
+
+#[test]
+fn test_ellippi_special_values() {
+    use xsf::{ellipk, ellippi, ellippiinc};
+
+    for m in [-2.0, 0.0, 0.75, 1.0] {
+        assert_eq!(ellippi(0.0, m), ellipk(m));
+    }
+    assert_eq!(ellippi(2.0, 0.0), 0.0);
+    assert_eq!(ellippi(1.0, 0.5), f64::INFINITY);
+    assert_eq!(ellippi(0.5, 1.0), f64::INFINITY);
+    assert_eq!(ellippi(2.0, 1.0), f64::NEG_INFINITY);
+    assert_eq!(ellippiinc(0.0, -2.0, 1.0), f64::NEG_INFINITY);
+    assert_eq!(ellippiinc(2.0, f64::INFINITY, 0.5), f64::NEG_INFINITY);
+    assert!(ellippiinc(2.0, f64::INFINITY, 0.0).is_nan());
+    assert_eq!(ellippiinc(1.0, 2.0, 0.5), f64::INFINITY);
+    assert_eq!(ellippiinc(1.0, -2.0, 0.5), f64::NEG_INFINITY);
+    assert_eq!(ellippiinc(2.0, 2.0, 1.0), f64::NEG_INFINITY);
+    assert_eq!(ellippiinc(2.0, -2.0, 1.0), f64::INFINITY);
+    assert_eq!(ellippiinc(3.0, -0.0, 0.5).to_bits(), (-0.0_f64).to_bits());
+    assert!(ellippi(0.5, 1.5).is_nan());
+    assert!(ellippiinc(0.5, 0.1, 1.5).is_nan());
+    assert!(ellippi(f64::NAN, 1.0).is_nan());
+    assert!(ellippi(1.0, f64::NAN).is_nan());
+    assert!(ellippiinc(f64::NAN, 0.0, 0.5).is_nan());
+    assert!(ellippiinc(0.0, f64::NAN, 0.5).is_nan());
+    assert!(ellippiinc(1.0, 0.0, f64::NAN).is_nan());
 }
 
 #[test]

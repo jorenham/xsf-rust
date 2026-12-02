@@ -385,6 +385,8 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("betainccinv", &[a, b, y]) => xsf::betainccinv(a, b, y),
         // elliptic functions and integrals
         ("ellipkm1", &[p]) => xsf::ellipkm1(p),
+        ("ellippi", &[n, m]) => xsf::ellippi(n, m),
+        ("ellippiinc", &[n, phi, m]) => xsf::ellippiinc(n, phi, m),
         ("elliprc", &[x, y]) => xsf::elliprc(x, y),
         ("elliprd", &[x, y, z]) => xsf::elliprd(x, y, z),
         ("elliprf", &[x, y, z]) => xsf::elliprf(x, y, z),
