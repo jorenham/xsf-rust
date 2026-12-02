@@ -2034,21 +2034,14 @@ pub fn bessel_i<T: BesselArg>(v: f64, z: T) -> T {
     z.bessel_i(v)
 }
 
-/// Natural logarithm of the modified Bessel function of the first kind, $\ln I_v(x)$.
+/// Logarithm of the modified Bessel function of the first kind, $\ln I_v(x)$
 ///
-/// For finite orders, negative integers are equivalent to their absolute values. Negative
-/// arguments are supported for even integer orders, with $I_v(x) = I_v(-x)$.
-/// A negative value of $I_v(x)$ returns NaN, and a zero returns $-\infty$.
-///
-/// At $x = 0$, the result is $0$ for $v = 0$, and $-\infty$ for positive orders and
-/// negative integer orders. For negative noninteger orders, the right-hand limit is returned
-/// ($+\infty$ if $\sin(-\pi v) > 0$, NaN otherwise).
-/// At $x = +\infty$, the result is $+\infty$ for finite orders.
-/// Nonfinite orders, NaN arguments, and negative arguments at other orders return NaN.
+/// Returns NaN where $I_v(x)$ is negative or not real, and $-\infty$ where it is zero.
 ///
 /// # See also
-/// - [`bessel_i`]: modified Bessel function $I_v(x)$
-/// - [`bessel_ie`]: exponentially scaled $I_v(x)$
+/// - [`bessel_i`]: modified Bessel function of the first kind, $I_v(z)$
+/// - [`bessel_ie`]: $I_v$ without the leading exponential factor
+/// - [`bessel_k_ln`]: logarithm of $K_v(x)$
 #[must_use]
 pub fn bessel_i_ln(mut v: f64, x: f64) -> f64 {
     if !v.is_finite() || x.is_nan() || (x < 0.0 && v % 2.0 != 0.0) {
@@ -2188,15 +2181,14 @@ pub fn bessel_k<T: BesselArg>(v: f64, z: T) -> T {
     z.bessel_k(v)
 }
 
-/// Natural logarithm of the modified Bessel function of the second kind, $\ln K_v(x)$.
+/// Logarithm of the modified Bessel function of the second kind, $\ln K_v(x)$
 ///
-/// The result is even in the order: $K_{-v}(x) = K_v(x)$.
-/// For finite orders, the result is $+\infty$ at $x = 0$ and $-\infty$ at $x = +\infty$.
-/// Nonfinite orders, NaN arguments, and negative arguments return NaN.
+/// Returns NaN for $x < 0$.
 ///
 /// # See also
-/// - [`bessel_k`]: modified Bessel function $K_v(x)$
-/// - [`bessel_ke`]: exponentially scaled $K_v(x)$
+/// - [`bessel_k`]: modified Bessel function of the second kind, $K_v(z)$
+/// - [`bessel_ke`]: $K_v$ with the leading exponential factor removed
+/// - [`bessel_i_ln`]: logarithm of $I_v(x)$
 #[must_use]
 pub fn bessel_k_ln(v: f64, x: f64) -> f64 {
     if !v.is_finite() || x.is_nan() || x < 0.0 {

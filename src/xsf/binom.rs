@@ -59,10 +59,10 @@ pub fn binom(n: f64, k: f64) -> f64 {
     xsf_binom(n, k)
 }
 
-/// Natural logarithm of the absolute binomial coefficient, $\ln\abs{\binom{n}{k}}$.
+/// Logarithm of the absolute value of [`binom`], $\ln\abs{\binom n k}$
 ///
-/// The real extension and domain are those of [`binom`]. The sign is dropped, and a zero
-/// coefficient gives negative infinity.
+/// # See also
+/// - [`binom`]: Binomial coefficient
 #[must_use]
 pub fn binomln(n: f64, k: f64) -> f64 {
     if !n.is_finite() || !k.is_finite() {
