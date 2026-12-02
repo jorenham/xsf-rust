@@ -597,6 +597,12 @@
 //! | [`exp1`]        | Exponential integral $E_1(x)$              |
 //! | [`scaled_exp1`] | Scaled exponential integral $x e^x E_1(x)$ |
 //!
+//! # Fermi-Dirac integrals
+//!
+//! | Function        | Description                            |
+//! | --------------- | -------------------------------------- |
+//! | [`fermi_dirac`] | Complete Fermi-Dirac integral $F_j(x)$ |
+//!
 //! # Zeta functions
 //!
 //! | Function         | Description                                                |
