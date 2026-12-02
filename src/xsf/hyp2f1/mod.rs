@@ -2468,32 +2468,25 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let offset = (balance - balance.round()).abs();
     let near_integer = offset.powi(3) < f64::EPSILON;
     let w = 1.0 - z;
-    // (with the loss of the unpaired 1 - z series to their cancelling poles)
     let (mut estimate, poles) = if offset < HYP2F1_EPS {
         // Removable singularity when c - a - b is an integer. Need to use limiting formula.
-        // Unlike in xsf (scipy/xsf#388), use the Maclaurin series if c is so large that its
-        // terms vanish fast.
+        // Unlike in xsf (scipy/xsf#388), use Maclaurin when large c makes its terms decay fast.
         if c > HYP2F1_MAXITER as f64 * (1.0 + a.abs()) * (1.0 + b.abs()) {
             let series_generator = hypergeometric_series_generator(a, b, c, z);
             return retry(series_eval(series_generator), false);
         }
         (hyp2f1_transform1_limiting_case(a, b, c, z, false, false).0, 0.0)
     } else {
-        // Unlike in xsf, pair the two series for a balance near zero.
-        // Unlike in xsf, count both terms before their poles cancel near an integer balance.
+        // Unlike in xsf, pair the series near zero balance and count both unpaired term norms
+        // near an integer balance.
         let unpaired =
             || series_eval_pairs(hyp2f1_transform1_generator(a, b, c, z), near_integer, 0);
         hyp2f1_transform1_near_balance(a, b, c, w)
             .map_or_else(|| (unpaired(), 1.0 / balance.abs()), |paired| (paired, 0.0))
     };
-    // Unlike in xsf, if the 1 - z series lose more than HYP2F1_EPS to cancellation, also sum
-    // the Maclaurin series, and keep the one that cancels less: for large c - a - b the 1 - z
-    // terms are huge, but the first Maclaurin terms decay fast for large c > 0 (DLMF 15.12.2),
-    // e.g. for hyp2f1(4.5, 2.5, 57, 0.64+0.65i).
-    // Stop the retry once its result cannot win.
+    // Unlike in xsf, retry a lossy sum with Maclaurin, stopping when it cannot win.
     if c > 0.0 && estimate.is_lossy() {
-        // Unlike in xsf, sum the Maclaurin series with the smaller upper parameter first when
-        // both are positive and the balance is near a negative integer.
+        // Put the smaller positive upper parameter first near a negative integer balance.
         let (a, b) = if near_integer && balance.round() < 0.0 && 0.0 < b && b < a {
             (b, a)
         } else {
@@ -2504,30 +2497,23 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
             estimate = maclaurin;
         }
     }
-    let mut result = estimate.value;
-    let mut lossy = estimate.exceeds_endpoint_tolerance();
-    // Unlike in xsf, check the result against the limit for a nearly integer balance.
-    // Rounding in c - a - b moves the poles that cancel between the two 1 - z series by a
-    // relative eps / offset, for an error near eps / offset^2, where the limit is off by its
-    // sensitivity to the balance: the two meet at an offset near cbrt(eps).
-    // (not for a balance beyond the term limit, which the limit sums as many terms for)
+    let mut selected = (estimate.value, estimate.exceeds_endpoint_tolerance());
+    // Unlike in xsf, compare with the integer limit where pole rounding can dominate.
+    // Pole roundoff scales as eps / offset^2, while the limit error scales as offset.
     let near = near_integer && balance.abs() <= HYP2F1_MAXITER as f64;
     if near && offset >= HYP2F1_EPS {
-        if let Some((limit, error)) = hyp2f1_transform1_near_limit(a, b, c, z, offset, result) {
-            result = limit;
-            lossy = error > HYP2F1_ETHRESH;
+        if let Some((limit, error)) = hyp2f1_transform1_near_limit(a, b, c, z, offset, selected.0) {
+            selected = (limit, error > HYP2F1_ETHRESH);
         }
     }
-    // Unlike in xsf, continue the Maclaurin series analytically if both still cancel.
+    // Unlike in xsf, try continuation if the best series sum before the limit check is lossy.
     if estimate.is_lossy() {
-        if let Some(continued) = hyp2f1_continuation_estimate(a, b, c, z, result.into()) {
-            result = continued.value;
-            lossy = continued.exceeds_endpoint_tolerance();
+        if let Some(continued) = hyp2f1_continuation_estimate(a, b, c, z, selected.0.into()) {
+            selected = (continued.value, continued.exceeds_endpoint_tolerance());
         }
     }
-    // Unlike in xsf, near an upper pole check the current result against the nonintegral connection
-    // with the pole offsets retained. The earlier integer-limit check can reject a good limit
-    // because of its digamma sensitivity, leaving the nonintegral series as the current result.
+    let (mut result, lossy) = selected;
+    // Unlike in xsf, check with the pole offsets retained near an upper pole.
     if near && balance.round() > 0.0 && pole_rounding(a).max(pole_rounding(b)) > f64::EPSILON.sqrt()
     {
         if let Some(check) = hyp2f1_transform1_offset(a, b, c, w).filter(Estimate::accurate) {
@@ -2547,11 +2533,10 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
             );
         }
     }
-    // Unlike in xsf, also try the paired 1 - z series if the 1 - z series still cancel.
+    // Unlike in xsf, retry with paired 1 - z for cancellation or pole loss.
     let value =
         hyp2f1_near_balance_retry(a, b, c, w, result, estimate.cancellation.max(poles), false);
-    // Unlike in xsf, retry a nonfinite 1 - z result, or one past the continuation threshold.
-    // The beta endpoint retry below requires a positive upper parameter.
+    // Unlike in xsf, retry nonfinite results or severe cancellation for negative c.
     let value = if estimate.is_continued() || !value.is_finite() {
         hyp2f1_negative_c_retry(a, b, c, z, z_abs, value)
     } else {
@@ -2764,21 +2749,18 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
 }
 
 fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
-    // Unlike in xsf (scipy/xsf#387), also try it on the Euler transform (DLMF 15.8.1) if that
-    // reduces a and b, as for |z| < 0.9.
+    // Unlike in xsf (scipy/xsf#387), also try the 1/z series of Euler if it reduces both upper
+    // parameters.
     let euler = c - a < a && c - b < b;
     if (a - b - (a - b).round()).abs() < HYP2F1_EPS {
         return hyp2f1_inverse_limit(a, b, c, z, euler);
     }
-    // Unlike in xsf, pair the two series for a - b near an integer if that clearly cancels less,
-    // counting for a near b both parts of each unpaired term, whose poles cancel within it.
+    // Unlike in xsf, count both term norms when a is near b.
     let near = (a - b).abs() < TRANSFORM2_POLE_OFFSET;
-    // Unlike in xsf, for |a - b| near an integer m < HYP2F1_MAXITER, start the tolerance check on
-    // the combined terms at index m instead of the first term, as the pole in a - b of term m
-    // cancels that of the first term of the other series; if that sum does not converge, use the
-    // first one that passes the check.
     let m = (a - b).abs().round();
     let near_integer = ((a - b).abs() - m).abs() < TRANSFORM2_POLE_OFFSET;
+    // Unlike in xsf, prefer convergence at or after m, where the poles first align, and keep
+    // the first earlier sum that passed as a fallback.
     let head = if near_integer && m < HYP2F1_MAXITER as f64 {
         m as u64
     } else {
@@ -2790,11 +2772,12 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let ga = four_gammas(c, b - a, b, ca);
     let gb = four_gammas(c, a - b, a, cb);
     let g = hyp2f1_transform2_generator(a, b, c, w, [pow(-a) * ga, pow(-b) * gb]);
+    // Unlike in xsf, try pole pairing when the unpaired sum is lossy.
     let mut series = hyp2f1_transform2_pick(series_eval_pairs(g, near, head), || {
         hyp2f1_transform2_near_integer((a, c - a), (b, c - b), Dd::new(a) - b, c, z)
     });
+    let euler_paired = || hyp2f1_transform2_near_integer((ca, a), (cb, b), Dd::new(b) - a, c, z);
     if euler {
-        // use the one that cancels less (also paired)
         // Unequal magnitudes give the same four_gammas order after swapping; ties keep the argument
         // order, which its logarithmic fallback depends on.
         let euler_gamma = |v, x: f64, y: f64, previous| {
@@ -2808,16 +2791,12 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         let eb = euler_gamma(b - a, ca, b, ga);
         let factors = [pow(a - c) * ea, pow(b - c) * eb];
         let g = hyp2f1_transform2_euler_generator(a, b, c, w, factors);
-        let euler_series = hyp2f1_transform2_pick(series_eval_pairs(g, near, head), || {
-            hyp2f1_transform2_near_integer((c - a, a), (c - b, b), Dd::new(b) - a, c, z)
-        });
+        let euler_series = hyp2f1_transform2_pick(series_eval_pairs(g, near, head), euler_paired);
         if euler_series.cancellation < series.cancellation {
             series = times_euler_power(a, b, c, z, euler_series).unwrap_or(series);
         }
     }
-    // Unlike in xsf, if the 1/z series lose more than HYP2F1_EPS to cancellation, use the Pfaff
-    // transform in a negative upper parameter instead if it cancels less and is accurate, with its
-    // estimated error.
+    // Unlike in xsf, compare with a Pfaff transform in a negative upper parameter.
     let pfaff = hyp2f1_pfaff_negative_retry(a, b, c, z, series);
     let (series, estimate) = match pfaff {
         Some(p) => (p, p.into()),
@@ -2825,8 +2804,7 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         None if c < 0.0 && !series.is_continued() => (series, series.into()),
         None => (series, series.value.into()),
     };
-    // Unlike in xsf, if the 1/z series lose more than HYP2F1_EPS to cancellation, also sum the
-    // Lopez-Temme series for Re z < 1 where its tail is bounded.
+    // Unlike in xsf, retry with Lopez-Temme where its tail is bounded.
     if z.re < 1.0 && series.is_lossy() {
         if let Some(value) = hyp2f1_lopez_temme_retry(a, b, c, z, series.cancellation) {
             return value;
@@ -2838,12 +2816,9 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
             if euler {
                 return series.value;
             }
-            // Unlike in xsf, else the paired 1/z series of the Euler transform if they clearly
-            // cancel less, also counting the rounding of its power, as they also apply where
-            // c - max(a, b) is near a positive integer.
+            // Unlike in xsf, compare with paired Euler including rounding of its power.
             hyp2f1_transform2_pick(series, || {
-                let (paired, full) =
-                    hyp2f1_transform2_near_integer((c - a, a), (c - b, b), Dd::new(b) - a, c, z)?;
+                let (paired, full) = euler_paired()?;
                 let cancellation = full + ((1.0 - z).ln() * (c - a - b)).norm();
                 let paired = Cancelled {
                     cancellation,
