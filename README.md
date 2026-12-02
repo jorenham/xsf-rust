@@ -94,6 +94,8 @@ lists the functions that SciPy computes with another library than xsf.
 | [`ellipk`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellipk.html)                             | `ellipk`                                            |
 | [`ellipkinc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellipkinc.html)                       | `ellipkinc`                                         |
 | [`ellipkm1`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellipkm1.html)                         | `ellipkm1`                                          |
+|                                                                                                                        | `ellippi`                                           |
+|                                                                                                                        | `ellippiinc`                                        |
 | [`elliprc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.elliprc.html)                           | `elliprc`                                           |
 | [`elliprd`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.elliprd.html)                           | `elliprd`                                           |
 | [`elliprf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.elliprf.html)                           | `elliprf`                                           |

@@ -858,6 +858,22 @@ def r_ellipeinc(phi, m):
         return mp.ellipe(phi, m)
 
 
+def r_ellippi(n, m):
+    return mp.mpf(
+        _arb_ball(lambda n, m: flint.acb.elliptic_pi(n, m).real, (n, m), mp.mp.prec)
+    )
+
+
+def r_ellippiinc(n, phi, m):
+    return mp.mpf(
+        _arb_ball(
+            lambda n, phi, m: flint.acb.elliptic_pi_inc(n, phi, m).real,
+            (n, phi, m),
+            mp.mp.prec,
+        )
+    )
+
+
 def _lame(h2, k2, n, p):
     """E^p_n as (e0, e1, e2, R): E(s) = s^e0 |s^2 - h2|^(e1/2) |s^2 - k2|^(e2/2) R(s^2), the
     type (K, L, M, N, in SciPy's order of p, see DLMF 29.12.1) and the monic polynomial R.
@@ -4743,6 +4759,27 @@ for f, r in [("ellipkinc", r_ellipkinc), ("ellipeinc", r_ellipeinc)]:
         D(LU(1e-3, 1e300, 0), Offset(1, LU(1e-3, 1e300), -1)),
     )
 add("ellipkm1", "p", r_ellipkm1, D(U(0, 1)), D(LU(1e-300, 1)))
+ellippi_pv_n = U(math.nextafter(1.0, math.inf), 10)
+add(
+    "ellippi",
+    "n m",
+    r_ellippi,
+    D(U(-10, 0.99), U(0, 0.99)),
+    D(U(-10, 0.99), U(-10, 0)),
+    D(ellippi_pv_n, U(0, 0.99)),
+    D(ellippi_pv_n, U(-10, 0)),
+    cpp=False,
+)
+add(
+    "ellippiinc",
+    "n phi m",
+    r_ellippiinc,
+    D(U(-10, 0.99), U(0, math.pi / 2), U(0, 0.99)),
+    D(U(-10, 0.99), U(-20, 20), U(-10, 0)),
+    D(ellippi_pv_n, U(0, math.pi / 2), U(0, 0.99)),
+    D(ellippi_pv_n, U(-20, 20), U(-10, 0)),
+    cpp=False,
+)
 add(
     "elliprc",
     "x y",

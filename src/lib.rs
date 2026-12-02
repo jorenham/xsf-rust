@@ -30,6 +30,8 @@
 //! | [`ellipkinc`]    | Incomplete elliptic integral of the first kind              |
 //! | [`ellipe`]       | Complete elliptic integral of the second kind               |
 //! | [`ellipeinc`]    | Incomplete elliptic integral of the second kind             |
+//! | [`ellippi`]      | Complete elliptic integral of the third kind                |
+//! | [`ellippiinc`]   | Incomplete elliptic integral of the third kind              |
 //! | [`ellipcel`]     | Bulirsch's general complete elliptic integral               |
 //! | [`elliprc`]      | Degenerate symmetric elliptic integral                      |
 //! | [`elliprd`]      | Symmetric elliptic integral of the second kind              |
