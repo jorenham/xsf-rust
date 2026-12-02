@@ -1,8 +1,10 @@
 //! Translated into pure Rust from `xsf/digamma.h` (scipy/xsf@9ee9933).
 
 use core::f64::consts::PI;
+use std::sync::LazyLock;
 
 use crate::xsf::c64::{C64, ViaC64, c64};
+use crate::xsf::cephes::zeta;
 use crate::xsf::complex::Num;
 
 // All of the following were computed with mpmath
@@ -15,15 +17,21 @@ const DIGAMMA_NEGROOT: f64 = -0.504_083_008_264_455_4;
 /// Value of the negative root
 const DIGAMMA_NEGROOTVAL: f64 = 7.289_763_902_976_895e-17;
 
+// Unlike in xsf, cache the zeta coefficients.
+static POSROOT_ZETA: LazyLock<[f64; 99]> =
+    LazyLock::new(|| core::array::from_fn(|i| zeta(f64::from(i as u32 + 2), DIGAMMA_POSROOT)));
+static NEGROOT_ZETA: LazyLock<[f64; 99]> =
+    LazyLock::new(|| core::array::from_fn(|i| zeta(f64::from(i as u32 + 2), DIGAMMA_NEGROOT)));
+
 /// `xsf::detail::digamma_zeta_series`
-fn digamma_zeta_series<T: Num>(z: T, root: f64, rootval: f64) -> T {
+fn digamma_zeta_series<T: Num>(z: T, root: f64, rootval: f64, zetas: &[f64; 99]) -> T {
     let mut res = T::from(rootval);
     let mut coeff = T::from(-1.0);
 
     let z = z - root;
-    for n in 1..100 {
+    for &zeta in zetas {
         coeff = coeff * -z;
-        let term = coeff * crate::xsf::cephes::zeta(f64::from(n + 1), root);
+        let term = coeff * zeta;
         res = res + term;
         if term.abs() < f64::EPSILON * res.abs() {
             break;
@@ -107,7 +115,7 @@ fn digamma_f64(z: f64) -> f64 {
      * the smallest negative zero.
      */
     if (z - DIGAMMA_NEGROOT).abs() < 0.3 {
-        return digamma_zeta_series(z, DIGAMMA_NEGROOT, DIGAMMA_NEGROOTVAL);
+        return digamma_zeta_series(z, DIGAMMA_NEGROOT, DIGAMMA_NEGROOTVAL, &NEGROOT_ZETA);
     }
     crate::xsf::cephes::psi(z)
 }
@@ -144,7 +152,7 @@ fn digamma_c64(mut z: C64) -> C64 {
     }
     if (z - DIGAMMA_NEGROOT).norm() < 0.3 {
         // First negative root.
-        return digamma_zeta_series(z, DIGAMMA_NEGROOT, DIGAMMA_NEGROOTVAL);
+        return digamma_zeta_series(z, DIGAMMA_NEGROOT, DIGAMMA_NEGROOTVAL, &NEGROOT_ZETA);
     }
 
     if z.re < 0.0 && z.im.abs() < smallabsz {
@@ -166,7 +174,7 @@ fn digamma_c64(mut z: C64) -> C64 {
     }
 
     if (z - DIGAMMA_POSROOT).norm() < 0.5 {
-        res += digamma_zeta_series(z, DIGAMMA_POSROOT, DIGAMMA_POSROOTVAL);
+        res += digamma_zeta_series(z, DIGAMMA_POSROOT, DIGAMMA_POSROOTVAL, &POSROOT_ZETA);
     } else if absz > smallabsz {
         res += digamma_asymptotic_series(z);
     } else if z.re >= 0.0 {
