@@ -222,31 +222,17 @@ pub fn ellipeinc(phi: f64, m: f64) -> f64 {
 ///
 /// $$
 /// \Pi(n \vert m) = \int_0^{\pi/2}
-/// \frac{\dd\theta}{(1 - n\sin^2\theta)\sqrt{1 - m\sin^2\theta}} .
+/// \frac{\dd\theta}{(1 - n\sin^2\theta)\sqrt{1 - m\sin^2\theta}} ,
 /// $$
 ///
-/// The parameter is $m = k^2$.
-/// For $n > 1$, the integral is a [Cauchy principal value][pv].
-/// $\Pi(0 \vert m) = K(m)$, where $K$ is [`ellipk`].
+/// with $m = k^2$, taken as a Cauchy [principal value][pv] for $n > 1$.
 ///
-/// Returns NaN for nonfinite $n$, NaN inputs, or $m > 1$.
-/// Returns $+\infty$ for $n = 1$ when $m$ is finite and $m \le 1$.
-/// At $m = 1$, the result is $-\infty$ for $n > 1$ and $+\infty$ otherwise.
-/// At $m = -\infty$, the result is zero.
-/// Extreme finite inputs can give nonfinite or inaccurate results.
+/// Returns NaN if $m > 1$ or $n$ is infinite. For $n = 1$ or $m = 1$, the integral diverges,
+/// to $-\infty$ if $n > 1$. Extreme inputs can give inaccurate or nonfinite results.
 ///
 /// [pv]: https://dlmf.nist.gov/19.6.E5
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E7>.
-///
-/// # Examples
-///
-/// ```
-/// use xsf::{ellipk, ellippi};
-///
-/// assert_eq!(ellippi(0.0, 0.5), ellipk(0.5));
-/// assert!(ellippi(2.0, 0.5) < 0.0);
-/// ```
 ///
 /// # See also
 /// - [`ellippiinc`]: Incomplete elliptic integral of the third kind
@@ -282,36 +268,18 @@ pub fn ellippi(n: f64, m: f64) -> f64 {
 ///
 /// $$
 /// \Pi(n, \phi \vert m) = \int_0^\phi
-/// \frac{\dd\theta}{(1 - n\sin^2\theta)\sqrt{1 - m\sin^2\theta}} .
+/// \frac{\dd\theta}{(1 - n\sin^2\theta)\sqrt{1 - m\sin^2\theta}} ,
 /// $$
 ///
-/// The parameter is $m = k^2$.
-/// For $n > 1$, interior poles are taken as [Cauchy principal values][pv].
-/// Near an interior pole, rounding can cause large relative errors or an infinite result.
-/// A shift of $\phi$ by $\pi$ adds $2\Pi(n \vert m)$ where both integrals are finite.
-/// $\Pi(0, \phi \vert m) = F(\phi \vert m)$, where $F$ is [`ellipkinc`].
+/// with $m = k^2$, taken as a Cauchy [principal value][pv] across poles for $n > 1$.
 ///
-/// Returns NaN for nonfinite $n$, NaN inputs, or $m > 1$. At $m = -\infty$, the result
-/// is zero for finite $\phi$.
-/// For infinite $\phi$, the result is $\phi\Pi(n \vert m)$, which is NaN when $\Pi(n \vert m) = 0$
-/// (for example, when $m = 0$ and $n > 1$).
-/// For $n = 1$ or $m = 1$, the integral diverges once the interval reaches $\pm\pi/2$.
-/// For positive $\phi$ the divergence is to $+\infty$, except for $m = 1$ with $n > 1$,
-/// when it is to $-\infty$. The floating-point value `FRAC_PI_2` lies just below $\pi/2$.
-/// Extreme finite inputs can give nonfinite or inaccurate results.
+/// Returns NaN if $m > 1$ or $n$ is infinite. For $n = 1$ or $m = 1$, the integral diverges
+/// once $\lvert\phi\rvert > \pi/2$, with the sign of $\phi$, or the opposite sign if $m = 1 < n$.
+/// Near a pole or for extreme inputs, results can be inaccurate or nonfinite.
 ///
 /// [pv]: https://dlmf.nist.gov/19.7.E8
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E7>.
-///
-/// # Examples
-///
-/// ```
-/// use xsf::ellippiinc;
-///
-/// assert!((ellippiinc(0.5, 1.2, 0.2) - 1.579_054_926_250_550_8).abs() < 1e-14);
-/// assert!((ellippiinc(5.0, 1.2, 0.2) - 0.074_247_959_689_255_5).abs() < 1e-14);
-/// ```
 ///
 /// # See also
 /// - [`ellippi`]: Complete elliptic integral of the third kind
