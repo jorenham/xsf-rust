@@ -11,6 +11,15 @@ xsref::tests! {
 }
 
 #[test]
+fn test_hyp2f1_huge_upper() {
+    // Overflow bounds from the Euler beta integral at the exact f64 inputs.
+    for (a, x) in [(3e9, 0.5), (-3e9, -0.7)] {
+        assert_eq!(xsf::hyp2f1(a, 0.5, 1.5, x), f64::INFINITY);
+        assert_eq!(xsf::hyp2f1(0.5, a, 1.5, x), f64::INFINITY);
+    }
+}
+
+#[test]
 fn test_hyp2f1_terminating_euler_above_one() {
     // Arb at the exact f64 inputs.
     for (a, b, c, x, expected) in [

@@ -746,6 +746,14 @@ pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
     hyp2f1_impl(a, b, c, x, Call::outermost(a, b, c, x))
 }
 
+/// Whether Jensen's inequality on the Euler integral, `2F1 >= (1 - x b / c)^-a`, shows overflow
+fn jensen_overflows(a: f64, b: f64, c: f64, x: f64) -> bool {
+    let mean = b / c;
+    0.0 < b && b < c && a * x > 0.0 && x <= 1.0 && mean.is_normal()
+        // a margin above ln(f64::MAX)
+        && -a * (-x * mean).ln_1p() > 710.0
+}
+
 /// Unlike in xsf, `hyp2f1_recur` is tried first if `max(|a|, |b|, |c|)` is at least this
 const HYP2F1_RECUR_MIN: f64 = 10.0;
 
@@ -1617,6 +1625,14 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     let id = d.round(); /* nearest integer to d */
     if let Some(y) = special_value(a, b, c, x, call) {
         return y;
+    }
+    // Unlike in xsf, certify overflow with Jensen's bound when max(|a|, |b|) > i32::MAX, where
+    // the general path can return NaN.
+    if outer && a.abs().max(b.abs()) > f64::from(i32::MAX) {
+        let (p, q) = if a.abs() >= b.abs() { (a, b) } else { (b, a) };
+        if jensen_overflows(p, q, c, x) {
+            return f64::INFINITY;
+        }
     }
 
     let neg @ [neg_int_a, neg_int_b] = [near_neg_int(a), near_neg_int(b)];
