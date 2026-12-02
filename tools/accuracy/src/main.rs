@@ -201,6 +201,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("ellipeinc", &[phi, m]) => xsf::ellipeinc(phi, m),
         // other
         ("lambertw", &[x]) => xsf::lambertw(Complex::new(x, 0.0), 0, 1e-8).re,
+        ("lambertw_bp", &[delta, k]) => xsf::lambertw_bp(delta, k as isize),
         ("spence", &[x]) => xsf::spence(x),
         ("spence_real_axis", &[x]) => {
             if x < 0.0 {

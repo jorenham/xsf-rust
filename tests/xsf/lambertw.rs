@@ -24,3 +24,46 @@ fn test_lambertw_real() {
         xsref::np_assert_allclose!([w.re], [expected], rtol = 1e-15);
     }
 }
+
+#[test]
+fn test_lambertw_bp() {
+    // Arb references evaluated at the exact f64 deltas.
+    let below_inv_e = f64::from_bits((1.0 / core::f64::consts::E).to_bits() - 1);
+    for (delta, k, expected) in [
+        (f64::from_bits(1), 0, 5.182_682_060_779_231e-162),
+        (1e-300, -1, -2.331_643_981_597_124_3e-150),
+        (1e-20, 0, 2.331_643_981_415_905_4e-10),
+        (1e-20, -1, -2.331_643_981_778_343e-10),
+        (0.01199, 0, 0.235_830_497_040_633_27),
+        (0.01199, -1, -0.279_978_206_432_679_8),
+        (0.012, 0, 0.235_921_524_213_949_07),
+        (0.012, -1, -0.280_106_643_841_053_3),
+        (0.01201, 0, 0.236_012_508_000_384_23),
+        (0.01201, -1, -0.280_235_038_867_125_36),
+        (0.35, -1, -4.778_195_138_215_537),
+        (below_inv_e, -1, -40.406_863_829_595_71),
+        (0.37, 0, 1.002_116_076_308_609_4),
+        (1e300, 0, 685.247_208_629_760_8),
+    ] {
+        let actual = xsf::lambertw_bp(delta, k);
+        assert!(
+            (actual - expected).abs() <= 4e-15 * expected.abs(),
+            "lambertw_bp({delta}, {k}) = {actual:e}, expected {expected:e}"
+        );
+    }
+}
+
+#[test]
+fn test_lambertw_bp_domain() {
+    for k in [0, -1] {
+        assert_eq!(xsf::lambertw_bp(0.0, k).to_bits(), 0);
+        assert_eq!(xsf::lambertw_bp(-0.0, k).to_bits(), 0);
+        assert!(xsf::lambertw_bp(-0.001, k).is_nan());
+        assert!(xsf::lambertw_bp(f64::NAN, k).is_nan());
+    }
+    assert_eq!(xsf::lambertw_bp(f64::INFINITY, 0), f64::INFINITY);
+    assert!(xsf::lambertw_bp(1.0 / core::f64::consts::E, -1).is_nan());
+    assert!(xsf::lambertw_bp(f64::INFINITY, -1).is_nan());
+    assert!(xsf::lambertw_bp(0.001, 1).is_nan());
+    assert!(xsf::lambertw_bp(0.0, -2).is_nan());
+}

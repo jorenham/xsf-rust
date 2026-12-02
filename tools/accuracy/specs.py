@@ -1040,6 +1040,17 @@ def r_lambertw(x):
         return mp.lambertw(x)
 
 
+def r_lambertw_bp(delta, k):
+    branch = int(k)
+    return mp.mpf(
+        _arb_ball(
+            lambda x: (x - 1 / flint.arb.const_e()).lambertw(branch) + 1,
+            (delta,),
+            mp.mp.prec,
+        )
+    )
+
+
 def r_spence(x):
     if x == 0:
         return mp.pi**2 / 6
@@ -7063,6 +7074,25 @@ add(
 
 section("Lambert W and related functions")
 add("lambertw", "x", r_lambertw, D(U(INV_E, 10)), D(LU(1e-300, 1e300)))
+add(
+    "lambertw_bp",
+    "delta k",
+    r_lambertw_bp,
+    D(
+        LU(1e-300, 1e300),
+        Int(0, 0),
+        label="delta in [1e-300, 1e300] (log), k = 0",
+        pretty=f"{nobreak(GREEK['delta'], IN, LU(1e-300, 1e300).pretty())} (log), k = 0",
+    ),
+    D(
+        LU(1e-300, math.nextafter(1 / math.e, 0.0)),
+        Int(-1, -1),
+        label="delta in [1e-300, 1/e) (log), k = -1",
+        pretty=f"{nobreak(GREEK['delta'], IN, f'[{_u(1e-300)}, 1/e)')} (log), k = {MINUS}1",
+    ),
+    cpp=False,
+    note="arb",
+)
 add("wrightomega", "x", r_wrightomega, D(U(-20, 20)), D(LU(1e-300, 1e300, 0)))
 add(
     "wrightomega#c",

@@ -609,10 +609,11 @@
 //!
 //! # Lambert W and related functions
 //!
-//! | Function        | Description           |
-//! | --------------- | --------------------- |
-//! | [`lambertw`]    | Lambert W function    |
-//! | [`wrightomega`] | Wright Omega function |
+//! | Function        | Description                            |
+//! | --------------- | -------------------------------------- |
+//! | [`lambertw`]    | Lambert W function                     |
+//! | [`lambertw_bp`] | Lambert W relative to its branch point |
+//! | [`wrightomega`] | Wright Omega function                  |
 //!
 //! # Other special functions
 //!

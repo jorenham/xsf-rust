@@ -34,7 +34,7 @@
 //! underflow of the naive formula for tiny `z` with `k != 0`.
 
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::polevl::ratevl;
+use crate::xsf::cephes::polevl::{polevl, ratevl};
 
 use core::f64::consts::{E, PI, TAU};
 use num_complex::Complex;
@@ -810,6 +810,66 @@ fn lambertw_f64(z: f64, k: isize) -> f64 {
 #[must_use]
 pub fn lambertw(z: Complex<f64>, k: isize, tol: f64) -> Complex<f64> {
     z.via(|z| lambertw_c64(z, k, tol))
+}
+
+/// Real Lambert W function relative to its branch point
+///
+/// Returns $1 + W_k(-1/e + \delta)$, where $\delta$ is the distance from the branch point at
+/// $-1/e$. See [DLMF 4.13](https://dlmf.nist.gov/4.13) for the real branches of $W_k$.
+///
+/// The principal branch ($k = 0$) accepts $\delta \ge 0$, including positive infinity.
+/// The lower branch ($k = -1$) accepts $0 \le \delta < 1/e$.
+/// Both branches return positive zero at $\delta = 0$. Other inputs return NaN.
+///
+/// # Examples
+///
+/// ```
+/// use xsf::lambertw_bp;
+///
+/// let y = lambertw_bp(1e-20, 0);
+/// assert!((y - 2.331_643_981_415_905_4e-10).abs() < 1e-25);
+/// ```
+///
+/// # See also
+/// - [`lambertw`]: Lambert W function with the argument measured from zero
+#[must_use]
+pub fn lambertw_bp(delta: f64, k: isize) -> f64 {
+    // EXPN1 rounds up to the first f64 outside the lower branch's domain.
+    if delta.is_nan() || delta < 0.0 || (k != 0 && (k != -1 || delta >= EXPN1)) {
+        f64::NAN
+    } else if delta == 0.0 {
+        0.0
+    } else if delta < 0.012 {
+        // Corless et al. [1], equations (4.22)-(4.24), with the constant term removed.
+        const COEFFS: [f64; 18] = [
+            -0.000_129_574_266_852_748_83,
+            0.000_194_387_276_054_539_33,
+            -0.000_292_677_224_729_627_46,
+            0.000_442_473_061_814_620_9,
+            -0.000_672_061_631_156_136_2,
+            0.001_026_263_320_507_607_1,
+            -0.001_576_930_344_686_784_1,
+            0.002_440_877_991_143_982_6,
+            -0.003_811_298_034_891_999_3,
+            0.006_014_543_252_956_118,
+            -0.009_616_892_024_299_432,
+            0.015_635_632_532_333_92,
+            -0.025_984_714_873_603_76,
+            0.044_502_314_814_814_814,
+            -43.0 / 540.0,
+            11.0 / 72.0,
+            -1.0 / 3.0,
+            1.0,
+        ];
+        // Multiply after the square root to avoid rounding in the subnormal range.
+        let p = (2.0 * E).sqrt() * delta.sqrt();
+        let p = if k == 0 { p } else { -p };
+        p * polevl(p, &COEFFS)
+    } else {
+        // Compensate for rounding in 1/e to retain accuracy near z = 0.
+        const EXPN1_ERR: f64 = 1.242_875_367_278_836_3e-17;
+        1.0 + lambertw_f64((delta - EXPN1) + EXPN1_ERR, k)
+    }
 }
 
 /// `xsf::lambertw(std::complex<double>, long, double)`
