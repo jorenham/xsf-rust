@@ -397,6 +397,8 @@
 //! | Function                   | Description                                                     |
 //! | -------------------------- | --------------------------------------------------------------- |
 //! | [`erf`]                    | Error function, $\erf(z)$                                       |
+//! | [`erfdiff`]                | Error function difference, $\erf(b) - \erf(a)$                  |
+//! | [`erfdiff_ln`]             | Logarithm of the absolute error function difference            |
 //! | [`erfc`]                   | Complementary error function, $\erfc(z) = 1 - \erf(z)$          |
 //! | [`erfcx`]                  | Scaled complementary error function, $e^{z^2} \erfc(z)$         |
 //! | [`erfi`]                   | Imaginary error function $\erfi(z) = -i \erf(i z)$              |

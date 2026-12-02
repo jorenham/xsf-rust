@@ -1161,6 +1161,38 @@ def r_erfi(x):
         return mp.erfi(x)
 
 
+def _erfdiff_ball(a, b):
+    if a >= 0.5 and b >= 0.5:
+        return a.erfc() - b.erfc()
+    if a <= -0.5 and b <= -0.5:
+        return (-b).erfc() - (-a).erfc()
+    return b.erf() - a.erf()
+
+
+def r_erfdiff(a, b):
+    if a == b:
+        return mp.mpf(0)
+    return mp.mpf(_arb_ball(_erfdiff_ball, (a, b), mp.mp.prec))
+
+
+def _erfdiff_ln_ball(a, b):
+    a, b = min(a, b), max(a, b)
+    if b <= 0:
+        a, b = -b, -a
+    if a >= 1e20:
+        # Bound erfc(a) by exp(-a^2)/(sqrt(pi)*a) times [1 - 1/(2*a^2), 1].
+        # For distinct f64 endpoints, erfc(b)/erfc(a) <= exp(-(b^2-a^2)) << 1/a^2.
+        square = a * a
+        return -square - (flint.arb.pi().sqrt() * a).log() + flint.arb(0, 1) / square
+    return abs(_erfdiff_ball(a, b)).log()
+
+
+def r_erfdiff_ln(a, b):
+    if a == b:
+        return mp.ninf
+    return mp.mpf(_arb_ball(_erfdiff_ln_ball, (a, b), mp.mp.prec))
+
+
 def r_dawsn(x):
     if abs(x) > 100:
         # asymptotic series 1/(2x) sum (2k - 1)!! / (2x^2)^k; the terms decrease until k ~ x^2
@@ -5862,6 +5894,57 @@ add("trigamma#c", "re im", _c(lambda z: mp.psi(1, z)), CZ, complex=True)
 
 section("Error function and Fresnel integrals")
 add("erf", "x", r_erf, D(U(-6, 6)), D(LU(1e-300, 10, 0)))
+
+
+def erfdiff_short(rng: Random) -> tuple[float, float]:
+    h = LU(1e-300, 0.5).sample(rng)
+    limit = min(5.0, math.ldexp(h, 50))
+    a = rng.uniform(-limit, limit)
+    return a, a + h
+
+
+def erfdiff_tail(rng: Random) -> tuple[float, float]:
+    a = U(5, 27).sample(rng)
+    b = rng.uniform(a, 27)
+    return (a, b) if rng.getrandbits(1) else (-b, -a)
+
+
+def erfdiff_far_tail(rng: Random) -> tuple[float, float]:
+    a = LU(27, 1e150).sample(rng)
+    b = a * rng.uniform(1, 2)
+    return (a, b) if rng.getrandbits(1) else (-b, -a)
+
+
+ERFDIFF_DOMAINS = (
+    D(U(-5, 5), U(-5, 5)),
+    D(
+        sampler=erfdiff_short,
+        label="b = a + h, h in [1e-300, 0.5] (log), |a| <= min(5, 2^50 h)",
+        pretty=f"b = a + h, h {IN} [{_u(1e-300)}, 0.5] (log), "
+        f"|a| \u2264 min(5, 2{'50'.translate(SUP)} h)",
+    ),
+    D(
+        sampler=erfdiff_tail,
+        label="same sign, |a| and |b| in [5, 27]",
+        pretty=f"same sign, |a| and |b| {IN} [5, 27]",
+    ),
+    D(U(-5, 0), U(0, 5)),
+)
+add("erfdiff", "a b", r_erfdiff, *ERFDIFF_DOMAINS, cpp=False)
+add(
+    "erfdiff_ln",
+    "a b",
+    r_erfdiff_ln,
+    *ERFDIFF_DOMAINS,
+    D(
+        sampler=erfdiff_far_tail,
+        label="same sign, x = min(|a|, |b|) in [27, 1e150] (log), max(|a|, |b|) <= 2x",
+        pretty=f"same sign, x = min(|a|, |b|) {IN} [27, {_u(1e150)}] (log), "
+        "max(|a|, |b|) \u2264 2x",
+    ),
+    cpp=False,
+)
+
 add("erfc", "x", r_erfc, D(U(-6, 27)), D(LU(1e-300, 27, 0)))
 add("erfcx", "x", r_erfcx, D(U(-26, 26)), D(LU(1e-300, 1e300)))
 add("erfinv", "y", r_erfinv, D(U(-1, 1)), D(Offset(1, LU(1e-16, 1), -1)))

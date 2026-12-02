@@ -21,6 +21,67 @@ xsref::tests! {
 }
 
 #[test]
+fn test_erfdiff() {
+    // Arb at the exact f64 endpoints.
+    for (a, b, difference, log) in [
+        (0.0, 1e-20, 1.128_379_167_095_512_5e-20, -45.930_919_622_245_67),
+        (1.0, 1.001, 4.146_925_283_614_096_7e-4, -7.787_973_207_846_974),
+        (0.9, 1.4, 0.155_376_907_339_816_66, -1.861_901_453_507_755_8),
+        (12.34, 12.35, 7.370_524_073_643_755e-69, -156.880_882_603_873_46),
+        (26.65, 26.66, 3.134_144_112_732e-311, -714.961_607_794_630_3),
+        (27.0, 27.01, 2.186_6e-319, -733.742_296_272_024_5),
+        (-0.5, 0.25, 0.796_826_267_981_283_4, -0.227_118_606_411_162_77),
+        (-0.4264, 0.5301, 1.000_054_353_476_659, 5.435_199_956_239_825e-5),
+        (-1e-12, 5.0, 0.999_999_999_999_590_9, -4.090_806_273_326_06e-13),
+        (30.0, 31.0, 0.0, -903.974_117_110_643_9),
+        (1e150, 2e150, 0.0, -9.999_999_999_999_999e299),
+        (0.0, 20.0, 1.0, -5.395_865_611_607_901e-176),
+        (-2e-323, 2e-323, 4.4e-323, -742.239_848_142_066_2),
+    ] {
+        let actual = xsf::erfdiff(a, b);
+        assert!(
+            (actual - difference).abs() <= 2e-15 * difference,
+            "erfdiff({a}, {b}) = {actual:e}"
+        );
+        assert_eq!(xsf::erfdiff(b, a).to_bits(), (-actual).to_bits());
+        assert_eq!(xsf::erfdiff(-b, -a).to_bits(), actual.to_bits());
+
+        let actual = xsf::erfdiff_ln(a, b);
+        assert!((actual / log - 1.0).abs() <= 2e-15, "erfdiff_ln({a}, {b}) = {actual:e}");
+        assert_eq!(xsf::erfdiff_ln(b, a), actual);
+        assert_eq!(xsf::erfdiff_ln(-b, -a), actual);
+    }
+}
+
+#[test]
+fn test_erfdiff_endpoints() {
+    let inf = f64::INFINITY;
+    for (a, b) in [(0.0, -0.0), (1.0, 1.0), (inf, inf), (-inf, -inf)] {
+        assert_eq!(xsf::erfdiff(a, b).to_bits(), 0);
+        assert_eq!(xsf::erfdiff_ln(a, b), -inf);
+    }
+    for (a, b) in [(f64::NAN, 1.0), (inf, f64::NAN)] {
+        assert!(xsf::erfdiff(a, b).is_nan());
+        assert!(xsf::erfdiff_ln(a, b).is_nan());
+    }
+    // Arb, using erfc for the infinite endpoints.
+    for (a, b, difference, log) in [
+        (-inf, -8.5, 2.762_324_071_333_771_6e-33, -74.969_235_688_572_65),
+        (-inf, -30.0, 0.0, -903.974_117_110_643_9),
+        (-1e-20, inf, 1.0, 1.128_379_167_095_512_5e-20),
+    ] {
+        assert!((xsf::erfdiff(a, b) - difference).abs() <= 2e-15 * difference);
+        assert!((xsf::erfdiff_ln(a, b) / log - 1.0).abs() <= 2e-15);
+        assert_eq!(xsf::erfdiff(a, b), xsf::erfdiff(-b, -a));
+        assert_eq!(xsf::erfdiff_ln(a, b), xsf::erfdiff_ln(-b, -a));
+    }
+    assert_eq!(xsf::erfdiff(-inf, inf), 2.0);
+    assert_eq!(xsf::erfdiff(inf, -inf), -2.0);
+    assert_eq!(xsf::erfdiff_ln(-inf, inf), core::f64::consts::LN_2);
+    assert_eq!(xsf::erfdiff_ln(1e155, 2e155), -inf);
+}
+
+#[test]
 fn test_erfc_f64_tail() {
     // mpmath and Arb, at the f64 values of x, where rounding x^2 would cost ~x^2 ulp
     let x = [10.5, 15.3, 20.1, 25.7, 26.5];
