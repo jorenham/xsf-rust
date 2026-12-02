@@ -16,11 +16,11 @@ use crate::ext::{exp_rounded, ln_dd};
 use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, pow2};
 use crate::xsf::bessel::{cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
-    LGAM_STIRLING_MIN, betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum, lgam,
-    lgam_stirling_corr, lgam1p, mul_exp_sq,
+    LGAM_STIRLING_MIN, ZETA, betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum,
+    incbet_pseries_sum_to, lgam, lgam_stirling_corr, lgam1p, mul_exp_sq,
 };
 use crate::xsf::multivariate_normal::{LAGUERRE_W20, LAGUERRE_X20};
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
@@ -367,9 +367,9 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
         let t = stdtri_newton(nu, q, None);
         if p < 0.5 { -t } else { t }
     } else {
-        // Bound the Cornish-Fisher inputs (|z| < 4.754 and 1 / nu <= 1/4). The t_4 tail bound
-        // gives |t| < 42, and 1000 follows the large-nu dispatch.
-        if (4.0..=1e3).contains(&nu) && q >= 1e-6 {
+        // Unlike in xsf, invert small nu with a power tail or centered Halley, not `incbi`.
+        // For nu >= 4, keep the Cornish-Fisher seed in |z| < 4.754 and |t| < 42.
+        if nu < 4.0 || nu <= 1e3 && q >= 1e-6 {
             if let Some(t) = stdtri_halley(nu, q) {
                 return if p < 0.5 { -t } else { t };
             }
@@ -378,7 +378,9 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
         // The beta integrand gives w^a <= 2 q a B(a, 1/2), and Jensen a B(a, 1/2) < 64, so
         // q < 2^(-28 a - 7) suffices, and q < 2^-21 cheaply rejects the rest for nu > 1.
         if q < const { pow2(-21) } && nu > 1.0 && q < (-14.0 * nu - 7.0).exp2() {
-            let t = stdtri_power_tail(nu, q);
+            let a = 0.5 * nu;
+            let (ln_nu, ln_w0) = stdtri_log_beta_root(nu, q, stdtri_density_at_zero(a));
+            let t = stdtri_power_tail(a, ln_nu, ln_w0);
             return if p < 0.5 { -t } else { t };
         }
         let a = 0.5 * nu;
@@ -415,13 +417,44 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
     }
 }
 
-fn stdtri_power_tail(nu: f64, q: f64) -> f64 {
+fn stdtri_log_beta_root(nu: f64, q: f64, pdf0: Dd) -> (Dd, Dd) {
     let a = 0.5 * nu;
     let ln_nu = ln_dd(nu);
-    let ln_w0 = (ln_dd(q) + 0.5 * ln_nu - ln_dd(stdtri_density_at_zero(a))) / a;
-    // t = sqrt(nu / w) sqrt(1 - w), with w^a (1 + a w / (2(a + 1)) + ...) = q sqrt(nu) / pdf0.
-    // The correction to ln(t) is linear in w, with error O(w^2).
-    let correction = (0.25 / (a + 1.0) - 0.5) * ln_w0.hi.exp();
+    let ln_w0 = if nu <= 0.125 {
+        // Gamma duplication gives ln(a B(a, 1/2)) / a = 2 ln(2) + (2 lgam1p(a) -
+        // lgam1p(2a)) / a. Cancel the linear terms in the Taylor series before dividing by a.
+        // At nu <= 1/8 the first omitted term is below 1e-19.
+        let zeta = &*ZETA;
+        let s = (2..=20).rev().fold(0.0, |s, k| {
+            -nu * (s + (1.0 - pow2(1 - k)) * zeta[(k - 2) as usize] / f64::from(k))
+        });
+        ln_dd(2.0 * q) / a + 2.0 * (LOG2 + s)
+    } else {
+        (ln_dd(q) + 0.5 * ln_nu - ln_dd(pdf0)) / a
+    };
+    (ln_nu, ln_w0)
+}
+
+fn stdtri_power_tail(a: f64, ln_nu: Dd, ln_w0: Dd) -> f64 {
+    let w0 = ln_w0.hi.exp();
+    // Unlike in xsf, solve w^a (1 + a s(w)) = w0^a with the beta power series.
+    let correction = if w0 <= const { pow2(-28) } {
+        // The linear correction to ln(t) has error O(w0^2).
+        (0.25 / (a + 1.0) - 0.5) * w0
+    } else {
+        // Newton on l = ln(w / w0), where F(l) = l + ln(1 + a s(w)) / a.
+        let mut l = -0.5 * w0 / (a + 1.0);
+        for _ in 0..7 {
+            let w = w0 * l.exp();
+            let s = a * incbet_pseries_sum_to(a, 0.5, w, f64::EPSILON / 16.0);
+            let dl = (l + s.ln_1p() / a) * (1.0 + s) * (1.0 - w).sqrt();
+            l -= dl;
+            if dl.abs() <= f64::EPSILON / 16.0 {
+                break;
+            }
+        }
+        0.5 * ((-w0 * l.exp()).ln_1p() - l)
+    };
     exp_rounded(0.5 * (ln_nu - ln_w0) + correction)
 }
 
@@ -429,16 +462,30 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
     let a = 0.5 * nu;
     let pdf0 = stdtri_density_at_zero(a);
     let center = Dd::new(0.5) - q;
-    let mut t = -stdtri_cornish_fisher(nu, ndtri(q)).0;
+    let small_nu = nu < 4.0;
+    let mut t = if small_nu {
+        let (ln_nu, ln_w0) = stdtri_log_beta_root(nu, q, pdf0);
+        if ln_w0.hi <= -LN_2 {
+            return Some(stdtri_power_tail(a, ln_nu, ln_w0));
+        }
+        center.hi / pdf0.hi
+    } else {
+        -stdtri_cornish_fisher(nu, ndtri(q)).0
+    };
     for _ in 0..8 {
         let t2 = Dd::new(t) * t;
         let sum = t2 + nu;
         let x = t2 / sum;
         let w = Dd::ONE - x;
-        let step = if a * x.hi <= 1.0 {
+        let step = if small_nu || a * x.hi <= 1.0 {
             // Centered beta series (DLMF 8.17.7), with sqrt(x) = t sqrt(w / nu).
-            // After the first term, the term ratios have magnitude at most 1/2 here.
-            let s = Dd::ONE + 0.5 * incbet_pseries_sum(0.5, a, x.hi);
+            // The w0 > 1/2 dispatch bounds the small-nu root by x < 2/3, so use the series.
+            let sum = if small_nu {
+                incbet_pseries_sum_to(0.5, a, x.hi, f64::EPSILON / 16.0)
+            } else {
+                incbet_pseries_sum(0.5, a, x.hi)
+            };
+            let s = Dd::ONE + 0.5 * sum;
             let pdf = stdtri_density_factor(a, t2.hi / nu) * pdf0.hi;
             (center - s * pdf0 * t * w.sqrt()).hi / pdf
         } else {
