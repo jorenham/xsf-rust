@@ -281,6 +281,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`modfresnelm`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.modfresnelm.html)                   | `modified_fresnel_minus`                            |
 | [`modfresnelp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.modfresnelp.html)                   | `modified_fresnel_plus`                             |
 | [`modstruve`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.modstruve.html)                       | `struve_l`                                          |
+|                                                                                                                        | `multibetaln`                                       |
 | [`multigammaln`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.multigammaln.html)                 | `multigammaln`                                      |
 | [`nbdtr`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nbdtr.html)                               | `nbdtr`                                             |
 | [`nbdtrc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nbdtrc.html)                             | `nbdtrc`                                            |

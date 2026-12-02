@@ -379,6 +379,7 @@
 //! | [`log_gammaincc`] | Log of [`gammaincc`], $\ln Q(a,x)$                                |
 //! | [`beta`]          | Beta function, $\B(a,b) = {\Gamma(a)\Gamma(b) \over \Gamma(a+b)}$ |
 //! | [`betaln`]        | Log-Beta function, $\ln\abs{\B(a,b)}$                             |
+//! | [`multibetaln`]   | Log of the multivariate Beta function                           |
 //! | [`betainc`]       | Regularized incomplete beta function, $\I_x(a,b)$                 |
 //! | [`betaincinv`]    | Inverse of [`betainc`], $\I_y^{-1}(a,b)$                          |
 //! | [`betaincc`]      | Complement of [`betainc`], $1 - \I_x(a,b)$                        |
