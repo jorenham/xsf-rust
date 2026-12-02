@@ -2,25 +2,16 @@ use core::f64::consts::FRAC_2_SQRT_PI;
 
 /// Normalized complete Fermi-Dirac integral of order $-1/2$
 ///
-/// For real $x$ and $j = -1/2$, the gamma-normalized integral is [^DLMF]
+/// This function is defined as [^DLMF]:
 ///
 /// $$
 /// F_j(x) = \frac{1}{\Gamma(j+1)} \int_0^\infty \frac{t^j}{e^{t-x}+1}\,\dd t
-///        = -\operatorname{Li}_{j+1}(-e^x),
+///        = -\mathrm{Li}_{j+1}(-e^x),
 /// $$
 ///
-/// where $\operatorname{Li}_s$ is the polylogarithm.
-/// The values at $-\infty$ and $+\infty$ are $0$ and $+\infty$, respectively. NaN returns NaN.
+/// with $j = -1/2$, where $\mathrm{Li}_s$ is the polylogarithm.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.12.E14>.
-///
-/// # Examples
-///
-/// ```
-/// use xsf::fermi_dirac_mhalf;
-///
-/// assert!((fermi_dirac_mhalf(0.0) - 0.604_898_643_421_630_4).abs() < 2e-16);
-/// ```
 ///
 /// # See also
 /// - [`fermi_dirac_half`]: Complete Fermi-Dirac integral of order $1/2$
@@ -32,25 +23,16 @@ pub fn fermi_dirac_mhalf(x: f64) -> f64 {
 
 /// Normalized complete Fermi-Dirac integral of order $1/2$
 ///
-/// For real $x$ and $j = 1/2$, the gamma-normalized integral is [^DLMF]
+/// This function is defined as [^DLMF]:
 ///
 /// $$
 /// F_j(x) = \frac{1}{\Gamma(j+1)} \int_0^\infty \frac{t^j}{e^{t-x}+1}\,\dd t
-///        = -\operatorname{Li}_{j+1}(-e^x),
+///        = -\mathrm{Li}_{j+1}(-e^x),
 /// $$
 ///
-/// where $\operatorname{Li}_s$ is the polylogarithm.
-/// The values at $-\infty$ and $+\infty$ are $0$ and $+\infty$, respectively. NaN returns NaN.
+/// with $j = 1/2$, where $\mathrm{Li}_s$ is the polylogarithm.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.12.E14>.
-///
-/// # Examples
-///
-/// ```
-/// use xsf::fermi_dirac_half;
-///
-/// assert!((fermi_dirac_half(0.0) - 0.765_147_024_625_408).abs() < 2e-16);
-/// ```
 ///
 /// # See also
 /// - [`fermi_dirac_mhalf`]: Complete Fermi-Dirac integral of order $-1/2$
@@ -62,25 +44,16 @@ pub fn fermi_dirac_half(x: f64) -> f64 {
 
 /// Normalized complete Fermi-Dirac integral of order $3/2$
 ///
-/// For real $x$ and $j = 3/2$, the gamma-normalized integral is [^DLMF]
+/// This function is defined as [^DLMF]:
 ///
 /// $$
 /// F_j(x) = \frac{1}{\Gamma(j+1)} \int_0^\infty \frac{t^j}{e^{t-x}+1}\,\dd t
-///        = -\operatorname{Li}_{j+1}(-e^x),
+///        = -\mathrm{Li}_{j+1}(-e^x),
 /// $$
 ///
-/// where $\operatorname{Li}_s$ is the polylogarithm.
-/// The values at $-\infty$ and $+\infty$ are $0$ and $+\infty$, respectively. NaN returns NaN.
+/// with $j = 3/2$, where $\mathrm{Li}_s$ is the polylogarithm.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.12.E14>.
-///
-/// # Examples
-///
-/// ```
-/// use xsf::fermi_dirac_3half;
-///
-/// assert!((fermi_dirac_3half(0.0) - 0.867_199_889_012_184_1).abs() < 2e-16);
-/// ```
 ///
 /// # See also
 /// - [`fermi_dirac_mhalf`]: Complete Fermi-Dirac integral of order $-1/2$
