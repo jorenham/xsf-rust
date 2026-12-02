@@ -69,7 +69,8 @@ fn refined_roots(
 /// The weights sum to `mu0`, and are proportional to `1 / (sigma(x) df(n, x)^2)` at the roots,
 /// where `sigma f'' + tau f' + lambda f = 0` (DLMF Table 18.8.1). For a root `x + dx` with the
 /// rounding error `dx`, `sigma(x, dx)` is `sigma(x + dx)`, and `df(n, x + dx)` is
-/// `df(n, x) (1 - tau(x) dx / sigma)` to first order, since `f(n, x + dx) = 0`.
+/// `df(n, x) (1 - tau(x) dx / sigma)` to first order, since `f(n, x + dx) = 0`. The `Lobatto` and
+/// `Radau` rules divide the weights further by `1 - x^2` and `1 + x`.
 fn gen_roots_and_weights(
     n: usize,
     mu0: f64,
