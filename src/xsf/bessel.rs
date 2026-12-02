@@ -490,25 +490,23 @@ fn bessel_k_ln_debye(v: f64, x: f64) -> f64 {
     (k_pref - bessel_debye_exponent(v, x, scale, terms.normalized_eta)).hi
 }
 
+// 2*cosh(7/32) and 2*cosh(3/32).
+const TWO_COSH_7_32: Dd = Dd {
+    hi: 2.048_042_681_455_156,
+    lo: -1.110_239_912_618_147_2e-16,
+};
+const TWO_COSH_3_32: Dd = Dd {
+    hi: 2.008_795_501_687_86,
+    lo: 1.684_782_687_146_775_1e-16,
+};
+
 // DLMF 10.32.9. The peak narrows as the order grows.
 fn bessel_k_ln_integral(v: f64, x: f64) -> f64 {
     // Step h and 2*cosh(h).
     let (h, two_cosh_h) = if v < 2.0 {
-        (
-            7.0 / 32.0,
-            Dd {
-                hi: 2.048_042_681_455_156,
-                lo: -1.110_239_912_618_147_2e-16,
-            },
-        )
+        (7.0 / 32.0, TWO_COSH_7_32)
     } else {
-        (
-            3.0 / 32.0,
-            Dd {
-                hi: 2.008_795_501_687_86,
-                lo: 1.684_782_687_146_775_1e-16,
-            },
-        )
+        (3.0 / 32.0, TWO_COSH_3_32)
     };
     let mut prev = Dd::ONE;
     let mut cosh = two_cosh_h * 0.5;
