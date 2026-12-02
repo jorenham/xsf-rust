@@ -1,6 +1,6 @@
 use core::f64::consts::FRAC_2_SQRT_PI;
 
-/// Normalized complete Fermi-Dirac integral of order $-1/2$
+/// Complete Fermi-Dirac integral of order $-1/2$, $F_{-1/2}(x)$
 ///
 /// This function is defined as [^DLMF]:
 ///
@@ -14,14 +14,14 @@ use core::f64::consts::FRAC_2_SQRT_PI;
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.12.E14>.
 ///
 /// # See also
-/// - [`fermi_dirac_half`]: Complete Fermi-Dirac integral of order $1/2$
-/// - [`fermi_dirac_3half`]: Complete Fermi-Dirac integral of order $3/2$
+/// - [`fermi_dirac_half`]: Complete Fermi-Dirac integral of order $1/2$, $F_{1/2}(x)$
+/// - [`fermi_dirac_3half`]: Complete Fermi-Dirac integral of order $3/2$, $F_{3/2}(x)$
 #[must_use]
 pub fn fermi_dirac_mhalf(x: f64) -> f64 {
     fermi_dirac::<0>(x)
 }
 
-/// Normalized complete Fermi-Dirac integral of order $1/2$
+/// Complete Fermi-Dirac integral of order $1/2$, $F_{1/2}(x)$
 ///
 /// This function is defined as [^DLMF]:
 ///
@@ -35,14 +35,14 @@ pub fn fermi_dirac_mhalf(x: f64) -> f64 {
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.12.E14>.
 ///
 /// # See also
-/// - [`fermi_dirac_mhalf`]: Complete Fermi-Dirac integral of order $-1/2$
-/// - [`fermi_dirac_3half`]: Complete Fermi-Dirac integral of order $3/2$
+/// - [`fermi_dirac_mhalf`]: Complete Fermi-Dirac integral of order $-1/2$, $F_{-1/2}(x)$
+/// - [`fermi_dirac_3half`]: Complete Fermi-Dirac integral of order $3/2$, $F_{3/2}(x)$
 #[must_use]
 pub fn fermi_dirac_half(x: f64) -> f64 {
     fermi_dirac::<1>(x)
 }
 
-/// Normalized complete Fermi-Dirac integral of order $3/2$
+/// Complete Fermi-Dirac integral of order $3/2$, $F_{3/2}(x)$
 ///
 /// This function is defined as [^DLMF]:
 ///
@@ -56,8 +56,8 @@ pub fn fermi_dirac_half(x: f64) -> f64 {
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.12.E14>.
 ///
 /// # See also
-/// - [`fermi_dirac_mhalf`]: Complete Fermi-Dirac integral of order $-1/2$
-/// - [`fermi_dirac_half`]: Complete Fermi-Dirac integral of order $1/2$
+/// - [`fermi_dirac_mhalf`]: Complete Fermi-Dirac integral of order $-1/2$, $F_{-1/2}(x)$
+/// - [`fermi_dirac_half`]: Complete Fermi-Dirac integral of order $1/2$, $F_{1/2}(x)$
 #[must_use]
 pub fn fermi_dirac_3half(x: f64) -> f64 {
     fermi_dirac::<2>(x)
