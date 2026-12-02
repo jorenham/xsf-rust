@@ -463,7 +463,8 @@ fn stdtri_tail_fraction(a: f64, w: Dd, x: Dd) -> Option<Dd> {
         let next_den = prev_den + even * den;
 
         // Adjacent convergents bracket the fraction. Compare cross products to bound the
-        // relative truncation error before dividing. Retain the low bits for the residual.
+        // relative truncation error before dividing. Retain the low bits for the residual. A gap
+        // below eps / 64 is negligible in the step, and 128 pairs close it in this window.
         let product = next_num * prev_den;
         if (prev_num * next_den - product).abs().hi <= (f64::EPSILON / 64.0) * product.hi {
             return Some(next_num / (next_den * x));
