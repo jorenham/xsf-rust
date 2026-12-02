@@ -12,6 +12,7 @@ use core::f64::consts::{FRAC_1_PI, FRAC_1_SQRT_2, LN_2, PI, SQRT_2, TAU};
 
 use num_complex::Complex64;
 
+use crate::ext::{exp_rounded, ln_dd};
 use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, pow2};
 use crate::xsf::bessel::{cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
@@ -373,10 +374,16 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
                 return if p < 0.5 { -t } else { t };
             }
         }
+        // Unlike in xsf, invert the beta series to first order when w < 2^-28.
+        // Jensen gives a B(a, 1/2) <= sqrt(pi (a + 1/2)) < 64 in this range of nu.
+        if q < const { pow2(-21) } && nu > 1.0 && q < (-14.0 * nu - 7.0).exp2() {
+            let t = stdtri_power_tail(nu, q);
+            return if p < 0.5 { -t } else { t };
+        }
         let a = 0.5 * nu;
         let y = 2.0 * q;
         let subnormal = q < f64::MIN_POSITIVE;
-        if nu <= 1e3 && p > 0.25 && p < 0.75 {
+        if p > 0.25 && p < 0.75 {
             // Solve I_x(1/2, a) = |1 - 2p| (exact) for x = t^2 / (nu + t^2) = 1 - w, which is more
             // accurate than computing `1 - w` if x < 1/2
             let x = crate::betaincinv(0.5, a, (1.0 - 2.0 * p).abs());
@@ -405,6 +412,16 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
         }
         if p < 0.5 { -t } else { t }
     }
+}
+
+fn stdtri_power_tail(nu: f64, q: f64) -> f64 {
+    let a = 0.5 * nu;
+    let ln_nu = ln_dd(nu);
+    let ln_w0 = (ln_dd(q) + 0.5 * ln_nu - ln_dd(stdtri_density_at_zero(a))) / a;
+    // t = sqrt(nu / w) sqrt(1 - w), with w^a (1 + a w / (2(a + 1)) + ...) = q sqrt(nu) / pdf0.
+    // The correction to ln(t) is linear in w, with error O(w^2).
+    let correction = (0.25 / (a + 1.0) - 0.5) * ln_w0.hi.exp();
+    exp_rounded(0.5 * (ln_nu - ln_w0) + correction)
 }
 
 fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
@@ -513,18 +530,20 @@ fn stdtri_density_factor(a: f64, t2_over_nu: f64) -> f64 {
 fn stdtri_newton(nu: f64, q: f64, start: Option<f64>) -> f64 {
     let a = 0.5 * nu;
     let subnormal = q < f64::MIN_POSITIVE;
-    let (mut t, mut err) = start.map_or_else(
+    let (mut t, err) = start.map_or_else(
         || {
             let (t, err) = stdtri_cornish_fisher(nu, ndtri(q));
             (-t, err)
         },
         |t| (t, 1.0),
     );
+    // Unlike in xsf, accept an accurate Cornish-Fisher seed without evaluating beta.
+    let tol = 4.0 * f64::EPSILON;
+    if err <= tol * t {
+        return t;
+    }
     let c = nu.sqrt() * crate::beta(a, 0.5);
     for _ in 0..20 {
-        if err <= 4.0 * f64::EPSILON * t {
-            break;
-        }
         let (ln_fq, f_pdf) = if subnormal && nu <= 3e5 {
             // A subnormal `stdtr` has too few digits, so use ln(stdtr(nu, -t)) =
             // ln(w^a s / (nu B(a, 1/2))) with s = 2F1(a, 1/2; a + 1; w) (DLMF 8.17.7), from the
@@ -542,7 +561,9 @@ fn stdtri_newton(nu: f64, q: f64, start: Option<f64>) -> f64 {
         };
         let dt = ln_fq * f_pdf;
         t += dt;
-        err = dt.abs();
+        if dt.abs() <= tol * t {
+            break;
+        }
     }
     t
 }
