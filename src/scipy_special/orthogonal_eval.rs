@@ -4,7 +4,7 @@
 //! - <https://github.com/scipy/xsf/blob/21e4d6e/include/xsf/orthogonal_eval.h>
 //! - <https://github.com/scipy/xsf/blob/e1800e8/include/xsf/cpu/orthogonal_eval.h>
 
-use core::f64::consts::{LN_2, PI, SQRT_2};
+use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 use core::ops::Range;
 use num_traits::Zero;
 
@@ -1353,6 +1353,95 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: JacobiArg<N>>(n: N, p: f64, q:
 #[inline]
 pub fn eval_sh_legendre<N, Z: JacobiArg<N>>(n: N, z: Z) -> Z {
     z.eval_sh_legendre(n)
+}
+
+/// Evaluate radial Zernike polynomial $R_n^m$ at radius $\rho$.
+///
+/// # Definition
+///
+/// For $n \ge |m|$ and even $n - |m|$, put $k = (n - |m|)/2$. Then
+///
+/// $$ R_n^m(\rho) = \rho^{|m|} P_k^{*(0,|m|)}(\rho^2), $$
+///
+/// where $P_k^{*(0,|m|)}$ is a [shifted Jacobi polynomial](eval_sh_jacobi). Otherwise the result
+/// is zero. In particular, negative orders give the same value as their positive counterparts.
+///
+/// The usual domain is $0 \le \rho \le 1$. The polynomial extends to all real $\rho$.
+/// A NaN radius always returns NaN.
+///
+/// # Examples
+///
+/// ```
+/// use xsf::eval_zernike_radial;
+///
+/// assert_eq!(eval_zernike_radial(2, 0, 0.5), -0.5);
+/// assert_eq!(eval_zernike_radial(3, -1, 0.5), -0.625);
+/// ```
+///
+/// # See also
+/// - [`eval_sh_jacobi`]: Evaluate shifted Jacobi polynomials, $P_n^{*(\alpha,\beta)}$
+/// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha, \beta)}$
+#[must_use]
+pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
+    let m = m.unsigned_abs();
+    if rho.is_nan() {
+        rho
+    } else if n < 0 || m > n as u32 || (n as u32 - m) % 2 != 0 {
+        0.0
+    } else {
+        let k = (n as u32 - m) / 2;
+        let mut sign = if m % 2 == 0 {
+            1.0
+        } else {
+            1.0_f64.copysign(rho)
+        };
+        let (radius, m) = (rho.abs(), f64::from(m));
+        let seed = radius.powf(m);
+        if k == 0 || radius == 1.0 {
+            sign * seed
+        } else if radius == 0.0 {
+            sign * neg_one_pow(k) * seed
+        } else if seed.is_infinite() || radius.is_infinite() {
+            sign * f64::INFINITY
+        } else {
+            // Recover the seed's significand before it rounds to a subnormal or zero.
+            let (mut p, mut exponent) = if seed < f64::MIN_POSITIVE {
+                let log_seed = m * radius.log2();
+                let exponent = log_seed.floor();
+                ((log_seed - exponent).exp2(), exponent as i64)
+            } else {
+                (seed, 0)
+            };
+
+            // Choose the closer Jacobi endpoint (DLMF 18.6.1) and form x - 1 directly.
+            let (a, b, delta) = if radius < FRAC_1_SQRT_2 {
+                sign *= neg_one_pow(k);
+                (m, 0.0, -2.0 * radius * radius)
+            } else {
+                (0.0, m, 2.0 * (radius - 1.0) * (radius + 1.0))
+            };
+
+            // DLMF 18.9.1 on weighted values, with d_j = p_j - (1 + a/j) p_{j-1}.
+            let mut d = (1.0 + m * 0.5) * delta * p;
+            p = (a + 1.0) * p + d;
+            for j in 1..k {
+                const SHIFT: i32 = 512;
+                if exponent < 0 && p.abs().max(d.abs()) > const { pow2(SHIFT) } {
+                    p *= const { pow2(-SHIFT) };
+                    d *= const { pow2(-SHIFT) };
+                    exponent += i64::from(SHIFT);
+                }
+                let j = f64::from(j);
+                let s = 2.0 * j + m;
+                let factor = (s + 2.0) / ((j + 1.0) * (j + m + 1.0));
+                let a1 = 0.5 * (s + 1.0) * factor;
+                let c = j * (j + b) / s * factor;
+                d = (a1 * delta) * p + c * d;
+                p = ((j + a + 1.0) / (j + 1.0)) * p + d;
+            }
+            sign * ldexp_f64(p, exponent.clamp(i32::MIN.into(), i32::MAX.into()) as i32)
+        }
+    }
 }
 
 ///////////////////////////////

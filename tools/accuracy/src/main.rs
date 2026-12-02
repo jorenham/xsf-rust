@@ -458,6 +458,7 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
         ("eval_sh_chebyshev_u_l", &[n, x]) => xsf::eval_sh_chebyshev_u(n as i32, x),
         ("eval_legendre", &[n, x]) => xsf::eval_legendre(n, x),
         ("eval_legendre_l", &[n, x]) => xsf::eval_legendre(n as i32, x),
+        ("eval_zernike_radial", &[n, m, rho]) => xsf::eval_zernike_radial(n as i32, m as i32, rho),
         ("eval_sh_legendre", &[n, x]) => xsf::eval_sh_legendre(n, x),
         ("eval_sh_legendre_l", &[n, x]) => xsf::eval_sh_legendre(n as i32, x),
         ("eval_genlaguerre", &[n, a, x]) => xsf::eval_genlaguerre(n, a, x),

@@ -1228,6 +1228,8 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>roots_hermite_h.1</code><sup>§</sup></td><td>n ∈ {1, …, 1000} (log)<br>k ∈ {1, …, n}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>4.5e-13</samp></td><td align="right" nowrap><samp>1.5e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>roots_hermite_he.0</code><sup>§</sup></td><td>n ∈ {1, …, 1000} (log)<br>k ∈ {1, …, n}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>4.0e-14</samp></td><td align="right" nowrap><samp>1.6e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>roots_hermite_he.1</code><sup>§</sup></td><td>n ∈ {1, …, 1000} (log)<br>k ∈ {1, …, n}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>5.0e-13</samp></td><td align="right" nowrap><samp>1.0e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>eval_zernike_radial</code><sup>‖¶</sup></td><td>n ∈ {0, …, 100}<br>m ∈ {0, …, n} (n − m even)<br>ρ ∈ [0, 1]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>7.8e-16</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>eval_zernike_radial</code><sup>‖¶</sup></td><td>n ∈ {0, …, 1000}<br>m ∈ {0, …, n} (n − m even)<br>ρ ∈ [0, 1]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.4e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 </tbody>
 </table>
 
@@ -1238,6 +1240,10 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <sup>‡</sup> Complex $`z`$ has an `f64` degree, also in the rows with $`n \in \{\ldots\}`$.
 
 <sup>§</sup> Node (`.0`) or weight (`.1`) $`k`$ of the $`n`$-point rule, with the nodes in ascending order.
+
+<sup>‖</sup> Arb reference.
+
+<sup>¶</sup> Absolute error with $`A = 1`$.
 
 ## Hypergeometric functions
 

@@ -127,6 +127,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`eval_sh_jacobi`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_sh_jacobi.html)             | `eval_gengegenbauer`                                |
 |                                                                                                                        | `eval_sh_jacobi`                                    |
 | [`eval_sh_legendre`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_sh_legendre.html)         | `eval_sh_legendre`                                  |
+|                                                                                                                        | `eval_zernike_radial`                               |
 | [`exp1`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.exp1.html)                                 | `exp1`                                              |
 | [`exp10`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.exp10.html)                               | `exp10`                                             |
 | [`exp2`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.exp2.html)                                 | `exp2`                                              |
