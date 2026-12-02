@@ -3,9 +3,11 @@
 //! Original authors: Pauli Virtanen, Eric Moore
 
 use crate::betaln;
-use crate::utils::{LN_PI, is_neg_int, neg_one_pow};
-use crate::xsf::cephes::{beta, gamma, gammasgn, lbeta, lgam_ratio, lgam1p, poch, rgamma};
-use crate::xsf::trig::{cephes_sinpi, sinpi_sub, sinpi_sub_reduce};
+use crate::utils::{EGAMMA, FRAC_PI_SQ_6, LN_PI, is_neg_int, neg_one_pow};
+use crate::xsf::cephes::{
+    ZETA, beta, gamma, gammasgn, lbeta, lgam_ratio, lgam1p, poch, psi, rgamma,
+};
+use crate::xsf::trig::{cephes_cospi, cephes_sinpi, sinpi_sub, sinpi_sub_reduce};
 
 use core::f64::consts::PI;
 
@@ -85,7 +87,8 @@ pub fn binomln(n: f64, k: f64) -> f64 {
     let h = n - k;
     let k_first = k <= h;
     let (a, b) = if k_first { (k, h) } else { (h, k) };
-    if a >= -0.5 {
+    // The small gamma ratio also applies across the reflection boundary.
+    if a >= -0.5 || (n > -0.5 && b <= (1.0 + a) / 32.0) {
         return binomln_beta(n, a, b);
     }
 
@@ -131,18 +134,69 @@ pub fn binomln(n: f64, k: f64) -> f64 {
         return s.abs().ln() + t.ln() - sn.abs().ln() - LN_PI + betaln(-a, -b);
     }
 
+    if b == 0.0 {
+        return 0.0;
+    }
+    if b.abs() <= f64::EPSILON * sn.abs() {
+        // For a tiny step relative to the pole distance, combine terms before scaling by b.
+        let x = 1.0 + n;
+        return b * ((psi(x) + EGAMMA) - b * (crate::trigamma(x) + FRAC_PI_SQ_6) / 2.0);
+    }
+
+    let ratio = s / sn;
+    let log_sine_ratio = if b.abs() <= 0.25 && (0.5..=1.5).contains(&ratio) {
+        // sin(pi * (n - b)) / sin(pi * n) = cos(pi * b) - cot(pi * n) sin(pi * b).
+        let delta = -2.0 * cephes_sinpi(0.5 * b).powi(2) - cephes_cospi(n) / sn * cephes_sinpi(b);
+        delta.ln_1p()
+    } else {
+        ratio.abs().ln()
+    };
     let c = -n - 1.0;
-    binomln_beta(b + c, b, c) + (s / sn).abs().ln()
+    binomln_beta(b + c, b, c) + log_sine_ratio
 }
 
-// ln(Gamma(1 + n) / (Gamma(1 + a) Gamma(1 + b))), with a + b = n and a, b >= -1/2.
+// ln(Gamma(1 + n) / (Gamma(1 + a) Gamma(1 + b))), with a + b = n and a, b > -1.
 fn binomln_beta(n: f64, a: f64, b: f64) -> f64 {
     let (a, b) = if a.abs() <= b.abs() { (a, b) } else { (b, a) };
     if a == 0.0 {
         return 0.0;
     }
+    if n.abs().max(b.abs()) <= 0.25 {
+        // Factor a*b out of the Taylor series of lgam1p(n) - lgam1p(a) - lgam1p(b).
+        // The tail sum_{j > 32} (j - 1) r^(j - 2) zeta(j) is below 1e-17 at r = 1/4.
+        let (mut d, mut pa, mut pb) = (2.0, -a, -b);
+        let mut sum = 0.0;
+        for (i, &zeta) in ZETA[..31].iter().enumerate() {
+            // For j = i + 2, d = ((-n)^j - (-a)^j - (-b)^j) / (a * b).
+            sum += zeta * d / (i + 2) as f64;
+            d = -n * d + pa + pb;
+            pa *= -a;
+            pb *= -b;
+        }
+        return a * (b * sum);
+    }
     if a.abs() <= 0.5 && n >= -0.75 {
-        return lgam_ratio(1.0 + b, a) - lgam1p(a);
+        let x = 1.0 + b;
+        if a.abs() <= f64::EPSILON / 4.0 {
+            // Combine the linear terms before multiplying by a, which can be subnormal.
+            return a * (psi(x) + EGAMMA);
+        }
+        let y = x + a;
+        let ratio = if y == x {
+            a * psi(x)
+        } else if a.abs() <= x.min(y) / 32.0 {
+            // Four-point Gauss-Legendre on [x, y] avoids differencing the Lanczos sums.
+            const OUTER_NODE: f64 = 0.861_136_311_594_052_6 / 2.0;
+            const INNER_NODE: f64 = 0.339_981_043_584_856_26 / 2.0;
+            const OUTER_WEIGHT: f64 = 0.347_854_845_137_453_85 / 2.0;
+            const INNER_WEIGHT: f64 = 0.652_145_154_862_546_1 / 2.0;
+            let m = x + 0.5 * a;
+            a * (OUTER_WEIGHT * (psi(m - a * OUTER_NODE) + psi(m + a * OUTER_NODE))
+                + INNER_WEIGHT * (psi(m - a * INNER_NODE) + psi(m + a * INNER_NODE)))
+        } else {
+            lgam_ratio(x, a)
+        };
+        return ratio - lgam1p(a);
     }
     -betaln(1.0 + a, 1.0 + b) - (1.0 + n).ln()
 }
