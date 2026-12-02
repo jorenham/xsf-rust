@@ -5,11 +5,12 @@
 use crate::betaln;
 use crate::utils::{EGAMMA, FRAC_PI_SQ_6, LN_PI, is_neg_int, neg_one_pow};
 use crate::xsf::cephes::{
-    ZETA, beta, gamma, gammasgn, lbeta, lgam_ratio, lgam1p, poch, psi, rgamma,
+    LGAM_STIRLING_MIN, ZETA, beta, gamma, gammasgn, lbeta, lbeta_stirling, lgam_ratio, lgam1p,
+    poch, psi, rgamma,
 };
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi, sinpi_sub, sinpi_sub_reduce};
 
-use core::f64::consts::PI;
+use core::f64::consts::{LN_2, PI};
 
 /// From this `n`, with `0 < k <= n / 1e10` and a finite `binom` (so `k < 30`), the first neglected
 /// terms of the ratio expansion in `binom`, `-k^2 (k - 1)^2 / (12 n^3)` and `~k / (120 n^4)`
@@ -197,6 +198,10 @@ fn binomln_beta(n: f64, a: f64, b: f64) -> f64 {
             lgam_ratio(x, a)
         };
         return ratio - lgam1p(a);
+    }
+    if b >= f64::MAX / f64::from(f64::MAX_EXP) && a >= LGAM_STIRLING_MIN {
+        // Combine the large Stirling terms before the individual log gammas can overflow.
+        return -lbeta_stirling(1.0 + b, 1.0 + a) - (0.5 * a + 0.5 * b).ln() - LN_2;
     }
     -betaln(1.0 + a, 1.0 + b) - (1.0 + n).ln()
 }
