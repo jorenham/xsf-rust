@@ -18,7 +18,7 @@ use core::iter;
 
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp, exp_rounded,
-    fold_exp, hyp2f1_poly_dd, hyp2f1_recur, ln_dd, mul_gamma_ratio,
+    fold_exp, hyp2f1_poly_dd, hyp2f1_recur, ln_dd, mul_gamma_ratio, mul_gamma_ratio_subnormal_den,
 };
 use crate::utils::{is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
@@ -1249,7 +1249,7 @@ fn cut_near_pole(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
         if phase == 0.0 || g.hi <= 0.0 && g.is_integer() {
             return Some(Scaled::ZERO);
         }
-        mul_gamma_ratio([], [g, w], || {
+        mul_gamma_ratio_subnormal_den([], [g, w], || {
             let mut y = hyp2f1_recur(u, v, w, z)?.mul_exp(power);
             y.m *= phase;
             Some(y)

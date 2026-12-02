@@ -4602,6 +4602,27 @@ fn test_hyp2f1_f64_x_gt_1_rounded_euler_near_pole() {
 }
 
 #[test]
+fn test_hyp2f1_f64_cut_near_pole_subnormal_upper() {
+    let b = -DENORM_MIN;
+    let c = -1.0 - f64::EPSILON;
+    for (a, c, x) in [(1.0, c, 1.5), (2.0, -2.0 - 2.0 * f64::EPSILON, 2.0), (2.0, c, 5e307)] {
+        assert_eq!(xsf::hyp2f1(a, b, c, x), 1.0);
+        assert_eq!(xsf::hyp2f1(b, a, c, x), 1.0);
+    }
+}
+
+#[test]
+fn test_hyp2f1_f64_cut_near_pole_huge_x() {
+    let b = -1.0 - f64::EPSILON;
+    let c = -1.0 + f64::EPSILON / 2.0;
+    let expected = 1.500_000_000_000_236_5e308; // Re(Arb)
+    for (a, b) in [(1.0, b), (b, 1.0)] {
+        assert!((xsf::hyp2f1(a, b, c, 5e307) / expected - 1.0).abs() < 5e-14);
+        assert_eq!(xsf::hyp2f1(a, b, c, 1e308), f64::INFINITY);
+    }
+}
+
+#[test]
 fn test_hyp2f1_f64_c_eq_b_large_exponent() {
     // for c = b and -1 <= x < 1, (1 - x)^-a (DLMF 15.4.6) without rounding 1 - x first, in
     // either order of a and b; references: Arb
