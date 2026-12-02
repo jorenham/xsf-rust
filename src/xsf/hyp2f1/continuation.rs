@@ -85,6 +85,23 @@ fn hyp2f1_taylor_step<T: Num + AddAssign, const N: usize>(
     Some((next, [abs_sum, abs_derivative / h.abs()], terms))
 }
 
+fn real_taylor_step<const N: usize>(
+    a: f64,
+    b: f64,
+    c: f64,
+    p: C64,
+    h: C64,
+    initial: [[C64; 2]; N],
+    terms: u64,
+) -> Option<([[C64; 2]; N], [f64; 2], u64)> {
+    let real = initial.map(|v| v.map(|v| v.re));
+    hyp2f1_taylor_step(a, b, c, p.re, h.re, real, terms)
+        .filter(|(next, abs, _)| {
+            next.iter().flatten().all(|v| v.is_normal()) && abs.iter().all(|v| v.is_finite())
+        })
+        .map(|(next, abs, remaining)| (next.map(|v| v.map(C64::from)), abs, remaining))
+}
+
 /// A Taylor step from center to center + increment, kept for the backward error pass.
 struct TaylorStep {
     center: C64,
@@ -194,7 +211,7 @@ fn hyp2f1_continued(
     // steps, whose columns start from F = 1, F' = 0 and F = 0, F' = 1. The estimate does not count
     // the roundings of the partial sums, so it may fall short by about 10%, which
     // the factor 2 in the comparison below absorbs.
-    let mut steps = Vec::new();
+    let mut steps = Vec::<TaylorStep>::new();
     // (with x = [F, F'] 2^-scale, as they can overflow on the way to a result in range)
     let (mut x, mut p, mut turned, mut terms, mut scale) = (x, start, 0.0, TAYLOR_MAX_TERMS, 0);
     // Advancing the two unit perturbations in [F, F'] gives the transfer columns.
@@ -203,11 +220,16 @@ fn hyp2f1_continued(
         if let Some(columns) = step.columns {
             return Some(columns);
         }
-        let (columns, _, remaining) =
-            hyp2f1_taylor_step(a, b, c, step.center, step.increment, basis, *terms)?;
+        // A normal real solve matches the complex fallback in values and term count.
+        let (columns, _, remaining) = if step.center.re < end {
+            real_taylor_step(a, b, c, step.center, step.increment, basis, *terms)
+        } else {
+            hyp2f1_taylor_step(a, b, c, step.center, step.increment, basis, *terms)
+        }?;
         *terms = remaining;
         Some(columns)
     };
+    let radial_columns_pending = |step: &TaylorStep| step.center.re < end && step.columns.is_none();
     while p != z {
         let radial = p.re < end;
         let q = if radial {
@@ -225,35 +247,33 @@ fn hyp2f1_continued(
             return None;
         }
         let h = q - p;
-        // With a reference, the backward pass often rejects the retry before needing the arc
-        // columns. Radial steps count theirs in the real trial, so that running out of terms
-        // still triggers the complex fallback.
-        let defer = reference.is_some() && !radial;
-        let (next, abs_sums, remaining, columns) = if defer {
-            let ([next], abs_sums, remaining) = hyp2f1_taylor_step(a, b, c, p, h, [x], terms)?;
-            (next, abs_sums, remaining, None)
+        let real = radial
+            // Preserve signed zeros at real targets.
+            && !z.is_real()
+            // Avoid scaled division since p * (1 - p) >= h / 2 on radial steps.
+            && h.re >= 2.0 * DIV_SCALE_BELOW
+            && x.iter().all(|v| v.is_real() && v.re.is_normal());
+        // Unscaled division and a +0 imaginary derivative keep the complex sums at +0 imaginary.
+        let defer =
+            reference.is_some() && (!radial || (real && p.is_real() && x[1].im.is_sign_positive()));
+        let deferred = match (defer, radial) {
+            (true, true) => real_taylor_step(a, b, c, p, h, [x], terms),
+            (true, false) => Some(hyp2f1_taylor_step(a, b, c, p, h, [x], terms)?),
+            (false, _) => None,
+        };
+        let (next, abs_sums, remaining, columns) = if let Some(([next], abs, left)) = deferred {
+            (next, abs, left, None)
         } else {
+            // Keep the primary result if an eager step needs the original term budget.
+            if radial && steps.last().is_some_and(radial_columns_pending) {
+                return None;
+            }
             let initial = [x, basis[0], basis[1]];
-            let real_step = if radial
-                // Preserve signed zeros at real targets.
-                && !z.is_real()
-                // Avoid scaled division since p * (1 - p) >= h / 2 on radial steps.
-                && h.re >= 2.0 * DIV_SCALE_BELOW
-                && x.iter().all(|v| v.is_real() && v.re.is_normal())
-            {
-                let real = initial.map(|v| v.map(|v| v.re));
-                hyp2f1_taylor_step(a, b, c, p.re, h.re, real, terms)
-                    .filter(|(next, abs, _)| {
-                        next.iter().flatten().all(|v| v.is_normal())
-                            && abs.iter().all(|v| v.is_finite())
-                    })
-                    .map(|(next, abs, remaining)| (next.map(|v| v.map(C64::from)), abs, remaining))
-            } else {
-                None
-            };
-            let ([next, t0, t1], abs_sums, remaining) =
-                real_step.or_else(|| hyp2f1_taylor_step(a, b, c, p, h, initial, terms))?;
-            (next, abs_sums, remaining, Some([t0, t1]))
+            let ([next, t0, t1], abs, left) = real
+                .then(|| real_taylor_step(a, b, c, p, h, initial, terms))
+                .flatten()
+                .or_else(|| hyp2f1_taylor_step(a, b, c, p, h, initial, terms))?;
+            (next, abs, left, Some([t0, t1]))
         };
         terms = remaining;
         steps.push(TaylorStep {
@@ -265,8 +285,11 @@ fn hyp2f1_continued(
         });
         // If the computed cosine exceeds 1, an intermediate arc point can land left of end and
         // trigger another radial step. Charge deferred columns to the budget before that step.
-        if defer && q != z && q.re < end {
+        if defer && !radial && q != z && q.re < end {
             for step in &mut steps {
+                if radial_columns_pending(step) {
+                    return None;
+                }
                 step.columns = Some(transfer_columns(step, &mut terms)?);
             }
         }
