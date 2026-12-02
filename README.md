@@ -247,6 +247,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`kvp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kvp.html)                                   | `bessel_k_prime`                                    |
 | [`laguerre`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.laguerre.html)                         |                                                     |
 | [`lambertw`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lambertw.html)                         | `lambertw`                                          |
+|                                                                                                                        | `lambertw_bp`                                       |
 | [`legendre`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.legendre.html)                         |                                                     |
 | [`legendre_p`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.legendre_p.html)                     | `legendre_p`                                        |
 | [`legendre_p_all`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.legendre_p_all.html)             | `legendre_p_all`                                    |

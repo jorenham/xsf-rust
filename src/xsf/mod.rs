@@ -102,7 +102,7 @@ pub use kelvin::{
     bei, bei_zeros, beip, beip_zeros, ber, ber_zeros, berp, berp_zeros, kei, kei_zeros, keip,
     keip_zeros, kelvin, kelvin_zeros, ker, ker_zeros, kerp, kerp_zeros,
 };
-pub use lambertw::lambertw;
+pub use lambertw::{lambertw, lambertw_bp};
 pub use legendre::{
     assoc_legendre_p, assoc_legendre_p_all, assoc_legendre_p_norm, assoc_legendre_p_norm_all,
     assoc_legendre_q_all, legendre_p, legendre_p_all, legendre_q_all, sph_legendre_p,
