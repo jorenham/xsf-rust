@@ -319,6 +319,21 @@ fn test_stdtri_halley() {
 }
 
 #[test]
+fn test_stdtri_small_nu() {
+    // Arb references at the exact f64 inputs.
+    for (nu, p, t) in [
+        (0.002, 0.2, -2.088_555_449_140_930_2e197),
+        (0.003, 0.499, -0.039_383_439_725_830_895),
+        (3.7, 0.055, -2.093_793_905_720_709_3),
+        (0.5, 0.12, -7.121_290_049_567_876),
+        (0.75, 1e-230, -9.756_527_921_714_858e305),
+        (1e-12, 0.5 - f64::EPSILON, -4.440_892_244_472_296e-10),
+    ] {
+        xsref::np_assert_allclose!([xsf::stdtri(nu, p)], [t], rtol = 3e-16);
+    }
+}
+
+#[test]
 fn test_stdtri_power_tail() {
     // Arb references at the exact f64 inputs.
     for (nu, p, t) in [

@@ -74,7 +74,7 @@ pub(crate) fn incbet_pseries_sum(a: f64, b: f64, x: f64) -> f64 {
 }
 
 /// `incbet_pseries_sum`, up to terms of at most `z`
-fn incbet_pseries_sum_to(a: f64, b: f64, x: f64, z: f64) -> f64 {
+pub(crate) fn incbet_pseries_sum_to(a: f64, b: f64, x: f64, z: f64) -> f64 {
     let mut u = (1.0 - b) * x;
     let mut v = u / (a + 1.0);
     let t1 = v;

@@ -22,7 +22,7 @@ const MAXITER: u32 = 500;
 
 /// Integer Hurwitz zeta values `zeta(k, 1)` starting at `k = 2`.
 // Unlike in xsf, reuse the integer Hurwitz zeta evaluations across calls.
-pub(super) static ZETA: LazyLock<[f64; 56]> =
+pub(crate) static ZETA: LazyLock<[f64; 56]> =
     LazyLock::new(|| core::array::from_fn(|i| zeta(f64::from(i as u32 + 2), 1.0)));
 
 /// Compute lgam(x + 1) around x = 0 using its Taylor series.
