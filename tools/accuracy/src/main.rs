@@ -141,6 +141,8 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("lanczos_sum_expg_scaled", &[x]) => xsf::lanczos_sum_expg_scaled(x),
         // error function and normal distribution
         ("erf", &[x]) => xsf::erf(x),
+        ("erfdiff", &[a, b]) => xsf::erfdiff(a, b),
+        ("erfdiff_ln", &[a, b]) => xsf::erfdiff_ln(a, b),
         ("erfc", &[x]) => xsf::erfc(x),
         ("erfcx", &[x]) => xsf::erfcx(x),
         ("erfinv", &[y]) => xsf::erfinv(y),

@@ -105,6 +105,8 @@ lists the functions that SciPy computes with another library than xsf.
 | [`erfc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfc.html)                                 | `erfc`                                              |
 | [`erfcinv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfcinv.html)                           | `erfcinv`                                           |
 | [`erfcx`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfcx.html)                               | `erfcx`                                             |
+|                                                                                                                        | `erfdiff`                                           |
+|                                                                                                                        | `erfdiff_ln`                                        |
 | [`erfi`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfi.html)                                 | `erfi`                                              |
 | [`erfinv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfinv.html)                             | `erfinv`                                            |
 | [`euler`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.euler.html)                               | `euler`                                             |

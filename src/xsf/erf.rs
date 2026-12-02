@@ -1,13 +1,15 @@
 //! The `voigt_profile` is translated into pure Rust from `xsf/erf.h` (scipy/xsf@09c93c7), and the
 //! other functions use `xsf/faddeeva.rs`.
 
-use core::f64::consts::{FRAC_1_SQRT_2, FRAC_2_PI, PI};
+use core::cmp::Ordering;
+use core::f64::consts::{FRAC_1_SQRT_2, FRAC_2_PI, FRAC_2_SQRT_PI, PI};
 
 use num_complex::Complex64;
 
 use crate::utils::{SQRT_FRAC_2_PI, SQRT_TAU_DOWN, mul_exp, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, two_prod};
+use crate::xsf::cephes::mul_exp_sq;
 use crate::xsf::phase::{self, Quadrant, ReducedPhase};
 
 pub trait ErfArg: crate::sealed::Sealed {
@@ -402,6 +404,122 @@ fn recentered_phase(phase: f64, lo: f64) -> ReducedPhase {
 #[inline]
 pub fn erf<T: ErfArg>(z: T) -> T {
     z.erf()
+}
+
+/// Difference of error functions $\erf(b) - \erf(a)$ for real endpoints
+///
+/// By the definition of the error function (<https://dlmf.nist.gov/7.2.E1>),
+/// this is $2/\sqrt{\pi}$ times the integral of $e^{-t^2}$ from $a$ to $b$.
+///
+/// Equal endpoints return positive zero. Reversing distinct endpoints negates the result,
+/// including when it underflows to zero. Infinite endpoints use $\erf(\pm\infty)=\pm1$.
+/// A NaN endpoint returns NaN.
+///
+/// See also [`erfdiff_ln`] for the natural logarithm of the magnitude.
+#[must_use]
+pub fn erfdiff(a: f64, b: f64) -> f64 {
+    match a.partial_cmp(&b) {
+        Some(Ordering::Less) => erfdiff_ordered(a, b),
+        Some(Ordering::Greater) => -erfdiff_ordered(b, a),
+        Some(Ordering::Equal) => 0.0,
+        None => f64::NAN,
+    }
+}
+
+fn erfdiff_ordered(mut a: f64, mut b: f64) -> f64 {
+    let h = b - a;
+    if h < f64::MIN_POSITIVE {
+        return FRAC_2_SQRT_PI * h;
+    }
+    if b <= 0.0 {
+        (a, b) = (-b, -a);
+    }
+    if a == 0.0 {
+        erf(b)
+    } else if a < 0.0 || a <= 0.25 && h >= 0.5 {
+        erf(b) - erf(a)
+    } else if b == f64::INFINITY {
+        erfc(a)
+    } else if a >= 28.0 {
+        // exp(-28^2) rounds to zero.
+        0.0
+    } else {
+        mul_exp_sq(erfdiff_factor(a, b, h), -1.0, a)
+    }
+}
+
+/// Natural logarithm of the absolute error function difference for real endpoints
+///
+/// Returns $\ln|\erf(b) - \erf(a)|$, where the error function is defined in
+/// <https://dlmf.nist.gov/7.2.E1>. Swapping the endpoints leaves the result unchanged.
+///
+/// Equal endpoints return negative infinity. Infinite endpoints use $\erf(\pm\infty)=\pm1$.
+/// A NaN endpoint returns NaN. The logarithm can remain finite even when [`erfdiff`]
+/// underflows to zero.
+///
+/// When $|\erf(b) - \erf(a)|$ is close to one, the result has small absolute error and may
+/// have large relative error.
+#[must_use]
+pub fn erfdiff_ln(a: f64, b: f64) -> f64 {
+    match a.partial_cmp(&b) {
+        Some(Ordering::Less) => erfdiff_ln_ordered(a, b),
+        Some(Ordering::Greater) => erfdiff_ln_ordered(b, a),
+        Some(Ordering::Equal) => f64::NEG_INFINITY,
+        None => f64::NAN,
+    }
+}
+
+fn erfdiff_ln_ordered(mut a: f64, mut b: f64) -> f64 {
+    if -a > b {
+        (a, b) = (-b, -a);
+    }
+    let h = b - a;
+    if h < f64::MIN_POSITIVE {
+        // A subnormal width implies a negligible Gaussian correction.
+        h.ln() + FRAC_2_SQRT_PI.ln()
+    } else if a < 0.0 && b < 0.375 {
+        // Sum the small terms directly before taking the logarithm.
+        (erf(-a) + erf(b)).ln()
+    } else if a < 0.0 {
+        (erf(-a) - erfc(b)).ln_1p()
+    } else if a <= 0.5 && h >= 0.5 {
+        (-(erf(a) + erfc(b))).ln_1p()
+    } else {
+        erfdiff_factor(a, b, h).ln() - a * a
+    }
+}
+
+// exp(a^2) * (erf(b) - erf(a)) for 0 <= a < b.
+fn erfdiff_factor(a: f64, b: f64, h: f64) -> f64 {
+    let q = h * (a + 0.5 * h);
+    if h <= 0.5 && q <= 0.5 {
+        // Midpoint expansion of exp(-q*t - k*t^2), averaged over -1 <= t <= 1.
+        let k = 0.25 * h * h;
+        let size = h.max(q);
+        let correction = if size <= 1e-4 {
+            (q * q - 2.0 * k) / 6.0
+        } else {
+            let (mut prev, mut curr) = (1.0, -q);
+            let mut correction = 0.0;
+            // The first omitted even term contributes at most 1.8e-17.
+            let degree = if size <= 0.125 { 10 } else { 18 };
+            for n in 2..=degree {
+                (prev, curr) = (curr, (-q * curr - 2.0 * k * prev) / f64::from(n));
+                if n % 2 == 0 {
+                    correction += curr / f64::from(n + 1);
+                }
+            }
+            correction
+        };
+        return (FRAC_2_SQRT_PI * (-h * (a + 0.25 * h)).exp() * (1.0 + correction)) * h;
+    }
+    let x = erfcx(a);
+    if q >= 19.0 {
+        // The discarded tail is at most exp(-38) < EPSILON/4 of the retained tail.
+        x
+    } else {
+        x - (-2.0 * q).exp() * erfcx(b)
+    }
 }
 
 /// Complementary error function $1 - \erf(z)$ for real or complex input

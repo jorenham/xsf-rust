@@ -85,7 +85,7 @@ pub use digamma::digamma;
 pub use digammainv::digammainv;
 pub use ellint_carlson::{elliprc, elliprd, elliprf, elliprg, elliprj};
 pub use ellip::{ellipe, ellipeinc, ellipj, ellipk, ellipkinc, ellipkm1};
-pub use erf::{dawsn, erf, erf_zeros, erfc, erfcx, erfi, voigt_profile, wofz};
+pub use erf::{dawsn, erf, erf_zeros, erfc, erfcx, erfdiff, erfdiff_ln, erfi, voigt_profile, wofz};
 pub use evalpoly::cevalpoly;
 pub use exp::{exp2, exp10, expm1};
 pub use expint::{exp1, expi, scaled_exp1};
