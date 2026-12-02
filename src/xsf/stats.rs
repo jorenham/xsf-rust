@@ -18,7 +18,8 @@ use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
-    betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum, lgam, lgam1p, mul_exp_sq,
+    betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum, lgam, lgam_stirling_corr, lgam1p,
+    mul_exp_sq,
 };
 use crate::xsf::multivariate_normal::{LAGUERRE_W20, LAGUERRE_X20};
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
@@ -365,6 +366,12 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
         let t = stdtri_newton(nu, q, None);
         if p < 0.5 { -t } else { t }
     } else {
+        // Bound the Cornish-Fisher inputs (|z| < 4.754 and 1 / nu <= 1/4).
+        if (4.0..=1e3).contains(&nu) && q >= 1e-6 {
+            if let Some(t) = stdtri_halley(nu, q) {
+                return if p < 0.5 { -t } else { t };
+            }
+        }
         let a = 0.5 * nu;
         let y = 2.0 * q;
         let subnormal = q < f64::MIN_POSITIVE;
@@ -399,6 +406,71 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
     }
 }
 
+fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
+    let a = 0.5 * nu;
+    let pdf0 = stdtri_density_at_zero(a);
+    let center = Dd::new(0.5) - q;
+    let mut t = -stdtri_cornish_fisher(nu, ndtri(q)).0;
+    for _ in 0..8 {
+        let t2 = Dd::new(t) * t;
+        let sum = t2 + nu;
+        let x = t2 / sum;
+        let w = Dd::ONE - x;
+        let step = if a * x.hi <= 1.0 {
+            // Centered beta series (DLMF 8.17.7), with sqrt(x) = t sqrt(w / nu).
+            let s = Dd::ONE + 0.5 * incbet_pseries_sum(0.5, a, x.hi);
+            let pdf = stdtri_density_factor(a, t2.hi / nu) * pdf0.hi;
+            (center - s * pdf0 * t * w.sqrt()).hi / pdf
+        } else {
+            let (cf, cut_off) = incbet_cf_factor(a, 0.5, w.hi, x.hi);
+            if cut_off {
+                break;
+            }
+            // For Q = I_w(a, 1/2) / 2, Q / pdf = cf t / nu.
+            let pdf = (w.log() * (Dd::new(a) + 0.5)).exp() * pdf0;
+            (pdf * cf * t / nu - q).hi / pdf.hi
+        };
+        let correction = 1.0 - step * (a + 0.5) * t / sum.hi;
+        let dt = step / correction;
+        let next = t + dt;
+        if !(correction >= 0.5 && next > 0.0 && next.is_finite()) {
+            break;
+        }
+        if dt.abs() <= f64::EPSILON * t {
+            return Some(next);
+        }
+        t = next;
+    }
+    None
+}
+
+fn stdtri_density_at_zero(a: f64) -> Dd {
+    const INV_SQRT_TAU: Dd = Dd {
+        hi: 0.398_942_280_401_432_7,
+        lo: -2.492_327_202_277_73e-17,
+    };
+    // Shift to the Stirling series (DLMF 5.11.1). The large terms of the log-Gamma ratio
+    // reduce to log(x) / 2 + x log1pmx(1 / (2x)).
+    let n = (13.0 - a).ceil().max(0.0) as u32;
+    let x = Dd::new(a) + f64::from(n);
+    let c = x.hi * crate::log1pmx(0.5 / x.hi) + lgam_stirling_corr(x.hi + 0.5)
+        - lgam_stirling_corr(x.hi);
+    let f = INV_SQRT_TAU * (Dd::ONE + c.exp_m1());
+    if n == 0 {
+        return f;
+    }
+    let (num, den) = (0..n).fold((Dd::ONE, Dd::ONE), |(num, den), k| {
+        let y = Dd::new(a) + f64::from(k);
+        (num * y, den * (y + 0.5))
+    });
+    f * (x / a).sqrt() * num / den
+}
+
+// Student t density divided by its value at zero (differentiate DLMF 8.17.1-2).
+fn stdtri_density_factor(a: f64, t2_over_nu: f64) -> f64 {
+    (-(a + 0.5) * t2_over_nu.ln_1p()).exp()
+}
+
 /// The `t > 0` with `stdtr(nu, -t) = q`, by Newton's method on `ln(stdtr)`
 ///
 /// It starts from `start` or from the Cornish-Fisher expansion.
@@ -429,7 +501,7 @@ fn stdtri_newton(nu: f64, q: f64, start: Option<f64>) -> f64 {
             (ln_f - q.ln(), s / (nu * w).sqrt())
         } else {
             let f = stdtr(nu, -t);
-            let pdf = (-(a + 0.5) * (t * t / nu).ln_1p()).exp() / c;
+            let pdf = stdtri_density_factor(a, t * t / nu) / c;
             ((f / q).ln(), f / pdf)
         };
         let dt = ln_fq * f_pdf;
