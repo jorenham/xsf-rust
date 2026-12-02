@@ -1106,6 +1106,63 @@ xsref::tests! {
 }
 
 #[test]
+fn test_bessel_k_ln() {
+    // Arb at the exact binary64 inputs.
+    for (v, x, expected) in [
+        (0.0, DENORM_MIN, 6.612_788_072_178_832),
+        (1e-5, DENORM_MIN, 6.612_797_311_637_99),
+        (0.75, DENORM_MIN, 558.360_048_097_327_3),
+        (0.99, 1e-320, 729.457_891_817_023_3),
+        (4.25, 1e-100, 982.965_849_786_739_6),
+        (0.5, 0.5364, 8.289_164_320_342_524e-4),
+        (0.8968, 0.6802, -4.078_651_825_440_086e-5),
+        (0.2877, 1.965, -2.112_036_103_292_288),
+        (21.3, 13.3, 0.124_013_223_842_904_99),
+        (31.99, 20.33, 0.009_053_226_447_636_564),
+        (32.0, 20.34, 0.002_575_652_833_993_500_5),
+        (0.25, 10.0, -10.934_449_541_935_013),
+        (1.0, 5.0, -5.510_369_296_585_223),
+        (0.75, 720.0, -723.063_617_389_977_5),
+        (200.0, 1.0, 995.868_702_479_865),
+        (200.0, DENORM_MIN, 149_883.884_343_033_54),
+        (1e4, 5e3, 3_251.579_703_294_463),
+        (1e4, 6_622.0, 5.369_342_117_457_931),
+        (1.2e5, 9e4, -18_172.258_763_705_177),
+        (1e8, 1e8, -53_284_006.693_191_014),
+        (0.75, 1e300, -1e300),
+        (49.5, 1e300, -1e300),
+    ] {
+        let actual = xsf::bessel_k_ln(v, x);
+        assert!(
+            (actual - expected).abs() <= 4.0 * f64::EPSILON * expected.abs().max(1.0),
+            "bessel_k_ln({v}, {x}) = {actual}, expected {expected}"
+        );
+        assert_eq!(actual, xsf::bessel_k_ln(-v, x));
+    }
+}
+
+#[test]
+fn test_bessel_k_ln_special_values() {
+    let f = xsf::bessel_k_ln;
+    let inf = f64::INFINITY;
+    for v in [0.0, 0.5, -0.5, 200.0, f64::MAX] {
+        assert_eq!(f(v, 0.0), inf);
+        assert_eq!(f(v, -0.0), inf);
+        assert_eq!(f(v, inf), -inf);
+        assert!(f(v, -1.0).is_nan());
+        assert!(f(v, -inf).is_nan());
+        assert!(f(v, f64::NAN).is_nan());
+    }
+    for v in [f64::NAN, inf, -inf] {
+        assert!(f(v, 1.0).is_nan());
+        assert!(f(v, 0.0).is_nan());
+        assert!(f(v, inf).is_nan());
+    }
+    assert_eq!(f(f64::MAX, 1.0), inf);
+    assert_eq!(f(32.0, f64::MAX), -f64::MAX);
+}
+
+#[test]
 fn test_bessel_k_near_overflow() {
     // mpmath: besselk(v, x) and besselk(v, x) * exp(x)
     let actual = [

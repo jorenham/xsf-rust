@@ -14,10 +14,10 @@ use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LN_SQRT_2PI_DD, LOG2, two_sum,
+    DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, two_sum,
 };
 use crate::xsf::cephes::{
-    LGAM_STIRLING_MIN, ikv_asymptotic_uniform_sums, ikv_asymptotic_uniform_sums_from, lgam1p,
+    LGAM_STIRLING_MIN, ikv_asymptotic_uniform_sums, ikv_asymptotic_uniform_sums_from, lgam, lgam1p,
 };
 use crate::xsf::complex::Num as _;
 use crate::xsf::log_exp::log1mexp;
@@ -392,9 +392,7 @@ fn bessel_i_ln_series(v: f64, x: f64) -> f64 {
 }
 
 // DLMF 10.41.3-4. Normalize hypot and eta before rescaling by max(v, x).
-fn bessel_i_ln_debye(order: f64, x: f64) -> f64 {
-    let v = order.abs();
-    let scale = v.max(x);
+fn bessel_debye(v: f64, x: f64, scale: f64) -> (Dd, Dd, f64, f64) {
     let a = Dd::new(v) / scale;
     let b = Dd::new(x) / scale;
     let w = (a * a + b * b).sqrt();
@@ -407,22 +405,19 @@ fn bessel_i_ln_debye(order: f64, x: f64) -> f64 {
     let eta = w + a * log_ratio;
     let pref = LN_SQRT_2PI_DD + (log_scale + ln_dd(w)) * 0.5;
     let (i_tail, k_tail) = ikv_asymptotic_uniform_sums_from(v, (a / w).hi, 0.0);
+    (eta, pref, i_tail, k_tail)
+}
+
+fn bessel_i_ln_debye(order: f64, x: f64) -> f64 {
+    let v = order.abs();
+    let scale = v.max(x);
+    let (eta, pref, i_tail, k_tail) = bessel_debye(v, x, scale);
     let i_pref = pref - i_tail.ln_1p();
     if (eta.hi * scale).abs() > 0.25 * f64::MAX {
         // Carry both words to the overflow boundary. Here I dominates for fractional orders.
-        let half_scale = 0.5 * scale;
-        let half_exp = eta.hi * half_scale;
-        return if half_exp.abs() > 0.75 * f64::MAX {
-            f64::INFINITY.copysign(half_exp)
-        } else {
-            2.0 * (eta * half_scale - i_pref * 0.5).hi
-        };
+        return bessel_debye_log_large(eta, scale, i_pref);
     }
-    let eta = if eta.hi.abs() < 1e-12 {
-        bessel_i_debye_exponent_near_zero(v, x)
-    } else {
-        eta * scale
-    };
+    let eta = bessel_debye_exponent(v, x, scale, eta);
     let i = eta - i_pref;
     if order > 0.0 {
         return i.hi;
@@ -445,9 +440,19 @@ fn bessel_i_ln_debye(order: f64, x: f64) -> f64 {
     }
 }
 
+fn bessel_debye_log_large(eta: Dd, scale: f64, pref: Dd) -> f64 {
+    let half_scale = 0.5 * scale;
+    let half_exp = eta.hi * half_scale;
+    if half_exp.abs() > 0.75 * f64::MAX {
+        f64::INFINITY.copysign(half_exp)
+    } else {
+        2.0 * (eta * half_scale - pref * 0.5).hi
+    }
+}
+
 // Taylor expansion at eta(z0) = 0, with dx = x - v*z0.
 // Slope = sqrt(1 + z0^2)/z0, half-curvature = -1/(2*z0^2*sqrt(1 + z0^2)).
-fn bessel_i_debye_exponent_near_zero(v: f64, x: f64) -> Dd {
+fn bessel_debye_exponent(v: f64, x: f64, scale: f64, eta: Dd) -> Dd {
     const Z0: [f64; 3] =
         [0.662_743_419_349_181_6, 8.155_323_790_501_267e-18, -8.296_314_376_226_82e-35];
     const SLOPE: Dd = Dd {
@@ -455,8 +460,49 @@ fn bessel_i_debye_exponent_near_zero(v: f64, x: f64) -> Dd {
         lo: 9.153_657_887_938_339e-17,
     };
     const HALF_CURVATURE: f64 = -0.948_886_416_256_837;
-    let dx = Z0.into_iter().fold(Dd::new(x), |dx, z| dx - Dd::new(v) * z);
-    dx * (SLOPE + HALF_CURVATURE * (dx / v))
+    if eta.hi.abs() < 1e-12 {
+        let dx = Z0.into_iter().fold(Dd::new(x), |dx, z| dx - Dd::new(v) * z);
+        dx * (SLOPE + HALF_CURVATURE * (dx / v))
+    } else {
+        eta * scale
+    }
+}
+
+fn bessel_k_ln_debye(v: f64, x: f64) -> f64 {
+    let scale = v.max(x);
+    let (eta, pref, _, k_tail) = bessel_debye(v, x, scale);
+    let k_pref = LN_PI_DD - pref + k_tail.ln_1p();
+    if (eta.hi * scale).abs() > 0.25 * f64::MAX {
+        return bessel_debye_log_large(-eta, scale, -k_pref);
+    }
+    (k_pref - bessel_debye_exponent(v, x, scale, eta)).hi
+}
+
+// DLMF 10.32.9. The trapezoid step resolves the peak for v < 32.
+fn bessel_k_ln_integral(v: f64, x: f64) -> f64 {
+    const H: f64 = 0.09375;
+    const TWO_COSH_H: Dd = Dd {
+        hi: 2.008_795_501_687_86,
+        lo: 1.684_782_687_146_775_1e-16,
+    };
+    let mut prev = Dd::ONE;
+    let mut cosh = TWO_COSH_H * 0.5;
+    let mut sum = Dd::new((-x).exp());
+    let exp = |s: Dd| {
+        let e = s.hi.exp();
+        Dd::new(e) + e * s.lo
+    };
+    for j in 1.. {
+        let t = Dd::new(v) * (H * f64::from(j));
+        let w = cosh * -x;
+        let p = w + t;
+        if p.hi < -40.0 - x {
+            break;
+        }
+        sum = sum + exp(p) + exp(w - t);
+        (prev, cosh) = (cosh, TWO_COSH_H * cosh - prev);
+    }
+    ln_dd(sum * (0.5 * H)).hi
 }
 
 fn cyl_bessel_ke_c64(v: f64, z: C64) -> C64 {
@@ -2117,6 +2163,48 @@ pub fn bessel_k1e(x: f64) -> f64 {
 #[inline]
 pub fn bessel_k<T: BesselArg>(v: f64, z: T) -> T {
     z.bessel_k(v)
+}
+
+/// Natural logarithm of the modified Bessel function of the second kind, $\ln K_v(x)$.
+///
+/// The result is even in the order: $K_{-v}(x) = K_v(x)$.
+/// For finite orders, the result is $+\infty$ at $x = 0$ and $-\infty$ at $x = +\infty$.
+/// Nonfinite orders, NaN arguments, and negative arguments return NaN.
+///
+/// # See also
+/// - [`bessel_k`]: modified Bessel function $K_v(x)$
+/// - [`bessel_ke`]: exponentially scaled $K_v(x)$
+#[must_use]
+pub fn bessel_k_ln(v: f64, x: f64) -> f64 {
+    if !v.is_finite() || x.is_nan() || x < 0.0 {
+        return f64::NAN;
+    }
+    if x == 0.0 {
+        return f64::INFINITY;
+    }
+    if x == f64::INFINITY {
+        return f64::NEG_INFINITY;
+    }
+
+    let v = v.abs();
+    if v >= 32.0 {
+        return bessel_k_ln_debye(v, x);
+    }
+    if x > AMOS_MAX_ORDER {
+        // DLMF 10.40.2.
+        return -x + 0.5 * (LN_PI - LN_2 - x.ln());
+    }
+    let ke = bessel_ke(v, x);
+    if !ke.is_normal() {
+        // DLMF 10.30.2.
+        return v * (LN_2 - x.ln()) + (lgam(v) - LN_2);
+    }
+    let log_k = ke.ln() - x;
+    if x >= 0.001 && log_k.abs() < 8.0 && v != 0.5 && (v >= 2.0 || x <= 2.0) {
+        bessel_k_ln_integral(v, x)
+    } else {
+        log_k
+    }
 }
 
 /// Exponentially scaled modified Bessel function of the second kind, $e^z K_v(z)$
