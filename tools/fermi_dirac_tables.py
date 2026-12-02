@@ -1,4 +1,4 @@
-"""Print the five polynomial tables and the Sommerfeld factors ETA2 in src/xsf/fermi_dirac.rs.
+"""Print ETA2, BREAKS, and COEFFICIENTS for src/xsf/fermi_dirac.rs.
 
 Usage (from the repository root):
 
@@ -24,28 +24,31 @@ def coefficients(left: int, right: int, n: int) -> list[arb]:
     return (half.integral() - z.polylog(2.5)).coeffs()
 
 
-def table(name: str, values: list[arb], indent: str = "") -> None:
-    print(f"{indent}const {name}: [f64; {len(values)}] = [")
+def print_values(values: list[arb], indent: str) -> None:
     for x in values:
         assert float(x.lower()) == float(x.upper()), x
         mantissa, _, exponent = repr(float(x)).partition("e")
         whole, dot, digits = mantissa.partition(".")
         fraction = "_".join(digits[i : i + 3] for i in range(0, len(digits), 3))
         power = f"e{int(exponent)}" if exponent else ""
-        print(f"{indent}    {whole}{dot}{fraction}{power},")
-    print(f"{indent}];")
+        print(f"{indent}{whole}{dot}{fraction}{power},")
 
 
 if __name__ == "__main__":
     ctx.prec = 420
     # Separating even terms in zeta(s) gives 2*eta(s) = 2*(1 - 2^(1-s))*zeta(s), s = 2k.
     eta2 = [2 * (1 - arb(2) ** (1 - s)) * arb(s).zeta() for s in range(2, 21, 2)]
-    table("ETA2", eta2, "        ")
-    for name, left, right, n in (
-        ("NEG2_TO_0", -2, 0, 21),
-        ("ZERO_TO_3", 0, 3, 28),
-        ("THREE_TO_8", 3, 8, 26),
-        ("EIGHT_TO_20", 8, 20, 27),
-        ("TWENTY_TO_48", 20, 48, 26),
-    ):
-        table(name, coefficients(left, right, n))
+    print(f"        const ETA2: [f64; {len(eta2)}] = [")
+    print_values(eta2, "            ")
+    print("        ];")
+
+    breaks = (-2, 0, 3, 8, 20, 48)
+    node_counts = (21, 28, 26, 27, 26)
+    breaks_literal = ", ".join(f"{x:.1f}" for x in breaks)
+    print(f"const BREAKS: [f64; {len(breaks)}] = [{breaks_literal}];")
+    print(f"const COEFFICIENTS: [&[f64]; {len(node_counts)}] = [")
+    for (left, right), n in zip(zip(breaks, breaks[1:]), node_counts, strict=True):
+        print("    &[")
+        print_values(coefficients(left, right, n), "        ")
+        print("    ],")
+    print("];")
