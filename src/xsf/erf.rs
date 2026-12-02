@@ -472,8 +472,8 @@ pub fn erfdiff_ln(a: f64, b: f64) -> f64 {
     if -a > b {
         (a, b) = (-b, -a);
     }
-    // Begin scaling before cancellation can push the residual into the subnormal range.
-    if b >= 25.0 && a.abs() <= const { pow2(-900) } {
+    // Scale before cancellation or underflow can lose significant bits.
+    if b >= 25.0 && (a < 0.0 || b >= 26.5) && a.abs() <= const { pow2(-900) } {
         return erfdiff_ln_tiny_residual(a, b);
     }
     if a < 0.0 {
@@ -511,7 +511,9 @@ const FRAC_2_SQRT_PI_DD: Dd = Dd {
     lo: 1.533_545_961_316_588e-17,
 };
 
-// Chebyshev interpolation of erf(sqrt(z))/sqrt(z) on [0, 1], in powers of z.
+// Interpolate erf(sqrt(z))/sqrt(z) at 21 Chebyshev roots on [0, 1] with 120 decimal digits.
+// Convert to powers of z and split coefficients into two f64 words (lo = 0 for |c| <= 1e-17).
+// The stored polynomial has absolute error < 1.4e-33 on [0, 1].
 const ERF_POLY: [(f64, f64); 21] = [
     (FRAC_2_SQRT_PI_DD.hi, FRAC_2_SQRT_PI_DD.lo),
     (-0.37612638903183754, 1.339189720603078e-17),
@@ -557,8 +559,10 @@ fn horner_dd(z: Dd, coefficients: &[(f64, f64)]) -> Dd {
     Dd::new(value) + error
 }
 
-// Chebyshev interpolation of erfcx(b)/z on -1 <= t <= 1, in powers of t.
+// Interpolate erfcx(b)/z at 40 Chebyshev roots on [-1, 1] with 120 decimal digits.
 // z = (37 + 27*t)/320, b = 1/z - 4, so 1 <= b <= 28.
+// Convert to powers of t and split coefficients as above. The stored polynomial has
+// absolute error < 4e-33 on [-1, 1].
 const ERFCX_POLY: [(f64, f64); 40] = [
     (1.0268857012228598, -1.9221493604032336e-18),
     (0.5866846833324293, 3.3556883400389564e-17),

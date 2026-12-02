@@ -1184,6 +1184,10 @@ def _erfdiff_ln_ball(a, b):
         # For distinct f64 endpoints, erfc(b)/erfc(a) <= exp(-(b^2-a^2)) << 1/a^2.
         square = a * a
         return -square - (flint.arb.pi().sqrt() * a).log() + flint.arb(0, 1) / square
+    if b == flint.arb.pos_inf():
+        if a == -b:
+            return flint.arb(2).log()
+        return (-a.erf()).log1p() if a <= 0.5 else a.erfc().log()
     if b >= 0.375 and (a <= 0 or a <= 0.5 and b - a >= 0.5):
         # Preserve the residual even if the difference rounds to one.
         return (-a.erf() - b.erfc()).log1p()
