@@ -379,9 +379,11 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
                 let t = stdtri_power_tail(a, ln_nu, ln_w0, true);
                 return if p < 0.5 { -t } else { t };
             }
-        } else if let Some(t) = stdtri_halley(nu, q) {
-            // For small nu, this selects between series inversion and centered Halley.
-            return if p < 0.5 { -t } else { t };
+        } else if nu <= 1e3 {
+            // This rejects a NaN nu. For small nu, select series inversion or centered Halley.
+            if let Some(t) = stdtri_halley(nu, q) {
+                return if p < 0.5 { -t } else { t };
+            }
         }
         let a = 0.5 * nu;
         let y = 2.0 * q;
