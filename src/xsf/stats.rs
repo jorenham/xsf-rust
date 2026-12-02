@@ -531,18 +531,21 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
 fn stdtri_tail_fraction(a: f64, w: Dd, x: Dd) -> Option<Dd> {
     let z = w / x;
     let a = Dd::new(a);
+    // Scale convergent j by a * (a + 1) * ... * (a + j) to cancel the divisions.
     let (mut prev_num, mut prev_den) = (Dd::ZERO, Dd::ONE);
-    let (mut num, mut den) = (Dd::ONE, Dd::ONE);
+    let (mut num, mut den) = (a, a);
     for m in 0..128 {
         let m = f64::from(m);
-        let k = a + 2.0 * m;
+        let k = 2.0 * m;
         let am = a + m;
-        let odd = z * am * (m + 0.5) / (k * (k + 1.0));
-        prev_num = num + odd * prev_num;
-        prev_den = den + odd * prev_den;
-        let even = z * (m + 1.0) * (am + 0.5) / ((k + 1.0) * (k + 2.0));
-        let next_num = prev_num + even * num;
-        let next_den = prev_den + even * den;
+        let odd = z * am * (m + 0.5);
+        let odd_scale = a + (k + 1.0);
+        prev_num = odd_scale * num + odd * prev_num;
+        prev_den = odd_scale * den + odd * prev_den;
+        let even = z * (m + 1.0) * (am + 0.5);
+        let even_scale = a + (k + 2.0);
+        let next_num = even_scale * prev_num + even * num;
+        let next_den = even_scale * prev_den + even * den;
 
         // Adjacent convergents bracket the fraction. Compare cross products to bound the
         // relative truncation error before dividing. Retain the low bits for the residual. A gap
