@@ -12,7 +12,9 @@ use crate::utils::{
 use crate::xsf::cephes::beta::BETA_ASYMP_FACTOR;
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
+use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::unity::ZETA;
+use crate::xsf::cephes::zeta::{ZETA_A, ZETA_ASYMPTOTIC_Q};
 use crate::xsf::cephes::{beta, lbeta, lgam_stirling_corr, ln_pow_beta, psi, zeta};
 use crate::xsf::faddeeva::erfcx;
 use crate::xsf::log::log1pmx;
@@ -206,6 +208,26 @@ fn incbet_ln_x_psi(b: f64, x: f64) -> f64 {
     }
 }
 
+const INCBET_ZETA_CORRECTIONS: usize = 6;
+const INCBET_ZETA_MAX_K: usize = 20;
+
+// First six Euler-Maclaurin correction coefficients of q^(k-1) * zeta(k, q).
+const INCBET_ZETA_COEFFS: [[f64; INCBET_ZETA_CORRECTIONS]; INCBET_ZETA_MAX_K - 1] = {
+    let mut coeffs = [[0.0; INCBET_ZETA_CORRECTIONS]; INCBET_ZETA_MAX_K - 1];
+    let mut k = 2;
+    while k <= INCBET_ZETA_MAX_K {
+        let mut rising = k as f64;
+        let mut j = 0;
+        while j < INCBET_ZETA_CORRECTIONS {
+            coeffs[k - 2][INCBET_ZETA_CORRECTIONS - 1 - j] = rising / ZETA_A[j];
+            j += 1;
+            rising *= ((k + 2 * j - 1) * (k + 2 * j)) as f64;
+        }
+        k += 1;
+    }
+    coeffs
+};
+
 /// `1 - I_x(a, b)` for small `a`, `b x <= 1` and `x <= 0.95`, as `-expm1(ln(I_x(a, b)))`
 ///
 /// Here `I_x(a, b) = x^a (1 + a s) / (a B(a, b))`, with `s` from `incbet_pseries_sum`, and
@@ -224,14 +246,31 @@ fn incbet_pseries_compl(a: f64, b: f64, x: f64) -> f64 {
     let mut t = -a;
     // Unlike in xsf, reuse the integer Hurwitz zeta evaluations at 1 from lgam1p.
     let zetas = &*ZETA;
+    let q = 1.0 + b;
+    // The absolute truncation error bound drops below 2^-58 at q ~= 15.4.
+    let r = if (16.0..=ZETA_ASYMPTOTIC_Q).contains(&q) {
+        1.0 / q
+    } else {
+        0.0
+    };
+    let r2 = r * r;
+    let mut scale = 1.0;
     for k in 2_u32.. {
         t *= -a;
         let z = zetas
             .get((k - 2) as usize)
             .copied()
             .unwrap_or_else(|| zeta(f64::from(k), 1.0));
-        let k = f64::from(k);
-        let term = t * (z - zeta(k, 1.0 + b)) / k;
+        let kf = f64::from(k);
+        scale *= r;
+        // Evaluate the Euler-Maclaurin expansion directly at q.
+        let zq = match INCBET_ZETA_COEFFS.get((k - 2) as usize) {
+            Some(coeffs) if r != 0.0 => {
+                scale * (1.0 / (kf - 1.0) + 0.5 * r + r2 * polevl(r2, coeffs))
+            },
+            _ => zeta(kf, q),
+        };
+        let term = t * (z - zq) / kf;
         ln_i -= term;
         if term.abs() <= MACHEP * ln_i.abs() || ln_i.is_nan() {
             break;
