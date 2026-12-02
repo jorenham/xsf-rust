@@ -413,6 +413,48 @@ def r_binom(n, k):
         return mp.binomial(n, k)
 
 
+def _binomln_exact(n, k):
+    # Enough bits to subtract any two binary64 inputs exactly for pole detection.
+    with mp.workprec(2099):
+        n, k = mp.mpf(n), mp.mpf(k)
+        h = n - k
+        if n < 0 and mp.isint(n):
+            if k < 0 or not mp.isint(k):
+                return "nan"
+            if n == -1:
+                return "0"
+        elif (k < 0 and mp.isint(k)) or (h < 0 and mp.isint(h)):
+            return "-inf"
+        if k == 0 or h == 0:
+            return "0"
+    return None
+
+
+def r_binomln(n, k):
+    exact = _binomln_exact(n, k)
+    if exact is not None:
+        return mp.mpf(exact)
+    return mp.mpf(_arb_ball(_binomln_lgamma, (n, k), mp.mp.prec))
+
+
+def _arb_binomln(n, k):
+    exact = _binomln_exact(n, k)
+    if exact is not None:
+        return flint.arb(exact)
+    return _arb_ball(_binomln_lgamma, (n, k), flint.ctx.prec)
+
+
+def _binomln_lgamma(n, k):
+    if n < 0 and n.is_integer():
+        # Polynomial reflection for negative integer n.
+        return (k - n).lgamma() - (1 + k).lgamma() - (-n).lgamma()
+    return (
+        flint.acb(1 + n).lgamma().real
+        - flint.acb(1 + k).lgamma().real
+        - flint.acb(1 + n - k).lgamma().real
+    )
+
+
 def r_poch(a, m):
     with wdps(xd(a, m)):
         return mp.rf(a, m)
@@ -898,12 +940,16 @@ def r_ellip_normal(h2, k2, n, p):
 
 def _arb(name, *args):
     """`ARB[name]` with increasing precision, until it is accurate to the working precision."""
-    prec = mp.mp.prec
+    return mp.mpf(_arb_ball(ARB[name], args, mp.mp.prec))
+
+
+def _arb_ball(f, args, bits):
+    prec = bits
     while prec <= 2**14:
         with flint.ctx.workprec(prec):
-            y = ARB[name](*map(flint.arb, args))
-        if y.rel_accuracy_bits() >= mp.mp.prec:
-            return mp.mpf(y)
+            y = f(*map(flint.arb, args))
+        if y.rel_accuracy_bits() >= bits:
+            return y
         prec *= 2
     raise NoConvergence
 
@@ -6800,10 +6846,7 @@ add("lambertw#c", "re im", _c(c_lambertw), CZ, complex=True)
 
 section("Other special functions")
 add("agm", "a b", r_agm, D(U(0, 10), U(0, 10)), D(LU(1e-300, 1e300), LU(1e-300, 1e300)))
-add(
-    "binom",
-    "n k",
-    r_binom,
+BINOM_DOMAINS = (
     D(
         sampler=lambda r: (n := r.uniform(0, 100), r.uniform(0, n)),
         label="n in [0, 100], k in [0, n]",
@@ -6815,6 +6858,49 @@ add(
         pretty=f"{nobreak('n', IN, f'{{0, {ELLIPSIS}, 1000}}')}, "
         + nobreak("k", IN, f"{{0, {ELLIPSIS}, n}}"),
     ),
+)
+add("binom", "n k", r_binom, *BINOM_DOMAINS)
+add(
+    "binomln",
+    "n k",
+    r_binomln,
+    *BINOM_DOMAINS,
+    D(
+        sampler=lambda r: (n := LU(1e4, 1e308).sample(r), n * r.uniform(0.25, 0.5)),
+        label="n in [1e4, 1e308] (log), k in [n/4, n/2]",
+        pretty=f"{nobreak('n', IN, LU(1e4, 1e308).pretty())} (log), "
+        + nobreak("k", IN, "[n/4, n/2]"),
+        n=2000,
+    ),
+    D(LU(1e12, 1e300), Int(1, 32), n=2000),
+    D(
+        sampler=lambda r: (n := LU(1e4, 1e15).sample(r), n - r.uniform(0.25, 8)),
+        label="n in [1e4, 1e15] (log), n - k in [0.25, 8]",
+        pretty=f"{nobreak('n', IN, LU(1e4, 1e15).pretty())} (log), "
+        + nobreak("n − k", IN, "[0.25, 8]"),
+        n=2000,
+    ),
+    D(
+        sampler=lambda r: (-round(LU(1, 1e300).sample(r)), r.randint(1, 10000)),
+        label="n in -round([1, 1e300]) (log), k in {1, ..., 10000}",
+        pretty=f"{nobreak('n', IN, f'{MINUS}round({LU(1, 1e300).pretty()})')} (log), "
+        + nobreak("k", IN, Int(1, 10000).pretty()),
+        n=2000,
+    ),
+    D(U(-100, 100), U(-100, 100), n=2000),
+    D(
+        sampler=lambda r: (
+            n := r.uniform(-32, 32),
+            n + r.randint(1, 32) + LU(1e-15, 1e-3, 0).sample(r),
+        ),
+        label="n in [-32, 32], k = n + j + delta, j in {1, ..., 32}, "
+        "delta in +-[1e-15, 1e-3] (log)",
+        pretty=f"{nobreak('n', IN, U(-32, 32).pretty())}, k = n + j + δ, "
+        f"{nobreak('j', IN, Int(1, 32).pretty())}, "
+        f"{nobreak('δ', IN, LU(1e-15, 1e-3, 0).pretty())} (log)",
+        n=2000,
+    ),
+    cpp=False,
 )
 add("diric", "n x", r_diric, D(Int(1, 20), U(-10, 10)), cpp=False, note="zeros_c")
 add("sici.0", "x", r_si, D(U(-30, 30)), D(LU(1e-300, 1e300, 0)))
@@ -7312,6 +7398,7 @@ BY_NAME: Final = {s.name: s for s in SPECS}
 
 # the same functions in Arb (python-flint), on balls, to check the references (`--arb-check`)
 ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
+    "binomln": _arb_binomln,
     "gamma": lambda x: x.gamma(),
     "rgamma": lambda x: x.rgamma(),
     "digamma": lambda x: x.digamma(),

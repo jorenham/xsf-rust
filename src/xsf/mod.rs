@@ -72,7 +72,7 @@ pub use bessel::{
     riccati_j, riccati_y,
 };
 pub use beta::{beta, betaln};
-pub use binom::binom;
+pub use binom::{binom, binomln};
 pub use cdflib::{gdtria, gdtrib, gdtrix};
 // `cephes` is `pub(crate)`, so newer rustdoc versions list these as re-exports otherwise
 #[doc(inline)]
