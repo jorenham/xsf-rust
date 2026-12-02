@@ -367,7 +367,7 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
         let t = stdtri_newton(nu, q, None);
         if p < 0.5 { -t } else { t }
     } else {
-        // Unlike in xsf, use a power tail or a centered Halley seed for small nu.
+        // Unlike in xsf, invert small nu with a power tail or centered Halley, not `incbi`.
         // For nu >= 4, keep the Cornish-Fisher seed in |z| < 4.754 and |t| < 42.
         if nu < 4.0 || nu <= 1e3 && q >= 1e-6 {
             if let Some(t) = stdtri_halley(nu, q) {
@@ -479,13 +479,13 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
         let w = Dd::ONE - x;
         let step = if small_nu || a * x.hi <= 1.0 {
             // Centered beta series (DLMF 8.17.7), with sqrt(x) = t sqrt(w / nu).
-            // The small-nu seed bounds the root by x < 2/3, so use the series throughout.
-            let tol = if small_nu {
-                f64::EPSILON / 16.0
+            // The w0 > 1/2 dispatch bounds the small-nu root by x < 2/3, so use the series.
+            let sum = if small_nu {
+                incbet_pseries_sum_to(0.5, a, x.hi, f64::EPSILON / 16.0)
             } else {
-                f64::EPSILON
+                incbet_pseries_sum(0.5, a, x.hi)
             };
-            let s = Dd::ONE + 0.5 * incbet_pseries_sum_to(0.5, a, x.hi, tol);
+            let s = Dd::ONE + 0.5 * sum;
             let pdf = stdtri_density_factor(a, t2.hi / nu) * pdf0.hi;
             (center - s * pdf0 * t * w.sqrt()).hi / pdf
         } else {
