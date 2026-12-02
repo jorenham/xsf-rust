@@ -594,6 +594,14 @@
 //! | [`exp1`]        | Exponential integral $E_1(x)$              |
 //! | [`scaled_exp1`] | Scaled exponential integral $x e^x E_1(x)$ |
 //!
+//! # Fermi-Dirac integrals
+//!
+//! | Function              | Description                                              |
+//! | --------------------- | -------------------------------------------------------- |
+//! | [`fermi_dirac_mhalf`] | Normalized complete Fermi-Dirac integral of order $-1/2$ |
+//! | [`fermi_dirac_half`]  | Normalized complete Fermi-Dirac integral of order $1/2$  |
+//! | [`fermi_dirac_3half`] | Normalized complete Fermi-Dirac integral of order $3/2$  |
+//!
 //! # Zeta functions
 //!
 //! | Function         | Description                                                |

@@ -177,6 +177,10 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("bessel_k", &[v, x]) => xsf::bessel_k(v, x),
         ("struve_h", &[v, x]) => xsf::struve_h(v, x),
         ("struve_l", &[v, x]) => xsf::struve_l(v, x),
+        // Fermi-Dirac integrals
+        ("fermi_dirac_mhalf", &[x]) => xsf::fermi_dirac_mhalf(x),
+        ("fermi_dirac_half", &[x]) => xsf::fermi_dirac_half(x),
+        ("fermi_dirac_3half", &[x]) => xsf::fermi_dirac_3half(x),
         // zeta functions
         ("zeta", &[x, q]) => xsf::zeta(x, q),
         ("riemann_zeta", &[x]) => xsf::riemann_zeta(x),

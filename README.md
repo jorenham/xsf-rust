@@ -144,6 +144,9 @@ lists the functions that SciPy computes with another library than xsf.
 | [`fdtrc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fdtrc.html)                               | `fdtrc`                                             |
 | [`fdtri`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fdtri.html)                               | `fdtri`                                             |
 | [`fdtridfd`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fdtridfd.html)                         | `fdtridfd`                                          |
+|                                                                                                                        | `fermi_dirac_mhalf`                                 |
+|                                                                                                                        | `fermi_dirac_half`                                  |
+|                                                                                                                        | `fermi_dirac_3half`                                 |
 | [`fresnel`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnel.html)                           | `fresnel`                                           |
 | [`fresnel_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnel_zeros.html)               | `fresnel_zeros`                                     |
 | [`fresnelc_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnelc_zeros.html)             | `fresnel_c_zeros`                                   |

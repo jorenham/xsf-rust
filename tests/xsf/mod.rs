@@ -14,6 +14,7 @@ mod erf;
 mod evalpoly;
 mod exp;
 mod expint;
+mod fermi_dirac;
 mod fp_error_metrics;
 mod fresnel;
 mod gamma;
