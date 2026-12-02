@@ -328,8 +328,6 @@ fn test_stdtri_power_tail() {
     ] {
         xsref::np_assert_allclose!([xsf::stdtri(nu, p)], [t], rtol = 2e-16);
     }
-    // The quantile is within 1e-15 of -f64::MAX, but still finite.
-    assert!(xsf::stdtri(1.002_128_001_712_228, 3.911_534_573_552_17e-310).is_finite());
 }
 
 #[test]

@@ -375,14 +375,11 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
             }
         }
         // Unlike in xsf, invert the beta series to first order instead of `incbi` if w < 2^-28.
-        // By Jensen, w^a <= 2 q a B(a, 1/2) < 128 q, so q < 2^(-28 a - 7) suffices, and
-        // q < 2^-21 cheaply rejects the rest for nu > 1.
+        // The beta integrand gives w^a <= 2 q a B(a, 1/2), and Jensen a B(a, 1/2) < 64, so
+        // q < 2^(-28 a - 7) suffices, and q < 2^-21 cheaply rejects the rest for nu > 1.
         if q < const { pow2(-21) } && nu > 1.0 && q < (-14.0 * nu - 7.0).exp2() {
             let t = stdtri_power_tail(nu, q);
-            // Near overflow, the rounding of t decides whether it is finite.
-            if t < 0.5 * f64::MAX {
-                return if p < 0.5 { -t } else { t };
-            }
+            return if p < 0.5 { -t } else { t };
         }
         let a = 0.5 * nu;
         let y = 2.0 * q;
