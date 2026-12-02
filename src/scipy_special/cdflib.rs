@@ -1017,10 +1017,12 @@ pub fn nctdtr(df: f64, nc: f64, t: f64) -> f64 {
     } else {
         // Unlike in SciPy, quadrature, as Boost's series cancels for `t < 0 < nc`, e.g.
         // `nctdtr(10, 10, -1) = 2.6e-27`
-        if t < 0.0 && nc >= 36.0 {
+        let p = nct_quad::<false>(t, df, nc);
+        // For `t < 0 < nc` the normal argument is below `-nc`, so scaling cannot overflow.
+        if p < f64::MIN_POSITIVE && t < 0.0 && nc > 0.0 {
             nct_quad::<true>(t, df, nc)
         } else {
-            nct_quad::<false>(t, df, nc)
+            p
         }
     }
 }
