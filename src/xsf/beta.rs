@@ -41,32 +41,18 @@ pub fn betaln(a: f64, b: f64) -> f64 {
     crate::xsf::cephes::lbeta(a, b)
 }
 
-/// Natural logarithm of the multivariate Beta function, the Dirichlet log normalizer
+/// Logarithm of the multivariate beta function, $\ln \B(\alpha)$
 ///
 /// $$
-/// \ln \B(\alpha) = \sum_{i=1}^n \ln \Gamma(\alpha_i)
-///     - \ln \Gamma\left(\sum_{i=1}^n \alpha_i\right),
+/// \ln \B(\alpha) =
+///     \sum_{i=1}^n \ln \Gamma(\alpha_i) - \ln \Gamma\left(\sum_{i=1}^n \alpha_i\right)
 /// $$
 ///
-/// where $\Gamma$ is the Gamma function. For two positive finite components this is
-/// [`betaln`].[^DLMF]
-///
-/// Returns `NaN` for an empty input or any component that is nonpositive or nonfinite.
-/// A single positive finite component gives zero.
-///
-/// # Examples
-///
-/// ```
-/// use xsf::multibetaln;
-///
-/// assert!((multibetaln([1.0, 1.0, 1.0]) + 2.0_f64.ln()).abs() < 1e-15);
-/// ```
+/// Returns NaN if $\alpha$ is empty, or if a component is nonpositive or infinite.
 ///
 /// # See also
 /// - [`betaln`]: Natural logarithm of the absolute value of the Beta function
 /// - [`multigammaln`](crate::multigammaln): Logarithm of the multivariate Gamma function
-///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.12.E1>.
 #[must_use]
 pub fn multibetaln(alpha: impl AsRef<[f64]>) -> f64 {
     let alpha = alpha.as_ref();

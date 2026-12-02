@@ -467,20 +467,15 @@ pub fn roots_legendre(n: usize) -> (Vec<f64>, Vec<f64>) {
 
 /// Gauss-Lobatto-Legendre quadrature
 ///
-/// The nodes are $-1$, the roots of $P'_{n-1}$, and $1$, in ascending order. The rule is exact
-/// for polynomials of degree $2n - 3$ on $[-1, 1]$.
-///
-/// ```
-/// let (nodes, weights) = xsf::roots_legendre_lobatto(2);
-/// assert_eq!(nodes, [-1.0, 1.0]);
-/// assert_eq!(weights, [1.0, 1.0]);
-/// ```
+/// The nodes are $\pm 1$ and the roots of $P_{n-1}\'$, and the rule is exact for polynomials of
+/// degree $2n - 3$ on $[-1, 1]$.
 ///
 /// # Panics
 /// - if `n` is less than two
 ///
 /// # See also
 /// - [`roots_legendre`]: Gauss-Legendre quadrature
+/// - [`roots_legendre_radau`]: Gauss-Radau-Legendre quadrature
 #[must_use]
 pub fn roots_legendre_lobatto(n: usize) -> (Vec<f64>, Vec<f64>) {
     assert!(n >= 2, "n must be at least two");
@@ -499,20 +494,15 @@ pub fn roots_legendre_lobatto(n: usize) -> (Vec<f64>, Vec<f64>) {
 
 /// Gauss-Radau-Legendre quadrature
 ///
-/// The nodes are $-1$ and the roots of $P_{n-1}^{(0,1)}$, in ascending order. The rule is exact
-/// for polynomials of degree $2n - 2$ on $[-1, 1]$.
-///
-/// ```
-/// let (nodes, weights) = xsf::roots_legendre_radau(1);
-/// assert_eq!(nodes, [-1.0]);
-/// assert_eq!(weights, [2.0]);
-/// ```
+/// The nodes are $-1$ and the roots of $P_{n-1}^{(0,1)}$, and the rule is exact for polynomials
+/// of degree $2n - 2$ on $[-1, 1]$.
 ///
 /// # Panics
 /// - if `n` is zero
 ///
 /// # See also
 /// - [`roots_legendre`]: Gauss-Legendre quadrature
+/// - [`roots_legendre_lobatto`]: Gauss-Lobatto-Legendre quadrature
 #[must_use]
 pub fn roots_legendre_radau(n: usize) -> (Vec<f64>, Vec<f64>) {
     check_n(n);

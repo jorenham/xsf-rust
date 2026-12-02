@@ -406,16 +406,19 @@ pub fn erf<T: ErfArg>(z: T) -> T {
     z.erf()
 }
 
-/// Difference of error functions $\erf(b) - \erf(a)$ for real endpoints
+/// Error function difference, $\erf(b) - \erf(a)$
 ///
-/// By the definition of the error function (<https://dlmf.nist.gov/7.2.E1>),
-/// this is $2/\sqrt{\pi}$ times the integral of $e^{-t^2}$ from $a$ to $b$.
+/// This function is defined as [^DLMF]:
 ///
-/// Equal endpoints return positive zero. Reversing distinct endpoints negates the result,
-/// including when it underflows to zero. Infinite endpoints use $\erf(\pm\infty)=\pm1$.
-/// A NaN endpoint returns NaN.
+/// $$
+/// \erf(b) - \erf(a) = {2 \over \sqrt\pi} \int_a^b e^{-t^2} \dd t .
+/// $$
 ///
-/// See also [`erfdiff_ln`] for the natural logarithm of the magnitude.
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E1>.
+///
+/// # See also
+/// - [`erf`]: Error function
+/// - [`erfdiff_ln`]: Logarithm of the absolute error function difference
 #[must_use]
 pub fn erfdiff(a: f64, b: f64) -> f64 {
     match a.partial_cmp(&b) {
@@ -448,17 +451,12 @@ fn erfdiff_ordered(mut a: f64, mut b: f64) -> f64 {
     }
 }
 
-/// Natural logarithm of the absolute error function difference for real endpoints
+/// Logarithm of the absolute error function difference, $\ln\abs{\erf(b) - \erf(a)}$
 ///
-/// Returns $\ln|\erf(b) - \erf(a)|$, where the error function is defined in
-/// <https://dlmf.nist.gov/7.2.E1>. Swapping the endpoints leaves the result unchanged.
+/// Near $\abs{\erf(b) - \erf(a)} = 1$, the error is small in absolute rather than relative terms.
 ///
-/// Equal endpoints return negative infinity. Infinite endpoints use $\erf(\pm\infty)=\pm1$.
-/// A NaN endpoint returns NaN. The logarithm can remain finite even when [`erfdiff`]
-/// underflows to zero.
-///
-/// When $|\erf(b) - \erf(a)|$ is close to one, the result has small absolute error and may
-/// have large relative error.
+/// # See also
+/// - [`erfdiff`]: Error function difference
 #[must_use]
 pub fn erfdiff_ln(a: f64, b: f64) -> f64 {
     match a.partial_cmp(&b) {

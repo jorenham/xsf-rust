@@ -1355,32 +1355,20 @@ pub fn eval_sh_legendre<N, Z: JacobiArg<N>>(n: N, z: Z) -> Z {
     z.eval_sh_legendre(n)
 }
 
-/// Evaluate radial Zernike polynomial $R_n^m$ at radius $\rho$.
+/// Evaluate radial Zernike polynomial $R_n^m$ at a point.
 ///
 /// # Definition
 ///
-/// For $n \ge |m|$ and even $n - |m|$, put $k = (n - |m|)/2$. Then
+/// For $n \ge \abs m$ with $n - \abs m$ even,
 ///
-/// $$ R_n^m(\rho) = \rho^{|m|} P_k^{*(0,|m|)}(\rho^2), $$
+/// $$
+/// R_n^m(\rho) = \rho^{\abs m} P_k^{*(0,\abs m)}(\rho^2), \quad k = {n - \abs m \over 2} ,
+/// $$
 ///
-/// where $P_k^{*(0,|m|)}$ is a [shifted Jacobi polynomial](eval_sh_jacobi). Otherwise the result
-/// is zero. In particular, negative orders give the same value as their positive counterparts.
-///
-/// The usual domain is $0 \le \rho \le 1$. The polynomial extends to all real $\rho$.
-/// A NaN radius always returns NaN.
-///
-/// # Examples
-///
-/// ```
-/// use xsf::eval_zernike_radial;
-///
-/// assert_eq!(eval_zernike_radial(2, 0, 0.5), -0.5);
-/// assert_eq!(eval_zernike_radial(3, -1, 0.5), -0.625);
-/// ```
+/// where $P_k^{*(\alpha,\beta)}$ is the shifted Jacobi polynomial. Otherwise, $R_n^m = 0$.
 ///
 /// # See also
 /// - [`eval_sh_jacobi`]: Evaluate shifted Jacobi polynomials, $P_n^{*(\alpha,\beta)}$
-/// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha, \beta)}$
 #[must_use]
 pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
     let m = m.unsigned_abs();

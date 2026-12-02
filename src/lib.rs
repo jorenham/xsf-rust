@@ -474,7 +474,7 @@
 //! | [`roots_sh_jacobi`]        | $P_n^{*(\alpha,\beta)}$      |
 //! | [`roots_gengegenbauer`]    | $G_n^{(p,q)}$                |
 //! | [`roots_legendre`]         | $P_n$                        |
-//! | [`roots_legendre_lobatto`] | $(1 - x^2) P'_{n-1}(x)$      |
+//! | [`roots_legendre_lobatto`] | $(1 - x^2) P\'_{n-1}(x)$     |
 //! | [`roots_legendre_radau`]   | $(1 + x) P_{n-1}^{(0,1)}(x)$ |
 //! | [`roots_sh_legendre`]      | $P_n^*$                      |
 //! | [`roots_chebyshev_t`]      | $T_n$                        |

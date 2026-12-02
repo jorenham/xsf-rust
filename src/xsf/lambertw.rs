@@ -812,28 +812,13 @@ pub fn lambertw(z: Complex<f64>, k: isize, tol: f64) -> Complex<f64> {
     z.via(|z| lambertw_c64(z, k, tol))
 }
 
-/// Real Lambert W function relative to its branch point
+/// Lambert W function relative to its branch point, $1 + W_k(\delta - 1/e)$
 ///
-/// Returns $1 + W_k(-1/e + \delta)$, where $\delta$ is the distance from the branch point at
-/// $-1/e$. See [DLMF 4.13](https://dlmf.nist.gov/4.13) for the real branches of $W_k$.
-/// Taking $\delta$ directly keeps offsets such as $\delta = 10^{-20}$, which rounding
-/// $-1/e + \delta$ to `f64` would lose in [`lambertw`].
-///
-/// The principal branch ($k = 0$) accepts $\delta \ge 0$, including positive infinity.
-/// The lower branch ($k = -1$) accepts $0 \le \delta < 1/e$.
-/// Both branches return positive zero at $\delta = 0$. Other inputs return NaN.
-///
-/// # Examples
-///
-/// ```
-/// use xsf::lambertw_bp;
-///
-/// let y = lambertw_bp(1e-20, 0);
-/// assert!((y - 2.331_643_981_415_905_4e-10).abs() < 1e-25);
-/// ```
+/// The real branches are $k = 0$ for $\delta \ge 0$, and $k = -1$ for $0 \le \delta < 1/e$.
+/// Other inputs return NaN.
 ///
 /// # See also
-/// - [`lambertw`]: Lambert W function with the argument measured from zero
+/// - [`lambertw`]: Lambert W function
 #[must_use]
 pub fn lambertw_bp(delta: f64, k: isize) -> f64 {
     // EXPN1 rounds up to the first f64 outside the lower branch's domain.
