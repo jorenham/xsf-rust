@@ -596,11 +596,9 @@
 //!
 //! # Fermi-Dirac integrals
 //!
-//! | Function              | Description                                              |
-//! | --------------------- | -------------------------------------------------------- |
-//! | [`fermi_dirac_mhalf`] | Normalized complete Fermi-Dirac integral of order $-1/2$ |
-//! | [`fermi_dirac_half`]  | Normalized complete Fermi-Dirac integral of order $1/2$  |
-//! | [`fermi_dirac_3half`] | Normalized complete Fermi-Dirac integral of order $3/2$  |
+//! | Function        | Description                            |
+//! | --------------- | -------------------------------------- |
+//! | [`fermi_dirac`] | Complete Fermi-Dirac integral $F_j(x)$ |
 //!
 //! # Zeta functions
 //!

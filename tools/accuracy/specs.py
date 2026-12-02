@@ -7057,16 +7057,27 @@ for f, r in [("exp1", mp.e1), ("expi", mp.ei)]:
     add(f"{f}#c", "re im", _c(r), CZ, complex=True)
 
 section("Fermi-Dirac integrals")
-for name in ("fermi_dirac_mhalf", "fermi_dirac_half", "fermi_dirac_3half"):
-    add(
-        name,
-        "x",
-        lambda x, name=name: _arb(name, x),
-        D(U(-50, 50)),
-        D(LU(1e-8, 700, 0)),
-        cpp=False,
-        note="arb",
+
+
+def fermi_dirac_domain(x: Dist) -> Domain:
+    log = " (log)" if _is_log(x) else ""
+    return D(
+        sampler=lambda r: (r.choice((-0.5, 0.5, 1.5)), x.sample(r)),
+        label=f"j in {{-1/2, 1/2, 3/2}}, x in {x.desc()}",
+        pretty=f"{nobreak('j', IN, f'{{{MINUS}1/2, 1/2, 3/2}}')}, "
+        + f"{nobreak('x', IN, x.pretty())}{log}",
     )
+
+
+add(
+    "fermi_dirac",
+    "j x",
+    lambda j, x: _arb("fermi_dirac", j, x),
+    fermi_dirac_domain(U(-50, 50)),
+    fermi_dirac_domain(LU(1e-8, 700, 0)),
+    cpp=False,
+    note="arb",
+)
 
 section("Zeta functions")
 add(
@@ -7758,9 +7769,7 @@ BY_NAME: Final = {s.name: s for s in SPECS}
 
 # the same functions in Arb (python-flint), on balls, to check the references (`--arb-check`)
 ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
-    "fermi_dirac_mhalf": lambda x: -(-x.exp()).polylog(0.5),
-    "fermi_dirac_half": lambda x: -(-x.exp()).polylog(1.5),
-    "fermi_dirac_3half": lambda x: -(-x.exp()).polylog(2.5),
+    "fermi_dirac": lambda j, x: -(-x.exp()).polylog(j + 1),
     "binomln": _arb_binomln,
     "multibetaln": _arb_multibetaln,
     "pochln": _arb_pochln,

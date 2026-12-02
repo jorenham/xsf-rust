@@ -1624,12 +1624,8 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
 </thead>
 <tbody>
-<tr><td><code>fermi_dirac_mhalf</code><sup>*</sup></td><td>x ∈ [−50, 50]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.4e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
-<tr><td><code>fermi_dirac_mhalf</code><sup>*</sup></td><td>x ∈ ±⁠[10⁻⁸, 700] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.9e-16</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
-<tr><td><code>fermi_dirac_half</code><sup>*</sup></td><td>x ∈ [−50, 50]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.7e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
-<tr><td><code>fermi_dirac_half</code><sup>*</sup></td><td>x ∈ ±⁠[10⁻⁸, 700] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>3.4e-16</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
-<tr><td><code>fermi_dirac_3half</code><sup>*</sup></td><td>x ∈ [−50, 50]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>3.0e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
-<tr><td><code>fermi_dirac_3half</code><sup>*</sup></td><td>x ∈ ±⁠[10⁻⁸, 700] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>3.6e-16</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>fermi_dirac</code><sup>*</sup></td><td>j ∈ {−1/2, 1/2, 3/2}<br>x ∈ [−50, 50]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>3.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>fermi_dirac</code><sup>*</sup></td><td>j ∈ {−1/2, 1/2, 3/2}<br>x ∈ ±⁠[10⁻⁸, 700] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>3.5e-16</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 </tbody>
 </table>
 

@@ -90,7 +90,7 @@ pub use erf::{dawsn, erf, erf_zeros, erfc, erfcx, erfdiff, erfdiff_ln, erfi, voi
 pub use evalpoly::cevalpoly;
 pub use exp::{exp2, exp10, expm1};
 pub use expint::{exp1, expi, scaled_exp1};
-pub use fermi_dirac::{fermi_dirac_3half, fermi_dirac_half, fermi_dirac_mhalf};
+pub use fermi_dirac::fermi_dirac;
 pub use fp_error_metrics::{extended_absolute_error, extended_relative_error};
 pub use fresnel::{
     fresnel, fresnel_c_zeros, fresnel_s_zeros, fresnel_zeros, modified_fresnel_minus,

@@ -1,6 +1,6 @@
 use core::f64::consts::FRAC_2_SQRT_PI;
 
-/// Complete Fermi-Dirac integral of order $-1/2$, $F_{-1/2}(x)$
+/// Complete Fermi-Dirac integral, $F_j(x)$
 ///
 /// This function is defined as [^DLMF]:
 ///
@@ -9,63 +9,25 @@ use core::f64::consts::FRAC_2_SQRT_PI;
 ///        = -\mathrm{Li}_{j+1}(-e^x),
 /// $$
 ///
-/// with $j = -1/2$, where $\mathrm{Li}_s$ is the polylogarithm.
+/// where $\mathrm{Li}_s$ is the polylogarithm.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.12.E14>.
 ///
-/// # See also
-/// - [`fermi_dirac_half`]: Complete Fermi-Dirac integral of order $1/2$, $F_{1/2}(x)$
-/// - [`fermi_dirac_3half`]: Complete Fermi-Dirac integral of order $3/2$, $F_{3/2}(x)$
+/// # Panics
+/// - if `j` is not $-1/2$, $1/2$ or $3/2$
 #[must_use]
-pub fn fermi_dirac_mhalf(x: f64) -> f64 {
-    fermi_dirac::<0>(x)
-}
-
-/// Complete Fermi-Dirac integral of order $1/2$, $F_{1/2}(x)$
-///
-/// This function is defined as [^DLMF]:
-///
-/// $$
-/// F_j(x) = \frac{1}{\Gamma(j+1)} \int_0^\infty \frac{t^j}{e^{t-x}+1}\,\dd t
-///        = -\mathrm{Li}_{j+1}(-e^x),
-/// $$
-///
-/// with $j = 1/2$, where $\mathrm{Li}_s$ is the polylogarithm.
-///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.12.E14>.
-///
-/// # See also
-/// - [`fermi_dirac_mhalf`]: Complete Fermi-Dirac integral of order $-1/2$, $F_{-1/2}(x)$
-/// - [`fermi_dirac_3half`]: Complete Fermi-Dirac integral of order $3/2$, $F_{3/2}(x)$
-#[must_use]
-pub fn fermi_dirac_half(x: f64) -> f64 {
-    fermi_dirac::<1>(x)
-}
-
-/// Complete Fermi-Dirac integral of order $3/2$, $F_{3/2}(x)$
-///
-/// This function is defined as [^DLMF]:
-///
-/// $$
-/// F_j(x) = \frac{1}{\Gamma(j+1)} \int_0^\infty \frac{t^j}{e^{t-x}+1}\,\dd t
-///        = -\mathrm{Li}_{j+1}(-e^x),
-/// $$
-///
-/// with $j = 3/2$, where $\mathrm{Li}_s$ is the polylogarithm.
-///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.12.E14>.
-///
-/// # See also
-/// - [`fermi_dirac_mhalf`]: Complete Fermi-Dirac integral of order $-1/2$, $F_{-1/2}(x)$
-/// - [`fermi_dirac_half`]: Complete Fermi-Dirac integral of order $1/2$, $F_{1/2}(x)$
-#[must_use]
-pub fn fermi_dirac_3half(x: f64) -> f64 {
-    fermi_dirac::<2>(x)
+pub fn fermi_dirac(j: f64, x: f64) -> f64 {
+    match j {
+        -0.5 => half_integer::<0>(x),
+        0.5 => half_integer::<1>(x),
+        1.5 => half_integer::<2>(x),
+        _ => panic!("j must be -0.5, 0.5 or 1.5"),
+    }
 }
 
 // N = j + 1/2. For half-integer j, the real reflection term is proportional to
 // cos(pi*j) = 0, leaving the Sommerfeld expansion on the positive tail.
-fn fermi_dirac<const N: i32>(x: f64) -> f64 {
+fn half_integer<const N: i32>(x: f64) -> f64 {
     if x <= -2.0 {
         // Alternating fugacity series. The first omitted term relative to exp(x) is < exp(-38).
         let z = x.exp();

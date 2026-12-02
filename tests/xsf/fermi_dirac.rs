@@ -1,4 +1,4 @@
-use xsf::{fermi_dirac_3half, fermi_dirac_half, fermi_dirac_mhalf};
+use xsf::fermi_dirac;
 
 #[test]
 fn test_fermi_dirac_arb() {
@@ -26,38 +26,44 @@ fn test_fermi_dirac_arb() {
             [1.128_379_167_095_512_6e50, 7.522_527_780_636_750_5e149, 3.009_011_112_254_7e249],
         ),
     ] {
-        let actual = [fermi_dirac_mhalf(x), fermi_dirac_half(x), fermi_dirac_3half(x)];
+        let actual = [-0.5, 0.5, 1.5].map(|j| fermi_dirac(j, x));
         xsref::np_assert_allclose!(actual, expected, rtol = 5e-16);
     }
 }
 
 #[test]
 fn test_fermi_dirac_limits() {
-    for f in [fermi_dirac_mhalf, fermi_dirac_half, fermi_dirac_3half] {
-        assert!(f(f64::NAN).is_nan());
-        assert_eq!(f(f64::INFINITY), f64::INFINITY);
-        assert_eq!(f(f64::NEG_INFINITY).to_bits(), 0);
+    for j in [-0.5, 0.5, 1.5] {
+        assert!(fermi_dirac(j, f64::NAN).is_nan());
+        assert_eq!(fermi_dirac(j, f64::INFINITY), f64::INFINITY);
+        assert_eq!(fermi_dirac(j, f64::NEG_INFINITY).to_bits(), 0);
         // Correctly rounded subnormals and underflow.
-        assert_eq!(f(-1e300).to_bits(), 0);
-        assert_eq!(f(-745.5).to_bits(), 0);
-        assert_eq!(f(-745.0).to_bits(), 1);
-        assert_eq!(f(-740.0).to_bits(), 85);
+        assert_eq!(fermi_dirac(j, -1e300).to_bits(), 0);
+        assert_eq!(fermi_dirac(j, -745.5).to_bits(), 0);
+        assert_eq!(fermi_dirac(j, -745.0).to_bits(), 1);
+        assert_eq!(fermi_dirac(j, -740.0).to_bits(), 85);
     }
     xsref::np_assert_allclose!(
-        [fermi_dirac_mhalf(1e300)],
+        [fermi_dirac(-0.5, 1e300)],
         [1.128_379_167_095_512_7e150],
         rtol = 5e-16
     );
     xsref::np_assert_allclose!(
-        [fermi_dirac_half(3.85e205)],
+        [fermi_dirac(0.5, 3.85e205)],
         [1.797_028_208_949_088e308],
         rtol = 5e-16
     );
     xsref::np_assert_allclose!(
-        [fermi_dirac_3half(3.239e123)],
+        [fermi_dirac(1.5, 3.239e123)],
         [1.796_599_033_098_731_8e308],
         rtol = 5e-16
     );
-    assert_eq!(fermi_dirac_half(3.851e205), f64::INFINITY);
-    assert_eq!(fermi_dirac_3half(3.240e123), f64::INFINITY);
+    assert_eq!(fermi_dirac(0.5, 3.851e205), f64::INFINITY);
+    assert_eq!(fermi_dirac(1.5, 3.240e123), f64::INFINITY);
+}
+
+#[test]
+#[should_panic(expected = "j must be -0.5, 0.5 or 1.5")]
+fn test_fermi_dirac_unsupported_order() {
+    let _ = fermi_dirac(0.0, 1.0);
 }
