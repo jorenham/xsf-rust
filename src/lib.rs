@@ -462,24 +462,26 @@
 //! The following functions compute the nodes and weights of Gauss quadrature, i.e. the roots of
 //! these polynomials:
 //!
-//! | Function                 | Roots of                |
-//! | ------------------------ | ----------------------- |
-//! | [`roots_jacobi`]         | $P_n^{(\alpha,\beta)}$  |
-//! | [`roots_sh_jacobi`]      | $P_n^{*(\alpha,\beta)}$ |
-//! | [`roots_gengegenbauer`]  | $G_n^{(p,q)}$           |
-//! | [`roots_legendre`]       | $P_n$                   |
-//! | [`roots_sh_legendre`]    | $P_n^*$                 |
-//! | [`roots_chebyshev_t`]    | $T_n$                   |
-//! | [`roots_chebyshev_u`]    | $U_n$                   |
-//! | [`roots_chebyshev_c`]    | $C_n$                   |
-//! | [`roots_chebyshev_s`]    | $S_n$                   |
-//! | [`roots_sh_chebyshev_t`] | $T_n^*$                 |
-//! | [`roots_sh_chebyshev_u`] | $U_n^*$                 |
-//! | [`roots_gegenbauer`]     | $C_n^{(\alpha)}$        |
-//! | [`roots_genlaguerre`]    | $L_n^{(\alpha)}$        |
-//! | [`roots_laguerre`]       | $L_n$                   |
-//! | [`roots_hermite_h`]      | $H_n$                   |
-//! | [`roots_hermite_he`]     | $He_n$                  |
+//! | Function                   | Roots of                     |
+//! | -------------------------- | ---------------------------- |
+//! | [`roots_jacobi`]           | $P_n^{(\alpha,\beta)}$       |
+//! | [`roots_sh_jacobi`]        | $P_n^{*(\alpha,\beta)}$      |
+//! | [`roots_gengegenbauer`]    | $G_n^{(p,q)}$                |
+//! | [`roots_legendre`]         | $P_n$                        |
+//! | [`roots_legendre_lobatto`] | $(1 - x^2) P'_{n-1}(x)$      |
+//! | [`roots_legendre_radau`]   | $(1 + x) P_{n-1}^{(0,1)}(x)$ |
+//! | [`roots_sh_legendre`]      | $P_n^*$                      |
+//! | [`roots_chebyshev_t`]      | $T_n$                        |
+//! | [`roots_chebyshev_u`]      | $U_n$                        |
+//! | [`roots_chebyshev_c`]      | $C_n$                        |
+//! | [`roots_chebyshev_s`]      | $S_n$                        |
+//! | [`roots_sh_chebyshev_t`]   | $T_n^*$                      |
+//! | [`roots_sh_chebyshev_u`]   | $U_n^*$                      |
+//! | [`roots_gegenbauer`]       | $C_n^{(\alpha)}$             |
+//! | [`roots_genlaguerre`]      | $L_n^{(\alpha)}$             |
+//! | [`roots_laguerre`]         | $L_n$                        |
+//! | [`roots_hermite_h`]        | $H_n$                        |
+//! | [`roots_hermite_he`]       | $He_n$                       |
 //!
 //! # Hypergeometric functions
 //!

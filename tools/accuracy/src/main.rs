@@ -667,6 +667,8 @@ fn eval_xsf_zeros(f: &str, a: &[f64]) -> Option<Call> {
             let (base, suffix) = f.rsplit_once('.')?;
             let eval: Invoke = match base {
                 "roots_legendre" => root!(xsf::roots_legendre),
+                "roots_legendre_lobatto" => root!(xsf::roots_legendre_lobatto),
+                "roots_legendre_radau" => root!(xsf::roots_legendre_radau),
                 "roots_sh_legendre" => root!(xsf::roots_sh_legendre),
                 "roots_chebyshev_t" => root!(xsf::roots_chebyshev_t),
                 "roots_chebyshev_u" => root!(xsf::roots_chebyshev_u),
