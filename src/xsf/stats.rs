@@ -525,13 +525,14 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
             return Some(next);
         }
         // Keep both residual evaluations on the tail fraction, where convergents bound the error.
+        // The 8 eps slack covers rewriting the a * x > 1 dispatch in t.
         let tail = !centered && (a - 1.0) * t.min(next).powi(2) > nu * (1.0 + 8.0 * f64::EPSILON);
         if tail && remaining > 0 {
             // Bound exact-arithmetic Halley truncation using the derivatives of log(pdf).
             let k = (a + 0.5) / sum.hi;
             let remainder = 4.0 * k * (1.0 + k * t2.hi) * d * d * d;
-            // Each fraction has relative error at most eps/64. Allow for both steps and
-            // their roundoff. The common density normalization cancels in the comparison.
+            // The convergent gap bounds each fraction's relative truncation by eps/64. Allow for
+            // both steps and their roundoff. Both share the approximate pdf0, which cancels.
             let step_error = f64::EPSILON * (q / (16.0 * pdf) + 8.0 * d);
             // Decrement the bits to use the smaller spacing at a power of two.
             let binade = f64::from_bits((next.to_bits() - 1) & f64::INFINITY.to_bits());
