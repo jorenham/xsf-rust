@@ -1,4 +1,4 @@
-use core::f64::consts::FRAC_PI_2;
+use core::f64::consts::{FRAC_PI_2, PI};
 
 use crate::DENORM_MIN;
 
@@ -150,7 +150,7 @@ fn test_ellippi_arb() {
     for (n, m, expected) in [
         (0.5, 0.2, 2.369_674_499_839_966_6),
         (2.0, 0.5, -0.313_544_683_465_184_05),
-        (1e20, 0.5, -5.034_307_962_536_96e-21),
+        (1e20, 0.5, -5.034_307_962_536_964e-21),
         (2.0, -2.0, 0.303_283_723_335_666_06),
         (-1e-10, 0.875, 2.473_596_173_597_175),
         (0.7501, 0.75, 4.845_348_173_107_209),
@@ -168,6 +168,10 @@ fn test_ellippiinc_arb() {
     let below = 1.0 - f64::EPSILON / 2.0;
     let above = 1.0 + f64::EPSILON;
     for (n, phi, m, expected) in [
+        (0.0, -2.0, -2.0, -1.424_385_437_641_423_6),
+        (0.0, 1.25, 0.75, 1.543_544_340_727_297_3),
+        (0.0, 1.25, 1.0, 1.821_468_319_699_330_7),
+        (0.0, PI, -9e29, 7.550_344_855_427_378e-14),
         (0.5, 1.2, 0.2, 1.579_054_926_250_550_9),
         (5.0, 0.3, 0.2, 0.362_664_730_610_888_6),
         (5.0, 1.2, 0.2, 0.074_247_959_689_255_5),
@@ -194,18 +198,18 @@ fn test_ellippiinc_arb() {
 
 #[test]
 fn test_ellippi_special_values() {
-    use xsf::{ellipk, ellipkinc, ellippi, ellippiinc};
+    use xsf::{ellipk, ellippi, ellippiinc};
 
     for m in [-2.0, 0.0, 0.75, 1.0] {
         assert_eq!(ellippi(0.0, m), ellipk(m));
-        for phi in [-2.0, 0.0, 1.25] {
-            assert_eq!(ellippiinc(0.0, phi, m), ellipkinc(phi, m));
-        }
     }
     assert_eq!(ellippi(2.0, 0.0), 0.0);
     assert_eq!(ellippi(1.0, 0.5), f64::INFINITY);
     assert_eq!(ellippi(0.5, 1.0), f64::INFINITY);
     assert_eq!(ellippi(2.0, 1.0), f64::NEG_INFINITY);
+    assert_eq!(ellippiinc(0.0, -2.0, 1.0), f64::NEG_INFINITY);
+    assert_eq!(ellippiinc(2.0, f64::INFINITY, 0.5), f64::NEG_INFINITY);
+    assert!(ellippiinc(2.0, f64::INFINITY, 0.0).is_nan());
     assert_eq!(ellippiinc(1.0, 2.0, 0.5), f64::INFINITY);
     assert_eq!(ellippiinc(1.0, -2.0, 0.5), f64::NEG_INFINITY);
     assert_eq!(ellippiinc(2.0, 2.0, 1.0), f64::NEG_INFINITY);

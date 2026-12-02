@@ -287,11 +287,14 @@ pub fn ellippi(n: f64, m: f64) -> f64 {
 ///
 /// The parameter is $m = k^2$.
 /// For $n > 1$, interior poles are taken as [Cauchy principal values][pv].
+/// The result is ill-conditioned near an interior pole.
 /// A shift of $\phi$ by $\pi$ adds $2\Pi(n \vert m)$ where both integrals are finite.
 /// $\Pi(0, \phi \vert m) = F(\phi \vert m)$, where $F$ is [`ellipkinc`].
 ///
 /// Returns NaN for nonfinite $n$, NaN inputs, or $m > 1$. At $m = -\infty$, the result
 /// is zero for finite $\phi$.
+/// For infinite $\phi$, the result is $\phi\Pi(n \vert m)$, which is NaN when $\Pi(n \vert m) = 0$
+/// (for example, when $m = 0$ and $n > 1$).
 /// For $n = 1$ or $m = 1$, the integral diverges once the interval reaches $\pm\pi/2$.
 /// For positive $\phi$ the divergence is to $+\infty$, except for $m = 1$ with $n > 1$,
 /// when it is to $-\infty$. The floating-point value `FRAC_PI_2` lies just below $\pi/2$.
@@ -321,8 +324,6 @@ pub fn ellippiinc(n: f64, phi: f64, m: f64) -> f64 {
     let within_quarter = phi.abs() <= FRAC_PI_2;
     if !n.is_finite() || phi.is_nan() || m.is_nan() || m > 1.0 {
         f64::NAN
-    } else if n == 0.0 {
-        ellipkinc(phi, m)
     } else if phi.is_infinite() || (!within_quarter && (n == 1.0 || m == 1.0)) {
         phi * ellippi(n, m)
     } else if phi == 0.0 || m == f64::NEG_INFINITY {

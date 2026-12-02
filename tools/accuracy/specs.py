@@ -4759,16 +4759,27 @@ for f, r in [("ellipkinc", r_ellipkinc), ("ellipeinc", r_ellipeinc)]:
         D(LU(1e-3, 1e300, 0), Offset(1, LU(1e-3, 1e300), -1)),
     )
 add("ellipkm1", "p", r_ellipkm1, D(U(0, 1)), D(LU(1e-300, 1)))
-ellippi_pv_n = U(math.nextafter(1.0, math.inf), 10)
+
+
+def ellippi_pv_domain(args: str, *dists: U) -> Domain:
+    pretty = [nobreak("n", IN, "(1, 10]")]
+    pretty.extend(
+        nobreak(GREEK.get(arg, arg), IN, dist.pretty())
+        for arg, dist in zip(args.split(), dists, strict=True)
+    )
+    return D(U(math.nextafter(1.0, math.inf), 10), *dists, pretty=", ".join(pretty))
+
+
 add(
     "ellippi",
     "n m",
     r_ellippi,
     D(U(-10, 0.99), U(0, 0.99)),
     D(U(-10, 0.99), U(-10, 0)),
-    D(ellippi_pv_n, U(0, 0.99)),
-    D(ellippi_pv_n, U(-10, 0)),
+    ellippi_pv_domain("m", U(0, 0.99)),
+    ellippi_pv_domain("m", U(-10, 0)),
     cpp=False,
+    note="arb",
 )
 add(
     "ellippiinc",
@@ -4776,9 +4787,10 @@ add(
     r_ellippiinc,
     D(U(-10, 0.99), U(0, math.pi / 2), U(0, 0.99)),
     D(U(-10, 0.99), U(-20, 20), U(-10, 0)),
-    D(ellippi_pv_n, U(0, math.pi / 2), U(0, 0.99)),
-    D(ellippi_pv_n, U(-20, 20), U(-10, 0)),
+    ellippi_pv_domain("phi m", U(0, math.pi / 2), U(0, 0.99)),
+    ellippi_pv_domain("phi m", U(-20, 20), U(-10, 0)),
     cpp=False,
+    note="arb",
 )
 add(
     "elliprc",
