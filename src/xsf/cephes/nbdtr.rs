@@ -7,8 +7,24 @@
 //!
 //! Unlike in xsf, `k + 1` is computed in `f64`, so that it doesn't overflow for `k = i32::MAX`.
 
+use core::f64::consts::LN_2;
+
+use crate::utils::{SQRT_EPSILON, pow2};
 use crate::xsf::cephes::incbet::{incbet, incbet_xy};
 use crate::xsf::cephes::incbi::incbi;
+
+const MAX_SHAPE: f64 = i32::MAX as f64 + 1.0;
+const ONE_TAIL: f64 = f64::EPSILON / 4.0;
+
+// For lambda = a - (a + b)x > 0, I_x(a, b) <= exp(-lambda^2 / (2a)).
+#[inline]
+fn nbdtr_rounds_one(a: f64, lambda: f64) -> bool {
+    const LIMIT: f64 =
+        2.0 * (f64::MANTISSA_DIGITS as f64 + 1.0) * LN_2 * (1.0 + 8.0 * f64::EPSILON);
+    // The integer shapes are exact. Pad the offset down and the threshold up to cover roundoff.
+    let lower = lambda - 4.0 * MAX_SHAPE * f64::EPSILON;
+    lower > 0.0 && lower * lower > LIMIT * a
+}
 
 /// Complemented negative binomial distribution
 ///
@@ -52,8 +68,18 @@ pub(crate) fn nbdtrc(k: i32, n: i32, p: f64) -> f64 {
         return f64::NAN;
     }
 
+    // Unlike in xsf, use I_p(n, k + 1) <= MAX_SHAPE*p for n = 1,
+    // and <= (MAX_SHAPE*p)^2 for n >= 2, to certify rounding to one.
+    if p <= (SQRT_EPSILON / 2.0) / MAX_SHAPE && (n >= 2 || n == 1 && p <= ONE_TAIL / MAX_SHAPE) {
+        return 1.0;
+    }
     let dk = f64::from(k) + 1.0;
     let dn = f64::from(n);
+    // Unlike in xsf, certify rounding to one with the Chernoff bound.
+    // Skip it below 2^-32 to limit its cost on the small-p fallback.
+    if p >= 0.5 / MAX_SHAPE && n > 0 && nbdtr_rounds_one(dn, dn - (dn + dk) * p) {
+        return 1.0;
+    }
     // Unlike in xsf (scipy/xsf#358), `p` is passed as the exact `1 - (1 - p)`.
     incbet_xy(dk, dn, 1.0 - p, p, None)
 }
@@ -95,12 +121,23 @@ pub(crate) fn nbdtrc(k: i32, n: i32, p: f64) -> f64 {
 ///
 /// See also incbet.c.
 pub(crate) fn nbdtr(k: i32, n: i32, p: f64) -> f64 {
-    if (p < 0.0) || (p > 1.0) || k < 0 {
+    if p < 0.0 || k < 0 {
         // domerr
         return f64::NAN;
     }
     let dk = f64::from(k) + 1.0;
     let dn = f64::from(n);
+    // For smaller p, any positive offset satisfies lambda^2 / dk <= MAX_SHAPE * p^2 < 32.
+    if p >= pow2(-13) {
+        // Check p > 1 here to save a comparison on the small-p path.
+        if p > 1.0 {
+            return f64::NAN;
+        }
+        // Unlike in xsf, certify rounding to one with the Chernoff bound.
+        if n > 0 && nbdtr_rounds_one(dk, (dn + dk) * p - dn) {
+            return 1.0;
+        }
+    }
     incbet(dn, dk, p)
 }
 
