@@ -158,7 +158,7 @@ pub fn pow_rising(x: f64, m: f64) -> f64 {
 ///
 /// Where the result is much smaller in magnitude than $\ln\abs{\Gamma(x)}$ or
 /// $\ln\abs{\Gamma(x+d)}$, such as near its zeros or where nearby poles cancel, the absolute
-/// error is a few ulps of those magnitudes.
+/// error is a few ulps of the largest of those magnitudes and one.
 ///
 /// # See also
 /// - [`pow_rising`]: rising factorial $\rpow x d$
