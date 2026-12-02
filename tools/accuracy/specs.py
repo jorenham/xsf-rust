@@ -2602,10 +2602,12 @@ def r_scaled_exp1(x):
         return x * mp.exp(x) * mp.e1(x)
 
 
-def r_expintx(nu, x):
+def r_scaled_expn(nu, x):
     if x == 0:
-        return 1 / (nu - 1) if nu > 1 else mp.inf
-    return _arb("expintx", nu, x)
+        if nu == 0:
+            return mp.mpf(1)
+        return mp.mpf(0) if nu > 0 else mp.inf
+    return _arb("scaled_expn", nu, x)
 
 
 def r_si(x):
@@ -7146,9 +7148,9 @@ add("expn", "n x", r_expn, D(Int(0, 10), U(0, 50)), D(Int(0, 1000), LU(1e-300, 7
 add("exp1", "x", r_exp1, D(U(0, 20)), D(LU(1e-300, 750)))
 add("scaled_exp1", "x", r_scaled_exp1, D(U(0, 20)), D(LU(1e-300, 1e300)))
 add(
-    "expintx",
+    "scaled_expn",
     "nu x",
-    r_expintx,
+    r_scaled_expn,
     D(U(-5, 20), U(0, 50)),
     D(U(-5, 20), LU(1e-300, 1e300)),
     D(U(20, 1000), LU(1e-12, 1e5)),
@@ -7880,7 +7882,7 @@ BY_NAME: Final = {s.name: s for s in SPECS}
 
 # the same functions in Arb (python-flint), on balls, to check the references (`--arb-check`)
 ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
-    "expintx": lambda nu, x: x.exp() * x.expint(nu),
+    "scaled_expn": lambda nu, x: x * x.exp() * x.expint(nu),
     "fermi_dirac": lambda j, x: -(-x.exp()).polylog(j + 1),
     "binomln": _arb_binomln,
     "multibetaln": _arb_multibetaln,

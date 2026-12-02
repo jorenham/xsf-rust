@@ -383,7 +383,7 @@ pub fn expi<T: ExpIntArg>(z: T) -> T {
 /// # See also
 /// - [`exp1`]: exponential integral $E_1$
 /// - [`expi`]: exponential integral $Ei$
-/// - [`expintx`]: exponentially scaled generalized exponential integral
+/// - [`scaled_expn`]: scaled generalized exponential integral $x e^x E_\nu(x)$
 #[must_use]
 #[inline]
 pub fn scaled_exp1(x: f64) -> f64 {
@@ -410,12 +410,12 @@ pub fn scaled_exp1(x: f64) -> f64 {
     1.0 + (-1.0 + (2.0 + (-6.0 + (24.0 - 120.0 / x) / x) / x) / x) / x
 }
 
-/// Exponentially scaled generalized exponential integral, $e^x E_\nu(x)$
+/// Scaled generalized exponential integral, $x e^x E_\nu(x)$
 ///
 /// This function is defined as [^DLMF]:
 ///
 /// $$
-/// e^x E_\nu(x) = e^x x^{\nu-1} \Gamma(1-\nu, x) ,
+/// x e^x E_\nu(x) = e^x x^\nu \Gamma(1-\nu, x) ,
 /// $$
 ///
 /// where $\Gamma(a, x)$ is the upper incomplete gamma function. Returns NaN for $x < 0$.
@@ -428,47 +428,49 @@ pub fn scaled_exp1(x: f64) -> f64 {
 /// - [`expn`](crate::expn): Generalized exponential integral for integer order, $E_n(x)$
 /// - [`scaled_exp1`]: $x e^x E_1(x)$
 #[must_use]
-pub fn expintx(nu: f64, x: f64) -> f64 {
+pub fn scaled_expn(nu: f64, x: f64) -> f64 {
+    if nu == 1.0 {
+        return scaled_exp1(x);
+    }
+
     // Halve the continued fraction denominators before adding x and nu.
     let gap = 0.5 * x + 0.5 * nu;
     if nu.is_nan() || x.is_nan() || x < 0.0 {
         f64::NAN
-    } else if x.is_infinite() || nu == f64::INFINITY {
+    } else if nu == f64::INFINITY {
         0.0
+    } else if nu == 0.0 || x.is_infinite() {
+        1.0
     } else if x == 0.0 {
-        if nu > 1.0 {
-            (nu - 1.0).recip()
-        } else {
-            f64::INFINITY
-        }
+        if nu > 0.0 { 0.0 } else { f64::INFINITY }
     } else if nu == f64::NEG_INFINITY {
         f64::INFINITY
     } else if x <= 1.0 && nu >= 0.5 {
-        expintx_series(nu, x)
+        scaled_expn_series(nu, x)
     } else if x <= 1.0 || gap <= 0.5 {
-        expintx_gamma(nu, x)
+        scaled_expn_gamma(nu, x)
     } else {
-        expintx_cf(nu, gap)
+        scaled_expn_cf(nu, x, gap)
     }
 }
 
-fn expintx_series(nu: f64, x: f64) -> f64 {
+fn scaled_expn_series(nu: f64, x: f64) -> f64 {
     // DLMF 8.19.8 and 8.19.10. Combine the gamma pole with the nearest series term.
     // For x <= 1, the terms beyond k = 20 (including the combined pole) are negligible.
     let order = nu.round();
     let pole = (order - 1.0) as u32;
     let sum = (0..=20).rev().fold(0.0, |sum, k| {
         let coefficient = if k == pole {
-            expintx_pole(k, order - nu, x)
+            expint_series_pole(k, order - nu, x)
         } else {
             (nu - f64::from(k + 1)).recip()
         };
         coefficient - x / f64::from(k + 1) * sum
     });
-    x.exp() * sum
+    x * (x.exp() * sum)
 }
 
-fn expintx_pole(k: u32, delta: f64, x: f64) -> f64 {
+fn expint_series_pole(k: u32, delta: f64, x: f64) -> f64 {
     let log_x = x.ln();
     if delta == 0.0 {
         psi(f64::from(k + 1)) - log_x
@@ -484,30 +486,31 @@ fn expintx_pole(k: u32, delta: f64, x: f64) -> f64 {
     }
 }
 
-fn expintx_gamma(nu: f64, x: f64) -> f64 {
-    // For positive shape, F = Q(a, x) / (x^a exp(-x) / Gamma(a)).
+fn scaled_expn_gamma(nu: f64, x: f64) -> f64 {
+    // For positive shape, F = x Q(a, x) / (x^a exp(-x) / Gamma(a)).
     let (a, offset) = two_sum(1.0, -nu);
     let q = igamc(a, x);
     if a <= 128.0 {
-        // Keep the offset of 1 - nu in the power, especially for tiny x.
-        let p = x.powf(-0.5 * a);
+        // Use nu directly in the power and correct for the rounding of 1 - nu in Gamma(a).
+        let p = x.powf(0.5 * nu);
         let correction = if offset == 0.0 {
             1.0
         } else {
-            (offset * (psi(a) - x.ln())).exp()
+            (offset * psi(a)).exp()
         };
         p * (p * (gamma(a) * q * x.exp() * correction))
     } else {
+        let xq = x * q;
         let fac = igam_fac(a, x);
         if fac >= f64::MIN_POSITIVE {
-            q / fac
+            xq / fac
         } else {
-            mul_exp(q, -ln_igam_fac(a, x))
+            mul_exp(xq, -ln_igam_fac(a, x))
         }
     }
 }
 
-fn expintx_cf(nu: f64, gap: f64) -> f64 {
+fn scaled_expn_cf(nu: f64, x: f64, gap: f64) -> f64 {
     // DLMF 8.9.2 (contracted 8.19.17), with halved denominators and quartered numerators.
     // Steed's algorithm sums the differences of successive convergents.
     let mut d = (gap + 1.0).recip();
@@ -524,5 +527,5 @@ fn expintx_cf(nu: f64, gap: f64) -> f64 {
             break;
         }
     }
-    0.5 / h
+    (0.5 * x) / h
 }
