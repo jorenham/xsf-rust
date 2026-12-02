@@ -1522,8 +1522,8 @@ fn hyp2f1_reciprocal_without_pfaff(
     if let Some((y, _)) = scaled.filter(accurate) {
         return y;
     }
-    // The unscaled error estimate omits the inner-series error. Use it only in the
-    // original rounded-Pfaff region.
+    // The unscaled error estimate omits the inner-series error, so resume the normal dispatch
+    // unless the Pfaff endpoint distance is lost to rounding.
     if !allow_unscaled {
         return f64::NAN;
     }
