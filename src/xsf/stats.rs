@@ -374,14 +374,16 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
                 return if p < 0.5 { -t } else { t };
             }
         }
-        // Unlike in xsf, invert the beta series to first order instead of `incbi` if w < 2^-28.
-        // The beta integrand gives w^a <= 2 q a B(a, 1/2), and Jensen a B(a, 1/2) < 64, so
-        // q < 2^(-28 a - 7) suffices, and q < 2^-21 cheaply rejects the rest for nu > 1.
-        if q < const { pow2(-21) } && nu > 1.0 && q < (-14.0 * nu - 7.0).exp2() {
+        // Unlike in xsf, invert the beta series in place of `incbi` for small tails.
+        // Positive terms give w <= w0, so w0 <= 7/8 bounds the term ratios.
+        if q < 1e-6 && nu >= 4.0 {
+            const LN_7_8: f64 = -0.133_531_392_624_522_63;
             let a = 0.5 * nu;
             let (ln_nu, ln_w0) = stdtri_log_beta_root(nu, q, stdtri_density_at_zero(a));
-            let t = stdtri_power_tail(a, ln_nu, ln_w0);
-            return if p < 0.5 { -t } else { t };
+            if ln_w0.hi <= LN_7_8 {
+                let t = stdtri_power_tail(a, ln_nu, ln_w0);
+                return if p < 0.5 { -t } else { t };
+            }
         }
         let a = 0.5 * nu;
         let y = 2.0 * q;
@@ -452,6 +454,12 @@ fn stdtri_power_tail(a: f64, ln_nu: Dd, ln_w0: Dd) -> f64 {
             if dl.abs() <= f64::EPSILON / 16.0 {
                 break;
             }
+        }
+        // Unlike in xsf, form 1 - w in double-double when w can approach 7/8.
+        if a >= 2.0 {
+            let ln_w = ln_w0 + l;
+            let ln_x = (1.0 - ln_w.exp()).log();
+            return exp_rounded(0.5 * (ln_nu - ln_w + ln_x));
         }
         0.5 * ((-w0 * l.exp()).ln_1p() - l)
     };
