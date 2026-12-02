@@ -367,23 +367,21 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
         let t = stdtri_newton(nu, q, None);
         if p < 0.5 { -t } else { t }
     } else {
-        // Unlike in xsf, invert small nu with a power tail or centered Halley, not `incbi`.
-        // For nu >= 4, keep the Cornish-Fisher seed in |z| < 4.754 and |t| < 42.
-        if nu < 4.0 || nu <= 1e3 && q >= 1e-6 {
-            if let Some(t) = stdtri_halley(nu, q) {
-                return if p < 0.5 { -t } else { t };
-            }
-        }
-        // Unlike in xsf, invert the beta series in place of `incbi` for small tails.
-        // Positive terms give w <= w0, so w0 <= 7/8 bounds the term ratios.
-        if q < 1e-6 && nu >= 4.0 {
-            const LN_7_8: f64 = -0.133_531_392_624_522_63;
+        // For nu >= 4, keep the Halley seed in |z| < 4.754 and |t| < 42.
+        const HALLEY_MIN_Q: f64 = 1e-6;
+        if nu >= 4.0 && q < HALLEY_MIN_Q {
+            // Positive terms give w <= w0. Cap the successive term ratios at 7/8
+            // by requiring ln(w0) <= ln(7/8).
+            const LN_MAX_TERM_RATIO: f64 = -0.133_531_392_624_522_63;
             let a = 0.5 * nu;
             let (ln_nu, ln_w0) = stdtri_log_beta_root(nu, q, stdtri_density_at_zero(a));
-            if ln_w0.hi <= LN_7_8 {
-                let t = stdtri_power_tail(a, ln_nu, ln_w0);
+            if ln_w0.hi <= LN_MAX_TERM_RATIO {
+                let t = stdtri_power_tail(a, ln_nu, ln_w0, true);
                 return if p < 0.5 { -t } else { t };
             }
+        } else if let Some(t) = stdtri_halley(nu, q) {
+            // For small nu, this selects between series inversion and centered Halley.
+            return if p < 0.5 { -t } else { t };
         }
         let a = 0.5 * nu;
         let y = 2.0 * q;
@@ -437,33 +435,42 @@ fn stdtri_log_beta_root(nu: f64, q: f64, pdf0: Dd) -> (Dd, Dd) {
     (ln_nu, ln_w0)
 }
 
-fn stdtri_power_tail(a: f64, ln_nu: Dd, ln_w0: Dd) -> f64 {
+fn stdtri_power_tail(a: f64, ln_nu: Dd, ln_w0: Dd, precise_complement: bool) -> f64 {
     let w0 = ln_w0.hi.exp();
-    // Unlike in xsf, solve w^a (1 + a s(w)) = w0^a with the beta power series.
-    let correction = if w0 <= const { pow2(-28) } {
+    let ln_t0 = 0.5 * (ln_nu - ln_w0);
+    // Solve w^a (1 + a s(w)) = w0^a with the beta power series.
+    let ln_t = if w0 <= const { pow2(-28) } {
         // The linear correction to ln(t) has error O(w0^2).
-        (0.25 / (a + 1.0) - 0.5) * w0
+        ln_t0 + (0.25 / (a + 1.0) - 0.5) * w0
     } else {
+        // Above the small-nu bound of 1/2, the omitted terms decay more slowly
+        // and 1 - w amplifies the root error.
+        let term_tol = if ln_w0.hi > -LN_2 {
+            f64::EPSILON / 128.0
+        } else {
+            f64::EPSILON / 16.0
+        };
         // Newton on l = ln(w / w0), where F(l) = l + ln(1 + a s(w)) / a.
         let mut l = -0.5 * w0 / (a + 1.0);
         for _ in 0..7 {
             let w = w0 * l.exp();
-            let s = a * incbet_pseries_sum_to(a, 0.5, w, f64::EPSILON / 16.0);
+            let s = a * incbet_pseries_sum_to(a, 0.5, w, term_tol);
             let dl = (l + s.ln_1p() / a) * (1.0 + s) * (1.0 - w).sqrt();
             l -= dl;
             if dl.abs() <= f64::EPSILON / 16.0 {
                 break;
             }
         }
-        // Unlike in xsf, form 1 - w in double-double when w can approach 7/8.
-        if a >= 2.0 {
+        if precise_complement {
+            // Form 1 - w in double-double to preserve accuracy near 7/8.
             let ln_w = ln_w0 + l;
             let ln_x = (1.0 - ln_w.exp()).log();
-            return exp_rounded(0.5 * (ln_nu - ln_w + ln_x));
+            0.5 * (ln_nu - ln_w + ln_x)
+        } else {
+            ln_t0 + 0.5 * ((-w0 * l.exp()).ln_1p() - l)
         }
-        0.5 * ((-w0 * l.exp()).ln_1p() - l)
     };
-    exp_rounded(0.5 * (ln_nu - ln_w0) + correction)
+    exp_rounded(ln_t)
 }
 
 fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
@@ -474,7 +481,7 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
     let mut t = if small_nu {
         let (ln_nu, ln_w0) = stdtri_log_beta_root(nu, q, pdf0);
         if ln_w0.hi <= -LN_2 {
-            return Some(stdtri_power_tail(a, ln_nu, ln_w0));
+            return Some(stdtri_power_tail(a, ln_nu, ln_w0, false));
         }
         center.hi / pdf0.hi
     } else {
