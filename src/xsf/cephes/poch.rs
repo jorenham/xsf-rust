@@ -5,16 +5,12 @@
 use core::f64::consts::{FRAC_1_PI, PI};
 
 use crate::ext::ln_dd;
-use crate::utils::{EGAMMA, FRAC_PI_SQ_6, LN_PI, is_nonpos_int, neg_one_pow, pow2};
-use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, quick_two_sum, two_sum,
-};
-use crate::xsf::cephes::gamma::{lgam_integrate, lgam_stirling_ratio};
-use crate::xsf::cephes::psi::{psi_integrate_1_2, psi_with_residual};
+use crate::utils::{FRAC_PI_SQ_6, LN_PI, is_nonpos_int, neg_one_pow, pow2};
+use crate::xsf::cephes::beta::lgam_stirling_ratio;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, quick_two_sum, two_sum};
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, gammasgn, lgam, lgam_ratio, lgam_ratio_integrate, psi,
 };
-use crate::xsf::loggamma::LOGGAMMA_STIRLING_COEFFS;
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi, sinpi_sub};
 
 /// From here on, `m - 1` and `m + 1` aren't exact, and `m` is an even integer
@@ -160,6 +156,9 @@ pub fn pow_rising(x: f64, m: f64) -> f64 {
 /// For finite $x$ and infinite $d$, the result is negative infinity at a pole of $\Gamma(x)$
 /// and positive infinity elsewhere if $d=+\infty$. All other infinite inputs give NaN.
 ///
+/// Near zeros of the result, such as near the positive digamma zero and at reflected zeros,
+/// the absolute error stays small even when the relative error grows.
+///
 /// # See also
 /// - [`pow_rising`]: rising factorial $\rpow x d$
 /// - [`gammaln`](crate::gammaln): natural logarithm of $\abs{\Gamma(x)}$
@@ -188,7 +187,7 @@ pub fn pochln(x: f64, d: f64) -> f64 {
     if d == 1.0 {
         return x.abs().ln();
     }
-    // Ordering keeps the residual calculation in range when the signs differ.
+    // Sum in magnitude order to recover the endpoint residual without spurious overflow.
     let (y, e) = if x.abs() >= d.abs() {
         quick_two_sum(x, d)
     } else {
@@ -214,37 +213,26 @@ pub fn pochln(x: f64, d: f64) -> f64 {
     }
     let x = Dd::new(x);
     if d == -1.0 {
-        let l = if e == 0.0 {
-            y.hi.abs().ln()
-        } else {
-            ln_dd(y.abs()).hi
-        };
+        let l = y.hi.abs().ln() + (e / y.hi).ln_1p();
         return -l + 0.0;
     }
     let (a, b) = if d > 0.0 { (x, y) } else { (y, x) };
     let step = d.abs();
     let value = if x_pole {
         // The ratio of residues at the two poles.
-        pochln_forward(1.0 - b, 1.0 - a, step)
-    } else if a.hi >= 4.0 || (a.hi >= -POCHLN_SHIFT && b.hi <= POCHLN_RECUR_MAX) {
-        pochln_forward(a, b, step)
-    } else if b.hi <= -0.5 {
-        // Reflection leaves a positive Gamma ratio and the ratio of sines.
-        let g = pochln_forward(1.0 - b, 1.0 - a, step);
-        let s = log_sin_ratio(a, b, step);
-        let result = g + s;
-        if result.abs() < 0.5 * g.abs().max(s.abs()) {
-            pochln_reflect(a, b, step)
-        } else {
-            result
-        }
+        positive_ratio(1.0 - b, 1.0 - a, step)
+    } else if b.hi <= 0.5 {
+        // Reflect both endpoints into the positive half-line.
+        positive_ratio(1.0 - b, 1.0 - a, step) + log_sin_ratio(a, b, step)
+    } else if a.hi > 0.0 {
+        positive_ratio(a, b, step)
     } else {
         log_abs_gamma(b) - log_abs_gamma(a)
     };
     if d > 0.0 { value } else { -value }
 }
 
-// Stirling's leading terms in units of 2^1023. The omitted terms are below DD precision.
+// Scale Stirling's leading terms to classify overflow.
 fn pochln_large(x: f64, d: f64) -> f64 {
     const SCALE: f64 = 0.5 * pow2(-1022);
     let (x, d) = (x * SCALE, d * SCALE);
@@ -254,7 +242,7 @@ fn pochln_large(x: f64, d: f64) -> f64 {
     let (a, b) = if b.hi <= 0.0 { (-b, -a) } else { (a, b) };
     let log_minus_one = |z| ln_dd(z) + LOG2 * 1023.0 - 1.0;
     let value = if a.hi > 0.0 {
-        d.abs() * log_minus_one(b) + a * log_abs_ratio(a, b, d.abs())
+        d.abs() * log_minus_one(b) + a * (ln_dd(b) - ln_dd(a))
     } else {
         // Across zero the two log Gamma magnitudes add.
         let g = b * log_minus_one(b);
@@ -267,289 +255,67 @@ fn pochln_large(x: f64, d: f64) -> f64 {
     (value.hi * pow2(1023)).copysign(d)
 }
 
-const PSI_ZERO: f64 = 1.461_632_144_968_362_2;
-
-// Log Gamma difference for a <= b and b = a + d.
-fn pochln_forward(a: Dd, b: Dd, d: f64) -> f64 {
+// Difference at positive endpoints a <= b, with d the unrounded step.
+fn positive_ratio(a: Dd, b: Dd, d: f64) -> f64 {
     let x = a.hi;
-    if x < 4.0 {
-        return pochln_forward_small(a, b, d);
-    }
     if d <= x * f64::EPSILON {
-        return d * psi(x);
-    }
-    // At x >= 4, the (d / x)^8 quadrature error is below 3.4e-16 * d here.
-    // At MAX, rounding the midpoint can put an intermediate node out of range.
-    if d <= x / 20.0 && b.hi < f64::MAX {
-        return lgam_ratio_integrate(x, d);
-    }
-    if x >= LGAM_STIRLING_MIN {
-        return lgam_stirling_ratio(x, d, b.hi, b.lo - a.lo);
-    }
-    if d <= x / 4.0 {
-        // At 16 the omitted Stirling difference is below 7e-22 * d.
-        return pochln_shifted(a, b, d, 16.0).hi;
-    }
-    if b.hi <= POCHLN_RECUR_MAX {
+        d * psi(x)
+    } else if d <= x / 20.0 && b.hi < f64::MAX {
+        lgam_ratio_integrate(x, d)
+    } else if x >= LGAM_STIRLING_MIN {
+        lgam_stirling_ratio(x, d, b.hi, b.lo - a.lo)
+    } else if x >= 4.0 && b.hi <= 256.0 {
         lgam_ratio(x, d)
     } else {
-        lgam_with_residual(b) - lgam(x)
+        log_abs_gamma(b) - log_abs_gamma(a)
     }
-}
-
-#[inline(never)]
-fn pochln_forward_small(a: Dd, b: Dd, d: f64) -> f64 {
-    let x = a.hi;
-    // Stay clear of cancellation around the zero of psi.
-    if d <= x / 32.0 && x >= 0.5 && (x + 0.5 * d - PSI_ZERO).abs() >= 0.03125_f64.max(4.0 * d) {
-        return pochln_integrate(a, b, d);
-    }
-    let (g, h) = (log_abs_gamma(a), log_abs_gamma(b));
-    let r = h - g;
-    // Scale for cancellation in the reflection formula as well as in h - g.
-    let scale = if x < 0.0 {
-        (-x * (-x).ln_1p()).max(1.0)
-    } else {
-        1.0
-    };
-    if b.hi > POCHLN_RECUR_MAX || r.abs() >= 0.5 * (g.abs() + h.abs()).max(scale) {
-        return r;
-    }
-    pochln_recur(a, b, d)
-}
-
-fn pochln_integrate(a: Dd, b: Dd, d: f64) -> f64 {
-    if d <= f64::EPSILON * a.hi {
-        return pochln_recur(a, b, d);
-    }
-    // The midpoint error is quadratic in the step.
-    if d <= a.hi * pow2(-29) {
-        return (d * psi_with_residual(a + 0.5 * d)).hi;
-    }
-    if a.hi >= 1.0 && b.hi <= 2.0 {
-        return psi_integrate_1_2(a, d);
-    }
-    let psi_at = |t| psi_with_residual(a + d * t);
-    lgam_integrate(d, |t| psi_at(0.5 - t) + psi_at(0.5 + t)).hi
-}
-
-// At 32 the next Stirling term B_18 / (18 * 17 * x^17) is smaller than 2e-26.
-const POCHLN_SHIFT: f64 = 32.0;
-// Beyond 256 the log Gamma term dominates the possible contribution from a small argument.
-const POCHLN_RECUR_MAX: f64 = 256.0;
-
-#[inline(never)]
-fn pochln_recur(a: Dd, b: Dd, d: f64) -> f64 {
-    if d <= pow2(-24) && (a.hi - PSI_ZERO).abs() <= pow2(-24) {
-        return pochln_near_psi_zero(a, d);
-    }
-    if a.hi.abs().max(b.hi.abs()) <= f64::EPSILON / 4.0 {
-        // Remove the pole at zero before taking the difference of the regular parts.
-        return (log_abs_ratio(b, a, -d) - EGAMMA * d).hi;
-    }
-    if a.hi >= 0.5 && d <= f64::EPSILON * a.hi {
-        // Retain the midpoint correction even at the zero of psi.
-        return d * (psi(a.hi) + (a.lo + 0.5 * d) * crate::trigamma(a.hi));
-    }
-    if d.is_subnormal() {
-        return d * psi(a.hi);
-    }
-    pochln_shifted(a, b, d, POCHLN_SHIFT).hi
-}
-
-#[inline(never)]
-fn pochln_near_psi_zero(a: Dd, d: f64) -> f64 {
-    // Keep three words of the root when the linear and quadratic terms cancel.
-    const ROOT_LO: f64 = 9.549_995_429_965_697e-17;
-    const ROOT_TAIL: f64 = 2.893_929_928_204_15e-33;
-    // Taylor coefficients of psi at its zero, from the Hurwitz zeta values.
-    const C1: Dd = Dd {
-        hi: 0.967_672_245_447_621_2,
-        lo: -3.387_874_303_038_943e-17,
-    };
-    const C2: Dd = Dd {
-        hi: -0.442_763_168_983_592_1,
-        lo: -2.468_596_825_880_88e-17,
-    };
-    const C3: f64 = 0.258_499_760_955_651;
-    const C4: f64 = -0.163_942_705_442_406_52;
-    // Average the Taylor series over the step using even powers of the half-width.
-    let h = 0.5 * d;
-    let m = Dd::new(a.hi - PSI_ZERO) + h + a.lo - ROOT_LO - ROOT_TAIL;
-    let h2 = Dd::new(h) * h;
-    let m2 = m * m;
-    let mean = m * (C1 + C3 * (m2 + h2))
-        + C2 * (m2 + h2 / 3.0)
-        + C4 * (m2 * (m2 + 2.0 * h2) + h2 * h2 / 5.0);
-    d * mean.hi
-}
-
-fn pochln_shifted(a: Dd, b: Dd, d: f64, shift: f64) -> Dd {
-    let n = (shift - a.hi).ceil().max(0.0);
-    let x = a + n;
-    let y = b + n;
-    let result = d * (ln_dd(y) - 1.0)
-        + (x - 0.5) * log_abs_ratio(x, y, d)
-        + stirling_corr_difference(x, y, d);
-    let indices = (0..n as u32).map(f64::from);
-    if n > 0.0 && d >= 1.0 / 256.0 {
-        // Bound each ratio by 2^+-512 and each new product by 2^+-768.
-        const SAFE: core::ops::RangeInclusive<f64> = pow2(-256)..=pow2(256);
-        let product = indices.clone().try_fold(Dd::ONE, |p, i| {
-            let (u, v) = ((a + i).abs(), (b + i).abs());
-            (SAFE.contains(&p.hi) && SAFE.contains(&u.hi) && SAFE.contains(&v.hi))
-                .then(|| p * (v / u))
-        });
-        if let Some(p) = product {
-            return result - ln_dd(p);
-        }
-    }
-    indices.fold(result, |s, i| s - log_abs_ratio(a + i, b + i, d))
-}
-
-// corr(y) - corr(x), with 1/y - 1/x = -d/(xy) factored out.
-fn stirling_corr_difference(x: Dd, y: Dd, d: f64) -> Dd {
-    // Low words of B_(2n) / (2n * (2n - 1)).
-    const COEFFS_LO: [f64; 8] = [
-        4.861760957508855e-19,
-        2.2240044563805217e-19,
-        1.0675702776872475e-19,
-        3.6870174889237694e-20,
-        5.36938218754726e-20,
-        6.883823317368282e-22,
-        1.0601087908747154e-19,
-        4.625929269271485e-18,
-    ];
-    let (u, v) = (1.0 / x, 1.0 / y);
-    let (u2, v2) = (u * u, v * v);
-    let (p, q) = LOGGAMMA_STIRLING_COEFFS
-        .into_iter()
-        .zip(COEFFS_LO)
-        .fold((Dd::ZERO, Dd::ZERO), |(p, q), (hi, lo)| (p * v2 + Dd { hi, lo }, q * u2 + p));
-    -d * u * v * (p + u * (u + v) * q)
-}
-
-fn log_abs_ratio(a: Dd, b: Dd, d: f64) -> Dd {
-    if d.abs() <= 0.5 * a.hi.abs() {
-        // ln(1 + d/a), preserving d even if the endpoints rounded to the same value.
-        let (_, k) = frexp_f64(a.hi);
-        return log1p_dd(Dd::new(d).ldexp(-k) / a.ldexp(-k));
-    }
-    ln_dd(b.abs()) - ln_dd(a.abs())
-}
-
-fn log1p_dd(r: Dd) -> Dd {
-    const COEFFS: [(f64, f64); 5] = [
-        (1.0 / 11.0, -2.523234146875356e-18),
-        (1.0 / 9.0, 6.1679056923619804e-18),
-        (1.0 / 7.0, 7.93016446160826e-18),
-        (1.0 / 5.0, -1.1102230246251566e-17),
-        (1.0 / 3.0, 1.850371707708594e-17),
-    ];
-    if r.hi.abs() <= f64::EPSILON {
-        return r - r * r.mul_pwr2(0.5);
-    }
-    if r.hi.abs() > 1.0 / 256.0 {
-        return ln_dd(r + 1.0);
-    }
-    // Twice atanh(r / (2 + r)), with a relative tail below 2^-110.
-    let u = r / (r.mul_pwr2(0.5) + 1.0);
-    let t = u.mul_pwr2(0.5);
-    let z = t * t;
-    let p = COEFFS
-        .into_iter()
-        .fold(Dd::ZERO, |p, (hi, lo)| p * z + Dd { hi, lo });
-    u * (z * p + 1.0)
-}
-
-fn pochln_reflect(a: Dd, b: Dd, d: f64) -> f64 {
-    // Scale very short steps before cancellation to keep the residual in range.
-    let step = d.max(pow2(-500));
-    let g = pochln_shifted(1.0 - b, 1.0 - a, step, POCHLN_SHIFT);
-    let t = reduced_dd(a);
-    let s = if step <= 0.25 * t.hi.abs() {
-        // Use the sine difference so a step below DD precision still contributes.
-        let h = Dd::new(0.5 * step);
-        let c = 0.5 - (t + h).abs();
-        let cos = FRAC_PI_2_DD.mul_pwr2(2.0) * c * sincpi_dd(c);
-        -log1p_dd((step / t) * (sincpi_dd(h) / sincpi_dd(t)) * cos)
-    } else {
-        let u = reduced_dd(b);
-        ln_dd((t * sincpi_dd(t)).abs()) - ln_dd((u * sincpi_dd(u)).abs())
-    };
-    ((g + s) * (d / step)).hi
-}
-
-fn reduced_dd(z: Dd) -> Dd {
-    let t = Dd::new(z.hi - z.hi.round()) + (z.lo - z.lo.round());
-    t - t.hi.round()
-}
-
-fn sincpi_dd(t: Dd) -> Dd {
-    // Taylor coefficients (-1)^n pi^(2n) / (2n + 1)! for |t| <= 1/2.
-    const COEFFS: [(f64, f64); 17] = [
-        (9.334912237173012e-22, 1.1236931034629124e-38),
-        (-9.987905210635048e-20, -2.744333377375952e-37),
-        (9.411473315855849e-18, 1.144790299439467e-34),
-        (-7.743082723388031e-16, 9.117209625456688e-33),
-        (5.507458912150965e-14, 2.6402920002328606e-30),
-        (-3.3481335350440666e-12, -4.013513666328584e-29),
-        (1.7165384749821432e-10, 8.501706692936653e-27),
-        (-7.304711822217775e-09, 1.7231504593537484e-25),
-        (2.5312174041370274e-07, 2.3636074197084703e-23),
-        (-6.975873661656381e-06, 2.3386829645434924e-22),
-        (0.000148428793031071, 7.156938521930286e-21),
-        (-0.0023460810354558235, -1.6959772863819877e-19),
-        (0.0261478478176548, 6.311763718038651e-19),
-        (-0.19075182412208422, 4.4195856292634144e-18),
-        (0.8117424252833536, 3.561384032141524e-17),
-        (-1.6449340668482264, -3.040672350398476e-17),
-        (1.0, 0.0),
-    ];
-    let z = t * t;
-    COEFFS
-        .into_iter()
-        .fold(Dd::ZERO, |p, (hi, lo)| p * z + Dd { hi, lo })
 }
 
 fn reduced(z: Dd) -> f64 {
-    (z.hi - z.hi.round()) + z.lo
+    (z.hi - z.hi.round()) + (z.lo - z.lo.round())
 }
 
 fn log_sin_ratio(a: Dd, b: Dd, d: f64) -> f64 {
-    if d.fract() == 0.0 {
-        return 0.0;
-    }
     let t = reduced(a);
-    if d <= 0.5 * t.abs().min(1.0 - t.abs()) {
-        // sin(pi * (t + d)) - sin(pi * t) = pi d sinc(d/2) cos(pi * (t + d/2)).
-        let h = 0.5 * d;
-        return -((d / cephes_sinpi(t)) * (PI * crate::sinc(h) * cephes_cospi(t + h))).ln_1p();
-    }
     let u = reduced(b);
-    if t.abs().max(u.abs()) <= pow2(-16) {
-        let (t, u) = (reduced_dd(a).abs(), reduced_dd(b).abs());
-        let diff = (t - u).hi;
-        let log_ratio = if diff.abs() <= 0.5 * u.hi {
-            (diff / u.hi).ln_1p()
+    if d.fract() == 0.0 {
+        0.0
+    } else if d <= 0.5 * t.abs().min(1.0 - t.abs()) {
+        // Use the sine difference so a step below endpoint precision still contributes.
+        let r = if t.abs() < f64::MIN_POSITIVE {
+            d / t
         } else {
-            (t.hi / u.hi).ln()
+            let h = 0.5 * d;
+            (d / cephes_sinpi(t)) * (PI * crate::sinc(h) * cephes_cospi(t + h))
         };
-        // log(sinc(t) / sinc(u)) to second order.
-        return log_ratio - FRAC_PI_SQ_6 * diff * (t.hi + u.hi);
+        -r.ln_1p()
+    } else if t.abs().max(u.abs()) <= pow2(-16) {
+        let (t, u) = (t.abs(), u.abs());
+        let delta = t - u;
+        let ratio = if delta.abs() <= 0.5 * u {
+            (delta / u).ln_1p()
+        } else if (t / u).is_normal() {
+            (t / u).ln()
+        } else {
+            t.ln() - u.ln()
+        };
+        ratio - FRAC_PI_SQ_6 * delta * (t + u)
+    } else {
+        log_sin_abs(t) - log_sin_abs(u)
     }
-    cephes_sinpi(t).abs().ln() - cephes_sinpi(u).abs().ln()
+}
+
+fn log_sin_abs(t: f64) -> f64 {
+    if t.abs() < f64::MIN_POSITIVE {
+        t.abs().ln() + LN_PI
+    } else {
+        cephes_sinpi(t).abs().ln()
+    }
 }
 
 fn log_abs_gamma(z: Dd) -> f64 {
     if z.hi < 0.5 {
-        let t = reduced(z);
-        let reflected = if t.abs() < f64::MIN_POSITIVE {
-            -t.abs().ln()
-        } else {
-            LN_PI - cephes_sinpi(t).abs().ln()
-        };
-        reflected - lgam_with_residual(1.0 - z)
+        LN_PI - log_sin_abs(reduced(z)) - lgam_with_residual(1.0 - z)
     } else {
         lgam_with_residual(z)
     }

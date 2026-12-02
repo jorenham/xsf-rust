@@ -10,15 +10,15 @@
 
 use crate::utils::{LN_SQRT_TAU, is_nonpos_int, neg_one_pow};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG};
-use crate::xsf::cephes::dd_real::two_sum;
-use crate::xsf::cephes::gamma::lgam_stirling_ratio;
+use crate::xsf::cephes::dd_real::{LOG2, frexp_f64, two_sum};
 use crate::xsf::cephes::incbet::incbet_corr;
 use crate::xsf::cephes::{
-    LGAM_STIRLING_MIN, gamma, gammasgn, lgam, lgam_ratio, lgam_sgn, lgam1p, psi, rgamma,
+    LGAM_STIRLING_MIN, gamma, gammasgn, lgam, lgam_ratio, lgam_sgn, lgam_stirling_corr, lgam1p,
+    psi, rgamma,
 };
 use crate::xsf::trig::{cephes_sinpi, sinpi_sub};
 
-use core::f64::consts::{PI, TAU};
+use core::f64::consts::{FRAC_1_SQRT_2, PI, TAU};
 
 pub(super) const BETA_ASYMP_FACTOR: f64 = 1e6;
 /// Below this `|b / a|`, `lbeta_ratio` uses a log Gamma ratio, and at or above it, for
@@ -67,6 +67,29 @@ fn beta_lgam_ratio(x: f64, m: f64) -> f64 {
         return lgam_ratio(x, m);
     }
     lgam_stirling_ratio(x, m, y, dy)
+}
+
+// Stirling log Gamma difference for x and x + m, with endpoint residual dy.
+pub(super) fn lgam_stirling_ratio(x: f64, m: f64, y: f64, dy: f64) -> f64 {
+    // Split ln(2) so that multiplying the high part by the binary exponent is exact.
+    const LN_2_HI: f64 = f64::from_bits(LOG2.hi.to_bits() & !0xffff_ffff);
+    const LN_2_LO: f64 = (LOG2.hi - LN_2_HI) + LOG2.lo;
+    let (z, k) = frexp_f64(y);
+    let (z, k) = if z < FRAC_1_SQRT_2 {
+        (2.0 * z, k - 1)
+    } else {
+        (z, k)
+    };
+    let k = f64::from(k);
+    let ln_y_lo = z.ln() + (k * LN_2_LO + dy / y);
+
+    let r = m / x;
+    let dr = (-r).mul_add(x, m);
+    let h = x - 0.5;
+    let corr = lgam_stirling_corr(y) - lgam_stirling_corr(x);
+    // Fuse the subtraction of m and correct the rounding of r in ln(1 + r).
+    let rest = h.mul_add(r.ln_1p(), -m) + (corr + h * (dr / y));
+    m.mul_add(k * LN_2_HI, m.mul_add(ln_y_lo, rest))
 }
 
 /// `ln(|B(a, b)|)` and the sign of `B(a, b)` for `|b| < |a| / 8`, or `a > 0` and `b <= -a / 2`,

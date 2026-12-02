@@ -35,28 +35,27 @@ const LOGGAMMA_SMALLY: f64 = 7.0;
 pub(crate) const LOGGAMMA_TAYLOR_RADIUS: f64 = 0.2;
 const LOGGAMMA_TAYLOR_RADIUS_SQ: f64 = LOGGAMMA_TAYLOR_RADIUS * LOGGAMMA_TAYLOR_RADIUS;
 
-/* Stirling series for log-Gamma
- *
- * The coefficients are B[2*n]/(2*n*(2*n - 1)) where B[2*n] is the
- * (2*n)th Bernoulli number. See (1.1) in [1].
- */
-pub(super) const LOGGAMMA_STIRLING_COEFFS: [f64; 8] = [
-    -0.029_550_653_594_771_242,
-    0.006_410_256_410_256_41,
-    -0.001_917_526_917_526_917_6,
-    0.000_841_750_841_750_841_7,
-    -0.000_595_238_095_238_095_3,
-    0.000_793_650_793_650_793_7,
-    -0.002_777_777_777_777_778,
-    0.083_333_333_333_333_33,
-];
-
 fn loggamma_stirling(z: C64) -> C64 {
+    /* Stirling series for log-Gamma
+     *
+     * The coefficients are B[2*n]/(2*n*(2*n - 1)) where B[2*n] is the
+     * (2*n)th Bernoulli number. See (1.1) in [1].
+     */
+    let coeffs = [
+        -0.029_550_653_594_771_242,
+        0.006_410_256_410_256_41,
+        -0.001_917_526_917_526_917_6,
+        0.000_841_750_841_750_841_7,
+        -0.000_595_238_095_238_095_3,
+        0.000_793_650_793_650_793_7,
+        -0.002_777_777_777_777_778,
+        0.083_333_333_333_333_33,
+    ];
     let rz = 1.0 / z;
     let rzz = rz / z;
 
     let logz = z.ln();
-    let mut w = (z - 0.5) * logz - z + LN_SQRT_TAU + rz * rzz.evalpoly(&LOGGAMMA_STIRLING_COEFFS);
+    let mut w = (z - 0.5) * logz - z + LN_SQRT_TAU + rz * rzz.evalpoly(&coeffs);
     if z.im.abs() <= z.re * f64::MIN_POSITIVE && !z.is_real() && z.re.is_finite() {
         // Unlike in xsf, which corrects only the leading terms by y (log(x) - 1/(2x)).
         // At this ratio the linear term y * psi(x) (DLMF 5.2.2) resolves the imaginary component.

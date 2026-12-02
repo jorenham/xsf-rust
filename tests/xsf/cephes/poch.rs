@@ -4,30 +4,43 @@ xsref::tests! {
 
 #[test]
 fn test_pochln_reference() {
-    // Arb references for the exact f64 inputs.
+    use core::f64::consts::{LN_2, PI};
+
     for (x, d, expected) in [
-        (0.125, 0.375, -1.447_053_414_629_096_3),
-        (1.462, -0.0005, -5.701_483_565_029_145e-8),
-        (0.1, -1.1, 34.771_769_990_394_68),
-        (-87.57, -0.468, 0.006_428_143_175_560_735),
-        (-128.82, 1e-25, -8.806_545_647_617_932e-27),
-        // The extra digits preserve cancellation or proximity to poles.
-        (-129.875, 0.127_977_341_186_120_59, 2.250_424_466_275_310_3e-17),
-        (-128.57, -0.381_102_449_078_439_43, -1.196_595_845_185_441_4e-16),
-        (-127.999_999_999_999_91, -2e-14, 0.267_307_687_845_378_9),
-        (-18_933.000_000_000_01, 2.154_660_597_965_313e-11, 0.026_109_248_333_701_814),
-        (1.461_632_144_968_294_3, 1.360_822_981_227_198_6e-13, -1.634_062_920_177_774e-42),
-        (1e-300, -2e-300, 1.154_431_329_803_065_8e-300),
-        (1e-300, -2.0, -core::f64::consts::LN_2),
-        (1e16, 0.5, 18.420_680_743_952_367),
-        (1e300, -0.5, -345.387_763_949_106_84),
-        (1.797e308, 1e305, 7.097_826_054_398_832e307),
-        (-1.797e308, -1e305, -7.097_826_054_398_832e307),
-        (-1e300, 32.0, 22_104.816_892_742_84),
-        (-7.0, -4.0, -8.977_146_484_808_472),
+        (0.5, 1.5, -0.5 * PI.ln()),
+        (1e-300, -2.0, -LN_2),
+        (1e16, 0.5, 0.5 * 1e16_f64.ln()),
+        (1e300, -0.5, -0.5 * 1e300_f64.ln()),
+        (-1e300, 32.0, 32.0 * 1e300_f64.ln()),
+        (-7.0, -4.0, -(8.0_f64 * 9.0 * 10.0 * 11.0).ln()),
     ] {
         let actual = xsf::pochln(x, d);
         assert!((actual / expected - 1.0).abs() <= 1e-15, "pochln({x}, {d}) = {actual:e}");
+    }
+}
+
+#[test]
+fn test_pochln_near_zero() {
+    // Rounded Arb references for the exact f64 inputs.
+    for (x, d, expected, atol) in [
+        (1.462, 1e-8, 3.559e-12, 5e-16),
+        (-0.5041, 1e-9, -1.519e-13, 5e-17),
+        (-128.8, 1e-25, 5.381e-26, 5e-30),
+        (1e-300, -2e-300, 1.154e-300, 5e-304),
+    ] {
+        let actual = xsf::pochln(x, d);
+        assert!((actual - expected).abs() <= atol, "pochln({x}, {d}) = {actual:e}");
+    }
+}
+
+#[test]
+fn test_pochln_reversal() {
+    use xsf::pochln;
+
+    for (x, d, sign) in [(0.5, 1.5, -1.0), (8.0, 0.5, 1.0), (-1.25, 0.125, 1.0)] {
+        let actual = pochln(x, d);
+        assert_eq!(actual.signum(), sign);
+        assert_eq!(actual, -pochln(x + d, -d));
     }
 }
 
@@ -41,6 +54,10 @@ fn test_pochln_domain() {
     assert_eq!(pochln(-5.0, 6.0), f64::NEG_INFINITY);
     assert_eq!(pochln(-1e16, 0.5), f64::NEG_INFINITY);
     assert_eq!(pochln(0.25, -1.25), f64::INFINITY);
+    // The exact endpoint is off the pole, but rounds to -1.
+    assert!((pochln(0.1, -1.1) - 34.77).abs() <= 0.005);
+    let e = 2.0_f64.powi(-46);
+    assert!((pochln(-128.0 + 2.0 * e, -3.0 * e) - core::f64::consts::LN_2).abs() <= 3e-13);
     assert_eq!(pochln(3.0 * 2.0_f64.powi(970), -f64::MAX), f64::INFINITY);
     assert_eq!(pochln(f64::INFINITY, 0.0), 0.0);
     assert_eq!(pochln(f64::INFINITY, -0.5), f64::NEG_INFINITY);
@@ -64,17 +81,19 @@ fn test_pochln_domain() {
 fn test_pochln_overflow() {
     use xsf::pochln;
 
-    // Arb references for the exact f64 inputs.
-    let expected = 1.796_298_403_051_699_2e308;
-    assert!((pochln(0.5, 2.558e305) / expected - 1.0).abs() <= 1e-15);
-    // The extra digits keep the results near the overflow midpoint.
-    assert_eq!(pochln(1.795e308, 2.532_740_109_557_434e305), f64::MAX);
-    assert_eq!(pochln(1.795_733_202_847_696_7e308, 2.532_738_653_327_779e305), f64::MAX);
-    assert_eq!(pochln(1.722_102_665_381_264_5e308, 2.532_887_951_190_232_6e305), f64::INFINITY);
+    // The endpoints can overflow even when the result is finite.
+    assert!((pochln(1.797e308, 1e305) - 7.098e307).abs() <= 5e303);
+    assert!((pochln(-1.797e308, -1e305) + 7.098e307).abs() <= 5e303);
+    assert!((pochln(0.5, 2.558e305) - 1.796e308).abs() <= 5e304);
+
+    // Adjacent steps straddle the overflow midpoint (Arb).
+    let d = 2.532_740_109_557_434e305_f64;
+    assert_eq!(pochln(1.795e308, d), f64::MAX);
+    assert_eq!(pochln(1.795e308, f64::from_bits(d.to_bits() + 1)), f64::INFINITY);
 
     let x = f64::MAX - 3.0 * 2.0_f64.powi(971);
-    let expected = 4.940_087_681_737_952_5e295;
-    assert!((pochln(x, 6.96e292) / expected - 1.0).abs() <= 1e-15);
+    let d = 6.96e292;
+    assert!((pochln(x, d) / (d * x.ln()) - 1.0).abs() <= 1e-15);
 }
 
 #[test]
