@@ -367,5 +367,5 @@ pub fn pow_falling_ln(x: f64, m: f64) -> f64 {
     }
 
     let (hi, lo) = two_sum(x, 1.0);
-    -pow_rising_ln_finite(Dd { hi, lo }, -m)
+    0.0 - pow_rising_ln_finite(Dd { hi, lo }, -m)
 }

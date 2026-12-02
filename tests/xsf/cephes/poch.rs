@@ -18,12 +18,14 @@ fn test_pow_falling_ln_reference() {
 
 #[test]
 fn test_pow_falling_ln_domain() {
-    use xsf::{pow_falling_ln, pow_rising_ln};
+    use xsf::pow_falling_ln;
 
     assert_eq!(pow_falling_ln(-1.0, 0.5), f64::INFINITY);
     assert_eq!(pow_falling_ln(0.5, 1.5), f64::NEG_INFINITY);
     assert_eq!(pow_falling_ln(-1.0, 0.0), 0.0);
-    assert_eq!(pow_falling_ln(-3.0, 2.0), -pow_rising_ln(-2.0, -2.0));
+    assert_eq!(pow_falling_ln(1.0, 1.0).to_bits(), 0.0f64.to_bits());
+    // The ratio of residues of Gamma at -2 and -4.
+    assert!((pow_falling_ln(-3.0, 2.0) / 12.0_f64.ln() - 1.0).abs() <= 1e-15);
 }
 
 #[test]
