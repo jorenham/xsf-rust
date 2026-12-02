@@ -3,7 +3,7 @@ xsref::tests! {
 }
 
 #[test]
-fn test_pochln_reference() {
+fn test_pow_rising_ln_reference() {
     use core::f64::consts::{LN_2, PI};
 
     for (x, d, expected) in [
@@ -14,13 +14,13 @@ fn test_pochln_reference() {
         (-1e300, 32.0, 32.0 * 1e300_f64.ln()),
         (-7.0, -4.0, -(8.0_f64 * 9.0 * 10.0 * 11.0).ln()),
     ] {
-        let actual = xsf::pochln(x, d);
-        assert!((actual / expected - 1.0).abs() <= 1e-15, "pochln({x}, {d}) = {actual:e}");
+        let actual = xsf::pow_rising_ln(x, d);
+        assert!((actual / expected - 1.0).abs() <= 1e-15, "pow_rising_ln({x}, {d}) = {actual:e}");
     }
 }
 
 #[test]
-fn test_pochln_near_zero() {
+fn test_pow_rising_ln_near_zero() {
     // Rounded Arb references for the exact f64 inputs.
     for (x, d, expected, atol) in [
         (1.462, 1e-8, 3.559e-12, 5e-16),
@@ -28,44 +28,44 @@ fn test_pochln_near_zero() {
         (-128.8, 1e-25, 5.381e-26, 5e-30),
         (1e-300, -2e-300, 1.154e-300, 5e-304),
     ] {
-        let actual = xsf::pochln(x, d);
-        assert!((actual - expected).abs() <= atol, "pochln({x}, {d}) = {actual:e}");
+        let actual = xsf::pow_rising_ln(x, d);
+        assert!((actual - expected).abs() <= atol, "pow_rising_ln({x}, {d}) = {actual:e}");
     }
 }
 
 #[test]
-fn test_pochln_reversal() {
-    use xsf::pochln;
+fn test_pow_rising_ln_reversal() {
+    use xsf::pow_rising_ln;
 
     for (x, d, sign) in [(0.5, 1.5, -1.0), (8.0, 0.5, 1.0), (-1.25, 0.125, 1.0)] {
-        let actual = pochln(x, d);
+        let actual = pow_rising_ln(x, d);
         assert_eq!(actual.signum(), sign);
-        assert_eq!(actual, -pochln(x + d, -d));
+        assert_eq!(actual, -pow_rising_ln(x + d, -d));
     }
 }
 
 #[test]
-fn test_pochln_domain() {
-    use xsf::pochln;
+fn test_pow_rising_ln_domain() {
+    use xsf::pow_rising_ln;
 
-    assert_eq!(pochln(0.0, -0.0).to_bits(), 0.0f64.to_bits());
-    assert_eq!(pochln(-1.0, 1.0), 0.0);
-    assert_eq!(pochln(1e-300, -1.0), 1e-300);
-    assert_eq!(pochln(-5.0, 6.0), f64::NEG_INFINITY);
-    assert_eq!(pochln(-1e16, 0.5), f64::NEG_INFINITY);
-    assert_eq!(pochln(0.25, -1.25), f64::INFINITY);
+    assert_eq!(pow_rising_ln(0.0, -0.0).to_bits(), 0.0f64.to_bits());
+    assert_eq!(pow_rising_ln(-1.0, 1.0), 0.0);
+    assert_eq!(pow_rising_ln(1e-300, -1.0), 1e-300);
+    assert_eq!(pow_rising_ln(-5.0, 6.0), f64::NEG_INFINITY);
+    assert_eq!(pow_rising_ln(-1e16, 0.5), f64::NEG_INFINITY);
+    assert_eq!(pow_rising_ln(0.25, -1.25), f64::INFINITY);
     // The exact endpoint is off the pole, but rounds to -1.
-    assert!((pochln(0.1, -1.1) - 34.77).abs() <= 0.005);
+    assert!((pow_rising_ln(0.1, -1.1) - 34.77).abs() <= 0.005);
     let e = 2.0_f64.powi(-46);
-    assert!((pochln(-128.0 + 2.0 * e, -3.0 * e) - core::f64::consts::LN_2).abs() <= 3e-13);
-    assert_eq!(pochln(3.0 * 2.0_f64.powi(970), -f64::MAX), f64::INFINITY);
-    assert_eq!(pochln(f64::INFINITY, 0.0), 0.0);
-    assert_eq!(pochln(f64::INFINITY, -0.5), f64::NEG_INFINITY);
-    assert_eq!(pochln(f64::INFINITY, 0.5), f64::INFINITY);
-    assert_eq!(pochln(f64::NEG_INFINITY, -1.0), f64::NEG_INFINITY);
-    assert_eq!(pochln(-0.5, f64::INFINITY), f64::INFINITY);
-    assert_eq!(pochln(-1.0, f64::INFINITY), f64::NEG_INFINITY);
-    assert_eq!(pochln(0.0, f64::NEG_INFINITY), f64::NEG_INFINITY);
+    assert!((pow_rising_ln(-128.0 + 2.0 * e, -3.0 * e) - core::f64::consts::LN_2).abs() <= 3e-13);
+    assert_eq!(pow_rising_ln(3.0 * 2.0_f64.powi(970), -f64::MAX), f64::INFINITY);
+    assert_eq!(pow_rising_ln(f64::INFINITY, 0.0), 0.0);
+    assert_eq!(pow_rising_ln(f64::INFINITY, -0.5), f64::NEG_INFINITY);
+    assert_eq!(pow_rising_ln(f64::INFINITY, 0.5), f64::INFINITY);
+    assert_eq!(pow_rising_ln(f64::NEG_INFINITY, -1.0), f64::NEG_INFINITY);
+    assert_eq!(pow_rising_ln(-0.5, f64::INFINITY), f64::INFINITY);
+    assert_eq!(pow_rising_ln(-1.0, f64::INFINITY), f64::NEG_INFINITY);
+    assert_eq!(pow_rising_ln(0.0, f64::NEG_INFINITY), f64::NEG_INFINITY);
     for (x, d) in [
         (f64::NAN, 0.0),
         (0.0, f64::NAN),
@@ -73,27 +73,27 @@ fn test_pochln_domain() {
         (1.0, f64::NEG_INFINITY),
         (f64::INFINITY, f64::INFINITY),
     ] {
-        assert!(pochln(x, d).is_nan(), "pochln({x}, {d})");
+        assert!(pow_rising_ln(x, d).is_nan(), "pow_rising_ln({x}, {d})");
     }
 }
 
 #[test]
-fn test_pochln_overflow() {
-    use xsf::pochln;
+fn test_pow_rising_ln_overflow() {
+    use xsf::pow_rising_ln;
 
     // The endpoints can overflow even when the result is finite.
-    assert!((pochln(1.797e308, 1e305) - 7.098e307).abs() <= 5e303);
-    assert!((pochln(-1.797e308, -1e305) + 7.098e307).abs() <= 5e303);
-    assert!((pochln(0.5, 2.558e305) - 1.796e308).abs() <= 5e304);
+    assert!((pow_rising_ln(1.797e308, 1e305) - 7.098e307).abs() <= 5e303);
+    assert!((pow_rising_ln(-1.797e308, -1e305) + 7.098e307).abs() <= 5e303);
+    assert!((pow_rising_ln(0.5, 2.558e305) - 1.796e308).abs() <= 5e304);
 
     // Adjacent steps straddle the overflow midpoint (Arb).
     let d = 2.532_740_109_557_434e305_f64;
-    assert_eq!(pochln(1.795e308, d), f64::MAX);
-    assert_eq!(pochln(1.795e308, f64::from_bits(d.to_bits() + 1)), f64::INFINITY);
+    assert_eq!(pow_rising_ln(1.795e308, d), f64::MAX);
+    assert_eq!(pow_rising_ln(1.795e308, f64::from_bits(d.to_bits() + 1)), f64::INFINITY);
 
     let x = f64::MAX - 3.0 * 2.0_f64.powi(971);
     let d = 6.96e292;
-    assert!((pochln(x, d) / (d * x.ln()) - 1.0).abs() <= 1e-15);
+    assert!((pow_rising_ln(x, d) / (d * x.ln()) - 1.0).abs() <= 1e-15);
 }
 
 #[test]

@@ -469,14 +469,14 @@ def r_poch(a, m):
         return mp.rf(a, m)
 
 
-def r_pochln(x, d):
-    y = _arb_pochln(x, d, mp.mp.prec)
+def r_pow_rising_ln(x, d):
+    y = _arb_pow_rising_ln(x, d, mp.mp.prec)
     if not y.is_finite():
         return mp.mpf("-inf" if y < 0 else "inf")
     return mp.mpf(y)
 
 
-def _arb_pochln(x, d, bits=None):
+def _arb_pow_rising_ln(x, d, bits=None):
     with flint.ctx.workprec(2099):
         x, d = flint.arb(x), flint.arb(d)
         y = x + d
@@ -489,14 +489,14 @@ def _arb_pochln(x, d, bits=None):
         return flint.arb(0)
     if x_pole:
         return _arb_ball(
-            lambda x, d: -_pochln_lgamma(x, -d),
+            lambda x, d: -_pow_rising_ln_lgamma(x, -d),
             (reflected_x, d),
             bits or flint.ctx.prec,
         )
-    return _arb_ball(_pochln_lgamma, (x, d), bits or flint.ctx.prec)
+    return _arb_ball(_pow_rising_ln_lgamma, (x, d), bits or flint.ctx.prec)
 
 
-def _pochln_lgamma(x, d):
+def _pow_rising_ln_lgamma(x, d):
     return flint.acb(x + d).lgamma().real - flint.acb(x).lgamma().real
 
 
@@ -5899,9 +5899,9 @@ add(
     note="neg",
 )
 add(
-    "pochln",
+    "pow_rising_ln",
     "x d",
-    r_pochln,
+    r_pow_rising_ln,
     D(U(0, 5), U(-5, 5)),
     D(U(-20, 20), LU(1e-300, 0.25, 0), n=2000),
     D(LU(1e4, 1e300), LU(1e-300, 0.5, 0), n=2000),
@@ -7748,7 +7748,7 @@ BY_NAME: Final = {s.name: s for s in SPECS}
 ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "binomln": _arb_binomln,
     "multibetaln": _arb_multibetaln,
-    "pochln": _arb_pochln,
+    "pow_rising_ln": _arb_pow_rising_ln,
     "eval_zernike_radial": _arb_zernike_radial,
     "gamma": lambda x: x.gamma(),
     "rgamma": lambda x: x.rgamma(),

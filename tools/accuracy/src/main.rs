@@ -138,7 +138,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("multibetaln", alpha) => xsf::multibetaln(alpha),
         ("binom", &[n, k]) => xsf::binom(n, k),
         ("binomln", &[n, k]) => xsf::binomln(n, k),
-        ("pochln", &[x, d]) => xsf::pochln(x, d),
+        ("pow_rising_ln", &[x, d]) => xsf::pow_rising_ln(x, d),
         ("pow_rising", &[a, m]) => xsf::pow_rising(a, m),
         ("lanczos_sum_expg_scaled", &[x]) => xsf::lanczos_sum_expg_scaled(x),
         // error function and normal distribution

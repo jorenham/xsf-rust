@@ -392,7 +392,7 @@
 //! | [`multigammaln`]  | Log of multivariate gamma, sometimes called the generalized gamma |
 //! | [`rgamma`]        | Reciprocal of the gamma function, $\frac{1}{\Gamma(z)}$           |
 //! | [`pow_rising`]    | Rising factorial $\rpow x m = {\Gamma(x+m) \over \Gamma(x)}$      |
-//! | [`pochln`]        | Natural logarithm of the absolute rising factorial              |
+//! | [`pow_rising_ln`] | Natural logarithm of the absolute rising factorial                |
 //! | [`pow_falling`]   | Falling factorial $\fpow x m = {\Gamma(x+1) \over \Gamma(x+1-m)}$ |
 //!
 //! # Error function and Fresnel integrals

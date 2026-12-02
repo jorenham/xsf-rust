@@ -141,30 +141,17 @@ pub fn pow_rising(x: f64, m: f64) -> f64 {
     poch(x, m)
 }
 
-/// Natural logarithm of the absolute rising factorial.
+/// Logarithm of the absolute value of [`pow_rising`], $\ln\abs{\rpow x d}$
 ///
-/// $$\ln\abs{\rpow x d} = \ln\abs{\frac{\Gamma(x+d)}{\Gamma(x)}}$$
+/// $$\ln\abs{\rpow x d} = \ln\abs{\Gamma(x+d) \over \Gamma(x)}$$
 ///
-/// See [DLMF 5.2.5](https://dlmf.nist.gov/5.2.E5) for the Pochhammer symbol.
-///
-/// For finite arguments, a pole of just the denominator gives negative infinity, and a pole
-/// of just the numerator gives positive infinity. At simultaneous poles the limit is taken
-/// with $d$ fixed. Pole evaluation uses the exact sum $x+d$.
-///
-/// A NaN argument gives NaN. Otherwise $d=0$ gives zero. For $x=+\infty$ and finite nonzero $d$,
-/// or $x=-\infty$ and nonzero integer $d$, the result is infinity with the sign of $d$.
-/// For finite $x$ and infinite $d$, the result is negative infinity at a pole of $\Gamma(x)$
-/// and positive infinity elsewhere if $d=+\infty$. All other infinite inputs give NaN.
-///
-/// Where the result is much smaller in magnitude than $\ln\abs{\Gamma(x)}$ or
-/// $\ln\abs{\Gamma(x+d)}$, such as near its zeros or where nearby poles cancel, the absolute
-/// error is a few ulps of the largest of those magnitudes and one.
+/// Where both gamma functions have a pole, the limit is taken with $d$ fixed.
 ///
 /// # See also
-/// - [`pow_rising`]: rising factorial $\rpow x d$
-/// - [`gammaln`](crate::gammaln): natural logarithm of $\abs{\Gamma(x)}$
+/// - [`pow_rising`]: rising factorial $\rpow x m$
+/// - [`gammaln`](crate::gammaln): $\ln\abs{\Gamma(x)}$
 #[must_use]
-pub fn pochln(x: f64, d: f64) -> f64 {
+pub fn pow_rising_ln(x: f64, d: f64) -> f64 {
     if x.is_nan() || d.is_nan() {
         f64::NAN
     } else if d == 0.0 {
@@ -180,11 +167,11 @@ pub fn pochln(x: f64, d: f64) -> f64 {
             f64::NAN
         }
     } else {
-        pochln_finite(x, d)
+        pow_rising_ln_finite(x, d)
     }
 }
 
-fn pochln_finite(x: f64, d: f64) -> f64 {
+fn pow_rising_ln_finite(x: f64, d: f64) -> f64 {
     if d == 1.0 {
         return x.abs().ln();
     }
@@ -196,7 +183,7 @@ fn pochln_finite(x: f64, d: f64) -> f64 {
     };
     if y.is_infinite() {
         // A negative overflow has two poles, since both inputs are large integers.
-        return pochln_large(x, d);
+        return pow_rising_ln_large(x, d);
     }
     let y = Dd { hi: y, lo: e };
     let x_pole = is_nonpos_int(x);
@@ -209,7 +196,7 @@ fn pochln_finite(x: f64, d: f64) -> f64 {
         }
     } else if d.abs() >= pow2(1013) {
         // Below this step, d * ln(max(|x|, |x + d|)) is far from overflow.
-        pochln_large(x, d)
+        pow_rising_ln_large(x, d)
     } else if d == -1.0 {
         let l = y.hi.abs().ln() + (e / y.hi).ln_1p();
         -l + 0.0
@@ -233,7 +220,7 @@ fn pochln_finite(x: f64, d: f64) -> f64 {
 }
 
 // Scale Stirling's leading terms to classify overflow.
-fn pochln_large(x: f64, d: f64) -> f64 {
+fn pow_rising_ln_large(x: f64, d: f64) -> f64 {
     const SCALE: f64 = 0.5 * pow2(-1022);
     let (x, d) = (x * SCALE, d * SCALE);
     let (y, e) = two_sum(x, d);
