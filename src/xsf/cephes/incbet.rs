@@ -420,34 +420,45 @@ fn incbet_basym(a: f64, b: f64, lambda: f64) -> f64 {
     let mut j1 = 1.0 / SQRT_TAU_DOWN;
     let mut sum = j0 + d[0] * w0 * j1;
     let (mut s, mut hn, mut w, mut znm1, mut zn) = (1.0, 1.0, w0, SQRT_2 * z0, z2);
-    for n in (2..=NUM).step_by(2) {
-        hn *= h * h;
-        a0[n - 1] = 2.0 * r0 * (1.0 + h * hn) / (n + 2) as f64;
-        s += hn;
-        a0[n] = 2.0 * r1 * s / (n + 3) as f64;
-        for i in n..=n + 1 {
-            let r = -0.5 * (i + 1) as f64;
-            b0[0] = r * a0[0];
-            for m in 2..=i {
-                let bsum: f64 = (1..m)
-                    .map(|j| (j as f64 * r - (m - j) as f64) * a0[j - 1] * b0[m - j - 1])
-                    .sum();
-                b0[m - 1] = r * a0[m - 1] + bsum / m as f64;
+    // Constant stage numbers let the compiler unroll the short coefficient recurrences.
+    macro_rules! stage {
+        ($n:expr) => {{
+            let n: usize = $n;
+            hn *= h * h;
+            a0[n - 1] = 2.0 * r0 * (1.0 + h * hn) / (n + 2) as f64;
+            s += hn;
+            a0[n] = 2.0 * r1 * s / (n + 3) as f64;
+            for i in n..=n + 1 {
+                let r = -0.5 * (i + 1) as f64;
+                b0[0] = r * a0[0];
+                for m in 2..=i {
+                    let bsum: f64 = (1..m)
+                        .map(|j| (j as f64 * r - (m - j) as f64) * a0[j - 1] * b0[m - j - 1])
+                        .sum();
+                    b0[m - 1] = r * a0[m - 1] + bsum / m as f64;
+                }
+                c[i - 1] = b0[i - 1] / (i + 1) as f64;
+                let dsum: f64 = (1..i).map(|j| d[i - j - 1] * c[j - 1]).sum();
+                d[i - 1] = -(dsum + c[i - 1]);
             }
-            c[i - 1] = b0[i - 1] / (i + 1) as f64;
-            let dsum: f64 = (1..i).map(|j| d[i - j - 1] * c[j - 1]).sum();
-            d[i - 1] = -(dsum + c[i - 1]);
-        }
-        j0 = znm1 / SQRT_TAU_DOWN + (n - 1) as f64 * j0;
-        j1 = zn / SQRT_TAU_DOWN + n as f64 * j1;
-        znm1 *= z2;
-        zn *= z2;
-        w *= w0;
-        let t0 = d[n - 1] * w * j0;
-        w *= w0;
-        let t1 = d[n] * w * j1;
-        sum += t0 + t1;
-        if t0.abs() + t1.abs() <= MACHEP * sum {
+            j0 = znm1 / SQRT_TAU_DOWN + (n - 1) as f64 * j0;
+            j1 = zn / SQRT_TAU_DOWN + n as f64 * j1;
+            znm1 *= z2;
+            zn *= z2;
+            w *= w0;
+            let t0 = d[n - 1] * w * j0;
+            w *= w0;
+            let t1 = d[n] * w * j1;
+            sum += t0 + t1;
+            t0.abs() + t1.abs() <= MACHEP * sum
+        }};
+    }
+    const { assert!(NUM >= 6) };
+    if stage!(2) || stage!(4) || stage!(6) {
+        return t * sum;
+    }
+    for n in (8..=NUM).step_by(2) {
+        if stage!(n) {
             break;
         }
     }
