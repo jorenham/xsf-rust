@@ -489,13 +489,13 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
     } else {
         -stdtri_cornish_fisher(nu, ndtri(q)).0
     };
-    for _ in 0..8 {
+    for remaining in (0..8).rev() {
         let t2 = Dd::new(t) * t;
         let sum = t2 + nu;
         let x = t2 / sum;
         let w = Dd::ONE - x;
         let centered = small_nu || a * x.hi <= 1.0;
-        let step = if centered {
+        let (residual, pdf) = if centered {
             // Centered beta series (DLMF 8.17.7), with sqrt(x) = t sqrt(w / nu).
             // The w0 > 1/2 dispatch bounds the small-nu root by x < 2/3, so use the series.
             let sum = if small_nu {
@@ -505,14 +505,15 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
             };
             let s = Dd::ONE + 0.5 * sum;
             let pdf = stdtri_density_factor(a, t2.hi / nu) * pdf0.hi;
-            (center - s * pdf0 * t * w.sqrt()).hi / pdf
+            ((center - s * pdf0 * t * w.sqrt()).hi, pdf)
         } else {
             let cf = stdtri_tail_fraction(a, w, x)?;
             // For Q = I_w(a, 1/2) / 2, Q / pdf = cf t / nu.
             let pdf = (w.log() * (Dd::new(a) + 0.5)).exp() * pdf0;
-            (pdf * cf * t / nu - q).hi / pdf.hi
+            ((pdf * cf * t / nu - q).hi, pdf.hi)
         };
         // Keep the Halley step within twice the Newton step.
+        let step = residual / pdf;
         let correction = 1.0 - step * (a + 0.5) * t / sum.hi;
         let dt = step / correction;
         let (next, rounding) = two_sum(t, dt);
@@ -523,13 +524,18 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
         if d <= f64::EPSILON * t {
             return Some(next);
         }
-        // Limit the shortcut where rounding x affects the centered series residual.
-        if !centered || x.hi <= 0.25 {
-            // Bound the cubic Halley error using the first two derivatives of log(pdf).
+        // Keep both residual evaluations on the tail fraction, where convergents bound the error.
+        let tail = !centered && (a - 1.0) * t.min(next).powi(2) > nu * (1.0 + 8.0 * f64::EPSILON);
+        if tail && remaining > 0 {
+            // Bound exact-arithmetic Halley truncation using the derivatives of log(pdf).
             let k = (a + 0.5) / sum.hi;
             let remainder = 4.0 * k * (1.0 + k * t2.hi) * d * d * d;
-            // EPSILON * next / 4 is at most half the smaller adjacent spacing.
-            if rounding.abs() + remainder < (f64::EPSILON / 4.0) * next {
+            // Each fraction has relative error at most eps/64. Allow for both steps and
+            // their roundoff. The common density normalization cancels in the comparison.
+            let step_error = f64::EPSILON * (q / (16.0 * pdf) + 8.0 * d);
+            // Decrement the bits to use the smaller spacing at a power of two.
+            let binade = f64::from_bits((next.to_bits() - 1) & f64::INFINITY.to_bits());
+            if rounding.abs() + remainder + step_error < (f64::EPSILON / 2.0) * binade {
                 return Some(next);
             }
         }
