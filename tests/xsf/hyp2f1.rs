@@ -3964,6 +3964,22 @@ fn test_hyp2f1_f64_log_case_cancels() {
 }
 
 #[test]
+fn test_hyp2f1_f64_near_negative_integer_upper_and_excess_minus_one() {
+    // Arb at the exact binary64 inputs, including a lower parameter near a pole.
+    let ulp = 4.0 * f64::EPSILON;
+    for (a, b, c, x, expected) in [
+        (-1.0 + 1e-10, -0.084, -2.084 + 1e-10, 1.0 - 1e-6, 0.959_648_673_614_837_9),
+        (-4.0 - ulp, 2.0, -3.0 - ulp, 1.0 - 1e-9, 2.251_799_404_678_001_2e16),
+        (-2.0 - 1e-10, 0.003, -2.997 - 1e-10, -2e3, 2_008.020_609_079_703_3),
+        (-7.0 - ulp, 5.0, -3.0 - ulp, -1e15, 5.201_657_569_613_098e124),
+    ] {
+        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+        assert_eq!(actual[0], actual[1]);
+        np_assert_allclose!(actual, [expected; 2], rtol = 1e-14, atol = 0.0);
+    }
+}
+
+#[test]
 fn test_hyp2f1_f64_c_near_pole() {
     // unlike in xsf: c near (not at) a non-positive integer -n, where 2F1 is finite, and its power
     // series can jump by about 1 / (c + n) at the term n + 1; xsf gives inf (Arb)

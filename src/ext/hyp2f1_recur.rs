@@ -810,7 +810,7 @@ const DD_ROUNDING: f64 = 4.0 * MACHEP * MACHEP;
 ///   (DLMF 5.11.1)
 /// - for `g <= -13` or within `|g.lo|` of a pole, by the reflection formula
 ///   `Gamma(g) Gamma(1 - g) = pi / sin(pi g)` (DLMF 5.5.3), with `ln_sinpi`
-///   (also if the quadratic error near a pole can exceed `HYP2F1_ETHRESH`)
+///   (also if the quadratic error near a pole can exceed rounding)
 /// - else by `lgam` at `g.hi`, to first order in `g.lo`
 ///
 /// The second-order term `f'' g.lo^2 / 2` of `f = ln Gamma` is bounded between `g.hi` and
@@ -827,9 +827,9 @@ pub(crate) fn ln_gamma(g: impl Into<Dd>) -> Option<(Dd, f64, f64)> {
         // (the correction is below 0.01, and its error below eps)
         return Some((v, 1.0, 2.0 * MACHEP + 16.0 * MACHEP * MACHEP * v.hi.abs()));
     }
-    let taylor_tol = HYP2F1_ETHRESH.sqrt();
+    let taylor_tol = f64::EPSILON.sqrt();
     match pole_distance(g) {
-        // Unlike in xsf, reflect if the Taylor error near a pole can exceed tolerance.
+        // Unlike in xsf, reflect when (g.lo / d)^2 / 2 can exceed unit roundoff.
         Some(d)
             if g.hi > -13.0 && (g.hi >= NEAREST_POLE_CUTOFF || g.lo.abs() <= d * taylor_tol) =>
         {
