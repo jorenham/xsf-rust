@@ -1936,38 +1936,9 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
             }
         }
         let prefactor = (1.0 - z).powf(c - a - b);
-        // Unlike in xsf, track cancellation and try a certified recurrence down in c, then
-        // `hyp2f1_negative_c_positive_ab`.
+        // Unlike in xsf, check Euler roundoff and try a recurrence and connection if needed.
         if a > 0.0 && b > 0.0 && c < 0.0 {
-            let mut series_generator = hypergeometric_series_generator(c - a, c - b, c, z);
-            let (mut mass, mut terms) = (0.0, 0.0);
-            let sum = series_eval(|| {
-                let term = series_generator();
-                mass += term.l1_norm();
-                terms += 1.0;
-                term
-            });
-            let value = prefactor * sum;
-            if !(8.0 * CERT_U * terms * mass <= crate::ext::HYP2F1_RECUR_TOL * sum.l1_norm()) {
-                let current = certified_c_down(a, b, c, z, value).unwrap_or(value);
-                // Take each component of the connection, if it keeps some digits, that differs
-                // from `current` by more than twice the estimated error, so that `current` is
-                // estimated to be less accurate there.
-                return match hyp2f1_negative_c_positive_ab(a, b, c, z) {
-                    Some((alt, error)) if error < alt.norm() => {
-                        let pick = |alt: f64, current: f64| {
-                            if (alt - current).abs() <= 2.0 * error {
-                                current
-                            } else {
-                                alt
-                            }
-                        };
-                        c64(pick(alt.re, current.re), pick(alt.im, current.im))
-                    },
-                    _ => current,
-                };
-            }
-            return value;
+            return maclaurin_euler_negative_c(a, b, c, z, prefactor);
         }
         // Unlike in xsf, account for the rounding of `c - a` or `c - b` near a nonpositive
         // integer, as the later terms are proportional to their distance to it.
@@ -1990,9 +1961,7 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         return value;
     }
     let series = hypergeometric_series(a, b, c, z, 0.0);
-    // Unlike in xsf, for c < 0, where this series is not continued analytically, use the
-    // Pfaff transform in a negative upper parameter instead if this one is lossy and the
-    // other cancels less and is accurate.
+    // Unlike in xsf, retry a lossy negative-c result with Pfaff in a negative upper parameter.
     let series = if c < 0.0 {
         hyp2f1_pfaff_negative_retry(a, b, c, z, series).unwrap_or(series)
     } else {
@@ -2000,6 +1969,36 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     };
     // Unlike in xsf, also try the paired 1 - z series if the Maclaurin series cancels.
     hyp2f1_near_balance_retry(a, b, c, 1.0 - z, series.value, series.cancellation, true)
+}
+
+fn maclaurin_euler_negative_c(a: f64, b: f64, c: f64, z: C64, prefactor: C64) -> C64 {
+    let mut series_generator = hypergeometric_series_generator(c - a, c - b, c, z);
+    let (mut mass, mut terms) = (0.0, 0.0);
+    let sum = series_eval(|| {
+        let term = series_generator();
+        mass += term.l1_norm();
+        terms += 1.0;
+        term
+    });
+    let value = prefactor * sum;
+    if 8.0 * CERT_U * terms * mass <= HYP2F1_RECUR_TOL * sum.l1_norm() {
+        return value;
+    }
+    let current = certified_c_down(a, b, c, z, value).unwrap_or(value);
+    // Keep a current component if it agrees with the connection within twice the estimated error.
+    match hyp2f1_negative_c_positive_ab(a, b, c, z) {
+        Some((alt, error)) if error < alt.norm() => {
+            let pick = |alt: f64, current: f64| {
+                if (alt - current).abs() <= 2.0 * error {
+                    current
+                } else {
+                    alt
+                }
+            };
+            c64(pick(alt.re, current.re), pick(alt.im, current.im))
+        },
+        _ => current,
+    }
 }
 
 /// F(a, b; c; z) in the Lopez-Temme region: the series in powers of z / (z - 2) of
