@@ -388,6 +388,7 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("elliprc", &[x, y]) => xsf::elliprc(x, y),
         ("elliprd", &[x, y, z]) => xsf::elliprd(x, y, z),
         ("elliprf", &[x, y, z]) => xsf::elliprf(x, y, z),
+        ("cel", &[kc, p, a, b]) => xsf::cel(kc, p, a, b),
         ("elliprg", &[x, y, z]) => xsf::elliprg(x, y, z),
         ("elliprj", &[x, y, z, p]) => xsf::elliprj(x, y, z, p),
         ("ellipj.0", &[u, m]) => xsf::ellipj(u, m).0,
