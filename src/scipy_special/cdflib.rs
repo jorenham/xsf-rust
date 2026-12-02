@@ -6,7 +6,7 @@
 //! closest, instead of cdflib's search bound. If it is 0 or 1, the limit where the CDF is smallest
 //! or largest is returned, instead of a root where the CDF underflows or rounds to it.
 
-use core::f64::consts::{LN_2, SQRT_2};
+use core::f64::consts::{FRAC_1_SQRT_2, LN_2, SQRT_2};
 
 use crate::ext::quadpack::quad_unimodal;
 use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, SQRT_PI, pow2};
@@ -1017,7 +1017,11 @@ pub fn nctdtr(df: f64, nc: f64, t: f64) -> f64 {
     } else {
         // Unlike in SciPy, quadrature, as Boost's series cancels for `t < 0 < nc`, e.g.
         // `nctdtr(10, 10, -1) = 2.6e-27`
-        nct_quad(t, df, nc)
+        if t < 0.0 && nc >= 36.0 {
+            nct_quad::<true>(t, df, nc)
+        } else {
+            nct_quad::<false>(t, df, nc)
+        }
     }
 }
 
@@ -1213,11 +1217,25 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     if qrevs { ccum } else { 1.0 - ccum }
 }
 
+// Keep the normal tail and both integrals above underflow until the final sum.
+const NCT_TAIL_SCALE: f64 = pow2(128);
+
+fn nct_ndtr<const SCALED: bool>(z: f64) -> f64 {
+    if !SCALED {
+        crate::ndtr(z)
+    } else if z < -40.0 {
+        // Below 40 standard deviations the omitted probability is < 2^-1160.
+        0.0
+    } else {
+        mul_exp_sq(0.5 * NCT_TAIL_SCALE * erfcx(-z * FRAC_1_SQRT_2), -0.5, z)
+    }
+}
+
 /// CDF of the noncentral t distribution, as `E[ndtr(t W - nc)]` over the chi distribution of
 /// `W = sqrt(V / df)` with `V ~ chi^2(df)`, by quadrature in `s = ln(W)`.
 ///
 /// Below `w0`, integrate the Taylor series of the normal CDF to handle small `df`.
-fn nct_quad(t: f64, df: f64, nc: f64) -> f64 {
+fn nct_quad<const SCALED: bool>(t: f64, df: f64, nc: f64) -> f64 {
     // above the `50 eps` floor of the error estimate of `quad`
     const EPSREL: f64 = 1e-13;
     // Coefficients of (exp(u) - 1 - u) / u^2 through 1/19!, for |u| < 1.
@@ -1292,17 +1310,18 @@ fn nct_quad(t: f64, df: f64, nc: f64) -> f64 {
         } else {
             u + remainder
         };
-        peak * (a * ln_ratio).exp() * crate::ndtr(z)
+        peak * (a * ln_ratio).exp() * nct_ndtr::<SCALED>(z)
     };
     let above = quad_unimodal(integrand, s0, f64::INFINITY, mode, width, EPSREL);
 
     // the rounding of the sum can exceed 1, but keep NaN
-    let p = nct_head(a, nc, t * w0, w0, above) + above;
+    let p = nct_head::<SCALED>(a, nc, t * w0, w0, above) + above;
+    let p = if SCALED { p / NCT_TAIL_SCALE } else { p };
     if p > 1.0 { 1.0 } else { p }
 }
 
-// `P(W <= w0) ndtr(-nc)` plus the integral of the Taylor series of `ndtr(t W - nc)` at `W = 0`
-fn nct_head(a: f64, nc: f64, d: f64, w0: f64, above: f64) -> f64 {
+// Integrate the Taylor series of ndtr(t W - nc) below w0.
+fn nct_head<const SCALED: bool>(a: f64, nc: f64, d: f64, w0: f64, above: f64) -> f64 {
     // On |r| = 8 the relative density is <= exp(6), since |nc*d| <= 1/2 and |d| <= 1/4.
     const TERMS: usize = 23;
     let y = a * w0 * w0;
@@ -1312,9 +1331,9 @@ fn nct_head(a: f64, nc: f64, d: f64, w0: f64, above: f64) -> f64 {
     } else {
         igam(a, y)
     };
-    let phi0 = crate::ndtr(-nc);
+    let phi0 = nct_ndtr::<SCALED>(-nc);
     let leading = mass * phi0;
-    // The correction is bounded by the leading term. The density underflows at |nc| >= 40.
+    // The correction is bounded by the leading term. Skip densities beyond |nc| = 40.
     if mass == 0.0 || leading < 0.5 * f64::EPSILON * above || nc.abs() >= 40.0 {
         return leading;
     }
@@ -1340,7 +1359,8 @@ fn nct_head(a: f64, nc: f64, d: f64, w0: f64, above: f64) -> f64 {
         }
     }
     let m0 = 1.0 + (y / a) * next2;
-    let density = mul_exp_sq(0.5 * SQRT_FRAC_2_PI, -0.5, nc);
+    let scale = if SCALED { NCT_TAIL_SCALE } else { 1.0 };
+    let density = mul_exp_sq(0.5 * SQRT_FRAC_2_PI * scale, -0.5, nc);
     mass * (phi0 + (d * density) * (correction / m0))
 }
 
