@@ -11,6 +11,7 @@
 use crate::utils::{LN_SQRT_TAU, is_nonpos_int, neg_one_pow};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{LOG2, frexp_f64, two_sum};
+use crate::xsf::cephes::gamma::LGAM_STIRLING_MIN;
 use crate::xsf::cephes::incbet::incbet_corr;
 use crate::xsf::cephes::{
     gamma, gammasgn, lgam, lgam_ratio, lgam_sgn, lgam_stirling_corr, lgam1p, psi, rgamma,
@@ -98,7 +99,7 @@ fn lbeta_ratio(a: f64, b: f64) -> Option<(f64, f64)> {
     if a > 0.0 && b.abs() < STIRLING_RATIO * a {
         let (y, sign) = lgam_sgn(b);
         // Keep the normalization of the noncentral t series where lgam(b) uses Stirling.
-        let ratio = if b >= 13.0 {
+        let ratio = if b >= LGAM_STIRLING_MIN {
             lgam_ratio(a, b)
         } else {
             beta_lgam_ratio(a, b)

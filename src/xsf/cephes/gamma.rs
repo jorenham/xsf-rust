@@ -217,6 +217,9 @@ const GAMMA_C: [f64; 6] = [
 
 const MAXLGM: f64 = 2.556_348e305;
 
+/// The smallest argument where `lgam_sgn` uses Stirling's formula.
+pub(super) const LGAM_STIRLING_MIN: f64 = 13.0;
+
 /* In xsf, optimizations for this function are disabled for GCC on 32-bit systems, since they can
  * degrade its precision. Rust never reassociates or contracts floating point operations. */
 fn lgam_large_x(x: f64) -> f64 {

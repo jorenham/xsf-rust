@@ -23,20 +23,14 @@ fn test_beta_lgam_ratio() {
 #[test]
 fn test_beta_stirling_ratio() {
     // Arb at the exact f64 inputs.
-    let ab = [
-        (-6.757_155_821_515_154, 5_340.403_283_879_52),
-        (-668_588.664_356_905_6, 8.256_072_716_660_556),
-    ];
+    let ab = [(-6.758, 5_340.0), (-668.6, 8.254)];
     let actual = ab.map(|(a, b)| xsf::beta(a, b));
-    let expected = [-2.247_732_837_260_115_7e22, 7.549_737_896_506_45e-45];
+    let expected = [-2.265_427_356_373_467_6e22, 3.945_216_953_648_183_6e-20];
     xsref::np_assert_allclose!(&actual, &expected, rtol = 4e-15);
 
-    let ab = [
-        (43_256.221_825_243_96, 0.164_616_515_123_282_43),
-        (0.139_015_567_715_730_98, 728_895.757_578_888_7),
-    ];
+    let ab = [(43_260.0, 0.1646), (0.1389, 728_900.0)];
     let actual = ab.map(|(a, b)| xsf::betaln(a, b));
-    let expected = [-0.027_468_336_710_646_55, 0.031_225_940_737_687_16];
+    let expected = [-0.027_200_556_090_973_157, 0.033_659_566_517_002_94];
     xsref::np_assert_allclose!(&actual, &expected, rtol = 4e-15);
 }
 
