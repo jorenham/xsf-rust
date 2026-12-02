@@ -17,8 +17,8 @@
 use core::iter;
 
 use crate::ext::{
-    HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, exp_rounded, fold_exp,
-    hyp2f1_poly_dd, hyp2f1_recur, ln_dd, mul_gamma_ratio,
+    HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp, exp_rounded,
+    fold_exp, hyp2f1_poly_dd, hyp2f1_recur, ln_dd, mul_gamma_ratio,
 };
 use crate::utils::{is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
@@ -1210,6 +1210,16 @@ fn cut_value(
             return Some(neg_if_odd(id, y));
         }
     }
+    // Unlike in xsf, use a real connection if rounding falsely terminates the Euler series.
+    let rounded = |u: f64| is_nonpos_int(c - u) && two_sum(c, -u).1 != 0.0;
+    if (neg_int_a || neg_int_b)
+        && near_pole(c)
+        && !is_nonpos_int(a)
+        && !is_nonpos_int(b)
+        && (neg_int_a && rounded(b) || neg_int_b && rounded(a))
+    {
+        return Some(cut_near_pole(a, b, c, x).unwrap_or(f64::NAN));
+    }
 
     // Unlike in xsf, do not use a rounded Euler exponent as an integer on the cut.
     if !(neg_int_a || neg_int_b) && rounded_euler_power_is_complex(a, b, c, x) {
@@ -1220,6 +1230,49 @@ fn cut_value(
     } else {
         None
     }
+}
+
+// Combine the regular solution at 1 with the x^-a solution at infinity (DLMF 15.8.2, 15.8.4).
+// Gamma reflection removes the pole at a - b, and Pfaff maps 1/x to 1/(1-x).
+#[cold]
+fn cut_near_pole(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
+    let [a, b, c] = [a.max(b), a.min(b), c].map(Dd::new);
+    let d = c - a - b;
+    let q = a - b + 1.0;
+    let s = 1.0 - x;
+    let log_s = ln_dd(Dd::new(x) - 1.0);
+    let cospi = |v: Dd| {
+        let n = v.hi.round();
+        neg_if_odd(n, crate::cospi((v - n).hi))
+    };
+    let term = |g: Dd, w, (u, v), z, phase, power| {
+        // The second denominator gamma has positive argument.
+        if phase == 0.0 || g.hi <= 0.0 && g.is_integer() {
+            return Some(Scaled {
+                m: 0.0,
+                e: 0,
+                l: Dd::ZERO,
+                err: 0.0,
+            });
+        }
+        mul_gamma_ratio([], [g, w], || {
+            let mut y = hyp2f1_recur(u, v, w, z)?.mul_exp(power);
+            y.m *= phase;
+            Some(y)
+        })
+    };
+    let inverse = |g, phase| term(g, q, (a, c - b), 1.0 / s, phase, -a * log_s);
+    let (common, near_one, inverse) = if d.hi < 0.0 {
+        (a - c + 1.0, term(c - b, 1.0 - d, (a, b), s, cospi(b), Dd::ZERO)?, inverse(b, cospi(d))?)
+    } else {
+        (
+            Dd::ONE - b,
+            term(a, d + 1.0, (c - a, c - b), s, cospi(b), d * log_s)?,
+            inverse(c - a, 1.0)?,
+        )
+    };
+    let (y, err) = mul_gamma_ratio([c, common], [], || add_exp([near_one, inverse]))?.to_f64();
+    (err < HYP2F1_LOST && !y.is_nan()).then_some(y)
 }
 
 // Unlike in xsf, keep the exactly terminating Euler polynomial and power scaled on the cut.
