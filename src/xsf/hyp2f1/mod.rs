@@ -621,8 +621,7 @@ fn series_eval_maclaurin_retry(a: f64, b: f64, c: f64, z: C64, limit: f64) -> Ca
                 cancellation: cancellation(abs_sum, sum),
             };
         }
-        // Check at powers of two (12 checks through the cap).
-        if n.is_power_of_two()
+        if (n.is_power_of_two() || n % 32 == 0)
             && maclaurin_retry_cannot_win([a, b, c], radius, n, term, sum, abs_sum, limit)
         {
             break;
