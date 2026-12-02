@@ -615,6 +615,10 @@ def r_bessel_i_ln(v, x):
     return _arb("bessel_i_ln", v, x)
 
 
+def r_bessel_k_ln(v, x):
+    return _arb("bessel_k_ln", v, x)
+
+
 def r_kv(v, x):
     with wdps(xd(v, x)):
         return mp.besselk(v, x)
@@ -4809,6 +4813,20 @@ add(
     note="arb",
 )
 
+add(
+    "bessel_k_ln",
+    "v x",
+    r_bessel_k_ln,
+    D(U(0, 50), U(0, 50)),
+    D(U(-50, 50), LU(5e-324, 1)),
+    D(LU(50, 1e4), LU(5e-324, 10)),
+    D(LU(50, 1e4), LU(10, 1e5)),
+    D(U(0, 50), LU(700, 1e300)),
+    D(LU(50, 1e4), LU(1e5, 1e300)),
+    cpp=False,
+    note="arb",
+)
+
 section("Zeros of Bessel functions", 3)
 for i in range(4):
     add(
@@ -7436,6 +7454,9 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "bessel_i": lambda v, x: x.bessel_i(v),
     "bessel_i_ln": lambda v, x: x.bessel_i(v, scaled=True).log() + x,
     "bessel_k": lambda v, x: x.bessel_k(v),
+    "bessel_k_ln": lambda v, x: (
+        x.bessel_k(v).log() if x < 1e6 else x.bessel_k(v, scaled=True).log() - x
+    ),
     "zeta": lambda x, q: x.zeta(q),
     "riemann_zeta": lambda x: x.zeta(),
     "elliprc": flint.acb.elliptic_rc,

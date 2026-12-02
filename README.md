@@ -239,6 +239,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`kolmogorov`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kolmogorov.html)                     | `kolmogorov`                                        |
 |                                                                                                                        | `kolmogp`                                           |
 | [`kv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kv.html)                                     | `bessel_k`                                          |
+|                                                                                                                        | `bessel_k_ln`                                       |
 | [`kve`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kve.html)                                   | `bessel_ke`                                         |
 | [`kvp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kvp.html)                                   | `bessel_k_prime`                                    |
 | [`laguerre`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.laguerre.html)                         |                                                     |

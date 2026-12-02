@@ -56,6 +56,7 @@
 //! | [`bessel_i_ln`]         | Natural logarithm of $I_v(x)$                                     |
 //! | [`bessel_ie`]           | Exponentially scaled modified Bessel function of the first kind   |
 //! | [`bessel_k`]            | Modified Bessel function of the second kind, $K_v(z)$             |
+//! | [`bessel_k_ln`]         | Natural logarithm of $K_v(x)$                                     |
 //! | [`bessel_ke`]           | Exponentially scaled modified Bessel function of the second kind  |
 //! | [`hankel_1`]            | Hankel function of the first kind, $H_v^{(1)}(z)$                 |
 //! | [`hankel_1e`]           | Exponentially scaled Hankel function of the first kind            |
