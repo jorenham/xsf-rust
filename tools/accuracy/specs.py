@@ -479,7 +479,11 @@ def _arb_pochln(x, d, bits=None):
     if d == 0 or (d == 1 and abs(x) == 1) or (d == -1 and abs(y) == 1):
         return flint.arb(0)
     if x_pole:
-        return -_arb_ball(_pochln_lgamma, (reflected_x, -d), bits or flint.ctx.prec)
+        return _arb_ball(
+            lambda x, d: -_pochln_lgamma(x, -d),
+            (reflected_x, d),
+            bits or flint.ctx.prec,
+        )
     return _arb_ball(_pochln_lgamma, (x, d), bits or flint.ctx.prec)
 
 

@@ -156,8 +156,9 @@ pub fn pow_rising(x: f64, m: f64) -> f64 {
 /// For finite $x$ and infinite $d$, the result is negative infinity at a pole of $\Gamma(x)$
 /// and positive infinity elsewhere if $d=+\infty$. All other infinite inputs give NaN.
 ///
-/// Near zeros of the result, such as near the positive digamma zero and at reflected zeros,
-/// the absolute error stays small even when the relative error grows.
+/// Where the result is much smaller in magnitude than $\ln\abs{\Gamma(x)}$ or
+/// $\ln\abs{\Gamma(x+d)}$, such as near its zeros or where nearby poles cancel, the absolute
+/// error is a few ulps of those magnitudes.
 ///
 /// # See also
 /// - [`pow_rising`]: rising factorial $\rpow x d$
@@ -165,25 +166,25 @@ pub fn pow_rising(x: f64, m: f64) -> f64 {
 #[must_use]
 pub fn pochln(x: f64, d: f64) -> f64 {
     if x.is_nan() || d.is_nan() {
-        return f64::NAN;
-    }
-    if d == 0.0 {
-        return 0.0;
-    }
-    if !x.is_finite() || !d.is_finite() {
+        f64::NAN
+    } else if d == 0.0 {
+        0.0
+    } else if !x.is_finite() || !d.is_finite() {
         if x.is_infinite() && d.is_finite() && (x.is_sign_positive() || d.fract() == 0.0) {
-            return f64::INFINITY.copysign(d);
+            f64::INFINITY.copysign(d)
+        } else if x.is_finite() && is_nonpos_int(x) {
+            f64::NEG_INFINITY
+        } else if x.is_finite() && d.is_sign_positive() {
+            f64::INFINITY
+        } else {
+            f64::NAN
         }
-        if x.is_finite() {
-            if is_nonpos_int(x) {
-                return f64::NEG_INFINITY;
-            }
-            if d.is_sign_positive() {
-                return f64::INFINITY;
-            }
-        }
-        return f64::NAN;
+    } else {
+        pochln_finite(x, d)
     }
+}
+
+fn pochln_finite(x: f64, d: f64) -> f64 {
     if d == 1.0 {
         return x.abs().ln();
     }
@@ -201,35 +202,34 @@ pub fn pochln(x: f64, d: f64) -> f64 {
     let x_pole = is_nonpos_int(x);
     let y_pole = y.hi <= 0.0 && y.is_integer();
     if x_pole != y_pole {
-        return if x_pole {
+        if x_pole {
             f64::NEG_INFINITY
         } else {
             f64::INFINITY
-        };
-    }
-    // Below this step, d * ln(max(|x|, |x + d|)) is far from overflow.
-    if d.abs() >= pow2(1013) {
-        return pochln_large(x, d);
-    }
-    let x = Dd::new(x);
-    if d == -1.0 {
+        }
+    } else if d.abs() >= pow2(1013) {
+        // Below this step, d * ln(max(|x|, |x + d|)) is far from overflow.
+        pochln_large(x, d)
+    } else if d == -1.0 {
         let l = y.hi.abs().ln() + (e / y.hi).ln_1p();
-        return -l + 0.0;
-    }
-    let (a, b) = if d > 0.0 { (x, y) } else { (y, x) };
-    let step = d.abs();
-    let value = if x_pole {
-        // The ratio of residues at the two poles.
-        positive_ratio(1.0 - b, 1.0 - a, step)
-    } else if b.hi <= 0.5 {
-        // Reflect both endpoints into the positive half-line.
-        positive_ratio(1.0 - b, 1.0 - a, step) + log_sin_ratio(a, b, step)
-    } else if a.hi > 0.0 {
-        positive_ratio(a, b, step)
+        -l + 0.0
     } else {
-        log_abs_gamma(b) - log_abs_gamma(a)
-    };
-    if d > 0.0 { value } else { -value }
+        let x = Dd::new(x);
+        let (a, b) = if d > 0.0 { (x, y) } else { (y, x) };
+        let step = d.abs();
+        let value = if x_pole {
+            // The ratio of residues at the two poles.
+            positive_ratio(1.0 - b, 1.0 - a, step)
+        } else if b.hi <= 0.5 {
+            // Reflect both endpoints into the positive half-line.
+            positive_ratio(1.0 - b, 1.0 - a, step) + log_sin_ratio(a, b, step)
+        } else if a.hi > 0.0 {
+            positive_ratio(a, b, step)
+        } else {
+            log_abs_gamma(b) - log_abs_gamma(a)
+        };
+        if d > 0.0 { value } else { -value }
+    }
 }
 
 // Scale Stirling's leading terms to classify overflow.
