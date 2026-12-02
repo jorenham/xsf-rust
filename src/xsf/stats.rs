@@ -13,10 +13,10 @@ use core::f64::consts::{FRAC_1_PI, FRAC_1_SQRT_2, LN_2, PI, SQRT_2, TAU};
 use num_complex::Complex64;
 
 use crate::ext::{exp_rounded, ln_dd};
-use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, pow2};
+use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, next_down_nonneg, pow2};
 use crate::xsf::bessel::{cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, ZETA, betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum,
@@ -489,12 +489,13 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
     } else {
         -stdtri_cornish_fisher(nu, ndtri(q)).0
     };
-    for _ in 0..8 {
+    for remaining in (0..8).rev() {
         let t2 = Dd::new(t) * t;
         let sum = t2 + nu;
         let x = t2 / sum;
         let w = Dd::ONE - x;
-        let step = if small_nu || a * x.hi <= 1.0 {
+        let centered = small_nu || a * x.hi <= 1.0;
+        let (residual, pdf) = if centered {
             // Centered beta series (DLMF 8.17.7), with sqrt(x) = t sqrt(w / nu).
             // The w0 > 1/2 dispatch bounds the small-nu root by x < 2/3, so use the series.
             let sum = if small_nu {
@@ -504,22 +505,40 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
             };
             let s = Dd::ONE + 0.5 * sum;
             let pdf = stdtri_density_factor(a, t2.hi / nu) * pdf0.hi;
-            (center - s * pdf0 * t * w.sqrt()).hi / pdf
+            ((center - s * pdf0 * t * w.sqrt()).hi, pdf)
         } else {
             let cf = stdtri_tail_fraction(a, w, x)?;
             // For Q = I_w(a, 1/2) / 2, Q / pdf = cf t / nu.
             let pdf = (w.log() * (Dd::new(a) + 0.5)).exp() * pdf0;
-            (pdf * cf * t / nu - q).hi / pdf.hi
+            ((pdf * cf * t / nu - q).hi, pdf.hi)
         };
         // Keep the Halley step within twice the Newton step.
+        let step = residual / pdf;
         let correction = 1.0 - step * (a + 0.5) * t / sum.hi;
         let dt = step / correction;
-        let next = t + dt;
+        let (next, rounding) = two_sum(t, dt);
         if !(correction >= 0.5 && next > 0.0 && next.is_finite()) {
             break;
         }
-        if dt.abs() <= f64::EPSILON * t {
+        let d = dt.abs();
+        if d <= f64::EPSILON * t {
             return Some(next);
+        }
+        // Keep both residual evaluations on the tail fraction, where convergents bound the error.
+        // The 8 eps slack covers rewriting the a * x > 1 dispatch in t.
+        let tail = !centered && (a - 1.0) * t.min(next).powi(2) > nu * (1.0 + 8.0 * f64::EPSILON);
+        if tail && remaining > 0 {
+            // Bound exact-arithmetic Halley truncation using the derivatives of log(pdf).
+            let k = (a + 0.5) / sum.hi;
+            let remainder = 4.0 * k * (1.0 + k * t2.hi) * d * d * d;
+            // The convergent gap bounds each fraction's relative truncation by eps/64. Allow for
+            // both steps and their roundoff. Both share the approximate pdf0, which cancels.
+            let step_error = f64::EPSILON * (q / (16.0 * pdf) + 8.0 * d);
+            // Half the smaller adjacent spacing.
+            let half_ulp = 0.5 * (next - next_down_nonneg(next));
+            if rounding.abs() + remainder + step_error < half_ulp {
+                return Some(next);
+            }
         }
         t = next;
     }
