@@ -4,7 +4,7 @@
 //! - <https://github.com/scipy/xsf/blob/21e4d6e/include/xsf/orthogonal_eval.h>
 //! - <https://github.com/scipy/xsf/blob/e1800e8/include/xsf/cpu/orthogonal_eval.h>
 
-use core::f64::consts::{LN_2, PI, SQRT_2};
+use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 use core::ops::Range;
 use num_traits::Zero;
 
@@ -1353,6 +1353,72 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: JacobiArg<N>>(n: N, p: f64, q:
 #[inline]
 pub fn eval_sh_legendre<N, Z: JacobiArg<N>>(n: N, z: Z) -> Z {
     z.eval_sh_legendre(n)
+}
+
+/// Evaluate radial Zernike polynomial $R_n^m$ at radius $\rho$.
+///
+/// # Definition
+///
+/// For $n \ge |m|$ and even $n - |m|$, put $k = (n - |m|)/2$. Then
+///
+/// $$ R_n^m(\rho) = (-1)^k \rho^{|m|} P_k^{(|m|,0)}(1 - 2\rho^2), $$
+///
+/// where $P_k^{(|m|,0)}$ is a [Jacobi polynomial](eval_jacobi). Otherwise the result is
+/// zero. In particular, negative orders give the same value as their positive counterparts.
+///
+/// The usual domain is $0 \le \rho \le 1$. The polynomial extends to all real $\rho$.
+/// A NaN radius always returns NaN.
+///
+/// # Examples
+///
+/// ```
+/// use xsf::eval_zernike_radial;
+///
+/// assert_eq!(eval_zernike_radial(2, 0, 0.5), -0.5);
+/// assert_eq!(eval_zernike_radial(3, -1, 0.5), -0.625);
+/// ```
+#[must_use]
+pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
+    let m = m.unsigned_abs();
+    if rho.is_nan() {
+        rho
+    } else if n < 0 || m > n as u32 || (n as u32 - m) % 2 != 0 {
+        0.0
+    } else {
+        let k = (n as u32 - m) / 2;
+        let mut sign = if m % 2 == 0 {
+            1.0
+        } else {
+            1.0_f64.copysign(rho)
+        };
+        let (radius, m) = (rho.abs(), f64::from(m));
+        let mut p = radius.powf(m);
+        if k == 0 {
+            sign * p
+        } else {
+            // Choose the closer Jacobi endpoint (DLMF 18.6.1) and form x - 1 directly.
+            let (a, b, delta) = if radius < FRAC_1_SQRT_2 {
+                sign *= neg_one_pow(k);
+                (m, 0.0, -2.0 * radius * radius)
+            } else {
+                (0.0, m, 2.0 * (radius - 1.0) * (radius + 1.0))
+            };
+
+            // DLMF 18.9.1 on weighted values, with d_j = p_j - (1 + a/j) p_{j-1}.
+            let mut d = (1.0 + m * 0.5) * delta * p;
+            p = (a + 1.0) * p + d;
+            for j in 1..k {
+                let j = f64::from(j);
+                let s = 2.0 * j + m;
+                let factor = (s + 2.0) / ((j + 1.0) * (j + m + 1.0));
+                let a1 = 0.5 * (s + 1.0) * factor;
+                let c = j * (j + b) / s * factor;
+                d = (a1 * delta) * p + c * d;
+                p = ((j + a + 1.0) / (j + 1.0)) * p + d;
+            }
+            sign * p
+        }
+    }
 }
 
 ///////////////////////////////

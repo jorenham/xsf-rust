@@ -58,6 +58,7 @@ GREEK = {
     "sigma": "\u03c3",
     "gamma": "\u03b3",
     "theta": "\u03b8",
+    "rho": "\u03c1",
     "nu": "\u03bd",
     "alpha": "\u03b1",
     "beta": "\u03b2",
@@ -3033,6 +3034,15 @@ def r_legendre(n, x):
 
 def r_sh_legendre(n, x):
     return _poly(mp.legendre, n, 2 * x - 1)
+
+
+def _arb_zernike_radial(n, m, rho):
+    k = (n - m) / 2
+    return (-1) ** k * rho**m * (1 - 2 * rho * rho).jacobi_p(k, m, 0)
+
+
+def r_zernike_radial(n, m, rho):
+    return _arb("eval_zernike_radial", n, m, rho), 1
 
 
 def r_genlaguerre(n, a, x):
@@ -6477,6 +6487,32 @@ for f, args, dom in [
             note="gauss",
         )
 
+
+def zernike_domain(hi: int) -> Domain:
+    def sample(rng: Random) -> tuple[int, int, float]:
+        n = rng.randint(0, hi)
+        m = n % 2 + 2 * rng.randint(0, n // 2)
+        return n, m, rng.random()
+
+    return D(
+        sampler=sample,
+        label=f"n in {{0, ..., {hi}}}, m in {{n % 2, n % 2 + 2, ..., n}}, rho in [0, 1]",
+        pretty=f"{nobreak('n', IN, Int(0, hi).pretty())}, "
+        f"{nobreak('m', IN, f'{{0, {ELLIPSIS}, n}}')} (n {MINUS} m even), "
+        f"{nobreak(GREEK['rho'], IN, U(0, 1).pretty())}",
+    )
+
+
+add(
+    "eval_zernike_radial",
+    "n m rho",
+    r_zernike_radial,
+    zernike_domain(100),
+    zernike_domain(1000),
+    cpp=False,
+    note="arb zernike",
+)
+
 section("Hypergeometric functions")
 add("hyp0f0", "z", r_hyp0f0, D(U(-700, 700)), cpp=False)
 add("hyp1f0", "a z", r_hyp1f0, D(U(-10, 10), U(-10, 1)), cpp=False)
@@ -7531,6 +7567,7 @@ NOTES |= {
         "the others an `f64` degree."
     ),
     "poly_c": r"Complex $`z`$ has an `f64` degree, also in the rows with $`n \in \{\ldots\}`$.",
+    "zernike": "Absolute error with $`A = 1`$.",
     "mathieu": (
         "Reference of this section: the eigenvalues and eigenvectors of the recurrence relations "
         "[DLMF 28.4.5-8](https://dlmf.nist.gov/28.4#ii), the Fourier series "
@@ -7588,6 +7625,7 @@ BY_NAME: Final = {s.name: s for s in SPECS}
 ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "binomln": _arb_binomln,
     "pochln": _arb_pochln,
+    "eval_zernike_radial": _arb_zernike_radial,
     "gamma": lambda x: x.gamma(),
     "rgamma": lambda x: x.rgamma(),
     "digamma": lambda x: x.digamma(),

@@ -444,6 +444,7 @@
 //! | [`eval_gengegenbauer`]  | Generalized Gegenbauer               | $G_n^{(p,q)}(z)$           |
 //! | [`eval_legendre`]       | Legendre                             | $P_n(z)$                   |
 //! | [`eval_sh_legendre`]    | Shifted Legendre                     | $P_n^*(z)$                 |
+//! | [`eval_zernike_radial`] | Radial Zernike                       | $R_n^m(\rho)$              |
 //! | [`eval_chebyshev_t`]    | Chebyshev (first kind)               | $T_n(z)$                   |
 //! | [`eval_chebyshev_u`]    | Chebyshev (second kind)              | $U_n(z)$                   |
 //! | [`eval_chebyshev_c`]    | Chebyshev (first kind) on $[-2, 2]$  | $C_n(z)$                   |

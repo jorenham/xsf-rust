@@ -2,11 +2,38 @@ use num_complex::c64;
 use num_traits::ToPrimitive;
 use xsf::{
     eval_chebyshev_t, eval_chebyshev_u, eval_gegenbauer, eval_genlaguerre, eval_hermite_h,
-    eval_hermite_he, eval_jacobi, eval_laguerre, eval_legendre,
+    eval_hermite_he, eval_jacobi, eval_laguerre, eval_legendre, eval_zernike_radial,
 };
 use xsref::np_assert_allclose;
 
 use crate::DENORM_MIN;
+
+#[test]
+fn test_eval_zernike_radial_closed_forms() {
+    let rho = 0.25_f64;
+    let t = rho * rho;
+    assert_eq!(eval_zernike_radial(2, 0, rho), 2.0 * t - 1.0);
+    assert_eq!(eval_zernike_radial(4, 0, rho), 6.0 * t * t - 6.0 * t + 1.0);
+    assert_eq!(eval_zernike_radial(3, 1, rho), rho * (3.0 * t - 2.0));
+    assert_eq!(eval_zernike_radial(3, -1, rho), rho * (3.0 * t - 2.0));
+    assert_eq!(eval_zernike_radial(3, 1, -1.5), -1.5 * (3.0 * 2.25 - 2.0));
+    assert_eq!(eval_zernike_radial(7, 7, rho), rho.powi(7));
+}
+
+#[test]
+fn test_eval_zernike_radial_edge_cases() {
+    for (n, m) in [(0, 0), (12, 4), (15, -3), (1000, 400)] {
+        assert_eq!(eval_zernike_radial(n, m, 1.0), 1.0);
+    }
+    assert_eq!(eval_zernike_radial(3, 1, 0.0), 0.0);
+    assert_eq!(eval_zernike_radial(6, 0, 0.0), -1.0);
+    assert_eq!(eval_zernike_radial(3, 0, 0.5), 0.0);
+    assert_eq!(eval_zernike_radial(2, -4, 0.5), 0.0);
+    assert_eq!(eval_zernike_radial(2, i32::MIN, 0.5), 0.0);
+    assert_eq!(eval_zernike_radial(-2, 0, 0.5), 0.0);
+    assert!(eval_zernike_radial(0, 0, f64::NAN).is_nan());
+    assert!(eval_zernike_radial(2, 1, f64::NAN).is_nan());
+}
 
 #[test]
 fn test_eval_legendre_fractional_real() {
