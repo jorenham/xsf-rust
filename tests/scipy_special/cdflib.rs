@@ -757,6 +757,10 @@ fn test_nctdtr_accuracy() {
 fn test_nctdtr_edge_cases() {
     // `test_nctdtr` in scipy/special/tests/test_basic.py
     assert_eq!(xsf::nctdtr(1.0, 0.0, 0.0), 0.5);
+    assert_eq!(xsf::nctdtr(1.0, 38.3, -10.0), f64::from_bits(1));
+    assert_eq!(xsf::nctdtr(1.0, 38.4, -0.2), f64::from_bits(1));
+    assert_eq!(xsf::nctdtr(1.0, 35.9, -6e39), f64::from_bits(1));
+    assert_eq!(xsf::nctdtr(1.0, 35.0, -4e53), f64::from_bits(1));
     assert_eq!(xsf::nctdtr(9.0, 65536.0, 45.0), 0.0);
     np_assert_allclose!([xsf::nctdtr(f64::INFINITY, 1.0, 1.0)], [0.5], atol = 1e-4);
     assert!(xsf::nctdtr(2.0, f64::INFINITY, 10.0).is_nan());
