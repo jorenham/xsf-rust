@@ -70,6 +70,7 @@ fn cpolylog(s: f64, z: C64) -> C64 {
     // Measured: bound |t_2 / t_1| = |z| * 2^(-s) below one without frequent pole sums.
     const SECOND_RATIO_LIMIT: f64 = 0.75;
     // Keep the log series within hypot(4, pi), below its convergence radius of 2*pi.
+    // Measured: 3.5 sends costly calls to inversion, 4.5 lengthens the log series.
     const LOG_SERIES_MAX_RE: f64 = 4.0;
 
     if s.is_nan() || z.is_nan() {
@@ -105,7 +106,8 @@ fn cpolylog(s: f64, z: C64) -> C64 {
         return cpolylog(s, z.conj()).conj();
     }
     let z = c64(z.re, z.im.abs());
-    // Outside the power series, return z when the second-term bound rounds away.
+    // Outside the power series, return z when the second-term bound rounds away, which for
+    // x > 1/2 needs s > 52.
     if s > f64::from(f64::MANTISSA_DIGITS - 1) && z.is_real() && z.re < -POWER_SERIES_RADIUS {
         let x = -z.re;
         if (x * (-0.5 * s).exp2()).powi(2) < 0.5 * (x - next_down_nonneg(x)) {
@@ -126,7 +128,8 @@ fn cpolylog(s: f64, z: C64) -> C64 {
     } else if r <= POWER_SERIES_RADIUS
         && (s >= -1.0
             || r <= SECOND_RATIO_LIMIT * s.exp2()
-            // For positive sums, bound |t_3 / t_2| = |z| * (3/2)^(-s) by 1/2 in log space.
+            // For positive sums below MIN_DIRECT_ORDER, bound |t_3 / t_2| = |z| * (3/2)^(-s)
+            // by 1/2 in log space.
             || z.is_real()
                 && z.re > 0.0
                 && (s >= MIN_DIRECT_ORDER || r.ln() - s * 0.5_f64.ln_1p() <= -LN_2))
@@ -281,7 +284,8 @@ fn hurwitz(s: f64, q: C64, shift: u32, power: impl Fn(C64) -> C64) -> C64 {
 
 /// Sum the logarithmic poles, pairing conjugates on the negative real axis.
 fn pole_sum(s: f64, mu: C64, z: C64) -> C64 {
-    // Measured: ten periods suppress the truncation error seen with shorter pole shifts.
+    // Ten periods damp the pole tail before its Euler-Maclaurin terms reach their minimum.
+    // Measured: six periods raised the peak error from 1.5e-13 to 9.2e-13.
     const POLE_SHIFT: u32 = 10;
 
     let log_gamma = || gammaln(-s) + (-s).ln();
@@ -320,7 +324,7 @@ fn inversion(s: f64, z: C64, q: C64) -> C64 {
     const EM_MIN_LOG_RE: f64 = 32.0;
     // Measured: Euler-Maclaurin degrades at higher orders even at large log magnitudes.
     const EM_MAX_ORDER: f64 = 32.0;
-    // Measured: target correction 18 to keep the shift short and the degree above EM_MAX_ORDER.
+    // The degree of correction 18 exceeds every positive order on this path.
     const EM_DEGREE: u32 = 2 * 18;
     // Each correction has coefficient 2*zeta(2*k) < 4.
     const EM_COEFFICIENT_BOUND: f64 = 4.0;
@@ -340,6 +344,7 @@ fn inversion(s: f64, z: C64, q: C64) -> C64 {
         let shift = if q.re >= margin * (0.5 * f64::from(EM_DEGREE + 1) - s.min(0.0)) {
             0
         } else {
+            // Bound the 18th Euler-Maclaurin correction.
             let coefficient: f64 = (0..EM_DEGREE).map(|k| (s - f64::from(k)).abs()).product();
             let radius = (EM_COEFFICIENT_BOUND * coefficient / f64::EPSILON).powf(root);
             let height = ((radius - q.re).max(0.0) * (radius + q.re)).sqrt();
