@@ -670,7 +670,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     #[inline]
     fn eval_jacobi(self, n: f64, a: f64, b: f64) -> Self {
         let z = self.clone().into();
-        let endpoint = z.im == 0.0 && z.re.abs() == 1.0 && a.is_finite() && b.is_finite();
+        let endpoint = z.im == 0.0 && is_jacobi_endpoint(z.re) && a.is_finite() && b.is_finite();
         // Unlike in xsf, integer degrees with `alpha, beta > -1` use the recurrence of the integer
         // degrees, since the series cancels catastrophically for large degrees, unless the
         // recurrence is nonfinite. At the endpoints the product below avoids recurrence drift.
@@ -1047,6 +1047,16 @@ fn is_classical(alpha: f64, beta: f64) -> bool {
     alpha > -1.0 && beta > -1.0
 }
 
+#[inline]
+fn is_jacobi_endpoint(x: f64) -> bool {
+    x.abs() == 1.0
+}
+
+#[inline]
+fn has_large_jacobi_parameter(alpha: f64, beta: f64) -> bool {
+    alpha >= JACOBI_QUADRATIC_MIN_PARAM || beta >= JACOBI_QUADRATIC_MIN_PARAM
+}
+
 /// `n` as `i32` if it is an integer in `1..=1e5` (to bound the cost of the recurrence) and
 /// the parameters are classical
 fn int_degree(n: f64, alpha: f64, beta: f64) -> Option<i32> {
@@ -1073,7 +1083,7 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
         return Some(x.scale_by_one_plus(alpha));
     }
     // Unlike in xsf, evaluate the real-axis quadratic before its cubic recurrence overflows.
-    if n == 2 && (alpha >= JACOBI_QUADRATIC_MIN_PARAM || beta >= JACOBI_QUADRATIC_MIN_PARAM) {
+    if n == 2 && has_large_jacobi_parameter(alpha, beta) {
         if let Some(v) = jacobi_large_quadratic(alpha, beta, x.clone().into()) {
             return Some(Z::ZERO + v);
         }
@@ -1095,15 +1105,6 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     x: Z,
     lo: f64,
 ) -> Z {
-    // Unlike in xsf, replay where the last denominator and division alone can exceed the
-    // relative error tolerance of the Jacobi 2F1 fallback (1e-12). With normal intermediates,
-    // the positive denominator accumulates at most 10 roundings: 2 in k + alpha + 1, 3 in each
-    // of k - 1 + ab2 and t, and 2 products (doubling is exact). The division adds one.
-    // Holding the numerator fixed, the resulting error in p = p_prev + d is bounded by
-    // gamma_11 * |d|, where gamma_m = m*u/(1-m*u) and u is the unit roundoff.
-    const ROUNDOFF: f64 = 11.0 * (f64::EPSILON / 2.0);
-    const REPLAY_RATIO: f64 = (ROUNDOFF / (1.0 - ROUNDOFF)) / HYP2F1_ETHRESH;
-
     // Unlike in xsf, `alpha + beta + 2` is `(alpha + 1) + (beta + 1)`, which doesn't cancel
     // for alpha and beta near -1.
     let ab2 = (alpha + 1.0) + (beta + 1.0);
@@ -1127,17 +1128,15 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
         let mut binom = alpha + 1.0;
         for kk in 0..n - 1 {
             let k = f64::from(kk) + 1.0;
-            let t = 2.0 * (k - 1.0) + ab2;
-            d = (xm1.clone() * (t * (t + 1.0) * (t + 2.0)) * p.clone()
-                + d * (2.0 * k * (k + beta) * (t + 2.0)))
-                / (2.0 * (k + alpha + 1.0) * ((k - 1.0) + ab2) * t);
+            let (a, b, denom) = jacobi_coefficients(k, alpha, beta, ab2);
+            d = (xm1.clone() * a * p.clone() + d * b) / denom;
             p = p + d.clone();
             binom *= (k + 1.0 + alpha) / (k + 1.0);
         }
         if REPLAY {
             let value = x
                 .as_f64()
-                .filter(|_| p.norm() < REPLAY_RATIO * d.norm())
+                .filter(|_| jacobi_needs_replay(p.norm(), d.norm()))
                 .and_then(|x| replay_jacobi_l(n, alpha, beta, x, lo, p.norm()));
             if let Some(value) = value {
                 return Z::from(value);
@@ -1149,6 +1148,28 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
             p * jacobi_binom(f64::from(n), alpha)
         }
     }
+}
+
+#[inline]
+fn jacobi_coefficients(k: f64, alpha: f64, beta: f64, ab2: f64) -> (f64, f64, f64) {
+    let t = 2.0 * (k - 1.0) + ab2;
+    let a = t * (t + 1.0) * (t + 2.0);
+    let b = 2.0 * k * (k + beta) * (t + 2.0);
+    let denom = 2.0 * (k + alpha + 1.0) * ((k - 1.0) + ab2) * t;
+    (a, b, denom)
+}
+
+#[inline]
+fn jacobi_needs_replay(p_abs: f64, d_abs: f64) -> bool {
+    // Unlike in xsf, replay where the last denominator and division alone can exceed the
+    // relative error tolerance of the Jacobi 2F1 fallback (1e-12). With normal intermediates,
+    // the positive denominator accumulates at most 10 roundings: 2 in k + alpha + 1, 3 in each
+    // of k - 1 + ab2 and t, and 2 products (doubling is exact). The division adds one.
+    // Holding the numerator fixed, the resulting error in p = p_prev + d is bounded by
+    // gamma_11 * |d|, where gamma_m = m*u/(1-m*u) and u is the unit roundoff.
+    const ROUNDOFF: f64 = 11.0 * (f64::EPSILON / 2.0);
+    const REPLAY_RATIO: f64 = (ROUNDOFF / (1.0 - ROUNDOFF)) / HYP2F1_ETHRESH;
+    p_abs < REPLAY_RATIO * d_abs
 }
 
 /// Retry an interior classical evaluation without replacing a zero by a rounding residual.
@@ -1240,7 +1261,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
 ) -> f64 {
     // Unlike in xsf, share the endpoint product with the real-degree evaluator.
     // At a rounded classical endpoint, try the recurrence with the residual.
-    let endpoint = x.abs() == 1.0 && alpha.is_finite() && beta.is_finite();
+    let endpoint = is_jacobi_endpoint(x) && alpha.is_finite() && beta.is_finite();
     if n < 0 || endpoint && (lo == 0.0 || !is_classical(alpha, beta)) {
         return x.eval_jacobi(f64::from(n), alpha, beta);
     }
@@ -1456,12 +1477,90 @@ fn legendre_batch<B: PointBuffer>(n: i32, points: &mut B) {
     eval_point_blocks(points.as_mut(), block, scalar);
 }
 
+#[inline]
+fn jacobi_point_block<const EQUAL: bool>(
+    n: i32,
+    alpha: f64,
+    beta: f64,
+    x: [f64; POINT_BLOCK_LEN],
+    scalar: &impl Fn(f64) -> f64,
+) -> [f64; POINT_BLOCK_LEN] {
+    let beta = if EQUAL { alpha } else { beta };
+    let reflected = x.map(|x| x < 0.0);
+    let select = |i: usize, a, b| if reflected[i] { b } else { a };
+    let folded: [f64; POINT_BLOCK_LEN] = core::array::from_fn(|i| select(i, x[i], -x[i]));
+    let a1 = alpha + 1.0;
+    let b1 = beta + 1.0;
+    let ab2 = a1 + b1;
+    // Away from x = 1, adding a zero residual leaves x - 1 unchanged.
+    let xm1 = folded.map(|x| x - 1.0);
+    let mut d: [f64; POINT_BLOCK_LEN] =
+        core::array::from_fn(|i| xm1[i] * ab2 / (2.0 * select(i, a1, b1)));
+    let mut p = d.map(|d| d + 1.0);
+    let (mut binom, mut swapped_binom) = (a1, b1);
+    for kk in 0..n - 1 {
+        let k = f64::from(kk) + 1.0;
+        let (a, b, denom) = jacobi_coefficients(k, alpha, beta, ab2);
+        let (_, swapped_b, swapped_denom) = jacobi_coefficients(k, beta, alpha, ab2);
+        d = core::array::from_fn(|i| {
+            (xm1[i] * a * p[i] + d[i] * select(i, b, swapped_b)) / select(i, denom, swapped_denom)
+        });
+        p = core::array::from_fn(|i| p[i] + d[i]);
+        binom *= (k + 1.0 + alpha) / (k + 1.0);
+        swapped_binom *= (k + 1.0 + beta) / (k + 1.0);
+    }
+
+    let sign = neg_one_pow(n);
+    core::array::from_fn(|i| {
+        let p_abs = p[i].abs();
+        let replay = if jacobi_needs_replay(p_abs, d[i].abs()) {
+            let lo = if reflected[i] { -0.0 } else { 0.0 };
+            replay_jacobi_l(n, select(i, alpha, beta), select(i, beta, alpha), folded[i], lo, p_abs)
+        } else {
+            None
+        };
+        let value = replay.unwrap_or_else(|| p[i] * select(i, binom, swapped_binom));
+        let value = if reflected[i] { value * sign } else { value };
+        if value.is_finite() {
+            value
+        } else {
+            scalar(x[i])
+        }
+    })
+}
+
+#[inline]
+fn jacobi_blocks<const EQUAL: bool>(n: i32, alpha: f64, beta: f64, points: &mut [f64]) {
+    let scalar = |x: f64| x.eval_jacobi(n, alpha, beta);
+    let block = |x: [f64; POINT_BLOCK_LEN]| {
+        let eligible = x.iter().all(|&x| x.is_finite() && !is_jacobi_endpoint(x));
+        eligible.then(|| jacobi_point_block::<EQUAL>(n, alpha, beta, x, &scalar))
+    };
+    eval_point_blocks(points, block, scalar);
+}
+
+#[inline]
+fn jacobi_batch<B: PointBuffer>(n: i32, alpha: f64, beta: f64, points: &mut B) {
+    let points = points.as_mut();
+    if points.len() < POINT_BLOCK_LEN
+        || n <= 2
+        || !is_classical(alpha, beta)
+        || has_large_jacobi_parameter(alpha, beta)
+    {
+        map_points(points, |x| x.eval_jacobi(n, alpha, beta));
+    } else if alpha.to_bits() == beta.to_bits() {
+        jacobi_blocks::<true>(n, alpha, beta, points);
+    } else {
+        jacobi_blocks::<false>(n, alpha, beta, points);
+    }
+}
+
 impl<Z: sealed::RealPointInput> PolyArg<i32> for Z {
     type Output = Z::Buffer;
 
     #[inline]
     fn eval_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self::Output {
-        self.with_buffer(|points| map_points(points.as_mut(), |x| x.eval_jacobi(n, alpha, beta)))
+        self.with_buffer(|points| jacobi_batch(n, alpha, beta, points))
     }
 
     #[inline]

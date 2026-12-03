@@ -974,10 +974,7 @@ fn test_eval_orthogonal_wrappers_batch_matches_scalar_bits() {
         check_batch_bits::<_, L>(
             (n, 0.25, 0.5),
             points,
-            &[
-                batch_case!("Jacobi", eval_jacobi, (n, a, b)),
-                batch_case!("shifted Jacobi", eval_sh_jacobi, (n, a, b)),
-            ],
+            &[batch_case!("shifted Jacobi", eval_sh_jacobi, (n, a, b))],
         );
         check_batch_bits::<_, L>(
             (n, 1.75, 1.5),
@@ -1397,6 +1394,46 @@ const BATCH_POINTS: [f64; 21] = [
     BATCH_NANS[1],
     BATCH_NANS[2],
 ];
+
+#[test]
+fn test_eval_jacobi_batch_matches_scalar_bits() {
+    fn check<const L: usize>() {
+        let cases: [BatchCase<(i32, f64, f64), L>; 1] =
+            [batch_case!("Jacobi", eval_jacobi, (n, a, b))];
+        let near_minus_one = -1.0 + f64::EPSILON / 2.0;
+        let large = 2.0_f64.powi(342);
+        for n in [-3, 0, 1, 2, 3, 50, 300] {
+            for (a, b) in [
+                (0.5, 0.5),
+                (2.5, -0.5),
+                (-1.0, 0.5),
+                (0.0, -0.0),
+                (near_minus_one, 0.5),
+                (0.5, near_minus_one),
+                (large, large),
+                (0.5, large),
+                (0.5, f64::INFINITY),
+                (f64::NAN, 0.5),
+            ] {
+                check_batch_bits((n, a, b), &BATCH_POINTS, &cases);
+            }
+        }
+
+        let root = core::f64::consts::FRAC_1_SQRT_2;
+        let below_root = f64::from_bits(root.to_bits() - 1);
+        let above_root = f64::from_bits(root.to_bits() + 1);
+        let points = [below_root, -root, root, -0.5, above_root, -0.25, 0.0, -0.125, -0.0];
+        check_batch_bits((3, 0.5, 0.5), &points, &cases);
+        check_batch_bits((3, 2.5, -0.5), &points, &cases);
+        let points = [-0.75, -0.5, -0.25, -DENORM_MIN, 0.25, 0.5, 0.75, f64::MAX, f64::NAN];
+        check_batch_bits((300, 2.5, -0.5), &points, &cases);
+        check_batch_bits((37, -0.3, 6.1), &[-0.115, 0.25, -0.5, 0.75], &cases);
+        check_batch_bits((37, 6.1, -0.3), &[0.115, -0.25, 0.5, -0.75], &cases);
+        check_batch_bits((3, 1e90, 0.5), &[near_minus_one, 0.25, -0.5, 0.75], &cases);
+    }
+
+    check_batch_lengths!(check, 9);
+}
 
 #[test]
 fn test_eval_chebyshev_batch_matches_scalar_bits() {
