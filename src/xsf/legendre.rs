@@ -2074,23 +2074,22 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
 /// Borrow the entries with `AsRef<[T]>` or move them with `Vec::from(table)`.
 /// With the `ndarray` feature, convert with `ndarray::Array2::from(table)` and use
 /// `a.slice(ndarray::s![n, -k])[()]` to access degree `n`, order `-k`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LegendreTable<T> {
     values: Vec<T>,
     shape: (usize, usize),
 }
+
+const TABLE_SIZE_OVERFLOW: &str = "table size overflows usize";
 
 impl<T> LegendreTable<T> {
     pub(crate) fn from_writer(n: usize, m: usize, write: impl FnOnce(Mdspan<'_, T, 2>)) -> Self
     where
         T: Clone + From<f64>,
     {
-        let degrees = n.checked_add(1);
-        let orders = m.checked_mul(2).and_then(|m2| m2.checked_add(1));
-        let (degrees, orders, len) = degrees
-            .zip(orders)
-            .and_then(|(d, o)| Some((d, o, d.checked_mul(o)?)))
-            .expect("table size overflows usize");
+        let degrees = n.checked_add(1).expect(TABLE_SIZE_OVERFLOW);
+        let orders = m.checked_mul(2).expect(TABLE_SIZE_OVERFLOW) + 1;
+        let len = degrees.checked_mul(orders).expect(TABLE_SIZE_OVERFLOW);
         let mut values = vec![T::from(f64::NAN); len];
         write(Mdspan::new(&mut values, [degrees, orders]));
         Self {
@@ -2151,7 +2150,7 @@ impl<T> From<LegendreTable<T>> for Vec<T> {
 #[cfg(feature = "ndarray")]
 impl<T> From<LegendreTable<T>> for ndarray::Array2<T> {
     fn from(table: LegendreTable<T>) -> Self {
-        // The table allocates one non-zero-sized value per entry.
+        // The buffer fits in isize bytes and each supported element takes at least one byte.
         Self::from_shape_vec(table.shape, table.values)
             .expect("LegendreTable shape matches its buffer length and fits in isize")
     }
@@ -2352,10 +2351,10 @@ pub fn sph_legendre_p<T: LegendrePArg>(n: i32, m: i32, z: T) -> T {
 ///
 /// The table has shape `(n + 1, 2 * m + 1)` and is indexed by degree `0..=n` and order `-m..=m`.
 ///
-/// For complex `z`, the entries of degree `j` and odd order `k` with $|k| \le j$ take a factor $\sin z$ as its
-/// modulus $|\sin z|$, as in xsf, so they are not analytic in `z`.
+/// For complex `z`, entries of degree `j` and odd order `k` with $|k| \le j$
+/// replace one factor of $\sin z$ with $|\sin z|$ and are nonanalytic in `z`.
 ///
-/// Corresponds to [`scipy.special.sph_legendre_p_all`][scipy].
+/// Corresponds to the value slice of [`scipy.special.sph_legendre_p_all`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sph_legendre_p_all.html
 ///
@@ -2416,7 +2415,7 @@ pub fn assoc_legendre_p<N: AssocLegendrePDegree<T>, T>(n: N, m: i32, z: T) -> T 
 ///
 /// The table has shape `(n + 1, 2 * m + 1)` and is indexed by degree `0..=n` and order `-m..=m`.
 ///
-/// Corresponds to [`scipy.special.assoc_legendre_p_all`][scipy].
+/// Corresponds to the value slice of [`scipy.special.assoc_legendre_p_all`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_legendre_p_all.html
 ///
@@ -2450,7 +2449,7 @@ pub fn assoc_legendre_p_norm<T: LegendrePArg>(n: i32, m: i32, z: T) -> T {
 ///
 /// The table has shape `(n + 1, 2 * m + 1)` and is indexed by degree `0..=n` and order `-m..=m`.
 ///
-/// Corresponds to [`scipy.special.assoc_legendre_p_all`][scipy] with `norm=True`.
+/// Corresponds to the value slice of [`scipy.special.assoc_legendre_p_all`][scipy] with `norm=True`.
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_legendre_p_all.html
 ///
