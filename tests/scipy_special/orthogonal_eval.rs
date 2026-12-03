@@ -1521,10 +1521,7 @@ fn test_eval_gegenbauer_batch_matches_scalar_bits() {
     let below = f64::from_bits(cutoff.to_bits() - 1);
     let points = [BATCH_POINTS.as_slice(), &[-below, below, -cutoff, cutoff]].concat();
     check::<0>(&points);
-    check::<1>(&points);
-    check::<4>(&points);
-    check::<5>(&points);
-    check::<9>(&points);
+    check_batch_lengths!(check, 9, &points);
 }
 
 #[test]

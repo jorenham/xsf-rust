@@ -1652,7 +1652,8 @@ impl<const L: usize> GegenbauerArg<i32> for [f64; L] {
             let reflected_scale = neg_one_pow(n) * scale;
             let block = |x: [f64; POINT_BLOCK_LEN]| {
                 let abs = x.map(f64::abs);
-                if abs.iter().all(|x| (ORIGIN_RADIUS..=f64::MAX).contains(x)) {
+                let eligible = abs.iter().all(|x| (ORIGIN_RADIUS..=f64::MAX).contains(x));
+                eligible.then(|| {
                     let xm1 = abs.map(|x| x - 1.0);
                     let (mut d, mut p) = (xm1, abs);
                     for k in 1..n {
@@ -1664,9 +1665,7 @@ impl<const L: usize> GegenbauerArg<i32> for [f64; L] {
                         let scale = if x[i] < 0.0 { reflected_scale } else { scale };
                         scale * p[i]
                     })
-                } else {
-                    x.map(scalar)
-                }
+                })
             };
             eval_point_blocks(&mut self, block, scalar);
             self
@@ -1806,8 +1805,7 @@ fn gegenbauer_hyp2f1_origin<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -
 
 /// Evaluate Gegenbauer polynomial $C_n^{(\alpha)}$ at a point.
 ///
-/// With an `i32` degree and an array `[f64; L]` of points, returns an array `[f64; L]`
-/// of values in the same order.
+/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
 ///
 /// Corresponds to [`scipy.special.eval_gegenbauer`][docs], and `xsf::eval_gegenbauer`.
 ///
