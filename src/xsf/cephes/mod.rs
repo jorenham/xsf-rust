@@ -102,7 +102,8 @@ pub(crate) use psi::psi;
 pub(crate) use rgamma::{pow_rgamma, rgamma};
 pub use round::*;
 pub(crate) use scipy_iv::{
-    ikv_asymptotic_uniform, ikv_asymptotic_uniform_sums, ikv_asymptotic_uniform_sums_from, iv,
+    ikv_asymptotic_uniform, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
+    ikv_asymptotic_uniform_sums_from, iv,
 };
 pub(crate) use shichi::shichi;
 pub(crate) use sici::sici;

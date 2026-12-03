@@ -17,7 +17,8 @@ use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, two_sum,
 };
 use crate::xsf::cephes::{
-    LGAM_STIRLING_MIN, ikv_asymptotic_uniform_sums, ikv_asymptotic_uniform_sums_from, lgam, lgam1p,
+    LGAM_STIRLING_MIN, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
+    ikv_asymptotic_uniform_sums_from, lgam, lgam1p,
 };
 use crate::xsf::complex::Num as _;
 use crate::xsf::log_exp::log1mexp;
@@ -412,6 +413,7 @@ fn bessel_i_ln_series(v: f64, x: f64) -> f64 {
 struct DebyeTerms {
     normalized_eta: Dd,
     log_prefactor: Dd,
+    t: Dd,
     i_tail: f64,
     k_tail: f64,
 }
@@ -429,13 +431,28 @@ fn bessel_debye_terms(v: f64, x: f64, scale: f64) -> DebyeTerms {
     };
     let normalized_eta = w + a * log_ratio;
     let log_prefactor = LN_SQRT_2PI_DD + (log_scale + ln_dd(w)) * 0.5;
-    let (i_tail, k_tail) = ikv_asymptotic_uniform_sums_from(v, (a / w).hi, 0.0);
+    let t = a / w;
+    let (i_tail, k_tail) = ikv_asymptotic_uniform_sums_from(v, t.hi, 0.0);
     DebyeTerms {
         normalized_eta,
         log_prefactor,
+        t,
         i_tail,
         k_tail,
     }
+}
+
+fn bessel_i_ln_reflect(v: f64, eta: Dd, terms: &DebyeTerms) -> (Dd, f64) {
+    let a = FRAC_PI_2_DD * (2.0 * (v - v.round()).abs());
+    let a2 = -a * a;
+    // The omitted sinc term is bounded by (pi/2)^34 / 35! < 2^-110.
+    let sinc = (1..=16).rev().fold(Dd::ONE, |s, k| {
+        let j = 2 * k;
+        s * a2 / f64::from(j * (j + 1)) + 1.0
+    });
+    let (i, k) = ikv_asymptotic_uniform_dd(v, terms.t);
+    // The common prefactor cancels in ln(|reflection term| / I_v).
+    (eta - terms.log_prefactor + ln_dd(i), (ln_dd(2.0 * (a * sinc) * k / i) - 2.0 * eta).hi)
 }
 
 fn bessel_i_ln_debye(order: f64, x: f64) -> f64 {
@@ -460,13 +477,23 @@ fn bessel_i_ln_debye(order: f64, x: f64) -> f64 {
     if sin > 0.0 {
         let hi = if delta > 0.0 { k } else { i };
         (hi + (-delta.abs()).exp().ln_1p()).hi
-    } else if delta.abs() < 1e-8 && v <= 128.0 && x <= v {
-        // The direct series resolves cancellation at moderate-order reflection zeros.
+    } else if delta.abs() < 1e-8 && v <= 100.0 {
+        // Near zeros up to the measured crossover at v = 100, Debye truncation dominates the
+        // series roundoff. For x >= v, the reflection term is far below I_v.
         bessel_i_ln_series(order, x)
-    } else if delta < 0.0 {
-        (i + log1mexp(delta)).hi
     } else {
-        log1mexp(delta)
+        // At a ratio of 1/2 or less, subtraction does not amplify log-ratio errors.
+        let (i, delta) = if delta.abs() < LN_2 {
+            bessel_i_ln_reflect(v, eta, &terms)
+        } else {
+            (i, delta)
+        };
+        let log_diff = log1mexp(delta);
+        if delta < 0.0 {
+            (i + log_diff).hi
+        } else {
+            log_diff
+        }
     }
 }
 
