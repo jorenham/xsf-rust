@@ -936,20 +936,25 @@ fn erfcx_y100(y100: f64) -> f64 {
     1.0
 }
 
+#[inline]
+pub(crate) fn erfcx_nonneg(x: f64) -> f64 {
+    if x > 50.0 {
+        // continued-fraction expansion is faster
+        if x > 5e7 {
+            // 1-term expansion, important to avoid overflow
+            return FRAC_1_SQRT_PI / x;
+        }
+        /* 5-term expansion (rely on compiler for CSE), simplified from:
+        ispi / (x+0.5/(x+1/(x+1.5/(x+2/x))))  */
+        return FRAC_1_SQRT_PI * ((x * x) * (x * x + 4.5) + 2.0)
+            / (x * ((x * x) * (x * x + 5.0) + 3.75));
+    }
+    erfcx_y100(400.0 / (4.0 + x))
+}
+
 pub(crate) fn erfcx(x: f64) -> f64 {
     if x >= 0.0 {
-        if x > 50.0 {
-            // continued-fraction expansion is faster
-            if x > 5e7 {
-                // 1-term expansion, important to avoid overflow
-                return FRAC_1_SQRT_PI / x;
-            }
-            /* 5-term expansion (rely on compiler for CSE), simplified from:
-            ispi / (x+0.5/(x+1/(x+1.5/(x+2/x))))  */
-            return FRAC_1_SQRT_PI * ((x * x) * (x * x + 4.5) + 2.0)
-                / (x * ((x * x) * (x * x + 5.0) + 3.75));
-        }
-        return erfcx_y100(400.0 / (4.0 + x));
+        return erfcx_nonneg(x);
     }
     if x < -26.7 {
         f64::INFINITY

@@ -440,6 +440,17 @@ fn test_ndtr_adjacent_central_inputs() {
 }
 
 #[test]
+fn test_ndtr_rounded_limits() {
+    let tiny = 2.0_f64.powi(-54);
+    for x in [-tiny, -DENORM_MIN, DENORM_MIN, tiny] {
+        assert_eq!(xsf::ndtr(x), 0.5);
+        assert_eq!(xsf::log_ndtr(x), -core::f64::consts::LN_2);
+    }
+    assert_eq!(xsf::ndtr(8.5), 1.0);
+    assert!(xsf::log_ndtr(8.5) < 0.0);
+}
+
+#[test]
 fn test_ndtr_tails() {
     // Reference values from mpmath (`ncdf`, `owens_t` in tools/accuracy/specs.py, 50 digits),
     // confirmed with Wolfram (`CDF[NormalDistribution[], x]`, NIntegrate of Owen's T)
