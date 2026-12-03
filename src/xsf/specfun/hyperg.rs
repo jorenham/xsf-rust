@@ -614,13 +614,14 @@ fn hyp1f1_series(
 }
 
 /// `scale * M(a, b, z)` from the series DLMF 13.2.2, with the terms `t_n+1 = next_term(t_n, n)` and
-/// `abs_z = |z|`, for `a > -1` or `b < 0`, with an error bound for `a >= 1` and `b > 0` (an
-/// estimate for `b < 0`), or `None` if it doesn't converge within 100000 terms (a cost bound).
+/// `abs_z = |z|`, for `a > -1`, `b < 0`, or large positive real `z` with `a < -1` and `b > 0`.
+/// The error is bounded for `a >= 1` and `b > 0` and estimated otherwise. Returns `None` if the
+/// series doesn't converge within 100000 terms (a cost bound).
 /// For a pole polynomial with `b <= a <= 0`, `degree` gives the last term before the pole.
 ///
-/// The error bound (to first order in `u = T::EPS / 2`) is the sum of:
-/// - the tail after the last term `t_N`: at most `|t_N| q_N / (1 - q_N)`, since the term ratios
-///   `q_n = (a + n) |z| / ((n + 1) (b + n))` are non-increasing;
+/// The error estimate (to first order in `u = T::EPS / 2`) is the sum of:
+/// - the tail after the last term `t_N`: `|t_N| |q_N| / (1 - |q_N|)`, which bounds the tail when
+///   subsequent term ratios are at most `|q_N| < 1` in magnitude (see `term_ratio`);
 /// - the rounding error: at most `8 u sum (n + 1) |t_n|` (`8 n u` per term, `2 u |t_n|` per Kahan
 ///   step of `C64`).
 ///
@@ -789,6 +790,16 @@ fn chgm_series(a: f64, b: f64, x: f64, x0: f64) -> Option<(f64, f64)> {
 fn chgm_series_dd(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(f64, f64)> {
     let next_term = |t, n| t * (a + n) * x / ((b + n) * (n + 1.0));
     hyp1f1_sum(a.hi, b.hi, x, next_term, Dd::ONE, x0.min(0.0), None).map(|(hg, err)| (hg.hi, err))
+}
+
+#[cold]
+fn chgm_large_x_series(a: f64, b: f64, x: f64) -> Option<f64> {
+    let (a, b) = (Dd::new(a), Dd::new(b));
+    let next_term = |t, n| t * (a + n) * x / ((b + n) * (n + 1.0));
+    // Scale exactly to leave room for the weighted absolute sum and the term products.
+    let (sum, err) = hyp1f1_sum(a.hi, b.hi, x, next_term, Dd::new(1.0 / SCALE), 0.0, None)?;
+    let value = sum.hi * SCALE;
+    (value.is_normal() && err <= f64::EPSILON * sum.hi.abs()).then_some(value)
 }
 
 /// Whether the terms `t_m` (`m >= n`) of DLMF 13.2.2 with `z > 0` have one sign: `t_(k+1) / t_k`
@@ -1540,7 +1551,10 @@ pub(crate) fn chgm_long_poly(a: f64, b: f64, x: f64) -> Option<f64> {
 /// 3. Non-integer `b < 0`: `chgm_neg_b`, if that is accurate (scipy/xsf#365).
 /// 4. `a = -n >= -10^6`, `b > 0`, `x0 < -n`: `chgm_poly` (#2251).
 /// 5. `a = -n >= -10^6`, `b > 0`, `n x > b`, `x0 > -700`: `chgm_poly`, if finite (scipy/xsf#365).
-/// 6. `a >= 2`, `b > 0`, or `a > -1`, `x > 30 + |b|`: the series in full (scipy/xsf#365).
+/// 6. For `MAXLOG/2 < x0 <= MAXLOG` and `0 < b < x0`, try the scaled double-double series if
+///    `2 <= a <= b` or if `a < -1` is non-integer and `x0 > 2(b - 2a)`. Accept a normal result
+///    with estimated relative error at most `eps`; otherwise try the ordinary series for `a >= 2`,
+///    `b > 0`, or `a > -1`, `x > 30 + |b|` (scipy/xsf#365).
 /// 7. No recurrence in `a` over 10^6 steps, nor for the series with non-integer `b < 0`, but that
 ///    series at `a` itself, or the one at `x0 < 0`, if accurate, or else an overflow (see below), 0
 ///    or NaN (scipy/xsf#365).
@@ -1663,6 +1677,17 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
             if p.is_finite() && (ordinary || p.abs() >= 2.0 * f64::MIN_POSITIVE) {
                 return p;
             }
+        }
+    }
+    // Unlike in xsf, try a scaled double-double series for large positive x.
+    if x0 > MAXLOG / 2.0
+        && x0 <= MAXLOG
+        && 0.0 < b
+        && b < x0
+        && ((2.0..=b).contains(&a) || a < -1.0 && x0 > 2.0 * (b - 2.0 * a) && !is_neg_int(a))
+    {
+        if let Some(hg) = chgm_large_x_series(a, b, x0) {
+            return hg;
         }
     }
     // Unlike in xsf (scipy/xsf#365), all of the series DLMF 13.2.2, also for x <= -700; for b < 0
