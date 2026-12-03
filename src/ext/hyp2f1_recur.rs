@@ -507,9 +507,14 @@ pub(crate) fn jacobi_seed(u: f64, b: Dd, c: f64, w: Dd) -> Option<(f64, f64)> {
         if !(bound <= HYP2F1_ETHRESH * size) {
             return None;
         }
+        // For rho < 1, rho >= z keeps the tail bound at least |term| * z.
+        let tol = MACHEP * mass;
+        if term.abs() * z > tol {
+            continue;
+        }
         let rho = rho(k);
         let tail = term.abs() * rho / (1.0 - rho);
-        if rho < 1.0 && tail <= MACHEP * mass {
+        if rho < 1.0 && tail <= tol {
             // w.lo corrects the argument to first order.
             let p = sum + (lo + moment * (w.lo / z));
             return Some((p, bound + MACHEP * p.abs() + tail));
