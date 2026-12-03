@@ -3528,7 +3528,7 @@ fn mul_div_add(a: f64, b: f64, x: f64, c: f64) -> f64 {
     }
 }
 
-fn rcty(x: f64, nm: &mut i32, ry: &mut [f64], dy: &mut [f64]) {
+fn rcty(x: f64, ry: &mut [f64], dy: &mut [f64]) {
     // ========================================================
     // Purpose: Compute Riccati-Bessel functions of the second
     //          kind and their derivatives
@@ -3536,32 +3536,39 @@ fn rcty(x: f64, nm: &mut i32, ry: &mut [f64], dy: &mut [f64]) {
     //          n --- Order of yn(x)
     // Output:  RY(n) --- x·yn(x)
     //          DY(n) --- [x·yn(x)]'
-    //          NM --- Highest order computed
     // ========================================================
 
     let n = ry.len() as i32 - 1;
 
-    *nm = n;
     ry[0] = -x.cos();
+    dy[0] = x.sin();
     if n <= 0 {
-        dy[0] = x.sin();
         return;
     }
-    ry[1] = ry[0] / x - x.sin();
+    ry[1] = ry[0] / x - dy[0];
+    dy[1] = mul_div_add(-1.0, ry[1], x, ry[0]);
+
     let mut rf0 = ry[0];
     let mut rf1 = ry[1];
-
-    // Unlike in xsf, continue the same recurrence after overflow.
-    for k in 2..=n {
-        let rf2 = mul_div_add(2.0 * f64::from(k) - 1.0, rf1, x, -rf0);
-        ry[k as usize] = rf2;
-        rf0 = rf1;
-        rf1 = rf2;
+    // Unlike in xsf, compute derivatives within the forward recurrence.
+    let mut terms = (2..=n).zip(ry.iter_mut().zip(dy).skip(2));
+    for (k, (r, d)) in terms.by_ref() {
+        let k = f64::from(k);
+        let rf2 = mul_div_add(2.0 * k - 1.0, rf1, x, -rf0);
+        *r = rf2;
+        *d = mul_div_add(-k, rf2, x, rf1);
+        (rf0, rf1) = (rf1, rf2);
+        if rf2.abs() == f64::INFINITY {
+            break;
+        }
     }
 
-    dy[0] = x.sin();
-    for k in 1..=n {
-        dy[k as usize] = mul_div_add(f64::from(-k), ry[k as usize], x, ry[(k - 1) as usize]);
+    // Unlike in xsf, fill both overflow tails in one pass using only the sign of x.
+    let sign = 1.0_f64.copysign(x);
+    for (_, (r, d)) in terms {
+        rf1 *= sign;
+        *r = rf1;
+        *d = -rf1 * sign;
     }
 }
 
@@ -3640,8 +3647,7 @@ pub fn riccati_y<const N: usize>(x: f64) -> ([f64; N], [f64; N]) {
     if N == 0 {
         return (ry, dy);
     }
-    let mut nm = 0;
-    rcty(x, &mut nm, &mut ry, &mut dy);
+    rcty(x, &mut ry, &mut dy);
     (ry, dy)
 }
 
