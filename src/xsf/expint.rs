@@ -430,6 +430,7 @@ impl ExpnOrder for u32 {
     }
 }
 
+// Unlike in xsf, `expn` also accepts real orders.
 impl ExpnOrder for f64 {
     #[inline]
     fn expn(self, x: f64) -> f64 {
@@ -449,7 +450,7 @@ impl ExpnOrder for f64 {
 ///
 /// $$ E_\nu(x) = x^{\nu-1} \Gamma(1-\nu, x) , $$
 ///
-/// where $\Gamma(a, x)$ is the upper incomplete gamma function.
+/// where $\Gamma(a, x)$ is the upper incomplete gamma function. Returns NaN for $x < 0$.
 ///
 /// # Types
 /// - `N`: either [`u32`] for integer order or [`f64`] for real order
