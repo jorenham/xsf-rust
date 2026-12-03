@@ -642,6 +642,7 @@
 //! | [`shichi`]      | Hyperbolic sine and cosine integrals $\Shi(z)$ and $\Chi(z)$ |
 //! | [`softmax`]     | Softmax function                                             |
 //! | [`log_softmax`] | Logarithm of the softmax function                            |
+//! | [`polylog`]     | Polylogarithm $\mathrm{Li}_s(z)$                             |
 //! | [`spence`]      | Spence's function, also known as the dilogarithm             |
 //! | [`softplus`]    | $\ln(1 + e^x)$                                               |
 //! | [`log1mexp`]    | $\ln(1 - e^x)$                                               |

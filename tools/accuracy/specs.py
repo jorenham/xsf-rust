@@ -7496,6 +7496,40 @@ add("sici.0", "x", r_si, D(U(-30, 30)), D(LU(1e-300, 1e300, 0)))
 add("sici.1", "x", r_ci, D(U(-30, 30)), D(LU(1e-300, 1e300, 0)), note="zeros_c")
 add("shichi.0", "x", r_shi, D(U(-30, 30)), D(LU(1e-300, 1e3, 0)))
 add("shichi.1", "x", r_chi, D(U(-30, 30)), D(LU(1e-300, 1e3, 0)), note="zeros_c")
+add(
+    "polylog",
+    "s x",
+    lambda s, x: _arb("polylog", s, x),
+    D(U(-20, 20), U(-10, 1)),
+    D(U(-20, 20), LU(1e-300, 1e300, -1)),
+    D(U(-20, 20), Offset(1, LU(1e-15, 1), -1)),
+    D(Int(-20, 0), U(-2, 2)),
+    D(
+        sampler=lambda r: (
+            r.randint(-19, 19) + LU(1e-14, 1e-3, 0).sample(r),
+            Offset(-1, LU(1e-15, 0.1, 0)).sample(r),
+        ),
+        label="s = n + delta, n in {-19, ..., 19}, delta in +-[1e-14, 1e-3] (log), "
+        "x = -1 + e, e in +-[1e-15, 0.1] (log)",
+        pretty="s = n + δ, n ∈ {−19, …, 19}, δ ∈ ±[10⁻¹⁴, 10⁻³] (log), "
+        "x = −1 + ε, ε ∈ ±[10⁻¹⁵, 0.1] (log)",
+        n=5000,
+    ),
+    cpp=False,
+    note="arb zeros_c",
+)
+add(
+    "polylog#c",
+    "s re im",
+    lambda s, re, im: _acb(ARB["polylog#c"], s, re, im),
+    D(U(-20, 20), U(-20, 20), U(-20, 20), n=5000),
+    D(U(-20, 20), LU(1e-300, 1e300, 0), LU(1e-300, 1e300, 0), n=5000),
+    D(U(-20, 20), Offset(1, LU(1e-15, 1e300)), U(0, 0), n=5000),
+    D(U(-20, 20), Offset(1, LU(1e-15, 1e2)), LU(1e-20, 1e-2, 0), n=5000),
+    cpp=False,
+    complex=True,
+    note="arb zeros_c",
+)
 add("spence", "x", r_spence, D(U(0, 2)), D(LU(1e-300, 1e300)))
 # Arb, whose Ci, Chi, and Li2(1 - z) have the same branch cut as xsf, on (-inf, 0] (Si and Shi
 # are entire); e^|Im z| (or e^|Re z|) overflows for |Im z| > 710
@@ -7997,11 +8031,21 @@ NOT_COVERED = """\
 
 BY_NAME: Final = {s.name: s for s in SPECS}
 
+
+def _arb_polylog_complex(s, re, im):
+    z = flint.acb(re.real, im.real)
+    y = z.polylog(s)
+    # Arb takes the lower lip for exactly real inputs on the cut.
+    return y.conjugate() if z.imag.is_zero() and z.real > 1 else y
+
+
 # the same functions in Arb (python-flint), on balls, to check the references (`--arb-check`)
 ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "expn#real": lambda nu, x: x.expint(nu),
     "scaled_expn": lambda nu, x: x * x.exp() * x.expint(nu),
     "fermi_dirac": lambda j, x: -(-x.exp()).polylog(j + 1),
+    "polylog": lambda s, x: x.polylog(s),
+    "polylog#c": _arb_polylog_complex,
     "binomln": _arb_binomln,
     "multibetaln": _arb_multibetaln,
     "pow_rising_ln": _arb_pow_rising_ln,

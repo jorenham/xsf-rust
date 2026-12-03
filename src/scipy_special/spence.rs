@@ -167,6 +167,9 @@ impl SpenceArg for Complex64 {
 /// Corresponds to [`scipy.special.spence`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.spence.html
+///
+/// # See also
+/// - [`polylog`](crate::polylog): Polylogarithm $\mathrm{Li}_s(z)$
 #[doc(alias = "dilogarithm", alias = "li2")]
 #[must_use]
 #[inline]

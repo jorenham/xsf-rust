@@ -1,0 +1,94 @@
+use core::f64::consts::PI;
+
+use num_complex::Complex;
+use xsf::{fermi_dirac, polylog, spence, zeta};
+
+#[test]
+fn polylog_identities() {
+    for z in [Complex::new(0.125, -0.25), Complex::new(-1.5, 0.125), Complex::new(1.5, 0.25)] {
+        let w: Complex<f64> = 1.0 - z;
+        for (s, expected) in [(0.0, z / w), (-1.0, z / (w * w)), (1.0, -w.ln())] {
+            assert!((polylog(s, z) - expected).norm() <= 2e-15 * expected.norm());
+        }
+        let expected = spence(w);
+        assert!((polylog(2.0, z) - expected).norm() <= 2e-15 * expected.norm());
+        assert_eq!(polylog(2.5, z.conj()), polylog(2.5, z).conj());
+    }
+
+    xsref::np_assert_allclose!(
+        [polylog(-1.0 + f64::EPSILON / 2.0, -54.0)],
+        [polylog(-1.0, -54.0)],
+        rtol = 1e-14
+    );
+    for s in [1.01, 2.0, 3.125, 20.0] {
+        assert_eq!(polylog(s, 1.0).to_bits(), zeta(s, 1.0).to_bits());
+    }
+    for x in [-10.0_f64, -0.5, 0.0, 1.5, 6.0, 50.0, 690.0] {
+        xsref::np_assert_allclose!([-polylog(1.5, -x.exp())], [fermi_dirac(0.5, x)], rtol = 1e-14);
+    }
+    for s in [-8.0, -1.0, 0.0] {
+        xsref::np_assert_allclose!(
+            [polylog(s, 2.0)],
+            [polylog(s, Complex::new(2.0, 0.0)).re],
+            rtol = 2e-15
+        );
+    }
+}
+
+#[test]
+fn polylog_arb() {
+    for (s, x, expected) in [
+        (-12.25, -0.072, 7.567_203_482_020_34),
+        (-19.75, -1e24, 6.418_448_043_038_753e-19),
+        (2.001, 0.9999, 1.642_981_178_524_046_2),
+        (0.5, -1e300, -29.656_722_722_993_543),
+        (18.25, -3500.0, -3_475.412_656_897_14),
+    ] {
+        xsref::np_assert_allclose!([polylog(s, x)], [expected], rtol = 2e-14);
+    }
+
+    // Scale the absolute error near the zero by the Arb value of |Li_{s-1}(x)|.
+    let error = (polylog(-3.999, -1.001) + 2.325_224_778_080_05e-6).abs();
+    assert!(error <= 6e-16 * 0.249_860_032_623_726_5);
+
+    // Arb evaluates the lower lip for exact real inputs. Conjugate it for the upper lip.
+    for (s, x, y, re, im) in [
+        (-19.75, 1e20, 0.0, 4.187_192_582_698_883_5e-18, 2.488_725_812_048_460_6e-17),
+        (5.001, 2.1, 0.0, 2.311_701_681_629_198_6, 0.039_593_489_330_551_58),
+        (-5.25, 0.25, 0.5, 39.842_086_633_617_77, 22.357_115_048_816_755),
+        (6.25, 145.0, 0.125, 100.623_929_279_827_66, 77.547_221_645_132_64),
+        (1.5, 2.0, 1e-5, 1.548_857_103_836_855, 2.951_321_203_009_370_3),
+        (3.75, 1e300, 1e300, -2_682_704_006.010_168_6, 34_298_421.482_428_85),
+    ] {
+        let expected = Complex::new(re, im);
+        let actual = polylog(s, Complex::new(x, y));
+        assert!((actual - expected).norm() <= 2e-14 * expected.norm(), "{s}, {x}, {y}: {actual}");
+    }
+}
+
+#[test]
+fn polylog_limits() {
+    for s in [-20.0, -1.0, 0.0, 0.5, 1.0] {
+        assert_eq!(polylog(s, 1.0), f64::INFINITY);
+        assert_eq!(polylog(s, Complex::new(1.0, 0.0)), Complex::new(f64::INFINITY, 0.0));
+    }
+    assert!(polylog(f64::NAN, 1.0).is_nan());
+    assert!(polylog(2.0, f64::NAN).is_nan());
+    assert!(polylog(2.0, Complex::new(1.0, f64::NAN)).is_nan());
+    assert!(polylog(2.0, 1.5).is_nan());
+    assert!(polylog(0.5, f64::INFINITY).is_nan());
+    assert_eq!(polylog(0.5, f64::NEG_INFINITY), f64::NEG_INFINITY);
+    assert_eq!(polylog(0.0, f64::NEG_INFINITY).to_bits(), (-1.0_f64).to_bits());
+    assert_eq!(polylog(-0.5, f64::NEG_INFINITY).to_bits(), 0);
+    assert_eq!(polylog(-2.0, f64::INFINITY).to_bits(), 0);
+    assert_eq!(polylog(f64::INFINITY, -0.5).to_bits(), (-0.5_f64).to_bits());
+    assert_eq!(polylog(2.0, -0.0).to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(polylog(-20.0, 1e-300).to_bits(), 1e-300_f64.to_bits());
+    assert_eq!(polylog(-200.0, -1.0).to_bits(), 0);
+    assert_eq!(polylog(-20.0, 1.0 - f64::EPSILON / 2.0), f64::INFINITY);
+    assert_eq!(polylog(-20.0, 1.0 + f64::EPSILON), f64::NEG_INFINITY);
+    assert!(polylog(-19.75, Complex::new(1.0, 1e-16)).is_infinite());
+    for y in [0.0, -0.0] {
+        assert_eq!(polylog(1.0, Complex::new(2.0, y)), Complex::new(0.0, PI));
+    }
+}

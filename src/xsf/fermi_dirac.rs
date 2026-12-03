@@ -15,6 +15,9 @@ use core::f64::consts::FRAC_2_SQRT_PI;
 ///
 /// # Panics
 /// - if `j` is not $-1/2$, $1/2$ or $3/2$
+///
+/// # See also
+/// - [`polylog`](crate::polylog): Polylogarithm $\mathrm{Li}_s(z)$
 #[must_use]
 pub fn fermi_dirac(j: f64, x: f64) -> f64 {
     match j {
