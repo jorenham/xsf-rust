@@ -183,6 +183,22 @@ fn ikv_uniform_coefficients(n: usize) -> impl Iterator<Item = f64> {
         .copied()
 }
 
+pub(crate) fn ikv_asymptotic_uniform_dd(v: f64, t: Dd) -> (Dd, Dd) {
+    // Unlike in xsf, use all terms and recover exact numerators for u_1, u_2 and u_3.
+    const DENOMINATORS: [f64; 3] = [24.0, 1152.0, 414_720.0];
+    let (t2, p) = (t * t, t / v);
+    let mut power = Dd::ONE;
+    (1..IV_N_UFACTORS).fold((Dd::ONE, Dd::ONE), |(i, k), n| {
+        power = power * p;
+        let d = DENOMINATORS.get(n - 1).copied();
+        let poly = ikv_uniform_coefficients(n)
+            .fold(Dd::ZERO, |s, c| s * t2 + d.map_or(c, |d| (c * d).round()));
+        let term = poly * power;
+        let term = d.map_or(term, |d| term / d);
+        (i + term, k + neg_if_odd(n, term))
+    })
+}
+
 pub(crate) fn ikv_asymptotic_uniform_sums_from<T: Num>(v: f64, t: T, initial: T) -> (T, T) {
     let t2 = t * t;
     let mut i_sum = initial;
