@@ -39,6 +39,14 @@ fn test_eval_hahn_exact() {
 }
 
 #[test]
+fn test_eval_hahn_degree_recurrence() {
+    let actual = eval_hahn(208, 957, 90.3, 26.6, 513.0);
+    // Terminating 3F2 sum evaluated by Arb at the binary64 inputs.
+    let desired = -5.008_058_769_066_839e-52;
+    np_assert_allclose!([actual], [desired], rtol = 3e-14, atol = 0.0);
+}
+
+#[test]
 fn test_eval_hahn_edges() {
     // exact rational 3F2 sums; the recurrence in n is unstable for x near 0 (and N)
     let actual = [

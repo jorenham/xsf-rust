@@ -102,6 +102,39 @@ fn hahn_q_n<const SCALED: bool>(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) ->
     .0
 }
 
+/// Degree recurrence with the center written as an offset from `N/2`.
+fn hahn_q_n_centered(n: u32, alpha: f64, beta: f64, big_n: f64, x: f64) -> f64 {
+    let (a1, b1) = (alpha + 1.0, beta + 1.0);
+    let ab2 = a1 + b1;
+    // The common denominator adds three shape factors to each coefficient.
+    if ab2 + 2.0 * big_n > pow2(SHAPE_EXP / 3) {
+        return hahn_q_n::<false>(n, a1, b1, big_n, x);
+    }
+    let dx = 0.5 * big_n - x;
+    let half_diff = 0.5 * (alpha - beta);
+    let shape_sum_n = big_n * (alpha + beta);
+    let q1 = 1.0 - ab2 * x / (a1 * big_n);
+    recurrence::<_, false>(
+        n,
+        1.0,
+        q1,
+        |k| {
+            let j = k - 1.0;
+            let t = 2.0 * j + ab2;
+            let (t1, t2) = (t + 1.0, t + 2.0);
+            let jab = j + ab2;
+            // Clear the common denominator t(t+1)(t+2).
+            let a = jab * (k + a1) * (big_n - k) * t;
+            let c = k * (jab + big_n) * (j + b1) * t2;
+            let center_offset = half_diff * (shape_sum_n - 2.0 * k * jab);
+            let u = (dx * (t * t2) + center_offset) * t1;
+            (u, c, a)
+        },
+        0.0,
+    )
+    .0
+}
+
 /// `Q_n(x)` for integer `x` by the difference equation in `x` (DLMF 18.22.10-11), from
 /// `Q_n(0) = q0`
 fn hahn_q_x<T: Real, const SCALED: bool>(
@@ -401,6 +434,6 @@ pub fn eval_hahn(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
             q
         }
     } else {
-        hahn_q_n::<false>(n, a1, b1, big_nf, x)
+        hahn_q_n_centered(n, alpha, beta, big_nf, x)
     }
 }
