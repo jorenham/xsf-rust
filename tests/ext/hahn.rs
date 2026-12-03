@@ -47,6 +47,14 @@ fn test_eval_hahn_degree_recurrence() {
 }
 
 #[test]
+fn test_eval_hahn_near_roots() {
+    let actual = [eval_hahn(49, 196, 8.0, 71.9, 66.15), eval_hahn(302, 359, 77.1, 81.4, 144.0)];
+    // Terminating 3F2 sums evaluated by Arb at the binary64 inputs.
+    let desired = [0.002_137_810_360_382_785_7, -2.648_634_988_512_016e17];
+    np_assert_allclose!(actual, desired, rtol = 1e-14, atol = 0.0);
+}
+
+#[test]
 fn test_eval_hahn_degree_recurrence_near_endpoint() {
     let x = 1.0_f64.next_up();
     let actual = [
