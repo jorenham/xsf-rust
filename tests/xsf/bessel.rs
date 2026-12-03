@@ -2355,6 +2355,13 @@ fn test_riccati_y_overflow() {
     let (ry, dy) = xsf::riccati_y::<3>(0.0);
     assert_eq!(ry, [-1.0, f64::NEG_INFINITY, f64::NEG_INFINITY]);
     assert_eq!(dy, [0.0, f64::INFINITY, f64::INFINITY]);
+
+    for x in [-1e-160, -0.0] {
+        let (ry, dy) = xsf::riccati_y::<5>(x);
+        let tail = [f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY];
+        assert_eq!(ry[2..], tail);
+        assert_eq!(dy[2..], tail);
+    }
 }
 
 // Based on `scipy.special.tests.test_basic.TestLambda.test_lmbda`
