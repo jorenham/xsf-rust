@@ -5,6 +5,7 @@ use num_complex::Complex;
 use super::quadpack::quad;
 use crate::utils::{EGAMMA, next_down_nonneg};
 use crate::xsf::c64::{C64, c64};
+use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::{lgam_sgn, lgam1p, rgamma};
 use crate::xsf::kahan_step;
 use crate::xsf::log::clog1p;
@@ -103,9 +104,9 @@ pub(crate) fn polylog_neg_exp(s: f64, x: f64) -> f64 {
         return -back;
     }
     // Half the integral up to x bounds F from below. F increases with the gamma shape s.
-    if s > 0.0 && x > 710.0 {
+    if s > 0.0 && x > MAXLOG {
         let a = s.min(x).min(1024.0);
-        if a.mul_add(x.ln(), -gammaln(a + 1.0)) > 711.0 {
+        if a.mul_add(x.ln(), -gammaln(a + 1.0)) > MAXLOG + LN_2 {
             return f64::NEG_INFINITY;
         }
     }
@@ -483,8 +484,8 @@ fn hermite(s: f64, q: C64, real: bool) -> C64 {
     // First power of two above quadpack's roundoff floor of 50*EPSILON.
     const REL_TOL: f64 = 64.0 * f64::EPSILON;
 
-    // Keep the quadrature samples finite when the real result approaches overflow.
-    let scale = if real && q.re > 700.0 {
+    // Keep the quadrature samples finite beyond the finite fugacity range.
+    let scale = if real && q.re > MAXLOG {
         q.re - 600.0
     } else {
         0.0
