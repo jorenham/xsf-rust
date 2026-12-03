@@ -184,13 +184,20 @@ fn hys2f1_series(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
     if c == 0.0 {
         return (f64::INFINITY, 1.0, 1.0);
     }
-    let (mut sum, mut term, mut max_term) = (1.0, 1.0, 0.0);
     // Unlike in xsf, if x > 0 and c < 0 is not an integer (even if near one), don't stop before
     // the terms have passed k = -c and stopped growing, since they can be tiny before and huge
     // after it.
-    let pole_ahead = x > 0.0 && c < 0.0 && c.fract() != 0.0;
+    if x > 0.0 && c < 0.0 && c.fract() != 0.0 {
+        hys2f1_series_impl::<true>(a, b, c, x)
+    } else {
+        hys2f1_series_impl::<false>(a, b, c, x)
+    }
+}
+
+fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
+    let (mut sum, mut term, mut max_term) = (1.0, 1.0, 0.0);
     // up to `HYP2F1_MAXITER` terms before and after k = -c
-    let maxiter = HYP2F1_MAXITER * if pole_ahead { 2 } else { 1 };
+    let maxiter = HYP2F1_MAXITER * if POLE_AHEAD { 2 } else { 1 };
     // the terms are scaled by `HYP2F1_SCALE^n_scaled` so that they don't underflow, and are only
     // summed (and counted in `loss`) if `n_scaled == 0`, as they are negligible otherwise
     let (mut n_scaled, mut skipped) = (0, 0);
@@ -211,10 +218,10 @@ fn hys2f1_series(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
                 && a + k != 0.0
                 && b + k != 0.0
         };
-        if pole_ahead && underflows(ratio) && lost() {
+        if POLE_AHEAD && underflows(ratio) && lost() {
             return (sum, 1.0, 1.0);
         }
-        if pole_ahead && term != 0.0 && term.abs() < 1.0 / HYP2F1_SCALE {
+        if POLE_AHEAD && term != 0.0 && term.abs() < 1.0 / HYP2F1_SCALE {
             (term, n_scaled) = (term * HYP2F1_SCALE, n_scaled + 1);
         } else if n_scaled > 0 && term.abs() > 1.0 {
             (term, n_scaled) = (term / HYP2F1_SCALE, n_scaled - 1);
@@ -232,11 +239,21 @@ fn hys2f1_series(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
         if i == maxiter {
             break;
         }
-        let growing = pole_ahead && term != 0.0 && (m < 1.0 - c || ratio.abs() > 1.0);
+        let growing = POLE_AHEAD && term != 0.0 && (m < 1.0 - c || ratio.abs() > 1.0);
+        let relative = || (summand / sum).abs();
+        let threshold = MACHEP * sum.abs();
+        // Unlike in xsf, compare against the scaled sum before dividing. Above MIN_POSITIVE
+        // the scaling is exact, and the next float is more than MACHEP * threshold away,
+        // so its quotient rounds above MACHEP.
+        let large = if threshold > f64::MIN_POSITIVE {
+            magnitude > threshold
+        } else {
+            relative() > MACHEP
+        };
         // Unlike in xsf (scipy/xsf#470), a negligible term doesn't end the sum if a later one
         // isn't, e.g. a tiny first term from a tiny `a`, after which the terms can grow again.
-        let grows_back = || (summand / sum).abs() * ln_max_growth(a, b, c, x, m).exp() > MACHEP;
-        if !(sum == 0.0 || (summand / sum).abs() > MACHEP || growing || grows_back()) {
+        let grows_back = || relative() * ln_max_growth(a, b, c, x, m).exp() > MACHEP;
+        if !(sum == 0.0 || large || growing || grows_back()) {
             let lost = if weigh { weighted } else { MACHEP * max_term };
             let loss = lost / sum.abs() + MACHEP * (i + 1 - skipped) as f64;
             return (sum, loss, loss);
