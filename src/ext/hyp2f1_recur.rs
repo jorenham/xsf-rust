@@ -802,12 +802,61 @@ fn best_combination(combs: Combinations, c: Dd, z: f64, w: Dd, ln_1mx: Dd) -> Op
     }))
 }
 
-/// `ln(v)` for `v > 0`, after scaling `v` to `[1, 2)` by a power of 2, since `Dd::log`
-/// fails for `v` beyond about `e^709` (as it computes `exp(-ln(v))`)
+/// Natural logarithm of a positive finite double-double.
 pub(crate) fn ln_dd(v: impl Into<Dd>) -> Dd {
+    // ln(k/8), k = 6..=12, rounded to double-double.
+    #[rustfmt::skip]
+    const LOG_ANCHORS: [Dd; 7] = [
+        Dd { hi: -0.2876820724517809, lo: -2.607160616442564e-17 },
+        Dd { hi: -0.13353139262452263, lo: 3.664457663660085e-18 },
+        Dd { hi: 0.0, lo: 0.0 },
+        Dd { hi: 0.11778303565638346, lo: -1.1971685747593677e-18 },
+        Dd { hi: 0.22314355131420976, lo: -9.091270597324799e-18 },
+        Dd { hi: 0.3184537311185346, lo: 2.7114779367326236e-17 },
+        Dd { hi: 0.4054651081081644, lo: -2.8811380259626426e-18 },
+    ];
+
     let v = v.into();
-    let (_, k) = frexp_f64(v.hi);
-    v.ldexp(1 - k).log() + LOG2 * f64::from(k - 1)
+    if !(v.hi > 0.0 && v.hi.is_finite() && v.lo.is_finite()) {
+        let (_, e) = frexp_f64(v.hi);
+        return v.ldexp(1 - e).log() + LOG2 * f64::from(e - 1);
+    }
+    if v.hi == 1.0 {
+        return Dd::new(v.lo) - 0.5 * (Dd::new(v.lo) * v.lo);
+    }
+    // Reduce so that m.hi is in [3/4, 3/2), then choose the nearest anchor k/8 to m.hi.
+    let (m, e) = frexp_f64(v.hi);
+    let e = if m < 0.75 { e - 1 } else { e };
+    let m = v.ldexp(-e);
+    let k = (8.0 * m.hi + 0.5) as u32;
+    let anchor = 0.125 * f64::from(k);
+    let d = m - anchor;
+    // Correct the quotient using the residual of the rounded division.
+    let (den, err) = two_sum(m.hi, anchor);
+    let q = d.hi / den;
+    let rem = (-q).mul_add(den, d.hi) + d.lo - q * (err + m.lo);
+    let r = Dd::new(q) + rem / den;
+    let r2 = r * r;
+    // ln(m/anchor) = 2 atanh(r). At |r| <= 1/25, the terms after degree 11 may use f64.
+    let tail = (6..=11)
+        .rev()
+        .fold(0.0, |s, j| 1.0 / f64::from(2 * j + 1) + r2.hi * s);
+    let s =
+        const { [ln_dd_recip(11), ln_dd_recip(9), ln_dd_recip(7), ln_dd_recip(5), ln_dd_recip(3)] }
+            .into_iter()
+            .fold(Dd::new(tail), |s, c| s * r2 + c);
+    (LOG2 * f64::from(e) + LOG_ANCHORS[(k - 6) as usize]) + 2.0 * (r + r * r2 * s)
+}
+
+// For these small odd denominators, the f64 reciprocal is an integer in units of 2^-56.
+const fn ln_dd_recip(k: i64) -> Dd {
+    const SCALE: i64 = 1 << 56;
+    let hi = 1.0 / k as f64;
+    let rem = SCALE - (hi * SCALE as f64) as i64 * k;
+    Dd {
+        hi,
+        lo: (rem as f64 / SCALE as f64) / k as f64,
+    }
 }
 
 // DLMF 5.11.1 for g >= LGAM_STIRLING_MIN.
@@ -1629,10 +1678,48 @@ pub(crate) fn hyp2f1_recur(
 #[cfg(test)]
 mod tests {
     use super::{
-        Dd, HYP2F1_RECUR_TOL, Scaled, coefs_c, exp_rounded, gamma_quot, hyp2f1_recur, ln_gamma,
-        psi_dd, recur_down,
+        Dd, HYP2F1_RECUR_TOL, Scaled, coefs_c, exp_rounded, gamma_quot, hyp2f1_recur, ln_dd,
+        ln_gamma, psi_dd, recur_down,
     };
-    use crate::utils::DENORM_MIN;
+    use crate::utils::{DENORM_MIN, pow2};
+
+    #[test]
+    fn test_ln_dd_near_one() {
+        let x = 1.0 - pow2(-53);
+        let expected = Dd {
+            hi: -pow2(-53),
+            lo: -pow2(-107),
+        };
+        assert!((ln_dd(x) - expected).abs().hi <= pow2(-158));
+
+        let x = Dd {
+            hi: 1.0,
+            lo: pow2(-60),
+        };
+        let expected = Dd {
+            hi: x.lo,
+            lo: -pow2(-121),
+        };
+        assert!((ln_dd(x) - expected).abs().hi <= pow2(-175));
+
+        for lo in [-DENORM_MIN, DENORM_MIN] {
+            assert_eq!(ln_dd(Dd { hi: 1.0, lo }), Dd::new(lo));
+        }
+    }
+
+    #[test]
+    fn test_ln_dd_low_part() {
+        let x = Dd {
+            hi: 1.23,
+            lo: pow2(-55),
+        };
+        // Arb at the exact sum of the two words.
+        let expected = Dd {
+            hi: 0.207_014_169_384_326_12,
+            lo: 1.099_277_669_699_777_1e-17,
+        };
+        assert!((ln_dd(x) - expected).abs().hi <= 2e-32);
+    }
 
     #[test]
     fn test_ln_gamma_near_pole() {
