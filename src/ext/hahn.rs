@@ -149,7 +149,8 @@ fn hahn_q_n_centered(n: u32, alpha: f64, beta: f64, big_n: f64, x: f64) -> f64 {
         },
         RETRY_TOL,
     );
-    if retry && q.is_finite() {
+    // Double-double replays lose precision near underflow.
+    if retry && q.is_finite() && !q.is_subnormal() {
         hahn_q_n_retry(n, alpha, beta, big_n, x, q)
     } else {
         q
@@ -180,7 +181,8 @@ fn hahn_q_n_retry(n: u32, alpha: f64, beta: f64, big_n: f64, x: f64, original: f
         Dd::new(x),
         replay_tol(original),
     );
-    replay_result(original, q, cancels)
+    let y = replay_result(original, q, cancels);
+    if y.is_subnormal() { original } else { y }
 }
 
 /// `Q_n(x)` for integer `x` by the difference equation in `x` (DLMF 18.22.10-11), from
