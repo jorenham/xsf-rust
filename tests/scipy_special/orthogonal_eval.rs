@@ -904,6 +904,15 @@ fn bits(x: f64) -> Option<u64> {
     (!x.is_nan()).then_some(x.to_bits())
 }
 
+macro_rules! check_batch_lengths {
+    ($check:ident, $last:literal $(, $arg:expr)* $(,)?) => {
+        $check::<1>($($arg),*);
+        $check::<4>($($arg),*);
+        $check::<5>($($arg),*);
+        $check::<$last>($($arg),*);
+    };
+}
+
 #[test]
 fn test_eval_legendre_batch_matches_scalar_bits() {
     fn check<const L: usize>(n: i32, points: &[f64]) {
@@ -947,10 +956,7 @@ fn test_eval_legendre_batch_matches_scalar_bits() {
     ];
     for n in [-301, -50, -3, -2, -1, 0, 1, 2, 49, 50, 300] {
         assert_eq!(eval_legendre(n, []), []);
-        check::<1>(n, &points);
-        check::<4>(n, &points);
-        check::<5>(n, &points);
-        check::<7>(n, &points);
+        check_batch_lengths!(check, 7, n, &points);
     }
 }
 
@@ -1392,10 +1398,7 @@ fn test_eval_chebyshev_batch_matches_scalar_bits() {
     ];
     for n in [-51, -3, -2, -1, 0, 1, 2, 3, 50, 300] {
         check::<0>(n, &points);
-        check::<1>(n, &points);
-        check::<4>(n, &points);
-        check::<5>(n, &points);
-        check::<8>(n, &points);
+        check_batch_lengths!(check, 8, n, &points);
     }
     // Non-NaN calls at this degree take billions of recurrence steps.
     check::<0>(i32::MIN, &nans);
