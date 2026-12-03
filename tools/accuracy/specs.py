@@ -1229,6 +1229,10 @@ def r_ff(x, m):
         return mp.ff(x, m)
 
 
+def r_stirling1(n, k):
+    return mp.mpf(abs(mp.stirling1(int(n), int(k), exact=True)))
+
+
 def r_stirling2(n, k):
     # exact, with integer arithmetic
     n, k = int(n), int(k)
@@ -7165,16 +7169,13 @@ for i, f in enumerate(["ber", "bei", "ker", "kei", "berp", "beip", "kerp", "keip
 
 section("Combinatorics")
 add("perm", "n k", r_ff, D(U(0, 100), Int(0, 30)), cpp=False)
-add(
-    "stirling2",
-    "n k",
-    r_stirling2,
-    D(
-        sampler=lambda r: (n := r.randint(0, 150), r.randint(0, n)),
-        label="n in {0, ..., 150}, k in {0, ..., n}",
-        pretty=f"{nobreak('n', IN, Int(0, 150).pretty())}, {nobreak('k', IN, f'{{0, {ELLIPSIS}, n}}')}",
-    ),
+stirling_domain = D(
+    sampler=lambda r: (n := r.randint(0, 150), r.randint(0, n)),
+    label="n in {0, ..., 150}, k in {0, ..., n}",
+    pretty=f"{nobreak('n', IN, Int(0, 150).pretty())}, {nobreak('k', IN, f'{{0, {ELLIPSIS}, n}}')}",
 )
+add("stirling1", "n k", r_stirling1, stirling_domain, cpp=False)
+add("stirling2", "n k", r_stirling2, stirling_domain)
 
 
 def expn_transition_domain(call: str = "") -> Domain:

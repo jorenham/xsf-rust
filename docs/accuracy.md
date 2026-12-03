@@ -1612,6 +1612,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 </thead>
 <tbody>
 <tr><td><code>perm</code></td><td>n ∈ [0, 100]<br>k ∈ {0, …, 30}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.9e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>stirling1</code></td><td>n ∈ {0, …, 150}<br>k ∈ {0, …, n}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.6e-15</samp></td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>stirling2</code></td><td>n ∈ {0, …, 150}<br>k ∈ {0, …, n}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.6e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap><samp>1.6e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>100%</td></tr>
 </tbody>
 </table>

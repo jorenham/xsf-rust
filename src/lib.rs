@@ -577,6 +577,7 @@
 //! | [`comb`]       | $k$-combinations of $n$ things, $_nC_k = {n \choose k}$                  |
 //! | [`comb_rep`]   | $k$-combinations with replacement, $\big(\\!\\!{n \choose k}\\!\\!\big)$ |
 //! | [`perm`]       | $k$-permutations of $n$ things, $_nP_k = {n! \over (n-k)!}$              |
+//! | [`stirling1`]  | Unsigned Stirling number of the first kind ${n \brack k}$                  |
 //! | [`stirling2`]  | Stirling number of the second kind $S(n,k)$                              |
 //!
 //! # Factorials
