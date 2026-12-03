@@ -619,6 +619,7 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn eval_xsf_zeros(f: &str, a: &[f64]) -> Option<Call> {
     const N: usize = ZEROS_N;
+    const REAL_BESSEL_ZEROS_N: usize = 50;
     resolve!(real; match (f, a) {
         ("airy_ai_zeros.0", &[k]) => kth(&xsf::airy_ai_zeros::<N>()[0], k),
         ("airy_ai_zeros.1", &[k]) => kth(&xsf::airy_ai_zeros::<N>()[1], k),
@@ -632,6 +633,10 @@ fn eval_xsf_zeros(f: &str, a: &[f64]) -> Option<Call> {
         ("bessel_zeros.1", &[v, k]) => kth(&xsf::bessel_zeros::<N>(v as u32)[1], k),
         ("bessel_zeros.2", &[v, k]) => kth(&xsf::bessel_zeros::<N>(v as u32)[2], k),
         ("bessel_zeros.3", &[v, k]) => kth(&xsf::bessel_zeros::<N>(v as u32)[3], k),
+        ("bessel_zeros_real.0", &[v, k]) => kth(&xsf::bessel_zeros::<REAL_BESSEL_ZEROS_N>(v)[0], k),
+        ("bessel_zeros_real.1", &[v, k]) => kth(&xsf::bessel_zeros::<REAL_BESSEL_ZEROS_N>(v)[1], k),
+        ("bessel_zeros_real.2", &[v, k]) => kth(&xsf::bessel_zeros::<REAL_BESSEL_ZEROS_N>(v)[2], k),
+        ("bessel_zeros_real.3", &[v, k]) => kth(&xsf::bessel_zeros::<REAL_BESSEL_ZEROS_N>(v)[3], k),
         ("bessel_j_jprime_zeros.0", &[nt, k]) => jnjnp(nt, k, 0),
         ("bessel_j_jprime_zeros.1", &[nt, k]) => jnjnp(nt, k, 1),
         ("bessel_j_jprime_zeros.2", &[nt, k]) => jnjnp(nt, k, 2),

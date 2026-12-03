@@ -4303,10 +4303,29 @@ def _airy_zeros(i, k, bi=False):
 def _bessel_zero(i, v, k):
     """Output i of `bessel_zeros`: zero k of J_v, J_v', Y_v, or Y_v'. Unlike `bessel_zeros`,
     mpmath counts x = 0 as the first zero of J_0'."""
-    v, k = int(v), int(k)
+    k = int(k)
     if i < 2:
         return mp.besseljzero(v, k + (i == 1 and v == 0), i)
     return mp.besselyzero(v, k, i - 2)
+
+
+def _bessel_zero_real(i, v, k):
+    """Refine the indexed mpmath seed with Arb Newton."""
+    seed = _bessel_zero(i, v, k)
+    with flint.ctx.workprec(max(512, 2 * mp.mp.prec)):
+        order, x = flint.arb(v), flint.arb(float(seed))
+        for _ in range(5):
+            f = x.bessel_j if i < 2 else x.bessel_y
+            z = f(order)
+            r = order / x
+            dz = r * z - f(order + 1)
+            if i % 2:
+                z, dz = dz, (r * r - 1) * z - dz / x
+            step = z / dz
+            if abs(step) < abs(x) * flint.arb(2) ** -mp.mp.prec:
+                return mp.mpf(x - step)
+            x = (x - step).mid()
+    raise NoConvergence
 
 
 def _y_zero(i, kind, c, k):
@@ -5052,6 +5071,15 @@ for i in range(4):
         lambda v, k, i=i: _bessel_zero(i, v, k),
         D(Int(0, 100), Int(1, ZEROS_N), n=1000),
         note="zeros_n",
+    )
+for i in range(4):
+    add(
+        f"bessel_zeros.{i}#real",
+        "v k",
+        lambda v, k, i=i: _bessel_zero_real(i, v, k),
+        D(U(0, 100), Int(1, 50), n=100, call=f"bessel_zeros_real.{i}"),
+        cpp=False,
+        note="arb",
     )
 for i in range(4):
     add(
