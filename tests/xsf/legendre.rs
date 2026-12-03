@@ -1829,5 +1829,9 @@ fn test_assoc_legendre_q_all_large_x() {
 #[test]
 #[should_panic(expected = "table size overflows usize")]
 fn test_assoc_legendre_p_all_size_overflow() {
+    for (n, m) in [(usize::MAX, 0), (0, usize::MAX / 2 + 1), (usize::MAX / 2, 1)] {
+        let result = std::panic::catch_unwind(|| xsf::assoc_legendre_p_all(n, m, 0.4));
+        assert!(result.is_err(), "n = {n}, m = {m}");
+    }
     let _ = xsf::assoc_legendre_p_all(0, usize::MAX / 2 + 1, 0.4);
 }

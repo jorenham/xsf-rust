@@ -2333,7 +2333,7 @@ pub fn sph_legendre_p<T: LegendrePArg>(n: i32, m: i32, z: T) -> T {
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sph_legendre_p_all.html
 ///
 /// # Panics
-/// If the table does not fit in memory.
+/// If the table size overflows `usize`, or its allocation exceeds `isize::MAX` bytes.
 ///
 /// # See also
 /// - [`sph_legendre_p`]
@@ -2394,7 +2394,7 @@ pub fn assoc_legendre_p<N: AssocLegendrePDegree<T>, T>(n: N, m: i32, z: T) -> T 
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_legendre_p_all.html
 ///
 /// # Panics
-/// If the table does not fit in memory.
+/// If the table size overflows `usize`, or its allocation exceeds `isize::MAX` bytes.
 ///
 /// # See also
 /// - [`assoc_legendre_p`]
@@ -2428,7 +2428,7 @@ pub fn assoc_legendre_p_norm<T: LegendrePArg>(n: i32, m: i32, z: T) -> T {
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_legendre_p_all.html
 ///
 /// # Panics
-/// If the table does not fit in memory.
+/// If the table size overflows `usize`, or its allocation exceeds `isize::MAX` bytes.
 ///
 /// # See also
 /// - [`assoc_legendre_p`]
