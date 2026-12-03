@@ -5,6 +5,7 @@
 //! Note that our `igam` and `igamc` can differ from those in xsf in the last bits (e.g. because
 //! `f64::exp_m1` is used instead of the Cephes `expm1`), so the roots found by `gdtrib` can as well.
 
+use crate::xsf::cephes::dd_real::ldexp_f64;
 use crate::xsf::cephes::{igam, igamc};
 use crate::xsf::gamma::gammaincinv;
 use crate::xsf::tools::{bracket_root_for_cdf_inversion, find_root_chandrupatla};
@@ -113,10 +114,22 @@ pub(crate) fn find_positive_root(
     upper_bound: f64,
     increasing: bool,
 ) -> f64 {
+    find_positive_root_from(func, 0, lower_bound, upper_bound, increasing)
+}
+
+/// As in [`find_positive_root`], starting at `8^k` with `k` in `[-357, 0]`.
+/// Both `8^k` and 1 must lie within `[lower_bound, upper_bound]`.
+pub(crate) fn find_positive_root_from(
+    func: impl Fn(f64) -> f64,
+    k: i32,
+    lower_bound: f64,
+    upper_bound: f64,
+    increasing: bool,
+) -> f64 {
     /* To explain the magic constants used below:
-     * 1.0 is the initial guess for the root. -0.875 is the initial step size
+     * start is the initial guess for the root. -0.875 * start is the initial step size
      * for the leading bracket endpoint if the bracket search will proceed to the
-     * left, likewise 7.0 is the initial step size when the bracket search will
+     * left, likewise 7.0 * start is the initial step size when the bracket search will
      * proceed to the right. 0.125 is the scale factor for a left moving bracket
      * search and 8.0 the scale factor for a right moving bracket search. These
      * constants are chosen so that:
@@ -129,23 +142,33 @@ pub(crate) fn find_positive_root(
      *    the number of necessary function evaluations in the worst case scenario for
      *    Chandrupatla's algorithm will remain constant.
      *
-     * `increasing` specifies whether the function is increasing. 359 is equal to
+     * `increasing` specifies whether the function is increasing. For start = 1.0, 359 is equal to
      * max(ceil(log_8(DBL_MAX)), ceil(log_(1/8)(DBL_TRUE_MIN))) + 1. An upper bound for the
      * number of iterations needed in this bracket search to check all positive floating point
      * values, including the subnormals.
      */
-    let (xl, xr, f_xl, f_xr, bracket_status) = bracket_root_for_cdf_inversion(
-        &func,
-        1.0,
-        lower_bound,
-        upper_bound,
-        -0.875,
-        7.0,
-        0.125,
-        8.0,
-        increasing,
-        359,
-    );
+    // Unlike in xsf, the search can start below 1, adding up to |k| rightward steps.
+    let bracket = |k: i32| {
+        let start = ldexp_f64(1.0, 3 * k);
+        bracket_root_for_cdf_inversion(
+            &func,
+            start,
+            lower_bound,
+            upper_bound,
+            -0.875 * start,
+            7.0 * start,
+            0.125,
+            8.0,
+            increasing,
+            359 + u64::from(k.unsigned_abs()),
+        )
+    };
+    let mut bounds = bracket(k);
+    if k != 0 && (bounds.2 == 0.0 || bounds.3 == 0.0) {
+        // Use the original search to resolve ties on a rounded CDF plateau.
+        bounds = bracket(0);
+    }
+    let (xl, xr, f_xl, f_xr, bracket_status) = bounds;
     if bracket_status == 1 {
         return 0.0;
     }

@@ -17,7 +17,8 @@ use crate::xsf::cephes::{
     incbet_ln_pow_asymp, lbeta, ln_a_beta, ln_gamma_term, mul_exp_sq,
 };
 use crate::xsf::{
-    bracket_root_for_cdf_inversion, erfcx, find_positive_root, find_root_chandrupatla,
+    bracket_root_for_cdf_inversion, erfcx, find_positive_root, find_positive_root_from,
+    find_root_chandrupatla,
 };
 
 /// Inverse of [`stdtr`](crate::stdtr) with respect to `nu`
@@ -583,8 +584,24 @@ pub fn chndtri(p: f64, df: f64, nc: f64) -> f64 {
         return f64::NAN;
     }
     limit_if_p_is_0_or_1(p, true).unwrap_or_else(|| {
-        // as low as the smallest subnormal, where `cumchn` is accurate too
-        find_positive_root(|x| cumchn(x, df, nc) - p, DENORM_MIN, f64::MAX, true)
+        const LEFT_STEPS: f64 = 358.0; // 8^-358 is DENORM_MIN.
+        let a = df / 2.0;
+        let lambda = nc / 2.0;
+        let center = lambda.floor().max(1.0);
+        // The small-x log CDF changes by a * ln(8) per step, against roundoff of about
+        // (a + center) * |ln(x)| * EPSILON, with |ln(x)| <= 358 * ln(8).
+        let k = if p.is_normal() && a > (a + center) * (LEFT_STEPS * f64::EPSILON) {
+            // Unlike in SciPy CDFLIB (cdfchn starts at 5), seed from the small-x asymptote
+            // when it estimates a quantile below 1.
+            let log_tail = LN_2 + (p.ln() + lambda + crate::xsf::lgam1p(a)) / a;
+            // Leave room for the first left step, at 8^-358.
+            (log_tail / (3.0 * LN_2))
+                .round()
+                .clamp(1.0 - LEFT_STEPS, 0.0) as i32
+        } else {
+            0
+        };
+        find_positive_root_from(|x| cumchn(x, df, nc) - p, k, DENORM_MIN, f64::MAX, true)
     })
 }
 
