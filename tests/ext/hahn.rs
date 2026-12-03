@@ -285,3 +285,51 @@ fn test_eval_hahn_beyond_n() {
     ];
     np_assert_allclose!(actual, desired, rtol = 1e-14, atol = 0.0);
 }
+
+#[test]
+fn test_eval_hahn_points() {
+    fn check(n: u32, big_n: u32, alpha: f64, beta: f64, points: &[f64], values: &[f64]) {
+        assert_eq!(values.len(), points.len());
+        for (&x, &actual) in points.iter().zip(values) {
+            let scalar = eval_hahn(n, big_n, alpha, beta, x);
+            assert_eq!(
+                actual.to_bits(),
+                scalar.to_bits(),
+                "n={n}, N={big_n}, alpha={alpha}, beta={beta}, x={x}: {actual:?} != {scalar:?}",
+            );
+        }
+    }
+
+    for (n, big_n, alpha, beta, points) in [
+        (4, 23, 0.5, 2.0, 0..=25),
+        (9, 24, 0.0, 0.0, 2..=24), // Degree boundaries, a scalar tail and a midpoint zero.
+        (2, 8, 2.0, 2.0_f64.next_down(), 2..=6), // Double-double retry.
+        (600, 4000, 0.0, 3800.0, 1200..=1207), // Rescaling keeps x = 1200 finite.
+        (600, 2400, (-1.0_f64).next_up(), 2398.0, 1000..=1007), // Overflow fallback.
+        (0, 0, 0.5, 0.5, 0..=1),
+        (1, 20, 0.5, 0.5, 0..=21),
+        (5, 4, 0.5, 0.5, 0..=5),
+        (4, 20, f64::NAN, 0.5, 0..=20),
+        (4, 20, 30.0, 0.5, 0..=20),
+        (3, u32::MAX, 0.5, 0.5, u32::MAX - 4..=u32::MAX),
+    ] {
+        let points: Vec<_> = points.map(f64::from).collect();
+        let values = eval_hahn(n, big_n, alpha, beta, points.as_slice());
+        check(n, big_n, alpha, beta, &points, &values);
+    }
+
+    for big_n in [23, u32::MAX] {
+        let quarter = 0.25 * f64::from(big_n);
+        let points = [3.0 * quarter, 2.0 * quarter, quarter, 1.5 * quarter];
+        let values = eval_hahn(4, big_n, 0.5, 2.0, points.as_slice());
+        check(4, big_n, 0.5, 2.0, &points, &values);
+    }
+
+    let points = [15.5, 6.25, f64::NAN, 12.0, 18.0, 6.5, 11.25, 12.5];
+    let values: [f64; 8] = eval_hahn(4, 24, 0.5, 2.0, points);
+    check(4, 24, 0.5, 2.0, &points, &values);
+    let empty: &[f64] = &[];
+    assert_eq!(eval_hahn(2, 10, 0.5, 0.5, empty), []);
+    let empty: [f64; 0] = [];
+    assert_eq!(eval_hahn(2, 10, 0.5, 0.5, empty), []);
+}
