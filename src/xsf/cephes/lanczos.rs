@@ -27,7 +27,7 @@
 //!
 //! Use for double precision.
 
-use crate::xsf::cephes::polevl::ratevl_fma;
+use crate::xsf::cephes::polevl::{polevl, ratevl_fma};
 
 const LANCZOS_SUM_EXPG_SCALED_NUM: [f64; 13] = [
     6.061_842_346_248_907e-3,
@@ -80,4 +80,36 @@ pub(crate) fn lgam_ratio(x: f64, m: f64) -> f64 {
     (x - 0.5) * (m / xgh).ln_1p()
         + m * ((xgh + m).ln() - 1.0)
         + (lanczos_sum_expg_scaled(x + m) / lanczos_sum_expg_scaled(x)).ln()
+}
+
+// Gamma(x + m) / Gamma(x) for 1 <= x <= 1e4, x + m >= 1, and |m| <= 1.
+pub(super) fn gamma_ratio_small_step(x: f64, m: f64) -> f64 {
+    fn divided_difference(x: f64, y: f64, coeffs: &[f64]) -> (f64, f64) {
+        let mut value = coeffs[0];
+        let mut diff = 0.0;
+        for &c in &coeffs[1..] {
+            diff = diff * x + value;
+            value = value * y + c;
+        }
+        (value, diff)
+    }
+
+    // ~ L(b) / L(a) - 1 for a >= b, where L = P / Q is the Lanczos rational function, from
+    // P(b), Q(b) and their divided differences. -|m| keeps the step if x + m rounds to x.
+    let y = x + m;
+    let (a, b) = if m < 0.0 { (x, y) } else { (y, x) };
+    let (p, dp) = divided_difference(a, b, &LANCZOS_SUM_EXPG_SCALED_NUM);
+    let (q, dq) = divided_difference(a, b, &LANCZOS_SUM_EXPG_SCALED_DENOM);
+    let pa = polevl(a, &LANCZOS_SUM_EXPG_SCALED_NUM);
+    let correction = -m.abs() * (-p / q).mul_add(dq, dp) / pa;
+    let xgh = x + LANCZOS_G - 0.5;
+    let exponent = (x - 0.5).mul_add((m / xgh).ln_1p(), -m);
+    let power = (xgh + m).powf(m);
+    let scale = exponent.exp();
+    if m < 0.0 {
+        let leading = power * scale;
+        leading.mul_add(correction, leading)
+    } else {
+        power * (scale / (1.0 + correction))
+    }
 }
