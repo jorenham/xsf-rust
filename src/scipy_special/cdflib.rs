@@ -8,9 +8,10 @@
 
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, SQRT_2};
 
-use crate::ext::quadpack::quad_unimodal;
+use crate::ext::ln_dd;
+use crate::ext::quadpack::{quad, quad_unimodal};
 use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, SQRT_PI, pow2};
-use crate::xsf::cephes::dd_real::{ldexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_2_PI_DD, ldexp_f64, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     betainc_xy, fdtr, fdtr_w, igam, igam_exp_scaled, igam_fac, igamc, incbd, incbet_cf_factor,
@@ -1106,19 +1107,26 @@ pub fn nctdtr(df: f64, nc: f64, t: f64) -> f64 {
         // t^2 / 2 in 1 - w. Unlike in SciPy, larger |t| keeps the quadrature for the lower tail.
         crate::stdtr(df, t)
     } else {
-        // Boost's series cannot cancel for matching signs. Mixed signs and failed
-        // series guards fall back to quadrature.
-        if nc != 0.0 && t.is_sign_negative() == nc.is_sign_negative() {
-            if let Some(p) = nct_series(df, nc, t) {
+        if nc != 0.0 {
+            let p = if t.is_sign_negative() == nc.is_sign_negative() {
+                nct_series(df, nc, t)
+            } else {
+                // Unlike in SciPy, mixed signs use quadrature because Boost's series cancels
+                // for `t < 0 < nc`, e.g. `nctdtr(10, 10, -1) = 2.6e-27`.
+                nct_mixed_quad(df, nc, t)
+            };
+            if let Some(p) = p {
                 return p;
             }
         }
-        // Unlike in SciPy, quadrature, as Boost's series cancels for `t < 0 < nc`, e.g.
-        // `nctdtr(10, 10, -1) = 2.6e-27`
-        let p = nct_quad::<false>(t, df, nc);
+        if t > 0.0 && nc < 0.0 {
+            // `P(T <= t) >= P(T <= 0) = ndtr(-nc) > 1/2`, so the rounded CDF is at least 1/2
+            return nct_quad::<false, true>(-t, df, -nc).clamp(0.5, 1.0);
+        }
+        let p = nct_quad::<false, false>(t, df, nc);
         // For `t < 0 < nc` the normal argument is below `-nc`, so scaling cannot overflow.
         if p < f64::MIN_POSITIVE && t < 0.0 && nc > 0.0 {
-            nct_quad::<true>(t, df, nc)
+            nct_quad::<true, false>(t, df, nc)
         } else {
             p
         }
@@ -1127,9 +1135,6 @@ pub fn nctdtr(df: f64, nc: f64, t: f64) -> f64 {
 
 // Boost's even and odd beta mixtures after reflecting the same-sign inputs.
 fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
-    use crate::ext::ln_dd;
-    use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_2_PI_DD};
-
     const MAX_TERMS: usize = 256;
     const MAX_RATIO: f64 = 3.0 / 4.0;
 
@@ -1429,6 +1434,80 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     if qrevs { ccum } else { 1.0 - ccum }
 }
 
+// Mixed-sign CDF from the positive integral, or None to fall back to nct_quad.
+fn nct_mixed_quad(df: f64, nc: f64, t: f64) -> Option<f64> {
+    use core::ops::RangeInclusive;
+
+    // These measured ranges guard only the quadrature.
+    const DF_RANGE: RangeInclusive<f64> = 0.001..=1e5;
+    const NC_RANGE: RangeInclusive<f64> = 0.0625..=32.0;
+    const T_RANGE: RangeInclusive<f64> = 1e-4..=100.0;
+    // Measured tolerance above quad's 50 eps error floor.
+    const EPSREL: f64 = 2e-14;
+    const MIN_NORMAL_EXPONENT: f64 = (f64::MIN_EXP - 1) as f64 * LN_2;
+    const ROUND_TO_ONE: f64 = f64::MANTISSA_DIGITS as f64 * LN_2;
+
+    let (n, x) = (nc.abs(), t.abs());
+    let reflect = t > 0.0;
+    // Phi(-n) <= exp(-n^2/2)/2, which bounds the mixed-sign lower tail.
+    if reflect && 0.5 * n * n >= ROUND_TO_ONE {
+        return Some(1.0);
+    }
+    if !(DF_RANGE.contains(&df) && NC_RANGE.contains(&n) && T_RANGE.contains(&x)) {
+        return None;
+    }
+
+    // Gil, Segura and Temme (arXiv:2306.06681, Eq. 3.11), with u = sqrt(y * tau):
+    // exp(-lambda)/pi times the integral of exp(-lambda*u^2) /
+    // ((1 + r*(1 + 1/u^2))^a * (1 + u^2)) over u > 0.
+    let a = df / 2.0;
+    let r = Dd::new(x) * x / df;
+    let lambda = (Dd::new(n) * n).mul_pwr2(0.5);
+    let y = r.hi / (1.0 + r.hi);
+    let q = a * y / lambda.hi;
+    // Factor out the exponent at its maximum, at u^2 = h.
+    let h = 2.0 * q / (y + (y * y + 4.0 * q).sqrt());
+    let beta = lambda * h;
+    let shift = lambda + beta + a * ln_dd(Dd::ONE + r * (Dd::ONE + Dd::ONE / h));
+    // The remaining integral is at most pi/2, so the tail is at most exp(-shift)/2.
+    if reflect && shift.hi > ROUND_TO_ONE {
+        return Some(1.0);
+    }
+    if -shift.hi < MIN_NORMAL_EXPONENT {
+        return None;
+    }
+
+    let k = (r / (r + (Dd::ONE + r) * h)).hi;
+    let integrand = |w: f64| {
+        let offset = w - h;
+        (-a).mul_add((-k * (offset / w)).ln_1p(), -beta.hi * offset / h)
+            .exp()
+    };
+    let split = h.sqrt().max(1.0 / (1.0 + n));
+    // Map both pieces to [0, 1], smoothing the power at u = 0 with u = split*z^4.
+    let below = |z: f64| {
+        let z2 = z * z;
+        let u = split * z2 * z2;
+        let w = u * u;
+        integrand(w) * (4.0 * split * z2 * z / (1.0 + w))
+    };
+    let above = |z: f64| {
+        let den = split * split + z * z;
+        integrand((split / z).powi(2)) * (split / den)
+    };
+    let (lo, lo_err) = quad(below, 0.0, 1.0, 0.0, EPSREL);
+    if !(lo_err <= EPSREL * lo) {
+        return None;
+    }
+    let (hi, hi_err) = quad(above, 0.0, 1.0, EPSREL * lo, EPSREL);
+    if !(hi_err <= EPSREL * lo.max(hi)) {
+        return None;
+    }
+    let integral = (Dd::new(lo) + hi) * FRAC_2_PI_DD.mul_pwr2(0.5);
+    let p = ((-shift).exp() * integral).hi;
+    p.is_normal().then_some(if reflect { 1.0 - p } else { p })
+}
+
 // Keep the normal tail and both integrals above underflow until the final sum.
 const NCT_TAIL_SCALE: f64 = pow2(128);
 
@@ -1447,7 +1526,7 @@ fn nct_ndtr<const SCALED: bool>(z: f64) -> f64 {
 /// `W = sqrt(V / df)` with `V ~ chi^2(df)`, by quadrature in `s = ln(W)`.
 ///
 /// Below `w0`, integrate the Taylor series of the normal CDF to handle small `df`.
-fn nct_quad<const SCALED: bool>(t: f64, df: f64, nc: f64) -> f64 {
+fn nct_quad<const SCALED: bool, const REFLECT: bool>(t: f64, df: f64, nc: f64) -> f64 {
     // above the `50 eps` floor of the error estimate of `quad`
     const EPSREL: f64 = 1e-13;
     // Coefficients of (exp(u) - 1 - u) / u^2 through 1/19!, for |u| < 1.
@@ -1525,9 +1604,13 @@ fn nct_quad<const SCALED: bool>(t: f64, df: f64, nc: f64) -> f64 {
         peak * (a * ln_ratio).exp() * nct_ndtr::<SCALED>(z)
     };
     let above = quad_unimodal(integrand, s0, f64::INFINITY, mode, width, EPSREL);
+    let head = nct_head::<SCALED>(a, nc, t * w0, w0, above);
+    if REFLECT {
+        return (1.0 - (Dd::new(head) + above)).hi;
+    }
 
     // the rounding of the sum can exceed 1, but keep NaN
-    let p = nct_head::<SCALED>(a, nc, t * w0, w0, above) + above;
+    let p = head + above;
     let p = if SCALED { p / NCT_TAIL_SCALE } else { p };
     if p > 1.0 { 1.0 } else { p }
 }

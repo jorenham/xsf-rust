@@ -782,6 +782,21 @@ fn test_nctdtr_zero_noncentrality() {
 }
 
 #[test]
+fn test_nctdtr_mixed_signs() {
+    // Arb references for both mixed-sign tails.
+    np_assert_allclose!(
+        [xsf::nctdtr(380.0, 9.4, -18.0), xsf::nctdtr(370.0, -0.39, 0.65)],
+        [2.750_134_200_089_513e-122, 0.850_659_136_258_328],
+        rtol = 4e-15
+    );
+    // The CDF stays at the same rounded Arb value across the quadrature cutoff.
+    let edge = 100.0_f64;
+    let just_above = f64::from_bits(edge.to_bits() + 1);
+    assert_eq!(xsf::nctdtr(0.01, -8.0, edge), 0.999_999_999_999_999_4);
+    assert_eq!(xsf::nctdtr(0.01, -8.0, just_above), 0.999_999_999_999_999_4);
+}
+
+#[test]
 fn test_nctdtr_edge_cases() {
     // `test_nctdtr` in scipy/special/tests/test_basic.py
     assert_eq!(xsf::nctdtr(1.0, 0.0, 0.0), 0.5);
