@@ -15,8 +15,15 @@ use crate::xsf::bessel::{
     cyl_bessel_y_c64,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::dd_real::{LOG2, frexp_f64};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, frexp_f64, two_prod, two_sum};
 use crate::xsf::complex::Num;
+
+// At x = n = 96 the absolute recurrence with both terms added stays below 2^988.
+const MILLER_MAX_N: i64 = 96;
+// At x = n = 96, 36 extra steps damp the relative error in j_n / j_(n-1) below 2^-61.
+const MILLER_EXTRA_STEPS: i64 = 36;
+// On this domain, x^n >= 2^-288 and j_n(x) > 2^-1018 for n >= 1.
+const MILLER_MIN_X: f64 = 1.0 / 8.0;
 
 pub trait SphBesselArg: crate::sealed::Sealed {
     fn sph_bessel_j(self, n: i64) -> Self;
@@ -136,6 +143,15 @@ fn binary_exponent(x: f64) -> i32 {
     ((x.to_bits() >> (f64::MANTISSA_DIGITS - 1)) as i32) - (f64::MAX_EXP - 1)
 }
 
+// Unlike in xsf, skip the tiny product if its rounded factors force it to zero.
+// Each factor is at most 2^-e, since x <= 2^(1-e) and each divisor is at least 3.
+// The rounded product is then bounded by successive halvings of 1.
+#[inline]
+fn tiny_product_is_zero(n: i64, x: f64) -> bool {
+    let e = -i64::from(binary_exponent(x));
+    n.saturating_mul(e) >= i64::from(1 - MIN_SUBNORMAL_EXP)
+}
+
 /// `j_n'(z)` and `i_n'(z)` for tiny `z`, or `None`
 fn sph_bessel_jac_tiny<T: Num, const REAL_J: bool>(n: i64, z: T) -> Option<T> {
     // Leading term n z^(n - 1) / (2n + 1)!! of the derivative of https://dlmf.nist.gov/10.52.E1,
@@ -143,15 +159,8 @@ fn sph_bessel_jac_tiny<T: Num, const REAL_J: bool>(n: i64, z: T) -> Option<T> {
     // |z| < 1 keeps the product from overflowing for huge n, as in sph_bessel_j.
     let (nf, abs_z) = (n as f64, z.abs());
     (abs_z < 1.0 && abs_z * abs_z < (nf + 0.5) * f64::EPSILON).then(|| {
-        if REAL_J {
-            // Unlike in xsf, skip the product if its rounded factors force it to zero.
-            // Each factor is at most 2^-e since |z| <= 2^(1-e) and every divisor is at least 3.
-            // At this cutoff the rounded product is at most the least subnormal, and
-            // n/(2n+1) <= 1/2 rounds it to zero.
-            let e = -i64::from(binary_exponent(abs_z));
-            if (n - 1).saturating_mul(e) >= i64::from(1 - MIN_SUBNORMAL_EXP) {
-                return T::from(0.0);
-            }
+        if REAL_J && tiny_product_is_zero(n - 1, abs_z) {
+            return T::from(0.0);
         }
         sph_bessel_tiny(n - 1, z) * (nf / (2.0 * nf + 1.0))
     })
@@ -191,6 +200,12 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
     if let Some(res) = sph_bessel_jac_tiny::<_, J>(n, abs_x) {
         let sign = if x < 0.0 && n % 2 == 0 { -1.0 } else { 1.0 };
         return sign * res;
+    }
+
+    // Unlike in xsf, use one backward recurrence for both orders below the turning point.
+    if J && n <= MILLER_MAX_N && (MILLER_MIN_X..=nf).contains(&abs_x) {
+        let res = sph_bessel_j_backward::<true>(n, abs_x);
+        return if x < 0.0 { neg_if_odd(n - 1, res) } else { res };
     }
 
     // Unlike in xsf, share the upward recurrence when both orders of j_n use it.
@@ -367,6 +382,43 @@ fn sph_bessel_j_recur(n: i64, x: f64) -> (f64, f64) {
     sph_bessel_recur(n, x, s0, (s0 - x.cos()) / x)
 }
 
+// Unlike in xsf, use Miller's backward recurrence for moderate n and x <= n.
+fn sph_bessel_j_backward<const DERIVATIVE: bool>(n: i64, x: f64) -> f64 {
+    // Recur on x^(m - k) j_k without divisions.
+    let m = n + MILLER_EXTRA_STEPS;
+    let (x2, x2_lo) = two_prod(x, x);
+    let step = |k: i64, hi: Dd, lo: Dd| {
+        let c = (2 * k + 1) as f64;
+        let (p, dp) = two_prod(c, lo.hi);
+        let (q, dq) = two_prod(x2, hi.hi);
+        let (s, ds) = two_sum(p, -q);
+        let next = Dd {
+            hi: s,
+            lo: ds + (dp - dq) + (c * lo.lo - x2 * hi.lo - x2_lo * hi.hi),
+        };
+        (lo, next)
+    };
+    let (mut hi, mut lo) = (Dd::ZERO, Dd::ONE);
+    for k in (n..=m).rev() {
+        (hi, lo) = step(k, hi, lo);
+    }
+    let target = if DERIVATIVE { lo - hi * np1(n) } else { hi };
+    for k in (1..n).rev() {
+        (hi, lo) = step(k, hi, lo);
+    }
+    let (sin, cos) = x.sin_cos();
+    let j0 = sin / x;
+    let j1 = (j0 - cos) / x;
+    // Normalize with the larger seed and undo the power of x.
+    let order = n - i64::from(DERIVATIVE);
+    let (seed, reference, power) = if j0.abs() >= j1.abs() {
+        (lo, j0, order)
+    } else {
+        (hi, j1, order - 1)
+    };
+    (target / seed * x.powf(power as f64) * reference).hi
+}
+
 fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
     if x.is_nan() {
         return x;
@@ -401,10 +453,16 @@ fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
     // -x^2 / (4n + 6) (https://dlmf.nist.gov/10.53.E1), is below eps / 4 here.
     // x < 1 keeps the product from overflowing for huge n.
     if x < 1.0 && x * x < (n as f64 + 1.5) * f64::EPSILON {
+        if tiny_product_is_zero(n, x) {
+            return 0.0;
+        }
         return sph_bessel_tiny(n, x);
     }
 
     if n > 0 && n as f64 >= x {
+        if n <= MILLER_MAX_N && x >= MILLER_MIN_X {
+            return sph_bessel_j_backward::<false>(n, x);
+        }
         let v = half(n);
         // Unlike in xsf, skip the cylindrical kernel if its Airy and series factors underflow.
         // For x < 1 and v > 21, the Cephes fallback in jv also uses the ascending series
