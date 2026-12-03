@@ -8,6 +8,8 @@ use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 use core::ops::Range;
 use num_traits::Zero;
 
+use self::sealed::PointValues;
+
 use crate::ext::{
     HYP2F1_RECUR_TOL, abs_gamma_ratio_dd, hyp2f1_poly_dd, hyp2f1_recur, jacobi_seed, legendre_seed,
     legendre_seeds_dd, legendre_series, ln_dd,
@@ -32,13 +34,33 @@ const ORIGIN_RADIUS: f64 = 1e-5;
 const JACOBI_QUADRATIC_MIN_PARAM: f64 = pow2(342);
 
 mod sealed {
-    pub trait PointInput: Sized {
+    use super::map_points;
+
+    pub trait PointInput: Sized {}
+
+    impl<Z: OrthoPolyArg> PointInput for Z {}
+    impl<const L: usize> PointInput for [f64; L] {}
+    impl PointInput for &[f64] {}
+
+    pub trait RealPointInput: PointInput {
+        type Buffer: PointValues + AsMut<[f64]> + From<Self>;
+    }
+
+    impl<const L: usize> RealPointInput for [f64; L] {
+        type Buffer = Self;
+    }
+
+    impl RealPointInput for &[f64] {
+        type Buffer = Vec<f64>;
+    }
+
+    pub trait PointValues: Sized {
         fn div_by(self, rhs: f64) -> Self;
         fn scale(self, factor: f64) -> Self;
         fn shift(self) -> Self;
     }
 
-    impl<Z: OrthoPolyArg> PointInput for Z {
+    impl<Z: OrthoPolyArg> PointValues for Z {
         #[inline]
         fn div_by(self, rhs: f64) -> Self {
             self / rhs
@@ -55,7 +77,7 @@ mod sealed {
         }
     }
 
-    impl<const L: usize> PointInput for [f64; L] {
+    impl<const L: usize> PointValues for [f64; L] {
         #[inline]
         fn div_by(self, rhs: f64) -> Self {
             self.map(|x| x / rhs)
@@ -69,6 +91,26 @@ mod sealed {
         #[inline]
         fn shift(self) -> Self {
             self.map(|x| x * 2.0 - 1.0)
+        }
+    }
+
+    impl PointValues for Vec<f64> {
+        #[inline]
+        fn div_by(mut self, rhs: f64) -> Self {
+            map_points(&mut self, |x| x / rhs);
+            self
+        }
+
+        #[inline]
+        fn scale(mut self, factor: f64) -> Self {
+            map_points(&mut self, |x| x * factor);
+            self
+        }
+
+        #[inline]
+        fn shift(mut self) -> Self {
+            map_points(&mut self, |x| x * 2.0 - 1.0);
+            self
         }
     }
 
@@ -573,34 +615,32 @@ fn jacobi_segment_recurrence(x: f64, n: f64, lam: f64, c: f64) -> Option<(f64, f
     Some((g.1, u.1.abs() * u_error + s.1.abs() * s_error))
 }
 
+/// Point input for the orthogonal polynomial evaluators.
 pub trait PolyArg<N>: sealed::PointInput {
-    fn eval_jacobi(self, n: N, alpha: f64, beta: f64) -> Self;
-    fn eval_legendre(self, n: N) -> Self;
+    /// Polynomial value or values at the supplied points.
+    type Output: PointValues + From<Self>;
+
+    fn eval_jacobi(self, n: N, alpha: f64, beta: f64) -> Self::Output;
+    fn eval_legendre(self, n: N) -> Self::Output;
 
     #[doc(hidden)]
-    fn eval_sh_jacobi(self, n: N, alpha: f64, beta: f64) -> Self;
+    fn eval_sh_jacobi(self, n: N, alpha: f64, beta: f64) -> Self::Output;
 
     #[doc(hidden)]
-    fn eval_sh_legendre(self, n: N) -> Self;
+    fn eval_sh_legendre(self, n: N) -> Self::Output;
 
-    fn eval_gegenbauer(self, n: N, alpha: f64) -> Self;
-
-    fn eval_chebyshev_t(self, n: N) -> Self;
-    fn eval_chebyshev_u(self, n: N) -> Self;
+    fn eval_gegenbauer(self, n: N, alpha: f64) -> Self::Output;
 
     #[doc(hidden)]
-    #[inline]
-    fn eval_sh_chebyshev_t(self, n: N) -> Self {
-        self.shift().eval_chebyshev_t(n)
-    }
+    fn eval_chebyshev<const SECOND: bool>(points: Self::Output, n: N) -> Self::Output;
 
     #[doc(hidden)]
     #[inline]
-    fn eval_sh_chebyshev_u(self, n: N) -> Self {
-        self.shift().eval_chebyshev_u(n)
+    fn eval_sh_chebyshev<const SECOND: bool>(self, n: N) -> Self::Output {
+        Self::eval_chebyshev::<SECOND>(Self::Output::from(self).shift(), n)
     }
 
-    fn eval_genlaguerre(self, n: N, a: f64) -> Self;
+    fn eval_genlaguerre(self, n: N, a: f64) -> Self::Output;
 }
 
 ///////////////////////////////
@@ -609,6 +649,8 @@ pub trait PolyArg<N>: sealed::PointInput {
 //
 
 impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
+    type Output = Self;
+
     /// Corresponds to `xsf::detail::eval_jacobi`
     #[inline]
     fn eval_jacobi(self, n: f64, a: f64, b: f64) -> Self {
@@ -775,23 +817,13 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     }
 
     #[inline]
-    fn eval_chebyshev_t(self, n: f64) -> Self {
-        chebyshev::<false, false, _>(n, self)
+    fn eval_chebyshev<const SECOND: bool>(z: Self, n: f64) -> Self {
+        chebyshev::<SECOND, false, _>(n, z)
     }
 
     #[inline]
-    fn eval_chebyshev_u(self, n: f64) -> Self {
-        chebyshev::<true, false, _>(n, self)
-    }
-
-    #[inline]
-    fn eval_sh_chebyshev_t(self, n: f64) -> Self {
-        chebyshev::<false, true, _>(n, self)
-    }
-
-    #[inline]
-    fn eval_sh_chebyshev_u(self, n: f64) -> Self {
-        chebyshev::<true, true, _>(n, self)
+    fn eval_sh_chebyshev<const SECOND: bool>(self, n: f64) -> Self {
+        chebyshev::<SECOND, true, _>(n, self)
     }
 
     #[inline]
@@ -1255,6 +1287,8 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
 }
 
 impl PolyArg<i32> for f64 {
+    type Output = Self;
+
     #[inline]
     fn eval_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self {
         eval_jacobi_l_real::<true>(n, alpha, beta, self, 0.0)
@@ -1330,13 +1364,12 @@ impl PolyArg<i32> for f64 {
     }
 
     #[inline]
-    fn eval_chebyshev_t(self, k: i32) -> Self {
-        chebyshev_t(k, self)
-    }
-
-    #[inline]
-    fn eval_chebyshev_u(self, n: i32) -> Self {
-        chebyshev_u(n, self)
+    fn eval_chebyshev<const SECOND: bool>(x: Self, n: i32) -> Self {
+        if SECOND {
+            chebyshev_u(n, x)
+        } else {
+            chebyshev_t(n, x)
+        }
     }
 
     #[inline]
@@ -1368,6 +1401,13 @@ fn legendre_recurrence<const L: usize>(n: i32, x: [f64; L]) -> [f64; L] {
 const POINT_BLOCK_LEN: usize = 4;
 
 #[inline]
+fn map_points(points: &mut [f64], f: impl Fn(f64) -> f64) {
+    for point in points {
+        *point = f(*point);
+    }
+}
+
+#[inline]
 fn eval_point_blocks(
     points: &mut [f64],
     block: impl Fn([f64; POINT_BLOCK_LEN]) -> Option<[f64; POINT_BLOCK_LEN]>,
@@ -1378,71 +1418,85 @@ fn eval_point_blocks(
         let chunk: &mut [f64; POINT_BLOCK_LEN] = chunk.try_into().unwrap();
         *chunk = block(*chunk).unwrap_or_else(|| chunk.map(&scalar));
     }
-    for point in blocks.into_remainder() {
-        *point = scalar(*point);
-    }
+    map_points(blocks.into_remainder(), scalar);
 }
 
-impl<const L: usize> PolyArg<i32> for [f64; L] {
+#[inline]
+fn legendre_batch(n: i32, points: &mut [f64]) {
+    let n = legendre_degree(n);
+    let scalar = |x: f64| x.eval_legendre(n);
+    if n < 2 {
+        map_points(points, scalar);
+        return;
+    }
+    let block = |x: [f64; POINT_BLOCK_LEN]| {
+        let abs = x.map(f64::abs);
+        let eligible = abs.iter().all(|x| (ORIGIN_RADIUS..=1.0).contains(x));
+        eligible.then(|| {
+            let p = legendre_recurrence(n, abs);
+            let sign = neg_one_pow(n);
+            core::array::from_fn(|i| if x[i] < 0.0 { sign * p[i] } else { p[i] })
+        })
+    };
+    eval_point_blocks(points, block, scalar);
+}
+
+impl<Z: sealed::RealPointInput> PolyArg<i32> for Z {
+    type Output = Z::Buffer;
+
     #[inline]
-    fn eval_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self {
-        self.map(|x| x.eval_jacobi(n, alpha, beta))
+    fn eval_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self::Output {
+        let mut points = Self::Output::from(self);
+        map_points(points.as_mut(), |x| x.eval_jacobi(n, alpha, beta));
+        points
     }
 
     #[inline]
-    fn eval_legendre(mut self, n: i32) -> Self {
-        let n = legendre_degree(n);
-        let scalar = |x: f64| x.eval_legendre(n);
-        if n < 2 {
-            return self.map(scalar);
-        }
-        let block = |x: [f64; POINT_BLOCK_LEN]| {
-            let abs = x.map(f64::abs);
-            let eligible = abs.iter().all(|x| (ORIGIN_RADIUS..=1.0).contains(x));
-            eligible.then(|| {
-                let p = legendre_recurrence(n, abs);
-                let sign = neg_one_pow(n);
-                core::array::from_fn(|i| if x[i] < 0.0 { sign * p[i] } else { p[i] })
-            })
-        };
-        eval_point_blocks(&mut self, block, scalar);
-        self
+    fn eval_legendre(self, n: i32) -> Self::Output {
+        let mut points = Self::Output::from(self);
+        legendre_batch(n, points.as_mut());
+        points
     }
 
     #[inline]
-    fn eval_sh_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self {
-        self.map(|x| x.eval_sh_jacobi(n, alpha, beta))
+    fn eval_sh_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self::Output {
+        let mut points = Self::Output::from(self);
+        map_points(points.as_mut(), |x| x.eval_sh_jacobi(n, alpha, beta));
+        points
     }
 
     #[inline]
-    fn eval_sh_legendre(self, n: i32) -> Self {
-        sealed::PointInput::shift(self).eval_legendre(n)
+    fn eval_sh_legendre(self, n: i32) -> Self::Output {
+        let mut points = Self::Output::from(self).shift();
+        legendre_batch(n, points.as_mut());
+        points
     }
 
     #[inline]
-    fn eval_gegenbauer(self, n: i32, alpha: f64) -> Self {
-        gegenbauer_batch(n, alpha, self)
+    fn eval_gegenbauer(self, n: i32, alpha: f64) -> Self::Output {
+        let mut points = Self::Output::from(self);
+        gegenbauer_batch(n, alpha, points.as_mut());
+        points
     }
 
     #[inline]
-    fn eval_chebyshev_t(self, n: i32) -> Self {
-        chebyshev_batch::<false, L>(n, self)
+    fn eval_chebyshev<const SECOND: bool>(mut points: Self::Output, n: i32) -> Self::Output {
+        chebyshev_batch::<SECOND>(n, points.as_mut());
+        points
     }
 
     #[inline]
-    fn eval_chebyshev_u(self, n: i32) -> Self {
-        chebyshev_batch::<true, L>(n, self)
-    }
-
-    #[inline]
-    fn eval_genlaguerre(self, n: i32, alpha: f64) -> Self {
-        genlaguerre_batch(n, alpha, self)
+    fn eval_genlaguerre(self, n: i32, alpha: f64) -> Self::Output {
+        let mut points = Self::Output::from(self);
+        genlaguerre_batch(n, alpha, points.as_mut());
+        points
     }
 }
 
 /// Evaluate Jacobi polynomial $P_n^{(\alpha, \beta)}$ at a point.
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_jacobi`][jaceval], and `xsf::eval_jacobi`.
 ///
@@ -1465,13 +1519,14 @@ impl<const L: usize> PolyArg<i32> for [f64; L] {
 /// - [`eval_legendre`]: Evaluate Legendre polynomials, $P_n$
 /// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $_2F_1$
 #[inline]
-pub fn eval_jacobi<N, Z: PolyArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z {
+pub fn eval_jacobi<N, Z: PolyArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z::Output {
     z.eval_jacobi(n, alpha, beta)
 }
 
 /// Evaluate Legendre polynomial $P_n$ at a point.
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_legendre`][legeval], and `xsf::eval_legendre`.
 ///
@@ -1493,20 +1548,23 @@ pub fn eval_jacobi<N, Z: PolyArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z {
 /// ```
 /// use xsf::eval_legendre;
 ///
-/// let values = eval_legendre(3, [-0.75, -0.25, 0.25, 0.75]);
+/// let points = [-0.75, -0.25, 0.25, 0.75];
+/// let values = eval_legendre(3, points);
+/// assert_eq!(eval_legendre(3, points.as_slice()), values);
 /// ```
 ///
 /// # See also
 /// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha, \beta)}$
 /// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $_2F_1$
 #[inline]
-pub fn eval_legendre<N, Z: PolyArg<N>>(n: N, z: Z) -> Z {
+pub fn eval_legendre<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
     z.eval_legendre(n)
 }
 
 /// Evaluate shifted Jacobi polynomial $P_n^{*(\alpha,\beta)}$ at a point.
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// # Definition
 ///
@@ -1523,13 +1581,14 @@ pub fn eval_legendre<N, Z: PolyArg<N>>(n: N, z: Z) -> Z {
 /// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha, \beta)}$
 /// - [`eval_gengegenbauer`]: Evaluate generalized Gegenbauer polynomials, $G_n^{(p,q)}$
 #[inline]
-pub fn eval_sh_jacobi<N, Z: PolyArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z {
+pub fn eval_sh_jacobi<N, Z: PolyArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z::Output {
     z.eval_sh_jacobi(n, alpha, beta)
 }
 
 /// Evaluate generalized Gegenbauer polynomial $G_n^{(p,q)}$ at a point.
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_sh_jacobi`][docs] (and `xsf::eval_sh_jacobi`), which,
 /// despite its name, isn't the shifted Jacobi polynomial [`eval_sh_jacobi`], see scipy/scipy#18988.
@@ -1548,14 +1607,20 @@ pub fn eval_sh_jacobi<N, Z: PolyArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z 
 /// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha, \beta)}$
 /// - [`eval_sh_jacobi`]: Evaluate shifted Jacobi polynomials, $P_n^{*(\alpha,\beta)}$
 #[inline]
-pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: PolyArg<N>>(n: N, p: f64, q: f64, z: Z) -> Z {
+pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: PolyArg<N>>(
+    n: N,
+    p: f64,
+    q: f64,
+    z: Z,
+) -> Z::Output {
     let nf: f64 = n.into();
     eval_sh_jacobi(n, p - q, q - 1.0, z).div_by(xsf_binom(2.0 * nf + p - 1.0, nf))
 }
 
 /// Evaluate shifted Legendre polynomial $P_n^*$ at a point.
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_sh_legendre`][docs], and `xsf::eval_sh_legendre`.
 ///
@@ -1568,7 +1633,7 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: PolyArg<N>>(n: N, p: f64, q: f
 /// # See also
 /// - [`eval_legendre`]: Evaluate Legendre polynomials, $P_n$
 #[inline]
-pub fn eval_sh_legendre<N, Z: PolyArg<N>>(n: N, z: Z) -> Z {
+pub fn eval_sh_legendre<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
     z.eval_sh_legendre(n)
 }
 
@@ -1712,16 +1777,16 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
 }
 
 #[inline]
-fn gegenbauer_batch<const L: usize>(n: i32, alpha: f64, mut points: [f64; L]) -> [f64; L] {
+fn gegenbauer_batch(n: i32, alpha: f64, points: &mut [f64]) {
     let scalar = |x: f64| x.eval_gegenbauer(n, alpha);
     let degree = f64::from(n);
-    if L < POINT_BLOCK_LEN
+    if points.len() < POINT_BLOCK_LEN
         || n < 2
         || !alpha.is_finite()
         || (alpha / degree).abs() < GEGENBAUER_LINEAR_SCALE_RATIO
         || gegenbauer_rounds_to_pole(degree, alpha)
     {
-        points.map(scalar)
+        map_points(points, scalar);
     } else {
         let scale = xsf_binom(degree + 2.0 * alpha - 1.0, degree);
         let reflected_scale = neg_one_pow(n) * scale;
@@ -1742,8 +1807,7 @@ fn gegenbauer_batch<const L: usize>(n: i32, alpha: f64, mut points: [f64; L]) ->
                 })
             })
         };
-        eval_point_blocks(&mut points, block, scalar);
-        points
+        eval_point_blocks(points, block, scalar);
     }
 }
 
@@ -1879,7 +1943,8 @@ fn gegenbauer_hyp2f1_origin<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -
 
 /// Evaluate Gegenbauer polynomial $C_n^{(\alpha)}$ at a point.
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_gegenbauer`][docs], and `xsf::eval_gegenbauer`.
 ///
@@ -1903,7 +1968,7 @@ fn gegenbauer_hyp2f1_origin<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -
 /// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $_2F_1$
 #[doc(alias = "eval_ultraspherical")]
 #[inline]
-pub fn eval_gegenbauer<N, Z: PolyArg<N>>(n: N, alpha: f64, z: Z) -> Z {
+pub fn eval_gegenbauer<N, Z: PolyArg<N>>(n: N, alpha: f64, z: Z) -> Z::Output {
     z.eval_gegenbauer(n, alpha)
 }
 
@@ -2034,14 +2099,8 @@ fn chebyshev_recurrence(x: f64, p1: f64, p2: f64, range: Range<i32>) -> f64 {
 }
 
 #[inline]
-fn chebyshev_batch<const SECOND: bool, const L: usize>(n: i32, mut points: [f64; L]) -> [f64; L] {
-    let scalar = |x: f64| {
-        if SECOND {
-            x.eval_chebyshev_u(n)
-        } else {
-            x.eval_chebyshev_t(n)
-        }
-    };
+fn chebyshev_batch<const SECOND: bool>(n: i32, points: &mut [f64]) {
+    let scalar = |x: f64| f64::eval_chebyshev::<SECOND>(x, n);
     let block = |x: [f64; POINT_BLOCK_LEN]| {
         let eligible = x.iter().all(|x| x.abs() <= 1.0);
         eligible.then(|| {
@@ -2057,16 +2116,16 @@ fn chebyshev_batch<const SECOND: bool, const L: usize>(n: i32, mut points: [f64;
         })
     };
     if n <= 0 {
-        points = points.map(scalar);
+        map_points(points, scalar);
     } else {
-        eval_point_blocks(&mut points, block, scalar);
+        eval_point_blocks(points, block, scalar);
     }
-    points
 }
 
 /// Evaluate Chebyshev polynomial of the first kind $T_n$ at a point.
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// This is a pure rust implementation equivalent to [`scipy.special.eval_chebyt`][docs].
 ///
@@ -2087,13 +2146,14 @@ fn chebyshev_batch<const SECOND: bool, const L: usize>(n: i32, mut points: [f64;
 /// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $_2F_1$
 #[doc(alias = "eval_chebyt")]
 #[inline]
-pub fn eval_chebyshev_t<N, Z: PolyArg<N>>(n: N, z: Z) -> Z {
-    z.eval_chebyshev_t(n)
+pub fn eval_chebyshev_t<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
+    Z::eval_chebyshev::<false>(z.into(), n)
 }
 
 /// Evaluate Chebyshev polynomial of the second kind $U_n$ at a point.
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// This is a pure rust implementation equivalent to [`scipy.special.eval_chebyu`][docs].
 ///
@@ -2114,13 +2174,14 @@ pub fn eval_chebyshev_t<N, Z: PolyArg<N>>(n: N, z: Z) -> Z {
 /// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $_2F_1$
 #[doc(alias = "eval_chebyu")]
 #[inline]
-pub fn eval_chebyshev_u<N, Z: PolyArg<N>>(n: N, z: Z) -> Z {
-    z.eval_chebyshev_u(n)
+pub fn eval_chebyshev_u<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
+    Z::eval_chebyshev::<true>(z.into(), n)
 }
 
 /// Evaluate Chebyshev polynomial of the first kind $C_n$ on $[-2, 2]$ at a point.
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_chebyc`][docs], and `xsf::eval_chebyc`.
 ///
@@ -2134,13 +2195,14 @@ pub fn eval_chebyshev_u<N, Z: PolyArg<N>>(n: N, z: Z) -> Z {
 /// - [`eval_chebyshev_t`]: Evaluate Chebyshev polynomials of the first kind, $T_n$
 #[doc(alias = "eval_chebyc")]
 #[inline]
-pub fn eval_chebyshev_c<N, Z: PolyArg<N>>(n: N, z: Z) -> Z {
-    z.scale(0.5).eval_chebyshev_t(n).scale(2.0)
+pub fn eval_chebyshev_c<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
+    Z::eval_chebyshev::<false>(Z::Output::from(z).scale(0.5), n).scale(2.0)
 }
 
 /// Evaluate Chebyshev polynomial of the second kind $S_n$ on $[-2, 2]$ at a point.
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_chebys`][docs], and `xsf::eval_chebys`.
 ///
@@ -2154,13 +2216,14 @@ pub fn eval_chebyshev_c<N, Z: PolyArg<N>>(n: N, z: Z) -> Z {
 /// - [`eval_chebyshev_u`]: Evaluate Chebyshev polynomials of the second kind, $U_n$
 #[doc(alias = "eval_chebys")]
 #[inline]
-pub fn eval_chebyshev_s<N, Z: PolyArg<N>>(n: N, z: Z) -> Z {
-    z.scale(0.5).eval_chebyshev_u(n)
+pub fn eval_chebyshev_s<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
+    Z::eval_chebyshev::<true>(Z::Output::from(z).scale(0.5), n)
 }
 
 /// Evaluate shifted Chebyshev polynomial of the first kind $T_n^*$ at a point.
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_sh_chebyt`][docs], and `xsf::eval_sh_chebyt`.
 ///
@@ -2174,13 +2237,14 @@ pub fn eval_chebyshev_s<N, Z: PolyArg<N>>(n: N, z: Z) -> Z {
 /// - [`eval_chebyshev_t`]: Evaluate Chebyshev polynomials of the first kind, $T_n$
 #[doc(alias = "eval_sh_chebyt")]
 #[inline]
-pub fn eval_sh_chebyshev_t<N, Z: PolyArg<N>>(n: N, z: Z) -> Z {
-    z.eval_sh_chebyshev_t(n)
+pub fn eval_sh_chebyshev_t<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
+    z.eval_sh_chebyshev::<false>(n)
 }
 
 /// Evaluate shifted Chebyshev polynomial of the second kind $U_n^*$ at a point.
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_sh_chebyu`][docs], and `xsf::eval_sh_chebyu`.
 ///
@@ -2194,8 +2258,8 @@ pub fn eval_sh_chebyshev_t<N, Z: PolyArg<N>>(n: N, z: Z) -> Z {
 /// - [`eval_chebyshev_u`]: Evaluate Chebyshev polynomials of the second kind, $U_n$
 #[doc(alias = "eval_sh_chebyu")]
 #[inline]
-pub fn eval_sh_chebyshev_u<N, Z: PolyArg<N>>(n: N, z: Z) -> Z {
-    z.eval_sh_chebyshev_u(n)
+pub fn eval_sh_chebyshev_u<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
+    z.eval_sh_chebyshev::<true>(n)
 }
 
 ///////////////////////////////
@@ -2305,10 +2369,10 @@ fn laguerre_coefficients(k: i32, alpha: f64) -> (f64, f64) {
 }
 
 #[inline]
-fn genlaguerre_batch<const L: usize>(n: i32, alpha: f64, mut points: [f64; L]) -> [f64; L] {
+fn genlaguerre_batch(n: i32, alpha: f64, points: &mut [f64]) {
     let scalar = |x: f64| x.eval_genlaguerre(n, alpha);
-    if L < POINT_BLOCK_LEN || n < 2 || alpha <= -1.0 || !alpha.is_finite() {
-        points.map(scalar)
+    if points.len() < POINT_BLOCK_LEN || n < 2 || alpha <= -1.0 || !alpha.is_finite() {
+        map_points(points, scalar);
     } else {
         let scale = binom_alpha(f64::from(n), alpha);
         let block = |x: [f64; POINT_BLOCK_LEN]| {
@@ -2325,14 +2389,14 @@ fn genlaguerre_batch<const L: usize>(n: i32, alpha: f64, mut points: [f64; L]) -
                 p.map(|p| p * scale)
             })
         };
-        eval_point_blocks(&mut points, block, scalar);
-        points
+        eval_point_blocks(points, block, scalar);
     }
 }
 
 /// Evaluate generalized Laguerre polynomial $L_n^{(\alpha)}$ at a point.
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_genlaguerre`][glag], and `xsf::eval_genlaguerre`.
 ///
@@ -2353,13 +2417,14 @@ fn genlaguerre_batch<const L: usize>(n: i32, alpha: f64, mut points: [f64; L]) -
 /// - [`eval_laguerre`]: Evaluate Laguerre polynomials, $L_n = L_n^{(0)}$
 /// - [`hyp1f1`](crate::hyp1f1): Confluent hypergeometric function, $_1F_1$
 #[inline]
-pub fn eval_genlaguerre<N, Z: PolyArg<N>>(n: N, alpha: f64, z: Z) -> Z {
+pub fn eval_genlaguerre<N, Z: PolyArg<N>>(n: N, alpha: f64, z: Z) -> Z::Output {
     z.eval_genlaguerre(n, alpha)
 }
 
 /// Evaluate Laguerre polynomial $L_n$ at a point
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_laguerre`][lag], and `xsf::eval_laguerre`.
 ///
@@ -2378,7 +2443,7 @@ pub fn eval_genlaguerre<N, Z: PolyArg<N>>(n: N, alpha: f64, z: Z) -> Z {
 /// - [`eval_genlaguerre`]: Evaluate generalized Laguerre polynomials, $L_n^{(\alpha)}$
 /// - [`hyp1f1`](crate::hyp1f1): Confluent hypergeometric function, $_1F_1$
 #[inline]
-pub fn eval_laguerre<N, Z: PolyArg<N>>(n: N, z: Z) -> Z {
+pub fn eval_laguerre<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
     z.eval_genlaguerre(n, 0.0)
 }
 
@@ -2593,13 +2658,18 @@ fn eval_hermite_impl(x: f64, n: f64, scale: f64) -> f64 {
     }
 }
 
-// Hermite uses real points and `u32` integer degrees, so it has its own trait.
+/// Real point input for the Hermite polynomial evaluators.
 pub trait HermiteArg<N>: sealed::PointInput {
-    fn eval_hermite_he(self, n: N) -> Self;
-    fn eval_hermite_h(self, n: N) -> Self;
+    /// Polynomial value or values at the supplied points.
+    type Output;
+
+    fn eval_hermite_he(self, n: N) -> Self::Output;
+    fn eval_hermite_h(self, n: N) -> Self::Output;
 }
 
 impl HermiteArg<f64> for f64 {
+    type Output = Self;
+
     #[inline]
     fn eval_hermite_he(self, n: f64) -> f64 {
         eval_hermite_impl(self, n, 0.5)
@@ -2612,6 +2682,8 @@ impl HermiteArg<f64> for f64 {
 }
 
 impl HermiteArg<u32> for f64 {
+    type Output = Self;
+
     /// Corresponds to `xsf::detail::eval_hermitenorm`
     #[inline]
     fn eval_hermite_he(self, n: u32) -> f64 {
@@ -2633,39 +2705,51 @@ impl HermiteArg<u32> for f64 {
     }
 }
 
-impl<const L: usize> HermiteArg<u32> for [f64; L] {
+#[inline]
+fn hermite_he_batch(n: u32, points: &mut [f64]) {
+    let scalar = |x: f64| x.eval_hermite_he(n);
+    let block = |x: [f64; POINT_BLOCK_LEN]| {
+        let eligible = x.iter().all(|x| x.is_finite());
+        eligible.then(|| {
+            let seed = ([1.0; POINT_BLOCK_LEN], [0.0; POINT_BLOCK_LEN]);
+            (1..=n)
+                .rev()
+                .fold(seed, |(y1, y2), k| {
+                    let k = f64::from(k);
+                    (core::array::from_fn(|i| x[i] * y1[i] - k * y2[i]), y1)
+                })
+                .0
+        })
+    };
+    eval_point_blocks(points, block, scalar);
+}
+
+impl<Z: sealed::RealPointInput> HermiteArg<u32> for Z {
+    type Output = Z::Buffer;
+
     #[inline]
-    fn eval_hermite_he(mut self, n: u32) -> Self {
-        let scalar = |x: f64| x.eval_hermite_he(n);
-        let block = |x: [f64; POINT_BLOCK_LEN]| {
-            let eligible = x.iter().all(|x| x.is_finite());
-            eligible.then(|| {
-                let seed = ([1.0; POINT_BLOCK_LEN], [0.0; POINT_BLOCK_LEN]);
-                (1..=n)
-                    .rev()
-                    .fold(seed, |(y1, y2), k| {
-                        let k = f64::from(k);
-                        (core::array::from_fn(|i| x[i] * y1[i] - k * y2[i]), y1)
-                    })
-                    .0
-            })
-        };
-        eval_point_blocks(&mut self, block, scalar);
-        self
+    fn eval_hermite_he(self, n: u32) -> Self::Output {
+        let mut points = Self::Output::from(self);
+        hermite_he_batch(n, points.as_mut());
+        points
     }
 
     #[inline]
-    fn eval_hermite_h(self, n: u32) -> Self {
+    fn eval_hermite_h(self, n: u32) -> Self::Output {
+        let mut output = Self::Output::from(self);
+        let points = output.as_mut();
         let scale = (f64::from(n) / 2.0).exp2();
-        self.map(|x| SQRT_2 * x)
-            .eval_hermite_he(n)
-            .map(|p| scale * p)
+        map_points(points, |x| SQRT_2 * x);
+        hermite_he_batch(n, points);
+        map_points(points, |x| scale * x);
+        output
     }
 }
 
 /// Evaluate probabilists' (normalized) Hermite polynomial $He_n(x)$ at a point
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `u32` degrees.
+/// For `u32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_hermitenorm`][docs], and `xsf::eval_hermitenorm`, but
 /// also supports non-integer $n$.
@@ -2692,13 +2776,14 @@ impl<const L: usize> HermiteArg<u32> for [f64; L] {
 ///
 #[doc(alias = "eval_hermitenorm")]
 #[inline]
-pub fn eval_hermite_he<N, Z: HermiteArg<N>>(n: N, x: Z) -> Z {
+pub fn eval_hermite_he<N, Z: HermiteArg<N>>(n: N, x: Z) -> Z::Output {
     x.eval_hermite_he(n)
 }
 
 /// Evaluate physicists' Hermite polynomial $H_n(x)$ at a point
 ///
-/// Also evaluates `[f64; L]` point arrays elementwise for `u32` degrees.
+/// For `u32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
+/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_hermite`][docs], and `xsf::eval_hermite`, but also supports
 /// non-integer $n$.
@@ -2725,6 +2810,6 @@ pub fn eval_hermite_he<N, Z: HermiteArg<N>>(n: N, x: Z) -> Z {
 ///
 #[doc(alias = "eval_hermite")]
 #[inline]
-pub fn eval_hermite_h<N, Z: HermiteArg<N>>(n: N, x: Z) -> Z {
+pub fn eval_hermite_h<N, Z: HermiteArg<N>>(n: N, x: Z) -> Z::Output {
     x.eval_hermite_h(n)
 }

@@ -904,6 +904,20 @@ fn bits(x: f64) -> Option<u64> {
     (!x.is_nan()).then_some(x.to_bits())
 }
 
+macro_rules! batch_case {
+    ($name:literal, $eval:ident) => {
+        ($name, $eval, |n, x| $eval(n, x), $eval)
+    };
+    ($name:literal, $eval:ident, ($n:ident, $($param:ident),+)) => {
+        (
+            $name,
+            |($n, $($param),+), x| $eval($n, $($param),+, x),
+            |($n, $($param),+), x| $eval($n, $($param),+, x),
+            |($n, $($param),+), x| $eval($n, $($param),+, x),
+        )
+    };
+}
+
 macro_rules! check_batch_lengths {
     ($check:ident, $last:literal $(, $arg:expr)* $(,)?) => {
         $check::<1>($($arg),*);
@@ -916,13 +930,7 @@ macro_rules! check_batch_lengths {
 #[test]
 fn test_eval_legendre_batch_matches_scalar_bits() {
     fn check<const L: usize>(n: i32, points: &[f64]) {
-        for start in 0..points.len() {
-            let x: [f64; L] = core::array::from_fn(|i| points[(start + i) % points.len()]);
-            let batch = eval_legendre(n, x);
-            for (x, p) in x.into_iter().zip(batch) {
-                assert_eq!(bits(p), bits(eval_legendre(n, x)), "L={L}, n={n}, x={x:?}");
-            }
-        }
+        check_batch_bits::<_, L>(n, points, &[batch_case!("Legendre", eval_legendre)]);
     }
 
     let cutoff = 1e-5_f64;
@@ -955,43 +963,35 @@ fn test_eval_legendre_batch_matches_scalar_bits() {
         below_cutoff,
     ];
     for n in [-301, -50, -3, -2, -1, 0, 1, 2, 49, 50, 300] {
-        assert_eq!(eval_legendre(n, []), []);
+        check::<0>(n, &points);
         check_batch_lengths!(check, 7, n, &points);
     }
 }
 
 #[test]
 fn test_eval_orthogonal_wrappers_batch_matches_scalar_bits() {
+    fn check<const L: usize>(n: i32, points: &[f64]) {
+        check_batch_bits::<_, L>(
+            (n, 0.25, 0.5),
+            points,
+            &[
+                batch_case!("Jacobi", eval_jacobi, (n, a, b)),
+                batch_case!("shifted Jacobi", eval_sh_jacobi, (n, a, b)),
+            ],
+        );
+        check_batch_bits::<_, L>(
+            (n, 1.75, 1.5),
+            points,
+            &[batch_case!("generalized Gegenbauer", eval_gengegenbauer, (n, p, q))],
+        );
+        check_batch_bits::<_, L>(n, points, &[batch_case!("shifted Legendre", eval_sh_legendre)]);
+    }
+
     let adjacent_to_half = f64::from_bits(0.5_f64.to_bits() + 1);
     let points = [2.0_f64.powi(-55), 0.25, 0.75, 1.0, adjacent_to_half];
-    let (alpha, beta) = (0.25, 0.5);
-    let (p, q) = (alpha + beta + 1.0, beta + 1.0);
     for n in [0, 1, 2, 11, 50] {
-        let cases = [
-            (
-                "eval_jacobi",
-                eval_jacobi(n, alpha, beta, points),
-                points.map(|x| eval_jacobi(n, alpha, beta, x)),
-            ),
-            (
-                "eval_sh_jacobi",
-                eval_sh_jacobi(n, alpha, beta, points),
-                points.map(|x| eval_sh_jacobi(n, alpha, beta, x)),
-            ),
-            (
-                "eval_gengegenbauer",
-                eval_gengegenbauer(n, p, q, points),
-                points.map(|x| eval_gengegenbauer(n, p, q, x)),
-            ),
-            (
-                "eval_sh_legendre",
-                eval_sh_legendre(n, points),
-                points.map(|x| eval_sh_legendre(n, x)),
-            ),
-        ];
-        for (name, batch, scalar) in cases {
-            assert_eq!(batch.map(bits), scalar.map(bits), "{name}, n={n}");
-        }
+        check::<0>(n, &points);
+        check::<5>(n, &points);
     }
 }
 
@@ -1348,7 +1348,8 @@ fn test_eval_chebyshev_u() {
     );
 }
 
-type BatchCase<N, const L: usize> = (&'static str, fn(N, [f64; L]) -> [f64; L], fn(N, f64) -> f64);
+type BatchCase<N, const L: usize> =
+    (&'static str, fn(N, [f64; L]) -> [f64; L], fn(N, &[f64]) -> Vec<f64>, fn(N, f64) -> f64);
 
 fn check_batch_bits<N: Copy + core::fmt::Debug, const L: usize>(
     params: N,
@@ -1357,9 +1358,13 @@ fn check_batch_bits<N: Copy + core::fmt::Debug, const L: usize>(
 ) {
     for start in 0..points.len() {
         let x = core::array::from_fn(|i| points[(start + i) % points.len()]);
-        for &(name, batch, scalar) in cases {
-            for (x, y) in x.into_iter().zip(batch(params, x)) {
-                assert_eq!(bits(y), bits(scalar(params, x)), "{name}, L={L}, {params:?}, x={x:?}");
+        for &(name, batch, slice, scalar) in cases {
+            let from_slice = slice(params, &x);
+            assert_eq!(from_slice.len(), L, "{name}, {params:?}");
+            for ((x, y), z) in x.into_iter().zip(batch(params, x)).zip(from_slice) {
+                let expected = bits(scalar(params, x));
+                assert_eq!(bits(y), expected, "{name}, array L={L}, {params:?}, x={x:?}");
+                assert_eq!(bits(z), expected, "{name}, slice L={L}, {params:?}, x={x:?}");
             }
         }
     }
@@ -1396,12 +1401,12 @@ const BATCH_POINTS: [f64; 21] = [
 fn test_eval_chebyshev_batch_matches_scalar_bits() {
     fn check<const L: usize>(n: i32, points: &[f64]) {
         let cases: [BatchCase<i32, L>; 6] = [
-            ("T", eval_chebyshev_t, eval_chebyshev_t),
-            ("U", eval_chebyshev_u, eval_chebyshev_u),
-            ("C", eval_chebyshev_c, eval_chebyshev_c),
-            ("S", eval_chebyshev_s, eval_chebyshev_s),
-            ("shifted T", eval_sh_chebyshev_t, eval_sh_chebyshev_t),
-            ("shifted U", eval_sh_chebyshev_u, eval_sh_chebyshev_u),
+            batch_case!("T", eval_chebyshev_t),
+            batch_case!("U", eval_chebyshev_u),
+            batch_case!("C", eval_chebyshev_c),
+            batch_case!("S", eval_chebyshev_s),
+            batch_case!("shifted T", eval_sh_chebyshev_t),
+            batch_case!("shifted U", eval_sh_chebyshev_u),
         ];
         check_batch_bits(n, points, &cases);
     }
@@ -1419,7 +1424,7 @@ fn test_eval_chebyshev_batch_matches_scalar_bits() {
 fn test_eval_hermite_batch_matches_scalar_bits() {
     fn check<const L: usize>() {
         let cases: [BatchCase<u32, L>; 2] =
-            [("H", eval_hermite_h, eval_hermite_h), ("He", eval_hermite_he, eval_hermite_he)];
+            [batch_case!("H", eval_hermite_h), batch_case!("He", eval_hermite_he)];
         for n in [u32::MIN, 1, 2, 3, 50, 300] {
             check_batch_bits(n, &BATCH_POINTS, &cases);
         }
@@ -1433,12 +1438,9 @@ fn test_eval_hermite_batch_matches_scalar_bits() {
 #[test]
 fn test_eval_laguerre_batch_matches_scalar_bits() {
     fn check<const L: usize>() {
-        let ordinary: [BatchCase<i32, L>; 1] = [("L", eval_laguerre, eval_laguerre)];
-        let generalized: [BatchCase<(i32, f64), L>; 1] = [(
-            "generalized L",
-            |(n, alpha), x| eval_genlaguerre(n, alpha, x),
-            |(n, alpha), x| eval_genlaguerre(n, alpha, x),
-        )];
+        let ordinary: [BatchCase<i32, L>; 1] = [batch_case!("L", eval_laguerre)];
+        let generalized: [BatchCase<(i32, f64), L>; 1] =
+            [batch_case!("generalized L", eval_genlaguerre, (n, alpha))];
         for n in [i32::MIN, -1, 0, 1, 2, 50, 300] {
             check_batch_bits(n, &BATCH_POINTS, &ordinary);
             for alpha in [
@@ -1484,11 +1486,8 @@ fn test_chebyshev_fractional_real() {
 #[test]
 fn test_eval_gegenbauer_batch_matches_scalar_bits() {
     fn check<const L: usize>(points: &[f64]) {
-        let cases: [BatchCase<(i32, f64), L>; 1] = [(
-            "Gegenbauer",
-            |(n, alpha), x| eval_gegenbauer(n, alpha, x),
-            |(n, alpha), x| eval_gegenbauer(n, alpha, x),
-        )];
+        let cases: [BatchCase<(i32, f64), L>; 1] =
+            [batch_case!("Gegenbauer", eval_gegenbauer, (n, alpha))];
         for n in [i32::MIN, -3, 0, 1, 2, 3, 50, 300] {
             for alpha in [
                 f64::NEG_INFINITY,
