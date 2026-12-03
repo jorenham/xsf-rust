@@ -1889,20 +1889,22 @@ fn test_assoc_legendre_q_all_large_x() {
 #[test]
 fn test_assoc_legendre_p_all_size_overflow() {
     for (n, m) in [(usize::MAX, 0), (0, usize::MAX / 2 + 1), (usize::MAX / 2, 1)] {
-        assert_size_overflow(|| xsf::assoc_legendre_p_all(n, m, 0.4));
+        assert_size_overflow(n, m, xsf::assoc_legendre_p_all);
     }
 }
 
-fn assert_size_overflow<R>(f: impl FnOnce() -> R + std::panic::UnwindSafe) {
-    let panic = std::panic::catch_unwind(f).map(|_| ()).unwrap_err();
+fn assert_size_overflow<R>(n: usize, m: usize, f: fn(usize, usize, f64) -> R) {
+    let panic = std::panic::catch_unwind(|| f(n, m, 0.4))
+        .map(|_| ())
+        .unwrap_err();
     let message = panic.downcast_ref::<&str>().copied();
     let message = message.or_else(|| panic.downcast_ref::<String>().map(String::as_str));
-    assert_eq!(message, Some("table size overflows usize"));
+    assert_eq!(message, Some("table size overflows usize"), "n = {n}, m = {m}");
 }
 
 #[test]
 fn test_assoc_legendre_q_all_size_overflow() {
     for (n, m) in [(usize::MAX, 0), (0, usize::MAX), (0, usize::MAX / 2)] {
-        assert_size_overflow(|| xsf::assoc_legendre_q_all(n, m, 0.4));
+        assert_size_overflow(n, m, xsf::assoc_legendre_q_all);
     }
 }
