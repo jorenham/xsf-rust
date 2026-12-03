@@ -175,7 +175,14 @@ pub(crate) fn ikv_asymptotic_uniform_sums<T: Num>(v: f64, t: T) -> (T, T) {
     ikv_asymptotic_uniform_sums_from(v, t, T::from(1.0))
 }
 
-#[allow(clippy::needless_range_loop)]
+// Nonzero coefficients of u_n(t) / t^n, in descending order.
+fn ikv_uniform_coefficients(n: usize) -> impl Iterator<Item = f64> {
+    IV_ASYMPTOTIC_UFACTORS[n][IV_N_UFACTOR_TERMS - 1 - 3 * n..IV_N_UFACTOR_TERMS - n]
+        .iter()
+        .step_by(2)
+        .copied()
+}
+
 pub(crate) fn ikv_asymptotic_uniform_sums_from<T: Num>(v: f64, t: T, initial: T) -> (T, T) {
     let t2 = t * t;
     let mut i_sum = initial;
@@ -184,14 +191,7 @@ pub(crate) fn ikv_asymptotic_uniform_sums_from<T: Num>(v: f64, t: T, initial: T)
     let mut divisor = v;
     let mut prev_small = false;
     for n in 1..IV_N_UFACTORS {
-        /*
-         * Evaluate u_k(t) with Horner's scheme;
-         * (using the knowledge about which coefficients are zero)
-         */
-        let mut term = T::from(0.0);
-        for k in (IV_N_UFACTOR_TERMS - 1 - 3 * n..IV_N_UFACTOR_TERMS - n).step_by(2) {
-            term = term * t2 + IV_ASYMPTOTIC_UFACTORS[n][k];
-        }
+        let mut term = ikv_uniform_coefficients(n).fold(T::from(0.0), |p, c| p * t2 + c);
         for _ in (1..n).step_by(2) {
             term = term * t2;
         }
