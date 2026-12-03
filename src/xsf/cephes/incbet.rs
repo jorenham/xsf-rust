@@ -144,6 +144,12 @@ fn incbet_pseries(a: f64, b: f64, x: f64, y: f64) -> f64 {
     if a * ln_x.abs().max(1.0 / b) <= INCBET_APSER_COMPL_MAX {
         return 1.0 - incbet_apser(a, b, x);
     }
+    let u = a * if x <= y { ln_x } else { incbet_ln(x, y) };
+    // Unlike in xsf, skip the series when the tail rounds to zero.
+    if u < -MAXLOG && incbet_pseries_tail_below(a, b, x, MIN_SUBNORMAL_EXP - 1) {
+        return 0.0;
+    }
+
     let ai = 1.0 / a;
     let mut s = incbet_pseries_sum(a, b, x);
     if let Some(p) = incbet_subnormal_div_a_beta(a, b, || x.powf(a) * (a * s + 1.0)) {
@@ -151,11 +157,6 @@ fn incbet_pseries(a: f64, b: f64, x: f64, y: f64) -> f64 {
     }
     s += ai;
 
-    let u = a * if x <= y { ln_x } else { incbet_ln(x, y) };
-    // Unlike in xsf, test the underflow bound before evaluating log beta.
-    if u < -MAXLOG && incbet_pseries_tail_below(a, b, x, MIN_SUBNORMAL_EXP - 1) {
-        return 0.0;
-    }
     // Unlike in xsf, also for `a + b >= MAXGAM` (see `incbet_xy`)
     let bt = if u > -MAXLOG { beta(a, b) } else { 0.0 };
     if bt >= f64::MIN_POSITIVE {
@@ -210,6 +211,9 @@ fn incbet_ln_x_psi(b: f64, x: f64) -> f64 {
 
 const INCBET_ZETA_CORRECTIONS: usize = 6;
 const INCBET_ZETA_MAX_K: usize = 20;
+// The truncation error is at most twice the first omitted term, which is bounded by (7/6) q^-15,
+// so it is below 2^-58 from q ~= 15.4 on.
+const INCBET_ZETA_MIN_Q: usize = 16;
 
 // First six Euler-Maclaurin correction coefficients of q^(k-1) * zeta(k, q).
 const INCBET_ZETA_COEFFS: [[f64; INCBET_ZETA_CORRECTIONS]; INCBET_ZETA_MAX_K - 1] = {
@@ -247,9 +251,18 @@ fn incbet_pseries_compl(a: f64, b: f64, x: f64) -> f64 {
     // Unlike in xsf, reuse the integer Hurwitz zeta evaluations at 1 from lgam1p.
     let zetas = &*ZETA;
     let q = 1.0 + b;
-    // The absolute truncation error bound drops below 2^-58 at q ~= 15.4.
-    let r = if (16.0..=ZETA_ASYMPTOTIC_Q).contains(&q) {
-        1.0 / q
+    // Unlike in xsf's `zeta`, reuse the powers of the shifted prefix across k.
+    let mut powers = [(0.0, 0.0); INCBET_ZETA_MIN_Q - 1];
+    let mut count = 0;
+    let mut shifted = q;
+    while shifted < INCBET_ZETA_MIN_Q as f64 {
+        let inv = 1.0 / shifted;
+        powers[count] = (inv, inv);
+        shifted += 1.0;
+        count += 1;
+    }
+    let r = if shifted <= ZETA_ASYMPTOTIC_Q {
+        1.0 / shifted
     } else {
         0.0
     };
@@ -263,10 +276,17 @@ fn incbet_pseries_compl(a: f64, b: f64, x: f64) -> f64 {
             .unwrap_or_else(|| zeta(f64::from(k), 1.0));
         let kf = f64::from(k);
         scale *= r;
-        // Evaluate the Euler-Maclaurin expansion directly at q.
         let zq = match INCBET_ZETA_COEFFS.get((k - 2) as usize) {
             Some(coeffs) if r != 0.0 => {
-                scale * (1.0 / (kf - 1.0) + 0.5 * r + r2 * polevl(r2, coeffs))
+                let tail = scale * (1.0 / (kf - 1.0) + 0.5 * r + r2 * polevl(r2, coeffs));
+                // Add prefix terms from smallest to largest.
+                powers[..count]
+                    .iter_mut()
+                    .rev()
+                    .fold(tail, |sum, (inv, power)| {
+                        *power *= *inv;
+                        sum + *power
+                    })
             },
             _ => zeta(kf, q),
         };
