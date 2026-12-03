@@ -50,6 +50,35 @@ mod sealed {
         }
     }
 
+    pub trait ChebyshevInput: Sized {
+        fn scale(self, factor: f64) -> Self;
+        fn shift(self) -> Self;
+    }
+
+    impl<Z: OrthoPolyArg> ChebyshevInput for Z {
+        #[inline]
+        fn scale(self, factor: f64) -> Self {
+            self * factor
+        }
+
+        #[inline]
+        fn shift(self) -> Self {
+            self * 2.0 - 1.0
+        }
+    }
+
+    impl<const L: usize> ChebyshevInput for [f64; L] {
+        #[inline]
+        fn scale(self, factor: f64) -> Self {
+            self.map(|x| x * factor)
+        }
+
+        #[inline]
+        fn shift(self) -> Self {
+            self.map(|x| x * 2.0 - 1.0)
+        }
+    }
+
     pub trait OrthoPolyArg:
         crate::xsf::Hyp2F1Arg
         + crate::xsf::Hyp1F1Arg
@@ -1279,13 +1308,13 @@ const POINT_BLOCK_LEN: usize = 4;
 #[inline]
 fn eval_point_blocks(
     points: &mut [f64],
-    block: impl Fn([f64; POINT_BLOCK_LEN]) -> [f64; POINT_BLOCK_LEN],
+    block: impl Fn([f64; POINT_BLOCK_LEN]) -> Option<[f64; POINT_BLOCK_LEN]>,
     scalar: impl Fn(f64) -> f64,
 ) {
     let mut blocks = points.chunks_exact_mut(POINT_BLOCK_LEN);
     for chunk in &mut blocks {
         let chunk: &mut [f64; POINT_BLOCK_LEN] = chunk.try_into().unwrap();
-        *chunk = block(*chunk);
+        *chunk = block(*chunk).unwrap_or_else(|| chunk.map(&scalar));
     }
     for point in blocks.into_remainder() {
         *point = scalar(*point);
@@ -1307,12 +1336,12 @@ impl<const L: usize> JacobiArg<i32> for [f64; L] {
         }
         let block = |x: [f64; POINT_BLOCK_LEN]| {
             let abs = x.map(f64::abs);
-            if !abs.iter().all(|x| (ORIGIN_RADIUS..=1.0).contains(x)) {
-                return x.map(scalar);
-            }
-            let p = legendre_recurrence(n, abs);
-            let sign = neg_one_pow(n);
-            core::array::from_fn(|i| if x[i] < 0.0 { sign * p[i] } else { p[i] })
+            let eligible = abs.iter().all(|x| (ORIGIN_RADIUS..=1.0).contains(x));
+            eligible.then(|| {
+                let p = legendre_recurrence(n, abs);
+                let sign = neg_one_pow(n);
+                core::array::from_fn(|i| if x[i] < 0.0 { sign * p[i] } else { p[i] })
+            })
         };
         eval_point_blocks(&mut self, block, scalar);
         self
@@ -1331,8 +1360,7 @@ impl<const L: usize> JacobiArg<i32> for [f64; L] {
 
 /// Evaluate Jacobi polynomial $P_n^{(\alpha, \beta)}$ at a point.
 ///
-/// With an `i32` degree and an array `[f64; L]` of points, returns an array `[f64; L]`
-/// of values in the same order.
+/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
 ///
 /// Corresponds to [`scipy.special.eval_jacobi`][jaceval], and `xsf::eval_jacobi`.
 ///
@@ -1361,8 +1389,7 @@ pub fn eval_jacobi<N, Z: JacobiArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z {
 
 /// Evaluate Legendre polynomial $P_n$ at a point.
 ///
-/// With an `i32` degree and an array `[f64; L]` of points, returns an array `[f64; L]`
-/// of values in the same order.
+/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
 ///
 /// Corresponds to [`scipy.special.eval_legendre`][legeval], and `xsf::eval_legendre`.
 ///
@@ -1397,8 +1424,7 @@ pub fn eval_legendre<N, Z: JacobiArg<N>>(n: N, z: Z) -> Z {
 
 /// Evaluate shifted Jacobi polynomial $P_n^{*(\alpha,\beta)}$ at a point.
 ///
-/// With an `i32` degree and an array `[f64; L]` of points, returns an array `[f64; L]`
-/// of values in the same order.
+/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
 ///
 /// # Definition
 ///
@@ -1421,8 +1447,7 @@ pub fn eval_sh_jacobi<N, Z: JacobiArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> 
 
 /// Evaluate generalized Gegenbauer polynomial $G_n^{(p,q)}$ at a point.
 ///
-/// With an `i32` degree and an array `[f64; L]` of points, returns an array `[f64; L]`
-/// of values in the same order.
+/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
 ///
 /// Corresponds to [`scipy.special.eval_sh_jacobi`][docs] (and `xsf::eval_sh_jacobi`), which,
 /// despite its name, isn't the shifted Jacobi polynomial [`eval_sh_jacobi`], see scipy/scipy#18988.
@@ -1448,8 +1473,7 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: JacobiArg<N>>(n: N, p: f64, q:
 
 /// Evaluate shifted Legendre polynomial $P_n^*$ at a point.
 ///
-/// With an `i32` degree and an array `[f64; L]` of points, returns an array `[f64; L]`
-/// of values in the same order.
+/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
 ///
 /// Corresponds to [`scipy.special.eval_sh_legendre`][docs], and `xsf::eval_sh_legendre`.
 ///
@@ -1774,20 +1798,20 @@ pub fn eval_gegenbauer<N, Z: GegenbauerArg<N>>(n: N, alpha: f64, z: Z) -> Z {
 // Chebyshev U (second kind)
 //
 
-pub trait ChebyshevArg<N>: sealed::OrthoPolyArg {
+pub trait ChebyshevArg<N>: sealed::ChebyshevInput {
     fn eval_chebyshev_t(self, n: N) -> Self;
     fn eval_chebyshev_u(self, n: N) -> Self;
 
     #[doc(hidden)]
     #[inline]
     fn eval_sh_chebyshev_t(self, n: N) -> Self {
-        (self * 2.0 - 1.0).eval_chebyshev_t(n)
+        self.shift().eval_chebyshev_t(n)
     }
 
     #[doc(hidden)]
     #[inline]
     fn eval_sh_chebyshev_u(self, n: N) -> Self {
-        (self * 2.0 - 1.0).eval_chebyshev_u(n)
+        self.shift().eval_chebyshev_u(n)
     }
 }
 
@@ -1936,7 +1960,52 @@ fn chebyshev_recurrence(x: f64, p1: f64, p2: f64, range: Range<i32>) -> f64 {
     range.fold((p1, p2), |(p1, p2), _| (x2 * p1 - p2, p1)).0
 }
 
+impl<const L: usize> ChebyshevArg<i32> for [f64; L] {
+    #[inline]
+    fn eval_chebyshev_t(self, n: i32) -> Self {
+        chebyshev_batch::<false, L>(n, self)
+    }
+
+    #[inline]
+    fn eval_chebyshev_u(self, n: i32) -> Self {
+        chebyshev_batch::<true, L>(n, self)
+    }
+}
+
+#[inline]
+fn chebyshev_batch<const SECOND: bool, const L: usize>(n: i32, mut points: [f64; L]) -> [f64; L] {
+    let scalar = |x: f64| {
+        if SECOND {
+            x.eval_chebyshev_u(n)
+        } else {
+            x.eval_chebyshev_t(n)
+        }
+    };
+    let block = |x: [f64; POINT_BLOCK_LEN]| {
+        let eligible = x.iter().all(|x| x.abs() <= 1.0);
+        eligible.then(|| {
+            let x2 = x.map(|x| 2.0 * x);
+            // `(U_0, U_-1)`, which the scalar recurrence reaches exactly for |x| <= 1.
+            let seed = ([1.0; POINT_BLOCK_LEN], [0.0; POINT_BLOCK_LEN]);
+            let (p, prev) = (1..n)
+                .fold(seed, |(p, prev), _| (core::array::from_fn(|i| x2[i] * p[i] - prev[i]), p));
+            core::array::from_fn(|i| {
+                let next = x2[i] * p[i] - prev[i];
+                if SECOND { next } else { (next - prev[i]) / 2.0 }
+            })
+        })
+    };
+    if n <= 0 {
+        points = points.map(scalar);
+    } else {
+        eval_point_blocks(&mut points, block, scalar);
+    }
+    points
+}
+
 /// Evaluate Chebyshev polynomial of the first kind $T_n$ at a point.
+///
+/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
 ///
 /// This is a pure rust implementation equivalent to [`scipy.special.eval_chebyt`][docs].
 ///
@@ -1963,6 +2032,8 @@ pub fn eval_chebyshev_t<N, Z: ChebyshevArg<N>>(n: N, z: Z) -> Z {
 
 /// Evaluate Chebyshev polynomial of the second kind $U_n$ at a point.
 ///
+/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+///
 /// This is a pure rust implementation equivalent to [`scipy.special.eval_chebyu`][docs].
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_chebyu.html
@@ -1988,6 +2059,8 @@ pub fn eval_chebyshev_u<N, Z: ChebyshevArg<N>>(n: N, z: Z) -> Z {
 
 /// Evaluate Chebyshev polynomial of the first kind $C_n$ on $[-2, 2]$ at a point.
 ///
+/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
+///
 /// Corresponds to [`scipy.special.eval_chebyc`][docs], and `xsf::eval_chebyc`.
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_chebyc.html
@@ -2001,10 +2074,12 @@ pub fn eval_chebyshev_u<N, Z: ChebyshevArg<N>>(n: N, z: Z) -> Z {
 #[doc(alias = "eval_chebyc")]
 #[inline]
 pub fn eval_chebyshev_c<N, Z: ChebyshevArg<N>>(n: N, z: Z) -> Z {
-    (z * 0.5).eval_chebyshev_t(n) * 2.0
+    z.scale(0.5).eval_chebyshev_t(n).scale(2.0)
 }
 
 /// Evaluate Chebyshev polynomial of the second kind $S_n$ on $[-2, 2]$ at a point.
+///
+/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
 ///
 /// Corresponds to [`scipy.special.eval_chebys`][docs], and `xsf::eval_chebys`.
 ///
@@ -2019,10 +2094,12 @@ pub fn eval_chebyshev_c<N, Z: ChebyshevArg<N>>(n: N, z: Z) -> Z {
 #[doc(alias = "eval_chebys")]
 #[inline]
 pub fn eval_chebyshev_s<N, Z: ChebyshevArg<N>>(n: N, z: Z) -> Z {
-    (z * 0.5).eval_chebyshev_u(n)
+    z.scale(0.5).eval_chebyshev_u(n)
 }
 
 /// Evaluate shifted Chebyshev polynomial of the first kind $T_n^*$ at a point.
+///
+/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
 ///
 /// Corresponds to [`scipy.special.eval_sh_chebyt`][docs], and `xsf::eval_sh_chebyt`.
 ///
@@ -2041,6 +2118,8 @@ pub fn eval_sh_chebyshev_t<N, Z: ChebyshevArg<N>>(n: N, z: Z) -> Z {
 }
 
 /// Evaluate shifted Chebyshev polynomial of the second kind $U_n^*$ at a point.
+///
+/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
 ///
 /// Corresponds to [`scipy.special.eval_sh_chebyu`][docs], and `xsf::eval_sh_chebyu`.
 ///

@@ -1,8 +1,9 @@
 use num_complex::c64;
 use num_traits::ToPrimitive;
 use xsf::{
-    eval_chebyshev_t, eval_chebyshev_u, eval_gegenbauer, eval_gengegenbauer, eval_genlaguerre,
-    eval_hermite_h, eval_hermite_he, eval_jacobi, eval_laguerre, eval_legendre, eval_sh_jacobi,
+    eval_chebyshev_c, eval_chebyshev_s, eval_chebyshev_t, eval_chebyshev_u, eval_gegenbauer,
+    eval_gengegenbauer, eval_genlaguerre, eval_hermite_h, eval_hermite_he, eval_jacobi,
+    eval_laguerre, eval_legendre, eval_sh_chebyshev_t, eval_sh_chebyshev_u, eval_sh_jacobi,
     eval_sh_legendre, eval_zernike_radial,
 };
 use xsref::np_assert_allclose;
@@ -898,6 +899,20 @@ fn test_eval_legendre_eq_legendre_f64() {
     }
 }
 
+/// The bits of `x`, or `None` for NaN: the sign and payload of arithmetic NaNs are unspecified.
+fn bits(x: f64) -> Option<u64> {
+    (!x.is_nan()).then_some(x.to_bits())
+}
+
+macro_rules! check_batch_lengths {
+    ($check:ident, $last:literal $(, $arg:expr)* $(,)?) => {
+        $check::<1>($($arg),*);
+        $check::<4>($($arg),*);
+        $check::<5>($($arg),*);
+        $check::<$last>($($arg),*);
+    };
+}
+
 #[test]
 fn test_eval_legendre_batch_matches_scalar_bits() {
     fn check<const L: usize>(n: i32, points: &[f64]) {
@@ -905,7 +920,7 @@ fn test_eval_legendre_batch_matches_scalar_bits() {
             let x: [f64; L] = core::array::from_fn(|i| points[(start + i) % points.len()]);
             let batch = eval_legendre(n, x);
             for (x, p) in x.into_iter().zip(batch) {
-                assert_eq!(p.to_bits(), eval_legendre(n, x).to_bits(), "L={L}, n={n}, x={x:?}");
+                assert_eq!(bits(p), bits(eval_legendre(n, x)), "L={L}, n={n}, x={x:?}");
             }
         }
     }
@@ -941,10 +956,7 @@ fn test_eval_legendre_batch_matches_scalar_bits() {
     ];
     for n in [-301, -50, -3, -2, -1, 0, 1, 2, 49, 50, 300] {
         assert_eq!(eval_legendre(n, []), []);
-        check::<1>(n, &points);
-        check::<4>(n, &points);
-        check::<5>(n, &points);
-        check::<7>(n, &points);
+        check_batch_lengths!(check, 7, n, &points);
     }
 }
 
@@ -978,7 +990,7 @@ fn test_eval_orthogonal_wrappers_batch_matches_scalar_bits() {
             ),
         ];
         for (name, batch, scalar) in cases {
-            assert_eq!(batch.map(f64::to_bits), scalar.map(f64::to_bits), "{name}, n={n}");
+            assert_eq!(batch.map(bits), scalar.map(bits), "{name}, n={n}");
         }
     }
 }
@@ -1334,6 +1346,63 @@ fn test_eval_chebyshev_u() {
         eval_chebyshev_u,
         &[&|_| 1.0, &|x| 2.0 * x, &|x| 4.0 * x * x - 1.0, &|x| 8.0 * x * x * x - 4.0 * x],
     );
+}
+
+#[test]
+fn test_eval_chebyshev_batch_matches_scalar_bits() {
+    fn check<const L: usize>(n: i32, points: &[f64]) {
+        type Case<const L: usize> =
+            (&'static str, fn(i32, [f64; L]) -> [f64; L], fn(i32, f64) -> f64);
+        let cases: [Case<L>; 6] = [
+            ("T", eval_chebyshev_t, eval_chebyshev_t),
+            ("U", eval_chebyshev_u, eval_chebyshev_u),
+            ("C", eval_chebyshev_c, eval_chebyshev_c),
+            ("S", eval_chebyshev_s, eval_chebyshev_s),
+            ("shifted T", eval_sh_chebyshev_t, eval_sh_chebyshev_t),
+            ("shifted U", eval_sh_chebyshev_u, eval_sh_chebyshev_u),
+        ];
+        for start in 0..points.len() {
+            let x = core::array::from_fn(|i| points[(start + i) % points.len()]);
+            for (name, batch, scalar) in cases {
+                for (x, y) in x.into_iter().zip(batch(n, x)) {
+                    assert_eq!(bits(y), bits(scalar(n, x)), "{name}, L={L}, n={n}, x={x:?}");
+                }
+            }
+        }
+    }
+
+    let nans =
+        [f64::NAN, f64::from_bits(0xfff8_0000_0000_0035), f64::from_bits(0x7ff0_0000_0000_0035)];
+    let points = [
+        -1.0,
+        -0.75,
+        -0.5,
+        -DENORM_MIN,
+        -0.0,
+        0.0,
+        DENORM_MIN,
+        0.25,
+        0.5,
+        0.75,
+        1.0,
+        1.0 + f64::EPSILON,
+        2.0,
+        -2.0,
+        f64::MAX,
+        -f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        nans[0],
+        nans[1],
+        nans[2],
+    ];
+    for n in [-51, -3, -2, -1, 0, 1, 2, 3, 50, 300] {
+        check::<0>(n, &points);
+        check_batch_lengths!(check, 8, n, &points);
+    }
+    // Non-NaN calls at this degree take billions of recurrence steps.
+    check::<0>(i32::MIN, &nans);
+    check::<5>(i32::MIN, &nans);
 }
 
 #[test]
