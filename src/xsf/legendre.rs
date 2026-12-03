@@ -1051,10 +1051,10 @@ fn lqn(x: f64, mut qn: Mdspan<'_, f64, 1>, mut qd: Mdspan<'_, f64, 1>) {
     }
 
     // Unlike in xsf, use Miller ratios r_k = Q_k/Q_(k-1), normalized by Q_0.
-    // Carry 1-r_k/|x| to evaluate ratios and derivatives without cancellation at 1.
+    // Carry 1-r_k(|x|)/|x| to evaluate ratios and derivatives without cancellation at 1.
     // Each extra step damps the seed error by about exp(-2*acosh(|x|)).
     let damping = f64::from(f64::MANTISSA_DIGITS) * core::f64::consts::LN_2 / 2.0;
-    let extra = (damping / ax.acosh()).ceil() as i32;
+    let extra = (damping / ax.acosh()).ceil() as i64;
     let t = 1.0 / ax;
     // Up to 2, delta is exact and avoids cancellation in 1 - t^2.
     let base_gap = if ax <= 2.0 {
@@ -1063,11 +1063,12 @@ fn lqn(x: f64, mut qn: Mdspan<'_, f64, 1>, mut qd: Mdspan<'_, f64, 1>) {
         1.0 - t * t
     };
     let mut gap = 1.0;
-    for k in (1..=n.saturating_add(extra)).rev() {
-        let k_ = f64::from(k);
+    for k in (1..=i64::from(n) + extra).rev() {
+        let k_ = k as f64;
         let w = (k_ + 1.0) * gap;
         let denom = k_ + w;
-        if k <= n {
+        if k <= i64::from(n) {
+            let k = k as i32;
             qn[k] = (k_ / denom) / x;
             qd[k] = (k_ * w / denom) * qd[0];
         }
