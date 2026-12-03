@@ -458,14 +458,20 @@ fn is_pos_finite(x: f64) -> bool {
 /// The exponent of the largest power of 2 by which [`rescale`] divides at once.
 const RESCALE: i32 = 500;
 
+/// `-ln(a B(a, b))`, with limit 0 at `a = 0`.
+fn ln_beta_norm(a: f64, b: f64) -> f64 {
+    if a == 0.0 { 0.0 } else { -lbeta(a, b) - a.ln() }
+}
+
 /// `ln(x^a y^b / (a B(a, b)))`, with `y = 1 - x`, i.e. `ln(I_x(a, b) - I_x(a + 1, b))`
-/// (A&S 26.5.16), and whether it avoids the cancellation of `lbeta(a, b)`
-fn ln_beta_term(a: f64, b: f64, x: f64, y: f64, lnx: f64, lny: f64) -> (f64, bool) {
+/// (A&S 26.5.16), and whether it avoids the cancellation of `lbeta(a, b)`, given
+/// `t0 = -ln(a B(a, b))`
+fn ln_beta_term(a: f64, b: f64, x: f64, y: f64, lnx: f64, lny: f64, t0: f64) -> (f64, bool) {
     // Unlike in cdflib, the limit if `a = dfn / 2` rounds to 0, as `a B(a, b) -> 1`
     if a == 0.0 {
         return (b * lny, false);
     }
-    let t = -lbeta(a, b) - a.ln() + a * lnx + b * lny;
+    let t = t0 + a * lnx + b * lny;
     // Unlike in cdflib, without the cancellation of `lbeta(a, b)` against `a ln(x)` or `b ln(y)`
     // for a huge `b` or `a`, like the `I_x(a, b)` that the terms start from, if `x` or `y` is
     // normal (a subnormal one is rounded here)
@@ -486,7 +492,7 @@ fn betainc_scaled(a: f64, b: f64, x: f64, y: f64, lnx: f64, lny: f64) -> (f64, i
     if ix >= f64::MIN_POSITIVE {
         return (ix, 0);
     }
-    let (ln_term, _) = ln_beta_term(a, b, x, y, lnx, lny);
+    let (ln_term, _) = ln_beta_term(a, b, x, y, lnx, lny, ln_beta_norm(a, b));
     if !ln_term.is_finite() {
         return (ix, 0);
     }
@@ -750,7 +756,7 @@ pub fn ncfdtr(dfn: f64, dfd: f64, nc: f64, f: f64) -> f64 {
     }
     // Unlike in SciPy, cdflib's series (A&S 26.6.20), as Boost's is inaccurate where its central
     // term underflows, e.g. `ncfdtr(5, 50, 1500, 5) = 1.7e-188`, not `8.2e-161`.
-    let p = cumfnc(f, dfn, dfd, nc);
+    let p = cumfnc(f, &Ncf::new(dfn, dfd, nc));
     // the rounding of the sum can exceed 1, but keep NaN
     if p > 1.0 { 1.0 } else { p }
 }
@@ -776,8 +782,61 @@ pub fn ncfdtri(dfn: f64, dfd: f64, nc: f64, p: f64) -> f64 {
     }
     limit_if_p_is_0_or_1(p, true).unwrap_or_else(|| {
         // as low as the smallest subnormal, like `chndtri`
-        find_positive_root(|f| cumfnc(f, dfn, dfd, nc) - p, DENORM_MIN, f64::MAX, true)
+        let ncf = Ncf::new(dfn, dfd, nc);
+        find_positive_root(|f| cumfnc(f, &ncf) - p, DENORM_MIN, f64::MAX, true)
     })
+}
+
+/// The terms of [`cumfnc`] that do not depend on `f`.
+struct Ncf {
+    dfn: f64,
+    dfd: f64,
+    pnonc: f64,
+    i_min: f64,
+    icent: f64,
+    centwt: f64,
+    adn: f64,
+    a: f64,
+    b: f64,
+    norm_down: f64,
+    norm_up: f64,
+}
+
+impl Ncf {
+    fn new(dfn: f64, dfd: f64, pnonc: f64) -> Self {
+        let xnonc = pnonc / 2.0;
+        // Unlike in cdflib, reserve the first term for separate evaluation when
+        // `dfn / 2 + dfd / 2 < 1 / 2`. It can exceed the next by `~1 / (dfn / 2 + dfd / 2)`
+        // relative, so the backward sum can stop before it.
+        let i_min = if dfn + dfd < 1.0 { 1.0 } else { 0.0 };
+        let icent = xnonc.floor().max(i_min + 1.0);
+        let adn = dfn / 2.0 + icent;
+        // The shape aup - 1, without rounding away dfn / 2.
+        let a = dfn / 2.0 + (icent - 1.0);
+        // Unlike in cdflib, if `dfd / 2` is subnormal, where it rounds (e.g. to 0), the series for
+        // `b = MIN_POSITIVE` scaled by `dfd / (2 b)`, as its terms are `O(b)` (but the first if
+        // `dfn / 2 ~ b`, which is separate then)
+        let b = (dfd / 2.0).max(f64::MIN_POSITIVE);
+        let (centwt, norm_down, norm_up) = if (2.0 * f64::MIN_POSITIVE..=NC_MAX).contains(&pnonc) {
+            (poisson_weight(icent, xnonc), ln_beta_norm(adn, b), ln_beta_norm(a, b))
+        } else {
+            // cumfnc handles central and invalid nc before using the series.
+            (0.0, 0.0, 0.0)
+        };
+        Self {
+            dfn,
+            dfd,
+            pnonc,
+            i_min,
+            icent,
+            centwt,
+            adn,
+            a,
+            b,
+            norm_down,
+            norm_up,
+        }
+    }
 }
 
 /// CDF of the noncentral F distribution, from cdflib's `cumfnc`.
@@ -796,7 +855,20 @@ pub fn ncfdtri(dfn: f64, dfd: f64, nc: f64, p: f64) -> f64 {
 /// - subnormal `x` is handled separately, since it rounds,
 /// - the beta terms are rescaled by powers of 2 if the central one underflows,
 /// - `cumf` and `bratio` are replaced by [`fdtr`](crate::fdtr) and `betainc_xy`.
-fn cumfnc(f: f64, dfn: f64, dfd: f64, pnonc: f64) -> f64 {
+fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
+    let Ncf {
+        dfn,
+        dfd,
+        pnonc,
+        i_min,
+        icent,
+        centwt,
+        mut adn,
+        a,
+        b,
+        norm_down,
+        norm_up,
+    } = *ncf;
     let eps = f64::EPSILON;
 
     if !(f > 0.0) {
@@ -812,12 +884,6 @@ fn cumfnc(f: f64, dfn: f64, dfd: f64, pnonc: f64) -> f64 {
     }
 
     let xnonc = pnonc / 2.0;
-    // Unlike in cdflib, the first term `exp(-nc / 2) I_x(dfn / 2, dfd / 2)` separately if
-    // `dfn / 2 + dfd / 2 < 1 / 2`, as it can exceed the next by `~1 / (dfn / 2 + dfd / 2)`
-    // relative, past where the loop below stops, which then starts above it
-    let i_min = if dfn + dfd < 1.0 { 1.0 } else { 0.0 };
-    let icent = xnonc.floor().max(i_min + 1.0);
-    let centwt = poisson_weight(icent, xnonc);
     let prod = dfn * f;
     let dsum = dfd + prod;
     // Unlike in cdflib, a subnormal `x = dfn f / dsum`, which rounds: if `dfn f < eps`, the first
@@ -855,12 +921,7 @@ fn cumfnc(f: f64, dfn: f64, dfd: f64, pnonc: f64) -> f64 {
         };
         (lnxx, lnyy) = ((-yy).ln_1p(), ln_y);
     }
-    let mut adn = dfn / 2.0 + icent;
     let mut aup = adn;
-    // Unlike in cdflib, if `dfd / 2` is subnormal, where it rounds (e.g. to 0), the series for
-    // `b = MIN_POSITIVE` scaled by `dfd / (2 b)`, as its terms are `O(b)` (but the first if
-    // `dfn / 2 ~ b`, which is separate then)
-    let b = (dfd / 2.0).max(f64::MIN_POSITIVE);
     // If `I_x(adn, b)` underflows, the beta terms are carried as multiples of `2^scale`, since the
     // terms below `icent` can still be significant, e.g. if x is tiny.
     // Unlike in cdflib, if `yy` is subnormal or 0, as it rounds: `1 - I_y(b, adn)`, with (DLMF
@@ -895,7 +956,7 @@ fn cumfnc(f: f64, dfn: f64, dfd: f64, pnonc: f64) -> f64 {
     let mut i = icent;
 
     // x^adn y^b / (adn B(adn, b))
-    let (ln_cent, asymp) = ln_beta_term(adn, b, xx, yy, lnxx, lnyy);
+    let (ln_cent, asymp) = ln_beta_term(adn, b, xx, yy, lnxx, lnyy, norm_down);
     let cent_term = (ln_cent - f64::from(scale) * LN_2).exp();
     let mut dnterm = cent_term;
 
@@ -923,15 +984,13 @@ fn cumfnc(f: f64, dfn: f64, dfd: f64, pnonc: f64) -> f64 {
     i = icent + 1.0;
     xmult = centwt;
 
-    // x^(aup - 1) y^b / ((aup - 1) B(aup - 1, b)), with `aup - 1` not rounded to 0 if dfn < eps
-    let a = dfn / 2.0 + (icent - 1.0);
     // Unlike in cdflib, from the first term of the down sum if that avoids the cancellation: the
     // result depends on the difference of both sums, so their first terms should share their
     // rounding error, which is independent for `a` and `adn` otherwise
     let mut upterm = if asymp {
         ldexp_f64(cent_term, scale_up - scale) * aup / ((a + b) * xx)
     } else {
-        (ln_beta_term(a, b, xx, yy, lnxx, lnyy).0 - f64::from(scale) * LN_2).exp()
+        (ln_beta_term(a, b, xx, yy, lnxx, lnyy, norm_up).0 - f64::from(scale) * LN_2).exp()
     };
     betup = ldexp_f64(betup, scale_up - scale);
 
@@ -972,7 +1031,7 @@ pub fn ncfdtridfd(dfn: f64, p: f64, nc: f64, f: f64) -> f64 {
         return f64::NAN;
     }
     limit_if_p_is_0_or_1(p, true)
-        .unwrap_or_else(|| find_df_root(|dfd| cumfnc(f, dfn, dfd, nc) - p, true))
+        .unwrap_or_else(|| find_df_root(|dfd| cumfnc(f, &Ncf::new(dfn, dfd, nc)) - p, true))
 }
 
 /// Inverse of the noncentral F CDF with respect to `dfn`
@@ -993,7 +1052,7 @@ pub fn ncfdtridfn(p: f64, dfd: f64, nc: f64, f: f64) -> f64 {
     // ncfdtr goes from exp(-nc/2) at dfn = 0 to chdtrc(dfd, dfd / f) at dfn = inf
     let increasing = crate::chdtrc(dfd, dfd / f) > (-nc / 2.0).exp();
     limit_if_p_is_0_or_1(p, increasing)
-        .unwrap_or_else(|| find_df_root(|dfn| cumfnc(f, dfn, dfd, nc) - p, increasing))
+        .unwrap_or_else(|| find_df_root(|dfn| cumfnc(f, &Ncf::new(dfn, dfd, nc)) - p, increasing))
 }
 
 /// Inverse of the noncentral F CDF with respect to `nc`
@@ -1012,7 +1071,8 @@ pub fn ncfdtrinc(dfn: f64, dfd: f64, p: f64, f: f64) -> f64 {
     }
     // the CDF decreases in nc
     limit_if_p_is_0_or_1(p, false).unwrap_or_else(|| {
-        find_positive_root(|nc| cumfnc(f, dfn, dfd, nc) - p, f64::MIN_POSITIVE, NC_MAX, false)
+        let func = |nc| cumfnc(f, &Ncf::new(dfn, dfd, nc)) - p;
+        find_positive_root(func, f64::MIN_POSITIVE, NC_MAX, false)
     })
 }
 
