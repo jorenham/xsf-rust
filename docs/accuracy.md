@@ -242,6 +242,44 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>**</sup> Arb reference.
 
+### Bessel and Hankel sequences
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>bessel_j_seq</code><sup>*†</sup></td><td>v ∈ [0, 20]<br>Re z, Im z ∈ [−50, 50]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.0e-13</samp></td><td align="right" nowrap><samp>4.4e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_j_seq</code><sup>*†</sup></td><td>v ∈ [0, 20]<br>x ∈ [1, 150]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>2.3e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_je_seq</code><sup>*†</sup></td><td>v ∈ [0, 20]<br>Re z, Im z ∈ [−50, 50]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.0e-13</samp></td><td align="right" nowrap><samp>4.4e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_je_seq</code><sup>*†</sup></td><td>v ∈ [0, 20]<br>x ∈ [1, 150]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.4e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_y_seq</code><sup>*†</sup></td><td>v ∈ [0, 20]<br>Re z, Im z ∈ [−50, 50]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>6.1e-14</samp></td><td align="right" nowrap><samp>5.4e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_y_seq</code><sup>*†</sup></td><td>v ∈ [0, 20]<br>x ∈ [1, 150]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.4e-15</samp></td><td align="right" nowrap><samp>1.6e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_ye_seq</code><sup>*†</sup></td><td>v ∈ [0, 20]<br>Re z, Im z ∈ [−50, 50]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>7.7e-14</samp></td><td align="right" nowrap><samp>4.7e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_ye_seq</code><sup>*†</sup></td><td>v ∈ [0, 20]<br>x ∈ [1, 150]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.5e-15</samp></td><td align="right" nowrap><samp>1.6e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_i_seq</code><sup>*</sup></td><td>v ∈ [0, 20]<br>Re z, Im z ∈ [−50, 50]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>8.9e-14</samp></td><td align="right" nowrap><samp>4.8e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_ie_seq</code><sup>*</sup></td><td>v ∈ [0, 20]<br>Re z, Im z ∈ [−50, 50]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.1e-13</samp></td><td align="right" nowrap><samp>4.9e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_ie_seq</code><sup>*</sup></td><td>v ∈ [0, 20]<br>x ∈ [1, 150]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.5e-13</samp></td><td align="right" nowrap><samp>3.5e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_k_seq</code><sup>*</sup></td><td>v ∈ [0, 20]<br>Re z, Im z ∈ [−50, 50]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>8.4e-14</samp></td><td align="right" nowrap><samp>5.3e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_k_seq</code><sup>*</sup></td><td>v ∈ [0, 20]<br>x ∈ [1, 150]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>6.4e-14</samp></td><td align="right" nowrap><samp>3.2e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_ke_seq</code><sup>*</sup></td><td>v ∈ [0, 20]<br>Re z, Im z ∈ [−50, 50]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>7.0e-14</samp></td><td align="right" nowrap><samp>5.8e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bessel_ke_seq</code><sup>*</sup></td><td>v ∈ [0, 20]<br>x ∈ [1, 150]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>7.4e-14</samp></td><td align="right" nowrap><samp>3.1e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>hankel_1_seq</code><sup>*</sup></td><td>v ∈ [0, 20]<br>Re z, Im z ∈ [−50, 50]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>6.0e-14</samp></td><td align="right" nowrap><samp>5.8e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>hankel_1_seq</code><sup>*</sup></td><td>v ∈ [0, 20]<br>x ∈ [1, 150]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>9.1e-14</samp></td><td align="right" nowrap><samp>4.9e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>hankel_1e_seq</code><sup>*</sup></td><td>v ∈ [0, 20]<br>Re z, Im z ∈ [−50, 50]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>8.3e-14</samp></td><td align="right" nowrap><samp>5.9e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>hankel_1e_seq</code><sup>*</sup></td><td>v ∈ [0, 20]<br>x ∈ [1, 150]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.2e-13</samp></td><td align="right" nowrap><samp>5.4e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>hankel_2_seq</code><sup>*</sup></td><td>v ∈ [0, 20]<br>Re z, Im z ∈ [−50, 50]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>7.7e-14</samp></td><td align="right" nowrap><samp>6.3e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>hankel_2_seq</code><sup>*</sup></td><td>v ∈ [0, 20]<br>x ∈ [1, 150]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.1e-13</samp></td><td align="right" nowrap><samp>5.4e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>hankel_2e_seq</code><sup>*</sup></td><td>v ∈ [0, 20]<br>Re z, Im z ∈ [−50, 50]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>7.9e-14</samp></td><td align="right" nowrap><samp>6.1e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>hankel_2e_seq</code><sup>*</sup></td><td>v ∈ [0, 20]<br>x ∈ [1, 150]<br>i ∈ {0, …, 99}</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>9.2e-14</samp></td><td align="right" nowrap><samp>5.4e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> Arb reference.
+
+<sup>†</sup> For $`\lvert z\rvert > v+i`$, use the Bessel modulus at order $`v+i`$, including the exponential scaling for the scaled functions.
+
 ### Zeros of Bessel functions
 
 <table>

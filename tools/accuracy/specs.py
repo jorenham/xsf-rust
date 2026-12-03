@@ -4200,6 +4200,30 @@ def c_besselke(v, re, im):
     return _cbessel(lambda v, z: mp.besselk(v, z) * mp.exp(z), v, re, im)
 
 
+def c_bessel_seq(kind, scaled, v, re, im, i):
+    v, z = float(v) + float(i), mp.mpc(re, im)
+    if kind in ("h1", "h2"):
+        sign = 1 if kind == "h1" else -1
+        y = _acb(lambda w: w.bessel_j(v) + flint.acb(0, sign) * w.bessel_y(v), z)
+        return y * mp.exp(-sign * 1j * z) if scaled else y
+
+    f = {
+        "j": flint.acb.bessel_j,
+        "y": flint.acb.bessel_y,
+        "i": flint.acb.bessel_i,
+        "k": flint.acb.bessel_k,
+    }[kind]
+    y = _acb(lambda w: f(w, v), z)
+    if kind in ("j", "y"):
+        scale = mp.exp(-abs(im)) if scaled else 1
+        if abs(z) > v:
+            other = flint.acb.bessel_y if kind == "j" else flint.acb.bessel_j
+            amplitude = mp.sqrt(abs(y) ** 2 + abs(_acb(lambda w: other(w, v), z)) ** 2)
+            return scale * y, scale * amplitude
+        return scale * y
+    return y * mp.exp(-abs(re) if kind == "i" else z) if scaled else y
+
+
 def c_jvp(v, re, im, n):
     with wdps(xd(v, re, im)):
         z = mp.mpc(re, im)
@@ -5066,6 +5090,42 @@ add(
     cpp=False,
     note="arb",
 )
+
+section("Bessel and Hankel sequences", 3)
+for kind, family in (
+    ("j", "bessel_j"),
+    ("y", "bessel_y"),
+    ("i", "bessel_i"),
+    ("k", "bessel_k"),
+    ("h1", "hankel_1"),
+    ("h2", "hankel_2"),
+):
+    for scaled in (False, True):
+        f = f"{family}{'e' if scaled else ''}_seq"
+        note = "arb bessel_seq_osc" if kind in ("j", "y") else "arb"
+        add(
+            f,
+            "v re im i",
+            lambda v, re, im, i, kind=kind, scaled=scaled: c_bessel_seq(
+                kind, scaled, v, re, im, i
+            ),
+            D(U(0, 20), U(-50, 50), U(-50, 50), Int(0, 99), n=1000),
+            cpp=False,
+            complex=True,
+            note=note,
+        )
+        if kind != "i" or scaled:
+            add(
+                f"{f}#real",
+                "v x i",
+                lambda v, x, i, kind=kind, scaled=scaled: c_bessel_seq(
+                    kind, scaled, v, x, 0, i
+                ),
+                D(U(0, 20), U(1, 150), Int(0, 99), n=1000),
+                cpp=False,
+                complex=kind in ("h1", "h2"),
+                note=note,
+            )
 
 section("Zeros of Bessel functions", 3)
 for i in range(4):
@@ -7807,6 +7867,10 @@ NOTES |= {
         r"For $`\lvert z\rvert > \lvert v\rvert`$: "
         r"$`A = s\sqrt{\lvert J_v(z)\rvert^2 + \lvert Y_v(z)\rvert^2}`$, with "
         r"$`s = e^{-\lvert\mathrm{Im}\,z\rvert}`$ for `bessel_je` and `bessel_ye`, else 1."
+    ),
+    "bessel_seq_osc": (
+        r"For $`\lvert z\rvert > v+i`$, use the Bessel modulus at order $`v+i`$, "
+        "including the exponential scaling for the scaled functions."
     ),
     "osc_hyp0f1_c": (
         r"For $`4\lvert z\rvert > (b - 1)^2`$, with $`x = 2\sqrt{-z}`$: "

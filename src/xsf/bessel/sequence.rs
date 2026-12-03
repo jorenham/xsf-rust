@@ -1,0 +1,399 @@
+use super::{
+    AMOS_MAX_ORDER, AmosBessel, BesselArg, C64, Complex, amos, amos_hankel, bessel_i, bessel_ie,
+    bessel_j, bessel_je, bessel_jy_large_order, bessel_k, bessel_ke, bessel_y, bessel_ye, c64,
+    cyl_bessel_k_overflows, hankel_1, hankel_1e, hankel_2, hankel_2e, hankel_axis_coefficients,
+    hankel_corrects_real_part, hankel_from_axis_jy, hankel_small_real_part, j_uses_hankel,
+    jy_beyond_amos_range, real_bessel_j_override, real_bessel_y_override, real_k_underflows,
+    scaled_hankel_axis,
+};
+use crate::utils::mul_exp;
+
+/// Converts AMOS results to the sequence's output type.
+pub trait SequenceArg {
+    /// Whether the argument and result are real.
+    const REAL: bool;
+    /// Converts a complex AMOS value to the output type.
+    fn from_amos(value: Complex<f64>) -> Self;
+}
+
+impl SequenceArg for f64 {
+    const REAL: bool = true;
+
+    fn from_amos(value: Complex<f64>) -> Self {
+        value.re
+    }
+}
+
+impl SequenceArg for Complex<f64> {
+    const REAL: bool = false;
+
+    fn from_amos(value: Complex<f64>) -> Self {
+        value
+    }
+}
+
+// Limit how far errors from the AMOS seeds propagate across the batch.
+const MAX_BATCH_LEN: usize = 50;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    J,
+    JViaHankel,
+    Y,
+    I,
+    K,
+    H1,
+    H2,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Method {
+    I(amos::IMethod),
+    JUniformUni2,
+    K(amos::KMethod),
+}
+
+impl Kind {
+    /// The AMOS driver for this evaluation.
+    fn kernel(self) -> AmosBessel {
+        match self {
+            Self::J => amos::besj,
+            Self::Y => amos::besy,
+            Self::I => amos::besi,
+            Self::K => amos::besk,
+            Self::H1 | Self::JViaHankel => amos_hankel::<1>,
+            Self::H2 => amos_hankel::<2>,
+        }
+    }
+
+    /// The Hankel kind for scalar corrections.
+    fn hankel_kind(self) -> Option<i32> {
+        match self {
+            Self::H1 => Some(1),
+            Self::H2 => Some(2),
+            _ => None,
+        }
+    }
+
+    /// The single-order AMOS dispatch, including continuation after Hankel's rotation.
+    fn method(self, z: C64, az: f64, v: f64) -> Method {
+        let continues = match self {
+            Self::J | Self::I => {
+                let method = amos::i_sequence_method(az, v);
+                // AMOS evaluates J via I at the argument rotated by ±π/2.
+                if self == Self::J
+                    && method == amos::IMethod::Uniform
+                    && amos::uses_uni2(c64(z.im, -z.re))
+                {
+                    return Method::JUniformUni2;
+                }
+                return Method::I(method);
+            },
+            Self::K => z.re < 0.0,
+            Self::JViaHankel | Self::H1 => z.im < 0.0,
+            Self::H2 => z.im > 0.0 || z.im == 0.0 && z.re < 0.0,
+            Self::Y => z.im != 0.0 || z.re < 0.0,
+        };
+        Method::K(amos::k_sequence_method(az, v, continues))
+    }
+}
+
+/// The requested order, preserving the sign of the first order.
+fn order(v: f64, i: usize) -> f64 {
+    if i == 0 { v } else { v + i as f64 }
+}
+
+/// Evaluates orders handled outside the scalar wrapper's usual AMOS driver.
+fn scalar_override<T: BesselArg>(
+    kind: Kind,
+    kode: i32,
+    v: f64,
+    z: C64,
+    scalar: impl FnOnce() -> T,
+) -> Option<T> {
+    // The scalar wrappers handle reflection and AMOS range errors.
+    if !(0.0..=AMOS_MAX_ORDER).contains(&v) {
+        return Some(scalar());
+    }
+
+    let x = z.re;
+    if T::REAL {
+        let value = match kind {
+            Kind::J => real_bessel_j_override(v, x),
+            Kind::Y => real_bessel_y_override(v, x),
+            Kind::I if x < 0.0 && v.fract() != 0.0 => return Some(scalar()),
+            Kind::K if kode == 1 && real_k_underflows(v, x) => Some(0.0),
+            _ => None,
+        };
+        if let Some(value) = value {
+            return Some(T::from(value));
+        }
+    }
+
+    let outside_range = match kind {
+        Kind::J if z.is_real() => jy_beyond_amos_range(v, x.abs()),
+        Kind::Y if z.is_real() => jy_beyond_amos_range(v, x),
+        Kind::K => cyl_bessel_k_overflows(v, z, kode == 2),
+        _ => false,
+    };
+    if outside_range {
+        return Some(scalar());
+    }
+
+    let m = kind.hankel_kind()?;
+    let value = if kode == 1 {
+        hankel_axis_coefficients(v, z, kode, m, false)
+            .and_then(|axis| hankel_from_axis_jy(axis, bessel_jy_large_order(v, x.abs())?))
+    } else {
+        scaled_hankel_axis(v, z, m)
+    };
+    value.map(|value| T::from_amos(value.into()))
+}
+
+/// Evaluates scalar overrides and groups the remaining orders by their AMOS dispatch.
+fn amos_sequence<const N: usize, T: BesselArg>(
+    kind: Kind,
+    kode: i32,
+    v: f64,
+    z: T,
+    scalar: fn(f64, T) -> T,
+) -> [T; N] {
+    let evaluate = |i| scalar(order(v, i), z);
+    let w = C64::from(z.into());
+    // The unscaled real I uses Cephes.
+    if N <= 1
+        || !v.is_finite()
+        || !w.is_finite()
+        || w == C64::ZERO
+        || T::REAL
+            && (kind == Kind::I && kode == 1 || w.re < 0.0 && matches!(kind, Kind::Y | Kind::K))
+    {
+        return core::array::from_fn(evaluate);
+    }
+
+    let mut result = [T::from_amos(C64::NAN.into()); N];
+    let az = w.norm();
+    let classify = |i, out: &mut T| {
+        let v = order(v, i);
+        if let Some(value) = scalar_override(kind, kode, v, w, || evaluate(i)) {
+            *out = value;
+            return None;
+        }
+        let kernel = if kind == Kind::J && j_uses_hankel(v, w) {
+            Kind::JViaHankel
+        } else {
+            kind
+        };
+        let method = kernel.method(w, az, v);
+        Some((kernel, method, amos::i_loses_significance(az, v, amos::MACH.0)))
+    };
+
+    let (mut start, mut run) = (0, None);
+    for i in 0..=N {
+        let key = result.get_mut(i).and_then(|out| classify(i, out));
+        if key != run || i - start == MAX_BATCH_LEN {
+            if let Some((kernel, method, _)) = run {
+                fill_batch((kernel, method), kode, v, w, start, &mut result[start..i], evaluate);
+            }
+            start = i;
+            run = key;
+        }
+    }
+    result
+}
+
+/// Fills one homogeneous batch, retrying scalar evaluation after AMOS range failures.
+fn fill_batch<T: BesselArg>(
+    (kind, method): (Kind, Method),
+    kode: i32,
+    v: f64,
+    z: C64,
+    start: usize,
+    out: &mut [T],
+    scalar: impl Fn(usize) -> T,
+) {
+    if out.len() == 1 {
+        out[0] = scalar(start);
+        return;
+    }
+    let from_hankel = kind == Kind::JViaHankel;
+    let kode = if from_hankel { 1 } else { kode };
+    let kernel = kind.kernel();
+    let first = order(v, start);
+    let n = out.len();
+    let mut scratch = [C64::NAN; MAX_BATCH_LEN];
+    let values = &mut scratch[..n];
+    let mut ierr = 0;
+    // Damping unscaled uni2 seeds avoids cancellation near the real J axis.
+    // Scaled uni1 instead applies the damping within its exponent.
+    if kode == 2 && method == Method::JUniformUni2 {
+        let nz = kernel(z, first, 1, n as i32, values, &mut ierr);
+        if nz == 0
+            && matches!(ierr, 0 | 3)
+            && values
+                .iter()
+                .all(|value| value.is_finite() && value.linf_norm().is_normal())
+        {
+            let exponent = -z.im.abs();
+            let factor = exponent.exp();
+            for (i, (out, &value)) in out.iter_mut().zip(values.iter()).enumerate() {
+                let scaled = if factor.is_normal() {
+                    value * factor
+                } else {
+                    c64(mul_exp(value.re, exponent), mul_exp(value.im, exponent))
+                };
+                *out = if scaled == C64::ZERO {
+                    scalar(start + i)
+                } else {
+                    T::from_amos(scaled.into())
+                };
+            }
+            return;
+        }
+    }
+
+    let nz = kernel(z, first, kode, n as i32, values, &mut ierr);
+    let real_hankel = kode == 1 && z.is_real() && kind.hankel_kind().is_some();
+    for (i, (out, &value)) in out.iter_mut().zip(values.iter()).enumerate() {
+        let value = if from_hankel {
+            c64(value.re, 0.0)
+        } else {
+            value
+        };
+        let real_underflow =
+            T::REAL && matches!(kind, Kind::J | Kind::JViaHankel | Kind::I) && value.re == 0.0;
+        let hankel_correction = real_hankel
+            && hankel_small_real_part(value)
+            && hankel_corrects_real_part(order(v, start + i), z, kode);
+        *out = if !matches!(ierr, 0 | 3)
+            || nz != 0
+            || !value.is_finite()
+            || value == C64::ZERO
+            || real_underflow
+            || hankel_correction
+        {
+            scalar(start + i)
+        } else {
+            T::from_amos(value.into())
+        };
+    }
+}
+
+macro_rules! sequence {
+    (
+        $name:ident, $scalar:ident, $kind:ident, $kode:literal,
+        $meaning:literal, $description:literal $(, $hankel:ident)?
+    ) => {
+        #[doc = concat!(
+            $meaning, " at $N$ consecutive orders.\n\n",
+            "Returns the values at the orders $v, v + 1, \\dots, v + N - 1$.\n",
+            sequence!(@domain $kind),
+            "\n# Types\n- `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).\n\n",
+            "# See also\n- [`", stringify!($scalar), "`] for ", $description, " at a single order.",
+        )]
+        #[must_use]
+        pub fn $name<const N: usize, T: BesselArg>(v: f64, z: T) -> sequence!(@type $($hankel)?) {
+            sequence!(@call $scalar, $kind, $kode, v, z $(, $hankel)?)
+        }
+    };
+    (@domain J) => { "For negative `f64` arguments, noninteger orders give NaNs.\n" };
+    (@domain I) => { "For negative `f64` arguments, noninteger orders give NaNs.\n" };
+    (@domain Y) => { "Negative `f64` arguments give NaNs.\n" };
+    (@domain K) => { "Negative `f64` arguments give NaNs.\n" };
+    (@domain $hankel:ident) => { "" };
+    (@type) => { [T; N] };
+    (@type hankel) => { [Complex<f64>; N] };
+    (@call $scalar:ident, $kind:ident, $kode:literal, $v:ident, $z:ident) => {
+        amos_sequence(Kind::$kind, $kode, $v, $z, $scalar)
+    };
+    (@call $scalar:ident, $kind:ident, $kode:literal, $v:ident, $z:ident, hankel) => {
+        amos_sequence(Kind::$kind, $kode, $v, $z.into(), $scalar)
+    };
+}
+
+sequence!(bessel_j_seq, bessel_j, J, 1, "Bessel function of the first kind, $J_v(z)$", "$J_v(z)$");
+sequence!(
+    bessel_je_seq,
+    bessel_je,
+    J,
+    2,
+    "Scaled Bessel function $e^{-\\lvert\\operatorname{Im} z\\rvert} J_v(z)$",
+    "scaled $J_v(z)$"
+);
+sequence!(bessel_y_seq, bessel_y, Y, 1, "Bessel function of the second kind, $Y_v(z)$", "$Y_v(z)$");
+sequence!(
+    bessel_ye_seq,
+    bessel_ye,
+    Y,
+    2,
+    "Scaled Bessel function $e^{-\\lvert\\operatorname{Im} z\\rvert} Y_v(z)$",
+    "scaled $Y_v(z)$"
+);
+sequence!(
+    bessel_i_seq,
+    bessel_i,
+    I,
+    1,
+    "Modified Bessel function of the first kind, $I_v(z)$",
+    "$I_v(z)$"
+);
+sequence!(
+    bessel_ie_seq,
+    bessel_ie,
+    I,
+    2,
+    "Scaled modified Bessel function $e^{-\\lvert\\operatorname{Re} z\\rvert} I_v(z)$",
+    "scaled $I_v(z)$"
+);
+sequence!(
+    bessel_k_seq,
+    bessel_k,
+    K,
+    1,
+    "Modified Bessel function of the second kind, $K_v(z)$",
+    "$K_v(z)$"
+);
+sequence!(
+    bessel_ke_seq,
+    bessel_ke,
+    K,
+    2,
+    "Scaled modified Bessel function $e^z K_v(z)$",
+    "scaled $K_v(z)$"
+);
+sequence!(
+    hankel_1_seq,
+    hankel_1,
+    H1,
+    1,
+    "Hankel function of the first kind, $H_v^{(1)}(z)$",
+    "$H_v^{(1)}(z)$",
+    hankel
+);
+sequence!(
+    hankel_1e_seq,
+    hankel_1e,
+    H1,
+    2,
+    "Scaled Hankel function $e^{-iz} H_v^{(1)}(z)$",
+    "scaled $H_v^{(1)}(z)$",
+    hankel
+);
+sequence!(
+    hankel_2_seq,
+    hankel_2,
+    H2,
+    1,
+    "Hankel function of the second kind, $H_v^{(2)}(z)$",
+    "$H_v^{(2)}(z)$",
+    hankel
+);
+sequence!(
+    hankel_2e_seq,
+    hankel_2e,
+    H2,
+    2,
+    "Scaled Hankel function $e^{iz} H_v^{(2)}(z)$",
+    "scaled $H_v^{(2)}(z)$",
+    hankel
+);

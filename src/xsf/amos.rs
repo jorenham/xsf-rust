@@ -213,13 +213,16 @@ fn on_scale(e: f64, elim: f64) -> bool {
 /// reach 1. K keeps `on_scale`, as its refined estimate can miss an overflow, such as of
 /// `K_10(-1e-30 i) = -1.9e308`.
 fn i_max_log(fnu: f64, z: C64, tol: f64) -> f64 {
-    // As in `besi`
-    let aa = (0.5 / tol).min(I1MACH[8] * 0.5).sqrt();
-    if fnu.max(z.norm()) > aa {
+    if i_loses_significance(z.norm(), fnu, tol) {
         MAXLOG
     } else {
         MAXLOG - tol.ln()
     }
+}
+
+/// The argument-reduction limit used by `besi` and by the I expansion's overflow screen.
+pub(super) fn i_loses_significance(az: f64, v: f64, tol: f64) -> bool {
+    az.max(v) > (0.5 / tol).min(I1MACH[8] * 0.5).sqrt()
 }
 
 /// Whether `exp(e)` is on scale for I, i.e. neither underflows past `exp(-elim)` nor exceeds
@@ -2639,7 +2642,81 @@ pub(crate) fn besy(z: C64, fnu: f64, kode: i32, n: i32, cy: &mut [C64], ierr: &m
     nz
 }
 
-#[allow(clippy::collapsible_else_if)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum IMethod {
+    Series,
+    LargeArgument,
+    MillerSeries,
+    MillerWronskian,
+    RaisedUniform,
+    Uniform,
+}
+
+/// The initial `binu` evaluator for one order.
+#[inline]
+pub(super) fn i_sequence_method(az: f64, v: f64) -> IMethod {
+    let (.., rl, fnul) = MACH;
+    let dfnu = v + 1.0 - 1.0;
+    if binu_uses_series(az, dfnu) {
+        IMethod::Series
+    } else if binu_uses_large_argument(az, dfnu, rl) {
+        IMethod::LargeArgument
+    } else if v > fnul || az > fnul {
+        if uniform_order_increment(v, fnul) == 0 {
+            IMethod::Uniform
+        } else {
+            IMethod::RaisedUniform
+        }
+    } else if az <= rl {
+        IMethod::MillerSeries
+    } else {
+        IMethod::MillerWronskian
+    }
+}
+
+/// Whether `binu` starts with the power series.
+fn binu_uses_series(az: f64, dfnu: f64) -> bool {
+    az <= 2.0 || az * az * 0.25 <= dfnu + 1.0
+}
+
+/// Whether `binu` uses the large-argument asymptotic expansion after the series gate.
+fn binu_uses_large_argument(az: f64, dfnu: f64, rl: f64) -> bool {
+    if az < rl {
+        return false;
+    }
+    dfnu <= 1.0 || az + az >= dfnu * dfnu
+}
+
+/// The increment `binu` uses to raise the top order before calling `buni`.
+fn uniform_order_increment(v: f64, fnul: f64) -> i32 {
+    (fnul - v).max(-1.0) as i32 + 1
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum KMethod {
+    Ordinary(Option<IMethod>),
+    SmallArgumentCheck(Option<IMethod>),
+    Screened(Option<IMethod>),
+    Uniform,
+}
+
+/// The `besk`/`besh` method for one order, including the I dispatch in `acon`.
+#[inline]
+pub(super) fn k_sequence_method(az: f64, v: f64, continues: bool) -> KMethod {
+    let (tol, .., fnul) = MACH;
+    if v > fnul {
+        return KMethod::Uniform;
+    }
+    let i = continues.then(|| i_sequence_method(az, v));
+    if v > 2.0 {
+        KMethod::Screened(i)
+    } else if v > 0.5 && az <= tol {
+        KMethod::SmallArgumentCheck(i)
+    } else {
+        KMethod::Ordinary(i)
+    }
+}
+
 fn binu(
     z: C64,
     fnu: f64,
@@ -2665,7 +2742,6 @@ fn binu(
     let inw: i32;
     let mut nlast: i32 = 0;
     let mut nn: i32;
-    let mut nui: i32;
     let mut nw: i32;
     let mut nz: i32;
 
@@ -2673,7 +2749,7 @@ fn binu(
     let az: f64 = z.norm();
     nn = n;
     dfnu = fnu + f64::from(n) - 1.0;
-    if (az <= 2.) || (az * az * 0.25 <= (dfnu + 1.0)) {
+    if binu_uses_series(az, dfnu) {
         /* GOTO 10 */
         nw = seri(z, fnu, kode, nn, cy, tol, elim, alim);
         inw = nw.abs();
@@ -2687,45 +2763,27 @@ fn binu(
         }
         dfnu = fnu + f64::from(nn) - 1.0;
     }
-    /* GOTO 30 conditions*/
-    //
-    // ASYMPTOTIC EXPANSION FOR LARGE Z
-    //
-    if az < rl {
-        /* 40 */
-        if dfnu <= 1.0 {
-            /* 70 */
-            //
-            // MILLER ALGORITHM NORMALIZED BY THE SERIES
-            //
-            nw = mlri(z, fnu, kode, nn, cy, tol);
-            if nw < 0 {
-                nz = -1;
-                if nw == -2 {
-                    nz = -2;
-                }
-                return nz;
+    // Miller algorithm normalized by the series.
+    if az < rl && dfnu <= 1.0 {
+        nw = mlri(z, fnu, kode, nn, cy, tol);
+        if nw < 0 {
+            nz = -1;
+            if nw == -2 {
+                nz = -2;
             }
-            return nz;
         }
-        /* GO TO 50 */
-    } else {
-        if (dfnu <= 1.0) || (az + az >= dfnu * dfnu) {
-            /* 30 */
-            //
-            // ASYMPTOTIC EXPANSION FOR LARGE Z
-            //
-            nw = asyi(z, fnu, kode, nn, cy, rl, tol, elim, alim);
-            if nw < 0 {
-                nz = -1;
-                if nw == -2 {
-                    nz = -2;
-                }
-                return nz;
+        return nz;
+    }
+    // Asymptotic expansion for large z.
+    if binu_uses_large_argument(az, dfnu, rl) {
+        nw = asyi(z, fnu, kode, nn, cy, rl, tol, elim, alim);
+        if nw < 0 {
+            nz = -1;
+            if nw == -2 {
+                nz = -2;
             }
-            return nz;
         }
-        /* GO TO 50 */
+        return nz;
     }
     /* 50 */
     //
@@ -2750,8 +2808,7 @@ fn binu(
         //
         // INCREMENT FNU+NN-1 UP TO FNUL, COMPUTE AND RECUR BACKWARD
         //
-        nui = (fnul - dfnu).max(-1.0) as i32 + 1;
-        nui = if nui > 0 { nui } else { 0 };
+        let nui = uniform_order_increment(dfnu, fnul);
         nw = buni(z, fnu, kode, nn, cy, nui, &mut nlast, fnul, tol, elim, alim);
         if nw < 0 {
             nz = -1;
@@ -3739,6 +3796,12 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
     }
 }
 
+/// Whether the uniform I expansion uses the rotated J expansion in `uni2`.
+#[inline]
+pub(super) fn uses_uni2(z: C64) -> bool {
+    z.im.abs() > z.re.abs() * SQRT_3
+}
+
 fn buni(
     z: C64,
     fnu: f64,
@@ -3778,7 +3841,6 @@ fn buni(
     let mut sti: f64;
     let mut stm: f64;
     let mut iflag: i32;
-    let mut iform: i32;
     let mut k: i32;
     let nl: i32;
     let mut nz: i32;
@@ -3787,16 +3849,9 @@ fn buni(
     let mut bry = [0.0_f64; 3];
 
     nz = 0;
-    let xx: f64 = z.re;
-    let yy: f64 = z.im;
-    ax = xx.abs() * SQRT_3;
-    ay = yy.abs();
-    iform = 1;
-    if ay > ax {
-        iform = 2;
-    }
+    let uni2_sector = uses_uni2(z);
     if nui == 0 {
-        if iform != 2 {
+        if !uni2_sector {
             uni1(z, fnu, kode, n, y, &mut nw, nlast, fnul, tol, elim, alim);
         } else {
             uni2(z, fnu, kode, n, y, &mut nw, nlast, fnul, tol, elim, alim);
@@ -3814,7 +3869,7 @@ fn buni(
     fnui = f64::from(nui);
     let dfnu: f64 = fnu + f64::from(n - 1);
     let gnu: f64 = dfnu + fnui;
-    if iform != 2 {
+    if !uni2_sector {
         //
         // ASYMPTOTIC EXPANSION FOR I(FNU,Z) FOR LARGE FNU APPLIED IN
         // -PI/3 <= ARG(Z) <= PI/3
