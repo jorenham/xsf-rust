@@ -447,7 +447,8 @@ fn test_ndtr_rounded_limits() {
         assert_eq!(xsf::log_ndtr(x), -core::f64::consts::LN_2);
     }
     assert_eq!(xsf::ndtr(8.5), 1.0);
-    assert!(xsf::log_ndtr(8.5) < 0.0);
+    let y = xsf::log_ndtr(8.5);
+    assert!(y.is_finite() && y < 0.0);
 }
 
 #[test]

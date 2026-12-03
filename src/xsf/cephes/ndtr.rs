@@ -216,7 +216,8 @@ pub(crate) fn ndtr(a: f64) -> f64 {
         // Unlike in xsf, integrate the density at the unscaled argument to preserve monotonicity.
         ndtr_central(a)
     } else {
-        // Unlike in xsf, skip the upper tail once density(a) / a is below half an ulp.
+        // Unlike in xsf, skip the upper tail: at 8.5 its Mills bound density(a) / a < 9.7e-18
+        // is below 2^-54, half the spacing below 1.
         if a >= 8.5 {
             return 1.0;
         }
@@ -343,7 +344,7 @@ pub(crate) fn mul_exp_sq(m: f64, c: f64, x: f64) -> f64 {
     // exp(u + v) = exp(s) exp(e) ~ exp(s) (1 + e), with s + e = u + v exactly (Fast2Sum)
     let s = u + v;
     let e = (u - s) + v;
-    // Below -709, exp(s) is subnormal. Skip it before rescaling.
+    // ln(MIN_POSITIVE) ~= -708.4, so exp(s) is subnormal below -709. Skip it before rescaling.
     let g = if s < -709.0 { 0.0 } else { s.exp() };
     if g < f64::MIN_POSITIVE {
         // exp(s) is subnormal: apply m first, so that only the final product rounds there
