@@ -32,35 +32,18 @@ const ORIGIN_RADIUS: f64 = 1e-5;
 const JACOBI_QUADRATIC_MIN_PARAM: f64 = pow2(342);
 
 mod sealed {
-    pub trait PointInput: Sized {}
-
-    impl<Z: OrthoPolyArg> PointInput for Z {}
-    impl<const L: usize> PointInput for [f64; L] {}
-
-    pub trait JacobiInput: Sized {
+    pub trait PointInput: Sized {
         fn div_by(self, rhs: f64) -> Self;
-    }
-
-    impl<Z: OrthoPolyArg> JacobiInput for Z {
-        #[inline]
-        fn div_by(self, rhs: f64) -> Self {
-            self / rhs
-        }
-    }
-
-    impl<const L: usize> JacobiInput for [f64; L] {
-        #[inline]
-        fn div_by(self, rhs: f64) -> Self {
-            self.map(|x| x / rhs)
-        }
-    }
-
-    pub trait ChebyshevInput: Sized {
         fn scale(self, factor: f64) -> Self;
         fn shift(self) -> Self;
     }
 
-    impl<Z: OrthoPolyArg> ChebyshevInput for Z {
+    impl<Z: OrthoPolyArg> PointInput for Z {
+        #[inline]
+        fn div_by(self, rhs: f64) -> Self {
+            self / rhs
+        }
+
         #[inline]
         fn scale(self, factor: f64) -> Self {
             self * factor
@@ -72,7 +55,12 @@ mod sealed {
         }
     }
 
-    impl<const L: usize> ChebyshevInput for [f64; L] {
+    impl<const L: usize> PointInput for [f64; L] {
+        #[inline]
+        fn div_by(self, rhs: f64) -> Self {
+            self.map(|x| x / rhs)
+        }
+
         #[inline]
         fn scale(self, factor: f64) -> Self {
             self.map(|x| x * factor)
@@ -590,7 +578,7 @@ fn jacobi_segment_recurrence(x: f64, n: f64, lam: f64, c: f64) -> Option<(f64, f
 // Legendre
 //
 
-pub trait JacobiArg<N>: sealed::JacobiInput {
+pub trait JacobiArg<N>: sealed::PointInput {
     fn eval_jacobi(self, n: N, alpha: f64, beta: f64) -> Self;
     fn eval_legendre(self, n: N) -> Self;
 
@@ -1803,7 +1791,7 @@ pub fn eval_gegenbauer<N, Z: GegenbauerArg<N>>(n: N, alpha: f64, z: Z) -> Z {
 // Chebyshev U (second kind)
 //
 
-pub trait ChebyshevArg<N>: sealed::ChebyshevInput {
+pub trait ChebyshevArg<N>: sealed::PointInput {
     fn eval_chebyshev_t(self, n: N) -> Self;
     fn eval_chebyshev_u(self, n: N) -> Self;
 

@@ -1420,7 +1420,7 @@ fn test_eval_hermite_batch_matches_scalar_bits() {
     fn check<const L: usize>() {
         let cases: [BatchCase<u32, L>; 2] =
             [("H", eval_hermite_h, eval_hermite_h), ("He", eval_hermite_he, eval_hermite_he)];
-        for n in [u32::MIN, 1, 2, 50, 300] {
+        for n in [u32::MIN, 1, 2, 3, 50, 300] {
             check_batch_bits(n, &BATCH_POINTS, &cases);
         }
         // NaN inputs bypass the recurrence.
