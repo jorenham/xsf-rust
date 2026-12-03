@@ -8,7 +8,7 @@ use num_complex::Complex;
 use num_traits::ToPrimitive;
 
 use crate::ext::{ln_dd, ln_gamma_stirling};
-use crate::utils::{EGAMMA, FRAC_PI_SQ_6, LN_PI, is_neg_int, mul_exp, neg_if_odd, pow2};
+use crate::utils::{EGAMMA, FRAC_PI_SQ_6, LN_PI, is_neg_int, mul_exp, neg_if_odd};
 use crate::xsf::airy::{airy, airy_scaled};
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, ViaC64, c64};
@@ -907,7 +907,7 @@ fn cyl_bessel_ye_c64(v: f64, z: C64) -> C64 {
         z,
         c64(-z.im.abs(), 0.0),
         |kode| cyl_bessel_y_kode(v, z, kode),
-        || scaled_bessel_y_on_imaginary_axis(v, z).or_else(|| scaled_bessel_from_k(v, z, false)),
+        || scaled_bessel_y_on_imaginary_axis(v, z).or_else(|| scaled_bessel_from_k(v, z, 0)),
     )
 }
 
@@ -1006,9 +1006,9 @@ fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
         || {
             if sign * z.im < 0.0 {
                 // Unlike in xsf, recover a failed damped Hankel value on the imaginary axis.
-                damped_hankel_on_imaginary_axis(v, z).or_else(|| scaled_bessel_from_k(v, z, true))
+                damped_hankel_on_imaginary_axis(v, z).or_else(|| scaled_bessel_from_k(v, z, m))
             } else {
-                scaled_hankel_overflow(v, z)
+                scaled_bessel_from_k(v, z, m)
             }
         },
     )
@@ -1061,110 +1061,48 @@ fn damped_hankel_axis_projection(v: f64, y: f64, i: f64, k: f64) -> C64 {
     if y < 0.0 { value.conj() } else { value }
 }
 
-// Limit the relative error from cancellation in either projection.
-const MAX_PROJECTION_RATIO: f64 = 8.0;
-
-// Unlike in xsf, recover the damped Hankel and Y when their continued K term
-// dominates I and the ordinary intermediate K values overflow. This
-// uses the K continuations (DLMF 10.27.8 and 10.27.11) and
-// H1 = 2J - H2 (DLMF 10.4.4).
+// Unlike in xsf, apply the Y or Hankel scale to the dominant K term before exponentiation.
+// Use the K continuations (DLMF 10.27.8 and 10.27.11) and H1 = 2J - H2 (DLMF 10.4.4).
 #[cold]
-fn scaled_bessel_from_k(v: f64, z: C64, hankel: bool) -> Option<C64> {
-    let w = c64(z.im.abs(), z.re);
+fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     let order = v.abs();
-    let k = rotate(amos::k_with_decay(order, w)?, 0.5 * order) * FRAC_2_PI;
-    // Unlike in xsf, apply the order reflection (DLMF 10.4.5 and 10.4.6)
-    // to the recovered projection.
-    let value = if hankel {
-        let value = c64(0.0, -1.0) * k * C64::cis(-z.re);
-        if v < 0.0 { rotate(value, order) } else { value }
-    } else if v < 0.0 {
-        let cos = cephes_cospi(order);
-        // When the Y term vanishes, the existing J evaluation supplies the result.
-        if cos == 0.0 {
-            return None;
-        }
-        -cos * k
-    } else {
-        -k
-    };
-    let (re, im) = (value.re.abs(), value.im.abs());
-    let value = if re.min(im) >= re.max(im) / MAX_PROJECTION_RATIO {
-        value
-    } else if hankel && v < 0.0 && order.fract() == 0.5 {
-        half_integer_hankel_from_k(order, w)?
-    } else {
-        return None;
-    };
-    Some(if z.im < 0.0 { value } else { value.conj() })
-}
-
-// Unlike in xsf, use the exact half-integer K seed (DLMF 10.39.2) and
-// recurrence (DLMF 10.29.1) when the continued Debye result loses a projection.
-fn half_integer_hankel_from_k(order: f64, w: C64) -> Option<C64> {
-    const STEP: i32 = 400;
-    // Start at orders -1/2 and 1/2 with the 2/pi prefactor from the Hankel
-    // connection formula already applied. Leave exp(-w) until the end.
-    let seed = c64(FRAC_2_PI.sqrt(), 0.0) / w.sqrt();
-    let (mut previous, mut current) = (seed, seed);
-    let (mut previous_bound, mut bound) = (seed.norm(), seed.norm());
-    let inverse = 1.0 / w;
-    let inverse_norm = inverse.norm();
-    let mut shift = 0.0;
-    for n in 0..order as i32 {
-        let coefficient = f64::from(2 * n + 1);
-        (previous, current) = (current, (coefficient * inverse) * current + previous);
-        (previous_bound, bound) =
-            (bound, (coefficient * inverse_norm).mul_add(bound, previous_bound));
-        if bound > const { pow2(STEP) } {
-            let scale = const { pow2(-STEP) };
-            previous *= scale;
-            current *= scale;
-            previous_bound *= scale;
-            bound *= scale;
-            shift += f64::from(STEP);
-        }
-    }
-
-    // The two exp(-w) factors come from the K seed and the Hankel scaling.
-    // The remaining phase comes from the connection and order reflection.
-    let projected = rotate(current * C64::cis(-2.0 * w.im), 1.5 * order - 0.5);
-    // The norm majorant tracks perturbations from all recurrence steps, including
-    // two successive complex products in the projection and continuation.
-    let error = 32.0 * f64::EPSILON * order * bound;
-    if projected.re.abs().min(projected.im.abs()) < 1e9 * error {
-        return None;
-    }
-
-    let exponent = LOG2 * shift - 2.0 * w.re;
-    let value = projected.mul_exp(f64::from(exponent));
-    let range = 2.0 * f64::MIN_POSITIVE..=0.5 * f64::MAX;
-    (range.contains(&value.re.abs()) && range.contains(&value.im.abs())).then_some(value)
-}
-
-// Unlike in xsf, classify both components before evaluating the overflowing exponential.
-#[cold]
-fn scaled_hankel_overflow(v: f64, z: C64) -> Option<C64> {
     let w = c64(z.im.abs(), z.re);
-    let (factor, exponent) = amos::k_debye_parts(v.abs(), w)?;
-    let scaled_exponent = exponent + w;
-    // Keep a factor-of-two margin beyond overflow for both projections.
-    let limit = MAXLOG + LN_2;
-    if exponent.re <= 0.0 || scaled_exponent.re <= limit {
+    let (factor, exponent) = amos::k_debye_parts(order, w)?;
+    // Work in the lower half-plane, where H2(z) is proportional to K(i*z).
+    // Reflect the order before applying the real exponential.
+    let k = FRAC_2_PI * factor;
+    let (shift, prefactor) = if m == 0 {
+        (c64(-w.re, 0.0), -cephes_cospi(v.min(0.0)) * rotate(k, 0.5 * order))
+    } else if (m == 2) == (z.im < 0.0) {
+        (w, rotate(C64::I * k, 0.5 * v))
+    } else {
+        (-w, rotate(rotate(-C64::I * k, 0.5 * order), (-v).max(0.0)))
+    };
+    // Omit I for Y and continued H when I/K is of order epsilon squared or less.
+    if !(exponent.re > 0.0) || (shift.re < 0.0 && exponent.re < -f64::EPSILON.ln()) {
         return None;
     }
-
-    // H_2e in the lower half-plane has a factor 2i/pi (DLMF 10.27.8).
-    // Conjugate for H_1e in the upper.
-    let phase = factor * C64::cis(scaled_exponent.im);
-    let value = rotate(C64::I * phase, 0.5 * v);
-    let value = if z.im < 0.0 { value } else { value.conj() };
-    let (re, im) = (value.re.abs(), value.im.abs());
-    let minor = re.min(im);
-    (value.is_finite()
-        && minor >= re.max(im) / MAX_PROJECTION_RATIO
-        && scaled_exponent.re + (FRAC_2_PI * minor).ln() > limit)
-        .then(|| value * f64::INFINITY)
+    // Keep the low words of v * log((v + s) / w) - s, s = sqrt(v^2 + w^2).
+    let (x, y) = (Dd::new(w.re), Dd::new(w.im));
+    let a = (x - y) * (x + y) + Dd::new(order) * order;
+    let b = x * y * 2.0;
+    let sr = (((a * a + b * b).sqrt() + a) * 0.5).sqrt();
+    let si = x * y / sr;
+    let u = sr + order;
+    let (r, t) = (si / u, y / x);
+    let log_ratio = ln_dd(u) - ln_dd(x) + 0.5 * ln_dd((r * r + 1.0) / (t * t + 1.0));
+    let arg_ratio = (r - t).atan2(r * t + 1.0);
+    let (sin, cos) = (order * arg_ratio - si + shift.im).sin_cos();
+    let value = prefactor * c64(cos, sin);
+    // A component below the roundoff of the projection has an unresolved sign.
+    if !(value.re.abs().min(value.im.abs()) > f64::EPSILON * factor.norm()) {
+        return None;
+    }
+    let exponent = order * log_ratio - sr + shift.re;
+    // Split a subnormal exponential so only the final product rounds to subnormal.
+    let scale = exponent.hi.max(f64::MIN_POSITIVE.ln());
+    let value = value.mul_exp((exponent - scale).hi).mul_exp(scale);
+    Some(if z.im < 0.0 { value } else { value.conj() })
 }
 
 fn hankel_corrects_real_part(v: f64, z: C64, kode: i32) -> bool {

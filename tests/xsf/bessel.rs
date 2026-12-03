@@ -629,6 +629,31 @@ fn test_scaled_bessel_negative_order_with_overflowing_unscaled_value() {
 }
 
 #[test]
+fn test_scaled_bessel_near_large_order_overflow() {
+    // Arb, with the exponential scale applied before rounding either part.
+    let z = c64(27.3, -184.8);
+    let h = c64(2.410_034_295_804_514_5e266, 2.319_707_555_712_394_8e265);
+    for (actual, expected) in [
+        (xsf::bessel_ye(-750.2, z), c64(1.954_746_834_373_763_2e266, 1.254_718_910_375_089_4e265)),
+        (xsf::hankel_1e(-750.2, z), h),
+        (xsf::hankel_2e(-750.2, z.conj()), h.conj()),
+        (
+            xsf::hankel_2e(613.0, c64(25.0, -184.8)),
+            c64(1.394_387_453_988_466e307, -9.855_605_079_632_953e307),
+        ),
+    ] {
+        np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 1e-13);
+    }
+}
+
+#[test]
+fn test_scaled_bessel_y_subnormal() {
+    // Arb, rounded after scaling both components.
+    let y = xsf::bessel_ye(1202.0, c64(2.0, -775.9));
+    assert_eq!(y, c64(-11.0 * DENORM_MIN, 6.0 * DENORM_MIN));
+}
+
+#[test]
 fn test_scaled_hankel_recovers_both_overflow_signs() {
     let z = c64(24.827_927_967_836_224, -184.775_114_068_472_28);
     // Arb, with the Hankel phase and magnitude scaled before rounding.
