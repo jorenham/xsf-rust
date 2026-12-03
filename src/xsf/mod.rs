@@ -153,7 +153,7 @@ pub use zeta::{riemann_zeta, zeta, zetac};
 
 pub(crate) use airy::airy_ai_zeros_vec;
 pub(crate) use binom::xsf_binom;
-pub(crate) use cdflib::find_positive_root;
+pub(crate) use cdflib::{find_positive_root, find_positive_root_from};
 pub(crate) use exp::cexpm1;
 pub(crate) use hyp2f1::{Hyp2F1Arg, hyp2f1_continued_c64, hyp2f1_cut_limit};
 pub(crate) use loggamma::zlog1_c64;

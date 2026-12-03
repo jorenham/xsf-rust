@@ -327,6 +327,11 @@ fn test_chndtri_chndtridf_chndtrinc() {
         [1.702_160_569_678_88e-309],
         rtol = 1e-12
     );
+    // The seed hits a rounded CDF tie at 8^-340. The search from 1 returns 8^-339.
+    let p = xsf::chndtr(0.125_f64.powi(340), 1e-12, 12.0);
+    assert_eq!(xsf::chndtri(p, 1e-12, 12.0), 0.125_f64.powi(339));
+    // Roundoff in the recurrence dominates the small-x estimate.
+    assert!(xsf::chndtri(1.0 - f64::EPSILON / 2.0, 1e-20, 1e-20) > 1.0);
     // the limits where the CDF is smallest or largest
     assert_eq!(xsf::chndtri(0.0, 1.0, 1.0), 0.0);
     assert_eq!(xsf::chndtri(1.0, 1.0, 1.0), f64::INFINITY);
