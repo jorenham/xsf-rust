@@ -2381,6 +2381,7 @@ impl BesselZerosOrder for u32 {
     }
 }
 
+// Unlike in xsf, `bessel_zeros` also accepts real orders.
 impl BesselZerosOrder for f64 {
     #[inline]
     fn bessel_zeros<const N: usize>(self) -> [[f64; N]; 4] {
