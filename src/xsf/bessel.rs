@@ -337,7 +337,7 @@ fn cyl_bessel_ie_f64(v: f64, x: f64) -> f64 {
     let ie = cyl_bessel_ie_c64(v, c64(x, 0.0)).re;
     // the e^-x K_{-v}(x) term of the lower orders is lost if exp(-2x) underflows
     if ie.is_infinite() && (-2.0 * x).exp() >= f64::MIN_POSITIVE {
-        return cyl_bessel_overflow(cyl_bessel_ie_c64, 1.0, v, x, ie);
+        return cyl_bessel_ie_overflow(v, x, ie);
     }
     // Unlike in xsf (scipy/xsf#403), use cephes for e^-|x| I_v(x) if AMOS underflowed and e^-|x| is
     // normal.
@@ -571,6 +571,25 @@ fn cyl_bessel_overflow(f: fn(f64, C64) -> C64, c: f64, v: f64, x: f64, res: f64)
         return if f1.is_finite() { f1 } else { res };
     }
     res
+}
+
+/// `cyl_bessel_overflow` for the reflected `e^-x I_v`. Unlike in xsf, skip the retries if even the
+/// lowest seed overflows in AMOS K: for `x <= 1` and order `a > 2`, `w = sqrt(1 + (x / a)^2)`
+/// is below `ln(2 a)`, so the K exponent `a (ln((1 + w) a / x) - w) + x` exceeds `-a ln(x)`.
+#[cold]
+fn cyl_bessel_ie_overflow(v: f64, x: f64, ie: f64) -> f64 {
+    let order = -v;
+    let seed = order - f64::from(MAX_OVERFLOW_RETRY);
+    if seed > 2.0
+        && order <= AMOS_MAX_ORDER
+        // Keep x/order normal and 2*order/x finite in AMOS.
+        && x >= f64::MIN_POSITIVE * order
+        && x <= 1.0
+        && -seed * x.ln() > MAXLOG
+    {
+        return ie;
+    }
+    cyl_bessel_overflow(cyl_bessel_ie_c64, 1.0, v, x, ie)
 }
 
 /// `cyl_bessel_overflow` for J and Y. Unlike in xsf, skip the retries if every upper seed would
