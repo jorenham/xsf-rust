@@ -1348,12 +1348,54 @@ fn test_eval_chebyshev_u() {
     );
 }
 
+type BatchCase<N, const L: usize> = (&'static str, fn(N, [f64; L]) -> [f64; L], fn(N, f64) -> f64);
+
+fn check_batch_bits<N: Copy + core::fmt::Debug, const L: usize>(
+    params: N,
+    points: &[f64],
+    cases: &[BatchCase<N, L>],
+) {
+    for start in 0..points.len() {
+        let x = core::array::from_fn(|i| points[(start + i) % points.len()]);
+        for &(name, batch, scalar) in cases {
+            for (x, y) in x.into_iter().zip(batch(params, x)) {
+                assert_eq!(bits(y), bits(scalar(params, x)), "{name}, L={L}, {params:?}, x={x:?}");
+            }
+        }
+    }
+}
+
+const BATCH_NANS: [f64; 3] =
+    [f64::NAN, f64::from_bits(0xfff8_0000_0000_0035), f64::from_bits(0x7ff0_0000_0000_0035)];
+
+const BATCH_POINTS: [f64; 21] = [
+    -1.0,
+    -0.75,
+    -0.5,
+    -DENORM_MIN,
+    -0.0,
+    0.0,
+    DENORM_MIN,
+    0.25,
+    0.5,
+    0.75,
+    1.0,
+    1.0 + f64::EPSILON,
+    2.0,
+    -2.0,
+    f64::MAX,
+    -f64::MAX,
+    f64::INFINITY,
+    f64::NEG_INFINITY,
+    BATCH_NANS[0],
+    BATCH_NANS[1],
+    BATCH_NANS[2],
+];
+
 #[test]
 fn test_eval_chebyshev_batch_matches_scalar_bits() {
     fn check<const L: usize>(n: i32, points: &[f64]) {
-        type Case<const L: usize> =
-            (&'static str, fn(i32, [f64; L]) -> [f64; L], fn(i32, f64) -> f64);
-        let cases: [Case<L>; 6] = [
+        let cases: [BatchCase<i32, L>; 6] = [
             ("T", eval_chebyshev_t, eval_chebyshev_t),
             ("U", eval_chebyshev_u, eval_chebyshev_u),
             ("C", eval_chebyshev_c, eval_chebyshev_c),
@@ -1361,48 +1403,65 @@ fn test_eval_chebyshev_batch_matches_scalar_bits() {
             ("shifted T", eval_sh_chebyshev_t, eval_sh_chebyshev_t),
             ("shifted U", eval_sh_chebyshev_u, eval_sh_chebyshev_u),
         ];
-        for start in 0..points.len() {
-            let x = core::array::from_fn(|i| points[(start + i) % points.len()]);
-            for (name, batch, scalar) in cases {
-                for (x, y) in x.into_iter().zip(batch(n, x)) {
-                    assert_eq!(bits(y), bits(scalar(n, x)), "{name}, L={L}, n={n}, x={x:?}");
-                }
-            }
-        }
+        check_batch_bits(n, points, &cases);
     }
 
-    let nans =
-        [f64::NAN, f64::from_bits(0xfff8_0000_0000_0035), f64::from_bits(0x7ff0_0000_0000_0035)];
-    let points = [
-        -1.0,
-        -0.75,
-        -0.5,
-        -DENORM_MIN,
-        -0.0,
-        0.0,
-        DENORM_MIN,
-        0.25,
-        0.5,
-        0.75,
-        1.0,
-        1.0 + f64::EPSILON,
-        2.0,
-        -2.0,
-        f64::MAX,
-        -f64::MAX,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-        nans[0],
-        nans[1],
-        nans[2],
-    ];
     for n in [-51, -3, -2, -1, 0, 1, 2, 3, 50, 300] {
-        check::<0>(n, &points);
-        check_batch_lengths!(check, 8, n, &points);
+        check::<0>(n, &BATCH_POINTS);
+        check_batch_lengths!(check, 8, n, &BATCH_POINTS);
     }
     // Non-NaN calls at this degree take billions of recurrence steps.
-    check::<0>(i32::MIN, &nans);
-    check::<5>(i32::MIN, &nans);
+    check::<0>(i32::MIN, &BATCH_NANS);
+    check::<5>(i32::MIN, &BATCH_NANS);
+}
+
+#[test]
+fn test_eval_hermite_batch_matches_scalar_bits() {
+    fn check<const L: usize>() {
+        let cases: [BatchCase<u32, L>; 2] =
+            [("H", eval_hermite_h, eval_hermite_h), ("He", eval_hermite_he, eval_hermite_he)];
+        for n in [u32::MIN, 1, 2, 3, 50, 300] {
+            check_batch_bits(n, &BATCH_POINTS, &cases);
+        }
+        // NaN inputs bypass the recurrence.
+        check_batch_bits(u32::MAX, &BATCH_NANS, &cases);
+    }
+    check::<0>();
+    check_batch_lengths!(check, 8);
+}
+
+#[test]
+fn test_eval_laguerre_batch_matches_scalar_bits() {
+    fn check<const L: usize>() {
+        let ordinary: [BatchCase<i32, L>; 1] = [("L", eval_laguerre, eval_laguerre)];
+        let generalized: [BatchCase<(i32, f64), L>; 1] = [(
+            "generalized L",
+            |(n, alpha), x| eval_genlaguerre(n, alpha, x),
+            |(n, alpha), x| eval_genlaguerre(n, alpha, x),
+        )];
+        for n in [i32::MIN, -1, 0, 1, 2, 50, 300] {
+            check_batch_bits(n, &BATCH_POINTS, &ordinary);
+            for alpha in [
+                f64::NEG_INFINITY,
+                -1.0,
+                -1.0 + f64::EPSILON / 2.0,
+                -0.75,
+                -0.0,
+                0.0,
+                0.45,
+                f64::MAX,
+                f64::INFINITY,
+                f64::NAN,
+            ] {
+                check_batch_bits((n, alpha), &BATCH_POINTS, &generalized);
+            }
+        }
+        check_batch_bits(i32::MAX, &BATCH_NANS, &ordinary);
+        check_batch_bits((i32::MAX, 0.45), &BATCH_NANS, &generalized);
+        check_batch_bits((i32::MAX, -1.0), &BATCH_POINTS, &generalized);
+    }
+    check::<0>();
+    check_batch_lengths!(check, 8);
 }
 
 #[test]
