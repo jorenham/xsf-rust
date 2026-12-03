@@ -18,6 +18,9 @@ const BIG_EXP: i32 = f64::MAX_EXP / 2;
 const SHAPE_EXP: i32 = f64::MAX_EXP - BIG_EXP - u32::BITS as i32 - 3;
 const SHAPE_UNIT: f64 = pow2(SHAPE_EXP - f64::MAX_EXP);
 
+// Longest double-double replay of the difference equation in x.
+const X_RETRY_MAX_STEPS: u32 = 256;
+
 /// Rescale the pair before division, bounding the quotient by BIG.
 fn rescale_before_division<T: Real>(q: &mut T, numerator: &mut T, w: T) -> i64 {
     let big = T::from_f64(BIG);
@@ -71,11 +74,12 @@ fn recurrence<T: Real, const SCALED: bool>(
 }
 
 /// `(A_k, C_k)` of the recurrence in `n` (DLMF 18.22.3), for `k >= 1`
-fn hahn_a_c<const SCALED: bool>(k: f64, a1: f64, b1: f64, big_n: f64) -> (f64, f64) {
-    let unit = if SCALED { SHAPE_UNIT } else { 1.0 };
-    let (ab2, j) = (a1 + b1, (k - 1.0) * unit);
-    let t = 2.0 * j + ab2; // 2k + alpha + beta, multiplied by unit
-    let (t1, t2) = (t + unit, t + 2.0 * unit);
+fn hahn_a_c<T: Real, const SCALED: bool>(k: T, a1: T, b1: T, big_n: T) -> (T, T) {
+    let (one, two) = (T::from_f64(1.0), T::from_f64(2.0));
+    let unit = if SCALED { T::from_f64(SHAPE_UNIT) } else { one };
+    let (ab2, j) = (a1 + b1, (k - one) * unit);
+    let t = two * j + ab2; // 2k + alpha + beta, multiplied by unit
+    let (t1, t2) = (t + unit, t + two * unit);
     let (jab, ka, jb) = (j + ab2, k * unit + a1, j + b1);
     let jabn = jab + big_n * unit;
     // Scaled, divide before multiplying to stay in range.
@@ -87,35 +91,47 @@ fn hahn_a_c<const SCALED: bool>(k: f64, a1: f64, b1: f64, big_n: f64) -> (f64, f
 }
 
 /// `Q_n(x)` by the recurrence in `n` (DLMF 18.22.2-3)
-fn hahn_q_n<const SCALED: bool>(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
-    let q1 = 1.0 - (a1 + b1) * x / (a1 * big_n);
-    recurrence::<_, false>(
+fn hahn_q_n<T: Real, const SCALED: bool>(
+    n: u32,
+    a1: T,
+    b1: T,
+    big_n: T,
+    x: T,
+    cancellation_tol: f64,
+) -> (T, bool) {
+    let one = T::from_f64(1.0);
+    let q1 = one - (a1 + b1) * x / (a1 * big_n);
+    let (q, _, cancels) = recurrence::<_, false>(
         n,
-        1.0,
+        one,
         q1,
         |k| {
-            let (a, c) = hahn_a_c::<SCALED>(k, a1, b1, big_n);
+            let (a, c) = hahn_a_c::<_, SCALED>(T::from_f64(k), a1, b1, big_n);
             (a + c - x, c, a)
         },
-        0.0,
-    )
-    .0
+        cancellation_tol,
+    );
+    (q, cancels)
 }
 
 /// Degree recurrence with the center written as an offset from `N/2`.
 fn hahn_q_n_centered(n: u32, alpha: f64, beta: f64, big_n: f64, x: f64) -> f64 {
+    // Fraction of the summed magnitudes of the two final products.
+    // Measured: 11 Sobol retries, no losses.
+    const RETRY_TOL: f64 = 0.005;
+
     let (a1, b1) = (alpha + 1.0, beta + 1.0);
     let ab2 = a1 + b1;
     let dx = 0.5 * big_n - x;
     // ab2 <= N bounds the cleared coefficients by 2N(3N)^3, below 2^SHAPE_EXP for u32 N.
     // Use the divided coefficients when an endpoint is closer than the midpoint.
     if ab2 > big_n || dx.abs() > x.min(big_n - x) {
-        return hahn_q_n::<false>(n, a1, b1, big_n, x);
+        return hahn_q_n::<_, false>(n, a1, b1, big_n, x, 0.0).0;
     }
     let half_diff = 0.5 * (alpha - beta);
     let shape_sum_n = big_n * (alpha + beta);
     let q1 = 1.0 - ab2 * x / (a1 * big_n);
-    recurrence::<_, false>(
+    let (q, _, retry) = recurrence::<_, false>(
         n,
         1.0,
         q1,
@@ -131,9 +147,35 @@ fn hahn_q_n_centered(n: u32, alpha: f64, beta: f64, big_n: f64, x: f64) -> f64 {
             let u = (dx * (t * t2) + center_offset) * t1;
             (u, c, a)
         },
-        0.0,
-    )
-    .0
+        RETRY_TOL,
+    );
+    // Double-double replays lose precision near underflow.
+    if retry && q.is_finite() && !q.is_subnormal() {
+        hahn_q_n_retry(n, alpha, beta, big_n, x, q)
+    } else {
+        q
+    }
+}
+
+/// `Q_n(x)` replayed in double-double by `replay(tol)`, or `original` if it still cancels.
+fn hahn_q_replay(original: f64, replay: impl FnOnce(f64) -> (Dd, bool)) -> f64 {
+    // Keep the original zero when the replay still cancels near double-double precision.
+    let (q, cancels) = replay(if original == 0.0 { pow2(-96) } else { 0.0 });
+    if q.is_finite() && !cancels && (q.hi != 0.0 || original != 0.0) {
+        q.hi
+    } else {
+        original
+    }
+}
+
+// Near a root, the last subtraction amplifies errors in earlier steps.
+#[cold]
+fn hahn_q_n_retry(n: u32, alpha: f64, beta: f64, big_n: f64, x: f64, original: f64) -> f64 {
+    let (a1, b1) = (Dd::new(alpha) + 1.0, Dd::new(beta) + 1.0);
+    let y = hahn_q_replay(original, |tol| {
+        hahn_q_n::<_, false>(n, a1, b1, Dd::new(big_n), Dd::new(x), tol)
+    });
+    if y.is_subnormal() { original } else { y }
 }
 
 /// `Q_n(x)` for integer `x` by the difference equation in `x` (DLMF 18.22.10-11), from
@@ -207,14 +249,10 @@ fn hahn_q_x_retry(
     if !q0.hi.is_normal() {
         return original;
     }
-    // Keep the original zero when the replay still cancels near double-double precision.
-    let tol = if original == 0.0 { pow2(-96) } else { 0.0 };
-    let (q, _, cancels) = hahn_q_x::<_, false>(n, a1, b1, big_n, x, q0, tol);
-    if q.is_finite() && !cancels && (q.hi != 0.0 || original != 0.0) {
-        q.hi
-    } else {
-        original
-    }
+    hahn_q_replay(original, |tol| {
+        let (q, _, cancels) = hahn_q_x::<_, false>(n, a1, b1, big_n, x, q0, tol);
+        (q, cancels)
+    })
 }
 
 /// `t0 Q_n(x)` for `x < 1` by its 3F2 sum (DLMF 18.20.5), whose terms after the first all have the
@@ -322,7 +360,7 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
         return -0.0;
     }
     let (a, b) = (a1 * SHAPE_UNIT, b1 * SHAPE_UNIT);
-    let (a_k, c_k) = hahn_a_c::<true>(f64::from(n - 1), a, b, big_n);
+    let (a_k, c_k) = hahn_a_c::<_, true>(f64::from(n - 1), a, b, big_n);
     let center = a_k + c_k;
     // If the center is within its rounding error of x, start at the nearer endpoint.
     let reflect = if (x - center).abs() <= center * CENTER_ERROR {
@@ -348,7 +386,7 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
         }
         return ldexp_i64(q.hi, exp + scale * i64::from(BIG_EXP));
     }
-    hahn_q_n::<true>(n, a, b, big_n, x)
+    hahn_q_n::<_, true>(n, a, b, big_n, x, 0.0).0
 }
 
 /// Evaluate the Hahn polynomial $Q_n(x; \alpha, \beta, N)$ at a point.
@@ -406,7 +444,7 @@ pub fn eval_hahn(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
         // 0 or N. By the duality DLMF 18.21.1, the difference equation in x is stable there, if
         // it starts on the same side of the center A + C of the oscillatory region in x (where
         // the characteristic roots of the recurrence in n at n - 1 are complex).
-        let (a, c) = hahn_a_c::<false>(nf - 1.0, a1, b1, big_nf);
+        let (a, c) = hahn_a_c::<_, false>(nf - 1.0, a1, b1, big_nf);
         let center = a + c;
         if !center.is_finite() {
             return hahn_q_large(n, a1, b1, big_nf, x);
@@ -424,10 +462,9 @@ pub fn eval_hahn(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
             };
             return q0 * hahn_q_one(n, big_nf, a, b);
         }
-        // Bound the work of the higher-precision endpoint product and difference equation.
         let work = x.saturating_add(if reflect { n } else { 0 });
         // A relative error of order 1e-13 can arise from rounding the final products alone.
-        let tol = if work <= 128 { 1e-3 } else { 0.0 };
+        let tol = if work <= X_RETRY_MAX_STEPS { 1e-3 } else { 0.0 };
         let (q, _, retry) = hahn_q_x::<_, false>(n, a, b, big_nf, x, q0, tol);
         if retry {
             hahn_q_x_retry(n, big_nf, x, alpha, beta, reflect, q)
