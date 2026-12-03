@@ -302,6 +302,8 @@ fn test_eval_hahn_points() {
 
     for (n, big_n, alpha, beta, points) in [
         (4, 23, 0.5, 2.0, 0..=25),
+        (4, 28, 1.0, 2.5, 0..=28), // Retry at x = 2; retain the state for x = 3.
+        (4, 28, 2.5, 1.0, 0..=28), // Reflected retry.
         (9, 24, 0.0, 0.0, 2..=24), // Degree boundaries, a scalar tail and a midpoint zero.
         (2, 8, 2.0, 2.0_f64.next_down(), 2..=6), // Double-double retry.
         (600, 4000, 0.0, 3800.0, 1200..=1207), // Rescaling keeps x = 1200 finite.

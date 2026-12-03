@@ -21,6 +21,17 @@ const SHAPE_UNIT: f64 = pow2(SHAPE_EXP - f64::MAX_EXP);
 
 // Longest double-double replay of the difference equation in x.
 const X_RETRY_MAX_STEPS: u32 = 256;
+// A relative error of order 1e-13 can arise from rounding the final products alone.
+const X_RETRY_TOL: f64 = 1e-3;
+
+fn hahn_x_tol(n: u32, x: u32, reflect: bool) -> f64 {
+    let work = x.saturating_add(if reflect { n } else { 0 });
+    if work <= X_RETRY_MAX_STEPS {
+        X_RETRY_TOL
+    } else {
+        0.0
+    }
+}
 
 /// Rescale the pair before division, bounding the quotient by BIG.
 fn rescale_before_division<T: Real>(q: &mut T, numerator: &mut T, w: T) -> i64 {
@@ -40,21 +51,37 @@ fn rescale_before_division<T: Real>(q: &mut T, numerator: &mut T, w: T) -> i64 {
 /// before the division, and returns the number of rescalings by BIG instead of applying it.
 fn recurrence<T: Real, const SCALED: bool>(
     n: u32,
-    mut q0: T,
-    mut q1: T,
+    q0: T,
+    q1: T,
     coef: impl Fn(f64) -> (T, T, T),
     cancellation_tol: f64,
 ) -> (T, i64, bool) {
     if n == 0 {
         return (q0, 0, false);
     }
+    let (q1, scale, [p, q, difference]) = recurrence_steps::<_, SCALED>(n, q0, q1, coef)
+        .last()
+        .unwrap_or((q1, 0, [q0; 3]));
+    let cancels = cancellation_tol > 0.0 && nearly_cancels(p, q, difference, cancellation_tol);
+    if SCALED {
+        (q1, scale, cancels)
+    } else {
+        ((0..scale).fold(q1, |q, _| q * T::from_f64(BIG)), 0, cancels)
+    }
+}
+
+fn recurrence_steps<T: Real, const SCALED: bool>(
+    n: u32,
+    mut q0: T,
+    mut q1: T,
+    coef: impl Fn(f64) -> (T, T, T),
+) -> impl Iterator<Item = (T, i64, [T; 3])> {
     let big = T::from_f64(BIG);
     let mut scale = 0;
-    let (mut p, mut q, mut difference) = (q0, q0, q0);
-    for k in 1..n {
+    (1..n).map(move |k| {
         let (u, v, w) = coef(f64::from(k));
-        (p, q) = (u * q1, v * q0);
-        difference = p - q;
+        let (p, q) = (u * q1, v * q0);
+        let mut difference = p - q;
         if SCALED {
             scale += rescale_before_division(&mut q1, &mut difference, w);
         }
@@ -62,13 +89,8 @@ fn recurrence<T: Real, const SCALED: bool>(
         if q1.abs() > big {
             (q0, q1, scale) = (q0 / big, q1 / big, scale + 1);
         }
-    }
-    let cancels = cancellation_tol > 0.0 && nearly_cancels(p, q, difference, cancellation_tol);
-    if SCALED {
-        (q1, scale, cancels)
-    } else {
-        ((0..scale).fold(q1, |q, _| q * big), 0, cancels)
-    }
+        (q1, scale, [p, q, difference])
+    })
 }
 
 #[inline]
@@ -185,9 +207,21 @@ fn hahn_q_x<T: Real, const SCALED: bool>(
     b1: T,
     big_n: f64,
     x: u32,
-    mut q0: T,
+    q0: T,
     cancellation_tol: f64,
 ) -> (T, i64, bool) {
+    let (q0, q1, initial_scale, coef) = hahn_x_setup::<T, SCALED>(n, a1, b1, big_n, q0);
+    let (q, scale, cancels) = recurrence::<_, SCALED>(x, q0, q1, coef, cancellation_tol);
+    (q, initial_scale + scale, cancels)
+}
+
+fn hahn_x_setup<T: Real, const SCALED: bool>(
+    n: u32,
+    a1: T,
+    b1: T,
+    big_n: f64,
+    mut q0: T,
+) -> (T, T, i64, impl Fn(f64) -> (T, T, T)) {
     let n = T::from_f64(f64::from(n));
     let big_n = T::from_f64(big_n);
     let one = T::from_f64(1.0);
@@ -199,7 +233,7 @@ fn hahn_q_x<T: Real, const SCALED: bool>(
     } else {
         one
     };
-    let scaled = |v: T| if SCALED { v * unit } else { v };
+    let scaled = move |v: T| if SCALED { v * unit } else { v };
     let (a1, b1, j) = (scaled(a1), scaled(b1), scaled(n - one));
     let (nj, denominator) = (n * j, a1 * big_n);
     // Expanded, so that small terms survive when n is close to big_n.
@@ -211,21 +245,15 @@ fn hahn_q_x<T: Real, const SCALED: bool>(
     } else {
         (q0 * (numerator / denominator), 0)
     };
-    let (q, scale, cancels) = recurrence::<_, SCALED>(
-        x,
-        q0,
-        q1,
-        |k| {
-            let k = T::from_f64(k);
-            let kn = k - big_n;
-            let (a, c) = ((scaled(k) + a1) * kn, k * (scaled(kn) - b1));
-            // Expanded likewise, as the a1 and b1 terms vanish at k = N - n and k = n.
-            let u = a1 * (n + kn) + b1 * (n - k) + (nj + scaled((k + k) * kn));
-            (u, c, a)
-        },
-        cancellation_tol,
-    );
-    (q, initial_scale + scale, cancels)
+    let coef = move |k| {
+        let k = T::from_f64(k);
+        let kn = k - big_n;
+        let (a, c) = ((scaled(k) + a1) * kn, k * (scaled(kn) - b1));
+        // Expanded likewise, as the a1 and b1 terms vanish at k = N - n and k = n.
+        let u = a1 * (n + kn) + b1 * (n - k) + (nj + scaled((k + k) * kn));
+        (u, c, a)
+    };
+    (q0, q1, initial_scale, coef)
 }
 
 /// Repeat the same difference equation with the original shape parameters.
@@ -508,9 +536,7 @@ fn eval_hahn_scalar(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
             };
             return q0 * hahn_q_one(n, big_nf, a, b);
         }
-        let work = x.saturating_add(if reflect { n } else { 0 });
-        // A relative error of order 1e-13 can arise from rounding the final products alone.
-        let tol = if work <= X_RETRY_MAX_STEPS { 1e-3 } else { 0.0 };
+        let tol = hahn_x_tol(n, x, reflect);
         let (q, _, retry) = hahn_q_x::<_, false>(n, a, b, big_nf, x, q0, tol);
         if retry {
             hahn_q_x_retry(n, big_nf, x, alpha, beta, reflect, q)
@@ -577,7 +603,72 @@ fn hahn_degree_block(
     }))
 }
 
-fn hahn_points(n: u32, big_n: u32, alpha: f64, beta: f64, points: &mut [f64]) {
+fn hahn_edge_run<'a, const REFLECT: bool>(
+    n: u32,
+    big_n: f64,
+    alpha: f64,
+    beta: f64,
+    center: f64,
+    points: impl Iterator<Item = &'a mut f64>,
+) -> usize {
+    let mut run = (0..n).zip(points).take_while(|(x, point)| {
+        let distance = f64::from(*x);
+        let expected = if REFLECT { big_n - distance } else { distance };
+        **point == expected && (*x == 0 || (expected > center) == REFLECT)
+    });
+    let Some((_, endpoint)) = run.next() else {
+        return 0;
+    };
+    let (a, b, seed) = if REFLECT {
+        (beta, alpha, hahn_q_big_n(n, alpha + 1.0, beta + 1.0))
+    } else {
+        (alpha, beta, 1.0)
+    };
+    if !seed.is_normal() || seed.abs() > BIG {
+        return 0;
+    }
+    *endpoint = seed;
+    let Some((_, neighbor)) = run.next() else {
+        return 1;
+    };
+    *neighbor = seed * hahn_q_one(n, big_n, a, b);
+    let (q0, q1, _, coef) = hahn_x_setup::<_, false>(n, a + 1.0, b + 1.0, big_n, seed);
+    let steps = recurrence_steps::<_, false>(n - 1, q0, q1, coef);
+    let mut len = 2;
+    for ((x, point), (q, scale, [p, prev, diff])) in run.zip(steps) {
+        // Leave rescaled points to the scalar path.
+        if scale != 0 {
+            break;
+        }
+        let tol = hahn_x_tol(n, x, REFLECT);
+        *point = if tol > 0.0 && nearly_cancels(p, prev, diff, tol) {
+            hahn_q_x_retry(n, big_n, x, alpha, beta, REFLECT, q)
+        } else {
+            q
+        };
+        len += 1;
+    }
+    len
+}
+
+#[inline(never)]
+fn hahn_edge_runs(n: u32, big_n: u32, alpha: f64, beta: f64, points: &mut [f64]) -> &mut [f64] {
+    let big_nf = f64::from(big_n);
+    let (a, c) = hahn_a_c::<_, false>(f64::from(n - 1), alpha + 1.0, beta + 1.0, big_nf);
+    let left = hahn_edge_run::<false>(n, big_nf, alpha, beta, a + c, points.iter_mut());
+    let points = &mut points[left..];
+    let right = hahn_edge_run::<true>(n, big_nf, alpha, beta, a + c, points.iter_mut().rev());
+    let end = points.len() - right;
+    // The remaining point blocks stay aligned to the input.
+    let pad = (left.next_multiple_of(POINT_BLOCK_LEN) - left).min(end);
+    let (head, body) = points[..end].split_at_mut(pad);
+    for point in head {
+        *point = eval_hahn_scalar(n, big_n, alpha, beta, *point);
+    }
+    body
+}
+
+fn hahn_points(n: u32, big_n: u32, alpha: f64, beta: f64, mut points: &mut [f64]) {
     let scalar = |x| eval_hahn_scalar(n, big_n, alpha, beta, x);
     let (nf, big_nf) = (f64::from(n), f64::from(big_n));
     // Intersect the degree region with the centered recurrence's middle half.
@@ -589,6 +680,9 @@ fn hahn_points(n: u32, big_n: u32, alpha: f64, beta: f64, points: &mut [f64]) {
             *point = scalar(*point);
         }
         return;
+    }
+    if points.first() == Some(&0.0) || points.last() == Some(&big_nf) {
+        points = hahn_edge_runs(n, big_n, alpha, beta, points);
     }
     let centered = lo..=hi;
     eval_point_blocks(
