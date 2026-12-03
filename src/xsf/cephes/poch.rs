@@ -8,6 +8,7 @@ use crate::ext::ln_dd;
 use crate::utils::{FRAC_PI_SQ_6, LN_PI, is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::cephes::beta::lgam_stirling_ratio;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, quick_two_sum, two_sum};
+use crate::xsf::cephes::lanczos::gamma_ratio_small_step;
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, gammasgn, lgam, lgam_ratio, lgam_ratio_integrate, psi,
 };
@@ -22,6 +23,7 @@ fn is_small_nonpos_int(x: f64) -> bool {
 }
 
 pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
+    let original_sum = a + m;
     let mut r = 1.0;
 
     let finite = a.is_finite() && m.is_finite();
@@ -104,8 +106,15 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
                 + m * (m - 1.0) * (m - 2.0) * (3.0 * m - 1.0) / (24.0 * a * a)
                 + m * m * (m - 1.0) * (m - 1.0) * (m - 2.0) * (m - 3.0) / (48.0 * a * a * a));
     } else if a >= 1.0 && m.abs() <= 1.0 {
-        // Unlike in xsf (scipy/xsf#357), `lgam_ratio` avoids the cancellation in
-        // lgam(a + m) - lgam(a) (below)
+        // Unlike in xsf (scipy/xsf#357), the Lanczos ratio avoids the cancellation in
+        // lgam(a + m) - lgam(a). Keep the log ratio if the unreduced a + m is below 1, or to
+        // round the same way at overflow and underflow.
+        if original_sum >= 1.0 {
+            let res = r * gamma_ratio_small_step(a, m);
+            if res.is_normal() && res.abs() < f64::MAX / 2.0 {
+                return res;
+            }
+        }
         return r * lgam_ratio(a, m).exp();
     }
 

@@ -123,9 +123,13 @@ fn test_pow_rising_ln_overflow() {
 }
 
 #[test]
-fn test_pow_rising_lgam_ratio() {
-    // unlike in xsf (scipy/xsf#357): `lgam_ratio` for 10 < a <= 1e4
+fn test_pow_rising_small_step() {
+    use core::f64::consts::FRAC_2_SQRT_PI;
+
+    // unlike in xsf (scipy/xsf#357): the Lanczos ratio for 1 <= a <= 1e4
     for (a, m, expected) in [
+        (1.0, 0.5, 1.0 / FRAC_2_SQRT_PI),
+        (1.5, -0.5, FRAC_2_SQRT_PI),
         (5_878.861_847_196_475_5, -0.029_080_395_984_806_877, 0.776_941_938_775_515_5),
         (150.5, 0.75, 42.941_972_832_542_55),
         (50.25, -0.5, 0.142_132_904_591_272_65),
@@ -133,6 +137,12 @@ fn test_pow_rising_lgam_ratio() {
         let actual = xsf::pow_rising(a, m);
         assert!((actual / expected - 1.0).abs() < 5e-15, "{actual:e} != {expected:e}");
     }
+    assert!((xsf::pow_falling(1.0, 0.5) / FRAC_2_SQRT_PI - 1.0).abs() < 5e-16);
+    // Arb: 1.7976931348623031e308, above f64::MAX, and 2.83e-324
+    let near_max = xsf::pow_rising(27.948_623_661_084_348, 156.110_835_383_591_62);
+    assert!((near_max / 1.797_693_134_862_303_1e308 - 1.0).abs() < 1e-14);
+    assert_eq!(xsf::pow_rising(8_274.963_364_085_354, 78.640_477_530_718_36), f64::INFINITY);
+    assert_eq!(xsf::pow_rising(5_237.913_157_723_86, -87.080_941_331_128_51), f64::from_bits(1));
 }
 
 #[test]
