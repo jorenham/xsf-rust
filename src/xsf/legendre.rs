@@ -994,12 +994,9 @@ fn lq_lift_im<const R: usize>(
 // ====================================================
 
 fn lqn(x: f64, mut qn: Mdspan<'_, f64, 1>, mut qd: Mdspan<'_, f64, 1>) {
-    const EPS: f64 = 1.0e-16;
     let n = int(qn.size()) - 1;
-
-    let (mut q0, mut q1, mut qf, mut qr, mut qf0, mut qf1, mut qf2);
-
-    if x.abs() == 1.0 {
+    let ax = x.abs();
+    if ax == 1.0 {
         for k in 0..=n {
             qn[k] = SPECFUN_INF;
             qd[k] = SPECFUN_INF;
@@ -1007,82 +1004,81 @@ fn lqn(x: f64, mut qn: Mdspan<'_, f64, 1>, mut qd: Mdspan<'_, f64, 1>) {
         return;
     }
 
-    // The code below assumes n >= 1.
-    if n == 0 {
-        qn[0] = lq0(x);
-        qd[0] = 1.0 / (1.0 - x * x);
-        return;
-    }
-
-    if x.abs() <= 1.021 {
-        q0 = lq0(x);
-        q1 = x * q0 - 1.0;
-        qn[0] = q0;
-        qn[1] = q1;
-        qd[0] = 1.0 / (1.0 - x * x);
-        qd[1] = qn[0] + x * qd[0];
-
+    qn[0] = lq0(x);
+    if ax <= 1.0 {
+        let denom = 1.0 - x * x;
+        qd[0] = 1.0 / denom;
+        let mut q0 = qn[0];
+        let mut q1 = x * q0 - 1.0;
+        if n >= 1 {
+            qn[1] = q1;
+            qd[1] = q0 + x * qd[0];
+        }
         for k in 2..=n {
             let k_ = f64::from(k);
-            qf = ((2.0 * k_ - 1.0) * x * q1 - (k_ - 1.0) * q0) / k_;
+            let qf = ((2.0 * k_ - 1.0) * x * q1 - (k_ - 1.0) * q0) / k_;
             qn[k] = qf;
-            qd[k] = (qn[k - 1] - x * qf) * k_ / (1.0 - x * x);
+            qd[k] = (q1 - x * qf) * k_ / denom;
             q0 = q1;
             q1 = qf;
         }
-    } else {
-        let mut qc1 = 1.0 / x;
-        let mut qc2 = 1.0 / x;
+        return;
+    }
 
-        for j in 1..=n {
-            let j_ = f64::from(j);
-            qc2 *= j_ / ((2.0 * j_ + 1.0) * x);
-            if j == n - 1 {
-                qc1 = qc2;
-            }
-        }
+    // Unlike in xsf, divide by the factors of 1-x^2 separately.
+    let delta = ax - 1.0;
+    qd[0] = (-1.0 / (ax + 1.0)) / delta;
+    if n == 0 {
+        return;
+    }
 
-        for (degree, prefactor) in [(n - 1, qc1), (n, qc2)] {
-            // The series can overflow when its prefactor has already underflowed.
-            if prefactor == 0.0 {
-                qn[degree] = prefactor;
-                continue;
-            }
-            let nl = f64::from(degree) + 1.0;
-            qf = 1.0;
-            qr = 1.0;
-
-            // Just above |x| = 1.021 the terms decay like 1/x^2, taking up to about
-            // 3800 terms for n near 1000.
-            for k in 1..=5000 {
-                let k = f64::from(k);
-                qr = qr * (0.5 * nl + k - 1.0) * (0.5 * (nl - 1.0) + k)
-                    / ((nl + k - 0.5) * k * x * x);
-                qf += qr;
-                if (qr / qf).abs() < EPS {
-                    break;
-                }
-            }
-
-            qn[degree] = qf * prefactor;
-        }
-
-        qf2 = qn[n];
-        qf1 = qn[n - 1];
-
-        for k in (2..=n).rev() {
-            let k_ = f64::from(k);
-            qf0 = ((2.0 * k_ - 1.0) * x * qf1 - k_ * qf2) / (k_ - 1.0);
-            qn[k - 2] = qf0;
-            qf2 = qf1;
-            qf1 = qf0;
-        }
-
-        qd[0] = 1.0 / (1.0 - x * x);
-
+    // acosh(1 + delta) <= sqrt(2*delta), so n*acosh(ax) <= 1 bounds forward growth.
+    if 2.0 * delta * f64::from(n).powi(2) <= 1.0 {
+        // Unlike in xsf, recur on k*(Q_k - Q_(k-1)).
+        let mut q = qn[0].abs();
+        let mut diff = -1.0;
+        let side = 1.0_f64.copysign(x);
+        let mut sign = 1.0;
         for k in 1..=n {
-            qd[k] = f64::from(k) * (qn[k - 1] - x * qn[k]) / (1.0 - x * x);
+            let k_ = f64::from(k);
+            diff += (2.0 * k_ - 1.0) * delta * q;
+            q += diff / k_;
+            qn[k] = sign * q;
+            sign *= side;
+            qd[k] = -sign * (diff + k_ * delta * q) * qd[0];
         }
+        return;
+    }
+
+    // Unlike in xsf, use Miller ratios r_k = Q_k/Q_(k-1), normalized by Q_0.
+    // Carry 1-r_k/|x| to evaluate ratios and derivatives without cancellation at 1.
+    // Each extra step damps the seed error by about exp(-2*acosh(|x|)).
+    let damping = f64::from(f64::MANTISSA_DIGITS) * core::f64::consts::LN_2 / 2.0;
+    let extra = (damping / ax.acosh()).ceil() as i32;
+    let t = 1.0 / ax;
+    // Up to 2, delta is exact and avoids cancellation in 1 - t^2.
+    let base_gap = if ax <= 2.0 {
+        delta / ax * (1.0 + t)
+    } else {
+        1.0 - t * t
+    };
+    let mut gap = 1.0;
+    for k in (1..=n.saturating_add(extra)).rev() {
+        let k_ = f64::from(k);
+        let w = (k_ + 1.0) * gap;
+        let denom = k_ + w;
+        if k <= n {
+            qn[k] = (k_ / denom) / x;
+            qd[k] = (k_ * w / denom) * qd[0];
+        }
+        gap = (w + k_ * base_gap) / denom;
+    }
+    // Unlike in xsf, scale the running product before rounding the subnormal tail.
+    let mut q = qn[0] * SPECFUN_BIG;
+    for k in 1..=n {
+        qd[k] = qd[k] * q / SPECFUN_BIG;
+        q *= qn[k];
+        qn[k] = q / SPECFUN_BIG;
     }
 }
 

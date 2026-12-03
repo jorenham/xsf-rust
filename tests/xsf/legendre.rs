@@ -502,6 +502,24 @@ fn test_legendre_q_all_f64() {
 }
 
 #[test]
+fn test_legendre_q_all_real_near_exterior() {
+    // Arb at the exact binary64 inputs.
+    let (q, d) = xsf::legendre_q_all(30, 1.02);
+    xsref::np_assert_allclose!(
+        [q[30], d[30]],
+        [0.001_124_872_278_150_315_5, -0.184_400_226_710_556_1],
+        rtol = 8e-15
+    );
+
+    let (_, d) = xsf::legendre_q_all(20, 1.001);
+    xsref::np_assert_allclose!(
+        [d[0], d[20]],
+        [-499.750_124_937_586_3, -318.744_061_148_147_26],
+        rtol = 8e-15
+    );
+}
+
+#[test]
 fn test_legendre_q_all_c64() {
     let (qn, qd) = xsf::legendre_q_all(4, c64(0.0, 1.0));
 
