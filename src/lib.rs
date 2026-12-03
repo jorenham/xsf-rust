@@ -592,7 +592,7 @@
 //!
 //! | Function        | Description                                              |
 //! | --------------- | -------------------------------------------------------- |
-//! | [`expn`]        | Generalized exponential integral $E_n(x)$                |
+//! | [`expn`]        | Generalized exponential integral $E_\nu(x)$              |
 //! | [`expi`]        | Exponential integral $Ei(x)$                             |
 //! | [`exp1`]        | Exponential integral $E_1(x)$                            |
 //! | [`scaled_exp1`] | Scaled exponential integral $x e^x E_1(x)$               |

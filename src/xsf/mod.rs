@@ -78,8 +78,8 @@ pub use cdflib::{gdtria, gdtrib, gdtrix};
 // `cephes` is `pub(crate)`, so newer rustdoc versions list these as re-exports otherwise
 #[doc(inline)]
 pub use cephes::{
-    betainc, betaincc, betainccinv, betaincinv, erfcinv, erfinv, expn, lanczos_sum_expg_scaled,
-    lgam1p, pow_falling, pow_falling_ln, pow_rising, pow_rising_ln, round,
+    betainc, betaincc, betainccinv, betaincinv, erfcinv, erfinv, lanczos_sum_expg_scaled, lgam1p,
+    pow_falling, pow_falling_ln, pow_rising, pow_rising_ln, round,
 };
 pub use cosine::{cosine_cdf, cosine_invcdf};
 pub use digamma::digamma;
@@ -91,7 +91,7 @@ pub use ellip::{
 pub use erf::{dawsn, erf, erf_zeros, erfc, erfcx, erfdiff, erfdiff_ln, erfi, voigt_profile, wofz};
 pub use evalpoly::cevalpoly;
 pub use exp::{exp2, exp10, expm1};
-pub use expint::{exp1, expi, scaled_exp1, scaled_expn};
+pub use expint::{ExpnOrder, exp1, expi, expn, scaled_exp1, scaled_expn};
 pub use fermi_dirac::fermi_dirac;
 pub use fp_error_metrics::{extended_absolute_error, extended_relative_error};
 pub use fresnel::{

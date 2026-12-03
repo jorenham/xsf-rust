@@ -13,11 +13,11 @@ use core::f64::consts::PI;
 
 use num_complex::Complex;
 
-use crate::utils::{EGAMMA, mul_exp};
+use crate::utils::{EGAMMA, SQRT_TAU, mul_exp};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
-use crate::xsf::cephes::dd_real::two_sum;
-use crate::xsf::cephes::{gamma, igam_fac, igamc, lgam1p, ln_igam_fac, psi};
+use crate::xsf::cephes::dd_real::{DoubleDouble, two_sum};
+use crate::xsf::cephes::{gamma, igam_fac, igamc, lgam_stirling_corr, lgam1p, ln_igam_fac, psi};
 
 fn exp1_f64(x: f64) -> f64 {
     // ============================================
@@ -325,7 +325,7 @@ impl ExpIntArg for Complex<f64> {
 ///
 /// # See also
 /// - [`scaled_exp1`]: scaled version of $E_1$
-/// - [`expn`](crate::expn): generalization of $E_1$
+/// - [`expn`]: Generalized exponential integral, $E_\nu(x)$
 /// - [`expi`]: exponential integral $Ei$
 #[must_use]
 #[inline]
@@ -351,7 +351,7 @@ pub fn exp1<T: ExpIntArg>(z: T) -> T {
 ///
 /// # See also
 /// - [`exp1`]: exponential integral $E_1$
-/// - [`expn`](crate::expn): generalization of $E_1$
+/// - [`expn`]: generalization of $E_1$
 #[must_use]
 #[inline]
 pub fn expi<T: ExpIntArg>(z: T) -> T {
@@ -383,7 +383,7 @@ pub fn expi<T: ExpIntArg>(z: T) -> T {
 /// # See also
 /// - [`exp1`]: exponential integral $E_1$
 /// - [`expi`]: exponential integral $Ei$
-/// - [`scaled_expn`]: scaled generalized exponential integral $x e^x E_\nu(x)$
+/// - [`scaled_expn`]: Scaled generalized exponential integral, $x e^x E_\nu(x)$
 #[must_use]
 #[inline]
 pub fn scaled_exp1(x: f64) -> f64 {
@@ -410,6 +410,78 @@ pub fn scaled_exp1(x: f64) -> f64 {
     1.0 + (-1.0 + (2.0 + (-6.0 + (24.0 - 120.0 / x) / x) / x) / x) / x
 }
 
+/// Order type for [`expn`] and [`scaled_expn`].
+pub trait ExpnOrder: crate::sealed::Sealed {
+    /// Evaluates [`expn`] for this order.
+    fn expn(self, x: f64) -> f64;
+    /// Evaluates [`scaled_expn`] for this order.
+    fn scaled_expn(self, x: f64) -> f64;
+}
+
+impl ExpnOrder for u32 {
+    #[inline]
+    fn expn(self, x: f64) -> f64 {
+        crate::xsf::cephes::expn(self, x)
+    }
+
+    #[inline]
+    fn scaled_expn(self, x: f64) -> f64 {
+        f64::from(self).scaled_expn(x)
+    }
+}
+
+impl ExpnOrder for f64 {
+    #[inline]
+    fn expn(self, x: f64) -> f64 {
+        expn_f64(self, x)
+    }
+
+    #[inline]
+    fn scaled_expn(self, x: f64) -> f64 {
+        scaled_expn_f64(self, x)
+    }
+}
+
+/// Generalized exponential integral, $E_\nu(x)$
+///
+/// # Definition
+/// For real $\nu$ and $x > 0$, it is defined as [^DLMF]
+///
+/// $$ E_\nu(x) = x^{\nu-1} \Gamma(1-\nu, x) , $$
+///
+/// where $\Gamma(a, x)$ is the upper incomplete gamma function.
+///
+/// # Types
+/// - `N`: either [`u32`] for integer order or [`f64`] for real order
+///
+/// # Accuracy
+///
+/// The Cephes error measurements below apply to `u32` orders.
+///
+/// ```text
+///                      Relative error:
+/// arithmetic   domain     # trials      peak         rms
+///    IEEE      0, 30       10000       1.6e-15     3.6e-16
+/// ```
+///
+/// for uniformly distributed integer $1 \le n \le 50$. For $50 < n \le 200$ (the asymptotic
+/// expansion) and $0 < x < 30$, the peak and rms relative errors are 4.1e-15 and 9.0e-16.
+///
+/// # See also
+/// - [`scaled_expn`]: Scaled generalized exponential integral, $x e^x E_\nu(x)$
+/// - [`exp1`]: Exponential integral $E_1(x)$
+/// - [`expi`]: Exponential integral $Ei(x)$
+/// - [`scipy.special.expn`][scipy]: Corresponding function in SciPy for integer order
+///
+/// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.expn.html
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.19.E1>.
+#[must_use]
+#[inline]
+pub fn expn<N: ExpnOrder>(n: N, x: f64) -> f64 {
+    n.expn(x)
+}
+
 /// Scaled generalized exponential integral, $x e^x E_\nu(x)$
 ///
 /// This function is defined as [^DLMF]:
@@ -424,17 +496,23 @@ pub fn scaled_exp1(x: f64) -> f64 {
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.19.E1>.
 ///
+/// # Types
+/// - `N`: either [`u32`] for integer order or [`f64`] for real order
+///
 /// # See also
-/// - [`expn`](crate::expn): Generalized exponential integral for integer order, $E_n(x)$
+/// - [`expn`]: Generalized exponential integral, $E_\nu(x)$
 /// - [`scaled_exp1`]: $x e^x E_1(x)$
 #[must_use]
-pub fn scaled_expn(nu: f64, x: f64) -> f64 {
+#[inline]
+pub fn scaled_expn<N: ExpnOrder>(nu: N, x: f64) -> f64 {
+    nu.scaled_expn(x)
+}
+
+fn scaled_expn_f64(nu: f64, x: f64) -> f64 {
     if nu == 1.0 {
         return scaled_exp1(x);
     }
 
-    // Halve the continued fraction denominators before adding x and nu.
-    let gap = 0.5 * x + 0.5 * nu;
     if nu.is_nan() || x.is_nan() || x < 0.0 {
         f64::NAN
     } else if nu == f64::INFINITY {
@@ -445,29 +523,94 @@ pub fn scaled_expn(nu: f64, x: f64) -> f64 {
         if nu > 0.0 { 0.0 } else { f64::INFINITY }
     } else if nu == f64::NEG_INFINITY {
         f64::INFINITY
-    } else if x <= 1.0 && nu >= 0.5 {
-        scaled_expn_series(nu, x)
-    } else if x <= 1.0 || gap <= 0.5 {
-        scaled_expn_gamma(nu, x)
-    } else {
+    } else if expn_use_series(nu, x) {
+        x * (x.exp() * expn_series(nu, x))
+    } else if let Some(gap) = expn_cf_gap(nu, x) {
         scaled_expn_cf(nu, x, gap)
+    } else {
+        scaled_expn_gamma(nu, x)
     }
 }
 
-fn scaled_expn_series(nu: f64, x: f64) -> f64 {
+fn expn_f64(nu: f64, x: f64) -> f64 {
+    if nu.is_nan() || x.is_nan() || x < 0.0 {
+        return f64::NAN;
+    }
+    if x.is_infinite() || nu == f64::INFINITY {
+        return 0.0;
+    }
+    if x == 0.0 || nu == f64::NEG_INFINITY {
+        return if nu > 1.0 {
+            (nu - 1.0).recip()
+        } else {
+            f64::INFINITY
+        };
+    }
+
+    if expn_use_series(nu, x) {
+        // Multiplying by x can lose precision for subnormal x.
+        return expn_series(nu, x);
+    }
+    if nu < -127.0 && expn_cf_gap(nu, x).is_none() {
+        return expn_large_shape(nu, x);
+    }
+
+    let scaled = scaled_expn_f64(nu, x);
+    if x <= 1.0 {
+        scaled / (x * x.exp())
+    } else if x > MAXLOG {
+        mul_exp(scaled / x, -x)
+    } else {
+        (-x).exp() * (scaled / x)
+    }
+}
+
+fn expn_use_series(nu: f64, x: f64) -> bool {
+    x <= 1.0 && nu >= 0.5
+}
+
+fn expn_cf_gap(nu: f64, x: f64) -> Option<f64> {
+    // Halve the continued fraction denominators before adding x and nu.
+    let gap = 0.5 * x + 0.5 * nu;
+    (x > 1.0 && gap > 0.5).then_some(gap)
+}
+
+fn expn_large_shape(nu: f64, x: f64) -> f64 {
+    // E = Q(a, x) Gamma(a) / x^a. Combine the powers in Stirling's formula before
+    // exponentiating. Near x = a/e, rounding log(a/x) to f64 loses precision in a * (log(a/x) - 1).
+    let a = 1.0 - DoubleDouble::new(nu);
+    if a.hi / x >= 1024.0 {
+        // For a >= 128 E already exceeds f64::MAX. This also keeps the double-double ratio bounded.
+        return f64::INFINITY;
+    }
+    // Halve a and x so the back multiplication in division stays finite.
+    let log_ratio = (a * 0.5 / (0.5 * x)).log() - 1.0;
+    // Screen the exponent before multiplying by a, which can be close to f64::MAX.
+    if log_ratio.hi > 1100.0 / a.hi {
+        return f64::INFINITY;
+    }
+    if log_ratio.hi < -750.0 / a.hi {
+        return 0.0;
+    }
+
+    let e = a * log_ratio;
+    let prefactor = SQRT_TAU / a.hi.sqrt() * igamc(a.hi, x);
+    mul_exp(prefactor * (e.lo + lgam_stirling_corr(a.hi)).exp(), e.hi)
+}
+
+fn expn_series(nu: f64, x: f64) -> f64 {
     // DLMF 8.19.8 and 8.19.10. Combine the gamma pole with the nearest series term.
     // For x <= 1, the terms beyond k = 20 (including the combined pole) are negligible.
     let order = nu.round();
     let pole = (order - 1.0) as u32;
-    let sum = (0..=20).rev().fold(0.0, |sum, k| {
+    (0..=20).rev().fold(0.0, |sum, k| {
         let coefficient = if k == pole {
             expint_series_pole(k, order - nu, x)
         } else {
             (nu - f64::from(k + 1)).recip()
         };
         coefficient - x / f64::from(k + 1) * sum
-    });
-    x * (x.exp() * sum)
+    })
 }
 
 fn expint_series_pole(k: u32, delta: f64, x: f64) -> f64 {

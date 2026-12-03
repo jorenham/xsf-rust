@@ -189,6 +189,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         // NaN for n < 0, like in xsf
         ("expn", &[n, _]) if n < 0.0 => f64::NAN,
         ("expn", &[n, x]) => xsf::expn(n as u32, x),
+        ("expn_real", &[nu, x]) => xsf::expn(nu, x),
         // incomplete gamma and beta functions
         ("gammainc", &[a, x]) => xsf::gammainc(a, x),
         ("gammaincc", &[a, x]) => xsf::gammaincc(a, x),

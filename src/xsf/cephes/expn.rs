@@ -110,35 +110,7 @@ fn expn_large_n(n: u32, x: f64) -> f64 {
     expfac * res
 }
 
-/// Generalized exponential integral $E_n(x)$
-///
-/// Corresponds to [`scipy.special.expn`][expn]
-///
-/// [expn]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.expn.html
-///
-/// # Definition
-/// For integer $n \geq 0$ and real $x \geq 0$ the
-/// generalized exponential integral is defined as:
-///
-/// $$ E_n(x) = x^{n-1} \int_x^\infty \frac{e^{-t}}{t^n} \dd t $$
-///
-/// # Accuracy
-///
-/// ```text
-///                      Relative error:
-/// arithmetic   domain     # trials      peak         rms
-///    IEEE      0, 30       10000       1.6e-15     3.6e-16
-/// ```
-///
-/// for uniformly distributed integer $1 \le n \le 50$. For $50 < n \le 200$ (the asymptotic
-/// expansion) and $0 < x < 30$, the peak and rms relative errors are 4.1e-15 and 9.0e-16.
-///
-/// # See also
-/// - [`scaled_expn`](crate::scaled_expn): Scaled generalized exponential integral, $x e^x E_\nu(x)$
-/// - [`exp1`](fn.exp1.html): Special case of $E_n$ for $n = 1$
-/// - [`expi`](fn.expi.html): Related to $E_n$ when $n = 1$
-#[must_use]
-pub fn expn(n: u32, x: f64) -> f64 {
+pub(crate) fn expn(n: u32, x: f64) -> f64 {
     const BIG: f64 = 1.441_151_880_758_558_7e17;
 
     if x.is_nan() || x < 0.0 {
