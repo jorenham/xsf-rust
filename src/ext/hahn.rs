@@ -19,7 +19,7 @@ const SHAPE_EXP: i32 = f64::MAX_EXP - BIG_EXP - u32::BITS as i32 - 3;
 const SHAPE_UNIT: f64 = pow2(SHAPE_EXP - f64::MAX_EXP);
 
 // Longest double-double replay of the difference equation in x.
-const LATTICE_RETRY_MAX_STEPS: u32 = 256;
+const X_RETRY_MAX_STEPS: u32 = 256;
 
 /// Rescale the pair before division, bounding the quotient by BIG.
 fn rescale_before_division<T: Real>(q: &mut T, numerator: &mut T, w: T) -> i64 {
@@ -157,12 +157,10 @@ fn hahn_q_n_centered(n: u32, alpha: f64, beta: f64, big_n: f64, x: f64) -> f64 {
     }
 }
 
-// Keep the original zero when the replay still cancels near double-double precision.
-fn replay_tol(original: f64) -> f64 {
-    if original == 0.0 { pow2(-96) } else { 0.0 }
-}
-
-fn replay_result(original: f64, q: Dd, cancels: bool) -> f64 {
+/// `Q_n(x)` replayed in double-double by `replay(tol)`, or `original` if it still cancels.
+fn hahn_q_replay(original: f64, replay: impl FnOnce(f64) -> (Dd, bool)) -> f64 {
+    // Keep the original zero when the replay still cancels near double-double precision.
+    let (q, cancels) = replay(if original == 0.0 { pow2(-96) } else { 0.0 });
     if q.is_finite() && !cancels && (q.hi != 0.0 || original != 0.0) {
         q.hi
     } else {
@@ -173,15 +171,10 @@ fn replay_result(original: f64, q: Dd, cancels: bool) -> f64 {
 // Near a root, the last subtraction amplifies errors in earlier steps.
 #[cold]
 fn hahn_q_n_retry(n: u32, alpha: f64, beta: f64, big_n: f64, x: f64, original: f64) -> f64 {
-    let (q, cancels) = hahn_q_n::<_, false>(
-        n,
-        Dd::new(alpha) + 1.0,
-        Dd::new(beta) + 1.0,
-        Dd::new(big_n),
-        Dd::new(x),
-        replay_tol(original),
-    );
-    let y = replay_result(original, q, cancels);
+    let (a1, b1) = (Dd::new(alpha) + 1.0, Dd::new(beta) + 1.0);
+    let y = hahn_q_replay(original, |tol| {
+        hahn_q_n::<_, false>(n, a1, b1, Dd::new(big_n), Dd::new(x), tol)
+    });
     if y.is_subnormal() { original } else { y }
 }
 
@@ -256,8 +249,10 @@ fn hahn_q_x_retry(
     if !q0.hi.is_normal() {
         return original;
     }
-    let (q, _, cancels) = hahn_q_x::<_, false>(n, a1, b1, big_n, x, q0, replay_tol(original));
-    replay_result(original, q, cancels)
+    hahn_q_replay(original, |tol| {
+        let (q, _, cancels) = hahn_q_x::<_, false>(n, a1, b1, big_n, x, q0, tol);
+        (q, cancels)
+    })
 }
 
 /// `t0 Q_n(x)` for `x < 1` by its 3F2 sum (DLMF 18.20.5), whose terms after the first all have the
@@ -469,11 +464,7 @@ pub fn eval_hahn(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
         }
         let work = x.saturating_add(if reflect { n } else { 0 });
         // A relative error of order 1e-13 can arise from rounding the final products alone.
-        let tol = if work <= LATTICE_RETRY_MAX_STEPS {
-            1e-3
-        } else {
-            0.0
-        };
+        let tol = if work <= X_RETRY_MAX_STEPS { 1e-3 } else { 0.0 };
         let (q, _, retry) = hahn_q_x::<_, false>(n, a, b, big_nf, x, q0, tol);
         if retry {
             hahn_q_x_retry(n, big_nf, x, alpha, beta, reflect, q)
