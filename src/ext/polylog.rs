@@ -13,6 +13,9 @@ use crate::{cospi, expit, gamma, gammaln, gen_harmonic, riemann_zeta, sinpi, sof
 
 // Measured: use faster direct powers at moderate orders and scale before range loss.
 const MIN_DIRECT_ORDER: f64 = -32.0;
+// Keep the log series within hypot(4, pi), below its convergence radius of 2*pi.
+// Measured: 3.5 sends costly calls to inversion, 4.5 lengthens the log series.
+const LOG_SERIES_MAX_RE: f64 = 4.0;
 
 /// Argument type for [`polylog`].
 pub trait PolylogArg: crate::sealed::Sealed {
@@ -67,6 +70,13 @@ pub fn polylog<T: PolylogArg>(s: f64, z: T) -> T {
 
 /// Evaluate the real polylogarithm at `-exp(x)` from its log magnitude.
 pub(crate) fn polylog_neg_exp(s: f64, x: f64) -> f64 {
+    // exp(-40) < EPSILON/50, leaving room below roundoff.
+    const LOG_ROUNDOFF_LIMIT: f64 = -40.0;
+    // Keep the peak index below |x| on this path and cap the backward sum at 31 terms.
+    const MAX_SERIES_PEAK: u32 = 32;
+    // First power of two d with 4 * 2^(-d) < EPSILON, including the 2*zeta(d) coefficient bound.
+    const UNSHIFTED_EM_DEGREE: u32 = (f64::MANTISSA_DIGITS + 2).next_power_of_two();
+
     if !s.is_finite() || x.is_nan() {
         return f64::NAN;
     }
@@ -79,19 +89,20 @@ pub(crate) fn polylog_neg_exp(s: f64, x: f64) -> f64 {
     if x == f64::INFINITY {
         return if s > 0.0 { f64::NEG_INFINITY } else { -0.0 };
     }
-    // The second term bounds the error for a decreasing series or via the gamma integral.
-    if (-s).mul_add(LN_2, x) <= -40.0 {
+    // The alternating-series or gamma-integral bound is exp(x - s*ln(2)) relative to exp(x).
+    if (-s).mul_add(LN_2, x) <= LOG_ROUNDOFF_LIMIT {
         return -x.exp();
     }
-    if x < -40.0 && s < -32.0 {
-        // Sum around the largest term when the fugacity or an initial term is out of range.
+    // Tiny fugacity can coexist with large later terms at orders that need scaling.
+    if x < LOG_ROUNDOFF_LIMIT && s < MIN_DIRECT_ORDER {
+        // The peak follows the last ratio exp(x - s*log1p(1/k)) of at least one.
         let peak = ((x / s).exp_m1().recip() as u32).saturating_add(1);
-        if peak <= 32 {
+        if peak <= MAX_SERIES_PEAK {
             return scaled_negative_series(s, x, peak);
         }
         return pole_sum(s, c64(x, PI), true).re;
     }
-    if x <= 4.0 {
+    if x <= LOG_SERIES_MAX_RE {
         return cpolylog(s, (-x.exp()).into()).re;
     }
     let c = cospi(s);
@@ -103,18 +114,20 @@ pub(crate) fn polylog_neg_exp(s: f64, x: f64) -> f64 {
     if s < 0.0 && s.fract() == 0.0 {
         return -back;
     }
-    // Half the integral up to x bounds F from below. F increases with the gamma shape s.
+    // For a <= s, monotonicity in gamma shape gives F >= x^a / (2*Gamma(a+1)).
     if s > 0.0 && x > MAXLOG {
-        let a = s.min(x).min(1024.0);
+        // At x = a = MAX_EXP, Stirling already puts the lower bound above f64::MAX.
+        let a = s.min(x).min(f64::from(f64::MAX_EXP));
         if a.mul_add(x.ln(), -gammaln(a + 1.0)) > MAXLOG + LN_2 {
             return f64::NEG_INFINITY;
         }
     }
     let q = c64(x, PI);
-    // Far from the origin, the unshifted Euler-Maclaurin terms decay before truncation.
-    if x >= 64.0 + 2.0 * s.abs() {
+    // For k = 0..d, the mean of (|s| + k)/x is at most 1/2, bounding the degree-d correction.
+    if x >= f64::from(UNSHIFTED_EM_DEGREE) + 2.0 * s.abs() {
         let correction = hurwitz(s, q, 0, |w| (w / x).powf(s)).re;
         let g = rgamma(s + 1.0);
+        // Split x^s into two factors to keep the gamma-normalized product in range.
         let scale = x.powf(0.5 * s);
         if g.is_normal() && scale.is_normal() {
             return ((g * scale) * correction) * scale - back;
@@ -123,6 +136,7 @@ pub(crate) fn polylog_neg_exp(s: f64, x: f64) -> f64 {
         return f64::from(sign) * C64::from(correction).mul_exp(s.mul_add(x.ln(), -lg)).re - back;
     }
     let value = inversion_correction(s, q, true).re - back;
+    // Use the pole sum in its usual order range if inversion produces NaN.
     if value.is_nan() && s < -1.0 {
         pole_sum(s, q, true).re
     } else {
@@ -147,6 +161,7 @@ fn scaled_negative_series(s: f64, x: f64, peak: u32) -> f64 {
         }
     }
     let k = f64::from(peak);
+    // Split the peak magnitude exp(k*x - s*ln(k)) so the sum can absorb one factor first.
     let scale = ((-s / k).mul_add(k.ln(), x) * (0.5 * k)).exp();
     let sign = if peak % 2 == 0 { 1.0 } else { -1.0 };
     ((sign * sum) * scale) * scale
@@ -157,9 +172,6 @@ fn cpolylog(s: f64, z: C64) -> C64 {
     const POWER_SERIES_RADIUS: f64 = 0.5;
     // Measured: bound |t_2 / t_1| = |z| * 2^(-s) below one without frequent pole sums.
     const SECOND_RATIO_LIMIT: f64 = 0.75;
-    // Keep the log series within hypot(4, pi), below its convergence radius of 2*pi.
-    // Measured: 3.5 sends costly calls to inversion, 4.5 lengthens the log series.
-    const LOG_SERIES_MAX_RE: f64 = 4.0;
 
     if s.is_nan() || z.is_nan() {
         return C64::NAN;
@@ -483,10 +495,12 @@ fn scaled_pole(z: C64, s: f64, scale: f64) -> C64 {
 fn hermite(s: f64, q: C64, real: bool) -> C64 {
     // First power of two above quadpack's roundoff floor of 50*EPSILON.
     const REL_TOL: f64 = 64.0 * f64::EPSILON;
+    // Leave over 100 natural-log units of headroom below MAXLOG for quadrature intermediates.
+    const HERMITE_LOG_TARGET: f64 = 600.0;
 
     // Keep the quadrature samples finite beyond the finite fugacity range.
     let scale = if real && q.re > MAXLOG {
-        q.re - 600.0
+        q.re - HERMITE_LOG_TARGET
     } else {
         0.0
     };
