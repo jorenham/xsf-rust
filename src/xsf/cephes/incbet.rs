@@ -506,7 +506,7 @@ fn incbcf(a: f64, b: f64, x: f64) -> (f64, bool) {
 /// Continued fraction expansion #2 for incomplete beta integral
 ///
 /// `xc = 1 - x` is passed as well, since `x` can be rounded (see `incbet_xy`).
-fn incbd(a: f64, b: f64, x: f64, xc: f64) -> (f64, bool) {
+pub(crate) fn incbd(a: f64, b: f64, x: f64, xc: f64) -> (f64, bool) {
     incbet_cf(a, x / xc, b - 1.0, a + b, -1.0, incbet_maxiter(a, b, x))
 }
 

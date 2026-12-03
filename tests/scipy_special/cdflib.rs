@@ -737,12 +737,23 @@ fn test_nctdtr_accuracy() {
         (1e-300, 2.0, -1e300, 0.022_750_131_948_179_22),
         (1e300, 1.0, -1.0, 0.022_750_131_948_179_21),
         (1e300, -3.0, 2.0, 0.999_999_713_348_428_1),
+        // The normal limit at this df agrees to f64 precision.
+        (1e300, -3.0, -37.5, 4.010_728_966_577_262e-261),
         (1e300, 0.0, 1e300, 1.0),
         (1.0, 0.0, -1e300, 3.183_098_861_837_907e-301),
     ];
     for (df, nc, t, p) in cases {
         np_assert_allclose!([xsf::nctdtr(df, nc, t)], [p], rtol = 1e-13);
     }
+    // Arb references for reflected tails dominated by the central beta seed.
+    np_assert_allclose!(
+        [
+            xsf::nctdtr(7_962.983_232_179_539, -6.183_410_283_876_145e-8, -34.720_412_674_711_575),
+            xsf::nctdtr(1.073_269_317_359_021_5e19, -0.0001, -35.299_637_602_191_12),
+        ],
+        [2.165_571_288_421_771_2e-246, 2.984_533_931_126_774e-273],
+        rtol = 1e-13
+    );
     // from Wolfram, with extreme `df` or large `nc`
     let cases = [
         (1e-20, 40.0, 1.0, 1.939_525_002_723_684e-19),

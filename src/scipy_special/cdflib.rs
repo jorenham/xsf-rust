@@ -13,7 +13,7 @@ use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, SQRT_PI, pow2};
 use crate::xsf::cephes::dd_real::{ldexp_f64, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
-    betainc_xy, fdtr, fdtr_w, igam, igam_exp_scaled, igam_fac, igamc, incbet_cf_factor,
+    betainc_xy, fdtr, fdtr_w, igam, igam_exp_scaled, igam_fac, igamc, incbd, incbet_cf_factor,
     incbet_ln_pow_asymp, lbeta, ln_a_beta, ln_gamma_term, mul_exp_sq,
 };
 use crate::xsf::{
@@ -1102,6 +1102,13 @@ pub fn nctdtr(df: f64, nc: f64, t: f64) -> f64 {
         // the `df -> 0` limit, also if `df / 2` underflows
         crate::ndtr(-nc)
     } else {
+        // Boost's series cannot cancel for matching signs. Mixed signs and failed
+        // series guards fall back to quadrature.
+        if nc != 0.0 && t.is_sign_negative() == nc.is_sign_negative() {
+            if let Some(p) = nct_series(df, nc, t) {
+                return p;
+            }
+        }
         // Unlike in SciPy, quadrature, as Boost's series cancels for `t < 0 < nc`, e.g.
         // `nctdtr(10, 10, -1) = 2.6e-27`
         let p = nct_quad::<false>(t, df, nc);
@@ -1112,6 +1119,118 @@ pub fn nctdtr(df: f64, nc: f64, t: f64) -> f64 {
             p
         }
     }
+}
+
+// Boost's even and odd beta mixtures after reflecting the same-sign inputs.
+fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
+    use crate::ext::ln_dd;
+    use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_2_PI_DD};
+
+    const MAX_TERMS: usize = 256;
+    const MAX_RATIO: f64 = 3.0 / 4.0;
+
+    let a = df / 2.0;
+    let lambda = (Dd::new(nc) * nc).mul_pwr2(0.5);
+    let t2 = Dd::new(t) * t;
+    let den = Dd::new(df) + t2;
+    let (x, y) = (Dd::new(df) / den, t2 / den);
+    let lower = t > 0.0 && t <= nc;
+    let final_weight_ratio = lambda.hi / MAX_TERMS as f64;
+    // Require normal beta arguments and a final Poisson ratio of at most 1/4.
+    // The lower series cannot pass the ratio bound if even its bound at the cap is too large.
+    if !(final_weight_ratio <= 0.25 && [a, x.hi, y.hi].into_iter().all(f64::is_normal))
+        || (lower && y.hi * (1.0 + final_weight_ratio) > MAX_RATIO)
+    {
+        return None;
+    }
+    let half_t2 = t2.mul_pwr2(0.5);
+    // Near x = 1, use a ln(x) = -(t^2/2)(1 - y/2 - y^2/6 + O(y^3)).
+    let ln_xa = if y.hi <= f64::EPSILON.sqrt() {
+        -half_t2 + (half_t2 * y) * (0.5 + y.hi / 6.0)
+    } else {
+        ln_dd(x) * a
+    };
+    let xa = ln_xa.exp();
+    if !xa.hi.is_normal() {
+        return None;
+    }
+
+    let even_weight = (-lambda).exp();
+    let mut weights = (even_weight, even_weight * FRAC_2_PI_DD.sqrt() * nc.abs());
+    // Beta differences at j = 0, with b = 1/2 and b = 1.
+    let norm = (2.0 / SQRT_PI) * (a / (a + 0.5)) * crate::pow_rising(a + 1.0, 0.5);
+    let ay = half_t2 * x;
+    let mut diffs = (xa * (y.sqrt() * norm), xa * ay);
+    // Accumulate weights in the lower tail and beta differences in the upper tail.
+    let (mut sums, mut factors, mut sum) = if lower {
+        (weights, diffs, Dd::new(2.0 * crate::ndtr(-nc)))
+    } else {
+        let central_beta = if ay.hi >= 1.0 {
+            // incbd avoids cancellation near x = 1 and includes a factor y.
+            let (fraction, cut_off) = incbd(a, 0.5, x.hi, y.hi);
+            if cut_off {
+                return None;
+            }
+            diffs.0 * (0.5 * (fraction / ay.hi))
+        } else {
+            Dd::new(2.0 * crate::stdtr(df, -t.abs()))
+        };
+        if !central_beta.hi.is_normal() {
+            return None;
+        }
+        ((central_beta, xa), weights, Dd::ZERO)
+    };
+
+    // Correct each f64 reciprocal with its fused residual.
+    let reciprocal = |x: f64| {
+        let hi = x.recip();
+        Dd {
+            hi,
+            lo: (-x).mul_add(hi, 1.0) * hi,
+        }
+    };
+
+    for i in 1..=MAX_TERMS {
+        let j = i as f64;
+        let inv_j_half = reciprocal(j + 0.5);
+        let term = sums.0 * factors.0 + sums.1 * factors.1;
+        sum = sum + term;
+        let even_diff_ratio = (ay + y * (j - 0.5)) * inv_j_half;
+        let odd_diff_ratio = (ay + y * j) * reciprocal(j + 1.0);
+        // At ratio 3/4, the remainder is at most 3 times this term.
+        // A term budget of eps/16 keeps the remainder below eps/4 of the sum.
+        if term.hi <= f64::EPSILON * sum.hi / 16.0 && sum.hi.is_normal() {
+            // Beta differences have ratios monotone toward y. The upper beta CDF
+            // can grow by at most max(1 + difference / CDF, beta_growth).
+            let beta_growth = even_diff_ratio.hi.max(odd_diff_ratio.hi).max(y.hi);
+            let weight_ratio = lambda.hi / j;
+            let growth = if lower {
+                beta_growth * (1.0 + weight_ratio)
+            } else {
+                let cdf_growth = 1.0 + (diffs.0.hi / sums.0.hi).max(diffs.1.hi / sums.1.hi);
+                weight_ratio * beta_growth.max(cdf_growth)
+            };
+            if growth <= MAX_RATIO {
+                let p = sum.mul_pwr2(0.5);
+                return if t < 0.0 || lower {
+                    Some(p.hi.min(1.0))
+                } else {
+                    // Only subtract a small upper tail.
+                    (p.hi <= 0.5).then(|| (1.0 - p).hi)
+                };
+            }
+        }
+        weights = (weights.0 * lambda * reciprocal(j), weights.1 * lambda * inv_j_half);
+        let next_diffs = (diffs.0 * even_diff_ratio, diffs.1 * odd_diff_ratio);
+        let (increment, next_factors) = if lower {
+            (weights, next_diffs)
+        } else {
+            (diffs, weights)
+        };
+        sums = (sums.0 + increment.0, sums.1 + increment.1);
+        (diffs, factors) = (next_diffs, next_factors);
+    }
+    None
 }
 
 /// Inverse of the noncentral t CDF with respect to `t`
