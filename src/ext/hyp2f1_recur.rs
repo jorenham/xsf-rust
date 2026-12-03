@@ -1431,7 +1431,7 @@ pub(crate) fn hyp2f1_poly_dd(
 /// `F(-n, b; c; x)` for `n >= 1` by its terms in double-double, with an error bound as in
 /// `series_weighted`, plus the terms it skips if `c <= -n`. If `scale_c`, also with the mantissa
 /// of `c + k`, so that the term ratio can't overflow for a subnormal or huge `c`.
-fn poly_dd(n: f64, b: Dd, c: Dd, x: Dd, scale_c: bool) -> Option<Scaled> {
+pub(crate) fn poly_dd(n: f64, b: Dd, c: Dd, x: Dd, scale_c: bool) -> Option<Scaled> {
     // the term `t 2^te`, and the sums scaled by `2^-e`
     let (mut t, mut te, mut e) = (Dd::ONE, 0, 0);
     let (mut sum, mut sum_abs, mut k_sum_abs, mut k, mut tail) = (Dd::ONE, 1.0, 0.0, 0.0, 0.0);

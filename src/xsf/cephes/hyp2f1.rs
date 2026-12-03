@@ -19,7 +19,7 @@ use core::iter;
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp, exp_rounded,
     fold_exp, hyp2f1_poly_dd, hyp2f1_recur, hyp2f1_recur_impl, ln_dd, mul_gamma_ratio,
-    mul_gamma_ratio_subnormal_den,
+    mul_gamma_ratio_subnormal_den, poly_dd,
 };
 use crate::utils::{is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
@@ -763,7 +763,13 @@ pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
         }
     }
 
-    hyp2f1_impl(a, b, c, x, Call::outermost(a, b, c, x))
+    let y = hyp2f1_impl(a, b, c, x, Call::outermost(a, b, c, x));
+    // Unlike in xsf, retry high-degree polynomials after a NaN.
+    if y.is_nan() {
+        huge_polynomial(a, b, c, x).unwrap_or(y)
+    } else {
+        y
+    }
 }
 
 /// Whether Jensen's inequality on the Euler integral, `2F1 >= (1 - x b / c)^-a`, shows overflow
@@ -772,6 +778,29 @@ fn jensen_overflows(a: f64, b: f64, c: f64, x: f64) -> bool {
     0.0 < b && b < c && a * x > 0.0 && x <= 1.0 && mean.is_normal()
         // a margin above ln(f64::MAX)
         && -a * (-x * mean).ln_1p() > 710.0
+}
+
+#[cold]
+fn huge_polynomial(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
+    let (a, b) = if a > b { (b, a) } else { (a, b) };
+    if !(a < -f64::from(i32::MAX) && near_neg_int(a) && 0.0 < b && b <= 1.0 && 0.0 < x && x < 1.0) {
+        None
+    } else if c - 1.0 == b && -a * x >= -2.0 * MACHEP.ln() {
+        // For c = b + 1, use b x^-b B(b, 1-a). The relative tail is bounded by
+        // exp(a x / 2) for -a x >= 2, using t^(b-1) <= x^(b-1) on [x, 1].
+        if b == 1.0 {
+            // B(1, 1 - a) = 1 / (1 - a), without the logarithms of `beta` for huge 1 - a.
+            Some(1.0 / ((1.0 - a) * x))
+        } else {
+            Some(b * crate::beta(b, 1.0 - a) / x.powf(b)).filter(|y| y.is_normal())
+        }
+    } else if a >= -pow2(53) && c.is_finite() && c <= a && x <= 0.99 {
+        // For c <= a, ratios are at most x, so x <= 0.99 needs at most about 8,000 DD terms.
+        // Keep k + a exact in poly_dd.
+        poly_dd(-a, Dd::new(b), Dd::new(c), Dd::new(x), true).map(|y| y.to_f64().0)
+    } else {
+        None
+    }
 }
 
 /// Unlike in xsf, `hyp2f1_recur` is tried first if `max(|a|, |b|, |c|)` is at least this
