@@ -1004,7 +1004,9 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         (&[a1, a2], &[b]) => xsf(crate::hyp2f1(a1, a2, b, z)),
         _ if z.is_infinite() => None,
         (&[a1, a2], &[]) if z < 0.0 => borel::hyp2f0_borel(a1, a2, z),
-        (&[a], &[b1, b2]) => hyp1f2_estimate(a, b1, b2, z),
+        (&[a], &[b1, b2]) => {
+            hyp1f2_estimate(a, b1, b2, z).or_better(|| hyp1f2_weniger(a, [b1, b2], z))
+        },
         (&[a1, a2], &[b1, b2]) => hyp2f2_estimate(a1, a2, b1, b2, z),
         (&[a1, a2, a3], &[b1, b2]) => hyp3f2::estimate(a1, a2, a3, b1, b2, z),
         // Near one the elliptic integral is faster than summing this series.
@@ -1038,6 +1040,16 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     } else {
         y.or_better(|| series::pfq_endpoint(&a, &b, z))
     }
+}
+
+#[cold]
+fn hyp1f2_weniger(a: f64, b: [f64; 2], z: f64) -> Option<Estimate> {
+    if z > -HYP1F2_ASYMPTOTIC_FIRST || a <= 0.0 {
+        return None;
+    }
+    let a = [a];
+    series::pfq_weniger_dd(&a, &b, z, pfq_settled(&a, &b).ceil())
+        .filter(|estimate| estimate.is_accurate())
 }
 
 // Use the coefficient identity DLMF 18.26.20 when the terminating Racah series loses accuracy.
