@@ -3347,7 +3347,7 @@ pub fn it2i0k0(mut x: f64) -> (f64, f64) {
 
 // Riccati-Bessel
 
-fn rctj(x: f64, nm: &mut i32, rj: &mut [f64], dj: &mut [f64]) {
+fn rctj(x: f64, rj: &mut [f64], dj: &mut [f64]) {
     // ========================================================
     // Purpose: Compute Riccati-Bessel functions of the first
     //          kind and their derivatives
@@ -3355,9 +3355,8 @@ fn rctj(x: f64, nm: &mut i32, rj: &mut [f64], dj: &mut [f64]) {
     //          n --- Order of jn(x)  ( n = 0,1,2,... )
     // Output:  RJ(n) --- x·jn(x)
     //          DJ(n) --- [x·jn(x)]'
-    //          NM --- Highest order computed
     // Routines called:
-    //          MSTA1 and MSTA2 for computing the starting
+    //          MSTA2 for computing the starting
     //          point for backward recurrence
     // ========================================================
 
@@ -3368,7 +3367,6 @@ fn rctj(x: f64, nm: &mut i32, rj: &mut [f64], dj: &mut [f64]) {
     // `+ 5` / `+ 10` can overflow (panic in debug builds) for x +-inf and |x| >= ~2^31.
     let n = rj.len() as i32 - 1;
 
-    *nm = n;
     if x.abs() < 1.0e-100 {
         // Unlike in xsf, these are the leading terms `x^(k+1) / (2k+1)!!` (DLMF 10.53.1) instead
         // of 0 (except `dj[0] = 1`)
@@ -3377,6 +3375,11 @@ fn rctj(x: f64, nm: &mut i32, rj: &mut [f64], dj: &mut [f64]) {
             rj[k as usize] = u * x;
             dj[k as usize] = f64::from(k + 1) * u;
             u *= x / f64::from(2 * k + 3);
+            if u == 0.0 && x.is_sign_positive() {
+                rj[k as usize + 1..].fill(0.0);
+                dj[k as usize + 1..].fill(0.0);
+                break;
+            }
         }
         return;
     }
@@ -3394,19 +3397,32 @@ fn rctj(x: f64, nm: &mut i32, rj: &mut [f64], dj: &mut [f64]) {
 
         let mut f0 = 0.0;
         let mut f1 = 1.0e-100;
-
-        for k in (0..=m).rev() {
-            f = (2.0 * f64::from(k) + 3.0) * f1 / x - f0;
-            if k <= *nm {
-                rj[k as usize] = f;
+        // Unlike in xsf, use a separate loop above the requested orders.
+        for k in (n + 1..=m).rev() {
+            let f = (2.0 * f64::from(k) + 3.0) * f1 / x - f0;
+            (f0, f1) = (f1, f);
+            if f.abs() > SPECFUN_BIG {
+                (f0, f1) = (f0 / SPECFUN_BIG, f1 / SPECFUN_BIG);
             }
-            if k < *nm {
-                dj[(k + 1) as usize] = f64::from(-(k + 1)) * f1 / x + f;
+        }
+
+        let mut end = rj.len();
+        for k in (0..=m.min(n)).rev() {
+            let kf = f64::from(k);
+            f = (2.0 * kf + 3.0) * f1 / x - f0;
+            rj[k as usize] = f;
+            if k < n {
+                dj[(k + 1) as usize] = (-kf - 1.0) * f1 / x + f;
             }
             if f.abs() > SPECFUN_BIG {
                 (f, f1) = (f / SPECFUN_BIG, f1 / SPECFUN_BIG);
-                for (r, d) in rj.iter_mut().zip(&mut *dj).skip(k as usize) {
+                let k = k as usize;
+                for (r, d) in rj[k..end].iter_mut().zip(&mut dj[k..end]) {
                     (*r, *d) = (*r / SPECFUN_BIG, *d / SPECFUN_BIG);
+                }
+                // Unlike in xsf, remember the suffix where both arrays are zero.
+                while end > k && rj[end - 1] == 0.0 && dj[end - 1] == 0.0 {
+                    end -= 1;
                 }
             }
             f0 = f1;
@@ -3417,9 +3433,9 @@ fn rctj(x: f64, nm: &mut i32, rj: &mut [f64], dj: &mut [f64]) {
         } else {
             rj1 / f0
         };
-        for k in 0..=*nm {
-            rj[k as usize] *= cs;
-            dj[k as usize] *= cs;
+        for (r, d) in rj.iter_mut().zip(&mut *dj) {
+            *r *= cs;
+            *d *= cs;
         }
     } else {
         dj[1] = -rj1 / x + rj0;
@@ -3526,8 +3542,7 @@ pub fn riccati_j<const N: usize>(x: f64) -> ([f64; N], [f64; N]) {
         return (rj, dj);
     }
 
-    let mut nm = 0;
-    rctj(x, &mut nm, &mut rj, &mut dj);
+    rctj(x, &mut rj, &mut dj);
     (rj, dj)
 }
 
