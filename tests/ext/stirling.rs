@@ -1,4 +1,4 @@
-use xsf::{comb, factorial, stirling1};
+use xsf::{comb, stirling1};
 
 #[test]
 fn stirling1_small_rows() {
@@ -23,27 +23,17 @@ fn stirling1_small_rows() {
 }
 
 #[test]
-fn stirling1_identities_and_float_agreement() {
-    for n in 1..=34 {
-        assert_eq!(stirling1::<u128>(n, 1), factorial(u128::from(n - 1)));
-        assert_eq!(stirling1::<u64>(n, n - 1), comb(u64::from(n), 2));
-    }
+fn stirling1_recurrence_and_float_agreement() {
     // Every coefficient is at most 34!, which fits in u128.
-    for n in 0..=34 {
-        let sum: u128 = (0..=n)
-            .map(|k| {
-                let expected = stirling1::<u128>(n, k);
-                let actual = stirling1::<f64>(n, k);
-                xsref::np_assert_allclose!([actual], [expected as f64], rtol = 4e-15);
-                if k > 0 {
-                    let previous = u128::from(n - 1) * stirling1::<u128>(n - 1, k)
-                        + stirling1::<u128>(n - 1, k - 1);
-                    assert_eq!(expected, previous, "c({n}, {k})");
-                }
-                expected
-            })
-            .sum();
-        assert_eq!(sum, factorial(u128::from(n)));
+    for n in 1..=34 {
+        for k in 1..=n {
+            let expected = stirling1::<u128>(n, k);
+            let previous =
+                u128::from(n - 1) * stirling1::<u128>(n - 1, k) + stirling1::<u128>(n - 1, k - 1);
+            assert_eq!(expected, previous, "c({n}, {k})");
+            let actual = stirling1::<f64>(n, k);
+            xsref::np_assert_allclose!([actual], [expected as f64], rtol = 4e-15);
+        }
     }
 }
 

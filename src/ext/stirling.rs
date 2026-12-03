@@ -67,10 +67,8 @@ impl Stirling1Value for u128 {
     }
 
     fn try_mul_ratio(self, numerator: u32, denominator: u32) -> Option<Self> {
-        let m = Self::from(numerator);
-        let j = Self::from(denominator);
-        // Split the exact quotient to avoid overflowing the product before division.
-        (self / j).checked_mul(m)?.checked_add((self % j) * m / j)
+        // The undivided product is at most a term of the final sum, or 4 C(n, 4) < 2^126 for d = 2.
+        Some(self.checked_mul(Self::from(numerator))? / Self::from(denominator))
     }
 }
 
