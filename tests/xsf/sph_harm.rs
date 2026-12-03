@@ -92,6 +92,14 @@ fn test_sph_harm_y_subnormal_projection() {
 }
 
 #[test]
+fn test_sph_harm_y_all_basic() {
+    let y_all = xsf::sph_harm_y_all(1, 1, PI / 2.0, 0.0);
+
+    assert_eq!(y_all.shape(), (2, 3));
+    assert!(y_all[(0, 0)].norm() > 0.0);
+}
+
+#[test]
 fn test_scipy_compatibility() {
     const ATOL: f64 = 1.5e-8;
 
