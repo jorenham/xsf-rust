@@ -2072,8 +2072,8 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
 /// `-m..=-1` for Legendre P and spherical harmonics. Legendre Q has no negative orders.
 ///
 /// Borrow the entries with `AsRef<[T]>` or move them with `Vec::from(table)`.
-/// With the `ndarray` feature, convert with `ndarray::Array2::from(table)` and use
-/// `a.slice(ndarray::s![n, -k])[()]` to access degree `n`, order `-k`.
+/// With the `ndarray` feature, convert with `ndarray::Array2::from(table)`. For P and
+/// spherical harmonics, `a.slice(ndarray::s![n, -k])[()]` is degree `n`, order `-k`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LegendreTable<T> {
     values: Vec<T>,
@@ -2512,7 +2512,7 @@ pub fn legendre_q_all<T: LegendreQArg>(n: usize, z: T) -> (Vec<T>, Vec<T>) {
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lqmn.html
 ///
 /// # Panics
-/// If the table size overflows `usize`, or its allocation exceeds `isize::MAX` bytes.
+/// If the table size overflows `usize`, or an allocation exceeds `isize::MAX` bytes.
 ///
 /// # See also
 /// - [`assoc_legendre_p_all`]
