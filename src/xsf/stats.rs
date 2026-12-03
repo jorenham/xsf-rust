@@ -10,6 +10,9 @@
 
 use core::f64::consts::{FRAC_1_PI, FRAC_1_SQRT_2, LN_2, PI, SQRT_2, TAU};
 
+use std::cell::LazyCell;
+use std::sync::LazyLock;
+
 use num_complex::Complex64;
 
 use crate::ext::{exp_rounded, ln_dd};
@@ -374,7 +377,7 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
             // by requiring ln(w0) <= ln(7/8).
             const LN_MAX_TERM_RATIO: f64 = -0.133_531_392_624_522_63;
             let a = 0.5 * nu;
-            let (ln_nu, ln_w0) = stdtri_log_beta_root(nu, q, stdtri_density_at_zero(a));
+            let (ln_nu, ln_w0) = stdtri_log_beta_root(nu, q, || stdtri_density_at_zero(a));
             if ln_w0.hi <= LN_MAX_TERM_RATIO {
                 let t = stdtri_power_tail(a, ln_nu, ln_w0, true);
                 return if p < 0.5 { -t } else { t };
@@ -419,20 +422,23 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
     }
 }
 
-fn stdtri_log_beta_root(nu: f64, q: f64, pdf0: Dd) -> (Dd, Dd) {
+fn stdtri_log_beta_root(nu: f64, q: f64, pdf0: impl FnOnce() -> Dd) -> (Dd, Dd) {
     let a = 0.5 * nu;
     let ln_nu = ln_dd(nu);
     let ln_w0 = if nu <= 0.125 {
         // Gamma duplication gives ln(a B(a, 1/2)) / a = 2 ln(2) + (2 lgam1p(a) -
         // lgam1p(2a)) / a. Cancel the linear terms in the Taylor series before dividing by a.
         // At nu <= 1/8 the first omitted term is below 1e-19.
-        let zeta = &*ZETA;
-        let s = (2..=20).rev().fold(0.0, |s, k| {
-            -nu * (s + (1.0 - pow2(1 - k)) * zeta[(k - 2) as usize] / f64::from(k))
+        static COEFFS: LazyLock<[f64; 19]> = LazyLock::new(|| {
+            core::array::from_fn(|i| {
+                let k = i32::try_from(i).unwrap() + 2;
+                (1.0 - pow2(1 - k)) * ZETA[i] / f64::from(k)
+            })
         });
+        let s = COEFFS.iter().rev().fold(0.0, |s, &c| -nu * (s + c));
         ln_dd(2.0 * q) / a + 2.0 * (LOG2 + s)
     } else {
-        (ln_dd(q) + 0.5 * ln_nu - ln_dd(pdf0)) / a
+        (ln_dd(q) + 0.5 * ln_nu - ln_dd(pdf0())) / a
     };
     (ln_nu, ln_w0)
 }
@@ -466,7 +472,7 @@ fn stdtri_power_tail(a: f64, ln_nu: Dd, ln_w0: Dd, precise_complement: bool) -> 
         if precise_complement {
             // Form 1 - w in double-double to preserve accuracy near 7/8.
             let ln_w = ln_w0 + l;
-            let ln_x = (1.0 - ln_w.exp()).log();
+            let ln_x = ln_dd(1.0 - ln_w.exp());
             0.5 * (ln_nu - ln_w + ln_x)
         } else {
             ln_t0 + 0.5 * ((-w0 * l.exp()).ln_1p() - l)
@@ -477,11 +483,12 @@ fn stdtri_power_tail(a: f64, ln_nu: Dd, ln_w0: Dd, precise_complement: bool) -> 
 
 fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
     let a = 0.5 * nu;
-    let pdf0 = stdtri_density_at_zero(a);
-    let center = Dd::new(0.5) - q;
     let small_nu = nu < 4.0;
+    let center = Dd::new(0.5) - q;
+    // The duplication formula can dispatch directly to the tail before computing the density.
+    let pdf0 = LazyCell::new(|| stdtri_density_at_zero(a));
     let mut t = if small_nu {
-        let (ln_nu, ln_w0) = stdtri_log_beta_root(nu, q, pdf0);
+        let (ln_nu, ln_w0) = stdtri_log_beta_root(nu, q, || *pdf0);
         if ln_w0.hi <= -LN_2 {
             return Some(stdtri_power_tail(a, ln_nu, ln_w0, false));
         }
@@ -489,6 +496,7 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
     } else {
         -stdtri_cornish_fisher(nu, ndtri(q)).0
     };
+    let pdf0 = *pdf0;
     for remaining in (0..8).rev() {
         let t2 = Dd::new(t) * t;
         let sum = t2 + nu;
