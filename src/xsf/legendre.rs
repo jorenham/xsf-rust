@@ -2068,8 +2068,8 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
 /// An owned table of Legendre functions or spherical harmonics by degree and order.
 ///
 /// Get an entry with `table.get(degree, order)` or `table[(degree, order)]`.
-/// Entries are row-major by degree, with orders `0..=m` then `-m..=-1` in each row,
-/// as in SciPy's `*_all` outputs.
+/// Entries are row-major by degree. Each row contains orders `0..=m`, followed by
+/// `-m..=-1` for Legendre P and spherical harmonics. Legendre Q has no negative orders.
 ///
 /// Borrow the entries with `AsRef<[T]>` or move them with `Vec::from(table)`.
 /// With the `ndarray` feature, convert with `ndarray::Array2::from(table)` and use
@@ -2078,6 +2078,7 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
 pub struct LegendreTable<T> {
     values: Vec<T>,
     shape: (usize, usize),
+    signed_orders: bool,
 }
 
 const TABLE_SIZE_OVERFLOW: &str = "table size overflows usize";
@@ -2095,6 +2096,7 @@ impl<T> LegendreTable<T> {
         Self {
             values,
             shape: (degrees, orders),
+            signed_orders: true,
         }
     }
 
@@ -2108,16 +2110,22 @@ impl<T> LegendreTable<T> {
     #[must_use]
     pub fn get(&self, degree: usize, order: isize) -> Option<&T> {
         let (degrees, orders) = self.shape;
-        let abs_order = order.unsigned_abs();
-        if degree >= degrees || abs_order > orders / 2 {
-            return None;
-        }
-        let slot = if order < 0 {
-            orders - abs_order
+        let max_order = if self.signed_orders {
+            orders / 2
         } else {
-            abs_order
+            orders - 1
         };
-        self.values.get(degree * orders + slot)
+        let abs_order = order.unsigned_abs();
+        if degree < degrees && abs_order <= max_order && (self.signed_orders || order >= 0) {
+            let column = if order < 0 {
+                orders - abs_order
+            } else {
+                abs_order
+            };
+            self.values.get(degree * orders + column)
+        } else {
+            None
+        }
     }
 }
 
@@ -2239,7 +2247,8 @@ impl_legendre_p_arg!(Complex64, C64);
 
 pub trait LegendreQArg: crate::sealed::Sealed + Sized {
     fn legendre_q_all(self, n: usize) -> (Vec<Self>, Vec<Self>);
-    fn assoc_legendre_q_all(self, n: usize, m: usize) -> (Vec<Vec<Self>>, Vec<Vec<Self>>);
+    fn assoc_legendre_q_all(self, n: usize, m: usize)
+    -> (LegendreTable<Self>, LegendreTable<Self>);
 }
 
 /// `$T` is the public type, and `$K` the type of the computation
@@ -2261,13 +2270,19 @@ macro_rules! impl_legendre_q_arg {
             }
 
             #[inline]
-            fn assoc_legendre_q_all(self, n: usize, m: usize) -> (Vec<Vec<Self>>, Vec<Vec<Self>>) {
-                // like in scipy, since `lqmn` writes at least 2 x 2 terms
-                let (mm, nn) = (m.max(1), n.max(1));
-
-                let extents = [mm + 1, nn + 1];
-                let mut qm = vec![<$K>::from(f64::NAN); extents[0] * extents[1]];
-                let mut qd = vec![<$K>::from(f64::NAN); extents[0] * extents[1]];
+            fn assoc_legendre_q_all(
+                self,
+                n: usize,
+                m: usize,
+            ) -> (LegendreTable<Self>, LegendreTable<Self>) {
+                let degrees = n.checked_add(1).expect(TABLE_SIZE_OVERFLOW);
+                let orders = m.checked_add(1).expect(TABLE_SIZE_OVERFLOW);
+                // The recurrences use seeds through degree and order one.
+                let stride = degrees.max(2);
+                let extents = [orders.max(2), stride];
+                let len = extents[0].checked_mul(stride).expect(TABLE_SIZE_OVERFLOW);
+                let mut qm = vec![<$K>::from(f64::NAN); len];
+                let mut qd = vec![<$K>::from(f64::NAN); len];
 
                 $lqmn(
                     <$K>::from(self),
@@ -2275,11 +2290,16 @@ macro_rules! impl_legendre_q_arg {
                     Mdspan::new(&mut qd, extents),
                 );
 
-                // [order][degree] -> [degree][order], without the padding of `mm` and `nn`
-                let by_degree = |q: &[$K]| -> Vec<Vec<$T>> {
-                    (0..=n)
-                        .map(|j| (0..=m).map(|i| q[i * (nn + 1) + j].into()).collect())
-                        .collect()
+                let by_degree = |q: &[$K]| {
+                    let mut values = Vec::with_capacity(degrees * orders);
+                    for j in 0..degrees {
+                        values.extend((0..orders).map(|i| <$T>::from(q[i * stride + j])));
+                    }
+                    LegendreTable {
+                        values,
+                        shape: (degrees, orders),
+                        signed_orders: false,
+                    }
                 };
                 (by_degree(&qm), by_degree(&qd))
             }
@@ -2483,13 +2503,16 @@ pub fn legendre_q_all<T: LegendreQArg>(n: usize, z: T) -> (Vec<T>, Vec<T>) {
 
 /// All associated Legendre functions of the 2nd kind and their derivatives
 ///
-/// Computes the associated Legendre function of the second kind of order `m` and degree `n`, `Qmn(z)`,
-/// and its derivative, `Qmn'(z)`. Returns two arrays of size `(n+1, m+1)` containing `Qmn(z)` and
-/// `Qmn'(z)` for all degrees from `0..=n` and orders from `0..=m`.
+/// Returns the values and their derivatives with respect to `z`, in that order.
+/// Both tables have shape `(n + 1, m + 1)` and are row-major by degree with orders
+/// `0..=m` only.
 ///
 /// Corresponds to [`scipy.special.lqmn`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lqmn.html
+///
+/// # Panics
+/// If the table size overflows `usize`, or its allocation exceeds `isize::MAX` bytes.
 ///
 /// # See also
 /// - [`assoc_legendre_p_all`]
@@ -2501,6 +2524,6 @@ pub fn assoc_legendre_q_all<T: LegendreQArg>(
     n: usize,
     m: usize,
     z: T,
-) -> (Vec<Vec<T>>, Vec<Vec<T>>) {
+) -> (LegendreTable<T>, LegendreTable<T>) {
     z.assoc_legendre_q_all(n, m)
 }
