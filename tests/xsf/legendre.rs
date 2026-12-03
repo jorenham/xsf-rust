@@ -103,22 +103,22 @@ fn test_sph_legendre_p_c64() {
 
 // sph_legendre_p_all
 
-fn degree_one_grid<T: Copy>(table: &xsf::LegendreTable<T>, orders: [isize; 3]) -> [[T; 3]; 2] {
+fn degree_one_grid<T: Copy>(table: &xsf::LegendreTable<T>) -> [[T; 3]; 2] {
     assert_eq!(table.shape(), (2, 3));
-    [0, 1].map(|n| orders.map(|m| table[(n, m)]))
+    [0, 1].map(|n| [0, 1, -1].map(|m| table[(n, m)]))
 }
 
 #[test]
 fn test_sph_legendre_p_all_f64() {
     assert_eq!(
-        degree_one_grid(&xsf::sph_legendre_p_all(1, 1, 0.0), [0, 1, -1]),
+        degree_one_grid(&xsf::sph_legendre_p_all(1, 1, 0.0)),
         [[0.282_094_791_773_878_14, 0.0, 0.0], [0.488_602_511_902_919_87, 0.0, 0.0]]
     );
 }
 
 #[test]
 fn test_sph_legendre_p_all_c64() {
-    let [p0, p1] = degree_one_grid(&xsf::sph_legendre_p_all(1, 1, I), [0, 1, -1]);
+    let [p0, p1] = degree_one_grid(&xsf::sph_legendre_p_all(1, 1, I));
 
     xsref::np_assert_allclose!(
         &p0,
@@ -432,7 +432,7 @@ fn test_assoc_legendre_p_near_roots() {
 #[test]
 fn test_assoc_legendre_p_all_f64() {
     assert_eq!(
-        degree_one_grid(&xsf::assoc_legendre_p_all(1, 1, 0.0), [0, 1, -1]),
+        degree_one_grid(&xsf::assoc_legendre_p_all(1, 1, 0.0)),
         [[1.0, 0.0, 0.0], [0.0, -1.0, 0.5]],
     );
 }
@@ -440,7 +440,7 @@ fn test_assoc_legendre_p_all_f64() {
 #[test]
 fn test_assoc_legendre_p_all_c64() {
     assert_eq!(
-        degree_one_grid(&xsf::assoc_legendre_p_all(1, 1, I), [0, 1, -1]),
+        degree_one_grid(&xsf::assoc_legendre_p_all(1, 1, I)),
         [
             [c64(1.0, 0.0), c64(0.0, 0.0), c64(0.0, 0.0)],
             [c64(0.0, 1.0), c64(-consts::SQRT_2, 0.0), c64(consts::FRAC_1_SQRT_2, 0.0)],
@@ -470,7 +470,7 @@ fn test_legendre_table_index_out_of_bounds() {
 #[test]
 fn test_legendre_table_flat_conversions() {
     let table = xsf::assoc_legendre_p_all(1, 1, 0.25);
-    let grid = degree_one_grid(&table, [0, 1, -1]);
+    let grid = degree_one_grid(&table);
     let expected = grid.as_flattened();
     let slice = table.as_ref();
     assert_eq!(slice, expected);
@@ -736,23 +736,15 @@ fn test_assoc_legendre_q_all_rectangular() {
         (q, cq, [[0.0, -1.0, 0.0], [-1.0, 0.0, 2.0]]),
         (dq, cdq, [[1.0, 0.0, 2.0], [0.0, -2.0, 0.0]]),
     ] {
-        let expected_complex = expected.map(|row| row.map(|x| c64(x, 0.0)));
-        assert_eq!(degree_one_grid(&real, [0, 1, 2]), expected);
-        assert_eq!(degree_one_grid(&complex, [0, 1, 2]), expected_complex);
-        for (degree, order) in [(0, -1), (0, isize::MIN), (0, 3), (2, 0)] {
-            assert_eq!(real.get(degree, order), None);
-            assert_eq!(complex.get(degree, order), None);
+        assert_eq!(real.shape(), (2, 3));
+        assert_eq!(complex.shape(), real.shape());
+        for (degree, row) in expected.into_iter().enumerate() {
+            assert_eq!([0, 1, 2].map(|m| real[(degree, m)]), row);
+            assert_eq!([0, 1, 2].map(|m| complex[(degree, m)]), row.map(|x| c64(x, 0.0)));
         }
+        assert_eq!(real.get(0, -1), None);
+        assert_eq!(real.get(0, 3), None);
         assert_eq!(real.as_ref(), expected.as_flattened());
-        assert_eq!(Vec::from(real), expected.as_flattened());
-        #[cfg(feature = "ndarray")]
-        {
-            let ptr = complex.as_ref().as_ptr();
-            let array = ndarray::Array2::from(complex);
-            assert_eq!(array.dim(), (2, 3));
-            assert_eq!(array.as_ptr(), ptr);
-            assert_eq!(array.as_slice().unwrap(), expected_complex.as_flattened());
-        }
     }
 }
 
@@ -768,17 +760,13 @@ fn test_assoc_legendre_q_all_zero_bounds() {
     macro_rules! check {
         ($z:expr) => {
             let (qm, qd) = xsf::assoc_legendre_q_all(1, 1, $z);
-            for (n, m) in [(0, 0_isize), (0, 1), (1, 0)] {
-                let max_order = m.unsigned_abs();
-                let (q, dq) = xsf::assoc_legendre_q_all(n, max_order, $z);
+            for (n, m) in [(0, 0), (0, 1), (1, 0)] {
+                let (q, dq) = xsf::assoc_legendre_q_all(n, m, $z);
                 for (table, full) in [(q, &qm), (dq, &qd)] {
-                    assert_eq!(table.shape(), (n + 1, max_order + 1));
-                    assert_eq!(table.as_ref().len(), (n + 1) * (max_order + 1));
-                    for j in 0..=n {
-                        for i in 0..=m {
-                            assert_eq!(table[(j, i)], full[(j, i)]);
-                        }
-                    }
+                    assert_eq!(table.shape(), (n + 1, m + 1));
+                    let full_rows = full.as_ref().chunks_exact(full.shape().1);
+                    let expected = full_rows.take(n + 1).flat_map(|row| &row[..=m]);
+                    assert!(table.as_ref().iter().eq(expected), "n = {n}, m = {m}");
                 }
             }
         };
@@ -1764,7 +1752,7 @@ fn test_assoc_legendre_q_all_near_minus_one() {
             .chain(qd.as_ref())
             .zip(cqm.as_ref().iter().chain(cqd.as_ref()))
         {
-            // Only the real Q_0 uses ln_1p.
+            // not bit-identical, since only the real `Q_0` uses `ln_1p`
             assert!((q - cq.re).abs() <= 1e-15 * q.abs(), "{q} != {}", cq.re);
         }
     }

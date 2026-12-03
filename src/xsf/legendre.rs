@@ -2069,7 +2069,7 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
 ///
 /// Get an entry with `table.get(degree, order)` or `table[(degree, order)]`.
 /// Entries are row-major by degree. Each row contains orders `0..=m`, followed by
-/// `-m..=-1` for Legendre P and spherical harmonics. Legendre Q has no negative orders.
+/// `-m..=-1` in P and spherical harmonic tables. Q tables end at order `m`.
 ///
 /// Borrow the entries with `AsRef<[T]>` or move them with `Vec::from(table)`.
 /// With the `ndarray` feature, convert with `ndarray::Array2::from(table)`. For P and
@@ -2106,7 +2106,7 @@ impl<T> LegendreTable<T> {
         self.shape
     }
 
-    /// Returns the entry for a degree and a signed order, or `None` if either is out of bounds.
+    /// Returns the entry at `(degree, order)` or `None` for an out-of-range index.
     #[must_use]
     pub fn get(&self, degree: usize, order: isize) -> Option<&T> {
         let (degrees, orders) = self.shape;
@@ -2290,7 +2290,7 @@ macro_rules! impl_legendre_q_arg {
                     Mdspan::new(&mut qd, extents),
                 );
 
-                let by_degree = |q: &[$K]| {
+                let by_degree = |q: Vec<$K>| {
                     let mut values = Vec::with_capacity(degrees * orders);
                     for j in 0..degrees {
                         values.extend((0..orders).map(|i| <$T>::from(q[i * stride + j])));
@@ -2301,7 +2301,7 @@ macro_rules! impl_legendre_q_arg {
                         signed_orders: false,
                     }
                 };
-                (by_degree(&qm), by_degree(&qd))
+                (by_degree(qm), by_degree(qd))
             }
         }
     };
@@ -2504,10 +2504,10 @@ pub fn legendre_q_all<T: LegendreQArg>(n: usize, z: T) -> (Vec<T>, Vec<T>) {
 /// All associated Legendre functions of the 2nd kind and their derivatives
 ///
 /// Returns the values and their derivatives with respect to `z`, in that order.
-/// Both tables have shape `(n + 1, m + 1)` and are row-major by degree with orders
-/// `0..=m` only.
+/// Both tables have shape `(n + 1, m + 1)` and are indexed by degree `0..=n`
+/// and order `0..=m`.
 ///
-/// Corresponds to [`scipy.special.lqmn`][scipy].
+/// Corresponds to [`scipy.special.lqmn`][scipy] with the degree and order axes swapped.
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lqmn.html
 ///
