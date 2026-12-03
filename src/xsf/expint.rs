@@ -16,7 +16,7 @@ use num_complex::Complex;
 use crate::utils::{EGAMMA, SQRT_TAU, mul_exp};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
-use crate::xsf::cephes::dd_real::{DoubleDouble, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::{gamma, igam_fac, igamc, lgam_stirling_corr, lgam1p, ln_igam_fac, psi};
 
 fn exp1_f64(x: f64) -> f64 {
@@ -579,7 +579,7 @@ fn expn_cf_gap(nu: f64, x: f64) -> Option<f64> {
 fn expn_large_shape(nu: f64, x: f64) -> f64 {
     // E = Q(a, x) Gamma(a) / x^a. Combine the powers in Stirling's formula before
     // exponentiating. Near x = a/e, rounding log(a/x) to f64 loses precision in a * (log(a/x) - 1).
-    let a = 1.0 - DoubleDouble::new(nu);
+    let a = 1.0 - Dd::new(nu);
     if a.hi / x >= 1024.0 {
         // For a >= 128 E already exceeds f64::MAX. This also keeps the double-double ratio bounded.
         return f64::INFINITY;
