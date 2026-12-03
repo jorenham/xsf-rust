@@ -18,11 +18,12 @@ use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, frexp_f64, two_prod, two_sum};
 use crate::xsf::complex::Num;
 
-// At x = n = 96 the absolute recurrence with both terms added stays below 2^988.
+// The absolute recurrence with both terms added stays below 2^988 at x = n = 96
+// and below 2^997 at x = n = 97 (the derivative's upper limit).
 const MILLER_MAX_N: i64 = 96;
-// At x = n = 96, 36 extra steps damp the relative error in j_n / j_(n-1) below 2^-61.
+// At x = n = 97, 36 extra steps damp the relative truncation error in j_n / j_(n-1) below 2^-61.
 const MILLER_EXTRA_STEPS: i64 = 36;
-// On this domain, x^n >= 2^-288 and j_n(x) > 2^-1018 for n >= 1.
+// The final power of x is at least 2^-288. For 1 <= n <= 96, j_n(x) > 2^-1018.
 const MILLER_MIN_X: f64 = 1.0 / 8.0;
 
 pub trait SphBesselArg: crate::sealed::Sealed {
@@ -203,7 +204,7 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
     }
 
     // Unlike in xsf, use one backward recurrence for both orders below the turning point.
-    if J && n <= MILLER_MAX_N && (MILLER_MIN_X..=nf).contains(&abs_x) {
+    if J && n <= MILLER_MAX_N + 1 && (MILLER_MIN_X..=nf).contains(&abs_x) {
         let res = sph_bessel_j_backward::<true>(n, abs_x);
         return if x < 0.0 { neg_if_odd(n - 1, res) } else { res };
     }
@@ -387,6 +388,7 @@ fn sph_bessel_j_backward<const DERIVATIVE: bool>(n: i64, x: f64) -> f64 {
     // Recur on x^(m - k) j_k without divisions.
     let m = n + MILLER_EXTRA_STEPS;
     let (x2, x2_lo) = two_prod(x, x);
+    // step(k) returns (u_k, u_(k-1)). It intentionally skips Dd renormalization at each step.
     let step = |k: i64, hi: Dd, lo: Dd| {
         let c = (2 * k + 1) as f64;
         let (p, dp) = two_prod(c, lo.hi);
