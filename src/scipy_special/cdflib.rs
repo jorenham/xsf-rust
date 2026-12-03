@@ -89,7 +89,13 @@ pub fn bdtrik(y: f64, n: f64, p: f64) -> f64 {
     }
     // The CDF `betaincc(k + 1, n - k, p)` increases from (1 - p)^n at k = 0 to 1 at k = n, beyond
     // which it stays 1.
-    invert_betainc(y, true, n, 1.0 - p, p, |k| ((n - k).max(0.0), k + 1.0))
+    // Also require n - k to round to n throughout the skipped interval.
+    let lower = if n - DISCRETE_K_MIN == n {
+        DISCRETE_K_MIN
+    } else {
+        f64::MIN_POSITIVE
+    };
+    invert_betainc(y, true, lower, n, 1.0 - p, p, |k| ((n - k).max(0.0), k + 1.0))
 }
 
 /// Inverse of [`bdtr`](crate::bdtr) with respect to `n`
@@ -114,7 +120,7 @@ pub fn bdtrin(k: f64, y: f64, p: f64) -> f64 {
     }
     // The CDF `betaincc(k + 1, n - k, p)` decreases from 1 at n = k to 0 at n = inf. It is solved
     // for `n - k`, which keeps its precision if `n` is close to `k`.
-    k + invert_betainc(y, false, f64::MAX, 1.0 - p, p, |nk| (nk, k + 1.0))
+    k + invert_betainc(y, false, f64::MIN_POSITIVE, f64::MAX, 1.0 - p, p, |nk| (nk, k + 1.0))
 }
 
 /// Inverse of [`betainc`](crate::betainc) with respect to `a`
@@ -135,7 +141,7 @@ pub fn btdtria(p: f64, b: f64, x: f64) -> f64 {
         return f64::NAN;
     }
     // the CDF decreases from 1 at a = 0 to 0 at a = inf
-    invert_betainc(p, false, f64::MAX, x, 1.0 - x, |a| (a, b))
+    invert_betainc(p, false, f64::MIN_POSITIVE, f64::MAX, x, 1.0 - x, |a| (a, b))
 }
 
 /// Inverse of [`betainc`](crate::betainc) with respect to `b`
@@ -156,7 +162,7 @@ pub fn btdtrib(a: f64, p: f64, x: f64) -> f64 {
         return f64::NAN;
     }
     // the CDF increases from 0 at b = 0 to 1 at b = inf
-    invert_betainc(p, true, f64::MAX, x, 1.0 - x, |b| (a, b))
+    invert_betainc(p, true, f64::MIN_POSITIVE, f64::MAX, x, 1.0 - x, |b| (a, b))
 }
 
 /// Whether `p`, the other shape and `x` are valid arguments of [`btdtria`] and [`btdtrib`]. As in
@@ -215,7 +221,7 @@ pub fn nbdtrik(y: f64, n: f64, p: f64) -> f64 {
         return f64::NAN;
     }
     // the CDF increases from p^n at k = 0 to 1 at k = inf
-    invert_betainc(y, true, f64::MAX, p, 1.0 - p, |k| (n, k + 1.0))
+    invert_betainc(y, true, DISCRETE_K_MIN, f64::MAX, p, 1.0 - p, |k| (n, k + 1.0))
 }
 
 /// Inverse of [`nbdtr`](crate::nbdtr) with respect to `n`
@@ -240,7 +246,7 @@ pub fn nbdtrin(k: f64, y: f64, p: f64) -> f64 {
     }
     // Unlike in SciPy, the root is found for n, instead of for n + k, which loses n if k >> n.
     // The CDF decreases from 1 at n = 0 to 0 at n = inf.
-    invert_betainc(y, false, f64::MAX, p, 1.0 - p, |n| (n, k + 1.0))
+    invert_betainc(y, false, f64::MIN_POSITIVE, f64::MAX, p, 1.0 - p, |n| (n, k + 1.0))
 }
 
 /// Inverse of [`pdtr`](crate::pdtr) with respect to `k`
@@ -262,8 +268,11 @@ pub fn pdtrik(p: f64, m: f64) -> f64 {
         return f64::NAN;
     }
     // the CDF increases from exp(-m) at k = 0 to 1 at k = inf
-    invert_cdf(p, true, f64::MAX, |k| igamc(k + 1.0, m), |k| igam(k + 1.0, m))
+    invert_cdf(p, true, DISCRETE_K_MIN, f64::MAX, |k| igamc(k + 1.0, m), |k| igam(k + 1.0, m))
 }
+
+// 8^-18 is the largest search-grid point where k + 1 rounds to 1.
+const DISCRETE_K_MIN: f64 = f64::EPSILON / 4.0;
 
 /// `cdf(x) - p`, which is computed as `(1 - p) - sf(x)` with the survival function `sf` if
 /// `p > 1/2`, where `1 - p` is exact, so that the root keeps the precision of the smaller tail.
@@ -282,18 +291,18 @@ fn limit_if_p_is_0_or_1(p: f64, increasing: bool) -> Option<f64> {
     })
 }
 
-/// The root in `[MIN_POSITIVE, upper]` of `cdf(x) = p`, with the survival function `sf`, for a CDF
+/// The root in `[lower, upper]` of `cdf(x) = p`, with the survival function `sf`, for a CDF
 /// that is `increasing` in `x`, or the limit if `p` is 0 or 1
 fn invert_cdf(
     p: f64,
     increasing: bool,
+    lower: f64,
     upper: f64,
     cdf: impl Fn(f64) -> f64,
     sf: impl Fn(f64) -> f64,
 ) -> f64 {
-    limit_if_p_is_0_or_1(p, increasing).unwrap_or_else(|| {
-        find_positive_root(cdf_minus_p(p, cdf, sf), f64::MIN_POSITIVE, upper, increasing)
-    })
+    limit_if_p_is_0_or_1(p, increasing)
+        .unwrap_or_else(|| find_positive_root(cdf_minus_p(p, cdf, sf), lower, upper, increasing))
 }
 
 /// [`invert_cdf`] of `betainc(a, b, x)`, with `(a, b) = ab(v)`, given `y = 1 - x`, so that the CDF
@@ -301,6 +310,7 @@ fn invert_cdf(
 fn invert_betainc(
     p: f64,
     increasing: bool,
+    lower: f64,
     upper: f64,
     x: f64,
     y: f64,
@@ -314,7 +324,7 @@ fn invert_betainc(
         let (a, b) = ab(v);
         betainc_xy(b, a, y, x)
     };
-    invert_cdf(p, increasing, upper, cdf, sf)
+    invert_cdf(p, increasing, lower, upper, cdf, sf)
 }
 
 /// The degrees of freedom are searched for in `[8^-DF_K, 8^DF_K] ~ [5e-100, 2e99]`, like in cdflib
