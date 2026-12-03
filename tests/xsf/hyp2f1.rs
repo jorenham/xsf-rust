@@ -17,6 +17,21 @@ fn test_hyp2f1_huge_upper() {
         assert_eq!(xsf::hyp2f1(a, 0.5, 1.5, x), f64::INFINITY);
         assert_eq!(xsf::hyp2f1(0.5, a, 1.5, x), f64::INFINITY);
     }
+
+    // Euler beta integral and the terminating series, at the exact f64 inputs.
+    for (c, x, expected) in [
+        (1.5, 0.5, 2.288_228_081_873_394e-5_f64),
+        (1.5, 0.95, 1.660_055_128_233_934_5e-5),
+        (-3e9 - 0.5, 0.95, 4.472_135_947_918_695),
+    ] {
+        for (a, b) in [(-3e9, 0.5), (0.5, -3e9)] {
+            let y = xsf::hyp2f1(a, b, c, x);
+            assert!(
+                y.to_bits().abs_diff(expected.to_bits()) <= 3,
+                "hyp2f1({a}, {b}, {c}, {x}) = {y:?}, expected {expected:?}",
+            );
+        }
+    }
 }
 
 #[test]

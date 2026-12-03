@@ -19,7 +19,7 @@ use core::iter;
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp, exp_rounded,
     fold_exp, hyp2f1_poly_dd, hyp2f1_recur, hyp2f1_recur_impl, ln_dd, mul_gamma_ratio,
-    mul_gamma_ratio_subnormal_den,
+    mul_gamma_ratio_subnormal_den, poly_dd,
 };
 use crate::utils::{is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
@@ -772,6 +772,30 @@ fn jensen_overflows(a: f64, b: f64, c: f64, x: f64) -> bool {
     0.0 < b && b < c && a * x > 0.0 && x <= 1.0 && mean.is_normal()
         // a margin above ln(f64::MAX)
         && -a * (-x * mean).ln_1p() > 710.0
+}
+
+// Unlike in xsf, evaluate high-degree polynomials when the tail is negligible.
+#[cold]
+fn huge_polynomial(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
+    if !(a < -f64::from(i32::MAX) && near_neg_int(a) && 0.0 < b && b <= 1.0 && 0.0 < x && x < 1.0) {
+        return None;
+    }
+
+    // For c = b + 1, use b x^-b B(b, 1-a). Relative to the integral on
+    // [0, x/2], the omitted tail on [x, 1] is at most exp(a x / 2)
+    // when -a x >= 80, by bounding t^(b-1) on the tail by x^(b-1).
+    if c - 1.0 == b && -a * x >= 80.0 {
+        let y = b * crate::beta(b, 1.0 - a) / x.powf(b);
+        return y.is_normal().then_some(y);
+    }
+
+    // For c <= a, the ratios are at most x, so x <= 0.99 gives a short sum.
+    // Keep k + a exact in poly_dd.
+    if a >= -pow2(53) && c.is_finite() && c <= a && x <= 0.99 {
+        let y = poly_dd(-a, Dd::new(b), Dd::new(c), Dd::new(x), true)?;
+        return Some(y.to_f64().0);
+    }
+    None
 }
 
 /// Unlike in xsf, `hyp2f1_recur` is tried first if `max(|a|, |b|, |c|)` is at least this
@@ -1655,12 +1679,14 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     if let Some(y) = special_value(a, b, c, x, call) {
         return y;
     }
-    // Unlike in xsf, certify overflow with Jensen's bound when max(|a|, |b|) > i32::MAX, where
-    // the general path can return NaN.
+    // Unlike in xsf, handle huge upper parameters before the recurrence in a.
     if outer && a.abs().max(b.abs()) > f64::from(i32::MAX) {
         let (p, q) = if a.abs() >= b.abs() { (a, b) } else { (b, a) };
         if jensen_overflows(p, q, c, x) {
             return f64::INFINITY;
+        }
+        if let Some(y) = huge_polynomial(p, q, c, x) {
+            return y;
         }
     }
 
