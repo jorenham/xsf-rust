@@ -357,6 +357,11 @@ fn assoc_legendre_p_initializer_m_abs_m<const NORM: bool, T: Num>(
     }
 }
 
+// Unlike in xsf, compute diagonal factors in real arithmetic.
+fn legendre_normalized_diagonal_factor(m_abs: f64) -> f64 {
+    (((2.0 * m_abs + 1.0) * (2.0 * m_abs - 1.0)) / (4.0 * m_abs * (m_abs - 1.0))).sqrt()
+}
+
 // other square roots can be avoided if each iteration increments by 2
 fn assoc_legendre_p_recurrence_m_abs_m<const NORM: bool, T: Num>(
     one_minus_z2: T,
@@ -364,25 +369,19 @@ fn assoc_legendre_p_recurrence_m_abs_m<const NORM: bool, T: Num>(
     m: i32,
     res: &mut [T; 2],
 ) {
-    let branch_cut_sign = if branch_cut == 3 {
-        T::from(-1.0)
-    } else {
-        T::from(1.0)
-    };
+    // Unlike in xsf, apply the sign and divide in f64.
+    let branch_cut_sign = if branch_cut == 3 { -1.0 } else { 1.0 };
     let m_abs = f64::from(m.wrapping_abs());
 
     let fac = if NORM {
-        branch_cut_sign
-            * (T::from((2.0 * m_abs + 1.0) * (2.0 * m_abs - 1.0))
-                / T::from(4.0 * m_abs * (m_abs - 1.0)))
-            .sqrt()
+        branch_cut_sign * legendre_normalized_diagonal_factor(m_abs)
     } else if m < 0 {
-        branch_cut_sign / T::from((2.0 * m_abs) * (2.0 * m_abs - 2.0))
+        branch_cut_sign / ((2.0 * m_abs) * (2.0 * m_abs - 2.0))
     } else {
-        branch_cut_sign * T::from((2.0 * m_abs - 1.0) * (2.0 * m_abs - 3.0))
+        branch_cut_sign * ((2.0 * m_abs - 1.0) * (2.0 * m_abs - 3.0))
     };
 
-    res[0] = fac * one_minus_z2;
+    res[0] = T::from(fac) * one_minus_z2;
     res[1] = T::from(0.0);
 }
 
@@ -459,23 +458,51 @@ fn assoc_legendre_p_initializer_n<const NORM: bool, T: Num>(
     let fac = if NORM {
         T::from(2.0 * m_abs + 3.0).sqrt()
     } else {
-        T::from(2.0 * (m_abs + 1.0) - 1.0) / T::from(m_abs + 1.0 - f64::from(m))
+        // Unlike in xsf, divide the seed factor in f64.
+        T::from((2.0 * (m_abs + 1.0) - 1.0) / (m_abs + 1.0 - f64::from(m)))
     };
 
     res[0] = res_m_abs_m;
     res[1] = mul_recurrence_term(fac * z, res_m_abs_m);
 }
 
-fn assoc_legendre_p_recurrence_n<const NORM: bool, T: Num>(m: i32, z: T, n: i32, res: &mut [T; 2]) {
+// Unlike in xsf, form the normalized degree ratios in f64.
+fn legendre_normalized_degree_ratios(n: f64, m: f64) -> (f64, f64) {
+    let den = (2.0 * n - 3.0) * (n * n - m * m);
+    let prev = n - 1.0;
+    (
+        (2.0 * n + 1.0) * (prev * prev - m * m) / den,
+        (2.0 * n + 1.0) * (4.0 * prev * prev - 1.0) / den,
+    )
+}
+
+#[inline]
+fn sqrt_ratio<T: Num, const WRAPPED: bool>(r: f64) -> T {
+    // Unlike in xsf, take nonnegative roots in f64. A wrapped i32::MIN order can give a
+    // negative ratio with an imaginary root.
+    if WRAPPED && r < 0.0 {
+        T::from(r).sqrt()
+    } else {
+        T::from(r.sqrt())
+    }
+}
+
+fn assoc_legendre_p_recurrence_n<const NORM: bool, T: Num, const WRAPPED: bool>(
+    m: i32,
+    z: T,
+    n: i32,
+    res: &mut [T; 2],
+) {
     let (n, m) = (f64::from(n), f64::from(m));
     let (fac0, fac1);
     if NORM {
-        let den = T::from((2.0 * n - 3.0) * (n * n - m * m));
-        fac0 = -(T::from((2.0 * n + 1.0) * ((n - 1.0) * (n - 1.0) - m * m)) / den).sqrt();
-        fac1 = (T::from((2.0 * n + 1.0) * (4.0 * (n - 1.0) * (n - 1.0) - 1.0)) / den).sqrt();
+        let (r0, r1) = legendre_normalized_degree_ratios(n, m);
+        fac0 = -T::from(r0.sqrt());
+        fac1 = sqrt_ratio::<T, WRAPPED>(r1);
     } else {
-        fac0 = -T::from(n + m - 1.0) / T::from(n - m);
-        fac1 = T::from(2.0 * n - 1.0) / T::from(n - m);
+        // Unlike in xsf, divide the unnormalized degree ratios in f64.
+        fac0 = T::from(-(n + m - 1.0) / (n - m));
+        fac1 = T::from((2.0 * n - 1.0) / (n - m));
     }
 
     res[0] = degree_n_minus_2_coefficient(fac0, z);
@@ -499,7 +526,12 @@ fn assoc_legendre_p_pm1<const NORM: bool, T: Num>(n: i32, m: i32, z: T, res: &mu
 }
 
 // Visit the degree recurrence starting from the diagonal value and its scale.
-fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num, const ALL: bool>(
+fn assoc_legendre_p_for_each_n_from<
+    const NORM: bool,
+    T: Num,
+    const ALL: bool,
+    const WRAPPED: bool,
+>(
     n: i32,
     m: i32,
     z: T,
@@ -542,7 +574,7 @@ fn assoc_legendre_p_for_each_n_from<const NORM: bool, T: Num, const ALL: bool>(
         }
     }
     assoc_legendre_p_initializer_n::<NORM, T>(m, z, diagonal, &mut p);
-    let recurrence = |j, c: &mut _| assoc_legendre_p_recurrence_n::<NORM, T>(m, z, j, c);
+    let recurrence = |j, c: &mut _| assoc_legendre_p_recurrence_n::<NORM, T, WRAPPED>(m, z, j, c);
     if exponent == 0 && (NORM || !scaled || T::COMPLEX) {
         let lead = forward_recur(m_abs, n.wrapping_add(1), recurrence, &mut p, |j, p| f(j, p[1]));
         // Unlike in xsf, replay a cancelled last degree step for real arguments.
@@ -656,7 +688,12 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
 }
 
 /// Compute the associated Legendre polynomial of degree n and order m.
-fn assoc_legendre_p_t<const NORM: bool, T: Num>(n: i32, m: i32, z: T, branch_cut: i32) -> T {
+fn assoc_legendre_p_t<const NORM: bool, T: Num, const WRAPPED: bool>(
+    n: i32,
+    m: i32,
+    z: T,
+    branch_cut: i32,
+) -> T {
     let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, m, z, branch_cut, m >= 0);
     let mut diagonal = (T::from(0.0), 0);
     // Unlike in xsf, use the order-zero seed directly for real arguments.
@@ -669,12 +706,26 @@ fn assoc_legendre_p_t<const NORM: bool, T: Num>(n: i32, m: i32, z: T, branch_cut
     }
     if T::COMPLEX {
         let mut value = T::from(0.0);
-        assoc_legendre_p_for_each_n_from::<NORM, T, true>(n, m, z, diagonal, scale, |_, v| {
-            value = v;
-        });
+        assoc_legendre_p_for_each_n_from::<NORM, T, true, WRAPPED>(
+            n,
+            m,
+            z,
+            diagonal,
+            scale,
+            |_, v| {
+                value = v;
+            },
+        );
         value
     } else {
-        assoc_legendre_p_for_each_n_from::<NORM, T, false>(n, m, z, diagonal, scale, |_, _| {})
+        assoc_legendre_p_for_each_n_from::<NORM, T, false, false>(
+            n,
+            m,
+            z,
+            diagonal,
+            scale,
+            |_, _| {},
+        )
     }
 }
 
@@ -692,12 +743,23 @@ fn assoc_legendre_p_all_t<const NORM: bool, T: Num>(
     // Unlike in xsf, check negative-order underflow and positive-order overflow.
     let limit = if NORM { limit } else { limit.wrapping_neg() };
     let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, limit, z, branch_cut, true);
-    for order in [m, m.wrapping_neg()] {
+    // Unlike in xsf, compute the order-zero column once.
+    for (order, skip_zero) in [(m, true), (m.wrapping_neg(), false)] {
         assoc_legendre_p_for_each_m_abs_m::<NORM, T>(order, z, branch_cut, scale, |m, v, e| {
+            if skip_zero && m == 0 {
+                return;
+            }
             let column = if m >= 0 { m } else { m + extent1 };
-            assoc_legendre_p_for_each_n_from::<NORM, T, true>(n, m, z, (v, e), scale, |n, v| {
-                res[(n, column)] = v;
-            });
+            assoc_legendre_p_for_each_n_from::<NORM, T, true, false>(
+                n,
+                m,
+                z,
+                (v, e),
+                scale,
+                |n, v| {
+                    res[(n, column)] = v;
+                },
+            );
         });
     }
 }
@@ -716,9 +778,7 @@ fn sph_legendre_p_initializer_m_abs_m<T: Num>(m_signbit: bool, theta_sin: T, res
 fn sph_legendre_p_recurrence_m_abs_m<T: Num>(theta_sin: T, m: i32, res: &mut [T; 2]) {
     let m_abs = f64::from(m.wrapping_abs());
 
-    let fac = (T::from((2.0 * m_abs + 1.0) * (2.0 * m_abs - 1.0))
-        / T::from(4.0 * m_abs * (m_abs - 1.0)))
-    .sqrt();
+    let fac = T::from(legendre_normalized_diagonal_factor(m_abs));
 
     res[0] = fac * theta_sin * theta_sin;
     res[1] = T::from(0.0);
@@ -809,13 +869,25 @@ fn sph_legendre_p_initializer_n<T: Num>(m: i32, theta_cos: T, res_m_abs_m: T, re
 }
 
 fn sph_legendre_p_recurrence_n<T: Num>(m: i32, theta_cos: T, n: i32, res: &mut [T; 2]) {
-    let (n, m) = (f64::from(n), f64::from(m));
-    let den = T::from((2.0 * n - 3.0) * (n * n - m * m));
-    let fac0 = -(T::from((2.0 * n + 1.0) * ((n - 1.0) * (n - 1.0) - m * m)) / den).sqrt();
-    let fac1 = (T::from((2.0 * n + 1.0) * (4.0 * (n - 1.0) * (n - 1.0) - 1.0)) / den).sqrt();
+    let (r0, r1) = legendre_normalized_degree_ratios(f64::from(n), f64::from(m));
+    let fac1 = sqrt_ratio::<T, true>(r1);
 
-    res[0] = fac0;
+    res[0] = -T::from(r0.sqrt());
     res[1] = fac1 * theta_cos;
+}
+
+#[test]
+fn test_wrapped_order_imaginary_coefficient() {
+    let mut assoc = [C64::ZERO; 2];
+    let mut sph = [C64::ZERO; 2];
+    assoc_legendre_p_recurrence_n::<true, _, true>(i32::MIN, C64::ONE, -2, &mut assoc);
+    sph_legendre_p_recurrence_n(i32::MIN, C64::ONE, -2, &mut sph);
+    // The radicand rounds to -15 * 2^-62.
+    let expected = 15.0_f64.sqrt() * utils::pow2(-31);
+    for coefficient in [assoc[1], sph[1]] {
+        assert_eq!(coefficient.re.to_bits(), 0.0_f64.to_bits());
+        assert_eq!(coefficient.im.to_bits(), expected.to_bits());
+    }
 }
 
 // Send each mantissa and its scale to the consumer so the harmonic phase can be
@@ -824,6 +896,7 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
     n: i32,
     m: i32,
     theta: T,
+    theta_cos: T,
     diagonal: (T, i64),
     mut f: impl FnMut(i32, T, i32),
 ) {
@@ -835,7 +908,6 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
         return;
     }
 
-    let theta_cos = theta.cos();
     let (mut diagonal, mut scale) = diagonal;
     if scale != 0 {
         let unscaled = diagonal.ldexp(scale.clamp(-4096, 4096) as i32);
@@ -884,11 +956,12 @@ pub(crate) fn sph_legendre_p_for_each_n_m<T: Num>(
     theta: T,
     mut f: impl FnMut(i32, i32, T, i32),
 ) {
+    // Unlike in xsf, reuse the cosine for every order.
+    let theta_cos = theta.cos();
     for order in [m, m.wrapping_neg()] {
         sph_legendre_p_for_each_m_abs_m(order, theta, |m, p, scale| {
-            sph_legendre_p_for_each_n_from::<false, _>(n, m, theta, (p, scale), |n, p, scale| {
-                f(n, m, p, scale);
-            });
+            let emit = |n, p, scale| f(n, m, p, scale);
+            sph_legendre_p_for_each_n_from::<false, _>(n, m, theta, theta_cos, (p, scale), emit);
         });
     }
 }
@@ -897,9 +970,8 @@ pub(crate) fn sph_legendre_p_scaled<T: Num>(n: i32, m: i32, theta: T) -> (T, i32
     let mut diagonal = (T::from(0.0), 0);
     sph_legendre_p_for_each_m_abs_m(m, theta, |_, p, scale| diagonal = (p, scale));
     let mut result = (T::from(0.0), 0);
-    sph_legendre_p_for_each_n_from::<true, _>(n, m, theta, diagonal, |_, p, scale| {
-        result = (p, scale);
-    });
+    let emit = |_, p, scale| result = (p, scale);
+    sph_legendre_p_for_each_n_from::<true, _>(n, m, theta, theta.cos(), diagonal, emit);
     result
 }
 
@@ -1760,7 +1832,7 @@ fn lqmn_interior(
     assoc_legendre_p_for_each_m_abs_m::<false, _>(m, z, 2, false, |i, v, e| {
         if let Some(last) = first.iter().rposition(|&start| i >= start - 1) {
             let last = int(last);
-            assoc_legendre_p_for_each_n_from::<false, _, true>(
+            assoc_legendre_p_for_each_n_from::<false, _, true, false>(
                 last,
                 i,
                 z,
@@ -2017,9 +2089,13 @@ fn sph_legendre_p_all_vec<T: Num + Into<P>, P>(z: T, n: usize, m: usize) -> Vec<
 
 fn assoc_legendre_p_dyn<T: Num>(z: T, n: c_int, m: c_int, bc: c_int, norm: bool) -> T {
     if norm {
-        assoc_legendre_p_t::<true, T>(n, m, z, bc)
+        if T::COMPLEX && m == i32::MIN {
+            assoc_legendre_p_t::<true, T, true>(n, m, z, bc)
+        } else {
+            assoc_legendre_p_t::<true, T, false>(n, m, z, bc)
+        }
     } else {
-        assoc_legendre_p_t::<false, T>(n, m, z, bc)
+        assoc_legendre_p_t::<false, T, false>(n, m, z, bc)
     }
 }
 
