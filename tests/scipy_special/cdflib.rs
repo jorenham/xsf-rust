@@ -773,6 +773,15 @@ fn test_nctdtr_accuracy() {
 }
 
 #[test]
+fn test_nctdtr_zero_noncentrality() {
+    np_assert_allclose!(
+        [xsf::nctdtr(250.9, 0.0, 1.387e-6)],
+        [0.500_000_552_781_870_8],
+        rtol = 5e-16
+    );
+}
+
+#[test]
 fn test_nctdtr_edge_cases() {
     // `test_nctdtr` in scipy/special/tests/test_basic.py
     assert_eq!(xsf::nctdtr(1.0, 0.0, 0.0), 0.5);
