@@ -461,6 +461,16 @@ fn test_hyp3f2_long_series() {
 }
 
 #[test]
+fn test_hyp3f2_paired_upper_recurrence() {
+    // Arb references, including a terminating series.
+    for (v, expected) in [(-95.25, 125.837_171_555_470_62), (-95.0, 125.960_296_539_557_26)] {
+        let (a, b, z) = ([45.5, v, 0.375], [-0.015, -0.0017], 0.875);
+        assert_hyp3f2(a, b, z, expected);
+        assert_eq!(hyppfq(a, b, z), Some(hyp3f2(a[0], a[1], a[2], b[0], b[1], z)));
+    }
+}
+
+#[test]
 fn test_hyp3f2_recurrence() {
     // the terms cancel too much, also in double-double; Arb references
     for (a, b, z, expected) in [
