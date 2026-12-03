@@ -135,7 +135,7 @@ pub(crate) fn j0(mut x: f64) -> f64 {
     }
 
     if x <= 5.0 {
-        // Unlike in xsf, return 1 only where 1 - x*x/4 rounds to 1.
+        // Unlike in xsf (x < 3e-8), return 1 only where 1 - x*x/4 rounds to 1.
         if x <= pow2(-26) {
             return 1.0;
         }
@@ -194,7 +194,8 @@ pub(crate) fn j0(mut x: f64) -> f64 {
 /// ```
 pub(crate) fn y0(x: f64) -> f64 {
     if x <= 5.0 {
-        // Unlike in xsf, use the limit only where both rational sums and j0 round to it.
+        // Unlike in xsf (x < 3e-8), use the limit only where both rational sums round to their
+        // last coefficients and j0 to 1.
         if x <= pow2(-28) {
             if x == 0.0 {
                 return f64::NEG_INFINITY;
