@@ -130,26 +130,13 @@ impl Hyp1F1Arg for Complex<f64> {
 /// assert_eq!(bernoulli::<1000>()[999], 0.0);
 /// ```
 ///
-/// # Panics
-/// - If `N` is so large that `N - 1` overflows `i32`.
-///
 /// # See also
 /// - [`euler`]: Euler numbers $E_0,\dotsc,E_{N-1}$
 #[must_use]
 #[inline]
 pub fn bernoulli<const N: usize>() -> [f64; N] {
     let mut bn = [0.0; N];
-    if N < 3 {
-        // `bernob` requires `N >= 3` (i.e. `n >= 2`), so handle small `N` manually
-        if N >= 1 {
-            bn[0] = 1.0;
-            if N >= 2 {
-                bn[1] = -0.5;
-            }
-        }
-    } else {
-        bernob((N - 1).try_into().unwrap(), &mut bn);
-    }
+    bernob(&mut bn);
     bn
 }
 

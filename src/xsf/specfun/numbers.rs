@@ -138,27 +138,27 @@ const B2K: [f64; 130] = [
     1.3352784187354634e+306,
 ];
 
-pub(crate) fn bernob(n: i32, bn: &mut [f64]) {
-    // ======================================
-    // Purpose: Compute Bernoulli number Bn
-    // Input :  n >= 3 --- Serial number
-    // Output:  BN(n)  --- Bn
-    // ======================================
+const BERNOULLI_FINITE: [f64; B2K.len() * 2] = {
+    let mut values = [0.0; B2K.len() * 2];
+    values[1] = -0.5;
+    let mut k = 0;
+    while k < B2K.len() {
+        values[2 * k] = B2K[k];
+        k += 1;
+    }
+    values
+};
 
-    // NOTE: writes bn[0..=2] and bn[m] for even 4 <= m <= n, so it needs
-    // bn.len() >= max(3, n + 1). The only caller, `bernoulli::<N>`, passes n = N - 1 with N >= 3
-    // and an N-element buffer.
-
-    bn[0] = 1.0;
-    bn[1] = -0.5;
-    bn[2] = 1.0 / 6.0;
-    // C++: for (m = 4; m < (n + 1); m += 2), where `n + 1` would overflow for n = i32::MAX
-    for m in (4..=n).step_by(2) {
-        bn[m as usize] = match B2K.get(m as usize / 2) {
-            Some(&b) => b,
-            None if m % 4 == 0 => f64::NEG_INFINITY,
-            None => f64::INFINITY,
-        };
+// Unlike in xsf, write every entry by copying the prefix and repeating the overflow pattern.
+#[inline]
+pub(crate) fn bernob(bn: &mut [f64]) {
+    let (finite, overflow) = bn.split_at_mut(bn.len().min(BERNOULLI_FINITE.len()));
+    finite.copy_from_slice(&BERNOULLI_FINITE[..finite.len()]);
+    // Past the table, even B_m overflow with alternating signs, starting at
+    // B_260 = -inf. Odd entries are 0.
+    let pattern = [f64::NEG_INFINITY, 0.0, f64::INFINITY, 0.0];
+    for chunk in overflow.chunks_mut(pattern.len()) {
+        chunk.copy_from_slice(&pattern[..chunk.len()]);
     }
 }
 
