@@ -1796,6 +1796,14 @@ fn test_hyppfq_series_flat() {
 }
 
 #[test]
+fn test_hyppfq_negative_1f2_cancellation() {
+    // Arb reference for the exact f64 inputs.
+    let expected = -3.042_672_904_586_454_7e18;
+    assert_hyppfq(&[48.34], &[4.908, -19.62], -288.1, expected);
+    assert_hyppfq(&[48.34, 1.0], &[4.908, -19.62, 1.0], -288.1, expected);
+}
+
+#[test]
 fn test_hyppfq_asymptotic() {
     // Arb references, where the series has too many terms
     let (a, b) = ([0.5, 1.25, 2.75], [1.5, 2.25, 3.25]);
