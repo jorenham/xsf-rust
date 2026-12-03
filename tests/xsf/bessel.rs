@@ -217,9 +217,11 @@ fn test_bessel_i_ln_reflection_sign() {
 fn test_bessel_i_ln_reflection_sign_large_order() {
     // Issue #2654. Arb certifies the signs for these root-neighbor inputs.
     assert!(xsf::bessel_i_ln(-141.83, f64::from_bits(0x4057_801f_59f8_e8d2)).is_nan());
-    assert!(xsf::bessel_i_ln(-159.99, f64::from_bits(0x405a_5145_a094_7ef2)).is_finite());
+    let log_i = xsf::bessel_i_ln(-159.99, f64::from_bits(0x405a_5145_a094_7ef2));
+    assert!((log_i - (-42.015_382_310_197_785)).abs() < 1e-8, "{log_i}");
     // I is about 7.64e-23 here, so the log magnifies Debye truncation error.
-    assert!(xsf::bessel_i_ln(-125.707_449_838_393_29, 83.440_030_600_880_49).is_finite());
+    let log_i = xsf::bessel_i_ln(-125.707_449_838_393_29, 83.440_030_600_880_49);
+    assert!((log_i - (-50.926_177_866_574_07)).abs() < 1e-3, "{log_i}");
 }
 
 #[test]

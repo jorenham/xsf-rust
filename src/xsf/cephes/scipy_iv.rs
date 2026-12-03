@@ -185,6 +185,7 @@ fn ikv_uniform_coefficients(n: usize) -> impl Iterator<Item = f64> {
 
 pub(crate) fn ikv_asymptotic_uniform_dd(v: f64, t: Dd) -> (Dd, Dd) {
     // Unlike in xsf, use all terms and recover exact numerators for u_1, u_2 and u_3.
+    // The common denominators of the Debye polynomials u_1, u_2 and u_3 (DLMF 10.41).
     const DENOMINATORS: [f64; 3] = [24.0, 1152.0, 414_720.0];
     let (t2, p) = (t * t, t / v);
     let mut power = Dd::ONE;

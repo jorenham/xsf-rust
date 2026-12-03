@@ -460,7 +460,8 @@ fn bessel_i_ln_debye(order: f64, x: f64) -> f64 {
         let hi = if delta > 0.0 { k } else { i };
         (hi + (-delta.abs()).exp().ln_1p()).hi
     } else if delta.abs() < 1e-8 && v <= 100.0 {
-        // Near lower-order zeros, Debye truncation dominates the series roundoff.
+        // Near zeros up to the measured crossover at v = 100, Debye truncation dominates the
+        // series roundoff. For x >= v, the reflection term is far below I_v.
         bessel_i_ln_series(order, x)
     } else {
         // At a ratio of 1/2 or less, subtraction does not amplify log-ratio errors.
