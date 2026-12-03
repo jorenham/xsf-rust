@@ -36,7 +36,7 @@ const JACOBI_QUADRATIC_MIN_PARAM: f64 = pow2(342);
 // Rust 1.88 and older miss that associated type bounds reach `PointValues` and `PointBuffer`.
 #[allow(unreachable_pub)]
 mod sealed {
-    use super::map_points;
+    use super::{chebyshev_abscissa, map_points};
 
     pub trait PointInput: Sized {}
 
@@ -157,6 +157,11 @@ mod sealed {
         /// Multiply by the positive coefficient `1 + a` without rounding the coefficient.
         fn scale_by_one_plus(self, a: f64) -> Self;
 
+        fn chebyshev_fractional<const SECOND: bool, const SHIFTED: bool>(
+            &self,
+            n: f64,
+        ) -> Option<Self>;
+
         /// `2F1(-n, b; c; (1 - x) / 2)`, where `b` is `n + lam` (rounded), and `sym` says if
         /// `lam + 1 = 2c` (the Gegenbauer case), with an exact `lam` for real x
         #[inline]
@@ -214,6 +219,21 @@ mod sealed {
         #[inline]
         fn scale_by_one_plus(self, a: f64) -> Self {
             a.mul_add(self, self).copysign(self)
+        }
+
+        #[inline]
+        fn chebyshev_fractional<const SECOND: bool, const SHIFTED: bool>(
+            &self,
+            n: f64,
+        ) -> Option<Self> {
+            let interior = if SHIFTED {
+                0.0 < *self && *self < 1.0
+            } else {
+                self.abs() < 1.0
+            };
+            interior.then(|| {
+                super::chebyshev_fractional::<SECOND>(n, chebyshev_abscissa::<SHIFTED>(*self))
+            })
         }
 
         #[inline]
@@ -276,6 +296,14 @@ mod sealed {
         #[inline]
         fn scale_by_one_plus(self, a: f64) -> Self {
             Self::new(self.re.scale_by_one_plus(a), self.im.scale_by_one_plus(a))
+        }
+
+        #[inline]
+        fn chebyshev_fractional<const SECOND: bool, const SHIFTED: bool>(
+            &self,
+            n: f64,
+        ) -> Option<Self> {
+            super::chebyshev_fractional_complex::<SECOND, SHIFTED>(n, *self)
         }
 
         #[inline]
@@ -2085,19 +2113,13 @@ pub fn eval_gegenbauer<N, Z: PolyArg<N>>(n: N, alpha: f64, z: Z) -> Z::Output {
 
 #[inline]
 fn chebyshev<const SECOND: bool, const SHIFTED: bool, Z: sealed::OrthoPolyArg>(n: f64, z: Z) -> Z {
-    // Unlike in xsf, use the trigonometric formula (DLMF 18.5.1-2) for real fractional degrees.
-    // (|n| + 1) pi <= 1/sqrt(eps) keeps the double-double phase error O(eps^1.5).
+    // Unlike in xsf, use the trigonometric forms (DLMF 18.5.1-2) for fractional degrees.
+    // Both parts of acos are bounded by pi here, so (|n| + 1) pi <= 1/sqrt(eps)
+    // keeps the double-double phase error O(eps^1.5).
     const MAX_DEGREE: f64 = 1.0 / (PI * SQRT_EPSILON) - 1.0;
-    if let Some(x) = z.as_f64() {
-        if n != f64::from(n as i32)
-            && n.abs() <= MAX_DEGREE
-            && (if SHIFTED {
-                0.0 < x && x < 1.0
-            } else {
-                x.abs() < 1.0
-            })
-        {
-            return Z::from(chebyshev_fractional::<SECOND, SHIFTED>(n, x));
+    if n != f64::from(n as i32) && n.abs() <= MAX_DEGREE {
+        if let Some(value) = z.chebyshev_fractional::<SECOND, SHIFTED>(n) {
+            return value;
         }
     }
     let x = if SHIFTED { z * 2.0 - 1.0 } else { z };
@@ -2108,15 +2130,32 @@ fn chebyshev<const SECOND: bool, const SHIFTED: bool, Z: sealed::OrthoPolyArg>(n
     }
 }
 
-/// Real Chebyshev T or U of fractional degree at an interior point.
-fn chebyshev_fractional<const SECOND: bool, const SHIFTED: bool>(n: f64, x: f64) -> f64 {
+/// The two-word real argument after shifting.
+#[inline]
+fn chebyshev_abscissa<const SHIFTED: bool>(x: f64) -> Dd {
     // Unlike in xsf, keep the shifted argument exact near -1.
-    let x = if SHIFTED {
+    if SHIFTED {
         Dd::new(2.0 * x) - 1.0
     } else {
         Dd::new(x)
-    };
-    let frequency = if SECOND { Dd::new(n) + 1.0 } else { Dd::new(n) };
+    }
+}
+
+#[inline]
+fn chebyshev_frequency<const SECOND: bool>(n: f64) -> Dd {
+    if SECOND { Dd::new(n) + 1.0 } else { Dd::new(n) }
+}
+
+/// The trigonometric numerator and its derivative at a real phase.
+#[inline]
+fn chebyshev_trig<const SECOND: bool>(phase: Dd) -> (f64, f64) {
+    let (sin, cos) = phase.sin_cos();
+    if SECOND { (sin, cos) } else { (cos, -sin) }
+}
+
+/// Real Chebyshev T or U of fractional degree at an interior point.
+fn chebyshev_fractional<const SECOND: bool>(n: f64, x: Dd) -> f64 {
+    let frequency = chebyshev_frequency::<SECOND>(n);
     // Unlike in xsf, return exact zeros at roots. By Niven's theorem, for a fractional degree
     // these need x = +/-1/2.
     if x.lo == 0.0 && x.hi.abs() == 0.5 {
@@ -2150,8 +2189,7 @@ fn chebyshev_fractional<const SECOND: bool, const SHIFTED: bool>(n: f64, x: f64)
         let phase = (frequency - zero) * (2.0 * FRAC_PI_2_DD) - frequency * angle;
         neg_one_pow(k as i32 + i32::from(!SECOND)) * phase.sin_cos().0
     } else {
-        let (sin, cos) = (sin_theta.atan2(x) * frequency).sin_cos();
-        if SECOND { sin } else { cos }
+        chebyshev_trig::<SECOND>(sin_theta.atan2(x) * frequency).0
     };
 
     if SECOND {
@@ -2162,6 +2200,63 @@ fn chebyshev_fractional<const SECOND: bool, const SHIFTED: bool>(n: f64, x: f64)
     } else {
         numerator
     }
+}
+
+/// Complex Chebyshev T or U of fractional degree.
+fn chebyshev_fractional_complex<const SECOND: bool, const SHIFTED: bool>(
+    n: f64,
+    z: num_complex::Complex64,
+) -> Option<num_complex::Complex64> {
+    use num_complex::Complex64;
+
+    // sinh(pi) rounded to binary64.
+    const SINH_PI: f64 = 11.548_739_357_257_748;
+    let y = if SHIFTED { 2.0 * z.im } else { z.im };
+    let y_abs = y.abs();
+    // |y| >= sqrt(eps) bounds phase-error amplification near real roots.
+    if !(SQRT_EPSILON..=SINH_PI).contains(&y_abs) {
+        return None;
+    }
+    let x = chebyshev_abscissa::<SHIFTED>(z.re);
+    // |z| <= sinh(pi) implies |Im(acos(z))| <= pi.
+    if !(x.abs() + y_abs <= SINH_PI) {
+        return None;
+    }
+    // Near z = 1, U_n(z) / (n + 1) = 1 - n(n + 2)(1 - z) / 3 + ..., and the division can lose
+    // digits of that imaginary part, so use 2F1 while it is below sqrt(eps).
+    if SECOND && x.hi > 0.0 && (n * (n + 2.0)).abs() * y_abs <= 3.0 * SQRT_EPSILON {
+        return None;
+    }
+
+    // acos(x + iy) = u - i sign(y) v. Solve for sinh^2(v) using
+    // x = cos(u) cosh(v) and |y| = sin(u) sinh(v).
+    let yy = Dd::new(y) * y;
+    let b = x * x + yy - 1.0;
+    let disc = (b * b + 4.0 * yy).sqrt();
+    let sinh_v_squared = if b.hi < 0.0 {
+        2.0 * yy / (disc - b)
+    } else {
+        (disc + b) * 0.5
+    };
+    let (sinh_v, cosh_v) = (sinh_v_squared.sqrt(), (sinh_v_squared + 1.0).sqrt());
+    let (sin_u, cos_u) = (Dd::new(y_abs) / sinh_v, x / cosh_v);
+    let frequency = chebyshev_frequency::<SECOND>(n);
+    let (value, derivative) = chebyshev_trig::<SECOND>(frequency * sin_u.atan2(cos_u));
+
+    let sign = 1.0_f64.copysign(y);
+    let t = (frequency * ln_dd(sinh_v + cosh_v)).mul_pwr2(sign);
+    let (sinh, cosh) = (t.hi.sinh(), t.hi.cosh());
+    let (sinh, cosh) = (t.lo * cosh + sinh, t.lo * sinh + cosh);
+    let numerator = Complex64::new(value * cosh, -derivative * sinh);
+    let result = if SECOND {
+        let denominator = Complex64::new((sin_u * cosh_v).hi, -sign * (cos_u * sinh_v).hi);
+        numerator / denominator
+    } else {
+        numerator
+    };
+    // Leave headroom for eval_chebyshev_c's factor of 2.
+    let headroom = if SECOND || SHIFTED { 1.0 } else { 2.0 };
+    (result * headroom).is_finite().then_some(result)
 }
 
 /// Corresponds to `xsf::detail::eval_chebyt_l`

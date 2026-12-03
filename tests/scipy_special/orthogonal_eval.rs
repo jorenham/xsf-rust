@@ -1519,6 +1519,20 @@ fn test_chebyshev_fractional_real() {
 }
 
 #[test]
+fn test_chebyshev_fractional_complex() {
+    // Arb at the exact binary64 inputs.
+    let actual = [
+        eval_chebyshev_t(11.61, c64(0.777, 0.01)),
+        eval_sh_chebyshev_u(26.52, c64(0.9575, -0.3795)),
+    ];
+    let expected = [
+        c64(-0.054_075_339_807_410_89, 0.185_173_072_203_338_84),
+        c64(-8_861_797_734.192_387, 9_190_962_983.413_105),
+    ];
+    np_assert_allclose!(actual, expected, rtol = 2e-15);
+}
+
+#[test]
 fn test_eval_gegenbauer_batch_matches_scalar_bits() {
     fn check<const L: usize>(points: &[f64]) {
         let cases: [BatchCase<(i32, f64), L>; 1] =
