@@ -1,7 +1,7 @@
 use core::f64::consts::{FRAC_PI_4, PI};
 
 use num_complex::c64;
-use xsf::scaled_expn;
+use xsf::{expn, scaled_expn};
 use xsref::np_assert_allclose;
 
 use crate::DENORM_MIN;
@@ -12,6 +12,29 @@ xsref::tests! {
     test_expi_f64: "expi", "d-d", |x| xsf::expi(x[0]);
     test_expi_c64: "expi", "cd-cd", |x| xsf::expi(c64(x[0], x[1]));
     test_scaled_exp1_f64: "scaled_exp1", "d-d", |x| xsf::scaled_exp1(x[0]);
+}
+
+#[test]
+fn test_expn_real_order() {
+    // Arb expint at the exact binary64 inputs.
+    for (nu, x, expected) in [
+        (-4.25, 0.625, 415.142_802_694_386_26),
+        (4.501, 1.001, 0.077_408_854_698_667_4),
+        (1e3, DENORM_MIN, 0.001_001_001_001_001_001),
+        (-182.0, 5.0, 8.113_543_971_230_344e205),
+        (-2.4e3, 900.0, 1.422_882_411_241_720_2e-21),
+    ] {
+        let got = expn(nu, x);
+        assert!((got / expected - 1.0).abs() <= 2e-15, "nu={nu}, x={x}: {got} != {expected}");
+    }
+    assert_eq!(expn(190.0, 738.3), DENORM_MIN);
+    assert_eq!(expn(-3.7e3, 1.8e3), 0.0);
+}
+
+#[test]
+fn test_expn_integer_literal() {
+    assert_eq!(expn(2, 0.5).to_bits(), expn(2_u32, 0.5).to_bits());
+    assert_eq!(scaled_expn(2, 0.5).to_bits(), scaled_expn(2.0, 0.5).to_bits());
 }
 
 #[test]
