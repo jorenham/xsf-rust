@@ -101,6 +101,9 @@ jobs:
       - name: cargo check
         run: cargo check
 
+      - name: cargo check (ndarray)
+        run: cargo check --lib --features ndarray
+
   package:
     runs-on: ubuntu-latest
     name: Package
