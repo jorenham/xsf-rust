@@ -26,10 +26,17 @@ use crate::xsf::specfun;
 use crate::xsf::specfun::{SPECFUN_BIG, SPECFUN_INF};
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
+mod sequence;
+pub use sequence::{
+    bessel_i_seq, bessel_ie_seq, bessel_j_seq, bessel_je_seq, bessel_k_seq, bessel_ke_seq,
+    bessel_y_seq, bessel_ye_seq, hankel_1_seq, hankel_1e_seq, hankel_2_seq, hankel_2e_seq,
+};
+
 // the arithmetic bounds are needed for `bessel_diff_formula` in `scipy_special::bessel_prime`, and
 // `Into` for the Hankel functions, which are complex for real arguments too
 pub trait BesselArg:
     crate::sealed::Sealed
+    + sequence::SequenceArg
     + Copy
     + From<f64>
     + Into<Complex<f64>>

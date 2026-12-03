@@ -5,6 +5,8 @@ use xsref::{np_assert_allclose, np_assert_equal};
 
 use crate::DENORM_MIN;
 
+mod sequence;
+
 xsref::tests! {
     // Bessel J
     test_bessel_j0: "cyl_bessel_j0", "d-d", |x| xsf::bessel_j0(x[0]);

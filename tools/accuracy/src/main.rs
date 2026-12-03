@@ -24,6 +24,9 @@ const RICCATI_N: usize = 101;
 /// The last mode of `prolate_segv_seq` and `oblate_segv_seq`; must match `harness.cpp`
 const SEGV_N: u64 = 20;
 
+/// The number of orders for the Bessel and Hankel sequence domains in `specs.py`
+const BESSEL_SEQ_N: usize = 100;
+
 /// The element of degree `n` and order `m` of the output of an `_all` function `all(n, |m|)`,
 /// whose rows have the orders `0..=|m|`, followed by `-|m|..=-1`
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -297,6 +300,13 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("bessel_i_ln", &[v, x]) => xsf::bessel_i_ln(v, x),
         ("bessel_k_ln", &[v, x]) => xsf::bessel_k_ln(v, x),
         ("bessel_ke", &[v, x]) => xsf::bessel_ke(v, x),
+        ("bessel_j_seq", &[v, x, i]) => xsf::bessel_j_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
+        ("bessel_je_seq", &[v, x, i]) => xsf::bessel_je_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
+        ("bessel_y_seq", &[v, x, i]) => xsf::bessel_y_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
+        ("bessel_ye_seq", &[v, x, i]) => xsf::bessel_ye_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
+        ("bessel_ie_seq", &[v, x, i]) => xsf::bessel_ie_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
+        ("bessel_k_seq", &[v, x, i]) => xsf::bessel_k_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
+        ("bessel_ke_seq", &[v, x, i]) => xsf::bessel_ke_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
         ("bessel_j_prime", &[v, x, n]) => xsf::bessel_j_prime(v, x, n as u32),
         ("bessel_y_prime", &[v, x, n]) => xsf::bessel_y_prime(v, x, n as u32),
         ("bessel_i_prime", &[v, x, n]) => xsf::bessel_i_prime(v, x, n as u32),
@@ -799,6 +809,22 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
         ("bessel_ye", &[v, x, y]) => xsf::bessel_ye(v, c(x, y)),
         ("bessel_ie", &[v, x, y]) => xsf::bessel_ie(v, c(x, y)),
         ("bessel_ke", &[v, x, y]) => xsf::bessel_ke(v, c(x, y)),
+        ("bessel_j_seq", &[v, x, y, i]) => xsf::bessel_j_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
+        ("bessel_je_seq", &[v, x, y, i]) => xsf::bessel_je_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
+        ("bessel_y_seq", &[v, x, y, i]) => xsf::bessel_y_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
+        ("bessel_ye_seq", &[v, x, y, i]) => xsf::bessel_ye_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
+        ("bessel_i_seq", &[v, x, y, i]) => xsf::bessel_i_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
+        ("bessel_ie_seq", &[v, x, y, i]) => xsf::bessel_ie_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
+        ("bessel_k_seq", &[v, x, y, i]) => xsf::bessel_k_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
+        ("bessel_ke_seq", &[v, x, y, i]) => xsf::bessel_ke_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
+        ("hankel_1_seq", &[v, x, y, i]) => xsf::hankel_1_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
+        ("hankel_1e_seq", &[v, x, y, i]) => xsf::hankel_1e_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
+        ("hankel_2_seq", &[v, x, y, i]) => xsf::hankel_2_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
+        ("hankel_2e_seq", &[v, x, y, i]) => xsf::hankel_2e_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
+        ("hankel_1_seq", &[v, x, i]) => xsf::hankel_1_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
+        ("hankel_1e_seq", &[v, x, i]) => xsf::hankel_1e_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
+        ("hankel_2_seq", &[v, x, i]) => xsf::hankel_2_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
+        ("hankel_2e_seq", &[v, x, i]) => xsf::hankel_2e_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
         ("bessel_j_prime", &[v, x, y, n]) => xsf::bessel_j_prime(v, c(x, y), n as u32),
         ("bessel_y_prime", &[v, x, y, n]) => xsf::bessel_y_prime(v, c(x, y), n as u32),
         ("bessel_i_prime", &[v, x, y, n]) => xsf::bessel_i_prime(v, c(x, y), n as u32),
