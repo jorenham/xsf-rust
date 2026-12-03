@@ -1126,25 +1126,21 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
     use crate::ext::ln_dd;
     use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_2_PI_DD};
 
-    // Cap the work at 256 steps and the Poisson weight ratios at 1/4 by the final step.
     const MAX_TERMS: usize = 256;
-    const MAX_RATIO: f64 = 0.75;
+    const MAX_RATIO: f64 = 3.0 / 4.0;
 
     let a = df / 2.0;
     let lambda = (Dd::new(nc) * nc).mul_pwr2(0.5);
     let t2 = Dd::new(t) * t;
     let den = Dd::new(df) + t2;
     let (x, y) = (Dd::new(df) / den, t2 / den);
-    if !(lambda.hi <= MAX_TERMS as f64 / 4.0
-        && a.is_normal()
-        && x.hi.is_normal()
-        && y.hi.is_normal())
-    {
-        return None;
-    }
     let lower = t > 0.0 && t <= nc;
+    let final_weight_ratio = lambda.hi / MAX_TERMS as f64;
+    // Require normal beta arguments and a final Poisson ratio of at most 1/4.
     // The lower series cannot pass the ratio bound if even its bound at the cap is too large.
-    if lower && y.hi * (1.0 + lambda.hi / MAX_TERMS as f64) > MAX_RATIO {
+    if !(final_weight_ratio <= 0.25 && [a, x.hi, y.hi].into_iter().all(f64::is_normal))
+        || (lower && y.hi * (1.0 + final_weight_ratio) > MAX_RATIO)
+    {
         return None;
     }
     let half_t2 = t2.mul_pwr2(0.5);
@@ -1159,16 +1155,15 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
         return None;
     }
 
-    let mut even_weight = (-lambda).exp();
-    let mut odd_weight = even_weight * FRAC_2_PI_DD.sqrt() * nc.abs();
+    let even_weight = (-lambda).exp();
+    let mut weights = (even_weight, even_weight * FRAC_2_PI_DD.sqrt() * nc.abs());
     // Beta differences at j = 0, with b = 1/2 and b = 1.
     let norm = (2.0 / SQRT_PI) * (a / (a + 0.5)) * crate::pow_rising(a + 1.0, 0.5);
     let ay = half_t2 * x;
-    let (mut even_diff, mut odd_diff) = (xa * (y.sqrt() * norm), xa * ay);
-    // The running sums accumulate weights in the lower tail and beta differences
-    // in the upper tail.
-    let (mut even_sum, mut odd_sum, mut sum) = if lower {
-        (even_weight, odd_weight, Dd::new(2.0 * crate::ndtr(-nc)))
+    let mut diffs = (xa * (y.sqrt() * norm), xa * ay);
+    // Accumulate weights in the lower tail and beta differences in the upper tail.
+    let (mut sums, mut factors, mut sum) = if lower {
+        (weights, diffs, Dd::new(2.0 * crate::ndtr(-nc)))
     } else {
         let central_beta = if ay.hi >= 1.0 {
             // incbd avoids cancellation near x = 1 and includes a factor y.
@@ -1176,14 +1171,14 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
             if cut_off {
                 return None;
             }
-            even_diff * (0.5 * (fraction / ay.hi))
+            diffs.0 * (0.5 * (fraction / ay.hi))
         } else {
             Dd::new(2.0 * crate::stdtr(df, -t.abs()))
         };
         if !central_beta.hi.is_normal() {
             return None;
         }
-        (central_beta, xa, Dd::ZERO)
+        ((central_beta, xa), weights, Dd::ZERO)
     };
 
     // Correct each f64 reciprocal with its fused residual.
@@ -1195,21 +1190,15 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
         }
     };
 
-    let mut inv_j = Dd::ONE;
     for i in 1..=MAX_TERMS {
         let j = i as f64;
         let inv_j_half = reciprocal(j + 0.5);
-        let inv_j_next = reciprocal(j + 1.0);
-        let term = if lower {
-            even_sum * even_diff + odd_sum * odd_diff
-        } else {
-            even_weight * even_sum + odd_weight * odd_sum
-        };
+        let term = sums.0 * factors.0 + sums.1 * factors.1;
         sum = sum + term;
         let even_diff_ratio = (ay + y * (j - 0.5)) * inv_j_half;
-        let odd_diff_ratio = (ay + y * j) * inv_j_next;
-        // At a term ratio of at most 3/4, the omitted sum is at most 3 terms.
-        // An eps/16 term budget keeps the remainder below eps/4 of the sum.
+        let odd_diff_ratio = (ay + y * j) * reciprocal(j + 1.0);
+        // At ratio 3/4, the remainder is at most 3 times this term.
+        // A term budget of eps/16 keeps the remainder below eps/4 of the sum.
         if term.hi <= f64::EPSILON * sum.hi / 16.0 && sum.hi.is_normal() {
             // Beta differences have ratios monotone toward y. The upper beta CDF
             // can grow by at most max(1 + difference / CDF, beta_growth).
@@ -1218,7 +1207,7 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
             let growth = if lower {
                 beta_growth * (1.0 + weight_ratio)
             } else {
-                let cdf_growth = 1.0 + (even_diff.hi / even_sum.hi).max(odd_diff.hi / odd_sum.hi);
+                let cdf_growth = 1.0 + (diffs.0.hi / sums.0.hi).max(diffs.1.hi / sums.1.hi);
                 weight_ratio * beta_growth.max(cdf_growth)
             };
             if growth <= MAX_RATIO {
@@ -1231,18 +1220,15 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
                 };
             }
         }
-        even_weight = even_weight * lambda * inv_j;
-        odd_weight = odd_weight * lambda * inv_j_half;
-        if lower {
-            even_sum = even_sum + even_weight;
-            odd_sum = odd_sum + odd_weight;
+        weights = (weights.0 * lambda * reciprocal(j), weights.1 * lambda * inv_j_half);
+        let next_diffs = (diffs.0 * even_diff_ratio, diffs.1 * odd_diff_ratio);
+        let (increment, next_factors) = if lower {
+            (weights, next_diffs)
         } else {
-            even_sum = even_sum + even_diff;
-            odd_sum = odd_sum + odd_diff;
-        }
-        even_diff = even_diff * even_diff_ratio;
-        odd_diff = odd_diff * odd_diff_ratio;
-        inv_j = inv_j_next;
+            (diffs, weights)
+        };
+        sums = (sums.0 + increment.0, sums.1 + increment.1);
+        (diffs, factors) = (next_diffs, next_factors);
     }
     None
 }
