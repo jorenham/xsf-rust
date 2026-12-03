@@ -784,26 +784,23 @@ fn jensen_overflows(a: f64, b: f64, c: f64, x: f64) -> bool {
 fn huge_polynomial(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     let (a, b) = if a > b { (b, a) } else { (a, b) };
     if !(a < -f64::from(i32::MAX) && near_neg_int(a) && 0.0 < b && b <= 1.0 && 0.0 < x && x < 1.0) {
-        return None;
-    }
-
-    // For c = b + 1, use b x^-b B(b, 1-a). The relative tail is bounded by
-    // exp(a x / 2) for -a x >= 2, using t^(b-1) <= x^(b-1) on [x, 1].
-    if c - 1.0 == b && -a * x >= -2.0 * MACHEP.ln() {
-        // B(1, 1 - a) = 1 / (1 - a), without the logarithms of `beta` for huge 1 - a.
+        None
+    } else if c - 1.0 == b && -a * x >= -2.0 * MACHEP.ln() {
+        // For c = b + 1, use b x^-b B(b, 1-a). The relative tail is bounded by
+        // exp(a x / 2) for -a x >= 2, using t^(b-1) <= x^(b-1) on [x, 1].
         if b == 1.0 {
-            return Some(1.0 / ((1.0 - a) * x));
+            // B(1, 1 - a) = 1 / (1 - a), without the logarithms of `beta` for huge 1 - a.
+            Some(1.0 / ((1.0 - a) * x))
+        } else {
+            Some(b * crate::beta(b, 1.0 - a) / x.powf(b)).filter(|y| y.is_normal())
         }
-        let y = b * crate::beta(b, 1.0 - a) / x.powf(b);
-        return y.is_normal().then_some(y);
+    } else if a >= -pow2(53) && c.is_finite() && c <= a && x <= 0.99 {
+        // For c <= a, ratios are at most x, so x <= 0.99 needs at most about 8,000 DD terms.
+        // Keep k + a exact in poly_dd.
+        poly_dd(-a, Dd::new(b), Dd::new(c), Dd::new(x), true).map(|y| y.to_f64().0)
+    } else {
+        None
     }
-
-    // For c <= a, ratios are at most x, so x <= 0.99 needs at most about 8,000 DD terms.
-    // Keep k + a exact in poly_dd.
-    if a >= -pow2(53) && c.is_finite() && c <= a && x <= 0.99 {
-        return poly_dd(-a, Dd::new(b), Dd::new(c), Dd::new(x), true).map(|y| y.to_f64().0);
-    }
-    None
 }
 
 /// Unlike in xsf, `hyp2f1_recur` is tried first if `max(|a|, |b|, |c|)` is at least this
