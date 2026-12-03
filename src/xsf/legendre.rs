@@ -2068,6 +2068,12 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
 /// An owned table of Legendre functions or spherical harmonics by degree and order.
 ///
 /// Get an entry with `table.get(degree, order)` or `table[(degree, order)]`.
+/// Entries are row-major by degree, with orders `0..=m` then `-m..=-1` in each row,
+/// as in SciPy's `*_all` outputs.
+///
+/// Borrow the entries with `AsRef<[T]>` or move them with `Vec::from(table)`.
+/// With the `ndarray` feature, convert with `ndarray::Array2::from(table)` and use
+/// `a.slice(ndarray::s![n, -k])[()]` to access degree `n`, order `-k`.
 #[derive(Clone, Debug)]
 pub struct LegendreTable<T> {
     values: Vec<T>,
@@ -2127,6 +2133,27 @@ impl<T> Index<(usize, isize)> for LegendreTable<T> {
     fn index(&self, (degree, order): (usize, isize)) -> &T {
         self.get(degree, order)
             .expect("degree or order out of bounds")
+    }
+}
+
+impl<T> AsRef<[T]> for LegendreTable<T> {
+    fn as_ref(&self) -> &[T] {
+        &self.values
+    }
+}
+
+impl<T> From<LegendreTable<T>> for Vec<T> {
+    fn from(table: LegendreTable<T>) -> Self {
+        table.values
+    }
+}
+
+#[cfg(feature = "ndarray")]
+impl<T> From<LegendreTable<T>> for ndarray::Array2<T> {
+    fn from(table: LegendreTable<T>) -> Self {
+        // The table allocates one non-zero-sized value per entry.
+        Self::from_shape_vec(table.shape, table.values)
+            .expect("LegendreTable shape matches its buffer length and fits in isize")
     }
 }
 

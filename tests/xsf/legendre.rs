@@ -467,6 +467,36 @@ fn test_legendre_table_index_out_of_bounds() {
     let _ = table[(0, 1)];
 }
 
+#[test]
+fn test_legendre_table_flat_conversions() {
+    let table = xsf::assoc_legendre_p_all(1, 1, 0.25);
+    let grid = degree_one_grid(&table);
+    let expected = grid.as_flattened();
+    let slice = table.as_ref();
+    assert_eq!(slice, expected);
+
+    let ptr = slice.as_ptr();
+    let values = Vec::from(table);
+    assert_eq!(values, expected);
+    assert_eq!(values.as_ptr(), ptr);
+}
+
+#[cfg(feature = "ndarray")]
+#[test]
+fn test_legendre_table_ndarray_conversion() {
+    let table = xsf::assoc_legendre_p_all(2, 2, 0.25_f64);
+    let owned = table.clone();
+    let ptr = owned.as_ref().as_ptr();
+    let array = ndarray::Array2::from(owned);
+
+    assert_eq!(array.dim(), table.shape());
+    assert_eq!(array.as_ptr(), ptr);
+    for ((n, column), value) in array.indexed_iter() {
+        let m = [0, 1, 2, -2, -1][column];
+        assert_eq!(value.to_bits(), table[(n, m)].to_bits());
+    }
+}
+
 // assoc_legendre_p_norm
 
 #[test]

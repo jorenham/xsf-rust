@@ -145,7 +145,7 @@ jobs:
         shell: bash
         env:
           PROFILE: ${{ matrix.profile }}
-        run: cargo test --verbose --profile "$PROFILE" -- --nocapture
+        run: cargo test --verbose --profile "$PROFILE" --all-features -- --nocapture
 
       - name: cargo test (table reader)
         run: cargo test --manifest-path testing/Cargo.toml
