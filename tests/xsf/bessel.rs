@@ -681,6 +681,14 @@ fn test_bessel_jyi_near_overflow() {
 }
 
 #[test]
+fn test_bessel_ie_overflow_below_retry_orders() {
+    let x = 1e-50;
+    let inf = f64::INFINITY;
+    assert_eq!(xsf::bessel_ie(-40.000_000_000_000_01, x), inf);
+    assert_eq!(xsf::bessel_ie(-39.999_999_999_999_99, x), -inf);
+}
+
+#[test]
 fn test_bessel_huge_order() {
     // Debye expansions (DLMF 10.19.6) at 60 digits, and J(-x) = e^(i pi v) J(x) (DLMF 10.11.1)
     let actual = [
