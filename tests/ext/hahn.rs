@@ -64,6 +64,10 @@ fn test_eval_hahn_near_roots() {
         0.0,
     ];
     np_assert_allclose!(actual, desired, rtol = 1e-14, atol = 0.0);
+
+    // Arb: +5.8e-319.
+    let tiny = eval_hahn(1331, 2218, 1450.17, 75.85, 800.330_008_289_485_9);
+    assert!(tiny.is_subnormal() && tiny > 0.0, "{tiny:e}");
 }
 
 #[test]
