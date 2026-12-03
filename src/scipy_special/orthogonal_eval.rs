@@ -8,7 +8,7 @@ use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 use core::ops::Range;
 use num_traits::Zero;
 
-use self::sealed::PointValues;
+use self::sealed::{PointBuffer, PointValues};
 
 use crate::ext::{
     HYP2F1_RECUR_TOL, abs_gamma_ratio_dd, hyp2f1_poly_dd, hyp2f1_recur, jacobi_seed, legendre_seed,
@@ -34,8 +34,6 @@ const ORIGIN_RADIUS: f64 = 1e-5;
 const JACOBI_QUADRATIC_MIN_PARAM: f64 = pow2(342);
 
 mod sealed {
-    use super::map_points;
-
     pub trait PointInput: Sized {}
 
     impl<Z: OrthoPolyArg> PointInput for Z {}
@@ -43,7 +41,12 @@ mod sealed {
     impl PointInput for &[f64] {}
 
     pub trait RealPointInput: PointInput {
-        type Buffer: PointValues + AsMut<[f64]> + From<Self>;
+        type Buffer: PointBuffer + From<Self>;
+
+        #[inline]
+        fn with_buffer(self, eval: impl FnOnce(Self::Buffer) -> Self::Buffer) -> Self::Buffer {
+            eval(self.into())
+        }
     }
 
     impl<const L: usize> RealPointInput for [f64; L] {
@@ -96,20 +99,39 @@ mod sealed {
 
     impl PointValues for Vec<f64> {
         #[inline]
-        fn div_by(mut self, rhs: f64) -> Self {
-            map_points(&mut self, |x| x / rhs);
-            self
+        fn div_by(self, rhs: f64) -> Self {
+            self.map(|x| x / rhs)
         }
 
         #[inline]
-        fn scale(mut self, factor: f64) -> Self {
-            map_points(&mut self, |x| x * factor);
-            self
+        fn scale(self, factor: f64) -> Self {
+            self.map(|x| x * factor)
         }
 
         #[inline]
-        fn shift(mut self) -> Self {
-            map_points(&mut self, |x| x * 2.0 - 1.0);
+        fn shift(self) -> Self {
+            self.map(|x| x * 2.0 - 1.0)
+        }
+    }
+
+    // Carry the array length through the batch kernels so their loops can specialize.
+    pub trait PointBuffer: PointValues + AsMut<[f64]> {
+        fn map(self, f: impl Fn(f64) -> f64) -> Self;
+    }
+
+    impl<const L: usize> PointBuffer for [f64; L] {
+        #[inline]
+        fn map(self, f: impl Fn(f64) -> f64) -> Self {
+            self.map(f)
+        }
+    }
+
+    impl PointBuffer for Vec<f64> {
+        #[inline]
+        fn map(mut self, f: impl Fn(f64) -> f64) -> Self {
+            for point in &mut self {
+                *point = f(*point);
+            }
             self
         }
     }
@@ -1401,33 +1423,27 @@ fn legendre_recurrence<const L: usize>(n: i32, x: [f64; L]) -> [f64; L] {
 const POINT_BLOCK_LEN: usize = 4;
 
 #[inline]
-fn map_points(points: &mut [f64], f: impl Fn(f64) -> f64) {
-    for point in points {
-        *point = f(*point);
-    }
-}
-
-#[inline]
 fn eval_point_blocks(
-    points: &mut [f64],
+    mut points: &mut [f64],
     block: impl Fn([f64; POINT_BLOCK_LEN]) -> Option<[f64; POINT_BLOCK_LEN]>,
     scalar: impl Fn(f64) -> f64,
 ) {
-    let mut blocks = points.chunks_exact_mut(POINT_BLOCK_LEN);
-    for chunk in &mut blocks {
-        let chunk: &mut [f64; POINT_BLOCK_LEN] = chunk.try_into().unwrap();
+    while points.len() >= POINT_BLOCK_LEN {
+        let (chunk, rest) = points.split_first_chunk_mut().unwrap();
         *chunk = block(*chunk).unwrap_or_else(|| chunk.map(&scalar));
+        points = rest;
     }
-    map_points(blocks.into_remainder(), scalar);
+    for point in points {
+        *point = scalar(*point);
+    }
 }
 
 #[inline]
-fn legendre_batch(n: i32, points: &mut [f64]) {
+fn legendre_batch<B: PointBuffer>(n: i32, mut points: B) -> B {
     let n = legendre_degree(n);
     let scalar = |x: f64| x.eval_legendre(n);
     if n < 2 {
-        map_points(points, scalar);
-        return;
+        return points.map(scalar);
     }
     let block = |x: [f64; POINT_BLOCK_LEN]| {
         let abs = x.map(f64::abs);
@@ -1438,7 +1454,8 @@ fn legendre_batch(n: i32, points: &mut [f64]) {
             core::array::from_fn(|i| if x[i] < 0.0 { sign * p[i] } else { p[i] })
         })
     };
-    eval_point_blocks(points, block, scalar);
+    eval_point_blocks(points.as_mut(), block, scalar);
+    points
 }
 
 impl<Z: sealed::RealPointInput> PolyArg<i32> for Z {
@@ -1446,50 +1463,37 @@ impl<Z: sealed::RealPointInput> PolyArg<i32> for Z {
 
     #[inline]
     fn eval_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self::Output {
-        let mut points = Self::Output::from(self);
-        map_points(points.as_mut(), |x| x.eval_jacobi(n, alpha, beta));
-        points
+        self.with_buffer(|points| points.map(|x| x.eval_jacobi(n, alpha, beta)))
     }
 
     #[inline]
     fn eval_legendre(self, n: i32) -> Self::Output {
-        let mut points = Self::Output::from(self);
-        legendre_batch(n, points.as_mut());
-        points
+        self.with_buffer(|points| legendre_batch(n, points))
     }
 
     #[inline]
     fn eval_sh_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self::Output {
-        let mut points = Self::Output::from(self);
-        map_points(points.as_mut(), |x| x.eval_sh_jacobi(n, alpha, beta));
-        points
+        self.with_buffer(|points| points.map(|x| x.eval_sh_jacobi(n, alpha, beta)))
     }
 
     #[inline]
     fn eval_sh_legendre(self, n: i32) -> Self::Output {
-        let mut points = Self::Output::from(self).shift();
-        legendre_batch(n, points.as_mut());
-        points
+        self.with_buffer(|points| legendre_batch(n, points.shift()))
     }
 
     #[inline]
     fn eval_gegenbauer(self, n: i32, alpha: f64) -> Self::Output {
-        let mut points = Self::Output::from(self);
-        gegenbauer_batch(n, alpha, points.as_mut());
-        points
+        self.with_buffer(|points| gegenbauer_batch(n, alpha, points))
     }
 
     #[inline]
-    fn eval_chebyshev<const SECOND: bool>(mut points: Self::Output, n: i32) -> Self::Output {
-        chebyshev_batch::<SECOND>(n, points.as_mut());
-        points
+    fn eval_chebyshev<const SECOND: bool>(points: Self::Output, n: i32) -> Self::Output {
+        chebyshev_batch::<SECOND, _>(n, points)
     }
 
     #[inline]
     fn eval_genlaguerre(self, n: i32, alpha: f64) -> Self::Output {
-        let mut points = Self::Output::from(self);
-        genlaguerre_batch(n, alpha, points.as_mut());
-        points
+        self.with_buffer(|points| genlaguerre_batch(n, alpha, points))
     }
 }
 
@@ -1549,8 +1553,9 @@ pub fn eval_jacobi<N, Z: PolyArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z::Ou
 /// use xsf::eval_legendre;
 ///
 /// let points = [-0.75, -0.25, 0.25, 0.75];
-/// let values = eval_legendre(3, points);
-/// assert_eq!(eval_legendre(3, points.as_slice()), values);
+/// let values: [f64; 4] = eval_legendre(3, points);
+/// let slice_values: Vec<f64> = eval_legendre(3, points.as_slice());
+/// assert_eq!(slice_values, values);
 /// ```
 ///
 /// # See also
@@ -1777,38 +1782,38 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
 }
 
 #[inline]
-fn gegenbauer_batch(n: i32, alpha: f64, points: &mut [f64]) {
+fn gegenbauer_batch<B: PointBuffer>(n: i32, alpha: f64, mut points: B) -> B {
     let scalar = |x: f64| x.eval_gegenbauer(n, alpha);
     let degree = f64::from(n);
-    if points.len() < POINT_BLOCK_LEN
+    if points.as_mut().len() < POINT_BLOCK_LEN
         || n < 2
         || !alpha.is_finite()
         || (alpha / degree).abs() < GEGENBAUER_LINEAR_SCALE_RATIO
         || gegenbauer_rounds_to_pole(degree, alpha)
     {
-        map_points(points, scalar);
-    } else {
-        let scale = xsf_binom(degree + 2.0 * alpha - 1.0, degree);
-        let reflected_scale = neg_one_pow(n) * scale;
-        let block = |x: [f64; POINT_BLOCK_LEN]| {
-            let abs = x.map(f64::abs);
-            let eligible = abs.iter().all(|x| (ORIGIN_RADIUS..=f64::MAX).contains(x));
-            eligible.then(|| {
-                let xm1 = abs.map(|x| x - 1.0);
-                let (mut d, mut p) = (xm1, abs);
-                for k in 1..n {
-                    let (a, b) = gegenbauer_coefficients(f64::from(k), alpha);
-                    d = core::array::from_fn(|i| xm1[i] * a * p[i] + d[i] * b);
-                    p = core::array::from_fn(|i| p[i] + d[i]);
-                }
-                core::array::from_fn(|i| {
-                    let scale = if x[i] < 0.0 { reflected_scale } else { scale };
-                    scale * p[i]
-                })
-            })
-        };
-        eval_point_blocks(points, block, scalar);
+        return points.map(scalar);
     }
+    let scale = xsf_binom(degree + 2.0 * alpha - 1.0, degree);
+    let reflected_scale = neg_one_pow(n) * scale;
+    let block = |x: [f64; POINT_BLOCK_LEN]| {
+        let abs = x.map(f64::abs);
+        let eligible = abs.iter().all(|x| (ORIGIN_RADIUS..=f64::MAX).contains(x));
+        eligible.then(|| {
+            let xm1 = abs.map(|x| x - 1.0);
+            let (mut d, mut p) = (xm1, abs);
+            for k in 1..n {
+                let (a, b) = gegenbauer_coefficients(f64::from(k), alpha);
+                d = core::array::from_fn(|i| xm1[i] * a * p[i] + d[i] * b);
+                p = core::array::from_fn(|i| p[i] + d[i]);
+            }
+            core::array::from_fn(|i| {
+                let scale = if x[i] < 0.0 { reflected_scale } else { scale };
+                scale * p[i]
+            })
+        })
+    };
+    eval_point_blocks(points.as_mut(), block, scalar);
+    points
 }
 
 /// Corresponds to `xsf::detail::eval_gegenbauer_l`
@@ -2099,16 +2104,23 @@ fn chebyshev_recurrence(x: f64, p1: f64, p2: f64, range: Range<i32>) -> f64 {
 }
 
 #[inline]
-fn chebyshev_batch<const SECOND: bool>(n: i32, points: &mut [f64]) {
+fn chebyshev_batch<const SECOND: bool, B: PointBuffer>(n: i32, mut points: B) -> B {
     let scalar = |x: f64| f64::eval_chebyshev::<SECOND>(x, n);
     let block = |x: [f64; POINT_BLOCK_LEN]| {
         let eligible = x.iter().all(|x| x.abs() <= 1.0);
         eligible.then(|| {
             let x2 = x.map(|x| 2.0 * x);
-            // `(U_0, U_-1)`, which the scalar recurrence reaches exactly for |x| <= 1.
-            let seed = ([1.0; POINT_BLOCK_LEN], [0.0; POINT_BLOCK_LEN]);
-            let (p, prev) = (1..n)
-                .fold(seed, |(p, prev), _| (core::array::from_fn(|i| x2[i] * p[i] - prev[i]), p));
+            let one = [1.0; POINT_BLOCK_LEN];
+            // Start at U_0 or U_1 so paired steps end at (U_{n-1}, U_{n-2}).
+            let (mut p, mut prev) = if n % 2 == 0 {
+                (x2, one)
+            } else {
+                (one, [0.0; POINT_BLOCK_LEN])
+            };
+            for _ in 0..(n - 1) / 2 {
+                prev = core::array::from_fn(|i| x2[i] * p[i] - prev[i]);
+                p = core::array::from_fn(|i| x2[i] * prev[i] - p[i]);
+            }
             core::array::from_fn(|i| {
                 let next = x2[i] * p[i] - prev[i];
                 if SECOND { next } else { (next - prev[i]) / 2.0 }
@@ -2116,10 +2128,11 @@ fn chebyshev_batch<const SECOND: bool>(n: i32, points: &mut [f64]) {
         })
     };
     if n <= 0 {
-        map_points(points, scalar);
+        points = points.map(scalar);
     } else {
-        eval_point_blocks(points, block, scalar);
+        eval_point_blocks(points.as_mut(), block, scalar);
     }
+    points
 }
 
 /// Evaluate Chebyshev polynomial of the first kind $T_n$ at a point.
@@ -2369,28 +2382,28 @@ fn laguerre_coefficients(k: i32, alpha: f64) -> (f64, f64) {
 }
 
 #[inline]
-fn genlaguerre_batch(n: i32, alpha: f64, points: &mut [f64]) {
+fn genlaguerre_batch<B: PointBuffer>(n: i32, alpha: f64, mut points: B) -> B {
     let scalar = |x: f64| x.eval_genlaguerre(n, alpha);
-    if points.len() < POINT_BLOCK_LEN || n < 2 || alpha <= -1.0 || !alpha.is_finite() {
-        map_points(points, scalar);
-    } else {
-        let scale = binom_alpha(f64::from(n), alpha);
-        let block = |x: [f64; POINT_BLOCK_LEN]| {
-            let eligible = x.iter().all(|x| x.is_finite());
-            eligible.then(|| {
-                let neg_x = x.map(|x| -x);
-                let mut d = neg_x.map(|x| x / (alpha + 1.0));
-                let mut p = d.map(|d| d + 1.0);
-                for k in 1..n {
-                    let (denom, ratio) = laguerre_coefficients(k, alpha);
-                    d = core::array::from_fn(|i| neg_x[i] / denom * p[i] + d[i] * ratio);
-                    p = core::array::from_fn(|i| p[i] + d[i]);
-                }
-                p.map(|p| p * scale)
-            })
-        };
-        eval_point_blocks(points, block, scalar);
+    if points.as_mut().len() < POINT_BLOCK_LEN || n < 2 || alpha <= -1.0 || !alpha.is_finite() {
+        return points.map(scalar);
     }
+    let scale = binom_alpha(f64::from(n), alpha);
+    let block = |x: [f64; POINT_BLOCK_LEN]| {
+        let eligible = x.iter().all(|x| x.is_finite());
+        eligible.then(|| {
+            let neg_x = x.map(|x| -x);
+            let mut d = neg_x.map(|x| x / (alpha + 1.0));
+            let mut p = d.map(|d| d + 1.0);
+            for k in 1..n {
+                let (denom, ratio) = laguerre_coefficients(k, alpha);
+                d = core::array::from_fn(|i| neg_x[i] / denom * p[i] + d[i] * ratio);
+                p = core::array::from_fn(|i| p[i] + d[i]);
+            }
+            p.map(|p| p * scale)
+        })
+    };
+    eval_point_blocks(points.as_mut(), block, scalar);
+    points
 }
 
 /// Evaluate generalized Laguerre polynomial $L_n^{(\alpha)}$ at a point.
@@ -2706,7 +2719,7 @@ impl HermiteArg<u32> for f64 {
 }
 
 #[inline]
-fn hermite_he_batch(n: u32, points: &mut [f64]) {
+fn hermite_he_batch<B: PointBuffer>(n: u32, mut points: B) -> B {
     let scalar = |x: f64| x.eval_hermite_he(n);
     let block = |x: [f64; POINT_BLOCK_LEN]| {
         let eligible = x.iter().all(|x| x.is_finite());
@@ -2721,7 +2734,8 @@ fn hermite_he_batch(n: u32, points: &mut [f64]) {
                 .0
         })
     };
-    eval_point_blocks(points, block, scalar);
+    eval_point_blocks(points.as_mut(), block, scalar);
+    points
 }
 
 impl<Z: sealed::RealPointInput> HermiteArg<u32> for Z {
@@ -2729,20 +2743,15 @@ impl<Z: sealed::RealPointInput> HermiteArg<u32> for Z {
 
     #[inline]
     fn eval_hermite_he(self, n: u32) -> Self::Output {
-        let mut points = Self::Output::from(self);
-        hermite_he_batch(n, points.as_mut());
-        points
+        self.with_buffer(|points| hermite_he_batch(n, points))
     }
 
     #[inline]
     fn eval_hermite_h(self, n: u32) -> Self::Output {
-        let mut output = Self::Output::from(self);
-        let points = output.as_mut();
-        let scale = (f64::from(n) / 2.0).exp2();
-        map_points(points, |x| SQRT_2 * x);
-        hermite_he_batch(n, points);
-        map_points(points, |x| scale * x);
-        output
+        self.with_buffer(|points| {
+            let scale = (f64::from(n) / 2.0).exp2();
+            hermite_he_batch(n, points.map(|x| SQRT_2 * x)).map(|x| scale * x)
+        })
     }
 }
 

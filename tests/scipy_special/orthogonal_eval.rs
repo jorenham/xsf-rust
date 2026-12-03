@@ -920,6 +920,7 @@ macro_rules! batch_case {
 
 macro_rules! check_batch_lengths {
     ($check:ident, $last:literal $(, $arg:expr)* $(,)?) => {
+        $check::<0>($($arg),*);
         $check::<1>($($arg),*);
         $check::<4>($($arg),*);
         $check::<5>($($arg),*);
@@ -963,7 +964,6 @@ fn test_eval_legendre_batch_matches_scalar_bits() {
         below_cutoff,
     ];
     for n in [-301, -50, -3, -2, -1, 0, 1, 2, 49, 50, 300] {
-        check::<0>(n, &points);
         check_batch_lengths!(check, 7, n, &points);
     }
 }
@@ -1356,7 +1356,8 @@ fn check_batch_bits<N: Copy + core::fmt::Debug, const L: usize>(
     points: &[f64],
     cases: &[BatchCase<N, L>],
 ) {
-    for start in 0..points.len() {
+    let starts = if L == 0 { 1 } else { points.len() };
+    for start in 0..starts {
         let x = core::array::from_fn(|i| points[(start + i) % points.len()]);
         for &(name, batch, slice, scalar) in cases {
             let from_slice = slice(params, &x);
@@ -1412,7 +1413,6 @@ fn test_eval_chebyshev_batch_matches_scalar_bits() {
     }
 
     for n in [-51, -3, -2, -1, 0, 1, 2, 3, 50, 300] {
-        check::<0>(n, &BATCH_POINTS);
         check_batch_lengths!(check, 8, n, &BATCH_POINTS);
     }
     // Non-NaN calls at this degree take billions of recurrence steps.
@@ -1431,7 +1431,6 @@ fn test_eval_hermite_batch_matches_scalar_bits() {
         // NaN inputs bypass the recurrence.
         check_batch_bits(u32::MAX, &BATCH_NANS, &cases);
     }
-    check::<0>();
     check_batch_lengths!(check, 8);
 }
 
@@ -1462,7 +1461,6 @@ fn test_eval_laguerre_batch_matches_scalar_bits() {
         check_batch_bits((i32::MAX, 0.45), &BATCH_NANS, &generalized);
         check_batch_bits((i32::MAX, -1.0), &BATCH_POINTS, &generalized);
     }
-    check::<0>();
     check_batch_lengths!(check, 8);
 }
 
@@ -1519,7 +1517,6 @@ fn test_eval_gegenbauer_batch_matches_scalar_bits() {
     let cutoff = 1e-5_f64;
     let below = f64::from_bits(cutoff.to_bits() - 1);
     let points = [BATCH_POINTS.as_slice(), &[-below, below, -cutoff, cutoff]].concat();
-    check::<0>(&points);
     check_batch_lengths!(check, 9, &points);
 }
 
