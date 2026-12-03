@@ -850,11 +850,12 @@ const VM_GL40: [(f64, f64); 20] = [
 /// With `u = sin(-theta/2)` or `w = cos(theta/2)`, the integral of the density over `[-pi, x]` is
 /// `int_s^1 exp(-2k u^2) / sqrt(1 - u^2) du = int_0^c exp(-2k (1 - w^2)) / sqrt(1 - w^2) dw`,
 /// divided by `pi i0e(k)`, where `s = sin(-x/2)` and `c = cos(x/2)`.
+// Unlike in xsf, which uses Hill's series for k < 50 and a normal approximation otherwise,
+// use Gauss quadrature.
 fn von_mises_cdf_left(k: f64, x: f64) -> f64 {
     // Round -MINLOG up to an integer so exp(-a) and exp(-k) round to zero at the cutoff.
     const EXP_ZERO_CUTOFF: f64 = ((-MINLOG) as u32 + 1) as f64;
 
-    // Unlike in xsf, use Gauss quadrature in place of Hill's series and the normal approximation.
     let (s, c) = (-x / 2.0).sin_cos();
     let (a, t) = (k * (2.0 * s * s), k * (2.0 * c * c));
     if a >= EXP_ZERO_CUTOFF && k >= EXP_ZERO_CUTOFF {
@@ -897,21 +898,22 @@ fn von_mises_cdf_left(k: f64, x: f64) -> f64 {
         (FRAC_1_SQRT_2, k)
     };
     if e - a < 40.0 {
-        let short = k <= VM_GL28_MAX_K;
-        let nodes = if short { &VM_GL28[..] } else { &VM_GL40[..] };
+        let use_gl28 = k <= VM_GL28_MAX_K;
+        let nodes = if use_gl28 { &VM_GL28[..] } else { &VM_GL40[..] };
         let g: f64 = nodes
             .iter()
             .map(|&(z, w)| w * f(h * z, h * (1.0 - z), h))
             .sum();
-        let scale = if short && full_w_interval {
-            // Correct rounding in 2k*s^2 using 2k - t. For capped h the exponent is exactly k.
+        let scale = if use_gl28 && full_w_interval {
+            // First-order correction from e to 2k - t. For capped h the exponent is exactly k.
             (-e).exp() * (1.0 + ((e - 2.0 * k) + t))
         } else {
             (-e).exp()
         };
         sum += scale * (h * g / norm);
     }
-    sum
+    // The left half has probability 1/2.
+    sum.min(0.5)
 }
 
 /// CDF of the von Mises distribution with concentration `k`, extended periodically over `x`

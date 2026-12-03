@@ -585,6 +585,9 @@ fn test_von_mises_cdf() {
     assert!(xsf::von_mises_cdf(f64::NAN, -2.0).is_nan());
     assert!(xsf::von_mises_cdf(f64::NAN, 2.0).is_nan());
     assert_eq!(xsf::von_mises_cdf(1.0, f64::INFINITY), f64::INFINITY);
+    for x in [-1e-16, 0.0, 1e-16] {
+        assert_eq!(xsf::von_mises_cdf(0.001, x), 0.5);
+    }
 }
 
 #[test]
