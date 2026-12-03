@@ -2282,12 +2282,17 @@ fn test_riccati_j_all_orders() {
         [4.359_433_049_621_081e-236, 8.751_636_342_177_128e-235],
         rtol = 1e-14
     );
-    let (rj, dj) = xsf::riccati_j::<3>(1e-150);
+    let (rj, dj) = xsf::riccati_j::<5>(1e-150);
     np_assert_allclose!(
         [rj[0], rj[1], rj[2], dj[0], dj[1], dj[2]],
         [1e-150, 3.333_333_333_333_333e-301, 0.0, 1.0, 6.666_666_666_666_667e-151, 2e-301],
         rtol = 1e-15
     );
+    assert_eq!(rj[3..], [0.0; 2]);
+    assert_eq!(dj[3..], [0.0; 2]);
+    let (rj, dj) = xsf::riccati_j::<5>(-1e-150);
+    assert_eq!(rj[4].to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(dj[3].to_bits(), (-0.0_f64).to_bits());
     let (rj, dj) = xsf::riccati_j::<2>(1e-5);
     np_assert_allclose!(
         [rj[1], dj[1]],
