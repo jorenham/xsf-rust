@@ -10,9 +10,9 @@ use core::f64::consts::FRAC_1_SQRT_2;
 
 use crate::utils::{SQRT_FRAC_2_PI, mul_exp, pow2};
 use crate::xsf::cephes::consts::MINLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, quick_two_sum, two_prod};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
-use crate::xsf::faddeeva::erfcx;
+use crate::xsf::faddeeva::erfcx_nonneg;
 
 const NDTR_P: [f64; 9] = [
     2.461_969_814_735_305e-10,
@@ -102,14 +102,10 @@ const NDTR_U: [f64; 5] = [
 /// Outputs smaller than the IEEE gradual underflow threshold
 /// were excluded from these statistics.
 pub(crate) fn erfc(a: f64) -> f64 {
-    if a.is_nan() {
-        return f64::NAN;
-    }
-
-    let x = if a < 0.0 { -a } else { a };
+    let x = a.abs();
 
     if x < 1.0 {
-        return 1.0 - erf(a);
+        return 1.0 - erf_small(a);
     }
 
     let z = -a * a;
@@ -122,19 +118,17 @@ pub(crate) fn erfc(a: f64) -> f64 {
             (polevl(x, &NDTR_R), p1evl(x, &NDTR_S))
         };
         // Unlike in xsf, exp(-x^2) uses the unrounded x: rounding z = -x^2 costs up to ~x^2 ulp.
-        let mut y = mul_exp_sq(p / q, -1.0, x);
-
-        if a < 0.0 {
-            y = 2.0 - y;
-        }
-
-        if y != 0.0 {
-            return y;
-        }
+        let y = mul_exp_sq(p / q, -1.0, x);
+        return if a < 0.0 { 2.0 - y } else { y };
     }
 
-    // under:
-    if a < 0.0 { 2.0 } else { 0.0 }
+    if a < 0.0 {
+        2.0
+    } else if a.is_nan() {
+        f64::NAN
+    } else {
+        0.0
+    }
 }
 
 /// Error function
@@ -173,6 +167,10 @@ pub(crate) fn erf(x: f64) -> f64 {
     if x.abs() > 1.0 {
         return 1.0 - erfc(x);
     }
+    erf_small(x)
+}
+
+fn erf_small(x: f64) -> f64 {
     let z = x * x;
 
     x * polevl(z, &NDTR_T) / p1evl(z, &NDTR_U)
@@ -218,16 +216,24 @@ pub(crate) fn ndtr(a: f64) -> f64 {
         // Unlike in xsf, integrate the density at the unscaled argument to preserve monotonicity.
         ndtr_central(a)
     } else {
+        // Unlike in xsf, skip the upper tail: at 8.5 its Mills bound density(a) / a < 9.7e-18
+        // is below 2^-54, half the spacing below 1.
+        if a >= 8.5 {
+            return 1.0;
+        }
         // Unlike in xsf, erfc(z) / 2 is erfcx(z) exp(-a^2 / 2) / 2 with the exponential of the
         // unrounded a: rounding z = |a| / sqrt(2) and z^2 costs up to ~z^2 ulp in exp(-z^2).
         let y = if z * z < -MINLOG {
-            mul_exp_sq(0.5 * erfcx(z), -0.5, a)
+            mul_exp_sq(0.5 * erfcx_nonneg(z), -0.5, a)
         } else {
             0.0
         };
         if x > 0.0 { 1.0 - y } else { y }
     }
 }
+
+// Even at the maximum density, the CDF moves less than half an ulp below 0.5.
+pub(crate) const NDTR_HALF_WIDTH: f64 = pow2(-54);
 
 // Integrate the density around 0 or +/-1, so |h| <= 1/2. The Taylor coefficients
 // follow from F''(x) = -x F'(x); degree 24 leaves less than 1e-20 in the CDF.
@@ -290,6 +296,10 @@ const RIGHT: Center = {
 
 fn ndtr_central(a: f64) -> f64 {
     let (center, h, q) = if a.abs() <= 0.5 {
+        // Unlike in xsf, skip the central series where the CDF rounds to 0.5.
+        if a.abs() <= NDTR_HALF_WIDTH {
+            return 0.5;
+        }
         // At zero the nonlinear terms are h^3 Q(h^2). Only odd powers contribute.
         // Keep the multiplications around the dominant cubic term in Horner order
         // to preserve their rounding near the joins at +/-0.5.
@@ -312,7 +322,8 @@ fn ndtr_central(a: f64) -> f64 {
     };
     // Retain the roundoff of the constant and linear terms until the small correction is added.
     let (linear, err) = two_prod(h, center.density.hi);
-    let (hi, lo) = two_sum(center.cdf.hi, linear);
+    // The constant dominates the linear term in all three intervals.
+    let (hi, lo) = quick_two_sum(center.cdf.hi, linear);
     // Group the low parts with the nonlinear terms. The trivariate normal CDF is sensitive
     // to their rounding when nearly equal probabilities are subtracted.
     let correction = center.cdf.lo + h * (center.density.lo + h * q);
@@ -333,7 +344,8 @@ pub(crate) fn mul_exp_sq(m: f64, c: f64, x: f64) -> f64 {
     // exp(u + v) = exp(s) exp(e) ~ exp(s) (1 + e), with s + e = u + v exactly (Fast2Sum)
     let s = u + v;
     let e = (u - s) + v;
-    let g = s.exp();
+    // ln(MIN_POSITIVE) ~= -708.4, so exp(s) is subnormal below -709. Skip it before rescaling.
+    let g = if s < -709.0 { 0.0 } else { s.exp() };
     if g < f64::MIN_POSITIVE {
         // exp(s) is subnormal: apply m first, so that only the final product rounds there
         mul_exp(m * (1.0 + e), s)

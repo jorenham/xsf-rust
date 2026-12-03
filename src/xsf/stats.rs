@@ -85,9 +85,12 @@ fn ndtr_c64(z: C64) -> C64 {
  *            = log1p(-erfc(x/√2)/2)
  */
 fn log_ndtr_f64(x: f64) -> f64 {
-    let t = x * FRAC_1_SQRT_2;
     if x < -1.0 {
-        (crate::xsf::faddeeva::erfcx(-t) / 2.0).ln() - t * t
+        let t = -x * FRAC_1_SQRT_2;
+        (crate::xsf::faddeeva::erfcx_nonneg(t) / 2.0).ln() - t * t
+    } else if x.abs() <= crate::xsf::cephes::NDTR_HALF_WIDTH {
+        // Unlike in xsf, skip log1p where ndtr(-x) rounds to 0.5.
+        -LN_2
     } else {
         // Unlike in xsf, erfc(t) / 2 is ndtr(-x), which avoids the rounding error of t
         (-crate::xsf::cephes::ndtr(-x)).ln_1p()
