@@ -2,7 +2,7 @@ use num_traits::{One, Zero};
 
 /// Return types supported by [`stirling1`].
 pub trait Stirling1Output: crate::sealed::Sealed {
-    /// Returns the unsigned Stirling number of the first kind (see [`stirling1`]).
+    /// Returns the signed Stirling number of the first kind (see [`stirling1`]).
     fn stirling1(n: u32, k: u32) -> Self;
 }
 
@@ -12,32 +12,45 @@ macro_rules! impl_stirling1_exact {
             #[inline]
             fn stirling1(n: u32, k: u32) -> Self {
                 stirling1_impl::<u128>(n, k)
-                    .and_then(|value| Self::try_from(value).ok())
+                    .and_then(|value| {
+                        if stirling1_is_negative(n, k) {
+                            // Convert one less than the magnitude to allow the signed minimum.
+                            Self::try_from(value - 1).ok().map(|value| -value - 1)
+                        } else {
+                            Self::try_from(value).ok()
+                        }
+                    })
                     .expect("stirling1 result does not fit in the output type")
             }
         }
     )*};
 }
 
-impl_stirling1_exact!(u8, u16, u32, u64, u128, usize);
+impl_stirling1_exact!(i8, i16, i32, i64, i128, isize);
 
 impl Stirling1Output for f64 {
     #[inline]
     fn stirling1(n: u32, k: u32) -> Self {
-        stirling1_impl::<Self>(n, k).unwrap_or(Self::INFINITY)
+        let value = stirling1_impl::<Self>(n, k).unwrap_or(Self::INFINITY);
+        if stirling1_is_negative(n, k) {
+            -value
+        } else {
+            value
+        }
     }
 }
 
-/// Unsigned Stirling number of the first kind ${n \brack k}$.
+/// Stirling number of the first kind $s(n,k)$.
 ///
-/// Counts permutations of $n$ elements with $k$ cycles (see <https://dlmf.nist.gov/26.8>).
+/// $|s(n,k)|$ counts the permutations of $n$ elements with $k$ cycles, and
+/// $s(n,k) = (-1)^{n-k} |s(n,k)|$ (see <https://dlmf.nist.gov/26.8>).
 ///
 /// # Types
-/// - `T`: An unsigned integer for an exact result, or `f64`, which returns positive infinity on
+/// - `T`: A signed integer for an exact result, or `f64`, which returns signed infinity on
 ///   overflow.
 ///
 /// # Panics
-/// Panics if the result does not fit in the unsigned integer type `T`.
+/// Panics if the result does not fit in the signed integer type `T`.
 ///
 /// # See also
 /// - [`stirling2`](crate::stirling2): Stirling number of the second kind $S(n,k)$
@@ -45,6 +58,10 @@ impl Stirling1Output for f64 {
 #[inline]
 pub fn stirling1<T: Stirling1Output>(n: u32, k: u32) -> T {
     T::stirling1(n, k)
+}
+
+fn stirling1_is_negative(n: u32, k: u32) -> bool {
+    k != 0 && k < n && (n - k) % 2 == 1
 }
 
 trait Stirling1Value: Copy + From<u32> + One + Zero {
@@ -56,6 +73,7 @@ trait Stirling1Value: Copy + From<u32> + One + Zero {
 }
 
 impl Stirling1Value for u128 {
+    // The guard rejects magnitudes of at least 2^128, so it admits the magnitude of i128::MIN.
     const OVERFLOW_EXP: u32 = Self::BITS;
 
     fn try_add(self, rhs: Self) -> Option<Self> {

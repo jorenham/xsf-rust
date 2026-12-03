@@ -1230,7 +1230,7 @@ def r_ff(x, m):
 
 
 def r_stirling1(n, k):
-    return mp.mpf(abs(mp.stirling1(int(n), int(k), exact=True)))
+    return mp.mpf(mp.stirling1(int(n), int(k), exact=True))
 
 
 def r_stirling2(n, k):

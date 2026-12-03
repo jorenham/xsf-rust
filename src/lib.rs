@@ -577,7 +577,7 @@
 //! | [`comb`]       | $k$-combinations of $n$ things, $_nC_k = {n \choose k}$                  |
 //! | [`comb_rep`]   | $k$-combinations with replacement, $\big(\\!\\!{n \choose k}\\!\\!\big)$ |
 //! | [`perm`]       | $k$-permutations of $n$ things, $_nP_k = {n! \over (n-k)!}$              |
-//! | [`stirling1`]  | Unsigned Stirling number of the first kind ${n \brack k}$                |
+//! | [`stirling1`]  | Stirling number of the first kind $s(n,k)$                               |
 //! | [`stirling2`]  | Stirling number of the second kind $S(n,k)$                              |
 //!
 //! # Factorials
@@ -717,7 +717,12 @@ pub(crate) mod sealed {
     pub trait Sealed {}
     impl Sealed for f32 {}
     impl Sealed for f64 {}
+    impl Sealed for i8 {}
+    impl Sealed for i16 {}
     impl Sealed for i32 {}
+    impl Sealed for i64 {}
+    impl Sealed for i128 {}
+    impl Sealed for isize {}
     impl Sealed for u8 {}
     impl Sealed for u16 {}
     impl Sealed for u32 {}
