@@ -23,14 +23,31 @@ use crate::xsf::{hyp2f1_continued_c64, xsf_binom};
 /// The degrees `n` with an exact `n - 1`
 const EXACT_N_MINUS_1: core::ops::RangeInclusive<f64> = 1.0..=2.0 / f64::EPSILON;
 
-/// The `|x|` below which `hyp2f1_sh` uses `gegenbauer_hyp2f1_origin` for the integer degrees of
-/// the Gegenbauer case: the odd ones for real x, and all of them for complex x
+// Selects the near-origin evaluation for integer-degree Legendre and Gegenbauer.
 const ORIGIN_RADIUS: f64 = 1e-5;
 
 // The cubic recurrence coefficient overflows if comparable parameters reach this size.
 const JACOBI_QUADRATIC_MIN_PARAM: f64 = pow2(342);
 
 mod sealed {
+    pub trait JacobiInput: Sized {
+        fn div_by(self, rhs: f64) -> Self;
+    }
+
+    impl<Z: OrthoPolyArg> JacobiInput for Z {
+        #[inline]
+        fn div_by(self, rhs: f64) -> Self {
+            self / rhs
+        }
+    }
+
+    impl<const L: usize> JacobiInput for [f64; L] {
+        #[inline]
+        fn div_by(self, rhs: f64) -> Self {
+            self.map(|x| x / rhs)
+        }
+    }
+
     pub trait OrthoPolyArg:
         crate::xsf::Hyp2F1Arg
         + crate::xsf::Hyp1F1Arg
@@ -537,7 +554,7 @@ fn jacobi_segment_recurrence(x: f64, n: f64, lam: f64, c: f64) -> Option<(f64, f
 // Legendre
 //
 
-pub trait JacobiArg<N>: sealed::OrthoPolyArg {
+pub trait JacobiArg<N>: sealed::JacobiInput {
     fn eval_jacobi(self, n: N, alpha: f64, beta: f64) -> Self;
     fn eval_legendre(self, n: N) -> Self;
 
@@ -545,10 +562,7 @@ pub trait JacobiArg<N>: sealed::OrthoPolyArg {
     fn eval_sh_jacobi(self, n: N, alpha: f64, beta: f64) -> Self;
 
     #[doc(hidden)]
-    #[inline]
-    fn eval_sh_legendre(self, n: N) -> Self {
-        (self * 2.0 - 1.0).eval_legendre(n)
-    }
+    fn eval_sh_legendre(self, n: N) -> Self;
 }
 
 impl<Z: sealed::OrthoPolyArg> JacobiArg<f64> for Z {
@@ -1193,8 +1207,7 @@ impl JacobiArg<i32> for f64 {
             return x;
         }
 
-        // P_{-n-1}(x) = P_n(x); add before negating to avoid signed overflow.
-        let n = if n < 0 { -(n + 1) } else { n };
+        let n = legendre_degree(n);
 
         if n == 0 {
             1.0
@@ -1205,7 +1218,7 @@ impl JacobiArg<i32> for f64 {
             // x = 1 (as for `eval_jacobi_l`)
             let sign = neg_one_pow(n);
             sign * (-x).eval_legendre(n)
-        } else if x.abs() < 1e-5 {
+        } else if x.abs() < ORIGIN_RADIUS {
             // Power series rather than recurrence due to loss of precision
             // http://functions.wolfram.com/Polynomials/LegendreP/02/
             let a = n / 2;
@@ -1229,15 +1242,88 @@ impl JacobiArg<i32> for f64 {
             }
             p
         } else {
-            let mut d = x - 1.0;
-            let mut p = x;
-            for kk in 0..n - 1 {
-                let k = f64::from(kk) + 1.0;
-                d = ((2.0 * k + 1.0) / (k + 1.0)) * (x - 1.0) * p + (k / (k + 1.0)) * d;
-                p += d;
-            }
-            p
+            legendre_recurrence(n, [x])[0]
         }
+    }
+
+    #[inline]
+    fn eval_sh_legendre(self, n: i32) -> Self {
+        (self * 2.0 - 1.0).eval_legendre(n)
+    }
+}
+
+#[inline]
+fn legendre_degree(n: i32) -> i32 {
+    // P_{-n-1}(x) = P_n(x); add before negating to avoid overflow.
+    if n < 0 { -(n + 1) } else { n }
+}
+
+#[inline]
+fn legendre_recurrence<const L: usize>(n: i32, x: [f64; L]) -> [f64; L] {
+    let delta = x.map(|x| x - 1.0);
+    let (mut p, mut d) = (x, delta);
+    for kk in 0..n - 1 {
+        let k = f64::from(kk) + 1.0;
+        let a = (2.0 * k + 1.0) / (k + 1.0);
+        let b = k / (k + 1.0);
+        d = core::array::from_fn(|i| a * delta[i] * p[i] + b * d[i]);
+        p = core::array::from_fn(|i| p[i] + d[i]);
+    }
+    p
+}
+
+const POINT_BLOCK_LEN: usize = 4;
+
+#[inline]
+fn eval_point_blocks(
+    points: &mut [f64],
+    block: impl Fn([f64; POINT_BLOCK_LEN]) -> [f64; POINT_BLOCK_LEN],
+    scalar: impl Fn(f64) -> f64,
+) {
+    let mut blocks = points.chunks_exact_mut(POINT_BLOCK_LEN);
+    for chunk in &mut blocks {
+        let chunk: &mut [f64; POINT_BLOCK_LEN] = chunk.try_into().unwrap();
+        *chunk = block(*chunk);
+    }
+    for point in blocks.into_remainder() {
+        *point = scalar(*point);
+    }
+}
+
+impl<const L: usize> JacobiArg<i32> for [f64; L] {
+    #[inline]
+    fn eval_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self {
+        self.map(|x| x.eval_jacobi(n, alpha, beta))
+    }
+
+    #[inline]
+    fn eval_legendre(mut self, n: i32) -> Self {
+        let n = legendre_degree(n);
+        let scalar = |x: f64| x.eval_legendre(n);
+        if n < 2 {
+            return self.map(scalar);
+        }
+        let block = |x: [f64; POINT_BLOCK_LEN]| {
+            let abs = x.map(f64::abs);
+            if !abs.iter().all(|x| (ORIGIN_RADIUS..=1.0).contains(x)) {
+                return x.map(scalar);
+            }
+            let p = legendre_recurrence(n, abs);
+            let sign = neg_one_pow(n);
+            core::array::from_fn(|i| if x[i] < 0.0 { sign * p[i] } else { p[i] })
+        };
+        eval_point_blocks(&mut self, block, scalar);
+        self
+    }
+
+    #[inline]
+    fn eval_sh_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self {
+        self.map(|x| x.eval_sh_jacobi(n, alpha, beta))
+    }
+
+    #[inline]
+    fn eval_sh_legendre(self, n: i32) -> Self {
+        self.map(|x| x.eval_sh_legendre(n))
     }
 }
 
@@ -1269,6 +1355,9 @@ pub fn eval_jacobi<N, Z: JacobiArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z {
 }
 
 /// Evaluate Legendre polynomial $P_n$ at a point.
+///
+/// With an `i32` degree and an array `[f64; L]` of points, returns an array `[f64; L]`
+/// of values in the same order.
 ///
 /// Corresponds to [`scipy.special.eval_legendre`][legeval], and `xsf::eval_legendre`.
 ///
@@ -1335,7 +1424,7 @@ pub fn eval_sh_jacobi<N, Z: JacobiArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> 
 #[inline]
 pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: JacobiArg<N>>(n: N, p: f64, q: f64, z: Z) -> Z {
     let nf: f64 = n.into();
-    eval_sh_jacobi(n, p - q, q - 1.0, z) / xsf_binom(2.0 * nf + p - 1.0, nf)
+    eval_sh_jacobi(n, p - q, q - 1.0, z).div_by(xsf_binom(2.0 * nf + p - 1.0, nf))
 }
 
 /// Evaluate shifted Legendre polynomial $P_n^*$ at a point.
