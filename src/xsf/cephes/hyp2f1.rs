@@ -241,19 +241,21 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
         }
         let growing = POLE_AHEAD && term != 0.0 && (m < 1.0 - c || ratio.abs() > 1.0);
         let relative = || (summand / sum).abs();
-        let threshold = MACHEP * sum.abs();
-        // Unlike in xsf, compare against the scaled sum before dividing. Above MIN_POSITIVE
-        // the scaling is exact, and the next float is more than MACHEP * threshold away,
-        // so its quotient rounds above MACHEP.
-        let large = if threshold > f64::MIN_POSITIVE {
-            magnitude > threshold
-        } else {
-            relative() > MACHEP
+        // Unlike in xsf, use a scaled cutoff above MIN_POSITIVE. For finite cutoffs in this
+        // range, scaling by 2^-53 is exact and one cutoff ulp puts the quotient past the rounding
+        // midpoint above MACHEP.
+        let large = || {
+            let threshold = MACHEP * sum.abs();
+            if threshold > f64::MIN_POSITIVE {
+                magnitude > threshold
+            } else {
+                relative() > MACHEP
+            }
         };
         // Unlike in xsf (scipy/xsf#470), a negligible term doesn't end the sum if a later one
         // isn't, e.g. a tiny first term from a tiny `a`, after which the terms can grow again.
         let grows_back = || relative() * ln_max_growth(a, b, c, x, m).exp() > MACHEP;
-        if !(sum == 0.0 || large || growing || grows_back()) {
+        if !(sum == 0.0 || large() || growing || grows_back()) {
             let lost = if weigh { weighted } else { MACHEP * max_term };
             let loss = lost / sum.abs() + MACHEP * (i + 1 - skipped) as f64;
             return (sum, loss, loss);
