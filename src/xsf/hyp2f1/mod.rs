@@ -738,9 +738,13 @@ fn cancellation_norm(term: C64) -> f64 {
 }
 
 /// `series_eval_cancellation` of the sums of the pairs of terms, but with both their norms in the
-/// cancellation if `pairs`, and where only a small term k >= `head` ends the sum, or else the first
-/// small term if the sum does not converge
-fn series_eval_pairs(mut g: impl FnMut() -> (C64, C64), pairs: bool, head: u64) -> Cancelled {
+/// cancellation if `pairs`, and where only a small term k >= `head` ends the sum. On exhaustion of
+/// the term limit, flagged, return the sum at the first small term, or NaN if there is none.
+fn series_eval_pairs(
+    mut g: impl FnMut() -> (C64, C64),
+    pairs: bool,
+    head: u64,
+) -> (Cancelled, bool) {
     let (mut sum, mut abs_sum, mut early) = (C64::ZERO, 0.0, None);
     for k in 0..HYP2F1_MAXITER {
         let (first, second) = g();
@@ -762,15 +766,16 @@ fn series_eval_pairs(mut g: impl FnMut() -> (C64, C64), pairs: bool, head: u64) 
                 cancellation: cancellation(abs_sum, sum),
             };
             if k >= head {
-                return result;
+                return (result, false);
             }
             early.get_or_insert(result);
         }
     }
-    early.unwrap_or(Cancelled {
+    let result = early.unwrap_or(Cancelled {
         value: C64::NAN,
         cancellation: f64::INFINITY,
-    })
+    });
+    (result, true)
 }
 
 /// `series_eval_cancellation`, and the estimated relative size of the omitted tail, a geometric
@@ -2385,7 +2390,7 @@ fn hyp2f1_paired(
     })
 }
 
-/// The nonintegral 1 - z connection (DLMF 15.8.4) near a positive integer balance.
+/// The nonintegral 1 - z connection (DLMF 15.8.4) with the pole offsets retained.
 fn hyp2f1_transform1_offset(a: f64, b: f64, c: f64, w: C64) -> Option<Estimate> {
     let [a, b, c] = [a.min(b), a.max(b), c].map(Dd::new);
     let d = c - a - b;
@@ -2395,7 +2400,7 @@ fn hyp2f1_transform1_offset(a: f64, b: f64, c: f64, w: C64) -> Option<Estimate> 
     // Reflect Gamma(-d) at its unrounded distance to the pole.
     let reflection = -PI / crate::xsf::trig::sinpi_sub(d.hi, -d.lo);
     let second = mul_gamma_ratio([c], [d + 1.0, a, b], || {
-        Scaled::new(reflection, 0, f64::EPSILON * (1.0 + m + log_power.norm()))
+        Scaled::new(reflection, 0, f64::EPSILON * (1.0 + m.abs() + log_power.norm()))
     })?;
     let first = mul_gamma_ratio([c, d], [c - a, c - b], || Scaled::new(1.0, 0, 0.0))?;
     let series = |p, q, d: Dd, factor: Scaled, power: C64| {
@@ -2478,7 +2483,7 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         // Unlike in xsf, pair the series near zero balance and count both unpaired term norms
         // near an integer balance.
         let unpaired =
-            || series_eval_pairs(hyp2f1_transform1_generator(a, b, c, z), near_integer, 0);
+            || series_eval_pairs(hyp2f1_transform1_generator(a, b, c, z), near_integer, 0).0;
         hyp2f1_transform1_near_balance(a, b, c, w)
             .map_or_else(|| (unpaired(), 1.0 / balance.abs()), |paired| (paired, 0.0))
     };
@@ -2770,8 +2775,9 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let ga = four_gammas(c, b - a, b, ca);
     let gb = four_gammas(c, a - b, a, cb);
     let g = hyp2f1_transform2_generator(a, b, c, w, [pow(-a) * ga, pow(-b) * gb]);
+    let (unpaired, exhausted) = series_eval_pairs(g, near, head);
     // Unlike in xsf, try pole pairing when the unpaired sum is lossy.
-    let mut series = hyp2f1_transform2_pick(series_eval_pairs(g, near, head), || {
+    let mut series = hyp2f1_transform2_pick(unpaired, || {
         hyp2f1_transform2_near_integer((a, c - a), (b, c - b), Dd::new(a) - b, c, z)
     });
     let euler_paired = || hyp2f1_transform2_near_integer((ca, a), (cb, b), Dd::new(b) - a, c, z);
@@ -2789,7 +2795,7 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         let eb = euler_gamma(b - a, ca, b, ga);
         let factors = [pow(a - c) * ea, pow(b - c) * eb];
         let g = hyp2f1_transform2_euler_generator(a, b, c, w, factors);
-        let euler_series = hyp2f1_transform2_pick(series_eval_pairs(g, near, head), euler_paired);
+        let euler_series = hyp2f1_transform2_pick(series_eval_pairs(g, near, head).0, euler_paired);
         if euler_series.cancellation < series.cancellation {
             series = times_euler_power(a, b, c, z, euler_series).unwrap_or(series);
         }
@@ -2830,7 +2836,15 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         series.value
     };
     // Unlike in xsf, also try the paired 1 - z series if the 1/z series cancel.
-    hyp2f1_near_balance_retry(a, b, c, 1.0 - z, value, series.cancellation, z.re > 1.0)
+    let w = 1.0 - z;
+    let value = hyp2f1_near_balance_retry(a, b, c, w, value, series.cancellation, z.re > 1.0);
+    // Unlike in xsf, check a surviving early partial sum with the convergent 1 - z connection.
+    if exhausted && value == unpaired.value && w.norm() < 1.0 {
+        if let Some(check) = hyp2f1_transform1_offset(a, b, c, w).filter(Estimate::accurate) {
+            return check.keep_if_close(value);
+        }
+    }
+    value
 }
 
 /// `series` times the power (1 - z)^(c - a - b) of the Euler transform, if both are normal

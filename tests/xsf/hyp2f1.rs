@@ -5550,3 +5550,11 @@ fn test_hyp2f1_c64_mixed_sign_negative_c_near_balance() {
         np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 5e-12);
     }
 }
+
+#[test]
+fn test_hyp2f1_c64_inverse_series_early_partial_sum() {
+    // Arb at 1024 bits.
+    let actual = xsf::hyp2f1(300.0, 1e-6, 1.25, c64(0.996, 0.649));
+    let expected = c64(-1.318_035_123_034_588_6e46, 7.089_171_119_752_201e46);
+    np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 1e-13);
+}
