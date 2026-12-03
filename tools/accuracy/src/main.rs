@@ -210,6 +210,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         // other
         ("lambertw", &[x]) => xsf::lambertw(Complex::new(x, 0.0), 0, 1e-8).re,
         ("lambertw_bp", &[delta, k]) => xsf::lambertw_bp(delta, k as isize),
+        ("polylog", &[s, x]) => xsf::polylog(s, x),
         ("spence", &[x]) => xsf::spence(x),
         ("spence_real_axis", &[x]) => {
             if x < 0.0 {
@@ -903,6 +904,7 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
         ("sici.1", &[x, y]) => xsf::sici(c(x, y)).1,
         ("shichi.0", &[x, y]) => xsf::shichi(c(x, y)).0,
         ("shichi.1", &[x, y]) => xsf::shichi(c(x, y)).1,
+        ("polylog", &[s, x, y]) => xsf::polylog(s, c(x, y)),
         ("spence", &[x, y]) => xsf::spence(c(x, y)),
         ("wrightomega", &[x, y]) => xsf::wrightomega(c(x, y)),
         ("elliprc", &[xr, xi, yr, yi]) => xsf::elliprc(c(xr, xi), c(yr, yi)),
