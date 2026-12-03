@@ -13,7 +13,7 @@ use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, SQRT_PI, pow2};
 use crate::xsf::cephes::dd_real::{ldexp_f64, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
-    betainc_xy, fdtr, fdtr_w, igam, igam_exp_scaled, igam_fac, igamc, incbet_cf_factor,
+    betainc_xy, fdtr, fdtr_w, igam, igam_exp_scaled, igam_fac, igamc, incbd, incbet_cf_factor,
     incbet_ln_pow_asymp, lbeta, ln_a_beta, ln_gamma_term, mul_exp_sq,
 };
 use crate::xsf::{
@@ -1148,9 +1148,9 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
         return None;
     }
     let half_t2 = t2.mul_pwr2(0.5);
-    // When x rounds to 1, use a ln(x) = -(t^2/2)(1 - y/2 + O(y^2)).
-    let ln_xa = if x.hi == 1.0 {
-        -half_t2 + (half_t2 * y).mul_pwr2(0.5)
+    // Near x = 1, use a ln(x) = -(t^2/2)(1 - y/2 - y^2/6 + O(y^3)).
+    let ln_xa = if y.hi <= f64::EPSILON.sqrt() {
+        -half_t2 + (half_t2 * y) * (0.5 + y.hi / 6.0)
     } else {
         ln_dd(x) * a
     };
@@ -1170,16 +1170,13 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
     let (mut even_sum, mut odd_sum, mut sum) = if lower {
         (even_weight, odd_weight, Dd::new(2.0 * crate::ndtr(-nc)))
     } else {
-        let central_beta = if ay.hi >= 1.0 && x.hi < 1.0 {
-            // Below the beta mean, reuse the continued fraction with our x^a.
-            // Forming x^a from stdtr's rounded beta arguments can lose O(a y eps)
-            // in the tail. The even difference uses 1/2 in place of a in the
-            // denominator of the fraction's prefactor.
-            let (fraction, cut_off) = incbet_cf_factor(a, 0.5, x.hi, y.hi);
+        let central_beta = if ay.hi >= 1.0 {
+            // incbd avoids cancellation near x = 1 and includes a factor y.
+            let (fraction, cut_off) = incbd(a, 0.5, x.hi, y.hi);
             if cut_off {
                 return None;
             }
-            even_diff * (0.5 * (fraction / a))
+            even_diff * (0.5 * (fraction / ay.hi))
         } else {
             Dd::new(2.0 * crate::stdtr(df, -t.abs()))
         };
