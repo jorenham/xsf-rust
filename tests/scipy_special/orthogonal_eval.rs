@@ -1501,6 +1501,7 @@ fn test_eval_gegenbauer_batch_matches_scalar_bits() {
                 0.0,
                 DENORM_MIN,
                 1e-8,
+                2e-8,
                 0.5,
                 0.75,
                 100.0,
