@@ -135,6 +135,28 @@ fn test_ellipkinc_m1_pi2() {
     // but infinite just above
     let above = f64::from_bits(core::f64::consts::FRAC_PI_2.to_bits() + 1);
     assert_eq!(xsf::ellipkinc(above, 1.0), f64::INFINITY);
+    assert_eq!(xsf::ellipkinc(-above, 1.0), f64::NEG_INFINITY);
+}
+
+#[test]
+fn test_ellipkinc_near_pi() {
+    // Arb at the exact f64 inputs.
+    xsref::np_assert_allclose!(
+        [xsf::ellipkinc(PI, -1e6), xsf::ellipkinc(PI, -9e29)],
+        [0.016_588_095_633_181_116, 7.550_344_855_427_38e-14],
+        rtol = 3e-15
+    );
+}
+
+#[test]
+fn test_ellipkinc_near_pi2_m_near_1() {
+    // Arb at the exact f64 inputs.
+    let m = 1.0 - f64::EPSILON / 2.0;
+    xsref::np_assert_allclose!(
+        [xsf::ellipkinc(FRAC_PI_2, m), xsf::ellipkinc(3.0 * FRAC_PI_2, m)],
+        [19.754_694_640_147_109, 59.264_083_920_441_33],
+        rtol = 3e-15
+    );
 }
 
 xsref::tests! {

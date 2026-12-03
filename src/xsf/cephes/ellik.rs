@@ -9,6 +9,7 @@
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::xsf::cephes::consts::MACHEP;
+use crate::xsf::cephes::dd_real::FRAC_PI_2_DD;
 use crate::xsf::cephes::ellpk::ellpk;
 use core::f64::consts::{FRAC_PI_2, PI};
 
@@ -149,7 +150,8 @@ pub(crate) fn ellik(mut phi: f64, m: f64) -> f64 {
     if a == 0.0 {
         // Unlike in xsf, `>` instead of `>=`: fl(pi/2) < pi/2, so F(fl(pi/2) | 1) is finite
         if phi.abs() > FRAC_PI_2 {
-            return f64::INFINITY;
+            // Unlike in xsf, preserve the sign of the divergence.
+            return f64::INFINITY.copysign(phi);
         }
         /* DLMF 19.6.8, and 4.23.42 */
         return phi.tan().asinh();
@@ -159,12 +161,14 @@ pub(crate) fn ellik(mut phi: f64, m: f64) -> f64 {
     if phi.abs() > 9e15 {
         return phi / FRAC_PI_2 * ellpk(a);
     }
+    let amplitude = phi;
     let mut npio2 = (phi / FRAC_PI_2).floor();
     if npio2.abs() % 2.0 == 1.0 {
         npio2 += 1.0;
     }
     let mut k = if npio2 != 0.0 {
-        phi -= npio2 * FRAC_PI_2;
+        // Unlike in xsf, keep the residual using both parts of pi/2.
+        phi = (-npio2).mul_add(FRAC_PI_2, phi) - npio2 * FRAC_PI_2_DD.lo;
         ellpk(a)
     } else {
         0.0
@@ -180,7 +184,8 @@ pub(crate) fn ellik(mut phi: f64, m: f64) -> f64 {
             break 'done ellik_neg_m(phi, m);
         }
         let mut b = a.sqrt();
-        let mut t = phi.tan();
+        // Unlike in xsf, use the original amplitude's tangent to resolve the pole accurately.
+        let mut t = if sign < 0 { -amplitude } else { amplitude }.tan();
         if t.abs() > 10.0 {
             /* Transform the amplitude */
             let e = 1.0 / (b * t);
