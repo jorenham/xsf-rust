@@ -40,6 +40,13 @@ fn test_legendre_p_all_f64() {
 }
 
 #[test]
+fn test_legendre_p_finite_recurrence() {
+    let p = xsf::legendre_p_all(5, -0.0_f64);
+    assert_eq!(p[5].to_bits(), 0.0_f64.to_bits());
+    assert_eq!(xsf::legendre_p(3, f64::MAX), f64::INFINITY);
+}
+
+#[test]
 fn test_legendre_p_all_c64() {
     assert_eq!(xsf::legendre_p_all(2, I), vec![c64(1.0, 0.0), I, c64(-2.0, 0.0)],);
 }
