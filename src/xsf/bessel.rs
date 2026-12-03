@@ -195,6 +195,17 @@ fn rotate_i(i: C64, k: C64, v: f64) -> C64 {
 /// The signature of `amos::besi`, `besj`, `besk` and `besy`.
 type AmosBessel = fn(C64, f64, i32, i32, &mut [C64], &mut i32) -> i32;
 
+fn amos_hankel<const M: i32>(
+    z: C64,
+    v: f64,
+    kode: i32,
+    n: i32,
+    cy: &mut [C64],
+    ierr: &mut i32,
+) -> i32 {
+    amos::besh(z, v, kode, M, n, cy, ierr)
+}
+
 /// Returns the order `v` result of the AMOS routine `bes` and its `ierr`, with the result set to
 /// NaN on the errors of `set_error_and_nan`.
 fn amos1(bes: AmosBessel, z: C64, v: f64, kode: i32) -> (C64, i32) {
@@ -250,16 +261,9 @@ fn amos_j(z: C64, v: f64, kode: i32) -> (C64, i32) {
         let sign = if v % 2.0 == 1.0 { z.re } else { 1.0 };
         return (c64(0.0_f64.copysign(sign), 0.0), 0);
     }
-    // Unlike in xsf, J_v(x) = Re H1_v(x) (DLMF 10.4.3) for real x > fnul >= v, where besj
-    // can recur down from the order fnul (85.9) and lose up to 3e-12 of sqrt(J^2 + Y^2),
-    // but besh does not.
-    //
     // The scaling e^-|Im z| is 1 here, so this ignores `kode`.
-    let (.., fnul) = amos::MACH;
-    if z.is_real() && z.re > fnul && v <= fnul {
-        let besh1 =
-            |z, v, kode, n, cy: &mut [C64], ierr: &mut i32| amos::besh(z, v, kode, 1, n, cy, ierr);
-        let (h, ierr) = amos1(besh1, z, v, 1);
+    if j_uses_hankel(v, z) {
+        let (h, ierr) = amos1(amos_hankel::<1>, z, v, 1);
         return (c64(h.re, 0.0), ierr);
     }
     // Unlike in xsf, skip the power series when its leading exponent v * ln(x/2) - ln(Gamma(v + 1))
@@ -269,6 +273,13 @@ fn amos_j(z: C64, v: f64, kode: i32) -> (C64, i32) {
         return (C64::ZERO, ierr);
     }
     amos1(amos::besj, z, v, kode)
+}
+
+/// Unlike in xsf, use `J_v(x) = Re H1_v(x)` (DLMF 10.4.3) where `besj` can lose accuracy
+/// recurring down from `fnul`.
+fn j_uses_hankel(v: f64, z: C64) -> bool {
+    let (.., fnul) = amos::MACH;
+    z.is_real() && z.re > fnul && v <= fnul
 }
 
 /// `amos1` of `besy`. Unlike in xsf, an overflow (`ierr = 2`) instead of `ierr = 4` for a
@@ -800,13 +811,7 @@ pub(crate) fn cyl_bessel_k_f64(v: f64, z: f64) -> f64 {
         return f64::INFINITY;
     }
 
-    // Unlike in xsf, this is a strict bound instead of x > 710 (1 + |v|), where K_v(x) can be
-    // subnormal: K_v(x) <= sqrt(pi / (2 x)) e^(v^2 / (2 x) - x) < 2^-1075, by
-    // cosh(t) >= 1 + t^2 / 2 in https://dlmf.nist.gov/10.32.E9.
-    if z - v / z * v / 2.0 > -MINLOG {
-        /* Underflow. See uniform expansion https://dlmf.nist.gov/10.41
-         * We are here working around a restriction in AMOS.
-         */
+    if real_k_underflows(v, z) {
         return 0.0;
     }
 
@@ -814,18 +819,18 @@ pub(crate) fn cyl_bessel_k_f64(v: f64, z: f64) -> f64 {
     cyl_bessel_overflow(cyl_bessel_k_c64, 1.0, v.abs(), z, k)
 }
 
+/// Unlike in xsf, use a strict underflow bound for `K_v(x)` from `cosh(t) >= 1 + t^2 / 2`
+/// in the integral representation (DLMF 10.32.9).
+fn real_k_underflows(v: f64, x: f64) -> bool {
+    x - v / x * v / 2.0 > -MINLOG
+}
+
 fn cyl_bessel_je_c64(v: f64, z: C64) -> C64 {
     cyl_bessel_j_kode(v, z, 2)
 }
 
 fn cyl_bessel_je_f64(v: f64, x: f64) -> f64 {
-    if v != v.floor() && x < 0.0 {
-        return f64::NAN;
-    }
-
-    // Unlike in xsf, an expansion of J_v(x) for large |v| is used where one is accurate (for
-    // real x, e^-|Im x| = 1).
-    if let Some(j) = bessel_j_large_order(v, x) {
+    if let Some(j) = real_bessel_j_override(v, x) {
         return j;
     }
 
@@ -889,13 +894,7 @@ fn normal_scaled_axis_k(n: f64, y: f64, decay: f64) -> Option<(f64, f64)> {
 }
 
 fn cyl_bessel_ye_f64(v: f64, x: f64) -> f64 {
-    if x < 0.0 {
-        return f64::NAN;
-    }
-
-    // Unlike in xsf, an expansion of Y_v(x) for large |v| is used where one is accurate (for
-    // real x, e^-|Im x| = 1).
-    if let Some((_, y)) = bessel_jy_large_order(v, x) {
+    if let Some(y) = real_bessel_y_override(v, x) {
         return y;
     }
 
@@ -944,11 +943,8 @@ fn rescale_bessel(raw: C64, exponent: C64) -> Option<C64> {
 
 fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
     let sign = if m == 1 { 1.0 } else { -1.0 };
-    if z.re == 0.0 && sign * z.im < 0.0 && v.fract() == 0.0 {
-        // Unlike in xsf, evaluate both normal imaginary-axis projections separately.
-        if let Some(value) = damped_hankel_axis_normal(v, z.im) {
-            return value;
-        }
+    if let Some(value) = scaled_hankel_axis(v, z, m) {
+        return value;
     }
     scaled_bessel(
         z,
@@ -963,6 +959,16 @@ fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
             }
         },
     )
+}
+
+/// Unlike in xsf, evaluate both normal imaginary-axis projections separately.
+fn scaled_hankel_axis(v: f64, z: C64, m: i32) -> Option<C64> {
+    let sign = if m == 1 { 1.0 } else { -1.0 };
+    if z.re == 0.0 && sign * z.im < 0.0 && v.fract() == 0.0 {
+        damped_hankel_axis_normal(v, z.im)
+    } else {
+        None
+    }
 }
 
 // The damped Hankel function on the imaginary axis has orthogonal I and K
@@ -1108,6 +1114,47 @@ fn scaled_hankel_overflow(v: f64, z: C64) -> Option<C64> {
         .then(|| value * f64::INFINITY)
 }
 
+fn hankel_corrects_real_part(v: f64, z: C64, kode: i32) -> bool {
+    kode == 1 && z.is_real() && z.re.abs() <= v && v == v.trunc()
+}
+
+/// Unlike in xsf, recover the small real part from J and Y up to the integer-order turning point.
+/// Both imaginary zeros take the upper lip, with real coefficients -1 and 3 times order parity.
+fn hankel_axis_coefficients(
+    v: f64,
+    z: C64,
+    kode: i32,
+    m: i32,
+    reflected: bool,
+) -> Option<(f64, f64)> {
+    hankel_corrects_real_part(v, z, kode).then(|| {
+        let cut = z.re < 0.0;
+        let parity = if reflected == cut {
+            1.0
+        } else {
+            cephes_cospi(v)
+        };
+        let (a, b) = match (cut, m) {
+            (false, 1) => (1.0, 1.0),
+            (false, _) => (1.0, -1.0),
+            (true, 1) => (-1.0, 1.0),
+            (true, _) => (3.0, -1.0),
+        };
+        (parity * a, parity * b)
+    })
+}
+
+/// Combines J and Y on the real axis, avoiding double rounding of `3 J` when J is subnormal.
+fn hankel_from_axis_jy((a, b): (f64, f64), (j, y): (f64, f64)) -> Option<C64> {
+    (y.is_finite() && j.is_finite() && (j.is_normal() || a.abs() == 1.0)).then(|| c64(a * j, b * y))
+}
+
+/// Unlike in xsf, recover a small real component from J when the norm can exceed
+/// `sqrt(5) * |Re|`.
+fn hankel_small_real_part(value: C64) -> bool {
+    value.is_finite() && value.re.abs() < 0.5 * value.im.abs()
+}
+
 /// Unlike in xsf, the four Hankel functions share this implementation, with `kode = 2` for the
 /// exponentially scaled ones and `m` the kind.
 fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32) -> C64 {
@@ -1130,30 +1177,13 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32) -> C64 {
     }
     let x = z.re.abs();
     let cut = z.re < 0.0;
-    // Unlike in xsf, take integer orders on the real axis up to the turning point from J and Y,
-    // as AMOS loses the small real part there. Both imaginary zeros take the upper lip, where
-    // the real coefficients of H1 and H2 are -1 and 3 times the integer-order parity, so that
-    // H = a J + i b Y.
-    let axis = (kode == 1 && z.is_real() && x <= v && v == v.trunc()).then(|| {
-        let parity = if (sign < 0) == cut {
-            1.0
-        } else {
-            cephes_cospi(v)
-        };
-        let (a, b) = match (cut, m) {
-            (false, 1) => (1.0, 1.0),
-            (false, _) => (1.0, -1.0),
-            (true, 1) => (-1.0, 1.0),
-            (true, _) => (3.0, -1.0),
-        };
-        (parity * a, parity * b)
-    });
+    let axis = hankel_axis_coefficients(v, z, kode, m, sign < 0);
     let jy = axis.and_then(|_| bessel_jy_large_order(v, x));
-    if let (Some((a, b)), Some((j, y))) = (axis, jy) {
-        // 3 J would round twice if J is subnormal
-        if y.is_finite() && j.is_finite() && (j.is_normal() || a.abs() == 1.0) {
-            return c64(a * j, b * y);
-        }
+    if let Some(value) = axis
+        .zip(jy)
+        .and_then(|(coeffs, jy)| hankel_from_axis_jy(coeffs, jy))
+    {
+        return value;
     }
     let nz = amos::besh(z, v, kode, m, n, core::slice::from_mut(&mut cy), &mut ierr);
     // Unlike in xsf, recover overflowing unscaled Hankel components on the real axis.
@@ -1193,9 +1223,7 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32) -> C64 {
         return cy;
     };
 
-    // Unlike in xsf, recover a small real component from J. When |Re| >= |Im|/2, the norm is at
-    // most sqrt(5) times |Re|.
-    if cy.is_finite() && cy.re.abs() < 0.5 * cy.im.abs() {
+    if hankel_small_real_part(cy) {
         let j = if v == 1.0 {
             bessel_j1(x)
         } else if let Some((j, _)) = jy.filter(|(j, _)| j.is_finite()) {
@@ -1545,20 +1573,18 @@ fn bessel_jy_large_order(v: f64, x: f64) -> Option<(f64, f64)> {
     y.is_finite().then_some((c * j - s * y, s * j + c * y))
 }
 
-/// `J_v(x)` by `bessel_jy_large_order`, with `J_v(-x) = (-1)^v J_v(x)` for an integer `v`
-/// (DLMF 10.11.1)
-fn bessel_j_large_order(v: f64, x: f64) -> Option<f64> {
+/// The real J domain check and large-order expansion, with parity from DLMF 10.11.1.
+fn real_bessel_j_override(v: f64, x: f64) -> Option<f64> {
+    if v != v.floor() && x < 0.0 {
+        return Some(f64::NAN);
+    }
+    // Unlike in xsf, use a large-order expansion where AMOS loses phase and exponent accuracy.
     let (j, _) = bessel_jy_large_order(v, x.abs())?;
     Some(if x < 0.0 && v % 2.0 != 0.0 { -j } else { j })
 }
 
 pub(crate) fn cyl_bessel_j_f64(v: f64, x: f64) -> f64 {
-    if v != v.floor() && x < 0.0 {
-        return f64::NAN;
-    }
-    // Unlike in xsf, an expansion for large |v| is used where one is accurate, as the phase and
-    // the exponent of AMOS lose ~eps x there.
-    if let Some(j) = bessel_j_large_order(v, x) {
+    if let Some(j) = real_bessel_j_override(v, x) {
         return j;
     }
     cyl_bessel_j_amos(v, x)
@@ -1789,12 +1815,17 @@ fn cyl_bessel_y_kode(mut v: f64, z: C64, kode: i32) -> C64 {
     cy_y
 }
 
-pub(crate) fn cyl_bessel_y_f64(v: f64, x: f64) -> f64 {
+/// The real Y domain check and large-order expansion.
+fn real_bessel_y_override(v: f64, x: f64) -> Option<f64> {
     if x < 0.0 {
-        return f64::NAN;
+        return Some(f64::NAN);
     }
     // Unlike in xsf, an expansion for large |v| is used where one is accurate, as for J.
-    if let Some((_, y)) = bessel_jy_large_order(v, x) {
+    bessel_jy_large_order(v, x).map(|(_, y)| y)
+}
+
+pub(crate) fn cyl_bessel_y_f64(v: f64, x: f64) -> f64 {
+    if let Some(y) = real_bessel_y_override(v, x) {
         return y;
     }
 
