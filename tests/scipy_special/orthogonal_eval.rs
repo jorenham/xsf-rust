@@ -899,6 +899,11 @@ fn test_eval_legendre_eq_legendre_f64() {
     }
 }
 
+/// The bits of `x`, or `None` for NaN: the sign and payload of arithmetic NaNs are unspecified.
+fn bits(x: f64) -> Option<u64> {
+    (!x.is_nan()).then_some(x.to_bits())
+}
+
 #[test]
 fn test_eval_legendre_batch_matches_scalar_bits() {
     fn check<const L: usize>(n: i32, points: &[f64]) {
@@ -906,7 +911,7 @@ fn test_eval_legendre_batch_matches_scalar_bits() {
             let x: [f64; L] = core::array::from_fn(|i| points[(start + i) % points.len()]);
             let batch = eval_legendre(n, x);
             for (x, p) in x.into_iter().zip(batch) {
-                assert_eq!(p.to_bits(), eval_legendre(n, x).to_bits(), "L={L}, n={n}, x={x:?}");
+                assert_eq!(bits(p), bits(eval_legendre(n, x)), "L={L}, n={n}, x={x:?}");
             }
         }
     }
@@ -979,7 +984,7 @@ fn test_eval_orthogonal_wrappers_batch_matches_scalar_bits() {
             ),
         ];
         for (name, batch, scalar) in cases {
-            assert_eq!(batch.map(f64::to_bits), scalar.map(f64::to_bits), "{name}, n={n}");
+            assert_eq!(batch.map(bits), scalar.map(bits), "{name}, n={n}");
         }
     }
 }
@@ -1354,11 +1359,7 @@ fn test_eval_chebyshev_batch_matches_scalar_bits() {
             let x = core::array::from_fn(|i| points[(start + i) % points.len()]);
             for (name, batch, scalar) in cases {
                 for (x, y) in x.into_iter().zip(batch(n, x)) {
-                    assert_eq!(
-                        y.to_bits(),
-                        scalar(n, x).to_bits(),
-                        "{name}, L={L}, n={n}, x={x:?}"
-                    );
+                    assert_eq!(bits(y), bits(scalar(n, x)), "{name}, L={L}, n={n}, x={x:?}");
                 }
             }
         }

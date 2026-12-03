@@ -1991,6 +1991,7 @@ fn chebyshev_batch<const SECOND: bool, const L: usize>(n: i32, mut points: [f64;
             x.map(scalar)
         } else {
             let x2 = x.map(|x| 2.0 * x);
+            // `(U_0, U_-1)`, which the scalar recurrence reaches exactly for |x| <= 1.
             let seed = ([1.0; POINT_BLOCK_LEN], [0.0; POINT_BLOCK_LEN]);
             let (p, prev) = (1..n)
                 .fold(seed, |(p, prev), _| (core::array::from_fn(|i| x2[i] * p[i] - prev[i]), p));
