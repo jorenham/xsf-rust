@@ -410,6 +410,13 @@ pub fn betainccinv(a: f64, b: f64, y: f64) -> f64 {
             f64::NAN
         };
     }
+    // Unlike in xsf, return 1 before `incbi` if the upper tail at the midpoint 1 - t below 1
+    // exceeds y. Only tiny y are tried; a t <= 0.5 keeps the tail in the power series, and the
+    // factor 2 allows for its error.
+    let t = MACHEP / 2.0;
+    if y < MACHEP && a * t <= 0.5 && 2.0 * y < betainc_xy(b, a, t, 1.0) {
+        return 1.0;
+    }
     // Cephes `incbi` for the root of `I_{1-x}(b, a) = y`, then safeguarded Newton steps (SciPy
     // wraps Boost `ibetac_inv`)
     let x = incbi(b, a, y).1;
