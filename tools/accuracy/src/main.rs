@@ -27,12 +27,11 @@ const SEGV_N: u64 = 20;
 /// The number of orders for the Bessel and Hankel sequence domains in `specs.py`
 const BESSEL_SEQ_N: usize = 100;
 
-/// The element of degree `n` and order `m` of the output of an `_all` function `all(n, |m|)`,
-/// whose rows have the orders `0..=|m|`, followed by `-|m|..=-1`
+/// The entry at degree `n` and order `m` in `all(n, |m|)`.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn nm<T: Copy>(all: impl FnOnce(usize, usize) -> Vec<Vec<T>>, n: f64, m: f64) -> T {
-    let i = if m < 0.0 { m.abs() + 1.0 } else { m };
-    all(n as usize, m.abs() as usize)[n as usize][i as usize]
+fn nm<T: Copy>(all: impl FnOnce(usize, usize) -> xsf::LegendreTable<T>, n: f64, m: f64) -> T {
+    let (n, m) = (n as usize, m as isize);
+    all(n, m.unsigned_abs())[(n, m)]
 }
 
 /// The number of zeros or numbers of the functions with a const `N`; must match `harness.cpp`

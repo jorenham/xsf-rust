@@ -13,9 +13,11 @@ rust-version = "1.85"
 description = "Pure Rust implementations of scipy.special functions."
 
 [package.metadata.docs.rs]
+all-features = true
 rustdoc-args = ["--html-in-header", "katex.html"]
 
 [dependencies]
+ndarray = { version = "0.17.2", optional = true, default-features = false }
 num-complex = "0.4.6"
 num-traits = "0.2.19"
 

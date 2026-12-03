@@ -6,7 +6,9 @@ use num_complex::Complex64;
 use crate::xsf::c64::C64;
 use crate::xsf::cephes::dd_real::ldexp_f64;
 use crate::xsf::complex::Num;
-use crate::xsf::legendre::{Mdspan, int, sph_legendre_p_for_each_n_m, sph_legendre_p_scaled};
+use crate::xsf::legendre::{
+    LegendreTable, Mdspan, int, sph_legendre_p_for_each_n_m, sph_legendre_p_scaled,
+};
 
 fn sph_harm_y_next(m: i32, phi: f64, p: f64, scale: i32) -> C64 {
     let phase = (C64::I * f64::from(m) * phi).exp();
@@ -24,12 +26,12 @@ fn sph_harm_y_t(n: i32, m: i32, theta: f64, phi: f64) -> C64 {
     sph_harm_y_next(m, phi, p, scale)
 }
 
-fn sph_harm_y_all_t(theta: f64, phi: f64, mut res: Mdspan<'_, C64, 2>) {
+fn sph_harm_y_all_t<T: From<C64>>(theta: f64, phi: f64, mut res: Mdspan<'_, T, 2>) {
     let n_max = int(res.extent(0)) - 1;
     let m_max = (int(res.extent(1)) - 1) / 2;
 
     sph_legendre_p_for_each_n_m(n_max, m_max, theta, |n, m, p, scale| {
-        let value = sph_harm_y_next(m, phi, p, scale);
+        let value = sph_harm_y_next(m, phi, p, scale).into();
         if m >= 0 {
             res[(n, m)] = value;
         } else {
@@ -83,27 +85,19 @@ pub fn sph_harm_y(n: usize, m: isize, theta: f64, phi: f64) -> Complex64 {
 
 /// All spherical harmonics up to the specified degree $n$ and order $m$
 ///
+/// The table has shape `(n + 1, 2 * m + 1)` and is indexed by degree `0..=n` and order `-m..=m`.
+///
 /// Corresponds to [`scipy.special.sph_harm_y_all`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sph_harm_y_all.html
 ///
-/// # Notes
-///
-/// Output shape is `(n + 1, 2 * m + 1)`. The entry at `(j, i)` corresponds to degree $j$ and
-/// order $i$ for all $0 \leq j \leq n$ and $-m \leq i \leq m$.
-///
-/// Note: Unlike Python, Rust uses only positive array indices. The mapping from array index
-/// to spherical harmonic order is:
-/// - Index $0$ to $m$: orders $0, 1, 2, \ldots, m$
-/// - Index $m+1$ to $2*m$: orders $-m, -(m-1), \ldots, -1$
+/// # Panics
+/// If the table size overflows `usize`, or its allocation exceeds `isize::MAX` bytes.
 ///
 /// # See also
 /// - [`sph_harm_y`]
 #[must_use]
 #[inline]
-pub fn sph_harm_y_all(n: usize, m: usize, theta: f64, phi: f64) -> Vec<Vec<Complex64>> {
-    let (nr, nc) = (n + 1, 2 * m + 1);
-    let mut out = vec![f64::NAN.into(); nr * nc];
-    sph_harm_y_all_t(theta, phi, Mdspan::new(&mut out, [nr, nc]));
-    crate::utils::vec_to_vecvec(&out, nc)
+pub fn sph_harm_y_all(n: usize, m: usize, theta: f64, phi: f64) -> LegendreTable<Complex64> {
+    LegendreTable::from_writer(n, m, |res| sph_harm_y_all_t(theta, phi, res))
 }

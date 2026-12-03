@@ -6,6 +6,10 @@ use num_traits::ToPrimitive;
 #[test]
 fn test_sph_harm_y_vs_all() {
     let cases = [
+        [0, 0],
+        [0, 3],
+        [3, 0],
+        [2, 4],
         [7, 1],
         [7, 4],
         [7, 5],
@@ -38,26 +42,19 @@ fn test_sph_harm_y_vs_all_single(n_max: usize, m_max: usize, theta: f64, phi: f6
     const RTOL: f64 = 1e-5;
     const ATOL: f64 = 1e-8;
 
-    fn col_to_order(col: usize, m_max: usize) -> isize {
-        if col <= m_max {
-            col.to_isize().unwrap()
-        } else {
-            -(2 * m_max + 1 - col).to_isize().unwrap()
-        }
-    }
-
     let y_all = xsf::sph_harm_y_all(n_max, m_max, theta, phi);
+    assert_eq!(y_all.shape(), (n_max + 1, 2 * m_max + 1));
 
-    // Check shape
-    assert_eq!(y_all.len(), n_max + 1);
-    assert_eq!(y_all[0].len(), 2 * m_max + 1);
-
-    // Check each entry matches the corresponding individual call
-    for (n, y_row) in y_all.iter().enumerate().take(n_max + 1) {
-        let expected_row: Vec<_> = (0..=2 * m_max)
-            .map(|col_idx| xsf::sph_harm_y(n, col_to_order(col_idx, m_max), theta, phi))
-            .collect();
-        xsref::np_assert_allclose!(y_row, &expected_row, rtol = RTOL, atol = ATOL);
+    let m_max = m_max.to_isize().unwrap();
+    for n in 0..=n_max {
+        for m in -m_max..=m_max {
+            xsref::np_assert_allclose!(
+                [y_all[(n, m)]],
+                [xsf::sph_harm_y(n, m, theta, phi)],
+                rtol = RTOL,
+                atol = ATOL
+            );
+        }
     }
 }
 
@@ -89,7 +86,7 @@ fn test_sph_harm_y_subnormal_projection() {
     // Projecting the rounded P would give one unit in both components.
     assert_eq!(xsf::sph_legendre_p(100, 80, theta).to_bits(), 1);
     let all = xsf::sph_harm_y_all(100, 80, theta, phi);
-    for harmonic in [xsf::sph_harm_y(100, 80, theta, phi), all[100][80]] {
+    for harmonic in [xsf::sph_harm_y(100, 80, theta, phi), all[(100, 80)]] {
         assert_eq!([harmonic.re.to_bits(), harmonic.im.to_bits()], [0, 0]);
     }
 }
@@ -98,13 +95,8 @@ fn test_sph_harm_y_subnormal_projection() {
 fn test_sph_harm_y_all_basic() {
     let y_all = xsf::sph_harm_y_all(1, 1, PI / 2.0, 0.0);
 
-    // Check shape: (n+1, 2*m+1) = (2, 3)
-    assert_eq!(y_all.len(), 2);
-    assert_eq!(y_all[0].len(), 3);
-    assert_eq!(y_all[1].len(), 3);
-
-    // Y_0^0 should be non-zero and is at index 0
-    assert!(y_all[0][0].norm() > 0.0);
+    assert_eq!(y_all.shape(), (2, 3));
+    assert!(y_all[(0, 0)].norm() > 0.0);
 }
 
 #[test]
@@ -116,27 +108,28 @@ fn test_scipy_compatibility() {
 
     // Expected scipy output with reasonable tolerance for floating-point differences
     let expected = [
-        vec![c64(0.282_094_79, 0.0), c64(0.0, 0.0), c64(0.0, 0.0)],
-        vec![
+        [c64(0.282_094_79, 0.0), c64(0.0, 0.0), c64(0.0, 0.0)],
+        [
             c64(0.345_494_15, 0.0),
             c64(-0.211_571_09, -0.122_150_63),
             c64(0.211_571_09, -0.122_150_63),
         ],
-        vec![
+        [
             c64(0.157_695_78, 0.0),
             c64(-0.334_523_27, -0.193_137_1),
             c64(0.334_523_27, -0.193_137_1),
         ],
-        vec![
+        [
             c64(-0.131_937_76, 0.0),
             c64(-0.296_859_95, -0.171_392_17),
             c64(0.296_859_95, -0.171_392_17),
         ],
     ];
 
-    assert_eq!(y_all.len(), expected.len());
+    assert_eq!(y_all.shape(), (expected.len(), 3));
 
-    for (row_actual, row_expected) in y_all.iter().zip(expected.iter()) {
-        xsref::np_assert_allclose!(&row_actual, &row_expected, atol = ATOL);
+    for (n, row_expected) in expected.into_iter().enumerate() {
+        let row_actual = [0, 1, -1].map(|m| y_all[(n, m)]);
+        xsref::np_assert_allclose!(row_actual, row_expected, atol = ATOL);
     }
 }
