@@ -791,6 +791,16 @@ fn chgm_series_dd(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(f64, f64)> {
     hyp1f1_sum(a.hi, b.hi, x, next_term, Dd::ONE, x0.min(0.0), None).map(|(hg, err)| (hg.hi, err))
 }
 
+#[cold]
+fn chgm_large_x_series(a: f64, b: f64, x: f64) -> Option<f64> {
+    let (a, b) = (Dd::new(a), Dd::new(b));
+    let next_term = |t, n| t * (a + n) * x / ((b + n) * (n + 1.0));
+    // Scale exactly to leave room for the weighted absolute sum and the term products.
+    let (sum, err) = hyp1f1_sum(a.hi, b.hi, x, next_term, Dd::new(1.0 / SCALE), 0.0, None)?;
+    let value = sum.hi * SCALE;
+    (value.is_normal() && err <= f64::EPSILON * sum.hi.abs()).then_some(value)
+}
+
 /// Whether the terms `t_m` (`m >= n`) of DLMF 13.2.2 with `z > 0` have one sign: `t_(k+1) / t_k`
 /// is negative only for the integers `k` between `-a` and `-b` (and `t_(k+1) = 0` for `k >= -a`
 /// if `a = 0, -1, ...`).
@@ -1540,7 +1550,8 @@ pub(crate) fn chgm_long_poly(a: f64, b: f64, x: f64) -> Option<f64> {
 /// 3. Non-integer `b < 0`: `chgm_neg_b`, if that is accurate (scipy/xsf#365).
 /// 4. `a = -n >= -10^6`, `b > 0`, `x0 < -n`: `chgm_poly` (#2251).
 /// 5. `a = -n >= -10^6`, `b > 0`, `n x > b`, `x0 > -700`: `chgm_poly`, if finite (scipy/xsf#365).
-/// 6. `a >= 2`, `b > 0`, or `a > -1`, `x > 30 + |b|`: the series in full (scipy/xsf#365).
+/// 6. For large positive `x`, first try the scaled double-double series, then the full ordinary
+///    series for `a >= 2`, `b > 0`, or `a > -1`, `x > 30 + |b|` (scipy/xsf#365).
 /// 7. No recurrence in `a` over 10^6 steps, nor for the series with non-integer `b < 0`, but that
 ///    series at `a` itself, or the one at `x0 < 0`, if accurate, or else an overflow (see below), 0
 ///    or NaN (scipy/xsf#365).
@@ -1663,6 +1674,17 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
             if p.is_finite() && (ordinary || p.abs() >= 2.0 * f64::MIN_POSITIVE) {
                 return p;
             }
+        }
+    }
+    // Unlike in xsf, try a scaled double-double series for large positive x.
+    if x0 > MAXLOG / 2.0
+        && x0 <= MAXLOG
+        && 0.0 < b
+        && b < x0
+        && ((2.0..=b).contains(&a) || a < -1.0 && x0 > 2.0 * (b - 2.0 * a) && !is_neg_int(a))
+    {
+        if let Some(hg) = chgm_large_x_series(a, b, x0) {
+            return hg;
         }
     }
     // Unlike in xsf (scipy/xsf#365), all of the series DLMF 13.2.2, also for x <= -700; for b < 0

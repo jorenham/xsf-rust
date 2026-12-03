@@ -1949,6 +1949,14 @@ fn test_hyp1f1_large_x() {
 }
 
 #[test]
+fn test_hyp1f1_large_positive_x_roundoff() {
+    // Arb at 1000 bits, summing the defining series at the exact binary64 inputs.
+    let actual = [xsf::hyp1f1(479.7, 480.8, 690.0), xsf::hyp1f1(-7.85, 0.121, 578.0)];
+    let expected = [1.728_461_361_645_322_8e299, 3.794_012_921_209_702_5e233];
+    xsref::np_assert_allclose!(actual, expected, rtol = 1e-15);
+}
+
+#[test]
 fn test_hyp1f1_large_neg_x() {
     // Arb; by the asymptotic expansion (DLMF 13.7.2), and these were off by 1.5e-12, 2.2e-10, 9.4e-9,
     // NaN, NaN, and 2.9e-9 (`b < 0` with `b - a > 0`)
