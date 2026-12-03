@@ -1427,10 +1427,7 @@ fn test_eval_hermite_batch_matches_scalar_bits() {
         check_batch_bits(u32::MAX, &BATCH_NANS, &cases);
     }
     check::<0>();
-    check::<1>();
-    check::<4>();
-    check::<5>();
-    check::<8>();
+    check_batch_lengths!(check, 8);
 }
 
 #[test]
@@ -1464,10 +1461,7 @@ fn test_eval_laguerre_batch_matches_scalar_bits() {
         check_batch_bits((i32::MAX, -1.0), &BATCH_POINTS, &generalized);
     }
     check::<0>();
-    check::<1>();
-    check::<4>();
-    check::<5>();
-    check::<8>();
+    check_batch_lengths!(check, 8);
 }
 
 #[test]

@@ -2253,7 +2253,8 @@ impl<const L: usize> LaguerreArg<i32> for [f64; L] {
         } else {
             let scale = binom_alpha(f64::from(n), alpha);
             let block = |x: [f64; POINT_BLOCK_LEN]| {
-                if x.iter().all(|x| x.is_finite()) {
+                let eligible = x.iter().all(|x| x.is_finite());
+                eligible.then(|| {
                     let neg_x = x.map(|x| -x);
                     let mut d = neg_x.map(|x| x / (alpha + 1.0));
                     let mut p = d.map(|d| d + 1.0);
@@ -2263,9 +2264,7 @@ impl<const L: usize> LaguerreArg<i32> for [f64; L] {
                         p = core::array::from_fn(|i| p[i] + d[i]);
                     }
                     p.map(|p| p * scale)
-                } else {
-                    x.map(scalar)
-                }
+                })
             };
             eval_point_blocks(&mut self, block, scalar);
             self
@@ -2275,8 +2274,7 @@ impl<const L: usize> LaguerreArg<i32> for [f64; L] {
 
 /// Evaluate generalized Laguerre polynomial $L_n^{(\alpha)}$ at a point.
 ///
-/// With an `i32` degree and an array `[f64; L]` of points, returns an array `[f64; L]`
-/// of values in the same order.
+/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
 ///
 /// Corresponds to [`scipy.special.eval_genlaguerre`][glag], and `xsf::eval_genlaguerre`.
 ///
@@ -2303,8 +2301,7 @@ pub fn eval_genlaguerre<N, Z: LaguerreArg<N>>(n: N, alpha: f64, z: Z) -> Z {
 
 /// Evaluate Laguerre polynomial $L_n$ at a point
 ///
-/// With an `i32` degree and an array `[f64; L]` of points, returns an array `[f64; L]`
-/// of values in the same order.
+/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
 ///
 /// Corresponds to [`scipy.special.eval_laguerre`][lag], and `xsf::eval_laguerre`.
 ///
@@ -2582,7 +2579,8 @@ impl<const L: usize> HermiteArg<u32> for [f64; L] {
     fn eval_hermite_he(mut self, n: u32) -> Self {
         let scalar = |x: f64| x.eval_hermite_he(n);
         let block = |x: [f64; POINT_BLOCK_LEN]| {
-            if x.iter().all(|x| x.is_finite()) {
+            let eligible = x.iter().all(|x| x.is_finite());
+            eligible.then(|| {
                 let seed = ([1.0; POINT_BLOCK_LEN], [0.0; POINT_BLOCK_LEN]);
                 (1..=n)
                     .rev()
@@ -2591,9 +2589,7 @@ impl<const L: usize> HermiteArg<u32> for [f64; L] {
                         (core::array::from_fn(|i| x[i] * y1[i] - k * y2[i]), y1)
                     })
                     .0
-            } else {
-                x.map(scalar)
-            }
+            })
         };
         eval_point_blocks(&mut self, block, scalar);
         self
@@ -2610,8 +2606,7 @@ impl<const L: usize> HermiteArg<u32> for [f64; L] {
 
 /// Evaluate probabilists' (normalized) Hermite polynomial $He_n(x)$ at a point
 ///
-/// With a `u32` degree and an array `[f64; L]` of points, returns an array `[f64; L]`
-/// of values in the same order.
+/// Also evaluates `[f64; L]` point arrays elementwise for `u32` degrees.
 ///
 /// Corresponds to [`scipy.special.eval_hermitenorm`][docs], and `xsf::eval_hermitenorm`, but
 /// also supports non-integer $n$.
@@ -2644,8 +2639,7 @@ pub fn eval_hermite_he<N, Z: HermiteArg<N>>(n: N, x: Z) -> Z {
 
 /// Evaluate physicists' Hermite polynomial $H_n(x)$ at a point
 ///
-/// With a `u32` degree and an array `[f64; L]` of points, returns an array `[f64; L]`
-/// of values in the same order.
+/// Also evaluates `[f64; L]` point arrays elementwise for `u32` degrees.
 ///
 /// Corresponds to [`scipy.special.eval_hermite`][docs], and `xsf::eval_hermite`, but also supports
 /// non-integer $n$.
