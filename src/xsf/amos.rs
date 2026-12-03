@@ -5904,16 +5904,6 @@ pub(super) fn k_debye_parts(v: f64, w: C64) -> Option<(C64, C64)> {
     Some((phi * sum, zeta1 - zeta2))
 }
 
-// Unlike in xsf, combine exp(-Re(w)) with the K exponent before testing for overflow.
-pub(super) fn k_with_decay(v: f64, w: C64) -> Option<C64> {
-    let (factor, exponent) = k_debye_parts(v, w)?;
-    let (_, elim, _, _, _) = MACH;
-    let projected = exponent.re - w.re;
-    // Here the continued I term is negligible compared with the continued K term.
-    (exponent.re > MAXLOG && (0.0..=elim).contains(&projected))
-        .then(|| factor * C64::cis(exponent.im) * projected.exp())
-}
-
 fn unk1(
     z: C64,
     fnu: f64,
