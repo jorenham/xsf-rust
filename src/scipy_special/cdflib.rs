@@ -1101,6 +1101,10 @@ pub fn nctdtr(df: f64, nc: f64, t: f64) -> f64 {
     } else if t == 0.0 || 0.5 * df == 0.0 {
         // the `df -> 0` limit, also if `df / 2` underflows
         crate::ndtr(-nc)
+    } else if nc == 0.0 && t.abs() <= 1.0 {
+        // The beta power w^(df/2), w = df / (df + t^2), has relative condition number at most
+        // t^2 / 2 in 1 - w. Unlike in SciPy, larger |t| keeps the quadrature for the lower tail.
+        crate::stdtr(df, t)
     } else {
         // Boost's series cannot cancel for matching signs. Mixed signs and failed
         // series guards fall back to quadrature.
