@@ -938,6 +938,8 @@ pub fn von_mises_cdf(k: f64, x: f64) -> f64 {
     let x = x - ix * TAU;
     let result = if x > 0.0 {
         1.0 - von_mises_cdf_left(k, -x)
+    } else if x == 0.0 {
+        0.5
     } else {
         von_mises_cdf_left(k, x)
     };
