@@ -1482,6 +1482,49 @@ fn test_chebyshev_fractional_real() {
 }
 
 #[test]
+fn test_eval_gegenbauer_batch_matches_scalar_bits() {
+    fn check<const L: usize>(points: &[f64]) {
+        let cases: [BatchCase<(i32, f64), L>; 1] = [(
+            "Gegenbauer",
+            |(n, alpha), x| eval_gegenbauer(n, alpha, x),
+            |(n, alpha), x| eval_gegenbauer(n, alpha, x),
+        )];
+        for n in [i32::MIN, -3, 0, 1, 2, 3, 50, 300] {
+            for alpha in [
+                f64::NEG_INFINITY,
+                -1.0,
+                -0.5 - f64::EPSILON / 2.0,
+                -0.5,
+                -0.5 + f64::EPSILON / 4.0,
+                -0.25,
+                -0.0,
+                0.0,
+                DENORM_MIN,
+                1e-8,
+                2e-8,
+                0.5,
+                0.75,
+                100.0,
+                f64::MAX,
+                f64::INFINITY,
+                f64::NAN,
+            ] {
+                check_batch_bits((n, alpha), points, &cases);
+            }
+        }
+        // The NaN and zero-alpha exits avoid billions of recurrence steps.
+        check_batch_bits((i32::MAX, 100.0), &BATCH_NANS, &cases);
+        check_batch_bits((i32::MAX, 0.0), points, &cases);
+    }
+
+    let cutoff = 1e-5_f64;
+    let below = f64::from_bits(cutoff.to_bits() - 1);
+    let points = [BATCH_POINTS.as_slice(), &[-below, below, -cutoff, cutoff]].concat();
+    check::<0>(&points);
+    check_batch_lengths!(check, 9, &points);
+}
+
+#[test]
 fn test_eval_gegenbauer_negative_alpha() {
     // mpmath: gegenbauer(n, alpha, x)
     let c = xsf::eval_gegenbauer(3_i32, -0.3, 0.5);

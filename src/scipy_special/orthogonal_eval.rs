@@ -25,7 +25,7 @@ const EXACT_N_MINUS_1: core::ops::RangeInclusive<f64> = 1.0..=2.0 / f64::EPSILON
 
 /// The `|x|` below which `hyp2f1_sh` uses `gegenbauer_hyp2f1_origin` for odd integer degrees
 /// with real `x` and all integer degrees with complex `x`. The real integer-degree Legendre
-/// evaluator also uses its origin series below this cutoff.
+/// and Gegenbauer evaluators also use their origin series below this cutoff.
 const ORIGIN_RADIUS: f64 = 1e-5;
 
 // The cubic recurrence coefficient overflows if comparable parameters reach this size.
@@ -1564,7 +1564,9 @@ pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
 // Gegenbauer (Ultraspherical)
 //
 
-pub trait GegenbauerArg<N>: sealed::OrthoPolyArg {
+const GEGENBAUER_LINEAR_SCALE_RATIO: f64 = 1e-8;
+
+pub trait GegenbauerArg<N>: sealed::PointInput {
     fn eval_gegenbauer(self, n: N, alpha: f64) -> Self;
 }
 
@@ -1633,6 +1635,44 @@ impl GegenbauerArg<i32> for f64 {
     }
 }
 
+impl<const L: usize> GegenbauerArg<i32> for [f64; L] {
+    #[inline]
+    fn eval_gegenbauer(mut self, n: i32, alpha: f64) -> Self {
+        let scalar = |x: f64| x.eval_gegenbauer(n, alpha);
+        let degree = f64::from(n);
+        if L < POINT_BLOCK_LEN
+            || n < 2
+            || !alpha.is_finite()
+            || (alpha / degree).abs() < GEGENBAUER_LINEAR_SCALE_RATIO
+            || gegenbauer_rounds_to_pole(degree, alpha)
+        {
+            self.map(scalar)
+        } else {
+            let scale = xsf_binom(degree + 2.0 * alpha - 1.0, degree);
+            let reflected_scale = neg_one_pow(n) * scale;
+            let block = |x: [f64; POINT_BLOCK_LEN]| {
+                let abs = x.map(f64::abs);
+                let eligible = abs.iter().all(|x| (ORIGIN_RADIUS..=f64::MAX).contains(x));
+                eligible.then(|| {
+                    let xm1 = abs.map(|x| x - 1.0);
+                    let (mut d, mut p) = (xm1, abs);
+                    for k in 1..n {
+                        let (a, b) = gegenbauer_coefficients(f64::from(k), alpha);
+                        d = core::array::from_fn(|i| xm1[i] * a * p[i] + d[i] * b);
+                        p = core::array::from_fn(|i| p[i] + d[i]);
+                    }
+                    core::array::from_fn(|i| {
+                        let scale = if x[i] < 0.0 { reflected_scale } else { scale };
+                        scale * p[i]
+                    })
+                })
+            };
+            eval_point_blocks(&mut self, block, scalar);
+            self
+        }
+    }
+}
+
 /// Corresponds to `xsf::detail::eval_gegenbauer_l`
 // Integer-degree C_n^(alpha)(x). For |x| >= 1e-5, forward recurrence on the normalized values
 // p_k = C_k^(alpha)(x) / binom(k + 2 alpha - 1, k) and their differences d_k = p_k - p_{k-1}:
@@ -1658,7 +1698,7 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
     let sign = if x < 0.0 && n % 2 != 0 { -1.0 } else { 1.0 };
     let x = x.abs();
 
-    if x < 1e-5 {
+    if x < ORIGIN_RADIUS {
         // Power series rather than recurrence due to loss of precision
         // http://functions.wolfram.com/Polynomials/GegenbauerC3/02/
         let a = n / 2;
@@ -1691,7 +1731,7 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
     }
     let p = gegenbauer_hyp2f1_l(n, alpha, x);
     let n = n as f64;
-    if (alpha / n).abs() < 1e-8 {
+    if (alpha / n).abs() < GEGENBAUER_LINEAR_SCALE_RATIO {
         // avoid loss of precision
         return sign * 2.0 * alpha / n * p;
     }
@@ -1736,12 +1776,17 @@ fn gegenbauer_difference<Z: sealed::OrthoPolyArg>(
     mut p: Z,
 ) -> Z {
     for k in ks {
-        let k = k as f64;
-        d = xm1.clone() * (2.0 * (k + alpha) / (k + 2.0 * alpha)) * p.clone()
-            + d * (k / (k + 2.0 * alpha));
+        let (a, b) = gegenbauer_coefficients(k as f64, alpha);
+        d = xm1.clone() * a * p.clone() + d * b;
         p = p + d.clone();
     }
     p
+}
+
+#[inline]
+fn gegenbauer_coefficients(k: f64, alpha: f64) -> (f64, f64) {
+    let denom = k + 2.0 * alpha;
+    (2.0 * (k + alpha) / denom, k / denom)
 }
 
 /// `gegenbauer_hyp2f1_l` by the three-term recurrence (DLMF 18.9.1) of the normalized values
@@ -1759,6 +1804,8 @@ fn gegenbauer_hyp2f1_origin<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -
 }
 
 /// Evaluate Gegenbauer polynomial $C_n^{(\alpha)}$ at a point.
+///
+/// Also evaluates `[f64; L]` point arrays elementwise for `i32` degrees.
 ///
 /// Corresponds to [`scipy.special.eval_gegenbauer`][docs], and `xsf::eval_gegenbauer`.
 ///
