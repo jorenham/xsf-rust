@@ -745,6 +745,12 @@ fn test_nctdtr_accuracy() {
     for (df, nc, t, p) in cases {
         np_assert_allclose!([xsf::nctdtr(df, nc, t)], [p], rtol = 1e-13);
     }
+    // Arb reference for a reflected tail dominated by the central beta seed.
+    np_assert_allclose!(
+        [xsf::nctdtr(7_962.983_232_179_539, -6.183_410_283_876_145e-8, -34.720_412_674_711_575)],
+        [2.165_571_288_421_771_2e-246],
+        rtol = 1e-13
+    );
     // from Wolfram, with extreme `df` or large `nc`
     let cases = [
         (1e-20, 40.0, 1.0, 1.939_525_002_723_684e-19),
