@@ -745,6 +745,14 @@ fn test_nctdtr_accuracy() {
     for (df, nc, t, p) in cases {
         np_assert_allclose!([xsf::nctdtr(df, nc, t)], [p], rtol = 1e-13);
     }
+    // Arb references for both mixed-sign tails and the quadrature cutoff.
+    let lower = xsf::nctdtr(380.0, 9.4, -18.0);
+    let upper = xsf::nctdtr(370.0, -0.39, 0.65);
+    np_assert_allclose!([lower], [2.750_134_200_089_513e-122], rtol = 4e-15);
+    np_assert_allclose!([upper], [0.850_659_136_258_328], rtol = 4e-15);
+    for t in [100.0, f64::from_bits(100.0_f64.to_bits() + 1)] {
+        assert_eq!(xsf::nctdtr(0.01, -8.0, t), 0.999_999_999_999_999_4);
+    }
     // Arb references for reflected tails dominated by the central beta seed.
     np_assert_allclose!(
         [
@@ -779,21 +787,6 @@ fn test_nctdtr_zero_noncentrality() {
         [0.500_000_552_781_870_8],
         rtol = 5e-16
     );
-}
-
-#[test]
-fn test_nctdtr_mixed_signs() {
-    // Arb references for both mixed-sign tails.
-    np_assert_allclose!(
-        [xsf::nctdtr(380.0, 9.4, -18.0), xsf::nctdtr(370.0, -0.39, 0.65)],
-        [2.750_134_200_089_513e-122, 0.850_659_136_258_328],
-        rtol = 4e-15
-    );
-    // The CDF stays at the same rounded Arb value across the quadrature cutoff.
-    let edge = 100.0_f64;
-    let just_above = f64::from_bits(edge.to_bits() + 1);
-    assert_eq!(xsf::nctdtr(0.01, -8.0, edge), 0.999_999_999_999_999_4);
-    assert_eq!(xsf::nctdtr(0.01, -8.0, just_above), 0.999_999_999_999_999_4);
 }
 
 #[test]
