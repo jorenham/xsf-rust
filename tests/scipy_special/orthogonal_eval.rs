@@ -1,8 +1,9 @@
 use num_complex::c64;
 use num_traits::ToPrimitive;
 use xsf::{
-    eval_chebyshev_t, eval_chebyshev_u, eval_gegenbauer, eval_genlaguerre, eval_hermite_h,
-    eval_hermite_he, eval_jacobi, eval_laguerre, eval_legendre, eval_zernike_radial,
+    eval_chebyshev_t, eval_chebyshev_u, eval_gegenbauer, eval_gengegenbauer, eval_genlaguerre,
+    eval_hermite_h, eval_hermite_he, eval_jacobi, eval_laguerre, eval_legendre, eval_sh_jacobi,
+    eval_sh_legendre, eval_zernike_radial,
 };
 use xsref::np_assert_allclose;
 
@@ -894,6 +895,91 @@ fn test_eval_legendre_eq_legendre_f64() {
 
         let pf = xs.map(|x| eval_legendre(f64::from(n), x));
         np_assert_allclose!(pf, p0, rtol = 1e-12, atol = f64::EPSILON);
+    }
+}
+
+#[test]
+fn test_eval_legendre_batch_matches_scalar_bits() {
+    fn check<const L: usize>(n: i32, points: &[f64]) {
+        for start in 0..points.len() {
+            let x: [f64; L] = core::array::from_fn(|i| points[(start + i) % points.len()]);
+            let batch = eval_legendre(n, x);
+            for (x, p) in x.into_iter().zip(batch) {
+                assert_eq!(p.to_bits(), eval_legendre(n, x).to_bits(), "L={L}, n={n}, x={x:?}");
+            }
+        }
+    }
+
+    let cutoff = 1e-5_f64;
+    let below_cutoff = f64::from_bits(cutoff.to_bits() - 1);
+    let points = [
+        -1.0,
+        -1.0 + f64::EPSILON,
+        -0.75,
+        -0.25,
+        -cutoff,
+        cutoff,
+        0.25,
+        0.75,
+        1.0 - f64::EPSILON,
+        1.0,
+        1.0 + f64::EPSILON,
+        2.0,
+        -2.0,
+        f64::MAX,
+        -f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+        f64::from_bits(0xfff8_0000_0000_0035),
+        -below_cutoff,
+        -DENORM_MIN,
+        -0.0,
+        0.0,
+        DENORM_MIN,
+        below_cutoff,
+    ];
+    for n in [-301, -50, -3, -2, -1, 0, 1, 2, 49, 50, 300] {
+        assert_eq!(eval_legendre(n, []), []);
+        check::<1>(n, &points);
+        check::<4>(n, &points);
+        check::<5>(n, &points);
+        check::<7>(n, &points);
+    }
+}
+
+#[test]
+fn test_eval_orthogonal_wrappers_batch_matches_scalar_bits() {
+    let adjacent_to_half = f64::from_bits(0.5_f64.to_bits() + 1);
+    let points = [2.0_f64.powi(-55), 0.25, 0.75, 1.0, adjacent_to_half];
+    let (alpha, beta) = (0.25, 0.5);
+    let (p, q) = (alpha + beta + 1.0, beta + 1.0);
+    for n in [0, 1, 2, 11, 50] {
+        let cases = [
+            (
+                "eval_jacobi",
+                eval_jacobi(n, alpha, beta, points),
+                points.map(|x| eval_jacobi(n, alpha, beta, x)),
+            ),
+            (
+                "eval_sh_jacobi",
+                eval_sh_jacobi(n, alpha, beta, points),
+                points.map(|x| eval_sh_jacobi(n, alpha, beta, x)),
+            ),
+            (
+                "eval_gengegenbauer",
+                eval_gengegenbauer(n, p, q, points),
+                points.map(|x| eval_gengegenbauer(n, p, q, x)),
+            ),
+            (
+                "eval_sh_legendre",
+                eval_sh_legendre(n, points),
+                points.map(|x| eval_sh_legendre(n, x)),
+            ),
+        ];
+        for (name, batch, scalar) in cases {
+            assert_eq!(batch.map(f64::to_bits), scalar.map(f64::to_bits), "{name}, n={n}");
+        }
     }
 }
 
