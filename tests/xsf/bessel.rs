@@ -26,6 +26,25 @@ xsref::tests! {
 }
 
 #[test]
+fn test_bessel_j0_rounds_to_one() {
+    let x = 2.0_f64.powi(-26);
+    let above = x.next_up();
+    for sign in [1.0, -1.0] {
+        assert_eq!(xsf::bessel_j0(sign * x).to_bits(), 1.0_f64.to_bits());
+        assert_eq!(xsf::bessel_j0(sign * above).to_bits(), 1.0_f64.to_bits() - 1);
+    }
+}
+
+#[test]
+fn test_bessel_y0_tiny() {
+    let x = 2.0_f64.powi(-28);
+    let above = x.next_up();
+    let actual = [xsf::bessel_y0(x), xsf::bessel_y0(above)];
+    let expected = [-12.429_397_903_657_176; 2]; // Arb
+    np_assert_allclose!(&actual, &expected, rtol = 2e-16);
+}
+
+#[test]
 fn test_bessel_j1_subnormal_midpoints() {
     let min_normal = f64::MIN_POSITIVE.to_bits();
     for (input, expected) in [
