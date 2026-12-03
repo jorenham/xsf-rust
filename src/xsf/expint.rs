@@ -455,19 +455,6 @@ impl ExpnOrder for f64 {
 /// # Types
 /// - `N`: either [`u32`] for integer order or [`f64`] for real order
 ///
-/// # Accuracy
-///
-/// The Cephes error measurements below apply to `u32` orders.
-///
-/// ```text
-///                      Relative error:
-/// arithmetic   domain     # trials      peak         rms
-///    IEEE      0, 30       10000       1.6e-15     3.6e-16
-/// ```
-///
-/// for uniformly distributed integer $1 \le n \le 50$. For $50 < n \le 200$ (the asymptotic
-/// expansion) and $0 < x < 30$, the peak and rms relative errors are 4.1e-15 and 9.0e-16.
-///
 /// # See also
 /// - [`scaled_expn`]: Scaled generalized exponential integral, $x e^x E_\nu(x)$
 /// - [`exp1`]: Exponential integral $E_1(x)$
