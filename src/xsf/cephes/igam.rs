@@ -165,8 +165,8 @@ fn igam_fac_exponent(a: f64, x: f64) -> f64 {
 }
 
 /// Compute igamc using DLMF 8.9.2.
-fn igamc_continued_fraction(a: f64, x: f64) -> f64 {
-    let ax = igam_fac(a, x);
+fn igamc_continued_fraction(a: f64, x: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
+    let ax = fac(a, x);
     if ax == 0.0 {
         // Unlike in xsf, recover subnormal tails after the prefactor underflows.
         return igamc_underflow(a, x);
@@ -309,8 +309,8 @@ fn igam_series_sum(a: f64, x: f64) -> (f64, bool) {
 }
 
 /// Compute igam using DLMF 8.11.4.
-fn igam_series(a: f64, x: f64) -> f64 {
-    let ax = igam_fac(a, x);
+fn igam_series(a: f64, x: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
+    let ax = fac(a, x);
     if ax == 0.0 {
         return 0.0;
     }
@@ -333,7 +333,7 @@ fn igam_series(a: f64, x: f64) -> f64 {
 
 /// Compute igamc using DLMF 8.7.3. This is related to the series in
 /// igam_series but extra care is taken to avoid cancellation.
-fn igamc_series(a: f64, x: f64) -> f64 {
+fn igamc_series(a: f64, x: f64, logx: f64) -> f64 {
     let mut fac = 1.0;
     let mut sum = 0.0;
 
@@ -346,7 +346,6 @@ fn igamc_series(a: f64, x: f64) -> f64 {
         }
     }
 
-    let logx = x.ln();
     let term = -(a * logx - lgam1p(a)).exp_m1();
     // Unlike in xsf, `rgamma` for all a < 1, not only for a < MACHEP, as in `igam_fac`
     if a < 1.0 {
@@ -471,6 +470,11 @@ fn asymptotic_sum(a: f64, x: f64) -> (f64, f64) {
 /// Outputs smaller than the IEEE gradual underflow threshold
 /// were excluded from these statistics.
 pub(crate) fn igam(a: f64, x: f64) -> f64 {
+    igam_with_fac(a, x, igam_fac)
+}
+
+// `igam` with its prefactor `igam_fac(a, x)` from `fac`
+pub(crate) fn igam_with_fac(a: f64, x: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
     if a.is_nan() || x.is_nan() {
         return f64::NAN;
     }
@@ -505,11 +509,13 @@ pub(crate) fn igam(a: f64, x: f64) -> f64 {
     // Unlike in xsf, `1 - igamc` is used not only for a < MACHEP, but wherever `igam = 1 - O(m)`
     // (see `IGAM_COMPLEMENT_MAX`), where `igam_series` is a few eps off, and can exceed 1 or
     // underflow.
-    if (x > 1.0 && x > a) || a * x.ln().abs().max(1.0) <= IGAM_COMPLEMENT_MAX {
-        return 1.0 - igamc(a, x);
+    if (x > 1.0 && x > a)
+        || (a <= IGAM_COMPLEMENT_MAX && a * x.ln().abs().max(1.0) <= IGAM_COMPLEMENT_MAX)
+    {
+        return 1.0 - igamc_with_fac(a, x, fac);
     }
 
-    igam_series(a, x)
+    igam_series(a, x, fac)
 }
 
 /// Complemented incomplete Gamma integral
@@ -544,6 +550,11 @@ pub(crate) fn igam(a: f64, x: f64) -> f64 {
 ///    IEEE     0.01,0.5  0,100       20000       1.5e-14     3.9e-15
 /// ```
 pub(crate) fn igamc(a: f64, x: f64) -> f64 {
+    igamc_with_fac(a, x, igam_fac)
+}
+
+// `igamc` with its prefactor `igam_fac(a, x)` from `fac`
+pub(crate) fn igamc_with_fac(a: f64, x: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
     if a.is_nan() || x.is_nan() {
         return f64::NAN;
     }
@@ -577,19 +588,21 @@ pub(crate) fn igamc(a: f64, x: f64) -> f64 {
     /* Everywhere else; see [2]. */
     if x > IGAMC_CF_MIN_X {
         if x < a {
-            1.0 - igam_series(a, x)
+            1.0 - igam_series(a, x, fac)
         } else {
-            igamc_continued_fraction(a, x)
+            igamc_continued_fraction(a, x, fac)
         }
     } else if x <= 0.5 {
-        if -0.4 / x.ln() < a {
-            1.0 - igam_series(a, x)
+        // Unlike in xsf, reuse the logarithm computed for branch selection.
+        let logx = x.ln();
+        if -0.4 / logx < a {
+            1.0 - igam_series(a, x, fac)
         } else {
-            igamc_series(a, x)
+            igamc_series(a, x, logx)
         }
     } else if x * 1.1 < a {
-        1.0 - igam_series(a, x)
+        1.0 - igam_series(a, x, fac)
     } else {
-        igamc_series(a, x)
+        igamc_series(a, x, x.ln())
     }
 }
