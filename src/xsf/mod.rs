@@ -91,7 +91,7 @@ pub use ellip::{
 pub use erf::{dawsn, erf, erf_zeros, erfc, erfcx, erfdiff, erfdiff_ln, erfi, voigt_profile, wofz};
 pub use evalpoly::cevalpoly;
 pub use exp::{exp2, exp10, expm1};
-pub use expint::{exp1, expi, scaled_exp1};
+pub use expint::{exp1, expi, scaled_exp1, scaled_expn};
 pub use fermi_dirac::fermi_dirac;
 pub use fp_error_metrics::{extended_absolute_error, extended_relative_error};
 pub use fresnel::{

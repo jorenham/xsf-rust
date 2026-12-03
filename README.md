@@ -369,6 +369,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`roots_sh_legendre`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_sh_legendre.html)       | `roots_sh_legendre`                                 |
 | [`round`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.round.html)                               | `round`                                             |
 |                                                                                                                        | `scaled_exp1`                                       |
+|                                                                                                                        | `scaled_expn`                                       |
 | [`seterr`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.seterr.html)                             |                                                     |
 | [`sh_chebyt`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sh_chebyt.html)                       |                                                     |
 | [`sh_chebyu`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sh_chebyu.html)                       |                                                     |

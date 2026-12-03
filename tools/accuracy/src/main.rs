@@ -375,6 +375,7 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         // exponential, sine, cosine, and Fresnel integrals
         ("exp1", &[x]) => xsf::exp1(x),
         ("scaled_exp1", &[x]) => xsf::scaled_exp1(x),
+        ("scaled_expn", &[nu, x]) => xsf::scaled_expn(nu, x),
         ("sici.0", &[x]) => xsf::sici(x).0,
         ("sici.1", &[x]) => xsf::sici(x).1,
         ("shichi.0", &[x]) => xsf::shichi(x).0,

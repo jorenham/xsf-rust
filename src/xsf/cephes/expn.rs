@@ -134,6 +134,7 @@ fn expn_large_n(n: u32, x: f64) -> f64 {
 /// expansion) and $0 < x < 30$, the peak and rms relative errors are 4.1e-15 and 9.0e-16.
 ///
 /// # See also
+/// - [`scaled_expn`](crate::scaled_expn): Scaled generalized exponential integral, $x e^x E_\nu(x)$
 /// - [`exp1`](fn.exp1.html): Special case of $E_n$ for $n = 1$
 /// - [`expi`](fn.expi.html): Related to $E_n$ when $n = 1$
 #[must_use]
