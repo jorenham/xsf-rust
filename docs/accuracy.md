@@ -1697,6 +1697,8 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tbody>
 <tr><td><code>fermi_dirac</code><sup>*</sup></td><td>j ∈ {−1/2, 1/2, 3/2}<br>x ∈ [−50, 50]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>3.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>fermi_dirac</code><sup>*</sup></td><td>j ∈ {−1/2, 1/2, 3/2}<br>x ∈ ±⁠[10⁻⁸, 700] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>3.5e-16</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>fermi_dirac</code><sup>*</sup></td><td>j ∈ [−5, 10]<br>x ∈ [−50, 50]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>7.2e-14</samp></td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>fermi_dirac</code><sup>*</sup></td><td>j ∈ [−5, 10]<br>x ∈ ±⁠[10⁻⁸, 10³⁰] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>4.5e-14</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 </tbody>
 </table>
 

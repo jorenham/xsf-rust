@@ -7301,6 +7301,8 @@ add(
     lambda j, x: _arb("fermi_dirac", j, x),
     fermi_dirac_domain(U(-50, 50)),
     fermi_dirac_domain(LU(1e-8, 700, 0)),
+    D(U(-5, 10), U(-50, 50)),
+    D(U(-5, 10), LU(1e-8, 1e30, 0)),
     cpp=False,
     note="arb",
 )

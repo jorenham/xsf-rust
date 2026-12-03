@@ -63,7 +63,74 @@ fn test_fermi_dirac_limits() {
 }
 
 #[test]
-#[should_panic(expected = "j must be -0.5, 0.5 or 1.5")]
-fn test_fermi_dirac_unsupported_order() {
-    let _ = fermi_dirac(0.0, 1.0);
+fn test_fermi_dirac_identities() {
+    for x in [-800.0_f64, -740.0, -50.0, -2.0, -0.25, 0.0, 0.25, 4.0, 50.0, 800.0, f64::MAX] {
+        let w = (-x.abs()).exp();
+        let (softplus, logistic) = if x < 0.0 {
+            (w.ln_1p(), w / (1.0 + w))
+        } else {
+            (x + w.ln_1p(), 1.0 / (1.0 + w))
+        };
+        xsref::np_assert_allclose!(
+            [fermi_dirac(0.0, x), fermi_dirac(-1.0, x), fermi_dirac(-2.0, x)],
+            [softplus, logistic, w / (1.0 + w).powi(2)],
+            rtol = 5e-16
+        );
+    }
+    // F_{-3} vanishes at zero and has derivative -1/8 there.
+    xsref::np_assert_allclose!(
+        [fermi_dirac(-3.0, -1e-12), fermi_dirac(-3.0, 0.0), fermi_dirac(-3.0, 1e-12)],
+        [1.25e-13, 0.0, -1.25e-13],
+        atol = 2e-16
+    );
+}
+
+#[test]
+fn test_fermi_dirac_general_arb() {
+    for (j, x, expected) in [
+        (-4.25, -3.0, 0.030_086_626_689_609_135),
+        (-3.75, 0.125, -0.119_247_388_174_304_93),
+        (-1.25, 4.0, 0.586_888_130_062_985_9),
+        (-1.25, 4.001, 0.586_855_394_273_662_6),
+        (2.25, 12.0, 420.695_886_730_356),
+        (7.5, 31.0, 44_340_198.685_620_4),
+        (-4.25, 800.0, -2.107_277_378_808_489_5e-10),
+        (2.25, 800.0, 328_665_141.020_036_76),
+    ] {
+        xsref::np_assert_allclose!([fermi_dirac(j, x)], [expected], rtol = 8e-15);
+    }
+    // Although exp(-750) rounds to zero, the second term is representable.
+    for x in [-750.0, 750.0] {
+        xsref::np_assert_allclose!(
+            [fermi_dirac(-1200.0, x)],
+            [-3.113_450_362_834_565_4e-291],
+            rtol = 5e-13
+        );
+    }
+}
+
+#[test]
+fn test_fermi_dirac_general_limits() {
+    for j in [-4.25, -2.0, -1.0, -0.75, 0.0, 2.25] {
+        assert!(fermi_dirac(j, f64::NAN).is_nan());
+        assert_eq!(fermi_dirac(j, f64::NEG_INFINITY).to_bits(), 0);
+        assert_eq!(fermi_dirac(j, -740.0).to_bits(), 85);
+        let limit = match j {
+            -1.0 => 1.0,
+            j if j > -1.0 => f64::INFINITY,
+            _ => 0.0,
+        };
+        assert_eq!(fermi_dirac(j, f64::INFINITY), limit);
+    }
+    for j in [f64::NAN, f64::NEG_INFINITY, f64::INFINITY] {
+        assert!(fermi_dirac(j, 0.0).is_nan());
+    }
+    xsref::np_assert_allclose!(
+        [fermi_dirac(-0.75, f64::MAX), fermi_dirac(1.0, 1.8e154)],
+        [1.103_262_651_320_837_2 * f64::MAX.powf(0.25), 1.62e308],
+        rtol = 8e-16
+    );
+    assert_eq!(fermi_dirac(1.0, f64::MAX), f64::INFINITY);
+    assert_eq!(fermi_dirac(510.0, 1023.0), f64::INFINITY);
+    assert_eq!(fermi_dirac(-400.25, 4.001), f64::INFINITY);
 }

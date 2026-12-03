@@ -1,20 +1,22 @@
 use core::f64::consts::FRAC_2_SQRT_PI;
 
+use crate::ext::polylog_neg_exp;
+
 /// Complete Fermi-Dirac integral, $F_j(x)$
 ///
-/// This function is defined as [^DLMF]:
+/// # Definition
+/// For real $j$ and $x$, $F_j(x) = -\mathrm{Li}_{j+1}(-e^x)$, where $\mathrm{Li}_s$ is the
+/// polylogarithm. For $j > -1$ this is the normalized integral [^DLMF]:
 ///
 /// $$
-/// F_j(x) = \frac{1}{\Gamma(j+1)} \int_0^\infty \frac{t^j}{e^{t-x}+1}\,\dd t
-///        = -\mathrm{Li}_{j+1}(-e^x),
+/// F_j(x) = \frac{1}{\Gamma(j+1)} \int_0^\infty \frac{t^j}{e^{t-x}+1}\,\dd t.
 /// $$
 ///
-/// where $\mathrm{Li}_s$ is the polylogarithm.
+/// The polylogarithm gives the continuation to $j \le -1$. At $x = -\infty$ the result is $0$.
+/// At $x = +\infty$ it is $+\infty$ for $j > -1$, $1$ for $j = -1$, and $0$ for $j < -1$.
+/// Infinite orders return NaN.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.12.E14>.
-///
-/// # Panics
-/// - if `j` is not $-1/2$, $1/2$ or $3/2$
 ///
 /// # See also
 /// - [`polylog`](crate::polylog): Polylogarithm $\mathrm{Li}_s(z)$
@@ -24,7 +26,7 @@ pub fn fermi_dirac(j: f64, x: f64) -> f64 {
         -0.5 => half_integer::<0>(x),
         0.5 => half_integer::<1>(x),
         1.5 => half_integer::<2>(x),
-        _ => panic!("j must be -0.5, 0.5 or 1.5"),
+        _ => -polylog_neg_exp(j + 1.0, x),
     }
 }
 
