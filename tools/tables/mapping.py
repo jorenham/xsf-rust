@@ -5800,12 +5800,21 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
                 "the limit for m -> -inf, with 0 < phi < inf",
             ),
             Rule(
-                lambda a: a[1] == 1 and abs(a[0]) > math.pi / 2,
+                lambda a: a[1] == 1 and a[0] > math.pi / 2,
                 math.inf,
-                "F(phi|1) diverges for |phi| > pi/2, +inf like in xsf and mpmath",
+                "F(phi|1) diverges to +inf for phi > pi/2",
+            ),
+            Rule(
+                lambda a: a[1] == 1 and a[0] < -math.pi / 2,
+                -math.inf,
+                "F(phi|1) diverges to -inf for phi < -pi/2",
             ),
         ),
         (
+            Override(
+                lambda a: a[1] == 1 and -math.inf < a[0] < -math.pi / 2,
+                "xsf returns +inf for m = 1 and finite phi < -pi/2 (#2677)",
+            ),
             Override(
                 lambda a: a[1] == 1 and abs(a[0]) == math.pi / 2,
                 "xsf returns +inf for m = 1 and |phi| = fl(pi/2) < pi/2, where F is finite",
