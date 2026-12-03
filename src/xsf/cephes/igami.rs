@@ -9,9 +9,9 @@
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::utils::EGAMMA;
-use crate::xsf::cephes::igam::igam_fac;
+use crate::xsf::cephes::igam::{igam_fac, igam_with_fac, igamc_with_fac};
 use crate::xsf::cephes::polevl::polevl;
-use crate::xsf::cephes::{gamma, igam, igamc, lgam};
+use crate::xsf::cephes::{gamma, lgam};
 
 fn find_inverse_s(p: f64, q: f64) -> f64 {
     /*
@@ -230,7 +230,8 @@ pub(crate) fn igami(a: f64, p: f64) -> f64 {
         if fac == 0.0 {
             return x;
         }
-        let f_fp = (igam(a, x) - p) * x / fac;
+        // Unlike in xsf, reuse the prefactor in the series or fraction.
+        let f_fp = (igam_with_fac(a, x, |_, _| fac) - p) * x / fac;
         /* The ratio of the first and second derivatives simplifies */
         let fpp_fp = -1.0 + (a - 1.0) / x;
         if fpp_fp.is_infinite() {
@@ -264,7 +265,8 @@ pub(crate) fn igamci(a: f64, q: f64) -> f64 {
         if fac == 0.0 {
             return x;
         }
-        let f_fp = (igamc(a, x) - q) * x / (-fac);
+        // Unlike in xsf, reuse the prefactor in the series or fraction.
+        let f_fp = (igamc_with_fac(a, x, |_, _| fac) - q) * x / (-fac);
         let fpp_fp = -1.0 + (a - 1.0) / x;
         if fpp_fp.is_infinite() {
             x -= f_fp;
