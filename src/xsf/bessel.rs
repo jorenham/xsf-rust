@@ -2367,9 +2367,6 @@ fn bessel_zeros_f64<const N: usize>(v: f64) -> [[f64; N]; 4] {
 /// Order type for [`bessel_zeros`].
 pub trait BesselZerosOrder: crate::sealed::Sealed {
     /// Evaluates [`bessel_zeros`] for this order.
-    ///
-    /// # Panics
-    /// See [`bessel_zeros`].
     fn bessel_zeros<const N: usize>(self) -> [[f64; N]; 4];
 }
 
@@ -2390,25 +2387,29 @@ impl BesselZerosOrder for f64 {
     }
 }
 
-/// Positive zeros of $J_v(x)$, $J_v\'(x)$, $Y_v(x)$, and $Y_v\'(x)$
+/// First `N` positive zeros of $J_v(x)$, $J_v\'(x)$, $Y_v(x)$, and $Y_v\'(x)$
 ///
 /// # Definition
-/// Returns the first `N` positive zeros of each function in the respective rows, each in
-/// ascending order.
-/// Negative or non-finite real orders return NaN in every entry. Unresolved zeros return NaN.
-///
-/// # Panics
-/// Panics if `N` exceeds 1200.
+/// Returns the zeros $j_{v,k}$, $j\'_{v,k}$, $y_{v,k}$, and $y\'_{v,k}$ for $k = 1, \dots, N$,
+/// one function per row, in ascending order [^DLMF]. The zero of $J_0\'(x)$ at $x = 0$ is not
+/// included. Zeros that cannot be computed are NaN, as are all zeros for negative or
+/// non-finite $v$.
 ///
 /// # Types
-/// - `v`: [`u32`] for integer order or [`f64`] for real order
+/// - `v`: either [`u32`] for integer order or [`f64`] for real order
+///
+/// # Panics
+/// - if `N` is greater than 1200
 ///
 /// # See also
-/// - [`bessel_j`]
-/// - [`bessel_y`]
-/// - [`scipy.special.jnyn_zeros`][scipy]
+/// - [`bessel_j_jprime_zeros`]: first zeros of all $J_n(x)$ and $J_n\'(x)$, merged
+/// - [`bessel_j`]: Bessel function $J_v(z)$
+/// - [`bessel_y`]: Bessel function $Y_v(z)$
+/// - [`scipy.special.jnyn_zeros`][scipy]: Corresponding function in SciPy for integer order
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.jnyn_zeros.html
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.21>.
 #[doc(alias = "jnyn_zeros")]
 #[must_use]
 #[inline]
