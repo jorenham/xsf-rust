@@ -19,6 +19,20 @@ fn test_sph_bessel_j_tiny_x() {
     let expected =
         [3.886_666_666_666_666e-223, 6.666_666_666_666_667e-302, 9.620_009_620_009_619e-305];
     xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    assert_eq!(xsf::sph_bessel_j(3, -1e-150).to_bits(), (-0.0_f64).to_bits());
+}
+
+#[test]
+fn test_sph_bessel_j_backward() {
+    // Arb references at the argument and order limits.
+    let y = [xsf::sph_bessel_j(96, 0.125), xsf::sph_bessel_j_prime(64, -64.0)];
+    let expected = [2.305_750_673_464_298e-267, -0.003_794_309_166_598_366_4];
+    xsref::np_assert_allclose!(y, expected, rtol = 1e-14);
+    xsref::np_assert_allclose!(
+        [xsf::sph_bessel_j_prime(97, 97.0)],
+        [0.002_367_988_130_350_178_4],
+        rtol = 1e-15
+    );
 }
 
 #[test]
