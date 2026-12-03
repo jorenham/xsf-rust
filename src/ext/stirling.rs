@@ -40,7 +40,7 @@ impl Stirling1Output for f64 {
 /// Panics if the result does not fit in the unsigned integer type `T`.
 ///
 /// # See also
-/// - [`stirling2`](crate::stirling2): Stirling number of the second kind.
+/// - [`stirling2`](crate::stirling2): Stirling number of the second kind $S(n,k)$
 #[must_use]
 #[inline]
 pub fn stirling1<T: Stirling1Output>(n: u32, k: u32) -> T {
