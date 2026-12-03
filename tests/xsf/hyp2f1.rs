@@ -20,6 +20,13 @@ fn test_hyp2f1_huge_upper() {
 }
 
 #[test]
+fn test_hyp2f1_zero_balance_large_negative_upper() {
+    // Arb at the exact binary64 inputs.
+    let y = xsf::hyp2f1(0.5, -190_000.25, -189_999.75, 0.9);
+    np_assert_allclose!([y], [3.162_315_110_238_375], rtol = 4e-15);
+}
+
+#[test]
 fn test_hyp2f1_terminating_euler_above_one() {
     // Arb at the exact f64 inputs.
     for (a, b, c, x, expected) in [
