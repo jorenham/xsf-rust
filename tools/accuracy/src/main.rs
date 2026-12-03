@@ -509,12 +509,11 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
         ("sph_legendre_p_all", &[n, m, t]) => nm(|n, m| xsf::sph_legendre_p_all(n, m, t), n, m),
         ("legendre_q_all.0", &[n, x]) => xsf::legendre_q_all(n as usize, x).0[n as usize],
         ("legendre_q_all.1", &[n, x]) => xsf::legendre_q_all(n as usize, x).1[n as usize],
-        // the rows have the orders `0..=m`
         ("assoc_legendre_q_all.0", &[n, m, x]) => {
-            xsf::assoc_legendre_q_all(n as usize, m as usize, x).0[n as usize][m as usize]
+            nm(|n, m| xsf::assoc_legendre_q_all(n, m, x).0, n, m.max(0.0))
         },
         ("assoc_legendre_q_all.1", &[n, m, x]) => {
-            xsf::assoc_legendre_q_all(n as usize, m as usize, x).1[n as usize][m as usize]
+            nm(|n, m| xsf::assoc_legendre_q_all(n, m, x).1, n, m.max(0.0))
         },
         // Mathieu functions; NaN for a negative or non-integer `m`, like the tests
         (f, &[m, ..]) if f.starts_with("mathieu_") && (m < 0.0 || m.fract() != 0.0) => f64::NAN,
@@ -894,10 +893,10 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
         ("legendre_q_all.0", &[n, x, y]) => xsf::legendre_q_all(n as usize, c(x, y)).0[n as usize],
         ("legendre_q_all.1", &[n, x, y]) => xsf::legendre_q_all(n as usize, c(x, y)).1[n as usize],
         ("assoc_legendre_q_all.0", &[n, m, x, y]) => {
-            xsf::assoc_legendre_q_all(n as usize, m as usize, c(x, y)).0[n as usize][m as usize]
+            nm(|n, m| xsf::assoc_legendre_q_all(n, m, c(x, y)).0, n, m.max(0.0))
         },
         ("assoc_legendre_q_all.1", &[n, m, x, y]) => {
-            xsf::assoc_legendre_q_all(n as usize, m as usize, c(x, y)).1[n as usize][m as usize]
+            nm(|n, m| xsf::assoc_legendre_q_all(n, m, c(x, y)).1, n, m.max(0.0))
         },
         ("sici.0", &[x, y]) => xsf::sici(c(x, y)).0,
         ("sici.1", &[x, y]) => xsf::sici(c(x, y)).1,

@@ -1409,8 +1409,8 @@ fn rmn2_legendre(m: i32, n: i32, c: f64, x: f64, df: &[f64], r1f: f64, r1d: f64)
     let nm = 25 + nm1 + c as i32;
     let degree = |k: i32| (m + 2 * k + ip) as usize;
     let (q, qd) = crate::assoc_legendre_q_all(degree(nm - 1), m as usize, Complex64::new(0.0, x));
-    let (q, qd) =
-        (|k| C64::from(q[degree(k)][m as usize]), |k| C64::from(qd[degree(k)][m as usize]));
+    let order = m as isize;
+    let (q, qd) = (|k| C64::from(q[(degree(k), order)]), |k| C64::from(qd[(degree(k), order)]));
     let (mut s, mut sd) = (C64::ZERO, C64::ZERO);
     for k in 0..nm {
         let t = df[k as usize] * q(k);
