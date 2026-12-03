@@ -56,7 +56,7 @@ fn test_eval_hahn_degree_recurrence_near_endpoint() {
     ];
     assert!(actual[1].is_finite());
     // Terminating 3F2 sums evaluated by Arb at the binary64 inputs.
-    let desired = [5.551_115_123_125_384e42, 2.580_588_194_518_36e306, 0.995_880_504_287_495_8];
+    let desired = [5.551_115_123_125_384e42, 2.580_588_194_518_360_3e306, 0.995_880_504_287_495_8];
     np_assert_allclose!(actual, desired, rtol = 6e-14, atol = 0.0);
 }
 
