@@ -106,11 +106,12 @@ fn hahn_q_n<const SCALED: bool>(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) ->
 fn hahn_q_n_centered(n: u32, alpha: f64, beta: f64, big_n: f64, x: f64) -> f64 {
     let (a1, b1) = (alpha + 1.0, beta + 1.0);
     let ab2 = a1 + b1;
-    // The common denominator adds three shape factors to each coefficient.
-    if ab2 + 2.0 * big_n > pow2(SHAPE_EXP / 3) {
+    let dx = 0.5 * big_n - x;
+    // ab2 <= N bounds the cleared coefficients by 2N(3N)^3, below 2^SHAPE_EXP for u32 N.
+    // Use the divided coefficients when an endpoint is closer than the midpoint.
+    if ab2 > big_n || dx.abs() > x.min(big_n - x) {
         return hahn_q_n::<false>(n, a1, b1, big_n, x);
     }
-    let dx = 0.5 * big_n - x;
     let half_diff = 0.5 * (alpha - beta);
     let shape_sum_n = big_n * (alpha + beta);
     let q1 = 1.0 - ab2 * x / (a1 * big_n);

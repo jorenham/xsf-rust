@@ -47,6 +47,20 @@ fn test_eval_hahn_degree_recurrence() {
 }
 
 #[test]
+fn test_eval_hahn_degree_recurrence_near_endpoint() {
+    let x = 1.0_f64.next_up();
+    let actual = [
+        eval_hahn(2, 5, 0.0, 1e30, x),
+        eval_hahn(9, 1024, 0.0, 1e39, x),
+        eval_hahn(15, u32::MAX, 0.0, 1_048_576.0, 1.125),
+    ];
+    assert!(actual[1].is_finite());
+    // Terminating 3F2 sums evaluated by Arb at the binary64 inputs.
+    let desired = [5.551_115_123_125_384e42, 2.580_588_194_518_36e306, 0.995_880_504_287_495_8];
+    np_assert_allclose!(actual, desired, rtol = 6e-14, atol = 0.0);
+}
+
+#[test]
 fn test_eval_hahn_edges() {
     // exact rational 3F2 sums; the recurrence in n is unstable for x near 0 (and N)
     let actual = [
