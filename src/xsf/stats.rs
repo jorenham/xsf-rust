@@ -16,6 +16,7 @@ use crate::ext::{exp_rounded, ln_dd};
 use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, next_down_nonneg, pow2};
 use crate::xsf::bessel::{cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
+use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
@@ -788,7 +789,7 @@ pub fn nrdtrisd(mean: f64, p: f64, x: f64) -> f64 {
     (x - mean) / crate::xsf::cephes::ndtri(p)
 }
 
-// Positive nodes and weights of the 24- and 40-point Gauss-Legendre rules on [-1, 1].
+// Positive nodes and weights of Gauss-Legendre rules on [-1, 1].
 const VM_GL24: [(f64, f64); 12] = [
     (0.995_187_219_997_021_3, 0.012_341_229_799_987_2),
     (0.974_728_555_971_309_5, 0.028_531_388_628_933_663),
@@ -802,6 +803,24 @@ const VM_GL24: [(f64, f64); 12] = [
     (0.315_042_679_696_163_4, 0.121_670_472_927_803_39),
     (0.191_118_867_473_616_3, 0.125_837_456_346_828_3),
     (0.064_056_892_862_605_63, 0.127_938_195_346_752_16),
+];
+// Empirical upper limit for the shorter 28-point rule.
+const VM_GL28_MAX_K: f64 = 10.0;
+const VM_GL28: [(f64, f64); 14] = [
+    (0.996_442_497_573_954_4, 0.009_124_282_593_094_517),
+    (0.981_303_165_370_872_7, 0.021_132_112_592_771_26),
+    (0.954_259_280_628_938_2, 0.032_901_427_782_304_38),
+    (0.915_633_026_392_132_1, 0.044_272_934_759_004_23),
+    (0.865_892_522_574_395_1, 0.055_107_345_675_716_75),
+    (0.805_641_370_917_179_1, 0.065_272_923_966_999_6),
+    (0.735_610_878_013_631_8, 0.074_646_214_234_568_78),
+    (0.656_651_094_038_865, 0.083_113_417_228_901_21),
+    (0.569_720_471_811_401_7, 0.090_571_744_393_032_84),
+    (0.475_874_224_955_118_3, 0.096_930_657_997_929_92),
+    (0.376_251_516_089_078_7, 0.102_112_967_578_060_76),
+    (0.272_061_627_635_178_1, 0.106_055_765_922_846_42),
+    (0.164_569_282_133_380_76, 0.108_711_192_258_294_13),
+    (0.055_079_289_884_034_27, 0.110_047_013_016_475_2),
 ];
 const VM_GL40: [(f64, f64); 20] = [
     (0.998_237_709_710_559_3, 0.004_521_277_098_533_191),
@@ -832,8 +851,15 @@ const VM_GL40: [(f64, f64); 20] = [
 /// `int_s^1 exp(-2k u^2) / sqrt(1 - u^2) du = int_0^c exp(-2k (1 - w^2)) / sqrt(1 - w^2) dw`,
 /// divided by `pi i0e(k)`, where `s = sin(-x/2)` and `c = cos(x/2)`.
 fn von_mises_cdf_left(k: f64, x: f64) -> f64 {
+    // Round -MINLOG up to an integer so exp(-a) and exp(-k) round to zero at the cutoff.
+    const EXP_ZERO_CUTOFF: f64 = ((-MINLOG) as u32 + 1) as f64;
+
+    // Unlike in xsf, use Gauss quadrature in place of Hill's series and the normal approximation.
     let (s, c) = (-x / 2.0).sin_cos();
     let (a, t) = (k * (2.0 * s * s), k * (2.0 * c * c));
+    if a >= EXP_ZERO_CUTOFF && k >= EXP_ZERO_CUTOFF {
+        return 0.0;
+    }
     let norm = PI * crate::xsf::cephes::i0e(k);
 
     if a >= 10.0 && t >= 40.0 {
@@ -864,26 +890,31 @@ fn von_mises_cdf_left(k: f64, x: f64) -> f64 {
         sum += (-a).exp() * (r * g / norm);
     }
     // the `w` integral over `[0, min(c, 1/sqrt(2))]`, with an even integrand, unless negligible
-    let (h, e) = if c <= FRAC_1_SQRT_2 {
+    let full_w_interval = c <= FRAC_1_SQRT_2;
+    let (h, e) = if full_w_interval {
         (c, a)
     } else {
         (FRAC_1_SQRT_2, k)
     };
     if e - a < 40.0 {
-        let g: f64 = VM_GL40
+        let short = k <= VM_GL28_MAX_K;
+        let nodes = if short { &VM_GL28[..] } else { &VM_GL40[..] };
+        let g: f64 = nodes
             .iter()
             .map(|&(z, w)| w * f(h * z, h * (1.0 - z), h))
             .sum();
-        sum += (-e).exp() * (h * g / norm);
+        let scale = if short && full_w_interval {
+            // Correct rounding in 2k*s^2 using 2k - t. For capped h the exponent is exactly k.
+            (-e).exp() * (1.0 + ((e - 2.0 * k) + t))
+        } else {
+            (-e).exp()
+        };
+        sum += scale * (h * g / norm);
     }
     sum
 }
 
 /// CDF of the von Mises distribution with concentration `k`, extended periodically over `x`
-///
-/// Unlike in xsf, which uses Hill's series for `k < 50` and a normal approximation otherwise,
-/// this uses Gauss quadrature, which is also accurate in the tails, e.g. for
-/// `von_mises_cdf(25.0, -3.0)`.
 ///
 /// Corresponds to `xsf::von_mises_cdf`, which is used by
 /// [`scipy.stats.vonmises`][vonmises].
