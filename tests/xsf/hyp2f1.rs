@@ -35,6 +35,38 @@ fn test_hyp2f1_huge_upper() {
 }
 
 #[test]
+fn test_hyp2f1_huge_upper_bits() {
+    // Keep the finite dispatch at c = a. At c = b, compare the fallback with Arb.
+    let expected = 9.999_999_999_999_996_f64.to_bits();
+    assert_eq!(xsf::hyp2f1(-3e9, 0.5, -3e9, 0.99).to_bits(), expected);
+    assert!(
+        xsf::hyp2f1(0.5, -3e9, -3e9, 0.99)
+            .to_bits()
+            .abs_diff(expected)
+            <= 1
+    );
+
+    for (a, b, c, x, expected) in [
+        (-3e9, 0.25, 1.25, 2.666_666_666_666_667e-8, 0.303_073_934_452_946_95_f64),
+        (-3e9, 0.5, -6e9, 0.9, 1.348_399_724_870_068),
+    ] {
+        assert_eq!(xsf::hyp2f1(a, b, c, x).to_bits(), expected.to_bits());
+        assert_eq!(xsf::hyp2f1(b, a, c, x).to_bits(), expected.to_bits());
+    }
+
+    // Arb at the exact f64 inputs.
+    for (a, x, expected) in [
+        (-1e308, 0.5, 2e-308),
+        (-1e308, 0.25, 4e-308),
+        (-f64::MAX, 4.450_147_717_014_403_6e-307, 0.012_499_999_999_999_999_f64),
+    ] {
+        for y in [xsf::hyp2f1(a, 1.0, 2.0, x), xsf::hyp2f1(1.0, a, 2.0, x)] {
+            assert!(y.to_bits().abs_diff(expected.to_bits()) <= 1, "{a}, {x}: {y:e}");
+        }
+    }
+}
+
+#[test]
 fn test_hyp2f1_integer_balance_negative_overflow() {
     // Arb at the exact binary64 inputs: negative, with ln|F| about 2280.
     let c = -3096.75 + 1.0 / 1024.0;

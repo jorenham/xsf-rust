@@ -763,7 +763,13 @@ pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
         }
     }
 
-    hyp2f1_impl(a, b, c, x, Call::outermost(a, b, c, x))
+    let y = hyp2f1_impl(a, b, c, x, Call::outermost(a, b, c, x));
+    // Unlike in xsf, retry high-degree polynomials after a NaN.
+    if y.is_nan() {
+        huge_polynomial(a, b, c, x).unwrap_or(y)
+    } else {
+        y
+    }
 }
 
 /// Whether Jensen's inequality on the Euler integral, `2F1 >= (1 - x b / c)^-a`, shows overflow
@@ -774,26 +780,28 @@ fn jensen_overflows(a: f64, b: f64, c: f64, x: f64) -> bool {
         && -a * (-x * mean).ln_1p() > 710.0
 }
 
-// Unlike in xsf, evaluate high-degree polynomials when the tail is negligible.
 #[cold]
 fn huge_polynomial(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
+    let (a, b) = if a > b { (b, a) } else { (a, b) };
     if !(a < -f64::from(i32::MAX) && near_neg_int(a) && 0.0 < b && b <= 1.0 && 0.0 < x && x < 1.0) {
         return None;
     }
 
-    // For c = b + 1, use b x^-b B(b, 1-a). Relative to the integral on
-    // [0, x/2], the omitted tail on [x, 1] is at most exp(a x / 2)
-    // when -a x >= 80, by bounding t^(b-1) on the tail by x^(b-1).
-    if c - 1.0 == b && -a * x >= 80.0 {
+    // For c = b + 1, use b x^-b B(b, 1-a). The relative tail is bounded by
+    // exp(a x / 2) for -a x >= 2, using t^(b-1) <= x^(b-1) on [x, 1].
+    if c - 1.0 == b && -a * x >= -2.0 * MACHEP.ln() {
+        // B(1, 1 - a) = 1 / (1 - a), without the logarithms of `beta` for huge 1 - a.
+        if b == 1.0 {
+            return Some(1.0 / ((1.0 - a) * x));
+        }
         let y = b * crate::beta(b, 1.0 - a) / x.powf(b);
         return y.is_normal().then_some(y);
     }
 
-    // For c <= a, the ratios are at most x, so x <= 0.99 gives a short sum.
+    // For c <= a, ratios are at most x, so x <= 0.99 needs at most about 8,000 DD terms.
     // Keep k + a exact in poly_dd.
     if a >= -pow2(53) && c.is_finite() && c <= a && x <= 0.99 {
-        let y = poly_dd(-a, Dd::new(b), Dd::new(c), Dd::new(x), true)?;
-        return Some(y.to_f64().0);
+        return poly_dd(-a, Dd::new(b), Dd::new(c), Dd::new(x), true).map(|y| y.to_f64().0);
     }
     None
 }
@@ -1679,14 +1687,12 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     if let Some(y) = special_value(a, b, c, x, call) {
         return y;
     }
-    // Unlike in xsf, handle huge upper parameters before the recurrence in a.
+    // Unlike in xsf, certify overflow with Jensen's bound when max(|a|, |b|) > i32::MAX, where
+    // the general path can return NaN.
     if outer && a.abs().max(b.abs()) > f64::from(i32::MAX) {
         let (p, q) = if a.abs() >= b.abs() { (a, b) } else { (b, a) };
         if jensen_overflows(p, q, c, x) {
             return f64::INFINITY;
-        }
-        if let Some(y) = huge_polynomial(p, q, c, x) {
-            return y;
         }
     }
 
