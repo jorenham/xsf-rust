@@ -1416,7 +1416,7 @@ impl<const L: usize> PolyArg<i32> for [f64; L] {
 
     #[inline]
     fn eval_sh_legendre(self, n: i32) -> Self {
-        self.map(|x| x * 2.0 - 1.0).eval_legendre(n)
+        sealed::PointInput::shift(self).eval_legendre(n)
     }
 
     #[inline]
