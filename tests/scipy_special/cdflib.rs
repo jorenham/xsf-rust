@@ -89,6 +89,9 @@ fn test_bdtrik() {
     for (y, n, p, k) in cases {
         np_assert_allclose!([xsf::bdtrik(y, n, p)], [k], rtol = 1e-11);
     }
+    // n - k still changes where k + 1 rounds to 1
+    let k = xsf::bdtrik(0.25, 0.4, 0.968_75);
+    assert!(0.0 < k && k < f64::EPSILON / 4.0, "{k}");
     // y lies below bdtr(0, 10, 0.5) = 2^-10
     assert_eq!(xsf::bdtrik(1e-4, 10.0, 0.5), 0.0);
     assert_eq!(xsf::bdtrik(0.5, 10.0, 0.0), 0.0);
