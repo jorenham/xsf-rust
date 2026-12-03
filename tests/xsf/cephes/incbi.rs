@@ -295,6 +295,14 @@ fn test_betainccinv_extreme() {
 }
 
 #[test]
+fn test_betainccinv_rounds_to_one() {
+    // For a = 1 and b = 2, the upper tail is (1 - x)^2.
+    let gap = f64::EPSILON / 2.0;
+    assert_eq!(xsf::betainccinv(1.0, 2.0, (gap / 4.0).powi(2)), 1.0);
+    assert_eq!(xsf::betainccinv(1.0, 2.0, gap.powi(2)), 1.0 - gap);
+}
+
+#[test]
 fn test_betainccinv_subnormal_root() {
     // the root (1 - y)^(1/a) for b = 1, correctly rounded, of 1.48e-323, 4.94e-324 (just above the
     // smallest subnormal), and 3.0e-324, 7.0e-324 and 2.0e-324 (around the rounding midpoints)
