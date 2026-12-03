@@ -21,8 +21,9 @@ fn test_hyp2f1_huge_upper() {
 
 #[test]
 fn test_hyp2f1_integer_balance_negative_overflow() {
-    // Arb at the exact binary64 inputs: negative, with ln|F| about 1424.
-    assert_eq!(xsf::hyp2f1(1000.5, -2048.25, -1048.75, 0.999), f64::NEG_INFINITY);
+    // Arb at the exact binary64 inputs: negative, with ln|F| about 2280.
+    let c = -3096.75 + 1.0 / 1024.0;
+    assert_eq!(xsf::hyp2f1(1000.5, -4096.25, c, 0.999), f64::NEG_INFINITY);
 }
 
 #[test]

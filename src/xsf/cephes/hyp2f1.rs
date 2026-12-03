@@ -861,7 +861,14 @@ fn is_accurate(&(_, err): &(f64, f64)) -> bool {
 /// - in the outermost call, an integer c <= 0 below an integer a or b < 0 (DLMF 15.2.5): it sums
 ///   that polynomial in double-double, as the other paths lose all digits when its terms cancel.
 ///   Not in the transformations, where c - a can round to one.
-fn recur_first(a: f64, b: f64, c: f64, x: f64, call: Call, saturate: bool) -> Option<Scaled> {
+fn recur_first(
+    a: f64,
+    b: f64,
+    c: f64,
+    x: f64,
+    call: Call,
+    allow_overflow_exit: bool,
+) -> Option<Scaled> {
     let tiny = |t: f64| t < 0.0 && -t < HYP2F1_EPS && t.is_normal();
     // (0 or a negative subnormal)
     let degenerate = |t: Dd| t.hi <= 0.0 && !t.hi.is_normal();
@@ -869,7 +876,7 @@ fn recur_first(a: f64, b: f64, c: f64, x: f64, call: Call, saturate: bool) -> Op
         && (tiny(c) || !near_neg_int(c) || call.outer && c == c.round())
         && !poly_params(a, b, c).into_iter().any(degenerate);
     first
-        .then(|| hyp2f1_recur_impl(a, b, c, x, saturate))
+        .then(|| hyp2f1_recur_impl(a, b, c, x, allow_overflow_exit))
         .flatten()
 }
 

@@ -1624,13 +1624,14 @@ pub(crate) fn hyp2f1_recur(
     hyp2f1_recur_impl(a, b, c, x, false)
 }
 
-/// Allow saturation only when the caller uses the final binary64 value.
+/// `hyp2f1_recur`, which may return a signed infinity before the interpolation in the balance if
+/// `allow_overflow_exit`, for callers that use the result as the final binary64 value.
 pub(crate) fn hyp2f1_recur_impl(
     a: impl Into<Dd>,
     b: impl Into<Dd>,
     c: impl Into<Dd>,
     x: f64,
-    saturate: bool,
+    allow_overflow_exit: bool,
 ) -> Option<Scaled> {
     let (a, b, c) = (a.into(), b.into(), c.into());
     // (beyond 1e15, the coefficients of the recurrence can overflow)
@@ -1669,9 +1670,9 @@ pub(crate) fn hyp2f1_recur_impl(
     let m = if x < 0.0 { b - a } else { c - a - b };
     let eps = (m - m.hi.round()).hi;
     if eps.abs() <= HYP2F1_RECUR_NEAR_INT {
-        // Unlike in xsf, skip interpolation once the overflow sign is resolved.
-        // Keep the squared first-order error within the usual tolerance.
-        if let Some(y) = best.filter(|y| saturate && y.err * y.err <= HYP2F1_RECUR_TOL) {
+        // Skip the interpolation once the result overflows, if its first-order error is at
+        // most sqrt(HYP2F1_RECUR_TOL).
+        if let Some(y) = best.filter(|y| allow_overflow_exit && y.err * y.err <= HYP2F1_RECUR_TOL) {
             let y = fold_exp(y);
             // Halving in the exponent is exact and leaves room for error and rounding.
             let half = ldexp_f64(y.m, y.e - 1);
