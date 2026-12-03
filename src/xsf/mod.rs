@@ -110,9 +110,9 @@ pub use kelvin::{
 };
 pub use lambertw::{lambertw, lambertw_bp};
 pub use legendre::{
-    assoc_legendre_p, assoc_legendre_p_all, assoc_legendre_p_norm, assoc_legendre_p_norm_all,
-    assoc_legendre_q_all, legendre_p, legendre_p_all, legendre_q_all, sph_legendre_p,
-    sph_legendre_p_all,
+    LegendreTable, assoc_legendre_p, assoc_legendre_p_all, assoc_legendre_p_norm,
+    assoc_legendre_p_norm_all, assoc_legendre_q_all, legendre_p, legendre_p_all, legendre_q_all,
+    sph_legendre_p, sph_legendre_p_all,
 };
 pub use log::{log1p, log1pmx, xlog1py, xlogy};
 pub use log_exp::{expit, exprel, log_expit, log1mexp, logit};

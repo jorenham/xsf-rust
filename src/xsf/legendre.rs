@@ -731,10 +731,10 @@ fn assoc_legendre_p_t<const NORM: bool, T: Num, const WRAPPED: bool>(
 
 /// Compute all associated Legendre polynomials of degree j and order i, where 0 <= j <= n and
 /// -m <= i <= m.
-fn assoc_legendre_p_all_t<const NORM: bool, T: Num>(
+fn assoc_legendre_p_all_t<const NORM: bool, T: Num, U: From<T>>(
     z: T,
     branch_cut: i32,
-    mut res: Mdspan<'_, T, 2>,
+    mut res: Mdspan<'_, U, 2>,
 ) {
     let n = int(res.extent(0)) - 1;
     let extent1 = int(res.extent(1));
@@ -757,7 +757,7 @@ fn assoc_legendre_p_all_t<const NORM: bool, T: Num>(
                 (v, e),
                 scale,
                 |n, v| {
-                    res[(n, column)] = v;
+                    res[(n, column)] = v.into();
                 },
             );
         });
@@ -980,11 +980,11 @@ fn sph_legendre_p_t<T: Num>(n: i32, m: i32, theta: T) -> T {
     if scale == 0 { p } else { p.ldexp(scale) }
 }
 
-fn sph_legendre_p_all_t<T: Num>(theta: T, mut res: Mdspan<'_, T, 2>) {
+fn sph_legendre_p_all_t<T: Num, U: From<T>>(theta: T, mut res: Mdspan<'_, U, 2>) {
     let n_max = int(res.extent(0)) - 1;
     let m_max = (int(res.extent(1)) - 1) / 2;
     sph_legendre_p_for_each_n_m(n_max, m_max, theta, |n, m, p, scale| {
-        let value = if scale == 0 { p } else { p.ldexp(scale) };
+        let value = if scale == 0 { p } else { p.ldexp(scale) }.into();
         if m >= 0 {
             res[(n, m)] = value;
         } else {
@@ -2065,26 +2065,80 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
 
 // Rust API
 
+/// An owned table of Legendre functions or spherical harmonics by degree and order.
+///
+/// Get an entry with `table.get(degree, order)` or `table[(degree, order)]`.
+#[derive(Clone, Debug)]
+pub struct LegendreTable<T> {
+    values: Vec<T>,
+    shape: (usize, usize),
+}
+
+impl<T> LegendreTable<T> {
+    pub(crate) fn from_writer(n: usize, m: usize, write: impl FnOnce(Mdspan<'_, T, 2>)) -> Self
+    where
+        T: Clone + From<f64>,
+    {
+        let (degrees, orders) = (n + 1, 2 * m + 1);
+        let mut values = vec![T::from(f64::NAN); degrees * orders];
+        write(Mdspan::new(&mut values, [degrees, orders]));
+        Self {
+            values,
+            shape: (degrees, orders),
+        }
+    }
+
+    /// Returns the number of degrees and the number of orders, respectively.
+    #[must_use]
+    pub fn shape(&self) -> (usize, usize) {
+        self.shape
+    }
+
+    /// Returns the entry for a degree and a signed order, or `None` if either is out of bounds.
+    #[must_use]
+    pub fn get(&self, degree: usize, order: isize) -> Option<&T> {
+        let (degrees, orders) = self.shape;
+        let abs_order = order.unsigned_abs();
+        if degree >= degrees || abs_order > orders / 2 {
+            return None;
+        }
+        let slot = if order < 0 {
+            orders - abs_order
+        } else {
+            abs_order
+        };
+        self.values.get(degree * orders + slot)
+    }
+}
+
+impl<T> Index<(usize, isize)> for LegendreTable<T> {
+    type Output = T;
+
+    /// Returns the entry for a degree and a signed order.
+    ///
+    /// # Panics
+    /// Panics if the degree or order is out of bounds.
+    #[track_caller]
+    fn index(&self, (degree, order): (usize, isize)) -> &T {
+        self.get(degree, order)
+            .expect("degree or order out of bounds")
+    }
+}
+
 pub trait LegendrePArg: crate::sealed::Sealed + Sized {
     fn legendre_p(self, n: c_int) -> Self;
     fn legendre_p_all(self, n: usize) -> Vec<Self>;
     fn sph_legendre_p(self, n: c_int, m: c_int) -> Self;
-    fn sph_legendre_p_all(self, n: usize, m: usize) -> Vec<Vec<Self>>;
+    fn sph_legendre_p_all(self, n: usize, m: usize) -> LegendreTable<Self>;
     fn assoc_legendre_p(self, n: c_int, m: c_int, bc: c_int, norm: bool) -> Self;
-    fn assoc_legendre_p_all(self, n: usize, m: usize, bc: c_int, norm: bool) -> Vec<Vec<Self>>;
+    fn assoc_legendre_p_all(self, n: usize, m: usize, bc: c_int, norm: bool)
+    -> LegendreTable<Self>;
 }
 
 fn legendre_p_all_vec<T: Num + Into<P>, P>(z: T, n: usize) -> Vec<P> {
     let mut pn = vec![T::from(f64::NAN); n + 1];
     legendre_p_all_t(z, Mdspan::new(&mut pn, [n + 1]));
     pn.into_iter().map(Into::into).collect()
-}
-
-fn sph_legendre_p_all_vec<T: Num + Into<P>, P>(z: T, n: usize, m: usize) -> Vec<Vec<P>> {
-    let extents = [n + 1, 2 * m + 1];
-    let mut pnm = vec![T::from(f64::NAN); extents[0] * extents[1]];
-    sph_legendre_p_all_t(z, Mdspan::new(&mut pnm, extents));
-    utils::vec_to_vecvec(&pnm, extents[1])
 }
 
 fn assoc_legendre_p_dyn<T: Num>(z: T, n: c_int, m: c_int, bc: c_int, norm: bool) -> T {
@@ -2097,24 +2151,6 @@ fn assoc_legendre_p_dyn<T: Num>(z: T, n: c_int, m: c_int, bc: c_int, norm: bool)
     } else {
         assoc_legendre_p_t::<false, T, false>(n, m, z, bc)
     }
-}
-
-fn assoc_legendre_p_all_vec<T: Num + Into<P>, P>(
-    z: T,
-    n: usize,
-    m: usize,
-    bc: c_int,
-    norm: bool,
-) -> Vec<Vec<P>> {
-    let extents = [n + 1, 2 * m + 1];
-    let mut pnm = vec![T::from(f64::NAN); extents[0] * extents[1]];
-    let res = Mdspan::new(&mut pnm, extents);
-    if norm {
-        assoc_legendre_p_all_t::<true, T>(z, bc, res);
-    } else {
-        assoc_legendre_p_all_t::<false, T>(z, bc, res);
-    }
-    utils::vec_to_vecvec(&pnm, extents[1])
 }
 
 /// `$T` is the public type, and `$K` the type of the computation
@@ -2137,8 +2173,8 @@ macro_rules! impl_legendre_p_arg {
             }
 
             #[inline]
-            fn sph_legendre_p_all(self, n: usize, m: usize) -> Vec<Vec<Self>> {
-                sph_legendre_p_all_vec(<$K>::from(self), n, m)
+            fn sph_legendre_p_all(self, n: usize, m: usize) -> LegendreTable<Self> {
+                LegendreTable::from_writer(n, m, |res| sph_legendre_p_all_t(<$K>::from(self), res))
             }
 
             #[inline]
@@ -2153,8 +2189,15 @@ macro_rules! impl_legendre_p_arg {
                 m: usize,
                 bc: c_int,
                 norm: bool,
-            ) -> Vec<Vec<Self>> {
-                assoc_legendre_p_all_vec(<$K>::from(self), n, m, bc, norm)
+            ) -> LegendreTable<Self> {
+                let z = <$K>::from(self);
+                LegendreTable::from_writer(n, m, |res| {
+                    if norm {
+                        assoc_legendre_p_all_t::<true, _, _>(z, bc, res);
+                    } else {
+                        assoc_legendre_p_all_t::<false, _, _>(z, bc, res);
+                    }
+                })
             }
         }
     };
@@ -2275,8 +2318,7 @@ pub fn sph_legendre_p<T: LegendrePArg>(n: i32, m: i32, z: T) -> T {
 
 /// All spherical Legendre polynomials of the 1st kind
 ///
-/// Output shape is `(n+1, 2m+1)`. The entry at `(j, i)` corresponds to degree `j` in `0..=n` and
-/// order `i` in `0..=m`, or `i - (2m + 1)` in `-m..=-1` for `i > m`.
+/// The table has shape `(n + 1, 2 * m + 1)` and is indexed by degree `0..=n` and order `-m..=m`.
 ///
 /// For complex `z`, the entries of odd order `k` with $|k| \le j$ take a factor $\sin z$ as its
 /// modulus $|\sin z|$, as in xsf, so they are not analytic in `z`.
@@ -2288,7 +2330,7 @@ pub fn sph_legendre_p<T: LegendrePArg>(n: i32, m: i32, z: T) -> T {
 /// # See also
 /// - [`sph_legendre_p`]
 #[inline]
-pub fn sph_legendre_p_all<T: LegendrePArg>(n: usize, m: usize, z: T) -> Vec<Vec<T>> {
+pub fn sph_legendre_p_all<T: LegendrePArg>(n: usize, m: usize, z: T) -> LegendreTable<T> {
     z.sph_legendre_p_all(n, m)
 }
 
@@ -2337,6 +2379,8 @@ pub fn assoc_legendre_p<N: AssocLegendrePDegree<T>, T>(n: N, m: i32, z: T) -> T 
 
 /// All associated Legendre polynomials of the 1st kind
 ///
+/// The table has shape `(n + 1, 2 * m + 1)` and is indexed by degree `0..=n` and order `-m..=m`.
+///
 /// Corresponds to [`scipy.special.assoc_legendre_p_all`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_legendre_p_all.html
@@ -2346,7 +2390,7 @@ pub fn assoc_legendre_p<N: AssocLegendrePDegree<T>, T>(n: N, m: i32, z: T) -> T 
 /// - [`assoc_legendre_p_norm_all`]
 #[doc(alias = "lpmn")]
 #[inline]
-pub fn assoc_legendre_p_all<T: LegendrePArg>(n: usize, m: usize, z: T) -> Vec<Vec<T>> {
+pub fn assoc_legendre_p_all<T: LegendrePArg>(n: usize, m: usize, z: T) -> LegendreTable<T> {
     z.assoc_legendre_p_all(n, m, 2, false)
 }
 
@@ -2366,6 +2410,8 @@ pub fn assoc_legendre_p_norm<T: LegendrePArg>(n: i32, m: i32, z: T) -> T {
 
 /// All normalized associated Legendre polynomials of the 1st kind
 ///
+/// The table has shape `(n + 1, 2 * m + 1)` and is indexed by degree `0..=n` and order `-m..=m`.
+///
 /// Corresponds to [`scipy.special.assoc_legendre_p_all`][scipy] with `norm=True`.
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_legendre_p_all.html
@@ -2374,7 +2420,7 @@ pub fn assoc_legendre_p_norm<T: LegendrePArg>(n: i32, m: i32, z: T) -> T {
 /// - [`assoc_legendre_p`]
 /// - [`assoc_legendre_p_norm`]
 #[inline]
-pub fn assoc_legendre_p_norm_all<T: LegendrePArg>(n: usize, m: usize, z: T) -> Vec<Vec<T>> {
+pub fn assoc_legendre_p_norm_all<T: LegendrePArg>(n: usize, m: usize, z: T) -> LegendreTable<T> {
     z.assoc_legendre_p_all(n, m, 2, true)
 }
 

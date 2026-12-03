@@ -82,7 +82,7 @@ fn test_sph_legendre_p_scaled_diagonal() {
     let scalar = xsf::sph_legendre_p(600, 475, 0.2);
     let all = xsf::sph_legendre_p_all(600, 475, 0.2);
     xsref::np_assert_allclose!(
-        [scalar, all[600][475], -all[600][476]],
+        [scalar, all[(600, 475)], -all[(600, -475)]],
         [expected; 3],
         rtol = 1e-12
     );
@@ -103,26 +103,30 @@ fn test_sph_legendre_p_c64() {
 
 // sph_legendre_p_all
 
+fn degree_one_grid<T: Copy>(table: &xsf::LegendreTable<T>) -> [[T; 3]; 2] {
+    assert_eq!(table.shape(), (2, 3));
+    [0, 1].map(|n| [0, 1, -1].map(|m| table[(n, m)]))
+}
+
 #[test]
 fn test_sph_legendre_p_all_f64() {
     assert_eq!(
-        xsf::sph_legendre_p_all(1, 1, 0.0),
-        vec![vec![0.282_094_791_773_878_14, 0.0, 0.0], vec![0.488_602_511_902_919_87, 0.0, 0.0],]
+        degree_one_grid(&xsf::sph_legendre_p_all(1, 1, 0.0)),
+        [[0.282_094_791_773_878_14, 0.0, 0.0], [0.488_602_511_902_919_87, 0.0, 0.0]]
     );
 }
 
 #[test]
 fn test_sph_legendre_p_all_c64() {
-    let pnm = xsf::sph_legendre_p_all(1, 1, I);
-    assert_eq!(pnm.len(), 2);
+    let [p0, p1] = degree_one_grid(&xsf::sph_legendre_p_all(1, 1, I));
 
     xsref::np_assert_allclose!(
-        &pnm[0],
+        &p0,
         &[c64(0.282_094_791_773_878_2, 0.0), c64(0.0, 0.0), c64(0.0, 0.0)],
         atol = f64::EPSILON
     );
     xsref::np_assert_allclose!(
-        &pnm[1],
+        &p1,
         &[
             c64(0.753_953_074_239_480_4, 0.0),
             c64(-0.406_025_136_855_663_4, 0.0),
@@ -284,7 +288,7 @@ fn test_assoc_legendre_p_diagonal_underflow() {
     // Arb at the exact binary64 inputs.
     let x = 1.0 - 1e-15;
     xsref::np_assert_allclose!(
-        [xsf::assoc_legendre_p(100, 60, -x), xsf::assoc_legendre_p_all(100, 60, -x)[100][60]],
+        [xsf::assoc_legendre_p(100, 60, -x), xsf::assoc_legendre_p_all(100, 60, -x)[(100, 60)]],
         [6.314_204_314_769_359e-305; 2],
         rtol = 3e-14
     );
@@ -292,7 +296,7 @@ fn test_assoc_legendre_p_diagonal_underflow() {
     let values = xsf::assoc_legendre_p_all(74, 60, x);
     for (n, expected) in [(73, 0.0), (74, DENORM_MIN)] {
         assert_eq!(xsf::assoc_legendre_p(n, 60, x), expected);
-        assert_eq!(values[n as usize][60], expected);
+        assert_eq!(values[(n as usize, 60)], expected);
     }
 
     // The cancelled last step rounds to negative zero.
@@ -300,7 +304,10 @@ fn test_assoc_legendre_p_diagonal_underflow() {
 
     let x = 1.0 - 1e-7;
     xsref::np_assert_allclose!(
-        [xsf::assoc_legendre_p(2143, 340, x), xsf::assoc_legendre_p_all(2143, 340, x)[2143][340]],
+        [
+            xsf::assoc_legendre_p(2143, 340, x),
+            xsf::assoc_legendre_p_all(2143, 340, x)[(2143, 340)]
+        ],
         [1.079_206_871_310_483_3e308; 2],
         rtol = 3e-13
     );
@@ -309,7 +316,7 @@ fn test_assoc_legendre_p_diagonal_underflow() {
     xsref::np_assert_allclose!(
         [
             xsf::assoc_legendre_p(2160, 1990, x),
-            xsf::assoc_legendre_p_all(2160, 1990, x)[2160][1990]
+            xsf::assoc_legendre_p_all(2160, 1990, x)[(2160, 1990)]
         ],
         [1.776_512_992_595_543e308; 2],
         rtol = 3e-13
@@ -323,13 +330,13 @@ fn test_assoc_legendre_p_complex_diagonal_underflow() {
     let expected = c64(-1.013_272_645_025_414_8e-287, 1.013_272_645_025_263_7e-287);
     let values = xsf::assoc_legendre_p_all(101, 60, z);
     xsref::np_assert_allclose!(
-        [xsf::assoc_legendre_p(101, 57, z), values[101][57]],
+        [xsf::assoc_legendre_p(101, 57, z), values[(101, 57)]],
         [expected; 2],
         rtol = 3e-14
     );
     for (n, expected) in [(73, -0.0), (74, -DENORM_MIN)] {
         let scalar = xsf::assoc_legendre_p(n, 60, z);
-        for value in [scalar, values[n as usize][60]] {
+        for value in [scalar, values[(n as usize, 60)]] {
             assert_eq!(value.re.to_bits(), expected.to_bits());
             assert_eq!(value.im.to_bits(), (-0.0f64).to_bits());
         }
@@ -338,7 +345,7 @@ fn test_assoc_legendre_p_complex_diagonal_underflow() {
     let z = c64(-1.0, 1e-218);
     let expected = c64(-2.706_328_34e-315, 2.706_328_34e-315);
     assert_eq!(xsf::assoc_legendre_p(200, 3, z), expected);
-    assert_eq!(xsf::assoc_legendre_p_all(200, 3, z)[200][3], expected);
+    assert_eq!(xsf::assoc_legendre_p_all(200, 3, z)[(200, 3)], expected);
 }
 
 #[test]
@@ -349,7 +356,7 @@ fn test_assoc_legendre_p_norm_complex_diagonal_underflow() {
     xsref::np_assert_allclose!(
         [
             xsf::assoc_legendre_p_norm(160, 60, z),
-            xsf::assoc_legendre_p_norm_all(160, 60, z)[160][60]
+            xsf::assoc_legendre_p_norm_all(160, 60, z)[(160, 60)]
         ],
         [expected; 2],
         rtol = 3e-14
@@ -362,14 +369,14 @@ fn test_assoc_legendre_p_overflow() {
     let x = 0.05723;
     let values = xsf::assoc_legendre_p_all(154, 151, x);
     xsref::np_assert_allclose!(
-        [xsf::assoc_legendre_p(153, 151, x), values[153][151]],
+        [xsf::assoc_legendre_p(153, 151, x), values[(153, 151)]],
         [1.391_840_399_815_264_4e308; 2],
         rtol = 3e-13
     );
     assert_eq!(xsf::assoc_legendre_p(151, 151, x), f64::NEG_INFINITY);
-    assert_eq!(values[151][151], f64::NEG_INFINITY);
+    assert_eq!(values[(151, 151)], f64::NEG_INFINITY);
     assert_eq!(xsf::assoc_legendre_p(154, 151, x), f64::INFINITY);
-    assert_eq!(values[154][151], f64::INFINITY);
+    assert_eq!(values[(154, 151)], f64::INFINITY);
 
     // The last step cancels before either the previous value or its leading term can overflow.
     xsref::np_assert_allclose!(
@@ -379,7 +386,10 @@ fn test_assoc_legendre_p_overflow() {
     );
 
     xsref::np_assert_allclose!(
-        [xsf::assoc_legendre_p(387, 120, 0.5), xsf::assoc_legendre_p_all(387, 120, 0.5)[387][120]],
+        [
+            xsf::assoc_legendre_p(387, 120, 0.5),
+            xsf::assoc_legendre_p_all(387, 120, 0.5)[(387, 120)]
+        ],
         [5.524_443_182_710_142e307; 2],
         rtol = 3e-13
     );
@@ -422,20 +432,39 @@ fn test_assoc_legendre_p_near_roots() {
 #[test]
 fn test_assoc_legendre_p_all_f64() {
     assert_eq!(
-        xsf::assoc_legendre_p_all(1, 1, 0.0),
-        vec![vec![1.0, 0.0, 0.0], vec![0.0, -1.0, 0.5]],
+        degree_one_grid(&xsf::assoc_legendre_p_all(1, 1, 0.0)),
+        [[1.0, 0.0, 0.0], [0.0, -1.0, 0.5]],
     );
 }
 
 #[test]
 fn test_assoc_legendre_p_all_c64() {
     assert_eq!(
-        xsf::assoc_legendre_p_all(1, 1, I),
-        vec![
-            vec![c64(1.0, 0.0), c64(0.0, 0.0), c64(0.0, 0.0)],
-            vec![c64(0.0, 1.0), c64(-consts::SQRT_2, 0.0), c64(consts::FRAC_1_SQRT_2, 0.0),],
+        degree_one_grid(&xsf::assoc_legendre_p_all(1, 1, I)),
+        [
+            [c64(1.0, 0.0), c64(0.0, 0.0), c64(0.0, 0.0)],
+            [c64(0.0, 1.0), c64(-consts::SQRT_2, 0.0), c64(consts::FRAC_1_SQRT_2, 0.0)],
         ]
     );
+}
+
+#[test]
+fn test_legendre_table_get() {
+    let table = xsf::assoc_legendre_p_all(1, 3, 0.0);
+    assert_eq!(table.shape(), (2, 7));
+    assert_eq!(table.get(1, -1), Some(&0.5));
+    assert_eq!(table.get(1, 1), Some(&-1.0));
+    assert_eq!(table.get(0, -3), Some(&0.0));
+    for (degree, order) in [(2, 0), (0, 4), (0, -4), (0, isize::MIN), (usize::MAX, 0)] {
+        assert_eq!(table.get(degree, order), None);
+    }
+}
+
+#[test]
+#[should_panic(expected = "degree or order out of bounds")]
+fn test_legendre_table_index_out_of_bounds() {
+    let table = xsf::assoc_legendre_p_all(1, 0, 0.0);
+    let _ = table[(0, 1)];
 }
 
 // assoc_legendre_p_norm
@@ -453,8 +482,8 @@ fn test_assoc_legendre_p_norm_small_diagonal() {
     }
     let table = xsf::assoc_legendre_p_norm_all(600, 475, 0.98);
     let value = xsf::assoc_legendre_p_norm(600, 475, 0.98);
-    assert_eq!(table[600][475], value);
-    assert_eq!(table[600][476], -value);
+    assert_eq!(table[(600, 475)], value);
+    assert_eq!(table[(600, -475)], -value);
 }
 
 #[test]
