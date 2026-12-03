@@ -225,6 +225,32 @@ fn degree_n_minus_2_coefficient<T: Num>(fac0: T, z: T) -> T {
     if is_infinite(z) { T::from(0.0) } else { fac0 }
 }
 
+// Unlike in xsf, use a separate loop without the zero-coefficient guard for finite real z.
+// Only z = 0 can give a zero coefficient, and then the recurrence values stay finite.
+#[inline(never)]
+fn legendre_p_finite_recur<T: Num>(
+    last: i32,
+    z: T,
+    res: &mut [T; 2],
+    mut f: impl FnMut(i32, &[T; 2]),
+) -> T {
+    res.swap(0, 1);
+    f(0, res);
+    res.swap(0, 1);
+    f(1, res);
+
+    let mut lead = T::from(0.0);
+    let mut coef = [T::from(0.0); 2];
+    for j in 2..last {
+        legendre_p_recurrence_n(z, j, &mut coef);
+        lead = coef[1] * res[1];
+        // Start at +0 like `dot`, so two negative-zero products give +0.
+        *res = [res[1], (T::from(0.0) + coef[0] * res[0]) + lead];
+        f(j, res);
+    }
+    lead
+}
+
 /// Compute the Legendre polynomial of degree n.
 ///
 /// - `n`: degree of the polynomial
@@ -234,8 +260,13 @@ fn degree_n_minus_2_coefficient<T: Num>(fac0: T, z: T) -> T {
 fn legendre_p_for_each_n<T: Num>(n: i32, z: T, res: &mut [T; 2], f: impl FnMut(i32, &[T; 2])) -> T {
     legendre_p_initializer_n(z, res);
 
+    let last = n.wrapping_add(1);
+    if !T::COMPLEX && last > 2 && z.is_finite() {
+        return legendre_p_finite_recur(last, z, res, f);
+    }
+
     let re_n = |n, res: &mut _| legendre_p_recurrence_n(z, n, res);
-    forward_recur(0, n.wrapping_add(1), re_n, res, f)
+    forward_recur(0, last, re_n, res, f)
 }
 
 /// Compute the Legendre polynomial of degree n.
