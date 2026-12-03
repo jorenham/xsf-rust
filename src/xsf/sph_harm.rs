@@ -91,6 +91,9 @@ pub fn sph_harm_y(n: usize, m: isize, theta: f64, phi: f64) -> Complex64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sph_harm_y_all.html
 ///
+/// # Panics
+/// If the table does not fit in memory.
+///
 /// # See also
 /// - [`sph_harm_y`]
 #[must_use]

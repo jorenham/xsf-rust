@@ -1825,3 +1825,9 @@ fn test_assoc_legendre_q_all_large_x() {
         rtol = 1e-13
     );
 }
+
+#[test]
+#[should_panic(expected = "table size overflows usize")]
+fn test_assoc_legendre_p_all_size_overflow() {
+    let _ = xsf::assoc_legendre_p_all(0, usize::MAX / 2 + 1, 0.4);
+}

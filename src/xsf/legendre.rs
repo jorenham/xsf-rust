@@ -2079,8 +2079,13 @@ impl<T> LegendreTable<T> {
     where
         T: Clone + From<f64>,
     {
-        let (degrees, orders) = (n + 1, 2 * m + 1);
-        let mut values = vec![T::from(f64::NAN); degrees * orders];
+        let degrees = n.checked_add(1);
+        let orders = m.checked_mul(2).and_then(|m2| m2.checked_add(1));
+        let (degrees, orders, len) = degrees
+            .zip(orders)
+            .and_then(|(d, o)| Some((d, o, d.checked_mul(o)?)))
+            .expect("table size overflows usize");
+        let mut values = vec![T::from(f64::NAN); len];
         write(Mdspan::new(&mut values, [degrees, orders]));
         Self {
             values,
@@ -2320,12 +2325,15 @@ pub fn sph_legendre_p<T: LegendrePArg>(n: i32, m: i32, z: T) -> T {
 ///
 /// The table has shape `(n + 1, 2 * m + 1)` and is indexed by degree `0..=n` and order `-m..=m`.
 ///
-/// For complex `z`, the entries of odd order `k` with $|k| \le j$ take a factor $\sin z$ as its
+/// For complex `z`, the entries of degree `j` and odd order `k` with $|k| \le j$ take a factor $\sin z$ as its
 /// modulus $|\sin z|$, as in xsf, so they are not analytic in `z`.
 ///
 /// Corresponds to [`scipy.special.sph_legendre_p_all`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sph_legendre_p_all.html
+///
+/// # Panics
+/// If the table does not fit in memory.
 ///
 /// # See also
 /// - [`sph_legendre_p`]
@@ -2385,6 +2393,9 @@ pub fn assoc_legendre_p<N: AssocLegendrePDegree<T>, T>(n: N, m: i32, z: T) -> T 
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_legendre_p_all.html
 ///
+/// # Panics
+/// If the table does not fit in memory.
+///
 /// # See also
 /// - [`assoc_legendre_p`]
 /// - [`assoc_legendre_p_norm_all`]
@@ -2415,6 +2426,9 @@ pub fn assoc_legendre_p_norm<T: LegendrePArg>(n: i32, m: i32, z: T) -> T {
 /// Corresponds to [`scipy.special.assoc_legendre_p_all`][scipy] with `norm=True`.
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_legendre_p_all.html
+///
+/// # Panics
+/// If the table does not fit in memory.
 ///
 /// # See also
 /// - [`assoc_legendre_p`]
