@@ -1468,7 +1468,7 @@ fn chu_vandermonde(n: f64, b: Dd, c: Dd, round_subnormal: bool) -> Option<Scaled
     }
 }
 
-// Unlike in xsf, bound a short direct sum before trying the 1 - x transformation.
+// The direct series, if a bound on its term ratios shows that it is short.
 #[cold]
 fn short_direct(a: Dd, b: Dd, c: Dd, w: Dd) -> Option<Scaled> {
     let dist = (c.hi - c.hi.round()).abs();
@@ -1481,8 +1481,9 @@ fn short_direct(a: Dd, b: Dd, c: Dd, w: Dd) -> Option<Scaled> {
         return None;
     }
 
-    // For 0 < a <= 1, ratios outside |c + k| < d are at most x (1 + gap/d) <= 1 - h.
-    // At most 2d + 1 ratios are inside, where 2^growth bounds 1 + gap/dist.
+    // For 0 < a <= 1, the ratios are at most w (1 + gap/|c + k|), with w = 1 - 2h. Outside
+    // |c + k| < d that is at most 1 - h, and inside, for at most 2d + 1 ratios,
+    // (1 - h) 2^growth, as 2^growth bounds 1 + gap/dist.
     let h = (1.0 - w.hi) / 2.0;
     let gap = c.hi - b.hi;
     let d = (gap / h).floor() + 1.0;
