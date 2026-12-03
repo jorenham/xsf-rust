@@ -38,6 +38,7 @@ fn polylog_identities() {
 #[test]
 fn polylog_arb() {
     for (s, x, expected) in [
+        (-5.25, -2.5, 0.125_392_064_369_831_39),
         (-12.25, -0.072, 7.567_203_482_020_34),
         (-19.75, -1e24, 6.418_448_043_038_753e-19),
         (2.001, 0.9999, 1.642_981_178_524_046_2),
@@ -63,6 +64,30 @@ fn polylog_arb() {
         let expected = Complex::new(re, im);
         let actual = polylog(s, Complex::new(x, y));
         assert!((actual - expected).norm() <= 2e-14 * expected.norm(), "{s}, {x}, {y}: {actual}");
+    }
+}
+
+#[test]
+fn polylog_arb_extremes() {
+    for (s, x, expected, rtol) in [
+        (-100.0, -4e-31, -1.971_759_039_635_162_7e-31, 2e-14),
+        (-1000.0, 1e-300, 1.171_508_607_186_267_3e-299, 2e-14),
+        (-60.25, -2e39, -3.010_420_696_991_451_6e-38, 1e-13),
+    ] {
+        xsref::np_assert_allclose!([polylog(s, x)], [expected], rtol = rtol);
+    }
+    assert_eq!(polylog(-270.0, -0.5), f64::NEG_INFINITY);
+    assert_eq!(polylog(1000.0, -1e6), -1e6);
+    assert_eq!(polylog(200.0, -3.0), -3.0);
+
+    for (s, y, re, im) in [
+        (-0.5, 3e-206, -1.206_002_090_930_446e308, 1.206_002_090_930_446e308),
+        (-1.0, 1e-155, f64::NEG_INFINITY, -1e155),
+        (-1.0, 1e-310, f64::NEG_INFINITY, f64::NEG_INFINITY),
+        (-18.0, 1e-16, 6.082_255_020_441_602e304, f64::NEG_INFINITY),
+    ] {
+        let actual = polylog(s, Complex::new(1.0, y));
+        xsref::np_assert_allclose!([actual.re, actual.im], [re, im], rtol = 8e-14);
     }
 }
 

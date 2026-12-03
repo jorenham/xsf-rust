@@ -7521,7 +7521,7 @@ add(
 add(
     "polylog#c",
     "s re im",
-    lambda s, re, im: _acb(ARB["polylog#c"], s, re, im),
+    lambda s, re, im: _acb(_arb_polylog_complex, s, re, im),
     D(U(-20, 20), U(-20, 20), U(-20, 20), n=5000),
     D(U(-20, 20), LU(1e-300, 1e300, 0), LU(1e-300, 1e300, 0), n=5000),
     D(U(-20, 20), Offset(1, LU(1e-15, 1e300)), U(0, 0), n=5000),
@@ -8045,7 +8045,6 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "scaled_expn": lambda nu, x: x * x.exp() * x.expint(nu),
     "fermi_dirac": lambda j, x: -(-x.exp()).polylog(j + 1),
     "polylog": lambda s, x: x.polylog(s),
-    "polylog#c": _arb_polylog_complex,
     "binomln": _arb_binomln,
     "multibetaln": _arb_multibetaln,
     "pow_rising_ln": _arb_pow_rising_ln,
