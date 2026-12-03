@@ -1,8 +1,9 @@
 use num_complex::c64;
 use num_traits::ToPrimitive;
 use xsf::{
-    eval_chebyshev_t, eval_chebyshev_u, eval_gegenbauer, eval_genlaguerre, eval_hermite_h,
-    eval_hermite_he, eval_jacobi, eval_laguerre, eval_legendre, eval_zernike_radial,
+    eval_chebyshev_t, eval_chebyshev_u, eval_gegenbauer, eval_gengegenbauer, eval_genlaguerre,
+    eval_hermite_h, eval_hermite_he, eval_jacobi, eval_laguerre, eval_legendre, eval_sh_jacobi,
+    eval_sh_legendre, eval_zernike_radial,
 };
 use xsref::np_assert_allclose;
 
@@ -944,6 +945,41 @@ fn test_eval_legendre_batch_matches_scalar_bits() {
         check::<4>(n, &points);
         check::<5>(n, &points);
         check::<7>(n, &points);
+    }
+}
+
+#[test]
+fn test_eval_orthogonal_wrappers_batch_matches_scalar_bits() {
+    let adjacent_to_half = f64::from_bits(0.5_f64.to_bits() + 1);
+    let points = [2.0_f64.powi(-55), 0.25, 0.75, 1.0, adjacent_to_half];
+    let (alpha, beta) = (0.25, 0.5);
+    let (p, q) = (alpha + beta + 1.0, beta + 1.0);
+    for n in [0, 1, 2, 11, 50] {
+        let cases = [
+            (
+                "eval_jacobi",
+                eval_jacobi(n, alpha, beta, points),
+                points.map(|x| eval_jacobi(n, alpha, beta, x)),
+            ),
+            (
+                "eval_sh_jacobi",
+                eval_sh_jacobi(n, alpha, beta, points),
+                points.map(|x| eval_sh_jacobi(n, alpha, beta, x)),
+            ),
+            (
+                "eval_gengegenbauer",
+                eval_gengegenbauer(n, p, q, points),
+                points.map(|x| eval_gengegenbauer(n, p, q, x)),
+            ),
+            (
+                "eval_sh_legendre",
+                eval_sh_legendre(n, points),
+                points.map(|x| eval_sh_legendre(n, x)),
+            ),
+        ];
+        for (name, batch, scalar) in cases {
+            assert_eq!(batch.map(f64::to_bits), scalar.map(f64::to_bits), "{name}, n={n}");
+        }
     }
 }
 

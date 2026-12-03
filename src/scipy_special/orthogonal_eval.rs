@@ -23,7 +23,9 @@ use crate::xsf::{hyp2f1_continued_c64, xsf_binom};
 /// The degrees `n` with an exact `n - 1`
 const EXACT_N_MINUS_1: core::ops::RangeInclusive<f64> = 1.0..=2.0 / f64::EPSILON;
 
-// Selects the near-origin evaluation for integer-degree Legendre and Gegenbauer.
+/// The `|x|` below which `hyp2f1_sh` uses `gegenbauer_hyp2f1_origin` for odd integer degrees
+/// with real `x` and all integer degrees with complex `x`. The real integer-degree Legendre
+/// evaluator also uses its origin series below this cutoff.
 const ORIGIN_RADIUS: f64 = 1e-5;
 
 // The cubic recurrence coefficient overflows if comparable parameters reach this size.
@@ -1323,11 +1325,14 @@ impl<const L: usize> JacobiArg<i32> for [f64; L] {
 
     #[inline]
     fn eval_sh_legendre(self, n: i32) -> Self {
-        self.map(|x| x.eval_sh_legendre(n))
+        self.map(|x| x * 2.0 - 1.0).eval_legendre(n)
     }
 }
 
 /// Evaluate Jacobi polynomial $P_n^{(\alpha, \beta)}$ at a point.
+///
+/// With an `i32` degree and an array `[f64; L]` of points, returns an array `[f64; L]`
+/// of values in the same order.
 ///
 /// Corresponds to [`scipy.special.eval_jacobi`][jaceval], and `xsf::eval_jacobi`.
 ///
@@ -1374,6 +1379,14 @@ pub fn eval_jacobi<N, Z: JacobiArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z {
 /// When $n$ is an integer the result is a polynomial of degree $n$.
 /// See [DLMF 18.5.7](https://dlmf.nist.gov/18.5.E7).
 ///
+/// # Examples
+///
+/// ```
+/// use xsf::eval_legendre;
+///
+/// let values = eval_legendre(3, [-0.75, -0.25, 0.25, 0.75]);
+/// ```
+///
 /// # See also
 /// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha, \beta)}$
 /// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $_2F_1$
@@ -1383,6 +1396,9 @@ pub fn eval_legendre<N, Z: JacobiArg<N>>(n: N, z: Z) -> Z {
 }
 
 /// Evaluate shifted Jacobi polynomial $P_n^{*(\alpha,\beta)}$ at a point.
+///
+/// With an `i32` degree and an array `[f64; L]` of points, returns an array `[f64; L]`
+/// of values in the same order.
 ///
 /// # Definition
 ///
@@ -1404,6 +1420,9 @@ pub fn eval_sh_jacobi<N, Z: JacobiArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> 
 }
 
 /// Evaluate generalized Gegenbauer polynomial $G_n^{(p,q)}$ at a point.
+///
+/// With an `i32` degree and an array `[f64; L]` of points, returns an array `[f64; L]`
+/// of values in the same order.
 ///
 /// Corresponds to [`scipy.special.eval_sh_jacobi`][docs] (and `xsf::eval_sh_jacobi`), which,
 /// despite its name, isn't the shifted Jacobi polynomial [`eval_sh_jacobi`], see scipy/scipy#18988.
@@ -1428,6 +1447,9 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: JacobiArg<N>>(n: N, p: f64, q:
 }
 
 /// Evaluate shifted Legendre polynomial $P_n^*$ at a point.
+///
+/// With an `i32` degree and an array `[f64; L]` of points, returns an array `[f64; L]`
+/// of values in the same order.
 ///
 /// Corresponds to [`scipy.special.eval_sh_legendre`][docs], and `xsf::eval_sh_legendre`.
 ///
