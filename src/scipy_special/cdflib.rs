@@ -1102,6 +1102,12 @@ pub fn nctdtr(df: f64, nc: f64, t: f64) -> f64 {
         // the `df -> 0` limit, also if `df / 2` underflows
         crate::ndtr(-nc)
     } else {
+        // Boost's series, which cannot cancel for matching signs.
+        if nc != 0.0 && t.is_sign_negative() == nc.is_sign_negative() {
+            if let Some(p) = nct_series(df, nc, t) {
+                return p;
+            }
+        }
         // Unlike in SciPy, quadrature, as Boost's series cancels for `t < 0 < nc`, e.g.
         // `nctdtr(10, 10, -1) = 2.6e-27`
         let p = nct_quad::<false>(t, df, nc);
@@ -1112,6 +1118,118 @@ pub fn nctdtr(df: f64, nc: f64, t: f64) -> f64 {
             p
         }
     }
+}
+
+// Boost's even and odd beta mixtures after reflecting the same-sign inputs.
+fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
+    use crate::ext::ln_dd;
+    use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_2_PI_DD};
+
+    // Cap the work at 256 steps and the Poisson weight ratios at 1/4 by the final step.
+    const MAX_TERMS: usize = 256;
+    const MAX_RATIO: f64 = 0.75;
+
+    let a = df / 2.0;
+    let lambda = (Dd::new(nc) * nc).mul_pwr2(0.5);
+    let t2 = Dd::new(t) * t;
+    let den = Dd::new(df) + t2;
+    let (x, y) = (Dd::new(df) / den, t2 / den);
+    if !(lambda.hi <= MAX_TERMS as f64 / 4.0
+        && a.is_normal()
+        && x.hi.is_normal()
+        && y.hi.is_normal())
+    {
+        return None;
+    }
+    let lower = t > 0.0 && t <= nc;
+    // The lower series cannot pass the ratio bound if even its bound at the cap is too large.
+    if lower && y.hi * (1.0 + lambda.hi / MAX_TERMS as f64) > MAX_RATIO {
+        return None;
+    }
+    let half_t2 = t2.mul_pwr2(0.5);
+    // When x rounds to 1, use a ln(x) = -(t^2/2)(1 - y/2 + O(y^2)).
+    let ln_xa = if x.hi == 1.0 {
+        -half_t2 + (half_t2 * y).mul_pwr2(0.5)
+    } else {
+        ln_dd(x) * a
+    };
+    let xa = ln_xa.exp();
+    if !xa.hi.is_normal() {
+        return None;
+    }
+
+    let mut d = (-lambda).exp();
+    let mut e = d * FRAC_2_PI_DD.sqrt() * nc.abs();
+    // Beta differences at j = 0, with b = 1/2 and b = 1.
+    let norm = (2.0 / SQRT_PI) * (a / (a + 0.5)) * crate::pow_rising(a + 1.0, 0.5);
+    let ay = half_t2 * x;
+    let (mut s, mut r) = (xa * (y.sqrt() * norm), xa * ay);
+    let (mut b, mut c, mut sum) = if lower {
+        (d, e, Dd::new(2.0 * crate::ndtr(-nc)))
+    } else {
+        let b = 2.0 * crate::stdtr(df, -t.abs());
+        if !b.is_normal() {
+            return None;
+        }
+        (Dd::new(b), xa, Dd::ZERO)
+    };
+
+    // Correct each f64 reciprocal with its fused residual.
+    let reciprocal = |x: f64| {
+        let hi = x.recip();
+        Dd {
+            hi,
+            lo: (-x).mul_add(hi, 1.0) * hi,
+        }
+    };
+
+    // In the upper tail b and c accumulate beta differences. In the lower
+    // tail, swap the sums so b and c accumulate weights instead.
+    let mut even = Dd::ONE;
+    for i in 1..=MAX_TERMS {
+        let j = i as f64;
+        let odd = reciprocal(j + 0.5);
+        let next_even = reciprocal(j + 1.0);
+        let term = if lower { b * s + c * r } else { d * b + e * c };
+        sum = sum + term;
+        let bs = (ay + y * (j - 0.5)) * odd;
+        let cs = (ay + y * j) * next_even;
+        // At a term ratio of at most 3/4, the omitted sum is at most 3 terms.
+        // An eps/16 term budget keeps the remainder below eps/4 of the sum.
+        if term.hi <= f64::EPSILON * sum.hi / 16.0 && sum.hi.is_normal() {
+            // Beta differences have ratios monotone toward y. The upper beta CDF
+            // can grow by at most max(1 + difference / CDF, beta_growth).
+            let beta_growth = bs.hi.max(cs.hi).max(y.hi);
+            let weight_ratio = lambda.hi / j;
+            let growth = if lower {
+                beta_growth * (1.0 + weight_ratio)
+            } else {
+                weight_ratio * beta_growth.max(1.0 + (s.hi / b.hi).max(r.hi / c.hi))
+            };
+            if growth <= MAX_RATIO {
+                let p = sum.mul_pwr2(0.5);
+                return if t < 0.0 || lower {
+                    Some(p.hi.min(1.0))
+                } else {
+                    // Only subtract a small upper tail.
+                    (p.hi <= 0.5).then(|| (1.0 - p).hi)
+                };
+            }
+        }
+        d = d * lambda * even;
+        e = e * lambda * odd;
+        if lower {
+            b = b + d;
+            c = c + e;
+        } else {
+            b = b + s;
+            c = c + r;
+        }
+        s = s * bs;
+        r = r * cs;
+        even = next_even;
+    }
+    None
 }
 
 /// Inverse of the noncentral t CDF with respect to `t`
