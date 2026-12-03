@@ -18,7 +18,8 @@ use core::iter;
 
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp, exp_rounded,
-    fold_exp, hyp2f1_poly_dd, hyp2f1_recur, ln_dd, mul_gamma_ratio, mul_gamma_ratio_subnormal_den,
+    fold_exp, hyp2f1_poly_dd, hyp2f1_recur, hyp2f1_recur_impl, ln_dd, mul_gamma_ratio,
+    mul_gamma_ratio_subnormal_den,
 };
 use crate::utils::{is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
@@ -860,14 +861,23 @@ fn is_accurate(&(_, err): &(f64, f64)) -> bool {
 /// - in the outermost call, an integer c <= 0 below an integer a or b < 0 (DLMF 15.2.5): it sums
 ///   that polynomial in double-double, as the other paths lose all digits when its terms cancel.
 ///   Not in the transformations, where c - a can round to one.
-fn recur_first(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<Scaled> {
+fn recur_first(
+    a: f64,
+    b: f64,
+    c: f64,
+    x: f64,
+    call: Call,
+    allow_overflow_exit: bool,
+) -> Option<Scaled> {
     let tiny = |t: f64| t < 0.0 && -t < HYP2F1_EPS && t.is_normal();
     // (0 or a negative subnormal)
     let degenerate = |t: Dd| t.hi <= 0.0 && !t.hi.is_normal();
     let first = (call.regime_recur && in_recur_regime(a, b, c, x) || tiny(a) || tiny(b))
         && (tiny(c) || !near_neg_int(c) || call.outer && c == c.round())
         && !poly_params(a, b, c).into_iter().any(degenerate);
-    first.then(|| hyp2f1_recur(a, b, c, x)).flatten()
+    first
+        .then(|| hyp2f1_recur_impl(a, b, c, x, allow_overflow_exit))
+        .flatten()
 }
 
 /// Unlike in xsf, the result `y` of a transformation, or the `saved` result of `recur_first` if
@@ -1375,7 +1385,7 @@ fn hyp2f1_euler(
     };
     let rescale = |y: Scaled| times_p(y).filter(|y| y.abs() * HYP2F1_ETHRESH >= 1.0);
     if tiny_c && y.is_infinite() {
-        if let Some(y) = recur_first(c - a, c - b, c, x, call).and_then(rescale) {
+        if let Some(y) = recur_first(c - a, c - b, c, x, call, false).and_then(rescale) {
             return y;
         }
     }
@@ -1657,7 +1667,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
 
     // Unlike in xsf, first try `hyp2f1_recur` (see `recur_first`), and keep an inaccurate result
     // for `prefer_recur`
-    let saved = recur_first(a, b, c, x, call).map(Scaled::to_f64);
+    let saved = recur_first(a, b, c, x, call, outer).map(Scaled::to_f64);
     if let Some((y, _)) = saved.filter(is_accurate) {
         return y;
     }

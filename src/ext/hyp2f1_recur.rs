@@ -1670,6 +1670,18 @@ pub(crate) fn hyp2f1_recur(
     c: impl Into<Dd>,
     x: f64,
 ) -> Option<Scaled> {
+    hyp2f1_recur_impl(a, b, c, x, false)
+}
+
+/// `hyp2f1_recur`, which may return a signed infinity before the interpolation in the balance if
+/// `allow_overflow_exit`, for callers that use the result as the final binary64 value.
+pub(crate) fn hyp2f1_recur_impl(
+    a: impl Into<Dd>,
+    b: impl Into<Dd>,
+    c: impl Into<Dd>,
+    x: f64,
+    allow_overflow_exit: bool,
+) -> Option<Scaled> {
     let (a, b, c) = (a.into(), b.into(), c.into());
     // (beyond 1e15, the coefficients of the recurrence can overflow)
     let in_range =
@@ -1707,6 +1719,16 @@ pub(crate) fn hyp2f1_recur(
     let m = if x < 0.0 { b - a } else { c - a - b };
     let eps = (m - m.hi.round()).hi;
     if eps.abs() <= HYP2F1_RECUR_NEAR_INT {
+        // Skip the interpolation once the result overflows, if its first-order error is at
+        // most sqrt(HYP2F1_RECUR_TOL).
+        if let Some(y) = best.filter(|y| allow_overflow_exit && y.err * y.err <= HYP2F1_RECUR_TOL) {
+            let y = fold_exp(y);
+            // Halving in the exponent is exact and leaves room for error and rounding.
+            let half = ldexp_f64(y.m, y.e - 1);
+            if y.m.is_finite() && half.is_infinite() {
+                return Scaled::new(half, 0, 0.0);
+            }
+        }
         let shift = if x < 0.0 { eps } else { -eps };
         best = min_err(best, recip_interp(a, b, c, x, ln_1mx, shift));
     }
