@@ -1434,7 +1434,7 @@ fn legendre_recurrence<const L: usize>(n: i32, x: [f64; L]) -> [f64; L] {
     p
 }
 
-const POINT_BLOCK_LEN: usize = 4;
+pub(crate) const POINT_BLOCK_LEN: usize = 4;
 
 #[inline]
 fn map_points(points: &mut [f64], f: impl Fn(f64) -> f64) {
@@ -1444,7 +1444,7 @@ fn map_points(points: &mut [f64], f: impl Fn(f64) -> f64) {
 }
 
 #[inline]
-fn eval_point_blocks(
+pub(crate) fn eval_point_blocks(
     points: &mut [f64],
     block: impl Fn([f64; POINT_BLOCK_LEN]) -> Option<[f64; POINT_BLOCK_LEN]>,
     scalar: impl Fn(f64) -> f64,

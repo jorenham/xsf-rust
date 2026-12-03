@@ -718,6 +718,8 @@ pub(crate) mod sealed {
     pub trait Sealed {}
     impl Sealed for f32 {}
     impl Sealed for f64 {}
+    impl<const L: usize> Sealed for [f64; L] {}
+    impl Sealed for &[f64] {}
     impl Sealed for i8 {}
     impl Sealed for i16 {}
     impl Sealed for i32 {}

@@ -2,6 +2,7 @@
 //!
 //! With `a1 = alpha + 1` and `b1 = beta + 1`, which don't cancel for alpha and beta near -1.
 
+use crate::scipy_special::{POINT_BLOCK_LEN, eval_point_blocks};
 use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::Real;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
@@ -62,15 +63,18 @@ fn recurrence<T: Real, const SCALED: bool>(
             (q0, q1, scale) = (q0 / big, q1 / big, scale + 1);
         }
     }
-    let cancels = cancellation_tol > 0.0 && {
-        let mass = p.abs().to_f64() + q.abs().to_f64();
-        mass.is_normal() && difference.abs().to_f64() <= cancellation_tol * mass
-    };
+    let cancels = cancellation_tol > 0.0 && nearly_cancels(p, q, difference, cancellation_tol);
     if SCALED {
         (q1, scale, cancels)
     } else {
         ((0..scale).fold(q1, |q, _| q * big), 0, cancels)
     }
+}
+
+#[inline]
+fn nearly_cancels<T: Real>(p: T, q: T, diff: T, tol: f64) -> bool {
+    let mass = p.abs().to_f64() + q.abs().to_f64();
+    mass.is_normal() && diff.abs().to_f64() <= tol * mass
 }
 
 /// `(A_k, C_k)` of the recurrence in `n` (DLMF 18.22.3), for `k >= 1`
@@ -114,12 +118,12 @@ fn hahn_q_n<T: Real, const SCALED: bool>(
     (q, cancels)
 }
 
+// Fraction of the summed magnitudes of the two final products.
+// Measured: 11 Sobol retries, no losses.
+const DEGREE_RETRY_TOL: f64 = 0.005;
+
 /// Degree recurrence with the center written as an offset from `N/2`.
 fn hahn_q_n_centered(n: u32, alpha: f64, beta: f64, big_n: f64, x: f64) -> f64 {
-    // Fraction of the summed magnitudes of the two final products.
-    // Measured: 11 Sobol retries, no losses.
-    const RETRY_TOL: f64 = 0.005;
-
     let (a1, b1) = (alpha + 1.0, beta + 1.0);
     let ab2 = a1 + b1;
     let dx = 0.5 * big_n - x;
@@ -136,21 +140,12 @@ fn hahn_q_n_centered(n: u32, alpha: f64, beta: f64, big_n: f64, x: f64) -> f64 {
         1.0,
         q1,
         |k| {
-            let j = k - 1.0;
-            let t = 2.0 * j + ab2;
-            let (t1, t2) = (t + 1.0, t + 2.0);
-            let jab = j + ab2;
-            // Clear the common denominator t(t+1)(t+2).
-            let a = jab * (k + a1) * (big_n - k) * t;
-            let c = k * (jab + big_n) * (j + b1) * t2;
-            let center_offset = half_diff * (shape_sum_n - 2.0 * k * jab);
-            let u = (dx * (t * t2) + center_offset) * t1;
-            (u, c, a)
+            let (u, c, a) = hahn_centered_coef(k, a1, b1, big_n, half_diff, shape_sum_n);
+            (u(dx), c, a)
         },
-        RETRY_TOL,
+        DEGREE_RETRY_TOL,
     );
-    // Double-double replays lose precision near underflow.
-    if retry && q.is_finite() && !q.is_subnormal() {
+    if retry {
         hahn_q_n_retry(n, alpha, beta, big_n, x, q)
     } else {
         q
@@ -171,6 +166,10 @@ fn hahn_q_replay(original: f64, replay: impl FnOnce(f64) -> (Dd, bool)) -> f64 {
 // Near a root, the last subtraction amplifies errors in earlier steps.
 #[cold]
 fn hahn_q_n_retry(n: u32, alpha: f64, beta: f64, big_n: f64, x: f64, original: f64) -> f64 {
+    // Double-double replays lose precision near underflow.
+    if !original.is_finite() || original.is_subnormal() {
+        return original;
+    }
     let (a1, b1) = (Dd::new(alpha) + 1.0, Dd::new(beta) + 1.0);
     let y = hahn_q_replay(original, |tol| {
         hahn_q_n::<_, false>(n, a1, b1, Dd::new(big_n), Dd::new(x), tol)
@@ -391,6 +390,8 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
 
 /// Evaluate the Hahn polynomial $Q_n(x; \alpha, \beta, N)$ at a point.
 ///
+/// An array returns `[f64; L]` and a slice returns `Vec<f64>`, both with values in input order.
+///
 /// Not in SciPy.
 ///
 /// # Definition
@@ -422,8 +423,53 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
 /// - [`legendre_p`](crate::legendre_p): Legendre polynomials of the first kind $P_n$
 /// - [`hyp3f2`](crate::hyp3f2): Generalized hypergeometric function $_3F_2$
 #[must_use]
+#[inline]
 #[allow(non_snake_case)]
-pub fn eval_hahn(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
+pub fn eval_hahn<X: HahnArg>(n: u32, N: u32, alpha: f64, beta: f64, mut x: X) -> X::Output {
+    x.eval_hahn(n, N, alpha, beta)
+}
+
+/// Point input for [`eval_hahn`].
+pub trait HahnArg: crate::sealed::Sealed {
+    /// Polynomial value or values at the supplied points.
+    type Output;
+
+    /// Evaluate the Hahn polynomial at the supplied points.
+    fn eval_hahn(&mut self, n: u32, big_n: u32, alpha: f64, beta: f64) -> Self::Output;
+}
+
+impl HahnArg for f64 {
+    type Output = Self;
+
+    #[inline]
+    fn eval_hahn(&mut self, n: u32, big_n: u32, alpha: f64, beta: f64) -> f64 {
+        eval_hahn_scalar(n, big_n, alpha, beta, *self)
+    }
+}
+
+impl<const L: usize> HahnArg for [f64; L] {
+    type Output = Self;
+
+    #[inline]
+    fn eval_hahn(&mut self, n: u32, big_n: u32, alpha: f64, beta: f64) -> Self {
+        hahn_points(n, big_n, alpha, beta, self);
+        *self
+    }
+}
+
+impl HahnArg for &[f64] {
+    type Output = Vec<f64>;
+
+    #[inline]
+    fn eval_hahn(&mut self, n: u32, big_n: u32, alpha: f64, beta: f64) -> Vec<f64> {
+        let mut points = self.to_vec();
+        hahn_points(n, big_n, alpha, beta, &mut points);
+        points
+    }
+}
+
+#[allow(non_snake_case)]
+fn eval_hahn_scalar(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
     if !(alpha > -1.0 && beta > -1.0 && n <= N) {
         return f64::NAN;
     }
@@ -474,4 +520,86 @@ pub fn eval_hahn(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
     } else {
         hahn_q_n_centered(n, alpha, beta, big_nf, x)
     }
+}
+
+#[inline]
+fn hahn_centered_coef(
+    k: f64,
+    a1: f64,
+    b1: f64,
+    big_n: f64,
+    half_diff: f64,
+    shape_sum_n: f64,
+) -> (impl Fn(f64) -> f64, f64, f64) {
+    let ab2 = a1 + b1;
+    let j = k - 1.0;
+    let t = 2.0 * j + ab2;
+    let (t1, t2) = (t + 1.0, t + 2.0);
+    let jab = j + ab2;
+    // Clear the common denominator t(t+1)(t+2).
+    let a = jab * (k + a1) * (big_n - k) * t;
+    let c = k * (jab + big_n) * (j + b1) * t2;
+    let center_offset = half_diff * (shape_sum_n - 2.0 * k * jab);
+    (move |dx| (dx * (t * t2) + center_offset) * t1, c, a)
+}
+
+fn hahn_degree_block(
+    n: u32,
+    big_n: f64,
+    alpha: f64,
+    beta: f64,
+    x: [f64; POINT_BLOCK_LEN],
+) -> Option<[f64; POINT_BLOCK_LEN]> {
+    let (a1, b1) = (alpha + 1.0, beta + 1.0);
+    let half_diff = 0.5 * (alpha - beta);
+    let shape_sum_n = big_n * (alpha + beta);
+    let dx = x.map(|x| 0.5 * big_n - x);
+    let mut q0 = [1.0; POINT_BLOCK_LEN];
+    let mut q1 = x.map(|x| 1.0 - (a1 + b1) * x / (a1 * big_n));
+    let (mut p, mut q, mut diff) = (q0, q0, q0);
+    for k in 1..n {
+        let (u, v, w) = hahn_centered_coef(f64::from(k), a1, b1, big_n, half_diff, shape_sum_n);
+        p = core::array::from_fn(|i| u(dx[i]) * q1[i]);
+        q = q0.map(|q| v * q);
+        diff = core::array::from_fn(|i| p[i] - q[i]);
+        (q0, q1) = (q1, diff.map(|diff| diff / w));
+        // The scalar recurrence handles rescaling.
+        if q1.iter().any(|q| q.abs() > BIG) {
+            return None;
+        }
+    }
+    Some(core::array::from_fn(|i| {
+        if nearly_cancels(p[i], q[i], diff[i], DEGREE_RETRY_TOL) {
+            hahn_q_n_retry(n, alpha, beta, big_n, x[i], q1[i])
+        } else {
+            q1[i]
+        }
+    }))
+}
+
+fn hahn_points(n: u32, big_n: u32, alpha: f64, beta: f64, points: &mut [f64]) {
+    let scalar = |x| eval_hahn_scalar(n, big_n, alpha, beta, x);
+    let (nf, big_nf) = (f64::from(n), f64::from(big_n));
+    // Intersect the degree region with the centered recurrence's middle half.
+    let lo = nf.max(0.25 * big_nf);
+    let hi = big_nf - lo;
+    let ab2 = (alpha + 1.0) + (beta + 1.0);
+    if n < 2 || lo > hi || !(alpha > -1.0 && beta > -1.0 && ab2 <= big_nf) {
+        for point in points {
+            *point = scalar(*point);
+        }
+        return;
+    }
+    let centered = lo..=hi;
+    eval_point_blocks(
+        points,
+        |x| {
+            if x.iter().all(|x| centered.contains(x)) {
+                hahn_degree_block(n, big_nf, alpha, beta, x)
+            } else {
+                None
+            }
+        },
+        scalar,
+    );
 }
