@@ -1881,6 +1881,71 @@ fn test_bessel_zeros() {
     );
 }
 
+#[test]
+fn test_bessel_zeros_real_order() {
+    // Arb Newton roots, indexed by sign changes and interlacing.
+    for (v, expected) in [
+        (
+            7.25,
+            [
+                [11.372_042_254_162_074, 15.126_739_868_269_928, 18.605_794_513_173_464],
+                [8.845_823_544_510_43, 13.229_405_322_521_001, 16.841_970_033_806_476],
+                [9.188_945_499_051_786, 13.304_586_527_702_567, 16.886_333_684_475_22],
+                [11.250_791_489_404_782, 15.071_340_594_947_99, 18.568_513_114_898_27],
+            ],
+        ),
+        (
+            9_999.75,
+            [
+                [10_039.778_695_719_738, 10_069.798_955_068_627, 10_094.416_779_714_004],
+                [10_017.174_329_214_024, 10_055.383_677_933_769, 10_082.374_422_579_342],
+                [10_019.832_132_239_585, 10_055.778_301_100_044, 10_082.558_458_319_945],
+                [10_039.027_665_551_4, 10_069.543_477_045_885, 10_094.275_320_410_157],
+            ],
+        ),
+        (
+            1e8,
+            [
+                [100_000_861.368_360_6, 100_001_506.020_255_94, 100_002_033.804_038_6],
+                [100_000_375.326_695_98, 100_001_196.650_432_97, 100_001_775.749_135_5],
+                [100_000_432.400_209_19, 100_001_205.085_432_93, 100_001_779.668_538_6],
+                [100_000_845.280_831_43, 100_001_500.569_853_13, 100_002_030.796_273_11],
+            ],
+        ),
+    ] {
+        for (row, want) in xsf::bessel_zeros::<3>(v).iter().zip(&expected) {
+            xsref::np_assert_allclose!(row, want, rtol = 4e-15, atol = 0.0);
+        }
+    }
+}
+
+#[test]
+fn test_bessel_zeros_first_j_prime() {
+    // Arb roots for v = 0 and v = 1e-16 at the exact f64 inputs.
+    let zero = xsf::bessel_zeros::<1>(0.0)[1];
+    let small = xsf::bessel_zeros::<1>(1e-16)[1];
+    xsref::np_assert_allclose!(&zero, &[3.831_705_970_207_512_5], rtol = 4e-15, atol = 0.0);
+    xsref::np_assert_allclose!(&small, &[1.414_213_562_373_095e-8], rtol = 4e-15, atol = 0.0);
+}
+
+#[test]
+fn test_bessel_zeros_invalid_real_order() {
+    for v in [-0.5, f64::NAN, f64::NEG_INFINITY, f64::INFINITY, f64::MAX] {
+        assert!(
+            xsf::bessel_zeros::<3>(v)
+                .into_iter()
+                .flatten()
+                .all(f64::is_nan)
+        );
+    }
+}
+
+#[test]
+#[should_panic(expected = "N must be at most 1200")]
+fn test_bessel_zeros_n1201() {
+    let _ = xsf::bessel_zeros::<1201>(0.0);
+}
+
 xsref::tests! {
     // Bessel integrals
     test_it1j0y0: "it1j0y0", "d-d_d", |x| xsf::it1j0y0(x[0]);
@@ -2316,6 +2381,7 @@ fn test_jahnke_emden_lambda() {
 #[test]
 fn test_bessel_zeros_n0() {
     assert_eq!(xsf::bessel_zeros::<0>(0), [[]; 4]);
+    assert_eq!(xsf::bessel_zeros::<0>(0.5), [[]; 4]);
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use core::ops::{Add, Mul};
 
-use core::f64::consts::{FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, LN_2, PI, TAU};
+use core::f64::consts::{FRAC_1_SQRT_2, FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, LN_2, PI, TAU};
 
 use num_complex::Complex;
 use num_traits::ToPrimitive;
@@ -2241,24 +2241,7 @@ pub fn bessel_ke<T: BesselArg>(v: f64, z: T) -> T {
 
 // Zeros
 
-/// Compute $N$ zeros of Bessel functions $J_v(x)$, $J_v\'(x)$, $Y_v(x)$, and $Y_v\'(x)$
-///
-/// Corresponds to [`scipy.special.jnyn_zeros`][scipy].
-///
-/// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.jnyn_zeros.html
-///
-/// # Panics
-/// - Panics if `N` is greater than 1200
-///
-/// # See also
-/// - [`bessel_j`]: Bessel function $J_v(z)$
-/// - [`bessel_y`]: Bessel function $Y_v(z)$
-#[doc(alias = "jnyn_zeros")]
-#[must_use]
-#[inline]
-pub fn bessel_zeros<const N: usize>(v: u32) -> [[f64; N]; 4] {
-    assert!(N <= 1200, "N must be at most 1200");
-
+fn bessel_zeros_u32<const N: usize>(v: u32) -> [[f64; N]; 4] {
     let (mut j, mut jp) = ([f64::NAN; N], [f64::NAN; N]);
     let (mut y, mut yp) = ([f64::NAN; N], [f64::NAN; N]);
     if N == 0 || v > 100_000_000 {
@@ -2271,6 +2254,165 @@ pub fn bessel_zeros<const N: usize>(v: u32) -> [[f64; N]; 4] {
     }
     specfun::jyzo(v.try_into().unwrap(), N.try_into().unwrap(), &mut j, &mut jp, &mut y, &mut yp);
     [j, jp, y, yp]
+}
+
+// Keep Newton iterates inside the bracket for this particular zero.
+fn polish_bessel_zero(
+    (mut lo, mut hi): (f64, f64),
+    positive: bool,
+    evaluate: impl Fn(f64) -> (f64, f64),
+) -> f64 {
+    // The geometric midpoint also works for the first J' zero, which scales as sqrt(v).
+    let mut x = lo.sqrt() * hi.sqrt();
+    // Allow a full f64 mantissa's worth of bisections.
+    for _ in 0..64 {
+        let (f, df) = evaluate(x);
+        if !f.is_finite() {
+            break;
+        }
+        if f == 0.0 {
+            return x;
+        }
+        let step = f / df;
+        if step.abs() <= f64::EPSILON * x {
+            return (x - step).clamp(lo, hi);
+        }
+        if f.is_sign_positive() == positive {
+            lo = x;
+        } else {
+            hi = x;
+        }
+        let next = x - step;
+        let next = if lo < next && next < hi {
+            next
+        } else {
+            lo.midpoint(hi)
+        };
+        if next == x {
+            return x;
+        }
+        x = next;
+    }
+    f64::NAN
+}
+
+fn bessel_zeros_f64<const N: usize>(v: f64) -> [[f64; N]; 4] {
+    let mut zeros = [[f64::NAN; N]; 4];
+    // At 2^53 and above, the recurrence cannot evaluate the adjacent order v + 1.
+    if N == 0 || !v.is_finite() || v < 0.0 || v >= 2.0 / f64::EPSILON {
+        return zeros;
+    }
+
+    let pairs = |f: fn(f64, f64) -> f64, x, derivative| {
+        let z = f(v, x);
+        let r = v / x;
+        // DLMF 10.6.2 and Bessel's equation (10.2.1).
+        let dz = r * z - f(v + 1.0, x);
+        if derivative {
+            (dz, -(1.0 - r) * (1.0 + r) * z - dz / x)
+        } else {
+            (z, dz)
+        }
+    };
+    // Both first zeros exceed max(v, 1/2), by DLMF 10.21.3 and 10.21(iv).
+    let mut prev = v.max(0.5);
+    let mut scan = prev;
+    let min_stride = PI * FRAC_1_SQRT_2;
+    let max_stride = min_stride + v.cbrt();
+    let skip = usize::from(v == 0.0); // Exclude the zero of J'_0 at the origin.
+    for k in 0..N + skip {
+        let positive = k % 2 == 0;
+        // For x >= 2v the potential is at least 3/4, so a zero and the next scan point fit in TAU.
+        let limit = scan.max(2.0 * v) + TAU;
+        let j = loop {
+            let lo = scan;
+            // The potential of sqrt(x) J_v(x) is at most 2 and increases for v >= 1/2.
+            // Its value at the far end of the longest step permits wider steps near x = v.
+            let horizon = scan + max_stride;
+            let r = v / horizon;
+            let q = (1.0 - r) * (1.0 + r) + (0.5 / horizon).powi(2);
+            scan += (FRAC_PI_2 / q.sqrt()).clamp(min_stride, max_stride);
+            let value = bessel_j(v, scan);
+            if scan > limit || !value.is_finite() {
+                return zeros;
+            }
+            if value == 0.0 {
+                break scan;
+            }
+            if value.is_sign_positive() != positive {
+                break polish_bessel_zero((lo, scan), positive, |x| pairs(bessel_j, x, false));
+            }
+        };
+        if !j.is_finite() {
+            break;
+        }
+
+        // DLMF 10.21.3 orders the zeros as j' < y < y' < j in each interval.
+        if let Some(i) = k.checked_sub(skip) {
+            let lo = if k == 0 { v } else { prev };
+            zeros[1][i] = polish_bessel_zero((lo, j), positive, |x| pairs(bessel_j, x, true));
+        }
+        if k < N {
+            let y = polish_bessel_zero((prev, j), !positive, |x| pairs(bessel_y, x, false));
+            let yp = polish_bessel_zero((y, j), positive, |x| pairs(bessel_y, x, true));
+            zeros[0][k] = j;
+            zeros[2][k] = y;
+            zeros[3][k] = yp;
+        }
+        prev = j;
+    }
+    zeros
+}
+
+/// Order type for [`bessel_zeros`].
+pub trait BesselZerosOrder: crate::sealed::Sealed {
+    /// Evaluates [`bessel_zeros`] for this order.
+    ///
+    /// # Panics
+    /// See [`bessel_zeros`].
+    fn bessel_zeros<const N: usize>(self) -> [[f64; N]; 4];
+}
+
+impl BesselZerosOrder for u32 {
+    #[inline]
+    fn bessel_zeros<const N: usize>(self) -> [[f64; N]; 4] {
+        assert!(N <= 1200, "N must be at most 1200");
+        bessel_zeros_u32(self)
+    }
+}
+
+impl BesselZerosOrder for f64 {
+    #[inline]
+    fn bessel_zeros<const N: usize>(self) -> [[f64; N]; 4] {
+        assert!(N <= 1200, "N must be at most 1200");
+        bessel_zeros_f64(self)
+    }
+}
+
+/// Positive zeros of $J_v(x)$, $J_v\'(x)$, $Y_v(x)$, and $Y_v\'(x)$
+///
+/// # Definition
+/// Returns the first `N` positive zeros of each function in the respective rows, each in
+/// ascending order.
+/// Negative or non-finite real orders return NaN in every entry. Unresolved zeros return NaN.
+///
+/// # Panics
+/// Panics if `N` exceeds 1200.
+///
+/// # Types
+/// - `v`: [`u32`] for integer order or [`f64`] for real order
+///
+/// # See also
+/// - [`bessel_j`]
+/// - [`bessel_y`]
+/// - [`scipy.special.jnyn_zeros`][scipy]
+///
+/// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.jnyn_zeros.html
+#[doc(alias = "jnyn_zeros")]
+#[must_use]
+#[inline]
+pub fn bessel_zeros<const N: usize>(v: impl BesselZerosOrder) -> [[f64; N]; 4] {
+    v.bessel_zeros()
 }
 
 /// The first `N` real or complex zeros of `Y0`, `Y1` (`kf = 1`) or `Y1'` (`kf = 2`), and the
