@@ -1576,7 +1576,7 @@ fn nct_quad<const SCALED: bool>(t: f64, df: f64, nc: f64) -> f64 {
     let above = quad_unimodal(integrand, s0, f64::INFINITY, mode, width, EPSREL);
     let head = nct_head::<SCALED>(a, nc, t * w0, w0, above);
     if reflect {
-        // P(T <= t) >= P(T <= 0) >= 1/2.
+        // For the unreflected t > 0 > nc, P(T <= t) >= P(T <= 0) >= 1/2.
         return (1.0 - (Dd::new(head) + above)).hi.clamp(0.5, 1.0);
     }
 
