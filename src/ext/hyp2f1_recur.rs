@@ -1517,6 +1517,39 @@ fn chu_vandermonde(n: f64, b: Dd, c: Dd, round_subnormal: bool) -> Option<Scaled
     }
 }
 
+// The direct series, if a bound on its term ratios shows that it is short.
+#[cold]
+fn short_direct(a: Dd, b: Dd, c: Dd, w: Dd) -> Option<Scaled> {
+    let dist = (c.hi - c.hi.round()).abs();
+    if b.lo != 0.0
+        || c.lo != 0.0
+        || c.hi >= -1.0
+        || dist == 0.0
+        || !(2.0 * c.hi..c.hi).contains(&b.hi)
+    {
+        return None;
+    }
+
+    // For 0 < a <= 1, the ratios are at most w (1 + gap/|c + k|), with w = 1 - 2h. Outside
+    // |c + k| < d that is at most 1 - h, and inside, for at most 2d + 1 ratios,
+    // (1 - h) 2^growth, as 2^growth bounds 1 + gap/dist.
+    let h = (1.0 - w.hi) / 2.0;
+    let gap = c.hi - b.hi;
+    let d = (gap / h).floor() + 1.0;
+    let growth = f64::from(frexp_f64(gap / dist).1.max(0) + 1);
+    // (1 - h)^n <= 2^(-nh). Include 1/h for the geometric tail and target MACHEP / 2.
+    let bits = f64::from(f64::MANTISSA_DIGITS) + f64::from(2 - frexp_f64(h).1);
+    let n = ((bits + (2.0 * d + 1.0) * growth) / h).floor() + 1.0;
+    // The partial sum is at least 1 before the pole. Only try if the sum is short.
+    if n >= (-c.hi).min(-b.hi * (1.0 - w.hi)) || n > HYP2F1_MAXITER as f64 {
+        return None;
+    }
+    let mut budget = n;
+    let mut y = series_weighted(a, b, c, w, &mut budget, None, n)?;
+    y.err += MACHEP / 2.0;
+    (y.err <= HYP2F1_ETHRESH).then_some(y)
+}
+
 /// `F(a, b; c; x)` by steps 1 to 5, with `ln_1mx = ln(1 - x)`
 fn hyp2f1_recur_dd(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd) -> Option<Scaled> {
     // `z`, `w`, and the combinations `(p, q, s)` of step 1
@@ -1540,6 +1573,11 @@ fn hyp2f1_recur_dd(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd) -> Option<Scaled> {
     let poly = hyp2f1_poly(combinations, c, w, ln_1mx, (one_mz, ln_1mz));
     if err_of(poly) <= HYP2F1_RECUR_TOL {
         return poly;
+    }
+    if x >= HYP2F1_RECUR_NEAR1 && a.hi > 0.0 && a <= Dd::ONE {
+        if let Some(y) = short_direct(a, b, c, w) {
+            return Some(y);
+        }
     }
     // the 1/x transformation (step 4), or the 1/t transformation (step 5)
     let try_recip = || recip_of_x(a, b, c, x, ln_1mx, false);
