@@ -74,8 +74,8 @@ pub(crate) fn polylog_neg_exp(s: f64, x: f64) -> f64 {
     const LOG_ROUNDOFF_LIMIT: f64 = -40.0;
     // Keep the peak index below |x| on this path and cap the backward sum at 31 terms.
     const MAX_SERIES_PEAK: u32 = 32;
-    // First power of two d with 4 * 2^(-d) < EPSILON, including the 2*zeta(d) coefficient bound.
-    const UNSHIFTED_EM_DEGREE: u32 = (f64::MANTISSA_DIGITS + 2).next_power_of_two();
+    // A degree d with 4 * 2^(-d) < EPSILON, including the 2*zeta(d) coefficient bound.
+    const UNSHIFTED_EM_BOUND_DEGREE: f64 = 64.0;
 
     if !s.is_finite() || x.is_nan() {
         return f64::NAN;
@@ -95,7 +95,7 @@ pub(crate) fn polylog_neg_exp(s: f64, x: f64) -> f64 {
     }
     // Tiny fugacity can coexist with large later terms at orders that need scaling.
     if x < LOG_ROUNDOFF_LIMIT && s < MIN_DIRECT_ORDER {
-        // The peak follows the last ratio exp(x - s*log1p(1/k)) of at least one.
+        // The peak follows the last magnitude ratio exp(x - s*log1p(1/k)) of at least one.
         let peak = ((x / s).exp_m1().recip() as u32).saturating_add(1);
         if peak <= MAX_SERIES_PEAK {
             return scaled_negative_series(s, x, peak);
@@ -124,7 +124,7 @@ pub(crate) fn polylog_neg_exp(s: f64, x: f64) -> f64 {
     }
     let q = c64(x, PI);
     // For k = 0..d, the mean of (|s| + k)/x is at most 1/2, bounding the degree-d correction.
-    if x >= f64::from(UNSHIFTED_EM_DEGREE) + 2.0 * s.abs() {
+    if x >= UNSHIFTED_EM_BOUND_DEGREE + 2.0 * s.abs() {
         let correction = hurwitz(s, q, 0, |w| (w / x).powf(s)).re;
         let g = rgamma(s + 1.0);
         // Split x^s into two factors to keep the gamma-normalized product in range.
@@ -136,7 +136,6 @@ pub(crate) fn polylog_neg_exp(s: f64, x: f64) -> f64 {
         return f64::from(sign) * C64::from(correction).mul_exp(s.mul_add(x.ln(), -lg)).re - back;
     }
     let value = inversion_correction(s, q, true).re - back;
-    // Use the pole sum in its usual order range if inversion produces NaN.
     if value.is_nan() && s < -1.0 {
         pole_sum(s, q, true).re
     } else {
