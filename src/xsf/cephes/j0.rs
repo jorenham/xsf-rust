@@ -8,7 +8,7 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use crate::utils::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI};
+use crate::utils::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, pow2};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use core::f64::consts::{FRAC_2_PI, FRAC_PI_4};
 
@@ -135,7 +135,10 @@ pub(crate) fn j0(mut x: f64) -> f64 {
     }
 
     if x <= 5.0 {
-        // Unlike in xsf (scipy/xsf#162), there's no separate `x < 3e-8` case that returns 1.
+        // Unlike in xsf, return 1 only where 1 - x*x/4 rounds to 1.
+        if x <= pow2(-26) {
+            return 1.0;
+        }
         let z = x * x;
         if x < 1.0e-5 {
             return 1.0 - z / 4.0;
@@ -191,13 +194,15 @@ pub(crate) fn j0(mut x: f64) -> f64 {
 /// ```
 pub(crate) fn y0(x: f64) -> f64 {
     if x <= 5.0 {
-        if x == 0.0 {
-            return f64::NEG_INFINITY;
-        } else if x < 0.0 {
-            return f64::NAN;
+        // Unlike in xsf, use the limit only where both rational sums and j0 round to it.
+        if x <= pow2(-28) {
+            if x == 0.0 {
+                return f64::NEG_INFINITY;
+            } else if x < 0.0 {
+                return f64::NAN;
+            }
+            return J0_YP[7] / J0_YQ[6] + FRAC_2_PI * x.ln();
         }
-        // Unlike in xsf (scipy/xsf#162), there's no separate `x < 3e-8` case that uses the limit
-        // for `z -> 0`.
         let z = x * x;
         let mut w = polevl(z, &J0_YP) / p1evl(z, &J0_YQ);
         w += FRAC_2_PI * x.ln() * j0(x);
