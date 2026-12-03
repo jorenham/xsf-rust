@@ -33,6 +33,8 @@ const ORIGIN_RADIUS: f64 = 1e-5;
 // The cubic recurrence coefficient overflows if comparable parameters reach this size.
 const JACOBI_QUADRATIC_MIN_PARAM: f64 = pow2(342);
 
+// Rust 1.88 and older miss that associated type bounds reach `PointValues` and `PointBuffer`.
+#[allow(unreachable_pub)]
 mod sealed {
     use super::map_points;
 
