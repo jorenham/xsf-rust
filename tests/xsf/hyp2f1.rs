@@ -96,6 +96,20 @@ fn test_hyp2f1_terminating_euler_above_one() {
 }
 
 #[test]
+fn test_hyp2f1_tiny_upper_huge_negative_x() {
+    // Arb at the exact binary64 inputs.
+    for (a, b, c, x, expected) in [
+        (1e-20, -1.5, 3.0, -1e10, 1.000_001_523_809_525_5),
+        (1.5e-19, -5.5, 3.0, -1e30, 1.118_881_118_881_119e144),
+        (1.5e-19, -5.5, 3.0, -1e59, 3.538_212_766_621_962_3e303),
+        (1e-16, -0.5, -0.25, -1e30, 0.760_371_953_052_875),
+    ] {
+        let values = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+        np_assert_allclose!(values, [expected; 2], rtol = 4e-15);
+    }
+}
+
+#[test]
 fn test_hyp2f1_tiny_upper_balance_minus_one() {
     let (a, b) = (0.527, 3.7e-16);
     let (p, q) = (-0.1, -2e-7);
