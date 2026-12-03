@@ -76,6 +76,18 @@ fn test_wright_bessel_peak() {
 }
 
 #[test]
+fn test_wright_bessel_small_a_large_x() {
+    // Arb references.
+    let (a, b, x) = (1e-7, 0.5, 1e5);
+    assert_eq!(xsf::wright_bessel(a, b, x), f64::INFINITY);
+    let log = xsf::log_wright_bessel(a, b, x);
+    xsref::np_assert_allclose!(&[log], &[99_999.447_026_181_52], rtol = 1e-14);
+
+    let value = xsf::wright_bessel(0.01, 79.0, 1e3);
+    xsref::np_assert_allclose!(&[value], &[2.853_847_653_072_93e300], rtol = 1e-13);
+}
+
+#[test]
 fn test_wright_bessel_asymptotic() {
     // unlike in xsf, the series around the maximum term just above Z = 14 + b^2 / (2 (1 + a)) (Arb)
     let abx = [(0.5, 10.0, 709.782_712_893_384_1), (4.0, 1.0, 224_388.0)];

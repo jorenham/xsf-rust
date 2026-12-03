@@ -31,6 +31,8 @@ use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
 // rgamma_zero: smallest value x for which rgamma(x) == 0 as x gets large
 const RGAMMA_ZERO: f64 = 178.472_411_158_866_38;
+const EXP_INF: f64 = 709.782_712_893_384_1;
+const PEAK_SERIES_MIN_Z: f64 = 10.0;
 
 fn exp_rgamma(x: f64, y: f64) -> f64 {
     /* Compute exp(x) / gamma(y) = exp(x) * rgamma(y).
@@ -1031,7 +1033,7 @@ const WB_W_LEGENDRE: [f64; 50] = [
  * Call: python _precompute/wright_bessel.py 4 */
 const WB_A: [f64; 6] = [0.410_37, 0.308_33, 6.995_2, 18.382, -2.856_6, 2.112_2];
 
-fn wright_bessel_integral<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
+fn wright_bessel_integral<const LOG_WB: bool>(a: f64, b: f64, x: f64, eps_max: f64) -> f64 {
     /* 5. Integral representation
      *
      * K(a, b, x, r) = exp(-r + x * r^(-a) * cos(pi*a)) * r^(-b)
@@ -1097,6 +1099,8 @@ fn wright_bessel_integral<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
     // safeguard, higher better for larger a, lower better for tiny a.
     eps = eps.min(150.);
     eps = eps.max(3.); // 3 seems to be a pretty good choice in general.
+    // Unlike in xsf, the caller may cap the radius further.
+    eps = eps.min(eps_max);
 
     // We factor out exp(-exp_term) from wb_Kmod and wb_P to avoid overflow of
     // exp(..).
@@ -1126,12 +1130,20 @@ fn wright_bessel_integral<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
     res2 *= FRAC_PI_2;
     res2 *= eps.powf(1.0 - b);
 
-    if !LOG_WB {
-        // Remember the factored out exp_term from wb_Kmod and wb_P
-        exp_term.exp() / PI * (res1 + res2)
-    } else {
+    let sum = res1 + res2;
+    // Unlike in xsf, combine an overflowing scale and positive integral in log space.
+    if LOG_WB || (exp_term >= EXP_INF && sum > 0.0) {
+        let log_sum = if !LOG_WB && sum < PI * f64::MIN_POSITIVE {
+            sum.ln() - PI.ln()
+        } else {
+            (sum / PI).ln()
+        };
         // logarithm of Wright's function
-        exp_term + ((res1 + res2) / PI).ln()
+        let log = exp_term + log_sum;
+        if LOG_WB { log } else { log.exp() }
+    } else {
+        // Remember the factored out exp_term from wb_Kmod and wb_P
+        exp_term.exp() / PI * sum
     }
 }
 
@@ -1168,8 +1180,6 @@ fn wright_bessel_t<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
      *     the Real Arguments' Values, Fractional Calculus and Applied Analysis 11(1)
      *     http://sci-gems.math.bas.bg/jspui/bitstream/10525/1298/1/fcaa-vol11-num1-2008-57p-75p.pdf
      */
-    const EXP_INF: f64 = 709.782_712_893_384_1;
-
     if a.is_nan() || b.is_nan() || x.is_nan() {
         return f64::NAN;
     }
@@ -1291,10 +1301,18 @@ fn wright_bessel_t<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
     // Unlike in xsf, the series around the maximum term where the integral loses accuracy (large
     // b, or large Z and x), with about 20 sqrt(k_max) <= 20 sqrt(Z / a) terms. This includes
     // xsf's NaN domain a in [0.5, 1.8], b >= 100, x >= 1e5.
-    if (b >= 80.0 || (Z >= 10.0 && x >= 200.0)) && series {
+    if (b >= 80.0 || (Z >= PEAK_SERIES_MIN_Z && x >= 200.0)) && series {
         return wb_large_a::<LOG_WB>(a, b, x);
     }
-    wright_bessel_integral::<LOG_WB>(a, b, x)
+    // For a <= 1, cos(a*phi) decreases on [0, pi].
+    // At r = 1 + Z + b >= Z, the phase slope r - a*x/r^a + 1 - b is positive.
+    // Unlike in xsf, cap the radius at this bound within the series budget.
+    let eps_max = if a <= 1.0 && series && Z < PEAK_SERIES_MIN_Z && x >= EXP_INF {
+        1.0 + Z + b
+    } else {
+        f64::INFINITY
+    };
+    wright_bessel_integral::<LOG_WB>(a, b, x, eps_max)
 }
 
 /// Wright's generalized Bessel function $\Phi(a, b; x)$
