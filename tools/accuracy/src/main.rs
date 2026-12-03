@@ -217,6 +217,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         },
         ("round", &[x]) => xsf::round(x),
         ("wrightomega", &[x]) => xsf::wrightomega(x),
+        ("stirling1", &[n, k]) => xsf::stirling1::<f64>(n as u32, k as u32),
         ("stirling2", &[n, k]) => xsf::stirling2::<f64>(n as u32, k as u32),
         _ => eval_xsf_2(f, a),
     })

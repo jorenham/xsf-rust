@@ -61,6 +61,7 @@ impl Stirling2Output for f64 {
 /// - `T` (required): unsigned integer or `f64` return type
 ///
 /// # See also
+/// - [`stirling1`](crate::stirling1): Stirling number of the first kind $s(n,k)$
 /// - [`comb`](crate::comb): $k$-combinations of $n$ things, $_nC_k$
 /// - [`perm`](crate::perm): $k$-permutations of $n$ things, $_nP_k$
 ///
