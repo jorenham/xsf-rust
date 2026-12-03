@@ -1567,19 +1567,18 @@ fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(
     if pfaff_err < canc || pfaff_ok && !(normal && full < pfaff_err.min(HYP2F1_RECIP_MAX_ERR)) {
         // Unlike in xsf, check the selected Pfaff sum by scaled 1/x when a tiny
         // upper can hide the tail near the endpoint.
-        if x <= 1.0 - 1.0 / HYP2F1_RECUR_TOL
+        let suspect = x <= 1.0 - 1.0 / HYP2F1_RECUR_TOL
             && a.abs().min(b.abs()) < HYP2F1_EPS
-            && (!sum.is_finite() || less_accurate(pfaff, sum, HYP2F1_RECIP_MAX_ERR))
-        {
-            let scaled = hyp2f1_recur(a, b, c, x)
-                .map(Scaled::to_f64)
-                .filter(is_accurate);
-            if let Some((y, _)) = scaled.filter(|(y, _)| y.is_infinite()) {
-                return y;
-            }
-            return prefer_recur(pfaff, scaled);
-        }
-        return pfaff;
+            && (!sum.is_finite() || less_accurate(pfaff, sum, HYP2F1_RECIP_MAX_ERR));
+        let scaled = suspect
+            .then(|| hyp2f1_recur(a, b, c, x))
+            .flatten()
+            .map(Scaled::to_f64)
+            .filter(is_accurate);
+        return match scaled {
+            Some((y, _)) if y.is_infinite() => y,
+            _ => prefer_recur(pfaff, scaled),
+        };
     }
     prefer_recur(sum, saved)
 }
