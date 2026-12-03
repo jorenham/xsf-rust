@@ -136,16 +136,14 @@ pub(crate) fn j0(mut x: f64) -> f64 {
 
     if x <= 5.0 {
         // Unlike in xsf (x < 3e-8), return 1 only where 1 - x*x/4 rounds to 1.
-        if x <= pow2(-26) {
-            return 1.0;
-        }
-        let z = x * x;
-        if x < 1.0e-5 {
-            return 1.0 - z / 4.0;
-        }
-
-        let p = (z - J0_DR1) * (z - J0_DR2);
-        return p * polevl(z, &J0_RP) / p1evl(z, &J0_RQ);
+        return if x <= pow2(-26) {
+            1.0
+        } else if x < 1.0e-5 {
+            1.0 - x * x / 4.0
+        } else {
+            let z = x * x;
+            (z - J0_DR1) * (z - J0_DR2) * polevl(z, &J0_RP) / p1evl(z, &J0_RQ)
+        };
     }
 
     let w = 5.0 / x;
@@ -194,20 +192,17 @@ pub(crate) fn j0(mut x: f64) -> f64 {
 /// ```
 pub(crate) fn y0(x: f64) -> f64 {
     if x <= 5.0 {
+        if x < 0.0 {
+            return f64::NAN;
+        }
         // Unlike in xsf (x < 3e-8), use the limit only where both rational sums round to their
         // last coefficients and j0 to 1.
-        if x <= pow2(-28) {
-            if x == 0.0 {
-                return f64::NEG_INFINITY;
-            } else if x < 0.0 {
-                return f64::NAN;
-            }
-            return J0_YP[7] / J0_YQ[6] + FRAC_2_PI * x.ln();
-        }
-        let z = x * x;
-        let mut w = polevl(z, &J0_YP) / p1evl(z, &J0_YQ);
-        w += FRAC_2_PI * x.ln() * j0(x);
-        return w;
+        return if x <= pow2(-28) {
+            J0_YP[7] / J0_YQ[6] + FRAC_2_PI * x.ln()
+        } else {
+            let z = x * x;
+            polevl(z, &J0_YP) / p1evl(z, &J0_YQ) + FRAC_2_PI * x.ln() * j0(x)
+        };
     }
 
     let w = 5.0 / x;
