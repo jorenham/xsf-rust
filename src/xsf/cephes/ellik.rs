@@ -167,7 +167,7 @@ pub(crate) fn ellik(mut phi: f64, m: f64) -> f64 {
         npio2 += 1.0;
     }
     let mut k = if npio2 != 0.0 {
-        // Unlike in xsf, keep the residual using both parts of pi/2.
+        // Unlike in xsf, fuse the high-part subtraction and subtract the low part of pi/2.
         phi = (-npio2).mul_add(FRAC_PI_2, phi) - npio2 * FRAC_PI_2_DD.lo;
         ellpk(a)
     } else {
@@ -184,7 +184,7 @@ pub(crate) fn ellik(mut phi: f64, m: f64) -> f64 {
             break 'done ellik_neg_m(phi, m);
         }
         let mut b = a.sqrt();
-        // Unlike in xsf, use the original amplitude's tangent to resolve the pole accurately.
+        // Unlike in xsf, take the tangent of the original amplitude, negated if the residual was.
         let mut t = if sign < 0 { -amplitude } else { amplitude }.tan();
         if t.abs() > 10.0 {
             /* Transform the amplitude */

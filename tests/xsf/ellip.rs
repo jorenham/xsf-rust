@@ -142,8 +142,8 @@ fn test_ellipkinc_m1_pi2() {
 fn test_ellipkinc_near_pi() {
     // Arb at the exact f64 inputs.
     xsref::np_assert_allclose!(
-        [xsf::ellipkinc(PI, -1e6), xsf::ellipkinc(PI, -9e29)],
-        [0.016_588_095_633_181_116, 7.550_344_855_427_38e-14],
+        [xsf::ellipkinc(11.0 * PI, -1e6), xsf::ellipkinc(PI, -9e29)],
+        [0.182_469_051_964_988_75, 7.550_344_855_427_38e-14],
         rtol = 3e-15
     );
 }
