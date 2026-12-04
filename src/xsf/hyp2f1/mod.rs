@@ -2487,6 +2487,7 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         hyp2f1_transform1_near_balance(a, b, c, w)
             .map_or_else(|| (unpaired(), 1.0 / balance.abs()), |paired| (paired, 0.0))
     };
+    let initial = estimate.value;
     // Unlike in xsf, retry a lossy sum with Maclaurin, stopping when it cannot win.
     if c > 0.0 && estimate.is_lossy() {
         // Put the smaller positive upper parameter first near a negative integer balance.
@@ -2545,7 +2546,24 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     } else {
         value
     };
-    retry(value, lossy)
+    let value = retry(value, lossy);
+    if offset < HYP2F1_EPS && balance < 0.0 && c > 0.0 && value == initial {
+        return retry_rounded_limit(a, b, c, z, balance.round(), value);
+    }
+    value
+}
+
+// Unlike in xsf, check a surviving integer limit if rounding x + m loses its pole distance.
+#[cold]
+fn retry_rounded_limit(a: f64, b: f64, c: f64, z: C64, m: f64, value: C64) -> C64 {
+    let lost = |x: f64| (x + m) - m != x && pole_rounding(x + m) > HYP2F1_ETHRESH;
+    if !lost(a) && !lost(b) {
+        return value;
+    }
+    // Even allowing for continuation error, the limit must miss the target tolerance.
+    hyp2f1_continuation_estimate(a, b, c, z, value.into())
+        .filter(|f| (f.value - value).norm() > f.error + HYP2F1_ETHRESH * value.norm())
+        .map_or(value, |f| f.value)
 }
 
 /// The offset of a - b from an integer below which `hyp2f1_inverse` pairs the two 1/z series,
@@ -3061,7 +3079,18 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     }
     /* 1 - z transformation (DLMF 15.8.4). */
     if in_annulus {
-        return hyp2f1_near_one(a, b, c, z, z_abs);
+        let value = hyp2f1_near_one(a, b, c, z, z_abs);
+        // Unlike in xsf, retry a NaN with a and b swapped if the Gauss series confirms it.
+        let d = c - b - a;
+        let limit = d != c - a - b && (d - d.round()).abs() < HYP2F1_EPS;
+        if value.is_nan() && limit && b.abs() <= 1.0 && z_abs < 1.0 {
+            let retry = hyp2f1_near_one(b, a, c, z, z_abs);
+            let tol = HYP2F1_ETHRESH * retry.linf_norm();
+            return centered_series(b, a, c, z, 0.0)
+                .filter(|s| s.error + (s.value - retry).norm() < tol)
+                .map_or(value, |_| retry);
+        }
+        return value;
     }
     /* 1/z transformation (DLMF 15.8.2). */
     hyp2f1_inverse(a, b, c, z, z_abs)
