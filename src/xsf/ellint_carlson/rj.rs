@@ -574,7 +574,8 @@ pub(super) fn rj_cplx(x: C64, y: C64, z: C64, p: C64) -> C64 {
     let mut xyz = [x, y, z];
     sort_by(&mut xyz, rjimpl::rcmp);
     let [x, y, z] = xyz;
-    if !(y.re < 0.0 && z.re > 0.0 && x.im.abs().min(y.im.abs()) > 0.0) {
+    // Unlike in xsf, signed zeros in x and y select cut lips.
+    if !(y.re < 0.0 && z.re > 0.0) {
         return ordinary();
     }
 
@@ -666,6 +667,10 @@ fn rj_same_lip(
 fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
     let crosses_cut = !same_sign(x.im, y.im);
     if crosses_cut && x.re == y.re {
+        // Coincident roots on opposite lips are singular.
+        if x.im == y.im {
+            return None;
+        }
         // Rotate the largest imaginary offset to the right.
         let side = [y.im, z.im, p.im]
             .into_iter()
@@ -876,8 +881,8 @@ fn rj_repeated(
     // Unlike in xsf, use DLMF 19.20.8 on exact repeats: RJ(w,w,z,p) = 3 (RC(z,w)-RC(z,p))/(p-w).
     let repeated = |w: C64| {
         let left = rc_value(z, w)?;
-        // Unlike in xsf, restore the lip residue omitted by RC for subnormal Im w.
-        let left = if w.im.is_subnormal() {
+        // Unlike in xsf, restore the lip residue omitted by RC for zero or subnormal Im w.
+        let left = if argcheck::too_small(w.im) {
             left + c64(0.0, -FRAC_PI_2.copysign(w.im)) / (z - w).sqrt()
         } else {
             left

@@ -734,6 +734,19 @@ fn rj_on_both_lips(x: f64, y: f64, offset: f64, z: Complex64, p: Complex64) -> [
 }
 
 #[test]
+fn test_elliprj_signed_zero_lips() {
+    // Arb limits at the exact binary64 real parts.
+    for (y, expected) in [
+        (-1.01, [-0.163_916_978_106_150_16, -1.107_493_089_565_331_4]),
+        (-1.0, [-0.162_172_923_257_217_8, -1.110_720_734_539_591_5]),
+    ] {
+        for actual in rj_on_both_lips(-1.0, y, 0.0, ONE, 2.0 * ONE) {
+            xsref::np_assert_allclose!(actual, expected, rtol = 5e-15);
+        }
+    }
+}
+
+#[test]
 fn test_elliprj_rotated_component_cancellation() {
     for (y, offset, z, pole, re, im) in [
         (-1.0, 3e-14, 1e-7, 2.55e7, f64::NAN, -1.847_995_513_712_042e-7),
