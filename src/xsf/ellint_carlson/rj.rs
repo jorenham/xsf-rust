@@ -683,7 +683,7 @@ fn rj_same_lip(
 fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
     let crosses_cut = !same_sign(x.im, y.im);
     if crosses_cut && x.re == y.re {
-        // Unlike in xsf, reject coincident roots on opposite lips.
+        // Coincident roots on opposite lips diverge.
         if x.im == y.im {
             return None;
         }
