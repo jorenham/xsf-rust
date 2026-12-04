@@ -423,7 +423,8 @@ def error(y: complex, ref: Ref) -> float:
         if math.isnan(y.real) or math.isnan(y.imag):
             return math.inf
         if cmath.isinf(f):
-            return 0.0 if cmath.isinf(y) else math.inf
+            re, im = value
+            return max(error(y.real, [re, scale]), error(y.imag, [im, scale]))
         if cmath.isinf(y):
             return math.inf
     else:
@@ -605,7 +606,9 @@ METHOD: Final = """\
 - The error of $`y`$ is $`\\lvert y - f\\rvert / \\lvert f\\rvert`$ (of the complex values, for complex functions). Where
   a function oscillates, it is the smaller of that and $`\\lvert y - f\\rvert / A`$, with the local
   amplitude $`A`$ given below the table. A result is exact if both overflow to the same infinity,
-  or both underflow ($`\\lvert f\\rvert`$ < 2.2e-308).
+  or both underflow ($`\\lvert f\\rvert`$ < 2.2e-308). If either component of the rounded complex
+  reference is infinite, the error is the larger of the two component errors, each scored by
+  the real-valued rules above.
 - **same** is rounded down, and counts any two NaNs as equal.
 - Built on {platform}: xsf-rust with `{rustc}` (release profile), xsf with `{gxx}`
   (`{cxxflags}`, as in SciPy's wheels).
