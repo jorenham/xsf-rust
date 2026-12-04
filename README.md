@@ -151,6 +151,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`fdtri`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fdtri.html)                               | `fdtri`                                             |
 | [`fdtridfd`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fdtridfd.html)                         | `fdtridfd`                                          |
 |                                                                                                                        | `fermi_dirac`                                       |
+|                                                                                                                        | `fibonacci`                                         |
 | [`fresnel`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnel.html)                           | `fresnel`                                           |
 | [`fresnel_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnel_zeros.html)               | `fresnel_zeros`                                     |
 | [`fresnelc_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnelc_zeros.html)             | `fresnel_c_zeros`                                   |
@@ -276,6 +277,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`lpmv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lpmv.html)                                 | `assoc_legendre_p`                                  |
 | [`lqmn`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lqmn.html)                                 | `assoc_legendre_q_all`                              |
 | [`lqn`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lqn.html)                                   | `legendre_q_all`                                    |
+|                                                                                                                        | `lucas`                                             |
 | [`mathieu_a`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_a.html)                       | `mathieu_a`                                         |
 | [`mathieu_b`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_b.html)                       | `mathieu_b`                                         |
 | [`mathieu_ce`](https://scipy.github.io/devdocs/reference/generated/scipy.special.mathieu_ce.html)                      | `mathieu_ce`                                        |

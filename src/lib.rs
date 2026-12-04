@@ -589,6 +589,8 @@
 //! | [`partition`] | Integer partition function $p(n)$ |
 //! | [`bell`]      | Bell number $B_n$                 |
 //! | [`catalan`]   | Catalan number $C_n$              |
+//! | [`fibonacci`] | Fibonacci number $F_n$            |
+//! | [`lucas`]     | Lucas number $L_n$                |
 //!
 //! # Factorials
 //!
