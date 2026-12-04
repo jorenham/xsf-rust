@@ -4871,6 +4871,15 @@ fn test_hyp2f1_f64_x_gt_1_near_neg_int_principal() {
 }
 
 #[test]
+fn test_hyp2f1_f64_cut_excess_sign() {
+    let a = -1.0 + f64::EPSILON / 2.0;
+    let c = 2.0 / f64::EPSILON;
+    let b = c + 2.0;
+    let actual = [xsf::hyp2f1(a, b, c, 3.0), xsf::hyp2f1(b, a, c, 3.0)];
+    np_assert_allclose!(actual, [-2.000_000_000_000_000_4; 2], rtol = f64::EPSILON); // Re(Arb)
+}
+
+#[test]
 fn test_hyp2f1_f64_x_gt_1_rounded_euler_near_pole() {
     // c - a rounds to an integer. References: Re(Arb).
     let c = -2.0 - 2.0 * f64::EPSILON;
