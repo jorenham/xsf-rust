@@ -180,6 +180,37 @@ fn test_zetac_large_x() {
 }
 
 #[test]
+fn test_riemann_zeta_c64_near_trivial_zeros() {
+    // Arb references at the exact binary64 inputs.
+    for (z, expected) in [
+        (
+            c64(-160.0 + 2.0_f64.powi(-45), 1e-250),
+            c64(1.310_079_053_384_937_1e143, 4.609_430_888_007_619e-94),
+        ),
+        (
+            c64(-172.0 - 2.0_f64.powi(-44), 3e-120),
+            c64(-3.133_425_617_135_346e160, 1.653_714_192_389_832e54),
+        ),
+        (
+            c64(-186.0 - 2.0_f64.powi(-45), 5e-36),
+            c64(3.765_647_450_738_287_5e180, -6.624_597_053_107_517e158),
+        ),
+        (c64(-172.0, 1e-200), c64(1.825_987_977_811_127_5e-226, 5.512_380_641_297_365e-27)),
+        (
+            c64(-290.0, crate::DENORM_MIN),
+            c64(-9.515_509_501_704_867e-289, -5.023_729_031_028_661e34),
+        ),
+    ] {
+        let w = xsf::riemann_zeta(z);
+        for (got, want) in [(w.re, expected.re), (w.im, expected.im)] {
+            let rel = (got - want).abs() / want.abs();
+            assert!(rel < 3e-13, "riemann_zeta({z}) = {w}: rel = {rel:e}");
+        }
+        assert_eq!(xsf::riemann_zeta(z.conj()), w.conj());
+    }
+}
+
+#[test]
 fn test_riemann_zeta_c64_reflection_overflow() {
     let re = -294.866_054_613_497_45;
     // Arb encloses both components beyond the finite binary64 range.

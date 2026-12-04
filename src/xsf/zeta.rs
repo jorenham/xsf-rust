@@ -8,7 +8,7 @@
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_8, LN_2, PI, TAU};
 
-use crate::utils::{LN_PI, LN_TAU, neg_if_odd, neg_one_pow};
+use crate::utils::{LN_PI, LN_TAU, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_2_PI_DD, LN_SQRT_2PI_DD};
 use crate::xsf::gamma::cgamma;
@@ -576,9 +576,19 @@ fn zeta_reflection_log_factor(z: C64) -> C64 {
 }
 
 fn zeta_reflection(z: C64) -> C64 {
-    let mut factor = 2.0 * rpow(TAU, z - 1.0) * (z / 2.0).sinpi() * cgamma(1.0 - z);
-    let result = zeta_right_halfplane(1.0 - z);
-    if !factor.is_finite() {
+    let w = 1.0 - z;
+    let sine_power = 2.0 * rpow(TAU, z - 1.0) * (z / 2.0).sinpi();
+    let mut factor = sine_power * cgamma(w);
+    let finite = factor.is_finite();
+    // Unlike in xsf, use Cartesian scaling for underflow or overflow near the real axis.
+    // For pi |Im z| < ln(2), the fallback subtracts numbers within a factor of two.
+    if z.im.abs() < LN_2 / PI
+        && (!finite || sine_power.re.abs().min(sine_power.im.abs()) < f64::MIN_POSITIVE)
+    {
+        return zeta_reflection_scaled(z);
+    }
+    let result = zeta_right_halfplane(w);
+    if !finite {
         let log_factor = zeta_reflection_log_factor(z);
         factor = log_factor.exp();
         if !factor.is_finite() && result != C64::ONE {
@@ -597,6 +607,30 @@ fn zeta_reflection(z: C64) -> C64 {
     } else {
         factor * result
     }
+}
+
+/// zeta(z) = 2^z * pi^(z-1) * sin(pi*z/2) * gamma(1 - z) * zeta(1 - z) (DLMF 25.4.2)
+fn zeta_reflection_scaled(z: C64) -> C64 {
+    // Lift tiny heights to about the fourth root of min normal so height^2 stays normal.
+    const MIN_HEIGHT: f64 = pow2((f64::MIN_EXP - 1) / 4);
+    let lifted = c64(z.re, z.im.abs().max(MIN_HEIGHT).copysign(z.im));
+    let w = 1.0 - lifted;
+    let log_gamma = cloggamma(w);
+    let log_scale = z.re.mul_add(LN_TAU, log_gamma.re) - LN_PI;
+    let phase = lifted.im.mul_add(LN_TAU, log_gamma.im);
+    let sine = (lifted / 2.0).sinpi();
+    let product = C64::cis(phase) * sine * zeta_right_halfplane(w);
+    if lifted.im == z.im {
+        return product.mul_exp(log_scale);
+    }
+    let log_ratio = (z.im.abs() / MIN_HEIGHT).ln();
+    // The real part is quadratic in the height at a trivial zero.
+    let real_scale = if sine.re == 0.0 {
+        log_scale + 2.0 * log_ratio
+    } else {
+        log_scale
+    };
+    c64(product.mul_exp(real_scale).re, product.mul_exp(log_scale + log_ratio).im)
 }
 
 /// Taylor coefficients of zeta(z) - 1/(z - 1) at z = 0 (DLMF 25.2.4), highest degree first,
