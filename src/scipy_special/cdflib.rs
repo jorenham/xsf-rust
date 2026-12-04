@@ -6,7 +6,7 @@
 //! closest, instead of cdflib's search bound. If it is 0 or 1, the limit where the CDF is smallest
 //! or largest is returned, instead of a root where the CDF underflows or rounds to it.
 
-use core::f64::consts::{FRAC_1_SQRT_2, LN_2, SQRT_2};
+use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 
 use crate::ext::ln_dd;
 use crate::ext::quadpack::{quad, quad_unimodal};
@@ -1461,19 +1461,71 @@ fn nct_mixed_quad(df: f64, nc: f64, t: f64) -> Option<f64> {
         let d = w - h;
         (-a).mul_add((-k * (d / w)).ln_1p(), -beta.hi * d / h).exp()
     };
-    // Split at s and map each side to [0, 1] with u = s*z^4 and u = s/z.
     let s = h.sqrt().max(1.0 / (1.0 + n));
-    let below = |z: f64| {
-        let z2 = z * z;
-        let w = (s * z2 * z2).powi(2);
-        integrand(w) * (4.0 * s * z2 * z / (1.0 + w))
-    };
-    let above = |z: f64| integrand((s / z).powi(2)) * (s / (s * s + z * z));
-    let lo = quad(below, 0.0, 1.0, 0.0, EPSREL).0;
-    let hi = quad(above, 0.0, 1.0, EPSREL * lo, EPSREL).0;
-    let integral = (Dd::new(lo) + hi) * FRAC_2_PI_DD.mul_pwr2(0.5);
-    let p = ((-shift).exp() * integral).hi;
-    p.is_normal().then_some(if nc < 0.0 { 1.0 - p } else { p })
+    let integral = nct_mixed_trapezoid(df, s, h, integrand).unwrap_or_else(|| {
+        // Split at s and map each side to [0, 1] with u = s*z^4 and u = s/z.
+        let below = |z: f64| {
+            let z2 = z * z;
+            let w = (s * z2 * z2).powi(2);
+            integrand(w) * (4.0 * s * z2 * z / (1.0 + w))
+        };
+        let above = |z: f64| integrand((s / z).powi(2)) * (s / (s * s + z * z));
+        let lo = quad(below, 0.0, 1.0, 0.0, EPSREL).0;
+        let hi = quad(above, 0.0, 1.0, EPSREL * lo, EPSREL).0;
+        Dd::new(lo) + hi
+    });
+    let p = (-shift).exp() * (integral * FRAC_2_PI_DD.mul_pwr2(0.5));
+    p.hi.is_normal()
+        .then(|| if nc < 0.0 { (1.0 - p).hi } else { p.hi })
+}
+
+// On log(u) = x +/- i*pi/6, put v = |u|/sqrt(2). The Gaussian has the
+// same modulus as at v. The denominator factors have moduli at least
+// 1+v^2 and (1+r+r/v^2)/4 before exponentiation. Thus each strip edge
+// has L1 norm at most sqrt(2)*2^df times the real integral.
+fn nct_mixed_trapezoid(df: f64, s: f64, h: f64, f: impl Fn(f64) -> f64) -> Option<Dd> {
+    const PANELS: f64 = 16.0;
+    const STEP: f64 = LN_2 / PANELS;
+    // Skip slow left tails, which decay as u^(df+1).
+    const MIN_DF: f64 = 5.0;
+    // Require 2^(df+2) / expm1(pi^2/(3*step)) < 2^-53.
+    const MAX_DF: f64 = PI * PI / (3.0 * STEP * LN_2) - f64::MANTISSA_DIGITS as f64 - 2.0;
+    if !(MIN_DF..=MAX_DF).contains(&df) {
+        return None;
+    }
+    let nodes: [_; PANELS as usize - 1] =
+        core::array::from_fn(|i| ((i + 1) as f64 / PANELS).exp2());
+    let mut sum = Dd::new(f(s * s) * (s / (1.0 + s * s)));
+    for right in [true, false] {
+        let mut edge = s;
+        loop {
+            let next = if right { edge * 2.0 } else { edge * 0.5 };
+            let base = edge.min(next);
+            for &v in &nodes {
+                let u = base * v;
+                let w = u * u;
+                sum = sum + f(w) * (u / (1.0 + w));
+            }
+            edge = next;
+            let w = edge * edge;
+            let value = f(w);
+            sum = sum + value * (edge / (1.0 + w));
+            // Outside the mode the omitted geometric sums, times STEP, are
+            // bounded by u*f on the left and f/u on the right. Across the
+            // mode f <= 1 still gives the left bound u.
+            let bound = if right {
+                value / edge
+            } else if w < h {
+                edge * value
+            } else {
+                edge
+            };
+            if bound <= f64::EPSILON * STEP * sum.hi {
+                break;
+            }
+        }
+    }
+    Some(sum * STEP)
 }
 
 // Keep the normal tail and both integrals above underflow until the final sum.
