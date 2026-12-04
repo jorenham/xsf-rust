@@ -1,5 +1,6 @@
 //! Real generalized hypergeometric function ₃F₂ and its special cases.
 
+use super::recurrence::recurrence_paired;
 use super::{
     Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_MODERATE, PFQ_TOL, SeriesReal, first_zero,
     pfq_estimate, pfq_real, series, sort_descending,
@@ -78,9 +79,10 @@ pub(super) fn estimate(a1: f64, a2: f64, a3: f64, b1: f64, b2: f64, z: f64) -> O
     // a common parameter cancels: 2F1, or 1F0 if that has one as well
     let mut pairs = (0..3).flat_map(|i| (0..2).map(move |j| (i, j)));
     let Some((i, j)) = pairs.find(|&(i, j)| a[i] == b[j]) else {
-        return clausen(a, b, z).or_else(|| {
-            pfq_real(&mut a, &mut b, z).or_better(|| super::recurrence::recurrence_paired(a, b, z))
-        });
+        if let Some(value) = clausen(a, b, z) {
+            return Some(value);
+        }
+        return pfq_real(&mut a, &mut b, z).or_better(|| recurrence_paired(a, b, z));
     };
     let (mut a, mut b) = ([a[(i + 1) % 3], a[(i + 2) % 3]], [b[1 - j]]);
     let sum = match a.iter().position(|&v| v == b[0]) {

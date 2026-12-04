@@ -171,49 +171,56 @@ impl RecurrenceEstimate {
     }
 }
 
-/// One step, its factors on the three inputs, and its own absolute rounding error.
-fn recurrence_step(
-    f: [Dd; 3],
-    ([c0, c1, c2, c3], [e0, e1, e2, _]): ([Dd; 4], [f64; 4]),
-) -> (Dd, ([f64; 3], f64)) {
-    // The sizes of the terms of c_0, c_1 and c_2 give those of the sum.
+struct Step {
+    factors: [f64; 3],
+    bound: f64,
+    raise: Option<Raise>,
+}
+
+struct Raise {
+    ratios: [f64; 3],
+    bounds: [f64; 3],
+}
+
+fn recurrence_step(f: &mut [Dd; 3], [c0, c1, c2, c3]: [Dd; 4], [e0, e1, e2, _]: [f64; 4]) -> Step {
     let sum = c0 * f[2] + c1 * f[1] + c2 * f[0];
     let next = -sum / c3;
     let terms = e0 * f[2].hi.abs() + e1 * f[1].hi.abs() + e2 * f[0].hi.abs();
-    // an underflow adds at most `f64::MIN_POSITIVE` to the sum, to the products c_0
-    // and c_3, and to the quotient; in c_1 and c_2, less than the rounding of their
-    // terms without z
+    // Allow for underflow in the sum, c0, c3 and the quotient.
     let underflows = 1.0 + f[2].hi.abs() + next.hi.abs() + c3.hi.abs();
     let bound = (RECURRENCE_EPSILON * terms + f64::MIN_POSITIVE * underflows) / c3.hi.abs();
-    (next, ([c2, c1, c0].map(|c| -c.hi / c3.hi), bound))
+    *f = [next, f[0], f[1]];
+    let factors = [c2, c1, c0].map(|c| -c.hi / c3.hi);
+    Step {
+        factors,
+        bound,
+        raise: None,
+    }
 }
 
-/// F in `m` steps from `start(m + k)` for `k = 0, 1, 2`, or `None` if a start is `None`.
-///
-/// `step(k)` gives the `c_i` of the relation `c_0 F_{k+3} + c_1 F_{k+2} + c_2 F_{k+1} + c_3 F_k
-/// = 0` between the F at `k` steps from the result, and the sizes of the terms of each `c_i`.
+/// Step back from the three seeds, then propagate the result's sensitivity back to them.
 fn recurrence_from(
     m: u32,
     start: impl Fn(f64) -> Option<(Dd, f64)>,
-    step: impl Fn(f64) -> ([Dd; 4], [f64; 4]),
+    step: impl Fn(u32, &mut [Dd; 3]) -> Step,
 ) -> Option<RecurrenceEstimate> {
-    let start = |k: u32| start(f64::from(m + k));
-    let starts = [start(0)?, start(1)?, start(2)?];
-    // `[F_{k+1}, F_{k+2}, F_{k+3}]` for the next step `k`
+    let seed = |j| start(f64::from(m + j));
+    let starts = [seed(0)?, seed(1)?, seed(2)?];
     let mut f = starts.map(|(y, _)| y);
-    // of each step: the factors of those three in its F, and the bound of its rounding error
-    let mut steps = Vec::with_capacity(m as usize);
-    for k in (0..m).rev().map(f64::from) {
-        let (next, error) = recurrence_step(f, step(k));
-        steps.push(error);
-        f = [next, f[0], f[1]];
-    }
-    // the `g_k` of the three F above each step, upwards from the result, and the bound of the
-    // rounding errors
+    let steps: Vec<_> = (0..m).rev().map(|k| step(k, &mut f)).collect();
+
     let (mut g, mut rounding) = ([1.0_f64, 0.0, 0.0], 0.0);
-    for (factors, bound) in steps.iter().rev() {
-        rounding += g[0].abs() * bound;
-        g = [g[0] * factors[0] + g[1], g[0] * factors[1] + g[2], g[0] * factors[2]];
+    for step in steps.into_iter().rev() {
+        let [x, y, z] = g;
+        let [lower_weight, carry @ ..] = if let Some(raise) = step.raise {
+            let [r, s, t] = raise.ratios;
+            rounding += zip(g, raise.bounds).map(|(g, e)| g.abs() * e).sum::<f64>();
+            [x * (1.0 - r), x * r + y * (1.0 - s), y * s + z * (1.0 - t), z * t]
+        } else {
+            [x, y, z, 0.0]
+        };
+        rounding += lower_weight.abs() * step.bound;
+        g = from_fn(|j| carry[j] + lower_weight * step.factors[j]);
     }
     let series: f64 = zip(g, starts).map(|(g, (_, err))| g.abs() * err).sum();
     Some(RecurrenceEstimate {
@@ -253,11 +260,12 @@ fn lower_steps(
     m: u32,
     start: impl Fn(f64) -> Option<(Dd, f64)>,
 ) -> Option<RecurrenceEstimate> {
-    let step = |k: f64| {
+    let step = |k: u32, f: &mut [Dd; 3]| {
         // F(b_j + k) from the relation at b = b_j + k + 3
-        let u = Dd::new(bj) + (k + 2.0);
+        let u = Dd::new(bj) + (f64::from(k) + 2.0);
         let size = u.hi.abs();
-        (
+        recurrence_step(
+            f,
             lower_coefficients(u, a.map(|ai| ai - u), Dd::new(z), Dd::new(other), -1.0),
             lower_coefficients(size, a.map(|ai| ai.abs() + size), z.abs(), other.abs(), 1.0),
         )
@@ -298,7 +306,10 @@ fn upper_recurrence(
         recurrence_start([u.hi, others[0], others[1]], b, z, maxiter, work, ratio)
     };
     // F(a_i + k) from the relation at a = a_i + k
-    recurrence_from(m, start, |k| upper_step(a, i, b, z, Dd::new(a[i]) + (k + 1.0)))
+    recurrence_from(m, start, |k, f| {
+        let (c, sizes) = upper_step(a, i, b, z, Dd::new(a[i]) + f64::from(k + 1));
+        recurrence_step(f, c, sizes)
+    })
 }
 
 /// F and an estimate of its absolute error by `recurrence_from` up in each upper parameter from
@@ -330,12 +341,12 @@ fn raised_recurrence(
         let lowered = from_fn(|j| if j == i { a[i] - k } else { a[j] });
         raised_recurrence(lowered, i + 1, b, z, m, work)
     };
-    let step = |k: f64| {
+    let step = |k: u32, f: &mut [Dd; 3]| {
         // F(a_i - k) from the relation at a = a_i - k - 3, whose F are in the reverse order
-        let (mut c, mut sizes) = upper_step(a, i, b, z, Dd::new(a[i]) - (k + 2.0));
+        let (mut c, mut sizes) = upper_step(a, i, b, z, Dd::new(a[i]) - f64::from(k + 2));
         c.reverse();
         sizes.reverse();
-        (c, sizes)
+        recurrence_step(f, c, sizes)
     };
     let result = recurrence_from(m, start, step)?;
     Some((result.value, result.error_total))
@@ -432,75 +443,54 @@ pub(super) fn pfq_recurrence_extended(a: &[f64], b: &[f64], z: f64) -> Option<Es
         .or_else(|| recurrence_nested(a, b, z))
 }
 
-/// Lower the negative upper parameter and raise the positive one in evenly spaced steps.
-/// Shorter recurrences can amplify the seed errors less, especially near z = 1.
+/// `pfq_real` leaves `a` sorted, with the positive parameter first and the negative last.
 #[cold]
-pub(super) fn recurrence_paired(a @ [p, _, v]: [f64; 3], b: [f64; 2], z: f64) -> Option<Estimate> {
-    if !(0.0 < z && z < 1.0 && p > 0.0 && p <= f64::from(PFQ_MAXITER)) {
+pub(super) fn recurrence_paired(a: [f64; 3], b: [f64; 2], z: f64) -> Option<Estimate> {
+    if !(0.0 < z && z < 1.0 && 0.0 < a[0] && a[0] <= f64::from(PFQ_MAXITER)) {
         return None;
     }
-    // All three shifted v are at most 1; for a polynomial all three terminate.
-    let longest = steps_to_zero(v).checked_sub(2).filter(|&m| m > 0)?;
+    // Leave room for the two extra seeds. Shorter starts can amplify their errors less.
+    let longest = steps_to_zero(a[2]).checked_sub(2).filter(|&m| m > 0)?;
     let work = Cell::new(BALANCED_WORK);
-    let shorter = RECURRENCE_STARTS.into_iter().filter(|&m| m < longest);
-    once(longest)
-        .chain(shorter)
-        .find_map(|m| paired_steps(a, b, z, m, &work))
+    let run = |m| paired_steps(a, b, z, m, &work);
+    let mut shorter = RECURRENCE_STARTS.into_iter().take_while(|&m| m < longest);
+    run(longest).or_else(|| shorter.find_map(run))
 }
 
-fn paired_steps(
-    [p, c, v]: [f64; 3],
-    b: [f64; 2],
-    z: f64,
-    m: u32,
-    work: &Cell<u32>,
-) -> Option<Estimate> {
+fn paired_steps(a: [f64; 3], b: [f64; 2], z: f64, m: u32, work: &Cell<u32>) -> Option<Estimate> {
+    let [p, c, v] = a;
     work.set(work.get().checked_sub(m)?);
     let raises = m.min((p as u32).saturating_sub(1));
-    let seed = |j| {
-        // The integer shifts move p and v toward zero and are exact.
-        let a = [p - f64::from(raises), c, v + (f64::from(m) + j)];
+    let seed = |offset| {
+        let a = [p - f64::from(raises), c, v + offset];
         let checked = pfq_extreme(&a, &b);
         recurrence_start(a, b, z, PFQ_LONG_MAXITER, work, |n| pfq_ratio(&a, &b, n, checked))
     };
-    let starts = [seed(0.0)?, seed(1.0)?, seed(2.0)?];
-    let mut f = starts.map(|(y, _)| y);
-    let mut steps = Vec::with_capacity(m as usize);
-    for k in (1..=m).rev() {
-        let shift = k * raises / m;
-        let raise = shift > (k - 1) * raises / m;
-        let k = f64::from(k);
-        let (u, w) = (p - f64::from(shift), v + k);
-        // From F(u,w+j), j = 0,1,2, get F(u,w-1).
-        let (lower, lower_error) = recurrence_step(f, upper_step([u, c, w], 2, b, z, Dd::new(w)));
-        let values = [lower, f[0], f[1], f[2]];
-        // u F(u+1,t) = (u-t) F(u,t) + t F(u,t+1), term by term.
-        if !raise {
-            f = [lower, f[0], f[1]];
-            steps.push((lower_error, [0.0; 3], [0.0; 3]));
-            continue;
+    let advance = |k: u32, f: &mut [Dd; 3]| {
+        // Lower v at every step and space the raises of p evenly.
+        let shift = (k + 1) * raises / m;
+        let (u, w) = (p - f64::from(shift), v + f64::from(k + 1));
+        let (coeffs, sizes) = upper_step([u, c, w], 2, b, z, Dd::new(w));
+        let tail = f[2];
+        let mut step = recurrence_step(f, coeffs, sizes);
+        if shift > k * raises / m {
+            // u F(u+1,t) = (u-t) F(u,t) + t F(u,t+1).
+            let t = [w - 1.0, w, w + 1.0];
+            let shifted = [f[1], f[2], tail];
+            let raised = from_fn(|j| {
+                let left = (Dd::new(u) - t[j]) * f[j];
+                let right = t[j] * shifted[j];
+                let bound = RECURRENCE_EPSILON * (left.hi.abs() + right.hi.abs()) / u
+                    + f64::MIN_POSITIVE * (1.0 + f[j].hi.abs() / u);
+                ((left + right) / u, bound)
+            });
+            *f = raised.map(|(value, _)| value);
+            let (ratios, bounds) = (t.map(|t| t / u), raised.map(|(_, bound)| bound));
+            step.raise = Some(Raise { ratios, bounds });
         }
-        let t = [k - 1.0, k, k + 1.0].map(|shift| v + shift);
-        let mut errors = [0.0; 3];
-        f = from_fn(|j| {
-            let left = (Dd::new(u) - t[j]) * values[j];
-            let right = t[j] * values[j + 1];
-            errors[j] = RECURRENCE_EPSILON * (left.hi.abs() + right.hi.abs()) / u
-                + f64::MIN_POSITIVE * (1.0 + values[j].hi.abs() / u);
-            (left + right) / u
-        });
-        steps.push((lower_error, t.map(|t| t / u), errors));
-    }
-    // Propagate the sensitivity to each step back to the three seed series.
-    let (mut g, mut error) = ([1.0_f64, 0.0, 0.0], 0.0);
-    for ((factors, bound), ratios, errors) in steps.into_iter().rev() {
-        error += zip(g, errors).map(|(g, e)| g.abs() * e).sum::<f64>();
-        let [d0, d1, d2] = from_fn(|j| g[j] * (1.0 - ratios[j]));
-        error += d0.abs() * bound;
-        g = from_fn(|j| g[j] * ratios[j] + [d1, d2, 0.0][j] + d0 * factors[j]);
-    }
-    error += zip(g, starts).map(|(g, (_, e))| g.abs() * e).sum::<f64>();
-    accurate(f[0], error)
+        step
+    };
+    recurrence_from(m, seed, advance)?.accurate()
 }
 
 /// Steps down in a negative smaller lower parameter from where `raised_first` gives F

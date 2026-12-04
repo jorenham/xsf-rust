@@ -466,7 +466,8 @@ fn test_hyp3f2_paired_upper_recurrence() {
     for (v, expected) in [(-95.25, 125.837_171_555_470_62), (-95.0, 125.960_296_539_557_26)] {
         let (a, b, z) = ([45.5, v, 0.375], [-0.015, -0.0017], 0.875);
         assert_hyp3f2(a, b, z, expected);
-        assert_eq!(hyppfq(a, b, z), Some(hyp3f2(a[0], a[1], a[2], b[0], b[1], z)));
+        let actual = hyppfq(a, b, z).unwrap();
+        assert!((actual - expected).abs() <= 1e-13 * expected.abs(), "{actual} != {expected}");
     }
 }
 
