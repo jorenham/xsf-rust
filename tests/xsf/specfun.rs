@@ -8,6 +8,25 @@ xsref::tests! {
 }
 
 #[test]
+fn test_hypu_tiny_x_negative_b() {
+    // Arb at the binary64 inputs (jorenham/xsf-rust#2252).
+    let abx = [
+        (73.0, -126.0 - 1e-6, 1e-120),
+        (73.0, -126.5, 1e-229),
+        (73.25, -126.5, 1e-308),
+        (137.0, -126.5, 1e-120),
+    ];
+    let expected = [
+        6.015_719_262_688_127e-162,
+        4.792_019_767_436_462e-162,
+        1.274_069_615_914_216e-162,
+        2.387_294_227_2e-313,
+    ];
+    let actual = abx.map(|(a, b, x)| xsf::hypu(a, b, x));
+    xsref::np_assert_allclose!(actual, expected, rtol = 1e-14, atol = f64::from_bits(1));
+}
+
+#[test]
 fn test_hypu_tiny_a() {
     // mpmath (scipy/xsf#350)
     let abx = [(1e-17, 0.5, 100.0), (-1e-17, 0.5, 100.0), (-1.0 + f64::EPSILON / 2.0, 0.5, 200.0)];
