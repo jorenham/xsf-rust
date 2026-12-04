@@ -691,9 +691,17 @@ pub(crate) fn w(z: C64) -> C64 {
             if x + ya > 1e7 {
                 // nu == 1, w(z) = i/sqrt(pi) / z
                 // scale to avoid overflow
+                // Unlike in xsf, rescale an overflowing denominator.
+                let quotient = |sum: f64, major: f64, ratio: f64| {
+                    if sum.is_infinite() {
+                        (FRAC_1_SQRT_PI / (1.0 + ratio * ratio)) / major
+                    } else {
+                        FRAC_1_SQRT_PI / sum
+                    }
+                };
                 if x > ya {
                     let yax = ya / xs;
-                    let denom = FRAC_1_SQRT_PI / (xs + yax * ya);
+                    let denom = quotient(xs + yax * ya, xs, yax);
                     ret = c64(denom * yax, denom);
                 } else if ya.is_infinite() {
                     return if x.is_nan() || y < 0.0 {
@@ -703,7 +711,7 @@ pub(crate) fn w(z: C64) -> C64 {
                     };
                 } else {
                     let xya = xs / ya;
-                    let denom = FRAC_1_SQRT_PI / (xya * xs + ya);
+                    let denom = quotient(xya * xs + ya, ya, xya);
                     ret = c64(denom, denom * xya);
                 }
             } else {
