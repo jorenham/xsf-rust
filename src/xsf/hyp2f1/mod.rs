@@ -1749,6 +1749,13 @@ fn hyp2f1_negative_c_retry(a: f64, b: f64, c: f64, z: C64, r: f64, value: C64) -
     hyp2f1_negative_c_estimate(a, b, c, z, r).map_or(value, |check| check.keep_if_close(value))
 }
 
+// Leave room to cross the lower pole.
+const CENTERED_MAXITER: u64 = 2 * HYP2F1_MAXITER;
+
+fn centered_tail_ratio(r: f64, slope: f64, excess: f64, spread: f64, k: f64, d: f64) -> f64 {
+    (r * (slope.abs() + excess / d) + r * r * spread * (k / d)) * OUTWARD
+}
+
 /// For beta moments about s, integration by parts gives
 /// (c+k) mu_(k+1) = (b-c*s+k*(1-2*s)) mu_k + k*s*(1-s) mu_(k-1).
 // Unlike in xsf, sum weighted beta moments with a roundoff and tail estimate.
@@ -1756,9 +1763,7 @@ fn centered_series(a: f64, b: f64, c: f64, z: C64, s: f64) -> Option<Estimate> {
     let (pz, spread) = (z * s, s * (1.0 - s));
     let w = z / (1.0 - pz);
     let r = w.norm() * OUTWARD;
-    // Cap the work at twice the series budget to leave room to cross the pole.
-    let limit = 2 * HYP2F1_MAXITER;
-    if !(r * s.max(1.0 - s) < 1.0 && -c < (limit - 1) as f64) {
+    if !(r * s.max(1.0 - s) < 1.0 && -c < (CENTERED_MAXITER - 1) as f64) {
         return None;
     }
     let (offset, slope) = (Dd::new(b) - Dd::new(c) * s, 1.0 - Dd::new(s) * 2.0);
@@ -1767,7 +1772,7 @@ fn centered_series(a: f64, b: f64, c: f64, z: C64, s: f64) -> Option<Estimate> {
     let mut prev_ratio = C64::ZERO;
     // Estimate 64u for the w factors, coefficients, complex products and adds.
     let roundoff = 64.0 * CERT_U;
-    for k in 0..limit {
+    for k in 0..CENTERED_MAXITER {
         let k = k as f64;
         let d = c + k;
         let (mass, prev_mass) = (term.value.norm(), prev.value.norm());
@@ -1779,8 +1784,7 @@ fn centered_series(a: f64, b: f64, c: f64, z: C64, s: f64) -> Option<Estimate> {
         }
         // Past the pole, the binomial factors are at most one.
         if d > 0.0 {
-            let q = r * r * spread * (k / d);
-            let rho = (r * (slope.hi.abs() + excess / d) + q) * OUTWARD;
+            let rho = centered_tail_ratio(r, slope.hi, excess, spread, k, d);
             // Summing the recurrence gives T <= rho*(|t_k| + |t_(k-1)| + T) with term errors.
             let tail = geometric_tail(mass + term.error + prev_mass + prev.error, rho);
             if tail <= f64::EPSILON * sum_mass {
@@ -2085,15 +2089,43 @@ fn tiny_pole_rounding(upper: f64, c: f64, m: f64) -> bool {
     upper.abs() <= SQRT_EPSILON && two_sum(c, -upper).1.abs() > f64::EPSILON * (c + m).abs()
 }
 
-// For 0 < a <= 1 and b < c < 0, the Gauss ratios past -b are bounded by |z|.
-fn gauss_pole_retry(a: f64, b: f64, c: f64, z: C64, value: C64) -> C64 {
-    if b < c && c < 0.0 && 0.0 < a && a <= 1.0 {
-        centered_series(a, b, c, z, 0.0)
-            .filter(Estimate::accurate)
-            .map_or(value, |check| check.keep_if_close(value))
-    } else {
-        value
+// Estimate whether the final geometric tail can reach machine epsilon times the sum.
+fn gauss_pole_fits_budget(a: f64, b: f64, c: f64, z: C64) -> bool {
+    if !(0.0 < a && a <= 1.0 && b < c && c < 0.0) {
+        return false;
     }
+    let r = z.norm();
+    let k = (CENTERED_MAXITER - 1) as f64;
+    let d = c + k;
+    let rho = centered_tail_ratio(r * OUTWARD, 1.0, c - b, 0.0, k, d);
+    if !(d > 0.0 && rho < 1.0) {
+        return false;
+    }
+
+    // |t_j| <= w_j = r^j |(b)_j/(c)_j|. The weight ratios increase before -c,
+    // cross one at (-c-r*b)/(1+r) after the pole, and stay below r past -b.
+    let peak = (-(c + r * b) / (1.0 + r)).ceil().min(k);
+    let log_r = r.ln();
+    let log_weight = |j| j * log_r + lgam(b + j) - lgam(c + j);
+    let log_peak = log_weight(0.0).max(log_weight(peak));
+    let width = (k + 1.0).min((-b).ceil() + 1.0 / (1.0 - r));
+
+    // Scale both the last two terms and the bound on the sum by the largest weight.
+    let n = k - 1.0;
+    let prev = (log_weight(n) - log_peak + lgam(a + n) - lgam(a) - lgam(k)).exp();
+    let ratio = r * ((a + n) / k) * ((b + n) / (c + n)).abs();
+    !(geometric_tail(prev * (1.0 + ratio), rho) > f64::EPSILON * width)
+}
+
+fn gauss_pole_retry(a: f64, b: f64, c: f64, z: C64, value: C64) -> C64 {
+    if !gauss_pole_fits_budget(a, b, c, z) {
+        return value;
+    }
+    centered_series(a, b, c, z, 0.0)
+        .filter(|s| {
+            s.accurate() && (z.is_real() || s.error < s.value.re.abs().min(s.value.im.abs()))
+        })
+        .map_or(value, |check| check.keep_if_close(value))
 }
 
 #[inline]
@@ -2118,21 +2150,21 @@ fn hyp2f1_pfaff_pole_retry(
     direct_stop: Option<f64>,
 ) -> C64 {
     #[cold]
-    fn retry(a: f64, b: f64, c: f64, z: C64, value: C64) -> C64 {
-        let pfaff = centered_series(a, b, c, z, 1.0).filter(Estimate::resolved);
-        let value = pfaff.map_or(value, |check| check.keep_if_close(value));
-        // Unlike in xsf, check a lossy Pfaff transform with the Gauss series past the pole.
-        if pfaff.is_some_and(|s| s.accurate()) {
-            value
-        } else {
-            gauss_pole_retry(a, b, c, z, value)
+    fn retry(a: f64, b: f64, c: f64, z: C64, mut value: C64) -> C64 {
+        if let Some(pfaff) = centered_series(a, b, c, z, 1.0).filter(Estimate::resolved) {
+            value = pfaff.keep_if_close(value);
+            if pfaff.accurate() {
+                return value;
+            }
         }
+        // Unlike in xsf, check a lossy Pfaff transform with the Gauss series past the pole.
+        gauss_pole_retry(a, b, c, z, value)
     }
 
     let m = -c.round();
     let (small, other) = if a.abs() <= b.abs() { (a, b) } else { (b, a) };
     // The centered tail bound uses |a + k| <= k + 1.
-    if !(small.abs() <= 1.0 && m < (2 * HYP2F1_MAXITER) as f64) {
+    if !(small.abs() <= 1.0 && m < CENTERED_MAXITER as f64) {
         return value;
     }
 
@@ -2237,14 +2269,14 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
         // (else the negative one only if accurate, as both can lose all digits)
         let accurate = best.is_accurate();
         let value = continued.unwrap_or(if accurate { best.value } else { pfaff.value });
-        if m > 0.0 {
+        // Unlike in xsf, check a lossy negative-upper Pfaff sum in the other parameter.
+        let lossy_negative = a < c && c < 0.0 && 0.0 < b && b <= 1.0 && pfaff.is_continued();
+        if m > 0.0 || lossy_negative {
             let used_negative = negative.is_some() && (accurate || continued.is_some());
             // A direct stop before the pole can warrant checking the alternate transform.
             let before_pole = last <= m;
-            // Unlike in xsf, check Pfaff stops before a pole, a lossy negative-upper sum,
-            // or a rounded upper parameter.
-            let lossy_negative = a < c && 0.0 < b && b <= 1.0 && pfaff.is_continued();
-            if before_pole || lossy_negative || {
+            // Unlike in xsf, check Pfaff stops before a pole or with a rounded upper parameter.
+            if lossy_negative || before_pole || {
                 let subtrahend = if used_negative { a.max(b) } else { b };
                 c - subtrahend == c
                     || if near_pole {
@@ -2704,15 +2736,13 @@ pub(crate) fn hyp2f1_cut_limit(a: f64, b: f64, c: f64, x: f64) -> bool {
     is_neg_int(c - a) || is_neg_int(c - b) || near_int(if x < 1.1 { c - a - b } else { a - b })
 }
 
-fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
+fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> (C64, bool) {
     // Unlike in xsf, retry with bounded endpoints when the selected result loses precision.
     let retry = |value: C64, lossy| {
         if (lossy || !value.is_finite()) && a.max(b) > 0.0 {
-            let value = beta_endpoints::retry(a, b, c, z, z_abs, value);
-            // Unlike in xsf, check lossy connection sums against the Gauss series past the pole.
-            gauss_pole_retry(a.max(b), a.min(b), c, z, value)
+            (beta_endpoints::retry(a, b, c, z, z_abs, value), true)
         } else {
-            value
+            (value, false)
         }
     };
     if let Some(value) = hyp2f1_incomplete_beta(a, b, c, z) {
@@ -2797,11 +2827,11 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     } else {
         value
     };
-    let value = retry(value, lossy);
+    let (value, lossy) = retry(value, lossy);
     if offset < HYP2F1_EPS && balance < 0.0 && c > 0.0 && value == initial {
-        retry_rounded_limit(a, b, c, z, balance.round(), value)
+        (retry_rounded_limit(a, b, c, z, balance.round(), value), false)
     } else {
-        value
+        (value, lossy)
     }
 }
 
@@ -3330,7 +3360,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     }
     /* 1 - z transformation (DLMF 15.8.4). */
     if in_annulus {
-        let value = hyp2f1_near_one(a, b, c, z, z_abs);
+        let (value, lossy) = hyp2f1_near_one(a, b, c, z, z_abs);
         // Unlike in xsf, retain lower pole offsets and pair cancelling tails near unit balance.
         if let Some(check) = hyp2f1_lower_pole(a, b, c, 1.0 - z, value) {
             return check;
@@ -3339,13 +3369,20 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
         let d = c - b - a;
         let limit = d != c - a - b && (d - d.round()).abs() < HYP2F1_EPS;
         if value.is_nan() && limit && b.abs() <= 1.0 && z_abs < 1.0 {
-            let retry = hyp2f1_near_one(b, a, c, z, z_abs);
+            let (retry, _) = hyp2f1_near_one(b, a, c, z, z_abs);
             let tol = HYP2F1_ETHRESH * retry.linf_norm();
-            return centered_series(b, a, c, z, 0.0)
-                .filter(|s| s.error + (s.value - retry).norm() < tol)
-                .map_or(value, |_| retry);
+            if centered_series(b, a, c, z, 0.0)
+                .is_some_and(|s| s.error + (s.value - retry).norm() < tol)
+            {
+                return retry;
+            }
         }
-        return value;
+        // Unlike in xsf, check a lossy connection against the Gauss series past the pole.
+        return if lossy {
+            gauss_pole_retry(a.max(b), a.min(b), c, z, value)
+        } else {
+            value
+        };
     }
     /* 1/z transformation (DLMF 15.8.2). */
     let value = hyp2f1_inverse(a, b, c, z, z_abs);
@@ -3449,4 +3486,21 @@ impl Hyp2F1Arg for num_complex::Complex<f64> {
 #[inline]
 pub fn hyp2f1<T: Hyp2F1Arg>(a: f64, b: f64, c: f64, z: T) -> T {
     z.hyp2f1(a, b, c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gauss_pole_budget() {
+        for (a, b, c, z, fits) in [
+            (0.5, -52.1, -49.987, c64(0.98, 0.198_997_487_4), false),
+            (1.0, -5990.01, -5988.99, c64(0.99, 0.0), false),
+            (1.0, -50.01, -48.99, c64(0.95, 0.3), false),
+            (1.0, -50.01, -48.99, c64(0.6, 0.79), true),
+        ] {
+            assert_eq!(gauss_pole_fits_budget(a, b, c, z), fits);
+        }
+    }
 }

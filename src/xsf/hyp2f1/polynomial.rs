@@ -39,7 +39,7 @@ pub(super) fn terminating(a: f64, b: f64, c: f64, z: C64) -> Estimate {
 #[inline(always)] // Avoid an extra call on short terminating polynomials.
 pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64) -> C64 {
     let sum = terminating(a, b, c, z);
-    // Unlike in xsf, recur in the degree when the directly terminating forms all cancel.
+    // Unlike in xsf, recur in the degree when the polynomial estimate is inaccurate.
     if c > 0.0 && !sum.accurate() {
         degree_recurrence(a, b, c, z, sum.value)
     } else {
