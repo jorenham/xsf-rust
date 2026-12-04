@@ -548,6 +548,9 @@ pub(super) fn rj<T: Num>(x: T, y: T, z: T, p: T) -> T {
     rj_nested(x, y, z, p, ELLINT_CARLSON_RERR, false, &Cell::new(Some(MAX_NESTED))).1
 }
 
+// Largest cancellation factor retained in the RJ duplication loop.
+const RJ_CANCELLATION: f64 = pow2(4);
+
 // Relative tolerance for preserving an agreeing result on the cut.
 const CUT_AGREEMENT_TOL: f64 = 1e-13;
 
@@ -569,6 +572,7 @@ pub(super) fn rj_cplx(x: C64, y: C64, z: C64, p: C64) -> C64 {
     }
 
     let value = rj_same_lip(xyz, p, ordinary);
+    // Unlike in xsf, retry an argument failure on a rotated ray.
     if value.re.is_nan() {
         rj_cut_rotated(xyz, p).unwrap_or(value)
     } else {
@@ -636,12 +640,16 @@ fn rj_same_lip(xyz: [C64; 3], p: C64, ordinary: impl FnOnce() -> C64) -> C64 {
 // Unlike in xsf, rotate the integration ray a quarter turn toward y's lip.
 #[cold]
 fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
+    const COMPONENT_RTOL: f64 = 1e-9;
+    // Four bits of cancellation amplify unit roundoff in RJ. The panel sum and
+    // the two products and sum in each rotated component add four roundings.
+    const TERM_RERR: f64 = ELLINT_CARLSON_RERR + (RJ_CANCELLATION * 0.5 + 4.0) * f64::EPSILON;
     let crosses_cut = !same_sign(x.im, y.im);
     if crosses_cut && x.re == y.re {
         // Rotate the largest imaginary offset to the right.
-        let side = [x.im, y.im, z.im, p.im]
+        let side = [y.im, z.im, p.im]
             .into_iter()
-            .max_by(|a, b| a.abs().total_cmp(&b.abs()))?;
+            .fold(x.im, |a, b| if a.abs() > b.abs() { a } else { b });
         if same_sign(x.im, side) {
             core::mem::swap(&mut x, &mut y);
         }
@@ -668,25 +676,26 @@ fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
     let panel = (3.0 / 2.0) * h / den;
     let tail = rj(a + h, b + h, c + h, q + h);
     let rotated = u * u.sqrt() * (panel + tail);
-    let (value, roundoff, scale) = if crosses_cut {
+    // Each projection mixes both components of the unrotated terms.
+    let term_error = |term: C64| (term * TERM_RERR).norm();
+    // Absolute roundoff persists below the normal range.
+    let mut error = term_error(panel) + term_error(tail) + TERM_RERR * f64::MIN_POSITIVE;
+    let value = if crosses_cut {
         // Crossing -x reverses one root and adds twice the integral from -x.
         let jump = rj(C64::ZERO, y - x, z - x, p - x) * 2.0;
-        let value = jump - rotated;
-        let roundoff = f64::EPSILON * jump.norm() + f64::EPSILON * rotated.norm();
-        (value, roundoff, min_component(value))
+        error += term_error(jump);
+        jump - rotated
     } else {
-        let roundoff = f64::EPSILON * panel.max_norm() + f64::EPSILON * tail.max_norm();
-        // Each component mixes two parts from each of the two panel and tail terms.
-        let sign_margin = (2.0 * 2.0) * roundoff;
-        if ![rotated.re, rotated.im]
-            .into_iter()
-            .all(|v| v == 0.0 || v.abs() > sign_margin)
-        {
-            return None;
-        }
-        (rotated, roundoff, rotated.max_norm())
+        rotated
     };
-    (value.is_finite() && roundoff <= CUT_AGREEMENT_TOL * scale).then_some(value)
+    let resolved = |v: f64| {
+        if v.is_finite() && error < COMPONENT_RTOL * v.abs() {
+            v
+        } else {
+            f64::NAN
+        }
+    };
+    Some(c64(resolved(value.re), resolved(value.im)))
 }
 
 fn same_sign(u: f64, v: f64) -> bool {
@@ -1140,7 +1149,7 @@ fn rj_unscaled<T: Num>(
     let mut d4m = 1.0;
     let mut pm = p;
     // Whether `diff`, a sum that cancels `a`, lost more than 4 bits
-    let cancels = |a: T, diff: T| a.max_norm() > diff.max_norm() * const { pow2(4) };
+    let cancels = |a: T, diff: T| a.max_norm() > diff.max_norm() * RJ_CANCELLATION;
     // Whether the arguments are in the right half-plane, where `Re lam >= 0`
     let right = xm.real() >= 0.0 && p.real() > 0.0;
     let mut prm;
