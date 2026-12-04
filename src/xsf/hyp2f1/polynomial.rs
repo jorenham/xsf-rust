@@ -1,4 +1,4 @@
-use super::power::{ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt};
+use super::power::{ScaledC64, ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt};
 use super::{
     Estimate, HYP2F1_MAX_FIXED_TERMS, hyp2f1_euler_cut_lip, hyp2f1_ferrers,
     hypergeometric_series_generator, series_eval_settled,
@@ -419,6 +419,46 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     } else {
         C64::NAN
     }
+}
+
+#[cold]
+pub(super) fn euler_large(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
+    let value = euler(a, b, c, z, z_abs);
+    if value.is_finite() || !z.is_finite() {
+        return value;
+    }
+    euler_reversed(a, b, c, z).unwrap_or(value)
+}
+
+/// Pfaff followed by reversal about 1: `(1-z)^(-b) F(-n,b;c;1) F(-n,b;1+b-a;1/(1-z))`, n = a - c.
+#[cold]
+fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
+    let degree = |upper: f64| {
+        let (p, tail) = two_sum(c, -upper);
+        if is_neg_int(p) && tail == 0.0 {
+            -p
+        } else {
+            f64::INFINITY
+        }
+    };
+    // The smaller exact degree avoids a zero Chu-Vandermonde factor.
+    let (na, nb) = (degree(a), degree(b));
+    let (n, a, b) = if na <= nb { (na, a, b) } else { (nb, b, a) };
+    let lead = hyp2f1_poly_dd(-n, b, c, 1.0).filter(|lead| lead.m != 0.0)?;
+    let d = Dd::new(b) - a + 1.0;
+    let w = 1.0 / (1.0 - z);
+    let terms = n as u64;
+    let sum = estimated_sum(-n, b, d.hi, terms, w, rounding_change(d.hi, d.lo, terms));
+    if !sum.accurate() {
+        return None;
+    }
+    let lead = ScaledC64 {
+        mantissa: c64(lead.m, 0.0),
+        exponent: f64::from(lead.e),
+    }
+    .normalized();
+    let value = (one_minus_z_pow_sqrt(z, -b) * lead * sum.value).to_c64();
+    value.is_finite().then_some(value)
 }
 
 /// `F(-n, c - a; c; z)`, given its `estimate` from the rounded `c - a`.

@@ -2452,6 +2452,31 @@ fn test_hyp2f1_c64_euler_power_underflow() {
 }
 
 #[test]
+fn test_hyp2f1_c64_euler_polynomial_overflow() {
+    // Arb at the exact binary64 inputs.
+    for (a, b, c, z, expected) in [
+        (6.0, 1.0, 2.0, c64(1.341e154, 0.0), c64(-1.491_424_310_216_256_6e-155, 0.0)),
+        (5.0, 1.0, 2.0, c64(0.0, 1.34e154), c64(0.0, 1.865_671_641_791_044_7e-155)),
+        (12.0, 1.0, 2.0, c64(0.0, 1.21e61), c64(0.0, 7.513_148_009_015_778e-63)),
+        (
+            1.5,
+            0.5,
+            -5.5,
+            c64(-1e100, 1e100),
+            c64(7.060_788_139_632_133e-150, 1.704_625_048_774_299e-149),
+        ),
+    ] {
+        for (a, b) in [(a, b), (b, a)] {
+            let actual = xsf::hyp2f1(a, b, c, z);
+            assert!(
+                (actual - expected).norm() <= 2e-15 * expected.norm(),
+                "{actual:?} vs {expected:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_euler_polynomial_cancellation() {
     // Arb at the exact binary64 inputs. The first is ((1 - z)^-37 - 1) / (37 z).
     for (a, b, c, z, expected) in [
