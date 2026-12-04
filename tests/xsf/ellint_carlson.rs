@@ -652,12 +652,11 @@ fn test_elliprj_conjugate_cut() {
 }
 
 #[test]
-fn test_elliprj_same_lip_near_negative_cut() {
+fn test_elliprj_near_negative_cut() {
     let x = c64(-0.842_814_680_851_514_1, 3.286_08e-318);
     let y = c64(0.001_870_932_373_571_374_9, 0.0);
     let z = c64(x.re, 4.589_8e-319);
     let p = c64(2.396_480_352_068_059, -6.975_027_149_762_841);
-    // Arb integration of the exact inputs along a ray into the shared lip.
     let re = 0.653_020_290_925_941_2;
     let im = -0.482_885_548_046_805_6;
     let repeated = |im| c64(x.re, im);
@@ -684,13 +683,81 @@ fn test_elliprj_same_lip_near_negative_cut() {
         }
     }
 
-    // Arb, including the small imaginary component.
+    // Unequal real parts on the same and opposite lips.
+    for (a, b, c, pole, expected) in [
+        (
+            c64(-1.0, 0.001),
+            ONE,
+            c64(-1.01, 0.001),
+            2.0 * ONE,
+            c64(-0.163_272_631_592_645_9, -1.107_144_930_786_235_8),
+        ),
+        (
+            c64(-1.0, DENORM_MIN),
+            c64((-1.0_f64).next_up(), -DENORM_MIN),
+            0.002 * ONE,
+            c64(2.0, -7.0),
+            c64(6.663_047_920_405_499, 13.878_507_896_140_282),
+        ),
+    ] {
+        let upper = xsf::elliprj(a, b, c, pole);
+        let lower = xsf::elliprj(c.conj(), a.conj(), b.conj(), pole.conj());
+        xsref::np_assert_allclose!([upper, lower], [expected, expected.conj()], rtol = 5e-15);
+    }
+
+    // Same-lip rotation with a small but resolved real component.
+    for (pole, expected) in [
+        (3.71, [-0.000_553_874_762_856_782_1, -0.705_578_751_770_038_7]),
+        (3.68, [-0.001_814_336_331_933_653_5, -0.710_097_142_613_427]),
+    ] {
+        let value = xsf::elliprj(c64(-1.0, 0.001), c64(-1.01, 0.001), ONE, pole * ONE);
+        xsref::np_assert_allclose!([value.re, value.im], expected, rtol = 1e-13);
+    }
+
+    // The pole coincides with the positive argument.
     let x = c64(-1.0, 1e-20);
     let z = c64(1e-60, 0.0);
     let actual = xsf::elliprj(x, c64(x.re, 2e-20), z, z);
     xsref::np_assert_allclose!(
         [actual.re, actual.im],
         [-3e30, -45_000_000_004.712_39],
+        rtol = 5e-15
+    );
+}
+
+#[test]
+fn test_elliprj_rotated_component_cancellation() {
+    for (y, offset, z, pole, re, im) in [
+        (-1.0, 3e-14, 1e-7, 2.55e7, f64::NAN, -1.847_995_513_712_042e-7),
+        (-2.0, 1e-100, 2e-20, 2e-20, -1.5e10, f64::NAN),
+        (-2.0, 1e-100, 2e-34, 2e-34, -1.5e17, f64::NAN),
+        (-2.0, 0.00999, 0.1, 49.1, f64::NAN, -0.075_023_144_307_079_61),
+        (-1.01, 0.00105, 1.0, 3.723, f64::NAN, -0.703_625_794_075_259),
+    ] {
+        for s in [-1.0, 1.0] {
+            let v = xsf::elliprj(c64(-1.0, s * offset), c64(y, s * offset), z * ONE, pole * ONE);
+            xsref::np_assert_allclose!([v.re, v.im], [re, s * im], rtol = 5e-15);
+        }
+    }
+}
+
+#[test]
+fn test_elliprj_opposite_lips_rotation() {
+    // Equal real parts require a swap for either zero sign.
+    for zero in [0.0, -0.0] {
+        let value = xsf::elliprj(c64(-1.0, -0.3), c64(-1.0, 1e-20), c64(1.0, zero), 2.0 * ONE);
+        xsref::np_assert_allclose!(
+            [value.re, value.im],
+            [2.231_282_298_961_293, -0.087_205_293_290_099_13],
+            rtol = 5e-15
+        );
+    }
+
+    let (x, y, z) = (c64(-1.0, -1e-30), c64(-0.9, 1e-30), c64(0.01, 0.0));
+    let value = xsf::elliprj(x, y, z, c64(1e-20, 0.0));
+    xsref::np_assert_allclose!(
+        [value.re, value.im],
+        [686.696_888_784_576_5, 5.075_788_719_991_628],
         rtol = 5e-15
     );
 }

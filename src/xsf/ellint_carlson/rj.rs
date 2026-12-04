@@ -36,7 +36,7 @@
 use core::cell::{Cell, LazyCell};
 use core::f64::consts::FRAC_PI_2;
 
-use super::arithmetic::{comp_horner, dot2, ndot2, nsum2, ocrt};
+use super::arithmetic::{comp_horner, dot2, ndot2, nsum2, ocrt, sum2_acc};
 use super::common::{ExitStatus, config, constants, is_horrible, is_troublesome, sort_by};
 use super::rc::rc;
 use super::rf::rf;
@@ -548,6 +548,9 @@ pub(super) fn rj<T: Num>(x: T, y: T, z: T, p: T) -> T {
     rj_nested(x, y, z, p, ELLINT_CARLSON_RERR, false, &Cell::new(Some(MAX_NESTED))).1
 }
 
+// Largest cancellation factor retained in the RJ duplication loop.
+const RJ_CANCELLATION: f64 = pow2(4);
+
 // Relative tolerance for preserving an agreeing result on the cut.
 const CUT_AGREEMENT_TOL: f64 = 1e-13;
 
@@ -564,14 +567,25 @@ pub(super) fn rj_cplx(x: C64, y: C64, z: C64, p: C64) -> C64 {
     let mut xyz = [x, y, z];
     sort_by(&mut xyz, rjimpl::rcmp);
     let [x, y, z] = xyz;
+    if !(y.re < 0.0 && z.re > 0.0 && x.im.abs().min(y.im.abs()) > 0.0) {
+        return ordinary();
+    }
+
+    let value = rj_same_lip(xyz, p, ordinary);
+    // Unlike in xsf, retry an argument failure on a rotated ray.
+    if value.re.is_nan() {
+        rj_cut_rotated(xyz, p).unwrap_or(value)
+    } else {
+        value
+    }
+}
+
+#[cold]
+fn rj_same_lip(xyz: [C64; 3], p: C64, ordinary: impl FnOnce() -> C64) -> C64 {
+    let [x, y, z] = xyz;
     // Unlike in xsf, try the shared-lip limit and the repeated-argument formulas.
-    let shared_lip = x.im != 0.0 && y.im != 0.0 && same_sign(x.im, y.im);
-    // The early real-gap cutoff is conservative.
-    let wide_real_gap = (x.re - y.re).abs() > -x.re * SQRT_EPSILON;
-    if !(shared_lip
-        && y.re < 0.0
-        && z.re > 0.0
-        && !wide_real_gap
+    if !(same_sign(x.im, y.im)
+        && (x.re - y.re).abs() <= -x.re * SQRT_EPSILON
         && (p - x.re).is_finite()
         && (z - x.re).is_finite())
     {
@@ -621,6 +635,139 @@ pub(super) fn rj_cplx(x: C64, y: C64, z: C64, p: C64) -> C64 {
         Some(limit) => c64(value.re, limit.im),
         None => prefer_ordinary(ordinary, value),
     }
+}
+
+// Unlike in xsf, rotate the integration ray a quarter turn toward y's lip.
+#[cold]
+fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
+    const COMPONENT_RTOL: f64 = 1e-9;
+    let crosses_cut = !same_sign(x.im, y.im);
+    if crosses_cut && x.re == y.re {
+        // Rotate the largest imaginary offset to the right.
+        let side = [y.im, z.im, p.im]
+            .into_iter()
+            .fold(x.im, |a, b| if a.abs() > b.abs() { a } else { b });
+        if same_sign(x.im, side) {
+            core::mem::swap(&mut x, &mut y);
+        }
+    }
+
+    let u = c64(0.0, -y.im.signum());
+    let args = [x, y, z, p].map(|v| u * v);
+    let norms = args.map(C64::max_norm);
+    // A midpoint panel of relative width sqrt(eps) has O(eps) relative error.
+    let h = norms.into_iter().fold(f64::INFINITY, f64::min) * SQRT_EPSILON;
+    let largest = norms.into_iter().fold(0.0, f64::max);
+    if !(h.is_normal() && (h / largest).is_normal() && args.into_iter().all(|v| v.re > -h)) {
+        return None;
+    }
+
+    let [a, b, c, q] = args;
+    let m = 0.5 * h;
+    let factors = [(a + m).sqrt(), (b + m).sqrt(), (c + m).sqrt(), q + m];
+    let den = common::product(factors, |i| common::frexp(factors[i]));
+    if !den.max_norm().is_normal() {
+        return None;
+    }
+
+    let panel = (3.0 / 2.0) * h / den;
+    let tail = rj(a + h, b + h, c + h, q + h);
+    let rotated = u * u.sqrt() * (panel + tail);
+    if !(rotated.re.is_finite() || rotated.im.is_finite()) {
+        return None;
+    }
+    let mut value = rotated;
+    let (integral, mut radius) = rj_ray_integral(args);
+    let mut check = c64(-integral.re - u.im * integral.im, u.im * integral.re - integral.im)
+        * core::f64::consts::FRAC_1_SQRT_2;
+    if crosses_cut {
+        // Crossing -x reverses one root and adds twice the integral from -x.
+        let jump_args = [C64::ZERO, y - x, z - x, p - x];
+        let [a, b, c, q] = jump_args;
+        value = 2.0 * rj(a, b, c, q) - rotated;
+        let (jump, jump_radius) = rj_ray_integral(jump_args);
+        check = 2.0 * jump - check;
+        radius += 2.0 * jump_radius;
+    }
+    let resolved = |v: f64, reference: f64| {
+        let error = (v - reference).abs() + radius;
+        if v.is_finite() && error < COMPONENT_RTOL * (reference.abs() - radius) {
+            v
+        } else {
+            f64::NAN
+        }
+    };
+    Some(c64(resolved(value.re, check.re), resolved(value.im, check.im)))
+}
+
+// Unlike in xsf, check the rotated result by independent ray quadrature.
+fn rj_ray_integral(args: [C64; 4]) -> (C64, f64) {
+    use crate::xsf::complex::Num as _;
+    use core::f64::consts::{FRAC_1_SQRT_2, LN_2, SQRT_2};
+
+    const STEP: f64 = LN_2 / 4.0;
+    const GUARD_BITS: i32 = 16;
+    #[expect(clippy::cast_possible_wrap, reason = "binary64 precision fits i32")]
+    const TAIL_BITS: i32 = f64::MANTISSA_DIGITS as i32 + GUARD_BITS;
+    // Six complex products contribute at most 6*sqrt(5)/2 unit roundoffs
+    // after correction. Include the nodes, arguments, weights, sum and rotation.
+    const SAMPLE_RERR: f64 = 12.0 * f64::EPSILON;
+    if !args.into_iter().all(C64::is_finite) {
+        return (C64::NAN, f64::INFINITY);
+    }
+    let args = args.map(common::frexp);
+    let exps = args
+        .iter()
+        .filter(|(v, _)| *v != C64::ZERO)
+        .map(|&(_, e)| e);
+    // Extrapolate both ends as geometric sums. At zero the next powers after
+    // t and sqrt(t) are t^2 and t^(3/2), respectively. At infinity it is t^(-5/2).
+    let zero_root = args.iter().any(|&(v, _)| v == C64::ZERO);
+    let lo = exps.clone().min().unwrap()
+        - if zero_root {
+            (2 * TAIL_BITS + 2) / 3
+        } else {
+            (TAIL_BITS + 1) / 2
+        };
+    let hi = exps.max().unwrap() + (2 * TAIL_BITS + 4) / 5;
+    let low_ratio = if zero_root { FRAC_1_SQRT_2 } else { 0.5 };
+    let mut sum = C64::ZERO;
+    let mut correction = C64::ZERO;
+    let mut mass = 0.0;
+    let nodes = [1.0, SQRT_2.sqrt(), SQRT_2, (2.0 * SQRT_2).sqrt()];
+    for k in lo..=hi {
+        let weight = 1.5 * STEP
+            / if k == lo {
+                1.0 - low_ratio
+            } else if k == hi {
+                1.0 - 0.5 * FRAC_1_SQRT_2
+            } else {
+                1.0
+            };
+        // Factor an even power of two from each radicand before adding t.
+        let mut exponent = k;
+        let scaled = core::array::from_fn::<_, 4, _>(|i| {
+            let (v, e) = args[i];
+            let h = if v == C64::ZERO { k } else { k.max(e) } & !1;
+            exponent -= if i == 3 { h } else { h / 2 };
+            (v.ldexp(e - h), 1.0_f64.ldexp(k - h))
+        });
+        for node in nodes {
+            let [a, b, c, p] = scaled.map(|(v, t)| v + t * node);
+            let den = a.sqrt() * b.sqrt() * c.sqrt() * p;
+            let inv = C64::ONE / den;
+            // One Newton correction using inv^2 * a*b*c*p^2 = 1.
+            let residual = C64::ONE - a * b * c * p * p * inv * inv;
+            let term = ((inv + inv * 0.5 * residual) * (weight * node)).ldexp(exponent);
+            sum2_acc(term, &mut sum, &mut correction);
+            mass += term.norm();
+        }
+    }
+    // At strip width 7*pi/16 the trapezoid error is below unit roundoff:
+    // each |t + arg| loses less than a factor 11, against exp(-2*pi*width/STEP).
+    let samples = (hi - lo + 1) * 4;
+    let radius = SAMPLE_RERR * mass + f64::from(samples) * crate::utils::DENORM_MIN;
+    (sum + correction, radius)
 }
 
 fn same_sign(u: f64, v: f64) -> bool {
@@ -1074,7 +1221,7 @@ fn rj_unscaled<T: Num>(
     let mut d4m = 1.0;
     let mut pm = p;
     // Whether `diff`, a sum that cancels `a`, lost more than 4 bits
-    let cancels = |a: T, diff: T| a.max_norm() > diff.max_norm() * const { pow2(4) };
+    let cancels = |a: T, diff: T| a.max_norm() > diff.max_norm() * RJ_CANCELLATION;
     // Whether the arguments are in the right half-plane, where `Re lam >= 0`
     let right = xm.real() >= 0.0 && p.real() > 0.0;
     let mut prm;
