@@ -805,6 +805,15 @@ fn test_bessel_jy_huge_order_limits() {
 }
 
 #[test]
+fn test_bessel_jy_huge_order_above_turning_point() {
+    let (v, x) = (1e22, 1e22 + 6.3e8);
+    let actual = [xsf::bessel_j(v, x), xsf::bessel_y(v, x)];
+    // Arb Debye references at the exact binary64 inputs.
+    let expected = [-1.262_382_096_409_987_2e-8, -4.484_152_401_810_118e-9];
+    np_assert_allclose!(actual, expected, rtol = 2e-15);
+}
+
+#[test]
 fn test_bessel_y_large_integer_order_huge_x() {
     // Arb: bessely(n, x) for x above the AMOS limit 2^51
     let actual = [
