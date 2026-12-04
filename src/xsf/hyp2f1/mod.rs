@@ -2085,6 +2085,17 @@ fn tiny_pole_rounding(upper: f64, c: f64, m: f64) -> bool {
     upper.abs() <= SQRT_EPSILON && two_sum(c, -upper).1.abs() > f64::EPSILON * (c + m).abs()
 }
 
+// For 0 < a <= 1 and b < c < 0, the Gauss ratios past -b are bounded by |z|.
+fn gauss_pole_retry(a: f64, b: f64, c: f64, z: C64, value: C64) -> C64 {
+    if b < c && c < 0.0 && 0.0 < a && a <= 1.0 {
+        centered_series(a, b, c, z, 0.0)
+            .filter(Estimate::accurate)
+            .map_or(value, |check| check.keep_if_close(value))
+    } else {
+        value
+    }
+}
+
 #[inline]
 fn hyp2f1_rounded_pole_retry(a: f64, b: f64, c: f64, z: C64, value: C64) -> C64 {
     if c < -0.5 && z.re < 0.5 && a.abs().min(b.abs()) <= SQRT_EPSILON {
@@ -2108,9 +2119,14 @@ fn hyp2f1_pfaff_pole_retry(
 ) -> C64 {
     #[cold]
     fn retry(a: f64, b: f64, c: f64, z: C64, value: C64) -> C64 {
-        centered_series(a, b, c, z, 1.0)
-            .filter(Estimate::resolved)
-            .map_or(value, |check| check.keep_if_close(value))
+        let pfaff = centered_series(a, b, c, z, 1.0).filter(Estimate::resolved);
+        let value = pfaff.map_or(value, |check| check.keep_if_close(value));
+        // Unlike in xsf, check a lossy Pfaff transform with the Gauss series past the pole.
+        if pfaff.is_some_and(|s| s.accurate()) {
+            value
+        } else {
+            gauss_pole_retry(a, b, c, z, value)
+        }
     }
 
     let m = -c.round();
@@ -2225,8 +2241,10 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
             let used_negative = negative.is_some() && (accurate || continued.is_some());
             // A direct stop before the pole can warrant checking the alternate transform.
             let before_pole = last <= m;
-            // Unlike in xsf, check Pfaff stops before a pole or with a rounded upper parameter.
-            if before_pole || {
+            // Unlike in xsf, check Pfaff stops before a pole, a lossy negative-upper sum,
+            // or a rounded upper parameter.
+            let lossy_negative = a < c && 0.0 < b && b <= 1.0 && pfaff.is_continued();
+            if before_pole || lossy_negative || {
                 let subtrahend = if used_negative { a.max(b) } else { b };
                 c - subtrahend == c
                     || if near_pole {
@@ -2690,7 +2708,9 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // Unlike in xsf, retry with bounded endpoints when the selected result loses precision.
     let retry = |value: C64, lossy| {
         if (lossy || !value.is_finite()) && a.max(b) > 0.0 {
-            beta_endpoints::retry(a, b, c, z, z_abs, value)
+            let value = beta_endpoints::retry(a, b, c, z, z_abs, value);
+            // Unlike in xsf, check lossy connection sums against the Gauss series past the pole.
+            gauss_pole_retry(a.max(b), a.min(b), c, z, value)
         } else {
             value
         }

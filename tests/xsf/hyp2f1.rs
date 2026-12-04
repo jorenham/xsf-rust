@@ -2500,6 +2500,39 @@ fn test_hyp2f1_c64_euler_polynomial_tiny_a() {
 }
 
 #[test]
+fn test_hyp2f1_c64_high_terminating_upper() {
+    // Arb at the exact binary64 inputs.
+    for (a, b, c, z, expected) in [
+        (-120.0, 120.0, 1.01, c64(0.1, 0.0), c64(0.044_835_161_428_756_01, 0.0)),
+        (
+            -120.0,
+            120.0,
+            1.01,
+            c64(0.1, 0.01),
+            c64(0.978_573_736_581_629_3, -2.103_070_121_912_579),
+        ),
+        (-50.01, 1.0, -48.99, c64(-1.0, 0.0), c64(-5_544.654_797_841_166, 0.0)),
+        (
+            -50.01,
+            1.0,
+            -48.99,
+            c64(-0.2, -0.8),
+            c64(0.909_756_084_959_160_9, -0.274_273_946_073_959_1),
+        ),
+        (
+            -50.01,
+            1.0,
+            -48.99,
+            c64(0.6, 0.79),
+            c64(1_782.754_984_922_207_3, -3_189.660_632_906_747_7),
+        ),
+    ] {
+        let values = [xsf::hyp2f1(a, b, c, z), xsf::hyp2f1(b, a, c, z)];
+        np_assert_allclose!(values, [expected; 2], rtol = 4e-14);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_terminating_degree_recurrence() {
     // Arb at the exact binary64 inputs of #2368.
     let expected = [-5.851_348_010_217_263e-26, 6.227_041_026_613_784e-26];

@@ -39,12 +39,8 @@ pub(super) fn terminating(a: f64, b: f64, c: f64, z: C64) -> Estimate {
 #[inline(always)] // Avoid an extra call on short terminating polynomials.
 pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64) -> C64 {
     let sum = terminating(a, b, c, z);
-    // Negative upper parameters give positive initial coefficients when c is positive.
-    let positive_terms = a < 0.0 && b < 0.0 && c > 0.0;
-    // Powers of z cause cancellation on the left, and real z already uses double-double.
-    let complex_left = z.re < 0.0 && !z.is_real();
     // Unlike in xsf, recur in the degree when the directly terminating forms all cancel.
-    if positive_terms && complex_left && !sum.resolved() {
+    if c > 0.0 && !sum.accurate() {
         degree_recurrence(a, b, c, z, sum.value)
     } else {
         sum.value
