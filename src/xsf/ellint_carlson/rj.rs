@@ -36,7 +36,7 @@
 use core::cell::{Cell, LazyCell};
 use core::f64::consts::FRAC_PI_2;
 
-use super::arithmetic::{comp_horner, dot2, ndot2, nsum2, ocrt};
+use super::arithmetic::{comp_horner, dot2, ndot2, nsum2, ocrt, sum2_acc};
 use super::common::{ExitStatus, config, constants, is_horrible, is_troublesome, sort_by};
 use super::rc::rc;
 use super::rf::rf;
@@ -641,9 +641,6 @@ fn rj_same_lip(xyz: [C64; 3], p: C64, ordinary: impl FnOnce() -> C64) -> C64 {
 #[cold]
 fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
     const COMPONENT_RTOL: f64 = 1e-9;
-    // Four bits of cancellation amplify unit roundoff in RJ. The panel sum and
-    // the two products and sum in each rotated component add four roundings.
-    const TERM_RERR: f64 = ELLINT_CARLSON_RERR + (RJ_CANCELLATION * 0.5 + 4.0) * f64::EPSILON;
     let crosses_cut = !same_sign(x.im, y.im);
     if crosses_cut && x.re == y.re {
         // Rotate the largest imaginary offset to the right.
@@ -676,26 +673,99 @@ fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
     let panel = (3.0 / 2.0) * h / den;
     let tail = rj(a + h, b + h, c + h, q + h);
     let rotated = u * u.sqrt() * (panel + tail);
-    // Each projection mixes both components of the unrotated terms.
-    let term_error = |term: C64| (term * TERM_RERR).norm();
-    // Absolute roundoff persists below the normal range.
-    let mut error = term_error(panel) + term_error(tail) + TERM_RERR * f64::MIN_POSITIVE;
-    let value = if crosses_cut {
+    if !(rotated.re.is_finite() || rotated.im.is_finite()) {
+        return None;
+    }
+    let mut value = rotated;
+    let (integral, mut radius) = rj_ray_integral(args);
+    let mut check = c64(-integral.re - u.im * integral.im, u.im * integral.re - integral.im)
+        * core::f64::consts::FRAC_1_SQRT_2;
+    if crosses_cut {
         // Crossing -x reverses one root and adds twice the integral from -x.
-        let jump = rj(C64::ZERO, y - x, z - x, p - x) * 2.0;
-        error += term_error(jump);
-        jump - rotated
-    } else {
-        rotated
-    };
-    let resolved = |v: f64| {
-        if v.is_finite() && error < COMPONENT_RTOL * v.abs() {
+        let jump_args = [C64::ZERO, y - x, z - x, p - x];
+        let [a, b, c, q] = jump_args;
+        value = 2.0 * rj(a, b, c, q) - rotated;
+        let (jump, jump_radius) = rj_ray_integral(jump_args);
+        check = 2.0 * jump - check;
+        radius += 2.0 * jump_radius;
+    }
+    let resolved = |v: f64, reference: f64| {
+        let error = (v - reference).abs() + radius;
+        if v.is_finite() && error < COMPONENT_RTOL * (reference.abs() - radius) {
             v
         } else {
             f64::NAN
         }
     };
-    Some(c64(resolved(value.re), resolved(value.im)))
+    Some(c64(resolved(value.re, check.re), resolved(value.im, check.im)))
+}
+
+// Check the Carlson evaluation against the integral on the ray t = exp(s).
+fn rj_ray_integral(args: [C64; 4]) -> (C64, f64) {
+    use crate::xsf::complex::Num as _;
+    use core::f64::consts::{FRAC_1_SQRT_2, LN_2, SQRT_2};
+
+    const STEP: f64 = LN_2 / 4.0;
+    const TAIL_BITS: i32 = 53 + 16;
+    // Six complex products contribute at most 6*sqrt(5)/2 unit roundoffs
+    // after correction. Include the nodes, arguments, weights, sum and rotation.
+    const SAMPLE_RERR: f64 = 12.0 * f64::EPSILON;
+    if !args.into_iter().all(C64::is_finite) {
+        return (C64::NAN, f64::INFINITY);
+    }
+    let args = args.map(common::frexp);
+    let exps = args
+        .iter()
+        .filter(|(v, _)| *v != C64::ZERO)
+        .map(|&(_, e)| e);
+    // Extrapolate the two ends as geometric sums. The next powers are
+    // t^(alpha+1) at zero and t^(-5/2) at infinity.
+    let zero_root = args.iter().any(|&(v, _)| v == C64::ZERO);
+    let lo = exps.clone().min().unwrap()
+        - if zero_root {
+            (2 * TAIL_BITS + 2) / 3
+        } else {
+            (TAIL_BITS + 1) / 2
+        };
+    let hi = exps.max().unwrap() + (2 * TAIL_BITS + 4) / 5;
+    let low_ratio = if zero_root { FRAC_1_SQRT_2 } else { 0.5 };
+    let mut sum = C64::ZERO;
+    let mut correction = C64::ZERO;
+    let mut mass = 0.0;
+    let nodes = [1.0, SQRT_2.sqrt(), SQRT_2, (2.0 * SQRT_2).sqrt()];
+    for k in lo..=hi {
+        let weight = 1.5 * STEP
+            / if k == lo {
+                1.0 - low_ratio
+            } else if k == hi {
+                1.0 - 0.5 * FRAC_1_SQRT_2
+            } else {
+                1.0
+            };
+        // Factor an even power of two from each radicand before adding t.
+        let mut exponent = k;
+        let scaled = core::array::from_fn::<_, 4, _>(|i| {
+            let (v, e) = args[i];
+            let h = if v == C64::ZERO { k } else { k.max(e) } & !1;
+            exponent -= if i == 3 { h } else { h / 2 };
+            (if v == C64::ZERO { v } else { v.ldexp(e - h) }, 1.0_f64.ldexp(k - h))
+        });
+        for node in nodes {
+            let [a, b, c, p] = scaled.map(|(v, t)| v + t * node);
+            let den = a.sqrt() * b.sqrt() * c.sqrt() * p;
+            let inv = C64::ONE / den;
+            // One Newton correction using inv^2 * a*b*c*p^2 = 1.
+            let residual = C64::ONE - a * b * c * p * p * inv * inv;
+            let term = ((inv + inv * 0.5 * residual) * (weight * node)).ldexp(exponent);
+            sum2_acc(term, &mut sum, &mut correction);
+            mass += term.norm();
+        }
+    }
+    // At strip width 7*pi/16 the trapezoid error is below unit roundoff:
+    // each |t + arg| loses less than a factor 11, against exp(-2*pi*width/STEP).
+    let samples = (hi - lo + 1) * 4;
+    let radius = SAMPLE_RERR * mass + f64::from(samples) * crate::utils::DENORM_MIN;
+    (sum + correction, radius)
 }
 
 fn same_sign(u: f64, v: f64) -> bool {

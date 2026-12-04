@@ -684,7 +684,6 @@ fn test_elliprj_near_negative_cut() {
     }
 
     // Unequal real parts on the same and opposite lips.
-    let d = f64::from_bits(1);
     for (a, b, c, pole, expected) in [
         (
             c64(-1.0, 0.001),
@@ -694,8 +693,8 @@ fn test_elliprj_near_negative_cut() {
             c64(-0.163_272_631_592_645_9, -1.107_144_930_786_235_8),
         ),
         (
-            c64(-1.0, d),
-            c64((-1.0_f64).next_up(), -d),
+            c64(-1.0, DENORM_MIN),
+            c64((-1.0_f64).next_up(), -DENORM_MIN),
             0.002 * ONE,
             c64(2.0, -7.0),
             c64(6.663_047_920_405_499, 13.878_507_896_140_282),
@@ -729,6 +728,7 @@ fn test_elliprj_near_negative_cut() {
 #[test]
 fn test_elliprj_rotated_component_cancellation() {
     for (y, offset, z, pole, re, im) in [
+        (-1.0, 3e-14, 1e-7, 2.55e7, f64::NAN, -1.847_995_513_712_042e-7),
         (-2.0, 1e-100, 2e-20, 2e-20, -1.5e10, f64::NAN),
         (-2.0, 1e-100, 2e-34, 2e-34, -1.5e17, f64::NAN),
         (-2.0, 0.01, 0.1, 49.097_298_981_683_07, f64::NAN, -0.075_027_059_945_518_7),

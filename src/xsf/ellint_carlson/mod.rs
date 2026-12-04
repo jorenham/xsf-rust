@@ -162,7 +162,8 @@ pub fn elliprg<T: CarlsonArg>(x: T, y: T, z: T) -> T {
 /// $$
 ///
 /// Each square root is principal. For real $x, y, z \ge 0$ and $p < 0$, the Cauchy principal
-/// value is returned.
+/// value is returned. Near the negative real cut, one component of a complex result may be NaN
+/// while the other is finite.
 ///
 /// Corresponds to [`scipy.special.elliprj`][elliprj] in SciPy
 ///
