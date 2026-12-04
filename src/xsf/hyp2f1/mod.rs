@@ -52,7 +52,7 @@ use core::ops::{Add, Sub};
 
 use crate::ext::{HYP2F1_RECUR_TOL, Scaled, fold_exp, hyp2f1_poly_dd, ln_dd, mul_gamma_ratio};
 use crate::utils::{
-    is_neg_int, is_nonpos_int, neg_one_pow, next_down_nonneg, next_up_nonneg, pow2,
+    SQRT_EPSILON, is_neg_int, is_nonpos_int, neg_one_pow, next_down_nonneg, next_up_nonneg, pow2,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
@@ -1949,7 +1949,9 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         let prefactor = (1.0 - z).powf(c - a - b);
         // Unlike in xsf, check Euler roundoff and try a recurrence and connection if needed.
         if a > 0.0 && b > 0.0 && c < 0.0 {
-            return maclaurin_euler_negative_c(a, b, c, z, prefactor);
+            let value = maclaurin_euler_negative_c(a, b, c, z, prefactor);
+            // Unlike in xsf, check the result with the centered Pfaff series.
+            return hyp2f1_rounded_pole_retry(a, b, c, z, value);
         }
         // Unlike in xsf, account for the rounding of `c - a` or `c - b` near a nonpositive
         // integer, as the later terms are proportional to their distance to it.
@@ -1967,9 +1969,10 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
                 }
             }
             // Unlike in xsf, retry a cancelled Euler series with centered beta moments.
-            return hyp2f1_centered_retry(a, b, c, z, value);
+            value = hyp2f1_centered_retry(a, b, c, z, value);
         }
-        return value;
+        // Unlike in xsf, check the result with the centered Pfaff series.
+        return hyp2f1_rounded_pole_retry(a, b, c, z, value);
     }
     let series = hypergeometric_series(a, b, c, z, 0.0);
     // Unlike in xsf, retry a lossy negative-c result with Pfaff in a negative upper parameter.
@@ -2068,7 +2071,22 @@ fn hyp2f1_lopez_temme(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> (C64, bool)
     (value, lossy)
 }
 
-// Unlike in xsf, check Pfaff stops before a pole and inexact transformed parameters near it.
+// The pole step divides the subtraction residual by |c + m|, and later terms can amplify it.
+fn tiny_pole_rounding(upper: f64, c: f64, m: f64) -> bool {
+    upper.abs() <= SQRT_EPSILON && two_sum(c, -upper).1.abs() > f64::EPSILON * (c + m).abs()
+}
+
+#[inline]
+fn hyp2f1_rounded_pole_retry(a: f64, b: f64, c: f64, z: C64, value: C64) -> C64 {
+    if c < -0.5 && z.re < 0.5 && a.abs().min(b.abs()) <= SQRT_EPSILON {
+        let small = if a.abs() <= b.abs() { a } else { b };
+        if tiny_pole_rounding(small, c, -c.round()) {
+            return hyp2f1_pfaff_pole_retry(a, b, c, z, z / (z - 1.0), value, None);
+        }
+    }
+    value
+}
+
 #[inline]
 fn hyp2f1_pfaff_pole_retry(
     a: f64,
@@ -2171,7 +2189,7 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
         // sqrt(EPSILON) corresponds to losing half the bits of the pole offset.
         let try_negative = 0.0 < c || pfaff.is_continued() || !pfaff.value.is_finite();
         let m = if c < -0.5 { -c.round() } else { 0.0 };
-        let near_pole = m > 0.0 && (c + m).abs() < -c * f64::EPSILON.sqrt();
+        let near_pole = m > 0.0 && (c + m).abs() < -c * SQRT_EPSILON;
         let negative =
             if (try_negative || near_pole) && a.is_sign_negative() != b.is_sign_negative() {
                 hyp2f1_pfaff_negative(a, b, c, z)
@@ -2198,9 +2216,15 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
             let used_negative = negative.is_some() && (accurate || continued.is_some());
             // A direct stop before the pole can warrant checking the alternate transform.
             let before_pole = last <= m;
+            // Unlike in xsf, check Pfaff stops before a pole or with a rounded upper parameter.
             if before_pole || {
                 let subtrahend = if used_negative { a.max(b) } else { b };
-                c - subtrahend == c || (near_pole && two_sum(c, -subtrahend).1 != 0.0)
+                c - subtrahend == c
+                    || if near_pole {
+                        two_sum(c, -subtrahend).1 != 0.0
+                    } else {
+                        tiny_pole_rounding(subtrahend, c, m)
+                    }
             } {
                 let direct_stop =
                     (before_pole && !used_negative && continued.is_none()).then_some(last);
@@ -3228,7 +3252,9 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
         return value;
     }
     /* 1/z transformation (DLMF 15.8.2). */
-    hyp2f1_inverse(a, b, c, z, z_abs)
+    let value = hyp2f1_inverse(a, b, c, z, z_abs);
+    // Unlike in xsf, check the result with the centered Pfaff series.
+    hyp2f1_rounded_pole_retry(a, b, c, z, value)
 }
 
 pub trait Hyp2F1Arg: crate::sealed::Sealed {
