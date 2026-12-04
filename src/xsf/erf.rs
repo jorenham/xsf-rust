@@ -221,11 +221,12 @@ fn gaussian_tail_zeros(z: C64, k: f64, result: C64) -> C64 {
     let diff = x - ay;
     if k * (diff * x) < 2.0 * GAUSSIAN_UNDERFLOW {
         // Unlike in xsf, use the factored exponent to certify underflow near the diagonal.
-        if k == 2.0 && x >= MIN_NEAR_DIAGONAL_ARG && diff * (x + ay) > GAUSSIAN_UNDERFLOW {
+        return if k == 2.0 && x >= MIN_NEAR_DIAGONAL_ARG && diff * (x + ay) > GAUSSIAN_UNDERFLOW {
             let tail = faddeeva::erfc_near_diagonal(x, y);
-            return if reflected { c64(k, tail.im) } else { tail };
-        }
-        return result;
+            if reflected { c64(k, tail.im) } else { tail }
+        } else {
+            result
+        };
     }
 
     let hi = -x * y;
