@@ -2843,11 +2843,12 @@ fn eval_hermite_impl(x: f64, n: f64, scale: f64) -> f64 {
             let p = -n;
             // Unlike in xsf, overflow where the integral over [sqrt(z), sqrt(z) + 1] bounds
             // it from below, with Gamma(p) <= p^p; half of z pays for the normalization.
-            if 0.5 * (scale * x) * (x / p) > p.ln().max((MAXLOG + 1.0) / p) {
-                return f64::INFINITY;
-            }
-            // Unlike in xsf, otherwise retry by the scaled parabolic cylinder function.
-            return crate::xsf::hermite_from_pbdv(n, x, scale).unwrap_or(h);
+            // Otherwise retry by the scaled parabolic cylinder function.
+            return if 0.5 * (scale * x) * (x / p) > p.ln().max((MAXLOG + 1.0) / p) {
+                f64::INFINITY
+            } else {
+                crate::xsf::hermite_from_pbdv(n, x, scale).unwrap_or(h)
+            };
         }
         let m0 = crate::hyp1f1(-0.5 * n, 0.5, z) * crate::rgamma(0.5 - 0.5 * n);
         let m1 = crate::hyp1f1(0.5 - 0.5 * n, 1.5, z) * crate::rgamma(-0.5 * n);
