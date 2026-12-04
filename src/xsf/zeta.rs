@@ -847,22 +847,20 @@ pub fn zetac(x: f64) -> f64 {
 /// Dirichlet eta function $\eta(s)$ for real $s$
 ///
 /// # Definition
-/// For $s > 0$, $\eta(s) = \sum_{n=1}^{\infty} (-1)^{n-1}n^{-s}$ ([DLMF 25.2.3][dlmf]).
-/// The relation $\eta(s) = (1 - 2^{1-s})\zeta(s)$ extends the function to all real $s$,
-/// with $\eta(1) = \ln 2$ by continuity.
 ///
-/// [dlmf]: https://dlmf.nist.gov/25.2.E3
+/// For $s > 0$ [^DLMF],
 ///
-/// # Arguments
-/// - `s` - Real argument.
+/// $$ \eta(s) = \sum_{k=1}^\infty \frac{(-1)^{k-1}}{k^s} = \left(1 - 2^{1-s}\right) \zeta(s). $$
 ///
-/// # Returns
-/// $\eta(s)$, with zero at negative even integers and $1$ at $+\infty$.
-/// Overflow returns signed infinity. NaN and $-\infty$ yield NaN.
+/// The second form extends $\eta$ to all real $s$, with $\eta(1) = \ln 2$.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.2.E3>.
 ///
 /// # See also
-/// - [`riemann_zeta`]: Riemann zeta function $\zeta(s)$
-/// - [`crate::fermi_dirac`]: Complete Fermi-Dirac integral, with $F_j(0) = \eta(j + 1)$
+/// - [`riemann_zeta`]: Riemann zeta function $\zeta(z)$
+/// - [`polylog`](crate::polylog): Polylogarithm, with $\eta(s) = -\mathrm{Li}_s(-1)$
+/// - [`fermi_dirac`](crate::fermi_dirac): Complete Fermi-Dirac integral, with
+///   $F_j(0) = \eta(j + 1)$
 #[doc(alias = "alternating_zeta")]
 #[must_use]
 pub fn dirichlet_eta(s: f64) -> f64 {
