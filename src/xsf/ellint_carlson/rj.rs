@@ -574,7 +574,8 @@ pub(super) fn rj_cplx(x: C64, y: C64, z: C64, p: C64) -> C64 {
     let mut xyz = [x, y, z];
     sort_by(&mut xyz, rjimpl::rcmp);
     let [x, y, z] = xyz;
-    if !(y.re < 0.0 && z.re > 0.0 && x.im.abs().min(y.im.abs()) > 0.0) {
+    // Unlike in xsf, signed zeros in x and y select cut lips.
+    if !(y.re < 0.0 && z.re > 0.0) {
         return ordinary();
     }
 
@@ -619,6 +620,22 @@ fn rj_same_lip(
     let ordinary = LazyCell::new(ordinary);
     let both_nan = |value: C64| value.re.is_nan() && value.im.is_nan();
     let prefer_ordinary = |old, value| if cut_agrees(old, value) { old } else { value };
+    // Unlike in xsf, check componentwise accuracy of signed-zero RC results.
+    let check_accuracy = |value: C64| {
+        if !(x.is_real() || y.is_real()) {
+            return value;
+        }
+        let error =
+            RJ_CANCELLATION * ELLINT_CARLSON_RERR * value.max_norm() + error_budget(value, true);
+        let checked = |v: f64| {
+            if error < component_budget(v, error) {
+                v
+            } else {
+                f64::NAN
+            }
+        };
+        c64(checked(value.re), checked(value.im))
+    };
 
     let partial_limit = if near_lip && same_real_part && argcheck::too_small(z.im) {
         let normwise = real_z && both_nan(*ordinary);
@@ -629,7 +646,7 @@ fn rj_same_lip(
                 } else {
                     value
                 };
-                return (value, false);
+                return (check_accuracy(value), false);
             },
             partial => partial.filter(|&value| normwise && lip_error <= error_budget(value, true)),
         }
@@ -658,7 +675,7 @@ fn rj_same_lip(
         Some(limit) => c64(repeated.re, limit.im),
         None => prefer_ordinary(ordinary, repeated),
     };
-    (value, reject_real && same_sign(value.re, repeated.re))
+    (check_accuracy(value), reject_real && same_sign(value.re, repeated.re))
 }
 
 // Unlike in xsf, rotate the integration ray a quarter turn toward y's lip.
@@ -666,6 +683,10 @@ fn rj_same_lip(
 fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
     let crosses_cut = !same_sign(x.im, y.im);
     if crosses_cut && x.re == y.re {
+        // Coincident roots on opposite lips diverge.
+        if x.im == y.im {
+            return None;
+        }
         // Rotate the largest imaginary offset to the right.
         let side = [y.im, z.im, p.im]
             .into_iter()
@@ -876,8 +897,8 @@ fn rj_repeated(
     // Unlike in xsf, use DLMF 19.20.8 on exact repeats: RJ(w,w,z,p) = 3 (RC(z,w)-RC(z,p))/(p-w).
     let repeated = |w: C64| {
         let left = rc_value(z, w)?;
-        // Unlike in xsf, restore the lip residue omitted by RC for subnormal Im w.
-        let left = if w.im.is_subnormal() {
+        // Unlike in xsf, restore the lip residue omitted by RC for zero or subnormal Im w.
+        let left = if argcheck::too_small(w.im) {
             left + c64(0.0, -FRAC_PI_2.copysign(w.im)) / (z - w).sqrt()
         } else {
             left

@@ -734,6 +734,46 @@ fn rj_on_both_lips(x: f64, y: f64, offset: f64, z: Complex64, p: Complex64) -> [
 }
 
 #[test]
+fn test_elliprj_signed_zero_lips() {
+    // Arb limits at the exact binary64 real parts.
+    for (y, expected) in [
+        (-1.01, [-0.163_916_978_106_150_16, -1.107_493_089_565_331_4]),
+        (-1.0, [-0.162_172_923_257_217_8, -1.110_720_734_539_591_5]),
+    ] {
+        for actual in rj_on_both_lips(-1.0, y, 0.0, ONE, 2.0 * ONE) {
+            xsref::np_assert_allclose!(actual, expected, rtol = 5e-15);
+        }
+    }
+
+    let pole = f64::from_bits(0x400d_9a21_9648_0182);
+    let near_zero = [f64::NAN, -0.708_931_558_450_480_4];
+    let w = c64(-1.0, 0.0);
+    for (z, p, expected) in [
+        (c64(1.0, -1.0), 2.0 * ONE, [0.176_577_549_486_746_29, -1.157_995_976_534_987]),
+        (ONE, c64(pole, DENORM_MIN), near_zero),
+        (c64(1.0, DENORM_MIN), pole * ONE, near_zero),
+        (ONE, c64(2.0, -0.399_178_074_125_607_9), [f64::NAN, -1.166_674_339_904_188_3]),
+    ] {
+        let upper = xsf::elliprj(w, w, z, p);
+        let lower = xsf::elliprj(w.conj(), w.conj(), z.conj(), p.conj());
+        for actual in [[upper.re, upper.im], [lower.re, -lower.im]] {
+            xsref::np_assert_allclose!(actual, expected, rtol = 5e-15);
+        }
+    }
+
+    let s = 2.0_f64.powi(-30);
+    let p = c64(1.000_000_001_33 * s, DENORM_MIN);
+    for actual in rj_on_both_lips(-s, -s, 0.0, 16.8 * ONE, p) {
+        xsref::np_assert_allclose!(actual, [f64::NAN, -617_243_272.079_003_2], rtol = 5e-15);
+    }
+
+    for zero in [0.0, -0.0] {
+        let value = xsf::elliprj(c64(-1.0, zero), c64(-1.0, -zero), ONE, 2.0 * ONE);
+        assert!(value.re.is_nan() && value.im.is_nan());
+    }
+}
+
+#[test]
 fn test_elliprj_rotated_component_cancellation() {
     for (y, offset, z, pole, re, im) in [
         (-1.0, 3e-14, 1e-7, 2.55e7, f64::NAN, -1.847_995_513_712_042e-7),
