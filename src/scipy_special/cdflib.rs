@@ -741,9 +741,9 @@ fn cumchn(x: f64, df: f64, pnonc: f64) -> f64 {
     let icent = xnonc.floor().max(1.0);
     let centwt = poisson_weight(icent, xnonc);
     let chid2 = x / 2.0;
-    let mut adn = df / 2.0 + icent;
-    // in units of `2^scale` where `P(adn, chid2)` underflows, as the terms below `icent` need not
-    let (mut pdn, mut scale) = igam_scaled(adn, chid2);
+    let acent = df / 2.0 + icent;
+    // in units of `2^scale` where `P(acent, chid2)` underflows, as the terms below `icent` need not
+    let (mut pdn, mut scale) = igam_scaled(acent, chid2);
     let scale_up = scale;
     let mut pup = pdn;
     let mut ssum = centwt * pdn;
@@ -751,20 +751,28 @@ fn cumchn(x: f64, df: f64, pnonc: f64) -> f64 {
     let mut wt = centwt;
     let mut i = icent;
 
-    // chid2^adn exp(-chid2) / Gamma(adn + 1)
-    let mut dnterm = (ln_gamma_term(adn, chid2) - f64::from(scale) * LN_2).exp();
+    // chid2^acent exp(-chid2) / Gamma(acent + 1), in units of `2^scale`
+    let ln_centaj = ln_gamma_term(acent, chid2);
+    let centaj = (ln_centaj - f64::from(scale) * LN_2).exp();
+    let mut adn = acent;
+    let mut dnterm = centaj;
 
     // as in `cumfnc`, and in cdflib
     loop {
         wt *= i / xnonc;
         i -= 1.0;
-        // `dnterm` is scaled via the denominator, as scaling it first can make it subnormal
-        let shift = rescale(pdn, adn, chid2, &mut scale, &mut [&mut pdn, &mut ssum]);
-        dnterm = dnterm * adn / ldexp_f64(chid2, shift);
+        let mut den = chid2;
+        if scale < 0 {
+            // `dnterm` is scaled via the denominator, as scaling it first can make it subnormal
+            let shift = rescale(pdn, adn, chid2, &mut scale, &mut [&mut pdn, &mut ssum]);
+            den = ldexp_f64(chid2, shift);
+        }
+        dnterm = dnterm * adn / den;
         adn -= 1.0;
         pdn += dnterm;
-        ssum += wt * pdn;
-        if !(wt * pdn > eps * ssum && i > 0.0 && wt >= f64::MIN_POSITIVE) {
+        let term = wt * pdn;
+        ssum += term;
+        if !(i > 0.0 && term > eps * ssum && wt >= f64::MIN_POSITIVE) {
             break;
         }
     }
@@ -772,20 +780,24 @@ fn cumchn(x: f64, df: f64, pnonc: f64) -> f64 {
     i = icent;
     wt = centwt;
 
-    let mut aup = df / 2.0 + icent;
-    let mut upterm = (ln_gamma_term(aup, chid2) - f64::from(scale) * LN_2).exp();
-    pup = ldexp_f64(pup, scale_up - scale);
+    let mut aup = acent;
+    let mut upterm = centaj;
+    if scale != scale_up {
+        upterm = (ln_centaj - f64::from(scale) * LN_2).exp();
+        pup = ldexp_f64(pup, scale_up - scale);
+    }
 
     loop {
         i += 1.0;
         wt *= xnonc / i;
         pup -= upterm;
-        aup += 1.0;
-        upterm *= chid2 / aup;
-        ssum += wt * pup;
-        if !(wt * pup > eps * ssum) {
+        let term = wt * pup;
+        ssum += term;
+        if !(term > eps * ssum) {
             break;
         }
+        aup += 1.0;
+        upterm *= chid2 / aup;
     }
 
     ldexp_f64(ssum, scale)
