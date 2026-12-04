@@ -90,9 +90,11 @@ pub fn elliprc<T: CarlsonArg>(x: T, y: T) -> T {
 ///
 /// $$
 /// R_D(x, y, z) = {3 \over 2} \int_0^\infty
-/// \left[(t + x) (t + y)\right]^{-1/2} (t + z)^{-3/2} \dd t
+/// {\dd t \over (t + z) \sqrt{t + x} \sqrt{t + y} \sqrt{t + z}}
 /// = R_J(x, y, z, z)
 /// $$
+///
+/// Each square root is principal.
 ///
 /// Corresponds to [`scipy.special.elliprd`][elliprd] in SciPy
 ///
@@ -110,8 +112,11 @@ pub fn elliprd<T: CarlsonArg>(x: T, y: T, z: T) -> T {
 /// input
 ///
 /// $$
-/// R_F(x, y, z) = {1 \over 2} \int_0^\infty \left[(t + x) (t + y) (t + z)\right]^{-1/2} \dd t
+/// R_F(x, y, z) = {1 \over 2} \int_0^\infty
+/// {\dd t \over \sqrt{t + x} \sqrt{t + y} \sqrt{t + z}}
 /// $$
+///
+/// Each square root is principal.
 ///
 /// Corresponds to [`scipy.special.elliprf`][elliprf] in SciPy
 ///
@@ -153,10 +158,11 @@ pub fn elliprg<T: CarlsonArg>(x: T, y: T, z: T) -> T {
 ///
 /// $$
 /// R_J(x, y, z, p) = {3 \over 2} \int_0^\infty
-/// \left[(t + x) (t + y) (t + z)\right]^{-1/2} (t + p)^{-1} \dd t
+/// {\dd t \over (t + p) \sqrt{t + x} \sqrt{t + y} \sqrt{t + z}}
 /// $$
 ///
-/// For real $x, y, z \ge 0$ and $p < 0$, the Cauchy principal value is returned.
+/// Each square root is principal. For real $x, y, z \ge 0$ and $p < 0$, the Cauchy principal
+/// value is returned.
 ///
 /// Corresponds to [`scipy.special.elliprj`][elliprj] in SciPy
 ///
