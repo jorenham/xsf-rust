@@ -251,18 +251,29 @@ fn test_wofz_reflection_mixed_overflow() {
 }
 
 #[test]
-fn test_erf_and_wofz_overflowing_faddeeva_denominator() {
+fn test_erf_overflowing_faddeeva_denominator() {
     // Arb at the exact binary64 inputs.
     let inf = f64::INFINITY;
     assert_eq!(xsf::erf(c64(1e308, 1.000_000_000_000_000_2e308)), c64(-inf, inf));
     assert_eq!(xsf::erf(c64(9e307, 1e308)), c64(inf, inf));
+}
 
-    let small = 2.805_362_570_126_965e-309;
-    let large = 3.117_069_522_363_293e-309;
-    let actual = xsf::wofz(c64(1e308, 9e307));
-    xsref::np_assert_allclose!([actual.re, actual.im], [small, large], rtol = 2e-15);
-    let actual = xsf::wofz(c64(9e307, 1e308));
-    xsref::np_assert_allclose!([actual.re, actual.im], [large, small], rtol = 2e-15);
+#[test]
+fn test_wofz_near_overflow_threshold() {
+    // Regression test: wofz returned 0 when the denominator of i / (sqrt(pi) z) overflowed.
+    // Reference values from mpmath using i / (sqrt(pi) z) * (1 + O(1 / z^2)) for large |z|.
+    for (z, expected) in [
+        (c64(1e308, 9e307), c64(2.805_362_570_126_965e-309, 3.117_069_522_363_293e-309)),
+        (c64(9e307, 1e308), c64(3.117_069_522_363_293e-309, 2.805_362_570_126_965e-309)),
+    ] {
+        let actual = xsf::wofz(z);
+        let error = xsf::extended_relative_error(actual, expected);
+        let rtol = 1e-14; // the results are subnormal, with ~49 bits of precision
+        assert!(
+            error <= rtol,
+            "z = {z:?}, actual = {actual:?}, expected = {expected:?}, error = {error}"
+        );
+    }
 }
 
 #[test]
