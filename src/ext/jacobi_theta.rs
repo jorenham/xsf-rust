@@ -7,7 +7,7 @@ use crate::utils::{Integer, SQRT_EPSILON, mul_exp, neg_if_odd, neg_one_pow};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64};
-use crate::xsf::{Quadrant, reduce_radians_dd};
+use crate::xsf::{ReducedPhase, reduce_radians_dd};
 use crate::{cospi, sinpi};
 
 mod real;
@@ -57,10 +57,10 @@ impl JacobiThetaArg for f64 {
         if !self.is_finite() || !(q.abs() < 1.0) {
             return f64::NAN;
         }
-        if q < 0.0 && j <= 2 && !(j == 1 && self == 0.0) {
+        if q < 0.0 && (j == 2 || (j == 1 && self != 0.0)) {
             return f64::NAN;
         }
-        theta_real_axis(j, self, q)
+        real::theta(j, self, q)
     }
 }
 
@@ -73,15 +73,6 @@ impl JacobiThetaArg for Complex<f64> {
 // An odd shift of tau exchanges theta_3 and theta_4.
 fn shift_nome(j: i32, odd: bool) -> i32 {
     if odd && j >= 3 { 7 - j } else { j }
-}
-
-fn theta_real_axis(j: i32, z: f64, q: f64) -> f64 {
-    if q == 0.0 {
-        return f64::from(j >= 3);
-    }
-    let (x, quadrant) = reduce_radians_dd(z);
-    let (j, sign) = real_shift(shift_nome(j, q < 0.0), quadrant);
-    sign * real::theta(j, x, q.abs())
 }
 
 // theta_j(x + k*pi/2) as a signed theta function of x.
@@ -99,7 +90,7 @@ fn theta_complex(j: i32, z: C64, q: C64) -> C64 {
         return C64::NAN;
     }
     if q == C64::ZERO || (z.is_real() && q.is_real()) {
-        let value = theta_real_axis(j, z.re, q.re);
+        let value = real::theta(j, z.re, q.re);
         return if q.re < 0.0 && j <= 2 {
             let v = FRAC_1_SQRT_2 * value;
             c64(v, v)
@@ -132,7 +123,7 @@ fn theta_complex(j: i32, z: C64, q: C64) -> C64 {
             };
             let even = at(3);
             let odd = at(2);
-            let sum = c64(even.re - odd_sign * odd.im, even.im + odd_sign * odd.re);
+            let sum = even + odd_sign * c64(-odd.im, odd.re);
             // Keep (|even| + |odd|) / |sum| <= 4 in the max norm.
             if !sum.is_nan() && sum.linf_norm() >= 0.5 * even.linf_norm().max(odd.linf_norm()) {
                 return sum;
@@ -175,9 +166,9 @@ fn modular_theta(mut j: i32, mut x: Dd, mut y: Dd, mut a: Dd, mut b: Dd, mut pha
         let k = (a + 0.5).floor();
         a = a - k;
         if j <= 2 {
-            phase = phase + 0.25 * f64::from(residue(k, 8));
+            phase = phase + 0.25 * f64::from(k.integer_mod(8));
         } else {
-            j = shift_nome(j, residue(k, 2) != 0);
+            j = shift_nome(j, k.integer_mod(2) != 0);
         }
         // After T, |Re tau| <= 1/2. Each inversion at least doubles Im tau.
         if b >= 0.5 {
@@ -199,7 +190,7 @@ fn modular_theta(mut j: i32, mut x: Dd, mut y: Dd, mut a: Dd, mut b: Dd, mut pha
         let k = (u / PI_DD + 0.5).floor();
         (x, y) = (u - k * PI_DD, v);
         if j <= 2 {
-            phase = phase + f64::from(residue(k, 2));
+            phase = phase + f64::from(k.integer_mod(2));
         }
     }
 
@@ -213,13 +204,13 @@ fn modular_theta(mut j: i32, mut x: Dd, mut y: Dd, mut a: Dd, mut b: Dd, mut pha
         if j == 1 || j == 4 {
             phase = phase + m.mul_pwr2(0.5);
         }
-        if residue(m, 2) != 0 {
+        if m.integer_mod(2) != 0 {
             j = 5 - j;
         }
         (x, y) = (u, v);
     }
     let k = (x / FRAC_PI_2_DD + 0.5).floor();
-    let (j, sign) = real_shift(j, residue(k, 4));
+    let (j, sign) = real_shift(j, k.integer_mod(4));
     let x = x - k * FRAC_PI_2_DD;
 
     let t = b * PI_DD;
@@ -266,16 +257,10 @@ fn reduce_height(j: i32, x: Dd, y: Dd, a: Dd, t: Dd) -> (Dd, Dd, Dd) {
     (x - shift * PI_DD, v, phase)
 }
 
-fn residue(integer: Dd, modulus: i32) -> i32 {
-    let m = f64::from(modulus);
-    ((integer.hi % m) as i32 + (integer.lo % m) as i32).rem_euclid(modulus)
-}
-
 fn cispi(x: Dd) -> C64 {
     let k = (x.mul_pwr2(2.0) + 0.5).floor();
     let r = x - k.mul_pwr2(0.5);
-    let (s, c) = (PI * r.hi).sin_cos();
-    let (re, im) = Quadrant::from_index(residue(k, 4) as u64).rotate(s, c);
+    let (re, im) = ReducedPhase::new(k.integer_mod(4) as u64, PI * r.hi).cos_sin();
     c64(re, im)
 }
 

@@ -157,19 +157,19 @@ fn jacobi_theta_domain() {
         assert!(theta!(j, 0.375, -0.25_f64).is_nan());
     }
     assert_eq!(jacobi_theta::<1, _>(0.0, -0.25), 0.0);
-    assert_eq!(jacobi_theta::<3, _>(c(0.0, 40.0), c(0.5, 0.0)), c(f64::INFINITY, 0.0));
 }
 
 #[test]
 fn jacobi_theta_overflow() {
     let c = Complex64::new;
-    let z = jacobi_theta::<3, _>(c(0.0, 701.0), c(0.0, 1e-300));
-    np_assert_allclose!([z.re], [5.777_331_086_163_995e17], rtol = 2e-15);
-    assert_eq!(z.im, f64::INFINITY);
-    let z = jacobi_theta::<3, _>(c(1e-300, 701.0), c(0.0, 1e-300));
-    np_assert_allclose!([z.re], [5.777_331_101_365_746e17], rtol = 2e-15);
-    assert_eq!(z.im, f64::INFINITY);
-    assert_eq!(jacobi_theta::<3, _>(c(0.0, 1e200), c(0.5, 0.0)), c(f64::INFINITY, 0.0));
+    for (x, expected) in [(0.0, 5.777_331_086_163_995e17), (1e-300, 5.777_331_101_365_746e17)] {
+        let z = jacobi_theta::<3, _>(c(x, 701.0), c(0.0, 1e-300));
+        np_assert_allclose!([z.re], [expected], rtol = 2e-15);
+        assert_eq!(z.im, f64::INFINITY);
+    }
+    for y in [40.0, 1e200] {
+        assert_eq!(jacobi_theta::<3, _>(c(0.0, y), c(0.5, 0.0)), c(f64::INFINITY, 0.0));
+    }
     let huge = jacobi_theta::<1, _>(c(0.125, 1e200), c(0.375, 0.25));
     assert!(huge.re.is_infinite() && huge.im.is_infinite());
 }

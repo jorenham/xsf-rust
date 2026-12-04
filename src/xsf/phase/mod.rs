@@ -9,7 +9,7 @@ pub(crate) use airy::hyp0f1_phase;
 pub(super) use airy::reduce_airy_phase;
 
 #[derive(Clone, Copy)]
-pub(crate) enum Quadrant {
+pub(super) enum Quadrant {
     Zero,
     QuarterTurn,
     HalfTurn,
@@ -17,7 +17,7 @@ pub(crate) enum Quadrant {
 }
 
 impl Quadrant {
-    pub(crate) fn from_index(index: u64) -> Self {
+    pub(super) fn from_index(index: u64) -> Self {
         match index & 3 {
             0 => Self::Zero,
             1 => Self::QuarterTurn,
@@ -27,7 +27,7 @@ impl Quadrant {
     }
 
     // Rotate a reduced sine and cosine, returning (cos, sin).
-    pub(crate) fn rotate(self, sin: f64, cos: f64) -> (f64, f64) {
+    pub(super) fn rotate(self, sin: f64, cos: f64) -> (f64, f64) {
         match self {
             Self::Zero => (cos, sin),
             Self::QuarterTurn => (-sin, cos),
@@ -39,13 +39,13 @@ impl Quadrant {
 
 // A phase of `quadrant` quarter turns plus `angle`.
 // The exact reducers give |angle| <= pi/4.
-pub(super) struct ReducedPhase {
+pub(crate) struct ReducedPhase {
     pub(super) quadrant: Quadrant,
     pub(super) angle: f64,
 }
 
 impl ReducedPhase {
-    pub(super) fn new(index: u64, angle: f64) -> Self {
+    pub(crate) fn new(index: u64, angle: f64) -> Self {
         Self {
             quadrant: Quadrant::from_index(index),
             angle,
@@ -53,7 +53,7 @@ impl ReducedPhase {
     }
 
     // Return (cos, sin) of the phase.
-    pub(super) fn cos_sin(&self) -> (f64, f64) {
+    pub(crate) fn cos_sin(&self) -> (f64, f64) {
         let (sin, cos) = self.angle.sin_cos();
         self.quadrant.rotate(sin, cos)
     }

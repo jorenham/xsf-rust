@@ -4947,9 +4947,11 @@ def sample_theta_peak(r: Random) -> tuple[int, float, float]:
     j = r.randint(1, 4)
     gap = LU(1e-12, 1e-4).sample(r)
     # Negative nomes exchange the theta_3 and theta_4 peaks.
-    negative = j >= 3 and r.getrandbits(1)
-    q = -(1 - gap) if negative else 1 - gap
-    shift = math.pi / 2 if j in (1, 3 if negative else 4) else 0
+    q = 1 - gap
+    peak_index = j
+    if j >= 3 and r.getrandbits(1):
+        q, peak_index = -q, 7 - j
+    shift = math.pi / 2 if peak_index in (1, 4) else 0
     return j, shift + r.uniform(-8, 8) * math.sqrt(gap), q
 
 
