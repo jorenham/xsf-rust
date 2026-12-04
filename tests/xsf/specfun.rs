@@ -1399,6 +1399,19 @@ fn test_hyp1f1_complex_large_parameters() {
 fn test_hyp1f1_complex_imaginary_band() {
     // Arb at the binary64 inputs.
     for (a, b, z, expected) in [
+        (1.76, 1.91, c64(4.8, 24.4), c64(46.656_325_171_487_985, -63.180_244_119_473_22)),
+        (
+            55.0,
+            6000.0,
+            c64(5000.0, 9400.0),
+            c64(8.429_137_875_992_635e-12, -8.902_532_783_908_771e-12),
+        ),
+        (
+            60.0,
+            9900.0,
+            c64(14300.0, 7000.0),
+            c64(-1.093_615_327_085_884_9e21, 5.149_933_786_217_836e21),
+        ),
         (74.1, 2253.0, c64(2130.0, -2131.0), c64(-2.329_583_351_717_882, -69.569_713_553_195_31)),
         (
             3818.0,
@@ -1414,6 +1427,22 @@ fn test_hyp1f1_complex_imaginary_band() {
         ),
     ] {
         xsref::np_assert_allclose!([xsf::hyp1f1(a, b, z)], [expected], rtol = 2e-15);
+    }
+}
+
+#[test]
+fn test_hyp1f1_complex_band_range() {
+    // Arb at the binary64 inputs, rounded componentwise.
+    let z = xsf::hyp1f1(1.0, 15.0, c64(779.0, 300.0));
+    assert_eq!(z.re, f64::INFINITY);
+    xsref::np_assert_allclose!([z.im], [-9.950_087_806_942_736e307], rtol = 2e-15);
+
+    for (a, b, z, re, im) in [
+        (110.0, 100.0, c64(-750.0, 350.0), 893_443, -586_440),
+        (1030.0, 1000.0, c64(-745.0, 1000.0), -1, 1),
+    ] {
+        let unit = f64::from_bits(1);
+        assert_eq!(xsf::hyp1f1(a, b, z), c64(f64::from(re) * unit, f64::from(im) * unit));
     }
 }
 
