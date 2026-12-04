@@ -7,7 +7,7 @@
 
 use core::f64::consts::LN_2;
 
-use crate::utils::{EGAMMA, SQRT_EPSILON};
+use crate::utils::{EGAMMA, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::igam::{igam, igamc};
 use crate::xsf::cephes::incbet::{betainc_xy, betainc_xy_lambda, incbet};
@@ -55,6 +55,9 @@ use crate::xsf::expint::exp1;
 pub(crate) fn fdtrc(a: f64, b: f64, x: f64) -> f64 {
     if (a <= 0.0) || (b <= 0.0) || (x < 0.0) {
         return f64::NAN;
+    }
+    if let Some(q) = fdtr_rounded_tail(a, b, x, true) {
+        return q;
     }
     let (w, w1) = fdtr_w(a, b, x);
     if b < 2.0 * f64::MIN_POSITIVE && a < f64::INFINITY && 0.0 < x && x < f64::INFINITY {
@@ -123,6 +126,9 @@ pub(crate) fn fdtr(a: f64, b: f64, x: f64) -> f64 {
     if (a <= 0.0) || (b <= 0.0) || (x < 0.0) {
         return f64::NAN;
     }
+    if let Some(p) = fdtr_rounded_tail(a, b, x, false) {
+        return p;
+    }
     // Unlike in xsf, fdtr(a, b, inf) is 1, not NaN from `w = inf / inf`
     if x == f64::INFINITY && !(a + b).is_nan() {
         return 1.0;
@@ -146,6 +152,26 @@ pub(crate) fn fdtr(a: f64, b: f64, x: f64) -> f64 {
     } else {
         0.0
     }
+}
+
+// Unlike in xsf, skip the beta integral when a Chernoff bound shows the result rounds to 0 or 1.
+#[inline]
+fn fdtr_rounded_tail(a: f64, b: f64, x: f64, complement: bool) -> Option<f64> {
+    // For x > 1, swap the degrees and take the reciprocal of x.
+    let (a, b, x, one) = if x > 1.0 {
+        (b, a, x.recip(), !complement)
+    } else {
+        (a, b, x, complement)
+    };
+    // For x < 1, I_w(a / 2, b / 2) <= (e x (1 + a / b))^(a / 2); 4 > e covers rounding.
+    let base = 4.0 * x * (1.0 + a / b);
+    // Below these rounding midpoints the tail rounds to 0, or its complement to 1.
+    let cutoff = if one {
+        -f64::from(f64::MANTISSA_DIGITS + 1)
+    } else {
+        f64::from(MIN_SUBNORMAL_EXP - 1)
+    };
+    (base < 1.0 && 0.5 * a * base.log2() < cutoff).then_some(if one { 1.0 } else { 0.0 })
 }
 
 /// `(fdtr, fdtrc)` if `a x` or `w` is subnormal (as they round), `w < eps` and `b` is finite, else
