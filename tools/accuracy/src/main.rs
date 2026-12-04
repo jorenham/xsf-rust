@@ -145,6 +145,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("gammaln", &[x]) => xsf::gammaln(x),
         ("rgamma", &[x]) => xsf::rgamma(x),
         ("digamma", &[x]) => xsf::digamma(x),
+        ("ln_sub_digamma", &[x]) => xsf::ln_sub_digamma(x),
         ("digammainv", &[y]) => xsf::digammainv(y),
         ("trigamma", &[x]) => xsf::trigamma(x),
         ("beta", &[a, b]) => xsf::beta(a, b),

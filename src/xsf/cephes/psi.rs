@@ -26,6 +26,18 @@ const PSI_A: [f64; 7] = [
     -8.333_333_333_333_333e-3,
     8.333_333_333_333_333e-2,
 ];
+const PSI_CORR_MAX: f64 = 1.0e17;
+
+// Coefficients 2k/(2k+1), from highest degree to lowest.
+const PSI_STEP_COEFFS: [f64; 28] = {
+    let mut coefficients = [0.0; 28];
+    let mut k = coefficients.len();
+    while k > 0 {
+        coefficients[coefficients.len() - k] = (2 * k) as f64 / (2 * k + 1) as f64;
+        k -= 1;
+    }
+    coefficients
+};
 
 const PSI_Y: f32 = 0.995_581_6;
 
@@ -74,15 +86,60 @@ fn digamma_imp_1_2(x: f64) -> f64 {
     g * f64::from(PSI_Y) + g * r
 }
 
-fn psi_asy(x: f64) -> f64 {
-    let y = if x < 1.0e17 {
+fn psi_asy_corr(x: f64) -> f64 {
+    if x < PSI_CORR_MAX {
         let z = 1.0 / (x * x);
         z * polevl(z, &PSI_A)
     } else {
         0.0
-    };
+    }
+}
 
-    x.ln() - (0.5 / x) - y
+fn psi_asy(x: f64) -> f64 {
+    x.ln() - (0.5 / x) - psi_asy_corr(x)
+}
+
+fn psi_corr_step(x: f64) -> f64 {
+    // The correction at x minus that at x+1 is the trapezoid error for 1/t:
+    // 1/(2x) + 1/(2(x+1)) - ln(1+1/x) = 2r^3 sum_{k>=1} 2k/(2k+1) (r^2)^(k-1).
+    let r = 1.0 / (2.0 * x + 1.0);
+    let z = r * r;
+    // Bound the tail by 2r^(2n+3)/(1-r^2), using r <= 1/2 or r <= 1/3.
+    // These orders keep the recurrence truncation below 2^-55 relative to the result.
+    let n = if x < 1.0 { PSI_STEP_COEFFS.len() } else { 17 };
+    let p = polevl(z, &PSI_STEP_COEFFS[PSI_STEP_COEFFS.len() - n..]);
+    (2.0 * r * z) * p
+}
+
+pub(crate) fn ln_sub_psi(x: f64) -> f64 {
+    // The first omitted term bounds the relative truncation error by
+    // (3617/4080)/x^15. 13 is the first integer making it less than 2^-55.
+    const ASY_MIN: f64 = 13.0;
+
+    if x <= 0.0 || x.is_nan() {
+        return f64::NAN;
+    }
+    if x.is_subnormal() {
+        // The logarithm and bounded digamma term cannot cross a reciprocal rounding midpoint.
+        return 1.0 / x;
+    }
+    if x < 0.5 {
+        let q = 1.0 / x;
+        let correction = (-x).mul_add(q, 1.0) / x;
+        return q + ((x.ln() - psi(x + 1.0)) + correction);
+    }
+
+    let half_inv = 0.5 / x;
+    if x >= PSI_CORR_MAX {
+        // The correction relative to 1/(2x) is below 1/(6x).
+        return half_inv;
+    }
+
+    let n = (ASY_MIN - x).ceil().max(0.0) as i32;
+    let correction = (0..n)
+        .rev()
+        .fold(psi_asy_corr(x + f64::from(n)), |sum, k| sum + psi_corr_step(x + f64::from(k)));
+    half_inv + (correction + (-x).mul_add(half_inv, 0.5) / x)
 }
 
 /// Psi (digamma) function

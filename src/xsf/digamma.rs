@@ -232,3 +232,25 @@ impl DigammaArg for num_complex::Complex<f64> {
 pub fn digamma<T: DigammaArg>(x: T) -> T {
     x.digamma()
 }
+
+/// Difference $\ln x - \psi(x)$ for positive real input.
+///
+/// Here $\psi$ is the digamma function ([DLMF 5.2.2]).
+/// The difference stays accurate for large $x$, where direct subtraction suffers from cancellation.
+///
+/// [DLMF 5.2.2]: https://dlmf.nist.gov/5.2.E2
+///
+/// # Arguments
+/// - `x` - Positive real argument.
+///
+/// # Returns
+/// $\ln x - \psi(x)$. Returns NaN when $x \leq 0$ or the argument is NaN, and $+0$
+/// at $+\infty$. Returns $+\infty$ if the result overflows.
+///
+/// # See also
+/// - [`digamma`]: The digamma function, $\psi(x)$.
+#[must_use]
+#[inline]
+pub fn ln_sub_digamma(x: f64) -> f64 {
+    crate::xsf::cephes::ln_sub_psi(x)
+}
