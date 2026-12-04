@@ -1360,6 +1360,31 @@ fn test_hyp2f1_c64_near_negative_integer_upper_and_integer_balance() {
 }
 
 #[test]
+fn test_hyp2f1_c64_upper_pole_and_integer_balance() {
+    // Arb at the binary64 inputs. The negative balance loses the upper pole offset;
+    // the positive balance selects the integer limit in only one subtraction order.
+    let a = -18.0 - 1e-9;
+    for ((a, b, c, x, y), expected) in [
+        (
+            (1e-12, 3.0, 1.0 + 1e-12, 0.94, 0.01),
+            c64(1.000_000_000_145_346_4, 4.669_546_277_529_453e-11),
+        ),
+        ((a, 0.1, (a + 1.0) + 0.1, 0.95, 0.2), c64(1.870_975_192_561_493, 0.892_347_506_734_104)),
+    ] {
+        for (p, q) in [(a, b), (b, a)] {
+            let value = xsf::hyp2f1(p, q, c, c64(x, y));
+            np_assert_allclose!([value.re, value.im], [expected.re, expected.im], rtol = 1e-14);
+        }
+    }
+
+    // The swapped limit loses all digits near -120. Only accept a resolved value.
+    let a = -120.0 + 1e-10;
+    let value = xsf::hyp2f1(a, 0.1, a + 1.1, c64(0.63, 0.77));
+    let expected = c64(-0.363_664_704_591_868_3, 0.850_344_211_755_653_3);
+    assert!(value.is_nan() || (value - expected).norm() < 1e-10 * expected.norm());
+}
+
+#[test]
 fn test_hyp2f1_c64_rounded_integer_balance() {
     for (a, b, c, x, y, re, im) in [
         (
