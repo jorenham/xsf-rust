@@ -83,6 +83,7 @@ trait Stirling1Value: Clone + From<u32> + One + Zero {
 
     fn try_add(&self, rhs: &Self) -> Option<Self>;
     fn try_mul(&self, rhs: &Self) -> Option<Self>;
+    fn try_mul_factor(self, factor: u32) -> Option<Self>;
     fn try_mul_ratio(self, numerator: u32, denominator: u32) -> Option<Self>;
 }
 
@@ -96,6 +97,10 @@ impl Stirling1Value for u128 {
 
     fn try_mul(&self, rhs: &Self) -> Option<Self> {
         self.checked_mul(*rhs)
+    }
+
+    fn try_mul_factor(self, factor: u32) -> Option<Self> {
+        self.checked_mul(Self::from(factor))
     }
 
     fn try_mul_ratio(self, numerator: u32, denominator: u32) -> Option<Self> {
@@ -115,6 +120,10 @@ impl Stirling1Value for BigUint {
         Some(self * rhs)
     }
 
+    fn try_mul_factor(self, factor: u32) -> Option<Self> {
+        Some(self * factor)
+    }
+
     fn try_mul_ratio(self, numerator: u32, denominator: u32) -> Option<Self> {
         Some(self * numerator / denominator)
     }
@@ -129,6 +138,10 @@ impl Stirling1Value for f64 {
 
     fn try_mul(&self, rhs: &Self) -> Option<Self> {
         Some(*self * *rhs)
+    }
+
+    fn try_mul_factor(self, factor: u32) -> Option<Self> {
+        Some(self * Self::from(factor))
     }
 
     fn try_mul_ratio(self, numerator: u32, denominator: u32) -> Option<Self> {
@@ -146,7 +159,7 @@ fn stirling1_impl<T: Stirling1Value>(n: u32, k: u32) -> Option<T> {
     let d = n - k;
     if d == 1 {
         // Divide the even factor of n * (n - 1) before multiplying.
-        return T::from(n / 2).try_mul(&T::from(n - 1 + n % 2));
+        return T::from(n / 2).try_mul_factor(n - 1 + n % 2);
     }
 
     // c(n, k) >= k * ... * (n - 1). The last min(d, n / 2) factors are at least n / 2.
@@ -165,9 +178,7 @@ fn stirling1_impl<T: Stirling1Value>(n: u32, k: u32) -> Option<T> {
     for i in 2..=d {
         for j in (1..=i.min(width)).rev() {
             let idx = j as usize;
-            row[idx] = row[idx]
-                .try_add(&row[idx - 1])?
-                .try_mul(&T::from(i + j - 1))?;
+            row[idx] = row[idx].try_add(&row[idx - 1])?.try_mul_factor(i + j - 1)?;
         }
     }
 

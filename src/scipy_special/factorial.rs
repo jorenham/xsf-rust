@@ -1,3 +1,8 @@
+#![allow(
+    clippy::needless_pass_by_value,
+    reason = "Keep the same-type public signature"
+)]
+
 use num_traits::{CheckedMul, Unsigned};
 
 /// Factorial $n!$
@@ -72,10 +77,6 @@ pub fn factorial_checked<N: Unsigned + Clone + PartialOrd + CheckedMul>(n: N) ->
 /// - [`factorial`]: factorial $n!$, the special case $k = 1$
 #[doc(alias = "factorialk", alias = "factorial2")]
 #[inline]
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "Keep the same-type public signature"
-)]
 pub fn multifactorial<N: Unsigned + Clone + PartialOrd>(n: N, k: N) -> N {
     if k.is_zero() {
         if n.is_zero() {
@@ -111,10 +112,6 @@ pub fn multifactorial<N: Unsigned + Clone + PartialOrd>(n: N, k: N) -> N {
 /// - [`factorial_checked`]: factorial $n!$ with overflow checking
 #[doc(alias = "factorialk_checked", alias = "factorial2_checked")]
 #[inline]
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "Keep the same-type public signature"
-)]
 pub fn multifactorial_checked<N: Unsigned + Clone + PartialOrd + CheckedMul>(
     n: N,
     k: N,

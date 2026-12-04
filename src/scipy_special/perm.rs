@@ -14,7 +14,8 @@ use num_traits::{One, Zero};
 /// [perm]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.perm.html
 ///
 /// # Types
-/// - `N`: A numeric type supporting multiplication and subtraction, including [`num_bigint::BigUint`].
+/// - `N`: A numeric type supporting multiplication and subtraction, including
+///   [`num_bigint::BigUint`] and [`num_bigint::BigInt`].
 ///
 /// # Returns
 /// The number of $k$-permutations of $n$, i.e. $n(n-1)(n-2) \cdots (n-k+1)$, which is 0 if $n$ is a
