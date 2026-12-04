@@ -59,9 +59,13 @@ pub fn factorial_checked<N: Unsigned + Clone + PartialOrd + CheckedMul>(n: N) ->
     multifactorial_checked(n, N::one())
 }
 
-/// Superfactorial $\mathrm{sf}(n) = \prod_{k=1}^n k!$ ([OEIS A000178](https://oeis.org/A000178))
+/// Superfactorial $\mathrm{sf}(n)$
 ///
-/// The empty product is $\mathrm{sf}(0) = 1$.
+/// # Definition
+///
+/// $$ \mathrm{sf}(n) = \prod_{k=1}^n k! $$
+///
+/// See [OEIS A000178](https://oeis.org/A000178).
 ///
 /// # Maximum `n`
 ///
@@ -75,15 +79,12 @@ pub fn factorial_checked<N: Unsigned + Clone + PartialOrd + CheckedMul>(n: N) ->
 /// | [`u64`]  |        8 |
 /// | [`u128`] |       11 |
 ///
-/// [`usize`] follows the limit for its bit width. [`num_bigint::BigUint`] has no fixed maximum.
+/// [`num_bigint::BigUint`] has no fixed maximum.
 ///
 /// # See also
 /// - [`factorial`]: factorial $n!$
+/// - [`hyperfactorial`]: hyperfactorial $H(n)$
 #[inline]
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "Keep the same-type public signature"
-)]
 pub fn superfactorial<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
     let mut product = N::one();
     let mut factorial = N::one();
@@ -96,9 +97,13 @@ pub fn superfactorial<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
     product
 }
 
-/// Hyperfactorial $H(n) = \prod_{k=1}^n k^k$ ([OEIS A002109](https://oeis.org/A002109))
+/// Hyperfactorial $H(n)$
 ///
-/// The empty product is $H(0) = 1$.
+/// # Definition
+///
+/// $$ H(n) = \prod_{k=1}^n k^k $$
+///
+/// See [OEIS A002109](https://oeis.org/A002109).
 ///
 /// # Maximum `n`
 ///
@@ -112,10 +117,11 @@ pub fn superfactorial<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
 /// | [`u64`]  |        7 |
 /// | [`u128`] |        9 |
 ///
-/// [`usize`] follows the limit for its bit width. [`num_bigint::BigUint`] has no fixed maximum.
+/// [`num_bigint::BigUint`] has no fixed maximum.
 ///
 /// # See also
 /// - [`factorial`]: factorial $n!$
+/// - [`superfactorial`]: superfactorial $\mathrm{sf}(n)$
 #[inline]
 pub fn hyperfactorial<N: Unsigned + Clone + PartialOrd>(mut n: N) -> N {
     // n (n - 1) ... k for k = n, ..., 1 has each factor j exactly j times
