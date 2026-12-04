@@ -11,7 +11,9 @@ use core::f64::consts::{FRAC_1_SQRT_2, LN_2, SQRT_2};
 use crate::ext::ln_dd;
 use crate::ext::quadpack::{quad, quad_unimodal};
 use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, SQRT_PI, pow2};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_2_PI_DD, ldexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{
+    DoubleDouble as Dd, FRAC_2_PI_DD, LN_SQRT_2PI_DD, LOG2, ldexp_f64, two_sum,
+};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     betainc_xy, fdtr, fdtr_w, igam, igam_exp_scaled, igam_fac, igamc, incbd, incbet_cf_factor,
@@ -36,6 +38,58 @@ pub fn stdtridf(p: f64, t: f64) -> f64 {
     // stdtr(df, t) is 1/2 if t = 0, and 1 or 0 if t = +-inf, independent of df
     if !((0.0..=1.0).contains(&p) && t != 0.0 && t.is_finite()) {
         return f64::NAN;
+    }
+    // Unlike in cdflib, use a log residual with a Gaussian tail expansion for subnormal p.
+    // A subnormal lower tail requires t < -1, where w = df / (df + t^2) is below the beta mean.
+    if p.is_subnormal() && t < -1.0 {
+        let ln_p = ln_dd(p);
+        let t2 = Dd::new(t) * t;
+        // [-40, -37) brackets subnormal p: ndtr(-40) < DENORM_MIN, ndtr(-37) > MIN_POSITIVE.
+        if (-40.0..-37.0).contains(&t) {
+            let u = Dd::ONE / t2;
+            // The Mills recurrence uses 2k - 1, and 16 terms give a remainder below 2^-106.
+            let mills = |df: f64| {
+                (1..=16).rev().fold(Dd::ONE, |s, k| {
+                    1.0 - f64::from(2 * k - 1) * u * s / (Dd::ONE + f64::from(2 * k) / df)
+                })
+            };
+            let target = ln_p + 0.5 * t2 + LN_SQRT_2PI_DD;
+            if target <= ln_dd(-mills(f64::INFINITY) / t) {
+                return f64::INFINITY;
+            }
+            // Every root has df > 3 t^2 since stdtr(4800, -40) > MIN_POSITIVE.
+            let residual = |df: f64| {
+                let df = df.max(3.0 * t2.hi);
+                // Use z = t^2/(2 df + t^2) <= 1/7 and log1p(t^2/df) = 2 atanh(z); nine terms
+                // truncate the series below 5e-16.
+                let z = t2 / (t2 + 2.0 * df);
+                let z2 = z.hi * z.hi;
+                let s = (1..=9)
+                    .rev()
+                    .fold(0.0, |s, k| 1.0 / f64::from(2 * k + 1) + z2 * s);
+                // t^2/2 - (df - 1) atanh(z), with the linear term in z combined first.
+                let power = z * (0.5 * t2 + 1.0 - (df - 1.0) * z2 * s);
+                // Leading terms of ln(Gamma((df + 1)/2) / (Gamma(df/2) sqrt(df/2))).
+                let gamma = (-0.25 + 1.0 / (24.0 * df * df)) / df;
+                (power + gamma + ln_dd(-mills(df) / t) - target).hi
+            };
+            return find_df_root(residual, false);
+        }
+        let ln_2p = ln_p + LOG2;
+        let residual = |df: f64| {
+            let a = 0.5 * df;
+            let w = df / (t2 + df);
+            let (ln_w, factor) = if w.hi.is_normal() {
+                let y = t2.hi / (df + t2.hi);
+                let (cf, _) = incbet_cf_factor(a, 0.5, w.hi, y);
+                (ln_dd(w), cf * y.sqrt())
+            } else {
+                // For subnormal w or overflowing t^2, only the leading beta term is needed.
+                (ln_dd(df) - 2.0 * ln_dd(-t), 1.0)
+            };
+            (a * ln_w - ln_2p + factor.ln() - ln_a_beta(a, 0.5)).hi
+        };
+        return find_df_root(residual, false);
     }
     // stdtr(df, -t) = 1 - stdtr(df, t) is used for the upper tail
     let func = cdf_minus_p(p, |df| crate::stdtr(df, t), |df| crate::stdtr(df, -t));

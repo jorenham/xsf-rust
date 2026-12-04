@@ -52,6 +52,30 @@ fn test_stdtridf() {
 }
 
 #[test]
+fn test_stdtridf_subnormal_p() {
+    let p = 4_212_343_074_059_340;
+    let t = -37.52116;
+    let lower_p = xsf::stdtridf(f64::from_bits(p), t);
+    let higher_p = xsf::stdtridf(f64::from_bits(p + 1), t);
+    assert!(lower_p > higher_p);
+
+    // Arb roots at the exact binary64 inputs, with room for rounding in the log residual.
+    for (p, t, df) in [
+        (DENORM_MIN, -38.95, 29_815.166_207_337_083),
+        (DENORM_MIN, -1e155, 2.084_061_468_230_575),
+        (f64::from_bits(217_544_218_796_592), -37.6, 8.518_900_047_243_995e17),
+    ] {
+        np_assert_allclose!([xsf::stdtridf(p, t)], [df], rtol = 2e-14);
+    }
+    np_assert_allclose!(
+        [lower_p, higher_p],
+        [33_299_770_086_340.285, 33_299_769_555_825.633],
+        rtol = 2e-14
+    );
+    assert_eq!(xsf::stdtridf(DENORM_MIN, -38.46), f64::INFINITY);
+}
+
+#[test]
 fn test_stdtridf_huge_df() {
     // exact roots for these p (mpmath), where one ulp of p moves df by ~4 df eps / t^4
     let cases = [
