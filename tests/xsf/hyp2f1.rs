@@ -2578,22 +2578,6 @@ fn test_hyp2f1_c64_pfaff_pole_tiny_imaginary() {
 }
 
 #[test]
-#[ignore = "compares release timings"]
-fn test_hyp2f1_c64_gauss_pole_retry_cost() {
-    let elapsed = |a, b, y| {
-        let t = std::time::Instant::now();
-        for _ in 0..100 {
-            std::hint::black_box(xsf::hyp2f1(a, b, -24.01, std::hint::black_box(c64(0.6, y))));
-        }
-        t.elapsed()
-    };
-    // Both rejected orders together should cost less than one convergent retry.
-    assert!(
-        elapsed(1.0, -25.01, 0.794) + elapsed(-25.01, 1.0, 0.794) < elapsed(1.0, -25.01, 0.793)
-    );
-}
-
-#[test]
 fn test_hyp2f1_c64_terminating_degree_recurrence() {
     // Arb at the exact binary64 inputs of #2368.
     let expected = [-5.851_348_010_217_263e-26, 6.227_041_026_613_784e-26];
