@@ -549,11 +549,8 @@ pub(super) fn rj<T: Num>(x: T, y: T, z: T, p: T) -> T {
     rj_nested(x, y, z, p, ELLINT_CARLSON_RERR, false, &Cell::new(Some(MAX_NESTED))).1
 }
 
-// Largest cancellation factor retained in the RJ duplication loop.
+// Allow up to four bits of cancellation in RJ and its RC difference.
 const RJ_CANCELLATION: f64 = pow2(4);
-
-// Componentwise target for a fallback on the cut.
-const COMPONENT_RTOL: f64 = 1e-9;
 
 // Relative tolerance for preserving an agreeing result on the cut.
 const CUT_AGREEMENT_TOL: f64 = 1e-13;
@@ -561,6 +558,12 @@ const CUT_AGREEMENT_TOL: f64 = 1e-13;
 fn cut_agrees(old: C64, new: C64) -> bool {
     let agrees = |old: f64, new: f64| (old - new).abs() <= CUT_AGREEMENT_TOL * new.abs();
     agrees(old.re, new.re) && agrees(old.im, new.im)
+}
+
+// Use the lower bound on the component magnitude for the relative target.
+fn component_budget(reference: f64, radius: f64) -> f64 {
+    const RTOL: f64 = 1e-9;
+    RTOL * (reference.abs() - radius)
 }
 
 pub(super) fn rj_cplx(x: C64, y: C64, z: C64, p: C64) -> C64 {
@@ -575,25 +578,31 @@ pub(super) fn rj_cplx(x: C64, y: C64, z: C64, p: C64) -> C64 {
         return ordinary();
     }
 
-    let (mut value, reject_real) = rj_same_lip(xyz, p, ordinary);
+    let offset = x.im.abs() + y.im.abs();
+    let near_lip = 0.5 * offset <= -x.re * f64::EPSILON;
+    let lip_error = lip_error(offset, -y.re, z, p);
+    let (mut value, mut reject_real) = rj_same_lip(xyz, p, near_lip, lip_error, ordinary);
     // Unlike in xsf, retry an argument failure on a rotated ray.
     if value.re.is_nan() {
         value = rj_cut_rotated(xyz, p).unwrap_or(value);
     }
-    let (value, reject_real) = if x == y {
-        rj_refine_real(xyz, p, value, 0.0)
-    } else {
-        (value, reject_real)
-    };
-    if reject_real {
-        c64(f64::NAN, value.im)
-    } else {
-        value
+    if x == y {
+        (value, reject_real) = rj_refine_real(xyz, p, value, lip_error);
     }
+    if reject_real {
+        value.re = f64::NAN;
+    }
+    value
 }
 
 #[cold]
-fn rj_same_lip(xyz: [C64; 3], p: C64, ordinary: impl FnOnce() -> C64) -> (C64, bool) {
+fn rj_same_lip(
+    xyz: [C64; 3],
+    p: C64,
+    near_lip: bool,
+    lip_error: f64,
+    ordinary: impl FnOnce() -> C64,
+) -> (C64, bool) {
     let [x, y, z] = xyz;
     // Unlike in xsf, try the shared-lip limit and the repeated-argument formulas.
     if !(same_sign(x.im, y.im)
@@ -604,8 +613,6 @@ fn rj_same_lip(xyz: [C64; 3], p: C64, ordinary: impl FnOnce() -> C64) -> (C64, b
         return (ordinary(), false);
     }
 
-    let offset = x.im.abs() + y.im.abs();
-    let near_lip = 0.5 * offset <= -x.re * f64::EPSILON;
     let same_real_part = x.re == y.re;
     let real_z = z.is_real();
     // A componentwise limit can omit subnormal Im z and skip the ordinary integral.
@@ -614,8 +621,9 @@ fn rj_same_lip(xyz: [C64; 3], p: C64, ordinary: impl FnOnce() -> C64) -> (C64, b
     let prefer_ordinary = |old, value| if cut_agrees(old, value) { old } else { value };
 
     let partial_limit = if near_lip && same_real_part && argcheck::too_small(z.im) {
-        match rj_lip_limit(x, z, p, offset, real_z && both_nan(*ordinary)) {
-            Some((value, error)) if error <= f64::EPSILON * min_component(value) => {
+        let normwise = real_z && both_nan(*ordinary);
+        match rj_lip_limit(x, z, p, normwise) {
+            Some(value) if lip_error <= error_budget(value, false) => {
                 let value = if real_z {
                     prefer_ordinary(*ordinary, value)
                 } else {
@@ -623,7 +631,7 @@ fn rj_same_lip(xyz: [C64; 3], p: C64, ordinary: impl FnOnce() -> C64) -> (C64, b
                 };
                 return (value, false);
             },
-            partial => partial.map(|(value, _)| value),
+            partial => partial.filter(|&value| normwise && lip_error <= error_budget(value, true)),
         }
     } else {
         None
@@ -638,7 +646,8 @@ fn rj_same_lip(xyz: [C64; 3], p: C64, ordinary: impl FnOnce() -> C64) -> (C64, b
     let normwise = near_lip && ordinary_failed;
     // This relaxes the normality and sign checks independently of the error scale.
     let allow_unresolved_components = normwise && (!same_real_part || partial_limit.is_some());
-    let Some((repeated, reject_real)) = rj_repeated(xyz, p, normwise, allow_unresolved_components)
+    let Some((repeated, reject_real)) =
+        rj_repeated(xyz, p, lip_error, normwise, allow_unresolved_components)
     else {
         return (ordinary, false);
     };
@@ -705,7 +714,7 @@ fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
     }
     let resolved = |v: f64, reference: f64| {
         let error = (v - reference).abs() + radius;
-        if v.is_finite() && error < COMPONENT_RTOL * (reference.abs() - radius) {
+        if v.is_finite() && error < component_budget(reference, radius) {
             v
         } else {
             f64::NAN
@@ -800,55 +809,60 @@ fn error_scale(value: C64, normwise: bool) -> f64 {
     }
 }
 
+fn error_budget(value: C64, normwise: bool) -> f64 {
+    f64::EPSILON * error_scale(value, normwise)
+}
+
 fn rc_value<T: Num>(x: T, y: T) -> Option<T> {
     let (status, value) = rc(x, y, ELLINT_CARLSON_RERR);
     (status == ExitStatus::Success).then_some(value)
 }
 
 fn rc_difference(left: C64, right: C64, denominator: C64, normwise: bool) -> Option<C64> {
-    // Limit cancellation to four bits and leave room for the sum of two repeats.
-    const CANCELLATION: f64 = pow2(4);
+    // Leave room for the sum of two repeats.
     const MAX_REPEAT: f64 = 0.5 * f64::MAX;
     let value = (left - right) / denominator * 3.0;
     let scale = 3.0 * ((left.norm() + right.norm()) / denominator.max_norm());
     (value.is_finite()
         && (f64::MIN_POSITIVE..=MAX_REPEAT).contains(&value.max_norm())
-        && scale / CANCELLATION <= error_scale(value, normwise))
+        && scale / RJ_CANCELLATION <= error_scale(value, normwise))
     .then_some(value)
 }
 
 // Floor each division to keep the contour bounds conservative under underflow.
-fn floor_div(error: f64, divisor: f64) -> f64 {
-    (error / divisor).max(f64::MIN_POSITIVE)
+fn div_bound<const N: usize>(error: f64, divisors: [f64; N]) -> f64 {
+    divisors
+        .into_iter()
+        .fold(error, |e, d| (e / d).max(f64::MIN_POSITIVE))
 }
 
-// Bounds the offset coefficient 3*pi/sqrt(2) on the rotated contour.
-const OFFSET_BOUND: f64 = 8.0;
+fn lip_error(offset: f64, b: f64, z: C64, p: C64) -> f64 {
+    // First power of two above the contour coefficient 3*pi/sqrt(2).
+    const OFFSET_BOUND: f64 = pow2(3);
+    // Omitting subnormal Im z costs at most 3*pi*|Im z|/(2*b*Re z*sqrt(Re p)).
+    let (offset, scale) = if z.is_real() {
+        (offset, b)
+    } else {
+        (offset + f64::MIN_POSITIVE, b.min(z.re))
+    };
+    div_bound(OFFSET_BOUND * offset, [scale, b, p.re.sqrt()])
+}
 
 #[cold]
-fn rj_lip_limit(x: C64, z: C64, p: C64, offset: f64, normwise: bool) -> Option<(C64, f64)> {
+fn rj_lip_limit(x: C64, z: C64, p: C64, normwise: bool) -> Option<C64> {
     let right = rc_value(if z.is_real() { z } else { c64(z.re, 0.0) }, p)?;
     let a = -x.re;
     // At the shared lip, restore the residue omitted by the principal value RC(z,-a).
     let re = rc_value(z.re, -a)?;
     let im = -(FRAC_PI_2 / (z.re + a).sqrt()).copysign(x.im);
-    let value = rc_difference(c64(re, im), right, p + a, normwise)?;
-    // Omitting subnormal Im z costs at most 3*pi*|Im z|/(2*a*Re z*sqrt(Re p)).
-    let (offset, scale) = if z.is_real() {
-        (offset, a)
-    } else {
-        (offset + f64::MIN_POSITIVE, a.min(z.re))
-    };
-    let error = [scale, a, p.re.sqrt()]
-        .into_iter()
-        .fold(OFFSET_BOUND * offset, floor_div);
-    (error <= f64::EPSILON * error_scale(value, normwise)).then_some((value, error))
+    rc_difference(c64(re, im), right, p + a, normwise)
 }
 
 #[cold]
 fn rj_repeated(
     [x, y, z]: [C64; 3],
     p: C64,
+    lip_error: f64,
     normwise: bool,
     allow_unresolved_components: bool,
 ) -> Option<(C64, bool)> {
@@ -887,18 +901,18 @@ fn rj_repeated(
     let separation = gap / b;
     let error = |factor: f64, scale| {
         let bound = (factor * separation * separation).max(f64::MIN_POSITIVE);
-        [b, scale].into_iter().fold(bound, floor_div)
+        div_bound(bound, [b, scale])
     };
     let gap_error = error(QUADRATIC_BOUND, p.re.sqrt());
-    let (value, reject_real) = rj_refine_real([x, y, z], p, value, gap_error);
-    let budget = f64::EPSILON * error_scale(value, normwise);
+    let (value, reject_real) = rj_refine_real([x, y, z], p, value, lip_error + gap_error);
+    let budget = error_budget(value, normwise);
     // Splitting the ray at b uses |z+t| >= Re z.
     (gap_error <= budget
         || error(2.0 * (1.0 + rjimpl::ln_ratio(1.0, b, p.re).max(0.0)), z.re.sqrt()) <= budget)
         .then_some((value, reject_real))
 }
 
-fn rj_refine_real([x, y, z]: [C64; 3], p: C64, value: C64, gap_error: f64) -> (C64, bool) {
+fn rj_refine_real([x, y, z]: [C64; 3], p: C64, value: C64, model_error: f64) -> (C64, bool) {
     // Unlike in xsf, resolve cancellation in the real RC difference at the midpoint.
     if !(z.is_real()
         && p.is_real()
@@ -909,18 +923,11 @@ fn rj_refine_real([x, y, z]: [C64; 3], p: C64, value: C64, gap_error: f64) -> (C
     }
     let a = DoubleDouble::from(-x.re) + 0.5 * (x.re - y.re);
     let (re, roundoff) = rj_midpoint_re(a, z.re, p.re);
-    let b = -y.re;
-    let offset = x.im.abs() + y.im.abs();
-    let lip_error = [b, b, p.re.sqrt()]
-        .into_iter()
-        .fold(OFFSET_BOUND * offset, floor_div);
-    let model_error = lip_error + gap_error;
     let error = roundoff + model_error;
     let target = CUT_AGREEMENT_TOL * re.abs();
     // A finite fallback can also be improved if its distance from the
     // midpoint exceeds twice the error radius.
-    let improves =
-        error < COMPONENT_RTOL * (re.abs() - error) && 2.0 * error < (value.re - re).abs();
+    let improves = error < component_budget(re, error) && 2.0 * error < (value.re - re).abs();
     if re.is_finite() && model_error <= target && (error < target || improves) {
         return (c64(re, value.im), false);
     }
@@ -930,14 +937,15 @@ fn rj_refine_real([x, y, z]: [C64; 3], p: C64, value: C64, gap_error: f64) -> (C
 }
 
 fn rj_midpoint_re(a: DoubleDouble, z: f64, p: f64) -> (f64, f64) {
+    // Fixed roundoff allowance for either midpoint formula, in its working precision.
+    const FIXED_ROUNDINGS: f64 = 8.0;
     if a == p && p <= f64::EPSILON * z {
         // Unlike in xsf, use the leading term at the symmetric pole.
         // At a = p the odd part of log((1+sqrt(1+t))/sqrt(p/z))/sqrt(1+t)
         // at t = p/z gives the RC difference, with relative remainder O(t^2).
-        const LOG_LIMIT_RERR: f64 = 8.0 * f64::EPSILON;
         let sz = z.sqrt();
         let re = 0.75 * (1.0 - 2.0 * rjimpl::ln_ratio(2.0, sz, p.sqrt())) / sz / z;
-        let error = LOG_LIMIT_RERR * re.abs() + crate::utils::DENORM_MIN;
+        let error = FIXED_ROUNDINGS * f64::EPSILON * re.abs() + crate::utils::DENORM_MIN;
         return (re, error);
     }
     // Leave room for the low words of the squared roots.
@@ -945,16 +953,13 @@ fn rj_midpoint_re(a: DoubleDouble, z: f64, p: f64) -> (f64, f64) {
         return (f64::NAN, f64::INFINITY);
     }
     let rc = |mut u: DoubleDouble, mut v: DoubleDouble| {
-        // Positive arithmetic and geometric means propagate relative errors
-        // with weights summing to one. Budget the addition, product and sqrt.
-        const DUP_RERR: f64 = 3.0 * EPSILON_SQ;
-        // Initial roots, the terminal quadratic error and the RC prefactors.
-        const INITIAL_RERR: f64 = 8.0 * EPSILON_SQ;
-        let mut rerr = INITIAL_RERR;
+        // Initial roots, terminal quadratic error and RC prefactors.
+        let mut rerr = FIXED_ROUNDINGS * EPSILON_SQ;
         while (u.hi - v.hi).abs() > f64::EPSILON * u.hi {
             u = (u + v).mul_pwr2(0.5);
             v = (u * v).sqrt();
-            rerr += DUP_RERR;
+            // The means average input errors. Count one sum, product and sqrt.
+            rerr += 3.0 * EPSILON_SQ;
         }
         (3.0 / (u + v.mul_pwr2(2.0)), rerr)
     };
@@ -965,7 +970,7 @@ fn rj_midpoint_re(a: DoubleDouble, z: f64, p: f64) -> (f64, f64) {
     let (right, right_err) = rc(sz, DoubleDouble::from(p).sqrt());
     let den = a + p;
     let re = ((left - right) * 3.0 / den).hi;
-    let roundoff = floor_div(3.0 * (left_err * left.hi + right_err * right.hi), den.hi)
+    let roundoff = div_bound(3.0 * (left_err * left.hi + right_err * right.hi), [den.hi])
         + f64::EPSILON * re.abs();
     (re, roundoff)
 }

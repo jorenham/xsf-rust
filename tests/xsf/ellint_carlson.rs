@@ -725,6 +725,14 @@ fn test_elliprj_near_negative_cut() {
     );
 }
 
+// Return both components with the imaginary sign normalized to the upper lip.
+fn rj_on_both_lips(x: f64, y: f64, offset: f64, z: Complex64, p: Complex64) -> [[f64; 2]; 2] {
+    [offset, -offset].map(|im| {
+        let v = xsf::elliprj(c64(x, im), c64(y, im), z, p);
+        [v.re, im.signum() * v.im]
+    })
+}
+
 #[test]
 fn test_elliprj_rotated_component_cancellation() {
     for (y, offset, z, pole, re, im) in [
@@ -734,9 +742,8 @@ fn test_elliprj_rotated_component_cancellation() {
         (-2.0, 0.00999, 0.1, 49.1, f64::NAN, -0.075_023_144_307_079_61),
         (-1.01, 0.00105, 1.0, 3.723, f64::NAN, -0.703_625_794_075_259),
     ] {
-        for s in [-1.0, 1.0] {
-            let v = xsf::elliprj(c64(-1.0, s * offset), c64(y, s * offset), z * ONE, pole * ONE);
-            xsref::np_assert_allclose!([v.re, v.im], [re, s * im], rtol = 5e-15);
+        for actual in rj_on_both_lips(-1.0, y, offset, z * ONE, pole * ONE) {
+            xsref::np_assert_allclose!(actual, [re, im], rtol = 5e-15);
         }
     }
 }
@@ -783,21 +790,24 @@ fn test_elliprj_adjacent_real_parts_near_cut() {
         xsf::elliprj(c64(a, 1e-308), c64(1e70, 0.0), c64(a.next_up(), 8e-308), c64(1e-100, 0.0));
     let expected = [-0.002_417_714_347_643_748, -4.712_388_980_384_69e-5];
     xsref::np_assert_allclose!([actual.re, actual.im], expected, rtol = 5e-15);
+}
 
-    // Near cancellation of the real component, on both sides of its zero.
+#[test]
+fn test_elliprj_real_cancellation_near_cut() {
+    let x = -1.0_f64;
     let pole = 3.700_259_374_687_619_f64;
-    for sign in [1.0, -1.0] {
-        let x = c64(-1.0, sign * DENORM_MIN);
-        let y = c64(x.re.next_up(), x.im);
-        for (p, re) in
-            [(pole, -7.059_930_501_167_644e-18), (pole.next_up(), 1.146_586_156_000_929_5e-17)]
-        {
-            let actual = xsf::elliprj(x, y, ONE, c64(p, 0.0));
-            xsref::np_assert_allclose!(
-                [actual.re, actual.im],
-                [re, -sign * 0.708_931_558_450_480_5],
-                rtol = 5e-15
-            );
+    for (y, p, re) in [
+        (x, pole, -2.143_792_987_388_434e-17),
+        (x.next_up(), pole, -7.059_930_501_167_644e-18),
+        (x.next_up(), pole.next_up(), 1.146_586_156_000_929_5e-17),
+    ] {
+        let expected = [re, -0.708_931_558_450_480_5];
+        for offset in [DENORM_MIN, 1e-300] {
+            for (zi, pi) in [(0.0, 0.0), (0.0, -0.0), (-0.0, 0.0), (-0.0, -0.0)] {
+                for actual in rj_on_both_lips(x, y, offset, c64(1.0, zi), c64(p, pi)) {
+                    xsref::np_assert_allclose!(actual, expected, rtol = 5e-15);
+                }
+            }
         }
     }
 }
@@ -809,24 +819,8 @@ fn test_elliprj_exact_repeat_near_cut() {
         (1e6, DENORM_MIN, 1e52, -7.972_890_647_913_45e-77, -2.356_194_490_192_345e-32),
         (1.0, 1e-300, 1e11, -6.098_783_807_306_12e-16, -7.450_941_199_309_821e-6),
     ] {
-        for sign in [-1.0, 1.0] {
-            let x = c64(-a, sign * offset);
-            let value = xsf::elliprj(x, x, z * ONE, a * ONE);
-            xsref::np_assert_allclose!([value.re, value.im], [re, sign * im], rtol = 5e-15);
-        }
-    }
-
-    // Near cancellation of the real component.
-    for im in [DENORM_MIN, -DENORM_MIN, 1e-300, -1e-300] {
-        let x = c64(-1.0, im);
-        let expected = [-2.143_792_987_388_434e-17, -0.708_931_558_450_480_5_f64.copysign(im)];
-        for zi in [0.0, -0.0] {
-            for pi in [0.0, -0.0] {
-                let z = c64(1.0, zi);
-                let p = c64(3.700_259_374_687_619, pi);
-                let actual = xsf::elliprj(x, x, z, p);
-                xsref::np_assert_allclose!([actual.re, actual.im], expected, rtol = 5e-15);
-            }
+        for actual in rj_on_both_lips(-a, -a, offset, z * ONE, a * ONE) {
+            xsref::np_assert_allclose!(actual, [re, im], rtol = 5e-15);
         }
     }
 }
@@ -838,13 +832,11 @@ fn test_elliprj_one_ulp_off_symmetric_pole() {
         (1.806e17, -1.964_152_695_252_585_3e-28, -5.544_370_742_501_193e-9),
         (1.807e17, 1.514_536_005_666_494_2e-29, -5.542_836_393_297_188e-9),
     ] {
-        for sign in [-1.0, 1.0] {
-            let x = c64(-1.0, sign * DENORM_MIN);
-            let value = xsf::elliprj(x, x, z * ONE, p);
-            if !value.re.is_nan() {
-                xsref::np_assert_allclose!([value.re], [re], rtol = 1e-6);
+        for [real, imag] in rj_on_both_lips(-1.0, -1.0, DENORM_MIN, z * ONE, p) {
+            if !real.is_nan() {
+                xsref::np_assert_allclose!([real], [re], rtol = 1e-6);
             }
-            xsref::np_assert_allclose!([value.im], [sign * im], rtol = 5e-15);
+            xsref::np_assert_allclose!([imag], [im], rtol = 5e-15);
         }
     }
 }
