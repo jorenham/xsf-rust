@@ -128,11 +128,11 @@
 
 #![allow(non_snake_case)]
 
-use core::f64::consts::FRAC_2_SQRT_PI;
+use core::f64::consts::{FRAC_2_SQRT_PI, LN_2};
 
-use crate::utils::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, mul_exp, pow2};
+use crate::utils::{DENORM_MIN, FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, mul_exp, pow2};
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::consts::MAXLOG;
+use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod};
 use crate::xsf::cephes::polevl::polevl;
 
@@ -181,7 +181,16 @@ pub(crate) fn erf_c64(z: C64) -> C64 {
 
     let mIm_z2 = -2.0 * x * y; // Im(-z^2)
     let rotate = |w: C64| {
+        /* don't use complex exp function, since that will produce spurious NaN
+        values when multiplying w in an overflow situation. */
+        let exp = mRe_z2.exp();
         if mRe_z2 > MAXLOG {
+            // Unlike in xsf, compensate the phase and exponent near overflow.
+            if z.is_finite() {
+                if let Some(scaled) = gaussian_growth(x, y, 1.0, w) {
+                    return scaled;
+                }
+            }
             let mut a = -2.0 * x;
             let mut hi = mIm_z2;
             let mut doublings = 0;
@@ -211,11 +220,11 @@ pub(crate) fn erf_c64(z: C64) -> C64 {
                 let eps = 16.0 * f64::EPSILON * f64::from(1 << doublings);
                 let margin = (eps * w.linf_norm()).max(f64::from_bits(4));
                 if rotated.re.abs().min(rotated.im.abs()) > margin {
-                    return rotated;
+                    return exp * rotated;
                 }
             }
         }
-        C64::cis(mIm_z2) * w
+        exp * (C64::cis(mIm_z2) * w)
     };
 
     'taylor_erfi: {
@@ -231,9 +240,7 @@ pub(crate) fn erf_c64(z: C64) -> C64 {
                         break 'taylor_erfi;
                     }
                 }
-                /* don't use complex exp function, since that will produce spurious NaN
-                values when multiplying w in an overflow situation. */
-                return 1.0 - mRe_z2.exp() * rotate(w(c64(-y, x)));
+                return 1.0 - rotate(w(c64(-y, x)));
             }
             // x < 0
             if x > -5e-3 {
@@ -246,9 +253,7 @@ pub(crate) fn erf_c64(z: C64) -> C64 {
             } else if x.is_nan() {
                 return c64(f64::NAN, if y == 0.0 { 0.0 } else { f64::NAN });
             }
-            /* don't use complex exp function, since that will produce spurious NaN
-            values when multiplying w in an overflow situation. */
-            return mRe_z2.exp() * rotate(w(c64(y, -x))) - 1.0;
+            return rotate(w(c64(y, -x))) - 1.0;
         }
         // taylor:
         // Use Taylor series for small |z|, to avoid cancellation inaccuracy
@@ -282,6 +287,41 @@ pub(crate) fn erf_c64(z: C64) -> C64 {
                     * (FRAC_2_SQRT_PI
                         - x2 * (0.564_189_583_547_756_3 + 0.376_126_389_031_837_54 * y2))),
     )
+}
+
+#[cold]
+pub(super) fn gaussian_growth(x: f64, y: f64, scale: f64, factor: C64) -> Option<C64> {
+    let phase_x = -scale * x;
+    let (hi, lo) = two_prod(phase_x, y);
+    let angle = 2.0 * hi;
+    let rotation = if angle.abs() > pow2(53) {
+        let (cos, sin) = phase::reduce_product_phase(phase_x, y).cos_sin();
+        c64(cos, sin)
+    } else {
+        C64::cis(angle) * C64::cis(2.0 * lo)
+    };
+    let rotated = rotation * factor;
+    // Allow eight epsilons per product and four subnormal ulps.
+    let margin = (16.0 * f64::EPSILON * factor.linf_norm()).max(4.0 * DENORM_MIN);
+    let (re, im) = (rotated.re.abs(), rotated.im.abs());
+    if !rotated.is_finite() || re.min(im) <= margin {
+        return None;
+    }
+    let (ax, ay) = (x.abs(), y.abs());
+    let exponent = scale * (ay - ax) * (ay + ax);
+    if exponent > MAXLOG - MINLOG {
+        return Some(rotated.mul_exp(exponent));
+    }
+    let e = ((Dd::new(ay) - ax) * (Dd::new(ay) + ax)).mul_pwr2(scale);
+    let lo = e.lo.exp();
+    let apply = |w: C64| (w * lo).mul_exp(e.hi);
+    let scaled = apply(rotated);
+    // Certify the range of each component.
+    let bound = |v, s: f64| v + if s.is_infinite() { -margin } else { margin };
+    let bounded = apply(c64(bound(re, scaled.re), bound(im, scaled.im)));
+    (scaled.re.is_infinite() == bounded.re.is_infinite()
+        && scaled.im.is_infinite() == bounded.im.is_infinite())
+    .then_some(scaled)
 }
 
 #[cold]
@@ -679,7 +719,17 @@ pub(crate) fn w(z: C64) -> C64 {
             // use w(z) = 2.0*exp(-z*z) - w(-z),
             // but be careful of overflow in exp(-z*z)
             //                                = exp(-(xs*xs-ya*ya) -2*i*xs*ya)
-            return 2.0 * c64((ya - xs) * (xs + ya), 2.0 * xs * y).exp() - ret;
+            let exponent = (ya - xs) * (xs + ya);
+            let reflected = 2.0 * c64(exponent, 2.0 * xs * y).exp() - ret;
+            // Unlike in xsf, compensate the phase and exponent near overflow.
+            return if exponent > MAXLOG - LN_2 && z.is_finite() {
+                gaussian_growth(z.re, y, 1.0, c64(2.0, 0.0))
+                    .map(|scaled| scaled - ret)
+                    .filter(|scaled| !reflected.is_finite() || !scaled.is_finite())
+                    .unwrap_or(reflected)
+            } else {
+                reflected
+            };
         }
         return ret;
     }
