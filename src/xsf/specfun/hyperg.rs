@@ -740,6 +740,13 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, lift: C64, magnitude: Option<f64>)
     // Bound the sum of Horner accumulator widths.
     const MAX_BIT_STEPS: i32 = 1 << 26;
     const SIGNIFICAND_BITS: i32 = f64::MIN_EXP - MIN_SUBNORMAL_EXP;
+    // Budget an optional refinement like one full-length binary64 series.
+    const REFINE_BIT_STEPS: i32 = MAX_TERMS * SIGNIFICAND_BITS;
+    let budget = if magnitude.is_some() {
+        REFINE_BIT_STEPS
+    } else {
+        MAX_BIT_STEPS
+    };
     let r = r * BOUND_SLACK;
     // max(1, |a|) gives a decreasing upper bound on the term ratios.
     let ratio = |j| kummer_term(r, a.abs().max(1.0), b, j);
@@ -755,27 +762,30 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, lift: C64, magnitude: Option<f64>)
         .map_or((MIN_SUBNORMAL_EXP - 3 - exponent).min(0), |s| frexp_f64(s).1 - SIGNIFICAND_BITS)
         - SIGNIFICAND_BITS;
     let (mut log_term, mut peak) = (0.0, 0.0_f64);
-    let mut growing = 0_i32;
+    let mut prefix_work = 0.0_f64;
     let (n, prec, growth) = (1..=MAX_TERMS).find_map(|n| {
         // Horner division loses < 2 grid units, weighted by |t_j| for j < n.
         let padding = i32::try_from(n.ilog2()).unwrap() + 3;
         let peak_bits = peak.ceil() as i32;
         let growth = peak_bits + padding;
-        // Only the prefix with ratios above one can amplify the Horner accumulator.
-        let remaining = MAX_BIT_STEPS - growing.saturating_mul(peak_bits);
+        let remaining = budget - prefix_work.ceil() as i32;
         let prec = (growth - target).max(0).min(remaining / n - padding);
+        if prec < 0 || (magnitude.is_some() && growth - prec > target) {
+            return Some(None);
+        }
         let q = ratio(n);
-        growing += i32::from(q > 1.0);
-        log_term += q.log2();
+        let log_ratio = q.log2();
+        if q > 1.0 {
+            // Each new peak adds log2(q) bits to all n earlier widths. Round each width up.
+            prefix_work += f64::from(n) * log_ratio + 1.0;
+        }
+        log_term += log_ratio;
         peak = peak.max(log_term);
         // Stop when |t_n|/(1-q) fits the grid error, allowing a bit for log roundoff.
         let ends = a == -f64::from(n - 1)
             || (q < 1.0 && log_term + 1.0 <= f64::from(growth - prec) + (-q).ln_1p() / LN_2);
-        (ends || prec < 0).then_some((n, prec, growth))
-    })?;
-    if prec < 0 || (magnitude.is_some() && growth - prec > target) {
-        return None;
-    }
+        ends.then_some(Some((n, prec, growth)))
+    })??;
     let (a, b, ab_shift) = fixed::pair(a, b);
     let (x, y, z_shift) = fixed::pair(z.re, z.im);
     let step = BigInt::from(1) << ab_shift;
@@ -1020,13 +1030,13 @@ fn cchg_series_dd(a: f64, b: f64, z: C64, r: f64, previous: C64) -> (C64, f64) {
     // In a cancelling component accept the series if its estimated error is less than half
     // the difference from the asymptotic expansion (as in the recurrence check in cchg).
     let best = |value: Dd, err: f64, old: f64| {
-        let err = err + value.lo.abs();
         let series = value.hi;
+        let bound = err + value.lo.abs();
         if !old.is_finite() || err <= (f64::EPSILON * series.abs()).max(0.5 * (series - old).abs())
         {
-            (series, err)
+            (series, bound)
         } else {
-            (old, err + (series - old).abs())
+            (old, bound + (series - old).abs())
         }
     };
     let ((re, er), (im, ei)) = if reflect {
