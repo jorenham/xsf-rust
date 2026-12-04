@@ -582,6 +582,12 @@
 //! | [`stirling1`]  | Stirling number of the first kind $s(n,k)$                               |
 //! | [`stirling2`]  | Stirling number of the second kind $S(n,k)$                              |
 //!
+//! # Integer sequences
+//!
+//! | Function | Description       |
+//! | -------- | ----------------- |
+//! | [`bell`] | Bell number $B_n$ |
+//!
 //! # Factorials
 //!
 //! | Function                   | Description                               |
