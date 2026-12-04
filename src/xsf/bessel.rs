@@ -1145,16 +1145,33 @@ fn damped_hankel_axis_projection(v: f64, y: f64, i: f64, k: f64) -> C64 {
 fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     let order = v.abs();
     let w = c64(z.im.abs(), z.re);
-    let (factor, exponent) = amos::k_debye_parts(order, w)?;
+    let parts = if order > amos::K_DEBYE_MAX_ORDER {
+        None
+    } else {
+        amos::k_debye_parts(order, w)
+    };
+    let (factor, exponent) = match parts {
+        Some(parts) => parts,
+        None if m != 0 => {
+            // On |w| <= v/2, |phase'| <= 2v/Re(w) bounds this integer-order shift by 1/v.
+            return if !(amos::MACH.4..=AMOS_MAX_ORDER.sqrt()).contains(&order)
+                || (w.im.abs() * (2.0 * order * order) <= w.re && order == f64::from(order as u32))
+                || 4.0 * w.norm_sqr() > order * order
+            {
+                None
+            } else {
+                scaled_hankel_overflow(v, z, m)
+            };
+        },
+        None => return None,
+    };
     // Work in the lower half-plane, where H2(z) is proportional to K(i*z).
     // Reflect the order before applying the real exponential.
     let k = FRAC_2_PI * factor;
     let (shift, prefactor) = if m == 0 {
         (c64(-w.re, 0.0), -cephes_cospi(v.min(0.0)) * rotate(k, 0.5 * order))
-    } else if (m == 2) == (z.im < 0.0) {
-        (w, rotate(C64::I * k, 0.5 * v))
     } else {
-        (-w, rotate(rotate(-C64::I * k, 0.5 * order), (-v).max(0.0)))
+        scaled_hankel_k(v, w, k, (m == 2) == (z.im < 0.0))
     };
     // Omit I for Y and continued H when I/K is of order epsilon squared or less.
     if !(exponent.re > 0.0) || (shift.re < 0.0 && exponent.re < -f64::EPSILON.ln()) {
@@ -1181,6 +1198,35 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     let scale = exponent.hi.max(f64::MIN_POSITIVE.ln());
     let value = value.mul_exp((exponent - scale).hi).mul_exp(scale);
     Some(if z.im < 0.0 { value } else { value.conj() })
+}
+
+fn scaled_hankel_k(v: f64, w: C64, k: C64, direct: bool) -> (C64, C64) {
+    if direct {
+        (w, rotate(C64::I * k, 0.5 * v))
+    } else {
+        (-w, rotate(rotate(-C64::I * k, 0.5 * v.abs()), (-v).max(0.0)))
+    }
+}
+
+// Unlike in xsf, use the leading Debye term with an error bound to recover overflow signs.
+#[cold]
+fn scaled_hankel_overflow(v: f64, z: C64, m: i32) -> Option<C64> {
+    let order = v.abs();
+    let w = c64(z.im.abs(), z.re);
+    let s = (order * order + w * w).sqrt();
+    let log_s = s.ln();
+    let (shift, phase) = scaled_hankel_k(v, w, C64::cis(-0.5 * log_s.im), (m == 2) == (z.im < 0.0));
+    let exponent = order * ((order + s).ln() - w.ln()) - s + shift;
+    let value = phase * C64::cis(exponent.im);
+    // On |w| <= v/2, the K remainder (DLMF 2.7.25) and I term (10.25.2) total < 3/v.
+    let phase_roundoff = 32.0 * f64::EPSILON * order;
+    let clearance = value.re.abs().min(value.im.abs()) - 3.0 / order - phase_roundoff;
+    let log_component = exponent.re + 0.5 * (FRAC_2_PI.ln() - log_s.re) + clearance.ln();
+    // Leave a factor of two for roundoff in the logarithmic scale.
+    (log_component > MAXLOG + LN_2).then(|| {
+        let value = value * f64::INFINITY;
+        if z.im < 0.0 { value } else { value.conj() }
+    })
 }
 
 fn hankel_corrects_real_part(v: f64, z: C64, kode: i32) -> bool {
@@ -2686,6 +2732,8 @@ pub fn hankel_1<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 ///
 /// Corresponds to [`scipy.special.hankel1e`][h1ve].
 ///
+/// For nonreal arguments, both overflowing components may be returned as signed infinities.
+///
 /// [h1ve]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.hankel1e.html
 ///
 /// # See also
@@ -2721,6 +2769,8 @@ pub fn hankel_2<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 /// Exponentially scaled Hankel function of the second kind, $e^{iz} H_v^{(2)}(z)$
 ///
 /// Corresponds to [`scipy.special.hankel2e`][h2ve].
+///
+/// For nonreal arguments, both overflowing components may be returned as signed infinities.
 ///
 /// [h2ve]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.hankel2e.html
 ///
