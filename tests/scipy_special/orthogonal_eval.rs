@@ -1263,6 +1263,16 @@ fn test_eval_hermite_negative_degree_large_neg_x() {
 }
 
 #[test]
+fn test_eval_hermite_negative_degree_near_underflow() {
+    // Arb at the exact binary64 arguments.
+    np_assert_allclose!(
+        [eval_hermite_h(-342.0, -7.87), eval_hermite_h(-338.2, -7.5)],
+        [2.605_547_441_335_245e-307, 5.221_773_884_611_021e-308],
+        rtol = 1e-14
+    );
+}
+
+#[test]
 fn test_eval_hermite_negative_integer_kummer_overflow() {
     // Arb at the exact binary64 arguments.
     np_assert_allclose!(

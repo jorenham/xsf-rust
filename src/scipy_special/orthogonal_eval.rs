@@ -2817,10 +2817,14 @@ fn eval_hermite_impl(x: f64, n: f64, scale: f64) -> f64 {
             let w = 2.0 * scale.sqrt() * x.abs();
             if g0 < MAXGAM {
                 let e = (0.5 * z).exp();
-                let h = SQRT_PI
-                    * (k0 * crate::rgamma(g0) + w * k1 * crate::rgamma(g1))
-                    * ((scale * n).exp2() * e)
-                    * e;
+                let c = SQRT_PI * (k0 * crate::rgamma(g0) + w * k1 * crate::rgamma(g1));
+                let f = (scale * n).exp2() * e;
+                let h = c * f;
+                let h = if h < f64::MIN_POSITIVE {
+                    c * (f * e)
+                } else {
+                    h * e
+                };
                 if h.is_finite() && h > f64::MIN_POSITIVE {
                     return h;
                 }
