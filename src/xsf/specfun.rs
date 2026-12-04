@@ -104,11 +104,7 @@ impl Hyp1F1Arg for Complex<f64> {
             if let Some(out) = hyperg::hyp1f1_pole_poly(a, b, z) {
                 return out;
             }
-            let mut outz = hyp1f1_small_b(a, b, z, cchg(a, b, z));
-            if outz.re == SPECFUN_INF {
-                outz.re = f64::INFINITY;
-            }
-            outz
+            hyp1f1_small_b(a, b, z, cchg(a, b, z))
         })
     }
 }
