@@ -1691,8 +1691,11 @@ fn test_hyp1f1_neg_b_polynomial_rounding() {
     let b = -1.25;
     assert_eq!(xsf::hyp1f1(-1.0, b, -0.2), 0.84);
     assert_eq!(xsf::hyp1f1(-1.0, b, b).to_bits(), 0);
-    for dx in [-f64::EPSILON, f64::EPSILON] {
+    for (b, dx) in [(b, -f64::EPSILON), (b, f64::EPSILON), (-8.875, 136.0 * f64::EPSILON)] {
         assert_eq!(xsf::hyp1f1(-1.0, b, b + dx), dx / -b);
+    }
+    for x in [-1e6, -1.999e6] {
+        assert_eq!(xsf::hyp1f1(-1e6, -2e6 - 0.5, x).to_bits(), 0);
     }
 }
 

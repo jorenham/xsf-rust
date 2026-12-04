@@ -206,7 +206,7 @@ fn terminating_poly_sum(a: f64, b: f64, x: f64, l: f64) -> Option<(f64, f64)> {
         return Some((l.exp(), 0.0));
     }
     let next_term = |t: Dd, n: f64| t * (Dd::new(a + n) * x / (Dd::new(b + n) * (n + 1.0)));
-    // (a+n)/(b+n) <= a/b through termination.
+    // Pad the bound (a+n)/(b+n) <= a/b for four roundings through the tail-ratio division.
     let radius = x.abs() * (a / b) * (1.0 + 4.0 * f64::EPSILON);
     let (p, err) = hyp1f1_sum(a, b, radius, next_term, Dd::ONE, l, Some(-a as i32))?;
     Some((p.hi, err))
@@ -978,8 +978,18 @@ fn chgm_poly(n: i32, b: f64, x: f64, log_scale: f64) -> f64 {
 }
 
 fn chgm_neg_b_poly(a: f64, b: f64, x: f64) -> Option<f64> {
+    let radius = -x * (a / b);
+    let n = -a as i32;
+    // Weighted AM-GM at t = -x bounds the even gamma moment by exp(-radius) + exp(radius-d).
+    if radius > 2.0 * MAXLOG && n % 2 == 0 {
+        let gap = a - b;
+        let d = gap * (-2.0 * a / gap).ln_1p();
+        if d - radius > 2.0 * MAXLOG {
+            return Some(0.0);
+        }
+    }
     // The absolute terms are bounded by the series for exp(|a*x/b|).
-    if x > b && -x * (a / b) <= MAXLOG / 2.0 {
+    if x > b && radius <= MAXLOG / 2.0 {
         if let Some((p, _)) =
             terminating_poly_sum(a, b, x, 0.0).filter(|&(p, err)| err <= f64::EPSILON * p.abs())
         {
@@ -998,7 +1008,6 @@ fn chgm_neg_b_poly(a: f64, b: f64, x: f64) -> Option<f64> {
     };
     let unit = pow2(-shift);
     let delta = delta * unit;
-    let n = -a as i32;
     // The coefficient b + 2k - x changes sign only for b < x < b + 2(n - 1).
     let check = b < x && x < b + 2.0 * f64::from(n - 1);
     let (mut prev_bound, mut bound) = (0.0, 1.0);
@@ -1809,9 +1818,14 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
         && a >= -MAX_SERIES_ITERATIONS
         && is_neg_int(a)
     {
-        // Beyond one step per precision bit, compare the degree with the first Kummer term.
+        // Within a factor of two of the linear root, x - b is exact.
+        if a == -1.0 && (2.0 * b..=0.5 * b).contains(&x) {
+            return Some((x - b) / -b);
+        }
+        // Prefer a short polynomial only when the Kummer argument reaches its degree.
+        let short = x <= a && -a <= f64::from(f64::MANTISSA_DIGITS);
         let hg = LazyCell::new(|| chgm(x, a, b));
-        if -a > (-x * ((b - a) / b)).max(f64::from(f64::MANTISSA_DIGITS)) && !hg.is_nan() {
+        if !short && -a > -x * ((b - a) / b) && !hg.is_nan() {
             return Some(*hg);
         }
         return Some(chgm_neg_b_poly(a, b, x).unwrap_or_else(|| *hg));
