@@ -251,6 +251,21 @@ fn test_wofz_reflection_mixed_overflow() {
 }
 
 #[test]
+fn test_erf_and_wofz_overflowing_faddeeva_denominator() {
+    // Arb at the exact binary64 inputs.
+    let inf = f64::INFINITY;
+    assert_eq!(xsf::erf(c64(1e308, 1.000_000_000_000_000_2e308)), c64(-inf, inf));
+    assert_eq!(xsf::erf(c64(9e307, 1e308)), c64(inf, inf));
+
+    let small = 2.805_362_570_126_965e-309;
+    let large = 3.117_069_522_363_293e-309;
+    let actual = xsf::wofz(c64(1e308, 9e307));
+    xsref::np_assert_allclose!([actual.re, actual.im], [small, large], rtol = 2e-15);
+    let actual = xsf::wofz(c64(9e307, 1e308));
+    xsref::np_assert_allclose!([actual.re, actual.im], [large, small], rtol = 2e-15);
+}
+
+#[test]
 fn test_complex_error_functions_overflow_cancellation() {
     // Arb at the exact binary64 inputs.
     let inf = f64::INFINITY;
