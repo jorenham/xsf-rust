@@ -26,8 +26,8 @@ impl Quadrant {
         }
     }
 
-    // Rotate a reduced sine and cosine, returning (cos, sin).
-    pub(super) fn rotate(self, sin: f64, cos: f64) -> (f64, f64) {
+    /// Rotate a reduced sine and cosine, returning `(cos, sin)`.
+    pub(super) fn rotate<T: core::ops::Neg<Output = T>>(self, sin: T, cos: T) -> (T, T) {
         match self {
             Self::Zero => (cos, sin),
             Self::QuarterTurn => (-sin, cos),
@@ -186,20 +186,24 @@ pub(crate) fn reduce_radians_dd(theta: f64) -> (Dd, i32) {
 #[cold]
 pub(super) fn cos_dd(theta: f64) -> Dd {
     let (r, quadrant) = reduce_radians_dd(theta.abs());
-    let odd = quadrant & 1;
-    let square = -(r * r);
-    // At |r| <= pi/4, the first omitted cosine term (pi/4)^28 / 28! is below 2^-107.
-    let mut sum = Dd::ONE;
-    for k in (1..=13).rev() {
-        let j = 2 * k + odd;
-        sum = Dd::ONE + sum * square / f64::from(j * (j - 1));
-    }
+    let sum = trig_series(-(r * r), quadrant & 1);
     match Quadrant::from_index(quadrant as u64) {
         Quadrant::Zero => sum,
         Quadrant::QuarterTurn => -r * sum,
         Quadrant::HalfTurn => -sum,
         Quadrant::ThreeQuarterTurns => r * sum,
     }
+}
+
+/// Cosine (`odd = 0`) or sinc (`odd = 1`) series for `square = -x*x`, with `|x| <= pi/4`.
+/// Use `square = x*x` for the corresponding hyperbolic series.
+pub(super) fn trig_series(square: Dd, odd: i32) -> Dd {
+    // At |x| <= 2^-13, the first omitted cosine term x^8 / 8! is below 2^-119.
+    let terms = if square.hi.abs() <= pow2(-26) { 3 } else { 13 };
+    (1..=terms).rev().fold(Dd::ONE, |sum, k| {
+        let j = 2 * k + odd;
+        Dd::ONE + sum * square / f64::from(j * (j - 1))
+    })
 }
 
 // The first three words are below the quadrant, with a high word for alignment.
