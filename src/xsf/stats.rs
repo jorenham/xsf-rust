@@ -8,7 +8,7 @@
 
 #![allow(clippy::needless_range_loop, non_snake_case)]
 
-use core::f64::consts::{FRAC_1_PI, FRAC_1_SQRT_2, LN_2, PI, SQRT_2, TAU};
+use core::f64::consts::{FRAC_1_PI, FRAC_1_SQRT_2, FRAC_PI_4, LN_2, PI, SQRT_2, TAU};
 
 use std::cell::LazyCell;
 use std::sync::LazyLock;
@@ -20,7 +20,7 @@ use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, next_down_nonne
 use crate::xsf::bessel::{cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MINLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, ZETA, betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum,
@@ -856,6 +856,29 @@ const VM_GL40: [(f64, f64); 20] = [
     (0.038_772_417_506_050_82, 0.077_505_947_978_424_8),
 ];
 
+/// Fourier CDF using I_n(k) / scale^n, with step = 2*scale/k (one at k = 0).
+// Unlike in xsf, combine Miller recurrence with Clenshaw summation and normalize once by I_0.
+fn von_mises_cdf_series<const N: usize>(x: f64, scale: f64, step: f64) -> f64 {
+    let (sin, cos) = x.abs().sin_cos();
+    let cos_step = 2.0 * scale * cos;
+    let scale_sq = scale * scale;
+    let (mut bessel, mut next_bessel) = (1.0, 0.0);
+    let (mut sum, mut next_sum) = (0.0, 0.0);
+    for n in (1..=N).rev() {
+        let n = n as f64;
+        (sum, next_sum) = (bessel / n + (cos_step * sum - scale_sq * next_sum), sum);
+        (bessel, next_bessel) = (n * step * bessel + scale_sq * next_bessel, bessel);
+    }
+
+    let (area, lo) = two_sum(0.5 * x.abs(), (scale * sin) * (sum / bessel));
+    if area <= FRAC_PI_4 {
+        return 0.5 + (area / PI).copysign(x);
+    }
+    // Unlike in xsf, subtract from split pi/2 where the leading subtraction is exact.
+    let tail = ((FRAC_PI_2_DD.hi - area) + (FRAC_PI_2_DD.lo - lo)) / PI;
+    if x > 0.0 { 1.0 - tail } else { tail }
+}
+
 /// `von_mises_cdf(k, x)` for `-pi <= x <= 0`
 ///
 /// With `u = sin(-theta/2)` or `w = cos(theta/2)`, the integral of the density over `[-pi, x]` is
@@ -935,6 +958,10 @@ fn von_mises_cdf_left(k: f64, x: f64) -> f64 {
 /// [vonmises]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.vonmises.html
 #[must_use]
 pub fn von_mises_cdf(k: f64, x: f64) -> f64 {
+    // For both (max k, N) pairs, the density bound 2*(N+2)*(k/2)^(N+1)/(N+1)! is below EPSILON.
+    const SHORT_SERIES_MAX_K: f64 = 2.0;
+    const SERIES_MAX_K: f64 = 12.0;
+
     if k.is_nan() || k < 0.0 {
         return f64::NAN;
     }
@@ -947,10 +974,19 @@ pub fn von_mises_cdf(k: f64, x: f64) -> f64 {
 
     let ix = (x / TAU).round();
     let x = x - ix * TAU;
-    let result = if x > 0.0 {
-        1.0 - von_mises_cdf_left(k, -x)
-    } else if x == 0.0 {
+    let result = if x == 0.0 {
         0.5
+    } else if ix == 0.0 && k <= SERIES_MAX_K && (x > 0.0 || 2.0 * k <= 1.0) {
+        // Unlike in xsf, sum 20 (scaled) or 40 terms, only in the principal period and, for
+        // negative x, only for k <= 1/2.
+        if k <= SHORT_SERIES_MAX_K {
+            // Scaling by k/2 keeps the recurrence finite down to k = 0.
+            von_mises_cdf_series::<20>(x, 0.5 * k, 1.0)
+        } else {
+            von_mises_cdf_series::<40>(x, 1.0, 2.0 / k)
+        }
+    } else if x > 0.0 {
+        1.0 - von_mises_cdf_left(k, -x)
     } else {
         von_mises_cdf_left(k, x)
     };
