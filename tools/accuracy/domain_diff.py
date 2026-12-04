@@ -398,8 +398,7 @@ def compare(
     seeds = [zlib.crc32(f"{opts.seed}:{spec.name}: {d}".encode()) for d in descs]
     # (in the worker processes, as some samplers compute their inputs, e.g. by mpmath)
     tasks = [(spec.name, i, opts.points, seed) for i, seed in enumerate(seeds)]
-    # (an explicit chunksize skips a division by the live worker count, which is 0 while
-    # `maxtasksperchild` replaces all workers)
+    # (without a chunksize, `Pool` divides by its size, which is briefly 0 while recycling workers)
     with timed("sampling"):
         samples = pool.starmap(sample, tasks, chunksize=1)
     for dom, xs in zip(spec.domains, samples, strict=True):
