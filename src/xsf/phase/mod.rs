@@ -207,6 +207,16 @@ pub(super) fn reduce_diagonal_phase(x: f64, k: f64) -> ReducedPhase {
     center_pi_4(quadrant_window(u128::from(mantissa).pow(2), 2 * exponent + i32::from(k == 2.0)))
 }
 
+pub(super) fn reduce_near_diagonal_phase(x: f64, y: f64) -> ReducedPhase {
+    center_pi_4(product_window(x, y))
+}
+
+fn product_window(x: f64, y: f64) -> [u64; 4] {
+    let (mx, ex) = decompose(x);
+    let (my, ey) = decompose(y);
+    quadrant_window(u128::from(mx) * u128::from(my), ex + ey + 1)
+}
+
 fn center_pi_4([quadrant, lo, mid, hi]: [u64; 4]) -> ReducedPhase {
     // Adding pi/4 gives remainder f - 1/2 and advances the quadrant by one.
     // In the window, pi/4 is half a quadrant: flip the top bit, and carry if it was set.
@@ -231,9 +241,7 @@ fn center([quadrant, lo, mid, hi]: [u64; 4]) -> ReducedPhase {
 #[cold]
 pub(super) fn reduce_product_phase(x: f64, y: f64) -> ReducedPhase {
     debug_assert!(x.is_normal() && y.is_normal() && (2.0 * (x * y)).abs() > pow2(53));
-    let (mx, ex) = decompose(x);
-    let (my, ey) = decompose(y);
-    let [q, _, _, frac] = quadrant_window(u128::from(mx) * u128::from(my), ex + ey + 1);
+    let [q, _, _, frac] = product_window(x, y);
     let q = q + (frac >> 63);
     let r = (i64::from_ne_bytes(frac.to_ne_bytes()) as f64) * (FRAC_PI_2 * pow2(-64));
     if x.is_sign_negative() ^ y.is_sign_negative() {

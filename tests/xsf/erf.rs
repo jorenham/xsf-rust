@@ -198,14 +198,17 @@ fn test_complex_gaussian_underflow_wide_phase() {
 #[test]
 fn test_complex_erfc_underflow_recentered_phase() {
     // Signs from the leading terms at the exact binary64 coordinates.
+    let bits = |w: num_complex::Complex64| (w.re.to_bits(), w.im.to_bits());
     for (z, expected) in [
         (c64(-11_347_509_302.992_588, 172_748.156_114_021_35), c64(2.0, -0.0)),
         (c64(174_188_969_231_383.62, -6.154_904_348_482_96), c64(-0.0, -0.0)),
+        (c64(1252.0, 1251.7), c64(-0.0, 0.0)),
     ] {
-        let bits = |w: num_complex::Complex64| (w.re.to_bits(), w.im.to_bits());
         assert_eq!(bits(xsf::erfc(z)), bits(expected));
         assert_eq!(bits(xsf::erfc(z.conj())), bits(expected.conj()));
     }
+    let z = c64(1_431.718_482_317_336, 1_431.382_978_331_110_5);
+    assert_eq!(bits(xsf::erfc(z)), bits(c64(-0.0, 0.0)));
 }
 
 #[test]
@@ -221,6 +224,7 @@ fn test_complex_erfc_overflow_signs() {
         ),
         (c64(-78_937.031_298_532_31, 56_581_067_547.780_93), c64(f64::INFINITY, f64::INFINITY)),
         (c64(15.953_961_398_340_361, -2_903_588.443_042_992_6), c64(f64::INFINITY, f64::INFINITY)),
+        (c64(1278.0, 1278.556), c64(f64::NEG_INFINITY, f64::INFINITY)),
     ] {
         assert_eq!(xsf::erfc(z), expected);
         assert_eq!(xsf::erfc(z.conj()), expected.conj());
@@ -443,6 +447,39 @@ fn test_complex_erf_finite_diagonal_tail() {
             }
         }
     }
+}
+
+#[test]
+fn test_complex_erf_near_diagonal() {
+    let x = 6.8e7_f64;
+    let y = f64::from_bits(x.to_bits() + 1);
+    let z = c64(x, y);
+    let off = xsf::erfc(z);
+    let diag = xsf::erfc(c64(6.077e9, 6.077e9));
+    let large = xsf::erfc(c64(1.3e307, 1.3e307));
+    xsref::np_assert_allclose!(
+        [
+            xsf::erf(z).im,
+            xsf::erfi(c64(y, -x)).re,
+            off.re,
+            off.im,
+            diag.re,
+            diag.im,
+            large.re,
+            large.im
+        ],
+        [
+            -3.556_140_239_427_404_4e-9,
+            -3.556_140_239_427_404_4e-9,
+            -4.437_454_906_880_593e-8,
+            3.556_140_239_427_404_4e-9,
+            4.702_148_612_136_161e-11,
+            4.581_076_780_296_498e-11,
+            2.604_809_756_297_391e-308,
+            -1.622_472_923_489_397e-308,
+        ],
+        rtol = 2e-15
+    );
 }
 
 #[test]
