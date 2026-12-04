@@ -1,6 +1,6 @@
 use std::f64::consts::FRAC_PI_4;
 
-use num_complex::c64;
+use num_complex::{Complex64, c64};
 use xsref::np_assert_allclose;
 
 use crate::DENORM_MIN;
@@ -2453,9 +2453,20 @@ fn test_hyp2f1_c64_euler_power_underflow() {
 
 #[test]
 fn test_hyp2f1_c64_euler_polynomial_overflow() {
+    let check = |a, b, c, z: Complex64, expected: Complex64| {
+        let actual = xsf::hyp2f1(a, b, c, z);
+        let close = |x: f64, e: f64| {
+            (x - e).abs() <= 2e-15 * if e == 0.0 { expected.norm() } else { e.abs() }
+        };
+        assert!(
+            close(actual.re, expected.re) && close(actual.im, expected.im),
+            "{actual:?} vs {expected:?}"
+        );
+    };
+
     // Arb at the exact binary64 inputs.
+    check(0.5, -70.375, -999_999.5, c64(-1e8, 0.0), c64(8.479_994_752_899_39e239, 0.0));
     for (a, b, c, z, expected) in [
-        (0.5, -70.375, -999_999.5, c64(-1e8, 0.0), c64(8.479_994_752_899_39e239, 0.0)),
         (42.0, 1.0, 2.0, c64(6e7, 0.0), c64(-4.065_040_650_406_504e-10, 0.0)),
         (
             -1.5,
@@ -2493,15 +2504,7 @@ fn test_hyp2f1_c64_euler_polynomial_overflow() {
     ] {
         for (a, b) in [(a, b), (b, a)] {
             for (z, expected) in [(z, expected), (z.conj(), expected.conj())] {
-                let actual = xsf::hyp2f1(a, b, c, z);
-                // componentwise, with an exactly zero component relative to the norm
-                let close = |x: f64, e: f64| {
-                    (x - e).abs() <= 2e-15 * if e == 0.0 { expected.norm() } else { e.abs() }
-                };
-                assert!(
-                    close(actual.re, expected.re) && close(actual.im, expected.im),
-                    "{actual:?} vs {expected:?}"
-                );
+                check(a, b, c, z, expected);
             }
         }
     }

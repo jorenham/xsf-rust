@@ -439,9 +439,13 @@ pub(super) fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     if n > HYP2F1_RECUR_MAXITER {
         return None;
     }
+    let d = Dd::new(b) - a + 1.0;
+    // The first ratio can underflow before multiplication by the argument.
+    if b != 0.0 && (-n * b / f64::from(d)).abs() < f64::MIN_POSITIVE {
+        return None;
+    }
     // Unlike in xsf, keep the Chu-Vandermonde coefficient scaled until the final product.
     let lead = chu_vandermonde(n, b.into(), c.into(), false).filter(|lead| lead.m != 0.0)?;
-    let d = Dd::new(b) - a + 1.0;
     let lead = ScaledC64 {
         mantissa: c64(lead.m, 0.0),
         exponent: f64::from(lead.e),
