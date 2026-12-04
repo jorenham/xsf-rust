@@ -24,7 +24,8 @@ pub trait JacobiThetaArg: crate::sealed::Sealed {
 ///
 /// # Arguments
 ///
-/// - `j` selects $\theta_1$, $\theta_2$, $\theta_3$, or $\theta_4$.
+/// - `J` selects $\theta_1$, $\theta_2$, $\theta_3$, or $\theta_4$.
+///   Other values fail to compile.
 /// - `z` is the argument in radians.
 /// - `q` is the nome $e^{i\pi\tau}$, with $|q|<1$.
 ///
@@ -40,19 +41,15 @@ pub trait JacobiThetaArg: crate::sealed::Sealed {
 ///
 /// Both arguments `z` and `q` and the result have the same type, [`f64`] or [`Complex<f64>`].
 ///
-/// # Panics
-///
-/// Panics if `j` is outside `1..=4`.
-///
 /// # See also
 ///
 /// - [`ellipj`](crate::ellipj) computes the Jacobi elliptic functions.
 /// - [`ellipk`](crate::ellipk) computes the complete elliptic integral of the first kind.
 #[must_use]
 #[inline]
-pub fn jacobi_theta<T: JacobiThetaArg>(j: i32, z: T, q: T) -> T {
-    assert!((1..=4).contains(&j), "Jacobi theta index must be in 1..=4");
-    z.jacobi_theta(j, q)
+pub fn jacobi_theta<const J: u8, T: JacobiThetaArg>(z: T, q: T) -> T {
+    const { assert!(1 <= J && J <= 4, "Jacobi theta index must be in 1..=4") };
+    z.jacobi_theta(J.into(), q)
 }
 
 impl JacobiThetaArg for f64 {
