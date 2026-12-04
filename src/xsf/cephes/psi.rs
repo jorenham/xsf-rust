@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/cephes/psi.h` (scipy/xsf@f2a68ec).
+//! Translated into pure Rust from `xsf/cephes/psi.h` (scipy/xsf@a70da4d).
 //!
 //! Cephes Math Library Release 2.8:  June, 2000
 //! Copyright 1984, 1987, 1992, 2000 by Stephen L. Moshier
@@ -11,9 +11,6 @@
 //! LICENSE_1_0.txt or copy at <https://www.boost.org/LICENSE_1_0.txt>)
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
-//!
-//! Unlike in xsf (scipy/xsf#311), the reflection for `x < 0` reduces `x` to the nearest integer
-//! before evaluating `tan(pi x)`, as in the original Cephes.
 
 use core::f64::consts::PI;
 
@@ -142,6 +139,7 @@ fn psi_asy(x: f64) -> f64 {
 #[allow(clippy::if_same_then_else)]
 pub(crate) fn psi(mut x: f64) -> f64 {
     let mut y = 0.0;
+    let mut w = 0.0;
 
     if x.is_nan() {
         return x;
@@ -153,15 +151,21 @@ pub(crate) fn psi(mut x: f64) -> f64 {
         return f64::INFINITY.copysign(-x);
     } else if x < 0.0 {
         /* argument reduction before evaluating tan(pi * x) */
-        let mut r = x.fract(); // std::modf(x, &q)
+        let r = x.fract(); // std::modf(x, &q)
         if r == 0.0 {
             return f64::NAN;
         }
-        // reduce r to [-1/2, 1/2), where tan(pi r) doesn't lose precision
-        if r < -0.5 {
-            r += 1.0;
+        if r < -0.99 {
+            // tan has period pi: keep pi * r away from -pi. The cutoff is below the zeros
+            // of psi (r > -0.973 for |x| < 2^52), where rounding changes are amplified.
+            // w dominates the result, so it is added last.
+            w = -PI / (PI * (r + 1.0)).tan();
+        } else {
+            // Unlike in xsf, also reduce r in [-0.99, -0.5) to [-1/2, 1/2), where tan(pi r)
+            // doesn't lose precision.
+            let r = if r < -0.5 { r + 1.0 } else { r };
+            y = -PI / (PI * r).tan();
         }
-        y = -PI / (PI * r).tan();
         x = 1.0 - x;
     }
 
@@ -172,7 +176,7 @@ pub(crate) fn psi(mut x: f64) -> f64 {
             y += 1.0 / f64::from(i);
         }
         y -= EGAMMA;
-        return y;
+        return y + w;
     }
 
     /* use the recurrence relation to move x into [1, 2] */
@@ -187,10 +191,10 @@ pub(crate) fn psi(mut x: f64) -> f64 {
     }
     if (1.0..=2.0).contains(&x) {
         y += digamma_imp_1_2(x);
-        return y;
+        return y + w;
     }
 
     /* x is large, use the asymptotic series */
     y += psi_asy(x);
-    y
+    y + w
 }
