@@ -1,5 +1,7 @@
 use core::f64::consts::{FRAC_PI_2, PI};
 
+use num_complex::Complex64;
+
 use crate::DENORM_MIN;
 
 #[test]
@@ -345,4 +347,177 @@ fn test_ellipj_am_small_u() {
         let rel = (ph - expected).abs() / expected.abs();
         assert!(rel < 1e-15, "ellipj({u}, {m}): {ph} != {expected}");
     }
+}
+
+#[test]
+fn test_ellipj_complex_arb() {
+    for (x, y, m, expected) in [
+        (
+            0.5,
+            0.75,
+            0.3,
+            [
+                (0.655_979_805_742_069_3, 0.691_649_517_586_043_5),
+                (1.103_263_123_367_571_6, -0.411_241_984_416_919_4),
+                (1.016_054_435_820_497_3, -0.133_961_754_466_817_85),
+                (0.536_425_758_429_955_4, 0.736_313_286_248_73),
+            ],
+        ),
+        (
+            -0.25,
+            0.5,
+            -2.0,
+            [
+                (-0.213_486_348_168_441_86, 0.500_936_836_584_584_9),
+                (1.102_168_801_951_691, 0.097_029_761_426_854_43),
+                (0.811_619_184_239_278_7, -0.263_530_429_004_659_8),
+                (-0.191_327_315_609_005_45, 0.490_358_612_610_611_2),
+            ],
+        ),
+        (
+            9.0,
+            0.25,
+            0.5,
+            [
+                (0.997_914_652_298_721_2, 0.033_897_692_113_906_3),
+                (0.191_282_376_231_335_95, -0.176_843_284_290_172_63),
+                (0.709_384_356_531_456_5, -0.023_842_507_470_122_02),
+                (7.664_596_697_522_514, 0.179_103_680_060_029_3),
+            ],
+        ),
+        (
+            0.25,
+            10.0,
+            f64::EPSILON / 4.0,
+            [
+                (2_724.717_441_262_085_7, 10_670.858_149_056_256),
+                (10_670.858_193_044_81, -2_724.717_430_029_963),
+                (1.000_000_002_954_390_3, -1.613_990_786_912_162_8e-9),
+                (0.250_000_000_806_995_4, 10.000_000_001_477_195),
+            ],
+        ),
+        // The nearest binary64 value to i K(1 - m).
+        (
+            0.0,
+            1.854_074_677_301_371_9,
+            0.5,
+            [
+                (0.0, 3.350_573_350_362_863e16),
+                (3.350_573_350_362_863e16, 0.0),
+                (2.369_213_136_904_510_4e16, 0.0),
+                (0.0, 38.743_640_149_019_32),
+            ],
+        ),
+    ] {
+        let u = Complex64::new(x, y);
+        let (sn, cn, dn, ph) = xsf::ellipj(u, m);
+        for (got, (re, im)) in [sn, cn, dn, ph].into_iter().zip(expected) {
+            let want = Complex64::new(re, im);
+            assert!((got - want).norm() < 5e-14 * want.norm(), "ellipj({u}, {m}): {got} != {want}");
+        }
+    }
+}
+
+#[test]
+fn test_ellipj_complex_real_axis() {
+    for m in [-2.0, 0.0, 0.5, 1.0] {
+        for x in [-9.0, -0.0, 0.0, 0.25, 30.0] {
+            let (s, c, d, a) = xsf::ellipj(x, m);
+            let (sn, cn, dn, ph) = xsf::ellipj(Complex64::new(x, 0.0), m);
+            for (got, want) in [sn, cn, dn, ph].into_iter().zip([s, c, d, a]) {
+                assert!(
+                    (got.re - want).abs() <= 5e-14 * want.abs(),
+                    "ellipj({x}, {m}): {got} != {want}"
+                );
+                assert_eq!(got.im, 0.0);
+            }
+        }
+    }
+    let (sn, _, _, _) = xsf::ellipj(Complex64::new(1e16, 0.0), 0.5);
+    assert!((sn.re - 0.693_080_917_047_629_1).abs() < 1e-15, "{sn}");
+    let (_, cn, _, _) = xsf::ellipj(Complex64::new(1.854_074_677_301_371_9, 0.0), 0.5);
+    assert!((cn.re - 2.984_563_820_671_77e-17).abs() < 1e-30, "{cn}");
+}
+
+#[test]
+fn test_ellipj_complex_am_cut() {
+    let (_, _, _, right) = xsf::ellipj(Complex64::new(0.0, 2.0), 1.0);
+    let (_, _, _, left) = xsf::ellipj(Complex64::new(-0.0, 2.0), 1.0);
+    assert_eq!((right.re, left.re), (PI, -PI));
+    assert_eq!(right.im, left.im);
+
+    let (_, _, _, above) = xsf::ellipj(Complex64::new(-0.0, 0.25), 0.5);
+    let (_, _, _, below) = xsf::ellipj(Complex64::new(0.25, -0.0), 0.5);
+    assert_eq!(above.re.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(below.im.to_bits(), (-0.0_f64).to_bits());
+    let (sn, _, _, _) = xsf::ellipj(Complex64::new(-0.0, 0.25), -2.0);
+    assert_eq!(sn.re.to_bits(), (-0.0_f64).to_bits());
+}
+
+#[test]
+fn test_ellipj_complex_reduction_limits() {
+    let pole = 5.969_854_608_178_058e19;
+    for (x, y, m) in [
+        (1e100, 0.0, 0.5),
+        (2_393_460_300_860_368.0, 2.0, 0.777_251_184_834_123_3),
+        (0.0, pole, 0.3),
+    ] {
+        let (sn, cn, dn, am) = xsf::ellipj(Complex64::new(x, y), m);
+        assert!(
+            [sn, cn, dn, am]
+                .iter()
+                .all(|z| z.re.is_nan() && z.im.is_nan()),
+            "{x}, {y}"
+        );
+    }
+
+    // Near the boundary between two quarter counts.
+    let (sn, _, _, _) = xsf::ellipj(Complex64::new(0.0, pole / 2.0), 0.3);
+    assert!((sn - Complex64::new(0.0, 1.351_131_068_962_999_2)).norm() < 2e-12, "{sn}");
+
+    // Just inside K'/2, although the high words put the residual on the boundary.
+    let u = Complex64::new(0.490_873_852_123_405_2, 10.050_634_118_119_207);
+    let (sn, _, _, _) = xsf::ellipj(u, f64::EPSILON / 4.0);
+    assert!((sn - Complex64::new(5_461.243_185_897_335, 10_217.267_289_470_8)).norm() < 1e-10);
+
+    let y = 1.598_693_750_386_681_9e18;
+    let (sn, _, _, _) = xsf::ellipj(Complex64::new(1.4e-6, y), 0.5);
+    assert!((sn.im / -0.001_060_163_903_245_705_3 - 1.0).abs() < 1e-15, "{sn}");
+    let (_, _, dn, _) = xsf::ellipj(Complex64::new(1.854_074_677_301_371_9, y), 0.5);
+    assert!((dn.re / 1.038_960_625_181_300_3e-15 - 1.0).abs() < 1e-15, "{dn}");
+
+    for (x, y, re, im) in [
+        (0.25, 1.130_211_707_759_394e24, 0.529_528_500_239_723_6, -1.196_404_158_884_031_7),
+        (0.125, 8.318_700_333_945_978e23, 0.610_994_375_228_141, -2.271_960_192_394_487_4),
+        (0.25, 1.126_035_409_533_194_4e24, 0.598_418_898_547_294_1, -1.327_504_960_548_195),
+    ] {
+        let (sn, _, _, _) = xsf::ellipj(Complex64::new(x, y), 0.5);
+        assert!((sn - Complex64::new(re, im)).norm() < 1e-15, "{sn}");
+    }
+}
+
+#[test]
+fn test_ellipj_complex_underflow() {
+    let (_, _, dn, _) = xsf::ellipj(Complex64::new(1e-250, 1e-250), -1e308);
+    assert!((dn.im / 1e-192 - 1.0).abs() < 1e-15, "{dn}");
+
+    let (sn, cn, _, _) = xsf::ellipj(Complex64::new(DENORM_MIN, 347.0), -1e-300);
+    let expected = 1.070_250_361_174_112_6e-174;
+    assert!((sn.re / expected + 1.0).abs() < 1e-15, "{sn}");
+    assert!((cn.im / expected - 1.0).abs() < 1e-15, "{cn}");
+
+    let (sn, _, _, _) = xsf::ellipj(Complex64::new(1.427_781_341_836_205_5e307, 0.0), 1e-323);
+    assert!((sn.re / -3.404_853_127_805_234e-16 - 1.0).abs() < 1e-15, "{sn}");
+}
+
+#[test]
+fn test_ellipj_complex_branch_and_dn_sign() {
+    // Arb references at the exact binary64 inputs.
+    let (_, _, _, am) = xsf::ellipj(Complex64::new(3.157_479_824_015_545, 4.0), 0.02);
+    assert_eq!(am.re, core::f64::consts::TAU);
+
+    let (_, _, dn, _) =
+        xsf::ellipj(Complex64::new(0.0, 18.791_015_625), -7.628_711_515_097_353e-16);
+    let expected = 7.568_990_311_862_427e-20;
+    assert!((dn.re - expected).abs() < 1e-9 * expected, "{dn}");
 }

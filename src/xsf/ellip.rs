@@ -1,6 +1,11 @@
-use core::f64::consts::{FRAC_PI_2, PI};
+use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
-use super::{elliprc, elliprf, elliprj};
+use num_complex::Complex64;
+
+use super::{elliprc, elliprf, elliprj, phase::Quadrant};
+use crate::xsf::c64::{C64, c64};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD};
+use crate::xsf::cephes::ellpj;
 
 /// Bulirsch's general complete elliptic integral $\mathrm{cel}(k_c, p, a, b)$
 ///
@@ -329,20 +334,30 @@ fn ellippi_reduced(n: f64, s: f64, c: f64, m: f64) -> f64 {
 
 /// Jacobi elliptic functions
 ///
-/// Corresponds to [`scipy.special.ellipj`][scipy] in SciPy
+/// If $u = F(\phi \mid m)$ ([`ellipkinc`]), then $\mathrm{sn}(u \mid m) = \sin\phi$,
+/// $\mathrm{cn}(u \mid m) = \cos\phi$, and $\mathrm{dn}(u \mid m) =
+/// \sqrt{1 - m\sin^2\phi}$ on the real axis. The three functions extend
+/// meromorphically to complex $u$.
+///
+/// For real arguments, corresponds to [`scipy.special.ellipj`][scipy] in SciPy.
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellipj.html
 ///
 /// # Arguments
-/// - `u` - Real argument
-/// - `m` - Parameter, `m <= 1`
+/// - `u` - Real (`f64`) or complex ([`Complex64`]) argument
+/// - `m` - Finite parameter, `m <= 1`
 ///
 /// # Returns
 /// - $\mathrm{sn}(u \mid m)$ - sine amplitude
 /// - $\mathrm{cn}(u \mid m)$ - cosine amplitude
 /// - $\mathrm{dn}(u \mid m)$ - delta amplitude
-/// - phase $\phi$ s.t. $\mathrm{sn}(u \mid m) = \sin(\phi)$ and
-///   $\mathrm{cn}(u \mid m) = \cos(\phi)$
+/// - Jacobi amplitude $\phi$, unwrapped on the real axis. For complex $u$,
+///   $e^{i\phi} = \mathrm{cn}(u \mid m) + i\,\mathrm{sn}(u \mid m)$.
+///   The branch has real part nearest to $\mathrm{am}(\operatorname{Re} u \mid m)$.
+///   On the imaginary-axis cut, $\operatorname{Re} u = +0$ selects $+\pi$ and $-0$ selects $-\pi$.
+///
+/// Complex inputs return NaN in all four outputs at poles. Large complex arguments can also
+/// return all NaNs, especially near poles or zeros.
 ///
 /// # See also
 /// - [`ellipk`] - Complete elliptic integral of the first kind
@@ -352,6 +367,211 @@ fn ellippi_reduced(n: f64, s: f64, c: f64, m: f64) -> f64 {
 #[doc(alias = "ellip_j")]
 #[must_use]
 #[inline]
-pub fn ellipj(u: f64, m: f64) -> (f64, f64, f64, f64) {
-    crate::xsf::cephes::ellpj(u, m)
+pub fn ellipj<T: EllipjArg>(u: T, m: f64) -> (T, T, T, T) {
+    u.ellipj(m)
+}
+
+pub trait EllipjArg: crate::sealed::Sealed + Sized {
+    fn ellipj(self, m: f64) -> (Self, Self, Self, Self);
+}
+
+impl EllipjArg for f64 {
+    #[inline]
+    fn ellipj(self, m: f64) -> (Self, Self, Self, Self) {
+        ellpj(self, m)
+    }
+}
+
+impl EllipjArg for Complex64 {
+    #[inline]
+    fn ellipj(self, m: f64) -> (Self, Self, Self, Self) {
+        ellipj_c64(self.into(), m).map(Self::from).into()
+    }
+}
+
+// Keep the AGM square-root residual normal even for tiny complements.
+const KC_SCALE: f64 = 2.0 / f64::EPSILON;
+const MC_SCALE: f64 = KC_SCALE * KC_SCALE;
+const DD_EPS: f64 = f64::EPSILON * f64::EPSILON;
+// Split the 1e-9 relative error budget between the two axes.
+const AXIS_REL_TOL: f64 = 1e-9 / 2.0;
+// Minimum reliable component magnitude relative to the tiny-m phase correction.
+const PHASE_CANCELLATION_LIMIT: f64 = 2e-6;
+
+fn ellipj_c64(u: C64, m: f64) -> [C64; 4] {
+    if u.is_real() && (m == 1.0 || (m == 0.0 && !u.re.is_finite())) {
+        let (s, c, d, a) = ellpj(u.re, m);
+        return [s.into(), c.into(), d.into(), c64(a, u.im)];
+    }
+    if m == 0.0 {
+        return [u.sin(), u.cos(), C64::ONE, u];
+    }
+    if !u.is_finite() || !m.is_finite() || m > 1.0 {
+        return [C64::NAN; 4];
+    }
+
+    // Here half an ulp of x exceeds pi, so the lifted amplitude rounds to x.
+    let trig_real = m > 0.0 && u.re.abs() > 4.0 * KC_SCALE && m * u.re.abs() <= f64::EPSILON;
+    let reduced = |x, mc| ellipj_reduced(x, mc, m == 0.5);
+    let (s, c, d, q, sy, cy, dy) = if m < 0.0 {
+        // DLMF 22.17: imaginary and reciprocal modulus transformations.
+        let mc = 1.0 - Dd::new(m);
+        let scale = mc.sqrt();
+        let scaled = |x| if x == 0.0 { Dd::new(x) } else { scale * x };
+        let (s, c, d, q) = reduced(scaled(u.re), MC_SCALE / mc);
+        let (t, dy, cy, _) = reduced(scaled(u.im), (-m / mc).mul_pwr2(MC_SCALE));
+        (s / (scale.hi * d), c / d, 1.0 / d, q, t / scale.hi, cy, dy)
+    } else {
+        let m_scaled = Dd::new(m * MC_SCALE);
+        let (s, c, d, q) = if trig_real {
+            let (s, c) = u.re.sin_cos();
+            let delta = (m * (u.re - s * c)) * 0.25;
+            let (s, c) = (s - delta * c, c + delta * s);
+            if s.abs().min(c.abs()) < PHASE_CANCELLATION_LIMIT * delta.abs() {
+                return [C64::NAN; 4];
+            }
+            (s, c, 1.0, Dd::ZERO)
+        } else {
+            reduced(u.re.into(), MC_SCALE - m_scaled)
+        };
+        let (sy, cy, dy, _) = reduced(u.im.into(), m_scaled);
+        (s, c, d, q, sy, cy, dy)
+    };
+
+    // DLMF 22.8.1-3 and Table 22.6.1, clearing the imaginary-axis denominators.
+    let k = m.abs().sqrt();
+    let ksy = k * sy;
+    let (p, z) = if m < 0.0 { (dy, c) } else { (cy, s) };
+    let h = p.hypot(ksy * z);
+    if h == 0.0 || !h.is_finite() {
+        return [C64::NAN; 4];
+    }
+    let cy = cy / h;
+    let dy = dy / h;
+    let t = (d / h) * sy;
+    let sn = c64((s / h) * dy, c * cy * t);
+    let cn = c64((c * cy) / h, (-s * t) * dy);
+    let dn = c64((d * dy) * cy, -(ksy / h) * ((k.copysign(m) / h * s) * c));
+    // Use the rotated component signs to lift the phase before rounding.
+    let quadrant = quarter_index(q);
+    let below = sn.re.is_sign_negative();
+    let wrap = match quadrant {
+        0 => false,
+        1 => below && c.is_sign_negative(),
+        2 => below,
+        _ => below || c.is_sign_positive(),
+    };
+    let quarters = q + f64::from(4 * i32::from(wrap) - quadrant);
+    let angle = sn.re.atan2(cn.re);
+    let re = if trig_real {
+        u.re
+    } else if u.re == 0.0 {
+        angle.abs().copysign(u.re)
+    } else if quarters == Dd::ZERO {
+        angle
+    } else {
+        (FRAC_PI_2_DD * quarters + angle).hi
+    };
+    [sn, cn, dn, c64(re, t.asinh())]
+}
+
+fn quarter_index(q: Dd) -> i32 {
+    (q.hi % 4.0 + q.lo % 4.0).rem_euclid(4.0) as i32
+}
+
+// Return the quarter count, residual and its absolute DD error.
+fn quarter_residual(mut r: Dd, hi: f64, low: Dd, k_error: f64) -> (Dd, Dd, f64) {
+    let (mut q, mut rounding) = (Dd::ZERO, 0.0);
+    // Each pass removes one binary64 word of the quarter count.
+    for _ in 0..2 {
+        if r.abs() - 0.5 * hi <= low.mul_pwr2(0.5) {
+            break;
+        }
+        let n = (r.hi / hi).round();
+        let leading = r - Dd::new(n) * hi;
+        r = leading - low * n;
+        q = q + n;
+        rounding += DD_EPS * (leading.hi.abs() + (low.hi * n).abs());
+    }
+    (q, r, (q.hi.abs() + 0.5) * k_error + rounding)
+}
+
+fn ellipj_reduced(u: Dd, mc_scaled: Dd, lemniscatic: bool) -> (f64, f64, f64, Dd) {
+    const NAN: (f64, f64, f64, Dd) = (f64::NAN, f64::NAN, f64::NAN, Dd::ZERO);
+    if !u.is_finite() {
+        return NAN;
+    }
+    let mc = mc_scaled.mul_pwr2(1.0 / MC_SCALE);
+    let m = (MC_SCALE - mc_scaled).mul_pwr2(1.0 / MC_SCALE).hi;
+    if mc.hi == 0.0 || m == 0.0 {
+        let (s, c, d, _) = ellpj(u.hi, m);
+        return (s, c, d, Dd::ZERO);
+    }
+    let (k, kc) = (m.sqrt(), mc.hi.sqrt());
+    let (r, q) = if u.hi.abs() <= FRAC_PI_4 {
+        (u.hi, Dd::ZERO)
+    } else {
+        let (hi, low, k_error) = if lemniscatic {
+            // Three words of K(1/2) = Gamma(1/4)^2 / (4 sqrt(pi)).
+            let low = Dd {
+                hi: 4.220_810_632_962_078_7e-17,
+                lo: 2.957_483_860_555_797_3e-33,
+            };
+            (1.854_074_677_301_371_9, low, f64::EPSILON * low.lo)
+        } else {
+            let sqrt = |a: Dd| {
+                let s = a.hi.sqrt();
+                Dd::new(s) + ((-s).mul_add(s, a.hi) + a.lo) / (2.0 * s)
+            };
+            let (mut a, mut b) = (Dd::ONE, sqrt(mc_scaled).mul_pwr2(1.0 / KC_SCALE));
+            // Scaling, initial root, midpoint and division, plus two rounded AGM operations per step.
+            let mut steps = 4.0;
+            while a.hi - b.hi > f64::EPSILON * a.hi {
+                (a, b) = ((a + b).mul_pwr2(0.5), sqrt(a * b));
+                steps += 2.0;
+            }
+            let period = FRAC_PI_2_DD / (a + b).mul_pwr2(0.5);
+            (period.hi, Dd::new(period.lo), steps * DD_EPS * period.hi)
+        };
+        if u.hi.abs() >= MC_SCALE * hi {
+            return NAN;
+        }
+        let (q, r, error) = quarter_residual(u, hi, low, k_error);
+        if error > AXIS_REL_TOL * r.hi.abs() {
+            return NAN;
+        }
+        (r.hi, q)
+    };
+    let near_one = mc.hi <= f64::EPSILON.sqrt();
+    let double = near_one && r.abs() > FRAC_PI_4;
+    let r = if double { 0.5 * r } else { r };
+    let (mut s, mut c, _, _) = ellpj(r, m);
+    if r.abs() < f64::MIN_POSITIVE {
+        s = r;
+    }
+    // Restore the lost complement to first order near m = 1.
+    let delta = (mc - (1.0 - m)).hi;
+    if near_one && delta != 0.0 {
+        let b = r.cosh();
+        let da = 0.25 * delta * (r.sinh().mul_add(b, -r) / b);
+        s += da / b;
+        c -= da * r.tanh();
+    }
+    if double {
+        let a = c * c;
+        let b = s * s;
+        let t = (kc * b).powi(2);
+        let den = a * (1.0 + b) + t;
+        s = 2.0 * s * c * kc.hypot(k * c) / den;
+        c = (a * a - t) / den;
+    }
+    let d = kc.hypot(k * c);
+    let quadrant = quarter_index(q);
+    let (s, c, d) = if quadrant % 2 == 0 {
+        (s, c, d)
+    } else {
+        (kc * s / d, c / d, kc / d)
+    };
+    let (c, s) = Quadrant::from_index(quadrant as u64).rotate(s, c);
+    (s, c, d, q)
 }
