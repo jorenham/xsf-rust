@@ -5838,6 +5838,67 @@ fn test_hyp2f1_c64_mixed_sign_negative_c_near_balance() {
 }
 
 #[test]
+fn test_hyp2f1_c64_near_one_paired_lower_pole() {
+    // Arb at the binary64 inputs, for cancelling tails and a rounded gamma argument.
+    for (a, b, c, z, re, im) in [
+        (-15.99, 0.01, -14.98, c64(0.9999, 0.0), 0.517_960_039_256_273_3, 0.0),
+        (
+            -10.01,
+            -1e-14,
+            -9.001,
+            c64(0.9999, -0.0001),
+            0.999_999_999_989_981_1,
+            9.392_223_713_546_635e-15,
+        ),
+        // The excess rounds to 1.5, with a negative low word.
+        (
+            -101.625,
+            0.25 * (1.0 + f64::EPSILON),
+            -99.875,
+            c64(0.9999, -0.0001),
+            -3.065_312_116_795_370_3,
+            -0.007_301_524_373_866_052,
+        ),
+    ] {
+        for (a, b) in [(a, b), (b, a)] {
+            let y = xsf::hyp2f1(a, b, c, z);
+            np_assert_allclose!([y.re, y.im], [re, im], rtol = 1e-14);
+        }
+    }
+}
+
+#[test]
+fn test_hyp2f1_c64_near_one_paired_lower_pole_cut() {
+    let h = 2.0_f64.powi(-44);
+    // Arb on the upper lip where the real terms of the two series cancel.
+    for (a, b, c, x, re, im) in [
+        (
+            -25.624_999_046_325_68,
+            -0.375,
+            -24.999_999_046_325_684,
+            1.00001,
+            64_055.163_243_818_21,
+            19.318_720_215_569_698_f64,
+        ),
+        (
+            -257.0 + 2.0 * h,
+            -h + 2.0_f64.powi(-66),
+            -256.0 + h,
+            1.0008,
+            2.228_160_553_923_215,
+            8.148_939_162_540_813e-14,
+        ),
+    ] {
+        for (a, b) in [(a, b), (b, a)] {
+            for lip in [0.0, -0.0] {
+                let y = xsf::hyp2f1(a, b, c, c64(x, lip));
+                np_assert_allclose!([y.re, y.im], [re, im.copysign(lip)], rtol = 1e-14);
+            }
+        }
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_near_one_negative_lower_pole() {
     let (a, b, c) = (-129.0 + 3e-6, 6e-11, -128.0 + 6e-7);
     let z = c64(1.0 + 7e-8, 0.0);

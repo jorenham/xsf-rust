@@ -224,10 +224,21 @@ fn known_hyp2f1_complex_balanced(a: f64, b: f64, c: f64, re: f64, im: f64) -> bo
     let r = re.hypot(im);
     let in_annulus = (INNER_SERIES_RADIUS..=INVERSE_CONNECTION_RADIUS).contains(&r);
     let near_negative_lower_pole = c.round() < 0.0 && almost_int(c);
+    // The nonintegral unit-balance connection near a negative lower pole (#2791).
+    let offset = super::exact::unit_balance_offset(a, b, c);
+    let radius = (1.0 - re).hypot(im);
+    let paired = offset != 0.0
+        && (-0.5..0.5).contains(&offset)
+        && c < -0.5
+        && pole_distance(c) <= ANNULUS_NEAR_UPPER_POLE
+        && a.abs().min(b.abs()) <= 1.0
+        && 0.0 < radius
+        && radius <= ANNULUS_NEAR_UPPER_POLE;
     known_hyp2f1_complex(a, b, c, re, im)
         // #2838
         || (re != 0.0
             && almost_int(gap)
+            && !paired
             && [a, b].into_iter().any(|p| {
                 p.round() < 0.0
                     && ((in_annulus && pole_distance(p) <= ANNULUS_NEAR_UPPER_POLE)

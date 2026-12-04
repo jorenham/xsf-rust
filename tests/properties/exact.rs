@@ -101,6 +101,11 @@ impl Dd {
     }
 }
 
+/// The offset of the excess c - a - b from one, retaining the rounding of both sums.
+pub(super) fn unit_balance_offset(a: f64, b: f64, c: f64) -> f64 {
+    Dd::two_sum(c, -1.0).add(Dd::two_sum(-a, -b)).hi
+}
+
 /// The terminating `pFq(a; b; x)`, and a tolerance for its evaluation
 ///
 /// It terminates at the least `-a_i = n`, so that a `b_j = -m` with `m >= n` is no pole
