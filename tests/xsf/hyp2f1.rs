@@ -11,6 +11,33 @@ xsref::tests! {
 }
 
 #[test]
+fn test_hyp2f1_huge_upper_near_negative_pole() {
+    let (a, b, c) = (1e-16, 1e308, -0.999_999_999_999_999_9);
+    // Arb at the exact binary64 inputs.
+    for im in [-1.0, 1.0] {
+        let z = c64(-1e-309, im * 1e-309);
+        let expected = c64(0.999_443_355_919_183_2, im * 0.008_407_871_081_847_584);
+        let values = [xsf::hyp2f1(a, b, c, z), xsf::hyp2f1(b, a, c, z)];
+        np_assert_allclose!(values, [expected; 2], rtol = 4e-15);
+    }
+
+    let z = c64(0.0, 1e-22);
+    for (c, expected) in [
+        (-3000.5, c64(0.999_999_999_995_833_3, -1.666_388_935_165_890_6e-6)),
+        (-2999.5, c64(0.999_999_999_995_830_6, -1.666_944_490_736_866_8e-6)),
+    ] {
+        let y = xsf::hyp2f1(1e20, 0.5, c, z);
+        np_assert_allclose!([y], [expected], rtol = 4e-15);
+    }
+
+    let z = c64(1e-44, 1e-44);
+    let expected = c64(1.202_402_253_307_310_6, 0.202_402_253_307_310_62);
+    let values =
+        [xsf::hyp2f1(1e-300, 1e20, DENORM_MIN, z), xsf::hyp2f1(1e20, 1e-300, DENORM_MIN, z)];
+    np_assert_allclose!(values, [expected; 2], rtol = 4e-15);
+}
+
+#[test]
 fn test_hyp2f1_huge_upper() {
     // Overflow bounds from the Euler beta integral at the exact f64 inputs.
     for (a, x) in [(3e9, 0.5), (-3e9, -0.7)] {

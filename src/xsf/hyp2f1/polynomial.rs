@@ -1,7 +1,7 @@
 use super::power::{ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt};
 use super::{
     Estimate, HYP2F1_MAX_FIXED_TERMS, hyp2f1_euler_cut_lip, hyp2f1_ferrers,
-    hypergeometric_series_generator,
+    hypergeometric_series_generator, series_eval_settled,
 };
 use crate::ext::{Scaled, fold_exp, hyp2f1_poly_dd};
 use crate::utils::{DENORM_MIN, MIN_SUBNORMAL_EXP, is_neg_int, pow2};
@@ -325,9 +325,29 @@ fn estimated_sum(a: f64, b: f64, c: f64, n: u64, z: C64, relative: f64) -> Estim
 }
 
 /// `(1-z)^(c-a-b) F(c-a, c-b; c; z)` when the rounded `c - a` or `c - b` is a negative integer.
-pub(super) fn euler(a: f64, b: f64, c: f64, z: C64) -> C64 {
+pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let (upper, other) = if is_neg_int(c - b) { (b, a) } else { (a, b) };
     let max_degree = (c - upper).abs();
+
+    let degree_limit = u64::MAX as f64;
+    // A degree created by rounding can hide the oversized degree in the other order.
+    let oversized =
+        max_degree >= degree_limit || (other - c >= degree_limit && two_sum(c, -upper).1 != 0.0);
+    let (small, large) = (a.min(b), a.max(b));
+    // Unlike in xsf, try Maclaurin for an oversized Euler degree.
+    // |small| <= 1 bounds the upper-factor ratio and |large*z| <= 1 caps the starting scale.
+    if oversized && small.abs() <= 1.0 && z_abs * large <= 1.0 {
+        let (mut term, bz) = (C64::ONE, z * large);
+        let series = series_eval_settled(|k| {
+            let (current, d) = (term, c + k);
+            term = term * (bz + z * k) * ((small + k) / (k + 1.0) / d);
+            // A term ratio of at most 1/2 bounds the tail by the last term.
+            (current, d > 0.0 && z_abs * (large + k) <= 0.5 * d)
+        });
+        if series.is_accurate() {
+            return series.value;
+        }
+    }
 
     if a == 0.5
         && b == 0.5
@@ -341,7 +361,7 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64) -> C64 {
         }
     }
 
-    if max_degree <= u64::MAX as f64 {
+    if max_degree <= degree_limit {
         // Unlike in xsf, retain the exact cut phase for certified tiny ordinates.
         // The power term alone limits |Im z| to about eps^2 (Re z - 1).
         if z.re > 1.0
