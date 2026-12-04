@@ -11,8 +11,8 @@ fn jacobi_theta_real_arb() {
         (2, 0.375, 0.25, 1.353_943_986_339_306_3),
         (3, 0.375, -0.25, 0.634_712_992_074_520_6),
         (4, 0.375, -0.25, 1.366_392_275_779_534_8),
-        (3, 0.001, 0.999_999, 652.049_495_195_007),
-        (4, 0.001, -0.999_999, 652.049_495_195_007),
+        (3, 0.001, 1.0 - 1e-6, 652.049_495_195_007),
+        (4, 0.001, -(1.0 - 1e-6), 652.049_495_195_007),
         (2, 1e25, 0.9, 2.190_678_044_707_923_7),
         (1, PI, 0.75, 1.665_425_471_299_741_2e-18),
     ] {
@@ -23,6 +23,7 @@ fn jacobi_theta_real_arb() {
 #[test]
 fn jacobi_theta_complex_arb() {
     let c = Complex64::new;
+    let near_one = 1.0 - 1e-6;
     for (j, expected) in [(3, 2e-20), (4, -2e-20)] {
         let value = jacobi_theta(j, c(0.0, 0.0), c(1e-20, 1e-20));
         np_assert_allclose!([value.im], [expected], rtol = 1e-15);
@@ -66,14 +67,14 @@ fn jacobi_theta_complex_arb() {
         (
             3,
             c(0.001, 0.002),
-            c(0.0, 0.999_999),
+            c(0.0, near_one),
             c(-25_106.385_278_335_19, 1_836.209_984_647_697_4),
             2e-13,
         ),
         (
             3,
             c(0.375, 0.001),
-            c(0.799_999_2, 0.599_999_4),
+            c(0.8, 0.6) * near_one,
             c(-125.971_521_518_444_9, -22.051_538_244_433_907),
             1e-13,
         ),
@@ -128,7 +129,7 @@ fn jacobi_theta_imaginary_nome_quarter_period() {
 fn jacobi_theta_domain() {
     let c = Complex64::new;
     for j in 1..=4 {
-        let expected = if j <= 2 { 0.0 } else { 1.0 };
+        let expected = f64::from(j >= 3);
         assert_eq!(jacobi_theta(j, 2.0, 0.0), expected);
         assert_eq!(jacobi_theta(j, c(2.0, -3.0), c(0.0, 0.0)), c(expected, 0.0));
     }

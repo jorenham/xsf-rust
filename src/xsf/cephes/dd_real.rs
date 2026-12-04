@@ -349,7 +349,7 @@ impl PartialOrd<f64> for DoubleDouble {
 
 impl DoubleDouble {
     #[inline]
-    pub(crate) fn mul_pwr2(self, rhs: f64) -> Self {
+    pub(crate) const fn mul_pwr2(self, rhs: f64) -> Self {
         /* double-double * double,  where double is a power of 2. */
         Self {
             hi: self.hi * rhs,

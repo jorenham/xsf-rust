@@ -9,7 +9,7 @@ pub(crate) use airy::hyp0f1_phase;
 pub(super) use airy::reduce_airy_phase;
 
 #[derive(Clone, Copy)]
-pub(super) enum Quadrant {
+pub(crate) enum Quadrant {
     Zero,
     QuarterTurn,
     HalfTurn,
@@ -17,7 +17,7 @@ pub(super) enum Quadrant {
 }
 
 impl Quadrant {
-    pub(super) fn from_index(index: u64) -> Self {
+    pub(crate) fn from_index(index: u64) -> Self {
         match index & 3 {
             0 => Self::Zero,
             1 => Self::QuarterTurn,
@@ -27,7 +27,7 @@ impl Quadrant {
     }
 
     // Rotate a reduced sine and cosine, returning (cos, sin).
-    pub(super) fn rotate(self, sin: f64, cos: f64) -> (f64, f64) {
+    pub(crate) fn rotate(self, sin: f64, cos: f64) -> (f64, f64) {
         match self {
             Self::Zero => (cos, sin),
             Self::QuarterTurn => (-sin, cos),
@@ -174,11 +174,12 @@ pub(crate) fn reduce_radians_dd(theta: f64) -> (Dd, i32) {
         + f64::from(lo as u32) * pow2(-3 * WORD);
     let quadrant = (q + (hi >> (WORD - 1))) as i32;
     let angle = r * FRAC_PI_2_DD;
-    if theta < 0.0 {
-        (-angle, (-quadrant).rem_euclid(4))
+    let (angle, quadrant) = if theta < 0.0 {
+        (-angle, -quadrant)
     } else {
-        (angle, quadrant % 4)
-    }
+        (angle, quadrant)
+    };
+    (angle, quadrant.rem_euclid(4))
 }
 
 /// Double-double cosine of a finite binary64 angle.
@@ -193,11 +194,11 @@ pub(super) fn cos_dd(theta: f64) -> Dd {
         let j = 2 * k + odd;
         sum = Dd::ONE + sum * square / f64::from(j * (j - 1));
     }
-    match quadrant {
-        0 => sum,
-        1 => -r * sum,
-        2 => -sum,
-        _ => r * sum,
+    match Quadrant::from_index(quadrant as u64) {
+        Quadrant::Zero => sum,
+        Quadrant::QuarterTurn => -r * sum,
+        Quadrant::HalfTurn => -sum,
+        Quadrant::ThreeQuarterTurns => r * sum,
     }
 }
 

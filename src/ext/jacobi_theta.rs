@@ -3,19 +3,16 @@ use core::f64::consts::{FRAC_1_SQRT_2, PI};
 use num_complex::Complex;
 
 use crate::ext::ln_dd;
-use crate::utils::{mul_exp, neg_if_odd, neg_one_pow};
+use crate::utils::{Integer, SQRT_EPSILON, mul_exp, neg_if_odd, neg_one_pow};
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
+use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64};
-use crate::xsf::reduce_radians_dd;
+use crate::xsf::{Quadrant, reduce_radians_dd};
 use crate::{cospi, sinpi};
 
 mod real;
 
-const PI_DD: Dd = Dd {
-    hi: PI,
-    lo: 2.0 * FRAC_PI_2_DD.lo,
-};
+const PI_DD: Dd = FRAC_PI_2_DD.mul_pwr2(2.0);
 
 /// Argument type for [`jacobi_theta`].
 pub trait JacobiThetaArg: crate::sealed::Sealed {
@@ -34,10 +31,10 @@ pub trait JacobiThetaArg: crate::sealed::Sealed {
 /// # Returns
 ///
 /// The value defined by the Fourier series in [DLMF 20.2(i)](https://dlmf.nist.gov/20.2#i).
-/// At $q=0$, the four values are $0,0,1,1$. The functions $\theta_1$ and $\theta_2$ use
-/// the principal fourth root of $q$, taking the upper-side value $|q|^{1/4} e^{i\pi/4}$
-/// on the negative real axis. The real overload returns NaN for nonreal values.
-/// A nonfinite argument or a nome outside the open unit disk gives NaN.
+/// At $q=0$, the values are $0,0,1,1$ in index order. The functions $\theta_1$ and $\theta_2$
+/// use the principal fourth root of $q$, with value $|q|^{1/4}e^{i\pi/4}$ for negative real $q$.
+/// For real inputs with $q<0$, these two indices return NaN, except that $\theta_1(0,q)=0$
+/// for $-1<q<0$. A nonfinite argument or $|q|\ge 1$ gives NaN.
 ///
 /// # Types
 ///
@@ -76,7 +73,7 @@ impl JacobiThetaArg for Complex<f64> {
     }
 }
 
-// T: adding an odd integer to tau exchanges theta_3 and theta_4.
+// An odd shift of tau exchanges theta_3 and theta_4.
 fn shift_nome(j: i32, odd: bool) -> i32 {
     if odd && j >= 3 { 7 - j } else { j }
 }
@@ -93,14 +90,15 @@ fn theta_real_axis(j: i32, z: f64, q: f64) -> f64 {
 // theta_j(x + k*pi/2) as a signed theta function of x.
 fn real_shift(j: i32, k: i32) -> (i32, f64) {
     if j >= 3 {
-        return (shift_nome(j, k % 2 != 0), 1.0);
+        return (shift_nome(j, !k.is_even()), 1.0);
     }
     let quadrant = j - 1 + k;
     (1 + quadrant % 2, neg_one_pow(quadrant / 2))
 }
 
 fn theta_complex(j: i32, z: C64, q: C64) -> C64 {
-    if !z.is_finite() || !q.is_finite() || q.linf_norm() >= 1.0 {
+    let q_max = q.linf_norm();
+    if !z.is_finite() || !q.is_finite() || q_max >= 1.0 {
         return C64::NAN;
     }
     if q == C64::ZERO || (z.is_real() && q.is_real()) {
@@ -114,7 +112,7 @@ fn theta_complex(j: i32, z: C64, q: C64) -> C64 {
     }
 
     // Scale before squaring, including subnormal nomes.
-    let (_, e) = frexp_f64(q.linf_norm());
+    let (_, e) = frexp_f64(q_max);
     let re = Dd::new(q.re).ldexp(-e);
     let im = Dd::new(q.im).ldexp(-e);
     let log_r = ln_dd(re * re + im * im).mul_pwr2(0.5) + LOG2 * f64::from(e);
@@ -127,9 +125,8 @@ fn theta_complex(j: i32, z: C64, q: C64) -> C64 {
     let b = -log_r / PI_DD;
     let (x, k) = reduce_radians_dd(z.re);
     let (j, sign) = real_shift(j, k);
-    if q.re == 0.0 && j >= 3 && (x == 0.0 || z.is_real() || q.im.abs() < f64::EPSILON.sqrt()) {
-        // Even and odd harmonics can have very different magnitudes:
-        // theta_3(z,ir) = theta_3(2z,r^4) + i*sign(r)*theta_2(2z,r^4).
+    if q.re == 0.0 && j >= 3 && (x == 0.0 || z.is_real() || q_max < SQRT_EPSILON) {
+        // theta_3(z, i*r) = theta_3(2*z, r^4) + i*sign(r)*theta_2(2*z, r^4).
         let t = -log_r.hi;
         let odd_sign = neg_if_odd(j - 3, q.im.signum());
         if z.im.abs() <= (t * (MAXLOG + t)).sqrt() {
@@ -149,7 +146,7 @@ fn theta_complex(j: i32, z: C64, q: C64) -> C64 {
         }
     }
     // Measure the angle of -q in the left half-plane.
-    let (j, angle, phase) = if q.re < 0.0 {
+    let (angle, phase) = if q.re < 0.0 {
         let phase = if j >= 3 {
             0.0
         } else if q.im < 0.0 {
@@ -157,10 +154,11 @@ fn theta_complex(j: i32, z: C64, q: C64) -> C64 {
         } else {
             0.25
         };
-        (shift_nome(j, true), (-im).atan2(-re), phase)
+        ((-im).atan2(-re), phase)
     } else {
-        (j, im.atan2(re), 0.0)
+        (im.atan2(re), 0.0)
     };
+    let j = shift_nome(j, q.re < 0.0);
     sign * modular_theta(j, x, z.im.into(), angle / PI_DD, b, phase.into())
 }
 
@@ -169,8 +167,8 @@ fn modular_theta(mut j: i32, mut x: Dd, mut y: Dd, mut a: Dd, mut b: Dd, mut pha
     let mut growth = Dd::ZERO;
     let mut factor = 1.0;
     let t = b * PI_DD;
-    // Above this height, squaring the period count loses bits even in double-double.
-    if y.hi.abs() > PI && y.hi.abs() * f64::EPSILON.sqrt() > t.hi {
+    // Reduce large heights before squaring the period count.
+    if y.hi.abs() > PI && y.hi.abs() * SQRT_EPSILON > t.hi {
         let (u, v, angle) = reduce_height(j, x, y, a, t);
         growth = Dd::new((((y.hi - v.hi) / t.hi) * (y.hi + v.hi)).min(f64::MAX));
         phase = phase + angle;
@@ -194,10 +192,10 @@ fn modular_theta(mut j: i32, mut x: Dd, mut y: Dd, mut a: Dd, mut b: Dd, mut pha
         growth = growth + (x * v + y * u) / PI_DD;
         phase = phase - (x * u - y * v) / (PI_DD * PI_DD) + Dd::new(a.hi.atan2(b.hi)) / PI_DD * 0.5;
         factor /= norm.hi.sqrt().sqrt();
-        if j == 1 {
-            phase = phase + 0.5;
-        } else if j == 2 || j == 4 {
-            j = 6 - j;
+        match j {
+            1 => phase = phase + 0.5,
+            2 | 4 => j = 6 - j,
+            _ => (),
         }
         (a, b) = (-a / norm, b / norm);
         // Remove real periods before the next inversion.
@@ -225,7 +223,7 @@ fn modular_theta(mut j: i32, mut x: Dd, mut y: Dd, mut a: Dd, mut b: Dd, mut pha
     }
     let k = (x / FRAC_PI_2_DD + 0.5).floor();
     let (j, sign) = real_shift(j, residue(k, 4));
-    x = x - k * FRAC_PI_2_DD;
+    let x = x - k * FRAC_PI_2_DD;
 
     let t = b * PI_DD;
     if j <= 2 {
@@ -280,28 +278,26 @@ fn cispi(x: Dd) -> C64 {
     let k = (x.mul_pwr2(2.0) + 0.5).floor();
     let r = x - k.mul_pwr2(0.5);
     let (s, c) = (PI * r.hi).sin_cos();
-    match residue(k, 4) {
-        0 => c64(c, s),
-        1 => c64(-s, c),
-        2 => c64(-c, -s),
-        _ => c64(s, -c),
-    }
+    let (re, im) = Quadrant::from_index(residue(k, 4) as u64).rotate(s, c);
+    c64(re, im)
 }
 
 // Pair the positive and negative frequencies after scaling out the largest exponential.
 fn fourier(j: i32, x: f64, y: f64, a: f64, t: f64) -> C64 {
     let half = i32::from(j <= 2);
+    let alternating = i32::from(j == 1 || j == 4);
+    let y_abs = y.abs();
     let mut sum = if half == 1 { C64::ZERO } else { C64::ONE };
     for n in (1 - half).. {
         let k = f64::from(2 * n + half);
         let power = f64::from(n * (n + half));
-        let weight = (2.0 * f64::from(n) * y.abs() - t * power).exp();
+        let weight = (2.0 * f64::from(n) * y_abs - t * power).exp();
         // The first harmonic may carry the entire imaginary component.
-        if n > 1 && k * weight < 0.5 * f64::EPSILON {
+        if n > 1 && k * weight < MACHEP {
             break;
         }
         let (s, c) = (k * x).sin_cos();
-        let log_ratio = -2.0 * k * y.abs();
+        let log_ratio = -2.0 * k * y_abs;
         let even = 1.0 + log_ratio.exp();
         let odd = (-log_ratio.exp_m1()).copysign(y);
         let pair = if j == 1 {
@@ -309,12 +305,9 @@ fn fourier(j: i32, x: f64, y: f64, a: f64, t: f64) -> C64 {
         } else {
             c64(c * even, -s * odd)
         };
-        let term = pair * c64(cospi(a * power), sinpi(a * power)) * weight;
-        sum += if j == 1 || j == 4 {
-            neg_if_odd(n, term)
-        } else {
-            term
-        };
+        let phase = a * power;
+        let term = pair * c64(cospi(phase), sinpi(phase)) * weight;
+        sum += neg_if_odd(n * alternating, term);
     }
     sum
 }
