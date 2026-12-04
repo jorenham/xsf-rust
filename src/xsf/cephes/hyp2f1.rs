@@ -906,6 +906,8 @@ fn is_accurate(&(_, err): &(f64, f64)) -> bool {
 ///
 /// - a tiny negative normal `c`, which isn't the integer 0 (see `near`): the other paths lose as
 ///   many digits for it as for any other `c`
+/// - in the outermost call, when the Pfaff argument rounds to one and neither `a` nor `b` is a
+///   nonpositive integer
 /// - in the outermost call, an integer c <= 0 below an integer a or b < 0 (DLMF 15.2.5): it sums
 ///   that polynomial in double-double, as the other paths lose all digits when its terms cancel.
 ///   Not in the transformations, where c - a can round to one.
@@ -920,8 +922,9 @@ fn recur_first(
     let tiny = |t: f64| t < 0.0 && -t < HYP2F1_EPS && t.is_normal();
     // (0 or a negative subnormal)
     let degenerate = |t: Dd| t.hi <= 0.0 && !t.hi.is_normal();
+    let rounded_pfaff = || x < 0.0 && x == x - 1.0 && !(is_nonpos_int(a) || is_nonpos_int(b));
     let first = (call.regime_recur && in_recur_regime(a, b, c, x) || tiny(a) || tiny(b))
-        && (tiny(c) || !near_neg_int(c) || call.outer && c == c.round())
+        && (tiny(c) || !near_neg_int(c) || call.outer && (c == c.round() || rounded_pfaff()))
         && !poly_params(a, b, c).into_iter().any(degenerate);
     first
         .then(|| hyp2f1_recur_impl(a, b, c, x, allow_overflow_exit))
