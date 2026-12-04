@@ -388,6 +388,12 @@ def r_trigamma(x):
         return mp.psi(1, x)
 
 
+def r_ln_minus_digamma(x):
+    # Subtracting at x = 1e300 loses about 1000 bits.
+    with flint.ctx.workprec(2048):
+        return mp.mpf(ARB["ln_minus_digamma"](flint.arb(x)))
+
+
 def r_digammainv(y):
     # Newton on digamma(x) = y, from Minka's initial guess
     with wdps(20):
@@ -6341,6 +6347,15 @@ add(
     cpp=False,
     note="multibetaln",
 )
+add(
+    "ln_minus_digamma",
+    "x",
+    r_ln_minus_digamma,
+    D(U(0, 20)),
+    D(LU(1e-300, 1e300)),
+    cpp=False,
+    note="arb",
+)
 
 section("Error function and Fresnel integrals")
 add("erf", "x", r_erf, D(U(-6, 6)), D(LU(1e-300, 10, 0)))
@@ -8138,6 +8153,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "gamma": lambda x: x.gamma(),
     "rgamma": lambda x: x.rgamma(),
     "digamma": lambda x: x.digamma(),
+    "ln_minus_digamma": lambda x: x.log() - x.digamma(),
     "polygamma": lambda n, x: flint.acb(x).polygamma(n),
     "erfinv": lambda y: y.erfinv(),
     "erfcinv": lambda y: y.erfcinv(),

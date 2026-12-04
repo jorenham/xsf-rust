@@ -472,7 +472,7 @@ def bits(x: complex) -> tuple[bytes | str, ...]:
 
 IMPLS: Final = {"rust": "xsf-rust", "cpp": "xsf", "std": "std"}
 NA: Final = "\u2014"  # for functions that xsf does not have
-# footnote marks: *, dagger, double dagger, section sign, double bar, pilcrow, **, two daggers
+# Footnote marks in order of use.
 FOOTNOTES: Final = (
     "*",
     "\u2020",
@@ -482,6 +482,7 @@ FOOTNOTES: Final = (
     "\u00b6",
     "**",
     "\u2020\u2020",
+    "\u2021\u2021",
 )
 # the smallest error that is marked with `BAD_MARK`
 BAD: Final = 1e-6
