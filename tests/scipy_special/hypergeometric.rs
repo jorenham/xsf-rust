@@ -343,10 +343,25 @@ fn test_hyp0f1_complex_huge_b() {
         let f = hyp0f1(b, z);
         assert!(f.re != 0.0 || f.im != 0.0, "{f}");
     }
-    // on the axis for small `b`, where the real path loses the phase (mpmath: 0.314, -5.35e-17,
-    // about -1.48e-323), no wrong value
-    for (b, z) in [(0.5, -1e32), (1.0, -1e64), (2.65, -1e300)] {
-        assert!(hyp0f1(b, c64(z, 0.0)).re.is_nan());
+}
+
+#[test]
+fn test_hyp0f1_huge_negative_axis() {
+    // Arb at the exact binary64 arguments.
+    for (b, z, expected) in [
+        (0.5, -1e32, 0.313_690_983_565_321_6),
+        (-30.25, -1.2e16, 2.991_776_343_609_68e214),
+        (0.25, -1e40, -98_243.753_444_667_18),
+        (1.5, -1e40, 4.970_717_090_880_181e-21),
+        (1.0, -1e64, -5.349_204_741_298_222e-17),
+        (2.65, -1e300, -f64::from_bits(3)),
+        (0.5, -f64::MAX, -0.260_739_384_453_030_5),
+    ] {
+        let f = hyp0f1(b, z);
+        np_assert_allclose!([f], [expected], rtol = 2e-15);
+        for im in [0.0, -0.0] {
+            assert_eq!(hyp0f1(b, c64(z, im)), c64(f, 0.0));
+        }
     }
 }
 

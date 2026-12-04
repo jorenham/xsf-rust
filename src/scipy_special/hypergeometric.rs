@@ -2,13 +2,13 @@
 
 use core::f64::consts::{LN_2, PI};
 
-use crate::ext::ln_dd;
+use crate::ext::{exp_rounded, ln_dd};
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON, is_nonpos_int};
 use crate::xsf::bessel::{cyl_bessel_i_c64, cyl_bessel_j_c64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod, two_sum};
-use crate::xsf::cephes::{ikv_asymptotic_uniform_sums, iv, lgam_stirling_corr};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LN_PI_DD, two_prod, two_sum};
+use crate::xsf::cephes::{ikv_asymptotic_uniform_sums, iv, jv_hankel_sums, lgam_stirling_corr};
 use crate::xsf::complex::Num;
 use crate::xsf::log::clog1p;
 
@@ -127,6 +127,30 @@ fn hyp0f1_asy_c64(v: f64, z: C64) -> Option<C64> {
     Some(k + i * s.signum())
 }
 
+fn use_hankel(v: f64, z: f64, x: f64) -> bool {
+    // At |z| = 1/(4 eps), the omitted quadratic phase correction is at most eps/8.
+    (-f64::MAX..-0.25 / f64::EPSILON).contains(&z) && (v - 1.0).powi(2) <= x
+}
+
+#[cold]
+fn hyp0f1_hankel(v: f64, z: f64, x: f64) -> f64 {
+    let (cos, sin) = crate::xsf::hyp0f1_phase(v, -z);
+    let (p, q) = jv_hankel_sums(v - 1.0, x);
+    let g = crate::gamma(v);
+    let wave = g.signum() * p.mul_add(cos, -q * sin);
+    if wave == 0.0 {
+        return wave;
+    }
+    // Gamma(v) / sqrt(pi) times (-z)^((1/2-v)/2), including subnormal results.
+    let lg = if g.is_normal() {
+        ln_dd(g.abs())
+    } else {
+        Dd::new(crate::gammaln(v))
+    };
+    let power = (Dd::new(0.5) - v) * ln_dd(-z);
+    exp_rounded((power - LN_PI_DD) * 0.5 + lg + ln_dd(wave.abs())).copysign(wave)
+}
+
 /// `xsf::hyp0f1` for real `z`
 #[inline]
 fn hyp0f1_real(v: f64, z: f64) -> f64 {
@@ -166,6 +190,10 @@ fn hyp0f1_real(v: f64, z: f64) -> f64 {
     } else {
         let arg = (-z).sqrt();
         let x = 2.0 * arg;
+        // Unlike in xsf, reduce the Bessel phase directly from -z.
+        if use_hankel(v, z, x) {
+            return hyp0f1_hankel(v, z, x);
+        }
         // AMOS, as in xsf (SciPy uses Cephes `jv`)
         let j_v = crate::bessel_j(v, x);
         let mut bess_val = bessel_below(v, x, -1.0, || j_v, |n| crate::bessel_j(n, x));
@@ -425,6 +453,10 @@ fn hyp0f1_cmplx(v: f64, z: C64) -> C64 {
         };
         let arg = w.sqrt();
         let x = 2.0 * arg;
+        // Unlike in xsf, use the real reduced-phase expansion on the negative real axis.
+        if z.is_real() && use_hankel(v, z.re, x.re) {
+            return hyp0f1_hankel(v, z.re, x.re).into();
+        }
         let r_v = bessel(v, x);
         let mut r = bessel_below(v, x, s, || r_v, |n| bessel(n, x));
 
