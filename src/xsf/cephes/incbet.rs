@@ -671,7 +671,7 @@ fn incbet_bfrac<const SCALED: bool>(
     let inv_a = 1.0 / a;
     let c0 = b * inv_a;
     let c1 = 1.0 + inv_a;
-    // Unlike in xsf, scale the log tail's fraction by 1/c to keep its recurrences finite.
+    // Unlike in xsf, scale the log tail's partial denominators by 1/c and numerators by 1/c^2.
     let (c, scale) = if SCALED { (1.0, c.recip()) } else { (c, 1.0) };
     let (mut an, mut bn, mut anp1, mut bnp1) = (0.0, 1.0, 1.0, c / c1);
     let mut delta = 1.0;
@@ -848,14 +848,14 @@ pub(super) fn incbet_xy_with_norm(
     lambda: Option<f64>,
     norm: &mut IncbetNorm,
 ) -> f64 {
-    let (t, flag) = incbet_tail(aa, bb, xx, yy, lambda, norm);
+    let (t, flag) = incbet_tail::<false>(aa, bb, xx, yy, lambda, norm);
     // Unlike in xsf, `1 - t` is not clamped to `1 - MACHEP` if `t <= MACHEP`, so that `incbi` can
     // tell `x` far past the root of `I_x(a, b) = 1 - MACHEP` from the root.
     if flag { 1.0 - t } else { t }
 }
 
 /// The incomplete beta integral before the final complement in `incbet_xy`.
-fn incbet_tail(
+fn incbet_tail<const LOG: bool>(
     aa: f64,
     bb: f64,
     xx: f64,
@@ -946,6 +946,10 @@ fn incbet_tail(
             let l = lambda
                 .map_or_else(|| incbet_lambda(a, b, x, xc), |l| Dd::new(if flag { -l } else { l }));
             if l.hi <= INCBET_BASYM_LAMBDA_MAX * a.min(b) {
+                // Unlike in xsf, keep the smaller tail for the logarithm.
+                if LOG && l.hi < 0.0 {
+                    return (incbet_basym(b, a, -l.hi), !flag);
+                }
                 break 'done incbet_basym(a, b, l.hi);
             }
             // Unlike in xsf, use a compensated Stirling prefactor when B(a, b) must be subnormal.
@@ -1164,7 +1168,7 @@ fn log_betainc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
         };
     }
 
-    let (t, flag) = incbet_tail(a, b, x, y, None, &mut IncbetNorm::default());
+    let (t, flag) = incbet_tail::<true>(a, b, x, y, None, &mut IncbetNorm::default());
     // Reuse a normal complement unless the swapped call can use the compensated prefactor.
     if flag
         && (f64::MIN_POSITIVE..0.5).contains(&t)
@@ -1195,9 +1199,9 @@ fn incbet_log_tail(a: f64, b: f64, x: f64, y: f64) -> f64 {
             return lp;
         }
     }
-    if b < f64::MIN_POSITIVE && a * y <= 1.0 {
-        // At this scale apser is linear in its first shape.
-        let scale = f64::MIN_POSITIVE.sqrt();
+    // Below this shape the quadratic term in apser is negligible.
+    let scale = f64::MIN_POSITIVE.sqrt();
+    if b <= scale && a * y <= 1.0 {
         return b.ln() + (incbet_apser(scale, a, y) / scale).ln();
     }
     let l = (a.min(b) >= LGAM_STIRLING_MIN).then(|| incbet_lambda(a, b, x, y).hi);
@@ -1262,13 +1266,12 @@ pub fn log_betainc(a: f64, b: f64, x: f64) -> f64 {
 /// - [`betaincc`]: Complement of the regularized incomplete Beta function
 /// - [`log_betainc`]: Natural logarithm of the regularized incomplete Beta function
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E4>.
 #[must_use]
 pub fn log_betaincc(a: f64, b: f64, x: f64) -> f64 {
     if x < 0.0 {
         f64::NAN
     } else {
-        // DLMF 8.17.4: `1 - I_x(a, b) = I_{1-x}(b, a)`.
         log_betainc_xy(b, a, 1.0 - x, x)
     }
 }

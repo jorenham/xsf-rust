@@ -477,6 +477,19 @@ fn test_log_betainc_tails() {
     xsref::np_assert_allclose!(&[xsf::log_betaincc(1.0, 2000.0, 0.5)], &[tail], rtol = 5e-15);
     assert_eq!(xsf::log_betainc(1e306, 1e308, 5e-324), f64::NEG_INFINITY);
 
+    // Arb integration in scaled coordinates.
+    for (a, b, x, expected, rtol) in [
+        (f64::MIN_POSITIVE, 1e308, 5e-309, -708.976_641_404_308_9, 5e-15),
+        (1e36, 1.9e37, 0.05, -2.548_265_104_917_187_4e-29, 5e-14),
+    ] {
+        xsref::np_assert_allclose!(
+            &[xsf::log_betaincc(a, b, x)],
+            &[expected],
+            rtol = rtol,
+            atol = 0.0
+        );
+    }
+
     // Arb integration in coordinates centered at the mean.
     let x = 0.5 - 6.0 * f64::EPSILON;
     xsref::np_assert_allclose!(
