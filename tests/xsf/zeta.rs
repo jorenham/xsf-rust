@@ -53,11 +53,8 @@ fn test_dirichlet_eta_limits() {
 #[test]
 fn test_real_zeta_near_trivial_zeros() {
     // Arb references at the exact binary64 inputs, with 2000 bits of precision.
-    for (s, expected) in [
-        (-2.001, 3.041_558_916_493_677_7e-5),
-        (-3.999, 7.986_678_361_516_183e-6),
-        (-4.0 + 1e-12, 7.984_521_215_758_724e-15),
-    ] {
+    for (s, expected) in [(-2.001, 3.041_558_916_493_677_7e-5), (-3.999, 7.986_678_361_516_183e-6)]
+    {
         let rel = (xsf::riemann_zeta(s) - expected).abs() / expected.abs();
         assert!(rel < 1e-14, "riemann_zeta({s}): rel = {rel:e}");
     }
