@@ -761,6 +761,12 @@ fn test_elliprj_signed_zero_lips() {
         }
     }
 
+    let s = 2.0_f64.powi(-30);
+    let p = c64(1.000_000_001_33 * s, DENORM_MIN);
+    for actual in rj_on_both_lips(-s, -s, 0.0, 16.8 * ONE, p) {
+        xsref::np_assert_allclose!(actual, [f64::NAN, -617_243_272.079_003_2], rtol = 5e-15);
+    }
+
     for zero in [0.0, -0.0] {
         let value = xsf::elliprj(c64(-1.0, zero), c64(-1.0, -zero), ONE, 2.0 * ONE);
         assert!(value.re.is_nan() && value.im.is_nan());

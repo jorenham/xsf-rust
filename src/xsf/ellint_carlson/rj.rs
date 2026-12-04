@@ -620,14 +620,20 @@ fn rj_same_lip(
     let ordinary = LazyCell::new(ordinary);
     let both_nan = |value: C64| value.re.is_nan() && value.im.is_nan();
     let prefer_ordinary = |old, value| if cut_agrees(old, value) { old } else { value };
-    // Unlike in xsf, reject unresolved component signs in signed-zero RC results.
-    let check_signs = |value: C64| {
+    // Unlike in xsf, check componentwise accuracy of signed-zero RC results.
+    let check_accuracy = |value: C64| {
         if !(x.is_real() || y.is_real()) {
             return value;
         }
         let error =
             RJ_CANCELLATION * ELLINT_CARLSON_RERR * value.max_norm() + error_budget(value, true);
-        let checked = |v: f64| if v.abs() > error { v } else { f64::NAN };
+        let checked = |v: f64| {
+            if error < component_budget(v, error) {
+                v
+            } else {
+                f64::NAN
+            }
+        };
         c64(checked(value.re), checked(value.im))
     };
 
@@ -640,7 +646,7 @@ fn rj_same_lip(
                 } else {
                     value
                 };
-                return (check_signs(value), false);
+                return (check_accuracy(value), false);
             },
             partial => partial.filter(|&value| normwise && lip_error <= error_budget(value, true)),
         }
@@ -669,7 +675,7 @@ fn rj_same_lip(
         Some(limit) => c64(repeated.re, limit.im),
         None => prefer_ordinary(ordinary, repeated),
     };
-    (check_signs(value), reject_real && same_sign(value.re, repeated.re))
+    (check_accuracy(value), reject_real && same_sign(value.re, repeated.re))
 }
 
 // Unlike in xsf, rotate the integration ray a quarter turn toward y's lip.
