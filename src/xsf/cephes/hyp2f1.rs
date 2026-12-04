@@ -1271,9 +1271,9 @@ fn cut_value(
             hyp2f1_poly_dd(c_dd - a, c_dd - b, c_dd, x)
         };
         if let Some((y, _)) = poly.map(|y| y.mul_exp(ln_p).to_f64()).filter(is_accurate) {
-            // Take the sign of the real-part factor `cos(pi (c - a - b))` from the parity of
-            // `id`, assuming the exact exponent is close to it.
-            return Some(neg_if_odd(id, y));
+            // The sign of `cos(pi (c - a - b))` from the parity of `(c - other) - perturbed.round()`
+            let (hi, lo) = two_sum(c, -other);
+            return Some(neg_if_odd(hi, neg_if_odd(lo, neg_if_odd(perturbed.round(), y))));
         }
     }
     // Unlike in xsf, connect across the cut when an Euler complement rounds to a pole.
