@@ -178,6 +178,7 @@ fn fdtr_rounded_tail(a: f64, b: f64, x: f64, complement: bool) -> Option<f64> {
     let ratio_exp = frexp_f64(a).1 - frexp_f64(b).1 + 1;
     let bound_exp = x_exp + ratio_exp.max(0) + EXTRA_BITS;
     let one = reflect ^ complement;
+    // Below these rounding midpoints the tail rounds to 0, or its complement to 1.
     let cutoff = if one {
         -f64::from(f64::MANTISSA_DIGITS + 1)
     } else {
