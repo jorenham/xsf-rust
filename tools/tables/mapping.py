@@ -2092,12 +2092,26 @@ def _i_overflows(a: tuple[float, ...]) -> bool:
     return any(math.isinf(float(p.mid())) for p in (y.real, y.imag))
 
 
-def _i_nan(a: tuple[float, ...]) -> bool:
-    """Whether xsf's I_v(x) is NaN where it overflows (`ierr = 2`) for a non-integer v: for
-    v < 0 where the reflection's K_-v(x) overflows (always for x < 0, DLMF 10.34.2), and for
-    v > 0 and x < 0, where its scaled e^-|x| I_v(x), which it multiplies by inf, underflows."""
+def _i_recovers_from_overflow(a: tuple[float, ...]) -> bool:
+    """Whether the reflected I can recover from real-axis AMOS overflow."""
     v, x, y = a
-    if y != 0 or v.is_integer() or not _i_overflows(a):
+    if y != 0 or x == 0 or v >= 0 or v.is_integer() or _amos_range(a):
+        return False
+    with flint.ctx.workprec(128):
+        w, order = flint.arb(abs(x)), flint.arb(-v)
+        limit = (2**31 - 1) // sys.float_info.max_exp
+        return (
+            -v < limit + 1
+            and 2 * order / w <= sys.float_info.max
+            and w.bessel_k(order, scaled=True).log() - w > AMOS_ELIM
+            and w.bessel_k(1 + (-v) % 1, scaled=True).log() <= LOG_MAX
+        )
+
+
+def _i_nan(a: tuple[float, ...]) -> bool:
+    """Whether real-axis I is NaN from reflection K overflow or scaled-I underflow without recovery."""
+    v, x, y = a
+    if y != 0 or v.is_integer() or not _i_overflows(a) or _i_recovers_from_overflow(a):
         return False
     if x > 0:
         with flint.ctx.workprec(128):
@@ -2137,6 +2151,10 @@ def _i_positive_axis_overflows(a: tuple[float, ...]) -> bool:
 
 
 I_PART_OVERRIDES: Final = (
+    Override(
+        _i_recovers_from_overflow,
+        "xsf overflows before weighting or rotating the reflection",
+    ),
     Override(
         _i_positive_axis_overflows,
         "legacy xsref can have an imaginary residual for I_v(x) on the positive real axis",
@@ -2641,7 +2659,10 @@ def _bessel_c() -> dict[tuple[str, str], Entry]:
                     " where xsf's e^-|x| I_v(x) times inf is NaN, as AMOS underflows it to 0",
                 ),
                 Rule(
-                    _i_positive_axis_overflows,
+                    lambda a: (
+                        _i_positive_axis_overflows(a)
+                        and not _i_recovers_from_overflow(a)
+                    ),
                     complex(math.inf, 0),
                     "xsf returns inf where I_v(x) overflows for x > 0 (`ierr = 2`)",
                 ),

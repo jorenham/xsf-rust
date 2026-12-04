@@ -14,7 +14,7 @@ use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, two_sum,
+    DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
 };
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
@@ -137,7 +137,7 @@ impl BesselArg for Complex<f64> {
     }
     #[inline]
     fn bessel_ie(self, v: f64) -> Self {
-        self.via(|z| cyl_bessel_ie_c64(v, z))
+        self.via(|z| cyl_bessel_ie_amos(v, z, true))
     }
     #[inline]
     fn bessel_k(self, v: f64) -> Self {
@@ -304,7 +304,11 @@ fn amos_y(z: C64, v: f64, kode: i32) -> (C64, i32) {
     amos1(amos::besy, z, v, kode)
 }
 
-fn cyl_bessel_ie_c64(mut v: f64, z: C64) -> C64 {
+fn cyl_bessel_ie_c64(v: f64, z: C64) -> C64 {
+    cyl_bessel_ie_amos(v, z, false)
+}
+
+fn cyl_bessel_ie_amos(mut v: f64, z: C64, recover_reflection: bool) -> C64 {
     let kode = 2;
     let mut sign = 1;
 
@@ -323,6 +327,11 @@ fn cyl_bessel_ie_c64(mut v: f64, z: C64) -> C64 {
         if ierr == 2 {
             if let Some(value) = i_reflection_from_lower_orders(cy, v, z, kode) {
                 return value;
+            }
+            if recover_reflection {
+                if let Some(value) = i_reflection_scaled(cy, v, z, kode) {
+                    return value;
+                }
             }
         }
         /* adjust scaling to match zbesi */
@@ -714,6 +723,73 @@ fn i_reflection_from_lower_orders(i: C64, v: f64, z: C64, kode: i32) -> Option<C
     (range.contains(&value.re.abs()) && range.contains(&value.im.abs())).then_some(value)
 }
 
+// Unlike in xsf, carry a binary exponent through the K recurrence before weighting and rotating.
+#[cold]
+fn i_reflection_scaled(i: C64, v: f64, z: C64, kode: i32) -> Option<C64> {
+    const COMPONENT_REL_TOL: f64 = crate::utils::pow2(-13);
+    i.is_finite().then_some(())?;
+    let n = v.to_i32().filter(|n| *n <= i32::MAX / f64::MAX_EXP)?;
+    let (w, phase) = if z.re < 0.0 {
+        (-z, if z.im < 0.0 { v } else { -v })
+    } else {
+        (z, 0.0)
+    };
+    let rz = 2.0 / w;
+    let down = frexp_f64(1.0 + v * rz.l1_norm()).1;
+    let limit = ldexp_f64(f64::MAX, -down);
+    let mut seeds = [C64::ZERO; 2];
+    let mut ierr = 0;
+    amos::besk(w, v.fract(), 2, 2, &mut seeds, &mut ierr);
+    matches!(ierr, 0 | 3).then_some(())?;
+    let mut exp = 0;
+    for k in (1..n).rev() {
+        if seeds[0].linf_norm().max(seeds[1].linf_norm()) > limit {
+            seeds = seeds.map(|y| y.ldexp(-down));
+            exp += down;
+        }
+        let [lower, upper] = seeds;
+        seeds = [upper, lower + (upper * rz) * (v - f64::from(k))];
+    }
+    let shift = -w.re * f64::from(kode);
+    let scale = (shift / LN_2).ceil();
+    let tail = (Dd::new(shift) - LOG2 * scale).hi.exp();
+    let seed = seeds[usize::from(n != 0)];
+    let norm = frexp_f64(seed.linf_norm()).1;
+    let exp = (exp + norm).checked_add(scale.to_i32()?)?;
+    let inv = exp.checked_neg()?;
+    let i = rotate(i.ldexp(inv), phase);
+    let weight = FRAC_2_PI * cephes_sinpi(v);
+    let k = seed.ldexp(-norm) * (tail * weight) * C64::cis(-w.im);
+    let sum = i + k;
+    // Allow 16 roundoffs per order or argument unit for the reciprocal, recurrence and phase.
+    let roundoff = 16.0 * f64::EPSILON * (1.0 + v.max(w.linf_norm()));
+    // Rounding the fractional seed exponent adds error proportional to log(2/|w|) for |w| < 2.
+    let seed_roundoff = f64::EPSILON * (LN_2 - w.norm().ln()).max(0.0);
+    let error = roundoff * (i.linf_norm() + k.linf_norm())
+        + seed_roundoff * k.linf_norm()
+        + ldexp_f64((-amos::MACH.1).exp(), inv);
+    let (value, error) = if w.is_real() || w.re == 0.0 {
+        let axis = if w.is_real() {
+            0.0
+        } else {
+            -0.5 * v.copysign(w.im)
+        };
+        (
+            rotate(c64(rotate(sum, -axis).re, 0.0), axis + phase),
+            rotate(c64(error, 0.0), axis + phase),
+        )
+    } else {
+        (rotate(sum, phase), c64(error, error))
+    };
+    let part = |value: f64, error: f64| {
+        let (abs, error) = (value.abs(), error.abs());
+        (ldexp_f64(abs - error, exp) == f64::INFINITY
+            || error <= COMPONENT_REL_TOL * abs && ldexp_f64(abs + error, exp).is_finite())
+        .then(|| ldexp_f64(value, exp))
+    };
+    Some(c64(part(value.re, error.re)?, part(value.im, error.im)?))
+}
+
 /// `I_v(z)` for `v >= 0` where AMOS overflowed, off the real axis or for a non-integer `v`.
 ///
 /// xsf multiplies both parts of `e^-|Re z| I_v(z)` by inf, which also loses a part below
@@ -786,7 +862,9 @@ fn cyl_bessel_i_amos(mut v: f64, z: C64, by_part: bool) -> C64 {
                 // Unlike in xsf, recover both reflection signs when the weighted K overflows.
                 // At these small arguments the positive-order I is bounded by 2.
                 let weight = FRAC_2_PI * cephes_sinpi(v);
-                if let Some(value) = bessel_small_argument_overflow(v, z, weight) {
+                if let Some(value) = bessel_small_argument_overflow(v, z, weight)
+                    .or_else(|| i_reflection_scaled(cy, v, z, kode))
+                {
                     return value;
                 }
             }
