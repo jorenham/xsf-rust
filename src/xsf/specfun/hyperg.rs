@@ -33,6 +33,8 @@ use crate::{digamma, exprel, gamma, gammaln, hyp0f1};
 /// overflowing sum in `chgul`, and of `hypu_neg_x`
 const MAX_TERMS: i32 = 100_000;
 
+// Cap work on slowly converging Laguerre tails.
+const CCHG_LAGUERRE_TERMS: i32 = 500;
 const CCHG_CANCELLATION_BITS: i32 = 7;
 const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
 
@@ -375,9 +377,19 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         let recurrence_a = a.abs();
         let centered =
             original_a > 0.0 && b > r && recurrence_a * z.im.abs() >= CENTERED_MIN_CANCELLATION * b;
-        let band = centered && CCHG_BAND.contains(&(recurrence_a * (r / b)));
+        // The Laguerre bound requires positive parameters.
+        let laguerre = z.im.abs() > f64::EPSILON * r
+            && original_a.min(b) >= 1.0
+            && original_a.max(b) <= f64::from(MAX_TERMS);
+        let band = (centered || laguerre) && CCHG_BAND.contains(&(recurrence_a * (r / b)));
         if centered && (band || a >= CENTERED_MIN_CANCELLATION) {
             if let Some(s) = cchg_centered(original_a, b, original_z, recurrence_a, r, band) {
+                return s;
+            }
+        }
+        // Unlike in xsf, try a Laguerre series at the original z.
+        if band && laguerre {
+            if let Some(s) = cchg_laguerre(original_a, b, original_z) {
                 return s;
             }
         }
@@ -510,6 +522,10 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         if retry_series {
             chg = cchg_series_dd(original_a, b, original_z, r, chg);
         }
+        // Unlike in xsf, retry nonfinite reflected results with the Laguerre series.
+        if reflected && !chg.is_finite() && a0 >= original_a && laguerre && !band {
+            return cchg_laguerre(original_a, b, original_z).unwrap_or(chg);
+        }
     }
     // a = a1;
     // z = z0;
@@ -617,9 +633,79 @@ fn cchg_centered(a: f64, b: f64, z: C64, recurrence_a: f64, r: f64, band: bool) 
     if !(roundoff + tail <= budget * sum.norm()) {
         return None;
     }
+    cchg_mul_exp(sum, x, y)
+}
+
+fn cchg_mul_exp(sum: ComplexDd, x: Dd, y: Dd) -> Option<C64> {
     let (sin, cos) = y.sin_cos();
     let result = sum.mul_components(cos, sin).scale(x.exp()).to_c64();
     result.is_finite().then_some(result)
+}
+
+// With v = z/(z-b), (1-z/b)^a M = sum (a)_n v^n M(-n,b,b)/n!.
+#[cold]
+fn cchg_laguerre(a: f64, b: f64, z: C64) -> Option<C64> {
+    // Estimate DD roundoff per Laguerre step.
+    const STEP_ROUNDOFF: f64 = 32.0 * EPSILON_SQ;
+    // Reserve half the budget for the tail and final scaling and rotation.
+    const ROUNDOFF_TOL: f64 = SKIP_RECURRENCE_TOL / 2.0;
+
+    // |v| < 1 iff Re z < b/2.
+    if !(z.re < 0.5 * b) {
+        return None;
+    }
+    let (x, y) = (Dd::new(z.re) / b, Dd::new(z.im) / b);
+    let dx = 1.0 - x;
+    let yy = y * y;
+    let den = dx * dx + yy;
+    let v = ComplexDd((yy - x * dx) / den, -y / den);
+    let rho = v.norm();
+    let rho_bound = rho * BOUND_SLACK;
+    if !(rho > 0.0 && rho_bound < 1.0) {
+        return None;
+    }
+    let rotation = ComplexDd(v.0 / rho, v.1 / rho);
+    let mut power = ComplexDd(Dd::ONE, Dd::ZERO);
+    let mut sum = power;
+    let (mut u, mut d) = (Dd::ONE, Dd::ZERO);
+    let (mut bound, mut error) = (1.0, 0.0);
+    for k in 0..CCHG_LAGUERRE_TERMS {
+        let n = f64::from(k);
+        let an = Dd::new(a) + n;
+        let bn = Dd::new(b) + n;
+        let scale = rho * an / (bn * (n + 1.0));
+        // u and its first difference d carry the weight (a)_n rho^n/n!.
+        (u, d) = ((u + d) * n * scale, (d * n - u * b) * scale);
+        power = power * rotation;
+        sum = sum + power.scale(u);
+        // The unweighted step contracts u^2 + n*d^2/b by n/(n+b).
+        // Changing n to n+1 gives |M(-n,b,b)| <= sqrt(n!/(b)_n).
+        let q = an.hi / ((n + 1.0) * bn.hi).sqrt() * rho_bound;
+        bound *= q;
+        error += STEP_ROUNDOFF * (n + 2.0) * bound;
+        if !error.is_finite() {
+            break;
+        }
+        // Concavity of sqrt((n+1)(n+b)) bounds later ratios by max(q,rho).
+        let ratio = q.max(rho_bound);
+        if ratio < 1.0 {
+            let tail = bound * ratio / (1.0 - ratio);
+            let size = sum.to_c64().linf_norm();
+            if tail <= f64::EPSILON * size && error <= ROUNDOFF_TOL * size {
+                let log_amp = -0.5 * a * ln_dd(den);
+                if log_amp.hi.abs() >= -f64::MIN_POSITIVE.ln() {
+                    break;
+                }
+                let scale = dx.hi.max(y.hi.abs());
+                let phase = a * (y / scale).atan2(dx / scale);
+                return cchg_mul_exp(sum, log_amp, phase).filter(|s| s.linf_norm().is_normal());
+            }
+            if error > ROUNDOFF_TOL * (size + tail) {
+                break;
+            }
+        }
+    }
+    None
 }
 
 /// The terms of `hyp1f1_sum`: real, complex, or double-double for about twice the precision.
