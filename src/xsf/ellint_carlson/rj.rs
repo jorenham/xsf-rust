@@ -569,18 +569,11 @@ pub(super) fn rj_cplx(x: C64, y: C64, z: C64, p: C64) -> C64 {
 }
 
 fn rj_cut_confluent([x, y, z]: [C64; 3], p: C64, old: C64) -> Option<C64> {
-    fn rc_value<T: Num>(x: T, y: T) -> Option<T> {
-        let (status, value) = rc(x, y, ELLINT_CARLSON_RERR);
-        (status == ExitStatus::Success).then_some(value)
-    }
-
     let a = -x.re;
     let denominator = p + a;
     let cut_distance = z.re + a;
     // The caller sorts the spatial arguments and has already found a negative real part.
-    let same_lip = x.re == y.re
-        && x.im.abs().min(y.im.abs()) > 0.0
-        && x.im.is_sign_negative() == y.im.is_sign_negative();
+    let same_lip = x.re == y.re && x.im.abs().min(y.im.abs()) > 0.0 && same_sign(x.im, y.im);
     let finite_geometry = z.re > 0.0
         && z.is_real()
         && [x, y, z, p, denominator]
@@ -606,64 +599,85 @@ fn rj_cut_confluent([x, y, z]: [C64; 3], p: C64, old: C64) -> Option<C64> {
     }
 
     let right = rc_value(z, p)?;
-    let project = |left: C64, denominator: C64| {
-        let value = (left - right) / denominator * 3.0;
-        let scale = 3.0 * ((left.norm() + right.norm()) / denominator.max_norm());
-        // Allow at most four bits of cancellation in either component.
-        (value.is_finite()
-            && value.max_norm() <= 0.5 * f64::MAX
-            && scale / 16.0 <= value.re.abs().min(value.im.abs()))
-        .then_some(value)
-    };
+    let limit = || rj_lip_limit(x, z, p, right, offset);
+    let repeated = || rj_repeated([x, y, z], p, right, gap);
+    near_cut
+        .then(limit)
+        .flatten()
+        .or_else(|| try_repeated_formula.then(repeated).flatten())
+}
 
-    let limit = || {
-        if !near_cut {
+fn same_sign(u: f64, v: f64) -> bool {
+    u.is_sign_negative() == v.is_sign_negative()
+}
+
+fn min_component(v: C64) -> f64 {
+    v.re.abs().min(v.im.abs())
+}
+
+fn rc_value<T: Num>(x: T, y: T) -> Option<T> {
+    let (status, value) = rc(x, y, ELLINT_CARLSON_RERR);
+    (status == ExitStatus::Success).then_some(value)
+}
+
+fn rc_difference(left: C64, right: C64, denominator: C64) -> Option<C64> {
+    // Limit cancellation to four bits and leave room for the sum of two repeats.
+    const CANCELLATION: f64 = pow2(4);
+    const MAX_REPEAT: f64 = 0.5 * f64::MAX;
+    let value = (left - right) / denominator * 3.0;
+    let scale = 3.0 * ((left.norm() + right.norm()) / denominator.max_norm());
+    (value.is_finite()
+        && value.max_norm() <= MAX_REPEAT
+        && scale / CANCELLATION <= min_component(value))
+    .then_some(value)
+}
+
+// Floor each division to keep the contour bounds conservative under underflow.
+fn floor_div(error: f64, divisor: f64) -> f64 {
+    (error / divisor).max(f64::MIN_POSITIVE)
+}
+
+fn rj_lip_limit(x: C64, z: C64, p: C64, right: C64, offset: f64) -> Option<C64> {
+    // The rotated contour bounds the omitted offsets by 8*offset/(a^2 sqrt(Re p)).
+    const OFFSET_BOUND: f64 = 8.0;
+    let a = -x.re;
+    // At the shared lip, restore the residue omitted by the principal value RC(z,-a).
+    let re = rc_value(z.re, -a)?;
+    let im = -(FRAC_PI_2 / (z.re + a).sqrt()).copysign(x.im);
+    let value = rc_difference(c64(re, im), right, p + a)?;
+    let error = [a, a, p.re.sqrt()]
+        .into_iter()
+        .fold(OFFSET_BOUND * offset, floor_div);
+    (error <= f64::EPSILON * min_component(value)).then_some(value)
+}
+
+fn rj_repeated([x, y, z]: [C64; 3], p: C64, right: C64, gap: f64) -> Option<C64> {
+    // On the rotated contour, the error is bounded by 16*gap^2/(a^3 sqrt(Re p)).
+    const QUADRATIC_BOUND: f64 = 16.0;
+    // Unlike in xsf, use DLMF 19.20.8 on exact repeats: RJ(w,w,z,p) = 3 (RC(z,w)-RC(z,p))/(p-w).
+    let repeated = |w: C64| {
+        let denominator = p - w;
+        if !denominator.is_finite() {
             return None;
         }
-        // At the shared lip RJ(-a,-a,z,p) = 3 (RC(z,-a) - RC(z,p))/(p+a).
-        // The negative real RC returns a principal value, so restore the lip residue.
-        let re = rc_value(z.re, -a)?;
-        let im = -(FRAC_PI_2 / cut_distance.sqrt()).copysign(x.im);
-        let value = project(c64(re, im), denominator)?;
-        // The rotated contour bounds the omitted offsets by 8*offset/(a² sqrt(Re p)).
-        // The floor keeps accepted components normal in the relative check.
-        let perturbation = [a, a, p.re.sqrt()]
-            .into_iter()
-            .fold(8.0 * offset, |error, divisor| (error / divisor).max(f64::MIN_POSITIVE));
-        (perturbation <= f64::EPSILON * value.re.abs().min(value.im.abs())).then_some(value)
+        rc_difference(rc_value(z, w)?, right, denominator)
+            .filter(|v| v.re.is_normal() && v.im.is_normal())
     };
-    limit().or_else(|| {
-        if !try_repeated_formula {
-            return None;
-        }
-        // Unlike in xsf, use DLMF 19.20.8 on exact repeats: RJ(x,x,z,p)
-        // = 3 (RC(z,x) - RC(z,p))/(p-x).
-        let repeated = |w: C64| {
-            let denominator = p - w;
-            if !denominator.is_finite() {
-                return None;
-            }
-            project(rc_value(z, w)?, denominator).filter(|v| v.re.is_normal() && v.im.is_normal())
-        };
-        let first = repeated(x)?;
-        if x == y {
-            return Some(first);
-        }
-        // Unlike in xsf, average the two repeated-argument integrals.
-        // On the rotated contour the error is at most 16*(Im x-Im y)^2/(a^3 sqrt(Re p)).
-        let separation = gap / a;
-        let perturbation = [a, p.re.sqrt()]
-            .into_iter()
-            .fold((16.0 * separation * separation).max(f64::MIN_POSITIVE), |error, divisor| {
-                (error / divisor).max(f64::MIN_POSITIVE)
-            });
-        let second = repeated(y)?;
-        let value = 0.5 * (first + second);
-        (first.re.is_sign_negative() == second.re.is_sign_negative()
-            && first.im.is_sign_negative() == second.im.is_sign_negative()
-            && perturbation <= f64::EPSILON * value.re.abs().min(value.im.abs()))
-        .then_some(value)
-    })
+    let first = repeated(x)?;
+    if x == y {
+        return Some(first);
+    }
+    let a = -x.re;
+    let separation = gap / a;
+    let bound = (QUADRATIC_BOUND * separation * separation).max(f64::MIN_POSITIVE);
+    let error = [a, p.re.sqrt()].into_iter().fold(bound, floor_div);
+    let second = repeated(y)?;
+    // Unlike in xsf, average the two repeated-argument integrals.
+    let value = 0.5 * (first + second);
+    (same_sign(first.re, second.re)
+        && same_sign(first.im, second.im)
+        && error <= f64::EPSILON * min_component(value))
+    .then_some(value)
 }
 
 /// [`rj`] with the number of evaluations that are `left` of [`MAX_NESTED`], `None` if it ran out
