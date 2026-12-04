@@ -130,7 +130,7 @@
 
 use core::f64::consts::FRAC_2_SQRT_PI;
 
-use crate::utils::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, mul_exp};
+use crate::utils::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, mul_exp, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::two_prod;
@@ -153,19 +153,26 @@ pub(crate) fn erf_c64(z: C64) -> C64 {
         return c64(x, erfi(y)); // preserve the sign of x = 0
     }
 
-    let mRe_z2 = (y - x) * (x + y); // Re(-z^2), being careful of overflow
-    let mIm_z2 = -2.0 * x * y; // Im(-z^2)
-    if x.abs() >= phase::MIN_DIAGONAL_TAIL_ARG && x.is_finite() && x.abs() == y.abs() {
+    let ax = x.abs();
+    // At 2^53 the real tail is smaller than half an ulp below 1.
+    if ax >= pow2(53) && x.is_finite() && ax == y.abs() {
         // Unlike in xsf, reduce the exact phase before evaluating the diagonal tail.
         let sine = phase::sin_diagonal_tail_phase(x);
-        let im = (0.5 * SQRT_FRAC_2_PI * sine * y.signum()) / x.abs();
+        let im = (0.5 * SQRT_FRAC_2_PI * sine * y.signum()) / ax;
         return c64(x.signum(), im);
     }
+
+    let mRe_z2 = (y - x) * (x + y); // Re(-z^2), being careful of overflow
     if mRe_z2 < -750.0 {
         // underflow
         return c64(if x >= 0.0 { 1.0 } else { -1.0 }, 0.0);
     }
+    if mRe_z2 == 0.0 && ax >= phase::MIN_ERF_DIAGONAL_TAIL_ARG {
+        // Unlike in xsf, use the exact diagonal phase.
+        return erf_diagonal(x, y);
+    }
 
+    let mIm_z2 = -2.0 * x * y; // Im(-z^2)
     let rotate = |w: C64| {
         if mRe_z2 > MAXLOG {
             let mut a = -2.0 * x;
@@ -268,6 +275,14 @@ pub(crate) fn erf_c64(z: C64) -> C64 {
                     * (FRAC_2_SQRT_PI
                         - x2 * (0.564_189_583_547_756_3 + 0.376_126_389_031_837_54 * y2))),
     )
+}
+
+#[cold]
+fn erf_diagonal(x: f64, y: f64) -> C64 {
+    let ax = x.abs();
+    let (cos, sin) = phase::diagonal_tail_phase(ax).cos_sin();
+    let scale = 0.5 * SQRT_FRAC_2_PI;
+    c64(x.signum() * (1.0 - (scale * cos) / ax), y.signum() * ((scale * sin) / ax))
 }
 
 // erfi(z) = -i erf(iz)

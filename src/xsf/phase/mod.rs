@@ -59,9 +59,9 @@ impl ReducedPhase {
     }
 }
 
-// Little-endian limbs of floor(2^2305/pi), with two high zero words for the window.
+// Little-endian limbs of floor(2^2305/pi), with three high zero words for the window.
 const RECIPROCAL_BITS: i32 = 2304;
-const INV_PIO2: [u64; 38] = [
+const INV_PIO2: [u64; 39] = [
     0xc4ad414d2c5d000c,
     0x15c614b59d19c3c2,
     0xfa6ed5772d30433b,
@@ -100,6 +100,7 @@ const INV_PIO2: [u64; 38] = [
     0xa2f9836e4e441529,
     0,
     0,
+    0,
 ];
 
 fn decompose(x: f64) -> (u64, i32) {
@@ -111,18 +112,24 @@ fn decompose(x: f64) -> (u64, i32) {
 
 // In each binade from 2^55 to 2^82, the phase separation exceeds 8/(4*x^2).
 pub(super) const MIN_DIAGONAL_TAIL_ARG: f64 = pow2(55);
+// For |x| >= 2^13, the amplitude correction 5/(32*x^4) is below EPSILON/4.
+pub(super) const MIN_ERF_DIAGONAL_TAIL_ARG: f64 = pow2(13);
 
 // Payne–Hanek reduction of pi/4 + 2*x^2 without rounding the doubled square.
-#[cold]
-pub(super) fn sin_diagonal_tail_phase(x: f64) -> f64 {
-    let ReducedPhase { quadrant, angle } = reduce_diagonal_phase(x, 2.0);
+#[inline]
+pub(super) fn diagonal_tail_phase(x: f64) -> ReducedPhase {
+    let mut phase = reduce_diagonal_phase(x, 2.0);
     // Unlike in xsf, absorb the first erfc tail correction into the reduced angle.
     // The leading term alone has a relative remainder below 2^-57 from 2^82.
-    let angle = if x.abs() < pow2(82) {
-        angle - 0.25 / (x * x)
-    } else {
-        angle
-    };
+    if x.abs() < pow2(82) {
+        phase.angle -= 0.25 / (x * x);
+    }
+    phase
+}
+
+#[cold]
+pub(super) fn sin_diagonal_tail_phase(x: f64) -> f64 {
+    let ReducedPhase { quadrant, angle } = diagonal_tail_phase(x);
     match quadrant {
         Quadrant::Zero => angle.sin(),
         Quadrant::QuarterTurn => angle.cos(),
@@ -194,7 +201,7 @@ fn read_quadrant_window(words: &[u64; 5], offset: usize) -> [u64; 4] {
 
 // Reduction of pi/4 + k*x^2 for k = 1 or 2.
 pub(super) fn reduce_diagonal_phase(x: f64, k: f64) -> ReducedPhase {
-    debug_assert!(x.is_finite() && x.abs() >= MIN_DIAGONAL_TAIL_ARG && (k == 1.0 || k == 2.0));
+    debug_assert!(x.is_finite() && x.abs() >= MIN_ERF_DIAGONAL_TAIL_ARG && (k == 1.0 || k == 2.0));
     let (mantissa, exponent) = decompose(x);
     // The exact distance from an axis is > 2^-117 quadrants (continued-fraction bound).
     center_pi_4(quadrant_window(u128::from(mantissa).pow(2), 2 * exponent + i32::from(k == 2.0)))
