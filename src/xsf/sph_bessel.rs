@@ -274,13 +274,16 @@ fn sph_bessel_overflow(
     const N_MAX: i64 = 1 << 20;
     const GROWTH_MAX: f64 = 1024.0;
 
+    // The binary exponent of the larger part
+    fn exp2(g: C64) -> i32 {
+        frexp_f64(g.linf_norm()).1
+    }
+
     // `(f_0, f_1)` in units of `2^(e - m)`, rescaled so that all parts are below 1, and the new `e`
     #[allow(clippy::inline_always)]
     #[inline(always)] // Avoid two calls per recurrence step.
     fn rescale(f_0: C64, f_1: C64, e: i64, m: i32) -> (C64, C64, i64) {
-        let de = frexp_f64(f_0.linf_norm())
-            .1
-            .max(frexp_f64(f_1.linf_norm()).1);
+        let de = exp2(f_0).max(exp2(f_1));
         let (f_0, f_1) = if (f64::MIN_EXP - 1..f64::MAX_EXP).contains(&-de) {
             let factor = pow2(-de);
             (f_0 * factor, f_1 * factor)
@@ -295,8 +298,6 @@ fn sph_bessel_overflow(
         return None;
     }
 
-    // The binary exponent of the larger part
-    let exp2 = |g: C64| frexp_f64(g.linf_norm()).1;
     // `1 / z = 2^-m / w`, as `1 / z` overflows for tiny `z`
     let m = exp2(z).min(0);
     let w = z.ldexp(-m);
