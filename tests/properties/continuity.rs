@@ -189,7 +189,7 @@ fn known_hyp2f1_balanced_x(a: f64, b: f64, c: f64, x: f64, i: usize) -> bool {
         || (i == 3 && x == 1.0 && c - a - b <= f64::EPSILON.sqrt())
 }
 
-// Poles of c (#2241) and the singularity at x = 1.
+// Poles of c (#2854) and the singularity at x = 1.
 continuous!(
     hyp2f1(a in moderate(), b in moderate(), c in moderate(), x) unless known_hyp2f1(a, b, c, x)
 );
