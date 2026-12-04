@@ -9,7 +9,7 @@
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_8, LN_2, PI, TAU};
 
 use crate::ext::ln_dd;
-use crate::utils::{LN_PI, LN_TAU, neg_if_odd, neg_one_pow};
+use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, MIN_SUBNORMAL_EXP, neg_if_odd, neg_one_pow};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::LGAM_STIRLING_MIN;
 use crate::xsf::cephes::dd_real::{
@@ -17,7 +17,7 @@ use crate::xsf::cephes::dd_real::{
 };
 use crate::xsf::gamma::cgamma;
 use crate::xsf::log::clog1p;
-use crate::xsf::loggamma::{cloggamma, stirling_poly};
+use crate::xsf::loggamma::{STIRLING_COEFFS, cloggamma};
 use crate::xsf::phase::{Quadrant, trig_series};
 use crate::xsf::tools::kahan_step;
 
@@ -587,11 +587,16 @@ fn zeta_reflection(z: C64) -> C64 {
     let w = 1.0 - z;
     let sine_power = 2.0 * rpow(TAU, z - 1.0) * (z / 2.0).sinpi();
     let mut factor = sine_power * cgamma(w);
-    // Unlike in xsf, scale the reflection for Gamma overflow or underflow near the axis.
-    if (!factor.is_finite() && sine_power.is_finite())
-        || (z.im.abs() < REFLECTION_HEIGHT
-            && sine_power.re.abs().min(sine_power.im.abs()) < f64::MIN_POSITIVE)
-    {
+    // At small arguments and normal heights, keep the direct phase until a component vanishes.
+    let underflow = if w.re < LGAM_STIRLING_MIN && z.im.abs() >= f64::MIN_POSITIVE {
+        DENORM_MIN
+    } else {
+        f64::MIN_POSITIVE
+    };
+    // Unlike in xsf, scale on Gamma overflow at any height, and on sine-power underflow near
+    // the real axis.
+    let tiny = sine_power.re.abs().min(sine_power.im.abs()) < underflow;
+    if (!factor.is_finite() && sine_power.is_finite()) || (z.im.abs() < REFLECTION_HEIGHT && tiny) {
         return zeta_reflection_scaled(z);
     }
     let result = zeta_right_halfplane(w);
@@ -635,11 +640,11 @@ fn reflection_scale_phase(z: C64) -> (Dd, Dd) {
     let x = 1.0 - Dd::new(z.re);
     let r = w.im / x;
     let norm_sq = r * r + 1.0;
-    let log_r_tau = ln_dd(x) + 0.5 * norm_sq.log() - 2.0 * LN_SQRT_2PI_DD;
+    let log_r_tau = ln_dd(x) + 0.5 * ln_dd(norm_sq) - 2.0 * LN_SQRT_2PI_DD;
     let arg = r.atan2(Dd::ONE);
     let inv = 1.0 / w;
     let inv_sq = inv * inv;
-    let tail = inv * inv_sq * stirling_poly(inv_sq, true);
+    let tail = inv * inv_sq * inv_sq.evalpoly(&STIRLING_COEFFS[..STIRLING_COEFFS.len() - 1]);
     // Keep 1/(12w) in double-double for exponent rounding.
     let leading = (1.0 / x) / (norm_sq * 12.0);
     let scale = x * (log_r_tau - 1.0) - w.im * arg - 0.5 * log_r_tau + LOG2 + leading + tail.re;
@@ -647,9 +652,8 @@ fn reflection_scale_phase(z: C64) -> (Dd, Dd) {
     (scale, phase)
 }
 
-/// Evaluate the reflected product with a separate binary exponent for each component.
+/// Reflect through Gamma overflow or sine-power underflow.
 fn zeta_reflection_scaled(z: C64) -> C64 {
-    // Lift tiny heights so the quadratic real part at an exact trivial zero stays normal.
     let lift = ((f64::MIN_EXP - 1) / 4 - frexp_f64(z.im).1).max(0);
     let z = c64(z.re, ldexp_f64(z.im, lift));
     let (scale, phase) = reflection_scale_phase(z);
@@ -666,18 +670,39 @@ fn zeta_reflection_scaled(z: C64) -> C64 {
     // The rotation can cancel to less than one ulp of either product.
     let (c, s) = reflection_cos_sin(phase * FRAC_2_PI_DD);
     let (re, im) = (sin * ch, cos * sh);
-    let product = c64((c * re - s * im).hi, (c * im + s * re).hi) * zeta_right_halfplane(1.0 - z);
+    let (re, im) = (c * re - s * im, c * im + s * re);
+    let w = 1.0 - z;
+    // Sum zeta(w) - 1 until the integral bound on the tail is below eps * 2^-Re(w).
+    let delta = if w.re >= LGAM_STIRLING_MIN {
+        let n = (2.0 * f64::EPSILON.powf(-1.0 / (w.re - 1.0))).ceil() as u32;
+        (2..=n)
+            .rev()
+            .fold(C64::ZERO, |sum, k| sum + rpow(f64::from(k), -w))
+    } else {
+        zeta_right_halfplane(w) - 1.0
+    };
     // Beyond the exponent range of ldexp, every nonzero component overflows even after lifting.
     let (exponent, mantissa) = if scale.hi < f64::from(i32::MAX) * LN_2 {
         let exponent = (scale.hi / LN_2).round();
-        (exponent as i32, (scale - LOG2 * exponent).hi.exp())
+        (exponent as i32, (scale - LOG2 * exponent).exp())
     } else {
-        (i32::MAX, 1.0)
+        (i32::MAX, Dd::ONE)
     };
+    let component = |value: Dd, lift| {
+        let value = value * mantissa;
+        let e = exponent - lift;
+        let scaled = ldexp_f64(value.hi, e);
+        if value.hi != 0.0 && scaled.abs() <= f64::MIN_POSITIVE {
+            value.ldexp(e - MIN_SUBNORMAL_EXP).round_subnormal_units()
+        } else {
+            scaled
+        }
+    };
+    // At an exact trivial zero the real part is quadratic in the lifted height.
     let real_lift = if sin == 0.0 { 2 * lift } else { 0 };
     c64(
-        ldexp_f64(product.re * mantissa, exponent - real_lift),
-        ldexp_f64(product.im * mantissa, exponent - lift),
+        component(re + (re * delta.re - im * delta.im), real_lift),
+        component(im + (im * delta.re + re * delta.im), lift),
     )
 }
 

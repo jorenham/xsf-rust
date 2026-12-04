@@ -184,6 +184,18 @@ fn test_riemann_zeta_c64_near_trivial_zeros() {
     // Arb references at the exact binary64 inputs.
     for (z, expected) in [
         (
+            c64(-2.717_262_829_204_574, 9.885_530_946_569_492e-306),
+            c64(0.009_159_890_119_903_463, 4.0 * crate::DENORM_MIN),
+        ),
+        (
+            c64(-20.0, 1.256_611_723_457_800_3e-163),
+            c64(crate::DENORM_MIN, 1.662_258_522_544_854_7e-161),
+        ),
+        (
+            c64(-72.0, 9.855_224_236_864_663e-186),
+            c64(crate::DENORM_MIN, 1.024_900_898_003_083_4e-139),
+        ),
+        (
             c64(-160.0 + 2.0_f64.powi(-45), 1e-250),
             c64(1.310_079_053_384_937_1e143, 4.609_430_888_007_619e-94),
         ),
@@ -228,7 +240,7 @@ fn test_riemann_zeta_c64_reflection_overflow() {
         assert_eq!(xsf::riemann_zeta(z.conj()), expected.conj());
     }
 
-    // Only the imaginary part overflows at these adjacent heights.
+    // These adjacent heights straddle ln(2)/pi.
     for (im, re) in [
         (0.220_635_600_152_651_57, 1.517_603_124_314_672_6e295),
         (0.220_635_600_152_651_6, 1.524_074_267_530_954e295),
