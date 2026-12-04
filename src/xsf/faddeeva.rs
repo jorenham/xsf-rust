@@ -133,12 +133,18 @@ use core::f64::consts::FRAC_2_SQRT_PI;
 use crate::utils::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, mul_exp, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
-use crate::xsf::cephes::dd_real::two_prod;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod};
 use crate::xsf::cephes::polevl::polevl;
 
 use crate::xsf::phase;
 
 const SPI2: f64 = 0.886_226_925_452_758; // sqrt(pi)/2
+
+pub(super) const GAUSSIAN_UNDERFLOW: f64 = 750.0;
+pub(super) const NEAR_DIAGONAL_MAX_EXP: f64 = 2.0 * MAXLOG;
+
+// At 2^10 the first omitted tail term, 15/(8*|z|^6), is below EPSILON/4.
+pub(super) const MIN_NEAR_DIAGONAL_ARG: f64 = pow2(10);
 
 // compute erfcx(z) = exp(z^2) erfz(z)
 pub(crate) fn erfcx_c64(z: C64) -> C64 {
@@ -163,13 +169,14 @@ pub(crate) fn erf_c64(z: C64) -> C64 {
     }
 
     let mRe_z2 = (y - x) * (x + y); // Re(-z^2), being careful of overflow
-    if mRe_z2 < -750.0 {
+    if mRe_z2 < -GAUSSIAN_UNDERFLOW {
         // underflow
         return c64(if x >= 0.0 { 1.0 } else { -1.0 }, 0.0);
     }
-    if mRe_z2 == 0.0 && ax >= phase::MIN_ERF_DIAGONAL_TAIL_ARG {
-        // Unlike in xsf, use the exact diagonal phase.
-        return erf_diagonal(x, y);
+    // Unlike in xsf, use the exact phase near the diagonal.
+    if ax >= MIN_NEAR_DIAGONAL_ARG && mRe_z2 <= NEAR_DIAGONAL_MAX_EXP {
+        let tail = erfc_near_diagonal(ax, y);
+        return c64(x.signum() * (1.0 - tail.re), -tail.im);
     }
 
     let mIm_z2 = -2.0 * x * y; // Im(-z^2)
@@ -278,11 +285,29 @@ pub(crate) fn erf_c64(z: C64) -> C64 {
 }
 
 #[cold]
-fn erf_diagonal(x: f64, y: f64) -> C64 {
-    let ax = x.abs();
-    let (cos, sin) = phase::diagonal_tail_phase(ax).cos_sin();
-    let scale = 0.5 * SQRT_FRAC_2_PI;
-    c64(x.signum() * (1.0 - (scale * cos) / ax), y.signum() * ((scale * sin) / ax))
+pub(super) fn erfc_near_diagonal(x: f64, y: f64) -> C64 {
+    let ay = y.abs();
+    let diff = ay - x;
+    let (phase, scale, divisor) = if diff == 0.0 && x >= phase::MIN_ERF_DIAGONAL_TAIL_ARG {
+        (phase::diagonal_tail_phase(x), 0.5 * SQRT_FRAC_2_PI, x)
+    } else {
+        let sum = x + ay;
+        let skew = diff / sum;
+        let direction = c64(1.0, skew) / (1.0 + skew * skew);
+        let u = direction * direction * c64(0.0, sum.recip().powi(2)); // conj(1/(2*z^2))
+        let tail = direction * (1.0 + u * (3.0 * u - 1.0));
+        let mut phase = phase::reduce_near_diagonal_phase(x, ay);
+        phase.angle += tail.im.atan2(tail.re);
+        (phase, SQRT_FRAC_2_PI * tail.norm(), sum)
+    };
+    let (cos, sin) = phase.cos_sin();
+    let tail = c64((scale * cos) / divisor, (-y.signum() * scale * sin) / divisor);
+    if diff == 0.0 {
+        return tail;
+    }
+    let exponent = (Dd::new(ay) + x) * diff;
+    let tail = tail * (1.0 + exponent.lo);
+    c64(mul_exp(tail.re, exponent.hi), mul_exp(tail.im, exponent.hi))
 }
 
 // erfi(z) = -i erf(iz)
@@ -292,14 +317,14 @@ pub(crate) fn erfi_c64(z: C64) -> C64 {
 }
 
 // erfc(z) = 1 - erf(z)
-pub(crate) fn erfc_c64(z: C64) -> C64 {
+pub(crate) fn erfc_c64<const UNSCALED: bool>(z: C64) -> C64 {
     let (x, y) = (z.re, z.im);
 
     if x == 0.0 {
         return c64(1.0, -erfi(y));
     }
     if y == 0.0 {
-        if x * x > 750.0 {
+        if x * x > GAUSSIAN_UNDERFLOW {
             // underflow
             return c64(if x >= 0.0 { 0.0 } else { 2.0 }, 0.0);
         }
@@ -314,12 +339,25 @@ pub(crate) fn erfc_c64(z: C64) -> C64 {
     }
 
     let mRe_z2 = (y - x) * (x + y); // Re(-z^2), being careful of overflow
-    let mIm_z2 = -2.0 * x * y; // Im(-z^2)
-    if mRe_z2 < -750.0 {
+    if mRe_z2 < -GAUSSIAN_UNDERFLOW {
         // underflow
         return c64(if x >= 0.0 { 0.0 } else { 2.0 }, 0.0);
     }
 
+    // Unlike in xsf, use the exact phase for unscaled near-diagonal arguments.
+    if UNSCALED
+        && x.abs() >= MIN_NEAR_DIAGONAL_ARG
+        && (mRe_z2 <= NEAR_DIAGONAL_MAX_EXP
+            || (mRe_z2.is_nan() && x.is_finite() && x.abs() == y.abs()))
+    {
+        let tail = erfc_near_diagonal(x.abs(), y);
+        return if x < 0.0 {
+            c64(2.0 - tail.re, tail.im)
+        } else {
+            tail
+        };
+    }
+    let mIm_z2 = -2.0 * x * y; // Im(-z^2)
     if x >= 0.0 {
         c64(mRe_z2, mIm_z2).exp() * w(c64(-y, x))
     } else {

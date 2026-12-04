@@ -10,6 +10,9 @@ use crate::utils::{SQRT_FRAC_2_PI, SQRT_TAU_DOWN, mul_exp, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, two_prod};
 use crate::xsf::cephes::mul_exp_sq;
+use crate::xsf::faddeeva::{
+    self, GAUSSIAN_UNDERFLOW, MIN_NEAR_DIAGONAL_ARG, NEAR_DIAGONAL_MAX_EXP,
+};
 use crate::xsf::phase::{self, Quadrant, ReducedPhase};
 
 pub trait ErfArg: crate::sealed::Sealed {
@@ -67,15 +70,14 @@ impl ErfArg for Complex64 {
 }
 
 fn erfc_c64(z: C64) -> C64 {
-    gaussian_tail(z, 2.0)
+    gaussian_tail::<true>(z)
 }
 
 // k/2 * erfc(z * sqrt(k/2)) for k = 1 or 2, with the Gaussian factor exp(-k*z^2/2) of the
 // unscaled z, so that ndtr shares the overflow and zero-sign recovery of erfc.
 #[inline]
-pub(super) fn gaussian_tail(z: C64, k: f64) -> C64 {
-    let raw_erfc = |z: C64| crate::xsf::faddeeva::erfc_c64(z * (0.5 * k).sqrt()) * (0.5 * k);
-
+pub(super) fn gaussian_tail<const UNSCALED: bool>(z: C64) -> C64 {
+    let k: f64 = if UNSCALED { 2.0 } else { 1.0 };
     let (x_abs, y_abs) = (z.re.abs(), z.im.abs());
     // Unlike in xsf, try certifying overflow before evaluation in this wedge,
     // where the exact Gaussian factor exceeds MAX.
@@ -84,7 +86,7 @@ pub(super) fn gaussian_tail(z: C64, k: f64) -> C64 {
             return result;
         }
     }
-    let result = raw_erfc(z);
+    let result = faddeeva::erfc_c64::<UNSCALED>(z * (0.5 * k).sqrt()) * (0.5 * k);
     if result.is_nan() && z.is_finite() && x_abs == y_abs && (k * z.re * z.re).is_infinite() {
         return erfc_overrange_diagonal(z, k, result);
     }
@@ -213,7 +215,16 @@ fn gaussian_tail_zeros(z: C64, k: f64, result: C64) -> C64 {
     // The Laplace integral bounds the reflected tail's magnitude by
     // exp(-k(x²-y²)/2)/(sqrt(pi)*x*sqrt(k/2)). The monotone lower bound
     // x(x-|y|) on x²-y² leaves room for rounding below half the smallest subnormal.
-    if !z.is_finite() || k * ((x - ay) * x) < 1500.0 {
+    if !z.is_finite() {
+        return result;
+    }
+    let diff = x - ay;
+    if k * (diff * x) < 2.0 * GAUSSIAN_UNDERFLOW {
+        // Unlike in xsf, use the factored exponent to certify underflow near the diagonal.
+        if k == 2.0 && x >= MIN_NEAR_DIAGONAL_ARG && diff * (x + ay) > GAUSSIAN_UNDERFLOW {
+            let tail = faddeeva::erfc_near_diagonal(x, y);
+            return if reflected { c64(k, tail.im) } else { tail };
+        }
         return result;
     }
 
@@ -339,13 +350,28 @@ fn erfc_overflow(z: C64, k: f64) -> Option<C64> {
     let r2 = r * r;
     let sin = r * (1.0 - r2 * (1.0 / 6.0 - r2 / 120.0));
     let cos = 1.0 - r2 * (0.5 - r2 / 24.0);
-    let (re, im) = quadrant.rotate(sin, cos);
-
-    let leading = c64(x / y_abs, -y.signum()) * c64(re, im);
+    let project = |sin, cos| {
+        let (re, im) = quadrant.rotate(sin, cos);
+        c64(x / y_abs, -y.signum()) * c64(re, im)
+    };
+    let mut leading = project(sin, cos);
     // The normalized erfcx remainder is bounded by 6/(k*y^2).
     // Allow for phase reduction and floating-point evaluation.
-    let error = r2 * r2 * r2 / 600.0 + (8.0 / k / y_abs) / y_abs + pow2(-44);
-    let clearance = leading.re.abs().min(leading.im.abs()) - error;
+    let error = (8.0 / k / y_abs) / y_abs;
+    let pad = pow2(-44);
+    let mut clearance =
+        leading.re.abs().min(leading.im.abs()) - (r2 * r2 * r2 / 600.0 + error + pad);
+    // Unlike in xsf, retry with full trigonometry above the near-diagonal cutoff.
+    if clearance <= 0.0
+        && k == 2.0
+        && exponent > NEAR_DIAGONAL_MAX_EXP
+        && x_abs >= MIN_NEAR_DIAGONAL_ARG
+        && x_abs >= 0.5 * y_abs
+    {
+        let (sin, cos) = r.sin_cos();
+        leading = project(sin, cos);
+        clearance = leading.re.abs().min(leading.im.abs()) - (error + pad);
+    }
     // The exact scale is at least sqrt(k/2) * exp(exponent) / (2*sqrt(pi)*|y|),
     // which exceeds exp(exponent) / (6*|y|).
     // Positive clearance gives true normalized magnitudes above 2^-45, so
