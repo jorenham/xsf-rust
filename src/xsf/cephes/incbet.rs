@@ -176,15 +176,19 @@ fn incbet_pseries(a: f64, b: f64, x: f64, y: f64, norm: &mut IncbetNorm) -> f64 
         // 32-bit x86, to prevent aggressive optimizations from degrading accuracy
         s = (s * t) * incbet_pow(x, y, a);
     } else {
-        let mut t = -*norm.lbeta.get_or_insert_with(|| lbeta(a, b)) + u + s.ln();
-        if let Some(p) = incbet_ln_pow_asymp(a, b, x, t) {
-            t = p + s.ln();
-        }
+        let t = incbet_pseries_log(a, b, x, u, s, norm);
         // Unlike in xsf, also 0 if `t` is NaN, as `lbeta` can be `inf - inf` if `a` and `b` are
         // both huge, where `x^a` underflows
         s = if t >= MINLOG { t.exp() } else { 0.0 };
     }
     s
+}
+
+// Unlike in xsf, return the log of the series result.
+#[inline]
+fn incbet_pseries_log(a: f64, b: f64, x: f64, u: f64, s: f64, norm: &mut IncbetNorm) -> f64 {
+    let t = -*norm.lbeta.get_or_insert_with(|| lbeta(a, b)) + u + s.ln();
+    incbet_ln_pow_asymp(a, b, x, t).map_or(t, |p| p + s.ln())
 }
 
 /// The factor by which the rounding of `p ln(v) - lbeta(p, q)` beyond `|t| eps` must exceed all
@@ -400,9 +404,11 @@ fn incbet_lambda(a: f64, b: f64, x: f64, y: f64) -> Dd {
 /// \[1\] A. R. DiDonato and A. H. Morris, "Algorithm 708: Significant digit computation of the
 /// incomplete beta function ratios", ACM Trans. Math. Softw. 18(3), 360-373 (1992).
 pub(crate) fn incbet_lnpow(a: f64, b: f64, x: f64, y: f64) -> f64 {
+    incbet_lnpow_d(a, b, x, x * b - y * a)
+}
+
+fn incbet_lnpow_d(a: f64, b: f64, x: f64, d: f64) -> f64 {
     let c = a + b;
-    // without the rounding error of c
-    let d = x * b - y * a;
     // 1 + d / a = c x / a can be close to 0, so its log is then computed directly
     let t = d / a;
     let phi_a = if t > -0.5 {
@@ -945,24 +951,7 @@ pub(super) fn incbet_xy_with_norm(
             t *= 1.0 / bt;
             break 'done t;
         }
-        /* Resort to logarithms.  */
-        // `incbet_lnpow` for `a, b >= 13`, where `lgam` uses Stirling's formula
-        if a.min(b) >= 13.0 {
-            y = incbet_lnpow(a, b, x, xc);
-        } else if x < xc {
-            // Unlike in xsf (scipy/xsf#358), the log of the larger (possibly rounded) of `x` and
-            // `xc` is `ln_1p` of minus the smaller one.
-            y += b * (-x).ln_1p() - *norm.lbeta.get_or_insert_with(|| lbeta(a, b));
-            if let Some(p) = incbet_ln_pow_asymp(a, b, x, y) {
-                y = p + b * (-x).ln_1p();
-            }
-        } else {
-            y = a * (-xc).ln_1p() + t - *norm.lbeta.get_or_insert_with(|| lbeta(a, b));
-            if let Some(p) = incbet_ln_pow_asymp(b, a, xc, y) {
-                y = p + a * (-xc).ln_1p();
-            }
-        }
-        y += (w / a).ln();
+        y = incbet_cf_log(a, b, x, xc, y, t, norm) + (w / a).ln();
         if y < MINLOG { 0.0 } else { y.exp() }
     };
 
@@ -970,6 +959,36 @@ pub(super) fn incbet_xy_with_norm(
     // Unlike in xsf, `1 - t` is not clamped to `1 - MACHEP` if `t <= MACHEP`, so that `incbi` can
     // tell `x` far past the root of `I_x(a, b) = 1 - MACHEP` from the root.
     if flag { 1.0 - t } else { t }
+}
+
+// Unlike in xsf, return the continued fraction's log prefactor separately.
+#[inline]
+fn incbet_cf_log(
+    a: f64,
+    b: f64,
+    x: f64,
+    xc: f64,
+    mut y: f64,
+    t: f64,
+    norm: &mut IncbetNorm,
+) -> f64 {
+    // `incbet_lnpow` for `a, b >= 13`, where `lgam` uses Stirling's formula
+    if a.min(b) >= 13.0 {
+        y = incbet_lnpow(a, b, x, xc);
+    } else if x < xc {
+        // Unlike in xsf (scipy/xsf#358), the log of the larger (possibly rounded) of `x` and
+        // `xc` is `ln_1p` of minus the smaller one.
+        y += b * (-x).ln_1p() - *norm.lbeta.get_or_insert_with(|| lbeta(a, b));
+        if let Some(p) = incbet_ln_pow_asymp(a, b, x, y) {
+            y = p + b * (-x).ln_1p();
+        }
+    } else {
+        y = a * (-xc).ln_1p() + t - *norm.lbeta.get_or_insert_with(|| lbeta(a, b));
+        if let Some(p) = incbet_ln_pow_asymp(b, a, xc, y) {
+            y = p + a * (-xc).ln_1p();
+        }
+    }
+    y
 }
 
 /// `I_x(a, b) a B(a, b) / (x^a y^b)`, i.e. `2F1(a + b, 1; a + 1; x)` (DLMF 8.17.8), with
@@ -1088,5 +1107,121 @@ pub fn betaincc(a: f64, b: f64, x: f64) -> f64 {
         // Cephes `incbet` for `I_{1-x}(b, a)`, given both `x` and `1 - x` (SciPy wraps Boost
         // `ibetac`)
         betainc_xy(b, a, 1.0 - x, x)
+    }
+}
+
+fn log_betainc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
+    if !(a > 0.0 && b > 0.0 && a.is_finite() && b.is_finite() && x > 0.0 && y > 0.0) {
+        return betainc_xy(a, b, x, y).ln();
+    }
+    if (a + b).is_infinite() {
+        let d = 0.5 * incbet_lambda(a, b, x, y).hi;
+        // At this scale any nonzero dyadic deviation puts the smaller tail below range.
+        return if d > 0.0 {
+            2.0 * incbet_lnpow_d(0.5 * a, 0.5 * b, x, -d)
+        } else if d < 0.0 {
+            -0.0
+        } else {
+            -LN_2
+        };
+    }
+
+    let p = incbet_xy(a, b, x, y, None);
+    if p > 0.5 {
+        (-incbet_xy(b, a, y, x, None)).ln_1p()
+    } else if p < f64::MIN_POSITIVE {
+        incbet_log_tail(a, b, x, y)
+    } else {
+        p.ln()
+    }
+}
+
+// Reuse the kernel's factors for a probability below the normal range.
+fn incbet_log_tail(a: f64, b: f64, x: f64, y: f64) -> f64 {
+    if b * x <= 1.0 && x <= 0.95 {
+        let u = a * incbet_ln(x, y);
+        let s = incbet_pseries_sum(a, b, x);
+        if a.min(b) < f64::MIN_POSITIVE {
+            return u + (a * s).ln_1p() + (b.ln() - (a + b).ln());
+        }
+        let lp = incbet_pseries_log(a, b, x, u, s + a.recip(), &mut IncbetNorm::default());
+        if lp <= 0.0 && u.is_finite() {
+            return lp;
+        }
+    }
+    if b < f64::MIN_POSITIVE && a * y <= 1.0 {
+        // At this scale apser is linear in its first shape.
+        let scale = f64::MIN_POSITIVE.sqrt();
+        return b.ln() + (incbet_apser(scale, a, y) / scale).ln();
+    }
+    let l = (a.min(b) >= 13.0).then(|| incbet_lambda(a, b, x, y).hi);
+    let lp = if let Some(l) = l {
+        incbet_lnpow_d(a, b, x, -l)
+    } else {
+        incbet_cf_log(
+            a,
+            b,
+            x,
+            y,
+            a * incbet_ln(x, y),
+            b * incbet_ln(y, x),
+            &mut IncbetNorm::default(),
+        )
+    };
+    // Below the mean, the CF factor is at most a + 1 for b >= 1.
+    if lp < -MAXLOG / MACHEP {
+        return lp;
+    }
+    // The positive fraction avoids cancellation near the mean.
+    let w = l
+        .filter(|&l| l <= 0.03 * a.min(b))
+        .and_then(|_| incbet_bfrac(a, b, x, y, b.floor().min(incbet_maxiter(a, b, x))))
+        .filter(|&(_, cut_off)| !cut_off)
+        .map_or_else(|| incbet_cf_factor(a, b, x, y).0, |(w, _)| w);
+    lp + (w / a).ln()
+}
+
+/// Natural logarithm of the regularized incomplete Beta function, $\ln \I_x(a,b)$
+///
+/// Computes $\ln(\B_x(a,b) / \B(a,b))$ for $a,b > 0$ and $0 \le x \le 1$ [^DLMF].
+/// The result is $-\infty$ at $x = 0$ and zero at $x = 1$.
+///
+/// # Notes
+/// Retains finite logarithms when $\I_x(a,b)$ underflows, and small logarithms when it rounds to 1.
+/// For invalid inputs and for zero or infinite shape parameters, follows [`betainc`] by taking
+/// the logarithm of its result.
+///
+/// # See also
+/// - [`betainc`]: Regularized incomplete Beta function
+/// - [`log_betaincc`]: Natural logarithm of its complement
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
+#[must_use]
+pub fn log_betainc(a: f64, b: f64, x: f64) -> f64 {
+    log_betainc_xy(a, b, x, 1.0 - x)
+}
+
+/// Natural logarithm of the complement of the regularized incomplete Beta function,
+/// $\ln(1 - \I_x(a,b))$
+///
+/// Computes $\ln \I_{1-x}(b,a)$ for $a,b > 0$ and $0 \le x \le 1$ [^DLMF].
+/// The result is zero at $x = 0$ and $-\infty$ at $x = 1$.
+///
+/// # Notes
+/// Retains finite logarithms when $1 - \I_x(a,b)$ underflows, and small logarithms when it
+/// rounds to 1. For invalid inputs and for zero or infinite shape parameters, follows
+/// [`betaincc`] by taking the logarithm of its result.
+///
+/// # See also
+/// - [`betaincc`]: Complement of the regularized incomplete Beta function
+/// - [`log_betainc`]: Natural logarithm of the regularized incomplete Beta function
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
+#[must_use]
+pub fn log_betaincc(a: f64, b: f64, x: f64) -> f64 {
+    if x < 0.0 {
+        f64::NAN
+    } else {
+        log_betainc_xy(b, a, 1.0 - x, x)
     }
 }

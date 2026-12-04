@@ -860,6 +860,45 @@ def r_betaincc(a, b, x):
     return _betainc(b, a, 1 - x, x)
 
 
+def _arb_log_beta_lower(a, b, x, y):
+    if x <= y:
+        return x.beta_lower(a, b, regularized=True).log()
+    # Below the mean, the positive 2F1 series in DLMF 8.17.8 avoids slow continuation at x > 1/2.
+    # Its term ratios lie between x and x (a + b) / (a + 1).
+    r = x * ((a + b) / (a + 1)).max(flint.arb(1))
+    tail = r / (1 - r)
+    tol = flint.arb(2) ** -256
+    term = total = flint.arb(1)
+    n = 0
+    while term * tail > total * tol:
+        term *= x * (a + b + n) / (a + 1 + n)
+        total += term
+        n += 1
+    total += flint.arb(0, (term * tail).upper())
+    return (
+        total.log()
+        + a * x.log()
+        + b * y.log()
+        - a.log()
+        + (a + b).lgamma()
+        - a.lgamma()
+        - b.lgamma()
+    )
+
+
+def _arb_log_betainc(a, b, x, upper=False):
+    with flint.ctx.workprec(max(2048, flint.ctx.prec)):
+        y = 1 - x
+        if upper:
+            a, b, x, y = b, a, y, x
+        # Near the mean either tail fits in the working precision. Use the smaller argument.
+        d = a * y - b * x
+        reflect = y < x if d * d * (a + b + 1) <= 36 * a * b else d < 0
+        if reflect:
+            return (-_arb_log_beta_lower(b, a, y, x).exp()).log1p()
+        return _arb_log_beta_lower(a, b, x, y)
+
+
 def r_fdtr(a, b, x):
     return _betainc(a / 2, b / 2, a * x / (b + a * x), b / (b + a * x))
 
@@ -4711,9 +4750,9 @@ A_PM_SQRT_A = D(
 )
 
 
-def ab_mu_pm_sigma(r: Random) -> tuple[float, float, float]:
-    """(a, b, x) with a, b in [100, 1e8] (log), and x in mu +- 6 sigma: the transition region."""
-    a, b = 10 ** r.uniform(2, 8), 10 ** r.uniform(2, 8)
+def ab_mu_pm_sigma(r: Random, max_log: int = 8) -> tuple[float, float, float]:
+    """(a, b, x) with a, b log-uniform from 100 and x in mu +- 6 sigma."""
+    a, b = 10 ** r.uniform(2, max_log), 10 ** r.uniform(2, max_log)
     mu = a / (a + b)
     return a, b, mu + r.uniform(-6, 6) * (mu * (1 - mu) / (a + b + 1)) ** 0.5
 
@@ -6285,6 +6324,25 @@ for f, r in [("betainc", r_betainc), ("betaincc", r_betaincc)]:
         cpp=f == "betainc",
         note="beta_dist",
         timeout=60,
+    )
+for f in ("log_betainc", "log_betaincc"):
+    add(
+        f,
+        "a b x",
+        lambda a, b, x, name=f: _arb(name, a, b, x),
+        D(U(0, 10), U(0, 10), U(0, 1)),
+        D(LU(1e-5, 1e3), LU(1e-5, 1e3), U(0, 1)),
+        # Bound the shapes here to keep beta_lower tractable near the mean.
+        D(
+            sampler=lambda r: ab_mu_pm_sigma(r, 5),
+            label="a, b in [100, 1e5] (log), x in mu +- 6 sigma",
+            pretty=f"{nobreak('a, b', IN, LU(100, 1e5).pretty())} (log), "
+            + nobreak("x", IN, f"\u03bc {PM} 6\u03c3"),
+        ),
+        D(LU(1e-3, 1e5), LU(1e-3, 1e5), U(0, 1)),
+        cpp=False,
+        note="beta_dist",
+        timeout=120,
     )
 for f, r in [("gammaincinv", r_gammaincinv), ("gammainccinv", r_gammainccinv)]:
     add(
@@ -8175,6 +8233,8 @@ def _arb_polylog_complex(s, re, im):
 
 # the same functions in Arb (python-flint), on balls, to check the references (`--arb-check`)
 ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
+    "log_betainc": _arb_log_betainc,
+    "log_betaincc": lambda a, b, x: _arb_log_betainc(a, b, x, upper=True),
     "expn#real": lambda nu, x: x.expint(nu),
     "scaled_expn": lambda nu, x: x * x.exp() * x.expint(nu),
     "fermi_dirac": lambda j, x: -(-x.exp()).polylog(j + 1),

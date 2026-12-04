@@ -388,6 +388,8 @@
 //! | [`betaincinv`]       | Inverse of [`betainc`], $\I_y^{-1}(a,b)$                          |
 //! | [`betaincc`]         | Complement of [`betainc`], $1 - \I_x(a,b)$                        |
 //! | [`betainccinv`]      | Inverse of [`betaincc`]                                           |
+//! | [`log_betainc`]      | Log of [`betainc`], $\ln \I_x(a,b)$                               |
+//! | [`log_betaincc`]     | Log of [`betaincc`], $\ln(1 - \I_x(a,b))$                         |
 //! | [`digamma`]          | The digamma function, $\psi(z)$                                   |
 //! | [`digammainv`]       | Inverse of [`digamma`], $\psi^{-1}(y)$                            |
 //! | [`ln_sub_digamma`]   | Difference $\ln x - \psi(x)$ for positive real input              |

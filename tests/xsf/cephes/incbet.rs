@@ -436,3 +436,68 @@ fn test_betaincc_edge_cases() {
         xsref::np_assert_equal!(&[xsf::betaincc(a, b, x)], &[expected]);
     }
 }
+
+#[test]
+fn test_log_betainc_tails() {
+    // Arb at 2048 bits, with exact binary64 inputs.
+    for (a, b, x, lower, upper) in [
+        (2000.0, 1.0, 0.5, -1_386.294_361_119_890_7, -0.0),
+        (1200.0, 900.0, 0.16, -926.468_406_659_336_9, -0.0),
+        (2.0, 80.0, 0.75, -4.173_789_371_279_973e-47, -106.792_675_025_417_94),
+        (0.001, 7000.0, 0.0001, -0.000_374_133_952_919_678_46, -7.891_083_722_932_034),
+        (7.0, 3.0, 1e-20, -318.778_394_080_710_3, -3.599_999_999_999_998_5e-139),
+        (1.0, 5e-324, 0.7, -744.254_445_162_518_9, -5e-324),
+        (5e-324, 2.0, 0.5, -0.0, -746.084_374_708_510_4),
+        (5e-324, 1.0, 5e-324, -3.676e-321, -737.827_439_566_894_1),
+        // Arb evaluation of a ln(4 x (1 - x)); the omitted terms are below one ulp.
+        (1e306, 1e306, 0.4999, -4.000_000_079_999_121e298, -0.0),
+        (1e308, 1e308, 0.4999, -4.000_000_079_999_121e300, -0.0),
+    ] {
+        xsref::np_assert_allclose!(
+            &[xsf::log_betainc(a, b, x), xsf::log_betaincc(a, b, x)],
+            &[lower, upper],
+            rtol = 5e-15,
+            atol = 0.0
+        );
+    }
+    let tail = -1_386.294_361_119_890_7;
+    xsref::np_assert_allclose!(&[xsf::log_betaincc(1.0, 2000.0, 0.5)], &[tail], rtol = 5e-15);
+    assert_eq!(xsf::log_betainc(1e306, 1e308, 5e-324), f64::NEG_INFINITY);
+
+    // Arb integration in coordinates centered at the mean.
+    let x = 0.5 - 6.0 * f64::EPSILON;
+    xsref::np_assert_allclose!(
+        &[xsf::log_betainc(1e32, 1e32, x)],
+        &[-714.523_644_585_669_3],
+        rtol = 5e-15
+    );
+}
+
+#[test]
+fn test_log_betainc_edge_cases() {
+    let inf = f64::INFINITY;
+    let nan = f64::NAN;
+    for (a, b, x) in [
+        (1.0, 2.0, -0.0),
+        (1.0, 2.0, 1.0),
+        (1.0, 2.0, -5e-324),
+        (1.0, 2.0, 1.1),
+        (1.0, 2.0, nan),
+        (nan, 2.0, 0.5),
+        (1.0, nan, 0.5),
+        (-1.0, 2.0, 0.5),
+        (0.0, 0.0, 0.5),
+        (inf, inf, 0.5),
+        (0.0, 1.0, 0.0),
+        (0.0, 1.0, 0.5),
+        (1.0, 0.0, 0.5),
+        (1.0, 0.0, 1.0),
+        (1.0, inf, 0.5),
+        (inf, 1.0, 0.5),
+    ] {
+        xsref::np_assert_equal!(
+            &[xsf::log_betainc(a, b, x), xsf::log_betaincc(a, b, x)],
+            &[xsf::betainc(a, b, x).ln(), xsf::betaincc(a, b, x).ln()]
+        );
+    }
+}

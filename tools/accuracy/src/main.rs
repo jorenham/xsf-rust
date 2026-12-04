@@ -214,6 +214,8 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("log_gammaincc", &[a, x]) => xsf::log_gammaincc(a, x),
         ("betainc", &[a, b, x]) => xsf::betainc(a, b, x),
         ("betaincc", &[a, b, x]) => xsf::betaincc(a, b, x),
+        ("log_betainc", &[a, b, x]) => xsf::log_betainc(a, b, x),
+        ("log_betaincc", &[a, b, x]) => xsf::log_betaincc(a, b, x),
         ("fdtr", &[a, b, x]) => xsf::fdtr(a, b, x),
         ("fdtrc", &[a, b, x]) => xsf::fdtrc(a, b, x),
         // elliptic integrals
