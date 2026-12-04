@@ -322,6 +322,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`obl_rad2`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_rad2.html)                         | `oblate_radial2_nocv`                               |
 | [`obl_rad2_cv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_rad2_cv.html)                   | `oblate_radial2`                                    |
 | [`owens_t`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.owens_t.html)                           | `owens_t`                                           |
+|                                                                                                                        | `partition`                                         |
 | [`pbdn_seq`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pbdn_seq.html)                         | `pbdn_seq`                                          |
 | [`pbdv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pbdv.html)                                 | `pbdv`                                              |
 | [`pbdv_seq`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pbdv_seq.html)                         | `pbdv_seq`                                          |
