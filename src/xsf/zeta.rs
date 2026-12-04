@@ -899,6 +899,10 @@ pub fn dirichlet_eta(s: f64) -> f64 {
     if z == 0.0 {
         0.0
     } else {
-        -(-d * LN_2).exp_m1() * z
+        z * if s < 0.0 {
+            1.0 - 2.0 * (-s).exp2()
+        } else {
+            -(-d * LN_2).exp_m1()
+        }
     }
 }
