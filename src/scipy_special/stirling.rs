@@ -12,15 +12,10 @@ macro_rules! impl_stirling2_exact {
         impl Stirling2Output for $T {
             #[inline]
             fn stirling2(n: u32, k: u32) -> Self {
-                stirling2_exact(
-                    n,
-                    k,
-                    |n| {
-                        let shift = (u128::BITS + 1).checked_sub(n).unwrap();
-                        Self::try_from(u128::MAX >> shift).ok().unwrap()
-                    },
-                    |factor, value| factor * *value,
-                )
+                stirling2_exact(n, k, |n| {
+                    let shift = (u128::BITS + 1).checked_sub(n).unwrap();
+                    Self::try_from(u128::MAX >> shift).ok().unwrap()
+                })
             }
         }
     )*};
@@ -31,12 +26,7 @@ impl_stirling2_exact!(u8, u16, u32, u64, u128, usize);
 impl Stirling2Output for BigUint {
     #[inline]
     fn stirling2(n: u32, k: u32) -> Self {
-        stirling2_exact(
-            n,
-            k,
-            |n| (Self::ONE << (n - 1)) - Self::ONE,
-            |factor, value| factor * mem::take(value),
-        )
+        stirling2_exact(n, k, |n| (Self::ONE << (n - 1)) - Self::ONE)
     }
 }
 
@@ -101,7 +91,6 @@ fn stirling2_exact<T: Unsigned + NumRef + Clone + TryFrom<u128>>(
     n: u32,
     k: u32,
     two_blocks: impl FnOnce(u32) -> T,
-    mul_cell: impl Fn(T, &mut T) -> T,
 ) -> T {
     if n == k || (n > 0 && k == 1) {
         return T::one();
@@ -122,7 +111,7 @@ fn stirling2_exact<T: Unsigned + NumRef + Clone + TryFrom<u128>>(
     for i in 2..n as usize {
         for j in (1..i.min(k)).rev() {
             let factor = T::try_from((j + 1) as u128).ok().unwrap();
-            n_row[j] = mul_cell(factor, &mut n_row[j]) + &n_row[j - 1];
+            n_row[j] = factor * mem::replace(&mut n_row[j], T::zero()) + &n_row[j - 1];
         }
     }
     n_row.pop().unwrap()

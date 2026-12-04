@@ -83,7 +83,9 @@ trait Stirling1Value: Clone + From<u32> + One + Zero {
 
     fn try_add(&self, rhs: &Self) -> Option<Self>;
     fn try_mul(&self, rhs: &Self) -> Option<Self>;
-    fn try_mul_factor(self, factor: u32) -> Option<Self>;
+    fn try_mul_factor(self, factor: u32) -> Option<Self> {
+        self.try_mul(&Self::from(factor))
+    }
     fn try_mul_ratio(self, numerator: u32, denominator: u32) -> Option<Self>;
 }
 
@@ -97,10 +99,6 @@ impl Stirling1Value for u128 {
 
     fn try_mul(&self, rhs: &Self) -> Option<Self> {
         self.checked_mul(*rhs)
-    }
-
-    fn try_mul_factor(self, factor: u32) -> Option<Self> {
-        self.checked_mul(Self::from(factor))
     }
 
     fn try_mul_ratio(self, numerator: u32, denominator: u32) -> Option<Self> {
@@ -138,10 +136,6 @@ impl Stirling1Value for f64 {
 
     fn try_mul(&self, rhs: &Self) -> Option<Self> {
         Some(*self * *rhs)
-    }
-
-    fn try_mul_factor(self, factor: u32) -> Option<Self> {
-        Some(self * Self::from(factor))
     }
 
     fn try_mul_ratio(self, numerator: u32, denominator: u32) -> Option<Self> {
