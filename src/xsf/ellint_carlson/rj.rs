@@ -564,14 +564,24 @@ pub(super) fn rj_cplx(x: C64, y: C64, z: C64, p: C64) -> C64 {
     let mut xyz = [x, y, z];
     sort_by(&mut xyz, rjimpl::rcmp);
     let [x, y, z] = xyz;
+    if !(y.re < 0.0 && z.re > 0.0 && x.im.abs().min(y.im.abs()) > 0.0) {
+        return ordinary();
+    }
+
+    let value = rj_same_lip(xyz, p, ordinary);
+    if value.re.is_nan() {
+        rj_cut_rotated(xyz, p).unwrap_or(value)
+    } else {
+        value
+    }
+}
+
+#[cold]
+fn rj_same_lip(xyz: [C64; 3], p: C64, ordinary: impl FnOnce() -> C64) -> C64 {
+    let [x, y, z] = xyz;
     // Unlike in xsf, try the shared-lip limit and the repeated-argument formulas.
-    let shared_lip = x.im != 0.0 && y.im != 0.0 && same_sign(x.im, y.im);
-    // The early real-gap cutoff is conservative.
-    let wide_real_gap = (x.re - y.re).abs() > -x.re * SQRT_EPSILON;
-    if !(shared_lip
-        && y.re < 0.0
-        && z.re > 0.0
-        && !wide_real_gap
+    if !(same_sign(x.im, y.im)
+        && (x.re - y.re).abs() <= -x.re * SQRT_EPSILON
         && (p - x.re).is_finite()
         && (z - x.re).is_finite())
     {
@@ -621,6 +631,62 @@ pub(super) fn rj_cplx(x: C64, y: C64, z: C64, p: C64) -> C64 {
         Some(limit) => c64(value.re, limit.im),
         None => prefer_ordinary(ordinary, value),
     }
+}
+
+// Unlike in xsf, rotate the integration ray a quarter turn toward y's lip.
+#[cold]
+fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
+    let crosses_cut = !same_sign(x.im, y.im);
+    if crosses_cut && x.re == y.re {
+        // Rotate the largest imaginary offset to the right.
+        let side = [x.im, y.im, z.im, p.im]
+            .into_iter()
+            .max_by(|a, b| a.abs().total_cmp(&b.abs()))?;
+        if same_sign(x.im, side) {
+            core::mem::swap(&mut x, &mut y);
+        }
+    }
+
+    let u = c64(0.0, -y.im.signum());
+    let args = [x, y, z, p].map(|v| u * v);
+    let norms = args.map(C64::max_norm);
+    // A midpoint panel of relative width sqrt(eps) has O(eps) relative error.
+    let h = norms.into_iter().fold(f64::INFINITY, f64::min) * SQRT_EPSILON;
+    let largest = norms.into_iter().fold(0.0, f64::max);
+    if !(h.is_normal() && (h / largest).is_normal() && args.into_iter().all(|v| v.re > -h)) {
+        return None;
+    }
+
+    let [a, b, c, q] = args;
+    let m = 0.5 * h;
+    let factors = [(a + m).sqrt(), (b + m).sqrt(), (c + m).sqrt(), q + m];
+    let den = common::product(factors, |i| common::frexp(factors[i]));
+    if !den.max_norm().is_normal() {
+        return None;
+    }
+
+    let panel = (3.0 / 2.0) * h / den;
+    let tail = rj(a + h, b + h, c + h, q + h);
+    let rotated = u * u.sqrt() * (panel + tail);
+    let (value, roundoff, scale) = if crosses_cut {
+        // Crossing -x reverses one root and adds twice the integral from -x.
+        let jump = rj(C64::ZERO, y - x, z - x, p - x) * 2.0;
+        let value = jump - rotated;
+        let roundoff = f64::EPSILON * jump.norm() + f64::EPSILON * rotated.norm();
+        (value, roundoff, min_component(value))
+    } else {
+        let roundoff = f64::EPSILON * panel.max_norm() + f64::EPSILON * tail.max_norm();
+        // Each component mixes two parts from each of the two panel and tail terms.
+        let sign_margin = (2.0 * 2.0) * roundoff;
+        if ![rotated.re, rotated.im]
+            .into_iter()
+            .all(|v| v == 0.0 || v.abs() > sign_margin)
+        {
+            return None;
+        }
+        (rotated, roundoff, rotated.max_norm())
+    };
+    (value.is_finite() && roundoff <= CUT_AGREEMENT_TOL * scale).then_some(value)
 }
 
 fn same_sign(u: f64, v: f64) -> bool {

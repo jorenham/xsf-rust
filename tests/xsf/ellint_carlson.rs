@@ -652,7 +652,7 @@ fn test_elliprj_conjugate_cut() {
 }
 
 #[test]
-fn test_elliprj_same_lip_near_negative_cut() {
+fn test_elliprj_near_negative_cut() {
     let x = c64(-0.842_814_680_851_514_1, 3.286_08e-318);
     let y = c64(0.001_870_932_373_571_374_9, 0.0);
     let z = c64(x.re, 4.589_8e-319);
@@ -684,6 +684,31 @@ fn test_elliprj_same_lip_near_negative_cut() {
         }
     }
 
+    // Separated and opposite lips, from Arb at the binary64 inputs.
+    for (a, b, c, pole, expected) in [
+        (
+            c64(-1.0, 0.001),
+            ONE,
+            c64(-1.01, 0.001),
+            2.0 * ONE,
+            c64(-0.163_272_631_592_645_9, -1.107_144_930_786_235_8),
+        ),
+        (x, y, c64(x.re.next_up(), -z.im), p, c64(7.605_910_389_423_587, 14.690_815_587_532_62)),
+    ] {
+        let upper = xsf::elliprj(a, b, c, pole);
+        let lower = xsf::elliprj(c.conj(), a.conj(), b.conj(), pole.conj());
+        xsref::np_assert_allclose!([upper, lower], [expected, expected.conj()], rtol = 5e-15);
+    }
+
+    // Same-lip rotation with a small but resolved real component.
+    for (pole, expected) in [
+        (3.71, [-0.000_553_874_762_856_782_1, -0.705_578_751_770_038_7]),
+        (3.687_405_473_077_489_7, [-0.001_500_471_074_903_065_4, -0.708_976_410_692_736_2]),
+    ] {
+        let value = xsf::elliprj(c64(-1.0, 0.001), c64(-1.01, 0.001), ONE, pole * ONE);
+        xsref::np_assert_allclose!([value.re, value.im], expected, rtol = 1e-13);
+    }
+
     // Arb, including the small imaginary component.
     let x = c64(-1.0, 1e-20);
     let z = c64(1e-60, 0.0);
@@ -691,6 +716,27 @@ fn test_elliprj_same_lip_near_negative_cut() {
     xsref::np_assert_allclose!(
         [actual.re, actual.im],
         [-3e30, -45_000_000_004.712_39],
+        rtol = 5e-15
+    );
+}
+
+#[test]
+fn test_elliprj_opposite_lips_rotation() {
+    // Arb gives the same value for both zero signs on the positive argument.
+    for zero in [0.0, -0.0] {
+        let value = xsf::elliprj(c64(-1.0, 1e-20), c64(-1.0, -0.3), c64(1.0, zero), 2.0 * ONE);
+        xsref::np_assert_allclose!(
+            [value.re, value.im],
+            [2.231_282_298_961_293, -0.087_205_293_290_099_13],
+            rtol = 5e-15
+        );
+    }
+
+    let (x, y, z) = (c64(-1.0, -1e-30), c64(-0.9, 1e-30), c64(0.01, 0.0));
+    let value = xsf::elliprj(x, y, z, c64(1e-20, 0.0));
+    xsref::np_assert_allclose!(
+        [value.re, value.im],
+        [686.696_888_784_576_5, 5.075_788_719_991_628],
         rtol = 5e-15
     );
 }
