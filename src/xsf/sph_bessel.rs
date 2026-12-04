@@ -8,7 +8,9 @@ use core::f64::consts::{FRAC_PI_2, LN_2, LOG2_E, PI};
 
 use num_complex::Complex64;
 
-use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_EPSILON, neg_if_odd, neg_one_pow, next_down_nonneg};
+use crate::utils::{
+    MIN_SUBNORMAL_EXP, SQRT_EPSILON, neg_if_odd, neg_one_pow, next_down_nonneg, pow2,
+};
 use crate::xsf::amos::MACH;
 use crate::xsf::bessel::{
     cyl_bessel_i_c64, cyl_bessel_j_c64, cyl_bessel_j_f64, cyl_bessel_k_c64, cyl_bessel_k_f64,
@@ -272,13 +274,30 @@ fn sph_bessel_overflow(
     const N_MAX: i64 = 1 << 20;
     const GROWTH_MAX: f64 = 1024.0;
 
+    // The binary exponent of the larger part
+    fn exp2(g: C64) -> i32 {
+        frexp_f64(g.linf_norm()).1
+    }
+
+    // `(f_0, f_1)` in units of `2^(e - m)`, rescaled so that all parts are below 1, and the new `e`
+    #[allow(clippy::inline_always)]
+    #[inline(always)] // Avoid two calls per recurrence step.
+    fn rescale(f_0: C64, f_1: C64, e: i64, m: i32) -> (C64, C64, i64) {
+        let de = exp2(f_0).max(exp2(f_1));
+        let (f_0, f_1) = if (f64::MIN_EXP - 1..f64::MAX_EXP).contains(&-de) {
+            let factor = pow2(-de);
+            (f_0 * factor, f_1 * factor)
+        } else {
+            (f_0.ldexp(-de), f_1.ldexp(-de))
+        };
+        (f_0, f_1, e + i64::from(de - m))
+    }
+
     let growth = (-2.0 * x).min(n as f64 * np1(n) / r);
     if !((0..=N_MAX).contains(&n) && r > 0.0 && r <= 0.5 / MACH.0 && growth <= GROWTH_MAX.ln()) {
         return None;
     }
 
-    // The binary exponent of the larger part
-    let exp2 = |g: C64| frexp_f64(g.linf_norm()).1;
     // `1 / z = 2^-m / w`, as `1 / z` overflows for tiny `z`
     let m = exp2(z).min(0);
     let w = z.ldexp(-m);
@@ -293,11 +312,7 @@ fn sph_bessel_overflow(
         let t = f64::MIN_POSITIVE.ldexp(de.clamp(-E_MAX, 0) as i32);
         c64(t, t)
     };
-    // `(f_0, f_1)` in units of `2^(e - m)`, rescaled so that all parts are below 1, and the new `e`
-    let rescale = |f_0: C64, f_1: C64, e: i64| {
-        let de = exp2(f_0).max(exp2(f_1));
-        (f_0.ldexp(-de), f_1.ldexp(-de), e + i64::from(de - m))
-    };
+    let rescale = |f_0, f_1, e| rescale(f_0, f_1, e, m);
 
     // `exp(-x) = 2^q exp(t)` for `|t| <= ln(2) / 2` (reduced in double-double), so that only the
     // final `ldexp` can overflow
@@ -680,8 +695,14 @@ fn sph_bessel_y_jac_c64(n: i64, x: C64) -> C64 {
         return -sph_bessel_y_c64(1, x);
     }
 
-    let out =
-        sph_bessel_y_c64(n.wrapping_sub(1), x) - c64(np1(n), 0.0) * sph_bessel_y_c64(n, x) / x;
+    let f = sph_bessel_y_c64(n, x);
+    if !f.is_finite() && !x.is_real() {
+        if let Some((_, df)) = sph_bessel_y_overflow(n, x) {
+            return df;
+        }
+    }
+
+    let out = sph_bessel_y_c64(n.wrapping_sub(1), x) - c64(np1(n), 0.0) * f / x;
     finite_or(out, || sph_bessel_y_overflow(n, x).map(|f| f.1))
 }
 
@@ -935,8 +956,14 @@ fn sph_bessel_k_jac_c64(n: i64, x: C64) -> C64 {
         return -sph_bessel_k_c64(1, x);
     }
 
-    let out =
-        -sph_bessel_k_c64(n.wrapping_sub(1), x) - c64(np1(n), 0.0) * sph_bessel_k_c64(n, x) / x;
+    let f = sph_bessel_k_c64(n, x);
+    if !f.is_finite() && !x.is_real() {
+        if let Some((_, df)) = sph_bessel_k_overflow(n, x) {
+            return df;
+        }
+    }
+
+    let out = -sph_bessel_k_c64(n.wrapping_sub(1), x) - c64(np1(n), 0.0) * f / x;
     finite_or(out, || sph_bessel_k_overflow(n, x).map(|f| f.1))
 }
 
