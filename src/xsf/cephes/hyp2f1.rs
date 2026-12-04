@@ -1802,7 +1802,9 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
             return try_reciprocal_recur(a, b, c, x).unwrap_or(f64::NAN);
         }
         // Unlike in xsf, retry the exact terminating polynomial in double-double.
-        if outer && (neg_int_a && a == ia || neg_int_b && b == ib) {
+        // Bound each sum by the power-series term limit.
+        let short = |p, ip| p == ip && (-(HYP2F1_MAXITER as f64)..0.0).contains(&p);
+        if outer && (short(a, ia) || short(b, ib)) {
             return hypok_polynomial(a, b, c, x, f64::NAN, neg).unwrap_or(f64::NAN);
         }
         return f64::NAN;
