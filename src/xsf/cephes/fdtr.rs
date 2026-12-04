@@ -157,13 +157,13 @@ pub(crate) fn fdtr(a: f64, b: f64, x: f64) -> f64 {
 // Unlike in xsf, skip the beta integral when a Chernoff bound shows the result rounds to 0 or 1.
 #[inline]
 fn fdtr_rounded_tail(a: f64, b: f64, x: f64, complement: bool) -> Option<f64> {
-    // The upper tail swaps the degrees and takes the reciprocal of x.
+    // For x > 1, swap the degrees and take the reciprocal of x.
     let (a, b, x, one) = if x > 1.0 {
         (b, a, x.recip(), !complement)
     } else {
         (a, b, x, complement)
     };
-    // Below the mean, I_w(a / 2, b / 2) <= (e x (1 + a / b))^(a / 2); 4 > e covers rounding.
+    // For x < 1, I_w(a / 2, b / 2) <= (e x (1 + a / b))^(a / 2); 4 > e covers rounding.
     let base = 4.0 * x * (1.0 + a / b);
     // Below these rounding midpoints the tail rounds to 0, or its complement to 1.
     let cutoff = if one {
