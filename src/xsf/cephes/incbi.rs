@@ -5,7 +5,7 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use super::incbet::{INCBET_TINY, betainc_xy, incbet, incbet_lnpow};
+use super::incbet::{INCBET_TINY, IncbetNorm, betainc_xy, incbet_lnpow, incbet_xy_with_norm};
 use crate::expit;
 use crate::utils::DENORM_MIN;
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
@@ -100,6 +100,16 @@ pub(super) fn incbi(aa: f64, bb: f64, yy0: f64) -> (f64, f64) {
     // `I_x(a, b)` near 1 has lost the low digits of its complement.
     let mut rflg = yy0 > 0.5;
     let (mut a, mut b, mut y0) = frame(rflg);
+    // Unlike in xsf, reuse the beta normalization across trial points.
+    let mut norm = IncbetNorm::default();
+    let mut incbet = |a, b, x| incbet_xy_with_norm(a, b, x, 1.0 - x, None, &mut norm);
+
+    // Unlike in xsf, return 0 if the root rounds to it. As `I_x ~ x^aa`, halving `x = DENORM_MIN`
+    // at most halves `I_x` for `aa <= 1`; the factor 4 also allows for its rounding. Only tiny
+    // `yy0` are tried, to skip this evaluation otherwise.
+    if yy0 < MACHEP && aa <= 1.0 && 4.0 * yy0 < incbet(aa, bb, DENORM_MIN) {
+        return (0.0, 1.0);
+    }
 
     let mut label = 'start: {
         if aa <= 1.0 || bb <= 1.0 {

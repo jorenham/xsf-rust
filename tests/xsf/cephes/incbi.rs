@@ -157,6 +157,9 @@ fn test_betaincinv_subnormal_root() {
         (0.000_387_012_010_057_834_45, 0.75, 1.5e-323),
         (1.491_353_120_956_665_7e-19, 1.0 - f64::EPSILON / 2.0, 5e-324),
         (0.000_686_561_583_716_619, 0.6, 5e-324),
+        // Arb rounding of y^4 on both sides of underflow.
+        (0.25, 1e-82, 0.0),
+        (0.25, 2e-81, 1.5e-323),
     ] {
         assert_eq!(xsf::betaincinv(a, 1.0, y), ref_);
     }
