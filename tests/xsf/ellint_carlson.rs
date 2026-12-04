@@ -785,10 +785,16 @@ fn test_elliprj_adjacent_real_parts_near_cut() {
     xsref::np_assert_allclose!([actual.re, actual.im], expected, rtol = 5e-15);
 
     // Near cancellation of the real component.
-    let x = c64(-1.0, DENORM_MIN);
-    let y = c64(x.re.next_up(), x.im);
-    let actual = xsf::elliprj(x, y, ONE, c64(3.700_259_374_687_619, 0.0));
-    xsref::np_assert_allclose!([actual.im], [-0.708_931_558_450_480_5], rtol = 5e-15);
+    for sign in [1.0, -1.0] {
+        let x = c64(-1.0, sign * DENORM_MIN);
+        let y = c64(x.re.next_up(), x.im);
+        let actual = xsf::elliprj(x, y, ONE, c64(3.700_259_374_687_619, 0.0));
+        xsref::np_assert_allclose!(
+            [actual.re, actual.im],
+            [-7.059_930_501_167_644e-18, -sign * 0.708_931_558_450_480_5],
+            rtol = 5e-15
+        );
+    }
 }
 
 #[test]

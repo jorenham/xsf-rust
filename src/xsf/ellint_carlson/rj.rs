@@ -45,6 +45,7 @@ use super::typing::Num;
 use super::{ELLINT_CARLSON_RERR, argcheck, common};
 use crate::utils::{SQRT_EPSILON, pow2};
 use crate::xsf::c64::{C64, c64};
+use crate::xsf::cephes::dd_real::DoubleDouble;
 use crate::xsf::complex::atanh;
 
 mod rjimpl {
@@ -808,10 +809,11 @@ fn floor_div(error: f64, divisor: f64) -> f64 {
     (error / divisor).max(f64::MIN_POSITIVE)
 }
 
+// Bounds the offset coefficient 3*pi/sqrt(2) on the rotated contour.
+const OFFSET_BOUND: f64 = 8.0;
+
 #[cold]
 fn rj_lip_limit(x: C64, z: C64, p: C64, offset: f64, normwise: bool) -> Option<(C64, f64)> {
-    // Bounds the offset coefficient 3*pi/sqrt(2) on the rotated contour.
-    const OFFSET_BOUND: f64 = 8.0;
     let right = rc_value(if z.is_real() { z } else { c64(z.re, 0.0) }, p)?;
     let a = -x.re;
     // At the shared lip, restore the residue omitted by the principal value RC(z,-a).
@@ -867,18 +869,46 @@ fn rj_repeated(
         return None;
     }
     // Unlike in xsf, average the two repeated-argument integrals.
-    let value = 0.5 * (first + second);
-    let budget = f64::EPSILON * error_scale(value, normwise);
+    let mut value = 0.5 * (first + second);
     let b = -y.re;
     let separation = gap / b;
     let error = |factor: f64, scale| {
         let bound = (factor * separation * separation).max(f64::MIN_POSITIVE);
         [b, scale].into_iter().fold(bound, floor_div)
     };
+    let sqrt_p = p.re.sqrt();
+    let gap_error = error(QUADRATIC_BOUND, sqrt_p);
+    // Unlike in xsf, resolve cancellation in the real RC difference at the midpoint.
+    if z.is_real() && p.is_real() && value.re.abs() < SQRT_EPSILON * value.im.abs() {
+        let a = DoubleDouble::from(-x.re) + 0.5 * (x.re - y.re);
+        let re = rj_midpoint_re(a, z.re, p.re);
+        let offset = x.im.abs() + y.im.abs();
+        let bound = gap_error + OFFSET_BOUND * (offset / b) / b / sqrt_p;
+        if re.is_finite() && bound <= CUT_AGREEMENT_TOL * re.abs() {
+            value.re = re;
+        }
+    }
+    let budget = f64::EPSILON * error_scale(value, normwise);
     // Splitting the ray at b uses |z+t| >= Re z.
-    (error(QUADRATIC_BOUND, p.re.sqrt()) <= budget
+    (gap_error <= budget
         || error(2.0 * (1.0 + rjimpl::ln_ratio(1.0, b, p.re).max(0.0)), z.re.sqrt()) <= budget)
         .then_some(value)
+}
+
+fn rj_midpoint_re(a: DoubleDouble, z: f64, p: f64) -> f64 {
+    // Duplicate RC on the positive square roots.
+    let rc = |mut u: DoubleDouble, mut v: DoubleDouble| {
+        while (u.hi - v.hi).abs() > f64::EPSILON * u.hi {
+            u = (u + v).mul_pwr2(0.5);
+            v = (u * v).sqrt();
+        }
+        3.0 / (u + v.mul_pwr2(2.0))
+    };
+    let root = (a + z).sqrt();
+    let sz = DoubleDouble::from(z).sqrt();
+    let left = sz / root * rc(root, a.sqrt());
+    let right = rc(sz, DoubleDouble::from(p).sqrt());
+    ((left - right) * 3.0 / (a + p)).hi
 }
 
 /// [`rj`] with the number of evaluations that are `left` of [`MAX_NESTED`], `None` if it ran out
