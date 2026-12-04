@@ -1761,6 +1761,42 @@ fn test_hyp1f1_neg_int_a_large_neg_x() {
 }
 
 #[test]
+fn test_hyp1f1_neg_b_polynomial_large_neg_x() {
+    // Arb at the binary64 inputs.
+    let abx = [(-13.0, -140.5, -4e11), (-2.0, -3.5, -2e154)];
+    let actual = abx.map(|(a, b, x)| xsf::hyp1f1(a, b, x));
+    let expected = [-1.430_791_483_878_843_8e123, 4.571_428_571_428_572e307];
+    xsref::np_assert_allclose!(actual, expected, rtol = 1e-15);
+    assert_eq!(xsf::hyp1f1(-2.0, -3.5, -1e300), f64::INFINITY);
+    assert_eq!(xsf::hyp1f1(-3.0, -3.5, -1e300), f64::NEG_INFINITY);
+}
+
+#[test]
+fn test_hyp1f1_neg_b_polynomial_rounding() {
+    // At degree three x is near a root. The degree-four result is well conditioned.
+    let b = -1e7 - 0.5;
+    assert_eq!(xsf::hyp1f1(-4.0, b, b + 4.0 / 3.0), 3.000_000_633_333_512e-14);
+    // The low part puts the result above a subnormal midpoint.
+    assert_eq!(xsf::hyp1f1(-1000.0, -9999.5, -12880.0), 1.627_832_851_497_533_4e-308);
+    let b = -1.25;
+    assert_eq!(xsf::hyp1f1(-1.0, b, -0.2), 0.84);
+    assert_eq!(xsf::hyp1f1(-1.0, b, b).to_bits(), 0);
+    for (b, dx) in [(b, -f64::EPSILON), (b, f64::EPSILON), (-8.875, 136.0 * f64::EPSILON)] {
+        assert_eq!(xsf::hyp1f1(-1.0, b, b + dx), dx / -b);
+    }
+    for x in [-1e6, -1.999e6] {
+        assert_eq!(xsf::hyp1f1(-1e6, -2e6 - 0.5, x).to_bits(), 0);
+    }
+}
+
+#[test]
+fn test_hyp1f1_neg_b_terminating_series() {
+    // Arb at the binary64 inputs.
+    assert_eq!(xsf::hyp1f1(-1e6, -1e9 - 0.5, -1e3), 0.367_879_257_599_524_7);
+    assert_eq!(xsf::hyp1f1(-9.0, -16.25, -10.83), 3.023_880_238_839_397_4e-6);
+}
+
+#[test]
 fn test_hyp1f1_long_laguerre() {
     // Arb at b = 2.5 and x = 3. The recurrence loses accuracy at these degrees.
     let cases = [(-100_000.0, 6.385_968_463_628_578e-6), (-1_000_000.0, 5.349_303_121_651_742e-7)];

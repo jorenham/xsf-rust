@@ -68,7 +68,7 @@ const BOUND_SLACK: f64 = 1.0 + 1.0 / pow2(30);
 /// The largest argument of `exp` in the error bound of `chgm_neg_x_asymptotic`
 const MAX_BOUND_EXP: f64 = 64.0;
 
-/// The (exact) factor that keeps the terms of `chgm_poly`, `rescale_term` and `chgul` in range
+/// The (exact) factor that keeps polynomial recurrences and series terms in range.
 const LOG2_SCALE: i32 = 512;
 const SCALE: f64 = pow2(LOG2_SCALE);
 
@@ -195,7 +195,7 @@ fn chgm_pole_poly(a: f64, b: f64, x: f64) -> f64 {
         // the leading term
         return x.powf(-a);
     }
-    match pole_poly_sum(a, b, x, 0.0) {
+    match terminating_poly_sum(a, b, x, 0.0) {
         // (for x >= 0 the sum is only NaN if it overflows)
         Some((p, _)) if x >= 0.0 && p.is_nan() => f64::INFINITY,
         Some((p, err)) if x >= 0.0 || err <= f64::EPSILON * p.abs() => p,
@@ -204,12 +204,14 @@ fn chgm_pole_poly(a: f64, b: f64, x: f64) -> f64 {
 }
 
 /// `e^l M(a, b, x)` for `b <= a <= 0` from its terms up to degree `-a`, and its error bound.
-fn pole_poly_sum(a: f64, b: f64, x: f64, l: f64) -> Option<(f64, f64)> {
+fn terminating_poly_sum(a: f64, b: f64, x: f64, l: f64) -> Option<(f64, f64)> {
     if a == 0.0 {
         return Some((l.exp(), 0.0));
     }
-    let next_term = |t: Dd, n: f64| t * (Dd::new(a + n) * x / ((b + n) * (n + 1.0)));
-    let (p, err) = hyp1f1_sum(a, b, x.abs(), next_term, Dd::ONE, l, Some(-a as i32))?;
+    let next_term = |t: Dd, n: f64| t * (Dd::new(a + n) * x / (Dd::new(b + n) * (n + 1.0)));
+    // Pad the bound (a+n)/(b+n) <= a/b for four roundings through the tail-ratio division.
+    let radius = x.abs() * (a / b) * (1.0 + 4.0 * f64::EPSILON);
+    let (p, err) = hyp1f1_sum(a, b, radius, next_term, Dd::ONE, l, Some(-a as i32))?;
     Some((p.hi, err))
 }
 
@@ -224,7 +226,7 @@ fn pole_poly_sum(a: f64, b: f64, x: f64, l: f64) -> Option<(f64, f64)> {
 fn chgm_pole_poly_kummer(a: f64, b: f64, x: f64) -> Option<f64> {
     // Q, with e^x in the sum where that would overflow, as in `chgm_series`
     let l = if x > GRADUAL_EXP_X0 { 0.0 } else { x };
-    let (q, err_q) = pole_poly_sum(b - a, b, -x, l)?;
+    let (q, err_q) = terminating_poly_sum(b - a, b, -x, l)?;
     // (none if it underflows)
     let q = Scaled::new(q, 0, err_q / q).map(|q| q.with_l(Dd::new(x - l)));
 
@@ -1079,7 +1081,7 @@ fn hyp1f1_series(
 /// `abs_z = |z|`, for `a > -1`, `b < 0`, or large positive real `z` with `a < -1` and `b > 0`.
 /// The error is bounded for `a >= 1` and `b > 0` and estimated otherwise. Returns `None` if the
 /// series doesn't converge within 100000 terms (a cost bound).
-/// For a pole polynomial with `b <= a <= 0`, `degree` gives the last term before the pole.
+/// For a terminating sum, `degree` gives the last index and `abs_z / (n+1)` bounds `|q_n|`.
 ///
 /// The error estimate (to first order in `u = T::EPS / 2`) is the sum of:
 /// - the tail after the last term `t_N`: `|t_N| |q_N| / (1 - |q_N|)`, which bounds the tail when
@@ -1140,7 +1142,6 @@ fn hyp1f1_sum<T: Term>(
             let q = if last {
                 Some(0.0)
             } else if degree.is_some() {
-                // All remaining ratios are bounded by |z| / (n+2) since b <= a.
                 let q = abs_z / (n + 2.0);
                 (q < 1.0).then_some(q)
             } else {
@@ -1191,6 +1192,20 @@ pub(crate) fn hyp1f1_small_b(a: f64, b: f64, z: C64, hg: C64) -> C64 {
         .map_or(hg, |(m, _)| m / b.abs())
 }
 
+#[inline]
+fn chgm_poly_rescale<T: Term>(p: &mut T, d: &mut T, e: &mut i32) -> f64 {
+    let max = p.norm().max(d.norm());
+    let (shift, scale) = if max < 1.0 / SCALE {
+        (LOG2_SCALE, SCALE)
+    } else if max > SCALE {
+        (-LOG2_SCALE, 1.0 / SCALE)
+    } else {
+        return 1.0;
+    };
+    (*p, *d, *e) = (*p * scale, *d * scale, *e + shift);
+    scale
+}
+
 /// The polynomial `M(-n, b, x)` for `n >= 0` and `b > 0`, using the recurrence of
 /// `xsf::detail::eval_genlaguerre_l`, since `M(-n, b, x) = L_n^(b-1)(x) / binom(n+b-1, n)` (DLMF
 /// 13.6.19).
@@ -1206,18 +1221,80 @@ fn chgm_poly(n: i32, b: f64, x: f64, log_scale: f64) -> f64 {
         let k = f64::from(k);
         d = (d * k - p * x) / (k + b);
         p += d;
-        let max = d.abs().max(p.abs());
-        if max * SCALE < 1.0 {
-            (d, p, e) = (d * SCALE, p * SCALE, e.saturating_add(LOG2_SCALE));
-        } else if max > SCALE {
-            (d, p, e) = (d / SCALE, p / SCALE, e.saturating_sub(LOG2_SCALE));
-        }
+        chgm_poly_rescale(&mut p, &mut d, &mut e);
     }
     if log_scale > GRADUAL_EXP_X0 {
         ldexp_f64(p * log_scale.exp(), -e)
     } else {
         Scaled::new(p, -e, 0.0).map_or(p, |y| y.with_l(log_scale.into()).to_f64().0)
     }
+}
+
+fn chgm_neg_b_poly(a: f64, b: f64, x: f64) -> Option<f64> {
+    let radius = -x * (a / b);
+    let n = -a as i32;
+    // Weighted AM-GM at t = -x bounds the even gamma moment by exp(-radius) + exp(radius-d).
+    if radius > 2.0 * MAXLOG && n % 2 == 0 {
+        let gap = a - b;
+        let d = gap * (-2.0 * a / gap).ln_1p();
+        if d - radius > 2.0 * MAXLOG {
+            return Some(0.0);
+        }
+    }
+    // The absolute terms are bounded by the series for exp(|a*x/b|).
+    if x > b && radius <= MAXLOG / 2.0 {
+        if let Some((p, _)) =
+            terminating_poly_sum(a, b, x, 0.0).filter(|&(p, err)| err <= f64::EPSILON * p.abs())
+        {
+            return Some(p);
+        }
+    }
+
+    // Evaluate the same Laguerre recurrence in p_k and p_{k-1}, collecting
+    // the p_k coefficient before multiplying for accuracy near x = b.
+    let delta = Dd::new(b) - x;
+    // Leave room for the product with the scaled iterate, at most SCALE.
+    let shift = if delta.hi > SCALE / 2.0 {
+        LOG2_SCALE + 1
+    } else {
+        0
+    };
+    let unit = pow2(-shift);
+    let delta = delta * unit;
+    // The coefficient b + 2k - x changes sign only for b < x < b + 2(n - 1).
+    let check = b < x && x < b + 2.0 * f64::from(n - 1);
+    let (mut prev_bound, mut bound) = (0.0, 1.0);
+    let mut below_cutoff = false;
+    let (mut prev, mut p, mut e) = (Dd::ZERO, Dd::ONE, 0);
+    for k in (0..n).map(f64::from) {
+        let q = k * unit;
+        let c = delta + 2.0 * q;
+        (prev, p) = (p * unit, (c * p - prev * q) / (b + k));
+        e -= shift;
+        let scale = chgm_poly_rescale(&mut p, &mut prev, &mut e);
+        if check {
+            // Absolute majorant in the same units as p (unit = 1 in this interval).
+            (prev_bound, bound) =
+                (bound * scale, (c.hi.abs() * bound + k * prev_bound) / -(b + k) * scale);
+            // Each ratio |p|/bound is bounded by the larger of the preceding two.
+            // A factor of two covers the O(n eps) rounding in the majorant.
+            let below = p.hi.abs() < (SQRT_EPSILON / 2.0) * bound;
+            if below && below_cutoff {
+                return None;
+            }
+            below_cutoff = below;
+        }
+    }
+    // Amplification <= 1/sqrt(eps) leaves room for O(n eps^2) roundoff in double-double.
+    if check && !(bound * SQRT_EPSILON <= p.hi.abs()) {
+        return None;
+    }
+    let value = ldexp_f64(p.hi, -e);
+    Some(if value.abs() <= f64::MIN_POSITIVE {
+        p.ldexp(-e - MIN_SUBNORMAL_EXP).round_subnormal_units()
+    } else {
+        value
+    })
 }
 
 /// `hyp1f1_series` for `M(a, b, x) e^min(x0, 0)` (cf. DLMF 13.2.39), where `e^x0` is applied
@@ -1984,8 +2061,28 @@ fn chgm_fallback(
 }
 
 #[inline]
-pub(crate) fn chgm_long_poly(a: f64, b: f64, x: f64) -> Option<f64> {
+pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
     const MIN_TRICOMI_DEGREE: f64 = 32_768.0;
+    // Unlike in xsf, evaluate the terminating polynomial for nonintegral b < a (#2839).
+    if b < a
+        && b != b.trunc()
+        && x < 0.0
+        && x.is_finite()
+        && a >= -MAX_SERIES_ITERATIONS
+        && is_neg_int(a)
+    {
+        // Within a factor of two of the linear root, x - b is exact.
+        if a == -1.0 && (2.0 * b..=0.5 * b).contains(&x) {
+            return Some((x - b) / -b);
+        }
+        // Prefer a short polynomial only when the Kummer argument reaches its degree.
+        let short = x <= a && -a <= f64::from(f64::MANTISSA_DIGITS);
+        let hg = LazyCell::new(|| chgm(x, a, b));
+        if !short && -a > -x * ((b - a) / b) && !hg.is_nan() {
+            return Some(*hg);
+        }
+        return Some(chgm_neg_b_poly(a, b, x).unwrap_or_else(|| *hg));
+    }
     // Unlike in xsf, try the phase-corrected Tricomi expansion before
     // stepping through a long Laguerre recurrence for low positive b.
     if (-MAX_SERIES_ITERATIONS..=-MIN_TRICOMI_DEGREE).contains(&a)
@@ -2007,7 +2104,9 @@ pub(crate) fn chgm_long_poly(a: f64, b: f64, x: f64) -> Option<f64> {
 /// 1. NaNs, `a = 0`, and `a = b` for finite non-pole `b` return at once (scipy/xsf#365). At the
 ///    poles `b = 0, -1, ...`, unless the series terminates before them, so do 1 for `x = 0` and
 ///    NaN otherwise, and else `chgm_pole_poly` if `b >= -10^6 && (x < 0 || a = b)` (no issue).
-/// 2. Non-integer `b - a < 0`, `30 + |b| < -x0 < 100000`, or `b > 0` and `0 < -x0` if rounding
+/// 2. For `-10^6 <= a = -n`, non-integer `b < a` and finite `x0 < 0`, the caller tries the
+///    terminating polynomial (#2839), deferring long recurrences until `chgm` fails.
+///    For non-integer `b - a < 0`, `30 + |b| < -x0 < 100000`, or `b > 0` and `0 < -x0` if rounding
 ///    `b - a` errs by more than a rounding: the series of DLMF 13.2.39 in double-double with the
 ///    exact `b - a`, if its error bound is below `eps` (no issue).
 /// 3. Non-integer `b < 0`: `chgm_neg_b`, if that is accurate (scipy/xsf#365).
