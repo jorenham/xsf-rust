@@ -1,3 +1,5 @@
+use num_bigint::{BigInt, BigUint};
+
 #[test]
 fn test_perm_pos() {
     assert_eq!(xsf::perm(10, 0), 1);
@@ -29,4 +31,16 @@ fn test_perm_k_above_n() {
     assert_eq!(xsf::perm(3, 5), 0);
     assert_eq!(xsf::perm(2.0_f64, 4).to_bits(), 0.0_f64.to_bits());
     assert_eq!(xsf::perm(2.5, 4), -0.9375);
+}
+
+#[test]
+fn test_perm_bigints() {
+    assert_eq!(
+        xsf::perm(BigUint::from(100_u32), 30).to_string(),
+        "7791097137057804874587232499277321440358327700684800000000"
+    );
+    assert_eq!(
+        xsf::perm(BigInt::from(-100), 31).to_string(),
+        "-6929302188520387101229842284582280328759197006078935040000000000"
+    );
 }

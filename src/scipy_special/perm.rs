@@ -1,6 +1,6 @@
-use core::iter;
+use core::{iter, ops::Sub};
 
-use num_traits::{ConstOne, NumOps, Zero};
+use num_traits::{One, Zero};
 
 /// $k$-permutations of $n$ things, $_nP_k$
 ///
@@ -14,7 +14,8 @@ use num_traits::{ConstOne, NumOps, Zero};
 /// [perm]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.perm.html
 ///
 /// # Types
-/// - `N`: Any numeric type supporting basic arithmetic operations
+/// - `N`: A numeric type supporting multiplication and subtraction, including
+///   [`num_bigint::BigUint`] and [`num_bigint::BigInt`].
 ///
 /// # Returns
 /// The number of $k$-permutations of $n$, i.e. $n(n-1)(n-2) \cdots (n-k+1)$, which is 0 if $n$ is a
@@ -29,9 +30,9 @@ use num_traits::{ConstOne, NumOps, Zero};
 /// - [`factorial`](crate::factorial): factorial $n!$, the special case $k = n$
 /// - [`pow_falling`](crate::pow_falling): falling factorial power function
 #[inline]
-pub fn perm<N: NumOps + ConstOne + Zero + Copy>(n: N, k: u32) -> N {
+pub fn perm<N: One + Zero + Sub<Output = N> + Clone>(n: N, k: u32) -> N {
     // n, n - 1, ..., up to a zero factor, past which `j - 1` could underflow
-    let factors = iter::successors(Some(n), |&j| (!j.is_zero()).then(|| j - N::ONE));
+    let factors = iter::successors(Some(n), |j| (!j.is_zero()).then(|| j.clone() - N::one()));
     // (`0..k` first, so that `zip` stops before computing another factor)
-    (0..k).zip(factors).fold(N::ONE, |p, (_, j)| p * j)
+    (0..k).zip(factors).fold(N::one(), |p, (_, j)| p * j)
 }

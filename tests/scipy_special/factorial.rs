@@ -1,3 +1,5 @@
+use num_bigint::BigUint;
+
 const FACT1_5: u8 = 120;
 const FACT1_8: u16 = 40_320;
 const FACT1_12: u32 = 479_001_600;
@@ -77,4 +79,20 @@ fn test_multifactorial_k() {
     assert_eq!(N.map(|n| xsf::multifactorial(n, 2)), [1, 1, 2, 3, 8, 15, 48, 105, 384],);
     assert_eq!(N.map(|n| xsf::multifactorial(n, 3)), [1, 1, 2, 3, 4, 10, 18, 28, 80],);
     assert_eq!(N.map(|n| xsf::multifactorial(n, 4)), [1, 1, 2, 3, 4, 5, 12, 21, 32],);
+}
+
+#[test]
+fn test_factorials_biguint() {
+    let n = BigUint::from(100_u32);
+    let factorial = xsf::factorial(n.clone());
+    assert_eq!(factorial.to_string().len(), 158);
+    assert_eq!(xsf::factorial_checked(n.clone()), Some(factorial));
+
+    let k = BigUint::from(2_u32);
+    let multifactorial = xsf::multifactorial(n.clone(), k.clone());
+    assert_eq!(
+        multifactorial.to_string(),
+        "34243224702511976248246432895208185975118675053719198827915654463488000000000000"
+    );
+    assert_eq!(xsf::multifactorial_checked(n, k), Some(multifactorial));
 }

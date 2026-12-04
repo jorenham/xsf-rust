@@ -1,4 +1,4 @@
-use num_traits::{PrimInt, Unsigned};
+use num_traits::{CheckedMul, Unsigned};
 
 /// $k$-combinations of $n$ things, $_nC_k$
 ///
@@ -9,7 +9,7 @@ use num_traits::{PrimInt, Unsigned};
 /// [comb]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.comb.html
 ///
 /// # Types
-/// - `N`: Any unsigned integer
+/// - `N`: An unsigned integer, including [`num_bigint::BigUint`].
 ///
 /// # Panics
 /// - In debug builds, if the result does not fit in `N` (release builds wrap around).
@@ -19,39 +19,40 @@ use num_traits::{PrimInt, Unsigned};
 /// - [`perm`](crate::perm): $k$-permutations of $n$, $_nP_k$
 /// - [`binom`](crate::binom): the binomial coefficient as a floating point function
 #[inline]
-pub fn comb<N: PrimInt + Unsigned>(n: N, k: N) -> N {
+pub fn comb<N: Unsigned + Clone + Ord + CheckedMul>(n: N, k: N) -> N {
     if n < k {
         N::zero()
     } else {
-        choose(n, k.min(n - k))
+        let complement = n.clone() - k.clone();
+        choose(n, &k.min(complement))
     }
 }
 
 /// `C(n, k)`, as the product of `(n + 1 - j) / j` for `j = 1, ..., k`
 ///
 /// This only overflows if the result does.
-fn choose<N: PrimInt + Unsigned>(n: N, k: N) -> N {
+fn choose<N: Unsigned + Clone + PartialOrd + CheckedMul>(mut m: N, k: &N) -> N {
     // manual unrolling because fold and range require the `std::iter::Step` nightly trait
     let (mut val, mut j) = (N::one(), N::one());
-    while j <= k {
-        let m = n - (j - N::one());
+    while j <= *k {
         val = if let Some(p) = val.checked_mul(&m) {
-            p / j
+            p / j.clone()
         } else {
             // `val m` is a multiple of `j`, so `j / g` divides `m`, as it is coprime to `val / g`;
             // both factors are at most the result
-            let g = gcd(val, j);
-            val / g * (m / (j / g))
+            let g = gcd(val.clone(), j.clone());
+            val / g.clone() * (m.clone() / (j.clone() / g))
         };
         j = j + N::one();
+        m = m - N::one();
     }
     val
 }
 
 /// The greatest common divisor, by Euclid's algorithm
-fn gcd<N: PrimInt>(mut a: N, mut b: N) -> N {
-    while b != N::zero() {
-        (a, b) = (b, a % b);
+fn gcd<N: Unsigned + Clone>(mut a: N, mut b: N) -> N {
+    while !b.is_zero() {
+        (a, b) = (b.clone(), a % b);
     }
     a
 }
@@ -68,7 +69,7 @@ fn gcd<N: PrimInt>(mut a: N, mut b: N) -> N {
 /// [comb]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.comb.html
 ///
 /// # Types
-/// - `N`: Any unsigned integer
+/// - `N`: An unsigned integer, including [`num_bigint::BigUint`].
 ///
 /// # Panics
 /// - In debug builds, if the result does not fit in `N` (release builds wrap around).
@@ -80,10 +81,11 @@ fn gcd<N: PrimInt>(mut a: N, mut b: N) -> N {
 #[inline]
 #[doc(alias = "multiset")]
 #[doc(alias = "multichoose")]
-pub fn comb_rep<N: PrimInt + Unsigned>(n: N, k: N) -> N {
+pub fn comb_rep<N: Unsigned + Clone + Ord + CheckedMul>(n: N, k: N) -> N {
     if n == N::zero() {
         if k == n { N::one() } else { N::zero() }
     } else {
-        choose(n - N::one() + k, k.min(n - N::one()))
+        let n = n - N::one();
+        choose(n.clone() + k.clone(), &k.min(n))
     }
 }
