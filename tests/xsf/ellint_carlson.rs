@@ -744,6 +744,27 @@ fn test_elliprj_signed_zero_lips() {
             xsref::np_assert_allclose!(actual, expected, rtol = 5e-15);
         }
     }
+
+    let pole = f64::from_bits(0x400d_9a21_9648_0182);
+    let near_zero = [f64::NAN, -0.708_931_558_450_480_4];
+    let w = c64(-1.0, 0.0);
+    for (z, p, expected) in [
+        (c64(1.0, -1.0), 2.0 * ONE, [0.176_577_549_486_746_29, -1.157_995_976_534_987]),
+        (ONE, c64(pole, DENORM_MIN), near_zero),
+        (c64(1.0, DENORM_MIN), pole * ONE, near_zero),
+        (ONE, c64(2.0, -0.399_178_074_125_607_9), [f64::NAN, -1.166_674_339_904_188_3]),
+    ] {
+        let upper = xsf::elliprj(w, w, z, p);
+        let lower = xsf::elliprj(w.conj(), w.conj(), z.conj(), p.conj());
+        for actual in [[upper.re, upper.im], [lower.re, -lower.im]] {
+            xsref::np_assert_allclose!(actual, expected, rtol = 5e-15);
+        }
+    }
+
+    for zero in [0.0, -0.0] {
+        let value = xsf::elliprj(c64(-1.0, zero), c64(-1.0, -zero), ONE, 2.0 * ONE);
+        assert!(value.re.is_nan() && value.im.is_nan());
+    }
 }
 
 #[test]
