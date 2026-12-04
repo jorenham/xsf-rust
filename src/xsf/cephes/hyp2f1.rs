@@ -764,8 +764,12 @@ pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
     }
 
     let y = hyp2f1_impl(a, b, c, x, Call::outermost(a, b, c, x));
-    // Unlike in xsf, retry high-degree polynomials after a NaN.
-    if y.is_nan() {
+    // Unlike in xsf, retry a nonfinite result with the scaled recurrence when the Pfaff argument
+    // rounds to 1.
+    if !y.is_finite() && x < 0.0 && x / (x - 1.0) == 1.0 {
+        try_reciprocal_recur(a, b, c, x).unwrap_or(y)
+    } else if y.is_nan() {
+        // Unlike in xsf, retry high-degree polynomials after a NaN.
         huge_polynomial(a, b, c, x).unwrap_or(y)
     } else {
         y
