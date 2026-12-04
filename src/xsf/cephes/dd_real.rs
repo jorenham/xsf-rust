@@ -434,15 +434,25 @@ impl DoubleDouble {
         let j = (8.0 * self.hi).round();
         let t0 = j / 8.0;
         let r = (self - t0) / (self * t0 + 1.0);
-        // The Maclaurin series of atan(r) / r up to r^26 / 27 (|r| <= 1/16, so the next term is
-        // below 2^-116), times the least common multiple of its denominators, so that the
-        // coefficients are integers
         let r2 = -r.square();
+        let sum = Self::atan_tail(r2) * r2 + ATAN_LCM;
+        ATAN_EIGHTHS[j as usize] + sum * r / ATAN_LCM
+    }
+
+    #[inline]
+    fn atan_tail(r2: Self) -> Self {
+        // The tail of atan(r) / r through r^26 / 27, scaled by ATAN_LCM for exact coefficients.
         let mut sum = Self::ZERO;
-        for n in (0..14).rev() {
+        for n in (1..14).rev() {
             sum = sum * r2 + ATAN_LCM / f64::from(2 * n + 1);
         }
-        ATAN_EIGHTHS[j as usize] + sum * r / ATAN_LCM
+        sum
+    }
+
+    /// `self - atan(self)` for `|self| <= 1/16`.
+    pub(crate) fn minus_atan_small(self) -> Self {
+        let r2 = self.square();
+        Self::atan_tail(-r2) * r2 * self / ATAN_LCM
     }
 
     /// `atan2(self, x)` for finite, scaled coordinates with magnitude at most 2.

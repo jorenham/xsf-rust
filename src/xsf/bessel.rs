@@ -8,7 +8,7 @@ use num_complex::Complex;
 use num_traits::ToPrimitive;
 
 use crate::ext::{ln_dd, ln_gamma_stirling};
-use crate::utils::{EGAMMA, FRAC_PI_SQ_6, LN_PI, is_neg_int, mul_exp, neg_if_odd};
+use crate::utils::{EGAMMA, EPSILON_SQ, FRAC_PI_SQ_6, LN_PI, is_neg_int, mul_exp, neg_if_odd};
 use crate::xsf::airy::{airy, airy_scaled};
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, ViaC64, c64};
@@ -1395,25 +1395,50 @@ fn debye_is_accurate(v: f64, x: f64) -> bool {
 /// `J_v - i Y_v = sqrt(2 / (pi w)) S e^(-i xi)` for `xi = w - |v| beta - pi/4`. For `v < 0`,
 /// `beta - pi` replaces `beta` in `xi` (DLMF 10.4.6). The phase is in double-double, as
 /// its rounding error is the error of `J` and `Y` relative to their amplitude.
-fn bessel_jy_debye(v: f64, x: f64) -> (f64, f64) {
-    let (order, v) = (v, v.abs());
+fn bessel_jy_debye(order: f64, x: f64) -> (f64, f64) {
+    let v = order.abs();
     // t = tan(beta / 2), u = tan(pi / 4 - beta / 2)
     let sum_xv = Dd::new(x) + v;
     let t = ((Dd::new(x) - v) / sum_xv).sqrt();
-    let u = (1.0 - t) / (t + 1.0);
     let w = t.hi * sum_xv.hi;
-    let mut beta = FRAC_PI_2_DD - u.atan().mul_pwr2(2.0);
-    if order < 0.0 {
-        beta = beta - FRAC_PI_2_DD.mul_pwr2(2.0);
-    }
-    let sum = ikv_asymptotic_uniform_sums(v, c64(0.0, v / w)).0;
-    // xi - arg(S) = x - shift, as w = x - |v| u
-    let shift = (u + beta) * v + FRAC_PI_2_DD.mul_pwr2(0.5) + sum.im.atan2(sum.re);
-    let (hi, lo) = two_sum(x, -shift.hi);
-    let (sin, cos) = Dd { hi, lo }.sin_cos();
-    let (sin_lo, cos_lo) = shift.lo.sin_cos();
+    let cot = v / w;
+    let shift_error = EPSILON_SQ * x;
+    let direct = shift_error > f64::EPSILON && cot >= 16.0 && {
+        // Error model: 3*4 DD roundings forming q and 33 in the series and phase.
+        // For q = 1/cot <= 1/16, q^26 <= eps^2 bounds the tail v*q^29/29.
+        let phase_error_times_cot_sq = w * (EPSILON_SQ * (45.0 + 3.0 / 29.0) / 3.0);
+        phase_error_times_cot_sq <= f64::EPSILON * (cot * cot)
+    };
+    let angle = if direct {
+        (t * (sum_xv / v)).minus_atan_small()
+    } else {
+        let u = (1.0 - t) / (t + 1.0);
+        let mut beta = FRAC_PI_2_DD - u.atan().mul_pwr2(2.0);
+        if order < 0.0 {
+            beta = beta - FRAC_PI_2_DD.mul_pwr2(2.0);
+        }
+        u + beta
+    };
+    let sum = ikv_asymptotic_uniform_sums(v, c64(0.0, cot)).0;
+    let correction = sum.im.atan2(sum.re);
+    let (j, y) = if direct {
+        let phase = angle * v - FRAC_PI_2_DD.mul_pwr2(0.5) - correction;
+        let (sin, cos) = phase.sin_cos();
+        if order < 0.0 {
+            let jy = rotate(c64(cos, sin), v);
+            (jy.re, jy.im)
+        } else {
+            (cos, sin)
+        }
+    } else {
+        // xi - arg(S) = x - shift, as w = x - |v| u
+        let shift = angle * v + FRAC_PI_2_DD.mul_pwr2(0.5) + correction;
+        let (hi, lo) = two_sum(x, -shift.hi);
+        let (sin, cos) = Dd { hi, lo }.sin_cos();
+        let (sin_lo, cos_lo) = shift.lo.sin_cos();
+        (cos * cos_lo + sin * sin_lo, sin * cos_lo - cos * sin_lo)
+    };
     let amp = (FRAC_2_PI / w).sqrt() * sum.norm();
-    let (j, y) = (cos * cos_lo + sin * sin_lo, sin * cos_lo - cos * sin_lo);
     (amp * j, amp * y)
 }
 
