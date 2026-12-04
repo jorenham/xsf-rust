@@ -1,7 +1,7 @@
 use num_complex::c64;
 
 #[test]
-fn test_ln_minus_digamma() {
+fn test_ln_sub_digamma() {
     // Arb references at 2048 bits, using the exact f64 inputs.
     let x = [6e-309, 1e-300, 0.125, 0.4999, 0.5, 1.0, 2.25, 12.99, 13.0, 1e15, 1e300];
     let expected = [
@@ -17,17 +17,17 @@ fn test_ln_minus_digamma() {
         5e-16,
         5e-301,
     ];
-    xsref::np_assert_allclose!(x.map(xsf::ln_minus_digamma), expected, rtol = f64::EPSILON);
+    xsref::np_assert_allclose!(x.map(xsf::ln_sub_digamma), expected, rtol = f64::EPSILON);
 }
 
 #[test]
-fn test_ln_minus_digamma_special_values() {
+fn test_ln_sub_digamma_special_values() {
     for x in [0.0, -0.0, -1.0, f64::NEG_INFINITY, f64::NAN] {
-        assert!(xsf::ln_minus_digamma(x).is_nan(), "x = {x}");
+        assert!(xsf::ln_sub_digamma(x).is_nan(), "x = {x}");
     }
-    assert_eq!(xsf::ln_minus_digamma(f64::INFINITY).to_bits(), 0);
-    assert_eq!(xsf::ln_minus_digamma(f64::from_bits(1)), f64::INFINITY);
-    assert_eq!(xsf::ln_minus_digamma(f64::MAX), 2.781_342_323_134e-309);
+    assert_eq!(xsf::ln_sub_digamma(f64::INFINITY).to_bits(), 0);
+    assert_eq!(xsf::ln_sub_digamma(f64::from_bits(1)), f64::INFINITY);
+    assert_eq!(xsf::ln_sub_digamma(f64::MAX), 2.781_342_323_134e-309);
 }
 
 xsref::tests! {

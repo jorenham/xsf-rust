@@ -98,7 +98,7 @@ pub(crate) use ndtri::ndtri;
 pub(crate) use owens_t::owens_t;
 pub(crate) use pdtr::{pdtr, pdtrc, pdtri};
 pub use poch::*;
-pub(crate) use psi::{ln_minus_psi, psi};
+pub(crate) use psi::{ln_sub_psi, psi};
 pub(crate) use rgamma::{pow_rgamma, rgamma};
 pub use round::*;
 pub(crate) use scipy_iv::{

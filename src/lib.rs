@@ -390,7 +390,7 @@
 //! | [`betainccinv`]      | Inverse of [`betaincc`]                                           |
 //! | [`digamma`]          | The digamma function, $\psi(z)$                                   |
 //! | [`digammainv`]       | Inverse of [`digamma`], $\psi^{-1}(y)$                            |
-//! | [`ln_minus_digamma`] | Difference $\ln x - \psi(x)$ for positive real input              |
+//! | [`ln_sub_digamma`]   | Difference $\ln x - \psi(x)$ for positive real input              |
 //! | [`trigamma`]         | The trigamma function, $\psi\'(z)$                                |
 //! | [`polygamma`]        | The polygamma function, $\psi^{(n)}(x)$                           |
 //! | [`multigammaln`]     | Log of multivariate gamma, sometimes called the generalized gamma |

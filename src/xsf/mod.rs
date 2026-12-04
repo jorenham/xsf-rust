@@ -84,7 +84,7 @@ pub use cephes::{
     pow_falling, pow_falling_ln, pow_rising, pow_rising_ln, round,
 };
 pub use cosine::{cosine_cdf, cosine_invcdf};
-pub use digamma::{digamma, ln_minus_digamma};
+pub use digamma::{digamma, ln_sub_digamma};
 pub use digammainv::digammainv;
 pub use ellint_carlson::{elliprc, elliprd, elliprf, elliprg, elliprj};
 pub use ellip::{

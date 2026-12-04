@@ -388,10 +388,14 @@ def r_trigamma(x):
         return mp.psi(1, x)
 
 
-def r_ln_minus_digamma(x):
+def _arb_ln_sub_digamma(x: flint.arb) -> flint.arb:
+    return x.log() - x.digamma()
+
+
+def r_ln_sub_digamma(x):
     # Subtracting at x = 1e300 loses about 1000 bits.
     with flint.ctx.workprec(2048):
-        return mp.mpf(ARB["ln_minus_digamma"](flint.arb(x)))
+        return mp.mpf(_arb_ln_sub_digamma(flint.arb(x)))
 
 
 def r_digammainv(y):
@@ -6348,9 +6352,9 @@ add(
     note="multibetaln",
 )
 add(
-    "ln_minus_digamma",
+    "ln_sub_digamma",
     "x",
-    r_ln_minus_digamma,
+    r_ln_sub_digamma,
     D(U(0, 20)),
     D(LU(1e-300, 1e300)),
     cpp=False,
@@ -8153,7 +8157,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "gamma": lambda x: x.gamma(),
     "rgamma": lambda x: x.rgamma(),
     "digamma": lambda x: x.digamma(),
-    "ln_minus_digamma": lambda x: x.log() - x.digamma(),
+    "ln_sub_digamma": _arb_ln_sub_digamma,
     "polygamma": lambda n, x: flint.acb(x).polygamma(n),
     "erfinv": lambda y: y.erfinv(),
     "erfcinv": lambda y: y.erfcinv(),

@@ -28,6 +28,17 @@ const PSI_A: [f64; 7] = [
 ];
 const PSI_CORR_MAX: f64 = 1.0e17;
 
+// Coefficients 2k/(2k+1), from highest degree to lowest.
+const PSI_STEP_COEFFS: [f64; 28] = {
+    let mut coefficients = [0.0; 28];
+    let mut k = coefficients.len();
+    while k > 0 {
+        coefficients[coefficients.len() - k] = (2 * k) as f64 / (2 * k + 1) as f64;
+        k -= 1;
+    }
+    coefficients
+};
+
 const PSI_Y: f32 = 0.995_581_6;
 
 const PSI_ROOT1: f64 = 1_569_415_565.0 / 1_073_741_824.0;
@@ -95,14 +106,12 @@ fn psi_corr_step(x: f64) -> f64 {
     let z = r * r;
     // Bound the tail by 2r^(2n+3)/(1-r^2), using r <= 1/2 or r <= 1/3.
     // These orders keep the recurrence truncation below 2^-55 relative to the result.
-    let n = if x < 1.0 { 28 } else { 17 };
-    let p = (1..=n)
-        .rev()
-        .fold(0.0, |p, k| p * z + f64::from(2 * k) / f64::from(2 * k + 1));
+    let n = if x < 1.0 { PSI_STEP_COEFFS.len() } else { 17 };
+    let p = polevl(z, &PSI_STEP_COEFFS[PSI_STEP_COEFFS.len() - n..]);
     (2.0 * r * z) * p
 }
 
-pub(crate) fn ln_minus_psi(x: f64) -> f64 {
+pub(crate) fn ln_sub_psi(x: f64) -> f64 {
     // The first omitted term bounds the relative truncation error by
     // (3617/4080)/x^15. 13 is the first integer making it less than 2^-55.
     const ASY_MIN: f64 = 13.0;
@@ -110,9 +119,9 @@ pub(crate) fn ln_minus_psi(x: f64) -> f64 {
     if x <= 0.0 || x.is_nan() {
         return f64::NAN;
     }
-    if x <= f64::EPSILON / 2.0 {
-        // The pole dominates the logarithm and the bounded digamma term.
-        return x.ln() - psi(x);
+    if x.is_subnormal() {
+        // The logarithm and bounded digamma term cannot cross a reciprocal rounding midpoint.
+        return 1.0 / x;
     }
     if x < 0.5 {
         let q = 1.0 / x;
