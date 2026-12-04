@@ -296,6 +296,19 @@ fn test_hyp2f1_tiny_upper_huge_negative_x() {
 }
 
 #[test]
+fn test_hyp2f1_tiny_upper_before_pole() {
+    // Arb at exact f64 inputs. Covers early series exit and polynomial cancellation.
+    let ulp = 2f64.powi(-45);
+    for (a, b, c, x, expected) in [
+        (-80.0, 1e-18, -153.0 - ulp, -58.0, 6.570_148_330_975_397e75),
+        (-198.0, -1e-15, -271.0 + 2.0 * ulp, -3.0, -2.799_253_013_443_514),
+    ] {
+        let values = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+        np_assert_allclose!(values, [expected; 2], rtol = 5e-15);
+    }
+}
+
+#[test]
 fn test_hyp2f1_tiny_upper_balance_minus_one() {
     let (a, b) = (0.527, 3.7e-16);
     let (p, q) = (-0.1, -2e-7);

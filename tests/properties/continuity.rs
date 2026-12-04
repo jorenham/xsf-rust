@@ -167,10 +167,21 @@ fn hyp2f1_double_zero() {
 
 /// The known failures of `hyp2f1` for real arguments
 fn known_hyp2f1(a: f64, b: f64, c: f64, x: f64) -> bool {
+    // The private cutoff of the #2241 fix.
+    const HYP2F1_EPS: f64 = 1e-13;
+    let tiny = a.abs().min(b.abs());
+    let ic = c.round();
+    let ends = |p: f64| is_pole(p) && ic < p;
+    let tiny_upper_before_pole = x < -1.0
+        && tiny < HYP2F1_EPS
+        && ic < 0.0
+        && c != ic
+        && (c - ic).abs() <= HYP2F1_EPS
+        && (ends(a) || ends(b));
     let tiny_c_negative_x = c != 0.0 && c.abs() <= NEAR_POLE && x < -1.0 && a > 0.0 && b > 0.0;
-    pole_distance(c) <= NEAR_POLE && !tiny_c_negative_x
+    (pole_distance(c) <= NEAR_POLE && !tiny_c_negative_x || (tiny < f64::EPSILON && x < -1.0))
+        && !tiny_upper_before_pole
         || (x == 1.0 && (c - a - b <= 0.0 || is_pole(a) || is_pole(b)))
-        || (a.abs().min(b.abs()) < f64::EPSILON && x < -1.0)
         || ((a == c || b == c) && x < -1.0)
 }
 
