@@ -1363,6 +1363,44 @@ fn test_hyp1f1_complex_asymptotic_transition() {
 }
 
 #[test]
+fn test_hyp1f1_complex_large_parameters() {
+    // Arb
+    for (a, b, z, expected) in [
+        (2e4, 4e3, c64(1.0, -16.0), c64(-57.120_023_511_674_67, 273.877_397_270_337_04)),
+        (2.34e5, 1.76e5, c64(0.0, 60.7), c64(0.561_249_150_141_469_3, -0.833_195_017_800_477_3)),
+        (
+            170.0,
+            350.0,
+            c64(-15.0, 54.0),
+            c64(2.292_461_068_430_703_7e-4, 1.294_050_714_596_467_7e-4),
+        ),
+        (0.5, 1e6, c64(-36.0, 70.0), c64(0.999_981_998_648_652_1, 3.499_810_997_976_25e-5)),
+        (125.0, 90.0, c64(12.0, 11.0), c64(-6_929_589.227_544_166, 13_445_752.691_524_465)),
+    ] {
+        xsref::np_assert_allclose!([xsf::hyp1f1(a, b, z)], [expected], rtol = 2e-15);
+    }
+}
+
+#[test]
+fn test_hyp1f1_complex_unresolved_phase() {
+    let actual = xsf::hyp1f1(1e100, 3e100, c64(0.0, 1e34));
+    if !(actual.re.is_nan() && actual.im.is_nan()) {
+        // Arb, from the beta integral.
+        let expected = c64(-0.803_324_066_304_443_3, 0.595_542_143_341_757_5);
+        xsref::np_assert_allclose!([actual], [expected], rtol = 2e-15);
+    }
+}
+
+#[test]
+fn test_hyp1f1_complex_large_finite_result() {
+    let z = c64(-1e300, 1.0);
+    assert_eq!(xsf::hyp1f1(-1.0, 1.0, z), c64(1e300, -1.0));
+    for b in [0.0, -1.0, f64::from(i32::MIN)] {
+        assert_eq!(xsf::hyp1f1(1.0, b, z), c64(f64::INFINITY, 0.0));
+    }
+}
+
+#[test]
 fn test_hyp1f1_complex_pole_polynomial() {
     let ab_z = [
         (-1.0, -10.0, c64(1.0, 1.0)),
