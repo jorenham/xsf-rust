@@ -118,15 +118,11 @@ pub fn superfactorial<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
 /// - [`factorial`]: factorial $n!$
 #[inline]
 pub fn hyperfactorial<N: Unsigned + Clone + PartialOrd>(mut n: N) -> N {
-    let mut product = N::one();
+    // n (n - 1) ... k for k = n, ..., 1 has each factor j exactly j times
+    let (mut product, mut tail) = (N::one(), N::one());
     while !n.is_zero() {
-        let mut power = N::one();
-        let mut exponent = n.clone();
-        while !exponent.is_zero() {
-            power = power * n.clone();
-            exponent = exponent - N::one();
-        }
-        product = product * power;
+        tail = tail * n.clone();
+        product = product * tail.clone();
         n = n - N::one();
     }
     product
