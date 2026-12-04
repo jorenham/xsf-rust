@@ -91,15 +91,17 @@ fn incbet_log_tail(a: f64, b: f64, x: f64, y: f64) -> f64 {
 
 /// Log of the regularized incomplete Beta function, $\ln \I_x(a,b)$
 ///
-/// Defined as $\ln(\B_x(a,b) / \B(a,b))$ for $a,b > 0$ and $0 \le x \le 1$ [^DLMF].
-/// Accurate also where $\I_x(a,b)$ underflows, or is close to 1.
-/// Zero or infinite shapes and out-of-domain arguments give `betainc(a, b, x).ln()`.
+/// # Definition
 ///
-/// # See also
-/// - [`betainc`](crate::betainc): Regularized incomplete Beta function, $\I_x(a,b)$
-/// - [`log_betaincc`]: Log of its complement, $\ln(1 - \I_x(a,b))$
+/// $$ \ln \I_x(a,b) = \ln {\B_x(a,b) \over \B(a,b)} $$
+///
+/// for $a,b > 0$ and $0 \le x \le 1$ [^DLMF].
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
+///
+/// # See also
+/// - [`betainc`](crate::betainc): Regularized incomplete Beta function $\I_x(a,b)$
+/// - [`log_betaincc`]: Log of its complement, $\ln(1 - \I_x(a,b))$
 #[must_use]
 pub fn log_betainc(a: f64, b: f64, x: f64) -> f64 {
     log_betainc_xy(a, b, x, 1.0 - x)
@@ -107,15 +109,17 @@ pub fn log_betainc(a: f64, b: f64, x: f64) -> f64 {
 
 /// Log of the complement of the regularized incomplete Beta function, $\ln(1 - \I_x(a,b))$
 ///
-/// Defined as $\ln \I_{1-x}(b,a)$ for $a,b > 0$ and $0 \le x \le 1$ [^DLMF].
-/// Accurate also where $1 - \I_x(a,b)$ underflows, or is close to 1.
-/// Zero or infinite shapes and out-of-domain arguments give `betaincc(a, b, x).ln()`.
+/// # Definition
+///
+/// $$ \ln(1 - \I_x(a,b)) = \ln \I_{1-x}(b,a) $$
+///
+/// for $a,b > 0$ and $0 \le x \le 1$ [^DLMF].
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E4>.
 ///
 /// # See also
 /// - [`betaincc`](crate::betaincc): Complement of the regularized incomplete Beta function
 /// - [`log_betainc`]: Log of the regularized incomplete Beta function, $\ln \I_x(a,b)$
-///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E4>.
 #[must_use]
 pub fn log_betaincc(a: f64, b: f64, x: f64) -> f64 {
     if x < 0.0 {
