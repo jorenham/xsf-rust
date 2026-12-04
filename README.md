@@ -60,6 +60,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`boxcox1p`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.boxcox1p.html)                         | `boxcox1p`                                          |
 | [`btdtria`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.btdtria.html)                           | `btdtria`                                           |
 | [`btdtrib`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.btdtrib.html)                           | `btdtrib`                                           |
+|                                                                                                                        | `catalan`                                           |
 | [`cbrt`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.cbrt.html)                                 | `cbrt`                                              |
 |                                                                                                                        | `cdf_cvm`                                           |
 |                                                                                                                        | `cdf_cvm_inf`                                       |

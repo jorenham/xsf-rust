@@ -35,18 +35,22 @@ fn choose<N: Unsigned + Clone + PartialOrd + CheckedMul>(mut m: N, k: &N) -> N {
     // manual unrolling because fold and range require the `std::iter::Step` nightly trait
     let (mut val, mut j) = (N::one(), N::one());
     while j <= *k {
-        val = if let Some(p) = val.checked_mul(&m) {
-            p / j.clone()
-        } else {
-            // `val m` is a multiple of `j`, so `j / g` divides `m`, as it is coprime to `val / g`;
-            // both factors are at most the result
-            let g = gcd(val.clone(), j.clone());
-            val / g.clone() * (m.clone() / (j.clone() / g))
-        };
+        val = mul_div_exact(val, &m, &j);
         j = j + N::one();
         m = m - N::one();
     }
     val
+}
+
+/// `value * factor / divisor` for an exact division, without overflowing if the result fits.
+fn mul_div_exact<N: Unsigned + Clone + CheckedMul>(value: N, factor: &N, divisor: &N) -> N {
+    if let Some(product) = value.checked_mul(factor) {
+        product / divisor.clone()
+    } else {
+        // After cancelling gcd(value, divisor), the remaining divisor divides factor.
+        let g = gcd(value.clone(), divisor.clone());
+        value / g.clone() * (factor.clone() / (divisor.clone() / g))
+    }
 }
 
 /// The greatest common divisor, by Euclid's algorithm
@@ -88,4 +92,45 @@ pub fn comb_rep<N: Unsigned + Clone + Ord + CheckedMul>(n: N, k: N) -> N {
         let n = n - N::one();
         choose(n.clone() + k.clone(), &k.min(n))
     }
+}
+
+/// Catalan number $C_n$
+///
+/// # Definition
+///
+/// $$ C_n = \frac{1}{n+1}\binom{2n}{n} $$
+///
+/// See [OEIS A000108](https://oeis.org/A000108).
+///
+/// # Maximum `n`
+///
+/// Anything larger than the maximum `n` for the given unsigned integer type will overflow.
+///
+/// | type     | `n <= _` |
+/// |----------|---------:|
+/// | [`u8`]   |        6 |
+/// | [`u16`]  |       11 |
+/// | [`u32`]  |       19 |
+/// | [`u64`]  |       36 |
+/// | [`u128`] |       69 |
+///
+/// [`num_bigint::BigUint`] has no fixed maximum.
+///
+/// # See also
+/// - [`comb`]: binomial coefficient
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Keep the same-type public signature"
+)]
+#[inline]
+pub fn catalan<N: Unsigned + Clone + Ord + CheckedMul>(n: N) -> N {
+    let two = N::one() + N::one();
+    let (mut k, mut value) = (N::one(), N::one());
+    // C_k = C_{k-1} 2 (2k - 1) / (k + 1)
+    while k < n {
+        k = k + N::one();
+        let factor = two.clone() * (k.clone() + k.clone() - N::one());
+        value = mul_div_exact(value, &factor, &(k.clone() + N::one()));
+    }
+    value
 }

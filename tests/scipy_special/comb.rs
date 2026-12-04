@@ -81,3 +81,16 @@ fn test_comb_biguint() {
     assert_eq!(result.to_string(), "90548514656103281165404177077484163874504589675413336841320");
     assert_eq!(xsf::comb_rep(BigUint::from(101_u32), k), result);
 }
+
+#[test]
+fn test_catalan() {
+    assert_eq!([0_u8, 1, 2, 3, 4, 5, 6].map(xsf::catalan), [1, 1, 2, 5, 14, 42, 132]);
+    assert_eq!(xsf::catalan(11_u16), 58_786);
+    assert_eq!(xsf::catalan(19_u32), 1_767_263_190);
+    assert_eq!(xsf::catalan(36_u64), 11_959_798_385_860_453_492);
+    assert_eq!(xsf::catalan(69_u128), 337_485_502_510_215_975_556_783_793_455_058_624_700);
+    assert_eq!(
+        xsf::catalan(BigUint::from(75_u16)).to_string(),
+        "1221395654430378811828760722007962130791020"
+    );
+}
