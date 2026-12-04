@@ -7,9 +7,8 @@
 
 use core::f64::consts::LN_2;
 
-use crate::utils::{EGAMMA, MIN_SUBNORMAL_EXP, SQRT_EPSILON, pow2};
+use crate::utils::{EGAMMA, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
 use crate::xsf::cephes::consts::MACHEP;
-use crate::xsf::cephes::dd_real::frexp_f64;
 use crate::xsf::cephes::igam::{igam, igamc};
 use crate::xsf::cephes::incbet::{betainc_xy, betainc_xy_lambda, incbet};
 use crate::xsf::cephes::incbi::{betainccinv_refine, incbi};
@@ -155,36 +154,24 @@ pub(crate) fn fdtr(a: f64, b: f64, x: f64) -> f64 {
     }
 }
 
-// Unlike in xsf, skip the beta integral when a Chernoff bound certifies rounding to 0 or 1.
+// Unlike in xsf, skip the beta integral when a Chernoff bound shows the result rounds to 0 or 1.
 #[inline]
 fn fdtr_rounded_tail(a: f64, b: f64, x: f64, complement: bool) -> Option<f64> {
-    // One bit for the sum in the bound below and two for e < 4.
-    const EXTRA_BITS: i32 = 3;
-    const X_LIMIT: f64 = pow2(-EXTRA_BITS);
-    if (X_LIMIT..=1.0 / X_LIMIT).contains(&x) || !(a.is_normal() && b.is_normal() && x.is_normal())
-    {
-        return None;
-    }
-    let reflect = x > 1.0;
-    let x_exp = frexp_f64(x).1;
-    // For the upper tail, swap the degrees and bound 1 / x by 2^(1 - x_exp).
-    let (a, b, x_exp) = if reflect {
-        (b, a, 1 - x_exp)
+    // The upper tail swaps the degrees and takes the reciprocal of x.
+    let (a, b, x, one) = if x > 1.0 {
+        (b, a, x.recip(), !complement)
     } else {
-        (a, b, x_exp)
+        (a, b, x, complement)
     };
-    // Below the mean, I_w(A, B) <= (e w (A + B) / A)^A <= (e x (1 + a / b))^A, with A = a / 2.
-    // Bound a / b by 2^(ea - eb + 1).
-    let ratio_exp = frexp_f64(a).1 - frexp_f64(b).1 + 1;
-    let bound_exp = x_exp + ratio_exp.max(0) + EXTRA_BITS;
-    let one = reflect ^ complement;
+    // Below the mean, I_w(a / 2, b / 2) <= (e x (1 + a / b))^(a / 2); 4 > e covers rounding.
+    let base = 4.0 * x * (1.0 + a / b);
     // Below these rounding midpoints the tail rounds to 0, or its complement to 1.
     let cutoff = if one {
         -f64::from(f64::MANTISSA_DIGITS + 1)
     } else {
         f64::from(MIN_SUBNORMAL_EXP - 1)
     };
-    (0.5 * a * f64::from(bound_exp) < cutoff).then_some(if one { 1.0 } else { 0.0 })
+    (base < 1.0 && 0.5 * a * base.log2() < cutoff).then_some(if one { 1.0 } else { 0.0 })
 }
 
 /// `(fdtr, fdtrc)` if `a x` or `w` is subnormal (as they round), `w < eps` and `b` is finite, else

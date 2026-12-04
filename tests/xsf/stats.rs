@@ -1105,9 +1105,9 @@ fn test_fdtr_huge_dfn_rounded_w() {
 
 #[test]
 fn test_fdtr_fdtrc_rounded_tail() {
-    // `b + a x` overflows in the beta argument
+    // The beta argument denominator overflows.
     assert_eq!(xsf::fdtrc(f64::MAX, f64::MAX, 0.001), 1.0);
-    // the tails round to the smallest subnormal; from Arb
+    // Both tails round to the smallest subnormal.
     let tiny = f64::from_bits(1);
     assert_eq!(xsf::fdtr(4.0, 2.0, 2.0_f64.powi(-538)), tiny);
     assert_eq!(xsf::fdtrc(2.0, 4.0, 2.0_f64.powi(538)), tiny);
