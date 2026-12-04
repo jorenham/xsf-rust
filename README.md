@@ -430,3 +430,4 @@ lists the functions that SciPy computes with another library than xsf.
 | [`yvp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.yvp.html)                                   | `bessel_y_prime`                                    |
 | [`zeta`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.zeta.html)                                 | `riemann_zeta`, `zeta`                              |
 | [`zetac`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.zetac.html)                               | `zetac`                                             |
+|                                                                                                                        | `dirichlet_eta`                                     |

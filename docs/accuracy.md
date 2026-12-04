@@ -1732,10 +1732,16 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>riemann_zeta</code></td><td>Re z ∈ [−20, 20]<br>Im z ∈ ±⁠[20, 1000] (log)</td><td align="right" nowrap>5,000</td><td align="right" nowrap><b><samp>1.9e-12</samp></b></td><td align="right" nowrap><b><samp>4.1e-15</samp></b></td><td align="right" nowrap><samp>2.1e-09</samp></td><td align="right" nowrap><samp>4.6e-15</samp></td><td align="right" nowrap>66.7%</td></tr>
 <tr><td><code>zetac</code><sup>*</sup></td><td>x ∈ [−20, 20]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.3e-13</samp></td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap><b><samp>1.2e-13</samp></b></td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap>92.7%</td></tr>
 <tr><td><code>zetac</code><sup>*</sup></td><td>x ∈ ±⁠[10⁻³⁰⁰, 1000] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>3.2e-14</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>3.2e-14</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>99.8%</td></tr>
+<tr><td><code>dirichlet_eta</code><sup>†</sup></td><td>s ∈ [−20, 20]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>4.4e-12</samp></td><td align="right" nowrap><samp>3.2e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>dirichlet_eta</code><sup>†</sup></td><td>s ∈ 1 − [10⁻³⁰⁰, 1] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>3.6e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>dirichlet_eta</code><sup>†</sup></td><td>s ∈ 1 + [10⁻³⁰⁰, 1] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>6.3e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>dirichlet_eta</code><sup>†</sup></td><td>s ∈ [20, 1000] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>5.5e-17</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 </tbody>
 </table>
 
 <sup>*</sup> Ill-conditioned near the zeros, where the largest errors are.
+
+<sup>†</sup> Arb reference.
 
 ### Harmonic numbers
 

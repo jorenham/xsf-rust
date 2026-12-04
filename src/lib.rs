@@ -609,11 +609,12 @@
 //!
 //! # Zeta functions
 //!
-//! | Function         | Description                                                |
-//! | ---------------- | ---------------------------------------------------------- |
-//! | [`zeta`]         | Hurwitz zeta function $\zeta(z,q)$ for real or complex $z$ |
-//! | [`riemann_zeta`] | Riemann zeta function $\zeta(z)$ for real or complex $z$   |
-//! | [`zetac`]        | $\zeta(x) - 1$ for real $x$                                |
+//! | Function          | Description                                                |
+//! | ----------------- | ---------------------------------------------------------- |
+//! | [`zeta`]          | Hurwitz zeta function $\zeta(z,q)$ for real or complex $z$  |
+//! | [`riemann_zeta`]  | Riemann zeta function $\zeta(z)$ for real or complex $z$     |
+//! | [`zetac`]         | $\zeta(x) - 1$ for real $x$                                 |
+//! | [`dirichlet_eta`] | Dirichlet eta function $\eta(s)$ for real $s$              |
 //!
 //! ## Harmonic numbers
 //!
