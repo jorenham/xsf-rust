@@ -30,7 +30,7 @@ fn rounding_bound(m: u32) -> f64 {
 
 /// A double-double `hi + lo`, with the algorithms of Joldes, Muller and Popescu, "Tight and
 /// rigorous error bounds for basic building blocks of double-word arithmetic" (2017)
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Dd {
     hi: f64,
     lo: f64,
@@ -99,6 +99,11 @@ impl Dd {
             lo: sign * self.lo,
         }
     }
+}
+
+/// Whether c - 1 = a + b, including the rounding of both sums.
+pub(super) fn unit_balance(a: f64, b: f64, c: f64) -> bool {
+    Dd::two_sum(c, -1.0) == Dd::two_sum(a, b)
 }
 
 /// The terminating `pFq(a; b; x)`, and a tolerance for its evaluation

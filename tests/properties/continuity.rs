@@ -199,6 +199,8 @@ const INNER_SERIES_RADIUS: f64 = 0.9;
 const INVERSE_CONNECTION_RADIUS: f64 = 1.1;
 // Include annulus failures beyond the shared near-pole tolerance.
 const ANNULUS_NEAR_UPPER_POLE: f64 = 1e-4;
+// Covered reach of the paired connection, from a lower pole and from z = 1.
+const PAIRED_NEAR_POLE: f64 = 1e-4;
 
 /// Exclusions shared by the complex `hyp2f1` continuity tests.
 fn known_hyp2f1_complex(a: f64, b: f64, c: f64, re: f64, im: f64) -> bool {
@@ -224,10 +226,21 @@ fn known_hyp2f1_complex_balanced(a: f64, b: f64, c: f64, re: f64, im: f64) -> bo
     let r = re.hypot(im);
     let in_annulus = (INNER_SERIES_RADIUS..=INVERSE_CONNECTION_RADIUS).contains(&r);
     let near_negative_lower_pole = c.round() < 0.0 && almost_int(c);
+    // The nonintegral unit-balance connection near a negative lower pole (#2791).
+    let lower_pole_offset = pole_distance(c);
+    let distance_from_one = (1.0 - re).hypot(im);
+    let paired = gap.round() == 1.0
+        && !super::exact::unit_balance(a, b, c)
+        && c.round() < 0.0
+        && lower_pole_offset <= PAIRED_NEAR_POLE
+        && a.abs().min(b.abs()) <= 1.0
+        && 0.0 < distance_from_one
+        && distance_from_one <= PAIRED_NEAR_POLE;
     known_hyp2f1_complex(a, b, c, re, im)
         // #2838
         || (re != 0.0
             && almost_int(gap)
+            && !paired
             && [a, b].into_iter().any(|p| {
                 p.round() < 0.0
                     && ((in_annulus && pole_distance(p) <= ANNULUS_NEAR_UPPER_POLE)
