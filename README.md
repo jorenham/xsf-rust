@@ -193,6 +193,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`hyp2f1`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.hyp2f1.html)                             | `hyp2f1`                                            |
 |                                                                                                                        | `hyp2f2`                                            |
 |                                                                                                                        | `hyp3f2`                                            |
+|                                                                                                                        | `hyperfactorial`                                    |
 | [`hyperu`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.hyperu.html)                             | `hypu`                                              |
 |                                                                                                                        | `hyppfq`                                            |
 | [`i0`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.i0.html)                                     | `bessel_i0`                                         |
@@ -403,6 +404,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`stdtrit`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtrit.html)                           | `stdtri`                                            |
 | [`stirling2`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stirling2.html)                       | `stirling2`                                         |
 | [`struve`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.struve.html)                             | `struve_h`                                          |
+|                                                                                                                        | `superfactorial`                                    |
 | [`tandg`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.tandg.html)                               | `tandg`                                             |
 | [`tklmbda`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.tklmbda.html)                           | `tukeylambdacdf`                                    |
 |                                                                                                                        | `trivariate_normal_cdf`                             |

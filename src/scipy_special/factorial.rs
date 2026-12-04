@@ -59,6 +59,81 @@ pub fn factorial_checked<N: Unsigned + Clone + PartialOrd + CheckedMul>(n: N) ->
     multifactorial_checked(n, N::one())
 }
 
+/// Superfactorial $\mathrm{sf}(n)$
+///
+/// # Definition
+///
+/// $$ \mathrm{sf}(n) = \prod_{k=1}^n k! $$
+///
+/// See [OEIS A000178](https://oeis.org/A000178).
+///
+/// # Maximum `n`
+///
+/// Anything larger than the maximum `n` for the given unsigned integer type will overflow.
+///
+/// | type     | `n <= _` |
+/// |----------|---------:|
+/// | [`u8`]   |        3 |
+/// | [`u16`]  |        5 |
+/// | [`u32`]  |        6 |
+/// | [`u64`]  |        8 |
+/// | [`u128`] |       11 |
+///
+/// [`num_bigint::BigUint`] has no fixed maximum.
+///
+/// # See also
+/// - [`factorial`]: factorial $n!$
+/// - [`hyperfactorial`]: hyperfactorial $H(n)$
+#[inline]
+pub fn superfactorial<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
+    let mut product = N::one();
+    let mut factorial = N::one();
+    let mut k = N::zero();
+    while k < n {
+        k = k + N::one();
+        factorial = factorial * k.clone();
+        product = product * factorial.clone();
+    }
+    product
+}
+
+/// Hyperfactorial $H(n)$
+///
+/// # Definition
+///
+/// $$ H(n) = \prod_{k=1}^n k^k $$
+///
+/// See [OEIS A002109](https://oeis.org/A002109).
+///
+/// # Maximum `n`
+///
+/// Anything larger than the maximum `n` for the given unsigned integer type will overflow.
+///
+/// | type     | `n <= _` |
+/// |----------|---------:|
+/// | [`u8`]   |        3 |
+/// | [`u16`]  |        4 |
+/// | [`u32`]  |        5 |
+/// | [`u64`]  |        7 |
+/// | [`u128`] |        9 |
+///
+/// [`num_bigint::BigUint`] has no fixed maximum.
+///
+/// # See also
+/// - [`factorial`]: factorial $n!$
+/// - [`superfactorial`]: superfactorial $\mathrm{sf}(n)$
+#[inline]
+pub fn hyperfactorial<N: Unsigned + Clone + PartialOrd>(mut n: N) -> N {
+    // n (n - 1) ... k for k = n, ..., 1 has each factor j exactly j times
+    let (mut product, mut tail) = (N::one(), N::one());
+    while !n.is_zero() {
+        tail = tail * n.clone();
+        product = product * tail.clone();
+        n = n - N::one();
+    }
+    product
+}
+
 /// Multifactorial $n!_{(k)}$ for positive $k$
 ///
 /// Corresponds to [`scipy.special.factorialk(n, k, exact=True)`][factorialk].

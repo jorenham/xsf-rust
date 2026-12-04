@@ -38,7 +38,10 @@ pub use convex_analysis::{entr, huber, kl_div, pseudo_huber, rel_entr};
 pub use diric::diric;
 pub use ellip_harm::ellip_harm;
 pub use ellip_harm_2::{ellip_harm_2, ellip_normal};
-pub use factorial::{factorial, factorial_checked, multifactorial, multifactorial_checked};
+pub use factorial::{
+    factorial, factorial_checked, hyperfactorial, multifactorial, multifactorial_checked,
+    superfactorial,
+};
 pub use hypergeometric::{hyp0f0, hyp0f1, hyp1f0};
 pub use log_gammainc::{log_gammainc, log_gammaincc};
 pub use logsumexp::{log_softmax, logsumexp, softmax};
