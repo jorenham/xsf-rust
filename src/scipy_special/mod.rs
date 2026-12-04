@@ -33,7 +33,7 @@ pub use cdflib::{
     nbdtrik, nbdtrin, ncfdtr, ncfdtri, ncfdtridfd, ncfdtridfn, ncfdtrinc, nctdtr, nctdtridf,
     nctdtrinc, nctdtrit, pdtrik, stdtridf,
 };
-pub use comb::{comb, comb_rep};
+pub use comb::{catalan, comb, comb_rep};
 pub use convex_analysis::{entr, huber, kl_div, pseudo_huber, rel_entr};
 pub use diric::diric;
 pub use ellip_harm::ellip_harm;

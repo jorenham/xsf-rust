@@ -584,9 +584,10 @@
 //!
 //! # Integer sequences
 //!
-//! | Function | Description       |
-//! | -------- | ----------------- |
-//! | [`bell`] | Bell number $B_n$ |
+//! | Function    | Description          |
+//! | ----------- | -------------------- |
+//! | [`bell`]    | Bell number $B_n$    |
+//! | [`catalan`] | Catalan number $C_n$ |
 //!
 //! # Factorials
 //!
