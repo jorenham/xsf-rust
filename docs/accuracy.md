@@ -1,7 +1,7 @@
 # Accuracy
 
 Relative error versus mpmath of xsf-rust 0.8.0-dev, the C++ [xsf](https://github.com/scipy/xsf)
-it is translated from (commit [`cd3bbcd`](https://github.com/scipy/xsf/tree/cd3bbcd3f33448166f6a39f4071b6b65b037ee22)), and
+it is translated from (commit [`e8d6b6b`](https://github.com/scipy/xsf/tree/e8d6b6b933d4ac878b6ac68fbd1bf902e30de592)), and
 the Rust standard library where it has the function. Where xsf lacks a function, SciPy 1.18.1
 or NumPy 2.5.5 takes its place.
 
@@ -1897,7 +1897,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>logaddexp2</code><sup>*‡</sup></td><td>x, y ∈ [−100, 100]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>3.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>3.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>logaddexp2</code><sup>*‡</sup></td><td>x, y ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>3.1e-15</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>3.1e-15</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>exprel</code></td><td>x ∈ [−2, 2]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>2.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>exprel</code></td><td>x ∈ ±⁠[10⁻³⁰⁰, 709] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>99.9%</td></tr>
+<tr><td><code>exprel</code></td><td>x ∈ ±⁠[10⁻³⁰⁰, 709] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>sinc</code><sup>*‡</sup></td><td>x ∈ [−10, 10]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>2.9e-16</samp></b></td><td align="right" nowrap><b><samp>1.2e-16</samp></b></td><td align="right" nowrap><samp>1.4e-12</samp></td><td align="right" nowrap><samp>5.7e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>21.2%</td></tr>
 <tr><td><code>sinc</code><sup>*‡</sup></td><td>x ∈ ±⁠[10⁻³⁰⁰, 10¹⁵] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>2.6e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap>❗<samp>2.0e+291</samp></td><td align="right" nowrap><samp>3.0e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>95.5%</td></tr>
 </tbody>

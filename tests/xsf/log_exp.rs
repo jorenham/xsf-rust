@@ -24,7 +24,14 @@ fn test_expit_subnormal() {
 #[test]
 fn test_exprel_below_zero() {
     // exprel(x) = 1 + x / 2 + O(x^2) rounds to the float below 1 for -eps < x < -eps / 2
-    assert_eq!(xsf::exprel(-1.7e-16), 1.0 - f64::EPSILON / 2.0);
+    for (x, expected) in [
+        (-1.998_401_444_325_281_8e-16, 0.999_999_999_999_999_9),
+        (-1.7e-16, 0.999_999_999_999_999_9),
+        (-1.110_223_024_625_156_8e-16, 0.999_999_999_999_999_9),
+        (-1.110_223_024_625_156_5e-16, 1.0),
+    ] {
+        assert_eq!(xsf::exprel(x), expected, "x = {x}");
+    }
     assert_eq!(xsf::exprel(-9e-8_f32), 1.0 - f32::EPSILON / 2.0);
 }
 
