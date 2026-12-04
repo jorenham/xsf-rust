@@ -716,7 +716,8 @@ def generate(
     if len(picks) > IDENTITY_ROWS:
         step = (len(picks) - 1) / (IDENTITY_ROWS - 1)
         picks = [picks[round(j * step)] for j in range(IDENTITY_ROWS)]
-    residuals = pool.map(residual, [(table, sig, args) for args in picks])
+    # (see `domain_diff.compare` for the chunksize)
+    residuals = pool.map(residual, [(table, sig, args) for args in picks], chunksize=1)
     for args, res in zip(picks, residuals, strict=True):
         if res is None or not res <= AGREE:
             problems.append(f"the identity fails at {args}: {res}")
