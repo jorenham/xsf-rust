@@ -530,6 +530,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         }
         if retry_series {
             let (sum, error) = cchg_series_dd(original_a, b, original_z, r, chg);
+            // Unlike in xsf, return the DD series when its rounded result meets tolerance.
             if error <= f64::EPSILON * sum.linf_norm() {
                 return sum;
             }
@@ -729,32 +730,42 @@ fn cchg_band(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> {
     // Kummer reflection reduces the peak term. Sterbenz's lemma makes b-a exact.
     let reflect = 0.5 * a <= b && b < 2.0 * a;
     let (a, w) = if reflect { (b - a, -z) } else { (a, z) };
-    cchg_fixed(a, b, w, r, if reflect { z } else { C64::ZERO })
+    cchg_fixed(a, b, w, r, if reflect { z } else { C64::ZERO }, None)
 }
 
 // DLMF 13.2.2 in backward (Horner) order, multiplied by exp(lift).
-fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, lift: C64) -> Option<C64> {
+fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, lift: C64, magnitude: Option<f64>) -> Option<C64> {
     use num_bigint::BigInt;
 
-    // Bound the term count times the maximum Horner accumulator width.
+    // Bound the sum of Horner accumulator widths.
     const MAX_BIT_STEPS: i32 = 1 << 26;
     const SIGNIFICAND_BITS: i32 = f64::MIN_EXP - MIN_SUBNORMAL_EXP;
     let r = r * BOUND_SLACK;
     // max(1, |a|) gives a decreasing upper bound on the term ratios.
     let ratio = |j| kummer_term(r, a.abs().max(1.0), b, j);
-    if ratio(MAX_TERMS + 1) >= 1.0 {
+    let terminates = is_nonpos_int(a) && -a < f64::from(MAX_TERMS);
+    if !terminates && ratio(MAX_TERMS + 1) >= 1.0 {
         return None;
     }
     // Move the binary exponent of the Kummer factor into the fixed-point scale.
     let exponent = (lift.re / LN_2).round() as i32;
-    // Two errors (tail and grid) and a residual exponential of at most sqrt(2).
-    let target = (MIN_SUBNORMAL_EXP - 3 - exponent).min(0);
+    // At a known magnitude, resolve a rounding unit to another significand. Otherwise
+    // use a subnormal unit, allowing for tail, grid and the residual exponential.
+    let target = magnitude
+        .map_or((MIN_SUBNORMAL_EXP - 3 - exponent).min(0), |s| frexp_f64(s).1 - SIGNIFICAND_BITS)
+        - SIGNIFICAND_BITS;
     let (mut log_term, mut peak) = (0.0, 0.0_f64);
+    let mut growing = 0_i32;
     let (n, prec, growth) = (1..=MAX_TERMS).find_map(|n| {
         // Horner division loses < 2 grid units, weighted by |t_j| for j < n.
-        let growth = (peak.ceil() + f64::from(n.ilog2()) + 3.0) as i32;
-        let prec = (growth - target).min(MAX_BIT_STEPS / n - growth);
+        let padding = i32::try_from(n.ilog2()).unwrap() + 3;
+        let peak_bits = peak.ceil() as i32;
+        let growth = peak_bits + padding;
+        // Only the prefix with ratios above one can amplify the Horner accumulator.
+        let remaining = MAX_BIT_STEPS - growing.saturating_mul(peak_bits);
+        let prec = (growth - target).max(0).min(remaining / n - padding);
         let q = ratio(n);
+        growing += i32::from(q > 1.0);
         log_term += q.log2();
         peak = peak.max(log_term);
         // Stop when |t_n|/(1-q) fits the grid error, allowing a bit for log roundoff.
@@ -762,7 +773,7 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, lift: C64) -> Option<C64> {
             || (q < 1.0 && log_term + 1.0 <= f64::from(growth - prec) + (-q).ln_1p() / LN_2);
         (ends || prec < 0).then_some((n, prec, growth))
     })?;
-    if prec < 0 {
+    if prec < 0 || (magnitude.is_some() && growth - prec > target) {
         return None;
     }
     let (a, b, ab_shift) = fixed::pair(a, b);
@@ -897,10 +908,10 @@ fn cchg_endpoints(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> 
     let sum = u + v;
     let error = eu + ev;
     let size = sum.linf_norm();
-    if !(sum.is_finite()
-        && size.is_normal()
-        && error <= (SKIP_RECURRENCE_TOL - f64::EPSILON) * size)
-    {
+    // Allow for rounding both values on the common scale.
+    let rounding = 2.0 * f64::EPSILON * size;
+    let budget = SKIP_RECURRENCE_TOL * size - rounding;
+    if !(sum.is_finite() && size.is_normal() && error <= budget) {
         return None;
     }
     if shift > 0.0 {
@@ -912,10 +923,18 @@ fn cchg_endpoints(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> 
         {
             return None;
         }
-    } else if previous.is_finite() {
-        // Keep a previous value within tolerance if the endpoints cannot resolve the difference.
-        let difference = (previous - sum).linf_norm();
-        if difference <= 2.0 * error && difference + error <= SKIP_RECURRENCE_TOL * size {
+    }
+    if previous.is_finite() {
+        let scaled = c64(mul_exp(previous.re, -shift), mul_exp(previous.im, -shift));
+        let difference = (scaled - sum).norm();
+        if difference <= error && difference + error <= budget {
+            // Resolve disagreement beyond roundoff without a final Kummer rotation.
+            if difference > rounding {
+                return Some(
+                    cchg_fixed(a.hi, b, z, r, C64::ZERO, Some(previous.linf_norm()))
+                        .unwrap_or(previous),
+                );
+            }
             return Some(previous);
         }
     }
@@ -1000,7 +1019,9 @@ fn cchg_series_dd(a: f64, b: f64, z: C64, r: f64, previous: C64) -> (C64, f64) {
     let err_im = ((32.0 * EPSILON_SQ * err_im + (n + 2.0) * majorant) / r) / b * a * z.im.abs();
     // In a cancelling component accept the series if its estimated error is less than half
     // the difference from the asymptotic expansion (as in the recurrence check in cchg).
-    let best = |series: f64, err: f64, old: f64| {
+    let best = |value: Dd, err: f64, old: f64| {
+        let err = err + value.lo.abs();
+        let series = value.hi;
         if !old.is_finite() || err <= (f64::EPSILON * series.abs()).max(0.5 * (series - old).abs())
         {
             (series, err)
@@ -1012,14 +1033,14 @@ fn cchg_series_dd(a: f64, b: f64, z: C64, r: f64, previous: C64) -> (C64, f64) {
         let (sin, cos) = (-z.im).sin_cos();
         let exp = (-z.re).exp();
         let project = |wr: f64, wi: f64, old| {
-            let component = ((re * wr + im * wi) * exp).hi;
+            let component = (re * wr + im * wi) * exp;
             let err = wr.abs() * err_re + wi.abs() * err_im;
             let err = err + 4.0 * f64::EPSILON * ((wr * re.hi).abs() + (wi * im.hi).abs());
             best(component, err * exp, old)
         };
         (project(cos, -sin, previous.re), project(sin, cos, previous.im))
     } else {
-        (best(re.hi, err_re, previous.re), best(im.hi, err_im, previous.im))
+        (best(re, err_re, previous.re), best(im, err_im, previous.im))
     };
     (c64(re, im), er.hypot(ei))
 }
@@ -3588,11 +3609,20 @@ fn chgus_near_1(x: f64, a: f64, e: f64, id: &mut i32) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{chgm_neg_x_asymptotic, chgu, chguit, chgus};
+    use super::{C64, c64, cchg_series_dd, chgm_neg_x_asymptotic, chgu, chguit, chgus};
 
     /// Whether the relative error is within the estimated digits
     fn digits_ok(u: f64, expected: f64, id: i32) -> bool {
         (u / expected - 1.0).abs() < 10f64.powi(-id)
+    }
+
+    #[test]
+    fn test_cchg_series_dd_rounding_error() {
+        let z = c64(4.8, 24.4);
+        let (sum, error) = cchg_series_dd(1.76, 1.91, z, z.norm(), C64::ZERO);
+        // Arb at the binary64 inputs gives the rounded pair and its absolute error.
+        assert_eq!(sum, c64(46.656_325_171_487_985, -63.180_244_119_473_22));
+        assert!(error >= 3.273_943_587_982_61e-15, "{error:e}");
     }
 
     #[test]
