@@ -4,13 +4,14 @@
 //! Copyright 1984, 1987, 1989 by Stephen L. Moshier
 //! Direct inquiries to 30 Frost Street, Cambridge, MA 02140
 
-use std::f64::consts::{E, FRAC_PI_2, TAU};
+use std::f64::consts::{E, TAU};
 
 use crate::utils::SQRT_FRAC_2_PI;
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::lanczos::{LANCZOS_G, lanczos_sum_expg_scaled};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::cephes::zeta;
+use crate::xsf::trig::cephes_sinpi;
 
 /// Riemann zeta(x) - 1
 /// for integer arguments between 0 and 30.
@@ -213,9 +214,8 @@ fn zeta_reflection(x: f64) -> f64 {
         return 0.0;
     }
 
-    /* Reduce the argument to sine */
-    let x_shift = x % 4.0;
-    let mut small_term = -SQRT_FRAC_2_PI * (FRAC_PI_2 * x_shift).sin();
+    // Unlike in xsf, sinpi keeps the phase exact near the zeros.
+    let mut small_term = -SQRT_FRAC_2_PI * cephes_sinpi(hx);
     small_term *= lanczos_sum_expg_scaled(x + 1.0) * zeta(x + 1.0, 1.0);
 
     /* Group large terms together to prevent overflow */
