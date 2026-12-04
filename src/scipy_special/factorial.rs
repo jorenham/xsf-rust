@@ -59,6 +59,79 @@ pub fn factorial_checked<N: Unsigned + Clone + PartialOrd + CheckedMul>(n: N) ->
     multifactorial_checked(n, N::one())
 }
 
+/// Superfactorial $\mathrm{sf}(n) = \prod_{k=1}^n k!$ ([OEIS A000178](https://oeis.org/A000178))
+///
+/// The empty product is $\mathrm{sf}(0) = 1$.
+///
+/// # Maximum `n`
+///
+/// Anything larger than the maximum `n` for the given unsigned integer type will overflow.
+///
+/// | type     | `n <= _` |
+/// |----------|---------:|
+/// | [`u8`]   |        3 |
+/// | [`u16`]  |        5 |
+/// | [`u32`]  |        6 |
+/// | [`u64`]  |        8 |
+/// | [`u128`] |       11 |
+///
+/// [`usize`] follows the limit for its bit width. [`num_bigint::BigUint`] has no fixed maximum.
+///
+/// # See also
+/// - [`factorial`]: factorial $n!$
+#[inline]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Keep the same-type public signature"
+)]
+pub fn superfactorial<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
+    let mut product = N::one();
+    let mut factorial = N::one();
+    let mut k = N::zero();
+    while k < n {
+        k = k + N::one();
+        factorial = factorial * k.clone();
+        product = product * factorial.clone();
+    }
+    product
+}
+
+/// Hyperfactorial $H(n) = \prod_{k=1}^n k^k$ ([OEIS A002109](https://oeis.org/A002109))
+///
+/// The empty product is $H(0) = 1$.
+///
+/// # Maximum `n`
+///
+/// Anything larger than the maximum `n` for the given unsigned integer type will overflow.
+///
+/// | type     | `n <= _` |
+/// |----------|---------:|
+/// | [`u8`]   |        3 |
+/// | [`u16`]  |        4 |
+/// | [`u32`]  |        5 |
+/// | [`u64`]  |        7 |
+/// | [`u128`] |        9 |
+///
+/// [`usize`] follows the limit for its bit width. [`num_bigint::BigUint`] has no fixed maximum.
+///
+/// # See also
+/// - [`factorial`]: factorial $n!$
+#[inline]
+pub fn hyperfactorial<N: Unsigned + Clone + PartialOrd>(mut n: N) -> N {
+    let mut product = N::one();
+    while !n.is_zero() {
+        let mut power = N::one();
+        let mut exponent = n.clone();
+        while !exponent.is_zero() {
+            power = power * n.clone();
+            exponent = exponent - N::one();
+        }
+        product = product * power;
+        n = n - N::one();
+    }
+    product
+}
+
 /// Multifactorial $n!_{(k)}$ for positive $k$
 ///
 /// Corresponds to [`scipy.special.factorialk(n, k, exact=True)`][factorialk].

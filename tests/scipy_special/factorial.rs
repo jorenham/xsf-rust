@@ -45,6 +45,26 @@ fn test_factorial_checked_overflow() {
     assert_eq!(xsf::factorial_checked(35_u128), None);
 }
 
+#[test]
+fn test_superfactorial() {
+    assert_eq!([0_u16, 1, 2, 3, 4, 5].map(xsf::superfactorial), [1, 1, 2, 12, 288, 34_560]);
+    assert_eq!(
+        xsf::superfactorial(BigUint::from(20_u8)).to_string(),
+        "127442031238161076418723266959124572809405357648039968146460747862108601584519\
+         2873311847341571189522511934190056991170232320000000000000000000000000000000000"
+    );
+}
+
+#[test]
+fn test_hyperfactorial() {
+    assert_eq!([0_u16, 1, 2, 3, 4].map(xsf::hyperfactorial), [1, 1, 4, 108, 27_648]);
+    assert_eq!(
+        xsf::hyperfactorial(BigUint::from(15_u8)).to_string(),
+        "808964493720696635283542546544828676197520735416089908518751853288169656424180\
+         656111616000000000000000000000000000000"
+    );
+}
+
 const FACT2_7: u8 = 105;
 const FACT2_12: u16 = 46_080;
 const FACT2_20: u32 = 3_715_891_200;
