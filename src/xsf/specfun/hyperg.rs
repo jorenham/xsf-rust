@@ -10,7 +10,9 @@ use super::hyp1f1_recurrence::{
     MAX_SERIES_ITERATIONS, hyp1f1_b_recurrence, hyp1f1_neg_a, hyp1f1_neg_b,
 };
 use super::{SPECFUN_INF, cgama, gamma2, psi_spec};
-use crate::ext::{Scaled, add_exp, gamma_quot, ln_dd, ln_gamma, mul_gamma_ratio};
+use crate::ext::{
+    Scaled, abs_gamma_ratio_dd, add_exp, gamma_quot, ln_dd, ln_gamma, mul_gamma_ratio,
+};
 use crate::numpy::sinc;
 use crate::utils::{
     EGAMMA, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, is_neg_int, is_nonpos_int, mul_exp,
@@ -1883,7 +1885,7 @@ pub(crate) fn chgu(
     //          DIGITS_REC --- Estimated digits of HU by the recurrence in a, else unchanged
     //                         (unlike in xsf)
     // Routines called:
-    //      (1) CHGUS for small x ( MD=1 )
+    //      (1) CHGUS for small x, or the x = 0 limit ( MD=1 )
     //      (2) CHGUL for large x ( MD=2 )
     //      (3) CHGUBI for integer b ( MD=3 )
     //      (4) CHGUIT for numerical integration ( MD=4 )
@@ -1895,9 +1897,25 @@ pub(crate) fn chgu(
     let mut id_rec_result = None;
 
     let aa = a - b + 1.0;
+    *isfer = 0;
+    // Unlike in xsf, return the x = 0 limit when Gamma(1 + a - b) overflows and its
+    // relative correction is below roundoff.
+    // Integrating 1 - exp(-xt) <= xt in DLMF 13.4.4 gives 0 <= 1 - U(x) / U(0) <= ax / (-b).
+    if x <= MACHEP
+        && a >= 1.0
+        && b < 0.0
+        && (MAXGAM..f64::INFINITY).contains(&aa)
+        && x < MACHEP * (-b / a)
+    {
+        let c = 1.0 - Dd::new(b);
+        if let Some(u) = abs_gamma_ratio_dd([c], [c + a]) {
+            *md = 1;
+            *digits = super::subnormal_digits(u, f64::from(ID_MIN)) as i32;
+            return u;
+        }
+    }
     // (as a and b change for b <= a < 1)
     let (a_arg, b_arg) = (a, b);
-    *isfer = 0;
     // NOTE: `(int)a` (and `(int)aa` below) is UB in C++ if out of `int` range (incl.
     // inf/NaN; GCC/x86 gives INT_MIN); here it saturates. Either way an out-of-range value never
     // compares equal, so the results of these comparisons are the same.
