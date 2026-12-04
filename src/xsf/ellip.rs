@@ -5,7 +5,7 @@ use num_complex::Complex64;
 use super::{elliprc, elliprf, elliprj, phase::Quadrant};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD};
-use crate::xsf::cephes::ellpj;
+use crate::xsf::cephes::{ELLPJ_TINY_M, ellpj};
 
 /// Bulirsch's general complete elliptic integral $\mathrm{cel}(k_c, p, a, b)$
 ///
@@ -375,8 +375,75 @@ pub trait EllipjArg: crate::sealed::Sealed + Sized {
 impl EllipjArg for f64 {
     #[inline]
     fn ellipj(self, m: f64) -> (Self, Self, Self, Self) {
-        ellpj(self, m)
+        const DIRECT_LIMIT: f64 = 8.0; // Crossover for phase loss in the unreduced AGM.
+        const NEGATIVE_AGM_LIMIT: f64 = -10.0; // Avoid amplitude reversals for more negative m.
+        let x = self.abs();
+        let limit = if m <= NEGATIVE_AGM_LIMIT || 1.0 - m <= f64::EPSILON.sqrt() {
+            FRAC_PI_4
+        } else {
+            DIRECT_LIMIT
+        };
+        let long = if m < 0.0 {
+            ((1.0 - m) * x) * x > limit * limit
+        } else {
+            x > limit
+        };
+        // Unlike in xsf, reduce large real arguments by quarter periods.
+        if long && x.is_finite() && m.is_finite() && m < 1.0 && m != 0.0 {
+            ellipj_real_reduced(self, m)
+        } else {
+            ellpj(self, m)
+        }
     }
+}
+
+fn ellipj_real_reduced(u: f64, m: f64) -> (f64, f64, f64, f64) {
+    let (x, mc_scaled, scale) = if m < 0.0 {
+        let mc = 1.0 - Dd::new(m);
+        let scale = mc.sqrt();
+        (scale * u.abs(), MC_SCALE / mc, scale.hi)
+    } else {
+        (Dd::new(u.abs()), MC_SCALE - Dd::new(m * MC_SCALE), 1.0)
+    };
+    if !x.is_finite() || mc_scaled == MC_SCALE {
+        return ellpj(u, m);
+    }
+
+    let direct_error = if m > 0.0 && m < ELLPJ_TINY_M {
+        let shift = 0.25 * m * x.hi;
+        if shift <= f64::EPSILON {
+            return ellpj(u, m);
+        }
+        // The quadratic rotation error scales with the smaller component.
+        let (s, c) = u.sin_cos();
+        shift * (f64::EPSILON + m + shift * (s.abs().min(c.abs()) + shift))
+    } else if m < 0.0 && 1.0 - m == 1.0 {
+        // The tiny-m expansion loses the negative-m scaling of u.
+        0.5 * -m * x.hi
+    } else {
+        f64::EPSILON * x.hi // Phase rounding in the unreduced AGM.
+    };
+    let reduced = ellipj_reduced(x, mc_scaled, m == 0.5, Some(direct_error));
+    let Ok((s, c, d, q)) = reduced else {
+        let (s, c, d, am) = ellpj(u, m);
+        let am = if let Err(ReductionError::QuarterCountOverflow(period)) = reduced {
+            // The bounded periodic correction is sub-ulp.
+            (FRAC_PI_2_DD * (x / period)).hi.copysign(u)
+        } else {
+            am
+        };
+        return (s, c, d, am);
+    };
+    let (s, c, d) = if m < 0.0 {
+        (s / (scale * d), c / d, 1.0 / d)
+    } else {
+        (s, c, d)
+    };
+    let quadrant = quarter_index(q);
+    let side = if quadrant < 2 { 1.0 } else { -1.0 };
+    let angle = (side * s).atan2(side * c);
+    let am = (FRAC_PI_2_DD * (q - f64::from(quadrant & 1)) + angle).hi;
+    (s * u.signum(), c, d, am.copysign(u))
 }
 
 impl EllipjArg for Complex64 {
@@ -410,7 +477,9 @@ fn ellipj_c64(u: C64, m: f64) -> [C64; 4] {
     let (x, y) = (u.re, u.im);
     // Half an ulp of x exceeds pi, so the lifted amplitude rounds to x.
     let trig_real = m > 0.0 && x.abs() > 4.0 * KC_SCALE && m * x.abs() <= f64::EPSILON;
-    let reduced = |x, mc| ellipj_reduced(x, mc, m == 0.5);
+    let reduced = |x, mc| {
+        ellipj_reduced(x, mc, m == 0.5, None).unwrap_or((f64::NAN, f64::NAN, f64::NAN, Dd::ZERO))
+    };
     let (real, imaginary, denominator) = if m < 0.0 {
         // DLMF 22.17: imaginary and reciprocal modulus transformations.
         let mc = 1.0 - Dd::new(m);
@@ -486,9 +555,19 @@ fn quarter_index(q: Dd) -> i32 {
     (q.hi % 4.0 + q.lo % 4.0).rem_euclid(4.0) as i32
 }
 
-fn quarter_residual(u: Dd, mc_scaled: Dd, lemniscatic: bool) -> Option<(f64, Dd)> {
+enum ReductionError {
+    PhaseLoss,
+    QuarterCountOverflow(Dd),
+}
+
+fn quarter_residual(
+    u: Dd,
+    mc_scaled: Dd,
+    lemniscatic: bool,
+    direct_phase_error: Option<f64>,
+) -> Result<(f64, Dd, Option<f64>), ReductionError> {
     if u.hi.abs() <= FRAC_PI_4 {
-        return Some((u.hi, Dd::ZERO));
+        return Ok((u.hi, Dd::ZERO, None));
     }
 
     let (k_hi, k_tail, k_error) = if lemniscatic {
@@ -515,7 +594,10 @@ fn quarter_residual(u: Dd, mc_scaled: Dd, lemniscatic: bool) -> Option<(f64, Dd)
     };
     // Below 2^106, two 53-bit words retain the integer quarter count.
     if u.hi.abs() >= MC_SCALE * k_hi {
-        return None;
+        return Err(ReductionError::QuarterCountOverflow(Dd {
+            hi: k_hi,
+            lo: k_tail.hi,
+        }));
     }
 
     let mut r = u;
@@ -532,31 +614,38 @@ fn quarter_residual(u: Dd, mc_scaled: Dd, lemniscatic: bool) -> Option<(f64, Dd)
         rounding += DD_EPS * (leading.hi.abs() + (k_tail.hi * n).abs());
     }
     let error = (q.hi.abs() + 0.5) * k_error + rounding;
-    if error > AXIS_REL_TOL * r.hi.abs() {
-        None
+    if error > direct_phase_error.unwrap_or(AXIS_REL_TOL * r.hi.abs()) {
+        return Err(ReductionError::PhaseLoss);
+    }
+    // For K/3 < |r| <= K/2, 2|r|-K is closer to zero.
+    if direct_phase_error.is_some() && 3.0 * r.hi.abs() > k_hi && r.hi.abs() <= 0.5 * k_hi {
+        Ok(((r.abs().mul_pwr2(2.0) - k_hi - k_tail).hi, q, Some(r.hi)))
     } else {
-        Some((r.hi, q))
+        Ok((r.hi, q, None))
     }
 }
 
-fn ellipj_reduced(u: Dd, mc_scaled: Dd, lemniscatic: bool) -> (f64, f64, f64, Dd) {
-    const NAN: (f64, f64, f64, Dd) = (f64::NAN, f64::NAN, f64::NAN, Dd::ZERO);
+fn ellipj_reduced(
+    u: Dd,
+    mc_scaled: Dd,
+    lemniscatic: bool,
+    direct_phase_error: Option<f64>,
+) -> Result<(f64, f64, f64, Dd), ReductionError> {
     if !u.is_finite() {
-        return NAN;
+        return Err(ReductionError::PhaseLoss);
     }
     let mc = mc_scaled.mul_pwr2(1.0 / MC_SCALE);
     let m = (MC_SCALE - mc_scaled).mul_pwr2(1.0 / MC_SCALE).hi;
     if mc.hi == 0.0 || m == 0.0 {
         let (s, c, d, _) = ellpj(u.hi, m);
-        return (s, c, d, Dd::ZERO);
+        return Ok((s, c, d, Dd::ZERO));
     }
-    let Some((r, q)) = quarter_residual(u, mc_scaled, lemniscatic) else {
-        return NAN;
-    };
+    let (r, q, original_residual) =
+        quarter_residual(u, mc_scaled, lemniscatic, direct_phase_error)?;
 
     let near_one = mc.hi <= f64::EPSILON.sqrt();
-    // Halve residuals above pi/4 to reduce the real kernel's near-one cosine error.
-    let double = near_one && r.abs() > FRAC_PI_4;
+    // Halve large residuals to keep cn well conditioned.
+    let double = (near_one || direct_phase_error.is_some()) && r.abs() > FRAC_PI_4;
     let r = if double { 0.5 * r } else { r };
     let (s, c, _, _) = ellpj(r, m);
     let s = if r.abs() < f64::MIN_POSITIVE { r } else { s };
@@ -580,6 +669,14 @@ fn ellipj_reduced(u: Dd, mc_scaled: Dd, lemniscatic: bool) -> (f64, f64, f64, Dd
     } else {
         (s, c)
     };
+    let (s, c) = if let Some(original) = original_residual {
+        // Recover sn and cn at the original residual by the half-argument identities.
+        let d = dn(c);
+        let den = d + kc;
+        (((d + kc * s) / den).sqrt().copysign(original), (kc * (1.0 - s) / den).sqrt())
+    } else {
+        (s, c)
+    };
     let d = dn(c);
     let quadrant = quarter_index(q);
     let (s, c, d) = if quadrant % 2 == 0 {
@@ -588,5 +685,5 @@ fn ellipj_reduced(u: Dd, mc_scaled: Dd, lemniscatic: bool) -> (f64, f64, f64, Dd
         (kc * s / d, c / d, kc / d)
     };
     let (c, s) = Quadrant::from_index(quadrant as u64).rotate(s, c);
-    (s, c, d, q)
+    Ok((s, c, d, q))
 }
