@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/cephes/hyp2f1.h` (scipy/xsf@9a1dfd1).
+//! Translated into pure Rust from `xsf/cephes/hyp2f1.h` (scipy/xsf@cd3bbcd).
 //!
 //! Cephes Math Library Release 2.8:  June, 2000
 //! Copyright 1984, 1987, 1992, 2000 by Stephen L. Moshier

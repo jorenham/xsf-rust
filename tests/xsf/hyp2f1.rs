@@ -3539,7 +3539,13 @@ fn test_hyp2f1_f64_huge_c_minus_1_lt_c_minus_a_minus_b_lt_0() {
         8.997_019_796_944_917e-115,
     ];
     np_assert_allclose!(actual, desired, rtol = 1e-13);
+}
+
+#[test]
+fn test_hyp2f1_f64_large_c() {
+    // The recurrence on c recursed forever when c + (2 - round(c - a - b)) rounded to c.
     assert!(xsf::hyp2f1(1e17, 0.5, 1e17, f64::NAN).is_nan());
+    assert_eq!(xsf::hyp2f1(1e17 - 1e7, 1e7 + 0.5, 1e17, 0.5), f64::INFINITY);
 }
 
 #[test]
