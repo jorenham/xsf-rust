@@ -221,12 +221,28 @@ fn known_hyp2f1_complex(a: f64, b: f64, c: f64, re: f64, im: f64) -> bool {
 /// Additional exclusions for the nearly integer excess strategy.
 fn known_hyp2f1_complex_balanced(a: f64, b: f64, c: f64, re: f64, im: f64) -> bool {
     let gap = c - a - b;
+    let r = re.hypot(im);
+    let in_annulus = (INNER_SERIES_RADIUS..=INVERSE_CONNECTION_RADIUS).contains(&r);
+    let near_negative_lower_pole = c.round() < 0.0 && almost_int(c);
     known_hyp2f1_complex(a, b, c, re, im)
-        // Near a negative upper pole at the unit circle (#2838).
+        // #2838
         || (re != 0.0
-            && (INNER_SERIES_RADIUS..=INVERSE_CONNECTION_RADIUS).contains(&re.hypot(im))
             && almost_int(gap)
-            && [a, b].into_iter().any(|p| p.round() < 0.0 && pole_distance(p) <= ANNULUS_NEAR_UPPER_POLE))
+            && [a, b].into_iter().any(|p| {
+                p.round() < 0.0
+                    && ((in_annulus && pole_distance(p) <= ANNULUS_NEAR_UPPER_POLE)
+                        || (re < 0.0 && r < INNER_SERIES_RADIUS && near_negative_lower_pole && almost_int(p)))
+            }))
+        // #2853
+        || (re < 0.0
+            && r < INVERSE_CONNECTION_RADIUS
+            && c < a
+            && a < 0.0
+            && 0.0 < b
+            && b < 1.0
+            && gap < 0.0
+            && almost_int(gap)
+            && (1.0 - re).hypot(im).powf(-a) >= f64::EPSILON.recip())
         // wrong for negative a and b with c = a + b (#2335)
         || (gap == 0.0 && a.max(b) < 0.0 && c < -32.0 && re > 0.0)
 }
