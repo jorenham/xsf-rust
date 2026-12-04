@@ -68,6 +68,7 @@ use continuation::{hyp2f1_continuation, hyp2f1_continuation_estimate};
 use power::{ScaledC64, ldexp_sat};
 
 const HYP2F1_EPS: f64 = 1e-15;
+const SERIES_ROUNDOFF: f64 = 8.0; // 8 eps = 16 unit roundoffs per term update and addition.
 /* The original implementation in SciPy from Zhang and Jin used 1500 for the
  * maximum number of series iterations in some cases and 500 in others.
  * Through the empirical results on the test cases in
@@ -802,8 +803,7 @@ fn series_eval_bounded(
         k += 1.0;
         term
     });
-    // Allow 16 unit roundoffs (8 eps) per term update and addition.
-    series.cancellation *= 8.0 * (k + 1.0);
+    series.cancellation *= SERIES_ROUNDOFF * (k + 1.0);
     (series, geometric_tail(last, ratio_bound(k)) / series.value.norm())
 }
 
@@ -2390,8 +2390,14 @@ fn hyp2f1_paired(
     })
 }
 
-/// The nonintegral 1 - z connection (DLMF 15.8.4) with the pole offsets retained.
-fn hyp2f1_transform1_offset(a: f64, b: f64, c: f64, w: C64) -> Option<Estimate> {
+/// The nonintegral 1 - z connection (DLMF 15.8.4) and its second term, retaining pole offsets.
+fn hyp2f1_transform1_offset(
+    a: f64,
+    b: f64,
+    c: f64,
+    w: C64,
+    bound_tail: bool,
+) -> Option<(Estimate, Estimate)> {
     let [a, b, c] = [a.min(b), a.max(b), c].map(Dd::new);
     let d = c - a - b;
     // Keep the small phase near the cut by evaluating the integer power with multiplications.
@@ -2409,18 +2415,30 @@ fn hyp2f1_transform1_offset(a: f64, b: f64, c: f64, w: C64) -> Option<Estimate> 
             return None;
         }
         let terms = hypergeometric_series_generator(p, q, 1.0 - d, w);
-        // The denominator n - d can revive small terms at n = m.
-        let sum = series_eval_conditioned(terms, f64::EPSILON, d.hi.round());
+        // A ratio <= 1/2 past the pole makes the geometric tail <= the last term.
+        let k = d.hi.round().max(0.0);
+        let r = ((p + k).hi.abs() / (k + 1.0)).max(1.0);
+        let s = ((q + k).hi.abs() / (1.0 - d + k).hi).max(1.0);
+        (!bound_tail || w.norm() * OUTWARD * r * s <= 0.5).then_some(())?;
+        let sum = series_eval_conditioned(terms, f64::EPSILON, k);
+        // Use the bounded-series roundoff budget plus one last term for the tail.
+        let bound = if bound_tail {
+            SERIES_ROUNDOFF * sum.cancellation + 1.0
+        } else {
+            sum.cancellation
+        };
         let value = sum.value * g * power;
         let norm = value.norm();
         norm.is_normal().then_some(Estimate {
             value,
-            error: (error + f64::EPSILON * sum.cancellation) * norm,
+            error: (error + f64::EPSILON * bound) * norm,
         })
     };
-    let second = series(c - a, c - b, -d, second, w.powi(m as i32) * log_power.exp())?;
+    let power = w.powi(m as i32) * log_power.exp();
+    (!bound_tail || m == 1.0 && (w.re > 0.0 || power.im.is_normal())).then_some(())?;
+    let second = series(c - a, c - b, -d, second, power)?;
     let first = series(a, b, d, first, C64::ONE)?;
-    Some(first + second)
+    Some((first + second, second))
 }
 
 /// The limit of the 1 - z series for an integer balance, if it is closer than `result`.
@@ -2518,9 +2536,11 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     }
     let (mut result, lossy) = selected;
     // Unlike in xsf, check with the pole offsets retained near an upper pole.
-    if near && balance.round() > 0.0 && pole_rounding(a).max(pole_rounding(b)) > f64::EPSILON.sqrt()
-    {
-        if let Some(check) = hyp2f1_transform1_offset(a, b, c, w).filter(Estimate::accurate) {
+    let pole = |p| pole_rounding(p) > f64::EPSILON.sqrt();
+    if near && balance.round() > 0.0 && [a, b].into_iter().any(pole) {
+        if let Some((check, _)) =
+            hyp2f1_transform1_offset(a, b, c, w, false).filter(|(sum, _)| sum.accurate())
+        {
             if !result.is_finite() {
                 result = hyp2f1_transform1_limiting_case(a, b, c, z, true, false)
                     .0
@@ -2550,7 +2570,21 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     if offset < HYP2F1_EPS && balance < 0.0 && c > 0.0 && value == initial {
         return retry_rounded_limit(a, b, c, z, balance.round(), value);
     }
-    value
+    // Unlike in xsf, retry real arguments near a lower pole and unit balance.
+    (near && balance.round() == 1.0 && z.is_real() && pole(c))
+        .then(|| hyp2f1_transform1_offset(a, b, c, w, true))
+        .flatten()
+        .filter(|(check, second)| {
+            let im_error = (second.error / second.value.norm()) * second.value.im.abs();
+            // Twice the error separates the candidates by the triangle inequality.
+            let improves = |old: f64, new: f64, error| {
+                !old.is_finite() || old == new || (new - old).abs() > 2.0 * next_up_nonneg(error)
+            };
+            check.accurate()
+                && improves(value.re, check.value.re, check.error)
+                && improves(value.im, check.value.im, im_error)
+        })
+        .map_or(value, |(check, _)| check.value)
 }
 
 // Unlike in xsf, check a surviving integer limit if rounding x + m loses its pole distance.
@@ -2858,7 +2892,9 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let value = hyp2f1_near_balance_retry(a, b, c, w, value, series.cancellation, z.re > 1.0);
     // Unlike in xsf, check a surviving early partial sum with the convergent 1 - z connection.
     if exhausted && value == unpaired.value && w.norm() < 1.0 {
-        if let Some(check) = hyp2f1_transform1_offset(a, b, c, w).filter(Estimate::accurate) {
+        if let Some((check, _)) =
+            hyp2f1_transform1_offset(a, b, c, w, false).filter(|(sum, _)| sum.accurate())
+        {
             return check.keep_if_close(value);
         }
     }

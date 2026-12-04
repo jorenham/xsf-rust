@@ -5591,6 +5591,25 @@ fn test_hyp2f1_c64_mixed_sign_negative_c_near_balance() {
 }
 
 #[test]
+fn test_hyp2f1_c64_near_one_negative_lower_pole() {
+    let (a, b, c) = (-129.0 + 3e-6, 6e-11, -128.0 + 6e-7);
+    let z = c64(1.0 + 7e-8, 0.0);
+    // Arb at the exact binary64 inputs, on the upper lip.
+    let expected = [0.999_899_999_424_088_6, -8.510_858_277_574_423e-15];
+    for (a, b) in [(a, b), (b, a)] {
+        let actual = xsf::hyp2f1(a, b, c, z);
+        np_assert_allclose!([actual.re, actual.im], expected, rtol = 1e-13);
+    }
+
+    let actual = xsf::hyp2f1(-0.003, -1.997, -1.0 + 1e-16, c64(1.0, 1e-14));
+    np_assert_allclose!([actual.im], [0.590_018_335_860_303_1], rtol = 1e-13);
+
+    let actual = xsf::hyp2f1(-25.0 + 3e-6, 1e-11 - 3e-6, -24.0 + 1e-11, c64(1.0 + 1e-12, 0.0));
+    let expected = [299_969.934_256_169_55, 7.068_478_988_199_449e-11];
+    np_assert_allclose!([actual.re, actual.im], expected, rtol = 1e-13);
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_series_early_partial_sum() {
     // Arb at 1024 bits.
     let actual = xsf::hyp2f1(300.0, 1e-6, 1.25, c64(0.996, 0.649));
