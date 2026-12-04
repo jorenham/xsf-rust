@@ -41,8 +41,8 @@ const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
 /// `4 (1 + |a z / b|) eps`)
 const SKIP_RECURRENCE_TOL: f64 = CCHG_CANCELLATION_LIMIT * f64::EPSILON;
 const CENTERED_MIN_CANCELLATION: f64 = CCHG_CANCELLATION_BITS as f64 * LN_2;
-// Roundoff target for the short-recurrence heuristic.
-const SHORT_RECURRENCE_TOL: f64 = 1e-13;
+// Cap wider trials by the magnitude of the first series term after reflection.
+const CCHG_BAND: core::ops::RangeInclusive<f64> = 2.0 * CENTERED_MIN_CANCELLATION..=100.0;
 
 /// Above this `|a|`, `hyp1f1_neg_b` is only tried if `chgm` gives NaN, as its initial values can
 /// be slow there (e.g. a polynomial of degree `-a`)
@@ -371,6 +371,16 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             a0 = a;
             z = -z;
         }
+        // Unlike in xsf, try a centered series after reflection when recurrence may cancel.
+        let recurrence_a = a.abs();
+        let centered =
+            original_a > 0.0 && b > r && recurrence_a * z.im.abs() >= CENTERED_MIN_CANCELLATION * b;
+        let band = centered && CCHG_BAND.contains(&(recurrence_a * (r / b)));
+        if centered && (band || a >= CENTERED_MIN_CANCELLATION) {
+            if let Some(s) = cchg_centered(original_a, b, original_z, recurrence_a, r, band) {
+                return s;
+            }
+        }
         let mut nl = 0;
         let mut la = 0;
         if a >= 2.0 {
@@ -378,16 +388,6 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             // NOTE: `(int)a` is UB for a >= 2^31 (see `int_x86`). `la + 1` overflows (and wraps, as
             // with g++) for a in [2^31 - 1, 2^31).
             la = int_x86(a);
-            // Unlike in xsf, try a centered series when the recurrence may cancel.
-            if a >= CENTERED_MIN_CANCELLATION
-                && a * z.im.abs() >= CENTERED_MIN_CANCELLATION * b
-                && b > r
-                && original_a > 0.0
-            {
-                if let Some(s) = cchg_centered(original_a, b, original_z, a0, r) {
-                    return s;
-                }
-            }
             a -= f64::from(la.wrapping_add(1));
         }
         // ns = 0;  (dead store)
@@ -561,7 +561,7 @@ impl Mul for ComplexDd {
 
 // For m = a/b, F = exp(-m*z) M satisfies z F'' + (b + (2*m-1)*z) F' = m*(1-m)*z F.
 #[cold]
-fn cchg_centered(a: f64, b: f64, z: C64, recurrence_a: f64, r: f64) -> Option<C64> {
+fn cchg_centered(a: f64, b: f64, z: C64, recurrence_a: f64, r: f64, band: bool) -> Option<C64> {
     const MAX_P: f64 = 0.5;
     const TAIL_RATIO: f64 = (1.0 + MAX_P) * 0.5;
     // Allow for DD roundoff in phase formation and series evaluation.
@@ -569,17 +569,9 @@ fn cchg_centered(a: f64, b: f64, z: C64, recurrence_a: f64, r: f64) -> Option<C6
     // Reserve a few f64 roundings each for phase reduction, rotation and scaling.
     const ROTATION_ROUNDOFF: f64 = 8.0 * f64::EPSILON;
 
-    // Allow six roundings per step up to b before switching away from a short recurrence.
-    const SHORT_B: f64 = SHORT_RECURRENCE_TOL / (6.0 * f64::EPSILON);
-    let log_cancellation_threshold =
-        if recurrence_a <= CCHG_CANCELLATION_LIMIT && b <= recurrence_a.min(SHORT_B) {
-            (SHORT_RECURRENCE_TOL / f64::EPSILON).ln()
-        } else {
-            CENTERED_MIN_CANCELLATION
-        };
     let y = z.im.abs();
     // Factor r - |Re z| to avoid subtracting nearly equal radii.
-    if !(recurrence_a * (y / b) * (y / (r + z.re.abs())) >= log_cancellation_threshold) {
+    if !(recurrence_a * (y / b) * (y / (r + z.re.abs())) >= CENTERED_MIN_CANCELLATION) {
         return None;
     }
 
@@ -597,7 +589,12 @@ fn cchg_centered(a: f64, b: f64, z: C64, recurrence_a: f64, r: f64) -> Option<C6
     let q = w * ComplexDd(x, y).scale((b - a) / b);
     let (p_abs, q_abs) = (p.norm(), q.norm());
     let slope = q_abs / (1.0 - p_abs);
-    if !(p_abs <= MAX_P && slope <= -f64::EPSILON.ln()) {
+    let max_slope = if band {
+        -EPSILON_SQ.ln()
+    } else {
+        -f64::EPSILON.ln()
+    };
+    if !(p_abs <= MAX_P && slope <= max_slope) {
         return None;
     }
 
