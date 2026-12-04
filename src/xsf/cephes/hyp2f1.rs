@@ -10,9 +10,8 @@
 //!   `goto hypdiv` become plain returns, and the never-read assignments to `err` and `q` in
 //!   `hyp2f1` are dropped.
 //!
-//! Our `psi` is more accurate than xsf's just above negative integers, so the psi function
-//! expansion (for `x > 0.9` and integer `c - a - b`) can differ from xsf when `a`, `b`, `c - a` or
-//! `c - b` is close to a negative integer.
+//! Our `psi` also reduces a fractional part in `[-0.99, -0.5)`, so the psi function expansion
+//! (for `x > 0.9` and integer `c - a - b`) can differ from xsf there.
 
 use core::{f64::consts::LN_2, iter};
 
