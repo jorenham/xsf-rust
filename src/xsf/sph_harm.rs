@@ -10,8 +10,11 @@ use crate::xsf::legendre::{
     LegendreTable, Mdspan, int, sph_legendre_p_for_each_n_m, sph_legendre_p_scaled,
 };
 
-fn sph_harm_y_next(m: i32, phi: f64, p: f64, scale: i32) -> C64 {
-    let phase = (C64::I * f64::from(m) * phi).exp();
+fn sph_harm_y_phase(m: i32, phi: f64) -> C64 {
+    (C64::I * f64::from(m) * phi).exp()
+}
+
+fn sph_harm_y_next(phase: C64, p: f64, scale: i32) -> C64 {
     match scale {
         0 => phase * p,
         1.. => phase * ldexp_f64(p, scale),
@@ -23,20 +26,20 @@ fn sph_harm_y_next(m: i32, phi: f64, p: f64, scale: i32) -> C64 {
 fn sph_harm_y_t(n: i32, m: i32, theta: f64, phi: f64) -> C64 {
     // Unlike in xsf, the phase is applied once, as only the last degree is kept.
     let (p, scale) = sph_legendre_p_scaled(n, m, theta);
-    sph_harm_y_next(m, phi, p, scale)
+    sph_harm_y_next(sph_harm_y_phase(m, phi), p, scale)
 }
 
 fn sph_harm_y_all_t<T: From<C64>>(theta: f64, phi: f64, mut res: Mdspan<'_, T, 2>) {
     let n_max = int(res.extent(0)) - 1;
     let m_max = (int(res.extent(1)) - 1) / 2;
 
-    sph_legendre_p_for_each_n_m(n_max, m_max, theta, |n, m, p, scale| {
-        let value = sph_harm_y_next(m, phi, p, scale).into();
-        if m >= 0 {
-            res[(n, m)] = value;
-        } else {
-            res[(n, m + 2 * m_max + 1)] = value;
-        }
+    // Unlike in xsf, reuse each phase across degrees.
+    let prepare_order = |m| {
+        let col = if m >= 0 { m } else { m + 2 * m_max + 1 };
+        (col, sph_harm_y_phase(m, phi))
+    };
+    sph_legendre_p_for_each_n_m(n_max, m_max, theta, prepare_order, |n, (col, phase), p, scale| {
+        res[(n, col)] = sph_harm_y_next(phase, p, scale).into();
     });
 }
 

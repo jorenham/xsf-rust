@@ -950,17 +950,19 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
     }
 }
 
-pub(crate) fn sph_legendre_p_for_each_n_m<T: Num>(
+pub(crate) fn sph_legendre_p_for_each_n_m<T: Num, U: Copy>(
     n: i32,
     m: i32,
     theta: T,
-    mut f: impl FnMut(i32, i32, T, i32),
+    prepare_order: impl Fn(i32) -> U,
+    mut f: impl FnMut(i32, U, T, i32),
 ) {
     // Unlike in xsf, reuse the cosine for every order.
     let theta_cos = theta.cos();
     for order in [m, m.wrapping_neg()] {
         sph_legendre_p_for_each_m_abs_m(order, theta, |m, p, scale| {
-            let emit = |n, p, scale| f(n, m, p, scale);
+            let order_data = prepare_order(m);
+            let emit = |n, p, scale| f(n, order_data, p, scale);
             sph_legendre_p_for_each_n_from::<false, _>(n, m, theta, theta_cos, (p, scale), emit);
         });
     }
@@ -983,13 +985,9 @@ fn sph_legendre_p_t<T: Num>(n: i32, m: i32, theta: T) -> T {
 fn sph_legendre_p_all_t<T: Num, U: From<T>>(theta: T, mut res: Mdspan<'_, U, 2>) {
     let n_max = int(res.extent(0)) - 1;
     let m_max = (int(res.extent(1)) - 1) / 2;
-    sph_legendre_p_for_each_n_m(n_max, m_max, theta, |n, m, p, scale| {
-        let value = if scale == 0 { p } else { p.ldexp(scale) }.into();
-        if m >= 0 {
-            res[(n, m)] = value;
-        } else {
-            res[(n, m + 2 * m_max + 1)] = value;
-        }
+    let col = |m| if m >= 0 { m } else { m + 2 * m_max + 1 };
+    sph_legendre_p_for_each_n_m(n_max, m_max, theta, col, |n, col, p, scale| {
+        res[(n, col)] = if scale == 0 { p } else { p.ldexp(scale) }.into();
     });
 }
 
