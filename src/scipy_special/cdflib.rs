@@ -6,7 +6,7 @@
 //! closest, instead of cdflib's search bound. If it is 0 or 1, the limit where the CDF is smallest
 //! or largest is returned, instead of a root where the CDF underflows or rounds to it.
 
-use core::f64::consts::{FRAC_1_SQRT_2, LN_2, SQRT_2};
+use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 
 use crate::ext::ln_dd;
 use crate::ext::quadpack::{quad, quad_unimodal};
@@ -1484,28 +1484,24 @@ fn nct_mixed_quad(df: f64, nc: f64, t: f64) -> Option<f64> {
 // 1+v^2 and (1+r+r/v^2)/4 before exponentiation. Thus each strip edge
 // has L1 norm at most sqrt(2)*2^df times the real integral.
 fn nct_mixed_trapezoid(df: f64, s: f64, h: f64, f: impl Fn(f64) -> f64) -> Option<Dd> {
-    const PANELS: usize = 16;
-    const STEP: f64 = LN_2 / PANELS as f64;
-    // Conservative cost heuristic: the far left decays only as u^(df+1).
+    const PANELS: f64 = 16.0;
+    const STEP: f64 = LN_2 / PANELS;
+    // Skip slow left tails, which decay as u^(df+1).
     const MIN_DF: f64 = 5.0;
-    // Demand 2^(df+2) / expm1(pi^2/(3*step)) < 2^-53, rounding the strip factor 2^(df+1.5) up.
-    const MAX_DF: f64 = core::f64::consts::PI * core::f64::consts::PI / (3.0 * STEP * LN_2)
-        - f64::MANTISSA_DIGITS as f64
-        - 2.0;
-    static NODES: std::sync::LazyLock<[f64; PANELS - 1]> = std::sync::LazyLock::new(|| {
-        core::array::from_fn(|i| ((i + 1) as f64 / PANELS as f64).exp2())
-    });
+    // Require 2^(df+2) / expm1(pi^2/(3*step)) < 2^-53.
+    const MAX_DF: f64 = PI * PI / (3.0 * STEP * LN_2) - f64::MANTISSA_DIGITS as f64 - 2.0;
     if !(MIN_DF..=MAX_DF).contains(&df) {
         return None;
     }
-    let nodes = &*NODES;
+    let nodes: [_; PANELS as usize - 1] =
+        core::array::from_fn(|i| ((i + 1) as f64 / PANELS).exp2());
     let mut sum = Dd::new(f(s * s) * (s / (1.0 + s * s)));
     for right in [true, false] {
         let mut edge = s;
         loop {
             let next = if right { edge * 2.0 } else { edge * 0.5 };
             let base = edge.min(next);
-            for &v in nodes {
+            for &v in &nodes {
                 let u = base * v;
                 let w = u * u;
                 sum = sum + f(w) * (u / (1.0 + w));
