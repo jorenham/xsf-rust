@@ -6,9 +6,9 @@
 use num_complex::{Complex64, c64};
 use proptest::prelude::*;
 
-use super::is_pole;
-use super::strategies::moderate;
+use super::strategies::{arg, moderate};
 use super::symmetry::close;
+use super::{almost_int, is_pole};
 
 /// The largest degree `n` of the terminating series
 const MAX_N: u32 = 20;
@@ -243,8 +243,6 @@ macro_rules! conjugate {
     };
 }
 
-// not hyp1f1, which rounds the phase of a power of z after adding that of a gamma function, so
-// that its asymmetry grows with |z|, and takes time linear in a huge a or b (#2259)
 conjugate!(hyp0f1(b));
 conjugate!(hyp2f1(a, b, c));
 conjugate!(bessel_j(v));
@@ -260,4 +258,35 @@ conjugate!(erfc());
 conjugate!(expi());
 conjugate!(exp1());
 conjugate!(spence());
-// not riemann_zeta, which takes time linear in Im z (#2260)
+
+// The imaginary part loses conjugacy near the trivial zeros (#2842).
+property!(
+    conjugate_symmetric,
+    riemann_zeta(re, im) if im.is_finite() && im != 0.0 => {
+        if re < -1.0 && almost_int(re / 2.0) && im.abs() <= f64::EPSILON.sqrt() {
+            return Ok(());
+        }
+        [xsf::riemann_zeta(c64(re, -im)), xsf::riemann_zeta(c64(re, im))]
+    }
+);
+
+// Bound the recurrence length in the conjugacy test (#2840).
+const HYP1F1_MAX_PARAMETER: f64 = 1024.0;
+// Avoid conjugacy failures at large arguments (#2843).
+const HYP1F1_SMALL_ARGUMENT_RADIUS: f64 = 20.0;
+
+proptest! {
+    #![proptest_config(super::config())]
+
+    #[test]
+    fn hyp1f1(a in arg(), b in arg(), re in arg(), im in arg()) {
+        if a.abs() <= HYP1F1_MAX_PARAMETER && b.abs() <= HYP1F1_MAX_PARAMETER
+            && re.hypot(im) < HYP1F1_SMALL_ARGUMENT_RADIUS && im != 0.0
+        {
+            conjugate_symmetric([
+                xsf::hyp1f1(a, b, c64(re, -im)),
+                xsf::hyp1f1(a, b, c64(re, im)),
+            ])?;
+        }
+    }
+}

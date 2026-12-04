@@ -179,102 +179,92 @@ fn known_hyp2f1(a: f64, b: f64, c: f64, x: f64) -> bool {
         && (c - ic).abs() <= HYP2F1_EPS
         && (ends(a) || ends(b));
     let tiny_c_negative_x = c != 0.0 && c.abs() <= NEAR_POLE && x < -1.0 && a > 0.0 && b > 0.0;
-    (pole_distance(c) <= NEAR_POLE && !tiny_c_negative_x || (tiny < f64::EPSILON && x < -1.0))
-        && !tiny_upper_before_pole
-        || (x == 1.0 && (c - a - b <= 0.0 || is_pole(a) || is_pole(b)))
-        || ((a == c || b == c) && x < -1.0)
+    pole_distance(c) <= NEAR_POLE && !tiny_c_negative_x && !tiny_upper_before_pole
+        || (x == 1.0 && c - a - b <= 0.0)
 }
 
-/// The known failures of `hyp2f1` for real arguments and a nearly integer `c - a - b`
 fn known_hyp2f1_balanced_x(a: f64, b: f64, c: f64, x: f64, i: usize) -> bool {
-    // a terminating `p` with `c - q` next to an integer in `(p, 0]`, for x > 0.9 (#2330)
-    let terminating = |p: f64, q: f64| {
-        is_pole(p) && int_distance(c - q) <= NEAR_POLE && (p + 1.0..=0.0).contains(&(c - q).round())
-    };
     known_hyp2f1(a, b, c, x)
-        // not a bug: for 0 < c - a - b <= sqrt(eps), (1 - x)^(c - a - b) is 0 at x = 1 but about 1
-        // at its neighbours, so only for the neighbours of x (i = 3)
+        // For tiny positive excess, (1 - x)^excess drops sharply to zero at x = 1.
         || (i == 3 && x == 1.0 && c - a - b <= f64::EPSILON.sqrt())
-        || (x > 0.9 && (terminating(a, b) || terminating(b, a)))
 }
 
-// singular at the poles of c, and at x = 1 for c <= a + b; known: polynomials at x = 1 (#2198,
-// fixed by #2214), next to the poles of c (#2241), a tiny c near x = 1 (#2242),
-// a tiny a or b at x << 0 (#2253), and c = a or b at x < -1 (#2254)
+// Poles of c (#2854) and the singularity at x = 1.
 continuous!(
     hyp2f1(a in moderate(), b in moderate(), c in moderate(), x) unless known_hyp2f1(a, b, c, x)
 );
 
-/// The known failures of `hyp2f1` for complex `z`
+// The annulus between the inner series and the inverse connection.
+const INNER_SERIES_RADIUS: f64 = 0.9;
+const INVERSE_CONNECTION_RADIUS: f64 = 1.1;
+// Include annulus failures beyond the shared near-pole tolerance.
+const ANNULUS_NEAR_UPPER_POLE: f64 = 1e-4;
+
+/// Exclusions shared by the complex `hyp2f1` continuity tests.
 fn known_hyp2f1_complex(a: f64, b: f64, c: f64, re: f64, im: f64) -> bool {
-    is_pole(a)
+    let r = re.hypot(im);
+    let near_upper_pole = pole_distance(a).min(pole_distance(b));
+    pole_distance(c) <= NEAR_POLE // #2246
+        || (re == 1.0 && im.abs() < f64::EPSILON.sqrt() && c - a - b <= 0.0)
+        // Jumps at terminating polynomials (#2835).
+        || is_pole(a)
         || is_pole(b)
+        // Jumps at Euler polynomials (#2836, #2841).
         || is_pole(c - a)
         || is_pole(c - b)
-        || pole_distance(c) <= NEAR_POLE
-        || (pole_distance(a).min(pole_distance(b)) <= NEAR_POLE && almost_int(c - a - b))
-        || (re == 1.0 && im.abs() < f64::EPSILON.sqrt() && c - a - b <= 0.0)
-        || (almost_int(a - b) && re.hypot(im) >= 1.1)
+        // Integer-difference inverse connection with negative c (#2837).
+        || (c < 0.0 && almost_int(a - b) && r >= INVERSE_CONNECTION_RADIUS)
+        // Near an upper pole and integer excess (#2838).
+        || (c < 0.0 && near_upper_pole <= NEAR_POLE && almost_int(c - a - b))
 }
 
-/// The largest `pole_distance` of a or b in the known failures #2334 of the complex `hyp2f1`,
-/// e.g. 1e-5
-const NEAR_POLE_COMPLEX: f64 = 1e-4;
-
-/// Above the `int_distance` of `c - a - b` in the known failures #2339 (up to 2.7e-15)
-const NEAR_INT_LARGE: f64 = 1e-14;
-
-/// The known failures of the complex `hyp2f1` for a nearly integer `c - a - b`
+/// Additional exclusions for the nearly integer excess strategy.
 fn known_hyp2f1_complex_balanced(a: f64, b: f64, c: f64, re: f64, im: f64) -> bool {
-    let near_pole = |t: f64| pole_distance(t) <= NEAR_POLE_COMPLEX;
-    let r = re.hypot(im);
     let gap = c - a - b;
+    let r = re.hypot(im);
+    let in_annulus = (INNER_SERIES_RADIUS..=INVERSE_CONNECTION_RADIUS).contains(&r);
+    let near_negative_lower_pole = c.round() < 0.0 && almost_int(c);
     known_hyp2f1_complex(a, b, c, re, im)
-        // wrong or NaN for a or b next to a pole at 0.9 <= |z| <= 1.1 (#2334)
-        || ((near_pole(a) || near_pole(b))
+        // #2838
+        || (re != 0.0
             && almost_int(gap)
-            && (0.9..=1.1).contains(&r)
-            && re != 0.0)
+            && [a, b].into_iter().any(|p| {
+                p.round() < 0.0
+                    && ((in_annulus && pole_distance(p) <= ANNULUS_NEAR_UPPER_POLE)
+                        || (re < 0.0 && r < INNER_SERIES_RADIUS && near_negative_lower_pole && almost_int(p)))
+            }))
+        // #2853
+        || (re < 0.0
+            && r < INVERSE_CONNECTION_RADIUS
+            && c < a
+            && a < 0.0
+            && 0.0 < b
+            && b < 1.0
+            && gap < 0.0
+            && almost_int(gap)
+            && (1.0 - re).hypot(im).powf(-a) >= f64::EPSILON.recip())
         // wrong for negative a and b with c = a + b (#2335)
         || (gap == 0.0 && a.max(b) < 0.0 && c < -32.0 && re > 0.0)
-        // wrong for a or b above 64 and c - a - b next to a negative integer, near |z| = 1 and
-        // |1 - z| < 0.9 (#2339)
-        || (a.min(b) > 0.0
-            && a.max(b) > 64.0
-            && int_distance(gap) <= NEAR_INT_LARGE
-            && gap.round() < 0.0
-            && (0.9..1.1).contains(&r)
-            && (1.0 - re).hypot(im) < 0.9)
 }
 
-// singular at the poles of c, and at z = 1 for c <= a + b; known: polynomials (#2130), Euler
-// polynomials (#2107, #2247), near-integer a - b at |z| >= 1.1 (#2104, #2244, #2245), next to the
-// poles of c (#2246), a or b next to a pole for a near-integer c - a - b (#2256), and
-// cancellation for larger parameters (#2196)
 continuous!(
     hyp2f1_complex(a in small(), b in small(), c in small(), re, im in imag())
         unless known_hyp2f1_complex(a, b, c, re, im)
         => xsf::hyp2f1(a, b, c, c64(re, im))
 );
 
-// singular at the poles b = 0, -1, ..., except for integers b <= a <= 0; known: wrong for x << 0
-// next to the poles (#2240); polynomials a = 0, -1, ... at x << 0 (#2251)
+// Poles of b, except for terminating polynomials with b <= a <= 0.
 continuous!(
     hyp1f1(a in moderate(), b in moderate(), x)
         unless (is_pole(b) && x != 0.0 && !(is_pole(a) && b <= a))
-            || (pole_distance(b) <= f64::EPSILON.sqrt() && x < -1e4)
-            || (is_pole(a) && x.exp() == 0.0)
+            || (is_pole(a) && b < a && x.exp() == 0.0) // #2839
 );
-// known: NaN for an integer a at a tiny x (#2252)
-continuous!(
-    hypu(a in moderate(), b in moderate(), x) unless a.fract() == 0.0 && 0.0 < x && x < 1e-100
-);
+continuous!(hypu(a in moderate(), b in moderate(), x));
 
-// known: AMOS is inaccurate for large x, e.g. bessel_j(-7, 2.71e79)
+// Large-argument J/Y lose accuracy near integer orders (#2846).
 const MAX_BESSEL: f64 = (1 << 30) as f64;
 
-// singular at the poles b = 0, -1, ...; known: beyond the Bessel cutoff at 2 sqrt(|x|) (#1472)
-continuous!(hyp0f1(b in moderate(), x) unless is_pole(b) || 2.0 * x.abs().sqrt() > MAX_BESSEL);
+continuous!(hyp0f1(b in moderate(), x) unless is_pole(b));
 
 continuous!(gamma(x));
 continuous!(loggamma(x));
