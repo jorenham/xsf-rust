@@ -305,6 +305,12 @@ fn test_bessel_i_complex_reflection_near_integer() {
             c64(3.992_966_841_556_426e297, 3.084_245_714_642_056e297),
             c64(1.544_244_082_923_419_6e297, 1.192_804_344_265_828_3e297),
         ),
+        (
+            -151.000_000_000_000_03,
+            c64(0.85, 0.085),
+            c64(7.859_794_215_088_667e304, 6.071_811_809_421_362e304),
+            c64(3.359_393_409_573_118_6e304, 2.595_183_031_329_306e304),
+        ),
     ] {
         for sign in [-1.0, 1.0] {
             let z = c64(z.re, sign * z.im);
@@ -316,6 +322,38 @@ fn test_bessel_i_complex_reflection_near_integer() {
                 rtol = 1e-12
             );
         }
+    }
+}
+
+#[test]
+fn test_bessel_i_complex_reflection_mixed_overflow() {
+    let (v, z) = (-151.5, c64(1.0, 0.093));
+    let i = xsf::bessel_i(v, z);
+    let ie = xsf::bessel_ie(v, z);
+    assert_eq!(i.im, f64::INFINITY);
+    np_assert_allclose!(
+        [i.re, ie.re, ie.im],
+        [-4.108_401_784_055_813e307, -1.511_396_552_426_209_1e307, 1.717_602_088_105_484_9e308],
+        rtol = 1e-12
+    );
+}
+
+#[test]
+fn test_bessel_ie_complex_reflection_real_axis() {
+    let ie = xsf::bessel_ie(-151.000_000_000_000_03, c64(0.85, 0.0));
+    assert_eq!(ie.im, 0.0);
+    np_assert_allclose!([ie.re], [-8.997_915_244_028_918e304], rtol = 1e-12);
+}
+
+#[test]
+fn test_bessel_i_complex_reflection_uncertain() {
+    for value in [
+        xsf::bessel_i(-0.125, c64(-714.0, 0.3)),
+        xsf::bessel_ie(-1071.5, c64(710.5, 0.01)),
+        xsf::bessel_i(-90.5, c64(0.025_431_109_100_191_637, 0.0)),
+        xsf::bessel_ie(-151.5, c64(0.997_050_776_894_704_2, 0.008)),
+    ] {
+        assert!(value.re.is_nan() && value.im.is_nan(), "{value}");
     }
 }
 
