@@ -2506,6 +2506,7 @@ fn hyp2f1_paired(
         log_error += f64::EPSILON * (ln.abs() + amplified);
         let factor = w * (shifted / (n * (n + m + d)));
         (last, ratio) = match tail_ratio {
+            // Unlike in xsf, bound the two unpaired tails when a ratio cap is available.
             Some(cap) => (upper_norm * (1.0 + ratio_norm), cap),
             None => (term.norm(), factor.norm()),
         };
@@ -2591,14 +2592,19 @@ fn paired_with_head(tail: &Bounded, (head, rounding): (f64, f64)) -> Option<(Est
 }
 
 /// On the cut the second series gives the jump even when the real sum cancels.
-fn offset_imaginary(w: C64, second: Estimate, direct: Option<Estimate>) -> Option<(Estimate, f64)> {
-    let sum = direct.or((w.is_real() && w.re < 0.0).then_some(second))?;
-    let im_error = if w.is_real() {
-        (second.error / second.value.norm()) * second.value.im.abs()
+fn offset_imaginary(
+    w: C64,
+    second_series: Estimate,
+    direct: Option<Estimate>,
+) -> Option<Estimate<f64>> {
+    let sum = direct.or((w.is_real() && w.re < 0.0).then_some(second_series))?;
+    let value = sum.value.im;
+    let error = if w.is_real() {
+        (second_series.error / second_series.value.norm()) * second_series.value.im.abs()
     } else {
         sum.error
     };
-    Some((sum, im_error))
+    Some(Estimate { value, error })
 }
 
 /// Check the unit-balance connection near a lower pole, including the jump across the cut.
@@ -2623,25 +2629,29 @@ fn hyp2f1_lower_pole(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C64> {
     } else {
         None
     };
-    let second = if w.is_real() || paired.is_none() {
+    let second_series = if w.is_real() || paired.is_none() {
         offset_series([c - a, c - b, -d], w, second, power, true)
     } else {
         None
     };
-    let direct = second
+    let direct = second_series
         .and_then(|second| Some(offset_series([a, b, d], w, first, 1.0, true)? + second))
         .filter(Estimate::accurate);
-    let direct_im = second.and_then(|second| offset_imaginary(w, second, direct));
+    let direct_im = second_series.and_then(|series| offset_imaginary(w, series, direct));
 
-    // Prefer the paired sum for nonreal z. For real z take the direct imaginary part
-    // and keep the direct real part unless the paired bound excludes it.
+    // Keep the direct real part unless the paired estimate is provably closer.
     let re = match (direct, paired.map(|(sum, _)| sum)) {
         (Some(d), Some(p)) if separated(d.value.re, p.value.re, p.error) => Some(p),
         (direct, paired) => direct.or(paired),
     };
-    let (sum, im_error) = direct_im.or(paired)?;
+    let im = direct_im.or_else(|| {
+        paired.map(|(sum, error)| Estimate {
+            value: sum.value.im,
+            error,
+        })
+    })?;
     let re = re.map_or(old.re, |s| keep_close_component(old.re, s.value.re, s.error));
-    Some(c64(re, keep_close_component(old.im, sum.value.im, im_error)))
+    Some(c64(re, keep_close_component(old.im, im.value, im.error)))
 }
 
 /// The limit of the 1 - z series for an integer balance, if it is closer than `result`.
