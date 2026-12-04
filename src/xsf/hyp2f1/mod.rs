@@ -3206,7 +3206,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
      * a polynomial through an Euler hypergeometric transformation.
      * (DLMF 15.8.1) */
     if euler() {
-        return polynomial::euler(a, b, c, z);
+        return polynomial::euler(a, b, c, z, z_abs);
     }
     /* Diverges as real(z) -> 1 when c <= a + b.
      * Todo: Actually check for overflow instead of using a fixed tolerance for
