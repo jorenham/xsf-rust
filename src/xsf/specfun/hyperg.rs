@@ -1308,8 +1308,8 @@ fn chgm_series(a: f64, b: f64, x: f64, x0: f64) -> Option<(f64, f64)> {
     let scale = s.exp();
     let log_scale = x0.min(0.0) - s;
     let abs_x = x.abs();
-    // Unlike in xsf, try real Kahan summation if the unscaled series can converge by the cap.
-    // Keep the complex path for exceptional products and the sign of a zero sum.
+    // Unlike in xsf, try real Kahan summation without gradual scaling if the series can
+    // converge by the cap. Retry in complex for exceptional products and the sign of a zero sum.
     if log_scale == 0.0 && term_ratio(a, b, abs_x, f64::from(MAX_TERMS)).is_some() {
         let next_term = |t, n| t * ((a + n) / (n + 1.0) * (x / (b + n)));
         let result = hyp1f1_sum(a, b, abs_x, next_term, scale, 0.0, None);
