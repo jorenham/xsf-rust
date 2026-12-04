@@ -200,6 +200,40 @@ fn test_hyp2f1_pfaff_inexact_upper_near_pole() {
 }
 
 #[test]
+fn test_hyp2f1_rounded_pole_at_dispatch_boundaries() {
+    let near = -2.0 + 8.0 * f64::EPSILON;
+    // Arb at the exact binary64 inputs.
+    for (c, z, expected) in [
+        (near, c64(0.0, 0.08), c64(0.999_790_732_561_453_4, 0.000_479_532_978_293_923_6)),
+        (near, c64(-1e-16, 1.1), c64(1.107_272_709_056_372_5, -0.081_626_177_348_415_75)),
+        (-2.0 + 6e-8, c64(0.0, 0.08), c64(0.999_999_999_993_804_4, 1.419_704_499_509_921_4e-11)),
+    ] {
+        let a = -1e-16;
+        let b = 3.875;
+        let values = [xsf::hyp2f1(a, b, c, z), xsf::hyp2f1(b, a, c, z)];
+        np_assert_allclose!(values, [expected; 2], rtol = 4e-15);
+    }
+}
+
+#[test]
+fn test_hyp2f1_rounded_pole_amplified_residual() {
+    let (a, b, c, z) = (-1e-22, 23.875, -8.0 + 1e-8, c64(0.45, 0.1));
+    // Arb at the exact binary64 inputs.
+    let expected = c64(0.996_372_631_785_183_1, -0.012_893_242_612_189_041);
+    let values = [xsf::hyp2f1(a, b, c, z), xsf::hyp2f1(b, a, c, z)];
+    np_assert_allclose!(values, [expected; 2], rtol = 4e-15);
+}
+
+#[test]
+fn test_hyp2f1_pfaff_small_inexact_subtraction() {
+    let (a, b, c, z) = (3.875, 1e-15, -2.0 + 3e-8, c64(-0.0625, -0.05));
+    // Arb at the exact binary64 inputs.
+    let expected = c64(1.000_000_000_048_674_5, -2.248_848_568_378_080_4e-10);
+    let values = [xsf::hyp2f1(a, b, c, z), xsf::hyp2f1(b, a, c, z)];
+    np_assert_allclose!(values, [expected; 2], rtol = 4e-15);
+}
+
+#[test]
 fn test_hyp2f1_tiny_upper_huge_negative_x() {
     // Arb at the exact binary64 inputs.
     for (a, b, c, x, expected) in [
