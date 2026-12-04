@@ -28,6 +28,8 @@ fn test_ln_sub_digamma_special_values() {
     assert_eq!(xsf::ln_sub_digamma(f64::INFINITY).to_bits(), 0);
     assert_eq!(xsf::ln_sub_digamma(f64::from_bits(1)), f64::INFINITY);
     assert_eq!(xsf::ln_sub_digamma(f64::MAX), 2.781_342_323_134e-309);
+    // Correctly rounded Arb reference.
+    assert_eq!(xsf::ln_sub_digamma(f64::EPSILON / 2.0), 9_007_199_254_740_956.0);
 }
 
 xsref::tests! {
