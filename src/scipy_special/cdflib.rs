@@ -12,7 +12,7 @@ use crate::ext::ln_dd;
 use crate::ext::quadpack::{quad, quad_unimodal};
 use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, SQRT_PI, pow2};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_2_PI_DD, LN_SQRT_2PI_DD, LOG2, ldexp_f64, two_sum,
+    DoubleDouble as Dd, FRAC_2_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
 };
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
@@ -634,7 +634,7 @@ pub fn chndtr(x: f64, df: f64, nc: f64) -> f64 {
     } else {
         // Unlike in SciPy, cdflib's series (A&S 26.4.25), as Boost's returns 0 where its central
         // term underflows, e.g. `chndtr(20, 63.5, 774) = 1.9e-147`.
-        let p = cumchn(x, df, nc);
+        let p = cumchn(x, df, &Nch::new(nc));
         // the rounding of the sum can exceed 1, but keep NaN
         if p > 1.0 { 1.0 } else { p }
     }
@@ -656,15 +656,15 @@ pub fn chndtri(p: f64, df: f64, nc: f64) -> f64 {
     }
     limit_if_p_is_0_or_1(p, true).unwrap_or_else(|| {
         const LEFT_STEPS: f64 = 358.0; // 8^-358 is DENORM_MIN.
+        let nch = Nch::new(nc);
         let a = df / 2.0;
-        let lambda = nc / 2.0;
-        let center = lambda.floor().max(1.0);
+        let center = nch.icent;
         // The small-x log CDF changes by a * ln(8) per step, against roundoff of about
         // (a + center) * |ln(x)| * EPSILON, with |ln(x)| <= 358 * ln(8).
         let k = if p.is_normal() && a > (a + center) * (LEFT_STEPS * f64::EPSILON) {
             // Unlike in SciPy CDFLIB (cdfchn starts at 5), seed from the small-x asymptote
             // when it estimates a quantile below 1.
-            let log_tail = LN_2 + (p.ln() + lambda + crate::xsf::lgam1p(a)) / a;
+            let log_tail = LN_2 + (p.ln() + nc / 2.0 + crate::xsf::lgam1p(a)) / a;
             // Leave room for the first left step, at 8^-358.
             (log_tail / (3.0 * LN_2))
                 .round()
@@ -672,7 +672,17 @@ pub fn chndtri(p: f64, df: f64, nc: f64) -> f64 {
         } else {
             0
         };
-        find_positive_root_from(|x| cumchn(x, df, nc) - p, k, DENORM_MIN, f64::MAX, true)
+        // Unlike in xsf, start at the grid point near the mean for normal `p` outside the upper
+        // tail, where the CDF rounds to 1.
+        let k = if k == 0 && p.is_normal() && p <= 1.0 - f64::EPSILON.sqrt() {
+            // The first right step, to 8^(k + 1), is not clamped and must stay finite.
+            const MAX_START_K: i32 = (f64::MAX_EXP - 1) / 3 - 1;
+            let (_, exp) = frexp_f64((df + nc).max(1.0));
+            ((exp - 1) / 3).min(MAX_START_K)
+        } else {
+            k
+        };
+        find_positive_root_from(|x| cumchn(x, df, &nch) - p, k, DENORM_MIN, f64::MAX, true)
     })
 }
 
@@ -691,8 +701,10 @@ pub fn chndtridf(x: f64, p: f64, nc: f64) -> f64 {
         return f64::NAN;
     }
     // the CDF decreases in df
-    limit_if_p_is_0_or_1(p, false)
-        .unwrap_or_else(|| find_df_root(|df| cumchn(x, df, nc) - p, false))
+    limit_if_p_is_0_or_1(p, false).unwrap_or_else(|| {
+        let nch = Nch::new(nc);
+        find_df_root(|df| cumchn(x, df, &nch) - p, false)
+    })
 }
 
 /// Inverse of [`chndtr`] with respect to `nc`
@@ -711,8 +723,29 @@ pub fn chndtrinc(x: f64, df: f64, p: f64) -> f64 {
     }
     // the CDF decreases in nc, from chdtr(df, x) at nc = 0
     limit_if_p_is_0_or_1(p, false).unwrap_or_else(|| {
-        find_positive_root(|nc| cumchn(x, df, nc) - p, f64::MIN_POSITIVE, NC_MAX, false)
+        find_positive_root(|nc| cumchn(x, df, &Nch::new(nc)) - p, f64::MIN_POSITIVE, NC_MAX, false)
     })
+}
+
+/// The noncentrality terms of [`cumchn`], cached across trials when `nc` is fixed.
+struct Nch {
+    nc: f64,
+    icent: f64,
+    centwt: f64,
+}
+
+impl Nch {
+    /// Precomputes the Poisson series center and its weight.
+    fn new(nc: f64) -> Self {
+        let lambda = nc / 2.0;
+        let icent = lambda.floor().max(1.0);
+        let centwt = if nc >= 2.0 * f64::MIN_POSITIVE {
+            poisson_weight(icent, lambda)
+        } else {
+            0.0
+        };
+        Self { nc, icent, centwt }
+    }
 }
 
 /// CDF of the noncentral chi-square distribution, from cdflib's `cumchn`.
@@ -722,24 +755,23 @@ pub fn chndtrinc(x: f64, df: f64, p: f64) -> f64 {
 ///
 /// Unlike in cdflib, as in [`cumfnc`], with `ln_igam_fac` for the first terms of the recurrence,
 /// since the `lgam` differences lose `~a ln(a) eps`, and `igam` instead of `cumchi`.
-fn cumchn(x: f64, df: f64, pnonc: f64) -> f64 {
+fn cumchn(x: f64, df: f64, nch: &Nch) -> f64 {
     let eps = f64::EPSILON;
 
     if !(x > 0.0) {
         return 0.0;
     }
-    if !(pnonc >= 2.0 * f64::MIN_POSITIVE) {
+    let Nch { nc, icent, centwt } = *nch;
+    if !(nc >= 2.0 * f64::MIN_POSITIVE) {
         return crate::chdtr(df, x);
     }
 
-    let xnonc = pnonc / 2.0;
+    let xnonc = nc / 2.0;
     // Unlike in cdflib, the first term `exp(-nc / 2) chdtr(df, x)` for a subnormal `x`, as `x / 2`
     // rounds, to `~(1 + nc) x` relative
     if x < 2.0 * f64::MIN_POSITIVE {
         return crate::chdtr(df, x) * (-xnonc).exp();
     }
-    let icent = xnonc.floor().max(1.0);
-    let centwt = poisson_weight(icent, xnonc);
     let chid2 = x / 2.0;
     let acent = df / 2.0 + icent;
     // in units of `2^scale` where `P(acent, chid2)` underflows, as the terms below `icent` need not
@@ -959,7 +991,7 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
     // the noncentral chi-square CDF of `dfn f`
     if prod / dsum < 2.0 * f64::MIN_POSITIVE {
         if prod >= eps {
-            return cumchn(prod, dfn, pnonc);
+            return cumchn(prod, dfn, &Nch::new(pnonc));
         }
         return fdtr(dfn, dfd, f) * (-xnonc).exp();
     }
