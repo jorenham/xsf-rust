@@ -2564,6 +2564,12 @@ fn test_hyp2f1_c64_high_terminating_upper() {
 
 #[test]
 fn test_hyp2f1_c64_pfaff_pole_tiny_imaginary() {
+    for (a, b) in [(1e-20, 1.0), (1.0, 1e-20)] {
+        let v = xsf::hyp2f1(a, b, -0.999_999_999_999_99, c64(-0.1, 1e-8));
+        np_assert_allclose!([v.im], [1.503_831_581_056_935_8e-15], rtol = 4e-15, atol = 0.0);
+    }
+    let v = xsf::hyp2f1(0.5, -34.5, -32.75, c64(-0.8, 1e-14));
+    np_assert_allclose!([v.im], [8.169_987_701_002_747e-14], rtol = 4e-15, atol = 0.0);
     for (a, b) in [(-20.25, 1e-102), (1e-102, -20.25)] {
         let v = xsf::hyp2f1(a, b, -1e-96, c64(-0.2, 1e-228));
         np_assert_allclose!([v.re], [0.999_960_874_520_759_1], rtol = 4e-15, atol = 0.0);
