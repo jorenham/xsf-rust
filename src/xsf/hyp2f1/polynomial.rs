@@ -1,9 +1,11 @@
-use super::power::{ScaledC64, below_tilt, ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt};
+use super::power::{self, ScaledC64, below_tilt, ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt};
 use super::{
     Estimate, HYP2F1_MAX_FIXED_TERMS, hyp2f1_euler_cut_lip, hyp2f1_ferrers,
     hypergeometric_series_generator, series_eval_settled,
 };
-use crate::ext::{HYP2F1_RECUR_MAXITER, Scaled, chu_vandermonde, fold_exp, hyp2f1_poly_dd};
+use crate::ext::{
+    HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, chu_vandermonde, fold_exp, hyp2f1_poly_dd,
+};
 use crate::utils::{DENORM_MIN, MIN_SUBNORMAL_EXP, is_neg_int, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
@@ -424,15 +426,15 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
 // Pfaff and reversal about 1 give (1-z)^(-b) F(-n,b;c;1) F(-n,b;1+b-a;1/(1-z)).
 #[cold]
 pub(super) fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
-    // The smaller exact degree avoids a zero Chu-Vandermonde factor.
-    let (a, b) = (a.min(b), a.max(b));
+    let (a, b) = (a.min(b), a.max(b)); // Avoid a zero Chu-Vandermonde factor.
     let (n, a, b) = [(a, b), (b, a)].into_iter().find_map(|(a, b)| {
         let (p, tail) = two_sum(c, -a);
         (is_neg_int(p) && tail == 0.0 && -p <= HYP2F1_RECUR_MAXITER).then_some((-p, a, b))
     })?;
     let w = 1.0 - z;
     let small = w.re.abs().min(w.im.abs());
-    if small != 0.0 && below_tilt(b, small, w.linf_norm()) {
+    if power::error(z, b) > HYP2F1_RECUR_TOL || small != 0.0 && below_tilt(b, small, w.linf_norm())
+    {
         return None;
     }
     let d = Dd::new(b) - a + 1.0;
@@ -440,11 +442,8 @@ pub(super) fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     let base = ScaledC64::from(w).normalized();
     let (mut term, mut value, mut mass) = (ScaledC64::ONE, C64::ONE, 1.0);
     for k in (0..n as u32).map(f64::from) {
-        let ratio = (k - n) * (Dd::new(b) + k).hi / ((k + 1.0) * (d + k).hi);
-        if !ratio.is_normal() {
-            return None;
-        }
-        let (m, e) = frexp_f64(ratio);
+        let ratio = (k - n) * (b + k) / ((k + 1.0) * (d + k).hi);
+        let (m, e) = ratio.is_normal().then(|| frexp_f64(ratio))?;
         term.mantissa = term.mantissa / base.mantissa * m;
         term.exponent += f64::from(e) - base.exponent;
         term = term.normalized();
@@ -452,9 +451,8 @@ pub(super) fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
         value += addend;
         mass += addend.l1_norm();
     }
-    let error = (6.0 * n + 8.0) * f64::EPSILON * mass;
-    // Split off a half-integer power to retain the small component on the cut.
-    let half = b.round() + ((b - b.round()) * 2.0).round() * 0.5;
+    let error = (6.0 * n + 8.0) * f64::EPSILON * mass; // As in estimated_sum.
+    let half = b.round() + ((b - b.round()) * 2.0).round() * 0.5; // Preserve the cut component.
     let power = one_minus_z_pow_sqrt(z, -half) * one_minus_z_pow(z, half - b);
     let mut product = power * c64(lead.m, 0.0) * value;
     product.exponent += f64::from(lead.e);

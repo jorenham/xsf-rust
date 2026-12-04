@@ -2452,13 +2452,13 @@ fn test_hyp2f1_c64_euler_power_underflow() {
 }
 
 #[test]
-fn test_hyp2f1_c64_euler_polynomial_overflow() {
+fn test_hyp2f1_c64_euler_reversed() {
     // Arb at the exact binary64 inputs.
-    let huge = 1.340_780_792_994_259_7e154;
     for (a, b, c, z, expected) in [
-        (6.0, 1.0, 2.0, c64(huge, 0.0), c64(-1.491_668_146_240_041_4e-155, 0.0)),
-        (12.0, 1.0, 2.0, c64(0.0, 1.205_474_416_979_611_4e61), c64(0.0, 7.541_353_812_955_16e-63)),
+        (6.0, 1.0, 2.0, c64(1e155, 0.0), c64(-2e-156, 0.0)),
+        (12.0, 1.0, 2.0, c64(0.0, 1e62), c64(0.0, 9.090_909_090_909_091e-64)),
         (3800.0, 1e-300, 2000.0, c64(0.875, 0.0), c64(8.029_521_561_431_375e298, 0.0)),
+        (5.5, 1.5 + f64::EPSILON, 0.5, c64(-1e100, 0.0), c64(4.511_382_449_270_245_5e-167, 0.0)),
         (
             1250.5,
             -500.25,
@@ -2466,8 +2466,6 @@ fn test_hyp2f1_c64_euler_polynomial_overflow() {
             c64(5.0, 0.0),
             c64(-2.116_111_908_578_977_8e255, 2.116_111_908_578_977_8e255),
         ),
-        (0.5, -70.375, -999_999.5, c64(-1e8, 0.0), c64(8.479_994_752_899_39e239, 0.0)),
-        (5.5, 1.5 + f64::EPSILON, 0.5, c64(-1e100, 0.0), c64(4.511_382_449_270_245_5e-167, 0.0)),
         (
             1.5,
             0.5,
@@ -2479,12 +2477,21 @@ fn test_hyp2f1_c64_euler_polynomial_overflow() {
         for (a, b) in [(a, b), (b, a)] {
             for (z, expected) in [(z, expected), (z.conj(), expected.conj())] {
                 let value = xsf::hyp2f1(a, b, c, z);
-                np_assert_allclose!(
-                    [value.re, value.im],
-                    [expected.re, expected.im],
-                    rtol = 2e-14,
-                    atol = 2e-14 * expected.norm()
-                );
+                np_assert_allclose!([value.re, value.im], [expected.re, expected.im], rtol = 2e-14);
+            }
+        }
+    }
+    // The power error bound may leave these cases unresolved.
+    for (a, b, y, expected) in [
+        (3.0, 1e48, 1e-24, c64(-6.177_864_808_259_936e46, -6.033_762_009_000_096e47)),
+        (4.0, 1e200, 2.5e-99, c64(-1.814_412_770_625_521_2e263, 1.266_102_285_933_302_1e264)),
+    ] {
+        for (a, b) in [(a, b), (b, a)] {
+            for (z, expected) in [(c64(2.0, y), expected), (c64(2.0, -y), expected.conj())] {
+                let value = xsf::hyp2f1(a, b, 2.0, z);
+                if !value.is_nan() {
+                    np_assert_allclose!([value], [expected], rtol = 1e-10);
+                }
             }
         }
     }

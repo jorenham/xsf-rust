@@ -29,7 +29,7 @@ pub(super) fn pow_1mz(z: C64, p: f64) -> C64 {
     // The squarings lose about |p| 2^-104 of the power, or |p z| 2^-53 where 1-z rounds to 1.
     // Unlike in xsf, beyond the accepted error only a real or imaginary power, or an
     // underflow, is certain: the rest is NaN.
-    let error = p.abs() * pow2(-104).min(axis.l1_norm() * pow2(-53));
+    let error = error(axis, p);
     let certain = mantissa.re == 0.0 || mantissa.im == 0.0 || exponent + 2.0 * error < -1075.0;
     if error > HYP2F1_RECUR_TOL && !certain {
         return C64::NAN;
@@ -49,6 +49,10 @@ pub(super) fn pow_1mz(z: C64, p: f64) -> C64 {
         }
     }
     value
+}
+
+pub(super) fn error(z: C64, p: f64) -> f64 {
+    p.abs() * pow2(-104).min(z.l1_norm() * pow2(-53))
 }
 
 // Compare mantissas and exponents since the bound itself can underflow.
