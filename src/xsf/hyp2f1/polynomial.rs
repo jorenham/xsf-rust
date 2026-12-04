@@ -312,8 +312,11 @@ where
         C64::ZERO,
         n + 1,
     );
-    let n = n as f64;
-    let error = if (n * (c.into().abs() + n)).is_finite() {
+    estimate_from_mass(value, mass, c.into(), n as f64, relative)
+}
+
+fn estimate_from_mass(value: C64, mass: f64, c: f64, n: f64, relative: f64) -> Estimate {
+    let error = if (n * (c.abs() + n)).is_finite() {
         ((6.0 * n + 8.0) * f64::EPSILON + relative) * mass
     } else {
         f64::INFINITY
@@ -440,10 +443,6 @@ pub(super) fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
         return None;
     }
     let d = Dd::new(b) - a + 1.0;
-    // The first ratio can underflow before multiplication by the argument.
-    if b != 0.0 && (-n * b / f64::from(d)).abs() < f64::MIN_POSITIVE {
-        return None;
-    }
     // Unlike in xsf, keep the Chu-Vandermonde coefficient scaled until the final product.
     let lead = chu_vandermonde(n, b.into(), c.into(), false).filter(|lead| lead.m != 0.0)?;
     let lead = ScaledC64 {
@@ -452,9 +451,27 @@ pub(super) fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     }
     .normalized();
     let value = pow_1mz_times(z, -b, |axis, power, shift| {
-        let w = 1.0 / (1.0 - axis);
+        let base = ScaledC64::from(1.0 - axis).normalized();
         // Unlike in xsf, use b+1 in the tilt to include the derivative of the polynomial.
-        let sum = estimated_sum(Dd::new(-n), Dd::new(b) + shift, d, n as u64, w, 0.0);
+        let b = Dd::new(b) + shift;
+        // A term can grow again after either component underflows in the sum.
+        let mut term = ScaledC64::ONE;
+        let (mut value, mut mass) = (C64::ONE, 1.0);
+        for k in 0..n as u64 {
+            let k = k as f64;
+            let ratio = (k - n) * (b + k).hi / ((k + 1.0) * (d + k).hi);
+            if !ratio.is_normal() {
+                return C64::NAN.into();
+            }
+            let (m, e) = frexp_f64(ratio);
+            term.mantissa = term.mantissa / base.mantissa * m;
+            term.exponent += f64::from(e) - base.exponent;
+            term = term.normalized();
+            let addend = term.to_c64();
+            value += addend;
+            mass += addend.l1_norm();
+        }
+        let sum = estimate_from_mass(value, mass, d.hi, n, 0.0);
         if sum.accurate() {
             power * lead * sum.value
         } else {
