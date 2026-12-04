@@ -332,17 +332,29 @@ fn ellippi_reduced(n: f64, s: f64, c: f64, m: f64) -> f64 {
     }
 }
 
-/// Jacobi elliptic functions for `u` of type `f64` or [`Complex64`] and finite `m <= 1`.
+/// Jacobi elliptic functions
 ///
-/// Returns $(\mathrm{sn}, \mathrm{cn}, \mathrm{dn}, \phi)$, where $\phi$ is the
-/// Jacobi amplitude and $e^{i\phi} = \mathrm{cn} + i\,\mathrm{sn}$.
-/// The amplitude is unwrapped for real `u`.
-/// On the imaginary-axis cut, the sign of $\Re u = \pm 0$ selects $\Re \phi = \pm\pi$.
-/// For complex inputs, poles and some large arguments return four NaNs.
-///
-/// For real `u` and `0 <= m <= 1`, corresponds to [`scipy.special.ellipj`][scipy] in SciPy.
+/// Corresponds to [`scipy.special.ellipj`][scipy] in SciPy for real `u` and $0 \le m \le 1$
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellipj.html
+///
+/// # Arguments
+/// - `u` - Real or complex argument
+/// - `m` - Parameter, `m <= 1`
+///
+/// # Returns
+/// - $\mathrm{sn}(u \mid m)$ - sine amplitude
+/// - $\mathrm{cn}(u \mid m)$ - cosine amplitude
+/// - $\mathrm{dn}(u \mid m)$ - delta amplitude
+/// - phase $\phi$ s.t. $\mathrm{sn}(u \mid m) = \sin(\phi)$ and
+///   $\mathrm{cn}(u \mid m) = \cos(\phi)$
+///
+/// On the branch cut of $\phi$ along the imaginary axis, the sign of $\Re u = \pm 0$ selects
+/// $\Re \phi = \pm\pi$.
+/// At poles and for some large complex `u`, all four are NaN.
+///
+/// # Types
+/// - `T`: either [`f64`] or [`Complex<f64>`](num_complex::Complex)
 ///
 /// # See also
 /// - [`ellipk`] - Complete elliptic integral of the first kind
