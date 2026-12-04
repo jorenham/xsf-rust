@@ -5689,6 +5689,7 @@ add(
     root_domain(
         "stdtr", r_stdtr, "p t", {"nu": LU(1e-2, 1e3), "t": LU(1e-2, 10, 0)}, n=2000
     ),
+    D(LU(5e-324, 2e-308), U(-45, -39), n=500),
     cpp=False,
     timeout=120,
     note="inv root",
