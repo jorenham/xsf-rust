@@ -2,9 +2,9 @@ use core::f64::consts::LN_2;
 
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
 use crate::xsf::cephes::{
-    INCBET_BASYM_LAMBDA_MAX, IncbetNorm, LGAM_STIRLING_MIN, betainc_xy, incbet_apser, incbet_bfrac,
-    incbet_cf_factor, incbet_cf_log, incbet_lambda, incbet_ln, incbet_lnpow_d, incbet_maxiter,
-    incbet_pseries_log, incbet_pseries_sum, incbet_tail, incbet_use_deep_tail,
+    INCBET_BASYM_LAMBDA_MAX, IncbetNorm, betainc_xy, incbet_apser, incbet_bfrac_converged,
+    incbet_cf_factor, incbet_cf_log, incbet_lambda, incbet_ln, incbet_lnpow_d, incbet_pseries_log,
+    incbet_pseries_sum, incbet_tail, incbet_use_deep_tail, incbet_use_pseries,
 };
 
 /// `log_betainc(a, b, x)` with both `x` and `y = 1 - x`.
@@ -24,7 +24,9 @@ fn log_betainc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
         };
     }
 
-    let (t, flag) = incbet_tail::<true>(a, b, x, y, None, &mut IncbetNorm::default());
+    let mut norm = IncbetNorm::default();
+    let mut tail = |a, b, x, y| incbet_tail::<true>(a, b, x, y, None, &mut norm);
+    let (t, flag) = tail(a, b, x, y);
     // Reuse a normal complement unless the swapped call can use the compensated prefactor.
     if flag
         && (f64::MIN_POSITIVE..0.5).contains(&t)
@@ -34,25 +36,25 @@ fn log_betainc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
     }
     let p = if flag { 1.0 - t } else { t };
     if p > 0.5 {
-        let (q, swapped) = incbet_tail::<true>(b, a, y, x, None, &mut IncbetNorm::default());
+        let (q, swapped) = tail(b, a, y, x);
         let q = if swapped { 1.0 - q } else { q };
         (-q).ln_1p()
     } else if p < f64::MIN_POSITIVE {
-        incbet_log_tail(a, b, x, y)
+        log_tail(a, b, x, y, &mut norm)
     } else {
         p.ln()
     }
 }
 
 /// Reuse the kernel's factors for a probability below the normal range.
-fn incbet_log_tail(a: f64, b: f64, x: f64, y: f64) -> f64 {
-    if b * x <= 1.0 && x <= 0.95 {
+fn log_tail(a: f64, b: f64, x: f64, y: f64, norm: &mut IncbetNorm) -> f64 {
+    if incbet_use_pseries(b, x) {
         let u = a * incbet_ln(x, y);
         let s = incbet_pseries_sum(a, b, x);
         if a.min(b) < f64::MIN_POSITIVE {
             return u + (a * s).ln_1p() + (b.ln() - (a + b).ln());
         }
-        let lp = incbet_pseries_log(a, b, x, u, s + a.recip(), &mut IncbetNorm::default());
+        let lp = incbet_pseries_log(a, b, x, u, s + a.recip(), norm);
         if lp <= 0.0 && u.is_finite() {
             return lp;
         }
@@ -62,20 +64,7 @@ fn incbet_log_tail(a: f64, b: f64, x: f64, y: f64) -> f64 {
     if b <= scale && a * y <= 1.0 {
         return b.ln() + (incbet_apser(scale, a, y) / scale).ln();
     }
-    let l = (a.min(b) >= LGAM_STIRLING_MIN).then(|| incbet_lambda(a, b, x, y).hi);
-    let lp = if let Some(l) = l {
-        incbet_lnpow_d(a, b, x, -l)
-    } else {
-        incbet_cf_log(
-            a,
-            b,
-            x,
-            y,
-            a * incbet_ln(x, y),
-            b * incbet_ln(y, x),
-            &mut IncbetNorm::default(),
-        )
-    };
+    let (lp, l) = incbet_cf_log(a, b, x, y, None, norm);
     // Below the mean, the CF factor is at most a + 1 for b >= 1.
     if lp < -MAXLOG / MACHEP {
         return lp;
@@ -83,9 +72,8 @@ fn incbet_log_tail(a: f64, b: f64, x: f64, y: f64) -> f64 {
     // The positive fraction avoids cancellation near the mean.
     let w = l
         .filter(|&l| l <= INCBET_BASYM_LAMBDA_MAX * a.min(b))
-        .and_then(|_| incbet_bfrac::<true>(a, b, x, y, b.floor().min(incbet_maxiter(a, b, x))))
-        .filter(|&(_, cut_off)| !cut_off)
-        .map_or_else(|| incbet_cf_factor(a, b, x, y).0, |(w, _)| w);
+        .and_then(|l| incbet_bfrac_converged::<true>(a, b, x, y, l))
+        .unwrap_or_else(|| incbet_cf_factor(a, b, x, y).0);
     lp + (w / a).ln()
 }
 
@@ -122,9 +110,5 @@ pub fn log_betainc(a: f64, b: f64, x: f64) -> f64 {
 /// - [`log_betainc`]: Log of the regularized incomplete Beta function, $\ln \I_x(a,b)$
 #[must_use]
 pub fn log_betaincc(a: f64, b: f64, x: f64) -> f64 {
-    if x < 0.0 {
-        f64::NAN
-    } else {
-        log_betainc_xy(b, a, 1.0 - x, x)
-    }
+    log_betainc_xy(b, a, 1.0 - x, x)
 }

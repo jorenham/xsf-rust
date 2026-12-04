@@ -1,8 +1,19 @@
+/// Compare finite log tails and preserve the sign of rounded zeros.
+fn assert_log_tail(a: f64, b: f64, x: f64, got: f64, expected: f64, rtol: f64) {
+    if expected == 0.0 {
+        assert_eq!(got.to_bits(), expected.to_bits(), "a={a}, b={b}, x={x}");
+    } else {
+        xsref::np_assert_allclose!(&[got], &[expected], rtol = rtol, atol = 0.0);
+    }
+}
+
 #[test]
 fn test_log_betainc_tails() {
     // Arb at 2048 bits, with exact binary64 inputs.
+    let deep_tail = -1_386.294_361_119_890_7;
     for (a, b, x, lower, upper) in [
-        (2000.0, 1.0, 0.5, -1_386.294_361_119_890_7_f64, -0.0_f64),
+        (2000.0, 1.0, 0.5, deep_tail, -0.0),
+        (1.0, 2000.0, 0.5, -0.0, deep_tail),
         (1200.0, 900.0, 0.16, -926.468_406_659_336_9, -0.0),
         (2.0, 80.0, 0.75, -4.173_789_371_279_973e-47, -106.792_675_025_417_94),
         (0.001, 7000.0, 0.0001, -0.000_374_133_952_919_678_46, -7.891_083_722_932_034),
@@ -27,15 +38,9 @@ fn test_log_betainc_tails() {
         for (got, expected) in
             [(xsf::log_betainc(a, b, x), lower), (xsf::log_betaincc(a, b, x), upper)]
         {
-            if expected == 0.0 {
-                assert_eq!(got.to_bits(), expected.to_bits(), "a={a}, b={b}, x={x}");
-            } else {
-                xsref::np_assert_allclose!(&[got], &[expected], rtol = 5e-15, atol = 0.0);
-            }
+            assert_log_tail(a, b, x, got, expected, 5e-15);
         }
     }
-    let tail = -1_386.294_361_119_890_7;
-    xsref::np_assert_allclose!(&[xsf::log_betaincc(1.0, 2000.0, 0.5)], &[tail], rtol = 5e-15);
     assert_eq!(xsf::log_betainc(1e306, 1e308, 5e-324), f64::NEG_INFINITY);
 
     // Arb integration in scaled coordinates.
@@ -44,31 +49,25 @@ fn test_log_betainc_tails() {
         (1e36, 1.9e37, 0.05, -2.548_265_104_917_187_4e-29, 5e-14),
         (2.24e37, 4.256e38, 0.05, -5.041_287_266_413_95e-309, 1e-12),
     ] {
-        xsref::np_assert_allclose!(
-            &[xsf::log_betaincc(a, b, x)],
-            &[expected],
-            rtol = rtol,
-            atol = 0.0
-        );
+        assert_log_tail(a, b, x, xsf::log_betaincc(a, b, x), expected, rtol);
     }
 
     // Arb integration in coordinates centered at the mean.
     let x = 0.5 - 6.0 * f64::EPSILON;
-    xsref::np_assert_allclose!(
-        &[xsf::log_betainc(1e32, 1e32, x)],
-        &[-714.523_644_585_669_3],
-        rtol = 5e-15
-    );
+    assert_log_tail(1e32, 1e32, x, xsf::log_betainc(1e32, 1e32, x), -714.523_644_585_669_3, 5e-15);
 }
 
 #[test]
 fn test_log_betainc_edge_cases() {
     let inf = f64::INFINITY;
     let nan = f64::NAN;
+    let tiny_negative = -5e-324;
+    assert!(xsf::betaincc(1.0, 0.0, tiny_negative).is_nan());
+    assert!(xsf::log_betaincc(1.0, 0.0, tiny_negative).is_nan());
     for (a, b, x) in [
         (1.0, 2.0, -0.0),
         (1.0, 2.0, 1.0),
-        (1.0, 2.0, -5e-324),
+        (1.0, 2.0, tiny_negative),
         (1.0, 2.0, 1.1),
         (1.0, 2.0, nan),
         (nan, 2.0, 0.5),

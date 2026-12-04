@@ -875,15 +875,7 @@ def _arb_log_beta_lower(a, b, x, y):
         total += term
         n += 1
     total += flint.arb(0, (term * tail).upper())
-    return (
-        total.log()
-        + a * x.log()
-        + b * y.log()
-        - a.log()
-        + (a + b).lgamma()
-        - a.lgamma()
-        - b.lgamma()
-    )
+    return total.log() + a * x.log() + b * y.log() - a.log() - _arb_multibetaln(a, b)
 
 
 def _arb_log_betainc(a, b, x, upper=False):
@@ -4750,19 +4742,20 @@ A_PM_SQRT_A = D(
 )
 
 
-def ab_mu_pm_sigma(r: Random, max_log: int = 8) -> tuple[float, float, float]:
-    """(a, b, x) with a, b log-uniform from 100 and x in mu +- 6 sigma."""
-    a, b = 10 ** r.uniform(2, max_log), 10 ** r.uniform(2, max_log)
-    mu = a / (a + b)
-    return a, b, mu + r.uniform(-6, 6) * (mu * (1 - mu) / (a + b + 1)) ** 0.5
+def ab_mu_pm_sigma(max_log: int) -> Domain:
+    """Shapes log-uniform from 100, with x within 6 sigma of the mean."""
 
+    def sample(r: Random) -> tuple[float, float, float]:
+        a, b = 10 ** r.uniform(2, max_log), 10 ** r.uniform(2, max_log)
+        mu = a / (a + b)
+        return a, b, mu + r.uniform(-6, 6) * (mu * (1 - mu) / (a + b + 1)) ** 0.5
 
-AB_MU_PM_SIGMA = D(
-    sampler=ab_mu_pm_sigma,
-    label="a, b in [100, 1e8] (log), x in mu +- 6 sigma",
-    pretty=f"{nobreak('a, b', IN, LU(100, 1e8).pretty())} (log), "
-    + nobreak("x", IN, f"{MU} {PM} 6{SIGMA}"),
-)
+    return D(
+        sampler=sample,
+        label=f"a, b in [100, 1e{max_log}] (log), x in mu +- 6 sigma",
+        pretty=f"{nobreak('a, b', IN, LU(100, 10**max_log).pretty())} (log), "
+        + nobreak("x", IN, f"{MU} {PM} 6{SIGMA}"),
+    )
 
 
 def v_near_half_int(r: Random) -> tuple[float, float]:
@@ -6313,36 +6306,26 @@ for f, r in [
         cpp=not f.startswith("log_"),
         timeout=60,
     )
-for f, r in [("betainc", r_betainc), ("betaincc", r_betaincc)]:
+for f, r, log in [
+    ("betainc", r_betainc, False),
+    ("betaincc", r_betaincc, False),
+    ("log_betainc", lambda a, b, x: _arb("log_betainc", a, b, x), True),
+    ("log_betaincc", lambda a, b, x: _arb("log_betaincc", a, b, x), True),
+]:
+    # Bound the log cases to keep Arb's beta_lower tractable near the mean.
+    domains = [ab_mu_pm_sigma(5 if log else 8)]
+    if log:
+        domains.append(D(LU(1e-3, 1e5), LU(1e-3, 1e5), U(0, 1)))
     add(
         f,
         "a b x",
         r,
         D(U(0, 10), U(0, 10), U(0, 1)),
         D(LU(1e-5, 1e3), LU(1e-5, 1e3), U(0, 1)),
-        AB_MU_PM_SIGMA,
+        *domains,
         cpp=f == "betainc",
-        note="beta_dist",
-        timeout=60,
-    )
-for f in ("log_betainc", "log_betaincc"):
-    add(
-        f,
-        "a b x",
-        lambda a, b, x, name=f: _arb(name, a, b, x),
-        D(U(0, 10), U(0, 10), U(0, 1)),
-        D(LU(1e-5, 1e3), LU(1e-5, 1e3), U(0, 1)),
-        # Bound the shapes here to keep beta_lower tractable near the mean.
-        D(
-            sampler=lambda r: ab_mu_pm_sigma(r, 5),
-            label="a, b in [100, 1e5] (log), x in mu +- 6 sigma",
-            pretty=f"{nobreak('a, b', IN, LU(100, 1e5).pretty())} (log), "
-            + nobreak("x", IN, f"\u03bc {PM} 6\u03c3"),
-        ),
-        D(LU(1e-3, 1e5), LU(1e-3, 1e5), U(0, 1)),
-        cpp=False,
-        note="beta_dist",
-        timeout=120,
+        note="beta_dist arb" if log else "beta_dist",
+        timeout=120 if log else 60,
     )
 for f, r in [("gammaincinv", r_gammaincinv), ("gammainccinv", r_gammainccinv)]:
     add(
