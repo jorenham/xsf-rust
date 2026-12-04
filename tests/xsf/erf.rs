@@ -425,6 +425,27 @@ fn test_complex_erf_phase_product_overflow() {
 }
 
 #[test]
+fn test_complex_erf_finite_diagonal_tail() {
+    // Arb at the exact f64 inputs.
+    for (a, re, im) in [
+        (1_000_000_002.0, 1.000_000_000_189_617_2, -3.509_989_022_317_001e-10),
+        (8192.1, 1.000_048_622_904_690_5, -2.710_848_962_662_081_5e-6),
+    ] {
+        for sx in [-1.0, 1.0] {
+            for sy in [-1.0, 1.0] {
+                let z = c64(sx * a, sy * a);
+                let erf = xsf::erf(z);
+                let erfi = xsf::erfi(z);
+                assert_eq!(erf.re, sx * re);
+                assert_eq!(erfi.im, sy * re);
+                assert!((erf.im / (sy * im) - 1.0).abs() <= 2e-15, "erf({z}) = {erf}");
+                assert!((erfi.re / (sx * im) - 1.0).abs() <= 2e-15, "erfi({z}) = {erfi}");
+            }
+        }
+    }
+}
+
+#[test]
 fn test_complex_erf_diagonal_phase() {
     let boundary = f64::from_bits(0x5fe6_a09e_667f_3bcd);
     let boundary_tail = 4.162_221_635_295_825e-155_f64;
