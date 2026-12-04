@@ -401,13 +401,26 @@ fn ellipj_real_reduced(u: f64, m: f64) -> (f64, f64, f64, f64) {
     let (x, mc_scaled, scale) = if m < 0.0 {
         let mc = 1.0 - Dd::new(m);
         let scale = mc.sqrt();
-        (scale * u.abs(), MC_SCALE / mc, scale.hi)
+        let x = scale * u.abs();
+        let mc_scaled = MC_SCALE / mc;
+        if !x.is_finite() {
+            let (s, c, d, _) = ellpj(u, m);
+            let (period, _) = quarter_period(mc_scaled);
+            // Include the scale in the rate, and halve u to delay overflow to the doubling.
+            let rate = (FRAC_PI_2_DD / period) * scale;
+            let half = (rate * (0.5 * u)).hi;
+            // The rate is finite, so a NaN product has overflowed.
+            let am = if half.is_nan() {
+                f64::INFINITY.copysign(u)
+            } else {
+                2.0 * half
+            };
+            return (s, c, d, am);
+        }
+        (x, mc_scaled, scale.hi)
     } else {
         (Dd::new(u.abs()), MC_SCALE - Dd::new(m * MC_SCALE), 1.0)
     };
-    if !x.is_finite() || mc_scaled == MC_SCALE {
-        return ellpj(u, m);
-    }
 
     let direct_error = if m > 0.0 && m < ELLPJ_TINY_M {
         let shift = 0.25 * m * x.hi;
@@ -428,7 +441,7 @@ fn ellipj_real_reduced(u: f64, m: f64) -> (f64, f64, f64, f64) {
         let (s, c, d, am) = ellpj(u, m);
         let am = if let Err(ReductionError::QuarterCountOverflow(period)) = reduced {
             // The bounded periodic correction is sub-ulp.
-            (FRAC_PI_2_DD * (x / period)).hi.copysign(u)
+            ((FRAC_PI_2_DD / period) * x).hi.copysign(u)
         } else {
             am
         };
@@ -560,6 +573,22 @@ enum ReductionError {
     QuarterCountOverflow(Dd),
 }
 
+fn quarter_period(mc_scaled: Dd) -> (Dd, f64) {
+    let sqrt = |a: Dd| {
+        let s = a.hi.sqrt();
+        Dd::new(s) + ((-s).mul_add(s, a.hi) + a.lo) / (2.0 * s)
+    };
+    let (mut a, mut b) = (Dd::ONE, sqrt(mc_scaled).mul_pwr2(1.0 / KC_SCALE));
+    // The budget counts four initial/final operations and two per AGM step.
+    let mut error_ops = 4.0;
+    while a.hi - b.hi > f64::EPSILON * a.hi {
+        (a, b) = ((a + b).mul_pwr2(0.5), sqrt(a * b));
+        error_ops += 2.0;
+    }
+    let period = FRAC_PI_2_DD / (a + b).mul_pwr2(0.5);
+    (period, error_ops * DD_EPS * period.hi)
+}
+
 fn quarter_residual(
     u: Dd,
     mc_scaled: Dd,
@@ -578,22 +607,14 @@ fn quarter_residual(
         };
         (1.854_074_677_301_371_9, k_tail, f64::EPSILON * k_tail.lo)
     } else {
-        let sqrt = |a: Dd| {
-            let s = a.hi.sqrt();
-            Dd::new(s) + ((-s).mul_add(s, a.hi) + a.lo) / (2.0 * s)
-        };
-        let (mut a, mut b) = (Dd::ONE, sqrt(mc_scaled).mul_pwr2(1.0 / KC_SCALE));
-        // The budget counts four initial/final operations and two per AGM step.
-        let mut error_ops = 4.0;
-        while a.hi - b.hi > f64::EPSILON * a.hi {
-            (a, b) = ((a + b).mul_pwr2(0.5), sqrt(a * b));
-            error_ops += 2.0;
-        }
-        let period = FRAC_PI_2_DD / (a + b).mul_pwr2(0.5);
-        (period.hi, Dd::new(period.lo), error_ops * DD_EPS * period.hi)
+        let (period, error) = quarter_period(mc_scaled);
+        (period.hi, Dd::new(period.lo), error)
     };
     // Below 2^106, two 53-bit words retain the integer quarter count.
-    if u.hi.abs() >= MC_SCALE * k_hi {
+    let limit = MC_SCALE * k_hi;
+    // The three-word period supports real phase reduction at the limit.
+    let refine_limit = lemniscatic && direct_phase_error.is_some();
+    if u.hi.abs() >= limit && (!refine_limit || u.abs() - limit >= k_tail.mul_pwr2(MC_SCALE)) {
         return Err(ReductionError::QuarterCountOverflow(Dd {
             hi: k_hi,
             lo: k_tail.hi,

@@ -366,6 +366,26 @@ fn test_ellipj_large_u() {
 }
 
 #[test]
+fn test_ellipj_max_u_amplitude() {
+    // Arb references at the exact binary64 inputs.
+    for (m, want) in
+        [(1e-15, 1.797_693_134_862_315_3e308), (2.0_f64.powi(-37), 1.797_693_134_859_045_7e308)]
+    {
+        for u in [-f64::MAX, f64::MAX] {
+            let am = xsf::ellipj(u, m).3;
+            assert!(
+                (am - u.signum() * want).abs() <= f64::EPSILON * want,
+                "ellipj({u}, {m}): {am}"
+            );
+        }
+    }
+    for u in [5e294, 1e295, f64::MAX] {
+        assert_eq!(xsf::ellipj(u, -1e30).3, f64::INFINITY);
+        assert_eq!(xsf::ellipj(-u, -1e30).3, f64::NEG_INFINITY);
+    }
+}
+
+#[test]
 fn test_ellipj_reduced_components() {
     const SN: usize = 0;
     const CN: usize = 1;
@@ -379,6 +399,9 @@ fn test_ellipj_reduced_components() {
         (1.7e-13, -1e28, AM, 1.207_747_637_678_762e-7, 2e-15),
         (12.44, 1.0 - 1e-6, CN, -0.031_572_948_466_286_464, 4e-15),
         (1e50, -1e30, AM, 4.372_423_752_376_923e63, 4e-15),
+        (1e155, -1e308, AM, 4.412_542_607_512_386_6e306, 4e-15),
+        (3e298, -1e22, AM, 1.763_966_513_095_502_3e308, 4e-15),
+        (1.504_204_081_631_388_7e32, 0.5, SN, -0.130_431_474_649_702_7, 4e-15),
     ] {
         let (sn, cn, dn, am) = xsf::ellipj(u, m);
         let got = [sn, cn, dn, am][component];
