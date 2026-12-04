@@ -167,7 +167,8 @@ fn hyp2f1_double_zero() {
 
 /// The known failures of `hyp2f1` for real arguments
 fn known_hyp2f1(a: f64, b: f64, c: f64, x: f64) -> bool {
-    pole_distance(c) <= NEAR_POLE
+    let tiny_c_negative_x = c != 0.0 && c.abs() <= NEAR_POLE && x < -1.0 && a > 0.0 && b > 0.0;
+    pole_distance(c) <= NEAR_POLE && !tiny_c_negative_x
         || (x == 1.0 && (c - a - b <= 0.0 || is_pole(a) || is_pole(b)))
         || (a.abs().min(b.abs()) < f64::EPSILON && x < -1.0)
         || ((a == c || b == c) && x < -1.0)
@@ -187,8 +188,8 @@ fn known_hyp2f1_balanced_x(a: f64, b: f64, c: f64, x: f64, i: usize) -> bool {
 }
 
 // singular at the poles of c, and at x = 1 for c <= a + b; known: polynomials at x = 1 (#2198,
-// fixed by #2214), next to the poles of c (#2241), a tiny c near x = 1 (#2242) and at x << 0
-// (#2243), a tiny a or b at x << 0 (#2253), and c = a or b at x < -1 (#2254)
+// fixed by #2214), next to the poles of c (#2241), a tiny c near x = 1 (#2242),
+// a tiny a or b at x << 0 (#2253), and c = a or b at x < -1 (#2254)
 continuous!(
     hyp2f1(a in moderate(), b in moderate(), c in moderate(), x) unless known_hyp2f1(a, b, c, x)
 );

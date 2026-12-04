@@ -261,6 +261,19 @@ fn test_hyp2f1_pfaff_small_inexact_subtraction() {
 }
 
 #[test]
+fn test_hyp2f1_tiny_c_large_negative_x() {
+    // Arb at the exact binary64 inputs.
+    let c = -2.973_671_715_633_905e-17;
+    for (a, b, c, x, expected) in [
+        (4.0, 109.0, 1e-19, -1e5, 1.865_990_289_553_970_7e-27),
+        (61.0, 77.0, c, -1e4, -3.610_303_801_330_043e-260),
+    ] {
+        np_assert_allclose!([xsf::hyp2f1(a, b, c, x)], [expected], rtol = 8e-15);
+    }
+    assert_eq!(xsf::hyp2f1(61.0, 77.0, c, -1e6).to_bits(), (-0.0_f64).to_bits());
+}
+
+#[test]
 fn test_hyp2f1_tiny_upper_huge_negative_x() {
     // Arb at the exact binary64 inputs.
     for (a, b, c, x, expected) in [
