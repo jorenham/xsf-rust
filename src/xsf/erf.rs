@@ -90,33 +90,47 @@ pub(super) fn gaussian_tail<const UNSCALED: bool>(z: C64) -> C64 {
     if result.is_nan() && z.is_finite() && x_abs == y_abs && (k * z.re * z.re).is_infinite() {
         return erfc_overrange_diagonal(z, k, result);
     }
-    if result.is_nan() {
-        return erfc_overflow(z, k)
-            .or_else(|| {
-                // Unlike in xsf, recover a finite component independently of its infinite companion.
-                if result.re.is_infinite() || result.im.is_infinite() {
-                    erfc_rescale_overflow(z, k, result)
-                } else {
-                    None
-                }
-            })
-            .unwrap_or(result);
-    }
-    if result.re.is_infinite() && result.im.is_infinite() {
+    let recovery = if result.is_nan() {
+        erfc_overflow(z, k).or_else(|| {
+            // Unlike in xsf, recover a finite component independently of its infinite companion.
+            if result.re.is_infinite() || result.im.is_infinite() {
+                erfc_rescale_overflow(z, k, result)
+            } else {
+                None
+            }
+        })
+    } else if result.re.is_infinite() && result.im.is_infinite() {
         // Unlike in xsf, include the Faddeeva factor when deciding overflow.
         // The rounded phase has at least one radian between representable values here.
-        return if (k * x_abs) * y_abs > pow2(53) {
+        if (k * x_abs) * y_abs > pow2(53) {
             erfc_overflow(z, k)
         } else {
             erfc_rescale_overflow(z, k, result)
         }
-        .unwrap_or(result);
+    } else {
+        // Unlike in xsf, keep the sign of a component that rounds to zero in the Gaussian tail.
+        return if result.im == 0.0 && z.im != 0.0 {
+            gaussian_tail_zeros(z, k, result)
+        } else {
+            result
+        };
+    };
+    // Unlike in xsf, scale the rotated tail component by component.
+    recovery
+        .or_else(|| erfc_gaussian_growth(z, k))
+        .unwrap_or(result)
+}
+
+#[cold]
+fn erfc_gaussian_growth(z: C64, k: f64) -> Option<C64> {
+    let t = if z.re < 0.0 { -z } else { z };
+    if !t.is_finite() || t.re >= t.im.abs() {
+        return None;
     }
-    // Unlike in xsf, keep the sign of a component that rounds to zero in the Gaussian tail.
-    if result.im == 0.0 && z.im != 0.0 {
-        return gaussian_tail_zeros(z, k, result);
-    }
-    result
+    let scale = 0.5 * k;
+    let factor = scale * faddeeva::erfcx_c64(t * scale.sqrt());
+    let tail = faddeeva::gaussian_growth(t.re, t.im, scale, factor)?;
+    Some(if z.re < 0.0 { k - tail } else { tail })
 }
 
 #[cold]
