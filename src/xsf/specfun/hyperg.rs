@@ -10,12 +10,12 @@ use super::hyp1f1_recurrence::{
 };
 use super::{SPECFUN_INF, cgama, gamma2, psi_spec};
 use crate::ext::{
-    Scaled, abs_gamma_ratio_dd, add_exp, gamma_quot, ln_dd, ln_gamma, mul_gamma_ratio,
+    Scaled, abs_gamma_ratio_dd, add_exp, fixed, gamma_quot, ln_dd, ln_gamma, mul_gamma_ratio,
 };
 use crate::numpy::sinc;
 use crate::utils::{
-    EGAMMA, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, is_neg_int, is_nonpos_int, mul_exp,
-    neg_if_odd, pow2,
+    DENORM_MIN, EGAMMA, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, is_neg_int, is_nonpos_int,
+    mul_exp, neg_if_odd, pow2,
 };
 use crate::xsf::bessel::cyl_bessel_j_f64;
 use crate::xsf::c64::{C64, c64};
@@ -33,6 +33,9 @@ use crate::{digamma, exprel, gamma, gammaln, hyp0f1};
 /// overflowing sum in `chgul`, and of `hypu_neg_x`
 const MAX_TERMS: i32 = 100_000;
 
+// Allow for DD roundoff per series step and f64 roundoff in the final rotation.
+const CCHG_DD_ROUNDOFF: f64 = 32.0 * EPSILON_SQ;
+const CCHG_ROTATION_ROUNDOFF: f64 = 8.0 * f64::EPSILON;
 // Cap work on slowly converging Laguerre tails.
 const CCHG_LAGUERRE_TERMS: i32 = 500;
 const CCHG_CANCELLATION_BITS: i32 = 7;
@@ -375,15 +378,21 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         }
         // Unlike in xsf, try a centered series after reflection when recurrence may cancel.
         let recurrence_a = a.abs();
+        let y = z.im.abs();
         let centered =
-            original_a > 0.0 && b > r && recurrence_a * z.im.abs() >= CENTERED_MIN_CANCELLATION * b;
+            original_a > 0.0 && b > r && recurrence_a * y >= CENTERED_MIN_CANCELLATION * b;
         // The Laguerre bound requires positive parameters.
-        let laguerre = z.im.abs() > f64::EPSILON * r
+        let laguerre = y > f64::EPSILON * r
             && original_a.min(b) >= 1.0
             && original_a.max(b) <= f64::from(MAX_TERMS);
         let band = (centered || laguerre) && CCHG_BAND.contains(&(recurrence_a * (r / b)));
-        if centered && (band || a >= CENTERED_MIN_CANCELLATION) {
-            if let Some(s) = cchg_centered(original_a, b, original_z, recurrence_a, r, band) {
+        // Factor r - |Re z| to avoid subtracting nearly equal radii.
+        let try_centered = centered
+            && (band || a >= CENTERED_MIN_CANCELLATION)
+            && recurrence_a * (y / b) * (y / (r + z.re.abs())) >= CENTERED_MIN_CANCELLATION;
+        let centered_sum = || cchg_centered(original_a, b, original_z, band);
+        if try_centered {
+            if let Some(s) = centered_sum() {
                 return s;
             }
         }
@@ -522,9 +531,21 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         if retry_series {
             chg = cchg_series_dd(original_a, b, original_z, r, chg);
         }
-        // Unlike in xsf, retry nonfinite reflected results with the Laguerre series.
-        if reflected && !chg.is_finite() && a0 >= original_a && laguerre && !band {
-            return cchg_laguerre(original_a, b, original_z).unwrap_or(chg);
+        let retry_reflected = reflected && !chg.is_finite() && a0 >= original_a;
+        if laguerre && (band || retry_reflected) {
+            // Unlike in xsf, retry nonfinite reflected results with the Laguerre series.
+            if !band {
+                if let Some(sum) = cchg_laguerre(original_a, b, original_z) {
+                    return sum;
+                }
+            }
+            // Unlike in xsf, exhaust the DD series before using fixed-point Taylor.
+            if !try_centered {
+                if let Some(sum) = centered_sum().filter(|s| s.linf_norm().is_normal()) {
+                    return sum;
+                }
+            }
+            return cchg_band(original_a, b, original_z, r).unwrap_or(chg);
         }
     }
     // a = a1;
@@ -577,24 +598,14 @@ impl Mul for ComplexDd {
 
 // For m = a/b, F = exp(-m*z) M satisfies z F'' + (b + (2*m-1)*z) F' = m*(1-m)*z F.
 #[cold]
-fn cchg_centered(a: f64, b: f64, z: C64, recurrence_a: f64, r: f64, band: bool) -> Option<C64> {
+fn cchg_centered(a: f64, b: f64, z: C64, band: bool) -> Option<C64> {
     const MAX_P: f64 = 0.5;
     const TAIL_RATIO: f64 = (1.0 + MAX_P) * 0.5;
-    // Allow for DD roundoff in phase formation and series evaluation.
-    const DD_ROUNDOFF: f64 = 32.0 * EPSILON_SQ;
-    // Reserve a few f64 roundings each for phase reduction, rotation and scaling.
-    const ROTATION_ROUNDOFF: f64 = 8.0 * f64::EPSILON;
-
-    let y = z.im.abs();
-    // Factor r - |Re z| to avoid subtracting nearly equal radii.
-    if !(recurrence_a * (y / b) * (y / (r + z.re.abs())) >= CENTERED_MIN_CANCELLATION) {
-        return None;
-    }
 
     let b = Dd::new(b);
     let m = a / b;
     let (x, y) = (m * z.re, m * z.im);
-    let budget = SKIP_RECURRENCE_TOL - (DD_ROUNDOFF * y.hi.abs() + ROTATION_ROUNDOFF);
+    let budget = SKIP_RECURRENCE_TOL - (CCHG_DD_ROUNDOFF * y.hi.abs() + CCHG_ROTATION_ROUNDOFF);
     if !(x.hi.abs() < -f64::MIN_POSITIVE.ln() && budget >= 0.0) {
         return None;
     }
@@ -628,7 +639,7 @@ fn cchg_centered(a: f64, b: f64, z: C64, recurrence_a: f64, r: f64, band: bool) 
     }
 
     // Estimate coefficient, recurrence and sum roundoff using U'(t) = |q| t U(t) / (1 - |p| t).
-    let roundoff = DD_ROUNDOFF * (1.0 + slope) * (0.5 * slope).exp();
+    let roundoff = CCHG_DD_ROUNDOFF * (1.0 + slope) * (0.5 * slope).exp();
     let tail = 2.0 * EPSILON_SQ * TAIL_RATIO / (1.0 - TAIL_RATIO);
     if !(roundoff + tail <= budget * sum.norm()) {
         return None;
@@ -645,8 +656,6 @@ fn cchg_mul_exp(sum: ComplexDd, x: Dd, y: Dd) -> Option<C64> {
 // With v = z/(z-b), (1-z/b)^a M = sum (a)_n v^n M(-n,b,b)/n!.
 #[cold]
 fn cchg_laguerre(a: f64, b: f64, z: C64) -> Option<C64> {
-    // Estimate DD roundoff per Laguerre step.
-    const STEP_ROUNDOFF: f64 = 32.0 * EPSILON_SQ;
     // Reserve half the budget for the tail and final scaling and rotation.
     const ROUNDOFF_TOL: f64 = SKIP_RECURRENCE_TOL / 2.0;
 
@@ -682,7 +691,7 @@ fn cchg_laguerre(a: f64, b: f64, z: C64) -> Option<C64> {
         // Changing n to n+1 gives |M(-n,b,b)| <= sqrt(n!/(b)_n).
         let q = an.hi / ((n + 1.0) * bn.hi).sqrt() * rho_bound;
         bound *= q;
-        error += STEP_ROUNDOFF * (n + 2.0) * bound;
+        error += CCHG_DD_ROUNDOFF * (n + 2.0) * bound;
         if !error.is_finite() {
             break;
         }
@@ -706,6 +715,179 @@ fn cchg_laguerre(a: f64, b: f64, z: C64) -> Option<C64> {
         }
     }
     None
+}
+
+#[cold]
+fn cchg_band(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
+    if r > b {
+        if let Some(s) = cchg_endpoints(a, b, z, r) {
+            return (s.is_finite() && s.linf_norm().is_normal()).then_some(s);
+        }
+    }
+    // Kummer reflection reduces the peak term. Sterbenz's lemma makes b-a exact.
+    let reflect = 0.5 * a <= b && b < 2.0 * a;
+    let (a, w) = if reflect { (b - a, -z) } else { (a, z) };
+    cchg_fixed(a, b, w, r, if reflect { z } else { C64::ZERO })
+}
+
+// DLMF 13.2.2 in backward (Horner) order, multiplied by exp(lift).
+fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, lift: C64) -> Option<C64> {
+    use num_bigint::BigInt;
+
+    // Bound the term count times the maximum Horner accumulator width.
+    const MAX_LIMB_STEPS: i64 = 1 << 20;
+    let r = r * BOUND_SLACK;
+    // max(1, |a|) gives a decreasing upper bound on the term ratios.
+    let ratio = |j| kummer_term(r, a.abs().max(1.0), b, j);
+    if ratio(MAX_TERMS + 1) >= 1.0 {
+        return None;
+    }
+    // Move the binary exponent of the Kummer factor into the fixed-point scale.
+    let exponent = (lift.re / LN_2).round() as i32;
+    // Allow half a subnormal each for the tail and grid error after rescaling.
+    let log_tol = (MIN_SUBNORMAL_EXP - 2 - exponent).min(0);
+    let (mut log_term, mut peak) = (0.0, 0.0_f64);
+    let n = (1..=MAX_TERMS).find(|&n| {
+        if a == -f64::from(n - 1) {
+            return true;
+        }
+        let q = ratio(n);
+        log_term += q.log2();
+        peak = peak.max(log_term);
+        // |t_n|/(1-q) bounds the tail. One extra bit covers accumulated log roundoff.
+        q < 1.0 && log_term + 1.0 < f64::from(log_tol) + (-q).ln_1p() / LN_2
+    })?;
+    // Each Horner division loses < 2 grid units, weighted by |t_j| in the final sum.
+    // Allow a bit each for that loss, the peak estimate and flooring log2(n).
+    let growth = (peak.ceil() + f64::from(n.ilog2()) + 3.0) as i32;
+    let prec = growth - log_tol;
+    if i64::from(n) * i64::from(prec + growth) > MAX_LIMB_STEPS * i64::from(u64::BITS) {
+        return None;
+    }
+    let (a, b, ab_shift) = fixed::pair(a, b);
+    let (x, y, z_shift) = fixed::pair(z.re, z.im);
+    let step = BigInt::from(1) << ab_shift;
+    let offset = &step * (n - 1);
+    let (mut ar, mut br) = (a + &offset, b + offset);
+    let one = BigInt::from(1) << prec;
+    let (mut re, mut im) = (one.clone(), BigInt::ZERO);
+    for j in (1..n).rev() {
+        ar -= &step;
+        br -= &step;
+        let den = &br * j;
+        let real = ((&re * &x - &im * &y) * &ar) >> z_shift;
+        let imag = ((&re * &y + &im * &x) * &ar) >> z_shift;
+        (re, im) = (real / &den + &one, imag / den);
+    }
+    let shift = prec - exponent;
+    let sum = c64(fixed::to_f64(&re, shift)?, fixed::to_f64(&im, shift)?);
+    let sum = sum * c64((lift.re - LOG2 * f64::from(exponent)).hi, lift.im).exp();
+    (sum.is_finite() && sum.linf_norm().is_normal()).then_some(sum)
+}
+
+// DLMF 13.2.41, with each U expanded at its own endpoint of the Euler integral.
+#[cold]
+fn cchg_endpoints(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
+    let (x, y) = (Dd::new(z.re), Dd::new(z.im));
+    let den = x * x + y * y;
+    if !den.hi.is_normal() {
+        return None;
+    }
+    let log_r = 0.5 * ln_dd(den);
+    let (lg, _, lg_err) = ln_gamma(b)?;
+    let a = Dd::new(a);
+    let d = Dd::new(b) - a;
+    // Scale both endpoints alike to detect overflow before trying the Taylor series.
+    let shift = ((lg - ln_gamma(a)?.0 - d * log_r + z.re).hi - 0.5 * MAXLOG).max(0.0);
+    let endpoint = |c: Dd, d: Dd, w: C64, offset: C64| {
+        if d <= 0.0 && d.is_integer() {
+            return Some((C64::ZERO, 0.0));
+        }
+        let (ld, sign, ld_err) = ln_gamma(d)?;
+        let log_amp = lg - ld - c * log_r + offset.re - shift;
+        let angle = (-Dd::new(w.im) / r).atan2(-Dd::new(w.re) / r);
+        let phase = -c * angle + offset.im;
+        let scale =
+            1.0 + offset.norm() + c.hi.abs() * (PI + log_r.hi.abs()) + lg.hi.abs() + ld.hi.abs();
+        let pref_err = lg_err + ld_err + CCHG_ROTATION_ROUNDOFF + CCHG_DD_ROUNDOFF * scale;
+        if !(pref_err < 0.5) {
+            return None;
+        }
+        // Taylor's integral remainder in U's Laplace integral multiplies term N by
+        // E[(1+S*T/w)^k], T ~ Gamma(c+N), S ~ Beta(1,N), k=d-1-N (S=1 at N=0).
+        // For k>0, log|1+t/w| <= slope*t and E[(S*T)^j]/j! <= (max(c,1))_j/j!.
+        // For k<0 use the distance of the ray to zero. Continuation requires c+N>0.
+        let slope = if w.re >= w.im.abs() {
+            (w.re / r) / r
+        } else {
+            0.5 / w.im.abs()
+        };
+        let slope = slope.min(1.0 / r) * BOUND_SLACK;
+        let log_dist = if w.re < 0.0 {
+            (w.im.abs() / r / BOUND_SLACK).ln()
+        } else {
+            0.0
+        };
+        let log_bound = |n: f64| {
+            let k = (d - (n + 1.0)).hi;
+            let ratio = k * slope;
+            if c + n <= 0.0 || ratio >= 1.0 {
+                f64::INFINITY
+            } else if k > 0.0 {
+                -c.hi.max(1.0) * (-ratio).ln_1p() * BOUND_SLACK
+            } else {
+                k * log_dist * BOUND_SLACK
+            }
+        };
+        let inv = ComplexDd(-Dd::new(w.re) / den, Dd::new(w.im) / den);
+        let mut term = ComplexDd(Dd::ONE, Dd::ZERO);
+        let mut sum = ComplexDd(Dd::ZERO, Dd::ZERO);
+        let mut roundoff = 0.0;
+        let mut best = (C64::ZERO, f64::INFINITY);
+        for j in 0..MAX_TERMS {
+            let n = f64::from(j);
+            let magnitude = term.norm();
+            if !magnitude.is_finite() {
+                break;
+            }
+            let tail = mul_exp(magnitude.max(f64::MIN_POSITIVE), log_bound(n));
+            let size = sum.norm();
+            let error = tail + pref_err * size + roundoff;
+            if error < best.1 {
+                best = (sum.to_c64(), error);
+            }
+            if tail <= f64::EPSILON * size || !magnitude.is_normal() || roundoff > best.1 {
+                break;
+            }
+            sum = sum + term;
+            roundoff += CCHG_DD_ROUNDOFF * ((n + 2.0) * magnitude + sum.norm());
+            let scale = (c + n) * ((n + 1.0) - d) / (n + 1.0);
+            if scale == 0.0 {
+                best = (sum.to_c64(), roundoff + pref_err * sum.norm());
+                break;
+            }
+            term = (term * inv).scale(scale);
+        }
+        let (partial, error) = best;
+        if !error.is_finite() {
+            return None;
+        }
+        let (sin, cos) = phase.sin_cos();
+        let rotated = partial * c64(sign * cos, sign * sin);
+        let scaled = |m| {
+            let (m, e) = frexp_f64(m);
+            Scaled::new(m, e, 0.0).map_or(0.0, |v| v.with_l(log_amp).to_f64().0)
+        };
+        let result = c64(scaled(rotated.re), scaled(rotated.im));
+        Some((result, scaled(error) * BOUND_SLACK / (1.0 - pref_err) + DENORM_MIN))
+    };
+    let (u, eu) = endpoint(a, d, z, C64::ZERO)?;
+    let (v, ev) = endpoint(d, a, -z, z)?;
+    let sum = u + v;
+    (sum.is_finite()
+        && sum.linf_norm().is_normal()
+        && eu + ev <= (SKIP_RECURRENCE_TOL - f64::EPSILON) * sum.linf_norm())
+    .then(|| sum.mul_exp(shift))
 }
 
 /// The terms of `hyp1f1_sum`: real, complex, or double-double for about twice the precision.

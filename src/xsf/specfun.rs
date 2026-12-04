@@ -176,12 +176,19 @@ pub fn euler<const N: usize>() -> [f64; N] {
 
 /// Kummer's confluent hypergeometric function $_1F_1$
 ///
-/// Corresponds to [`scipy.special.hyp1f1`][scipy] in SciPy, and accepts both `f64` and
-/// `num_complex::Complex<f64>` inputs for `z`.
+/// Corresponds to [`scipy.special.hyp1f1`][scipy] in SciPy.
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.hyp1f1.html
 ///
-/// # Definition
+/// # Arguments
+///
+/// - `a` is the numerator parameter.
+/// - `b` is the denominator parameter.
+/// - `z` is the argument.
+///
+/// # Returns
+///
+/// The confluent hypergeometric function
 ///
 /// $$
 /// M(a,b,z) = \hyp 1 1 a b z = \sum\_{n=0}^\infty  {\rpow a n \over \rpow b n} {z^n \over n!}
@@ -197,6 +204,10 @@ pub fn euler<const N: usize>() -> [f64; N] {
 /// series at complex $z$.
 ///
 /// [^1]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/13.2#E2>
+///
+/// # Types
+///
+/// `a` and `b` are `f64`. The return type matches `z`, either `f64` or `num_complex::Complex<f64>`.
 ///
 /// # See also
 /// - [`hypu`]: Tricomi's confluent hypergeometric function $U(a,b,x)$

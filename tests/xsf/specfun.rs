@@ -1396,6 +1396,28 @@ fn test_hyp1f1_complex_large_parameters() {
 }
 
 #[test]
+fn test_hyp1f1_complex_imaginary_band() {
+    // Arb at the binary64 inputs.
+    for (a, b, z, expected) in [
+        (74.1, 2253.0, c64(2130.0, -2131.0), c64(-2.329_583_351_717_882, -69.569_713_553_195_31)),
+        (
+            3818.0,
+            3763.0,
+            c64(-390.1, 3202.0),
+            c64(4.925_592_030_138_065e-166, 4.590_799_204_615_926e-165),
+        ),
+        (
+            2.0,
+            5000.0,
+            c64(2e4, 1.2e5),
+            c64(-0.001_655_781_427_166_333_2, -0.000_420_603_136_810_576_9),
+        ),
+    ] {
+        xsref::np_assert_allclose!([xsf::hyp1f1(a, b, z)], [expected], rtol = 2e-15);
+    }
+}
+
+#[test]
 fn test_hyp1f1_complex_unresolved_phase() {
     let actual = xsf::hyp1f1(1e100, 3e100, c64(0.0, 1e34));
     if !(actual.re.is_nan() && actual.im.is_nan()) {

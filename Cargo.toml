@@ -18,6 +18,7 @@ rustdoc-args = ["--html-in-header", "katex.html"]
 
 [dependencies]
 ndarray = { version = "0.17.2", optional = true, default-features = false }
+num-bigint = { version = "0.4.8", default-features = false }
 num-complex = "0.4.6"
 num-traits = "0.2.19"
 

@@ -1,6 +1,7 @@
 //! Code that is not translated from SciPy or xsf: functions that SciPy doesn't have, and
 //! algorithms that the translations use.
 
+pub(crate) mod fixed;
 mod hahn;
 mod hyp2f1_recur;
 mod jacobi_theta;
