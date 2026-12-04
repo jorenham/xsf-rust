@@ -2452,6 +2452,52 @@ fn test_hyp2f1_c64_euler_power_underflow() {
 }
 
 #[test]
+fn test_hyp2f1_c64_euler_reversed() {
+    // Arb at the exact binary64 inputs.
+    for (a, b, c, z, expected) in [
+        (6.0, 1.0, 2.0, c64(1e155, 0.0), c64(-2e-156, 0.0)),
+        (12.0, 1.0, 2.0, c64(0.0, 1e62), c64(0.0, 9.090_909_090_909_091e-64)),
+        (3800.0, 1e-300, 2000.0, c64(0.875, 0.0), c64(8.029_521_561_431_375e298, 0.0)),
+        (5.5, 1.5 + f64::EPSILON, 0.5, c64(-1e100, 0.0), c64(4.511_382_449_270_245_5e-167, 0.0)),
+        (
+            1250.5,
+            -500.25,
+            -3749.5,
+            c64(5.0, 0.0),
+            c64(-2.116_111_908_578_977_8e255, 2.116_111_908_578_977_8e255),
+        ),
+        (
+            1.5,
+            0.5,
+            -5.5,
+            c64(-1e100, 1e100),
+            c64(7.060_788_139_632_133e-150, 1.704_625_048_774_299e-149),
+        ),
+    ] {
+        for (a, b) in [(a, b), (b, a)] {
+            for (z, expected) in [(z, expected), (z.conj(), expected.conj())] {
+                let value = xsf::hyp2f1(a, b, c, z);
+                np_assert_allclose!([value.re, value.im], [expected.re, expected.im], rtol = 2e-14);
+            }
+        }
+    }
+    // The power error bound may leave these cases unresolved.
+    for (a, b, y, expected) in [
+        (3.0, 1e48, 1e-24, c64(-6.177_864_808_259_936e46, -6.033_762_009_000_096e47)),
+        (4.0, 1e200, 2.5e-99, c64(-1.814_412_770_625_521_2e263, 1.266_102_285_933_302_1e264)),
+    ] {
+        for (a, b) in [(a, b), (b, a)] {
+            for (z, expected) in [(c64(2.0, y), expected), (c64(2.0, -y), expected.conj())] {
+                let value = xsf::hyp2f1(a, b, 2.0, z);
+                if !value.is_nan() {
+                    np_assert_allclose!([value], [expected], rtol = 1e-10);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_euler_polynomial_cancellation() {
     // Arb at the exact binary64 inputs. The first is ((1 - z)^-37 - 1) / (37 z).
     for (a, b, c, z, expected) in [

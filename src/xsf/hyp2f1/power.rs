@@ -17,15 +17,9 @@ pub(super) fn pow_1mz(z: C64, p: f64) -> C64 {
     }
     // Unlike in xsf, where the square of p times the ratio of the components of 1-z underflows,
     // take the power of the larger one, on its lip of the cut, times 1 + i p t for the tilt t.
-    // (compared as mantissas and exponents, as the scaled bound itself underflows)
-    let [(pm, pe), (re, re_e), (im, im_e)] =
-        [p.abs().max(1.0), w.re.abs(), w.im.abs()].map(frexp_f64);
-    let below = |small: f64, small_e: i32, large: f64, large_e: i32| {
-        pm * small < ldexp_f64(large, large_e - small_e - pe + (f64::MIN_EXP - 1) / 2)
-    };
-    let (axis, tilt) = if below(im, im_e, re, re_e) {
+    let (axis, tilt) = if below_tilt(p, w.im, w.re) {
         (c64(z.re, 0.0_f64.copysign(z.im)), Some((w.im, w.re)))
-    } else if below(re, re_e, im, im_e) {
+    } else if below_tilt(p, w.re, w.im) {
         (c64(1.0, z.im), Some((-w.re, w.im)))
     } else {
         (z, None)
@@ -35,7 +29,7 @@ pub(super) fn pow_1mz(z: C64, p: f64) -> C64 {
     // The squarings lose about |p| 2^-104 of the power, or |p z| 2^-53 where 1-z rounds to 1.
     // Unlike in xsf, beyond the accepted error only a real or imaginary power, or an
     // underflow, is certain: the rest is NaN.
-    let error = p.abs() * pow2(-104).min(axis.l1_norm() * pow2(-53));
+    let error = error(axis, p);
     let certain = mantissa.re == 0.0 || mantissa.im == 0.0 || exponent + 2.0 * error < -1075.0;
     if error > HYP2F1_RECUR_TOL && !certain {
         return C64::NAN;
@@ -55,6 +49,17 @@ pub(super) fn pow_1mz(z: C64, p: f64) -> C64 {
         }
     }
     value
+}
+
+pub(super) fn error(z: C64, p: f64) -> f64 {
+    p.abs() * pow2(-104).min(z.l1_norm() * pow2(-53))
+}
+
+// Compare mantissas and exponents since the bound itself can underflow.
+pub(super) fn below_tilt(p: f64, small: f64, large: f64) -> bool {
+    let [(pm, pe), (sm, se), (lm, le)] =
+        [p.abs().max(1.0), small.abs(), large.abs()].map(frexp_f64);
+    pm * sm < ldexp_f64(lm, le - se - pe + (f64::MIN_EXP - 1) / 2)
 }
 
 // m 2^e, where any |e| > 4096 under- or overflows.
