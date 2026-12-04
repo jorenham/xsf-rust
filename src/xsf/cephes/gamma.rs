@@ -19,6 +19,9 @@ use core::f64::consts::PI;
 
 // cephes/gamma.h
 
+/// Inclusive upper bound on `|x|` for the Gamma recurrence.
+pub(super) const GAMMA_STIRLING_CUTOFF: f64 = 33.0;
+
 const GAMMA_P: [f64; 7] = [
     1.601_195_224_767_518_5e-4,
     1.191_351_470_065_863_8e-3,
@@ -76,7 +79,7 @@ fn stirf(x: f64) -> f64 {
 /// Returns Gamma function of the argument.  The result is
 /// correctly signed.
 ///
-/// Arguments |x| <= 34 are reduced by recurrence and the function
+/// Arguments |x| <= 33 are reduced by recurrence and the function
 /// approximated by a rational function of degree 6/7 in the
 /// interval (2,3).  Large arguments are handled by Stirling's
 /// formula. Large negative arguments are made positive using
@@ -115,7 +118,7 @@ pub(crate) fn gamma(mut x: f64) -> f64 {
 
     let q = x.abs();
 
-    if q > 33.0 {
+    if q > GAMMA_STIRLING_CUTOFF {
         let mut z;
         if x < 0.0 {
             let mut p = q.floor();
