@@ -3804,8 +3804,25 @@ fn test_hyp2f1_f64_euler_both_out_of_range() {
     ];
     let desired = [1.0, 1.0, 1.000_001_498_528_907_5, 1.000_000_013_194_575_4];
     np_assert_allclose!(actual, desired, rtol = 1e-13);
-    // but not where x / (x - 1) rounds to 1 (Arb: 8.12e10)
-    assert!(xsf::hyp2f1(1e-20, -0.1, -2.5, -1e300).is_nan());
+}
+
+#[test]
+fn test_hyp2f1_f64_huge_negative_x_overflow() {
+    // Arb at the exact f64 inputs.
+    for (a, b, c, x, expected) in [
+        (3e-13, 1.5, -2.51, -1e100, 0.999_999_999_931_213_8),
+        (-0.54, 2.2, -3.6, -1e150, 1.379_932_740_447_489e80),
+        (0.77, 6.6, -5.3, -1e100, -2.865_417_975_949_095_4e-78),
+        (-1.67, -0.375, -3.74, -1e100, 9.178_951_487_926_84e164),
+        (1e-20, -0.1, -2.5, -1e300, 81_163_887_439.346_82),
+    ] {
+        let values = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+        np_assert_allclose!(values, [expected; 2], rtol = 2e-15);
+    }
+    // Arb exceeds f64::MAX.
+    for (a, b) in [(-4.9, -2.7), (-2.7, -4.9)] {
+        assert_eq!(xsf::hyp2f1(a, b, -4.3, -1e150), f64::INFINITY);
+    }
 }
 
 #[test]
