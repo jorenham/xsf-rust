@@ -4114,6 +4114,15 @@ fn test_hyp2f1_f64_excess_near_minus_one() {
 }
 
 #[test]
+fn test_hyp2f1_f64_near_pole_rounded_pfaff_endpoint() {
+    let delta = 4.0 * f64::EPSILON;
+    let (a, b, c, x) = (-7.0 - delta, 5.0, -3.0 - delta, -1e16);
+    let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+    // Arb at the binary64 inputs.
+    np_assert_allclose!(actual, [5.201_657_569_613_1e131; 2], rtol = 1e-14);
+}
+
+#[test]
 fn test_hyp2f1_f64_c_near_pole() {
     // unlike in xsf: c near (not at) a non-positive integer -n, where 2F1 is finite, and its power
     // series can jump by about 1 / (c + n) at the term n + 1; xsf gives inf (Arb)
