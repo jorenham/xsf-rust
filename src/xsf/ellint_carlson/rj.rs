@@ -700,13 +700,15 @@ fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
     Some(c64(resolved(value.re, check.re), resolved(value.im, check.im)))
 }
 
-// Check the Carlson evaluation against the integral on the ray t = exp(s).
+// Unlike in xsf, check the rotated result by independent ray quadrature.
 fn rj_ray_integral(args: [C64; 4]) -> (C64, f64) {
     use crate::xsf::complex::Num as _;
     use core::f64::consts::{FRAC_1_SQRT_2, LN_2, SQRT_2};
 
     const STEP: f64 = LN_2 / 4.0;
-    const TAIL_BITS: i32 = 53 + 16;
+    const GUARD_BITS: i32 = 16;
+    #[expect(clippy::cast_possible_wrap, reason = "binary64 precision fits i32")]
+    const TAIL_BITS: i32 = f64::MANTISSA_DIGITS as i32 + GUARD_BITS;
     // Six complex products contribute at most 6*sqrt(5)/2 unit roundoffs
     // after correction. Include the nodes, arguments, weights, sum and rotation.
     const SAMPLE_RERR: f64 = 12.0 * f64::EPSILON;
@@ -718,8 +720,8 @@ fn rj_ray_integral(args: [C64; 4]) -> (C64, f64) {
         .iter()
         .filter(|(v, _)| *v != C64::ZERO)
         .map(|&(_, e)| e);
-    // Extrapolate the two ends as geometric sums. The next powers are
-    // t^(alpha+1) at zero and t^(-5/2) at infinity.
+    // Extrapolate both ends as geometric sums. At zero the next powers after
+    // t and sqrt(t) are t^2 and t^(3/2), respectively. At infinity it is t^(-5/2).
     let zero_root = args.iter().any(|&(v, _)| v == C64::ZERO);
     let lo = exps.clone().min().unwrap()
         - if zero_root {
@@ -748,7 +750,7 @@ fn rj_ray_integral(args: [C64; 4]) -> (C64, f64) {
             let (v, e) = args[i];
             let h = if v == C64::ZERO { k } else { k.max(e) } & !1;
             exponent -= if i == 3 { h } else { h / 2 };
-            (if v == C64::ZERO { v } else { v.ldexp(e - h) }, 1.0_f64.ldexp(k - h))
+            (v.ldexp(e - h), 1.0_f64.ldexp(k - h))
         });
         for node in nodes {
             let [a, b, c, p] = scaled.map(|(v, t)| v + t * node);
