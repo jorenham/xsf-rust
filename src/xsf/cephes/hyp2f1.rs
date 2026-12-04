@@ -1801,8 +1801,8 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         {
             return try_reciprocal_recur(a, b, c, x).unwrap_or(f64::NAN);
         }
-        // Unlike in xsf, retry the polynomial that terminates at the rounded pole.
-        if outer && (a == ic || b == ic) {
+        // Unlike in xsf, retry the exact terminating polynomial in double-double.
+        if outer && (neg_int_a && a == ia || neg_int_b && b == ib) {
             return hypok_polynomial(a, b, c, x, f64::NAN, neg).unwrap_or(f64::NAN);
         }
         return f64::NAN;

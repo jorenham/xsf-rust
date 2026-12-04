@@ -38,6 +38,18 @@ fn test_hyp2f1_huge_upper_near_negative_pole() {
 }
 
 #[test]
+fn test_hyp2f1_f64_terminating_near_negative_pole() {
+    // Arb at the exact binary64 inputs.
+    for (a, b, c, x, expected) in [
+        (-63.0, 1.0, -3.0 + 8e-15, 1e-5, -1.978_739_240_763_757_2),
+        (-20.0, 0.5, -3.0 - 8e-15, -1e-5, 1.006_596_945_837_064_5),
+    ] {
+        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+        np_assert_allclose!(actual, [expected; 2], rtol = 2e-15);
+    }
+}
+
+#[test]
 fn test_hyp2f1_f64_terminating_above_one() {
     // Arb at the exact f64 inputs (#2258).
     let (a, b, c, x) = (-16.0, -6.875, 10.625, 16.0);
