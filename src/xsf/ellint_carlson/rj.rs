@@ -33,7 +33,7 @@
 //! The complex `std::atan` is `catan` from `xsf/complex.rs`, which is a translation of FreeBSD's
 //! `catan`, so it isn't bit-identical to the glibc one that is used by g++.
 
-use core::cell::Cell;
+use core::cell::{Cell, LazyCell};
 use core::f64::consts::FRAC_PI_2;
 
 use super::arithmetic::{comp_horner, dot2, ndot2, nsum2, ocrt};
@@ -548,63 +548,79 @@ pub(super) fn rj<T: Num>(x: T, y: T, z: T, p: T) -> T {
     rj_nested(x, y, z, p, ELLINT_CARLSON_RERR, false, &Cell::new(Some(MAX_NESTED))).1
 }
 
-pub(super) fn rj_cplx(x: C64, y: C64, z: C64, p: C64) -> C64 {
-    // Retain the stock result when both components are already within
-    // the accuracy tolerance of the cut tests.
-    const AGREEMENT_TOL: f64 = 1e-13;
+// Relative tolerance for preserving an agreeing result on the cut.
+const CUT_AGREEMENT_TOL: f64 = 1e-13;
 
-    let old = rj(x, y, z, p);
+fn cut_agrees(old: C64, new: C64) -> bool {
+    let agrees = |old: f64, new: f64| (old - new).abs() <= CUT_AGREEMENT_TOL * new.abs();
+    agrees(old.re, new.re) && agrees(old.im, new.im)
+}
+
+pub(super) fn rj_cplx(x: C64, y: C64, z: C64, p: C64) -> C64 {
+    let ordinary = || rj(x, y, z, p);
     if !(p.re > 0.0 && (x.re < 0.0 || y.re < 0.0 || z.re < 0.0)) {
-        return old;
+        return ordinary();
     }
     let mut xyz = [x, y, z];
     sort_by(&mut xyz, rjimpl::rcmp);
-    // Unlike in xsf, recover the same-lip coalescence limit or an exact repeat.
-    rj_cut_confluent(xyz, p, old)
-        .filter(|value| {
-            let agrees = |old: f64, new: f64| (old - new).abs() <= AGREEMENT_TOL * new.abs();
-            !(agrees(old.re, value.re) && agrees(old.im, value.im))
-        })
-        .unwrap_or(old)
-}
-
-fn rj_cut_confluent([x, y, z]: [C64; 3], p: C64, old: C64) -> Option<C64> {
-    let a = -x.re;
-    let denominator = p + a;
-    let cut_distance = z.re + a;
-    // The caller sorts the spatial arguments and has already found a negative real part.
-    let same_lip = x.re == y.re && x.im.abs().min(y.im.abs()) > 0.0 && same_sign(x.im, y.im);
-    let finite_geometry = z.re > 0.0
-        && z.is_real()
-        && [x, y, z, p, denominator]
-            .iter()
-            .all(|value| value.is_finite())
-        && cut_distance.is_finite();
-    if !(same_lip && finite_geometry) {
-        return None;
+    let [x, y, z] = xyz;
+    // Unlike in xsf, try the shared-lip limit and the repeated-argument formulas.
+    let shared_lip = x.im != 0.0 && y.im != 0.0 && same_sign(x.im, y.im);
+    // The early real-gap cutoff is conservative.
+    let wide_real_gap = (x.re - y.re).abs() > -x.re * SQRT_EPSILON;
+    if !(shared_lip
+        && y.re < 0.0
+        && z.re > 0.0
+        && !wide_real_gap
+        && (p - x.re).is_finite()
+        && (z - x.re).is_finite())
+    {
+        return ordinary();
     }
 
     let offset = x.im.abs() + y.im.abs();
-    // The contour bound |RJ| <= 3*pi/(a*sqrt(Re p)) excludes larger offsets.
-    let near_cut = 0.5 * offset <= f64::EPSILON * a;
-    let gap = (x.im - y.im).abs();
-    // The quadratic error bound cannot pass for wider gaps: |RJ| <= 3*pi/(a*sqrt(Re p)).
-    let try_repeated_formula = old.re.is_nan()
-        && old.im.is_nan()
-        && x.im.is_normal()
-        && y.im.is_normal()
-        && (x == y || (!near_cut && gap <= a * SQRT_EPSILON));
-    if !(near_cut || try_repeated_formula) {
-        return None;
-    }
+    let near_lip = 0.5 * offset <= -x.re * f64::EPSILON;
+    let same_real_part = x.re == y.re;
+    let real_z = z.is_real();
+    // A componentwise limit can omit subnormal Im z and skip the ordinary integral.
+    let ordinary = LazyCell::new(ordinary);
+    let both_nan = |value: C64| value.re.is_nan() && value.im.is_nan();
+    let prefer_ordinary = |old, value| if cut_agrees(old, value) { old } else { value };
 
-    let right = rc_value(z, p)?;
-    let limit = || rj_lip_limit(x, z, p, right, offset);
-    let repeated = || rj_repeated([x, y, z], p, right, gap);
-    near_cut
-        .then(limit)
-        .flatten()
-        .or_else(|| try_repeated_formula.then(repeated).flatten())
+    let partial_limit = if near_lip && same_real_part && argcheck::too_small(z.im) {
+        match rj_lip_limit(x, z, p, offset, real_z && both_nan(*ordinary)) {
+            Some((value, error)) if error <= f64::EPSILON * min_component(value) => {
+                return if real_z {
+                    prefer_ordinary(*ordinary, value)
+                } else {
+                    value
+                };
+            },
+            partial => partial.map(|(value, _)| value),
+        }
+    } else {
+        None
+    };
+
+    let ordinary = *ordinary;
+    let ordinary_failed = both_nan(ordinary);
+    if !(ordinary_failed || near_lip && (!same_real_part || !real_z)) {
+        return ordinary;
+    }
+    // Only a failed ordinary result permits normwise recovery.
+    let normwise = near_lip && ordinary_failed;
+    // This relaxes the normality and sign checks independently of the error scale.
+    let allow_unresolved_components = normwise && (!same_real_part || partial_limit.is_some());
+    let Some(value) = rj_repeated(xyz, p, normwise, allow_unresolved_components) else {
+        return ordinary;
+    };
+    // Keep the well-resolved component of the limit.
+    match partial_limit {
+        Some(limit) if cut_agrees(limit, value) => limit,
+        Some(limit) if limit.re.abs() >= limit.im.abs() => c64(limit.re, value.im),
+        Some(limit) => c64(value.re, limit.im),
+        None => prefer_ordinary(ordinary, value),
+    }
 }
 
 fn same_sign(u: f64, v: f64) -> bool {
@@ -615,20 +631,28 @@ fn min_component(v: C64) -> f64 {
     v.re.abs().min(v.im.abs())
 }
 
+fn error_scale(value: C64, normwise: bool) -> f64 {
+    if normwise {
+        value.max_norm()
+    } else {
+        min_component(value)
+    }
+}
+
 fn rc_value<T: Num>(x: T, y: T) -> Option<T> {
     let (status, value) = rc(x, y, ELLINT_CARLSON_RERR);
     (status == ExitStatus::Success).then_some(value)
 }
 
-fn rc_difference(left: C64, right: C64, denominator: C64) -> Option<C64> {
+fn rc_difference(left: C64, right: C64, denominator: C64, normwise: bool) -> Option<C64> {
     // Limit cancellation to four bits and leave room for the sum of two repeats.
     const CANCELLATION: f64 = pow2(4);
     const MAX_REPEAT: f64 = 0.5 * f64::MAX;
     let value = (left - right) / denominator * 3.0;
     let scale = 3.0 * ((left.norm() + right.norm()) / denominator.max_norm());
     (value.is_finite()
-        && value.max_norm() <= MAX_REPEAT
-        && scale / CANCELLATION <= min_component(value))
+        && (f64::MIN_POSITIVE..=MAX_REPEAT).contains(&value.max_norm())
+        && scale / CANCELLATION <= error_scale(value, normwise))
     .then_some(value)
 }
 
@@ -637,47 +661,77 @@ fn floor_div(error: f64, divisor: f64) -> f64 {
     (error / divisor).max(f64::MIN_POSITIVE)
 }
 
-fn rj_lip_limit(x: C64, z: C64, p: C64, right: C64, offset: f64) -> Option<C64> {
-    // The rotated contour bounds the omitted offsets by 8*offset/(a^2 sqrt(Re p)).
+#[cold]
+fn rj_lip_limit(x: C64, z: C64, p: C64, offset: f64, normwise: bool) -> Option<(C64, f64)> {
+    // Bounds the offset coefficient 3*pi/sqrt(2) on the rotated contour.
     const OFFSET_BOUND: f64 = 8.0;
+    let right = rc_value(if z.is_real() { z } else { c64(z.re, 0.0) }, p)?;
     let a = -x.re;
     // At the shared lip, restore the residue omitted by the principal value RC(z,-a).
     let re = rc_value(z.re, -a)?;
     let im = -(FRAC_PI_2 / (z.re + a).sqrt()).copysign(x.im);
-    let value = rc_difference(c64(re, im), right, p + a)?;
-    let error = [a, a, p.re.sqrt()]
+    let value = rc_difference(c64(re, im), right, p + a, normwise)?;
+    // Omitting subnormal Im z costs at most 3*pi*|Im z|/(2*a*Re z*sqrt(Re p)).
+    let (offset, scale) = if z.is_real() {
+        (offset, a)
+    } else {
+        (offset + f64::MIN_POSITIVE, a.min(z.re))
+    };
+    let error = [scale, a, p.re.sqrt()]
         .into_iter()
         .fold(OFFSET_BOUND * offset, floor_div);
-    (error <= f64::EPSILON * min_component(value)).then_some(value)
+    (error <= f64::EPSILON * error_scale(value, normwise)).then_some((value, error))
 }
 
-fn rj_repeated([x, y, z]: [C64; 3], p: C64, right: C64, gap: f64) -> Option<C64> {
-    // On the rotated contour, the error is bounded by 16*gap^2/(a^3 sqrt(Re p)).
+#[cold]
+fn rj_repeated(
+    [x, y, z]: [C64; 3],
+    p: C64,
+    normwise: bool,
+    allow_unresolved_components: bool,
+) -> Option<C64> {
+    // On the rotated contour, the error is bounded by 16*gap^2/(b^3 sqrt(Re p)).
     const QUADRATIC_BOUND: f64 = 16.0;
+    let gap = (x - y).norm();
+    if !(gap <= -x.re * SQRT_EPSILON) {
+        return None;
+    }
+    let right = rc_value(z, p)?;
     // Unlike in xsf, use DLMF 19.20.8 on exact repeats: RJ(w,w,z,p) = 3 (RC(z,w)-RC(z,p))/(p-w).
     let repeated = |w: C64| {
-        let denominator = p - w;
-        if !denominator.is_finite() {
-            return None;
-        }
-        rc_difference(rc_value(z, w)?, right, denominator)
-            .filter(|v| v.re.is_normal() && v.im.is_normal())
+        let left = rc_value(z, w)?;
+        // Unlike in xsf, restore the lip residue omitted by RC for subnormal Im w.
+        let left = if w.im.is_subnormal() {
+            left + c64(0.0, -FRAC_PI_2.copysign(w.im)) / (z - w).sqrt()
+        } else {
+            left
+        };
+        rc_difference(left, right, p - w, normwise)
+            .filter(|&v| allow_unresolved_components || min_component(v).is_normal())
     };
     let first = repeated(x)?;
     if x == y {
         return Some(first);
     }
-    let a = -x.re;
-    let separation = gap / a;
-    let bound = (QUADRATIC_BOUND * separation * separation).max(f64::MIN_POSITIVE);
-    let error = [a, p.re.sqrt()].into_iter().fold(bound, floor_div);
     let second = repeated(y)?;
+    if !(allow_unresolved_components
+        || same_sign(first.re, second.re) && same_sign(first.im, second.im))
+    {
+        return None;
+    }
     // Unlike in xsf, average the two repeated-argument integrals.
     let value = 0.5 * (first + second);
-    (same_sign(first.re, second.re)
-        && same_sign(first.im, second.im)
-        && error <= f64::EPSILON * min_component(value))
-    .then_some(value)
+    let budget = f64::EPSILON * error_scale(value, normwise);
+    let b = -y.re;
+    let separation = gap / b;
+    let error = |factor: f64, scale| {
+        let bound = (factor * separation * separation).max(f64::MIN_POSITIVE);
+        [b, scale].into_iter().fold(bound, floor_div)
+    };
+    // Splitting the ray at b uses |z+t| >= Re z.
+    (error(QUADRATIC_BOUND, p.re.sqrt()) <= budget
+        || error(2.0 * (1.0 + rjimpl::ln_ratio(1.0, b, p.re).max(0.0)), z.re.sqrt()) <= budget)
+        .then_some(value)
 }
 
 /// [`rj`] with the number of evaluations that are `left` of [`MAX_NESTED`], `None` if it ran out

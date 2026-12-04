@@ -683,6 +683,45 @@ fn test_elliprj_same_lip_near_negative_cut() {
             );
         }
     }
+
+    // Arb, including the small imaginary component.
+    let x = c64(-1.0, 1e-20);
+    let z = c64(1e-60, 0.0);
+    let actual = xsf::elliprj(x, c64(x.re, 2e-20), z, z);
+    xsref::np_assert_allclose!(
+        [actual.re, actual.im],
+        [-3e30, -45_000_000_004.712_39],
+        rtol = 5e-15
+    );
+}
+
+#[test]
+fn test_elliprj_adjacent_real_parts_near_cut() {
+    let xr = -0.843_f64;
+    let zr = xr.next_up();
+    let p = c64(2.4, -7.0);
+    // Arb at the exact inputs.
+    for (sign, expected) in [
+        (1.0, [0.651_353_802_322_639_5, -0.480_366_795_894_218]),
+        (-1.0, [-0.554_606_003_274_595_5, 0.078_337_154_041_758_2]),
+    ] {
+        for (xi, yi, zi) in [(3.3e-318, 0.0, 4.6e-319), (3e-308, 3e-308, 5e-308)] {
+            let actual = xsf::elliprj(c64(xr, sign * xi), c64(0.00187, yi), c64(zr, sign * zi), p);
+            xsref::np_assert_allclose!([actual.re, actual.im], expected, rtol = 5e-15);
+        }
+    }
+
+    let a = -1e-30_f64;
+    let actual =
+        xsf::elliprj(c64(a, 1e-308), c64(1e70, 0.0), c64(a.next_up(), 8e-308), c64(1e-100, 0.0));
+    let expected = [-0.002_417_714_347_643_748, -4.712_388_980_384_69e-5];
+    xsref::np_assert_allclose!([actual.re, actual.im], expected, rtol = 5e-15);
+
+    // Near cancellation of the real component.
+    let x = c64(-1.0, DENORM_MIN);
+    let y = c64(x.re.next_up(), x.im);
+    let actual = xsf::elliprj(x, y, ONE, c64(3.700_259_374_687_619, 0.0));
+    xsref::np_assert_allclose!([actual.im], [-0.708_931_558_450_480_5], rtol = 5e-15);
 }
 
 #[test]
