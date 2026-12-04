@@ -1076,13 +1076,14 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
         Some(parts) => parts,
         None if m != 0 => {
             // On |w| <= v/2, |phase'| <= 2v/Re(w) bounds this integer-order shift by 1/v.
-            if !(amos::MACH.4..=AMOS_MAX_ORDER.sqrt()).contains(&order)
+            return if !(amos::MACH.4..=AMOS_MAX_ORDER.sqrt()).contains(&order)
                 || (w.im.abs() * (2.0 * order * order) <= w.re && order == f64::from(order as u32))
                 || 4.0 * w.norm_sqr() > order * order
             {
-                return None;
-            }
-            return scaled_hankel_overflow(v, z, m);
+                None
+            } else {
+                scaled_hankel_overflow(v, z, m)
+            };
         },
         None => return None,
     };
