@@ -804,6 +804,23 @@ fn test_elliprj_adjacent_real_parts_near_cut() {
 
 #[test]
 fn test_elliprj_exact_repeat_near_cut() {
+    for (a, offset, z, re, im) in [
+        (1e-7, DENORM_MIN, 1e25, -1.756_700_991_263_970_3e-36, -7.450_941_199_347_076e-6),
+        (1e6, DENORM_MIN, 1e52, -7.972_890_647_913_45e-77, -2.356_194_490_192_345e-32),
+        (1.0, 1e-300, 1e11, -6.098_783_807_306_12e-16, -7.450_941_199_309_821e-6),
+    ] {
+        for sign in [-1.0, 1.0] {
+            let x = c64(-a, sign * offset);
+            let value = xsf::elliprj(x, x, z * ONE, a * ONE);
+            xsref::np_assert_allclose!([value.re, value.im], [re, sign * im], rtol = 5e-15);
+        }
+    }
+
+    // The RC difference cannot resolve the sign one ulp off the symmetric pole.
+    let x = c64(-1.0, DENORM_MIN);
+    let value = xsf::elliprj(x, x, 1.806_928_356_518_298_2e17 * ONE, 1.0_f64.next_up() * ONE);
+    assert!(value.re.is_finite() && value.re < 0.0);
+
     // Near cancellation of the real component.
     for im in [DENORM_MIN, -DENORM_MIN, 1e-300, -1e-300] {
         let x = c64(-1.0, im);

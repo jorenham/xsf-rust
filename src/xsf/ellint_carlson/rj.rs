@@ -43,7 +43,7 @@ use super::rf::rf;
 use super::rg::rg;
 use super::typing::Num;
 use super::{ELLINT_CARLSON_RERR, argcheck, common};
-use crate::utils::{SQRT_EPSILON, pow2};
+use crate::utils::{EPSILON_SQ, SQRT_EPSILON, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble;
 use crate::xsf::complex::atanh;
@@ -552,6 +552,9 @@ pub(super) fn rj<T: Num>(x: T, y: T, z: T, p: T) -> T {
 // Largest cancellation factor retained in the RJ duplication loop.
 const RJ_CANCELLATION: f64 = pow2(4);
 
+// Componentwise target for a fallback on the cut.
+const COMPONENT_RTOL: f64 = 1e-9;
+
 // Relative tolerance for preserving an agreeing result on the cut.
 const CUT_AGREEMENT_TOL: f64 = 1e-13;
 
@@ -572,11 +575,12 @@ pub(super) fn rj_cplx(x: C64, y: C64, z: C64, p: C64) -> C64 {
         return ordinary();
     }
 
-    let value = rj_same_lip(xyz, p, ordinary);
+    let mut value = rj_same_lip(xyz, p, ordinary);
     // Unlike in xsf, retry an argument failure on a rotated ray.
     if value.re.is_nan() {
-        rj_cut_rotated(xyz, p).unwrap_or(value)
-    } else if x == y {
+        value = rj_cut_rotated(xyz, p).unwrap_or(value);
+    }
+    if x == y {
         rj_refine_real(xyz, p, value, 0.0)
     } else {
         value
@@ -643,7 +647,6 @@ fn rj_same_lip(xyz: [C64; 3], p: C64, ordinary: impl FnOnce() -> C64) -> C64 {
 // Unlike in xsf, rotate the integration ray a quarter turn toward y's lip.
 #[cold]
 fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
-    const COMPONENT_RTOL: f64 = 1e-9;
     let crosses_cut = !same_sign(x.im, y.im);
     if crosses_cut && x.re == y.re {
         // Rotate the largest imaginary offset to the right.
@@ -889,35 +892,72 @@ fn rj_repeated(
 
 fn rj_refine_real([x, y, z]: [C64; 3], p: C64, value: C64, gap_error: f64) -> C64 {
     // Unlike in xsf, resolve cancellation in the real RC difference at the midpoint.
-    if !(z.is_real() && p.is_real() && value.re.abs() < SQRT_EPSILON * value.im.abs()) {
+    if !(z.is_real()
+        && p.is_real()
+        && value.im.is_finite()
+        && (value.re.is_nan() || value.re.abs() < SQRT_EPSILON * value.im.abs()))
+    {
         return value;
     }
     let a = DoubleDouble::from(-x.re) + 0.5 * (x.re - y.re);
-    let re = rj_midpoint_re(a, z.re, p.re);
+    let (re, roundoff) = rj_midpoint_re(a, z.re, p.re);
     let b = -y.re;
     let offset = x.im.abs() + y.im.abs();
-    let bound = gap_error + OFFSET_BOUND * (offset / b) / b / p.re.sqrt();
-    if re.is_finite() && bound <= CUT_AGREEMENT_TOL * re.abs() {
+    let lip_error = [b, b, p.re.sqrt()]
+        .into_iter()
+        .fold(OFFSET_BOUND * offset, floor_div);
+    let model_error = lip_error + gap_error;
+    let error = roundoff + model_error;
+    let target = CUT_AGREEMENT_TOL * re.abs();
+    // A finite fallback can also be improved if its distance from the
+    // midpoint exceeds twice the error radius.
+    let improves =
+        error < COMPONENT_RTOL * (re.abs() - error) && 2.0 * error < (value.re - re).abs();
+    if re.is_finite() && model_error <= target && (error < target || improves) {
         c64(re, value.im)
     } else {
         value
     }
 }
 
-fn rj_midpoint_re(a: DoubleDouble, z: f64, p: f64) -> f64 {
-    // Duplicate RC on the positive square roots.
+fn rj_midpoint_re(a: DoubleDouble, z: f64, p: f64) -> (f64, f64) {
+    if a == p && p <= f64::EPSILON * z {
+        // At a = p the odd part of log((1+sqrt(1+t))/sqrt(p/z))/sqrt(1+t)
+        // at t = p/z gives the RC difference, with relative remainder O(t^2).
+        const LOG_LIMIT_RERR: f64 = 8.0 * f64::EPSILON;
+        let sz = z.sqrt();
+        let re = 0.75 * (1.0 - 2.0 * rjimpl::ln_ratio(2.0, sz, p.sqrt())) / sz / z;
+        let error = LOG_LIMIT_RERR * re.abs() + crate::utils::DENORM_MIN;
+        return (re, error);
+    }
+    // Leave room for the low words of the squared roots.
+    if a.hi.min(z).min(p) < f64::MIN_POSITIVE / EPSILON_SQ {
+        return (f64::NAN, f64::INFINITY);
+    }
     let rc = |mut u: DoubleDouble, mut v: DoubleDouble| {
+        // Positive arithmetic and geometric means propagate relative errors
+        // with weights summing to one. Budget the addition, product and sqrt.
+        const DUP_RERR: f64 = 3.0 * EPSILON_SQ;
+        // Initial roots, the terminal quadratic error and the RC prefactors.
+        const INITIAL_RERR: f64 = 8.0 * EPSILON_SQ;
+        let mut rerr = INITIAL_RERR;
         while (u.hi - v.hi).abs() > f64::EPSILON * u.hi {
             u = (u + v).mul_pwr2(0.5);
             v = (u * v).sqrt();
+            rerr += DUP_RERR;
         }
-        3.0 / (u + v.mul_pwr2(2.0))
+        (3.0 / (u + v.mul_pwr2(2.0)), rerr)
     };
     let root = (a + z).sqrt();
     let sz = DoubleDouble::from(z).sqrt();
-    let left = sz / root * rc(root, a.sqrt());
-    let right = rc(sz, DoubleDouble::from(p).sqrt());
-    ((left - right) * 3.0 / (a + p)).hi
+    let (left, left_err) = rc(root, a.sqrt());
+    let left = sz / root * left;
+    let (right, right_err) = rc(sz, DoubleDouble::from(p).sqrt());
+    let den = a + p;
+    let re = ((left - right) * 3.0 / den).hi;
+    let roundoff = floor_div(3.0 * (left_err * left.hi + right_err * right.hi), den.hi)
+        + f64::EPSILON * re.abs();
+    (re, roundoff)
 }
 
 /// [`rj`] with the number of evaluations that are `left` of [`MAX_NESTED`], `None` if it ran out
