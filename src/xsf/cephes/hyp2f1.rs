@@ -1778,11 +1778,10 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     {
         let accurate = |y: Option<Scaled>| y.map(Scaled::to_f64).filter(is_accurate);
         let poly = accurate(hyp2f1_poly_dd(a, b, c, x));
-        if let Some((y, _)) = poly.or_else(|| accurate(hyp2f1_recur_impl(a, b, c, x, outer))) {
-            return y;
-        }
         // The polynomial already failed the same accuracy check used by hypok.
-        return hypok(a, b, c, x, false, saved, neg);
+        return poly
+            .or_else(|| accurate(hyp2f1_recur_impl(a, b, c, x, outer)))
+            .map_or_else(|| hypok(a, b, c, x, false, saved, neg), |(y, _)| y);
     }
     if c_near_pole && !terminates_before_pole() && x / (x - 1.0) < 1.0 {
         let (y, err) = if x > 0.0 {
