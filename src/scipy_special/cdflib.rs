@@ -761,12 +761,13 @@ fn cumchn(x: f64, df: f64, pnonc: f64) -> f64 {
     loop {
         wt *= i / xnonc;
         i -= 1.0;
-        let mut den = chid2;
-        if scale < 0 {
+        let den = if scale < 0 {
             // `dnterm` is scaled via the denominator, as scaling it first can make it subnormal
             let shift = rescale(pdn, adn, chid2, &mut scale, &mut [&mut pdn, &mut ssum]);
-            den = ldexp_f64(chid2, shift);
-        }
+            ldexp_f64(chid2, shift)
+        } else {
+            chid2
+        };
         dnterm = dnterm * adn / den;
         adn -= 1.0;
         pdn += dnterm;
