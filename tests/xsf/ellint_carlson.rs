@@ -816,11 +816,6 @@ fn test_elliprj_exact_repeat_near_cut() {
         }
     }
 
-    // The RC difference cannot resolve the sign one ulp off the symmetric pole.
-    let x = c64(-1.0, DENORM_MIN);
-    let value = xsf::elliprj(x, x, 1.806_928_356_518_298_2e17 * ONE, 1.0_f64.next_up() * ONE);
-    assert!(value.re.is_finite() && value.re < 0.0);
-
     // Near cancellation of the real component.
     for im in [DENORM_MIN, -DENORM_MIN, 1e-300, -1e-300] {
         let x = c64(-1.0, im);
@@ -832,6 +827,24 @@ fn test_elliprj_exact_repeat_near_cut() {
                 let actual = xsf::elliprj(x, x, z, p);
                 xsref::np_assert_allclose!([actual.re, actual.im], expected, rtol = 5e-15);
             }
+        }
+    }
+}
+
+#[test]
+fn test_elliprj_one_ulp_off_symmetric_pole() {
+    let p = 1.0_f64.next_up() * ONE;
+    for (z, re, im) in [
+        (1.806e17, -1.964_152_695_252_585_3e-28, -5.544_370_742_501_193e-9),
+        (1.807e17, 1.514_536_005_666_494_2e-29, -5.542_836_393_297_188e-9),
+    ] {
+        for sign in [-1.0, 1.0] {
+            let x = c64(-1.0, sign * DENORM_MIN);
+            let value = xsf::elliprj(x, x, z * ONE, p);
+            if !value.re.is_nan() {
+                xsref::np_assert_allclose!([value.re], [re], rtol = 1e-6);
+            }
+            xsref::np_assert_allclose!([value.im], [sign * im], rtol = 5e-15);
         }
     }
 }

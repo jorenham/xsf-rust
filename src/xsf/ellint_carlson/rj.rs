@@ -575,20 +575,25 @@ pub(super) fn rj_cplx(x: C64, y: C64, z: C64, p: C64) -> C64 {
         return ordinary();
     }
 
-    let mut value = rj_same_lip(xyz, p, ordinary);
+    let (mut value, reject_real) = rj_same_lip(xyz, p, ordinary);
     // Unlike in xsf, retry an argument failure on a rotated ray.
     if value.re.is_nan() {
         value = rj_cut_rotated(xyz, p).unwrap_or(value);
     }
-    if x == y {
+    let (value, reject_real) = if x == y {
         rj_refine_real(xyz, p, value, 0.0)
+    } else {
+        (value, reject_real)
+    };
+    if reject_real {
+        c64(f64::NAN, value.im)
     } else {
         value
     }
 }
 
 #[cold]
-fn rj_same_lip(xyz: [C64; 3], p: C64, ordinary: impl FnOnce() -> C64) -> C64 {
+fn rj_same_lip(xyz: [C64; 3], p: C64, ordinary: impl FnOnce() -> C64) -> (C64, bool) {
     let [x, y, z] = xyz;
     // Unlike in xsf, try the shared-lip limit and the repeated-argument formulas.
     if !(same_sign(x.im, y.im)
@@ -596,7 +601,7 @@ fn rj_same_lip(xyz: [C64; 3], p: C64, ordinary: impl FnOnce() -> C64) -> C64 {
         && (p - x.re).is_finite()
         && (z - x.re).is_finite())
     {
-        return ordinary();
+        return (ordinary(), false);
     }
 
     let offset = x.im.abs() + y.im.abs();
@@ -611,11 +616,12 @@ fn rj_same_lip(xyz: [C64; 3], p: C64, ordinary: impl FnOnce() -> C64) -> C64 {
     let partial_limit = if near_lip && same_real_part && argcheck::too_small(z.im) {
         match rj_lip_limit(x, z, p, offset, real_z && both_nan(*ordinary)) {
             Some((value, error)) if error <= f64::EPSILON * min_component(value) => {
-                return if real_z {
+                let value = if real_z {
                     prefer_ordinary(*ordinary, value)
                 } else {
                     value
                 };
+                return (value, false);
             },
             partial => partial.map(|(value, _)| value),
         }
@@ -626,22 +632,24 @@ fn rj_same_lip(xyz: [C64; 3], p: C64, ordinary: impl FnOnce() -> C64) -> C64 {
     let ordinary = *ordinary;
     let ordinary_failed = both_nan(ordinary);
     if !(ordinary_failed || near_lip && (!same_real_part || !real_z)) {
-        return ordinary;
+        return (ordinary, false);
     }
     // Only a failed ordinary result permits normwise recovery.
     let normwise = near_lip && ordinary_failed;
     // This relaxes the normality and sign checks independently of the error scale.
     let allow_unresolved_components = normwise && (!same_real_part || partial_limit.is_some());
-    let Some(value) = rj_repeated(xyz, p, normwise, allow_unresolved_components) else {
-        return ordinary;
+    let Some((repeated, reject_real)) = rj_repeated(xyz, p, normwise, allow_unresolved_components)
+    else {
+        return (ordinary, false);
     };
     // Keep the well-resolved component of the limit.
-    match partial_limit {
-        Some(limit) if cut_agrees(limit, value) => limit,
-        Some(limit) if limit.re.abs() >= limit.im.abs() => c64(limit.re, value.im),
-        Some(limit) => c64(value.re, limit.im),
-        None => prefer_ordinary(ordinary, value),
-    }
+    let value = match partial_limit {
+        Some(limit) if cut_agrees(limit, repeated) => limit,
+        Some(limit) if limit.re.abs() >= limit.im.abs() => c64(limit.re, repeated.im),
+        Some(limit) => c64(repeated.re, limit.im),
+        None => prefer_ordinary(ordinary, repeated),
+    };
+    (value, reject_real && same_sign(value.re, repeated.re))
 }
 
 // Unlike in xsf, rotate the integration ray a quarter turn toward y's lip.
@@ -843,7 +851,7 @@ fn rj_repeated(
     p: C64,
     normwise: bool,
     allow_unresolved_components: bool,
-) -> Option<C64> {
+) -> Option<(C64, bool)> {
     // On the rotated contour, the error is bounded by 16*gap^2/(b^3 sqrt(Re p)).
     const QUADRATIC_BOUND: f64 = 16.0;
     let gap = (x - y).norm();
@@ -865,7 +873,7 @@ fn rj_repeated(
     };
     let first = repeated(x)?;
     if x == y {
-        return Some(first);
+        return Some((first, false));
     }
     let second = repeated(y)?;
     if !(allow_unresolved_components
@@ -882,22 +890,22 @@ fn rj_repeated(
         [b, scale].into_iter().fold(bound, floor_div)
     };
     let gap_error = error(QUADRATIC_BOUND, p.re.sqrt());
-    let value = rj_refine_real([x, y, z], p, value, gap_error);
+    let (value, reject_real) = rj_refine_real([x, y, z], p, value, gap_error);
     let budget = f64::EPSILON * error_scale(value, normwise);
     // Splitting the ray at b uses |z+t| >= Re z.
     (gap_error <= budget
         || error(2.0 * (1.0 + rjimpl::ln_ratio(1.0, b, p.re).max(0.0)), z.re.sqrt()) <= budget)
-        .then_some(value)
+        .then_some((value, reject_real))
 }
 
-fn rj_refine_real([x, y, z]: [C64; 3], p: C64, value: C64, gap_error: f64) -> C64 {
+fn rj_refine_real([x, y, z]: [C64; 3], p: C64, value: C64, gap_error: f64) -> (C64, bool) {
     // Unlike in xsf, resolve cancellation in the real RC difference at the midpoint.
     if !(z.is_real()
         && p.is_real()
         && value.im.is_finite()
         && (value.re.is_nan() || value.re.abs() < SQRT_EPSILON * value.im.abs()))
     {
-        return value;
+        return (value, false);
     }
     let a = DoubleDouble::from(-x.re) + 0.5 * (x.re - y.re);
     let (re, roundoff) = rj_midpoint_re(a, z.re, p.re);
@@ -914,14 +922,16 @@ fn rj_refine_real([x, y, z]: [C64; 3], p: C64, value: C64, gap_error: f64) -> C6
     let improves =
         error < COMPONENT_RTOL * (re.abs() - error) && 2.0 * error < (value.re - re).abs();
     if re.is_finite() && model_error <= target && (error < target || improves) {
-        c64(re, value.im)
-    } else {
-        value
+        return (c64(re, value.im), false);
     }
+    // Defer sign rejection until the fallback has been selected.
+    let reject_real = error < re.abs() && value.re.is_finite() && !same_sign(re, value.re);
+    (value, reject_real)
 }
 
 fn rj_midpoint_re(a: DoubleDouble, z: f64, p: f64) -> (f64, f64) {
     if a == p && p <= f64::EPSILON * z {
+        // Unlike in xsf, use the leading term at the symmetric pole.
         // At a = p the odd part of log((1+sqrt(1+t))/sqrt(p/z))/sqrt(1+t)
         // at t = p/z gives the RC difference, with relative remainder O(t^2).
         const LOG_LIMIT_RERR: f64 = 8.0 * f64::EPSILON;
