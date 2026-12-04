@@ -1715,20 +1715,24 @@ fn bessel_jy_large_order(v: f64, x: f64) -> Option<(f64, f64)> {
     y.is_finite().then_some((c * j - s * y, s * j + c * y))
 }
 
+/// Hankel (J, Y) for finite x past the AMOS limit and |v| below the large-order range.
 // Unlike in xsf, reduce x before applying the signed-order Hankel shift (DLMF 10.17.3-4).
 #[cold]
 fn bessel_jy_hankel(v: f64, x: f64) -> (f64, f64) {
     let (r, quadrant) = reduce_radians_dd(x);
     // For |v| < 10 and x > 2^51, terms of order ((1 + v^2)/x)^2 are below roundoff.
     let correction = 0.5 * v.mul_add(v, -0.25) / x;
-    let phase = r - (Dd::new(v) + 0.5) * FRAC_PI_2_DD + correction;
+    let turns = ((v + 0.5) - r.hi * FRAC_2_PI).round();
+    let phase = r - (Dd::new(v) + (0.5 - turns)) * FRAC_PI_2_DD + correction;
     let (sin, cos) = phase.sin_cos();
-    let (j, y) = Quadrant::from_index(quadrant as u64).rotate(sin, cos);
+    let (j, y) = Quadrant::from_index((quadrant - turns as i32) as u64).rotate(sin, cos);
     let amp = SQRT_FRAC_2_PI / x.sqrt();
     (amp * j, amp * y)
 }
 
+/// Real (J, Y) where the Hankel or large-order expansion applies.
 fn real_bessel_jy(v: f64, x: f64) -> Option<(f64, f64)> {
+    // Pinned AMOS applies the same 0.5 / tol limit to |z| and the order.
     if x > AMOS_MAX_ORDER && v.abs() < LARGE_ORDER_MIN_V && x.is_finite() {
         Some(bessel_jy_hankel(v, x))
     } else {
@@ -1983,7 +1987,7 @@ fn real_bessel_y_override(v: f64, x: f64) -> Option<f64> {
     if x < 0.0 {
         return Some(f64::NAN);
     }
-    // Unlike in xsf, use the same asymptotic expansion as for J.
+    // Unlike in xsf, avoid cancellation in Cephes's reflection near integer orders.
     real_bessel_jy(v, x).map(|(_, y)| y)
 }
 
