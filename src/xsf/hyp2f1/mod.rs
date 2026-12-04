@@ -486,6 +486,18 @@ impl Estimate<f64> {
 }
 
 impl Estimate<C64> {
+    // Twice the error separates the candidates by the triangle inequality.
+    fn keep_close_components(self, old: C64, im_error: f64) -> C64 {
+        let pick = |old: f64, new: f64, error| {
+            if !old.is_finite() || (new - old).abs() > 2.0 * next_up_nonneg(error) {
+                new
+            } else {
+                old
+            }
+        };
+        c64(pick(old.re, self.value.re, self.error), pick(old.im, self.value.im, im_error))
+    }
+
     fn exceeds_endpoint_tolerance(self) -> bool {
         self.error > HYP2F1_ETHRESH * self.value.linf_norm()
     }
@@ -2337,6 +2349,12 @@ fn digamma_integral(mut x: f64, h: f64) -> Estimate<f64> {
     }
 }
 
+// log(Gamma(1+m+d) Gamma(p) Gamma(q) / (m! Gamma(1-d) Gamma(p+d) Gamma(q+d))).
+fn paired_log_ratio(m: f64, d: f64, p: f64, q: f64) -> Estimate<f64> {
+    let [ln_m, ln_p, ln_q] = [m + 1.0, p, q].map(|x| digamma_integral(x, d));
+    ln_m - Estimate::from_relative(crate::lgam1p(-d), f64::EPSILON) - ln_p - ln_q
+}
+
 /// The 1 - z series (DLMF 15.8.4) for a balance c - a - b near zero, uniformly in the balance,
 /// and its estimated cancellation as in `series_eval_cancellation`, where it is safe and more
 /// accurate than the two separate series
@@ -2513,25 +2531,28 @@ fn hyp2f1_paired(
     })
 }
 
-/// The nonintegral 1 - z connection (DLMF 15.8.4) and its second term, retaining pole offsets.
+/// The offset-preserving 1 - z connection (DLMF 15.8.4) and its imaginary error bound.
 fn hyp2f1_transform1_offset(
     a: f64,
     b: f64,
     c: f64,
     w: C64,
     bound_tail: bool,
-) -> Option<(Estimate, Estimate)> {
+) -> Option<(Estimate, f64)> {
     let [a, b, c] = [a.min(b), a.max(b), c].map(Dd::new);
     let d = c - a - b;
     // Keep the small phase near the cut by evaluating the integer power with multiplications.
     let m = d.hi.round();
-    let log_power = w.ln() * (d - m).hi;
+    let delta = (d - m).hi;
+    let log_power = w.ln() * delta;
     // Reflect Gamma(-d) at its unrounded distance to the pole.
     let reflection = -PI / crate::xsf::trig::sinpi_sub(d.hi, -d.lo);
     let second = mul_gamma_ratio([c], [d + 1.0, a, b], || {
         Scaled::new(reflection, 0, f64::EPSILON * (1.0 + m.abs() + log_power.norm()))
     })?;
     let first = mul_gamma_ratio([c, d], [c - a, c - b], || Scaled::new(1.0, 0, 0.0))?;
+    let power = w.powi(m as i32) * log_power.exp();
+    (!bound_tail || m == 1.0 && (w.re > 0.0 || power.im.is_normal())).then_some(())?;
     let series = |p, q, d: Dd, factor: Scaled, power: C64| {
         let (g, error) = factor.to_f64();
         if !(g.is_normal() && power.norm().is_normal()) {
@@ -2557,11 +2578,15 @@ fn hyp2f1_transform1_offset(
             error: (error + f64::EPSILON * bound) * norm,
         })
     };
-    let power = w.powi(m as i32) * log_power.exp();
-    (!bound_tail || m == 1.0 && (w.re > 0.0 || power.im.is_normal())).then_some(())?;
     let second = series(c - a, c - b, -d, second, power)?;
     let first = series(a, b, d, first, C64::ONE)?;
-    Some((first + second, second))
+    let sum = first + second;
+    let im_error = if w.is_real() {
+        (second.error / second.value.norm()) * second.value.im.abs()
+    } else {
+        sum.error
+    };
+    sum.accurate().then_some((sum, im_error))
 }
 
 /// The limit of the 1 - z series for an integer balance, if it is closer than `result`.
@@ -2661,9 +2686,7 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // Unlike in xsf, check with the pole offsets retained near an upper pole.
     let pole = |p| pole_rounding(p) > f64::EPSILON.sqrt();
     if near && balance.round() > 0.0 && [a, b].into_iter().any(pole) {
-        if let Some((check, _)) =
-            hyp2f1_transform1_offset(a, b, c, w, false).filter(|(sum, _)| sum.accurate())
-        {
+        if let Some((check, _)) = hyp2f1_transform1_offset(a, b, c, w, false) {
             if !result.is_finite() {
                 result = hyp2f1_transform1_limiting_case(a, b, c, z, true, false)
                     .0
@@ -2697,16 +2720,7 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     (near && balance.round() == 1.0 && z.is_real() && pole(c))
         .then(|| hyp2f1_transform1_offset(a, b, c, w, true))
         .flatten()
-        .filter(|(check, second)| {
-            let im_error = (second.error / second.value.norm()) * second.value.im.abs();
-            // Twice the error separates the candidates by the triangle inequality.
-            let improves = |old: f64, new: f64, error| {
-                !old.is_finite() || old == new || (new - old).abs() > 2.0 * next_up_nonneg(error)
-            };
-            check.accurate()
-                && improves(value.re, check.value.re, check.error)
-                && improves(value.im, check.value.im, im_error)
-        })
+        .filter(|(check, im_error)| check.keep_close_components(value, *im_error) == check.value)
         .map_or(value, |(check, _)| check.value)
 }
 
@@ -2764,10 +2778,7 @@ fn hyp2f1_transform2_near_integer(
     }
     let w = 1.0 / z;
     let p = b + m;
-    let log_ratio = || {
-        let [ln_m, ln_p, ln_ca] = [m + 1.0, p, ca].map(|x| digamma_integral(x, d));
-        ln_m - Estimate::from_relative(crate::lgam1p(-d), f64::EPSILON) - ln_p - ln_ca
-    };
+    let log_ratio = || paired_log_ratio(m, d, p, ca);
     // Gamma(-m-d) / Gamma(b) = (-1)^m (b)_m / (1+d)_m Gamma(-d) / Gamma(p), a balanced ratio.
     let rising = neg_one_pow(m) * (poch(b, m) / poch(1.0 + d, m));
     let prefactor = (-z).powf(-a) * (rising * -four_gammas(c, -d, p, ca));
@@ -3015,9 +3026,7 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let value = hyp2f1_near_balance_retry(a, b, c, w, value, series.cancellation, z.re > 1.0);
     // Unlike in xsf, check a surviving early partial sum with the convergent 1 - z connection.
     if exhausted && value == unpaired.value && w.norm() < 1.0 {
-        if let Some((check, _)) =
-            hyp2f1_transform1_offset(a, b, c, w, false).filter(|(sum, _)| sum.accurate())
-        {
+        if let Some((check, _)) = hyp2f1_transform1_offset(a, b, c, w, false) {
             return check.keep_if_close(value);
         }
     }
