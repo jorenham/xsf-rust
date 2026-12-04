@@ -133,9 +133,10 @@ const J0_RQ: [f64; 8] = [
 pub(crate) fn j0(x: f64) -> f64 {
     // Unlike in xsf, first check where 1 - x*x/4 rounds to 1.
     if x.abs() <= SQRT_EPSILON {
-        return 1.0;
+        1.0
+    } else {
+        j0_non_tiny(x)
     }
-    j0_non_tiny(x)
 }
 
 #[inline(never)]

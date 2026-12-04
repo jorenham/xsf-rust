@@ -116,14 +116,14 @@ const J1_Z2: f64 = 49.218_456_321_694_6;
 #[inline]
 pub(crate) fn j1(x: f64) -> f64 {
     let ax = x.abs();
-    if ax < SQRT_EPSILON {
+    if ax < 2.0 * f64::MIN_POSITIVE {
         // Unlike in xsf, round subnormal midpoints toward zero. See DLMF 10.2.2.
-        if ax < 2.0 * f64::MIN_POSITIVE {
-            return f64::from_bits(ax.to_bits() >> 1).copysign(x);
-        }
-        return 0.5 * x;
+        f64::from_bits(ax.to_bits() >> 1).copysign(x)
+    } else if ax < SQRT_EPSILON {
+        0.5 * x
+    } else {
+        j1_non_tiny(x)
     }
-    j1_non_tiny(x)
 }
 
 #[inline(never)]
