@@ -26,3 +26,31 @@ fn test_partition() {
         "1329461690763193888825263136701886891117"
     );
 }
+
+#[test]
+fn test_fibonacci() {
+    assert_eq!([0_u8, 1, 2, 3, 4, 5, 6].map(xsf::fibonacci), [0, 1, 1, 2, 3, 5, 8]);
+    assert_eq!(xsf::fibonacci(13_u8), 233);
+    assert_eq!(xsf::fibonacci(24_u16), 46_368);
+    assert_eq!(xsf::fibonacci(47_u32), 2_971_215_073);
+    assert_eq!(xsf::fibonacci(93_u64), 12_200_160_415_121_876_738);
+    assert_eq!(xsf::fibonacci(186_u128), 332_825_110_087_067_562_321_196_029_789_634_457_848);
+    assert_eq!(
+        xsf::fibonacci(BigUint::from(200_u16)).to_string(),
+        "280571172992510140037611932413038677189525"
+    );
+}
+
+#[test]
+fn test_lucas() {
+    assert_eq!([0_u8, 1, 2, 3, 4, 5, 6].map(xsf::lucas), [2, 1, 3, 4, 7, 11, 18]);
+    assert_eq!(xsf::lucas(11_u8), 199);
+    assert_eq!(xsf::lucas(23_u16), 64_079);
+    assert_eq!(xsf::lucas(46_u32), 4_106_118_243);
+    assert_eq!(xsf::lucas(92_u64), 16_860_207_025_497_407_047);
+    assert_eq!(xsf::lucas(184_u128), 284_266_580_942_632_122_201_475_224_120_405_260_207);
+    assert_eq!(
+        xsf::lucas(BigUint::from(200_u16)).to_string(),
+        "627376215338105766356982006981782561278127"
+    );
+}
