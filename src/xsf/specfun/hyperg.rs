@@ -541,14 +541,13 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             return cchg_laguerre(original_a, b, original_z).unwrap_or(chg);
         }
         if band && laguerre {
-            // Unlike in xsf, retry the centered series without the cancellation threshold.
-            if !try_centered {
-                if let Some(sum) = centered_sum().filter(|s| s.linf_norm().is_normal()) {
-                    return sum;
-                }
-            }
-            // Unlike in xsf, try the endpoints or fixed-point Taylor in the band.
-            return cchg_band(original_a, b, original_z, r, chg).unwrap_or(chg);
+            // Unlike in xsf, retry the centered series without the cancellation threshold,
+            // then the endpoints or fixed-point Taylor in the band.
+            let centered = if try_centered { None } else { centered_sum() };
+            return centered
+                .filter(|s| s.linf_norm().is_normal())
+                .or_else(|| cchg_band(original_a, b, original_z, r, chg))
+                .unwrap_or(chg);
         }
     }
     // a = a1;
@@ -722,13 +721,11 @@ fn cchg_laguerre(a: f64, b: f64, z: C64) -> Option<C64> {
 
 #[cold]
 fn cchg_band(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> {
-    if r > b {
-        if let Some(s) = cchg_endpoints(a, b, z, r, previous) {
-            return Some(s);
-        }
-    }
     let previous_zero = previous == C64::ZERO;
-    cchg_fixed(a, b, z, r, FixedTarget::Fallback { previous_zero })
+    (r > b)
+        .then(|| cchg_endpoints(a, b, z, r, previous))
+        .flatten()
+        .or_else(|| cchg_fixed(a, b, z, r, FixedTarget::Fallback { previous_zero }))
 }
 
 #[derive(Clone, Copy)]
@@ -938,31 +935,24 @@ fn cchg_endpoints(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> 
     // Allow for rounding both values on the common scale.
     let rounding = 2.0 * f64::EPSILON * size;
     let budget = SKIP_RECURRENCE_TOL * size - rounding;
-    if !(sum.is_finite() && size.is_normal() && error <= budget) {
+    // Resolve each component's overflow threshold on the common scale.
+    let near_overflow =
+        |v: f64| shift > 0.0 && (v.abs() - mul_exp(f64::MAX, -shift)).abs() <= error;
+    if !(sum.is_finite() && size.is_normal() && error <= budget)
+        || near_overflow(sum.re)
+        || near_overflow(sum.im)
+    {
         return None;
-    }
-    if shift > 0.0 {
-        // Resolve each component's overflow threshold on the common scale.
-        let limit = mul_exp(f64::MAX, -shift);
-        if [sum.re, sum.im]
-            .iter()
-            .any(|v| (v.abs() - limit).abs() <= error)
-        {
-            return None;
-        }
     }
     if previous.is_finite() {
         let scaled = c64(mul_exp(previous.re, -shift), mul_exp(previous.im, -shift));
         let difference = (scaled - sum).norm();
         if difference <= error && difference + error <= budget {
             // Resolve disagreement beyond roundoff without a final Kummer rotation.
-            if difference > rounding {
-                return Some(
-                    cchg_fixed(a.hi, b, z, r, FixedTarget::Refine(previous.linf_norm()))
-                        .unwrap_or(previous),
-                );
-            }
-            return Some(previous);
+            let refined = (difference > rounding)
+                .then(|| cchg_fixed(a.hi, b, z, r, FixedTarget::Refine(previous.linf_norm())))
+                .flatten();
+            return Some(refined.unwrap_or(previous));
         }
     }
     Some(sum.mul_exp(shift))
