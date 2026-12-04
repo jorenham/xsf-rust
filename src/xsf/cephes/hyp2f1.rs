@@ -1768,7 +1768,22 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     if pole && a != c && b != c && x.is_finite() {
         return f64::INFINITY; // goto hypdiv
     }
-    if near_pole(c) && !terminates_before_pole() && x / (x - 1.0) < 1.0 {
+    let c_near_pole = near_pole(c);
+    // Unlike in xsf, try the terminating polynomial and recurrence before the series.
+    if outer
+        && x < -1.0
+        && c_near_pole
+        && terminates_before_pole()
+        && a.abs().min(b.abs()) < HYP2F1_EPS
+    {
+        let accurate = |y: Option<Scaled>| y.map(Scaled::to_f64).filter(is_accurate);
+        let poly = accurate(hyp2f1_poly_dd(a, b, c, x));
+        // The polynomial already failed the same accuracy check used by hypok.
+        return poly
+            .or_else(|| accurate(hyp2f1_recur_impl(a, b, c, x, outer)))
+            .map_or_else(|| hypok(a, b, c, x, false, saved, neg), |(y, _)| y);
+    }
+    if c_near_pole && !terminates_before_pole() && x / (x - 1.0) < 1.0 {
         let (y, err) = if x > 0.0 {
             hys2f1_min(a, b, c, x)
         } else {
@@ -2038,13 +2053,13 @@ fn hypok(
     b: f64,
     c: f64,
     x: f64,
-    outer: bool,
+    retry_polynomial: bool,
     saved: Option<(f64, f64)>,
     neg @ [neg_int_a, neg_int_b]: [bool; 2],
 ) -> f64 {
     let (y, err, err_full) = hyt2f1(a, b, c, x);
 
-    if outer && saved.is_none() && (neg_int_a || neg_int_b) {
+    if retry_polynomial && saved.is_none() && (neg_int_a || neg_int_b) {
         let degree = |p: f64| if is_nonpos_int(p) { -p } else { f64::INFINITY };
         let (na, nb) = (degree(a), degree(b));
         let (n, other) = if na <= nb { (na, b) } else { (nb, a) };
