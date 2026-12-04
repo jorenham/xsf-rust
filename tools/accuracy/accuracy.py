@@ -420,7 +420,7 @@ def error(y: complex, ref: Ref) -> float:
     # mpmath, since that of a complex f64 can overflow
     if isinstance(value, list):
         y, r, f = complex(y), mp.mpc(*value), complex(*map(float, value))
-        if math.isnan(y.real) or math.isnan(y.imag):
+        if cmath.isnan(y) or cmath.isnan(f):
             return math.inf
         if cmath.isinf(f):
             re, im = value
