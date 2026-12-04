@@ -274,17 +274,14 @@ continuous!(
 );
 continuous!(hypu(a in moderate(), b in moderate(), x));
 
-// Large-argument J/Y lose accuracy near integer orders (#2846).
-const MAX_BESSEL: f64 = (1 << 30) as f64;
-
 continuous!(hyp0f1(b in moderate(), x) unless is_pole(b));
 
 continuous!(gamma(x));
 continuous!(loggamma(x));
 continuous!(rgamma(x));
 
-continuous!(bessel_j(v in moderate(), x) unless x.abs() > MAX_BESSEL);
-continuous!(bessel_y(v in moderate(), x) unless x.abs() > MAX_BESSEL);
+continuous!(bessel_j(v in moderate(), x));
+continuous!(bessel_y(v in moderate(), x));
 continuous!(bessel_i(v in moderate(), x));
 continuous!(bessel_k(v in moderate(), x));
 
