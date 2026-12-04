@@ -89,19 +89,15 @@ fn incbet_log_tail(a: f64, b: f64, x: f64, y: f64) -> f64 {
     lp + (w / a).ln()
 }
 
-/// Natural logarithm of the regularized incomplete Beta function, $\ln \I_x(a,b)$
+/// Log of the regularized incomplete Beta function, $\ln \I_x(a,b)$
 ///
-/// Computes $\ln(\B_x(a,b) / \B(a,b))$ for $a,b > 0$ and $0 \le x \le 1$ [^DLMF].
-/// The result is $-\infty$ at $x = 0$ and zero at $x = 1$.
-///
-/// # Notes
-/// Retains finite logarithms when $\I_x(a,b)$ underflows, and small logarithms when it rounds to 1.
-/// For invalid inputs and for zero or infinite shape parameters, follows
-/// [`betainc`](crate::betainc) by taking the logarithm of its result.
+/// Defined as $\ln(\B_x(a,b) / \B(a,b))$ for $a,b > 0$ and $0 \le x \le 1$ [^DLMF].
+/// Accurate also where $\I_x(a,b)$ underflows, or is close to 1.
+/// Zero or infinite shapes and out-of-domain arguments give `betainc(a, b, x).ln()`.
 ///
 /// # See also
-/// - [`betainc`](crate::betainc): Regularized incomplete Beta function
-/// - [`log_betaincc`]: Natural logarithm of its complement
+/// - [`betainc`](crate::betainc): Regularized incomplete Beta function, $\I_x(a,b)$
+/// - [`log_betaincc`]: Log of its complement, $\ln(1 - \I_x(a,b))$
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
 #[must_use]
@@ -109,20 +105,15 @@ pub fn log_betainc(a: f64, b: f64, x: f64) -> f64 {
     log_betainc_xy(a, b, x, 1.0 - x)
 }
 
-/// Natural logarithm of the complement of the regularized incomplete Beta function,
-/// $\ln(1 - \I_x(a,b))$
+/// Log of the complement of the regularized incomplete Beta function, $\ln(1 - \I_x(a,b))$
 ///
-/// Computes $\ln \I_{1-x}(b,a)$ for $a,b > 0$ and $0 \le x \le 1$ [^DLMF].
-/// The result is zero at $x = 0$ and $-\infty$ at $x = 1$.
-///
-/// # Notes
-/// Retains finite logarithms when $1 - \I_x(a,b)$ underflows, and small logarithms when it
-/// rounds to 1. For invalid inputs and for zero or infinite shape parameters, follows
-/// [`betaincc`](crate::betaincc) by taking the logarithm of its result.
+/// Defined as $\ln \I_{1-x}(b,a)$ for $a,b > 0$ and $0 \le x \le 1$ [^DLMF].
+/// Accurate also where $1 - \I_x(a,b)$ underflows, or is close to 1.
+/// Zero or infinite shapes and out-of-domain arguments give `betaincc(a, b, x).ln()`.
 ///
 /// # See also
 /// - [`betaincc`](crate::betaincc): Complement of the regularized incomplete Beta function
-/// - [`log_betainc`]: Natural logarithm of the regularized incomplete Beta function
+/// - [`log_betainc`]: Log of the regularized incomplete Beta function, $\ln \I_x(a,b)$
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E4>.
 #[must_use]
