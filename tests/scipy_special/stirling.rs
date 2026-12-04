@@ -1,3 +1,5 @@
+use num_bigint::BigUint;
+
 const STIRLING2_TABLE: [[u64; 11]; 11] = [
     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -81,4 +83,16 @@ fn test_stirling2_f64_temme() {
         let s: f64 = xsf::stirling2(n, k);
         assert!((s - s0).abs() <= 2e-5 * s0, "S({n}, {k}) = {s} != {s0}");
     }
+}
+
+#[test]
+fn test_stirling2_biguint() {
+    assert_eq!(
+        xsf::stirling2::<BigUint>(60, 30).to_string(),
+        "956352885509440274475273302536897620138631741164099440"
+    );
+    assert_eq!(
+        xsf::stirling2::<BigUint>(131, 2).to_string(),
+        "1361129467683753853853498429727072845823"
+    );
 }

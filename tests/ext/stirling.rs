@@ -1,3 +1,4 @@
+use num_bigint::BigInt;
 use xsf::{comb, stirling1};
 
 #[test]
@@ -79,4 +80,12 @@ fn stirling1_i128_overflow() {
 #[should_panic(expected = "stirling1 result does not fit in the output type")]
 fn stirling1_large_overflow() {
     let _ = stirling1::<i128>(u32::MAX, u32::MAX / 2);
+}
+
+#[test]
+fn stirling1_bigint() {
+    assert_eq!(
+        stirling1::<BigInt>(61, 30).to_string(),
+        "-54443850942343238705057643395736446433576884172493729883550750"
+    );
 }

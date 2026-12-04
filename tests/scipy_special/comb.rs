@@ -1,3 +1,5 @@
+use num_bigint::BigUint;
+
 const PASCAL_L8: [[usize; 8]; 8] = [
     [1, 0, 0, 0, 0, 0, 0, 0],
     [1, 1, 0, 0, 0, 0, 0, 0],
@@ -70,4 +72,12 @@ fn test_comb_u8_exhaustive() {
         next.push(1);
         row = next;
     }
+}
+
+#[test]
+fn test_comb_biguint() {
+    let k = BigUint::from(100_u32);
+    let result = xsf::comb(BigUint::from(200_u32), k.clone());
+    assert_eq!(result.to_string(), "90548514656103281165404177077484163874504589675413336841320");
+    assert_eq!(xsf::comb_rep(BigUint::from(101_u32), k), result);
 }

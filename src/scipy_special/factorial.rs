@@ -1,4 +1,4 @@
-use num_traits::{PrimInt, Unsigned};
+use num_traits::{CheckedMul, Unsigned};
 
 /// Factorial $n!$
 ///
@@ -18,6 +18,8 @@ use num_traits::{PrimInt, Unsigned};
 /// | [`u64`]  |       20 |
 /// | [`u128`] |       34 |
 ///
+/// [`num_bigint::BigUint`] has no fixed maximum.
+///
 /// # Examples
 ///
 /// ```
@@ -28,11 +30,14 @@ use num_traits::{PrimInt, Unsigned};
 /// - [`factorial_checked`]: factorial with overflow checking
 /// - [`multifactorial`]: multifactorial $n!_{(k)}$
 #[inline]
-pub fn factorial<N: PrimInt + Unsigned>(n: N) -> N {
+pub fn factorial<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
     multifactorial(n, N::one())
 }
 
 /// Factorial $n!$ with overflow checking
+///
+/// # Types
+/// - `N`: An unsigned integer, including [`num_bigint::BigUint`].
 ///
 /// # Examples
 ///
@@ -45,7 +50,7 @@ pub fn factorial<N: PrimInt + Unsigned>(n: N) -> N {
 /// - [`factorial`]: unchecked factorial
 /// - [`multifactorial_checked`]: multifactorial with overflow checking
 #[inline]
-pub fn factorial_checked<N: PrimInt + Unsigned>(n: N) -> Option<N> {
+pub fn factorial_checked<N: Unsigned + Clone + PartialOrd + CheckedMul>(n: N) -> Option<N> {
     multifactorial_checked(n, N::one())
 }
 
@@ -54,6 +59,9 @@ pub fn factorial_checked<N: PrimInt + Unsigned>(n: N) -> Option<N> {
 /// Corresponds to [`scipy.special.factorialk(n, k, exact=True)`][factorialk].
 ///
 /// [factorialk]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.factorialk.html
+///
+/// # Types
+/// - `N`: An unsigned integer, including [`num_bigint::BigUint`].
 ///
 /// # Panics
 /// - If $k = 0$ and $n = 1$, as $1^\infty$ is indeterminate.
@@ -64,7 +72,11 @@ pub fn factorial_checked<N: PrimInt + Unsigned>(n: N) -> Option<N> {
 /// - [`factorial`]: factorial $n!$, the special case $k = 1$
 #[doc(alias = "factorialk", alias = "factorial2")]
 #[inline]
-pub fn multifactorial<N: PrimInt + Unsigned>(n: N, k: N) -> N {
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Keep the same-type public signature"
+)]
+pub fn multifactorial<N: Unsigned + Clone + PartialOrd>(n: N, k: N) -> N {
     if k.is_zero() {
         if n.is_zero() {
             n
@@ -76,10 +88,10 @@ pub fn multifactorial<N: PrimInt + Unsigned>(n: N, k: N) -> N {
     } else if n <= k {
         if n.is_zero() { N::one() } else { n }
     } else {
-        let (mut out, mut val) = (n, n);
+        let (mut out, mut val) = (n.clone(), n);
         while val > k {
-            val = val - k;
-            out = out * val;
+            val = val - k.clone();
+            out = out * val.clone();
         }
         out
     }
@@ -91,20 +103,30 @@ pub fn multifactorial<N: PrimInt + Unsigned>(n: N, k: N) -> N {
 ///
 /// [factorialk]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.factorialk.html
 ///
+/// # Types
+/// - `N`: An unsigned integer, including [`num_bigint::BigUint`].
+///
 /// # See also
 /// - [`multifactorial`]: unchecked multifactorial
 /// - [`factorial_checked`]: factorial $n!$ with overflow checking
 #[doc(alias = "factorialk_checked", alias = "factorial2_checked")]
 #[inline]
-pub fn multifactorial_checked<N: PrimInt + Unsigned>(n: N, k: N) -> Option<N> {
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Keep the same-type public signature"
+)]
+pub fn multifactorial_checked<N: Unsigned + Clone + PartialOrd + CheckedMul>(
+    n: N,
+    k: N,
+) -> Option<N> {
     if k.is_zero() {
         n.is_zero().then_some(n)
     } else if n <= k {
         Some(if n.is_zero() { N::one() } else { n })
     } else {
-        let (mut out, mut val) = (n, n);
+        let (mut out, mut val) = (n.clone(), n);
         while val > k {
-            val = val - k;
+            val = val - k.clone();
             out = out.checked_mul(&val)?;
         }
         Some(out)

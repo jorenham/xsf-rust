@@ -1,4 +1,5 @@
-use num_traits::{PrimInt, Unsigned};
+use num_bigint::BigUint;
+use num_traits::{NumRef, Unsigned};
 
 pub trait Stirling2Output: crate::sealed::Sealed {
     fn stirling2(n: u32, k: u32) -> Self;
@@ -9,13 +10,23 @@ macro_rules! impl_stirling2_exact {
         impl Stirling2Output for $T {
             #[inline]
             fn stirling2(n: u32, k: u32) -> Self {
-                stirling2_exact(n, k)
+                stirling2_exact(n, k, |n| {
+                    let shift = (u128::BITS + 1).checked_sub(n).unwrap();
+                    Self::try_from(u128::MAX >> shift).unwrap()
+                })
             }
         }
     )*};
 }
 
 impl_stirling2_exact!(u8, u16, u32, u64, u128, usize);
+
+impl Stirling2Output for BigUint {
+    #[inline]
+    fn stirling2(n: u32, k: u32) -> Self {
+        stirling2_exact(n, k, |n| (Self::ONE << (n - 1)) - Self::ONE)
+    }
+}
 
 impl Stirling2Output for f64 {
     #[inline]
@@ -58,7 +69,7 @@ impl Stirling2Output for f64 {
 /// ```
 ///
 /// # Types
-/// - `T` (required): unsigned integer or `f64` return type
+/// - `T`: An unsigned integer (including [`num_bigint::BigUint`]) or `f64`.
 ///
 /// # See also
 /// - [`stirling1`](crate::stirling1): Stirling number of the first kind $s(n,k)$
@@ -74,28 +85,31 @@ pub fn stirling2<T: Stirling2Output>(n: u32, k: u32) -> T {
 }
 
 #[inline]
-fn stirling2_exact<T: PrimInt + Unsigned>(n: u32, k: u32) -> T {
+fn stirling2_exact<T: Unsigned + NumRef + Clone + TryFrom<u128>>(
+    n: u32,
+    k: u32,
+    two_blocks: impl FnOnce(u32) -> T,
+) -> T {
     if n == k || (n > 0 && k == 1) {
         return T::one();
     } else if n < k || k == 0 {
         return T::zero();
     } else if k == 2 {
         // S(n, 2) = 2^(n-1) - 1
-        return 129_u32
-            .checked_sub(n)
-            .and_then(|shift| T::from(u128::MAX >> shift))
-            .unwrap();
+        return two_blocks(n);
     } else if n == k + 1 {
         // S(n, n-1) = C(n, 2) = n(n-1)/2
-        return T::from(u128::from(n) * (u128::from(n) - 1) / 2).unwrap();
+        return T::try_from(u128::from(n) * (u128::from(n) - 1) / 2)
+            .ok()
+            .unwrap();
     }
 
     let k = k as usize;
     let mut n_row = vec![T::one(); k];
     for i in 2..n as usize {
         for j in (1..i.min(k)).rev() {
-            n_row[j] = T::from(j + 1).unwrap() * n_row[j] + n_row[j - 1];
+            n_row[j] = T::try_from((j + 1) as u128).ok().unwrap() * &n_row[j] + &n_row[j - 1];
         }
     }
-    n_row[k - 1]
+    n_row.pop().unwrap()
 }

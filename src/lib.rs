@@ -735,6 +735,8 @@ pub(crate) mod sealed {
     impl Sealed for u64 {}
     impl Sealed for u128 {}
     impl Sealed for usize {}
+    impl Sealed for num_bigint::BigInt {}
+    impl Sealed for num_bigint::BigUint {}
     impl Sealed for num_complex::Complex<f64> {}
 }
 
