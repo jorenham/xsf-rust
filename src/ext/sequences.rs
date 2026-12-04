@@ -41,3 +41,58 @@ pub fn bell<N: Unsigned + Clone + PartialOrd + NumAssignRef>(mut n: N) -> N {
     }
     last
 }
+
+/// Integer partition function $p(n)$
+///
+/// Counts the unordered sums of positive integers that equal $n$.
+///
+/// # Definition
+///
+/// $$ \sum_{n\ge 0} p(n) x^n = \prod_{k\ge 1} \frac{1}{1-x^k} $$
+///
+/// See [OEIS A000041](https://oeis.org/A000041).
+///
+/// # Maximum `n`
+///
+/// Anything larger than the maximum `n` for the given unsigned integer type will overflow.
+///
+/// | type     | `n <= _` |
+/// |----------|---------:|
+/// | [`u8`]   |       16 |
+/// | [`u16`]  |       43 |
+/// | [`u32`]  |      127 |
+/// | [`u64`]  |      416 |
+/// | [`u128`] |     1458 |
+///
+/// [`num_bigint::BigUint`] has no fixed maximum.
+///
+/// # See also
+/// - [`bell`]: number of set partitions
+#[doc(alias = "npartitions")]
+#[inline]
+pub fn partition<N: Unsigned + Clone + PartialOrd>(mut n: N) -> N {
+    let mut values = Vec::new();
+    let mut value = N::one();
+    while !n.is_zero() {
+        values.push(value);
+        let m = values.len();
+        let term = |offset| {
+            m.checked_sub(offset)
+                .map_or_else(N::zero, |i| values[i].clone())
+        };
+        value = N::zero();
+        for k in (1..).step_by(2) {
+            let lower = k * (3 * k - 1) / 2;
+            if lower > m {
+                break;
+            }
+            // Pair each positive term with the following negative term from the same
+            // pentagonal sequence. Each difference is nonnegative.
+            let next_lower = lower + 3 * k + 1;
+            value = value + (term(lower) - term(next_lower));
+            value = value + (term(lower + k) - term(next_lower + k + 1));
+        }
+        n = n - N::one();
+    }
+    value
+}

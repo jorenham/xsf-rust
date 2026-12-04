@@ -584,10 +584,11 @@
 //!
 //! # Integer sequences
 //!
-//! | Function    | Description          |
-//! | ----------- | -------------------- |
-//! | [`bell`]    | Bell number $B_n$    |
-//! | [`catalan`] | Catalan number $C_n$ |
+//! | Function      | Description                       |
+//! | ------------- | --------------------------------- |
+//! | [`partition`] | Integer partition function $p(n)$ |
+//! | [`bell`]      | Bell number $B_n$                 |
+//! | [`catalan`]   | Catalan number $C_n$              |
 //!
 //! # Factorials
 //!

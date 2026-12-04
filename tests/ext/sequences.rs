@@ -12,3 +12,17 @@ fn test_bell() {
         "139258505266263669602347053993654079693415"
     );
 }
+
+#[test]
+fn test_partition() {
+    assert_eq!([0_u8, 1, 2, 3, 4, 5, 6].map(xsf::partition), [1, 1, 2, 3, 5, 7, 11]);
+    assert_eq!(xsf::partition(16_u8), 231);
+    assert_eq!(xsf::partition(43_u16), 63_261);
+    assert_eq!(xsf::partition(127_u32), 3_913_864_295);
+    assert_eq!(xsf::partition(416_u64), 17_873_792_969_689_876_004);
+    assert_eq!(xsf::partition(1458_u128), 336_988_065_393_447_621_514_574_974_879_775_699_372);
+    assert_eq!(
+        xsf::partition(BigUint::from(1500_u16)).to_string(),
+        "1329461690763193888825263136701886891117"
+    );
+}

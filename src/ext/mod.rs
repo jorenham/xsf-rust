@@ -18,7 +18,7 @@ pub(crate) use pfq::abs_gamma_ratio_dd;
 pub use pfq::{hyp0f2, hyp1f2, hyp2f0, hyp2f2, hyp3f2, hyppfq};
 pub use polylog::polylog;
 pub(crate) use polylog::polylog_neg_exp;
-pub use sequences::bell;
+pub use sequences::{bell, partition};
 pub use stirling::stirling1;
 
 pub(crate) use hyp2f1_recur::*;
