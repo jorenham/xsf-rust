@@ -15,12 +15,19 @@ use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::unity::ZETA;
 use crate::xsf::cephes::zeta::{ZETA_A, ZETA_ASYMPTOTIC_Q};
-use crate::xsf::cephes::{beta, lbeta, lgam_stirling_corr, ln_pow_beta, psi, zeta};
+use crate::xsf::cephes::{
+    LGAM_STIRLING_MIN, beta, lbeta, lgam_stirling_corr, ln_pow_beta, psi, zeta,
+};
 use crate::xsf::faddeeva::erfcx;
 use crate::xsf::log::log1pmx;
 use crate::xsf::trigamma;
 
 use core::f64::consts::{LN_2, SQRT_2, TAU};
+
+/// `min(a, b)` above which `B(a, b)` is always subnormal.
+const INCBET_DEEP_TAIL_MIN: f64 = 1.0 + MAXLOG / (2.0 * LN_2);
+/// Largest `lambda / min(a, b)` for the near-mean expansion.
+const INCBET_BASYM_LAMBDA_MAX: f64 = 0.03;
 
 const INCBET_BIG: f64 = 4.503_599_627_370_496e15;
 const INCBET_BIGINV: f64 = 2.220_446_049_250_313e-16;
@@ -184,7 +191,7 @@ fn incbet_pseries(a: f64, b: f64, x: f64, y: f64, norm: &mut IncbetNorm) -> f64 
     s
 }
 
-// Unlike in xsf, return the log of the series result.
+/// Unlike in xsf, return the log of the series result.
 #[inline]
 fn incbet_pseries_log(a: f64, b: f64, x: f64, u: f64, s: f64, norm: &mut IncbetNorm) -> f64 {
     let t = -*norm.lbeta.get_or_insert_with(|| lbeta(a, b)) + u + s.ln();
@@ -407,6 +414,7 @@ pub(crate) fn incbet_lnpow(a: f64, b: f64, x: f64, y: f64) -> f64 {
     incbet_lnpow_d(a, b, x, x * b - y * a)
 }
 
+/// `incbet_lnpow` with precomputed `d = b x - a (1 - x)`.
 fn incbet_lnpow_d(a: f64, b: f64, x: f64, d: f64) -> f64 {
     let c = a + b;
     // 1 + d / a = c x / a can be close to 0, so its log is then computed directly
@@ -651,23 +659,39 @@ fn incbet_cf_loop<const CHECK_OVERFLOW: bool>(
 /// `incbcf`, its recurrences do not cancel.
 ///
 /// \[1\] See `incbet_lnpow`.
-fn incbet_bfrac(a: f64, b: f64, x: f64, y: f64, nmax: f64) -> Option<(f64, bool)> {
+fn incbet_bfrac<const SCALED: bool>(
+    a: f64,
+    b: f64,
+    x: f64,
+    y: f64,
+    nmax: f64,
+) -> Option<(f64, bool)> {
     // with a compensated `lambda`, as it cancels
     let c = 1.0 + incbet_lambda(a, b, x, y).hi;
     let inv_a = 1.0 / a;
     let c0 = b * inv_a;
     let c1 = 1.0 + inv_a;
+    // Unlike in xsf, scale the log tail's fraction by 1/c to keep its recurrences finite.
+    let (c, scale) = if SCALED { (1.0, c.recip()) } else { (c, 1.0) };
     let (mut an, mut bn, mut anp1, mut bnp1) = (0.0, 1.0, 1.0, c / c1);
     let mut delta = 1.0;
     let (mut p, mut s, mut n) = (1.0, a + 1.0, 0.0);
     loop {
         n += 1.0;
         let t = n * inv_a;
-        let w = n * (b - n) * x;
+        let w = if SCALED {
+            (b - n) * x * scale * n
+        } else {
+            n * (b - n) * x
+        };
         let inv_s = 1.0 / s;
         let e = a * inv_s;
-        let alpha = p * (p + c0) * e * e * (w * x);
-        let beta = n + w * inv_s + (1.0 + t) / (c1 + t + t) * (c + n * (1.0 + y));
+        let alpha = if SCALED {
+            p * (p * x + c0 * x) * e * e * (w * scale)
+        } else {
+            p * (p + c0) * e * e * (w * x)
+        };
+        let beta = n * scale + w * inv_s + (1.0 + t) / (c1 + t + t) * (c + n * (1.0 + y) * scale);
         p = 1.0 + t;
         s += 2.0;
         (an, anp1) = (anp1, alpha * an + beta * anp1);
@@ -680,7 +704,7 @@ fn incbet_bfrac(a: f64, b: f64, x: f64, y: f64, nmax: f64) -> Option<(f64, bool)
         delta *= -alpha;
         let converged = delta.abs() <= 3.0 * MACHEP * (anp1 * bn).abs();
         if converged || n >= nmax {
-            return Some((a * (anp1 / bnp1), !converged));
+            return Some(((a * scale) * (anp1 / bnp1), !converged));
         }
         // Scaling by an exact power of two keeps all four recurrence values in range.
         if bnp1.abs() > INCBET_BIG {
@@ -735,11 +759,17 @@ fn incbet_deep_tail(a: f64, b: f64, x: f64, y: f64, lambda: Dd) -> Option<f64> {
     if !l.hi.is_finite() || l.hi < MINLOG {
         return None;
     }
-    let (w, cut_off) = incbet_bfrac(a, b, x, y, b.floor().min(incbet_maxiter(a, b, x)))?;
+    let (w, cut_off) = incbet_bfrac::<false>(a, b, x, y, b.floor().min(incbet_maxiter(a, b, x)))?;
     (!cut_off).then(|| {
         let m = (a / (a + b) * (b / TAU)).sqrt() * (w / a);
         mul_exp(m * (l.lo + incbet_corr(a, b)).exp(), l.hi)
     })
+}
+
+/// Whether the kernel can use a compensated Stirling prefactor outside the `basym` region.
+fn incbet_use_deep_tail(a: f64, b: f64, lambda: impl FnOnce() -> f64) -> bool {
+    let lo = a.min(b);
+    lo > INCBET_DEEP_TAIL_MIN && a + b < MACHEP.recip() && lambda() > INCBET_BASYM_LAMBDA_MAX * lo
 }
 
 /// Incomplete beta integral
@@ -818,22 +848,37 @@ pub(super) fn incbet_xy_with_norm(
     lambda: Option<f64>,
     norm: &mut IncbetNorm,
 ) -> f64 {
+    let (t, flag) = incbet_tail(aa, bb, xx, yy, lambda, norm);
+    // Unlike in xsf, `1 - t` is not clamped to `1 - MACHEP` if `t <= MACHEP`, so that `incbi` can
+    // tell `x` far past the root of `I_x(a, b) = 1 - MACHEP` from the root.
+    if flag { 1.0 - t } else { t }
+}
+
+/// The incomplete beta integral before the final complement in `incbet_xy`.
+fn incbet_tail(
+    aa: f64,
+    bb: f64,
+    xx: f64,
+    yy: f64,
+    lambda: Option<f64>,
+    norm: &mut IncbetNorm,
+) -> (f64, bool) {
     let mut flag = false;
 
     if aa <= 0.0 || bb <= 0.0 {
         // domerr
-        return f64::NAN;
+        return (f64::NAN, false);
     }
 
     if (xx <= 0.0) || (yy <= 0.0) {
         if xx == 0.0 {
-            return 0.0;
+            return (0.0, false);
         }
         if yy == 0.0 {
-            return 1.0;
+            return (1.0, false);
         }
         // domerr
-        return f64::NAN;
+        return (f64::NAN, false);
     }
 
     let t = 'done: {
@@ -885,11 +930,11 @@ pub(super) fn incbet_xy_with_norm(
 
             // Unlike in xsf, the small `1 - I_x(a, b)` is computed directly for small `a`
             if a <= INCBET_PSERIES_COMPL_MAX {
-                return incbet_pseries_compl(a, b, x);
+                return (incbet_pseries_compl(a, b, x), false);
             }
             // Unlike in xsf, round to 1 when the tail is below half the spacing below 1.
             if b * x < BX_TAIL_LIMIT && incbet_pseries_tail_below(a, b, x, HALF_GAP_BELOW_ONE_EXP) {
-                return 1.0;
+                return (1.0, false);
             }
             break 'done incbet_pseries(a, b, x, xc, norm);
         }
@@ -900,15 +945,11 @@ pub(super) fn incbet_xy_with_norm(
         if a.min(b) > 100.0 {
             let l = lambda
                 .map_or_else(|| incbet_lambda(a, b, x, xc), |l| Dd::new(if flag { -l } else { l }));
-            if l.hi <= 0.03 * a.min(b) {
+            if l.hi <= INCBET_BASYM_LAMBDA_MAX * a.min(b) {
                 break 'done incbet_basym(a, b, l.hi);
             }
             // Unlike in xsf, use a compensated Stirling prefactor when B(a, b) must be subnormal.
-            if !flag
-                && a.min(b) > 1.0 + MAXLOG / (2.0 * LN_2)
-                && a + b < MACHEP.recip()
-                && lambda.is_none()
-            {
+            if !flag && lambda.is_none() && incbet_use_deep_tail(a, b, || l.hi) {
                 if let Some(p) = incbet_deep_tail(a, b, x, xc, l) {
                     break 'done p;
                 }
@@ -924,7 +965,7 @@ pub(super) fn incbet_xy_with_norm(
             && bb <= INCBET_PSERIES_COMPL_MAX
             && incbet_maxiter(a, b, x) >= INCBET_MAXITER
         {
-            return incbet_pseries_compl(bb, aa, yy);
+            return (incbet_pseries_compl(bb, aa, yy), false);
         }
 
         /* Multiply w by the factor
@@ -955,13 +996,10 @@ pub(super) fn incbet_xy_with_norm(
         if y < MINLOG { 0.0 } else { y.exp() }
     };
 
-    // done:
-    // Unlike in xsf, `1 - t` is not clamped to `1 - MACHEP` if `t <= MACHEP`, so that `incbi` can
-    // tell `x` far past the root of `I_x(a, b) = 1 - MACHEP` from the root.
-    if flag { 1.0 - t } else { t }
+    (t, flag)
 }
 
-// Unlike in xsf, return the continued fraction's log prefactor separately.
+/// Unlike in xsf, return the continued fraction's log prefactor separately.
 #[inline]
 fn incbet_cf_log(
     a: f64,
@@ -972,8 +1010,7 @@ fn incbet_cf_log(
     t: f64,
     norm: &mut IncbetNorm,
 ) -> f64 {
-    // `incbet_lnpow` for `a, b >= 13`, where `lgam` uses Stirling's formula
-    if a.min(b) >= 13.0 {
+    if a.min(b) >= LGAM_STIRLING_MIN {
         y = incbet_lnpow(a, b, x, xc);
     } else if x < xc {
         // Unlike in xsf (scipy/xsf#358), the log of the larger (possibly rounded) of `x` and
@@ -1002,7 +1039,7 @@ pub(crate) fn incbet_cf_factor(a: f64, b: f64, x: f64, y: f64) -> (f64, bool) {
         // Unlike in xsf, use bfrac near the mean for moderate shapes to avoid cancellation.
         // Above half the mean, the power prefactor stays normal when a + b < MAXGAM.
         if a.min(b) > 1.0 && a + b < MAXGAM && x * (a + b) >= 0.5 * a {
-            if let Some(w) = incbet_bfrac(a, b, x, y, incbet_maxiter(a, b, x)) {
+            if let Some(w) = incbet_bfrac::<false>(a, b, x, y, incbet_maxiter(a, b, x)) {
                 return w;
             }
         }
@@ -1110,6 +1147,7 @@ pub fn betaincc(a: f64, b: f64, x: f64) -> f64 {
     }
 }
 
+/// `log_betainc(a, b, x)` with both `x` and `y = 1 - x`.
 fn log_betainc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
     if !(a > 0.0 && b > 0.0 && a.is_finite() && b.is_finite() && x > 0.0 && y > 0.0) {
         return betainc_xy(a, b, x, y).ln();
@@ -1126,7 +1164,15 @@ fn log_betainc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
         };
     }
 
-    let p = incbet_xy(a, b, x, y, None);
+    let (t, flag) = incbet_tail(a, b, x, y, None, &mut IncbetNorm::default());
+    // Reuse a normal complement unless the swapped call can use the compensated prefactor.
+    if flag
+        && (f64::MIN_POSITIVE..0.5).contains(&t)
+        && !incbet_use_deep_tail(b, a, || incbet_lambda(b, a, y, x).hi)
+    {
+        return (-t).ln_1p();
+    }
+    let p = if flag { 1.0 - t } else { t };
     if p > 0.5 {
         (-incbet_xy(b, a, y, x, None)).ln_1p()
     } else if p < f64::MIN_POSITIVE {
@@ -1136,7 +1182,7 @@ fn log_betainc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
     }
 }
 
-// Reuse the kernel's factors for a probability below the normal range.
+/// Reuse the kernel's factors for a probability below the normal range.
 fn incbet_log_tail(a: f64, b: f64, x: f64, y: f64) -> f64 {
     if b * x <= 1.0 && x <= 0.95 {
         let u = a * incbet_ln(x, y);
@@ -1154,7 +1200,7 @@ fn incbet_log_tail(a: f64, b: f64, x: f64, y: f64) -> f64 {
         let scale = f64::MIN_POSITIVE.sqrt();
         return b.ln() + (incbet_apser(scale, a, y) / scale).ln();
     }
-    let l = (a.min(b) >= 13.0).then(|| incbet_lambda(a, b, x, y).hi);
+    let l = (a.min(b) >= LGAM_STIRLING_MIN).then(|| incbet_lambda(a, b, x, y).hi);
     let lp = if let Some(l) = l {
         incbet_lnpow_d(a, b, x, -l)
     } else {
@@ -1174,8 +1220,8 @@ fn incbet_log_tail(a: f64, b: f64, x: f64, y: f64) -> f64 {
     }
     // The positive fraction avoids cancellation near the mean.
     let w = l
-        .filter(|&l| l <= 0.03 * a.min(b))
-        .and_then(|_| incbet_bfrac(a, b, x, y, b.floor().min(incbet_maxiter(a, b, x))))
+        .filter(|&l| l <= INCBET_BASYM_LAMBDA_MAX * a.min(b))
+        .and_then(|_| incbet_bfrac::<true>(a, b, x, y, b.floor().min(incbet_maxiter(a, b, x))))
         .filter(|&(_, cut_off)| !cut_off)
         .map_or_else(|| incbet_cf_factor(a, b, x, y).0, |(w, _)| w);
     lp + (w / a).ln()
@@ -1222,6 +1268,7 @@ pub fn log_betaincc(a: f64, b: f64, x: f64) -> f64 {
     if x < 0.0 {
         f64::NAN
     } else {
+        // DLMF 8.17.4: `1 - I_x(a, b) = I_{1-x}(b, a)`.
         log_betainc_xy(b, a, 1.0 - x, x)
     }
 }

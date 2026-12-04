@@ -441,7 +441,7 @@ fn test_betaincc_edge_cases() {
 fn test_log_betainc_tails() {
     // Arb at 2048 bits, with exact binary64 inputs.
     for (a, b, x, lower, upper) in [
-        (2000.0, 1.0, 0.5, -1_386.294_361_119_890_7, -0.0),
+        (2000.0, 1.0, 0.5, -1_386.294_361_119_890_7_f64, -0.0_f64),
         (1200.0, 900.0, 0.16, -926.468_406_659_336_9, -0.0),
         (2.0, 80.0, 0.75, -4.173_789_371_279_973e-47, -106.792_675_025_417_94),
         (0.001, 7000.0, 0.0001, -0.000_374_133_952_919_678_46, -7.891_083_722_932_034),
@@ -452,13 +452,26 @@ fn test_log_betainc_tails() {
         // Arb evaluation of a ln(4 x (1 - x)); the omitted terms are below one ulp.
         (1e306, 1e306, 0.4999, -4.000_000_079_999_121e298, -0.0),
         (1e308, 1e308, 0.4999, -4.000_000_079_999_121e300, -0.0),
+        // Arb integration in coordinates centered at the mean.
+        (1e38, 1.6e308, 6.25e-271, -56_750.598_917_172_56, -0.0),
+        // The swapped call uses the compensated Stirling prefactor.
+        (
+            34_951_766_806.012_59,
+            86_711.007_896_685_91,
+            0.999_997_791_965_852_7,
+            -1.414_410_553_954_675_5e-248,
+            -570.694_390_187_860_7,
+        ),
     ] {
-        xsref::np_assert_allclose!(
-            &[xsf::log_betainc(a, b, x), xsf::log_betaincc(a, b, x)],
-            &[lower, upper],
-            rtol = 5e-15,
-            atol = 0.0
-        );
+        for (got, expected) in
+            [(xsf::log_betainc(a, b, x), lower), (xsf::log_betaincc(a, b, x), upper)]
+        {
+            if expected == 0.0 {
+                assert_eq!(got.to_bits(), expected.to_bits(), "a={a}, b={b}, x={x}");
+            } else {
+                xsref::np_assert_allclose!(&[got], &[expected], rtol = 5e-15, atol = 0.0);
+            }
+        }
     }
     let tail = -1_386.294_361_119_890_7;
     xsref::np_assert_allclose!(&[xsf::log_betaincc(1.0, 2000.0, 0.5)], &[tail], rtol = 5e-15);
