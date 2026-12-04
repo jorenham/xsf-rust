@@ -705,8 +705,8 @@ fn maclaurin_retry_cannot_win(
 /// `series_eval_cancellation_to`, but with sum((k + 1) |term k| + |partial sum k|) for the terms
 /// k = 0, 1, ... in the cancellation, which also counts the roundings of the term ratios, of the
 /// series argument in them, and of the partial sums, and where only a small term k >= `first` ends
-/// the sum
-fn series_eval_conditioned(mut g: impl FnMut() -> C64, tol: f64, first: f64) -> Cancelled {
+/// the sum. Also returns that index.
+fn series_eval_conditioned(mut g: impl FnMut() -> C64, tol: f64, first: f64) -> (Cancelled, f64) {
     let (mut sum, mut bound) = (C64::ZERO, 0.0);
     for n in 1..=HYP2F1_MAXITER {
         let term = g();
@@ -714,16 +714,22 @@ fn series_eval_conditioned(mut g: impl FnMut() -> C64, tol: f64, first: f64) -> 
         let (term_norm, sum_norm) = (term.norm(), sum.norm());
         bound += n as f64 * term_norm + sum_norm;
         if term_norm < sum_norm * tol && (n - 1) as f64 >= first {
-            return Cancelled {
-                value: sum,
-                cancellation: cancellation(bound, sum),
-            };
+            return (
+                Cancelled {
+                    value: sum,
+                    cancellation: cancellation(bound, sum),
+                },
+                (n - 1) as f64,
+            );
         }
     }
-    Cancelled {
-        value: C64::NAN,
-        cancellation: f64::INFINITY,
-    }
+    (
+        Cancelled {
+            value: C64::NAN,
+            cancellation: f64::INFINITY,
+        },
+        f64::INFINITY,
+    )
 }
 
 /// |term|, by its cheaper squared norm where that is accurate
@@ -1840,7 +1846,7 @@ fn hyp2f1_pfaff_negative(a: f64, b: f64, c: f64, z: C64) -> Option<Cancelled> {
     let series_generator = hypergeometric_series_generator(b, c - a, c, w);
     let tol = HYP2F1_EPS * (1.0 - w_abs);
     let first = if c < 0.0 { (-b).max(a - c) } else { 0.0 };
-    let series = series_eval_conditioned(series_generator, tol, first);
+    let (series, _) = series_eval_conditioned(series_generator, tol, first);
     // (times the power from z with a separate scale, as rounding 1 - z can lose all digits of the
     // power for a large b, and it can overflow alone)
     series.value.is_finite().then(|| Cancelled {
@@ -2062,6 +2068,86 @@ fn hyp2f1_lopez_temme(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> (C64, bool)
     (value, lossy)
 }
 
+// Unlike in xsf, check Pfaff stops before a pole and inexact transformed parameters near it.
+#[inline]
+fn hyp2f1_pfaff_pole_retry(
+    a: f64,
+    b: f64,
+    c: f64,
+    z: C64,
+    w: C64,
+    value: C64,
+    direct_stop: Option<f64>,
+) -> C64 {
+    #[cold]
+    fn retry(a: f64, b: f64, c: f64, z: C64, value: C64) -> C64 {
+        centered_series(a, b, c, z, 1.0)
+            .filter(Estimate::resolved)
+            .map_or(value, |check| check.keep_if_close(value))
+    }
+
+    let m = -c.round();
+    let (small, other) = if a.abs() <= b.abs() { (a, b) } else { (b, a) };
+    // The centered tail bound uses |a + k| <= k + 1.
+    if !(small.abs() <= 1.0 && m < (2 * HYP2F1_MAXITER) as f64) {
+        return value;
+    }
+
+    let r = w.l1_norm().max(CERT_FLOOR) * OUTWARD;
+    let d = (c + m).abs();
+    let q = r * (1.0 + other.abs() / (1.0 - d)) * OUTWARD;
+    // The pole ratio is at most q/d. Since d >= 2^-53, 0.75^128 / d < 1.
+    let growth = |q: f64, steps: f64| {
+        if steps >= 128.0 && q <= 0.75 {
+            1.0
+        } else {
+            q.powi(steps as i32).max(f64::MIN_POSITIVE) / d
+        }
+    };
+    let (ratio, growth_to_pole) = if q < 1.0 {
+        (q, growth(q, m))
+    } else {
+        // Outside |k-m| <= h, |c+k| >= |other| and the ratio is at most 2r.
+        let h = other.abs().ceil();
+        let far = 2.0 * r;
+        let early = m - h - 1.0;
+        let near = 2.0 * h + 1.0;
+        if !(far < 1.0 && early > 0.0) {
+            return retry(small, other, c, z, value);
+        }
+        let peak = far.powi(early as i32).max(f64::MIN_POSITIVE) * growth(q, near);
+        // Charge the near block and the following geometric tail to a second far tail.
+        if !((near + 1.0) * peak * OUTWARD <= 1.0) {
+            return retry(small, other, c, z, value);
+        }
+        (far, 1.0)
+    };
+    let ar = small.abs().max(CERT_FLOOR) * r;
+    let first = ar * (1.0 + (other / c).abs()) * OUTWARD;
+    let tail = first * (1.0 + growth_to_pole) * OUTWARD / (1.0 - ratio);
+    // |a log(1-z)| <= |a| r/(1-r).
+    let power = ar / (1.0 - r) * OUTWARD;
+    let dist = (value - C64::ONE).l1_norm() * OUTWARD;
+    if power < 1.0 && dist + (tail + power) / (1.0 - power) <= f64::EPSILON {
+        return value;
+    }
+
+    if let Some(last) =
+        direct_stop.filter(|&last| q < 1.0 && a.abs() <= 1.0 && last < m && two_sum(c, -b).1 == 0.0)
+    {
+        // Bound the last included term without relying on the computed term's roundoff.
+        let head_ratio = mod_upper(w) * (1.0 + (b / (c + last)).abs()) * OUTWARD;
+        let term = a.abs().max(CERT_FLOOR) * head_ratio.powi(last as i32).max(CERT_FLOOR);
+        let growth = q.powi((m - last) as i32).max(f64::MIN_POSITIVE) / d;
+        let tail = geometric_tail(term * (1.0 + growth) * OUTWARD, q).max(f64::MIN_POSITIVE);
+        // The Pfaff power has magnitude at most 1/(1-r) for |a| <= 1.
+        if tail <= (f64::EPSILON * value.linf_norm() * (1.0 - r)) / OUTWARD {
+            return value;
+        }
+    }
+    retry(small, other, c, z, value)
+}
+
 fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
     let (a, b) = if 0.0 < b && b < a && a < c {
         (b, a)
@@ -2075,22 +2161,23 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
         // Unlike in xsf, for b < 0 < a and c < a, or a and b swapped, use the transform in the
         // negative upper parameter if it cancels less or this one is not finite, and try analytic
         // continuation if the selected series cancels.
-        let series = series_eval_conditioned(series_generator, HYP2F1_EPS, 0.0);
+        let (series, last) = series_eval_conditioned(series_generator, HYP2F1_EPS, 0.0);
         let pfaff = Cancelled {
             value: (1.0 - z).powf(-a) * series.value,
             ..series
         };
         // (as the other sums at least max(-b, a - c) terms for c < 0, there only if this one would
         // be continued, is not finite, or c is near a pole)
-        let negative = if 0.0 < c
-            || pfaff.is_continued()
-            || !pfaff.value.is_finite()
-            || pole_rounding(c) > f64::EPSILON.sqrt()
-        {
-            hyp2f1_pfaff_negative(a, b, c, z)
-        } else {
-            None
-        };
+        // sqrt(EPSILON) corresponds to losing half the bits of the pole offset.
+        let try_negative = 0.0 < c || pfaff.is_continued() || !pfaff.value.is_finite();
+        let m = if c < -0.5 { -c.round() } else { 0.0 };
+        let near_pole = m > 0.0 && (c + m).abs() < -c * f64::EPSILON.sqrt();
+        let negative =
+            if (try_negative || near_pole) && a.is_sign_negative() != b.is_sign_negative() {
+                hyp2f1_pfaff_negative(a, b, c, z)
+            } else {
+                None
+            };
         let negative =
             negative.filter(|n| n.cancellation <= pfaff.cancellation || !pfaff.value.is_finite());
         let best = negative.unwrap_or(pfaff);
@@ -2103,12 +2190,24 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
             };
             hyp2f1_continuation(a, b, c, z, estimate)
         });
+        let continued = continued.flatten();
         // (else the negative one only if accurate, as both can lose all digits)
-        return continued.flatten().unwrap_or(if best.is_accurate() {
-            best.value
-        } else {
-            pfaff.value
-        });
+        let accurate = best.is_accurate();
+        let value = continued.unwrap_or(if accurate { best.value } else { pfaff.value });
+        if m > 0.0 {
+            let used_negative = negative.is_some() && (accurate || continued.is_some());
+            // A direct stop before the pole can warrant checking the alternate transform.
+            let before_pole = last <= m;
+            if before_pole || {
+                let subtrahend = if used_negative { a.max(b) } else { b };
+                c - subtrahend == c || (near_pole && two_sum(c, -subtrahend).1 != 0.0)
+            } {
+                let direct_stop =
+                    (before_pole && !used_negative && continued.is_none()).then_some(last);
+                return hyp2f1_pfaff_pole_retry(a, b, c, z, z_pfaff, value, direct_stop);
+            }
+        }
+        return value;
     }
     // Unlike in xsf, evaluate the Pfaff prefactor without rounding |1-z| first.
     let power = pfaff_power(a, z);
@@ -2420,7 +2519,7 @@ fn hyp2f1_transform1_offset(
         let r = ((p + k).hi.abs() / (k + 1.0)).max(1.0);
         let s = ((q + k).hi.abs() / (1.0 - d + k).hi).max(1.0);
         (!bound_tail || w.norm() * OUTWARD * r * s <= 0.5).then_some(())?;
-        let sum = series_eval_conditioned(terms, f64::EPSILON, k);
+        let (sum, _) = series_eval_conditioned(terms, f64::EPSILON, k);
         // Use the bounded-series roundoff budget plus one last term for the tail.
         let bound = if bound_tail {
             SERIES_ROUNDOFF * sum.cancellation + 1.0

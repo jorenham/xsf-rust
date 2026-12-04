@@ -137,6 +137,69 @@ fn test_hyp2f1_terminating_euler_above_one() {
 }
 
 #[test]
+fn test_hyp2f1_tiny_upper_near_negative_c_pole() {
+    let c = -2.0 + f64::EPSILON * 8.0;
+    let z = c64(-0.0625, -0.05);
+    // Arb at the exact binary64 inputs.
+    for (a, c, z, expected) in [
+        (1e-16, c, z, c64(1.000_082_203_763_817_7, -0.000_379_796_952_881_003_06)),
+        (-2e-15, c, z, c64(0.998_355_924_723_647, 0.007_595_939_057_620_039)),
+        (
+            1e-16,
+            -2.0 + 3e-8,
+            c64(-0.375, -0.5),
+            c64(0.999_999_999_026_730_8, -1.880_436_356_280_873_2e-9),
+        ),
+    ] {
+        let b = 3.875;
+        let values = [xsf::hyp2f1(a, b, c, z), xsf::hyp2f1(b, a, c, z)];
+        np_assert_allclose!(values, [expected; 2], rtol = 4e-15);
+    }
+}
+
+#[test]
+fn test_hyp2f1_pfaff_inexact_upper_near_pole() {
+    // Arb at the exact binary64 inputs.
+    for (a, b, c, z, expected, rtol) in [
+        (
+            -8.25,
+            1e-16,
+            -0.999_999_999_999_999_1,
+            c64(-0.3, 0.0),
+            c64(0.001_015_710_562_738_392_5, 0.0),
+            1e-12,
+        ),
+        (
+            1e-15,
+            -8.25,
+            -1.000_000_000_000_001_8,
+            c64(-0.053_473_816_694_847_624, 0.295_195_784_062_181_05),
+            c64(-0.293_650_609_272_944_96, 1.527_961_276_670_375_6),
+            4e-15,
+        ),
+        (
+            -0.5,
+            -0.999_999_999_999_999_9,
+            -2.000_000_000_000_114,
+            c64(-1e-16, 1.1_f64.next_down()),
+            c64(0.999_976_858_135_996_1, -0.274_988_333_481_889_34),
+            4e-15,
+        ),
+        (
+            -11.000_000_000_000_005,
+            0.25,
+            -12.000_000_000_000_009,
+            c64(-1.05, 0.0),
+            c64(0.844_004_813_565_374_2, 0.0),
+            4e-15,
+        ),
+    ] {
+        let values = [xsf::hyp2f1(a, b, c, z), xsf::hyp2f1(b, a, c, z)];
+        np_assert_allclose!(values, [expected; 2], rtol = rtol);
+    }
+}
+
+#[test]
 fn test_hyp2f1_tiny_upper_huge_negative_x() {
     // Arb at the exact binary64 inputs.
     for (a, b, c, x, expected) in [
