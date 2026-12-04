@@ -1671,6 +1671,17 @@ fn test_hyp1f1_neg_int_a_large_neg_x() {
 }
 
 #[test]
+fn test_hyp1f1_neg_b_polynomial_large_neg_x() {
+    // Arb at the binary64 inputs.
+    let abx = [(-13.0, -140.5, -4e11), (-2.0, -3.5, -2e154)];
+    let actual = abx.map(|(a, b, x)| xsf::hyp1f1(a, b, x));
+    let expected = [-1.430_791_483_878_843_8e123, 4.571_428_571_428_572e307];
+    xsref::np_assert_allclose!(actual, expected, rtol = 1e-15);
+    assert_eq!(xsf::hyp1f1(-2.0, -3.5, -1e300), f64::INFINITY);
+    assert_eq!(xsf::hyp1f1(-3.0, -3.5, -1e300), f64::NEG_INFINITY);
+}
+
+#[test]
 fn test_hyp1f1_long_laguerre() {
     // Arb at b = 2.5 and x = 3. The recurrence loses accuracy at these degrees.
     let cases = [(-100_000.0, 6.385_968_463_628_578e-6), (-1_000_000.0, 5.349_303_121_651_742e-7)];

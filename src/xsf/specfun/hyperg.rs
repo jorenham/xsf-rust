@@ -65,7 +65,7 @@ const BOUND_SLACK: f64 = 1.0 + 1.0 / pow2(30);
 /// The largest argument of `exp` in the error bound of `chgm_neg_x_asymptotic`
 const MAX_BOUND_EXP: f64 = 64.0;
 
-/// The (exact) factor that keeps the terms of `chgm_poly`, `rescale_term` and `chgul` in range
+/// The (exact) factor that keeps polynomial recurrences and series terms in range.
 const LOG2_SCALE: i32 = 512;
 const SCALE: f64 = pow2(LOG2_SCALE);
 
@@ -205,7 +205,7 @@ fn pole_poly_sum(a: f64, b: f64, x: f64, l: f64) -> Option<(f64, f64)> {
     if a == 0.0 {
         return Some((l.exp(), 0.0));
     }
-    let next_term = |t: Dd, n: f64| t * (Dd::new(a + n) * x / ((b + n) * (n + 1.0)));
+    let next_term = |t: Dd, n: f64| t * (Dd::new(a + n) * x / (Dd::new(b + n) * (n + 1.0)));
     let (p, err) = hyp1f1_sum(a, b, x.abs(), next_term, Dd::ONE, l, Some(-a as i32))?;
     Some((p.hi, err))
 }
@@ -938,6 +938,16 @@ pub(crate) fn hyp1f1_small_b(a: f64, b: f64, z: C64, hg: C64) -> C64 {
         .map_or(hg, |(m, _)| m / b.abs())
 }
 
+#[inline]
+fn chgm_poly_rescale<T: Term>(p: &mut T, d: &mut T, e: &mut i32) {
+    let max = p.norm().max(d.norm());
+    if max * SCALE < 1.0 {
+        (*d, *p, *e) = (*d * SCALE, *p * SCALE, *e + LOG2_SCALE);
+    } else if max > SCALE {
+        (*d, *p, *e) = (*d * (1.0 / SCALE), *p * (1.0 / SCALE), *e - LOG2_SCALE);
+    }
+}
+
 /// The polynomial `M(-n, b, x)` for `n >= 0` and `b > 0`, using the recurrence of
 /// `xsf::detail::eval_genlaguerre_l`, since `M(-n, b, x) = L_n^(b-1)(x) / binom(n+b-1, n)` (DLMF
 /// 13.6.19).
@@ -953,18 +963,57 @@ fn chgm_poly(n: i32, b: f64, x: f64, log_scale: f64) -> f64 {
         let k = f64::from(k);
         d = (d * k - p * x) / (k + b);
         p += d;
-        let max = d.abs().max(p.abs());
-        if max * SCALE < 1.0 {
-            (d, p, e) = (d * SCALE, p * SCALE, e.saturating_add(LOG2_SCALE));
-        } else if max > SCALE {
-            (d, p, e) = (d / SCALE, p / SCALE, e.saturating_sub(LOG2_SCALE));
-        }
+        chgm_poly_rescale(&mut p, &mut d, &mut e);
     }
     if log_scale > GRADUAL_EXP_X0 {
         ldexp_f64(p * log_scale.exp(), -e)
     } else {
         Scaled::new(p, -e, 0.0).map_or(p, |y| y.with_l(log_scale.into()).to_f64().0)
     }
+}
+
+fn chgm_neg_b_poly(a: f64, b: f64, x: f64) -> Option<f64> {
+    if a == -1.0 {
+        return Some((x - b) / -b);
+    }
+    // The series can finish sooner and avoid recurrence cancellation for small |x|.
+    if x > b && -x <= MAXLOG / 2.0 {
+        if let Some((p, _)) =
+            pole_poly_sum(a, b, x, 0.0).filter(|&(p, err)| err <= f64::EPSILON * p.abs())
+        {
+            return Some(p);
+        }
+    }
+
+    // Evaluate the same Laguerre recurrence in p_k and p_{k-1}, collecting
+    // the p_k coefficient before multiplying for accuracy near x = b.
+    let delta = Dd::new(b) - x;
+    // Leave room for the product with the scaled iterate, at most SCALE.
+    let (shift, unit) = if delta.hi > SCALE / 2.0 {
+        (LOG2_SCALE + 1, 0.5 / SCALE)
+    } else {
+        (0, 1.0)
+    };
+    let delta = delta * unit;
+    let check = x > b && x < b - 2.0 * (a + 1.0);
+    let mut amplification = 1.0;
+    let (mut prev, mut p, mut e) = (Dd::ZERO, Dd::ONE, 0);
+    for k in (0..-a as i32).map(f64::from) {
+        let q = k * unit;
+        let (lead, back) = ((delta + 2.0 * q) * p, prev * q);
+        let sum = lead - back;
+        if check {
+            // Bound the amplification of relative errors by each subtraction.
+            amplification *= (lead.hi.abs() + back.hi.abs()) / sum.hi.abs();
+            if amplification.is_nan() || amplification * SQRT_EPSILON > 1.0 {
+                return None;
+            }
+        }
+        (prev, p) = (p * unit, sum / (b + k));
+        e -= shift;
+        chgm_poly_rescale(&mut p, &mut prev, &mut e);
+    }
+    Some(ldexp_f64(p.hi, -e))
 }
 
 /// `hyp1f1_series` for `M(a, b, x) e^min(x0, 0)` (cf. DLMF 13.2.39), where `e^x0` is applied
@@ -1754,7 +1803,9 @@ pub(crate) fn chgm_long_poly(a: f64, b: f64, x: f64) -> Option<f64> {
 /// 1. NaNs, `a = 0`, and `a = b` for finite non-pole `b` return at once (scipy/xsf#365). At the
 ///    poles `b = 0, -1, ...`, unless the series terminates before them, so do 1 for `x = 0` and
 ///    NaN otherwise, and else `chgm_pole_poly` if `b >= -10^6 && (x < 0 || a = b)` (no issue).
-/// 2. Non-integer `b - a < 0`, `30 + |b| < -x0 < 100000`, or `b > 0` and `0 < -x0` if rounding
+/// 2. For `a = -n >= -10^6`, non-integer `b < a` and finite `x0 < 0`, try the terminating
+///    Laguerre recurrence (#2839). Otherwise, for non-integer `b - a < 0`,
+///    `30 + |b| < -x0 < 100000`, or `b > 0` and `0 < -x0` if rounding
 ///    `b - a` errs by more than a rounding: the series of DLMF 13.2.39 in double-double with the
 ///    exact `b - a`, if its error bound is below `eps` (no issue).
 /// 3. Non-integer `b < 0`: `chgm_neg_b`, if that is accurate (scipy/xsf#365).
@@ -1813,6 +1864,13 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
         // series stops at the pole too early, and for a = b, x > 0 its term ratio is 0/0
         if b >= -MAX_SERIES_ITERATIONS && (x < 0.0 || a == b) {
             return chgm_pole_poly(a, b, x);
+        }
+    }
+
+    // Unlike in xsf, try the terminating Laguerre recurrence before Kummer's transform.
+    if x < 0.0 && b < a && neg_b && x.is_finite() && a >= -MAX_SERIES_ITERATIONS && is_neg_int(a) {
+        if let Some(p) = chgm_neg_b_poly(a, b, x) {
+            return p;
         }
     }
 
