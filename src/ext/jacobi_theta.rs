@@ -1,4 +1,4 @@
-use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_4, PI};
+use core::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use num_complex::Complex;
 
@@ -7,6 +7,7 @@ use crate::utils::{mul_exp, neg_if_odd, neg_one_pow};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64};
+use crate::xsf::reduce_radians_dd;
 use crate::{cospi, sinpi};
 
 mod real;
@@ -33,8 +34,9 @@ pub trait JacobiThetaArg: crate::sealed::Sealed {
 /// # Returns
 ///
 /// The value defined by the Fourier series in [DLMF 20.2(i)](https://dlmf.nist.gov/20.2#i).
-/// At $q=0$, the four values are $0,0,1,1$. For $q<0$, the first two functions use
-/// $q^{1/4}=|q|^{1/4} e^{i\pi/4}$. The real overload returns NaN for nonreal values.
+/// At $q=0$, the four values are $0,0,1,1$. The functions $\theta_1$ and $\theta_2$ use
+/// the principal fourth root of $q$, taking the upper-side value $|q|^{1/4} e^{i\pi/4}$
+/// on the negative real axis. The real overload returns NaN for nonreal values.
 /// A nonfinite argument or a nome outside the open unit disk gives NaN.
 ///
 /// # Types
@@ -83,7 +85,7 @@ fn theta_real_axis(j: i32, z: f64, q: f64) -> f64 {
     if q == 0.0 {
         return f64::from(j >= 3);
     }
-    let (x, quadrant) = reduce_argument(z);
+    let (x, quadrant) = reduce_radians_dd(z);
     let (j, sign) = real_shift(shift_nome(j, q < 0.0), quadrant);
     sign * real::theta(j, x, q.abs())
 }
@@ -95,26 +97,6 @@ fn real_shift(j: i32, k: i32) -> (i32, f64) {
     }
     let quadrant = j - 1 + k;
     (1 + quadrant % 2, neg_one_pow(quadrant / 2))
-}
-
-fn reduce_argument(z: f64) -> (Dd, i32) {
-    if z.abs() <= FRAC_PI_4 {
-        return (Dd::new(z), 0);
-    }
-    // Beyond this range let libm reduce the full exponent of the argument.
-    if z.abs() < 1.0 / f64::EPSILON.sqrt() {
-        let k = (z / FRAC_PI_2_DD.hi).round();
-        return (Dd::new(z) - FRAC_PI_2_DD * k, (k as i32).rem_euclid(4));
-    }
-    let (s, c) = z.sin_cos();
-    let (s, c, k) = if s.abs() <= c.abs() {
-        if c >= 0.0 { (s, c, 0) } else { (-s, -c, 2) }
-    } else if s >= 0.0 {
-        (-c, s, 1)
-    } else {
-        (c, -s, 3)
-    };
-    (Dd::new(s).atan2(Dd::new(c)), k)
 }
 
 fn theta_complex(j: i32, z: C64, q: C64) -> C64 {
@@ -143,37 +125,47 @@ fn theta_complex(j: i32, z: C64, q: C64) -> C64 {
         return C64::ZERO;
     }
     let b = -log_r / PI_DD;
-    let (x, k) = reduce_argument(z.re);
+    let (x, k) = reduce_radians_dd(z.re);
     let (j, sign) = real_shift(j, k);
-    if q.re == 0.0 && j >= 3 && (x == 0.0 || q.im.abs() < f64::EPSILON.sqrt()) {
+    if q.re == 0.0 && j >= 3 && (x == 0.0 || z.is_real() || q.im.abs() < f64::EPSILON.sqrt()) {
         // Even and odd harmonics can have very different magnitudes:
         // theta_3(z,ir) = theta_3(2z,r^4) + i*sign(r)*theta_2(2z,r^4).
-        let t = -4.0 * log_r.hi;
+        let t = -log_r.hi;
         let odd_sign = neg_if_odd(j - 3, q.im.signum());
-        if z.im.abs() <= 0.5 * (t * (MAXLOG + t / 4.0)).sqrt() {
-            let at = |i| modular_theta(i, x.mul_pwr2(2.0), (2.0 * z.im).into(), Dd::ZERO, 4.0 * b);
+        if z.im.abs() <= (t * (MAXLOG + t)).sqrt() {
+            let at = |i| {
+                modular_theta(i, x.mul_pwr2(2.0), (2.0 * z.im).into(), Dd::ZERO, 4.0 * b, Dd::ZERO)
+            };
             let even = at(3);
             let odd = at(2);
             let sum = c64(even.re - odd_sign * odd.im, even.im + odd_sign * odd.re);
-            if !sum.is_nan() {
+            // Keep (|even| + |odd|) / |sum| <= 4 in the max norm.
+            if !sum.is_nan() && sum.linf_norm() >= 0.5 * even.linf_norm().max(odd.linf_norm()) {
                 return sum;
             }
         } else if x == 0.0 {
-            // At x = 0 the nearest term in each sum is at least exp((2y)^2/t - t/4).
+            // At x = 0 the nearest term in each sum is at least exp(y^2/t - t).
             return c64(f64::INFINITY, odd_sign * f64::INFINITY);
         }
     }
-    let angle = if q.is_real() && q.re < 0.0 {
-        PI_DD
+    // Measure the angle of -q in the left half-plane.
+    let (j, angle, phase) = if q.re < 0.0 {
+        let phase = if j >= 3 {
+            0.0
+        } else if q.im < 0.0 {
+            -0.25
+        } else {
+            0.25
+        };
+        (shift_nome(j, true), (-im).atan2(-re), phase)
     } else {
-        im.atan2(re)
+        (j, im.atan2(re), 0.0)
     };
-    sign * modular_theta(j, x, z.im.into(), angle / PI_DD, b)
+    sign * modular_theta(j, x, z.im.into(), angle / PI_DD, b, phase.into())
 }
 
 // Work in units of pi for tau and the accumulated phase; x and y are radians.
-fn modular_theta(mut j: i32, mut x: Dd, mut y: Dd, mut a: Dd, mut b: Dd) -> C64 {
-    let mut phase = Dd::ZERO;
+fn modular_theta(mut j: i32, mut x: Dd, mut y: Dd, mut a: Dd, mut b: Dd, mut phase: Dd) -> C64 {
     let mut growth = Dd::ZERO;
     let mut factor = 1.0;
     let t = b * PI_DD;
@@ -181,7 +173,7 @@ fn modular_theta(mut j: i32, mut x: Dd, mut y: Dd, mut a: Dd, mut b: Dd) -> C64 
     if y.hi.abs() > PI && y.hi.abs() * f64::EPSILON.sqrt() > t.hi {
         let (u, v, angle) = reduce_height(j, x, y, a, t);
         growth = Dd::new((((y.hi - v.hi) / t.hi) * (y.hi + v.hi)).min(f64::MAX));
-        phase = angle;
+        phase = phase + angle;
         (x, y) = (u, v);
     }
     loop {

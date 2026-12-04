@@ -1,4 +1,4 @@
-use core::f64::consts::PI;
+use core::f64::consts::{FRAC_PI_4, PI};
 
 use num_complex::Complex64;
 use xsf::jacobi_theta;
@@ -75,11 +75,53 @@ fn jacobi_theta_complex_arb() {
             c(0.375, 0.001),
             c(0.799_999_2, 0.599_999_4),
             c(-125.971_521_518_444_9, -22.051_538_244_433_907),
-            2e-10,
+            1e-13,
         ),
     ] {
         np_assert_allclose!([jacobi_theta(j, z, q)], [expected], rtol = rtol);
     }
+}
+
+#[test]
+fn jacobi_theta_translated_zero() {
+    let c = Complex64::new;
+    let q = c(0.0, 2.061e-9);
+    let value = jacobi_theta(4, c(-FRAC_PI_4, 30.0), q);
+    np_assert_allclose!(
+        [value.re, value.im],
+        [52_623_542_939_611.54, 14.405_671_906_896_757],
+        rtol = 2e-15
+    );
+}
+
+#[test]
+fn jacobi_theta_large_argument() {
+    let c = Complex64::new;
+    let value = jacobi_theta(3, c(1e8, 1.199), c(1.0 - 1e-6, 0.0));
+    np_assert_allclose!(
+        [value.re, value.im],
+        [-1.155_478_991_426_824_1e109, 9.293_184_879_320_06e109],
+        rtol = 2e-15
+    );
+}
+
+#[test]
+fn jacobi_theta_near_negative_nome() {
+    let c = Complex64::new;
+    let value = jacobi_theta(3, c(0.0, 24.0), c(-0.5, 1e-100));
+    assert_eq!(value.re, f64::NEG_INFINITY);
+    np_assert_allclose!([value.im], [1.144_331_604_584_518_5e263], rtol = 2e-15);
+}
+
+#[test]
+fn jacobi_theta_imaginary_nome_quarter_period() {
+    let c = Complex64::new;
+    let value = jacobi_theta(3, c(FRAC_PI_4, 0.0), c(0.0, 0.25));
+    np_assert_allclose!(
+        [value.re, value.im],
+        [0.992_187_500_465_661_3, 3.061_476_848_164_555_4e-17],
+        rtol = 2e-15
+    );
 }
 
 #[test]
