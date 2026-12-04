@@ -977,8 +977,8 @@ pub fn von_mises_cdf(k: f64, x: f64) -> f64 {
     let result = if x == 0.0 {
         0.5
     } else if ix == 0.0 && k <= SERIES_MAX_K && (x > 0.0 || 2.0 * k <= 1.0) {
-        // Unlike in xsf, sum 20 (scaled) or 40 terms, only in the principal period and, where
-        // the left tail would cancel, only for k <= 1/2.
+        // Unlike in xsf, sum 20 (scaled) or 40 terms, only in the principal period and, for
+        // negative x, only for k <= 1/2.
         if k <= SHORT_SERIES_MAX_K {
             // Scaling by k/2 keeps the recurrence finite down to k = 0.
             von_mises_cdf_series::<20>(x, 0.5 * k, 1.0)
