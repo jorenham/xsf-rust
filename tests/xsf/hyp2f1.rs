@@ -81,6 +81,47 @@ fn test_hyp2f1_zero_balance_large_negative_upper() {
 }
 
 #[test]
+fn test_hyp2f1_terminating_near_common_parameter() {
+    // Arb at the exact f64 inputs.
+    let a = -2.0 - 2.0_f64.powi(-43);
+    for (a, b, x, expected) in [
+        (0.125_f64, -3.0, 1.0 - 1.0 / 8192.0, 1.819_175_170_604_948e-12),
+        (-0.01, -8.0, 0.99, -7.802_211_977_332_991e-17),
+        (a, -8.0, -1.0, 256.858_823_529_411_83),
+        (-2.0, (-2.0_f64).next_up().next_up(), 0.99, 9.999_999_999_989_356e-5),
+        (-10.0, -11.0, 0.99, 0.895_338_254_258_725_7),
+        (-20.0, -200.0, -5.0, 1.573_568_959_732_664_5e41),
+    ] {
+        let c = a.next_up();
+        np_assert_allclose!(
+            [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)],
+            [expected; 2],
+            rtol = 2e-15
+        );
+    }
+    assert_eq!(xsf::hyp2f1(-3.0, -3.0, -2.0, 0.99), f64::INFINITY);
+}
+
+#[test]
+fn test_hyp2f1_terminating_euler_near_rounding_midpoint() {
+    // Arb at the exact f64 inputs.
+    for (a, b) in [(9.0, -6.0), (-6.0, 9.0)] {
+        assert_eq!(xsf::hyp2f1(a, b, 6.0, 2.0_f64.powi(-55)), 0.999_999_999_999_999_8);
+    }
+}
+
+#[test]
+fn test_hyp2f1_terminating_near_common_overflow() {
+    // Arb puts the result just above the binary64 overflow midpoint.
+    let a = -2.203_757_496_641_535_5e-308;
+    let c = -2.203_757_496_641_637_3e-308;
+    let x = -0.993_275_206_913_757_5;
+    for (a, b) in [(a, -1029.0), (-1029.0, a)] {
+        assert_eq!(xsf::hyp2f1(a, b, c, x), f64::INFINITY);
+    }
+}
+
+#[test]
 fn test_hyp2f1_terminating_euler_above_one() {
     // Arb at the exact f64 inputs.
     for (a, b, c, x, expected) in [

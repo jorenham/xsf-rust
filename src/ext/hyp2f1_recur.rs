@@ -1384,6 +1384,15 @@ pub(crate) fn hyp2f1_poly_dd(
     c: impl Into<Dd>,
     x: f64,
 ) -> Option<Scaled> {
+    hyp2f1_poly_dd_with_tail::<false>(a, b, c, x)
+}
+
+pub(crate) fn hyp2f1_poly_dd_with_tail<const NEAR_EQUAL: bool>(
+    a: impl Into<Dd>,
+    b: impl Into<Dd>,
+    c: impl Into<Dd>,
+    x: f64,
+) -> Option<Scaled> {
     if x == 0.0 || !x.is_finite() {
         return None;
     }
@@ -1405,7 +1414,7 @@ pub(crate) fn hyp2f1_poly_dd(
     let y = if x == 1.0 {
         chu_vandermonde(n, q, c, true)
     } else {
-        let direct = || poly_dd(n, q, c, Dd::new(x), true);
+        let direct = || poly_dd_impl::<NEAR_EQUAL>(n, q, c, Dd::new(x), true);
         let pfaff = || {
             if !(x < 1.0) {
                 return None;
@@ -1428,10 +1437,20 @@ pub(crate) fn hyp2f1_poly_dd(
     y.filter(|y| y.m.is_finite())
 }
 
-/// `F(-n, b; c; x)` for `n >= 1` by its terms in double-double, with an error bound as in
-/// `series_weighted`, plus the terms it skips if `c <= -n`. If `scale_c`, also with the mantissa
-/// of `c + k`, so that the term ratio can't overflow for a subnormal or huge `c`.
 pub(crate) fn poly_dd(n: f64, b: Dd, c: Dd, x: Dd, scale_c: bool) -> Option<Scaled> {
+    poly_dd_impl::<false>(n, b, c, x, scale_c)
+}
+
+/// `F(-n, b; c; x)` by its terms in double-double, with geometric tail bounds for `c <= -n` and,
+/// in the near-equality retry, for `c > -1/2`. If `scale_c`, use the mantissa of `c + k` to avoid
+/// overflow in the term ratio for subnormal or huge `c`.
+fn poly_dd_impl<const NEAR_EQUAL: bool>(
+    n: f64,
+    b: Dd,
+    c: Dd,
+    x: Dd,
+    scale_c: bool,
+) -> Option<Scaled> {
     // the term `t 2^te`, and the sums scaled by `2^-e`
     let (mut t, mut te, mut e) = (Dd::ONE, 0, 0);
     let (mut sum, mut sum_abs, mut k_sum_abs, mut k, mut tail) = (Dd::ONE, 1.0, 0.0, 0.0, 0.0);
@@ -1443,6 +1462,10 @@ pub(crate) fn poly_dd(n: f64, b: Dd, c: Dd, x: Dd, scale_c: bool) -> Option<Scal
     let rounding = |k: f64, sum_abs: f64, k_sum_abs: f64| {
         DD_ROUNDING * (8.0 * k_sum_abs + (k + 1.0) * sum_abs) + x_err * k_sum_abs
     };
+    // For c > -1/2, |c + k| >= |c| and |(b + k)/(c + k)| <= 1 + |(b - c)/c|, with 8u slack
+    // for the high-word ratios and products.
+    let ratio_factor = (NEAR_EQUAL && c.hi > -0.5 && c.hi != 0.0)
+        .then(|| x.hi.abs() * (1.0 + ((b - c).hi / c.hi).abs()) * (1.0 + 8.0 * MACHEP));
     while k < n {
         let (bm, be) = (b + k).frexp();
         let (cm, ce) = if scale_c { (c + k).frexp() } else { (c + k, 0) };
@@ -1473,13 +1496,19 @@ pub(crate) fn poly_dd(n: f64, b: Dd, c: Dd, x: Dd, scale_c: bool) -> Option<Scal
         // rounding of `sum` is at most `|sum| / 4`, so that the full sum is at least `|sum| / 2`
         // (hence `2 tail` below).
         let bk = (b + k).hi;
-        let r = x.hi.abs() * (bk / (k + 1.0)).max(1.0) * (1.0 + 4.0 * MACHEP);
+        let r = if let Some(factor) = ratio_factor.filter(|_| k < n) {
+            factor * ((n - k) / (k + 1.0))
+        } else if c.hi <= -n && bk > 0.0 {
+            x.hi.abs() * (bk / (k + 1.0)).max(1.0) * (1.0 + 4.0 * MACHEP)
+        } else {
+            1.0
+        };
         let abs = sum.hi.abs();
         let thr = DD_ROUNDING * abs;
         let negligible = term_abs.max(f64::MIN_POSITIVE)
             <= thr * (1.0 - r) / r * (1.0 - 4.0 * MACHEP)
             && rounding(k, sum_abs, k_sum_abs) <= abs / 4.0;
-        if c.hi <= -n && bk > 0.0 && r < 1.0 && negligible {
+        if r < 1.0 && negligible {
             tail = thr;
             break;
         }

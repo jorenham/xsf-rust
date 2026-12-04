@@ -14,12 +14,12 @@
 //! expansion (for `x > 0.9` and integer `c - a - b`) can differ from xsf when `a`, `b`, `c - a` or
 //! `c - b` is close to a negative integer.
 
-use core::iter;
+use core::{f64::consts::LN_2, iter};
 
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp, exp_rounded,
-    fold_exp, hyp2f1_poly_dd, hyp2f1_recur, hyp2f1_recur_impl, ln_dd, mul_gamma_ratio,
-    mul_gamma_ratio_subnormal_den, poly_dd,
+    fold_exp, hyp2f1_poly_dd, hyp2f1_poly_dd_with_tail, hyp2f1_recur, hyp2f1_recur_impl, ln_dd,
+    mul_gamma_ratio, mul_gamma_ratio_subnormal_den, poly_dd,
 };
 use crate::utils::{is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
@@ -1780,6 +1780,10 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         {
             return try_reciprocal_recur(a, b, c, x).unwrap_or(f64::NAN);
         }
+        // Unlike in xsf, retry the polynomial that terminates at the rounded pole.
+        if outer && (a == ic || b == ic) {
+            return hypok_polynomial(a, b, c, x, f64::NAN, neg).unwrap_or(f64::NAN);
+        }
         return f64::NAN;
     }
 
@@ -1808,23 +1812,59 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         return hyp2f1_euler(a, b, c, x, d, call, saved);
     }
     if ax < 1.0 || x == -1.0 {
+        let check_cancellation = |upper: f64, other, y: f64| {
+            // Unlike in xsf, check the near-equality result against the terminating polynomial.
+            if !outer || upper == c || !is_nonpos_int(other) {
+                return y;
+            }
+            let nx = -other * ax;
+            if c > -0.5 {
+                // Each (upper+k)/(c+k) lies in (1/2, 3/2), so the small tail is below 2*nx.
+                if nx < MACHEP / 4.0 {
+                    return 1.0;
+                }
+                // For x < 0, ln(F) >= -other * ln(1 + ax * (1 - 2*HYP2F1_EPS)), which by
+                // concavity is at least -other * (1 - 2*HYP2F1_EPS) * ln(1 + ax).
+                // Allow slack for rounding.
+                if y.is_infinite()
+                    && x < 0.0
+                    && -other * (1.0 - 4.0 * HYP2F1_EPS) * ax.ln_1p()
+                        > f64::from(f64::MAX_EXP) * LN_2
+                {
+                    return y;
+                }
+            }
+            let better = |&(alt, err): &(f64, f64)| {
+                if y.is_infinite() {
+                    alt.abs() * (1.0 + 2.0 * err) < f64::MAX
+                } else {
+                    y.is_nan() || (y - alt).abs() > 2.0 * err * alt.abs()
+                }
+            };
+            hyp2f1_poly_dd_with_tail::<true>(a, b, c, x)
+                .map(Scaled::to_f64)
+                .filter(is_accurate)
+                .filter(better)
+                .map_or(y, |(alt, _)| alt)
+        };
         /* 2F1(a,b;b;x) = (1-x)**(-a) */
         if near(b, c) {
             /* b = c */
             // Unlike in xsf, skip the polynomial when b rounds to zero
             // goto hypdon
-            return if neg_int_b && ib < 0.0 {
+            let y = if neg_int_b && ib < 0.0 {
                 hyp2f1_neg_c_equal_bc(a, b, x)
             } else {
                 // Unlike in xsf, without rounding 1 - x first
                 pow_1mx(x, -a) /* s to the -a power */
             };
+            return check_cancellation(b, a, y);
         }
         if near(a, c) {
             /* a = c */
             // Unlike in xsf, without rounding 1 - x first
             // goto hypdon
-            return pow_1mx(x, -b); /* s to the -b power */
+            return check_cancellation(a, b, pow_1mx(x, -b)); /* s to the -b power */
         }
     }
 
