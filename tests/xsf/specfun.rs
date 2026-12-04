@@ -1682,6 +1682,21 @@ fn test_hyp1f1_neg_b_polynomial_large_neg_x() {
 }
 
 #[test]
+fn test_hyp1f1_neg_b_polynomial_rounding() {
+    // At degree three x is near a root. The degree-four result is well conditioned.
+    let b = -1e7 - 0.5;
+    assert_eq!(xsf::hyp1f1(-4.0, b, b + 4.0 / 3.0), 3.000_000_633_333_512e-14);
+    // The low part puts the result above a subnormal midpoint.
+    assert_eq!(xsf::hyp1f1(-1000.0, -9999.5, -12880.0), 1.627_832_851_497_533_4e-308);
+    let b = -1.25;
+    assert_eq!(xsf::hyp1f1(-1.0, b, -0.2), 0.84);
+    assert_eq!(xsf::hyp1f1(-1.0, b, b).to_bits(), 0);
+    for dx in [-f64::EPSILON, f64::EPSILON] {
+        assert_eq!(xsf::hyp1f1(-1.0, b, b + dx), dx / -b);
+    }
+}
+
+#[test]
 fn test_hyp1f1_long_laguerre() {
     // Arb at b = 2.5 and x = 3. The recurrence loses accuracy at these degrees.
     let cases = [(-100_000.0, 6.385_968_463_628_578e-6), (-1_000_000.0, 5.349_303_121_651_742e-7)];
