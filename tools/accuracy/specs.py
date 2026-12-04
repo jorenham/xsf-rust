@@ -1755,7 +1755,13 @@ def r_sph_kp(n, x):
 def _csph(f, n, re, im, derivative=False, osc=False):
     """`_sph` at z = re + i im; if `osc`, with the scale of `_sph_osc` (with moduli) for
     |z| > n + 1/2."""
-    with wdps(xd(n, re, im)):
+    extra = xd(n, re, im)
+    if re and im:
+        # Near an axis the small component can scale as min(|Re z|, |Im z|) / |z|.
+        # Near zero the first contribution can also come from a power two degrees higher.
+        lo, hi = sorted((abs(re), abs(im)))
+        extra += int(mp.log10(hi / lo) + max(0, -2 * mp.log10(hi)))
+    with wdps(extra):
         z = mp.mpc(re, im)
         y = _sph(f, n, z, derivative)
         if osc and abs(z) > n + 0.5:
