@@ -664,6 +664,23 @@ fn test_scaled_hankel_recovers_both_overflow_signs() {
 }
 
 #[test]
+fn test_scaled_hankel_large_order_overflow() {
+    let inf = f64::INFINITY;
+    let z = c64(1.0, -1.0);
+    // Arb, scaled before rounding.
+    for (v, z, h2e) in [(1000.0, c64(400.0, -185.0), c64(inf, -inf)), (5000.0, z, c64(-inf, inf))] {
+        assert_eq!(xsf::hankel_2e(v, z), h2e);
+        assert_eq!(xsf::hankel_1e(v, z.conj()), h2e.conj());
+    }
+    assert_eq!(xsf::hankel_1e(5000.0, z), c64(-inf, -inf));
+    assert_eq!(xsf::hankel_2e(5000.0, z.conj()), c64(-inf, inf));
+
+    // Arb gives -3.10454e308 + 1.78214e308i, so only the real part overflows.
+    let mixed = xsf::hankel_2e(-500.125, c64(89.02, -0.07));
+    assert!(!mixed.im.is_infinite());
+}
+
+#[test]
 fn test_bessel_ye_large_order_large_imag() {
     // Arb: |z| < v, where e^-2|Im z| underflows (was half the value)
     let z = [
