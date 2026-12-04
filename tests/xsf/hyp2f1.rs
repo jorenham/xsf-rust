@@ -2525,6 +2525,20 @@ fn test_hyp2f1_c64_high_terminating_upper() {
             c64(0.99, 0.01),
             c64(0.999_999_999_999_997_1, -2.443_513_936_491_022_8e-17),
         ),
+        (
+            1.0,
+            -25.01,
+            -24.01,
+            c64(0.6, 0.793),
+            c64(-1_055.853_373_748_731, -1_899.274_332_954_189_2),
+        ),
+        (
+            1e-14,
+            -2400.01,
+            -2399.75,
+            c64(0.9, 0.35),
+            c64(1.000_000_000_000_010_2, 1.292_782_823_929_566_6e-14),
+        ),
         (-150.01, 0.5, -0.25, c64(-1.0, 0.0), c64(-1.008_530_665_332_603_5e47, 0.0)),
         (-50.01, 1.0, -48.99, c64(-1.0, 0.0), c64(-5_544.654_797_841_166, 0.0)),
         (
@@ -2546,6 +2560,31 @@ fn test_hyp2f1_c64_high_terminating_upper() {
             np_assert_allclose!([value.re, value.im], [expected.re, expected.im], rtol = 4e-14);
         }
     }
+}
+
+#[test]
+fn test_hyp2f1_c64_pfaff_pole_tiny_imaginary() {
+    for (a, b) in [(-20.25, 1e-102), (1e-102, -20.25)] {
+        let v = xsf::hyp2f1(a, b, -1e-96, c64(-0.2, 1e-228));
+        np_assert_allclose!([v.re], [0.999_960_874_520_759_1], rtol = 4e-15, atol = 0.0);
+        np_assert_allclose!([v.im], [6.771_174_621_903_8e-232], rtol = 1e-9, atol = 0.0);
+    }
+}
+
+#[test]
+#[ignore = "compares release timings"]
+fn test_hyp2f1_c64_gauss_pole_retry_cost() {
+    let elapsed = |a, b, y| {
+        let t = std::time::Instant::now();
+        for _ in 0..100 {
+            std::hint::black_box(xsf::hyp2f1(a, b, -24.01, std::hint::black_box(c64(0.6, y))));
+        }
+        t.elapsed()
+    };
+    // Both rejected orders together should cost less than one convergent retry.
+    assert!(
+        elapsed(1.0, -25.01, 0.794) + elapsed(-25.01, 1.0, 0.794) < elapsed(1.0, -25.01, 0.793)
+    );
 }
 
 #[test]
