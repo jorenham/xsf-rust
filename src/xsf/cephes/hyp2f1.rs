@@ -2038,16 +2038,18 @@ fn hypok(
 ) -> f64 {
     let (y, err, err_full) = hyt2f1(a, b, c, x);
 
-    // Unlike in xsf, take the polynomial in scaled double-double (in the outermost call, as the
-    // calling transformations have their own fallbacks) if `y` is not finite or differs from it by
-    // more than twice its bound, as the power series can lose digits and the recurrence in `a` can
-    // amplify rounding. Only if `y` is estimated to be inaccurate, or for a degree below
-    // `HYP2F1_RECUR_MIN`, as the polynomial takes a step per degree.
-    let low_degree = |p: f64| is_nonpos_int(p) && p > -HYP2F1_RECUR_MIN;
-    let retry = !(y.is_finite() && err_full <= HYP2F1_ETHRESH) || low_degree(a) || low_degree(b);
-    if outer && saved.is_none() && retry && (neg_int_a || neg_int_b) {
-        if let Some(alt) = hypok_polynomial(a, b, c, x, y, neg) {
-            return alt;
+    if outer && saved.is_none() && (neg_int_a || neg_int_b) {
+        let degree = |p: f64| if is_nonpos_int(p) { -p } else { f64::INFINITY };
+        let (na, nb) = (degree(a), degree(b));
+        let (n, other) = if na <= nb { (na, b) } else { (nb, a) };
+        // Unlike in xsf, retry in scaled double-double for low degrees or suspected loss.
+        if !(y.is_finite() && err_full <= HYP2F1_ETHRESH)
+            || n < HYP2F1_RECUR_MIN
+            || x > 1.0 && err != err_full && cut_poly_retry(n, other, c, x, y, err_full)
+        {
+            if let Some(alt) = hypok_polynomial(a, b, c, x, y, neg) {
+                return alt;
+            }
         }
     }
 
@@ -2074,6 +2076,29 @@ fn hypok(
     } else {
         y
     }
+}
+
+fn cut_poly_retry(n: f64, b: f64, c: f64, x: f64, y: f64, err: f64) -> bool {
+    // Use the exact-reference property's direct-sum budget as a retry heuristic.
+    // With exact parameter offsets, allow five rounded operations per term, one addition
+    // per term, and a final rounding.
+    let budget = MACHEP * (6.0 * n + 1.0);
+    if err <= budget {
+        return false;
+    }
+    let mass_needed = (err / budget) * y.abs();
+    let (mut term, mut mass) = (1.0, 1.0);
+    for k in (0..n as u32).map(f64::from) {
+        if mass >= mass_needed {
+            return false;
+        }
+        term *= ((k - n) / (k + 1.0)) * ((b + k) / (c + k)) * x;
+        if !term.is_normal() {
+            return true;
+        }
+        mass += term.abs();
+    }
+    mass < mass_needed
 }
 
 /// The terminating `F(a, b; c; x)` in scaled double-double if it is more accurate than `y`, else

@@ -38,6 +38,14 @@ fn test_hyp2f1_huge_upper_near_negative_pole() {
 }
 
 #[test]
+fn test_hyp2f1_f64_terminating_above_one() {
+    // Arb at the exact f64 inputs (#2258).
+    let (a, b, c, x) = (-16.0, -6.875, 10.625, 16.0);
+    let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+    np_assert_allclose!(actual, [277_029_561.507_707_1; 2], rtol = 2e-15);
+}
+
+#[test]
 fn test_hyp2f1_huge_upper() {
     // Overflow bounds from the Euler beta integral at the exact f64 inputs.
     for (a, x) in [(3e9, 0.5), (-3e9, -0.7)] {

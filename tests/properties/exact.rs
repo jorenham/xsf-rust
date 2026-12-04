@@ -169,8 +169,6 @@ property!(
     within,
     hyp2f1_terminating(n in 0..=MAX_N, b in param(), c in param(), x in moderate()) => {
         let a = -f64::from(n);
-        // known: n >= 10 with b < 0 and x > 1, where x is negated (#2258)
-        let x = if n >= 10 && b < 0.0 && x > 1.0 { -x } else { x };
         (xsf::hyp2f1(a, b, c, x), terminating(&[a, b], &[c], x)?)
     }
 );
