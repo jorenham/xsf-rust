@@ -1275,6 +1275,21 @@ fn test_eval_hermite_negative_integer_kummer_overflow() {
 }
 
 #[test]
+fn test_eval_hermite_negative_degree_kummer_overflow() {
+    // Arb at the exact binary64 arguments.
+    np_assert_allclose!(
+        [
+            eval_hermite_h(-600.2, -31.0),
+            eval_hermite_h(-1025.0, -50.0),
+            eval_hermite_he(-600.2, -45.0),
+        ],
+        [1.968_045_812_158_294_2e-63, 2.720_722_326_816_707_3e224, 2.884_689_470_192_723e55],
+        rtol = 5e-14
+    );
+    assert_eq!(eval_hermite_h(-5.25, -1e100), f64::INFINITY);
+}
+
+#[test]
 fn test_eval_hermite_negative_fractional_kummer_overflow() {
     // Arb at the exact binary64 arguments.
     let tiny_degree = -DENORM_MIN;
