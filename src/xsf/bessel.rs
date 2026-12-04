@@ -8,7 +8,9 @@ use num_complex::Complex;
 use num_traits::ToPrimitive;
 
 use crate::ext::{ln_dd, ln_gamma_stirling};
-use crate::utils::{EGAMMA, EPSILON_SQ, FRAC_PI_SQ_6, LN_PI, is_neg_int, mul_exp, neg_if_odd};
+use crate::utils::{
+    EGAMMA, EPSILON_SQ, FRAC_PI_SQ_6, LN_PI, SQRT_FRAC_2_PI, is_neg_int, mul_exp, neg_if_odd,
+};
 use crate::xsf::airy::{airy, airy_scaled};
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, ViaC64, c64};
@@ -22,7 +24,7 @@ use crate::xsf::cephes::{
 };
 use crate::xsf::complex::Num as _;
 use crate::xsf::log_exp::log1mexp;
-use crate::xsf::phase::Quadrant;
+use crate::xsf::phase::{Quadrant, reduce_radians_dd};
 use crate::xsf::specfun;
 use crate::xsf::specfun::{SPECFUN_BIG, SPECFUN_INF};
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
@@ -1500,7 +1502,7 @@ fn cyl_bessel_j_kode(mut v: f64, z: C64, kode: i32) -> C64 {
 }
 
 /// The `|v|` from which the expansions for large orders are used for `J_v(x)` and `Y_v(x)`; below
-/// it AMOS is accurate to a few eps of the amplitude, and faster
+/// it AMOS is faster and accurate to a few eps of the amplitude within its argument range
 const LARGE_ORDER_MIN_V: f64 = 10.0;
 
 /// Whether Debye's expansion in `bessel_jy_debye` is accurate to a few eps
@@ -1713,13 +1715,34 @@ fn bessel_jy_large_order(v: f64, x: f64) -> Option<(f64, f64)> {
     y.is_finite().then_some((c * j - s * y, s * j + c * y))
 }
 
-/// The real J domain check and large-order expansion, with parity from DLMF 10.11.1.
+// Unlike in xsf, reduce x before applying the signed-order Hankel shift (DLMF 10.17.3-4).
+#[cold]
+fn bessel_jy_hankel(v: f64, x: f64) -> (f64, f64) {
+    let (r, quadrant) = reduce_radians_dd(x);
+    // For |v| < 10 and x > 2^51, terms of order ((1 + v^2)/x)^2 are below roundoff.
+    let correction = 0.5 * v.mul_add(v, -0.25) / x;
+    let phase = r - (Dd::new(v) + 0.5) * FRAC_PI_2_DD + correction;
+    let (sin, cos) = phase.sin_cos();
+    let (j, y) = Quadrant::from_index(quadrant as u64).rotate(sin, cos);
+    let amp = SQRT_FRAC_2_PI / x.sqrt();
+    (amp * j, amp * y)
+}
+
+fn real_bessel_jy(v: f64, x: f64) -> Option<(f64, f64)> {
+    if x > AMOS_MAX_ORDER && v.abs() < LARGE_ORDER_MIN_V && x.is_finite() {
+        Some(bessel_jy_hankel(v, x))
+    } else {
+        bessel_jy_large_order(v, x)
+    }
+}
+
+/// The real J domain check and asymptotic expansion, with parity from DLMF 10.11.1.
 fn real_bessel_j_override(v: f64, x: f64) -> Option<f64> {
     if v != v.floor() && x < 0.0 {
         return Some(f64::NAN);
     }
-    // Unlike in xsf, use a large-order expansion where AMOS loses phase and exponent accuracy.
-    let (j, _) = bessel_jy_large_order(v, x.abs())?;
+    // Unlike in xsf, use an asymptotic expansion where AMOS loses phase and exponent accuracy.
+    let (j, _) = real_bessel_jy(v, x.abs())?;
     Some(if x < 0.0 && v % 2.0 != 0.0 { -j } else { j })
 }
 
@@ -1955,13 +1978,13 @@ fn cyl_bessel_y_kode(mut v: f64, z: C64, kode: i32) -> C64 {
     cy_y
 }
 
-/// The real Y domain check and large-order expansion.
+/// The real Y domain check and asymptotic expansion.
 fn real_bessel_y_override(v: f64, x: f64) -> Option<f64> {
     if x < 0.0 {
         return Some(f64::NAN);
     }
-    // Unlike in xsf, an expansion for large |v| is used where one is accurate, as for J.
-    bessel_jy_large_order(v, x).map(|(_, y)| y)
+    // Unlike in xsf, use the same asymptotic expansion as for J.
+    real_bessel_jy(v, x).map(|(_, y)| y)
 }
 
 pub(crate) fn cyl_bessel_y_f64(v: f64, x: f64) -> f64 {
