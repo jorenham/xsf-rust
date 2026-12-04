@@ -122,6 +122,7 @@ pub use mathieu::{
     mathieu_modcem2, mathieu_modsem1, mathieu_modsem2, mathieu_odd_coef, mathieu_se, mathieu_sem,
 };
 pub use multivariate_normal::{bivariate_normal_cdf, trivariate_normal_cdf};
+pub(crate) use par_cyl::hermite_from_pbdv;
 pub use par_cyl::{pbdn_seq, pbdv, pbdv_seq, pbvv, pbvv_seq, pbwa};
 pub use sici::{shichi, sici};
 pub use specfun::{bernoulli, euler, hyp1f1, hypu};

@@ -15,7 +15,7 @@ use crate::ext::{
     legendre_seeds_dd, legendre_series, ln_dd,
 };
 use crate::utils::{LN_PI, SQRT_EPSILON, SQRT_PI, is_nonpos_int, neg_one_pow, pow2};
-use crate::xsf::cephes::consts::{MACHEP, MAXGAM};
+use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum,
 };
@@ -2832,12 +2832,23 @@ fn eval_hermite_impl(x: f64, n: f64, scale: f64) -> f64 {
             let l = l0.max(l1);
             let sum = (l0 - l).exp() + (l1 - l).exp();
             let h = (0.5 * LN_PI + scale * n * LN_2 + z + l + sum.ln()).exp();
-            // Unlike in xsf, retry an indeterminate Kummer result at negative integer
-            // degrees with a bounded positive recurrence.
-            if h.is_nan() && n >= -f64::from(MAX_HERMITE_RETRY_DEGREE) && n.fract() == 0.0 {
+            // Unlike in xsf, retry an indeterminate Kummer result: at negative integer
+            // degrees with a bounded positive recurrence, else by the scaled parabolic
+            // cylinder function.
+            if !h.is_nan() {
+                return h;
+            }
+            if n >= -f64::from(MAX_HERMITE_RETRY_DEGREE) && n.fract() == 0.0 {
                 return hermite_negative_integer(-x, (-n) as u32, scale);
             }
-            return h;
+            let p = -n;
+            // It overflows where the integral over [sqrt(z), sqrt(z) + 1] bounds it from
+            // below, with Gamma(p) <= p^p; half of z pays for the normalization.
+            return if 0.5 * (scale * x) * (x / p) > p.ln().max((MAXLOG + 1.0) / p) {
+                f64::INFINITY
+            } else {
+                crate::xsf::hermite_from_pbdv(n, x, scale).unwrap_or(h)
+            };
         }
         let m0 = crate::hyp1f1(-0.5 * n, 0.5, z) * crate::rgamma(0.5 - 0.5 * n);
         let m1 = crate::hyp1f1(0.5 - 0.5 * n, 1.5, z) * crate::rgamma(-0.5 * n);
@@ -2955,7 +2966,7 @@ impl<Z: sealed::RealPointInput> HermiteArg<u32> for Z {
 /// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_hermitenorm`][docs], and `xsf::eval_hermitenorm`, but
-/// also supports non-integer $n$.
+/// also supports negative and non-integer $n$.
 ///
 /// `n` can be either `u32` or `f64`.
 ///
@@ -2989,7 +3000,7 @@ pub fn eval_hermite_he<N, Z: HermiteArg<N>>(n: N, x: Z) -> Z::Output {
 /// `[f64; L]` and `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_hermite`][docs], and `xsf::eval_hermite`, but also supports
-/// non-integer $n$.
+/// negative and non-integer $n$.
 ///
 /// `n` can be either `u32` or `f64`.
 ///

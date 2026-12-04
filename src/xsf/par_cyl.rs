@@ -21,6 +21,7 @@ use crate::utils::{
     pow2,
 };
 use crate::xsf::c64::{C64, c64};
+use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{lgam, lgam_stirling_corr, mul_exp_sq, zeta_dd};
@@ -1278,7 +1279,6 @@ fn pbdv_airy(v: f64, y: f64) -> ([f64; 4], f64, f64) {
 /// with `a = -v - 1/2`
 fn pbdv_elementary(v: f64, x: f64) -> ([f64; 2], f64) {
     let a = -v - 0.5;
-    let mu2 = 2.0 * a;
     let x = x.clamp(-1e9, 1e9); // far beyond, the result under/overflows, and so would u_s(t)
     let s = (0.25 * x * x + a).sqrt();
     // gbar(mu) = (1 + 1/r) / (2 sqrt(2) mu h(mu)) (12.10.28, with r as in `ln_gamma_ratio`), and
@@ -1289,17 +1289,40 @@ fn pbdv_elementary(v: f64, x: f64) -> ([f64; 2], f64) {
         a.ln() - (s - 0.5 * x).ln()
     };
     let l = -0.5 * x * s - a * ln_xs + 0.5 * a;
+    (pbdv_elementary_parts(a, 0.5 * x / a.sqrt(), s), l)
+}
 
-    let t = 0.5 * x / a.sqrt();
+fn pbdv_elementary_parts(a: f64, t: f64, s: f64) -> [f64; 2] {
     let q = t * t + 1.0;
-    let w = 1.0 / (q * q.sqrt() * mu2);
+    let w = 1.0 / (q * q.sqrt() * (2.0 * a));
     let (mut su, mut sv) = (0.0, 0.0);
     for k in (0..=10).rev() {
         su = su * w + uv_poly(U_POLY[k], k, t, true);
         sv = sv * w + uv_poly(V_POLY[k], k, t, true);
     }
     let g = 1.0 + 0.5 * (-ln_gamma_ratio(a)).exp_m1();
-    ([g * su / (2.0 * s).sqrt(), -g * sv * (0.5 * s).sqrt()], l)
+    [g * su / (2.0 * s).sqrt(), -g * sv * (0.5 * s).sqrt()]
+}
+
+// Combine the exponential scales before evaluating D_n for negative n and x.
+#[cold]
+pub(crate) fn hermite_from_pbdv(n: f64, x: f64, scale: f64) -> Option<f64> {
+    if n > -UNIFORM_V {
+        return None;
+    }
+    let a = Dd::new(-n) - 0.5;
+    let root_a = a.sqrt();
+    let t = Dd::new(-x) * Dd::new(0.5 * scale).sqrt() / root_a;
+    let h = (t * t + 1.0).sqrt();
+    let r = t + h;
+    let l = t * r + ln_dd(r) - 0.5 * ln_dd(a) + 0.5 + LOG2 * ((scale - 0.5) * n) / a;
+    let [d, _] = pbdv_elementary_parts(a.hi, -t.hi, root_a.hi * h.hi);
+    let e = l.hi * a.hi;
+    Some(if e.abs() > 2.0 * MAXLOG {
+        mul_exp(d, e)
+    } else {
+        exp_rounded(l * a + ln_dd(d))
+    })
 }
 
 /// `D_{w+n}(x)`, `D_{w+n}'(x)` from `d0 = D_w(x)` and `d1 = D_{w+1}(x)`, by
