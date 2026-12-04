@@ -2809,18 +2809,23 @@ fn eval_hermite_impl(x: f64, n: f64, scale: f64) -> f64 {
         if n <= -1.0 {
             // Both terms are positive and can overflow before the 1 / Gamma factors bring them
             // back, so use Kummer's M(a, b, z) = e^z M(b - a, b, -z) (DLMF 13.2.39), and apply
-            // e^z last, in two halves since it can overflow while the result does not. Only for
-            // n <= -1, since a = (1 + n) / 2 would round away a tiny n.
+            // e^z last, in two halves since it can overflow while the result does not, or both
+            // at once if the first half leaves a subnormal product. Only for n <= -1, since
+            // a = (1 + n) / 2 would round away a tiny n.
             let (g0, g1) = (0.5 - 0.5 * n, -0.5 * n);
             let (k0, k1) =
                 (crate::hyp1f1(0.5 + 0.5 * n, 0.5, -z), crate::hyp1f1(1.0 + 0.5 * n, 1.5, -z));
             let w = 2.0 * scale.sqrt() * x.abs();
             if g0 < MAXGAM {
                 let e = (0.5 * z).exp();
-                let h = SQRT_PI
-                    * (k0 * crate::rgamma(g0) + w * k1 * crate::rgamma(g1))
-                    * ((scale * n).exp2() * e)
-                    * e;
+                let c = SQRT_PI * (k0 * crate::rgamma(g0) + w * k1 * crate::rgamma(g1));
+                let f = (scale * n).exp2() * e;
+                let h = c * f;
+                let h = if h < f64::MIN_POSITIVE {
+                    c * (f * e)
+                } else {
+                    h * e
+                };
                 if h.is_finite() && h > f64::MIN_POSITIVE {
                     return h;
                 }
