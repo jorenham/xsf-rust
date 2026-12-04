@@ -104,6 +104,21 @@ def _hyp1f1_c(a: flint.arb, b: flint.arb, re: flint.arb, im: flint.arb) -> flint
     return flint.acb(re, im).hypgeom_1f1(a, b)
 
 
+def _sph_k(n: flint.arb, z: flint.acb) -> flint.acb:
+    return (flint.arb.pi() / 2).sqrt() / z.sqrt() * z.bessel_k(n + 0.5)
+
+
+def _sph_k_c(n: flint.arb, re: flint.arb, im: flint.arb) -> flint.acb:
+    return _sph_k(n, flint.acb(re, im))
+
+
+def _sph_k_prime_c(n: flint.arb, re: flint.arb, im: flint.arb) -> flint.acb:
+    z = flint.acb(re, im)
+    if n.is_zero():
+        return -_sph_k(n + 1, z)
+    return -_sph_k(n - 1, z) - (n + 1) / z * _sph_k(n, z)
+
+
 def _hyp2f1_c(
     a: flint.arb, b: flint.arb, c: flint.arb, re: flint.arb, im: flint.arb
 ) -> flint.acb:
@@ -142,6 +157,8 @@ def _lambertw_c(re: flint.arb, im: flint.arb) -> flint.acb:
 ARB: Final[dict[str, Callable[..., flint.arb | flint.acb | None]]] = {
     **specs.ARB,
     "hyp1f1#c": _hyp1f1_c,
+    "sph_bessel_k#c": _sph_k_c,
+    "sph_bessel_k_prime#c": _sph_k_prime_c,
     "hyp2f1#c": _hyp2f1_c,
     "lambertw#c": _lambertw_c,
     "elliprc": _elliprc,
@@ -339,7 +356,11 @@ def _value(name: str, args: accuracy.Args) -> accuracy.Ref | str:
                 return REJECTED
             if (y := flint.acb(v)).rel_accuracy_bits() >= BITS:
                 best = y
-                if all(p.is_exact() or not p.contains(0) for p in (y.real, y.imag)):
+                # The parts are scored separately if either overflows.
+                if all(
+                    p.is_exact() or p.rel_accuracy_bits() >= BITS
+                    for p in (y.real, y.imag)
+                ):
                     break
         if best is not None:
             re, im = map(_arb_str, (best.real, best.imag))

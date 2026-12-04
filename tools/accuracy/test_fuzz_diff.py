@@ -179,6 +179,12 @@ def test_references() -> None:
         contextlib.redirect_stderr(io.StringIO()),
     ):
         assert fd.ref(line) == "failed"
+    # k_0(z) = pi e^-z / (2z) and k_0'(z) = -k_1(z) are real on the negative real axis
+    for im in (0.0, -0.0):
+        for name, sign in (("sph_bessel_k#c", -1), ("sph_bessel_k_prime#c", 1)):
+            r = fd.ref((name, (0.0, -2.0, im)))
+            assert isinstance(r, list) and isinstance(r[0], list)
+            assert math.copysign(1, float(r[0][0])) == sign
 
 
 def test_precisions() -> None:
