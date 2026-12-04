@@ -35,7 +35,6 @@ const NEAR_DEGENERATE: f64 = 1e-6;
 
 /// The known asymmetries of `hyp2f1` for a nearly integer `c - a - b`
 fn known_hyp2f1_balanced(a: f64, b: f64, c: f64, x: f64) -> bool {
-    let tiny = |t: f64| t != 0.0 && t.abs() <= NEAR_DEGENERATE;
     let near = |t: f64| int_distance(t) <= NEAR_DEGENERATE;
     // wrong for x > 0.9 if p is next to a pole, and c < 0, the other and c minus it next to
     // integers, and c - a - b to 0 or -1 (#2326)
@@ -46,9 +45,7 @@ fn known_hyp2f1_balanced(a: f64, b: f64, c: f64, x: f64) -> bool {
     // wrong for x > 0.9 or x < -100 (seen from -288) if c - a - b is next to -1, for a tiny a or b
     // (#2333), or one next to a negative pole (#2343)
     let shifted = |p: f64| p.fract() != 0.0 && pole_distance(p) <= NEAR_DEGENERATE;
-    // NaN in one order at x = -f64::MAX, for a tiny a or b (#2381)
-    (x == -f64::MAX && (tiny(a) || tiny(b)))
-        || ((-1.0..=0.0).contains(&n) && c < 0.0 && x > 0.9 && (integers(a, b) || integers(b, a)))
+    ((-1.0..=0.0).contains(&n) && c < 0.0 && x > 0.9 && (integers(a, b) || integers(b, a)))
         || (n == -1.0 && near(c - a - b) && (x > 0.9 || x < -100.0) && (shifted(a) || shifted(b)))
         // 1 in one order for c = a or c = b in (-1e-13, 0) and x > -1 (#2342)
         || ((a == c || b == c) && (-1e-13..0.0).contains(&c) && x > -1.0)

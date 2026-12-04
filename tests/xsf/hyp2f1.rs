@@ -2808,6 +2808,13 @@ fn test_hyp2f1_f64_neg_inf() {
 }
 
 #[test]
+fn test_hyp2f1_f64_negative_max_parameter_order() {
+    // Unlike in xsf, not NaN in the first order. Arb: about 2.17e770.
+    assert_eq!(xsf::hyp2f1(-2.5, 2.5, 3.5, -f64::MAX), f64::INFINITY);
+    assert_eq!(xsf::hyp2f1(2.5, -2.5, 3.5, -f64::MAX), f64::INFINITY);
+}
+
+#[test]
 fn test_hyp2f1_f64_x_lt_minus_2_b_minus_a_near_int() {
     // unlike in xsf: these were -1.26e5, -2.06e69 and -5.53e3, the last of which is the second
     // function of the 1/x transformation of the one before it (Arb)
