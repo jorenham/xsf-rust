@@ -3368,8 +3368,8 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
      * (DLMF 15.8.1) */
     if euler() {
         let value = polynomial::euler(a, b, c, z, z_abs);
-        // Unlike in xsf, retry a nonfinite Euler result with the reversed polynomial.
         if !value.is_finite() && z.is_finite() && z != C64::ONE {
+            // Unlike in xsf, retry with the reversed polynomial.
             return polynomial::euler_reversed(a, b, c, z).unwrap_or(value);
         }
         return value;

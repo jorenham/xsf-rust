@@ -1,4 +1,4 @@
-use super::power::{ScaledC64, ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt, pow_1mz_times};
+use super::power::{ScaledC64, below_tilt, ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt};
 use super::{
     Estimate, HYP2F1_MAX_FIXED_TERMS, hyp2f1_euler_cut_lip, hyp2f1_ferrers,
     hypergeometric_series_generator, series_eval_settled,
@@ -296,11 +296,10 @@ fn one_sign(b: f64, c: f64, n: u64, z: C64) -> bool {
     z.im == 0.0 && fixed(b) && fixed(c) && ((b < 0.0) == (c < 0.0)) == (z.re < 0.0)
 }
 
-/// The sum through z^n and its absolute error, including extra relative uncertainty in the terms.
-fn estimated_sum<T>(a: T, b: T, c: T, n: u64, z: C64, relative: f64) -> Estimate
-where
-    T: Copy + Into<f64> + core::ops::Add<f64, Output: Into<f64>>,
-{
+// The sum of the terms up to z^n, and its estimated absolute error, for terms with an extra
+// relative uncertainty. The estimate is infinite where a coefficient denominator can overflow
+// and silently drop a term.
+fn estimated_sum(a: f64, b: f64, c: f64, n: u64, z: C64, relative: f64) -> Estimate {
     let mut terms = hypergeometric_series_generator(a, b, c, z);
     let mut mass = 0.0;
     let value = series_eval_fixed_length(
@@ -312,10 +311,7 @@ where
         C64::ZERO,
         n + 1,
     );
-    estimate_from_mass(value, mass, c.into(), n as f64, relative)
-}
-
-fn estimate_from_mass(value: C64, mass: f64, c: f64, n: f64, relative: f64) -> Estimate {
+    let n = n as f64;
     let error = if (n * (c.abs() + n)).is_finite() {
         ((6.0 * n + 8.0) * f64::EPSILON + relative) * mass
     } else {
@@ -425,60 +421,45 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     }
 }
 
-/// Pfaff followed by reversal about 1: `(1-z)^(-b) F(-n,b;c;1) F(-n,b;1+b-a;1/(1-z))`, n = a - c.
+// Pfaff and reversal about 1 give (1-z)^(-b) F(-n,b;c;1) F(-n,b;1+b-a;1/(1-z)).
 #[cold]
 pub(super) fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
-    let degree = |upper: f64| {
-        let (p, tail) = two_sum(c, -upper);
-        if is_neg_int(p) && tail == 0.0 {
-            -p
-        } else {
-            f64::INFINITY
-        }
-    };
     // The smaller exact degree avoids a zero Chu-Vandermonde factor.
-    let (na, nb) = (degree(a), degree(b));
-    let (n, a, b) = if na <= nb { (na, a, b) } else { (nb, b, a) };
-    if n > HYP2F1_RECUR_MAXITER {
+    let (a, b) = (a.min(b), a.max(b));
+    let (n, a, b) = [(a, b), (b, a)].into_iter().find_map(|(a, b)| {
+        let (p, tail) = two_sum(c, -a);
+        (is_neg_int(p) && tail == 0.0 && -p <= HYP2F1_RECUR_MAXITER).then_some((-p, a, b))
+    })?;
+    let w = 1.0 - z;
+    let small = w.re.abs().min(w.im.abs());
+    if small != 0.0 && below_tilt(b, small, w.linf_norm()) {
         return None;
     }
     let d = Dd::new(b) - a + 1.0;
-    // Unlike in xsf, keep the Chu-Vandermonde coefficient scaled until the final product.
     let lead = chu_vandermonde(n, b.into(), c.into(), false).filter(|lead| lead.m != 0.0)?;
-    let lead = ScaledC64 {
-        mantissa: c64(lead.m, 0.0),
-        exponent: f64::from(lead.e),
+    let base = ScaledC64::from(w).normalized();
+    let (mut term, mut value, mut mass) = (ScaledC64::ONE, C64::ONE, 1.0);
+    for k in (0..n as u32).map(f64::from) {
+        let ratio = (k - n) * (Dd::new(b) + k).hi / ((k + 1.0) * (d + k).hi);
+        if !ratio.is_normal() {
+            return None;
+        }
+        let (m, e) = frexp_f64(ratio);
+        term.mantissa = term.mantissa / base.mantissa * m;
+        term.exponent += f64::from(e) - base.exponent;
+        term = term.normalized();
+        let addend = term.to_c64();
+        value += addend;
+        mass += addend.l1_norm();
     }
-    .normalized();
-    let value = pow_1mz_times(z, -b, |axis, power, shift| {
-        let base = ScaledC64::from(1.0 - axis).normalized();
-        // Unlike in xsf, use b+1 in the tilt to include the derivative of the polynomial.
-        let b = Dd::new(b) + shift;
-        // A term can grow again after either component underflows in the sum.
-        let mut term = ScaledC64::ONE;
-        let (mut value, mut mass) = (C64::ONE, 1.0);
-        for k in 0..n as u64 {
-            let k = k as f64;
-            let ratio = (k - n) * (b + k).hi / ((k + 1.0) * (d + k).hi);
-            if !ratio.is_normal() {
-                return C64::NAN.into();
-            }
-            let (m, e) = frexp_f64(ratio);
-            term.mantissa = term.mantissa / base.mantissa * m;
-            term.exponent += f64::from(e) - base.exponent;
-            term = term.normalized();
-            let addend = term.to_c64();
-            value += addend;
-            mass += addend.l1_norm();
-        }
-        let sum = estimate_from_mass(value, mass, d.hi, n, 0.0);
-        if sum.accurate() {
-            power * lead * sum.value
-        } else {
-            C64::NAN.into()
-        }
-    });
-    value.is_finite().then_some(value)
+    let error = (6.0 * n + 8.0) * f64::EPSILON * mass;
+    // Split off a half-integer power to retain the small component on the cut.
+    let half = b.round() + ((b - b.round()) * 2.0).round() * 0.5;
+    let power = one_minus_z_pow_sqrt(z, -half) * one_minus_z_pow(z, half - b);
+    let mut product = power * c64(lead.m, 0.0) * value;
+    product.exponent += f64::from(lead.e);
+    let result = product.to_c64();
+    ((Estimate { value, error }).accurate() && result.is_finite()).then_some(result)
 }
 
 /// `F(-n, c - a; c; z)`, given its `estimate` from the rounded `c - a`.
