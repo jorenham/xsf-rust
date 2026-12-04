@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/faddeeva.h` (scipy/xsf@f2a68ec).
+//! Translated into pure Rust from `xsf/faddeeva.h` (scipy/xsf@0227088).
 //!
 //! > Copyright (c) 2012 Massachusetts Institute of Technology
 //! >
@@ -691,17 +691,15 @@ pub(crate) fn w(z: C64) -> C64 {
             if x + ya > 1e7 {
                 // nu == 1, w(z) = i/sqrt(pi) / z
                 // scale to avoid overflow
-                // Unlike in xsf, rescale an overflowing denominator.
-                let quotient = |sum: f64, major: f64, ratio: f64| {
-                    if sum.is_infinite() {
-                        (FRAC_1_SQRT_PI / (1.0 + ratio * ratio)) / major
-                    } else {
-                        FRAC_1_SQRT_PI / sum
-                    }
-                };
                 if x > ya {
                     let yax = ya / xs;
-                    let denom = quotient(xs + yax * ya, xs, yax);
+                    let sum = xs + yax * ya;
+                    // rescale if xs * (1 + yax^2) overflows
+                    let denom = if sum.is_infinite() {
+                        FRAC_1_SQRT_PI / (1.0 + yax * yax) / xs
+                    } else {
+                        FRAC_1_SQRT_PI / sum
+                    };
                     ret = c64(denom * yax, denom);
                 } else if ya.is_infinite() {
                     return if x.is_nan() || y < 0.0 {
@@ -711,7 +709,12 @@ pub(crate) fn w(z: C64) -> C64 {
                     };
                 } else {
                     let xya = xs / ya;
-                    let denom = quotient(xya * xs + ya, ya, xya);
+                    let sum = xya * xs + ya;
+                    let denom = if sum.is_infinite() {
+                        FRAC_1_SQRT_PI / (1.0 + xya * xya) / ya
+                    } else {
+                        FRAC_1_SQRT_PI / sum
+                    };
                     ret = c64(denom, denom * xya);
                 }
             } else {
