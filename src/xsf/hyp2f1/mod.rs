@@ -3367,11 +3367,12 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
      * a polynomial through an Euler hypergeometric transformation.
      * (DLMF 15.8.1) */
     if euler() {
-        // Unlike in xsf, reverse a failed Euler sum where |1/(1-z)| is about sqrt(eps) or less.
-        if z_abs >= f64::EPSILON.sqrt().recip() {
-            return polynomial::euler_large(a, b, c, z, z_abs);
+        let value = polynomial::euler(a, b, c, z, z_abs);
+        // Unlike in xsf, retry a nonfinite Euler result with the reversed polynomial.
+        if !value.is_finite() && z.is_finite() && z != C64::ONE {
+            return polynomial::euler_reversed(a, b, c, z).unwrap_or(value);
         }
-        return polynomial::euler(a, b, c, z, z_abs);
+        return value;
     }
     /* Diverges as real(z) -> 1 when c <= a + b.
      * Todo: Actually check for overflow instead of using a fixed tolerance for

@@ -2455,6 +2455,22 @@ fn test_hyp2f1_c64_euler_power_underflow() {
 fn test_hyp2f1_c64_euler_polynomial_overflow() {
     // Arb at the exact binary64 inputs.
     for (a, b, c, z, expected) in [
+        (0.5, -70.375, -999_999.5, c64(-1e8, 0.0), c64(8.479_994_752_899_39e239, 0.0)),
+        (42.0, 1.0, 2.0, c64(6e7, 0.0), c64(-4.065_040_650_406_504e-10, 0.0)),
+        (
+            -1.5,
+            (-2.5_f64).next_up(),
+            -51.5,
+            c64(-1e8, 1e-308),
+            c64(9_058_337_291.342_66, -1.358_750_247_541_916_5e-306),
+        ),
+        (
+            4.5,
+            -2.5,
+            0.5,
+            c64(1e120, 1e-208),
+            c64(1.371_428_571_428_571_5e-26, -5.485_714_285_714_285e301),
+        ),
         (5.5, 1.5 + f64::EPSILON, 0.5, c64(-1e100, 0.0), c64(4.511_382_449_270_245_5e-167, 0.0)),
         (
             22.0,
@@ -2476,22 +2492,17 @@ fn test_hyp2f1_c64_euler_polynomial_overflow() {
         ),
     ] {
         for (a, b) in [(a, b), (b, a)] {
-            let actual = xsf::hyp2f1(a, b, c, z);
-            assert!(
-                (actual - expected).norm() <= 2e-15 * expected.norm(),
-                "{actual:?} vs {expected:?}"
-            );
-        }
-    }
-    for (a, b) in [(4.5, -2.5), (-2.5, 4.5)] {
-        for sign in [-1.0, 1.0] {
-            let actual = xsf::hyp2f1(a, b, 0.5, c64(1e120, sign * 1e-208));
-            np_assert_allclose!(
-                [actual.re, actual.im],
-                [1.371_428_571_428_571_5e-26, -5.485_714_285_714_285e301 * sign],
-                rtol = 2e-15,
-                atol = 0.0
-            );
+            for (z, expected) in [(z, expected), (z.conj(), expected.conj())] {
+                let actual = xsf::hyp2f1(a, b, c, z);
+                // componentwise, with an exactly zero component relative to the norm
+                let close = |x: f64, e: f64| {
+                    (x - e).abs() <= 2e-15 * if e == 0.0 { expected.norm() } else { e.abs() }
+                };
+                assert!(
+                    close(actual.re, expected.re) && close(actual.im, expected.im),
+                    "{actual:?} vs {expected:?}"
+                );
+            }
         }
     }
 }

@@ -1530,7 +1530,7 @@ fn poly_dd_impl<const NEAR_EQUAL: bool>(
 /// `F(-n, b; c; 1) = (c - b)_n / (c)_n` (DLMF 15.4.24) for `n >= 1` and `c` not an integer in
 /// `(-n, 0]`, in double-double. If `round_subnormal`, a subnormal value is rounded with its low
 /// word, so that `Scaled::to_f64` returns it without rounding the high word again.
-fn chu_vandermonde(n: f64, b: Dd, c: Dd, round_subnormal: bool) -> Option<Scaled> {
+pub(crate) fn chu_vandermonde(n: f64, b: Dd, c: Dd, round_subnormal: bool) -> Option<Scaled> {
     let cb = c - b;
     // the product `t 2^e`, with the mantissas of the factors as in `poly_dd`, or `None` if a
     // numerator is 0

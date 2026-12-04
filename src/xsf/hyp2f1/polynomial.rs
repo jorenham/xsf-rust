@@ -3,7 +3,7 @@ use super::{
     Estimate, HYP2F1_MAX_FIXED_TERMS, hyp2f1_euler_cut_lip, hyp2f1_ferrers,
     hypergeometric_series_generator, series_eval_settled,
 };
-use crate::ext::{Scaled, fold_exp, hyp2f1_poly_dd};
+use crate::ext::{HYP2F1_RECUR_MAXITER, Scaled, chu_vandermonde, fold_exp, hyp2f1_poly_dd};
 use crate::utils::{DENORM_MIN, MIN_SUBNORMAL_EXP, is_neg_int, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
@@ -422,19 +422,9 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     }
 }
 
-/// Retry a nonfinite Euler result at finite large z by reversing the polynomial.
-#[cold]
-pub(super) fn euler_large(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
-    let value = euler(a, b, c, z, z_abs);
-    if value.is_finite() || !z.is_finite() {
-        return value;
-    }
-    euler_reversed(a, b, c, z).unwrap_or(value)
-}
-
 /// Pfaff followed by reversal about 1: `(1-z)^(-b) F(-n,b;c;1) F(-n,b;1+b-a;1/(1-z))`, n = a - c.
 #[cold]
-fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
+pub(super) fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     let degree = |upper: f64| {
         let (p, tail) = two_sum(c, -upper);
         if is_neg_int(p) && tail == 0.0 {
@@ -446,19 +436,27 @@ fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     // The smaller exact degree avoids a zero Chu-Vandermonde factor.
     let (na, nb) = (degree(a), degree(b));
     let (n, a, b) = if na <= nb { (na, a, b) } else { (nb, b, a) };
-    let lead = hyp2f1_poly_dd(-n, b, c, 1.0).filter(|lead| lead.m != 0.0)?;
-    let d = Dd::new(b) - a + 1.0;
-    let w = 1.0 / (1.0 - z);
-    let sum = estimated_sum(Dd::new(-n), Dd::new(b), d, n as u64, w, 0.0);
-    if !sum.accurate() {
+    if n > HYP2F1_RECUR_MAXITER {
         return None;
     }
+    // Unlike in xsf, keep the Chu-Vandermonde coefficient scaled until the final product.
+    let lead = chu_vandermonde(n, b.into(), c.into(), false).filter(|lead| lead.m != 0.0)?;
+    let d = Dd::new(b) - a + 1.0;
     let lead = ScaledC64 {
         mantissa: c64(lead.m, 0.0),
         exponent: f64::from(lead.e),
     }
     .normalized();
-    let value = pow_1mz_times(z, -b, |power| power * lead * sum.value);
+    let value = pow_1mz_times(z, -b, |axis, power, shift| {
+        let w = 1.0 / (1.0 - axis);
+        // Unlike in xsf, use b+1 in the tilt to include the derivative of the polynomial.
+        let sum = estimated_sum(Dd::new(-n), Dd::new(b) + shift, d, n as u64, w, 0.0);
+        if sum.accurate() {
+            power * lead * sum.value
+        } else {
+            C64::NAN.into()
+        }
+    });
     value.is_finite().then_some(value)
 }
 
