@@ -8,7 +8,7 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use crate::utils::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, pow2};
+use crate::utils::{FRAC_1_SQRT_PI, SQRT_EPSILON, SQRT_FRAC_2_PI, pow2};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use core::f64::consts::{FRAC_2_PI, FRAC_PI_4};
 
@@ -129,16 +129,24 @@ const J0_RQ: [f64; 8] = [
 /// arithmetic   domain     # trials      peak         rms
 ///    IEEE      0, 30       20000       3.9e-16     5.2e-17
 /// ```
-pub(crate) fn j0(mut x: f64) -> f64 {
+#[inline]
+pub(crate) fn j0(x: f64) -> f64 {
+    // Unlike in xsf, first check where 1 - x*x/4 rounds to 1.
+    if x.abs() <= SQRT_EPSILON {
+        1.0
+    } else {
+        j0_non_tiny(x)
+    }
+}
+
+#[inline(never)]
+fn j0_non_tiny(mut x: f64) -> f64 {
     if x < 0.0 {
         x = -x;
     }
 
     if x <= 5.0 {
-        // Unlike in xsf (x < 3e-8), return 1 only where 1 - x*x/4 rounds to 1.
-        return if x <= pow2(-26) {
-            1.0
-        } else if x < 1.0e-5 {
+        return if x < 1.0e-5 {
             1.0 - x * x / 4.0
         } else {
             let z = x * x;

@@ -113,17 +113,23 @@ const J1_Z2: f64 = 49.218_456_321_694_6;
 /// arithmetic   domain      # trials      peak         rms
 ///    IEEE      0, 30       20000       3.0e-16     3.6e-17
 /// ```
+#[inline]
 pub(crate) fn j1(x: f64) -> f64 {
-    if x < 0.0 {
-        return -j1(-x);
+    let ax = x.abs();
+    if ax < 2.0 * f64::MIN_POSITIVE {
+        // Unlike in xsf, round subnormal midpoints toward zero. See DLMF 10.2.2.
+        f64::from_bits(ax.to_bits() >> 1).copysign(x)
+    } else if ax < SQRT_EPSILON {
+        0.5 * x
+    } else {
+        j1_non_tiny(x)
     }
-    if x < SQRT_EPSILON {
-        // Unlike in xsf, round subnormal midpoints toward zero: the cubic term
-        // in DLMF 10.2.2 lowers |J₁(x)|.
-        if x < 2.0 * f64::MIN_POSITIVE {
-            return f64::from_bits(x.abs().to_bits() >> 1).copysign(x);
-        }
-        return 0.5 * x;
+}
+
+#[inline(never)]
+fn j1_non_tiny(x: f64) -> f64 {
+    if x < 0.0 {
+        return -j1_non_tiny(-x);
     }
     if x <= 5.0 {
         let z = x * x;
