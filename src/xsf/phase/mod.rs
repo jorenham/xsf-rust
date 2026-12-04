@@ -5,6 +5,7 @@ use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD};
 
 mod airy;
 
+pub(crate) use airy::hyp0f1_phase;
 pub(super) use airy::reduce_airy_phase;
 
 #[derive(Clone, Copy)]

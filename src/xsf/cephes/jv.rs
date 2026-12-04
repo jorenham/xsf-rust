@@ -227,6 +227,13 @@ fn jv_jvs(n: f64, x: f64) -> f64 {
  */
 
 fn jv_hankel(n: f64, x: f64) -> f64 {
+    let (pp, qq) = jv_hankel_sums(n, x);
+    let u = x - (0.5 * n + 0.25) * PI;
+    (2.0 / (PI * x)).sqrt() * (pp * u.cos() - qq * u.sin())
+}
+
+// Unlike in xsf, expose the Hankel sums separately from the phase evaluation.
+pub(crate) fn jv_hankel_sums(n: f64, x: f64) -> (f64, f64) {
     let m = 4.0 * n * n;
     let mut j = 1.0;
     let z = 8.0 * x;
@@ -260,13 +267,11 @@ fn jv_hankel(n: f64, x: f64) -> f64 {
         }
         /* stop if the terms start getting larger */
         if flag && (t > conv) {
-            break; // goto hank1
+            break;
         }
     }
 
-    // hank1:
-    u = x - (0.5 * n + 0.25) * PI;
-    (2.0 / (PI * x)).sqrt() * (pp * u.cos() - qq * u.sin())
+    (pp, qq)
 }
 
 /* Asymptotic expansion for transition region,
