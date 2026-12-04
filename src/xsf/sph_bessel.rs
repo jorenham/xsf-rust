@@ -857,16 +857,19 @@ fn sph_bessel_k_c64(n: i64, z: C64) -> C64 {
 /// [`sph_bessel_overflow`] of `k_n`, from `k_(-1) = k_0`
 fn sph_bessel_k_overflow(n: i64, z: C64) -> Option<(C64, C64)> {
     // Unlike in xsf, separate k_n's singular and regular terms near the imaginary axis.
-    let r = (z.re.abs() <= z.im.abs()).then(|| z.norm());
+    let r = z.norm();
     // Inside the unit disk the regular series converges rapidly.
-    if let Some(r) = r.filter(|&r| r <= 1.0) {
+    if z.re.abs() <= z.im.abs() && r <= 1.0 {
         let (f, df) =
             sph_bessel_overflow(n, z, r, 1.0, -FRAC_PI_2 * z.sinh(), FRAC_PI_2 * z.cosh(), 0.0)?;
         let (i, di) = sph_bessel_k_regular(n, z);
-        return Some((f + i, df + di));
+        // An exact axial zero in the singular term must preserve the regular term's sign.
+        let add_part = |f: f64, i: f64| if z.re == 0.0 && f == 0.0 { i } else { f + i };
+        let add = |f: C64, i: C64| c64(add_part(f.re, i.re), add_part(f.im, i.im));
+        return Some((add(f, i), add(df, di)));
     }
     let g = FRAC_PI_2 * C64::cis(-z.im);
-    sph_bessel_overflow(n, z, r.unwrap_or_else(|| z.norm()), 1.0, g, g, z.re)
+    sph_bessel_overflow(n, z, r, 1.0, g, g, z.re)
 }
 
 /// The weighted regular term `-(-1)^n (pi/2) i_n(z)` of `k_n` and its derivative for `|z| <= 1`.

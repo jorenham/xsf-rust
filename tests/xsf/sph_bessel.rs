@@ -217,11 +217,11 @@ fn test_sph_bessel_complex_overflow_small_part() {
 fn test_sph_bessel_k_complex_overflow_regular_term() {
     let c = num_complex::c64;
     let inf = f64::INFINITY;
-    let k = xsf::sph_bessel_k(33, c(0.0, 1.490_116_119_384_766e-8));
+    let k = xsf::sph_bessel_k(33, c(0.0, 1.5e-8));
     let dk = xsf::sph_bessel_k_prime(150, c(0.0, 1.0));
     xsref::np_assert_allclose!(
         [k.re, k.im, dk.re, dk.im],
-        [-inf, 1.671_514_502_434_571e-306, -inf, -2.082_131_431_103_169e-307],
+        [-inf, 2.079_016_698_259_102e-306, -inf, -2.082_131_431_103_169e-307],
         rtol = 1e-13
     );
 }
@@ -234,6 +234,11 @@ fn test_sph_bessel_k_complex_overflow_subnormal_term() {
     let z = c(0.0, tiny);
     assert_eq!(xsf::sph_bessel_k(1, z), c(-inf, tiny));
     assert_eq!(xsf::sph_bessel_k_prime(0, z), c(inf, -tiny));
+
+    let k = xsf::sph_bessel_k(5, c(-0.0, -1e-100));
+    let dk = xsf::sph_bessel_k_prime(2, z);
+    assert_eq!(k.im.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(dk.im.to_bits(), (-0.0_f64).to_bits());
 
     // Arb puts the imaginary part just above half the smallest subnormal.
     let k = xsf::sph_bessel_k(9, c(0.0, 1.003_253_566_725_987_9e-35));
