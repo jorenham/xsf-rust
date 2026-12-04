@@ -426,13 +426,19 @@ fn ellipj_real_reduced(u: f64, m: f64) -> (f64, f64, f64, f64) {
     let Ok((s, c, d, q)) = reduced else {
         let (s, c, d, am) = ellpj(u, m);
         let am = if let Err(ReductionError::QuarterCountOverflow(period)) = reduced {
-            // The bounded periodic correction is sub-ulp. Halve u to delay overflow to the
-            // doubling, where a NaN product has overflowed.
-            let half = ((FRAC_PI_2_DD / period) * scale * (0.5 * u.abs())).hi;
-            let am = if half.is_nan() {
-                f64::INFINITY
+            let rate = FRAC_PI_2_DD / period;
+            // The bounded periodic correction is sub-ulp.
+            let am = if x.is_finite() {
+                (rate * x).hi
             } else {
-                2.0 * half
+                // Fold the scale into the rate and halve u to defer overflow; a NaN in the
+                // halved product signals overflow.
+                let half = (rate * scale * (0.5 * u.abs())).hi;
+                if half.is_nan() {
+                    f64::INFINITY
+                } else {
+                    2.0 * half
+                }
             };
             am.copysign(u)
         } else {
