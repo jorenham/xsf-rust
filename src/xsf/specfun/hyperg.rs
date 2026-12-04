@@ -547,6 +547,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                     return sum;
                 }
             }
+            // Unlike in xsf, try the endpoints or fixed-point Taylor in the band.
             return cchg_band(original_a, b, original_z, r, chg).unwrap_or(chg);
         }
     }
@@ -721,28 +722,23 @@ fn cchg_laguerre(a: f64, b: f64, z: C64) -> Option<C64> {
 
 #[cold]
 fn cchg_band(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> {
-    // Unlike in xsf, try the two endpoints for |z| > b before fixed-point Taylor.
     if r > b {
         if let Some(s) = cchg_endpoints(a, b, z, r, previous) {
             return Some(s);
         }
     }
-    // Kummer reflection reduces the peak term. Sterbenz's lemma makes b-a exact.
-    let reflect = 0.5 * a <= b && b < 2.0 * a;
-    let (a, w) = if reflect { (b - a, -z) } else { (a, z) };
-    cchg_fixed(a, b, w, r, if reflect { z } else { C64::ZERO }, None, previous == C64::ZERO)
+    let previous_zero = previous == C64::ZERO;
+    cchg_fixed(a, b, z, r, FixedTarget::Fallback { previous_zero })
 }
 
-// DLMF 13.2.2 in backward (Horner) order, multiplied by exp(lift).
-fn cchg_fixed(
-    a: f64,
-    b: f64,
-    z: C64,
-    r: f64,
-    lift: C64,
-    magnitude: Option<f64>,
-    previous_zero: bool,
-) -> Option<C64> {
+#[derive(Clone, Copy)]
+enum FixedTarget {
+    Fallback { previous_zero: bool },
+    Refine(f64),
+}
+
+// DLMF 13.2.2 in backward (Horner) order, with Kummer reflection for the fallback.
+fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64> {
     use num_bigint::BigInt;
 
     // Bound the sum of Horner accumulator widths.
@@ -750,10 +746,12 @@ fn cchg_fixed(
     const SIGNIFICAND_BITS: i32 = f64::MIN_EXP - MIN_SUBNORMAL_EXP;
     // Budget an optional refinement like one full-length binary64 series.
     const REFINE_BIT_STEPS: i32 = MAX_TERMS * SIGNIFICAND_BITS;
-    let budget = if magnitude.is_some() {
-        REFINE_BIT_STEPS
+    // Kummer reflection reduces the peak term. Sterbenz's lemma makes b-a exact.
+    let refine = matches!(target, FixedTarget::Refine(_));
+    let (a, z, lift) = if !refine && 0.5 * a <= b && b < 2.0 * a {
+        (b - a, -z, z)
     } else {
-        MAX_BIT_STEPS
+        (a, z, C64::ZERO)
     };
     let r = r * BOUND_SLACK;
     // max(1, |a|) gives a decreasing upper bound on the term ratios.
@@ -766,9 +764,15 @@ fn cchg_fixed(
     let exponent = (lift.re / LN_2).round() as i32;
     // At a known magnitude, resolve a rounding unit to another significand. Otherwise
     // use a subnormal unit, allowing for tail, grid and the residual exponential.
-    let target = magnitude
-        .map_or((MIN_SUBNORMAL_EXP - 3 - exponent).min(0), |s| frexp_f64(s).1 - SIGNIFICAND_BITS)
-        - SIGNIFICAND_BITS;
+    let (budget, target_bits, keep_zero) = match target {
+        FixedTarget::Fallback { previous_zero } => {
+            (MAX_BIT_STEPS, (MIN_SUBNORMAL_EXP - 3 - exponent).min(0), previous_zero)
+        },
+        FixedTarget::Refine(magnitude) => {
+            (REFINE_BIT_STEPS, frexp_f64(magnitude).1 - SIGNIFICAND_BITS, false)
+        },
+    };
+    let target_bits = target_bits - SIGNIFICAND_BITS;
     let (mut log_term, mut peak) = (0.0, 0.0_f64);
     let mut prefix_work = 0.0_f64;
     let (n, prec, growth) = (1..=MAX_TERMS).find_map(|n| {
@@ -777,8 +781,8 @@ fn cchg_fixed(
         let peak_bits = peak.ceil() as i32;
         let growth = peak_bits + padding;
         let remaining = budget - prefix_work.ceil() as i32;
-        let prec = (growth - target).max(0).min(remaining / n - padding);
-        if prec < 0 || (magnitude.is_some() && growth - prec > target) {
+        let prec = (growth - target_bits).max(0).min(remaining / n - padding);
+        if prec < 0 || (refine && growth - prec > target_bits) {
             return Some(None);
         }
         let q = ratio(n);
@@ -794,9 +798,9 @@ fn cchg_fixed(
             || (q < 1.0 && log_term + 1.0 <= f64::from(growth - prec) + (-q).ln_1p() / LN_2);
         ends.then_some(Some((n, prec, growth)))
     })??;
-    let capped = growth - prec > target;
+    let capped = growth - prec > target_bits;
     // Keep prior zero signs on capped plans. Allow a bit each for the tail and residual exp.
-    if capped && previous_zero && growth + exponent + 2 < MIN_SUBNORMAL_EXP - 1 {
+    if capped && keep_zero && growth + exponent + 2 < MIN_SUBNORMAL_EXP - 1 {
         return None;
     }
     let (a, b, ab_shift) = fixed::pair(a, b);
@@ -954,7 +958,7 @@ fn cchg_endpoints(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> 
             // Resolve disagreement beyond roundoff without a final Kummer rotation.
             if difference > rounding {
                 return Some(
-                    cchg_fixed(a.hi, b, z, r, C64::ZERO, Some(previous.linf_norm()), false)
+                    cchg_fixed(a.hi, b, z, r, FixedTarget::Refine(previous.linf_norm()))
                         .unwrap_or(previous),
                 );
             }
@@ -1038,8 +1042,8 @@ fn cchg_series_dd(a: f64, b: f64, z: C64, r: f64, previous: C64) -> (C64, f64) {
     // and (n+2) B_n/r. Accumulate roundoff estimates before restoring the common factors.
     let re = (sum_re / b) * a + 1.0;
     let im = ((sum_im * z.im) / b) * a;
-    let err_re = (32.0 * EPSILON_SQ * err_re + majorant) / b * a;
-    let err_im = ((32.0 * EPSILON_SQ * err_im + (n + 2.0) * majorant) / r) / b * a * z.im.abs();
+    let err_re = (CCHG_DD_ROUNDOFF * err_re + majorant) / b * a;
+    let err_im = ((CCHG_DD_ROUNDOFF * err_im + (n + 2.0) * majorant) / r) / b * a * z.im.abs();
     // In a cancelling component accept the series if its estimated error is less than half
     // the difference from the asymptotic expansion (as in the recurrence check in cchg).
     let best = |value: Dd, err: f64, old: f64| {

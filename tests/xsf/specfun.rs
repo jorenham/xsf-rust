@@ -1361,7 +1361,7 @@ fn test_hyp1f1_complex_asymptotic_transition() {
     );
     assert_eq!(near_axis.re, xsf::hyp1f1(0.1, 1.0, c64(25.0, 0.0)).re);
     assert_eq!(
-        xsf::hyp1f1(1.0, 4.000_001, c64(0.2, 31.9)),
+        xsf::hyp1f1(1.0, 4.0 + 1e-6, c64(0.2, 31.9)),
         c64(0.005_200_563_837_676_319, 0.094_127_154_061_982_56)
     );
 }
@@ -1480,8 +1480,8 @@ fn test_hyp1f1_complex_band_range() {
         (5002.0, 5000.0, c64(-746.0, 120_000.0), 105, 60),
         (102.0, 100.0, c64(-748.86, 0.0085), 1, 0),
     ] {
-        let unit = f64::from_bits(1);
-        assert_eq!(xsf::hyp1f1(a, b, z), c64(f64::from(re) * unit, f64::from(im) * unit));
+        let expected = c64(f64::from(re), f64::from(im)) * DENORM_MIN;
+        assert_eq!(xsf::hyp1f1(a, b, z), expected);
     }
 }
 
