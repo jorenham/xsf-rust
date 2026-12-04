@@ -62,7 +62,7 @@ pub(crate) use chdtr::{chdtr, chdtrc, chdtri};
 pub(crate) use ellie::ellie;
 pub(crate) use ellik::ellik;
 pub(crate) use ellpe::ellpe;
-pub(crate) use ellpj::ellpj;
+pub(crate) use ellpj::{ELLPJ_TINY_M, ellpj};
 pub(crate) use ellpk::ellpk;
 pub use erfinv::*;
 pub(crate) use expn::expn;

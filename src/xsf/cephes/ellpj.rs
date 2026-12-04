@@ -17,6 +17,8 @@ use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::ellpk::ellpk;
 use core::f64::consts::PI;
 
+pub(crate) const ELLPJ_TINY_M: f64 = 1.0e-9;
+
 /// Jacobian Elliptic Functions
 ///
 /// Evaluates the Jacobian elliptic functions sn(u|m), cn(u|m),
@@ -78,7 +80,7 @@ pub(crate) fn ellpj(u: f64, m: f64) -> (f64, f64, f64, f64) {
         let ph = ph0 + PI * ((ph_p - ph0) / PI).round();
         return (sn, cn, dn, ph);
     }
-    if m < 1.0e-9 {
+    if m < ELLPJ_TINY_M {
         let t = u.sin();
         let b = u.cos();
         let ai = 0.25 * m * (u - t * b);

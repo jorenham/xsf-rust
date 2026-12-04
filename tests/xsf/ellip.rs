@@ -326,10 +326,89 @@ fn test_ellipj_near_1() {
     let expected = 1.224_806_159_815_916_4e-5;
     assert!((dn - expected).abs() < 1e-13 * expected, "{dn} != {expected}");
 
-    // too large |u| to reduce by quarter periods
+    // The periodic outputs stay bounded at large |u|.
     for u in [-1e18, 1e17, 1e18] {
         let (sn, cn, dn, _) = xsf::ellipj(u, 0.999_999_999_9);
         assert!(sn.abs() <= 1.0 && cn.abs() <= 1.0 && dn.abs() <= 1.0, "ellipj({u})");
+    }
+}
+
+#[test]
+fn test_ellipj_large_u() {
+    // Arb references at the exact binary64 inputs.
+    for (u, m, expected) in [
+        (
+            1e30,
+            0.5,
+            [
+                -0.479_680_397_618_716_9,
+                0.877_443_283_717_158_4,
+                0.940_719_595_878_694_8,
+                8.472_130_847_939_79e29,
+            ],
+        ),
+        (
+            -1e16,
+            -2.0,
+            [
+                -0.639_536_388_032_607_8,
+                -0.768_760_826_513_816,
+                1.348_337_340_295_665_3,
+                -1.340_933_408_990_525_8e16,
+            ],
+        ),
+    ] {
+        let (sn, cn, dn, am) = xsf::ellipj(u, m);
+        for (got, want) in [sn, cn, dn, am].into_iter().zip(expected) {
+            assert!((got - want).abs() <= 4e-15 * want.abs(), "ellipj({u}, {m}): {got} != {want}");
+        }
+    }
+}
+
+#[test]
+fn test_ellipj_max_u_amplitude() {
+    // Arb references at the exact binary64 inputs.
+    for (m, want) in
+        [(1e-15, 1.797_693_134_862_315_3e308), (2.0_f64.powi(-37), 1.797_693_134_859_045_7e308)]
+    {
+        for u in [-f64::MAX, f64::MAX] {
+            let am = xsf::ellipj(u, m).3;
+            assert!(
+                (am - u.signum() * want).abs() <= f64::EPSILON * want,
+                "ellipj({u}, {m}): {am}"
+            );
+        }
+    }
+    for u in [5e294, 1e295, f64::MAX] {
+        assert_eq!(xsf::ellipj(u, -1e30).3, f64::INFINITY);
+        assert_eq!(xsf::ellipj(-u, -1e30).3, f64::NEG_INFINITY);
+    }
+}
+
+#[test]
+fn test_ellipj_reduced_components() {
+    const SN: usize = 0;
+    const CN: usize = 1;
+    const AM: usize = 3;
+    // Arb references for individual components near zeros and reduction boundaries.
+    for (u, m, component, want, rtol) in [
+        (5.114e17, 0.5, CN, -2.316_795_958_035_672_7e-5, 4e-15),
+        (9.497e15, 1e-17, SN, 1.153_144_476_208_473_7e-4, 1e-12),
+        (1.567e11, -1e-17, SN, 5.168_968_989_198_215e-6, 4e-15),
+        (4.365e11, -1e6, SN, 3.927_475_431_902_274_5e-7, 2e-14),
+        (1.7e-13, -1e28, AM, 1.207_747_637_678_762e-7, 2e-15),
+        (12.44, 1.0 - 1e-6, CN, -0.031_572_948_466_286_464, 4e-15),
+        (1e50, -1e30, AM, 4.372_423_752_376_923e63, 4e-15),
+        (1e155, -1e308, AM, 4.412_542_607_512_386_6e306, 4e-15),
+        (3e298, -1e22, AM, 1.763_966_513_095_502_3e308, 4e-15),
+        (1.504_204_081_631_388_7e32, 0.5, SN, -0.130_431_474_649_702_7, 4e-15),
+    ] {
+        let (sn, cn, dn, am) = xsf::ellipj(u, m);
+        let got = [sn, cn, dn, am][component];
+        assert!(
+            (got - want).abs() <= rtol * want.abs(),
+            "ellipj({u}, {m}).{component}: {got} != {want}",
+        );
     }
 }
 
