@@ -126,9 +126,21 @@ fn test_sph_bessel_complex_overflow() {
         // `exp(-x)` underflows and `2^e` overflows
         (16500, c(10000.0, 1.0), [c(-inf, inf), c(inf, -inf), c(-inf, -inf), c(inf, inf)]),
         // `1 / z` overflows, and the zero parts of `y_n(iy)` are exact
-        (0, c(0.0, 1e-310), [c(0.0, inf), c(-inf, 0.0), c(-FRAC_PI_2, -inf), c(inf, nan)]),
-        // NaN for a part below its error, `Re k_2 = 1.0472e-241` and `Im k_2' = -2.0944e-121`
-        (2, c(0.0, 1e-120), [c(0.0, -inf), c(inf, 0.0), c(nan, inf), c(-inf, nan)]),
+        (
+            0,
+            c(0.0, 1e-310),
+            [c(0.0, inf), c(-inf, 0.0), c(-FRAC_PI_2, -inf), c(inf, -5.235_987_755_983e-311)],
+        ),
+        (
+            2,
+            c(0.0, 1e-120),
+            [
+                c(0.0, -inf),
+                c(inf, 0.0),
+                c(1.047_197_551_196_597_6e-241, inf),
+                c(-inf, -2.094_395_102_393_195_5e-121),
+            ],
+        ),
         // `k_1(-1) = 0`, so the first step cancels
         (
             200,
@@ -185,6 +197,53 @@ fn test_sph_bessel_complex_overflow() {
         assert!(xsf::sph_bessel_k(n, z).re.is_nan());
         assert!(xsf::sph_bessel_k_prime(n, z).re.is_nan());
     }
+}
+
+#[test]
+fn test_sph_bessel_complex_overflow_small_part() {
+    let c = num_complex::c64;
+    let inf = f64::INFINITY;
+    let z = c(1e-155, 1e-155);
+    assert_eq!(xsf::sph_bessel_y(1, z), c(-0.5, inf));
+    assert_eq!(xsf::sph_bessel_y(3, z), c(inf, inf));
+    assert_eq!(xsf::sph_bessel_y_prime(2, z), c(-inf, -inf));
+    assert_eq!(xsf::sph_bessel_k(1, z), c(-FRAC_PI_2 / 2.0, -inf));
+    assert_eq!(xsf::sph_bessel_k_prime(2, c(1e-280, -1e-128)), c(-inf, inf));
+    let k = xsf::sph_bessel_k(3, c(-1e-240, 1e-105));
+    xsref::np_assert_allclose!([k.re, k.im], [inf, -9.424_777_960_769_381e286], rtol = 1e-15);
+}
+
+#[test]
+fn test_sph_bessel_k_complex_overflow_regular_term() {
+    let c = num_complex::c64;
+    let inf = f64::INFINITY;
+    let k = xsf::sph_bessel_k(33, c(0.0, 1.5e-8));
+    let dk = xsf::sph_bessel_k_prime(150, c(0.0, 1.0));
+    xsref::np_assert_allclose!(
+        [k.re, k.im, dk.re, dk.im],
+        [-inf, 2.079_016_698_259_102e-306, -inf, -2.082_131_431_103_169e-307],
+        rtol = 1e-13
+    );
+}
+
+#[test]
+fn test_sph_bessel_k_complex_overflow_subnormal_term() {
+    let c = num_complex::c64;
+    let inf = f64::INFINITY;
+    let tiny = f64::from_bits(1);
+    let z = c(0.0, tiny);
+    assert_eq!(xsf::sph_bessel_k(1, z), c(-inf, tiny));
+    assert_eq!(xsf::sph_bessel_k_prime(0, z), c(inf, -tiny));
+
+    let k = xsf::sph_bessel_k(5, c(-0.0, -1e-100));
+    let dk = xsf::sph_bessel_k_prime(2, z);
+    assert_eq!(k.im.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(dk.im.to_bits(), (-0.0_f64).to_bits());
+
+    // Arb puts the imaginary part just above half the smallest subnormal.
+    let k = xsf::sph_bessel_k(9, c(0.0, 1.003_253_566_725_987_9e-35));
+    assert_eq!(k.re, -inf);
+    assert!(k.im.to_bits() == tiny.to_bits() || k.im.is_nan());
 }
 
 /// As in xsf where the cylindrical `I` overflows in a part (`ierr = 2`): the exact `Im i_0` and
