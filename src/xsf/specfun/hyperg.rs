@@ -730,11 +730,19 @@ fn cchg_band(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> {
     // Kummer reflection reduces the peak term. Sterbenz's lemma makes b-a exact.
     let reflect = 0.5 * a <= b && b < 2.0 * a;
     let (a, w) = if reflect { (b - a, -z) } else { (a, z) };
-    cchg_fixed(a, b, w, r, if reflect { z } else { C64::ZERO }, None)
+    cchg_fixed(a, b, w, r, if reflect { z } else { C64::ZERO }, None, previous == C64::ZERO)
 }
 
 // DLMF 13.2.2 in backward (Horner) order, multiplied by exp(lift).
-fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, lift: C64, magnitude: Option<f64>) -> Option<C64> {
+fn cchg_fixed(
+    a: f64,
+    b: f64,
+    z: C64,
+    r: f64,
+    lift: C64,
+    magnitude: Option<f64>,
+    previous_zero: bool,
+) -> Option<C64> {
     use num_bigint::BigInt;
 
     // Bound the sum of Horner accumulator widths.
@@ -786,6 +794,11 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, lift: C64, magnitude: Option<f64>)
             || (q < 1.0 && log_term + 1.0 <= f64::from(growth - prec) + (-q).ln_1p() / LN_2);
         ends.then_some(Some((n, prec, growth)))
     })??;
+    let capped = growth - prec > target;
+    // Keep prior zero signs on capped plans. Allow a bit each for the tail and residual exp.
+    if capped && previous_zero && growth + exponent + 2 < MIN_SUBNORMAL_EXP - 1 {
+        return None;
+    }
     let (a, b, ab_shift) = fixed::pair(a, b);
     let (x, y, z_shift) = fixed::pair(z.re, z.im);
     let step = BigInt::from(1) << ab_shift;
@@ -803,7 +816,7 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, lift: C64, magnitude: Option<f64>)
     }
     let bits = i32::try_from(re.bits().max(im.bits())).ok()?;
     // The total error is <= 2^(1+growth-prec), the magnitude >= 2^(bits-1-prec).
-    if growth - prec > target && bits - growth - 2 < SIGNIFICAND_BITS {
+    if capped && bits - growth - 2 < SIGNIFICAND_BITS {
         return None;
     }
     let sum = |shift| Some(c64(fixed::to_f64(&re, shift)?, fixed::to_f64(&im, shift)?));
@@ -941,7 +954,7 @@ fn cchg_endpoints(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> 
             // Resolve disagreement beyond roundoff without a final Kummer rotation.
             if difference > rounding {
                 return Some(
-                    cchg_fixed(a.hi, b, z, r, C64::ZERO, Some(previous.linf_norm()))
+                    cchg_fixed(a.hi, b, z, r, C64::ZERO, Some(previous.linf_norm()), false)
                         .unwrap_or(previous),
                 );
             }
