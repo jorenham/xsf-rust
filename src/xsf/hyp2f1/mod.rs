@@ -3367,8 +3367,8 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
      * a polynomial through an Euler hypergeometric transformation.
      * (DLMF 15.8.1) */
     if euler() {
-        // Unlike in xsf, reverse an overflowing Euler polynomial where z/(z-1) is near 1.
-        if z_abs >= f64::EPSILON.recip() {
+        // Unlike in xsf, reverse a failed Euler sum where |1/(1-z)| is about sqrt(eps) or less.
+        if z_abs >= f64::EPSILON.sqrt().recip() {
             return polynomial::euler_large(a, b, c, z, z_abs);
         }
         return polynomial::euler(a, b, c, z, z_abs);

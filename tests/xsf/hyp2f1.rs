@@ -2455,6 +2455,15 @@ fn test_hyp2f1_c64_euler_power_underflow() {
 fn test_hyp2f1_c64_euler_polynomial_overflow() {
     // Arb at the exact binary64 inputs.
     for (a, b, c, z, expected) in [
+        (5.5, 1.5 + f64::EPSILON, 0.5, c64(-1e100, 0.0), c64(4.511_382_449_270_245_5e-167, 0.0)),
+        (
+            22.0,
+            1.0,
+            2.0,
+            c64(f64::EPSILON.recip() - 0.5, 0.0),
+            c64(-1.057_355_261_547_768_2e-17, 0.0),
+        ),
+        (24.0, 1.0, 2.0, c64(0.0, 4e15), c64(0.0, 1.086_956_521_739_130_5e-17)),
         (6.0, 1.0, 2.0, c64(1.341e154, 0.0), c64(-1.491_424_310_216_256_6e-155, 0.0)),
         (5.0, 1.0, 2.0, c64(0.0, 1.34e154), c64(0.0, 1.865_671_641_791_044_7e-155)),
         (12.0, 1.0, 2.0, c64(0.0, 1.21e61), c64(0.0, 7.513_148_009_015_778e-63)),
@@ -2471,6 +2480,17 @@ fn test_hyp2f1_c64_euler_polynomial_overflow() {
             assert!(
                 (actual - expected).norm() <= 2e-15 * expected.norm(),
                 "{actual:?} vs {expected:?}"
+            );
+        }
+    }
+    for (a, b) in [(4.5, -2.5), (-2.5, 4.5)] {
+        for sign in [-1.0, 1.0] {
+            let actual = xsf::hyp2f1(a, b, 0.5, c64(1e120, sign * 1e-208));
+            np_assert_allclose!(
+                [actual.re, actual.im],
+                [1.371_428_571_428_571_5e-26, -5.485_714_285_714_285e301 * sign],
+                rtol = 2e-15,
+                atol = 0.0
             );
         }
     }

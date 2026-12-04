@@ -5,7 +5,7 @@ use crate::utils::pow2;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 
-// (1-z)^p, on the lip of the cut that the sign of a zero Im z selects.
+/// (1-z)^p, on the lip of the cut that the sign of a zero Im z selects.
 pub(super) fn pow_1mz(z: C64, p: f64) -> C64 {
     let w = 1.0 - z;
     if w == C64::ZERO {
@@ -15,6 +15,12 @@ pub(super) fn pow_1mz(z: C64, p: f64) -> C64 {
     if !z.is_finite() {
         return w.powf(p);
     }
+    pow_1mz_times(z, p, |power| power)
+}
+
+/// Multiply a scaled (1-z)^p at finite z != 1 before restoring its near-axis component.
+pub(super) fn pow_1mz_times(z: C64, p: f64, product: impl FnOnce(ScaledC64) -> ScaledC64) -> C64 {
+    let w = 1.0 - z;
     // Unlike in xsf, where the square of p times the ratio of the components of 1-z underflows,
     // take the power of the larger one, on its lip of the cut, times 1 + i p t for the tilt t.
     // (compared as mantissas and exponents, as the scaled bound itself underflows)
@@ -40,18 +46,20 @@ pub(super) fn pow_1mz(z: C64, p: f64) -> C64 {
     if error > HYP2F1_RECUR_TOL && !certain {
         return C64::NAN;
     }
-    let mut value = scaled.to_c64();
-    // The linear term only reaches a component that vanishes on the axis.
-    if let Some((num, den)) = tilt {
+    let product = product(scaled);
+    let mut value = product.to_c64();
+    if let Some((num, den)) = tilt.filter(|_| mantissa.im == 0.0 || mantissa.re == 0.0) {
+        let ScaledC64 { mantissa, exponent } = product;
         let linear = |component: f64| {
             let [(p, ep), (num, en), (den, ed)] = [p, num, den].map(frexp_f64);
             ldexp_sat(p * component * num / den, exponent + f64::from(ep + en - ed))
         };
         // (a zero stays positive)
-        if mantissa.im == 0.0 {
-            value.im = linear(mantissa.re) + 0.0;
-        } else if mantissa.re == 0.0 {
-            value.re = 0.0 - linear(mantissa.im);
+        if mantissa.re != 0.0 {
+            value.im = (0.0 + value.im) + linear(mantissa.re);
+        }
+        if mantissa.im != 0.0 {
+            value.re = (0.0 + value.re) - linear(mantissa.im);
         }
     }
     value

@@ -1,4 +1,4 @@
-use super::power::{ScaledC64, ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt};
+use super::power::{ScaledC64, ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt, pow_1mz_times};
 use super::{
     Estimate, HYP2F1_MAX_FIXED_TERMS, hyp2f1_euler_cut_lip, hyp2f1_ferrers,
     hypergeometric_series_generator, series_eval_settled,
@@ -296,10 +296,11 @@ fn one_sign(b: f64, c: f64, n: u64, z: C64) -> bool {
     z.im == 0.0 && fixed(b) && fixed(c) && ((b < 0.0) == (c < 0.0)) == (z.re < 0.0)
 }
 
-// The sum of the terms up to z^n, and its estimated absolute error, for terms with an extra
-// relative uncertainty. The estimate is infinite where a coefficient denominator can overflow
-// and silently drop a term.
-fn estimated_sum(a: f64, b: f64, c: f64, n: u64, z: C64, relative: f64) -> Estimate {
+/// The sum through z^n and its absolute error, including extra relative uncertainty in the terms.
+fn estimated_sum<T>(a: T, b: T, c: T, n: u64, z: C64, relative: f64) -> Estimate
+where
+    T: Copy + Into<f64> + core::ops::Add<f64, Output: Into<f64>>,
+{
     let mut terms = hypergeometric_series_generator(a, b, c, z);
     let mut mass = 0.0;
     let value = series_eval_fixed_length(
@@ -312,7 +313,7 @@ fn estimated_sum(a: f64, b: f64, c: f64, n: u64, z: C64, relative: f64) -> Estim
         n + 1,
     );
     let n = n as f64;
-    let error = if (n * (c.abs() + n)).is_finite() {
+    let error = if (n * (c.into().abs() + n)).is_finite() {
         ((6.0 * n + 8.0) * f64::EPSILON + relative) * mass
     } else {
         f64::INFINITY
@@ -421,6 +422,7 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     }
 }
 
+/// Retry a nonfinite Euler result at finite large z by reversing the polynomial.
 #[cold]
 pub(super) fn euler_large(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let value = euler(a, b, c, z, z_abs);
@@ -447,8 +449,7 @@ fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     let lead = hyp2f1_poly_dd(-n, b, c, 1.0).filter(|lead| lead.m != 0.0)?;
     let d = Dd::new(b) - a + 1.0;
     let w = 1.0 / (1.0 - z);
-    let terms = n as u64;
-    let sum = estimated_sum(-n, b, d.hi, terms, w, rounding_change(d.hi, d.lo, terms));
+    let sum = estimated_sum(Dd::new(-n), Dd::new(b), d, n as u64, w, 0.0);
     if !sum.accurate() {
         return None;
     }
@@ -457,7 +458,7 @@ fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
         exponent: f64::from(lead.e),
     }
     .normalized();
-    let value = (one_minus_z_pow_sqrt(z, -b) * lead * sum.value).to_c64();
+    let value = pow_1mz_times(z, -b, |power| power * lead * sum.value);
     value.is_finite().then_some(value)
 }
 
