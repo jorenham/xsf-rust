@@ -83,10 +83,10 @@ trait Stirling1Value: Clone + From<u32> + One + Zero {
 
     fn try_add(&self, rhs: &Self) -> Option<Self>;
     fn try_mul(&self, rhs: &Self) -> Option<Self>;
-    fn try_mul_factor(self, factor: u32) -> Option<Self> {
+    fn try_mul_factor(&self, factor: u32) -> Option<Self> {
         self.try_mul(&Self::from(factor))
     }
-    fn try_mul_ratio(self, numerator: u32, denominator: u32) -> Option<Self>;
+    fn try_mul_ratio(&self, numerator: u32, denominator: u32) -> Option<Self>;
 }
 
 impl Stirling1Value for u128 {
@@ -101,7 +101,7 @@ impl Stirling1Value for u128 {
         self.checked_mul(*rhs)
     }
 
-    fn try_mul_ratio(self, numerator: u32, denominator: u32) -> Option<Self> {
+    fn try_mul_ratio(&self, numerator: u32, denominator: u32) -> Option<Self> {
         // The undivided product is at most a term of the final sum, or 4 C(n, 4) < 2^126 for d = 2.
         Some(self.checked_mul(Self::from(numerator))? / Self::from(denominator))
     }
@@ -118,11 +118,11 @@ impl Stirling1Value for BigUint {
         Some(self * rhs)
     }
 
-    fn try_mul_factor(self, factor: u32) -> Option<Self> {
+    fn try_mul_factor(&self, factor: u32) -> Option<Self> {
         Some(self * factor)
     }
 
-    fn try_mul_ratio(self, numerator: u32, denominator: u32) -> Option<Self> {
+    fn try_mul_ratio(&self, numerator: u32, denominator: u32) -> Option<Self> {
         Some(self * numerator / denominator)
     }
 }
@@ -138,7 +138,7 @@ impl Stirling1Value for f64 {
         Some(*self * *rhs)
     }
 
-    fn try_mul_ratio(self, numerator: u32, denominator: u32) -> Option<Self> {
+    fn try_mul_ratio(&self, numerator: u32, denominator: u32) -> Option<Self> {
         Some(self * (Self::from(numerator) / Self::from(denominator)))
     }
 }
