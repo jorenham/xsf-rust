@@ -8,7 +8,7 @@ use core::f64::consts::{FRAC_PI_2, LN_2, LOG2_E, PI};
 
 use num_complex::Complex64;
 
-use crate::utils::{MIN_SUBNORMAL_EXP, neg_if_odd, neg_one_pow, next_down_nonneg};
+use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_EPSILON, neg_if_odd, neg_one_pow, next_down_nonneg};
 use crate::xsf::amos::MACH;
 use crate::xsf::bessel::{
     cyl_bessel_i_c64, cyl_bessel_j_c64, cyl_bessel_j_f64, cyl_bessel_k_c64, cyl_bessel_k_f64,
@@ -273,7 +273,9 @@ fn sph_bessel_overflow(n: i64, z: C64, s: f64, g_m1: C64, g_0: C64, x: f64) -> O
     let exp2 = |g: C64| frexp_f64(g.linf_norm()).1;
     // `1 / z = 2^-m / w`, as `1 / z` overflows for tiny `z`
     let m = exp2(z).min(0);
-    let rw = C64::ONE / z.ldexp(-m);
+    let w = z.ldexp(-m);
+    let rw = C64::ONE / w;
+    let tiny_z = r <= SQRT_EPSILON;
     // The partwise bound `|a b|` for `a >= 0`
     let abs_mul = |a: C64, b: C64| {
         let (re, im) = (b.re.abs(), b.im.abs());
@@ -290,6 +292,52 @@ fn sph_bessel_overflow(n: i64, z: C64, s: f64, g_m1: C64, g_0: C64, x: f64) -> O
         (f_0.ldexp(-de), f_1.ldexp(-de), e + i64::from(de - m))
     };
 
+    // `exp(-x) = 2^q exp(t)` for `|t| <= ln(2) / 2` (reduced in double-double), so that only the
+    // final `ldexp` can overflow
+    let q = (-x * LOG2_E).round();
+    let exp_t = (-f64::from(LOG2 * q + x)).exp();
+    // The error is the smaller of the normwise `tol |f|` and the partwise `tol_a |a / z|`
+    let [tol, tol_a] = [GROWTH_MAX, ROUNDINGS].map(|c| c * np1(n) * f64::EPSILON);
+    // `p 2^e exp(t)` for a part, with its own scale so that a subnormal one rounds only once
+    let part = |p: f64, err: f64, e: i64| {
+        // The singular part on the imaginary axis is real or imaginary.
+        if z.re == 0.0 && g_m1.re == 0.0 && g_0.im == 0.0 && p == 0.0 {
+            return p;
+        }
+        let (p, ep) = frexp_f64(p);
+        let (err, e) = (err.ldexp(-ep), (e + i64::from(ep)).clamp(-E_MAX, E_MAX) as i32);
+        let [lo, hi] = [-err, err].map(|d| ((p.abs() + d) * exp_t).ldexp(e).is_finite());
+        if p.abs() >= err && (!lo || hi && err <= SQRT_EPSILON * p.abs()) {
+            (p * exp_t).ldexp(e)
+        } else {
+            f64::NAN
+        }
+    };
+    // Unlike in xsf, use the first two Laurent terms on tiny diagonals.
+    // Successive terms lie on perpendicular axes when the leading term is axial.
+    if tiny_z && z.re.abs() == z.im.abs() {
+        let (p, e) = (0..n).fold((g_0.re * rw, q as i64 - i64::from(m)), |(p, e), k| {
+            let (_, p, e) = rescale(C64::ZERO, (2 * k + 1) as f64 * p * rw, e);
+            (p, e)
+        });
+        let w2 = w * w;
+        let c = -s / (2.0 * (2.0 * n as f64 - 1.0));
+        let eval = |p: C64, e: i64, c: f64| {
+            let a = c * p * w2;
+            let component = |p: f64, a: f64| {
+                let (v, e) = if p == 0.0 {
+                    (a, e + 2 * i64::from(m))
+                } else {
+                    (p, e)
+                };
+                part(v, tol_a * v.abs(), e)
+            };
+            c64(component(p.re, a.re), component(p.im, a.im))
+        };
+        let nf = np1(n);
+        return Some((eval(p, e, c), eval(-nf * p * rw, e - i64::from(m), c * (nf - 2.0) / nf)));
+    }
+
     // `g_k` in units of `2^e`, so that only the result overflows (all `n` steps, as each one turns
     // the phase), and its partwise bound `a_k >= |g_k|` plus the underflow, in units of `2^e_a` as
     // it can grow much faster
@@ -304,27 +352,6 @@ fn sph_bessel_overflow(n: i64, z: C64, s: f64, g_m1: C64, g_0: C64, x: f64) -> O
             )
         });
 
-    // `exp(-x) = 2^q exp(t)` for `|t| <= ln(2) / 2` (reduced in double-double), so that only the
-    // final `ldexp` can overflow
-    let q = (-x * LOG2_E).round();
-    let exp_t = (-f64::from(LOG2 * q + x)).exp();
-    // The error is the smaller of the normwise `tol |f|` and the partwise `tol_a |a / z|`
-    let [tol, tol_a] = [GROWTH_MAX, ROUNDINGS].map(|c| c * np1(n) * f64::EPSILON);
-    // `p 2^e exp(t)` for a part, with its own scale so that a subnormal one rounds only once
-    let part = |p: f64, err: f64, e: i64| {
-        // `y_n(iy)` is real or imaginary
-        if s < 0.0 && z.re == 0.0 && p == 0.0 {
-            return p;
-        }
-        let (p, ep) = frexp_f64(p);
-        let (err, e) = (err.ldexp(-ep), (e + i64::from(ep)).clamp(-E_MAX, E_MAX) as i32);
-        let [lo, hi] = [-err, err].map(|d| ((p.abs() + d) * exp_t).ldexp(e).is_finite());
-        if p.abs() >= err && (!lo || hi && err <= f64::EPSILON.sqrt() * p.abs()) {
-            (p * exp_t).ldexp(e)
-        } else {
-            f64::NAN
-        }
-    };
     // `f = g 2^e exp(-x) / z`, with the error from `a 2^e_a`
     let d_a = e_a - e;
     let scale = |g: C64, a: C64, e: i64| {
@@ -822,6 +849,24 @@ fn sph_bessel_k_c64(n: i64, z: C64) -> C64 {
 
 /// [`sph_bessel_overflow`] of `k_n`, from `k_(-1) = k_0`
 fn sph_bessel_k_overflow(n: i64, z: C64) -> Option<(C64, C64)> {
+    // Unlike in xsf, separate k_n's singular and regular terms near the imaginary axis.
+    let r = z.norm();
+    if z.re.abs() <= z.im.abs() && r <= 1.0 {
+        let (f, df) =
+            sph_bessel_overflow(n, z, 1.0, -FRAC_PI_2 * z.sinh(), FRAC_PI_2 * z.cosh(), 0.0)?;
+        let c = -neg_one_pow(n) * FRAC_PI_2;
+        let i = if r <= SQRT_EPSILON {
+            sph_bessel_tiny(n, z)
+        } else {
+            sph_bessel_i_c64(n, z)
+        };
+        let di = if n == 0 && r <= SQRT_EPSILON {
+            sph_bessel_tiny(1, z)
+        } else {
+            sph_bessel_i_jac_c64(n, z)
+        };
+        return Some((f + c * i, df + c * di));
+    }
     let g = FRAC_PI_2 * C64::cis(-z.im);
     sph_bessel_overflow(n, z, 1.0, g, g, z.re)
 }
