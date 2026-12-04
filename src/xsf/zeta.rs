@@ -8,12 +8,17 @@
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_8, LN_2, PI, TAU};
 
-use crate::utils::{LN_PI, LN_TAU, neg_if_odd, neg_one_pow, pow2};
+use crate::ext::ln_dd;
+use crate::utils::{LN_PI, LN_TAU, neg_if_odd, neg_one_pow};
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_2_PI_DD, LN_SQRT_2PI_DD};
+use crate::xsf::cephes::LGAM_STIRLING_MIN;
+use crate::xsf::cephes::dd_real::{
+    DoubleDouble as Dd, FRAC_2_PI_DD, FRAC_PI_2_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64,
+};
 use crate::xsf::gamma::cgamma;
 use crate::xsf::log::clog1p;
-use crate::xsf::loggamma::cloggamma;
+use crate::xsf::loggamma::{cloggamma, stirling_poly};
+use crate::xsf::phase::{Quadrant, trig_series};
 use crate::xsf::tools::kahan_step;
 
 /// `std::pow(x, z)` for real `x > 0` and complex `z`, as in libstdc++
@@ -575,20 +580,22 @@ fn zeta_reflection_log_factor(z: C64) -> C64 {
     t1 + t2 + t3 + t4
 }
 
+/// Height at which `exp(-pi * |Im z|)` reaches `1/2`.
+const REFLECTION_HEIGHT: f64 = LN_2 / PI;
+
 fn zeta_reflection(z: C64) -> C64 {
     let w = 1.0 - z;
     let sine_power = 2.0 * rpow(TAU, z - 1.0) * (z / 2.0).sinpi();
     let mut factor = sine_power * cgamma(w);
-    let finite = factor.is_finite();
-    // Unlike in xsf, use Cartesian scaling for underflow or overflow near the real axis.
-    // For pi |Im z| < ln(2), the fallback subtracts numbers within a factor of two.
-    if z.im.abs() < LN_2 / PI
-        && (!finite || sine_power.re.abs().min(sine_power.im.abs()) < f64::MIN_POSITIVE)
+    // Unlike in xsf, scale the reflection for Gamma overflow or underflow near the axis.
+    if (!factor.is_finite() && sine_power.is_finite())
+        || (z.im.abs() < REFLECTION_HEIGHT
+            && sine_power.re.abs().min(sine_power.im.abs()) < f64::MIN_POSITIVE)
     {
         return zeta_reflection_scaled(z);
     }
     let result = zeta_right_halfplane(w);
-    if !finite {
+    if !factor.is_finite() {
         let log_factor = zeta_reflection_log_factor(z);
         factor = log_factor.exp();
         if !factor.is_finite() && result != C64::ONE {
@@ -609,28 +616,69 @@ fn zeta_reflection(z: C64) -> C64 {
     }
 }
 
-/// zeta(z) = 2^z * pi^(z-1) * sin(pi*z/2) * gamma(1 - z) * zeta(1 - z) (DLMF 25.4.2)
-fn zeta_reflection_scaled(z: C64) -> C64 {
-    // Lift tiny heights to about the fourth root of min normal so height^2 stays normal.
-    const MIN_HEIGHT: f64 = pow2((f64::MIN_EXP - 1) / 4);
-    let lifted = c64(z.re, z.im.abs().max(MIN_HEIGHT).copysign(z.im));
-    let w = 1.0 - lifted;
-    let log_gamma = cloggamma(w);
-    let log_scale = z.re.mul_add(LN_TAU, log_gamma.re) - LN_PI;
-    let phase = lifted.im.mul_add(LN_TAU, log_gamma.im);
-    let sine = (lifted / 2.0).sinpi();
-    let product = C64::cis(phase) * sine * zeta_right_halfplane(w);
-    if lifted.im == z.im {
-        return product.mul_exp(log_scale);
+/// Cosine and sine of a phase in quarter turns, with exact zeros on the axes.
+fn reflection_cos_sin(turns: Dd) -> (Dd, Dd) {
+    let n = turns.hi.round();
+    let x = (turns - n) * FRAC_PI_2_DD;
+    let square = -(x * x);
+    Quadrant::from_index((n % 4.0) as i64 as u64)
+        .rotate(x * trig_series(square, 1), trig_series(square, 0))
+}
+
+/// Real and imaginary parts of `log(2 Gamma(w) / (2 pi)^w)` for `w = 1 - z`.
+fn reflection_scale_phase(z: C64) -> (Dd, Dd) {
+    let w = 1.0 - z;
+    if w.re < LGAM_STIRLING_MIN {
+        let g = cloggamma(w);
+        return (Dd::new(z.re.mul_add(LN_TAU, g.re) - LN_PI), Dd::new(z.im.mul_add(LN_TAU, g.im)));
     }
-    let log_ratio = (z.im.abs() / MIN_HEIGHT).ln();
-    // The real part is quadratic in the height at a trivial zero.
-    let real_scale = if sine.re == 0.0 {
-        log_scale + 2.0 * log_ratio
+    let x = 1.0 - Dd::new(z.re);
+    let r = w.im / x;
+    let norm_sq = r * r + 1.0;
+    let log_r_tau = ln_dd(x) + 0.5 * norm_sq.log() - 2.0 * LN_SQRT_2PI_DD;
+    let arg = r.atan2(Dd::ONE);
+    let inv = 1.0 / w;
+    let inv_sq = inv * inv;
+    let tail = inv * inv_sq * stirling_poly(inv_sq, true);
+    // Keep 1/(12w) in double-double for exponent rounding.
+    let leading = (1.0 / x) / (norm_sq * 12.0);
+    let scale = x * (log_r_tau - 1.0) - w.im * arg - 0.5 * log_r_tau + LOG2 + leading + tail.re;
+    let phase = w.im * log_r_tau + x * (arg - r) - 0.5 * arg - r * leading + tail.im;
+    (scale, phase)
+}
+
+/// Evaluate the reflected product with a separate binary exponent for each component.
+fn zeta_reflection_scaled(z: C64) -> C64 {
+    // Lift tiny heights so the quadratic real part at an exact trivial zero stays normal.
+    let lift = ((f64::MIN_EXP - 1) / 4 - frexp_f64(z.im).1).max(0);
+    let z = c64(z.re, ldexp_f64(z.im, lift));
+    let (scale, phase) = reflection_scale_phase(z);
+    let (cos, sin) = reflection_cos_sin(Dd::new(z.re));
+    let b = FRAC_PI_2_DD * z.im;
+    let (ch, sh, scale) = if z.im.abs() < REFLECTION_HEIGHT {
+        let square = b * b;
+        (trig_series(square, 0), b * trig_series(square, 1), scale)
     } else {
-        log_scale
+        // Factor exp(|b|)/2 out of cosh and sinh beyond the cancellation region.
+        let e = (-2.0 * b.abs()).exp();
+        (e + 1.0, (1.0 - e) * z.im.signum(), scale + (b.abs() - LOG2))
     };
-    c64(product.mul_exp(real_scale).re, product.mul_exp(log_scale + log_ratio).im)
+    // The rotation can cancel to less than one ulp of either product.
+    let (c, s) = reflection_cos_sin(phase * FRAC_2_PI_DD);
+    let (re, im) = (sin * ch, cos * sh);
+    let product = c64((c * re - s * im).hi, (c * im + s * re).hi) * zeta_right_halfplane(1.0 - z);
+    // Beyond the exponent range of ldexp, every nonzero component overflows even after lifting.
+    let (exponent, mantissa) = if scale.hi < f64::from(i32::MAX) * LN_2 {
+        let exponent = (scale.hi / LN_2).round();
+        (exponent as i32, (scale - LOG2 * exponent).hi.exp())
+    } else {
+        (i32::MAX, 1.0)
+    };
+    let real_lift = if sin == 0.0 { 2 * lift } else { 0 };
+    c64(
+        ldexp_f64(product.re * mantissa, exponent - real_lift),
+        ldexp_f64(product.im * mantissa, exponent - lift),
+    )
 }
 
 /// Taylor coefficients of zeta(z) - 1/(z - 1) at z = 0 (DLMF 25.2.4), highest degree first,
