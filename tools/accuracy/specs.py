@@ -4946,6 +4946,7 @@ def r_jacobi_theta(j, z, q):
 def sample_theta_peak(r: Random) -> tuple[int, float, float]:
     j = r.randint(1, 4)
     gap = LU(1e-12, 1e-4).sample(r)
+    # Negative nomes exchange the theta_3 and theta_4 peaks.
     negative = j >= 3 and r.getrandbits(1)
     q = -(1 - gap) if negative else 1 - gap
     shift = math.pi / 2 if j in (1, 3 if negative else 4) else 0

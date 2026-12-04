@@ -33,7 +33,7 @@ pub trait JacobiThetaArg: crate::sealed::Sealed {
 /// The value defined by the Fourier series in [DLMF 20.2(i)](https://dlmf.nist.gov/20.2#i).
 /// At $q=0$, the values are $0,0,1,1$ in index order. The functions $\theta_1$ and $\theta_2$
 /// use the principal fourth root of $q$, with value $|q|^{1/4}e^{i\pi/4}$ for negative real $q$.
-/// For real inputs with $q<0$, these two indices return NaN, except that $\theta_1(0,q)=0$
+/// For the `f64` overload with $q<0$, these two indices return NaN, except that $\theta_1(0,q)=0$
 /// for $-1<q<0$. A nonfinite argument or $|q|\ge 1$ gives NaN.
 ///
 /// # Types
