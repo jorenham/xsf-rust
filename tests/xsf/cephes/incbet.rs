@@ -481,6 +481,7 @@ fn test_log_betainc_tails() {
     for (a, b, x, expected, rtol) in [
         (f64::MIN_POSITIVE, 1e308, 5e-309, -708.976_641_404_308_9, 5e-15),
         (1e36, 1.9e37, 0.05, -2.548_265_104_917_187_4e-29, 5e-14),
+        (2.24e37, 4.256e38, 0.05, -5.041_287_266_413_95e-309, 1e-12),
     ] {
         xsref::np_assert_allclose!(
             &[xsf::log_betaincc(a, b, x)],

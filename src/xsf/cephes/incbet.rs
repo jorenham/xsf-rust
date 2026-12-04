@@ -1178,7 +1178,9 @@ fn log_betainc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
     }
     let p = if flag { 1.0 - t } else { t };
     if p > 0.5 {
-        (-incbet_xy(b, a, y, x, None)).ln_1p()
+        let (q, swapped) = incbet_tail::<true>(b, a, y, x, None);
+        let q = if swapped { 1.0 - q } else { q };
+        (-q).ln_1p()
     } else if p < f64::MIN_POSITIVE {
         incbet_log_tail(a, b, x, y)
     } else {
