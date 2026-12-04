@@ -39,13 +39,13 @@ impl Quadrant {
 
 // A phase of `quadrant` quarter turns plus `angle`.
 // The exact reducers give |angle| <= pi/4.
-pub(super) struct ReducedPhase {
+pub(crate) struct ReducedPhase {
     pub(super) quadrant: Quadrant,
     pub(super) angle: f64,
 }
 
 impl ReducedPhase {
-    pub(super) fn new(index: u64, angle: f64) -> Self {
+    pub(crate) fn new(index: u64, angle: f64) -> Self {
         Self {
             quadrant: Quadrant::from_index(index),
             angle,
@@ -53,7 +53,7 @@ impl ReducedPhase {
     }
 
     // Return (cos, sin) of the phase.
-    pub(super) fn cos_sin(&self) -> (f64, f64) {
+    pub(crate) fn cos_sin(&self) -> (f64, f64) {
         let (sin, cos) = self.angle.sin_cos();
         self.quadrant.rotate(sin, cos)
     }
@@ -154,29 +154,39 @@ fn quadrant_window(mantissa: u128, exponent: i32) -> [u64; 4] {
     read_quadrant_window(&[lo, mid, hi, top, next], offset)
 }
 
-/// Double-double cosine of a finite binary64 angle.
-#[cold]
+/// Reduce a finite angle to a double-double remainder and its quadrant.
 #[expect(clippy::cast_possible_wrap, reason = "the word widths fit i32")]
-pub(super) fn cos_dd(theta: f64) -> Dd {
+pub(crate) fn reduce_radians_dd(theta: f64) -> (Dd, i32) {
     const HALF: i32 = u32::BITS as i32;
     const WORD: i32 = u64::BITS as i32;
 
-    let theta = theta.abs();
-    let (quadrant, r) = if theta <= FRAC_PI_4 {
-        (0, Dd::new(theta))
+    if theta.abs() <= FRAC_PI_4 {
+        return (Dd::new(theta), 0);
+    }
+    let (mantissa, exponent) = decompose(theta);
+    let [q, lo, mid, hi] = quadrant_window(u128::from(mantissa), exponent);
+    // Center the fraction as a signed fixed-point number about the nearest quadrant.
+    let r = Dd::new(f64::from((hi >> HALF) as i32) * pow2(-HALF))
+        + f64::from(hi as u32) * pow2(-WORD)
+        + f64::from((mid >> HALF) as u32) * pow2(-WORD - HALF)
+        + f64::from(mid as u32) * pow2(-2 * WORD)
+        + f64::from((lo >> HALF) as u32) * pow2(-2 * WORD - HALF)
+        + f64::from(lo as u32) * pow2(-3 * WORD);
+    let quadrant = (q + (hi >> (WORD - 1))) as i32;
+    let angle = r * FRAC_PI_2_DD;
+    let (angle, quadrant) = if theta < 0.0 {
+        (-angle, -quadrant)
     } else {
-        let (mantissa, exponent) = decompose(theta);
-        let [q, lo, mid, hi] = quadrant_window(u128::from(mantissa), exponent);
-        // Center the fraction as a signed fixed-point number about the nearest quadrant.
-        let r = Dd::new(f64::from((hi >> HALF) as i32) * pow2(-HALF))
-            + f64::from(hi as u32) * pow2(-WORD)
-            + f64::from((mid >> HALF) as u32) * pow2(-WORD - HALF)
-            + f64::from(mid as u32) * pow2(-2 * WORD)
-            + f64::from((lo >> HALF) as u32) * pow2(-2 * WORD - HALF)
-            + f64::from(lo as u32) * pow2(-3 * WORD);
-        (q + (hi >> (WORD - 1)), r * FRAC_PI_2_DD)
+        (angle, quadrant)
     };
-    let odd = (quadrant & 1) as i32;
+    (angle, quadrant.rem_euclid(4))
+}
+
+/// Double-double cosine of a finite binary64 angle.
+#[cold]
+pub(super) fn cos_dd(theta: f64) -> Dd {
+    let (r, quadrant) = reduce_radians_dd(theta.abs());
+    let odd = quadrant & 1;
     let square = -(r * r);
     // At |r| <= pi/4, the first omitted cosine term (pi/4)^28 / 28! is below 2^-107.
     let mut sum = Dd::ONE;
@@ -184,7 +194,7 @@ pub(super) fn cos_dd(theta: f64) -> Dd {
         let j = 2 * k + odd;
         sum = Dd::ONE + sum * square / f64::from(j * (j - 1));
     }
-    match Quadrant::from_index(quadrant) {
+    match Quadrant::from_index(quadrant as u64) {
         Quadrant::Zero => sum,
         Quadrant::QuarterTurn => -r * sum,
         Quadrant::HalfTurn => -sum,

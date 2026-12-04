@@ -451,7 +451,7 @@ fn ellipj_real_reduced(u: f64, m: f64) -> (f64, f64, f64, f64) {
     } else {
         (s, c, d)
     };
-    let quadrant = quarter_index(q);
+    let quadrant = q.integer_mod(4);
     let side = if quadrant < 2 { 1.0 } else { -1.0 };
     let angle = (side * s).atan2(side * c);
     let am = (FRAC_PI_2_DD * (q - f64::from(quadrant & 1)) + angle).hi;
@@ -544,7 +544,7 @@ fn ellipj_c64(u: C64, m: f64) -> [C64; 4] {
             angle.abs().copysign(x)
         } else {
             // Use the rotated component signs to lift the phase before rounding.
-            let quadrant = quarter_index(q);
+            let quadrant = q.integer_mod(4);
             let sn_re_negative = sn.re.is_sign_negative();
             let wrap = match quadrant {
                 0 => false,
@@ -561,10 +561,6 @@ fn ellipj_c64(u: C64, m: f64) -> [C64; 4] {
         }
     };
     [sn, cn, dn, c64(am, t.asinh())]
-}
-
-fn quarter_index(q: Dd) -> i32 {
-    (q.hi % 4.0 + q.lo % 4.0).rem_euclid(4.0) as i32
 }
 
 enum ReductionError {
@@ -693,7 +689,7 @@ fn ellipj_reduced(
         (s, c)
     };
     let d = dn(c);
-    let quadrant = quarter_index(q);
+    let quadrant = q.integer_mod(4);
     let (s, c, d) = if quadrant % 2 == 0 {
         (s, c, d)
     } else {

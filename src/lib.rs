@@ -24,6 +24,7 @@
 //!
 //! | Function         | Description                                                 |
 //! | ---------------- | ----------------------------------------------------------- |
+//! | [`jacobi_theta`] | Jacobi theta functions of the nome $q$                      |
 //! | [`ellipj`]       | Jacobian elliptic functions                                 |
 //! | [`ellipk`]       | Complete elliptic integral of the first kind                |
 //! | [`ellipkm1`]     | Complete elliptic integral of the first kind around $m = 1$ |

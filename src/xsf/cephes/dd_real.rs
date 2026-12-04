@@ -349,7 +349,7 @@ impl PartialOrd<f64> for DoubleDouble {
 
 impl DoubleDouble {
     #[inline]
-    pub(crate) fn mul_pwr2(self, rhs: f64) -> Self {
+    pub(crate) const fn mul_pwr2(self, rhs: f64) -> Self {
         /* double-double * double,  where double is a power of 2. */
         Self {
             hi: self.hi * rhs,
@@ -366,6 +366,12 @@ impl DoubleDouble {
     #[inline]
     pub(crate) fn is_integer(self) -> bool {
         self.hi.fract() == 0.0 && self.lo.fract() == 0.0
+    }
+
+    /// Euclidean remainder of an integer-valued double-double for a positive modulus.
+    pub(crate) fn integer_mod(self, modulus: i32) -> i32 {
+        let m = f64::from(modulus);
+        (self.hi % m + self.lo % m).rem_euclid(m) as i32
     }
 
     pub(crate) fn floor(self) -> Self {

@@ -1,0 +1,295 @@
+use core::f64::consts::{FRAC_1_SQRT_2, PI};
+
+use num_complex::Complex;
+
+use crate::ext::ln_dd;
+use crate::utils::{Integer, SQRT_EPSILON, mul_exp, neg_if_odd, neg_one_pow};
+use crate::xsf::c64::{C64, c64};
+use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64};
+use crate::xsf::{ReducedPhase, reduce_radians_dd};
+use crate::{cospi, sinpi};
+
+mod real;
+
+const PI_DD: Dd = FRAC_PI_2_DD.mul_pwr2(2.0);
+
+/// Argument type for [`jacobi_theta`].
+pub trait JacobiThetaArg: crate::sealed::Sealed {
+    /// Evaluate the Jacobi theta function with index `j` and nome `q`.
+    fn jacobi_theta(self, j: i32, q: Self) -> Self;
+}
+
+/// Jacobi theta function $\theta_j(z,q)$ with nome $q$
+///
+/// # Arguments
+///
+/// - `J` selects $\theta_1$, $\theta_2$, $\theta_3$, or $\theta_4$.
+///   Other values fail to compile.
+/// - `z` is the argument in radians.
+/// - `q` is the nome $e^{i\pi\tau}$, with $|q|<1$.
+///
+/// # Returns
+///
+/// The Fourier series in [DLMF 20.2(i)](https://dlmf.nist.gov/20.2#i), with:
+///
+/// - $q^{1/4}$ in $\theta_1$ and $\theta_2$ the principal root, $|q|^{1/4}e^{i\pi/4}$ for $q<0$
+/// - NaN for $\theta_1$ and $\theta_2$ in the `f64` overload with $q<0$, except $\theta_1(0,q)=0$
+/// - NaN if `z` is not finite or $|q|\ge 1$
+///
+/// # Types
+///
+/// Both arguments `z` and `q` and the result have the same type, [`f64`] or [`Complex<f64>`].
+///
+/// # See also
+///
+/// - [`ellipj`](crate::ellipj) computes the Jacobi elliptic functions.
+/// - [`ellipk`](crate::ellipk) computes the complete elliptic integral of the first kind.
+#[must_use]
+#[inline]
+pub fn jacobi_theta<const J: u8, T: JacobiThetaArg>(z: T, q: T) -> T {
+    const { assert!(1 <= J && J <= 4, "Jacobi theta index must be in 1..=4") };
+    z.jacobi_theta(J.into(), q)
+}
+
+impl JacobiThetaArg for f64 {
+    fn jacobi_theta(self, j: i32, q: f64) -> f64 {
+        if !self.is_finite() || !(q.abs() < 1.0) {
+            return f64::NAN;
+        }
+        if q < 0.0 && (j == 2 || (j == 1 && self != 0.0)) {
+            return f64::NAN;
+        }
+        real::theta(j, self, q)
+    }
+}
+
+impl JacobiThetaArg for Complex<f64> {
+    fn jacobi_theta(self, j: i32, q: Self) -> Self {
+        theta_complex(j, self.into(), q.into()).into()
+    }
+}
+
+// An odd shift of tau exchanges theta_3 and theta_4.
+fn shift_nome(j: i32, odd: bool) -> i32 {
+    if odd && j >= 3 { 7 - j } else { j }
+}
+
+// theta_j(x + k*pi/2) as a signed theta function of x.
+fn real_shift(j: i32, k: i32) -> (i32, f64) {
+    if j >= 3 {
+        return (shift_nome(j, !k.is_even()), 1.0);
+    }
+    let quadrant = j - 1 + k;
+    (1 + quadrant % 2, neg_one_pow(quadrant / 2))
+}
+
+fn theta_complex(j: i32, z: C64, q: C64) -> C64 {
+    let q_max = q.linf_norm();
+    if !z.is_finite() || !q.is_finite() || q_max >= 1.0 {
+        return C64::NAN;
+    }
+    if q == C64::ZERO || (z.is_real() && q.is_real()) {
+        let value = real::theta(j, z.re, q.re);
+        return if q.re < 0.0 && j <= 2 {
+            let v = FRAC_1_SQRT_2 * value;
+            c64(v, v)
+        } else {
+            value.into()
+        };
+    }
+
+    // Scale before squaring, including subnormal nomes.
+    let (_, e) = frexp_f64(q_max);
+    let re = Dd::new(q.re).ldexp(-e);
+    let im = Dd::new(q.im).ldexp(-e);
+    let log_r = ln_dd(re * re + im * im).mul_pwr2(0.5) + LOG2 * f64::from(e);
+    if log_r >= 0.0 {
+        return C64::NAN;
+    }
+    if j == 1 && z == C64::ZERO {
+        return C64::ZERO;
+    }
+    let b = -log_r / PI_DD;
+    let (x, k) = reduce_radians_dd(z.re);
+    let (j, sign) = real_shift(j, k);
+    if q.re == 0.0 && j >= 3 && (x == 0.0 || z.is_real() || q_max < SQRT_EPSILON) {
+        // theta_3(z, i*r) = theta_3(2*z, r^4) + i*sign(r)*theta_2(2*z, r^4).
+        let t = -log_r.hi;
+        let odd_sign = neg_if_odd(j - 3, q.im.signum());
+        if z.im.abs() <= (t * (MAXLOG + t)).sqrt() {
+            let at = |i| {
+                modular_theta(i, x.mul_pwr2(2.0), (2.0 * z.im).into(), Dd::ZERO, 4.0 * b, Dd::ZERO)
+            };
+            let even = at(3);
+            let odd = at(2);
+            let sum = even + odd_sign * c64(-odd.im, odd.re);
+            // Keep (|even| + |odd|) / |sum| <= 4 in the max norm.
+            if !sum.is_nan() && sum.linf_norm() >= 0.5 * even.linf_norm().max(odd.linf_norm()) {
+                return sum;
+            }
+        } else if x == 0.0 {
+            // At x = 0 the nearest term in each sum is at least exp(y^2/t - t).
+            return c64(f64::INFINITY, odd_sign * f64::INFINITY);
+        }
+    }
+    // Measure the angle of -q in the left half-plane.
+    let (angle, phase) = if q.re < 0.0 {
+        let phase = if j >= 3 {
+            0.0
+        } else if q.im < 0.0 {
+            -0.25
+        } else {
+            0.25
+        };
+        ((-im).atan2(-re), phase)
+    } else {
+        (im.atan2(re), 0.0)
+    };
+    let j = shift_nome(j, q.re < 0.0);
+    sign * modular_theta(j, x, z.im.into(), angle / PI_DD, b, phase.into())
+}
+
+// Work in units of pi for tau and the accumulated phase; x and y are radians.
+fn modular_theta(mut j: i32, mut x: Dd, mut y: Dd, mut a: Dd, mut b: Dd, mut phase: Dd) -> C64 {
+    let mut growth = Dd::ZERO;
+    let mut factor = 1.0;
+    let t = b * PI_DD;
+    // Reduce large heights before squaring the period count.
+    if y.hi.abs() > PI && y.hi.abs() * SQRT_EPSILON > t.hi {
+        let (u, v, angle) = reduce_height(j, x, y, a, t);
+        growth = Dd::new((((y.hi - v.hi) / t.hi) * (y.hi + v.hi)).min(f64::MAX));
+        phase = phase + angle;
+        (x, y) = (u, v);
+    }
+    loop {
+        let k = (a + 0.5).floor();
+        a = a - k;
+        if j <= 2 {
+            phase = phase + 0.25 * f64::from(k.integer_mod(8));
+        } else {
+            j = shift_nome(j, k.integer_mod(2) != 0);
+        }
+        // After T, |Re tau| <= 1/2. Each inversion at least doubles Im tau.
+        if b >= 0.5 {
+            break;
+        }
+        let norm = a * a + b * b;
+        let (u, v) = ((x * a + y * b) / norm, (y * a - x * b) / norm);
+        // S: z -> z/tau, multiplier exp(-i*z*z'/pi) / sqrt(-i*tau).
+        growth = growth + (x * v + y * u) / PI_DD;
+        phase = phase - (x * u - y * v) / (PI_DD * PI_DD) + Dd::new(a.hi.atan2(b.hi)) / PI_DD * 0.5;
+        factor /= norm.hi.sqrt().sqrt();
+        match j {
+            1 => phase = phase + 0.5,
+            2 | 4 => j = 6 - j,
+            _ => (),
+        }
+        (a, b) = (-a / norm, b / norm);
+        // Remove real periods before the next inversion.
+        let k = (u / PI_DD + 0.5).floor();
+        (x, y) = (u - k * PI_DD, v);
+        if j <= 2 {
+            phase = phase + f64::from(k.integer_mod(2));
+        }
+    }
+
+    // Shift by m half-periods so |Im z| <= pi*Im(tau)/4.
+    let m = (y / (FRAC_PI_2_DD * b) + 0.5).floor();
+    if m != 0.0 {
+        let u = x - m * a * FRAC_PI_2_DD;
+        let v = y - m * b * FRAC_PI_2_DD;
+        growth = growth + m * (y + v) * 0.5;
+        phase = phase - m * (x + u) / PI_DD * 0.5;
+        if j == 1 || j == 4 {
+            phase = phase + m.mul_pwr2(0.5);
+        }
+        if m.integer_mod(2) != 0 {
+            j = 5 - j;
+        }
+        (x, y) = (u, v);
+    }
+    let k = (x / FRAC_PI_2_DD + 0.5).floor();
+    let (j, sign) = real_shift(j, k.integer_mod(4));
+    let x = x - k * FRAC_PI_2_DD;
+
+    let t = b * PI_DD;
+    if j <= 2 {
+        growth = growth + (y.abs() - t.mul_pwr2(0.25));
+        phase = phase + a.mul_pwr2(0.25);
+    }
+    let value = fourier(j, x.hi, y.hi, a.hi, t.hi) * cispi(phase) * (sign * factor);
+    // Keep an exact zero component when the other component overflows.
+    let correction = if growth.hi.abs() <= MAXLOG - MINLOG {
+        growth.lo.exp()
+    } else {
+        1.0
+    };
+    let scale = |v| {
+        if v == 0.0 {
+            v
+        } else {
+            mul_exp(v * correction, growth.hi)
+        }
+    };
+    c64(scale(value.re), scale(value.im))
+}
+
+// Reduce y by m imaginary periods without forming m or m^2. The two products
+// modulo 2 give the real displacement m*a and phase m*(m*a - 2*x/pi).
+#[cold]
+fn reduce_height(j: i32, x: Dd, y: Dd, a: Dd, t: Dd) -> (Dd, Dd, Dd) {
+    let steps = frexp_f64(y.hi).1 - frexp_f64(t.hi).1 + 2;
+    let product = |coefficient: Dd| {
+        let mut v = y.ldexp(-steps);
+        let mut p = Dd::ZERO;
+        for _ in 0..steps {
+            v = v.mul_pwr2(2.0);
+            let digit = (v.hi / t.hi).round();
+            v = v - t * digit;
+            p = p.mul_pwr2(2.0) + coefficient * digit;
+            p = p - 2.0 * (0.5 * p.hi).round();
+        }
+        (v, p)
+    };
+    let (v, shift) = product(a);
+    let (_, phase) = product(shift - x / FRAC_PI_2_DD + f64::from(j == 1 || j == 4));
+    (x - shift * PI_DD, v, phase)
+}
+
+fn cispi(x: Dd) -> C64 {
+    let k = (x.mul_pwr2(2.0) + 0.5).floor();
+    let r = x - k.mul_pwr2(0.5);
+    let (re, im) = ReducedPhase::new(k.integer_mod(4) as u64, PI * r.hi).cos_sin();
+    c64(re, im)
+}
+
+// Pair the positive and negative frequencies after scaling out the largest exponential.
+fn fourier(j: i32, x: f64, y: f64, a: f64, t: f64) -> C64 {
+    let half = i32::from(j <= 2);
+    let alternating = i32::from(j == 1 || j == 4);
+    let y_abs = y.abs();
+    let mut sum = if half == 1 { C64::ZERO } else { C64::ONE };
+    for n in (1 - half).. {
+        let k = f64::from(2 * n + half);
+        let power = f64::from(n * (n + half));
+        let weight = (2.0 * f64::from(n) * y_abs - t * power).exp();
+        // The first harmonic may carry the entire imaginary component.
+        if n > 1 && k * weight < MACHEP {
+            break;
+        }
+        let (s, c) = (k * x).sin_cos();
+        let log_ratio = -2.0 * k * y_abs;
+        let even = 1.0 + log_ratio.exp();
+        let odd = (-log_ratio.exp_m1()).copysign(y);
+        let pair = if j == 1 {
+            c64(s * even, c * odd)
+        } else {
+            c64(c * even, -s * odd)
+        };
+        let phase = a * power;
+        let term = pair * c64(cospi(phase), sinpi(phase)) * weight;
+        sum += neg_if_odd(n * alternating, term);
+    }
+    sum
+}

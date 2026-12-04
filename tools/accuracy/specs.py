@@ -50,6 +50,7 @@ COMPLEX_ARG_PAIRS: Final = {
     ("yr", "yi"): "y",
     ("zr", "zi"): "z",
     ("pr", "pi"): "p",
+    ("qr", "qi"): "q",
 }
 GREEK = {
     "phi": "\u03c6",
@@ -4928,6 +4929,81 @@ add(
     D(LU(1e-16, 1), LU(1e-3, 10, -1), U(-1, 1), U(-1, 1)),
     cpp=False,
     note="ellipcel",
+)
+
+
+def r_jacobi_theta(j, z, q):
+    if not q:
+        return int(j >= 3)
+
+    def theta(z, q):
+        pi = flint.arb.pi()
+        return (z / pi).modular_theta(q.log() / flint.acb(0, pi))[int(j) - 1]
+
+    return _acb(theta, z, q)
+
+
+def sample_theta_peak(r: Random) -> tuple[int, float, float]:
+    j = r.randint(1, 4)
+    gap = LU(1e-12, 1e-4).sample(r)
+    # Negative nomes exchange the theta_3 and theta_4 peaks.
+    q = 1 - gap
+    peak_index = j
+    if j >= 3 and r.getrandbits(1):
+        q, peak_index = -q, 7 - j
+    shift = math.pi / 2 if peak_index in (1, 4) else 0
+    return j, shift + r.uniform(-8, 8) * math.sqrt(gap), q
+
+
+add(
+    "jacobi_theta",
+    "j z q",
+    r_jacobi_theta,
+    D(Int(1, 4), U(-10, 10), U(0, 1)),
+    D(Int(3, 4), U(-10, 10), U(-1, 0)),
+    D(Int(1, 4), U(-math.pi, math.pi), Offset(1, LU(1e-8, 0.1), -1)),
+    D(Int(3, 4), U(-math.pi, math.pi), Offset(-1, LU(1e-8, 0.1))),
+    D(
+        sampler=sample_theta_peak,
+        label="j in {1, ..., 4}, z within 8 sqrt(d) of a peak, "
+        "d = 1-|q| in [1e-12, 1e-4] (log)",
+        pretty="j ∈ {1, …, 4}, z within 8√δ of a peak, δ = 1 − |q| ∈ [10⁻¹², 10⁻⁴] (log)",
+    ),
+    cpp=False,
+    note="arb",
+)
+
+
+def sample_theta_unit(r: Random) -> tuple[int, float, float, float, float]:
+    # Keep exp((Im z)^2 / -log|q|) representable.
+    gap = LU(1e-8, 0.1).sample(r)
+    radius = 1 - gap
+    angle = r.uniform(-math.pi, math.pi)
+    return (
+        r.randint(1, 4),
+        r.uniform(-math.pi, math.pi),
+        r.uniform(-4, 4) * math.sqrt(gap),
+        radius * math.cos(angle),
+        radius * math.sin(angle),
+    )
+
+
+add(
+    "jacobi_theta#c",
+    "j re im qr qi",
+    lambda j, re, im, qr, qi: r_jacobi_theta(j, mp.mpc(re, im), mp.mpc(qr, qi)),
+    D(Int(1, 4), U(-4, 4), U(-4, 4), U(-0.7, 0.7), U(-0.7, 0.7), n=5000),
+    D(
+        sampler=sample_theta_unit,
+        label="j in {1, ..., 4}, Re z and arg q in [-pi, pi], Im z in "
+        "[-4, 4] sqrt(d), |q| = 1-d, d in [1e-8, 0.1] (log)",
+        pretty="j ∈ {1, …, 4}, Re z and arg q ∈ [−π, π], Im z ∈ [−4, 4]√δ, "
+        "|q| = 1 − δ, δ ∈ [10⁻⁸, 0.1] (log)",
+        n=5000,
+    ),
+    cpp=False,
+    complex=True,
+    note="arb",
 )
 
 section("Ellipsoidal harmonics")
