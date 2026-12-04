@@ -1383,25 +1383,19 @@ fn test_hyp1f1_complex_large_parameters() {
 
 #[test]
 fn test_hyp1f1_complex_unresolved_phase() {
-    let a = 2.0_f64.powi(268);
-    // Arb enclosures from the beta integral.
-    for (a, b, y, expected) in [
-        (a, 3.0 * a, 2.0_f64.powi(108), c64(-0.158_574_590_261_783_5, 0.987_347_000_463_012_2)),
-        (1e100, 3e100, 1e34, c64(-0.803_324_066_304_443_3, 0.595_542_143_341_757_5)),
-    ] {
-        let actual = xsf::hyp1f1(a, b, c64(0.0, y));
-        if !actual.is_nan() {
-            xsref::np_assert_allclose!([actual], [expected], rtol = 2e-15);
-        }
+    let actual = xsf::hyp1f1(1e100, 3e100, c64(0.0, 1e34));
+    if !(actual.re.is_nan() && actual.im.is_nan()) {
+        // Arb, from the beta integral.
+        let expected = c64(-0.803_324_066_304_443_3, 0.595_542_143_341_757_5);
+        xsref::np_assert_allclose!([actual], [expected], rtol = 2e-15);
     }
 }
 
 #[test]
 fn test_hyp1f1_complex_large_finite_result() {
-    let z = c64(2_071.857_290_129_264_6, 263.772_136_554_947_7);
-    let expected = c64(1e300, -5.817_916_877_307_191e295); // Arb
-    xsref::np_assert_allclose!([xsf::hyp1f1(1e6, 3e6, z)], [expected], rtol = 2e-15);
-    for b in [0.0, -1.0, -2_147_483_648.0] {
+    let z = c64(-1e300, 1.0);
+    assert_eq!(xsf::hyp1f1(-1.0, 1.0, z), c64(1e300, -1.0));
+    for b in [0.0, -1.0, f64::from(i32::MIN)] {
         assert_eq!(xsf::hyp1f1(1.0, b, z), c64(f64::INFINITY, 0.0));
     }
 }

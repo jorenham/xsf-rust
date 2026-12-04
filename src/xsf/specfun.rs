@@ -104,6 +104,7 @@ impl Hyp1F1Arg for Complex<f64> {
             if let Some(out) = hyperg::hyp1f1_pole_poly(a, b, z) {
                 return out;
             }
+            // Unlike in xsf, preserve a finite real part of 1e300.
             hyp1f1_small_b(a, b, z, cchg(a, b, z))
         })
     }
@@ -189,7 +190,8 @@ pub fn euler<const N: usize>() -> [f64; N] {
 /// with the rising factorial $\rpow \square n$ ([`pow_rising`](crate::pow_rising)) [^1].
 ///
 /// For integers $b \le a \le 0$, the polynomial extension has degree $-a$. At the other poles
-/// $b = 0, -1, \ldots$ and real $z$, it is NaN for $z \ne 0$ and 1 for $z = 0$ (the limit in $b$).
+/// $b = 0, -1, \ldots$ with `f64` input `z`, it is NaN for $z \ne 0$ and 1 for $z = 0$
+/// (the limit in $b$).
 ///
 /// The function may return NaN for ill-conditioned real inputs or when evaluating a terminating
 /// series at complex $z$.

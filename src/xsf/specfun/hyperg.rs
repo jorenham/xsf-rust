@@ -3,10 +3,7 @@
 
 use core::cell::LazyCell;
 use core::f64::consts::{FRAC_PI_2, LN_2, PI};
-use core::ops::ControlFlow;
-use core::ops::{Div, Mul};
-
-use num_complex::Complex;
+use core::ops::{Add, ControlFlow, Div, Mul};
 
 use super::hyp1f1_recurrence::{
     MAX_SERIES_ITERATIONS, hyp1f1_b_recurrence, hyp1f1_neg_a, hyp1f1_neg_b,
@@ -37,12 +34,14 @@ use crate::{digamma, exprel, gamma, gammaln, hyp0f1};
 const MAX_TERMS: i32 = 100_000;
 
 const CCHG_CANCELLATION_BITS: i32 = 7;
+const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
 
 /// The largest relative error bound of `hyp1f1_series` with which `cchg` skips a forward recurrence
 /// of at least `MAX_TERMS` steps (for large b and real z > 0, the bound is about
 /// `4 (1 + |a z / b|) eps`)
-const SKIP_RECURRENCE_TOL: f64 = pow2(CCHG_CANCELLATION_BITS) * f64::EPSILON;
+const SKIP_RECURRENCE_TOL: f64 = CCHG_CANCELLATION_LIMIT * f64::EPSILON;
 const CENTERED_MIN_CANCELLATION: f64 = CCHG_CANCELLATION_BITS as f64 * LN_2;
+// Roundoff target for the short-recurrence heuristic.
 const SHORT_RECURRENCE_TOL: f64 = 1e-13;
 
 /// Above this `|a|`, `hyp1f1_neg_b` is only tried if `chgm` gives NaN, as its initial values can
@@ -329,10 +328,9 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
     // NOTE: uninitialized in C++, but always written before it is read (the `n` loop below
     // runs at least once).
     let mut chg = C64::ZERO;
-    // NOTE: `(int)fabs(b)` is UB for |b| >= 2^31 (see `int_x86`); INT_MIN negates to INT_MIN, so
-    // xsf returns 1e300 for b = -2^31.
+    // `int_x86` maps |b| >= 2^31 to INT_MIN, which wraps on negation and catches b = -2^31.
     if (b == 0.0) || (b == f64::from(int_x86(b.abs()).wrapping_neg())) {
-        // Unlike in xsf, return infinity here so a finite real part of 1e300 stays finite.
+        // Unlike in xsf, return infinity directly at these poles.
         return C64::INFINITY;
     }
     if (a == 0.0) || (z == C64::ZERO) {
@@ -380,9 +378,9 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             // NOTE: `(int)a` is UB for a >= 2^31 (see `int_x86`). `la + 1` overflows (and wraps, as
             // with g++) for a in [2^31 - 1, 2^31).
             la = int_x86(a);
-            // Unlike in xsf, try the centered series once a can reach its cancellation threshold.
+            // Unlike in xsf, try a centered series when the recurrence may cancel.
             if a >= CENTERED_MIN_CANCELLATION
-                && a0 * z.im.abs() >= CENTERED_MIN_CANCELLATION * b
+                && a * z.im.abs() >= CENTERED_MIN_CANCELLATION * b
                 && b > r
                 && original_a > 0.0
             {
@@ -518,73 +516,112 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
     chg
 }
 
+#[derive(Clone, Copy)]
+struct ComplexDd(Dd, Dd);
+
+impl ComplexDd {
+    fn scale<T: Copy>(self, x: T) -> Self
+    where
+        Dd: Mul<T, Output = Dd>,
+    {
+        Self(self.0 * x, self.1 * x)
+    }
+
+    fn mul_components<T: Copy>(self, re: T, im: T) -> Self
+    where
+        Dd: Mul<T, Output = Dd>,
+    {
+        Self(self.0 * re - self.1 * im, self.0 * im + self.1 * re)
+    }
+
+    fn to_c64(self) -> C64 {
+        c64(self.0.hi, self.1.hi)
+    }
+
+    fn norm(self) -> f64 {
+        self.to_c64().norm()
+    }
+}
+
+impl Add for ComplexDd {
+    type Output = Self;
+
+    fn add(self, rhs: Self) -> Self {
+        Self(self.0 + rhs.0, self.1 + rhs.1)
+    }
+}
+
+impl Mul for ComplexDd {
+    type Output = Self;
+
+    fn mul(self, rhs: Self) -> Self {
+        self.mul_components(rhs.0, rhs.1)
+    }
+}
+
 // For m = a/b, F = exp(-m*z) M satisfies z F'' + (b + (2*m-1)*z) F' = m*(1-m)*z F.
 #[cold]
-fn cchg_centered(a: f64, b: f64, z: C64, a0: f64, r: f64) -> Option<C64> {
+fn cchg_centered(a: f64, b: f64, z: C64, recurrence_a: f64, r: f64) -> Option<C64> {
+    const MAX_P: f64 = 0.5;
+    const TAIL_RATIO: f64 = (1.0 + MAX_P) * 0.5;
+    // Allow for DD roundoff in phase formation and series evaluation.
+    const DD_ROUNDOFF: f64 = 32.0 * EPSILON_SQ;
+    // Reserve a few f64 roundings each for phase reduction, rotation and scaling.
+    const ROTATION_ROUNDOFF: f64 = 8.0 * f64::EPSILON;
+
+    // Allow six roundings per step up to b before switching away from a short recurrence.
+    const SHORT_B: f64 = SHORT_RECURRENCE_TOL / (6.0 * f64::EPSILON);
+    let log_cancellation_threshold =
+        if recurrence_a <= CCHG_CANCELLATION_LIMIT && b <= recurrence_a.min(SHORT_B) {
+            (SHORT_RECURRENCE_TOL / f64::EPSILON).ln()
+        } else {
+            CENTERED_MIN_CANCELLATION
+        };
     let y = z.im.abs();
-    let cancellation = a0 * (y / b) * (y / (r + z.re.abs()));
-    // Budget six roundings per step up to b, and limit the total length as well.
-    let short = b * (6.0 * f64::EPSILON) <= SHORT_RECURRENCE_TOL
-        && a0 * f64::EPSILON <= SKIP_RECURRENCE_TOL;
-    let threshold = if short && b <= a0 {
-        (SHORT_RECURRENCE_TOL / f64::EPSILON).ln()
-    } else {
-        CENTERED_MIN_CANCELLATION
-    };
-    if !(cancellation >= threshold) {
+    // Factor r - |Re z| to avoid subtracting nearly equal radii.
+    if !(recurrence_a * (y / b) * (y / (r + z.re.abs())) >= log_cancellation_threshold) {
         return None;
     }
 
     let b = Dd::new(b);
     let m = a / b;
     let (x, y) = (m * z.re, m * z.im);
-    // Estimate phase formation in DD and the sin/cos reductions and rotation in f64.
-    let phase_error = 32.0 * EPSILON_SQ * y.hi.abs() + 8.0 * f64::EPSILON;
-    if !(x.hi.abs() < -f64::MIN_POSITIVE.ln() && phase_error <= SKIP_RECURRENCE_TOL) {
+    let budget = SKIP_RECURRENCE_TOL - (DD_ROUNDOFF * y.hi.abs() + ROTATION_ROUNDOFF);
+    if !(x.hi.abs() < -f64::MIN_POSITIVE.ln() && budget >= 0.0) {
         return None;
     }
 
-    let mul = |a: Complex<Dd>, b: Complex<Dd>| {
-        Complex::new(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re)
-    };
-    let norm = |z: Complex<Dd>| z.re.hi.hypot(z.im.hi);
-    let w = Complex::new(z.re / b, z.im / b);
-    let (linear, quadratic) = (1.0 - 2.0 * m, 1.0 - m);
-    let p = Complex::new(linear * w.re, linear * w.im);
-    let q = mul(w, Complex::new(quadratic * x, quadratic * y));
-    let (p_norm, q_norm) = (norm(p), norm(q));
-    let slope = q_norm / (1.0 - p_norm);
-    if !(p_norm <= 0.5 && slope <= -f64::EPSILON.ln()) {
+    let w = ComplexDd(z.re / b, z.im / b);
+    let p = w.scale(1.0 - 2.0 * m);
+    // Subtract first to avoid inheriting the absolute rounding error in a/b.
+    let q = w * ComplexDd(x, y).scale((b - a) / b);
+    let (p_abs, q_abs) = (p.norm(), q.norm());
+    let slope = q_abs / (1.0 - p_abs);
+    if !(p_abs <= MAX_P && slope <= -f64::EPSILON.ln()) {
         return None;
     }
 
-    let (mut prev, mut term) = (Complex::new(Dd::ONE, Dd::ZERO), Complex::new(Dd::ZERO, Dd::ZERO));
-    let mut sum = prev;
-    let mut n = 1.0;
-    // Past this point, pairs of terms contract in the max norm. The cap on |p| keeps the gap >= 1/4.
-    let tail_contraction = 0.75;
-    let tail_start = q_norm / (tail_contraction - p_norm);
-    while n + 1.0 < tail_start || norm(prev).max(norm(term)) > EPSILON_SQ {
-        let p_term = mul(p, term);
-        let q_prev = mul(q, prev);
+    // Past tail_start, pairs contract by at most TAIL_RATIO in the max norm.
+    let tail_start = q_abs / (TAIL_RATIO - p_abs);
+    let mut sum = ComplexDd(Dd::ONE, Dd::ZERO);
+    let (mut prev, mut term) = (sum, ComplexDd(Dd::ZERO, Dd::ZERO));
+    for n in (1..).map(f64::from) {
+        if !(n + 1.0 < tail_start || prev.norm().max(term.norm()) > EPSILON_SQ) {
+            break;
+        }
         let scale = 1.0 / ((n / b + 1.0) * (n + 1.0));
-        prev = term;
-        term =
-            Complex::new((n * p_term.re + q_prev.re) * scale, (n * p_term.im + q_prev.im) * scale);
-        sum = Complex::new(sum.re + term.re, sum.im + term.im);
-        n += 1.0;
+        (prev, term) = (term, ((p * term).scale(n) + q * prev).scale(scale));
+        sum = sum + term;
     }
 
     // Estimate coefficient, recurrence and sum roundoff using U'(t) = |q| t U(t) / (1 - |p| t).
-    let roundoff = 32.0 * EPSILON_SQ * (1.0 + slope) * (0.5 * slope).exp();
-    let tail = 2.0 * EPSILON_SQ * tail_contraction / (1.0 - tail_contraction);
-    if !(roundoff + tail <= (SKIP_RECURRENCE_TOL - phase_error) * norm(sum)) {
+    let roundoff = DD_ROUNDOFF * (1.0 + slope) * (0.5 * slope).exp();
+    let tail = 2.0 * EPSILON_SQ * TAIL_RATIO / (1.0 - TAIL_RATIO);
+    if !(roundoff + tail <= budget * sum.norm()) {
         return None;
     }
     let (sin, cos) = y.sin_cos();
-    let (re, im) = (sum.re * cos - sum.im * sin, sum.re * sin + sum.im * cos);
-    let exp = x.exp();
-    let result = c64((re * exp).hi, (im * exp).hi);
+    let result = sum.mul_components(cos, sin).scale(x.exp()).to_c64();
     result.is_finite().then_some(result)
 }
 
