@@ -39,6 +39,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`bei_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.bei_zeros.html)                       | `bei_zeros`                                         |
 | [`beip`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.beip.html)                                 | `beip`                                              |
 | [`beip_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.beip_zeros.html)                     | `beip_zeros`                                        |
+|                                                                                                                        | `bell`                                              |
 | [`ber`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ber.html)                                   | `ber`                                               |
 | [`ber_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ber_zeros.html)                       | `ber_zeros`                                         |
 | [`bernoulli`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.bernoulli.html)                       | `bernoulli`                                         |
