@@ -2832,18 +2832,18 @@ fn eval_hermite_impl(x: f64, n: f64, scale: f64) -> f64 {
             let l = l0.max(l1);
             let sum = (l0 - l).exp() + (l1 - l).exp();
             let h = (0.5 * LN_PI + scale * n * LN_2 + z + l + sum.ln()).exp();
+            // Unlike in xsf, retry an indeterminate Kummer result: at negative integer
+            // degrees with a bounded positive recurrence, else by the scaled parabolic
+            // cylinder function.
             if !h.is_nan() {
                 return h;
             }
-            // Unlike in xsf, retry an indeterminate Kummer result at negative integer
-            // degrees with a bounded positive recurrence.
             if n >= -f64::from(MAX_HERMITE_RETRY_DEGREE) && n.fract() == 0.0 {
                 return hermite_negative_integer(-x, (-n) as u32, scale);
             }
             let p = -n;
-            // Unlike in xsf, overflow where the integral over [sqrt(z), sqrt(z) + 1] bounds
-            // it from below, with Gamma(p) <= p^p; half of z pays for the normalization.
-            // Otherwise retry by the scaled parabolic cylinder function.
+            // It overflows where the integral over [sqrt(z), sqrt(z) + 1] bounds it from
+            // below, with Gamma(p) <= p^p; half of z pays for the normalization.
             return if 0.5 * (scale * x) * (x / p) > p.ln().max((MAXLOG + 1.0) / p) {
                 f64::INFINITY
             } else {
