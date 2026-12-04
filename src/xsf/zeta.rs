@@ -587,14 +587,14 @@ fn zeta_reflection(z: C64) -> C64 {
     let w = 1.0 - z;
     let sine_power = 2.0 * rpow(TAU, z - 1.0) * (z / 2.0).sinpi();
     let mut factor = sine_power * cgamma(w);
-    // At small arguments and normal heights, keep the direct phase until a component vanishes.
+    // At small arguments, lifting a normal height can lose the sign of a cancelling phase.
     let underflow = if w.re < LGAM_STIRLING_MIN && z.im.abs() >= f64::MIN_POSITIVE {
         DENORM_MIN
     } else {
         f64::MIN_POSITIVE
     };
-    // Unlike in xsf, scale on Gamma overflow at any height, and on sine-power underflow near
-    // the real axis.
+    // Unlike in xsf, scale on Gamma overflow with finite sine power, or on sine-power
+    // underflow near the real axis.
     let tiny = sine_power.re.abs().min(sine_power.im.abs()) < underflow;
     if (!factor.is_finite() && sine_power.is_finite()) || (z.im.abs() < REFLECTION_HEIGHT && tiny) {
         return zeta_reflection_scaled(z);
@@ -652,7 +652,7 @@ fn reflection_scale_phase(z: C64) -> (Dd, Dd) {
     (scale, phase)
 }
 
-/// Reflect through Gamma overflow or sine-power underflow.
+/// Lift tiny heights before rotating, then restore each component's exponent.
 fn zeta_reflection_scaled(z: C64) -> C64 {
     let lift = ((f64::MIN_EXP - 1) / 4 - frexp_f64(z.im).1).max(0);
     let z = c64(z.re, ldexp_f64(z.im, lift));
