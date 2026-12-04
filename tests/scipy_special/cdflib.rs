@@ -356,6 +356,8 @@ fn test_chndtri_chndtridf_chndtrinc() {
     assert_eq!(xsf::chndtri(p, 1e-12, 12.0), 0.125_f64.powi(339));
     // Roundoff in the recurrence dominates the small-x estimate.
     assert!(xsf::chndtri(1.0 - f64::EPSILON / 2.0, 1e-20, 1e-20) > 1.0);
+    // The search starts at the largest grid point below the mean.
+    assert_eq!(xsf::chndtri(0.5, f64::MAX, 0.0), f64::MAX);
     // the limits where the CDF is smallest or largest
     assert_eq!(xsf::chndtri(0.0, 1.0, 1.0), 0.0);
     assert_eq!(xsf::chndtri(1.0, 1.0, 1.0), f64::INFINITY);

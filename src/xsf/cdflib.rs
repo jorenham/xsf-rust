@@ -117,8 +117,8 @@ pub(crate) fn find_positive_root(
     find_positive_root_from(func, 0, lower_bound, upper_bound, increasing)
 }
 
-/// As in [`find_positive_root`], starting at `8^k` with `k` in `[-357, 0]`.
-/// Both `8^k` and 1 must lie within `[lower_bound, upper_bound]`.
+/// As in [`find_positive_root`], starting at `8^k` with `k` in `[-357, 340]`.
+/// Both `8^k` and 1, and `8^(k + 1)` if `k > 0`, must lie within `[lower_bound, upper_bound]`.
 pub(crate) fn find_positive_root_from(
     func: impl Fn(f64) -> f64,
     k: i32,
@@ -147,7 +147,7 @@ pub(crate) fn find_positive_root_from(
      * number of iterations needed in this bracket search to check all positive floating point
      * values, including the subnormals.
      */
-    // Unlike in xsf, the search can start below 1, adding up to |k| rightward steps.
+    // Unlike in xsf, the search can start away from 1, adding up to |k| steps in one direction.
     let bracket = |k: i32| {
         let start = ldexp_f64(1.0, 3 * k);
         bracket_root_for_cdf_inversion(
