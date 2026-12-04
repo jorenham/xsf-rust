@@ -9,12 +9,15 @@
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_8, LN_2, PI, TAU};
 
 use crate::ext::ln_dd;
-use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, MIN_SUBNORMAL_EXP, neg_if_odd, neg_one_pow};
+use crate::utils::{
+    DENORM_MIN, EGAMMA, LN_PI, LN_TAU, MIN_SUBNORMAL_EXP, neg_if_odd, neg_one_pow, pow2,
+};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::LGAM_STIRLING_MIN;
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_2_PI_DD, FRAC_PI_2_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64,
 };
+use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::gamma::cgamma;
 use crate::xsf::log::clog1p;
 use crate::xsf::loggamma::{STIRLING_COEFFS, cloggamma};
@@ -794,6 +797,7 @@ impl ZetaArg for num_complex::Complex<f64> {
 /// # See also
 /// - [`zeta`]: Hurwitz zeta function $\zeta(z, q)$
 /// - [`zetac`]: Riemann zeta function minus one, $\zeta(x) - 1$
+/// - [`dirichlet_eta`]: Dirichlet eta function $\eta(s)$
 #[must_use]
 #[inline]
 pub fn riemann_zeta<T: ZetaArg>(z: T) -> T {
@@ -838,4 +842,65 @@ pub fn zeta<T: ZetaArg>(z: T, q: f64) -> T {
 #[inline]
 pub fn zetac(x: f64) -> f64 {
     crate::xsf::cephes::zetac(x)
+}
+
+/// Dirichlet eta function $\eta(s)$ for real $s$
+///
+/// # Definition
+///
+/// For $s > 0$ [^DLMF],
+///
+/// $$ \eta(s) = \sum_{k=1}^\infty \frac{(-1)^{k-1}}{k^s} = \left(1 - 2^{1-s}\right) \zeta(s). $$
+///
+/// The second form extends $\eta$ to all real $s$, with $\eta(1) = \ln 2$.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.2.E3>.
+///
+/// # See also
+/// - [`riemann_zeta`]: Riemann zeta function $\zeta(z)$
+/// - [`polylog`](crate::polylog): Polylogarithm, with $\eta(s) = -\mathrm{Li}_s(-1)$
+/// - [`fermi_dirac`](crate::fermi_dirac): Complete Fermi-Dirac integral, with
+///   $F_j(0) = \eta(j + 1)$
+#[doc(alias = "alternating_zeta")]
+#[must_use]
+pub fn dirichlet_eta(s: f64) -> f64 {
+    // zeta(1 + d) = 1/d + EGAMMA - gamma_1 d + ...
+    const STIELTJES_1: f64 = -0.072_815_845_483_676_73;
+    const LINEAR: f64 = LN_2 * (EGAMMA - LN_2 / 2.0);
+    const QUADRATIC: f64 = LN_2 * (LN_2 * (LN_2 / 6.0 - EGAMMA / 2.0) - STIELTJES_1);
+
+    if s >= f64::from(f64::MANTISSA_DIGITS + 1) {
+        // The alternating tail is smaller than 2^-s, at most half the gap below 1.
+        return 1.0;
+    }
+    let d = s - 1.0;
+    if d.abs() <= pow2(-20) {
+        // Multiply the zeta Laurent series by -expm1(-d ln 2). On |d| = 1/2,
+        // paired terms give |eta| <= |s| / Re(s) <= 3. Thus the tail at 2^-20
+        // is bounded by 3 (2|d|)^3 / (1 - 2|d|) < 2^-55.
+        return LN_2 + (LOG2.lo + d * (LINEAR + d * QUADRATIC));
+    }
+    if s >= 2.0 {
+        // Accumulate the correction to 1 without rounding zeta to 1 first.
+        let twice_power = 2.0 * (-s).exp2();
+        let tail = zetac(s);
+        return 1.0 + (tail - twice_power - twice_power * tail);
+    }
+    if s.abs() < 0.5 {
+        // Use the same regular zeta series as criemann_zeta near zero.
+        let delta = s * (polevl(s, &ZETA_REGULAR_TAYLOR_COEFFS) + d.recip());
+        let e = (-s * LN_2).exp_m1();
+        return 0.5 + (e - delta - 2.0 * e * delta);
+    }
+    let z = riemann_zeta(s);
+    // The power of two can overflow at an exact zero.
+    if z == 0.0 {
+        0.0
+    } else {
+        z * if s < 0.0 {
+            1.0 - 2.0 * (-s).exp2()
+        } else {
+            -(-d * LN_2).exp_m1()
+        }
+    }
 }

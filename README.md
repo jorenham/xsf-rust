@@ -85,6 +85,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`digamma`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.digamma.html)                           | `digamma`                                           |
 |                                                                                                                        | `ln_sub_digamma`                                    |
 | [`digammainv`](https://scipy.github.io/devdocs/reference/generated/scipy.special.digammainv.html)                      | `digammainv`                                        |
+|                                                                                                                        | `dirichlet_eta`                                     |
 | [`diric`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.diric.html)                               | `diric`                                             |
 | [`ellip_harm`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellip_harm.html)                     | `ellip_harm`                                        |
 | [`ellip_harm_2`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellip_harm_2.html)                 | `ellip_harm_2`                                      |

@@ -8,6 +8,49 @@ xsref::tests! {
 }
 
 #[test]
+fn test_dirichlet_eta_reference() {
+    // Arb at the exact binary64 inputs.
+    for (s, expected) in [
+        (-4.001, 0.000_247_586_253_658_482_9),
+        (-2.5, -0.087_841_120_721_362_84),
+        (-0.0125, 0.497_172_847_882_576_43),
+        (0.5, 0.604_898_643_421_630_4),
+        (1.0 - 1e-12, 0.693_147_180_559_785_4),
+        (1.0 + 1e-12, 0.693_147_180_560_105_2),
+        (2.25, 0.846_268_404_276_776_3),
+        (20.5, 0.999_999_325_815_556_1),
+    ] {
+        let actual = xsf::dirichlet_eta(s);
+        assert!(((actual - expected) / expected).abs() <= 2e-15, "dirichlet_eta({s}) = {actual:e}");
+    }
+}
+
+#[test]
+fn test_dirichlet_eta_limits() {
+    use std::f64::consts::LN_2;
+
+    use xsf::dirichlet_eta;
+
+    assert_eq!(dirichlet_eta(1.0), LN_2);
+    // Arb at the binary64 neighbors of 1.
+    assert_eq!(dirichlet_eta(1.0 - f64::EPSILON / 2.0), LN_2);
+    assert_eq!(dirichlet_eta(1.0 + f64::EPSILON), f64::from_bits(LN_2.to_bits() + 1));
+    assert_eq!(dirichlet_eta(-0.0), 0.5);
+    for s in [-2.0, -20.0, -1e300, -f64::MAX] {
+        assert_eq!(dirichlet_eta(s).to_bits(), 0);
+    }
+    let expected = -3.017_054_774_159_440_7e307;
+    assert!(((dirichlet_eta(-218.1) - expected) / expected).abs() <= 5e-14);
+    assert_eq!(dirichlet_eta(-218.5), f64::NEG_INFINITY);
+    assert_eq!(dirichlet_eta(-220.5), f64::INFINITY);
+    assert_eq!(dirichlet_eta(53.0), 1.0 - f64::EPSILON / 2.0);
+    assert_eq!(dirichlet_eta(54.0), 1.0);
+    assert_eq!(dirichlet_eta(f64::INFINITY), 1.0);
+    assert!(dirichlet_eta(f64::NEG_INFINITY).is_nan());
+    assert!(dirichlet_eta(f64::NAN).is_nan());
+}
+
+#[test]
 fn test_riemann_zeta_c64_extreme() {
     // (k + 1)^z overflows in the Borwein sum, and 1 / inf = 0 (C99 Annex G)
     let w = xsf::riemann_zeta(c64(1000.0, 0.5));

@@ -735,6 +735,10 @@ def r_riemann_zeta(x):
         return mp.zeta(x)
 
 
+def r_dirichlet_eta(s):
+    return _arb("dirichlet_eta", s)
+
+
 def r_zetac(x):
     # zeta(x) - 1 ~ 2^-x for large x: add enough digits to resolve it
     with wdps(xd(x) + (int(x * 0.302) if x > 0 else 0)):
@@ -7434,6 +7438,17 @@ add(
     complex=True,
 )
 add("zetac", "x", r_zetac, D(U(-20, 20)), D(LU(1e-300, 1e3, 0)), note="zeros")
+add(
+    "dirichlet_eta",
+    "s",
+    r_dirichlet_eta,
+    D(U(-20, 20)),
+    D(Offset(1, LU(2.0**-53, 1), -1)),
+    D(Offset(1, LU(2.0**-52, 1))),
+    D(LU(20, 1e3)),
+    cpp=False,
+    note="arb",
+)
 
 section("Harmonic numbers", 3)
 add(
@@ -8179,6 +8194,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     ),
     "zeta": lambda x, q: x.zeta(q),
     "riemann_zeta": lambda x: x.zeta(),
+    "dirichlet_eta": lambda s: flint.acb(s).dirichlet_eta().real,
     "elliprc": flint.acb.elliptic_rc,
     "elliprd": flint.acb.elliptic_rd,
     "elliprf": flint.acb.elliptic_rf,
