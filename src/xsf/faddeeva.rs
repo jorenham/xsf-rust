@@ -722,13 +722,14 @@ pub(crate) fn w(z: C64) -> C64 {
             let exponent = (ya - xs) * (xs + ya);
             let reflected = 2.0 * c64(exponent, 2.0 * xs * y).exp() - ret;
             // Unlike in xsf, compensate the phase and exponent near overflow.
-            if exponent > MAXLOG - LN_2 && z.is_finite() {
-                return gaussian_growth(z.re, y, 1.0, c64(2.0, 0.0))
+            return if exponent > MAXLOG - LN_2 && z.is_finite() {
+                gaussian_growth(z.re, y, 1.0, c64(2.0, 0.0))
                     .map(|scaled| scaled - ret)
                     .filter(|scaled| !reflected.is_finite() || !scaled.is_finite())
-                    .unwrap_or(reflected);
-            }
-            return reflected;
+                    .unwrap_or(reflected)
+            } else {
+                reflected
+            };
         }
         return ret;
     }
