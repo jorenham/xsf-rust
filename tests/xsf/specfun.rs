@@ -1697,6 +1697,13 @@ fn test_hyp1f1_neg_b_polynomial_rounding() {
 }
 
 #[test]
+fn test_hyp1f1_neg_b_terminating_series() {
+    // Arb at the binary64 inputs.
+    assert_eq!(xsf::hyp1f1(-1e6, -1e9 - 0.5, -1e3), 0.367_879_257_599_524_7);
+    assert_eq!(xsf::hyp1f1(-9.0, -16.25, -10.83), 3.023_880_238_839_397_4e-6);
+}
+
+#[test]
 fn test_hyp1f1_long_laguerre() {
     // Arb at b = 2.5 and x = 3. The recurrence loses accuracy at these degrees.
     let cases = [(-100_000.0, 6.385_968_463_628_578e-6), (-1_000_000.0, 5.349_303_121_651_742e-7)];

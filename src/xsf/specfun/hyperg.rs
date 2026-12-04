@@ -206,7 +206,9 @@ fn terminating_poly_sum(a: f64, b: f64, x: f64, l: f64) -> Option<(f64, f64)> {
         return Some((l.exp(), 0.0));
     }
     let next_term = |t: Dd, n: f64| t * (Dd::new(a + n) * x / (Dd::new(b + n) * (n + 1.0)));
-    let (p, err) = hyp1f1_sum(a, b, x.abs(), next_term, Dd::ONE, l, Some(-a as i32))?;
+    // (a+n)/(b+n) <= a/b through termination.
+    let radius = x.abs() * (a / b) * (1.0 + 4.0 * f64::EPSILON);
+    let (p, err) = hyp1f1_sum(a, b, radius, next_term, Dd::ONE, l, Some(-a as i32))?;
     Some((p.hi, err))
 }
 
@@ -826,7 +828,7 @@ fn hyp1f1_series(
 /// `abs_z = |z|`, for `a > -1`, `b < 0`, or large positive real `z` with `a < -1` and `b > 0`.
 /// The error is bounded for `a >= 1` and `b > 0` and estimated otherwise. Returns `None` if the
 /// series doesn't converge within 100000 terms (a cost bound).
-/// For a pole polynomial with `b <= a <= 0`, `degree` gives the last term before the pole.
+/// For a terminating sum, `degree` gives the last index and `abs_z / (n+1)` bounds `|q_n|`.
 ///
 /// The error estimate (to first order in `u = T::EPS / 2`) is the sum of:
 /// - the tail after the last term `t_N`: `|t_N| |q_N| / (1 - |q_N|)`, which bounds the tail when
@@ -887,7 +889,6 @@ fn hyp1f1_sum<T: Term>(
             let q = if last {
                 Some(0.0)
             } else if degree.is_some() {
-                // All remaining ratios are bounded by |z| / (n+2) since b <= a.
                 let q = abs_z / (n + 2.0);
                 (q < 1.0).then_some(q)
             } else {
@@ -977,8 +978,8 @@ fn chgm_poly(n: i32, b: f64, x: f64, log_scale: f64) -> f64 {
 }
 
 fn chgm_neg_b_poly(a: f64, b: f64, x: f64) -> Option<f64> {
-    // The series can finish sooner and avoid recurrence cancellation for small |x|.
-    if x > b && -x <= MAXLOG / 2.0 {
+    // The absolute terms are bounded by the series for exp(|a*x/b|).
+    if x > b && -x * (a / b) <= MAXLOG / 2.0 {
         if let Some((p, _)) =
             terminating_poly_sum(a, b, x, 0.0).filter(|&(p, err)| err <= f64::EPSILON * p.abs())
         {
@@ -1001,6 +1002,7 @@ fn chgm_neg_b_poly(a: f64, b: f64, x: f64) -> Option<f64> {
     // The coefficient b + 2k - x changes sign only for b < x < b + 2(n - 1).
     let check = b < x && x < b + 2.0 * f64::from(n - 1);
     let (mut prev_bound, mut bound) = (0.0, 1.0);
+    let mut below_cutoff = false;
     let (mut prev, mut p, mut e) = (Dd::ZERO, Dd::ONE, 0);
     for k in (0..n).map(f64::from) {
         let q = k * unit;
@@ -1012,6 +1014,13 @@ fn chgm_neg_b_poly(a: f64, b: f64, x: f64) -> Option<f64> {
             // Absolute majorant in the same units as p (unit = 1 in this interval).
             (prev_bound, bound) =
                 (bound * scale, (c.hi.abs() * bound + k * prev_bound) / -(b + k) * scale);
+            // Each ratio |p|/bound is bounded by the larger of the preceding two.
+            // A factor of two covers the O(n eps) rounding in the majorant.
+            let below = p.hi.abs() < (SQRT_EPSILON / 2.0) * bound;
+            if below && below_cutoff {
+                return None;
+            }
+            below_cutoff = below;
         }
     }
     // Amplification <= 1/sqrt(eps) leaves room for O(n eps^2) roundoff in double-double.
@@ -1800,9 +1809,9 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
         && a >= -MAX_SERIES_ITERATIONS
         && is_neg_int(a)
     {
-        // Estimate the transformed series work from the magnitude of its first term.
+        // Beyond one step per precision bit, compare the degree with the first Kummer term.
         let hg = LazyCell::new(|| chgm(x, a, b));
-        if -a > (-x * ((b - a) / b)).max(1.0) && !hg.is_nan() {
+        if -a > (-x * ((b - a) / b)).max(f64::from(f64::MANTISSA_DIGITS)) && !hg.is_nan() {
             return Some(*hg);
         }
         return Some(chgm_neg_b_poly(a, b, x).unwrap_or_else(|| *hg));
