@@ -45,6 +45,13 @@ const INCBET_PSERIES_COMPL_MAX: f64 = 0.1;
 /// continued fractions converge slowly; above it, `incbet_pseries_compl` cancels (measured)
 const INCBET_PSERIES_COMPL_AY_MAX: f64 = 0.5;
 
+/// Lazy beta and log beta values for a fixed pair of positive shapes, in either order.
+#[derive(Default)]
+pub(super) struct IncbetNorm {
+    beta: Option<f64>,
+    lbeta: Option<f64>,
+}
+
 /// `t / (a B(a, b))` if `a` or `b` is subnormal, where `B(a, b)` and `1 / a` can overflow
 ///
 /// Unlike in xsf, which returns NaN or 0 then.
@@ -137,7 +144,7 @@ fn incbet_pseries_tail_below(a: f64, b: f64, x: f64, cutoff_exp: i32) -> bool {
 
 /// Power series for incomplete beta integral.
 /// Use when b*x is small and x not too close to 1.
-fn incbet_pseries(a: f64, b: f64, x: f64, y: f64) -> f64 {
+fn incbet_pseries(a: f64, b: f64, x: f64, y: f64, norm: &mut IncbetNorm) -> f64 {
     let ln_x = x.ln();
     // Unlike in xsf, `I_x(a, b) = 1 - O(a)` is computed as `1 - incbet_apser` for tiny `a`, up to
     // where the series cancels (`INCBET_APSER_COMPL_MAX`)
@@ -158,14 +165,18 @@ fn incbet_pseries(a: f64, b: f64, x: f64, y: f64) -> f64 {
     s += ai;
 
     // Unlike in xsf, also for `a + b >= MAXGAM` (see `incbet_xy`)
-    let bt = if u > -MAXLOG { beta(a, b) } else { 0.0 };
+    let bt = if u > -MAXLOG {
+        *norm.beta.get_or_insert_with(|| beta(a, b))
+    } else {
+        0.0
+    };
     if bt >= f64::MIN_POSITIVE {
         let t = 1.0 / bt;
         // `triple_product(s, t, pow(x, a))` in xsf, which only disables optimizations for gcc on
         // 32-bit x86, to prevent aggressive optimizations from degrading accuracy
         s = (s * t) * incbet_pow(x, y, a);
     } else {
-        let mut t = -lbeta(a, b) + u + s.ln();
+        let mut t = -*norm.lbeta.get_or_insert_with(|| lbeta(a, b)) + u + s.ln();
         if let Some(p) = incbet_ln_pow_asymp(a, b, x, t) {
             t = p + s.ln();
         }
@@ -787,6 +798,20 @@ pub(super) fn incbet(aa: f64, bb: f64, xx: f64) -> f64 {
 /// Unlike in xsf (scipy/xsf#358), `yy` is passed, which is exact also if `xx` is rounded (e.g. in
 /// `fdtr`).
 pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>) -> f64 {
+    incbet_xy_with_norm(aa, bb, xx, yy, lambda, &mut IncbetNorm::default())
+}
+
+/// Incomplete beta integral with reusable normalization for the same shapes.
+///
+/// Unlike in xsf, `beta` and `lbeta` are reused across calls.
+pub(super) fn incbet_xy_with_norm(
+    aa: f64,
+    bb: f64,
+    xx: f64,
+    yy: f64,
+    lambda: Option<f64>,
+    norm: &mut IncbetNorm,
+) -> f64 {
     let mut flag = false;
 
     if aa <= 0.0 || bb <= 0.0 {
@@ -811,7 +836,7 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
             break 'done bb / (aa + bb);
         }
         if (bb * xx) <= 1.0 && xx <= 0.95 {
-            break 'done incbet_pseries(aa, bb, xx, yy);
+            break 'done incbet_pseries(aa, bb, xx, yy, norm);
         }
         // Unlike in xsf, `I_x(a, b) = O(b)` is `incbet_apser(b, a, 1 - x)` for tiny `b`, i.e.
         // `b <= eps min(1, a)` as in TOMS 708. Being off by a relative ~`1.3 m^2`, with
@@ -860,7 +885,7 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
             if b * x < BX_TAIL_LIMIT && incbet_pseries_tail_below(a, b, x, HALF_GAP_BELOW_ONE_EXP) {
                 return 1.0;
             }
-            break 'done incbet_pseries(a, b, x, xc);
+            break 'done incbet_pseries(a, b, x, xc, norm);
         }
 
         // Unlike in xsf (scipy/xsf#358), `incbet_basym` is used near the mean (as in TOMS 708),
@@ -905,7 +930,7 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
         // Unlike in xsf, also for `a + b >= MAXGAM` where `B(a, b)` and `x^a (1-x)^b / a` are normal,
         // as the logarithms below lose `|ln(I_x(a, b))| eps`
         let bt = if y + t - a.ln() > -MAXLOG {
-            beta(a, b)
+            *norm.beta.get_or_insert_with(|| beta(a, b))
         } else {
             0.0
         };
@@ -927,12 +952,12 @@ pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>)
         } else if x < xc {
             // Unlike in xsf (scipy/xsf#358), the log of the larger (possibly rounded) of `x` and
             // `xc` is `ln_1p` of minus the smaller one.
-            y += b * (-x).ln_1p() - lbeta(a, b);
+            y += b * (-x).ln_1p() - *norm.lbeta.get_or_insert_with(|| lbeta(a, b));
             if let Some(p) = incbet_ln_pow_asymp(a, b, x, y) {
                 y = p + b * (-x).ln_1p();
             }
         } else {
-            y = a * (-xc).ln_1p() + t - lbeta(a, b);
+            y = a * (-xc).ln_1p() + t - *norm.lbeta.get_or_insert_with(|| lbeta(a, b));
             if let Some(p) = incbet_ln_pow_asymp(b, a, xc, y) {
                 y = p + a * (-xc).ln_1p();
             }
