@@ -1,9 +1,15 @@
 //! Translated from `cephes/polevl.h`
 
+use core::ops::{Add, Mul};
+
 /// Evaluate the polynomial with coefficients `coef`, stored from the highest degree down
 #[inline]
-pub(crate) fn polevl(x: f64, coef: &[f64]) -> f64 {
-    coef.iter().copied().reduce(|acc, c| acc * x + c).unwrap()
+pub(crate) fn polevl<T>(x: T, coef: &[f64]) -> T
+where
+    T: Copy + From<f64> + Mul<Output = T> + Add<f64, Output = T>,
+{
+    let (&leading, rest) = coef.split_first().unwrap();
+    rest.iter().fold(T::from(leading), |acc, &c| acc * x + c)
 }
 
 /// Like [`polevl`], with an implicit leading coefficient of 1

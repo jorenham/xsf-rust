@@ -157,7 +157,6 @@ pub(crate) use binom::xsf_binom;
 pub(crate) use cdflib::{find_positive_root, find_positive_root_from};
 pub(crate) use exp::cexpm1;
 pub(crate) use hyp2f1::{Hyp2F1Arg, hyp2f1_continued_c64, hyp2f1_cut_limit};
-pub(crate) use loggamma::zlog1_c64;
 pub(crate) use phase::{ReducedPhase, hyp0f1_phase, reduce_radians_dd};
 pub(crate) use specfun::{Hyp1F1Arg, chgm_neg_x_asymptotic, xsf_hypu_digits};
 pub(crate) use stirling2::stirling2 as stirling2_float;
