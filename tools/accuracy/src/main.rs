@@ -202,6 +202,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("fdtr", &[a, b, x]) => xsf::fdtr(a, b, x),
         ("fdtrc", &[a, b, x]) => xsf::fdtrc(a, b, x),
         // elliptic integrals
+        ("jacobi_theta", &[j, z, q]) => xsf::jacobi_theta(j as i32, z, q),
         ("ellipk", &[m]) => xsf::ellipk(m),
         ("ellipe", &[m]) => xsf::ellipe(m),
         ("ellipkinc", &[phi, m]) => xsf::ellipkinc(phi, m),
@@ -902,6 +903,7 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
         ("sici.1", &[x, y]) => xsf::sici(c(x, y)).1,
         ("shichi.0", &[x, y]) => xsf::shichi(c(x, y)).0,
         ("shichi.1", &[x, y]) => xsf::shichi(c(x, y)).1,
+        ("jacobi_theta", &[j, x, y, qr, qi]) => xsf::jacobi_theta(j as i32, c(x, y), c(qr, qi)),
         ("polylog", &[s, x, y]) => xsf::polylog(s, c(x, y)),
         ("spence", &[x, y]) => xsf::spence(c(x, y)),
         ("wrightomega", &[x, y]) => xsf::wrightomega(c(x, y)),

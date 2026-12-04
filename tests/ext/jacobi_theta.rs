@@ -1,0 +1,127 @@
+use core::f64::consts::PI;
+
+use num_complex::Complex64;
+use xsf::jacobi_theta;
+use xsref::np_assert_allclose;
+
+#[test]
+fn jacobi_theta_real_arb() {
+    for (j, z, q, expected) in [
+        (1, 0.375, 0.25, 0.438_567_009_063_814_96),
+        (2, 0.375, 0.25, 1.353_943_986_339_306_3),
+        (3, 0.375, -0.25, 0.634_712_992_074_520_6),
+        (4, 0.375, -0.25, 1.366_392_275_779_534_8),
+        (3, 0.001, 0.999_999, 652.049_495_195_007),
+        (4, 0.001, -0.999_999, 652.049_495_195_007),
+        (2, 1e25, 0.9, 2.190_678_044_707_923_7),
+        (1, PI, 0.75, 1.665_425_471_299_741_2e-18),
+    ] {
+        np_assert_allclose!([jacobi_theta(j, z, q)], [expected], rtol = 2e-14);
+    }
+}
+
+#[test]
+fn jacobi_theta_complex_arb() {
+    let c = Complex64::new;
+    for (j, expected) in [(3, 2e-20), (4, -2e-20)] {
+        let value = jacobi_theta(j, c(0.0, 0.0), c(1e-20, 1e-20));
+        np_assert_allclose!([value.im], [expected], rtol = 1e-15);
+    }
+    for (j, z, q, expected, rtol) in [
+        (
+            1,
+            c(0.375, 0.0),
+            c(-0.25, 0.0),
+            c(0.310_113_706_113_725_63, 0.310_113_706_113_725_63),
+            2e-15,
+        ),
+        (
+            2,
+            c(0.125, 0.375),
+            c(0.25, -0.125),
+            c(1.566_036_351_544_489_7, -0.431_435_385_299_534_1),
+            2e-15,
+        ),
+        (
+            4,
+            c(0.125, 0.375),
+            c(0.25, -0.125),
+            c(0.404_605_116_113_256_2, 0.394_530_533_343_734_7),
+            2e-15,
+        ),
+        (
+            1,
+            c(0.125, 13.0),
+            c(0.5, 0.25),
+            c(-2.976_283_638_299_945e125, -1.770_190_994_622_566e126),
+            2e-13,
+        ),
+        (
+            3,
+            c(1.0, 700.0),
+            c(1e-320, 0.0),
+            c(-4.280_716_110_789_671_6e287, -9.353_535_345_381_245e287),
+            2e-13,
+        ),
+        (
+            3,
+            c(0.001, 0.002),
+            c(0.0, 0.999_999),
+            c(-25_106.385_278_335_19, 1_836.209_984_647_697_4),
+            2e-13,
+        ),
+        (
+            3,
+            c(0.375, 0.001),
+            c(0.799_999_2, 0.599_999_4),
+            c(-125.971_521_518_444_9, -22.051_538_244_433_907),
+            2e-10,
+        ),
+    ] {
+        np_assert_allclose!([jacobi_theta(j, z, q)], [expected], rtol = rtol);
+    }
+}
+
+#[test]
+fn jacobi_theta_domain() {
+    let c = Complex64::new;
+    for j in 1..=4 {
+        let expected = if j <= 2 { 0.0 } else { 1.0 };
+        assert_eq!(jacobi_theta(j, 2.0, 0.0), expected);
+        assert_eq!(jacobi_theta(j, c(2.0, -3.0), c(0.0, 0.0)), c(expected, 0.0));
+    }
+    for q in [-1.0, 1.0, 2.0, f64::NAN] {
+        assert!(jacobi_theta(1, 0.0, q).is_nan());
+    }
+    for q in [c(0.0, -1.0), c(0.8, 0.6), c(f64::NAN, 1.0)] {
+        assert!(jacobi_theta(1, c(0.0, 0.0), q).is_nan());
+    }
+    // This nome is inside the disk although its modulus rounds to one.
+    assert_eq!(jacobi_theta(1, c(0.0, 0.0), c(0.5, 0.75_f64.sqrt())), c(0.0, 0.0));
+    for j in [1, 2] {
+        assert!(jacobi_theta(j, 0.375, -0.25_f64).is_nan());
+    }
+    assert_eq!(jacobi_theta(1, 0.0, -0.25), 0.0);
+    assert_eq!(jacobi_theta(3, c(0.0, 40.0), c(0.5, 0.0)), c(f64::INFINITY, 0.0));
+}
+
+#[test]
+fn jacobi_theta_overflow() {
+    let c = Complex64::new;
+    let z = jacobi_theta(3, c(0.0, 701.0), c(0.0, 1e-300));
+    np_assert_allclose!([z.re], [5.777_331_086_163_995e17], rtol = 2e-15);
+    assert_eq!(z.im, f64::INFINITY);
+    let z = jacobi_theta(3, c(1e-300, 701.0), c(0.0, 1e-300));
+    np_assert_allclose!([z.re], [5.777_331_101_365_746e17], rtol = 2e-15);
+    assert_eq!(z.im, f64::INFINITY);
+    assert_eq!(jacobi_theta(3, c(0.0, 1e200), c(0.5, 0.0)), c(f64::INFINITY, 0.0));
+    let huge = jacobi_theta(1, c(0.125, 1e200), c(0.375, 0.25));
+    assert!(huge.re.is_infinite() && huge.im.is_infinite());
+}
+
+#[test]
+fn jacobi_theta_invalid_index() {
+    for j in [0, 5] {
+        assert!(std::panic::catch_unwind(|| jacobi_theta(j, 0.0, 0.0)).is_err());
+    }
+}

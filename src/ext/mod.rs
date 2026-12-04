@@ -3,6 +3,7 @@
 
 mod hahn;
 mod hyp2f1_recur;
+mod jacobi_theta;
 mod pfq;
 mod polylog;
 pub(crate) mod quadpack;
@@ -10,6 +11,7 @@ mod stirling;
 pub(crate) mod tridiag;
 
 pub use hahn::eval_hahn;
+pub use jacobi_theta::jacobi_theta;
 pub(crate) use pfq::abs_gamma_ratio_dd;
 pub use pfq::{hyp0f2, hyp1f2, hyp2f0, hyp2f2, hyp3f2, hyppfq};
 pub use polylog::polylog;
