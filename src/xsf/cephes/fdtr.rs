@@ -7,8 +7,9 @@
 
 use core::f64::consts::LN_2;
 
-use crate::utils::{EGAMMA, SQRT_EPSILON};
+use crate::utils::{EGAMMA, MIN_SUBNORMAL_EXP, SQRT_EPSILON, pow2};
 use crate::xsf::cephes::consts::MACHEP;
+use crate::xsf::cephes::dd_real::frexp_f64;
 use crate::xsf::cephes::igam::{igam, igamc};
 use crate::xsf::cephes::incbet::{betainc_xy, betainc_xy_lambda, incbet};
 use crate::xsf::cephes::incbi::{betainccinv_refine, incbi};
@@ -55,6 +56,9 @@ use crate::xsf::expint::exp1;
 pub(crate) fn fdtrc(a: f64, b: f64, x: f64) -> f64 {
     if (a <= 0.0) || (b <= 0.0) || (x < 0.0) {
         return f64::NAN;
+    }
+    if let Some(q) = fdtr_rounded_tail(a, b, x, true) {
+        return q;
     }
     let (w, w1) = fdtr_w(a, b, x);
     if b < 2.0 * f64::MIN_POSITIVE && a < f64::INFINITY && 0.0 < x && x < f64::INFINITY {
@@ -123,6 +127,9 @@ pub(crate) fn fdtr(a: f64, b: f64, x: f64) -> f64 {
     if (a <= 0.0) || (b <= 0.0) || (x < 0.0) {
         return f64::NAN;
     }
+    if let Some(p) = fdtr_rounded_tail(a, b, x, false) {
+        return p;
+    }
     // Unlike in xsf, fdtr(a, b, inf) is 1, not NaN from `w = inf / inf`
     if x == f64::INFINITY && !(a + b).is_nan() {
         return 1.0;
@@ -146,6 +153,37 @@ pub(crate) fn fdtr(a: f64, b: f64, x: f64) -> f64 {
     } else {
         0.0
     }
+}
+
+// Unlike in xsf, skip the beta integral when a Chernoff bound certifies rounding to 0 or 1.
+#[inline]
+fn fdtr_rounded_tail(a: f64, b: f64, x: f64, complement: bool) -> Option<f64> {
+    // One bit for the sum in the bound below and two for e < 4.
+    const EXTRA_BITS: i32 = 3;
+    const X_LIMIT: f64 = pow2(-EXTRA_BITS);
+    if (X_LIMIT..=1.0 / X_LIMIT).contains(&x) || !(a.is_normal() && b.is_normal() && x.is_normal())
+    {
+        return None;
+    }
+    let reflect = x > 1.0;
+    let x_exp = frexp_f64(x).1;
+    // For the upper tail, swap the degrees and bound 1 / x by 2^(1 - x_exp).
+    let (a, b, x_exp) = if reflect {
+        (b, a, 1 - x_exp)
+    } else {
+        (a, b, x_exp)
+    };
+    // Below the mean, I_w(A, B) <= (e w (A + B) / A)^A <= (e x (1 + a / b))^A, with A = a / 2.
+    // Bound a / b by 2^(ea - eb + 1).
+    let ratio_exp = frexp_f64(a).1 - frexp_f64(b).1 + 1;
+    let bound_exp = x_exp + ratio_exp.max(0) + EXTRA_BITS;
+    let one = reflect ^ complement;
+    let cutoff = if one {
+        -f64::from(f64::MANTISSA_DIGITS + 1)
+    } else {
+        f64::from(MIN_SUBNORMAL_EXP - 1)
+    };
+    (0.5 * a * f64::from(bound_exp) < cutoff).then_some(if one { 1.0 } else { 0.0 })
 }
 
 /// `(fdtr, fdtrc)` if `a x` or `w` is subnormal (as they round), `w < eps` and `b` is finite, else
