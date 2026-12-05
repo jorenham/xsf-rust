@@ -46,6 +46,12 @@ const IGAM_LARGE: f64 = 200.0;
 const IGAM_SMALLRATIO: f64 = 0.3;
 const IGAM_LARGERATIO: f64 = 4.5;
 const IGAM_FAC_NEAR_RATIO: f64 = 0.4;
+/// `igam` rounds to one for x > 40 + 3a: there `igamc` <= 16^a e^(-15x/16) < 2^-54 (Chernoff).
+const IGAM_SATURATION_OFFSET: f64 = 40.0;
+const IGAM_SATURATION_SLOPE: f64 = 3.0;
+/// For a >= 1e6 and x in [127a/128, a], the power series cannot converge within IGAM_MAXITER terms.
+const IGAM_SERIES_CAP_MIN_A: f64 = 1e6;
+const IGAM_SERIES_CAP_MIN_RATIO: f64 = 127.0 / 128.0;
 // `igamc` uses `igamc_cf` only above this
 const IGAMC_CF_MIN_X: f64 = 1.1;
 // where `igamc_exp_scaled` switches from `igamc_cf` to the asymptotic series or `igamc_large_x_sum`
@@ -150,17 +156,19 @@ impl IgamFac {
         }
 
         let fac = a + LANCZOS_G - 0.5;
-        let mut res = *self
+        let scale = if (a < 200.0) && (x < 200.0) {
+            (a - x).exp() * (x / fac).powf(a)
+        } else {
+            igam_fac_exponent(a, x).exp()
+        };
+        // Unlike in xsf, skip the Lanczos normalization when the scale rounds to zero.
+        if scale == 0.0 {
+            return 0.0;
+        }
+        let norm = *self
             .lanczos_norm
             .get_or_insert_with(|| (fac / E).sqrt() / lanczos_sum_expg_scaled(a));
-
-        if (a < 200.0) && (x < 200.0) {
-            res *= (a - x).exp() * (x / fac).powf(a);
-        } else {
-            res *= igam_fac_exponent(a, x).exp();
-        }
-
-        res
+        norm * scale
     }
 }
 
@@ -362,6 +370,14 @@ fn igam_series(a: f64, x: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
         return 0.0;
     }
 
+    // Unlike in xsf, skip the lower series where it must hit the iteration cap.
+    if a >= IGAM_SERIES_CAP_MIN_A && x >= a * IGAM_SERIES_CAP_MIN_RATIO && x <= a {
+        let res = asymptotic_series(a, x, IGAM);
+        if res >= f64::MIN_POSITIVE {
+            return res;
+        }
+    }
+
     /* power series */
     let (ans, converged) = igam_series_sum(a, x);
     if !converged {
@@ -522,6 +538,10 @@ pub(crate) fn igam(a: f64, x: f64) -> f64 {
 
 // `igam` with its prefactor `igam_fac(a, x)` from `fac`
 pub(crate) fn igam_with_fac(a: f64, x: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
+    // Unlike in xsf, return early where P rounds to one.
+    if x > IGAM_SATURATION_OFFSET + IGAM_SATURATION_SLOPE * a && a >= 0.0 {
+        return 1.0;
+    }
     if !(x >= 0.0 && a >= 0.0) {
         return f64::NAN;
     } else if a == 0.0 {
