@@ -15,7 +15,7 @@ use crate::ext::{
 use crate::numpy::sinc;
 use crate::utils::{
     DENORM_MIN, EGAMMA, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, is_neg_int, is_nonpos_int,
-    mul_exp, neg_if_odd, pow2,
+    mul_exp, neg_if_odd, next_down_nonneg, next_up_nonneg, pow2,
 };
 use crate::xsf::bessel::cyl_bessel_j_f64;
 use crate::xsf::c64::{C64, c64};
@@ -25,6 +25,7 @@ use crate::xsf::cephes::dd_real::{
 };
 use crate::xsf::cephes::rgamma;
 use crate::xsf::cexpm1;
+use crate::xsf::phase::{Quadrant, reduce_radians_dd};
 use crate::xsf::tools::{int_x86, kahan_step};
 use crate::xsf::trig::cephes_sinpi;
 use crate::{digamma, exprel, gamma, gammaln, hyp0f1};
@@ -36,8 +37,8 @@ const MAX_TERMS: i32 = 100_000;
 // Allow for DD roundoff per series step and f64 roundoff in the final rotation.
 const CCHG_DD_ROUNDOFF: f64 = 32.0 * EPSILON_SQ;
 const CCHG_ROTATION_ROUNDOFF: f64 = 8.0 * f64::EPSILON;
-// Cap work on slowly converging Laguerre tails.
-const CCHG_LAGUERRE_TERMS: i32 = 500;
+// Cap work on the Taylor and Laguerre trials.
+const CCHG_TRIAL_TERMS: i32 = 500;
 const CCHG_CANCELLATION_BITS: i32 = 7;
 const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
 
@@ -398,9 +399,11 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 return s;
             }
         }
-        // Unlike in xsf, try a Laguerre series at the original z.
+        // Unlike in xsf, try double-double Taylor and Laguerre series in the band.
         if band && laguerre {
-            if let Some(s) = cchg_laguerre(original_a, b, original_z) {
+            if let Some(s) = cchg_band_taylor(original_a, b, original_z, r)
+                .or_else(|| cchg_laguerre(original_a, b, original_z))
+            {
                 return s;
             }
         }
@@ -682,7 +685,7 @@ fn cchg_laguerre(a: f64, b: f64, z: C64) -> Option<C64> {
     let mut sum = power;
     let (mut u, mut d) = (Dd::ONE, Dd::ZERO);
     let (mut bound, mut error) = (1.0, 0.0);
-    for k in 0..CCHG_LAGUERRE_TERMS {
+    for k in 0..CCHG_TRIAL_TERMS {
         let n = f64::from(k);
         let an = Dd::new(a) + n;
         let bn = Dd::new(b) + n;
@@ -717,6 +720,56 @@ fn cchg_laguerre(a: f64, b: f64, z: C64) -> Option<C64> {
                 break;
             }
         }
+    }
+    None
+}
+
+fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
+    // Limit exp(r) in the Taylor majorant to 1/eps before the Pochhammer weights.
+    if r >= -f64::EPSILON.ln() {
+        return None;
+    }
+    // Reflection for a > b reduces both the term sizes and the final scale.
+    let (a, z, lift) = if z.re < 0.0 && a > b {
+        let (y, quadrant) = reduce_radians_dd(z.im);
+        let (cos, sin) = Quadrant::from_index(quadrant as u64).cos_sin_dd(y);
+        let amp = Dd::new(z.re).exp();
+        (b - Dd::new(a), -z, Some((ComplexDd(cos, sin).scale(amp), amp.hi)))
+    } else {
+        (Dd::new(a), z, None)
+    };
+    // The caller ensures b >= 1, so (a+n)/(b+n) tends monotonically to 1.
+    let rate = BOUND_SLACK * r * (a.hi.abs() / b).max(1.0);
+    // Distance from the double-double value to the nearest binary64 rounding midpoint.
+    let margin = |part: Dd| {
+        let Dd { hi, lo } = part.abs();
+        (0.5 * (next_up_nonneg(hi) - hi) - lo).min(0.5 * (hi - next_down_nonneg(hi)) + lo)
+    };
+    let mut term = ComplexDd(Dd::ONE, Dd::ZERO);
+    let mut sum = term;
+    let mut weight = 0.0;
+    for k in 0..CCHG_TRIAL_TERMS {
+        let n = f64::from(k);
+        let size = term.to_c64().l1_norm();
+        weight += (n + 1.0) * size;
+        let q = rate / (n + 1.0);
+        if q < 1.0 {
+            let tail = size * (q / (1.0 - q));
+            let error = CCHG_DD_ROUNDOFF * weight;
+            let bound = error + tail;
+            let (rounded, bound) = lift.map_or((sum, bound), |(factor, amp)| {
+                (sum * factor, (bound + CCHG_DD_ROUNDOFF * sum.to_c64().l1_norm()) * amp)
+            });
+            if bound < margin(rounded.0).min(margin(rounded.1)) {
+                return Some(rounded.to_c64());
+            }
+            if tail <= error {
+                break;
+            }
+        }
+        let ratio = (a + n) / ((Dd::new(b) + n) * (n + 1.0));
+        term = term.mul_components(z.re, z.im).scale(ratio);
+        sum = sum + term;
     }
     None
 }

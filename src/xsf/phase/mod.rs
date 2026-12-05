@@ -35,6 +35,12 @@ impl Quadrant {
             Self::ThreeQuarterTurns => (sin, -cos),
         }
     }
+
+    /// Double-double cosine and sine for a reduced angle with |angle| <= pi/4.
+    pub(super) fn cos_sin_dd(self, angle: Dd) -> (Dd, Dd) {
+        let square = -(angle * angle);
+        self.rotate(angle * trig_series(square, 1), trig_series(square, 0))
+    }
 }
 
 // A phase of `quadrant` quarter turns plus `angle`.
