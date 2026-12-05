@@ -9,7 +9,7 @@
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::utils::EGAMMA;
-use crate::xsf::cephes::igam::{igam_fac, igam_with_fac, igamc_with_fac};
+use crate::xsf::cephes::igam::{IgamFac, igam_with_fac, igamc_with_fac};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{gamma, lgam};
 
@@ -225,8 +225,10 @@ pub(crate) fn igami(a: f64, p: f64) -> f64 {
 
     let mut x = find_inverse_gamma(a, p, 1.0 - p);
     /* Halley's method */
+    // Unlike in xsf, reuse the normalizations in `a` across Halley steps.
+    let mut prefactor = IgamFac::new(a);
     for _ in 0..3 {
-        let fac = igam_fac(a, x);
+        let fac = prefactor.evaluate(x);
         if fac == 0.0 {
             return x;
         }
@@ -260,8 +262,10 @@ pub(crate) fn igamci(a: f64, q: f64) -> f64 {
     }
 
     let mut x = find_inverse_gamma(a, 1.0 - q, q);
+    // Unlike in xsf, reuse the normalizations in `a` across Halley steps.
+    let mut prefactor = IgamFac::new(a);
     for _ in 0..3 {
-        let fac = igam_fac(a, x);
+        let fac = prefactor.evaluate(x);
         if fac == 0.0 {
             return x;
         }
