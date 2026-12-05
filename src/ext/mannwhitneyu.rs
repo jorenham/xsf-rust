@@ -15,7 +15,7 @@ const EXACT_WORK_LIMIT: u64 = 600_000;
 const SUBNORMAL_SHIFT: u64 = MIN_SUBNORMAL_EXP.unsigned_abs() as u64;
 
 /// Reduce either inclusive tail to the shorter integer tail by symmetry.
-fn mwu(m: i32, n: i32, u: f64, upper: bool) -> f64 {
+fn inclusive_tail(m: i32, n: i32, u: f64, upper: bool) -> f64 {
     if m <= 0 || n <= 0 || u.is_nan() {
         return f64::NAN;
     }
@@ -38,11 +38,11 @@ fn mwu(m: i32, n: i32, u: f64, upper: bool) -> f64 {
     if k == other {
         return 0.5;
     }
-    probability(m as u64, n as u64, k.min(other) as u64, k > other)
+    short_tail(m as u64, n as u64, k.min(other) as u64, k > other)
 }
 
 /// Evaluate the requested tail using a cutoff on the lower half of the support.
-fn probability(m: u64, n: u64, k: u64, complement: bool) -> f64 {
+fn short_tail(m: u64, n: u64, k: u64, complement: bool) -> f64 {
     // At most 2^k compositions through k (DLMF 26.11.3), among at least 2^m rank orders.
     if m.saturating_sub(k) > SUBNORMAL_SHIFT + 1 {
         return f64::from(u8::from(complement));
@@ -87,9 +87,8 @@ fn probability(m: u64, n: u64, k: u64, complement: bool) -> f64 {
     p
 }
 
-/// Sum counts for at most three parts by residue mod 6 through k
-/// (<https://dlmf.nist.gov/26.9.E3>).
-fn count3(k: u64) -> u128 {
+/// Count the partitions of 0 through k into at most three parts (<https://dlmf.nist.gov/26.9.E3>).
+fn three_part_partitions(k: u64) -> u128 {
     let k = u128::from(k);
     ((k + 1) * (k * (2 * k + 19) + 47)).div_ceil(72)
 }
@@ -103,7 +102,7 @@ fn exact_tail(m: u64, n: u64, k: u64, fixed: bool, complement: bool) -> f64 {
             // For k < 3n/2 only single numerator shifts contribute (DLMF 26.9.4).
             3 => (1..=3)
                 .filter_map(|i| k.checked_sub(n + i))
-                .fold(count3(k), |sum, j| sum - count3(j)),
+                .fold(three_part_partitions(k), |sum, j| sum - three_part_partitions(j)),
             _ => tail_count(m, n, k),
         };
         let denom = comb(u128::from(m + n), u128::from(m));
@@ -111,11 +110,11 @@ fn exact_tail(m: u64, n: u64, k: u64, fixed: bool, complement: bool) -> f64 {
         if denom <= 1 << f64::MANTISSA_DIGITS {
             return num as f64 / denom as f64;
         }
-        return ratio(num.into(), &denom.into());
+        return rounded_div(num.into(), &denom.into());
     }
     let count = tail_count::<BigUint>(m, n, k);
     let denom = comb(BigUint::from(m + n), BigUint::from(m));
-    ratio(if complement { &denom - count } else { count }, &denom)
+    rounded_div(if complement { &denom - count } else { count }, &denom)
 }
 
 /// Blend the central Edgeworth approximation into the saddlepoint tail.
@@ -278,7 +277,7 @@ where
 }
 
 /// Round num/denom to nearest, ties to even, including subnormal results.
-fn ratio(num: BigUint, denom: &BigUint) -> f64 {
+fn rounded_div(num: BigUint, denom: &BigUint) -> f64 {
     let diff = denom.bits() - num.bits();
     if diff > SUBNORMAL_SHIFT + 1 {
         return 0.0;
@@ -316,7 +315,7 @@ fn ratio(num: BigUint, denom: &BigUint) -> f64 {
 /// - [`mannwhitneyuc`]: Inclusive survival function
 #[must_use]
 pub fn mannwhitneyu(m: i32, n: i32, u: f64) -> f64 {
-    mwu(m, n, u, false)
+    inclusive_tail(m, n, u, false)
 }
 
 /// Inclusive survival function of the Mann-Whitney $U$ null distribution
@@ -339,7 +338,7 @@ pub fn mannwhitneyu(m: i32, n: i32, u: f64) -> f64 {
 /// - [`mannwhitneyu`]: Cumulative distribution function
 #[must_use]
 pub fn mannwhitneyuc(m: i32, n: i32, u: f64) -> f64 {
-    mwu(m, n, u, true)
+    inclusive_tail(m, n, u, true)
 }
 
 #[cfg(test)]
@@ -347,14 +346,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ratio_rounds_subnormal_ties_to_even() {
+    fn rounded_div_subnormal_ties_to_even() {
         let mid = 1u64 << f64::MANTISSA_DIGITS;
         let normal = f64::MIN_POSITIVE.to_bits();
         for (num, shift, bits) in
             [(1, 1, 0), (3, 2, 1), (mid - 1, 1, normal), (2 * mid - 3, 2, normal - 1)]
         {
             let denom = BigUint::from(1u8) << (SUBNORMAL_SHIFT + shift);
-            assert_eq!(ratio(num.into(), &denom).to_bits(), bits);
+            assert_eq!(rounded_div(num.into(), &denom).to_bits(), bits);
         }
     }
 }
