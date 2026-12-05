@@ -10,7 +10,7 @@
 
 use crate::utils::{LN_SQRT_TAU, is_nonpos_int, neg_one_pow};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG};
-use crate::xsf::cephes::dd_real::{LOG2, frexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{LOG2, frexp_f64, quick_two_sum, two_sum};
 use crate::xsf::cephes::incbet::incbet_corr;
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, gamma, gammasgn, lgam, lgam_ratio, lgam_sgn, lgam_stirling_corr, lgam1p,
@@ -198,14 +198,15 @@ fn small_b(a: f64, b: f64) -> bool {
     b.abs() < 1.0 && a > 4.0 && a.is_finite()
 }
 
-/// `1 / Gamma(a + b)` for `|a + b| <= MAXGAM`
+/// `1 / Gamma(a + b)` for `|a| >= |b|` and `|a + b| <= MAXGAM`
 ///
 /// Unlike in xsf, without the rounding error `e` of `y = a + b`: to first order in `e`,
 /// `1 / Gamma(y + e) = (1 - e psi(y)) / Gamma(y)`, with `psi(y) ~ ln(y - 1/2)` for `y > 1`, and
 /// `y < -1/2` is reflected (DLMF 5.5.3), where `sinpi_sub` gives the exact sine, and
 /// `Gamma(1 - y - e) = -y Gamma(-y) (1 - e psi(1 - y))`.
+#[inline]
 fn rgamma_sum(a: f64, b: f64) -> f64 {
-    let (y, e) = two_sum(a, b);
+    let (y, e) = quick_two_sum(a, b);
     let (r, x) = if y < -0.5 && y > -MAXGAM {
         (sinpi_sub(a, -b) * (-y / PI) * gamma(-y), 0.5 - y)
     } else if y > 1.0 {
@@ -271,7 +272,25 @@ fn lbeta_negint(a: f64, b: f64) -> f64 {
 ///
 /// If `a <= 0` and `b` are integers and `1 - a - b > 0`, the limit `(-1)^b * beta(1 - a - b, b)`
 /// is returned instead (and likewise with `a` and `b` swapped).
-pub(crate) fn beta(mut a: f64, mut b: f64) -> f64 {
+pub(crate) fn beta(a: f64, b: f64) -> f64 {
+    beta_positive(a, b).unwrap_or_else(|| beta_general(a, b))
+}
+
+/// Beta from Gamma factors when both shapes are at least 1 and their sum is below MAXGAM.
+#[inline]
+fn beta_positive(a: f64, b: f64) -> Option<f64> {
+    // Unlike in xsf, dispatch to the positive Gamma product first.
+    if a >= 1.0 && b >= 1.0 && a + b < MAXGAM {
+        let (a, b) = if a < b { (b, a) } else { (a, b) };
+        Some(beta_gamma(a, b))
+    } else {
+        None
+    }
+}
+
+/// Beta for the remaining shapes.
+#[inline(never)]
+fn beta_general(mut a: f64, mut b: f64) -> f64 {
     let mut y;
     let mut sign = 1;
 
@@ -346,12 +365,18 @@ pub(crate) fn beta(mut a: f64, mut b: f64) -> f64 {
         return f64::from(sign) * y.exp();
     }
 
-    y = rgamma_sum(a, b);
-    a = gamma(a);
-    b = gamma(b);
+    beta_gamma(a, b)
+}
+
+/// Beta from the three Gamma factors, with arguments sorted by absolute value.
+#[inline]
+fn beta_gamma(a: f64, b: f64) -> f64 {
+    // Unlike in xsf, beta and lbeta share the Gamma product.
+    let mut y = rgamma_sum(a, b);
+    let a = gamma(a);
+    let b = gamma(b);
     if y.is_infinite() {
-        // overflow
-        return f64::from(sign) * f64::INFINITY;
+        return f64::INFINITY;
     }
 
     if ((a * y).abs() - 1.0).abs() > ((b * y).abs() - 1.0).abs() {
@@ -366,7 +391,30 @@ pub(crate) fn beta(mut a: f64, mut b: f64) -> f64 {
 }
 
 /// Natural log of |beta|.
-pub(crate) fn lbeta(mut a: f64, mut b: f64) -> f64 {
+pub(crate) fn lbeta(a: f64, b: f64) -> f64 {
+    if let Some(y) = beta_positive(a, b) {
+        return y.ln();
+    }
+
+    // Unlike in xsf, sort by absolute value before checking for poles.
+    let (a, b) = if a.abs() < b.abs() { (b, a) } else { (a, b) };
+    // Unlike in xsf, `ln|(a + b) / (a b)|` for a tiny `a` and `b`, where `gamma` can overflow
+    if a.abs() < BETA_TINY && a != 0.0 && b != 0.0 {
+        // `b / a` rounds before `ln_1p` if they nearly cancel, where `a + b` is exact (Sterbenz)
+        let r = b / a;
+        let ln_y = if r < -0.5 {
+            ((a + b) / a).abs().ln()
+        } else {
+            r.ln_1p()
+        };
+        return ln_y - b.abs().ln();
+    }
+    lbeta_general(a, b)
+}
+
+/// Natural log of |beta| for the remaining shapes.
+#[inline(never)]
+fn lbeta_general(a: f64, b: f64) -> f64 {
     let mut y;
     let sign = 1;
 
@@ -386,23 +434,6 @@ pub(crate) fn lbeta(mut a: f64, mut b: f64) -> f64 {
         return f64::from(sign) * f64::INFINITY;
     }
 
-    if a.abs() < b.abs() {
-        y = a;
-        a = b;
-        b = y;
-    }
-
-    // Unlike in xsf, `ln|(a + b) / (a b)|` for a tiny `a` and `b`, where `gamma` can overflow
-    if a.abs() < BETA_TINY {
-        // `b / a` rounds before `ln_1p` if they nearly cancel, where `a + b` is exact (Sterbenz)
-        let r = b / a;
-        let ln_y = if r < -0.5 {
-            ((a + b) / a).abs().ln()
-        } else {
-            r.ln_1p()
-        };
-        return ln_y - b.abs().ln();
-    }
     if a.abs() > BETA_ASYMP_FACTOR * b.abs() && a > BETA_ASYMP_FACTOR {
         /* Avoid loss of precision in lgam(a + b) - lgam(a) */
         (y, _) = lbeta_asymp(a, b, a.ln());
@@ -424,27 +455,8 @@ pub(crate) fn lbeta(mut a: f64, mut b: f64) -> f64 {
         return y;
     }
 
-    y = rgamma_sum(a, b);
-    a = gamma(a);
-    b = gamma(b);
-    if y.is_infinite() {
-        // over
-        return f64::from(sign) * f64::INFINITY;
-    }
-
-    if ((a * y).abs() - 1.0).abs() > ((b * y).abs() - 1.0).abs() {
-        y *= b;
-        y *= a;
-    } else {
-        y *= a;
-        y *= b;
-    }
-
-    if y < 0.0 {
-        y = -y;
-    }
-
-    y.ln()
+    let y = beta_gamma(a, b);
+    (if y < 0.0 { -y } else { y }).ln()
 }
 
 /// `ln(a^b B(a, b))` for `a > BETA_ASYMP_FACTOR max(b, 1)` and `b > 0`, without the cancellation of
