@@ -1975,13 +1975,15 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
         lqmn_large(z, zq, cq0, Mdspan::new(cqm.data, cqm.extents), km);
     }
 
-    let derivative = |i, j, q: C64, prev: C64| {
-        z * f64::from(ls * i) / zs * q + int_product(&[i + j, j - i + 1]) / zq * prev
+    let derivative = |i| {
+        let factor = z * f64::from(ls * i) / zs;
+        move |j, q, prev| factor * q + int_product(&[i + j, j - i + 1]) / zq * prev
     };
     if first.is_empty() {
         for i in 1..=m {
+            let derivative = derivative(i);
             for j in 0..=n {
-                cqd[(i, j)] = derivative(i, j, cqm[(i, j)], cqm[(i - 1, j)]);
+                cqd[(i, j)] = derivative(j, cqm[(i, j)], cqm[(i - 1, j)]);
             }
         }
     } else {
@@ -1990,21 +1992,22 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
         // Unlike in xsf, this traversal reverses the ascending derivative write order.
         let width = first.len();
         for i in (1..=m).rev() {
+            let derivative = derivative(i);
             for j in (0..=n).rev() {
                 let forward = cqm[(i, j)];
                 let prev = cqm[(i - 1, j)];
                 cqd[(i, j)] = if first.get(j as usize).is_some_and(|&start| i >= start) {
                     let index = i as usize * width + j as usize;
                     let q = cqd.data[index];
-                    let d = derivative(i, j, q, cqd.data[index - width]);
+                    let d = derivative(j, q, cqd.data[index - width]);
                     cqm[(i, j)] = q;
                     if d.re == 0.0 || d.im == 0.0 {
-                        lq_keep_zero(d, derivative(i, j, forward, prev))
+                        lq_keep_zero(d, derivative(j, forward, prev))
                     } else {
                         d
                     }
                 } else {
-                    derivative(i, j, forward, prev)
+                    derivative(j, forward, prev)
                 };
             }
         }
