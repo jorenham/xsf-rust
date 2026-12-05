@@ -204,7 +204,7 @@ fn hys2f1_series(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
 fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
     let (mut sum, mut term, mut max_term) = (1.0, 1.0, 0.0);
     // up to `HYP2F1_MAXITER` terms before and after k = -c
-    let maxiter = HYP2F1_MAXITER * if POLE_AHEAD { 2 } else { 1 };
+    let maxiter = HYP2F1_MAXITER as i32 * if POLE_AHEAD { 2 } else { 1 };
     // the terms are scaled by `HYP2F1_SCALE^n_scaled` so that they don't underflow, and are only
     // summed (and counted in `loss`) if `n_scaled == 0`, as they are negligible otherwise
     let (mut n_scaled, mut skipped) = (0, 0);
@@ -212,8 +212,9 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
     // the largest one once, as its rounding accumulates over the term ratios, and a term after
     // the pole can be the largest (times MACHEP before summing, so that it doesn't overflow)
     let (weigh, mut weighted) = (near_pole(c), 0.0);
+    // The series index stays exact at the iteration limit.
+    let mut k = 0.0;
     for i in 0..=maxiter {
-        let k = i as f64;
         let m = k + 1.0;
         let ratio = (a + k) * (b + k) * x / ((c + k) * m);
         term *= ratio;
@@ -228,12 +229,21 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
         if POLE_AHEAD && underflows(ratio) && lost() {
             return (sum, 1.0, 1.0);
         }
-        if POLE_AHEAD && term.abs() < 1.0 / HYP2F1_SCALE && term != 0.0 {
-            (term, n_scaled) = (term * HYP2F1_SCALE, n_scaled + 1);
-        } else if n_scaled > 0 && term.abs() > 1.0 {
-            (term, n_scaled) = (term / HYP2F1_SCALE, n_scaled - 1);
-        }
-        let summand = if n_scaled == 0 { term } else { 0.0 };
+        let summand = if POLE_AHEAD && (n_scaled > 0 || term.abs() < 1.0 / HYP2F1_SCALE) {
+            if term.abs() < 1.0 / HYP2F1_SCALE && term != 0.0 {
+                (term, n_scaled) = (term * HYP2F1_SCALE, n_scaled + 1);
+            } else if n_scaled > 0 && term.abs() > 1.0 {
+                (term, n_scaled) = (term / HYP2F1_SCALE, n_scaled - 1);
+            }
+            if n_scaled > 0 {
+                skipped += 1;
+                0.0
+            } else {
+                term
+            }
+        } else {
+            term
+        };
         sum += summand;
         if weigh {
             weighted += MACHEP * m * summand.abs();
@@ -241,10 +251,6 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
         let magnitude = summand.abs();
         if magnitude > max_term {
             max_term = magnitude;
-        }
-        skipped += u64::from(n_scaled > 0);
-        if i == maxiter {
-            break;
         }
         let relative = || (summand / sum).abs();
         // Compare without dividing. Scaling by 2^53 is exact (or overflows past any finite sum),
@@ -258,10 +264,14 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
             || POLE_AHEAD && (m < 1.0 - c || ratio.abs() > 1.0) && term != 0.0
             || grows_back())
         {
+            if i == maxiter {
+                break;
+            }
             let lost = if weigh { weighted } else { MACHEP * max_term };
-            let loss = lost / sum.abs() + MACHEP * (i + 1 - skipped) as f64;
+            let loss = lost / sum.abs() + MACHEP * f64::from(i + 1 - skipped);
             return (sum, loss, loss);
         }
+        k = m;
     }
     (sum, 1.0, 1.0)
 }
@@ -1425,8 +1435,12 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
         // for c > 0, also keep it if it didn't fail (estimate 1) and its estimate is smaller
         // than that of `hyt2f1` for the Euler child; not compared if c - (c - a) or c - (c - b)
         // is `near_neg_int`
-        let special = [c - (c - a), c - (c - b)].into_iter().any(near_neg_int);
-        let euler_worse = || c > 0.0 && err < 1.0 && !special && err < hyt2f1(c - a, c - b, c, x).1;
+        let euler_worse = || {
+            c > 0.0
+                && err < 1.0
+                && ![c - (c - a), c - (c - b)].into_iter().any(near_neg_int)
+                && err < hyt2f1(c - a, c - b, c, x).1
+        };
         if err < HYP2F1_ETHRESH || euler_worse() {
             return Some(y);
         }
@@ -1483,8 +1497,8 @@ fn hyp2f1_euler(
     let dist = (c - c.round()).abs();
     let sensitive =
         c < 0.0 && dist <= HYP2F1_EULER_NEAR_POLE && dist * HYP2F1_ETHRESH < c.abs() * f64::EPSILON;
-    let rounds = [a, b].into_iter().any(|t| two_sum(c, -t).1 != 0.0);
-    if saved.is_some() && x < -1.0 && sensitive && (rounds || !y.is_finite()) {
+    let rounds = || [a, b].into_iter().any(|t| two_sum(c, -t).1 != 0.0);
+    if saved.is_some() && x < -1.0 && sensitive && (rounds() || !y.is_finite()) {
         if let Some(y) = hyp2f1_recur(c_dd - a, c_dd - b, c_dd, x).and_then(times_p) {
             return y;
         }
