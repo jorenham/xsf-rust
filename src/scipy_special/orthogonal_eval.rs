@@ -11,8 +11,8 @@ use num_traits::Zero;
 use self::sealed::{PointBuffer, PointValues};
 
 use crate::ext::{
-    HYP2F1_RECUR_TOL, abs_gamma_ratio_dd, hyp2f1_poly_dd, hyp2f1_recur, jacobi_seed, legendre_seed,
-    legendre_seeds_dd, legendre_series, ln_dd,
+    HYP2F1_RECUR_TOL, abs_gamma_ratio_dd, hyp2f1_poly_dd, hyp2f1_recur, jacobi_seed,
+    jacobi_tail_ratio, legendre_seed, legendre_seeds_dd, legendre_series, ln_dd,
 };
 use crate::utils::{LN_PI, SQRT_EPSILON, SQRT_PI, is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
@@ -20,7 +20,7 @@ use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum,
 };
 use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_RECUR_NEAR1};
-use crate::xsf::{hyp2f1_continued_c64, xsf_binom};
+use crate::xsf::{hyp2f1_continued_c64, kahan_step, xsf_binom};
 
 /// The degrees `n` with an exact `n - 1`
 const EXACT_N_MINUS_1: core::ops::RangeInclusive<f64> = 1.0..=2.0 / f64::EPSILON;
@@ -134,6 +134,7 @@ mod sealed {
         + crate::xsf::Hyp1F1Arg
         + num_traits::NumOps<f64>
         + num_traits::NumOps
+        + core::ops::MulAssign
         + core::ops::Neg<Output = Self>
         + num_traits::One
         + Into<num_complex::Complex64>
@@ -454,26 +455,26 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 ///   `c, lam + 1 - c > -4 EPSILON`, which keeps the digits of a small `beta + 1` and admits the
 ///   rounding of `c` and `lam`, and `alpha, beta` a few ulps below -1 (the recurrence is
 ///   continuous in `alpha` and `beta`).
-/// - Otherwise, from starting values of `hyp2f1`, the recurrence replaces `series` if that isn't
-///   finite, or if they differ by more than `tol * growth`, the estimated effect of relative errors
-///   `tol` in the two starting values.
-///   Off `-1 < x < 1`, it also does if that threshold, lowered as below, is at most
-///   `HYP2F1_ETHRESH |G_n|` or below `series_error(y)`. There, where `series` can overflow, the
+/// - Otherwise, the recurrence replaces `series` if that isn't finite, or if they differ by
+///   more than `min(estimate, tol * growth)`, where `tol * growth` estimates the effect of relative
+///   errors `tol` in the two starting values.
+///   Off `-1 < x < 1`, it also does if `estimate` is at most `HYP2F1_ETHRESH |G_n|` or if a
+///   finite `estimate` is below `series_error(y)`. There, where `series` can overflow, the
 ///   recurrence must also be finite.
-/// - `tol` is `HYP2F1_ETHRESH`. Off `-1 < x < 1`, it is twice the relative residual of the starting
-///   values in the recurrence for `G_{n - floor(n) + 2}` if larger, since `hyp2f1` can lose
-///   accuracy for nearly degenerate parameters, plus `floor(n) EPSILON` for the rounding in the
-///   steps. It is 1 if that residual exceeds `SQRT_EPSILON`, or if the recurrence is unstable
-///   (`growth * SQRT_EPSILON > |G_n|`, an amplification beyond `1 / SQRT_EPSILON`).
-/// - Off `-1 < x < 1`, if `tol < 1`, the threshold `tol * growth` is lowered to twice the
-///   estimated error of the recurrence if smaller: that of errors of twice that residual in the
-///   starting values, and of twice `HIDDEN_START_ERROR` beyond a shared one (by `growth - |G_n|`),
-///   plus that of a rounding error in each step
-///   `G_k = (p G_{k-1} - q G_{k-2}) / r` of `EPSILON` times `(|p G_{k-1}| + |q G_{k-2}|) / |r|` (by
-///   the derivatives of `G_n` in the intermediate values, which can exceed those in the starting
-///   values). Within `HYP2F1_EPS` of an integer degree, it adds `HYP2F1_ETHRESH |G_n|`, as the
-///   starting values, with `a` near a nonpositive integer, can share a relative error of up to
-///   about `HYP2F1_ETHRESH` that the residual doesn't show.
+/// - `tol` is `HYP2F1_ETHRESH`. Off `-1 < x < 1`, it is `max(HYP2F1_ETHRESH, seed_error)` plus
+///   `floor(n) EPSILON` for the rounding in the steps. The seed error is relative, twice the
+///   relative residual at `G_{n - floor(n) + 2}` for seeds from `hyp2f1`, which can lose accuracy
+///   for nearly degenerate parameters. `tol` is 1 if the seed error exceeds `2 SQRT_EPSILON`, or if
+///   the recurrence is unstable (`growth * SQRT_EPSILON > |G_n|`, an amplification beyond
+///   `1 / SQRT_EPSILON`).
+/// - `estimate` is infinite on `-1 < x < 1` or if `tol = 1`. Otherwise it is twice the estimated
+///   error of the recurrence: that of the relative seed error in the starting values, and of twice
+///   `HIDDEN_START_ERROR` beyond a shared one (by `growth - |G_n|`), plus that of a rounding error
+///   in each step `G_k = (p G_{k-1} - q G_{k-2}) / r` of `EPSILON` times
+///   `(|p G_{k-1}| + |q G_{k-2}|) / |r|` (by the derivatives of `G_n` in the intermediate values,
+///   which can exceed those in the starting values). Within `HYP2F1_EPS` of an integer degree, it
+///   adds `HYP2F1_ETHRESH |G_n|`, as the starting values, with `a` near a nonpositive integer, can
+///   share a relative error of up to about `HYP2F1_ETHRESH` that the residual doesn't show.
 fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
     x: Z,
     n: f64,
@@ -526,16 +527,23 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
     let g = |v: f64| hyp2f1_shifted(-v, v + lam, c, x, w);
     // `n - j` is exact for integer `0 <= j <= n`
     let m = n.floor();
-    let (g0, g1) = (g(n - m), g(n - m + 1.0));
-    let (residual, rounding) = if segment {
-        (0.0, 0.0)
-    } else if g0.is_finite() && g1.is_finite() {
-        let (p, q, r) = pqr(n - m + 2.0);
-        let residual = ((p * g1 - g0 * q) / r - g(n - m + 2.0)).norm() * r.abs()
-            / ((p * g1).norm() + (g0 * q).norm());
-        (residual, m * f64::EPSILON)
+    let v = n - m;
+    // Unlike in xsf, try a shared series for the two complex seeds.
+    let (g0, g1, seed_error) = if let Some(seeds) = jacobi_complex_seeds(w, v, lam, c) {
+        seeds
     } else {
-        return None;
+        let (g0, g1) = (g(v), g(v + 1.0));
+        let error = if segment {
+            0.0
+        } else if g0.is_finite() && g1.is_finite() {
+            let (p, q, r) = pqr(v + 2.0);
+            let residual = ((p * g1 - g0 * q) / r - g(v + 2.0)).norm() * r.abs()
+                / ((p * g1).norm() + (g0 * q).norm());
+            2.0 * residual
+        } else {
+            return None;
+        };
+        (g0, g1, error)
     };
     // the solution from (g0, g1), and those with starting values (1, 0) and (0, 1)
     let (one, zero) = (Z::ZERO + 1.0, Z::ZERO);
@@ -555,9 +563,9 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
     let growth = (rec10 * g0).norm() + (rec01 * g1).norm();
     let rec_norm = rec.norm();
     let stable = growth * SQRT_EPSILON <= rec_norm;
-    let trusted = stable && residual <= SQRT_EPSILON;
+    let trusted = stable && seed_error <= 2.0 * SQRT_EPSILON;
     let tol = if trusted {
-        (2.0 * residual).max(HYP2F1_ETHRESH) + rounding
+        seed_error.max(HYP2F1_ETHRESH) + if segment { 0.0 } else { m * f64::EPSILON }
     } else {
         1.0
     };
@@ -565,7 +573,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
     let estimate = if trusted && !segment {
         let near_int = (n - n.round()).abs() < HYP2F1_EPS;
         let shared = if near_int { HYP2F1_ETHRESH } else { 0.0 };
-        let start_error = residual * growth + HIDDEN_START_ERROR * (growth - rec_norm);
+        let start_error = (0.5 * seed_error) * growth + HIDDEN_START_ERROR * (growth - rec_norm);
         let roundoff =
             |step_error| 2.0 * (2.0 * start_error + f64::EPSILON * step_error) + shared * rec_norm;
         // the derivatives `(dG_n / dG_{k-1}, dG_n / dG_k)` from `k = n` down to `n - m + 1`, and
@@ -610,6 +618,91 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
         || (rec - series).norm() > estimate.min(tol * growth)
         || (estimate.is_finite() && estimate < series_error(series));
     better.then_some(rec)
+}
+
+/// The first two normalized Jacobi seeds and their estimated relative error for non-real `w`.
+fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg + Copy>(
+    w: Z,
+    v: f64,
+    lam: f64,
+    c: f64,
+) -> Option<(Z, Z, f64)> {
+    /// Three terms per precision bit, for the three evaluations this replaces.
+    const TERMS: u32 = 3 * f64::MANTISSA_DIGITS;
+    /// Leaves room for (k-1+b)(k-1-v) and k(k-1+c) throughout the loop.
+    const MAX_PARAM: f64 = f64::MAX / (2.0 * TERMS as f64);
+    /// Nine roundings per update, two for b and w, and one for higher orders.
+    const TERM_ROUNDINGS: f64 = 12.0;
+    let b = v + lam;
+    let z = w.into();
+    let r2 = z.norm_sqr();
+    // The limiting ratio must lose at least one bit every three terms.
+    let radius_ok = r2.is_normal() && r2 * r2 * r2 <= 0.25;
+    let params_ok = b <= MAX_PARAM
+        && v * b >= f64::MIN_POSITIVE
+        && (f64::MIN_POSITIVE..=MAX_PARAM).contains(&c);
+    if !(z.im != 0.0 && radius_ok && params_ok) {
+        return None;
+    }
+    let radius = r2.sqrt();
+    // For k >= 1, (k-v)/k <= 1, so rho bounds the ratios of successive moduli in both sums.
+    let rho = jacobi_tail_ratio(radius, b, c, TERMS)?;
+    let l1 = |z: Z| z.into().l1_norm();
+
+    let mut term = Z::one();
+    let (mut value, mut moment) = (Z::one(), Z::ZERO);
+    let (mut value_lo, mut moment_lo) = (Z::ZERO, Z::ZERO);
+    let (mut mass, mut moment_mass, mut second_mass) = (1.0, 0.0, 0.0);
+    let (k, tail) = 'sum: {
+        for k in (1..=TERMS).map(f64::from) {
+            let j = k - 1.0;
+            term *= w * (((j - v) * (j + b)) / (k * (j + c)));
+            let size = l1(term);
+            if k == 1.0 && !size.is_normal() {
+                return None;
+            }
+            kahan_step(&mut value, &mut value_lo, term);
+            kahan_step(&mut moment, &mut moment_lo, term * k);
+            let weighted_size = k * size;
+            mass += size;
+            moment_mass += weighted_size;
+            second_mass += k * weighted_size;
+
+            // rho(k) >= radius, so the tail check fails whenever this cheaper one does.
+            let moment_tol = MACHEP * moment_mass;
+            if weighted_size * radius > moment_tol {
+                continue;
+            }
+            let ratio = rho(k);
+            // The last term's L1 norm bounds its modulus.
+            let tail = size * ratio / (1.0 - ratio);
+            if ratio < 1.0 && tail <= MACHEP * mass && k * tail <= moment_tol {
+                break 'sum (k, tail);
+            }
+        }
+        return None;
+    };
+
+    let s = ((b + v) + 1.0) / (v + c);
+    let d = s / b;
+    let alpha = -(w * s) + 1.0;
+    let beta = (-w + 1.0) * d;
+    let raised = alpha * value + beta * moment;
+
+    // Kahan adds at most 3u times the mass, plus u for weighting the moment.
+    let value_error = MACHEP * (3.0 * mass + TERM_ROUNDINGS * moment_mass) + tail;
+    let moment_error = MACHEP * (4.0 * moment_mass + TERM_ROUNDINGS * second_mass) + k * tail;
+    // s and d take 5 and 7 roundings. Include w's rounding and both products.
+    let (a_norm, b_norm, w_norm) = (l1(alpha), l1(beta), z.l1_norm());
+    let alpha_error = MACHEP * (7.0 * s * w_norm + 3.0 * a_norm) * l1(value);
+    let beta_error = MACHEP * (d * w_norm + 11.0 * b_norm) * l1(moment);
+    let raised_error = a_norm * value_error
+        + b_norm * moment_error
+        + alpha_error
+        + beta_error
+        + MACHEP * l1(raised);
+    let (e0, e1) = (value_error / value.norm(), raised_error / raised.norm());
+    (e0 <= HYP2F1_ETHRESH && e1 <= HYP2F1_ETHRESH).then_some((value, raised, e0.max(e1)))
 }
 
 /// `(p, q, r)` of the recurrence `G_v = (p G_{v-1} - q G_{v-2}) / r` of `jacobi_hyp2f1_recurrence`,
