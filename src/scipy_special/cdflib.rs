@@ -717,16 +717,11 @@ fn chndtri_newton(
     let sigma = variance.sqrt();
     let skew = third_cumulant / variance / 6.0;
     let mut x = mean + (sigma * z + (z * z - 1.0) * skew);
-    // Allow one CDF rounding within the relative step tolerance.
-    let min_slope = p * ((0.5 * f64::EPSILON) / REL_TOL);
-    // Conditioning heuristic: phi(z) / (dx/dz) estimates density from the Cornish-Fisher seed.
-    let dx_dz = sigma + 2.0 * skew * z;
-    if !(is_pos_finite(x)
-        && dx_dz > 0.0
-        && x * (0.5 * SQRT_FRAC_2_PI) * (-0.5 * z * z).exp() > min_slope * dx_dz)
-    {
+    if !is_pos_finite(x) {
         return None;
     }
+    // Allow one CDF rounding within the relative step tolerance.
+    let min_slope = p * ((0.5 * f64::EPSILON) / REL_TOL);
     let (mut lo, mut hi) = ((0.0, -p), (f64::MAX, 1.0 - p));
     for _ in 0..MAX_STEPS {
         let (cdf, pdf_x) = cumchn_with_norm::<true>(x, df, nch, Some(ln_norm));
@@ -734,13 +729,12 @@ fn chndtri_newton(
             return None;
         }
         let f = cdf - p;
-        if f == 0.0 {
-            return Some(x);
-        }
         if f < 0.0 {
             lo = (x, f);
-        } else {
+        } else if f > 0.0 {
             hi = (x, f);
+        } else {
+            return Some(x);
         }
         let step = f / pdf_x;
         let next = x - x * step;
@@ -762,7 +756,7 @@ fn chndtri_newton(
         lo.1,
         hi.1,
         f64::EPSILON,
-        f64::from_bits(2),
+        2.0 * DENORM_MIN,
         100,
     );
     (status == 0).then_some(x)
