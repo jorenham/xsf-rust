@@ -667,7 +667,7 @@ fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg + Copy>(
         moment_mass += weighted_size;
         second_mass += k * weighted_size;
 
-        // rho(k) >= radius, so this cheaper check fails whenever the tail check would.
+        // rho(k) >= radius, so the tail check fails whenever this cheaper one does.
         let moment_tol = MACHEP * moment_mass;
         if weighted_size * radius > moment_tol {
             continue;
