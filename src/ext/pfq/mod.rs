@@ -24,7 +24,7 @@ mod asymptotic;
 mod borel;
 mod conformal;
 mod gamma;
-pub(crate) use gamma::abs_gamma_ratio_dd;
+pub(crate) use gamma::{abs_gamma_ratio_dd, ln_abs_gamma_ratio_dd};
 mod hyp3f2;
 mod hyp3f2_endpoint;
 pub use hyp3f2::hyp3f2;
