@@ -49,6 +49,7 @@ from domain_diff import (
 )
 from scipy import special as sp
 from scipy import stats as st
+from scipy.stats._mannwhitneyu import _MWU  # pyrefly: ignore [missing-module-attribute]
 
 import accuracy
 
@@ -146,6 +147,20 @@ def kolmogp(x: np.ndarray) -> object:
     return -st.kstwobign.pdf(x)
 
 
+def mannwhitneyu(
+    m: np.ndarray, n: np.ndarray, u: np.ndarray, *, upper: bool = False
+) -> object:
+    # Each input builds its own distribution, as in the Rust calls.
+    return np.fromiter(
+        (
+            _MWU(a, b).sf(np.asarray(math.ceil(k) if upper else a * b - math.floor(k)))
+            for a, b, k in zip(m, n, u, strict=True)
+        ),
+        dtype=float,
+        count=len(u),
+    )
+
+
 def smirnovc(n: np.ndarray, x: np.ndarray) -> object:
     return st.ksone.cdf(x, n)
 
@@ -177,6 +192,8 @@ SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
     "kolmogp": kolmogp,
     "lambertw": sp.lambertw,
     "legendre_p": sp.legendre_p,
+    "mannwhitneyu": mannwhitneyu,
+    "mannwhitneyuc": partial(mannwhitneyu, upper=True),
     "smirnovc": smirnovc,
     "smirnovci": smirnovci,
     "smirnovp": smirnovp,
@@ -206,6 +223,8 @@ SCIPY_INT_ARGS: Final = {
     # These custom samplers also leave dom.dists empty.
     "assoc_legendre_p": (0, 1),
     "assoc_legendre_p_norm": (0, 1),
+    "mannwhitneyu": (0, 1),
+    "mannwhitneyuc": (0, 1),
     "sph_harm_y": (0, 1),
     "sph_legendre_p": (0, 1),
     "stirling2": (0, 1),

@@ -286,6 +286,13 @@
 //! | [`chndtridf`] | Inverse of [`chndtr`] with respect to `df` |
 //! | [`chndtrinc`] | Inverse of [`chndtr`] with respect to `nc` |
 //!
+//! ## Mann-Whitney `U` distribution
+//!
+//! | Function         | Description                      |
+//! | ---------------- | -------------------------------- |
+//! | [`mannwhitneyu`]  | Cumulative distribution function |
+//! | [`mannwhitneyuc`] | Inclusive survival function      |
+//!
 //! ## Kolmogorov distribution
 //!
 //! | Function       | Description                      |

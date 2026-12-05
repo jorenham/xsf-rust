@@ -283,6 +283,8 @@ lists the functions that SciPy computes with another library than xsf.
 | [`lqmn`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lqmn.html)                                 | `assoc_legendre_q_all`                              |
 | [`lqn`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lqn.html)                                   | `legendre_q_all`                                    |
 |                                                                                                                        | `lucas`                                             |
+|                                                                                                                        | `mannwhitneyu`                                      |
+|                                                                                                                        | `mannwhitneyuc`                                     |
 | [`mathieu_a`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_a.html)                       | `mathieu_a`                                         |
 | [`mathieu_b`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_b.html)                       | `mathieu_b`                                         |
 | [`mathieu_ce`](https://scipy.github.io/devdocs/reference/generated/scipy.special.mathieu_ce.html)                      | `mathieu_ce`                                        |

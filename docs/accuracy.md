@@ -813,6 +813,23 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>‡</sup> The second column is SciPy, which uses Boost.Math here.
 
+### Mann-Whitney U distribution
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>mannwhitneyu</code><sup>*</sup></td><td>m, n ∈ {1, …, 16}<br>u ∈ [0, mn] (integers)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>9.9e-17</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>mannwhitneyu</code><sup>*</sup></td><td>m, n ∈ {1, …, 200}<br>u ∈ [0, mn] (integers)</td><td align="right" nowrap>1,000</td><td align="right" nowrap>❗<samp>2.1e-03</samp></td><td align="right" nowrap><samp>7.2e-14</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>mannwhitneyuc</code><sup>*</sup></td><td>m, n ∈ {1, …, 16}<br>u ∈ [0, mn] (integers)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>mannwhitneyuc</code><sup>*</sup></td><td>m, n ∈ {1, …, 200}<br>u ∈ [0, mn] (integers)</td><td align="right" nowrap>1,000</td><td align="right" nowrap>❗<samp>2.1e-03</samp></td><td align="right" nowrap><samp>7.3e-14</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> The reference uses exact integer counts divided by the binomial coefficient. Large samples use an approximation; with sample sizes through 200, the sampled peak relative error within two standard deviations of the mean was about 1.3e-6.
+
 ### Kolmogorov distribution
 
 <table>
