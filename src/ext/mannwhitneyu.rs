@@ -9,7 +9,7 @@ use crate::xsf::cephes::dd_real::ldexp_f64;
 use crate::xsf::cephes::mul_exp_sq;
 use crate::{comb, erfcx, ndtr};
 
-// Charge a slot per coefficient per factor, including the binomial normalization.
+/// Charge a slot per coefficient per factor, including the binomial normalization.
 const EXACT_WORK_LIMIT: u64 = 600_000;
 const SUBNORMAL_SHIFT: u64 = MIN_SUBNORMAL_EXP.unsigned_abs() as u64;
 
@@ -92,8 +92,8 @@ fn probability(m: u64, n: u64, k: u64, complement: bool) -> f64 {
 }
 
 fn count_three_parts(k: u64) -> u128 {
-    // Summing round((j+3)^2/12) for j = 0..=k gives this ceiling:
-    // the numerator differs from 72 times the count by 0 to 25, periodic modulo 6.
+    // Summing round((j+3)^2/12) for j = 0..=k gives this ceiling: the numerator differs from 72
+    // times the count by 0 to 25, periodic modulo 6.
     let k = u128::from(k);
     ((k + 1) * (k * (2 * k + 19) + 47)).div_ceil(72)
 }
@@ -172,7 +172,7 @@ fn tilted_tail(m: u64, n: u64, k: u64, target: f64, variance: f64) -> f64 {
         (value, mean, var) = tilted_cumulants(m, n, t);
     }
 
-    // Lugannani–Rice normal tail with the lattice correction for the half-unit cutoff.
+    // Lugannani-Rice normal tail with the lattice correction for the half-unit cutoff.
     let w = (2.0 * t.mul_add(target, -value)).sqrt();
     let u = 2.0 * scale * (t / (2.0 * scale)).sinh() * var.sqrt();
     let factor = 0.5 * erfcx(w * FRAC_1_SQRT_2) + 0.5 * SQRT_FRAC_2_PI * (1.0 / u - 1.0 / w);
@@ -180,12 +180,12 @@ fn tilted_tail(m: u64, n: u64, k: u64, target: f64, variance: f64) -> f64 {
 }
 
 fn tilted_cumulants(m: u64, n: u64, t: f64) -> (f64, f64, f64) {
-    // The q-binomial product gives K(t) as the sum of log(sinh(x)/x)
-    // at x = (n+i)t / (2(m+n)), minus the same terms with i in place of n+i.
+    // The q-binomial product gives K(t) as the sum of log(sinh(x)/x) at x = (n+i)t / (2(m+n)),
+    // minus the same terms with i in place of n+i.
     let scale = 2.0 * (m + n) as f64;
     let mut sums = (0.0, 0.0, 0.0);
-    // On large samples, two nodes per block match the first three moments of
-    // its integer indices and keep the number of terms bounded.
+    // On large samples, two nodes per block match the first three moments of its integer indices
+    // and keep the number of terms bounded.
     let block = m.div_ceil(256) as usize;
     for first in (1..=m).step_by(block) {
         let size = (block as u64).min(m - first + 1) as f64;
@@ -233,8 +233,8 @@ where
         let half = k.min(degree / 2) as usize;
         let last = k.min(degree) as usize;
 
-        // Multiply by (1 - q^(n+i)), then divide by (1 - q^i).
-        // Symmetry and unimodality guarantee nonnegative differences in this half.
+        // Multiply by (1 - q^(n+i)), then divide by (1 - q^i). Symmetry and unimodality guarantee
+        // nonnegative differences in this half.
         let shift = (n + i) as usize;
         for j in (shift..=half).rev() {
             let (lo, hi) = counts.split_at_mut(j);
@@ -291,19 +291,18 @@ fn ratio(numerator: BigUint, denominator: &BigUint) -> f64 {
 ///
 /// # Definition
 ///
-/// For independent samples of sizes $m,n$ from the same continuous distribution,
-/// let $U$ count the pairs in which the first sample's observation exceeds the second's.
+/// For independent samples of sizes $m,n$ from the same continuous distribution, let $U$ count the
+/// pairs in which the first sample's observation exceeds the second's.
 /// The cumulative probability is
 /// $$
 /// \Pr(U \le u) = \frac{1}{\binom{m+n}{m}}
 /// \sum_{j=0}^{\lfloor u \rfloor} [q^j] \prod_{i=1}^{m} \frac{1-q^{n+i}}{1-q^i},
 /// $$
-/// where $[q^j]$ extracts the coefficient of $q^j$.
-/// The sample sizes must be positive. The result is $0$ for $u<0$ and $1$ for $u\ge mn$.
-/// Invalid sample sizes or a NaN threshold return NaN.
+/// where $[q^j]$ extracts the coefficient of $q^j$. The sample sizes must be positive. The result
+/// is $0$ for $u<0$ and $1$ for $u\ge mn$. Invalid sample sizes or a NaN threshold return NaN.
 ///
-/// Results for large samples may be approximate. Accuracy depends on the sample sizes
-/// and the threshold.
+/// Results for large samples may be approximate. Accuracy depends on the sample sizes and the
+/// threshold.
 ///
 /// See [Di Bucchianico (1999)][reference].
 ///
@@ -321,14 +320,13 @@ pub fn mannwhitneyu(m: i32, n: i32, u: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// For positive sample sizes $m,n$ and the statistic $U$ defined in [`mannwhitneyu`],
-/// the inclusive survival probability is
+/// For positive sample sizes $m,n$ and the statistic $U$ defined in [`mannwhitneyu`], the inclusive
+/// survival probability is
 /// $$
 /// \Pr(U \ge u) = \Pr(U \le mn - \lceil u \rceil).
 /// $$
-/// The result is $1$ for $u\le 0$ and $0$ for $u>mn$.
-/// Invalid sample sizes or a NaN threshold return NaN.
-/// Computation and accuracy follow [`mannwhitneyu`].
+/// The result is $1$ for $u\le 0$ and $0$ for $u>mn$. Invalid sample sizes or a NaN threshold
+/// return NaN. Computation and accuracy follow [`mannwhitneyu`].
 ///
 /// See [Di Bucchianico (1999)][reference].
 ///
