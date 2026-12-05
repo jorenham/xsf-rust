@@ -656,6 +656,8 @@ pub fn chndtri(p: f64, df: f64, nc: f64) -> f64 {
     }
     limit_if_p_is_0_or_1(p, true).unwrap_or_else(|| {
         const LEFT_STEPS: f64 = 358.0; // 8^-358 is DENORM_MIN.
+        const MIN_P: f64 = 0.001; // Empirical cutoff that avoids deep lower-tail restarts.
+        const MAX_P: f64 = 0.9; // Empirical cutoff that avoids costly upper-tail fallback.
         let nch = Nch::new(nc);
         let a = df / 2.0;
         let center = nch.icent;
@@ -684,9 +686,86 @@ pub fn chndtri(p: f64, df: f64, nc: f64) -> f64 {
         };
         // Unlike in cdflib, cache the fixed-shape log prefactor across CDF evaluations.
         let ln_norm = (nc >= 2.0 * f64::MIN_POSITIVE).then(|| ln_igam_fac_norm(a + center));
-        let residual = |x| cumchn_with_norm(x, df, &nch, ln_norm) - p;
+        let residual = |x| cumchn_with_norm::<false>(x, df, &nch, ln_norm).0 - p;
+        // Unlike in cdflib, try bracketed Newton before the existing solver.
+        if let Some(x) = ln_norm
+            .filter(|_| (MIN_P..MAX_P).contains(&p) && k >= 0)
+            .and_then(|ln_norm| chndtri_newton(p, df, &nch, ln_norm, residual))
+        {
+            return x;
+        }
         find_positive_root_from(residual, k, DENORM_MIN, f64::MAX, true)
     })
+}
+
+/// Refines the quantile and reuses a bracket established by the Newton trials.
+fn chndtri_newton(
+    p: f64,
+    df: f64,
+    nch: &Nch,
+    ln_norm: f64,
+    residual: impl Fn(f64) -> f64,
+) -> Option<f64> {
+    const MAX_STEPS: usize = 7; // Empirical budget for convergence from the normal seed.
+    const REL_TOL: f64 = 2.0 * f64::EPSILON;
+
+    let nc = nch.nc;
+    let mean = df + nc;
+    let variance = 2.0 * df + 4.0 * nc;
+    let third_cumulant = 8.0 * df + 24.0 * nc;
+    let z = crate::ndtri(p);
+    let sigma = variance.sqrt();
+    let skew = third_cumulant / variance / 6.0;
+    let mut x = mean + (sigma * z + (z * z - 1.0) * skew);
+    // Allow one CDF rounding within the relative step tolerance.
+    let min_slope = p * ((0.5 * f64::EPSILON) / REL_TOL);
+    // Conditioning heuristic: phi(z) / (dx/dz) estimates density from the Cornish-Fisher seed.
+    let dx_dz = sigma + 2.0 * skew * z;
+    if !(is_pos_finite(x)
+        && dx_dz > 0.0
+        && x * (0.5 * SQRT_FRAC_2_PI) * (-0.5 * z * z).exp() > min_slope * dx_dz)
+    {
+        return None;
+    }
+    let (mut lo, mut hi) = ((0.0, -p), (f64::MAX, 1.0 - p));
+    for _ in 0..MAX_STEPS {
+        let (cdf, pdf_x) = cumchn_with_norm::<true>(x, df, nch, Some(ln_norm));
+        if !(cdf.is_finite() && pdf_x > min_slope && pdf_x.is_finite()) {
+            return None;
+        }
+        let f = cdf - p;
+        if f == 0.0 {
+            return Some(x);
+        }
+        if f < 0.0 {
+            lo = (x, f);
+        } else {
+            hi = (x, f);
+        }
+        let step = f / pdf_x;
+        let next = x - x * step;
+        if !(lo.0 < next && next < hi.0) {
+            break;
+        }
+        if step.abs() <= REL_TOL {
+            return Some(next);
+        }
+        x = next;
+    }
+    if lo.0 == 0.0 || hi.0 == f64::MAX {
+        return None;
+    }
+    let (x, status) = find_root_chandrupatla(
+        residual,
+        lo.0,
+        hi.0,
+        lo.1,
+        hi.1,
+        f64::EPSILON,
+        f64::from_bits(2),
+        100,
+    );
+    (status == 0).then_some(x)
 }
 
 /// Inverse of [`chndtr`] with respect to `df`
@@ -759,26 +838,32 @@ impl Nch {
 /// Unlike in cdflib, as in [`cumfnc`], with `ln_igam_fac` for the first terms of the recurrence,
 /// since the `lgam` differences lose `~a ln(a) eps`, and `igam` instead of `cumchi`.
 fn cumchn(x: f64, df: f64, nch: &Nch) -> f64 {
-    cumchn_with_norm(x, df, nch, None)
+    cumchn_with_norm::<false>(x, df, nch, None).0
 }
 
-/// [`cumchn`], with `ln_norm = ln_igam_fac_norm(df / 2 + nch.icent)` if given
-fn cumchn_with_norm(x: f64, df: f64, nch: &Nch, ln_norm: Option<f64>) -> f64 {
+/// [`cumchn`] and, if `PDF` and unscaled, its density times `x`, with
+/// `ln_norm = ln_igam_fac_norm(df / 2 + nch.icent)` if given
+fn cumchn_with_norm<const PDF: bool>(
+    x: f64,
+    df: f64,
+    nch: &Nch,
+    ln_norm: Option<f64>,
+) -> (f64, f64) {
     let eps = f64::EPSILON;
 
     if !(x > 0.0) {
-        return 0.0;
+        return (0.0, 0.0);
     }
     let Nch { nc, icent, centwt } = *nch;
     if !(nc >= 2.0 * f64::MIN_POSITIVE) {
-        return crate::chdtr(df, x);
+        return (crate::chdtr(df, x), 0.0);
     }
 
     let xnonc = nc / 2.0;
     // Unlike in cdflib, the first term `exp(-nc / 2) chdtr(df, x)` for a subnormal `x`, as `x / 2`
     // rounds, to `~(1 + nc) x` relative
     if x < 2.0 * f64::MIN_POSITIVE {
-        return crate::chdtr(df, x) * (-xnonc).exp();
+        return (crate::chdtr(df, x) * (-xnonc).exp(), 0.0);
     }
     let chid2 = x / 2.0;
     let acent = df / 2.0 + icent;
@@ -795,6 +880,8 @@ fn cumchn_with_norm(x: f64, df: f64, nch: &Nch, ln_norm: Option<f64>) -> f64 {
     let ln_norm = ln_norm.unwrap_or_else(|| ln_igam_fac_norm(acent));
     let ln_centaj = ln_gamma_term_with_norm(acent, chid2, ln_norm);
     let centaj = (ln_centaj - f64::from(scale) * LN_2).exp();
+    // Unlike in cdflib, also sum x times the density when requested.
+    let mut pdf_x = if PDF { centwt * centaj * acent } else { 0.0 };
     let mut adn = acent;
     let mut dnterm = centaj;
 
@@ -812,6 +899,9 @@ fn cumchn_with_norm(x: f64, df: f64, nch: &Nch, ln_norm: Option<f64>) -> f64 {
         dnterm = dnterm * adn / den;
         adn -= 1.0;
         pdn += dnterm;
+        if PDF {
+            pdf_x += wt * dnterm * adn;
+        }
         let term = wt * pdn;
         ssum += term;
         if !(i > 0.0 && term > eps * ssum && wt >= f64::MIN_POSITIVE) {
@@ -833,6 +923,9 @@ fn cumchn_with_norm(x: f64, df: f64, nch: &Nch, ln_norm: Option<f64>) -> f64 {
         i += 1.0;
         wt *= xnonc / i;
         pup -= upterm;
+        if PDF {
+            pdf_x += wt * upterm * chid2;
+        }
         let term = wt * pup;
         ssum += term;
         if !(term > eps * ssum) {
@@ -842,7 +935,9 @@ fn cumchn_with_norm(x: f64, df: f64, nch: &Nch, ln_norm: Option<f64>) -> f64 {
         upterm *= chid2 / aup;
     }
 
-    ldexp_f64(ssum, scale)
+    // The density sum is usable only when the recurrence starts unscaled.
+    let pdf_x = if PDF && scale_up == 0 { pdf_x } else { 0.0 };
+    (ldexp_f64(ssum, scale), pdf_x)
 }
 
 /// CDF of the noncentral F distribution
