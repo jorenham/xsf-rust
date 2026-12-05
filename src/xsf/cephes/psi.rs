@@ -87,12 +87,9 @@ fn digamma_imp_1_2(x: f64) -> f64 {
 }
 
 fn psi_asy_corr(x: f64) -> f64 {
-    if x < PSI_CORR_MAX {
-        let z = 1.0 / (x * x);
-        z * polevl(z, &PSI_A)
-    } else {
-        0.0
-    }
+    // Unlike in xsf, callers handle the cutoff at PSI_CORR_MAX.
+    let z = 1.0 / (x * x);
+    z * polevl(z, &PSI_A)
 }
 
 fn psi_asy(x: f64) -> f64 {
@@ -226,8 +223,17 @@ pub(crate) fn psi(mut x: f64) -> f64 {
         x = 1.0 - x;
     }
 
+    // Unlike in xsf, handle large arguments before the integer and recurrence checks.
+    if x > 10.0 {
+        // Unlike in xsf, omit `0.5 / x` where it rounds away.
+        if x >= PSI_CORR_MAX {
+            return x.ln();
+        }
+        return (y + psi_asy(x)) + w;
+    }
+
     /* check for positive integer up to 10 */
-    if (x <= 10.0) && (x == x.floor()) {
+    if x == x.floor() {
         let n = x as i32;
         for i in 1..n {
             y += 1.0 / f64::from(i);
@@ -240,18 +246,16 @@ pub(crate) fn psi(mut x: f64) -> f64 {
     if x < 1.0 {
         y -= 1.0 / x;
         x += 1.0;
-    } else if x < 10.0 {
+        // Unlike in xsf, skip the rational term when 1 + x rounds to 1.
+        if x == 1.0 {
+            return y;
+        }
+    } else {
         while x > 2.0 {
             x -= 1.0;
             y += 1.0 / x;
         }
     }
-    if (1.0..=2.0).contains(&x) {
-        y += digamma_imp_1_2(x);
-        return y + w;
-    }
-
-    /* x is large, use the asymptotic series */
-    y += psi_asy(x);
+    y += digamma_imp_1_2(x);
     y + w
 }
