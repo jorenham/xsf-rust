@@ -1367,6 +1367,31 @@ fn test_hyp1f1_complex_asymptotic_transition() {
 }
 
 #[test]
+fn test_hyp1f1_complex_negative_b_recurrence() {
+    let actual = xsf::hyp1f1(500.5, -30.3, c64(0.01, 0.01));
+    // Arb at the exact binary64 inputs.
+    let expected = c64(0.836_343_453_316_659_4, -0.138_576_818_729_371_6);
+    xsref::np_assert_allclose!([actual], [expected], rtol = 5e-16);
+
+    let actual = xsf::hyp1f1(13366.1, -2.674, c64(2.647e-5, -1.3886e-4));
+    let expected = c64(0.188_499_719_149_224_75, -0.027_993_684_098_558_434);
+    xsref::np_assert_allclose!([actual], [expected], rtol = 2e-15);
+
+    let actual = xsf::hyp1f1(
+        1.698_572_732_260_279e308,
+        -8.999_999_999_999_998,
+        c64(2.500_518_176_075_793e-309, 1.816_732_796_925_693e-309),
+    );
+    let expected = c64(0.246_940_610_357_698_16, -0.052_272_298_546_231_554);
+    xsref::np_assert_allclose!([actual], [expected], rtol = 2e-15);
+
+    let d = 2.0_f64.powi(-35);
+    let b = -100_000.0 + d;
+    let actual = xsf::hyp1f1(b - 100_001.0, b, c64(-d, 0.0));
+    xsref::np_assert_allclose!([actual], [c64(0.999_999_999_941_792, 0.0)], rtol = 2e-15);
+}
+
+#[test]
 fn test_hyp1f1_complex_large_a_negative_b() {
     let actual = xsf::hyp1f1(1e9, -0.5, c64(0.0, 1e-10));
     // Arb at the exact binary64 inputs.
