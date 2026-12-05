@@ -11,9 +11,9 @@ mod tail;
 ///
 /// # Definition
 ///
-/// Returns $P(D_n \le x)$, where $D_n = \sup_t |F_n(t) - F(t)|$, $F$ is a continuous CDF,
-/// and $F_n$ is the empirical CDF of $n$ independent draws from $F$ [^SL].
-/// The support is $[1/(2n), 1]$. Returns NaN when $n < 1$ or $x$ is NaN.
+/// Returns $P(D_n \le x)$, where $D_n = \sup_t |F_n(t) - F(t)|$, $F$ is a continuous CDF, and $F_n$
+/// is the empirical CDF of $n$ independent draws from $F$ [^SL]. The support is $[1/(2n), 1]$.
+/// Returns NaN when $n < 1$ or $x$ is NaN.
 ///
 /// [^SL]: Simard and L'Ecuyer, [Computing the Two-Sided Kolmogorov-Smirnov
 ///     Distribution](https://doi.org/10.18637/jss.v039.i11), 2011.
@@ -32,9 +32,9 @@ pub fn kolmogn(n: i32, x: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// Returns $P(D_n > x)$, where $D_n = \sup_t |F_n(t) - F(t)|$, $F$ is a continuous CDF,
-/// and $F_n$ is the empirical CDF of $n$ independent draws from $F$ [^SL].
-/// The support is $[1/(2n), 1]$. Returns NaN when $n < 1$ or $x$ is NaN.
+/// Returns $P(D_n > x)$, where $D_n = \sup_t |F_n(t) - F(t)|$, $F$ is a continuous CDF, and $F_n$
+/// is the empirical CDF of $n$ independent draws from $F$ [^SL]. The support is $[1/(2n), 1]$.
+/// Returns NaN when $n < 1$ or $x$ is NaN.
 ///
 /// [^SL]: Simard and L'Ecuyer, [Computing the Two-Sided Kolmogorov-Smirnov
 ///     Distribution](https://doi.org/10.18637/jss.v039.i11), 2011.
@@ -49,11 +49,11 @@ pub fn kolmognc(n: i32, x: f64) -> f64 {
     distribution(n, x, true)
 }
 
-// At n*x = 16, omitted poles changed the CDF by at most 4.1e-17 relative
-// in high-precision overlap checks.
+// At n*x = 16, omitted poles changed the CDF by at most 4.1e-17 relative in high-precision overlap
+// checks.
 const SPECTRAL_MIN_NX: f64 = 16.0;
-// The overlap correction keeps the SF error near the switch below 2e-12
-// in Arb probes. At larger n*x^2 it decays faster than the SF.
+// The overlap correction keeps the SF error near the switch below 2e-12 in Arb probes. At larger
+// n*x^2 it decays faster than the SF.
 const MILLER_NX2: f64 = 4.0;
 
 fn distribution(n: i32, x: f64, sf: bool) -> f64 {
@@ -107,8 +107,8 @@ fn distribution(n: i32, x: f64, sf: bool) -> f64 {
 }
 
 fn ruben_lower(n: i32, x: f64) -> f64 {
-    // The product uses at most 420 rounded operations. The log form
-    // bounds the cost above 140 and avoids premature underflow.
+    // The product uses at most 420 rounded operations. The log form bounds the cost above 140 and
+    // avoids premature underflow.
     const RUBEN_PRODUCT_N: i32 = 140;
     let nf = f64::from(n);
     let u = (2.0 * nf).mul_add(x, -1.0);
@@ -138,8 +138,8 @@ fn central_cdf(n: i32, x: f64) -> f64 {
     p.clamp(0.0, 1.0)
 }
 
-// The bulk joins span the roundoff in the CDF complement. The narrower
-// lower join limits interpolation error across the density jump at n*x = 1.
+// The bulk joins span the roundoff in the CDF complement. The narrower lower join limits
+// interpolation error across the density jump at n*x = 1.
 const JOIN_REL_WIDTH: f64 = pow2(-33);
 const LOWER_JOIN_REL_WIDTH: f64 = pow2(-44);
 

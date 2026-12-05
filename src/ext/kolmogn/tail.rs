@@ -5,9 +5,8 @@ use crate::xsf::log::log1pmx;
 pub(super) fn sf(n: i32, x: f64, s: f64) -> f64 {
     let twice = smirnov_twice(n, x, s);
     if x < 0.5 {
-        // The second harmonic of Pelz-Good, matched in log space through
-        // order 1/n. The factor (1 - 4*x^2)*exp(4*x^2) preserves that
-        // order and makes the correction vanish at x = 1/2.
+        // The second harmonic of Pelz-Good, matched in log space through order 1/n. The factor
+        // (1 - 4*x^2)*exp(4*x^2) preserves that order and makes the correction vanish at x = 1/2.
         let square = 4.0 * x * x;
         let log_overlap =
             -8.0 * s - (8.0 / 3.0) * x + (s * (24.0 - 64.0 * s) - 2.0) / (9.0 * f64::from(n));

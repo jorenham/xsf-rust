@@ -5,13 +5,11 @@ use crate::xsf::cephes::lgam_stirling_corr;
 use crate::xsf::cephes::polevl::polevl;
 
 // For k = ceil(t) and h = k-t, the leading minor of order k-1 in qI-H is
-// [z^(k-1)] exp(h*z)/(exp(z)-q*z). By antidiagonal symmetry, the central
-// resolvent entry is this minor squared divided by the determinant.
-// The determinant uses [z^(2k-1)] with exp(2*h*z) in the numerator and
-// the corner correction -(2*h-1)_+^(2k-1)/(2k-1)!.
-// The dominant poles z = a +/- i*theta satisfy a = theta*cot(theta).
-// The other Lambert W branches have |z| >= 2*pi, so their coefficients
-// decay geometrically with matrix order.
+// [z^(k-1)] exp(h*z)/(exp(z)-q*z). By antidiagonal symmetry, the central resolvent entry is this
+// minor squared divided by the determinant. The determinant uses [z^(2k-1)] with exp(2*h*z) in the
+// numerator and the corner correction -(2*h-1)_+^(2k-1)/(2k-1)!. The dominant poles
+// z = a +/- i*theta satisfy a = theta*cot(theta). The other Lambert W branches have |z| >= 2*pi,
+// so their coefficients decay geometrically with matrix order.
 pub(super) fn cdf(n: f64, t: f64) -> f64 {
     // For n*x^2 <= 4, omitted modes contribute less than 1.5e-36 relative.
     const MAX_MODE: i32 = 16;
@@ -37,8 +35,8 @@ pub(super) fn cdf(n: f64, t: f64) -> f64 {
 fn mode(width: f64, j: i32) -> (f64, f64) {
     let phase = f64::from(j) * PI;
     let mut theta = phase / (width + 1.0 / 3.0);
-    // Two steps leave a relative phase residual below 2e-20 in
-    // high-precision checks of modes 1..16 at widths 32..8192.
+    // Two steps leave a relative phase residual below 2e-20 in high-precision checks of modes 1..16
+    // at widths 32..8192.
     for _ in 0..2 {
         let (v, slope) = phase_terms(theta);
         let eta = (v / theta).atan();
