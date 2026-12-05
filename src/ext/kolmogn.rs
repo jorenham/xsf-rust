@@ -60,50 +60,38 @@ fn distribution(n: i32, x: f64, sf: bool) -> f64 {
     /// The DKW bound is less than half an ulp below 1.
     const CDF_ROUNDS_TO_ONE: f64 = 0.5 * (f64::MANTISSA_DIGITS as f64 + 2.0) * LN_2;
 
-    let select = |p: f64, p_is_sf| if sf == p_is_sf { p } else { 1.0 - p };
-    if n < 1 || x.is_nan() {
-        return f64::NAN;
-    }
-    if x <= 0.0 {
-        return select(0.0, false);
-    }
-    if x >= 1.0 {
-        return select(0.0, true);
-    }
-
     let nf = f64::from(n);
     let t = nf * x;
-    let lower = 1.0 / nf;
-    if n > 2 {
-        if let Some(p) =
-            join(x, lower, LOWER_JOIN_REL_WIDTH, |a| ruben_lower(n, a), |b| durbin(n, b, nf * b))
-        {
-            return select(p, false);
-        }
-    }
-    if t <= 1.0 {
-        return select(ruben_lower(n, x), false);
-    }
-    if nf * (1.0 - x) <= 1.0 {
+    let tail_start = (MILLER_NX2 / nf).sqrt().min(0.5);
+    let lower_join =
+        || join(x, 1.0 / nf, LOWER_JOIN_REL_WIDTH, |a| ruben_lower(n, a), |b| durbin(n, b));
+    let tail_join =
+        || join(x, tail_start, JOIN_REL_WIDTH, |a| 1.0 - central_cdf(n, a), |b| tail::sf(n, b));
+
+    let (p, p_is_sf) = if n < 1 || x.is_nan() {
+        (f64::NAN, sf)
+    } else if x <= 0.0 {
+        (0.0, false)
+    } else if x >= 1.0 {
+        (0.0, true)
+    } else if let Some(p) = (n > 2).then(lower_join).flatten() {
+        (p, false)
+    } else if t <= 1.0 {
+        (ruben_lower(n, x), false)
+    } else if nf * (1.0 - x) <= 1.0 {
         // Ruben-Gambino, scaling before the final product for subnormal tails.
         let half = (1.0 - x).powf(0.5 * nf);
-        return select((2.0 * half) * half, true);
-    }
-
-    let s = t * x;
-    if !sf && s >= CDF_ROUNDS_TO_ONE {
-        return 1.0;
-    }
-    let tail_start = (MILLER_NX2 / nf).sqrt().min(0.5);
-    let tail_sf = |x| tail::sf(n, x, nf * x * x);
-    if let Some(p) = join(x, tail_start, JOIN_REL_WIDTH, |a| 1.0 - central_cdf(n, a), tail_sf) {
-        return select(p, true);
-    }
-    if x >= tail_start {
-        return select(tail::sf(n, x, s), true);
-    }
-
-    select(central_cdf(n, x), false)
+        ((2.0 * half) * half, true)
+    } else if !sf && t * x >= CDF_ROUNDS_TO_ONE {
+        (0.0, true)
+    } else if let Some(p) = tail_join() {
+        (p, true)
+    } else if x >= tail_start {
+        (tail::sf(n, x), true)
+    } else {
+        (central_cdf(n, x), false)
+    };
+    if sf == p_is_sf { p } else { 1.0 - p }
 }
 
 fn ruben_lower(n: i32, x: f64) -> f64 {
@@ -111,10 +99,8 @@ fn ruben_lower(n: i32, x: f64) -> f64 {
     /// avoids premature underflow.
     const RUBEN_PRODUCT_N: i32 = 140;
     let nf = f64::from(n);
-    let u = (2.0 * nf).mul_add(x, -1.0);
-    if u <= 0.0 {
-        return 0.0;
-    }
+    // Both forms give zero below the support.
+    let u = (2.0 * nf).mul_add(x, -1.0).max(0.0);
     if n <= RUBEN_PRODUCT_N {
         (1..=n).fold(1.0, |p, j| p * (f64::from(j) / nf * u))
     } else {
@@ -125,17 +111,15 @@ fn ruben_lower(n: i32, x: f64) -> f64 {
 fn central_cdf(n: i32, x: f64) -> f64 {
     let nf = f64::from(n);
     let t = nf * x;
-    let switch = SPECTRAL_MIN_NX / nf;
-    let p = if let Some(p) =
-        join(x, switch, JOIN_REL_WIDTH, |a| durbin(n, a, nf * a), |b| spectral::cdf(nf, nf * b))
-    {
-        p
-    } else if t < SPECTRAL_MIN_NX {
-        durbin(n, x, t)
-    } else {
-        spectral::cdf(nf, t)
-    };
-    p.clamp(0.0, 1.0)
+    join(x, SPECTRAL_MIN_NX / nf, JOIN_REL_WIDTH, |a| durbin(n, a), |b| spectral::cdf(nf, b))
+        .unwrap_or_else(|| {
+            if t < SPECTRAL_MIN_NX {
+                durbin(n, x)
+            } else {
+                spectral::cdf(nf, x)
+            }
+        })
+        .clamp(0.0, 1.0)
 }
 
 /// The bulk joins span the roundoff in the CDF complement. The narrower lower join limits
@@ -170,9 +154,9 @@ fn log_factorial_correction(n: f64) -> f64 {
 }
 
 /// Durbin matrix with Marsaglia-Tsang-Wang scaling, using only row k of H^n.
-fn durbin(n: i32, x: f64, t: f64) -> f64 {
+fn durbin(n: i32, x: f64) -> f64 {
     let nf = f64::from(n);
-    let mut k = t.ceil() as i32;
+    let mut k = (nf * x).ceil() as i32;
     let mut h = (-nf).mul_add(x, f64::from(k));
     if h < 0.0 {
         // The rounded product landed on an integer from above.
@@ -181,7 +165,8 @@ fn durbin(n: i32, x: f64, t: f64) -> f64 {
     }
     let order = 2 * k - 1;
     let m = order as usize;
-    let center = (k - 1) as usize;
+    let last = m - 1;
+    let center = last / 2;
     let mut matrix = vec![0.0; m * m];
     let mut square = vec![0.0; m * m];
     let mut row = vec![0.0; m];
@@ -191,16 +176,16 @@ fn durbin(n: i32, x: f64, t: f64) -> f64 {
     let mut h_power = 1.0;
     for j in 0..m {
         // Fill the subdiagonals, starting with the first superdiagonal.
-        for i in j..m - 1 {
+        for i in j..last {
             matrix[i * m + (i + 1 - j)] = inv_fac;
         }
         inv_fac /= (j + 1) as f64;
         h_power *= h;
         let edge = (1.0 - h_power) * inv_fac;
         matrix[j * m] = edge;
-        matrix[(m - 1) * m + (m - 1 - j)] = edge;
+        matrix[last * m + last - j] = edge;
     }
-    matrix[(m - 1) * m] = (1.0 - 2.0 * h_power + (2.0 * h - 1.0).max(0.0).powi(order)) * inv_fac;
+    matrix[last * m] = (1.0 - 2.0 * h_power + (2.0 * h - 1.0).max(0.0).powi(order)) * inv_fac;
 
     row[center] = 1.0;
     let mut exponent = 0;
