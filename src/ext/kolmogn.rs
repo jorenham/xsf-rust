@@ -11,9 +11,12 @@ mod tail;
 ///
 /// # Definition
 ///
-/// Returns $P(D_n \le x)$, where $D_n = \sup_t |F_n(t) - F(t)|$, $F$ is a continuous CDF, and $F_n$
-/// is the empirical CDF of $n$ independent draws from $F$ [^SL]. The support is $[1/(2n), 1]$.
-/// Returns NaN when $n < 1$ or $x$ is NaN.
+/// $$ P(D_n \le x), \qquad D_n = \sup_t \left|\hat F_n(t) - F(t)\right| $$
+///
+/// where $\hat F_n$ is the empirical CDF of $n$ draws from a continuous CDF $F$ [^SL].
+///
+/// - Support: $1/(2n) \le D_n \le 1$
+/// - NaN if $n < 1$ or $x$ is NaN
 ///
 /// [^SL]: Simard and L'Ecuyer, [Computing the Two-Sided Kolmogorov-Smirnov
 ///     Distribution](https://doi.org/10.18637/jss.v039.i11), 2011.
@@ -32,9 +35,12 @@ pub fn kolmogn(n: i32, x: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// Returns $P(D_n > x)$, where $D_n = \sup_t |F_n(t) - F(t)|$, $F$ is a continuous CDF, and $F_n$
-/// is the empirical CDF of $n$ independent draws from $F$ [^SL]. The support is $[1/(2n), 1]$.
-/// Returns NaN when $n < 1$ or $x$ is NaN.
+/// $$ P(D_n > x), \qquad D_n = \sup_t \left|\hat F_n(t) - F(t)\right| $$
+///
+/// where $\hat F_n$ is the empirical CDF of $n$ draws from a continuous CDF $F$ [^SL].
+///
+/// - Support: $1/(2n) \le D_n \le 1$
+/// - NaN if $n < 1$ or $x$ is NaN
 ///
 /// [^SL]: Simard and L'Ecuyer, [Computing the Two-Sided Kolmogorov-Smirnov
 ///     Distribution](https://doi.org/10.18637/jss.v039.i11), 2011.
