@@ -101,18 +101,25 @@ pub(crate) fn incbet_pseries_sum(a: f64, b: f64, x: f64) -> f64 {
 
 /// `incbet_pseries_sum`, up to terms of at most `z`
 pub(crate) fn incbet_pseries_sum_to(a: f64, b: f64, x: f64, z: f64) -> f64 {
-    let mut u = (1.0 - b) * x;
-    let mut v = u / (a + 1.0);
-    let t1 = v;
-    let mut t = u;
+    let mut t = (1.0 - b) * x;
+    let t1 = t / (a + 1.0);
     let mut n = 2.0;
     let mut s = 0.0;
-    while v.abs() > z {
-        u = (n - b) * x / n;
-        t *= u;
-        v = t / (a + n);
-        s += v;
-        n += 1.0;
+    if t1.abs() > z {
+        loop {
+            // Unlike in xsf, pair terms so LLVM can use packed divisions.
+            let next = n + 1.0;
+            let [u, u_next] = [n, next].map(|n| (n - b) * x / n);
+            let first = t * u;
+            t = first * u_next;
+            if ![first / (a + n), t / (a + next)].into_iter().all(|v| {
+                s += v;
+                v.abs() > z
+            }) {
+                break;
+            }
+            n = next + 1.0;
+        }
     }
     s + t1
 }
