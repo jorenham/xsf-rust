@@ -87,7 +87,8 @@ fn probability(m: u64, n: u64, k: u64, complement: bool) -> f64 {
     p
 }
 
-/// Sum counts for at most three parts by residue mod 6 through k (https://dlmf.nist.gov/26.9.E3).
+/// Sum counts for at most three parts by residue mod 6 through k
+/// (<https://dlmf.nist.gov/26.9.E3>).
 fn count3(k: u64) -> u128 {
     let k = u128::from(k);
     ((k + 1) * (k * (2 * k + 19) + 47)).div_ceil(72)
@@ -223,7 +224,7 @@ fn tilted_cumulants(m: u64, n: u64, t: f64, span: f64) -> (f64, f64, f64) {
 
 /// Log(sinh(x)/x) and its first two derivatives for x >= 0.
 fn log_sinhc(x: f64) -> (f64, f64, f64) {
-    /// Below this, use the log-sinc series at i*x (https://dlmf.nist.gov/4.19.E7).
+    /// Below this, use the log-sinc series at i*x (<https://dlmf.nist.gov/4.19.E7>).
     const SERIES_MAX: f64 = 0.125;
     if x < SERIES_MAX {
         let x2 = x * x;
@@ -241,7 +242,7 @@ fn log_sinhc(x: f64) -> (f64, f64, f64) {
     (x + (d / twice_x).ln(), 1.0 + 2.0 * e / d - 1.0 / x, 1.0 / (x * x) - 4.0 * e / (d * d))
 }
 
-/// Sum coefficients through k in the q-binomial product (https://dlmf.nist.gov/26.9.E4).
+/// Sum coefficients through k in the q-binomial product (<https://dlmf.nist.gov/26.9.E4>).
 fn tail_count<T>(m: u64, n: u64, k: u64) -> T
 where
     T: Clone + NumAssignRef + Sum,
@@ -305,6 +306,7 @@ fn ratio(num: BigUint, denom: &BigUint) -> f64 {
 ///
 /// - Support: integers $0 \le U \le mn$
 /// - NaN if $m < 1$, $n < 1$, or $u$ is NaN
+/// - Approximate for some large $m$ and $n$
 ///
 /// [^DB]: Di Bucchianico, [Combinatorics, computer algebra and the Wilcoxon-Mann-Whitney
 ///     test](https://doi.org/10.1016/S0378-3758(98)00261-4), 1999.
@@ -327,6 +329,7 @@ pub fn mannwhitneyu(m: i32, n: i32, u: f64) -> f64 {
 ///
 /// - Support: integers $0 \le U \le mn$
 /// - NaN if $m < 1$, $n < 1$, or $u$ is NaN
+/// - Approximate for some large $m$ and $n$
 ///
 /// [^DB]: Di Bucchianico, [Combinatorics, computer algebra and the Wilcoxon-Mann-Whitney
 ///     test](https://doi.org/10.1016/S0378-3758(98)00261-4), 1999.
