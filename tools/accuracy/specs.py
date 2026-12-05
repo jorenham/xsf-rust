@@ -282,7 +282,9 @@ class Domain:
         pretty: str = "",
         call: str = "",
         cpp: bool = True,
+        note: str = "",
     ) -> None:
+        self.note = note
         self.dists, self.n, self.sampler = dists, n, sampler
         self.label, self.pretty_label = label, pretty
         self.call, self.cpp = call, cpp
@@ -7449,6 +7451,19 @@ add(
     cpp=False,
     note="arb",
 )
+add(
+    "lerch_phi",
+    "z s a",
+    lambda z, s, a: _arb("lerch_phi", z, s, a),
+    D(U(-1, 1), U(-10, 20), LU(1e-3, 100), n=2000, note="zeros_c"),
+    D(Offset(1, LU(2.0**-53, 0.1), -1), U(-10, 20), LU(1e-3, 100), n=2000),
+    D(Offset(-1, LU(2.0**-53, 0.1)), U(-10, 20), LU(1e-3, 100), n=2000, note="zeros_c"),
+    D(U(-1, -1), U(-10, 20), LU(1e-3, 100), n=2000, note="zeros_c"),
+    D(U(1, 1), Offset(1, LU(2.0**-52, 19)), LU(1e-3, 100), n=2000),
+    D(U(-1, 0), Int(-10, 0), LU(1e-3, 100), n=2000, note="zeros_c"),
+    cpp=False,
+    note="arb",
+)
 
 section("Harmonic numbers", 3)
 add(
@@ -8195,6 +8210,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "zeta": lambda x, q: x.zeta(q),
     "riemann_zeta": lambda x: x.zeta(),
     "dirichlet_eta": lambda s: flint.acb(s).dirichlet_eta().real,
+    "lerch_phi": lambda z, s, a: flint.acb(z).lerch_phi(s, a).real,
     "elliprc": flint.acb.elliptic_rc,
     "elliprd": flint.acb.elliptic_rd,
     "elliprf": flint.acb.elliptic_rf,

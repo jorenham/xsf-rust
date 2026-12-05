@@ -86,16 +86,16 @@ class Job(NamedTuple):
 @dataclass(frozen=True)
 class Result:
     spec: specs.Spec
-    domain: str
+    domain: specs.Domain
     n: int  # number of valid references
     stats: dict[str, Stats | None]  # by implementation
     same: float | None  # share of bit-identical xsf-rust and xsf (or SciPy) results
 
     @property
     def notes(self) -> list[str]:
-        """Its footnotes: those of the spec, and SciPy's if it has SciPy instead of xsf."""
+        """The spec and domain footnotes, followed by SciPy's if it supplies the comparison."""
         scipy = [scipy_funcs.FUNCS[self.spec.name][1]] if "scipy" in self.stats else []
-        return self.spec.note.split() + scipy
+        return self.spec.note.split() + self.domain.note.split() + scipy
 
     @property
     def second(self) -> str | None:
@@ -659,7 +659,7 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
         for r in sec:
             sup = "".join(marks[note] for note in r.notes)
             name = f"<code>{r.spec.func}</code>" + (f"<sup>{sup}</sup>" if sup else "")
-            row = [name, r.domain, f"{r.n:,}"]
+            row = [name, r.domain.pretty(r.spec.args), f"{r.n:,}"]
             for impl in impls:
                 # SciPy in the xsf column, where xsf lacks the function
                 s = r.stats.get(
@@ -779,7 +779,7 @@ def main() -> None:
         if (other := ys.get("cpp", ys.get("scipy"))) is not None:
             pairs = zip(ys["rust"], other, strict=True)
             same = sum(bits(y) == bits(z) for y, z in pairs) / len(args)
-        results.append(Result(spec, dom.pretty(spec.args), len(ok), st, same))
+        results.append(Result(spec, dom, len(ok), st, same))
 
     (CACHE / "worst.txt").write_text("\n".join(worst) + "\n")
     md = render(results, versions(compiler))

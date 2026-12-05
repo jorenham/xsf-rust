@@ -221,7 +221,7 @@ fn zeta_euler_maclaurin(z: C64) -> C64 {
 /// coeffs = [float(dk/dn) for dk in coeffs[:-1]]
 /// coeffs = np.asarray(coeffs)
 /// ```
-const ZETA_BORWEIN_COEFF: [f64; 50] = [
+pub(crate) const ZETA_BORWEIN_COEFF: [f64; 50] = [
     1.055_507_836_138_287_8e-38,
     5.278_594_688_527_578e-35,
     4.401_468_732_204_496_3e-32,
