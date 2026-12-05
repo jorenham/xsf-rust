@@ -364,6 +364,12 @@ fn cyl_bessel_ie_f64(v: f64, x: f64) -> f64 {
         return f64::NAN;
     }
 
+    // Unlike in xsf, return zero before calling AMOS on deep underflow.
+    // For v >= 2 and 0 < x <= 1, exp(-x) * I_v(x) <= x^v (DLMF 10.25.2).
+    if x > 0.0 && x < 1.0 && (2.0..=AMOS_MAX_ORDER).contains(&v) && v * x.ln() < 2.0 * MINLOG {
+        return 0.0;
+    }
+
     let ie = cyl_bessel_ie_c64(v, c64(x, 0.0)).re;
     // the e^-x K_{-v}(x) term of the lower orders is lost if exp(-2x) underflows
     if ie.is_infinite() && (-2.0 * x).exp() >= f64::MIN_POSITIVE {
