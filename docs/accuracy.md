@@ -840,7 +840,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <table>
 <thead>
-<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf / SciPy</th><th rowspan="2">same</th></tr>
 <tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
 </thead>
 <tbody>
@@ -852,10 +852,18 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>smirnovp</code></td><td>n ∈ {1, …, 1000} (log)<br>x ∈ [10⁻³⁰⁰, 1] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>3.8e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>3.8e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>smirnovi</code><sup>*</sup></td><td>n ∈ {1, …, 1000} (log)<br>q ∈ [0, 1]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>3.5e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>3.5e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>smirnovci</code><sup>*</sup></td><td>n ∈ {1, …, 1000} (log)<br>p ∈ [0, 1]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>4.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>4.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>99.6%</td></tr>
+<tr><td><code>kolmogn</code><sup>†‡</sup></td><td>n ∈ {1, …, 128} (log)<br>x ∈ [0, 1]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><b><samp>1.0e-14</samp></b></td><td align="right" nowrap><b><samp>1.4e-16</samp></b></td><td align="right" nowrap><samp>1.1e-14</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>75.8%</td></tr>
+<tr><td><code>kolmogn</code><sup>†‡</sup></td><td>n ∈ {1, …, 1024} (log)<br>x√n ∈ [0.2, 2.2] (x ≤ 1)</td><td align="right" nowrap>256</td><td align="right" nowrap><b><samp>6.0e-15</samp></b></td><td align="right" nowrap><b><samp>2.2e-16</samp></b></td><td align="right" nowrap>❗<samp>4.3e-06</samp></td><td align="right" nowrap><samp>3.8e-14</samp></td><td align="right" nowrap>35.5%</td></tr>
+<tr><td><code>kolmognc</code><sup>†‡</sup></td><td>n ∈ {1, …, 128} (log)<br>x ∈ [0, 1]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><b><samp>8.5e-13</samp></b></td><td align="right" nowrap><samp>4.7e-16</samp></td><td align="right" nowrap><samp>6.5e-12</samp></td><td align="right" nowrap><b><samp>2.0e-16</samp></b></td><td align="right" nowrap>41.5%</td></tr>
+<tr><td><code>kolmognc</code><sup>†‡</sup></td><td>n ∈ {1, …, 1024} (log)<br>x√n ∈ [0.2, 2.2] (x ≤ 1)</td><td align="right" nowrap>256</td><td align="right" nowrap><b><samp>7.9e-13</samp></b></td><td align="right" nowrap><b><samp>6.8e-16</samp></b></td><td align="right" nowrap>❗<samp>1.0e-05</samp></td><td align="right" nowrap><samp>5.8e-14</samp></td><td align="right" nowrap>37.5%</td></tr>
 </tbody>
 </table>
 
 <sup>*</sup> Reference: the mpmath root of the forward reference. Ill-conditioned where the forward function is flat, e.g. in its tails.
+
+<sup>†</sup> Arb reference.
+
+<sup>‡</sup> The second column is SciPy.
 
 ### Box-Cox transformation
 
