@@ -288,8 +288,8 @@
 //!
 //! ## Mann-Whitney `U` distribution
 //!
-//! | Function         | Description                      |
-//! | ---------------- | -------------------------------- |
+//! | Function          | Description                      |
+//! | ----------------- | -------------------------------- |
 //! | [`mannwhitneyu`]  | Cumulative distribution function |
 //! | [`mannwhitneyuc`] | Inclusive survival function      |
 //!
