@@ -47,23 +47,23 @@ fn stirling2_dp(n: f64, k: f64) -> f64 {
     }
 
     let mut curr = [1.0; MAX_ARRAY_SIZE];
+    let row = &mut curr[1..array_size];
 
+    // Unlike in xsf, let overflow propagate to the result, as all terms are nonnegative.
     if ki <= ni - ki + 1 {
         for _ in 1..=ni - ki {
-            for j in 1..ki as usize {
-                curr[j] = (j + 1) as f64 * curr[j] + curr[j - 1];
-                if curr[j].is_infinite() {
-                    return f64::INFINITY;
-                }
+            let mut left = 1.0;
+            for (j, cell) in row.iter_mut().enumerate() {
+                left += (j + 2) as f64 * *cell;
+                *cell = left;
             }
         }
     } else {
         for i in 1..ki {
-            for j in 1..(ni - ki + 1) as usize {
-                curr[j] += f64::from(i + 1) * curr[j - 1];
-                if curr[j].is_infinite() {
-                    return f64::INFINITY;
-                }
+            let mut left = 1.0;
+            for cell in &mut *row {
+                left = *cell + f64::from(i + 1) * left;
+                *cell = left;
             }
         }
     }
