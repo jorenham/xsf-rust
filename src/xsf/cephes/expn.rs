@@ -160,14 +160,10 @@ pub(crate) fn expn(n: u32, x: f64) -> f64 {
             };
             let pk = pkm1 * yk + pkm2 * xk;
             let qk = qkm1 * yk + qkm2 * xk;
-            let t;
-            if qk != 0.0 {
-                let r = pk / qk;
-                t = ((ans - r) / r).abs();
-                ans = r;
-            } else {
-                t = 1.0;
-            }
+            // Unlike in xsf, use a product stopping test and rely on qk > 0.
+            let r = pk / qk;
+            let converged = (ans - r).abs() <= MACHEP * r;
+            ans = r;
             pkm2 = pkm1;
             pkm1 = pk;
             qkm2 = qkm1;
@@ -178,7 +174,7 @@ pub(crate) fn expn(n: u32, x: f64) -> f64 {
                 qkm2 /= BIG;
                 qkm1 /= BIG;
             }
-            if !(t > MACHEP) {
+            if converged {
                 break;
             }
         }
