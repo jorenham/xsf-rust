@@ -26,9 +26,9 @@ const REL_TOL: f64 = 1e-13;
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.14.E1>.
 ///
 /// # See also
-/// - [`zeta`](crate::zeta): Hurwitz zeta function $\Phi(1,s,a)$
+/// - [`zeta`]: Hurwitz zeta function $\Phi(1,s,a)$
 /// - [`polylog`](crate::polylog): Polylogarithm $z\Phi(z,s,1)$
-/// - [`dirichlet_eta`](crate::dirichlet_eta): Dirichlet eta function $\Phi(-1,s,1)$
+/// - [`dirichlet_eta`]: Dirichlet eta function $\Phi(-1,s,1)$
 #[must_use]
 pub fn lerch_phi(z: f64, s: f64, a: f64) -> f64 {
     // The geometric factor loses at least one bit per term inside this radius.
