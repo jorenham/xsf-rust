@@ -306,6 +306,13 @@
 //! | [`smirnovc`]  | Complement of [`smirnov`]        |
 //! | [`smirnovci`] | Inverse of [`smirnovc`]          |
 //!
+//! ## Two-sided one-sample Kolmogorov-Smirnov distribution
+//!
+//! | Function     | Description                      |
+//! | ------------ | -------------------------------- |
+//! | [`kolmogn`]  | Cumulative distribution function |
+//! | [`kolmognc`] | Survival function                |
+//!
 //! ## Box-Cox transformation
 //!
 //! | Function         | Description                       |

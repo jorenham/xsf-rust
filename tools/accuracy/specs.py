@@ -3883,6 +3883,51 @@ def r_smirnovci(n, p):
     return _invert_unit(lambda x, _: _smirnovc(n, x), p, 0.5 / mp.sqrt(n))
 
 
+def _arb_kolmogn(n: flint.arb, x: flint.arb, sf: bool = False) -> flint.arb:
+    """Durbin's exact matrix CDF, or twice the one-sided SF for x >= 1/2."""
+    size = n.unique_fmpz()
+    assert size is not None
+    size = int(size)
+    t = n * x
+    if t <= 0.5:
+        return flint.arb(int(sf))
+    if x >= 1:
+        return flint.arb(int(not sf))
+    if x >= 0.5:
+        last = (n - t).floor().unique_fmpz()
+        assert last is not None
+        upper = 2 * (
+            (1 - x) ** size
+            + x
+            * sum(
+                math.comb(size, j)
+                * ((t + j) / n) ** (j - 1)
+                * ((n - t - j) / n) ** (size - j)
+                for j in range(1, int(last) + 1)
+            )
+        )
+        return upper if sf else 1 - upper
+
+    k = t.ceil().unique_fmpz()
+    assert k is not None
+    k = int(k)
+    h, m = k - t, 2 * k - 1
+    inv_fac = [flint.arb(1)]
+    for i in range(1, m + 1):
+        inv_fac.append(inv_fac[-1] / i)
+    edge = [(1 - h**i) * inv_fac[i] for i in range(1, m + 1)]
+    edge[-1] = (1 - 2 * h**m + max(2 * h - 1, 0) ** m) * inv_fac[m]
+    matrix = flint.arb_mat(
+        [
+            [edge[i], *(inv_fac[i + 1 - j] if j <= i + 1 else 0 for j in range(1, m))]
+            for i in range(m - 1)
+        ]
+        + [edge[::-1]]
+    )
+    cdf = (matrix**size)[k - 1, k - 1] * (n.fac() / n**size)
+    return 1 - cdf if sf else cdf
+
+
 def _kolmogorov(x, deriv=False):
     """P(K >= x) = 2 sum_k>=1 (-1)^(k-1) exp(-2 k^2 x^2), or, for x < 1, its complement
     sqrt(2 pi) / x sum_k>=1 exp(-(2k - 1)^2 pi^2 / (8 x^2)); returns (sf, cdf), or their
@@ -6037,6 +6082,35 @@ for f, r in [("smirnovi", r_smirnovi), ("smirnovci", r_smirnovci)]:
         timeout=120,
         note="inv",
     )
+
+
+KOLMOGN_N: Final = ILU(1, 1024)
+KOLMOGN_SCALED_X: Final = U(0.2, 2.2)
+
+
+def kolmogn_scaled(r: Random) -> tuple[float, float]:
+    n = KOLMOGN_N.sample(r)
+    root = math.sqrt(n)
+    return n, r.uniform(KOLMOGN_SCALED_X.lo, min(KOLMOGN_SCALED_X.hi, root)) / root
+
+
+for f in ("kolmogn", "kolmognc"):
+    add(
+        f,
+        "n x",
+        lambda n, x, f=f: _arb(f, n, x),
+        D(ILU(1, 128), U(0, 1), n=1000),
+        D(
+            sampler=kolmogn_scaled,
+            label=f"n in {KOLMOGN_N.desc()}, x sqrt(n) in {KOLMOGN_SCALED_X.desc()} (x <= 1)",
+            pretty=f"{nobreak('n', IN, KOLMOGN_N.pretty())} (log), "
+            + f"{nobreak(f'x{SQRT}n', IN, KOLMOGN_SCALED_X.pretty())} (x \u2264 1)",
+            n=256,
+        ),
+        cpp=False,
+        note="arb",
+    )
+
 
 section("Box-Cox transformation", 3)
 add(
@@ -8216,6 +8290,8 @@ def _arb_polylog_complex(s, re, im):
 
 # the same functions in Arb (python-flint), on balls, to check the references (`--arb-check`)
 ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
+    "kolmogn": _arb_kolmogn,
+    "kolmognc": lambda n, x: _arb_kolmogn(n, x, sf=True),
     "log_betainc": _arb_log_betainc,
     "log_betaincc": lambda a, b, x: _arb_log_betainc(a, b, x, upper=True),
     "expn#real": lambda nu, x: x.expint(nu),
