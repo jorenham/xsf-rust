@@ -1436,77 +1436,50 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
 // For X = max(0, Z + |nc|), Z standard normal, the heavy-tail probability is
 // E[P(df/2, df X^2/(2t^2))], with P the regularized lower incomplete gamma.
 /// Invert the heavy tail in the direction of the noncentrality when the first correction suffices.
-fn noncentral_t_heavy_tail_quantile(
-    degrees_of_freedom: f64,
-    noncentrality: f64,
-    probability: f64,
-) -> Option<f64> {
+fn nct_heavy_tail_quantile(df: f64, nc: f64, p: f64) -> Option<f64> {
     /// Heavy-tail range. The lower limit bounds amplification of the moment error by 1/df.
-    const MINIMUM_DEGREES_OF_FREEDOM: f64 = pow2(-26);
+    const MIN_DF: f64 = pow2(-26);
     /// Above this range the tail is too light to amortize the moment calculation.
-    const MAXIMUM_DEGREES_OF_FREEDOM: f64 = 0.5;
+    const MAX_DF: f64 = 0.5;
     /// Cap the even and odd series for E[X^df], allowing twice nc^2 terms to reach the tail.
-    const MAXIMUM_MOMENT_PAIRS: u32 = 256;
+    const MAX_MOMENT_PAIRS: u32 = 256;
     /// Relative error budget for truncating the quantile after its first correction.
-    const QUANTILE_TRUNCATION_TOLERANCE: f64 = f64::EPSILON / 16.0;
-    if !(MINIMUM_DEGREES_OF_FREEDOM..=MAXIMUM_DEGREES_OF_FREEDOM).contains(&degrees_of_freedom)
-        || noncentrality * noncentrality > f64::from(MAXIMUM_MOMENT_PAIRS) / 2.0
-    {
+    const TRUNCATION_TOLERANCE: f64 = f64::EPSILON / 16.0;
+    if !(MIN_DF..=MAX_DF).contains(&df) || nc * nc > f64::from(MAX_MOMENT_PAIRS) / 2.0 {
         return None;
     }
-    let (tail_probability, tail_sign) = if noncentrality <= 0.0 {
-        (Dd::new(probability), -1.0)
+    let (tail, sign) = if nc <= 0.0 {
+        (Dd::new(p), -1.0)
     } else {
-        (1.0 - Dd::new(probability), 1.0)
+        (1.0 - Dd::new(p), 1.0)
     };
-    let noncentrality_squared = Dd::new(noncentrality) * noncentrality;
-    let half_degrees_of_freedom = Dd::new(0.5 * degrees_of_freedom);
-    let mut even_weight = ln_abs_gamma_ratio_dd(
-        [half_degrees_of_freedom + 0.5],
-        [Dd::new(0.5), half_degrees_of_freedom + 1.0],
-    )?
-    .exp();
-    let mut odd_weight = FRAC_2_PI_DD.sqrt() * noncentrality.abs();
-    let (mut leading_order_moment, mut higher_order_moment) = (Dd::ZERO, 0.0);
-    for pair_index in 0..MAXIMUM_MOMENT_PAIRS {
+    let nc_squared = Dd::new(nc) * nc;
+    let half_df = Dd::new(0.5 * df);
+    let mut even_weight =
+        ln_abs_gamma_ratio_dd([half_df + 0.5], [Dd::new(0.5), half_df + 1.0])?.exp();
+    let mut odd_weight = FRAC_2_PI_DD.sqrt() * nc.abs();
+    let (mut leading_moment, mut higher_moment) = (Dd::ZERO, 0.0);
+    for pair in 0..MAX_MOMENT_PAIRS {
         // Expanding exp(|nc| x) leaves chi-square moments with df+k and df+k+1 degrees of freedom.
-        let moment_offset = f64::from(2 * pair_index + 1);
-        let pair_weight = even_weight + odd_weight;
-        leading_order_moment = leading_order_moment + pair_weight;
-        higher_order_moment +=
-            (degrees_of_freedom + moment_offset) * pair_weight.hi + odd_weight.hi;
-        if f64::from(pair_index) > noncentrality_squared.hi
-            && pair_weight.hi <= EPSILON_SQ * leading_order_moment.hi
-        {
-            // Both weight ratios are now below 1/2. With r = df/t0^2 at the leading quantile,
-            // the error in log(t) after the correction is bounded by (r (df+k+4))^2,
-            // where k is the moment offset.
-            let leading_log_quantile = ln_dd(degrees_of_freedom).mul_pwr2(0.5)
-                + (ln_dd(leading_order_moment)
-                    - ln_dd(tail_probability.mul_pwr2(2.0))
-                    - noncentrality_squared.mul_pwr2(0.5))
-                    / degrees_of_freedom;
-            let scaled_inverse_quantile_squared =
-                degrees_of_freedom * (-2.0 * leading_log_quantile.hi).exp();
-            if (scaled_inverse_quantile_squared * (degrees_of_freedom + moment_offset + 4.0))
-                .powi(2)
-                <= QUANTILE_TRUNCATION_TOLERANCE
-            {
-                let log_quantile_correction = scaled_inverse_quantile_squared * higher_order_moment
-                    / (2.0 * (degrees_of_freedom + 2.0) * leading_order_moment.hi);
-                return Some(
-                    tail_sign * exp_rounded(leading_log_quantile - log_quantile_correction),
-                );
+        let k = f64::from(2 * pair + 1);
+        let weight = even_weight + odd_weight;
+        leading_moment = leading_moment + weight;
+        higher_moment += (df + k) * weight.hi + odd_weight.hi;
+        if f64::from(pair) > nc_squared.hi && weight.hi <= EPSILON_SQ * leading_moment.hi {
+            // Both weight ratios are now below 1/2. With r = df/t0^2 at the leading quantile t0,
+            // the error in log(t) after the correction is bounded by (r (df+k+4))^2.
+            let log_t0 = ln_dd(df).mul_pwr2(0.5)
+                + (ln_dd(leading_moment) - ln_dd(tail.mul_pwr2(2.0)) - nc_squared.mul_pwr2(0.5))
+                    / df;
+            let r = df * (-2.0 * log_t0.hi).exp();
+            if (r * (df + k + 4.0)).powi(2) <= TRUNCATION_TOLERANCE {
+                let correction = r * higher_moment / (2.0 * (df + 2.0) * leading_moment.hi);
+                return Some(sign * exp_rounded(log_t0 - correction));
             }
             break;
         }
-        even_weight =
-            even_weight * (Dd::new(degrees_of_freedom) + moment_offset) * noncentrality_squared
-                / (moment_offset * (moment_offset + 1.0));
-        odd_weight = odd_weight
-            * (Dd::new(degrees_of_freedom) + (moment_offset + 1.0))
-            * noncentrality_squared
-            / ((moment_offset + 1.0) * (moment_offset + 2.0));
+        even_weight = even_weight * (Dd::new(df) + k) * nc_squared / (k * (k + 1.0));
+        odd_weight = odd_weight * (Dd::new(df) + (k + 1.0)) * nc_squared / ((k + 1.0) * (k + 2.0));
     }
     None
 }
@@ -1531,7 +1504,7 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
     } else if p > 0.5 {
         // `F(t; nc) = 1 - F(-t; -nc)`, since `1 - p` is exact, but not `nctdtr` near 1
         -nctdtrit(df, -nc, 1.0 - p)
-    } else if let Some(quantile) = noncentral_t_heavy_tail_quantile(df, nc, p) {
+    } else if let Some(quantile) = nct_heavy_tail_quantile(df, nc, p) {
         // Unlike in SciPy, invert the heavy tail directly.
         quantile
     } else {
