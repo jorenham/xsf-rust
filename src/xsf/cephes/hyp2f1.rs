@@ -29,6 +29,8 @@ use crate::xsf::hyp2f1_cut_limit;
 pub(crate) const HYP2F1_EPS: f64 = 1.0e-13;
 
 pub(crate) const HYP2F1_ETHRESH: f64 = 1.0e-12;
+// Require 100 times less estimated loss when using a single Pfaff sum.
+const HYP2F1_PFAFF_MAX_LOSS: f64 = 0.01 * HYP2F1_ETHRESH;
 /// The largest heuristic error estimate with which the 1/x transformation (DLMF 15.8.2) replaces
 /// an accurate series of the Pfaff transformations, as that is often more accurate than its own
 /// estimate (empirical)
@@ -144,6 +146,11 @@ fn hys2f1(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
     hys2f1_impl(a, b, c, x, true)
 }
 
+// Large upper parameters can cause cancellation in the power series.
+fn hys2f1_large_upper(upper: f64, c: f64) -> bool {
+    upper.abs() > c.abs() + 1.0
+}
+
 /// `hys2f1`, where `prefer_series` is whether to prefer the power series to the recurrence in `a`
 /// if its first term is below rounding
 fn hys2f1_impl(mut a: f64, mut b: f64, c: f64, x: f64, prefer_series: bool) -> (f64, f64, f64) {
@@ -160,7 +167,7 @@ fn hys2f1_impl(mut a: f64, mut b: f64, c: f64, x: f64, prefer_series: bool) -> (
     }
     let prefer_recurrence = near_nonpositive && a.abs() != b.abs();
 
-    if (a.abs() > c.abs() + 1.0 || prefer_recurrence) && (c - a).abs() > 2.0 && a.abs() > 2.0 {
+    if (hys2f1_large_upper(a, c) || prefer_recurrence) && (c - a).abs() > 2.0 && a.abs() > 2.0 {
         /* |a| >> |c| implies that large cancellation error is to be expected.
          *
          * We try to reduce it with the recurrence relations
@@ -1373,6 +1380,28 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     // series of the Pfaff transformations (as for x < -2 in `hyp2f1_impl`)
     let away_from_pole = c < 0.0 && (c - c.round()).abs() > HYP2F1_EPS;
     if away_from_pole && x < 0.0 && x > -1.0 {
+        // Unlike in xsf, try one direct Pfaff sum for modest parameters.
+        // An exact complement avoids subtraction error in the terms.
+        if !is_large(a, b, c) {
+            let (upper, other) = if a >= b { (a, b) } else { (b, a) };
+            let (complement, rounding) = two_sum(c, -other);
+            // Two positive uppers can give a long, sensitive tail past the pole in c + k.
+            let positive_uppers = upper > 0.0 && complement > 0.0;
+            if rounding == 0.0
+                && !positive_uppers
+                && !hys2f1_large_upper(upper, c)
+                && !hys2f1_large_upper(complement, c)
+                && !near_neg_int(complement)
+            {
+                let (y, loss, _) = hys2f1_series(upper, complement, c, x / (x - 1.0));
+                if loss < HYP2F1_PFAFF_MAX_LOSS {
+                    let y = (1.0 - x).powf(-upper) * y;
+                    if y.is_normal() {
+                        return Some(y);
+                    }
+                }
+            }
+        }
         let (y, err) = hys2f1_pfaff(a, b, c, x);
         if err < HYP2F1_ETHRESH {
             return Some(y);
