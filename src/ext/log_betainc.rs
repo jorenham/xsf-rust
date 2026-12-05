@@ -1,0 +1,114 @@
+use core::f64::consts::LN_2;
+
+use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
+use crate::xsf::cephes::{
+    INCBET_BASYM_LAMBDA_MAX, IncbetNorm, betainc_xy, incbet_apser, incbet_bfrac_converged,
+    incbet_cf_factor, incbet_cf_log, incbet_lambda, incbet_ln, incbet_lnpow_d, incbet_pseries_log,
+    incbet_pseries_sum, incbet_tail, incbet_use_deep_tail, incbet_use_pseries,
+};
+
+/// `log_betainc(a, b, x)` with both `x` and `y = 1 - x`.
+fn log_betainc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
+    if !(a > 0.0 && b > 0.0 && a.is_finite() && b.is_finite() && x > 0.0 && y > 0.0) {
+        return betainc_xy(a, b, x, y).ln();
+    }
+    if (a + b).is_infinite() {
+        let d = 0.5 * incbet_lambda(a, b, x, y).hi;
+        // At this scale any nonzero dyadic deviation puts the smaller tail below range.
+        return if d > 0.0 {
+            2.0 * incbet_lnpow_d(0.5 * a, 0.5 * b, x, -d)
+        } else if d < 0.0 {
+            -0.0
+        } else {
+            -LN_2
+        };
+    }
+
+    let mut norm = IncbetNorm::default();
+    let mut tail = |a, b, x, y| incbet_tail::<true>(a, b, x, y, None, &mut norm);
+    let (t, flag) = tail(a, b, x, y);
+    // Reuse a normal complement unless the swapped call can use the compensated prefactor.
+    if flag
+        && (f64::MIN_POSITIVE..0.5).contains(&t)
+        && !incbet_use_deep_tail(b, a, || incbet_lambda(b, a, y, x).hi)
+    {
+        return (-t).ln_1p();
+    }
+    let p = if flag { 1.0 - t } else { t };
+    if p > 0.5 {
+        let (q, swapped) = tail(b, a, y, x);
+        let q = if swapped { 1.0 - q } else { q };
+        (-q).ln_1p()
+    } else if p < f64::MIN_POSITIVE {
+        log_tail(a, b, x, y, &mut norm)
+    } else {
+        p.ln()
+    }
+}
+
+/// Reuse the kernel's factors for a probability below the normal range.
+fn log_tail(a: f64, b: f64, x: f64, y: f64, norm: &mut IncbetNorm) -> f64 {
+    if incbet_use_pseries(b, x) {
+        let u = a * incbet_ln(x, y);
+        let s = incbet_pseries_sum(a, b, x);
+        if a.min(b) < f64::MIN_POSITIVE {
+            return u + (a * s).ln_1p() + (b.ln() - (a + b).ln());
+        }
+        let lp = incbet_pseries_log(a, b, x, u, s + a.recip(), norm);
+        if lp <= 0.0 && u.is_finite() {
+            return lp;
+        }
+    }
+    // Below this shape the quadratic term in apser is negligible.
+    let scale = f64::MIN_POSITIVE.sqrt();
+    if b <= scale && a * y <= 1.0 {
+        return b.ln() + (incbet_apser(scale, a, y) / scale).ln();
+    }
+    let (lp, l) = incbet_cf_log(a, b, x, y, None, norm);
+    // Below the mean, the CF factor is at most a + 1 for b >= 1.
+    if lp < -MAXLOG / MACHEP {
+        return lp;
+    }
+    // The positive fraction avoids cancellation near the mean.
+    let w = l
+        .filter(|&l| l <= INCBET_BASYM_LAMBDA_MAX * a.min(b))
+        .and_then(|l| incbet_bfrac_converged::<true>(a, b, x, y, l))
+        .unwrap_or_else(|| incbet_cf_factor(a, b, x, y).0);
+    lp + (w / a).ln()
+}
+
+/// Log of the regularized incomplete Beta function, $\ln \I_x(a,b)$
+///
+/// # Definition
+///
+/// $$ \ln \I_x(a,b) = \ln {\B_x(a,b) \over \B(a,b)} $$
+///
+/// for $a,b > 0$ and $0 \le x \le 1$ [^DLMF].
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
+///
+/// # See also
+/// - [`betainc`](crate::betainc): Regularized incomplete Beta function $\I_x(a,b)$
+/// - [`log_betaincc`]: Log of its complement, $\ln(1 - \I_x(a,b))$
+#[must_use]
+pub fn log_betainc(a: f64, b: f64, x: f64) -> f64 {
+    log_betainc_xy(a, b, x, 1.0 - x)
+}
+
+/// Log of the complement of the regularized incomplete Beta function, $\ln(1 - \I_x(a,b))$
+///
+/// # Definition
+///
+/// $$ \ln(1 - \I_x(a,b)) = \ln \I_{1-x}(b,a) $$
+///
+/// for $a,b > 0$ and $0 \le x \le 1$ [^DLMF].
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E4>.
+///
+/// # See also
+/// - [`betaincc`](crate::betaincc): Complement of the regularized incomplete Beta function
+/// - [`log_betainc`]: Log of the regularized incomplete Beta function, $\ln \I_x(a,b)$
+#[must_use]
+pub fn log_betaincc(a: f64, b: f64, x: f64) -> f64 {
+    log_betainc_xy(b, a, 1.0 - x, x)
+}

@@ -400,6 +400,18 @@ fn test_betaincc_tails() {
 }
 
 #[test]
+fn test_beta_cf_deep_tail() {
+    let (a, b, x) = (712.514_707_690_089_2, 12.854_948_787_360_092, 0.370_257_755_284_684_85);
+    let tail = 3.315_429_294_506_495e-285; // Arb
+    xsref::np_assert_allclose!(
+        &[xsf::betainc(a, b, x), xsf::betaincc(b, a, 1.0 - x)],
+        &[tail, tail],
+        rtol = 1e-13,
+        atol = 0.0
+    );
+}
+
+#[test]
 fn test_betaincc_small_a() {
     // references from mpmath, Wolfram and Arb; 1 - I_x(a, b) = O(a), where `1 - betainc` cancels
     for &(a, b, x, q) in &[

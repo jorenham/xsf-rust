@@ -265,6 +265,8 @@ lists the functions that SciPy computes with another library than xsf.
 | [`lmbda`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lmbda.html)                               | `jahnke_emden_lambda`                               |
 | [`log1p`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.log1p.html)                               | `log1p`                                             |
 |                                                                                                                        | `log1pmx`                                           |
+|                                                                                                                        | `log_betainc`                                       |
+|                                                                                                                        | `log_betaincc`                                      |
 | [`log_expit`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.log_expit.html)                       | `log_expit`                                         |
 | [`log_gammainc`](https://scipy.github.io/devdocs/reference/generated/scipy.special.log_gammainc.html)                  | `log_gammainc`                                      |
 | [`log_gammaincc`](https://scipy.github.io/devdocs/reference/generated/scipy.special.log_gammaincc.html)                | `log_gammaincc`                                     |
