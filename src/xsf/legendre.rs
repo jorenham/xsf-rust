@@ -225,24 +225,23 @@ fn degree_n_minus_2_coefficient<T: Num>(fac0: T, z: T) -> T {
     if is_infinite(z) { T::from(0.0) } else { fac0 }
 }
 
-// Unlike in xsf, use a separate loop without the zero-coefficient guard for finite real z.
-// Only z = 0 can give a zero coefficient, and then the recurrence values stay finite.
+// Unlike in xsf, use a separate loop when no zero coefficient can multiply an infinity.
+/// Emits the two seeds in `res` at `first` and `first + 1`; `coefficients` overwrites both slots.
 #[inline(never)]
 fn legendre_p_finite_recur<T: Num>(
+    first: i32,
     last: i32,
-    z: T,
+    coefficients: impl Fn(i32, &mut [T; 2]),
     res: &mut [T; 2],
     mut f: impl FnMut(i32, &[T; 2]),
 ) -> T {
-    res.swap(0, 1);
-    f(0, res);
-    res.swap(0, 1);
-    f(1, res);
+    f(first, &[res[1], res[0]]);
+    f(first + 1, res);
 
     let mut lead = T::from(0.0);
     let mut coef = [T::from(0.0); 2];
-    for j in 2..last {
-        legendre_p_recurrence_n(z, j, &mut coef);
+    for j in first + 2..last {
+        coefficients(j, &mut coef);
         lead = coef[1] * res[1];
         // Start at +0 like `dot`, so two negative-zero products give +0.
         *res = [res[1], (T::from(0.0) + coef[0] * res[0]) + lead];
@@ -261,11 +260,12 @@ fn legendre_p_for_each_n<T: Num>(n: i32, z: T, res: &mut [T; 2], f: impl FnMut(i
     legendre_p_initializer_n(z, res);
 
     let last = n.wrapping_add(1);
+    let re_n = |n, res: &mut _| legendre_p_recurrence_n(z, n, res);
+    // Only z = 0 can give a zero coefficient, and then the recurrence values stay finite.
     if !T::COMPLEX && last > 2 && z.is_finite() {
-        return legendre_p_finite_recur(last, z, res, f);
+        return legendre_p_finite_recur(0, last, re_n, res, f);
     }
 
-    let re_n = |n, res: &mut _| legendre_p_recurrence_n(z, n, res);
     forward_recur(0, last, re_n, res, f)
 }
 
@@ -525,6 +525,9 @@ fn assoc_legendre_p_pm1<const NORM: bool, T: Num>(n: i32, m: i32, z: T, res: &mu
     }
 }
 
+/// Real interior degree recurrences stay below 256^n, so finite up to this degree.
+const MAX_FINITE_N: i32 = 64;
+
 // Visit the degree recurrence starting from the diagonal value and its scale.
 fn assoc_legendre_p_for_each_n_from<
     const NORM: bool,
@@ -576,7 +579,19 @@ fn assoc_legendre_p_for_each_n_from<
     assoc_legendre_p_initializer_n::<NORM, T>(m, z, diagonal, &mut p);
     let recurrence = |j, c: &mut _| assoc_legendre_p_recurrence_n::<NORM, T, WRAPPED>(m, z, j, c);
     if exponent == 0 && (NORM || !scaled || T::COMPLEX) {
-        let lead = forward_recur(m_abs, n.wrapping_add(1), recurrence, &mut p, |j, p| f(j, p[1]));
+        let last = n.wrapping_add(1);
+        let emit = |j, p: &[T; 2]| f(j, p[1]);
+        // Unlike in xsf, specialize the degree loop for small real interior inputs.
+        let lead = if !T::COMPLEX
+            && m_abs >= 0
+            && n <= MAX_FINITE_N
+            && n - m_abs >= 2
+            && z.real().abs() < 1.0
+        {
+            legendre_p_finite_recur(m_abs, last, recurrence, &mut p, emit)
+        } else {
+            forward_recur(m_abs, last, recurrence, &mut p, emit)
+        };
         // Unlike in xsf, replay a cancelled last degree step for real arguments.
         if ALL {
             p[1]
