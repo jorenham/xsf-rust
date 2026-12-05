@@ -163,11 +163,18 @@ pub(crate) fn abs_gamma_ratio_dd(
     num: impl IntoIterator<Item = Dd>,
     den: impl IntoIterator<Item = Dd>,
 ) -> Option<f64> {
-    let y = mul_gammas_in(num, den, Scaled::new(1.0, 0, 0.0)?, true, &mut [])?;
-    (y.err <= 0.5 * f64::EPSILON).then(|| {
-        let l = y.l + ln_dd(y.m.abs()) + LOG2 * f64::from(y.e);
-        exp_rounded(l)
-    })
+    ln_abs_gamma_ratio_dd(num, den).map(exp_rounded)
+}
+
+/// Logarithm of the absolute Gamma ratio before rounding.
+pub(crate) fn ln_abs_gamma_ratio_dd(
+    numerator: impl IntoIterator<Item = Dd>,
+    denominator: impl IntoIterator<Item = Dd>,
+) -> Option<Dd> {
+    let scaled_ratio =
+        mul_gammas_in(numerator, denominator, Scaled::new(1.0, 0, 0.0)?, true, &mut [])?;
+    (scaled_ratio.err <= 0.5 * f64::EPSILON)
+        .then(|| scaled_ratio.l + ln_dd(scaled_ratio.m.abs()) + LOG2 * f64::from(scaled_ratio.e))
 }
 
 /// `exp(l) sum` times `Gamma(num_0) ... / (Gamma(den_0) ...)`, where `err` is the absolute

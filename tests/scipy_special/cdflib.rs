@@ -871,6 +871,9 @@ fn test_nctdtrit() {
     for (df, nc, t, p) in cases {
         np_assert_allclose!([xsf::nctdtrit(df, nc, p)], [t], rtol = 1e-10);
     }
+    // Heavy-tail quantiles rounded from Arb enclosures of the roots.
+    assert_eq!(xsf::nctdtrit(0.0625, -4.0, 0.375), -5_893_917.397_223_783);
+    assert_eq!(xsf::nctdtrit(0.01563, 4.0, 0.3), 3_691_210_256.474_251_3);
     // from mpmath
     np_assert_allclose!(
         [xsf::nctdtrit(1.0, 2.0, 0.5), xsf::nctdtrit(0.01, 0.0, 0.01)],

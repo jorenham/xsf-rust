@@ -22,7 +22,7 @@ pub use kolmogn1::{kolmogn1, kolmogn1c};
 pub use lerch_phi::lerch_phi;
 pub use log_betainc::{log_betainc, log_betaincc};
 pub use mannwhitneyu::{mannwhitneyu, mannwhitneyuc};
-pub(crate) use pfq::abs_gamma_ratio_dd;
+pub(crate) use pfq::{abs_gamma_ratio_dd, ln_abs_gamma_ratio_dd};
 pub use pfq::{hyp0f2, hyp1f2, hyp2f0, hyp2f2, hyp3f2, hyppfq};
 pub use polylog::polylog;
 pub(crate) use polylog::polylog_neg_exp;
