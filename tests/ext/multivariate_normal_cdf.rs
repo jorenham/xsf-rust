@@ -41,22 +41,99 @@ fn test_multivariate_normal_cdf_qmc() {
     // Conditioning on the common factor gives integral_0^1 u^5 du.
     assert!((p - 1.0 / 6.0).abs() < 1e-5, "p={p}");
 
-    let mut cov = [0.0; 34 * 34];
+    let mut cov = [0.5; 34 * 34];
     for i in 0..34 {
         cov[i * 35] = 1.0;
     }
-    cov[1] = 0.5;
-    cov[34] = 0.5;
-    // One correlated pair with orthant probability 1/3 and 32 independent coordinates.
-    let expected = 0.5_f64.powi(32) / 3.0;
+    // As above, integral_0^1 u^34 du, using the higher-dimensional sequence.
     let p = multivariate_normal_cdf(&[-inf; 34], &[0.0; 34], &cov);
-    xsref::np_assert_allclose!([p], [expected], rtol = 1e-3);
+    xsref::np_assert_allclose!([p], [1.0 / 35.0], rtol = 5e-3);
 
     let mut diagonal = [0.0; 25];
     for i in 0..5 {
         diagonal[i * 6] = 1.0;
     }
     assert_eq!(multivariate_normal_cdf(&[-inf; 5], &[0.0; 5], &diagonal), 0.5_f64.powi(5));
+}
+
+#[test]
+fn test_multivariate_normal_cdf_nearly_singular_box() {
+    let inf = f64::INFINITY;
+    let mut cov = [0.0; 16];
+    for i in 0..4 {
+        cov[i * 5] = 1.0;
+    }
+    cov[6] = -0.999_999_999;
+    cov[9] = cov[6];
+    let p = multivariate_normal_cdf(&[-inf; 4], &[-0.5, 0.0, 0.0, 0.0], &cov);
+    // Product of the bivariate orthant and the two independent marginals.
+    xsref::np_assert_allclose!([p], [1.098_027_301_080_756_5e-6], rtol = 1e-13);
+
+    let r = -1.0 + 1.0 / (1_u64 << 30) as f64;
+    let c = 1.0 / f64::from(1 << 17);
+    let cov = [1.0, c, c, 0.125, c, 1.0, r, c, c, r, 1.0, c, 0.125, c, c, 1.0];
+    let p = multivariate_normal_cdf(&[-inf; 4], &[-0.5, 0.0, 0.0, 0.0], &cov);
+    // Arb: condition on the standardized sum of the anticorrelated pair.
+    xsref::np_assert_allclose!([p], [2.267_162_320_465_515e-6], rtol = 1e-3);
+}
+
+#[test]
+fn test_multivariate_normal_cdf_trivariate_tails() {
+    let inf = f64::INFINITY;
+    for (h, r, expected) in [
+        (-30.0, 0.5, 1.864_174_990_479_260_7e-298),
+        (-10.0, 0.5, 1.727_954_651_838_026e-36),
+        (-8.0, -0.25, 7.102_419_481_058_687e-89),
+    ] {
+        let cov = [1.0, r, r, r, 1.0, r, r, r, 1.0];
+        let p = multivariate_normal_cdf(&[-inf; 3], &[h; 3], &cov);
+        xsref::np_assert_allclose!([p], [expected], rtol = 1e-3, atol = 0.0);
+    }
+}
+
+#[test]
+fn test_multivariate_normal_cdf_definiteness() {
+    let inf = f64::INFINITY;
+    let x = f64::from_bits(3.0_f64.to_bits() - 1);
+    let p = multivariate_normal_cdf(&[-inf; 2], &[0.0; 2], &[3.0, x, x, 3.0]);
+    assert!((p - 0.499_999_997_261_519_7).abs() <= f64::EPSILON);
+    let p = multivariate_normal_cdf(&[-inf; 2], &[0.0; 2], &[1.0, 1.0, 1.0, 1.0 + f64::EPSILON]);
+    assert!((p - 0.499_999_997_628_406_5).abs() <= f64::EPSILON);
+    assert!(multivariate_normal_cdf(&[-inf; 2], &[0.0; 2], &[2.0; 4]).is_nan());
+
+    let x = -f64::from_bits(2.0_f64.to_bits() - 1);
+    let p = multivariate_normal_cdf(&[-inf; 2], &[1.0, -1.0], &[2.0, x, x, 2.0]);
+    xsref::np_assert_allclose!([p], [1.846_998_845_184_639e-9], rtol = 1e-6);
+
+    // The Gram matrix of (1, 2), (1, 3), and (1, 5) has rank two.
+    let mut cov = [5.0, 7.0, 11.0, 7.0, 10.0, 16.0, 11.0, 16.0, 26.0];
+    assert!(multivariate_normal_cdf(&[-inf; 3], &[0.0; 3], &cov).is_nan());
+    cov[0] = f64::from_bits(5.0_f64.to_bits() + 1);
+    let p = multivariate_normal_cdf(&[-inf; 3], &[0.0; 3], &cov);
+    let expected = 0.125
+        + ((7.0 / 50.0_f64.sqrt()).asin()
+            + (11.0 / 130.0_f64.sqrt()).asin()
+            + (16.0 / 260.0_f64.sqrt()).asin())
+            / (4.0 * core::f64::consts::PI);
+    assert!((p - expected).abs() < 1e-14);
+}
+
+#[test]
+fn test_multivariate_normal_cdf_unbounded_dimensions() {
+    let inf = f64::INFINITY;
+    let n = 1024;
+    let mut cov = vec![0.5; n * n];
+    for i in 0..n {
+        cov[i * n + i] = 1.0;
+    }
+    let lower = vec![-inf; n];
+    let mut upper = vec![inf; n];
+    assert_eq!(multivariate_normal_cdf(&lower, &upper, &cov), 1.0);
+    upper[..2].fill(0.0);
+    let p = multivariate_normal_cdf(&lower, &upper, &cov);
+    assert!((p - 1.0 / 3.0).abs() <= f64::EPSILON);
+    upper[..210].fill(0.0);
+    assert!(multivariate_normal_cdf(&lower, &upper, &cov).is_nan());
 }
 
 #[test]
@@ -76,7 +153,7 @@ fn test_multivariate_normal_cdf_domain() {
         multivariate_normal_cdf(&[-inf; 2], &[inf; 2], &[1.0; 4]),
         multivariate_normal_cdf(
             &[-inf; 3],
-            &[inf; 3],
+            &[0.0; 3],
             &[1.0, -0.75, -0.75, -0.75, 1.0, -0.75, -0.75, -0.75, 1.0],
         ),
     ] {

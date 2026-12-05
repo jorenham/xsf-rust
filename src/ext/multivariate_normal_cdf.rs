@@ -1,12 +1,13 @@
-use core::f64::consts::FRAC_1_SQRT_2;
+use core::f64::consts::{FRAC_1_SQRT_2, TAU};
 
-use crate::utils::{SQRT_FRAC_2_PI, neg_if_odd};
+use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, neg_if_odd};
+use crate::xsf::cephes::dd_real::{DoubleDouble, two_prod};
 use crate::xsf::{bivariate_normal_cdf, erfdiff, ndtr, ndtri, trivariate_normal_cdf};
 
 /// Number of independently shifted copies of the integration sequence.
 const SHIFT_COUNT: usize = 8;
 /// Initial number of points per shift before estimating the integration error.
-const INITIAL_POINTS_PER_SHIFT: usize = 128;
+const INITIAL_POINTS_PER_SHIFT: usize = 1 << 7;
 /// Absolute tolerance for the specialized trivariate CDF.
 const TRIVARIATE_ABSOLUTE_TOLERANCE: f64 = 1e-14;
 /// Switch to the error function difference if subtraction loses more than four bits.
@@ -14,7 +15,7 @@ const SUBTRACTION_CANCELLATION_THRESHOLD: f64 = 1.0 / 16.0;
 /// Reject low-dimensional corner sums whose cancellation amplifies rounding too much.
 const CORNER_CANCELLATION_THRESHOLD: f64 = 1e-4;
 /// Multipliers for the embedded lattice of Cools, Kuo, and Nuyens (2006), up to 2^20 points.
-/// https://people.cs.kuleuven.be/~dirk.nuyens/taiwan/exod2_base2_m20_CKN.txt
+/// <https://people.cs.kuleuven.be/~dirk.nuyens/taiwan/exod2_base2_m20_CKN.txt>
 const LATTICE_MULTIPLIERS: [u32; 32] = [
     1, 182667, 469891, 498753, 110745, 446247, 250185, 118627, 245333, 283199, 408519, 391023,
     246327, 126539, 399185, 461527, 300343, 69681, 516695, 436179, 106383, 238523, 413283, 70841,
@@ -32,8 +33,12 @@ const MAXIMUM_BOX_TOLERANCE: f64 = 1e-6;
 const BOX_RELATIVE_TOLERANCE: f64 = 1e-4;
 /// Total point budget across all shifts.
 const BOX_POINT_BUDGET: usize = 1 << 15;
-/// Budget for conditional normal evaluations, subject to the initial point count.
+/// Budget for conditional normal evaluations, allowing a full 2^14-point level in
+/// 13 integration dimensions within the benchmark timing window.
 const CONDITIONAL_EVALUATION_BUDGET: usize = 13 << 14;
+/// Largest box that can use the initial level within the evaluation budget.
+const MAX_DIMENSION: usize =
+    1 + CONDITIONAL_EVALUATION_BUDGET / (SHIFT_COUNT * INITIAL_POINTS_PER_SHIFT);
 /// Multiplier of the standard error across shifts.
 const STANDARD_ERROR_MULTIPLIER: f64 = 3.0;
 
@@ -50,11 +55,14 @@ const STANDARD_ERROR_MULTIPLIER: f64 = 3.0;
 /// where $X$ is an $n$-dimensional centered normal vector with covariance $\Sigma$ [^Genz].
 ///
 /// - Support: `lower` and `upper` have equal nonzero length $n$, with `lower[i] <= upper[i]`.
-///   Bounds may be infinite. Equal bounds in any coordinate give zero probability.
+///   Bounds may be infinite. At most 209 coordinates may differ from $[-\infty, \infty]$.
+///   Equal bounds in any coordinate give zero probability.
 ///   `cov` contains the $n^2$ entries of a finite, symmetric positive-definite covariance
 ///   matrix in row-major order.
-/// - NaN if an argument contains NaN or violates these requirements
 /// - Approximate
+/// - NaN if an argument contains NaN, the bounds or shape are invalid, or the covariance fails
+///   validation. Positive definiteness is checked on the retained marginal covariance and on
+///   each pair of coordinates.
 ///
 /// [^Genz]: Genz, [Numerical Computation of Multivariate Normal
 ///     Probabilities](https://doi.org/10.1080/10618600.1992.10477010), 1992.
@@ -74,141 +82,197 @@ pub fn multivariate_normal_cdf(lower: &[f64], upper: &[f64], cov: &[f64]) -> f64
         return f64::NAN;
     }
 
-    let scales: Vec<_> = (0..n).map(|i| cov[i * n + i].sqrt()).collect();
-    if !scales.iter().all(|&s| s.is_finite() && s > 0.0) {
+    let indices: Vec<_> = (0..n)
+        .filter(|&i| lower[i] != f64::NEG_INFINITY || upper[i] != f64::INFINITY)
+        .collect();
+    if indices.len() > MAX_DIMENSION {
         return f64::NAN;
     }
-    let mut bounds: Vec<_> = lower
-        .iter()
-        .zip(upper)
-        .zip(&scales)
-        .map(|((&lo, &hi), &s)| {
-            let ends = if lo > -hi {
-                [-hi / s, -lo / s]
-            } else {
-                [lo / s, hi / s]
-            };
-            let width = if lo == hi { 0.0 } else { (hi - lo) / s };
-            StandardizedBounds { ends, width }
-        })
-        .collect();
-    let mut chol = vec![0.0; cov.len()];
-    let mut independent = true;
+
+    // Scale by powers of two to keep variances near unity without rounding the covariance.
+    let mut scales = Vec::with_capacity(n);
+    let mut variances = Vec::with_capacity(n);
     for i in 0..n {
-        chol[i * n + i] = 1.0;
+        let v = cov[i * n + i];
+        if !v.is_finite() || v <= 0.0 {
+            return f64::NAN;
+        }
+        let s = f64::from_bits(v.sqrt().to_bits() & (0x7ff_u64 << 52));
+        variances.push((v / s) / s);
+        scales.push(if lower[i] > -upper[i] { -s } else { s });
+    }
+    for i in 0..n {
         for j in 0..i {
             let c = cov[i * n + j];
-            // For a valid covariance, dividing by the smaller scale gives at most the larger.
-            let r = (c / scales[i].min(scales[j])) / scales[i].max(scales[j]);
-            if c != cov[j * n + i] || !r.is_finite() || r.abs() >= 1.0 {
+            if c != cov[j * n + i] {
                 return f64::NAN;
             }
-            independent &= r == 0.0;
-            let r = if (lower[i] > -upper[i]) == (lower[j] > -upper[j]) {
-                r
-            } else {
-                -r
-            };
-            chol[i * n + j] = r;
-            chol[j * n + i] = r;
+            if c != 0.0 {
+                let c = scaled_covariance(c, scales[i], scales[j]);
+                let d = schur_numerator(variances[i], variances[j], c, c);
+                if d <= 0.0 || !d.is_finite() {
+                    return f64::NAN;
+                }
+            }
         }
     }
-    if independent {
-        return bounds
-            .iter()
-            .map(|bound| bound.conditional_normal(0.0, 1.0).mass)
-            .product();
+
+    // An unbounded coordinate integrates out. A coordinate uncorrelated with every
+    // other retained coordinate contributes a separate univariate probability.
+    let mut p = 1.0;
+    let mut joint = Vec::new();
+    let mut bounds = Vec::new();
+    for &i in &indices {
+        let (lo, hi) = (lower[i], upper[i]);
+        let s = scales[i];
+        let ends = if s < 0.0 {
+            [hi / s, lo / s]
+        } else {
+            [lo / s, hi / s]
+        };
+        let width = if lo == hi { 0.0 } else { (hi - lo) / s.abs() };
+        let b = StandardizedBounds { ends, width };
+        if indices.iter().any(|&j| j != i && cov[i * n + j] != 0.0) {
+            joint.push(i);
+            bounds.push(b);
+        } else {
+            p *= b.conditional_normal(0.0, variances[i].sqrt()).mass;
+        }
     }
-    // Marginalize fully unbounded coordinates after validating the whole covariance.
-    let active = bounds.iter().filter(|b| b.is_restricted()).count();
-    let specialized = if bounds.iter().any(|b| b.width == 0.0) {
+    let m = joint.len();
+    if m == 0 {
+        return p;
+    }
+
+    let mut chol = vec![0.0; m * m];
+    for (i, &k) in joint.iter().enumerate() {
+        chol[i * m + i] = variances[k];
+        for (j, &l) in joint[..i].iter().enumerate() {
+            let c = scaled_covariance(cov[k * n + l], scales[k], scales[l]);
+            chol[i * m + j] = c;
+            chol[j * m + i] = c;
+        }
+    }
+    let shortcut = if p == 0.0 || bounds.iter().any(|b| b.width == 0.0) {
         Some(0.0)
-    } else if active <= 3 {
+    } else if m <= 3 {
         low_dimensional_box_probability(&chol, &bounds)
     } else {
         None
     };
-    let pivot_count = if specialized.is_some() { 0 } else { active };
-    if !pivoted_cholesky(&mut chol, &mut bounds, pivot_count) {
+    if !pivoted_cholesky(&mut chol, &mut bounds, shortcut.is_none()) {
         return f64::NAN;
     }
-    specialized.unwrap_or_else(|| integrate_normal_box(&chol, &bounds[..active], n))
+    p * shortcut.unwrap_or_else(|| integrate_normal_box(&chol, &bounds))
+}
+
+fn scaled_covariance(c: f64, s: f64, t: f64) -> f64 {
+    // Dividing by the smaller scale first also preserves tiny off-diagonal entries.
+    if s.abs() <= t.abs() {
+        (c / s) / t
+    } else {
+        (c / t) / s
+    }
+}
+
+/// Compute a*b - x*y while preserving a small Schur complement.
+fn schur_numerator(a: f64, b: f64, x: f64, y: f64) -> f64 {
+    let (q, e) = two_prod(x, y);
+    a.mul_add(b, -q) - e
 }
 
 /// Reuse the specialized CDFs when the corner sum is well conditioned.
-fn low_dimensional_box_probability(corr: &[f64], bounds: &[StandardizedBounds]) -> Option<f64> {
+fn low_dimensional_box_probability(cov: &[f64], bounds: &[StandardizedBounds]) -> Option<f64> {
     let n = bounds.len();
-    let mut indices = (0..n).filter(|&i| bounds[i].is_restricted());
-    let Some(i) = indices.next() else {
-        return Some(1.0);
+    let s = |i: usize| cov[i * n + i].sqrt();
+    let r = |i: usize, j: usize| (cov[i * n + j] / s(i)) / s(j);
+    let r12 = r(0, 1);
+    let [a, b] = [0, 1].map(|i| bounds[i].ends.map(|x| x / s(i)));
+    let c = if n == 3 {
+        bounds[2].ends.map(|x| x / s(2))
+    } else {
+        [f64::NEG_INFINITY, f64::INFINITY]
     };
-    let Some(j) = indices.next() else {
-        return Some(bounds[i].conditional_normal(0.0, 1.0).mass);
-    };
-    let k = indices.next();
-    let corner_probability = |a, b, c| {
-        if let Some(k) = k {
-            trivariate_normal_cdf(
-                a,
-                b,
-                c,
-                corr[i * n + j],
-                corr[i * n + k],
-                corr[j * n + k],
-                TRIVARIATE_ABSOLUTE_TOLERANCE,
-            )
-        } else {
-            bivariate_normal_cdf(a, b, corr[i * n + j])
+    let one_sided = [a[0], b[0], c[0]] == [f64::NEG_INFINITY; 3];
+    let near_unit = |r: f64| 1.0 - r.abs() < TRIVARIATE_ABSOLUTE_TOLERANCE;
+    let (r13, r23) = if n == 3 {
+        let (r13, r23) = (r(0, 2), r(1, 2));
+        if [r12, r13, r23].into_iter().any(near_unit) {
+            return None;
         }
+        (r13, r23)
+    } else {
+        if one_sided && a[1] == 0.0 && b[1] == 0.0 {
+            // The orthant angle retains the original covariance residual near ±1.
+            let d = schur_numerator(cov[0], cov[3], cov[1], cov[1]);
+            return Some(d.sqrt().atan2(-cov[1]) / TAU);
+        }
+        if near_unit(r12) {
+            return None;
+        }
+        (0.0, 0.0)
     };
-    let third = k.map_or([f64::NEG_INFINITY, f64::INFINITY], |k| bounds[k].ends);
     let (mut value, mut total) = (0.0, 0.0);
-    for (x, a) in bounds[i].ends.into_iter().enumerate() {
-        for (y, b) in bounds[j].ends.into_iter().enumerate() {
-            for (z, c) in third.into_iter().enumerate() {
+    for (i, a) in a.into_iter().enumerate() {
+        for (j, b) in b.into_iter().enumerate() {
+            for (k, c) in c.into_iter().enumerate() {
                 if [a, b, c].contains(&f64::NEG_INFINITY) {
                     continue;
                 }
-                let p = corner_probability(a, b, c);
+                let p = if n == 3 {
+                    trivariate_normal_cdf(a, b, c, r12, r13, r23, TRIVARIATE_ABSOLUTE_TOLERANCE)
+                } else {
+                    bivariate_normal_cdf(a, b, r12)
+                };
                 total += p;
-                value += neg_if_odd(x + y + z, -p);
+                value += neg_if_odd(i + j + k, -p);
             }
         }
     }
-    (bounds[i].ends[0] == f64::NEG_INFINITY
-        && bounds[j].ends[0] == f64::NEG_INFINITY
-        && third[0] == f64::NEG_INFINITY
-        || value > (CORNER_CANCELLATION_THRESHOLD * total).max(TRIVARIATE_ABSOLUTE_TOLERANCE))
-    .then_some(value.clamp(0.0, 1.0))
-    .filter(|p| p.is_finite())
+    // The trivariate kernel controls absolute error. In a tail or a canceling
+    // corner sum, integrate the positive conditional probability instead.
+    let tol = if n == 3 {
+        TRIVARIATE_ABSOLUTE_TOLERANCE / BOX_RELATIVE_TOLERANCE
+    } else {
+        TRIVARIATE_ABSOLUTE_TOLERANCE
+    };
+    (n == 2 && one_sided || value > (CORNER_CANCELLATION_THRESHOLD * total).max(tol))
+        .then_some(value.clamp(0.0, 1.0))
+        .filter(|p| p.is_finite())
 }
 
-/// Factor the correlation matrix, pivoting on the smallest conditional interval mass.
-fn pivoted_cholesky(chol: &mut [f64], bounds: &mut [StandardizedBounds], active: usize) -> bool {
+/// Factor the scaled covariance, optionally pivoting on the smallest conditional interval mass.
+fn pivoted_cholesky(chol: &mut [f64], bounds: &mut [StandardizedBounds], reorder: bool) -> bool {
     let n = bounds.len();
-    let mut conditional_means = vec![0.0; n];
+    // In three dimensions the determinant gives the last pivot without compounding
+    // the rounding in the two Schur updates.
+    let mut det = (n == 3).then(|| {
+        let [a, b, c, _, d, e, _, _, f] = core::array::from_fn(|i| DoubleDouble::from(chol[i]));
+        f64::from(a * (d * f - e * e) - b * (b * f - c * e) + c * (b * e - c * d))
+    });
+    let mut means = vec![0.0; n];
     for k in 0..n {
         let mut pivot = k;
         let mut smallest: Option<TruncatedNormal> = None;
         for i in k..n {
-            let variance = chol[i * n + i];
-            if variance <= 0.0 || variance.is_nan() {
+            let v = chol[i * n + i];
+            if !v.is_finite() || v <= 0.0 {
                 return false;
             }
-            if k < active && bounds[i].is_restricted() {
-                let normal = bounds[i].conditional_normal(conditional_means[i], variance.sqrt());
+            if reorder {
+                let normal = bounds[i].conditional_normal(means[i], v.sqrt());
                 if smallest.is_none_or(|best| normal.mass < best.mass) {
                     (pivot, smallest) = (i, Some(normal));
                 }
             }
         }
-        // A truncated median gives a finite representative even in extreme tails.
+        // A truncated median gives a finite representative in extreme tails.
         let median = smallest
             .filter(|normal| normal.mass > 0.0)
             .map_or(0.0, |normal| normal.standard_normal_quantile(0.5));
         if pivot != k {
             bounds.swap(k, pivot);
-            conditional_means.swap(k, pivot);
+            means.swap(k, pivot);
             for i in 0..n {
                 chol.swap(k * n + i, pivot * n + i);
             }
@@ -216,17 +280,27 @@ fn pivoted_cholesky(chol: &mut [f64], bounds: &mut [StandardizedBounds], active:
                 chol.swap(i * n + k, i * n + pivot);
             }
         }
-        let s = chol[k * n + k].sqrt();
+        let v = chol[k * n + k];
+        let s = v.sqrt();
         chol[k * n + k] = s;
         for i in k + 1..n {
-            chol[i * n + k] /= s;
-            conditional_means[i] += chol[i * n + k] * median;
-        }
-        for i in k + 1..n {
+            let x = chol[i * n + k];
             for j in k + 1..=i {
-                let c = (-chol[i * n + k]).mul_add(chol[j * n + k], chol[i * n + j]);
+                let y = chol[j * n + k];
+                let c = schur_numerator(v, chol[i * n + j], x, y) / v;
                 chol[i * n + j] = c;
                 chol[j * n + i] = c;
+            }
+        }
+        for i in k + 1..n {
+            let l = chol[i * n + k] / s;
+            chol[i * n + k] = l;
+            means[i] += l * median;
+        }
+        if let Some(det) = &mut det {
+            *det /= v;
+            if k + 2 == n {
+                chol[n * n - 1] = *det;
             }
         }
     }
@@ -240,11 +314,6 @@ struct StandardizedBounds {
 }
 
 impl StandardizedBounds {
-    /// Whether either endpoint restricts this coordinate.
-    fn is_restricted(&self) -> bool {
-        self.ends != [f64::NEG_INFINITY, f64::INFINITY]
-    }
-
     /// Left tail, interval mass, and right tail of the conditional normal.
     fn conditional_normal(&self, mean: f64, scale: f64) -> TruncatedNormal {
         let [a, b] = self.ends.map(|x| (x - mean) / scale);
@@ -297,13 +366,11 @@ struct TruncatedNormal {
 impl TruncatedNormal {
     /// Standard normal quantile at the given fraction of the interval mass.
     fn standard_normal_quantile(self, fraction: f64) -> f64 {
-        /// Smallest positive probability accepted by the inverse normal CDF.
-        const MINIMUM_PROBABILITY: f64 = f64::from_bits(1);
         let probability = self.left + fraction * self.mass;
         if probability <= 0.5 {
-            ndtri(probability.max(MINIMUM_PROBABILITY))
+            ndtri(probability.max(DENORM_MIN))
         } else {
-            -ndtri((self.right + (1.0 - fraction) * self.mass).max(MINIMUM_PROBABILITY))
+            -ndtri((self.right + (1.0 - fraction) * self.mass).max(DENORM_MIN))
         }
     }
 }
@@ -329,33 +396,46 @@ fn richtmyer_steps(n: usize) -> Vec<f64> {
 }
 
 /// Integrate the normal box probability over the conditional quantiles.
-fn integrate_normal_box(chol: &[f64], bounds: &[StandardizedBounds], n: usize) -> f64 {
+fn integrate_normal_box(chol: &[f64], bounds: &[StandardizedBounds]) -> f64 {
+    let n = bounds.len();
     let initial = bounds[0].conditional_normal(0.0, chol[0]);
     if initial.mass == 0.0 {
         return 0.0;
     }
 
-    let integration_dimension = bounds.len() - 1;
-    let lattice = integration_dimension <= LATTICE_MULTIPLIERS.len();
+    let d = n - 1;
+    let lattice = d <= LATTICE_MULTIPLIERS.len();
     let steps = if lattice {
         Vec::new()
     } else {
-        richtmyer_steps(integration_dimension)
+        richtmyer_steps(d)
     };
     // A fixed seed and SplitMix64 shifts make the batch estimates reproducible.
     let mut seed = 0_u64;
-    let shifts: [Vec<_>; SHIFT_COUNT] = core::array::from_fn(|_| {
-        (0..integration_dimension)
-            .map(|_| next_uniform_shift(&mut seed))
-            .collect()
-    });
-    let mut quantiles = vec![0.0; integration_dimension];
+    let shifts: [Vec<_>; SHIFT_COUNT] =
+        core::array::from_fn(|_| (0..d).map(|_| next_uniform_shift(&mut seed)).collect());
+    let mut quantiles = vec![0.0; d];
     let mut sums = [0.0; SHIFT_COUNT];
-    let points_per_shift =
-        (CONDITIONAL_EVALUATION_BUDGET / integration_dimension).min(BOX_POINT_BUDGET) / SHIFT_COUNT;
-    // Keep at least one batch and use complete dyadic lattice levels.
-    let limit = 1 << points_per_shift.max(INITIAL_POINTS_PER_SHIFT).ilog2();
-    let (mut start, mut end) = (0, INITIAL_POINTS_PER_SHIFT);
+    let points_per_shift = (CONDITIONAL_EVALUATION_BUDGET / d).min(BOX_POINT_BUDGET) / SHIFT_COUNT;
+    let limit = 1 << points_per_shift.ilog2();
+    // A small residual makes the conditional mass change sharply along its largest loading.
+    let mut narrow = vec![false; d];
+    for i in 1..n {
+        let row = &chol[i * n..=i * n + i];
+        let j = (0..i)
+            .max_by(|&j, &k| row[j].abs().total_cmp(&row[k].abs()))
+            .unwrap();
+        if row[i] * 256.0 < row[j].abs() {
+            narrow[j] = true;
+        }
+    }
+    // The shifted estimates can all miss a narrow peak. Use the full level in that case.
+    let mut end = if narrow.contains(&true) {
+        limit
+    } else {
+        INITIAL_POINTS_PER_SHIFT
+    };
+    let mut start = 0;
     loop {
         for (sum, offset) in sums.iter_mut().zip(&shifts) {
             for k in start..end {
@@ -372,7 +452,13 @@ fn integrate_normal_box(chol: &[f64], bounds: &[StandardizedBounds], n: usize) -
                         k as f64 * steps[j]
                     };
                     let u = (t + offset[j]).fract();
-                    let v = if j == 0 {
+                    let v = if narrow[j] {
+                        // Cluster points at the endpoints of a nearly deterministic restriction.
+                        let x = 2.0 * u.min(1.0 - u);
+                        let q = 0.5 * x.powi(4);
+                        weight *= 4.0 * x.powi(3);
+                        if u <= 0.5 { q } else { 1.0 - q }
+                    } else if j == 0 {
                         // Smooth both endpoints of the leading integral with a cubic map.
                         weight *= 6.0 * u * (1.0 - u);
                         u * u * (3.0 - 2.0 * u)
@@ -402,7 +488,7 @@ fn integrate_normal_box(chol: &[f64], bounds: &[StandardizedBounds], n: usize) -
             STANDARD_ERROR_MULTIPLIER * spread / ((SHIFT_COUNT * (SHIFT_COUNT - 1)) as f64).sqrt();
         let tolerance = (BOX_RELATIVE_TOLERANCE * probability)
             .clamp(MINIMUM_BOX_TOLERANCE, MAXIMUM_BOX_TOLERANCE);
-        if error <= tolerance || end == limit {
+        if end == limit || error <= tolerance {
             return probability.clamp(0.0, 1.0);
         }
         (start, end) = (end, end * 2);
