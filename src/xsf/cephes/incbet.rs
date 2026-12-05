@@ -107,7 +107,7 @@ pub(crate) fn incbet_pseries_sum_to(a: f64, b: f64, x: f64, z: f64) -> f64 {
     let mut s = 0.0;
     if t1.abs() > z {
         loop {
-            // Pair terms so LLVM can use packed divisions.
+            // Unlike in xsf, pair terms so LLVM can use packed divisions.
             let next = n + 1.0;
             let [u, u_next] = [n, next].map(|n| (n - b) * x / n);
             let first = t * u;
