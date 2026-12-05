@@ -108,6 +108,31 @@ fn test_eval_jacobi_fractional_real_near_minus_one() {
 }
 
 #[test]
+fn test_eval_jacobi_left_connection() {
+    // Arb at the exact binary64 inputs. The first pair straddles the cancellation guard.
+    let actual = [
+        eval_jacobi(38.79, 4.74, 2.885, -0.9922),
+        eval_jacobi(6.074, 6.118, 3.004, -0.9265),
+        // The unscaled singular power overflows at n just below 16 and x = -1 + 2^-41.
+        eval_jacobi(16.0 - 8.0 * f64::EPSILON, -0.75, 26.45, -1.0 + 2.0_f64.powi(-41)),
+    ];
+    let expected = [-92.899_803_982_354_04, 26.904_111_485_619_9, 1.755_578_882_945_243e307];
+    np_assert_allclose!(actual, expected, rtol = 5e-15);
+}
+
+#[test]
+fn test_eval_sh_jacobi_left_connection() {
+    // Arb at the original shifted arguments. At the last two points 2x - 1 rounds to -1.
+    let actual = [
+        eval_sh_jacobi(34.15, 6.77, 0.8436, 4.492e-5),
+        eval_sh_jacobi(2.5, -1.0 + f64::EPSILON, 0.5, 1e-20),
+        // At alpha = -1 the connection is reached through the alpha shift.
+        eval_sh_jacobi(3.5, -1.0, 0.5, 1e-20),
+    ];
+    np_assert_allclose!(actual, [-18.152_970_039_719_613, -3.75e9, 3.125e9], rtol = 1e-15);
+}
+
+#[test]
 fn test_eval_jacobi_fractional_real_interior() {
     // Arb at the exact binary64 inputs.
     let actual = [

@@ -784,122 +784,133 @@ pub trait PolyArg<N>: sealed::PointInput {
 // Legendre
 //
 
+/// Corresponds to `xsf::detail::eval_jacobi`. For real arguments, `t` is the complementary
+/// argument `(1 + x) / 2`, obtained before rounding the coordinate of a shifted Jacobi function.
+#[inline]
+fn jacobi_at<Z: sealed::OrthoPolyArg>(x: Z, n: f64, a: f64, b: f64, t: Option<f64>) -> Z {
+    let z = x.clone().into();
+    let endpoint = z.im == 0.0 && is_jacobi_endpoint(z.re) && a.is_finite() && b.is_finite();
+    // Unlike in xsf, integer degrees with `alpha, beta > -1` use the recurrence of the integer
+    // degrees, since the series cancels catastrophically for large degrees, unless the
+    // recurrence is nonfinite. At the endpoints the product below avoids recurrence drift.
+    let degree = int_degree(n, a, b).filter(|_| !endpoint);
+    let tried = degree.is_some();
+    if let Some(p) =
+        degree.and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, x.clone(), 0.0))
+    {
+        return p;
+    }
+    if a == -1.0 && b.abs() == 1.0 {
+        if n == 0.0 {
+            return Z::ZERO + 1.0;
+        } else if n == 1.0 {
+            return (x - 1.0) * (0.5 * (1.0 + b));
+        } else if n > 1.0 {
+            let p = jacobi_at(x.clone(), n - 1.0, 1.0, b, t);
+            return (x - 1.0) * ((n + b) / (2.0 * n)) * p;
+        }
+    }
+    // Unlike in xsf, use `P_n(-1) = (-1)^n (beta + 1)_n / n!` (DLMF Table 18.6.1) for the
+    // other integer degrees, as `2F1(-n, -beta; 1; 1)` (DLMF 15.4.24) with exact parameters,
+    // since the 2F1 below rounds `n + alpha + beta + 1`. Only for `n < 2^53`, where a degree
+    // `n - 1` from the ported recursion above is exact.
+    // At +1 the corresponding binomial uses alpha, without the parity factor.
+    if endpoint && (0.0..2.0 / f64::EPSILON).contains(&n) && n.fract() == 0.0 {
+        let shape = if z.re == 1.0 { a } else { b };
+        let neg_int = shape != 0.0 && is_nonpos_int(shape);
+        // (the zero factor `beta + 1 + k`, which the capped product misses for huge `n`)
+        if neg_int && shape >= -n {
+            return Z::ZERO;
+        }
+        // (for an integer `beta < -n`, it is `binom(-beta - 1, n)`, which is symmetric in `n`
+        // and `m = -beta - 1 - n`, so with the shorter product)
+        let m = -(n + shape) - 1.0;
+        let k = if neg_int && m < n { m } else { n };
+        let sign = neg_one_pow(if z.re < 0.0 { k } else { n - k });
+        // From<f64> keeps the real component's signed zero.
+        return Z::from(sign * jacobi_endpoint_binom(k, shape));
+    }
+    // Unlike in xsf, use both local solutions at the left endpoint for fractional degrees.
+    if let Some(p) = t.and_then(|t| jacobi_left_connection(n, a, b, t)) {
+        return Z::from(p);
+    }
+    // Unlike in xsf (scipy/xsf#457), if `|alpha + 1| < HYP2F1_EPS` (where the real `hyp2f1`
+    // loses precision), alpha is shifted up by a relation that follows from DLMF 18.5.7 term by
+    // term.
+    if (a + 1.0).abs() < HYP2F1_EPS && EXACT_N_MINUS_1.contains(&n) {
+        let c = a + 1.0;
+        let p = jacobi_at(x.clone(), n, c, b, t) * c;
+        let q = jacobi_at(x.clone(), n - 1.0, c + 1.0, b, t) * (x - 1.0) * (0.5 * (n + b));
+        return (p + q) / (n + c);
+    }
+    let d = jacobi_binom(n, a);
+    // Unlike in xsf, use the real endpoint binomial directly and recover its pole offsets.
+    if endpoint && z.re == 1.0 && x.as_f64().is_some() {
+        if !n.is_finite() || n.fract() == 0.0 {
+            return Z::from(d);
+        }
+        if a < 0.0 && is_nonpos_int(a) {
+            return Z::from(0.0_f64.copysign(d));
+        }
+        // Mirror binom_alpha's -0.5 cutoff for 1 / (n B(alpha + 1, n)).
+        let uses_direct_beta = n.abs() < 1.0 && a < -0.5;
+        // Near a pole, error / distance > sqrt(eps) loses half the precision.
+        let loses_digits =
+            |x: f64, err: f64| x <= -0.5 && SQRT_EPSILON * (x - x.round()).abs() < err.abs();
+        let retry = !d.is_finite()
+            || d == 0.0
+            || !uses_direct_beta && (a <= -0.5 || n + a <= -0.5) && {
+                let (top, lo) = two_sum(n, a);
+                let shift = if a < 0.0 && n >= 1.0 { 1.0 } else { 0.0 };
+                let k = n - shift;
+                let shape = 1.0 + top - k;
+                // Reflection via sinpi_sub uses the unshifted top.
+                let reflected = shape < 0.0 && top.fract() != 0.0;
+                let err = if reflected {
+                    lo
+                } else {
+                    shape - (a + (1.0 + shift))
+                };
+                loses_digits(top, lo)
+                    || loses_digits(a, err)
+                    || !reflected && {
+                        // The beta sum reconstructs top + 2, with its first pole at top = -2.
+                        // That pole is of the Gamma factor in 1/B.
+                        let (sum, rem) = two_sum(shape, 1.0 + k);
+                        loses_digits(top + 1.0, (sum - (top + 2.0)) + (rem - lo))
+                    }
+            };
+        return Z::from(if retry {
+            jacobi_fractional_endpoint(n, a).unwrap_or(d)
+        } else {
+            d
+        });
+    }
+    // the Legendre case of `hyp2f1_sh` is the recurrence that failed above, and the real
+    // one needs an exact `lam = 2a + 1`
+    let exact_lam = x.as_f64().is_none() || two_sum(a + b, 1.0).1 == 0.0;
+    // Unlike in xsf, use the symmetric recurrence only for finite parameters.
+    let sym = a == b && a.is_finite() && !(tried && a == 0.0) && exact_lam;
+    let p = x
+        .clone()
+        .hyp2f1_sh(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym)
+        * d;
+    // Unlike in xsf, factor the left endpoint zero if the original evaluation loses digits.
+    if b <= -1.0 && a + 1.0 >= HYP2F1_EPS {
+        if let Some(p) = jacobi_left_zero(n, a, b, &x, &p) {
+            return p;
+        }
+    }
+    p
+}
+
 impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     type Output = Self;
 
-    /// Corresponds to `xsf::detail::eval_jacobi`
     #[inline]
     fn eval_jacobi(self, n: f64, a: f64, b: f64) -> Self {
-        let z = self.clone().into();
-        let endpoint = z.im == 0.0 && is_jacobi_endpoint(z.re) && a.is_finite() && b.is_finite();
-        // Unlike in xsf, integer degrees with `alpha, beta > -1` use the recurrence of the integer
-        // degrees, since the series cancels catastrophically for large degrees, unless the
-        // recurrence is nonfinite. At the endpoints the product below avoids recurrence drift.
-        let degree = int_degree(n, a, b).filter(|_| !endpoint);
-        let tried = degree.is_some();
-        if let Some(p) =
-            degree.and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, self.clone(), 0.0))
-        {
-            return p;
-        }
-        if a == -1.0 && b.abs() == 1.0 {
-            if n == 0.0 {
-                return Self::ZERO + 1.0;
-            } else if n == 1.0 {
-                return (self - 1.0) * (0.5 * (1.0 + b));
-            } else if n > 1.0 {
-                let p = self.clone().eval_jacobi(n - 1.0, 1.0, b);
-                return (self - 1.0) * ((n + b) / (2.0 * n)) * p;
-            }
-        }
-        // Unlike in xsf, use `P_n(-1) = (-1)^n (beta + 1)_n / n!` (DLMF Table 18.6.1) for the
-        // other integer degrees, as `2F1(-n, -beta; 1; 1)` (DLMF 15.4.24) with exact parameters,
-        // since the 2F1 below rounds `n + alpha + beta + 1`. Only for `n < 2^53`, where a degree
-        // `n - 1` from the ported recursion above is exact.
-        // At +1 the corresponding binomial uses alpha, without the parity factor.
-        if endpoint && (0.0..2.0 / f64::EPSILON).contains(&n) && n.fract() == 0.0 {
-            let shape = if z.re == 1.0 { a } else { b };
-            let neg_int = shape != 0.0 && is_nonpos_int(shape);
-            // (the zero factor `beta + 1 + k`, which the capped product misses for huge `n`)
-            if neg_int && shape >= -n {
-                return Self::ZERO;
-            }
-            // (for an integer `beta < -n`, it is `binom(-beta - 1, n)`, which is symmetric in `n`
-            // and `m = -beta - 1 - n`, so with the shorter product)
-            let m = -(n + shape) - 1.0;
-            let k = if neg_int && m < n { m } else { n };
-            let sign = neg_one_pow(if z.re < 0.0 { k } else { n - k });
-            // From<f64> keeps the real component's signed zero.
-            return Self::from(sign * jacobi_endpoint_binom(k, shape));
-        }
-        // Unlike in xsf (scipy/xsf#457), if `|alpha + 1| < HYP2F1_EPS` (where the real `hyp2f1`
-        // loses precision), alpha is shifted up by a relation that follows from DLMF 18.5.7 term by
-        // term.
-        if (a + 1.0).abs() < HYP2F1_EPS && EXACT_N_MINUS_1.contains(&n) {
-            let c = a + 1.0;
-            let p = self.clone().eval_jacobi(n, c, b) * c;
-            let q = self.clone().eval_jacobi(n - 1.0, c + 1.0, b) * (self - 1.0) * (0.5 * (n + b));
-            return (p + q) / (n + c);
-        }
-        let d = jacobi_binom(n, a);
-        // Unlike in xsf, use the real endpoint binomial directly and recover its pole offsets.
-        if endpoint && z.re == 1.0 && self.as_f64().is_some() {
-            if !n.is_finite() || n.fract() == 0.0 {
-                return Self::from(d);
-            }
-            if a < 0.0 && is_nonpos_int(a) {
-                return Self::from(0.0_f64.copysign(d));
-            }
-            // Mirror binom_alpha's -0.5 cutoff for 1 / (n B(alpha + 1, n)).
-            let uses_direct_beta = n.abs() < 1.0 && a < -0.5;
-            // Near a pole, error / distance > sqrt(eps) loses half the precision.
-            let loses_digits =
-                |x: f64, err: f64| x <= -0.5 && SQRT_EPSILON * (x - x.round()).abs() < err.abs();
-            let retry = !d.is_finite()
-                || d == 0.0
-                || !uses_direct_beta && (a <= -0.5 || n + a <= -0.5) && {
-                    let (top, lo) = two_sum(n, a);
-                    let shift = if a < 0.0 && n >= 1.0 { 1.0 } else { 0.0 };
-                    let k = n - shift;
-                    let shape = 1.0 + top - k;
-                    // Reflection via sinpi_sub uses the unshifted top.
-                    let reflected = shape < 0.0 && top.fract() != 0.0;
-                    let err = if reflected {
-                        lo
-                    } else {
-                        shape - (a + (1.0 + shift))
-                    };
-                    loses_digits(top, lo)
-                        || loses_digits(a, err)
-                        || !reflected && {
-                            // The beta sum reconstructs top + 2, with its first pole at top = -2.
-                            // That pole is of the Gamma factor in 1/B.
-                            let (sum, rem) = two_sum(shape, 1.0 + k);
-                            loses_digits(top + 1.0, (sum - (top + 2.0)) + (rem - lo))
-                        }
-                };
-            return Self::from(if retry {
-                jacobi_fractional_endpoint(n, a).unwrap_or(d)
-            } else {
-                d
-            });
-        }
-        // the Legendre case of `hyp2f1_sh` is the recurrence that failed above, and the real
-        // one needs an exact `lam = 2a + 1`
-        let exact_lam = self.as_f64().is_none() || two_sum(a + b, 1.0).1 == 0.0;
-        // Unlike in xsf, use the symmetric recurrence only for finite parameters.
-        let sym = a == b && a.is_finite() && !(tried && a == 0.0) && exact_lam;
-        let p = self
-            .clone()
-            .hyp2f1_sh(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym)
-            * d;
-        // Unlike in xsf, factor the left endpoint zero if the original evaluation loses digits.
-        if b <= -1.0 && a + 1.0 >= HYP2F1_EPS {
-            if let Some(p) = jacobi_left_zero(n, a, b, &self, &p) {
-                return p;
-            }
-        }
-        p
+        let t = self.as_f64().map(|x| (1.0 + x) * 0.5);
+        jacobi_at(self, n, a, b, t)
     }
 
     /// Corresponds to `xsf::detail::eval_legendre`
@@ -920,6 +931,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn eval_sh_jacobi(self, n: f64, a: f64, b: f64) -> Self {
+        let t = self.as_f64();
         // Unlike in xsf, integer degrees keep the rounding error of Re(2z - 1) in the recurrence.
         let lo = two_sum(2.0 * self.re(), -1.0).1;
         let z = self * 2.0 - 1.0;
@@ -930,7 +942,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
                 return p;
             }
         }
-        z.eval_jacobi(n, a, b)
+        jacobi_at(z, n, a, b, t)
     }
 
     #[inline]
@@ -1100,6 +1112,68 @@ fn jacobi_endpoint_ratio(n: i32, l: i32, beta: f64) -> f64 {
     (n - l + 1..=n)
         .map(|k| (f64::from(k) + beta) / f64::from(k))
         .product()
+}
+
+/// DLMF 15.8.4 with the Jacobi normalization absorbed into the two Gamma ratios.
+fn jacobi_left_connection(n: f64, a: f64, b: f64, t: f64) -> Option<f64> {
+    /// At this radius the eventual ratio of successive terms is bounded by 1/4.
+    const MAX_COMPLEMENT: f64 = 1.0 / 16.0;
+    /// Use the connection for the degrees that would otherwise try the recurrence in n.
+    const MIN_DEGREE: f64 = 2.0;
+    /// Keep away from the coalescing solutions (and logarithmic limit) at integer beta.
+    const MIN_BETA_INTEGER_DISTANCE: f64 = 1e-3;
+    /// Allow one term per mantissa bit to reach the geometric tail, then as many to sum it.
+    const GEOMETRIC_TAIL_INDEX_LIMIT: u32 = f64::MANTISSA_DIGITS;
+
+    if !(0.0 < t
+        && t <= MAX_COMPLEMENT
+        && n > MIN_DEGREE
+        && n.fract() != 0.0
+        && a > -1.0
+        && b > 0.0
+        && (b - b.round()).abs() > MIN_BETA_INTEGER_DISTANCE)
+    {
+        return None;
+    }
+    let v = Dd::new(n) + a + 1.0;
+    let h = v + b;
+    let settled = h.hi.max(2.0 * b);
+    if !(settled <= f64::from(GEOMETRIC_TAIL_INDEX_LIMIT)) {
+        return None;
+    }
+    let s = Dd::new(n) + b;
+    let series = |p: Dd, q: Dd, c: Dd| {
+        let (mut term, mut sum, mut mass) = (Dd::ONE, Dd::ONE, 1.0);
+        for k in (0..2 * GEOMETRIC_TAIL_INDEX_LIMIT).map(f64::from) {
+            term = term * (p + k) * (q + k) * t / ((c + k) * (k + 1.0));
+            sum = sum + term;
+            mass += term.hi.abs();
+            // Past settled, |p+k| <= k, q+k <= 2k and c+k >= k/2. The remaining ratios are
+            // at most 4t <= 1/4, so the tail is below a third of the last term.
+            if k >= settled && term.hi.abs() <= MACHEP * sum.hi.abs() {
+                return (SQRT_EPSILON * mass <= sum.hi.abs()).then_some(sum.hi);
+            }
+        }
+        None
+    };
+    let f = series(Dd::new(-n), h, Dd::ONE + b)?;
+    let g = series(-s, v, Dd::ONE - b)?;
+    let u = abs_gamma_ratio_dd([s + 1.0], [Dd::new(n) + 1.0, Dd::ONE + b])?
+        * crate::xsf::sinpi_sub(n, -b)
+        / crate::sinpi(b)
+        * f;
+    let coefficient = abs_gamma_ratio_dd([Dd::new(b), v], [h])? * (crate::sinpi(n) / PI) * g;
+    let power = t.powf(-b);
+    let w = if power.is_infinite() {
+        let half_power = t.powf(-0.5 * b);
+        coefficient * half_power * half_power
+    } else {
+        coefficient * power
+    };
+    let y = u - w;
+    // Term rounding is amplified by (|u| + |w|) / |y|. Use floor(n) as a roundoff budget
+    // on the scale of the alternative recurrence: two seeds and floor(n) - 1 steps.
+    (y.is_normal() && (u / y).abs() + (w / y).abs() <= n.floor()).then_some(y)
 }
 
 #[cold]
