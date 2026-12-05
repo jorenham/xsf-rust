@@ -200,6 +200,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("riemann_zeta", &[x]) => xsf::riemann_zeta(x),
         ("zetac", &[x]) => xsf::zetac(x),
         ("dirichlet_eta", &[s]) => xsf::dirichlet_eta(s),
+        ("lerch_phi", &[z, s, a]) => xsf::lerch_phi(z, s, a),
         // exponential integrals
         ("expi", &[x]) => xsf::expi(x),
         // NaN for n < 0, like in xsf

@@ -161,3 +161,4 @@ pub(crate) use phase::{ReducedPhase, hyp0f1_phase, reduce_radians_dd};
 pub(crate) use specfun::{Hyp1F1Arg, chgm_neg_x_asymptotic, xsf_hypu_digits};
 pub(crate) use stirling2::stirling2 as stirling2_float;
 pub(crate) use tools::{Real, bracket_root_for_cdf_inversion, find_root_chandrupatla, kahan_step};
+pub(crate) use zeta::ZETA_BORWEIN_COEFF;

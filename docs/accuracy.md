@@ -1736,12 +1736,20 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>dirichlet_eta</code><sup>†</sup></td><td>s ∈ 1 − [1.11e-16, 1] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>4.7e-16</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>dirichlet_eta</code><sup>†</sup></td><td>s ∈ 1 + [2.22e-16, 1] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>8.9e-16</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>dirichlet_eta</code><sup>†</sup></td><td>s ∈ [20, 1000] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>5.5e-17</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>lerch_phi</code><sup>†‡</sup></td><td>z ∈ [−1, 1]<br>s ∈ [−10, 20]<br>a ∈ [10⁻³, 100] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.3e-15</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>lerch_phi</code><sup>†</sup></td><td>z ∈ 1 − [1.11e-16, 0.1] (log)<br>s ∈ [−10, 20]<br>a ∈ [10⁻³, 100] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.7e-15</samp></td><td align="right" nowrap><samp>1.6e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>lerch_phi</code><sup>†‡</sup></td><td>z ∈ −1 + [1.11e-16, 0.1] (log)<br>s ∈ [−10, 20]<br>a ∈ [10⁻³, 100] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.8e-15</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>lerch_phi</code><sup>†‡</sup></td><td>z ∈ [−1, −1]<br>s ∈ [−10, 20]<br>a ∈ [10⁻³, 100] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.3e-15</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>lerch_phi</code><sup>†</sup></td><td>z ∈ [1, 1]<br>s ∈ 1 + [2.22e-16, 19] (log)<br>a ∈ [10⁻³, 100] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>7.0e-16</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>lerch_phi</code><sup>†‡</sup></td><td>z ∈ [−1, 0]<br>s ∈ {−10, …, 0}<br>a ∈ [10⁻³, 100] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.4e-15</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 </tbody>
 </table>
 
 <sup>*</sup> Ill-conditioned near the zeros, where the largest errors are.
 
 <sup>†</sup> Arb reference.
+
+<sup>‡</sup> Ill-conditioned near the zeros.
 
 ### Harmonic numbers
 

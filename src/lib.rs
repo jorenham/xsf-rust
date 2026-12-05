@@ -627,6 +627,7 @@
 //! | [`riemann_zeta`]  | Riemann zeta function $\zeta(z)$ for real or complex $z$   |
 //! | [`zetac`]         | $\zeta(x) - 1$ for real $x$                                |
 //! | [`dirichlet_eta`] | Dirichlet eta function $\eta(s)$ for real $s$              |
+//! | [`lerch_phi`]     | Lerch transcendent $\Phi(z,s,a)$ for real arguments        |
 //!
 //! ## Harmonic numbers
 //!
