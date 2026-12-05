@@ -20,7 +20,7 @@ use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum,
 };
 use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_RECUR_NEAR1};
-use crate::xsf::{hyp2f1_continued_c64, kahan_step, xsf_binom};
+use crate::xsf::{hyp2f1_continued_c64, kahan_step, sinpi, sinpi_sub, xsf_binom};
 
 /// The degrees `n` with an exact `n - 1`
 const EXACT_N_MINUS_1: core::ops::RangeInclusive<f64> = 1.0..=2.0 / f64::EPSILON;
@@ -787,7 +787,13 @@ pub trait PolyArg<N>: sealed::PointInput {
 /// Corresponds to `xsf::detail::eval_jacobi`. For real arguments, `t` is the complementary
 /// argument `(1 + x) / 2`, obtained before rounding the coordinate of a shifted Jacobi function.
 #[inline]
-fn jacobi_at<Z: sealed::OrthoPolyArg>(x: Z, n: f64, a: f64, b: f64, t: Option<f64>) -> Z {
+fn eval_jacobi_with_complement<Z: sealed::OrthoPolyArg>(
+    x: Z,
+    n: f64,
+    a: f64,
+    b: f64,
+    t: Option<f64>,
+) -> Z {
     let z = x.clone().into();
     let endpoint = z.im == 0.0 && is_jacobi_endpoint(z.re) && a.is_finite() && b.is_finite();
     // Unlike in xsf, integer degrees with `alpha, beta > -1` use the recurrence of the integer
@@ -806,7 +812,7 @@ fn jacobi_at<Z: sealed::OrthoPolyArg>(x: Z, n: f64, a: f64, b: f64, t: Option<f6
         } else if n == 1.0 {
             return (x - 1.0) * (0.5 * (1.0 + b));
         } else if n > 1.0 {
-            let p = jacobi_at(x.clone(), n - 1.0, 1.0, b, t);
+            let p = eval_jacobi_with_complement(x.clone(), n - 1.0, 1.0, b, t);
             return (x - 1.0) * ((n + b) / (2.0 * n)) * p;
         }
     }
@@ -839,9 +845,17 @@ fn jacobi_at<Z: sealed::OrthoPolyArg>(x: Z, n: f64, a: f64, b: f64, t: Option<f6
     // term.
     if (a + 1.0).abs() < HYP2F1_EPS && EXACT_N_MINUS_1.contains(&n) {
         let c = a + 1.0;
-        let p = jacobi_at(x.clone(), n, c, b, t) * c;
-        let q = jacobi_at(x.clone(), n - 1.0, c + 1.0, b, t) * (x - 1.0) * (0.5 * (n + b));
-        return (p + q) / (n + c);
+        let p = eval_jacobi_with_complement(x.clone(), n, c, b, t);
+        let q = eval_jacobi_with_complement(x.clone(), n - 1.0, c + 1.0, b, t);
+        let r = x - 1.0;
+        let s = 0.5 * (n + b);
+        let d = n + c;
+        let y = p.clone() * c + q.clone() * r.clone() * s;
+        // Apply the denominator first if the numerator overflows with finite children.
+        if !y.is_finite() && p.is_finite() && q.is_finite() {
+            return p * (c / d) + q * (r * (s / d));
+        }
+        return y / d;
     }
     let d = jacobi_binom(n, a);
     // Unlike in xsf, use the real endpoint binomial directly and recover its pole offsets.
@@ -910,7 +924,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     #[inline]
     fn eval_jacobi(self, n: f64, a: f64, b: f64) -> Self {
         let t = self.as_f64().map(|x| (1.0 + x) * 0.5);
-        jacobi_at(self, n, a, b, t)
+        eval_jacobi_with_complement(self, n, a, b, t)
     }
 
     /// Corresponds to `xsf::detail::eval_legendre`
@@ -942,7 +956,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
                 return p;
             }
         }
-        jacobi_at(z, n, a, b, t)
+        eval_jacobi_with_complement(z, n, a, b, t)
     }
 
     #[inline]
@@ -1137,8 +1151,8 @@ fn jacobi_left_connection(n: f64, a: f64, b: f64, t: f64) -> Option<f64> {
     }
     let v = Dd::new(n) + a + 1.0;
     let h = v + b;
-    let settled = h.hi.max(2.0 * b);
-    if !(settled <= f64::from(GEOMETRIC_TAIL_INDEX_LIMIT)) {
+    let k0 = h.hi.max(2.0 * b);
+    if !(k0 <= f64::from(GEOMETRIC_TAIL_INDEX_LIMIT)) {
         return None;
     }
     let s = Dd::new(n) + b;
@@ -1148,9 +1162,9 @@ fn jacobi_left_connection(n: f64, a: f64, b: f64, t: f64) -> Option<f64> {
             term = term * (p + k) * (q + k) * t / ((c + k) * (k + 1.0));
             sum = sum + term;
             mass += term.hi.abs();
-            // Past settled, |p+k| <= k, q+k <= 2k and c+k >= k/2. The remaining ratios are
+            // Past k0, |p+k| <= k, q+k <= 2k and c+k >= k/2. The remaining ratios are
             // at most 4t <= 1/4, so the tail is below a third of the last term.
-            if k >= settled && term.hi.abs() <= MACHEP * sum.hi.abs() {
+            if k >= k0 && term.hi.abs() <= MACHEP * sum.hi.abs() {
                 return (SQRT_EPSILON * mass <= sum.hi.abs()).then_some(sum.hi);
             }
         }
@@ -1158,17 +1172,16 @@ fn jacobi_left_connection(n: f64, a: f64, b: f64, t: f64) -> Option<f64> {
     };
     let f = series(Dd::new(-n), h, Dd::ONE + b)?;
     let g = series(-s, v, Dd::ONE - b)?;
-    let u = abs_gamma_ratio_dd([s + 1.0], [Dd::new(n) + 1.0, Dd::ONE + b])?
-        * crate::xsf::sinpi_sub(n, -b)
-        / crate::sinpi(b)
+    let u = abs_gamma_ratio_dd([s + 1.0], [Dd::new(n) + 1.0, Dd::ONE + b])? * sinpi_sub(n, -b)
+        / sinpi(b)
         * f;
-    let coefficient = abs_gamma_ratio_dd([Dd::new(b), v], [h])? * (crate::sinpi(n) / PI) * g;
+    let c = abs_gamma_ratio_dd([Dd::new(b), v], [h])? * (sinpi(n) / PI) * g;
     let power = t.powf(-b);
     let w = if power.is_infinite() {
         let half_power = t.powf(-0.5 * b);
-        coefficient * half_power * half_power
+        c * half_power * half_power
     } else {
-        coefficient * power
+        c * power
     };
     let y = u - w;
     // Term rounding is amplified by (|u| + |w|) / |y|. Use floor(n) as a roundoff budget
