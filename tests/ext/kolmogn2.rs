@@ -38,6 +38,21 @@ fn small_tails() {
 }
 
 #[test]
+fn unequal_sample_lower_support() {
+    // An odd reduced period forces one path, and an even period gives two choices per repeat.
+    for (m, n, x, paths) in [(60, 59, 1.0 / 60.0, 1_u128), (99, 33, 2.0 / 99.0, 1 << 33)] {
+        let cdf = paths as f64 / comb((m + n) as u128, n as u128) as f64;
+        assert!((kolmogn2(m, n, x) / cdf - 1.0).abs() < 5e-14);
+        assert_eq!(kolmogn2(m, n, f64::from_bits(x.to_bits() - 1)), 0.0);
+        assert_eq!(kolmogn2c(m, n, x), 1.0);
+    }
+
+    let m = i32::MAX;
+    assert_eq!(kolmogn2(m, 39, 0.012_820_513_053_343_464), 4.627_537e-318);
+    assert_eq!(kolmogn2(m, 4_000_000, 1.252_328_305_855_546_3e-7), 0.0);
+}
+
+#[test]
 fn limits_and_invalid_inputs() {
     assert_eq!(kolmogn2(1, i32::MAX, 0.5), 0.0);
     assert_eq!(kolmogn2c(1, i32::MAX, 0.75), 0.5);

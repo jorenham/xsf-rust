@@ -33,8 +33,8 @@ from pathlib import Path
 from statistics import median
 from typing import Final
 
-import accuracy
 import fuzz_diff
+import numpy as np
 import scipy_funcs
 import specs
 from domain_diff import (
@@ -52,7 +52,7 @@ from scipy import stats as st
 from scipy.stats._mannwhitneyu import _MWU  # pyrefly: ignore [missing-module-attribute]
 from scipy.stats._stats_py import _attempt_exact_2kssamp  # pyrefly: ignore [missing-module-attribute]
 
-import numpy as np
+import accuracy
 
 # This Sobol net lets the Bessel-zero domains fit repeated runs in the timing budget.
 DEFAULT_POINTS: Final = 2**7
@@ -151,10 +151,10 @@ def kolmogp(x: np.ndarray) -> object:
 def kolmogn2(
     m: np.ndarray, n: np.ndarray, x: np.ndarray, *, sf: bool = False
 ) -> object:
-    def probability(a: int, b: int, d: float) -> float:
+    def exact_two_sample_tail(a: int, b: int, d: float) -> float:
         g = math.gcd(a, b)
         lcm = a // g * b
-        h = specs.ks2_lattice_cut(d, lcm) + 1
+        h = specs.rounded_lattice_floor(d, lcm) + 1
         upper = (
             _attempt_exact_2kssamp(a, b, g, h / lcm, "two-sided")[2]
             if h <= lcm
@@ -164,7 +164,7 @@ def kolmogn2(
 
     return np.fromiter(
         (
-            probability(int(a), int(b), float(d))
+            exact_two_sample_tail(int(a), int(b), float(d))
             for a, b, d in zip(m, n, x, strict=True)
         ),
         dtype=float,

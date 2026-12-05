@@ -6322,7 +6322,7 @@ for f, r in [
 
 section("Statistical transformations")
 
-def ks2_lattice_cut(x: float, lcm: int) -> int:
+def rounded_lattice_floor(x: float, lcm: int) -> int:
     return bisect_right(range(lcm + 1), x, key=lambda k: k / lcm) - 1
 
 
@@ -6330,7 +6330,7 @@ def r_kolmogn2(m, n, x, *, sf=False):
     m, n = sorted((int(m), int(n)), reverse=True)
     g = math.gcd(m, n)
     a, b = m // g, n // g
-    k = ks2_lattice_cut(float(x), a * n)
+    k = rounded_lattice_floor(float(x), a * n)
     row = [0] * (n + 1)
     row[0] = 1
     for i in range(m + 1):
@@ -6348,7 +6348,7 @@ def r_kolmogn2(m, n, x, *, sf=False):
     return mp.mpf(total - inside if sf else inside) / total
 
 
-def ks2_domain(m: Int, n: Int, points: int, zmax: float) -> Domain:
+def two_sample_kolmogorov_domain(m: Int, n: Int, points: int, zmax: float) -> Domain:
     def sample(rng: Random) -> tuple[float, float, float]:
         a, b = m.sample(rng), n.sample(rng)
         return a, b, rng.uniform(0.35, zmax) / math.sqrt(a * b / (a + b))
@@ -6375,8 +6375,8 @@ for f, sf in [("kolmogn2", False), ("kolmogn2c", True)]:
         "m n x",
         lambda m, n, x, sf=sf: r_kolmogn2(m, n, x, sf=sf),
         D(Int(1, 64), Int(1, 64), U(0, 1), n=1000),
-        ks2_domain(Int(450, 540), Int(541, 640), 256, 2.2),
-        ks2_domain(Int(10320, 10500), Int(420, 10000), 24, 5.0),
+        two_sample_kolmogorov_domain(Int(450, 540), Int(541, 640), 256, 2.2),
+        two_sample_kolmogorov_domain(Int(10320, 10500), Int(420, 10000), 24, 5.0),
         cpp=False,
         note="ks2_int",
     )
