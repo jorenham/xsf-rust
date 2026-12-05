@@ -1067,13 +1067,17 @@ pub(crate) fn erfcx_nonneg(x: f64) -> f64 {
 }
 
 pub(crate) fn erfcx(x: f64) -> f64 {
-    if x >= 0.0 {
+    // Unlike in xsf, skip the lookup when 4 + |x| rounds to 4.
+    const TINY: f64 = 4.0 * (f64::EPSILON / 2.0);
+    if x > TINY {
         return erfcx_nonneg(x);
     }
     if x < -26.7 {
         f64::INFINITY
     } else if x < -6.1 {
         2.0 * (x * x).exp()
+    } else if x >= -TINY {
+        1.0
     } else {
         2.0 * (x * x).exp() - erfcx_y100(400.0 / (4.0 - x))
     }
