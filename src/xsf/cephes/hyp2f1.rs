@@ -228,7 +228,7 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
         if POLE_AHEAD && underflows(ratio) && lost() {
             return (sum, 1.0, 1.0);
         }
-        if POLE_AHEAD && term != 0.0 && term.abs() < 1.0 / HYP2F1_SCALE {
+        if POLE_AHEAD && term.abs() < 1.0 / HYP2F1_SCALE && term != 0.0 {
             (term, n_scaled) = (term * HYP2F1_SCALE, n_scaled + 1);
         } else if n_scaled > 0 && term.abs() > 1.0 {
             (term, n_scaled) = (term / HYP2F1_SCALE, n_scaled - 1);
@@ -246,7 +246,6 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
         if i == maxiter {
             break;
         }
-        let growing = POLE_AHEAD && term != 0.0 && (m < 1.0 - c || ratio.abs() > 1.0);
         let relative = || (summand / sum).abs();
         // Compare without dividing. Scaling by 2^53 is exact (or overflows past any finite sum),
         // and a quotient above MACHEP cannot round down to it.
@@ -254,7 +253,11 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
         // Unlike in xsf (scipy/xsf#470), a negligible term doesn't end the sum if a later one
         // isn't, e.g. a tiny first term from a tiny `a`, after which the terms can grow again.
         let grows_back = || relative() * ln_max_growth(a, b, c, x, m).exp() > MACHEP;
-        if !(sum == 0.0 || large || growing || grows_back()) {
+        if !(large
+            || sum == 0.0
+            || POLE_AHEAD && (m < 1.0 - c || ratio.abs() > 1.0) && term != 0.0
+            || grows_back())
+        {
             let lost = if weigh { weighted } else { MACHEP * max_term };
             let loss = lost / sum.abs() + MACHEP * (i + 1 - skipped) as f64;
             return (sum, loss, loss);
@@ -598,8 +601,9 @@ fn sums_to_zero(b: f64, m: f64, x: f64) -> bool {
 ///
 /// AMS55 #15.2.10
 fn hyp2f1ra(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
+    const INLINE_SWEEP_CAPACITY: usize = 16;
+
     // the coefficients `(A, B)` of a step `f0 = A f1 + B f2`, and its rounding error in MACHEP
-    let mut steps = Vec::new();
     let step = |t: f64, q: f64, den: f64, f1: f64, f2: f64| {
         let p = 2.0 * t - c - t * x + b * x;
         let p_abs = (2.0 * t).abs() + c.abs() + (t * x).abs() + (b * x).abs();
@@ -637,29 +641,34 @@ fn hyp2f1ra(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
     let ((mut f1, loss1, _), (mut f0, loss0, _)) = (start_f1, start_f0);
     let loss = loss1 + loss0;
 
+    let len = (da.abs() as usize).saturating_sub(1);
+    let mut inline = [(0.0, 0.0, 0.0); INLINE_SWEEP_CAPACITY];
+    let mut heap;
+    let steps = if let Some(steps) = inline.get_mut(..len) {
+        steps
+    } else {
+        heap = vec![(0.0, 0.0, 0.0); len];
+        &mut heap
+    };
     if da < 0.0 {
         /* Recurse down */
         t -= 1.0;
-        let mut n = 1.0;
-        while n < -da {
+        for coefficients in steps.iter_mut() {
             let f2 = f1;
             f1 = f0;
             f0 = -(2.0 * t - c - t * x + b * x) / (c - t) * f1 - t * (x - 1.0) / (c - t) * f2;
-            steps.push(step(t, t * (x - 1.0), c - t, f1, f2));
+            *coefficients = step(t, t * (x - 1.0), c - t, f1, f2);
             t -= 1.0;
-            n += 1.0;
         }
     } else {
         /* Recurse up */
         t += 1.0;
-        let mut n = 1.0;
-        while n < da {
+        for coefficients in steps.iter_mut() {
             let f2 = f1;
             f1 = f0;
             f0 = -((2.0 * t - c - t * x + b * x) * f1 + (c - t) * f2) / (t * (x - 1.0));
-            steps.push(step(t, c - t, t * (x - 1.0), f1, f2));
+            *coefficients = step(t, c - t, t * (x - 1.0), f1, f2);
             t += 1.0;
-            n += 1.0;
         }
     }
 
