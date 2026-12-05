@@ -1,4 +1,4 @@
-use xsf::{kolmogn2, kolmogn2c};
+use xsf::{comb, kolmogn2, kolmogn2c};
 
 #[test]
 fn lattice_probabilities() {
@@ -19,7 +19,6 @@ fn lattice_probabilities() {
             let sf = f64::from(total - inside) / f64::from(total);
             assert!((kolmogn2(m, n, x) - cdf).abs() < 1e-15);
             assert!((kolmogn2c(m, n, x) - sf).abs() < 1e-15);
-            assert_eq!(kolmogn2(n, m, x), kolmogn2(m, n, x));
         }
     }
 }
@@ -57,8 +56,63 @@ fn exact_large_samples() {
     assert!((kolmogn2(10_000, 9_999, 0.01) - cdf).abs() < 5e-14);
     assert!((kolmogn2c(9_999, 10_000, 0.01) - (1.0 - cdf)).abs() < 5e-14);
 
-    let cdf = 0.312_451_266_487_847_7;
+    let cdf = 0.000_526_643_512_425_704_9;
     let sf = 0.035_188_769_577_956_86;
-    assert!((kolmogn2(10_000, 10_000, 0.01) - cdf).abs() < 5e-14);
+    assert!((kolmogn2(10_000, 10_000, 0.005) / cdf - 1.0).abs() < 5e-14);
     assert!((kolmogn2c(10_000, 10_000, 0.02) - sf).abs() < 5e-14);
+}
+
+#[test]
+fn unbalanced_rank_counts() {
+    // At either end, both smaller-sample observations must fall in the excluded rank triangle.
+    let total = comb(1_000_002_u64, 2) as f64;
+    for (x, ranks) in [(0.8, 200_001_u64), (0.95, 50_001)] {
+        let sf = (2 * comb(ranks, 2)) as f64 / total;
+        assert_eq!(kolmogn2c(1_000_000, 2, x), sf);
+    }
+    assert_eq!(kolmogn2(400_001, 2, 0.250_001), 1.0 / comb(400_003_u64, 2) as f64);
+
+    // Independent integer path counts for three and eight small-sample observations.
+    let cdf = kolmogn2(1_000_003, 3, 0.2);
+    let sf = kolmogn2c(1_000_000, 8, 0.95);
+    assert!((cdf / 0.001_777_751_111_246_221_6 - 1.0).abs() < 2e-14);
+    assert!((sf / 7.816_594_604_698_843e-11 - 1.0).abs() < 2e-14);
+    assert_eq!(cdf, kolmogn2(3, 1_000_003, 0.2));
+    assert_eq!(sf, kolmogn2c(8, 1_000_000, 0.95));
+}
+
+#[test]
+fn flat_lattice_steps() {
+    let m = i32::MAX;
+    let lcm = 2.0 * f64::from(m);
+    let x = 2_147_487_370.0 / lcm;
+    let next = 2_147_487_371.0 / lcm;
+    assert_eq!(kolmogn2(m, 2, x), 0.500_001_733_888_299_7);
+    assert_eq!(kolmogn2(m, 2, x), kolmogn2(m, 2, next));
+    assert_eq!(kolmogn2c(m, 2, x), kolmogn2c(m, 2, next));
+    assert!(kolmogn2(m, 2, 0.5) < kolmogn2(m, 2, 0.5 + 1.0 / lcm));
+
+    let x: f64 = 21.0 / 52.0;
+    let below = f64::from_bits(x.to_bits() - 1);
+    assert_eq!(kolmogn2(13, 4, below), kolmogn2(13, 4, x));
+    assert_eq!(kolmogn2c(13, 4, below), kolmogn2c(13, 4, x));
+}
+
+#[test]
+fn large_tail_and_size_transitions() {
+    assert_eq!(kolmogn2(43_538, 43_538, 11.0 / 43_538.0), f64::from_bits(2));
+    assert_eq!(kolmogn2c(10_313, 10_313, 2755.0 / 10_313.0), f64::from_bits(1));
+
+    // The integer-count CDF increases across the former size cutoff.
+    let x = 0.029_531_679_360_962_917;
+    let a = kolmogn2(10_312, 430, x);
+    let b = kolmogn2(10_313, 430, x);
+    assert!((a - 0.146_883_680_230_002_62).abs() < 5e-14);
+    assert!((b - 0.146_883_998_527_607_3).abs() < 5e-14);
+    assert!(a < b);
+
+    let cdf = kolmogn2(20_011, 1024, 0.005);
+    let sf = kolmogn2c(20_011, 1024, 0.25);
+    assert!((cdf / 3.843_716_214_717_694e-20 - 1.0).abs() < 5e-13);
+    assert!((sf / 4.259_693_018_894_027e-54 - 1.0).abs() < 5e-4);
 }

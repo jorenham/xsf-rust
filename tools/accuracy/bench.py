@@ -33,8 +33,8 @@ from pathlib import Path
 from statistics import median
 from typing import Final
 
+import accuracy
 import fuzz_diff
-import numpy as np
 import scipy_funcs
 import specs
 from domain_diff import (
@@ -52,7 +52,7 @@ from scipy import stats as st
 from scipy.stats._mannwhitneyu import _MWU  # pyrefly: ignore [missing-module-attribute]
 from scipy.stats._stats_py import _attempt_exact_2kssamp  # pyrefly: ignore [missing-module-attribute]
 
-import accuracy
+import numpy as np
 
 # This Sobol net lets the Bessel-zero domains fit repeated runs in the timing budget.
 DEFAULT_POINTS: Final = 2**7
@@ -250,8 +250,6 @@ SCIPY_INT_ARGS: Final = {
     # These custom samplers also leave dom.dists empty.
     "assoc_legendre_p": (0, 1),
     "assoc_legendre_p_norm": (0, 1),
-    "kolmogn2": (0, 1),
-    "kolmogn2c": (0, 1),
     "mannwhitneyu": (0, 1),
     "mannwhitneyuc": (0, 1),
     "sph_harm_y": (0, 1),

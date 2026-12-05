@@ -17,6 +17,7 @@ inverse functions find the root of the reference of the function itself (see `_i
 """
 
 import math
+from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -6322,9 +6323,7 @@ for f, r in [
 section("Statistical transformations")
 
 def ks2_lattice_cut(x: float, lcm: int) -> int:
-    num, den = x.as_integer_ratio()
-    k = num * lcm // den
-    return k + int((k + 1) / lcm <= x)
+    return bisect_right(range(lcm + 1), x, key=lambda k: k / lcm) - 1
 
 
 def r_kolmogn2(m, n, x, *, sf=False):
@@ -8213,7 +8212,7 @@ NOTES = {
     "ks2_int": (
         "The reference uses exact integer path counts. "
         "Sample sizes through 10,000 use the exact distribution. "
-        "The largest domain uses the continuity- and crossing-rate-corrected approximation."
+        "Larger unequal samples can use an approximation."
     ),
     "mwu_int": (
         "The reference uses exact integer counts divided by the binomial coefficient. "
