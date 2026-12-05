@@ -76,7 +76,8 @@ pub(crate) use hyp2f1::hyp2f1;
 pub(crate) use i0::{i0, i0e};
 pub(crate) use i1::{i1, i1e};
 pub(crate) use igam::{
-    igam, igam_exp_scaled, igam_fac, igamc, igamc_exp_scaled, ln_gamma_term, ln_igam_fac,
+    igam, igam_exp_scaled, igam_fac, igamc, igamc_exp_scaled, ln_gamma_term_with_norm, ln_igam_fac,
+    ln_igam_fac_norm,
 };
 pub(crate) use igami::{igamci, igami};
 pub use incbet::*;

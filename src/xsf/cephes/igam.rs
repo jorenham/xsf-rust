@@ -184,8 +184,13 @@ fn igam_value_fac(a: f64, x: f64) -> f64 {
 
 /// `ln(igam_fac(a, x))` for `a >= 1`, from its Lanczos form, also where `igam_fac` underflows
 pub(crate) fn ln_igam_fac(a: f64, x: f64) -> f64 {
+    ln_igam_fac_norm(a) + igam_fac_exponent(a, x)
+}
+
+/// The `x`-independent part of [`ln_igam_fac`], for `a >= 1`
+pub(crate) fn ln_igam_fac_norm(a: f64) -> f64 {
     let fac = a + LANCZOS_G - 0.5;
-    0.5 * (fac / E).ln() - lanczos_sum_expg_scaled(a).ln() + igam_fac_exponent(a, x)
+    0.5 * (fac / E).ln() - lanczos_sum_expg_scaled(a).ln()
 }
 
 /// `ln(igam_fac(a, x) L(a) / sqrt(fac / e))`, the exponent of its Lanczos form, with
@@ -436,8 +441,13 @@ fn asymptotic_series_scaled(a: f64, x: f64, func: i32) -> (f64, f64) {
 }
 
 /// `ln(x^a e^-x / Gamma(a + 1))`, i.e. `ln(P(a, x) - P(a + 1, x))` (A&S 6.5.21)
-pub(crate) fn ln_gamma_term(a: f64, x: f64) -> f64 {
-    ln_igam_fac(a, x) - a.ln()
+fn ln_gamma_term(a: f64, x: f64) -> f64 {
+    ln_gamma_term_with_norm(a, x, ln_igam_fac_norm(a))
+}
+
+/// [`ln_gamma_term`] with `ln_norm = ln_igam_fac_norm(a)`
+pub(crate) fn ln_gamma_term_with_norm(a: f64, x: f64, ln_norm: f64) -> f64 {
+    (ln_norm + igam_fac_exponent(a, x)) - a.ln()
 }
 
 /// `(m, ln_f)` with `igam(a, x) = m exp(ln_f)` for `x < a`, also where `igam` underflows

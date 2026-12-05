@@ -17,7 +17,7 @@ use crate::xsf::cephes::dd_real::{
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     betainc_xy, fdtr, fdtr_w, igam, igam_exp_scaled, igam_fac, igamc, incbd, incbet_cf_factor,
-    incbet_ln_pow_asymp, lbeta, ln_a_beta, ln_gamma_term, mul_exp_sq,
+    incbet_ln_pow_asymp, lbeta, ln_a_beta, ln_gamma_term_with_norm, ln_igam_fac_norm, mul_exp_sq,
 };
 use crate::xsf::{
     bracket_root_for_cdf_inversion, erfcx, find_positive_root, find_positive_root_from,
@@ -682,7 +682,10 @@ pub fn chndtri(p: f64, df: f64, nc: f64) -> f64 {
         } else {
             k
         };
-        find_positive_root_from(|x| cumchn(x, df, &nch) - p, k, DENORM_MIN, f64::MAX, true)
+        // Unlike in cdflib, cache the fixed-shape log prefactor across CDF evaluations.
+        let ln_norm = (nc >= 2.0 * f64::MIN_POSITIVE).then(|| ln_igam_fac_norm(a + center));
+        let residual = |x| cumchn_with_norm(x, df, &nch, ln_norm) - p;
+        find_positive_root_from(residual, k, DENORM_MIN, f64::MAX, true)
     })
 }
 
@@ -756,6 +759,11 @@ impl Nch {
 /// Unlike in cdflib, as in [`cumfnc`], with `ln_igam_fac` for the first terms of the recurrence,
 /// since the `lgam` differences lose `~a ln(a) eps`, and `igam` instead of `cumchi`.
 fn cumchn(x: f64, df: f64, nch: &Nch) -> f64 {
+    cumchn_with_norm(x, df, nch, None)
+}
+
+/// [`cumchn`], with `ln_norm = ln_igam_fac_norm(df / 2 + nch.icent)` if given
+fn cumchn_with_norm(x: f64, df: f64, nch: &Nch, ln_norm: Option<f64>) -> f64 {
     let eps = f64::EPSILON;
 
     if !(x > 0.0) {
@@ -784,7 +792,8 @@ fn cumchn(x: f64, df: f64, nch: &Nch) -> f64 {
     let mut i = icent;
 
     // chid2^acent exp(-chid2) / Gamma(acent + 1), in units of `2^scale`
-    let ln_centaj = ln_gamma_term(acent, chid2);
+    let ln_norm = ln_norm.unwrap_or_else(|| ln_igam_fac_norm(acent));
+    let ln_centaj = ln_gamma_term_with_norm(acent, chid2, ln_norm);
     let centaj = (ln_centaj - f64::from(scale) * LN_2).exp();
     let mut adn = acent;
     let mut dnterm = centaj;
