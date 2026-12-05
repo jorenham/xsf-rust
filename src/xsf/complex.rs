@@ -452,6 +452,9 @@ pub(crate) fn sin_cos_glibc(y: f64) -> (f64, f64) {
 ///
 /// `f` is applied first, then `e^(x - t)` as factors of at most `e^t`. For `x > 3 t`, the result
 /// saturates to `MAX f e^t w`.
+// Keep the scaled exponentials out of the ordinary-argument path.
+#[cold]
+#[inline(never)]
 fn exp_mul_large(x: f64, f: f64, w: C64) -> C64 {
     let x = x - EXP_T;
     let (x, w) = if x > EXP_T {

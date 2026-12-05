@@ -1183,7 +1183,12 @@ fn asyi(
             // C++: `j = 1; for (j = 1; j < (jl + 1); j++) { ... }` (j is used after the loop)
             let mut j = 1;
             while j < (jl + 1) {
-                ck *= sqk / dk;
+                // Unlike in xsf, use real division on the imaginary axis.
+                ck *= if x == 0.0 {
+                    c64(0.0, -sqk / dk.im)
+                } else {
+                    sqk / dk
+                };
                 cs2 += ck;
                 sgn = -sgn;
                 cs1 += ck * sgn;
