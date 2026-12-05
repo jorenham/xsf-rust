@@ -27,7 +27,7 @@
 //!
 //! Use for double precision.
 
-use crate::xsf::cephes::polevl::{polevl, ratevl_fma};
+use crate::xsf::cephes::polevl::ratevl_fma;
 
 const LANCZOS_SUM_EXPG_SCALED_NUM: [f64; 13] = [
     6.061_842_346_248_907e-3,
@@ -100,7 +100,8 @@ pub(super) fn gamma_ratio_small_step(x: f64, m: f64) -> f64 {
     let (a, b) = if m < 0.0 { (x, y) } else { (y, x) };
     let (p, dp) = divided_difference(a, b, &LANCZOS_SUM_EXPG_SCALED_NUM);
     let (q, dq) = divided_difference(a, b, &LANCZOS_SUM_EXPG_SCALED_DENOM);
-    let pa = polevl(a, &LANCZOS_SUM_EXPG_SCALED_NUM);
+    // P(a) = P(b) + (a - b) P[a, b], with nonnegative terms.
+    let pa = dp.mul_add(a - b, p);
     let correction = -m.abs() * (-p / q).mul_add(dq, dp) / pa;
     let xgh = x + LANCZOS_G - 0.5;
     let exponent = (x - 0.5).mul_add((m / xgh).ln_1p(), -m);

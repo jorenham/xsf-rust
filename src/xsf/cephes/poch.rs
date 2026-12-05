@@ -23,7 +23,6 @@ fn is_small_nonpos_int(x: f64) -> bool {
 }
 
 pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
-    let original_sum = a + m;
     let mut r = 1.0;
 
     let finite = a.is_finite() && m.is_finite();
@@ -107,9 +106,8 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
                 + m * m * (m - 1.0) * (m - 1.0) * (m - 2.0) * (m - 3.0) / (48.0 * a * a * a));
     } else if a >= 1.0 && m.abs() <= 1.0 {
         // Unlike in xsf (scipy/xsf#357), the Lanczos ratio avoids the cancellation in
-        // lgam(a + m) - lgam(a). Keep the log ratio if the unreduced a + m is below 1, or to
-        // round the same way at overflow and underflow.
-        if original_sum >= 1.0 {
+        // lgam(a + m) - lgam(a). Use the log ratio if the product is non-normal or near overflow.
+        if a + m >= 1.0 {
             let res = r * gamma_ratio_small_step(a, m);
             if res.is_normal() && res.abs() < f64::MAX / 2.0 {
                 return res;
