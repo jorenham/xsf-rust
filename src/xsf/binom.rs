@@ -3,7 +3,7 @@
 //! Original authors: Pauli Virtanen, Eric Moore
 
 use crate::betaln;
-use crate::utils::{EGAMMA, FRAC_PI_SQ_6, LN_PI, is_neg_int, neg_one_pow};
+use crate::utils::{EGAMMA, FRAC_PI_SQ_6, LN_PI, is_neg_int, neg_one_pow, pow2};
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, ZETA, beta, gamma, gammasgn, lbeta, lbeta_stirling, lgam_ratio,
     lgam_ratio_integrate, lgam1p, poch, psi, rgamma,
@@ -200,6 +200,34 @@ fn binomln_beta(n: f64, a: f64, b: f64) -> f64 {
     -betaln(1.0 + a, 1.0 + b) - (1.0 + n).ln()
 }
 
+// For integers 0 <= k <= n with 1 <= n <= f64::MAX_EXP, binom(n, k) <= 2^(n - 1).
+const BINOM_FACTORIAL_MAX: usize = f64::MAX_EXP as usize;
+const FACTORIAL_SHIFT: u8 = i64::BITS as u8 - 2;
+static SCALED_FACTORIALS: [(i64, i32); BINOM_FACTORIAL_MAX + 1] = {
+    const SHIFT: u8 = u128::BITS as u8 - 1 - BINOM_FACTORIAL_MAX.ilog2() as u8;
+    let mut table = [(1 << FACTORIAL_SHIFT, 0); BINOM_FACTORIAL_MAX + 1];
+    let (mut mantissa, mut exponent) = (1_u128 << SHIFT, 0);
+    let mut n = 2;
+    while n <= BINOM_FACTORIAL_MAX {
+        let product = mantissa * n as u128;
+        let shift = product.ilog2() as u8 - SHIFT;
+        mantissa = product >> shift;
+        exponent += shift as i32;
+        table[n] = ((mantissa >> (SHIFT - FACTORIAL_SHIFT)) as i64, exponent);
+        n += 1;
+    }
+    table
+};
+
+fn binom_factorials(n: usize, k: usize) -> f64 {
+    let (a, ea) = SCALED_FACTORIALS[n];
+    let (b, eb) = SCALED_FACTORIALS[k];
+    let (c, ec) = SCALED_FACTORIALS[n - k];
+    let den = (b as u128 * c as u128) >> FACTORIAL_SHIFT;
+    let q = ((a as u128) << FACTORIAL_SHIFT) / den;
+    q as i64 as f64 * pow2(ea - eb - ec - i32::from(FACTORIAL_SHIFT))
+}
+
 /// `binom` without the polynomial of a negative integer `n`, where it is NaN like in xsf, for the
 /// ported callers whose fallbacks rely on that NaN
 #[must_use]
@@ -248,6 +276,9 @@ pub(crate) fn xsf_binom(n: f64, k: f64) -> f64 {
                 }
             }
             return num / den;
+        } else if nx == n && n <= BINOM_FACTORIAL_MAX as f64 && (0.0..=n).contains(&kx) {
+            // Unlike in xsf, use scaled factorials for larger integer coefficients.
+            return binom_factorials(n as usize, kx as usize);
         }
     }
 
