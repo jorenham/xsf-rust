@@ -14,6 +14,8 @@ fn sph_harm_y_phase(m: i32, phi: f64) -> C64 {
     (C64::I * f64::from(m) * phi).exp()
 }
 
+#[allow(clippy::inline_always)]
+#[inline(always)] // Avoid a call per table entry.
 fn sph_harm_y_next(phase: C64, p: f64, scale: i32) -> C64 {
     match scale {
         0 => phase * p,
