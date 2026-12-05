@@ -249,8 +249,8 @@ lists the functions that SciPy computes with another library than xsf.
 |                                                                                                                        | `kolmogc`                                           |
 |                                                                                                                        | `kolmogci`                                          |
 | [`kolmogi`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kolmogi.html)                           | `kolmogi`                                           |
-|                                                                                                                        | `kolmogn`                                           |
-|                                                                                                                        | `kolmognc`                                          |
+|                                                                                                                        | `kolmogn1`                                          |
+|                                                                                                                        | `kolmogn1c`                                         |
 | [`kolmogorov`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kolmogorov.html)                     | `kolmogorov`                                        |
 |                                                                                                                        | `kolmogp`                                           |
 | [`kv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kv.html)                                     | `bessel_k`                                          |

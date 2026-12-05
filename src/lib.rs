@@ -308,10 +308,10 @@
 //!
 //! ## Two-sided one-sample Kolmogorov-Smirnov distribution
 //!
-//! | Function     | Description                      |
-//! | ------------ | -------------------------------- |
-//! | [`kolmogn`]  | Cumulative distribution function |
-//! | [`kolmognc`] | Survival function                |
+//! | Function      | Description                      |
+//! | ------------- | -------------------------------- |
+//! | [`kolmogn1`]  | Cumulative distribution function |
+//! | [`kolmogn1c`] | Survival function                |
 //!
 //! ## Box-Cox transformation
 //!

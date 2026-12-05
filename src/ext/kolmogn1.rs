@@ -23,11 +23,11 @@ mod tail;
 ///
 /// # See also
 ///
-/// - [`kolmognc`]: Survival function of $D_n$
+/// - [`kolmogn1c`]: Survival function of $D_n$
 /// - [`crate::smirnov`]: Survival function of the one-sided statistic $D_n^+$
 /// - [`crate::kolmogc`]: CDF of the limiting distribution of $\sqrt{n}D_n$
 #[must_use]
-pub fn kolmogn(n: i32, x: f64) -> f64 {
+pub fn kolmogn1(n: i32, x: f64) -> f64 {
     distribution(n, x, false)
 }
 
@@ -47,11 +47,11 @@ pub fn kolmogn(n: i32, x: f64) -> f64 {
 ///
 /// # See also
 ///
-/// - [`kolmogn`]: Cumulative distribution function of $D_n$
+/// - [`kolmogn1`]: Cumulative distribution function of $D_n$
 /// - [`crate::smirnov`]: Survival function of the one-sided statistic $D_n^+$
 /// - [`crate::kolmogorov`]: Survival function of the limiting distribution of $\sqrt{n}D_n$
 #[must_use]
-pub fn kolmognc(n: i32, x: f64) -> f64 {
+pub fn kolmogn1c(n: i32, x: f64) -> f64 {
     distribution(n, x, true)
 }
 

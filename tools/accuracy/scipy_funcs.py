@@ -89,8 +89,8 @@ def deriv_c(f: Callable[..., object]) -> Callable[[list[Args]], Values]:
 
 # by spec name: the SciPy (or NumPy) version, and the key of its footnote
 FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
-    "kolmogn": (cols(lambda n, x: st.kstwo.cdf(x, n), ints=(0,)), OWN),
-    "kolmognc": (cols(lambda n, x: st.kstwo.sf(x, n), ints=(0,)), OWN),
+    "kolmogn1": (cols(lambda n, x: st.kstwo.cdf(x, n), ints=(0,)), OWN),
+    "kolmogn1c": (cols(lambda n, x: st.kstwo.sf(x, n), ints=(0,)), OWN),
     "ellip_harm": (cols(sp.ellip_harm, ints=(2, 3)), OWN),
     "ellip_harm_2": (cols(sp.ellip_harm_2, ints=(2, 3)), OWN),
     "ellip_normal": (cols(sp.ellip_normal, ints=(2, 3)), OWN),

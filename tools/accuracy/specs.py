@@ -6094,7 +6094,7 @@ def kolmogn_scaled(r: Random) -> tuple[float, float]:
     return n, r.uniform(KOLMOGN_SCALED_X.lo, min(KOLMOGN_SCALED_X.hi, root)) / root
 
 
-for f in ("kolmogn", "kolmognc"):
+for f in ("kolmogn1", "kolmogn1c"):
     add(
         f,
         "n x",
@@ -8290,8 +8290,8 @@ def _arb_polylog_complex(s, re, im):
 
 # the same functions in Arb (python-flint), on balls, to check the references (`--arb-check`)
 ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
-    "kolmogn": _arb_kolmogn,
-    "kolmognc": lambda n, x: _arb_kolmogn(n, x, sf=True),
+    "kolmogn1": _arb_kolmogn,
+    "kolmogn1c": lambda n, x: _arb_kolmogn(n, x, sf=True),
     "log_betainc": _arb_log_betainc,
     "log_betaincc": lambda a, b, x: _arb_log_betainc(a, b, x, upper=True),
     "expn#real": lambda nu, x: x.expint(nu),
