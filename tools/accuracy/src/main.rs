@@ -269,6 +269,18 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("trivariate_normal_cdf", &[h1, h2, h3, r12, r13, r23]) => {
             xsf::trivariate_normal_cdf(h1, h2, h3, r12, r13, r23, 1e-14)
         },
+        ("multivariate_normal_cdf", &[n, h, rho]) => {
+            /// Work limit for the equicorrelated accuracy domain.
+            const MAX_POINTS: usize = 65_536;
+            /// Absolute error target for the equicorrelated accuracy domain.
+            const ABS_TOL: f64 = 1e-6;
+            let n = n as usize;
+            let mut cov = vec![rho; n * n];
+            for entry in cov.iter_mut().step_by(n + 1) {
+                *entry = 1.0;
+            }
+            xsf::multivariate_normal_cdf(&vec![f64::NEG_INFINITY; n], &vec![h; n], &cov, ABS_TOL, MAX_POINTS).0
+        },
         ("nrdtrimn", &[p, s, x]) => xsf::nrdtrimn(p, s, x),
         ("nrdtrisd", &[m, p, x]) => xsf::nrdtrisd(m, p, x),
         // elementary functions

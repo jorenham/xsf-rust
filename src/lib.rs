@@ -252,10 +252,11 @@
 //!
 //! ## Multivariate normal
 //!
-//! | Function                  | Description                                        |
-//! | ------------------------- | -------------------------------------------------- |
-//! | [`bivariate_normal_cdf`]  | CDF of the standard bivariate normal distribution  |
-//! | [`trivariate_normal_cdf`] | CDF of the standard trivariate normal distribution |
+//! | Function                   | Description                                        |
+//! | -------------------------- | -------------------------------------------------- |
+//! | [`bivariate_normal_cdf`]    | CDF of the standard bivariate normal distribution  |
+//! | [`trivariate_normal_cdf`]   | CDF of the standard trivariate normal distribution |
+//! | [`multivariate_normal_cdf`] | Rectangular probability of a centered normal vector |
 //!
 //! ## Tukey-Lambda
 //!

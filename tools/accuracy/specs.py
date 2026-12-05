@@ -5978,6 +5978,26 @@ add(
     note="tvn abs",
 )
 
+
+def r_multivariate_normal_cdf(n, h, rho):
+    with wdps(10):
+        loading, scale = mp.sqrt(rho), mp.sqrt(1 - rho)
+        p = mp.quad(
+            lambda x: mp.npdf(x) * mp.ncdf((h - loading * x) / scale) ** int(n),
+            [-mp.inf, 0, mp.inf],
+        )
+        return p, 1
+
+
+add(
+    "multivariate_normal_cdf",
+    "n h rho",
+    r_multivariate_normal_cdf,
+    D(Int(4, 20), U(-1, 1), U(0.1, 0.95), n=64),
+    cpp=False,
+    note="mvn",
+)
+
 section("Tukey-Lambda", 3)
 add(
     "tukeylambdacdf",
@@ -8312,6 +8332,11 @@ NOTES |= {
         "Faraway (1996), so this is the error of its evaluation, not of the approximation."
     ),
     "tvn": "With `epsi` = $`10^{-14}`$, its lower bound.",
+    "mvn": (
+        "Equicorrelation and equal upper limits. Uses an absolute target of 1e-6 and "
+        "at most 65,536 points. The reference conditions on the common normal factor, "
+        "and the table reports absolute errors."
+    ),
     "abs": (
         r"Absolute error $`\sim 10^{-16}`$ at best, so the relative error is large for tiny "
         "probabilities."
