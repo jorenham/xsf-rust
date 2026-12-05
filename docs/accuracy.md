@@ -758,12 +758,15 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tbody>
 <tr><td><code>bivariate_normal_cdf</code></td><td>h, k ∈ [−10, 10]<br>r ∈ [−1, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.5e-12</samp></b></td><td align="right" nowrap><b><samp>2.9e-16</samp></b></td><td align="right" nowrap>❗<samp>2.8e+240</samp></td><td align="right" nowrap><samp>3.0e-13</samp></td><td align="right" nowrap>29.2%</td></tr>
 <tr><td><code>trivariate_normal_cdf</code><sup>*†</sup></td><td>h₁, h₂, h₃ ∈ [−3, 3]<br>r₁₂, r₁₃ ∈ [−0.9, 0.9]<br>r₂₃ ∈ r₁₂r₁₃<br>± 0.9√((1 − r₁₂²)(1 − r₁₃²))</td><td align="right" nowrap>1,000</td><td align="right" nowrap>❗<samp>2.4e+32</samp></td><td align="right" nowrap><b><samp>1.0e-15</samp></b></td><td align="right" nowrap>❗<samp>2.4e+32</samp></td><td align="right" nowrap><samp>2.6e-15</samp></td><td align="right" nowrap>33.5%</td></tr>
+<tr><td><code>multivariate_normal_cdf</code><sup>‡</sup></td><td>n ∈ {4, …, 20}<br>h ∈ [−1, 1]<br>ρ ∈ [0.1, 0.95]</td><td align="right" nowrap>64</td><td align="right" nowrap>❗<samp>3.8e-03</samp></td><td align="right" nowrap>❗<samp>1.0e-04</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 </tbody>
 </table>
 
 <sup>*</sup> With `epsi` = $`10^{-14}`$, its lower bound.
 
 <sup>†</sup> Absolute error $`\sim 10^{-16}`$ at best, so the relative error is large for tiny probabilities.
+
+<sup>‡</sup> Unit variances, common correlation $`\rho`$, and equal upper limits $`h`$. The reference conditions on the common normal factor.
 
 ### Tukey-Lambda
 

@@ -5982,11 +5982,10 @@ add(
 def r_multivariate_normal_cdf(n, h, rho):
     with wdps(10):
         loading, scale = mp.sqrt(rho), mp.sqrt(1 - rho)
-        p = mp.quad(
+        return mp.quad(
             lambda x: mp.npdf(x) * mp.ncdf((h - loading * x) / scale) ** int(n),
             [-mp.inf, 0, mp.inf],
         )
-        return p, 1
 
 
 add(
@@ -8333,9 +8332,8 @@ NOTES |= {
     ),
     "tvn": "With `epsi` = $`10^{-14}`$, its lower bound.",
     "mvn": (
-        "Equicorrelation and equal upper limits. Uses an absolute target of 1e-6 and "
-        "at most 65,536 points. The reference conditions on the common normal factor, "
-        "and the table reports absolute errors."
+        r"Unit variances, common correlation $`\rho`$, and equal upper limits $`h`$. "
+        "The reference conditions on the common normal factor."
     ),
     "abs": (
         r"Absolute error $`\sim 10^{-16}`$ at best, so the relative error is large for tiny "
