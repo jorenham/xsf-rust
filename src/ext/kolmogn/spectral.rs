@@ -4,14 +4,14 @@ use crate::utils::{SQRT_TAU, mul_exp};
 use crate::xsf::cephes::lgam_stirling_corr;
 use crate::xsf::cephes::polevl::polevl;
 
-// For k = ceil(t) and h = k-t, the leading minor of order k-1 in qI-H is
-// [z^(k-1)] exp(h*z)/(exp(z)-q*z). By antidiagonal symmetry, the central resolvent entry is this
-// minor squared divided by the determinant. The determinant uses [z^(2k-1)] with exp(2*h*z) in the
-// numerator and the corner correction -(2*h-1)_+^(2k-1)/(2k-1)!. The dominant poles
-// z = a +/- i*theta satisfy a = theta*cot(theta). The other Lambert W branches have |z| >= 2*pi,
-// so their coefficients decay geometrically with matrix order.
+/// For k = ceil(t) and h = k-t, the leading minor of order k-1 in qI-H is
+/// [z^(k-1)] exp(h*z)/(exp(z)-q*z). By antidiagonal symmetry, the central resolvent entry is this
+/// minor squared divided by the determinant. The determinant uses [z^(2k-1)] with exp(2*h*z) in the
+/// numerator and the corner correction -(2*h-1)_+^(2k-1)/(2k-1)!. The dominant poles
+/// z = a +/- i*theta satisfy a = theta*cot(theta). The other Lambert W branches have |z| >= 2*pi,
+/// so their coefficients decay geometrically with matrix order.
 pub(super) fn cdf(n: f64, t: f64) -> f64 {
-    // For n*x^2 <= 4, omitted modes contribute less than 1.5e-36 relative.
+    /// For n*x^2 <= 4, omitted modes contribute less than 1.5e-36 relative.
     const MAX_MODE: i32 = 16;
     let width = 2.0 * t;
     let (leading_rate, leading_weight) = mode(width, 1);
@@ -30,8 +30,8 @@ pub(super) fn cdf(n: f64, t: f64) -> f64 {
     mul_exp(normalization * sum, -n * leading_rate)
 }
 
-// Equation for the leading pole pairs: width*theta + eta(theta) = j*pi,
-// where eta = atan((1-a)/theta). The weight is the resolvent residue.
+/// Equation for the leading pole pairs: width*theta + eta(theta) = j*pi,
+/// where eta = atan((1-a)/theta). The weight is the resolvent residue.
 fn mode(width: f64, j: i32) -> (f64, f64) {
     let phase = f64::from(j) * PI;
     let mut theta = phase / (width + 1.0 / 3.0);
@@ -54,11 +54,11 @@ fn mode(width: f64, j: i32) -> (f64, f64) {
     (rate(theta, v), weight / (width + slope))
 }
 
-// Below this angle, both eight-term series have relative remainders < 1.7e-18.
+/// Below this angle, both eight-term series have relative remainders < 1.7e-18.
 const SMALL_ANGLE: f64 = 0.25;
 
 fn phase_terms(theta: f64) -> (f64, f64) {
-    // Bernoulli series for 1 - theta*cot(theta).
+    /// Bernoulli series for 1 - theta*cot(theta).
     const COEFFICIENTS: [f64; 8] = [
         3617.0 / 162_820_783_125.0,
         4.0 / 18_243_225.0,
@@ -80,7 +80,7 @@ fn phase_terms(theta: f64) -> (f64, f64) {
 }
 
 fn rate(theta: f64, v: f64) -> f64 {
-    // -ln(q/e) = 1 - theta*cot(theta) - ln(sin(theta)/theta).
+    /// -ln(q/e) = 1 - theta*cot(theta) - ln(sin(theta)/theta).
     const COEFFICIENTS: [f64; 8] = [
         (17.0 / 16.0) * (3617.0 / 162_820_783_125.0),
         (15.0 / 14.0) * (4.0 / 18_243_225.0),

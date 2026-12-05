@@ -49,15 +49,15 @@ pub fn kolmognc(n: i32, x: f64) -> f64 {
     distribution(n, x, true)
 }
 
-// At n*x = 16, omitted poles changed the CDF by at most 4.1e-17 relative in high-precision overlap
-// checks.
+/// At n*x = 16, omitted poles changed the CDF by at most 4.1e-17 relative in high-precision overlap
+/// checks.
 const SPECTRAL_MIN_NX: f64 = 16.0;
-// The overlap correction keeps the SF error near the switch below 2e-12 in Arb probes. At larger
-// n*x^2 it decays faster than the SF.
+/// The overlap correction keeps the SF error near the switch below 2e-12 in Arb probes. At larger
+/// n*x^2 it decays faster than the SF.
 const MILLER_NX2: f64 = 4.0;
 
 fn distribution(n: i32, x: f64, sf: bool) -> f64 {
-    // The DKW bound is less than half an ulp below 1.
+    /// The DKW bound is less than half an ulp below 1.
     const CDF_ROUNDS_TO_ONE: f64 = 0.5 * (f64::MANTISSA_DIGITS as f64 + 2.0) * LN_2;
 
     let select = |p: f64, p_is_sf| if sf == p_is_sf { p } else { 1.0 - p };
@@ -107,8 +107,8 @@ fn distribution(n: i32, x: f64, sf: bool) -> f64 {
 }
 
 fn ruben_lower(n: i32, x: f64) -> f64 {
-    // The product uses at most 420 rounded operations. The log form bounds the cost above 140 and
-    // avoids premature underflow.
+    /// The product uses at most 420 rounded operations. The log form bounds the cost above 140 and
+    /// avoids premature underflow.
     const RUBEN_PRODUCT_N: i32 = 140;
     let nf = f64::from(n);
     let u = (2.0 * nf).mul_add(x, -1.0);
@@ -138,12 +138,12 @@ fn central_cdf(n: i32, x: f64) -> f64 {
     p.clamp(0.0, 1.0)
 }
 
-// The bulk joins span the roundoff in the CDF complement. The narrower lower join limits
-// interpolation error across the density jump at n*x = 1.
+/// The bulk joins span the roundoff in the CDF complement. The narrower lower join limits
+/// interpolation error across the density jump at n*x = 1.
 const JOIN_REL_WIDTH: f64 = pow2(-33);
 const LOWER_JOIN_REL_WIDTH: f64 = pow2(-44);
 
-// Interpolate where kernel roundoff exceeds the change between adjacent inputs.
+/// Interpolate where kernel roundoff exceeds the change between adjacent inputs.
 fn join(
     x: f64,
     switch: f64,
@@ -164,12 +164,12 @@ fn join(
     })
 }
 
-// log(n! / n^n) + n
+/// log(n! / n^n) + n
 fn log_factorial_correction(n: f64) -> f64 {
     (SQRT_TAU * n.sqrt()).ln() + lgam_stirling_corr(n)
 }
 
-// Durbin matrix with Marsaglia-Tsang-Wang scaling, using only row k of H^n.
+/// Durbin matrix with Marsaglia-Tsang-Wang scaling, using only row k of H^n.
 fn durbin(n: i32, x: f64, t: f64) -> f64 {
     let nf = f64::from(n);
     let mut k = t.ceil() as i32;
@@ -232,7 +232,7 @@ fn durbin(n: i32, x: f64, t: f64) -> f64 {
 }
 
 fn rescale(values: &mut [f64]) -> i64 {
-    // Leave room to square the matrix before scaling it again.
+    /// Leave room to square the matrix before scaling it again.
     const LIMIT: f64 = pow2(256);
     let largest = values.iter().copied().fold(0.0, f64::max);
     if largest > LIMIT {

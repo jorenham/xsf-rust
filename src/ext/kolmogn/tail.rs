@@ -16,12 +16,12 @@ pub(super) fn sf(n: i32, x: f64, s: f64) -> f64 {
     }
 }
 
-// Twice the one-sided Smirnov survival probability.
+/// Twice the one-sided Smirnov survival probability.
 fn smirnov_twice(n: i32, x: f64, s: f64) -> f64 {
-    // At this point the DKW bound is less than half the smallest subnormal.
+    /// At this point the DKW bound is less than half the smallest subnormal.
     const ZERO_S: f64 =
         0.5 * (f64::MANTISSA_DIGITS as f64 + 2.0 - f64::MIN_EXP as f64) * std::f64::consts::LN_2;
-    // Narrower peaks in the deep tail need more initial nodes.
+    /// Narrower peaks in the deep tail need more initial nodes.
     const MIN_NODES: f64 = 64.0;
     const NODES_PER_SQRT_S: f64 = 16.0;
     const REL_TOL: f64 = 1e-12;
