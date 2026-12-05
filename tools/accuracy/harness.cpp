@@ -13,6 +13,7 @@
 // `N` is written in decimal digits with an optional leading `+`.
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -24,6 +25,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -90,17 +92,21 @@
 
 using cd = std::complex<double>;
 
+// Materialize all outputs in memory before selecting one.
+template <typename T> void keep_outputs(const T &output) {
+    asm volatile("" : : "m"(output));
+}
+
 // the (index)th output of a function `f(args..., out0, out1, ...)` with output arguments
-template <int I, typename F> double nth(F f) {
-    double o[4];
-    f(o[0], o[1], o[2], o[3]);
+template <int I, typename T, std::size_t N, typename F> T nth(F f) {
+    std::array<T, N> o;
+    std::apply(f, o);
+    keep_outputs(o);
     return o[I];
 }
 
 template <int I, typename F> cd nthc(F f) {
-    cd o[2];
-    f(o[0], o[1]);
-    return o[I];
+    return nth<I, cd, 2>(f);
 }
 
 template <typename T> using vec = xsf::cxx::mdspan<T, xsf::cxx::dextents<int, 1>>;
@@ -315,6 +321,7 @@ template <typename F> double numbers(F f, int n) {
 static cd kelvin(double x, int index) {
     cd o[4];
     xsf::kelvin(x, o[0], o[1], o[2], o[3]);
+    keep_outputs(o);
     return o[index];
 }
 
@@ -326,6 +333,7 @@ static cd airyc(double x, double y, int index, bool scaled) {
     } else {
         xsf::airy(cd(x, y), o[0], o[1], o[2], o[3]);
     }
+    keep_outputs(o);
     return o[index];
 }
 
@@ -356,8 +364,8 @@ static Call resolve(const std::string &f, std::size_t arity) {
     ENTRY(name, arity == 5, false, const double x = a[0], y = a[1], z = a[2], w = a[3], v = a[4]; return cd(expr);)
 // complex results; the complex arguments are passed as (real, imaginary) pairs
 #define C(name, n, expr) ENTRY(name, arity == n, true, return cd(expr);)
-#define OUT2(I, call) nth<I>([&](double &o0, double &o1, double &, double &) { call; })
-#define OUT4(I, call) nth<I>([&](double &o0, double &o1, double &o2, double &o3) { call; })
+#define OUT2(I, call) nth<I, double, 2>([&](double &o0, double &o1) { call; })
+#define OUT4(I, call) nth<I, double, 4>([&](double &o0, double &o1, double &o2, double &o3) { call; })
 // the value (.0) and the derivative (.1) of a spheroidal wave function, without and with a given
 // characteristic value
 #define SW(name)                                                                                   \
