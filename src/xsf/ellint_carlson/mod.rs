@@ -31,12 +31,12 @@ pub trait CarlsonArg: crate::sealed::Sealed + Sized {
 
 /// `CarlsonArg` for the public type `$T`, computed with the type `$U`
 macro_rules! impl_carlson_arg {
-    ($T:ty, $U:ty, $rj:path) => {
+    ($T:ty, $U:ty, $rc:path, $rj:path) => {
         impl CarlsonArg for $T {
             #[inline]
             fn elliprc(self, y: Self) -> Self {
                 let [x, y] = [self, y].map(Into::into);
-                rc::rc::<$U>(x, y, ELLINT_CARLSON_RERR).1.into()
+                $rc(x, y, ELLINT_CARLSON_RERR).1.into()
             }
             #[inline]
             fn elliprd(self, y: Self, z: Self) -> Self {
@@ -62,8 +62,14 @@ macro_rules! impl_carlson_arg {
     };
 }
 
-impl_carlson_arg!(f64, f64, rj::rj::<f64>);
-impl_carlson_arg!(Complex64, C64, rj::rj_cplx);
+impl_carlson_arg!(f64, f64, rc::rc_real, rj::rj::<f64>);
+impl_carlson_arg!(Complex64, C64, rc::rc::<C64>, rj::rj_cplx);
+
+/// Real R_C by duplication as in xsf, so that `ellipcel` and `ellippiinc` keep their rounding.
+#[inline]
+pub(super) fn elliprc_duplication(x: f64, y: f64) -> f64 {
+    rc::rc(x, y, ELLINT_CARLSON_RERR).1
+}
 
 /// Degenerate symmetric elliptic integral $R_C(x, y)$ for real or complex input
 ///

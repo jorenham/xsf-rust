@@ -2,7 +2,8 @@ use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 use num_complex::Complex64;
 
-use super::{elliprc, elliprf, elliprj, phase::Quadrant};
+use super::ellint_carlson::elliprc_duplication;
+use super::{elliprf, elliprj, phase::Quadrant};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD};
 use crate::xsf::cephes::{ELLPJ_TINY_M, ellpj};
@@ -44,7 +45,7 @@ pub fn ellipcel(kc: f64, p: f64, a: f64, b: f64) -> f64 {
         } else if p == 0.0 {
             f64::INFINITY.copysign(a)
         } else {
-            a * elliprc(1.0, p)
+            a * elliprc_duplication(1.0, p)
         }
     } else if a.is_infinite() || b.is_infinite() {
         // cel(kc,p,1,0) > 0 and cel(kc,p,0,1) has the sign of p, so only the signs matter.
@@ -315,7 +316,7 @@ fn ellippi_reduced(n: f64, s: f64, c: f64, m: f64) -> f64 {
         // DLMF 19.7.8.
         let rs = (m / n * s) * s;
         let q = complement(m, n);
-        elliprc(x * (y / q), p) / q.sqrt() - (rs / 3.0) * elliprj(x, y, 1.0, q)
+        elliprc_duplication(x * (y / q), p) / q.sqrt() - (rs / 3.0) * elliprj(x, y, 1.0, q)
     } else if p == 0.0 {
         f64::INFINITY
     } else if p > 2.0 {
@@ -324,7 +325,7 @@ fn ellippi_reduced(n: f64, s: f64, c: f64, m: f64) -> f64 {
         let r = (1.0 - m) / nc;
         let rs = (r * s) * s;
         let q = x + rs;
-        let rc = c * elliprc(y / q, p) / q.sqrt();
+        let rc = c * elliprc_duplication(y / q, p) / q.sqrt();
         elliprf(x, y, 1.0) / nc + (-n / nc) * (rc + (rs / 3.0) * elliprj(x, y, 1.0, q))
     } else {
         // DLMF 19.25.14.
