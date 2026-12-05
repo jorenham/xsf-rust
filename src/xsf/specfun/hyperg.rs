@@ -414,6 +414,18 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             // NOTE: `(int)a` is UB for a >= 2^31 (see `int_x86`). `la + 1` overflows (and wraps, as
             // with g++) for a in [2^31 - 1, 2^31).
             la = int_x86(a);
+            // Unlike in xsf, try the series before a long recurrence if |original_a z| <= 1.
+            // The series must reach past the small denominator b + n.
+            if la > MAX_TERMS && -f64::from(MAX_TERMS) < b && b < 0.0 && original_a.abs() * r <= 1.0
+            {
+                if let Some((sum, _)) =
+                    hyp1f1_series(original_a, b, original_z, C64::ONE, 0.0, None).filter(
+                        |&(sum, err)| err.is_finite() && err <= SKIP_RECURRENCE_TOL * sum.norm(),
+                    )
+                {
+                    return sum;
+                }
+            }
             a -= f64::from(la.wrapping_add(1));
         }
         // ns = 0;  (dead store)

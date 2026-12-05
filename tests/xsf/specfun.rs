@@ -1367,6 +1367,14 @@ fn test_hyp1f1_complex_asymptotic_transition() {
 }
 
 #[test]
+fn test_hyp1f1_complex_large_a_negative_b() {
+    let actual = xsf::hyp1f1(1e9, -0.5, c64(0.0, 1e-10));
+    // Arb at the exact binary64 inputs.
+    let expected = c64(1.019_995_555_669_590_8, -0.199_555_580_950_803_56);
+    xsref::np_assert_allclose!([actual], [expected], rtol = 5e-16);
+}
+
+#[test]
 fn test_hyp1f1_complex_large_parameters() {
     // Arb
     for (a, b, z, expected) in [
