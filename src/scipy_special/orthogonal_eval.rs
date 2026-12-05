@@ -651,61 +651,58 @@ fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg + Copy>(
 
     let mut term = Z::one();
     let (mut value, mut moment) = (Z::one(), Z::ZERO);
-    let (mut lo, mut moment_lo) = (Z::ZERO, Z::ZERO);
+    let (mut value_lo, mut moment_lo) = (Z::ZERO, Z::ZERO);
     let (mut mass, mut moment_mass, mut second_mass) = (1.0, 0.0, 0.0);
-    for k in (1..=TERMS).map(f64::from) {
-        let j = k - 1.0;
-        term *= w * (((j - v) * (j + b)) / (k * (j + c)));
-        let size = l1(term);
-        if k == 1.0 && !size.is_normal() {
-            return None;
-        }
-        kahan_step(&mut value, &mut lo, term);
-        kahan_step(&mut moment, &mut moment_lo, term * k);
-        let weighted_size = k * size;
-        mass += size;
-        moment_mass += weighted_size;
-        second_mass += k * weighted_size;
+    let (k, tail) = 'sum: {
+        for k in (1..=TERMS).map(f64::from) {
+            let j = k - 1.0;
+            term *= w * (((j - v) * (j + b)) / (k * (j + c)));
+            let size = l1(term);
+            if k == 1.0 && !size.is_normal() {
+                return None;
+            }
+            kahan_step(&mut value, &mut value_lo, term);
+            kahan_step(&mut moment, &mut moment_lo, term * k);
+            let weighted_size = k * size;
+            mass += size;
+            moment_mass += weighted_size;
+            second_mass += k * weighted_size;
 
-        // rho(k) >= radius, so the tail check fails whenever this cheaper one does.
-        let moment_tol = MACHEP * moment_mass;
-        if weighted_size * radius > moment_tol {
-            continue;
+            // rho(k) >= radius, so the tail check fails whenever this cheaper one does.
+            let moment_tol = MACHEP * moment_mass;
+            if weighted_size * radius > moment_tol {
+                continue;
+            }
+            let ratio = rho(k);
+            // The last term's L1 norm bounds its modulus.
+            let tail = size * ratio / (1.0 - ratio);
+            if ratio < 1.0 && tail <= MACHEP * mass && k * tail <= moment_tol {
+                break 'sum (k, tail);
+            }
         }
-        let ratio = rho(k);
-        // The last term's L1 norm bounds its modulus.
-        let tail = size * ratio / (1.0 - ratio);
-        if !(ratio < 1.0 && tail <= MACHEP * mass && k * tail <= moment_tol) {
-            continue;
-        }
+        return None;
+    };
 
-        // Raise the degree using the value and the first moment.
-        let s = ((b + v) + 1.0) / (v + c);
-        let d = s / b;
-        let alpha = -(w * s) + 1.0;
-        let beta = (-w + 1.0) * d;
-        let raised = alpha * value + beta * moment;
+    let s = ((b + v) + 1.0) / (v + c);
+    let d = s / b;
+    let alpha = -(w * s) + 1.0;
+    let beta = (-w + 1.0) * d;
+    let raised = alpha * value + beta * moment;
 
-        // Kahan adds at most 3u times the mass, plus u for weighting the moment.
-        let value_error = MACHEP * (3.0 * mass + TERM_ROUNDINGS * moment_mass) + tail;
-        let moment_error = MACHEP * (4.0 * moment_mass + TERM_ROUNDINGS * second_mass) + k * tail;
-        // s and d take 5 and 7 roundings. Include w's rounding and both products.
-        let (a_norm, b_norm, w_norm) = (l1(alpha), l1(beta), l1(w));
-        let alpha_error = MACHEP * (7.0 * s * w_norm + 3.0 * a_norm) * l1(value);
-        let beta_error = MACHEP * (d * w_norm + 11.0 * b_norm) * l1(moment);
-        let raised_error = a_norm * value_error
-            + b_norm * moment_error
-            + alpha_error
-            + beta_error
-            + MACHEP * l1(raised);
-        let (e0, e1) = (value_error / value.norm(), raised_error / raised.norm());
-        return (e0 <= HYP2F1_ETHRESH && e1 <= HYP2F1_ETHRESH).then_some((
-            value,
-            raised,
-            e0.max(e1),
-        ));
-    }
-    None
+    // Kahan adds at most 3u times the mass, plus u for weighting the moment.
+    let value_error = MACHEP * (3.0 * mass + TERM_ROUNDINGS * moment_mass) + tail;
+    let moment_error = MACHEP * (4.0 * moment_mass + TERM_ROUNDINGS * second_mass) + k * tail;
+    // s and d take 5 and 7 roundings. Include w's rounding and both products.
+    let (a_norm, b_norm, w_norm) = (l1(alpha), l1(beta), z.l1_norm());
+    let alpha_error = MACHEP * (7.0 * s * w_norm + 3.0 * a_norm) * l1(value);
+    let beta_error = MACHEP * (d * w_norm + 11.0 * b_norm) * l1(moment);
+    let raised_error = a_norm * value_error
+        + b_norm * moment_error
+        + alpha_error
+        + beta_error
+        + MACHEP * l1(raised);
+    let (e0, e1) = (value_error / value.norm(), raised_error / raised.norm());
+    (e0 <= HYP2F1_ETHRESH && e1 <= HYP2F1_ETHRESH).then_some((value, raised, e0.max(e1)))
 }
 
 /// `(p, q, r)` of the recurrence `G_v = (p G_{v-1} - q G_{v-2}) / r` of `jacobi_hyp2f1_recurrence`,
