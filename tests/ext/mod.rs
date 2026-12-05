@@ -1,6 +1,6 @@
 mod hahn;
 mod jacobi_theta;
-mod kolmogn;
+mod kolmogn1;
 mod lerch_phi;
 mod log_betainc;
 mod pfq;

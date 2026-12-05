@@ -5,7 +5,7 @@ pub(crate) mod fixed;
 mod hahn;
 mod hyp2f1_recur;
 mod jacobi_theta;
-mod kolmogn;
+mod kolmogn1;
 mod lerch_phi;
 mod log_betainc;
 mod pfq;
@@ -17,7 +17,7 @@ pub(crate) mod tridiag;
 
 pub use hahn::eval_hahn;
 pub use jacobi_theta::jacobi_theta;
-pub use kolmogn::{kolmogn, kolmognc};
+pub use kolmogn1::{kolmogn1, kolmogn1c};
 pub use lerch_phi::lerch_phi;
 pub use log_betainc::{log_betainc, log_betaincc};
 pub(crate) use pfq::abs_gamma_ratio_dd;
