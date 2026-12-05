@@ -712,8 +712,10 @@ fn lambertw_f64(z: f64, k: isize) -> f64 {
     const X0: f64 = 0.606_530_659_712_633_4;
 
     // upper bounds of z for the minimax approximations in sqrt(z - z0) for k = 0
-    const K0_SQRT: [(f64, &[f64], &[f64]); 17] = [
-        (2.182_014_465_332_031_2, &P1, &Q1),
+    const K0_SQRT_FIRST_MAX: f64 = 2.182_014_465_332_031_2;
+    // Unlike in xsf, a table for the later intervals, whose polynomials have eight coefficients
+    // (P1 has nine).
+    const K0_SQRT: [(f64, &[f64; 8], &[f64; 8]); 16] = [
         (43.246_045_021_497_93, &P2, &Q2),
         (598.085_654_277_611_3, &P3, &Q3),
         (8_049.124_105_634_591, &P4, &Q4),
@@ -759,7 +761,10 @@ fn lambertw_f64(z: f64, k: isize) -> f64 {
             // series expansion is more accurate than the minimax approximation
             return lambertw_series(z);
         }
-        for (zmax, p, q) in K0_SQRT {
+        if z < K0_SQRT_FIRST_MAX {
+            return ratevl((z - Z0).sqrt(), &P1, &Q1);
+        }
+        for &(zmax, p, q) in &K0_SQRT {
             if z < zmax {
                 return ratevl((z - Z0).sqrt(), p, q);
             }
