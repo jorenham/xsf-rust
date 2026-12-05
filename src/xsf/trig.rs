@@ -7,7 +7,7 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use crate::utils::neg_if_odd;
+use crate::utils::{SQRT_EPSILON, neg_if_odd};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::two_sum;
 use crate::xsf::cephes::polevl::polevl;
@@ -198,7 +198,15 @@ pub(crate) fn ccospi(z: C64) -> C64 {
 }
 
 /// `cephes::detail::tancot`
+#[inline]
 fn tancot(xx: f64, cotflg: bool) -> f64 {
+    // Unlike in xsf, use tan(r) = r where it rounds to r, i.e. |r| < sqrt(eps) / 2.
+    const TINY_DEGREES: f64 = 0.5 * SQRT_EPSILON / PI180;
+    if xx.abs() < TINY_DEGREES {
+        let radians = xx * PI180;
+        return if cotflg { radians.recip() } else { radians };
+    }
+
     let mut x;
     let mut sign: i32;
 
