@@ -627,10 +627,7 @@ fn zeta_reflection(z: C64) -> C64 {
 /// Cosine and sine of a phase in quarter turns, with exact zeros on the axes.
 fn reflection_cos_sin(turns: Dd) -> (Dd, Dd) {
     let n = turns.hi.round();
-    let x = (turns - n) * FRAC_PI_2_DD;
-    let square = -(x * x);
-    Quadrant::from_index((n % 4.0) as i64 as u64)
-        .rotate(x * trig_series(square, 1), trig_series(square, 0))
+    Quadrant::from_index((n % 4.0) as i64 as u64).cos_sin_dd((turns - n) * FRAC_PI_2_DD)
 }
 
 /// Real and imaginary parts of `log(2 Gamma(w) / (2 pi)^w)` for `w = 1 - z`.
