@@ -101,40 +101,67 @@ const IGAM_ASYMP_COEFF_D: [[f64; IGAM_ASYMP_COEFF_N]; IGAM_ASYMP_COEFF_K] = [
 /// corrected from (15) and (16) in \[2\] by replacing exp(x - a) with
 /// exp(a - x).
 pub(crate) fn igam_fac(a: f64, x: f64) -> f64 {
-    // Unlike in xsf (scipy/scipy#26535), the Lanczos form is also used for a > IGAM_LARGE, where
-    // `a ln(x)` and `lgam(a)` cancel, losing ~a ln(a) eps.
-    if (a - x).abs() > IGAM_FAC_NEAR_RATIO * a.abs() && a <= IGAM_LARGE {
-        // Unlike in xsf, rgamma is used for all a < 1, not only below MACHEP (scipy/xsf#456).
-        // `e^-x` is split, since it is subnormal for x > 708 where the result can still be normal.
-        if a < 1.0 {
-            let h = (-x / 2.0).exp();
-            return x.powf(a) * h * rgamma(a) * h;
+    IgamFac::new(a).evaluate(x)
+}
+
+/// [`igam_fac`] at a fixed shape `a` for varying `x`, computing the normalizations in `a` on first
+/// use.
+pub(super) struct IgamFac {
+    a: f64,
+    rgamma: Option<f64>,
+    lanczos_norm: Option<f64>,
+}
+
+impl IgamFac {
+    pub(super) fn new(a: f64) -> Self {
+        Self {
+            a,
+            rgamma: None,
+            lanczos_norm: None,
         }
-        let p = x.powf(a / 2.0) * (-x / 2.0).exp();
-        let t = (p * rgamma(a)) * p;
-        // A normal t requires a normal p, since rgamma(a) < 2 for a >= 1.
-        if t.is_normal() {
-            return t;
-        }
-        // For a >= 1, the log form is the fallback.
-        let ax = a * x.ln() - x - lgam(a);
-        // ax < log(sqrt(a)) - a / 16 here (DLMF 5.6.1)
-        if ax < -MAXLOG {
-            return 0.0;
-        }
-        return ax.exp();
     }
 
-    let fac = a + LANCZOS_G - 0.5;
-    let mut res = (fac / E).sqrt() / lanczos_sum_expg_scaled(a);
+    pub(super) fn evaluate(&mut self, x: f64) -> f64 {
+        let a = self.a;
+        // Unlike in xsf (scipy/scipy#26535), the Lanczos form is also used for a > IGAM_LARGE,
+        // where `a ln(x)` and `lgam(a)` cancel, losing ~a ln(a) eps.
+        if (a - x).abs() > IGAM_FAC_NEAR_RATIO * a.abs() && a <= IGAM_LARGE {
+            // Unlike in xsf, rgamma is used for all a < 1, not only below MACHEP (scipy/xsf#456).
+            // `e^-x` is split, since it is subnormal for x > 708 where the result can still be
+            // normal.
+            let rgamma = *self.rgamma.get_or_insert_with(|| rgamma(a));
+            if a < 1.0 {
+                let h = (-x / 2.0).exp();
+                return x.powf(a) * h * rgamma * h;
+            }
+            let p = x.powf(a / 2.0) * (-x / 2.0).exp();
+            let t = (p * rgamma) * p;
+            // A normal t requires a normal p, since rgamma(a) < 2 for a >= 1.
+            if t.is_normal() {
+                return t;
+            }
+            // For a >= 1, the log form is the fallback.
+            let ax = a * x.ln() - x - lgam(a);
+            // ax < log(sqrt(a)) - a / 16 here (DLMF 5.6.1)
+            if ax < -MAXLOG {
+                return 0.0;
+            }
+            return ax.exp();
+        }
 
-    if (a < 200.0) && (x < 200.0) {
-        res *= (a - x).exp() * (x / fac).powf(a);
-    } else {
-        res *= igam_fac_exponent(a, x).exp();
+        let fac = a + LANCZOS_G - 0.5;
+        let mut res = *self
+            .lanczos_norm
+            .get_or_insert_with(|| (fac / E).sqrt() / lanczos_sum_expg_scaled(a));
+
+        if (a < 200.0) && (x < 200.0) {
+            res *= (a - x).exp() * (x / fac).powf(a);
+        } else {
+            res *= igam_fac_exponent(a, x).exp();
+        }
+
+        res
     }
-
-    res
 }
 
 /// Prefactor for the forward integrals.
