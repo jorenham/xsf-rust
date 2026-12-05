@@ -200,31 +200,35 @@ fn binomln_beta(n: f64, a: f64, b: f64) -> f64 {
     -betaln(1.0 + a, 1.0 + b) - (1.0 + n).ln()
 }
 
-// For integers 0 <= k <= n with 1 <= n <= f64::MAX_EXP, binom(n, k) <= 2^(n - 1).
+/// Largest `n` for `binom_factorials`, where `binom(n, k)` is still finite.
 const BINOM_FACTORIAL_MAX: usize = f64::MAX_EXP as usize;
-const FACTORIAL_SHIFT: u8 = i64::BITS as u8 - 2;
-static SCALED_FACTORIALS: [(i64, i32); BINOM_FACTORIAL_MAX + 1] = {
-    const SHIFT: u8 = u128::BITS as u8 - 1 - BINOM_FACTORIAL_MAX.ilog2() as u8;
+/// Fraction bits of the `SCALED_FACTORIALS` mantissas.
+const FACTORIAL_SHIFT: u8 = (i64::BITS - 2) as u8;
+/// `n!` as `(m, e)` with `m` in `[2^62, 2^63)` and `n! ~ m 2^(e - FACTORIAL_SHIFT)`, truncated.
+static SCALED_FACTORIALS: [(u64, i32); BINOM_FACTORIAL_MAX + 1] = {
+    const SHIFT: u8 = (u128::BITS - 1 - BINOM_FACTORIAL_MAX.ilog2()) as u8;
     let mut table = [(1 << FACTORIAL_SHIFT, 0); BINOM_FACTORIAL_MAX + 1];
     let (mut mantissa, mut exponent) = (1_u128 << SHIFT, 0);
     let mut n = 2;
     while n <= BINOM_FACTORIAL_MAX {
-        let product = mantissa * n as u128;
-        let shift = product.ilog2() as u8 - SHIFT;
-        mantissa = product >> shift;
+        mantissa *= n as u128;
+        let shift = mantissa.ilog2() as u8 - SHIFT;
+        mantissa >>= shift;
         exponent += shift as i32;
-        table[n] = ((mantissa >> (SHIFT - FACTORIAL_SHIFT)) as i64, exponent);
+        table[n] = ((mantissa >> (SHIFT - FACTORIAL_SHIFT)) as u64, exponent);
         n += 1;
     }
     table
 };
 
+/// Approximates `binom(n, k)` for integers `0 <= k <= n <= BINOM_FACTORIAL_MAX`
 fn binom_factorials(n: usize, k: usize) -> f64 {
     let (a, ea) = SCALED_FACTORIALS[n];
     let (b, eb) = SCALED_FACTORIALS[k];
     let (c, ec) = SCALED_FACTORIALS[n - k];
-    let den = (b as u128 * c as u128) >> FACTORIAL_SHIFT;
-    let q = ((a as u128) << FACTORIAL_SHIFT) / den;
+    let den = (u128::from(b) * u128::from(c)) >> FACTORIAL_SHIFT;
+    let q = (u128::from(a) << FACTORIAL_SHIFT) / den;
+    // q < 2^63, and on baseline x86-64 i64 converts to f64 faster than u64.
     q as i64 as f64 * pow2(ea - eb - ec - i32::from(FACTORIAL_SHIFT))
 }
 
