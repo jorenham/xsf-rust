@@ -16,6 +16,32 @@ use super::common::{ExitStatus, config, constants, is_horrible};
 use super::typing::Num;
 use super::{argcheck, common};
 
+pub(super) fn rc_real(x: f64, y: f64, rerr: f64) -> (ExitStatus, f64) {
+    if !(x >= 0.0 && y > 0.0 && x.is_finite() && y.is_finite()) {
+        return rc(x, y, rerr);
+    }
+
+    // Unlike in xsf, use the elementary formulas for real R_C (DLMF 19.2.18-19).
+    let value = if x < y {
+        let d = (y - x).sqrt();
+        d.atan2(x.sqrt()) / d
+    } else if x > y {
+        let d = (x - y).sqrt();
+        let sy = y.sqrt();
+        let z = d / sy;
+        // Use the logarithmic limit where asinh(z) may compute 2 z and overflow.
+        let angle = if z < 0.5 * f64::MAX {
+            z.asinh()
+        } else {
+            (2.0 * d).ln() - sy.ln()
+        };
+        angle / d
+    } else {
+        x.sqrt().recip()
+    };
+    (ExitStatus::Success, value)
+}
+
 pub(super) fn rc<T: Num>(x: T, y: T, rerr: f64) -> (ExitStatus, T) {
     let mut status = ExitStatus::Success;
     if argcheck::invalid_rerr(rerr, 2.0e-4) {

@@ -1339,6 +1339,8 @@ fn test_carlson_near_overflow_and_tiny() {
         xsf::elliprf(max, max, 2.3e-308),
         xsf::elliprc(1e-310, 1e308),
         xsf::elliprc(5e-324, max),
+        xsf::elliprc(max, DENORM_MIN),
+        xsf::elliprc(1e293, DENORM_MIN),
     ];
     // Arb
     let expected = [
@@ -1347,6 +1349,8 @@ fn test_carlson_near_overflow_and_tiny() {
         1.171_553_422_455_405e-154,   // 1.1715534224554048805e-154
         1.570_796_326_794_896_6e-154, // 1.5707963267948966106e-154
         1.171_553_422_455_405e-154,   // 1.1715534224554048805e-154
+        5.428_214_241_961_166e-152,   // 5.4282142419611657403e-152
+        2.245_982_091_360_885e-144,   // 2.2459820913608851143e-144
     ];
     xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
 
