@@ -50,6 +50,13 @@ fn unequal_sample_lower_support() {
     let m = i32::MAX;
     assert_eq!(kolmogn2(m, 39, 0.012_820_513_053_343_464), 4.627_537e-318);
     assert_eq!(kolmogn2(m, 4_000_000, 1.252_328_305_855_546_3e-7), 0.0);
+
+    // The first support mass stays positive at the handoff to the strip estimate.
+    let m = 400_001;
+    let lcm = f64::from(m * 64);
+    let x = 200_032.0 / lcm;
+    let cdf = kolmogn2(m, 64, x);
+    assert!(cdf > 0.0 && cdf <= kolmogn2(m, 64, 200_033.0 / lcm));
 }
 
 #[test]
@@ -66,7 +73,7 @@ fn limits_and_invalid_inputs() {
 
 #[test]
 fn exact_large_samples() {
-    // Integer path counts at the upper end of the exact size range.
+    // Integer path counts for a 10,000 by 9,999 grid whose band fits the work limit.
     let cdf = 0.306_538_357_014_654_2;
     assert!((kolmogn2(10_000, 9_999, 0.01) - cdf).abs() < 5e-14);
     assert!((kolmogn2c(9_999, 10_000, 0.01) - (1.0 - cdf)).abs() < 5e-14);
@@ -75,6 +82,21 @@ fn exact_large_samples() {
     let sf = 0.035_188_769_577_956_86;
     assert!((kolmogn2(10_000, 10_000, 0.005) / cdf - 1.0).abs() < 5e-14);
     assert!((kolmogn2c(10_000, 10_000, 0.02) - sf).abs() < 5e-14);
+}
+
+#[test]
+fn monotone_at_work_and_tail_switches() {
+    for (m, n, k, lcm) in [
+        (600_000_000, 600, 15_000_013, 600_000_000),
+        (2_457_600, 600, 59_404, 2_457_600),
+        (20_011, 595, 350_246, 11_906_545),
+        (i32::MAX, 8, 4_294_967_301_i64, 17_179_869_176_i64),
+    ] {
+        let x = k as f64 / lcm as f64;
+        let y = (k + 1) as f64 / lcm as f64;
+        assert!(kolmogn2(m, n, x) <= kolmogn2(m, n, y));
+        assert!(kolmogn2c(m, n, x) >= kolmogn2c(m, n, y));
+    }
 }
 
 #[test]

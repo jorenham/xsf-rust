@@ -8211,8 +8211,8 @@ add(
 NOTES = {
     "ks2_int": (
         "The reference uses exact integer path counts. "
-        "Sample sizes through 10,000 use the exact distribution. "
-        "Larger unequal samples can use an approximation."
+        "For unequal samples, exact counting is limited by the work needed for the rank "
+        "or diagonal recurrence. The diagonal cutoff depends on the sample sizes and threshold."
     ),
     "mwu_int": (
         "The reference uses exact integer counts divided by the binomial coefficient. "

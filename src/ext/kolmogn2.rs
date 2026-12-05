@@ -1,23 +1,17 @@
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI};
 
 use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_PI, SQRT_TAU, gcd, mul_exp, pow2};
-use crate::xsf::cephes::dd_real::ldexp_f64;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 use crate::{binomln, comb, kolmogc, kolmogorov, pow_rising, sinpi};
 
-/// Larger-sample cutoff for diagonal counting, matching SciPy's automatic exact range.
-const EXACT_DIAGONAL_SIZE_LIMIT: f64 = 10_000.0;
 /// Hard limit on hypergeometric terms and state setup in one rank pass.
 const RANK_KERNEL_WORK_LIMIT: i64 = 1 << 19;
-/// At most two checkpoints per smaller-sample observation, plus the final rank.
-const RANK_CHECKPOINT_LIMIT: i64 = 1 << 15;
 /// Diagonal setup costs about eight cell updates in the narrow-band timings.
-const DIAGONAL_SETUP_COST: f64 = 8.0;
-/// Smaller-sample cutoff for exact rank transfers, whose cost is independent of the larger size.
-const EXACT_RANK_SIZE_LIMIT: f64 = 512.0;
+const DIAGONAL_SETUP_COST: i64 = 8;
+/// Scan every 64 diagonals to amortize the scan while catching CDF underflow early.
+const DIAGONAL_SCAN_INTERVAL: i64 = 64;
 /// Below z=1/2 the omitted second CDF eigenmode is smaller than exp(-4*pi^2).
 const NARROW_STRIP_CUTOFF: f64 = 0.5;
-/// Smallest z at which to evaluate the central estimate for a lower-tail overlap.
-const NARROW_STRIP_OVERLAP_START: f64 = NARROW_STRIP_CUTOFF / 2.0;
 /// Above z=3 the second Kolmogorov harmonic is below 1e-23 relative to the first.
 const FIRST_CROSSING_CUTOFF: f64 = 3.0;
 /// Smallest z for the upper-tail overlap with the central estimate.
@@ -27,7 +21,7 @@ const CDF_OVERLAP_START: f64 = pow2(-7);
 /// Join the two upper-tail estimates inside z=2 to 3.
 const SURVIVAL_OVERLAP_START: f64 = pow2(-16);
 /// Hard limit on diagonal setup and band updates in one pass.
-const DIAGONAL_WORK_LIMIT: f64 = 3.0 * pow2(20);
+const DIAGONAL_WORK_LIMIT: i64 = 3 << 20;
 /// Midpoint panels resolve the O(1/z) relative peak width even near f64 underflow at z near 19.
 const FIRST_CROSSING_PANELS: i64 = 4096;
 /// Keep small probabilities normal until the final rounding.
@@ -114,14 +108,15 @@ fn empirical_distance_tail(m: i32, n: i32, x: f64, sf: bool) -> f64 {
     if n <= 2 || total <= i64::from(f64::MANTISSA_DIGITS) {
         return integer_path_tail(m, n, a, b, k, sf);
     }
-    if k == first && m != n {
+    let first_tail = || {
         // The count at each rank is forced except for one tie per period when a+b is even.
         let ties = if (a + b) % 2 == 0 { g } else { 0 };
         let log_cdf = ties as f64 * LN_2 - binomln(total as f64, n as f64);
-        return if sf { -log_cdf.exp_m1() } else { log_cdf.exp() };
-    }
+        if sf { -log_cdf.exp_m1() } else { log_cdf.exp() }
+    };
     let h = k + 1;
-    let z = (h as f64 / lcm as f64) * ((m * n) as f64 / total as f64).sqrt();
+    let ne = ((m * n) as f64 / total as f64).sqrt();
+    let z = (h as f64 / lcm as f64) * ne;
     // Sum Hoeffding bounds for the hypergeometric count at each pooled rank.
     let log_roundoff = if sf {
         LOG_HALF_MIN_SUBNORMAL
@@ -143,37 +138,69 @@ fn empirical_distance_tail(m: i32, n: i32, x: f64, sf: bool) -> f64 {
         return direct(p, upper);
     }
 
-    let diagonal_ratio = m as f64 / EXACT_DIAGONAL_SIZE_LIMIT;
-    let rank_ratio = n as f64 / EXACT_RANK_SIZE_LIMIT;
-    let ratio = diagonal_ratio.min(rank_ratio);
-    if ratio > 1.0 && z < NARROW_STRIP_OVERLAP_START {
-        return direct(narrow_strip_cdf(m, n, a, b, k), false);
+    let full = diagonal_work(m, n) <= DIAGONAL_WORK_LIMIT;
+    if !full && rank_fits(n) {
+        return rank_count_tail(m, n, a, b, k, upper, sf);
     }
-    let exact = || {
-        let p = if rank_ratio < diagonal_ratio || m > n * n {
-            // Rank transfers cost at most O(n^3), versus O(m*n) cells in the full band.
-            rank_count_tail(m, n, a, b, k, upper)
-        } else {
-            diagonal_path_tail(m, n, a, b, k, upper)
-        };
-        p.map(|(p, work_ratio)| (direct(p, upper), work_ratio))
+
+    let cut = if full {
+        lcm
+    } else {
+        // A band has at most 1 + 2*(k+1)/(a+b) cells per diagonal.
+        (DIAGONAL_WORK_LIMIT - (DIAGONAL_SETUP_COST + 1) * total) / (2 * g) - 1
     };
-    let approx = || {
-        let (p, start, is_sf) = if z < NARROW_STRIP_CUTOFF {
-            (narrow_strip_cdf(m, n, a, b, k), CDF_OVERLAP_START, false)
-        } else if z > FIRST_CROSSING_OVERLAP_START {
-            let p = first_crossing_survival(m, n, a, b, k);
-            if z >= FIRST_CROSSING_CUTOFF {
-                return direct(p, true);
-            }
-            (p, SURVIVAL_OVERLAP_START, true)
+    let seam = (FRAC_1_SQRT_2 / ne * lcm as f64).ceil() as i64 - 2;
+    let exact = |k| {
+        if k <= seam {
+            return direct(diagonal_path_tail(m, n, a, b, k, false), false);
+        }
+        // Both recurrences are ordered. Cap the direct SF at the CDF complement on the
+        // previous lattice point so roundoff cannot reverse the switch.
+        let p = diagonal_path_tail(m, n, a, b, k, true);
+        let bound = diagonal_path_tail(m, n, a, b, seam.max(first), false);
+        if sf {
+            p.min(1.0 - bound)
         } else {
-            return corrected_limiting_tail(m, n, k, lcm, sf);
-        };
-        let central = corrected_limiting_tail(m, n, k, lcm, is_sf);
-        direct(combine_overlapping_tails(p, central, start), is_sf)
+            (1.0 - p).max(bound)
+        }
     };
-    taper_at_budget(ratio, exact, approx)
+    if k <= cut {
+        return exact(k);
+    }
+    if k == first {
+        return first_tail();
+    }
+    let p = approximate_tail(m, n, a, b, k, z, sf);
+    if p == f64::from(!sf) {
+        return p;
+    }
+    // Floor the approximate CDF at the last exact CDF and cap its complement.
+    let bound = if cut >= first {
+        exact(cut)
+    } else {
+        first_tail()
+    };
+    if sf { p.min(bound) } else { p.max(bound) }
+}
+
+/// Use the strip and crossing estimates for the extreme tails of the limiting distribution.
+fn approximate_tail(m: i64, n: i64, a: i64, b: i64, k: i64, z: f64, sf: bool) -> f64 {
+    let direct = |p, is_sf| if is_sf == sf { p } else { 1.0 - p };
+    let lcm = a * n;
+    if z < NARROW_STRIP_CUTOFF {
+        let p = strip_eigenmode_cdf(m, n, a, b, k);
+        let central = corrected_limiting_tail(m, n, k, lcm, false);
+        return direct(combine_overlapping_tails(p, central, CDF_OVERLAP_START), false);
+    }
+    if z > FIRST_CROSSING_OVERLAP_START {
+        let p = first_crossing_survival(m, n, a, b, k);
+        if z >= FIRST_CROSSING_CUTOFF {
+            return direct(p, true);
+        }
+        let central = corrected_limiting_tail(m, n, k, lcm, true);
+        return direct(combine_overlapping_tails(p, central, SURVIVAL_OVERLAP_START), true);
+    }
+    corrected_limiting_tail(m, n, k, lcm, sf)
 }
 
 /// Divide integer path counts after selecting the requested tail.
@@ -212,67 +239,31 @@ fn integer_path_tail(m: i64, n: i64, a: i64, b: i64, k: i64, sf: bool) -> f64 {
     (if sf { total - inside } else { inside }) as f64 / total as f64
 }
 
-/// Taper from exact to approximate between one and two budgets, with zero slope at both ends.
-fn taper_at_budget(
-    ratio: f64,
-    exact: impl FnOnce() -> Option<(f64, f64)>,
-    approx: impl FnOnce() -> f64,
-) -> f64 {
-    let Some((first, work_ratio)) = (ratio < 2.0).then(exact).flatten() else {
-        return approx();
-    };
-    let ratio = ratio.max(work_ratio);
-    if ratio <= 1.0 {
-        return first;
-    }
-    if ratio >= 2.0 {
-        return approx();
-    }
-    let t = ratio - 1.0;
-    let last = approx();
-    // Fuse the weighted sum to retain subnormals.
-    (t * t * (3.0 - 2.0 * t)).mul_add(last - first, first)
+/// Bound diagonal work by charging every grid cell and the setup at each pooled rank.
+fn diagonal_work(m: i64, n: i64) -> i64 {
+    (m + 1) * (n + 1) + DIAGONAL_SETUP_COST * (m + n)
 }
 
-/// Map the last quarter of the work budget onto the taper interval [1, 2].
-fn work_taper_ratio(work: f64, limit: f64) -> f64 {
-    4.0 * (work / limit) - 2.0
-}
-
-/// Use the cheaper strip count, or the eigenmode estimate when the count exceeds its budget.
-fn narrow_strip_cdf(m: i64, n: i64, a: i64, b: i64, k: i64) -> f64 {
-    // A diagonal update uses two neighbors; a rank transfer sums a distribution at each state.
-    let rank_work = 32.0 * n as f64 * rank_band_width(a + b, k);
-    let exact = || {
-        if diagonal_work(m + n, a + b, k) <= rank_work {
-            diagonal_path_tail(m, n, a, b, k, false)
-        } else {
-            rank_count_tail(m, n, a, b, k, false)
-        }
-    };
-    taper_at_budget(1.0, exact, || strip_eigenmode_cdf(m, n, a, b, k))
-}
-
-/// Upper bound on the number of counts per pooled rank.
-fn rank_band_width(period: i64, k: i64) -> f64 {
-    2.0 * (k + 1) as f64 / period as f64 + 1.0
-}
-
-fn diagonal_work(total: i64, period: i64, k: i64) -> f64 {
-    total as f64 * (rank_band_width(period, k) + DIAGONAL_SETUP_COST)
+/// Bound rank work by charging n+1 states, n kernel terms and setup at each checkpoint.
+fn rank_fits(n: i64) -> bool {
+    (2 * n + 1) * (n + 1) <= RANK_KERNEL_WORK_LIMIT / (n + 4)
 }
 
 /// Blend in probability space. Integrating a linear weight from p0 to 2*p0 gives two monotone
 /// pieces whose sum is p when the estimates agree, including at the ends of the overlap.
 fn combine_overlapping_tails(tail: f64, central: f64, p0: f64) -> f64 {
-    if tail >= 2.0 * p0 && central >= 2.0 * p0 {
-        return central;
-    }
-    let high = |p: f64| {
-        let t = ((p - p0) / p0).clamp(0.0, 1.0);
-        (p - 2.0 * p0).max(0.0) + (0.5 * p0) * t * t
+    let low = if tail <= p0 {
+        tail
+    } else {
+        let t = ((2.0 * p0 - tail) / p0).max(0.0);
+        p0 + (0.5 * p0) * (1.0 - t * t)
     };
-    tail - high(tail) + high(central)
+    if central >= 2.0 * p0 {
+        central - (1.5 * p0 - low)
+    } else {
+        let t = ((central - p0) / p0).max(0.0);
+        low + (0.5 * p0) * t * t
+    }
 }
 
 /// Admissible smaller-sample counts at pooled rank r, given |(a+b)*j-b*r| <= k.
@@ -284,13 +275,10 @@ fn rank_count_bounds(m: i64, n: i64, period: i64, b: i64, k: i64, r: i64) -> (i6
 }
 
 /// Propagate a tail by counting subsets of the ranks between band constraints.
-fn rank_count_tail(m: i64, n: i64, a: i64, b: i64, k: i64, sf: bool) -> Option<(f64, f64)> {
+fn rank_count_tail(m: i64, n: i64, a: i64, b: i64, k: i64, upper: bool, sf: bool) -> f64 {
     /// Mode weight leaves room for multiplication by the scaled row and summation.
     const HYPERGEOMETRIC_MODE_WEIGHT: f64 = pow2(f64::MAX_EXP / 4);
 
-    if 2 * n + 1 > RANK_CHECKPOINT_LIMIT {
-        return None;
-    }
     let period = a + b;
     let mut stops = Vec::with_capacity((2 * n + 1) as usize);
     stops.push(m + n);
@@ -306,12 +294,12 @@ fn rank_count_tail(m: i64, n: i64, a: i64, b: i64, k: i64, sf: bool) -> Option<(
     stops.sort_unstable();
     stops.dedup();
 
-    let edge = if sf { PATH_PROBABILITY_SCALE } else { 0.0 };
-    let mut row = vec![PATH_PROBABILITY_SCALE - edge];
+    let scale = Dd::new(PATH_PROBABILITY_SCALE);
+    let edge = if upper { scale } else { Dd::ZERO };
+    let mut row = vec![scale - edge];
     let mut next = Vec::new();
     let mut prev = 0;
     let mut base = 0;
-    let mut remaining = RANK_KERNEL_WORK_LIMIT;
     for r in stops {
         let span = r - prev;
         let (lo, hi) = rank_count_bounds(m, n, period, b, k, r);
@@ -319,56 +307,42 @@ fn rank_count_tail(m: i64, n: i64, a: i64, b: i64, k: i64, sf: bool) -> Option<(
         next.clear();
         for j in lo..=hi {
             // Given j selected ranks out of r, their number in the last span is hypergeometric.
-            // Start at its mode. Scaling both the kernel and the row retains subnormal products.
+            // Start at its mode. Keep extra precision so flat lattice steps round alike even
+            // when the checkpoints and hence the order of the operations change.
             let mode = (j + 1) * (span + 1) / (r + 2);
-            let mut norm = HYPERGEOMETRIC_MODE_WEIGHT;
-            let mut sum = HYPERGEOMETRIC_MODE_WEIGHT * value(j - mode);
-            let mut weight = HYPERGEOMETRIC_MODE_WEIGHT;
+            let mut norm = Dd::new(HYPERGEOMETRIC_MODE_WEIGHT);
+            let mut sum = value(j - mode) * HYPERGEOMETRIC_MODE_WEIGHT;
+            let mut weight = norm;
             let first = (j - prev).max(0);
-            // Charge state setup and the mode as well as both sides of the kernel.
-            remaining -= 4 + mode - first;
-            if remaining < 0 {
-                return None;
-            }
             for h in (first + 1..=mode).rev() {
-                weight *= (h * (prev - j + h)) as f64 / ((span - h + 1) * (j - h + 1)) as f64;
-                norm += weight;
-                sum += weight * value(j - h + 1);
+                weight =
+                    weight * (h * (prev - j + h)) as f64 / ((span - h + 1) * (j - h + 1)) as f64;
+                norm = norm + weight;
+                sum = sum + weight * value(j - h + 1);
             }
-            weight = HYPERGEOMETRIC_MODE_WEIGHT;
-            let last = span.min(j);
-            for h in mode..last {
-                remaining -= 1;
-                if remaining < 0 {
-                    return None;
-                }
-                weight *= ((span - h) * (j - h)) as f64 / ((h + 1) * (prev - j + h + 1)) as f64;
-                norm += weight;
-                sum += weight * value(j - h - 1);
-                // Beyond the mode the remaining weights decrease. Outside a CDF row only their
-                // contribution to the normalization matters.
-                let bound = (last - h) as f64 * weight;
-                let cdf_is_zero = !sf && j - h <= base;
-                if bound <= f64::EPSILON * norm
-                    && (cdf_is_zero || bound * PATH_PROBABILITY_SCALE <= f64::EPSILON * sum)
-                {
-                    break;
-                }
+            weight = Dd::new(HYPERGEOMETRIC_MODE_WEIGHT);
+            for h in mode..span.min(j) {
+                weight =
+                    weight * ((span - h) * (j - h)) as f64 / ((h + 1) * (prev - j + h + 1)) as f64;
+                norm = norm + weight;
+                sum = sum + weight * value(j - h - 1);
             }
             next.push(sum / norm);
         }
-        if !sf && next.iter().all(|&p| p <= SCALED_ZERO_CDF) {
-            return Some((0.0, 1.0));
+        if !upper && next.iter().all(|p| p.hi <= SCALED_ZERO_CDF) {
+            return f64::from(sf);
         }
         core::mem::swap(&mut row, &mut next);
         prev = r;
         base = lo;
     }
-    let work = (RANK_KERNEL_WORK_LIMIT - remaining) as f64;
-    Some((
-        (row[0] / PATH_PROBABILITY_SCALE).min(1.0),
-        work_taper_ratio(work, RANK_KERNEL_WORK_LIMIT as f64),
-    ))
+    let p = if sf == upper { row[0] } else { scale - row[0] };
+    if p.hi < PATH_PROBABILITY_SCALE * f64::MIN_POSITIVE {
+        return p
+            .mul_pwr2(pow2(-MIN_SUBNORMAL_EXP - f64::MAX_EXP / 2))
+            .round_subnormal_units();
+    }
+    (p.hi / PATH_PROBABILITY_SCALE).min(1.0)
 }
 
 /// Approximate survival by doubling the one-sided first-crossing mass.
@@ -381,9 +355,15 @@ fn first_crossing_survival(m: i64, n: i64, a: i64, b: i64, k: i64) -> f64 {
         step += 1;
     }
     let log_scale = PATH_PROBABILITY_SCALE.ln();
-    let sum = (0..=last).step_by(step as usize).fold(0.0, |sum, start| {
-        let count = (last + 1 - start).min(step);
+    let mut sum = 0.0;
+    // At z > 2 each ballot-weighted mass decreases as i grows. Keep the quadrature panels
+    // fixed as k grows so the last panel can disappear without changing any other terms.
+    for start in (0..=last).step_by(step as usize) {
+        let count = (n - start).min(step);
         let j = start + count / 2;
+        if j > last {
+            break;
+        }
         // Keep the first exterior lattice point and use its cyclic ballot factor. The factor is
         // exact for unit upward steps and averages the final-step overshoot otherwise.
         let i = (a * j + k) / b + 1;
@@ -391,8 +371,8 @@ fn first_crossing_survival(m: i64, n: i64, a: i64, b: i64, k: i64) -> f64 {
             + binomln((m - i + n - j) as f64, (n - j) as f64)
             - total;
         let ballot = (b * i - a * j) as f64 / (b as f64 * (i + j) as f64);
-        sum + count as f64 * ballot * (log_mass + log_scale).exp()
-    });
+        sum += count as f64 * ballot * (log_mass + log_scale).exp();
+    }
     2.0 * sum / PATH_PROBABILITY_SCALE
 }
 
@@ -552,11 +532,10 @@ fn equal_sample_eigenmode_cdf(n: i64, h: i64) -> f64 {
 }
 
 /// Propagate either tail along anti-diagonals that share the same denominator.
-fn diagonal_path_tail(m: i64, n: i64, a: i64, b: i64, k: i64, sf: bool) -> Option<(f64, f64)> {
-    let work = diagonal_work(m + n, a + b, k);
-    if work > DIAGONAL_WORK_LIMIT {
-        return None;
-    }
+fn diagonal_path_tail(m: i64, n: i64, a: i64, b: i64, k: i64, sf: bool) -> f64 {
+    // Even after dividing by up to m+n < 2^32, retained inputs produce normal updates.
+    // The total discarded mass is below 2^-958 before undoing the 2^512 row scale.
+    const MIN_DIAGONAL_VALUE: f64 = pow2(f64::MIN_EXP - 1 + 32);
     let edge = if sf { PATH_PROBABILITY_SCALE } else { 0.0 };
     let mut row = vec![edge; n as usize + 2];
     let mut next = row.clone();
@@ -572,22 +551,19 @@ fn diagonal_path_tail(m: i64, n: i64, a: i64, b: i64, k: i64, sf: bool) -> Optio
         for (j, (out, (&left, &right))) in (lo..).zip(next[lo + 1..=hi + 1].iter_mut().zip(parents))
         {
             let count = j as f64;
-            *out = (count * left + (total - count) * right) * inv;
+            let p = (count * left + (total - count) * right) * inv;
+            *out = if p < MIN_DIAGONAL_VALUE {
+                0.0
+            } else {
+                p.min(PATH_PROBABILITY_SCALE)
+            };
         }
         let band = &next[lo + 1..=hi + 1];
-        if sf {
-            // Subnormal intermediates can make the diagonal work estimate too low.
-            if band.iter().any(|p| p.is_subnormal()) {
-                return None;
-            }
-        } else if s % 64 == 0 && band.iter().all(|&p| p <= SCALED_ZERO_CDF) {
+        if !sf && s % DIAGONAL_SCAN_INTERVAL == 0 && band.iter().all(|&p| p <= SCALED_ZERO_CDF) {
             // Later CDF rows average the previous row and the zero boundary.
-            return Some((0.0, 1.0));
+            return 0.0;
         }
         core::mem::swap(&mut row, &mut next);
     }
-    Some((
-        (row[n as usize + 1] / PATH_PROBABILITY_SCALE).min(1.0),
-        work_taper_ratio(work, DIAGONAL_WORK_LIMIT),
-    ))
+    row[n as usize + 1] / PATH_PROBABILITY_SCALE
 }
