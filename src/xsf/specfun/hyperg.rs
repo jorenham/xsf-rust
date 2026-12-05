@@ -37,13 +37,16 @@ const MAX_TERMS: i32 = 100_000;
 // Allow for DD roundoff per series step and f64 roundoff in the final rotation.
 const CCHG_DD_ROUNDOFF: f64 = 32.0 * EPSILON_SQ;
 const CCHG_ROTATION_ROUNDOFF: f64 = 8.0 * f64::EPSILON;
+const CCHG_SEED_TERMS: i32 = 500;
+/// Below this radius, division by b + n can make the series ratio subnormal.
+const CCHG_TINY_Z: f64 = f64::MIN_POSITIVE * MAX_TERMS as f64;
 // Cap work on the Taylor and Laguerre trials.
 const CCHG_TRIAL_TERMS: i32 = 500;
 const CCHG_CANCELLATION_BITS: i32 = 7;
 const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
 
-/// The largest relative error bound of `hyp1f1_series` with which `cchg` skips a forward recurrence
-/// of at least `MAX_TERMS` steps (for large b and real z > 0, the bound is about
+/// The largest relative error estimate of `hyp1f1_series` with which `cchg` skips a forward
+/// recurrence (for large b and real z > 0, the estimate is about
 /// `4 (1 + |a z / b|) eps`)
 const SKIP_RECURRENCE_TOL: f64 = CCHG_CANCELLATION_LIMIT * f64::EPSILON;
 const CENTERED_MIN_CANCELLATION: f64 = CCHG_CANCELLATION_BITS as f64 * LN_2;
@@ -91,6 +94,28 @@ fn kummer_term<T: Mul<f64, Output = T> + Div<f64, Output = T>>(t: T, a: f64, b: 
 fn term_ratio(a: f64, b: f64, abs_z: f64, n: f64) -> Option<f64> {
     let q = (a + n) / (n + 1.0) * (abs_z / (b + n));
     (q.abs() < 1.0 && b + n >= abs_z).then_some(q)
+}
+
+/// Past the pole, |(a + n)/(n + 1)| is bounded by its current value or its limit 1.
+fn term_ratio_bound(a: f64, b: f64, abs_z: f64, n: f64) -> Option<f64> {
+    let denom = b + n;
+    if denom < abs_z {
+        return None;
+    }
+    let factor = (a + n).abs() / (n + 1.0);
+    let z_ratio = abs_z / denom;
+    let q = if abs_z < CCHG_TINY_Z && factor > 1.0 {
+        (factor * (abs_z * SCALE)) / (denom * SCALE)
+    } else {
+        factor.max(1.0) * z_ratio
+    };
+    // If the envelope reaches 1, check the actual next ratio and the envelope one step later.
+    let q = if q >= 1.0 && factor < 1.0 {
+        (factor * z_ratio).max(abs_z / (b + (n + 1.0)))
+    } else {
+        q
+    };
+    (q < 1.0).then_some(q)
 }
 
 /// The series term `t / SCALE^k` as `(t, term, |term|)`, where `t` with `norm(t) = |t|` is first
@@ -178,7 +203,7 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
             1.0 - z / b
         }
     } else {
-        hyp1f1_series(a, b, z, C64::ONE, 0.0, Some(-a as i32))
+        hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(-a as i32))
             .filter(|&(sum, err)| sum.is_finite() && err <= (sum * SQRT_EPSILON).norm())
             .map_or(C64::NAN, |(sum, _)| sum)
     })
@@ -212,7 +237,7 @@ fn terminating_poly_sum(a: f64, b: f64, x: f64, l: f64) -> Option<(f64, f64)> {
     let next_term = |t: Dd, n: f64| t * (Dd::new(a + n) * x / (Dd::new(b + n) * (n + 1.0)));
     // Pad the bound (a+n)/(b+n) <= a/b for four roundings through the tail-ratio division.
     let radius = x.abs() * (a / b) * (1.0 + 4.0 * f64::EPSILON);
-    let (p, err) = hyp1f1_sum(a, b, radius, next_term, Dd::ONE, l, Some(-a as i32))?;
+    let (p, err) = hyp1f1_sum::<_, false>(a, b, radius, next_term, Dd::ONE, l, Some(-a as i32))?;
     Some((p.hi, err))
 }
 
@@ -371,6 +396,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         }
     } else {
         let (original_a, original_z) = (a, z);
+        let mut neg_b_series = None;
         let mut retry_series = false;
         let r = z.norm();
         let reflected = z.re < 0.0;
@@ -414,14 +440,17 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             // NOTE: `(int)a` is UB for a >= 2^31 (see `int_x86`). `la + 1` overflows (and wraps, as
             // with g++) for a in [2^31 - 1, 2^31).
             la = int_x86(a);
-            // Unlike in xsf, try the series before a long recurrence if |original_a z| <= 1.
-            // The series must reach past the small denominator b + n.
-            if la > MAX_TERMS && -f64::from(MAX_TERMS) < b && b < 0.0 && original_a.abs() * r <= 1.0
-            {
+            // Unlike in xsf, try the series before a forward recurrence with b < 0.
+            if b < 0.0 {
+                // Check for a decreasing tail at the estimated work horizon.
+                let n = (a + f64::from(2 * CCHG_SEED_TERMS)).min(f64::from(MAX_TERMS));
+                neg_b_series = term_ratio_bound(original_a, b, r, n)
+                    .and_then(|_| {
+                        hyp1f1_series::<true>(original_a, b, original_z, C64::ONE, 0.0, None)
+                    })
+                    .filter(|&(sum, err)| sum.is_finite() && err.is_finite());
                 if let Some((sum, _)) =
-                    hyp1f1_series(original_a, b, original_z, C64::ONE, 0.0, None).filter(
-                        |&(sum, err)| err.is_finite() && err <= SKIP_RECURRENCE_TOL * sum.norm(),
-                    )
+                    neg_b_series.filter(|&(sum, err)| err <= SKIP_RECURRENCE_TOL * sum.norm())
                 {
                     return sum;
                 }
@@ -444,7 +473,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 let mut ended = false;
                 // the sum of |crg|
                 let mut rs = 1.0;
-                for j in 1..501 {
+                for j in 1..=CCHG_SEED_TERMS {
                     crg = kummer_term(crg, a, b, j) * z;
                     chg += crg;
                     rs += crg.l1_norm();
@@ -515,7 +544,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         }
         if a0 >= 2.0 {
             let series = (b > 0.0)
-                .then(|| hyp1f1_series(a0, b, z, C64::ONE, 0.0, None))
+                .then(|| hyp1f1_series::<false>(a0, b, z, C64::ONE, 0.0, None))
                 .flatten()
                 .filter(|&(_, err)| err.is_finite());
             match series {
@@ -544,6 +573,17 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         }
         if reflected {
             chg *= (-z).exp();
+        }
+        // Unlike in xsf, use the negative-b series if the recurrence disagrees or is nonfinite.
+        if let Some((sum, _)) = neg_b_series.filter(|&(sum, err)| {
+            if chg.is_finite() {
+                (chg - sum).norm() > 2.0 * err
+            } else {
+                let mag = sum.linf_norm();
+                err < mag.min(f64::MAX - mag)
+            }
+        }) {
+            return sum;
         }
         if retry_series {
             let (sum, error) = cchg_series_dd(original_a, b, original_z, r, chg);
@@ -1130,7 +1170,7 @@ fn cchg_series_dd(a: f64, b: f64, z: C64, r: f64, previous: C64) -> (C64, f64) {
 }
 
 /// `hyp1f1_sum` in complex arithmetic.
-fn hyp1f1_series(
+fn hyp1f1_series<const NEG_B_TRIAL: bool>(
     a: f64,
     b: f64,
     z: C64,
@@ -1138,14 +1178,22 @@ fn hyp1f1_series(
     log_scale: f64,
     degree: Option<i32>,
 ) -> Option<(C64, f64)> {
+    let abs_z = z.norm();
+    if NEG_B_TRIAL && z.linf_norm() < CCHG_TINY_Z {
+        // Scale both sides of the division to avoid amplifying subnormal roundoff.
+        let z = z * SCALE;
+        let next_term = |t, n| t * (((a + n) / (n + 1.0) * z) / ((b + n) * SCALE));
+        return hyp1f1_sum::<_, NEG_B_TRIAL>(a, b, abs_z, next_term, scale, log_scale, degree);
+    }
     let next_term = |t, n| t * ((a + n) / (n + 1.0) * (z / (b + n)));
-    hyp1f1_sum(a, b, z.norm(), next_term, scale, log_scale, degree)
+    hyp1f1_sum::<_, NEG_B_TRIAL>(a, b, abs_z, next_term, scale, log_scale, degree)
 }
 
 /// `scale * M(a, b, z)` from the series DLMF 13.2.2, with the terms `t_n+1 = next_term(t_n, n)` and
 /// `abs_z = |z|`, for `a > -1`, `b < 0`, or large positive real `z` with `a < -1` and `b > 0`.
 /// The error is bounded for `a >= 1` and `b > 0` and estimated otherwise. Returns `None` if the
-/// series doesn't converge within 100000 terms (a cost bound).
+/// series doesn't converge within 100000 terms (a cost bound). A negative-`b` trial can return
+/// a partial sum once its error rules out skipping the recurrence and its tail is bounded.
 /// For a terminating sum, `degree` gives the last index and `abs_z / (n+1)` bounds `|q_n|`.
 ///
 /// The error estimate (to first order in `u = T::EPS / 2`) is the sum of:
@@ -1167,7 +1215,7 @@ fn hyp1f1_series(
 ///   stays exact (if `|log_scale| < 2^53`);
 /// - the rest in 4 steps, so that (since `|sum| <= MAX`) a step only underflows if the result
 ///   does, and so that the exponent of a step is exact.
-fn hyp1f1_sum<T: Term>(
+fn hyp1f1_sum<T: Term, const NEG_B_TRIAL: bool>(
     a: f64,
     b: f64,
     abs_z: f64,
@@ -1203,16 +1251,24 @@ fn hyp1f1_sum<T: Term>(
             (t, tn, sum, comp, err) = (t * s, tn * s, sum * s, comp * s, err * s);
             norm = tn.norm();
         }
-        if last || norm <= T::EPS * sum.norm() {
+        let sum_norm = sum.norm();
+        let converged = last || norm <= T::EPS * sum_norm;
+        let rounding_error = (roundoff / err_scale) * err;
+        if NEG_B_TRIAL && !rounding_error.is_finite() {
+            return None;
+        }
+        if converged || NEG_B_TRIAL && rounding_error > SKIP_RECURRENCE_TOL * sum_norm {
             let q = if last {
                 Some(0.0)
             } else if degree.is_some() {
                 let q = abs_z / (n + 2.0);
                 (q < 1.0).then_some(q)
+            } else if NEG_B_TRIAL {
+                term_ratio_bound(a, b, abs_z, n + 1.0)
             } else {
                 term_ratio(a, b, abs_z, n + 1.0)
             };
-            if q.is_none() && sum.norm().is_finite() {
+            if q.is_none() && sum_norm.is_finite() {
                 continue;
             }
             let tail = if last {
@@ -1220,7 +1276,14 @@ fn hyp1f1_sum<T: Term>(
             } else {
                 q.map_or(f64::INFINITY, |q| norm * q / (1.0 - q))
             };
-            let bound = (roundoff / err_scale) * err + tail;
+            let bound = rounding_error + tail;
+            // Unlike in xsf, keep a rejected partial sum once its tail fits in the roundoff estimate.
+            if !(converged
+                || tail <= rounding_error
+                    && rounding_error > SKIP_RECURRENCE_TOL * (sum_norm + bound))
+            {
+                continue;
+            }
             if log_scale == 0.0 {
                 return Some((sum, bound));
             }
@@ -1252,7 +1315,7 @@ pub(crate) fn hyp1f1_small_b(a: f64, b: f64, z: C64, hg: C64) -> C64 {
         (a, z, 0.0, 0.0)
     };
     let scale = b.abs() * C64::cis(phase);
-    hyp1f1_series(a, b, z, scale, ln_scale, None)
+    hyp1f1_series::<false>(a, b, z, scale, ln_scale, None)
         .filter(|&(m, err)| m.norm().is_normal() && err <= SQRT_EPSILON * m.norm())
         .map_or(hg, |(m, _)| m / b.abs())
 }
@@ -1377,18 +1440,20 @@ fn chgm_series(a: f64, b: f64, x: f64, x0: f64) -> Option<(f64, f64)> {
     // converge by the cap. Retry in complex for exceptional products and the sign of a zero sum.
     if log_scale == 0.0 && term_ratio(a, b, abs_x, f64::from(MAX_TERMS)).is_some() {
         let next_term = |t, n| t * ((a + n) / (n + 1.0) * (x / (b + n)));
-        let result = hyp1f1_sum(a, b, abs_x, next_term, scale, 0.0, None);
+        let result = hyp1f1_sum::<_, false>(a, b, abs_x, next_term, scale, 0.0, None);
         if result.is_some_and(|(hg, _)| hg.is_finite() && hg != 0.0) {
             return result;
         }
     }
-    hyp1f1_series(a, b, c64(x, 0.0), c64(scale, 0.0), log_scale, None).map(|(hg, err)| (hg.re, err))
+    hyp1f1_series::<false>(a, b, c64(x, 0.0), c64(scale, 0.0), log_scale, None)
+        .map(|(hg, err)| (hg.re, err))
 }
 
 /// `chgm_series` in double-double, with `log_scale = min(x0, 0)`.
 fn chgm_series_dd(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(f64, f64)> {
     let next_term = |t, n| t * (a + n) * x / ((b + n) * (n + 1.0));
-    hyp1f1_sum(a.hi, b.hi, x, next_term, Dd::ONE, x0.min(0.0), None).map(|(hg, err)| (hg.hi, err))
+    hyp1f1_sum::<_, false>(a.hi, b.hi, x, next_term, Dd::ONE, x0.min(0.0), None)
+        .map(|(hg, err)| (hg.hi, err))
 }
 
 #[cold]
@@ -1396,7 +1461,8 @@ fn chgm_large_x_series(a: f64, b: f64, x: f64) -> Option<f64> {
     let (a, b) = (Dd::new(a), Dd::new(b));
     let next_term = |t, n| t * (a + n) * x / ((b + n) * (n + 1.0));
     // Scale exactly to leave room for the weighted absolute sum and the term products.
-    let (sum, err) = hyp1f1_sum(a.hi, b.hi, x, next_term, Dd::new(1.0 / SCALE), 0.0, None)?;
+    let (sum, err) =
+        hyp1f1_sum::<_, false>(a.hi, b.hi, x, next_term, Dd::new(1.0 / SCALE), 0.0, None)?;
     let value = sum.hi * SCALE;
     (value.is_normal() && err <= f64::EPSILON * sum.hi.abs()).then_some(value)
 }
@@ -1954,7 +2020,8 @@ fn chgm_positive_tail(a: f64, b: f64, x: f64, start: i32, head: f64, seed: f64) 
     let tail_term = |t, n| chgm_positive_term(t, a, b, x, n + f64::from(start));
     let degree = -a as i32 - start;
     let half_seed = seed * 0.5;
-    let (tail, err) = hyp1f1_sum(a, b, radius, tail_term, half_seed, 0.0, Some(degree))?;
+    let (tail, err) =
+        hyp1f1_sum::<_, false>(a, b, radius, tail_term, half_seed, 0.0, Some(degree))?;
     // The tail includes its starting term, already present in the head.
     let half = head * 0.5 + (tail - half_seed);
     // Every term is positive. Even the half-scaled sum can overflow.
@@ -1982,7 +2049,8 @@ fn chgm_positive_tail(a: f64, b: f64, x: f64, start: i32, head: f64, seed: f64) 
             let ratio = (scaled_x * (a + n)) / ((scaled_b + n * RATIO_SCALE) * (n + 1.0));
             t * ratio
         };
-        let (sum, err) = hyp1f1_sum(a, b, radius, next_term, Dd::new(0.5), 0.0, Some(-a as i32))?;
+        let (sum, err) =
+            hyp1f1_sum::<_, false>(a, b, radius, next_term, Dd::new(0.5), 0.0, Some(-a as i32))?;
         let distance = (sum - midpoint).hi;
         // Allow for the additional products in the double-double term ratio.
         let err = 8.0 * err;
