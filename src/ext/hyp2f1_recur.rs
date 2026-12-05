@@ -479,19 +479,30 @@ pub(crate) fn legendre_seed(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
     Some((p, MACHEP * (7.0 * mass + p.abs()) + term.abs() * tail_factor))
 }
 
+/// The nonincreasing bound on ratios of successive term moduli for k >= 1 in a Jacobi seed series,
+/// or `None` if the bound is at least one at the term budget.
+#[inline]
+pub(crate) fn jacobi_tail_ratio(
+    radius: f64,
+    b: f64,
+    c: f64,
+    terms: u32,
+) -> Option<impl Fn(f64) -> f64> {
+    let excess = (b - c).max(0.0);
+    let rho = move |k: f64| radius * (1.0 + excess / (k + c));
+    if rho(f64::from(terms)) >= 1.0 {
+        return None;
+    }
+    Some(rho)
+}
+
 /// `2F1(-u, b; c; w)` for `0 < u < 2`, `b > -1`, `c > 0` and `0 < w < 1`, and an estimate of its
 /// absolute error, or `None` if the accumulated roundoff of the terms exceeds `HYP2F1_ETHRESH`
 /// times their absolute sum so far, or if it needs more terms than the series of `hyp2f1`.
 pub(crate) fn jacobi_seed(u: f64, b: Dd, c: f64, w: Dd) -> Option<(f64, f64)> {
     let z = w.hi;
-    // The later ratios are at most z (1 + max(0, b - c) / (k + c)).
-    let excess = (b.hi - c).max(0.0);
-    let rho = |k: f64| z * (1.0 + excess / (k + c));
     let terms = HYP2F1_MAXITER as u32;
-    // rho is nonincreasing in k, so if it isn't below 1 at the last term, no tail test passes.
-    if rho(f64::from(terms)) >= 1.0 {
-        return None;
-    }
+    let rho = jacobi_tail_ratio(z, b.hi, c, terms)?;
     let (mut sum, mut lo, mut moment, mut mass, mut size) = (1.0, 0.0, 0.0, 0.0, 1.0);
     let mut term = 1.0_f64;
     for k in (1..=terms).map(f64::from) {
