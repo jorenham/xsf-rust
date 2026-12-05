@@ -50,6 +50,7 @@ from domain_diff import (
 from scipy import special as sp
 from scipy import stats as st
 from scipy.stats._mannwhitneyu import _MWU  # pyrefly: ignore [missing-module-attribute]
+from scipy.stats._stats_py import _attempt_exact_2kssamp  # pyrefly: ignore [missing-module-attribute]
 
 import accuracy
 
@@ -147,6 +148,30 @@ def kolmogp(x: np.ndarray) -> object:
     return -st.kstwobign.pdf(x)
 
 
+def kolmogn2(
+    m: np.ndarray, n: np.ndarray, x: np.ndarray, *, sf: bool = False
+) -> object:
+    def probability(a: int, b: int, d: float) -> float:
+        g = math.gcd(a, b)
+        lcm = a // g * b
+        h = specs.ks2_lattice_cut(d, lcm) + 1
+        upper = (
+            _attempt_exact_2kssamp(a, b, g, h / lcm, "two-sided")[2]
+            if h <= lcm
+            else 0.0
+        )
+        return upper if sf else 1 - upper
+
+    return np.fromiter(
+        (
+            probability(int(a), int(b), float(d))
+            for a, b, d in zip(m, n, x, strict=True)
+        ),
+        dtype=float,
+        count=len(x),
+    )
+
+
 def mannwhitneyu(
     m: np.ndarray, n: np.ndarray, u: np.ndarray, *, upper: bool = False
 ) -> object:
@@ -190,6 +215,8 @@ SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
     "kolmogc": st.kstwobign.cdf,
     "kolmogci": st.kstwobign.ppf,
     "kolmogp": kolmogp,
+    "kolmogn2": kolmogn2,
+    "kolmogn2c": partial(kolmogn2, sf=True),
     "lambertw": sp.lambertw,
     "legendre_p": sp.legendre_p,
     "mannwhitneyu": mannwhitneyu,
@@ -223,6 +250,8 @@ SCIPY_INT_ARGS: Final = {
     # These custom samplers also leave dom.dists empty.
     "assoc_legendre_p": (0, 1),
     "assoc_legendre_p_norm": (0, 1),
+    "kolmogn2": (0, 1),
+    "kolmogn2c": (0, 1),
     "mannwhitneyu": (0, 1),
     "mannwhitneyuc": (0, 1),
     "sph_harm_y": (0, 1),

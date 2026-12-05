@@ -979,6 +979,25 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>‡</sup> The second column is SciPy.
 
+### Two-sample Kolmogorov-Smirnov distribution
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>kolmogn2</code><sup>*</sup></td><td>m, n ∈ {1, …, 64}<br>x ∈ [0, 1]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>2.0e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>kolmogn2</code><sup>*</sup></td><td>m ∈ {450, …, 540}<br>n ∈ {541, …, 640}<br>x√[mn/(m+n)] ∈ [0.35, 2.2]</td><td align="right" nowrap>256</td><td align="right" nowrap><samp>4.1e-15</samp></td><td align="right" nowrap><samp>2.8e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>kolmogn2</code><sup>*</sup></td><td>m ∈ {10320, …, 10500}<br>n ∈ {420, …, 10000}<br>x√[mn/(m+n)] ∈ [0.35, 5]</td><td align="right" nowrap>24</td><td align="right" nowrap>❗<samp>6.6e-03</samp></td><td align="right" nowrap><samp>3.8e-09</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>kolmogn2c</code><sup>*</sup></td><td>m, n ∈ {1, …, 64}<br>x ∈ [0, 1]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.1e-15</samp></td><td align="right" nowrap><samp>2.3e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>kolmogn2c</code><sup>*</sup></td><td>m ∈ {450, …, 540}<br>n ∈ {541, …, 640}<br>x√[mn/(m+n)] ∈ [0.35, 2.2]</td><td align="right" nowrap>256</td><td align="right" nowrap><samp>1.4e-15</samp></td><td align="right" nowrap><samp>4.7e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>kolmogn2c</code><sup>*</sup></td><td>m ∈ {10320, …, 10500}<br>n ∈ {420, …, 10000}<br>x√[mn/(m+n)] ∈ [0.35, 5]</td><td align="right" nowrap>24</td><td align="right" nowrap>❗<samp>7.0e-03</samp></td><td align="right" nowrap>❗<samp>1.2e-03</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> The reference uses exact integer path counts. Sample sizes through 10,000 use the exact distribution. The largest domain uses the continuity- and crossing-rate-corrected approximation.
+
 ### Cramér-von Mises
 
 <table>

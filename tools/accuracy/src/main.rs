@@ -623,6 +623,8 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
         ("smirnovci", &[n, p]) => xsf::smirnovci(n as i32, p),
         ("kolmogn1", &[n, x]) => xsf::kolmogn1(n as i32, x),
         ("kolmogn1c", &[n, x]) => xsf::kolmogn1c(n as i32, x),
+        ("kolmogn2", &[m, n, x]) => xsf::kolmogn2(m as i32, n as i32, x),
+        ("kolmogn2c", &[m, n, x]) => xsf::kolmogn2c(m as i32, n as i32, x),
         ("kolmogorov", &[x]) => xsf::kolmogorov(x),
         ("kolmogc", &[x]) => xsf::kolmogc(x),
         ("kolmogp", &[x]) => xsf::kolmogp(x),

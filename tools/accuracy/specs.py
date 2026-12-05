@@ -6321,6 +6321,68 @@ for f, r in [
 
 section("Statistical transformations")
 
+def ks2_lattice_cut(x: float, lcm: int) -> int:
+    num, den = x.as_integer_ratio()
+    k = num * lcm // den
+    return k + int((k + 1) / lcm <= x)
+
+
+def r_kolmogn2(m, n, x, *, sf=False):
+    m, n = sorted((int(m), int(n)), reverse=True)
+    g = math.gcd(m, n)
+    a, b = m // g, n // g
+    k = ks2_lattice_cut(float(x), a * n)
+    row = [0] * (n + 1)
+    row[0] = 1
+    for i in range(m + 1):
+        lo = max(0, -((k - b * i) // a))
+        hi = min(n, (k + b * i) // a)
+        if lo > hi:
+            row[n] = 0
+            break
+        left = 0
+        for j in range(lo, hi + 1):
+            left += row[j]
+            row[j] = left
+    inside = row[n]
+    total = math.comb(m + n, n)
+    return mp.mpf(total - inside if sf else inside) / total
+
+
+def ks2_domain(m: Int, n: Int, points: int, zmax: float) -> Domain:
+    def sample(rng: Random) -> tuple[float, float, float]:
+        a, b = m.sample(rng), n.sample(rng)
+        return a, b, rng.uniform(0.35, zmax) / math.sqrt(a * b / (a + b))
+
+    return D(
+        sampler=sample,
+        label=(
+            f"m in [{m.lo}, {m.hi}], n in [{n.lo}, {n.hi}], "
+            f"x sqrt(mn/(m+n)) in [0.35, {zmax:g}]"
+        ),
+        pretty=nobreak("m", IN, m.pretty())
+        + "<br>"
+        + nobreak("n", IN, n.pretty())
+        + "<br>"
+        + nobreak(f"x{SQRT}[mn/(m+n)]", IN, f"[0.35, {zmax:g}]"),
+        n=points,
+    )
+
+
+section("Two-sample Kolmogorov-Smirnov distribution", 3)
+for f, sf in [("kolmogn2", False), ("kolmogn2c", True)]:
+    add(
+        f,
+        "m n x",
+        lambda m, n, x, sf=sf: r_kolmogn2(m, n, x, sf=sf),
+        D(Int(1, 64), Int(1, 64), U(0, 1), n=1000),
+        ks2_domain(Int(450, 540), Int(541, 640), 256, 2.2),
+        ks2_domain(Int(10320, 10500), Int(420, 10000), 24, 5.0),
+        cpp=False,
+        note="ks2_int",
+    )
+
+
 section("Box-Cox transformation", 3)
 add(
     "boxcox",
@@ -8148,6 +8210,11 @@ add(
 
 
 NOTES = {
+    "ks2_int": (
+        "The reference uses exact integer path counts. "
+        "Sample sizes through 10,000 use the exact distribution. "
+        "The largest domain uses the continuity- and crossing-rate-corrected approximation."
+    ),
     "mwu_int": (
         "The reference uses exact integer counts divided by the binomial coefficient. "
         "Large samples use an approximation; with sample sizes through 200, the sampled peak "

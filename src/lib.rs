@@ -351,6 +351,13 @@
 //! | [`kolmogn1`]  | Cumulative distribution function |
 //! | [`kolmogn1c`] | Survival function                |
 //!
+//! ## Two-sample Kolmogorov-Smirnov distribution
+//!
+//! | Function      | Description                      |
+//! | ------------- | -------------------------------- |
+//! | [`kolmogn2`]  | Cumulative distribution function |
+//! | [`kolmogn2c`] | Survival function                |
+//!
 //! ## Cramér-von Mises
 //!
 //! | Function        | Description                                                         |

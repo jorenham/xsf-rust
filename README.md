@@ -251,6 +251,8 @@ lists the functions that SciPy computes with another library than xsf.
 | [`kolmogi`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kolmogi.html)                           | `kolmogi`                                           |
 |                                                                                                                        | `kolmogn1`                                          |
 |                                                                                                                        | `kolmogn1c`                                         |
+|                                                                                                                        | `kolmogn2`                                          |
+|                                                                                                                        | `kolmogn2c`                                         |
 | [`kolmogorov`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kolmogorov.html)                     | `kolmogorov`                                        |
 |                                                                                                                        | `kolmogp`                                           |
 | [`kv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kv.html)                                     | `bessel_k`                                          |
