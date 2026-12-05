@@ -6042,6 +6042,57 @@ add(
     note="inv",
 )
 
+
+def r_mannwhitneyu(m, n, u):
+    m, n = sorted((int(m), int(n)))
+    k = math.floor(u)
+    if k < 0:
+        return mp.mpf(0)
+    if k >= m * n:
+        return mp.mpf(1)
+    other = m * n - k - 1
+    limit = min(k, other)
+
+    # Keep integer coefficients, expanding each denominator before its numerator.
+    counts = [1] + [0] * limit
+    for i in range(1, min(m, limit) + 1):
+        for j in range(i, limit + 1):
+            counts[j] += counts[j - i]
+        for j in range(limit, n + i - 1, -1):
+            counts[j] -= counts[j - n - i]
+    tail, total = sum(counts), math.comb(m + n, m)
+    return mp.mpf(tail if k <= other else total - tail) / total
+
+
+def r_mannwhitneyuc(m, n, u):
+    return r_mannwhitneyu(m, n, m * n - math.ceil(u))
+
+
+section("Mann-Whitney U distribution", 3)
+for f, r in [("mannwhitneyu", r_mannwhitneyu), ("mannwhitneyuc", r_mannwhitneyuc)]:
+    add(
+        f,
+        "m n u",
+        r,
+        *(
+            D(
+                sampler=lambda rng, hi=hi: (
+                    m := rng.randint(1, hi),
+                    n := rng.randint(1, hi),
+                    rng.randint(0, m * n),
+                ),
+                label=f"m, n in [1, {hi}], u in [0, mn] (integers)",
+                pretty=f"{nobreak('m, n', IN, Int(1, hi).pretty())}, "
+                + nobreak("u", IN, "[0, mn]")
+                + " (integers)",
+                n=1000,
+            )
+            for hi in (16, 200)
+        ),
+        cpp=False,
+        note="mwu_int",
+    )
+
 section("Kolmogorov distribution", 3)
 for f, r in [
     ("kolmogorov", r_kolmogorov),
@@ -8083,6 +8134,11 @@ for f, r in [
     )
 
 NOTES = {
+    "mwu_int": (
+        "The reference uses exact integer counts divided by the binomial coefficient. "
+        "Large samples use an approximation; with sample sizes through 200, the sampled peak "
+        "relative error within two standard deviations of the mean was about 1.3e-6."
+    ),
     "arb": "Arb reference.",
     "multibetaln": "Arb reference. Uses absolute error when the reference magnitude is below 1.",
     "ellipcel": (

@@ -613,6 +613,8 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
         ("genhyperbolic_logpdf", &[x, p, a, b]) => xsf::genhyperbolic_logpdf(x, p, a, b),
         ("cdf_cvm_inf", &[x]) => xsf::cdf_cvm_inf(x),
         ("cdf_cvm", &[x, n]) => xsf::cdf_cvm(x, n as i32),
+        ("mannwhitneyu", &[m, n, u]) => xsf::mannwhitneyu(m as i32, n as i32, u),
+        ("mannwhitneyuc", &[m, n, u]) => xsf::mannwhitneyuc(m as i32, n as i32, u),
         // Kolmogorov-Smirnov distributions
         ("smirnov", &[n, x]) => xsf::smirnov(n as i32, x),
         ("smirnovc", &[n, x]) => xsf::smirnovc(n as i32, x),

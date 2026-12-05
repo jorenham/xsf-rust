@@ -3,6 +3,7 @@ mod jacobi_theta;
 mod kolmogn1;
 mod lerch_phi;
 mod log_betainc;
+mod mannwhitneyu;
 mod pfq;
 mod polylog;
 mod sequences;
