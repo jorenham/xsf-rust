@@ -603,6 +603,9 @@ fn test_von_mises_cdf() {
     assert!(xsf::von_mises_cdf(f64::NAN, -2.0).is_nan());
     assert!(xsf::von_mises_cdf(f64::NAN, 2.0).is_nan());
     assert_eq!(xsf::von_mises_cdf(1.0, f64::INFINITY), f64::INFINITY);
+    // The reduced angle is 8, outside the upper-tail shortcut's domain.
+    let x = f64::from_bits(0x4369_21fb_5444_2d2d);
+    assert_eq!(xsf::von_mises_cdf(45.0, x), 9_007_199_254_741_018.0);
     for k in [0.000_51, 0.001, 0.001_09] {
         for x in [-1e-16, 0.0, 1e-16] {
             assert_eq!(xsf::von_mises_cdf(k, x), 0.5);

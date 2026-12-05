@@ -879,22 +879,20 @@ fn von_mises_cdf_series<const N: usize>(x: f64, scale: f64, step: f64) -> f64 {
     if x > 0.0 { 1.0 - tail } else { tail }
 }
 
-/// `von_mises_cdf(k, x)` for `-pi <= x <= 0`
+/// `von_mises_cdf(k, x)` for `-pi <= x <= 0`, with `a = 2k s^2`.
 ///
 /// With `u = sin(-theta/2)` or `w = cos(theta/2)`, the integral of the density over `[-pi, x]` is
 /// `int_s^1 exp(-2k u^2) / sqrt(1 - u^2) du = int_0^c exp(-2k (1 - w^2)) / sqrt(1 - w^2) dw`,
 /// divided by `pi i0e(k)`, where `s = sin(-x/2)` and `c = cos(x/2)`.
-// Unlike in xsf, which uses Hill's series for k < 50 and a normal approximation otherwise,
-// use Gauss quadrature.
-fn von_mises_cdf_left(k: f64, x: f64) -> f64 {
+// Unlike in xsf, use Gauss quadrature outside the Fourier series region.
+fn von_mises_cdf_left(k: f64, s: f64, c: f64, a: f64) -> f64 {
     // Round -MINLOG up to an integer so exp(-a) and exp(-k) round to zero at the cutoff.
     const EXP_ZERO_CUTOFF: f64 = ((-MINLOG) as u32 + 1) as f64;
 
-    let (s, c) = (-x / 2.0).sin_cos();
-    let (a, t) = (k * (2.0 * s * s), k * (2.0 * c * c));
     if a >= EXP_ZERO_CUTOFF && k >= EXP_ZERO_CUTOFF {
         return 0.0;
     }
+    let t = k * (2.0 * c * c);
     let norm = PI * crate::xsf::cephes::i0e(k);
 
     if a >= 10.0 && t >= 40.0 {
@@ -958,9 +956,17 @@ fn von_mises_cdf_left(k: f64, x: f64) -> f64 {
 /// [vonmises]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.vonmises.html
 #[must_use]
 pub fn von_mises_cdf(k: f64, x: f64) -> f64 {
-    // For both (max k, N) pairs, the density bound 2*(N+2)*(k/2)^(N+1)/(N+1)! is below EPSILON.
+    // For each (max k, N) pair, the density bound 2*(N+2)*(k/2)^(N+1)/(N+1)! is below EPSILON.
+    const SHORTEST_SERIES_MAX_K: f64 = 0.5;
+    const SHORTEST_SERIES_TERMS: usize = 12;
     const SHORT_SERIES_MAX_K: f64 = 2.0;
+    const SHORT_SERIES_TERMS: usize = 20;
     const SERIES_MAX_K: f64 = 12.0;
+    const SERIES_TERMS: usize = 40;
+    // Empirical center limit for negative x: with k <= 2, it keeps the added error below 2 ulps.
+    const SERIES_MAX_K_X_SQ: f64 = 0.5;
+    // Leave one bit of margin in the tail bound 2*exp(-5*a/6) <= EPSILON/4.
+    const UPPER_TAIL_EXP_CUTOFF: f64 = (6.0 / 5.0) * (f64::MANTISSA_DIGITS + 3) as f64 * LN_2;
 
     if k.is_nan() || k < 0.0 {
         return f64::NAN;
@@ -976,19 +982,32 @@ pub fn von_mises_cdf(k: f64, x: f64) -> f64 {
     let x = x - ix * TAU;
     let result = if x == 0.0 {
         0.5
-    } else if ix == 0.0 && k <= SERIES_MAX_K && (x > 0.0 || 2.0 * k <= 1.0) {
-        // Unlike in xsf, sum 20 (scaled) or 40 terms, only in the principal period and, for
-        // negative x, only for k <= 1/2.
-        if k <= SHORT_SERIES_MAX_K {
-            // Scaling by k/2 keeps the recurrence finite down to k = 0.
-            von_mises_cdf_series::<20>(x, 0.5 * k, 1.0)
+    } else if ix == 0.0
+        && k <= SERIES_MAX_K
+        && (x > 0.0
+            || k <= SHORTEST_SERIES_MAX_K
+            || (k <= SHORT_SERIES_MAX_K && k * (x * x) <= SERIES_MAX_K_X_SQ))
+    {
+        // Unlike in xsf, use fixed truncations in the principal period and guard the left tail.
+        // Scaling by k/2 keeps the recurrence finite down to k = 0.
+        if k <= SHORTEST_SERIES_MAX_K {
+            von_mises_cdf_series::<SHORTEST_SERIES_TERMS>(x, 0.5 * k, 1.0)
+        } else if k <= SHORT_SERIES_MAX_K {
+            von_mises_cdf_series::<SHORT_SERIES_TERMS>(x, 0.5 * k, 1.0)
         } else {
-            von_mises_cdf_series::<40>(x, 1.0, 2.0 / k)
+            von_mises_cdf_series::<SERIES_TERMS>(x, 1.0, 2.0 / k)
         }
-    } else if x > 0.0 {
-        1.0 - von_mises_cdf_left(k, -x)
     } else {
-        von_mises_cdf_left(k, x)
+        let (s, c) = (x.abs() / 2.0).sin_cos();
+        let a = k * (2.0 * s * s);
+        let upper = x > 0.0;
+        // Unlike in xsf, skip the upper tail once reflection rounds to one.
+        if upper && x <= PI && a >= UPPER_TAIL_EXP_CUTOFF {
+            1.0
+        } else {
+            let left = von_mises_cdf_left(k, s, c, a);
+            if upper { 1.0 - left } else { left }
+        }
     };
     result + ix
 }
