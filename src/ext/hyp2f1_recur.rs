@@ -479,17 +479,11 @@ pub(crate) fn legendre_seed(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
     Some((p, MACHEP * (7.0 * mass + p.abs()) + term.abs() * tail_factor))
 }
 
-/// The nonincreasing bound on ratios of successive term moduli for k >= 1 in a Jacobi seed series,
-/// or `None` if the bound is at least one at the term budget.
+/// The nonincreasing bound on Jacobi term modulus ratios at `k >= 1`, if below one at `terms`.
 #[inline]
-pub(crate) fn jacobi_tail_ratio(
-    radius: f64,
-    b: f64,
-    c: f64,
-    terms: u32,
-) -> Option<impl Fn(f64) -> f64> {
+pub(crate) fn jacobi_tail_ratio(r: f64, b: f64, c: f64, terms: u32) -> Option<impl Fn(f64) -> f64> {
     let excess = (b - c).max(0.0);
-    let rho = move |k: f64| radius * (1.0 + excess / (k + c));
+    let rho = move |k: f64| r * (1.0 + excess / (k + c));
     if rho(f64::from(terms)) >= 1.0 {
         return None;
     }
