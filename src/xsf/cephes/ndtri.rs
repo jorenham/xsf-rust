@@ -134,30 +134,29 @@ pub(crate) fn ndtri_tail(x: f64) -> f64 {
 /// ndtri domain       x > 1        NAN
 /// ```
 pub(crate) fn ndtri(y0: f64) -> f64 {
-    if y0 == 0.0 {
-        return f64::NEG_INFINITY;
+    /// exp(-2)
+    const LOWER: f64 = 0.135_335_283_236_612_7;
+    const UPPER: f64 = 1.0 - LOWER;
+
+    // Unlike in xsf, test the central interval first.
+    if y0 > LOWER && y0 <= UPPER {
+        return ndtri_central(y0 - 0.5);
     }
-    if y0 == 1.0 {
-        return f64::INFINITY;
+    if y0 <= 0.0 {
+        return if y0 == 0.0 {
+            f64::NEG_INFINITY
+        } else {
+            f64::NAN
+        };
     }
-    if y0 < 0.0 || y0 > 1.0 {
-        return f64::NAN;
-    }
-    let mut code = 1;
-    let mut y = y0;
-    if y > (1.0 - 0.135_335_283_236_612_7) {
-        /* 0.135... = exp(-2) */
-        y = 1.0 - y;
-        code = 0;
+    if y0 >= 1.0 {
+        return if y0 == 1.0 { f64::INFINITY } else { f64::NAN };
     }
 
-    if y > 0.135_335_283_236_612_7 {
-        return ndtri_central(y - 0.5);
+    // Unlike in xsf, select the tail sign without a flag.
+    if y0 > UPPER {
+        ndtri_tail((-2.0 * (1.0 - y0).ln()).sqrt())
+    } else {
+        -ndtri_tail((-2.0 * y0.ln()).sqrt())
     }
-
-    let mut x = ndtri_tail((-2.0 * y.ln()).sqrt());
-    if code != 0 {
-        x = -x;
-    }
-    x
 }
