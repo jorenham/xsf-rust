@@ -372,6 +372,16 @@ fn test_chndtri_chndtridf_chndtrinc() {
 }
 
 #[test]
+fn test_chndtri_ill_conditioned() {
+    // The CDF rounds to p at an inaccurate Newton iterate. Reference from Arb.
+    np_assert_allclose!(
+        [xsf::chndtri(0.2909, 1e-4, 2.47)],
+        [9.375_974_332_148_14e-4],
+        rtol = 1.5e-12
+    );
+}
+
+#[test]
 fn test_ncfdtr_ncfdtri() {
     // `test_ncfdtr_ncfdtri` in scipy/special/tests/test_cdflib.py: `(dfn, dfd, nc, f, ncfdtr)`
     let cases = [
