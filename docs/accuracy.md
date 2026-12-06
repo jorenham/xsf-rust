@@ -1072,7 +1072,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>†</sup> The finite-sample reference counts pooled rank orders with integer polynomials. Moderate sample pairs are (2, 200), (4, 200), (16, 19), (20, 20), (25, 26), and (32, 32).
 
-<sup>‡</sup> The large-sample reference inverts the limiting Laplace transform at the uncorrected statistic in 50-decimal arithmetic.
+<sup>‡</sup> The large-sample reference evaluates the limiting Bessel series at the uncorrected statistic in 50-decimal arithmetic.
 
 ### Wilcoxon signed-rank
 

@@ -67,6 +67,7 @@ pub fn sf_cvm_2samp(m: i32, n: i32, u: f64) -> f64 {
     rank_tail(m, n, u, true)
 }
 
+/// Select the requested tail of the pooled-rank distribution.
 fn rank_tail(m: i32, n: i32, u: f64, sf: bool) -> f64 {
     if m < 1 || n < 1 || u.is_nan() {
         return f64::NAN;
@@ -80,10 +81,9 @@ fn rank_tail(m: i32, n: i32, u: f64, sf: bool) -> f64 {
 
     let g = gcd(m, n);
     let s = m + n;
-    let even = (s / g) % 2 == 0;
-    // At each pooled rank, the nearest residue to zero minimizes the squared CDF gap.
-    // The centered residues mod s/g occur g times, with a choice of sign at a half-period.
-    let lo = (2 * p * (4 * p - 1) + s * s - g * g + if even { 3 * g * g } else { 0 }) / 12;
+    // Each even residue period has a tie at its midpoint.
+    let ties = if (s / g) % 2 == 0 { g } else { 0 };
+    let lo = (2 * p * (4 * p - 1) + s * s - g * g + 3 * ties * ties) / 12;
     if k < lo {
         return f64::from(sf);
     }
@@ -91,30 +91,30 @@ fn rank_tail(m: i32, n: i32, u: f64, sf: bool) -> f64 {
         // With j observations before the singleton, 4U = 3n^2 + (2j-n)^2.
         let r = (4 * k - 3 * n * n).isqrt();
         let count = 2 * ((n + r) / 2) + 1 - n;
-        return (if sf { s - count } else { count }) as f64 / s as f64;
+        return count_tail(count, s, sf);
     }
 
-    let stride = if even { 2 * g } else { g };
+    let stride = g + ties;
     // Moving the closest pair of unlike ranks past each other gives the second maximum.
     let top = k > p * p - (2 * p - s);
-    if m == 2 && n <= RANK_LIMIT {
-        let total = s * (s - 1) / 2;
-        let count = if top {
-            total - 2
-        } else {
-            two_rank_count(n as u64, k as u64).into()
-        };
-        return count_tail(count, total, sf);
-    }
-    // C(s,m) < min(2^s, (e*s/m)^m). Bound average histogram length by convexity.
-    let bits = s.min(m * u128::from((n / m + 1).ilog2() + 3));
+    let k = k - (k - lo) % stride;
+    let pair = m == 2 && n <= RANK_LIMIT;
+    // C(s,m) < min(2^s, (3s/m)^m) since e < 3. Convexity bounds the mean width.
+    let bits = s.min(m * u128::from((3 * s / m).ilog2() + 1));
     let width = 1 + (p * p).div_ceil(6 * stride);
-    if bits <= u128::BITS.into() && width <= WORK_LIMIT / ((m / 2 + 1) * (n + 1)) {
-        let total = comb(s, m);
-        let count = if top {
-            total - 2
-        } else if k - lo < stride {
-            if even { 1 << g } else { 1 }
+    let histogram = bits <= u128::BITS.into() && width <= WORK_LIMIT / ((m / 2 + 1) * (n + 1));
+    let total = (pair || histogram).then(|| comb(s, m));
+    if k == lo || top {
+        let power = if top { 1 } else { ties };
+        if let Some(total) = total {
+            return count_tail(1 << power, total, sf != top);
+        }
+        let atom = (power as f64 * LN_2 - binomln(s as f64, m as f64)).exp();
+        return if sf == top { atom } else { 1.0 - atom };
+    }
+    if let Some(total) = total {
+        let count = if pair {
+            two_rank_count(n as u64, k as u64).into()
         } else {
             // Only the half-sample counts occupy histogram slots.
             let count = if comb(n + m / 2, m / 2) <= u32::MAX.into() {
@@ -126,17 +126,9 @@ fn rank_tail(m: i32, n: i32, u: f64, sf: bool) -> f64 {
         };
         return count_tail(count, total, sf);
     }
-
-    let k = k - (k - lo) % stride;
     let log_total = binomln(s as f64, m as f64);
-    let first = ((if even { g as f64 } else { 0.0 }) * LN_2 - log_total).exp();
-    if k == lo {
-        return if sf { 1.0 - first } else { first };
-    }
+    let first = (ties as f64 * LN_2 - log_total).exp();
     let last = (LN_2 - log_total).exp();
-    if top {
-        return if sf { last } else { 1.0 - last };
-    }
     // Anderson (1962), eqs. 9 and 15. Center in integer arithmetic before converting U.
     let t = (6 * k - p * (4 * p - 1) + 3 * stride) as f64 / (6 * p * s) as f64;
     let a = 1.0 + 1.0 / s as f64;
@@ -189,18 +181,15 @@ where
         for (j, above) in prev.iter().enumerate() {
             let shift = cost(i, j);
             let left = row.last().map_or(&[][..], Vec::as_slice);
-            let end = if shift <= k && !above.is_empty() {
-                (shift + above.len()).min(k + 1)
-            } else {
-                0
-            };
-            let mut counts = Vec::with_capacity(left.len().max(end));
-            counts.extend_from_slice(left);
-            counts.resize(left.len().max(end), T::zero());
-            if end > 0 {
-                for (to, &from) in counts[shift..end].iter_mut().zip(above) {
-                    *to += from;
-                }
+            let len = above.len().min((k + 1).saturating_sub(shift));
+            if len == 0 {
+                row.push(left.to_vec());
+                continue;
+            }
+            let mut counts = vec![T::zero(); left.len().max(shift + len)];
+            counts[..left.len()].copy_from_slice(left);
+            for (to, &from) in counts[shift..].iter_mut().zip(&above[..len]) {
+                *to += from;
             }
             row.push(counts);
         }
@@ -237,26 +226,24 @@ fn limiting_survival(x: f64) -> f64 {
             let (s, c) = theta.sin_cos();
             let y = PI * (1.0 + s * s);
             let w = 2.0 * PI * s * c / (y * (PI * s.min(c).powi(2)).sin()).sqrt();
-            (0.5 * (y + PI) * PI * s * s, w / PANELS as f64)
+            (0.5 * y * y, w)
         })
     });
-    let head = (-0.5 * PI * PI * x).exp();
-    if head == 0.0 {
-        return 0.0;
-    }
-    head * NODES.iter().map(|&(d, w)| w * (-d * x).exp()).sum::<f64>()
+    // Sum unscaled weights before dividing, also in the subnormal tail.
+    let terms = NODES.iter().map(|&(d, w)| w * (-d * x).exp());
+    terms.take_while(|&t| t > 0.0).fold(0.0, |sum, t| sum + t) / PANELS as f64
 }
 
+/// Join the interpolated limiting CDF to the direct survival integral.
 fn limiting_tails(x: f64) -> (f64, f64) {
     static SEAM: LazyLock<f64> = LazyLock::new(|| limiting_survival(SF_SWITCH));
     if x <= 0.0 {
         return (0.0, 1.0);
     }
     if x < SF_SWITCH {
-        // Interpolate ordered series values: adjacent f64 arguments can otherwise
-        // see independent roundoff larger than their probability increment.
+        // Direct subtraction magnifies adjacent CDF reversals in the SF.
         let bits = x.to_bits();
-        let base = bits / CDF_GRID * CDF_GRID;
+        let base = bits & !(CDF_GRID - 1);
         let lo = cdf_cvm_inf(f64::from_bits(base));
         let hi = cdf_cvm_inf(f64::from_bits(base + CDF_GRID));
         let t = (bits - base) as f64 / CDF_GRID as f64;

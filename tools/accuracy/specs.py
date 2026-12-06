@@ -3796,49 +3796,36 @@ _CVM_COUNTS: dict[tuple[int, int], tuple[int, int, list[int]]] = {}
 
 
 def _cvm_rank_counts(m: int, n: int) -> tuple[int, int, list[int]]:
-    """Pack the exact rank-path generating polynomial in byte-aligned integer digits."""
-    total = math.comb(m + n, m)
+    """Count pooled paths by squared CDF gap, packing one exact count per digit."""
+    s, g = m + n, math.gcd(m, n)
+    stride = g if (s // g) % 2 else 2 * g
+    total = math.comb(s, m)
     size = (total.bit_length() + 7) // 8
-    stride = math.gcd(m, n)
-    if (m + n) // stride % 2 == 0:
-        stride *= 2
-    # (offset, polynomial) at (i,j). A horizontal step costs m*j^2,
-    # a vertical step n*i^2, directly from the definition in pooled ranks.
-    row = [(0, 1) for _ in range(m + 1)]
-    for j in range(1, n + 1):
-        for i in range(1, m + 1):
-            a, x = row[i - 1]
-            b, y = row[i]
-            a += m * j**2
-            b += n * i**2
-            lo = min(a, b)
-            row[i] = (
-                lo,
-                (x << ((a - lo) // stride * 8 * size))
-                + (y << ((b - lo) // stride * 8 * size)),
-            )
-    lo, poly = row[-1]
-    raw = poly.to_bytes(((m * n) ** 2 - lo) // stride * size + size, "little")
+    row = [1] + [0] * m
+    for j in range(n + 1):
+        for i in range(m + 1):
+            # At each pooled rank, subtract the least square in the same residue class.
+            d = n * i - m * j
+            r = min(d % s, -d % s)
+            shift = (d**2 - r**2) // (s * stride)
+            row[i] = (row[i] + (row[i - 1] if i else 0)) << (8 * size * shift)
+    poly = row[-1]
+    raw = poly.to_bytes((poly.bit_length() + 7) // 8, "little")
     counts = [0]
     for j in range(0, len(raw), size):
         counts.append(counts[-1] + int.from_bytes(raw[j : j + size], "little"))
     assert counts[-1] == total
-    return lo, stride, counts
+    # The last coefficient counts paths at the maximum U.
+    return (m * n) ** 2 - (len(counts) - 2) * stride, stride, counts
 
 
 def r_cvm_2samp(m, n, u, sf=False):
     m, n = int(m), int(n)
     if m >= 10_000:
-        # Compare to the limiting law at the original T, including finite-size error.
         p = m * n
         t = (6 * u - p * (4 * p - 1)) / (6 * p * (m + n))
-
-        def transform(s):
-            y = mp.sqrt(2 * s)
-            phi = mp.sqrt(y / mp.sinh(y))
-            return (1 - phi if sf else phi) / s
-
-        return mp.invertlaplace(transform, t, method="stehfest")
+        cdf = r_cdf_cvm_inf(t)
+        return 1 - cdf if sf else cdf
     if (m, n) not in _CVM_COUNTS:
         _CVM_COUNTS[m, n] = _cvm_rank_counts(m, n)
     lo, stride, counts = _CVM_COUNTS[m, n]
@@ -6660,16 +6647,34 @@ add(
 )
 
 
-def cvm_rank_sample(rng: Random, lo: float, hi: float, sizes: str):
-    if sizes == "large":
-        m, n = rng.randint(10_000, 1_000_000), rng.randint(10_000, 1_000_000)
-    elif sizes == "balanced":
-        m = n = rng.choice([64, 96])
-    else:
-        m, n = rng.choice([(2, 200), (4, 200), (16, 19), (20, 20), (25, 26), (32, 32)])
-    p = m * n
-    t = math.exp(rng.uniform(math.log(lo), math.log(hi)))
-    return m, n, math.floor(p * ((4 * p - 1) / 6 + (m + n) * t))
+CVM_MODERATE = [(2, 200), (4, 200), (16, 19), (20, 20), (25, 26), (32, 32)]
+
+
+def cvm_rank_domain(
+    sizes: str, pairs: list[tuple[int, int]], lo: float, hi: float
+) -> Domain:
+    def sample(rng: Random) -> tuple[int, int, int]:
+        m, n = (
+            rng.choice(pairs)
+            if pairs
+            else (rng.randint(10_000, 1_000_000), rng.randint(10_000, 1_000_000))
+        )
+        p = m * n
+        return (
+            m,
+            n,
+            math.floor(p * ((4 * p - 1) / 6 + (m + n) * LU(lo, hi).sample(rng))),
+        )
+
+    return D(
+        sampler=sample,
+        label=f"{sizes}, T in [{lo}, {hi}] (log)",
+        pretty=f"{sizes}, T {IN} [{lo}, {hi}] (log)",
+        n=128,
+        # Four SciPy exact tables fit repeated runs in the timing budget.
+        bench_n=4 if pairs == CVM_MODERATE else None,
+        note="" if pairs else "cvm_limit",
+    )
 
 
 for f, sf in [("cdf_cvm_2samp", False), ("sf_cvm_2samp", True)]:
@@ -6687,25 +6692,10 @@ for f, sf in [("cdf_cvm_2samp", False), ("sf_cvm_2samp", True)]:
             pretty=nobreak("m, n", IN, Int(1, 8).pretty()) + ", full support",
             n=512,
         ),
-        *(
-            D(
-                sampler=lambda rng, a=a, b=b, group=group: cvm_rank_sample(
-                    rng, a, b, group
-                ),
-                label=f"{sizes}, T in [{a}, {b}] (log)",
-                pretty=f"{sizes}, T {IN} [{a}, {b}] (log)",
-                n=128,
-                # Four SciPy exact tables fit repeated runs in the timing budget.
-                bench_n=4 if group == "moderate" else None,
-                note="cvm_limit" if group == "large" else "",
-            )
-            for group, sizes, a, b in [
-                ("moderate", "moderate sizes", 0.06, 0.4),
-                ("moderate", "moderate sizes", 0.015, 2.0),
-                ("balanced", f"m = n {IN} {{64, 96}}", 0.015, 2.0),
-                ("large", "10,000 to 1,000,000 per sample", 0.015, 4.0),
-            ]
-        ),
+        cvm_rank_domain("moderate sizes", CVM_MODERATE, 0.06, 0.4),
+        cvm_rank_domain("moderate sizes", CVM_MODERATE, 0.015, 2.0),
+        cvm_rank_domain(f"m = n {IN} {{64, 96}}", [(64, 64), (96, 96)], 0.015, 2.0),
+        cvm_rank_domain("10,000 to 1,000,000 per sample", [], 0.015, 4.0),
         cpp=False,
         note="cvm_rank",
     )
@@ -8673,7 +8663,7 @@ NOTES |= {
         "The finite-sample reference counts pooled rank orders with integer polynomials. "
         "Moderate sample pairs are (2, 200), (4, 200), (16, 19), (20, 20), (25, 26), and (32, 32)."
     ),
-    "cvm_limit": "The large-sample reference inverts the limiting Laplace transform at the uncorrected statistic in 50-decimal arithmetic.",
+    "cvm_limit": "The large-sample reference evaluates the limiting Bessel series at the uncorrected statistic in 50-decimal arithmetic.",
     "cvm": (
         "Reference: the approximation for finite $`n`$ that it computes, eq. 1.8 of Cs\u00f6rg\u0151 and "
         "Faraway (1996), so this is the error of its evaluation, not of the approximation."

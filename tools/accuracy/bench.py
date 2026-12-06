@@ -265,7 +265,8 @@ def cvm_2samp(
         g = np.gcd(m, n)
         stride = np.where((m + n) // g % 2 == 0, 2 * g, g)
         top = (m * n) ** 2
-        k = top - ((top - np.floor(u) - 1) // stride) * stride
+        k = np.floor(u) + 1
+        k += (top - k) % stride
         q = _pval_cvm_2samp_exact(k, m, n)
     return q if sf else 1 - q
 
@@ -358,8 +359,6 @@ SCIPY_INT_ARGS: Final = {
     "kendalltauc": (0,),
     "ansari": (0, 1),
     "ansaric": (0, 1),
-
-
     "cdf_cvm_2samp": (0, 1),
     "sf_cvm_2samp": (0, 1),
     "mannwhitneyu": (0, 1),
