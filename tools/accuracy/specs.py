@@ -28,6 +28,7 @@ from typing import Any, ClassVar, Final, Protocol
 
 import flint
 import mpmath as mp
+import numpy as np
 from mpmath.libmp import NoConvergence
 
 DBL_MAX: Final = 1.7976931348623157e308
@@ -5940,8 +5941,11 @@ def r_mannwhitneyuc(m, n, u):
     return r_mannwhitneyu(m, n, m * n - math.ceil(u))
 
 
-def ansari_support(m: int, n: int) -> tuple[int, int]:
-    return (m + 1) ** 2 // 4, (m + n + 1) ** 2 // 4 - (n + 1) ** 2 // 4
+def ansari_support[T: (int, np.ndarray)](m: T, n: T) -> tuple[T, T]:
+    def min_score(k: T) -> T:
+        return (k + 1) // 2 * (k // 2 + 1)
+
+    return min_score(m), min_score(m + n) - min_score(n)
 
 
 def ansari_counts(m: int, n: int, w: int) -> tuple[int, int]:
@@ -5960,7 +5964,7 @@ def ansari_counts(m: int, n: int, w: int) -> tuple[int, int]:
 
     # Use FLINT for the larger packed integers.
     one = flint.fmpz(1) if m + n > 200 else 1
-    bits = total.bit_length() + 1
+    bits = total.bit_length()
     width = bits * (w - lo + 1)
     mask = (one << width) - 1
     rows = [one] + [one - 1] * m

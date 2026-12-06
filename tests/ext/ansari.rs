@@ -39,8 +39,14 @@ fn test_ansari_domain() {
 }
 
 #[test]
+fn test_ansari_maximum_mass() {
+    // The unique maximum-score subset has probability 1 / C(128, 64).
+    assert_eq!(ansaric(64, 64, 3103.0), 4.175_165_556_793_955e-38);
+}
+
+#[test]
 fn test_ansari_approximation() {
     let [p, q] = tails(100, 100, 4850.0);
-    assert!((p - 0.164).abs() < 0.002);
+    assert!((p - 0.1652).abs() < 0.002);
     assert_eq!(p + q, 1.0);
 }

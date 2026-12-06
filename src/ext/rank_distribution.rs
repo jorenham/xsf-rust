@@ -14,6 +14,12 @@ pub(super) const EXACT_WORK_LIMIT: u64 = 600_000;
 /// Binary shift of the least positive f64 subnormal.
 pub(super) const SUBNORMAL_SHIFT: u64 = MIN_SUBNORMAL_EXP.unsigned_abs() as u64;
 
+/// Bound the bit count for choosing m ranks from a pool of size s.
+pub(super) fn binomial_bit_bound(s: u64, m: u64) -> u64 {
+    // C(s,m) <= min(2^s, (e*s/m)^m) by the factorial bound in DLMF 5.6.1.
+    s.min(m * u64::from((s / m).ilog2() + 3))
+}
+
 /// Normalize fixed-width counts, using native division when both integers fit in f64 exactly.
 pub(super) fn exact_ratio(num: u128, denom: u128) -> f64 {
     if denom <= 1 << f64::MANTISSA_DIGITS {

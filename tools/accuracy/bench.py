@@ -217,11 +217,20 @@ def ansari(
         )
 
     k = np.floor(w)
-    mask = (m < 55) & (n < 55)
-    if np.all(mask):
-        return exact(m, n, k)
+    lo, hi = specs.ansari_support(m, n)
+    below = k < lo
+    inside = ~(below | (k >= hi))
+    p = np.where(below, float(upper), float(not upper))
+    small = (m < 55) & (n < 55)
+    mask = inside & small
+    if np.any(mask):
+        p[mask] = exact(m[mask], n[mask], k[mask])
+    mask = inside & ~small
+    if not np.any(mask):
+        return p
 
     # SciPy's untied asymptotic kernel, with the cutoff at the lattice midpoint.
+    m, n, k = m[mask], n[mask], k[mask]
     total = m + n
     s = total.astype(float)
     odd = total % 2
@@ -232,9 +241,7 @@ def ansari(
         (s + 2.0) * (s - 2.0) / (s - 1.0),
     ) * (m.astype(float) * n / 48.0)
     z = (k + 0.5 - mu) / np.sqrt(var)
-    p = sp.ndtr(-z if upper else z)
-    if np.any(mask):
-        p[mask] = exact(m[mask], n[mask], k[mask])
+    p[mask] = sp.ndtr(-z if upper else z)
     return p
 
 

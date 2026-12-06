@@ -1,7 +1,7 @@
 use num_bigint::BigUint;
 use num_traits::NumAssignRef;
 
-use super::rank_distribution::{EXACT_WORK_LIMIT, exact_ratio, rounded_div};
+use super::rank_distribution::{EXACT_WORK_LIMIT, binomial_bit_bound, exact_ratio, rounded_div};
 use crate::{comb, ndtr};
 
 /// Sum the k smallest scores in the paired rank sequence.
@@ -19,7 +19,7 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
     let s = m + n;
     let h = s / 2;
     let odd = s % 2;
-    let total = (h + odd) * (h + 1);
+    let total = min_score(s);
     let mut lo = min_score(m);
     let mut hi = total - min_score(n);
     let mut w = w.floor() as u64;
@@ -46,8 +46,7 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
 
     let (left, right) = (w - lo, hi - w - 1);
     let reflect = left > right;
-    // C(s,m) <= min(2^s, (e*s/m)^m).
-    let bits = s.min(m * u64::from((s / m).ilog2() + 3));
+    let bits = binomial_bit_bound(s, m);
     // The numerator sums at most four coefficient terms before subtraction.
     let fixed = bits + 2 <= u64::from(u128::BITS);
     let words = if fixed { 1 } else { bits.div_ceil(64) };
@@ -64,7 +63,7 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
         };
         let complement = upper ^ reflect;
         if bits + 2 <= u64::from(u64::BITS) {
-            let count = exact_count::<u64>(h, m, k, a, b);
+            let count = exact_count::<u64>(h, m, a, b);
             let denom = comb(s, m);
             return exact_ratio(
                 u128::from(if complement { denom - count } else { count }),
@@ -72,11 +71,11 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
             );
         }
         if fixed {
-            let count = exact_count::<u128>(h, m, k, a, b);
+            let count = exact_count::<u128>(h, m, a, b);
             let denom = comb(u128::from(s), u128::from(m));
             return exact_ratio(if complement { denom - count } else { count }, denom);
         }
-        let count = exact_count::<BigUint>(h, m, k, a, b);
+        let count = exact_count::<BigUint>(h, m, a, b);
         let denom = comb(BigUint::from(s), BigUint::from(m));
         return rounded_div(if complement { &denom - count } else { count }, &denom);
     }
@@ -129,14 +128,9 @@ fn two_sample_count(h: u64, odd: u64, k: u64) -> u128 {
 }
 
 /// Count subsets from 0,0,...,h-1,h-1, with cutoffs a and b for excluding or including the singleton.
-fn exact_count<T: Clone + NumAssignRef>(
-    h: u64,
-    m: u64,
-    excess: u64,
-    a: Option<u64>,
-    b: Option<u64>,
-) -> T {
-    let len = excess as usize + 1;
+fn exact_count<T: Clone + NumAssignRef>(h: u64, m: u64, a: Option<u64>, b: Option<u64>) -> T {
+    let prefix_len = |k: Option<u64>| k.map_or(0, |k| k as usize + 1);
+    let len = prefix_len(a.max(b));
     let mut rows = [vec![T::zero(); len], vec![T::zero(); len], vec![T::zero(); len]];
     rows[1][0] = T::one();
     for j in 1..=m as usize {
@@ -175,10 +169,9 @@ fn exact_count<T: Clone + NumAssignRef>(
         }
         rows.rotate_left(1);
     }
-    let len = |k: Option<u64>| k.map_or(0, |k| k as usize + 1);
-    rows[1][..len(a)]
+    rows[1][..prefix_len(a)]
         .iter()
-        .chain(&rows[0][..len(b)])
+        .chain(&rows[0][..prefix_len(b)])
         .fold(T::zero(), |mut sum, count| {
             sum += count;
             sum
@@ -191,12 +184,13 @@ fn exact_count<T: Clone + NumAssignRef>(
 ///
 /// $$ P(W \le w), \qquad W = \sum_{i=1}^{m} \min(R_i, m+n+1-R_i) $$
 ///
-/// where the $R_i$ are the pooled ranks of the first sample and both samples are independent
-/// draws from a common continuous distribution.
+/// where $m$ and $n$ are the first and second sample sizes, respectively, and the $R_i$ are
+/// the pooled ranks of the first sample. Both samples are independent draws from a common
+/// continuous distribution.
 ///
 /// - Support: integers from $L(m)$ to $L(m+n)-L(n)$, where $L(k)=\lfloor(k+1)^2/4\rfloor$
 /// - NaN if $m < 1$, $n < 1$, or $w$ is NaN
-/// - Approximate for some large $m$ and $n$
+/// - Approximate for some sample-size pairs
 ///
 /// # See also
 ///
@@ -212,12 +206,13 @@ pub fn ansari(m: i32, n: i32, w: f64) -> f64 {
 ///
 /// $$ P(W > w), \qquad W = \sum_{i=1}^{m} \min(R_i, m+n+1-R_i) $$
 ///
-/// where the $R_i$ are the pooled ranks of the first sample and both samples are independent
-/// draws from a common continuous distribution.
+/// where $m$ and $n$ are the first and second sample sizes, respectively, and the $R_i$ are
+/// the pooled ranks of the first sample. Both samples are independent draws from a common
+/// continuous distribution.
 ///
 /// - Support: integers from $L(m)$ to $L(m+n)-L(n)$, where $L(k)=\lfloor(k+1)^2/4\rfloor$
 /// - NaN if $m < 1$, $n < 1$, or $w$ is NaN
-/// - Approximate for some large $m$ and $n$
+/// - Approximate for some sample-size pairs
 ///
 /// # See also
 ///
