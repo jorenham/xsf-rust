@@ -5,10 +5,7 @@ use super::multivariate_t::{bivariate_t_cdf, trivariate_t_cdf_impl};
 use super::multivariate_t_cdf::{T_RELATIVE_TOLERANCE, student_box_probability, student_interval};
 use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, SQRT_TAU, neg_if_odd};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod, two_sum};
-use crate::xsf::{
-    BVN_EXPONENT_CUTOFF, BVN_HIGH_CORRELATION, bivariate_normal_cdf_impl, erfdiff, ndtr, ndtri,
-    stdtr, trivariate_normal_cdf,
-};
+use crate::xsf::{bivariate_normal_cdf_impl, erfdiff, ndtr, ndtri, stdtr, trivariate_normal_cdf};
 
 /// Binary64 unit roundoff.
 pub(super) const U: f64 = 0.5 * f64::EPSILON;
@@ -609,11 +606,7 @@ fn low_dimensional_box_probability(
     } else {
         TRIVARIATE_ABSOLUTE_TOLERANCE
     };
-    // Dividing the expansion cutoff mass by U gives a one-sided probability floor.
-    ((normal_pair
-        && one_sided
-        && (r12.abs() < BVN_HIGH_CORRELATION || value >= BVN_EXPONENT_CUTOFF.exp() / U))
-        || value > (CORNER_CANCELLATION_THRESHOLD * total).max(tol))
+    ((normal_pair && one_sided) || value > (CORNER_CANCELLATION_THRESHOLD * total).max(tol))
         .then_some(value.clamp(0.0, 1.0))
         .filter(|p| p.is_finite())
         // The log-density slope amplifies residual rounding in the tail.

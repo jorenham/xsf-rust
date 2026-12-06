@@ -36,9 +36,6 @@ use crate::xsf::cephes::ndtr;
 use crate::xsf::erfdiff;
 use crate::xsf::faddeeva::erfcx_nonneg;
 
-pub(crate) const BVN_HIGH_CORRELATION: f64 = 0.925;
-pub(crate) const BVN_EXPONENT_CUTOFF: f64 = -100.0;
-
 /// Handles degenerate cases for `bivariate_normal_sf` (infinite arguments or zero correlation).
 /// Returns `Some(p)` if a boundary case applies, `None` otherwise.
 fn bivariate_normal_sf_boundary(dh: f64, dk: f64, r: f64) -> Option<f64> {
@@ -197,7 +194,7 @@ fn bivariate_normal_sf_tail(h: f64, k: f64, r: f64, plus: f64) -> Option<f64> {
 /// - But `phid(-h)` underflows to 0 for `h > 37.7`, e.g. at `(38, 34, 0.9)`, so a result
 ///   that isn't positive is left to the rule below.
 fn bivariate_normal_sf_edge(h: f64, k: f64, r: f64) -> Option<f64> {
-    if !(r > 0.0 && r < BVN_HIGH_CORRELATION) {
+    if !(r > 0.0 && r < 0.925) {
         return None;
     }
     bivariate_normal_sf_tail(h, -k, -r, 1.0 - r)
@@ -301,7 +298,7 @@ pub(crate) fn bivariate_normal_cdf_impl(
     };
 
     // if abs(r) < 0.925, hs = ( h*h + k*k )/2; asr = asin(r)/2;
-    if r.abs() < BVN_HIGH_CORRELATION {
+    if r.abs() < 0.925 {
         let independent = ndtr(-h) * ndtr(-k);
         // Unlike in xsf, skip the correlation term once it is below half an ulp: in exact
         // arithmetic every integrand exponent is at most -max(h^2, k^2)/2, so the scaled
@@ -334,12 +331,14 @@ pub(crate) fn bivariate_normal_cdf_impl(
             let asr = -(bs / s2 + hk) / 2.0;
             let c = (4.0 - hk) / 8.0;
             let d = (12.0 - hk) / 80.0;
-            if asr > BVN_EXPONENT_CUTOFF {
+            // Unlike in xsf, keep the leading and quadrature terms down to underflow
+            // for covariance-derived pairs, where they can supply the entire tail.
+            if from_covariance || asr > -100.0 {
                 // if asr > -100, bvn = a*exp(asr)*(1-c*(bs-as)*(1-d*bs)/3+c*d*as^2); end
                 bvn =
                     a * asr.exp() * (1.0 - c * (bs - s2) * (1.0 - d * bs) / 3.0 + c * d * s2 * s2);
             }
-            if hk > BVN_EXPONENT_CUTOFF {
+            if hk > -100.0 {
                 // if hk  > -100, b = sqrt(bs); sp = sqrt(tp)*phid(-b/a);
                 let b = bs.sqrt();
                 let sp = tp.sqrt() * ndtr(-b / a);
@@ -355,7 +354,7 @@ pub(crate) fn bivariate_normal_cdf_impl(
                 for x_ij in [1.0 - x_i, 1.0 + x_i] {
                     let xs_i = (a * x_ij) * (a * x_ij);
                     let asr_i = -(bs / xs_i + hk) / 2.0;
-                    if asr_i <= BVN_EXPONENT_CUTOFF {
+                    if !from_covariance && asr_i <= -100.0 {
                         continue;
                     }
                     let sp = 1.0 + c * xs_i * (1.0 + 5.0 * d * xs_i);

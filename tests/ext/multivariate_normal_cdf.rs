@@ -37,6 +37,9 @@ fn test_multivariate_normal_cdf_near_unit_tail() {
         [9.863_528e-58, 1.287_464e-57, 4.411_104e-57],
         rtol = 1e-6
     );
+
+    let corner = multivariate_normal_cdf(&lower, &[-0.3; 2], &[1.0, -0.999, -0.999, 1.0]);
+    xsref::np_assert_allclose!([corner], [3.188_337_604_511_335e-44], rtol = 1e-12);
 }
 
 #[test]
