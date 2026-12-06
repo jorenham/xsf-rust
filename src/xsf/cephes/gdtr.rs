@@ -16,16 +16,14 @@ fn gamma_dist<const UPPER: bool>(a: f64, b: f64, x: f64) -> f64 {
         return f64::NAN;
     }
     let t = a * x;
-    let split_range = pow2(-484).to_bits()..pow2(511).to_bits();
-    // Bound the linear and quadratic terms of the log-density change.
-    let dx = if t <= pow2(52)
-        && (b - t).abs() <= pow2(26)
-        && split_range.contains(&a.to_bits())
-        && split_range.contains(&x.to_bits())
-    {
-        two_prod_split(a, x).1
-    } else {
-        0.0
+    let dx = move || {
+        // The lowest product bit is 2^(-2*(484+52)), and high products are at most 2^1022.
+        let split_range = pow2(-484).to_bits()..pow2(511).to_bits();
+        if split_range.contains(&a.to_bits()) && split_range.contains(&x.to_bits()) {
+            Some(two_prod_split(a, x).1)
+        } else {
+            None
+        }
     };
     if UPPER {
         igamc_with_fac(b, t, dx, igam_value_fac)
