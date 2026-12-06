@@ -49,6 +49,11 @@ from domain_diff import (
 )
 from scipy import special as sp
 from scipy import stats as st
+from scipy._lib._array_api import array_namespace
+from scipy.stats._hypotests import (
+    _pval_cvm_2samp_asymptotic,  # pyrefly: ignore [missing-module-attribute]
+    _pval_cvm_2samp_exact,  # pyrefly: ignore [missing-module-attribute]
+)
 from scipy.stats._mannwhitneyu import _MWU  # pyrefly: ignore [missing-module-attribute]
 from scipy.stats._morestats import _ABW  # pyrefly: ignore [missing-module-attribute]
 from scipy.stats._mstats_basic import _kendall_p_exact  # pyrefly: ignore [missing-module-attribute]
@@ -245,6 +250,26 @@ def ansari(
     return p
 
 
+def cvm_2samp(
+    m: np.ndarray, n: np.ndarray, u: np.ndarray, *, sf: bool = False
+) -> object:
+    if np.all((m >= 64) & (n >= 64)):
+        # On the two large-size domains SciPy's exact table exceeds the timing budget.
+        a, b = m.astype(float), n.astype(float)
+        p, s = a * b, a + b
+        t = (u / p - (4 * p - 1) / 6) / s
+        q = _pval_cvm_2samp_asymptotic(t, s, a, b, p, xp=array_namespace(t))
+    else:
+        # SciPy floors the transformed threshold. Pass the next U lattice point
+        # so the inclusive comparison implements a strict SF even in a gap.
+        g = np.gcd(m, n)
+        stride = np.where((m + n) // g % 2 == 0, 2 * g, g)
+        top = (m * n) ** 2
+        k = top - ((top - np.floor(u) - 1) // stride) * stride
+        q = _pval_cvm_2samp_exact(k, m, n)
+    return q if sf else 1 - q
+
+
 def mannwhitneyu(
     m: np.ndarray, n: np.ndarray, u: np.ndarray, *, upper: bool = False
 ) -> object:
@@ -280,6 +305,7 @@ SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
     "ansaric": partial(ansari, upper=True),
     "assoc_legendre_p": sp.assoc_legendre_p,
     "assoc_legendre_p_norm": partial(sp.assoc_legendre_p, norm=True),
+    "cdf_cvm_2samp": cvm_2samp,
     "cosine_cdf": st.cosine.cdf,
     "cosine_invcdf": st.cosine.ppf,
     "genhyperbolic_logpdf": st.genhyperbolic.logpdf,
@@ -298,6 +324,7 @@ SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
     "legendre_p": sp.legendre_p,
     "mannwhitneyu": mannwhitneyu,
     "mannwhitneyuc": partial(mannwhitneyu, upper=True),
+    "sf_cvm_2samp": partial(cvm_2samp, sf=True),
     "smirnovc": smirnovc,
     "smirnovci": smirnovci,
     "smirnovp": smirnovp,
@@ -331,6 +358,10 @@ SCIPY_INT_ARGS: Final = {
     "kendalltauc": (0,),
     "ansari": (0, 1),
     "ansaric": (0, 1),
+
+
+    "cdf_cvm_2samp": (0, 1),
+    "sf_cvm_2samp": (0, 1),
     "mannwhitneyu": (0, 1),
     "mannwhitneyuc": (0, 1),
     "sph_harm_y": (0, 1),
@@ -352,7 +383,7 @@ HEADER: Final = """\
 
 Nanoseconds per call of xsf-rust and the C++ [xsf](https://github.com/scipy/xsf)
 (commit [`{short}`](https://github.com/scipy/xsf/tree/{commit})) over the
-[accuracy domains](accuracy.md), with {points:,} scrambled Sobol points per domain.
+[accuracy domains](accuracy.md), with up to {points:,} scrambled Sobol points per domain.
 
 Typical spread across repeats was {spread}. Absolute times vary by run and machine,
 so compare ratios.
@@ -858,7 +889,7 @@ def measure(
         for i, dom in enumerate(spec.domains):
             desc = dom.desc(spec.args)
             domain_seed = zlib.crc32(f"{seed}:{spec.name}: {desc}".encode())
-            xs = sample(spec.name, i, points, domain_seed)
+            xs = sample(spec.name, i, min(points, dom.bench_n or points), domain_seed)
             inp = accuracy.dump_input([(dom.call or spec.func, x) for x in xs])
             has_cpp = spec.cpp and dom.cpp
             cmds = [rust, cpp] if has_cpp else [rust]

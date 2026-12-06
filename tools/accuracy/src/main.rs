@@ -619,6 +619,8 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
         ("geninvgauss_logpdf", &[x, p, b]) => xsf::geninvgauss_logpdf(x, p, b),
         ("genhyperbolic_pdf", &[x, p, a, b]) => xsf::genhyperbolic_pdf(x, p, a, b),
         ("genhyperbolic_logpdf", &[x, p, a, b]) => xsf::genhyperbolic_logpdf(x, p, a, b),
+        ("cdf_cvm_2samp", &[m, n, u]) => xsf::cdf_cvm_2samp(m as i32, n as i32, u),
+        ("sf_cvm_2samp", &[m, n, u]) => xsf::sf_cvm_2samp(m as i32, n as i32, u),
         ("cdf_cvm_inf", &[x]) => xsf::cdf_cvm_inf(x),
         ("cdf_cvm", &[x, n]) => xsf::cdf_cvm(x, n as i32),
         ("ansari", &[m, n, w]) => xsf::ansari(m as i32, n as i32, w),
