@@ -1965,6 +1965,7 @@ pub fn cdf_cvm_inf(x: f64) -> f64 {
     total
 }
 
+// G and H from equation 1.10 in Csorgo and Faraway (1996).
 // Unlike in xsf, share the Bessel values and exponential between G and H.
 fn psi1_gh<const WITH_H: bool>(y: f64) -> (f64, f64) {
     let z = y * y / 4.0;
