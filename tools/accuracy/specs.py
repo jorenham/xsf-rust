@@ -5945,7 +5945,7 @@ def ansari_support(m: int, n: int) -> tuple[int, int]:
 
 
 def ansari_counts(m: int, n: int, w: int) -> tuple[int, int]:
-    """Pack an independent subset-sum DP in Python integers, one field per score."""
+    """Pack an exact subset-sum DP, one integer field per score."""
     total = math.comb(m + n, m)
     lo, hi = ansari_support(m, n)
     if w < lo or w >= hi:
@@ -5954,51 +5954,23 @@ def ansari_counts(m: int, n: int, w: int) -> tuple[int, int]:
     scores = [1 + i // 2 for i in range(m + n)]
     reflect = w - lo > hi - w - 1
     if reflect:
-        w = m * (scores[-1] + 1) - w - 1
-        lo = m * (scores[-1] + 1) - hi
-        scores = [scores[-1] + 1 - r for r in reversed(scores)]
+        c = scores[-1] + 1
+        lo, w = m * c - hi, m * c - w - 1
+        scores = [c - r for r in reversed(scores)]
 
+    # Use FLINT for the larger packed integers.
+    one = flint.fmpz(1) if m + n > 200 else 1
     bits = total.bit_length() + 1
     width = bits * (w - lo + 1)
-    mask = (1 << width) - 1
-    rows = [1] + [0] * m
+    mask = (one << width) - 1
+    rows = [one] + [one - 1] * m
     for i, r in enumerate(scores, 1):
         for j in range(min(i, m), 0, -1):
             shift = bits * (r - scores[j - 1])
             if shift < width:
                 rows[j] = (rows[j] + (rows[j - 1] << shift)) & mask
-    count = rows[m] % ((1 << bits) - 1)
+    count = int(rows[m] % ((one << bits) - 1))
     return (total - count if reflect else count), total
-
-
-def ansari_large_counts(m: int, n: int, w: int) -> tuple[int, int]:
-    """Multiply two distinct-score Gaussian polynomials with exact FLINT integers."""
-    h, odd = divmod(m + n, 2)
-    total = math.comb(m + n, m)
-    # Use a base bigger than any probability numerator, even when summing all digits.
-    bits = total.bit_length() + 1
-    base = flint.fmpz(1) << bits
-    q = [flint.fmpz(1)]
-    for j in range(1, h // 2 + 1):
-        # Evaluate the Gaussian-binomial product at the packing base.
-        v = q[-1]
-        q.append(((v << (bits * (h - j + 1))) - v) // ((base << (bits * (j - 1))) - 1))
-
-    def count(k: int, limit: int) -> int:
-        if limit < 0:
-            return 0
-        packed = flint.fmpz(0)
-        for j in range(max(0, k - h), min(k, h) + 1):
-            i = k - j
-            # The two groups each have scores 1, ..., h.
-            shift = j * (j + 1) // 2 + i * (i + 1) // 2
-            if shift <= limit:
-                product = q[min(i, h - i)] * q[min(j, h - j)]
-                packed += product << (bits * shift)
-        mask = (flint.fmpz(1) << (bits * (limit + 1))) - 1
-        return int((packed & mask) % (base - 1))
-
-    return count(m, w) + (count(m - 1, w - h - 1) if odd else 0), total
 
 
 def r_ansari(m, n, w, upper=False):
@@ -6006,8 +5978,7 @@ def r_ansari(m, n, w, upper=False):
     if m > n:
         w = (m + n + 1) ** 2 // 4 - w - 1
         m, n, upper = n, m, not upper
-    counts = ansari_counts if m + n <= 200 else ansari_large_counts
-    count, total = counts(m, n, w)
+    count, total = ansari_counts(m, n, w)
     return mp.mpf(total - count if upper else count) / total
 
 

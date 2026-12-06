@@ -1,14 +1,15 @@
 use num_bigint::BigUint;
 use num_traits::NumAssignRef;
 
-use super::mannwhitneyu::EXACT_WORK_LIMIT;
-use super::rank_distribution::rounded_div;
+use super::rank_distribution::{EXACT_WORK_LIMIT, exact_ratio, rounded_div};
 use crate::{comb, ndtr};
 
+/// Sum the k smallest scores in the paired rank sequence.
 fn min_score(k: u64) -> u64 {
     k.div_ceil(2) * (k / 2 + 1)
 }
 
+/// Evaluate a tail at the integer cutoff, using the smaller sample.
 fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
     if m < 1 || n < 1 || w.is_nan() {
         return f64::NAN;
@@ -53,22 +54,17 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
     // Size-only dispatch keeps one distribution across the support.
     let slots = (hi - lo).div_ceil(2);
     if slots <= EXACT_WORK_LIMIT / words / m {
-        let (limit, offset, singleton) = if reflect {
-            (m * (h + odd) - w - 1, odd, 0)
-        } else {
-            (w - m, 0, h)
-        };
-        let excess = left.min(right);
-        let count = |k| limit.checked_sub(min_score(k) - k + k * offset);
-        let a = count(m);
-        let b = if odd == 0 {
-            None
-        } else {
-            count(m - 1).and_then(|k| k.checked_sub(singleton))
+        let k = left.min(right);
+        let r = m.div_ceil(2);
+        // The odd singleton replaces the last score in a minimum subset.
+        let (a, b) = match (odd, reflect) {
+            (0, _) => (Some(k), None),
+            (_, false) => (Some(k), k.checked_sub(h + 1 - r)),
+            (_, true) => (k.checked_sub(r), Some(k)),
         };
         let complement = upper ^ reflect;
         if bits + 2 <= u64::from(u64::BITS) {
-            let count = exact_count::<u64>(h, m, excess, a, b);
+            let count = exact_count::<u64>(h, m, k, a, b);
             let denom = comb(s, m);
             return exact_ratio(
                 u128::from(if complement { denom - count } else { count }),
@@ -76,11 +72,11 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
             );
         }
         if fixed {
-            let count = exact_count::<u128>(h, m, excess, a, b);
+            let count = exact_count::<u128>(h, m, k, a, b);
             let denom = comb(u128::from(s), u128::from(m));
             return exact_ratio(if complement { denom - count } else { count }, denom);
         }
-        let count = exact_count::<BigUint>(h, m, excess, a, b);
+        let count = exact_count::<BigUint>(h, m, k, a, b);
         let denom = comb(BigUint::from(s), BigUint::from(m));
         return rounded_div(if complement { &denom - count } else { count }, &denom);
     }
@@ -103,6 +99,7 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
 
 /// Standardized fourth cumulant of a sum sampled without replacement.
 fn excess_kurtosis(m: f64, s: f64, h: f64, odd: f64) -> f64 {
+    // Central moments of a discrete uniform, shifted for the odd singleton.
     let v = (h * h - 1.0) / 12.0;
     let d = (h + 1.0) / 2.0;
     let a = odd * d / s;
@@ -115,6 +112,7 @@ fn excess_kurtosis(m: f64, s: f64, h: f64, odd: f64) -> f64 {
     let p2 = p1 * (m - 1.0) / (s - 1.0);
     let p3 = p2 * (m - 2.0) / (s - 2.0);
     let p4 = p3 * (m - 3.0) / (s - 3.0);
+    // Expand the fourth power by partitions of four sampled indices.
     let e4 = (p1 - 7.0 * p2 + 12.0 * p3 - 6.0 * p4) * (m4 / (m2 * m2)) + 3.0 * (p2 - 2.0 * p3 + p4);
     e4 / (p1 - p2).powi(2) - 3.0
 }
@@ -128,14 +126,6 @@ fn two_sample_count(h: u64, odd: u64, k: u64) -> u128 {
     };
     (2 * (triangle(k) - 2 * triangle(k - h) + triangle(k - 2 * h)) - (k / 2 + 1).min(h)
         + i128::from(2 * odd) * (k - h + 1).clamp(0, h)) as u128
-}
-
-fn exact_ratio(num: u128, denom: u128) -> f64 {
-    if denom <= 1 << f64::MANTISSA_DIGITS {
-        num as f64 / denom as f64
-    } else {
-        rounded_div(num.into(), &denom.into())
-    }
 }
 
 /// Count subsets from 0,0,...,h-1,h-1, with cutoffs a and b for excluding or including the singleton.
@@ -198,16 +188,18 @@ fn exact_count<T: Clone + NumAssignRef>(
 /// Cumulative distribution function of the Ansari-Bradley $W$ null distribution
 ///
 /// # Definition
+///
 /// $$ P(W \le w), \qquad W = \sum_{i=1}^{m} \min(R_i, m+n+1-R_i) $$
 ///
-/// where $R_i$ is the pooled rank of the $i$th observation of the first sample, and both
-/// samples consist of independent draws from a common continuous distribution.
+/// where the $R_i$ are the pooled ranks of the first sample and both samples are independent
+/// draws from a common continuous distribution.
 ///
 /// - Support: integers from $L(m)$ to $L(m+n)-L(n)$, where $L(k)=\lfloor(k+1)^2/4\rfloor$
 /// - NaN if $m < 1$, $n < 1$, or $w$ is NaN
 /// - Approximate for some large $m$ and $n$
 ///
 /// # See also
+///
 /// - [`ansaric`]: Survival function
 #[must_use]
 pub fn ansari(m: i32, n: i32, w: f64) -> f64 {
@@ -217,16 +209,18 @@ pub fn ansari(m: i32, n: i32, w: f64) -> f64 {
 /// Survival function of the Ansari-Bradley $W$ null distribution
 ///
 /// # Definition
+///
 /// $$ P(W > w), \qquad W = \sum_{i=1}^{m} \min(R_i, m+n+1-R_i) $$
 ///
-/// where $R_i$ is the pooled rank of the $i$th observation of the first sample, and both
-/// samples consist of independent draws from a common continuous distribution.
+/// where the $R_i$ are the pooled ranks of the first sample and both samples are independent
+/// draws from a common continuous distribution.
 ///
 /// - Support: integers from $L(m)$ to $L(m+n)-L(n)$, where $L(k)=\lfloor(k+1)^2/4\rfloor$
 /// - NaN if $m < 1$, $n < 1$, or $w$ is NaN
 /// - Approximate for some large $m$ and $n$
 ///
 /// # See also
+///
 /// - [`ansari`]: Cumulative distribution function
 #[must_use]
 pub fn ansaric(m: i32, n: i32, w: f64) -> f64 {

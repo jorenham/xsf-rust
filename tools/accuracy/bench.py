@@ -206,9 +206,10 @@ def ansari(
 ) -> object:
     def exact(a: np.ndarray, b: np.ndarray, k: np.ndarray) -> np.ndarray:
         # Build a fresh distribution for each input, as in the Rust calls.
+        tail = _ABW.sf if upper else _ABW.cdf
         return np.fromiter(
             (
-                _ABW().sf(int(x) + 1, i, j) if upper else _ABW().cdf(int(x), i, j)
+                tail(_ABW(), int(x) + upper, i, j)
                 for i, j, x in zip(a, b, k, strict=True)
             ),
             dtype=float,
@@ -221,8 +222,9 @@ def ansari(
         return exact(m, n, k)
 
     # SciPy's untied asymptotic kernel, with the cutoff at the lattice midpoint.
-    s = (m + n).astype(float)
-    odd = (m + n) % 2
+    total = m + n
+    s = total.astype(float)
+    odd = total % 2
     mu = m * (s + 2.0 + odd / s) / 4.0
     var = np.where(
         odd,
@@ -320,8 +322,6 @@ SCIPY_INT_ARGS: Final = {
     "assoc_legendre_p_norm": (0, 1),
     "kendalltau": (0,),
     "kendalltauc": (0,),
-
-
     "ansari": (0, 1),
     "ansaric": (0, 1),
     "mannwhitneyu": (0, 1),

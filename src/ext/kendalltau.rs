@@ -6,7 +6,9 @@ use num_traits::NumAssignRef;
 use crate::utils::{SQRT_FRAC_2_PI, pow2};
 use crate::{comb, factorial, ndtr};
 
-use super::rank_distribution::{SUBNORMAL_SHIFT, lattice_saddlepoint_tail, log_sinhc, rounded_div};
+use super::rank_distribution::{
+    SUBNORMAL_SHIFT, exact_ratio, lattice_saddlepoint_tail, log_sinhc, rounded_div,
+};
 
 /// Largest n for which n! fits in a u128.
 const FIXED_FACTORIAL_LIMIT: u64 = 34;
@@ -73,10 +75,7 @@ fn exact_tail(n: u64, k: u64, complement: bool) -> f64 {
     if n <= FIXED_FACTORIAL_LIMIT {
         let (count, denom) = tail_count(n, k);
         let num = if complement { denom - count } else { count };
-        if denom <= 1 << f64::MANTISSA_DIGITS {
-            return num as f64 / denom as f64;
-        }
-        return rounded_div(num.into(), &denom.into());
+        return exact_ratio(num, denom);
     }
 
     let denom = factorial(BigUint::from(n));
