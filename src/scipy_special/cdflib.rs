@@ -113,8 +113,7 @@ pub fn stdtridf(p: f64, t: f64) -> f64 {
             let u = (2.0 * d) / (g1 + (g1 * g1 + 4.0 * g2 * d).sqrt());
             if (0.001..=0.5).contains(&u) {
                 let (lo, hi) = ((1.25 * u).recip(), (0.75 * u).recip());
-                // The ratio approximates log(tail / q) / 2 near the root.
-                // Multiplying by df cancels the leading 1/df curvature there.
+                // ~ df ln(tail / q) / 2, without the leading 1/df curvature near the root
                 let residual = |df| {
                     let tail = crate::stdtr(df, -abs_t);
                     df * ((tail - q) / (tail + q))
