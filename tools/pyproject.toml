@@ -14,6 +14,7 @@ dev = [
   "numpy==2.5.5",
   "polars==2.1.0",
   "pyrefly==1.5.0",
+  "pytest==9.2.0",
   "python-flint==0.9.0",
   "ruff==0.17.6",
   "scipy==1.18.1",
