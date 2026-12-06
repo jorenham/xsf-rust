@@ -1618,10 +1618,12 @@ fn hyp2f1_recur_dd(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd) -> Option<Scaled> {
     if err_of(poly) <= HYP2F1_RECUR_TOL {
         return poly;
     }
-    if x >= HYP2F1_RECUR_NEAR1 && a.hi > 0.0 && a <= Dd::ONE {
-        if let Some(y) = short_direct(a, b, c, w) {
-            return Some(y);
-        }
+    if x >= HYP2F1_RECUR_NEAR1
+        && a.hi > 0.0
+        && a <= Dd::ONE
+        && let Some(y) = short_direct(a, b, c, w)
+    {
+        return Some(y);
     }
     // the 1/x transformation (step 4), or the 1/t transformation (step 5)
     let try_recip = || recip_of_x(a, b, c, x, ln_1mx, false);

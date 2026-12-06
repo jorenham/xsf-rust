@@ -1981,10 +1981,12 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // c = -0.6875 gives c - a = -1.0625, c - b = -0.9375).
     if c - a < a && c - b < b {
         // Unlike in xsf, for a, b < 0 and c < -2, first try a tail-bounded Pfaff series.
-        if c < -2.0 && a < 0.0 && b < 0.0 {
-            if let Some(value) = hyp2f1_pfaff_small_negative(a, b, c, z) {
-                return value;
-            }
+        if c < -2.0
+            && a < 0.0
+            && b < 0.0
+            && let Some(value) = hyp2f1_pfaff_small_negative(a, b, c, z)
+        {
+            return value;
         }
         let prefactor = (1.0 - z).powf(c - a - b);
         // Unlike in xsf, check Euler roundoff and try a recurrence and connection if needed.
@@ -2826,37 +2828,40 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> (C64, bool) {
     // Unlike in xsf, compare with the integer limit where pole rounding can dominate.
     // Pole roundoff scales as eps / offset^2, while the limit error scales as offset.
     let near = near_integer && balance.abs() <= HYP2F1_MAXITER as f64;
-    if near && offset >= HYP2F1_EPS {
-        if let Some((limit, error)) = hyp2f1_transform1_near_limit(a, b, c, z, offset, selected.0) {
-            selected = (limit, error > HYP2F1_ETHRESH);
-        }
+    if near
+        && offset >= HYP2F1_EPS
+        && let Some((limit, error)) = hyp2f1_transform1_near_limit(a, b, c, z, offset, selected.0)
+    {
+        selected = (limit, error > HYP2F1_ETHRESH);
     }
     // Unlike in xsf, try continuation if the best series sum before the limit check is lossy.
-    if estimate.is_lossy() {
-        if let Some(continued) = hyp2f1_continuation_estimate(a, b, c, z, selected.0.into()) {
-            selected = (continued.value, continued.exceeds_endpoint_tolerance());
-        }
+    if estimate.is_lossy()
+        && let Some(continued) = hyp2f1_continuation_estimate(a, b, c, z, selected.0.into())
+    {
+        selected = (continued.value, continued.exceeds_endpoint_tolerance());
     }
     let (mut result, lossy) = selected;
     // Unlike in xsf, check with the pole offsets retained near an upper pole.
     let pole = |p| pole_rounding(p) > f64::EPSILON.sqrt();
-    if near && balance.round() > 0.0 && [a, b].into_iter().any(pole) {
-        if let Some(check) = hyp2f1_transform1_offset(a, b, c, w) {
-            if !result.is_finite() {
-                result = hyp2f1_transform1_limiting_case(a, b, c, z, true, false)
-                    .0
-                    .value;
-            }
-            let value = check.keep_if_close(result);
-            return retry(
-                value,
-                if value == result {
-                    lossy
-                } else {
-                    check.exceeds_endpoint_tolerance()
-                },
-            );
+    if near
+        && balance.round() > 0.0
+        && [a, b].into_iter().any(pole)
+        && let Some(check) = hyp2f1_transform1_offset(a, b, c, w)
+    {
+        if !result.is_finite() {
+            result = hyp2f1_transform1_limiting_case(a, b, c, z, true, false)
+                .0
+                .value;
         }
+        let value = check.keep_if_close(result);
+        return retry(
+            value,
+            if value == result {
+                lossy
+            } else {
+                check.exceeds_endpoint_tolerance()
+            },
+        );
     }
     // Unlike in xsf, retry with paired 1 - z for cancellation or pole loss.
     let value =
@@ -3147,10 +3152,11 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         None => (series, series.value.into()),
     };
     // Unlike in xsf, retry with Lopez-Temme where its tail is bounded.
-    if z.re < 1.0 && series.is_lossy() {
-        if let Some(value) = hyp2f1_lopez_temme_retry(a, b, c, z, series.cancellation) {
-            return value;
-        }
+    if z.re < 1.0
+        && series.is_lossy()
+        && let Some(value) = hyp2f1_lopez_temme_retry(a, b, c, z, series.cancellation)
+    {
+        return value;
     }
     // Unlike in xsf, continue the Maclaurin series analytically if the 1/z series cancel.
     let value = if series.is_lossy() {
@@ -3177,10 +3183,12 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let w = 1.0 - z;
     let value = hyp2f1_near_balance_retry(a, b, c, w, value, series.cancellation, z.re > 1.0);
     // Unlike in xsf, check a surviving early partial sum with the convergent 1 - z connection.
-    if exhausted && value == unpaired.value && w.norm() < 1.0 {
-        if let Some(check) = hyp2f1_transform1_offset(a, b, c, w) {
-            return check.keep_if_close(value);
-        }
+    if exhausted
+        && value == unpaired.value
+        && w.norm() < 1.0
+        && let Some(check) = hyp2f1_transform1_offset(a, b, c, w)
+    {
+        return check.keep_if_close(value);
     }
     value
 }
@@ -3472,10 +3480,10 @@ impl Hyp2F1Arg for num_complex::Complex<f64> {
     #[inline]
     fn hyp2f1(self, a: f64, b: f64, c: f64) -> Self {
         // Unlike in xsf, exactly real arguments can use the symmetric real fast path.
-        if self.im == 0.0 {
-            if let Some(value) = hyp2f1_symmetric_real(a, b, c, self.re) {
-                return Self::new(value, 0.0);
-            }
+        if self.im == 0.0
+            && let Some(value) = hyp2f1_symmetric_real(a, b, c, self.re)
+        {
+            return Self::new(value, 0.0);
         }
         self.via(|z| hyp2f1_c64(a, b, c, z))
     }

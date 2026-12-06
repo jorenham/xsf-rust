@@ -1002,10 +1002,12 @@ pub(crate) fn incbet_tail<const LOG: bool>(
                 break 'done incbet_basym(a, b, l.hi);
             }
             // Unlike in xsf, use a compensated Stirling prefactor when B(a, b) must be subnormal.
-            if !flag && lambda.is_none() && incbet_use_deep_tail(a, b, || l.hi) {
-                if let Some(p) = incbet_deep_tail(a, b, x, xc, l) {
-                    break 'done p;
-                }
+            if !flag
+                && lambda.is_none()
+                && incbet_use_deep_tail(a, b, || l.hi)
+                && let Some(p) = incbet_deep_tail(a, b, x, xc, l)
+            {
+                break 'done p;
             }
         }
 

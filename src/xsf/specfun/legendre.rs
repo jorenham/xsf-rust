@@ -146,10 +146,13 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     // shrink by at least half when |x|(v+1) <= 1, excluding other roots.
     let linear_seed = v0 == 0.0 && (vx == f64::from(mx) + 1.0 || x.abs() * (vx + 1.0) <= 1.0);
     // Unlike in xsf, round subnormal odd values once using the integer origin slope.
-    if linear_seed && x.is_subnormal() && nv > mx && (nv - mx) % 2 == 1 {
-        if let Some(value) = lpmv_origin_subnormal(x, m, nv) {
-            return value;
-        }
+    if linear_seed
+        && x.is_subnormal()
+        && nv > mx
+        && (nv - mx) % 2 == 1
+        && let Some(value) = lpmv_origin_subnormal(x, m, nv)
+    {
+        return value;
     }
     // Unlike in xsf, factor the first quadratic and cubic above the diagonal
     // from the Ferrers Rodrigues formula (DLMF 14.7.10).

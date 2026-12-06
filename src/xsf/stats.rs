@@ -720,12 +720,11 @@ fn stdtri_tail_fraction(a: f64, w: Dd, x: Dd) -> Option<Dd> {
         }
         // The initial gap bounds the remaining loss. At 8 eps per pair over 128 pairs,
         // a gap of 2^-17 budgets eps/128 for roundoff and leaves eps/128 for truncation.
-        if gap <= const { pow2(-17) } {
-            if let Some(loss) =
+        if gap <= const { pow2(-17) }
+            && let Some(loss) =
                 stdtri_fraction_rest(a.hi, z.hi, k + 2, prev_den.hi / next_den.hi, gap)
-            {
-                return Some((next_num - loss * next_num) / (next_den * x));
-            }
+        {
+            return Some((next_num - loss * next_num) / (next_den * x));
         }
         (num, den) = (next_num, next_den);
         // Keep the cross products in range with a common, exact scale.
@@ -748,7 +747,7 @@ fn stdtri_fraction_coeff<T: Copy + core::ops::Add<f64, Output = T>>(
 ) -> (T, T) {
     let m = f64::from((k - 1) / 2);
     let b = a + m;
-    let n = if k % 2 == 0 {
+    let n = if k.is_multiple_of(2) {
         num(m + 1.0, b + 0.5)
     } else {
         num(m + 0.5, b)

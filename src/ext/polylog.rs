@@ -162,7 +162,7 @@ fn scaled_negative_series(s: f64, x: f64, peak: u32) -> f64 {
     let k = f64::from(peak);
     // Split the peak magnitude exp(k*x - s*ln(k)) so the sum can absorb one factor first.
     let scale = ((-s / k).mul_add(k.ln(), x) * (0.5 * k)).exp();
-    let sign = if peak % 2 == 0 { 1.0 } else { -1.0 };
+    let sign = if peak.is_multiple_of(2) { 1.0 } else { -1.0 };
     ((sign * sum) * scale) * scale
 }
 

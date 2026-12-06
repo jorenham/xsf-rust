@@ -212,12 +212,11 @@ pub(super) fn box_probability(lower: &[f64], upper: &[f64], cov: &[f64], df: f64
     }
     let d = m - usize::from(!student);
     let budget = BOX_POINT_BUDGET.min(CONDITIONAL_EVALUATION_BUDGET / d);
-    if !student {
-        if let Some(value) =
+    if !student
+        && let Some(value) =
             chain_box_probability(&cov, &bounds, budget, |chain| chain.box_mass(1.0))
-        {
-            return p * value;
-        }
+    {
+        return p * value;
     }
     // Integration uses the unshifted covariance.
     let ordered = fast

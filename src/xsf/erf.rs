@@ -81,10 +81,11 @@ pub(super) fn gaussian_tail<const UNSCALED: bool>(z: C64) -> C64 {
     let (x_abs, y_abs) = (z.re.abs(), z.im.abs());
     // Unlike in xsf, try certifying overflow before evaluation in this wedge,
     // where the exact Gaussian factor exceeds MAX.
-    if y_abs >= 64.0 && x_abs <= y_abs * 0.5 {
-        if let Some(result) = erfc_overflow(z, k) {
-            return result;
-        }
+    if y_abs >= 64.0
+        && x_abs <= y_abs * 0.5
+        && let Some(result) = erfc_overflow(z, k)
+    {
+        return result;
     }
     let result = faddeeva::erfc_c64::<UNSCALED>(z * (0.5 * k).sqrt()) * (0.5 * k);
     if result.is_nan() && z.is_finite() && x_abs == y_abs && (k * z.re * z.re).is_infinite() {

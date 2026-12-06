@@ -910,10 +910,11 @@ trait Jacobi: sealed::OrthoPolyArg {
             .hyp2f1_sh(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym)
             * d;
         // Unlike in xsf, factor the left endpoint zero if the original evaluation loses digits.
-        if b <= -1.0 && a + 1.0 >= HYP2F1_EPS {
-            if let Some(p) = jacobi_left_zero(n, a, b, &self, &p) {
-                return p;
-            }
+        if b <= -1.0
+            && a + 1.0 >= HYP2F1_EPS
+            && let Some(p) = jacobi_left_zero(n, a, b, &self, &p)
+        {
+            return p;
         }
         p
     }
@@ -951,12 +952,12 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         // Unlike in xsf, integer degrees keep the rounding error of Re(2z - 1) in the recurrence.
         let lo = two_sum(2.0 * self.re(), -1.0).1;
         let z = self * 2.0 - 1.0;
-        if lo != 0.0 && lo.is_finite() {
-            if let Some(p) = int_degree(n, a, b)
+        if lo != 0.0
+            && lo.is_finite()
+            && let Some(p) = int_degree(n, a, b)
                 .and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, z.clone(), lo))
-            {
-                return p;
-            }
+        {
+            return p;
         }
         // Unlike in xsf, use the unrounded complement for the fractional left connection.
         if let Some(p) = t.and_then(|t| jacobi_left_connection(n, a, b, t)) {
@@ -1302,10 +1303,11 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
         return Some(x.scale_by_one_plus(alpha));
     }
     // Unlike in xsf, evaluate the real-axis quadratic before its cubic recurrence overflows.
-    if n == 2 && has_large_jacobi_parameter(alpha, beta) {
-        if let Some(v) = jacobi_large_quadratic(alpha, beta, x.clone().into()) {
-            return Some(Z::ZERO + v);
-        }
+    if n == 2
+        && has_large_jacobi_parameter(alpha, beta)
+        && let Some(v) = jacobi_large_quadratic(alpha, beta, x.clone().into())
+    {
+        return Some(Z::ZERO + v);
     }
     let y = if is_classical(alpha, beta) && x.re() < 0.0 {
         let sign = neg_one_pow(n);
@@ -1981,11 +1983,11 @@ pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
     let m = m.unsigned_abs();
     if rho.is_nan() {
         rho
-    } else if n < 0 || m > n as u32 || (n as u32 - m) % 2 != 0 {
+    } else if n < 0 || m > n as u32 || !(n as u32 - m).is_multiple_of(2) {
         0.0
     } else {
         let k = (n as u32 - m) / 2;
-        let mut sign = if m % 2 == 0 {
+        let mut sign = if m.is_multiple_of(2) {
             1.0
         } else {
             1.0_f64.copysign(rho)
@@ -2049,10 +2051,11 @@ const GEGENBAUER_LINEAR_SCALE_RATIO: f64 = 1e-8;
 #[inline]
 fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     // If n is an integer, use more stable `eval_gegenbauer_l`
-    if let Some(x) = z.as_f64() {
-        if (0.0..1e10).contains(&n) && n.fract() == 0.0 {
-            return Z::from(eval_gegenbauer_l(n as i64, alpha, x));
-        }
+    if let Some(x) = z.as_f64()
+        && (0.0..1e10).contains(&n)
+        && n.fract() == 0.0
+    {
+        return Z::from(eval_gegenbauer_l(n as i64, alpha, x));
     }
 
     // Unlike in xsf, complex x with n = alpha = 0 gives 0, like `eval_gegenbauer_l`, instead
@@ -2308,10 +2311,11 @@ fn chebyshev<const SECOND: bool, const SHIFTED: bool, Z: sealed::OrthoPolyArg>(n
     // Both parts of acos are bounded by pi here, so (|n| + 1) pi <= 1/sqrt(eps)
     // keeps the double-double phase error O(eps^1.5).
     const MAX_DEGREE: f64 = 1.0 / (PI * SQRT_EPSILON) - 1.0;
-    if n != f64::from(n as i32) && n.abs() <= MAX_DEGREE {
-        if let Some(value) = z.chebyshev_fractional::<SECOND, SHIFTED>(n) {
-            return value;
-        }
+    if n != f64::from(n as i32)
+        && n.abs() <= MAX_DEGREE
+        && let Some(value) = z.chebyshev_fractional::<SECOND, SHIFTED>(n)
+    {
+        return value;
     }
     let x = if SHIFTED { z * 2.0 - 1.0 } else { z };
     if SECOND {

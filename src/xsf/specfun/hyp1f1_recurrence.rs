@@ -450,10 +450,12 @@ pub(super) fn hyp1f1_neg_b(a: f64, b: f64, z: f64, m: impl Fn(f64) -> f64) -> Op
     }
     let b_far = if z > 0.0 { -a * z } else { a * -z / (1.0 - z) };
     let n_far = (b_far - b).ceil();
-    if a * z < 0.0 && n_far > n && n_far <= n + 1e3 {
-        if let Some(hg) = from(n_far, 1e-12) {
-            return Some(hg);
-        }
+    if a * z < 0.0
+        && n_far > n
+        && n_far <= n + 1e3
+        && let Some(hg) = from(n_far, 1e-12)
+    {
+        return Some(hg);
     }
     from(n, SQRT_EPSILON)
 }

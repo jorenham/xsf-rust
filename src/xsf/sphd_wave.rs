@@ -572,10 +572,8 @@ fn radial(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32, kf: i32) -> 
         return (f64::NAN, f64::NAN);
     };
     // Unlike in xsf, normalize the far oscillatory solution at infinity.
-    if try_far {
-        if let Some(result) = prolate_radial1_far(m, n as i32, c, cv, x) {
-            return result;
-        }
+    if try_far && let Some(result) = prolate_radial1_far(m, n as i32, c, cv, x) {
+        return result;
     }
     let rswf = if kd == 1 {
         specfun::rswfp

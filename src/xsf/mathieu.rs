@@ -155,10 +155,11 @@ fn mathieu_mod(kf: i32, kc: i32, m: u32, q: f64, x: f64) -> (f64, f64) {
     let int_m = m as i32;
     // Unlike in xsf, reflect the second kind at `x < -1` where possible, as the series in
     // `Y_n(sqrt(q) exp(x))` loses accuracy fast as `x` decreases.
-    if kc == 2 && x < -1.0 {
-        if let Some(pair) = mathieu_mod2_reflected(kf, int_m, q, -x) {
-            return pair;
-        }
+    if kc == 2
+        && x < -1.0
+        && let Some(pair) = mathieu_mod2_reflected(kf, int_m, q, -x)
+    {
+        return pair;
     }
     let status = mtu12(kf, kc, int_m, q, x, &mut f1r, &mut d1r, &mut f2r, &mut d2r);
     if status != Status::Ok {
@@ -571,7 +572,7 @@ pub fn mathieu_even_coef(m: u32, q: f64) -> Option<Vec<f64>> {
     // if m % 2:
     //     kd = 2
     // fc = _specfun.fcoef(kd, m, q, a)
-    let (fc, km) = if m % 2 == 0 {
+    let (fc, km) = if m.is_multiple_of(2) {
         fcoef::<1>(m, q)?
     } else {
         fcoef::<2>(m, q)?
@@ -607,7 +608,7 @@ pub fn mathieu_odd_coef(m: u32, q: f64) -> Option<Vec<f64>> {
     // if m % 2:
     //     kd = 3
     // fc = _specfun.fcoef(kd, m, q, b)
-    let (fc, km) = if m % 2 == 0 {
+    let (fc, km) = if m.is_multiple_of(2) {
         fcoef::<4>(m, q)?
     } else {
         fcoef::<3>(m, q)?
