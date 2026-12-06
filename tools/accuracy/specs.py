@@ -21,6 +21,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
+from itertools import accumulate
 from random import Random
 from types import FunctionType
 from typing import Any, ClassVar, Final, Protocol
@@ -6210,6 +6211,141 @@ for f, r in [("mannwhitneyu", r_mannwhitneyu), ("mannwhitneyuc", r_mannwhitneyuc
         note="mwu_int",
     )
 
+
+def _kendalltau_fraction(n: int, k: int) -> Fraction:
+    degree = n * (n - 1) // 2
+    if k < 0:
+        return Fraction(0)
+    if k >= degree:
+        return Fraction(1)
+
+    other = degree - k - 1
+    limit = min(k, other) + 1
+    counts = [1] + [0] * (limit - 1)
+    for i in range(2, n + 1):
+        prefix = list(accumulate(counts))
+        counts = prefix[:i] + [a - b for a, b in zip(prefix[i:], prefix)]
+    tail, total = sum(counts), math.factorial(n)
+    return Fraction(tail if k <= other else total - tail, total)
+
+
+def _kendalltau_fourier(n: int, k: int):
+    # Invert the centered lattice characteristic function. Scale t by 16 / sigma.
+    # Up to 2*pi/n, the sine product is bounded by exp(-sigma**2*t**2 / 2).
+    # Farther out, each factor with j >= n/2 has modulus <= 2/(n*sin(pi/n)).
+    # These bound the omitted integral by 1e-48 for the sampled n.
+    assert 1000 <= n <= 100_000
+    with flint.ctx.workdps(DPS):
+        arb, acb = flint.arb, flint.acb
+        pi = arb.pi()
+        sigma = (arb(n * (n - 1) * (2 * n + 5)) / 72).sqrt()
+        h = 8 / sigma
+        a = (n * (n - 1) // 2 - 2 * k - 1) * h
+
+        # log(sinc(x)) = -sum(zeta(2*j) * (x/pi)**(2*j) / j).
+        # Here (n*h/pi)**2 < 1/4, bounding the log series remainder by
+        # 2*n*(1/4)**65 / (1 - 1/4).
+        sums = [n]
+        coeffs = [arb(0)]
+        r = (h / pi) ** 2
+        for p in range(1, 129):
+            total = (n + 1) ** (p + 1) - 1
+            total -= sum(math.comb(p + 1, j) * v for j, v in enumerate(sums))
+            sums.append(total // (p + 1))
+            if p % 2 == 0:
+                coeffs.append(
+                    -arb(p).zeta() * (sums[-1] - n) * r ** (p // 2) / (p // 2)
+                )
+        poly = flint.acb_poly(coeffs)
+        integral = acb.integral(
+            lambda x, _: poly(x * x).exp() * (a * x).sinc() / (h * x).sinc(), 0, 1
+        )
+        p = arb(1) / 2 - a / pi * integral.real
+        # Enclose both truncation errors as well as Arb's integration error.
+        p += arb(0, "1e-33")
+        assert p.rad() < arb("1e-32")
+        return mp.mpf(p.str(40, radius=False, more=True))
+
+
+def r_kendalltau(n, d):
+    n, k = int(n), math.floor(d)
+    if n >= 1000:
+        return _kendalltau_fourier(n, k)
+    p = _kendalltau_fraction(n, k)
+    return mp.mpf(p.numerator) / p.denominator
+
+
+def r_kendalltauc(n, d):
+    return r_kendalltau(n, int(n) * (int(n) - 1) // 2 - math.ceil(d))
+
+
+def _kendalltau_sample(
+    rng: Random, lo: int, hi: int, mode: str, *, upper: bool = False
+) -> tuple[int, int]:
+    n = rng.randint(lo, hi) if mode == "support" else int(ILU(lo, hi).sample(rng))
+    degree = n * (n - 1) // 2
+    if mode == "support":
+        return n, rng.randint(0, degree)
+    if mode == "edge":
+        k = rng.randint(0, n)
+        return n, rng.choice((k, degree - k))
+    sigma = math.sqrt(n * (n - 1) * (2 * n + 5) / 72)
+    if mode == "tail":
+        z = rng.uniform(2.5, 12)
+        return n, round(degree / 2 + (z if upper else -z) * sigma)
+    return n, round(degree / 2 + rng.uniform(-3, 3) * sigma)
+
+
+section("Kendall's tau", 3)
+for f, r in [("kendalltau", r_kendalltau), ("kendalltauc", r_kendalltauc)]:
+    upper = f == "kendalltauc"
+    direction = "above" if upper else "below"
+    sign = "+" if upper else MINUS
+    add(
+        f,
+        "n d",
+        r,
+        D(
+            sampler=lambda rng: _kendalltau_sample(rng, 1, 34, "support"),
+            label="n in [1, 34], d in [0, n(n-1)/2] (integers)",
+            pretty=f"{nobreak('n', IN, Int(1, 34).pretty())}, "
+            + nobreak("d", IN, "[0, n(n\u22121)/2]")
+            + " (integers)",
+            n=1000,
+            note="kt_int",
+        ),
+        D(
+            sampler=lambda rng: _kendalltau_sample(rng, 35, 999, "edge"),
+            label="n in [35, 999] (log), d within n of either endpoint (integers)",
+            pretty=f"{nobreak('n', IN, ILU(35, 999).pretty())} (log), "
+            "d within n of either endpoint (integers)",
+            n=500,
+            note="kt_int",
+        ),
+        D(
+            sampler=lambda rng, upper=upper: _kendalltau_sample(
+                rng, 68, 180, "tail", upper=upper
+            ),
+            label=f"n in [68, 180] (log), d between 2.5 and 12 sigma {direction} mean (rounded)",
+            pretty=f"{nobreak('n', IN, ILU(68, 180).pretty())} (log), "
+            + nobreak("d", IN, f"{MU} {sign} [2.5, 12]{SIGMA}")
+            + " (rounded)",
+            n=500,
+            note="kt_int",
+        ),
+        D(
+            sampler=lambda rng: _kendalltau_sample(rng, 1000, 100_000, "central"),
+            label="n in [1000, 100000] (log), d within 3 standard deviations of the mean (rounded)",
+            pretty=f"{nobreak('n', IN, ILU(1000, 100_000).pretty())} (log), "
+            + nobreak("d", IN, f"{MU} {PM} 3{SIGMA}")
+            + " (rounded)",
+            n=500,
+            note="kt_arb",
+        ),
+        cpp=False,
+    )
+
+
 section("Kolmogorov", 3)
 for f, r in [
     ("kolmogorov", r_kolmogorov),
@@ -8216,6 +8352,8 @@ NOTES = {
         "For unequal samples, exact counting is limited by the work needed for the rank "
         "or diagonal recurrence. The diagonal cutoff depends on the sample sizes and threshold."
     ),
+    "kt_int": "The reference uses exact integer counts divided by the factorial.",
+    "kt_arb": "Arb reference from Fourier inversion of the lattice characteristic function.",
     "mwu_int": (
         "The reference uses exact integer counts divided by the binomial coefficient. "
         "Large samples use an approximation; with sample sizes through 200, the sampled peak "

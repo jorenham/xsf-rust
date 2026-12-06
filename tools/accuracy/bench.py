@@ -50,6 +50,7 @@ from domain_diff import (
 from scipy import special as sp
 from scipy import stats as st
 from scipy.stats._mannwhitneyu import _MWU  # pyrefly: ignore [missing-module-attribute]
+from scipy.stats._mstats_basic import _kendall_p_exact  # pyrefly: ignore [missing-module-attribute]
 from scipy.stats._stats_py import _attempt_exact_2kssamp  # pyrefly: ignore [missing-module-attribute]
 
 import accuracy
@@ -172,6 +173,31 @@ def kolmogn2(
     )
 
 
+def kendalltau(n: np.ndarray, d: np.ndarray, *, upper: bool = False) -> object:
+    def tail(n: int, d: float) -> float:
+        degree = n * (n - 1) // 2
+        k = degree - math.ceil(d) if upper else math.floor(d)
+        if k < 0:
+            return 0.0
+        if k >= degree:
+            return 1.0
+        return float(_kendall_p_exact(n, degree - k, "greater"))
+
+    return np.fromiter(
+        (tail(int(a), k) for a, k in zip(n, d, strict=True)), dtype=float, count=len(d)
+    )
+
+
+def kendalltau_normal(n: np.ndarray, d: np.ndarray, *, upper: bool) -> np.ndarray:
+    # SciPy's tie-free asymptotic p-value, in discordant-pair units.
+    degree = n * (n - 1) // 2
+    k = degree - np.ceil(d) if upper else np.floor(d)
+    sigma = np.sqrt(n * (n - 1) * (2 * n + 5) / 72)
+    return np.where(
+        k < 0, 0.0, np.where(k >= degree, 1.0, sp.ndtr((k - degree / 2) / sigma))
+    )
+
+
 def mannwhitneyu(
     m: np.ndarray, n: np.ndarray, u: np.ndarray, *, upper: bool = False
 ) -> object:
@@ -212,6 +238,8 @@ SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
     "geninvgauss_logpdf": st.geninvgauss.logpdf,
     "geninvgauss_pdf": st.geninvgauss.pdf,
     "hyp0f0": np.exp,
+    "kendalltau": kendalltau,
+    "kendalltauc": partial(kendalltau, upper=True),
     "kolmogc": st.kstwobign.cdf,
     "kolmogci": st.kstwobign.ppf,
     "kolmogp": kolmogp,
@@ -250,6 +278,8 @@ SCIPY_INT_ARGS: Final = {
     # These custom samplers also leave dom.dists empty.
     "assoc_legendre_p": (0, 1),
     "assoc_legendre_p_norm": (0, 1),
+    "kendalltau": (0,),
+    "kendalltauc": (0,),
     "mannwhitneyu": (0, 1),
     "mannwhitneyuc": (0, 1),
     "sph_harm_y": (0, 1),
@@ -616,6 +646,8 @@ def scipy_call(
         return None
     if f := SCIPY_GROUPED.get(name):
         return f
+    if dom.note == "kt_arb":
+        return partial(kendalltau_normal, upper=name == "kendalltauc")
     if entry := scipy_funcs.FUNCS.get(spec.name):
         # The remaining accuracy adapters call SciPy separately for each input.
         adapter, _ = entry
@@ -793,9 +825,10 @@ def measure(
                 )
                 cpp_timing = other[0] if other else None
             scipy = None if has_cpp else scipy_timing(spec, dom, xs, desc)
-            yield Result(
-                spec, dom.pretty(spec.args), len(xs), rust_timing, cpp_timing, scipy
-            )
+            domain = dom.pretty(spec.args)
+            if scipy is not None and dom.note == "kt_arb":
+                domain += "<br>SciPy normal approximation"
+            yield Result(spec, domain, len(xs), rust_timing, cpp_timing, scipy)
 
 
 def main() -> None:

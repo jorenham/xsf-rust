@@ -916,6 +916,29 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>*</sup> The reference uses exact integer counts divided by the binomial coefficient. Large samples use an approximation; with sample sizes through 200, the sampled peak relative error within two standard deviations of the mean was about 1.3e-6.
 
+### Kendall's tau
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>kendalltau</code><sup>*</sup></td><td>n ∈ {1, …, 34}<br>d ∈ [0, n(n−1)/2] (integers)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>kendalltau</code><sup>*</sup></td><td>n ∈ {35, …, 999} (log)<br>d within n of either endpoint (integers)</td><td align="right" nowrap>500</td><td align="right" nowrap><samp>1.0e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>kendalltau</code><sup>*</sup></td><td>n ∈ {68, …, 180} (log)<br>d ∈ μ − [2.5, 12]σ (rounded)</td><td align="right" nowrap>500</td><td align="right" nowrap>❗<samp>6.4e-04</samp></td><td align="right" nowrap><samp>8.8e-12</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>kendalltau</code><sup>†</sup></td><td>n ∈ {1000, …, 10⁵} (log)<br>d ∈ μ ± 3σ (rounded)</td><td align="right" nowrap>500</td><td align="right" nowrap><samp>7.4e-12</samp></td><td align="right" nowrap><samp>7.5e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>kendalltauc</code><sup>*</sup></td><td>n ∈ {1, …, 34}<br>d ∈ [0, n(n−1)/2] (integers)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>kendalltauc</code><sup>*</sup></td><td>n ∈ {35, …, 999} (log)<br>d within n of either endpoint (integers)</td><td align="right" nowrap>500</td><td align="right" nowrap><samp>1.0e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>kendalltauc</code><sup>*</sup></td><td>n ∈ {68, …, 180} (log)<br>d ∈ μ + [2.5, 12]σ (rounded)</td><td align="right" nowrap>500</td><td align="right" nowrap>❗<samp>6.3e-04</samp></td><td align="right" nowrap><samp>2.6e-11</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>kendalltauc</code><sup>†</sup></td><td>n ∈ {1000, …, 10⁵} (log)<br>d ∈ μ ± 3σ (rounded)</td><td align="right" nowrap>500</td><td align="right" nowrap><samp>9.9e-12</samp></td><td align="right" nowrap><samp>6.4e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> The reference uses exact integer counts divided by the factorial.
+
+<sup>†</sup> Arb reference from Fourier inversion of the lattice characteristic function.
+
 ### Kolmogorov
 
 <table>

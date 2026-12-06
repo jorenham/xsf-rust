@@ -324,6 +324,13 @@
 //! | [`mannwhitneyu`]  | Cumulative distribution function |
 //! | [`mannwhitneyuc`] | Inclusive survival function      |
 //!
+//! ## Kendall's tau
+//!
+//! | Function        | Description                      |
+//! | --------------- | -------------------------------- |
+//! | [`kendalltau`]  | Cumulative distribution function |
+//! | [`kendalltauc`] | Inclusive survival function      |
+//!
 //! ## Kolmogorov
 //!
 //! | Function       | Description                      |

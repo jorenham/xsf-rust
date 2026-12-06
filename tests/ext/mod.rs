@@ -1,5 +1,6 @@
 mod hahn;
 mod jacobi_theta;
+mod kendalltau;
 mod kolmogn1;
 mod kolmogn2;
 mod lerch_phi;
