@@ -39,7 +39,8 @@ counts only the inputs that can vote that way.
 The "time" column is the head/base ratio of the time of the calls (not of the startup or the
 parsing), as the dump programs measure with the option `time`: the least of interleaved runs per
 revision, of at least `REPEATS` pairs, and of up to `ROUNDS` while the ratio exceeds `SLOWDOWN`,
-within `BUDGET` seconds of wall-clock. Before pairing, calibrate a shared loop count for
+within `BUDGET` seconds of wall-clock; a ratio above `SLOWDOWN` is measured again from scratch
+and kept only if it persists. Before pairing, calibrate a shared loop count for
 both revisions using `MIN_SECONDS` as the base timing floor. Later runs use the same count
 regardless of duration. It is "-" if calibration fails, a run panics, the least base time
 is zero, fewer than `REPEATS` pairs fit in the budget, or a revision lacks `time N`.
@@ -316,13 +317,19 @@ def seconds(exes: list[Path], lines: list[fuzz_diff.Line]) -> list[float] | None
     """The least measured time for each revision, or None (see the module docstring)."""
     if not all(has_time(exe) for exe in exes):
         return None
-    best = best_seconds(
-        [[str(exe), "xsf", "time"] for exe in exes],
-        accuracy.dump_input(lines),
-        enough=lambda best: best[1] <= SLOWDOWN * best[0],
-        min_first=MIN_SECONDS,
-    )
-    return best if best is not None and best[0] > 0 else None
+    # A slowdown must persist in a second, independent measurement.
+    for _ in range(2):
+        best = best_seconds(
+            [[str(exe), "xsf", "time"] for exe in exes],
+            accuracy.dump_input(lines),
+            enough=lambda best: best[1] <= SLOWDOWN * best[0],
+            min_first=MIN_SECONDS,
+        )
+        if best is None or best[0] == 0:
+            return None
+        if best[1] <= SLOWDOWN * best[0]:
+            break
+    return best
 
 
 def timed_seconds(cmd: list[str], inp: str, deadline: float) -> float | None:
