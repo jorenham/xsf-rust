@@ -6,6 +6,7 @@ mod kolmogn2;
 mod lerch_phi;
 mod log_betainc;
 mod mannwhitneyu;
+mod multivariate_normal_cdf;
 mod pfq;
 mod polylog;
 mod sequences;

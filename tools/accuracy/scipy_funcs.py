@@ -87,6 +87,19 @@ def deriv_c(f: Callable[..., object]) -> Callable[[list[Args]], Values]:
     return each(lambda v, re, im, n: f(v, complex(re, im), int(n)))
 
 
+def multivariate_normal_cdf(
+    n: np.ndarray, h: np.ndarray, rho: np.ndarray
+) -> np.ndarray:
+    """Centered unit-variance normals with common correlation and upper bound."""
+    rng = np.random.default_rng(0)
+    p = np.empty(len(n))
+    for i, (d, x, r) in enumerate(zip(n, h, rho, strict=True)):
+        cov = np.full((d, d), r)
+        np.fill_diagonal(cov, 1.0)
+        p[i] = st.multivariate_normal.cdf(np.full(d, x), cov=cov, rng=rng)
+    return p
+
+
 # by spec name: the SciPy (or NumPy) version, and the key of its footnote
 FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
     "kolmogn1": (cols(lambda n, x: st.kstwo.cdf(x, n), ints=(0,)), OWN),
@@ -132,6 +145,7 @@ FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
     "polygamma": (cols(sp.polygamma), OWN),
     # `d` must be a scalar
     "multigammaln": (each(lambda a, d: sp.multigammaln(a, int(d))), OWN),
+    "multivariate_normal_cdf": (cols(multivariate_normal_cdf, ints=(0,)), OWN),
     "betaincc": (cols(sp.betaincc), BOOST),
     "betainccinv": (cols(sp.betainccinv), BOOST),
     "diric": (cols(lambda n, x: sp.diric(x, n)), OWN),

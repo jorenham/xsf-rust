@@ -269,6 +269,14 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("trivariate_normal_cdf", &[h1, h2, h3, r12, r13, r23]) => {
             xsf::trivariate_normal_cdf(h1, h2, h3, r12, r13, r23, 1e-14)
         },
+        ("multivariate_normal_cdf", &[n, h, rho]) => {
+            let n = n as usize;
+            let mut cov = vec![rho; n * n];
+            for entry in cov.iter_mut().step_by(n + 1) {
+                *entry = 1.0;
+            }
+            xsf::multivariate_normal_cdf(&vec![f64::NEG_INFINITY; n], &vec![h; n], &cov)
+        },
         ("nrdtrimn", &[p, s, x]) => xsf::nrdtrimn(p, s, x),
         ("nrdtrisd", &[m, p, x]) => xsf::nrdtrisd(m, p, x),
         // elementary functions

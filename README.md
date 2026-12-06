@@ -21,7 +21,7 @@ lists the functions that SciPy computes with another library than xsf.
 
 ## Functions
 
-| `scipy.special`                                                                                                        | `xsf`                                               |
+| SciPy                                                                                                                  | `xsf`                                               |
 | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | [`agm`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.agm.html)                                   | `agm`                                               |
 | [`ai_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ai_zeros.html)                         | `airy_ai_zeros`                                     |
@@ -306,6 +306,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`modstruve`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.modstruve.html)                       | `struve_l`                                          |
 |                                                                                                                        | `multibetaln`                                       |
 | [`multigammaln`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.multigammaln.html)                 | `multigammaln`                                      |
+| [`multivariate_normal.cdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.multivariate_normal.html) | `multivariate_normal_cdf`                           |
 | [`nbdtr`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nbdtr.html)                               | `nbdtr`                                             |
 | [`nbdtrc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nbdtrc.html)                             | `nbdtrc`                                            |
 | [`nbdtri`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nbdtri.html)                             | `nbdtri`                                            |
