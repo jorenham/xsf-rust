@@ -39,10 +39,10 @@ counts only the inputs that can vote that way.
 The "time" column is the head/base ratio of the time of the calls (not of the startup or the
 parsing), as the dump programs measure with the option `time`: the least of interleaved runs per
 revision, of at least `REPEATS` pairs, and of up to `ROUNDS` while the ratio exceeds `SLOWDOWN`,
-within `BUDGET` seconds of wall-clock. A short base run sets a shared loop count for both
-revisions. The first batched base run can raise it once if the batch is still too short.
-It is "-" if the measured base time is below `MIN_SECONDS`, a run panics,
-fewer than `REPEATS` pairs fit in the budget, or a revision lacks the option.
+within `BUDGET` seconds of wall-clock. Before pairing, calibrate a shared loop count for
+both revisions using `MIN_SECONDS` as the base timing floor. Later runs use the same count
+regardless of duration. It is "-" if calibration fails, a run panics, the least base time
+is zero, fewer than `REPEATS` pairs fit in the budget, or a revision lacks `time N`.
 
 Exit with 3 if there is no failure, but a ratio above `SLOWDOWN` (marked "SLOW"), even if a
 comparison is inconclusive. The precedence is FAIL (1) over SLOW (3) over INCONCLUSIVE (2). CI
@@ -302,28 +302,53 @@ def parse_seconds(out: str) -> float | None:
 
 @functools.cache
 def has_time(exe: Path) -> bool:
-    """Whether `exe` has the mode `time`: with no input, it prints a duration, while a program
-    without it prints nothing (and with input, would print a result that parses as a duration)."""
+    """Whether `exe` validates the count in `time N`. Older runners ignore it."""
     try:
-        out = accuracy.dump([str(exe), "xsf", "time"], [], fuzz_diff.RUN_TIMEOUT)
+        accuracy.dump([str(exe), "xsf", "time", "0"], [], fuzz_diff.RUN_TIMEOUT)
+    except subprocess.CalledProcessError as e:
+        return "N must be a positive integer" in (e.stderr or "")
     except subprocess.SubprocessError:
-        return False
-    return parse_seconds(out) is not None
+        pass
+    return False
 
 
 def seconds(exes: list[Path], lines: list[fuzz_diff.Line]) -> list[float] | None:
-    """The least time of the calls of `lines` of each program over interleaved runs (see the
-    module docstring), or None if one cannot tell: a program without the mode `time`, a run
-    that panics, a measured base run below `MIN_SECONDS`, or fewer than `REPEATS` pairs
-    within `BUDGET`."""
+    """The least measured time for each revision, or None (see the module docstring)."""
     if not all(has_time(exe) for exe in exes):
         return None
-    return best_seconds(
+    best = best_seconds(
         [[str(exe), "xsf", "time"] for exe in exes],
         accuracy.dump_input(lines),
         enough=lambda best: best[1] <= SLOWDOWN * best[0],
         min_first=MIN_SECONDS,
     )
+    return best if best is not None and best[0] > 0 else None
+
+
+def timed_seconds(cmd: list[str], inp: str, deadline: float) -> float | None:
+    if (left := deadline - time.monotonic()) <= 0:
+        raise subprocess.TimeoutExpired(cmd, 0)
+    t = parse_seconds(accuracy.feed(cmd, inp, left))
+    if t is not None and time.monotonic() > deadline:
+        raise subprocess.TimeoutExpired(cmd, left)
+    return t
+
+
+def calibrate(
+    cmd: list[str], inp: str, minimum: float, deadline: float
+) -> tuple[int, float] | None:
+    """Choose a shared loop count and return its first base measurement."""
+    loops = 1
+    t = timed_seconds(cmd, inp, deadline)
+    # A single pass can be slower per call than a batch, so allow one correction.
+    for _ in range(2):
+        if t is None or t == 0:
+            return None
+        if t >= minimum:
+            break
+        loops = math.ceil(1.5 * minimum * loops / t)
+        t = timed_seconds([*cmd, str(loops)], inp, deadline)
+    return (loops, t) if t is not None and t >= minimum else None
 
 
 def best_seconds(
@@ -336,51 +361,47 @@ def best_seconds(
 ) -> list[float] | None:
     """Time the commands in alternating order, keeping the least times of complete rounds.
 
-    With `min_first`, use the first run to choose a shared loop count and adjust it once if
-    needed. Stop if a measured run of the first command falls below that minimum. A timeout
-    keeps the last completed set of least times. Stop when `enough` holds after `REPEATS` rounds.
-    Without `enough`, stop after `REPEATS` rounds.
-    If supplied, `runs` has one list per command for accepted times, including partial rounds.
+    `min_first` requires commands that honor a trailing `time N` count. Use the floor to
+    calibrate a shared count on the first command and reuse its measurement in round one.
+    After `REPEATS` rounds, stop if `enough` holds or is absent. A timeout keeps the least
+    times from the last complete round if at least `REPEATS` rounds were completed.
+    If supplied, `runs` has one list per command for collected times, including partial rounds.
     """
     best = [math.inf] * len(cmds)
     # The least times once `REPEATS` rounds are complete.
     done: list[float] | None = None
     order = range(len(cmds))
     deadline = time.monotonic() + BUDGET
-    loops = 1
-    calibrating = min_first is not None
+    first_order = order
+    if min_first is not None and cmds:
+        try:
+            batch = calibrate(cmds[0], inp, min_first, deadline)
+        except subprocess.SubprocessError:
+            return None
+        if batch is None:
+            return None
+        loops, best[0] = batch
+        if runs is not None:
+            runs[0].append(best[0])
+        if loops > 1:
+            cmds = [[*cmd, str(loops)] for cmd in cmds]
+        first_order = order[1:]
+
     for i in range(ROUNDS):
-        # (alternating the order, as the first of two runs may be slower)
-        for j in reversed(order) if i % 2 else order:
-            while True:
-                if (left := deadline - time.monotonic()) <= 0:
-                    return done
-                try:
-                    cmd = cmds[j] if loops == 1 else [*cmds[j], str(loops)]
-                    out = accuracy.feed(cmd, inp, left)
-                except subprocess.TimeoutExpired:
-                    return done
-                except subprocess.SubprocessError:
-                    return None
-                if (t := parse_seconds(out)) is None:
-                    return None
-                # (a run that ends after the deadline does not count)
-                if time.monotonic() > deadline:
-                    return done
-                if not calibrating or min_first is None:
-                    break
-                # The single pass can be slower per call than a batch.
-                calibrating = loops == 1 and t < min_first
-                if t >= min_first:
-                    break
-                if t == 0:
-                    return None
-                loops = math.ceil(1.5 * min_first * loops / t)
+        # Alternate the order, as the first of two runs may be slower.
+        indices = first_order if i == 0 else (reversed(order) if i % 2 else order)
+        for j in indices:
+            try:
+                t = timed_seconds(cmds[j], inp, deadline)
+            except subprocess.TimeoutExpired:
+                return done
+            except subprocess.SubprocessError:
+                return None
+            if t is None:
+                return None
             if runs is not None:
                 runs[j].append(t)
             best[j] = min(best[j], t)
-            if j == 0 and min_first is not None and best[0] < min_first:
-                return None
         if i + 1 >= REPEATS:
             done = best.copy()
             if enough is None or enough(best):
