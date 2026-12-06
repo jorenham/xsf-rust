@@ -1051,16 +1051,33 @@ pub(super) fn integrate_box(
         normal_narrow = normal_narrow_weights(chol, n);
         &normal_narrow
     };
-    let integrand = BoxIntegrand {
+    let mut integrand = BoxIntegrand {
         chol,
         bounds,
         radial,
         initial,
+        proposal: &[],
         narrow,
         quantiles: vec![0.0; n - 1],
     };
-    // Pivoting puts the smallest normal marginal first.
-    shifted_lattice(integrand, budget).clamp(0.0, initial.map_or(1.0, |normal| normal.mass))
+    if radial.is_some() || narrow.contains(&1.0) {
+        return shifted_lattice::<true, false>(integrand, budget);
+    }
+    // At n = 5–20 the first pivot mass separated early stops (< 1/2) from wider boxes.
+    // Below the absolute tolerance even this marginal bounds the entire integral.
+    if (5..=20).contains(&n)
+        && (BOX_ABSOLUTE_TOLERANCE[0]..=0.5).contains(&initial.unwrap().mass)
+        && bounds.iter().all(|b| b.width.is_finite())
+    {
+        if let Some(proposal) = ep_proposal(chol, bounds) {
+            let first = &proposal[0];
+            integrand.initial =
+                Some(bounds[0].conditional_normal(chol[0] * first.bias, chol[0] * first.scale));
+            integrand.proposal = &proposal;
+            return shifted_lattice::<false, true>(integrand, budget);
+        }
+    }
+    shifted_lattice::<false, false>(integrand, budget)
 }
 
 /// Full clustering weight for each coordinate whose residual is tiny next to its largest loading.
@@ -1078,21 +1095,132 @@ fn normal_narrow_weights(chol: &[f64], n: usize) -> Vec<f64> {
     narrow
 }
 
+// The proposal for z_i is N(bias + coeff · z_<i, scale²), truncated to the box.
+struct Proposal {
+    bias: f64,
+    scale: f64,
+    coeff: Vec<f64>,
+}
+
+fn dot(x: &[f64], y: &[f64]) -> f64 {
+    x.iter().zip(y).map(|(x, y)| x * y).sum()
+}
+
+fn ep_proposal(chol: &[f64], bounds: &[StandardizedBounds]) -> Option<Vec<Proposal>> {
+    let n = bounds.len();
+    // EP replaces each interval by exp(eta*x - tau*x²/2), matching its first two moments.
+    let mut cov = vec![0.0; n * n];
+    for (i, row) in chol.chunks_exact(n).enumerate() {
+        for (j, other) in chol.chunks_exact(n).take(i + 1).enumerate() {
+            cov[i * n + j] = dot(row, &other[..=j]);
+            cov[j * n + i] = cov[i * n + j];
+        }
+    }
+    let mut mean = vec![0.0; n];
+    let mut sites = vec![(0.0, 0.0); n];
+    let mut col = vec![0.0; n];
+    // Measured fits settled in 3–7 sweeps. Fall back if an eighth sweep still changes a site.
+    for _ in 0..8 {
+        let mut delta = 0.0_f64;
+        for (i, (tau, eta)) in sites.iter_mut().enumerate() {
+            let v = cov[i * n + i];
+            let cavity = (v.recip() - *tau).recip();
+            let center = cavity * (mean[i] / v - *eta);
+            let sd = cavity.sqrt();
+            let [a, b] = bounds[i].ends.map(|x| (x - center) / sd);
+            let mass = bounds[i].conditional_normal(center, sd).mass;
+            let [pa, pb] = [a, b].map(|x| (-0.5 * x * x).exp() / (SQRT_TAU * mass));
+            let h = pa - pb;
+            let var = cavity * (1.0 + a * pa - b * pb - h * h);
+            // Reject cancellation in the truncated variance or loss of positive cavity precision.
+            if !(var > f64::EPSILON.sqrt() * cavity && var <= cavity && center.is_finite()) {
+                return None;
+            }
+            let tilted = center + sd * h;
+            *tau = var.recip() - cavity.recip();
+            *eta = tilted / var - center / cavity;
+            let dv = var / v - 1.0;
+            let dm = tilted - mean[i];
+            delta = delta.max(dv.abs()).max(dm.abs() / sd);
+            col.copy_from_slice(&cov[i * n..(i + 1) * n]);
+            for (j, row) in cov.chunks_exact_mut(n).enumerate() {
+                let gain = col[j] / v;
+                mean[j] += gain * dm;
+                let update = gain * dv;
+                for (x, c) in row.iter_mut().zip(&col) {
+                    *x += update * c;
+                }
+            }
+        }
+        // Half of the significand suffices for the importance proposal.
+        if delta <= f64::EPSILON.sqrt() {
+            return proposal_conditionals(chol, &sites);
+        }
+    }
+    None
+}
+
+fn proposal_conditionals(chol: &[f64], sites: &[(f64, f64)]) -> Option<Vec<Proposal>> {
+    let n = sites.len();
+    // Eliminate future sites in reverse order. Add site i after recording its proposal,
+    // since the conditional sweep enforces the current interval exactly.
+    let mut precision = vec![0.0; n * n];
+    let mut linear = vec![0.0; n];
+    let mut proposal = Vec::with_capacity(n);
+    for (i, &(tau, eta)) in sites.iter().enumerate().rev() {
+        let var = (1.0_f64 + precision[i * n + i]).recip();
+        if !(var > 0.0 && var.is_finite()) {
+            return None;
+        }
+        let coeff = precision[i * n..i * n + i]
+            .iter()
+            .map(|x| -var * x)
+            .collect();
+        proposal.push(Proposal {
+            scale: var.sqrt(),
+            bias: linear[i] * var,
+            coeff,
+        });
+        let row = &chol[i * n..=i * n + i];
+        for (j, &x) in row.iter().enumerate() {
+            linear[j] += eta * x;
+            for (k, &y) in row.iter().enumerate() {
+                precision[j * n + k] += tau * x * y;
+            }
+        }
+        for j in 0..i {
+            let factor = precision[j * n + i] / (1.0 + precision[i * n + i]);
+            linear[j] -= factor * linear[i];
+            for k in 0..i {
+                precision[j * n + k] -= factor * precision[i * n + k];
+            }
+        }
+    }
+    proposal.reverse();
+    Some(proposal)
+}
+
 /// Conditional normal sweep for one lattice point.
 struct BoxIntegrand<'a> {
     chol: &'a [f64],
     bounds: &'a [StandardizedBounds],
     radial: Option<&'a RadialLattice<'a>>,
     initial: Option<TruncatedNormal>,
+    proposal: &'a [Proposal],
     narrow: &'a [f64],
     quantiles: Vec<f64>,
 }
 
 impl BoxIntegrand<'_> {
-    fn evaluate(&mut self, coordinate: impl Fn(usize) -> f64) -> f64 {
+    fn evaluate<const CLUSTER: bool, const EP: bool>(
+        &mut self,
+        coordinate: impl Fn(usize) -> f64,
+    ) -> f64 {
+        let proposal = self.proposal;
         let mut weight = 1.0;
-        let radial = self.radial.is_some();
-        let (s, mut normal) = if let Some(radial) = self.radial {
+        let radial = CLUSTER && self.radial.is_some();
+        let (s, mut normal) = if radial {
+            let radial = self.radial.unwrap();
             let s = (radial.sample)(coordinate(0), &mut weight);
             (
                 s,
@@ -1103,17 +1231,18 @@ impl BoxIntegrand<'_> {
         } else {
             (1.0, self.initial.unwrap())
         };
+        let mut shift = if EP { proposal[0].bias } else { 0.0 };
+        let mut log_weight = 0.0;
         weight *= normal.mass;
         for (j, bound) in self.bounds[1..].iter().enumerate() {
             if weight == 0.0 {
                 break;
             }
             let u = coordinate(j + usize::from(radial));
-            let w = self.narrow[j];
-            let v = if w > 0.0 {
+            let v = if CLUSTER && self.narrow[j] > 0.0 {
                 // Move the fold of the uniform tent to zero as clustering reaches full
                 // strength.
-                let linear = 1.0 - w;
+                let linear = 1.0 - self.narrow[j];
                 let fold = 0.5 * linear;
                 let u = if u < fold {
                     1.0 - u / fold
@@ -1127,38 +1256,57 @@ impl BoxIntegrand<'_> {
                 let jac = 4.0 * x.powi(3);
                 weight *= jac + linear * (1.0 - jac);
                 v + linear * (u - v)
-            } else if j == 0 && !radial {
+            } else if j == 0 && !radial && !EP {
                 cubic_coordinate(u, &mut weight)
             } else {
                 (2.0 * u - 1.0).abs()
             };
-            self.quantiles[j] = normal.standard_normal_quantile(v);
+            let y = normal.standard_normal_quantile(v);
+            self.quantiles[j] = if EP {
+                let z = shift + proposal[j].scale * y;
+                // The exact Gaussian density ratio corrects the sampled proposal quantile.
+                log_weight += weight.ln() + proposal[j].scale.ln() + 0.5 * (y - z) * (y + z);
+                weight = 1.0;
+                z
+            } else {
+                y
+            };
             let i = j + 1;
             let n = self.bounds.len();
             let row = &self.chol[i * n..=i * n + i];
-            let mean = row[..i]
-                .iter()
-                .zip(&self.quantiles)
-                .map(|(l, y)| l * y)
-                .sum::<f64>();
+            let mut mean = dot(&row[..i], &self.quantiles);
+            let mut scale = row[i];
+            if EP {
+                shift = proposal[i].bias + dot(&proposal[i].coeff, &self.quantiles);
+                mean += scale * shift;
+                scale *= proposal[i].scale;
+            }
             let bound = if radial { bound.scaled(s) } else { *bound };
-            normal = bound.conditional_normal(mean, row[i]);
+            normal = bound.conditional_normal(mean, scale);
             weight *= normal.mass;
         }
-        weight
+        if EP {
+            (log_weight + weight.ln()).exp()
+        } else {
+            weight
+        }
     }
 }
 
 /// Refine randomly shifted lattices until their spread meets the tolerance or the budget.
-fn shifted_lattice(mut integrand: BoxIntegrand<'_>, budget: usize) -> f64 {
+fn shifted_lattice<const CLUSTER: bool, const EP: bool>(
+    mut integrand: BoxIntegrand<'_>,
+    budget: usize,
+) -> f64 {
     let radial = integrand.radial.is_some();
     let d = integrand.bounds.len() - 1 + usize::from(radial);
     let steps = (d > LATTICE_MULTIPLIERS.len()).then(|| richtmyer_steps(d));
     // A fixed seed and SplitMix64 shifts make the batch estimates reproducible.
     let mut seed = 0_u64;
+    // Four shifts gave earlier adaptive stops on the gated boxes.
     let (count, relative_tolerance) = integrand
         .radial
-        .map_or((SHIFT_COUNT, BOX_RELATIVE_TOLERANCE), |radial| {
+        .map_or((if EP { 4 } else { SHIFT_COUNT }, BOX_RELATIVE_TOLERANCE), |radial| {
             (radial.shift_count, radial.relative_tolerance)
         });
     let shifts: Vec<_> = (0..count * d)
@@ -1196,7 +1344,7 @@ fn shifted_lattice(mut integrand: BoxIntegrand<'_>, budget: usize) -> f64 {
                     };
                     (t + offset[j]).fract()
                 };
-                *sum += integrand.evaluate(coordinate);
+                *sum += integrand.evaluate::<CLUSTER, EP>(coordinate);
             }
         }
         let means = sums.iter().map(|sum| sum / end as f64);
