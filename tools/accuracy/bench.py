@@ -293,13 +293,7 @@ def bivariate_t_cdf(h: float, k: float, r: float, nu: float) -> object:
 
 
 def trivariate_t_cdf(
-    h: float,
-    k: float,
-    l: float,
-    a: float,
-    b: float,
-    c: float,
-    nu: float,
+    h: float, k: float, l: float, a: float, b: float, c: float, nu: float
 ) -> object:
     return st.multivariate_t.cdf(  # pyrefly: ignore [no-matching-overload]
         [h, k, l], shape=[[1, a, b], [a, 1, c], [b, c, 1]], df=nu, allow_singular=True

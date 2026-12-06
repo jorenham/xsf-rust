@@ -6124,18 +6124,12 @@ def r_bivariate_t_cdf(h, k, r, nu):
     def integrand(u):
         t = end * u**power
         y = scale * (k * mp.sin(t) / root + r * mp.cos(t))
-        return mp.sinc(t) ** (nu - 1) * u ** (power * nu - 1) * _student_cdf(nu + 1, y)
+        return mp.sinc(t) ** (nu - 1) * u ** (power * nu - 1) * r_stdtr(nu + 1, y)
 
     pts = [0, 1]
     if r and k / r < h:
         pts.insert(1, (mp.atan2(root, -k / r) / end) ** (1 / power))
     return power * end**nu * mp.quad(integrand, pts) / mp.beta(nu / 2, mp.mpf("0.5"))
-
-
-def _student_cdf(nu, x):
-    w = nu / (nu + x * x)
-    q = mp.betainc(nu / 2, mp.mpf("0.5"), 0, w, regularized=True) / 2
-    return q if x < 0 else 1 - q
 
 
 def r_trivariate_t_cdf(h, k, l, a, b, c, nu):
@@ -6157,7 +6151,7 @@ def r_trivariate_t_cdf(h, k, l, a, b, c, nu):
                 z = (h3 * rr - h1 * (r1 - r * r2) - h2 * (r2 - r * r1)) / mp.sqrt(
                     rr * det * d
                 )
-                return _student_cdf(nu, z) / (mp.sqrt(rr) * d ** (nu / 2))
+                return r_stdtr(nu, z) / (mp.sqrt(rr) * d ** (nu / 2))
 
             return u * (
                 (1 + a) * term(h, k, l, p, b, q, s)
