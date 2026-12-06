@@ -195,7 +195,7 @@ pub(super) fn box_probability(lower: &[f64], upper: &[f64], cov: &[f64], df: f64
     let budget = BOX_POINT_BUDGET.min(CONDITIONAL_EVALUATION_BUDGET / d);
     if !student {
         if let Some(value) =
-            markov_probability(&cov, &bounds, budget, |chain| chain.probability(1.0))
+            chain_box_probability(&cov, &bounds, budget, |chain| chain.box_mass(1.0))
         {
             return p * value;
         }
@@ -264,7 +264,7 @@ pub(super) struct MarkovChain {
 }
 
 /// Accept a chain integral whose quadrature and covariance errors fit the relative target.
-pub(super) fn markov_probability(
+pub(super) fn chain_box_probability(
     cov: &[f64],
     bounds: &[StandardizedBounds],
     budget: usize,
@@ -348,7 +348,7 @@ fn chain_covariance_kl(cov: &[f64], steps: &[ChainStep]) -> Option<f64> {
 
 impl MarkovChain {
     /// Integrate one Gaussian box at the given radial scale.
-    pub(super) fn probability(&mut self, radius: f64) -> Option<(f64, f64)> {
+    pub(super) fn box_mass(&mut self, radius: f64) -> Option<(f64, f64)> {
         let first = self.steps[0].bounds.scaled(radius);
         let mut previous: Vec<(f64, f64)> = Vec::new();
         let mut current = Vec::new();

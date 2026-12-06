@@ -3,8 +3,8 @@ use core::f64::consts::{FRAC_1_SQRT_2, PI, SQRT_2, TAU};
 use super::multivariate_normal_cdf::{
     BOX_RELATIVE_TOLERANCE, CHAIN_TOLERANCE, FACTOR_TAIL, FactorGrid, INITIAL_POINTS_PER_SHIFT,
     MarkovChain, RadialLattice, SUBTRACTION_CANCELLATION_THRESHOLD, StandardizedBounds, U,
-    box_probability, cubic_coordinate, gaussian_cutoff, hypot_norm, integrate_box,
-    markov_probability, multivariate_normal_cdf,
+    box_probability, chain_box_probability, cubic_coordinate, gaussian_cutoff, hypot_norm,
+    integrate_box, multivariate_normal_cdf,
 };
 use super::quadpack::{KRONROD_POINTS, quad_unimodal, quad_with_limit};
 use crate::utils::{DENORM_MIN, SQRT_EPSILON, mul_exp};
@@ -74,7 +74,7 @@ pub(super) fn student_box_probability(
         return 0.0;
     }
     student_factor_box_probability(cov, bounds, chi, budget).unwrap_or_else(|remaining| {
-        if let Some(p) = markov_probability(cov, bounds, remaining, |chain| {
+        if let Some(p) = chain_box_probability(cov, bounds, remaining, |chain| {
             chi.integrate_chain(chain, bounds.len())
         }) {
             return p;
@@ -290,7 +290,7 @@ impl Chi {
                     2.0 * t - delta
                 };
                 let w = norm * (a * exponent).exp();
-                let (angular, err) = chain.probability(t.exp())?;
+                let (angular, err) = chain.box_mass(t.exp())?;
                 p += w * angular;
                 error += w * err;
                 // Log concavity bounds the remaining chi weights by a geometric series.
