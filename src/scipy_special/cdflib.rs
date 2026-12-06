@@ -95,7 +95,44 @@ pub fn stdtridf(p: f64, t: f64) -> f64 {
     // stdtr(df, -t) = 1 - stdtr(df, t) is used for the upper tail
     let func = cdf_minus_p(p, |df| crate::stdtr(df, t), |df| crate::stdtr(df, -t));
     // stdtr(df, t) increases from 1/2 at df = 0 to ndtr(t) at df = inf if t > 0
-    limit_if_p_is_0_or_1(p, t > 0.0).unwrap_or_else(|| find_df_root(func, t > 0.0))
+    if let Some(limit) = limit_if_p_is_0_or_1(p, t > 0.0) {
+        return limit;
+    }
+    let q = if t < 0.0 { p } else { 1.0 - p };
+    let abs_t = t.abs();
+    if q < 0.5 && abs_t <= 10.0 {
+        let z = -crate::ndtri(q);
+        let delta = abs_t - z;
+        // Near the normal limit, rounding in the CDF can dominate the df correction.
+        if delta >= f64::EPSILON.sqrt().sqrt() {
+            // Invert the first two Cornish-Fisher terms for the reciprocal df.
+            let z2 = z * z;
+            let d = delta / z;
+            let g1 = (z2 + 1.0) / 4.0;
+            let g2 = ((5.0 * z2 + 16.0) * z2 + 3.0) / 96.0;
+            let u = (2.0 * d) / (g1 + (g1 * g1 + 4.0 * g2 * d).sqrt());
+            if (0.001..=0.5).contains(&u) {
+                let (lo, hi) = ((1.25 * u).recip(), (0.75 * u).recip());
+                // The ratio approximates log(tail / q) / 2 near the root.
+                // Multiplying by df cancels the leading 1/df curvature there.
+                let residual = |df| {
+                    let tail = crate::stdtr(df, -abs_t);
+                    df * ((tail - q) / (tail + q))
+                };
+                let (flo, fhi) = (residual(lo), residual(hi));
+                if flo > 0.0 && fhi < 0.0 {
+                    // Stop with a bracket just over one relative ulp wide.
+                    let rtol = f64::EPSILON / 3.0;
+                    let (x, status) =
+                        find_root_chandrupatla(residual, lo, hi, flo, fhi, rtol, 0.0, 100);
+                    if status == 0 {
+                        return x;
+                    }
+                }
+            }
+        }
+    }
+    find_df_root(func, t > 0.0)
 }
 
 /// Inverse of [`fdtr`](crate::fdtr) with respect to `dfd`
