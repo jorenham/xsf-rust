@@ -285,6 +285,27 @@ def mannwhitneyu(
     )
 
 
+# SciPy accepts real df, although scipy-stubs types it as int.
+def bivariate_t_cdf(h: float, k: float, r: float, nu: float) -> object:
+    return st.multivariate_t.cdf(  # pyrefly: ignore [no-matching-overload]
+        [h, k], shape=[[1, r], [r, 1]], df=nu, allow_singular=True
+    )
+
+
+def trivariate_t_cdf(
+    h: float,
+    k: float,
+    l: float,
+    a: float,
+    b: float,
+    c: float,
+    nu: float,
+) -> object:
+    return st.multivariate_t.cdf(  # pyrefly: ignore [no-matching-overload]
+        [h, k, l], shape=[[1, a, b], [a, 1, c], [b, c, 1]], df=nu, allow_singular=True
+    )
+
+
 def smirnovc(n: np.ndarray, x: np.ndarray) -> object:
     return st.ksone.cdf(x, n)
 
@@ -306,6 +327,7 @@ SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
     "ansaric": partial(ansari, upper=True),
     "assoc_legendre_p": sp.assoc_legendre_p,
     "assoc_legendre_p_norm": partial(sp.assoc_legendre_p, norm=True),
+    "bivariate_t_cdf": np.vectorize(bivariate_t_cdf, otypes=[float]),
     "cdf_cvm_2samp": cvm_2samp,
     "cosine_cdf": st.cosine.cdf,
     "cosine_invcdf": st.cosine.ppf,
@@ -341,6 +363,7 @@ SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
     "sph_legendre_p": sp.sph_legendre_p,
     "stirling2": sp.stirling2,
     "trigamma": partial(sp.polygamma, 1),  # polygamma of order one
+    "trivariate_t_cdf": np.vectorize(trivariate_t_cdf, otypes=[float]),
     "von_mises_cdf": von_mises_cdf,
     "zeta": sp.zeta,
 }

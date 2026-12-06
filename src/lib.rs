@@ -258,6 +258,13 @@
 //! | [`trivariate_normal_cdf`]   | CDF of the standard trivariate normal distribution  |
 //! | [`multivariate_normal_cdf`] | Rectangular probability of a centered normal vector |
 //!
+//! ## Multivariate t
+//!
+//! | Function             | Description                                           |
+//! | -------------------- | ----------------------------------------------------- |
+//! | [`bivariate_t_cdf`]  | CDF of the standard bivariate Student t distribution  |
+//! | [`trivariate_t_cdf`] | CDF of the standard trivariate Student t distribution |
+//!
 //! ## Tukey-Lambda
 //!
 //! | Function           | Description                                   |

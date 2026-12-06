@@ -770,6 +770,23 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>§</sup> The second column is SciPy.
 
+### Multivariate t
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>bivariate_t_cdf</code><sup>*</sup></td><td>h, k ∈ [−5, 5]<br>r ∈ [−1, 1]<br>ν ∈ {1, …, 30}</td><td align="right" nowrap>256</td><td align="right" nowrap><samp>4.9e-15</samp></td><td align="right" nowrap><samp>2.6e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bivariate_t_cdf</code><sup>*</sup></td><td>h, k ∈ [−5, 5]<br>r ∈ [−1, 1]<br>ν ∈ [0.25, 100] (log)</td><td align="right" nowrap>256</td><td align="right" nowrap><samp>3.0e-15</samp></td><td align="right" nowrap><samp>2.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>trivariate_t_cdf</code><sup>*</sup></td><td>h₁, h₂, h₃ ∈ [−5, 5]<br>PSD R<br>ν ∈ {1, …, 30}</td><td align="right" nowrap>128</td><td align="right" nowrap><samp>4.5e-15</samp></td><td align="right" nowrap><samp>3.0e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>trivariate_t_cdf</code><sup>*</sup></td><td>h₁, h₂, h₃ ∈ [−5, 5]<br>PSD R<br>ν ∈ [0.25, 100] (log)</td><td align="right" nowrap>128</td><td align="right" nowrap><samp>3.6e-15</samp></td><td align="right" nowrap><samp>2.8e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> SciPy uses randomized quasi-Monte Carlo integration for this CDF.
+
 ### Tukey-Lambda
 
 <table>

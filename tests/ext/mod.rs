@@ -9,6 +9,7 @@ mod lerch_phi;
 mod log_betainc;
 mod mannwhitneyu;
 mod multivariate_normal_cdf;
+mod multivariate_t;
 mod pfq;
 mod polylog;
 mod sequences;
