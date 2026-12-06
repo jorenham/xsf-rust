@@ -404,7 +404,7 @@ impl ChainPanels {
         *remaining = remaining.checked_sub(sites.checked_mul(previous_sites.max(1))?)?;
         Some(Self {
             lo,
-            step: width / count.max(1) as f64,
+            step: width / count as f64,
             count,
             rule,
         })
