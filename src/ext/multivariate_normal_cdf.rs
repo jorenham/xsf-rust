@@ -284,6 +284,7 @@ pub(super) fn chain_box_probability(
     // Bernoulli KL also gives delta^2 <= 2*kl*(p + error + delta) for the box mass.
     let box_error = kl + kl.sqrt() * (kl + 2.0 * (p + error)).sqrt();
     let covariance_error = (0.5 * kl).sqrt().min(box_error);
+    // Analytic quadrature and covariance errors; floating-point evaluation is not included.
     let error = error + covariance_error;
     (p > 0.0 && error <= CHAIN_TOLERANCE * (p - error)).then(|| p.min(1.0))
 }
@@ -318,6 +319,7 @@ fn chain_steps(cov: &[f64], bounds: &[StandardizedBounds]) -> Option<Vec<ChainSt
 /// Screen chain identities and bound Gaussian KL divergence in innovation coordinates.
 fn chain_covariance_kl(cov: &[f64], steps: &[ChainStep]) -> Option<f64> {
     let n = steps.len();
+    // Start above zero to cover underflow of the squared entries.
     let mut squared = f64::MIN_POSITIVE;
     for (i, row) in cov.chunks_exact(n).enumerate().skip(2) {
         let prev = &cov[(i - 1) * n..i * n];
