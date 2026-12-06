@@ -1102,7 +1102,7 @@ impl Term for C64 {
     }
     fn surely_unconverged(self, term_norm: f64) -> bool {
         // The Euclidean norm is at most sqrt(2) times the largest component.
-        term_norm > (2.0 * Self::EPS) * self.linf_norm()
+        term_norm > Self::EPS * (2.0 * self.linf_norm())
     }
     fn add_to(self, sum: &mut Self, comp: &mut Self) {
         kahan_step(sum, comp, self);
