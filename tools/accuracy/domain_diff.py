@@ -7,7 +7,8 @@ coordinates of its point (e.g. when it rejects draws) draws pseudo-randomly inst
 of each domain are cached in `.cache/domain-diff/`, keyed by the sources and versions that
 the sampling depends on, as some samplers are slow (e.g. those that compute by mpmath). With
 `--affected`, only the specs that depend on the files of `src/` changed since `--base` (see
-`affected.py`) are compared.
+`affected.py`) are compared. `--shard K/N` takes the K-th of N interleaved parts of the
+selected specs, with the same inputs per domain as the full selection.
 
 Both revisions are evaluated with the dump programs of `fuzz_diff.py`. The references (as
 `fuzz_diff.ref`) of all inputs whose results differ and are of (a) or (b), and of a random sample
@@ -551,6 +552,16 @@ def positive(s: str) -> int:
     return n
 
 
+def shard(s: str) -> tuple[int, int]:
+    try:
+        k, n = map(int, s.split("/"))
+        if 1 <= k <= n:
+            return k, n
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError("expected K/N with 1 <= K <= N")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__.splitlines()[0] if __doc__ else None
@@ -587,6 +598,13 @@ def main() -> None:
         choices=("accuracy", "timing"),
         help="compare only this (default: both)",
     )
+    ap.add_argument(
+        "--shard",
+        type=shard,
+        default=(1, 1),
+        metavar="K/N",
+        help="take the K-th of N interleaved parts",
+    )
     ap.add_argument("--seed", default="0", help="the seed of the inputs")
     ap.add_argument(
         "--jobs",
@@ -619,6 +637,11 @@ def main() -> None:
         if each < MIN_POINTS:
             ap.error(f"--max-inputs is below {MIN_POINTS} inputs per domain")
         opts.points = min(opts.points, 1 << (each.bit_length() - 1))
+    k, n = opts.shard
+    chosen = chosen[k - 1 :: n]
+    if not chosen:
+        print("no spec is in this shard")
+        sys.exit(0)
     fuzz_diff.CACHE.mkdir(parents=True, exist_ok=True)
     CACHE.mkdir(parents=True, exist_ok=True)
     exes: list[Path] = []

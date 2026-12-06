@@ -10,13 +10,14 @@
 # these from a failure of the script itself (e.g. a build error).
 #
 # Needs PHASE, TITLE (the heading of the summary), PR (the number of the PR) and GH_TOKEN and
-# GH_REPO for `gh`.
+# GH_REPO for `gh`. Optional SHARD selects `--shard K/N`.
 set -euo pipefail
 
 table=$RUNNER_TEMP/table.md
 code=0
 uv run --project tools tools/accuracy/domain_diff.py \
-  --base HEAD^1 --affected --max-inputs 2097152 --phase "$PHASE" > "$table" || code=$?
+  --base HEAD^1 --affected --max-inputs 2097152 --phase "$PHASE" \
+  ${SHARD:+--shard "$SHARD"} > "$table" || code=$?
 # (the log has only the rows that differ, fail, or are marked SLOW, and the count of the others;
 # the summary has all; the fields are split without the last " |", and those of the timing are
 # function, domain, inputs and time, whose hidden rows have no slowdown flag)
