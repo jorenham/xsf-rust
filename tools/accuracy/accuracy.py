@@ -601,7 +601,10 @@ For reference, $`\\varepsilon`$ = 2.2e-16. See [Method](#method) for the details
 METHOD: Final = """\
 ## Method
 
-- Each domain has $`N`$ seeded pseudo-random f64 inputs, uniform unless marked "(log)".
+- Each domain has $`N`$ seeded pseudo-random f64 inputs, typically uniform or log-uniform
+  (marked "(log)").
+- The critical-value tail domains give extra weight to the smallest and large counts.
+  Degrees of freedom and the gamma shape also include fractional draws.
 - The reference $`f`$ is computed with mpmath {mpmath} at 50 or more digits, for the exact f64
   input, or with an alternative formula where mpmath is inaccurate (see
   `tools/accuracy/specs.py`).
