@@ -39,8 +39,10 @@ counts only the inputs that can vote that way.
 The "time" column is the head/base ratio of the time of the calls (not of the startup or the
 parsing), as the dump programs measure with the option `time`: the least of interleaved runs per
 revision, of at least `REPEATS` pairs, and of up to `ROUNDS` while the ratio exceeds `SLOWDOWN`,
-within `BUDGET` seconds of wall-clock. It is "-" if the base time is below `MIN_SECONDS`, a run
-panics, fewer than `REPEATS` pairs fit in the budget, or a revision lacks the option.
+within `BUDGET` seconds of wall-clock. A short base run sets a shared loop count for both
+revisions. The first batched base run can raise it once if the batch is still too short.
+It is "-" if the measured base time is below `MIN_SECONDS`, a run panics,
+fewer than `REPEATS` pairs fit in the budget, or a revision lacks the option.
 
 Exit with 3 if there is no failure, but a ratio above `SLOWDOWN` (marked "SLOW"), even if a
 comparison is inconclusive. The precedence is FAIL (1) over SLOW (3) over INCONCLUSIVE (2). CI
@@ -93,11 +95,8 @@ NAN_HEAD: Final = 1e-2
 SIGMAS: Final = 3
 ACCURATE: Final = 1e-13
 MIN_POINTS: Final = 2**10
-# Timing, calibrated by running master against itself over all domains (16384 inputs each) on
-# a machine with a load of 8 to 13: the ratios of domains of at least `MIN_SECONDS` stayed in
-# 0.9 to 1.15, those of at least 0.1 s in 0.98 to 1.1, and those below `MIN_SECONDS` went up to
-# 1.6. A function made twice as slow shows as 2.1 to 2.3 (hyp2f2), and #1812 and #1813 together
-# as 1.10 to 1.27 over the domains of hyp2f2, hyp3f2 and hyppfq.
+# In a master/self run with 16384 inputs per domain, ratios for runs of at least 30 ms
+# stayed in 0.9 to 1.15. Shorter runs reached 1.6, so batch their calls before comparing.
 REPEATS: Final = 3
 BUDGET: Final = 10  # seconds of wall-clock per domain; REPEATS pairs of runs of 1 s fit
 ROUNDS: Final = 8
@@ -315,8 +314,8 @@ def has_time(exe: Path) -> bool:
 def seconds(exes: list[Path], lines: list[fuzz_diff.Line]) -> list[float] | None:
     """The least time of the calls of `lines` of each program over interleaved runs (see the
     module docstring), or None if one cannot tell: a program without the mode `time`, a run
-    that panics, or fewer than `REPEATS` pairs of runs within `BUDGET`. If the base is below
-    `MIN_SECONDS`, it returns at once, as its least time can only fall."""
+    that panics, a measured base run below `MIN_SECONDS`, or fewer than `REPEATS` pairs
+    within `BUDGET`."""
     if not all(has_time(exe) for exe in exes):
         return None
     return best_seconds(
@@ -337,8 +336,9 @@ def best_seconds(
 ) -> list[float] | None:
     """Time the commands in alternating order, keeping the least times of complete rounds.
 
-    Stop when `enough` holds after `REPEATS` rounds, or immediately if the first command
-    falls below `min_first`. A timeout keeps the last completed set of least times.
+    With `min_first`, use the first run to choose a shared loop count and adjust it once if
+    needed. Stop if a measured run of the first command falls below that minimum. A timeout
+    keeps the last completed set of least times. Stop when `enough` holds after `REPEATS` rounds.
     Without `enough`, stop after `REPEATS` rounds.
     If supplied, `runs` has one list per command for accepted times, including partial rounds.
     """
@@ -347,27 +347,40 @@ def best_seconds(
     done: list[float] | None = None
     order = range(len(cmds))
     deadline = time.monotonic() + BUDGET
+    loops = 1
+    calibrating = min_first is not None
     for i in range(ROUNDS):
         # (alternating the order, as the first of two runs may be slower)
         for j in reversed(order) if i % 2 else order:
-            if (left := deadline - time.monotonic()) <= 0:
-                return done
-            try:
-                out = accuracy.feed(cmds[j], inp, left)
-            except subprocess.TimeoutExpired:
-                return done
-            except subprocess.SubprocessError:
-                return None
-            if (t := parse_seconds(out)) is None:
-                return None
-            # (a run that ends after the deadline does not count)
-            if time.monotonic() > deadline:
-                return done
+            while True:
+                if (left := deadline - time.monotonic()) <= 0:
+                    return done
+                try:
+                    cmd = cmds[j] if loops == 1 else [*cmds[j], str(loops)]
+                    out = accuracy.feed(cmd, inp, left)
+                except subprocess.TimeoutExpired:
+                    return done
+                except subprocess.SubprocessError:
+                    return None
+                if (t := parse_seconds(out)) is None:
+                    return None
+                # (a run that ends after the deadline does not count)
+                if time.monotonic() > deadline:
+                    return done
+                if not calibrating or min_first is None:
+                    break
+                # The single pass can be slower per call than a batch.
+                calibrating = loops == 1 and t < min_first
+                if t >= min_first:
+                    break
+                if t == 0:
+                    return None
+                loops = math.ceil(1.5 * min_first * loops / t)
             if runs is not None:
                 runs[j].append(t)
             best[j] = min(best[j], t)
             if j == 0 and min_first is not None and best[0] < min_first:
-                return best
+                return None
         if i + 1 >= REPEATS:
             done = best.copy()
             if enough is None or enough(best):
@@ -437,9 +450,7 @@ def compare(
         if opts.phase != "accuracy":
             with timed("timing"):
                 times = seconds(exes, lines[span.start : span.stop])
-            ratio = (
-                None if times is None or times[0] < MIN_SECONDS else times[1] / times[0]
-            )
+            ratio = None if times is None else times[1] / times[0]
             COUNTS["timed"] += ratio is not None
             slow |= ratio is not None and ratio > SLOWDOWN
             time_cell.append(
