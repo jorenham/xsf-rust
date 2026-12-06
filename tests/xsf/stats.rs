@@ -164,6 +164,7 @@ fn test_stdtr_lower_tail() {
         [0.026_389_450_683_114_834, 0.098_294_731_711_183_11],
         rtol = 2e-16
     );
+    assert_eq!(xsf::stdtr(2.003, -3e153).to_bits(), 0x000d_dd78_8ac2_053d);
 }
 
 #[test]

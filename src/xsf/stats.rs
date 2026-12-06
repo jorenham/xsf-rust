@@ -315,7 +315,7 @@ fn stdtr_two_tiny_tail(x: f64) -> f64 {
 
 /// Above this `nu`, `stdtr` underflows below `x = -40`, where `stdtr_tail` clamps `x`
 const STDTR_TAIL_NU: f64 = 3e4;
-/// Above this `nu`, `stdtri` runs Newton on `stdtr`, which keeps its plain beta path there
+/// Above this `nu`, `stdtri` runs Newton on `stdtr`, which then skips its lower-tail residual path
 const STDTRI_NEWTON_NU: f64 = 1e3;
 
 /// Below `-STDTR_TAIL_X`, the exponent `x^2 / 2` costs `incbet` more than the continued fractions
@@ -453,7 +453,7 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
                 let t = stdtri_power_tail(a, sn, ln_w0, true);
                 return if p < 0.5 { -t } else { t };
             }
-        } else if nu <= 1e3 {
+        } else if nu <= STDTRI_NEWTON_NU {
             // This rejects a NaN nu. For small nu, select series inversion or centered Halley.
             if let Some(t) = stdtri_halley(nu, q) {
                 return if p < 0.5 { -t } else { t };
