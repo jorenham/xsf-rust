@@ -666,7 +666,6 @@ def scipy_call(
         return None
     target = (
         SCIPY_ALIASES.get(dom.call)
-        or (dom.call if dom.call in SCIPY_WRAPPERS else None)
         or SCIPY_ALIASES.get(spec.name)
         or SCIPY_ALIASES.get(name, name)
     )

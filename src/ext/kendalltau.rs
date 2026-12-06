@@ -273,7 +273,7 @@ fn tilted_cumulants(n: u64, t: f64) -> (f64, f64, f64) {
 /// [^SciPy]: SciPy User Guide, [Kendall's tau permutation test][permutation].
 ///
 /// [permutation]:
-///     https://docs.scipy.org/doc/scipy/tutorial/stats/hypothesis_kendalltau.html#permutation-test
+///     https://docs.scipy.org/doc/scipy/tutorial/stats/hypothesis_kendalltau.html
 ///
 /// # See also
 ///
@@ -298,7 +298,7 @@ pub fn kendalltau(n: i32, d: f64) -> f64 {
 /// [^SciPy]: SciPy User Guide, [Kendall's tau permutation test][permutation].
 ///
 /// [permutation]:
-///     https://docs.scipy.org/doc/scipy/tutorial/stats/hypothesis_kendalltau.html#permutation-test
+///     https://docs.scipy.org/doc/scipy/tutorial/stats/hypothesis_kendalltau.html
 ///
 /// # See also
 ///
