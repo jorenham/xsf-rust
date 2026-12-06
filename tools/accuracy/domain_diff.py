@@ -27,7 +27,9 @@ Exit with 1 if a domain has
   with more than `SIGMAS` standard deviations, so that a loss in one domain fails whatever the
   gains in the others, but a few losses among many gains do not (the inputs of one Sobol net
   are not independent),
-- (d) a new panic.
+- (d) a new panic,
+- (e) a sampled pair with a usable reference and a finite head error above `LARGE_ERROR`
+  and at least `LARGE_FACTOR` times the base error.
 
 Otherwise exit with 2 if a comparison could not be made: a spec was skipped (a revision that
 failed, e.g. unsupported or timed out; a timeout is retried once if the other revision
@@ -95,6 +97,8 @@ NAN_BASE: Final = 1e-3
 NAN_HEAD: Final = 1e-2
 SIGMAS: Final = 3
 ACCURATE: Final = 1e-13
+LARGE_ERROR: Final = 1e-12
+LARGE_FACTOR: Final = 10
 MIN_POINTS: Final = 2**10
 # In a master/self run with 16384 inputs per domain, ratios for runs of at least 30 ms
 # stayed in 0.9 to 1.15. Shorter runs reached 1.6, so batch their calls before comparing.
@@ -518,6 +522,12 @@ def compare(
         better = sum(k == "improved" for k in kinds.values())
         worse_ids = [i for i, k in kinds.items() if k == "regressed"]
         worse = len(worse_ids)
+        large = [
+            i
+            for i in worse_ids
+            if LARGE_ERROR < (eh := errs[i][1]) < math.inf
+            and eh >= LARGE_FACTOR * errs[i][0]
+        ]
         # inputs without a reference could vote for either side, except a side that is NaN or a
         # panic, whose error is infinite, or a tie such as +0 and -0: a loss must hold if they
         # all got better, and the domain is inconclusive if they could still make one
@@ -540,7 +550,9 @@ def compare(
         )
         fails = "".join(
             c
-            for c, bad in zip("abcd", (fail_a, fail_b, loss, panics), strict=True)
+            for c, bad in zip(
+                "abcde", (fail_a, fail_b, loss, panics, large), strict=True
+            )
             if bad
         )
         failed |= bool(fails)
@@ -563,6 +575,7 @@ def compare(
 
         labels = {
             "worse": worse_ids,
+            "large regression": large,
             "a": fail_a,
             "b": fail_b,
             "panic": panics,
