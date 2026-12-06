@@ -807,6 +807,7 @@ fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     let mut term = ComplexDd(Dd::ONE, Dd::ZERO);
     let mut sum = term;
     let mut weight = 0.0;
+    let b = Dd::new(b);
     for k in 0..CCHG_TRIAL_TERMS {
         let n = f64::from(k);
         let size = term.to_c64().l1_norm();
@@ -816,17 +817,22 @@ fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             let tail = size * (q / (1.0 - q));
             let error = CCHG_DD_ROUNDOFF * weight;
             let bound = error + tail;
-            let (rounded, bound) = lift.map_or((sum, bound), |(factor, amp)| {
-                (sum * factor, (bound + CCHG_DD_ROUNDOFF * sum.to_c64().l1_norm()) * amp)
-            });
-            if bound < margin(rounded.0).min(margin(rounded.1)) {
-                return Some(rounded.to_c64());
+            let sum_size = sum.to_c64().l1_norm();
+            // Rotation bounds each component by the L1 norm, scaled by the lift amplitude.
+            // Half an ulp is at most eps/2 times that bound, leaving room for rounding.
+            if bound < f64::EPSILON * sum_size {
+                let (rounded, bound) = lift.map_or((sum, bound), |(factor, amp)| {
+                    (sum * factor, (bound + CCHG_DD_ROUNDOFF * sum_size) * amp)
+                });
+                if bound < margin(rounded.0).min(margin(rounded.1)) {
+                    return Some(rounded.to_c64());
+                }
             }
             if tail <= error {
                 break;
             }
         }
-        let ratio = (a + n) / ((Dd::new(b) + n) * (n + 1.0));
+        let ratio = (a + n) / ((b + n) * Dd::new(n + 1.0));
         term = term.mul_components(z.re, z.im).scale(ratio);
         sum = sum + term;
     }
