@@ -1,6 +1,7 @@
 use core::f64::consts::{FRAC_1_SQRT_2, TAU};
 use std::sync::LazyLock;
 
+use super::multivariate_t::{bivariate_t_cdf, trivariate_t_cdf_impl};
 use super::multivariate_t_cdf::{student_box_probability, student_interval};
 use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, SQRT_TAU, neg_if_odd};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod, two_sum};
@@ -14,7 +15,7 @@ const SCHUR_FLOOR: f64 = U * U * U;
 const SHIFT_COUNT: usize = 8;
 /// Initial number of points per shift before estimating the integration error.
 pub(super) const INITIAL_POINTS_PER_SHIFT: usize = 1 << 7;
-/// Absolute tolerance for the specialized trivariate CDF.
+/// Absolute tolerance for the specialized trivariate normal CDF.
 const TRIVARIATE_ABSOLUTE_TOLERANCE: f64 = 1e-14;
 /// Gap from unit correlation below which rounding can distort the specialized CDFs.
 const NEAR_UNIT_CORRELATION_THRESHOLD: f64 = 1e-14;
@@ -179,10 +180,9 @@ pub(super) fn box_probability(lower: &[f64], upper: &[f64], cov: &[f64], df: f64
     if p == 0.0 || bounds.iter().any(|b| b.width == 0.0) {
         return p * 0.0;
     }
-    if let Some(value) = wide_box_probability(&cov, &bounds, df).or_else(|| match df {
-        f64::INFINITY => low_dimensional_box_probability(&cov, &bounds),
-        _ => None,
-    }) {
+    if let Some(value) = wide_box_probability(&cov, &bounds, df)
+        .or_else(|| low_dimensional_box_probability(&cov, &bounds, df))
+    {
         return p * value;
     }
     if let Some(value) = (!student && m >= 4)
@@ -494,7 +494,11 @@ fn wide_box_probability(cov: &[f64], bounds: &[StandardizedBounds], df: f64) -> 
 }
 
 /// Reuse the specialized CDFs when the corner sum is well conditioned.
-fn low_dimensional_box_probability(cov: &[f64], bounds: &[StandardizedBounds]) -> Option<f64> {
+fn low_dimensional_box_probability(
+    cov: &[f64],
+    bounds: &[StandardizedBounds],
+    df: f64,
+) -> Option<f64> {
     let n = bounds.len();
     if n > 3 {
         return None;
@@ -525,6 +529,18 @@ fn low_dimensional_box_probability(cov: &[f64], bounds: &[StandardizedBounds]) -
     {
         return None;
     }
+    let student = df.is_finite();
+    let corner = |a, b, c| match (n, student) {
+        (2, true) => bivariate_t_cdf(a, b, r12, df),
+        (_, true) => trivariate_t_cdf_impl(
+            [a, b, c],
+            [r12, r13, r23],
+            df,
+            Some(CORNER_CANCELLATION_THRESHOLD.sqrt()),
+        ),
+        (2, false) => bivariate_normal_cdf(a, b, r12),
+        (_, false) => trivariate_normal_cdf(a, b, c, r12, r13, r23, TRIVARIATE_ABSOLUTE_TOLERANCE),
+    };
     let (mut value, mut total) = (0.0, 0.0);
     for (i, a) in a.into_iter().enumerate() {
         for (j, b) in b.into_iter().enumerate() {
@@ -532,23 +548,21 @@ fn low_dimensional_box_probability(cov: &[f64], bounds: &[StandardizedBounds]) -
                 if [a, b, c].contains(&f64::NEG_INFINITY) {
                     continue;
                 }
-                let p = if n == 3 {
-                    trivariate_normal_cdf(a, b, c, r12, r13, r23, TRIVARIATE_ABSOLUTE_TOLERANCE)
-                } else {
-                    bivariate_normal_cdf(a, b, r12)
-                };
+                let p = corner(a, b, c);
                 total += p;
                 value += neg_if_odd(i + j + k, -p);
             }
         }
     }
-    // Fall back to conditional integration in trivariate tails or under cancellation.
-    let tol = if n == 3 {
+    // The Student t kernels use relative quadrature tolerances.
+    let tol = if student {
+        0.0
+    } else if n == 3 {
         TRIVARIATE_ABSOLUTE_TOLERANCE / BOX_RELATIVE_TOLERANCE
     } else {
         TRIVARIATE_ABSOLUTE_TOLERANCE
     };
-    (n == 2 && one_sided || value > (CORNER_CANCELLATION_THRESHOLD * total).max(tol))
+    (!student && n == 2 && one_sided || value > (CORNER_CANCELLATION_THRESHOLD * total).max(tol))
         .then_some(value.clamp(0.0, 1.0))
         .filter(|p| p.is_finite())
 }

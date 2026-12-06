@@ -58,7 +58,15 @@ fn test_multivariate_t_cdf_box() {
     let (a, b) = (0.5_f64, 2.0_f64);
     let expected = FRAC_2_PI * (a * b / (1.0 + a * a + b * b).sqrt()).atan();
     let p = multivariate_t_cdf(&[-a, -b], &[a, b], &[1.0, 0.0, 0.0, 1.0], 1.0);
-    assert!((p - expected).abs() < 2e-6, "p={p}");
+    xsref::np_assert_allclose!([p], [expected], rtol = 1e-14);
+
+    let p = multivariate_t_cdf(
+        &[-0.8, -0.6, -1.0],
+        &[1.2, 0.7, 0.3],
+        &[1.0, 0.25, -0.3, 0.25, 1.0, 0.4, -0.3, 0.4, 1.0],
+        0.75,
+    );
+    xsref::np_assert_allclose!([p], [0.139_528_839_150_528_17], rtol = 1e-14);
 
     // The sign of an uncorrelated coordinate is independent of the shared radius.
     let h = 1e200;
