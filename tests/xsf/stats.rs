@@ -446,9 +446,15 @@ fn test_ndtr_adjacent_central_inputs() {
 #[test]
 fn test_ndtr_rounded_limits() {
     let tiny = 2.0_f64.powi(-54);
-    for x in [-tiny, -DENORM_MIN, DENORM_MIN, tiny] {
+    let log_half = -core::f64::consts::LN_2;
+    for (x, log_p) in [
+        (-tiny, -0.693_147_180_559_945_4),
+        (-DENORM_MIN, log_half),
+        (DENORM_MIN, log_half),
+        (tiny, log_half),
+    ] {
         assert_eq!(xsf::ndtr(x), 0.5);
-        assert_eq!(xsf::log_ndtr(x), -core::f64::consts::LN_2);
+        assert_eq!(xsf::log_ndtr(x), log_p);
     }
     assert_eq!(xsf::ndtr(8.5), 1.0);
     let y = xsf::log_ndtr(8.5);
