@@ -411,7 +411,7 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg + Copy>(a: f64, b: f64, c: f64, x: Z, 
     x.as_f64()
         .filter(|&x| -1.0 < x && x < -0.5 && two_sum(0.5, -0.5 * x).1 != 0.0 && a.fract() != 0.0)
         .and_then(|x| {
-            let t = (x + 1.0) * 0.5;
+            let t = x.midpoint(1.0);
             let y = hyp2f1_recur(a, Dd::new(c) - b, c, 1.0 - 1.0 / t)?;
             let (y, err) = y.mul_exp(ln_dd(t) * -a).to_f64();
             // the 2F1 can overflow where the Jacobi function doesn't
@@ -831,7 +831,7 @@ trait Jacobi: sealed::OrthoPolyArg {
             return Self::from(sign * jacobi_endpoint_binom(k, shape));
         }
         // Unlike in xsf, use both local solutions at the left endpoint for fractional degrees.
-        let t = self.as_f64().filter(|_| CONNECT).map(|x| (1.0 + x) * 0.5);
+        let t = self.as_f64().filter(|_| CONNECT).map(|x| x.midpoint(1.0));
         let connect = |n, a| t.and_then(|t| jacobi_left_connection(n, a, b, t));
         if let Some(p) = connect(n, a) {
             return Self::from(p);

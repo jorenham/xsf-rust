@@ -96,7 +96,7 @@ pub(super) fn lattice_saddlepoint_tail(
         t = if next > lo && next < hi {
             next
         } else {
-            (lo + hi) / 2.0
+            lo.midpoint(hi)
         };
         (cgf, mean, var) = cumulants(t);
     }
