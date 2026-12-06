@@ -1965,40 +1965,21 @@ pub fn cdf_cvm_inf(x: f64) -> f64 {
     total
 }
 
-// Helpers for psi1 computations
-fn psi1_G(y: f64) -> f64 {
-    // Helper implementing the G-type Bessel combination appearing in equation 1.10
-    // in Csörgő, S. and Faraway, J. (1996).
+// G and H from equation 1.10 in Csorgo and Faraway (1996).
+// Unlike in xsf, share the Bessel values and exponential between G and H.
+fn psi1_gh<const WITH_H: bool>(y: f64) -> (f64, f64) {
     let z = y * y / 4.0;
-    let b = cyl_bessel_k_f64(0.25, z) + cyl_bessel_k_f64(0.75, z);
-    (-z).exp() * (y / 2.0).powf(1.5) * b / SQRT_PI
-}
-
-fn psi1_H(y: f64) -> f64 {
-    // Helper implementing the H-type Bessel combination appearing in equation 1.10
-    // in Csörgő, S. and Faraway, J. (1996).
-    let z = y * y / 4.0;
-    let b = 2.0 * cyl_bessel_k_f64(0.25, z) + 3.0 * cyl_bessel_k_f64(0.75, z)
-        - cyl_bessel_k_f64(1.25, z);
-    (-z).exp() * (y / 2.0).powf(2.5) * b / SQRT_PI
-}
-
-fn psi1_term(k: i32, x: f64) -> f64 {
-    // Compute the k-th term of the psi1 series expansion in equation 1.10
-    // of Csörgő, S. and Faraway, J. (1996).
-    let k_f = f64::from(k);
-    let m = 2.0 * k_f + 1.0;
-    let sx = 2.0 * x.sqrt();
-    let y1 = x.powf(0.75);
-    let y2 = x.powf(1.25);
-    let gamma_kp1_2 = gamma(k_f + 0.5);
-    let gamma_kp3_2 = gamma(k_f + 1.5);
-    let e1 = m * gamma_kp1_2 * psi1_G((4.0 * k_f + 3.0) / sx) / (9.0 * y1);
-    let e2 = gamma_kp1_2 * psi1_H((4.0 * k_f + 1.0) / sx) / (72.0 * y2);
-    let e3 = 2.0 * (m + 2.0) * gamma_kp3_2 * psi1_H((4.0 * k_f + 5.0) / sx) / (12.0 * y2);
-    let e4 = 7.0 * m * gamma_kp1_2 * psi1_G((4.0 * k_f + 1.0) / sx) / (144.0 * y1);
-    let e5 = 7.0 * m * gamma_kp1_2 * psi1_G((4.0 * k_f + 5.0) / sx) / (144.0 * y1);
-    e1 + e2 + e3 + e4 + e5
+    let k1 = cyl_bessel_k_f64(0.25, z);
+    let k3 = cyl_bessel_k_f64(0.75, z);
+    let decay = (-z).exp();
+    let g = decay * (y / 2.0).powf(1.5) * (k1 + k3) / SQRT_PI;
+    let h = if WITH_H {
+        let b = 2.0 * k1 + 3.0 * k3 - cyl_bessel_k_f64(1.25, z);
+        decay * (y / 2.0).powf(2.5) * b / SQRT_PI
+    } else {
+        0.0
+    };
+    (g, h)
 }
 
 fn psi1_mod(x: f64) -> f64 {
@@ -2010,16 +1991,33 @@ fn psi1_mod(x: f64) -> f64 {
     // function pCvM in the package goftest (v1.1.1), permission granted
     // by Adrian Baddeley. Main difference in the implementation: the code
     // here keeps adding terms of the series until the terms are small enough.
+    // Unlike in xsf, hoist the x-dependent factors and carry G and H at (4*k + 1)/sx.
+    let sx = 2.0 * x.sqrt();
+    let y1 = x.powf(0.75);
+    let y2 = x.powf(1.25);
+    let (mut g, mut h) = psi1_gh::<true>(1.0 / sx);
     let mut k = 0;
     let mut tot = 0.0;
     loop {
-        let gamma_kp1 = gamma(f64::from(k) + 1.0);
-        let z = -psi1_term(k, x) / (PI * gamma_kp1);
+        let k_f = f64::from(k);
+        let m = 2.0 * k_f + 1.0;
+        let gamma_kp1 = gamma(k_f + 1.0);
+        let gamma_kp1_2 = gamma(k_f + 0.5);
+        let gamma_kp3_2 = gamma(k_f + 1.5);
+        let (g_mid, _) = psi1_gh::<false>((4.0 * k_f + 3.0) / sx);
+        let (g_next, h_next) = psi1_gh::<true>((4.0 * k_f + 5.0) / sx);
+        let e1 = m * gamma_kp1_2 * g_mid / (9.0 * y1);
+        let e2 = gamma_kp1_2 * h / (72.0 * y2);
+        let e3 = 2.0 * (m + 2.0) * gamma_kp3_2 * h_next / (12.0 * y2);
+        let e4 = 7.0 * m * gamma_kp1_2 * g / (144.0 * y1);
+        let e5 = 7.0 * m * gamma_kp1_2 * g_next / (144.0 * y1);
+        let z = -(e1 + e2 + e3 + e4 + e5) / (PI * gamma_kp1);
         tot += z;
         // Unlike in xsf, stop at a relative tolerance instead of `|z| < 1e-7`. Also stops on NaN.
         if !(z.abs() > f64::EPSILON * tot.abs()) {
             break;
         }
+        (g, h) = (g_next, h_next);
         k += 1;
     }
     tot
