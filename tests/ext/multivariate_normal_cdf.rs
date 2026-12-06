@@ -116,6 +116,28 @@ fn test_multivariate_normal_cdf_definiteness() {
             + (16.0 / 260.0_f64.sqrt()).asin())
             / (4.0 * core::f64::consts::PI);
     assert!((p - expected).abs() < 1e-14);
+
+    let lo = [0.0, -inf, -inf, -inf];
+    #[rustfmt::skip]
+    let cov = [
+        4.0 + 4.0 * f64::EPSILON, 0.0, 0.0, 2.0,
+        0.0, 13.0, 8.0, 6.0,
+        0.0, 8.0, 16.0, 0.0,
+        2.0, 6.0, 0.0, 5.0,
+    ];
+    assert_eq!(multivariate_normal_cdf(&lo, &[0.0; 4], &cov), 0.0);
+
+    let a = 2.0 + 2.0 * f64::EPSILON;
+    #[rustfmt::skip]
+    let cov = [
+        a, 1.0, 1.0, 1.0,
+        1.0, 1.0, 1.0, 0.0,
+        1.0, 1.0, 2.0, 1.0,
+        1.0, 0.0, 1.0, 2.0,
+    ];
+    assert_eq!(multivariate_normal_cdf(&lo, &[0.0; 4], &cov), 0.0);
+    let p = multivariate_normal_cdf(&[-inf; 4], &[100.0; 4], &cov);
+    assert!((p - 1.0).abs() < 1e-6, "p={p}");
 }
 
 #[test]

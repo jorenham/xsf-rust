@@ -21,7 +21,7 @@ lists the functions that SciPy computes with another library than xsf.
 
 ## Functions
 
-| `scipy.special`                                                                                                        | `xsf`                                               |
+| SciPy                                                                                                                  | `xsf`                                               |
 | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | [`agm`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.agm.html)                                   | `agm`                                               |
 | [`ai_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ai_zeros.html)                         | `airy_ai_zeros`                                     |

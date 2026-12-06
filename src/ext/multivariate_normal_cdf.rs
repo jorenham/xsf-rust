@@ -10,6 +10,8 @@ const SHIFT_COUNT: usize = 8;
 const INITIAL_POINTS_PER_SHIFT: usize = 1 << 7;
 /// Absolute tolerance for the specialized trivariate CDF.
 const TRIVARIATE_ABSOLUTE_TOLERANCE: f64 = 1e-14;
+/// Gap from unit correlation below which rounding can distort the specialized CDFs.
+const NEAR_UNIT_CORRELATION_THRESHOLD: f64 = 1e-14;
 /// Switch to the error function difference if subtraction loses more than four bits.
 const SUBTRACTION_CANCELLATION_THRESHOLD: f64 = 1.0 / 16.0;
 /// Reject low-dimensional corner sums whose cancellation amplifies rounding too much.
@@ -33,6 +35,8 @@ const MAXIMUM_BOX_TOLERANCE: f64 = 1e-6;
 const BOX_RELATIVE_TOLERANCE: f64 = 1e-4;
 /// Total point budget across all shifts.
 const BOX_POINT_BUDGET: usize = 1 << 15;
+/// Loading-to-residual scale ratio above which to cluster points and use the full budget.
+const NARROW_CONDITIONAL_SCALE_RATIO: f64 = 256.0;
 /// Budget for conditional normal evaluations, allowing a full 2^14-point level in
 /// 13 integration dimensions within the benchmark timing window.
 const CONDITIONAL_EVALUATION_BUDGET: usize = 13 << 14;
@@ -144,15 +148,19 @@ pub fn multivariate_normal_cdf(lower: &[f64], upper: &[f64], cov: &[f64]) -> f64
         return p;
     }
 
-    let mut chol = vec![0.0; m * m];
-    for (i, &k) in joint.iter().enumerate() {
-        chol[i * m + i] = variances[k];
-        for (j, &l) in joint[..i].iter().enumerate() {
-            let c = scaled_covariance(cov[k * n + l], scales[k], scales[l]);
-            chol[i * m + j] = c;
-            chol[j * m + i] = c;
+    let covariance = || {
+        let mut a = vec![0.0; m * m];
+        for (i, &k) in joint.iter().enumerate() {
+            a[i * m + i] = variances[k];
+            for (j, &l) in joint[..i].iter().enumerate() {
+                let c = scaled_covariance(cov[k * n + l], scales[k], scales[l]);
+                a[i * m + j] = c;
+                a[j * m + i] = c;
+            }
         }
-    }
+        a
+    };
+    let mut chol = covariance();
     let shortcut = if p == 0.0 || bounds.iter().any(|b| b.width == 0.0) {
         Some(0.0)
     } else if m <= 3 {
@@ -160,12 +168,24 @@ pub fn multivariate_normal_cdf(lower: &[f64], upper: &[f64], cov: &[f64]) -> f64
     } else {
         None
     };
-    if !pivoted_cholesky(&mut chol, &mut bounds, shortcut.is_none()) {
-        return f64::NAN;
+    let reorder = shortcut.is_none();
+    // Roundoff accumulates across the Schur updates on the unit scale.
+    let tol = m as f64 * f64::EPSILON;
+    if !pivoted_cholesky(&mut chol, &mut bounds, reorder, tol, |v, c, x, y| {
+        schur_numerator(v, c, x, y) / v
+    }) {
+        let mut dd: Vec<_> = covariance().into_iter().map(DoubleDouble::from).collect();
+        if !pivoted_cholesky(&mut dd, &mut bounds, reorder, tol * f64::EPSILON, |v, c, x, y| {
+            (v * c - x * y) / v
+        }) {
+            return f64::NAN;
+        }
+        chol.iter_mut().zip(dd).for_each(|(c, d)| *c = d.into());
     }
     p * shortcut.unwrap_or_else(|| integrate_normal_box(&chol, &bounds))
 }
 
+/// Scale a covariance entry by the signed powers of two for its coordinates.
 fn scaled_covariance(c: f64, s: f64, t: f64) -> f64 {
     // Dividing by the smaller scale first also preserves tiny off-diagonal entries.
     if s.abs() <= t.abs() {
@@ -194,7 +214,7 @@ fn low_dimensional_box_probability(cov: &[f64], bounds: &[StandardizedBounds]) -
         [f64::NEG_INFINITY, f64::INFINITY]
     };
     let one_sided = [a[0], b[0], c[0]] == [f64::NEG_INFINITY; 3];
-    let near_unit = |r: f64| 1.0 - r.abs() < TRIVARIATE_ABSOLUTE_TOLERANCE;
+    let near_unit = |r: f64| 1.0 - r.abs() < NEAR_UNIT_CORRELATION_THRESHOLD;
     let (r13, r23) = if n == 3 {
         let (r13, r23) = (r(0, 2), r(1, 2));
         if [r12, r13, r23].into_iter().any(near_unit) {
@@ -242,25 +262,32 @@ fn low_dimensional_box_probability(cov: &[f64], bounds: &[StandardizedBounds]) -
 }
 
 /// Factor the scaled covariance, optionally pivoting on the smallest conditional interval mass.
-fn pivoted_cholesky(chol: &mut [f64], bounds: &mut [StandardizedBounds], reorder: bool) -> bool {
+fn pivoted_cholesky<T: Copy + From<f64> + Into<f64>>(
+    chol: &mut [T],
+    bounds: &mut [StandardizedBounds],
+    reorder: bool,
+    mut tol: f64,
+    schur: impl Fn(T, T, T, T) -> T,
+) -> bool {
     let n = bounds.len();
-    // In three dimensions the determinant gives the last pivot without compounding
-    // the rounding in the two Schur updates.
-    let mut det = (n == 3).then(|| {
-        let [a, b, c, _, d, e, _, _, f] = core::array::from_fn(|i| DoubleDouble::from(chol[i]));
-        f64::from(a * (d * f - e * e) - b * (b * f - c * e) + c * (b * e - c * d))
-    });
-    let mut means = vec![0.0; n];
+    // Keep the original bounds for a possible retry.
+    let mut ordered: Vec<_> = if reorder {
+        bounds.iter().map(|&b| (b, 0.0)).collect()
+    } else {
+        Vec::new()
+    };
     for k in 0..n {
+        // The first compensated update starts from exact scaled entries.
+        let min_pivot = if k < 2 { 0.0 } else { tol };
         let mut pivot = k;
         let mut smallest: Option<TruncatedNormal> = None;
         for i in k..n {
-            let v = chol[i * n + i];
-            if !v.is_finite() || v <= 0.0 {
+            let v: f64 = chol[i * n + i].into();
+            if !v.is_finite() || v <= min_pivot {
                 return false;
             }
-            if reorder {
-                let normal = bounds[i].conditional_normal(means[i], v.sqrt());
+            if let Some((b, mean)) = ordered.get(i) {
+                let normal = b.conditional_normal(*mean, v.sqrt());
                 if smallest.is_none_or(|best| normal.mass < best.mass) {
                     (pivot, smallest) = (i, Some(normal));
                 }
@@ -271,8 +298,7 @@ fn pivoted_cholesky(chol: &mut [f64], bounds: &mut [StandardizedBounds], reorder
             .filter(|normal| normal.mass > 0.0)
             .map_or(0.0, |normal| normal.standard_normal_quantile(0.5));
         if pivot != k {
-            bounds.swap(k, pivot);
-            means.swap(k, pivot);
+            ordered.swap(k, pivot);
             for i in 0..n {
                 chol.swap(k * n + i, pivot * n + i);
             }
@@ -281,33 +307,37 @@ fn pivoted_cholesky(chol: &mut [f64], bounds: &mut [StandardizedBounds], reorder
             }
         }
         let v = chol[k * n + k];
-        let s = v.sqrt();
-        chol[k * n + k] = s;
+        let s = f64::sqrt(v.into());
+        chol[k * n + k] = s.into();
         for i in k + 1..n {
             let x = chol[i * n + k];
             for j in k + 1..=i {
                 let y = chol[j * n + k];
-                let c = schur_numerator(v, chol[i * n + j], x, y) / v;
+                let c = schur(v, chol[i * n + j], x, y);
                 chol[i * n + j] = c;
                 chol[j * n + i] = c;
             }
         }
+        let mut r = 0.0_f64;
         for i in k + 1..n {
-            let l = chol[i * n + k] / s;
-            chol[i * n + k] = l;
-            means[i] += l * median;
-        }
-        if let Some(det) = &mut det {
-            *det /= v;
-            if k + 2 == n {
-                chol[n * n - 1] = *det;
+            let l = chol[i * n + k].into() / s;
+            chol[i * n + k] = l.into();
+            r = r.max(l.abs());
+            if let Some((_, mean)) = ordered.get_mut(i) {
+                *mean += l * median;
             }
         }
+        // A Schur update can amplify entry errors by (1 + max |x/v|)^2.
+        tol *= (1.0 + r / s).powi(2);
+    }
+    for (b, (ordered, _)) in bounds.iter_mut().zip(ordered) {
+        *b = ordered;
     }
     true
 }
 
 /// Keep the width before subtracting conditional means or scaling the endpoints.
+#[derive(Clone, Copy)]
 struct StandardizedBounds {
     ends: [f64; 2],
     width: f64,
@@ -425,7 +455,7 @@ fn integrate_normal_box(chol: &[f64], bounds: &[StandardizedBounds]) -> f64 {
         let j = (0..i)
             .max_by(|&j, &k| row[j].abs().total_cmp(&row[k].abs()))
             .unwrap();
-        if row[i] * 256.0 < row[j].abs() {
+        if row[i] * NARROW_CONDITIONAL_SCALE_RATIO < row[j].abs() {
             narrow[j] = true;
         }
     }

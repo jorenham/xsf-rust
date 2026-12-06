@@ -60,6 +60,8 @@ DEFAULT_POINTS: Final = 2**7
 PROBE_SECONDS: Final = MIN_SECONDS / REPEATS
 # A batch this size amortizes ufunc dispatch for cheap functions such as erf.
 SCIPY_BATCH_POINTS: Final = 2**10
+# Each multivariate normal CDF input runs its own adaptive integration.
+SCIPY_MVN_BATCH_POINTS: Final = 1
 SCIPY_ALIASES: Final = {
     "airy_integrals": "itairy",
     "airy_scaled": "airye",
@@ -652,7 +654,10 @@ class ScipyCallError(RuntimeError):
 
 
 def time_scipy(
-    f: Callable[..., object], cols: tuple[np.ndarray, ...], grouped: bool
+    f: Callable[..., object],
+    cols: tuple[np.ndarray, ...],
+    grouped: bool,
+    batch_points: int,
 ) -> Timing:
     deadline = time.perf_counter() + BUDGET
     groups: list[tuple[tuple[np.ndarray, ...], tuple[int, ...]]] = []
@@ -671,13 +676,13 @@ def time_scipy(
         points = 0
         for arrays, scalar in groups:
             size = len(arrays[0])
-            if size > SCIPY_BATCH_POINTS:
+            if size > batch_points:
                 prepared.extend(
-                    (*[col[i : i + SCIPY_BATCH_POINTS] for col in arrays], *scalar)
-                    for i in range(0, size, SCIPY_BATCH_POINTS)
+                    (*[col[i : i + batch_points] for col in arrays], *scalar)
+                    for i in range(0, size, batch_points)
                 )
             else:
-                tiles = min(max_tiles, SCIPY_BATCH_POINTS // size)
+                tiles = min(max_tiles, batch_points // size)
                 if tiles > 1:
                     arrays = tuple(np.tile(col, tiles) for col in arrays)
                 prepared.append((*arrays, *scalar))
@@ -710,7 +715,7 @@ def time_scipy(
 
     probe = elapsed(1)
     # Cap repetition using the time for one pass over all of the distinct inputs.
-    max_tiles = int(PROBE_SECONDS / probe) if probe else SCIPY_BATCH_POINTS
+    max_tiles = int(PROBE_SECONDS / probe) if probe else batch_points
     if max_tiles > 1:
         batches, tiled_size = prepare_batches(max_tiles)
         if tiled_size > size:
@@ -747,10 +752,15 @@ def scipy_timing(
         ints.update(f.ints)
         f = f.f
     cols = scipy_funcs.columns(xs, ints, pairs)
+    batch_points = (
+        SCIPY_MVN_BATCH_POINTS
+        if spec.func == "multivariate_normal_cdf"
+        else SCIPY_BATCH_POINTS
+    )
     with np.errstate(all="ignore"), warnings.catch_warnings(action="ignore"):
         try:
             # Time the full call regardless of the requested output.
-            return time_scipy(f, cols, spec.func in SCIPY_GROUPED)
+            return time_scipy(f, cols, spec.func in SCIPY_GROUPED, batch_points)
         except (ScipyCallError, TimeoutError) as error:
             accuracy.log(f"{spec.name} [{desc}]: SciPy timing unavailable ({error})")
             return None
