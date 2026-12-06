@@ -3,13 +3,13 @@
 
 use std::f64::consts::{LN_2, SQRT_2, TAU};
 
-use crate::ext::quadpack::quad;
+use crate::ext::quadpack::{REL_ROUNDOFF_FLOOR, quad};
 use crate::utils::DENORM_MIN;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::{beta, bivariate_normal_cdf, stdtr, trivariate_normal_cdf};
 
-/// Twice the 50-epsilon roundoff floor of the embedded Gauss-Kronrod rule.
-const REL_TOL: f64 = 100.0 * f64::EPSILON;
+/// Twice the roundoff floor of the Gauss-Kronrod rule.
+const REL_TOL: f64 = 2.0 * REL_ROUNDOFF_FLOOR;
 
 /// The determinant tolerance of the trivariate normal CDF at a singular matrix.
 const DET_TOL: f64 = 8.0 * f64::EPSILON;
@@ -281,11 +281,15 @@ pub fn trivariate_t_cdf(h1: f64, h2: f64, h3: f64, r12: f64, r13: f64, r23: f64,
     if l.is_infinite() || c == 1.0 {
         return bivariate_t_cdf(h, k.min(l), a, nu);
     }
-    if c == -1.0 && a.abs() == 1.0 {
-        let (u, v) = if a > 0.0 { (k, l) } else { (l, k) };
-        return bivariate_t_cdf(h.min(u), v, -1.0, nu);
-    }
-    if c == -1.0 && k > -l {
+    if c == -1.0 {
+        if k <= -l {
+            return 0.0;
+        }
+        if a.abs() == 1.0 {
+            let (u, v) = if a > 0.0 { (k, l) } else { (l, k) };
+            return bivariate_t_cdf(h.min(u), v, -1.0, nu);
+        }
+        // Try both orientations for a well-conditioned CDF difference.
         for (u, v, r) in [(k, l, a), (l, k, b)] {
             let upper = bivariate_t_cdf(h, u, r, nu);
             let mass = upper - bivariate_t_cdf(h, -v, r, nu);
@@ -300,18 +304,23 @@ pub fn trivariate_t_cdf(h1: f64, h2: f64, h3: f64, r12: f64, r13: f64, r23: f64,
     let base = singular_probability([h, k, l], [a, sa], [b, sb], m, nu);
     // Increase the residual correlation from -1 to (c - a*b)/(sa*sb).
     let end = det.max(0.0).sqrt().atan2(a.mul_add(b, -c));
+    let (a_plus_b, a_minus_b) = (a + b, a - b);
+    let scale_gap_sq = (sa - sb).powi(2);
+    let [plus0, minus0] = [a_plus_b, a_minus_b].map(|x| 0.5 * (x.powi(2) + scale_gap_sq));
+    let s_nu = nu.sqrt();
+    let h_scaled = h / m;
     let integrand = |t: f64| {
         let (s, co) = (0.5 * t).sin_cos();
         // 1 +/- r as sums of squares, including when a and b nearly coincide.
-        let plus = 0.5 * ((a + b).powi(2) + (sa - sb).powi(2)) + 2.0 * ab * s * s;
-        let minus = 0.5 * ((a - b).powi(2) + (sa - sb).powi(2)) + 2.0 * ab * co * co;
+        let plus = plus0 + 2.0 * ab * s * s;
+        let minus = minus0 + 2.0 * ab * co * co;
         let root = (plus * minus).sqrt();
         let jac = (2.0 * ab * s * co) / root;
         let q = (kp / (0.5 * plus).sqrt()).hypot(km / (0.5 * minus).sqrt());
         let w = (-radial_exponent(q, m, nu)).exp();
-        let z = h / m - ((a + b) / plus) * kp - ((a - b) / minus) * km;
-        let den = (nu.sqrt() / m).hypot(q);
-        let t = z * (nu.sqrt() / den) / jac;
+        let z = h_scaled - (a_plus_b / plus) * kp - (a_minus_b / minus) * km;
+        let den = (s_nu / m).hypot(q);
+        let t = z * (s_nu / den) / jac;
         let p = if t.is_infinite() {
             // Beyond MAX the power-law tail can still be representable for nu < 2.
             let tail = (nu * log_product_ratio(jac, den, z.abs())).exp() * student_tail_factor(nu);
