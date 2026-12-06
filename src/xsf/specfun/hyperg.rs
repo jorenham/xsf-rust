@@ -4042,7 +4042,7 @@ mod tests {
     }
 
     #[test]
-    fn test_hyp1f1_checked_series_master_bits() {
+    fn test_hyp1f1_checked_series_bits() {
         let eps = f64::EPSILON;
         let tiny = f64::MIN_POSITIVE;
         for (a, b, x, bits) in [
@@ -4052,7 +4052,7 @@ mod tests {
             (1e-17, -0.5, -51.0, 0x3ff0_0000_0000_0001),
             // Reject the fast sum near the convergence cutoff.
             (1.0, 2.0 * eps / 3.0, -2.0 * eps, 0xbfff_ffff_ffff_fffb),
-            // Reject the fast sum before the master gradually scales it.
+            // Reject the fast sum before the full series gradually scales it.
             (1.0, -0.5, -580.0, 0xbf65_4730_641a_772a),
             // Reject the fast sum with substantial cancellation.
             (35.43, 0.4954, -56.74, 0x3d48_85c4_a869_76c9),
