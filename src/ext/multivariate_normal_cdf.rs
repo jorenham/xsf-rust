@@ -566,8 +566,15 @@ fn low_dimensional_box_probability(
             let (p, truncated) = bivariate_normal_cdf_impl(a[1], b[1], r12, residual);
             // The conditional mean of a unit Gaussian on mass p is bounded by sqrt(-2 log p).
             let slope = (-2.0 * p.max(DENORM_MIN).ln()).sqrt();
-            let usable = !truncated || p > TRIVARIATE_ABSOLUTE_TOLERANCE;
-            return (usable && p.is_finite() && error * slope <= budget).then_some(p);
+            // The kernel drops terms below exp(-100). Away from unit correlation, as before,
+            // only a fully truncated expansion needs integration.
+            let usable = if 1.0 - r12.abs() < NEAR_UNIT_CORRELATION_THRESHOLD {
+                (!truncated || BOX_RELATIVE_TOLERANCE * p > (-100.0_f64).exp())
+                    && error * slope <= budget
+            } else {
+                !truncated || p > 0.0
+            };
+            return (usable && p.is_finite()).then_some(p);
         }
     }
     let unresolved = match student_residual {
