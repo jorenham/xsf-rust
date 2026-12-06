@@ -916,7 +916,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>*</sup> The reference uses exact integer counts divided by the binomial coefficient. Large samples use an approximation; with sample sizes through 200, the sampled peak relative error within two standard deviations of the mean was about 1.3e-6.
 
-### Kendall's tau null distribution without ties
+### Kendall's tau
 
 <table>
 <thead>

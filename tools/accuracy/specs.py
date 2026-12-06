@@ -6296,7 +6296,7 @@ def _kendalltau_sample(
     return n, round(degree / 2 + rng.uniform(-3, 3) * sigma)
 
 
-section("Kendall's tau null distribution without ties", 3)
+section("Kendall's tau", 3)
 for f, r in [("kendalltau", r_kendalltau), ("kendalltauc", r_kendalltauc)]:
     upper = f == "kendalltauc"
     direction = "above" if upper else "below"

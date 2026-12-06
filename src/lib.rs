@@ -324,7 +324,7 @@
 //! | [`mannwhitneyu`]  | Cumulative distribution function |
 //! | [`mannwhitneyuc`] | Inclusive survival function      |
 //!
-//! ## Kendall's tau null distribution without ties
+//! ## Kendall's tau
 //!
 //! | Function        | Description                      |
 //! | --------------- | -------------------------------- |
