@@ -516,7 +516,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 ## Continuous distributions
 
-### Beta distribution
+### Beta
 
 <table>
 <thead>
@@ -533,7 +533,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>†</sup> The second column is SciPy, which uses Boost.Math here.
 
-### F distribution
+### F
 
 <table>
 <thead>
@@ -554,7 +554,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>‡</sup> The second column is SciPy, which uses its cdflib here.
 
-### Noncentral F distribution
+### Noncentral F
 
 <table>
 <thead>
@@ -578,7 +578,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>§</sup> The second column is SciPy, which uses its cdflib here.
 
-### Gamma distribution
+### Gamma
 
 <table>
 <thead>
@@ -598,7 +598,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>*</sup> Reference: the mpmath root of the forward reference. Ill-conditioned where the forward function is flat, e.g. in its tails.
 
-### Generalized hyperbolic distribution
+### Generalized hyperbolic
 
 <table>
 <thead>
@@ -613,7 +613,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>*</sup> Ill-conditioned near the zeros.
 
-### Generalized inverse Gaussian distribution
+### Generalized inverse Gaussian
 
 <table>
 <thead>
@@ -628,7 +628,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>*</sup> Ill-conditioned near the zeros.
 
-### Noncentral t distribution
+### Noncentral t
 
 <table>
 <thead>
@@ -652,7 +652,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>§</sup> The second column is SciPy, which uses its cdflib here.
 
-### Normal distribution
+### Normal
 
 <table>
 <thead>
@@ -679,7 +679,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>*</sup> Ill-conditioned near the zeros.
 
-### Student's t distribution
+### Student's t
 
 <table>
 <thead>
@@ -705,7 +705,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>§</sup> The second column is SciPy, which uses its cdflib here.
 
-### Chi square distribution
+### Chi square
 
 <table>
 <thead>
@@ -726,7 +726,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>†</sup> The second column is SciPy, which uses Boost.Math here.
 
-### Noncentral chi square distribution
+### Noncentral chi square
 
 <table>
 <thead>
@@ -748,7 +748,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>‡</sup> The second column is SciPy, which uses Boost.Math here.
 
-### Multivariate normal distribution
+### Multivariate normal
 
 <table>
 <thead>
@@ -765,7 +765,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>†</sup> Absolute error $`\sim 10^{-16}`$ at best, so the relative error is large for tiny probabilities.
 
-### Tukey-Lambda distribution
+### Tukey-Lambda
 
 <table>
 <thead>
@@ -777,7 +777,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 </tbody>
 </table>
 
-### Von Mises distribution
+### Von Mises
 
 <table>
 <thead>
@@ -790,7 +790,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 </tbody>
 </table>
 
-### Raised cosine distribution
+### Raised cosine
 
 <table>
 <thead>
@@ -806,7 +806,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 ## Discrete distributions
 
-### Binomial distribution
+### Binomial
 
 <table>
 <thead>
@@ -830,7 +830,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>‡</sup> The second column is SciPy, which uses Boost.Math here.
 
-### Negative binomial distribution
+### Negative binomial
 
 <table>
 <thead>
@@ -852,7 +852,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>†</sup> The second column is SciPy, which uses Boost.Math here.
 
-### Poisson distribution
+### Poisson
 
 <table>
 <thead>
@@ -873,7 +873,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>†</sup> The second column is SciPy, which uses Boost.Math here.
 
-### Poisson binomial distribution
+### Poisson binomial
 
 <table>
 <thead>
@@ -899,7 +899,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 ## Null distributions
 
-### Mann-Whitney U distribution
+### Mann-Whitney U
 
 <table>
 <thead>
@@ -916,7 +916,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>*</sup> The reference uses exact integer counts divided by the binomial coefficient. Large samples use an approximation; with sample sizes through 200, the sampled peak relative error within two standard deviations of the mean was about 1.3e-6.
 
-### Kolmogorov distribution
+### Kolmogorov
 
 <table>
 <thead>
@@ -939,7 +939,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>*</sup> Reference: the mpmath root of the forward reference. Ill-conditioned where the forward function is flat, e.g. in its tails.
 
-### Kolmogorov-Smirnov distribution
+### Kolmogorov-Smirnov
 
 <table>
 <thead>
@@ -960,7 +960,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>*</sup> Reference: the mpmath root of the forward reference. Ill-conditioned where the forward function is flat, e.g. in its tails.
 
-### Two-sided one-sample Kolmogorov-Smirnov distribution
+### Two-sided one-sample Kolmogorov-Smirnov
 
 <table>
 <thead>
@@ -996,7 +996,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>*</sup> Reference: the approximation for finite $`n`$ that it computes, eq. 1.8 of Csörgő and Faraway (1996), so this is the error of its evaluation, not of the approximation.
 
-### Wilcoxon signed-rank distribution
+### Wilcoxon signed-rank
 
 <table>
 <thead>
