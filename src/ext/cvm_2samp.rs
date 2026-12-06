@@ -178,13 +178,23 @@ fn small_sample_tail(m: u128, n: u128, k: u128, lo: u128, stride: u128, z: f64, 
     }
     let total_f = total.to_f64().unwrap();
     let r2 = radius(level);
-    // Rank coordinates are scaled by 2m. Erode the inscribed radius by half a cell diagonal.
     let inner = n as f64 - m as f64 * (m as f64).sqrt();
+    let join = ((n * n + unit / 2) as f64).sqrt();
     let norm = crate::gamma(1.0 + m as f64 / 2.0) * total_f;
     let volume = |r: f64| (PI.sqrt() * r / step as f64).powi(m as i32) / norm;
+    // At the join each rank has at most 1 + n/m choices. Count it when within the rank budget.
+    let at_join = |cdf: f64| {
+        if (1 + n / m).saturating_pow(m as u32 - 1) <= RANK_LIMIT {
+            let count = rank_count(m as u64, n as u64, 1, (0, n as u64), n * n + 1, None);
+            cdf.min(rounded_div(count.into(), &total))
+        } else {
+            cdf
+        }
+    };
     let tail = if r2 <= n * n {
-        // Use the ball estimate up to the eroded inscribed volume at the join.
-        let cdf = volume(((r2 + unit / 2) as f64).sqrt().min(inner));
+        let r = ((r2 + unit / 2) as f64).sqrt();
+        let cdf = volume(r);
+        let cdf = if r > inner { at_join(cdf) } else { cdf };
         if sf { 1.0 - cdf } else { cdf }
     } else {
         let deficit = p * p - k;
@@ -205,7 +215,11 @@ fn small_sample_tail(m: u128, n: u128, k: u128, lo: u128, stride: u128, z: f64, 
                 break;
             }
             if probe >= deficit {
-                return ratio(upper(deficit).0);
+                return ratio(if probe == deficit {
+                    count
+                } else {
+                    upper(deficit).0
+                });
             }
             floor = count;
             spent += cost;
@@ -223,7 +237,7 @@ fn small_sample_tail(m: u128, n: u128, k: u128, lo: u128, stride: u128, z: f64, 
         let c = (corner / total_f).min(cap);
         // Blend over one endpoint-pair cell of the reference. Both terms increase with q and c.
         let q = (q - cap).max(0.0) + (cap + q.min(cap)) / (1.0 + cap / c);
-        let first = volume(inner);
+        let first = at_join(volume(join));
         if sf {
             q.min(1.0 - first).max(ratio(floor))
         } else {
