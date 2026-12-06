@@ -1173,8 +1173,8 @@ fn jacobi_left_connection(n: f64, a: f64, b: f64, t: f64) -> Option<f64> {
             term = term * (p + k) * (q + k) * t / ((c + k) * (k + 1.0));
             sum = sum + term;
             mass += term.hi.abs();
-            // Past k0, |p+k| <= k, q+k <= 3k and c+k >= k/2. The remaining ratios are
-            // at most 6t <= 3/8, so the tail is smaller than the last term.
+            // The omitted ratios, from j = k + 1 > k0, have |p+j| <= j, q+j <= 3j and
+            // c+j >= j/2, so they are at most 6t <= 3/8 and the tail is at most 3/5 of |term|.
             if k >= k0 && term.hi.abs() <= MACHEP * sum.hi.abs() {
                 return (SQRT_EPSILON * mass <= sum.hi.abs()).then_some(sum.hi);
             }
