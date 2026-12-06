@@ -784,12 +784,10 @@ pub trait PolyArg<N>: sealed::PointInput {
 // Legendre
 //
 
-impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
-    type Output = Self;
-
+trait Jacobi: sealed::OrthoPolyArg {
     /// Corresponds to `xsf::detail::eval_jacobi`
     #[inline]
-    fn eval_jacobi(self, n: f64, a: f64, b: f64) -> Self {
+    fn jacobi<const CONNECT: bool>(self, n: f64, a: f64, b: f64) -> Self {
         let z = self.clone().into();
         let endpoint = z.im == 0.0 && is_jacobi_endpoint(z.re) && a.is_finite() && b.is_finite();
         // Unlike in xsf, integer degrees with `alpha, beta > -1` use the recurrence of the integer
@@ -808,7 +806,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             } else if n == 1.0 {
                 return (self - 1.0) * (0.5 * (1.0 + b));
             } else if n > 1.0 {
-                let p = self.clone().eval_jacobi(n - 1.0, 1.0, b);
+                let p = self.clone().jacobi::<CONNECT>(n - 1.0, 1.0, b);
                 return (self - 1.0) * ((n + b) / (2.0 * n)) * p;
             }
         }
@@ -833,10 +831,9 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             return Self::from(sign * jacobi_endpoint_binom(k, shape));
         }
         // Unlike in xsf, use both local solutions at the left endpoint for fractional degrees.
-        if let Some(p) = self
-            .as_f64()
-            .and_then(|x| jacobi_left_connection(n, a, b, (1.0 + x) * 0.5))
-        {
+        let t = self.as_f64().filter(|_| CONNECT).map(|x| (1.0 + x) * 0.5);
+        let connect = |n, a| t.and_then(|t| jacobi_left_connection(n, a, b, t));
+        if let Some(p) = connect(n, a) {
             return Self::from(p);
         }
         // Unlike in xsf (scipy/xsf#457), if `|alpha + 1| < HYP2F1_EPS` (where the real `hyp2f1`
@@ -844,9 +841,18 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         // term.
         if (a + 1.0).abs() < HYP2F1_EPS && EXACT_N_MINUS_1.contains(&n) {
             let c = a + 1.0;
-            let p = self.clone().eval_jacobi(n, c, b) * c;
-            let q = self.clone().eval_jacobi(n - 1.0, c + 1.0, b) * (self - 1.0) * (0.5 * (n + b));
-            return (p + q) / (n + c);
+            let d = n + c;
+            let child = |n, a| match connect(n, a) {
+                Some(p) => (Self::from(p), true),
+                None => (self.clone().jacobi::<false>(n, a, b), false),
+            };
+            let (p, p_connected) = child(n, c);
+            let (q, q_connected) = child(n - 1.0, c + 1.0);
+            if p_connected || q_connected {
+                // Scale before multiplying a near-overflow child.
+                return p * (c / d) + q * ((self - 1.0) * (0.5 * (n + b) / d));
+            }
+            return (p * c + q * (self - 1.0) * (0.5 * (n + b))) / d;
         }
         let d = jacobi_binom(n, a);
         // Unlike in xsf, use the real endpoint binomial directly and recover its pole offsets.
@@ -908,6 +914,17 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         }
         p
     }
+}
+
+impl<Z: sealed::OrthoPolyArg> Jacobi for Z {}
+
+impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
+    type Output = Self;
+
+    #[inline]
+    fn eval_jacobi(self, n: f64, a: f64, b: f64) -> Self {
+        self.jacobi::<true>(n, a, b)
+    }
 
     /// Corresponds to `xsf::detail::eval_legendre`
     #[inline]
@@ -942,7 +959,12 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         if let Some(p) = t.and_then(|t| jacobi_left_connection(n, a, b, t)) {
             return Self::from(p);
         }
-        z.eval_jacobi(n, a, b)
+        // After an inexact shift, use the fallback without a connection at the rounded point.
+        if t.is_some() && lo != 0.0 {
+            z.jacobi::<false>(n, a, b)
+        } else {
+            z.jacobi::<true>(n, a, b)
+        }
     }
 
     #[inline]

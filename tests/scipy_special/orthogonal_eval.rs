@@ -133,6 +133,19 @@ fn test_eval_sh_jacobi_left_connection() {
 }
 
 #[test]
+fn test_eval_jacobi_alpha_shift_overflow() {
+    let actual = eval_jacobi(23.75, -1.0, 22.920_776_618_947_32, -0.999_999_999_999_981_6);
+    // Arb at the exact binary64 inputs.
+    np_assert_allclose!([actual], [7.569_234_252_051_891e306], rtol = 1e-14);
+}
+
+#[test]
+fn test_eval_sh_jacobi_left_connection_overflow() {
+    // Arb gives 2.723e308 at the unrounded complement.
+    assert_eq!(eval_sh_jacobi(7.093, -1.0 + f64::EPSILON, 19.76, 1e-16), f64::INFINITY);
+}
+
+#[test]
 fn test_eval_jacobi_fractional_real_interior() {
     // Arb at the exact binary64 inputs.
     let actual = [
