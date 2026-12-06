@@ -14,6 +14,7 @@ where SciPy has the same function, with the same definition and argument convent
 import warnings
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Final
 
 import numpy as np
@@ -87,16 +88,36 @@ def deriv_c(f: Callable[..., object]) -> Callable[[list[Args]], Values]:
     return each(lambda v, re, im, n: f(v, complex(re, im), int(n)))
 
 
-def multivariate_normal_cdf(
-    n: np.ndarray, h: np.ndarray, rho: np.ndarray
+def multivariate_cdf(
+    n: np.ndarray,
+    h: np.ndarray,
+    rho: np.ndarray,
+    df: np.ndarray | None = None,
+    *,
+    ar1: bool = False,
 ) -> np.ndarray:
-    """Centered unit-variance normals with common correlation and upper bound."""
+    """Centered normal or Student t vectors on the equicorrelated and AR(1) box domains."""
     rng = np.random.default_rng(0)
     p = np.empty(len(n))
     for i, (d, x, r) in enumerate(zip(n, h, rho, strict=True)):
-        cov = np.full((d, d), r)
-        np.fill_diagonal(cov, 1.0)
-        p[i] = st.multivariate_normal.cdf(np.full(d, x), cov=cov, rng=rng)
+        lower = None
+        if ar1:
+            lag = np.full(d, r)
+            lag[0] = 1.0
+            cov = scipy.linalg.toeplitz(lag.cumprod())
+            lower, upper = np.full(d, x - 1), np.full(d, x + 1)
+            lower[0], upper[0] = -np.inf, x
+            lower[-1], upper[-1] = -x, np.inf
+        else:
+            cov = np.full((d, d), r)
+            np.fill_diagonal(cov, 1.0)
+            upper = np.full(d, x)
+        if df is None:
+            p[i] = st.multivariate_normal.cdf(upper, cov=cov, rng=rng)
+        else:
+            p[i] = st.multivariate_t.cdf(
+                upper, shape=cov, df=df[i], lower_limit=lower, random_state=rng
+            )
     return p
 
 
@@ -145,7 +166,12 @@ FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
     "polygamma": (cols(sp.polygamma), OWN),
     # `d` must be a scalar
     "multigammaln": (each(lambda a, d: sp.multigammaln(a, int(d))), OWN),
-    "multivariate_normal_cdf": (cols(multivariate_normal_cdf, ints=(0,)), OWN),
+    "multivariate_normal_cdf": (cols(multivariate_cdf, ints=(0,)), OWN),
+    "multivariate_t_cdf": (cols(multivariate_cdf, ints=(0,)), OWN),
+    "multivariate_t_cdf#ar1": (
+        cols(partial(multivariate_cdf, ar1=True), ints=(0,)),
+        OWN,
+    ),
     "betaincc": (cols(sp.betaincc), BOOST),
     "betainccinv": (cols(sp.betainccinv), BOOST),
     "diric": (cols(lambda n, x: sp.diric(x, n)), OWN),

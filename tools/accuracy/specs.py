@@ -6101,11 +6101,13 @@ def r_multivariate_normal_cdf(n, h, rho):
         )
 
 
+EQUICORRELATED_BOX: Final = D(Int(4, 20), U(-1, 1), U(0.1, 0.95), n=64)
+
 add(
     "multivariate_normal_cdf",
     "n h rho",
     r_multivariate_normal_cdf,
-    D(Int(4, 20), U(-1, 1), U(0.1, 0.95), n=64),
+    EQUICORRELATED_BOX,
     cpp=False,
     note="mvn",
 )
@@ -6237,6 +6239,109 @@ add(
     cpp=False,
     note="tqmc",
     timeout=120,
+)
+
+
+def r_multivariate_t_cdf(n, h, rho, df):
+    """Integrate over the common normal factor shifted by a chi variate."""
+    with flint.ctx.workdps(DPS):
+        arb = flint.arb
+        h, rho, df = (arb(float(x)) for x in (h, rho, df))
+        c = h / (df * rho).sqrt()
+        a = 1 + c * c
+        # The density of Y = Z + c R, Z standard normal and R chi(df),
+        # follows from the defining integral for the Hermite function H_(-df).
+        k = (2 / arb.pi()).sqrt() * df.gamma() / (df / 2).gamma() / a ** (df / 2)
+        b = -c / (2 * a).sqrt()
+        g = -(rho / (2 * (1 - rho))).sqrt()
+        n = int(n)
+        # On Im(y) = v the integrand's L1 norm is at most exp((1+2*n*g^2)*v^2/2).
+        # Poisson summation with this step bounds aliasing by 3*exp(-8*pi^2).
+        step = 1 / (2 * (1 + 2 * n * g * g).sqrt())
+        # For |Z| <= 12, R <= sqrt(df)+12 the shifted normal tails are negligible.
+        limit = math.ceil(float((12 + abs(c) * (df.sqrt() + 12)) / step))
+        p = arb(0)
+        for j in range(-limit, limit + 1):
+            y = j * step
+            p += (-y * y / 2).exp() * (b * y).hermite_h(-df) * ((g * y).erfc() / 2) ** n
+        p *= step * k
+        assert p.rad() < arb("1e-22")
+        return mp.mpf(p.str(30, radius=False, more=True))
+
+
+EQUICORRELATED_BOX_PRETTY: Final = EQUICORRELATED_BOX.pretty(("n", "h", "rho"))
+
+add(
+    "multivariate_t_cdf",
+    "n h rho df",
+    r_multivariate_t_cdf,
+    *(
+        D(
+            *EQUICORRELATED_BOX.dists,
+            Int(df, df),
+            pretty=f"{EQUICORRELATED_BOX_PRETTY}<br>df = {df}",
+            n=64,
+        )
+        for df in (1, 2, 3, 5, 10, 30)
+    ),
+    D(*EQUICORRELATED_BOX.dists, LU(1, 100), n=64),
+    D(Int(1, 3), U(-1, 1), U(0.1, 0.95), LU(1, 100), n=64),
+    cpp=False,
+    note="mvt",
+)
+
+
+def r_multivariate_t_ar1(n, h, rho, df):
+    """Propagate the conditional Gaussian density, then integrate over the chi radius."""
+    import numpy as np
+    from scipy.integrate import quad
+    from scipy.special import ndtr, roots_legendre
+
+    n, h, rho, df = int(n), float(h), float(rho), float(df)
+    root_df, sd, sqrt_tau = math.sqrt(df), math.sqrt(1 - rho**2), math.sqrt(math.tau)
+    log_norm = (1 - df / 2) * math.log(2) - math.lgamma(df / 2)
+
+    def integrate(order):
+        nodes, weights = roots_legendre(order)
+        nodes += h
+
+        def density(r):
+            s = r / root_df
+            x = s * nodes
+            w = s * weights / sqrt_tau
+            upper, shift = s * h, rho * x
+            p = w * np.exp(-0.5 * x * x) * ndtr((upper - shift) / sd)
+            if n > 3:
+                delta = (x[:, None] - shift) / sd
+                kernel = w[:, None] * np.exp(-0.5 * delta * delta) / sd
+                for _ in range(n - 3):
+                    p = kernel @ p
+            return (p @ ndtr((upper + shift) / sd)) * math.exp(
+                log_norm + (df - 1) * math.log(r) - r**2 / 2
+            )
+
+        # A chi variate exceeds sqrt(df) + 12 with probability below exp(-12^2/2).
+        return quad(density, 0, root_df + 12, epsabs=0, epsrel=2e-12)[0]
+
+    coarse, fine = integrate(32), integrate(64)
+    assert abs(coarse - fine) <= 2e-11 * fine
+    return fine
+
+
+AR1_BOX: Final = (Int(3, 10), U(-1, 1), U(-0.9, 0.9), LU(1, 100))
+
+add(
+    "multivariate_t_cdf#ar1",
+    "n h rho df",
+    r_multivariate_t_ar1,
+    D(
+        *AR1_BOX,
+        pretty="AR(1)<br>" + D(*AR1_BOX).pretty(("n", "h", "rho", "df")),
+        call="multivariate_t_cdf_ar1",
+        n=64,
+    ),
+    cpp=False,
+    note="mvt_ar1",
 )
 
 section("Tukey-Lambda", 3)
@@ -9053,6 +9158,16 @@ NOTES |= {
     "mvn": (
         r"Unit variances, common correlation $`\rho`$, and equal upper limits $`h`$. "
         "The reference conditions on the common normal factor."
+    ),
+    "mvt_ar1": (
+        r"AR(1) correlation $`\rho^{|i-j|}`$. The first and last intervals are "
+        r"$`(-\infty,h]`$ and $`[-h,\infty)`$, with $`[h-1,h+1]`$ between them. "
+        "Conditional Gaussian density propagation and chi quadrature give an estimated "
+        "relative reference error below 3e-11."
+    ),
+    "mvt": (
+        r"Unit diagonal, common correlation $`\rho`$, and equal upper limits $`h`$. "
+        "The reference integrates over the common normal factor shifted by a chi variate."
     ),
     "abs": (
         r"Absolute error $`\sim 10^{-16}`$ at best, so the relative error is large for tiny "

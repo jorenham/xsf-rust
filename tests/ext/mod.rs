@@ -10,6 +10,7 @@ mod log_betainc;
 mod mannwhitneyu;
 mod multivariate_normal_cdf;
 mod multivariate_t;
+mod multivariate_t_cdf;
 mod nchypergeom_fisher;
 mod nchypergeom_wallenius;
 mod pfq;

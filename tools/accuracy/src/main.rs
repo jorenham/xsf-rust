@@ -271,13 +271,27 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("trivariate_normal_cdf", &[h1, h2, h3, r12, r13, r23]) => {
             xsf::trivariate_normal_cdf(h1, h2, h3, r12, r13, r23, 1e-14)
         },
-        ("multivariate_normal_cdf", &[n, h, rho]) => {
+        (f, &[n, h, rho, ref df @ ..])
+            if matches!((f, df), ("multivariate_normal_cdf", []) | ("multivariate_t_cdf", [_])) => {
             let n = n as usize;
             let mut cov = vec![rho; n * n];
             for entry in cov.iter_mut().step_by(n + 1) {
                 *entry = 1.0;
             }
-            xsf::multivariate_normal_cdf(&vec![f64::NEG_INFINITY; n], &vec![h; n], &cov)
+            let (lower, upper) = (vec![f64::NEG_INFINITY; n], vec![h; n]);
+            match df.first() {
+                Some(&df) => xsf::multivariate_t_cdf(&lower, &upper, &cov, df),
+                None => xsf::multivariate_normal_cdf(&lower, &upper, &cov),
+            }
+        },
+        ("multivariate_t_cdf_ar1", &[n, h, rho, df]) => {
+            let n = n as usize;
+            let lag: Vec<_> = std::iter::successors(Some(1.0), |x| Some(x * rho)).take(n).collect();
+            let cov: Vec<_> = (0..n * n).map(|k| lag[(k / n).abs_diff(k % n)]).collect();
+            let (mut lower, mut upper) = (vec![h - 1.0; n], vec![h + 1.0; n]);
+            (lower[0], upper[0]) = (f64::NEG_INFINITY, h);
+            (lower[n - 1], upper[n - 1]) = (-h, f64::INFINITY);
+            xsf::multivariate_t_cdf(&lower, &upper, &cov, df)
         },
         ("nrdtrimn", &[p, s, x]) => xsf::nrdtrimn(p, s, x),
         ("nrdtrisd", &[m, p, x]) => xsf::nrdtrisd(m, p, x),

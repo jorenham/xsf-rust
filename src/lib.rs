@@ -260,10 +260,11 @@
 //!
 //! ## Multivariate t
 //!
-//! | Function             | Description                                           |
-//! | -------------------- | ----------------------------------------------------- |
-//! | [`bivariate_t_cdf`]  | CDF of the standard bivariate Student t distribution  |
-//! | [`trivariate_t_cdf`] | CDF of the standard trivariate Student t distribution |
+//! | Function               | Description                                            |
+//! | ---------------------- | ------------------------------------------------------ |
+//! | [`bivariate_t_cdf`]    | CDF of the standard bivariate Student t distribution   |
+//! | [`trivariate_t_cdf`]   | CDF of the standard trivariate Student t distribution  |
+//! | [`multivariate_t_cdf`] | Rectangular probability of a centered Student t vector |
 //!
 //! ## Tukey-Lambda
 //!
