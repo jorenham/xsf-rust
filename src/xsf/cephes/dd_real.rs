@@ -35,7 +35,7 @@ use crate::utils::{DENORM_MIN, LN_PI, LN_SQRT_TAU, MIN_SUBNORMAL_EXP, pow2};
 
 /// Computes fl(a+b) and err(a+b).  Assumes |a| >= |b|.
 #[inline]
-pub(super) fn quick_two_sum(a: f64, b: f64) -> (f64, f64) {
+pub(crate) fn quick_two_sum(a: f64, b: f64) -> (f64, f64) {
     let s = a + b;
     let c = s - a;
     (s, b - c)
