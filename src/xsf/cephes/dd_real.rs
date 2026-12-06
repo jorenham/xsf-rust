@@ -559,7 +559,7 @@ const INV_FACT: [DoubleDouble; 15] = [
 ];
 
 // Math constants
-const E: DoubleDouble = DoubleDouble {
+pub(crate) const E_DD: DoubleDouble = DoubleDouble {
     hi: E_HI,
     lo: 1.445_646_891_729_250_2e-16,
 };
@@ -640,7 +640,7 @@ impl DoubleDouble {
         }
 
         if self == 1.0 {
-            return E;
+            return E_DD;
         }
 
         let m = (self.hi / LOG2.hi + 0.5).floor();

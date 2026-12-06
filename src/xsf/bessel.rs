@@ -16,11 +16,12 @@ use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
+    DoubleDouble as Dd, E_DD, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64,
+    two_prod, two_sum,
 };
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
-    ikv_asymptotic_uniform_sums_from, lgam, lgam1p,
+    ikv_asymptotic_uniform_sums_from, lgam, lgam_stirling_corr, lgam1p,
 };
 use crate::xsf::complex::Num as _;
 use crate::xsf::log_exp::log1mexp;
@@ -1746,13 +1747,56 @@ fn real_bessel_jy(v: f64, x: f64) -> Option<(f64, f64)> {
     }
 }
 
-/// The real J domain check and asymptotic expansion, with parity from DLMF 10.11.1.
+// Unlike in xsf, sum the scalar J series directly at small x (DLMF 10.2.2).
+fn bessel_j_small_x(v: f64, x: f64) -> Option<f64> {
+    let h = 0.5 * x;
+    // For q = h^2/(v+1) <= 2, the absolute sum is at most exp(q) and the Euler product
+    // gives a lower bound exp(-3q) (DLMF 10.21.15; x^2/v^2 < 0.9).
+    if !((LARGE_ORDER_MIN_V..=AMOS_MAX_ORDER).contains(&v) && h > 0.0 && h * h <= 2.0 * (v + 1.0)) {
+        return None;
+    }
+
+    // If h^v is below the normal range, so is J: Gamma(v+1) > 1 and the sum <= 1.
+    if v * f64::from(frexp_f64(h).1) <= f64::from(f64::MIN_EXP - 1) {
+        return None;
+    }
+    // Stirling: (e h / v)^v exp(-corr(v)) / sqrt(2 pi v). Recover the low part of e h / v.
+    let b = E_DD * h / v;
+    let p = b.hi.powf(v);
+    if !p.is_normal() {
+        return None;
+    }
+    let correction = (v * (b.lo / b.hi) - lgam_stirling_corr(v)).exp_m1();
+    let prefactor = p / (TAU * v).sqrt();
+    let z = Dd::new(-h) * h;
+    let (mut term, mut sum) = (Dd::ONE, Dd::ONE);
+    // At k = 37, 2^k / k! < eps^2. From k = 1 on, the terms decrease in magnitude.
+    for k in 1..=37 {
+        let k = f64::from(k);
+        let (num, den) = (term * z, (Dd::new(v) + k) * k);
+        // One residual correction suffices for O(eps^2) error in the quotient.
+        let t = num.hi / den.hi;
+        let (prod, err) = two_prod(t, den.hi);
+        term = Dd::new(t) + ((num.hi - prod - err) + (num.lo - t * den.lo)) / den.hi;
+        if term.hi.abs() <= f64::EPSILON / 16.0 * sum.hi {
+            let j = ((sum + sum * correction) * prefactor).hi;
+            return j.is_normal().then_some(j);
+        }
+        sum = sum + term;
+    }
+    None
+}
+
+/// The real J domain check and overrides, with parity from DLMF 10.11.1.
 fn real_bessel_j_override(v: f64, x: f64) -> Option<f64> {
     if v != v.floor() && x < 0.0 {
         return Some(f64::NAN);
     }
-    // Unlike in xsf, use an asymptotic expansion where AMOS loses phase and exponent accuracy.
-    let (j, _) = real_bessel_jy(v, x.abs())?;
+    let ax = x.abs();
+    let j = bessel_j_small_x(v, ax).or_else(|| {
+        // Unlike in xsf, use an asymptotic expansion where AMOS loses phase and exponent accuracy.
+        real_bessel_jy(v, ax).map(|(j, _)| j)
+    })?;
     Some(if x < 0.0 && v % 2.0 != 0.0 { -j } else { j })
 }
 
