@@ -848,9 +848,14 @@ trait Jacobi: sealed::OrthoPolyArg {
             };
             let (p, p_connected) = child(n, c);
             let (q, q_connected) = child(n - 1.0, c + 1.0);
-            // Scale before multiplying a near-overflow connected child.
-            let s = if p_connected || q_connected { d } else { 1.0 };
-            return (p * (c / s) + q * ((self - 1.0) * (0.5 * (n + b) / s))) / (d / s);
+            let (x, e) = (self - 1.0, 0.5 * (n + b));
+            return if p_connected || q_connected {
+                // Scale before multiplying a near-overflow connected child.
+                p * (c / d) + q * (x * (e / d))
+            } else {
+                // Multiply by q first, so a huge complex x cannot make 0 * inf.
+                (p * c + q * x * e) / d
+            };
         }
         let d = jacobi_binom(n, a);
         // Unlike in xsf, use the real endpoint binomial directly and recover its pole offsets.

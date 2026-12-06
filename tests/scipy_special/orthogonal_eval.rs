@@ -140,6 +140,12 @@ fn test_eval_jacobi_alpha_shift_overflow() {
 }
 
 #[test]
+fn test_eval_jacobi_alpha_shift_complex_overflow() {
+    // Arb gives -1.95e308 - 1.5i.
+    assert_eq!(eval_jacobi(1.0, -1.0, -4.0, c64(1.3e308, 1.0)), c64(f64::NEG_INFINITY, -1.5));
+}
+
+#[test]
 fn test_eval_sh_jacobi_left_connection_overflow() {
     // Arb gives 2.723e308 at the unrounded complement.
     assert_eq!(eval_sh_jacobi(7.093, -1.0 + f64::EPSILON, 19.76, 1e-16), f64::INFINITY);
