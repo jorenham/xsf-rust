@@ -11,6 +11,7 @@ mod mannwhitneyu;
 mod multivariate_normal_cdf;
 mod multivariate_t;
 mod nchypergeom_fisher;
+mod nchypergeom_wallenius;
 mod pfq;
 mod polylog;
 mod sequences;

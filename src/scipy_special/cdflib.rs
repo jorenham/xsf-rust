@@ -11,7 +11,7 @@ use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 
 use crate::ext::quadpack::{quad, quad_unimodal};
 use crate::ext::{exp_rounded, ln_abs_gamma_ratio_dd, ln_dd};
-use crate::utils::{DENORM_MIN, EPSILON_SQ, SQRT_FRAC_2_PI, SQRT_PI, pow2};
+use crate::utils::{DENORM_MIN, EPSILON_SQ, SQRT_FRAC_2_PI, SQRT_PI, exp_remainder_coeffs, pow2};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_2_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
 };
@@ -1801,17 +1801,8 @@ fn nct_ndtr<const SCALED: bool>(z: f64) -> f64 {
 fn nct_quad<const SCALED: bool>(t: f64, df: f64, nc: f64) -> f64 {
     // above the `50 eps` floor of the error estimate of `quad`
     const EPSREL: f64 = 1e-13;
-    // Coefficients of (exp(u) - 1 - u) / u^2 through 1/19!, for |u| < 1.
-    const EXP_REMAINDER: [f64; 18] = {
-        let mut c = [0.0; 18];
-        let mut i = c.len() - 1;
-        c[i] = 0.5;
-        while i > 0 {
-            c[i - 1] = c[i] / (c.len() - i + 2) as f64;
-            i -= 1;
-        }
-        c
-    };
+    /// Taylor coefficients through 1/19! for |u| < 1.
+    const EXP_REMAINDER: [f64; 18] = exp_remainder_coeffs();
     let reflect = t > 0.0 && nc < 0.0;
     let (t, nc) = if reflect { (-t, -nc) } else { (t, nc) };
     let a = 0.5 * df;

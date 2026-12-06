@@ -42,6 +42,18 @@ pub(crate) const fn pow2(k: i32) -> f64 {
     f64::from_bits(((1023 + k) as u64) << 52)
 }
 
+/// Descending Taylor coefficients of (exp(x) - 1 - x) / x^2.
+pub(crate) const fn exp_remainder_coeffs<const N: usize>() -> [f64; N] {
+    let mut c = [0.0; N];
+    let mut i = N - 1;
+    c[i] = 0.5;
+    while i > 0 {
+        c[i - 1] = c[i] / (N - i + 2) as f64;
+        i -= 1;
+    }
+    c
+}
+
 // The standard adjacent-float methods require Rust 1.86.
 /// Smallest float above a finite nonnegative `x`. Infinity and NaN are returned unchanged.
 #[inline]

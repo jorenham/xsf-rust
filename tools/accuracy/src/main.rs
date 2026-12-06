@@ -640,6 +640,15 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
         ("nchypergeom_fisher_sf", &[x, m, n, draws, odds]) => {
             xsf::nchypergeom_fisher_sf(x, m, n, draws, odds)
         },
+        ("nchypergeom_wallenius_pmf", &[x, m, n, draws, odds]) => {
+            xsf::nchypergeom_wallenius_pmf(x, m, n, draws, odds)
+        },
+        ("nchypergeom_wallenius_cdf", &[x, m, n, draws, odds]) => {
+            xsf::nchypergeom_wallenius_cdf(x, m, n, draws, odds)
+        },
+        ("nchypergeom_wallenius_sf", &[x, m, n, draws, odds]) => {
+            xsf::nchypergeom_wallenius_sf(x, m, n, draws, odds)
+        },
         // Kolmogorov-Smirnov distributions
         ("smirnov", &[n, x]) => xsf::smirnov(n as i32, x),
         ("smirnovc", &[n, x]) => xsf::smirnovc(n as i32, x),

@@ -6512,7 +6512,15 @@ def r_fisher(x, m, n, draws, odds, kind):
     return interval(a, b) / interval(lo, hi)
 
 
-def fisher_domain(pop: Dist, region: str, count: int, *, wide: bool = False) -> Domain:
+def urn_domain(
+    pop: Dist,
+    region: str,
+    count: int,
+    center: Callable[[int, int, int, float, int, int], int],
+    *,
+    wide: bool = False,
+) -> Domain:
+    """Sample a support point or displace it from the center of the chosen urn law."""
     odds = LU(1e-3, 1e3)
 
     def sample(rng: Random) -> tuple[float, ...]:
@@ -6524,7 +6532,7 @@ def fisher_domain(pop: Dist, region: str, count: int, *, wide: bool = False) -> 
         if region == "support":
             x = rng.randint(lo, hi)
         else:
-            mode = fisher_mode(m, n, draws, w, lo, hi)
+            mode = center(m, n, draws, w, lo, hi)
             # Approximate the width using the curvature at the mode.
             sd = 1 / math.sqrt(
                 sum(
@@ -6553,26 +6561,135 @@ def fisher_domain(pop: Dist, region: str, count: int, *, wide: bool = False) -> 
     )
 
 
-fisher_domains = (
-    fisher_domain(Int(1, 100), "support", 1000),
-    fisher_domain(ILU(10**3, 10**5), "bulk", 200),
-    fisher_domain(ILU(10**3, 10**5), "tails", 200),
-    fisher_domain(ILU(10**6, 10**9), "bulk", 200),
-)
+def wallenius_center(m, n, draws, odds, lo, hi):
+    """Round Fog's implicit mean to a support point."""
+    while lo < hi:
+        k = (lo + hi) // 2
+        x = k + 0.5
+        if math.log1p(-x / n) > odds * math.log1p(-(draws - x) / (m - n)):
+            lo = k + 1
+        else:
+            hi = k
+    return lo
 
-for kind in ("pmf", "cdf", "sf"):
-    add(
-        f"nchypergeom_fisher_{kind}",
-        "x M n N odds",
-        lambda x, m, n, draws, odds, kind=kind: r_fisher(x, m, n, draws, odds, kind),
-        *fisher_domains,
-        *(
-            [fisher_domain(ILU(10**6, 10**9), "bulk", 32, wide=True)]
-            if kind == "pmf"
-            else []
-        ),
-        cpp=False,
+
+def r_wallenius(x, m, n, draws, odds, kind):
+    """Exact rational draws for small urns and a high-precision clock integral otherwise."""
+    if math.isnan(x):
+        return mp.nan
+    m, n, draws = map(int, (m, n, draws))
+    w = m - n
+    lo, hi = max(0, draws - w), min(draws, n)
+    if odds == 0:
+        hi = lo
+    elif math.isinf(odds):
+        lo = hi
+    mass = kind == "pmf"
+    if mass:
+        if not lo <= x <= hi or x != math.floor(x):
+            return mp.mpf(0)
+    elif x < lo:
+        return int(kind == "sf")
+    elif x >= hi:
+        return int(kind == "cdf")
+    if lo == hi:
+        return 1
+    x = math.floor(x)
+    upper = kind == "sf"
+    if m <= 100:
+        weight = flint.fmpq(*float(odds).as_integer_ratio())
+        row = [flint.fmpq(1)] + [flint.fmpq(0)] * draws
+        for i in range(draws):
+            # Sweep backward so both updates use the previous draw's mass.
+            for j in range(min(i, n), max(0, i - w) - 1, -1):
+                red = (n - j) * weight
+                white = w - i + j
+                unit = row[j] / (red + white)
+                row[j] = white * unit
+                row[j + 1] += red * unit
+        a = lo if kind == "cdf" else x + upper
+        b = hi + 1 if upper else x + 1
+        q = sum(row[a:b], flint.fmpq(0))
+        return mp.mpf(int(q.p)) / int(q.q)
+
+    # In the exponential race, condition on the (N-x)-th white arrival.
+    k = draws - x
+    if mass:
+        d = (n - x) * odds + w - k
+        factor = d * wallenius_choose(n, x)
+    else:
+        factor = k
+        # Horner evaluation of the finite binomial CDF uses only positive terms.
+        degree = n - x - 1 if upper else x
+        with flint.ctx.workdps(mp.mp.dps):
+            coeff = accumulate(
+                range(degree), lambda c, j: c * (n - j) // (j + 1), initial=1
+            )
+            poly = flint.arb_poly(list(coeff))
+
+    def density(u):
+        t = mp.exp(u)
+        p = -mp.expm1(-odds * t)
+        white = -mp.expm1(-t)
+        if mass:
+            return t * white**k * mp.exp(-d * t) * p**x
+        q = mp.exp(-odds * t)
+        if upper:
+            p, q = q, p
+        with flint.ctx.workdps(mp.mp.dps):
+            red_cdf = mp.mpf(poly(flint.arb(p / q))) * q**n
+        return t * white ** (k - 1) * mp.exp(-(w - k + 1) * t) * red_cdf
+
+    # Ternary search brackets the maximum in log time.
+    a = float(mp.log(1 / (m * max(1, odds)))) - 2
+    b = float(mp.log((draws + 1) / min(1, odds))) + 2
+    for _ in range(48):
+        l, r = (2 * a + b) / 3, (a + 2 * b) / 3
+        if density(l) < density(r):
+            a = l
+        else:
+            b = r
+    center = (a + b) / 2
+    # Scale the peak to unity and truncate at working precision.
+    peak = density(center)
+    ends = []
+    for sign in (-1, 1):
+        step = 1 / math.sqrt(draws)
+        while density(center + sign * step) > peak * mp.eps:
+            step *= 2
+        ends.append(center + sign * step)
+    area = peak * mp.quadgl(lambda u: density(u) / peak, [ends[0], center, ends[1]])
+    return area * wallenius_choose(w, k) * factor
+
+
+def wallenius_choose(n, k):
+    """Use exact integers for small coefficients."""
+    if n <= 10**5 or min(k, n - k) <= 1024:
+        return math.comb(n, k)
+    return mp.binomial(n, k)
+
+
+for family, ref, center in [
+    ("fisher", r_fisher, fisher_mode),
+    ("wallenius", r_wallenius, wallenius_center),
+]:
+    domains = (
+        urn_domain(Int(1, 100), "support", 1000, center),
+        urn_domain(ILU(10**3, 10**5), "bulk", 200, center),
+        urn_domain(ILU(10**3, 10**5), "tails", 200, center),
+        urn_domain(ILU(10**6, 10**9), "bulk", 200, center),
+        urn_domain(ILU(10**6, 10**9), "bulk", 32, center, wide=True),
     )
+    for kind in ("pmf", "cdf", "sf"):
+        add(
+            f"nchypergeom_{family}_{kind}",
+            "x M n N odds",
+            lambda x, m, n, draws, odds, kind=kind, ref=ref: ref(
+                x, m, n, draws, odds, kind
+            ),
+            *(domains if kind == "pmf" else domains[:-1]),
+            cpp=False,
+        )
 
 section("Null distributions")
 

@@ -325,11 +325,14 @@
 //!
 //! ## Noncentral hypergeometric
 //!
-//! | Function                   | Description                             |
-//! | -------------------------- | --------------------------------------- |
-//! | [`nchypergeom_fisher_pmf`] | Fisher probability mass function        |
-//! | [`nchypergeom_fisher_cdf`] | Fisher cumulative distribution function |
-//! | [`nchypergeom_fisher_sf`]  | Fisher survival function                |
+//! | Function                      | Description                                |
+//! | ----------------------------- | ------------------------------------------ |
+//! | [`nchypergeom_fisher_pmf`]    | Fisher probability mass function           |
+//! | [`nchypergeom_fisher_cdf`]    | Fisher cumulative distribution function    |
+//! | [`nchypergeom_fisher_sf`]     | Fisher survival function                   |
+//! | [`nchypergeom_wallenius_pmf`] | Wallenius probability mass function        |
+//! | [`nchypergeom_wallenius_cdf`] | Wallenius cumulative distribution function |
+//! | [`nchypergeom_wallenius_sf`]  | Wallenius survival function                |
 //!
 //! # Null distributions
 //!
