@@ -1759,8 +1759,15 @@ fn bessel_j_small_x(v: f64, x: f64) -> Option<f64> {
     if v * f64::from(frexp_f64(h).1) <= f64::from(f64::MIN_EXP - 1) {
         return None;
     }
+    // One reciprocal and one residual correction give each quotient an O(eps^2) relative error.
+    let quotient = |num: Dd, den: Dd| {
+        let inv = 1.0 / den.hi;
+        let t = num.hi * inv;
+        let (prod, err) = two_prod(t, den.hi);
+        Dd::new(t) + (((num.hi - prod) - err) + (num.lo - t * den.lo)) * inv
+    };
     // Stirling: (e h / v)^v exp(-corr(v)) / sqrt(2 pi v). Recover the low part of e h / v.
-    let b = E_DD * h / v;
+    let b = quotient(E_DD * h, Dd::new(v));
     let p = b.hi.powf(v);
     if !p.is_normal() {
         return None;
@@ -1772,11 +1779,7 @@ fn bessel_j_small_x(v: f64, x: f64) -> Option<f64> {
     // At k = 37, 2^k / k! < eps^2. From k = 1 on, the terms decrease in magnitude.
     for k in 1..=37 {
         let k = f64::from(k);
-        let (num, den) = (term * z, (Dd::new(v) + k) * k);
-        // One residual correction suffices for O(eps^2) error in the quotient.
-        let t = num.hi / den.hi;
-        let (prod, err) = two_prod(t, den.hi);
-        term = Dd::new(t) + ((num.hi - prod - err) + (num.lo - t * den.lo)) / den.hi;
+        term = quotient(term * z, (Dd::new(v) + k) * k);
         if term.hi.abs() <= f64::EPSILON / 16.0 * sum.hi {
             let j = ((sum + sum * correction) * prefactor).hi;
             return j.is_normal().then_some(j);
