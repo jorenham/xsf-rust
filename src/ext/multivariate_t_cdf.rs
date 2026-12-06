@@ -264,6 +264,7 @@ impl Chi {
         ((log_p + crate::lgam1p(a)) / df - 0.5 * a.ln()).exp()
     }
 
+    /// Integrate the Gaussian chain over a grid in the log chi radius.
     fn integrate_chain(self, chain: &mut MarkovChain, n: usize) -> Option<(f64, f64)> {
         if self.df < 1.0 || self.tilt != 1.0 {
             return None;

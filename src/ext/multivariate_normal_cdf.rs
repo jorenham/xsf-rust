@@ -191,6 +191,15 @@ pub(super) fn box_probability(lower: &[f64], upper: &[f64], cov: &[f64], df: f64
     {
         return p * value;
     }
+    let d = m - usize::from(!student);
+    let budget = BOX_POINT_BUDGET.min(CONDITIONAL_EVALUATION_BUDGET / d);
+    if !student {
+        if let Some(value) =
+            markov_probability(&cov, &bounds, budget, |chain| chain.probability(1.0))
+        {
+            return p * value;
+        }
+    }
     // Integration uses the unshifted covariance.
     let ordered = fast
         .then(|| {
@@ -210,43 +219,51 @@ pub(super) fn box_probability(lower: &[f64], upper: &[f64], cov: &[f64], df: f64
     let Some(ordered) = ordered else {
         return f64::NAN;
     };
-    let d = m - usize::from(!student);
-    let budget = BOX_POINT_BUDGET.min(CONDITIONAL_EVALUATION_BUDGET / d);
     p * if student {
         student_box_probability(&cov, &bounds, &chol, &ordered, df, budget)
     } else {
-        markov_probability(&cov, &bounds, budget, |chain| chain.probability(1.0))
-            .unwrap_or_else(|| integrate_box(&chol, &ordered, None, budget))
+        integrate_box(&chol, &ordered, None, budget)
     }
 }
 
+/// Relative error target for the normal and Student t chain integrals.
 pub(super) const CHAIN_TOLERANCE: f64 = 2e-12;
+/// Clip interior coordinates at ten marginal standard deviations.
 const CHAIN_CUTOFF: f64 = 10.0;
-// P(|Z| > 10) < 1.53e-23.
+/// Marginal tail allowance, since P(|Z| > 10) < 1.53e-23.
 const CHAIN_TAIL: f64 = 2e-23;
+/// Density evaluations per lattice coordinate that fit the release timing budget.
+const CHAIN_BUDGET_MULTIPLIER: usize = 16;
+/// Rule orders and widths in conditional sigmas, with remainders 7.87e-25 and 9.71e-25.
+const CHAIN_RULE_SPECS: [(usize, f64); 2] = [(8, 3.0 / 8.0), (20, 4.0)];
+/// Panel error bound from max |phi^(2m)| <= (2m-1)!! / sqrt(2*pi).
+const CHAIN_PANEL_ERROR: f64 = 1e-24;
 
-// Nodes on [0, 1], with the normal density constant included in the weights.
+/// Nodes on [0, 1], with the normal density constant included in the weights.
 static CHAIN_RULES: LazyLock<[Vec<(f64, f64)>; 2]> = LazyLock::new(|| {
-    [8, 20].map(|order| {
-        let (x, w) = crate::roots_legendre(order);
+    CHAIN_RULE_SPECS.map(|(order, _)| {
+        let (x, w) = crate::roots_sh_legendre(order);
         x.into_iter()
             .zip(w)
-            .map(|(x, w)| (0.5 * (1.0 + x), 0.5 * w / SQRT_TAU))
+            .map(|(x, w)| (x, w / SQRT_TAU))
             .collect()
     })
 });
 
+/// Standardized bounds and conditional normal parameters for one coordinate.
 struct ChainStep {
     bounds: StandardizedBounds,
     rho: f64,
     residual: f64,
 }
 
+/// Gaussian chain and the remaining density evaluation budget.
 pub(super) struct MarkovChain {
     steps: Vec<ChainStep>,
     remaining: usize,
 }
 
+/// Accept a chain integral whose quadrature and covariance errors fit the relative target.
 pub(super) fn markov_probability(
     cov: &[f64],
     bounds: &[StandardizedBounds],
@@ -257,103 +274,168 @@ pub(super) fn markov_probability(
     if n < 3 {
         return None;
     }
-    // Conditioning on j separates every earlier coordinate from j+1.
-    for j in 1..n - 1 {
-        let (row, next) = cov[j * n..(j + 2) * n].split_at(n);
-        for (&x, &y) in row[..j].iter().zip(next) {
-            let a = y * row[j];
-            let b = x * next[j];
-            if (a - b).abs() > 8.0 * f64::EPSILON * a.abs().max(b.abs()) {
-                return None;
-            }
-        }
-    }
+    let steps = chain_steps(cov, bounds)?;
+    let kl = chain_covariance_kl(cov, &steps)?;
+    let mut chain = MarkovChain {
+        steps,
+        remaining: CHAIN_BUDGET_MULTIPLIER * n * budget,
+    };
+    let (p, error) = integrate(&mut chain)?;
+    // Bernoulli KL also gives delta^2 <= 2*kl*(p + error + delta) for the box mass.
+    let box_error = kl + kl.sqrt() * (kl + 2.0 * (p + error)).sqrt();
+    let covariance_error = (0.5 * kl).sqrt().min(box_error);
+    let error = error + covariance_error;
+    (p > 0.0 && error <= CHAIN_TOLERANCE * (p - error)).then(|| p.min(1.0))
+}
+
+/// Compute standardized chain transitions from the diagonal and adjacent entries.
+fn chain_steps(cov: &[f64], bounds: &[StandardizedBounds]) -> Option<Vec<ChainStep>> {
+    let n = bounds.len();
     let mut steps = Vec::with_capacity(n);
     for (i, (row, b)) in cov.chunks_exact(n).zip(bounds).enumerate() {
-        let scale = row[i].sqrt();
-        let rho = if i == 0 {
-            0.0
+        let v = row[i];
+        let (rho, variance) = if i == 0 {
+            (0.0, 1.0)
         } else {
-            (row[i - 1] / scale) / cov[(i - 1) * (n + 1)].sqrt()
+            let w = cov[(i - 1) * (n + 1)];
+            let c = row[i - 1];
+            let vw = v * w;
+            (c / vw.sqrt(), schur_numerator(v, w, c, c) / vw)
         };
-        // Rounding in the chain identity must be small on the residual variance scale.
-        let variance = (1.0 - rho) * (1.0 + rho);
+        // Keep rounding of the transition means small on the innovation scale.
         if variance * CHAIN_TOLERANCE <= 8.0 * f64::EPSILON {
             return None;
         }
         steps.push(ChainStep {
-            bounds: b.scaled(scale.recip()),
+            bounds: b.scaled(v.sqrt().recip()),
             rho,
             residual: variance.sqrt(),
         });
     }
+    Some(steps)
+}
 
-    // Cap the grid separately: the lattice budget also sets its proposal bandwidth.
-    // Sixteen density evaluations per lattice coordinate fit the release timing budget.
-    let mut chain = MarkovChain {
-        steps,
-        remaining: 16 * n * budget,
-    };
-    integrate(&mut chain)
-        .filter(|&(p, error)| p > 0.0 && error <= CHAIN_TOLERANCE * p)
-        .map(|(p, _)| p.min(1.0))
+/// Screen chain identities and bound Gaussian KL divergence in innovation coordinates.
+fn chain_covariance_kl(cov: &[f64], steps: &[ChainStep]) -> Option<f64> {
+    let n = steps.len();
+    let mut squared = f64::MIN_POSITIVE;
+    for (i, row) in cov.chunks_exact(n).enumerate().skip(2) {
+        let prev = &cov[(i - 1) * n..i * n];
+        let w = prev[i - 1];
+        let link = row[i - 1];
+        let scale = w * row[i].sqrt() * steps[i].residual;
+        let mut previous = 0.0;
+        for (j, step) in steps[..i].iter().enumerate() {
+            let a = row[j] * w;
+            let b = prev[j] * link;
+            if (a - b).abs() > 8.0 * f64::EPSILON * a.abs().max(b.abs()) {
+                return None;
+            }
+            // Bound Cov(innovation_i, X_j) for marginally standardized X_j.
+            let low = prev[j].mul_add(link, -b);
+            let high = row[j].mul_add(w, -b);
+            let mismatch = (high - low).abs() + f64::EPSILON * high.abs() + 2.0 * DENORM_MIN;
+            let current = mismatch / (scale * cov[j * (n + 1)].sqrt());
+            let entry = (current + step.rho.abs() * previous) / step.residual;
+            squared += entry * entry;
+            previous = current;
+        }
+    }
+    // The innovation covariance is I+E with zero diagonal in E.
+    // For ||E||_F <= 1/2, KL <= ||E||_F^2/2 <= squared, also after chi mixing.
+    (squared <= 1.0 / 16.0).then_some(squared)
 }
 
 impl MarkovChain {
+    /// Integrate one Gaussian box at the given radial scale.
     pub(super) fn probability(&mut self, radius: f64) -> Option<(f64, f64)> {
         let first = self.steps[0].bounds.scaled(radius);
         let mut previous: Vec<(f64, f64)> = Vec::new();
         let mut current = Vec::new();
         let mut error = 0.0;
         for (mid, right) in self.steps[1..].iter().zip(&self.steps[2..]) {
-            let b = mid.bounds.scaled(radius);
-            let lo = b.ends[0].max(-CHAIN_CUTOFF);
-            let hi = b.ends[1].min(CHAIN_CUTOFF);
-            let width = if [lo, hi] == b.ends { b.width } else { hi - lo };
-            if width <= 0.0 {
+            let panels = ChainPanels::new(mid, right, radius, previous.len(), &mut self.remaining)?;
+            if panels.count == 0 {
                 return Some((0.0, CHAIN_TAIL));
             }
-            // sqrt of the diagonal precision, conditional on both neighbors.
-            let span = width * mid.residual.recip().hypot(right.rho / right.residual);
-            let rule = &CHAIN_RULES[usize::from(span > 0.375)];
-            let panels = (span / 4.0).ceil().max(1.0) as usize;
-            let sites = panels.checked_mul(rule.len())?;
-            self.remaining = self
-                .remaining
-                .checked_sub(sites.checked_mul(previous.len().max(1))?)?;
-            // Gauss remainder for a Gaussian: max |phi^(2m)| <= (2m-1)!! / sqrt(2*pi).
-            // At widths 3/8 (m=8) and 4 (m=20) the absolute panel error is below 1e-24.
-            error += 1e-24 * panels as f64 + CHAIN_TAIL;
-            let step = width / panels as f64;
-            current.clear();
-            for panel in 0..panels {
-                for &(z, w) in rule {
-                    let x = lo + step * (panel as f64 + z);
-                    let density = if previous.is_empty() {
-                        (-0.5 * x * x).exp()
-                            * first.conditional_normal(mid.rho * x, mid.residual).mass
-                    } else {
-                        previous
-                            .iter()
-                            .map(|&(mean, mass)| {
-                                let d = (x - mean) / mid.residual;
-                                mass * (-0.5 * d * d).exp()
-                            })
-                            .sum::<f64>()
-                            / mid.residual
-                    };
-                    current.push((right.rho * x, w * step * density));
-                }
-            }
+            error += CHAIN_PANEL_ERROR * panels.count as f64 + CHAIN_TAIL;
+            panels.propagate(first, mid, right, &previous, &mut current);
             core::mem::swap(&mut previous, &mut current);
         }
-        let last = self.steps.last()?;
+        let last = &self.steps[self.steps.len() - 1];
         let b = last.bounds.scaled(radius);
         let p = previous
             .iter()
             .map(|&(mean, mass)| mass * b.conditional_normal(mean, last.residual).mass)
             .sum();
         Some((p, error))
+    }
+}
+
+/// Quadrature panels for one clipped interior interval.
+struct ChainPanels {
+    lo: f64,
+    step: f64,
+    count: usize,
+    rule: &'static [(f64, f64)],
+}
+
+impl ChainPanels {
+    /// Clip the interval, choose the rule, and debit the shared evaluation budget.
+    fn new(
+        mid: &ChainStep,
+        right: &ChainStep,
+        radius: f64,
+        previous_sites: usize,
+        remaining: &mut usize,
+    ) -> Option<Self> {
+        let b = mid.bounds.scaled(radius);
+        let lo = b.ends[0].max(-CHAIN_CUTOFF);
+        let hi = b.ends[1].min(CHAIN_CUTOFF);
+        let width = if [lo, hi] == b.ends { b.width } else { hi - lo };
+        // The inverse conditional sigma given both neighbors is sqrt of the precision diagonal.
+        let span = width * mid.residual.recip().hypot(right.rho / right.residual);
+        let index = usize::from(span > CHAIN_RULE_SPECS[0].1);
+        let rule = &CHAIN_RULES[index];
+        let count = (span / CHAIN_RULE_SPECS[index].1).ceil() as usize;
+        let sites = count.checked_mul(rule.len())?;
+        *remaining = remaining.checked_sub(sites.checked_mul(previous_sites.max(1))?)?;
+        Some(Self {
+            lo,
+            step: width / count.max(1) as f64,
+            count,
+            rule,
+        })
+    }
+
+    /// Propagate weighted densities to the sites of the current panels.
+    fn propagate(
+        &self,
+        first: StandardizedBounds,
+        mid: &ChainStep,
+        right: &ChainStep,
+        previous: &[(f64, f64)],
+        current: &mut Vec<(f64, f64)>,
+    ) {
+        current.clear();
+        for panel in 0..self.count {
+            for &(z, w) in self.rule {
+                let x = self.lo + self.step * (panel as f64 + z);
+                let density = if previous.is_empty() {
+                    (-0.5 * x * x).exp() * first.conditional_normal(mid.rho * x, mid.residual).mass
+                } else {
+                    previous
+                        .iter()
+                        .map(|&(mean, mass)| {
+                            let d = (x - mean) / mid.residual;
+                            mass * (-0.5 * d * d).exp()
+                        })
+                        .sum::<f64>()
+                        / mid.residual
+                };
+                current.push((right.rho * x, w * self.step * density));
+            }
+        }
     }
 }
 
