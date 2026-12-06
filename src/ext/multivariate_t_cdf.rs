@@ -14,7 +14,7 @@ use crate::xsf::{erfinv, gammaincinv, log1pmx, ndtri, stdtr};
 /// Number of shifted lattices for the Student t integral.
 const T_SHIFT_COUNT: usize = 2;
 /// Relative error target for the general Student t box integral.
-const T_RELATIVE_TOLERANCE: f64 = 1e-5;
+pub(super) const T_RELATIVE_TOLERANCE: f64 = 1e-5;
 /// Maximum number of projected dual steps for the box distance.
 const DISTANCE_ITERATIONS: usize = 16;
 /// Points per retained coordinate before refining a sharp Student t integral.

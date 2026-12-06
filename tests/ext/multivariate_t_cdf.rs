@@ -80,6 +80,23 @@ fn test_multivariate_t_cdf_box() {
 }
 
 #[test]
+fn test_multivariate_t_cdf_near_anticorrelation_is_monotone() {
+    let c = -21.0 + 2.5e-13;
+    let shape = [9.0, c, c, 49.0];
+    let cdf = |x| multivariate_t_cdf(&[f64::NEG_INFINITY; 2], &[x, 0.0], &shape, 1.0);
+    assert!(cdf(1e-12) >= cdf(0.0));
+}
+
+#[test]
+fn test_multivariate_t_cdf_near_singular_box() {
+    let mut shape = [-1.0 + f64::EPSILON / 2.0; 9];
+    shape.iter_mut().step_by(4).for_each(|d| *d = 2.0);
+    let p = multivariate_t_cdf(&[-2.0; 3], &[-1.0; 3], &shape, 10.0);
+    // Integrate the trivariate t density over the box.
+    assert!((p / 1.183e-94 - 1.0).abs() < 1e-3);
+}
+
+#[test]
 fn test_multivariate_t_cdf_domain() {
     let inf = f64::INFINITY;
     for df in [-inf, -1.0, 0.0, f64::NAN] {
