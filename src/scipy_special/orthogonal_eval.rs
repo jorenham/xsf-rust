@@ -1141,7 +1141,7 @@ fn jacobi_endpoint_ratio(n: i32, l: i32, beta: f64) -> f64 {
 
 /// DLMF 15.8.4 with the Jacobi normalization absorbed into the two Gamma ratios.
 fn jacobi_left_connection(n: f64, a: f64, b: f64, t: f64) -> Option<f64> {
-    /// At this radius the eventual ratio of successive terms is bounded by 1/4.
+    /// At this radius the eventual ratio of successive terms is bounded by 3/8.
     const MAX_COMPLEMENT: f64 = 1.0 / 16.0;
     /// Use the connection for the degrees that would otherwise try the recurrence in n.
     const MIN_DEGREE: f64 = 2.0;
@@ -1162,7 +1162,7 @@ fn jacobi_left_connection(n: f64, a: f64, b: f64, t: f64) -> Option<f64> {
     }
     let v = Dd::new(n) + a + 1.0;
     let h = v + b;
-    let k0 = h.hi.max(2.0 * b);
+    let k0 = (0.5 * h.hi).max(2.0 * b);
     if !(k0 <= f64::from(GEOMETRIC_TAIL_INDEX_LIMIT)) {
         return None;
     }
@@ -1173,8 +1173,8 @@ fn jacobi_left_connection(n: f64, a: f64, b: f64, t: f64) -> Option<f64> {
             term = term * (p + k) * (q + k) * t / ((c + k) * (k + 1.0));
             sum = sum + term;
             mass += term.hi.abs();
-            // Past k0, |p+k| <= k, q+k <= 2k and c+k >= k/2. The remaining ratios are
-            // at most 4t <= 1/4, so the tail is below a third of the last term.
+            // Past k0, |p+k| <= k, q+k <= 3k and c+k >= k/2. The remaining ratios are
+            // at most 6t <= 3/8, so the tail is smaller than the last term.
             if k >= k0 && term.hi.abs() <= MACHEP * sum.hi.abs() {
                 return (SQRT_EPSILON * mass <= sum.hi.abs()).then_some(sum.hi);
             }
