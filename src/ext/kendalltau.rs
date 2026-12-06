@@ -1,19 +1,20 @@
-use core::f64::consts::{FRAC_1_SQRT_2, LN_2};
+use core::{f64::consts::LN_2, ops::MulAssign};
 
 use num_bigint::BigUint;
 use num_traits::NumAssignRef;
 
-use crate::utils::SQRT_FRAC_2_PI;
-use crate::xsf::cephes::mul_exp_sq;
-use crate::{comb, erfcx, factorial, ndtr};
+use crate::utils::{SQRT_FRAC_2_PI, pow2};
+use crate::{comb, factorial, ndtr};
 
-use super::rank_distribution::{SUBNORMAL_SHIFT, log_sinhc, rounded_div};
+use super::rank_distribution::{SUBNORMAL_SHIFT, lattice_saddlepoint_tail, log_sinhc, rounded_div};
 
 /// Largest n for which n! fits in a u128.
 const FIXED_FACTORIAL_LIMIT: u64 = 34;
 /// Work budget in coefficient slots per factor, weighted by the factorial's word count.
 const EXACT_WORK_LIMIT: u64 = 600_000;
-/// Start the one-standard-deviation blend into the tilted tail here.
+/// Work budget in coefficient slots for the floating-point recurrence.
+const FLOAT_WORK_LIMIT: u64 = 250_000;
+/// Start the one-sigma blend before the Edgeworth tail loses accuracy.
 const CENTRAL_Z: f64 = 3.5;
 
 /// Reduce either inclusive tail to the shorter integer tail by symmetry.
@@ -58,32 +59,22 @@ fn short_tail(n: u64, k: u64, complement: bool, degree: u64) -> f64 {
     }
 
     let words = (n * u64::from(n.ilog2() + 1)).div_ceil(64);
-    let last = n.max((EXACT_WORK_LIMIT / (n * words)).saturating_sub(1));
-    if k <= last {
+    if k <= n || k < EXACT_WORK_LIMIT / (n * words) {
         return exact_tail(n, k, complement);
     }
 
-    let tail = approx_tail(n, k, d, z, v);
-    let p = if complement { 1.0 - tail } else { tail };
-    // Only the exact value at the boundary can constrain the approximate tail.
-    let anchor_d = (degree - 2 * last - 1) as f64 / 2.0;
-    if tail < (-0.5 * anchor_d * anchor_d / v).exp() {
-        let anchor = exact_tail(n, last, complement);
-        if complement {
-            p.min(anchor)
-        } else {
-            p.max(anchor)
-        }
+    let tail = if k < FLOAT_WORK_LIMIT / n {
+        floating_tail(n, k)
     } else {
-        p
-    }
+        edgeworth_saddlepoint_tail(n, k, d, z, v)
+    };
+    if complement { 1.0 - tail } else { tail }
 }
 
 /// Normalize the exact count, taking the complement in integer arithmetic.
 fn exact_tail(n: u64, k: u64, complement: bool) -> f64 {
     if n <= FIXED_FACTORIAL_LIMIT {
-        let count = tail_count::<u128>(n, k);
-        let denom = factorial(u128::from(n));
+        let (count, denom) = tail_count::<u128>(n, k);
         let num = if complement { denom - count } else { count };
         if denom <= 1 << f64::MANTISSA_DIGITS {
             return num as f64 / denom as f64;
@@ -91,34 +82,71 @@ fn exact_tail(n: u64, k: u64, complement: bool) -> f64 {
         return rounded_div(num.into(), &denom.into());
     }
 
-    let denom = factorial(BigUint::from(n));
-    let count = if k <= n {
+    let (count, denom) = if k <= n {
+        let denom = factorial(BigUint::from(n));
         // At most C(n+k,k) <= 2^(n+k) unrestricted inversion vectors through k.
         if denom.bits() > n + k + SUBNORMAL_SHIFT + 2 {
             return f64::from(u8::from(complement));
         }
-        pentagonal_tail_count(n, k)
+        (pentagonal_tail_count(n, k), denom)
     } else {
         tail_count(n, k)
     };
     rounded_div(if complement { &denom - count } else { count }, &denom)
 }
 
-/// Multiply the truncated cumulative counts by 1 + q + ... + q^(i-1).
-fn tail_count<T: Clone + NumAssignRef>(n: u64, k: u64) -> T {
-    let mut counts = vec![T::one(); k as usize + 1];
+/// Count inversions using the Mahonian generating function (DLMF 26.16.2).
+fn tail_count<T: Clone + From<u64> + MulAssign + NumAssignRef>(n: u64, k: u64) -> (T, T) {
+    let mut counts = vec![T::one()];
+    let mut total = T::one();
     for i in 2..=n {
-        for j in 1..counts.len() {
-            let (lo, hi) = counts.split_at_mut(j);
-            hi[0] += &lo[j - 1];
-        }
-        let i = i as usize;
-        for j in (i..counts.len()).rev() {
-            let (lo, hi) = counts.split_at_mut(j);
-            hi[0] -= &lo[j - i];
+        convolve_uniform(&mut counts, i as usize, k as usize, &total);
+        total *= T::from(i);
+    }
+    (counts.pop().unwrap(), total)
+}
+
+/// Multiply the truncated cumulative counts by 1 + q + ... + q^(i-1).
+fn convolve_uniform<T: Clone + NumAssignRef>(counts: &mut Vec<T>, i: usize, k: usize, total: &T) {
+    let last = k.min((i * (i - 1) / 2 - 1) / 2);
+    if counts.len() <= last {
+        // Reflect only the upper-half counts needed for the next factor.
+        let degree = (i - 1) * (i - 2) / 2;
+        let start = counts.len();
+        counts.resize(last + 1, total.clone());
+        let (lo, hi) = counts.split_at_mut(start);
+        for (j, count) in (start..degree).zip(hi) {
+            *count -= &lo[degree - j - 1];
         }
     }
-    counts.pop().unwrap()
+
+    let (mut prev, rest) = counts.split_first_mut().unwrap();
+    for count in rest {
+        *count += &*prev;
+        prev = count;
+    }
+    for j in (i..counts.len()).rev() {
+        let (lo, hi) = counts.split_at_mut(j);
+        hi[0] -= &lo[j - i];
+    }
+}
+
+/// Evaluate the same recurrence with binary scaling to avoid factorial overflow.
+fn floating_tail(n: u64, k: u64) -> f64 {
+    const SCALE_EXP: i32 = f64::MAX_EXP / 2;
+    let mut counts = vec![1.0];
+    let mut denom = 1.0;
+    for i in 2..=n as usize {
+        if denom >= pow2(SCALE_EXP) {
+            denom *= pow2(-SCALE_EXP);
+            for count in &mut counts {
+                *count *= pow2(-SCALE_EXP);
+            }
+        }
+        convolve_uniform(&mut counts, i, k as usize, &denom);
+        denom *= i as f64;
+    }
+    counts[k as usize] / denom
 }
 
 /// For k <= n the numerator agrees with Euler's pentagonal series (DLMF 27.14.4).
@@ -147,13 +175,14 @@ fn pentagonal_tail_count(n: u64, k: u64) -> BigUint {
     count
 }
 
+/// Variance of the sum of independent discrete uniforms on 0 through i-1, for i = 1 to n.
 fn variance(n: u64) -> f64 {
     let n = n as f64;
     n * (n - 1.0) * (2.0 * n + 5.0) / 72.0
 }
 
 /// Blend a continuity-corrected Edgeworth expansion into the tilted tail.
-fn approx_tail(n: u64, k: u64, d: f64, z: f64, v: f64) -> f64 {
+fn edgeworth_saddlepoint_tail(n: u64, k: u64, d: f64, z: f64, v: f64) -> f64 {
     let tilt = || tilted_tail(n, k as f64 + 0.5, d, v);
     let weight = z - CENTRAL_Z;
     if weight >= 1.0 {
@@ -161,7 +190,7 @@ fn approx_tail(n: u64, k: u64, d: f64, z: f64, v: f64) -> f64 {
     }
 
     // Divide out the midpoint lattice factor sinhc(t/2) before expanding.
-    // Log-sinhc coefficients (DLMF 4.19.7) and sums of even powers give the cumulants.
+    // Scale log(sinh(x)/x) = x^2/6 - x^4/180 + x^6/2835 - x^8/37800 + ... at x = i*t/2.
     let n = n as f64;
     let s = n * (n + 1.0);
     let s2 = s * (2.0 * n + 1.0);
@@ -192,46 +221,20 @@ fn approx_tail(n: u64, k: u64, d: f64, z: f64, v: f64) -> f64 {
 
 /// Solve for the saddlepoint on the centered distribution scaled by 2n.
 fn tilted_tail(n: u64, mid: f64, d: f64, v: f64) -> f64 {
-    /// Iteration cap for bracketed Newton steps.
-    const MAX_ITER: usize = 32;
     /// Relative tolerance on the tilted mean.
     const RTOL: f64 = 1e-13;
     let scale = 2.0 * n as f64;
     let target = d / scale;
-    let mut lo = 0.0;
     // The (unreflected) tilted mean at lambda > 0 is bounded by n/lambda.
-    let mut hi = n as f64 * scale / mid;
-    let mut t = (d * scale / v).min(hi);
-    let (mut cgf, mut mean, mut var) = tilted_cumulants(n, t);
-    for _ in 0..MAX_ITER {
-        let err = mean - target;
-        if err.abs() <= RTOL * target {
-            break;
-        }
-        if err < 0.0 {
-            lo = t;
-        } else {
-            hi = t;
-        }
-        let next = t - err / var;
-        t = if next > lo && next < hi {
-            next
-        } else {
-            (lo + hi) / 2.0
-        };
-        (cgf, mean, var) = tilted_cumulants(n, t);
-    }
-
-    // Lugannani-Rice with the midpoint lattice correction (https://doi.org/10.2307/1403269).
-    let w = (2.0 * t.mul_add(target, -cgf)).sqrt();
-    let u = (2.0 * scale) * (t / (2.0 * scale)).sinh() * var.sqrt();
-    let factor = 0.5 * erfcx(w * FRAC_1_SQRT_2) + 0.5 * SQRT_FRAC_2_PI * (1.0 / u - 1.0 / w);
-    mul_exp_sq(factor, -0.5, w)
+    let hi = n as f64 * scale / mid;
+    lattice_saddlepoint_tail(target, 2.0 * scale, d * scale / v, hi, RTOL, |t| {
+        tilted_cumulants(n, t)
+    })
 }
 
 /// Sum log-sinhc terms and their derivatives for the scaled inversion count.
 fn tilted_cumulants(n: u64, t: f64) -> (f64, f64, f64) {
-    /// Use two nodes per block with the same mean and variance.
+    /// Cap the cost at two moment-matched nodes per block, even for large n.
     const MAX_BLOCKS: u64 = 128;
     let b = 0.25 / n as f64;
     let (f, df, ddf) = log_sinhc(b * t);
@@ -261,14 +264,16 @@ fn tilted_cumulants(n: u64, t: f64) -> (f64, f64, f64) {
 ///
 /// $$ P(D \le d), \qquad D = \sum_{1 \le i < j \le n} \mathbf{1}(\pi_i > \pi_j) $$
 ///
-/// where $\pi$ is a uniform random permutation of $1, \ldots, n$ [^DLMF].
+/// where $\pi$ is a uniform random permutation of $1, \ldots, n$ [^SciPy].
 ///
 /// - Support: integers $0 \le D \le n(n-1)/2$
 /// - NaN if $n < 1$ or $d$ is NaN
 /// - Approximate for some large $n$
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions,
-///     [Multiset Permutations](https://dlmf.nist.gov/26.16.E2).
+/// [^SciPy]: SciPy User Guide, [Kendall's tau permutation test][permutation].
+///
+/// [permutation]:
+///     https://docs.scipy.org/doc/scipy/tutorial/stats/hypothesis_kendalltau.html#permutation-test
 ///
 /// # See also
 ///
@@ -284,14 +289,16 @@ pub fn kendalltau(n: i32, d: f64) -> f64 {
 ///
 /// $$ P(D \ge d), \qquad D = \sum_{1 \le i < j \le n} \mathbf{1}(\pi_i > \pi_j) $$
 ///
-/// where $\pi$ is a uniform random permutation of $1, \ldots, n$ [^DLMF].
+/// where $\pi$ is a uniform random permutation of $1, \ldots, n$ [^SciPy].
 ///
 /// - Support: integers $0 \le D \le n(n-1)/2$
 /// - NaN if $n < 1$ or $d$ is NaN
 /// - Approximate for some large $n$
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions,
-///     [Multiset Permutations](https://dlmf.nist.gov/26.16.E2).
+/// [^SciPy]: SciPy User Guide, [Kendall's tau permutation test][permutation].
+///
+/// [permutation]:
+///     https://docs.scipy.org/doc/scipy/tutorial/stats/hypothesis_kendalltau.html#permutation-test
 ///
 /// # See also
 ///

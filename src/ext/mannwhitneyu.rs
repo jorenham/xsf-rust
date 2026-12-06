@@ -1,14 +1,12 @@
-use core::f64::consts::{FRAC_1_SQRT_2, LN_2};
+use core::f64::consts::LN_2;
 use core::iter::Sum;
 
 use num_bigint::BigUint;
 use num_traits::NumAssignRef;
 
-use crate::utils::SQRT_FRAC_2_PI;
-use crate::xsf::cephes::mul_exp_sq;
-use crate::{comb, erfcx, ndtr};
+use crate::{comb, ndtr};
 
-use super::rank_distribution::{SUBNORMAL_SHIFT, log_sinhc, rounded_div};
+use super::rank_distribution::{SUBNORMAL_SHIFT, lattice_saddlepoint_tail, log_sinhc, rounded_div};
 
 /// Work budget in coefficient slots per factor, including binomial normalization.
 const EXACT_WORK_LIMIT: u64 = 600_000;
@@ -158,41 +156,14 @@ fn approx_tail(m: u64, n: u64, k: u64, var12: f64) -> f64 {
 
 /// Fit the saddlepoint of the centered rank sum scaled by m+n.
 fn tilted_tail(m: u64, n: u64, mid: f64, target: f64, var0: f64) -> f64 {
-    /// Iteration cap for bracketed Newton steps.
-    const MAX_ITER: usize = 32;
     /// Relative tolerance on the tilted mean.
     const RTOL: f64 = 1e-12;
     let scale = (m + n) as f64;
-    let mut lo = 0.0;
-    let mut hi = m as f64 * scale / mid;
-    let mut t = (target / var0).min(hi);
+    let hi = m as f64 * scale / mid;
     let span = 2.0 * scale;
-    let cumulants = |t| tilted_cumulants(m, n, t, span);
-    let (mut cgf, mut mean, mut var) = cumulants(t);
-    for _ in 0..MAX_ITER {
-        let err = mean - target;
-        if err.abs() <= RTOL * target {
-            break;
-        }
-        if err < 0.0 {
-            lo = t;
-        } else {
-            hi = t;
-        }
-        let next = t - err / var;
-        t = if next > lo && next < hi {
-            next
-        } else {
-            (lo + hi) / 2.0
-        };
-        (cgf, mean, var) = cumulants(t);
-    }
-
-    // Lugannani-Rice with Daniels' midpoint lattice correction (https://doi.org/10.2307/1403269).
-    let w = (2.0 * t.mul_add(target, -cgf)).sqrt();
-    let u = span * (t / span).sinh() * var.sqrt();
-    let factor = 0.5 * erfcx(w * FRAC_1_SQRT_2) + 0.5 * SQRT_FRAC_2_PI * (1.0 / u - 1.0 / w);
-    mul_exp_sq(factor.max(0.0), -0.5, w)
+    lattice_saddlepoint_tail(target, span, target / var0, hi, RTOL, |t| {
+        tilted_cumulants(m, n, t, span)
+    })
 }
 
 /// Log-sinhc sum and derivatives from the centered q-binomial product (DLMF 26.9.4).

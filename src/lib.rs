@@ -326,8 +326,8 @@
 //!
 //! ## Kendall's tau null distribution without ties
 //!
-//! | Function       | Description                      |
-//! | -------------- | -------------------------------- |
+//! | Function        | Description                      |
+//! | --------------- | -------------------------------- |
 //! | [`kendalltau`]  | Cumulative distribution function |
 //! | [`kendalltauc`] | Inclusive survival function      |
 //!

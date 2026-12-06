@@ -1,8 +1,12 @@
+use core::f64::consts::FRAC_1_SQRT_2;
+
 use num_bigint::BigUint;
 use num_traits::{Euclid, ToPrimitive};
 
-use crate::utils::MIN_SUBNORMAL_EXP;
+use crate::erfcx;
+use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_FRAC_2_PI};
 use crate::xsf::cephes::dd_real::ldexp_f64;
+use crate::xsf::cephes::mul_exp_sq;
 
 /// Binary shift of the least positive f64 subnormal.
 pub(super) const SUBNORMAL_SHIFT: u64 = MIN_SUBNORMAL_EXP.unsigned_abs() as u64;
@@ -44,6 +48,46 @@ pub(super) fn log_sinhc(x: f64) -> (f64, f64, f64) {
     let e = (-twice_x).exp();
     let d = -(-twice_x).exp_m1();
     (x + (d / twice_x).ln(), 1.0 + 2.0 * e / d - 1.0 / x, 1.0 / (x * x) - 4.0 * e / (d * d))
+}
+
+/// Fit the saddlepoint by bracketed Newton steps and evaluate its lattice tail.
+pub(super) fn lattice_saddlepoint_tail(
+    target: f64,
+    span: f64,
+    initial: f64,
+    mut hi: f64,
+    rtol: f64,
+    cumulants: impl Fn(f64) -> (f64, f64, f64),
+) -> f64 {
+    /// Iteration cap for bracketed Newton steps.
+    const MAX_ITER: usize = 32;
+    let mut lo = 0.0;
+    let mut t = initial.min(hi);
+    let (mut cgf, mut mean, mut var) = cumulants(t);
+    for _ in 0..MAX_ITER {
+        let err = mean - target;
+        if err.abs() <= rtol * target {
+            break;
+        }
+        if err < 0.0 {
+            lo = t;
+        } else {
+            hi = t;
+        }
+        let next = t - err / var;
+        t = if next > lo && next < hi {
+            next
+        } else {
+            (lo + hi) / 2.0
+        };
+        (cgf, mean, var) = cumulants(t);
+    }
+
+    // Lugannani-Rice with Daniels' midpoint lattice correction (https://doi.org/10.2307/1403269).
+    let w = (2.0 * t.mul_add(target, -cgf)).sqrt();
+    let u = span * (t / span).sinh() * var.sqrt();
+    let factor = 0.5 * erfcx(w * FRAC_1_SQRT_2) + 0.5 * SQRT_FRAC_2_PI * (1.0 / u - 1.0 / w);
+    mul_exp_sq(factor.max(0.0), -0.5, w)
 }
 
 #[cfg(test)]

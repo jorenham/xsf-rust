@@ -6279,7 +6279,9 @@ def r_kendalltauc(n, d):
     return r_kendalltau(n, int(n) * (int(n) - 1) // 2 - math.ceil(d))
 
 
-def _kendalltau_sample(rng: Random, lo: int, hi: int, mode: str) -> tuple[int, int]:
+def _kendalltau_sample(
+    rng: Random, lo: int, hi: int, mode: str, *, upper: bool = False
+) -> tuple[int, int]:
     n = rng.randint(lo, hi) if mode == "support" else int(ILU(lo, hi).sample(rng))
     degree = n * (n - 1) // 2
     if mode == "support":
@@ -6288,11 +6290,17 @@ def _kendalltau_sample(rng: Random, lo: int, hi: int, mode: str) -> tuple[int, i
         k = rng.randint(0, n)
         return n, rng.choice((k, degree - k))
     sigma = math.sqrt(n * (n - 1) * (2 * n + 5) / 72)
+    if mode == "tail":
+        z = rng.uniform(2.5, 12)
+        return n, round(degree / 2 + (z if upper else -z) * sigma)
     return n, round(degree / 2 + rng.uniform(-3, 3) * sigma)
 
 
 section("Kendall's tau null distribution without ties", 3)
 for f, r in [("kendalltau", r_kendalltau), ("kendalltauc", r_kendalltauc)]:
+    upper = f == "kendalltauc"
+    direction = "above" if upper else "below"
+    sign = "+" if upper else MINUS
     add(
         f,
         "n d",
@@ -6315,13 +6323,23 @@ for f, r in [("kendalltau", r_kendalltau), ("kendalltauc", r_kendalltauc)]:
             note="kt_int",
         ),
         D(
+            sampler=lambda rng, upper=upper: _kendalltau_sample(
+                rng, 68, 180, "tail", upper=upper
+            ),
+            label=f"n in [68, 180] (log), d between 2.5 and 12 sigma {direction} mean (rounded)",
+            pretty=f"{nobreak('n', IN, ILU(68, 180).pretty())} (log), "
+            + nobreak("d", IN, f"{MU} {sign} [2.5, 12]{SIGMA}")
+            + " (rounded)",
+            n=500,
+            note="kt_int",
+        ),
+        D(
             sampler=lambda rng: _kendalltau_sample(rng, 1000, 100_000, "central"),
             label="n in [1000, 100000] (log), d within 3 standard deviations of the mean (rounded)",
             pretty=f"{nobreak('n', IN, ILU(1000, 100_000).pretty())} (log), "
             + nobreak("d", IN, f"{MU} {PM} 3{SIGMA}")
             + " (rounded)",
             n=500,
-            call=f"{f}_large",
             note="kt_arb",
         ),
         cpp=False,

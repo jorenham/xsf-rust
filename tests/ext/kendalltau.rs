@@ -53,14 +53,19 @@ fn test_kendalltau_rounding() {
 #[test]
 fn test_kendalltau_large_samples() {
     for (n, d, p, rtol) in [
-        (100, 964.0, 4.849_236_316_801_461e-23, 1e-3),
-        (100, 1971.0, 0.001_282_463_610_750_490_7, 1e-5),
+        (68, 1120.0, 0.422_661_894_672_213_3, 3e-15),
+        (75, 987.0, 0.000_104_656_445_415_669_2, 3e-15),
+        (88, 681.0, 5.091_327_449_390_421_6e-23, 3e-15),
+        (100, 964.0, 4.849_236_316_801_461e-23, 3e-15),
+        (140, 3754.0, 2.721_231_162_697_535_3e-5, 6e-5),
         (1000, 233_927.0, 0.001_343_323_487_228_671_4, 1e-8),
         (100_000, 2_484_163_493.0, 0.001_349_826_558_375_027, 1e-12),
     ] {
         xsref::np_assert_allclose!(&tails(n, d), &[p; 2], rtol = rtol, atol = 0.0);
     }
-    assert!(kendalltau(100, 544.0) <= kendalltau(100, 545.0));
+    assert_eq!(tails(275, 585.0), [f64::from_bits(38); 2]);
+    assert!(kendalltau(100, 544.0) < kendalltau(100, 545.0));
+    assert!(kendalltau(120, 2082.0) < kendalltau(120, 2083.0));
     let n = i32::MAX;
     let degree = i64::from(n) * i64::from(n - 1) / 2;
     assert!((0.499_999_99..=0.5).contains(&kendalltau(n, (degree / 2) as f64)));
