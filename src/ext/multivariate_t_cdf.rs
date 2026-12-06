@@ -1,12 +1,12 @@
 use core::f64::consts::{FRAC_1_SQRT_2, PI, SQRT_2, TAU};
 
 use super::multivariate_normal_cdf::{
-    BOX_RELATIVE_TOLERANCE, INITIAL_POINTS_PER_SHIFT, RadialLattice,
+    BOX_RELATIVE_TOLERANCE, FACTOR_TAIL, FactorGrid, INITIAL_POINTS_PER_SHIFT, RadialLattice,
     SUBTRACTION_CANCELLATION_THRESHOLD, StandardizedBounds, U, box_probability, cubic_coordinate,
     gaussian_cutoff, hypot_norm, integrate_box, multivariate_normal_cdf,
 };
 use super::quadpack::{KRONROD_POINTS, quad_unimodal, quad_with_limit};
-use crate::utils::{DENORM_MIN, SQRT_EPSILON, SQRT_TAU, mul_exp};
+use crate::utils::{DENORM_MIN, SQRT_EPSILON, mul_exp};
 use crate::xsf::cephes::igam_fac;
 use crate::xsf::{erfinv, gammaincinv, log1pmx, ndtri, stdtr};
 
@@ -18,8 +18,6 @@ const T_RELATIVE_TOLERANCE: f64 = 1e-5;
 const DISTANCE_ITERATIONS: usize = 16;
 /// Points per retained coordinate before refining a sharp Student t integral.
 const T_POINTS_PER_COORDINATE: usize = 1000;
-/// Gaussian grid tail target for relative accuracy down to the squared box tolerance.
-const FACTOR_TAIL: f64 = BOX_RELATIVE_TOLERANCE * BOX_RELATIVE_TOLERANCE * BOX_RELATIVE_TOLERANCE;
 
 /// Probability that a centered multivariate Student t vector lies within rectangular bounds
 ///
@@ -74,7 +72,7 @@ pub(super) fn student_box_probability(
     if chi.log_scale < DENORM_MIN.ln() {
         return 0.0;
     }
-    one_factor_probability(cov, bounds, chi, budget).unwrap_or_else(|remaining| {
+    student_factor_box_probability(cov, bounds, chi, budget).unwrap_or_else(|remaining| {
         let proposal = chi.lattice_proposal();
         let sample = |u, weight: &mut f64| chi.sample(u, proposal, weight);
         let radial = RadialLattice {
@@ -364,101 +362,32 @@ fn box_distance_bound(chol: &[f64], bounds: &[StandardizedBounds]) -> f64 {
     unit * bound.max(face_bound)
 }
 
-/// Recover the common loading and independent residual scale of each coordinate, if they exist.
-fn one_factor_loadings(cov: &[f64], n: usize) -> Option<Vec<(f64, f64)>> {
-    let pivot = cov
-        .chunks_exact(n)
-        .enumerate()
-        .position(|(i, row)| row[i + 1..].iter().any(|&c| c != 0.0))
-        .unwrap_or(0);
-    let row = &cov[pivot * n..(pivot + 1) * n];
-    let mut linked = (pivot + 1..n).filter(|&j| row[j] != 0.0);
-    // c_ij = l_i*l_j off the diagonal. Two links determine the pivot loading squared.
-    let first = match (linked.next(), linked.next()) {
-        (Some(i), Some(j)) => (row[i] * row[j] / cov[i * n + j]).sqrt(),
-        (Some(i), None) => (row[i].abs() * (row[pivot] / cov[i * n + i]).sqrt()).sqrt(),
-        _ => 0.0,
-    };
-    let mut factors: Vec<(f64, f64)> = Vec::with_capacity(n);
-    for i in 0..n {
-        let l = if i == pivot || first == 0.0 {
-            first
-        } else {
-            row[i] / first
-        };
-        let s = (-l).mul_add(l, cov[i * n + i]).sqrt();
-        if !(s > 0.0) {
-            return None;
-        }
-        for (j, &(m, t)) in factors.iter().enumerate() {
-            // Allow rounding in the three-entry reconstruction and its square root and products.
-            if (l * m - cov[i * n + j]).abs() > 8.0 * f64::EPSILON * (s * t).max((l * m).abs()) {
-                return None;
-            }
-        }
-        factors.push((l, s));
-    }
-    Some(factors)
-}
-
 /// Integrate one-factor boxes or return the remaining lattice budget.
-fn one_factor_probability(
+fn student_factor_box_probability(
     cov: &[f64],
     bounds: &[StandardizedBounds],
     chi: Chi,
     budget: usize,
 ) -> Result<f64, usize> {
-    let factors = one_factor_loadings(cov, bounds.len()).ok_or(budget)?;
     // A refinement replaces one Kronrod panel by two. Reserve half the budget for a possible retry.
     let max_nodes = budget / (2 * KRONROD_POINTS);
-    // On Im(z)=v the L1 norm of the integrand is <= exp((1 + bandwidth)*v^2/2).
-    // Poisson summation bounds grid aliasing by 3*tail; the two normal tails cost <= tail.
-    let bandwidth: f64 = factors.iter().map(|(l, s)| (l / s).powi(2)).sum();
-    let nodes;
-    let grid: &[_] = if bandwidth == 0.0 {
-        &[(0.0, 1.0)]
-    } else {
-        let cut = gaussian_cutoff(FACTOR_TAIL);
-        let step = TAU / (cut * (1.0 + bandwidth).sqrt());
-        let half = (cut / step).ceil();
-        if 2.0 * half + 1.0 > max_nodes as f64 {
-            return Err(budget);
-        }
-        let half = half as i32;
-        nodes = (-half..=half)
-            .map(|k| {
-                let z = f64::from(k) * step;
-                (z, step / SQRT_TAU * (-0.5 * z * z).exp())
-            })
-            .collect::<Vec<_>>();
-        &nodes
-    };
-
-    let angular = |r| {
-        grid.iter()
-            .map(|&(z, w)| {
-                bounds
-                    .iter()
-                    .zip(&factors)
-                    .fold(w, |p, (b, &(l, s))| p * b.scaled(r).normal_mass(l * z, s))
-            })
-            .sum::<f64>()
-    };
-    let sites = grid.len();
-    let panels = (max_nodes / sites).div_ceil(2);
+    let grid = FactorGrid::new(cov, bounds.len(), max_nodes).ok_or(budget)?;
+    let nodes = grid.node_count();
+    let panels = (max_nodes / nodes).div_ceil(2);
     let radial_integrand = |u| {
         let mut w = 1.0;
         let s = chi.sample(u, None, &mut w);
-        w * angular(s)
+        w * grid.box_mass(bounds, s)
     };
     let (p, error, used) =
         quad_with_limit(radial_integrand, 0.0, 1.0, 0.0, BOX_RELATIVE_TOLERANCE, panels);
     // Retry if the angular bound obscures the result or the radial rule loses half the
     // target digits.
-    let angular_ok = bandwidth == 0.0 || 4.0 * FACTOR_TAIL < BOX_RELATIVE_TOLERANCE * p;
+    let angular_error = grid.integration_error();
+    let angular_ok = angular_error == 0.0 || angular_error < BOX_RELATIVE_TOLERANCE * p;
     if p > 0.0 && angular_ok && error <= BOX_RELATIVE_TOLERANCE.sqrt() * p {
         Ok(p.clamp(0.0, 1.0))
     } else {
-        Err(budget - used * KRONROD_POINTS * sites)
+        Err(budget - used * KRONROD_POINTS * nodes)
     }
 }

@@ -1,7 +1,7 @@
 use core::f64::consts::{FRAC_1_SQRT_2, TAU};
 
 use super::multivariate_t_cdf::{student_box_probability, student_interval};
-use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, neg_if_odd};
+use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, SQRT_TAU, neg_if_odd};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod, two_sum};
 use crate::xsf::{bivariate_normal_cdf, erfdiff, ndtr, ndtri, stdtr, trivariate_normal_cdf};
 
@@ -36,6 +36,9 @@ const MAX_MIDPOINT_WIDTH_OR_SLOPE: f64 = 1e-3;
 const BOX_ABSOLUTE_TOLERANCE: [f64; 2] = [1e-18, 1e-6];
 /// Relative error target for the normal box integral.
 pub(super) const BOX_RELATIVE_TOLERANCE: f64 = 1e-4;
+/// Gaussian grid tail target for relative accuracy down to the squared box tolerance.
+pub(super) const FACTOR_TAIL: f64 =
+    BOX_RELATIVE_TOLERANCE * BOX_RELATIVE_TOLERANCE * BOX_RELATIVE_TOLERANCE;
 /// Total point budget across all shifts.
 const BOX_POINT_BUDGET: usize = 1 << 15;
 /// Loading-to-residual scale ratio above which to cluster points and use the full budget.
@@ -179,6 +182,12 @@ pub(super) fn box_probability(lower: &[f64], upper: &[f64], cov: &[f64], df: f64
         f64::INFINITY => low_dimensional_box_probability(&cov, &bounds),
         _ => None,
     }) {
+        return p * value;
+    }
+    if let Some(value) = (!student && m >= 4)
+        .then(|| factor_box_probability(&cov, &bounds))
+        .flatten()
+    {
         return p * value;
     }
     // Integration uses the unshifted covariance.
@@ -496,17 +505,12 @@ pub(super) struct StandardizedBounds {
 
 impl StandardizedBounds {
     /// Multiply the finite endpoints and width by a sampled chi scale.
-    pub(super) fn scaled(self, s: f64) -> Self {
+    fn scaled(self, s: f64) -> Self {
         let scale = |x: f64| if x.is_infinite() { x } else { x * s };
         Self {
             ends: self.ends.map(scale),
             width: scale(self.width),
         }
-    }
-
-    /// Interval mass of the conditional normal.
-    pub(super) fn normal_mass(&self, mean: f64, scale: f64) -> f64 {
-        self.conditional_normal(mean, scale).mass
     }
 
     /// Left tail, interval mass, and right tail of the conditional normal.
@@ -597,6 +601,120 @@ pub(super) fn cubic_coordinate(u: f64, weight: &mut f64) -> f64 {
 /// Gaussian grid radius at the requested tail tolerance.
 pub(super) fn gaussian_cutoff(tail: f64) -> f64 {
     (-2.0 * tail.ln()).sqrt()
+}
+
+/// Recover the common loading and independent residual scale of each coordinate, if they exist.
+fn one_factor_loadings(cov: &[f64], n: usize) -> Option<Vec<(f64, f64)>> {
+    let pivot = cov
+        .chunks_exact(n)
+        .enumerate()
+        .position(|(i, row)| row[i + 1..].iter().any(|&c| c != 0.0))
+        .unwrap_or(0);
+    let row = &cov[pivot * n..(pivot + 1) * n];
+    let mut linked = (pivot + 1..n).filter(|&j| row[j] != 0.0);
+    // c_ij = l_i*l_j off the diagonal. Two links determine the pivot loading squared.
+    let first = match (linked.next(), linked.next()) {
+        (Some(i), Some(j)) => (row[i] * row[j] / cov[i * n + j]).sqrt(),
+        (Some(i), None) => (row[i].abs() * (row[pivot] / cov[i * n + i]).sqrt()).sqrt(),
+        _ => 0.0,
+    };
+    let mut factors: Vec<(f64, f64)> = Vec::with_capacity(n);
+    for i in 0..n {
+        let l = if i == pivot || first == 0.0 {
+            first
+        } else {
+            row[i] / first
+        };
+        let s = (-l).mul_add(l, cov[i * n + i]).sqrt();
+        if !(s > 0.0) {
+            return None;
+        }
+        for (j, &(m, t)) in factors.iter().enumerate() {
+            // Allow rounding in the three-entry reconstruction and its square root and products.
+            let product = l * m;
+            if (product - cov[i * n + j]).abs() > 8.0 * f64::EPSILON * (s * t).max(product.abs()) {
+                return None;
+            }
+        }
+        factors.push((l, s));
+    }
+    Some(factors)
+}
+
+/// Loadings, independent residual scales, and quadrature nodes for a common Gaussian factor.
+pub(super) struct FactorGrid {
+    loadings: Vec<(f64, f64)>,
+    nodes: Vec<(f64, f64)>,
+    bandwidth: f64,
+}
+
+impl FactorGrid {
+    pub(super) fn new(cov: &[f64], n: usize, max_nodes: usize) -> Option<Self> {
+        let loadings = one_factor_loadings(cov, n)?;
+        let bandwidth: f64 = loadings.iter().map(|(l, s)| (l / s).powi(2)).sum();
+        let nodes = if bandwidth == 0.0 {
+            vec![(0.0, 1.0)]
+        } else {
+            // On Im(z)=v the L1 norm of the integrand is <= exp((1 + bandwidth)*v^2/2).
+            // Poisson summation bounds grid aliasing by 3*tail; the two normal tails cost <= tail.
+            let cut = gaussian_cutoff(FACTOR_TAIL);
+            let step = TAU / (cut * (1.0 + bandwidth).sqrt());
+            let half = (cut / step).ceil();
+            if 2.0 * half + 1.0 > max_nodes as f64 {
+                return None;
+            }
+            let half = half as i32;
+            (-half..=half)
+                .map(|k| {
+                    let z = f64::from(k) * step;
+                    (z, step / SQRT_TAU * (-0.5 * z * z).exp())
+                })
+                .collect()
+        };
+        Some(Self {
+            loadings,
+            nodes,
+            bandwidth,
+        })
+    }
+
+    pub(super) fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+
+    pub(super) fn integration_error(&self) -> f64 {
+        if self.bandwidth == 0.0 {
+            0.0
+        } else {
+            4.0 * FACTOR_TAIL
+        }
+    }
+
+    pub(super) fn box_mass(&self, bounds: &[StandardizedBounds], scale: f64) -> f64 {
+        self.nodes
+            .iter()
+            .map(|&(z, w)| {
+                bounds
+                    .iter()
+                    .zip(&self.loadings)
+                    .fold(w, |p, (b, &(l, s))| {
+                        p * b.scaled(scale).conditional_normal(l * z, s).mass
+                    })
+            })
+            .sum()
+    }
+}
+
+/// Integrate a one-factor box if the grid meets the relative error target.
+fn factor_box_probability(cov: &[f64], bounds: &[StandardizedBounds]) -> Option<f64> {
+    let n = bounds.len();
+    let max_nodes = BOX_POINT_BUDGET.min(CONDITIONAL_EVALUATION_BUDGET / n) / 2;
+    let grid = FactorGrid::new(cov, n, max_nodes)?;
+    let p = grid.box_mass(bounds, 1.0);
+    // Pinsker bounds the covariance error by the Frobenius norm after residual scaling.
+    let covariance_error = 16.0 * f64::EPSILON * (n as f64 + grid.bandwidth);
+    let error = grid.integration_error() + covariance_error;
+    (error <= BOX_RELATIVE_TOLERANCE * (p - error)).then(|| p.clamp(0.0, 1.0))
 }
 
 /// Euclidean norm without squaring the entries.
