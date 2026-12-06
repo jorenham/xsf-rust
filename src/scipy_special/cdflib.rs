@@ -689,13 +689,15 @@ pub fn chndtri(p: f64, df: f64, nc: f64) -> f64 {
         let ln_norm = (nc >= 2.0 * f64::MIN_POSITIVE).then(|| ln_igam_fac_norm(a + center));
         let residual = |x| cumchn_with_norm::<false>(x, df, &nch, ln_norm).0 - p;
         // Unlike in cdflib, try bracketed Newton before the existing solver.
-        if let Some(x) = ln_norm
-            .filter(|_| (MIN_P..MAX_P).contains(&p) && k >= 0)
-            .and_then(|ln_norm| chndtri_newton(p, df, &nch, ln_norm, residual))
+        if let Some(ln_norm) = ln_norm
+            && (MIN_P..MAX_P).contains(&p)
+            && k >= 0
+            && let Some(x) = chndtri_newton(p, df, &nch, ln_norm, residual)
         {
-            return x;
+            x
+        } else {
+            find_positive_root_from(residual, k, DENORM_MIN, f64::MAX, true)
         }
-        find_positive_root_from(residual, k, DENORM_MIN, f64::MAX, true)
     })
 }
 

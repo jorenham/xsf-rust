@@ -1965,7 +1965,9 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
             }
         }
 
-        if let Some(km) = km.filter(|_| !first.is_empty()) {
+        if let Some(km) = km
+            && !first.is_empty()
+        {
             lqmn_interior(z, exterior_root, cq0, km, &first, &cqm, &mut cqd);
         }
     } else {

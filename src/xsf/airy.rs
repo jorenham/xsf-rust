@@ -324,8 +324,9 @@ fn airy_f64(x: f64) -> [f64; 4] {
 fn airy_cephes(x: f64) -> ([f64; 4], Option<ReducedPhase>) {
     // Unlike in xsf, reduce the phase exactly for a large negative x, with Cephes where that
     // declines. xsf uses AMOS for x < -2^34.
-    let wide = (x < cephes::AIRY_WIDE_NEGATIVE).then(|| cephes::airy_wide_negative(-x));
-    if let Some((values, phase)) = wide.flatten() {
+    if x < cephes::AIRY_WIDE_NEGATIVE
+        && let Some((values, phase)) = cephes::airy_wide_negative(-x)
+    {
         (values, Some(phase))
     } else {
         let (_, ai, aip, bi, bip) = cephes::airy(x);

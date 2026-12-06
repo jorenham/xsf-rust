@@ -1118,15 +1118,18 @@ fn lopez_temme_series(a: f64, b: f64, c: f64, z: C64, retry: Option<f64>) -> Can
     });
     // Large negative powers after the Euler transform can still cancel, so
     // prefer the paired sum for a symmetric positive beta weight.
-    if let Some(even) = even.filter(|even| even.cancellation <= 16.0) {
-        return even;
+    if let Some(even) = even
+        && even.cancellation <= 16.0
+    {
+        even
+    } else {
+        // Unlike in xsf, keep the even sum if the paired sum fails, or else restart term by term.
+        lopez_temme_paired(a, b, c, z, HYP2F1_MAXITER)
+            .or(even)
+            .unwrap_or_else(|| {
+                series_eval_lopez_temme(lopez_temme_series_generator(a, b, c, z), c, retry)
+            })
     }
-    // Unlike in xsf, keep the even sum if the paired sum fails, or else restart term by term.
-    lopez_temme_paired(a, b, c, z, HYP2F1_MAXITER)
-        .or(even)
-        .unwrap_or_else(|| {
-            series_eval_lopez_temme(lopez_temme_series_generator(a, b, c, z), c, retry)
-        })
 }
 
 /// `prefactor` times the Lopez-Temme series of `p, q, c, z`, re-summed more accurately when the
@@ -2184,7 +2187,9 @@ fn hyp2f1_pfaff_pole_retry(
 ) -> C64 {
     #[cold]
     fn retry(a: f64, b: f64, c: f64, z: C64, mut value: C64, componentwise: bool) -> C64 {
-        if let Some(pfaff) = centered_series(a, b, c, z, 1.0, None).filter(Estimate::resolved) {
+        if let Some(pfaff) = centered_series(a, b, c, z, 1.0, None)
+            && pfaff.resolved()
+        {
             // Unlike in xsf, check components separately when the smaller one is unresolved.
             let unresolved = pfaff.value.re.abs().min(pfaff.value.im.abs()) <= pfaff.error;
             value = if componentwise && unresolved {
@@ -2249,8 +2254,11 @@ fn hyp2f1_pfaff_pole_retry(
         return value;
     }
 
-    if let Some(last) =
-        direct_stop.filter(|&last| q < 1.0 && a.abs() <= 1.0 && last < m && two_sum(c, -b).1 == 0.0)
+    if let Some(last) = direct_stop
+        && q < 1.0
+        && a.abs() <= 1.0
+        && last < m
+        && two_sum(c, -b).1 == 0.0
     {
         // Bound the last included term without relying on the computed term's roundoff.
         let head_ratio = mod_upper(w) * (1.0 + (b / (c + last)).abs()) * OUTWARD;

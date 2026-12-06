@@ -795,8 +795,8 @@ trait Jacobi: sealed::OrthoPolyArg {
         // recurrence is nonfinite. At the endpoints the product below avoids recurrence drift.
         let degree = int_degree(n, a, b).filter(|_| !endpoint);
         let tried = degree.is_some();
-        if let Some(p) =
-            degree.and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, self.clone(), 0.0))
+        if let Some(n) = degree
+            && let Some(p) = eval_jacobi_l_reflected::<_, true>(n, a, b, self.clone(), 0.0)
         {
             return p;
         }
