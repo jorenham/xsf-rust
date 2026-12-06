@@ -18,12 +18,13 @@ Steps:
    only one revision panics or returns `None`. Repeat 2 and 3 for `NEAR_ROUNDS` rounds of
    `--cases` mutants of the flagged inputs (else of those whose results differ at all, else of
    new samples).
-4. Compute the references of at most `--max-refs` flagged inputs per spec (those with a panic
-   first), with Arb where `ARB` has the function, else as `accuracy.py` does, and compare the
-   errors of both revisions (see `judge`).
+4. Compute the references of at most `--max-refs` flagged inputs that need one per spec (those
+   with a panic first), with Arb where `ARB` has the function, else as `accuracy.py` does, and
+   compare the errors of both revisions (see `judge`).
 5. Print the counts, write the regressions to a new `.cache/fuzz-diff-*.tsv`, and exit with 1 if
    there are any (including a timeout or crash of the head alone).
 
+With a legacy dump on either side, comparisons treat `None` as NaN on both sides.
 `test_fuzz_diff.py` checks the references and verdicts of known hard cases.
 """
 
@@ -42,6 +43,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from multiprocessing.pool import Pool
 from pathlib import Path
 from typing import Final, TypeGuard
@@ -235,6 +237,25 @@ def evaluate(exe: Path, lines: list[Line]) -> list[Value] | str:
         return "unsupported" if missing else f"exit {e.returncode}"
     except subprocess.TimeoutExpired:
         return "timeout"
+
+
+@cache
+def _legacy_dump(exe: Path) -> bool:
+    # This divergent series at positive z is refused by both dump versions.
+    return evaluate(exe, [("hyppfq2", (0.5, 0.5, 1.0))]) != [accuracy.UNSUPPORTED]
+
+
+def normalize_pair(
+    exes: list[Path], base: list[Value], head: list[Value]
+) -> tuple[list[Value], list[Value]]:
+    """Use the common dump protocol for a pair of successful evaluations."""
+    if accuracy.UNSUPPORTED not in base and accuracy.UNSUPPORTED not in head:
+        return base, head
+    legacy_base, legacy_head = map(_legacy_dump, exes)
+    if legacy_base or legacy_head:
+        base = [math.nan if y == accuracy.UNSUPPORTED else y for y in base]
+        head = [math.nan if y == accuracy.UNSUPPORTED else y for y in head]
+    return base, head
 
 
 def _marks(doms: list[specs.Domain], i: int) -> tuple[float, ...]:
@@ -598,6 +619,7 @@ def fuzz(
             hung = [(math.inf, f"{spec.name}\t\t\t{status[1]}")]
             return [], hung if status[0] == "ok" and status[1] != "unsupported" else []
         lines += fresh
+        b, h = normalize_pair(exes, b, h)
         base += b
         head += h
         pairs = list(enumerate(zip(base, head)))
@@ -609,7 +631,10 @@ def fuzz(
         )
     # those with a panic first: it is a regression only where the function has a value (not
     # where it rejects the input)
-    todo = sorted(flagged, key=lambda i: (None not in (base[i], head[i]), rng.random()))
+    todo = sorted(
+        (i for i in flagged if not none_nan_verdict(base[i], head[i])),
+        key=lambda i: (None not in (base[i], head[i]), rng.random()),
+    )
     todo = todo[: opts.max_refs]
     tasks = [(spec.name, lines[i][1]) for i in todo]
     refs = dict(zip(todo, pool.map(ref, tasks, chunksize=1), strict=True))

@@ -12,23 +12,25 @@ selected specs, with the same inputs per domain as the full selection.
 
 Both revisions are evaluated with the dump programs of `fuzz_diff.py`. The references (as
 `fuzz_diff.ref`) of all inputs whose results differ and are of (a) or (b), and of a sample of
-at most `--max-refs` of the other differing inputs, are cached by input in `.cache/domain-diff/`.
-Above that limit, the sample keeps the inputs with the smallest hashes of the domain seed and
-the input's index within that domain. An input in the sample got better or worse if
-`fuzz_diff.verdict` says so and one of its errors is at least `ACCURATE`. The peak errors are
-those of the sample. The table has a row per domain, and `.cache/domain-diff.tsv` has the inputs
-that got worse, fail, panic, change between `None` and NaN, or whose reference failed.
+at most `--max-refs` of the other inputs that need a reference, are cached by input in
+`.cache/domain-diff/`. Above that limit, the sample keeps the inputs with the smallest hashes of
+the domain seed and the input's index within that domain. An input in the sample got better or
+worse if `fuzz_diff.verdict` says so and one of its errors is at least `ACCURATE`. The "better"
+column also counts NaN to `None` changes. The peak errors are those of the sample. The table has
+a row per domain, and `.cache/domain-diff.tsv` has the inputs that got worse, fail, panic, change
+between `None` and NaN, or whose reference failed.
+With a legacy dump on either side, comparisons treat `None` as NaN on both sides.
 
 Exit with 1 if a domain has
 
-- (a) a base result that is neither NaN nor a panic (so an infinity counts), with a base error
-  of at most `NAN_BASE`, and a head result that is NaN or a panic,
-- (b) a base NaN (not a panic) and a head result that is neither NaN nor a panic (so a wrong
-  infinity counts), with a head error above `NAN_HEAD`,
-- (c) a net loss: `worse - better > SIGMAS * sqrt(worse + better)`; a heuristic of a sign test
-  with more than `SIGMAS` standard deviations, so that a loss in one domain fails whatever the
-  gains in the others, but a few losses among many gains do not (the inputs of one Sobol net
-  are not independent),
+- (a) a base value (including infinity) with a base error of at most `NAN_BASE`, and a head
+  result that is NaN, `None` or a panic,
+- (b) a base NaN or `None` and a head value (including infinity) with a head error above
+  `NAN_HEAD`,
+- (c) a net loss in the reference sample, where `worse - better > SIGMAS * sqrt(worse + better)`.
+  This approximates a sign test with more than `SIGMAS` standard deviations. A loss in one
+  domain fails whatever the gains in the others, but a few losses among many gains do not
+  (the inputs of one Sobol net are not independent),
 - (d) a new panic,
 - (e) a sampled pair with a finite head error above `LARGE_ERROR` and at least `LARGE_FACTOR`
   times the base error, or with base error below 1 and head error at least 1,
@@ -122,8 +124,8 @@ COLUMNS: Final = (
     "better",
     "worse",
     "peak",
-    "value -> NaN",
-    "NaN -> value",
+    "value -> NaN/None/panic",
+    "NaN/None -> value",
     "panics",
     "fails",
     "time",
@@ -480,6 +482,7 @@ def compare(
         row = [spec.name, "-", note, *["-"] * (len(columns(opts.phase)) - 3)]
         return Comparison([row], [], False, True, False)
 
+    b, h = fuzz_diff.normalize_pair(exes, b, h)
     rows: list[list[str]] = []
     flagged: list[tuple[float, str]] = []
     failed = inconclusive = slow = False
@@ -504,6 +507,8 @@ def compare(
         none_nan = {
             i: kind for i in diff if (kind := fuzz_diff.none_nan_verdict(b[i], h[i]))
         }
+        none_to_nan = [i for i, kind in none_nan.items() if kind == "regressed"]
+        nan_to_none = [i for i, kind in none_nan.items() if kind == "improved"]
         cand_a = [i for i in diff if not bad(b[i]) and bad(h[i])]
         cand_b = [i for i in diff if missing(b[i]) and not bad(h[i])]
         candidates = {*cand_a, *cand_b, *none_nan}
@@ -563,7 +568,7 @@ def compare(
             c
             for c, bad in zip(
                 "abcdef",
-                (fail_a, fail_b, loss, panics, large, "regressed" in none_nan.values()),
+                (fail_a, fail_b, loss, panics, large, none_to_nan),
                 strict=True,
             )
             if bad
@@ -575,7 +580,7 @@ def compare(
                 spec.name,
                 desc,
                 f"{len(diff)} / {len(span)}",
-                str(better),
+                str(better + len(nan_to_none)),
                 str(worse),
                 peak,
                 str(len(cand_a)),
@@ -592,7 +597,8 @@ def compare(
             "a": fail_a,
             "b": fail_b,
             "panic": panics,
-            "None/NaN change": none_nan,
+            "None -> NaN": none_to_nan,
+            "NaN -> None": nan_to_none,
             "no ref": noref,
         }
         for i in sorted({i for v in labels.values() for i in v}):
