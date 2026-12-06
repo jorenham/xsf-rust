@@ -28,7 +28,7 @@ Exit with 1 if a domain has
   gains in the others, but a few losses among many gains do not (the inputs of one Sobol net
   are not independent),
 - (d) a new panic,
-- (e) a sampled regression with head error above `LARGE_ERROR` and at least `LARGE_FACTOR`
+- (e) a sampled pair with head error above `LARGE_ERROR` and at least `LARGE_FACTOR`
   times the base error, or with base error below 1 and head error at least 1.
 
 Otherwise exit with 2 if a comparison could not be made: a spec was skipped (a revision that
@@ -514,19 +514,17 @@ def compare(
         noref = {i for i in ids if i not in errs}
 
         # (c), from the sample, ignoring inputs whose errors are both small
+        sampled = {i: errs[i] for i in rest if i in errs}
         kinds = {
-            i: fuzz_diff.verdict(*errs[i])
-            for i in rest
-            if i in errs and max(errs[i]) >= ACCURATE
+            i: fuzz_diff.verdict(*e) for i, e in sampled.items() if max(e) >= ACCURATE
         }
         better = sum(k == "improved" for k in kinds.values())
         worse_ids = [i for i, k in kinds.items() if k == "regressed"]
         worse = len(worse_ids)
         large = [
             i
-            for i in worse_ids
-            if (LARGE_ERROR < (eh := errs[i][1]) and eh >= LARGE_FACTOR * errs[i][0])
-            or eh >= 1 > errs[i][0]
+            for i, (eb, eh) in sampled.items()
+            if LARGE_ERROR < eh < math.inf and eh >= LARGE_FACTOR * eb or eh >= 1 > eb
         ]
         # inputs without a reference could vote for either side, except a side that is NaN or a
         # panic, whose error is infinite, or a tie such as +0 and -0: a loss must hold if they
@@ -537,9 +535,8 @@ def compare(
         maybe_better = sum(not bad(h[i]) for i in votes)
         loss = net_loss(worse, better + maybe_better)
         hidden = not loss and net_loss(worse + maybe_worse, better)
-        sample_errs = [errs[i] for i in rest if i in errs]
         peak = " -> ".join(
-            fmt(max((e[j] for e in sample_errs), default=None)) for j in (0, 1)
+            fmt(max((e[j] for e in sampled.values()), default=None)) for j in (0, 1)
         )
         fail_a = [i for i in cand_a if i in errs and errs[i][0] <= NAN_BASE]
         fail_b = [i for i in cand_b if i in errs and errs[i][1] > NAN_HEAD]

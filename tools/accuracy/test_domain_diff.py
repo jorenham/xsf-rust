@@ -39,6 +39,8 @@ class TestDomainDiff(unittest.TestCase):
                 (1.0, 1 + 10 * STEP, "timeout", ""),
                 (1.0, math.inf, REF, "e"),
                 (0.875, 0.0, REF, "e"),
+                (1.5, 0.0, REF, "e"),
+                (2.0, math.inf, REF, ""),
                 (1.0, math.nan, REF, "a"),
                 (1.0, None, REF, "ad"),
                 (1.0, 1.0, REF, ""),
@@ -53,7 +55,7 @@ class TestDomainDiff(unittest.TestCase):
                     self.assertEqual(result.rows[0][-1], flags)
                     self.assertEqual(
                         any(
-                            line.endswith("worse, large regression")
+                            line.endswith("large regression")
                             for _, line in result.flagged
                         ),
                         "e" in flags,
