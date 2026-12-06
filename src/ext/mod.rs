@@ -15,6 +15,7 @@ mod log_betainc;
 mod mannwhitneyu;
 mod multivariate_normal_cdf;
 mod multivariate_t;
+mod multivariate_t_cdf;
 mod nchypergeom_fisher;
 mod nchypergeom_wallenius;
 mod pfq;
@@ -37,6 +38,7 @@ pub use log_betainc::{log_betainc, log_betaincc};
 pub use mannwhitneyu::{mannwhitneyu, mannwhitneyuc};
 pub use multivariate_normal_cdf::multivariate_normal_cdf;
 pub use multivariate_t::{bivariate_t_cdf, trivariate_t_cdf};
+pub use multivariate_t_cdf::multivariate_t_cdf;
 pub use nchypergeom_fisher::{
     nchypergeom_fisher_cdf, nchypergeom_fisher_pmf, nchypergeom_fisher_sf,
 };

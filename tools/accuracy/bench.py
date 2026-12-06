@@ -67,8 +67,8 @@ DEFAULT_POINTS: Final = 2**7
 PROBE_SECONDS: Final = MIN_SECONDS / REPEATS
 # A batch this size amortizes ufunc dispatch for cheap functions such as erf.
 SCIPY_BATCH_POINTS: Final = 2**10
-# Each multivariate normal CDF input runs its own adaptive integration.
-SCIPY_MVN_BATCH_POINTS: Final = 1
+# Each multivariate CDF input runs its own integration.
+SCIPY_MULTIVARIATE_BATCH_POINTS: Final = 1
 SCIPY_ALIASES: Final = {
     "airy_integrals": "itairy",
     "airy_scaled": "airye",
@@ -740,6 +740,7 @@ def scipy_call(
         spec.name in SCIPY_EXCLUDED_SPECS
         or name.startswith("_")
         or spec.name not in (name, f"{name}#c")
+        and spec.name not in scipy_funcs.FUNCS
     ):
         return None
     if f := SCIPY_GROUPED.get(name):
@@ -881,8 +882,8 @@ def scipy_timing(
         f = f.f
     cols = scipy_funcs.columns(xs, ints, pairs)
     batch_points = (
-        SCIPY_MVN_BATCH_POINTS
-        if spec.func == "multivariate_normal_cdf"
+        SCIPY_MULTIVARIATE_BATCH_POINTS
+        if spec.func in {"multivariate_normal_cdf", "multivariate_t_cdf"}
         else SCIPY_BATCH_POINTS
     )
     with np.errstate(all="ignore"), warnings.catch_warnings(action="ignore"):

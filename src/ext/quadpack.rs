@@ -18,6 +18,9 @@ const XGK: [f64; 11] = [
     0.000000000000000000000000000000000,
 ];
 
+/// Function evaluations per 21-point Kronrod panel.
+pub(super) const KRONROD_POINTS: usize = 2 * XGK.len() - 1;
+
 /// Weights of the 21-point Kronrod rule
 #[rustfmt::skip]
 const WGK: [f64; 11] = [
@@ -89,13 +92,26 @@ fn qk21(f: &impl Fn(f64) -> f64, a: f64, b: f64) -> (f64, f64) {
 /// The error estimate is at least `50 * f64::EPSILON * integral(|f|)`, so a smaller `epsrel` only
 /// uses up all subintervals.
 pub(crate) fn quad(f: impl Fn(f64) -> f64, a: f64, b: f64, epsabs: f64, epsrel: f64) -> (f64, f64) {
+    let (result, error, _) = quad_with_limit(f, a, b, epsabs, epsrel, LIMIT);
+    (result, error)
+}
+
+/// Adaptive integral, error estimate and number of Kronrod panels evaluated.
+pub(super) fn quad_with_limit(
+    f: impl Fn(f64) -> f64,
+    a: f64,
+    b: f64,
+    epsabs: f64,
+    epsrel: f64,
+    limit: usize,
+) -> (f64, f64, usize) {
     // `(a, b, result, abserr)` of each subinterval
     let mut intervals = vec![(a, b, qk21(&f, a, b))];
     loop {
         let result: f64 = intervals.iter().map(|&(_, _, (r, _))| r).sum();
         let abserr: f64 = intervals.iter().map(|&(_, _, (_, e))| e).sum();
-        if !(abserr > epsabs.max(epsrel * result.abs())) || intervals.len() == LIMIT {
-            return (result, abserr);
+        if !(abserr > epsabs.max(epsrel * result.abs())) || intervals.len() == limit {
+            return (result, abserr, 2 * intervals.len() - 1);
         }
 
         let (i, _) = intervals
