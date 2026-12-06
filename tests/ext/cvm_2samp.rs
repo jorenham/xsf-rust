@@ -91,13 +91,13 @@ fn extreme_unbalanced_tails() {
     for u in [1_097_727_827_440.0, 1_097_727_827_441.0] {
         assert_eq!(sf_cvm_2samp(2, 524_289, u), 973_822.0 / xsf::comb(524_291_u128, 2) as f64);
     }
-    assert_eq!(sf_cvm_2samp(12, 300, 12_725_616.0), 3.658_434_754_563_96e-16);
+    assert_eq!(sf_cvm_2samp(12, 300, 12_725_616.0), 524_558.0 / xsf::comb(312_u128, 12) as f64);
     assert_eq!(cdf_cvm_2samp(4, 512, 2_824_420.0), 12_529_017.0 / xsf::comb(516_u128, 4) as f64);
 
     // Independent theta-series and pooled-rank polynomial counts beyond the exact budgets.
     xsref::np_assert_allclose!(
-        [cdf_cvm_2samp(12, 99_984, 960_566_765_352.0)],
-        [1.000_000_456_679_556_8e-12],
+        [cdf_cvm_2samp(6, 383, 3_538_872.0), cdf_cvm_2samp(12, 99_984, 960_566_765_352.0)],
+        [5_463_636_283.0 / xsf::comb(389_u128, 6) as f64, 1.000_000_456_679_556_8e-12],
         rtol = 1e-4,
         atol = 0.0
     );
