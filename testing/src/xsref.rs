@@ -8,6 +8,8 @@ use num_complex::{Complex, c64};
 use crate::{ExtendedErrorArg, extended_absolute_error, extended_relative_error};
 
 pub trait TestOutputValue: ExtendedErrorArg + Copy + LowerExp {
+    const MIN_POSITIVE: f64 = f64::MIN_POSITIVE;
+
     /// The real and imaginary parts
     fn parts(self) -> [f64; 2];
 
@@ -17,6 +19,8 @@ pub trait TestOutputValue: ExtendedErrorArg + Copy + LowerExp {
 }
 
 impl TestOutputValue for f32 {
+    const MIN_POSITIVE: f64 = f32::MIN_POSITIVE as f64;
+
     #[inline]
     fn parts(self) -> [f64; 2] {
         [f64::from(self), 0.0]
@@ -227,12 +231,20 @@ impl Check {
     }
 }
 
-/// The table metric also checks the relative error of a finite component next to a NaN or an
-/// infinity.
+/// A subnormal reference component requires a nonzero result of the same sign.
+/// The metric also checks the relative error of a finite component next to a NaN or an infinity.
 /// Use the extended absolute error over a nonzero `scale` where that is smaller.
 fn table_error<T: TestOutputValue>(actual: T, expected: T, scale: f64) -> f64 {
     let [re, im] = expected.parts();
     let [a_re, a_im] = actual.parts();
+    for (a, e) in [(a_re, re), (a_im, im)] {
+        if e != 0.0
+            && e.abs() < T::MIN_POSITIVE
+            && (a == 0.0 || a.is_sign_negative() != e.is_sign_negative())
+        {
+            return f64::INFINITY;
+        }
+    }
     let error = extended_relative_error(actual, expected);
     let error = if !re.is_finite() && im.is_finite() {
         error.max(extended_relative_error(a_im, im))
