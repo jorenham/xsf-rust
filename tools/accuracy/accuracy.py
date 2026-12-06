@@ -298,6 +298,7 @@ def _sources(code: CodeType, seen: dict[str, str]) -> dict[str, str]:
     """Sources (see `_source`) of the `specs` functions that `code` uses, recursively."""
     for name in code.co_names:
         f = getattr(specs, name, None)
+        f = getattr(f, "__wrapped__", f)  # @functools.cache keeps the reference here
         if inspect.isfunction(f) and name not in seen:
             seen[name] = _source(f.__code__)
             _sources(f.__code__, seen)

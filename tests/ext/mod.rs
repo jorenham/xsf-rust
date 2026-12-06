@@ -1,4 +1,5 @@
 mod ansari;
+mod cvm_2samp;
 mod hahn;
 mod jacobi_theta;
 mod kendalltau;

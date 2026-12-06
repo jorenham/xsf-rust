@@ -21,6 +21,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import cache
 from itertools import accumulate
 from random import Random
 from types import FunctionType
@@ -281,13 +282,15 @@ class Domain:
     """Independent per-argument distributions, or a custom `sampler(rng) -> args`.
 
     `call` overrides the function name passed to the dump programs (e.g. for an integer-degree
-    variant), and `cpp=False` marks a variant that xsf does not have.
+    variant), and `cpp=False` marks a variant that xsf does not have. `bench_n` caps the
+    Sobol net for comparisons whose reference implementation is slow.
     """
 
     def __init__(
         self,
         *dists: Dist,
         n: int = 10000,
+        bench_n: int | None = None,
         sampler: Callable[[Random], Iterable[float]] | None = None,
         label: str = "",
         pretty: str = "",
@@ -295,6 +298,7 @@ class Domain:
         cpp: bool = True,
         note: str = "",
     ) -> None:
+        self.bench_n = bench_n
         self.note = note
         self.dists, self.n, self.sampler = dists, n, sampler
         self.label, self.pretty_label = label, pretty
@@ -3789,6 +3793,45 @@ def r_cdf_cvm_inf(x):
             k += 1
 
 
+@cache
+def _cvm_rank_counts(m: int, n: int) -> tuple[int, int, list[int]]:
+    """Count pooled paths by squared CDF gap, packing one exact count per digit."""
+    s, g = m + n, math.gcd(m, n)
+    stride = g if (s // g) % 2 else 2 * g
+    total = math.comb(s, m)
+    size = (total.bit_length() + 7) // 8
+    row = [1] + [0] * m
+    for j in range(n + 1):
+        for i in range(m + 1):
+            # At each pooled rank, subtract the least square in the same residue class.
+            d = n * i - m * j
+            r = min(d % s, -d % s)
+            shift = (d**2 - r**2) // (s * stride)
+            row[i] = (row[i] + (row[i - 1] if i else 0)) << (8 * size * shift)
+    poly = row[-1]
+    raw = poly.to_bytes((poly.bit_length() + 7) // 8, "little")
+    coeffs = (
+        int.from_bytes(raw[j : j + size], "little") for j in range(0, len(raw), size)
+    )
+    counts = list(accumulate(coeffs, initial=0))
+    assert counts[-1] == total
+    # The last coefficient counts paths at the maximum U.
+    return (m * n) ** 2 - (len(counts) - 2) * stride, stride, counts
+
+
+def r_cvm_2samp(m, n, u, sf=False):
+    m, n = int(m), int(n)
+    if m >= 10_000:
+        p = m * n
+        t = (6 * u - p * (4 * p - 1)) / (6 * p * (m + n))
+        cdf = r_cdf_cvm_inf(t)
+        return 1 - cdf if sf else cdf
+    lo, stride, counts = _cvm_rank_counts(m, n)
+    k = (math.floor(u) - lo) // stride + 1
+    count = counts[min(max(k, 0), len(counts) - 1)]
+    return mp.mpf(counts[-1] - count if sf else count) / counts[-1]
+
+
 def _cvm_psi1_mod(x):
     """psi_1(x) - V(x)/12 of Csorgo and Faraway (1996), eq. 1.10, like xsf's psi1_mod."""
 
@@ -6601,6 +6644,67 @@ add(
     note="cvm",
 )
 
+
+CVM_MODERATE = [(2, 200), (4, 200), (16, 19), (20, 20), (25, 26), (32, 32)]
+
+
+def cvm_rank_domain(
+    sizes: str, pairs: list[tuple[int, int]], lo: float, hi: float
+) -> Domain:
+    def sample(rng: Random) -> tuple[int, int, int]:
+        m, n = (
+            rng.choice(pairs)
+            if pairs
+            else (rng.randint(10_000, 1_000_000), rng.randint(10_000, 1_000_000))
+        )
+        p = m * n
+        return (
+            m,
+            n,
+            math.floor(p * ((4 * p - 1) / 6 + (m + n) * LU(lo, hi).sample(rng))),
+        )
+
+    return D(
+        sampler=sample,
+        label=f"{sizes}, T in [{lo}, {hi}] (log)",
+        pretty=f"{sizes}, T {IN} [{lo}, {hi}] (log)",
+        n=128,
+        # Four SciPy exact tables fit repeated runs in the timing budget.
+        bench_n=4 if pairs == CVM_MODERATE else None,
+        note="cvm_rank" if pairs else "cvm_limit",
+    )
+
+
+for f, sf in [("cdf_cvm_2samp", False), ("sf_cvm_2samp", True)]:
+    add(
+        f,
+        "m n u",
+        lambda m, n, u, sf=sf: r_cvm_2samp(m, n, u, sf),
+        D(
+            sampler=lambda rng: (
+                m := rng.randint(1, 8),
+                n := rng.randint(1, 8),
+                rng.randint(2 * (m * n) ** 2 // 3, (m * n) ** 2),
+            ),
+            label="m, n in [1, 8], full support",
+            pretty=nobreak("m, n", IN, Int(1, 8).pretty()) + ", full support",
+            n=512,
+            note="cvm_rank",
+        ),
+        cvm_rank_domain("moderate sizes", CVM_MODERATE, 0.06, 0.4),
+        cvm_rank_domain("moderate sizes", CVM_MODERATE, 0.015, 2.0),
+        cvm_rank_domain(
+            f"m {IN} {{3, 4, 6, 8, 12}}, n = 312",
+            [(m, 312) for m in (3, 4, 6, 8, 12)],
+            0.3,
+            1.1,
+        ),
+        cvm_rank_domain(f"m = n {IN} {{64, 96}}", [(64, 64), (96, 96)], 0.015, 2.0),
+        cvm_rank_domain("10,000 to 1,000,000 per sample", [], 0.015, 4.0),
+        cpp=False,
+    )
+
+
 section("Wilcoxon signed-rank", 3)
 
 
@@ -8559,6 +8663,11 @@ NOTES |= {
         r"or $`\sqrt{\mathrm{Ai}'(x)^2 + \mathrm{Bi}'(x)^2}`$ for the derivatives."
     ),
     "binom_dist": r"$`\sigma^2 = np(1 - p)`$.",
+    "cvm_rank": (
+        "The finite-sample reference counts pooled rank orders with integer polynomials. "
+        "Moderate sample pairs are (2, 200), (4, 200), (16, 19), (20, 20), (25, 26), and (32, 32)."
+    ),
+    "cvm_limit": "The large-sample reference evaluates the limiting Bessel series at the uncorrected statistic in 50-decimal arithmetic.",
     "cvm": (
         "Reference: the approximation for finite $`n`$ that it computes, eq. 1.8 of Cs\u00f6rg\u0151 and "
         "Faraway (1996), so this is the error of its evaluation, not of the approximation."
