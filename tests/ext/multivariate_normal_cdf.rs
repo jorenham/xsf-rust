@@ -1,6 +1,24 @@
 use xsf::multivariate_normal_cdf;
 
 #[test]
+fn test_multivariate_normal_cdf_ar1() {
+    let inf = f64::INFINITY;
+    let lag = [1.0, 0.5, 0.25, 0.125];
+    let cov: [f64; 16] = std::array::from_fn(|i| lag[(i / 4).abs_diff(i % 4)]);
+    let p = multivariate_normal_cdf(&[-inf, -0.75, -0.75, -0.25], &[0.25, 1.25, 1.25, inf], &cov);
+    xsref::np_assert_allclose!([p], [0.176_311_722_045_205_62], rtol = 2e-12);
+}
+
+#[test]
+fn test_multivariate_normal_cdf_chain_innovation() {
+    let inf = f64::INFINITY;
+    let (v, c) = (1.908, 1.907);
+    let cov = [v, c, 0.0, 0.0, c, v, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 0.0, 0.0, 0.5, 1.0];
+    let p = multivariate_normal_cdf(&[-inf, 0.11, -inf, -inf], &[-0.11, inf, 0.0, 0.0], &cov);
+    xsref::np_assert_allclose!([p], [3.536_604_241_763_753e-10], rtol = 2e-12);
+}
+
+#[test]
 fn test_multivariate_normal_cdf_specialized() {
     let inf = f64::INFINITY;
     assert_eq!(multivariate_normal_cdf(&[-inf], &[2.0], &[4.0]), xsf::ndtr(1.0));
