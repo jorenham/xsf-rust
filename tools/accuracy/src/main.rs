@@ -77,6 +77,8 @@ fn jnjnp(nt: f64, k: f64, i: usize) -> f64 {
 ///
 /// Real results have a zero imaginary part. On x86-64 Linux, rustc returns both parts in registers.
 type Value = Complex<f64>;
+// Real calls leave the imaginary part zero, so reserve a nonzero part for `None`.
+const UNSUPPORTED: Value = Value::new(f64::NAN, 1.0);
 type Eval = fn(&str, &[f64]) -> Option<Call>;
 type Invoke = fn(&[f64], usize) -> Value;
 
@@ -477,12 +479,12 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
             let (Some(p), [ab @ .., _]) = (f.strip_prefix("hyppfq"), a) else {
                 return eval_xsf_3(f, a);
             };
-            // p = q + 1, or the p after the name, and NaN for `None`
+            // p = q + 1, or the p after the name
             Some(Call {
                 eval: |args, p| {
                     let (&z, ab) = args.split_last().unwrap();
                     let (a, b) = ab.split_at(p);
-                    real(xsf::hyppfq(a, b, z).unwrap_or(f64::NAN))
+                    xsf::hyppfq(a, b, z).map_or(UNSUPPORTED, real)
                 },
                 index: p.parse().unwrap_or(ab.len() / 2 + 1),
                 cplx: false,
@@ -1075,6 +1077,8 @@ fn main() {
             let Complex { re, im } = call.run(&args);
             if call.cplx {
                 writeln!(out, "{re:?} {im:?}").unwrap();
+            } else if im != 0.0 {
+                writeln!(out, "None").unwrap();
             } else {
                 writeln!(out, "{re:?}").unwrap();
             }
