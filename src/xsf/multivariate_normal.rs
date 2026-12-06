@@ -218,16 +218,11 @@ fn bivariate_normal_sf_edge(h: f64, k: f64, r: f64) -> Option<f64> {
 /// - [`ndtr`](crate::ndtr): CDF of the standard normal distribution
 #[must_use]
 pub fn bivariate_normal_cdf(dh: f64, dk: f64, r: f64) -> f64 {
-    bivariate_normal_cdf_impl(dh, dk, r, 1.0 - r * r, false)
+    bivariate_normal_cdf_impl(dh, dk, r, None).0
 }
 
-pub(crate) fn bivariate_normal_cdf_impl(
-    dh: f64,
-    dk: f64,
-    r: f64,
-    s2: f64,
-    from_covariance: bool,
-) -> f64 {
+// Unlike in xsf, report when the exponent cutoff drops a term from the expansion.
+pub(crate) fn bivariate_normal_cdf_impl(dh: f64, dk: f64, r: f64, s2: Option<f64>) -> (f64, bool) {
     // Cumulative distribution function of the standard bivariate normal distribution.
     //
     // Return P(X <= dh, Y <= dk) for a standard bivariate normal vector
@@ -241,7 +236,7 @@ pub(crate) fn bivariate_normal_cdf_impl(
     // In the comments, phid is the CDF of the standard normal distribution.
 
     if dh.is_nan() || dk.is_nan() || r.is_nan() {
-        return f64::NAN;
+        return (f64::NAN, false);
     }
     // phid(-40) underflows to 0, so |dh|, |dk| > 40 act as infinite (and can't overflow h*k below).
     let dh = if dh.abs() > 40.0 {
@@ -259,22 +254,21 @@ pub(crate) fn bivariate_normal_cdf_impl(
     let dh = -dh;
     let dk = -dk;
     if let Some(p) = bivariate_normal_sf_boundary(dh, dk, r) {
-        return p;
+        return (p, false);
     }
     // Unlike in xsf (scipy/xsf#360), the tail where the density peaks at the corner (h, k) is
     // computed without cancellation, using (1 - r^2) / (1 - r) for covariance-derived r < 0.
-    let plus = if from_covariance && r < 0.0 {
-        s2 / (1.0 - r)
-    } else {
-        1.0 + r
+    let plus = match s2 {
+        Some(s2) if r < 0.0 => s2 / (1.0 - r),
+        _ => 1.0 + r,
     };
     if let Some(p) = bivariate_normal_sf_tail(dh, dk, r, plus) {
-        return p;
+        return (p, false);
     }
     // Unlike in xsf (scipy/xsf#425), the tail where the density peaks on an edge is computed
     // from its complement, see `bivariate_normal_sf_edge`
     if let Some(p) = bivariate_normal_sf_edge(dh, dk, r) {
-        return p;
+        return (p, false);
     }
     // else, tp = 2*pi; h = dh; k = dk; hk = h*k; bvn = 0;
     let tp = TAU;
@@ -282,6 +276,7 @@ pub(crate) fn bivariate_normal_cdf_impl(
     let mut k = dk;
     let mut hk = h * k;
     let mut bvn = 0.0;
+    let mut truncated = false;
     // Unlike in xsf (scipy/xsf#360), the 20-point rule is also used in the tail, heuristically
     // where |r| (h^2 + k^2) / 2 > 1, which bounds the first-order change |r h k| of the exponent of
     // the integrand below over the interval.
@@ -304,7 +299,7 @@ pub(crate) fn bivariate_normal_cdf_impl(
         // arithmetic every integrand exponent is at most -max(h^2, k^2)/2, so the scaled
         // term stays below 5e-18 here.
         if independent >= 0.125 && (h.abs() >= 8.75 || k.abs() >= 8.75) {
-            return independent;
+            return (independent, false);
         }
         let hs = f64::midpoint(h * h, k * k);
         let asr = r.asin() / 2.0;
@@ -324,19 +319,21 @@ pub(crate) fn bivariate_normal_cdf_impl(
             hk = -hk;
         }
         // Unlike in xsf, use the supplied 1 - r^2 even when r rounds to +/-1.
-        if s2 > 0.0 {
-            let mut a = s2.sqrt();
+        let as_ = s2.unwrap_or(1.0 - r * r);
+        if as_ > 0.0 {
+            let mut a = as_.sqrt();
             let bs = (h - k) * (h - k);
             // asr = -( bs/as + hk )/2; c = (4-hk)/8 ; d = (12-hk)/80;
-            let asr = -(bs / s2 + hk) / 2.0;
+            let asr = -(bs / as_ + hk) / 2.0;
             let c = (4.0 - hk) / 8.0;
             let d = (12.0 - hk) / 80.0;
-            // Unlike in xsf, keep the leading and quadrature terms down to underflow
-            // for covariance-derived pairs, where they can supply the entire tail.
-            if from_covariance || asr > -100.0 {
+            if asr > -100.0 {
                 // if asr > -100, bvn = a*exp(asr)*(1-c*(bs-as)*(1-d*bs)/3+c*d*as^2); end
-                bvn =
-                    a * asr.exp() * (1.0 - c * (bs - s2) * (1.0 - d * bs) / 3.0 + c * d * s2 * s2);
+                bvn = a
+                    * asr.exp()
+                    * (1.0 - c * (bs - as_) * (1.0 - d * bs) / 3.0 + c * d * as_ * as_);
+            } else {
+                truncated = true;
             }
             if hk > -100.0 {
                 // if hk  > -100, b = sqrt(bs); sp = sqrt(tp)*phid(-b/a);
@@ -354,7 +351,8 @@ pub(crate) fn bivariate_normal_cdf_impl(
                 for x_ij in [1.0 - x_i, 1.0 + x_i] {
                     let xs_i = (a * x_ij) * (a * x_ij);
                     let asr_i = -(bs / xs_i + hk) / 2.0;
-                    if !from_covariance && asr_i <= -100.0 {
+                    if asr_i <= -100.0 {
+                        truncated = true;
                         continue;
                     }
                     let sp = 1.0 + c * xs_i * (1.0 + 5.0 * d * xs_i);
@@ -378,7 +376,7 @@ pub(crate) fn bivariate_normal_cdf_impl(
         } else {
             // else, if h < 0, L = phid(k)-phid(h); else, L = phid(-h)-phid(-k); end
             // Unlike in xsf, take a covariance-derived difference without cancellation.
-            let l = if from_covariance {
+            let l = if s2.is_some() {
                 0.5 * erfdiff(h * FRAC_1_SQRT_2, k * FRAC_1_SQRT_2)
             } else if h < 0.0 {
                 ndtr(k) - ndtr(h)
@@ -390,7 +388,7 @@ pub(crate) fn bivariate_normal_cdf_impl(
         }
     }
     // end, p = max( 0, min( 1, bvn ) );
-    bvn.clamp(0.0, 1.0)
+    (bvn.clamp(0.0, 1.0), truncated)
 }
 
 /// Computes `sin(x)` and `cos(x)^2` with series approximation for `|x|` near `pi/2`

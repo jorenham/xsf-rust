@@ -547,29 +547,37 @@ fn low_dimensional_box_probability(
     };
     let student = df.is_finite();
     let student_residual = student.then(|| student_corner_min_residual(cov, n));
-    let normal_pair = n == 2 && !student;
     // 1 - r12^2 from the covariance, which resolves r12 rounded to +/-1
-    let s2 = if normal_pair {
-        pair_determinant() / (cov[0] * cov[3])
-    } else {
-        1.0 - r12 * r12
-    };
+    let residual = (n == 2 && !student).then(|| pair_determinant() / (cov[0] * cov[3]));
+    if let Some(s2) = residual {
+        let max_abs = |ends: [f64; 2]| {
+            ends.into_iter()
+                .filter(|x| x.is_finite())
+                .map(f64::abs)
+                .fold(0.0, f64::max)
+        };
+        // Bound endpoint rounding relative to the conditional standard deviation.
+        let error = U * (max_abs(a) + max_abs(b));
+        let budget = BOX_RELATIVE_TOLERANCE * s2.sqrt();
+        if s2 <= MIN_NORMAL_PAIR_RESIDUAL || error > budget {
+            return None;
+        }
+        if one_sided {
+            let (p, truncated) = bivariate_normal_cdf_impl(a[1], b[1], r12, residual);
+            // The conditional mean of a unit Gaussian on mass p is bounded by sqrt(-2 log p).
+            let slope = (-2.0 * p.max(DENORM_MIN).ln()).sqrt();
+            let usable = !truncated || p > TRIVARIATE_ABSOLUTE_TOLERANCE;
+            return (usable && p.is_finite() && error * slope <= budget).then_some(p);
+        }
+    }
     let unresolved = match student_residual {
         Some(d) => d <= MIN_STUDENT_CORNER_RESIDUAL,
-        None if n == 2 => {
-            let max_abs = |ends: [f64; 2]| {
-                ends.into_iter()
-                    .filter(|x| x.is_finite())
-                    .map(f64::abs)
-                    .fold(0.0, f64::max)
-            };
-            // Bound endpoint rounding relative to the conditional standard deviation.
-            s2 <= MIN_NORMAL_PAIR_RESIDUAL
-                || U * (max_abs(a) + max_abs(b)) > BOX_RELATIVE_TOLERANCE * s2.sqrt()
+        None => {
+            residual.is_none()
+                && [r12, r13, r23]
+                    .into_iter()
+                    .any(|r| 1.0 - r.abs() < NEAR_UNIT_CORRELATION_THRESHOLD)
         },
-        None => [r12, r13, r23]
-            .into_iter()
-            .any(|r| 1.0 - r.abs() < NEAR_UNIT_CORRELATION_THRESHOLD),
     };
     if unresolved {
         return None;
@@ -582,7 +590,7 @@ fn low_dimensional_box_probability(
             df,
             Some(CORNER_CANCELLATION_THRESHOLD.sqrt()),
         ),
-        (2, false) => bivariate_normal_cdf_impl(a, b, r12, s2, true),
+        (2, false) => bivariate_normal_cdf_impl(a, b, r12, residual).0,
         (_, false) => trivariate_normal_cdf(a, b, c, r12, r13, r23, TRIVARIATE_ABSOLUTE_TOLERANCE),
     };
     let (mut value, mut total) = (0.0, 0.0);
@@ -606,7 +614,7 @@ fn low_dimensional_box_probability(
     } else {
         TRIVARIATE_ABSOLUTE_TOLERANCE
     };
-    ((normal_pair && one_sided) || value > (CORNER_CANCELLATION_THRESHOLD * total).max(tol))
+    (value > (CORNER_CANCELLATION_THRESHOLD * total).max(tol))
         .then_some(value.clamp(0.0, 1.0))
         .filter(|p| p.is_finite())
         // The log-density slope amplifies residual rounding in the tail.

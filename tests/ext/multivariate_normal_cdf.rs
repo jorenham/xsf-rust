@@ -4,13 +4,11 @@ use xsf::multivariate_normal_cdf;
 fn test_multivariate_normal_cdf_near_unit_correlation() {
     let c = -21.0 + 2.5e-13;
     let cov = [9.0, c, c, 49.0];
-    let lower = [f64::NEG_INFINITY; 2];
-    let p = multivariate_normal_cdf(&lower, &[0.0; 2], &cov);
-    let larger = multivariate_normal_cdf(&lower, &[1e-12, 0.0], &cov);
-    let tail = multivariate_normal_cdf(&lower, &[-1.5e-6, 0.0], &cov);
-    assert!(p < larger);
+    let cdf = |h| multivariate_normal_cdf(&[f64::NEG_INFINITY; 2], &[h, 0.0], &cov);
+    let larger = cdf(1e-12);
+    assert!(cdf(0.0) < larger);
     xsref::np_assert_allclose!(
-        [larger, tail],
+        [larger, cdf(-1.5e-6)],
         [2.449_377_844_127_61e-8, 9.476_947_873_796_11e-12],
         rtol = 5e-9
     );
@@ -23,23 +21,19 @@ fn test_multivariate_normal_cdf_near_unit_correlation() {
 #[test]
 fn test_multivariate_normal_cdf_near_unit_tail() {
     let r = -1.0 + 1e-15;
-    let cov = [1.0, r, r, 1.0];
     let lower = [f64::NEG_INFINITY; 2];
-    let edge = |h| multivariate_normal_cdf(&lower, &[h, 0.0], &cov);
-    assert!(edge(1e-16) < edge(2e-16));
+    let cdf = |upper: [f64; 2], r| multivariate_normal_cdf(&lower, &upper, &[1.0, r, r, 1.0]);
+    assert!(cdf([1e-16, 0.0], r) < cdf([2e-16, 0.0], r));
 
-    let p = multivariate_normal_cdf(&lower, &[-15.0, 15.0], &cov);
-    let larger = multivariate_normal_cdf(&lower, &[-15.0, 15.0 + 1e-8], &cov);
-    let r = -1.0 + 2e-14;
-    let tail = multivariate_normal_cdf(&lower, &[-15.0, 15.0], &[1.0, r, r, 1.0]);
-    xsref::np_assert_allclose!(
-        [p, larger, tail],
-        [9.863_528e-58, 1.287_464e-57, 4.411_104e-57],
-        rtol = 1e-6
-    );
-
-    let corner = multivariate_normal_cdf(&lower, &[-0.3; 2], &[1.0, -0.999, -0.999, 1.0]);
-    xsref::np_assert_allclose!([corner], [3.188_337_604_511_335e-44], rtol = 1e-12);
+    for (upper, r, expected, rtol) in [
+        ([-15.0, 15.0], r, 9.863_528e-58, 1e-6),
+        ([-15.0, 15.0 + 1e-8], r, 1.287_464e-57, 1e-6),
+        ([-15.0, 15.0], -1.0 + 2e-14, 4.411_104e-57, 1e-6),
+        ([-0.3; 2], -0.999, 3.188_337_604_511_335e-44, 1e-12),
+        ([-35.0, 32.375], -0.925, 5.314e-269, 1e-4),
+    ] {
+        xsref::np_assert_allclose!([cdf(upper, r)], [expected], rtol = rtol);
+    }
 }
 
 #[test]
