@@ -139,18 +139,21 @@ fn empirical_distance_tail(m: i32, n: i32, x: f64, sf: bool) -> f64 {
     }
 
     let full = diagonal_work(m, n) <= DIAGONAL_WORK_LIMIT;
-    if !full && rank_fits(n) {
-        return rank_count_tail(m, n, a, b, k, upper, sf);
-    }
-
-    let cut = if full {
+    let d = if full {
         lcm
     } else {
         // A band has at most 1 + 2*(k+1)/(a+b) cells per diagonal.
         (DIAGONAL_WORK_LIMIT - (DIAGONAL_SETUP_COST + 1) * total) / (2 * g) - 1
     };
+    let r = if full { 0 } else { rank_cutoff(n, a, b) };
+    let cut = d.max(r);
     let seam = (FRAC_1_SQRT_2 / ne * lcm as f64).ceil() as i64 - 2;
     let exact = |k| {
+        // Use the same recurrence through the last exact lattice point.
+        if r > d {
+            let upper = ((k + 1) as f64 / lcm as f64) * ne >= FRAC_1_SQRT_2;
+            return rank_count_tail(m, n, a, b, k, upper, sf);
+        }
         if k <= seam {
             return direct(diagonal_path_tail(m, n, a, b, k, false), false);
         }
@@ -244,9 +247,16 @@ fn diagonal_work(m: i64, n: i64) -> i64 {
     (m + 1) * (n + 1) + DIAGONAL_SETUP_COST * (m + n)
 }
 
-/// Bound rank work by charging n+1 states, n kernel terms and setup at each checkpoint.
-fn rank_fits(n: i64) -> bool {
-    (2 * n + 1) * (n + 1) <= RANK_KERNEL_WORK_LIMIT / (n + 4)
+/// Bound rank work by charging n kernel terms and setup per band state at each checkpoint.
+fn rank_cutoff(n: i64, a: i64, b: i64) -> i64 {
+    const SETUP_COST: i64 = 4;
+    // At most 2*n+1 checkpoints, each with at most 1+floor(2*k/(a+b)) states.
+    let w = RANK_KERNEL_WORK_LIMIT / (n + SETUP_COST) / (2 * n + 1);
+    if w > n {
+        a * n
+    } else {
+        (w * (a + b) - 1).div_euclid(2)
+    }
 }
 
 /// Blend in probability space. Integrating a linear weight from p0 to 2*p0 gives two monotone

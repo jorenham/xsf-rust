@@ -116,6 +116,10 @@ fn unbalanced_rank_counts() {
     assert!((sf / 7.816_594_604_698_843e-11 - 1.0).abs() < 2e-14);
     assert_eq!(cdf, kolmogn2(3, 1_000_003, 0.2));
     assert_eq!(sf, kolmogn2c(8, 1_000_000, 0.95));
+
+    // Integer path count for a narrow rank band.
+    let cdf = 3.204_127_830_404_388e-27;
+    assert!((kolmogn2(400_001, 64, 1.0 / 64.0) / cdf - 1.0).abs() < 1e-4);
 }
 
 #[test]
