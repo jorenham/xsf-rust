@@ -135,7 +135,7 @@ fn test_ellipkinc_m1_pi2() {
         assert!(rel < 1e-15, "{got} != {}", s * expected);
     }
     // but infinite just above
-    let above = f64::from_bits(core::f64::consts::FRAC_PI_2.to_bits() + 1);
+    let above = core::f64::consts::FRAC_PI_2.next_up();
     assert_eq!(xsf::ellipkinc(above, 1.0), f64::INFINITY);
     assert_eq!(xsf::ellipkinc(-above, 1.0), f64::NEG_INFINITY);
 }

@@ -11,8 +11,7 @@ use super::series::{BoundScratch, pfq_terms_of};
 use super::{
     Dd, Estimate, OrBetter, PFQ_MAX_UNCHECKED, PFQ_MAXITER, PFQ_MODERATE, Scaled, Scratch,
     SeriesReal, add_exp, add_exp_dd, dd_hi_up, first_zero, first_zero_dd, is_normal, is_pole,
-    ldexp_i64, ln_dd, next_up_nonneg, positive_from, recip_up, root_dd, skip, sort_descending_dd,
-    sum_dd,
+    ldexp_i64, ln_dd, positive_from, recip_up, root_dd, skip, sort_descending_dd, sum_dd,
 };
 use crate::utils::{EPSILON_SQ, is_nonpos_int, neg_one_pow};
 use crate::xsf::Real;
@@ -91,7 +90,7 @@ impl Term for (Dd, f64) {
     fn bound(self) -> f64 {
         let mag = dd_hi_up(self.0.abs());
         let b = if mag > 0.0 && self.1 > 0.0 {
-            next_up_nonneg(mag + self.1)
+            (mag + self.1).next_up()
         } else {
             mag + self.1
         };
@@ -274,11 +273,11 @@ fn convergent_sum<T: Term>(
                         0.0
                     } else {
                         let tail_base = if term_gen > 0.0 {
-                            next_up_nonneg(bound + term_gen)
+                            (bound + term_gen).next_up()
                         } else {
                             bound
                         };
-                        next_up_nonneg(next_up_nonneg(tail_base * rho) / (1.0 - rho))
+                        ((tail_base * rho).next_up() / (1.0 - rho)).next_up()
                     }
                 };
                 let small = tol * next.to_f64().abs();
@@ -501,7 +500,7 @@ fn pfq_alg_series_dd(a: &[f64], b: &[f64], m: usize, z: f64) -> (Dd, f64) {
         let mut scratch = BoundScratch::new(up.len(), low.len());
         let bound = |n| scratch.regrowth_bound(&up, &low, recip_up(z), n);
         let terms = terms.zip((0_u32..).map(f64::from)).map(|(term, n)| {
-            let err = next_up_nonneg((2.0 * step_roundings * Dd::EPSILON * n) * term.abs_up());
+            let err = ((2.0 * step_roundings * Dd::EPSILON * n) * term.abs_up()).next_up();
             (term, err)
         });
         asymptotic_sum(terms, settled, z.abs().sqrt(), bound)
@@ -1146,7 +1145,7 @@ mod tests {
         let rho = scratch.regrowth_bound(
             &[Dd::new(3.0), Dd::new(3.0)],
             &[Dd::new(1.0)],
-            next_up_nonneg(1.0 / 12.0),
+            (1.0_f64 / 12.0).next_up(),
             0.0,
         );
         assert_eq!(rho, f64::INFINITY);
@@ -1155,7 +1154,7 @@ mod tests {
         let rho = scratch.regrowth_bound(
             &[Dd::new(8.590_444_340_720_38e49); 6],
             &[Dd::new(1.0)],
-            next_up_nonneg(1e-300),
+            1e-300_f64.next_up(),
             0.0,
         );
         assert_eq!(rho, f64::INFINITY);

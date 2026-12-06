@@ -1245,7 +1245,7 @@ fn test_pmv_recovers_large_integer_diagonal() {
     let expected = 1.133_856_296_761_002_7e155;
     assert_eq!(xsf::assoc_legendre_p(86.0, 86, 0.01), expected);
     assert_eq!(xsf::assoc_legendre_p(-87.0, 86, -0.01), expected);
-    let x = f64::from_bits(1.0_f64.to_bits() - 1);
+    let x = 1.0_f64.next_down();
     assert_eq!(xsf::assoc_legendre_p(87.0, 87, x).to_bits(), (-0.0_f64).to_bits());
 }
 
@@ -2023,7 +2023,7 @@ fn test_hyp1f1_long_terminating_pole_near_overflow() {
         (-1000.0, -1e100, 1.033_549_346_583_912_3e100, 1.797_693_134_862_161_2e308),
     ] {
         assert_eq!(xsf::hyp1f1(a, b, x), value);
-        let next = f64::from_bits(x.to_bits() + 1);
+        let next = x.next_up();
         assert_eq!(xsf::hyp1f1(a, b, next), f64::INFINITY);
     }
 }
@@ -2275,8 +2275,7 @@ fn test_hyp1f1_positive_linear_kummer_root() {
     for (a, b) in [(0.5, -0.5_f64), (1.0 - f64::EPSILON / 2.0, -f64::EPSILON / 2.0)] {
         let root = -b;
         assert_eq!(xsf::hyp1f1(a, b, root).to_bits(), 0);
-        for bits in [root.to_bits() - 1, root.to_bits() + 1] {
-            let x = f64::from_bits(bits);
+        for x in [root.next_down(), root.next_up()] {
             let expected = (b + x) / b * x.exp();
             xsref::np_assert_allclose!(
                 [xsf::hyp1f1(a, b, x)],
@@ -2299,8 +2298,8 @@ fn test_hyp1f1_positive_linear_kummer_overflow() {
     let b = -1_125_899_906_842_623.5_f64;
     let a = b + 1.0;
     let root = -b;
-    let left = f64::from_bits(root.to_bits() - 1);
-    let right = f64::from_bits(root.to_bits() + 1);
+    let left = root.next_down();
+    let right = root.next_up();
     assert_eq!(xsf::hyp1f1(a, b, left), f64::INFINITY);
     assert_eq!(xsf::hyp1f1(a, b, right), f64::NEG_INFINITY);
 }

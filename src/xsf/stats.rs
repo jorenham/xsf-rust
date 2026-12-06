@@ -16,7 +16,7 @@ use std::sync::LazyLock;
 use num_complex::Complex64;
 
 use crate::ext::{exp_rounded_times, ln_dd};
-use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, next_down_nonneg, pow2};
+use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, pow2};
 use crate::xsf::bessel::{cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MINLOG;
@@ -635,7 +635,7 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
             // both steps and their roundoff. Both share the approximate pdf0, which cancels.
             let step_error = f64::EPSILON * (q / (16.0 * pdf) + 8.0 * d);
             // Half the smaller adjacent spacing.
-            let half_ulp = 0.5 * (next - next_down_nonneg(next));
+            let half_ulp = 0.5 * (next - next.next_down());
             if rounding.abs() + remainder + step_error < half_ulp {
                 return Some(next);
             }

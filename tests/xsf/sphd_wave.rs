@@ -52,13 +52,7 @@ fn test_prolate_radial1_near_endpoint() {
     // computed from the eigenvalues of the angular recurrence.
     for (m, n, c, x, expected) in [
         (1, 1, 30.0, 1.1, (0.009_657_872_296_166_724, 3.253_369_651_472_87)),
-        (
-            0,
-            1,
-            35.0,
-            f64::from_bits(1.0_f64.to_bits() + 1),
-            (0.211_848_755_132_692_67, -118.823_660_936_291_19),
-        ),
+        (0, 1, 35.0, 1.0_f64.next_up(), (0.211_848_755_132_692_67, -118.823_660_936_291_19)),
         (3, 3, 50.0, 1.0001, (0.001_228_111_989_862_462_7, 18.043_563_584_148_306)),
     ] {
         let actual = xsf::prolate_radial1_nocv(m, n, c, x);

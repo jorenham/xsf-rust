@@ -3,7 +3,7 @@ use core::f64::consts::{LN_2, PI, TAU};
 use num_complex::Complex;
 
 use super::quadpack::quad;
-use crate::utils::{EGAMMA, next_down_nonneg};
+use crate::utils::EGAMMA;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::{lgam_sgn, lgam1p, rgamma};
@@ -209,7 +209,7 @@ fn cpolylog(s: f64, z: C64) -> C64 {
     // x > 1/2 needs s > 52.
     if s > f64::from(f64::MANTISSA_DIGITS - 1) && z.is_real() && z.re < -POWER_SERIES_RADIUS {
         let x = -z.re;
-        if (x * (-0.5 * s).exp2()).powi(2) < 0.5 * (x - next_down_nonneg(x)) {
+        if (x * (-0.5 * s).exp2()).powi(2) < 0.5 * (x - x.next_down()) {
             return z;
         }
     }

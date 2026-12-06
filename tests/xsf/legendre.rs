@@ -624,15 +624,15 @@ fn test_legendre_q_all_c64_pole_at_one() {
 
 #[test]
 fn test_legendre_q_c64_degree_zero_derivative_near_poles() {
-    let overflow_ordinate = 1_u64 << 49;
+    let overflow_ordinate = f64::from_bits(1 << 49);
     let first_finite = f64::from_bits(0x7fef_ffff_ffff_fff0);
     for x in [-1.0, 1.0] {
         for side in [-1.0, 1.0] {
             for (y, magnitude) in [
                 (DENORM_MIN, f64::INFINITY),
-                (f64::from_bits(overflow_ordinate - 1), f64::INFINITY),
-                (f64::from_bits(overflow_ordinate), f64::INFINITY),
-                (f64::from_bits(overflow_ordinate + 1), first_finite),
+                (overflow_ordinate.next_down(), f64::INFINITY),
+                (overflow_ordinate, f64::INFINITY),
+                (overflow_ordinate.next_up(), first_finite),
                 (1e-10, 5e9),
             ] {
                 let z = c64(x, side * y);
@@ -847,7 +847,7 @@ fn test_legendre_q_all_extreme_complex() {
     // Arb: the real part cancels to about 2^-51 of the imaginary one.
     let x = 1.25 * 2.0_f64.powi(479);
     // Two ulps above x.
-    let (_, dq) = xsf::legendre_q_all(0, c64(x, f64::from_bits(x.to_bits() + 2)));
+    let (_, dq) = xsf::legendre_q_all(0, c64(x, x.next_up().next_up()));
     assert_eq!(dq[0].re, 4.666_318_092_516_091e-305);
 }
 
@@ -1782,8 +1782,8 @@ fn test_assoc_legendre_q_all_extreme_real_x() {
 #[test]
 fn test_assoc_legendre_q_all_extreme_complex_axis() {
     let square_overflow = 2.0_f64.powi(512);
-    let below = f64::from_bits(square_overflow.to_bits() - 1);
-    let above = f64::from_bits(square_overflow.to_bits() + 1);
+    let below = square_overflow.next_down();
+    let above = square_overflow.next_up();
     for sign in [-1.0, 1.0] {
         for lip in [0.0_f64, -0.0] {
             let (q, _) = xsf::assoc_legendre_q_all(1, 0, c64(sign * below, lip));

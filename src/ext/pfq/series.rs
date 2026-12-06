@@ -6,7 +6,7 @@ use core::iter::{once, zip};
 use super::{
     Dd, Estimate, PFQ_DD_MAXITER, PFQ_LONG_MAXITER, PFQ_MAX_UNCHECKED, PFQ_MAXITER, PFQ_MODERATE,
     PFQ_TOL, Scratch, SeriesReal, dd_hi_down, dd_hi_up, first_zero, is_normal, ldexp_i64,
-    next_up_nonneg, pfq_settled, sort_descending,
+    pfq_settled, sort_descending,
 };
 use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::{frexp_f64, ldexp_f64};
@@ -105,7 +105,7 @@ fn pfq_ratio_bound_iter(
             if !bound.is_finite() {
                 f64::INFINITY
             } else if bound < f64::MIN_POSITIVE {
-                next_up_nonneg(bound)
+                bound.next_up()
             } else {
                 bound
             }
@@ -167,7 +167,7 @@ fn regrowth_certified(
         .find(|&r| fits(r))?;
     let delta = root - x_s;
     let delta = if delta > 0.0 {
-        f64::from_bits(delta.to_bits() - 1)
+        delta.next_down()
     } else {
         delta
     };
@@ -452,7 +452,7 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let balanced = a.len() >= 3 && a.len() == b.len() + 1;
     // Preserve the unit-upper 3F2 endpoint dispatch at the immediate neighbor below unity.
     let unit_upper = a.len() == 3 && a.contains(&1.0) && pfq_settled(a, b) == 0.0;
-    if !balanced || !NEAR_ONE.contains(&z) || (unit_upper && next_up_nonneg(z) == 1.0) {
+    if !balanced || !NEAR_ONE.contains(&z) || (unit_upper && z.next_up() == 1.0) {
         return None;
     }
 

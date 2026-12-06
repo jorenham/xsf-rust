@@ -272,7 +272,7 @@ fn test_mathieu_mod_first_kind_near_origin() {
 fn test_mathieu_modcem1_near_linearized_coefficients() {
     let (_, dy) = xsf::mathieu_modcem1(1, 1.001_442_352_383_129_1e-7, f64::from_bits(1580));
     assert_eq!(dy.to_bits(), 0);
-    let (_, dy) = xsf::mathieu_modcem1(1, f64::from_bits(1.0e-7_f64.to_bits() + 1), 0.01);
+    let (_, dy) = xsf::mathieu_modcem1(1, 1.0e-7_f64.next_up(), 0.01);
     xsref::np_assert_allclose!(&[dy], &[3.162_329_930_191_721e-6], rtol = 2e-14);
 }
 

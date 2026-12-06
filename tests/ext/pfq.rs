@@ -334,25 +334,25 @@ fn test_hyp3f2_thomae_at_one() {
         }
     }
     // Adjacent to the finite positive integer shift.
-    let v = f64::from_bits(14.0_f64.to_bits() + 1);
+    let v = 14.0_f64.next_up();
     assert_hyp3f2([1.0, v, v], [12.0, 20.0], 1.0, 6.869_230_769_230_779);
 
     let u = 2.0 + 2.0 * f64::EPSILON;
     // Adjacent denominators give exact excesses -2^-50, 0, and +2^-50.
-    let v = f64::from_bits(3.25_f64.to_bits() + 1);
-    for w in [4.25, f64::from_bits(4.25_f64.to_bits() + 1)] {
+    let v = 3.25_f64.next_up();
+    for w in [4.25, 4.25_f64.next_up()] {
         assert_eq!(hyp3f2(1.0, u, v, 2.0, w, 1.0), f64::INFINITY);
         assert_eq!(hyppfq([1.0, u, v], [2.0, w], 1.0), Some(f64::INFINITY));
     }
-    let w = f64::from_bits(4.25_f64.to_bits() + 2);
+    let w = 4.25_f64.next_up().next_up();
     assert_hyp3f2([1.0, u, v], [2.0, w], 1.0, 3_659_174_697_238_531.0);
     assert_eq!(hyppfq([1.0, u, v], [2.0, w], 1.0), Some(hyp3f2(1.0, u, v, 2.0, w, 1.0)));
 
     // One large lower parameter still allows an exact two-word expansion.
     let large = 2.0_f64.powi(95);
     assert_eq!(hyppfq([1.0, u, 3.25], [2.0, large], 1.0), Some(1.0));
-    let u_large = f64::from_bits(5.0_f64.to_bits() + 1);
-    let v_large = f64::from_bits(2.75_f64.to_bits() - 1);
+    let u_large = 5.0_f64.next_up();
+    let v_large = 2.75_f64.next_down();
     let b = [2.0, 2.0_f64.powi(56)];
     for a in [[1.0, u_large, v_large], [1.0, v_large, u_large]] {
         // The large lower parameter makes an unsorted expansion order-dependent.
@@ -369,8 +369,8 @@ fn test_hyp3f2_thomae_at_one() {
         assert_eq!(hyppfq(a, b, 1.0), None);
     }
     let (a, b) = ([1.0, 2.25, 2.75], [2.0, 6.5]);
-    let above = f64::from_bits(1.0_f64.to_bits() + 1);
-    let below = f64::from_bits(1.0_f64.to_bits() - 1);
+    let above = 1.0_f64.next_up();
+    let below = 1.0_f64.next_down();
     assert!(hyp3f2(a[0], a[1], a[2], b[0], b[1], above).is_nan());
     assert!(hyppfq(a, b, above).is_some_and(f64::is_nan));
     assert_eq!(hyppfq(a, b, below), None);
@@ -392,15 +392,13 @@ fn test_hyp3f2_conformal() {
 
 #[test]
 fn test_hyp3f2_positive_integer_shift_at_one() {
-    let next_up = |x: f64| f64::from_bits(x.to_bits() + 1);
-    let next_down = |x: f64| f64::from_bits(x.to_bits() - 1);
     // The beta-negative-binomial tail with n=10 and r=alpha=beta=3 gives 893/130.
     for (a, b, expected) in [
         ([1.0, 14.0, 14.0], [12.0, 20.0], 893.0 / 130.0),
         ([1.0, 13.25, 14.25], [12.25, 20.0], 1284.0 / 245.0),
-        ([1.0, 14.0, 14.0], [12.0, next_up(17.0)], 6_062_537_959_921_817.0),
+        ([1.0, 14.0, 14.0], [12.0, 17.0_f64.next_up()], 6_062_537_959_921_817.0),
         // Positive excess that rounds to zero in w-u-1-d.
-        ([1.0, next_down(2.0), 6.0], [4.0, 5.0], 5_404_319_552_844_596.0),
+        ([1.0, 2.0_f64.next_down(), 6.0], [4.0, 5.0], 5_404_319_552_844_596.0),
         ([1.0, 3.25, 57.0], [2.0, 100.0], 4.605_543_910_743_371),
         ([1.0, 2.0_f64.powi(1000), 3.0], [2.0, 2.0_f64.powi(1001)], 3.0),
     ] {
@@ -414,7 +412,7 @@ fn test_hyp3f2_positive_integer_shift_at_one() {
         }
     }
     // The integer-shift identity does not apply here. Arb beta-integral reference.
-    let a = [1.0, 11.5, next_up(14.0)];
+    let a = [1.0, 11.5, 14.0_f64.next_up()];
     let b = [12.0, 20.0];
     assert_hyp3f2(a, b, 1.0, 3.410_937_780_168_550_5);
     assert_eq!(hyppfq(a, b, 1.0), Some(hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0)));
@@ -425,13 +423,13 @@ fn test_hyp3f2_positive_integer_shift_at_one() {
     for (a, b, z) in [
         ([1.0, 3.25, 58.0], [2.0, 100.0], 1.0),
         ([1.0, 2.0_f64.powi(1022), 5.0], [4.0, 2.0_f64.powi(1023)], 1.0),
-        ([1.0, 14.0, 14.0], [12.0, 20.0], next_down(1.0)),
+        ([1.0, 14.0, 14.0], [12.0, 20.0], 1.0_f64.next_down()),
     ] {
         assert!(hyp3f2(a[0], a[1], a[2], b[0], b[1], z).is_nan());
         assert_eq!(hyppfq(a, b, z), None);
     }
-    assert!(hyp3f2(1.0, 14.0, 14.0, 12.0, 20.0, next_up(1.0)).is_nan());
-    assert!(hyppfq([1.0, 14.0, 14.0], [12.0, 20.0], next_up(1.0)).is_some_and(f64::is_nan));
+    assert!(hyp3f2(1.0, 14.0, 14.0, 12.0, 20.0, 1.0_f64.next_up()).is_nan());
+    assert!(hyppfq([1.0, 14.0, 14.0], [12.0, 20.0], 1.0_f64.next_up()).is_some_and(f64::is_nan));
     for b in [[12.0, 17.0], [-2.0, 20.0]] {
         assert_eq!(hyp3f2(1.0, 14.0, 14.0, b[0], b[1], 1.0), f64::INFINITY);
         assert_eq!(hyppfq([1.0, 14.0, 14.0], b, 1.0), Some(f64::INFINITY));
@@ -1788,7 +1786,7 @@ fn test_hyppfq_bessel_product() {
     assert_hyppfq(&[47.5, 48.0], &[47.0, 49.0, 95.0], z, expected);
     assert_hyppfq(&[48.0, 47.5], &[95.0, 47.0, 49.0], z, expected);
 
-    assert_eq!(hyppfq([47.5, 48.0], [47.0, 49.0, f64::from_bits(95.0_f64.to_bits() + 1)], z), None);
+    assert_eq!(hyppfq([47.5, 48.0], [47.0, 49.0, 95.0_f64.next_up()], z), None);
 }
 
 #[test]

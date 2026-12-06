@@ -510,7 +510,7 @@ fn test_complex_erf_finite_diagonal_tail() {
 #[test]
 fn test_complex_erf_near_diagonal() {
     let x = 6.8e7_f64;
-    let y = f64::from_bits(x.to_bits() + 1);
+    let y = x.next_up();
     let z = c64(x, y);
     let off = xsf::erfc(z);
     let diag = xsf::erfc(c64(6.077e9, 6.077e9));
@@ -544,7 +544,7 @@ fn test_complex_erf_near_diagonal() {
 fn test_complex_erf_diagonal_phase() {
     let boundary = f64::from_bits(0x5fe6_a09e_667f_3bcd);
     let boundary_tail = 4.162_221_635_295_825e-155_f64;
-    let ulp = f64::from_bits(boundary_tail.to_bits() + 1) - boundary_tail;
+    let ulp = boundary_tail.next_up() - boundary_tail;
     // Arb at the exact inputs, including a finite square just before overflow.
     let finite_square = f64::from_bits(0x5fe6_a09e_667f_3bcb);
     for (x, tail, atol) in [

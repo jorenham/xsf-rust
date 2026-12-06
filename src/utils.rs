@@ -54,17 +54,6 @@ pub(crate) const fn exp_remainder_coeffs<const N: usize>() -> [f64; N] {
     c
 }
 
-// The standard adjacent-float methods require Rust 1.86.
-/// Smallest float above a finite nonnegative `x`. Infinity and NaN are returned unchanged.
-#[inline]
-pub(crate) fn next_up_nonneg(x: f64) -> f64 {
-    if x.is_finite() {
-        f64::from_bits((x + 0.0).to_bits() + 1)
-    } else {
-        x
-    }
-}
-
 /// Adjacent float below a nonnegative `x`, clamped at zero. NaN is returned unchanged.
 #[inline]
 pub(crate) fn next_down_nonneg(x: f64) -> f64 {
@@ -151,18 +140,13 @@ mod tests {
     use std::hint::black_box;
 
     #[test]
-    fn test_adjacent_nonnegative() {
+    fn test_next_down_nonneg() {
         for zero in [0.0, -0.0] {
-            assert_eq!(next_up_nonneg(zero).to_bits(), DENORM_MIN.to_bits());
             assert_eq!(next_down_nonneg(zero).to_bits(), 0);
         }
         assert_eq!(next_down_nonneg(DENORM_MIN).to_bits(), 0);
-        assert_eq!(next_up_nonneg(DENORM_MIN).to_bits(), 2);
         assert_eq!(next_down_nonneg(f64::MIN_POSITIVE).to_bits(), (1 << 52) - 1);
-        assert_eq!(next_up_nonneg(f64::MAX), f64::INFINITY);
-        assert_eq!(next_up_nonneg(f64::INFINITY), f64::INFINITY);
         assert_eq!(next_down_nonneg(f64::INFINITY), f64::MAX);
-        assert!(next_up_nonneg(f64::NAN).is_nan());
         assert!(next_down_nonneg(f64::NAN).is_nan());
     }
 
@@ -174,10 +158,10 @@ mod tests {
         assert_eq!(LN_PI.to_bits(), pi.ln().to_bits());
         assert_eq!(LN_TAU.to_bits(), tau.ln().to_bits());
         assert_eq!(LN_TAU.to_bits(), (2.0 * pi).ln().to_bits());
-        assert_eq!(LN_SQRT_TAU.to_bits(), (0.5 * LN_TAU).to_bits() + 1);
+        assert_eq!(LN_SQRT_TAU.to_bits(), (0.5 * LN_TAU).next_up().to_bits());
         assert_eq!(SQRT_PI.to_bits(), pi.sqrt().to_bits());
         assert_eq!(SQRT_TAU_DOWN.to_bits(), tau.sqrt().to_bits());
-        assert_eq!(SQRT_TAU.to_bits(), SQRT_TAU_DOWN.to_bits() + 1);
+        assert_eq!(SQRT_TAU.to_bits(), SQRT_TAU_DOWN.next_up().to_bits());
         assert_eq!(SQRT_TAU.to_bits(), (SQRT_2 * black_box(SQRT_PI)).to_bits());
         assert_eq!(SQRT_3.to_bits(), black_box(3.0_f64).sqrt().to_bits());
         assert_eq!(FRAC_PI_SQ_6.to_bits(), 1.644_934_066_848_226_4_f64.to_bits());

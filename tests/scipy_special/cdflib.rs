@@ -53,10 +53,10 @@ fn test_stdtridf() {
 
 #[test]
 fn test_stdtridf_subnormal_p() {
-    let p = 4_212_343_074_059_340;
+    let p = f64::from_bits(4_212_343_074_059_340);
     let t = -37.52116;
-    let lower_p = xsf::stdtridf(f64::from_bits(p), t);
-    let higher_p = xsf::stdtridf(f64::from_bits(p + 1), t);
+    let lower_p = xsf::stdtridf(p, t);
+    let higher_p = xsf::stdtridf(p.next_up(), t);
     assert!(lower_p > higher_p);
 
     // Arb roots at the exact binary64 inputs, with room for rounding in the log residual.
@@ -792,7 +792,7 @@ fn test_nctdtr_accuracy() {
     let upper = xsf::nctdtr(370.0, -0.39, 0.65);
     np_assert_allclose!([lower], [2.750_134_200_089_513e-122], rtol = 4e-15);
     np_assert_allclose!([upper], [0.850_659_136_258_328], rtol = 4e-15);
-    for t in [100.0, f64::from_bits(100.0_f64.to_bits() + 1)] {
+    for t in [100.0, 100.0_f64.next_up()] {
         assert_eq!(xsf::nctdtr(0.01, -8.0, t), 0.999_999_999_999_999_4);
     }
     // Arb references for reflected tails dominated by the central beta seed.

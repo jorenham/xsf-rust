@@ -115,7 +115,7 @@ fn test_pow_rising_ln_overflow() {
     // Adjacent steps straddle the overflow midpoint (Arb).
     let d = 2.532_740_109_557_434e305_f64;
     assert_eq!(pow_rising_ln(1.795e308, d), f64::MAX);
-    assert_eq!(pow_rising_ln(1.795e308, f64::from_bits(d.to_bits() + 1)), f64::INFINITY);
+    assert_eq!(pow_rising_ln(1.795e308, d.next_up()), f64::INFINITY);
 
     let x = f64::MAX - 3.0 * 2.0_f64.powi(971);
     let d = 6.96e292;

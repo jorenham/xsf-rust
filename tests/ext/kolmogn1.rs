@@ -13,7 +13,7 @@ fn endpoints() {
         assert_eq!(kolmogn1(n, x), cdf);
         assert_eq!(kolmogn1c(n, x), 1.0 - cdf);
     }
-    let above = f64::from_bits(0.25_f64.to_bits() + 1);
+    let above = 0.25_f64.next_up();
     assert_eq!(kolmogn1(2, above), 2.0_f64.powi(-105));
     for (n, x) in [(0, 0.5), (-1, 2.0), (1, f64::NAN)] {
         assert!(kolmogn1(n, x).is_nan());
@@ -50,7 +50,7 @@ fn miller_switch() {
     for (n, x, sf) in
         [(256, 0.125_f64, 6.042_239_542_027_796e-4), (1024, 0.0625, 6.401_643_809_063_172e-4)]
     {
-        let below = f64::from_bits(x.to_bits() - 1);
+        let below = x.next_down();
         assert!(kolmogn1(n, below) <= kolmogn1(n, x));
         assert!(kolmogn1c(n, below) >= kolmogn1c(n, x));
         xsref::np_assert_allclose!([kolmogn1c(n, x)], [sf], rtol = 2e-12, atol = 0.0);

@@ -1434,7 +1434,7 @@ fn hankel_axis_saturated(v: f64, neg_order: bool, cut: bool, m: i32) -> C64 {
 // On the upper cut, the real part of H2 at an integer order is ±3J. Round
 // the product directly if the scalar J is subnormal.
 fn hankel_cut_triple_j(v: f64, x: f64, log_y_leading: f64, j: f64) -> Option<f64> {
-    use crate::utils::{next_down_nonneg as down, next_up_nonneg as up};
+    use crate::utils::next_down_nonneg as down;
 
     const INV_MIN_NORMAL: f64 = 1.0 / f64::MIN_POSITIVE;
     const ROUNDING_MARGIN: f64 = f64::EPSILON * f64::EPSILON * 16_777_216.0;
@@ -1461,15 +1461,15 @@ fn hankel_cut_triple_j(v: f64, x: f64, log_y_leading: f64, j: f64) -> Option<f64
     // In units of MIN_POSITIVE, bound the first correction by the alternating
     // series and allow 2^-80 relative error for normal double-double operations.
     let error = leading * ROUNDING_MARGIN;
-    let correction = leading * up(up(xh * xh) / (v + 1.0));
+    let correction = leading * ((xh * xh).next_up() / (v + 1.0)).next_up();
     let lo = leading - error - correction;
     let hi = leading + error;
     let center = (leading - correction * 0.5).hi * f64::MIN_POSITIVE;
     let midpoint =
         |a: f64, b: f64| (Dd::new(a * INV_MIN_NORMAL) + b * INV_MIN_NORMAL).mul_pwr2(0.5);
-    [center, down(center), up(center)]
+    [center, down(center), center.next_up()]
         .into_iter()
-        .find(|&y| lo > midpoint(down(y), y) && hi < midpoint(y, up(y)))
+        .find(|&y| lo > midpoint(down(y), y) && hi < midpoint(y, y.next_up()))
         .map(|y| y.copysign(j))
 }
 
@@ -1964,7 +1964,7 @@ fn bessel_y_axis_log_leading(v: f64, x: f64) -> f64 {
 }
 
 fn bessel_j_axis_rounding_is_clear(v: f64, x: f64, log_y_leading: f64, j: f64) -> bool {
-    use crate::utils::{next_down_nonneg as down, next_up_nonneg as up};
+    use crate::utils::next_down_nonneg as down;
 
     const LOG_HALF_MIN_SUBNORMAL: f64 = -1075.0 * LN_2;
     if j.is_normal() {
@@ -1982,15 +1982,16 @@ fn bessel_j_axis_rounding_is_clear(v: f64, x: f64, log_y_leading: f64, j: f64) -
     }
     // Bound the first term in units of MIN_POSITIVE, then include the first
     // correction as a lower bound for the alternating series (DLMF 10.2.2).
-    let (x_lo, x_hi) = (down(0.5 * x), up(0.5 * x));
+    let xh = 0.5 * x;
+    let (x_lo, x_hi) = (xh.next_down(), xh.next_up());
     let (mut lo, mut hi) = (1.0 / f64::MIN_POSITIVE, 1.0 / f64::MIN_POSITIVE);
     for k in 1..=v as u32 {
         let k = f64::from(k);
         lo = down(down(lo * x_lo) / k);
-        hi = up(up(hi * x_hi) / k);
+        hi = ((hi * x_hi).next_up() / k).next_up();
     }
-    let correction = up(up(x * x) / (4.0 * (v + 1.0)));
-    lo = down(lo * down(1.0 - correction));
+    let correction = ((x * x).next_up() / (4.0 * (v + 1.0))).next_up();
+    lo = down(lo * (1.0 - correction).next_down());
     let magnitude = j.abs() / f64::MIN_POSITIVE;
     lo > magnitude - 0.5 * f64::EPSILON && hi < magnitude + 0.5 * f64::EPSILON
 }

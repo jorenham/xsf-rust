@@ -28,7 +28,7 @@ fn test_lambertw_real() {
 #[test]
 fn test_lambertw_bp() {
     // Arb references evaluated at the exact f64 deltas.
-    let below_inv_e = f64::from_bits((1.0 / core::f64::consts::E).to_bits() - 1);
+    let below_inv_e = (1.0 / core::f64::consts::E).next_down();
     for (delta, k, expected) in [
         (f64::from_bits(1), 0, 5.182_682_060_779_231e-162),
         (1e-300, -1, -2.331_643_981_597_124_3e-150),
