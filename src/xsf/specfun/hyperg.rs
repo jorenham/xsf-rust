@@ -22,7 +22,7 @@ use crate::xsf::bessel::cyl_bessel_j_f64;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
+    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum,
 };
 use crate::xsf::cephes::rgamma;
 use crate::xsf::cexpm1;
@@ -464,6 +464,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 a += 1.0;
             }
             if r < 20.0 + b.abs() || a < 0.0 {
+                const TOL: f64 = 1e-15;
                 chg = C64::ONE;
                 let mut chw = C64::ZERO;
                 let mut crg = C64::ONE;
@@ -478,7 +479,12 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                     crg = kummer_term(crg, a, b, j) * z;
                     chg += crg;
                     rs += crg.l1_norm();
-                    if ((chg - chw) / chg).norm() < 1e-15 {
+                    let delta = chg - chw;
+                    let change = delta.l1_norm();
+                    let size = chg.l1_norm();
+                    // Unlike in xsf, skip the division while the L1 norms rule out convergence.
+                    let large_change = change > 2.0 * TOL * size && size.is_normal();
+                    if !large_change && (delta / chg).norm() < TOL {
                         if term_ratio(a, b, r, f64::from(j)).is_some() {
                             ended = true;
                             break;
@@ -820,7 +826,13 @@ fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
                 break;
             }
         }
-        let ratio = (a + n) / ((Dd::new(b) + n) * (n + 1.0));
+        // One residual correction gives double-double precision for these bounded quotients.
+        let num = a + n;
+        let den = (Dd::new(b) + n) * (n + 1.0);
+        let q = num.hi / den.hi;
+        let (p, err) = two_prod(q, den.hi);
+        let correction = ((num.hi - p) + (num.lo - err) - q * den.lo) / den.hi;
+        let ratio = Dd::new(q) + correction;
         term = term.mul_components(z.re, z.im).scale(ratio);
         sum = sum + term;
     }
@@ -3887,8 +3899,8 @@ fn chgus_near_1(x: f64, a: f64, e: f64, id: &mut i32) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::{
-        C64, Dd, c64, cchg_series_dd, chgm_large_x_asymptotic, chgm_neg_x_asymptotic, chgu, chguit,
-        chgus,
+        C64, Dd, c64, cchg_band_taylor, cchg_series_dd, chgm_large_x_asymptotic,
+        chgm_neg_x_asymptotic, chgu, chguit, chgus,
     };
 
     /// Whether the relative error is within the estimated digits
@@ -3903,6 +3915,14 @@ mod tests {
         // Arb at the binary64 inputs gives the rounded pair and its absolute error.
         assert_eq!(sum, c64(46.656_325_171_487_985, -63.180_244_119_473_22));
         assert!(error >= 3.273_943_587_982_61e-15, "{error:e}");
+    }
+
+    #[test]
+    fn test_cchg_band_taylor_rounding() {
+        let z = c64(-6.0, 9.0);
+        // Rounded Arb value after Kummer reflection.
+        let expected = c64(0.041_001_492_417_622_97, -0.212_370_818_746_580_7);
+        assert_eq!(cchg_band_taylor(8.5, 2.75, z, z.norm()), Some(expected));
     }
 
     #[test]
