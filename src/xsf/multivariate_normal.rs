@@ -30,7 +30,7 @@
 //! > TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
 //! > USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, SQRT_2, TAU};
+use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 
 use crate::xsf::cephes::ndtr;
 use crate::xsf::faddeeva::erfcx_nonneg;
@@ -397,9 +397,9 @@ fn plackett_term(ba: f64, bb: f64, bc: f64, ra: f64, rb: f64, r: f64, rr: f64) -
         let ft = (ba - r * bb) * (ba - r * bb) / rr + bb * bb;
         if bt > -10.0 && ft < 100.0 {
             // Unlike in xsf, combine the exponentials in the normal tails.
-            if bt.abs() >= SQRT_2 && bt < 10.0 {
-                let tail =
-                    0.5 * erfcx_nonneg(bt.abs() * FRAC_1_SQRT_2) * (-(ft + bt * bt) / 2.0).exp();
+            let z = bt.abs() * FRAC_1_SQRT_2;
+            if z >= 1.0 && bt < 10.0 {
+                let tail = 0.5 * erfcx_nonneg(z) * (-(ft + bt * bt) / 2.0).exp();
                 return if bt < 0.0 {
                     tail
                 } else {
