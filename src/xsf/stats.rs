@@ -235,6 +235,9 @@ fn log_ndtr_f64(x: f64) -> f64 {
     if x < -1.0 {
         let t = -x * FRAC_1_SQRT_2;
         (crate::xsf::faddeeva::erfcx_nonneg(t) / 2.0).ln() - t * t
+    } else if x.abs() <= const { pow2(-55) } {
+        // Unlike in xsf, return log(1/2) where it is the correctly rounded result.
+        -LN_2
     } else if x < 4.0 {
         // Unlike in xsf, approximate log(Phi(x)) directly on equal-width intervals.
         // Expand three quarters into each interval to limit cancellation on the right.
