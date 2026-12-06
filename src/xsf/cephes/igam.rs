@@ -220,12 +220,15 @@ fn igam_fac_exponent(a: f64, x: f64) -> f64 {
 #[inline]
 fn correct_rate_product(a: f64, x: f64, p: f64, ax: f64, dx: impl Fn() -> Option<f64>) -> f64 {
     // In (a-1)*log(1+dx/x)-dx, bound the linear term by ~2^-27 and the quadratic by ~2^-55.
-    if p >= f64::MIN_POSITIVE && x <= pow2(52) && (a - x).abs() <= pow2(26) {
-        if let Some(dx) = dx() {
-            return p + (dx / x) * ax;
-        }
+    if p >= f64::MIN_POSITIVE
+        && x <= pow2(52)
+        && (a - x).abs() <= pow2(26)
+        && let Some(dx) = dx()
+    {
+        p + (dx / x) * ax
+    } else {
+        p
     }
-    p
 }
 
 /// Compute igamc using DLMF 8.9.2.
