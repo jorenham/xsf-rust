@@ -1100,7 +1100,7 @@ fn normal_narrow_weights(chol: &[f64], n: usize) -> Vec<f64> {
     narrow
 }
 
-// The proposal for z_i is N(bias + coeff · z_<i, scale²), truncated to the box.
+// The proposal for z_i is N(bias + coeff . z_<i, scale^2), truncated to the box.
 struct Proposal {
     bias: f64,
     scale: f64,
@@ -1113,7 +1113,7 @@ fn dot(x: &[f64], y: &[f64]) -> f64 {
 
 fn ep_proposal(chol: &[f64], bounds: &[StandardizedBounds]) -> Option<Vec<Proposal>> {
     let n = bounds.len();
-    // EP replaces each interval by exp(eta*x - tau*x²/2), matching its first two moments.
+    // EP replaces each interval by exp(eta*x - tau*x^2/2), matching its first two moments.
     let mut cov = vec![0.0; n * n];
     for (i, row) in chol.chunks_exact(n).enumerate() {
         for (j, other) in chol.chunks_exact(n).take(i + 1).enumerate() {
