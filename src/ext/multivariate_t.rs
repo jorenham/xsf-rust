@@ -156,12 +156,36 @@ fn singular_probability(
     [b, sb]: [f64; 2],
     m: f64,
     nu: f64,
+    min_base_fraction: Option<f64>,
 ) -> f64 {
     let slope = a * sb + b * sa;
     // Compare bounds in the signed radial exponent. A finite crossing can lie beyond MAX.
     let zh = radial_exponent(h, 1.0, nu).copysign(h);
     let (lo, hi) = if slope != 0.0 {
         let q = (k / m).mul_add(sb, (l / m) * sa) / slope;
+        if let Some(fraction) = min_base_fraction {
+            let x = q * m;
+            if x.is_finite() {
+                // Subtract the two conditional half-planes on the overlap in X.
+                let difference = |x| {
+                    let upper = bivariate_t_cdf(x, k, a, nu);
+                    let lower = bivariate_t_cdf(x, -l, -b, nu);
+                    (upper - lower, upper + lower)
+                };
+                let (p, total) = if slope > 0.0 {
+                    difference(h.min(x))
+                } else if x < h {
+                    let (p, total) = difference(h);
+                    let (prefix, prefix_total) = difference(x);
+                    (p - prefix, total + prefix_total)
+                } else {
+                    (0.0, 0.0)
+                };
+                if p > fraction * total {
+                    return p;
+                }
+            }
+        }
         let z = radial_exponent(q, m, nu).copysign(q);
         if slope > 0.0 {
             (f64::NEG_INFINITY, zh.min(z))
@@ -238,6 +262,15 @@ fn singular_probability(
 /// - [`stdtr`]: univariate Student t CDF
 #[must_use]
 pub fn trivariate_t_cdf(h1: f64, h2: f64, h3: f64, r12: f64, r13: f64, r23: f64, nu: f64) -> f64 {
+    trivariate_t_cdf_impl([h1, h2, h3], [r12, r13, r23], nu, None)
+}
+
+pub(super) fn trivariate_t_cdf_impl(
+    [h1, h2, h3]: [f64; 3],
+    [r12, r13, r23]: [f64; 3],
+    nu: f64,
+    min_base_fraction: Option<f64>,
+) -> f64 {
     if !(nu > 0.0)
         || [h1, h2, h3].iter().any(|x| x.is_nan())
         || ![r12, r13, r23].iter().all(|x| (-1.0..=1.0).contains(x))
@@ -297,7 +330,7 @@ pub fn trivariate_t_cdf(h1: f64, h2: f64, h3: f64, r12: f64, r13: f64, r23: f64,
     let [sa, sb] = [a, b].map(|r| ((1.0 - r) * (1.0 + r)).sqrt());
     let ab = sa * sb;
     let (kp, km, m) = scaled_axes(k, l);
-    let base = singular_probability([h, k, l], [a, sa], [b, sb], m, nu);
+    let base = singular_probability([h, k, l], [a, sa], [b, sb], m, nu, min_base_fraction);
     // Increase the residual correlation from -1 to (c - a*b)/(sa*sb).
     let end = det.max(0.0).sqrt().atan2(a.mul_add(b, -c));
     let (a_plus_b, a_minus_b) = (a + b, a - b);

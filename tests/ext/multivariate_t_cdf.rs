@@ -58,7 +58,15 @@ fn test_multivariate_t_cdf_box() {
     let (a, b) = (0.5_f64, 2.0_f64);
     let expected = FRAC_2_PI * (a * b / (1.0 + a * a + b * b).sqrt()).atan();
     let p = multivariate_t_cdf(&[-a, -b], &[a, b], &[1.0, 0.0, 0.0, 1.0], 1.0);
-    assert!((p - expected).abs() < 2e-6, "p={p}");
+    xsref::np_assert_allclose!([p], [expected], rtol = 1e-14);
+
+    let p = multivariate_t_cdf(
+        &[-0.8, -0.6, -1.0],
+        &[1.2, 0.7, 0.3],
+        &[1.0, 0.25, -0.3, 0.25, 1.0, 0.4, -0.3, 0.4, 1.0],
+        0.75,
+    );
+    xsref::np_assert_allclose!([p], [0.139_528_839_150_528_17], rtol = 1e-14);
 
     // The sign of an uncorrelated coordinate is independent of the shared radius.
     let h = 1e200;
@@ -69,6 +77,30 @@ fn test_multivariate_t_cdf_box() {
         1.0,
     );
     assert!((p / (0.5 * stdtr(1.0, -h)) - 1.0).abs() < 5e-4);
+}
+
+#[test]
+fn test_multivariate_t_cdf_near_anticorrelation_is_monotone() {
+    let c = -21.0 + 2.5e-13;
+    let shape = [9.0, c, c, 49.0];
+    let cdf = |x| multivariate_t_cdf(&[f64::NEG_INFINITY; 2], &[x, 0.0], &shape, 1.0);
+    assert!(cdf(1e-12) >= cdf(0.0));
+}
+
+#[test]
+fn test_multivariate_t_cdf_near_anticorrelation_tail() {
+    let c = -1.999_999_999_609_201_5;
+    let p = multivariate_t_cdf(&[-0.000_500_5; 2], &[-0.000_5; 2], &[2.0, c, c, 2.0], 1000.0);
+    assert!((p / 4.096_103_474_375_73e-189 - 1.0).abs() <= 1e-6, "{p:.17e}");
+}
+
+#[test]
+fn test_multivariate_t_cdf_near_singular_box() {
+    let mut shape = [-1.0 + f64::EPSILON / 2.0; 9];
+    shape.iter_mut().step_by(4).for_each(|d| *d = 2.0);
+    let p = multivariate_t_cdf(&[-2.0; 3], &[-1.0; 3], &shape, 10.0);
+    // Integrate the trivariate t density over the box.
+    assert!((p / 1.183e-94 - 1.0).abs() < 1e-3);
 }
 
 #[test]
