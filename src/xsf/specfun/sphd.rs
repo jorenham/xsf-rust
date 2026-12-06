@@ -1614,19 +1614,20 @@ pub(crate) fn rswfo(
                 }
             }
             // Unlike in xsf, continue inward when the expansions lose a digit of series accuracy.
-            if err > eps && err.max(roundoff) > R2_CONTINUE_TOL {
-                if let Some((f, d)) = rmn2_continue(m, n, c, x, cv, &df) {
-                    // Retain each component that agrees within tolerance, then check the pair.
-                    let agrees = |a: f64, b: f64| (a - b).abs() < R2_CONTINUE_TOL * b.abs();
-                    let f = if agrees(*r2f, f) { *r2f } else { f };
-                    let d = if agrees(*r2d, d) { *r2d } else { d };
-                    // Keep the Legendre pair if the continuation, normalized by the Wronskian as
-                    // that pair is, agrees with it.
-                    let w = (c * x * x + c) * (*r1f * d - *r1d * f);
-                    let same = legendre && agrees(*r2f, f / w) && agrees(*r2d, d / w);
-                    if !same && residual(f, d) < bound {
-                        (*r2f, *r2d) = (f, d);
-                    }
+            if err > eps
+                && err.max(roundoff) > R2_CONTINUE_TOL
+                && let Some((f, d)) = rmn2_continue(m, n, c, x, cv, &df)
+            {
+                // Retain each component that agrees within tolerance, then check the pair.
+                let agrees = |a: f64, b: f64| (a - b).abs() < R2_CONTINUE_TOL * b.abs();
+                let f = if agrees(*r2f, f) { *r2f } else { f };
+                let d = if agrees(*r2d, d) { *r2d } else { d };
+                // Keep the Legendre pair if the continuation, normalized by the Wronskian as
+                // that pair is, agrees with it.
+                let w = (c * x * x + c) * (*r1f * d - *r1d * f);
+                let same = legendre && agrees(*r2f, f / w) && agrees(*r2d, d / w);
+                if !same && residual(f, d) < bound {
+                    (*r2f, *r2d) = (f, d);
                 }
             }
         }

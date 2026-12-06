@@ -390,7 +390,11 @@ pub fn roots_gegenbauer(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
         let at_one = (lgam_ratio(degree, delta) - lgam1p(delta)).exp();
         let slope = |x: f64| {
             let value = gegenbauer_hyp2f1_l(i64::from(ni - 1), alpha + 1.0, x.abs());
-            if x < 0.0 && n % 2 == 0 { -value } else { value }
+            if x < 0.0 && n.is_multiple_of(2) {
+                -value
+            } else {
+                value
+            }
         };
         // Unlike in SciPy, use the shifted Gegenbauer derivative (DLMF 18.9.19) near alpha = -1/2.
         let df = |_, x| 2.0 * alpha * at_one * slope(x);

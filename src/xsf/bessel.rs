@@ -331,10 +331,8 @@ fn cyl_bessel_ie_amos(mut v: f64, z: C64, recover_reflection: bool) -> C64 {
             if let Some(value) = i_reflection_from_lower_orders(cy, v, z, kode) {
                 return value;
             }
-            if recover_reflection {
-                if let Some(value) = i_reflection_scaled(cy, v, z, kode) {
-                    return value;
-                }
+            if recover_reflection && let Some(value) = i_reflection_scaled(cy, v, z, kode) {
+                return value;
             }
         }
         /* adjust scaling to match zbesi */

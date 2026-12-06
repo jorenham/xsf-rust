@@ -486,7 +486,7 @@ fn itairy_impl(x: f64) -> [f64; 4] {
         let mut r = 1.0;
         let xr1 = 1.0 / xe;
         // Unlike in xsf, share the powers of 1/xe between the two nonoscillating expansions.
-        for pair in A.chunks_exact(2) {
+        for pair in A.as_chunks::<2>().0 {
             r *= xr1;
             let odd = pair[0] * r;
             r *= xr1;

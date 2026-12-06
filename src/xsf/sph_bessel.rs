@@ -529,10 +529,10 @@ fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
             cyl_bessel_j_f64(v, x)
         };
         // Unlike in xsf, use the power series if J_{n + 1/2}(x) underflows.
-        if jv.abs() < f64::MIN_POSITIVE {
-            if let Some(res) = sph_bessel_j_series(n, x) {
-                return res;
-            }
+        if jv.abs() < f64::MIN_POSITIVE
+            && let Some(res) = sph_bessel_j_series(n, x)
+        {
+            return res;
         }
         return (FRAC_PI_2 / x).sqrt() * jv;
     }
@@ -696,10 +696,11 @@ fn sph_bessel_y_jac_c64(n: i64, x: C64) -> C64 {
     }
 
     let f = sph_bessel_y_c64(n, x);
-    if !f.is_finite() && !x.is_real() {
-        if let Some((_, df)) = sph_bessel_y_overflow(n, x) {
-            return df;
-        }
+    if !f.is_finite()
+        && !x.is_real()
+        && let Some((_, df)) = sph_bessel_y_overflow(n, x)
+    {
+        return df;
     }
 
     let out = sph_bessel_y_c64(n.wrapping_sub(1), x) - c64(np1(n), 0.0) * f / x;
@@ -957,10 +958,11 @@ fn sph_bessel_k_jac_c64(n: i64, x: C64) -> C64 {
     }
 
     let f = sph_bessel_k_c64(n, x);
-    if !f.is_finite() && !x.is_real() {
-        if let Some((_, df)) = sph_bessel_k_overflow(n, x) {
-            return df;
-        }
+    if !f.is_finite()
+        && !x.is_real()
+        && let Some((_, df)) = sph_bessel_k_overflow(n, x)
+    {
+        return df;
     }
 
     let out = -sph_bessel_k_c64(n.wrapping_sub(1), x) - c64(np1(n), 0.0) * f / x;

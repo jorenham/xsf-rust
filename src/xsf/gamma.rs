@@ -40,16 +40,17 @@ pub(crate) fn cgamma(z: C64) -> C64 {
         });
     }
     // Unlike in xsf, keep the directional imaginary zero on the negative real axis.
-    if z.is_real() && z.re < 0.0 {
-        if let Some(psi_negative) = negative_real_psi_sign(z.re) {
-            let mut re = crate::xsf::cephes::gamma(z.re);
-            // The real kernel's reflection denominator can overflow before Gamma underflows.
-            if re == 0.0 {
-                re = cloggamma(z).re.exp().copysign(re);
-            }
-            let derivative_negative = re.is_sign_negative() ^ psi_negative;
-            return c64(re, if derivative_negative { -z.im } else { z.im });
+    if z.is_real()
+        && z.re < 0.0
+        && let Some(psi_negative) = negative_real_psi_sign(z.re)
+    {
+        let mut re = crate::xsf::cephes::gamma(z.re);
+        // The real kernel's reflection denominator can overflow before Gamma underflows.
+        if re == 0.0 {
+            re = cloggamma(z).re.exp().copysign(re);
         }
+        let derivative_negative = re.is_sign_negative() ^ psi_negative;
+        return c64(re, if derivative_negative { -z.im } else { z.im });
     }
     if -(MAXGAM - 1.0) < z.re && z.re < MAXGAM && z.is_real() {
         // The real Gamma is more accurate, and its reflection formula cannot overflow here.

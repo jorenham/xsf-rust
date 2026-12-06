@@ -186,10 +186,10 @@ pub(crate) fn erf_c64(z: C64) -> C64 {
         let exp = mRe_z2.exp();
         if mRe_z2 > MAXLOG {
             // Unlike in xsf, compensate the phase and exponent near overflow.
-            if z.is_finite() {
-                if let Some(scaled) = gaussian_growth(x, y, 1.0, w) {
-                    return scaled;
-                }
+            if z.is_finite()
+                && let Some(scaled) = gaussian_growth(x, y, 1.0, w)
+            {
+                return scaled;
             }
             let mut a = -2.0 * x;
             let mut hi = mIm_z2;

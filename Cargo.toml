@@ -9,7 +9,7 @@ keywords = ["math", "special-functions", "xsf", "scipy"]
 license = "BSD-3-Clause"
 readme = "README.md"
 repository = "https://github.com/jorenham/xsf-rust"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "Pure Rust implementations of scipy.special functions."
 
 [package.metadata.docs.rs]

@@ -421,18 +421,16 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             && (band || a >= CENTERED_MIN_CANCELLATION)
             && recurrence_a * (y / b) * (y / (r + z.re.abs())) >= CENTERED_MIN_CANCELLATION;
         let centered_sum = || cchg_centered(original_a, b, original_z, band);
-        if try_centered {
-            if let Some(s) = centered_sum() {
-                return s;
-            }
+        if try_centered && let Some(s) = centered_sum() {
+            return s;
         }
         // Unlike in xsf, try double-double Taylor and Laguerre series in the band.
-        if band && laguerre {
-            if let Some(s) = cchg_band_taylor(original_a, b, original_z, r)
+        if band
+            && laguerre
+            && let Some(s) = cchg_band_taylor(original_a, b, original_z, r)
                 .or_else(|| cchg_laguerre(original_a, b, original_z))
-            {
-                return s;
-            }
+        {
+            return s;
         }
         let mut nl = 0;
         let mut la = 0;
@@ -495,10 +493,10 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                     }
                     chw = chg;
                 }
-                if let Some(s) = early {
-                    if !ended || (chg - s).l1_norm() <= f64::EPSILON * rs {
-                        chg = s;
-                    }
+                if let Some(s) = early
+                    && (!ended || (chg - s).l1_norm() <= f64::EPSILON * rs)
+                {
+                    chg = s;
                 }
             } else {
                 // y = 0.0;  (dead store)
@@ -1379,12 +1377,12 @@ fn chgm_neg_b_poly(a: f64, b: f64, x: f64) -> Option<f64> {
         }
     }
     // The absolute terms are bounded by the series for exp(|a*x/b|).
-    if x > b && radius <= MAXLOG / 2.0 {
-        if let Some((p, _)) =
+    if x > b
+        && radius <= MAXLOG / 2.0
+        && let Some((p, _)) =
             terminating_poly_sum(a, b, x, 0.0).filter(|&(p, err)| err <= f64::EPSILON * p.abs())
-        {
-            return Some(p);
-        }
+    {
+        return Some(p);
     }
 
     // Evaluate the same Laguerre recurrence in p_k and p_{k-1}, collecting
@@ -1850,12 +1848,10 @@ fn chgm_tricomi(
         && series.is_some_and(|s| {
             s.converged && 4.0 * f64::EPSILON * f64::from(s.terms + 1) * s.rs <= s.hg.abs()
         })
-    {
-        if let Some((hg, _)) = chgm_series_dd(Dd::new(a), Dd::new(b), x, x0)
+        && let Some((hg, _)) = chgm_series_dd(Dd::new(a), Dd::new(b), x, x0)
             .filter(|&(hg, err)| hg.is_normal() && err <= f64::EPSILON * hg.abs())
-        {
-            return Some(hg);
-        }
+    {
+        return Some(hg);
     }
     let t = (2.0 * c * x).sqrt();
     let (t, dt) = if correct_phase {
@@ -2195,16 +2191,19 @@ fn chgm_fallback(
         && hg.is_finite()
         && chgm_positive_pole(a, b, x0)
         && !KummerSum::negligible(chgm_positive_term(sum.rg, a, b, x, 500.0), hg)
+        && let Some(value) = chgm_positive_tail(a, b, x, 500, hg, sum.rg)
     {
-        if let Some(value) = chgm_positive_tail(a, b, x, 500, hg, sum.rg) {
-            return Some(value);
-        }
+        return Some(value);
     }
     // for -1 < a < 2 and b > 0, the series in full if it doesn't converge within 500 terms
-    if !sum.converged && hg.is_finite() && a > -1.0 && a0 < 2.0 && b > 0.0 {
-        if let Some((hg, _)) = chgm_series(a, b, x, x0) {
-            return Some(hg);
-        }
+    if !sum.converged
+        && hg.is_finite()
+        && a > -1.0
+        && a0 < 2.0
+        && b > 0.0
+        && let Some((hg, _)) = chgm_series(a, b, x, x0)
+    {
+        return Some(hg);
     }
     let cancellation = if a < -1.0 && b > 0.0 {
         sum.cancellation()
@@ -2217,18 +2216,16 @@ fn chgm_fallback(
         && !large_cancellation
         && x0 < 0.0
         && x < (30.0 + b).min(f64::from(MAX_TERMS))
-    {
-        if let Some(hg) =
+        && let Some(hg) =
             chgm_neg_x_checked_series(x0, Dd::new(b) - a1, b).filter(|hg| hg.is_normal())
-        {
-            return Some(hg);
-        }
+    {
+        return Some(hg);
     }
     // Tricomi's expansion if the series cancels by over 1e3 or doesn't converge.
-    if cancellation > 1e3 {
-        if let Some(hg) = chgm_tricomi(a, b, x, x0, false, Some(sum)) {
-            return Some(hg);
-        }
+    if cancellation > 1e3
+        && let Some(hg) = chgm_tricomi(a, b, x, x0, false, Some(sum))
+    {
+        return Some(hg);
     }
     // then, if the series is `lossy`, the backward recurrences from Boost.Math for non-integer a
     if sum.lossy(a, b, x) && a != a.trunc() {
@@ -2376,10 +2373,11 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
     }
 
     // Unlike in xsf, negative x has its own methods (see `chgm_neg_x`)
-    if regular && a.is_finite() {
-        if let Some(hg) = chgm_neg_x(x, a, b) {
-            return hg;
-        }
+    if regular
+        && a.is_finite()
+        && let Some(hg) = chgm_neg_x(x, a, b)
+    {
+        return hg;
     }
     // Unlike in xsf (scipy/xsf#365), non-integer b < 0 has its own methods (see `chgm_neg_b`)
     if neg_b && a.is_finite() && x.is_finite() {
@@ -2440,19 +2438,20 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
         && 0.0 < b
         && b < x0
         && ((2.0..=b).contains(&a) || a < -1.0 && x0 > 2.0 * (b - 2.0 * a) && !is_neg_int(a))
+        && let Some(hg) = chgm_large_x_series(a, b, x0)
     {
-        if let Some(hg) = chgm_large_x_series(a, b, x0) {
-            return hg;
-        }
+        return hg;
     }
     // Unlike in xsf (scipy/xsf#365), all of the series DLMF 13.2.2, also for x <= -700; for b < 0
     // only if finite, since the alternating terms (n < -b) can overflow first
     let series = (a >= 2.0 && b > 0.0) || (a > -1.0 && x > 30.0 + b.abs());
-    if series && a.is_finite() && b.is_finite() && x.is_finite() {
-        if let Some((hg, _)) = chgm_series(a, b, x, x0).filter(|&(hg, _)| b > 0.0 || hg.is_finite())
-        {
-            return hg;
-        }
+    if series
+        && a.is_finite()
+        && b.is_finite()
+        && x.is_finite()
+        && let Some((hg, _)) = chgm_series(a, b, x, x0).filter(|&(hg, _)| b > 0.0 || hg.is_finite())
+    {
+        return hg;
     }
     // Unlike in xsf (scipy/xsf#365), NaN if a sum below is wrong, except at the poles of b and for
     // infinite a or x

@@ -365,10 +365,9 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         if z.re > 1.0
             && z.re.is_finite()
             && z.im.abs() <= f64::EPSILON.powi(2) * (z.re - 1.0).min(1.0)
+            && let Some(value) = hyp2f1_euler_cut_lip(a, b, c, z)
         {
-            if let Some(value) = hyp2f1_euler_cut_lip(a, b, c, z) {
-                return value;
-            }
+            return value;
         }
 
         let w = 1.0 - z;
@@ -647,10 +646,12 @@ fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
     const SIGNIFICAND_BITS: i32 = f64::MIN_EXP - MIN_SUBNORMAL_EXP;
     // Leave two binary64 significands of exponent headroom for the quotient correction.
     const MIN_QUOTIENT: f64 = pow2(f64::MIN_EXP - 1 + 2 * SIGNIFICAND_BITS);
-    if c > 0.0 && z.is_real() && (0.0..=1.0).contains(&z.re) {
-        if let Some(result) = positive_beta_real(n, b, c, z.re) {
-            return result;
-        }
+    if c > 0.0
+        && z.is_real()
+        && (0.0..=1.0).contains(&z.re)
+        && let Some(result) = positive_beta_real(n, b, c, z.re)
+    {
+        return result;
     }
     let (leading, mut scale) = leading_coefficient(n, b, c);
     // Run Horner in t = (1 - z) / 2^exponent, with coefficients from DLMF 15.4.24.

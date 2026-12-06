@@ -541,10 +541,10 @@ const MAX_NESTED: u32 = 512;
 pub(super) fn rj<T: Num>(x: T, y: T, z: T, p: T) -> T {
     // Unlike in xsf, use the large-p expansion before repeated duplication.
     // Apply the component range check at the original argument scale.
-    if p.max_norm() > const { pow2(256) } {
-        if let Some(value) = rj_far_p([x, y, z], p) {
-            return value;
-        }
+    if p.max_norm() > const { pow2(256) }
+        && let Some(value) = rj_far_p([x, y, z], p)
+    {
+        return value;
     }
     rj_nested(x, y, z, p, ELLINT_CARLSON_RERR, false, &Cell::new(Some(MAX_NESTED))).1
 }

@@ -1482,10 +1482,11 @@ fn hyp2f1_euler(
             .map(|(y, _)| y)
     };
     let rescale = |y: Scaled| times_p(y).filter(|y| y.abs() * HYP2F1_ETHRESH >= 1.0);
-    if tiny_c && y.is_infinite() {
-        if let Some(y) = recur_first(c - a, c - b, c, x, call, false).and_then(rescale) {
-            return y;
-        }
+    if tiny_c
+        && y.is_infinite()
+        && let Some(y) = recur_first(c - a, c - b, c, x, call, false).and_then(rescale)
+    {
+        return y;
     }
     // Unlike in xsf, if the saved recurrence was inaccurate, also try `s^d y` by `hyp2f1_recur`
     // with `c - a` and `c - b` in double-double for x < -1 and `c` within
@@ -1498,10 +1499,13 @@ fn hyp2f1_euler(
     let sensitive =
         c < 0.0 && dist <= HYP2F1_EULER_NEAR_POLE && dist * HYP2F1_ETHRESH < c.abs() * f64::EPSILON;
     let rounds = || [a, b].into_iter().any(|t| two_sum(c, -t).1 != 0.0);
-    if saved.is_some() && x < -1.0 && sensitive && (rounds() || !y.is_finite()) {
-        if let Some(y) = hyp2f1_recur(c_dd - a, c_dd - b, c_dd, x).and_then(times_p) {
-            return y;
-        }
+    if saved.is_some()
+        && x < -1.0
+        && sensitive
+        && (rounds() || !y.is_finite())
+        && let Some(y) = hyp2f1_recur(c_dd - a, c_dd - b, c_dd, x).and_then(times_p)
+    {
+        return y;
     }
     let mut euler = p * y;
     if !p.is_normal() {
@@ -1580,10 +1584,12 @@ fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(
     // Unlike in xsf, near an integer `b - a`, where `u` and `v` below can cancel, first
     // try `hyp2f1_recur` (as for `near_log`), unless `recur_first` gave a result or the
     // series is accurate
-    if saved.is_none() && near_int(e) && !pfaff_ok {
-        if let Some(y) = try_reciprocal_recur(a, b, c, x) {
-            return y;
-        }
+    if saved.is_none()
+        && near_int(e)
+        && !pfaff_ok
+        && let Some(y) = try_reciprocal_recur(a, b, c, x)
+    {
+        return y;
     }
 
     // Unlike in xsf, if the series is accurate, the inner functions are by `hyt2f1`,
@@ -1782,10 +1788,11 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     if let Some((y, _)) = saved.filter(is_accurate) {
         return y;
     }
-    if outer && (neg_int_a || neg_int_b) {
-        if let Some(y) = terminating_euler(a, b, c, x) {
-            return y;
-        }
+    if outer
+        && (neg_int_a || neg_int_b)
+        && let Some(y) = terminating_euler(a, b, c, x)
+    {
+        return y;
     }
 
     // Unlike in xsf, the divergent 2F1 at x = 1 has the sign of its limit from below, that of
@@ -1854,10 +1861,12 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         return f64::NAN;
     }
 
-    if outer && x > 1.0 && x.is_finite() {
-        if let Some(y) = cut_value(a, b, c, x, d, id, neg) {
-            return y;
-        }
+    if outer
+        && x > 1.0
+        && x.is_finite()
+        && let Some(y) = cut_value(a, b, c, x, d, id, neg)
+    {
+        return y;
     }
 
     // Unlike in xsf (scipy/xsf#470), not if `c - a` or `c - b` rounds to `c`, where the Euler
@@ -1869,10 +1878,10 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     if id == -1.0 && x < -2.0 && a != b && !(neg_int_a || neg_int_b) {
         let rounding = f64::EPSILON * (a.abs() + b.abs() + c.abs());
         // Allow one more rounding bound here for the two subtractions in d.
-        if (d + 1.0).abs() <= 2.0 * rounding {
-            if let Some(y) = hyp2f1_rounded_pfaff(a, b, c, x, call, saved, rounding) {
-                return y;
-            }
+        if (d + 1.0).abs() <= 2.0 * rounding
+            && let Some(y) = hyp2f1_rounded_pfaff(a, b, c, x, call, saved, rounding)
+        {
+            return y;
         }
     }
     if d <= -1.0 && !((d - id).abs() > HYP2F1_EPS && s < 0.0) && !(neg_int_a || neg_int_b || lost) {
@@ -2110,22 +2119,21 @@ fn hypok(
         let (na, nb) = (degree(a), degree(b));
         let (n, other) = if na <= nb { (na, b) } else { (nb, a) };
         // Unlike in xsf, retry in scaled double-double for low degrees or suspected loss.
-        if !(y.is_finite() && err_full <= HYP2F1_ETHRESH)
+        if (!(y.is_finite() && err_full <= HYP2F1_ETHRESH)
             || n < HYP2F1_RECUR_MIN
-            || x > 1.0 && err != err_full && cut_poly_retry(n, other, c, x, y, err_full)
+            || x > 1.0 && err != err_full && cut_poly_retry(n, other, c, x, y, err_full))
+            && let Some(alt) = hypok_polynomial(a, b, c, x, y, neg)
         {
-            if let Some(alt) = hypok_polynomial(a, b, c, x, y, neg) {
-                return alt;
-            }
+            return alt;
         }
     }
 
     // Unlike in xsf, the result of `hyp2f1_recur` instead if its error bound is below the
     // estimate of `y`, or shows `y` to be less accurate.
-    if let Some((alt, bound)) = saved.filter(|&(_, e)| e < HYP2F1_LOST) {
-        if !(err_full <= bound) || less_accurate(y, alt, bound) {
-            return alt;
-        }
+    if let Some((alt, bound)) = saved.filter(|&(_, e)| e < HYP2F1_LOST)
+        && (!(err_full <= bound) || less_accurate(y, alt, bound))
+    {
+        return alt;
     }
 
     // hypdon:
