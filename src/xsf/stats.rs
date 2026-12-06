@@ -503,20 +503,31 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
     // The duplication formula can dispatch directly to the tail before computing the density.
     let pdf0 = LazyCell::new(|| stdtri_density_at_zero(a));
     let sn = LazyCell::new(|| Dd::new(nu).sqrt());
-    let mut t = if small_nu {
+    let (mut t, err) = if small_nu {
         let ln_w0 = stdtri_log_beta_root(nu, q, || *sn / *pdf0);
         if ln_w0.hi <= -LN_2 {
             return Some(stdtri_power_tail(a, *sn, ln_w0, false));
         }
-        center.hi / pdf0.hi
+        (center.hi / pdf0.hi, 0.0)
     } else {
-        -stdtri_cornish_fisher(nu, ndtri(q)).0
+        let (t, err) = stdtri_cornish_fisher(nu, ndtri(q));
+        (-t, err)
     };
     let pdf0 = *pdf0;
-    let v = t / (nu + t * t).sqrt();
+    let t2 = t * t;
+    let sum = nu + t2;
+    let v = t / sum.sqrt();
     if small_nu || a * v * v <= 1.0 {
         if let Some(t) = stdtri_center(a, center, *sn * pdf0, *sn, v) {
             return Some(t);
+        }
+    } else if err > 3e-6 * nu {
+        // The seed is off by about err / nu. Past this empirical cutoff, an f64 Halley step
+        // first usually saves a double-double step.
+        let (cf, cut_off) = incbet_cf_factor(a, 0.5, nu / sum, t2 / sum);
+        let pdf = stdtri_density_factor(a, t2 / nu) * pdf0.hi;
+        if !cut_off {
+            t = stdtri_halley_update(t, cf * t / nu - q / pdf, a, sum).map_or(t, |(next, ..)| next);
         }
     }
     for remaining in (0..8).rev() {
@@ -542,14 +553,7 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
             let pdf = (ln_dd(w) * (Dd::new(a) + 0.5)).exp() * pdf0;
             ((pdf * cf * t / nu - q).hi, pdf.hi)
         };
-        // Keep the Halley step within twice the Newton step.
-        let step = residual / pdf;
-        let correction = 1.0 - step * (a + 0.5) * t / sum.hi;
-        let dt = step / correction;
-        let (next, rounding) = two_sum(t, dt);
-        if !(correction >= 0.5 && next > 0.0 && next.is_finite()) {
-            break;
-        }
+        let (next, dt, rounding) = stdtri_halley_update(t, residual / pdf, a, sum.hi)?;
         let d = dt.abs();
         if d <= f64::EPSILON * t {
             return Some(next);
@@ -573,6 +577,15 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
         t = next;
     }
     None
+}
+
+#[inline]
+fn stdtri_halley_update(t: f64, step: f64, a: f64, sum: f64) -> Option<(f64, f64, f64)> {
+    // Preserve the Newton direction and limit the displacement to twice the Newton step.
+    let correction = 1.0 - step * (a + 0.5) * t / sum;
+    let dt = step / correction;
+    let (next, rounding) = two_sum(t, dt);
+    (correction >= 0.5 && next > 0.0 && next.is_finite()).then_some((next, dt, rounding))
 }
 
 /// Invert the centered beta series in `v = t / sqrt(nu + t²)`.
@@ -639,13 +652,13 @@ fn stdtri_tail_fraction(a: f64, w: Dd, x: Dd) -> Option<Dd> {
         if gap <= f64::EPSILON / 64.0 {
             return Some(next_num / (next_den * x));
         }
-        // The derivative of the fraction with respect to the log of its remaining tail
-        // is at most one quarter of this gap. At 8 eps per coefficient across at most
-        // 256 coefficients, the tail roundoff contributes at most eps/128 here.
-        if gap <= const { pow2(-16) } {
-            if let Some(h) = stdtri_fraction_rest(a.hi, z.hi, k + 2, prev_den.hi / next_den.hi, gap)
+        // The initial gap bounds the remaining loss. At 8 eps per pair over 128 pairs,
+        // a gap of 2^-17 budgets eps/128 for roundoff and leaves eps/128 for truncation.
+        if gap <= const { pow2(-17) } {
+            if let Some(loss) =
+                stdtri_fraction_rest(a.hi, z.hi, k + 2, prev_den.hi / next_den.hi, gap)
             {
-                return Some((next_num + h * prev_num) / ((next_den + h * prev_den) * x));
+                return Some((next_num - loss * next_num) / (next_den * x));
             }
         }
         (num, den) = (next_num, next_den);
@@ -677,19 +690,24 @@ fn stdtri_fraction_coeff<T: Copy + core::ops::Add<f64, Output = T>>(
     (n, a + f64::from(k))
 }
 
-/// The positive tail of the continued fraction. Continue bounding the convergent gaps with
-/// its determinant recurrence, then evaluate the remaining coefficients backward.
-fn stdtri_fraction_rest(a: f64, z: f64, first: u32, mut r: f64, mut gap: f64) -> Option<f64> {
-    for k in first..=2 * STDTRI_FRACTION_PAIRS {
-        let (n, d) = stdtri_fraction_coeff(a, k, |b, c| z * b * c);
-        let s = n * r;
-        r = (d + s).recip();
-        gap *= s * r;
-        if gap <= f64::EPSILON / 128.0 {
-            return Some((first..=k).rev().fold(0.0, |h, k| {
-                let (n, d) = stdtri_fraction_coeff(a, k, |b, c| z * b * c);
-                n / (d + h)
-            }));
+/// Relative decrease from the remaining even convergents.
+fn stdtri_fraction_rest(a: f64, z: f64, first: u32, mut r: f64, gap: f64) -> Option<f64> {
+    let tol = f64::EPSILON / 128.0;
+    // Track the gap scaled by r = D_odd / D_even, so a pair needs one division.
+    let mut g = gap * r;
+    let mut sum = 0.0;
+    let numerator = |b, c| z * b * c;
+    for k in (first..2 * STDTRI_FRACTION_PAIRS).step_by(2) {
+        let (odd, d_odd) = stdtri_fraction_coeff(a, k, numerator);
+        let (even, d_even) = stdtri_fraction_coeff(a, k + 1, numerator);
+        let u = d_odd + odd * r;
+        let inv = (d_even * u + even).recip();
+        r = u * inv;
+        let h = g * odd * inv;
+        sum += h * d_even;
+        g = h * (even * inv);
+        if g <= tol * r {
+            return Some(sum);
         }
     }
     None
