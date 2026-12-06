@@ -58,6 +58,21 @@ pub(crate) fn two_prod(a: f64, b: f64) -> (f64, f64) {
     (p, a.mul_add(b, -p))
 }
 
+/// Returns the rounded product and exact residual for magnitudes in [2^-484, 2^511).
+#[inline]
+pub(crate) fn two_prod_split(a: f64, b: f64) -> (f64, f64) {
+    let split = |x: f64| {
+        // Round away the low ceil(53/2) bits, leaving an exact low part.
+        const LOW: u64 = (1 << 27) - 1;
+        let hi = f64::from_bits((x.to_bits() + (1 << 26)) & !LOW);
+        (hi, x - hi)
+    };
+    let p = a * b;
+    let (ah, al) = split(a);
+    let (bh, bl) = split(b);
+    (p, al * bl - (((p - ah * bh) - al * bh) - ah * bl))
+}
+
 /// Computes fl(a*a) and err(a*a).  Faster than the above method.
 #[inline]
 fn two_sqr(a: f64) -> (f64, f64) {

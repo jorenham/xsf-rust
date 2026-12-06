@@ -154,6 +154,20 @@ fn test_gammainc_tiny_a() {
 }
 
 #[test]
+fn test_gdtrc_rate_product() {
+    let expected = 7.326_099_689_830_78e-9; // 256-bit Arb
+    let actual = xsf::gdtrc(3.08, 88.2, 49.4);
+    assert!((actual / expected - 1.0).abs() <= 1e-15, "{actual:e} != {expected:e}");
+}
+
+#[test]
+fn test_gdtrc_asymptotic_rate_product() {
+    let expected = 0.841_344_746_471_660_8; // 256-bit Arb
+    let actual = xsf::gdtrc(1.1, 1e8, 90_900_000.0);
+    assert!((actual / expected - 1.0).abs() <= 1e-15, "{actual:e} != {expected:e}");
+}
+
+#[test]
 fn test_gammainc_tiny_a_near_1() {
     // unlike in xsf, these are not above 1 (mpmath: 1 - 5.2e-17)
     assert_eq!(xsf::gammainc(2e-16, 0.9), 1.0); // was 1 + 4.4e-16
