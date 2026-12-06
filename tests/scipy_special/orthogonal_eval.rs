@@ -113,10 +113,17 @@ fn test_eval_jacobi_left_connection() {
     let actual = [
         eval_jacobi(38.79, 4.74, 2.885, -0.9922),
         eval_jacobi(6.074, 6.118, 3.004, -0.9265),
+        // The geometric tail starts within the series budget even though n + a + b + 1 > 53.
+        eval_jacobi(78.5, 0.5, 6.25, -0.975),
         // The unscaled singular power overflows.
         eval_jacobi(15.9, -0.75, 26.45, -1.0 + 1.5e-12),
     ];
-    let expected = [-92.899_803_982_354_04, 26.904_111_485_619_9, 2.093_353_501_844_203_2e307];
+    let expected = [
+        -92.899_803_982_354_04,
+        26.904_111_485_619_9,
+        82_318.895_183_981_19,
+        2.093_353_501_844_203_2e307,
+    ];
     np_assert_allclose!(actual, expected, rtol = 5e-15);
 }
 
