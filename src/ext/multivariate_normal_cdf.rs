@@ -1057,17 +1057,16 @@ pub(super) fn integrate_box(
         &normal_narrow
     };
     // Below the absolute tolerance the first marginal already bounds the entire integral.
-    // Small pivot masses in fully bounded boxes are where the proposal improved convergence.
-    let proposal = if let Some(normal) = initial
-        && (5..=20).contains(&n)
-        && (BOX_ABSOLUTE_TOLERANCE[0]..=0.5).contains(&normal.mass)
-        && bounds.iter().all(|b| b.width.is_finite())
-        && !narrow.contains(&1.0)
-    {
-        ep_proposal(chol, bounds).unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+    // In the surveyed dimensions 5..=20, the empirical pivot-mass cutoff for bounded boxes is 0.5.
+    let proposal = initial
+        .filter(|normal| {
+            (5..=20).contains(&n)
+                && (BOX_ABSOLUTE_TOLERANCE[0]..=0.5).contains(&normal.mass)
+                && bounds.iter().all(|b| b.width.is_finite())
+                && !narrow.contains(&1.0)
+        })
+        .and_then(|_| ep_proposal(chol, bounds))
+        .unwrap_or_default();
     let initial = proposal.first().map_or(initial, |first| {
         Some(bounds[0].conditional_normal(chol[0] * first.bias, chol[0] * first.scale))
     });
@@ -1124,7 +1123,7 @@ fn ep_proposal(chol: &[f64], bounds: &[StandardizedBounds]) -> Option<Vec<Propos
     let mut mean = vec![0.0; n];
     let mut sites = vec![(0.0, 0.0); n];
     let mut col = vec![0.0; n];
-    // Track changes in the marginal means and variances for up to eight sweeps.
+    // Bound the fit work before falling back to the ordinary lattice.
     for _ in 0..8 {
         let mut delta = 0.0_f64;
         for (i, (tau, eta)) in sites.iter_mut().enumerate() {
@@ -1278,11 +1277,7 @@ impl BoxIntegrand<'_> {
             let i = j + 1;
             let n = self.bounds.len();
             let row = &self.chol[i * n..=i * n + i];
-            let mut mean = row[..i]
-                .iter()
-                .zip(&self.quantiles)
-                .map(|(l, y)| l * y)
-                .sum::<f64>();
+            let mut mean = dot(&row[..i], &self.quantiles);
             let mut scale = row[i];
             if ep {
                 shift = proposal[i].bias + dot(&proposal[i].coeff, &self.quantiles);
@@ -1301,7 +1296,7 @@ impl BoxIntegrand<'_> {
     }
 }
 
-/// Refine randomly shifted lattices until their spread meets the tolerance or the budget.
+/// Refine randomly shifted lattices until convergence or the budget is reached.
 fn shifted_lattice(mut integrand: BoxIntegrand<'_>, budget: usize) -> f64 {
     let ep = !integrand.proposal.is_empty();
     let radial = integrand.radial.is_some();
@@ -1335,7 +1330,7 @@ fn shifted_lattice(mut integrand: BoxIntegrand<'_>, budget: usize) -> f64 {
     };
     // Blend the converged lattice with the full level as a layer becomes unresolved.
     let mut plain = None;
-    // Two shifts can agree by chance. Also check the change since the preceding level.
+    // Shift estimates can agree by chance. Check the preceding level for EP and radial.
     let mut previous = f64::NAN;
     let mut start = 0;
     loop {
@@ -1359,10 +1354,9 @@ fn shifted_lattice(mut integrand: BoxIntegrand<'_>, budget: usize) -> f64 {
         let error = STANDARD_ERROR_MULTIPLIER * spread / ((count * (count - 1)) as f64).sqrt();
         let tolerance = (relative_tolerance * probability)
             .clamp(BOX_ABSOLUTE_TOLERANCE[0], BOX_ABSOLUTE_TOLERANCE[1]);
-        let converged = error <= tolerance
-            && (!radial
-                || tolerance > BOX_ABSOLUTE_TOLERANCE[0]
-                    && (probability - previous).abs() <= tolerance);
+        let agrees = !(ep || radial) || (probability - previous).abs() <= tolerance;
+        let converged =
+            error <= tolerance && agrees && (!radial || tolerance > BOX_ABSOLUTE_TOLERANCE[0]);
         let usable = converged
             || integrand
                 .radial
