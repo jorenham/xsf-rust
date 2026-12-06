@@ -429,8 +429,9 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         // Unlike in xsf, try double-double Taylor and Laguerre series in the band.
         if band && laguerre {
             if let Some(s) = cchg_band_taylor::<true>(original_a, b, original_z, r)
-                // Full division can certify a result when the fast trial declines.
-                .or_else(|| cchg_band_taylor::<false>(original_a, b, original_z, r))
+                .or_else(|()| cchg_band_taylor::<false>(original_a, b, original_z, r))
+                .ok()
+                .flatten()
                 .or_else(|| cchg_laguerre(original_a, b, original_z))
             {
                 return s;
@@ -786,10 +787,11 @@ fn cchg_laguerre(a: f64, b: f64, z: C64) -> Option<C64> {
     None
 }
 
-fn cchg_band_taylor<const FAST: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
+// Err requests a full-division retry when certification is still possible.
+fn cchg_band_taylor<const FAST: bool>(a: f64, b: f64, z: C64, r: f64) -> Result<Option<C64>, ()> {
     // Limit exp(r) in the Taylor majorant to 1/eps before the Pochhammer weights.
     if r >= -f64::EPSILON.ln() {
-        return None;
+        return Ok(None);
     }
     // Reflection for a > b reduces both the term sizes and the final scale.
     let (a, z, lift) = if z.re < 0.0 && a > b {
@@ -823,9 +825,18 @@ fn cchg_band_taylor<const FAST: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<
                 (sum * factor, (bound + CCHG_DD_ROUNDOFF * sum.to_c64().l1_norm()) * amp)
             });
             if bound < margin(rounded.0).min(margin(rounded.1)) {
-                return Some(rounded.to_c64());
+                return Ok(Some(rounded.to_c64()));
             }
             if tail <= error {
+                if FAST {
+                    // Retry only when the bound can fit inside a rounding interval.
+                    let part = rounded.0.hi.abs().min(rounded.1.hi.abs());
+                    let upper = BOUND_SLACK * (part + bound);
+                    let half_ulp = 0.5 * (next_up_nonneg(upper) - upper);
+                    if bound < BOUND_SLACK * half_ulp.max(DENORM_MIN) {
+                        return Err(());
+                    }
+                }
                 break;
             }
         }
@@ -843,7 +854,7 @@ fn cchg_band_taylor<const FAST: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<
         term = term.mul_components(z.re, z.im).scale(ratio);
         sum = sum + term;
     }
-    None
+    Ok(None)
 }
 
 #[cold]
@@ -3929,7 +3940,14 @@ mod tests {
         let z = c64(-6.0, 9.0);
         // Rounded Arb value after Kummer reflection.
         let expected = c64(0.041_001_492_417_622_97, -0.212_370_818_746_580_7);
-        assert_eq!(cchg_band_taylor::<true>(8.5, 2.75, z, z.norm()), Some(expected));
+        assert_eq!(cchg_band_taylor::<true>(8.5, 2.75, z, z.norm()), Ok(Some(expected)));
+    }
+
+    #[test]
+    fn test_cchg_band_taylor_declines_near_real() {
+        for (a, b, z) in [(3.0, 1.0, c64(30.0, 1e-14)), (12.0, 2.0, c64(8.0, 1e-13))] {
+            assert_eq!(cchg_band_taylor::<true>(a, b, z, z.norm()), Ok(None));
+        }
     }
 
     #[test]
