@@ -440,9 +440,10 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
         let t = stdtri_newton(nu, q, None);
         if p < 0.5 { -t } else { t }
     } else {
-        // For nu >= 4, keep the Halley seed in |z| < 4.754 and |t| < 42.
-        const HALLEY_MIN_Q: f64 = 1e-6;
-        if nu >= 4.0 && q < HALLEY_MIN_Q {
+        // Keep the Halley seed in |z| < 4.754 and |t| < 42 for nu >= 4, and in |z| < 7.04 for
+        // nu >= 16.
+        let halley_min_q = if nu >= 16.0 { 1e-12 } else { 1e-6 };
+        if nu >= 4.0 && q < halley_min_q {
             // Positive terms give w <= w0. Cap the successive term ratios at 7/8
             // by requiring ln(w0) <= ln(7/8).
             const LN_MAX_TERM_RATIO: f64 = -0.133_531_392_624_522_63;
