@@ -566,14 +566,9 @@ fn low_dimensional_box_probability(
             let (p, truncated) = bivariate_normal_cdf_impl(a[1], b[1], r12, residual);
             // The conditional mean of a unit Gaussian on mass p is bounded by sqrt(-2 log p).
             let slope = (-2.0 * p.max(DENORM_MIN).ln()).sqrt();
-            // The kernel drops terms below exp(-100). Away from unit correlation, as before,
-            // only a fully truncated expansion needs integration.
-            let usable = if 1.0 - r12.abs() < NEAR_UNIT_CORRELATION_THRESHOLD {
-                (!truncated || BOX_RELATIVE_TOLERANCE * p > (-100.0_f64).exp())
-                    && error * slope <= budget
-            } else {
-                !truncated || p > 0.0
-            };
+            // The kernel drops terms below exp(-100).
+            let usable = (!truncated || BOX_RELATIVE_TOLERANCE * p > (-100.0_f64).exp())
+                && error * slope <= budget;
             return (usable && p.is_finite()).then_some(p);
         }
     }
@@ -1065,7 +1060,8 @@ pub(super) fn integrate_box(
         narrow,
         quantiles: vec![0.0; n - 1],
     };
-    shifted_lattice(integrand, budget)
+    // Pivoting puts the smallest normal marginal first.
+    shifted_lattice(integrand, budget).clamp(0.0, initial.map_or(1.0, |normal| normal.mass))
 }
 
 /// Full clustering weight for each coordinate whose residual is tiny next to its largest loading.
@@ -1219,14 +1215,14 @@ fn shifted_lattice(mut integrand: BoxIntegrand<'_>, budget: usize) -> f64 {
                 .radial
                 .is_some_and(|radial| end >= radial.plain_limit);
         if !radial && end == limit || usable && sharp == 0.0 {
-            return probability.clamp(0.0, 1.0);
+            return probability;
         }
         if usable {
             plain.get_or_insert(probability);
         }
         if end == limit {
             let base = plain.unwrap_or(probability);
-            return (probability + (1.0 - sharp) * (base - probability)).clamp(0.0, 1.0);
+            return probability + (1.0 - sharp) * (base - probability);
         }
         previous = probability;
         (start, end) = (end, end * 2);

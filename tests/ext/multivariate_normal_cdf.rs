@@ -24,6 +24,10 @@ fn test_multivariate_normal_cdf_near_unit_tail() {
     let lower = [f64::NEG_INFINITY; 2];
     let cdf = |upper: [f64; 2], r| multivariate_normal_cdf(&lower, &upper, &[1.0, r, r, 1.0]);
     assert!(cdf([1e-16, 0.0], r) < cdf([2e-16, 0.0], r));
+    let pair = [15.0, 15.001].map(|y| cdf([-15.0, y], -0.925));
+    assert!(pair[0] < pair[1]);
+    xsref::np_assert_allclose!(pair, [3.66016e-51, 3.66025e-51], rtol = 1e-4);
+    assert!(cdf([-32.0, 32.0], -0.925) <= xsf::ndtr(-32.0));
 
     for (upper, r, expected, rtol) in [
         ([-15.0, 15.0], r, 9.863_528e-58, 1e-6),
