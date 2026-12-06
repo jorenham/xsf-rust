@@ -24,6 +24,7 @@ fn limiting_odds() {
     for (odds, point) in [(0.0, 2.0), (f64::INFINITY, 4.0)] {
         assert_eq!(pmf(point, 7.0, 4.0, 5.0, odds), 1.0);
         assert_eq!(cdf(point - 1.0, 7.0, 4.0, 5.0, odds), 0.0);
+        assert_eq!(pmf(3.0, 7.0, 4.0, 5.0, odds), 0.0);
         assert_eq!(sf(point, 7.0, 4.0, 5.0, odds), 0.0);
     }
     assert_eq!(pmf(0.0, 0.0, 0.0, 0.0, 3.0), 1.0);

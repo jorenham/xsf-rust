@@ -17,7 +17,7 @@ pub(super) fn weight_ratio(a: Dd, b: Dd) -> Dd {
     Dd { hi, lo }
 }
 
-/// Add a decreasing weight to an unnormalized two-word sum.
+/// Add a weight no larger than the running sum (or to an empty sum) to a two-word sum.
 #[inline]
 pub(super) fn add_weight(sum: &mut f64, err: &mut f64, w: Dd) {
     let (hi, lo) = quick_two_sum(*sum, w.hi);
@@ -125,7 +125,7 @@ impl Probability {
     }
 }
 
-/// Return the integer cut and support, or the boundary probability.
+/// Return the integer cut and support, or `Err` with the boundary probability (NaN if invalid).
 pub(super) fn support(
     x: f64,
     m: f64,
