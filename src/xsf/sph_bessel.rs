@@ -84,7 +84,7 @@ impl SphBesselArg for Complex64 {
     }
     #[inline]
     fn sph_bessel_y(self, n: i64) -> Self {
-        self.via(|z| sph_bessel_y_c64(n, z))
+        self.via(|z| sph_bessel_y_c64::<true>(n, z))
     }
     #[inline]
     fn sph_bessel_i(self, n: i64) -> Self {
@@ -92,7 +92,7 @@ impl SphBesselArg for Complex64 {
     }
     #[inline]
     fn sph_bessel_k(self, n: i64) -> Self {
-        self.via(|z| sph_bessel_k_c64(n, z))
+        self.via(|z| sph_bessel_k_c64::<true>(n, z))
     }
     #[inline]
     fn sph_bessel_j_prime(self, n: i64) -> Self {
@@ -276,6 +276,25 @@ fn finite_or(out: C64, fallback: impl FnOnce() -> Option<C64>) -> C64 {
     fallback().unwrap_or(out)
 }
 
+// Share the overflow result for order n.
+fn sph_bessel_yk_jac(
+    n: i64,
+    z: C64,
+    f: C64,
+    previous: impl FnOnce() -> C64,
+    overflow: impl FnOnce() -> Option<(C64, C64)>,
+) -> C64 {
+    let differentiate = |f| previous() - c64(np1(n), 0.0) * f / z;
+    if f.is_finite() {
+        return finite_or(differentiate(f), || overflow().map(|(_, df)| df));
+    }
+    match overflow() {
+        Some((f, df)) if f.is_finite() => finite_or(differentiate(f), || Some(df)),
+        Some((_, df)) => df,
+        None => differentiate(f),
+    }
+}
+
 /// `(f_n(z), f_n'(z))` for complex `z` where they overflow, by the upward recurrence
 /// `f_(k+1) = (2k + 1) f_k / z + s f_(k-1)` from `g_k = z exp(x) f_k` at `k = -1, 0`, and
 /// `f_n' = -s f_(n-1) - (n + 1) f_n / z`, for `y_n` (`s = -1`, `x = -|Im z|`, DLMF 10.51.1 and
@@ -302,8 +321,14 @@ fn sph_bessel_overflow(
     const GROWTH_MAX: f64 = 1024.0;
 
     // The binary exponent of the larger part
+    #[inline]
     fn exp2(g: C64) -> i32 {
-        frexp_f64(g.linf_norm()).1
+        let a = g.linf_norm();
+        if a >= f64::MIN_POSITIVE {
+            binary_exponent(a) + 1
+        } else {
+            frexp_f64(a).1
+        }
     }
 
     // `(f_0, f_1)` in units of `2^(e - m)`, rescaled so that all parts are below 1, and the new `e`
@@ -336,7 +361,12 @@ fn sph_bessel_overflow(
     };
     // An underflow, in units of `2^de`
     let tiny = |de: i64| {
-        let t = f64::MIN_POSITIVE.ldexp(de.clamp(-E_MAX, 0) as i32);
+        let bit = de.min(0) + i64::from(f64::MANTISSA_DIGITS - 1);
+        let t = if bit < 0 {
+            0.0
+        } else {
+            f64::from_bits(1 << bit)
+        };
         c64(t, t)
     };
     let rescale = |f_0, f_1, e| rescale(f_0, f_1, e, m);
@@ -671,7 +701,7 @@ fn sph_bessel_y_f64(n: i64, x: f64) -> f64 {
     sph_bessel_recur(n, x, s0, (s0 - x.sin()) / x).1
 }
 
-fn sph_bessel_y_c64(n: i64, z: C64) -> C64 {
+fn sph_bessel_y_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
     if z.is_nan() {
         return z;
     }
@@ -699,7 +729,11 @@ fn sph_bessel_y_c64(n: i64, z: C64) -> C64 {
     }
 
     let out = sqrt_pi_2_div(z) * cyl_bessel_y_c64(half(n), z);
-    finite_or(out, || sph_bessel_y_overflow(n, z).map(|f| f.0))
+    if RECOVER {
+        finite_or(out, || sph_bessel_y_overflow(n, z).map(|f| f.0))
+    } else {
+        out
+    }
 }
 
 /// [`sph_bessel_overflow`] of `y_n`, from `y_(-1) = j_0` and `y_0`
@@ -733,19 +767,16 @@ fn sph_bessel_y_jac_c64(n: i64, x: C64) -> C64 {
     }
 
     if n == 0 {
-        return -sph_bessel_y_c64(1, x);
+        return -sph_bessel_y_c64::<true>(1, x);
     }
 
-    let f = sph_bessel_y_c64(n, x);
-    if !f.is_finite()
-        && !x.is_real()
-        && let Some((_, df)) = sph_bessel_y_overflow(n, x)
-    {
-        return df;
-    }
-
-    let out = sph_bessel_y_c64(n.wrapping_sub(1), x) - c64(np1(n), 0.0) * f / x;
-    finite_or(out, || sph_bessel_y_overflow(n, x).map(|f| f.1))
+    sph_bessel_yk_jac(
+        n,
+        x,
+        sph_bessel_y_c64::<false>(n, x),
+        || sph_bessel_y_c64::<true>(n.wrapping_sub(1), x),
+        || sph_bessel_y_overflow(n, x),
+    )
 }
 
 fn sph_bessel_i_f64(n: i64, x: f64) -> f64 {
@@ -883,7 +914,7 @@ fn sph_bessel_k_f64(n: i64, z: f64) -> f64 {
     (FRAC_PI_2 / z).sqrt() * cyl_bessel_k_f64(half(n), z)
 }
 
-fn sph_bessel_k_c64(n: i64, z: C64) -> C64 {
+fn sph_bessel_k_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
     if z.is_nan() {
         return z;
     }
@@ -914,7 +945,11 @@ fn sph_bessel_k_c64(n: i64, z: C64) -> C64 {
     }
 
     let out = sqrt_pi_2_div(z) * cyl_bessel_k_c64(half(n), z);
-    finite_or(out, || sph_bessel_k_overflow(n, z).map(|f| f.0))
+    if RECOVER {
+        finite_or(out, || sph_bessel_k_overflow(n, z).map(|f| f.0))
+    } else {
+        out
+    }
 }
 
 /// [`sph_bessel_overflow`] of `k_n`, from `k_(-1) = k_0`
@@ -995,19 +1030,16 @@ fn sph_bessel_k_jac_c64(n: i64, x: C64) -> C64 {
     }
 
     if n == 0 {
-        return -sph_bessel_k_c64(1, x);
+        return -sph_bessel_k_c64::<true>(1, x);
     }
 
-    let f = sph_bessel_k_c64(n, x);
-    if !f.is_finite()
-        && !x.is_real()
-        && let Some((_, df)) = sph_bessel_k_overflow(n, x)
-    {
-        return df;
-    }
-
-    let out = -sph_bessel_k_c64(n.wrapping_sub(1), x) - c64(np1(n), 0.0) * f / x;
-    finite_or(out, || sph_bessel_k_overflow(n, x).map(|f| f.1))
+    sph_bessel_yk_jac(
+        n,
+        x,
+        sph_bessel_k_c64::<false>(n, x),
+        || -sph_bessel_k_c64::<true>(n.wrapping_sub(1), x),
+        || sph_bessel_k_overflow(n, x),
+    )
 }
 
 /// Spherical Bessel function of the first kind, $j_n(z)$
