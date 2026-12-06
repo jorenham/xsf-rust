@@ -265,6 +265,8 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("voigt_profile", &[x, s, g]) => xsf::voigt_profile(x, s, g),
         ("ndtri_exp", &[y]) => xsf::ndtri_exp(y),
         ("owens_t", &[h, a]) => xsf::owens_t(h, a),
+        ("bivariate_t_cdf", &[h, k, r, nu]) => xsf::bivariate_t_cdf(h, k, r, nu),
+        ("trivariate_t_cdf", &[h, k, l, a, b, c, nu]) => xsf::trivariate_t_cdf(h, k, l, a, b, c, nu),
         ("bivariate_normal_cdf", &[h, k, r]) => xsf::bivariate_normal_cdf(h, k, r),
         ("trivariate_normal_cdf", &[h1, h2, h3, r12, r13, r23]) => {
             xsf::trivariate_normal_cdf(h1, h2, h3, r12, r13, r23, 1e-14)

@@ -6110,6 +6110,135 @@ add(
     note="mvn",
 )
 
+section("Multivariate t", 3)
+
+
+def _t_interval(lo, hi, nu, k=None, r=0):
+    if hi <= lo:
+        return 0
+    # In x = sqrt(nu)*sinh(u), factor the span out of the quadrature.
+    root = mp.sqrt(nu)
+    a, b = (mp.asinh(x / root) for x in (lo, hi))
+    span = b - a
+    bounds = [0, 1]
+    if k is not None and r and lo < k / r < hi:
+        bounds.insert(1, (mp.asinh(k / (r * root)) - a) / span)
+    scale = mp.sqrt((nu + 1) / (1 - r * r))
+
+    def integrand(t):
+        u = a + span * t
+        p = (
+            1
+            if k is None
+            else r_stdtr(nu + 1, scale * (k / (root * mp.cosh(u)) - r * mp.tanh(u)))
+        )
+        return p * mp.sech(u) ** nu
+
+    return span * mp.quad(integrand, bounds) / mp.beta(nu / 2, 0.5)
+
+
+def r_bivariate_t_cdf(h, k, r, nu):
+    if r == 1:
+        return r_stdtr(nu, min(h, k))
+    if r == -1:
+        return _t_interval(-k, h, nu)
+
+    # Condition on X = -sqrt(nu) cot(t). The power substitution removes
+    # the endpoint pole for nu < 1. Split where the conditional CDF crosses 1/2.
+    root = mp.sqrt(nu)
+    end = mp.atan2(root, -h)
+    power = max(1, 1 / nu)
+    scale = mp.sqrt((nu + 1) / (1 - r**2))
+
+    def integrand(u):
+        t = end * u**power
+        y = scale * (k * mp.sin(t) / root + r * mp.cos(t))
+        return mp.sinc(t) ** (nu - 1) * u ** (power * nu - 1) * r_stdtr(nu + 1, y)
+
+    pts = [0, 1]
+    if r and k / r < h:
+        pts.insert(1, (mp.atan2(root, -k / r) / end) ** (1 / power))
+    return power * end**nu * mp.quad(integrand, pts) / mp.beta(nu / 2, mp.mpf("0.5"))
+
+
+def r_trivariate_t_cdf(h, k, l, a, b, c, nu):
+    # Integrate Plackett's identity on the straight segment from (-1, b, -b)
+    # to (a, b, c). At the initial matrix Y = -X.
+    def evaluate():
+        for x, y, z, r, s in ((h, k, l, a, b), (h, l, k, b, a), (k, l, h, c, a)):
+            if r == 1:
+                return r_bivariate_t_cdf(min(x, y), z, s, nu)
+            # A rank-one matrix also has a +1 pair.
+            if r == -1 and abs(s) < 1:
+                return _t_interval(-y, x, nu, z, s)
+
+        base = _t_interval(-k, h, nu, l, b)
+
+        def integrand(u):
+            t = u * u
+            p, q = -1 + (1 + a) * t, -b + (c + b) * t
+            s = (1 + a) * t * (2 - (1 + a) * t)
+            det = s * (1 - b * b) - ((c - a * b) * t) ** 2
+
+            def term(h1, h2, h3, r, r1, r2, rr):
+                d = 1 + (h2**2 + (h1 - r * h2) ** 2 / rr) / nu
+                z = (h3 * rr - h1 * (r1 - r * r2) - h2 * (r2 - r * r1)) / mp.sqrt(
+                    rr * det * d
+                )
+                return r_stdtr(nu, z) / (mp.sqrt(rr) * d ** (nu / 2))
+
+            return u * (
+                (1 + a) * term(h, k, l, p, b, q, s)
+                + (c + b) * term(k, l, h, q, p, b, 1 - q * q)
+            )
+
+        return base + mp.quad(integrand, [0, 1]) / mp.pi
+
+    for extra in (10, 70, 180):
+        with wdps(extra):
+            p = evaluate()
+            if p > mp.power(10, 25 - mp.mp.dps):
+                return p
+    return p
+
+
+def trivariate_t_domain(df: Dist) -> Domain:
+    def sample(rng: Random) -> tuple[float, ...]:
+        h = tuple(rng.uniform(-5, 5) for _ in range(3))
+        a, b, p = (rng.uniform(-1, 1) for _ in range(3))
+        c = a * b + p * math.sqrt((1 - a * a) * (1 - b * b))
+        return *h, a, b, c, df.sample(rng)
+
+    return D(
+        sampler=sample,
+        label=f"h in [-5, 5], PSD R, nu in {df.desc()}",
+        pretty=nobreak("h\u2081, h\u2082, h\u2083", IN, U(-5, 5).pretty())
+        + "<br>PSD R<br>"
+        + nobreak(GREEK["nu"], IN, df.pretty())
+        + (" (log)" if isinstance(df, LU) else ""),
+        n=128,
+    )
+
+
+t_degrees = (Int(1, 30), LU(0.25, 100))
+add(
+    "bivariate_t_cdf",
+    "h k r nu",
+    r_bivariate_t_cdf,
+    *(D(U(-5, 5), U(-5, 5), U(-1, 1), df, n=256) for df in t_degrees),
+    cpp=False,
+    note="tqmc",
+)
+add(
+    "trivariate_t_cdf",
+    "h1 h2 h3 r12 r13 r23 nu",
+    r_trivariate_t_cdf,
+    *(trivariate_t_domain(df) for df in t_degrees),
+    cpp=False,
+    note="tqmc",
+    timeout=120,
+)
+
 section("Tukey-Lambda", 3)
 add(
     "tukeylambdacdf",
@@ -8672,6 +8801,7 @@ NOTES |= {
         "Reference: the approximation for finite $`n`$ that it computes, eq. 1.8 of Cs\u00f6rg\u0151 and "
         "Faraway (1996), so this is the error of its evaluation, not of the approximation."
     ),
+    "tqmc": "The accuracy comparison omits SciPy's randomized quasi-Monte Carlo result.",
     "tvn": "With `epsi` = $`10^{-14}`$, its lower bound.",
     "mvn": (
         r"Unit variances, common correlation $`\rho`$, and equal upper limits $`h`$. "

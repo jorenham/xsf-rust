@@ -3,6 +3,9 @@
 /// Maximum number of subintervals, like `scipy.integrate.quad`
 const LIMIT: usize = 50;
 
+/// Relative roundoff floor in the Gauss-Kronrod error estimate.
+pub(super) const REL_ROUNDOFF_FLOOR: f64 = 50.0 * f64::EPSILON;
+
 /// Abscissae of the 21-point Kronrod rule; the odd ones (from 0) are those of the 10-point Gauss
 /// rule
 #[rustfmt::skip]
@@ -71,8 +74,8 @@ fn qk21(f: &impl Fn(f64) -> f64, a: f64, b: f64) -> (f64, f64) {
     if resasc != 0.0 && abserr != 0.0 {
         abserr = resasc * (200.0 * abserr / resasc).powf(1.5).min(1.0);
     }
-    if resabs > f64::MIN_POSITIVE / (50.0 * f64::EPSILON) {
-        abserr = abserr.max(50.0 * f64::EPSILON * resabs);
+    if resabs > f64::MIN_POSITIVE / REL_ROUNDOFF_FLOOR {
+        abserr = abserr.max(REL_ROUNDOFF_FLOOR * resabs);
     }
     (result, abserr)
 }
