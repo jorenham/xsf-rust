@@ -1,6 +1,6 @@
 use std::f64::consts::LN_2;
 
-use crate::utils::{SQRT_TAU, next_down_nonneg, next_up_nonneg, pow2};
+use crate::utils::{SQRT_TAU, pow2};
 use crate::xsf::cephes::dd_real::{LOG2, frexp_f64, ldexp_f64};
 use crate::xsf::cephes::lgam_stirling_corr;
 
@@ -148,8 +148,8 @@ fn join(
     let hi = switch + width;
     (lo..=hi).contains(&x).then(|| {
         // Anchor at the adjacent inputs handled by the kernels.
-        let lo = next_down_nonneg(lo);
-        let hi = next_up_nonneg(hi);
+        let lo = lo.next_down();
+        let hi = hi.next_up();
         let a = left(lo);
         let b = right(hi);
         ((x - lo) / (hi - lo)).mul_add(b - a, a)

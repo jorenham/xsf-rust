@@ -6,20 +6,12 @@
 // implies t_n F(n) tends to zero. If the residual is uniformly bounded by eta,
 // the difference is at most eta times the tail.
 use super::{Estimate, PFQ_TOL};
-use crate::utils::{next_down_nonneg, next_up_nonneg};
+use crate::utils::next_down_nonneg;
 
 const ORDER: usize = 6;
 pub(super) const N: u32 = 256;
 const X: f64 = 1.0 / N as f64;
 const U: f64 = f64::EPSILON / 2.0;
-
-fn up(x: f64) -> f64 {
-    if x < 0.0 {
-        -next_down_nonneg(-x)
-    } else {
-        next_up_nonneg(x)
-    }
-}
 
 #[derive(Clone, Copy)]
 struct Bounds {
@@ -37,8 +29,8 @@ impl Bounds {
 
     fn outward(lo: f64, hi: f64) -> Self {
         Self {
-            lo: -up(-lo),
-            hi: up(hi),
+            lo: lo.next_down(),
+            hi: hi.next_up(),
         }
     }
 
@@ -128,7 +120,7 @@ fn correction_polynomial(a: [f64; 3], b: [f64; 2], excess: f64) -> (Bounds, f64)
     let eta = residual
         .into_iter()
         .rev()
-        .fold(0.0_f64, |v, c| next_up_nonneg(v.mul_add(X, c.abs())));
+        .fold(0.0_f64, |v, c| v.mul_add(X, c.abs()).next_up());
     (poly, eta)
 }
 
@@ -145,8 +137,10 @@ fn prefix(a: [f64; 3], b: [f64; 2]) -> (f64, f64, f64) {
         let den = (k + 1.0) * (b[0] + k) * (b[1] + k);
         term *= num / den;
     }
-    let numerator = next_up_nonneg(weighted.mul_add(11.0 * U, sum * (f64::from(N) * U)));
-    let sum_error = next_up_nonneg(numerator / (1.0 - f64::from(12 * N + 3) * U));
+    let numerator = weighted
+        .mul_add(11.0 * U, sum * (f64::from(N) * U))
+        .next_up();
+    let sum_error = (numerator / (1.0 - f64::from(12 * N + 3) * U)).next_up();
     (sum, term, sum_error)
 }
 
@@ -173,21 +167,20 @@ pub(super) fn estimate(a: [f64; 3], b: [f64; 2]) -> Option<Estimate> {
     let (sum, term, sum_error) = prefix(a, b);
     let r = 11.0 * f64::from(N) * U;
     let scaled_term = term * f64::from(N);
-    let factor_lo = next_down_nonneg(poly.lo * (1.0 - r));
-    let factor_hi = next_up_nonneg(poly.hi / (1.0 - r));
+    let factor_lo = (poly.lo * (1.0 - r)).next_down();
+    let factor_hi = (poly.hi / (1.0 - r)).next_up();
     // The analytic remainder bounds the relative error of the tail correction against the
     // true tail. Enclose the true tail by dividing by 1+eta and 1-eta, respectively.
     let tail_lo =
-        next_down_nonneg(next_down_nonneg(scaled_term * factor_lo) / next_up_nonneg(1.0 + eta));
-    let tail_hi =
-        next_up_nonneg(next_up_nonneg(scaled_term * factor_hi) / next_down_nonneg(1.0 - eta));
+        next_down_nonneg(next_down_nonneg(scaled_term * factor_lo) / (1.0 + eta).next_up());
+    let tail_hi = ((scaled_term * factor_hi).next_up() / (1.0 - eta).next_down()).next_up();
     let lo = next_down_nonneg(next_down_nonneg((sum - sum_error).max(0.0)) + tail_lo);
-    let hi = next_up_nonneg(next_up_nonneg(sum + sum_error) + tail_hi);
+    let hi = ((sum + sum_error).next_up() + tail_hi).next_up();
     let y = sum + scaled_term * poly.mid();
     if !(lo > 0.0 && hi.is_finite() && lo <= y && y <= hi) {
         return None;
     }
-    let err = next_up_nonneg(next_up_nonneg((y - lo).max(hi - y)) / lo);
+    let err = ((y - lo).max(hi - y).next_up() / lo).next_up();
     (0.0..=PFQ_TOL)
         .contains(&err)
         .then(|| Estimate::new(y, err))

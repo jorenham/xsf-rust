@@ -126,7 +126,7 @@ fn test_exp1_c64_near_negative_real_cut() {
 #[test]
 fn test_exp1_c64_near_negative_real_cut_exp_overflow() {
     // `exp(710)` overflows, but E1 does not, on both sides of `|Im z| = 1` (Arb)
-    let below_one = f64::from_bits(1.0_f64.to_bits() - 1);
+    let below_one = 1.0_f64.next_down();
     for (x, y, re, im) in [
         (-710.0, 0.75, -2.307_759_350_779_169_3e305, 2.145_345_040_598_677_4e305),
         (-709.8, below_one, -1.397_299_739_654_388e305, 2.169_427_256_952_295e305),

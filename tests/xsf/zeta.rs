@@ -34,7 +34,7 @@ fn test_dirichlet_eta_limits() {
     assert_eq!(dirichlet_eta(1.0), LN_2);
     // Arb at the binary64 neighbors of 1.
     assert_eq!(dirichlet_eta(1.0 - f64::EPSILON / 2.0), LN_2);
-    assert_eq!(dirichlet_eta(1.0 + f64::EPSILON), f64::from_bits(LN_2.to_bits() + 1));
+    assert_eq!(dirichlet_eta(1.0 + f64::EPSILON), LN_2.next_up());
     assert_eq!(dirichlet_eta(-0.0), 0.5);
     for s in [-2.0, -20.0, -1e300, -f64::MAX] {
         assert_eq!(dirichlet_eta(s).to_bits(), 0);

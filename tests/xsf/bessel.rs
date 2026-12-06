@@ -38,7 +38,7 @@ fn test_bessel_j0_rounds_to_one() {
     let above = x.next_up();
     for sign in [1.0, -1.0] {
         assert_eq!(xsf::bessel_j0(sign * x).to_bits(), 1.0_f64.to_bits());
-        assert_eq!(xsf::bessel_j0(sign * above).to_bits(), 1.0_f64.to_bits() - 1);
+        assert_eq!(xsf::bessel_j0(sign * above).to_bits(), 1.0_f64.next_down().to_bits());
     }
 }
 
@@ -144,9 +144,9 @@ fn test_bessel_y_c64_positive_axis_overflow_recovery() {
     assert_eq!(overflow, c64(f64::NEG_INFINITY, 0.0));
 
     let x = 8.415_836_302_186_89e-155_f64;
-    let v = f64::from_bits(2.0_f64.to_bits() + 1);
+    let v = 2.0_f64.next_up();
     for im in [0.0, -0.0] {
-        for x in [x, f64::from_bits(x.to_bits() + 1)] {
+        for x in [x, x.next_up()] {
             let y = xsf::bessel_y(v, c64(x, im));
             assert_eq!(y, c64(f64::NEG_INFINITY, 0.0));
         }
@@ -235,9 +235,9 @@ fn test_bessel_i_ln() {
 fn test_bessel_i_ln_reflection_sign() {
     let v = -65.72;
     // Adjacent binary64 arguments on opposite sides of the zero, certified by Arb.
-    let x = 0x4045_d66c_e250_6abc;
-    assert!(xsf::bessel_i_ln(v, f64::from_bits(x)).is_nan());
-    let log_i = xsf::bessel_i_ln(v, f64::from_bits(x + 1));
+    let x = f64::from_bits(0x4045_d66c_e250_6abc);
+    assert!(xsf::bessel_i_ln(v, x).is_nan());
+    let log_i = xsf::bessel_i_ln(v, x.next_up());
     assert!((log_i - (-34.181_800_191_128_14)).abs() < 1e-10);
 }
 

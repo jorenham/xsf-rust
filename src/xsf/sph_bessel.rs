@@ -8,9 +8,7 @@ use core::f64::consts::{FRAC_PI_2, LN_2, LOG2_E, PI};
 
 use num_complex::Complex64;
 
-use crate::utils::{
-    MIN_SUBNORMAL_EXP, SQRT_EPSILON, neg_if_odd, neg_one_pow, next_down_nonneg, pow2,
-};
+use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_EPSILON, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::amos::MACH;
 use crate::xsf::bessel::{
     cyl_bessel_i_c64, cyl_bessel_j_c64, cyl_bessel_j_f64, cyl_bessel_k_c64, cyl_bessel_k_f64,
@@ -521,7 +519,7 @@ fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
         // series), and LN_2 puts the half-least-subnormal cutoff in natural-log units.
         let jv = if x < 1.0 && v > 21.0 && {
             // Step down one float in case division rounded up.
-            let e = binary_exponent(next_down_nonneg(2.0 * v / x));
+            let e = binary_exponent((2.0 * v / x).next_down());
             v * (f64::from(e) * LN_2 - 1.0) > f64::from(1 - MIN_SUBNORMAL_EXP) * LN_2
         } {
             0.0

@@ -33,7 +33,7 @@ fn test_multivariate_t_cdf_reductions() {
         [(3.0, 0.5, 0.500_000_015_497_961_4_f64), (1e-14, 1.0, 1.001_000_500_250_125)]
     {
         let mass = |x| multivariate_t_cdf(&[lo], &[x], &[1.0], df);
-        assert!(mass(f64::from_bits(hi.to_bits() + 1)) >= mass(hi) && mass(hi) > 0.0);
+        assert!(mass(hi.next_up()) >= mass(hi) && mass(hi) > 0.0);
     }
     let mut shape = [0.5; 16];
     for d in shape.iter_mut().step_by(5) {
@@ -183,8 +183,8 @@ fn test_multivariate_t_cdf_diagonal_tails() {
     let cdf = |df| multivariate_t_cdf(&[-0.5; 100], &[0.5; 100], &shape, df);
     let p = cdf(2.0);
     xsref::np_assert_allclose!([p], [9.256_673e-9], rtol = 5e-3);
-    for bits in [2.0_f64.to_bits() - 1, 2.0_f64.to_bits() + 1] {
-        xsref::np_assert_allclose!([cdf(f64::from_bits(bits))], [p], rtol = 1e-12);
+    for df in [2.0_f64.next_down(), 2.0_f64.next_up()] {
+        xsref::np_assert_allclose!([cdf(df)], [p], rtol = 1e-12);
     }
 
     let id = [1.0, 0.0, 0.0, 1.0];

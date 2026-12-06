@@ -69,7 +69,7 @@ fn test_multivariate_normal_cdf_specialized() {
     assert_eq!(multivariate_normal_cdf(&[-inf], &[2.0], &[4.0]), xsf::ndtr(1.0));
     let p = multivariate_normal_cdf(&[-1e-20], &[1e-20], &[1.0]);
     assert!((p - 7.978_845_608_028_654e-21).abs() < 2e-36);
-    let adjacent = f64::from_bits(2.0_f64.to_bits() + 1);
+    let adjacent = 2.0_f64.next_up();
     let p = multivariate_normal_cdf(&[2.0], &[adjacent], &[4.0]);
     assert!((p - 5.372_829_392_927_677e-17).abs() < 2e-32);
 
@@ -223,21 +223,21 @@ fn test_multivariate_normal_cdf_trivariate_tails() {
 #[test]
 fn test_multivariate_normal_cdf_definiteness() {
     let inf = f64::INFINITY;
-    let x = f64::from_bits(3.0_f64.to_bits() - 1);
+    let x = 3.0_f64.next_down();
     let p = multivariate_normal_cdf(&[-inf; 2], &[0.0; 2], &[3.0, x, x, 3.0]);
     assert!((p - 0.499_999_997_261_519_7).abs() <= f64::EPSILON);
     let p = multivariate_normal_cdf(&[-inf; 2], &[0.0; 2], &[1.0, 1.0, 1.0, 1.0 + f64::EPSILON]);
     assert!((p - 0.499_999_997_628_406_5).abs() <= f64::EPSILON);
     assert!(multivariate_normal_cdf(&[-inf; 2], &[0.0; 2], &[2.0; 4]).is_nan());
 
-    let x = -f64::from_bits(2.0_f64.to_bits() - 1);
+    let x = -2.0_f64.next_down();
     let p = multivariate_normal_cdf(&[-inf; 2], &[1.0, -1.0], &[2.0, x, x, 2.0]);
     xsref::np_assert_allclose!([p], [1.846_998_845_184_639e-9], rtol = 1e-6);
 
     // The Gram matrix of (1, 2), (1, 3), and (1, 5) has rank two.
     let mut cov = [5.0, 7.0, 11.0, 7.0, 10.0, 16.0, 11.0, 16.0, 26.0];
     assert!(multivariate_normal_cdf(&[-inf; 3], &[0.0; 3], &cov).is_nan());
-    cov[0] = f64::from_bits(5.0_f64.to_bits() + 1);
+    cov[0] = 5.0_f64.next_up();
     let p = multivariate_normal_cdf(&[-inf; 3], &[0.0; 3], &cov);
     let expected = 0.125
         + ((7.0 / 50.0_f64.sqrt()).asin()

@@ -29,10 +29,6 @@ fn assert_close(actual: f64, expected: f64) {
     assert!(ok, "actual: {actual:e}, expected: {expected:e}");
 }
 
-fn next_up(x: f64) -> f64 {
-    f64::from_bits(x.to_bits() + 1)
-}
-
 #[test]
 fn test_nan() {
     for f in [
@@ -138,7 +134,7 @@ fn test_degrees_loss_threshold() {
         assert_eq!(y, f(280.0));
     }
     // no result: total loss of precision
-    for x in [next_up(1e14), -next_up(1e14), 1e300] {
+    for x in [1e14_f64.next_up(), -1e14_f64.next_up(), 1e300] {
         assert_eq!(xsf::sindg(x), 0.0);
         assert_eq!(xsf::cosdg(x), 0.0);
         assert_eq!(xsf::tandg(x), 0.0);
@@ -151,7 +147,7 @@ fn test_cosm1_edges() {
     assert_eq!(xsf::cosm1(0.0).to_bits(), 0.0_f64.to_bits());
     assert_eq!(xsf::cosm1(-0.0).to_bits(), 0.0_f64.to_bits());
     // the polynomial is used for |x| <= pi/4, and cos(x) - 1 beyond
-    for x in [FRAC_PI_4, next_up(FRAC_PI_4), -FRAC_PI_4, -next_up(FRAC_PI_4)] {
+    for x in [FRAC_PI_4, FRAC_PI_4.next_up(), -FRAC_PI_4, -FRAC_PI_4.next_up()] {
         assert_close(xsf::cosm1(x), x.cos() - 1.0);
     }
     assert_close(xsf::cosm1(1e-5), -5e-11 + 1e-20 / 24.0);

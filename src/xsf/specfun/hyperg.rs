@@ -16,7 +16,7 @@ use crate::ext::{
 use crate::numpy::sinc;
 use crate::utils::{
     DENORM_MIN, EGAMMA, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, is_neg_int, is_nonpos_int,
-    mul_exp, neg_if_odd, next_down_nonneg, next_up_nonneg, pow2,
+    mul_exp, neg_if_odd, next_down_nonneg, pow2,
 };
 use crate::xsf::bessel::cyl_bessel_j_f64;
 use crate::xsf::c64::{C64, c64};
@@ -802,7 +802,7 @@ fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     // Distance from the double-double value to the nearest binary64 rounding midpoint.
     let margin = |part: Dd| {
         let Dd { hi, lo } = part.abs();
-        (0.5 * (next_up_nonneg(hi) - hi) - lo).min(0.5 * (hi - next_down_nonneg(hi)) + lo)
+        (0.5 * (hi.next_up() - hi) - lo).min(0.5 * (hi - next_down_nonneg(hi)) + lo)
     };
     let mut term = ComplexDd(Dd::ONE, Dd::ZERO);
     let mut sum = term;

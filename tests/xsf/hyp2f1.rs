@@ -457,8 +457,8 @@ fn test_hyp2f1_c64_unit_exponent_reciprocal() {
             assert_eq!(actual.im, sign / f64::MAX);
         }
     }
-    let below = f64::from_bits(1.0_f64.to_bits() - 1);
-    let above = f64::from_bits(1.0_f64.to_bits() + 1);
+    let below = 1.0_f64.next_down();
+    let above = 1.0_f64.next_up();
     for x in [below, above] {
         let actual = xsf::hyp2f1(1.0, 1.0, 1.0, c64(x, -1.0));
         assert_eq!(actual, c64(1.0 - x, -1.0));
@@ -634,15 +634,15 @@ fn test_hyp2f1_c64_lopez_temme_symmetric_beta_weight() {
 
 #[test]
 fn test_hyp2f1_c64_lopez_temme_small_odd_terms() {
-    let b = 16.3125_f64.to_bits();
+    let b = 16.3125_f64;
     let z = c64(0.5, 0.866_025_403_784_438_6);
     // Arb at the exact binary64 inputs.
     for (b, expected) in [
-        (b - 1, c64(-1.145_189_436_074_619, 2.764_731_868_057_758_6)),
+        (b.next_down(), c64(-1.145_189_436_074_619, 2.764_731_868_057_758_6)),
         (b, c64(-1.145_189_436_074_624_2, 2.764_731_868_057_756_6)),
-        (b + 1, c64(-1.145_189_436_074_629_2, 2.764_731_868_057_754_5)),
+        (b.next_up(), c64(-1.145_189_436_074_629_2, 2.764_731_868_057_754_5)),
     ] {
-        let actual = xsf::hyp2f1(15.75, f64::from_bits(b), 32.625, z);
+        let actual = xsf::hyp2f1(15.75, b, 32.625, z);
         np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 1e-14);
     }
 }
@@ -771,7 +771,7 @@ fn test_hyp2f1_c64_lopez_temme_near_c() {
 
 #[test]
 fn test_hyp2f1_c64_lopez_temme_paired_sum_fallback() {
-    let b = f64::from_bits(5e11_f64.to_bits() - 1);
+    let b = 5e11_f64.next_down();
     let actual = xsf::hyp2f1(1000.0, b, 1e12, c64(0.5, 0.866_025_403_784_438_6));
     // Lopez-Temme moments evaluated in Arb at the exact binary64 inputs.
     let expected = c64(-1.473_459_611_433_148e62, 2.552_106_909_903_471e62);
@@ -1380,14 +1380,14 @@ fn test_hyp2f1_c64_inverse_near_integer_index() {
         (
             1.0,
             2.0,
-            f64::from_bits(3.0_f64.to_bits() - 1),
+            3.0_f64.next_down(),
             c64(0.85, 0.71),
             c64(0.893_382_297_136_081_9, 1.038_774_367_667_433_7),
         ),
         (
             1.5,
             2.5,
-            f64::from_bits(3.5_f64.to_bits() + 1),
+            3.5_f64.next_up(),
             c64(1.25, 0.5),
             c64(-1.037_930_983_193_957, 2.216_972_649_752_144_3),
         ),
@@ -1405,7 +1405,7 @@ fn test_hyp2f1_c64_inverse_near_integer_index() {
     }
 
     // No phase may be added on the negative real axis, and the small one just above it is kept.
-    let c = f64::from_bits(6.5_f64.to_bits() - 1);
+    let c = 6.5_f64.next_down();
     assert_eq!(xsf::hyp2f1(3.5, 2.5, c, c64(-1.2, 0.0)).im, 0.0);
     let actual = xsf::hyp2f1(3.5, 2.5, c, c64(-1.2, 1e-30));
     np_assert_allclose!(
@@ -1438,28 +1438,28 @@ fn test_hyp2f1_c64_inverse_near_integer_c_minus_a() {
         (
             2.75,
             0.75,
-            f64::from_bits(1.75_f64.to_bits() + 1),
+            1.75_f64.next_up(),
             c64(-2.0, 0.5),
             c64(0.304_865_472_105_141_5, 0.048_091_901_933_671),
         ),
         (
             3.75,
             -0.25,
-            f64::from_bits(4.75_f64.to_bits() + 1),
+            4.75_f64.next_up(),
             c64(-2.0, 0.5),
             c64(1.267_677_530_937_559_2, -0.047_682_872_820_897_51),
         ),
         (
             0.75,
             -31.25,
-            f64::from_bits(3.75_f64.to_bits() + 1),
+            3.75_f64.next_up(),
             c64(1.3, -1e-20),
             c64(0.130_000_381_251_430_4, 6.759_950_303_208_839e-22),
         ),
         (
             -0.75,
             -1.75,
-            f64::from_bits((-0.75_f64).to_bits() - 1),
+            (-0.75_f64).next_up(),
             c64(1.3, -1e-20),
             c64(0.085_989_851_298_392_26, -0.085_989_851_298_392_98),
         ),
@@ -5439,15 +5439,15 @@ fn test_hyp2f1_c64_uniform_beta_binomial_polynomial() {
 #[test]
 fn test_hyp2f1_c64_nonterminating_beta_endpoints() {
     // Neighbors of the degree-300 beta-binomial polynomial, checked with Arb.
-    let degree = (-300.0_f64).to_bits();
+    let degree = -300.0_f64;
     for ([a, b, c], [x, y], [re, im]) in [
         (
-            [5.0, f64::from_bits(degree + 1), 10.0],
+            [5.0, degree.next_down(), 10.0],
             [0.5, 0.875],
             [-4.379_935_823_703_022e-8, -3.095_636_837_235_489e-8],
         ),
         (
-            [5.0, f64::from_bits(degree - 1), 10.0],
+            [5.0, degree.next_up(), 10.0],
             [0.5, 0.875],
             [-4.379_935_823_702_598e-8, -3.095_636_837_236_046e-8],
         ),
@@ -5609,7 +5609,7 @@ fn test_hyp2f1_c64_real_beta_binomial_projection() {
 
     // Adjacent lower parameters straddle 1.5 times the smallest subnormal.
     let c = 1_188.019_841_343_689_2_f64;
-    let next_c = f64::from_bits(c.to_bits() + 1);
+    let next_c = c.next_up();
     for (c, units) in [(c, 2), (next_c, 1)] {
         let value = xsf::hyp2f1(-300.0, c - 1.0, c, c64(1.0, 0.0));
         assert_eq!(value.re.to_bits(), units);

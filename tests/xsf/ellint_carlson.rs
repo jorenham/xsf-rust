@@ -478,7 +478,7 @@ fn test_elliprj_nearly_imaginary_p() {
     let im = -11.0 * s;
     let actual = [
         xsf::elliprj(x, i(4.0 * s), i(9.0 * s), c64(1.0, im)),
-        xsf::elliprj(x, i(4.0 * s), i(9.0 * s), c64(1.0, f64::from_bits(im.to_bits() - 1))),
+        xsf::elliprj(x, i(4.0 * s), i(9.0 * s), c64(1.0, im.next_up())),
         xsf::elliprj(x, i(s), i(s), c64(1.0, -15.0 * s)),
         // a huge `Im x` next to tiny real parts (#1655)
         xsf::elliprj(

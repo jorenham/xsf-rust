@@ -87,7 +87,7 @@ fn test_wrightomega_pi_inside_strip() {
     }
 
     // the wing beyond the cut, `omega(z) = z - pi i - ln(pi i - z)` (mpmath)
-    let res = xsf::wrightomega(c64(-1e300, f64::from_bits(PI.to_bits() + 1)));
+    let res = xsf::wrightomega(c64(-1e300, PI.next_up()));
     np_assert_allclose!([res.im], [3.216_245_299_353_273e-16], rtol = 1e-15);
 }
 
@@ -115,8 +115,8 @@ fn test_wrightomega_real_nan() {
 #[test]
 fn test_wrightomega_real_series_crossover() {
     // the neighbours of the crossover at 1e20 (mpmath)
-    let x = 1e20_f64.to_bits();
-    let actual = [x - 1, x + 1].map(|b| xsf::wrightomega(f64::from_bits(b)));
+    let x = 1e20_f64;
+    let actual = [x.next_down(), x.next_up()].map(xsf::wrightomega);
     let desired = [99_999_999_999_999_983_569.948, 100_000_000_000_000_016_337.948];
     np_assert_allclose!(actual, desired, atol = 0.0, rtol = 2.0 * f64::EPSILON);
 }
@@ -124,8 +124,8 @@ fn test_wrightomega_real_series_crossover() {
 #[test]
 fn test_wrightomega_exp_approximation_crossover() {
     // the neighbours of the crossover at -50, towards and away from 0 (mpmath)
-    let x = (-50.0_f64).to_bits();
-    let actual = [x - 1, x + 1].map(|b| xsf::wrightomega(f64::from_bits(b)));
+    let x = -50.0_f64;
+    let actual = [x.next_up(), x.next_down()].map(xsf::wrightomega);
     let desired = [1.928_749_847_963_931_5e-22, 1.928_749_847_963_904_2e-22];
     np_assert_allclose!(actual, desired, atol = 0.0, rtol = 2.0 * f64::EPSILON);
 }

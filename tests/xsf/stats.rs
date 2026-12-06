@@ -151,7 +151,7 @@ fn test_stdtr_degree_two_subnormal_tail() {
     assert_eq!(xsf::stdtr(2.0, -4.740_375_954_054_59e153).to_bits(), 0x000f_ffff_ffff_fffd);
 
     let x = -2.0_f64.powi(537);
-    let above = f64::from_bits(x.to_bits() - 1);
+    let above = x.next_up();
     assert_eq!(xsf::stdtr(2.0, above).to_bits(), 1);
     assert_eq!(xsf::stdtr(2.0, x).to_bits(), 0);
 }
@@ -400,12 +400,12 @@ xsref::tests! {
 
 #[test]
 fn test_ndtr_complex_small_phase_overflow() {
-    let phase_limit = 0.5 / 64.0;
+    let phase_limit = 0.5_f64 / 64.0;
     for (x, y) in [
         (1e-30, 316.227_766_016_837_96),
         (DENORM_MIN, f64::MAX),
         (DENORM_MIN, 64.0),
-        (f64::from_bits(f64::to_bits(phase_limit) - 1), 64.0),
+        (phase_limit.next_down(), 64.0),
     ] {
         for x in [-x, x] {
             for y in [-y, y] {
@@ -446,9 +446,9 @@ fn test_ndtr_adjacent_central_inputs() {
     // At 0.5 and its successor, both Arb values round to the same f64.
     for (x, expected) in [
         (-1.25_f64, 0.105_649_773_666_855_25),
-        (f64::from_bits((-1.25_f64).to_bits() - 1), 0.105_649_773_666_855_3),
+        ((-1.25_f64).next_up(), 0.105_649_773_666_855_3),
         (0.5, 0.691_462_461_274_013_1),
-        (f64::from_bits(0.5_f64.to_bits() + 1), 0.691_462_461_274_013_1),
+        (0.5_f64.next_up(), 0.691_462_461_274_013_1),
     ] {
         assert_eq!(xsf::ndtr(x), expected, "x = {x:?}");
     }

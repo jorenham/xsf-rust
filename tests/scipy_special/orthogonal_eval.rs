@@ -296,7 +296,7 @@ fn test_jacobi_symmetric_degree_one() {
 #[test]
 fn test_jacobi_degree_two_large_parameters() {
     let a = 2f64.powi(400);
-    let b = f64::from_bits(a.to_bits() + 1);
+    let b = a.next_up();
     let expected = 4.109_481_173_084_667e208;
     assert_eq!(eval_jacobi(2, a, b, 0.0), expected);
     assert_eq!(eval_jacobi(2.0, a, b, 0.0), expected);
@@ -675,7 +675,7 @@ fn test_eval_integer_degree_complex() {
     // and nearly equal parameters aren't symmetric: like the real x, not `-(a + 2) / 4` (exact:
     // 4.109481173084667e208)
     let a = 2f64.powi(400);
-    let b = f64::from_bits(a.to_bits() + 1);
+    let b = a.next_up();
     let actual = xsf::eval_jacobi(2.0, a, b, c64(0.0, 0.0));
     assert_eq!(actual, c64(xsf::eval_jacobi(2.0, a, b, 0.0), 0.0));
 
@@ -986,7 +986,7 @@ fn test_eval_legendre_batch_matches_scalar_bits() {
     }
 
     let cutoff = 1e-5_f64;
-    let below_cutoff = f64::from_bits(cutoff.to_bits() - 1);
+    let below_cutoff = cutoff.next_down();
     let points = [
         -1.0,
         -1.0 + f64::EPSILON,
@@ -1035,7 +1035,7 @@ fn test_eval_orthogonal_wrappers_batch_matches_scalar_bits() {
         check_batch_bits::<_, L>(n, points, &[batch_case!("shifted Legendre", eval_sh_legendre)]);
     }
 
-    let adjacent_to_half = f64::from_bits(0.5_f64.to_bits() + 1);
+    let adjacent_to_half = 0.5_f64.next_up();
     let points = [2.0_f64.powi(-55), 0.25, 0.75, 1.0, adjacent_to_half];
     for n in [0, 1, 2, 11, 50] {
         check::<0>(n, &points);
@@ -1496,8 +1496,8 @@ fn test_eval_jacobi_batch_matches_scalar_bits() {
         }
 
         let root = core::f64::consts::FRAC_1_SQRT_2;
-        let below_root = f64::from_bits(root.to_bits() - 1);
-        let above_root = f64::from_bits(root.to_bits() + 1);
+        let below_root = root.next_down();
+        let above_root = root.next_up();
         let points = [below_root, -root, root, -0.5, above_root, -0.25, 0.0, -0.125, -0.0];
         check_batch_bits((3, 0.5, 0.5), &points, &cases);
         check_batch_bits((3, 2.5, -0.5), &points, &cases);
@@ -1642,7 +1642,7 @@ fn test_eval_gegenbauer_batch_matches_scalar_bits() {
     }
 
     let cutoff = 1e-5_f64;
-    let below = f64::from_bits(cutoff.to_bits() - 1);
+    let below = cutoff.next_down();
     let points = [BATCH_POINTS.as_slice(), &[-below, below, -cutoff, cutoff]].concat();
     check_batch_lengths!(check, 9, &points);
 }

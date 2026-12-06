@@ -628,7 +628,7 @@ fn test_hyp0f1_near_imaginary_axis_overflow() {
                 );
                 assert_eq!(
                     at(2.334_621_786_009_635e-309, 0.921_625_154_151_644_8).re,
-                    -sign_v * f64::from_bits(f64::MAX.to_bits() - 1),
+                    -sign_v * f64::MAX.next_down(),
                 );
             }
         }

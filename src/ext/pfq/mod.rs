@@ -11,7 +11,7 @@ use core::ops::Add;
 
 use super::quadpack::quad;
 use super::{Scaled, add_exp, add_exp_in, fold_exp, ln_dd, ln_gamma};
-use crate::utils::{DENORM_MIN, EPSILON_SQ, is_nonpos_int, neg_one_pow, next_up_nonneg, pow2};
+use crate::utils::{DENORM_MIN, EPSILON_SQ, is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::Real;
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, frexp_f64, ldexp_f64, two_sum,
@@ -49,7 +49,7 @@ const PFQ_LONG_MAXITER: u32 = 2 * PFQ_MAXITER;
 const PFQ_TOL: f64 = 1e-13;
 
 /// The smallest estimated relative error above `PFQ_TOL`
-const PFQ_INACCURATE: f64 = f64::from_bits(PFQ_TOL.to_bits() + 1);
+const PFQ_INACCURATE: f64 = PFQ_TOL.next_up();
 
 /// A result and an estimate of its relative error, which is infinite if there is none
 #[derive(Clone, Copy, Debug)]
@@ -315,7 +315,7 @@ fn positive_from(x: &Dd) -> f64 {
 /// Upper bound on a non-negative `Dd` as `f64`
 fn dd_hi_up(x: Dd) -> f64 {
     if x.lo > 0.0 && x.hi >= 0.0 {
-        next_up_nonneg(x.hi)
+        x.hi.next_up()
     } else {
         x.hi
     }
@@ -324,7 +324,7 @@ fn dd_hi_up(x: Dd) -> f64 {
 /// Lower bound on a positive `Dd` as `f64`
 fn dd_hi_down(x: Dd) -> f64 {
     if x.lo < 0.0 && x.hi > 0.0 && x.hi.is_finite() {
-        f64::from_bits(x.hi.to_bits() - 1)
+        x.hi.next_down()
     } else {
         x.hi
     }
@@ -357,7 +357,7 @@ fn recip_up(z: f64) -> f64 {
     if az.is_infinite() {
         0.0
     } else {
-        next_up_nonneg(1.0 / az)
+        (1.0 / az).next_up()
     }
 }
 

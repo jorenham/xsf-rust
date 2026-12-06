@@ -51,9 +51,7 @@ use core::f64::consts::{FRAC_1_PI, PI, TAU};
 use core::ops::{Add, Mul, Sub};
 
 use crate::ext::{HYP2F1_RECUR_TOL, Scaled, fold_exp, hyp2f1_poly_dd, ln_dd, mul_gamma_ratio};
-use crate::utils::{
-    SQRT_EPSILON, is_neg_int, is_nonpos_int, neg_one_pow, next_down_nonneg, next_up_nonneg, pow2,
-};
+use crate::utils::{SQRT_EPSILON, is_neg_int, is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, hyp2f1_at_1, ln_max_growth, max_term_index};
@@ -487,7 +485,7 @@ impl Estimate<f64> {
 
 // Twice the error separates the candidates by the triangle inequality.
 fn separated(old: f64, new: f64, error: f64) -> bool {
-    !old.is_finite() || (new - old).abs() > 2.0 * next_up_nonneg(error)
+    !old.is_finite() || (new - old).abs() > 2.0 * error.next_up()
 }
 
 fn keep_close_component(old: f64, new: f64, error: f64) -> f64 {
@@ -666,7 +664,7 @@ fn maclaurin_retry_cannot_win(
     // Two products with coordinates below 2 cost a factor of 4. The extra scale covers the
     // sum and roundoff.
     let safe = f64::MAX / (4.0 * scale * scale * scale);
-    let (term_upper, sum_upper) = (next_up_nonneg(term.l1_norm()), next_up_nonneg(sum.l1_norm()));
+    let (term_upper, sum_upper) = (term.l1_norm().next_up(), sum.l1_norm().next_up());
     if !(term_upper <= safe && sum_upper <= safe) {
         return false;
     }
@@ -680,14 +678,13 @@ fn maclaurin_retry_cannot_win(
     let pending = (HYP2F1_MAXITER - n) as f64;
     if upper < 1.0 {
         // With upper >= 0.75, 1 - upper is exact by Sterbenz's lemma.
-        let length = pending.min(next_up_nonneg(upper / (1.0 - upper)));
-        let tail = next_up_nonneg(term_upper.max(floor) * length);
-        let tail = next_up_nonneg(tail + pending * floor);
+        let length = pending.min((upper / (1.0 - upper)).next_up());
+        let tail = (term_upper.max(floor) * length).next_up();
+        let tail = (tail + pending * floor).next_up();
         // The accumulated mass can only increase, while the rounded sum norm is bounded by
         // twice the magnitude bound, including the rounding of the remaining additions.
         // The factor of two covers hypot.
-        let bound =
-            2.0 * next_up_nonneg(next_up_nonneg(sum_upper + tail) * (1.0 + pending * f64::EPSILON));
+        let bound = 2.0 * ((sum_upper + tail).next_up() * (1.0 + pending * f64::EPSILON)).next_up();
         return abs_sum / bound >= limit;
     }
 
@@ -698,16 +695,15 @@ fn maclaurin_retry_cannot_win(
     }
     // All later terms must stay finite and at least as large as their predecessors.
     // Since ln(2) > 1/2, 2^ceil(2 m (upper - 1)) bounds upper^m.
-    let exponent = (2.0 * next_up_nonneg((upper - 1.0) * pending)).ceil();
-    if exponent >= f64::from(f64::MAX_EXP)
-        || next_up_nonneg(term_upper * pow2(exponent as i32)) > safe
+    let exponent = (2.0 * ((upper - 1.0) * pending).next_up()).ceil();
+    if exponent >= f64::from(f64::MAX_EXP) || (term_upper * pow2(exponent as i32)).next_up() > safe
     {
         return false;
     }
     // At a later stop test, the current term bounds those added since the check.
     // The factor of eight allows a factor of two each for
     // sum roundoff and for the upper sum and lower term norms in the stopping test.
-    let relative_sum = next_up_nonneg(next_up_nonneg(sum_upper / term_lower) + pending);
+    let relative_sum = ((sum_upper / term_lower).next_up() + pending).next_up();
     (8.0 * HYP2F1_EPS) * relative_sum < 1.0
 }
 
@@ -1606,8 +1602,7 @@ fn closer_component(candidate: f64, legacy: f64, bound: f64) -> Option<f64> {
         Some(legacy)
     } else {
         (candidate.is_finite()
-            && next_down_nonneg((candidate - legacy).abs())
-                > 2.0 * next_up_nonneg(candidate.abs() + bound))
+            && (candidate - legacy).abs().next_down() > 2.0 * (candidate.abs() + bound).next_up())
         .then_some(candidate)
     }
 }
@@ -1633,7 +1628,7 @@ fn certified_c_down(a: f64, b: f64, c: f64, z: C64, current: C64) -> Option<C64>
         closer_component(f.re, current.re, u)?;
         let (shifted, shifted_u) = c_down(ap, bp, cp, real_z, vertical)?;
         let scale = (a * b).max(CERT_FLOOR) / c.abs() * OUTWARD;
-        let im_bound = next_up_nonneg((scale * shifted_u * OUTWARD) * tiny);
+        let im_bound = ((scale * shifted_u * OUTWARD) * tiny).next_up();
         (c64(f.re, ((a * b) / c) * shifted.re * z.im), u, im_bound)
     } else {
         let (f, u) = c_down(a, b, c, z, 0.0)?;

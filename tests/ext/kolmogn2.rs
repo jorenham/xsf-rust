@@ -12,7 +12,7 @@ fn lattice_probabilities() {
         let mut inside = 0;
         for &(k, count) in distribution {
             let x = f64::from(k) / f64::from(lcm);
-            let below = f64::from_bits(x.to_bits() - 1);
+            let below = x.next_down();
             assert!((kolmogn2(m, n, below) - f64::from(inside) / f64::from(total)).abs() < 1e-15);
             inside += count;
             let cdf = f64::from(inside) / f64::from(total);
@@ -43,7 +43,7 @@ fn unequal_sample_lower_support() {
     for (m, n, x, paths) in [(60, 59, 1.0 / 60.0, 1_u128), (99, 33, 2.0 / 99.0, 1 << 33)] {
         let cdf = paths as f64 / comb((m + n) as u128, n as u128) as f64;
         assert!((kolmogn2(m, n, x) / cdf - 1.0).abs() < 5e-14);
-        assert_eq!(kolmogn2(m, n, f64::from_bits(x.to_bits() - 1)), 0.0);
+        assert_eq!(kolmogn2(m, n, x.next_down()), 0.0);
         assert_eq!(kolmogn2c(m, n, x), 1.0);
     }
 
@@ -150,7 +150,7 @@ fn flat_lattice_steps() {
     assert!(kolmogn2(m, 2, 0.5) < kolmogn2(m, 2, 0.5 + 1.0 / lcm));
 
     let x: f64 = 21.0 / 52.0;
-    let below = f64::from_bits(x.to_bits() - 1);
+    let below = x.next_down();
     assert_eq!(kolmogn2(13, 4, below), kolmogn2(13, 4, x));
     assert_eq!(kolmogn2c(13, 4, below), kolmogn2c(13, 4, x));
 }
