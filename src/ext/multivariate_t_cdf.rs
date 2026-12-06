@@ -1,9 +1,10 @@
 use core::f64::consts::{FRAC_1_SQRT_2, PI, SQRT_2, TAU};
 
 use super::multivariate_normal_cdf::{
-    BOX_RELATIVE_TOLERANCE, FACTOR_TAIL, FactorGrid, INITIAL_POINTS_PER_SHIFT, RadialLattice,
-    SUBTRACTION_CANCELLATION_THRESHOLD, StandardizedBounds, U, box_probability, cubic_coordinate,
-    gaussian_cutoff, hypot_norm, integrate_box, multivariate_normal_cdf,
+    BOX_RELATIVE_TOLERANCE, CHAIN_TOLERANCE, FACTOR_TAIL, FactorGrid, INITIAL_POINTS_PER_SHIFT,
+    MarkovChain, RadialLattice, SUBTRACTION_CANCELLATION_THRESHOLD, StandardizedBounds, U,
+    box_probability, cubic_coordinate, gaussian_cutoff, hypot_norm, integrate_box,
+    markov_probability, multivariate_normal_cdf,
 };
 use super::quadpack::{KRONROD_POINTS, quad_unimodal, quad_with_limit};
 use crate::utils::{DENORM_MIN, SQRT_EPSILON, mul_exp};
@@ -73,6 +74,11 @@ pub(super) fn student_box_probability(
         return 0.0;
     }
     student_factor_box_probability(cov, bounds, chi, budget).unwrap_or_else(|remaining| {
+        if let Some(p) = markov_probability(cov, bounds, remaining, |chain| {
+            chi.integrate_chain(chain, bounds.len())
+        }) {
+            return p;
+        }
         let proposal = chi.lattice_proposal();
         let sample = |u, weight: &mut f64| chi.sample(u, proposal, weight);
         let radial = RadialLattice {
@@ -256,6 +262,44 @@ impl Chi {
         // P(a,x) ~ x^a/Gamma(1+a) when the inverse cannot represent the squared radius.
         let log_p = if upper { (-u).ln_1p() } else { u.ln() };
         ((log_p + crate::lgam1p(a)) / df - 0.5 * a.ln()).exp()
+    }
+
+    fn integrate_chain(self, chain: &mut MarkovChain, n: usize) -> Option<(f64, f64)> {
+        if self.df < 1.0 || self.tilt != 1.0 {
+            return None;
+        }
+        // On Im(log r) = v the joint integrand's L1 norm is p / cos(2v)^((df+n)/2).
+        // Poisson summation with 2v = atan(sqrt(q)) bounds aliasing relative to p.
+        let tol = CHAIN_TOLERANCE / 8.0;
+        let power = self.df + n as f64;
+        let log_tol = -tol.ln();
+        let q = 4.0 * log_tol / power;
+        let step = PI * q.sqrt().atan() / (0.25 * power * q.ln_1p() + log_tol);
+        let a = 0.5 * self.df;
+        let norm = 2.0 * step * igam_fac(a, a);
+        let mut p = 0.0;
+        let mut error = 0.0;
+        for direction in [-1.0, 1.0] {
+            let mut t = if direction < 0.0 { 0.0 } else { step };
+            loop {
+                let delta = (2.0 * t).exp_m1();
+                let exponent = if delta.abs() < 0.5 {
+                    log1pmx(delta)
+                } else {
+                    2.0 * t - delta
+                };
+                let w = norm * (a * exponent).exp();
+                let (angular, err) = chain.probability(t.exp())?;
+                p += w * angular;
+                error += w * err;
+                // Log concavity bounds the remaining chi weights by a geometric series.
+                if w == 0.0 || w <= tol * p * (step * self.df * delta.abs()).exp_m1() {
+                    break;
+                }
+                t += direction * step;
+            }
+        }
+        Some((p, error + 5.0 * tol * p))
     }
 
     fn narrow_weights(

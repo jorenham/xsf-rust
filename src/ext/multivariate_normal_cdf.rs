@@ -1,4 +1,5 @@
 use core::f64::consts::{FRAC_1_SQRT_2, TAU};
+use std::sync::LazyLock;
 
 use super::multivariate_t_cdf::{student_box_probability, student_interval};
 use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, SQRT_TAU, neg_if_odd};
@@ -214,7 +215,145 @@ pub(super) fn box_probability(lower: &[f64], upper: &[f64], cov: &[f64], df: f64
     p * if student {
         student_box_probability(&cov, &bounds, &chol, &ordered, df, budget)
     } else {
-        integrate_box(&chol, &ordered, None, budget)
+        markov_probability(&cov, &bounds, budget, |chain| chain.probability(1.0))
+            .unwrap_or_else(|| integrate_box(&chol, &ordered, None, budget))
+    }
+}
+
+pub(super) const CHAIN_TOLERANCE: f64 = 2e-12;
+const CHAIN_CUTOFF: f64 = 10.0;
+// P(|Z| > 10) < 1.53e-23.
+const CHAIN_TAIL: f64 = 2e-23;
+
+// Nodes on [0, 1], with the normal density constant included in the weights.
+static CHAIN_RULES: LazyLock<[Vec<(f64, f64)>; 2]> = LazyLock::new(|| {
+    [8, 20].map(|order| {
+        let (x, w) = crate::roots_legendre(order);
+        x.into_iter()
+            .zip(w)
+            .map(|(x, w)| (0.5 * (1.0 + x), 0.5 * w / SQRT_TAU))
+            .collect()
+    })
+});
+
+struct ChainStep {
+    bounds: StandardizedBounds,
+    rho: f64,
+    residual: f64,
+}
+
+pub(super) struct MarkovChain {
+    steps: Vec<ChainStep>,
+    remaining: usize,
+}
+
+pub(super) fn markov_probability(
+    cov: &[f64],
+    bounds: &[StandardizedBounds],
+    budget: usize,
+    integrate: impl FnOnce(&mut MarkovChain) -> Option<(f64, f64)>,
+) -> Option<f64> {
+    let n = bounds.len();
+    if n < 3 {
+        return None;
+    }
+    // Conditioning on j separates every earlier coordinate from j+1.
+    for j in 1..n - 1 {
+        let (row, next) = cov[j * n..(j + 2) * n].split_at(n);
+        for (&x, &y) in row[..j].iter().zip(next) {
+            let a = y * row[j];
+            let b = x * next[j];
+            if (a - b).abs() > 8.0 * f64::EPSILON * a.abs().max(b.abs()) {
+                return None;
+            }
+        }
+    }
+    let mut steps = Vec::with_capacity(n);
+    for (i, (row, b)) in cov.chunks_exact(n).zip(bounds).enumerate() {
+        let scale = row[i].sqrt();
+        let rho = if i == 0 {
+            0.0
+        } else {
+            (row[i - 1] / scale) / cov[(i - 1) * (n + 1)].sqrt()
+        };
+        // Rounding in the chain identity must be small on the residual variance scale.
+        let variance = (1.0 - rho) * (1.0 + rho);
+        if variance * CHAIN_TOLERANCE <= 8.0 * f64::EPSILON {
+            return None;
+        }
+        steps.push(ChainStep {
+            bounds: b.scaled(scale.recip()),
+            rho,
+            residual: variance.sqrt(),
+        });
+    }
+
+    // Cap the grid separately: the lattice budget also sets its proposal bandwidth.
+    // Sixteen density evaluations per lattice coordinate fit the release timing budget.
+    let mut chain = MarkovChain {
+        steps,
+        remaining: 16 * n * budget,
+    };
+    integrate(&mut chain)
+        .filter(|&(p, error)| p > 0.0 && error <= CHAIN_TOLERANCE * p)
+        .map(|(p, _)| p.min(1.0))
+}
+
+impl MarkovChain {
+    pub(super) fn probability(&mut self, radius: f64) -> Option<(f64, f64)> {
+        let first = self.steps[0].bounds.scaled(radius);
+        let mut previous: Vec<(f64, f64)> = Vec::new();
+        let mut current = Vec::new();
+        let mut error = 0.0;
+        for (mid, right) in self.steps[1..].iter().zip(&self.steps[2..]) {
+            let b = mid.bounds.scaled(radius);
+            let lo = b.ends[0].max(-CHAIN_CUTOFF);
+            let hi = b.ends[1].min(CHAIN_CUTOFF);
+            let width = if [lo, hi] == b.ends { b.width } else { hi - lo };
+            if width <= 0.0 {
+                return Some((0.0, CHAIN_TAIL));
+            }
+            // sqrt of the diagonal precision, conditional on both neighbors.
+            let span = width * mid.residual.recip().hypot(right.rho / right.residual);
+            let rule = &CHAIN_RULES[usize::from(span > 0.375)];
+            let panels = (span / 4.0).ceil().max(1.0) as usize;
+            let sites = panels.checked_mul(rule.len())?;
+            self.remaining = self
+                .remaining
+                .checked_sub(sites.checked_mul(previous.len().max(1))?)?;
+            // Gauss remainder for a Gaussian: max |phi^(2m)| <= (2m-1)!! / sqrt(2*pi).
+            // At widths 3/8 (m=8) and 4 (m=20) the absolute panel error is below 1e-24.
+            error += 1e-24 * panels as f64 + CHAIN_TAIL;
+            let step = width / panels as f64;
+            current.clear();
+            for panel in 0..panels {
+                for &(z, w) in rule {
+                    let x = lo + step * (panel as f64 + z);
+                    let density = if previous.is_empty() {
+                        (-0.5 * x * x).exp()
+                            * first.conditional_normal(mid.rho * x, mid.residual).mass
+                    } else {
+                        previous
+                            .iter()
+                            .map(|&(mean, mass)| {
+                                let d = (x - mean) / mid.residual;
+                                mass * (-0.5 * d * d).exp()
+                            })
+                            .sum::<f64>()
+                            / mid.residual
+                    };
+                    current.push((right.rho * x, w * step * density));
+                }
+            }
+            core::mem::swap(&mut previous, &mut current);
+        }
+        let last = self.steps.last()?;
+        let b = last.bounds.scaled(radius);
+        let p = previous
+            .iter()
+            .map(|&(mean, mass)| mass * b.conditional_normal(mean, last.residual).mass)
+            .sum();
+        Some((p, error))
     }
 }
 

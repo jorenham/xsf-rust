@@ -3,6 +3,15 @@ use core::f64::consts::FRAC_2_PI;
 use xsf::{multivariate_normal_cdf, multivariate_t_cdf, stdtr};
 
 #[test]
+fn test_multivariate_t_cdf_ar1() {
+    let inf = f64::INFINITY;
+    let lag = [1.0, -0.5, 0.25, -0.125];
+    let cov: [f64; 16] = std::array::from_fn(|i| lag[(i / 4).abs_diff(i % 4)]);
+    let p = multivariate_t_cdf(&[-inf, -1.25, -1.25, 0.25], &[-0.25, 0.75, 0.75, inf], &cov, 3.5);
+    xsref::np_assert_allclose!([p], [0.061_866_513_408_973_48], rtol = 2e-12);
+}
+
+#[test]
 fn test_multivariate_t_cdf_reductions() {
     let inf = f64::INFINITY;
     for (lo, hi) in [(-inf, -1.0), (-1.0, 0.5), (10.0, 11.0)] {
