@@ -501,6 +501,13 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
         -stdtri_cornish_fisher(nu, ndtri(q)).0
     };
     let pdf0 = *pdf0;
+    let v = t / (nu + t * t).sqrt();
+    if small_nu || a * v * v <= 1.0 {
+        let sn = Dd::new(nu).sqrt();
+        if let Some(t) = stdtri_center(a, center, sn * pdf0, sn, v) {
+            return Some(t);
+        }
+    }
     for remaining in (0..8).rev() {
         let t2 = Dd::new(t) * t;
         let sum = t2 + nu;
@@ -553,6 +560,42 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
             }
         }
         t = next;
+    }
+    None
+}
+
+/// Invert the centered beta series in `v = t / sqrt(nu + t²)`.
+/// The centered probability is `c v S(v²)` and its derivative is `c (1 - v²)^(a - 1)`.
+fn stdtri_center(a: f64, center: Dd, c: Dd, sn: Dd, mut v: f64) -> Option<f64> {
+    /// Match the Halley iteration budget in `stdtri_halley` before falling back to it.
+    const CENTER_MAX_STEPS: usize = 8;
+    /// A step this short keeps the second derivative of log(pdf) nearly constant.
+    const STEP_FRACTION: f64 = 1.0 / 64.0;
+    for _ in 0..CENTER_MAX_STEPS {
+        let x = Dd::new(v) * v;
+        let w = 1.0 - x.hi;
+        if !(v > 0.0 && x.hi < 2.0 / 3.0 && (a < 2.0 || a * x.hi <= 1.0)) {
+            break;
+        }
+        // The terms shrink by at least 1/3, bounding the omitted residual by c * v * eps / 32.
+        let s = 0.5 * incbet_pseries_sum_to(0.5, a, x.hi, f64::EPSILON / 32.0);
+        let pdf = ((a - 1.0) * (-x.hi).ln_1p()).exp();
+        // `2 x S'(x) = pdf - S(x)` for the centered series `S(x) = 1 + s`.
+        let ds = 0.5 * x.lo / x.hi * (pdf - 1.0 - s);
+        let yv = Dd::new(v) + Dd::new(s) * v + ds * v;
+        let f = (center - c * yv).hi;
+        let d = f / (c.hi * pdf);
+        let dv = d / (1.0 - d * (a - 1.0) * v / w);
+        let h = dv.abs();
+        let k = a * x.hi;
+        // Limit the step to min(v, w/v)/64 and the cubic remainder to relative eps/128 in t.
+        // The inverse change of variable to t amplifies a relative error in v by 1/w.
+        let truncation = 16.0 * (a - 1.0).abs() * (1.0 + k) * h * h * h / (w * w);
+        if h <= STEP_FRACTION * v.min(w / v) && truncation <= (f64::EPSILON / 128.0) * v * w {
+            let v = Dd::new(v) + dv;
+            return Some((sn * v / (Dd::ONE - v * v).sqrt()).hi);
+        }
+        v += dv;
     }
     None
 }
