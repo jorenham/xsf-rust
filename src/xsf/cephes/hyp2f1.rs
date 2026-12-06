@@ -1530,9 +1530,10 @@ fn hyp2f1_euler(
     // as the paths above can be more accurate)
     let rescue = tiny_c && !y.is_finite() && !euler.is_finite();
     if rescue && let Some(value) = hyp2f1_poly_dd(c - a, c - b, c, x).and_then(rescale) {
-        return value;
+        value
+    } else {
+        euler
     }
-    euler
 }
 
 /// Apply the gamma coefficients to the inner values multiplied by their powers of `-x`.

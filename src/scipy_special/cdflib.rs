@@ -694,9 +694,10 @@ pub fn chndtri(p: f64, df: f64, nc: f64) -> f64 {
             && k >= 0
             && let Some(x) = chndtri_newton(p, df, &nch, ln_norm, residual)
         {
-            return x;
+            x
+        } else {
+            find_positive_root_from(residual, k, DENORM_MIN, f64::MAX, true)
         }
-        find_positive_root_from(residual, k, DENORM_MIN, f64::MAX, true)
     })
 }
 

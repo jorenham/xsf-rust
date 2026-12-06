@@ -1121,14 +1121,15 @@ fn lopez_temme_series(a: f64, b: f64, c: f64, z: C64, retry: Option<f64>) -> Can
     if let Some(even) = even
         && even.cancellation <= 16.0
     {
-        return even;
+        even
+    } else {
+        // Unlike in xsf, keep the even sum if the paired sum fails, or else restart term by term.
+        lopez_temme_paired(a, b, c, z, HYP2F1_MAXITER)
+            .or(even)
+            .unwrap_or_else(|| {
+                series_eval_lopez_temme(lopez_temme_series_generator(a, b, c, z), c, retry)
+            })
     }
-    // Unlike in xsf, keep the even sum if the paired sum fails, or else restart term by term.
-    lopez_temme_paired(a, b, c, z, HYP2F1_MAXITER)
-        .or(even)
-        .unwrap_or_else(|| {
-            series_eval_lopez_temme(lopez_temme_series_generator(a, b, c, z), c, retry)
-        })
 }
 
 /// `prefactor` times the Lopez-Temme series of `p, q, c, z`, re-summed more accurately when the
