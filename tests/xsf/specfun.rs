@@ -2187,6 +2187,16 @@ fn test_hyp1f1_large_positive_x_roundoff() {
 }
 
 #[test]
+fn test_hyp1f1_neg_x_cancellation() {
+    // Arb at 256 bits.
+    xsref::np_assert_allclose!(
+        [xsf::hyp1f1(9.2, 1.5, -11.3)],
+        [-8.666_806_374_880_301e-5],
+        rtol = 1e-15
+    );
+}
+
+#[test]
 fn test_hyp1f1_large_neg_x() {
     // Arb; by the asymptotic expansion (DLMF 13.7.2), and these were off by 1.5e-12, 2.2e-10, 9.4e-9,
     // NaN, NaN, and 2.9e-9 (`b < 0` with `b - a > 0`)
