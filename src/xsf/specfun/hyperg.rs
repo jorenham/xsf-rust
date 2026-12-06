@@ -22,7 +22,7 @@ use crate::xsf::bessel::cyl_bessel_j_f64;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
+    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_sum,
 };
 use crate::xsf::cephes::rgamma;
 use crate::xsf::cexpm1;
@@ -1242,9 +1242,22 @@ fn hyp1f1_sum<T: Term, const NEG_B_TRIAL: bool>(
     abs_z: f64,
     next_term: impl Fn(T, f64) -> T,
     scale: T,
+    log_scale: f64,
+    degree: Option<i32>,
+) -> Option<(T, f64)> {
+    hyp1f1_sum_impl::<T, NEG_B_TRIAL, false>(a, b, abs_z, next_term, scale, log_scale, degree)
+}
+
+fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
+    a: f64,
+    b: f64,
+    abs_z: f64,
+    next_term: impl Fn(T, f64) -> T,
+    scale: T,
     mut log_scale: f64,
     degree: Option<i32>,
 ) -> Option<(T, f64)> {
+    let scale_threshold = 1e250 / if CERTIFY { 2.0 } else { 1.0 };
     // the term `tn` as scaled `k` times by `rescale_term`
     let (mut t, mut k) = (scale, 0);
     let mut sum = scale;
@@ -1265,7 +1278,10 @@ fn hyp1f1_sum<T: Term, const NEG_B_TRIAL: bool>(
             err_scale * norm
         };
         err += (n + 2.0) * err_norm;
-        if log_scale < 0.0 && err > 1e250 {
+        if log_scale < 0.0 && err > scale_threshold {
+            if CERTIFY {
+                return None;
+            }
             let s = log_scale.max(-600.0);
             log_scale -= s;
             let s = s.exp();
@@ -1277,7 +1293,17 @@ fn hyp1f1_sum<T: Term, const NEG_B_TRIAL: bool>(
             continue;
         }
         let sum_norm = sum.norm();
-        let converged = last || norm <= T::EPS * sum_norm;
+        let cutoff = T::EPS * sum_norm;
+        // Bound both DD paths' roundoff by 128 eps64^2 (n+2) sum (j+1) |t_j|.
+        let difference = if CERTIFY {
+            (128.0 * EPSILON_SQ) * (n + 2.0) * err
+        } else {
+            0.0
+        };
+        if CERTIFY && (norm - cutoff).abs() <= 8.0 * f64::EPSILON * cutoff + T::EPS * difference {
+            return None;
+        }
+        let converged = last || norm <= cutoff;
         let rounding_error = (roundoff / err_scale) * err;
         if NEG_B_TRIAL && !rounding_error.is_finite() {
             return None;
@@ -1301,7 +1327,11 @@ fn hyp1f1_sum<T: Term, const NEG_B_TRIAL: bool>(
             } else {
                 q.map_or(f64::INFINITY, |q| norm * q / (1.0 - q))
             };
-            let bound = rounding_error + tail;
+            let bound = if CERTIFY {
+                2.0 * (difference + tail.abs())
+            } else {
+                rounding_error + tail
+            };
             // Unlike in xsf, keep a rejected partial sum once its tail fits in the roundoff estimate.
             if !(converged
                 || tail <= rounding_error
@@ -1476,9 +1506,33 @@ fn chgm_series(a: f64, b: f64, x: f64, x0: f64) -> Option<(f64, f64)> {
 
 /// `chgm_series` in double-double, with `log_scale = min(x0, 0)`.
 fn chgm_series_dd(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(f64, f64)> {
-    let next_term = |t, n| t * (a + n) * x / ((b + n) * (n + 1.0));
-    hyp1f1_sum::<_, false>(a.hi, b.hi, x, next_term, Dd::ONE, x0.min(0.0), None)
-        .map(|(hg, err)| (hg.hi, err))
+    chgm_sum_dd::<false>(a, b, x, x0, Dd::div).map(|(hg, err)| (hg.hi, err))
+}
+
+fn div_dd_one_correction(num: Dd, den: Dd) -> Dd {
+    // Leave room for both product residuals and the two quotient corrections.
+    const MIN: f64 = pow2(-880);
+    const MAX: f64 = f64::EPSILON / f64::MIN_POSITIVE;
+    let q = num.hi / den.hi;
+    let range = MIN..MAX;
+    if !(range.contains(&num.hi.abs()) && range.contains(&q.abs())) {
+        return Dd::NAN;
+    }
+    let (p, e) = two_prod(den.hi, q);
+    let r = (num.hi - p) + (num.lo - (e + den.lo * q));
+    let (hi, lo) = quick_two_sum(q, r / den.hi);
+    Dd { hi, lo }
+}
+
+fn chgm_sum_dd<const CERTIFY: bool>(
+    a: Dd,
+    b: Dd,
+    x: f64,
+    x0: f64,
+    div: impl Fn(Dd, Dd) -> Dd,
+) -> Option<(Dd, f64)> {
+    let next_term = |t: Dd, n: f64| div(t * (a + n) * x, (b + n) * (n + 1.0));
+    hyp1f1_sum_impl::<_, false, CERTIFY>(a.hi, b.hi, x, next_term, Dd::ONE, x0.min(0.0), None)
 }
 
 /// Dominant endpoint of M(a, b, x) for a < b and MAXLOG/2 < x <= MAXLOG.
@@ -1652,7 +1706,18 @@ fn chgm_neg_x_series(x: f64, a: f64, b: f64) -> Option<f64> {
 }
 
 fn chgm_neg_x_checked_series(x: f64, ak: Dd, b: f64) -> Option<f64> {
-    let (hg, err) = chgm_series_dd(ak, Dd::new(b), -x, x)?;
+    let b = Dd::new(b);
+    if (f64::EPSILON..=-4.0 * GRADUAL_EXP_X0).contains(&-x)
+        && let Some((sum, err)) = chgm_sum_dd::<true>(ak, b, -x, x, div_dd_one_correction)
+    {
+        let value = sum.hi.abs();
+        if value.is_normal()
+            && sum.lo.abs() + err + 64.0 * DENORM_MIN < 0.5 * (value - value.next_down())
+        {
+            return Some(sum.hi);
+        }
+    }
+    let (hg, err) = chgm_series_dd(ak, b, -x, x)?;
     (hg.is_finite() && err <= f64::EPSILON * hg.abs()).then_some(hg)
 }
 
@@ -3974,6 +4039,27 @@ mod tests {
             assert_eq!(chgm_large_x_asymptotic(Dd::new(a), Dd::new(b), x), Some(expected));
         }
         assert_eq!(chgm_large_x_asymptotic(Dd::new(5.5), Dd::new(100.0), 420.0), None);
+    }
+
+    #[test]
+    fn test_hyp1f1_checked_series_bits() {
+        let eps = f64::EPSILON;
+        let tiny = f64::MIN_POSITIVE;
+        for (a, b, x, bits) in [
+            // Residual underflow.
+            (1.0, 1.25 * tiny, -tiny, 0x3fc9_9999_9999_9998),
+            // Both paths use the same rounded exponential factor.
+            (1e-17, -0.5, -51.0, 0x3ff0_0000_0000_0001),
+            // Reject the fast sum near the convergence cutoff.
+            (1.0, 2.0 * eps / 3.0, -2.0 * eps, 0xbfff_ffff_ffff_fffb),
+            // Reject the fast sum before the full series gradually scales it.
+            (1.0, -0.5, -580.0, 0xbf65_4730_641a_772a),
+            // Reject the fast sum with substantial cancellation.
+            (35.43, 0.4954, -56.74, 0x3d48_85c4_a869_76c9),
+        ] {
+            assert_eq!(crate::hyp1f1(a, b, x).to_bits(), bits);
+        }
+        assert!(super::chgm_neg_x_series(-56.74, 35.43, 0.4954).is_none());
     }
 
     #[test]
