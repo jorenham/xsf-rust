@@ -185,7 +185,7 @@ pub(super) fn box_probability(lower: &[f64], upper: &[f64], cov: &[f64], df: f64
         return p * value;
     }
     if let Some(value) = (!student && m >= 4)
-        .then(|| normal_one_factor_probability(&cov, &bounds))
+        .then(|| factor_box_probability(&cov, &bounds))
         .flatten()
     {
         return p * value;
@@ -641,18 +641,18 @@ fn one_factor_loadings(cov: &[f64], n: usize) -> Option<Vec<(f64, f64)>> {
     Some(factors)
 }
 
-/// Loadings, independent residual scales, and quadrature for a common Gaussian factor.
-pub(super) struct OneFactor {
-    factors: Vec<(f64, f64)>,
-    grid: Vec<(f64, f64)>,
+/// Loadings, independent residual scales, and quadrature nodes for a common Gaussian factor.
+pub(super) struct FactorGrid {
+    loadings: Vec<(f64, f64)>,
+    nodes: Vec<(f64, f64)>,
     bandwidth: f64,
 }
 
-impl OneFactor {
+impl FactorGrid {
     pub(super) fn new(cov: &[f64], n: usize, max_nodes: usize) -> Option<Self> {
-        let factors = one_factor_loadings(cov, n)?;
-        let bandwidth: f64 = factors.iter().map(|(l, s)| (l / s).powi(2)).sum();
-        let grid = if bandwidth == 0.0 {
+        let loadings = one_factor_loadings(cov, n)?;
+        let bandwidth: f64 = loadings.iter().map(|(l, s)| (l / s).powi(2)).sum();
+        let nodes = if bandwidth == 0.0 {
             vec![(0.0, 1.0)]
         } else {
             // On Im(z)=v the L1 norm of the integrand is <= exp((1 + bandwidth)*v^2/2).
@@ -672,14 +672,14 @@ impl OneFactor {
                 .collect()
         };
         Some(Self {
-            factors,
-            grid,
+            loadings,
+            nodes,
             bandwidth,
         })
     }
 
-    pub(super) fn sites(&self) -> usize {
-        self.grid.len()
+    pub(super) fn node_count(&self) -> usize {
+        self.nodes.len()
     }
 
     pub(super) fn integration_error(&self) -> f64 {
@@ -690,27 +690,30 @@ impl OneFactor {
         }
     }
 
-    pub(super) fn probability(&self, bounds: &[StandardizedBounds], scale: f64) -> f64 {
-        self.grid
+    pub(super) fn box_mass(&self, bounds: &[StandardizedBounds], scale: f64) -> f64 {
+        self.nodes
             .iter()
             .map(|&(z, w)| {
-                bounds.iter().zip(&self.factors).fold(w, |p, (b, &(l, s))| {
-                    p * b.scaled(scale).conditional_normal(l * z, s).mass
-                })
+                bounds
+                    .iter()
+                    .zip(&self.loadings)
+                    .fold(w, |p, (b, &(l, s))| {
+                        p * b.scaled(scale).conditional_normal(l * z, s).mass
+                    })
             })
             .sum()
     }
 }
 
-/// Integrate a normal one-factor box if the grid meets the relative error target.
-fn normal_one_factor_probability(cov: &[f64], bounds: &[StandardizedBounds]) -> Option<f64> {
+/// Integrate a one-factor box if the grid meets the relative error target.
+fn factor_box_probability(cov: &[f64], bounds: &[StandardizedBounds]) -> Option<f64> {
     let n = bounds.len();
     let max_nodes = BOX_POINT_BUDGET.min(CONDITIONAL_EVALUATION_BUDGET / n) / 2;
-    let factor = OneFactor::new(cov, n, max_nodes)?;
-    let p = factor.probability(bounds, 1.0);
+    let grid = FactorGrid::new(cov, n, max_nodes)?;
+    let p = grid.box_mass(bounds, 1.0);
     // Pinsker bounds the covariance error by the Frobenius norm after residual scaling.
-    let covariance_error = 16.0 * f64::EPSILON * (n as f64 + factor.bandwidth);
-    let error = factor.integration_error() + covariance_error;
+    let covariance_error = 16.0 * f64::EPSILON * (n as f64 + grid.bandwidth);
+    let error = grid.integration_error() + covariance_error;
     (error <= BOX_RELATIVE_TOLERANCE * (p - error)).then(|| p.clamp(0.0, 1.0))
 }
 

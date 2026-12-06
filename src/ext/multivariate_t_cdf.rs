@@ -1,7 +1,7 @@
 use core::f64::consts::{FRAC_1_SQRT_2, PI, SQRT_2, TAU};
 
 use super::multivariate_normal_cdf::{
-    BOX_RELATIVE_TOLERANCE, FACTOR_TAIL, INITIAL_POINTS_PER_SHIFT, OneFactor, RadialLattice,
+    BOX_RELATIVE_TOLERANCE, FACTOR_TAIL, FactorGrid, INITIAL_POINTS_PER_SHIFT, RadialLattice,
     SUBTRACTION_CANCELLATION_THRESHOLD, StandardizedBounds, U, box_probability, cubic_coordinate,
     gaussian_cutoff, hypot_norm, integrate_box, multivariate_normal_cdf,
 };
@@ -72,7 +72,7 @@ pub(super) fn student_box_probability(
     if chi.log_scale < DENORM_MIN.ln() {
         return 0.0;
     }
-    one_factor_probability(cov, bounds, chi, budget).unwrap_or_else(|remaining| {
+    student_factor_box_probability(cov, bounds, chi, budget).unwrap_or_else(|remaining| {
         let proposal = chi.lattice_proposal();
         let sample = |u, weight: &mut f64| chi.sample(u, proposal, weight);
         let radial = RadialLattice {
@@ -363,7 +363,7 @@ fn box_distance_bound(chol: &[f64], bounds: &[StandardizedBounds]) -> f64 {
 }
 
 /// Integrate one-factor boxes or return the remaining lattice budget.
-fn one_factor_probability(
+fn student_factor_box_probability(
     cov: &[f64],
     bounds: &[StandardizedBounds],
     chi: Chi,
@@ -371,23 +371,23 @@ fn one_factor_probability(
 ) -> Result<f64, usize> {
     // A refinement replaces one Kronrod panel by two. Reserve half the budget for a possible retry.
     let max_nodes = budget / (2 * KRONROD_POINTS);
-    let factor = OneFactor::new(cov, bounds.len(), max_nodes).ok_or(budget)?;
-    let sites = factor.sites();
-    let panels = (max_nodes / sites).div_ceil(2);
+    let grid = FactorGrid::new(cov, bounds.len(), max_nodes).ok_or(budget)?;
+    let nodes = grid.node_count();
+    let panels = (max_nodes / nodes).div_ceil(2);
     let radial_integrand = |u| {
         let mut w = 1.0;
         let s = chi.sample(u, None, &mut w);
-        w * factor.probability(bounds, s)
+        w * grid.box_mass(bounds, s)
     };
     let (p, error, used) =
         quad_with_limit(radial_integrand, 0.0, 1.0, 0.0, BOX_RELATIVE_TOLERANCE, panels);
     // Retry if the angular bound obscures the result or the radial rule loses half the
     // target digits.
-    let angular_error = factor.integration_error();
+    let angular_error = grid.integration_error();
     let angular_ok = angular_error == 0.0 || angular_error < BOX_RELATIVE_TOLERANCE * p;
     if p > 0.0 && angular_ok && error <= BOX_RELATIVE_TOLERANCE.sqrt() * p {
         Ok(p.clamp(0.0, 1.0))
     } else {
-        Err(budget - used * KRONROD_POINTS * sites)
+        Err(budget - used * KRONROD_POINTS * nodes)
     }
 }
