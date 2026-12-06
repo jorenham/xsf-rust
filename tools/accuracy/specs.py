@@ -6447,8 +6447,7 @@ for f, r in [
 section("Noncentral hypergeometric", 3)
 
 
-def fisher_mode(m, n, draws, odds):
-    a, b = max(0, draws - (m - n)), min(n, draws)
+def fisher_mode(m, n, draws, odds, a, b):
     while a < b:
         k = (a + b) // 2
         if odds * (n - k) * (draws - k) > (k + 1) * (m - n - draws + k + 1):
@@ -6459,10 +6458,13 @@ def fisher_mode(m, n, draws, odds):
 
 
 def r_fisher(x, m, n, draws, odds, kind):
-    x, m, n, draws = map(int, (x, m, n, draws))
+    m, n, draws = map(int, (m, n, draws))
     offset = m - n - draws
     lo, hi = max(0, -offset), min(n, draws)
-    a, b = {"pmf": (x, x), "cdf": (lo, x), "sf": (x + 1, hi)}[kind]
+    if kind == "pmf" and (not lo <= x <= hi or x != math.floor(x)):
+        return mp.mpf(0)
+    x = math.floor(x) if math.isfinite(x) else x
+    a, b = {"pmf": (x, x), "cdf": (lo, min(x, hi)), "sf": (max(x + 1, lo), hi)}[kind]
     if m <= 10**5:
         num, den = float(odds).as_integer_ratio()
         # Clear the common denominator den**(hi-lo) after factoring out odds**lo.
@@ -6478,7 +6480,7 @@ def r_fisher(x, m, n, draws, odds, kind):
         q = Fraction(part, total)
         return mp.mpf(q.numerator) / q.denominator
 
-    mode = fisher_mode(m, n, draws, odds)
+    mode = fisher_mode(m, n, draws, odds, lo, hi)
     log_odds = mp.log(odds)
 
     def log_weight(k):
@@ -6520,7 +6522,7 @@ def fisher_domain(pop: Dist, region: str, count: int, *, wide: bool = False) -> 
         if region == "support":
             x = rng.randint(lo, hi)
         else:
-            mode = fisher_mode(m, n, draws, w)
+            mode = fisher_mode(m, n, draws, w, lo, hi)
             # Approximate the width using the curvature at the mode.
             sd = 1 / math.sqrt(
                 sum(
@@ -6536,26 +6538,32 @@ def fisher_domain(pop: Dist, region: str, count: int, *, wide: bool = False) -> 
             x = min(max(round(mode + z * sd), lo), hi)
         return x, m, n, draws, w
 
-    reds = "[M/4, 3M/4]" if wide else "[1, min(M, 1024)]"
+    reds = "[⌊M/4⌋, ⌊3M/4⌋]" if wide else "[1, min(M, 1024)]"
+    draws_label = ", N in [1, M]" if wide else ""
+    draws_pretty = f", {nobreak('N', IN, '[1, M]')}" if wide else ""
     return D(
         sampler=sample,
-        label=f"M in {pop.desc()}, n in {reds}, odds in {odds.desc()}, x in {region}",
+        label=f"M in {pop.desc()}, n in {reds}{draws_label}, odds in {odds.desc()}, x in {region}",
         pretty=f"{nobreak('M', IN, pop.pretty())}"
         + (" (log)" if isinstance(pop, ILU) else "")
-        + f", {nobreak('n', IN, reds)}, {nobreak('odds', IN, odds.pretty())} (log), x in {region}",
+        + f", {nobreak('n', IN, reds)}{draws_pretty}, {nobreak('odds', IN, odds.pretty())} (log), x in {region}",
         n=count,
     )
 
+
+fisher_domains = (
+    fisher_domain(Int(1, 100), "support", 1000),
+    fisher_domain(ILU(10**3, 10**5), "bulk", 200),
+    fisher_domain(ILU(10**3, 10**5), "tails", 200),
+    fisher_domain(ILU(10**6, 10**9), "bulk", 200),
+)
 
 for kind in ("pmf", "cdf", "sf"):
     add(
         f"nchypergeom_fisher_{kind}",
         "x M n N odds",
         lambda x, m, n, draws, odds, kind=kind: r_fisher(x, m, n, draws, odds, kind),
-        fisher_domain(Int(1, 100), "support", 1000),
-        fisher_domain(ILU(10**3, 10**5), "bulk", 200),
-        fisher_domain(ILU(10**3, 10**5), "tails", 200),
-        fisher_domain(ILU(10**6, 10**9), "bulk", 200),
+        *fisher_domains,
         *(
             [fisher_domain(ILU(10**6, 10**9), "bulk", 32, wide=True)]
             if kind == "pmf"

@@ -1,11 +1,11 @@
-use crate::utils::{MIN_SUBNORMAL_EXP, pow2};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod};
+use crate::utils::{DENORM_MIN, MIN_SUBNORMAL_EXP, pow2};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, two_prod};
 
 /// Keep odds and the running term within a quarter of the binary64 exponent range.
 const SCALE_EXP: i32 = f64::MAX_EXP / 4;
 /// Below half the least subnormal even after summing up to 2^31 terms.
 const ZERO_EXP: i32 = MIN_SUBNORMAL_EXP - 32;
-/// Bound each omitted sum to 1/16 of binary64 epsilon.
+/// Numerator and normalizer truncation together spend about EPSILON/8 before final rounding.
 const SUM_TOL: f64 = f64::EPSILON / 16.0;
 
 /// Fisher urn counts and binary-scaled odds.
@@ -46,7 +46,7 @@ impl Fisher {
         while lo < hi {
             let x = lo + (hi - lo) / 2;
             let (a, b) = self.ratio_factors(x);
-            if a > b {
+            if (a - b).hi > 0.0 {
                 lo = x + 1;
             } else {
                 hi = x;
@@ -112,16 +112,6 @@ enum Probability {
     Upper,
 }
 
-/// Round a scaled probability, retaining the low word for subnormal rounding.
-fn round_probability(x: Dd, e: i32) -> f64 {
-    let y = ldexp_f64(x.hi, e);
-    if y <= f64::MIN_POSITIVE {
-        x.ldexp(e - MIN_SUBNORMAL_EXP).round_subnormal_units()
-    } else {
-        y
-    }
-}
-
 /// Validate the arguments and evaluate a mass or a tail.
 fn fisher(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probability) -> f64 {
     if !(0.0..=f64::from(i32::MAX)).contains(&m)
@@ -170,7 +160,7 @@ fn fisher(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probability) -> f
         shift,
     };
     let mode = urn.mode(lo, hi);
-    let k = x.floor() as i32;
+    let k = x as i32;
     let lower = k < mode;
     let (start, end, other, step) = if lower {
         (k, lo, hi, -1)
@@ -187,7 +177,13 @@ fn fisher(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probability) -> f
     let rest = other + prefix - 1.0;
     // Once rescaled, the tail is below the normalization's error budget.
     let total = if e == 0 { rest + tail } else { rest };
-    let p = round_probability(if mass { w } else { tail } / total, e);
+    let mut p = (if mass { w } else { tail }) / total;
+    if urn.shift != 0 && e <= f64::MIN_EXP && p.lo == 0.0 {
+        // The shifted tail starts past the mode, so its omitted ratios are smaller.
+        // Keep the sign of the correction for subnormal ties.
+        p.lo = -DENORM_MIN;
+    }
+    let p = p.ldexp_rounded(e);
     if mass {
         return p;
     }
@@ -203,12 +199,17 @@ fn fisher(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probability) -> f
 /// Probability mass function of Fisher's noncentral hypergeometric distribution
 ///
 /// # Definition
-/// $$ p_X(x) =
-/// \frac{\binom{n}{x}\binom{M-n}{N-x}\omega^x}
-/// {\sum_{k=L}^{U}\binom{n}{k}\binom{M-n}{N-k}\omega^k} $$
 ///
-/// where $M$ is the population size, $n$ is the number of red items, $N$ is the
-/// number drawn, and $\omega$ is the odds ratio.
+/// $$
+/// p_X(x) =
+/// \frac{\binom{n}{x}\binom{M-n}{N-x}\omega^x}
+/// {\sum\_{k=L}^{U}\binom{n}{k}\binom{M-n}{N-k}\omega^k},
+/// \qquad 0 < \omega < \infty,
+/// $$
+///
+/// where $M$ is the population size (`m`), $n$ is the number of red items, $N$ is the
+/// number drawn (`draws`), and $\omega$ (`odds`) is the odds ratio for drawing a red item
+/// versus a non-red item.
 ///
 /// - Support: integers from $L = \max(0, N-(M-n))$ to $U = \min(n,N)$.
 /// - Zero off the support. Odds $0$ and $+\infty$ give point masses at $L$ and $U$.
@@ -216,6 +217,7 @@ fn fisher(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probability) -> f
 ///   $0 \le M \le 2^{31}-1$, $0 \le n,N \le M$, and $\omega \ge 0$.
 ///
 /// # See also
+///
 /// - [`nchypergeom_fisher_cdf`]: Cumulative distribution function
 /// - [`nchypergeom_fisher_sf`]: Survival function
 #[must_use]
@@ -226,7 +228,8 @@ pub fn nchypergeom_fisher_pmf(x: f64, m: f64, n: f64, draws: f64, odds: f64) -> 
 /// Cumulative distribution function of Fisher's noncentral hypergeometric distribution
 ///
 /// # Definition
-/// $$ P(X \le x) = \sum_{k=L}^{\min(\lfloor x\rfloor,U)} p_X(k) $$
+///
+/// $$ P(X \le x) = \sum\_{k=L}^{\min(\lfloor x\rfloor,U)} p_X(k) $$
 ///
 /// where $p_X$ is the [probability mass function](nchypergeom_fisher_pmf) for
 /// population size $M$, $n$ red items, $N$ draws, and odds ratio $\omega$.
@@ -237,6 +240,7 @@ pub fn nchypergeom_fisher_pmf(x: f64, m: f64, n: f64, draws: f64, odds: f64) -> 
 ///   $0 \le M \le 2^{31}-1$, $0 \le n,N \le M$, and $\omega \ge 0$.
 ///
 /// # See also
+///
 /// - [`nchypergeom_fisher_pmf`]: Probability mass function
 /// - [`nchypergeom_fisher_sf`]: Survival function
 #[must_use]
@@ -247,7 +251,8 @@ pub fn nchypergeom_fisher_cdf(x: f64, m: f64, n: f64, draws: f64, odds: f64) -> 
 /// Survival function of Fisher's noncentral hypergeometric distribution
 ///
 /// # Definition
-/// $$ P(X > x) = \sum_{k=\max(L,\lfloor x\rfloor+1)}^U p_X(k) $$
+///
+/// $$ P(X > x) = \sum\_{k=\max(L,\lfloor x\rfloor+1)}^U p_X(k) $$
 ///
 /// where $p_X$ is the [probability mass function](nchypergeom_fisher_pmf) for
 /// population size $M$, $n$ red items, $N$ draws, and odds ratio $\omega$.
@@ -258,6 +263,7 @@ pub fn nchypergeom_fisher_cdf(x: f64, m: f64, n: f64, draws: f64, odds: f64) -> 
 ///   $0 \le M \le 2^{31}-1$, $0 \le n,N \le M$, and $\omega \ge 0$.
 ///
 /// # See also
+///
 /// - [`nchypergeom_fisher_pmf`]: Probability mass function
 /// - [`nchypergeom_fisher_cdf`]: Cumulative distribution function
 #[must_use]

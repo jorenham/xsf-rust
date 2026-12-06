@@ -39,6 +39,7 @@ fn endpoints_and_small_tails() {
     assert_eq!(sf(0.0, 2.0, 1.0, 1.0, 1e-300), 1e-300);
     assert_eq!(sf(0.0, 3.0, 2.0, 1.0, f64::from_bits(1)), f64::from_bits(2));
     assert_eq!(sf(1.0, 4.0, 2.0, 2.0, 1e-160), 1e-320);
+    assert_eq!(sf(1.0, 11.0, 6.0, 2.0, 2.0_f64.powi(-537)), f64::from_bits(1));
 }
 
 #[test]
@@ -86,4 +87,10 @@ fn monotone_tails() {
             (prev_p, prev_q) = (p, q);
         }
     }
+}
+
+#[test]
+fn large_symmetric_urn() {
+    let (x, m, n, draws, odds) = (5e8 - 1.0, 2e9, 1e9, 1e9 - 1.0, 1.0);
+    assert_eq!([cdf(x, m, n, draws, odds), sf(x, m, n, draws, odds)], [0.5; 2]);
 }
