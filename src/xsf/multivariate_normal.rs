@@ -153,9 +153,9 @@ pub(crate) const LAGUERRE_W20: [f64; 20] = [
     1.656_456_612_499_023_3e-28,
 ];
 
-/// `P(X > h, Y > k)` by Gauss-Laguerre quadrature, if `-1 < r < 1`, `h > r k` and `k > r h`
-/// (i.e. the density on the region peaks at its corner `(h, k)`), and `d > 5` (see below).
-/// Returns `None` otherwise.
+/// `P(X > h, Y > k)` by Gauss-Laguerre quadrature when `h > r k`, `k > r h`, and `d > 5`.
+/// The gap preserves `1 + r` when the correlation rounds to `r = -1`. Returns `None`
+/// unless `1 + r` is positive and the corner and `d` conditions hold.
 ///
 /// - Since `h + k > 0`, `P = 0` at `r = -1`, so Plackett's identity gives
 ///   `P = int_-1^r phi2(h, k; s) ds`.
@@ -165,13 +165,19 @@ pub(crate) const LAGUERRE_W20: [f64; 20] = [
 ///   cancellation, and `f` smooth if `d = a (1 - r) / (2 (1 + r))` is large: its nearest
 ///   singularity is at `t = -d`. For `d > 5`, the quadrature error is ~1e-14 (plus the
 ///   rounding error of the exponent, ~1e-13 for tiny `P`).
-fn bivariate_normal_sf_tail(h: f64, k: f64, r: f64) -> Option<f64> {
-    if !(r > -1.0 && h > r * k && k > r * h && (h + k) * (h + k) * (1.0 - r) > 40.0 * (1.0 + r)) {
+fn bivariate_normal_sf_tail(h: f64, k: f64, r: f64, gap: f64) -> Option<f64> {
+    // Unlike in xsf, use the supplied gap for the small factor of 1 - r^2.
+    let (plus, minus) = if r < 0.0 {
+        (gap, 1.0 - r)
+    } else {
+        (1.0 + r, gap)
+    };
+    if !(plus > 0.0 && h > r * k && k > r * h && (h + k) * (h + k) * minus > 40.0 * plus) {
         return None;
     }
     let a = (h + k) * (h + k) / 4.0;
     let b = (h - k) * (h - k) / 4.0;
-    let w0 = 1.0 / (1.0 + r);
+    let w0 = 1.0 / plus;
     let mut sum = 0.0;
     for (&t, &wt) in LAGUERRE_X20.iter().zip(&LAGUERRE_W20) {
         let w = w0 + t / a;
@@ -191,13 +197,13 @@ fn bivariate_normal_sf_tail(h: f64, k: f64, r: f64) -> Option<f64> {
 ///   peaks at its corner `(h, k)`. Since `r > 0`, it is at most `P`, so this doesn't cancel.
 /// - But `phid(-h)` underflows to 0 for `h > 37.7`, e.g. at `(38, 34, 0.9)`, so a result
 ///   that isn't positive is left to the rule below.
-fn bivariate_normal_sf_edge(h: f64, k: f64, r: f64) -> Option<f64> {
+fn bivariate_normal_sf_edge(h: f64, k: f64, r: f64, gap: f64) -> Option<f64> {
     if !(r > 0.0 && r < 0.925) {
         return None;
     }
-    bivariate_normal_sf_tail(h, -k, -r)
+    bivariate_normal_sf_tail(h, -k, -r, gap)
         .map(|q| ndtr(-h) - q)
-        .or_else(|| bivariate_normal_sf_tail(-h, k, -r).map(|q| ndtr(-k) - q))
+        .or_else(|| bivariate_normal_sf_tail(-h, k, -r, gap).map(|q| ndtr(-k) - q))
         .filter(|&p| p > 0.0)
 }
 
@@ -216,6 +222,15 @@ fn bivariate_normal_sf_edge(h: f64, k: f64, r: f64) -> Option<f64> {
 /// - [`ndtr`](crate::ndtr): CDF of the standard normal distribution
 #[must_use]
 pub fn bivariate_normal_cdf(dh: f64, dk: f64, r: f64) -> f64 {
+    bivariate_normal_cdf_impl(dh, dk, r, None)
+}
+
+// Unlike in xsf, recover the gap from s2, the covariance-derived 1 - rho^2.
+pub(crate) fn bivariate_normal_cdf_with_residual(dh: f64, dk: f64, r: f64, s2: f64) -> f64 {
+    bivariate_normal_cdf_impl(dh, dk, r, Some(s2))
+}
+
+fn bivariate_normal_cdf_impl(dh: f64, dk: f64, r: f64, residual: Option<f64>) -> f64 {
     // Cumulative distribution function of the standard bivariate normal distribution.
     //
     // Return P(X <= dh, Y <= dk) for a standard bivariate normal vector
@@ -249,14 +264,15 @@ pub fn bivariate_normal_cdf(dh: f64, dk: f64, r: f64) -> f64 {
     if let Some(p) = bivariate_normal_sf_boundary(dh, dk, r) {
         return p;
     }
+    let gap = residual.map_or_else(|| 1.0 - r.abs(), |s2| s2 / (1.0 + r.abs()));
     // Unlike in xsf (scipy/xsf#360), the tail where the density peaks at the corner (h, k) is
     // computed without cancellation, see `bivariate_normal_sf_tail`
-    if let Some(p) = bivariate_normal_sf_tail(dh, dk, r) {
+    if let Some(p) = bivariate_normal_sf_tail(dh, dk, r, gap) {
         return p;
     }
     // Unlike in xsf (scipy/xsf#425), the tail where the density peaks on an edge is computed
     // from its complement, see `bivariate_normal_sf_edge`
-    if let Some(p) = bivariate_normal_sf_edge(dh, dk, r) {
+    if let Some(p) = bivariate_normal_sf_edge(dh, dk, r, gap) {
         return p;
     }
     // else, tp = 2*pi; h = dh; k = dk; hk = h*k; bvn = 0;
@@ -306,20 +322,19 @@ pub fn bivariate_normal_cdf(dh: f64, dk: f64, r: f64) -> f64 {
             k = -k;
             hk = -hk;
         }
-        if r.abs() < 1.0 {
-            // if abs(r) < 1, as = 1-r^2; a = sqrt(as); bs = (h-k)^2;
-            let as_ = 1.0 - r * r;
-            let mut a = as_.sqrt();
+        // Unlike in xsf, a positive residual can resolve correlations rounded to +/-1.
+        let s2 = residual.unwrap_or(1.0 - r * r);
+        if s2 > 0.0 {
+            let mut a = s2.sqrt();
             let bs = (h - k) * (h - k);
             // asr = -( bs/as + hk )/2; c = (4-hk)/8 ; d = (12-hk)/80;
-            let asr = -(bs / as_ + hk) / 2.0;
+            let asr = -(bs / s2 + hk) / 2.0;
             let c = (4.0 - hk) / 8.0;
             let d = (12.0 - hk) / 80.0;
             if asr > -100.0 {
                 // if asr > -100, bvn = a*exp(asr)*(1-c*(bs-as)*(1-d*bs)/3+c*d*as^2); end
-                bvn = a
-                    * asr.exp()
-                    * (1.0 - c * (bs - as_) * (1.0 - d * bs) / 3.0 + c * d * as_ * as_);
+                bvn =
+                    a * asr.exp() * (1.0 - c * (bs - s2) * (1.0 - d * bs) / 3.0 + c * d * s2 * s2);
             }
             if hk > -100.0 {
                 // if hk  > -100, b = sqrt(bs); sp = sqrt(tp)*phid(-b/a);

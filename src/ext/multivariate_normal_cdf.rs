@@ -5,7 +5,9 @@ use super::multivariate_t::{bivariate_t_cdf, trivariate_t_cdf_impl};
 use super::multivariate_t_cdf::{T_RELATIVE_TOLERANCE, student_box_probability, student_interval};
 use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, SQRT_TAU, neg_if_odd};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod, two_sum};
-use crate::xsf::{bivariate_normal_cdf, erfdiff, ndtr, ndtri, stdtr, trivariate_normal_cdf};
+use crate::xsf::{
+    bivariate_normal_cdf_with_residual, erfdiff, ndtr, ndtri, stdtr, trivariate_normal_cdf,
+};
 
 /// Binary64 unit roundoff.
 pub(super) const U: f64 = 0.5 * f64::EPSILON;
@@ -19,6 +21,10 @@ pub(super) const INITIAL_POINTS_PER_SHIFT: usize = 1 << 7;
 const TRIVARIATE_ABSOLUTE_TOLERANCE: f64 = 1e-14;
 /// Gap from unit correlation below which rounding can distort the specialized normal CDFs.
 const NEAR_UNIT_CORRELATION_THRESHOLD: f64 = 1e-14;
+// The compensated Schur residual has O(u²) absolute error in addition to relative rounding.
+const MIN_NORMAL_PAIR_RESIDUAL: f64 = U * U / BOX_RELATIVE_TOLERANCE;
+// The bivariate kernel drops terms below exp(-100), so smaller near-unit corners are integrated.
+const MIN_NEAR_UNIT_PAIR_CORNER: f64 = 3.720_075_976_020_836e-44 / U;
 // Allow 32u for correlation normalization and evaluation of the minors.
 const MIN_STUDENT_CORNER_RESIDUAL: f64 = 32.0 * U / T_RELATIVE_TOLERANCE;
 /// Switch to the error function difference if subtraction loses more than four bits.
@@ -82,7 +88,7 @@ const STANDARD_ERROR_MULTIPLIER: f64 = 3.0;
 ///
 /// # See also
 ///
-/// - [`bivariate_normal_cdf`]: CDF of the standard bivariate normal distribution
+/// - [`bivariate_normal_cdf`](crate::bivariate_normal_cdf): CDF of the standard bivariate normal distribution
 /// - [`trivariate_normal_cdf`]: CDF of the standard trivariate normal distribution
 #[must_use]
 pub fn multivariate_normal_cdf(lower: &[f64], upper: &[f64], cov: &[f64]) -> f64 {
@@ -533,10 +539,10 @@ fn low_dimensional_box_probability(
         [f64::NEG_INFINITY, f64::INFINITY]
     };
     let one_sided = [a[0], b[0], c[0]] == [f64::NEG_INFINITY; 3];
+    let pair_determinant = || schur_numerator(cov[0], cov[3], cov[1], cov[1]);
     if n == 2 && one_sided && a[1] == 0.0 && b[1] == 0.0 {
         // The orthant angle preserves the covariance residual near +/-1.
-        let d = schur_numerator(cov[0], cov[3], cov[1], cov[1]);
-        return Some(d.sqrt().atan2(-cov[1]) / TAU);
+        return Some(pair_determinant().sqrt().atan2(-cov[1]) / TAU);
     }
     let (r13, r23) = if n == 3 {
         (r(0, 2), r(1, 2))
@@ -545,25 +551,26 @@ fn low_dimensional_box_probability(
     };
     let student = df.is_finite();
     let student_residual = student.then(|| student_corner_min_residual(cov, n));
-    let unresolved = match student_residual {
-        Some(d) => d <= MIN_STUDENT_CORNER_RESIDUAL,
-        None => [r12, r13, r23]
-            .into_iter()
-            .any(|r| 1.0 - r.abs() < NEAR_UNIT_CORRELATION_THRESHOLD),
+    let normal_pair_residual = (n == 2 && !student).then(|| pair_determinant() / (cov[0] * cov[3]));
+    let near_unit = |r: f64| 1.0 - r.abs() < NEAR_UNIT_CORRELATION_THRESHOLD;
+    let unresolved = match (student_residual, normal_pair_residual) {
+        (Some(d), _) => d <= MIN_STUDENT_CORNER_RESIDUAL,
+        (_, Some(s2)) => s2 <= MIN_NORMAL_PAIR_RESIDUAL,
+        _ => [r12, r13, r23].into_iter().any(near_unit),
     };
     if unresolved {
         return None;
     }
-    let corner = |a, b, c| match (n, student) {
-        (2, true) => bivariate_t_cdf(a, b, r12, df),
-        (_, true) => trivariate_t_cdf_impl(
+    let corner = |a, b, c| match (normal_pair_residual, n, student) {
+        (Some(s2), _, _) => bivariate_normal_cdf_with_residual(a, b, r12, s2),
+        (_, 2, true) => bivariate_t_cdf(a, b, r12, df),
+        (_, _, true) => trivariate_t_cdf_impl(
             [a, b, c],
             [r12, r13, r23],
             df,
             Some(CORNER_CANCELLATION_THRESHOLD.sqrt()),
         ),
-        (2, false) => bivariate_normal_cdf(a, b, r12),
-        (_, false) => trivariate_normal_cdf(a, b, c, r12, r13, r23, TRIVARIATE_ABSOLUTE_TOLERANCE),
+        _ => trivariate_normal_cdf(a, b, c, r12, r13, r23, TRIVARIATE_ABSOLUTE_TOLERANCE),
     };
     let (mut value, mut total) = (0.0, 0.0);
     for (i, a) in a.into_iter().enumerate() {
@@ -586,7 +593,10 @@ fn low_dimensional_box_probability(
     } else {
         TRIVARIATE_ABSOLUTE_TOLERANCE
     };
-    ((!student && n == 2 && one_sided) || value > (CORNER_CANCELLATION_THRESHOLD * total).max(tol))
+    let accept_one_sided_pair = normal_pair_residual.is_some()
+        && one_sided
+        && (value >= MIN_NEAR_UNIT_PAIR_CORNER || !near_unit(r12));
+    (accept_one_sided_pair || value > (CORNER_CANCELLATION_THRESHOLD * total).max(tol))
         .then_some(value.clamp(0.0, 1.0))
         .filter(|p| p.is_finite())
         // The log-density slope amplifies residual rounding in the tail.
