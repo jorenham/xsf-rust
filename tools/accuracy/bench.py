@@ -50,6 +50,7 @@ from domain_diff import (
 from scipy import special as sp
 from scipy import stats as st
 from scipy.stats._mannwhitneyu import _MWU  # pyrefly: ignore [missing-module-attribute]
+from scipy.stats._mstats_basic import _kendall_p_exact  # pyrefly: ignore [missing-module-attribute]
 from scipy.stats._stats_py import _attempt_exact_2kssamp  # pyrefly: ignore [missing-module-attribute]
 
 import accuracy
@@ -172,6 +173,27 @@ def kolmogn2(
     )
 
 
+def kendalltau(
+    n: np.ndarray, d: np.ndarray, *, upper: bool = False, normal: bool = False
+) -> object:
+    def tail(n: int, d: float) -> float:
+        degree = n * (n - 1) // 2
+        k = degree - math.ceil(d) if upper else math.floor(d)
+        if k < 0:
+            return 0.0
+        if k >= degree:
+            return 1.0
+        if normal:
+            # SciPy's tie-free asymptotic p-value, in discordant-pair units.
+            sigma = math.sqrt(n * (n - 1) * (2 * n + 5) / 72)
+            return float(sp.ndtr((k - degree / 2) / sigma))
+        return float(_kendall_p_exact(n, degree - k, "greater"))
+
+    return np.fromiter(
+        (tail(int(a), k) for a, k in zip(n, d, strict=True)), dtype=float, count=len(d)
+    )
+
+
 def mannwhitneyu(
     m: np.ndarray, n: np.ndarray, u: np.ndarray, *, upper: bool = False
 ) -> object:
@@ -212,6 +234,10 @@ SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
     "geninvgauss_logpdf": st.geninvgauss.logpdf,
     "geninvgauss_pdf": st.geninvgauss.pdf,
     "hyp0f0": np.exp,
+    "kendalltau": kendalltau,
+    "kendalltau_large": partial(kendalltau, normal=True),
+    "kendalltauc": partial(kendalltau, upper=True),
+    "kendalltauc_large": partial(kendalltau, upper=True, normal=True),
     "kolmogc": st.kstwobign.cdf,
     "kolmogci": st.kstwobign.ppf,
     "kolmogp": kolmogp,
@@ -250,6 +276,8 @@ SCIPY_INT_ARGS: Final = {
     # These custom samplers also leave dom.dists empty.
     "assoc_legendre_p": (0, 1),
     "assoc_legendre_p_norm": (0, 1),
+    "kendalltau": (0,),
+    "kendalltauc": (0,),
     "mannwhitneyu": (0, 1),
     "mannwhitneyuc": (0, 1),
     "sph_harm_y": (0, 1),
@@ -634,6 +662,7 @@ def scipy_call(
         return None
     target = (
         SCIPY_ALIASES.get(dom.call)
+        or (dom.call if dom.call in SCIPY_WRAPPERS else None)
         or SCIPY_ALIASES.get(spec.name)
         or SCIPY_ALIASES.get(name, name)
     )

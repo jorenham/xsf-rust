@@ -240,6 +240,8 @@ lists the functions that SciPy computes with another library than xsf.
 | [`keip_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.keip_zeros.html)                     | `keip_zeros`                                        |
 | [`kelvin`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kelvin.html)                             | `kelvin`                                            |
 | [`kelvin_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kelvin_zeros.html)                 | `kelvin_zeros`                                      |
+|                                                                                                                        | `kendalltau`                                        |
+|                                                                                                                        | `kendalltauc`                                       |
 | [`ker`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ker.html)                                   | `ker`                                               |
 | [`ker_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ker_zeros.html)                       | `ker_zeros`                                         |
 | [`kerp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kerp.html)                                 | `kerp`                                              |
