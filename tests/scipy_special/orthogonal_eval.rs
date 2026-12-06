@@ -108,6 +108,50 @@ fn test_eval_jacobi_fractional_real_near_minus_one() {
 }
 
 #[test]
+fn test_eval_jacobi_left_connection() {
+    // Arb at the exact binary64 inputs. The first pair straddles the cancellation guard.
+    let actual = [
+        eval_jacobi(38.79, 4.74, 2.885, -0.9922),
+        eval_jacobi(6.074, 6.118, 3.004, -0.9265),
+        // The unscaled singular power overflows.
+        eval_jacobi(15.9, -0.75, 26.45, -1.0 + 1.5e-12),
+    ];
+    let expected = [-92.899_803_982_354_04, 26.904_111_485_619_9, 2.093_353_501_844_203_2e307];
+    np_assert_allclose!(actual, expected, rtol = 5e-15);
+}
+
+#[test]
+fn test_eval_sh_jacobi_left_connection() {
+    // Arb at the original shifted arguments.
+    let actual = [
+        eval_sh_jacobi(34.15, 6.77, 0.8436, 4.492e-5),
+        // Here 2x - 1 rounds to -1.
+        eval_sh_jacobi(2.5, -1.0 + f64::EPSILON, 0.5, 1e-20),
+    ];
+    let expected = [-18.152_970_039_719_613, -3.75e9];
+    np_assert_allclose!(actual, expected, rtol = 1e-15);
+}
+
+#[test]
+fn test_eval_jacobi_alpha_shift_overflow() {
+    let actual = eval_jacobi(23.75, -1.0, 22.920_776_618_947_32, -0.999_999_999_999_981_6);
+    // Arb at the exact binary64 inputs.
+    np_assert_allclose!([actual], [7.569_234_252_051_891e306], rtol = 1e-14);
+}
+
+#[test]
+fn test_eval_jacobi_alpha_shift_complex_overflow() {
+    // Arb gives -1.95e308 - 1.5i.
+    assert_eq!(eval_jacobi(1.0, -1.0, -4.0, c64(1.3e308, 1.0)), c64(f64::NEG_INFINITY, -1.5));
+}
+
+#[test]
+fn test_eval_sh_jacobi_left_connection_overflow() {
+    // Arb gives 2.723e308 at the unrounded complement.
+    assert_eq!(eval_sh_jacobi(7.093, -1.0 + f64::EPSILON, 19.76, 1e-16), f64::INFINITY);
+}
+
+#[test]
 fn test_eval_jacobi_fractional_real_interior() {
     // Arb at the exact binary64 inputs.
     let actual = [
