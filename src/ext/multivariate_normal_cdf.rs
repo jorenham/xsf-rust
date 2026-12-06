@@ -19,6 +19,8 @@ pub(super) const INITIAL_POINTS_PER_SHIFT: usize = 1 << 7;
 const TRIVARIATE_ABSOLUTE_TOLERANCE: f64 = 1e-14;
 /// Gap from unit correlation below which rounding can distort the specialized normal CDFs.
 const NEAR_UNIT_CORRELATION_THRESHOLD: f64 = 1e-14;
+// Allow 32u for correlation normalization and evaluation of the minors.
+const MIN_STUDENT_CORNER_RESIDUAL: f64 = 32.0 * U / T_RELATIVE_TOLERANCE;
 /// Switch to the error function difference if subtraction loses more than four bits.
 pub(super) const SUBTRACTION_CANCELLATION_THRESHOLD: f64 = 1.0 / 16.0;
 /// Reject low-dimensional corner sums whose cancellation amplifies rounding too much.
@@ -493,26 +495,22 @@ fn wide_box_probability(cov: &[f64], bounds: &[StandardizedBounds], df: f64) -> 
     }
 }
 
-fn student_corner_residuals_resolved(cov: &[f64], n: usize) -> bool {
-    // Normalization costs up to 4u per correlation. Allow 32u for its effect on the minors
-    // and their evaluation, with the box relative tolerance as the residual error budget.
-    let tol = 32.0 * U / T_RELATIVE_TOLERANCE;
+fn student_corner_min_residual(cov: &[f64], n: usize) -> f64 {
     let (a, b, x) = (cov[0], cov[n + 1], cov[1]);
     let ab = schur_numerator(a, b, x, x);
-    if ab <= tol * a * b {
-        return false;
-    }
-    if n == 2 {
-        return true;
+    let residual = ab / (a * b);
+    if n == 2 || residual <= MIN_STUDENT_CORNER_RESIDUAL {
+        return residual;
     }
     let (c, y, z) = (cov[8], cov[2], cov[5]);
     let ac = schur_numerator(a, c, y, y);
     let bc = schur_numerator(b, c, z, z);
     let cross = schur_numerator(a, z, x, y);
     // The determinant of the Schur numerator is a * det(cov).
-    ac > tol * a * c
-        && bc > tol * b * c
-        && schur_numerator(ab, ac, cross, cross) > tol * a * a * b * c
+    residual
+        .min(ac / (a * c))
+        .min(bc / (b * c))
+        .min(schur_numerator(ab, ac, cross, cross) / (a * a * b * c))
 }
 
 /// Reuse the specialized CDFs when the corner sum is well conditioned.
@@ -546,13 +544,15 @@ fn low_dimensional_box_probability(
         (0.0, 0.0)
     };
     let student = df.is_finite();
-    let unresolved = if student {
-        !student_corner_residuals_resolved(cov, n)
-    } else {
-        [r12, r13, r23]
-            .into_iter()
-            .any(|r| 1.0 - r.abs() < NEAR_UNIT_CORRELATION_THRESHOLD)
-    };
+    let student_residual = student.then(|| student_corner_min_residual(cov, n));
+    let unresolved = student_residual.map_or_else(
+        || {
+            [r12, r13, r23]
+                .into_iter()
+                .any(|r| 1.0 - r.abs() < NEAR_UNIT_CORRELATION_THRESHOLD)
+        },
+        |d| d <= MIN_STUDENT_CORNER_RESIDUAL,
+    );
     if unresolved {
         return None;
     }
@@ -591,6 +591,10 @@ fn low_dimensional_box_probability(
     ((!student && n == 2 && one_sided) || value > (CORNER_CANCELLATION_THRESHOLD * total).max(tol))
         .then_some(value.clamp(0.0, 1.0))
         .filter(|p| p.is_finite())
+        // The log-density slope amplifies residual rounding in the tail.
+        .filter(|p| {
+            student_residual.is_none_or(|d| d >= MIN_STUDENT_CORNER_RESIDUAL * (-p.ln()).max(1.0))
+        })
 }
 
 /// Factor the scaled covariance, pivoting on the smallest conditional interval mass.

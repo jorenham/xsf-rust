@@ -88,6 +88,13 @@ fn test_multivariate_t_cdf_near_anticorrelation_is_monotone() {
 }
 
 #[test]
+fn test_multivariate_t_cdf_near_anticorrelation_tail() {
+    let c = -1.999_999_999_609_201_5;
+    let p = multivariate_t_cdf(&[-0.000_500_5; 2], &[-0.000_5; 2], &[2.0, c, c, 2.0], 1000.0);
+    assert!((p / 4.096_103_474_375_73e-189 - 1.0).abs() <= 1e-6, "{p:.17e}");
+}
+
+#[test]
 fn test_multivariate_t_cdf_near_singular_box() {
     let mut shape = [-1.0 + f64::EPSILON / 2.0; 9];
     shape.iter_mut().step_by(4).for_each(|d| *d = 2.0);
