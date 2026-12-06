@@ -185,8 +185,8 @@ def key(args: accuracy.Args) -> str:
 
 
 def sample(name: str, i: int, n: int, seed: int) -> list[accuracy.Args]:
-    """The distinct inputs of domain `i` of the spec `name` at `n` Sobol points (rounded up to
-    a power of 2), cached in a file keyed by the arguments, the sources and the versions."""
+    """The distinct inputs of domain `i` of the spec `name`, including its edge inputs and
+    `n` Sobol points (rounded up to a power of 2), cached by arguments, sources and versions."""
     m = (n - 1).bit_length()
     src = [
         name,
@@ -215,7 +215,7 @@ def sample(name: str, i: int, n: int, seed: int) -> list[accuracy.Args]:
     # (a value and a sign per argument, as for `LU(..., sign=0)`)
     points = qmc.Sobol(2 * len(spec.args), rng=seed).random_base2(m)
     rng = Quasi(seed)
-    xs: dict[str, accuracy.Args] = {}
+    xs = {key(x): x for x in dom.edges}
     for p in points:
         rng.coords = iter(p.tolist())
         x = dom.sample(rng)
@@ -234,8 +234,12 @@ def bad(y: Value) -> bool:
     return y is None or missing(y)
 
 
-def error(y: Value, r: accuracy.Ref) -> float:
-    return math.inf if y is None or y == accuracy.UNSUPPORTED else accuracy.error(y, r)
+def error(y: Value, r: accuracy.Ref, *, f32: bool = False) -> float:
+    return (
+        math.inf
+        if y is None or y == accuracy.UNSUPPORTED
+        else accuracy.error(y, r, f32=f32)
+    )
 
 
 def load(path: Path) -> dict[str, accuracy.Ref]:
@@ -522,7 +526,10 @@ def compare(
         with timed("references (lookup and computation)"):
             refs = references(spec, [lines[i][1] for i in ids], pool)
         known = {i: r for i, r in zip(ids, refs, strict=True) if isinstance(r, list)}
-        errs = {i: (error(b[i], r), error(h[i], r)) for i, r in known.items()}
+        errs = {
+            i: (error(b[i], r, f32=spec.f32), error(h[i], r, f32=spec.f32))
+            for i, r in known.items()
+        }
         noref = set(ids) - known.keys()
 
         # (c), from the sample, also checking signs when only signed zeros differ
@@ -535,9 +542,9 @@ def compare(
                 and isinstance(y, complex | float)
                 and x == y
             ):
-                kinds[i] = fuzz_diff.zero_verdict(x, y, known[i])
+                kinds[i] = fuzz_diff.zero_verdict(x, y, known[i], f32=spec.f32)
             elif max(e) >= ACCURATE:
-                kinds[i] = fuzz_diff.verdict(*e)
+                kinds[i] = fuzz_diff.verdict(*e, f32=spec.f32)
         better = sum(k == "improved" for k in kinds.values())
         worse_ids = [i for i, k in kinds.items() if k == "regressed"]
         worse = len(worse_ids)

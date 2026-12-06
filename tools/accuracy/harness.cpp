@@ -479,6 +479,8 @@ static Call resolve(const std::string &f, std::size_t arity) {
     F1("expit_f32", xsf::expit(float(x)))
     F1("logit_f32", xsf::logit(float(x)))
     F1("log_expit_f32", xsf::log_expit(float(x)))
+    F1("exprel_f32", xsf::exprel(float(x)))
+    F1("log1mexp_f32", xsf::log1mexp(float(x)))
     F1("exprel", xsf::exprel(x))
     F1("log1mexp", xsf::log1mexp(x))
     F1("log1pmx", xsf::log1pmx(x))

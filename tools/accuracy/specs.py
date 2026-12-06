@@ -19,7 +19,7 @@ inverse functions find the root of the reference of the function itself (see `_i
 import math
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import cache
 from itertools import accumulate
@@ -30,6 +30,7 @@ from typing import Any, ClassVar, Final, Protocol, override
 import flint
 import mpmath as mp
 import numpy as np
+from binary32 import F32_MAX, F32_TINY, as_f32
 from mpmath.libmp import NoConvergence
 
 DBL_MAX: Final = 1.7976931348623157e308
@@ -345,7 +346,8 @@ class Domain:
 
     `call` overrides the function name passed to the dump programs (e.g. for an integer-degree
     variant), and `cpp=False` marks a variant that xsf does not have. `bench_n` caps the
-    Sobol net for comparisons whose reference implementation is slow.
+    Sobol net for comparisons whose reference implementation is slow. `edges` gives fixed inputs
+    to include alongside the samples.
     """
 
     def __init__(
@@ -359,12 +361,14 @@ class Domain:
         call: str = "",
         cpp: bool = True,
         note: str = "",
+        edges: tuple[tuple[float, ...], ...] = (),
     ) -> None:
         self.bench_n = bench_n
         self.note = note
         self.dists, self.n, self.sampler = dists, n, sampler
         self.label, self.pretty_label = label, pretty
         self.call, self.cpp = call, cpp
+        self.edges = edges
 
     def desc(self, argnames: Iterable[str]) -> str:
         """Plain description; also seeds the sampling."""
@@ -420,6 +424,10 @@ class Spec:
     def func(self) -> str:
         """The function name, without the "#..." suffix."""
         return self.name.split("#")[0]
+
+    @property
+    def f32(self) -> bool:
+        return self.name.endswith("#f32")
 
 
 def wdps(extra):
@@ -1643,7 +1651,7 @@ def r_log_expit(x):
 
 
 def r_exprel(x):
-    return mp.expm1(x) / x
+    return mp.expm1(x) / x if x else mp.mpf(1)
 
 
 def r_log1mexp(x):
@@ -4839,11 +4847,38 @@ def section(title: str, level: int = 2) -> None:
     SECTIONS[title] = level
 
 
-def add(name: str, args: str, ref: FunctionType, *domains: Domain, **kw: Any) -> None:
+def add(
+    name: str,
+    args: str,
+    ref: FunctionType,
+    *domains: Domain,
+    f32_edges: tuple[tuple[float, ...], ...] = (),
+    **kw: Any,
+) -> None:
     """Add a spec for the function `name` with the space-separated argument names `args` to the
     last section."""
-    SPECS.append(
-        Spec(name, tuple(args.split()), ref, list(domains), list(SECTIONS)[-1], **kw)
+    spec = Spec(name, tuple(args.split()), ref, list(domains), list(SECTIONS)[-1], **kw)
+    SPECS.append(spec)
+    if f32_edges:
+        narrowed = [
+            f32_domain(dom, f"{name}_f32", f32_edges if i == len(domains) - 1 else ())
+            for i, dom in enumerate(domains)
+        ]
+        SPECS.append(replace(spec, name=f"{name}#f32", domains=narrowed))
+
+
+def f32_domain(dom: Domain, call: str, edges: tuple[tuple[float, ...], ...]) -> Domain:
+    """Round inputs to f32, clipping the log-uniform bounds to its finite range."""
+    dists = [
+        LU(max(d.lo, F32_TINY), min(d.hi, F32_MAX), d.sign) if isinstance(d, LU) else d
+        for d in dom.dists
+    ]
+    return D(
+        *dists,
+        n=dom.n,
+        call=call,
+        sampler=lambda rng: tuple(as_f32(d.sample(rng)) for d in dists),
+        edges=edges,
     )
 
 
@@ -7332,9 +7367,34 @@ for f, r in [("inv_boxcox", r_inv_boxcox), ("inv_boxcox1p", r_inv_boxcox1p)]:
     )
 
 section("Sigmoidal functions", 3)
-add("logit", "p", r_logit, D(U(0, 1)), D(LU(1e-300, 0.5)), note="zeros_c")
-add("expit", "x", r_expit, D(U(-10, 10)), D(LU(1e-300, 750, 0)))
-add("log_expit", "x", r_log_expit, D(U(-20, 20)), D(LU(1e-300, 1e300, 0)))
+# Around the f32 normal/subnormal, overflow, and round-to-zero transitions of exp(x).
+EXP_TAIL_F32 = (87.0, 88.0, as_f32(128 * math.log(2)), 89.0, 103.0, 104.0)
+NEG_EXP_TAIL_F32 = tuple((-x,) for x in EXP_TAIL_F32)
+add(
+    "logit",
+    "p",
+    r_logit,
+    D(U(0, 1)),
+    D(LU(1e-300, 0.5)),
+    note="zeros_c",
+    f32_edges=((F32_TINY,), (0.5,)),
+)
+add(
+    "expit",
+    "x",
+    r_expit,
+    D(U(-10, 10)),
+    D(LU(1e-300, 750, 0)),
+    f32_edges=(*NEG_EXP_TAIL_F32, (16.0,), (17.0,), (18.0,)),
+)
+add(
+    "log_expit",
+    "x",
+    r_log_expit,
+    D(U(-20, 20)),
+    D(LU(1e-300, 1e300, 0)),
+    f32_edges=tuple((x,) for x in EXP_TAIL_F32),
+)
 
 section("Information Theory functions")
 add("entr", "x", r_entr, D(U(0, 2)), D(LU(1e-300, 1e300)), note="zeros_c")
@@ -8922,8 +8982,23 @@ add(
     D(LU(1e-300, 1e300, 0), LU(1e-300, 1e300, 0), n=5000),
     complex=True,
 )
-add("softplus", "x", r_softplus, D(U(-20, 20)), D(LU(1e-300, 1e300, 0)), cpp=False)
-add("log1mexp", "x", r_log1mexp, D(U(-20, 0)), D(LU(1e-300, 1e300, -1)))
+add(
+    "softplus",
+    "x",
+    r_softplus,
+    D(U(-20, 20)),
+    D(LU(1e-300, 1e300, 0)),
+    cpp=False,
+    f32_edges=NEG_EXP_TAIL_F32,
+)
+add(
+    "log1mexp",
+    "x",
+    r_log1mexp,
+    D(U(-20, 0)),
+    D(LU(1e-300, 1e300, -1)),
+    f32_edges=(*NEG_EXP_TAIL_F32, (-F32_TINY,)),
+)
 for f, r in [("bernoulli", r_bernoulli), ("euler", r_euler)]:
     add(f, "n", r, each_k(ZEROS_N - 1, 0), note="numbers")
 
@@ -9034,8 +9109,16 @@ for f, r in [("logaddexp", r_logaddexp), ("logaddexp2", r_logaddexp2)]:
         D(LU(1e-300, 1e300, 0), LU(1e-300, 1e300, 0)),
         cpp=False,
         note="zeros_c",
+        f32_edges=((-F32_MAX, F32_MAX), (-F32_MAX, -F32_MAX)),
     )
-add("exprel", "x", r_exprel, D(U(-2, 2)), D(LU(1e-300, 709, 0)))
+add(
+    "exprel",
+    "x",
+    r_exprel,
+    D(U(-2, 2)),
+    D(LU(1e-300, 709, 0)),
+    f32_edges=((88.0,), (89.0,), (93.0,), (94.0,)),
+)
 add(
     "sinc",
     "x",

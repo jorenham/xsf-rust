@@ -51,6 +51,7 @@ from typing import Final, TypeGuard
 import flint
 import mpmath as mp
 import specs
+from binary32 import F32_EPS, F32_MIN, nearest_f32
 
 import accuracy
 from accuracy import DBL_MAX, DBL_MIN
@@ -492,12 +493,13 @@ def _ref(line: Line) -> accuracy.Ref | str:
     return _signs(r, [a if a == -b else 0 for a, b in zip(q, u, strict=True)])
 
 
-def verdict(eb: float, eh: float) -> str:
-    if eh > max(WORSE * eb, FLOOR):
+def verdict(eb: float, eh: float, *, f32: bool = False) -> str:
+    floor = 2 * F32_EPS if f32 else FLOOR
+    if eh > max(WORSE * eb, floor):
         return "regressed"
-    if eb > max(WORSE * eh, FLOOR):
+    if eb > max(WORSE * eh, floor):
         return "improved"
-    return "both wrong" if min(eb, eh) > FLOOR else "both right"
+    return "both wrong" if min(eb, eh) > floor else "both right"
 
 
 def _error(y: complex, r: accuracy.Ref) -> float:
@@ -517,15 +519,16 @@ def _error(y: complex, r: accuracy.Ref) -> float:
     )
 
 
-def _zeros(z: complex, r: accuracy.Ref) -> bool:
-    """Whether the parts of `z` are 0 (below `DBL_MIN`, as in an underflow) where those of the
-    reference (rounded to f64) are, and then of the same sign; a reference part that is exactly
-    0 has an unknown sign."""
-    z, fs = complex(z), [float(p) for p in _values(r)]
+def _zeros(z: complex, r: accuracy.Ref, *, f32: bool) -> bool:
+    """Whether `z` and the rounded reference have the same parts below the smallest normal,
+    with matching signs there. A reference part that is exactly 0 has an unknown sign."""
+    normal = F32_MIN if f32 else DBL_MIN
+    rounded = nearest_f32 if f32 else float
+    z, fs = complex(z), map(rounded, _values(r))
     return all(
         p == 0
-        or (abs(u) >= DBL_MIN and abs(f) >= DBL_MIN)
-        or (abs(u) < DBL_MIN and abs(f) < DBL_MIN and math.copysign(1, u) == mp.sign(p))
+        or (abs(u) >= normal and abs(f) >= normal)
+        or (abs(u) < normal and abs(f) < normal and math.copysign(1, u) == mp.sign(p))
         for u, f, p in zip((z.real, z.imag), fs, _mpfs(r))
     )
 
@@ -542,14 +545,16 @@ def show_value(y: Value) -> str:
     return "panic" if y is None else str(y) if y == accuracy.UNSUPPORTED else repr(y)
 
 
-def zero_verdict(x: complex, y: complex, r: accuracy.Ref) -> str:
+def zero_verdict(x: complex, y: complex, r: accuracy.Ref, *, f32: bool = False) -> str:
     """Break a tie in favor of the result that has the reference's zeros and signs."""
-    if (zx := _zeros(x, r)) != _zeros(y, r):
+    if (zx := _zeros(x, r, f32=f32)) != _zeros(y, r, f32=f32):
         return "regressed" if zx else "improved"
     return "both right"
 
 
-def judge(x: Value, y: Value, r: accuracy.Ref | str | None) -> tuple[str, float, float]:
+def judge(
+    x: Value, y: Value, r: accuracy.Ref | str | None, *, f32: bool = False
+) -> tuple[str, float, float]:
     """The kind (see `KINDS`) of the results of the base and the head, with their errors; a
     panic counts as a NaN, which is right only for `REJECTED`. If both are right, but only one
     has the zeros of the reference (see `_zeros`), the other is wrong. A change between
@@ -560,15 +565,15 @@ def judge(x: Value, y: Value, r: accuracy.Ref | str | None) -> tuple[str, float,
     nan = [cmath.isnan(v) for v in (x, y)]
     if r == REJECTED:
         eb, eh = (0.0 if n else math.inf for n in nan)
-        return verdict(eb, eh), eb, eh
+        return verdict(eb, eh, f32=f32), eb, eh
     if not isinstance(r, list):
         return "unchecked" if r is None else "no ref", math.nan, math.nan
-    eb, eh = (_error(v, r) for v in (x, y))
-    kind = verdict(eb, eh)
+    eb, eh = (accuracy.error(v, r, f32=True) if f32 else _error(v, r) for v in (x, y))
+    kind = verdict(eb, eh, f32=f32)
     if nan == [True, False] and eh > NAN_ERR and cmath.isfinite(y):
         kind = "regressed"
     if kind == "both right":
-        kind = zero_verdict(x, y, r)
+        kind = zero_verdict(x, y, r, f32=f32)
     return kind, eb, eh
 
 
@@ -629,7 +634,7 @@ def fuzz(
     worse: list[tuple[float, str]] = []
     for i in flagged:
         x, y, r = base[i], head[i], refs.get(i)
-        kind, eb, eh = judge(x, y, r)
+        kind, eb, eh = judge(x, y, r, f32=spec.f32)
         count[kind] += 1
         if kind == "regressed":
             v = r[0] if isinstance(r, list) else r

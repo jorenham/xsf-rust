@@ -37,7 +37,6 @@ import struct
 import sys
 from collections import Counter
 from collections.abc import Callable
-from fractions import Fraction
 from multiprocessing.pool import Pool
 from pathlib import Path
 from typing import Final, NamedTuple
@@ -49,6 +48,7 @@ import flint
 import mapping
 import mpmath as mp
 import specs
+from binary32 import F32_EPS, F32_MIN, nearest_f32
 
 import accuracy
 
@@ -79,9 +79,6 @@ DBL_MIN: Final = sys.float_info.min
 DBL_MAX: Final = sys.float_info.max
 DENORM_MIN: Final = 5e-324
 ULP_AT_MAX: Final = EPS * DBL_MAX / 2
-F32_EPS: Final = 2.0**-23
-F32_MIN: Final = 2.0**-126
-F32_MAX: Final = (2 - 2.0**-23) * 2.0**127
 
 type Args = tuple[float, ...]
 type Ref = list[str | None]  # [value, scale or None]
@@ -380,22 +377,6 @@ def arb_confirms(arb: mapping.Arb, args: Args, ref: Ref) -> bool | None:
         if diff > 0:
             return False
     return False
-
-
-def nearest_f32(s: str) -> float:
-    """The f32 nearest to the decimal `s` (ties to even), as an f64, with the sign of `s`."""
-    sign = -1.0 if s.startswith("-") else 1.0
-    exp10 = int(s.partition("e")[2] or 0)
-    if abs(exp10) > 400:  # far outside of the f32s, and too large for a `Fraction`
-        return math.copysign(math.inf if exp10 > 0 else 0.0, sign)
-    v = abs(Fraction(s))  # exact, so that it rounds once
-    e = v.numerator.bit_length() - v.denominator.bit_length()
-    e += v >= Fraction(2) ** e  # 2^(e - 1) <= v < 2^e
-    q = max(e, -125) - 24  # the exponent of its ulp
-    m = round(v / Fraction(2) ** q)
-    # from the midpoint of F32_MAX and 2^128 on, it rounds to 2^128
-    x = math.inf if m * Fraction(2) ** q > F32_MAX else math.ldexp(m, q)
-    return math.copysign(x, sign)
 
 
 def validated(

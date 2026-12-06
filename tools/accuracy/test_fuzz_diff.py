@@ -23,9 +23,10 @@ import flint
 import fuzz_diff as fd
 import mpmath as mp
 import specs
+from binary32 import F32_EPS, F32_MAX, F32_TINY, nearest_f32
 from fuzz_diff import Line, Value
 
-from accuracy import error, ref_task
+from accuracy import Ref, error, ref_task
 
 # a dump program that echoes the argument of each line, writes them as it ends or panics on
 # `panic` (as a buffer that is flushed as it unwinds), fails on `unknown`, dies by a signal on
@@ -144,6 +145,34 @@ def test_domain_diff_signed_zero() -> None:
                 opts,
             )
         assert cmp.rows[0][3:6] == ["0", "1", peak], cmp.rows[0]
+
+
+def test_domain_diff_underflow() -> None:
+    opts = argparse.Namespace(seed=0, points=1, phase="accuracy", max_refs=1)
+    for name, args, base, head_error in (
+        ("sinpi", (-0.0,), -0.0, 0.0),
+        ("expit#f32", (-103.0,), F32_TINY, 1.0),
+        ("log1mexp#f32", (-104.0,), -0.0, 0.0),
+    ):
+        ref = fd.ref((name, args))
+        spec = specs.BY_NAME[name]
+
+        def evaluate(side: str, *_: object, base: float = base) -> list[float]:
+            return [base if side == "base" else 0.0]
+
+        with (
+            ThreadPool(1) as pool,
+            mock.patch.object(dd, "sample", return_value=[args]),
+            mock.patch.object(dd, "evaluate", evaluate),
+            mock.patch.object(dd, "references", return_value=[ref]),
+        ):
+            cmp = dd.compare(
+                replace(spec, domains=spec.domains[:1]),
+                [Path("base"), Path("head")],
+                pool,
+                opts,
+            )
+        assert cmp.rows[0][3:6] == ["0", "1", f"0.0e+00 -> {head_error:.1e}"]
 
 
 def conj(z: complex) -> complex:
@@ -306,6 +335,38 @@ def test_worker_precision() -> None:
     with mp.workdps(15):
         fd.ref(("hyp1f1#c", (1.0, 1.0, 1.0, 1.0)))
         assert mp.mp.dps == specs.DPS
+
+
+def test_f32_references_and_scoring() -> None:
+    # Distinguish an exact midpoint from a value on its upper side that rounds to it in f64.
+    midpoint = "1.000000059604644775390625"
+    assert nearest_f32(midpoint) == 1.0
+    assert nearest_f32(midpoint + "000000000001") == 1 + F32_EPS
+    overflow = 2**128 - 2**103
+    assert nearest_f32(str(overflow - 1)) == F32_MAX
+    assert nearest_f32(str(overflow)) == INF
+
+    r = fd.ref(("logit#f32", (1.0 - 2**-30,)))
+    assert isinstance(r, list)
+    assert error(INF, r, f32=True) == 0.0
+    assert error(-INF, r, f32=True) == INF
+
+    subnormal: Ref = ["1e-45", None]
+    assert error(F32_TINY, subnormal, f32=True) == 0.0
+    assert error(-F32_TINY, subnormal, f32=True) == 2.0
+    assert error(2 * F32_TINY, subnormal, f32=True) == F32_EPS
+
+    # A cached decimal for -2^-150 can round to either neighbor.
+    subnormal_midpoint: Ref = ["-7.00649232162408535461864791645e-46", None]
+    assert error(-0.0, subnormal_midpoint, f32=True) == 0.0
+    assert error(-F32_TINY, subnormal_midpoint, f32=True) == 0.0
+
+
+def test_f32_underflow_verdicts() -> None:
+    r = fd.ref(("expit#f32", (-103.0,)))
+    assert fd.judge(F32_TINY, 0.0, r, f32=True) == ("regressed", 0.0, 1.0)
+    r = fd.ref(("log1mexp#f32", (-104.0,)))
+    assert fd.judge(-0.0, 0.0, r, f32=True) == ("regressed", 0.0, 0.0)
 
 
 def test_panics_and_unknown() -> None:
