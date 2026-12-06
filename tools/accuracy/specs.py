@@ -6279,48 +6279,6 @@ for f in ("kolmogn1", "kolmogn1c"):
         note="arb",
     )
 
-section("Cram\u00e9r-von Mises", 3)
-add("cdf_cvm_inf", "x", r_cdf_cvm_inf, D(U(0, 2)), D(LU(1e-3, 100)))
-add(
-    "cdf_cvm",
-    "x n",
-    r_cdf_cvm,
-    D(U(0, 2), Int(1, 1000), n=2000),
-    D(LU(1e-3, 100), Int(1, 1000), n=2000),
-    note="cvm",
-)
-
-section("Wilcoxon signed-rank distribution", 3)
-
-
-def wilcoxon_domain(lo: int, hi: int, n: int = 10000) -> Domain:
-    """n in {lo, ..., hi}, and k in {0, ..., n (n + 1) / 2}, the support."""
-    return D(
-        sampler=lambda r: (m := r.randint(lo, hi), r.randint(0, m * (m + 1) // 2)),
-        label=f"n in {{{lo}, ..., {hi}}}, k in {{0, ..., n (n + 1) / 2}}",
-        pretty=f"{nobreak('n', IN, Int(lo, hi).pretty())}, "
-        + nobreak("k", IN, f"{{0, {ELLIPSIS}, n(n + 1)/2}}"),
-        n=n,
-    )
-
-
-for f, r in [
-    ("wilcoxon_pmf_all", r_wilcoxon_pmf),
-    ("wilcoxon_cdf_all", r_wilcoxon_cdf),
-    ("wilcoxon_pmf", r_wilcoxon_pmf),
-    ("wilcoxon_cdf", r_wilcoxon_cdf),
-    ("wilcoxon_sf", r_wilcoxon_sf),
-]:
-    add(
-        f,
-        "n k",
-        r,
-        wilcoxon_domain(0, 50),
-        wilcoxon_domain(51, 300, 2000),
-        note={"wilcoxon_sf": "abs"}.get(f, "elem" if f.endswith("_all") else ""),
-    )
-
-section("Statistical transformations")
 
 def rounded_lattice_floor(x: float, lcm: int) -> int:
     return bisect_right(range(lcm + 1), x, key=lambda k: k / lcm) - 1
@@ -6380,6 +6338,50 @@ for f, sf in [("kolmogn2", False), ("kolmogn2c", True)]:
         cpp=False,
         note="ks2_int",
     )
+
+
+section("Cram\u00e9r-von Mises", 3)
+add("cdf_cvm_inf", "x", r_cdf_cvm_inf, D(U(0, 2)), D(LU(1e-3, 100)))
+add(
+    "cdf_cvm",
+    "x n",
+    r_cdf_cvm,
+    D(U(0, 2), Int(1, 1000), n=2000),
+    D(LU(1e-3, 100), Int(1, 1000), n=2000),
+    note="cvm",
+)
+
+section("Wilcoxon signed-rank distribution", 3)
+
+
+def wilcoxon_domain(lo: int, hi: int, n: int = 10000) -> Domain:
+    """n in {lo, ..., hi}, and k in {0, ..., n (n + 1) / 2}, the support."""
+    return D(
+        sampler=lambda r: (m := r.randint(lo, hi), r.randint(0, m * (m + 1) // 2)),
+        label=f"n in {{{lo}, ..., {hi}}}, k in {{0, ..., n (n + 1) / 2}}",
+        pretty=f"{nobreak('n', IN, Int(lo, hi).pretty())}, "
+        + nobreak("k", IN, f"{{0, {ELLIPSIS}, n(n + 1)/2}}"),
+        n=n,
+    )
+
+
+for f, r in [
+    ("wilcoxon_pmf_all", r_wilcoxon_pmf),
+    ("wilcoxon_cdf_all", r_wilcoxon_cdf),
+    ("wilcoxon_pmf", r_wilcoxon_pmf),
+    ("wilcoxon_cdf", r_wilcoxon_cdf),
+    ("wilcoxon_sf", r_wilcoxon_sf),
+]:
+    add(
+        f,
+        "n k",
+        r,
+        wilcoxon_domain(0, 50),
+        wilcoxon_domain(51, 300, 2000),
+        note={"wilcoxon_sf": "abs"}.get(f, "elem" if f.endswith("_all") else ""),
+    )
+
+section("Statistical transformations")
 
 
 section("Box-Cox transformation", 3)
