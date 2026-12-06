@@ -283,8 +283,9 @@ pub fn bivariate_normal_cdf(dh: f64, dk: f64, r: f64) -> f64 {
     // if abs(r) < 0.925, hs = ( h*h + k*k )/2; asr = asin(r)/2;
     if r.abs() < 0.925 {
         let independent = ndtr(-h) * ndtr(-k);
-        // Unlike in xsf, skip the correlation term once it is below half an ulp: every
-        // integrand exponent is at most -max(h^2, k^2)/2, so it stays below 5e-18 here.
+        // Unlike in xsf, skip the correlation term once it is below half an ulp: in exact
+        // arithmetic every integrand exponent is at most -max(h^2, k^2)/2, so the scaled
+        // term stays below 5e-18 here.
         if independent >= 0.125 && (h.abs() >= 8.75 || k.abs() >= 8.75) {
             return independent;
         }
@@ -405,7 +406,7 @@ fn plackett_term(ba: f64, bb: f64, bc: f64, ra: f64, rb: f64, r: f64, rr: f64) -
 
 /// Combine the two Plackett integrand terms at integration point `x`.
 #[allow(clippy::inline_always)]
-#[inline(always)] // Avoid a call per quadrature node.
+#[inline(always)] // Unlike in xsf, force inlining to avoid a call per quadrature node.
 fn tvn_integrand(x: f64, h1: f64, h2: f64, h3: f64, r23: f64, a12: f64, a13: f64) -> f64 {
     let mut f = 0.0;
     let (r12, rr2) = sin_cos2(a12 * x);
