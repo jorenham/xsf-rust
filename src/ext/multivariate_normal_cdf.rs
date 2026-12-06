@@ -563,13 +563,12 @@ fn low_dimensional_box_probability(
             return None;
         }
         if one_sided {
-            let (p, truncated) = bivariate_normal_cdf_impl(a[1], b[1], r12, residual);
+            let (p, dropped) = bivariate_normal_cdf_impl(a[1], b[1], r12, residual);
             // The conditional mean of a unit Gaussian on mass p is bounded by sqrt(-2 log p).
             let slope = (-2.0 * p.max(DENORM_MIN).ln()).sqrt();
-            // The kernel drops terms below exp(-100).
-            let usable = (!truncated || BOX_RELATIVE_TOLERANCE * p > (-100.0_f64).exp())
-                && error * slope <= budget;
-            return (usable && p.is_finite()).then_some(p);
+            let usable = dropped <= BOX_RELATIVE_TOLERANCE * p && error * slope <= budget;
+            // Like integration, cap at the smaller marginal.
+            return (usable && p.is_finite()).then_some(p.min(ndtr(a[1].min(b[1]))));
         }
     }
     let unresolved = match student_residual {
