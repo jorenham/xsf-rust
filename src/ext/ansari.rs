@@ -1,0 +1,234 @@
+use num_bigint::BigUint;
+use num_traits::NumAssignRef;
+
+use super::mannwhitneyu::EXACT_WORK_LIMIT;
+use super::rank_distribution::rounded_div;
+use crate::{comb, ndtr};
+
+fn min_score(k: u64) -> u64 {
+    k.div_ceil(2) * (k / 2 + 1)
+}
+
+fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
+    if m < 1 || n < 1 || w.is_nan() {
+        return f64::NAN;
+    }
+
+    let (mut m, mut n) = (m as u64, n as u64);
+    let s = m + n;
+    let h = s / 2;
+    let odd = s % 2;
+    let total = (h + odd) * (h + 1);
+    let mut lo = min_score(m);
+    let mut hi = total - min_score(n);
+    let mut w = w.floor() as u64;
+    if w < lo || w >= hi {
+        return f64::from(u8::from((w < lo) == upper));
+    }
+
+    // The two sample scores sum to total.
+    if m > n {
+        core::mem::swap(&mut m, &mut n);
+        w = total - w - 1;
+        (lo, hi) = (total - hi, total - lo);
+        upper = !upper;
+    }
+    if m <= 2 {
+        let count = if m == 1 {
+            u128::from(2 * w)
+        } else {
+            two_sample_count(h, odd, w - m)
+        };
+        let denom = comb(u128::from(s), u128::from(m));
+        return exact_ratio(if upper { denom - count } else { count }, denom);
+    }
+
+    let (left, right) = (w - lo, hi - w - 1);
+    let reflect = left > right;
+    // C(s,m) <= min(2^s, (e*s/m)^m).
+    let bits = s.min(m * u64::from((s / m).ilog2() + 3));
+    // The numerator sums at most four coefficient terms before subtraction.
+    let fixed = bits + 2 <= u64::from(u128::BITS);
+    let words = if fixed { 1 } else { bits.div_ceil(64) };
+    // Size-only dispatch keeps one distribution across the support.
+    let slots = (hi - lo).div_ceil(2);
+    if slots <= EXACT_WORK_LIMIT / words / m {
+        let (limit, offset, singleton) = if reflect {
+            (m * (h + odd) - w - 1, odd, 0)
+        } else {
+            (w - m, 0, h)
+        };
+        let excess = left.min(right);
+        let count = |k| limit.checked_sub(min_score(k) - k + k * offset);
+        let a = count(m);
+        let b = if odd == 0 {
+            None
+        } else {
+            count(m - 1).and_then(|k| k.checked_sub(singleton))
+        };
+        let complement = upper ^ reflect;
+        if bits + 2 <= u64::from(u64::BITS) {
+            let count = exact_count::<u64>(h, m, excess, a, b);
+            let denom = comb(s, m);
+            return exact_ratio(
+                u128::from(if complement { denom - count } else { count }),
+                u128::from(denom),
+            );
+        }
+        if fixed {
+            let count = exact_count::<u128>(h, m, excess, a, b);
+            let denom = comb(u128::from(s), u128::from(m));
+            return exact_ratio(if complement { denom - count } else { count }, denom);
+        }
+        let count = exact_count::<BigUint>(h, m, excess, a, b);
+        let denom = comb(BigUint::from(s), BigUint::from(m));
+        return rounded_div(if complement { &denom - count } else { count }, &denom);
+    }
+
+    // Midpoint correction with the untied Ansari-Bradley mean and variance.
+    let sf = s as f64;
+    let var = if odd == 0 {
+        (sf + 2.0) * (sf - 2.0) / (sf - 1.0)
+    } else {
+        (sf + 1.0) * (1.0 + 3.0 / (sf * sf))
+    } * (m * n) as f64
+        / 48.0;
+    let delta = i128::from(s) * i128::from(2 * w + 1) - 2 * i128::from(m) * i128::from(total);
+    let z = delta as f64 / (2.0 * sf * var.sqrt());
+    let a = (-excess_kurtosis(m as f64, sf, h as f64, odd as f64) / 24.0).clamp(0.0, 1.0 / 3.0);
+    // The fourth-cumulant quantile correction has derivative 1 - 3*a + 3*a*z^2.
+    let p = ndtr(-z.abs() * (1.0 + a * (z * z - 3.0)));
+    if (z > 0.0) ^ upper { 1.0 - p } else { p }
+}
+
+/// Standardized fourth cumulant of a sum sampled without replacement.
+fn excess_kurtosis(m: f64, s: f64, h: f64, odd: f64) -> f64 {
+    let v = (h * h - 1.0) / 12.0;
+    let d = (h + 1.0) / 2.0;
+    let a = odd * d / s;
+    let m2 = 2.0 * h * (v + a * a) + odd * (d - a).powi(2);
+    let m4 = 2.0 * h * (v * ((3.0 * h * h - 7.0) / 20.0 + 6.0 * a * a) + a.powi(4))
+        + odd * (d - a).powi(4);
+
+    // Inclusion probabilities for one through four distinct ranks.
+    let p1 = m / s;
+    let p2 = p1 * (m - 1.0) / (s - 1.0);
+    let p3 = p2 * (m - 2.0) / (s - 2.0);
+    let p4 = p3 * (m - 3.0) / (s - 3.0);
+    let e4 = (p1 - 7.0 * p2 + 12.0 * p3 - 6.0 * p4) * (m4 / (m2 * m2)) + 3.0 * (p2 - 2.0 * p3 + p4);
+    e4 / (p1 - p2).powi(2) - 3.0
+}
+
+/// Count pairs by inclusion-exclusion on ordered scores, then remove self-pairs.
+fn two_sample_count(h: u64, odd: u64, k: u64) -> u128 {
+    let (h, k) = (i128::from(h), i128::from(k));
+    let triangle = |j: i128| {
+        let j = (j + 1).max(0);
+        j * (j + 1) / 2
+    };
+    (2 * (triangle(k) - 2 * triangle(k - h) + triangle(k - 2 * h)) - (k / 2 + 1).min(h)
+        + i128::from(2 * odd) * (k - h + 1).clamp(0, h)) as u128
+}
+
+fn exact_ratio(num: u128, denom: u128) -> f64 {
+    if denom <= 1 << f64::MANTISSA_DIGITS {
+        num as f64 / denom as f64
+    } else {
+        rounded_div(num.into(), &denom.into())
+    }
+}
+
+/// Count subsets from 0,0,...,h-1,h-1, with cutoffs a and b for excluding or including the singleton.
+fn exact_count<T: Clone + NumAssignRef>(
+    h: u64,
+    m: u64,
+    excess: u64,
+    a: Option<u64>,
+    b: Option<u64>,
+) -> T {
+    let len = excess as usize + 1;
+    let mut rows = [vec![T::zero(); len], vec![T::zero(); len], vec![T::zero(); len]];
+    rows[1][0] = T::one();
+    for j in 1..=m as usize {
+        let [prev2, prev, row] = &mut rows;
+        // (1-q^j) F_j = 2(q^(j-1)-q^h) F_(j-1) + (q^(j-2)-q^(2h)) F_(j-2).
+        // Each row starts at its own minimum score.
+        let a = j / 2;
+        let c = a + h as usize - j + 1;
+        let d = 2 + 2 * h as usize - j;
+        let degree = j * (h as usize - 1) - 2 * (min_score(j as u64) as usize - j);
+        let half = (degree / 2).min(len - 1);
+        for i in 0..=half {
+            let (lo, hi) = row.split_at_mut(i);
+            let x = &mut hi[0];
+            x.clone_from(&prev2[i]);
+            if let Some(v) = prev.get(i.wrapping_sub(a)) {
+                *x += v;
+                *x += v;
+            }
+            if let Some(v) = lo.get(i.wrapping_sub(j)) {
+                *x += v;
+            }
+            if let Some(v) = prev.get(i.wrapping_sub(c)) {
+                *x -= v;
+                *x -= v;
+            }
+            if let Some(v) = prev2.get(i.wrapping_sub(d)) {
+                *x -= v;
+            }
+        }
+        // The paired scores are invariant under reflection.
+        let last = degree.min(len - 1);
+        let (lo, hi) = row[..=last].split_at_mut(half + 1);
+        for (i, dst) in (half + 1..=last).zip(hi) {
+            dst.clone_from(&lo[degree - i]);
+        }
+        rows.rotate_left(1);
+    }
+    let len = |k: Option<u64>| k.map_or(0, |k| k as usize + 1);
+    rows[1][..len(a)]
+        .iter()
+        .chain(&rows[0][..len(b)])
+        .fold(T::zero(), |mut sum, count| {
+            sum += count;
+            sum
+        })
+}
+
+/// Cumulative distribution function of the Ansari-Bradley $W$ null distribution
+///
+/// # Definition
+/// $$ P(W \le w), \qquad W = \sum_{i=1}^{m} \min(R_i, m+n+1-R_i) $$
+///
+/// where $R_i$ is the pooled rank of the $i$th observation of the first sample, and both
+/// samples consist of independent draws from a common continuous distribution.
+///
+/// - Support: integers from $L(m)$ to $L(m+n)-L(n)$, where $L(k)=\lfloor(k+1)^2/4\rfloor$
+/// - NaN if $m < 1$, $n < 1$, or $w$ is NaN
+/// - Approximate for some large $m$ and $n$
+///
+/// # See also
+/// - [`ansaric`]: Survival function
+#[must_use]
+pub fn ansari(m: i32, n: i32, w: f64) -> f64 {
+    tail(m, n, w, false)
+}
+
+/// Survival function of the Ansari-Bradley $W$ null distribution
+///
+/// # Definition
+/// $$ P(W > w), \qquad W = \sum_{i=1}^{m} \min(R_i, m+n+1-R_i) $$
+///
+/// where $R_i$ is the pooled rank of the $i$th observation of the first sample, and both
+/// samples consist of independent draws from a common continuous distribution.
+///
+/// - Support: integers from $L(m)$ to $L(m+n)-L(n)$, where $L(k)=\lfloor(k+1)^2/4\rfloor$
+/// - NaN if $m < 1$, $n < 1$, or $w$ is NaN
+/// - Approximate for some large $m$ and $n$
+///
+/// # See also
+/// - [`ansari`]: Cumulative distribution function
+#[must_use]
+pub fn ansaric(m: i32, n: i32, w: f64) -> f64 {
+    tail(m, n, w, true)
+}

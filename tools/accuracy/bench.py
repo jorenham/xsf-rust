@@ -50,6 +50,7 @@ from domain_diff import (
 from scipy import special as sp
 from scipy import stats as st
 from scipy.stats._mannwhitneyu import _MWU  # pyrefly: ignore [missing-module-attribute]
+from scipy.stats._morestats import _ABW  # pyrefly: ignore [missing-module-attribute]
 from scipy.stats._mstats_basic import _kendall_p_exact  # pyrefly: ignore [missing-module-attribute]
 from scipy.stats._stats_py import _attempt_exact_2kssamp  # pyrefly: ignore [missing-module-attribute]
 
@@ -200,6 +201,41 @@ def kendalltau_normal(n: np.ndarray, d: np.ndarray, *, upper: bool) -> np.ndarra
     )
 
 
+def ansari(
+    m: np.ndarray, n: np.ndarray, w: np.ndarray, *, upper: bool = False
+) -> object:
+    def exact(a: np.ndarray, b: np.ndarray, k: np.ndarray) -> np.ndarray:
+        # Build a fresh distribution for each input, as in the Rust calls.
+        return np.fromiter(
+            (
+                _ABW().sf(int(x) + 1, i, j) if upper else _ABW().cdf(int(x), i, j)
+                for i, j, x in zip(a, b, k, strict=True)
+            ),
+            dtype=float,
+            count=len(k),
+        )
+
+    k = np.floor(w)
+    mask = (m < 55) & (n < 55)
+    if np.all(mask):
+        return exact(m, n, k)
+
+    # SciPy's untied asymptotic kernel, with the cutoff at the lattice midpoint.
+    s = (m + n).astype(float)
+    odd = (m + n) % 2
+    mu = m * (s + 2.0 + odd / s) / 4.0
+    var = np.where(
+        odd,
+        (s + 1.0) * (1.0 + 3.0 / (s * s)),
+        (s + 2.0) * (s - 2.0) / (s - 1.0),
+    ) * (m.astype(float) * n / 48.0)
+    z = (k + 0.5 - mu) / np.sqrt(var)
+    p = sp.ndtr(-z if upper else z)
+    if np.any(mask):
+        p[mask] = exact(m[mask], n[mask], k[mask])
+    return p
+
+
 def mannwhitneyu(
     m: np.ndarray, n: np.ndarray, u: np.ndarray, *, upper: bool = False
 ) -> object:
@@ -231,6 +267,8 @@ def von_mises_cdf(k: np.ndarray, x: np.ndarray) -> object:
 
 
 SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
+    "ansari": ansari,
+    "ansaric": partial(ansari, upper=True),
     "assoc_legendre_p": sp.assoc_legendre_p,
     "assoc_legendre_p_norm": partial(sp.assoc_legendre_p, norm=True),
     "cosine_cdf": st.cosine.cdf,
@@ -282,6 +320,10 @@ SCIPY_INT_ARGS: Final = {
     "assoc_legendre_p_norm": (0, 1),
     "kendalltau": (0,),
     "kendalltauc": (0,),
+
+
+    "ansari": (0, 1),
+    "ansaric": (0, 1),
     "mannwhitneyu": (0, 1),
     "mannwhitneyuc": (0, 1),
     "sph_harm_y": (0, 1),

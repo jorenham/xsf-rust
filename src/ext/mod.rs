@@ -1,6 +1,7 @@
 //! Code that is not translated from SciPy or xsf: functions that SciPy doesn't have, and
 //! algorithms that the translations use.
 
+mod ansari;
 pub(crate) mod fixed;
 mod hahn;
 mod hyp2f1_recur;
@@ -20,6 +21,7 @@ mod sequences;
 mod stirling;
 pub(crate) mod tridiag;
 
+pub use ansari::{ansari, ansaric};
 pub use hahn::eval_hahn;
 pub use jacobi_theta::jacobi_theta;
 pub use kendalltau::{kendalltau, kendalltauc};

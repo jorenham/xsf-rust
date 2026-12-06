@@ -9,7 +9,7 @@ use crate::{comb, ndtr};
 use super::rank_distribution::{SUBNORMAL_SHIFT, lattice_saddlepoint_tail, log_sinhc, rounded_div};
 
 /// Work budget in coefficient slots per factor, including binomial normalization.
-const EXACT_WORK_LIMIT: u64 = 600_000;
+pub(super) const EXACT_WORK_LIMIT: u64 = 600_000;
 
 /// Reduce either inclusive tail to the shorter integer tail by symmetry.
 fn inclusive_tail(m: i32, n: i32, u: f64, upper: bool) -> f64 {

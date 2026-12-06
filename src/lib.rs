@@ -318,6 +318,13 @@
 //!
 //! # Null distributions
 //!
+//! ## Ansari-Bradley
+//!
+//! | Function    | Description                      |
+//! | ----------- | -------------------------------- |
+//! | [`ansari`]  | Cumulative distribution function |
+//! | [`ansaric`] | Survival function                |
+//!
 //! ## Mann-Whitney `U`
 //!
 //! | Function          | Description                      |
