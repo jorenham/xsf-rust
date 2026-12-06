@@ -28,8 +28,8 @@ Exit with 1 if a domain has
   gains in the others, but a few losses among many gains do not (the inputs of one Sobol net
   are not independent),
 - (d) a new panic,
-- (e) a sampled pair with a usable reference and a finite head error above `LARGE_ERROR`
-  and at least `LARGE_FACTOR` times the base error.
+- (e) a sampled regression with head error above `LARGE_ERROR` and at least `LARGE_FACTOR`
+  times the base error, or with base error below 1 and head error at least 1.
 
 Otherwise exit with 2 if a comparison could not be made: a spec was skipped (a revision that
 failed, e.g. unsupported or timed out; a timeout is retried once if the other revision
@@ -97,7 +97,7 @@ NAN_BASE: Final = 1e-3
 NAN_HEAD: Final = 1e-2
 SIGMAS: Final = 3
 ACCURATE: Final = 1e-13
-LARGE_ERROR: Final = 1e-12
+LARGE_ERROR: Final = 4e-13
 LARGE_FACTOR: Final = 10
 MIN_POINTS: Final = 2**10
 # In a master/self run with 16384 inputs per domain, ratios for runs of at least 30 ms
@@ -525,8 +525,8 @@ def compare(
         large = [
             i
             for i in worse_ids
-            if LARGE_ERROR < (eh := errs[i][1]) < math.inf
-            and eh >= LARGE_FACTOR * errs[i][0]
+            if (LARGE_ERROR < (eh := errs[i][1]) and eh >= LARGE_FACTOR * errs[i][0])
+            or eh >= 1 > errs[i][0]
         ]
         # inputs without a reference could vote for either side, except a side that is NaN or a
         # panic, whose error is infinite, or a tie such as +0 and -0: a loss must hold if they
