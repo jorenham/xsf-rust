@@ -6609,7 +6609,7 @@ def r_wallenius(x, m, n, draws, odds, kind):
                 row[j + 1] += red * unit
         a = lo if kind == "cdf" else x + upper
         b = hi + 1 if upper else x + 1
-        q = sum(row[a:b])
+        q = sum(row[a:b], flint.fmpq(0))
         return mp.mpf(int(q.p)) / int(q.q)
 
     # In the exponential race, condition on the (N-x)-th white arrival.
