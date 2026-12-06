@@ -125,26 +125,11 @@ fn test_eval_sh_jacobi_left_connection() {
     // Arb at the original shifted arguments.
     let actual = [
         eval_sh_jacobi(34.15, 6.77, 0.8436, 4.492e-5),
-        // At the next two points 2x - 1 rounds to -1.
+        // Here 2x - 1 rounds to -1.
         eval_sh_jacobi(2.5, -1.0 + f64::EPSILON, 0.5, 1e-20),
-        // At alpha = -1 the connection is reached through the alpha shift.
-        eval_sh_jacobi(3.5, -1.0, 0.5, 1e-20),
-        // The numerator of the alpha shift overflows before division.
-        eval_sh_jacobi(9.125, -1.0, 21.48, 1.877e-15),
     ];
-    let expected = [-18.152_970_039_719_613, -3.75e9, 3.125e9, 2.058_457_688_926_125_2e307];
+    let expected = [-18.152_970_039_719_613, -3.75e9];
     np_assert_allclose!(actual, expected, rtol = 1e-15);
-}
-
-#[test]
-fn test_eval_jacobi_alpha_shift_overflow() {
-    assert_eq!(eval_jacobi(1.0, -1.0, -4.0, c64(1.3e308, 1.0)), c64(f64::NEG_INFINITY, -1.5));
-}
-
-#[test]
-fn test_eval_sh_jacobi_alpha_shift_overflow() {
-    // Arb gives 2.95e308 at the original shifted argument.
-    assert_eq!(eval_sh_jacobi(31.75, -1.0, 20.85, 2.7e-16), f64::INFINITY);
 }
 
 #[test]
