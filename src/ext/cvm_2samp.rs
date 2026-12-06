@@ -2,20 +2,25 @@ use core::f64::consts::{FRAC_PI_2, LN_2, PI};
 use core::ops::AddAssign;
 use std::sync::LazyLock;
 
-use num_traits::{One, Zero};
+use num_bigint::BigUint;
+use num_traits::{One, ToPrimitive, Zero};
 
-use super::rank_distribution::exact_ratio;
+use super::rank_distribution::{exact_ratio, rounded_div};
 use crate::utils::{gcd, mul_exp};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::{binomln, cdf_cvm_inf, comb};
 
-// Since stride <= 2m, the histogram budget implies m²n³ <= 24 * WORK_LIMIT.
+// Since stride <= 2m, the histogram budget implies m^2*n^3 <= 24 * WORK_LIMIT.
 // Enumerating that range for 2 <= m <= n gives a largest admitted C(m+n,m) of
 // C(112,56), which fits in 109 bits and bounds every partial count.
 /// Three KS narrow-band budgets (2^23 slots) cover prefix construction and the join.
 const WORK_LIMIT: u128 = 3 << 23;
-/// Bound enumeration to about 2^19 integer rank intervals per call.
+/// Budget for rank intervals, sparse upper orders, or slots per truncated histogram row.
 const RANK_LIMIT: u128 = 1 << 19;
+/// Largest smaller sample covered by the finite reference pairs.
+const SMALL_SAMPLE: u128 = 12;
+/// Product cap for moment-matched reference pairs within the exact work budgets.
+const REFERENCE_PRODUCT: u128 = 1024;
 /// At t = 1 the second branch cut is suppressed by exp(-4*pi^2) relative to the first.
 const SF_SWITCH: f64 = 1.0;
 // The relative spacing is at most 2^-32, even in the steep lower tail.
@@ -105,7 +110,7 @@ fn rank_tail(m: i32, n: i32, u: f64, sf: bool) -> f64 {
     let width = 1 + (p * p).div_ceil(6 * stride);
     let histogram = width <= WORK_LIMIT / ((m / 2 + 1) * (n + 1));
     let total = (ranks || histogram).then(|| comb(s, m));
-    if k == lo || top {
+    if (k == lo || top) && (total.is_some() || m > SMALL_SAMPLE) {
         let power = if top { 1 } else { ties };
         if let Some(total) = total {
             return count_tail(1 << power, total, sf != top);
@@ -117,44 +122,103 @@ fn rank_tail(m: i32, n: i32, u: f64, sf: bool) -> f64 {
         let count = if ranks {
             // Complete the squares in U. The radius bounds the sum of
             // (2m*j_i - (2i-1)*n)^2 over the nondecreasing preceding-rank counts.
-            let r2 = 4 * m * k - m * (8 * m * m + 1) / 3 * n * n;
-            rank_count(n as u64, (2 * m) as u64, n as u64, 0, r2 as u64).into()
+            let r2 = squared_radius(m, n, k);
+            rank_count(m as u64, n as u64, 1, 0, r2 + 1, None).into()
         } else {
-            // Only the half-sample counts occupy histogram slots.
-            let count = if comb(n + m / 2, m / 2) <= u32::MAX.into() {
-                half_sample_count::<u32>
-            } else {
-                half_sample_count::<u128>
-            };
-            count(m as usize, n as usize, stride as usize, ((k - lo) / stride) as usize)
+            histogram_count(m, n, stride, (k - lo) / stride)
         };
         return count_tail(count, total, sf);
     }
-    let log_total = binomln(s as f64, m as f64);
-    let first = (ties as f64 * LN_2 - log_total).exp();
-    let last = (LN_2 - log_total).exp();
     // Anderson (1962), eqs. 9 and 15. Center in integer arithmetic before converting U.
     let t = (6 * k - p * (4 * p - 1) + 3 * stride) as f64 / (6 * p * s) as f64;
     let (a, scale) = moments(p, s);
     let z = (Dd::from(t) - Dd::from(a) / 6.0) / scale;
-    let tail = if m <= 12 {
-        // At fixed m, T tends to the one-sample law for m observations. Match the
-        // standardized cutoff at the same m, rounding min(n, 1024/m) to the nearest
-        // odd multiple of m for stride 2m. These pairs all fit an exact work budget.
-        let h = m * (2 * (p.min(1024) / (2 * m * m)) + 1);
-        let (ph, sh) = (m * h, m + h);
-        let (ah, scale_h) = moments(ph, sh);
-        let t_h = ah / 6.0 + z.hi * scale_h;
-        let u_h = ph as f64 * ((4 * ph - 1) as f64 / 6.0 + sh as f64 * t_h);
-        rank_tail(m as i32, h as i32, u_h, sf)
-    } else {
-        let (cdf, survival) = limiting_tails((z + Dd::ONE / 6.0).hi);
-        if sf { survival } else { cdf }
-    };
+    if m <= SMALL_SAMPLE {
+        return small_sample_tail(m, n, k, lo, stride, z.hi, sf);
+    }
+    let log_total = binomln(s as f64, m as f64);
+    let first = (ties as f64 * LN_2 - log_total).exp();
+    let last = (LN_2 - log_total).exp();
+    let (cdf, survival) = limiting_tails((z + Dd::ONE / 6.0).hi);
+    let tail = if sf { survival } else { cdf };
     if sf {
         tail.clamp(last, 1.0 - first)
     } else {
         tail.clamp(first, 1.0 - last)
+    }
+}
+
+/// Count sparse tails in the original sample and match the interior to an exact reference pair.
+fn small_sample_tail(m: u128, n: u128, k: u128, lo: u128, stride: u128, z: f64, sf: bool) -> f64 {
+    let p = m * n;
+    let total = comb(BigUint::from(m + n), BigUint::from(m));
+    let base = squared_radius(m, n, lo);
+    let level = (k - lo) / stride;
+    let unit = 4 * m * stride;
+    let radius = |q: u128| base + unit * q;
+    // Subtract an integer from each rank to preserve its squared distance.
+    // Once h >= sqrt(radius), all rank intervals are disjoint and inside [0,h].
+    let compact = |r: u128| {
+        let step = 2 * m;
+        n.min(n % step + step * r.saturating_sub(n % step).div_ceil(step))
+    };
+    // Balance the rank width h against h^2/(4*m*stride) score levels.
+    // For m <= 12 this gives h < 870, so every compact count fits u128.
+    let h = compact(((RANK_LIMIT * unit) as f64).cbrt() as u128);
+    let mut last_level = RANK_LIMIT / (h + 1) - 1;
+    if h < n {
+        last_level = last_level.min((h * h - base) / unit);
+    }
+    let lower = |q| {
+        let count = histogram_count(m, compact(radius(q).isqrt()), stride, q).into();
+        rounded_div(if sf { &total - count } else { count }, &total)
+    };
+    if level <= last_level {
+        return lower(level);
+    }
+    // Every order with all j <= span exceeds k.
+    let span = (p * p - k - 1) / (m * p);
+    let box_count = (1..=m).fold(1, |v, i| (v * (span + i) / i).min(RANK_LIMIT));
+    if box_count < RANK_LIMIT {
+        let count =
+            rank_count(m as u64, n as u64, 1, 0, radius(level) + 1, Some(RANK_LIMIT as u64));
+        if count < RANK_LIMIT as u64 {
+            let count = count.into();
+            return rounded_div(if sf { count } else { &total - count }, &total);
+        }
+    }
+    // At fixed m, T tends to the one-sample law for m observations. Match the
+    // standardized cutoff at the same m, rounding min(n, 1024/m) to the nearest
+    // odd multiple of m for stride 2m. These pairs all fit an exact work budget.
+    let h = m * (2 * (p.min(REFERENCE_PRODUCT) / (2 * m * m)) + 1);
+    let (ph, sh) = (m * h, m + h);
+    let (ah, scale_h) = moments(ph, sh);
+    let t_h = ah / 6.0 + z * scale_h;
+    let u_h = ph as f64 * ((4 * ph - 1) as f64 / 6.0 + sh as f64 * t_h);
+    let mapped = rank_tail(m as i32, h as i32, u_h, sf);
+    let total_f = total.to_f64().unwrap();
+    let deficit = (p * p - k) as f64 - stride as f64 / 2.0;
+    let bound = rounded_div(RANK_LIMIT.into(), &total).max(corner_count(m, n, deficit) / total_f);
+    let r2 = radius(level) + 2 * m * stride;
+    let volume = |v| ball_volume(m, v as f64 / (4 * m * m) as f64) / total_f;
+    // The entire ball fits until it reaches the first rank constraint.
+    let first = volume(r2.min(n * n)).min(1.0);
+    let full = volume(r2).min(1.0);
+    let tail = if sf {
+        mapped.clamp(1.0 - full, 1.0 - first).max(bound)
+    } else {
+        mapped.clamp(first, full).min(1.0 - bound)
+    };
+
+    // Preserve the last exact CDF at the histogram work boundary.
+    let width = 1 + radius(last_level).isqrt() / m;
+    let max_prob = (width.min(n + 1) as f64).powi(m as i32) / total_f;
+    if sf && tail > 1.0 - max_prob {
+        tail.min(lower(last_level))
+    } else if !sf && tail < max_prob {
+        tail.max(lower(last_level))
+    } else {
+        tail
     }
 }
 
@@ -169,20 +233,105 @@ fn count_tail(count: u128, total: u128, sf: bool) -> f64 {
     exact_ratio(if sf { total - count } else { count }, total)
 }
 
-/// Enumerate the first one or two ranks and solve the last quadratic interval.
-fn rank_count(n: u64, step: u64, center: u64, start: u64, r2: u64) -> u64 {
-    if center == (step - 1) * n {
-        let d = r2.isqrt();
-        let lo = start.max(center.saturating_sub(d).div_ceil(step));
-        let hi = n.min((center + d) / step);
-        return (hi + 1).saturating_sub(lo);
+/// Volume of an m-dimensional ball of squared radius r2.
+fn ball_volume(m: u128, r2: f64) -> f64 {
+    let odd = m % 2;
+    (2 + odd..=m)
+        .step_by(2)
+        .fold(if odd == 0 { 1.0 } else { 2.0 * r2.sqrt() }, |v, d| v * (2.0 * PI * r2 / d as f64))
+}
+
+/// Approximate the number of orders near the two separated corners.
+fn corner_count(m: u128, n: u128, deficit: f64) -> f64 {
+    // In rank gaps, shifting each unit cell by 1/2 gives an orthant simplex.
+    // Its weighted radius r has deficit r - a*r^2 after averaging the quadratic
+    // over directions uniform on the simplex face.
+    let weight = |i| (n * (m * m - i * i) + m * (m * (m + 1) - i * (i + 1)) / 2) as f64;
+    let (mut shift, mut prod, mut sum_sq) = (0.0, 1.0, 0.0);
+    let (mut sum, mut squares, mut a) = (0.0, 0.0, 0.0);
+    for i in 0..m {
+        let w = weight(i);
+        let j = (i + 1) as f64;
+        shift += (w - m as f64 * j * j / 2.0) / 2.0;
+        prod *= w * j;
+        sum_sq += w * w;
+        sum += w.recip();
+        squares += (w * w).recip();
+        a += sum * sum + squares;
     }
-    (start..=n)
-        .filter_map(|j| {
-            let rest = r2.checked_sub((step * j).abs_diff(center).pow(2))?;
-            Some(rank_count(n, step, center + 2 * n, j, rest))
-        })
-        .sum()
+    a /= (m + 1) as f64;
+    // Stop before a gap can span the sample, the two corners overlap, or r turns.
+    let cap = ((n as f64) * weight(m - 1).min(weight(0) / 2.0)).min(0.5 / a);
+    let m = m as f64;
+    let e = (deficit + shift).min(cap * (1.0 - a * cap));
+    let r = 2.0 * e / (1.0 + (1.0 - 4.0 * a * e).max(0.0).sqrt());
+    // Leading midpoint correction to log volume, from the cell variance sum(w^2)/12.
+    let correction = m * (m - 1.0) * sum_sq / (24.0 * e * e);
+    2.0 * r.powi(m as i32) / prod * (-correction).exp()
+}
+
+/// Squared radius of the rank-space ball bounding orders with score at most k.
+fn squared_radius(m: u128, n: u128, k: u128) -> u128 {
+    4 * m * k - m * (8 * m * m + 1) / 3 * n * n
+}
+
+/// Count the lower tail, or up to cap upper orders, solving the last rank interval directly.
+fn rank_count(m: u64, n: u64, i: u64, start: u64, limit: u128, upper: Option<u64>) -> u64 {
+    let step = 2 * m;
+    let center = |h| (2 * h - 1) * n;
+    let square = |h, j: u64| u128::from((step * j).abs_diff(center(h))).pow(2);
+    let inside = || {
+        let Some(r2) = limit.checked_sub(1) else {
+            return 0..0;
+        };
+        let d = if let Ok(r) = u64::try_from(r2) {
+            r.isqrt()
+        } else {
+            r2.isqrt() as u64
+        };
+        let a = start.max(center(i).saturating_sub(d).div_ceil(step));
+        a..n.min((center(i) + d) / step) + 1
+    };
+    if i == m {
+        let interval = inside();
+        let below = interval.end.saturating_sub(interval.start);
+        return upper.map_or(below, |cap| (n + 1 - start - below).min(cap));
+    }
+    let Some(cap) = upper else {
+        return inside()
+            .map(|j| rank_count(m, n, i + 1, j, limit - square(i, j), None))
+            .sum();
+    };
+    // At a simplex vertex the score is convex in the number of ranks at start.
+    // Thus one of the two constant suffixes maximizes it.
+    let (left, right) = (i..=m).fold((0, 0), |(l, r), h| (l + square(h, start), r + square(h, n)));
+    if left.max(right) < limit {
+        return 0;
+    }
+    let mut count = 0;
+    let mut visit = |j| {
+        if count == cap {
+            return true;
+        }
+        let add = rank_count(m, n, i + 1, j, limit.saturating_sub(square(i, j)), Some(cap - count));
+        count += add;
+        add == 0 || count == cap
+    };
+    // The maximum over completions is convex in j. Search from both ends.
+    if let Some(gap) = (start..=n).find(|&j| visit(j)) {
+        (gap + 1..=n).rev().any(visit);
+    }
+    count
+}
+
+/// Count orders at or below the histogram level, in the narrowest sufficient integer type.
+fn histogram_count(m: u128, n: u128, stride: u128, level: u128) -> u128 {
+    let count = if comb(n + m / 2, m / 2) <= u32::MAX.into() {
+        half_sample_count::<u32>
+    } else {
+        half_sample_count::<u128>
+    };
+    count(m as usize, n as usize, stride as usize, level as usize)
 }
 
 /// Count paths on the U lattice, splitting at the middle observation of the smaller sample.

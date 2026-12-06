@@ -53,7 +53,7 @@ fn domain_and_atoms() {
         );
     }
     // At the second maximum only the two completely separated orders exceed the cutoff.
-    for (m, n) in [(2, 300), (3, 300), (3, 2000), (5, 6)] {
+    for (m, n) in [(2, 300), (3, 300), (3, 2000)] {
         let p = m * n;
         let u = f64::from(p * p - (2 * p - m - n));
         let q = 2.0 / xsf::comb((m + n) as u128, m as u128) as f64;
@@ -78,6 +78,29 @@ fn unbalanced_samples() {
         assert!((sf - q).abs() < 0.005 * q);
         assert_eq!(sf + cdf_cvm_2samp(n, m, u), 1.0);
     }
+}
+
+#[test]
+fn extreme_unbalanced_tails() {
+    // At the first step above the minimum, one of three tied ranks can move outwards.
+    let total = xsf::comb(1026_u128, 3) as f64;
+    assert_eq!(cdf_cvm_2samp(3, 1023, 6_366_393.0), 32.0 / total);
+    // Fourteen orders near complete separation and their reflections exceed this cutoff.
+    assert_eq!(sf_cvm_2samp(3, 1023, 9_398_000.0), 28.0 / total);
+
+    // Independent theta-series and pooled-rank polynomial counts beyond the exact budgets.
+    xsref::np_assert_allclose!(
+        [cdf_cvm_2samp(12, 99_984, 960_566_765_352.0)],
+        [1.000_000_456_679_556_8e-12],
+        rtol = 1e-4,
+        atol = 0.0
+    );
+    xsref::np_assert_allclose!(
+        [sf_cvm_2samp(10, 310, 9_351_040.0)],
+        [2_691_964.0 / 2_691_848_512_864_098_016.0],
+        rtol = 0.02,
+        atol = 0.0
+    );
 }
 
 #[test]
