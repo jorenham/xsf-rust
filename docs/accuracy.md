@@ -774,7 +774,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <table>
 <thead>
-<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">SciPy</th><th rowspan="2">same</th></tr>
 <tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
 </thead>
 <tbody>
@@ -782,10 +782,25 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>bivariate_t_cdf</code><sup>*</sup></td><td>h, k ∈ [−5, 5]<br>r ∈ [−1, 1]<br>ν ∈ [0.25, 100] (log)</td><td align="right" nowrap>256</td><td align="right" nowrap><samp>3.0e-15</samp></td><td align="right" nowrap><samp>2.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>trivariate_t_cdf</code><sup>*</sup></td><td>h₁, h₂, h₃ ∈ [−5, 5]<br>PSD R<br>ν ∈ {1, …, 30}</td><td align="right" nowrap>128</td><td align="right" nowrap><samp>4.5e-15</samp></td><td align="right" nowrap><samp>3.0e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>trivariate_t_cdf</code><sup>*</sup></td><td>h₁, h₂, h₃ ∈ [−5, 5]<br>PSD R<br>ν ∈ [0.25, 100] (log)</td><td align="right" nowrap>128</td><td align="right" nowrap><samp>3.6e-15</samp></td><td align="right" nowrap><samp>2.8e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>multivariate_t_cdf</code><sup>†§</sup></td><td>n ∈ {4, …, 20}<br>h ∈ [−1, 1]<br>ρ ∈ [0.1, 0.95]<br>df = 1</td><td align="right" nowrap>64</td><td align="right" nowrap>❗<b><samp>1.4e-06</samp></b></td><td align="right" nowrap><b><samp>1.5e-09</samp></b></td><td align="right" nowrap>❗<samp>2.3e-03</samp></td><td align="right" nowrap>❗<samp>1.7e-04</samp></td><td align="right" nowrap>0.0%</td></tr>
+<tr><td><code>multivariate_t_cdf</code><sup>†§</sup></td><td>n ∈ {4, …, 20}<br>h ∈ [−1, 1]<br>ρ ∈ [0.1, 0.95]<br>df = 2</td><td align="right" nowrap>64</td><td align="right" nowrap><b><samp>6.7e-07</samp></b></td><td align="right" nowrap><b><samp>6.7e-09</samp></b></td><td align="right" nowrap>❗<samp>2.5e-03</samp></td><td align="right" nowrap>❗<samp>1.4e-04</samp></td><td align="right" nowrap>0.0%</td></tr>
+<tr><td><code>multivariate_t_cdf</code><sup>†§</sup></td><td>n ∈ {4, …, 20}<br>h ∈ [−1, 1]<br>ρ ∈ [0.1, 0.95]<br>df = 3</td><td align="right" nowrap>64</td><td align="right" nowrap><b><samp>4.0e-07</samp></b></td><td align="right" nowrap><b><samp>2.3e-08</samp></b></td><td align="right" nowrap>❗<samp>1.2e-02</samp></td><td align="right" nowrap>❗<samp>1.9e-04</samp></td><td align="right" nowrap>0.0%</td></tr>
+<tr><td><code>multivariate_t_cdf</code><sup>†§</sup></td><td>n ∈ {4, …, 20}<br>h ∈ [−1, 1]<br>ρ ∈ [0.1, 0.95]<br>df = 5</td><td align="right" nowrap>64</td><td align="right" nowrap>❗<b><samp>1.2e-04</samp></b></td><td align="right" nowrap><b><samp>3.9e-08</samp></b></td><td align="right" nowrap>❗<samp>6.8e-03</samp></td><td align="right" nowrap>❗<samp>1.5e-04</samp></td><td align="right" nowrap>0.0%</td></tr>
+<tr><td><code>multivariate_t_cdf</code><sup>†§</sup></td><td>n ∈ {4, …, 20}<br>h ∈ [−1, 1]<br>ρ ∈ [0.1, 0.95]<br>df = 10</td><td align="right" nowrap>64</td><td align="right" nowrap>❗<b><samp>6.7e-05</samp></b></td><td align="right" nowrap><b><samp>4.5e-08</samp></b></td><td align="right" nowrap>❗<samp>1.1e-02</samp></td><td align="right" nowrap>❗<samp>2.1e-04</samp></td><td align="right" nowrap>0.0%</td></tr>
+<tr><td><code>multivariate_t_cdf</code><sup>†§</sup></td><td>n ∈ {4, …, 20}<br>h ∈ [−1, 1]<br>ρ ∈ [0.1, 0.95]<br>df = 30</td><td align="right" nowrap>64</td><td align="right" nowrap><b><samp>3.7e-07</samp></b></td><td align="right" nowrap><b><samp>2.5e-08</samp></b></td><td align="right" nowrap>❗<samp>5.0e-03</samp></td><td align="right" nowrap>❗<samp>1.3e-04</samp></td><td align="right" nowrap>0.0%</td></tr>
+<tr><td><code>multivariate_t_cdf</code><sup>†§</sup></td><td>n ∈ {4, …, 20}<br>h ∈ [−1, 1]<br>ρ ∈ [0.1, 0.95]<br>df ∈ [1, 100] (log)</td><td align="right" nowrap>64</td><td align="right" nowrap><b><samp>7.8e-07</samp></b></td><td align="right" nowrap><b><samp>1.8e-08</samp></b></td><td align="right" nowrap>❗<samp>1.5e-02</samp></td><td align="right" nowrap>❗<samp>2.7e-04</samp></td><td align="right" nowrap>0.0%</td></tr>
+<tr><td><code>multivariate_t_cdf</code><sup>†§</sup></td><td>n ∈ {1, …, 3}<br>h ∈ [−1, 1]<br>ρ ∈ [0.1, 0.95]<br>df ∈ [1, 100] (log)</td><td align="right" nowrap>64</td><td align="right" nowrap><b><samp>9.5e-08</samp></b></td><td align="right" nowrap><b><samp>1.0e-10</samp></b></td><td align="right" nowrap>❗<samp>4.4e-04</samp></td><td align="right" nowrap>❗<samp>3.4e-05</samp></td><td align="right" nowrap>0.0%</td></tr>
+<tr><td><code>multivariate_t_cdf</code><sup>‡§</sup></td><td>AR(1)<br>n ∈ {3, …, 10}<br>h ∈ [−1, 1]<br>ρ ∈ [−0.9, 0.9]<br>df ∈ [1, 100] (log)</td><td align="right" nowrap>64</td><td align="right" nowrap>❗<b><samp>1.8e-03</samp></b></td><td align="right" nowrap>❗<b><samp>3.2e-05</samp></b></td><td align="right" nowrap>❗<samp>3.6e-03</samp></td><td align="right" nowrap>❗<samp>8.0e-05</samp></td><td align="right" nowrap>0.0%</td></tr>
 </tbody>
 </table>
 
 <sup>*</sup> The accuracy comparison omits SciPy's randomized quasi-Monte Carlo result.
+
+<sup>†</sup> Unit diagonal, common correlation $`\rho`$, and equal upper limits $`h`$. The reference integrates over the common normal factor shifted by a chi variate.
+
+<sup>‡</sup> AR(1) correlation $`\rho^{|i-j|}`$. The first and last intervals are $`(-\infty,h]`$ and $`[-h,\infty)`$, with $`[h-1,h+1]`$ between them. Conditional Gaussian density propagation and chi quadrature give an estimated relative reference error below 3e-11.
+
+<sup>§</sup> The second column is SciPy.
 
 ### Tukey-Lambda
 
