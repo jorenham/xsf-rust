@@ -428,7 +428,9 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         }
         // Unlike in xsf, try double-double Taylor and Laguerre series in the band.
         if band && laguerre {
-            if let Some(s) = cchg_band_taylor(original_a, b, original_z, r)
+            if let Some(s) = cchg_band_taylor::<true>(original_a, b, original_z, r)
+                // Full division can certify a result when the fast trial declines.
+                .or_else(|| cchg_band_taylor::<false>(original_a, b, original_z, r))
                 .or_else(|| cchg_laguerre(original_a, b, original_z))
             {
                 return s;
@@ -483,6 +485,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                     let change = delta.l1_norm();
                     let size = chg.l1_norm();
                     // Unlike in xsf, skip the division while the L1 norms rule out convergence.
+                    // The factor 2 > sqrt(2) leaves room for rounding.
                     let large_change = change > 2.0 * TOL * size && size.is_normal();
                     if !large_change && (delta / chg).norm() < TOL {
                         if term_ratio(a, b, r, f64::from(j)).is_some() {
@@ -783,7 +786,7 @@ fn cchg_laguerre(a: f64, b: f64, z: C64) -> Option<C64> {
     None
 }
 
-fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
+fn cchg_band_taylor<const FAST: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     // Limit exp(r) in the Taylor majorant to 1/eps before the Pochhammer weights.
     if r >= -f64::EPSILON.ln() {
         return None;
@@ -826,13 +829,17 @@ fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
                 break;
             }
         }
-        // One residual correction gives double-double precision for these bounded quotients.
         let num = a + n;
         let den = (Dd::new(b) + n) * (n + 1.0);
-        let q = num.hi / den.hi;
-        let (p, err) = two_prod(q, den.hi);
-        let correction = ((num.hi - p) + (num.lo - err) - q * den.lo) / den.hi;
-        let ratio = Dd::new(q) + correction;
+        let ratio = if FAST {
+            // One residual correction suffices for these bounded quotients.
+            let q = num.hi / den.hi;
+            let (p, err) = two_prod(q, den.hi);
+            let correction = ((num.hi - p) + (num.lo - err) - q * den.lo) / den.hi;
+            Dd::new(q) + correction
+        } else {
+            num / den
+        };
         term = term.mul_components(z.re, z.im).scale(ratio);
         sum = sum + term;
     }
@@ -3922,7 +3929,7 @@ mod tests {
         let z = c64(-6.0, 9.0);
         // Rounded Arb value after Kummer reflection.
         let expected = c64(0.041_001_492_417_622_97, -0.212_370_818_746_580_7);
-        assert_eq!(cchg_band_taylor(8.5, 2.75, z, z.norm()), Some(expected));
+        assert_eq!(cchg_band_taylor::<true>(8.5, 2.75, z, z.norm()), Some(expected));
     }
 
     #[test]
