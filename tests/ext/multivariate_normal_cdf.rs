@@ -136,8 +136,7 @@ fn test_multivariate_normal_cdf_definiteness() {
         1.0, 0.0, 1.0, 2.0,
     ];
     assert_eq!(multivariate_normal_cdf(&lo, &[0.0; 4], &cov), 0.0);
-    let p = multivariate_normal_cdf(&[-inf; 4], &[100.0; 4], &cov);
-    assert!((p - 1.0).abs() < 1e-6, "p={p}");
+    assert_eq!(multivariate_normal_cdf(&[-inf; 4], &[100.0; 4], &cov), 1.0);
 
     let r = 1.0 - f64::EPSILON / 2.0;
     let q = 2.0_f64.powi(-28);
@@ -149,6 +148,7 @@ fn test_multivariate_normal_cdf_definiteness() {
         q, -q, r, 1.0,
     ];
     assert_eq!(multivariate_normal_cdf(&[-inf; 4], &[100.0; 4], &cov), 1.0);
+    assert_eq!(multivariate_normal_cdf(&lo, &[0.0; 4], &cov), 0.0);
 
     // The last Schur pivot is of order EPSILON^2.
     let t = 2.0_f64.powi(-26);
@@ -157,6 +157,24 @@ fn test_multivariate_normal_cdf_definiteness() {
     assert_eq!(multivariate_normal_cdf(&lo, &[0.0; 3], &cov), 0.0);
     cov[0] = 1.0;
     assert!(multivariate_normal_cdf(&lo, &[0.0; 3], &cov).is_nan());
+
+    // Both chains have final Schur pivot -2^-53. Rounding can make it positive in either precision.
+    for (a, b, c, d, e, f, h) in
+        [(10.0, 8.0, 8.0, 14.0, 16.0, 34.0, -8), (10.0, -1.0, 1.0, 23.0, -5.0, 61.0, -12)]
+    {
+        let q = 2.0_f64.powi(h);
+        let v = 1.0 + q * q;
+        #[rustfmt::skip]
+        let cov = [
+            a, b, d, 0.0, 0.0, 0.0,
+            b, c, e, 0.0, 0.0, 0.0,
+            d, e, f + q * q, q, 0.0, 0.0,
+            0.0, 0.0, q, v, q, 0.0,
+            0.0, 0.0, 0.0, q, v, q,
+            0.0, 0.0, 0.0, 0.0, q, r,
+        ];
+        assert!(multivariate_normal_cdf(&[-inf; 6], &[100.0; 6], &cov).is_nan());
+    }
 
     let n = 100_usize;
     let cov: Vec<_> = (0..n * n)

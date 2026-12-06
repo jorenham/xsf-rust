@@ -1,12 +1,12 @@
 use core::f64::consts::{FRAC_1_SQRT_2, TAU};
 
-use num_bigint::{BigInt, Sign};
-
-use super::fixed;
 use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, neg_if_odd};
-use crate::xsf::cephes::dd_real::{DoubleDouble, ldexp_f64, two_prod};
+use crate::xsf::cephes::dd_real::{DoubleDouble, two_prod, two_sum};
 use crate::xsf::{bivariate_normal_cdf, erfdiff, ndtr, ndtri, trivariate_normal_cdf};
 
+/// Unit roundoff in binary64, and an absolute cutoff one word below double-double precision.
+const U: f64 = 0.5 * f64::EPSILON;
+const SCHUR_FLOOR: f64 = U * U * U;
 /// Number of independently shifted copies of the integration sequence.
 const SHIFT_COUNT: usize = 8;
 /// Initial number of points per shift before estimating the integration error.
@@ -67,9 +67,8 @@ const STANDARD_ERROR_MULTIPLIER: f64 = 3.0;
 ///   `cov` contains the $n^2$ entries of a finite, symmetric positive-definite covariance
 ///   matrix in row-major order.
 /// - Approximate
-/// - NaN if an argument contains NaN, the bounds or shape are invalid, or the covariance fails
-///   validation. Positive definiteness is checked on the retained marginal covariance and on
-///   each pair of coordinates.
+/// - NaN for invalid bounds, shape, or covariance. Each variance must be positive, and each
+///   coordinate pair and the retained marginal must be numerically positive definite.
 ///
 /// [^Genz]: Genz, [Numerical Computation of Multivariate Normal
 ///     Probabilities](https://doi.org/10.1080/10618600.1992.10477010), 1992.
@@ -114,7 +113,7 @@ pub fn multivariate_normal_cdf(lower: &[f64], upper: &[f64], cov: &[f64]) -> f64
             if c != cov[j * n + i] {
                 return f64::NAN;
             }
-            if c != 0.0 {
+            if c.abs() >= cov[i * n + i].min(cov[j * n + j]) {
                 let c = scaled_covariance(c, scales[i], scales[j]);
                 let d = schur_numerator(variances[i], variances[j], c, c);
                 if d <= 0.0 || !d.is_finite() {
@@ -151,7 +150,7 @@ pub fn multivariate_normal_cdf(lower: &[f64], upper: &[f64], cov: &[f64]) -> f64
         return p;
     }
 
-    let covariance = || {
+    let cov = {
         let mut a = vec![0.0; m * m];
         for (i, &k) in joint.iter().enumerate() {
             a[i * m + i] = variances[k];
@@ -163,30 +162,42 @@ pub fn multivariate_normal_cdf(lower: &[f64], upper: &[f64], cov: &[f64]) -> f64
         }
         a
     };
-    let mut chol = covariance();
     let shortcut = if p == 0.0 || bounds.iter().any(|b| b.width == 0.0) {
         Some(0.0)
-    } else if m <= 3 {
-        low_dimensional_box_probability(&chol, &bounds)
     } else {
-        None
+        wide_box_probability(&cov, &bounds).or_else(|| {
+            if m <= 3 {
+                low_dimensional_box_probability(&cov, &bounds)
+            } else {
+                None
+            }
+        })
     };
-    let reorder = shortcut.is_none();
-    // Screen small Schur pivots on the scale of the covariance.
-    let tol = m as f64 * f64::EPSILON;
-    if !pivoted_cholesky(&mut chol, &mut bounds, reorder, tol, |v, c, x, y| {
-        schur_numerator(v, c, x, y) / v
-    }) {
-        let mut dd: Vec<_> = covariance().into_iter().map(DoubleDouble::from).collect();
-        if pivoted_cholesky(&mut dd, &mut bounds, reorder, tol * f64::EPSILON, |v, c, x, y| {
-            (v * c - x * y) / v
+    let mut chol = cov.clone();
+    let fast = m == 2 || shifted_cholesky(&mut chol, m);
+    if !fast && !verified_schur(&cov, m) {
+        return f64::NAN;
+    }
+    if let Some(value) = shortcut {
+        return p * value;
+    }
+    // Integrate with the unshifted covariance and the original minimum-mass pivot rule.
+    chol.copy_from_slice(&cov);
+    if !fast
+        || !pivoted_cholesky(&mut chol, &mut bounds, |v, x| {
+            move |c, y| schur_numerator(v, c, x, y) / v
+        })
+    {
+        let mut dd: Vec<_> = cov.into_iter().map(DoubleDouble::from).collect();
+        if !pivoted_cholesky(&mut dd, &mut bounds, |v, x| {
+            let q = x / v;
+            move |c, y| c - q * y
         }) {
-            chol.iter_mut().zip(dd).for_each(|(c, d)| *c = d.into());
-        } else if !exact_cholesky(covariance(), &mut chol, m) {
             return f64::NAN;
         }
+        chol.iter_mut().zip(dd).for_each(|(c, d)| *c = d.into());
     }
-    p * shortcut.unwrap_or_else(|| integrate_normal_box(&chol, &bounds))
+    p * integrate_normal_box(&chol, &bounds)
 }
 
 /// Scale a covariance entry by the signed powers of two for its coordinates.
@@ -203,6 +214,25 @@ fn scaled_covariance(c: f64, s: f64, t: f64) -> f64 {
 fn schur_numerator(a: f64, b: f64, x: f64, y: f64) -> f64 {
     let (q, e) = two_prod(x, y);
     a.mul_add(b, -q) - e
+}
+
+/// A box with at most one appreciable marginal tail can round to its marginal probability.
+fn wide_box_probability(cov: &[f64], bounds: &[StandardizedBounds]) -> Option<f64> {
+    let n = bounds.len();
+    // At most 2n omitted tails, each below exp(-z^2/2), cost at most u/4 in total.
+    let z = (-2.0 * (U / (8.0 * n as f64)).ln()).sqrt();
+    let mut active = bounds
+        .iter()
+        .zip(cov.iter().step_by(n + 1))
+        .filter_map(|(b, v)| {
+            let s = v.sqrt();
+            (b.ends[0] > -z * s || b.ends[1] < z * s).then_some((b, s))
+        });
+    match (active.next(), active.next()) {
+        (None, _) => Some(1.0),
+        (Some((b, s)), None) => Some(b.conditional_normal(0.0, s).mass).filter(|p| *p >= 0.5),
+        _ => None,
+    }
 }
 
 /// Reuse the specialized CDFs when the corner sum is well conditioned.
@@ -265,37 +295,27 @@ fn low_dimensional_box_probability(cov: &[f64], bounds: &[StandardizedBounds]) -
         .filter(|p| p.is_finite())
 }
 
-/// Factor the scaled covariance, optionally pivoting on the smallest conditional interval mass.
-fn pivoted_cholesky<T: Copy + From<f64> + Into<f64>>(
+/// Factor the scaled covariance, pivoting on the smallest conditional interval mass.
+fn pivoted_cholesky<T: Copy + From<f64> + Into<f64>, F: Fn(T, T) -> T>(
     chol: &mut [T],
     bounds: &mut [StandardizedBounds],
-    reorder: bool,
-    tol: f64,
-    schur: impl Fn(T, T, T, T) -> T,
+    schur: impl Fn(T, T) -> F,
 ) -> bool {
     let n = bounds.len();
     // Keep the original bounds for a possible retry.
-    let mut ordered: Vec<_> = if reorder {
-        bounds.iter().map(|&b| (b, 0.0)).collect()
-    } else {
-        Vec::new()
-    };
-    let mut amp = 1.0_f64;
+    let mut ordered: Vec<_> = bounds.iter().map(|&b| (b, 0.0)).collect();
     for k in 0..n {
-        // The first compensated update starts from exact scaled entries.
-        let min_pivot = if k < 2 { 0.0 } else { tol * amp.powi(2) };
         let mut pivot = k;
         let mut smallest: Option<TruncatedNormal> = None;
-        for i in k..if reorder { n } else { k + 1 } {
+        for i in k..n {
             let v: f64 = chol[i * n + i].into();
-            if !v.is_finite() || v <= min_pivot {
+            if !v.is_finite() || v <= 0.0 {
                 return false;
             }
-            if let Some((b, mean)) = ordered.get(i) {
-                let normal = b.conditional_normal(*mean, v.sqrt());
-                if smallest.is_none_or(|best| normal.mass < best.mass) {
-                    (pivot, smallest) = (i, Some(normal));
-                }
+            let (b, mean) = ordered[i];
+            let normal = b.conditional_normal(mean, v.sqrt());
+            if smallest.is_none_or(|best| normal.mass < best.mass) {
+                (pivot, smallest) = (i, Some(normal));
             }
         }
         // A truncated median gives a finite representative in extreme tails.
@@ -315,25 +335,19 @@ fn pivoted_cholesky<T: Copy + From<f64> + Into<f64>>(
         let s = f64::sqrt(v.into());
         chol[k * n + k] = s.into();
         for i in k + 1..n {
-            let x = chol[i * n + k];
+            let update = schur(v, chol[i * n + k]);
             for j in k + 1..=i {
                 let y = chol[j * n + k];
-                let c = schur(v, chol[i * n + j], x, y);
+                let c = update(chol[i * n + j], y);
                 chol[i * n + j] = c;
                 chol[j * n + i] = c;
             }
         }
-        let mut r = 0.0_f64;
         for i in k + 1..n {
             let l = chol[i * n + k].into() / s;
             chol[i * n + k] = l.into();
-            r = r.max(l.abs());
-            if let Some((_, mean)) = ordered.get_mut(i) {
-                *mean += l * median;
-            }
+            ordered[i].1 += l * median;
         }
-        // Keep the largest single-step amplification of Schur entry errors.
-        amp = amp.max(1.0 + r / s);
     }
     for (b, (ordered, _)) in bounds.iter_mut().zip(ordered) {
         *b = ordered;
@@ -341,42 +355,114 @@ fn pivoted_cholesky<T: Copy + From<f64> + Into<f64>>(
     true
 }
 
-/// Factor via exact fraction-free Schur updates when rounded pivots are uncertain.
-fn exact_cholesky(cov: Vec<f64>, chol: &mut [f64], n: usize) -> bool {
-    let parts: Vec<_> = cov
-        .into_iter()
-        .map(|x| {
-            let (v, _, e) = fixed::pair(x, 0.0);
-            (v, e)
-        })
-        .collect();
-    let shift = parts.iter().map(|&(_, e)| e).max().unwrap_or(0);
-    let mut a: Vec<_> = parts.into_iter().map(|(v, e)| v << (shift - e)).collect();
-    let normalized = |v: &BigInt| {
-        let e = v.bits() as i32;
-        (fixed::to_f64(v, e).unwrap(), e)
-    };
-    let mut d = BigInt::from(1);
+/// Keep products of the retained words normal. Both bounds account for discarded words.
+fn screen_entry(x: f64) -> f64 {
+    if x.abs() < SCHUR_FLOOR { 0.0 } else { x }
+}
+
+/// Factor a diagonal minorant using bound I and Corollary 2.4 of Rump (2006).
+fn shifted_cholesky(a: &mut [f64], n: usize) -> bool {
+    for x in &mut *a {
+        *x = screen_entry(*x);
+    }
+    let d = a.iter().step_by(n + 1).copied().fold(0.0, f64::max);
+    let m = n as f64;
+    // For n <= 209, (n+2)u exceeds gamma_(n+1)/(1-gamma_(n+1)). The spare u also
+    // covers rounding, underflow and the dropped input words on the unit diagonal scale.
+    let shift = m * (m + 2.0) * U * d;
+    for diag in a.iter_mut().step_by(n + 1) {
+        *diag -= shift;
+    }
     for k in 0..n {
-        let v = a[k * n + k].clone();
-        if v.sign() != Sign::Plus {
+        let v = a[k * n + k];
+        if !(v > 0.0 && v.is_finite()) {
             return false;
         }
-        // The current Schur matrix is a / (d * 2^shift).
-        let (b, e) = normalized(&v);
-        let (c, ed) = normalized(&d);
-        let e = e - ed - shift;
-        let s = (b / c * f64::from(1 + e.rem_euclid(2))).sqrt();
-        let es = e.div_euclid(2);
-        chol[k * n + k] = ldexp_f64(s, es).max(DENORM_MIN);
+        let s = v.sqrt();
         for i in k + 1..n {
-            let (x, ex) = normalized(&a[i * n + k]);
-            chol[i * n + k] = ldexp_f64(x / (c * s), ex - ed - shift - es);
+            a[i * n + k] /= s;
+            let x = a[i * n + k];
+            if x != 0.0 && x.abs() < f64::MIN_POSITIVE.sqrt() {
+                return false;
+            }
             for j in k + 1..=i {
-                a[i * n + j] = (&v * &a[i * n + j] - &a[i * n + k] * &a[j * n + k]) / &d;
+                a[i * n + j] -= x * a[j * n + k];
             }
         }
-        d = v;
+    }
+    true
+}
+
+/// Compensated c - x*y and an absolute bound on the discarded low terms.
+fn sub_product(c: DoubleDouble, x: DoubleDouble, y: DoubleDouble) -> (DoubleDouble, f64) {
+    let (p, e) = two_prod(x.hi, y.hi);
+    let (s, t) = two_sum(c.hi, -p);
+    let a = x.hi * y.lo;
+    let b = x.lo * y.hi;
+    let (hi, lo) = two_sum(s, ((t - e) + c.lo - a) - b);
+    // The omitted low-low product costs at most u*|b|. Use 8u for it and gamma_5.
+    let mag = t.abs() + e.abs() + c.lo.abs() + a.abs() + b.abs();
+    let err = 8.0 * U * mag + 2.0 * SCHUR_FLOOR;
+    (
+        DoubleDouble {
+            hi: screen_entry(hi),
+            lo: screen_entry(lo),
+        },
+        err,
+    )
+}
+
+/// Enclose each Schur complement from below by charging its error row sums to its diagonal.
+fn verified_schur(cov: &[f64], n: usize) -> bool {
+    let mut a: Vec<_> = cov
+        .iter()
+        .map(|&x| DoubleDouble::from(screen_entry(x)))
+        .collect();
+    // Include both dropped off-diagonals and rounding when scaling into the subnormal range.
+    for d in a.iter_mut().step_by(n + 1) {
+        d.lo = -(n as f64) * SCHUR_FLOOR;
+    }
+    let mut row = vec![0.0; n];
+    // A row sum has at most n terms. Include the products, division and endpoint rounding.
+    let outward = 1.0 + (n as f64 + 8.0) * f64::EPSILON;
+    for k in (0..n).rev() {
+        let v = a[k * n + k];
+        if !(v.hi > 0.0 && v.hi.is_finite()) {
+            return false;
+        }
+        row[..k].fill(0.0);
+        for i in 0..k {
+            let x = a[k * n + i];
+            if x == 0.0 {
+                continue;
+            }
+            let q = x / v;
+            let q = DoubleDouble {
+                hi: screen_entry(q.hi),
+                lo: screen_entry(q.lo),
+            };
+            let (r, e) = sub_product(x, q, v);
+            let dq = outward * ((r.hi.abs() + r.lo.abs() + e) / v.hi);
+            for j in 0..=i {
+                let x = a[k * n + j];
+                if x == 0.0 {
+                    continue;
+                }
+                let (b, e) = sub_product(a[i * n + j], q, x);
+                a[i * n + j] = b;
+                let e = e + dq * (x.hi.abs() + x.lo.abs());
+                row[i] += e;
+                if i != j {
+                    row[j] += e;
+                }
+            }
+        }
+        for i in 0..k {
+            let d = &mut a[i * n + i];
+            // Subtract the row bound in the low word, then renormalize exactly.
+            let shift = outward * (row[i] + f64::EPSILON * d.lo.abs());
+            (d.hi, d.lo) = two_sum(d.hi, d.lo - shift);
+        }
     }
     true
 }
