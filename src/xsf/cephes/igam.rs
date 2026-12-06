@@ -173,7 +173,7 @@ impl IgamFac {
 }
 
 /// Prefactor for the forward integrals.
-fn igam_value_fac(a: f64, x: f64) -> f64 {
+pub(super) fn igam_value_fac(a: f64, x: f64) -> f64 {
     // Unlike in xsf, use Gamma directly in this region, where all intermediates are normal.
     if (1.0..=GAMMA_STIRLING_CUTOFF).contains(&a) && (a - x).abs() <= IGAM_FAC_NEAR_RATIO * a {
         x.powf(a) * (-x).exp() / gamma(a)
@@ -217,14 +217,24 @@ fn igam_fac_exponent(a: f64, x: f64) -> f64 {
     }
 }
 
+// Unlike in xsf, use the gamma density to account for a rounded rate product.
+#[inline]
+fn correct_rate_product(p: f64, dx: f64, x: f64, ax: f64) -> f64 {
+    if dx != 0.0 && p >= f64::MIN_POSITIVE {
+        p + (dx / x) * ax
+    } else {
+        p
+    }
+}
+
 /// Compute igamc using DLMF 8.9.2.
-fn igamc_continued_fraction(a: f64, x: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
+fn igamc_continued_fraction(a: f64, x: f64, dx: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
     let ax = fac(a, x);
     if ax == 0.0 {
         // Unlike in xsf, recover subnormal tails after the prefactor underflows.
         return igamc_underflow(a, x);
     }
-    igamc_cf(a, x) * ax
+    correct_rate_product(igamc_cf(a, x) * ax, -dx, x, ax)
 }
 
 #[cold]
@@ -369,7 +379,7 @@ fn igam_series_sum(a: f64, x: f64) -> (f64, bool) {
 }
 
 /// Compute igam using DLMF 8.11.4.
-fn igam_series(a: f64, x: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
+fn igam_series(a: f64, x: f64, dx: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
     let ax = fac(a, x);
     if ax == 0.0 {
         return 0.0;
@@ -377,7 +387,7 @@ fn igam_series(a: f64, x: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
 
     // Unlike in xsf, skip the lower series where it must hit the iteration cap.
     if a >= IGAM_SERIES_CAP_MIN_A && x >= a * IGAM_SERIES_CAP_MIN_RATIO && x <= a {
-        let res = asymptotic_series(a, x, IGAM);
+        let res = asymptotic_series(a, x, dx, IGAM);
         if res >= f64::MIN_POSITIVE {
             return res;
         }
@@ -390,13 +400,13 @@ fn igam_series(a: f64, x: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
         // converge within IGAM_MAXITER terms (only near the asymptotic window for a > 1.8e5, where
         // it needs ~5 sqrt(a) terms). The asymptotic series is accurate there, unless the result
         // is subnormal, where `erfc` flushes to 0.
-        let res = asymptotic_series(a, x, IGAM);
+        let res = asymptotic_series(a, x, dx, IGAM);
         if res >= f64::MIN_POSITIVE {
             return res;
         }
     }
 
-    ans * ax / a
+    correct_rate_product(ans * ax / a, dx, x, ax)
 }
 
 /// Compute igamc using DLMF 8.7.3. This is related to the series in
@@ -423,8 +433,9 @@ fn igamc_series(a: f64, x: f64, logx: f64) -> f64 {
 }
 
 /// Compute igam/igamc using DLMF 8.12.3/8.12.4.
-fn asymptotic_series(a: f64, x: f64, func: i32) -> f64 {
-    let (eta, sum) = asymptotic_sum(a, x);
+fn asymptotic_series(a: f64, x: f64, dx: f64, func: i32) -> f64 {
+    // Unlike in xsf, add the rate product residual to the deviation from the shape.
+    let (eta, sum) = asymptotic_sum(a, ((x - a) + dx) / a);
     let sgn = if func == IGAM { -1.0 } else { 1.0 };
     let res = 0.5 * erfc(sgn * eta * (a / 2.0).sqrt());
     res + sgn * (-0.5 * a * eta * eta).exp() * sum / (TAU * a).sqrt()
@@ -433,7 +444,7 @@ fn asymptotic_series(a: f64, x: f64, func: i32) -> f64 {
 /// `(m, ln_f)` with `asymptotic_series(a, x, func) = m exp(ln_f)` for `x < a` if `func` is
 /// `IGAM`, else `x > a`, also where it underflows
 fn asymptotic_series_scaled(a: f64, x: f64, func: i32) -> (f64, f64) {
-    let (eta, sum) = asymptotic_sum(a, x);
+    let (eta, sum) = asymptotic_sum(a, (x - a) / a);
     let sgn = if func == IGAM { -1.0 } else { 1.0 };
     // erfc(z) = exp(-z^2) erfcx(z)
     let m = 0.5 * erfcx(sgn * eta * (a / 2.0).sqrt()) + sgn * sum / (TAU * a).sqrt();
@@ -466,19 +477,17 @@ pub(crate) fn igam_exp_scaled(a: f64, x: f64) -> Option<(f64, f64)> {
 /// `eta` and the sum `sum_k c_k(eta) / a^k` of DLMF 8.12.3/8.12.4
 ///
 /// Unlike in xsf, split out of `asymptotic_series` for a scaled `igam`, where it underflows
-fn asymptotic_sum(a: f64, x: f64) -> (f64, f64) {
+fn asymptotic_sum(a: f64, sigma: f64) -> (f64, f64) {
     let mut maxpow = 0;
-    let lambda = x / a;
-    let sigma = (x - a) / a;
     let mut absoldterm = f64::INFINITY;
     let mut etapow = [0.0; IGAM_ASYMP_COEFF_N];
     etapow[0] = 1.0;
     let mut sum = 0.0;
     let mut afac = 1.0;
 
-    let eta = if lambda > 1.0 {
+    let eta = if sigma > 0.0 {
         (-2.0 * log1pmx(sigma)).sqrt()
-    } else if lambda < 1.0 {
+    } else if sigma < 0.0 {
         -(-2.0 * log1pmx(sigma)).sqrt()
     } else {
         0.0
@@ -543,11 +552,11 @@ fn asymptotic_sum(a: f64, x: f64) -> (f64, f64) {
 /// Outputs smaller than the IEEE gradual underflow threshold
 /// were excluded from these statistics.
 pub(crate) fn igam(a: f64, x: f64) -> f64 {
-    igam_with_fac(a, x, igam_value_fac)
+    igam_with_fac(a, x, 0.0, igam_value_fac)
 }
 
 // `igam` with its prefactor `igam_fac(a, x)` from `fac`
-pub(crate) fn igam_with_fac(a: f64, x: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
+pub(crate) fn igam_with_fac(a: f64, x: f64, dx: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
     // Unlike in xsf, return early where P rounds to one.
     if x > IGAM_SATURATION_OFFSET + IGAM_SATURATION_SLOPE * a && a >= 0.0 {
         return 1.0;
@@ -573,25 +582,25 @@ pub(crate) fn igam_with_fac(a: f64, x: f64, fac: impl FnOnce(f64, f64) -> f64) -
 
     /* Asymptotic regime where a ~ x; see [2]. */
     let absxma_a = (x - a).abs() / a;
-    if (a > IGAM_SMALL) && (a < IGAM_LARGE) && (absxma_a < IGAM_SMALLRATIO) {
-        return asymptotic_series(a, x, IGAM);
-    } else if (a > IGAM_LARGE) && (absxma_a < IGAM_LARGERATIO / a.sqrt()) {
-        return asymptotic_series(a, x, IGAM);
+    if ((a > IGAM_SMALL) && (a < IGAM_LARGE) && (absxma_a < IGAM_SMALLRATIO))
+        || ((a > IGAM_LARGE) && (absxma_a < IGAM_LARGERATIO / a.sqrt()))
+    {
+        return asymptotic_series(a, x, dx, IGAM);
     }
 
     // Unlike in xsf, igam calls the continued fraction directly instead of through igamc.
     if x > IGAMC_CF_MIN_X && x > a {
-        return 1.0 - igamc_continued_fraction(a, x, fac);
+        return 1.0 - igamc_continued_fraction(a, x, dx, fac);
     }
     // Unlike in xsf, also use `1 - igamc` where `igam = 1 - O(m)` (see `IGAM_COMPLEMENT_MAX`),
     // since `igam_series` can be a few eps off, exceed 1, or underflow.
     if (x > 1.0 && x > a)
         || (a <= IGAM_COMPLEMENT_MAX && a * x.ln().abs().max(1.0) <= IGAM_COMPLEMENT_MAX)
     {
-        return 1.0 - igamc_with_fac(a, x, fac);
+        return 1.0 - igamc_with_fac(a, x, dx, fac);
     }
 
-    igam_series(a, x, fac)
+    igam_series(a, x, dx, fac)
 }
 
 /// Complemented incomplete Gamma integral
@@ -626,11 +635,11 @@ pub(crate) fn igam_with_fac(a: f64, x: f64, fac: impl FnOnce(f64, f64) -> f64) -
 ///    IEEE     0.01,0.5  0,100       20000       1.5e-14     3.9e-15
 /// ```
 pub(crate) fn igamc(a: f64, x: f64) -> f64 {
-    igamc_with_fac(a, x, igam_value_fac)
+    igamc_with_fac(a, x, 0.0, igam_value_fac)
 }
 
 // `igamc` with its prefactor `igam_fac(a, x)` from `fac`
-pub(crate) fn igamc_with_fac(a: f64, x: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
+pub(crate) fn igamc_with_fac(a: f64, x: f64, dx: f64, fac: impl FnOnce(f64, f64) -> f64) -> f64 {
     if !(x >= 0.0 && a >= 0.0) {
         return f64::NAN;
     } else if a == 0.0 {
@@ -651,29 +660,29 @@ pub(crate) fn igamc_with_fac(a: f64, x: f64, fac: impl FnOnce(f64, f64) -> f64) 
 
     /* Asymptotic regime where a ~ x; see [2]. */
     let absxma_a = (x - a).abs() / a;
-    if (a > IGAM_SMALL) && (a < IGAM_LARGE) && (absxma_a < IGAM_SMALLRATIO) {
-        return asymptotic_series(a, x, IGAMC);
-    } else if (a > IGAM_LARGE) && (absxma_a < IGAM_LARGERATIO / a.sqrt()) {
-        return asymptotic_series(a, x, IGAMC);
+    if ((a > IGAM_SMALL) && (a < IGAM_LARGE) && (absxma_a < IGAM_SMALLRATIO))
+        || ((a > IGAM_LARGE) && (absxma_a < IGAM_LARGERATIO / a.sqrt()))
+    {
+        return asymptotic_series(a, x, dx, IGAMC);
     }
 
     /* Everywhere else; see [2]. */
     if x > IGAMC_CF_MIN_X {
         if x < a {
-            1.0 - igam_series(a, x, fac)
+            1.0 - igam_series(a, x, dx, fac)
         } else {
-            igamc_continued_fraction(a, x, fac)
+            igamc_continued_fraction(a, x, dx, fac)
         }
     } else if x <= 0.5 {
         // Unlike in xsf, reuse the logarithm computed for branch selection.
         let logx = x.ln();
         if -0.4 / logx < a {
-            1.0 - igam_series(a, x, fac)
+            1.0 - igam_series(a, x, dx, fac)
         } else {
             igamc_series(a, x, logx)
         }
     } else if x * 1.1 < a {
-        1.0 - igam_series(a, x, fac)
+        1.0 - igam_series(a, x, dx, fac)
     } else {
         igamc_series(a, x, x.ln())
     }
