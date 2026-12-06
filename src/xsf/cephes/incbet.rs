@@ -877,8 +877,7 @@ pub(super) fn incbet(aa: f64, bb: f64, xx: f64) -> f64 {
     incbet_xy(aa, bb, xx, 1.0 - xx)
 }
 
-/// `incbet(aa, bb, xx)`, given `yy = 1 - xx`, and `lambda = aa yy - bb xx` if it is known more
-/// accurately than from `xx` and `yy` (as in `fdtr`)
+/// `incbet(aa, bb, xx)`, given `yy = 1 - xx`
 ///
 /// Unlike in xsf (scipy/xsf#358), `yy` is passed, which is exact also if `xx` is rounded (e.g. in
 /// `fdtr`).
@@ -1014,7 +1013,8 @@ pub(crate) fn incbet_tail<const LOG: bool>(
             }
         }
 
-        // Unlike in xsf, use ln(z) >= 1 - 1/z to certify a normal prefactor for F tails.
+        // Unlike in xsf, use ln(z) >= 1 - 1/z to certify a normal prefactor for F tails. The
+        // margin 8 rounds up ln(MAXLOG) + MAXLOG + ln(MIN_POSITIVE).
         let bounded =
             lambda.is_some() && sum < MAXLOG && a * xc * xc + b * x * x < (MAXLOG - 8.0) * x * xc;
         let powers = || (a * incbet_ln(x, xc), b * incbet_ln(xc, x));
@@ -1025,7 +1025,8 @@ pub(crate) fn incbet_tail<const LOG: bool>(
             0.0
         };
         let direct = sum < MAXGAM || x <= 0.5;
-        // A larger lambda damps the fraction terms before the iteration cap at floor(b).
+        // A larger lambda damps the fraction terms before the iteration cap at floor(b). The
+        // thresholds are empirical.
         let retry = lambda.map(|l| if flag { -l } else { l }).filter(|&l| {
             !direct && sum < MACHEP.recip() && l >= 0.0 && b >= 6.0 && b + l / 3.0 >= 16.0
         });
@@ -1173,7 +1174,8 @@ pub(crate) fn betainc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
     betainc_xy_lambda(a, b, x, y, None, || None)
 }
 
-/// `betainc_xy(a, b, x, y)`, given `lambda = a y - b x` if known (see `incbet_xy`)
+/// `betainc_xy(a, b, x, y)`, given `lambda = a y - b x` if it is known more accurately than from
+/// `x` and `y`, and the residual `delta` of the rounded `x` (as in `fdtr`)
 pub(crate) fn betainc_xy_lambda(
     a: f64,
     b: f64,
