@@ -1,4 +1,4 @@
-use crate::utils::{DENORM_MIN, MIN_SUBNORMAL_EXP, pow2};
+use crate::utils::{MIN_SUBNORMAL_EXP, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, two_prod};
 
 /// Keep odds and the running term within a quarter of the binary64 exponent range.
@@ -177,13 +177,7 @@ fn fisher(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probability) -> f
     let rest = other + prefix - 1.0;
     // Once rescaled, the tail is below the normalization's error budget.
     let total = if e == 0 { rest + tail } else { rest };
-    let mut p = (if mass { w } else { tail }) / total;
-    if urn.shift != 0 && e <= f64::MIN_EXP && p.lo == 0.0 {
-        // The shifted tail starts past the mode, so its omitted ratios are smaller.
-        // Keep the sign of the correction for subnormal ties.
-        p.lo = -DENORM_MIN;
-    }
-    let p = p.ldexp_rounded(e);
+    let p = ((if mass { w } else { tail }) / total).ldexp_rounded(e);
     if mass {
         return p;
     }

@@ -6461,6 +6461,8 @@ def r_fisher(x, m, n, draws, odds, kind):
     m, n, draws = map(int, (m, n, draws))
     offset = m - n - draws
     lo, hi = max(0, -offset), min(n, draws)
+    if math.isnan(x):
+        return mp.nan
     if kind == "pmf" and (not lo <= x <= hi or x != math.floor(x)):
         return mp.mpf(0)
     x = math.floor(x) if math.isfinite(x) else x
