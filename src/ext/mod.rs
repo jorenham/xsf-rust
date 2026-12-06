@@ -16,6 +16,7 @@ mod mannwhitneyu;
 mod multivariate_normal_cdf;
 mod multivariate_t;
 mod nchypergeom_fisher;
+mod nchypergeom_wallenius;
 mod pfq;
 mod polylog;
 pub(crate) mod quadpack;
@@ -38,6 +39,9 @@ pub use multivariate_normal_cdf::multivariate_normal_cdf;
 pub use multivariate_t::{bivariate_t_cdf, trivariate_t_cdf};
 pub use nchypergeom_fisher::{
     nchypergeom_fisher_cdf, nchypergeom_fisher_pmf, nchypergeom_fisher_sf,
+};
+pub use nchypergeom_wallenius::{
+    nchypergeom_wallenius_cdf, nchypergeom_wallenius_pmf, nchypergeom_wallenius_sf,
 };
 pub(crate) use pfq::{abs_gamma_ratio_dd, ln_abs_gamma_ratio_dd};
 pub use pfq::{hyp0f2, hyp1f2, hyp2f0, hyp2f2, hyp3f2, hyppfq};

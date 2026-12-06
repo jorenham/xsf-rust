@@ -161,6 +161,18 @@ FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
     "nchypergeom_fisher_pmf": (cols(st.nchypergeom_fisher.pmf, ints=(1, 2, 3)), OWN),
     "nchypergeom_fisher_cdf": (cols(st.nchypergeom_fisher.cdf, ints=(1, 2, 3)), OWN),
     "nchypergeom_fisher_sf": (cols(st.nchypergeom_fisher.sf, ints=(1, 2, 3)), OWN),
+    "nchypergeom_wallenius_pmf": (
+        cols(st.nchypergeom_wallenius.pmf, ints=(1, 2, 3)),
+        OWN,
+    ),
+    "nchypergeom_wallenius_cdf": (
+        cols(st.nchypergeom_wallenius.cdf, ints=(1, 2, 3)),
+        OWN,
+    ),
+    "nchypergeom_wallenius_sf": (
+        cols(st.nchypergeom_wallenius.sf, ints=(1, 2, 3)),
+        OWN,
+    ),
 }
 
 
