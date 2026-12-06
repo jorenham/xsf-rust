@@ -5,8 +5,8 @@
 # of src/, in the phase PHASE (accuracy or timing, see `--phase` of domain_diff.py). Exit code 1
 # is a regression. Exit code 2 is a comparison that could not be made (e.g. a new function, which
 # the base lacks, or a missing reference), which only warns. Exit code 3 (of the timing) is a
-# function that got slower, which fails unless the PR has the label `allow-slowdown`; re-run the
-# job after adding or removing it (a label event starts no run). The last line of the table tells
+# function that got slower, which fails unless the PR has the label `allow-slowdown`; re-run all
+# timing jobs after adding or removing it (a label event starts no run). The last line of the table tells
 # these from a failure of the script itself (e.g. a build error).
 #
 # Needs PHASE, TITLE (the heading of the summary), PR (the number of the PR) and GH_TOKEN and
