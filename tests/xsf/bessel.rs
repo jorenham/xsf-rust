@@ -26,6 +26,13 @@ xsref::tests! {
 }
 
 #[test]
+fn test_bessel_j_small_x() {
+    let expected = -0.019_793_445_467_583_23; // Arb
+    let actual = xsf::bessel_j(11.0, -7.75);
+    np_assert_allclose!([actual], [expected], rtol = 5e-16);
+}
+
+#[test]
 fn test_bessel_j0_rounds_to_one() {
     let x = 2.0_f64.powi(-26);
     let above = x.next_up();
