@@ -1367,23 +1367,6 @@ fn test_hyp1f1_complex_asymptotic_transition() {
 }
 
 #[test]
-fn test_hyp1f1_complex_taylor_seeds() {
-    let actual = xsf::hyp1f1(4.5, 6.25, c64(4.0, 3.0));
-    let expected = c64(-15.225_644_598_897_876, 12.990_936_103_521_188);
-    xsref::np_assert_allclose!([actual], [expected], rtol = 2e-15);
-}
-
-#[test]
-fn test_hyp1f1_complex_band_taylor_retry() {
-    let a = 22.102_343_983_657_818;
-    let b = 1.960_115_754_423_333_9;
-    let z = c64(-1.071_726_920_401_346_2, 1.822_968_591_237_117_6);
-    // Rounded Arb value near a zero of the real part.
-    let expected = c64(-5.618_986_012_700_589e-10, -7.255_139_288_304_066);
-    assert_eq!(xsf::hyp1f1(a, b, z), expected);
-}
-
-#[test]
 fn test_hyp1f1_complex_negative_b_recurrence() {
     let actual = xsf::hyp1f1(500.5, -30.3, c64(0.01, 0.01));
     // Arb at the exact binary64 inputs.

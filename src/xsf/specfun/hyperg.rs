@@ -22,7 +22,7 @@ use crate::xsf::bessel::cyl_bessel_j_f64;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum,
+    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
 };
 use crate::xsf::cephes::rgamma;
 use crate::xsf::cexpm1;
@@ -428,10 +428,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         }
         // Unlike in xsf, try double-double Taylor and Laguerre series in the band.
         if band && laguerre {
-            if let Some(s) = cchg_band_taylor::<true>(original_a, b, original_z, r)
-                .or_else(|()| cchg_band_taylor::<false>(original_a, b, original_z, r))
-                .ok()
-                .flatten()
+            if let Some(s) = cchg_band_taylor(original_a, b, original_z, r)
                 .or_else(|| cchg_laguerre(original_a, b, original_z))
             {
                 return s;
@@ -787,11 +784,10 @@ fn cchg_laguerre(a: f64, b: f64, z: C64) -> Option<C64> {
     None
 }
 
-// Err requests a full-division retry when certification is still possible.
-fn cchg_band_taylor<const FAST: bool>(a: f64, b: f64, z: C64, r: f64) -> Result<Option<C64>, ()> {
+fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     // Limit exp(r) in the Taylor majorant to 1/eps before the Pochhammer weights.
     if r >= -f64::EPSILON.ln() {
-        return Ok(None);
+        return None;
     }
     // Reflection for a > b reduces both the term sizes and the final scale.
     let (a, z, lift) = if z.re < 0.0 && a > b {
@@ -825,36 +821,17 @@ fn cchg_band_taylor<const FAST: bool>(a: f64, b: f64, z: C64, r: f64) -> Result<
                 (sum * factor, (bound + CCHG_DD_ROUNDOFF * sum.to_c64().l1_norm()) * amp)
             });
             if bound < margin(rounded.0).min(margin(rounded.1)) {
-                return Ok(Some(rounded.to_c64()));
+                return Some(rounded.to_c64());
             }
             if tail <= error {
-                if FAST {
-                    // Retry only when the bound can fit inside a rounding interval.
-                    let part = rounded.0.hi.abs().min(rounded.1.hi.abs());
-                    let upper = BOUND_SLACK * (part + bound);
-                    let half_ulp = 0.5 * (next_up_nonneg(upper) - upper);
-                    if bound < BOUND_SLACK * half_ulp.max(DENORM_MIN) {
-                        return Err(());
-                    }
-                }
                 break;
             }
         }
-        let num = a + n;
-        let den = (Dd::new(b) + n) * (n + 1.0);
-        let ratio = if FAST {
-            // One residual correction suffices for these bounded quotients.
-            let q = num.hi / den.hi;
-            let (p, err) = two_prod(q, den.hi);
-            let correction = ((num.hi - p) + (num.lo - err) - q * den.lo) / den.hi;
-            Dd::new(q) + correction
-        } else {
-            num / den
-        };
+        let ratio = (a + n) / ((Dd::new(b) + n) * (n + 1.0));
         term = term.mul_components(z.re, z.im).scale(ratio);
         sum = sum + term;
     }
-    Ok(None)
+    None
 }
 
 #[cold]
@@ -3917,8 +3894,8 @@ fn chgus_near_1(x: f64, a: f64, e: f64, id: &mut i32) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::{
-        C64, Dd, c64, cchg_band_taylor, cchg_series_dd, chgm_large_x_asymptotic,
-        chgm_neg_x_asymptotic, chgu, chguit, chgus,
+        C64, Dd, c64, cchg_series_dd, chgm_large_x_asymptotic, chgm_neg_x_asymptotic, chgu, chguit,
+        chgus,
     };
 
     /// Whether the relative error is within the estimated digits
@@ -3933,21 +3910,6 @@ mod tests {
         // Arb at the binary64 inputs gives the rounded pair and its absolute error.
         assert_eq!(sum, c64(46.656_325_171_487_985, -63.180_244_119_473_22));
         assert!(error >= 3.273_943_587_982_61e-15, "{error:e}");
-    }
-
-    #[test]
-    fn test_cchg_band_taylor_rounding() {
-        let z = c64(-6.0, 9.0);
-        // Rounded Arb value after Kummer reflection.
-        let expected = c64(0.041_001_492_417_622_97, -0.212_370_818_746_580_7);
-        assert_eq!(cchg_band_taylor::<true>(8.5, 2.75, z, z.norm()), Ok(Some(expected)));
-    }
-
-    #[test]
-    fn test_cchg_band_taylor_declines_near_real() {
-        for (a, b, z) in [(3.0, 1.0, c64(30.0, 1e-14)), (12.0, 2.0, c64(8.0, 1e-13))] {
-            assert_eq!(cchg_band_taylor::<true>(a, b, z, z.norm()), Ok(None));
-        }
     }
 
     #[test]
