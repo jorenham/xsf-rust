@@ -1529,10 +1529,7 @@ fn hyp2f1_euler(
     // Unlike in xsf, for a tiny `c` if neither `y` nor `euler` is finite, the polynomial (last,
     // as the paths above can be more accurate)
     let rescue = tiny_c && !y.is_finite() && !euler.is_finite();
-    if rescue
-        && let Some(poly) = hyp2f1_poly_dd(c - a, c - b, c, x)
-        && let Some(value) = rescale(poly)
-    {
+    if rescue && let Some(value) = hyp2f1_poly_dd(c - a, c - b, c, x).and_then(rescale) {
         return value;
     }
     euler

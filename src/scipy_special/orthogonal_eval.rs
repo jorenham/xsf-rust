@@ -960,9 +960,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             return p;
         }
         // Unlike in xsf, use the unrounded complement for the fractional left connection.
-        if let Some(t) = t
-            && let Some(p) = jacobi_left_connection(n, a, b, t)
-        {
+        if let Some(p) = t.and_then(|t| jacobi_left_connection(n, a, b, t)) {
             return Self::from(p);
         }
         // After an inexact shift, use the fallback without a connection at the rounded point.

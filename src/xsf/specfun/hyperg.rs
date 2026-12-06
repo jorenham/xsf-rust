@@ -2548,10 +2548,9 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
     // for x < 0 the one without DLMF 13.2.39, else an overflow
     if direct && !accurate {
         if x0 < 0.0
-            && let Some(result) = chgm_series(a1, b, x0, 0.0)
-            && half_accurate(&result)
+            && let Some((hg, _)) = chgm_series(a1, b, x0, 0.0).filter(half_accurate)
         {
-            return result.0;
+            return hg;
         }
         // and |e^x0 M| > MAX too if the series with that factor also overflows
         if overflow
