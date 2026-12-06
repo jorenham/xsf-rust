@@ -57,6 +57,25 @@ fn test_multivariate_normal_cdf_qmc() {
 }
 
 #[test]
+fn test_multivariate_normal_cdf_one_factor() {
+    let loadings = [0.2, -0.3, 0.5, -0.7, 0.1];
+    let cov: [f64; 25] = core::array::from_fn(|k| {
+        let (i, j) = (k / 5, k % 5);
+        if i == j {
+            1.0
+        } else {
+            loadings[i] * loadings[j]
+        }
+    });
+    let p = multivariate_normal_cdf(
+        &[-1.25, -0.75, -0.25, -0.5, -0.625],
+        &[0.5, 0.75, 0.625, 0.125, 1.25],
+        &cov,
+    );
+    assert!((p - 0.017_676_416_743_117_65).abs() < 1e-13, "p={p}");
+}
+
+#[test]
 fn test_multivariate_normal_cdf_nearly_singular_box() {
     let inf = f64::INFINITY;
     let mut cov = [0.0; 16];
