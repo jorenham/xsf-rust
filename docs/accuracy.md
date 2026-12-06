@@ -514,31 +514,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>*</sup> For $`x > \lvert v\rvert`$: $`A = \sqrt{J_v(x)^2 + Y_v(x)^2}`$.
 
-## Raw statistical functions
-
-### Binomial distribution
-
-<table>
-<thead>
-<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf / SciPy</th><th rowspan="2">same</th></tr>
-<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
-</thead>
-<tbody>
-<tr><td><code>bdtr</code><sup>*</sup></td><td>n ∈ {1, …, 1000} (log)<br>k ∈ {0, …, n}<br>p ∈ [0, 1]</td><td align="right" nowrap>5,000</td><td align="right" nowrap><b><samp>1.7e-13</samp></b></td><td align="right" nowrap><b><samp>1.6e-16</samp></b></td><td align="right" nowrap><samp>1.7e-12</samp></td><td align="right" nowrap><samp>3.2e-16</samp></td><td align="right" nowrap>62.0%</td></tr>
-<tr><td><code>bdtr</code><sup>*</sup></td><td>n ∈ [1000, 2e9]<br>p ∈ [10⁻⁶, 1] (log)<br>k ∈ np ± 6σ</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.9e-14</samp></b></td><td align="right" nowrap><b><samp>2.1e-16</samp></b></td><td align="right" nowrap>❗<samp>4.6e-02</samp></td><td align="right" nowrap><samp>2.4e-11</samp></td><td align="right" nowrap>3.6%</td></tr>
-<tr><td><code>bdtrc</code><sup>*</sup></td><td>n ∈ {1, …, 1000} (log)<br>k ∈ {0, …, n}<br>p ∈ [0, 1]</td><td align="right" nowrap>5,000</td><td align="right" nowrap><b><samp>2.2e-13</samp></b></td><td align="right" nowrap><b><samp>1.6e-16</samp></b></td><td align="right" nowrap><samp>1.7e-12</samp></td><td align="right" nowrap><samp>3.4e-16</samp></td><td align="right" nowrap>61.5%</td></tr>
-<tr><td><code>bdtrc</code><sup>*</sup></td><td>n ∈ [1000, 2e9]<br>p ∈ [10⁻⁶, 1] (log)<br>k ∈ np ± 6σ</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>4.1e-14</samp></b></td><td align="right" nowrap><b><samp>2.2e-16</samp></b></td><td align="right" nowrap>❗<samp>1.1e-02</samp></td><td align="right" nowrap><samp>1.4e-11</samp></td><td align="right" nowrap>13.0%</td></tr>
-<tr><td><code>bdtri</code><sup>†</sup></td><td>n ∈ {1, …, 1000} (log)<br>k ∈ {0, …, n − 1}<br>y ∈ [0, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>6.0e-15</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap><samp>6.6e-13</samp></td><td align="right" nowrap><samp>3.7e-16</samp></td><td align="right" nowrap>50.6%</td></tr>
-<tr><td><code>bdtrik</code><sup>†‡</sup></td><td>y ∈ [0, 1]<br>n ∈ [1, 1000] (log)<br>p ∈ [0, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.5e-13</samp></b></td><td align="right" nowrap><b><samp>1.4e-16</samp></b></td><td align="right" nowrap><samp>2.6e-13</samp></td><td align="right" nowrap><samp>2.0e-16</samp></td><td align="right" nowrap>26.8%</td></tr>
-<tr><td><code>bdtrin</code><sup>†‡</sup></td><td>k ∈ [0.01, 1000] (log)<br>y, p ∈ [0, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.3e-15</samp></b></td><td align="right" nowrap><b><samp>1.5e-16</samp></b></td><td align="right" nowrap><samp>2.4e-15</samp></td><td align="right" nowrap><samp>1.8e-16</samp></td><td align="right" nowrap>33.2%</td></tr>
-</tbody>
-</table>
-
-<sup>*</sup> $`\sigma^2 = np(1 - p)`$.
-
-<sup>†</sup> Reference: the mpmath root of the forward reference. Ill-conditioned where the forward function is flat, e.g. in its tails.
-
-<sup>‡</sup> The second column is SciPy, which uses Boost.Math here.
+## Continuous distributions
 
 ### Beta distribution
 
@@ -652,27 +628,29 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>*</sup> Ill-conditioned near the zeros.
 
-### Negative binomial distribution
+### Noncentral t distribution
 
 <table>
 <thead>
-<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf / SciPy</th><th rowspan="2">same</th></tr>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">SciPy</th><th rowspan="2">same</th></tr>
 <tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
 </thead>
 <tbody>
-<tr><td><code>nbdtr</code></td><td>k ∈ {0, …, 1000}<br>n ∈ {1, …, 1000}<br>p ∈ [0, 1]</td><td align="right" nowrap>5,000</td><td align="right" nowrap><b><samp>3.1e-13</samp></b></td><td align="right" nowrap><b><samp>3.1e-16</samp></b></td><td align="right" nowrap><samp>3.3e-12</samp></td><td align="right" nowrap><samp>3.4e-15</samp></td><td align="right" nowrap>16.9%</td></tr>
-<tr><td><code>nbdtr</code></td><td>k, n ∈ {1, …, 2e9} (log)<br>p ∈ [10⁻³⁰⁰, 1] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>7.5e-14</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>1.3e-09</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>95.7%</td></tr>
-<tr><td><code>nbdtrc</code></td><td>k ∈ {0, …, 1000}<br>n ∈ {1, …, 1000}<br>p ∈ [0, 1]</td><td align="right" nowrap>5,000</td><td align="right" nowrap><b><samp>3.2e-13</samp></b></td><td align="right" nowrap><b><samp>3.1e-16</samp></b></td><td align="right" nowrap><samp>3.7e-12</samp></td><td align="right" nowrap><samp>3.2e-15</samp></td><td align="right" nowrap>17.2%</td></tr>
-<tr><td><code>nbdtrc</code></td><td>k, n ∈ {1, …, 2e9} (log)<br>p ∈ [10⁻³⁰⁰, 1] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>2.6e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>9.8e-09</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>95.8%</td></tr>
-<tr><td><code>nbdtri</code><sup>*</sup></td><td>k ∈ {0, …, 1000}<br>n ∈ {1, …, 1000}<br>y ∈ [0, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>9.1e-15</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap><samp>2.8e-13</samp></td><td align="right" nowrap><samp>8.1e-15</samp></td><td align="right" nowrap>1.1%</td></tr>
-<tr><td><code>nbdtrik</code><sup>*†</sup></td><td>y ∈ [0, 1]<br>n ∈ [0.01, 1000] (log)<br>p ∈ [0, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.3e-14</samp></b></td><td align="right" nowrap><b><samp>1.5e-16</samp></b></td><td align="right" nowrap><samp>2.5e-14</samp></td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap>49.8%</td></tr>
-<tr><td><code>nbdtrin</code><sup>*†</sup></td><td>k ∈ [0.01, 1000] (log)<br>y, p ∈ [0, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>2.7e-15</samp></b></td><td align="right" nowrap><b><samp>1.9e-16</samp></b></td><td align="right" nowrap><samp>8.2e-14</samp></td><td align="right" nowrap><samp>2.8e-16</samp></td><td align="right" nowrap>14.5%</td></tr>
+<tr><td><code>nctdtr</code><sup>‡</sup></td><td>ν ∈ [0.01, 1000] (log)<br>nc ∈ [−10, 10]<br>t ∈ [−20, 20]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><b><samp>1.0e-15</samp></b></td><td align="right" nowrap><b><samp>1.2e-16</samp></b></td><td align="right" nowrap>❗<samp>∞ (51)</samp></td><td align="right" nowrap><samp>2.8e-13</samp></td><td align="right" nowrap>30.3%</td></tr>
+<tr><td><code>nctdtr</code><sup>‡</sup></td><td>ν ∈ [0.01, 1000] (log)<br>nc ∈ [0, 10]<br>t ∈ [−20, 0]</td><td align="right" nowrap>500</td><td align="right" nowrap><b><samp>1.5e-15</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap>❗<samp>∞ (84)</samp></td><td align="right" nowrap>❗<samp>4.0e-03</samp></td><td align="right" nowrap>0.6%</td></tr>
+<tr><td><code>nctdtrit</code><sup>*‡</sup></td><td>ν ∈ [0.01, 1000] (log)<br>nc ∈ [−10, 10]<br>p ∈ [0, 1]</td><td align="right" nowrap>500</td><td align="right" nowrap><b><samp>9.6e-15</samp></b></td><td align="right" nowrap><b><samp>1.9e-16</samp></b></td><td align="right" nowrap><samp>9.2e-14</samp></td><td align="right" nowrap><samp>6.6e-16</samp></td><td align="right" nowrap>10.0%</td></tr>
+<tr><td><code>nctdtridf</code><sup>*†§</sup></td><td>ν ∈ [0.01, 1000] (log)<br>nc ∈ [−10, 10]<br>t ∈ [−20, 20]<br>p = nctdtr(ν, nc, t)</td><td align="right" nowrap>429</td><td align="right" nowrap>❗<samp>∞ (9)</samp></td><td align="right" nowrap><b><samp>2.7e-11</samp></b></td><td align="right" nowrap>❗<b><samp>6.3e+101</samp></b></td><td align="right" nowrap>❗<samp>1.8e+05</samp></td><td align="right" nowrap>0.0%</td></tr>
+<tr><td><code>nctdtrinc</code><sup>*§</sup></td><td>ν ∈ [0.01, 1000] (log)<br>p ∈ [0, 1]<br>t ∈ [−20, 20]</td><td align="right" nowrap>500</td><td align="right" nowrap><b><samp>2.0e-13</samp></b></td><td align="right" nowrap><b><samp>4.7e-16</samp></b></td><td align="right" nowrap>❗<samp>1.6e-04</samp></td><td align="right" nowrap><samp>6.4e-09</samp></td><td align="right" nowrap>0.0%</td></tr>
 </tbody>
 </table>
 
 <sup>*</sup> Reference: the mpmath root of the forward reference. Ill-conditioned where the forward function is flat, e.g. in its tails.
 
-<sup>†</sup> The second column is SciPy, which uses Boost.Math here.
+<sup>†</sup> Reference: the root of $`F(x) = p`$, with $`F`$ the forward reference, which must be the only sign change on a log-uniform grid of 225 points in $`[10^{-100}, 10^{12}]`$; the inputs with more than one are left out.
+
+<sup>‡</sup> The second column is SciPy, which uses Boost.Math here.
+
+<sup>§</sup> The second column is SciPy, which uses its cdflib here.
 
 ### Normal distribution
 
@@ -694,31 +672,12 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>ndtri_exp</code></td><td>y ∈ −⁠[10⁻³⁰⁰, 10³⁰⁰] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.9e-14</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap><samp>2.9e-14</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>nrdtrimn</code><sup>*</sup></td><td>p ∈ [0, 1]<br>std ∈ [10⁻³, 1000] (log)<br>x ∈ [−10, 10]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>4.9e-13</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap><samp>4.9e-13</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>nrdtrisd</code></td><td>mean ∈ [−10, 10]<br>p ∈ [0, 1]<br>x ∈ [−10, 10]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>6.4e-16</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap><samp>6.4e-16</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>owens_t</code></td><td>h, a ∈ [−5, 5]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.8e-13</samp></td><td align="right" nowrap><b><samp>1.8e-16</samp></b></td><td align="right" nowrap><samp>1.8e-13</samp></td><td align="right" nowrap><samp>4.1e-16</samp></td><td align="right" nowrap>31.1%</td></tr>
+<tr><td><code>owens_t</code></td><td>h ∈ ±⁠[10⁻⁵, 40] (log)<br>a ∈ ±⁠[10⁻⁵, 1000] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>5.6e-14</samp></b></td><td align="right" nowrap><b><samp>1.7e-16</samp></b></td><td align="right" nowrap><samp>2.0e-13</samp></td><td align="right" nowrap><samp>2.1e-16</samp></td><td align="right" nowrap>88.0%</td></tr>
 </tbody>
 </table>
 
 <sup>*</sup> Ill-conditioned near the zeros.
-
-### Poisson distribution
-
-<table>
-<thead>
-<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf / SciPy</th><th rowspan="2">same</th></tr>
-<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
-</thead>
-<tbody>
-<tr><td><code>pdtr</code></td><td>k ∈ {0, …, 100}<br>m ∈ [0, 100]</td><td align="right" nowrap>5,000</td><td align="right" nowrap><b><samp>6.1e-15</samp></b></td><td align="right" nowrap><b><samp>1.5e-16</samp></b></td><td align="right" nowrap><samp>7.5e-14</samp></td><td align="right" nowrap><samp>4.6e-16</samp></td><td align="right" nowrap>60.3%</td></tr>
-<tr><td><code>pdtr</code></td><td>m ∈ [10, 10⁹] (log)<br>k ∈ m ± 6√m</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.3e-13</samp></b></td><td align="right" nowrap><b><samp>2.4e-16</samp></b></td><td align="right" nowrap>❗<samp>1.8e-06</samp></td><td align="right" nowrap><samp>6.7e-16</samp></td><td align="right" nowrap>61.6%</td></tr>
-<tr><td><code>pdtrc</code></td><td>k ∈ {0, …, 100}<br>m ∈ [0, 100]</td><td align="right" nowrap>5,000</td><td align="right" nowrap><b><samp>8.9e-15</samp></b></td><td align="right" nowrap><b><samp>1.8e-16</samp></b></td><td align="right" nowrap><samp>1.3e-13</samp></td><td align="right" nowrap><samp>6.4e-16</samp></td><td align="right" nowrap>61.2%</td></tr>
-<tr><td><code>pdtrc</code></td><td>m ∈ [10, 10⁹] (log)<br>k ∈ m ± 6√m</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.3e-14</samp></b></td><td align="right" nowrap><b><samp>2.5e-16</samp></b></td><td align="right" nowrap>❗<samp>7.2e-01</samp></td><td align="right" nowrap><samp>1.3e-15</samp></td><td align="right" nowrap>72.8%</td></tr>
-<tr><td><code>pdtri</code><sup>*</sup></td><td>k ∈ {0, …, 100}<br>y ∈ [0, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>9.1e-16</samp></b></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap><samp>1.5e-15</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>90.8%</td></tr>
-<tr><td><code>pdtrik</code><sup>*†</sup></td><td>p ∈ [0, 1]<br>m ∈ [0.01, 10⁴] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>9.5e-14</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap><samp>1.7e-13</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap>42.4%</td></tr>
-</tbody>
-</table>
-
-<sup>*</sup> Reference: the mpmath root of the forward reference. Ill-conditioned where the forward function is flat, e.g. in its tails.
-
-<sup>†</sup> The second column is SciPy, which uses Boost.Math here.
 
 ### Student's t distribution
 
@@ -735,30 +694,6 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>stdtri</code><sup>*‡</sup></td><td>ν ∈ [1, 10²⁰] (log)<br>p ∈ [10⁻³²³, 10⁻¹⁰] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>3.9e-16</samp></b></td><td align="right" nowrap><b><samp>1.2e-16</samp></b></td><td align="right" nowrap>❗<samp>∞ (21)</samp></td><td align="right" nowrap><samp>5.0e-16</samp></td><td align="right" nowrap>45.7%</td></tr>
 <tr><td><code>stdtridf</code><sup>*†§</sup></td><td>ν ∈ [0.01, 1000] (log)<br>t ∈ ±⁠[0.01, 10] (log)<br>p = stdtr(ν, t)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>9.3e-12</samp></b></td><td align="right" nowrap><b><samp>6.0e-15</samp></b></td><td align="right" nowrap><samp>4.0e-11</samp></td><td align="right" nowrap><samp>5.8e-14</samp></td><td align="right" nowrap>1.5%</td></tr>
 <tr><td><code>stdtridf</code><sup>*†§</sup></td><td>p ∈ [4.941e-324, 2e-308] (log)<br>t ∈ [−45, −39]</td><td align="right" nowrap>500</td><td align="right" nowrap><b><samp>2.3e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap>❗<samp>3.7e+00</samp></td><td align="right" nowrap>❗<samp>1.2e+00</samp></td><td align="right" nowrap>0.0%</td></tr>
-</tbody>
-</table>
-
-<sup>*</sup> Reference: the mpmath root of the forward reference. Ill-conditioned where the forward function is flat, e.g. in its tails.
-
-<sup>†</sup> Reference: the root of $`F(x) = p`$, with $`F`$ the forward reference, which must be the only sign change on a log-uniform grid of 225 points in $`[10^{-100}, 10^{12}]`$; the inputs with more than one are left out.
-
-<sup>‡</sup> The second column is SciPy, which uses Boost.Math here.
-
-<sup>§</sup> The second column is SciPy, which uses its cdflib here.
-
-### Noncentral t distribution
-
-<table>
-<thead>
-<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">SciPy</th><th rowspan="2">same</th></tr>
-<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
-</thead>
-<tbody>
-<tr><td><code>nctdtr</code><sup>‡</sup></td><td>ν ∈ [0.01, 1000] (log)<br>nc ∈ [−10, 10]<br>t ∈ [−20, 20]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><b><samp>1.0e-15</samp></b></td><td align="right" nowrap><b><samp>1.2e-16</samp></b></td><td align="right" nowrap>❗<samp>∞ (51)</samp></td><td align="right" nowrap><samp>2.8e-13</samp></td><td align="right" nowrap>30.3%</td></tr>
-<tr><td><code>nctdtr</code><sup>‡</sup></td><td>ν ∈ [0.01, 1000] (log)<br>nc ∈ [0, 10]<br>t ∈ [−20, 0]</td><td align="right" nowrap>500</td><td align="right" nowrap><b><samp>1.5e-15</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap>❗<samp>∞ (84)</samp></td><td align="right" nowrap>❗<samp>4.0e-03</samp></td><td align="right" nowrap>0.6%</td></tr>
-<tr><td><code>nctdtrit</code><sup>*‡</sup></td><td>ν ∈ [0.01, 1000] (log)<br>nc ∈ [−10, 10]<br>p ∈ [0, 1]</td><td align="right" nowrap>500</td><td align="right" nowrap><b><samp>9.6e-15</samp></b></td><td align="right" nowrap><b><samp>1.9e-16</samp></b></td><td align="right" nowrap><samp>9.2e-14</samp></td><td align="right" nowrap><samp>6.6e-16</samp></td><td align="right" nowrap>10.0%</td></tr>
-<tr><td><code>nctdtridf</code><sup>*†§</sup></td><td>ν ∈ [0.01, 1000] (log)<br>nc ∈ [−10, 10]<br>t ∈ [−20, 20]<br>p = nctdtr(ν, nc, t)</td><td align="right" nowrap>429</td><td align="right" nowrap>❗<samp>∞ (9)</samp></td><td align="right" nowrap><b><samp>2.7e-11</samp></b></td><td align="right" nowrap>❗<b><samp>6.3e+101</samp></b></td><td align="right" nowrap>❗<samp>1.8e+05</samp></td><td align="right" nowrap>0.0%</td></tr>
-<tr><td><code>nctdtrinc</code><sup>*§</sup></td><td>ν ∈ [0.01, 1000] (log)<br>p ∈ [0, 1]<br>t ∈ [−20, 20]</td><td align="right" nowrap>500</td><td align="right" nowrap><b><samp>2.0e-13</samp></b></td><td align="right" nowrap><b><samp>4.7e-16</samp></b></td><td align="right" nowrap>❗<samp>1.6e-04</samp></td><td align="right" nowrap><samp>6.4e-09</samp></td><td align="right" nowrap>0.0%</td></tr>
 </tbody>
 </table>
 
@@ -813,6 +748,157 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>‡</sup> The second column is SciPy, which uses Boost.Math here.
 
+### Multivariate normal distribution
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>bivariate_normal_cdf</code></td><td>h, k ∈ [−10, 10]<br>r ∈ [−1, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.5e-12</samp></b></td><td align="right" nowrap><b><samp>2.9e-16</samp></b></td><td align="right" nowrap>❗<samp>2.8e+240</samp></td><td align="right" nowrap><samp>3.0e-13</samp></td><td align="right" nowrap>29.2%</td></tr>
+<tr><td><code>trivariate_normal_cdf</code><sup>*†</sup></td><td>h₁, h₂, h₃ ∈ [−3, 3]<br>r₁₂, r₁₃ ∈ [−0.9, 0.9]<br>r₂₃ ∈ r₁₂r₁₃<br>± 0.9√((1 − r₁₂²)(1 − r₁₃²))</td><td align="right" nowrap>1,000</td><td align="right" nowrap>❗<samp>2.4e+32</samp></td><td align="right" nowrap><b><samp>1.0e-15</samp></b></td><td align="right" nowrap>❗<samp>2.4e+32</samp></td><td align="right" nowrap><samp>2.6e-15</samp></td><td align="right" nowrap>33.5%</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> With `epsi` = $`10^{-14}`$, its lower bound.
+
+<sup>†</sup> Absolute error $`\sim 10^{-16}`$ at best, so the relative error is large for tiny probabilities.
+
+### Tukey-Lambda distribution
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>tukeylambdacdf</code></td><td>x ∈ [−5, 5]<br>λ ∈ [−2, 2]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.5e-12</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap>❗<samp>6.1e-06</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap>99.6%</td></tr>
+</tbody>
+</table>
+
+### Von Mises distribution
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>von_mises_cdf</code></td><td>k ∈ [0, 10]<br>x ∈ [−π, π]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>2.0e-15</samp></b></td><td align="right" nowrap><b><samp>1.6e-16</samp></b></td><td align="right" nowrap>❗<samp>3.0e-05</samp></td><td align="right" nowrap><samp>5.7e-14</samp></td><td align="right" nowrap>1.6%</td></tr>
+<tr><td><code>von_mises_cdf</code></td><td>k ∈ [10⁻³, 10⁵] (log)<br>x ∈ [−π, π]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.7e-13</samp></b></td><td align="right" nowrap><b><samp>1.8e-16</samp></b></td><td align="right" nowrap>❗<samp>1.9e+15</samp></td><td align="right" nowrap><samp>2.8e-14</samp></td><td align="right" nowrap>48.8%</td></tr>
+</tbody>
+</table>
+
+### Raised cosine distribution
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>cosine_cdf</code></td><td>x ∈ [−π, π]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>8.3e-16</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap><samp>8.3e-16</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>cosine_invcdf</code></td><td>p ∈ [0, 1]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>9.9e-16</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap><samp>9.9e-16</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap>99.7%</td></tr>
+<tr><td><code>cosine_invcdf</code></td><td>p ∈ [10⁻³⁰⁰, 0.5] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>6.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>6.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
+</tbody>
+</table>
+
+## Discrete distributions
+
+### Binomial distribution
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf / SciPy</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>bdtr</code><sup>*</sup></td><td>n ∈ {1, …, 1000} (log)<br>k ∈ {0, …, n}<br>p ∈ [0, 1]</td><td align="right" nowrap>5,000</td><td align="right" nowrap><b><samp>1.7e-13</samp></b></td><td align="right" nowrap><b><samp>1.6e-16</samp></b></td><td align="right" nowrap><samp>1.7e-12</samp></td><td align="right" nowrap><samp>3.2e-16</samp></td><td align="right" nowrap>62.0%</td></tr>
+<tr><td><code>bdtr</code><sup>*</sup></td><td>n ∈ [1000, 2e9]<br>p ∈ [10⁻⁶, 1] (log)<br>k ∈ np ± 6σ</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.9e-14</samp></b></td><td align="right" nowrap><b><samp>2.1e-16</samp></b></td><td align="right" nowrap>❗<samp>4.6e-02</samp></td><td align="right" nowrap><samp>2.4e-11</samp></td><td align="right" nowrap>3.6%</td></tr>
+<tr><td><code>bdtrc</code><sup>*</sup></td><td>n ∈ {1, …, 1000} (log)<br>k ∈ {0, …, n}<br>p ∈ [0, 1]</td><td align="right" nowrap>5,000</td><td align="right" nowrap><b><samp>2.2e-13</samp></b></td><td align="right" nowrap><b><samp>1.6e-16</samp></b></td><td align="right" nowrap><samp>1.7e-12</samp></td><td align="right" nowrap><samp>3.4e-16</samp></td><td align="right" nowrap>61.5%</td></tr>
+<tr><td><code>bdtrc</code><sup>*</sup></td><td>n ∈ [1000, 2e9]<br>p ∈ [10⁻⁶, 1] (log)<br>k ∈ np ± 6σ</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>4.1e-14</samp></b></td><td align="right" nowrap><b><samp>2.2e-16</samp></b></td><td align="right" nowrap>❗<samp>1.1e-02</samp></td><td align="right" nowrap><samp>1.4e-11</samp></td><td align="right" nowrap>13.0%</td></tr>
+<tr><td><code>bdtri</code><sup>†</sup></td><td>n ∈ {1, …, 1000} (log)<br>k ∈ {0, …, n − 1}<br>y ∈ [0, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>6.0e-15</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap><samp>6.6e-13</samp></td><td align="right" nowrap><samp>3.7e-16</samp></td><td align="right" nowrap>50.6%</td></tr>
+<tr><td><code>bdtrik</code><sup>†‡</sup></td><td>y ∈ [0, 1]<br>n ∈ [1, 1000] (log)<br>p ∈ [0, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.5e-13</samp></b></td><td align="right" nowrap><b><samp>1.4e-16</samp></b></td><td align="right" nowrap><samp>2.6e-13</samp></td><td align="right" nowrap><samp>2.0e-16</samp></td><td align="right" nowrap>26.8%</td></tr>
+<tr><td><code>bdtrin</code><sup>†‡</sup></td><td>k ∈ [0.01, 1000] (log)<br>y, p ∈ [0, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.3e-15</samp></b></td><td align="right" nowrap><b><samp>1.5e-16</samp></b></td><td align="right" nowrap><samp>2.4e-15</samp></td><td align="right" nowrap><samp>1.8e-16</samp></td><td align="right" nowrap>33.2%</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> $`\sigma^2 = np(1 - p)`$.
+
+<sup>†</sup> Reference: the mpmath root of the forward reference. Ill-conditioned where the forward function is flat, e.g. in its tails.
+
+<sup>‡</sup> The second column is SciPy, which uses Boost.Math here.
+
+### Negative binomial distribution
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf / SciPy</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>nbdtr</code></td><td>k ∈ {0, …, 1000}<br>n ∈ {1, …, 1000}<br>p ∈ [0, 1]</td><td align="right" nowrap>5,000</td><td align="right" nowrap><b><samp>3.1e-13</samp></b></td><td align="right" nowrap><b><samp>3.1e-16</samp></b></td><td align="right" nowrap><samp>3.3e-12</samp></td><td align="right" nowrap><samp>3.4e-15</samp></td><td align="right" nowrap>16.9%</td></tr>
+<tr><td><code>nbdtr</code></td><td>k, n ∈ {1, …, 2e9} (log)<br>p ∈ [10⁻³⁰⁰, 1] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>7.5e-14</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>1.3e-09</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>95.7%</td></tr>
+<tr><td><code>nbdtrc</code></td><td>k ∈ {0, …, 1000}<br>n ∈ {1, …, 1000}<br>p ∈ [0, 1]</td><td align="right" nowrap>5,000</td><td align="right" nowrap><b><samp>3.2e-13</samp></b></td><td align="right" nowrap><b><samp>3.1e-16</samp></b></td><td align="right" nowrap><samp>3.7e-12</samp></td><td align="right" nowrap><samp>3.2e-15</samp></td><td align="right" nowrap>17.2%</td></tr>
+<tr><td><code>nbdtrc</code></td><td>k, n ∈ {1, …, 2e9} (log)<br>p ∈ [10⁻³⁰⁰, 1] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>2.6e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>9.8e-09</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>95.8%</td></tr>
+<tr><td><code>nbdtri</code><sup>*</sup></td><td>k ∈ {0, …, 1000}<br>n ∈ {1, …, 1000}<br>y ∈ [0, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>9.1e-15</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap><samp>2.8e-13</samp></td><td align="right" nowrap><samp>8.1e-15</samp></td><td align="right" nowrap>1.1%</td></tr>
+<tr><td><code>nbdtrik</code><sup>*†</sup></td><td>y ∈ [0, 1]<br>n ∈ [0.01, 1000] (log)<br>p ∈ [0, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.3e-14</samp></b></td><td align="right" nowrap><b><samp>1.5e-16</samp></b></td><td align="right" nowrap><samp>2.5e-14</samp></td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap>49.8%</td></tr>
+<tr><td><code>nbdtrin</code><sup>*†</sup></td><td>k ∈ [0.01, 1000] (log)<br>y, p ∈ [0, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>2.7e-15</samp></b></td><td align="right" nowrap><b><samp>1.9e-16</samp></b></td><td align="right" nowrap><samp>8.2e-14</samp></td><td align="right" nowrap><samp>2.8e-16</samp></td><td align="right" nowrap>14.5%</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> Reference: the mpmath root of the forward reference. Ill-conditioned where the forward function is flat, e.g. in its tails.
+
+<sup>†</sup> The second column is SciPy, which uses Boost.Math here.
+
+### Poisson distribution
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf / SciPy</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>pdtr</code></td><td>k ∈ {0, …, 100}<br>m ∈ [0, 100]</td><td align="right" nowrap>5,000</td><td align="right" nowrap><b><samp>6.1e-15</samp></b></td><td align="right" nowrap><b><samp>1.5e-16</samp></b></td><td align="right" nowrap><samp>7.5e-14</samp></td><td align="right" nowrap><samp>4.6e-16</samp></td><td align="right" nowrap>60.3%</td></tr>
+<tr><td><code>pdtr</code></td><td>m ∈ [10, 10⁹] (log)<br>k ∈ m ± 6√m</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.3e-13</samp></b></td><td align="right" nowrap><b><samp>2.4e-16</samp></b></td><td align="right" nowrap>❗<samp>1.8e-06</samp></td><td align="right" nowrap><samp>6.7e-16</samp></td><td align="right" nowrap>61.6%</td></tr>
+<tr><td><code>pdtrc</code></td><td>k ∈ {0, …, 100}<br>m ∈ [0, 100]</td><td align="right" nowrap>5,000</td><td align="right" nowrap><b><samp>8.9e-15</samp></b></td><td align="right" nowrap><b><samp>1.8e-16</samp></b></td><td align="right" nowrap><samp>1.3e-13</samp></td><td align="right" nowrap><samp>6.4e-16</samp></td><td align="right" nowrap>61.2%</td></tr>
+<tr><td><code>pdtrc</code></td><td>m ∈ [10, 10⁹] (log)<br>k ∈ m ± 6√m</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.3e-14</samp></b></td><td align="right" nowrap><b><samp>2.5e-16</samp></b></td><td align="right" nowrap>❗<samp>7.2e-01</samp></td><td align="right" nowrap><samp>1.3e-15</samp></td><td align="right" nowrap>72.8%</td></tr>
+<tr><td><code>pdtri</code><sup>*</sup></td><td>k ∈ {0, …, 100}<br>y ∈ [0, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>9.1e-16</samp></b></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap><samp>1.5e-15</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>90.8%</td></tr>
+<tr><td><code>pdtrik</code><sup>*†</sup></td><td>p ∈ [0, 1]<br>m ∈ [0.01, 10⁴] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>9.5e-14</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap><samp>1.7e-13</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap>42.4%</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> Reference: the mpmath root of the forward reference. Ill-conditioned where the forward function is flat, e.g. in its tails.
+
+<sup>†</sup> The second column is SciPy, which uses Boost.Math here.
+
+### Poisson binomial distribution
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf / SciPy</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>poisson_binom_cdf</code><sup>¶</sup></td><td>k ∈ {0, …, n}<br>p ∈ [0, 1]ⁿ<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>8.3e-16</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap><samp>8.3e-16</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>poisson_binom_cdf</code><sup>¶</sup></td><td>k ∈ {0, …, n}<br>p ∈ [10⁻¹⁰, 0.1]ⁿ (log)<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.1e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap><samp>1.1e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>poisson_binom_cdf</code><sup>¶</sup></td><td>k ∈ {0, …, n}<br>p ∈ (1 − [10⁻¹⁰, 0.1])ⁿ (log)<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.2e-15</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap><samp>1.2e-15</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>poisson_binom_pmf_all</code><sup>†</sup></td><td>k ∈ {0, …, n}<br>p ∈ [0, 1]ⁿ<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>9.6e-16</samp></td><td align="right" nowrap><samp>1.6e-16</samp></td><td align="right" nowrap><samp>9.6e-16</samp></td><td align="right" nowrap><samp>1.6e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>poisson_binom_pmf_all</code><sup>†</sup></td><td>k ∈ {0, …, n}<br>p ∈ [10⁻¹⁰, 0.1]ⁿ (log)<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.0e-15</samp></td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap><samp>1.0e-15</samp></td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>poisson_binom_pmf_all</code><sup>†</sup></td><td>k ∈ {0, …, n}<br>p ∈ (1 − [10⁻¹⁰, 0.1])ⁿ (log)<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.2e-15</samp></td><td align="right" nowrap><samp>1.8e-16</samp></td><td align="right" nowrap><samp>1.2e-15</samp></td><td align="right" nowrap><samp>1.8e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>poisson_binom_cdf_all</code><sup>†</sup></td><td>k ∈ {0, …, n}<br>p ∈ [0, 1]ⁿ<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>8.6e-16</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap><samp>8.6e-16</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>poisson_binom_cdf_all</code><sup>†</sup></td><td>k ∈ {0, …, n}<br>p ∈ [10⁻¹⁰, 0.1]ⁿ (log)<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.0e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap><samp>1.0e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>poisson_binom_cdf_all</code><sup>†</sup></td><td>k ∈ {0, …, n}<br>p ∈ (1 − [10⁻¹⁰, 0.1])ⁿ (log)<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>9.4e-16</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap><samp>9.4e-16</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap>100%</td></tr>
+</tbody>
+</table>
+
+<sup>†</sup> Element $`j`$ or $`k`$ of the output.
+
+<sup>¶</sup> The second column is SciPy, which wraps xsf here.
+
+## Null distributions
+
 ### Mann-Whitney U distribution
 
 <table>
@@ -857,7 +943,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <table>
 <thead>
-<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf / SciPy</th><th rowspan="2">same</th></tr>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
 <tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
 </thead>
 <tbody>
@@ -869,6 +955,19 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>smirnovp</code></td><td>n ∈ {1, …, 1000} (log)<br>x ∈ [10⁻³⁰⁰, 1] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>3.8e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>3.8e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>smirnovi</code><sup>*</sup></td><td>n ∈ {1, …, 1000} (log)<br>q ∈ [0, 1]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>3.5e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>3.5e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>smirnovci</code><sup>*</sup></td><td>n ∈ {1, …, 1000} (log)<br>p ∈ [0, 1]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>4.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>4.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>99.6%</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> Reference: the mpmath root of the forward reference. Ill-conditioned where the forward function is flat, e.g. in its tails.
+
+### Two-sided one-sample Kolmogorov-Smirnov distribution
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">SciPy</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
 <tr><td><code>kolmogn1</code><sup>†‡</sup></td><td>n ∈ {1, …, 128} (log)<br>x ∈ [0, 1]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><b><samp>1.0e-14</samp></b></td><td align="right" nowrap><b><samp>1.4e-16</samp></b></td><td align="right" nowrap><samp>1.1e-14</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>75.8%</td></tr>
 <tr><td><code>kolmogn1</code><sup>†‡</sup></td><td>n ∈ {1, …, 1024} (log)<br>x√n ∈ [0.2, 2.2] (x ≤ 1)</td><td align="right" nowrap>256</td><td align="right" nowrap><b><samp>6.0e-15</samp></b></td><td align="right" nowrap><b><samp>2.2e-16</samp></b></td><td align="right" nowrap>❗<samp>4.3e-06</samp></td><td align="right" nowrap><samp>3.8e-14</samp></td><td align="right" nowrap>35.5%</td></tr>
 <tr><td><code>kolmogn1c</code><sup>†‡</sup></td><td>n ∈ {1, …, 128} (log)<br>x ∈ [0, 1]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><b><samp>8.5e-13</samp></b></td><td align="right" nowrap><samp>4.7e-16</samp></td><td align="right" nowrap><samp>6.5e-12</samp></td><td align="right" nowrap><b><samp>2.0e-16</samp></b></td><td align="right" nowrap>41.5%</td></tr>
@@ -876,11 +975,53 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 </tbody>
 </table>
 
-<sup>*</sup> Reference: the mpmath root of the forward reference. Ill-conditioned where the forward function is flat, e.g. in its tails.
-
 <sup>†</sup> Arb reference.
 
 <sup>‡</sup> The second column is SciPy.
+
+### Cramér-von Mises
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>cdf_cvm_inf</code></td><td>x ∈ [0, 2]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>6.5e-14</samp></b></td><td align="right" nowrap><b><samp>1.8e-15</samp></b></td><td align="right" nowrap><samp>3.4e-12</samp></td><td align="right" nowrap><samp>5.6e-15</samp></td><td align="right" nowrap>50.1%</td></tr>
+<tr><td><code>cdf_cvm_inf</code></td><td>x ∈ [10⁻³, 100] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>6.8e-14</samp></b></td><td align="right" nowrap><b><samp>9.7e-16</samp></b></td><td align="right" nowrap><samp>1.7e-09</samp></td><td align="right" nowrap><samp>3.1e-15</samp></td><td align="right" nowrap>80.6%</td></tr>
+<tr><td><code>cdf_cvm</code><sup>*</sup></td><td>x ∈ [0, 2]<br>n ∈ {1, …, 1000}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>5.4e-14</samp></b></td><td align="right" nowrap><b><samp>1.8e-15</samp></b></td><td align="right" nowrap><samp>3.3e-12</samp></td><td align="right" nowrap><samp>5.3e-15</samp></td><td align="right" nowrap>48.1%</td></tr>
+<tr><td><code>cdf_cvm</code><sup>*</sup></td><td>x ∈ [10⁻³, 100] (log)<br>n ∈ {1, …, 1000}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>2.9e-12</samp></b></td><td align="right" nowrap><b><samp>8.3e-16</samp></b></td><td align="right" nowrap><samp>1.5e-09</samp></td><td align="right" nowrap><samp>2.7e-15</samp></td><td align="right" nowrap>81.3%</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> Reference: the approximation for finite $`n`$ that it computes, eq. 1.8 of Csörgő and Faraway (1996), so this is the error of its evaluation, not of the approximation.
+
+### Wilcoxon signed-rank distribution
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>wilcoxon_pmf_all</code><sup>†</sup></td><td>n ∈ {0, …, 50}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>5.0e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>5.0e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>wilcoxon_pmf_all</code><sup>†</sup></td><td>n ∈ {51, …, 300}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.1e-15</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap><samp>1.1e-15</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>wilcoxon_cdf_all</code><sup>†</sup></td><td>n ∈ {0, …, 50}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>4.8e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>4.8e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>wilcoxon_cdf_all</code><sup>†</sup></td><td>n ∈ {51, …, 300}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.3e-14</samp></td><td align="right" nowrap><samp>4.7e-16</samp></td><td align="right" nowrap><samp>1.3e-14</samp></td><td align="right" nowrap><samp>4.7e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>wilcoxon_pmf</code></td><td>n ∈ {0, …, 50}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>5.0e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>5.0e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>wilcoxon_pmf</code></td><td>n ∈ {51, …, 300}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.3e-15</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap><samp>1.3e-15</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>wilcoxon_cdf</code></td><td>n ∈ {0, …, 50}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>4.7e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>4.7e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>wilcoxon_cdf</code></td><td>n ∈ {51, …, 300}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.3e-14</samp></td><td align="right" nowrap><samp>5.3e-16</samp></td><td align="right" nowrap><samp>1.3e-14</samp></td><td align="right" nowrap><samp>5.3e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>wilcoxon_sf</code><sup>§</sup></td><td>n ∈ {0, …, 50}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>4.8e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>4.8e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>wilcoxon_sf</code><sup>§</sup></td><td>n ∈ {51, …, 300}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>2,000</td><td align="right" nowrap>❗<samp>5.6e+66</samp></td><td align="right" nowrap><samp>3.0e-10</samp></td><td align="right" nowrap>❗<samp>5.6e+66</samp></td><td align="right" nowrap><samp>3.0e-10</samp></td><td align="right" nowrap>100%</td></tr>
+</tbody>
+</table>
+
+<sup>†</sup> Element $`j`$ or $`k`$ of the output.
+
+<sup>§</sup> Absolute error $`\sim 10^{-16}`$ at best, so the relative error is large for tiny probabilities.
+
+## Statistical transformations
 
 ### Box-Cox transformation
 
@@ -919,59 +1060,6 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 </table>
 
 <sup>*</sup> Ill-conditioned near the zeros.
-
-### Cramér-von Mises
-
-<table>
-<thead>
-<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
-<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
-</thead>
-<tbody>
-<tr><td><code>cdf_cvm_inf</code></td><td>x ∈ [0, 2]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>6.5e-14</samp></b></td><td align="right" nowrap><b><samp>1.8e-15</samp></b></td><td align="right" nowrap><samp>3.4e-12</samp></td><td align="right" nowrap><samp>5.6e-15</samp></td><td align="right" nowrap>50.1%</td></tr>
-<tr><td><code>cdf_cvm_inf</code></td><td>x ∈ [10⁻³, 100] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>6.8e-14</samp></b></td><td align="right" nowrap><b><samp>9.7e-16</samp></b></td><td align="right" nowrap><samp>1.7e-09</samp></td><td align="right" nowrap><samp>3.1e-15</samp></td><td align="right" nowrap>80.6%</td></tr>
-<tr><td><code>cdf_cvm</code><sup>*</sup></td><td>x ∈ [0, 2]<br>n ∈ {1, …, 1000}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>5.4e-14</samp></b></td><td align="right" nowrap><b><samp>1.8e-15</samp></b></td><td align="right" nowrap><samp>3.3e-12</samp></td><td align="right" nowrap><samp>5.3e-15</samp></td><td align="right" nowrap>48.1%</td></tr>
-<tr><td><code>cdf_cvm</code><sup>*</sup></td><td>x ∈ [10⁻³, 100] (log)<br>n ∈ {1, …, 1000}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>2.9e-12</samp></b></td><td align="right" nowrap><b><samp>8.3e-16</samp></b></td><td align="right" nowrap><samp>1.5e-09</samp></td><td align="right" nowrap><samp>2.7e-15</samp></td><td align="right" nowrap>81.3%</td></tr>
-</tbody>
-</table>
-
-<sup>*</sup> Reference: the approximation for finite $`n`$ that it computes, eq. 1.8 of Csörgő and Faraway (1996), so this is the error of its evaluation, not of the approximation.
-
-### Multivariate normal distribution
-
-<table>
-<thead>
-<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
-<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
-</thead>
-<tbody>
-<tr><td><code>bivariate_normal_cdf</code></td><td>h, k ∈ [−10, 10]<br>r ∈ [−1, 1]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.5e-12</samp></b></td><td align="right" nowrap><b><samp>2.9e-16</samp></b></td><td align="right" nowrap>❗<samp>2.8e+240</samp></td><td align="right" nowrap><samp>3.0e-13</samp></td><td align="right" nowrap>29.2%</td></tr>
-<tr><td><code>trivariate_normal_cdf</code><sup>*†</sup></td><td>h₁, h₂, h₃ ∈ [−3, 3]<br>r₁₂, r₁₃ ∈ [−0.9, 0.9]<br>r₂₃ ∈ r₁₂r₁₃<br>± 0.9√((1 − r₁₂²)(1 − r₁₃²))</td><td align="right" nowrap>1,000</td><td align="right" nowrap>❗<samp>2.4e+32</samp></td><td align="right" nowrap><b><samp>1.0e-15</samp></b></td><td align="right" nowrap>❗<samp>2.4e+32</samp></td><td align="right" nowrap><samp>2.6e-15</samp></td><td align="right" nowrap>33.5%</td></tr>
-</tbody>
-</table>
-
-<sup>*</sup> With `epsi` = $`10^{-14}`$, its lower bound.
-
-<sup>†</sup> Absolute error $`\sim 10^{-16}`$ at best, so the relative error is large for tiny probabilities.
-
-### Miscellaneous
-
-<table>
-<thead>
-<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
-<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
-</thead>
-<tbody>
-<tr><td><code>tukeylambdacdf</code></td><td>x ∈ [−5, 5]<br>λ ∈ [−2, 2]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.5e-12</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap>❗<samp>6.1e-06</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap>99.6%</td></tr>
-<tr><td><code>von_mises_cdf</code></td><td>k ∈ [0, 10]<br>x ∈ [−π, π]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>2.0e-15</samp></b></td><td align="right" nowrap><b><samp>1.6e-16</samp></b></td><td align="right" nowrap>❗<samp>3.0e-05</samp></td><td align="right" nowrap><samp>5.7e-14</samp></td><td align="right" nowrap>1.6%</td></tr>
-<tr><td><code>von_mises_cdf</code></td><td>k ∈ [10⁻³, 10⁵] (log)<br>x ∈ [−π, π]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.7e-13</samp></b></td><td align="right" nowrap><b><samp>1.8e-16</samp></b></td><td align="right" nowrap>❗<samp>1.9e+15</samp></td><td align="right" nowrap><samp>2.8e-14</samp></td><td align="right" nowrap>48.8%</td></tr>
-<tr><td><code>cosine_cdf</code></td><td>x ∈ [−π, π]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>8.3e-16</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap><samp>8.3e-16</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>cosine_invcdf</code></td><td>p ∈ [0, 1]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>9.9e-16</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap><samp>9.9e-16</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap>99.7%</td></tr>
-<tr><td><code>cosine_invcdf</code></td><td>p ∈ [10⁻³⁰⁰, 0.5] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>6.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>6.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>owens_t</code></td><td>h, a ∈ [−5, 5]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.8e-13</samp></td><td align="right" nowrap><b><samp>1.8e-16</samp></b></td><td align="right" nowrap><samp>1.8e-13</samp></td><td align="right" nowrap><samp>4.1e-16</samp></td><td align="right" nowrap>31.1%</td></tr>
-<tr><td><code>owens_t</code></td><td>h ∈ ±⁠[10⁻⁵, 40] (log)<br>a ∈ ±⁠[10⁻⁵, 1000] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>5.6e-14</samp></b></td><td align="right" nowrap><b><samp>1.7e-16</samp></b></td><td align="right" nowrap><samp>2.0e-13</samp></td><td align="right" nowrap><samp>2.1e-16</samp></td><td align="right" nowrap>88.0%</td></tr>
-</tbody>
-</table>
 
 ## Information Theory functions
 
@@ -1987,25 +2075,6 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>log_softmax</code><sup>*†‖</sup></td><td>x ∈ ([−50, 50] ∪ {−∞})ⁿ<br>n ∈ {1, …, 20}<br>j ∈ {0, …, n − 1}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>7.1e-15</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap>❗<samp>1.0e+00</samp></td><td align="right" nowrap><samp>6.9e-16</samp></td><td align="right" nowrap>87.2%</td></tr>
 <tr><td><code>cevalpoly</code><sup>‡</sup></td><td>Re z, Im z ∈ [−2, 2]<br>c ∈ [−1, 1]ⁿ⁺¹<br>n ∈ {0, …, 20}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>4.1e-14</samp></td><td align="right" nowrap><samp>2.9e-16</samp></td><td align="right" nowrap><samp>4.1e-14</samp></td><td align="right" nowrap><samp>2.9e-16</samp></td><td align="right" nowrap>97.3%</td></tr>
 <tr><td><code>cevalpoly</code><sup>‡</sup></td><td>Re z, Im z ∈ ±⁠[10⁻³, 1000] (log)<br>c ∈ ±⁠[10⁻³, 1000]ⁿ⁺¹ (log)<br>n ∈ {0, …, 20}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>9.3e-14</samp></td><td align="right" nowrap><samp>3.4e-16</samp></td><td align="right" nowrap><samp>9.3e-14</samp></td><td align="right" nowrap><samp>3.4e-16</samp></td><td align="right" nowrap>97.3%</td></tr>
-<tr><td><code>poisson_binom_cdf</code><sup>¶</sup></td><td>k ∈ {0, …, n}<br>p ∈ [0, 1]ⁿ<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>8.3e-16</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap><samp>8.3e-16</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>poisson_binom_cdf</code><sup>¶</sup></td><td>k ∈ {0, …, n}<br>p ∈ [10⁻¹⁰, 0.1]ⁿ (log)<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.1e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap><samp>1.1e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>poisson_binom_cdf</code><sup>¶</sup></td><td>k ∈ {0, …, n}<br>p ∈ (1 − [10⁻¹⁰, 0.1])ⁿ (log)<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.2e-15</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap><samp>1.2e-15</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>poisson_binom_pmf_all</code><sup>†</sup></td><td>k ∈ {0, …, n}<br>p ∈ [0, 1]ⁿ<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>9.6e-16</samp></td><td align="right" nowrap><samp>1.6e-16</samp></td><td align="right" nowrap><samp>9.6e-16</samp></td><td align="right" nowrap><samp>1.6e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>poisson_binom_pmf_all</code><sup>†</sup></td><td>k ∈ {0, …, n}<br>p ∈ [10⁻¹⁰, 0.1]ⁿ (log)<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.0e-15</samp></td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap><samp>1.0e-15</samp></td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>poisson_binom_pmf_all</code><sup>†</sup></td><td>k ∈ {0, …, n}<br>p ∈ (1 − [10⁻¹⁰, 0.1])ⁿ (log)<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.2e-15</samp></td><td align="right" nowrap><samp>1.8e-16</samp></td><td align="right" nowrap><samp>1.2e-15</samp></td><td align="right" nowrap><samp>1.8e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>poisson_binom_cdf_all</code><sup>†</sup></td><td>k ∈ {0, …, n}<br>p ∈ [0, 1]ⁿ<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>8.6e-16</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap><samp>8.6e-16</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>poisson_binom_cdf_all</code><sup>†</sup></td><td>k ∈ {0, …, n}<br>p ∈ [10⁻¹⁰, 0.1]ⁿ (log)<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.0e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap><samp>1.0e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>poisson_binom_cdf_all</code><sup>†</sup></td><td>k ∈ {0, …, n}<br>p ∈ (1 − [10⁻¹⁰, 0.1])ⁿ (log)<br>n ∈ {1, …, 50}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>9.4e-16</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap><samp>9.4e-16</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>wilcoxon_pmf_all</code><sup>†</sup></td><td>n ∈ {0, …, 50}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>5.0e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>5.0e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>wilcoxon_pmf_all</code><sup>†</sup></td><td>n ∈ {51, …, 300}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.1e-15</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap><samp>1.1e-15</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>wilcoxon_cdf_all</code><sup>†</sup></td><td>n ∈ {0, …, 50}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>4.8e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>4.8e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>wilcoxon_cdf_all</code><sup>†</sup></td><td>n ∈ {51, …, 300}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.3e-14</samp></td><td align="right" nowrap><samp>4.7e-16</samp></td><td align="right" nowrap><samp>1.3e-14</samp></td><td align="right" nowrap><samp>4.7e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>wilcoxon_pmf</code></td><td>n ∈ {0, …, 50}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>5.0e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>5.0e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>wilcoxon_pmf</code></td><td>n ∈ {51, …, 300}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.3e-15</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap><samp>1.3e-15</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>wilcoxon_cdf</code></td><td>n ∈ {0, …, 50}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>4.7e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>4.7e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>wilcoxon_cdf</code></td><td>n ∈ {51, …, 300}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.3e-14</samp></td><td align="right" nowrap><samp>5.3e-16</samp></td><td align="right" nowrap><samp>1.3e-14</samp></td><td align="right" nowrap><samp>5.3e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>wilcoxon_sf</code><sup>§</sup></td><td>n ∈ {0, …, 50}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>4.8e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>4.8e-30</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
-<tr><td><code>wilcoxon_sf</code><sup>§</sup></td><td>n ∈ {51, …, 300}<br>k ∈ {0, …, n(n + 1)/2}</td><td align="right" nowrap>2,000</td><td align="right" nowrap>❗<samp>5.6e+66</samp></td><td align="right" nowrap><samp>3.0e-10</samp></td><td align="right" nowrap>❗<samp>5.6e+66</samp></td><td align="right" nowrap><samp>3.0e-10</samp></td><td align="right" nowrap>100%</td></tr>
 </tbody>
 </table>
 
@@ -2015,11 +2084,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>‡</sup> Ill-conditioned near the zeros.
 
-<sup>§</sup> Absolute error $`\sim 10^{-16}`$ at best, so the relative error is large for tiny probabilities.
-
 <sup>‖</sup> The second column is SciPy.
-
-<sup>¶</sup> The second column is SciPy, which wraps xsf here.
 
 ## Not covered
 

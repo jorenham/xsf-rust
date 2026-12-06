@@ -266,6 +266,14 @@ def _is_log(d: Dist) -> bool:
     return isinstance(d, (LU, ILU)) or (isinstance(d, Offset) and _is_log(d.dist))
 
 
+def array(name: str, dist: Dist, inf: str = "", length: str = "\u207f") -> str:
+    """The pretty domain of an array of `length` elements of `dist`, or of the set `inf`."""
+    s = dist.pretty() + (f" \u222a {{{inf}}}" if inf else "")
+    if inf or not s.startswith(("[", f"{PM}[")):
+        s = f"({s})"
+    return nobreak(name, IN, s + length) + (" (log)" if _is_log(dist) else "")
+
+
 class Domain:
     """Independent per-argument distributions, or a custom `sampler(rng) -> args`.
 
@@ -5485,86 +5493,7 @@ add("itstruve0", "x", r_itstruve0, D(U(0, 30)), D(LU(1e-300, 1e4)))
 add("it2struve0", "x", r_it2struve0, D(U(0, 30)), D(LU(1e-300, 1e4)))
 add("itmodstruve0", "x", r_itmodstruve0, D(U(0, 30)), D(LU(1e-300, 700)))
 
-section("Raw statistical functions")
-
-section("Binomial distribution", 3)
-
-
-def kn_sampler(r: Random, n_hi: int = 1000) -> tuple[int, int]:
-    n = int(10 ** r.uniform(0, math.log10(n_hi)))
-    return r.randint(0, n), n
-
-
-def kn_below_n(r: Random) -> tuple[int, int]:
-    """`kn_sampler`, with k < n."""
-    k, n = kn_sampler(r)
-    return min(k, n - 1), n
-
-
-def k_near_np(r: Random) -> tuple[int, int, float]:
-    """(k, n, p) with n in [1e3, 2e9] (log), p in [1e-6, 1] (log), and k in np +- 6 sigma."""
-    n, p = int(10 ** r.uniform(3, math.log10(2e9))), 10 ** r.uniform(-6, 0)
-    k = round(n * p + r.uniform(-6, 6) * (n * p * (1 - p)) ** 0.5)
-    return min(max(k, 0), n), n, p
-
-
-KN = f"{nobreak('n', IN, '{1, ' + ELLIPSIS + ', 1000}')} (log), {nobreak('k', IN, '{0, ' + ELLIPSIS + ', n}')}"
-for f, r in [("bdtr", r_bdtr), ("bdtrc", r_bdtrc)]:
-    add(
-        f,
-        "k n p",
-        r,
-        D(
-            sampler=lambda r: (*kn_sampler(r), r.uniform(0, 1)),
-            label="n in {1, ..., 1000} (log), k in {0, ..., n}, p in [0, 1]",
-            pretty=f"{KN}, {nobreak('p', IN, U(0, 1).pretty())}",
-            n=5000,
-        ),
-        D(
-            sampler=k_near_np,
-            label="n in [1e3, 2e9] (log), p in [1e-6, 1] (log), k in np +- 6 sigma",
-            pretty=f"{nobreak('n', IN, LU(1e3, 2e9).pretty())}, "
-            + f"{nobreak('p', IN, LU(1e-6, 1).pretty())} (log), "
-            + nobreak("k", IN, f"np {PM} 6{SIGMA}"),
-            n=2000,
-        ),
-        timeout=60,
-        note="binom_dist",
-    )
-add(
-    "bdtri",
-    "k n y",
-    r_bdtri,
-    D(
-        sampler=lambda r: (*kn_below_n(r), r.uniform(0, 1)),
-        label="n in {1, ..., 1000} (log), k in {0, ..., n - 1}, y in [0, 1]",
-        pretty=f"{nobreak('n', IN, '{1, ' + ELLIPSIS + ', 1000}')} (log), "
-        + f"{nobreak('k', IN, '{0, ' + ELLIPSIS + f', n {MINUS} 1}}')}, "
-        + nobreak("y", IN, U(0, 1).pretty()),
-        n=2000,
-    ),
-    timeout=120,
-    note="inv",
-)
-
-add(
-    "bdtrik",
-    "y n p",
-    r_bdtrik,
-    D(U(0, 1), LU(1, 1000), U(0, 1), n=2000),
-    cpp=False,
-    timeout=120,
-    note="inv",
-)
-add(
-    "bdtrin",
-    "k y p",
-    r_bdtrin,
-    D(LU(1e-2, 1000), U(0, 1), U(0, 1), n=2000),
-    cpp=False,
-    timeout=120,
-    note="inv",
-)
+section("Continuous distributions")
 
 section("Beta distribution", 3)
 add(
@@ -5754,122 +5683,6 @@ for f, r in [
         note="zeros_c" if "log" in f else "",
     )
 
-section("Negative binomial distribution", 3)
-for f, r in [("nbdtr", r_nbdtr), ("nbdtrc", r_nbdtrc)]:
-    add(
-        f,
-        "k n p",
-        r,
-        D(Int(0, 1000), Int(1, 1000), U(0, 1), n=5000),
-        D(ILU(1, 2 * 10**9), ILU(1, 2 * 10**9), LU(1e-300, 1), n=2000),
-        timeout=60,
-    )
-add(
-    "nbdtri",
-    "k n y",
-    r_nbdtri,
-    D(Int(0, 1000), Int(1, 1000), U(0, 1), n=2000),
-    timeout=120,
-    note="inv",
-)
-add(
-    "nbdtrik",
-    "y n p",
-    r_nbdtrik,
-    D(U(0, 1), LU(1e-2, 1000), U(0, 1), n=2000),
-    cpp=False,
-    timeout=120,
-    note="inv",
-)
-add(
-    "nbdtrin",
-    "k y p",
-    r_nbdtrin,
-    D(LU(1e-2, 1000), U(0, 1), U(0, 1), n=2000),
-    cpp=False,
-    timeout=120,
-    note="inv",
-)
-
-section("Normal distribution", 3)
-add("ndtr", "x", r_ndtr, D(U(-10, 10)), D(LU(1e-300, 38, 0)))
-add("ndtri", "p", r_ndtri, D(U(0, 1)), D(LU(1e-300, 0.5)))
-add("log_ndtr", "x", r_log_ndtr, D(U(-20, 6)), D(LU(1e-300, 1e10, 0)))
-for f, r in [("ndtr", c_ndtr), ("log_ndtr", c_log_ndtr)]:
-    add(f"{f}#c", "re im", _c(r), CZ, complex=True)
-add("ndtri_exp", "y", r_ndtri_exp, D(U(-20, 0)), D(LU(1e-300, 1e300, -1)))
-add(
-    "nrdtrimn",
-    "p std x",
-    r_nrdtrimn,
-    D(U(0, 1), LU(1e-3, 1e3), U(-10, 10)),
-    note="zeros_c",
-)
-add("nrdtrisd", "mean p x", r_nrdtrisd, D(U(-10, 10), U(0, 1), U(-10, 10)))
-
-section("Poisson distribution", 3)
-for f, r in [("pdtr", r_pdtr), ("pdtrc", r_pdtrc)]:
-    add(
-        f,
-        "k m",
-        r,
-        D(Int(0, 100), U(0, 100), n=5000),
-        D(
-            sampler=lambda r: (
-                max(0, round((m := 10 ** r.uniform(1, 9)) + r.uniform(-6, 6) * m**0.5)),
-                m,
-            ),
-            label="m in [10, 1e9] (log), k in m +- 6 sqrt(m)",
-            pretty=f"{nobreak('m', IN, LU(10, 1e9).pretty())} (log), {nobreak('k', IN, f'm {PM} 6{SQRT}m')}",
-            n=2000,
-        ),
-        timeout=60,
-    )
-add("pdtri", "k y", r_pdtri, D(Int(0, 100), U(0, 1), n=2000), timeout=120, note="inv")
-add(
-    "pdtrik",
-    "p m",
-    r_pdtrik,
-    D(U(0, 1), LU(1e-2, 1e4), n=2000),
-    cpp=False,
-    timeout=120,
-    note="inv",
-)
-
-section("Student's t distribution", 3)
-add(
-    "stdtr",
-    "nu t",
-    r_stdtr,
-    D(LU(1e-3, 1e3), U(-10, 10)),
-    D(LU(1e-3, 1e12), LU(1e-300, 1e300, 0)),
-    cpp=False,
-    timeout=60,
-)
-add(
-    "stdtri",
-    "nu p",
-    r_stdtri,
-    D(LU(1e-3, 1e3), U(0, 1), n=2000),
-    D(LU(1e3, 1e20), U(0, 1), n=2000),
-    D(LU(1, 1e20), LU(1e-323, 1e-10), n=2000),
-    cpp=False,
-    timeout=120,
-    note="inv",
-)
-add(
-    "stdtridf",
-    "p t",
-    r_stdtridf,
-    root_domain(
-        "stdtr", r_stdtr, "p t", {"nu": LU(1e-2, 1e3), "t": LU(1e-2, 10, 0)}, n=2000
-    ),
-    D(LU(5e-324, 2e-308), U(-45, -39), n=500),
-    cpp=False,
-    timeout=120,
-    note="inv root",
-)
-
 section("Noncentral t distribution", 3)
 add(
     "nctdtr",
@@ -5912,6 +5725,63 @@ add(
     cpp=False,
     timeout=300,
     note="inv",
+)
+
+section("Normal distribution", 3)
+add("ndtr", "x", r_ndtr, D(U(-10, 10)), D(LU(1e-300, 38, 0)))
+add("ndtri", "p", r_ndtri, D(U(0, 1)), D(LU(1e-300, 0.5)))
+add("log_ndtr", "x", r_log_ndtr, D(U(-20, 6)), D(LU(1e-300, 1e10, 0)))
+for f, r in [("ndtr", c_ndtr), ("log_ndtr", c_log_ndtr)]:
+    add(f"{f}#c", "re im", _c(r), CZ, complex=True)
+add("ndtri_exp", "y", r_ndtri_exp, D(U(-20, 0)), D(LU(1e-300, 1e300, -1)))
+add(
+    "nrdtrimn",
+    "p std x",
+    r_nrdtrimn,
+    D(U(0, 1), LU(1e-3, 1e3), U(-10, 10)),
+    note="zeros_c",
+)
+add("nrdtrisd", "mean p x", r_nrdtrisd, D(U(-10, 10), U(0, 1), U(-10, 10)))
+add(
+    "owens_t",
+    "h a",
+    r_owens_t,
+    D(U(-5, 5), U(-5, 5)),
+    D(LU(1e-5, 40, 0), LU(1e-5, 1e3, 0)),
+)
+
+section("Student's t distribution", 3)
+add(
+    "stdtr",
+    "nu t",
+    r_stdtr,
+    D(LU(1e-3, 1e3), U(-10, 10)),
+    D(LU(1e-3, 1e12), LU(1e-300, 1e300, 0)),
+    cpp=False,
+    timeout=60,
+)
+add(
+    "stdtri",
+    "nu p",
+    r_stdtri,
+    D(LU(1e-3, 1e3), U(0, 1), n=2000),
+    D(LU(1e3, 1e20), U(0, 1), n=2000),
+    D(LU(1, 1e20), LU(1e-323, 1e-10), n=2000),
+    cpp=False,
+    timeout=120,
+    note="inv",
+)
+add(
+    "stdtridf",
+    "p t",
+    r_stdtridf,
+    root_domain(
+        "stdtr", r_stdtr, "p t", {"nu": LU(1e-2, 1e3), "t": LU(1e-2, 10, 0)}, n=2000
+    ),
+    D(LU(5e-324, 2e-308), U(-45, -39), n=500),
+    cpp=False,
+    timeout=120,
+    note="inv root",
 )
 
 section("Chi square distribution", 3)
@@ -6068,6 +5938,252 @@ def r_mannwhitneyuc(m, n, u):
     return r_mannwhitneyu(m, n, m * n - math.ceil(u))
 
 
+section("Multivariate normal distribution", 3)
+add(
+    "bivariate_normal_cdf",
+    "h k r",
+    r_bivariate_normal_cdf,
+    D(U(-10, 10), U(-10, 10), U(-1, 1), n=2000),
+    timeout=60,
+)
+
+
+def tvn_sampler(r: Random) -> tuple[float, ...]:
+    """(h1, h2, h3, r12, r13, r23) with h in [-3, 3], and a positive definite correlation matrix:
+    r12, r13 in [-0.9, 0.9], and r23 in r12 r13 +- 0.9 sqrt((1 - r12^2) (1 - r13^2))."""
+    r12, r13 = r.uniform(-0.9, 0.9), r.uniform(-0.9, 0.9)
+    r23 = r12 * r13 + r.uniform(-0.9, 0.9) * ((1 - r12 * r12) * (1 - r13 * r13)) ** 0.5
+    return r.uniform(-3, 3), r.uniform(-3, 3), r.uniform(-3, 3), r12, r13, r23
+
+
+add(
+    "trivariate_normal_cdf",
+    "h1 h2 h3 r12 r13 r23",
+    r_trivariate_normal_cdf,
+    D(
+        sampler=tvn_sampler,
+        label="h in [-3, 3], positive definite R",
+        pretty=f"{nobreak('h\u2081, h\u2082, h\u2083', IN, U(-3, 3).pretty())}, "
+        + f"{nobreak('r\u2081\u2082, r\u2081\u2083', IN, U(-0.9, 0.9).pretty())}, "
+        + nobreak("r\u2082\u2083", IN, "r\u2081\u2082r\u2081\u2083")
+        # on two lines, to keep the column narrow
+        + "<br>"
+        + nobreak(
+            f"{PM} 0.9{SQRT}((1 {MINUS} r\u2081\u2082\u00b2)(1 {MINUS} r\u2081\u2083\u00b2))"
+        ),
+        n=1000,
+    ),
+    timeout=120,
+    note="tvn abs",
+)
+
+section("Tukey-Lambda distribution", 3)
+add(
+    "tukeylambdacdf",
+    "x lambda",
+    r_tukeylambdacdf,
+    D(U(-5, 5), U(-2, 2), n=2000),
+    timeout=60,
+)
+
+section("Von Mises distribution", 3)
+add(
+    "von_mises_cdf",
+    "k x",
+    r_von_mises_cdf,
+    D(U(0, 10), U(-math.pi, math.pi), n=2000),
+    D(LU(1e-3, 1e5), U(-math.pi, math.pi), n=2000),
+    timeout=60,
+)
+
+section("Raised cosine distribution", 3)
+add("cosine_cdf", "x", r_cosine_cdf, D(U(-math.pi, math.pi)))
+add("cosine_invcdf", "p", r_cosine_invcdf, D(U(0, 1)), D(LU(1e-300, 0.5)))
+
+section("Discrete distributions")
+
+section("Binomial distribution", 3)
+
+
+def kn_sampler(r: Random, n_hi: int = 1000) -> tuple[int, int]:
+    n = int(10 ** r.uniform(0, math.log10(n_hi)))
+    return r.randint(0, n), n
+
+
+def kn_below_n(r: Random) -> tuple[int, int]:
+    """`kn_sampler`, with k < n."""
+    k, n = kn_sampler(r)
+    return min(k, n - 1), n
+
+
+def k_near_np(r: Random) -> tuple[int, int, float]:
+    """(k, n, p) with n in [1e3, 2e9] (log), p in [1e-6, 1] (log), and k in np +- 6 sigma."""
+    n, p = int(10 ** r.uniform(3, math.log10(2e9))), 10 ** r.uniform(-6, 0)
+    k = round(n * p + r.uniform(-6, 6) * (n * p * (1 - p)) ** 0.5)
+    return min(max(k, 0), n), n, p
+
+
+KN = f"{nobreak('n', IN, '{1, ' + ELLIPSIS + ', 1000}')} (log), {nobreak('k', IN, '{0, ' + ELLIPSIS + ', n}')}"
+for f, r in [("bdtr", r_bdtr), ("bdtrc", r_bdtrc)]:
+    add(
+        f,
+        "k n p",
+        r,
+        D(
+            sampler=lambda r: (*kn_sampler(r), r.uniform(0, 1)),
+            label="n in {1, ..., 1000} (log), k in {0, ..., n}, p in [0, 1]",
+            pretty=f"{KN}, {nobreak('p', IN, U(0, 1).pretty())}",
+            n=5000,
+        ),
+        D(
+            sampler=k_near_np,
+            label="n in [1e3, 2e9] (log), p in [1e-6, 1] (log), k in np +- 6 sigma",
+            pretty=f"{nobreak('n', IN, LU(1e3, 2e9).pretty())}, "
+            + f"{nobreak('p', IN, LU(1e-6, 1).pretty())} (log), "
+            + nobreak("k", IN, f"np {PM} 6{SIGMA}"),
+            n=2000,
+        ),
+        timeout=60,
+        note="binom_dist",
+    )
+add(
+    "bdtri",
+    "k n y",
+    r_bdtri,
+    D(
+        sampler=lambda r: (*kn_below_n(r), r.uniform(0, 1)),
+        label="n in {1, ..., 1000} (log), k in {0, ..., n - 1}, y in [0, 1]",
+        pretty=f"{nobreak('n', IN, '{1, ' + ELLIPSIS + ', 1000}')} (log), "
+        + f"{nobreak('k', IN, '{0, ' + ELLIPSIS + f', n {MINUS} 1}}')}, "
+        + nobreak("y", IN, U(0, 1).pretty()),
+        n=2000,
+    ),
+    timeout=120,
+    note="inv",
+)
+
+add(
+    "bdtrik",
+    "y n p",
+    r_bdtrik,
+    D(U(0, 1), LU(1, 1000), U(0, 1), n=2000),
+    cpp=False,
+    timeout=120,
+    note="inv",
+)
+add(
+    "bdtrin",
+    "k y p",
+    r_bdtrin,
+    D(LU(1e-2, 1000), U(0, 1), U(0, 1), n=2000),
+    cpp=False,
+    timeout=120,
+    note="inv",
+)
+
+section("Negative binomial distribution", 3)
+for f, r in [("nbdtr", r_nbdtr), ("nbdtrc", r_nbdtrc)]:
+    add(
+        f,
+        "k n p",
+        r,
+        D(Int(0, 1000), Int(1, 1000), U(0, 1), n=5000),
+        D(ILU(1, 2 * 10**9), ILU(1, 2 * 10**9), LU(1e-300, 1), n=2000),
+        timeout=60,
+    )
+add(
+    "nbdtri",
+    "k n y",
+    r_nbdtri,
+    D(Int(0, 1000), Int(1, 1000), U(0, 1), n=2000),
+    timeout=120,
+    note="inv",
+)
+add(
+    "nbdtrik",
+    "y n p",
+    r_nbdtrik,
+    D(U(0, 1), LU(1e-2, 1000), U(0, 1), n=2000),
+    cpp=False,
+    timeout=120,
+    note="inv",
+)
+add(
+    "nbdtrin",
+    "k y p",
+    r_nbdtrin,
+    D(LU(1e-2, 1000), U(0, 1), U(0, 1), n=2000),
+    cpp=False,
+    timeout=120,
+    note="inv",
+)
+
+section("Poisson distribution", 3)
+for f, r in [("pdtr", r_pdtr), ("pdtrc", r_pdtrc)]:
+    add(
+        f,
+        "k m",
+        r,
+        D(Int(0, 100), U(0, 100), n=5000),
+        D(
+            sampler=lambda r: (
+                max(0, round((m := 10 ** r.uniform(1, 9)) + r.uniform(-6, 6) * m**0.5)),
+                m,
+            ),
+            label="m in [10, 1e9] (log), k in m +- 6 sqrt(m)",
+            pretty=f"{nobreak('m', IN, LU(10, 1e9).pretty())} (log), {nobreak('k', IN, f'm {PM} 6{SQRT}m')}",
+            n=2000,
+        ),
+        timeout=60,
+    )
+add("pdtri", "k y", r_pdtri, D(Int(0, 100), U(0, 1), n=2000), timeout=120, note="inv")
+add(
+    "pdtrik",
+    "p m",
+    r_pdtrik,
+    D(U(0, 1), LU(1e-2, 1e4), n=2000),
+    cpp=False,
+    timeout=120,
+    note="inv",
+)
+
+section("Poisson binomial distribution", 3)
+
+
+def ps_domain(dist: Dist) -> Domain:
+    """k in {0, ..., n}, and the probabilities p of n in {1, ..., 50} trials."""
+
+    def sampler(r: Random) -> list[float]:
+        n = r.randint(1, 50)
+        return [r.randint(0, n), *(dist.sample(r) for _ in range(n))]
+
+    return D(
+        sampler=sampler,
+        label=f"k in {{0, ..., n}}, p in {dist.desc()}^n, n in {{1, ..., 50}}",
+        pretty=f"{nobreak('k', IN, f'{{0, {ELLIPSIS}, n}}')}, {array('p', dist)}, "
+        + nobreak("n", IN, Int(1, 50).pretty()),
+        n=2000,
+    )
+
+
+for f, r in [
+    ("poisson_binom_cdf", r_poisson_binom_cdf),
+    ("poisson_binom_pmf_all", r_poisson_binom_pmf),
+    ("poisson_binom_cdf_all", r_poisson_binom_cdf),
+]:
+    add(
+        f,
+        "k p",
+        r,
+        ps_domain(U(0, 1)),
+        ps_domain(LU(1e-10, 0.1)),
+        ps_domain(Offset(1, LU(1e-10, 0.1), -1)),
+        cpp=f.endswith("_all"),
+        note="elem" if f.endswith("_all") else "",
+    )
+
+section("Null distributions")
+
 section("Mann-Whitney U distribution", 3)
 for f, r in [("mannwhitneyu", r_mannwhitneyu), ("mannwhitneyuc", r_mannwhitneyuc)]:
     add(
@@ -6134,7 +6250,7 @@ for f, r in [("smirnovi", r_smirnovi), ("smirnovci", r_smirnovci)]:
         note="inv",
     )
 
-
+section("Two-sided one-sample Kolmogorov-Smirnov distribution", 3)
 KOLMOGN_N: Final = ILU(1, 1024)
 KOLMOGN_SCALED_X: Final = U(0.2, 2.2)
 
@@ -6162,6 +6278,48 @@ for f in ("kolmogn1", "kolmogn1c"):
         note="arb",
     )
 
+section("Cram\u00e9r-von Mises", 3)
+add("cdf_cvm_inf", "x", r_cdf_cvm_inf, D(U(0, 2)), D(LU(1e-3, 100)))
+add(
+    "cdf_cvm",
+    "x n",
+    r_cdf_cvm,
+    D(U(0, 2), Int(1, 1000), n=2000),
+    D(LU(1e-3, 100), Int(1, 1000), n=2000),
+    note="cvm",
+)
+
+section("Wilcoxon signed-rank distribution", 3)
+
+
+def wilcoxon_domain(lo: int, hi: int, n: int = 10000) -> Domain:
+    """n in {lo, ..., hi}, and k in {0, ..., n (n + 1) / 2}, the support."""
+    return D(
+        sampler=lambda r: (m := r.randint(lo, hi), r.randint(0, m * (m + 1) // 2)),
+        label=f"n in {{{lo}, ..., {hi}}}, k in {{0, ..., n (n + 1) / 2}}",
+        pretty=f"{nobreak('n', IN, Int(lo, hi).pretty())}, "
+        + nobreak("k", IN, f"{{0, {ELLIPSIS}, n(n + 1)/2}}"),
+        n=n,
+    )
+
+
+for f, r in [
+    ("wilcoxon_pmf_all", r_wilcoxon_pmf),
+    ("wilcoxon_cdf_all", r_wilcoxon_cdf),
+    ("wilcoxon_pmf", r_wilcoxon_pmf),
+    ("wilcoxon_cdf", r_wilcoxon_cdf),
+    ("wilcoxon_sf", r_wilcoxon_sf),
+]:
+    add(
+        f,
+        "n k",
+        r,
+        wilcoxon_domain(0, 50),
+        wilcoxon_domain(51, 300, 2000),
+        note={"wilcoxon_sf": "abs"}.get(f, "elem" if f.endswith("_all") else ""),
+    )
+
+section("Statistical transformations")
 
 section("Box-Cox transformation", 3)
 add(
@@ -6191,82 +6349,6 @@ section("Sigmoidal functions", 3)
 add("logit", "p", r_logit, D(U(0, 1)), D(LU(1e-300, 0.5)), note="zeros_c")
 add("expit", "x", r_expit, D(U(-10, 10)), D(LU(1e-300, 750, 0)))
 add("log_expit", "x", r_log_expit, D(U(-20, 20)), D(LU(1e-300, 1e300, 0)))
-
-section("Cram\u00e9r-von Mises", 3)
-add("cdf_cvm_inf", "x", r_cdf_cvm_inf, D(U(0, 2)), D(LU(1e-3, 100)))
-add(
-    "cdf_cvm",
-    "x n",
-    r_cdf_cvm,
-    D(U(0, 2), Int(1, 1000), n=2000),
-    D(LU(1e-3, 100), Int(1, 1000), n=2000),
-    note="cvm",
-)
-
-section("Multivariate normal distribution", 3)
-add(
-    "bivariate_normal_cdf",
-    "h k r",
-    r_bivariate_normal_cdf,
-    D(U(-10, 10), U(-10, 10), U(-1, 1), n=2000),
-    timeout=60,
-)
-
-
-def tvn_sampler(r: Random) -> tuple[float, ...]:
-    """(h1, h2, h3, r12, r13, r23) with h in [-3, 3], and a positive definite correlation matrix:
-    r12, r13 in [-0.9, 0.9], and r23 in r12 r13 +- 0.9 sqrt((1 - r12^2) (1 - r13^2))."""
-    r12, r13 = r.uniform(-0.9, 0.9), r.uniform(-0.9, 0.9)
-    r23 = r12 * r13 + r.uniform(-0.9, 0.9) * ((1 - r12 * r12) * (1 - r13 * r13)) ** 0.5
-    return r.uniform(-3, 3), r.uniform(-3, 3), r.uniform(-3, 3), r12, r13, r23
-
-
-add(
-    "trivariate_normal_cdf",
-    "h1 h2 h3 r12 r13 r23",
-    r_trivariate_normal_cdf,
-    D(
-        sampler=tvn_sampler,
-        label="h in [-3, 3], positive definite R",
-        pretty=f"{nobreak('h\u2081, h\u2082, h\u2083', IN, U(-3, 3).pretty())}, "
-        + f"{nobreak('r\u2081\u2082, r\u2081\u2083', IN, U(-0.9, 0.9).pretty())}, "
-        + nobreak("r\u2082\u2083", IN, "r\u2081\u2082r\u2081\u2083")
-        # on two lines, to keep the column narrow
-        + "<br>"
-        + nobreak(
-            f"{PM} 0.9{SQRT}((1 {MINUS} r\u2081\u2082\u00b2)(1 {MINUS} r\u2081\u2083\u00b2))"
-        ),
-        n=1000,
-    ),
-    timeout=120,
-    note="tvn abs",
-)
-
-section("Miscellaneous", 3)
-add(
-    "tukeylambdacdf",
-    "x lambda",
-    r_tukeylambdacdf,
-    D(U(-5, 5), U(-2, 2), n=2000),
-    timeout=60,
-)
-add(
-    "von_mises_cdf",
-    "k x",
-    r_von_mises_cdf,
-    D(U(0, 10), U(-math.pi, math.pi), n=2000),
-    D(LU(1e-3, 1e5), U(-math.pi, math.pi), n=2000),
-    timeout=60,
-)
-add("cosine_cdf", "x", r_cosine_cdf, D(U(-math.pi, math.pi)))
-add("cosine_invcdf", "p", r_cosine_invcdf, D(U(0, 1)), D(LU(1e-300, 0.5)))
-add(
-    "owens_t",
-    "h a",
-    r_owens_t,
-    D(U(-5, 5), U(-5, 5)),
-    D(LU(1e-5, 40, 0), LU(1e-5, 1e3, 0)),
-)
 
 section("Information Theory functions")
 add("entr", "x", r_entr, D(U(0, 2)), D(LU(1e-300, 1e300)), note="zeros_c")
@@ -7992,14 +8074,6 @@ def elements(r: Random, dist: Dist, n: int, inf: tuple[float, ...]) -> list[floa
     return xs
 
 
-def array(name: str, dist: Dist, inf: str = "", length: str = "\u207f") -> str:
-    """The pretty domain of an array of `length` elements of `dist`, or of the set `inf`."""
-    s = dist.pretty() + (f" \u222a {{{inf}}}" if inf else "")
-    if inf or not s.startswith(("[", f"{PM}[")):
-        s = f"({s})"
-    return nobreak(name, IN, s + length) + (" (log)" if _is_log(dist) else "")
-
-
 def xs_domain(dist: Dist, inf: tuple[float, ...] = (), index: bool = False) -> Domain:
     """An array x of n in {1, ..., 20} elements (see `elements`), preceded by a random index j
     into it if `index`."""
@@ -8072,66 +8146,6 @@ add(
     note="zeros_c",
 )
 
-
-def ps_domain(dist: Dist) -> Domain:
-    """k in {0, ..., n}, and the probabilities p of n in {1, ..., 50} trials."""
-
-    def sampler(r: Random) -> list[float]:
-        n = r.randint(1, 50)
-        return [r.randint(0, n), *(dist.sample(r) for _ in range(n))]
-
-    return D(
-        sampler=sampler,
-        label=f"k in {{0, ..., n}}, p in {dist.desc()}^n, n in {{1, ..., 50}}",
-        pretty=f"{nobreak('k', IN, f'{{0, {ELLIPSIS}, n}}')}, {array('p', dist)}, "
-        + nobreak("n", IN, Int(1, 50).pretty()),
-        n=2000,
-    )
-
-
-for f, r in [
-    ("poisson_binom_cdf", r_poisson_binom_cdf),
-    ("poisson_binom_pmf_all", r_poisson_binom_pmf),
-    ("poisson_binom_cdf_all", r_poisson_binom_cdf),
-]:
-    add(
-        f,
-        "k p",
-        r,
-        ps_domain(U(0, 1)),
-        ps_domain(LU(1e-10, 0.1)),
-        ps_domain(Offset(1, LU(1e-10, 0.1), -1)),
-        cpp=f.endswith("_all"),
-        note="elem" if f.endswith("_all") else "",
-    )
-
-
-def wilcoxon_domain(lo: int, hi: int, n: int = 10000) -> Domain:
-    """n in {lo, ..., hi}, and k in {0, ..., n (n + 1) / 2}, the support."""
-    return D(
-        sampler=lambda r: (m := r.randint(lo, hi), r.randint(0, m * (m + 1) // 2)),
-        label=f"n in {{{lo}, ..., {hi}}}, k in {{0, ..., n (n + 1) / 2}}",
-        pretty=f"{nobreak('n', IN, Int(lo, hi).pretty())}, "
-        + nobreak("k", IN, f"{{0, {ELLIPSIS}, n(n + 1)/2}}"),
-        n=n,
-    )
-
-
-for f, r in [
-    ("wilcoxon_pmf_all", r_wilcoxon_pmf),
-    ("wilcoxon_cdf_all", r_wilcoxon_cdf),
-    ("wilcoxon_pmf", r_wilcoxon_pmf),
-    ("wilcoxon_cdf", r_wilcoxon_cdf),
-    ("wilcoxon_sf", r_wilcoxon_sf),
-]:
-    add(
-        f,
-        "n k",
-        r,
-        wilcoxon_domain(0, 50),
-        wilcoxon_domain(51, 300, 2000),
-        note={"wilcoxon_sf": "abs"}.get(f, "elem" if f.endswith("_all") else ""),
-    )
 
 NOTES = {
     "mwu_int": (

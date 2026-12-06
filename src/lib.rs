@@ -151,17 +151,7 @@
 //! | [`it2struve0`]   | Integral related to the Struve function of order 0            |
 //! | [`itmodstruve0`] | Integral of the modified Struve function of order 0, $L_0(x)$ |
 //!
-//! # Raw statistical functions
-//!
-//! ## Binomial distribution
-//!
-//! | Function   | Description                                            |
-//! | ---------- | ------------------------------------------------------ |
-//! | [`bdtr`]   | Cumulative distribution function                       |
-//! | [`bdtrc`]  | Complement of [`bdtr`]                                 |
-//! | [`bdtri`]  | Inverse of [`bdtr`]                                    |
-//! | [`bdtrik`] | Inverse of [`bdtr(k, n, p)`](bdtr) with respect to `k` |
-//! | [`bdtrin`] | Inverse of [`bdtr(k, n, p)`](bdtr) with respect to `n` |
+//! # Continuous distributions
 //!
 //! ## Beta distribution
 //!
@@ -213,16 +203,6 @@
 //! | [`geninvgauss_pdf`]    | Probability density function     |
 //! | [`geninvgauss_logpdf`] | Logarithm of [`geninvgauss_pdf`] |
 //!
-//! ## Negative binomial distribution
-//!
-//! | Function    | Description                                              |
-//! | ----------- | -------------------------------------------------------- |
-//! | [`nbdtr`]   | Cumulative distribution function                         |
-//! | [`nbdtrc`]  | Complement of [`nbdtr`]                                  |
-//! | [`nbdtri`]  | Inverse of [`nbdtr`]                                     |
-//! | [`nbdtrik`] | Inverse of [`nbdtr(k, n, p)`](nbdtr) with respect to `k` |
-//! | [`nbdtrin`] | Inverse of [`nbdtr(k, n, p)`](nbdtr) with respect to `n` |
-//!
 //! ## Noncentral t distribution
 //!
 //! | Function      | Description                             |
@@ -242,23 +222,7 @@
 //! | [`ndtri_exp`] | Inverse of [`log_ndtr`]          |
 //! | [`nrdtrimn`]  | Mean, given `p`, `std`, and `x`  |
 //! | [`nrdtrisd`]  | Std, given `mean`, `p`, and `x`  |
-//!
-//! ## Poisson distribution
-//!
-//! | Function   | Description                                         |
-//! | ---------- | --------------------------------------------------- |
-//! | [`pdtr`]   | Cumulative distribution function                    |
-//! | [`pdtrc`]  | Complement of [`pdtr`]                              |
-//! | [`pdtri`]  | Inverse of [`pdtr`]                                 |
-//! | [`pdtrik`] | Inverse of [`pdtr(k, m)`](pdtr) with respect to `k` |
-//!
-//! ## Poisson binomial distribution
-//!
-//! | Function                  | Description                           |
-//! | ------------------------- | ------------------------------------- |
-//! | [`poisson_binom_cdf`]     | Cumulative distribution function      |
-//! | [`poisson_binom_pmf_all`] | Full probability mass function        |
-//! | [`poisson_binom_cdf_all`] | Full cumulative distribution function |
+//! | [`owens_t`]   | Owen's T function                |
 //!
 //! ## Student's t distribution
 //!
@@ -285,6 +249,73 @@
 //! | [`chndtri`]   | Inverse of [`chndtr`] with respect to `x`  |
 //! | [`chndtridf`] | Inverse of [`chndtr`] with respect to `df` |
 //! | [`chndtrinc`] | Inverse of [`chndtr`] with respect to `nc` |
+//!
+//! ## Multivariate normal distribution
+//!
+//! | Function                  | Description                                        |
+//! | ------------------------- | -------------------------------------------------- |
+//! | [`bivariate_normal_cdf`]  | CDF of the standard bivariate normal distribution  |
+//! | [`trivariate_normal_cdf`] | CDF of the standard trivariate normal distribution |
+//!
+//! ## Tukey-Lambda distribution
+//!
+//! | Function           | Description                                   |
+//! | ------------------ | --------------------------------------------- |
+//! | [`tukeylambdacdf`] | Tukey-Lambda cumulative distribution function |
+//!
+//! ## Von Mises distribution
+//!
+//! | Function          | Description                                |
+//! | ----------------- | ------------------------------------------ |
+//! | [`von_mises_cdf`] | Von Mises cumulative distribution function |
+//!
+//! ## Raised cosine distribution
+//!
+//! | Function          | Description                                    |
+//! | ----------------- | ---------------------------------------------- |
+//! | [`cosine_cdf`]    | Raised cosine cumulative distribution function |
+//! | [`cosine_invcdf`] | Inverse of [`cosine_cdf`]                      |
+//!
+//! # Discrete distributions
+//!
+//! ## Binomial distribution
+//!
+//! | Function   | Description                                            |
+//! | ---------- | ------------------------------------------------------ |
+//! | [`bdtr`]   | Cumulative distribution function                       |
+//! | [`bdtrc`]  | Complement of [`bdtr`]                                 |
+//! | [`bdtri`]  | Inverse of [`bdtr`]                                    |
+//! | [`bdtrik`] | Inverse of [`bdtr(k, n, p)`](bdtr) with respect to `k` |
+//! | [`bdtrin`] | Inverse of [`bdtr(k, n, p)`](bdtr) with respect to `n` |
+//!
+//! ## Negative binomial distribution
+//!
+//! | Function    | Description                                              |
+//! | ----------- | -------------------------------------------------------- |
+//! | [`nbdtr`]   | Cumulative distribution function                         |
+//! | [`nbdtrc`]  | Complement of [`nbdtr`]                                  |
+//! | [`nbdtri`]  | Inverse of [`nbdtr`]                                     |
+//! | [`nbdtrik`] | Inverse of [`nbdtr(k, n, p)`](nbdtr) with respect to `k` |
+//! | [`nbdtrin`] | Inverse of [`nbdtr(k, n, p)`](nbdtr) with respect to `n` |
+//!
+//! ## Poisson distribution
+//!
+//! | Function   | Description                                         |
+//! | ---------- | --------------------------------------------------- |
+//! | [`pdtr`]   | Cumulative distribution function                    |
+//! | [`pdtrc`]  | Complement of [`pdtr`]                              |
+//! | [`pdtri`]  | Inverse of [`pdtr`]                                 |
+//! | [`pdtrik`] | Inverse of [`pdtr(k, m)`](pdtr) with respect to `k` |
+//!
+//! ## Poisson binomial distribution
+//!
+//! | Function                  | Description                           |
+//! | ------------------------- | ------------------------------------- |
+//! | [`poisson_binom_cdf`]     | Cumulative distribution function      |
+//! | [`poisson_binom_pmf_all`] | Full probability mass function        |
+//! | [`poisson_binom_cdf_all`] | Full cumulative distribution function |
+//!
+//! # Null distributions
 //!
 //! ## Mann-Whitney `U` distribution
 //!
@@ -320,23 +351,6 @@
 //! | [`kolmogn1`]  | Cumulative distribution function |
 //! | [`kolmogn1c`] | Survival function                |
 //!
-//! ## Box-Cox transformation
-//!
-//! | Function         | Description                       |
-//! | ---------------- | --------------------------------- |
-//! | [`boxcox`]       | Box-Cox transformation of $x$     |
-//! | [`boxcox1p`]     | Box-Cox transformation of $1 + x$ |
-//! | [`inv_boxcox`]   | Inverse of [`boxcox`]             |
-//! | [`inv_boxcox1p`] | Inverse of [`boxcox1p`]           |
-//!
-//! ## Sigmoidal functions
-//!
-//! | Function      | Description                               |
-//! | ------------- | ----------------------------------------- |
-//! | [`logit`]     | Logit function, $\ln \( \frac{x}{1-x} \)$ |
-//! | [`expit`]     | Expit function, $\frac{1}{1 + \exp(-x)}$  |
-//! | [`log_expit`] | Logarithm of [`expit`]                    |
-//!
 //! ## Cramér-von Mises
 //!
 //! | Function        | Description                                                         |
@@ -354,22 +368,24 @@
 //! | [`wilcoxon_cdf`]     | Cumulative distribution function, from [`wilcoxon_cdf_all`] |
 //! | [`wilcoxon_sf`]      | Survival function, from [`wilcoxon_cdf_all`]                |
 //!
-//! ## Multivariate normal distribution
+//! # Statistical transformations
 //!
-//! | Function                  | Description                                        |
-//! | ------------------------- | -------------------------------------------------- |
-//! | [`bivariate_normal_cdf`]  | CDF of the standard bivariate normal distribution  |
-//! | [`trivariate_normal_cdf`] | CDF of the standard trivariate normal distribution |
+//! ## Box-Cox transformation
 //!
-//! ## Miscellaneous
+//! | Function         | Description                       |
+//! | ---------------- | --------------------------------- |
+//! | [`boxcox`]       | Box-Cox transformation of $x$     |
+//! | [`boxcox1p`]     | Box-Cox transformation of $1 + x$ |
+//! | [`inv_boxcox`]   | Inverse of [`boxcox`]             |
+//! | [`inv_boxcox1p`] | Inverse of [`boxcox1p`]           |
 //!
-//! | Function           | Description                                    |
-//! | ------------------ | ---------------------------------------------- |
-//! | [`tukeylambdacdf`] | Tukey-Lambda cumulative distribution function  |
-//! | [`von_mises_cdf`]  | Von Mises cumulative distribution function     |
-//! | [`cosine_cdf`]     | Raised cosine cumulative distribution function |
-//! | [`cosine_invcdf`]  | Inverse of [`cosine_cdf`]                      |
-//! | [`owens_t`]        | Owen's T function                              |
+//! ## Sigmoidal functions
+//!
+//! | Function      | Description                               |
+//! | ------------- | ----------------------------------------- |
+//! | [`logit`]     | Logit function, $\ln \( \frac{x}{1-x} \)$ |
+//! | [`expit`]     | Expit function, $\frac{1}{1 + \exp(-x)}$  |
+//! | [`log_expit`] | Logarithm of [`expit`]                    |
 //!
 //! # Information Theory functions
 //!
