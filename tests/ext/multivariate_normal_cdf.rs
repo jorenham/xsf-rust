@@ -1,6 +1,17 @@
 use xsf::multivariate_normal_cdf;
 
 #[test]
+fn test_multivariate_normal_cdf_near_unit_correlation() {
+    let c = -21.0 + 2.5e-13;
+    let cov = [9.0, c, c, 49.0];
+    let lower = [f64::NEG_INFINITY; 2];
+    let p = multivariate_normal_cdf(&lower, &[0.0; 2], &cov);
+    let larger = multivariate_normal_cdf(&lower, &[1e-12, 0.0], &cov);
+    assert!(p < larger);
+    xsref::np_assert_allclose!([larger], [2.449_377_844_127_61e-8], rtol = 5e-9);
+}
+
+#[test]
 fn test_multivariate_normal_cdf_ar1() {
     let inf = f64::INFINITY;
     let lag = [1.0, 0.5, 0.25, 0.125];
