@@ -5495,7 +5495,7 @@ add("itmodstruve0", "x", r_itmodstruve0, D(U(0, 30)), D(LU(1e-300, 700)))
 
 section("Continuous distributions")
 
-section("Beta distribution", 3)
+section("Beta", 3)
 add(
     "btdtria",
     "p b x",
@@ -5515,7 +5515,7 @@ add(
     note="inv",
 )
 
-section("F distribution", 3)
+section("F", 3)
 for f, r in [("fdtr", r_fdtr), ("fdtrc", r_fdtrc)]:
     add(f, "a b x", r, D(LU(1e-3, 1e6), LU(1e-3, 1e6), LU(1e-30, 1e30)), timeout=60)
 add(
@@ -5542,7 +5542,7 @@ add(
     note="inv root",
 )
 
-section("Noncentral F distribution", 3)
+section("Noncentral F", 3)
 add(
     "ncfdtr",
     "a b nc x",
@@ -5596,7 +5596,7 @@ add(
     note="inv",
 )
 
-section("Gamma distribution", 3)
+section("Gamma", 3)
 
 
 def gamma_trans(r: Random) -> tuple[float, float, float]:
@@ -5645,7 +5645,7 @@ add(
     note="inv",
 )
 
-section("Generalized hyperbolic distribution", 3)
+section("Generalized hyperbolic", 3)
 
 
 def gh_sampler(r: Random) -> tuple[float, float, float, float]:
@@ -5670,7 +5670,7 @@ for f, r in [
         note="zeros_c" if "log" in f else "",
     )
 
-section("Generalized inverse Gaussian distribution", 3)
+section("Generalized inverse Gaussian", 3)
 for f, r in [
     ("geninvgauss_pdf", r_geninvgauss_pdf),
     ("geninvgauss_logpdf", r_geninvgauss_logpdf),
@@ -5683,7 +5683,7 @@ for f, r in [
         note="zeros_c" if "log" in f else "",
     )
 
-section("Noncentral t distribution", 3)
+section("Noncentral t", 3)
 add(
     "nctdtr",
     "nu nc t",
@@ -5727,7 +5727,7 @@ add(
     note="inv",
 )
 
-section("Normal distribution", 3)
+section("Normal", 3)
 add("ndtr", "x", r_ndtr, D(U(-10, 10)), D(LU(1e-300, 38, 0)))
 add("ndtri", "p", r_ndtri, D(U(0, 1)), D(LU(1e-300, 0.5)))
 add("log_ndtr", "x", r_log_ndtr, D(U(-20, 6)), D(LU(1e-300, 1e10, 0)))
@@ -5750,7 +5750,7 @@ add(
     D(LU(1e-5, 40, 0), LU(1e-5, 1e3, 0)),
 )
 
-section("Student's t distribution", 3)
+section("Student's t", 3)
 add(
     "stdtr",
     "nu t",
@@ -5784,7 +5784,7 @@ add(
     note="inv root",
 )
 
-section("Chi square distribution", 3)
+section("Chi square", 3)
 for f, r in [("chdtr", r_chdtr), ("chdtrc", r_chdtrc)]:
     add(
         f,
@@ -5820,7 +5820,7 @@ add(
     note="inv",
 )
 
-section("Noncentral chi square distribution", 3)
+section("Noncentral chi square", 3)
 
 
 def chndtr_mean_pm_sigma(r: Random) -> tuple[float, float, float]:
@@ -5938,7 +5938,7 @@ def r_mannwhitneyuc(m, n, u):
     return r_mannwhitneyu(m, n, m * n - math.ceil(u))
 
 
-section("Multivariate normal distribution", 3)
+section("Multivariate normal", 3)
 add(
     "bivariate_normal_cdf",
     "h k r",
@@ -5977,7 +5977,7 @@ add(
     note="tvn abs",
 )
 
-section("Tukey-Lambda distribution", 3)
+section("Tukey-Lambda", 3)
 add(
     "tukeylambdacdf",
     "x lambda",
@@ -5986,7 +5986,7 @@ add(
     timeout=60,
 )
 
-section("Von Mises distribution", 3)
+section("Von Mises", 3)
 add(
     "von_mises_cdf",
     "k x",
@@ -5996,13 +5996,13 @@ add(
     timeout=60,
 )
 
-section("Raised cosine distribution", 3)
+section("Raised cosine", 3)
 add("cosine_cdf", "x", r_cosine_cdf, D(U(-math.pi, math.pi)))
 add("cosine_invcdf", "p", r_cosine_invcdf, D(U(0, 1)), D(LU(1e-300, 0.5)))
 
 section("Discrete distributions")
 
-section("Binomial distribution", 3)
+section("Binomial", 3)
 
 
 def kn_sampler(r: Random, n_hi: int = 1000) -> tuple[int, int]:
@@ -6081,7 +6081,7 @@ add(
     note="inv",
 )
 
-section("Negative binomial distribution", 3)
+section("Negative binomial", 3)
 for f, r in [("nbdtr", r_nbdtr), ("nbdtrc", r_nbdtrc)]:
     add(
         f,
@@ -6118,7 +6118,7 @@ add(
     note="inv",
 )
 
-section("Poisson distribution", 3)
+section("Poisson", 3)
 for f, r in [("pdtr", r_pdtr), ("pdtrc", r_pdtrc)]:
     add(
         f,
@@ -6147,7 +6147,7 @@ add(
     note="inv",
 )
 
-section("Poisson binomial distribution", 3)
+section("Poisson binomial", 3)
 
 
 def ps_domain(dist: Dist) -> Domain:
@@ -6184,7 +6184,7 @@ for f, r in [
 
 section("Null distributions")
 
-section("Mann-Whitney U distribution", 3)
+section("Mann-Whitney U", 3)
 for f, r in [("mannwhitneyu", r_mannwhitneyu), ("mannwhitneyuc", r_mannwhitneyuc)]:
     add(
         f,
@@ -6209,7 +6209,7 @@ for f, r in [("mannwhitneyu", r_mannwhitneyu), ("mannwhitneyuc", r_mannwhitneyuc
         note="mwu_int",
     )
 
-section("Kolmogorov distribution", 3)
+section("Kolmogorov", 3)
 for f, r in [
     ("kolmogorov", r_kolmogorov),
     ("kolmogc", r_kolmogc),
@@ -6226,7 +6226,7 @@ add(
     note="inv",
 )
 
-section("Kolmogorov-Smirnov distribution", 3)
+section("Kolmogorov-Smirnov", 3)
 for f, r in [
     ("smirnov", r_smirnov),
     ("smirnovc", r_smirnovc),
@@ -6250,7 +6250,7 @@ for f, r in [("smirnovi", r_smirnovi), ("smirnovci", r_smirnovci)]:
         note="inv",
     )
 
-section("Two-sided one-sample Kolmogorov-Smirnov distribution", 3)
+section("Two-sided one-sample Kolmogorov-Smirnov", 3)
 KOLMOGN_N: Final = ILU(1, 1024)
 KOLMOGN_SCALED_X: Final = U(0.2, 2.2)
 
@@ -6289,7 +6289,7 @@ add(
     note="cvm",
 )
 
-section("Wilcoxon signed-rank distribution", 3)
+section("Wilcoxon signed-rank", 3)
 
 
 def wilcoxon_domain(lo: int, hi: int, n: int = 10000) -> Domain:

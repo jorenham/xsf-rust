@@ -153,14 +153,14 @@
 //!
 //! # Continuous distributions
 //!
-//! ## Beta distribution
+//! ## Beta
 //!
 //! | Function    | Description                                                  |
 //! | ----------- | ------------------------------------------------------------ |
 //! | [`btdtria`] | Inverse of [`betainc(a, b, x)`](betainc) with respect to `a` |
 //! | [`btdtrib`] | Inverse of [`betainc(a, b, x)`](betainc) with respect to `b` |
 //!
-//! ## F distribution
+//! ## F
 //!
 //! | Function     | Description                                            |
 //! | ------------ | ------------------------------------------------------ |
@@ -169,7 +169,7 @@
 //! | [`fdtri`]    | Inverse of [`fdtr`]                                    |
 //! | [`fdtridfd`] | Inverse of [`fdtr`] with respect to `dfd`              |
 //!
-//! ## Noncentral F distribution
+//! ## Noncentral F
 //!
 //! | Function       | Description                              |
 //! | -------------- | ---------------------------------------- |
@@ -179,7 +179,7 @@
 //! | [`ncfdtridfn`] | Inverse of the CDF with respect to `dfn` |
 //! | [`ncfdtrinc`]  | Inverse of the CDF with respect to `nc`  |
 //!
-//! ## Gamma distribution
+//! ## Gamma
 //!
 //! | Function   | Description                                            |
 //! | ---------- | ------------------------------------------------------ |
@@ -189,21 +189,21 @@
 //! | [`gdtrib`] | Inverse of [`gdtr(a, b, x)`](gdtr) with respect to `b` |
 //! | [`gdtrix`] | Inverse of [`gdtr(a, b, x)`](gdtr) with respect to `x` |
 //!
-//! ## Generalized hyperbolic distribution
+//! ## Generalized hyperbolic
 //!
 //! | Function                 | Description                        |
 //! | ------------------------ | ---------------------------------- |
 //! | [`genhyperbolic_pdf`]    | Probability density function       |
 //! | [`genhyperbolic_logpdf`] | Logarithm of [`genhyperbolic_pdf`] |
 //!
-//! ## Generalized inverse Gaussian distribution
+//! ## Generalized inverse Gaussian
 //!
 //! | Function               | Description                      |
 //! | ---------------------- | -------------------------------- |
 //! | [`geninvgauss_pdf`]    | Probability density function     |
 //! | [`geninvgauss_logpdf`] | Logarithm of [`geninvgauss_pdf`] |
 //!
-//! ## Noncentral t distribution
+//! ## Noncentral t
 //!
 //! | Function      | Description                             |
 //! | ------------- | --------------------------------------- |
@@ -212,7 +212,7 @@
 //! | [`nctdtrinc`] | Inverse of the CDF with respect to `nc` |
 //! | [`nctdtrit`]  | Inverse of the CDF with respect to `t`  |
 //!
-//! ## Normal distribution
+//! ## Normal
 //!
 //! | Function      | Description                      |
 //! | ------------- | -------------------------------- |
@@ -224,7 +224,7 @@
 //! | [`nrdtrisd`]  | Std, given `mean`, `p`, and `x`  |
 //! | [`owens_t`]   | Owen's T function                |
 //!
-//! ## Student's t distribution
+//! ## Student's t
 //!
 //! | Function     | Description                                             |
 //! | ------------ | ------------------------------------------------------- |
@@ -232,7 +232,7 @@
 //! | [`stdtri`]   | Inverse of [`stdtr`]                                    |
 //! | [`stdtridf`] | Inverse of [`stdtr(nu, x)`](stdtr) with respect to `nu` |
 //!
-//! ## Chi square distribution
+//! ## Chi square
 //!
 //! | Function    | Description                                           |
 //! | ----------- | ----------------------------------------------------- |
@@ -241,7 +241,7 @@
 //! | [`chdtri`]  | Inverse of [`chdtrc`]                                 |
 //! | [`chdtriv`] | Inverse of [`chdtr(v, x)`](chdtr) with respect to `v` |
 //!
-//! ## Noncentral chi square distribution
+//! ## Noncentral chi square
 //!
 //! | Function      | Description                                |
 //! | ------------- | ------------------------------------------ |
@@ -250,26 +250,26 @@
 //! | [`chndtridf`] | Inverse of [`chndtr`] with respect to `df` |
 //! | [`chndtrinc`] | Inverse of [`chndtr`] with respect to `nc` |
 //!
-//! ## Multivariate normal distribution
+//! ## Multivariate normal
 //!
 //! | Function                  | Description                                        |
 //! | ------------------------- | -------------------------------------------------- |
 //! | [`bivariate_normal_cdf`]  | CDF of the standard bivariate normal distribution  |
 //! | [`trivariate_normal_cdf`] | CDF of the standard trivariate normal distribution |
 //!
-//! ## Tukey-Lambda distribution
+//! ## Tukey-Lambda
 //!
 //! | Function           | Description                                   |
 //! | ------------------ | --------------------------------------------- |
 //! | [`tukeylambdacdf`] | Tukey-Lambda cumulative distribution function |
 //!
-//! ## Von Mises distribution
+//! ## Von Mises
 //!
 //! | Function          | Description                                |
 //! | ----------------- | ------------------------------------------ |
 //! | [`von_mises_cdf`] | Von Mises cumulative distribution function |
 //!
-//! ## Raised cosine distribution
+//! ## Raised cosine
 //!
 //! | Function          | Description                                    |
 //! | ----------------- | ---------------------------------------------- |
@@ -278,7 +278,7 @@
 //!
 //! # Discrete distributions
 //!
-//! ## Binomial distribution
+//! ## Binomial
 //!
 //! | Function   | Description                                            |
 //! | ---------- | ------------------------------------------------------ |
@@ -288,7 +288,7 @@
 //! | [`bdtrik`] | Inverse of [`bdtr(k, n, p)`](bdtr) with respect to `k` |
 //! | [`bdtrin`] | Inverse of [`bdtr(k, n, p)`](bdtr) with respect to `n` |
 //!
-//! ## Negative binomial distribution
+//! ## Negative binomial
 //!
 //! | Function    | Description                                              |
 //! | ----------- | -------------------------------------------------------- |
@@ -298,7 +298,7 @@
 //! | [`nbdtrik`] | Inverse of [`nbdtr(k, n, p)`](nbdtr) with respect to `k` |
 //! | [`nbdtrin`] | Inverse of [`nbdtr(k, n, p)`](nbdtr) with respect to `n` |
 //!
-//! ## Poisson distribution
+//! ## Poisson
 //!
 //! | Function   | Description                                         |
 //! | ---------- | --------------------------------------------------- |
@@ -307,7 +307,7 @@
 //! | [`pdtri`]  | Inverse of [`pdtr`]                                 |
 //! | [`pdtrik`] | Inverse of [`pdtr(k, m)`](pdtr) with respect to `k` |
 //!
-//! ## Poisson binomial distribution
+//! ## Poisson binomial
 //!
 //! | Function                  | Description                           |
 //! | ------------------------- | ------------------------------------- |
@@ -317,14 +317,14 @@
 //!
 //! # Null distributions
 //!
-//! ## Mann-Whitney `U` distribution
+//! ## Mann-Whitney `U`
 //!
 //! | Function          | Description                      |
 //! | ----------------- | -------------------------------- |
 //! | [`mannwhitneyu`]  | Cumulative distribution function |
 //! | [`mannwhitneyuc`] | Inclusive survival function      |
 //!
-//! ## Kolmogorov distribution
+//! ## Kolmogorov
 //!
 //! | Function       | Description                      |
 //! | -------------- | -------------------------------- |
@@ -334,7 +334,7 @@
 //! | [`kolmogc`]    | Complement of [`kolmogorov`]     |
 //! | [`kolmogci`]   | Inverse of [`kolmogc`]           |
 //!
-//! ## Kolmogorov-Smirnov distribution
+//! ## Kolmogorov-Smirnov
 //!
 //! | Function      | Description                      |
 //! | ------------- | -------------------------------- |
@@ -344,7 +344,7 @@
 //! | [`smirnovc`]  | Complement of [`smirnov`]        |
 //! | [`smirnovci`] | Inverse of [`smirnovc`]          |
 //!
-//! ## Two-sided one-sample Kolmogorov-Smirnov distribution
+//! ## Two-sided one-sample Kolmogorov-Smirnov
 //!
 //! | Function      | Description                      |
 //! | ------------- | -------------------------------- |
@@ -358,7 +358,7 @@
 //! | [`cdf_cvm_inf`] | CDF of the Cramér-von Mises test statistic (infinite sample limit)  |
 //! | [`cdf_cvm`]     | CDF of the Cramér-von Mises test statistic for a finite sample size |
 //!
-//! ## Wilcoxon signed-rank distribution
+//! ## Wilcoxon signed-rank
 //!
 //! | Function             | Description                                                 |
 //! | -------------------- | ----------------------------------------------------------- |
