@@ -49,7 +49,8 @@ pub(super) const FACTOR_TAIL: f64 =
 const BOX_POINT_BUDGET: usize = 1 << 15;
 /// Loading-to-residual scale ratio above which to cluster points and use the full budget.
 const NARROW_CONDITIONAL_SCALE_RATIO: f64 = 256.0;
-/// Leading interval width in marginal standard deviations for cubic smoothing under EP.
+/// Leading interval width, in marginal standard deviations, above which EP keeps the cubic map.
+// The map helps wide tail pivots, but its Jacobian adds variation to nearly flat EP weights.
 const EP_CUBIC_WIDTH: f64 = 2.0;
 /// Budget for conditional normal evaluations: a full 2^14-point level in 13 integration
 /// dimensions fits the benchmark timing window.
