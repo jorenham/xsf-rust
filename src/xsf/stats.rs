@@ -539,7 +539,7 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
         } else {
             let cf = stdtri_tail_fraction(a, w, x)?;
             // For Q = I_w(a, 1/2) / 2, Q / pdf = cf t / nu.
-            let pdf = (w.log() * (Dd::new(a) + 0.5)).exp() * pdf0;
+            let pdf = (ln_dd(w) * (Dd::new(a) + 0.5)).exp() * pdf0;
             ((pdf * cf * t / nu - q).hi, pdf.hi)
         };
         // Keep the Halley step within twice the Newton step.
@@ -611,24 +611,23 @@ fn stdtri_center(a: f64, center: Dd, c: Dd, sn: Dd, mut v: f64) -> Option<f64> {
     None
 }
 
-// The second Cephes beta fraction with b = 1/2, from the Pfaff transformation of
-// 2F1(a + 1/2, 1; a + 1; w). Its coefficients are positive for b = 1/2.
+/// Maximum pairs of continued-fraction convergents in the Halley search window.
+const STDTRI_FRACTION_PAIRS: u32 = 128;
+
+/// The second Cephes beta fraction with b = 1/2, from the Pfaff transformation of
+/// 2F1(a + 1/2, 1; a + 1; w). Its coefficients are positive for b = 1/2.
 fn stdtri_tail_fraction(a: f64, w: Dd, x: Dd) -> Option<Dd> {
     let z = w / x;
     let a = Dd::new(a);
     // Scale convergent j by a * (a + 1) * ... * (a + j) to cancel the divisions.
     let (mut prev_num, mut prev_den) = (Dd::ZERO, Dd::ONE);
     let (mut num, mut den) = (a, a);
-    for m in 0..128 {
-        let m = f64::from(m);
-        let k = 2.0 * m;
-        let am = a + m;
-        let odd = z * am * (m + 0.5);
-        let odd_scale = a + (k + 1.0);
+    for m in 0..STDTRI_FRACTION_PAIRS {
+        let k = 2 * m + 1;
+        let (odd, odd_scale) = stdtri_fraction_coeff(a, k, |b, c| z * c * b);
         prev_num = odd_scale * num + odd * prev_num;
         prev_den = odd_scale * den + odd * prev_den;
-        let even = z * (m + 1.0) * (am + 0.5);
-        let even_scale = a + (k + 2.0);
+        let (even, even_scale) = stdtri_fraction_coeff(a, k + 1, |b, c| z * b * c);
         let next_num = even_scale * prev_num + even * num;
         let next_den = even_scale * prev_den + even * den;
 
@@ -636,8 +635,18 @@ fn stdtri_tail_fraction(a: f64, w: Dd, x: Dd) -> Option<Dd> {
         // relative truncation error before dividing. Retain the low bits for the residual. A gap
         // below eps / 64 is negligible in the step, and 128 pairs close it in this window.
         let product = next_num * prev_den;
-        if (prev_num * next_den - product).abs().hi <= (f64::EPSILON / 64.0) * product.hi {
+        let gap = (prev_num * next_den - product).abs().hi / product.hi;
+        if gap <= f64::EPSILON / 64.0 {
             return Some(next_num / (next_den * x));
+        }
+        // The derivative of the fraction with respect to the log of its remaining tail
+        // is at most one quarter of this gap. At 8 eps per coefficient across at most
+        // 256 coefficients, the tail roundoff contributes at most eps/128 here.
+        if gap <= const { pow2(-16) } {
+            if let Some(h) = stdtri_fraction_rest(a.hi, z.hi, k + 2, prev_den.hi / next_den.hi, gap)
+            {
+                return Some((next_num + h * prev_num) / ((next_den + h * prev_den) * x));
+            }
         }
         (num, den) = (next_num, next_den);
         // Keep the cross products in range with a common, exact scale.
@@ -645,6 +654,42 @@ fn stdtri_tail_fraction(a: f64, w: Dd, x: Dd) -> Option<Dd> {
             let scale = pow2(-256);
             (prev_num, prev_den) = (prev_num.mul_pwr2(scale), prev_den.mul_pwr2(scale));
             (num, den) = (num.mul_pwr2(scale), den.mul_pwr2(scale));
+        }
+    }
+    None
+}
+
+/// Numerator and denominator coefficient of the Student t tail fraction, at index `k >= 1`.
+/// The caller controls the numerator's multiplication order.
+#[inline]
+fn stdtri_fraction_coeff<T: Copy + core::ops::Add<f64, Output = T>>(
+    a: T,
+    k: u32,
+    num: impl FnOnce(f64, T) -> T,
+) -> (T, T) {
+    let m = f64::from((k - 1) / 2);
+    let b = a + m;
+    let n = if k % 2 == 0 {
+        num(m + 1.0, b + 0.5)
+    } else {
+        num(m + 0.5, b)
+    };
+    (n, a + f64::from(k))
+}
+
+/// The positive tail of the continued fraction. Continue bounding the convergent gaps with
+/// its determinant recurrence, then evaluate the remaining coefficients backward.
+fn stdtri_fraction_rest(a: f64, z: f64, first: u32, mut r: f64, mut gap: f64) -> Option<f64> {
+    for k in first..=2 * STDTRI_FRACTION_PAIRS {
+        let (n, d) = stdtri_fraction_coeff(a, k, |b, c| z * b * c);
+        let s = n * r;
+        r = (d + s).recip();
+        gap *= s * r;
+        if gap <= f64::EPSILON / 128.0 {
+            return Some((first..=k).rev().fold(0.0, |h, k| {
+                let (n, d) = stdtri_fraction_coeff(a, k, |b, c| z * b * c);
+                n / (d + h)
+            }));
         }
     }
     None
