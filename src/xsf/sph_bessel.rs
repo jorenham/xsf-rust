@@ -129,13 +129,13 @@ fn pow_m1(n: i64) -> f64 {
     (-1.0_f64).powf(n as f64)
 }
 
-/// Leading term `scale * z^n / (2n + 1)!!` of `j_n(z)` and `i_n(z)` as `z -> 0`,
+/// Leading term `z^n / (2n + 1)!!` of `j_n(z)` and `i_n(z)` as `z -> 0`,
 /// <https://dlmf.nist.gov/10.52.E1>
 ///
 /// The extra stop if the product overflows (returning `inf`) is for `sph_bessel_j_series`.
-fn sph_bessel_tiny<T: Num>(n: i64, z: T, scale: T) -> T {
-    // Unlike in xsf, accept an initial scale for the derivative series.
-    let mut res = scale;
+fn sph_bessel_tiny<T: Num, const SCALE_EXP: i32>(n: i64, z: T) -> T {
+    // Unlike in xsf, allow a power-of-two scale for the derivative series.
+    let mut res = T::from(pow2(SCALE_EXP));
     let mut k: i64 = 1;
     while k <= n && res.abs() != 0.0 && res.is_finite() {
         res = res * (z / (2.0 * k as f64 + 1.0));
@@ -169,14 +169,15 @@ fn sph_bessel_jac_tiny<T: Num, const REAL_J: bool>(n: i64, z: T) -> Option<T> {
         if REAL_J && tiny_product_is_zero(n - 1, abs_z) {
             return T::from(0.0);
         }
-        sph_bessel_tiny(n - 1, z, T::from(1.0)) * (nf / (2.0 * nf + 1.0))
+        sph_bessel_tiny::<_, 0>(n - 1, z) * (nf / (2.0 * nf + 1.0))
     })
 }
 
-/// The series of `j_n(x)` (DLMF 10.53.1) or its derivative, for `x^2 < 2n + 3`.
+/// The series of `j_n(x)` (DLMF 10.53.1) for `x^2 < 2n + 3`.
+/// The derivative uses `n >= 21` and `|x| < 1/8`, with recurrence fallback near rounding ties.
 fn sph_bessel_j_series<const DERIVATIVE: bool>(n: i64, x: f64) -> Option<f64> {
     let nf = n as f64;
-    if x * x >= 2.0 * nf + 3.0 {
+    if !DERIVATIVE && x * x >= 2.0 * nf + 3.0 {
         return None;
     }
     let order = n - i64::from(DERIVATIVE);
@@ -194,12 +195,17 @@ fn sph_bessel_j_series<const DERIVATIVE: bool>(n: i64, x: f64) -> Option<f64> {
         k += 1.0;
     }
     if DERIVATIVE {
-        // Keep the leading product normal through the subnormal rounding boundary.
-        let scale = 1.0 / f64::EPSILON;
-        let lead = sph_bessel_tiny(order, x, scale) * (nf / (2.0 * nf + 1.0));
-        Some(lead * sum / scale)
+        const SCALE_EXP: i32 = 1 - f64::MIN_EXP;
+        const SCALE: f64 = pow2(SCALE_EXP);
+        let lead = sph_bessel_tiny::<_, SCALE_EXP>(order, x) * (nf / (2.0 * nf + 1.0));
+        let scaled = lead * sum;
+        let rounded = scaled * f64::MIN_POSITIVE;
+        // The product takes 2n roundings. Allow 4n more for the series and the bound.
+        let err = 3.0 * nf * f64::EPSILON * scaled;
+        let offset = (scaled - rounded * SCALE).abs();
+        (offset + err < f64::EPSILON / 2.0).then_some(rounded)
     } else {
-        let lead = sph_bessel_tiny(order, x, 1.0);
+        let lead = sph_bessel_tiny::<_, 0>(order, x);
         lead.is_finite().then_some(lead * sum)
     }
 }
@@ -502,7 +508,8 @@ fn sph_bessel_j_backward<const DERIVATIVE: bool>(n: i64, x: f64) -> f64 {
     (target / seed * x.powf(power as f64) * reference).hi
 }
 
-// Bound both decay exponents. For x < 1 and v > 21, Cephes also uses the ascending series.
+// Bound the Airy and ascending-series factors (using Stirling for the series).
+// Compare their decay exponents to the half-least-subnormal cutoff.
 #[inline]
 fn cyl_j_underflows(v: f64, x: f64) -> bool {
     x < 1.0 && v > 21.0 && {
@@ -549,7 +556,7 @@ fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
         if tiny_product_is_zero(n, x) {
             return 0.0;
         }
-        return sph_bessel_tiny(n, x, 1.0);
+        return sph_bessel_tiny::<_, 0>(n, x);
     }
 
     if n > 0 && n as f64 >= x {
@@ -778,7 +785,7 @@ fn sph_bessel_i_f64(n: i64, x: f64) -> f64 {
     // term of the power series i_n(x) = x^n / (2n + 1)!! * (1 + O(x^2)).
     // The cutoff bounds the omitted first correction by roughly eps / 4.
     if x * x < (n as f64 + 1.5) * f64::EPSILON {
-        return sph_bessel_tiny(n, x, 1.0);
+        return sph_bessel_tiny::<_, 0>(n, x);
     }
 
     (FRAC_PI_2 / x).sqrt() * crate::bessel_i(half(n), x)
