@@ -58,7 +58,8 @@ pub(crate) fn two_prod(a: f64, b: f64) -> (f64, f64) {
     (p, a.mul_add(b, -p))
 }
 
-/// Returns the rounded product and exact residual for magnitudes in [2^-484, 2^511).
+/// Returns the rounded product and exact residual for zero or normal operands of magnitude
+/// below 2^1023, with each nonzero exact product in [2^-968, 2^1022) in magnitude.
 #[inline]
 pub(crate) fn two_prod_split(a: f64, b: f64) -> (f64, f64) {
     let split = |x: f64| {

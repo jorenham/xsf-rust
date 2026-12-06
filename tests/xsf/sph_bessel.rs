@@ -275,6 +275,9 @@ fn test_sph_bessel_small_x_underflow() {
     ];
     xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-13);
 
+    // Arb puts j_58' just below half the smallest subnormal.
+    assert_eq!(xsf::sph_bessel_j_prime(58, 9.759_432_018_350_135e-5).to_bits(), 0);
+
     // the product for x^n / (2n + 1)!! overflows, but the result underflows
     assert_eq!(xsf::sph_bessel_j(1_200_000, 1500.0), 0.0);
 }
