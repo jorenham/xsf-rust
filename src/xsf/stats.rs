@@ -251,9 +251,10 @@ pub fn stdtr(nu: f64, x: f64) -> f64 {
     } else {
         let t2 = x * x;
         let w = nu / (nu + t2);
-        // Unlike in xsf, use the Student t normalization and retain the beta argument residual.
-        // Below |x| = 2^-26 the cubic correction to the centered probability is negligible.
-        if x <= -const { pow2(-26) } && (1.0..=STDTR_TAIL_NU).contains(&nu) && w.is_normal() {
+        // Retain the beta argument residual for the Student t lower tail.
+        // The beta path suffices near zero: the cubic CDF term is below 2^-78 for
+        // |x| <= 2^-26 and nu >= 1.
+        if x <= -const { pow2(-26) } && (1.0..=STDTRI_NEWTON_NU).contains(&nu) && w.is_normal() {
             let a = 0.5 * nu;
             let sum = Dd::new(x) * x + nu;
             if x > -1.5 {
@@ -274,10 +275,10 @@ pub fn stdtr(nu: f64, x: f64) -> f64 {
                 }
                 let norm = stdtri_density_at_zero(a) * (Dd::ONE - loss);
                 let tail = norm * power_over_t;
-                if tail.hi < f64::MIN_POSITIVE {
-                    return exp_rounded_times(ln_dd(nu / sum) * b, norm / -x);
-                }
                 let dw = (nu - sum * w).hi / nu;
+                if tail.hi < f64::MIN_POSITIVE {
+                    return exp_rounded_times((ln_dd(w) + dw) * b, norm / -x);
+                }
                 return (tail + tail.hi * (b * dw)).hi;
             }
         }
@@ -314,6 +315,8 @@ fn stdtr_two_tiny_tail(x: f64) -> f64 {
 
 /// Above this `nu`, `stdtr` underflows below `x = -40`, where `stdtr_tail` clamps `x`
 const STDTR_TAIL_NU: f64 = 3e4;
+/// Above this `nu`, `stdtri` runs Newton on `stdtr`, which keeps its plain beta path there
+const STDTRI_NEWTON_NU: f64 = 1e3;
 
 /// Below `-STDTR_TAIL_X`, the exponent `x^2 / 2` costs `incbet` more than the continued fractions
 /// lose near their mean at `|x| = 1`
@@ -431,7 +434,7 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
     } else if nu == 2.0 {
         // (p - 1/2) sqrt(2 / (p (1 - p))), rearranged so that it doesn't overflow for tiny p
         (2.0 * p - 1.0) / (2.0 * p * (1.0 - p)).sqrt()
-    } else if nu > 1e3 {
+    } else if nu > STDTRI_NEWTON_NU {
         // With a = nu / 2, I_w(a, 1/2) <= w^a / sqrt(1 - w) puts the beta root w above 1/8 even
         // for the smallest positive q, so t is finite and Newton can start at Cornish-Fisher.
         let t = stdtri_newton(nu, q, None);
@@ -781,8 +784,8 @@ fn stdtri_density_at_zero(a: f64) -> Dd {
         hi: 0.398_942_280_401_432_7,
         lo: -2.492_327_202_277_73e-17,
     };
-    // Unlike in xsf, interpolate (Gamma(x+1/2)/(sqrt(x) Gamma(x))-1)/u at 24 Chebyshev
-    // nodes in 6u-1, with u = 1/(1+2x) and x >= 1.
+    // Interpolate (Gamma(x+1/2)/(sqrt(x) Gamma(x))-1)/u in 6u-1, with u = 1/(1+2x), x >= 1.
+    // mpmath.chebyfit at 75 digits, 24 Chebyshev roots on [-1, 1], constant split into two words.
     #[rustfmt::skip]
     const COEFFS: [f64; 23] = [
         6.853724700866551e-13, -9.54661268967312e-13, -3.710906180090384e-12,

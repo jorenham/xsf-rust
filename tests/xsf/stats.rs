@@ -158,10 +158,10 @@ fn test_stdtr_degree_two_subnormal_tail() {
 
 #[test]
 fn test_stdtr_lower_tail() {
-    // Rounded 256-bit Arb value.
+    // Rounded 256-bit Arb values.
     xsref::np_assert_allclose!(
-        [xsf::stdtr(100.0, -1.96)],
-        [0.026_389_450_683_114_834],
+        [xsf::stdtr(100.0, -1.96), xsf::stdtr(100.0, -1.3)],
+        [0.026_389_450_683_114_834, 0.098_294_731_711_183_11],
         rtol = 2e-16
     );
 }
