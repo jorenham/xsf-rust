@@ -377,7 +377,9 @@
 //! | [`smirnovc`]  | Complement of [`smirnov`]        |
 //! | [`smirnovci`] | Inverse of [`smirnovc`]          |
 //!
-//! ## Two-sided one-sample Kolmogorov-Smirnov
+//! ## One-sample Kolmogorov-Smirnov
+//!
+//! Distribution of the two-sided statistic.
 //!
 //! | Function      | Description                      |
 //! | ------------- | -------------------------------- |
