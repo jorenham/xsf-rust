@@ -522,13 +522,12 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
             return Some(t);
         }
     } else if err > 3e-6 * nu {
-        // Using err / nu for the omitted term, this empirical cutoff skips the coarse
-        // step when one double-double step usually suffices.
+        // The seed is off by about err / nu. Past this empirical cutoff, an f64 Halley step
+        // first usually saves a double-double step.
         let (cf, cut_off) = incbet_cf_factor(a, 0.5, nu / sum, t2 / sum);
         let pdf = stdtri_density_factor(a, t2 / nu) * pdf0.hi;
-        let step = cf * t / nu - q / pdf;
-        if let (false, Some((next, _, _))) = (cut_off, stdtri_halley_update(t, step, a, sum)) {
-            t = next;
+        if !cut_off {
+            t = stdtri_halley_update(t, cf * t / nu - q / pdf, a, sum).map_or(t, |(next, ..)| next);
         }
     }
     for remaining in (0..8).rev() {
