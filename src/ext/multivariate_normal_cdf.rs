@@ -1,4 +1,5 @@
 use core::f64::consts::{FRAC_1_SQRT_2, TAU};
+use core::ops::RangeInclusive;
 use std::sync::LazyLock;
 
 use super::multivariate_t::{bivariate_t_cdf, trivariate_t_cdf_impl};
@@ -54,9 +55,10 @@ const NARROW_CONDITIONAL_SCALE_RATIO: f64 = 256.0;
 /// Leading interval width, in marginal standard deviations, above which EP keeps the cubic map.
 // It also smooths steep conditionals. Its Jacobian adds variation to nearly flat EP weights.
 const EP_CUBIC_WIDTH: f64 = 2.0;
-/// First-loading to residual-scale ratio above which EP keeps the cubic map, |r| > 0.95 for a
-/// unit-variance pair (measured).
-const EP_STEEP_LOADING_RATIO: f64 = 3.0;
+/// First-loading to residual-scale ratio above which EP keeps the cubic map.
+const EP_STEEP_LOADING_RATIO: f64 = 2.0;
+/// Leading pivot masses for which EP beat the ordinary lattice in the survey.
+const EP_PIVOT_MASS: RangeInclusive<f64> = 1e-4..=0.45;
 /// Budget for conditional normal evaluations: a full 2^14-point level in 13 integration
 /// dimensions fits the benchmark timing window.
 const CONDITIONAL_EVALUATION_BUDGET: usize = 13 << 14;
@@ -1059,11 +1061,11 @@ pub(super) fn integrate_box(
         normal_narrow = normal_narrow_weights(chol, n);
         &normal_narrow
     };
-    // Surveyed EP gate for bounded 5..=20D boxes with pivot mass from the absolute floor to 0.5.
+    // Restrict EP to bounded 5..=20D boxes in the surveyed pivot-mass range.
     let proposal = initial
         .filter(|normal| {
             (5..=20).contains(&n)
-                && (BOX_ABSOLUTE_TOLERANCE[0]..=0.5).contains(&normal.mass)
+                && EP_PIVOT_MASS.contains(&normal.mass)
                 && bounds.iter().all(|b| b.width.is_finite())
                 && !narrow.contains(&1.0)
         })
@@ -1329,12 +1331,20 @@ fn shifted_lattice(mut integrand: BoxIntegrand<'_>, budget: usize) -> f64 {
     let mut end = if !radial && sharp > 0.0 {
         limit
     } else {
-        INITIAL_POINTS_PER_SHIFT.min(limit)
+        // Give EP a preceding estimate at the ordinary starting level.
+        let initial_points = if ep {
+            INITIAL_POINTS_PER_SHIFT / 2
+        } else {
+            INITIAL_POINTS_PER_SHIFT
+        };
+        initial_points.min(limit)
     };
     // Blend the converged lattice with the full level as a layer becomes unresolved.
     let mut plain = None;
     // Shift estimates can agree by chance. Check the preceding level for EP and radial.
     let mut previous = f64::NAN;
+    let mut previous_error = 0.0;
+    let ep_tent = ep && !integrand.cubic_first;
     let mut start = 0;
     loop {
         for (sum, offset) in sums.iter_mut().zip(shifts.chunks_exact(d)) {
@@ -1357,7 +1367,8 @@ fn shifted_lattice(mut integrand: BoxIntegrand<'_>, budget: usize) -> f64 {
         let error = STANDARD_ERROR_MULTIPLIER * spread / ((count * (count - 1)) as f64).sqrt();
         let tolerance = (relative_tolerance * probability)
             .clamp(BOX_ABSOLUTE_TOLERANCE[0], BOX_ABSOLUTE_TOLERANCE[1]);
-        let agrees = !(ep || radial) || (probability - previous).abs() <= tolerance;
+        let agrees =
+            !(ep || radial) || (probability - previous).abs() + previous_error <= tolerance;
         let converged =
             error <= tolerance && agrees && (!radial || tolerance > BOX_ABSOLUTE_TOLERANCE[0]);
         let usable = converged
@@ -1375,6 +1386,8 @@ fn shifted_lattice(mut integrand: BoxIntegrand<'_>, budget: usize) -> f64 {
             return probability + (1.0 - sharp) * (base - probability);
         }
         previous = probability;
+        // The cubic Jacobian adds spread at coarse levels even for smooth conditional weights.
+        previous_error = if ep_tent { error } else { 0.0 };
         (start, end) = (end, end * 2);
     }
 }
