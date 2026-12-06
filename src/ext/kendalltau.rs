@@ -1,4 +1,4 @@
-use core::{f64::consts::LN_2, ops::MulAssign};
+use core::f64::consts::LN_2;
 
 use num_bigint::BigUint;
 use num_traits::NumAssignRef;
@@ -10,8 +10,6 @@ use super::rank_distribution::{SUBNORMAL_SHIFT, lattice_saddlepoint_tail, log_si
 
 /// Largest n for which n! fits in a u128.
 const FIXED_FACTORIAL_LIMIT: u64 = 34;
-/// Work budget in coefficient slots per factor, weighted by the factorial's word count.
-const EXACT_WORK_LIMIT: u64 = 600_000;
 /// Work budget in coefficient slots for the floating-point recurrence.
 const FLOAT_WORK_LIMIT: u64 = 250_000;
 /// Start the one-sigma blend before the Edgeworth tail loses accuracy.
@@ -58,8 +56,7 @@ fn short_tail(n: u64, k: u64, complement: bool, degree: u64) -> f64 {
         return f64::from(u8::from(complement));
     }
 
-    let words = (n * u64::from(n.ilog2() + 1)).div_ceil(64);
-    if k <= n || k < EXACT_WORK_LIMIT / (n * words) {
+    if k <= n {
         return exact_tail(n, k, complement);
     }
 
@@ -74,7 +71,7 @@ fn short_tail(n: u64, k: u64, complement: bool, degree: u64) -> f64 {
 /// Normalize the exact count, taking the complement in integer arithmetic.
 fn exact_tail(n: u64, k: u64, complement: bool) -> f64 {
     if n <= FIXED_FACTORIAL_LIMIT {
-        let (count, denom) = tail_count::<u128>(n, k);
+        let (count, denom) = tail_count(n, k);
         let num = if complement { denom - count } else { count };
         if denom <= 1 << f64::MANTISSA_DIGITS {
             return num as f64 / denom as f64;
@@ -82,26 +79,22 @@ fn exact_tail(n: u64, k: u64, complement: bool) -> f64 {
         return rounded_div(num.into(), &denom.into());
     }
 
-    let (count, denom) = if k <= n {
-        let denom = factorial(BigUint::from(n));
-        // At most C(n+k,k) <= 2^(n+k) unrestricted inversion vectors through k.
-        if denom.bits() > n + k + SUBNORMAL_SHIFT + 2 {
-            return f64::from(u8::from(complement));
-        }
-        (pentagonal_tail_count(n, k), denom)
-    } else {
-        tail_count(n, k)
-    };
+    let denom = factorial(BigUint::from(n));
+    // At most C(n+k,k) <= 2^(n+k) unrestricted inversion vectors through k.
+    if denom.bits() > n + k + SUBNORMAL_SHIFT + 2 {
+        return f64::from(u8::from(complement));
+    }
+    let count = pentagonal_tail_count(n, k);
     rounded_div(if complement { &denom - count } else { count }, &denom)
 }
 
 /// Count inversions using the Mahonian generating function (DLMF 26.16.2).
-fn tail_count<T: Clone + From<u64> + MulAssign + NumAssignRef>(n: u64, k: u64) -> (T, T) {
-    let mut counts = vec![T::one()];
-    let mut total = T::one();
+fn tail_count(n: u64, k: u64) -> (u128, u128) {
+    let mut counts = vec![1];
+    let mut total = 1;
     for i in 2..=n {
         convolve_uniform(&mut counts, i as usize, k as usize, &total);
-        total *= T::from(i);
+        total *= u128::from(i);
     }
     (counts.pop().unwrap(), total)
 }
