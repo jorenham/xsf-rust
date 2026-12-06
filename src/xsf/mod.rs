@@ -121,7 +121,9 @@ pub use mathieu::{
     mathieu_a, mathieu_b, mathieu_ce, mathieu_cem, mathieu_even_coef, mathieu_modcem1,
     mathieu_modcem2, mathieu_modsem1, mathieu_modsem2, mathieu_odd_coef, mathieu_se, mathieu_sem,
 };
-pub(crate) use multivariate_normal::bivariate_normal_cdf_impl;
+pub(crate) use multivariate_normal::{
+    BVN_EXPONENT_CUTOFF, BVN_HIGH_CORRELATION, bivariate_normal_cdf_impl,
+};
 pub use multivariate_normal::{bivariate_normal_cdf, trivariate_normal_cdf};
 pub(crate) use par_cyl::hermite_from_pbdv;
 pub use par_cyl::{pbdn_seq, pbdv, pbdv_seq, pbvv, pbvv_seq, pbwa};

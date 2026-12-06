@@ -5,7 +5,10 @@ use super::multivariate_t::{bivariate_t_cdf, trivariate_t_cdf_impl};
 use super::multivariate_t_cdf::{T_RELATIVE_TOLERANCE, student_box_probability, student_interval};
 use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, SQRT_TAU, neg_if_odd};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod, two_sum};
-use crate::xsf::{bivariate_normal_cdf_impl, erfdiff, ndtr, ndtri, stdtr, trivariate_normal_cdf};
+use crate::xsf::{
+    BVN_EXPONENT_CUTOFF, BVN_HIGH_CORRELATION, bivariate_normal_cdf_impl, erfdiff, ndtr, ndtri,
+    stdtr, trivariate_normal_cdf,
+};
 
 /// Binary64 unit roundoff.
 pub(super) const U: f64 = 0.5 * f64::EPSILON;
@@ -556,7 +559,17 @@ fn low_dimensional_box_probability(
     };
     let unresolved = match student_residual {
         Some(d) => d <= MIN_STUDENT_CORNER_RESIDUAL,
-        None if n == 2 => s2 <= MIN_NORMAL_PAIR_RESIDUAL,
+        None if n == 2 => {
+            let max_abs = |ends: [f64; 2]| {
+                ends.into_iter()
+                    .filter(|x| x.is_finite())
+                    .map(f64::abs)
+                    .fold(0.0, f64::max)
+            };
+            // Bound endpoint rounding relative to the conditional standard deviation.
+            s2 <= MIN_NORMAL_PAIR_RESIDUAL
+                || U * (max_abs(a) + max_abs(b)) > BOX_RELATIVE_TOLERANCE * s2.sqrt()
+        },
         None => [r12, r13, r23]
             .into_iter()
             .any(|r| 1.0 - r.abs() < NEAR_UNIT_CORRELATION_THRESHOLD),
@@ -572,15 +585,7 @@ fn low_dimensional_box_probability(
             df,
             Some(CORNER_CANCELLATION_THRESHOLD.sqrt()),
         ),
-        (2, false) => {
-            // 1 + r12 without cancellation near r12 = -1
-            let plus = if r12 < 0.0 {
-                s2 / (1.0 - r12)
-            } else {
-                1.0 + r12
-            };
-            bivariate_normal_cdf_impl(a, b, r12, s2, plus)
-        },
+        (2, false) => bivariate_normal_cdf_impl(a, b, r12, s2, true),
         (_, false) => trivariate_normal_cdf(a, b, c, r12, r13, r23, TRIVARIATE_ABSOLUTE_TOLERANCE),
     };
     let (mut value, mut total) = (0.0, 0.0);
@@ -604,10 +609,10 @@ fn low_dimensional_box_probability(
     } else {
         TRIVARIATE_ABSOLUTE_TOLERANCE
     };
-    // The bivariate expansion drops terms below exp(-100).
+    // Dividing the expansion cutoff mass by U gives a one-sided probability floor.
     ((normal_pair
         && one_sided
-        && (1.0 - r12.abs() >= NEAR_UNIT_CORRELATION_THRESHOLD || value >= (-100.0_f64).exp() / U))
+        && (r12.abs() < BVN_HIGH_CORRELATION || value >= BVN_EXPONENT_CUTOFF.exp() / U))
         || value > (CORNER_CANCELLATION_THRESHOLD * total).max(tol))
         .then_some(value.clamp(0.0, 1.0))
         .filter(|p| p.is_finite())

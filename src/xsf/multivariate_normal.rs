@@ -33,7 +33,11 @@
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 
 use crate::xsf::cephes::ndtr;
+use crate::xsf::erfdiff;
 use crate::xsf::faddeeva::erfcx_nonneg;
+
+pub(crate) const BVN_HIGH_CORRELATION: f64 = 0.925;
+pub(crate) const BVN_EXPONENT_CUTOFF: f64 = -100.0;
 
 /// Handles degenerate cases for `bivariate_normal_sf` (infinite arguments or zero correlation).
 /// Returns `Some(p)` if a boundary case applies, `None` otherwise.
@@ -193,7 +197,7 @@ fn bivariate_normal_sf_tail(h: f64, k: f64, r: f64, plus: f64) -> Option<f64> {
 /// - But `phid(-h)` underflows to 0 for `h > 37.7`, e.g. at `(38, 34, 0.9)`, so a result
 ///   that isn't positive is left to the rule below.
 fn bivariate_normal_sf_edge(h: f64, k: f64, r: f64) -> Option<f64> {
-    if !(r > 0.0 && r < 0.925) {
+    if !(r > 0.0 && r < BVN_HIGH_CORRELATION) {
         return None;
     }
     bivariate_normal_sf_tail(h, -k, -r, 1.0 - r)
@@ -217,10 +221,16 @@ fn bivariate_normal_sf_edge(h: f64, k: f64, r: f64) -> Option<f64> {
 /// - [`ndtr`](crate::ndtr): CDF of the standard normal distribution
 #[must_use]
 pub fn bivariate_normal_cdf(dh: f64, dk: f64, r: f64) -> f64 {
-    bivariate_normal_cdf_impl(dh, dk, r, 1.0 - r * r, 1.0 + r)
+    bivariate_normal_cdf_impl(dh, dk, r, 1.0 - r * r, false)
 }
 
-pub(crate) fn bivariate_normal_cdf_impl(dh: f64, dk: f64, r: f64, s2: f64, plus: f64) -> f64 {
+pub(crate) fn bivariate_normal_cdf_impl(
+    dh: f64,
+    dk: f64,
+    r: f64,
+    s2: f64,
+    from_covariance: bool,
+) -> f64 {
     // Cumulative distribution function of the standard bivariate normal distribution.
     //
     // Return P(X <= dh, Y <= dk) for a standard bivariate normal vector
@@ -255,7 +265,12 @@ pub(crate) fn bivariate_normal_cdf_impl(dh: f64, dk: f64, r: f64, s2: f64, plus:
         return p;
     }
     // Unlike in xsf (scipy/xsf#360), the tail where the density peaks at the corner (h, k) is
-    // computed without cancellation, see `bivariate_normal_sf_tail`
+    // computed without cancellation, using (1 - r^2) / (1 - r) for covariance-derived r < 0.
+    let plus = if from_covariance && r < 0.0 {
+        s2 / (1.0 - r)
+    } else {
+        1.0 + r
+    };
     if let Some(p) = bivariate_normal_sf_tail(dh, dk, r, plus) {
         return p;
     }
@@ -286,7 +301,7 @@ pub(crate) fn bivariate_normal_cdf_impl(dh: f64, dk: f64, r: f64, s2: f64, plus:
     };
 
     // if abs(r) < 0.925, hs = ( h*h + k*k )/2; asr = asin(r)/2;
-    if r.abs() < 0.925 {
+    if r.abs() < BVN_HIGH_CORRELATION {
         let independent = ndtr(-h) * ndtr(-k);
         // Unlike in xsf, skip the correlation term once it is below half an ulp: in exact
         // arithmetic every integrand exponent is at most -max(h^2, k^2)/2, so the scaled
@@ -319,12 +334,12 @@ pub(crate) fn bivariate_normal_cdf_impl(dh: f64, dk: f64, r: f64, s2: f64, plus:
             let asr = -(bs / s2 + hk) / 2.0;
             let c = (4.0 - hk) / 8.0;
             let d = (12.0 - hk) / 80.0;
-            if asr > -100.0 {
+            if asr > BVN_EXPONENT_CUTOFF {
                 // if asr > -100, bvn = a*exp(asr)*(1-c*(bs-as)*(1-d*bs)/3+c*d*as^2); end
                 bvn =
                     a * asr.exp() * (1.0 - c * (bs - s2) * (1.0 - d * bs) / 3.0 + c * d * s2 * s2);
             }
-            if hk > -100.0 {
+            if hk > BVN_EXPONENT_CUTOFF {
                 // if hk  > -100, b = sqrt(bs); sp = sqrt(tp)*phid(-b/a);
                 let b = bs.sqrt();
                 let sp = tp.sqrt() * ndtr(-b / a);
@@ -340,7 +355,7 @@ pub(crate) fn bivariate_normal_cdf_impl(dh: f64, dk: f64, r: f64, s2: f64, plus:
                 for x_ij in [1.0 - x_i, 1.0 + x_i] {
                     let xs_i = (a * x_ij) * (a * x_ij);
                     let asr_i = -(bs / xs_i + hk) / 2.0;
-                    if asr_i <= -100.0 {
+                    if asr_i <= BVN_EXPONENT_CUTOFF {
                         continue;
                     }
                     let sp = 1.0 + c * xs_i * (1.0 + 5.0 * d * xs_i);
@@ -363,7 +378,10 @@ pub(crate) fn bivariate_normal_cdf_impl(dh: f64, dk: f64, r: f64, s2: f64, plus:
             bvn = -bvn;
         } else {
             // else, if h < 0, L = phid(k)-phid(h); else, L = phid(-h)-phid(-k); end
-            let l = if h < 0.0 {
+            // Unlike in xsf, take a covariance-derived difference without cancellation.
+            let l = if from_covariance {
+                0.5 * erfdiff(h * FRAC_1_SQRT_2, k * FRAC_1_SQRT_2)
+            } else if h < 0.0 {
                 ndtr(k) - ndtr(h)
             } else {
                 ndtr(-h) - ndtr(-k)

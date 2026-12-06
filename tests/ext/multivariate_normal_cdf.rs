@@ -7,8 +7,17 @@ fn test_multivariate_normal_cdf_near_unit_correlation() {
     let lower = [f64::NEG_INFINITY; 2];
     let p = multivariate_normal_cdf(&lower, &[0.0; 2], &cov);
     let larger = multivariate_normal_cdf(&lower, &[1e-12, 0.0], &cov);
+    let tail = multivariate_normal_cdf(&lower, &[-1.5e-6, 0.0], &cov);
     assert!(p < larger);
-    xsref::np_assert_allclose!([larger], [2.449_377_844_127_61e-8], rtol = 5e-9);
+    xsref::np_assert_allclose!(
+        [larger, tail],
+        [2.449_377_844_127_61e-8, 9.476_947_873_796_11e-12],
+        rtol = 5e-9
+    );
+
+    let inf = f64::INFINITY;
+    let cov3 = [9.0, c, 0.0, c, 49.0, 0.0, 0.0, 0.0, 1.0];
+    assert_eq!(multivariate_normal_cdf(&[-inf; 3], &[1e-12, 0.0, inf], &cov3), larger);
 }
 
 #[test]
@@ -16,13 +25,17 @@ fn test_multivariate_normal_cdf_near_unit_tail() {
     let r = -1.0 + 1e-15;
     let cov = [1.0, r, r, 1.0];
     let lower = [f64::NEG_INFINITY; 2];
+    let edge = |h| multivariate_normal_cdf(&lower, &[h, 0.0], &cov);
+    assert!(edge(1e-16) < edge(2e-16));
+
     let p = multivariate_normal_cdf(&lower, &[-15.0, 15.0], &cov);
-    let larger = multivariate_normal_cdf(&lower, &[-15.0, 15.000_000_01], &cov);
+    let larger = multivariate_normal_cdf(&lower, &[-15.0, 15.0 + 1e-8], &cov);
+    let r = -1.0 + 2e-14;
+    let tail = multivariate_normal_cdf(&lower, &[-15.0, 15.0], &[1.0, r, r, 1.0]);
     xsref::np_assert_allclose!(
-        [p, larger],
-        [9.863_528e-58, 1.287_464e-57],
-        rtol = 1e-6,
-        atol = 0.0
+        [p, larger, tail],
+        [9.863_528e-58, 1.287_464e-57, 4.411_104e-57],
+        rtol = 1e-6
     );
 }
 
