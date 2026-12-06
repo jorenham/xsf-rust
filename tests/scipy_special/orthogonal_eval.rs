@@ -137,6 +137,17 @@ fn test_eval_sh_jacobi_left_connection() {
 }
 
 #[test]
+fn test_eval_jacobi_alpha_shift_overflow() {
+    assert_eq!(eval_jacobi(1.0, -1.0, -4.0, c64(1.3e308, 1.0)), c64(f64::NEG_INFINITY, -1.5));
+}
+
+#[test]
+fn test_eval_sh_jacobi_alpha_shift_overflow() {
+    // Arb gives 2.95e308 at the original shifted argument.
+    assert_eq!(eval_sh_jacobi(31.75, -1.0, 20.85, 2.7e-16), f64::INFINITY);
+}
+
+#[test]
 fn test_eval_jacobi_fractional_real_interior() {
     // Arb at the exact binary64 inputs.
     let actual = [

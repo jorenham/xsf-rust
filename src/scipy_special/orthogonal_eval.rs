@@ -793,6 +793,7 @@ fn eval_jacobi_with_complement<Z: sealed::OrthoPolyArg>(
     a: f64,
     b: f64,
     t: Option<f64>,
+    rounded_shift: bool,
 ) -> Z {
     let z = x.clone().into();
     let endpoint = z.im == 0.0 && is_jacobi_endpoint(z.re) && a.is_finite() && b.is_finite();
@@ -812,7 +813,7 @@ fn eval_jacobi_with_complement<Z: sealed::OrthoPolyArg>(
         } else if n == 1.0 {
             return (x - 1.0) * (0.5 * (1.0 + b));
         } else if n > 1.0 {
-            let p = eval_jacobi_with_complement(x.clone(), n - 1.0, 1.0, b, t);
+            let p = eval_jacobi_with_complement(x.clone(), n - 1.0, 1.0, b, t, rounded_shift);
             return (x - 1.0) * ((n + b) / (2.0 * n)) * p;
         }
     }
@@ -845,15 +846,28 @@ fn eval_jacobi_with_complement<Z: sealed::OrthoPolyArg>(
     // term.
     if (a + 1.0).abs() < HYP2F1_EPS && EXACT_N_MINUS_1.contains(&n) {
         let c = a + 1.0;
-        let p = eval_jacobi_with_complement(x.clone(), n, c, b, t);
-        let q = eval_jacobi_with_complement(x.clone(), n - 1.0, c + 1.0, b, t);
+        // For the shifted children, a successful connection uses the original complement.
+        // The connection requires a fractional degree, so it cannot bypass an integer path.
+        let child = |n, a| match t.and_then(|t| jacobi_left_connection(n, a, b, t)) {
+            Some(p) => (Z::from(p), true),
+            None => (eval_jacobi_with_complement(x.clone(), n, a, b, None, rounded_shift), false),
+        };
+        let (p, p_exact) = child(n, c);
+        let (q, q_exact) = child(n - 1.0, c + 1.0);
         let r = x - 1.0;
         let s = 0.5 * (n + b);
         let d = n + c;
         let y = p.clone() * c + q.clone() * r.clone() * s;
-        // Apply the denominator first if the numerator overflows with finite children.
-        if !y.is_finite() && p.is_finite() && q.is_finite() {
-            return p * (c / d) + q * (r * (s / d));
+        // If the coordinate rounded, each contributing child must use the original complement.
+        if !y.is_finite()
+            && p.is_finite()
+            && q.is_finite()
+            && (!rounded_shift || (c == 0.0 || p_exact) && (s == 0.0 || q_exact))
+        {
+            let retry = p * (c / d) + q * (r * (s / d));
+            if retry.is_finite() {
+                return retry;
+            }
         }
         return y / d;
     }
@@ -924,7 +938,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     #[inline]
     fn eval_jacobi(self, n: f64, a: f64, b: f64) -> Self {
         let t = self.as_f64().map(|x| (1.0 + x) * 0.5);
-        eval_jacobi_with_complement(self, n, a, b, t)
+        eval_jacobi_with_complement(self, n, a, b, t, false)
     }
 
     /// Corresponds to `xsf::detail::eval_legendre`
@@ -956,7 +970,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
                 return p;
             }
         }
-        eval_jacobi_with_complement(z, n, a, b, t)
+        eval_jacobi_with_complement(z, n, a, b, t, t.is_some() && lo != 0.0 && lo.is_finite())
     }
 
     #[inline]
@@ -1175,13 +1189,13 @@ fn jacobi_left_connection(n: f64, a: f64, b: f64, t: f64) -> Option<f64> {
     let u = abs_gamma_ratio_dd([s + 1.0], [Dd::new(n) + 1.0, Dd::ONE + b])? * sinpi_sub(n, -b)
         / sinpi(b)
         * f;
-    let c = abs_gamma_ratio_dd([Dd::new(b), v], [h])? * (sinpi(n) / PI) * g;
+    let w = abs_gamma_ratio_dd([Dd::new(b), v], [h])? * (sinpi(n) / PI) * g;
     let power = t.powf(-b);
     let w = if power.is_infinite() {
         let half_power = t.powf(-0.5 * b);
-        c * half_power * half_power
+        w * half_power * half_power
     } else {
-        c * power
+        w * power
     };
     let y = u - w;
     // Term rounding is amplified by (|u| + |w|) / |y|. Use floor(n) as a roundoff budget
