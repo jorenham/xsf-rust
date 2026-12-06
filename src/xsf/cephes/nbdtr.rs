@@ -83,7 +83,7 @@ pub(crate) fn nbdtrc(k: i32, n: i32, p: f64) -> f64 {
         return 1.0;
     }
     // Unlike in xsf (scipy/xsf#358), `p` is passed as the exact `1 - (1 - p)`.
-    incbet_xy(dk, dn, 1.0 - p, p, None)
+    incbet_xy(dk, dn, 1.0 - p, p)
 }
 
 /// Negative binomial distribution

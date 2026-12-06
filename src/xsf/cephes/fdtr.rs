@@ -64,13 +64,16 @@ pub(crate) fn fdtrc(a: f64, b: f64, x: f64) -> f64 {
     if b < 2.0 * f64::MIN_POSITIVE && a < f64::INFINITY && 0.0 < x && x < f64::INFINITY {
         // Unlike in xsf, the limit `A / (A + B)` of `I_y(B, A)` as `B -> 0`, as in `fdtr`
         a / (a + b)
-    } else if let Some((_, q)) = fdtr_maybe_tiny_y(a, b, w1, || x) {
+    } else if (w1 < 2.0 * f64::MIN_POSITIVE || w1.is_nan())
+        && let Some((_, q)) = fdtr_tiny_y(a, b, x)
+    {
         q
     } else if b == f64::INFINITY {
         // Unlike in xsf, where `w` is NaN: the chi-square survival function of `a x`, the limit
         fdtr_chi2(a, x).1
-    } else if let Some((q, _)) =
-        fdtr_maybe_tiny_y(b, a, w, || 1.0 / x).filter(|_| x >= f64::MIN_POSITIVE)
+    } else if (w < 2.0 * f64::MIN_POSITIVE || w.is_nan())
+        && x >= f64::MIN_POSITIVE
+        && let Some((q, _)) = fdtr_tiny_y(b, a, 1.0 / x)
     {
         // Unlike in xsf, likewise `fdtr(b, a, 1 / x)` if `a x / b` is subnormal
         q
@@ -142,7 +145,9 @@ pub(crate) fn fdtr(a: f64, b: f64, x: f64) -> f64 {
         // Unlike in xsf, the limit `B / (A + B)` of `I_w(A, B)` as `A -> 0` for `0 < w < 1`, as
         // `A = a / 2` (and `B`) can round
         b / (a + b)
-    } else if let Some((p, _)) = fdtr_maybe_tiny_y(a, b, w1, || x) {
+    } else if (w1 < 2.0 * f64::MIN_POSITIVE || w1.is_nan())
+        && let Some((p, _)) = fdtr_tiny_y(a, b, x)
+    {
         p
     } else if let Some((p, _)) = fdtr_tiny_w(a, b, x, w) {
         p
@@ -326,16 +331,7 @@ fn igam_half(d: f64, t: f64) -> (f64, f64) {
     }
 }
 
-#[inline]
-fn fdtr_maybe_tiny_y(a: f64, b: f64, y: f64, x: impl FnOnce() -> f64) -> Option<(f64, f64)> {
-    // A quotient at least 2 MIN_POSITIVE rules out a subnormal y after allowing for rounding.
-    if y >= 2.0 * f64::MIN_POSITIVE {
-        None
-    } else {
-        fdtr_tiny_y(a, b, x())
-    }
-}
-
+// Even after rounding, a quotient at least 2 MIN_POSITIVE rules out a subnormal y.
 /// `(fdtr, fdtrc)` if `y = 1 - w` is subnormal or zero, else `None`
 ///
 /// Unlike in xsf, where `fdtr` can be NaN or lose all digits then. With `A = a/2` and `B = b/2`:

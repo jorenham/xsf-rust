@@ -102,7 +102,7 @@ pub(super) fn incbi(aa: f64, bb: f64, yy0: f64) -> (f64, f64) {
     let (mut a, mut b, mut y0) = frame(rflg);
     // Unlike in xsf, reuse the beta normalization across trial points.
     let mut norm = IncbetNorm::default();
-    let mut incbet = |a, b, x| incbet_xy_with_norm(a, b, x, 1.0 - x, None, &mut norm);
+    let mut incbet = |a, b, x| incbet_xy_with_norm(a, b, x, 1.0 - x, &mut norm);
 
     // Unlike in xsf, return 0 if the root rounds to it. As `I_x ~ x^aa`, halving `x = DENORM_MIN`
     // at most halves `I_x` for `aa <= 1`; the factor 4 also allows for its rounding. Only tiny

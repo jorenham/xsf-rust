@@ -874,7 +874,7 @@ pub(crate) fn incbet_use_deep_tail(a: f64, b: f64, lambda: impl FnOnce() -> f64)
 /// incbet underflow                     0.0
 /// ```
 pub(super) fn incbet(aa: f64, bb: f64, xx: f64) -> f64 {
-    incbet_xy(aa, bb, xx, 1.0 - xx, None)
+    incbet_xy(aa, bb, xx, 1.0 - xx)
 }
 
 /// `incbet(aa, bb, xx)`, given `yy = 1 - xx`, and `lambda = aa yy - bb xx` if it is known more
@@ -882,22 +882,15 @@ pub(super) fn incbet(aa: f64, bb: f64, xx: f64) -> f64 {
 ///
 /// Unlike in xsf (scipy/xsf#358), `yy` is passed, which is exact also if `xx` is rounded (e.g. in
 /// `fdtr`).
-pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>) -> f64 {
-    incbet_xy_with_norm(aa, bb, xx, yy, lambda, &mut IncbetNorm::default())
+pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64) -> f64 {
+    incbet_xy_with_norm(aa, bb, xx, yy, &mut IncbetNorm::default())
 }
 
 /// Incomplete beta integral with reusable normalization for the same shapes.
 ///
 /// Unlike in xsf, `beta` and `lbeta` are reused across calls.
-pub(super) fn incbet_xy_with_norm(
-    aa: f64,
-    bb: f64,
-    xx: f64,
-    yy: f64,
-    lambda: Option<f64>,
-    norm: &mut IncbetNorm,
-) -> f64 {
-    let (t, flag) = incbet_tail::<false>(aa, bb, xx, yy, lambda, norm, || None);
+pub(super) fn incbet_xy_with_norm(a: f64, b: f64, x: f64, y: f64, norm: &mut IncbetNorm) -> f64 {
+    let (t, flag) = incbet_tail::<false>(a, b, x, y, None, norm, || None);
     // Unlike in xsf, `1 - t` is not clamped to `1 - MACHEP` if `t <= MACHEP`, so that `incbi` can
     // tell `x` far past the root of `I_x(a, b) = 1 - MACHEP` from the root.
     if flag { 1.0 - t } else { t }
@@ -1021,29 +1014,33 @@ pub(crate) fn incbet_tail<const LOG: bool>(
             }
         }
 
-        // The fraction multiplies x^a xc^b / (a B(a,b)).
-        let y = a * incbet_ln(x, xc);
-        let t = b * incbet_ln(xc, x);
-        // Unlike in xsf, use this factor for `a + b >= MAXGAM` too when both terms are normal.
-        let bt = if y + t - a.ln() > -MAXLOG {
+        // Unlike in xsf, use ln(z) >= 1 - 1/z to certify a normal prefactor for F tails.
+        let bounded =
+            lambda.is_some() && sum < MAXLOG && a * xc * xc + b * x * x < (MAXLOG - 8.0) * x * xc;
+        let powers = || (a * incbet_ln(x, xc), b * incbet_ln(xc, x));
+        let checked = (!bounded).then(powers);
+        let bt = if checked.is_none_or(|(y, t)| y + t - a.ln() > -MAXLOG) {
             norm.beta(a, b)
         } else {
             0.0
         };
-        let d = (bt >= f64::MIN_POSITIVE && bfrac.is_none())
+        let direct = sum < MAXGAM || x <= 0.5;
+        // A larger lambda damps the fraction terms before the iteration cap at floor(b).
+        let retry = lambda.map(|l| if flag { -l } else { l }).filter(|&l| {
+            !direct && sum < MACHEP.recip() && l >= 0.0 && b >= 6.0 && b + l / 3.0 >= 16.0
+        });
+        let d = (bt >= f64::MIN_POSITIVE && bfrac.is_none() && (direct || retry.is_some()))
             .then(delta)
             .flatten()
             .filter(|d| d.abs() * (a * xc).max(b * x) < SQRT_EPSILON)
             .map(|d| if flag { -d } else { d });
-        // Unlike in xsf, prefer the positive fraction when correcting a large-shape tail.
-        if (MAXGAM..MACHEP.recip()).contains(&sum)
-            && b >= 1.0
-            && let (Some(d), Some(l)) = (d, lambda)
+        // Unlike in xsf, use the positive fraction for corrected tails near x = 1.
+        if let Some(l) = retry
+            .zip(d)
+            .map(|(l, d)| l + sum * x * xc * d)
+            .filter(|&l| l >= 0.0)
         {
-            let rounded = (if flag { -l } else { l }) + sum * x * xc * d;
-            if rounded >= 0.0 {
-                bfrac = incbet_bfrac_converged::<false>(a, b, x, xc, rounded);
-            }
+            bfrac = incbet_bfrac_converged::<false>(a, b, x, xc, l);
         }
         let (w, cut_off) = bfrac.map_or_else(|| incbet_cf_factor(a, b, x, xc), |w| (w, false));
         // Unlike in xsf, the small `I_x(a, b) = 1 - I_(1-x)(b, a)` is `incbet_pseries_compl` if the
@@ -1064,14 +1061,15 @@ pub(crate) fn incbet_tail<const LOG: bool>(
             }
             // Unlike in xsf, correct the rounded argument using the existing beta prefactor.
             let w = d
-                .filter(|_| !cut_off && (sum < MAXGAM || bfrac.is_some()))
+                .filter(|_| !cut_off && (direct || bfrac.is_some()))
                 .map_or(w, |d| w + a * d);
             t /= a;
             t *= w;
             t *= 1.0 / bt;
             break 'done t;
         }
-        let y = incbet_cf_log(a, b, x, xc, Some((y, t)), norm).0 + (w / a).ln();
+        let y =
+            incbet_cf_log(a, b, x, xc, Some(checked.unwrap_or_else(powers)), norm).0 + (w / a).ln();
         if y < MINLOG { 0.0 } else { y.exp() }
     };
 
