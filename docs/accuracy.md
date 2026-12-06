@@ -904,6 +904,23 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 ## Null distributions
 
+### Ansari-Bradley
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>ansari</code></td><td>m, n ∈ {1, …, 54}<br>w across the support (step 0.5)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>ansari</code></td><td>m, n ∈ {55, …, 85}<br>w in the outer eighths of the support (step 0.5)</td><td align="right" nowrap>500</td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>ansari</code></td><td>m, n ∈ {144, …, 192}<br>w within 5 standard deviations of the mean (step 0.5)</td><td align="right" nowrap>40</td><td align="right" nowrap>❗<samp>7.4e-03</samp></td><td align="right" nowrap>❗<samp>4.2e-06</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>ansaric</code></td><td>m, n ∈ {1, …, 54}<br>w across the support (step 0.5)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>ansaric</code></td><td>m, n ∈ {55, …, 85}<br>w in the outer eighths of the support (step 0.5)</td><td align="right" nowrap>500</td><td align="right" nowrap><samp>9.9e-17</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>ansaric</code></td><td>m, n ∈ {144, …, 192}<br>w within 5 standard deviations of the mean (step 0.5)</td><td align="right" nowrap>40</td><td align="right" nowrap>❗<samp>1.2e-02</samp></td><td align="right" nowrap>❗<samp>1.3e-05</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+</tbody>
+</table>
+
 ### Mann-Whitney U
 
 <table>

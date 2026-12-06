@@ -28,6 +28,7 @@ from typing import Any, ClassVar, Final, Protocol
 
 import flint
 import mpmath as mp
+import numpy as np
 from mpmath.libmp import NoConvergence
 
 DBL_MAX: Final = 1.7976931348623157e308
@@ -5940,6 +5941,74 @@ def r_mannwhitneyuc(m, n, u):
     return r_mannwhitneyu(m, n, m * n - math.ceil(u))
 
 
+def _ansari_min_score[T: (int, np.ndarray)](k: T) -> T:
+    """Sum the k smallest paired ranks."""
+    return (k + 1) // 2 * (k // 2 + 1)
+
+
+def ansari_support[T: (int, np.ndarray)](m: T, n: T) -> tuple[T, T]:
+    return _ansari_min_score(m), _ansari_min_score(m + n) - _ansari_min_score(n)
+
+
+def ansari_counts(m: int, n: int, w: int) -> tuple[int, int]:
+    """Pack an exact subset-sum DP, one integer field per score."""
+    total = math.comb(m + n, m)
+    lo, hi = ansari_support(m, n)
+    if w < lo or w >= hi:
+        return (0 if w < lo else total), total
+
+    scores = [1 + i // 2 for i in range(m + n)]
+    reflect = w - lo > hi - w - 1
+    if reflect:
+        c = scores[-1] + 1
+        lo, w = m * c - hi, m * c - w - 1
+        scores = [c - r for r in reversed(scores)]
+
+    # Use FLINT for the larger packed integers.
+    one = flint.fmpz(1) if m + n > 200 else 1
+    bits = total.bit_length()
+    width = bits * (w - lo + 1)
+    mask = (one << width) - 1
+    rows = [one] + [one - 1] * m
+    for i, r in enumerate(scores, 1):
+        for j in range(min(i, m), 0, -1):
+            shift = bits * (r - scores[j - 1])
+            if shift < width:
+                rows[j] = (rows[j] + (rows[j - 1] << shift)) & mask
+    count = int(rows[m] % ((one << bits) - 1))
+    return (total - count if reflect else count), total
+
+
+def r_ansari(m, n, w, upper=False):
+    m, n, w = int(m), int(n), math.floor(w)
+    if m > n:
+        w = _ansari_min_score(m + n) - w - 1
+        m, n, upper = n, m, not upper
+    count, total = ansari_counts(m, n, w)
+    return mp.mpf(total - count if upper else count) / total
+
+
+def r_ansaric(m, n, w):
+    return r_ansari(m, n, w, upper=True)
+
+
+def ansari_args(r: Random, lo: int, hi: int, kind: str) -> tuple[int, int, float]:
+    m, n = r.randint(lo, hi), r.randint(lo, hi)
+    a, b = ansari_support(m, n)
+    if kind == "tails":
+        k = r.randint(0, (b - a) // 8)
+        w = r.choice((a + k, b - k))
+    elif kind == "center":
+        s = m + n
+        mu = m * _ansari_min_score(s) / s
+        # The leading variance term suffices to set the sampling range.
+        sigma = math.sqrt(m * n * s / 48)
+        w = round(mu + r.uniform(-5, 5) * sigma)
+    else:
+        w = r.randint(a, b)
+    return m, n, w + r.choice((0.0, 0.5))
+
+
 section("Multivariate normal", 3)
 add(
     "bivariate_normal_cdf",
@@ -6204,6 +6273,32 @@ for f, r in [
     )
 
 section("Null distributions")
+
+section("Ansari-Bradley", 3)
+for f, r in [("ansari", r_ansari), ("ansaric", r_ansaric)]:
+    add(
+        f,
+        "m n w",
+        r,
+        *(
+            D(
+                sampler=lambda rng, lo=lo, hi=hi, kind=kind: ansari_args(
+                    rng, lo, hi, kind
+                ),
+                label=f"m, n in [{lo}, {hi}], w {desc} (half-integers)",
+                pretty=f"{nobreak('m, n', IN, Int(lo, hi).pretty())}, "
+                + nobreak("w", desc)
+                + " (step 0.5)",
+                n=points,
+            )
+            for lo, hi, kind, desc, points in (
+                (1, 54, "full", "across the support", 1000),
+                (55, 85, "tails", "in the outer eighths of the support", 500),
+                (144, 192, "center", "within 5 standard deviations of the mean", 40),
+            )
+        ),
+        cpp=False,
+    )
 
 section("Mann-Whitney U", 3)
 for f, r in [("mannwhitneyu", r_mannwhitneyu), ("mannwhitneyuc", r_mannwhitneyuc)]:

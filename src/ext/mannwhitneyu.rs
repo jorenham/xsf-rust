@@ -6,10 +6,10 @@ use num_traits::NumAssignRef;
 
 use crate::{comb, ndtr};
 
-use super::rank_distribution::{SUBNORMAL_SHIFT, lattice_saddlepoint_tail, log_sinhc, rounded_div};
-
-/// Work budget in coefficient slots per factor, including binomial normalization.
-const EXACT_WORK_LIMIT: u64 = 600_000;
+use super::rank_distribution::{
+    EXACT_WORK_LIMIT, SUBNORMAL_SHIFT, binomial_bit_bound, exact_ratio, lattice_saddlepoint_tail,
+    log_sinhc, rounded_div,
+};
 
 /// Reduce either inclusive tail to the shorter integer tail by symmetry.
 fn inclusive_tail(m: i32, n: i32, u: f64, upper: bool) -> f64 {
@@ -45,8 +45,7 @@ fn short_tail(m: u64, n: u64, k: u64, complement: bool) -> f64 {
         return f64::from(u8::from(complement));
     }
 
-    // C(m+n,m) <= min(2^(m+n), (e*(m+n)/m)^m) by the factorial bound in DLMF 5.6.1.
-    let bits = (m + n).min(m * u64::from((n / m + 1).ilog2() + 3));
+    let bits = binomial_bit_bound(m + n, m);
     let fixed = bits <= u64::from(u128::BITS);
     let exact = |k| exact_tail(m, n, k, fixed, complement);
     if m <= 3 {
@@ -104,10 +103,7 @@ fn exact_tail(m: u64, n: u64, k: u64, fixed: bool, complement: bool) -> f64 {
         };
         let denom = comb(u128::from(m + n), u128::from(m));
         let num = if complement { denom - count } else { count };
-        if denom <= 1 << f64::MANTISSA_DIGITS {
-            return num as f64 / denom as f64;
-        }
-        return rounded_div(num.into(), &denom.into());
+        return exact_ratio(num, denom);
     }
     let count = tail_count::<BigUint>(m, n, k);
     let denom = comb(BigUint::from(m + n), BigUint::from(m));
