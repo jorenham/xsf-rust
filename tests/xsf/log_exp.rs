@@ -93,21 +93,32 @@ fn test_log_exp_f32_edges() {
             }
         };
     }
-    let sat = 17.328_68_f32;
-    let saturation = [16.0, sat.next_down(), sat];
-    unary!(expit, saturation, exp_overflow.map(|x| -x), tail);
+    let saturation = 17.328_68_f32;
+    let saturation_cases = [16.0, 16.125, 16.5, saturation.next_down(), saturation];
+    unary!(expit, saturation_cases, exp_overflow.map(|x| -x), tail);
+    assert!(expit(16.5_f32) < 1.0, "expit(16.5) saturated to 1");
     let (low, mid, high, one) = (0.3_f32, 0.5_f32, 0.65_f32, 1.0_f32);
-    let switches = [low.next_down(), low, high, high.next_up()];
-    let zero = [mid.next_down(), mid, mid.next_up()];
-    unary!(logit, switches, zero, [one.next_down(), one, one.next_up()]);
+    let switches = [low.next_down(), low, 0.300_000_94, high, high.next_up()];
+    let zero_crossing = [mid.next_down(), mid, mid.next_up()];
+    unary!(logit, switches, zero_crossing, [one.next_down(), one, one.next_up()]);
     unary!(log_expit, tail.map(|x| -x), [-13.0, -15.0]);
     let eps = f32::EPSILON;
     let series = [(-eps).next_up(), -eps, eps.next_down(), eps, -0.75 * eps];
     let overflow = 93.258_21_f32;
-    unary!(exprel, series, exp_overflow, [overflow, overflow.next_up()]);
+    let subnormal_boundary = -1.0 / f32::MIN_POSITIVE;
+    let negative_tail = [
+        -16.0,
+        subnormal_boundary.next_up(),
+        subnormal_boundary.next_down(),
+        subnormal_boundary * 1.01,
+    ];
+    unary!(exprel, series, exp_overflow, [overflow, overflow.next_up()], negative_tail);
+    assert!(exprel(subnormal_boundary.next_down()).is_subnormal());
     unary!(softplus, tail, [13.0, 15.0]);
     let switch = -1.0_f32;
-    unary!(log1mexp, tail, [switch.next_down(), switch, switch.next_up()]);
+    let switches =
+        [-3.0, switch.next_down().next_down(), switch.next_down(), switch, switch.next_up()];
+    unary!(log1mexp, tail, switches);
 
     let (min, max) = (f32::MIN, f32::MAX);
     let pairs = [(0.0, -0.0), (-0.0, -0.0), (0.0, 0.0), (inf, inf), (-inf, -inf), (inf, -inf)]
@@ -127,6 +138,6 @@ fn test_log_exp_f32_edges() {
         };
     }
     binary!(logaddexp, logaddexp_tail, [(1.0, -14.0), (1.0, -16.0), (-0.25, -1.5)]);
-    let cancellation = [(-1.0, -1.0), (-1.0, (-1.0_f32).next_up())];
+    let cancellation = [(-1.0, -1.0), (-1.0, (-1.0_f32).next_up()), (-1.0, (-1.0_f32).next_down())];
     binary!(logaddexp2, logaddexp2_tail, cancellation, [(1.0, -21.0), (1.0, -24.0)]);
 }
