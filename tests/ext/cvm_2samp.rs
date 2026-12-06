@@ -88,6 +88,12 @@ fn extreme_unbalanced_tails() {
     // Fourteen orders near complete separation and their reflections exceed this cutoff.
     assert_eq!(sf_cvm_2samp(3, 1023, 9_398_000.0), 28.0 / total);
 
+    for u in [1_097_727_827_440.0, 1_097_727_827_441.0] {
+        assert_eq!(sf_cvm_2samp(2, 524_289, u), 973_822.0 / xsf::comb(524_291_u128, 2) as f64);
+    }
+    assert_eq!(sf_cvm_2samp(12, 300, 12_725_616.0), 3.658_434_754_563_96e-16);
+    assert_eq!(cdf_cvm_2samp(4, 512, 2_824_420.0), 12_529_017.0 / xsf::comb(516_u128, 4) as f64);
+
     // Independent theta-series and pooled-rank polynomial counts beyond the exact budgets.
     xsref::np_assert_allclose!(
         [cdf_cvm_2samp(12, 99_984, 960_566_765_352.0)],
