@@ -28,7 +28,7 @@ Exit with 1 if a domain has
   gains in the others, but a few losses among many gains do not (the inputs of one Sobol net
   are not independent),
 - (d) a new panic,
-- (e) a sampled pair with head error above `LARGE_ERROR` and at least `LARGE_FACTOR`
+- (e) a sampled pair with a finite head error above `LARGE_ERROR` and at least `LARGE_FACTOR`
   times the base error, or with base error below 1 and head error at least 1.
 
 Otherwise exit with 2 if a comparison could not be made: a spec was skipped (a revision that
