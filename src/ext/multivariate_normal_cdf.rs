@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 
 use super::multivariate_t::{bivariate_t_cdf, trivariate_t_cdf_impl};
 use super::multivariate_t_cdf::{T_RELATIVE_TOLERANCE, student_box_probability, student_interval};
-use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, SQRT_TAU, neg_if_odd};
+use crate::utils::{DENORM_MIN, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_TAU, neg_if_odd};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod, two_sum};
 use crate::xsf::{bivariate_normal_cdf, erfdiff, ndtr, ndtri, stdtr, trivariate_normal_cdf};
 
@@ -47,6 +47,8 @@ pub(super) const FACTOR_TAIL: f64 =
 const BOX_POINT_BUDGET: usize = 1 << 15;
 /// Loading-to-residual scale ratio above which to cluster points and use the full budget.
 const NARROW_CONDITIONAL_SCALE_RATIO: f64 = 256.0;
+/// Leading interval width in marginal standard deviations for cubic smoothing under EP.
+const EP_CUBIC_WIDTH: f64 = 2.0;
 /// Budget for conditional normal evaluations: a full 2^14-point level in 13 integration
 /// dimensions fits the benchmark timing window.
 const CONDITIONAL_EVALUATION_BUDGET: usize = 13 << 14;
@@ -1028,6 +1030,7 @@ pub(super) fn integrate_box(
         radial,
         initial,
         proposal: &[],
+        ep_cubic: false,
         narrow,
         quantiles: vec![0.0; n - 1],
     };
@@ -1045,6 +1048,7 @@ pub(super) fn integrate_box(
             integrand.initial =
                 Some(bounds[0].conditional_normal(chol[0] * first.bias, chol[0] * first.scale));
             integrand.proposal = &proposal;
+            integrand.ep_cubic = bounds[0].width > EP_CUBIC_WIDTH * chol[0];
             return shifted_lattice::<false, true>(integrand, budget);
         }
     }
@@ -1090,7 +1094,7 @@ fn ep_proposal(chol: &[f64], bounds: &[StandardizedBounds]) -> Option<Vec<Propos
     let mut mean = vec![0.0; n];
     let mut sites = vec![(0.0, 0.0); n];
     let mut col = vec![0.0; n];
-    // Measured fits settled in 3–7 sweeps. Fall back if an eighth sweep still changes a site.
+    // Track changes in the marginal means and variances for up to eight sweeps.
     for _ in 0..8 {
         let mut delta = 0.0_f64;
         for (i, (tau, eta)) in sites.iter_mut().enumerate() {
@@ -1104,7 +1108,7 @@ fn ep_proposal(chol: &[f64], bounds: &[StandardizedBounds]) -> Option<Vec<Propos
             let h = pa - pb;
             let var = cavity * (1.0 + a * pa - b * pb - h * h);
             // Reject cancellation in the truncated variance or loss of positive cavity precision.
-            if !(var > f64::EPSILON.sqrt() * cavity && var <= cavity && center.is_finite()) {
+            if !(var > SQRT_EPSILON * cavity && var <= cavity && center.is_finite()) {
                 return None;
             }
             let tilted = center + sd * h;
@@ -1124,7 +1128,7 @@ fn ep_proposal(chol: &[f64], bounds: &[StandardizedBounds]) -> Option<Vec<Propos
             }
         }
         // Half of the significand suffices for the importance proposal.
-        if delta <= f64::EPSILON.sqrt() {
+        if delta <= SQRT_EPSILON {
             return proposal_conditionals(chol, &sites);
         }
     }
@@ -1178,6 +1182,7 @@ struct BoxIntegrand<'a> {
     radial: Option<&'a RadialLattice<'a>>,
     initial: Option<TruncatedNormal>,
     proposal: &'a [Proposal],
+    ep_cubic: bool,
     narrow: &'a [f64],
     quantiles: Vec<f64>,
 }
@@ -1227,7 +1232,7 @@ impl BoxIntegrand<'_> {
                 let jac = 4.0 * x.powi(3);
                 weight *= jac + linear * (1.0 - jac);
                 v + linear * (u - v)
-            } else if j == 0 && !radial && !EP {
+            } else if j == 0 && !radial && (!EP || self.ep_cubic) {
                 cubic_coordinate(u, &mut weight)
             } else {
                 (2.0 * u - 1.0).abs()
@@ -1235,7 +1240,7 @@ impl BoxIntegrand<'_> {
             let y = normal.standard_normal_quantile(v);
             self.quantiles[j] = if EP {
                 let z = shift + proposal[j].scale * y;
-                // The exact Gaussian density ratio corrects the sampled proposal quantile.
+                // Include the interval mass, any Jacobian, and the Gaussian density ratio.
                 log_weight += weight.ln() + proposal[j].scale.ln() + 0.5 * (y - z) * (y + z);
                 weight = 1.0;
                 z
@@ -1285,12 +1290,16 @@ fn shifted_lattice<const CLUSTER: bool, const EP: bool>(
         .collect();
     let mut sums = [0.0; SHIFT_COUNT];
     let sums = &mut sums[..count];
-    let radial_refinement = integrand.radial.map_or(0.0, |radial| radial.refinement);
-    let sharp = integrand
-        .narrow
-        .iter()
-        .copied()
-        .fold(radial_refinement, f64::max);
+    let sharp = if CLUSTER {
+        let radial_refinement = integrand.radial.map_or(0.0, |radial| radial.refinement);
+        integrand
+            .narrow
+            .iter()
+            .copied()
+            .fold(radial_refinement, f64::max)
+    } else {
+        0.0
+    };
     let limit = 1 << (budget / count).ilog2();
     // The shifted estimates can all miss a narrow peak. Use the full level in that case.
     let mut end = if !radial && sharp > 0.0 {
