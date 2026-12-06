@@ -80,7 +80,9 @@ fn distribution(n: i32, x: f64, sf: bool) -> f64 {
         (0.0, false)
     } else if x >= 1.0 {
         (0.0, true)
-    } else if let Some(p) = (n > 2).then(lower_join).flatten() {
+    } else if n > 2
+        && let Some(p) = lower_join()
+    {
         (p, false)
     } else if t <= 1.0 {
         (ruben_lower(n, x), false)

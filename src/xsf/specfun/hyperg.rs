@@ -448,8 +448,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                         hyp1f1_series::<true>(original_a, b, original_z, C64::ONE, 0.0, None)
                     })
                     .filter(|&(sum, err)| sum.is_finite() && err.is_finite());
-                if let Some((sum, _)) =
-                    neg_b_series.filter(|&(sum, err)| err <= SKIP_RECURRENCE_TOL * sum.norm())
+                if let Some((sum, err)) = neg_b_series
+                    && err <= SKIP_RECURRENCE_TOL * sum.norm()
                 {
                     return sum;
                 }
@@ -570,8 +570,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                     // Unlike in xsf (scipy/scipy#5349), the series (DLMF 13.2.2) replaces the
                     // forward recurrence in a above if they differ by more than twice the
                     // series' error bound.
-                    if let Some((s, _)) =
-                        series.filter(|&(s, err)| !chg.is_finite() || (chg - s).norm() > 2.0 * err)
+                    if let Some((s, err)) = series
+                        && (!chg.is_finite() || (chg - s).norm() > 2.0 * err)
                     {
                         chg = s;
                     }
@@ -2242,7 +2242,9 @@ fn chgm_fallback(
     {
         let m = |b| chgm_series(a, b, x, x0).map_or(f64::NAN, |(hg, _)| hg);
         let rec = hyp1f1_b_recurrence(a, b, x, n as i32, m);
-        if let Some((r, _)) = rec.filter(|&(r, err)| (r - hg).abs() > 2.0 * err * r.abs()) {
+        if let Some((r, err)) = rec
+            && (r - hg).abs() > 2.0 * err * r.abs()
+        {
             return Some(r);
         }
     }
@@ -2449,7 +2451,8 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
         && a.is_finite()
         && b.is_finite()
         && x.is_finite()
-        && let Some((hg, _)) = chgm_series(a, b, x, x0).filter(|&(hg, _)| b > 0.0 || hg.is_finite())
+        && let Some((hg, _)) = chgm_series(a, b, x, x0)
+        && (b > 0.0 || hg.is_finite())
     {
         return hg;
     }
@@ -2544,13 +2547,17 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
     // Unlike in xsf (scipy/xsf#365), if `direct`, the series above (at a itself) if accurate, else
     // for x < 0 the one without DLMF 13.2.39, else an overflow
     if direct && !accurate {
-        let hg = (x0 < 0.0).then(|| chgm_series(a1, b, x0, 0.0)).flatten();
-        if let Some((hg, _)) = hg.filter(half_accurate) {
-            return hg;
+        if x0 < 0.0
+            && let Some(result) = chgm_series(a1, b, x0, 0.0)
+            && half_accurate(&result)
+        {
+            return result.0;
         }
         // and |e^x0 M| > MAX too if the series with that factor also overflows
-        let hg = overflow.then(|| chgm_series(a, b, x, x0)).flatten();
-        if let Some((hg, _)) = hg.filter(|(hg, _)| hg.is_infinite()) {
+        if overflow
+            && let Some((hg, _)) = chgm_series(a, b, x, x0)
+            && hg.is_infinite()
+        {
             return hg;
         }
         // DLMF 13.4.1: 0 < M(a, b, x) <= I_s(a, b - a) + e^(s x) for x < 0 < a < b, s in [0, 1]
@@ -2708,7 +2715,7 @@ pub(crate) fn chgu(
         {
             // Keep the existing result when it already agrees to 12 digits.
             if let Some(value) = chgul_exact_polynomial(x, a, b, hu.is_normal())
-                .filter(|&value| (value - hu).abs() > 1e-12 * value.abs())
+                && (value - hu).abs() > 1e-12 * value.abs()
             {
                 (hu, id) = (value, ID_MIN);
             }
@@ -2874,7 +2881,9 @@ pub(crate) fn chgu(
     // flag it (as no method does better), and isn't compared above (where it would favor other
     // methods that cancel to a normal U, e.g. `chgus` near U(167.7, -4, 1.22) = 4.9e-318)
     *digits = super::subnormal_digits(hu, id.into()) as i32;
-    if let Some(id_result) = id_rec_result.filter(|_| hu.is_finite()) {
+    if let Some(id_result) = id_rec_result
+        && hu.is_finite()
+    {
         *digits_rec = super::subnormal_digits(hu, id.max(id_result).into()) as i32;
     }
     hu

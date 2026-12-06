@@ -1042,11 +1042,12 @@ fn rj_nested<T: Num>(
     // Unlike in xsf, complex arguments are also upscaled if `delta` underflows in the loop: its
     // `R_C` terms need the precision of `delta`. Not if that takes them out of the domain, where a
     // subnormal imaginary part counts as 0.
-    if !real && underflows_in_loop((p - x) * (p - y) * (p - z)) {
-        let out = common::upscale_factor(&args).map(rescaled);
-        if let Some(out) = out.filter(|out| out.0 != ExitStatus::BadArgs) {
-            return out;
-        }
+    if !real
+        && underflows_in_loop((p - x) * (p - y) * (p - z))
+        && let Some(out) = common::upscale_factor(&args).map(rescaled)
+        && out.0 != ExitStatus::BadArgs
+    {
+        return out;
     }
     let in_domain = || {
         let mut xyz = [x, y, z];

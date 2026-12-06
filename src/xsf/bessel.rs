@@ -1301,9 +1301,8 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32) -> C64 {
     let cut = z.re < 0.0;
     let axis = hankel_axis_coefficients(v, z, kode, m, sign < 0);
     let jy = axis.and_then(|_| bessel_jy_large_order(v, x));
-    if let Some(value) = axis
-        .zip(jy)
-        .and_then(|(coeffs, jy)| hankel_from_axis_jy(coeffs, jy))
+    if let (Some(coeffs), Some(jy)) = (axis, jy)
+        && let Some(value) = hankel_from_axis_jy(coeffs, jy)
     {
         return value;
     }
@@ -1348,7 +1347,9 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32) -> C64 {
     if hankel_small_real_part(cy) {
         let j = if v == 1.0 {
             bessel_j1(x)
-        } else if let Some((j, _)) = jy.filter(|(j, _)| j.is_finite()) {
+        } else if let Some((j, _)) = jy
+            && j.is_finite()
+        {
             j
         } else if let Some(j) = (v < LARGE_ORDER_MIN_V)
             .then(|| bessel_j_axis_wronskian(v, x, cy.im.abs()))

@@ -1529,8 +1529,13 @@ fn hyp2f1_euler(
     // Unlike in xsf, for a tiny `c` if neither `y` nor `euler` is finite, the polynomial (last,
     // as the paths above can be more accurate)
     let rescue = tiny_c && !y.is_finite() && !euler.is_finite();
-    let poly = rescue.then(|| hyp2f1_poly_dd(c - a, c - b, c, x)).flatten();
-    poly.and_then(rescale).unwrap_or(euler)
+    if rescue
+        && let Some(poly) = hyp2f1_poly_dd(c - a, c - b, c, x)
+        && let Some(value) = rescale(poly)
+    {
+        return value;
+    }
+    euler
 }
 
 /// Apply the gamma coefficients to the inner values multiplied by their powers of `-x`.
@@ -2130,7 +2135,8 @@ fn hypok(
 
     // Unlike in xsf, the result of `hyp2f1_recur` instead if its error bound is below the
     // estimate of `y`, or shows `y` to be less accurate.
-    if let Some((alt, bound)) = saved.filter(|&(_, e)| e < HYP2F1_LOST)
+    if let Some((alt, bound)) = saved
+        && bound < HYP2F1_LOST
         && (!(err_full <= bound) || less_accurate(y, alt, bound))
     {
         return alt;

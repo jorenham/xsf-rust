@@ -957,15 +957,12 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     if polynomial.is_some_and(Estimate::is_accurate) {
         return polynomial;
     }
-    if z == 1.0 && degree.is_finite() {
-        let arrays = a
-            .as_slice()
-            .try_into()
-            .ok()
-            .zip(b.as_slice().try_into().ok());
-        if let Some(estimate) = arrays.and_then(|(a, b)| hyp4f3_racah(a, b)) {
-            return Some(estimate);
-        }
+    if z == 1.0
+        && degree.is_finite()
+        && let (Ok(a), Ok(b)) = (a.as_slice().try_into(), b.as_slice().try_into())
+        && let Some(estimate) = hyp4f3_racah(a, b)
+    {
+        return Some(estimate);
     }
     // the xsf functions are NaN where they are inaccurate
     let xsf = |y: f64| exact(y).filter(|_| !y.is_nan());

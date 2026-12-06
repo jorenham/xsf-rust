@@ -68,7 +68,9 @@ pub(crate) fn fdtrc(a: f64, b: f64, x: f64) -> f64 {
     } else if b == f64::INFINITY {
         // Unlike in xsf, where `w` is NaN: the chi-square survival function of `a x`, the limit
         fdtr_chi2(a, x).1
-    } else if let Some((q, _)) = fdtr_tiny_y(b, a, 1.0 / x).filter(|_| x >= f64::MIN_POSITIVE) {
+    } else if let Some((q, _)) = fdtr_tiny_y(b, a, 1.0 / x)
+        && x >= f64::MIN_POSITIVE
+    {
         // Unlike in xsf, likewise `fdtr(b, a, 1 / x)` if `a x / b` is subnormal
         q
     } else if let Some((_, q)) = fdtr_tiny_w(a, b, x, w) {
