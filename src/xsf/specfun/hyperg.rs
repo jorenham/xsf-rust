@@ -1077,6 +1077,10 @@ trait Term: Copy + Default + Mul<f64, Output = Self> {
     /// the relative precision `2 u` of the error bound
     const EPS: f64;
     fn norm(self) -> f64;
+    /// Whether `term_norm > EPS * self.norm()` surely holds, by a test cheaper than the norm.
+    fn surely_unconverged(self, _term_norm: f64) -> bool {
+        false
+    }
     /// `sum += self`, with the Kahan compensation `comp` for `f64` and `C64`
     fn add_to(self, sum: &mut Self, comp: &mut Self);
 }
@@ -1095,6 +1099,10 @@ impl Term for C64 {
     const EPS: f64 = f64::EPSILON;
     fn norm(self) -> f64 {
         C64::norm(self)
+    }
+    fn surely_unconverged(self, term_norm: f64) -> bool {
+        // The Euclidean norm is at most sqrt(2) times the largest component.
+        term_norm > Self::EPS * (2.0 * self.linf_norm())
     }
     fn add_to(self, sum: &mut Self, comp: &mut Self) {
         kahan_step(sum, comp, self);
@@ -1257,6 +1265,10 @@ fn hyp1f1_sum<T: Term, const NEG_B_TRIAL: bool>(
             let s = s.exp();
             (t, tn, sum, comp, err) = (t * s, tn * s, sum * s, comp * s, err * s);
             norm = tn.norm();
+        }
+        // Negative-b trials also need the sum norm to decide when to keep a partial sum.
+        if !NEG_B_TRIAL && !last && sum.surely_unconverged(norm) {
+            continue;
         }
         let sum_norm = sum.norm();
         let converged = last || norm <= T::EPS * sum_norm;
