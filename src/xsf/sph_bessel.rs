@@ -247,7 +247,7 @@ fn finite_or(out: C64, fallback: impl FnOnce() -> Option<C64>) -> C64 {
     fallback().unwrap_or(out)
 }
 
-// Unlike in xsf, reuse the overflow recurrence's value and derivative.
+// Share the overflow result for order n.
 fn sph_bessel_yk_jac(
     n: i64,
     z: C64,
@@ -325,13 +325,6 @@ fn sph_bessel_overflow(
     let m = exp2(z).min(0);
     let w = z.ldexp(-m);
     let rw = C64::ONE / w;
-    let shift = |g: C64| {
-        if m >= f64::MIN_EXP - 1 {
-            g * pow2(m)
-        } else {
-            g.ldexp(m)
-        }
-    };
     // The partwise bound `|a b|` for `a >= 0`
     let abs_mul = |a: C64, b: C64| {
         let (re, im) = (b.re.abs(), b.im.abs());
@@ -404,8 +397,8 @@ fn sph_bessel_overflow(
         (0..n).fold(init, |((g_m1, g_0, e), (a_m1, a_0, e_a)), k| {
             let (c, t) = ((2 * k + 1) as f64, tiny(e - e_a));
             (
-                rescale(shift(g_0), c * g_0 * rw + s * shift(g_m1), e),
-                rescale(shift(a_0) + t, c * abs_mul(a_0, rw) + shift(a_m1) + t, e_a),
+                rescale(g_0.ldexp(m), c * g_0 * rw + s * g_m1.ldexp(m), e),
+                rescale(a_0.ldexp(m) + t, c * abs_mul(a_0, rw) + a_m1.ldexp(m) + t, e_a),
             )
         });
 
@@ -420,8 +413,8 @@ fn sph_bessel_overflow(
         let e = e + i64::from(de - m) + q as i64;
         c64(part(g.re, min.min(tol_a * a.re), e), part(g.im, min.min(tol_a * a.im), e))
     };
-    let dg = -s * shift(g_m1) - np1(n) * g_0 * rw;
-    let da = shift(a_m1) + np1(n) * abs_mul(a_0, rw);
+    let dg = -s * g_m1.ldexp(m) - np1(n) * g_0 * rw;
+    let da = a_m1.ldexp(m) + np1(n) * abs_mul(a_0, rw);
     Some((scale(g_0, a_0, e), scale(dg, da, e - i64::from(m))))
 }
 
