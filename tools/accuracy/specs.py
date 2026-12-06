@@ -6444,6 +6444,126 @@ for f, r in [
         note="elem" if f.endswith("_all") else "",
     )
 
+section("Noncentral hypergeometric", 3)
+
+
+def fisher_mode(m, n, draws, odds):
+    a, b = max(0, draws - (m - n)), min(n, draws)
+    while a < b:
+        k = (a + b) // 2
+        if odds * (n - k) * (draws - k) > (k + 1) * (m - n - draws + k + 1):
+            a = k + 1
+        else:
+            b = k
+    return a
+
+
+def r_fisher(x, m, n, draws, odds, kind):
+    x, m, n, draws = map(int, (x, m, n, draws))
+    offset = m - n - draws
+    lo, hi = max(0, -offset), min(n, draws)
+    a, b = {"pmf": (x, x), "cdf": (lo, x), "sf": (x + 1, hi)}[kind]
+    if m <= 10**5:
+        num, den = float(odds).as_integer_ratio()
+        # Clear the common denominator den**(hi-lo) after factoring out odds**lo.
+        w = math.comb(n, lo) * math.comb(m - n, draws - lo) * den ** (hi - lo)
+        total, part = w, w if a <= lo <= b else 0
+        for k in range(lo, hi):
+            w = (w * ((n - k) * (draws - k) * num)) // (
+                (k + 1) * (offset + k + 1) * den
+            )
+            total += w
+            if a <= k + 1 <= b:
+                part += w
+        q = Fraction(part, total)
+        return mp.mpf(q.numerator) / q.denominator
+
+    mode = fisher_mode(m, n, draws, odds)
+    log_odds = mp.log(odds)
+
+    def log_weight(k):
+        return k * log_odds - mp.fsum(
+            mp.loggamma(j + 1) for j in (k, n - k, draws - k, offset + k)
+        )
+
+    anchor = log_weight(mode)
+
+    def interval(a, b):
+        if a > b:
+            return mp.mpf(0)
+        center = min(max(mode, a), b)
+        s = mp.mpf(1)
+        cutoff = mp.eps / (b - a + 1)
+        for step, end in [(-1, a), (1, b)]:
+            w = mp.mpf(1)
+            for k in range(center, end, step):
+                j = min(k, k + step)
+                r = (odds * ((n - j) * (draws - j))) / ((j + 1) * (offset + j + 1))
+                w = w * r if step > 0 else w / r
+                if w < cutoff:
+                    break
+                s += w
+        return s * mp.exp(log_weight(center) - anchor)
+
+    return interval(a, b) / interval(lo, hi)
+
+
+def fisher_domain(pop: Dist, region: str, count: int, *, wide: bool = False) -> Domain:
+    odds = LU(1e-3, 1e3)
+
+    def sample(rng: Random) -> tuple[float, ...]:
+        m = int(pop.sample(rng))
+        n = rng.randint(m // 4, 3 * m // 4) if wide else rng.randint(1, min(m, 1024))
+        draws = rng.randint(1, m)
+        lo, hi = max(0, draws - (m - n)), min(n, draws)
+        w = odds.sample(rng)
+        if region == "support":
+            x = rng.randint(lo, hi)
+        else:
+            mode = fisher_mode(m, n, draws, w)
+            # Approximate the width using the curvature at the mode.
+            sd = 1 / math.sqrt(
+                sum(
+                    1 / (k + 1)
+                    for k in (mode, n - mode, draws - mode, m - n - draws + mode)
+                )
+            )
+            z = (
+                rng.uniform(-3, 3)
+                if region == "bulk"
+                else rng.choice((-1, 1)) * rng.uniform(5, 35)
+            )
+            x = min(max(round(mode + z * sd), lo), hi)
+        return x, m, n, draws, w
+
+    reds = "[M/4, 3M/4]" if wide else "[1, min(M, 1024)]"
+    return D(
+        sampler=sample,
+        label=f"M in {pop.desc()}, n in {reds}, odds in {odds.desc()}, x in {region}",
+        pretty=f"{nobreak('M', IN, pop.pretty())}"
+        + (" (log)" if isinstance(pop, ILU) else "")
+        + f", {nobreak('n', IN, reds)}, {nobreak('odds', IN, odds.pretty())} (log), x in {region}",
+        n=count,
+    )
+
+
+for kind in ("pmf", "cdf", "sf"):
+    add(
+        f"nchypergeom_fisher_{kind}",
+        "x M n N odds",
+        lambda x, m, n, draws, odds, kind=kind: r_fisher(x, m, n, draws, odds, kind),
+        fisher_domain(Int(1, 100), "support", 1000),
+        fisher_domain(ILU(10**3, 10**5), "bulk", 200),
+        fisher_domain(ILU(10**3, 10**5), "tails", 200),
+        fisher_domain(ILU(10**6, 10**9), "bulk", 200),
+        *(
+            [fisher_domain(ILU(10**6, 10**9), "bulk", 32, wide=True)]
+            if kind == "pmf"
+            else []
+        ),
+        cpp=False,
+    )
+
 section("Null distributions")
 
 section("Ansari-Bradley", 3)

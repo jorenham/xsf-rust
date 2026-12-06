@@ -323,6 +323,14 @@
 //! | [`poisson_binom_pmf_all`] | Full probability mass function        |
 //! | [`poisson_binom_cdf_all`] | Full cumulative distribution function |
 //!
+//! ## Noncentral hypergeometric
+//!
+//! | Function                  | Description                               |
+//! | ------------------------- | ----------------------------------------- |
+//! | [`nchypergeom_fisher_pmf`]  | Fisher's probability mass function       |
+//! | [`nchypergeom_fisher_cdf`]  | Fisher's cumulative distribution function |
+//! | [`nchypergeom_fisher_sf`]   | Fisher's survival function               |
+//!
 //! # Null distributions
 //!
 //! ## Ansari-Bradley

@@ -158,6 +158,9 @@ FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
     "softmax": (each(lambda j, *x: sp.softmax(x)[int(j)]), OWN),
     "log_softmax": (each(lambda j, *x: sp.log_softmax(x)[int(j)]), OWN),
     "poisson_binom_cdf": (each(lambda k, *p: st.poisson_binom.cdf(k, p)), XSF),
+    "nchypergeom_fisher_pmf": (cols(st.nchypergeom_fisher.pmf, ints=(0, 1, 2, 3)), OWN),
+    "nchypergeom_fisher_cdf": (cols(st.nchypergeom_fisher.cdf, ints=(0, 1, 2, 3)), OWN),
+    "nchypergeom_fisher_sf": (cols(st.nchypergeom_fisher.sf, ints=(0, 1, 2, 3)), OWN),
 }
 
 

@@ -631,6 +631,15 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
         ("mannwhitneyuc", &[m, n, u]) => xsf::mannwhitneyuc(m as i32, n as i32, u),
         ("kendalltau", &[n, d]) => xsf::kendalltau(n as i32, d),
         ("kendalltauc", &[n, d]) => xsf::kendalltauc(n as i32, d),
+        ("nchypergeom_fisher_pmf", &[x, m, n, draws, odds]) => {
+            xsf::nchypergeom_fisher_pmf(x, m, n, draws, odds)
+        },
+        ("nchypergeom_fisher_cdf", &[x, m, n, draws, odds]) => {
+            xsf::nchypergeom_fisher_cdf(x, m, n, draws, odds)
+        },
+        ("nchypergeom_fisher_sf", &[x, m, n, draws, odds]) => {
+            xsf::nchypergeom_fisher_sf(x, m, n, draws, odds)
+        },
         // Kolmogorov-Smirnov distributions
         ("smirnov", &[n, x]) => xsf::smirnov(n as i32, x),
         ("smirnovc", &[n, x]) => xsf::smirnovc(n as i32, x),
