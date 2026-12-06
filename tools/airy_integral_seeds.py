@@ -72,6 +72,7 @@ def main() -> None:
         "/// The integrals use 1F2 in 320-bit Arb, and the slopes and curvatures use Arb's Airy"
     )
     print("/// functions and their derivatives. See `tools/airy_integral_seeds.py`.")
+    print("#[rustfmt::skip]")
     print(f"const SEEDS: [[[f64; 3]; 4]; {rows}] = [")
     low = []
     for left, bi_anchor in zip(anchors, bi_anchors, strict=True):
@@ -84,7 +85,7 @@ def main() -> None:
         nai, dnai, _, _ = (-a).airy()
         _, _, nbi, dnbi = b.airy()
         low_row = []
-        print("    [")
+        seed_row = []
         for f, y, dy in (
             (ap, ai, dai),
             (bp, bi, dbi),
@@ -93,8 +94,8 @@ def main() -> None:
         ):
             hi = rounded(f)
             low_row.append(f64(rounded(f - hi)))
-            print(f"        [{f64(hi)}, {f64(rounded(y))}, {f64(rounded(dy))}],")
-        print("    ],")
+            seed_row.append(f"[{f64(hi)}, {f64(rounded(y))}, {f64(rounded(dy))}]")
+        print(f"    [{', '.join(seed_row)}],")
         low.append(", ".join(low_row))
     print("];\n")
     print(
