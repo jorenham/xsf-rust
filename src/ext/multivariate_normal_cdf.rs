@@ -13,6 +13,8 @@ pub(super) const U: f64 = 0.5 * f64::EPSILON;
 const SCHUR_FLOOR: f64 = U * U * U;
 /// Number of independently shifted copies of the integration sequence.
 const SHIFT_COUNT: usize = 8;
+/// Four shifts met the stopping rule with fewer evaluations on the rare-box survey.
+const EP_SHIFT_COUNT: usize = 4;
 /// Initial number of points per shift before estimating the integration error.
 pub(super) const INITIAL_POINTS_PER_SHIFT: usize = 1 << 7;
 /// Absolute tolerance for the specialized trivariate normal CDF.
@@ -1054,35 +1056,33 @@ pub(super) fn integrate_box(
         normal_narrow = normal_narrow_weights(chol, n);
         &normal_narrow
     };
-    let mut integrand = BoxIntegrand {
+    // Below the absolute tolerance the first marginal already bounds the entire integral.
+    // Small pivot masses in fully bounded boxes are where the proposal improved convergence.
+    let proposal = if let Some(normal) = initial
+        && (5..=20).contains(&n)
+        && (BOX_ABSOLUTE_TOLERANCE[0]..=0.5).contains(&normal.mass)
+        && bounds.iter().all(|b| b.width.is_finite())
+        && !narrow.contains(&1.0)
+    {
+        ep_proposal(chol, bounds).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let initial = proposal.first().map_or(initial, |first| {
+        Some(bounds[0].conditional_normal(chol[0] * first.bias, chol[0] * first.scale))
+    });
+    let integrand = BoxIntegrand {
         chol,
         bounds,
         radial,
         initial,
-        proposal: &[],
-        ep_cubic: false,
+        proposal: &proposal,
+        cubic_first: radial.is_none()
+            && (proposal.is_empty() || bounds[0].width > EP_CUBIC_WIDTH * chol[0]),
         narrow,
         quantiles: vec![0.0; n - 1],
     };
-    if radial.is_some() || narrow.contains(&1.0) {
-        return shifted_lattice::<true, false>(integrand, budget);
-    }
-    // At n = 5–20 the first pivot mass separated early stops (< 1/2) from wider boxes.
-    // Below the absolute tolerance even this marginal bounds the entire integral.
-    if (5..=20).contains(&n)
-        && (BOX_ABSOLUTE_TOLERANCE[0]..=0.5).contains(&initial.unwrap().mass)
-        && bounds.iter().all(|b| b.width.is_finite())
-    {
-        if let Some(proposal) = ep_proposal(chol, bounds) {
-            let first = &proposal[0];
-            integrand.initial =
-                Some(bounds[0].conditional_normal(chol[0] * first.bias, chol[0] * first.scale));
-            integrand.proposal = &proposal;
-            integrand.ep_cubic = bounds[0].width > EP_CUBIC_WIDTH * chol[0];
-            return shifted_lattice::<false, true>(integrand, budget);
-        }
-    }
-    shifted_lattice::<false, false>(integrand, budget)
+    shifted_lattice(integrand, budget)
 }
 
 /// Full clustering weight for each coordinate whose residual is tiny next to its largest loading.
@@ -1212,21 +1212,18 @@ struct BoxIntegrand<'a> {
     radial: Option<&'a RadialLattice<'a>>,
     initial: Option<TruncatedNormal>,
     proposal: &'a [Proposal],
-    ep_cubic: bool,
+    cubic_first: bool,
     narrow: &'a [f64],
     quantiles: Vec<f64>,
 }
 
 impl BoxIntegrand<'_> {
-    fn evaluate<const CLUSTER: bool, const EP: bool>(
-        &mut self,
-        coordinate: impl Fn(usize) -> f64,
-    ) -> f64 {
+    fn evaluate(&mut self, coordinate: impl Fn(usize) -> f64) -> f64 {
         let proposal = self.proposal;
+        let ep = !proposal.is_empty();
         let mut weight = 1.0;
-        let radial = CLUSTER && self.radial.is_some();
-        let (s, mut normal) = if radial {
-            let radial = self.radial.unwrap();
+        let radial = self.radial.is_some();
+        let (s, mut normal) = if let Some(radial) = self.radial {
             let s = (radial.sample)(coordinate(0), &mut weight);
             (
                 s,
@@ -1237,7 +1234,7 @@ impl BoxIntegrand<'_> {
         } else {
             (1.0, self.initial.unwrap())
         };
-        let mut shift = if EP { proposal[0].bias } else { 0.0 };
+        let mut shift = if ep { proposal[0].bias } else { 0.0 };
         let mut log_weight = 0.0;
         weight *= normal.mass;
         for (j, bound) in self.bounds[1..].iter().enumerate() {
@@ -1245,10 +1242,11 @@ impl BoxIntegrand<'_> {
                 break;
             }
             let u = coordinate(j + usize::from(radial));
-            let v = if CLUSTER && self.narrow[j] > 0.0 {
+            let w = self.narrow[j];
+            let v = if w > 0.0 {
                 // Move the fold of the uniform tent to zero as clustering reaches full
                 // strength.
-                let linear = 1.0 - self.narrow[j];
+                let linear = 1.0 - w;
                 let fold = 0.5 * linear;
                 let u = if u < fold {
                     1.0 - u / fold
@@ -1262,13 +1260,13 @@ impl BoxIntegrand<'_> {
                 let jac = 4.0 * x.powi(3);
                 weight *= jac + linear * (1.0 - jac);
                 v + linear * (u - v)
-            } else if j == 0 && !radial && (!EP || self.ep_cubic) {
+            } else if j == 0 && self.cubic_first {
                 cubic_coordinate(u, &mut weight)
             } else {
                 (2.0 * u - 1.0).abs()
             };
             let y = normal.standard_normal_quantile(v);
-            self.quantiles[j] = if EP {
+            self.quantiles[j] = if ep {
                 let z = shift + proposal[j].scale * y;
                 // Include the interval mass, any Jacobian, and the Gaussian density ratio.
                 log_weight += weight.ln() + proposal[j].scale.ln() + 0.5 * (y - z) * (y + z);
@@ -1280,9 +1278,13 @@ impl BoxIntegrand<'_> {
             let i = j + 1;
             let n = self.bounds.len();
             let row = &self.chol[i * n..=i * n + i];
-            let mut mean = dot(&row[..i], &self.quantiles);
+            let mut mean = row[..i]
+                .iter()
+                .zip(&self.quantiles)
+                .map(|(l, y)| l * y)
+                .sum::<f64>();
             let mut scale = row[i];
-            if EP {
+            if ep {
                 shift = proposal[i].bias + dot(&proposal[i].coeff, &self.quantiles);
                 mean += scale * shift;
                 scale *= proposal[i].scale;
@@ -1291,7 +1293,7 @@ impl BoxIntegrand<'_> {
             normal = bound.conditional_normal(mean, scale);
             weight *= normal.mass;
         }
-        if EP {
+        if ep {
             (log_weight + weight.ln()).exp()
         } else {
             weight
@@ -1300,19 +1302,17 @@ impl BoxIntegrand<'_> {
 }
 
 /// Refine randomly shifted lattices until their spread meets the tolerance or the budget.
-fn shifted_lattice<const CLUSTER: bool, const EP: bool>(
-    mut integrand: BoxIntegrand<'_>,
-    budget: usize,
-) -> f64 {
+fn shifted_lattice(mut integrand: BoxIntegrand<'_>, budget: usize) -> f64 {
+    let ep = !integrand.proposal.is_empty();
     let radial = integrand.radial.is_some();
     let d = integrand.bounds.len() - 1 + usize::from(radial);
     let steps = (d > LATTICE_MULTIPLIERS.len()).then(|| richtmyer_steps(d));
     // A fixed seed and SplitMix64 shifts make the batch estimates reproducible.
     let mut seed = 0_u64;
-    // Four shifts gave earlier adaptive stops on the gated boxes.
+    let shift_count = if ep { EP_SHIFT_COUNT } else { SHIFT_COUNT };
     let (count, relative_tolerance) = integrand
         .radial
-        .map_or((if EP { 4 } else { SHIFT_COUNT }, BOX_RELATIVE_TOLERANCE), |radial| {
+        .map_or((shift_count, BOX_RELATIVE_TOLERANCE), |radial| {
             (radial.shift_count, radial.relative_tolerance)
         });
     let shifts: Vec<_> = (0..count * d)
@@ -1320,16 +1320,12 @@ fn shifted_lattice<const CLUSTER: bool, const EP: bool>(
         .collect();
     let mut sums = [0.0; SHIFT_COUNT];
     let sums = &mut sums[..count];
-    let sharp = if CLUSTER {
-        let radial_refinement = integrand.radial.map_or(0.0, |radial| radial.refinement);
-        integrand
-            .narrow
-            .iter()
-            .copied()
-            .fold(radial_refinement, f64::max)
-    } else {
-        0.0
-    };
+    let radial_refinement = integrand.radial.map_or(0.0, |radial| radial.refinement);
+    let sharp = integrand
+        .narrow
+        .iter()
+        .copied()
+        .fold(radial_refinement, f64::max);
     let limit = 1 << (budget / count).ilog2();
     // The shifted estimates can all miss a narrow peak. Use the full level in that case.
     let mut end = if !radial && sharp > 0.0 {
@@ -1354,7 +1350,7 @@ fn shifted_lattice<const CLUSTER: bool, const EP: bool>(
                     };
                     (t + offset[j]).fract()
                 };
-                *sum += integrand.evaluate::<CLUSTER, EP>(coordinate);
+                *sum += integrand.evaluate(coordinate);
             }
         }
         let means = sums.iter().map(|sum| sum / end as f64);
