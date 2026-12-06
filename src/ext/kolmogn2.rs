@@ -247,16 +247,26 @@ fn diagonal_work(m: i64, n: i64) -> i64 {
     (m + 1) * (n + 1) + DIAGONAL_SETUP_COST * (m + n)
 }
 
-/// Bound rank work by charging n kernel terms and setup per band state at each checkpoint.
+/// Bound rank work using the states at boundary crossings and their kernel lengths.
 fn rank_cutoff(n: i64, a: i64, b: i64) -> i64 {
     const SETUP_COST: i64 = 4;
-    // At most 2*n+1 checkpoints, each with at most 1+floor(2*k/(a+b)) states.
-    let w = RANK_KERNEL_WORK_LIMIT / (n + SETUP_COST) / (2 * n + 1);
-    if w > n {
-        a * n
-    } else {
-        (w * (a + b) - 1).div_euclid(2)
+    // Each kernel step updates the norm and the weighted sum.
+    const KERNEL_STEP_COST: i64 = 2;
+    let kernel = KERNEL_STEP_COST * n;
+    // Reserve work for the terminal checkpoint, which visits just the state n.
+    let pair_limit = (RANK_KERNEL_WORK_LIMIT - kernel - SETUP_COST) / (kernel + 2 * SETUP_COST);
+    // A crossing pins one edge, leaving at most floor((2*k+b)/(a+b)) states.
+    for w in 1..=n {
+        // Offset i from the pinned edge visits counts i+1..=n or 0..n-i.
+        // Pair j and n-j to bound their kernel steps by n in total.
+        // Here k >= a*(w/2), clipping at least w/2 crossings from each family.
+        let clipped = w / 2;
+        let pairs = (w * (2 * n + 1 - w) - clipped * (clipped + 1)) / 2;
+        if pairs > pair_limit {
+            return (w * (a + b) - b - 1) / 2;
+        }
     }
+    a * n
 }
 
 /// Blend in probability space. Integrating a linear weight from p0 to 2*p0 gives two monotone
@@ -289,6 +299,15 @@ fn rank_count_tail(m: i64, n: i64, a: i64, b: i64, k: i64, upper: bool, sf: bool
     /// Mode weight leaves room for multiplication by the scaled row and summation.
     const HYPERGEOMETRIC_MODE_WEIGHT: f64 = pow2(f64::MAX_EXP / 4);
 
+    // Both integers fit in f64. Recover the quotient's rounding error with an FMA.
+    let ratio = |num: i64, den: i64| {
+        let (num, den) = (num as f64, den as f64);
+        let hi = num / den;
+        Dd {
+            hi,
+            lo: (-hi).mul_add(den, num) / den,
+        }
+    };
     let period = a + b;
     let mut stops = Vec::with_capacity((2 * n + 1) as usize);
     stops.push(m + n);
@@ -325,15 +344,13 @@ fn rank_count_tail(m: i64, n: i64, a: i64, b: i64, k: i64, upper: bool, sf: bool
             let mut weight = norm;
             let first = (j - prev).max(0);
             for h in (first + 1..=mode).rev() {
-                weight =
-                    weight * (h * (prev - j + h)) as f64 / ((span - h + 1) * (j - h + 1)) as f64;
+                weight = weight * ratio(h * (prev - j + h), (span - h + 1) * (j - h + 1));
                 norm = norm + weight;
                 sum = sum + weight * value(j - h + 1);
             }
             weight = Dd::new(HYPERGEOMETRIC_MODE_WEIGHT);
             for h in mode..span.min(j) {
-                weight =
-                    weight * ((span - h) * (j - h)) as f64 / ((h + 1) * (prev - j + h + 1)) as f64;
+                weight = weight * ratio((span - h) * (j - h), (h + 1) * (prev - j + h + 1));
                 norm = norm + weight;
                 sum = sum + weight * value(j - h - 1);
             }

@@ -123,6 +123,13 @@ fn unbalanced_rank_counts() {
 }
 
 #[test]
+fn rank_band_work_limit() {
+    // Independent integer path count at a threshold with short rank kernels.
+    let cdf = 3.220_628_051_550_791_6e-27;
+    assert!((kolmogn2(400_001, 240, 0.0084) / cdf - 1.0).abs() < 1e-12);
+}
+
+#[test]
 fn flat_lattice_steps() {
     let m = i32::MAX;
     let lcm = 2.0 * f64::from(m);
