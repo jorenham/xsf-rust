@@ -56,6 +56,16 @@ fn integral_and_small_tail() {
 }
 
 #[test]
+fn subnormal_rounding() {
+    // Two red draws have probability 2*w*w/((1+2*w)*(1+w)).
+    let odds = 1.111_379_374_742_539e-162_f64;
+    for (w, bits) in [(f64::from_bits(odds.to_bits() - 1), 0), (odds, 1)] {
+        assert_eq!(pmf(2.0, 3.0, 2.0, 2.0, w).to_bits(), bits);
+        assert_eq!(sf(1.0, 3.0, 2.0, 2.0, w).to_bits(), bits);
+    }
+}
+
+#[test]
 fn monotone_tails() {
     for odds in [0.02, 2.0, 80.0] {
         let (mut prev_p, mut prev_q) = (0.0, 1.0);

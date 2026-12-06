@@ -1,6 +1,6 @@
 use super::ln_dd;
 use super::nchypergeom_fisher::{Probability, SUM_TOL, add_weight, fisher, support, weight_ratio};
-use crate::utils::pow2;
+use crate::utils::{MIN_SUBNORMAL_EXP, pow2};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::lgam_stirling_corr;
 
@@ -18,6 +18,8 @@ fn recursive(
     mass: bool,
     lower: bool,
 ) -> f64 {
+    /// Keep both words normal near half the smallest subnormal.
+    const EXP: i32 = 3 * (f64::MIN_EXP - MIN_SUBNORMAL_EXP);
     /// Halve the binary64 exponent range before multiplying large odds by counts.
     const SHIFT: i32 = f64::MAX_EXP / 2;
     let unit = if odds > pow2(SHIFT) {
@@ -31,7 +33,7 @@ fn recursive(
         (draws - k - usize::from(!mass), white, n, unit, odds * unit)
     };
     let mut row = [Dd::ZERO; ROW];
-    row[0] = Dd::new(SCALE);
+    row[0] = Dd::new(pow2(EXP));
     for i in 0..draws {
         let start = i
             .saturating_sub(white)
@@ -61,11 +63,12 @@ fn recursive(
             row[end + 1] = carry;
         }
     }
-    if mass {
-        row[k].hi / SCALE
+    let p = if mass {
+        row[k]
     } else {
-        row[..=k].iter().copied().fold(Dd::ZERO, |s, v| s + v).hi / SCALE
-    }
+        row[..=k].iter().copied().fold(Dd::ZERO, |s, v| s + v)
+    };
+    p.ldexp_rounded(-EXP)
 }
 
 /// Log selection probability at exponential time t, retaining guard digits for the peak height.
@@ -341,6 +344,7 @@ fn wallenius(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probability) -
 ///
 /// - Support: integers from $L = \max(0, N-(M-n))$ to $U = \min(n,N)$.
 /// - Zero off the support. Odds $0$ and $+\infty$ give point masses at $L$ and $U$.
+/// - If $N = M$, the distribution is a point mass at $n$.
 /// - NaN if any argument is NaN or if $M,n,N$ are nonintegral. Valid parameters satisfy
 ///   $0 \le M \le 2^{31}-1$, $0 \le n,N \le M$, and $\omega \ge 0$.
 ///

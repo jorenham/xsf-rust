@@ -6577,13 +6577,19 @@ def r_wallenius(x, m, n, draws, odds, kind):
     """Exact rational draws for small urns and a high-precision clock integral otherwise."""
     if math.isnan(x):
         return mp.nan
-    if kind == "pmf" and x != math.floor(x):
-        return mp.mpf(0)
-    x, m, n, draws = math.floor(x), *map(int, (m, n, draws))
+    m, n, draws = map(int, (m, n, draws))
     w = m - n
     lo, hi = max(0, draws - w), min(draws, n)
-    if lo == hi or (kind != "pmf" and x == hi):
-        return int(kind != "sf")
+    if kind == "pmf":
+        if not lo <= x <= hi or x != math.floor(x):
+            return mp.mpf(0)
+    elif x < lo:
+        return int(kind == "sf")
+    elif x >= hi:
+        return int(kind == "cdf")
+    if lo == hi:
+        return 1
+    x = math.floor(x)
     if m <= 100:
         weight = flint.fmpq(*float(odds).as_integer_ratio())
         row = [flint.fmpq(1)]
@@ -6652,18 +6658,10 @@ def wallenius_quad(density, center, width):
 
 
 def wallenius_choose(n, k):
-    """The binomial coefficient, with large integer factors canceled symbolically."""
+    """Use exact integers for small coefficients."""
     if n <= 10**5 or min(k, n - k) <= 1024:
         return math.comb(n, k)
-    # Cancel the exact binomial coefficient against its beta integral when
-    # constructing the integer would require hundreds of millions of bits.
-    a, b = k + 1, n - k + 1
-
-    def density(u):
-        return mp.exp(a * u - (a + b) * mp.log1p(mp.exp(u)))
-
-    area = wallenius_quad(density, mp.log(mp.mpf(a) / b), math.sqrt(1 / a + 1 / b))
-    return 1 / ((n + 1) * area)
+    return mp.binomial(n, k)
 
 
 for family, ref, center in [
