@@ -6580,6 +6580,10 @@ def r_wallenius(x, m, n, draws, odds, kind):
     m, n, draws = map(int, (m, n, draws))
     w = m - n
     lo, hi = max(0, draws - w), min(draws, n)
+    if odds == 0:
+        hi = lo
+    elif math.isinf(odds):
+        lo = hi
     if kind == "pmf":
         if not lo <= x <= hi or x != math.floor(x):
             return mp.mpf(0)
@@ -6641,20 +6645,16 @@ def r_wallenius(x, m, n, draws, odds, kind):
         else:
             b = r
     center = (a + b) / 2
-    area = wallenius_quad(density, center, 1 / math.sqrt(draws))
-    return area * wallenius_choose(w, k) * (d * comb if kind == "pmf" else k)
-
-
-def wallenius_quad(density, center, width):
-    """Scale to unit height and integrate both sides of a log-concave peak."""
+    # Scale to unit height and integrate both sides of the log-concave peak.
     peak = density(center)
     ends = []
     for sign in (-1, 1):
-        step = width
+        step = 1 / math.sqrt(draws)
         while density(center + sign * step) > peak * mp.eps:
             step *= 2
         ends.append(center + sign * step)
-    return peak * mp.quadgl(lambda u: density(u) / peak, [ends[0], center, ends[1]])
+    area = peak * mp.quadgl(lambda u: density(u) / peak, [ends[0], center, ends[1]])
+    return area * wallenius_choose(w, k) * (d * comb if kind == "pmf" else k)
 
 
 def wallenius_choose(n, k):
