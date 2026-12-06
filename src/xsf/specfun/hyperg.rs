@@ -464,6 +464,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 a += 1.0;
             }
             if r < 20.0 + b.abs() || a < 0.0 {
+                // The convergence cutoff of the xsf (Zhang & Jin) series
                 const TOL: f64 = 1e-15;
                 chg = C64::ONE;
                 let mut chw = C64::ZERO;
