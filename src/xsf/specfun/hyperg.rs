@@ -1476,9 +1476,23 @@ fn chgm_series(a: f64, b: f64, x: f64, x0: f64) -> Option<(f64, f64)> {
 
 /// `chgm_series` in double-double, with `log_scale = min(x0, 0)`.
 fn chgm_series_dd(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(f64, f64)> {
-    let next_term = |t, n| t * (a + n) * x / ((b + n) * (n + 1.0));
+    chgm_sum_dd::<false>(a, b, x, x0).map(|(hg, err)| (hg.hi, err))
+}
+
+fn chgm_sum_dd<const FAST_DIVISION: bool>(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(Dd, f64)> {
+    let next_term = |t: Dd, n: f64| {
+        let num = t * (a + n) * x;
+        let den = (b + n) * (n + 1.0);
+        if FAST_DIVISION {
+            let q = num.hi / den.hi;
+            if q.is_normal() && num.hi.is_normal() && den.hi.is_normal() {
+                let r = num - den * Dd::new(q);
+                return Dd::new(q) + r.hi / den.hi;
+            }
+        }
+        num / den
+    };
     hyp1f1_sum::<_, false>(a.hi, b.hi, x, next_term, Dd::ONE, x0.min(0.0), None)
-        .map(|(hg, err)| (hg.hi, err))
 }
 
 /// Dominant endpoint of M(a, b, x) for a < b and MAXLOG/2 < x <= MAXLOG.
@@ -1652,7 +1666,15 @@ fn chgm_neg_x_series(x: f64, a: f64, b: f64) -> Option<f64> {
 }
 
 fn chgm_neg_x_checked_series(x: f64, ak: Dd, b: f64) -> Option<f64> {
-    let (hg, err) = chgm_series_dd(ak, Dd::new(b), -x, x)?;
+    let b = Dd::new(b);
+    if let Some((sum, err)) = chgm_sum_dd::<true>(ak, b, -x, x) {
+        let value = sum.hi.abs();
+        // One quotient correction suffices if the error fits within the rounding interval.
+        if value.is_normal() && sum.lo.abs() + 2.0 * err < 0.5 * (value - value.next_down()) {
+            return Some(sum.hi);
+        }
+    }
+    let (hg, err) = chgm_series_dd(ak, b, -x, x)?;
     (hg.is_finite() && err <= f64::EPSILON * hg.abs()).then_some(hg)
 }
 
