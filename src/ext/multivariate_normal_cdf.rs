@@ -5,7 +5,7 @@ use super::multivariate_t::{bivariate_t_cdf, trivariate_t_cdf_impl};
 use super::multivariate_t_cdf::{T_RELATIVE_TOLERANCE, student_box_probability, student_interval};
 use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, SQRT_TAU, neg_if_odd};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod, two_sum};
-use crate::xsf::{bivariate_normal_cdf, erfdiff, ndtr, ndtri, stdtr, trivariate_normal_cdf};
+use crate::xsf::{bivariate_normal_cdf_impl, erfdiff, ndtr, ndtri, stdtr, trivariate_normal_cdf};
 
 /// Binary64 unit roundoff.
 pub(super) const U: f64 = 0.5 * f64::EPSILON;
@@ -19,6 +19,8 @@ pub(super) const INITIAL_POINTS_PER_SHIFT: usize = 1 << 7;
 const TRIVARIATE_ABSOLUTE_TOLERANCE: f64 = 1e-14;
 /// Gap from unit correlation below which rounding can distort the specialized normal CDFs.
 const NEAR_UNIT_CORRELATION_THRESHOLD: f64 = 1e-14;
+// The compensated Schur residual has O(u^2) absolute error in addition to relative rounding.
+const MIN_NORMAL_PAIR_RESIDUAL: f64 = U * U / BOX_RELATIVE_TOLERANCE;
 // Allow 32u for correlation normalization and evaluation of the minors.
 const MIN_STUDENT_CORNER_RESIDUAL: f64 = 32.0 * U / T_RELATIVE_TOLERANCE;
 /// Switch to the error function difference if subtraction loses more than four bits.
@@ -82,7 +84,7 @@ const STANDARD_ERROR_MULTIPLIER: f64 = 3.0;
 ///
 /// # See also
 ///
-/// - [`bivariate_normal_cdf`]: CDF of the standard bivariate normal distribution
+/// - [`bivariate_normal_cdf`](crate::bivariate_normal_cdf): CDF of the standard bivariate normal distribution
 /// - [`trivariate_normal_cdf`]: CDF of the standard trivariate normal distribution
 #[must_use]
 pub fn multivariate_normal_cdf(lower: &[f64], upper: &[f64], cov: &[f64]) -> f64 {
@@ -533,10 +535,10 @@ fn low_dimensional_box_probability(
         [f64::NEG_INFINITY, f64::INFINITY]
     };
     let one_sided = [a[0], b[0], c[0]] == [f64::NEG_INFINITY; 3];
+    let pair_determinant = || schur_numerator(cov[0], cov[3], cov[1], cov[1]);
     if n == 2 && one_sided && a[1] == 0.0 && b[1] == 0.0 {
         // The orthant angle preserves the covariance residual near +/-1.
-        let d = schur_numerator(cov[0], cov[3], cov[1], cov[1]);
-        return Some(d.sqrt().atan2(-cov[1]) / TAU);
+        return Some(pair_determinant().sqrt().atan2(-cov[1]) / TAU);
     }
     let (r13, r23) = if n == 3 {
         (r(0, 2), r(1, 2))
@@ -545,11 +547,38 @@ fn low_dimensional_box_probability(
     };
     let student = df.is_finite();
     let student_residual = student.then(|| student_corner_min_residual(cov, n));
+    // 1 - r12^2 from the covariance, which resolves r12 rounded to +/-1
+    let residual = (n == 2 && !student).then(|| pair_determinant() / (cov[0] * cov[3]));
+    if let Some(s2) = residual {
+        let max_abs = |ends: [f64; 2]| {
+            ends.into_iter()
+                .filter(|x| x.is_finite())
+                .map(f64::abs)
+                .fold(0.0, f64::max)
+        };
+        // Bound endpoint rounding relative to the conditional standard deviation.
+        let error = U * (max_abs(a) + max_abs(b));
+        let budget = BOX_RELATIVE_TOLERANCE * s2.sqrt();
+        if s2 <= MIN_NORMAL_PAIR_RESIDUAL || error > budget {
+            return None;
+        }
+        if one_sided {
+            let (p, dropped) = bivariate_normal_cdf_impl(a[1], b[1], r12, residual);
+            // The conditional mean of a unit Gaussian on mass p is bounded by sqrt(-2 log p).
+            let slope = (-2.0 * p.max(DENORM_MIN).ln()).sqrt();
+            let usable = dropped <= BOX_RELATIVE_TOLERANCE * p && error * slope <= budget;
+            // Like integration, cap at the smaller marginal.
+            return (usable && p.is_finite()).then_some(p.min(ndtr(a[1].min(b[1]))));
+        }
+    }
     let unresolved = match student_residual {
         Some(d) => d <= MIN_STUDENT_CORNER_RESIDUAL,
-        None => [r12, r13, r23]
-            .into_iter()
-            .any(|r| 1.0 - r.abs() < NEAR_UNIT_CORRELATION_THRESHOLD),
+        None => {
+            residual.is_none()
+                && [r12, r13, r23]
+                    .into_iter()
+                    .any(|r| 1.0 - r.abs() < NEAR_UNIT_CORRELATION_THRESHOLD)
+        },
     };
     if unresolved {
         return None;
@@ -562,7 +591,7 @@ fn low_dimensional_box_probability(
             df,
             Some(CORNER_CANCELLATION_THRESHOLD.sqrt()),
         ),
-        (2, false) => bivariate_normal_cdf(a, b, r12),
+        (2, false) => bivariate_normal_cdf_impl(a, b, r12, residual).0,
         (_, false) => trivariate_normal_cdf(a, b, c, r12, r13, r23, TRIVARIATE_ABSOLUTE_TOLERANCE),
     };
     let (mut value, mut total) = (0.0, 0.0);
@@ -586,7 +615,7 @@ fn low_dimensional_box_probability(
     } else {
         TRIVARIATE_ABSOLUTE_TOLERANCE
     };
-    ((!student && n == 2 && one_sided) || value > (CORNER_CANCELLATION_THRESHOLD * total).max(tol))
+    (value > (CORNER_CANCELLATION_THRESHOLD * total).max(tol))
         .then_some(value.clamp(0.0, 1.0))
         .filter(|p| p.is_finite())
         // The log-density slope amplifies residual rounding in the tail.
@@ -1030,7 +1059,8 @@ pub(super) fn integrate_box(
         narrow,
         quantiles: vec![0.0; n - 1],
     };
-    shifted_lattice(integrand, budget)
+    // Pivoting puts the smallest normal marginal first.
+    shifted_lattice(integrand, budget).clamp(0.0, initial.map_or(1.0, |normal| normal.mass))
 }
 
 /// Full clustering weight for each coordinate whose residual is tiny next to its largest loading.
@@ -1184,14 +1214,14 @@ fn shifted_lattice(mut integrand: BoxIntegrand<'_>, budget: usize) -> f64 {
                 .radial
                 .is_some_and(|radial| end >= radial.plain_limit);
         if !radial && end == limit || usable && sharp == 0.0 {
-            return probability.clamp(0.0, 1.0);
+            return probability;
         }
         if usable {
             plain.get_or_insert(probability);
         }
         if end == limit {
             let base = plain.unwrap_or(probability);
-            return (probability + (1.0 - sharp) * (base - probability)).clamp(0.0, 1.0);
+            return probability + (1.0 - sharp) * (base - probability);
         }
         previous = probability;
         (start, end) = (end, end * 2);
