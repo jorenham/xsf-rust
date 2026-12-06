@@ -2207,7 +2207,6 @@ fn chgm_fallback(
     // Unlike in xsf, replay the cancelling Kummer series below the recurrence cutoff.
     if cancellation > REPLAY_CANCELLATION
         && !large_cancellation
-        && sum.converged
         && x0 < 0.0
         && x < (30.0 + b).min(f64::from(MAX_TERMS))
     {
