@@ -53,29 +53,25 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
     // Size-only dispatch keeps one distribution across the support.
     let slots = (hi - lo).div_ceil(2);
     if slots <= EXACT_WORK_LIMIT / words / m {
-        let k = left.min(right);
+        let len = left.min(right) + 1;
         let r = m.div_ceil(2);
         // The odd singleton replaces the last score in a minimum subset.
-        let (a, b) = match (odd, reflect) {
-            (0, _) => (Some(k), None),
-            (_, false) => (Some(k), k.checked_sub(h + 1 - r)),
-            (_, true) => (k.checked_sub(r), Some(k)),
+        let (without, with) = match (odd, reflect) {
+            (0, _) => (len, 0),
+            (_, false) => (len, len.saturating_sub(h + 1 - r)),
+            (_, true) => (len.saturating_sub(r), len),
         };
+        let (without, with) = (without as usize, with as usize);
         let complement = upper ^ reflect;
-        if bits + 2 <= u64::from(u64::BITS) {
-            let count = exact_count::<u64>(h, m, a, b);
-            let denom = comb(s, m);
-            return exact_ratio(
-                u128::from(if complement { denom - count } else { count }),
-                u128::from(denom),
-            );
-        }
         if fixed {
-            let count = exact_count::<u128>(h, m, a, b);
-            let denom = comb(u128::from(s), u128::from(m));
+            let (count, denom) = if bits + 2 <= u64::from(u64::BITS) {
+                (u128::from(exact_count::<u64>(h, m, without, with)), u128::from(comb(s, m)))
+            } else {
+                (exact_count::<u128>(h, m, without, with), comb(u128::from(s), u128::from(m)))
+            };
             return exact_ratio(if complement { denom - count } else { count }, denom);
         }
-        let count = exact_count::<BigUint>(h, m, a, b);
+        let count = exact_count::<BigUint>(h, m, without, with);
         let denom = comb(BigUint::from(s), BigUint::from(m));
         return rounded_div(if complement { &denom - count } else { count }, &denom);
     }
@@ -127,10 +123,9 @@ fn two_sample_count(h: u64, odd: u64, k: u64) -> u128 {
         + i128::from(2 * odd) * (k - h + 1).clamp(0, h)) as u128
 }
 
-/// Count subsets from 0,0,...,h-1,h-1, with cutoffs a and b for excluding or including the singleton.
-fn exact_count<T: Clone + NumAssignRef>(h: u64, m: u64, a: Option<u64>, b: Option<u64>) -> T {
-    let prefix_len = |k: Option<u64>| k.map_or(0, |k| k as usize + 1);
-    let len = prefix_len(a.max(b));
+/// Sum coefficient prefixes for subsets without and with the odd singleton.
+fn exact_count<T: Clone + NumAssignRef>(h: u64, m: u64, without: usize, with: usize) -> T {
+    let len = without.max(with);
     let mut rows = [vec![T::zero(); len], vec![T::zero(); len], vec![T::zero(); len]];
     rows[1][0] = T::one();
     for j in 1..=m as usize {
@@ -169,9 +164,9 @@ fn exact_count<T: Clone + NumAssignRef>(h: u64, m: u64, a: Option<u64>, b: Optio
         }
         rows.rotate_left(1);
     }
-    rows[1][..prefix_len(a)]
+    rows[1][..without]
         .iter()
-        .chain(&rows[0][..prefix_len(b)])
+        .chain(&rows[0][..with])
         .fold(T::zero(), |mut sum, count| {
             sum += count;
             sum

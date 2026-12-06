@@ -5941,11 +5941,13 @@ def r_mannwhitneyuc(m, n, u):
     return r_mannwhitneyu(m, n, m * n - math.ceil(u))
 
 
-def ansari_support[T: (int, np.ndarray)](m: T, n: T) -> tuple[T, T]:
-    def min_score(k: T) -> T:
-        return (k + 1) // 2 * (k // 2 + 1)
+def _ansari_min_score[T: (int, np.ndarray)](k: T) -> T:
+    """Sum the k smallest paired ranks."""
+    return (k + 1) // 2 * (k // 2 + 1)
 
-    return min_score(m), min_score(m + n) - min_score(n)
+
+def ansari_support[T: (int, np.ndarray)](m: T, n: T) -> tuple[T, T]:
+    return _ansari_min_score(m), _ansari_min_score(m + n) - _ansari_min_score(n)
 
 
 def ansari_counts(m: int, n: int, w: int) -> tuple[int, int]:
@@ -5980,7 +5982,7 @@ def ansari_counts(m: int, n: int, w: int) -> tuple[int, int]:
 def r_ansari(m, n, w, upper=False):
     m, n, w = int(m), int(n), math.floor(w)
     if m > n:
-        w = (m + n + 1) ** 2 // 4 - w - 1
+        w = _ansari_min_score(m + n) - w - 1
         m, n, upper = n, m, not upper
     count, total = ansari_counts(m, n, w)
     return mp.mpf(total - count if upper else count) / total
@@ -5998,7 +6000,7 @@ def ansari_args(r: Random, lo: int, hi: int, kind: str) -> tuple[int, int, float
         w = r.choice((a + k, b - k))
     elif kind == "center":
         s = m + n
-        mu = m * ((s + 1) ** 2 // 4) / s
+        mu = m * _ansari_min_score(s) / s
         # The leading variance term suffices to set the sampling range.
         sigma = math.sqrt(m * n * s / 48)
         w = round(mu + r.uniform(-5, 5) * sigma)
