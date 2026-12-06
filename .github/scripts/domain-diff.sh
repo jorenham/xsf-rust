@@ -44,7 +44,7 @@ case "$code:$(tail -n 1 "$table")" in
       echo "::error::The labels of the PR could not be read"
       exit 1
     elif [ "$allowed" != true ]; then
-      echo "::error::A function got slower (see the job summary); add the label allow-slowdown and re-run the job if that is intended"
+      echo "::error::A function got slower (see the job summary); add the label allow-slowdown and re-run the failed timing jobs if that is intended"
       exit 1
     fi
     echo "::warning::A function got slower (see the job summary); allowed by the label allow-slowdown"
