@@ -139,6 +139,53 @@ fn test_multivariate_normal_cdf_one_factor() {
 }
 
 #[test]
+fn test_multivariate_normal_cdf_rare_box() {
+    let lag = [1.0, 0.25, 0.0, 0.0, 0.0];
+    let cov: [f64; 25] = core::array::from_fn(|k| lag[(k / 5).abs_diff(k % 5)]);
+    let p = multivariate_normal_cdf(&[0.1; 5], &[0.2; 5], &cov);
+    // Tensor Gauss-Legendre quadrature of the first four marginals and the final conditional mass.
+    xsref::np_assert_allclose!([p], [1.109_143_139_340_455e-7], rtol = 1e-10);
+}
+
+#[test]
+fn test_multivariate_normal_cdf_wide_tail_box() {
+    let mut cov = [0.0; 25];
+    for i in 0..5 {
+        cov[i * 6] = 1.0;
+    }
+    for (i, j, r) in [(0, 1, 0.75), (2, 3, 0.25), (3, 4, 0.25)] {
+        cov[i * 5 + j] = r;
+        cov[j * 5 + i] = r;
+    }
+    let p = multivariate_normal_cdf(
+        &[-10.0, -10.0, -12.0, -12.0, -12.0],
+        &[-2.0, -2.0, 12.0, 12.0, 12.0],
+        &cov,
+    );
+    // Arb: integrate the bivariate tail. The other three coordinates omit at most 6 * Phi(-12).
+    xsref::np_assert_allclose!([p], [0.008_499_946_510_199_067], rtol = 1e-4);
+}
+
+#[test]
+fn test_multivariate_normal_cdf_ep_refinement() {
+    let mut cov = [0.0; 25];
+    for i in 0..5 {
+        cov[i * 6] = 1.0;
+    }
+    for (i, j, r) in [(0, 1, 0.97), (2, 3, 0.25), (3, 4, 0.25)] {
+        cov[i * 5 + j] = r;
+        cov[j * 5 + i] = r;
+    }
+    let p = multivariate_normal_cdf(
+        &[-2.49, -0.45, -12.0, -12.0, -12.0],
+        &[-0.5, 10.0, 12.0, 12.0, 12.0],
+        &cov,
+    );
+    // Quadrature of the correlated pair; the remaining block omits at most 6 * Phi(-12).
+    xsref::np_assert_allclose!([p], [0.026_703_540_478_567_5], rtol = 0.0, atol = 1e-6);
+}
+
+#[test]
 fn test_multivariate_normal_cdf_nearly_singular_box() {
     let inf = f64::INFINITY;
     let mut cov = [0.0; 16];
