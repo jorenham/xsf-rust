@@ -99,7 +99,7 @@ fn rank_tail(m: i32, n: i32, u: f64, sf: bool) -> f64 {
     let k = lo + level * stride;
     let ranks = m == 2 && n <= RANK_LIMIT || m == 3 && (n + 1) * (n + 2) / 2 <= RANK_LIMIT;
     // With stride <= 2m, the budget implies m^2*n^3 <= 24*WORK_LIMIT.
-    // The largest binomial coefficient in that range is C(112,56), which fits u128.
+    // The largest binomial coefficient this guard admits is C(112,56), which fits u128.
     if m == 1 || ranks || hi.div_ceil(6 * stride) < WORK_LIMIT / ((m / 2 + 1) * (n + 1)) {
         let count = if top {
             2
