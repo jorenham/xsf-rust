@@ -1,5 +1,7 @@
 use num_traits::{CheckedMul, Unsigned};
 
+use crate::utils::gcd;
+
 /// $k$-combinations of $n$ things, $_nC_k$
 ///
 /// This is often expressed as "$n$ choose $k$".
@@ -51,14 +53,6 @@ fn mul_div_exact<N: Unsigned + Clone + CheckedMul>(value: N, factor: &N, divisor
         let g = gcd(value.clone(), divisor.clone());
         value / g.clone() * (factor.clone() / (divisor.clone() / g))
     }
-}
-
-/// The greatest common divisor, by Euclid's algorithm
-fn gcd<N: Unsigned + Clone>(mut a: N, mut b: N) -> N {
-    while !b.is_zero() {
-        (a, b) = (b.clone(), a % b);
-    }
-    a
 }
 
 /// $k$-combinations of $n$ things with replacement

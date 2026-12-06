@@ -17,6 +17,7 @@ inverse functions find the root of the reference of the function itself (see `_i
 """
 
 import math
+from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -6278,6 +6279,67 @@ for f in ("kolmogn1", "kolmogn1c"):
         note="arb",
     )
 
+
+def rounded_lattice_floor(x: float, lcm: int) -> int:
+    return bisect_right(range(lcm + 1), x, key=lambda k: k / lcm) - 1
+
+
+def r_kolmogn2(m, n, x, *, sf=False):
+    m, n = sorted((int(m), int(n)), reverse=True)
+    g = math.gcd(m, n)
+    a, b = m // g, n // g
+    k = rounded_lattice_floor(float(x), a * n)
+    row = [0] * (n + 1)
+    row[0] = 1
+    for i in range(m + 1):
+        lo = max(0, -((k - b * i) // a))
+        hi = min(n, (k + b * i) // a)
+        if lo > hi:
+            row[n] = 0
+            break
+        left = 0
+        for j in range(lo, hi + 1):
+            left += row[j]
+            row[j] = left
+    inside = row[n]
+    total = math.comb(m + n, n)
+    return mp.mpf(total - inside if sf else inside) / total
+
+
+def two_sample_kolmogorov_domain(m: Int, n: Int, points: int, zmax: float) -> Domain:
+    def sample(rng: Random) -> tuple[float, float, float]:
+        a, b = m.sample(rng), n.sample(rng)
+        return a, b, rng.uniform(0.35, zmax) / math.sqrt(a * b / (a + b))
+
+    return D(
+        sampler=sample,
+        label=(
+            f"m in [{m.lo}, {m.hi}], n in [{n.lo}, {n.hi}], "
+            f"x sqrt(mn/(m+n)) in [0.35, {zmax:g}]"
+        ),
+        pretty=nobreak("m", IN, m.pretty())
+        + "<br>"
+        + nobreak("n", IN, n.pretty())
+        + "<br>"
+        + nobreak(f"x{SQRT}[mn/(m+n)]", IN, f"[0.35, {zmax:g}]"),
+        n=points,
+    )
+
+
+section("Two-sample Kolmogorov-Smirnov", 3)
+for f, sf in [("kolmogn2", False), ("kolmogn2c", True)]:
+    add(
+        f,
+        "m n x",
+        lambda m, n, x, sf=sf: r_kolmogn2(m, n, x, sf=sf),
+        D(Int(1, 64), Int(1, 64), U(0, 1), n=1000),
+        two_sample_kolmogorov_domain(Int(450, 540), Int(541, 640), 256, 2.2),
+        two_sample_kolmogorov_domain(Int(10320, 10500), Int(420, 10000), 24, 5.0),
+        cpp=False,
+        note="ks2_int",
+    )
+
+
 section("Cram\u00e9r-von Mises", 3)
 add("cdf_cvm_inf", "x", r_cdf_cvm_inf, D(U(0, 2)), D(LU(1e-3, 100)))
 add(
@@ -6320,6 +6382,7 @@ for f, r in [
     )
 
 section("Statistical transformations")
+
 
 section("Box-Cox transformation", 3)
 add(
@@ -8148,6 +8211,11 @@ add(
 
 
 NOTES = {
+    "ks2_int": (
+        "The reference uses exact integer path counts. "
+        "For unequal samples, exact counting is limited by the work needed for the rank "
+        "or diagonal recurrence. The diagonal cutoff depends on the sample sizes and threshold."
+    ),
     "mwu_int": (
         "The reference uses exact integer counts divided by the binomial coefficient. "
         "Large samples use an approximation; with sample sizes through 200, the sampled peak "

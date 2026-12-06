@@ -124,6 +124,14 @@ pub(crate) fn is_neg_int(x: f64) -> bool {
     x < 0.0 && x == x.trunc()
 }
 
+/// The greatest common divisor of two nonnegative integers, by Euclid's algorithm.
+pub(crate) fn gcd<N: num_traits::Num + Clone>(mut a: N, mut b: N) -> N {
+    while !b.is_zero() {
+        (a, b) = (b.clone(), a % b);
+    }
+    a
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
