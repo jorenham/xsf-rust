@@ -62,3 +62,71 @@ fn test_log1mexp() {
     let zero_limit = xsf::log1mexp(0.0_f64);
     assert!(zero_limit.is_infinite() && zero_limit.is_sign_negative());
 }
+
+#[track_caller]
+fn assert_f32_edge(actual: f32, expected: f32, input: impl core::fmt::Debug) {
+    let matches = if expected.is_nan() {
+        actual.is_nan()
+    } else if expected == 0.0 || expected.is_infinite() {
+        actual.to_bits() == expected.to_bits()
+    } else {
+        actual.is_finite() && actual != 0.0 && actual.to_bits().abs_diff(expected.to_bits()) <= 1
+    };
+    assert!(matches, "{input:?}: got {actual:?}, expected {expected:?}");
+}
+
+#[test]
+fn test_log_exp_f32_edges() {
+    use xsf::{expit, exprel, log_expit, log1mexp, logaddexp, logaddexp2, logit, softplus};
+
+    let (inf, nan, tiny) = (f32::INFINITY, f32::NAN, f32::from_bits(1));
+    let edges = [0.0, -0.0, inf, -inf, nan, tiny, -tiny, f32::MAX, f32::MIN];
+    let underflow = (f64::from(tiny) / 2.0).ln() as f32;
+    let tail = [-87.33, -87.34, underflow, underflow.next_down()];
+    let max_log = f64::from(f32::MAX).ln() as f32;
+    let exp_overflow = [max_log.next_down(), max_log];
+
+    macro_rules! unary {
+        ($f:ident, $($inputs:expr),+) => {
+            for x in edges.into_iter()$(.chain($inputs))+ {
+                assert_f32_edge($f(x), $f(f64::from(x)) as f32, (stringify!($f), x));
+            }
+        };
+    }
+    let sat = 17.328_68_f32;
+    let saturation = [16.0, sat.next_down(), sat];
+    unary!(expit, saturation, exp_overflow.map(|x| -x), tail);
+    let (low, mid, high, one) = (0.3_f32, 0.5_f32, 0.65_f32, 1.0_f32);
+    let switches = [low.next_down(), low, high, high.next_up()];
+    let zero = [mid.next_down(), mid, mid.next_up()];
+    unary!(logit, switches, zero, [one.next_down(), one, one.next_up()]);
+    unary!(log_expit, tail.map(|x| -x), [-13.0, -15.0]);
+    let eps = f32::EPSILON;
+    let series = [(-eps).next_up(), -eps, eps.next_down(), eps, -0.75 * eps];
+    let overflow = 93.258_21_f32;
+    unary!(exprel, series, exp_overflow, [overflow, overflow.next_up()]);
+    unary!(softplus, tail, [13.0, 15.0]);
+    let switch = -1.0_f32;
+    unary!(log1mexp, tail, [switch.next_down(), switch, switch.next_up()]);
+
+    let (min, max) = (f32::MIN, f32::MAX);
+    let pairs = [(0.0, -0.0), (-0.0, -0.0), (0.0, 0.0), (inf, inf), (-inf, -inf), (inf, -inf)]
+        .into_iter()
+        .chain([(-inf, -0.0), (nan, inf), (tiny, -tiny), (-inf, -tiny)])
+        .chain([(min, min), (max, min), (max, max)]);
+    let logaddexp_tail = tail.map(|x| (0.0, x));
+    let logaddexp2_tail = [-126.0, -127.0, -150.0, -151.0].map(|x| (0.0, x));
+    macro_rules! binary {
+        ($f:ident, $($inputs:expr),+) => {
+            for (x, y) in pairs.clone()$(.chain($inputs))+ {
+                for (x, y) in [(x, y), (y, x)] {
+                    let expected = $f(f64::from(x), f64::from(y)) as f32;
+                    assert_f32_edge($f(x, y), expected, (stringify!($f), x, y));
+                }
+            }
+        };
+    }
+    binary!(logaddexp, logaddexp_tail, [(1.0, -14.0), (1.0, -16.0), (-0.25, -1.5)]);
+    let cancellation = [(-1.0, -1.0), (-1.0, (-1.0_f32).next_up())];
+    binary!(logaddexp2, logaddexp2_tail, cancellation, [(1.0, -21.0), (1.0, -24.0)]);
+}
