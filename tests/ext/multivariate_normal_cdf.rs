@@ -148,6 +148,25 @@ fn test_multivariate_normal_cdf_rare_box() {
 }
 
 #[test]
+fn test_multivariate_normal_cdf_wide_tail_box() {
+    let mut cov = [0.0; 25];
+    for i in 0..5 {
+        cov[i * 6] = 1.0;
+    }
+    for (i, j, r) in [(0, 1, 0.75), (2, 3, 0.25), (3, 4, 0.25)] {
+        cov[i * 5 + j] = r;
+        cov[j * 5 + i] = r;
+    }
+    let p = multivariate_normal_cdf(
+        &[-10.0, -10.0, -12.0, -12.0, -12.0],
+        &[-2.0, -2.0, 12.0, 12.0, 12.0],
+        &cov,
+    );
+    // Arb: integrate the bivariate tail. The other three coordinates omit at most 6 * Phi(-12).
+    xsref::np_assert_allclose!([p], [0.008_499_946_510_199_067], rtol = 1e-4);
+}
+
+#[test]
 fn test_multivariate_normal_cdf_nearly_singular_box() {
     let inf = f64::INFINITY;
     let mut cov = [0.0; 16];
