@@ -390,6 +390,18 @@ fn test_betaincc_nontrivial() {
 }
 
 #[test]
+fn test_betaincc_reflected_fraction() {
+    // Arb on the binary64 inputs.
+    for (a, b, x, expected) in [
+        (1.5, 9.8, 0.14, 0.387_170_787_336_863),
+        (0.05, 100.0, 0.05, 5.699_267_775_065_398_5e-5),
+        (75.0, 85.0, 0.47, 0.486_065_595_258_055_87),
+    ] {
+        xsref::np_assert_allclose!(&[xsf::betaincc(a, b, x)], &[expected], rtol = 5e-16);
+    }
+}
+
+#[test]
 fn test_betaincc_tails() {
     // I_(1-x)(3, 2) = y^3 (4 - 3 y) with y = 1 - x, where `1 - betainc` cancels
     let q = xsf::betaincc(2.0, 3.0, 0.999_999_999_999);
