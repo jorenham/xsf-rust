@@ -104,18 +104,17 @@ fn scaled_axes(h: f64, k: f64) -> (f64, f64, f64) {
     (h.midpoint(k) / m, h.midpoint(-k) / m, m)
 }
 
-/// Cumulative distribution function of the standard bivariate Student t distribution.
+/// Cumulative distribution function of the standard bivariate Student t distribution
 ///
 /// # Definition
 ///
-/// $$ F_\nu(h,k;r) = P(X_1 \le h,\ X_2 \le k), \qquad X = Z / \sqrt{V/\nu}, $$
+/// $$ P(X_1 \le h,\ X_2 \le k), \qquad X = Z / \sqrt{V/\nu} $$
 ///
-/// where $Z$ is a centered normal vector with unit variances and correlation $r$,
-/// and $V$ is an independent chi-squared variable with $\nu$ degrees of freedom.
+/// where $Z$ is a standard bivariate normal vector with correlation $r$, and $V \sim \chi^2_\nu$
+/// is independent.
 ///
-/// - The limits may be infinite. The correlation must lie in $[-1,1]$.
-/// - Any real $\nu>0$ is supported. At $\nu=+\infty$ this is [`bivariate_normal_cdf`].
-/// - NaN inputs and parameters outside the domain return NaN.
+/// - NaN if $|r| > 1$ or $\nu \le 0$
+/// - [`bivariate_normal_cdf`] at $\nu = \infty$
 ///
 /// # See also
 /// - [`bivariate_normal_cdf`]: standard bivariate normal CDF
@@ -221,20 +220,17 @@ fn singular_probability(
     piece((-hi).max(0.0), -lo, -1.0) + piece(lo.max(0.0), hi, 1.0)
 }
 
-/// Cumulative distribution function of the standard trivariate Student t distribution.
+/// Cumulative distribution function of the standard trivariate Student t distribution
 ///
 /// # Definition
 ///
-/// $$ F_\nu(h_1,h_2,h_3;R) = P(X_1 \le h_1,\ X_2 \le h_2,\ X_3 \le h_3),
-/// \qquad X = Z / \sqrt{V/\nu}, $$
+/// $$ P(X_1 \le h_1,\ X_2 \le h_2,\ X_3 \le h_3), \qquad X = Z / \sqrt{V/\nu} $$
 ///
-/// where $Z$ is a centered normal vector with correlation matrix $R$ and unit
-/// variances, and $V$ is an independent chi-squared variable with $\nu$ degrees of freedom.
+/// where $Z$ is a standard trivariate normal vector with correlations $r_{12}, r_{13}, r_{23}$,
+/// and $V \sim \chi^2_\nu$ is independent.
 ///
-/// - The limits may be infinite. The correlations $r_{12},r_{13},r_{23}$ must
-///   form a positive semidefinite correlation matrix.
-/// - Any real $\nu>0$ is supported. At $\nu=+\infty$ this is [`trivariate_normal_cdf`].
-/// - NaN inputs and parameters outside the domain return NaN.
+/// - NaN if the correlation matrix is not positive semidefinite or $\nu \le 0$
+/// - [`trivariate_normal_cdf`] at $\nu = \infty$
 ///
 /// # See also
 /// - [`trivariate_normal_cdf`]: standard trivariate normal CDF
