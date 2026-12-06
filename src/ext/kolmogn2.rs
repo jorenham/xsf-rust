@@ -22,6 +22,10 @@ const CDF_OVERLAP_START: f64 = pow2(-7);
 const SURVIVAL_OVERLAP_START: f64 = pow2(-16);
 /// Hard limit on diagonal setup and band updates in one pass.
 const DIAGONAL_WORK_LIMIT: i64 = 3 << 20;
+/// Largest power-of-two budget below 13.5 ms at the measured 1.24 ns per cell.
+const LOWER_DIAGONAL_WORK_LIMIT: i64 = 1 << 23;
+/// The narrow-band setup takes 13 ns, about ten cell updates per diagonal.
+const LOWER_DIAGONAL_SETUP_COST: i64 = 10;
 /// Midpoint panels resolve the O(1/z) relative peak width even near f64 underflow at z near 19.
 const FIRST_CROSSING_PANELS: i64 = 4096;
 /// Keep small probabilities normal until the final rounding.
@@ -139,11 +143,12 @@ fn empirical_distance_tail(m: i32, n: i32, x: f64, sf: bool) -> f64 {
     }
 
     let full = diagonal_work(m, n) <= DIAGONAL_WORK_LIMIT;
+    // A band has at most 1 + 2*(k+1)/(a+b) cells per diagonal.
+    let diagonal_cutoff = |limit, setup: i64| (limit - (setup + 1) * total) / (2 * g) - 1;
     let d = if full {
         lcm
     } else {
-        // A band has at most 1 + 2*(k+1)/(a+b) cells per diagonal.
-        (DIAGONAL_WORK_LIMIT - (DIAGONAL_SETUP_COST + 1) * total) / (2 * g) - 1
+        diagonal_cutoff(DIAGONAL_WORK_LIMIT, DIAGONAL_SETUP_COST)
     };
     let r = if full { 0 } else { rank_cutoff(n, a, b) };
     let cut = d.max(r);
@@ -170,6 +175,22 @@ fn empirical_distance_tail(m: i32, n: i32, x: f64, sf: bool) -> f64 {
     if k <= cut {
         return exact(k);
     }
+    // Reserve the larger single-pass budget for the narrow-strip CDF.
+    let narrow = diagonal_cutoff(LOWER_DIAGONAL_WORK_LIMIT, LOWER_DIAGONAL_SETUP_COST)
+        .min((NARROW_STRIP_CUTOFF / ne * lcm as f64) as i64 - 1);
+    let joined = |p: f64, bound| if sf { p.min(bound) } else { p.max(bound) };
+    let lower = |k| {
+        let p = direct(diagonal_path_tail(m, n, a, b, k, false), false);
+        if r > d && r >= first {
+            // The rank and diagonal recurrences can round a flat step differently.
+            joined(p, exact(r))
+        } else {
+            p
+        }
+    };
+    if k <= narrow {
+        return lower(k);
+    }
     if k == first {
         return first_tail();
     }
@@ -178,12 +199,14 @@ fn empirical_distance_tail(m: i32, n: i32, x: f64, sf: bool) -> f64 {
         return p;
     }
     // Floor the approximate CDF at the last exact CDF and cap its complement.
-    let bound = if cut >= first {
+    let bound = if narrow > cut && narrow >= first {
+        lower(narrow)
+    } else if cut >= first {
         exact(cut)
     } else {
         first_tail()
     };
-    if sf { p.min(bound) } else { p.max(bound) }
+    joined(p, bound)
 }
 
 /// Use the strip and crossing estimates for the extreme tails of the limiting distribution.

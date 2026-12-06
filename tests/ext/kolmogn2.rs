@@ -130,6 +130,15 @@ fn rank_band_work_limit() {
 }
 
 #[test]
+fn narrow_diagonal_lower_tail() {
+    // Integer path count at z = 0.135.
+    let (m, n) = (400_001, 256);
+    let x = 0.135 / (f64::from(m * n) / f64::from(m + n)).sqrt();
+    let cdf = 1.951_133_200_762_590_3e-25;
+    assert!((kolmogn2(m, n, x) / cdf - 1.0).abs() <= 1e-12);
+}
+
+#[test]
 fn flat_lattice_steps() {
     let m = i32::MAX;
     let lcm = 2.0 * f64::from(m);
