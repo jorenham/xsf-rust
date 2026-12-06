@@ -327,24 +327,21 @@ fn wallenius(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probability) -
 ///
 /// $$
 /// p_X(x) = \binom{n}{x}\binom{M-n}{N-x}
-/// \int\_0^1 (1-t^{\omega/D})^x (1-t^{1/D})^{N-x}\,dt,
-/// \qquad D = \omega(n-x) + M-n-N+x, \quad 0 < \omega < \infty, \quad N < M.
+/// \int\_0^1 (1-t^{\omega/D})^x (1-t^{1/D})^{N-x}\,dt
 /// $$
 ///
-/// where $M$ (`m`) is the population size, $n$ (`n`) counts red items, $N$ (`draws`)
-/// is the sample size, and $\omega$ (`odds`) is the weight of a red item relative to a white item.
+/// where $D = \omega(n-x) + M-n-N+x$, for $N$ (`draws`) draws from $M$ (`m`) items, $n$ of
+/// them red and weighing $\omega$ (`odds`) times a white item.
 ///
-/// - Support: integers from $L = \max(0, N-(M-n))$ to $U = \min(n,N)$.
-/// - Zero off the support. Odds $0$ and $+\infty$ give point masses at $L$ and $U$.
-/// - If $N = M$, the distribution is a point mass at $n$.
-/// - NaN if any argument is NaN or if $M,n,N$ are nonintegral. Valid parameters satisfy
-///   $0 \le M \le 2^{31}-1$, $0 \le n,N \le M$, and $\omega \ge 0$.
+/// - Support: integers $\max(0, N-M+n) \le x \le \min(n, N)$
+/// - Point masses at the support ends for $\omega = 0$ and $\omega = \infty$
+/// - NaN if $M, n, N$ are nonintegral or outside $0 \le n, N \le M < 2^{31}$, or if $\omega < 0$
 ///
 /// # See also
 ///
 /// - [`nchypergeom_wallenius_cdf`]: Cumulative distribution function
 /// - [`nchypergeom_wallenius_sf`]: Survival function
-/// - [`nchypergeom_fisher_pmf`](super::nchypergeom_fisher_pmf): Fisher's noncentral hypergeometric distribution
+/// - [`nchypergeom_fisher_pmf`](super::nchypergeom_fisher_pmf): Fisher's variant
 #[must_use]
 pub fn nchypergeom_wallenius_pmf(x: f64, m: f64, n: f64, draws: f64, odds: f64) -> f64 {
     wallenius(x, m, n, draws, odds, Probability::Mass)
@@ -354,22 +351,15 @@ pub fn nchypergeom_wallenius_pmf(x: f64, m: f64, n: f64, draws: f64, odds: f64) 
 ///
 /// # Definition
 ///
-/// $$ P(X \le x) = \sum\_{k=L}^{\min(\lfloor x\rfloor,U)} p_X(k), \quad 0 < \omega < \infty $$
+/// $$ P(X \le x) = \sum\_{k \le x} p_X(k) $$
 ///
-/// where $p_X$ is the [probability mass function](nchypergeom_wallenius_pmf) for
-/// population size $M$ (`m`), $n$ red items (`n`), $N$ draws (`draws`), and red-to-white
-/// weight ratio $\omega$ (`odds`).
-///
-/// - Support: integers from $L = \max(0, N-(M-n))$ to $U = \min(n,N)$.
-/// - Odds $0$ and $+\infty$ give point masses at $L$ and $U$.
-/// - NaN if any argument is NaN or if $M,n,N$ are nonintegral. Valid parameters satisfy
-///   $0 \le M \le 2^{31}-1$, $0 \le n,N \le M$, and $\omega \ge 0$.
+/// where $p_X$ is [`nchypergeom_wallenius_pmf`].
 ///
 /// # See also
 ///
 /// - [`nchypergeom_wallenius_pmf`]: Probability mass function
 /// - [`nchypergeom_wallenius_sf`]: Survival function
-/// - [`nchypergeom_fisher_cdf`](super::nchypergeom_fisher_cdf): Fisher's noncentral hypergeometric distribution
+/// - [`nchypergeom_fisher_cdf`](super::nchypergeom_fisher_cdf): Fisher's variant
 #[must_use]
 pub fn nchypergeom_wallenius_cdf(x: f64, m: f64, n: f64, draws: f64, odds: f64) -> f64 {
     wallenius(x, m, n, draws, odds, Probability::Lower)
@@ -379,22 +369,15 @@ pub fn nchypergeom_wallenius_cdf(x: f64, m: f64, n: f64, draws: f64, odds: f64) 
 ///
 /// # Definition
 ///
-/// $$ P(X > x) = \sum\_{k=\max(L,\lfloor x\rfloor+1)}^U p_X(k), \quad 0 < \omega < \infty $$
+/// $$ P(X > x) = \sum\_{k > x} p_X(k) $$
 ///
-/// where $p_X$ is the [probability mass function](nchypergeom_wallenius_pmf) for
-/// population size $M$ (`m`), $n$ red items (`n`), $N$ draws (`draws`), and red-to-white
-/// weight ratio $\omega$ (`odds`).
-///
-/// - Support: integers from $L = \max(0, N-(M-n))$ to $U = \min(n,N)$.
-/// - Odds $0$ and $+\infty$ give point masses at $L$ and $U$.
-/// - NaN if any argument is NaN or if $M,n,N$ are nonintegral. Valid parameters satisfy
-///   $0 \le M \le 2^{31}-1$, $0 \le n,N \le M$, and $\omega \ge 0$.
+/// where $p_X$ is [`nchypergeom_wallenius_pmf`].
 ///
 /// # See also
 ///
 /// - [`nchypergeom_wallenius_pmf`]: Probability mass function
 /// - [`nchypergeom_wallenius_cdf`]: Cumulative distribution function
-/// - [`nchypergeom_fisher_sf`](super::nchypergeom_fisher_sf): Fisher's noncentral hypergeometric distribution
+/// - [`nchypergeom_fisher_sf`](super::nchypergeom_fisher_sf): Fisher's variant
 #[must_use]
 pub fn nchypergeom_wallenius_sf(x: f64, m: f64, n: f64, draws: f64, odds: f64) -> f64 {
     wallenius(x, m, n, draws, odds, Probability::Upper)
