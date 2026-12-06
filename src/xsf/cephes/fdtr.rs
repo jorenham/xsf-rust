@@ -400,7 +400,6 @@ pub(crate) fn fdtri(a: f64, b: f64, mut y: f64) -> f64 {
     let p = y;
     y = 1.0 - y;
     /* Compute probability for x = 0.5.  */
-    let mut w = incbet(0.5 * b, 0.5 * a, 0.5);
     /* If that is greater than y, then the solution w < .5.
      * Otherwise, solve at 1-y to remove cancellation in (b - b*w).  */
     // Unlike in xsf, the solution at the rounded `1 - p` is only used if that rounding loses
@@ -408,12 +407,18 @@ pub(crate) fn fdtri(a: f64, b: f64, mut y: f64) -> f64 {
     //
     // Tried if p is at least the mean `b / (a + b)` of w, or 1/2 (where `1 - p` is exact), and
     // not at `y = 1 - MACHEP`.
-    let try_complement = w > y && y < 1.0 - MACHEP && p >= (b / (a + b)).min(0.5);
-    if try_complement || y < 0.001 {
-        w = incbi(0.5 * b, 0.5 * a, y).0;
+    if y < 0.001
+        || (y < 1.0 - MACHEP && p >= (b / (a + b)).min(0.5) && incbet(0.5 * b, 0.5 * a, 0.5) > y)
+    {
+        let (mut w, mut wc) = incbi(0.5 * b, 0.5 * a, y);
         // Kept if the error of `1 - p` relative to p is at most eps, or if w is NaN.
         if w.is_nan() || (1.0 - y - p).abs() <= f64::EPSILON * p {
-            return (b - b * w) / (a * w);
+            // Unlike in xsf, use the inverse beta complement to avoid cancellation.
+            if w > 0.5 {
+                wc = betainccinv_refine(0.5 * a, 0.5 * b, y, wc, 0.0);
+                w = 1.0 - wc;
+            }
+            return b * wc / (a * w);
         }
     }
     let (mut w, mut wc) = incbi(0.5 * a, 0.5 * b, p);
