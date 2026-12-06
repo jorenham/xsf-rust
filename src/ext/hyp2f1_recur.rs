@@ -1652,7 +1652,23 @@ fn split_exp(l: Dd, e: i32) -> (Dd, i32) {
 /// `exp(l)` rounded once from double-double, also if subnormal
 pub(crate) fn exp_rounded(l: Dd) -> f64 {
     let (r, e) = split_exp(l, 0);
-    let y = r.exp();
+    scale_exp(r.exp(), e)
+}
+
+/// `m exp(l)` rounded once from double-double, including overflow and subnormal results.
+/// Requires a finite, nonzero multiplier `m`.
+pub(crate) fn exp_rounded_times(l: Dd, m: Dd) -> f64 {
+    let (m, e) = m.frexp();
+    let (r, e) = split_exp(l, e);
+    // The reduced mantissa has magnitude at least 2^(-3/2).
+    if e > f64::MAX_EXP + 1 {
+        return f64::INFINITY.copysign(m.hi);
+    }
+    scale_exp(m * r.exp(), e)
+}
+
+/// Scale and round the reduced exponential.
+fn scale_exp(y: Dd, e: i32) -> f64 {
     let v = ldexp_f64(y.hi, e);
     if v.abs() <= f64::MIN_POSITIVE {
         // (in units of the smallest subnormal, as `ldexp` would round `y.hi` a second time)

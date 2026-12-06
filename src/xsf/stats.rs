@@ -15,12 +15,12 @@ use std::sync::LazyLock;
 
 use num_complex::Complex64;
 
-use crate::ext::{exp_rounded, ln_dd};
+use crate::ext::{exp_rounded_times, ln_dd};
 use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, next_down_nonneg, pow2};
 use crate::xsf::bessel::{cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MINLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, ZETA, betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum,
@@ -381,9 +381,10 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
             // by requiring ln(w0) <= ln(7/8).
             const LN_MAX_TERM_RATIO: f64 = -0.133_531_392_624_522_63;
             let a = 0.5 * nu;
-            let (ln_nu, ln_w0) = stdtri_log_beta_root(nu, q, || stdtri_density_at_zero(a));
+            let sn = Dd::new(nu).sqrt();
+            let ln_w0 = stdtri_log_beta_root(nu, q, || sn / stdtri_density_at_zero(a));
             if ln_w0.hi <= LN_MAX_TERM_RATIO {
-                let t = stdtri_power_tail(a, ln_nu, ln_w0, true);
+                let t = stdtri_power_tail(a, sn, ln_w0, true);
                 return if p < 0.5 { -t } else { t };
             }
         } else if nu <= 1e3 {
@@ -426,10 +427,10 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
     }
 }
 
-fn stdtri_log_beta_root(nu: f64, q: f64, pdf0: impl FnOnce() -> Dd) -> (Dd, Dd) {
+/// Log of the leading beta root, using `sqrt(nu) / pdf(0)` in the normalization.
+fn stdtri_log_beta_root(nu: f64, q: f64, norm: impl FnOnce() -> Dd) -> Dd {
     let a = 0.5 * nu;
-    let ln_nu = ln_dd(nu);
-    let ln_w0 = if nu <= 0.125 {
+    if nu <= 0.125 {
         // Gamma duplication gives ln(a B(a, 1/2)) / a = 2 ln(2) + (2 lgam1p(a) -
         // lgam1p(2a)) / a. Cancel the linear terms in the Taylor series before dividing by a.
         // At nu <= 1/8 the first omitted term is below 1e-19.
@@ -442,14 +443,19 @@ fn stdtri_log_beta_root(nu: f64, q: f64, pdf0: impl FnOnce() -> Dd) -> (Dd, Dd) 
         let s = COEFFS.iter().rev().fold(0.0, |s, &c| -nu * (s + c));
         ln_dd(2.0 * q) / a + 2.0 * (LOG2 + s)
     } else {
-        (ln_dd(q) + 0.5 * ln_nu - ln_dd(pdf0())) / a
-    };
-    (ln_nu, ln_w0)
+        // Combine the logarithms after scaling q, including subnormal probabilities.
+        let (m, e) = frexp_f64(q);
+        (ln_dd(m * norm()) + LOG2 * f64::from(e)) / a
+    }
 }
 
-fn stdtri_power_tail(a: f64, ln_nu: Dd, ln_w0: Dd, precise_complement: bool) -> f64 {
+/// Invert the beta power series from the leading root `w0` and scale by `sn = sqrt(nu)`.
+fn stdtri_power_tail(a: f64, sn: Dd, ln_w0: Dd, precise_complement: bool) -> f64 {
+    /// Maximum Halley steps after the quadratic correction in the power tail.
+    const POWER_TAIL_MAX_STEPS: usize = 7;
+
     let w0 = ln_w0.hi.exp();
-    let ln_t0 = 0.5 * (ln_nu - ln_w0);
+    let ln_t0 = -0.5 * ln_w0;
     // Solve w^a (1 + a s(w)) = w0^a with the beta power series.
     let ln_t = if w0 <= const { pow2(-28) } {
         // The linear correction to ln(t) has error O(w0^2).
@@ -462,12 +468,17 @@ fn stdtri_power_tail(a: f64, ln_nu: Dd, ln_w0: Dd, precise_complement: bool) -> 
         } else {
             f64::EPSILON / 16.0
         };
-        // Newton on l = ln(w / w0), where F(l) = l + ln(1 + a s(w)) / a.
-        let mut l = -0.5 * w0 / (a + 1.0);
-        for _ in 0..7 {
+        // Halley on l = ln(w / w0), where F(l) = l + ln(1 + a s(w)) / a.
+        // Revert through the quadratic term in w0.
+        let u = a + 1.0;
+        let mut l = -0.5 * w0 / u + (1.0 - 2.0 * a * u) * w0 * w0 / (8.0 * u * u * (a + 2.0));
+        for _ in 0..POWER_TAIL_MAX_STEPS {
             let w = w0 * l.exp();
             let s = a * incbet_pseries_sum_to(a, 0.5, w, term_tol);
-            let dl = (l + s.ln_1p() / a) * (1.0 + s) * (1.0 - w).sqrt();
+            let g = (1.0 + s) * (1.0 - w).sqrt();
+            let d = (l + s.ln_1p() / a) * g;
+            let k = 0.5 * w / (1.0 - w) + a * (1.0 - g.recip());
+            let dl = d / (1.0 - 0.5 * d * k);
             l -= dl;
             if dl.abs() <= f64::EPSILON / 16.0 {
                 break;
@@ -477,12 +488,12 @@ fn stdtri_power_tail(a: f64, ln_nu: Dd, ln_w0: Dd, precise_complement: bool) -> 
             // Form 1 - w in double-double to preserve accuracy near 7/8.
             let ln_w = ln_w0 + l;
             let ln_x = ln_dd(1.0 - ln_w.exp());
-            0.5 * (ln_nu - ln_w + ln_x)
+            0.5 * (ln_x - ln_w)
         } else {
             ln_t0 + 0.5 * ((-w0 * l.exp()).ln_1p() - l)
         }
     };
-    exp_rounded(ln_t)
+    exp_rounded_times(ln_t, sn)
 }
 
 fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
@@ -491,10 +502,11 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
     let center = Dd::new(0.5) - q;
     // The duplication formula can dispatch directly to the tail before computing the density.
     let pdf0 = LazyCell::new(|| stdtri_density_at_zero(a));
+    let sn = LazyCell::new(|| Dd::new(nu).sqrt());
     let mut t = if small_nu {
-        let (ln_nu, ln_w0) = stdtri_log_beta_root(nu, q, || *pdf0);
+        let ln_w0 = stdtri_log_beta_root(nu, q, || *sn / *pdf0);
         if ln_w0.hi <= -LN_2 {
-            return Some(stdtri_power_tail(a, ln_nu, ln_w0, false));
+            return Some(stdtri_power_tail(a, *sn, ln_w0, false));
         }
         center.hi / pdf0.hi
     } else {
@@ -503,8 +515,7 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
     let pdf0 = *pdf0;
     let v = t / (nu + t * t).sqrt();
     if small_nu || a * v * v <= 1.0 {
-        let sn = Dd::new(nu).sqrt();
-        if let Some(t) = stdtri_center(a, center, sn * pdf0, sn, v) {
+        if let Some(t) = stdtri_center(a, center, *sn * pdf0, *sn, v) {
             return Some(t);
         }
     }
