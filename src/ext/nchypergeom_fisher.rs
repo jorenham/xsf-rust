@@ -217,21 +217,14 @@ pub(super) fn fisher(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probab
 ///
 /// # Definition
 ///
-/// $$
-/// p_X(x) =
-/// \frac{\binom{n}{x}\binom{M-n}{N-x}\omega^x}
-/// {\sum\_{k=L}^{U}\binom{n}{k}\binom{M-n}{N-k}\omega^k},
-/// \qquad 0 < \omega < \infty,
-/// $$
+/// $$ p_X(x) \propto \binom{n}{x}\binom{M-n}{N-x}\omega^x $$
 ///
-/// where $M$ (`m`) is the population size, $n$ (`n`) counts red items, $N$ (`draws`)
-/// is the sample size, and $\omega$ (`odds`) is the odds ratio of red to non-red items.
+/// for $N$ (`draws`) draws from $M$ (`m`) items, $n$ of them red, with odds ratio
+/// $\omega$ (`odds`).
 ///
-/// - Support: integers $L \le x \le U$, where $L = \max(0, N-(M-n))$ and $U = \min(n,N)$
-/// - Zero off the support
-/// - Odds $0$ and $+\infty$ give point masses at $L$ and $U$
-/// - NaN if any argument is NaN, $M,n,N$ are nonintegral, or the parameters fall outside
-///   $0 \le n,N \le M \le 2^{31}-1$ and $\omega \ge 0$
+/// - Support: integers $\max(0, N-M+n) \le x \le \min(n, N)$
+/// - Point masses at the support ends for $\omega = 0$ and $\omega = \infty$
+/// - NaN if $M, n, N$ are nonintegral or outside $0 \le n, N \le M < 2^{31}$, or if $\omega < 0$
 ///
 /// # See also
 ///
@@ -246,16 +239,9 @@ pub fn nchypergeom_fisher_pmf(x: f64, m: f64, n: f64, draws: f64, odds: f64) -> 
 ///
 /// # Definition
 ///
-/// $$ P(X \le x) = \sum\_{k=L}^{\min(\lfloor x\rfloor,U)} p_X(k) $$
+/// $$ P(X \le x) = \sum\_{k \le x} p_X(k) $$
 ///
-/// where $p_X$ is the [probability mass function](nchypergeom_fisher_pmf) for
-/// population size $M$ (`m`), $n$ red items (`n`), $N$ draws (`draws`), and odds ratio
-/// $\omega$ (`odds`).
-///
-/// - Support: integers $L \le X \le U$, where $L = \max(0, N-(M-n))$ and $U = \min(n,N)$
-/// - Odds $0$ and $+\infty$ give point masses at $L$ and $U$
-/// - NaN if any argument is NaN, $M,n,N$ are nonintegral, or the parameters fall outside
-///   $0 \le n,N \le M \le 2^{31}-1$ and $\omega \ge 0$
+/// where $p_X$ is [`nchypergeom_fisher_pmf`].
 ///
 /// # See also
 ///
@@ -270,16 +256,9 @@ pub fn nchypergeom_fisher_cdf(x: f64, m: f64, n: f64, draws: f64, odds: f64) -> 
 ///
 /// # Definition
 ///
-/// $$ P(X > x) = \sum\_{k=\max(L,\lfloor x\rfloor+1)}^U p_X(k) $$
+/// $$ P(X > x) = \sum\_{k > x} p_X(k) $$
 ///
-/// where $p_X$ is the [probability mass function](nchypergeom_fisher_pmf) for
-/// population size $M$ (`m`), $n$ red items (`n`), $N$ draws (`draws`), and odds ratio
-/// $\omega$ (`odds`).
-///
-/// - Support: integers $L \le X \le U$, where $L = \max(0, N-(M-n))$ and $U = \min(n,N)$
-/// - Odds $0$ and $+\infty$ give point masses at $L$ and $U$
-/// - NaN if any argument is NaN, $M,n,N$ are nonintegral, or the parameters fall outside
-///   $0 \le n,N \le M \le 2^{31}-1$ and $\omega \ge 0$
+/// where $p_X$ is [`nchypergeom_fisher_pmf`].
 ///
 /// # See also
 ///
