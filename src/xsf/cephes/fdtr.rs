@@ -402,6 +402,8 @@ pub(crate) fn fdtri(a: f64, b: f64, mut y: f64) -> f64 {
     /* Compute probability for x = 0.5.  */
     /* If that is greater than y, then the solution w < .5.
      * Otherwise, solve at 1-y to remove cancellation in (b - b*w).  */
+    // Unlike in xsf, that probability is only computed where it can change the branch.
+    //
     // Unlike in xsf, the solution at the rounded `1 - p` is only used if that rounding loses
     // less than the ~eps of the other branch.
     //
