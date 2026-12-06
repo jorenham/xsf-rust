@@ -253,8 +253,8 @@ def ansari(
 def cvm_2samp(
     m: np.ndarray, n: np.ndarray, u: np.ndarray, *, sf: bool = False
 ) -> object:
-    if np.all((m >= 64) & (n >= 64)):
-        # On the two large-size domains SciPy's exact table exceeds the timing budget.
+    if np.all((np.minimum(m, n) >= 64) | (np.maximum(m, n) > 200)):
+        # On the large-size and unbalanced domains SciPy's exact table exceeds the timing budget.
         a, b = m.astype(float), n.astype(float)
         p, s = a * b, a + b
         t = (u / p - (4 * p - 1) / 6) / s

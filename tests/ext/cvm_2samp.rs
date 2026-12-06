@@ -52,6 +52,39 @@ fn domain_and_atoms() {
             atol = 0.0
         );
     }
+    // At the second maximum only the two completely separated orders exceed the cutoff.
+    for (m, n) in [(2, 300), (3, 300), (3, 2000), (5, 6)] {
+        let p = m * n;
+        let u = f64::from(p * p - (2 * p - m - n));
+        let q = 2.0 / xsf::comb((m + n) as u128, m as u128) as f64;
+        xsref::np_assert_allclose!(
+            [sf_cvm_2samp(m, n, u), sf_cvm_2samp(m, n, u + 1.0)],
+            [q, q],
+            rtol = 2e-14,
+            atol = 0.0
+        );
+    }
+}
+
+#[test]
+fn unbalanced_samples() {
+    assert_eq!(sf_cvm_2samp(3, 244, 434_323.0), 136_460.0 / 2_481_115.0);
+    // Exact pooled-order counts near the 5% and 0.1% cutoffs.
+    for (m, n, u, q) in [
+        (4, 147, 269_849.0, 1_040_566.0 / 20_811_575.0),
+        (12, 53, 315_203.0, 4_027_984_706.0 / 4_027_810_484_880.0),
+    ] {
+        let sf = sf_cvm_2samp(m, n, u);
+        assert!((sf - q).abs() < 0.005 * q);
+        assert_eq!(sf + cdf_cvm_2samp(n, m, u), 1.0);
+    }
+}
+
+#[test]
+fn wide_histogram_join() {
+    // One lattice step above the minimum at (32,32) includes 33 * 2^31 orders.
+    let cdf = (33_u64 << 31) as f64 / xsf::comb(64_u128, 32) as f64;
+    assert_eq!(cdf_cvm_2samp(32, 32, 699_456.0), cdf);
 }
 
 #[test]
@@ -68,5 +101,8 @@ fn limiting_tails() {
             // High-precision limiting SF at the finite-sample corrected argument.
             xsref::np_assert_allclose!([q], [9.016e-19], rtol = 1e-4, atol = 0.0);
         }
+    }
+    for u in [109_071_048_003_149_248.0, 109_071_052_643_111_248.0] {
+        assert_eq!(sf_cvm_2samp(n, n, u), f64::from_bits(1));
     }
 }

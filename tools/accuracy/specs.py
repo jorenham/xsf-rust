@@ -21,6 +21,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import cache
 from itertools import accumulate
 from random import Random
 from types import FunctionType
@@ -3792,9 +3793,7 @@ def r_cdf_cvm_inf(x):
             k += 1
 
 
-_CVM_COUNTS: dict[tuple[int, int], tuple[int, int, list[int]]] = {}
-
-
+@cache
 def _cvm_rank_counts(m: int, n: int) -> tuple[int, int, list[int]]:
     """Count pooled paths by squared CDF gap, packing one exact count per digit."""
     s, g = m + n, math.gcd(m, n)
@@ -3811,9 +3810,10 @@ def _cvm_rank_counts(m: int, n: int) -> tuple[int, int, list[int]]:
             row[i] = (row[i] + (row[i - 1] if i else 0)) << (8 * size * shift)
     poly = row[-1]
     raw = poly.to_bytes((poly.bit_length() + 7) // 8, "little")
-    counts = [0]
-    for j in range(0, len(raw), size):
-        counts.append(counts[-1] + int.from_bytes(raw[j : j + size], "little"))
+    coeffs = (
+        int.from_bytes(raw[j : j + size], "little") for j in range(0, len(raw), size)
+    )
+    counts = list(accumulate(coeffs, initial=0))
     assert counts[-1] == total
     # The last coefficient counts paths at the maximum U.
     return (m * n) ** 2 - (len(counts) - 2) * stride, stride, counts
@@ -3826,9 +3826,7 @@ def r_cvm_2samp(m, n, u, sf=False):
         t = (6 * u - p * (4 * p - 1)) / (6 * p * (m + n))
         cdf = r_cdf_cvm_inf(t)
         return 1 - cdf if sf else cdf
-    if (m, n) not in _CVM_COUNTS:
-        _CVM_COUNTS[m, n] = _cvm_rank_counts(m, n)
-    lo, stride, counts = _CVM_COUNTS[m, n]
+    lo, stride, counts = _cvm_rank_counts(m, n)
     k = (math.floor(u) - lo) // stride + 1
     count = counts[min(max(k, 0), len(counts) - 1)]
     return mp.mpf(counts[-1] - count if sf else count) / counts[-1]
@@ -6673,7 +6671,7 @@ def cvm_rank_domain(
         n=128,
         # Four SciPy exact tables fit repeated runs in the timing budget.
         bench_n=4 if pairs == CVM_MODERATE else None,
-        note="" if pairs else "cvm_limit",
+        note="cvm_rank" if pairs else "cvm_limit",
     )
 
 
@@ -6691,13 +6689,19 @@ for f, sf in [("cdf_cvm_2samp", False), ("sf_cvm_2samp", True)]:
             label="m, n in [1, 8], full support",
             pretty=nobreak("m, n", IN, Int(1, 8).pretty()) + ", full support",
             n=512,
+            note="cvm_rank",
         ),
         cvm_rank_domain("moderate sizes", CVM_MODERATE, 0.06, 0.4),
         cvm_rank_domain("moderate sizes", CVM_MODERATE, 0.015, 2.0),
+        cvm_rank_domain(
+            f"m {IN} {{3, 4, 6, 8, 12}}, n = 312",
+            [(m, 312) for m in (3, 4, 6, 8, 12)],
+            0.3,
+            1.1,
+        ),
         cvm_rank_domain(f"m = n {IN} {{64, 96}}", [(64, 64), (96, 96)], 0.015, 2.0),
         cvm_rank_domain("10,000 to 1,000,000 per sample", [], 0.015, 4.0),
         cpp=False,
-        note="cvm_rank",
     )
 
 

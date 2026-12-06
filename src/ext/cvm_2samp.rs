@@ -5,21 +5,24 @@ use std::sync::LazyLock;
 use num_traits::{One, Zero};
 
 use super::rank_distribution::exact_ratio;
-use crate::utils::gcd;
+use crate::utils::{gcd, mul_exp};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::{binomln, cdf_cvm_inf, comb};
 
+// Since stride <= 2m, the histogram budget implies m²n³ <= 24 * WORK_LIMIT.
+// Enumerating that range for 2 <= m <= n gives a largest admitted C(m+n,m) of
+// C(112,56), which fits in 109 bits and bounds every partial count.
 /// Three KS narrow-band budgets (2^23 slots) cover prefix construction and the join.
 const WORK_LIMIT: u128 = 3 << 23;
-/// The KS rank-kernel budget allows 2^19 integer rank intervals in one pass.
+/// Bound enumeration to about 2^19 integer rank intervals per call.
 const RANK_LIMIT: u128 = 1 << 19;
 /// At t = 1 the second branch cut is suppressed by exp(-4*pi^2) relative to the first.
 const SF_SWITCH: f64 = 1.0;
-/// A 2^20-ulp grid separates CDF nodes beyond Bessel-series roundoff near t = 1.
-/// Its relative spacing is at most 2^-32, even in the steep lower tail.
+// The relative spacing is at most 2^-32, even in the steep lower tail.
+/// Separate CDF nodes beyond Bessel-series roundoff near t = 1.
 const CDF_GRID: u64 = 1 << 20;
-/// At the f64 underflow boundary the peak width is about 1/sqrt(750) radians.
-/// 128 midpoint panels resolve it with three panels per width.
+// At the f64 underflow boundary the peak width is about 1/sqrt(750) radians.
+/// Resolve the survival integral with at least three midpoint panels per peak width.
 const PANELS: usize = 128;
 
 /// Cumulative distribution function of the two-sample Cramér-von Mises rank statistic.
@@ -55,7 +58,7 @@ pub fn cdf_cvm_2samp(m: i32, n: i32, u: f64) -> f64 {
 /// sizes $m$ and $n$ from the same continuous distribution, with ranks starting at one.
 ///
 /// - Support: integer values up to $(mn)^2$. Below the minimum the SF is one.
-///   The inclusive tail at integer $k$ is $P(U > k-1)$.
+///   For the inclusive tail at integer $k$, pass $k-1$ when it is exactly representable.
 /// - Approximate for some large sample sizes.
 /// - NaN if $m < 1$, $n < 1$, or $u$ is NaN.
 ///
@@ -96,14 +99,12 @@ fn rank_tail(m: i32, n: i32, u: f64, sf: bool) -> f64 {
 
     let stride = g + ties;
     // Moving the closest pair of unlike ranks past each other gives the second maximum.
-    let top = k > p * p - (2 * p - s);
+    let top = k >= p * p - (2 * p - s);
     let k = k - (k - lo) % stride;
-    let pair = m == 2 && n <= RANK_LIMIT;
-    // C(s,m) < min(2^s, (3s/m)^m) since e < 3. Convexity bounds the mean width.
-    let bits = s.min(m * u128::from((3 * s / m).ilog2() + 1));
+    let ranks = m == 2 && n <= RANK_LIMIT || m == 3 && (n + 1) * (n + 2) / 2 <= RANK_LIMIT;
     let width = 1 + (p * p).div_ceil(6 * stride);
-    let histogram = bits <= u128::BITS.into() && width <= WORK_LIMIT / ((m / 2 + 1) * (n + 1));
-    let total = (pair || histogram).then(|| comb(s, m));
+    let histogram = width <= WORK_LIMIT / ((m / 2 + 1) * (n + 1));
+    let total = (ranks || histogram).then(|| comb(s, m));
     if k == lo || top {
         let power = if top { 1 } else { ties };
         if let Some(total) = total {
@@ -113,8 +114,11 @@ fn rank_tail(m: i32, n: i32, u: f64, sf: bool) -> f64 {
         return if sf == top { atom } else { 1.0 - atom };
     }
     if let Some(total) = total {
-        let count = if pair {
-            two_rank_count(n as u64, k as u64).into()
+        let count = if ranks {
+            // Complete the squares in U. The radius bounds the sum of
+            // (2m*j_i - (2i-1)*n)^2 over the nondecreasing preceding-rank counts.
+            let r2 = 4 * m * k - m * (8 * m * m + 1) / 3 * n * n;
+            rank_count(n as u64, (2 * m) as u64, n as u64, 0, r2 as u64).into()
         } else {
             // Only the half-sample counts occupy histogram slots.
             let count = if comb(n + m / 2, m / 2) <= u32::MAX.into() {
@@ -131,15 +135,33 @@ fn rank_tail(m: i32, n: i32, u: f64, sf: bool) -> f64 {
     let last = (LN_2 - log_total).exp();
     // Anderson (1962), eqs. 9 and 15. Center in integer arithmetic before converting U.
     let t = (6 * k - p * (4 * p - 1) + 3 * stride) as f64 / (6 * p * s) as f64;
-    let a = 1.0 + 1.0 / s as f64;
-    let scale = (a * (a - 0.75 * s as f64 / p as f64)).sqrt();
-    let x = ((Dd::from(t) - Dd::from(a) / 6.0) / scale + Dd::ONE / 6.0).hi;
-    let (cdf, survival) = limiting_tails(x);
-    if sf {
-        survival.clamp(last, 1.0 - first)
+    let (a, scale) = moments(p, s);
+    let z = (Dd::from(t) - Dd::from(a) / 6.0) / scale;
+    let tail = if m <= 12 {
+        // At fixed m, T tends to the one-sample law for m observations. Match the
+        // standardized cutoff at the same m, rounding min(n, 1024/m) to the nearest
+        // odd multiple of m for stride 2m. These pairs all fit an exact work budget.
+        let h = m * (2 * (p.min(1024) / (2 * m * m)) + 1);
+        let (ph, sh) = (m * h, m + h);
+        let (ah, scale_h) = moments(ph, sh);
+        let t_h = ah / 6.0 + z.hi * scale_h;
+        let u_h = ph as f64 * ((4 * ph - 1) as f64 / 6.0 + sh as f64 * t_h);
+        rank_tail(m as i32, h as i32, u_h, sf)
     } else {
-        cdf.clamp(first, 1.0 - last)
+        let (cdf, survival) = limiting_tails((z + Dd::ONE / 6.0).hi);
+        if sf { survival } else { cdf }
+    };
+    if sf {
+        tail.clamp(last, 1.0 - first)
+    } else {
+        tail.clamp(first, 1.0 - last)
     }
+}
+
+/// Return six times the mean and sqrt(45) times the standard deviation of T.
+fn moments(p: u128, s: u128) -> (f64, f64) {
+    let a = 1.0 + 1.0 / s as f64;
+    (a, (a * (a - 0.75 * s as f64 / p as f64)).sqrt())
 }
 
 /// Select the requested integer count before rounding the ratio.
@@ -147,15 +169,18 @@ fn count_tail(count: u128, total: u128, sf: bool) -> f64 {
     exact_ratio(if sf { total - count } else { count }, total)
 }
 
-/// For two observations, 8U = 22n^2 + (4i-n)^2 + (4j-3n)^2 with 0 <= i <= j <= n.
-fn two_rank_count(n: u64, k: u64) -> u64 {
-    let r2 = 8 * k - 22 * n * n;
-    (0..=n)
-        .filter_map(|i| {
-            let d = r2.checked_sub((4 * i).abs_diff(n).pow(2))?.isqrt();
-            let lo = i.max((3 * n).saturating_sub(d).div_ceil(4));
-            let hi = n.min((3 * n + d) / 4);
-            Some((hi + 1).saturating_sub(lo))
+/// Enumerate the first one or two ranks and solve the last quadratic interval.
+fn rank_count(n: u64, step: u64, center: u64, start: u64, r2: u64) -> u64 {
+    if center == (step - 1) * n {
+        let d = r2.isqrt();
+        let lo = start.max(center.saturating_sub(d).div_ceil(step));
+        let hi = n.min((center + d) / step);
+        return (hi + 1).saturating_sub(lo);
+    }
+    (start..=n)
+        .filter_map(|j| {
+            let rest = r2.checked_sub((step * j).abs_diff(center).pow(2))?;
+            Some(rank_count(n, step, center + 2 * n, j, rest))
         })
         .sum()
 }
@@ -226,12 +251,13 @@ fn limiting_survival(x: f64) -> f64 {
             let (s, c) = theta.sin_cos();
             let y = PI * (1.0 + s * s);
             let w = 2.0 * PI * s * c / (y * (PI * s.min(c).powi(2)).sin()).sqrt();
-            (0.5 * y * y, w)
+            (0.5 * (y - PI) * (y + PI), w)
         })
     });
-    // Sum unscaled weights before dividing, also in the subnormal tail.
+    // Apply the exponential at the start of the cut after summing the scaled terms.
     let terms = NODES.iter().map(|&(d, w)| w * (-d * x).exp());
-    terms.take_while(|&t| t > 0.0).fold(0.0, |sum, t| sum + t) / PANELS as f64
+    let sum = terms.take_while(|&t| t > 0.0).sum::<f64>();
+    mul_exp(sum / PANELS as f64, -0.5 * PI * PI * x)
 }
 
 /// Join the interpolated limiting CDF to the direct survival integral.
