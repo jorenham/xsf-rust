@@ -6516,7 +6516,7 @@ def urn_domain(
     pop: Dist,
     region: str,
     count: int,
-    center,
+    center: Callable[[int, int, int, float, int, int], int],
     *,
     wide: bool = False,
 ) -> Domain:
@@ -6584,7 +6584,8 @@ def r_wallenius(x, m, n, draws, odds, kind):
         hi = lo
     elif math.isinf(odds):
         lo = hi
-    if kind == "pmf":
+    mass = kind == "pmf"
+    if mass:
         if not lo <= x <= hi or x != math.floor(x):
             return mp.mpf(0)
     elif x < lo:
@@ -6594,48 +6595,49 @@ def r_wallenius(x, m, n, draws, odds, kind):
     if lo == hi:
         return 1
     x = math.floor(x)
+    upper = kind == "sf"
     if m <= 100:
         weight = flint.fmpq(*float(odds).as_integer_ratio())
-        row = [flint.fmpq(1)]
+        row = [flint.fmpq(1)] + [flint.fmpq(0)] * draws
         for i in range(draws):
-            nxt = [flint.fmpq(0) for _ in range(len(row) + 1)]
-            for j in range(max(0, i - w), min(i, n) + 1):
+            # Sweep backward so both updates use the previous draw's mass.
+            for j in range(min(i, n), max(0, i - w) - 1, -1):
                 red = (n - j) * weight
-                unit = row[j] / (red + w - i + j)
-                nxt[j] += (w - i + j) * unit
-                nxt[j + 1] += red * unit
-            row = nxt
-        a, b = {"pmf": (x, x + 1), "cdf": (lo, x + 1), "sf": (x + 1, hi + 1)}[kind]
-        q = sum(row[a:b], flint.fmpq(0))
+                white = w - i + j
+                unit = row[j] / (red + white)
+                row[j] = white * unit
+                row[j + 1] += red * unit
+        a = lo if kind == "cdf" else x + upper
+        b = hi + 1 if upper else x + 1
+        q = sum(row[a:b])
         return mp.mpf(int(q.p)) / int(q.q)
 
     # In the exponential race, condition on the (N-x)-th white arrival.
-    upper = kind == "sf"
     k = draws - x
-    d = (n - x) * odds + w - k
-    comb = wallenius_choose(n, x) if kind == "pmf" else 1
-
-    # Horner evaluation of the finite binomial CDF has only positive terms.
-    if kind != "pmf":
-        coeff = [1]
-        for j in range(n - x - 1 if upper else x):
-            coeff.append(coeff[-1] * (n - j) // (j + 1))
+    if mass:
+        d = (n - x) * odds + w - k
+        factor = d * wallenius_choose(n, x)
+    else:
+        factor = k
+        # Horner evaluation of the finite binomial CDF uses only positive terms.
+        degree = n - x - 1 if upper else x
         with flint.ctx.workdps(mp.mp.dps):
-            poly = flint.arb_poly(coeff)
+            poly = flint.arb_poly([math.comb(n, j) for j in range(degree + 1)])
 
     def density(u):
         t = mp.exp(u)
-        p, q = -mp.expm1(-odds * t), mp.exp(-odds * t)
+        p = -mp.expm1(-odds * t)
         white = -mp.expm1(-t)
-        if kind == "pmf":
+        if mass:
             return t * white**k * mp.exp(-d * t) * p**x
+        q = mp.exp(-odds * t)
         if upper:
             p, q = q, p
         with flint.ctx.workdps(mp.mp.dps):
             red_cdf = mp.mpf(poly(flint.arb(p / q))) * q**n
         return t * white ** (k - 1) * mp.exp(-(w - k + 1) * t) * red_cdf
 
-    # Bracket the maximum in log time, then truncate 50 decimal orders below it.
+    # Ternary search brackets the maximum in log time.
     a = float(mp.log(1 / (m * max(1, odds)))) - 2
     b = float(mp.log((draws + 1) / min(1, odds))) + 2
     for _ in range(48):
@@ -6645,7 +6647,7 @@ def r_wallenius(x, m, n, draws, odds, kind):
         else:
             b = r
     center = (a + b) / 2
-    # Scale to unit height and integrate both sides of the log-concave peak.
+    # Scale the peak to unity and truncate at working precision.
     peak = density(center)
     ends = []
     for sign in (-1, 1):
@@ -6654,7 +6656,7 @@ def r_wallenius(x, m, n, draws, odds, kind):
             step *= 2
         ends.append(center + sign * step)
     area = peak * mp.quadgl(lambda u: density(u) / peak, [ends[0], center, ends[1]])
-    return area * wallenius_choose(w, k) * (d * comb if kind == "pmf" else k)
+    return area * wallenius_choose(w, k) * factor
 
 
 def wallenius_choose(n, k):
@@ -6673,6 +6675,7 @@ for family, ref, center in [
         urn_domain(ILU(10**3, 10**5), "bulk", 200, center),
         urn_domain(ILU(10**3, 10**5), "tails", 200, center),
         urn_domain(ILU(10**6, 10**9), "bulk", 200, center),
+        urn_domain(ILU(10**6, 10**9), "bulk", 32, center, wide=True),
     )
     for kind in ("pmf", "cdf", "sf"):
         add(
@@ -6681,12 +6684,7 @@ for family, ref, center in [
             lambda x, m, n, draws, odds, kind=kind, ref=ref: ref(
                 x, m, n, draws, odds, kind
             ),
-            *domains,
-            *(
-                [urn_domain(ILU(10**6, 10**9), "bulk", 32, center, wide=True)]
-                if kind == "pmf"
-                else []
-            ),
+            *(domains if kind == "pmf" else domains[:-1]),
             cpp=False,
         )
 

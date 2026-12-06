@@ -58,10 +58,11 @@ fn integral_and_small_tail() {
 #[test]
 fn subnormal_rounding() {
     // Two red draws have probability 2*w*w/((1+2*w)*(1+w)).
-    let odds = 1.111_379_374_742_539e-162_f64;
-    for (w, bits) in [(f64::from_bits(odds.to_bits() - 1), 0), (odds, 1)] {
-        assert_eq!(pmf(2.0, 3.0, 2.0, 2.0, w).to_bits(), bits);
-        assert_eq!(sf(1.0, 3.0, 2.0, 2.0, w).to_bits(), bits);
+    let halfway = 2_f64.powi(-538).to_bits();
+    for (bits, expected) in [(halfway, 0), (halfway + 1, 1)] {
+        let w = f64::from_bits(bits);
+        assert_eq!(pmf(2.0, 3.0, 2.0, 2.0, w).to_bits(), expected);
+        assert_eq!(sf(1.0, 3.0, 2.0, 2.0, w).to_bits(), expected);
     }
 }
 

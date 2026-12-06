@@ -1,15 +1,19 @@
+use core::f64::consts::TAU;
+
 use super::ln_dd;
 use super::nchypergeom_fisher::{Probability, SUM_TOL, add_weight, fisher, support, weight_ratio};
-use crate::utils::{MIN_SUBNORMAL_EXP, pow2};
+use crate::utils::{MIN_SUBNORMAL_EXP, exp_remainder_coeffs, pow2};
+use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
-use crate::xsf::cephes::lgam_stirling_corr;
+use crate::xsf::cephes::{incbet_corr, polevl::polevl};
 
-/// Reserve 32 exponent bits so a sum of up to 2^31 masses rounds only once at underflow.
+/// Reserve 31 bits for the maximum number of masses and one for half a subnormal.
 const SCALE: f64 = pow2(32);
 /// A 2 KiB double-double row holds the distribution after at most 127 draws.
 const ROW: usize = 2048 / size_of::<Dd>();
+
 /// Propagate the two possible outcomes of each draw up to the requested count.
-fn recursive(
+fn recurrence(
     k: usize,
     n: usize,
     white: usize,
@@ -32,12 +36,11 @@ fn recursive(
     } else {
         (draws - k - usize::from(!mass), white, n, unit, odds * unit)
     };
+    let lag = if mass { white.min(draws - k) } else { white };
     let mut row = [Dd::ZERO; ROW];
     row[0] = Dd::new(pow2(EXP));
     for i in 0..draws {
-        let start = i
-            .saturating_sub(white)
-            .max(if mass { k.saturating_sub(draws - i) } else { 0 });
+        let start = i.saturating_sub(lag);
         let end = n.min(i).min(k);
         let mut carry = Dd::ZERO;
         for (j, p) in row.iter_mut().enumerate().take(end + 1).skip(start) {
@@ -71,12 +74,15 @@ fn recursive(
     p.ldexp_rounded(-EXP)
 }
 
-/// Log selection probability at exponential time t, retaining guard digits for the peak height.
-fn log_selected(t: Dd) -> Dd {
-    if t.hi < 1.0 / 128.0 {
-        // log((1-exp(-t))/t) from log(sinh(t/2)/(t/2)); N*t^10/479001600 < 2^-66.
+/// Log selection probability, using the log clock directly below the normal range.
+fn log_selected(t: Dd, log_t: impl FnOnce() -> Dd) -> Dd {
+    if t.hi < f64::MIN_POSITIVE {
+        log_t()
+    } else if t.hi < pow2(-7) {
+        // The log-sinhc series at t/2 omits terms totaling less than 2^-66 after N draws.
         let z = t * t;
-        let correction = z.hi * z.hi * (-1.0 / 2880.0 + z.hi * (1.0 / 181440.0 - z.hi / 9676800.0));
+        let correction =
+            z.hi * z.hi * (-1.0 / 2880.0 + z.hi * (1.0 / 181_440.0 - z.hi / 9_676_800.0));
         ln_dd(t) - t * 0.5 + z / 24.0 + correction
     } else {
         ln_dd(Dd::ONE - (-t).exp())
@@ -88,30 +94,22 @@ fn binomial_peak(k: f64, l: f64, t: Dd, log_t: impl FnOnce() -> Dd) -> (Dd, f64)
     if k == 0.0 {
         return (-t * l, 1.0);
     }
-    // A selected clock smaller than the normal range needs only its logarithm.
-    let log_p = || {
-        if t.hi < f64::MIN_POSITIVE {
-            log_t()
-        } else {
-            log_selected(t)
-        }
-    };
     if l == 0.0 {
-        return (log_p() * k, 1.0);
+        return (log_selected(t, log_t) * k, 1.0);
     }
     let n = k + l;
-    let norm = (n / (core::f64::consts::TAU * k * l)).sqrt()
-        * (lgam_stirling_corr(n) - lgam_stirling_corr(k) - lgam_stirling_corr(l)).exp();
+    let norm = (n / (TAU * k * l)).sqrt() * incbet_corr(k, l).exp();
     let delta = ln_dd(Dd::new(n) / l) - t;
     // The linear terms of the two log likelihoods cancel at p = k/n.
-    let b = -delta.hi.exp_m1() * (l / k);
-    if b.abs() < 0.5 && delta.hi.abs() < 0.5 {
-        let dev = k * log_remainder(b) - l * delta.hi * exprel_minus_one(delta.hi);
+    let s = delta.hi;
+    let b = -s.exp_m1() * (l / k);
+    if b.abs() < 0.5 && s.abs() < 0.5 {
+        let dev = k * log_remainder(b) - l * s * exprel_minus_one(s);
         if dev > -1.0 {
             return (Dd::new(dev), norm);
         }
     }
-    ((log_p() + ln_dd(Dd::new(n) / k)) * k + delta * l, norm)
+    ((log_selected(t, log_t) + ln_dd(Dd::new(n) / k)) * k + delta * l, norm)
 }
 
 /// Logarithmic slope and curvature contributed by one color at the peak.
@@ -120,26 +118,19 @@ fn slopes(k: f64, t: f64) -> (f64, f64) {
         return (0.0, 0.0);
     }
     let h = if t == 0.0 { 1.0 } else { t / t.exp_m1() };
-    (k * h, k * h * (t + h))
+    let slope = k * h;
+    (slope, slope * (t + h))
 }
 
 /// (exp(s) - 1 - s)/s, with degree-12 remainder below 2^-60 for |s| < 1/4.
 #[inline]
 fn exprel_minus_one(s: f64) -> f64 {
-    /// Reciprocal factorials from 1/2! through 1/13!.
-    const COEFF: [f64; 12] = {
-        let mut a = [0.5; 12];
-        let mut i = 1;
-        while i < a.len() {
-            a[i] = a[i - 1] / (i + 2) as f64;
-            i += 1;
-        }
-        a
-    };
+    /// Reciprocal factorials from 1/13! down to 1/2!.
+    const COEFF: [f64; 12] = exp_remainder_coeffs();
     if s.abs() >= 0.25 {
-        s.exp_m1() / s - 1.0
+        crate::exprel(s) - 1.0
     } else {
-        s * COEFF.into_iter().rev().fold(0.0, |p, c| p * s + c)
+        s * polevl(s, &COEFF)
     }
 }
 
@@ -172,22 +163,21 @@ fn log_shape(t: f64, h: f64, u: f64, z: f64) -> f64 {
     }
 }
 
-/// Integrate around the log-time peak using a composite midpoint Gauss-Legendre rule.
+/// Integrate the normalized log-time density on a uniform grid centered at its peak.
 fn integrate_peak(f: impl Fn(f64) -> f64, draws: i32) -> f64 {
-    // A contour rotation bounds the relative Fourier amplitude by sec(theta)^(N+1)
-    // times exp(-theta |frequency|). Sum the aliases at frequencies 2 pi j / step.
+    // Rotation by theta bounds alias j by sec(theta)^(N+1) exp(-2 pi |j| theta / step).
     let count = f64::from(draws) + 1.0;
+    // Give each first alias a quarter of the budget and bound the higher aliases geometrically.
     let budget = -(0.25 * SUM_TOL).ln();
     let tan_sq = 2.0 * budget / count;
-    let step =
-        core::f64::consts::TAU * tan_sq.sqrt().atan() / (budget + 0.5 * count * tan_sq.ln_1p());
+    let step = TAU * tan_sq.sqrt().atan() / (budget + 0.5 * count * tan_sq.ln_1p());
     // The tangent in linear time bounds the normalized shape by exp(1 + u - exp(u)).
-    let limit = 1.0 - (step * SUM_TOL).ln();
+    let limit = ((1.0 - (step * SUM_TOL).ln()) / step).ceil() as i32;
     let mut total = 1.0;
     for sign in [-1.0, 1.0] {
         let (mut sum, mut err) = (0.0, 0.0);
         let mut prev = 1.0;
-        for i in 1..=(limit / step).ceil() as i32 {
+        for i in 1..=limit {
             let term = f(sign * f64::from(i) * step);
             add_weight(&mut sum, &mut err, Dd::new(term));
             // Log concavity bounds all further grid samples by a geometric series.
@@ -248,7 +238,7 @@ fn integral(k: i32, n: i32, white: i32, draws: i32, odds: f64) -> f64 {
     let log_peak = red_log + white_log;
     // In linear time the tangent at the log-time peak bounds the integral
     // by e*v times the binomial likelihood there. Both normalizers are <= 1.
-    if log_peak.hi < crate::xsf::cephes::consts::MINLOG - (v.ln() + 1.0 + SCALE.ln()) {
+    if log_peak.hi < MINLOG - (v.ln() + 1.0 + SCALE.ln()) {
         return 0.0;
     }
     let slope = (x.mul_add(hr, y * hw) + 1.0) - v;
@@ -289,7 +279,7 @@ fn wallenius(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probability) -
         // Beyond two rows' worth of transitions, quadrature is faster for a single mass.
         if (draws as usize) < ROW && (!mass || (draws * (1 + k.min(draws - k))) as usize <= 2 * ROW)
         {
-            return recursive(
+            return recurrence(
                 k as usize,
                 n as usize,
                 white as usize,
@@ -303,16 +293,20 @@ fn wallenius(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probability) -
         if mass {
             return (pmf(k) / SCALE).min(1.0);
         }
-        let (mut j, end, step) = if lower { (k, lo, -1) } else { (k + 1, hi, 1) };
+        let (start, step, last) = if lower {
+            (k, -1, k - lo)
+        } else {
+            (k + 1, 1, hi - k - 1)
+        };
         let mut sum = Dd::ZERO;
-        loop {
-            let term = pmf(j);
+        for offset in 0..=last {
+            let term = pmf(start + step * offset);
             sum = sum + term;
-            if j == end || term * f64::from(j.abs_diff(end)) <= f64::EPSILON * sum.hi * 0.5 {
-                return sum.hi / SCALE;
+            if term * f64::from(last - offset) <= f64::EPSILON * sum.hi * 0.5 {
+                break;
             }
-            j += step;
         }
+        sum.hi / SCALE
     };
     let lower = if mass {
         k <= draws - k
@@ -320,9 +314,7 @@ fn wallenius(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probability) -
         lower_tail(k, n, white, draws, odds)
     };
     let p = eval(lower);
-    if mass {
-        p
-    } else if p > 0.5 {
+    if !mass && p > 0.5 {
         prob.tail(eval(!lower), !lower)
     } else {
         prob.tail(p, lower)
