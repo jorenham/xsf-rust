@@ -7,8 +7,9 @@
 
 use core::f64::consts::LN_2;
 
-use crate::utils::{EGAMMA, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
+use crate::utils::{EGAMMA, MIN_SUBNORMAL_EXP, SQRT_EPSILON, pow2};
 use crate::xsf::cephes::consts::MACHEP;
+use crate::xsf::cephes::dd_real::{two_prod_split, two_sum};
 use crate::xsf::cephes::igam::{igam, igamc};
 use crate::xsf::cephes::incbet::{betainc_xy, betainc_xy_lambda, incbet};
 use crate::xsf::cephes::incbi::{betainccinv_refine, incbi};
@@ -63,13 +64,13 @@ pub(crate) fn fdtrc(a: f64, b: f64, x: f64) -> f64 {
     if b < 2.0 * f64::MIN_POSITIVE && a < f64::INFINITY && 0.0 < x && x < f64::INFINITY {
         // Unlike in xsf, the limit `A / (A + B)` of `I_y(B, A)` as `B -> 0`, as in `fdtr`
         a / (a + b)
-    } else if let Some((_, q)) = fdtr_tiny_y(a, b, x) {
+    } else if let Some((_, q)) = fdtr_maybe_tiny_y(a, b, w1, || x) {
         q
     } else if b == f64::INFINITY {
         // Unlike in xsf, where `w` is NaN: the chi-square survival function of `a x`, the limit
         fdtr_chi2(a, x).1
-    } else if let Some((q, _)) = fdtr_tiny_y(b, a, 1.0 / x)
-        && x >= f64::MIN_POSITIVE
+    } else if let Some((q, _)) =
+        fdtr_maybe_tiny_y(b, a, w, || 1.0 / x).filter(|_| x >= f64::MIN_POSITIVE)
     {
         // Unlike in xsf, likewise `fdtr(b, a, 1 / x)` if `a x / b` is subnormal
         q
@@ -77,7 +78,7 @@ pub(crate) fn fdtrc(a: f64, b: f64, x: f64) -> f64 {
         // Unlike in xsf, also if `1 / x` overflows, or only `a x` is subnormal
         q
     } else {
-        fdtr_betainc(b, a, w1, w, Some(-fdtr_lambda(a, x, w1)))
+        fdtr_betainc::<true>(a, b, w, w1, Some(x))
     }
 }
 
@@ -141,12 +142,12 @@ pub(crate) fn fdtr(a: f64, b: f64, x: f64) -> f64 {
         // Unlike in xsf, the limit `B / (A + B)` of `I_w(A, B)` as `A -> 0` for `0 < w < 1`, as
         // `A = a / 2` (and `B`) can round
         b / (a + b)
-    } else if let Some((p, _)) = fdtr_tiny_y(a, b, x) {
+    } else if let Some((p, _)) = fdtr_maybe_tiny_y(a, b, w1, || x) {
         p
     } else if let Some((p, _)) = fdtr_tiny_w(a, b, x, w) {
         p
     } else if !(ax.min(w) < 2.0 * f64::MIN_POSITIVE && w < f64::EPSILON) {
-        fdtr_betainc(a, b, w, w1, Some(fdtr_lambda(a, x, w1)))
+        fdtr_betainc::<false>(a, b, w, w1, Some(x))
     } else if x > 0.0 {
         // Unlike in xsf, if `w` is subnormal, as it rounds, while `b` is inf, or `a x >= eps`, so
         // that `b > 1e291`: the chi-square CDF of `a x`
@@ -243,13 +244,25 @@ pub(crate) fn fdtr_w(a: f64, b: f64, x: f64) -> (f64, f64) {
     }
 }
 
-/// `lambda = A (1 - w) - B w = A (1 - x) (1 - w)` of `I_w(A, B)` in `fdtr`, with `A = a / 2`,
-/// `B = b / 2` and `w = a x / (b + a x)`, given `1 - w`
-///
-/// Unlike `lambda` from `w` and `1 - w`, this has only a small relative error, so that it does not
-/// amplify the rounding of `w` (see `incbet_xy`).
-fn fdtr_lambda(a: f64, x: f64, w1: f64) -> f64 {
-    0.5 * a * w1 * (1.0 - x)
+// Unlike in xsf, recover the quotient residual of the smaller beta argument.
+fn fdtr_delta(a: f64, b: f64, x: f64, w: f64, y: f64) -> Option<f64> {
+    let ax = a * x;
+    let (s, ds) = two_sum(ax, b);
+    let z = w.min(y);
+    let range = pow2(-484).to_bits()..pow2(511).to_bits();
+    let fits = |t: f64| range.contains(&t.to_bits());
+    if !(fits(a) && fits(x) && fits(z) && fits(s)) {
+        return None;
+    }
+    let (_, dax) = two_prod_split(a, x);
+    let (p, dp) = two_prod_split(z, s);
+    // Return the residual divided by w y for the beta prefactor.
+    let d = dp + z * (ds + dax);
+    Some(if w <= y {
+        ((ax - p) + (dax - d)) / (ax * y)
+    } else {
+        (d - (b - p)) / (b * w)
+    })
 }
 
 /// `I_x(p / 2, q / 2)`, given `y = 1 - x` and `lambda` if known (see `incbet_xy`)
@@ -257,12 +270,21 @@ fn fdtr_lambda(a: f64, x: f64, w1: f64) -> f64 {
 /// Unlike in xsf, also if `q` is subnormal, where `q / 2` rounds (e.g. to 0), and
 /// `I_x(P, Q) = O(Q)` for `y > 0`. Then `(P + Q) / Q I_x(P, Q)`, whose log has a derivative in `Q`
 /// of about `|ln(y)| + ln(P + 1)`, is evaluated at `Q0 = MIN_POSITIVE` instead.
-fn fdtr_betainc(p: f64, q: f64, x: f64, y: f64, lambda: Option<f64>) -> f64 {
+fn fdtr_betainc<const UPPER: bool>(a: f64, b: f64, w: f64, wc: f64, f: Option<f64>) -> f64 {
+    let (p, q, x, y, sign) = if UPPER {
+        (b, a, wc, w, -1.0)
+    } else {
+        (a, b, w, wc, 1.0)
+    };
     let q0 = 2.0 * f64::MIN_POSITIVE;
     if q < q0 && y > 0.0 {
         q / q0 * ((p + q0) / (p + q)) * betainc_xy(0.5 * p, 0.5 * q0, x, y)
     } else {
-        betainc_xy_lambda(0.5 * p, 0.5 * q, x, y, lambda)
+        // A (1 - w) - B w = A (1 - f) (1 - w).
+        let lambda = f.map(|f| sign * (0.5 * a * wc * (1.0 - f)));
+        betainc_xy_lambda(0.5 * p, 0.5 * q, x, y, lambda, || {
+            f.and_then(|f| fdtr_delta(a, b, f, w, wc)).map(|d| sign * d)
+        })
     }
 }
 
@@ -304,6 +326,16 @@ fn igam_half(d: f64, t: f64) -> (f64, f64) {
     }
 }
 
+#[inline]
+fn fdtr_maybe_tiny_y(a: f64, b: f64, y: f64, x: impl FnOnce() -> f64) -> Option<(f64, f64)> {
+    // A quotient at least 2 MIN_POSITIVE rules out a subnormal y after allowing for rounding.
+    if y >= 2.0 * f64::MIN_POSITIVE {
+        None
+    } else {
+        fdtr_tiny_y(a, b, x())
+    }
+}
+
 /// `(fdtr, fdtrc)` if `y = 1 - w` is subnormal or zero, else `None`
 ///
 /// Unlike in xsf, where `fdtr` can be NaN or lose all digits then. With `A = a/2` and `B = b/2`:
@@ -327,7 +359,7 @@ fn fdtr_tiny_y(a: f64, b: f64, x: f64) -> Option<(f64, f64)> {
     let (ha, hb) = (0.5 * a, 0.5 * b);
     if ha <= 1.0 / SQRT_EPSILON {
         let y0 = f64::MIN_POSITIVE;
-        let (p0, q0) = (fdtr_betainc(a, b, 1.0, y0, None), betainc_xy(hb, ha, y0, 1.0));
+        let (p0, q0) = (fdtr_betainc::<false>(a, b, 1.0, y0, None), betainc_xy(hb, ha, y0, 1.0));
         // B ln(y / y0), where `max(a, x) y0` is exact if `b` is normal
         let ln_r = b * (0.5 * (b.ln() - a.min(x).ln() - (a.max(x) * y0).ln()));
         // fdtr = p0 + q0 (1 - (y / y0)^B) has no cancellation

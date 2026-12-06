@@ -1136,6 +1136,13 @@ fn test_fdtr_fdtrc_rounded_tail() {
 }
 
 #[test]
+fn test_fdtrc_ordinary_tail() {
+    // Arb at the exact binary64 inputs.
+    let q = xsf::fdtrc(72.0, 79.0, 2.65);
+    xsref::np_assert_allclose!(&[q], &[1.523_360_705_979_537e-5], rtol = 1e-15, atol = 0.0);
+}
+
+#[test]
 fn test_fdtr_fdtrc_exact_1mw() {
     // reference values from Arb; the Beta argument (`w` for fdtr, `1 - w` for fdtrc) is in
     // (1/2, 0.95], where its complement is inexact

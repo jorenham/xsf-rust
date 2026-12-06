@@ -897,7 +897,7 @@ pub(super) fn incbet_xy_with_norm(
     lambda: Option<f64>,
     norm: &mut IncbetNorm,
 ) -> f64 {
-    let (t, flag) = incbet_tail::<false>(aa, bb, xx, yy, lambda, norm);
+    let (t, flag) = incbet_tail::<false>(aa, bb, xx, yy, lambda, norm, || None);
     // Unlike in xsf, `1 - t` is not clamped to `1 - MACHEP` if `t <= MACHEP`, so that `incbi` can
     // tell `x` far past the root of `I_x(a, b) = 1 - MACHEP` from the root.
     if flag { 1.0 - t } else { t }
@@ -911,6 +911,7 @@ pub(crate) fn incbet_tail<const LOG: bool>(
     yy: f64,
     lambda: Option<f64>,
     norm: &mut IncbetNorm,
+    delta: impl FnOnce() -> Option<f64>,
 ) -> (f64, bool) {
     let mut flag = false;
 
@@ -1020,6 +1021,30 @@ pub(crate) fn incbet_tail<const LOG: bool>(
             }
         }
 
+        // The fraction multiplies x^a xc^b / (a B(a,b)).
+        let y = a * incbet_ln(x, xc);
+        let t = b * incbet_ln(xc, x);
+        // Unlike in xsf, use this factor for `a + b >= MAXGAM` too when both terms are normal.
+        let bt = if y + t - a.ln() > -MAXLOG {
+            norm.beta(a, b)
+        } else {
+            0.0
+        };
+        let d = (bt >= f64::MIN_POSITIVE && bfrac.is_none())
+            .then(delta)
+            .flatten()
+            .filter(|d| d.abs() * (a * xc).max(b * x) < SQRT_EPSILON)
+            .map(|d| if flag { -d } else { d });
+        // Unlike in xsf, prefer the positive fraction when correcting a large-shape tail.
+        if (MAXGAM..MACHEP.recip()).contains(&sum)
+            && b >= 1.0
+            && let (Some(d), Some(l)) = (d, lambda)
+        {
+            let rounded = (if flag { -l } else { l }) + sum * x * xc * d;
+            if rounded >= 0.0 {
+                bfrac = incbet_bfrac_converged::<false>(a, b, x, xc, rounded);
+            }
+        }
         let (w, cut_off) = bfrac.map_or_else(|| incbet_cf_factor(a, b, x, xc), |w| (w, false));
         // Unlike in xsf, the small `I_x(a, b) = 1 - I_(1-x)(b, a)` is `incbet_pseries_compl` if the
         // continued fractions were cut off at `INCBET_MAXITER` (below it, they are still close)
@@ -1031,25 +1056,16 @@ pub(crate) fn incbet_tail<const LOG: bool>(
             return (incbet_pseries_compl(bb, aa, yy), false);
         }
 
-        /* Multiply w by the factor
-         * a      b   _             _     _
-         * x  (1-x)   | (a+b) / ( a | (a) | (b) ) .   */
-
-        let y = a * incbet_ln(x, xc);
-        let t = b * incbet_ln(xc, x);
-        // Unlike in xsf, also for `a + b >= MAXGAM` where `B(a, b)` and `x^a (1-x)^b / a` are normal,
-        // as the logarithms below lose `|ln(I_x(a, b))| eps`
-        let bt = if y + t - a.ln() > -MAXLOG {
-            norm.beta(a, b)
-        } else {
-            0.0
-        };
         if bt >= f64::MIN_POSITIVE {
             let mut t = incbet_pow(xc, x, b);
             t *= incbet_pow(x, xc, a);
             if let Some(p) = incbet_subnormal_div_a_beta(a, b, || t * w) {
                 break 'done p;
             }
+            // Unlike in xsf, correct the rounded argument using the existing beta prefactor.
+            let w = d
+                .filter(|_| !cut_off && (sum < MAXGAM || bfrac.is_some()))
+                .map_or(w, |d| w + a * d);
             t /= a;
             t *= w;
             t *= 1.0 / bt;
@@ -1156,11 +1172,18 @@ pub fn betainc(a: f64, b: f64, x: f64) -> f64 {
 
 /// `betainc(a, b, x)`, given `y = 1 - x`, which is exact also if `x` is rounded
 pub(crate) fn betainc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
-    betainc_xy_lambda(a, b, x, y, None)
+    betainc_xy_lambda(a, b, x, y, None, || None)
 }
 
 /// `betainc_xy(a, b, x, y)`, given `lambda = a y - b x` if known (see `incbet_xy`)
-pub(crate) fn betainc_xy_lambda(a: f64, b: f64, x: f64, y: f64, lambda: Option<f64>) -> f64 {
+pub(crate) fn betainc_xy_lambda(
+    a: f64,
+    b: f64,
+    x: f64,
+    y: f64,
+    lambda: Option<f64>,
+    delta: impl FnOnce() -> Option<f64>,
+) -> f64 {
     // For complements, x can round to 1 even when y is negative.
     if (a < 0.0 || b < 0.0 || y < 0.0 || !(0.0..=1.0).contains(&x))
         || (a.is_nan() || b.is_nan())
@@ -1173,7 +1196,8 @@ pub(crate) fn betainc_xy_lambda(a: f64, b: f64, x: f64, y: f64, lambda: Option<f
     } else if a.is_infinite() || b == 0.0 {
         if y > 0.0 { 0.0 } else { 1.0 }
     } else {
-        incbet_xy(a, b, x, y, lambda)
+        let (t, flag) = incbet_tail::<false>(a, b, x, y, lambda, &mut IncbetNorm::default(), delta);
+        if flag { 1.0 - t } else { t }
     }
 }
 

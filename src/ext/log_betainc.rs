@@ -25,7 +25,7 @@ fn log_betainc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
     }
 
     let mut norm = IncbetNorm::default();
-    let mut tail = |a, b, x, y| incbet_tail::<true>(a, b, x, y, None, &mut norm);
+    let mut tail = |a, b, x, y| incbet_tail::<true>(a, b, x, y, None, &mut norm, || None);
     let (t, flag) = tail(a, b, x, y);
     // Reuse a normal complement unless the swapped call can use the compensated prefactor.
     if flag
