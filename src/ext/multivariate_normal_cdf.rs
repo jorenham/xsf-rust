@@ -505,17 +505,12 @@ pub(super) struct StandardizedBounds {
 
 impl StandardizedBounds {
     /// Multiply the finite endpoints and width by a sampled chi scale.
-    pub(super) fn scaled(self, s: f64) -> Self {
+    fn scaled(self, s: f64) -> Self {
         let scale = |x: f64| if x.is_infinite() { x } else { x * s };
         Self {
             ends: self.ends.map(scale),
             width: scale(self.width),
         }
-    }
-
-    /// Interval mass of the conditional normal.
-    fn normal_mass(&self, mean: f64, scale: f64) -> f64 {
-        self.conditional_normal(mean, scale).mass
     }
 
     /// Left tail, interval mass, and right tail of the conditional normal.
@@ -699,10 +694,9 @@ impl OneFactor {
         self.grid
             .iter()
             .map(|&(z, w)| {
-                bounds
-                    .iter()
-                    .zip(&self.factors)
-                    .fold(w, |p, (b, &(l, s))| p * b.scaled(scale).normal_mass(l * z, s))
+                bounds.iter().zip(&self.factors).fold(w, |p, (b, &(l, s))| {
+                    p * b.scaled(scale).conditional_normal(l * z, s).mass
+                })
             })
             .sum()
     }
