@@ -1652,7 +1652,7 @@ fn split_exp(l: Dd, e: i32) -> (Dd, i32) {
 /// `exp(l)` rounded once from double-double, also if subnormal
 pub(crate) fn exp_rounded(l: Dd) -> f64 {
     let (r, e) = split_exp(l, 0);
-    scale_exp(r.exp(), e)
+    r.exp().ldexp_rounded(e)
 }
 
 /// `m exp(l)` rounded once from double-double, including overflow and subnormal results.
@@ -1664,18 +1664,7 @@ pub(crate) fn exp_rounded_times(l: Dd, m: Dd) -> f64 {
     if e > f64::MAX_EXP + 1 {
         return f64::INFINITY.copysign(m.hi);
     }
-    scale_exp(m * r.exp(), e)
-}
-
-/// Scale and round the reduced exponential.
-fn scale_exp(y: Dd, e: i32) -> f64 {
-    let v = ldexp_f64(y.hi, e);
-    if v.abs() <= f64::MIN_POSITIVE {
-        // (in units of the smallest subnormal, as `ldexp` would round `y.hi` a second time)
-        y.ldexp(e - MIN_SUBNORMAL_EXP).round_subnormal_units()
-    } else {
-        v
-    }
+    (m * r.exp()).ldexp_rounded(e)
 }
 
 /// `y` with `exp(l)` folded into `m 2^e` (so `l = 0`), and its roundings into the error bound

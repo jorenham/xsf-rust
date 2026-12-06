@@ -919,6 +919,32 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>¶</sup> The second column is SciPy, which wraps xsf here.
 
+### Noncentral hypergeometric
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">SciPy</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>nchypergeom_fisher_pmf</code><sup>*</sup></td><td>M ∈ {1, …, 100}<br>n ∈ [1, min(M, 1024)]<br>odds ∈ [10⁻³, 1000] (log)<br>x in support</td><td align="right" nowrap>1,000</td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>1.2e-13</samp></td><td align="right" nowrap><samp>2.4e-15</samp></td><td align="right" nowrap>12.5%</td></tr>
+<tr><td><code>nchypergeom_fisher_pmf</code><sup>*</sup></td><td>M ∈ {1000, …, 10⁵} (log)<br>n ∈ [1, min(M, 1024)]<br>odds ∈ [10⁻³, 1000] (log)<br>x in bulk</td><td align="right" nowrap>200</td><td align="right" nowrap><b><samp>1.0e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>2.0e-10</samp></td><td align="right" nowrap><samp>3.1e-12</samp></td><td align="right" nowrap>0.0%</td></tr>
+<tr><td><code>nchypergeom_fisher_pmf</code><sup>*</sup></td><td>M ∈ {1000, …, 10⁵} (log)<br>n ∈ [1, min(M, 1024)]<br>odds ∈ [10⁻³, 1000] (log)<br>x in tails</td><td align="right" nowrap>200</td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>3.2e-10</samp></td><td align="right" nowrap><samp>4.3e-12</samp></td><td align="right" nowrap>0.0%</td></tr>
+<tr><td><code>nchypergeom_fisher_pmf</code><sup>*</sup></td><td>M ∈ {10⁶, …, 10⁹} (log)<br>n ∈ [1, min(M, 1024)]<br>odds ∈ [10⁻³, 1000] (log)<br>x in bulk</td><td align="right" nowrap>200</td><td align="right" nowrap><b><samp>9.9e-17</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap>❗<samp>2.6e-06</samp></td><td align="right" nowrap><samp>2.6e-08</samp></td><td align="right" nowrap>0.0%</td></tr>
+<tr><td><code>nchypergeom_fisher_pmf</code><sup>*</sup></td><td>M ∈ {10⁶, …, 10⁹} (log)<br>n ∈ [⌊M/4⌋, ⌊3M/4⌋]<br>N ∈ [1, M]<br>odds ∈ [10⁻³, 1000] (log)<br>x in bulk</td><td align="right" nowrap>32</td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap>❗<samp>8.0e-06</samp></td><td align="right" nowrap><samp>8.2e-08</samp></td><td align="right" nowrap>0.0%</td></tr>
+<tr><td><code>nchypergeom_fisher_cdf</code><sup>*</sup></td><td>M ∈ {1, …, 100}<br>n ∈ [1, min(M, 1024)]<br>odds ∈ [10⁻³, 1000] (log)<br>x in support</td><td align="right" nowrap>1,000</td><td align="right" nowrap><b><samp>1.4e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>6.2e-14</samp></td><td align="right" nowrap><samp>5.5e-16</samp></td><td align="right" nowrap>37.3%</td></tr>
+<tr><td><code>nchypergeom_fisher_cdf</code><sup>*</sup></td><td>M ∈ {1000, …, 10⁵} (log)<br>n ∈ [1, min(M, 1024)]<br>odds ∈ [10⁻³, 1000] (log)<br>x in bulk</td><td align="right" nowrap>200</td><td align="right" nowrap><b><samp>1.4e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>1.4e-10</samp></td><td align="right" nowrap><samp>1.1e-12</samp></td><td align="right" nowrap>7.5%</td></tr>
+<tr><td><code>nchypergeom_fisher_cdf</code><sup>*</sup></td><td>M ∈ {1000, …, 10⁵} (log)<br>n ∈ [1, min(M, 1024)]<br>odds ∈ [10⁻³, 1000] (log)<br>x in tails</td><td align="right" nowrap>200</td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>1.5e-10</samp></td><td align="right" nowrap><samp>6.5e-14</samp></td><td align="right" nowrap>37.5%</td></tr>
+<tr><td><code>nchypergeom_fisher_cdf</code><sup>*</sup></td><td>M ∈ {10⁶, …, 10⁹} (log)<br>n ∈ [1, min(M, 1024)]<br>odds ∈ [10⁻³, 1000] (log)<br>x in bulk</td><td align="right" nowrap>200</td><td align="right" nowrap><b><samp>1.5e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap>❗<samp>1.6e-06</samp></td><td align="right" nowrap><samp>2.4e-09</samp></td><td align="right" nowrap>10.0%</td></tr>
+<tr><td><code>nchypergeom_fisher_sf</code><sup>*</sup></td><td>M ∈ {1, …, 100}<br>n ∈ [1, min(M, 1024)]<br>odds ∈ [10⁻³, 1000] (log)<br>x in support</td><td align="right" nowrap>1,000</td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap>❗<samp>4.9e+21</samp></td><td align="right" nowrap><samp>2.0e-14</samp></td><td align="right" nowrap>50.7%</td></tr>
+<tr><td><code>nchypergeom_fisher_sf</code><sup>*</sup></td><td>M ∈ {1000, …, 10⁵} (log)<br>n ∈ [1, min(M, 1024)]<br>odds ∈ [10⁻³, 1000] (log)<br>x in bulk</td><td align="right" nowrap>200</td><td align="right" nowrap><b><samp>1.5e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>7.3e-08</samp></td><td align="right" nowrap><samp>1.3e-12</samp></td><td align="right" nowrap>11.5%</td></tr>
+<tr><td><code>nchypergeom_fisher_sf</code><sup>*</sup></td><td>M ∈ {1000, …, 10⁵} (log)<br>n ∈ [1, min(M, 1024)]<br>odds ∈ [10⁻³, 1000] (log)<br>x in tails</td><td align="right" nowrap>200</td><td align="right" nowrap><b><samp>1.0e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap>❗<samp>4.4e+96</samp></td><td align="right" nowrap><samp>2.7e-11</samp></td><td align="right" nowrap>68.5%</td></tr>
+<tr><td><code>nchypergeom_fisher_sf</code><sup>*</sup></td><td>M ∈ {10⁶, …, 10⁹} (log)<br>n ∈ [1, min(M, 1024)]<br>odds ∈ [10⁻³, 1000] (log)<br>x in bulk</td><td align="right" nowrap>200</td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap>❗<samp>8.0e-01</samp></td><td align="right" nowrap><samp>4.2e-09</samp></td><td align="right" nowrap>10.5%</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> The second column is SciPy.
+
 ## Null distributions
 
 ### Ansari-Bradley

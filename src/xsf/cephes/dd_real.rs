@@ -27,7 +27,7 @@ use core::cmp::Ordering;
 use core::f64::consts::{E as E_HI, FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, LN_2};
 use core::ops::{Add, Div, Mul, Neg, Sub};
 
-use crate::utils::{DENORM_MIN, LN_PI, LN_SQRT_TAU, pow2};
+use crate::utils::{DENORM_MIN, LN_PI, LN_SQRT_TAU, MIN_SUBNORMAL_EXP, pow2};
 
 /*************************************************************************
  * The basic routines taking double arguments, returning 1 (or 2) doubles
@@ -35,7 +35,7 @@ use crate::utils::{DENORM_MIN, LN_PI, LN_SQRT_TAU, pow2};
 
 /// Computes fl(a+b) and err(a+b).  Assumes |a| >= |b|.
 #[inline]
-pub(super) fn quick_two_sum(a: f64, b: f64) -> (f64, f64) {
+pub(crate) fn quick_two_sum(a: f64, b: f64) -> (f64, f64) {
     let s = a + b;
     let c = s - a;
     (s, b - c)
@@ -119,6 +119,16 @@ pub(crate) struct DoubleDouble {
 }
 
 impl DoubleDouble {
+    /// Scale by 2^e and round once, using the low word for subnormal rounding.
+    pub(crate) fn ldexp_rounded(self, e: i32) -> f64 {
+        let v = ldexp_f64(self.hi, e);
+        if v.abs() <= f64::MIN_POSITIVE {
+            self.ldexp(e - MIN_SUBNORMAL_EXP).round_subnormal_units()
+        } else {
+            v
+        }
+    }
+
     /// Scale by the smallest subnormal, using the low part at halfway points.
     pub(crate) fn round_subnormal_units(self) -> f64 {
         let high = self.hi;
