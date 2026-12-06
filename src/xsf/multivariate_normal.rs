@@ -282,6 +282,13 @@ pub fn bivariate_normal_cdf(dh: f64, dk: f64, r: f64) -> f64 {
 
     // if abs(r) < 0.925, hs = ( h*h + k*k )/2; asr = asin(r)/2;
     if r.abs() < 0.925 {
+        let independent = ndtr(-h) * ndtr(-k);
+        // Unlike in xsf, skip the correlation term once it is below half an ulp: in exact
+        // arithmetic every integrand exponent is at most -max(h^2, k^2)/2, so the scaled
+        // term stays below 5e-18 here.
+        if independent >= 0.125 && (h.abs() >= 8.75 || k.abs() >= 8.75) {
+            return independent;
+        }
         let hs = f64::midpoint(h * h, k * k);
         let asr = r.asin() / 2.0;
         // sn = sin(asr*x); bvn = exp((sn*hk-hs)./(1-sn.^2))*w';
@@ -292,7 +299,7 @@ pub fn bivariate_normal_cdf(dh: f64, dk: f64, r: f64) -> f64 {
             }
         }
         // bvn = bvn*asr/tp + phid(-h)*phid(-k);
-        bvn = bvn * asr / tp + ndtr(-h) * ndtr(-k);
+        bvn = bvn * asr / tp + independent;
     } else {
         // else, if r < 0, k = -k; hk = -hk; end
         if r < 0.0 {
@@ -398,6 +405,8 @@ fn plackett_term(ba: f64, bb: f64, bc: f64, ra: f64, rb: f64, r: f64, rr: f64) -
 }
 
 /// Combine the two Plackett integrand terms at integration point `x`.
+#[allow(clippy::inline_always)]
+#[inline(always)] // Unlike in xsf, force inlining to avoid a call per quadrature node.
 fn tvn_integrand(x: f64, h1: f64, h2: f64, h3: f64, r23: f64, a12: f64, a13: f64) -> f64 {
     let mut f = 0.0;
     let (r12, rr2) = sin_cos2(a12 * x);
@@ -461,7 +470,7 @@ fn tvn_gauss_kronrod(
     let integrand = |x| tvn_integrand(x, h1, h2, h3, r23, a12, a13);
 
     let wid = (b - a) / 2.0;
-    let cen = f64::midpoint(b, a);
+    let cen = (b + a) * 0.5;
     let mut fc = integrand(cen);
     let mut resg = fc * WG0;
     let mut resk = fc * WGK0;
@@ -503,7 +512,7 @@ fn tvn_adaptive_integral(h1: f64, h2: f64, h3: f64, r23: f64, a12: f64, a13: f64
     while 4.0 * err > tol && im < NL - 1 {
         im += 1;
         bi[im] = bi[ip];
-        ai[im] = f64::midpoint(ai[ip], bi[ip]);
+        ai[im] = (ai[ip] + bi[ip]) * 0.5;
         bi[ip] = ai[im];
         (fi[ip], ei[ip]) = tvn_gauss_kronrod(ai[ip], bi[ip], h1, h2, h3, r23, a12, a13);
         (fi[im], ei[im]) = tvn_gauss_kronrod(ai[im], bi[im], h1, h2, h3, r23, a12, a13);
