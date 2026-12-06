@@ -807,8 +807,6 @@ fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     let mut term = ComplexDd(Dd::ONE, Dd::ZERO);
     let mut sum = term;
     let mut weight = 0.0;
-    // With zero low parts, DD multiplication only needs the high product's residual.
-    let z = ComplexDd(Dd::new(z.re), Dd::new(z.im));
     let b = Dd::new(b);
     for k in 0..CCHG_TRIAL_TERMS {
         let n = f64::from(k);
@@ -835,7 +833,7 @@ fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             }
         }
         let ratio = (a + n) / ((b + n) * Dd::new(n + 1.0));
-        term = (term * z).scale(ratio);
+        term = term.mul_components(z.re, z.im).scale(ratio);
         sum = sum + term;
     }
     None
