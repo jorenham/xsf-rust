@@ -138,6 +138,45 @@ fn test_multivariate_normal_cdf_definiteness() {
     assert_eq!(multivariate_normal_cdf(&lo, &[0.0; 4], &cov), 0.0);
     let p = multivariate_normal_cdf(&[-inf; 4], &[100.0; 4], &cov);
     assert!((p - 1.0).abs() < 1e-6, "p={p}");
+
+    let r = 1.0 - f64::EPSILON / 2.0;
+    let q = 2.0_f64.powi(-28);
+    #[rustfmt::skip]
+    let cov = [
+        1.0, r, q, q,
+        r, 1.0, -q, -q,
+        q, -q, 1.0, r,
+        q, -q, r, 1.0,
+    ];
+    assert_eq!(multivariate_normal_cdf(&[-inf; 4], &[100.0; 4], &cov), 1.0);
+
+    // The last Schur pivot is of order EPSILON^2.
+    let t = 2.0_f64.powi(-26);
+    let mut cov = [1.0 + f64::EPSILON, 0.0, t, 0.0, 1.0, r, t, r, 1.0];
+    let lo = [0.0, -inf, -inf];
+    assert_eq!(multivariate_normal_cdf(&lo, &[0.0; 3], &cov), 0.0);
+    cov[0] = 1.0;
+    assert!(multivariate_normal_cdf(&lo, &[0.0; 3], &cov).is_nan());
+
+    let n = 100_usize;
+    let cov: Vec<_> = (0..n * n)
+        .map(|k| 0.5_f64.powi(i32::try_from((k / n).abs_diff(k % n)).unwrap()))
+        .collect();
+    let mut lo = vec![-inf; n];
+    let hi = vec![100.0; n];
+    assert_eq!(multivariate_normal_cdf(&lo, &hi, &cov), 1.0);
+    lo[0] = hi[0];
+    assert_eq!(multivariate_normal_cdf(&lo, &hi, &cov), 0.0);
+
+    let n = 96_usize;
+    let cov: Vec<_> = (0..n * n)
+        .map(|k| match (k / n).abs_diff(k % n) {
+            0 => 1.0,
+            1 => 0.375,
+            _ => 0.0,
+        })
+        .collect();
+    assert_eq!(multivariate_normal_cdf(&vec![-inf; n], &vec![100.0; n], &cov), 1.0);
 }
 
 #[test]

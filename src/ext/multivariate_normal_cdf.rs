@@ -1,7 +1,10 @@
 use core::f64::consts::{FRAC_1_SQRT_2, TAU};
 
+use num_bigint::{BigInt, Sign};
+
+use super::fixed;
 use crate::utils::{DENORM_MIN, SQRT_FRAC_2_PI, neg_if_odd};
-use crate::xsf::cephes::dd_real::{DoubleDouble, two_prod};
+use crate::xsf::cephes::dd_real::{DoubleDouble, ldexp_f64, two_prod};
 use crate::xsf::{bivariate_normal_cdf, erfdiff, ndtr, ndtri, trivariate_normal_cdf};
 
 /// Number of independently shifted copies of the integration sequence.
@@ -169,18 +172,19 @@ pub fn multivariate_normal_cdf(lower: &[f64], upper: &[f64], cov: &[f64]) -> f64
         None
     };
     let reorder = shortcut.is_none();
-    // Roundoff accumulates across the Schur updates on the unit scale.
+    // Screen small Schur pivots on the scale of the covariance.
     let tol = m as f64 * f64::EPSILON;
     if !pivoted_cholesky(&mut chol, &mut bounds, reorder, tol, |v, c, x, y| {
         schur_numerator(v, c, x, y) / v
     }) {
         let mut dd: Vec<_> = covariance().into_iter().map(DoubleDouble::from).collect();
-        if !pivoted_cholesky(&mut dd, &mut bounds, reorder, tol * f64::EPSILON, |v, c, x, y| {
+        if pivoted_cholesky(&mut dd, &mut bounds, reorder, tol * f64::EPSILON, |v, c, x, y| {
             (v * c - x * y) / v
         }) {
+            chol.iter_mut().zip(dd).for_each(|(c, d)| *c = d.into());
+        } else if !exact_cholesky(covariance(), &mut chol, m) {
             return f64::NAN;
         }
-        chol.iter_mut().zip(dd).for_each(|(c, d)| *c = d.into());
     }
     p * shortcut.unwrap_or_else(|| integrate_normal_box(&chol, &bounds))
 }
@@ -266,7 +270,7 @@ fn pivoted_cholesky<T: Copy + From<f64> + Into<f64>>(
     chol: &mut [T],
     bounds: &mut [StandardizedBounds],
     reorder: bool,
-    mut tol: f64,
+    tol: f64,
     schur: impl Fn(T, T, T, T) -> T,
 ) -> bool {
     let n = bounds.len();
@@ -276,12 +280,13 @@ fn pivoted_cholesky<T: Copy + From<f64> + Into<f64>>(
     } else {
         Vec::new()
     };
+    let mut amp = 1.0_f64;
     for k in 0..n {
         // The first compensated update starts from exact scaled entries.
-        let min_pivot = if k < 2 { 0.0 } else { tol };
+        let min_pivot = if k < 2 { 0.0 } else { tol * amp.powi(2) };
         let mut pivot = k;
         let mut smallest: Option<TruncatedNormal> = None;
-        for i in k..n {
+        for i in k..if reorder { n } else { k + 1 } {
             let v: f64 = chol[i * n + i].into();
             if !v.is_finite() || v <= min_pivot {
                 return false;
@@ -327,11 +332,51 @@ fn pivoted_cholesky<T: Copy + From<f64> + Into<f64>>(
                 *mean += l * median;
             }
         }
-        // A Schur update can amplify entry errors by (1 + max |x/v|)^2.
-        tol *= (1.0 + r / s).powi(2);
+        // Keep the largest single-step amplification of Schur entry errors.
+        amp = amp.max(1.0 + r / s);
     }
     for (b, (ordered, _)) in bounds.iter_mut().zip(ordered) {
         *b = ordered;
+    }
+    true
+}
+
+/// Factor via exact fraction-free Schur updates when rounded pivots are uncertain.
+fn exact_cholesky(cov: Vec<f64>, chol: &mut [f64], n: usize) -> bool {
+    let parts: Vec<_> = cov
+        .into_iter()
+        .map(|x| {
+            let (v, _, e) = fixed::pair(x, 0.0);
+            (v, e)
+        })
+        .collect();
+    let shift = parts.iter().map(|&(_, e)| e).max().unwrap_or(0);
+    let mut a: Vec<_> = parts.into_iter().map(|(v, e)| v << (shift - e)).collect();
+    let normalized = |v: &BigInt| {
+        let e = v.bits() as i32;
+        (fixed::to_f64(v, e).unwrap(), e)
+    };
+    let mut d = BigInt::from(1);
+    for k in 0..n {
+        let v = a[k * n + k].clone();
+        if v.sign() != Sign::Plus {
+            return false;
+        }
+        // The current Schur matrix is a / (d * 2^shift).
+        let (b, e) = normalized(&v);
+        let (c, ed) = normalized(&d);
+        let e = e - ed - shift;
+        let s = (b / c * f64::from(1 + e.rem_euclid(2))).sqrt();
+        let es = e.div_euclid(2);
+        chol[k * n + k] = ldexp_f64(s, es).max(DENORM_MIN);
+        for i in k + 1..n {
+            let (x, ex) = normalized(&a[i * n + k]);
+            chol[i * n + k] = ldexp_f64(x / (c * s), ex - ed - shift - es);
+            for j in k + 1..=i {
+                a[i * n + j] = (&v * &a[i * n + j] - &a[i * n + k] * &a[j * n + k]) / &d;
+            }
+        }
+        d = v;
     }
     true
 }
