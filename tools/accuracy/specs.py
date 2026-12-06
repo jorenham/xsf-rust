@@ -6622,7 +6622,10 @@ def r_wallenius(x, m, n, draws, odds, kind):
         # Horner evaluation of the finite binomial CDF uses only positive terms.
         degree = n - x - 1 if upper else x
         with flint.ctx.workdps(mp.mp.dps):
-            poly = flint.arb_poly([math.comb(n, j) for j in range(degree + 1)])
+            coeff = accumulate(
+                range(degree), lambda c, j: c * (n - j) // (j + 1), initial=1
+            )
+            poly = flint.arb_poly(list(coeff))
 
     def density(u):
         t = mp.exp(u)
