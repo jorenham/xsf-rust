@@ -953,7 +953,8 @@ pub(crate) fn incbet_tail<const LOG: bool>(
         /* Reverse a and b if x is greater than the mean. */
         // Unlike in xsf (scipy/xsf#358), `yy` is also compared with its mean, as `xx` or the mean
         // can be rounded to 1.
-        let past_mean = xx > (aa / (aa + bb)) || yy < bb / (aa + bb);
+        let sum = aa + bb;
+        let past_mean = xx > aa / sum || yy < bb / sum;
         // Unlike in xsf (scipy/xsf#358), they are also reversed if the power series of the
         // complement applies and its absolute error of ~(1 - ln(b)) eps, relative to its result of
         // at least ~b/5 (both measured), is below the ~0.1 eps / y of the continued fractions, or
@@ -991,10 +992,12 @@ pub(crate) fn incbet_tail<const LOG: bool>(
         // Unlike in xsf (scipy/xsf#358), `incbet_basym` is used near the mean (as in TOMS 708),
         // where it is generally more accurate than the continued fractions.
         // Unlike in xsf, `lambda` is a compensated dot product (see `incbet_lambda`), as it cancels
-        if a.min(b) > 100.0 {
+        let lo = a.min(b);
+        let mut bfrac = None;
+        if lo >= 0.5 * MAXGAM {
             let l = lambda
                 .map_or_else(|| incbet_lambda(a, b, x, xc), |l| Dd::new(if flag { -l } else { l }));
-            if l.hi <= INCBET_BASYM_LAMBDA_MAX * a.min(b) {
+            if lo > 100.0 && l.hi <= INCBET_BASYM_LAMBDA_MAX * lo {
                 // Keep the smaller tail for the logarithm.
                 if LOG && l.hi < 0.0 {
                     return (incbet_basym(b, a, -l.hi), !flag);
@@ -1007,9 +1010,14 @@ pub(crate) fn incbet_tail<const LOG: bool>(
                     break 'done p;
                 }
             }
+            // Unlike in xsf, use bfrac with compensated lambda outside the basym region when
+            // x and 1 - x are each within half their mean values.
+            if sum < MACHEP.recip() && (0.0..=0.5 * lo).contains(&l.hi) {
+                bfrac = incbet_bfrac_converged::<false>(a, b, x, xc, l.hi);
+            }
         }
 
-        let (w, cut_off) = incbet_cf_factor(a, b, x, xc);
+        let (w, cut_off) = bfrac.map_or_else(|| incbet_cf_factor(a, b, x, xc), |w| (w, false));
         // Unlike in xsf, the small `I_x(a, b) = 1 - I_(1-x)(b, a)` is `incbet_pseries_compl` if the
         // continued fractions were cut off at `INCBET_MAXITER` (below it, they are still close)
         if cut_off

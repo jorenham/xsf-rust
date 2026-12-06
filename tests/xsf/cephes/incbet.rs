@@ -70,6 +70,13 @@ fn test_betainc_moderate_shapes_near_mean() {
 }
 
 #[test]
+fn test_betainc_concentrated_posterior() {
+    let p = xsf::betainc(1350.0, 127.0, 0.9071);
+    // Arb at the exact binary64 arguments.
+    xsref::np_assert_allclose!([p], [0.170_722_998_063_824_4], rtol = 1e-15, atol = 0.0);
+}
+
+#[test]
 fn test_betainc_slow_continued_fraction() {
     // reference values from mpmath
 
