@@ -545,14 +545,12 @@ fn low_dimensional_box_probability(
     };
     let student = df.is_finite();
     let student_residual = student.then(|| student_corner_min_residual(cov, n));
-    let unresolved = student_residual.map_or_else(
-        || {
-            [r12, r13, r23]
-                .into_iter()
-                .any(|r| 1.0 - r.abs() < NEAR_UNIT_CORRELATION_THRESHOLD)
-        },
-        |d| d <= MIN_STUDENT_CORNER_RESIDUAL,
-    );
+    let unresolved = match student_residual {
+        Some(d) => d <= MIN_STUDENT_CORNER_RESIDUAL,
+        None => [r12, r13, r23]
+            .into_iter()
+            .any(|r| 1.0 - r.abs() < NEAR_UNIT_CORRELATION_THRESHOLD),
+    };
     if unresolved {
         return None;
     }
