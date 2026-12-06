@@ -14,8 +14,16 @@ fn test_multivariate_normal_cdf_near_unit_correlation() {
 #[test]
 fn test_multivariate_normal_cdf_near_unit_tail() {
     let r = -1.0 + 1e-15;
-    let p = multivariate_normal_cdf(&[f64::NEG_INFINITY; 2], &[-15.0, 15.0], &[1.0, r, r, 1.0]);
-    xsref::np_assert_allclose!([p], [9.863_528e-58], rtol = 1e-6, atol = 0.0);
+    let cov = [1.0, r, r, 1.0];
+    let lower = [f64::NEG_INFINITY; 2];
+    let p = multivariate_normal_cdf(&lower, &[-15.0, 15.0], &cov);
+    let larger = multivariate_normal_cdf(&lower, &[-15.0, 15.000_000_01], &cov);
+    xsref::np_assert_allclose!(
+        [p, larger],
+        [9.863_528e-58, 1.287_464e-57],
+        rtol = 1e-6,
+        atol = 0.0
+    );
 }
 
 #[test]

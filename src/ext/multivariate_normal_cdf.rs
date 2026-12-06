@@ -23,6 +23,8 @@ const TRIVARIATE_ABSOLUTE_TOLERANCE: f64 = 1e-14;
 const NEAR_UNIT_CORRELATION_THRESHOLD: f64 = 1e-14;
 // The compensated Schur residual has O(u²) absolute error in addition to relative rounding.
 const MIN_NORMAL_PAIR_RESIDUAL: f64 = U * U / BOX_RELATIVE_TOLERANCE;
+// The bivariate kernel drops terms below exp(-100), so smaller near-unit corners are integrated.
+const MIN_NEAR_UNIT_PAIR_CORNER: f64 = 3.720_075_976_020_836e-44 / U;
 // Allow 32u for correlation normalization and evaluation of the minors.
 const MIN_STUDENT_CORNER_RESIDUAL: f64 = 32.0 * U / T_RELATIVE_TOLERANCE;
 /// Switch to the error function difference if subtraction loses more than four bits.
@@ -591,9 +593,9 @@ fn low_dimensional_box_probability(
     } else {
         TRIVARIATE_ABSOLUTE_TOLERANCE
     };
-    // The bivariate exponent cutoff can erase a near-unit corner's mass.
-    let accept_one_sided_pair =
-        normal_pair_residual.is_some() && one_sided && (value > 0.0 || !near_unit(r12));
+    let accept_one_sided_pair = normal_pair_residual.is_some()
+        && one_sided
+        && (value >= MIN_NEAR_UNIT_PAIR_CORNER || !near_unit(r12));
     (accept_one_sided_pair || value > (CORNER_CANCELLATION_THRESHOLD * total).max(tol))
         .then_some(value.clamp(0.0, 1.0))
         .filter(|p| p.is_finite())
