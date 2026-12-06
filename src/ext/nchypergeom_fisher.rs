@@ -5,14 +5,20 @@ use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_
 const SCALE_EXP: i32 = f64::MAX_EXP / 4;
 /// Below half the least subnormal even after summing up to 2^31 terms.
 const ZERO_EXP: i32 = MIN_SUBNORMAL_EXP - 32;
-/// Bound the omitted sum to 1/256 of binary64 epsilon.
-const SUM_TOL: f64 = f64::EPSILON / 256.0;
+/// Bound each omitted sum to 1/16 of binary64 epsilon.
+const SUM_TOL: f64 = f64::EPSILON / 16.0;
 
+/// Fisher urn counts and binary-scaled odds.
 struct Fisher {
+    /// Number of red items.
     n: i32,
+    /// Number of items drawn.
     draws: i32,
+    /// Population size minus red items and draws.
     offset: i32,
+    /// Odds ratio with the binary shift removed.
     odds: f64,
+    /// Binary exponent factored out of the odds.
     shift: i32,
 }
 
@@ -20,9 +26,14 @@ impl Fisher {
     /// Return the factors of the upward weight ratio, apart from the binary shift.
     #[inline]
     fn ratio_factors(&self, x: i32) -> (Dd, Dd) {
-        let (hi, lo) = two_prod(f64::from(self.n - x), f64::from(self.draws - x));
-        let a = Dd { hi, lo } * self.odds;
-        let (hi, lo) = two_prod(f64::from(x + 1), f64::from(x + self.offset + 1));
+        let a = i64::from(self.n - x) * i64::from(self.draws - x);
+        let b = i64::from(x + 1) * i64::from(x + self.offset + 1);
+        let af = a as f64;
+        let bf = b as f64;
+        let (hi, lo) = two_prod(af, self.odds);
+        let lo = lo + (a - af as i64) as f64 * self.odds;
+        let a = Dd { hi, lo };
+        let (hi, lo) = (bf, (b - bf as i64) as f64);
         (a, Dd { hi, lo })
     }
 
@@ -48,48 +59,49 @@ impl Fisher {
     #[inline]
     fn outward_ratio(&self, x: i32, step: i32) -> Dd {
         let (a, b) = self.ratio_factors(x - i32::from(step < 0));
-        if step > 0 { a / b } else { b / a }
+        let (a, b) = if step > 0 { (a, b) } else { (b, a) };
+        let inv = 1.0 / b.hi;
+        let hi = a.hi * inv;
+        // One residual correction gives O(eps^2) relative error in the ratio.
+        let lo = ((-hi).mul_add(b.hi, a.hi) + a.lo - hi * b.lo) * inv;
+        Dd { hi, lo }
     }
 
-    /// Sum an outward interval in units of its first weight.
-    fn sum(&self, mut x: i32, end: i32, step: i32) -> Dd {
-        let mut sum = Dd::ONE;
-        // For extreme odds every outward ratio is below 2^(62 - SCALE_EXP).
-        if self.shift != 0 {
-            return sum;
+    /// Sum to the end or return the exclusive prefix and scaled weight at a cut.
+    fn sweep<const SUM: bool>(&self, mut x: i32, end: i32, step: i32) -> (Dd, Dd, i32) {
+        // With shifted odds the omitted sum is below 2^(62 - SCALE_EXP).
+        if SUM && self.shift != 0 {
+            return (Dd::ONE, Dd::ONE, 0);
         }
-        let mut w = Dd::ONE;
+        let (mut sum, mut err, mut w, mut e) = (0.0, 0.0, Dd::ONE, 0);
         while x != end {
+            if e == 0 {
+                // Compensation keeps accumulation error O(k^2 eps^2) after k steps.
+                let t = sum + w.hi;
+                err += ((sum - t) + w.hi) + w.lo;
+                sum = t;
+            }
             let r = self.outward_ratio(x, step);
             w = w * r;
-            sum = sum + w;
             // Later ratios decrease, so a geometric series bounds the remainder.
-            if w.hi <= sum.hi * SUM_TOL * (1.0 - r.hi) {
+            if SUM && w.hi <= sum * SUM_TOL * ((1.0 - r.hi) - r.lo) {
                 break;
             }
-            x += step;
-        }
-        sum
-    }
-
-    /// Walk from the mode to an index, keeping the weight and binary exponent separate.
-    fn weight(&self, mut x: i32, end: i32, step: i32) -> (Dd, i32) {
-        let mut w = Dd::ONE;
-        let mut e = 0;
-        while x != end {
-            w = w * self.outward_ratio(x, step);
-            e += self.shift * step;
-            if self.shift != 0 || w.hi < pow2(-SCALE_EXP) {
-                let (_, s) = frexp_f64(w.hi);
-                w = scale(w, -s);
-                e += s;
-                if e <= ZERO_EXP {
-                    return (Dd::ZERO, 0);
+            if !SUM {
+                e += self.shift * step;
+                if self.shift != 0 || w.hi < pow2(-SCALE_EXP) {
+                    let (_, s) = frexp_f64(w.hi);
+                    w = w.ldexp(-s);
+                    e += s;
+                    if e <= ZERO_EXP {
+                        return (Dd::ZERO, Dd::ZERO, 0);
+                    }
                 }
             }
             x += step;
         }
-        (w, e)
+        let sum = Dd::new(sum) + err;
+        (if SUM { sum + w } else { sum }, w, e)
     }
 }
 
@@ -100,19 +112,11 @@ enum Probability {
     Upper,
 }
 
-/// Scale both words by a power of two.
-fn scale(x: Dd, e: i32) -> Dd {
-    Dd {
-        hi: ldexp_f64(x.hi, e),
-        lo: ldexp_f64(x.lo, e),
-    }
-}
-
 /// Round a scaled probability, retaining the low word for subnormal rounding.
 fn round_probability(x: Dd, e: i32) -> f64 {
     let y = ldexp_f64(x.hi, e);
     if y <= f64::MIN_POSITIVE {
-        scale(x, e - MIN_SUBNORMAL_EXP).round_subnormal_units()
+        x.ldexp(e - MIN_SUBNORMAL_EXP).round_subnormal_units()
     } else {
         y
     }
@@ -123,9 +127,7 @@ fn fisher(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probability) -> f
     if !(0.0..=f64::from(i32::MAX)).contains(&m)
         || !(0.0..=m).contains(&n)
         || !(0.0..=m).contains(&draws)
-        || m.fract() != 0.0
-        || n.fract() != 0.0
-        || draws.fract() != 0.0
+        || [m, n, draws].into_iter().any(|a| a.fract() != 0.0)
         || odds < 0.0
         || odds.is_nan()
         || x.is_nan()
@@ -154,48 +156,46 @@ fn fisher(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probability) -> f
     if lo == hi {
         return 1.0;
     }
-    let k = x.floor();
-    if mass && k != x {
+    if mass && x.fract() != 0.0 {
         return 0.0;
     }
 
-    let (_, e) = frexp_f64(odds);
+    let (mant, e) = frexp_f64(odds);
     let shift = if e.abs() > SCALE_EXP { e } else { 0 };
     let urn = Fisher {
         n,
         draws,
         offset,
-        odds: ldexp_f64(odds, -shift),
+        odds: if shift == 0 { odds } else { mant },
         shift,
     };
     let mode = urn.mode(lo, hi);
-    let k = k as i32;
-    let mut lower = k < mode;
-    let (start, end, step) = if lower {
-        (k, lo, -1)
+    let k = x.floor() as i32;
+    let lower = k < mode;
+    let (start, end, other, step) = if lower {
+        (k, lo, hi, -1)
     } else {
-        (k + i32::from(!mass), hi, 1)
+        (k + i32::from(!mass), hi, lo, 1)
     };
-    let (w, e) = urn.weight(mode, start, step);
+    let (prefix, w, e) = urn.sweep::<false>(mode, start, step);
     if w.hi == 0.0 {
         return f64::from(!mass && upper == lower);
     }
 
-    let left = urn.sum(mode, lo, -1);
-    let right = urn.sum(mode, hi, 1);
-    let total = left + right - 1.0;
+    let other = urn.sweep::<true>(mode, other, -step).0;
+    let tail = w * urn.sweep::<true>(start, end, step).0;
+    let rest = other + prefix - 1.0;
+    // Once rescaled, the tail is below the normalization's error budget.
+    let total = if e == 0 { rest + tail } else { rest };
+    let p = round_probability(if mass { w } else { tail } / total, e);
     if mass {
-        return round_probability(w / total, e);
+        return p;
     }
 
-    let p = round_probability(w * urn.sum(start, end, step) / total, e);
-    let small = if p > 0.5 {
-        // The cut is near the mode. Sum the other side of the cut directly.
-        let other = if lower { right } else { left };
-        lower = !lower;
-        ((other + urn.sum(mode, start - step, step) - 1.0) / total).hi
+    let (small, lower) = if p > 0.5 {
+        ((rest / total).hi, !lower)
     } else {
-        p
+        (p, lower)
     };
     if upper == lower { 1.0 - small } else { small }
 }
