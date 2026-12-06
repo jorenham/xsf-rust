@@ -187,12 +187,23 @@ fn incbet_pseries(a: f64, b: f64, x: f64, y: f64, norm: &mut IncbetNorm) -> f64 
         return 0.0;
     }
 
-    let ai = 1.0 / a;
-    let mut s = incbet_pseries_sum(a, b, x);
-    if let Some(p) = incbet_subnormal_div_a_beta(a, b, || x.powf(a) * (a * s + 1.0)) {
+    let series = || incbet_pseries_sum(a, b, x);
+    if let Some(p) = incbet_subnormal_div_a_beta(a, b, || x.powf(a) * (a * series() + 1.0)) {
         return p;
     }
-    s += ai;
+    // Unlike in xsf, use y^b w/a for x > 0.8, where the geometric tail multiplier x/(1-x)
+    // exceeds four. As b*x <= 1 and a >= 1, the initial bfrac denominator 1 + a*y - b*x >= y.
+    let mut s = 'sum: {
+        if x > 0.8 && a >= 1.0 && b != 1.0 && u > -MAXLOG {
+            let lambda = incbet_lambda(a, b, x, y).hi;
+            if let Some((w, false)) =
+                incbet_bfrac::<false>(a, b, x, y, lambda, incbet_maxiter(a, b, x))
+            {
+                break 'sum (w / a) * y.powf(b);
+            }
+        }
+        series() + a.recip()
+    };
 
     // Unlike in xsf, also for `a + b >= MAXGAM` (see `incbet_xy`)
     let bt = if u > -MAXLOG { norm.beta(a, b) } else { 0.0 };
@@ -678,7 +689,7 @@ fn incbet_cf_loop<const CHECK_OVERFLOW: bool>(
     (ans, false)
 }
 
-/// `I_x(a, b) a B(a, b) / (x^a y^b)` for `x` below the mean, with `y = 1 - x`, by the continued
+/// `I_x(a, b) a B(a, b) / (x^a y^b)`, with `y = 1 - x`, by the continued
 /// fraction `bfrac` of TOMS 708 \[1\], with iteration limit `nmax`, and whether it was cut off
 /// there, or `None` if its recurrences overflow
 ///
@@ -700,8 +711,12 @@ fn incbet_bfrac<const SCALED: bool>(
     let c1 = 1.0 + inv_a;
     // Unlike in xsf, scale the log tail's partial denominators by 1/c and numerators by 1/c^2.
     let (c, scale) = if SCALED { (1.0, c.recip()) } else { (c, 1.0) };
-    let (mut an, mut bn, mut anp1, mut bnp1) = (0.0, 1.0, 1.0, c / c1);
-    let mut delta = 1.0;
+    // Unlike in xsf, sum pairs of successive convergent differences (Steed's method), and stop
+    // at one MACHEP relative to the sum, not 3 MACHEP.
+    let mut d = c1 / c;
+    let mut delta = d;
+    let mut sum = 0.0;
+    let mut pair = true;
     let (mut p, mut s, mut n) = (1.0, a + 1.0, 0.0);
     loop {
         n += 1.0;
@@ -721,26 +736,22 @@ fn incbet_bfrac<const SCALED: bool>(
         let beta = n * scale + w * inv_s + (1.0 + t) / (c1 + t + t) * (c + n * (1.0 + y) * scale);
         p = 1.0 + t;
         s += 2.0;
-        (an, anp1) = (anp1, alpha * an + beta * anp1);
-        (bn, bnp1) = (bnp1, alpha * bn + beta * bnp1);
-        if !(anp1.is_finite() && bnp1.is_finite()) {
+        let next_d = (beta + alpha * d).recip();
+        // delta + next_delta = delta * beta * next_d, without cancellation near the mean.
+        if pair {
+            sum += delta * (beta * next_d);
+        }
+        delta *= -alpha * d * next_d;
+        d = next_d;
+        if d == 0.0 || !sum.is_finite() || !delta.is_finite() {
             return None;
         }
-        // The determinant between consecutive numerator/denominator pairs is
-        // multiplied by -alpha at each step.
-        delta *= -alpha;
-        let converged = delta.abs() <= 3.0 * MACHEP * (anp1 * bn).abs();
+        let converged = delta.abs() <= MACHEP * sum.abs();
         if converged || n >= nmax {
-            return Some(((a * scale) * (anp1 / bnp1), !converged));
+            let r = if pair { sum } else { sum + delta };
+            return Some(((a * scale) * r, !converged));
         }
-        // Scaling by an exact power of two keeps all four recurrence values in range.
-        if bnp1.abs() > INCBET_BIG {
-            an *= INCBET_BIGINV;
-            bn *= INCBET_BIGINV;
-            anp1 *= INCBET_BIGINV;
-            bnp1 *= INCBET_BIGINV;
-            delta *= INCBET_BIGINV * INCBET_BIGINV;
-        }
+        pair = !pair;
     }
 }
 
