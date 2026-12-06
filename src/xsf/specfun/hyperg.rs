@@ -10,7 +10,8 @@ use super::hyp1f1_recurrence::{
 };
 use super::{SPECFUN_INF, cgama, gamma2, psi_spec};
 use crate::ext::{
-    Scaled, abs_gamma_ratio_dd, add_exp, fixed, gamma_quot, ln_dd, ln_gamma, mul_gamma_ratio,
+    Scaled, abs_gamma_ratio_dd, add_exp, fixed, gamma_quot, ln_abs_gamma_ratio_dd, ln_dd, ln_gamma,
+    mul_gamma_ratio,
 };
 use crate::numpy::sinc;
 use crate::utils::{
@@ -1456,9 +1457,37 @@ fn chgm_series_dd(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(f64, f64)> {
         .map(|(hg, err)| (hg.hi, err))
 }
 
+/// Dominant endpoint of M(a, b, x) for a < b and MAXLOG/2 < x <= MAXLOG.
+fn chgm_large_x_asymptotic(a: Dd, b: Dd, x: f64) -> Option<f64> {
+    let d = b - a;
+    // Unlike in xsf, integrate 32 binomial terms of (1-t/x)_+^(a-1) against Gamma(d, 1)
+    // (DLMF 13.4.1). The absolute binomial coefficients sum to at most 2^ceil(a-1):
+    // the fractional power contributes at most 2. On either side of t=x the error is thus
+    // <= 2^16 (t/x)^32. Its integral is <= 2^16 ((d+15.5)/x)^32 by AM-GM.
+    if !(2.0..=17.0).contains(&a.hi) || d.hi + 16.0 > x / 8.0 {
+        return None;
+    }
+    let lg = ln_abs_gamma_ratio_dd([b], [a])?;
+    let inv_x = Dd::ONE / x;
+    let sum = (1..32).rev().fold(Dd::ONE, |s, k| {
+        let k = f64::from(k);
+        Dd::ONE + s * (d + (k - 1.0)) * (k - a) * inv_x / k
+    });
+    // Include 2^-512 in the prefactor before exponentiating near MAXLOG.
+    let l = lg - d * ln_dd(x) + x - LOG2 * f64::from(LOG2_SCALE);
+    let value = l.exp() * sum;
+    // Jensen gives sum + remainder >= (1-d/x)^(a-1) > 1/10. Allow for DD
+    // roundoff too, and defer to the Taylor series at a rounding midpoint.
+    let error = value.hi * pow2(-74);
+    ((value - error).hi == (value + error).hi).then_some(value.hi * SCALE)
+}
+
 #[cold]
 fn chgm_large_x_series(a: f64, b: f64, x: f64) -> Option<f64> {
     let (a, b) = (Dd::new(a), Dd::new(b));
+    if let Some(value) = chgm_large_x_asymptotic(a, b, x) {
+        return Some(value);
+    }
     let next_term = |t, n| t * (a + n) * x / ((b + n) * (n + 1.0));
     // Scale exactly to leave room for the weighted absolute sum and the term products.
     let (sum, err) =
@@ -2241,9 +2270,10 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
 /// 4. `a = -n >= -10^6`, `b > 0`, `x0 < -n`: `chgm_poly` (#2251).
 /// 5. `a = -n >= -10^6`, `b > 0`, `n x > b`, `x0 > -700`: `chgm_poly`, if finite (scipy/xsf#365).
 /// 6. For `MAXLOG/2 < x0 <= MAXLOG` and `0 < b < x0`, try the scaled double-double series if
-///    `2 <= a <= b` or if `a < -1` is non-integer and `x0 > 2(b - 2a)`. Accept a normal result
-///    with estimated relative error at most `eps`; otherwise try the ordinary series for `a >= 2`,
-///    `b > 0`, or `a > -1`, `x > 30 + |b|` (scipy/xsf#365).
+///    `2 <= a <= b` (after the bounded endpoint expansion) or if `a < -1` is non-integer and
+///    `x0 > 2(b - 2a)`. Accept a normal result with estimated relative error at most `eps`;
+///    otherwise try the ordinary series for `a >= 2`, `b > 0`, or `a > -1`, `x > 30 + |b|`
+///    (scipy/xsf#365).
 /// 7. No recurrence in `a` over 10^6 steps, nor for the series with non-integer `b < 0`, but that
 ///    series at `a` itself, or the one at `x0 < 0`, if accurate, or else an overflow (see below), 0
 ///    or NaN (scipy/xsf#365).
@@ -3853,7 +3883,10 @@ fn chgus_near_1(x: f64, a: f64, e: f64, id: &mut i32) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{C64, c64, cchg_series_dd, chgm_neg_x_asymptotic, chgu, chguit, chgus};
+    use super::{
+        C64, Dd, c64, cchg_series_dd, chgm_large_x_asymptotic, chgm_neg_x_asymptotic, chgu, chguit,
+        chgus,
+    };
 
     /// Whether the relative error is within the estimated digits
     fn digits_ok(u: f64, expected: f64, id: i32) -> bool {
@@ -3867,6 +3900,19 @@ mod tests {
         // Arb at the binary64 inputs gives the rounded pair and its absolute error.
         assert_eq!(sum, c64(46.656_325_171_487_985, -63.180_244_119_473_22));
         assert!(error >= 3.273_943_587_982_61e-15, "{error:e}");
+    }
+
+    #[test]
+    fn test_chgm_large_x_asymptotic() {
+        // Rounded Arb values, including a terminating expansion near overflow.
+        for (a, b, x, expected) in [
+            (5.5, 14.5, 420.0, 2.494_005_415_645_719_5e167),
+            (8.25, 18.5, 490.0, 2.607_859_909_865_259e196),
+            (2.0, 2.01, 709.7, 1.556_420_863_055_339e308),
+        ] {
+            assert_eq!(chgm_large_x_asymptotic(Dd::new(a), Dd::new(b), x), Some(expected));
+        }
+        assert_eq!(chgm_large_x_asymptotic(Dd::new(5.5), Dd::new(100.0), 420.0), None);
     }
 
     #[test]
