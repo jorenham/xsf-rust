@@ -52,8 +52,11 @@ const BOX_POINT_BUDGET: usize = 1 << 15;
 /// Loading-to-residual scale ratio above which to cluster points and use the full budget.
 const NARROW_CONDITIONAL_SCALE_RATIO: f64 = 256.0;
 /// Leading interval width, in marginal standard deviations, above which EP keeps the cubic map.
-// The map helps wide tail pivots, but its Jacobian adds variation to nearly flat EP weights.
+// It also smooths steep conditionals. Its Jacobian adds variation to nearly flat EP weights.
 const EP_CUBIC_WIDTH: f64 = 2.0;
+/// First-loading to residual-scale ratio above which EP keeps the cubic map, |r| > 0.95 for a
+/// unit-variance pair (measured).
+const EP_STEEP_LOADING_RATIO: f64 = 3.0;
 /// Budget for conditional normal evaluations: a full 2^14-point level in 13 integration
 /// dimensions fits the benchmark timing window.
 const CONDITIONAL_EVALUATION_BUDGET: usize = 13 << 14;
@@ -1056,8 +1059,7 @@ pub(super) fn integrate_box(
         normal_narrow = normal_narrow_weights(chol, n);
         &normal_narrow
     };
-    // Below the absolute tolerance the first marginal already bounds the entire integral.
-    // In the surveyed dimensions 5..=20, the empirical pivot-mass cutoff for bounded boxes is 0.5.
+    // Surveyed EP gate for bounded 5..=20D boxes with pivot mass from the absolute floor to 0.5.
     let proposal = initial
         .filter(|normal| {
             (5..=20).contains(&n)
@@ -1070,6 +1072,7 @@ pub(super) fn integrate_box(
     let initial = proposal.first().map_or(initial, |first| {
         Some(bounds[0].conditional_normal(chol[0] * first.bias, chol[0] * first.scale))
     });
+    let steep = || (1..n).any(|i| chol[i * n].abs() > EP_STEEP_LOADING_RATIO * chol[i * n + i]);
     let integrand = BoxIntegrand {
         chol,
         bounds,
@@ -1077,7 +1080,7 @@ pub(super) fn integrate_box(
         initial,
         proposal: &proposal,
         cubic_first: radial.is_none()
-            && (proposal.is_empty() || bounds[0].width > EP_CUBIC_WIDTH * chol[0]),
+            && (proposal.is_empty() || bounds[0].width > EP_CUBIC_WIDTH * chol[0] || steep()),
         narrow,
         quantiles: vec![0.0; n - 1],
     };
