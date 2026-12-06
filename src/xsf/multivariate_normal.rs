@@ -499,7 +499,7 @@ fn tvn_gauss_kronrod(
     let integrand = |x| tvn_integrand(x, h1, h2, h3, r23, a12, a13);
 
     let wid = (b - a) / 2.0;
-    let cen = (b + a) * 0.5;
+    let cen = a.midpoint(b);
     let mut fc = integrand(cen);
     let mut resg = fc * WG0;
     let mut resk = fc * WGK0;
@@ -541,7 +541,7 @@ fn tvn_adaptive_integral(h1: f64, h2: f64, h3: f64, r23: f64, a12: f64, a13: f64
     while 4.0 * err > tol && im < NL - 1 {
         im += 1;
         bi[im] = bi[ip];
-        ai[im] = (ai[ip] + bi[ip]) * 0.5;
+        ai[im] = f64::midpoint(ai[ip], bi[ip]);
         bi[ip] = ai[im];
         (fi[ip], ei[ip]) = tvn_gauss_kronrod(ai[ip], bi[ip], h1, h2, h3, r23, a12, a13);
         (fi[im], ei[im]) = tvn_gauss_kronrod(ai[im], bi[im], h1, h2, h3, r23, a12, a13);

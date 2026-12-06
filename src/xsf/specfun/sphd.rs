@@ -1984,7 +1984,7 @@ pub(crate) fn segv(m: i32, n: i32, c: f64, kd: i32, cv: &mut f64, eg: &mut [f64]
             }
             let mut x1;
             loop {
-                x1 = (b[(k - 1) as usize] + h[(k - 1) as usize]) / 2.0;
+                x1 = b[(k - 1) as usize].midpoint(h[(k - 1) as usize]);
                 cv0[(k - 1) as usize] = x1;
                 if ((b[(k - 1) as usize] - h[(k - 1) as usize]) / x1).abs() < 1e-14 {
                     break;

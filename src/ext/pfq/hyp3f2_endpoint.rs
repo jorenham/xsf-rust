@@ -80,7 +80,7 @@ impl Bounds {
     }
 
     fn mid(self) -> f64 {
-        0.5 * (self.lo + self.hi)
+        self.lo.midpoint(self.hi)
     }
 }
 
