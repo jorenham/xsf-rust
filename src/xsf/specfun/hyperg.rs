@@ -464,6 +464,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 a += 1.0;
             }
             if r < 20.0 + b.abs() || a < 0.0 {
+                // The convergence cutoff of the xsf (Zhang & Jin) series
+                const TOL: f64 = 1e-15;
                 chg = C64::ONE;
                 let mut chw = C64::ZERO;
                 let mut crg = C64::ONE;
@@ -478,7 +480,13 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                     crg = kummer_term(crg, a, b, j) * z;
                     chg += crg;
                     rs += crg.l1_norm();
-                    if ((chg - chw) / chg).norm() < 1e-15 {
+                    let delta = chg - chw;
+                    let change = delta.l1_norm();
+                    let size = chg.l1_norm();
+                    // Unlike in xsf, skip the division while the L1 norms rule out convergence.
+                    // The factor 2 > sqrt(2) leaves room for rounding.
+                    let large_change = change > 2.0 * TOL * size && size.is_normal();
+                    if !large_change && (delta / chg).norm() < TOL {
                         if term_ratio(a, b, r, f64::from(j)).is_some() {
                             ended = true;
                             break;
