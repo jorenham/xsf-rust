@@ -1624,6 +1624,10 @@ fn chgm_neg_x_series(x: f64, a: f64, b: f64) -> Option<f64> {
     if ak >= 0.0 || (ak.hi.fract() == 0.0 && ak.lo.fract() == 0.0) {
         return None;
     }
+    chgm_neg_x_checked_series(x, ak, b)
+}
+
+fn chgm_neg_x_checked_series(x: f64, ak: Dd, b: f64) -> Option<f64> {
     let (hg, err) = chgm_series_dd(ak, Dd::new(b), -x, x)?;
     (hg.is_finite() && err <= f64::EPSILON * hg.abs()).then_some(hg)
 }
@@ -2166,12 +2170,17 @@ fn chgm_sum(a: f64, b: f64, x: f64, x0: f64, max_terms: i32) -> ControlFlow<f64,
 fn chgm_fallback(
     a: f64,
     a0: f64,
+    a1: f64,
     b: f64,
     x: f64,
     x0: f64,
     hg: f64,
     sum: &KummerSum,
 ) -> Option<f64> {
+    // Term roundoff scale of 4 eps and a 1e-13 relative error target.
+    const REPLAY_CANCELLATION: f64 = 1e-13 / (4.0 * f64::EPSILON);
+    const RECURRENCE_CANCELLATION: f64 = 1e5;
+
     // Unlike in xsf, finish a positive terminating series when the first
     // omitted term at the 500-term cap isn't negligible.
     if sum.terms == 500
@@ -2189,10 +2198,27 @@ fn chgm_fallback(
             return Some(hg);
         }
     }
-    // for a < -1 and b > 0, first Tricomi's expansion if the series cancels by over 1e3 or
-    // doesn't converge; below that the series is usually more accurate
-    let neg_a = a < -1.0 && b > 0.0;
-    if neg_a && sum.cancellation() > 1e3 {
+    let cancellation = if a < -1.0 && b > 0.0 {
+        sum.cancellation()
+    } else {
+        0.0
+    };
+    let large_cancellation = cancellation > RECURRENCE_CANCELLATION;
+    // Unlike in xsf, replay the cancelling Kummer series below the recurrence cutoff.
+    if cancellation > REPLAY_CANCELLATION
+        && !large_cancellation
+        && sum.converged
+        && x0 < 0.0
+        && x < (30.0 + b).min(f64::from(MAX_TERMS))
+    {
+        if let Some(hg) =
+            chgm_neg_x_checked_series(x0, Dd::new(b) - a1, b).filter(|hg| hg.is_normal())
+        {
+            return Some(hg);
+        }
+    }
+    // Tricomi's expansion if the series cancels by over 1e3 or doesn't converge.
+    if cancellation > 1e3 {
         if let Some(hg) = chgm_tricomi(a, b, x, x0, false, Some(sum)) {
             return Some(hg);
         }
@@ -2208,8 +2234,8 @@ fn chgm_fallback(
     // next, if the series cancels by over 1e5, DLMF 13.3.2 backward from b + n >= -a x / 2
     // (n <= 5000) if they differ by over twice its error
     let n = (-a * x / 2.0 - b).ceil();
-    let cancels = sum.cancellation() > 1e5 && (1.0..=5e3).contains(&n);
-    if neg_a && sum.accurate() && cancels && a != a.trunc() && x > 0.0 {
+    if large_cancellation && (1.0..=5e3).contains(&n) && sum.accurate() && a != a.trunc() && x > 0.0
+    {
         let m = |b| chgm_series(a, b, x, x0).map_or(f64::NAN, |(hg, _)| hg);
         let rec = hyp1f1_b_recurrence(a, b, x, n as i32, m);
         if let Some((r, _)) = rec.filter(|&(r, err)| (r - hg).abs() > 2.0 * err * r.abs()) {
@@ -2470,7 +2496,7 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
             }
             // Unlike in xsf (scipy/xsf#365), a sum that cancels or doesn't converge is replaced
             // if another method applies
-            if let Some(hg) = chgm_fallback(a, a0, b, x, x0, hg, &sum) {
+            if let Some(hg) = chgm_fallback(a, a0, a1, b, x, x0, hg, &sum) {
                 return hg;
             }
         } else {
