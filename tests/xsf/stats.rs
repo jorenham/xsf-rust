@@ -157,6 +157,17 @@ fn test_stdtr_degree_two_subnormal_tail() {
 }
 
 #[test]
+fn test_stdtr_lower_tail() {
+    // Rounded 256-bit Arb values.
+    xsref::np_assert_allclose!(
+        [xsf::stdtr(100.0, -1.96), xsf::stdtr(100.0, -1.3)],
+        [0.026_389_450_683_114_834, 0.098_294_731_711_183_11],
+        rtol = 2e-16
+    );
+    assert_eq!(xsf::stdtr(2.003, -3e153).to_bits(), 0x000d_dd78_8ac2_053d);
+}
+
+#[test]
 fn test_stdtr_tail() {
     // Arb
     for &(nu, x, p) in &[

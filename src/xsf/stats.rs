@@ -23,8 +23,8 @@ use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
-    LGAM_STIRLING_MIN, ZETA, betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum,
-    incbet_pseries_sum_to, lgam, lgam_stirling_corr, lgam1p, mul_exp_sq,
+    ZETA, betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum, incbet_pseries_sum_to, lgam,
+    lgam1p, mul_exp_sq,
 };
 use crate::xsf::multivariate_normal::{LAGUERRE_W20, LAGUERRE_X20};
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
@@ -251,6 +251,37 @@ pub fn stdtr(nu: f64, x: f64) -> f64 {
     } else {
         let t2 = x * x;
         let w = nu / (nu + t2);
+        // Retain the beta argument residual for the Student t lower tail.
+        // The beta path suffices near zero: the cubic CDF term is below 2^-78 for
+        // |x| <= 2^-26 and nu >= 1.
+        if x <= -const { pow2(-26) } && (1.0..=STDTRI_NEWTON_NU).contains(&nu) && w.is_normal() {
+            let a = 0.5 * nu;
+            let sum = Dd::new(x) * x + nu;
+            if x > -1.5 {
+                // Here a*x^2/(nu+x^2) < 9/8 and subtracting the centered series costs < 4 bits.
+                let s = incbet_pseries_sum(0.5, a, t2 / sum.hi);
+                let root = w.sqrt();
+                let dr = (nu - sum * (Dd::new(root) * root)).hi / (2.0 * nu);
+                let center = stdtri_density_at_zero(a) * x * (Dd::new(root) + root * dr);
+                return (center * (Dd::ONE + 0.5 * s) + 0.5).hi;
+            }
+            if let Some(loss) = stdtri_fraction_rest(a, nu / t2, 1, a.recip(), 1.0) {
+                let b = a - 0.5;
+                // F = pdf(0) w^b (1-loss)/|x|. Correct the power for the quotient residual.
+                let power_over_t = w.powf(b) / -x;
+                if power_over_t == 0.0 {
+                    // The remaining factor is below pdf(0) < 0.4 even after power rounding.
+                    return 0.0;
+                }
+                let norm = stdtri_density_at_zero(a) * (Dd::ONE - loss);
+                let tail = norm * power_over_t;
+                let dw = (nu - sum * w).hi / nu;
+                if tail.hi < f64::MIN_POSITIVE {
+                    return exp_rounded_times((ln_dd(w) + dw) * b, norm / -x);
+                }
+                return (tail + tail.hi * (b * dw)).hi;
+            }
+        }
         let p = 0.5
             * if w < f64::MIN_POSITIVE && nu < 2.0 && x.is_finite() {
                 // `w` underflows (and `t2` may overflow), so use the leading term of the power
@@ -284,6 +315,8 @@ fn stdtr_two_tiny_tail(x: f64) -> f64 {
 
 /// Above this `nu`, `stdtr` underflows below `x = -40`, where `stdtr_tail` clamps `x`
 const STDTR_TAIL_NU: f64 = 3e4;
+/// Above this `nu`, `stdtri` runs Newton on `stdtr`, which then skips its lower-tail residual path
+const STDTRI_NEWTON_NU: f64 = 1e3;
 
 /// Below `-STDTR_TAIL_X`, the exponent `x^2 / 2` costs `incbet` more than the continued fractions
 /// lose near their mean at `|x| = 1`
@@ -401,7 +434,7 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
     } else if nu == 2.0 {
         // (p - 1/2) sqrt(2 / (p (1 - p))), rearranged so that it doesn't overflow for tiny p
         (2.0 * p - 1.0) / (2.0 * p * (1.0 - p)).sqrt()
-    } else if nu > 1e3 {
+    } else if nu > STDTRI_NEWTON_NU {
         // With a = nu / 2, I_w(a, 1/2) <= w^a / sqrt(1 - w) puts the beta root w above 1/8 even
         // for the smallest positive q, so t is finite and Newton can start at Cornish-Fisher.
         let t = stdtri_newton(nu, q, None);
@@ -420,7 +453,7 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
                 let t = stdtri_power_tail(a, sn, ln_w0, true);
                 return if p < 0.5 { -t } else { t };
             }
-        } else if nu <= 1e3 {
+        } else if nu <= STDTRI_NEWTON_NU {
             // This rejects a NaN nu. For small nu, select series inversion or centered Halley.
             if let Some(t) = stdtri_halley(nu, q) {
                 return if p < 0.5 { -t } else { t };
@@ -751,21 +784,33 @@ fn stdtri_density_at_zero(a: f64) -> Dd {
         hi: 0.398_942_280_401_432_7,
         lo: -2.492_327_202_277_73e-17,
     };
-    // Shift to the Stirling series (DLMF 5.11.1). The large terms of the log-Gamma ratio
-    // reduce to log(x) / 2 + x log1pmx(1 / (2x)).
-    let n = (LGAM_STIRLING_MIN - a).ceil().max(0.0) as u32;
-    let x = Dd::new(a) + f64::from(n);
-    let c = x.hi * crate::log1pmx(0.5 / x.hi) + lgam_stirling_corr(x.hi + 0.5)
-        - lgam_stirling_corr(x.hi);
-    let f = INV_SQRT_TAU * (Dd::ONE + c.exp_m1());
-    if n == 0 {
+    // Interpolate (Gamma(x+1/2)/(sqrt(x) Gamma(x))-1)/u in 6u-1, with u = 1/(1+2x), x >= 1.
+    // mpmath.chebyfit at 75 digits, 24 Chebyshev roots on [-1, 1], constant split into two words.
+    #[rustfmt::skip]
+    const COEFFS: [f64; 23] = [
+        6.853724700866551e-13, -9.54661268967312e-13, -3.710906180090384e-12,
+        8.058298378493185e-12, -1.971900623344862e-13, -1.2266508173105708e-11,
+        2.622713104243982e-11, -6.754351598970776e-11, 1.1481212360889771e-10,
+        -5.089726471408388e-13, -6.741341062216875e-10, 2.340917112752596e-09,
+        -4.3898583596024124e-09, -2.4520039322847144e-09, 3.3589367859731214e-08,
+        -1.7297097127110766e-07, -5.621542813971545e-08, -1.8603027103562034e-07,
+        -1.5097362173625986e-05, -4.540241146239433e-05, -0.0002721822402271871,
+        -0.004811021912723666, -0.04537230466622595,
+    ];
+    const C0: Dd = Dd {
+        hi: -0.2908028283111324,
+        lo: -2.2616781634960345e-17,
+    };
+    let x = if a < 1.0 { Dd::ONE + a } else { Dd::new(a) };
+    let den = x.mul_pwr2(2.0) + 1.0;
+    let r = den.hi.recip();
+    let u = Dd::new(r) + r * (1.0 - den * r).hi;
+    let y = u * 6.0 - 1.0;
+    let f = INV_SQRT_TAU * (Dd::ONE + u * (C0 + y * polevl(y.hi, &COEFFS)));
+    if a >= 1.0 {
         return f;
     }
-    let (num, den) = (0..n).fold((Dd::ONE, Dd::ONE), |(num, den), k| {
-        let y = Dd::new(a) + f64::from(k);
-        (num * y, den * (y + 0.5))
-    });
-    f * (x / a).sqrt() * num / den
+    f * (x * a).sqrt() / (Dd::new(a) + 0.5)
 }
 
 // Student t density divided by its value at zero (differentiate DLMF 8.17.1-2).
