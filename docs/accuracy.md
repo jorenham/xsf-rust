@@ -785,7 +785,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 </tbody>
 </table>
 
-<sup>*</sup> SciPy uses randomized quasi-Monte Carlo integration for this CDF.
+<sup>*</sup> The accuracy comparison omits SciPy's randomized quasi-Monte Carlo result.
 
 ### Tukey-Lambda
 

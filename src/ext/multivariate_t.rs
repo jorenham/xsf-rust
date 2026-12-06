@@ -17,7 +17,7 @@ const DET_TOL: f64 = 8.0 * f64::EPSILON;
 /// The eighth power maps the first Kronrod node (about 0.002) below f64 epsilon.
 const ENDPOINT_POWER: i32 = 8;
 
-/// Below half the endpoint scale, use the hyperbolic half-angle for an interval's width.
+/// Use local coordinates for intervals shorter than half the endpoint scale.
 const SHORT_INTERVAL: f64 = 0.5;
 
 /// Subtract CDFs directly when the interval contains at least half the larger tail.
@@ -133,9 +133,6 @@ pub fn bivariate_t_cdf(h: f64, k: f64, r: f64, nu: f64) -> f64 {
         return stdtr(nu, h.min(k));
     }
     let base = student_interval(-h, k, k + h, nu, student_tail_factor(nu));
-    if r == -1.0 {
-        return base;
-    }
     let end = (-r).acos();
     // Average the normal correlation derivative over the chi scale.
     // With r = -cos(t), the Jacobian cancels the density's singular factor.
@@ -161,13 +158,61 @@ fn singular_probability(
     m: f64,
     nu: f64,
 ) -> f64 {
-    let slope = a * sb + b * sa;
+    let s = nu.sqrt();
+    let sn = (nu + 1.0).sqrt();
+    let norm = student_tail_factor(nu);
+    let conditional_norm = student_tail_factor(nu + 1.0);
+    // Cancel equal residual scales in the plane equation.
+    let [wk, wl] = if a.abs() == b.abs() {
+        [Dd::ONE; 2]
+    } else {
+        // sa*sb can be exact even when neither square root is.
+        let [va, vb] = [a, b].map(|r| (Dd::ONE - r) * (Dd::ONE + r));
+        [(va * vb).sqrt(), va]
+    };
+    let slope = wk * a + wl * b;
+    let mass = |x: f64, scale: f64, width: Option<f64>| {
+        let upper = (-a).mul_add(x, k * scale) / sa;
+        let lower = b.mul_add(x, -l * scale) / sb;
+        let width = width.unwrap_or_else(|| {
+            if slope.hi == 0.0 {
+                (k.midpoint(l) * scale / sa) * 2.0
+            } else {
+                upper - lower
+            }
+        });
+        student_interval(lower, upper, width, nu + 1.0, conditional_norm)
+    };
     // Compare bounds in the signed radial exponent. A finite crossing can lie beyond MAX.
     let zh = radial_exponent(h, 1.0, nu).copysign(h);
-    let (lo, hi) = if slope != 0.0 {
-        let q = (k / m).mul_add(sb, (l / m) * sa) / slope;
+    let (lo, hi) = if slope.hi != 0.0 {
+        let q = ((wk * (k / m) + wl * (l / m)) / slope.hi).hi;
+        if slope.hi < 0.0 && (q * m - h).abs() <= SHORT_INTERVAL * h.hypot(s) / sn {
+            // Cancel the largest terms first to resolve h minus the crossing.
+            let mut terms = [slope * h, -(wk * k), -(wl * l)];
+            terms.sort_unstable_by(|a, b| b.hi.abs().total_cmp(&a.hi.abs()));
+            let span = ((terms[0] + terms[1] + terms[2]) / slope.hi).hi;
+            if span <= 0.0 {
+                return 0.0;
+            }
+            // Integrate in fractions of the span if the unscaled terms did not overflow.
+            if span.is_finite() {
+                let width = (-slope.hi / (sa * wk.hi)) * span;
+                return endpoint_integral(
+                    |u| {
+                        let x = (-span).mul_add(u, h);
+                        let radius = x.hypot(s);
+                        let scale = sn / radius;
+                        let p = mass(x * scale, scale, Some(width * (1.0 - u) * scale));
+                        span * (s / radius) * (s * norm) * (-radial_exponent(x, 1.0, nu)).exp() * p
+                    },
+                    0.0,
+                    1.0,
+                );
+            }
+        }
         let z = radial_exponent(q, m, nu).copysign(q);
-        if slope > 0.0 {
+        if slope.hi > 0.0 {
             (f64::NEG_INFINITY, zh.min(z))
         } else {
             (z, zh)
@@ -180,10 +225,6 @@ fn singular_probability(
 
     // On either half-axis set z = (nu/2) log(1 + x^2/nu) = z0 + t^2.
     // The marginal measure becomes proportional to 2t exp(-z) / sqrt(1-exp(-2z/nu)).
-    let s = nu.sqrt();
-    let sn = (nu + 1.0).sqrt();
-    let norm = student_tail_factor(nu);
-    let conditional_norm = student_tail_factor(nu + 1.0);
     let piece = |z0: f64, z1: f64, sign: f64| {
         if z0 >= z1 {
             return 0.0;
@@ -201,15 +242,7 @@ fn singular_probability(
             };
             let jac = (2.0 * t) * (sn * norm) / x;
             let scale = (-y * y).exp() * (sn / s);
-            let x = sign * x;
-            let upper = (-a).mul_add(x, k * scale) / sa;
-            let lower = b.mul_add(x, -l * scale) / sb;
-            let width = if slope == 0.0 {
-                (k.midpoint(l) * scale / sa) * 2.0
-            } else {
-                upper - lower
-            };
-            jac * (-t * t).exp() * student_interval(lower, upper, width, nu + 1.0, conditional_norm)
+            jac * (-t * t).exp() * mass(sign * x, scale, None)
         };
         // Resolve the change of each conditional limit when |x| passes its scale.
         let split = |v| (radial_exponent(v, 1.0, nu) - z0).max(0.0).sqrt().min(end);
@@ -251,10 +284,6 @@ pub fn trivariate_t_cdf(h1: f64, h2: f64, h3: f64, r12: f64, r13: f64, r23: f64,
     {
         return f64::NAN;
     }
-    if nu.is_infinite() {
-        // Request the normal CDF's minimum tolerance.
-        return trivariate_normal_cdf(h1, h2, h3, r12, r13, r23, 0.0);
-    }
     // Vary the strongest correlation, leaving the best-conditioned marginal pairs fixed.
     let (h, k, l, a, b, c) = if r12.abs() >= r13.abs().max(r23.abs()) {
         (h3, h1, h2, r13, r23, r12)
@@ -263,6 +292,13 @@ pub fn trivariate_t_cdf(h1: f64, h2: f64, h3: f64, r12: f64, r13: f64, r23: f64,
     } else {
         (h1, h2, h3, r12, r13, r23)
     };
+    if c.abs() == 1.0 && b != c * a {
+        return f64::NAN;
+    }
+    if nu.is_infinite() {
+        // Request the normal CDF's minimum tolerance.
+        return trivariate_normal_cdf(h1, h2, h3, r12, r13, r23, 0.0);
+    }
     // Use the largest correlation in 1-c^2 to preserve a small determinant.
     let bc = Dd::new(b) - Dd::new(a) * c;
     let det = ((Dd::ONE - c) * (Dd::ONE + c) * (Dd::ONE - a) * (Dd::ONE + a) - bc * bc).hi;
@@ -285,13 +321,18 @@ pub fn trivariate_t_cdf(h1: f64, h2: f64, h3: f64, r12: f64, r13: f64, r23: f64,
         let (u, v) = if a > 0.0 { (k, l) } else { (l, k) };
         return bivariate_t_cdf(h.min(u), v, -1.0, nu);
     }
-    // At c = -1 project the tolerated determinant roundoff onto the singular plane.
-    let b = if c == -1.0 { -a } else { b };
+    if c == -1.0 && k > -l {
+        let upper = bivariate_t_cdf(h, k, a, nu);
+        let mass = upper - bivariate_t_cdf(h, -l, a, nu);
+        if mass >= MIN_TAIL_FRACTION * upper {
+            return mass;
+        }
+    }
     let [sa, sb] = [a, b].map(|r| ((1.0 - r) * (1.0 + r)).sqrt());
     let ab = sa * sb;
     let (kp, km, m) = scaled_axes(k, l);
     let base = singular_probability([h, k, l], [a, sa], [b, sb], m, nu);
-    // Increase the residual correlation from -1 to (c - ab)/(sa sb).
+    // Increase the residual correlation from -1 to (c - a*b)/(sa*sb).
     let end = det.max(0.0).sqrt().atan2(a.mul_add(b, -c));
     let integrand = |t: f64| {
         let (s, co) = (0.5 * t).sin_cos();

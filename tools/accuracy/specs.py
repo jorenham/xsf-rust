@@ -6113,7 +6113,36 @@ add(
 section("Multivariate t", 3)
 
 
+def _t_interval(lo, hi, nu, k=None, r=0):
+    if hi <= lo:
+        return 0
+    # In x = sqrt(nu)*sinh(u), factor the span out of the quadrature.
+    root = mp.sqrt(nu)
+    a, b = (mp.asinh(x / root) for x in (lo, hi))
+    span = b - a
+    bounds = [0, 1]
+    if k is not None and r and lo < k / r < hi:
+        bounds.insert(1, (mp.asinh(k / (r * root)) - a) / span)
+    scale = mp.sqrt((nu + 1) / (1 - r * r))
+
+    def integrand(t):
+        u = a + span * t
+        p = (
+            1
+            if k is None
+            else r_stdtr(nu + 1, scale * (k / (root * mp.cosh(u)) - r * mp.tanh(u)))
+        )
+        return p * mp.sech(u) ** nu
+
+    return span * mp.quad(integrand, bounds) / mp.beta(nu / 2, 0.5)
+
+
 def r_bivariate_t_cdf(h, k, r, nu):
+    if r == 1:
+        return r_stdtr(nu, min(h, k))
+    if r == -1:
+        return _t_interval(-k, h, nu)
+
     # Condition on X = -sqrt(nu) cot(t). The power substitution removes
     # the endpoint pole for nu < 1. Split where the conditional CDF crosses 1/2.
     root = mp.sqrt(nu)
@@ -6136,9 +6165,14 @@ def r_trivariate_t_cdf(h, k, l, a, b, c, nu):
     # Integrate Plackett's identity on the straight segment from (-1, b, -b)
     # to (a, b, c). At the initial matrix Y = -X.
     def evaluate():
-        base = 0
-        if h > -k:
-            base = r_bivariate_t_cdf(h, l, b, nu) - r_bivariate_t_cdf(-k, l, b, nu)
+        for x, y, z, r, s in ((h, k, l, a, b), (h, l, k, b, a), (k, l, h, c, a)):
+            if r == 1:
+                return r_bivariate_t_cdf(min(x, y), z, s, nu)
+            # A rank-one matrix also has a +1 pair.
+            if r == -1 and abs(s) < 1:
+                return _t_interval(-y, x, nu, z, s)
+
+        base = _t_interval(-k, h, nu, l, b)
 
         def integrand(u):
             t = u * u
@@ -8767,7 +8801,7 @@ NOTES |= {
         "Reference: the approximation for finite $`n`$ that it computes, eq. 1.8 of Cs\u00f6rg\u0151 and "
         "Faraway (1996), so this is the error of its evaluation, not of the approximation."
     ),
-    "tqmc": "SciPy uses randomized quasi-Monte Carlo integration for this CDF.",
+    "tqmc": "The accuracy comparison omits SciPy's randomized quasi-Monte Carlo result.",
     "tvn": "With `epsi` = $`10^{-14}`$, its lower bound.",
     "mvn": (
         r"Unit variances, common correlation $`\rho`$, and equal upper limits $`h`$. "
