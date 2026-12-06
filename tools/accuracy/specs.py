@@ -6326,7 +6326,7 @@ def two_sample_kolmogorov_domain(m: Int, n: Int, points: int, zmax: float) -> Do
     )
 
 
-section("Two-sample Kolmogorov-Smirnov distribution", 3)
+section("Two-sample Kolmogorov-Smirnov", 3)
 for f, sf in [("kolmogn2", False), ("kolmogn2c", True)]:
     add(
         f,

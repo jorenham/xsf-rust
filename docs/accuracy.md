@@ -979,7 +979,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>‡</sup> The second column is SciPy.
 
-### Two-sample Kolmogorov-Smirnov distribution
+### Two-sample Kolmogorov-Smirnov
 
 <table>
 <thead>

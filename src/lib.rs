@@ -351,7 +351,7 @@
 //! | [`kolmogn1`]  | Cumulative distribution function |
 //! | [`kolmogn1c`] | Survival function                |
 //!
-//! ## Two-sample Kolmogorov-Smirnov distribution
+//! ## Two-sample Kolmogorov-Smirnov
 //!
 //! | Function      | Description                      |
 //! | ------------- | -------------------------------- |
