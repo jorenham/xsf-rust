@@ -1750,8 +1750,8 @@ fn real_bessel_jy(v: f64, x: f64) -> Option<(f64, f64)> {
 // Unlike in xsf, sum the scalar J series directly at small x (DLMF 10.2.2).
 fn bessel_j_small_x(v: f64, x: f64) -> Option<f64> {
     let h = 0.5 * x;
-    // For q = h^2/(v+1) <= 2, the absolute sum is at most exp(q) and the Euler product
-    // gives a lower bound exp(-3q) (DLMF 10.21.15; x^2/v^2 < 0.9).
+    // For q = h^2/(v+1) <= 2 (up to rounding), the absolute sum is at most exp(q) and the
+    // Euler product gives a lower bound exp(-3q) (DLMF 10.21.15; x^2/v^2 < 0.9).
     if !((LARGE_ORDER_MIN_V..=AMOS_MAX_ORDER).contains(&v) && h > 0.0 && h * h <= 2.0 * (v + 1.0)) {
         return None;
     }

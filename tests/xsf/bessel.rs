@@ -27,8 +27,8 @@ xsref::tests! {
 
 #[test]
 fn test_bessel_j_small_x() {
-    let expected = 0.002_809_832_550_896_981; // Arb
-    let actual = xsf::bessel_j(12.25, 7.25);
+    let expected = -0.019_793_445_467_583_23; // Arb
+    let actual = xsf::bessel_j(11.0, -7.75);
     np_assert_allclose!([actual], [expected], rtol = 5e-16);
 }
 
