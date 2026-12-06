@@ -1460,10 +1460,12 @@ fn chgm_series_dd(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(f64, f64)> {
 /// Dominant endpoint of M(a, b, x) for a < b and MAXLOG/2 < x <= MAXLOG.
 fn chgm_large_x_asymptotic(a: Dd, b: Dd, x: f64) -> Option<f64> {
     let d = b - a;
-    // Unlike in xsf, integrate 32 binomial terms of (1-t/x)_+^(a-1) against Gamma(d, 1)
-    // (DLMF 13.4.1). The absolute binomial coefficients sum to at most 2^ceil(a-1):
-    // the fractional power contributes at most 2. On either side of t=x the error is thus
-    // <= 2^16 (t/x)^32. Its integral is <= 2^16 ((d+15.5)/x)^32 by AM-GM.
+    // Unlike in xsf, sum 32 terms at the original a with a truncation bound, instead of
+    // nine-term sums at shifted a and a recurrence back.
+    // The terms integrate the binomial series of (1-t/x)_+^(a-1) against Gamma(d, 1)
+    // (DLMF 13.4.1). Its absolute coefficients sum to at most 2^ceil(a-1), so on either
+    // side of t=x the error is <= 2^16 (t/x)^32, whose integral is <= 2^16 ((d+15.5)/x)^32
+    // <= 2^-80 by AM-GM.
     if !(2.0..=17.0).contains(&a.hi) || d.hi + 16.0 > x / 8.0 {
         return None;
     }
@@ -1476,8 +1478,8 @@ fn chgm_large_x_asymptotic(a: Dd, b: Dd, x: f64) -> Option<f64> {
     // Include 2^-512 in the prefactor before exponentiating near MAXLOG.
     let l = lg - d * ln_dd(x) + x - LOG2 * f64::from(LOG2_SCALE);
     let value = l.exp() * sum;
-    // Jensen gives sum + remainder >= (1-d/x)^(a-1) > 1/10. Allow for DD
-    // roundoff too, and defer to the Taylor series at a rounding midpoint.
+    // Jensen gives sum + remainder >= (1-d/x)^(a-1) > 1/10, so the truncation is below
+    // 2^-76 relative; 2^-74 also covers DD roundoff. Defer to the series at a midpoint.
     let error = value.hi * pow2(-74);
     ((value - error).hi == (value + error).hi).then_some(value.hi * SCALE)
 }
@@ -2398,7 +2400,8 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
             }
         }
     }
-    // Unlike in xsf, try a scaled double-double series for large positive x.
+    // Unlike in xsf, try the bounded dominant expansion, then a scaled double-double series,
+    // for large positive x.
     if x0 > MAXLOG / 2.0
         && x0 <= MAXLOG
         && 0.0 < b
