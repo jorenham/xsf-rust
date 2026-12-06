@@ -994,10 +994,10 @@ pub(crate) fn incbet_tail<const LOG: bool>(
         // Unlike in xsf, `lambda` is a compensated dot product (see `incbet_lambda`), as it cancels
         let lo = a.min(b);
         let mut bfrac = None;
-        if lo >= 0.5 * MAXGAM {
+        if lo > 100.0 {
             let l = lambda
                 .map_or_else(|| incbet_lambda(a, b, x, xc), |l| Dd::new(if flag { -l } else { l }));
-            if lo > 100.0 && l.hi <= INCBET_BASYM_LAMBDA_MAX * lo {
+            if l.hi <= INCBET_BASYM_LAMBDA_MAX * lo {
                 // Keep the smaller tail for the logarithm.
                 if LOG && l.hi < 0.0 {
                     return (incbet_basym(b, a, -l.hi), !flag);
@@ -1012,6 +1012,7 @@ pub(crate) fn incbet_tail<const LOG: bool>(
             }
             // Unlike in xsf, use bfrac with compensated lambda outside the basym region when
             // x and 1 - x are each within half their mean values.
+            // Both shapes > 100 imply a + b > MAXGAM. Use the same sum cap as the deep-tail route.
             if sum < MACHEP.recip() && (0.0..=0.5 * lo).contains(&l.hi) {
                 bfrac = incbet_bfrac_converged::<false>(a, b, x, xc, l.hi);
             }
