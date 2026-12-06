@@ -24,7 +24,8 @@ Steps:
 5. Print the counts, write the regressions to a new `.cache/fuzz-diff-*.tsv`, and exit with 1 if
    there are any (including a timeout or crash of the head alone).
 
-With a legacy dump on either side, comparisons treat `None` as NaN on both sides.
+A dump of a revision before the `None` marker prints NaN for `None`, so a comparison with one
+shows changes between `None` and NaN that did not happen.
 `test_fuzz_diff.py` checks the references and verdicts of known hard cases.
 """
 
@@ -43,7 +44,6 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from functools import cache
 from multiprocessing.pool import Pool
 from pathlib import Path
 from typing import Final, TypeGuard
@@ -237,25 +237,6 @@ def evaluate(exe: Path, lines: list[Line]) -> list[Value] | str:
         return "unsupported" if missing else f"exit {e.returncode}"
     except subprocess.TimeoutExpired:
         return "timeout"
-
-
-@cache
-def _legacy_dump(exe: Path) -> bool:
-    # This divergent series at positive z is refused by both dump versions.
-    return evaluate(exe, [("hyppfq2", (0.5, 0.5, 1.0))]) != [accuracy.UNSUPPORTED]
-
-
-def normalize_pair(
-    exes: list[Path], base: list[Value], head: list[Value]
-) -> tuple[list[Value], list[Value]]:
-    """Use the common dump protocol for a pair of successful evaluations."""
-    if accuracy.UNSUPPORTED not in base and accuracy.UNSUPPORTED not in head:
-        return base, head
-    legacy_base, legacy_head = map(_legacy_dump, exes)
-    if legacy_base or legacy_head:
-        base = [math.nan if y == accuracy.UNSUPPORTED else y for y in base]
-        head = [math.nan if y == accuracy.UNSUPPORTED else y for y in head]
-    return base, head
 
 
 def _marks(doms: list[specs.Domain], i: int) -> tuple[float, ...]:
@@ -619,7 +600,6 @@ def fuzz(
             hung = [(math.inf, f"{spec.name}\t\t\t{status[1]}")]
             return [], hung if status[0] == "ok" and status[1] != "unsupported" else []
         lines += fresh
-        b, h = normalize_pair(exes, b, h)
         base += b
         head += h
         pairs = list(enumerate(zip(base, head)))

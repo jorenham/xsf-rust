@@ -45,13 +45,12 @@ printf %s "$out"
 PFQ_ARGS: Final = (0.5, 0.5, -1.0)
 
 
-def pfq_dump(path: Path, result: str, *, probe: str = "None", other: str = "1") -> Path:
+def pfq_dump(path: Path, result: str, *, other: str = "1") -> Path:
     path.write_text(
         FAKE.replace(
             '  out="$out$x',
             f"""\
   case $x in
-    "0.5 0.5 1.0") x={probe} ;;
     "0.5 0.5 -1.0") x={result} ;;
     *) x={other} ;;
   esac
@@ -302,28 +301,6 @@ def test_none_nan_change() -> None:
         assert not reverse.failed and reverse.rows[0][-1] == ""
         assert reverse.rows[0][3:5] == ["1", "0"]
         assert [line.split("\t")[-1] for _, line in reverse.flagged] == ["NaN -> None"]
-
-
-def test_legacy_dump() -> None:
-    spec = specs.BY_NAME["hyppfq#2f0"]
-    pool = mock.Mock(**{"starmap.return_value": [[PFQ_ARGS]], "map.return_value": []})
-    opts = argparse.Namespace(seed=0, points=1, phase="accuracy", max_refs=1, cases=1)
-    with (
-        tempfile.TemporaryDirectory() as tmp,
-        mock.patch.object(fd, "NEAR_ROUNDS", 0),
-        mock.patch.object(fd.Mutator, "__call__", return_value=PFQ_ARGS),
-    ):
-        modern = pfq_dump(Path(tmp) / "modern", "None")
-        legacy = pfq_dump(Path(tmp) / "legacy", "NaN", probe="NaN")
-        for exes in ([modern, legacy], [legacy, modern]):
-            row, worse = fd.fuzz(spec, exes, pool, opts)
-            assert row == [1, 0, *[0] * len(fd.KINDS)] and not worse
-            result = dd.compare(spec, exes, pool, opts)
-            assert result.rows[0][2:5] == ["0 / 1", "0", "0"]
-            assert not result.failed and not result.flagged
-        for exe in (modern, legacy):
-            # One probe per executable across the two tools and both directions.
-            assert len(Path(f"{exe}.runs").read_text().splitlines()) == 5
 
 
 def test_reference_budget() -> None:

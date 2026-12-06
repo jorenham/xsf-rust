@@ -19,7 +19,7 @@ worse if `fuzz_diff.verdict` says so and one of its errors is at least `ACCURATE
 column also counts NaN to `None` changes. The peak errors are those of the sample. The table has
 a row per domain, and `.cache/domain-diff.tsv` has the inputs that got worse, fail, panic, change
 between `None` and NaN, or whose reference failed.
-With a legacy dump on either side, comparisons treat `None` as NaN on both sides.
+A dump of a revision before the `None` marker prints NaN for `None` (see `fuzz_diff.py`).
 
 Exit with 1 if a domain has
 
@@ -482,7 +482,6 @@ def compare(
         row = [spec.name, "-", note, *["-"] * (len(columns(opts.phase)) - 3)]
         return Comparison([row], [], False, True, False)
 
-    b, h = fuzz_diff.normalize_pair(exes, b, h)
     rows: list[list[str]] = []
     flagged: list[tuple[float, str]] = []
     failed = inconclusive = slow = False
