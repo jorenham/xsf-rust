@@ -17,7 +17,7 @@ const DET_TOL: f64 = 8.0 * f64::EPSILON;
 /// The eighth power maps the first Kronrod node (about 0.002) below f64 epsilon.
 const ENDPOINT_POWER: i32 = 8;
 
-/// Use local coordinates for intervals shorter than half the endpoint scale.
+/// Below half the endpoint scale, use the hyperbolic half-angle for an interval's width.
 const SHORT_INTERVAL: f64 = 0.5;
 
 /// Subtract CDFs directly when the interval contains at least half the larger tail.
@@ -158,61 +158,13 @@ fn singular_probability(
     m: f64,
     nu: f64,
 ) -> f64 {
-    let s = nu.sqrt();
-    let sn = (nu + 1.0).sqrt();
-    let norm = student_tail_factor(nu);
-    let conditional_norm = student_tail_factor(nu + 1.0);
-    // Cancel equal residual scales in the plane equation.
-    let [wk, wl] = if a.abs() == b.abs() {
-        [Dd::ONE; 2]
-    } else {
-        // sa*sb can be exact even when neither square root is.
-        let [va, vb] = [a, b].map(|r| (Dd::ONE - r) * (Dd::ONE + r));
-        [(va * vb).sqrt(), va]
-    };
-    let slope = wk * a + wl * b;
-    let mass = |x: f64, scale: f64, width: Option<f64>| {
-        let upper = (-a).mul_add(x, k * scale) / sa;
-        let lower = b.mul_add(x, -l * scale) / sb;
-        let width = width.unwrap_or_else(|| {
-            if slope.hi == 0.0 {
-                (k.midpoint(l) * scale / sa) * 2.0
-            } else {
-                upper - lower
-            }
-        });
-        student_interval(lower, upper, width, nu + 1.0, conditional_norm)
-    };
+    let slope = a * sb + b * sa;
     // Compare bounds in the signed radial exponent. A finite crossing can lie beyond MAX.
     let zh = radial_exponent(h, 1.0, nu).copysign(h);
-    let (lo, hi) = if slope.hi != 0.0 {
-        let q = ((wk * (k / m) + wl * (l / m)) / slope.hi).hi;
-        if slope.hi < 0.0 && (q * m - h).abs() <= SHORT_INTERVAL * h.hypot(s) / sn {
-            // Cancel the largest terms first to resolve h minus the crossing.
-            let mut terms = [slope * h, -(wk * k), -(wl * l)];
-            terms.sort_unstable_by(|a, b| b.hi.abs().total_cmp(&a.hi.abs()));
-            let span = ((terms[0] + terms[1] + terms[2]) / slope.hi).hi;
-            if span <= 0.0 {
-                return 0.0;
-            }
-            // Integrate in fractions of the span if the unscaled terms did not overflow.
-            if span.is_finite() {
-                let width = (-slope.hi / (sa * wk.hi)) * span;
-                return endpoint_integral(
-                    |u| {
-                        let x = (-span).mul_add(u, h);
-                        let radius = x.hypot(s);
-                        let scale = sn / radius;
-                        let p = mass(x * scale, scale, Some(width * (1.0 - u) * scale));
-                        span * (s / radius) * (s * norm) * (-radial_exponent(x, 1.0, nu)).exp() * p
-                    },
-                    0.0,
-                    1.0,
-                );
-            }
-        }
+    let (lo, hi) = if slope != 0.0 {
+        let q = (k / m).mul_add(sb, (l / m) * sa) / slope;
         let z = radial_exponent(q, m, nu).copysign(q);
-        if slope.hi > 0.0 {
+        if slope > 0.0 {
             (f64::NEG_INFINITY, zh.min(z))
         } else {
             (z, zh)
@@ -225,6 +177,10 @@ fn singular_probability(
 
     // On either half-axis set z = (nu/2) log(1 + x^2/nu) = z0 + t^2.
     // The marginal measure becomes proportional to 2t exp(-z) / sqrt(1-exp(-2z/nu)).
+    let s = nu.sqrt();
+    let sn = (nu + 1.0).sqrt();
+    let norm = student_tail_factor(nu);
+    let conditional_norm = student_tail_factor(nu + 1.0);
     let piece = |z0: f64, z1: f64, sign: f64| {
         if z0 >= z1 {
             return 0.0;
@@ -242,7 +198,15 @@ fn singular_probability(
             };
             let jac = (2.0 * t) * (sn * norm) / x;
             let scale = (-y * y).exp() * (sn / s);
-            jac * (-t * t).exp() * mass(sign * x, scale, None)
+            let x = sign * x;
+            let upper = (-a).mul_add(x, k * scale) / sa;
+            let lower = b.mul_add(x, -l * scale) / sb;
+            let width = if slope == 0.0 {
+                (k.midpoint(l) * scale / sa) * 2.0
+            } else {
+                upper - lower
+            };
+            jac * (-t * t).exp() * student_interval(lower, upper, width, nu + 1.0, conditional_norm)
         };
         // Resolve the change of each conditional limit when |x| passes its scale.
         let split = |v| (radial_exponent(v, 1.0, nu) - z0).max(0.0).sqrt().min(end);
@@ -322,10 +286,12 @@ pub fn trivariate_t_cdf(h1: f64, h2: f64, h3: f64, r12: f64, r13: f64, r23: f64,
         return bivariate_t_cdf(h.min(u), v, -1.0, nu);
     }
     if c == -1.0 && k > -l {
-        let upper = bivariate_t_cdf(h, k, a, nu);
-        let mass = upper - bivariate_t_cdf(h, -l, a, nu);
-        if mass >= MIN_TAIL_FRACTION * upper {
-            return mass;
+        for (u, v, r) in [(k, l, a), (l, k, b)] {
+            let upper = bivariate_t_cdf(h, u, r, nu);
+            let mass = upper - bivariate_t_cdf(h, -v, r, nu);
+            if mass > 0.0 && mass >= MIN_TAIL_FRACTION * upper {
+                return mass;
+            }
         }
     }
     let [sa, sb] = [a, b].map(|r| ((1.0 - r) * (1.0 + r)).sqrt());
