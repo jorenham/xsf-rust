@@ -44,14 +44,13 @@ would make (c) a net loss if they all got worse. The last two cases are marked w
 of missing sampled references. (c) fails only if it holds when they all got better. Each bound
 counts only the inputs that can vote that way.
 
-The "time" column is the head/base ratio of the time of the calls (not of the startup or the
-parsing), as the dump programs measure with the option `time`: the least of interleaved runs per
-revision, of at least `REPEATS` pairs, and of up to `ROUNDS` while the ratio exceeds `SLOWDOWN`,
-within `BUDGET` seconds of wall-clock; a ratio above `SLOWDOWN` is measured again from scratch
-and cleared only by a complete second measurement. Before pairing, calibrate a shared loop count
-for both revisions using `MIN_SECONDS` as the base timing floor. Later runs use the same count
-regardless of duration. It is "-" if calibration fails, a run panics, the least base time
-is zero, fewer than `REPEATS` pairs fit in the budget, or a revision lacks `time N`.
+The "time" column is the median head/base ratio of `REPEATS` pairs of calls, excluding startup
+and parsing. The dump programs measure the calls with `time N`. Both revisions run on the same
+CPU where affinity is supported, alternating which runs first. Each measurement calibrates a
+shared loop count using `MIN_SECONDS` as the base timing floor and has `BUDGET` seconds of
+wall-clock. A ratio above `SLOWDOWN` is measured again and cleared only by a complete second
+measurement. It is "-" if the first measurement fails calibration, a run panics, a base time is
+zero, fewer than `REPEATS` pairs fit in the budget, or a revision lacks `time N`.
 
 Exit with 3 if there is no failure, but a ratio above `SLOWDOWN` (marked "SLOW"), even if a
 comparison is inconclusive. The precedence is FAIL (1) over SLOW (3) over INCONCLUSIVE (2). CI
@@ -76,12 +75,13 @@ import math
 import multiprocessing
 import os
 import random
+import statistics
 import subprocess
 import sys
 import time
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing.pool import Pool
 from pathlib import Path
@@ -110,7 +110,6 @@ MIN_POINTS: Final = 2**10
 # stayed in 0.9 to 1.15. Shorter runs reached 1.6, so batch their calls before comparing.
 REPEATS: Final = 3
 BUDGET: Final = 10  # seconds of wall-clock per domain; REPEATS pairs of runs of 1 s fit
-ROUNDS: Final = 8
 MIN_SECONDS: Final = 0.03
 SLOWDOWN: Final = 1.25
 # seconds between the logged running totals, so that a cancelled run keeps them
@@ -323,25 +322,38 @@ def has_time(exe: Path) -> bool:
     return False
 
 
-def seconds(exes: list[Path], lines: list[fuzz_diff.Line]) -> list[float] | None:
-    """The least measured time for each revision, or None (see the module docstring)."""
+@contextlib.contextmanager
+def same_cpu() -> Generator[None]:
+    """Keep timing subprocesses on one CPU where affinity is supported."""
+    if not hasattr(os, "sched_getaffinity"):
+        yield
+        return
+    cpus = os.sched_getaffinity(0)
+    os.sched_setaffinity(0, {min(cpus)})
+    try:
+        yield
+    finally:
+        os.sched_setaffinity(0, cpus)
+
+
+def timing_ratio(exes: list[Path], lines: list[fuzz_diff.Line]) -> float | None:
+    """The median of the paired head/base ratios, confirmed if slow."""
     if not all(has_time(exe) for exe in exes):
         return None
-    best = None
-    # Only a second, complete measurement can clear a slowdown.
-    for _ in range(2):
-        times = best_seconds(
-            [[str(exe), "xsf", "time"] for exe in exes],
-            accuracy.dump_input(lines),
-            enough=lambda best: best[1] <= SLOWDOWN * best[0],
-            min_first=MIN_SECONDS,
-        )
-        if times is None or times[0] == 0:
-            break
-        best = times
-        if best[1] <= SLOWDOWN * best[0]:
-            break
-    return best
+    cmds = [[str(exe), "xsf", "time"] for exe in exes]
+    inp = accuracy.dump_input(lines)
+    ratio = None
+    with same_cpu():
+        for _ in range(2):
+            base: list[float] = []
+            head: list[float] = []
+            best = best_seconds(cmds, inp, min_first=MIN_SECONDS, runs=[base, head])
+            if best is None or best[0] == 0:
+                break
+            ratio = statistics.median(h / b for b, h in zip(base, head, strict=True))
+            if ratio <= SLOWDOWN:
+                break
+    return ratio
 
 
 def timed_seconds(cmd: list[str], inp: str, deadline: float) -> float | None:
@@ -374,21 +386,16 @@ def best_seconds(
     cmds: list[list[str]],
     inp: str,
     *,
-    enough: Callable[[list[float]], bool] | None = None,
     min_first: float | None = None,
     runs: list[list[float]] | None = None,
 ) -> list[float] | None:
-    """Time the commands in alternating order, keeping the least times of complete rounds.
+    """Time the commands in alternating order, keeping the least times over `REPEATS` rounds.
 
     `min_first` requires commands that honor a trailing `time N` count. Use the floor to
     calibrate a shared count on the first command and reuse its measurement in round one.
-    After `REPEATS` rounds, stop if `enough` holds or is absent. A timeout keeps the least
-    times from the last complete round if at least `REPEATS` rounds were completed.
     If supplied, `runs` has one list per command for collected times, including partial rounds.
     """
     best = [math.inf] * len(cmds)
-    # The least times once `REPEATS` rounds are complete.
-    done: list[float] | None = None
     order = range(len(cmds))
     deadline = time.monotonic() + BUDGET
     first_order = order
@@ -406,14 +413,12 @@ def best_seconds(
             cmds = [[*cmd, str(loops)] for cmd in cmds]
         first_order = order[1:]
 
-    for i in range(ROUNDS):
+    for i in range(REPEATS):
         # Alternate the order, as the first of two runs may be slower.
         indices = first_order if i == 0 else (reversed(order) if i % 2 else order)
         for j in indices:
             try:
                 t = timed_seconds(cmds[j], inp, deadline)
-            except subprocess.TimeoutExpired:
-                return done
             except subprocess.SubprocessError:
                 return None
             if t is None:
@@ -421,10 +426,6 @@ def best_seconds(
             if runs is not None:
                 runs[j].append(t)
             best[j] = min(best[j], t)
-        if i + 1 >= REPEATS:
-            done = best.copy()
-            if enough is None or enough(best):
-                break
     return best
 
 
@@ -489,8 +490,7 @@ def compare(
         time_cell: list[str] = []
         if opts.phase != "accuracy":
             with timed("timing"):
-                times = seconds(exes, lines[span.start : span.stop])
-            ratio = None if times is None else times[1] / times[0]
+                ratio = timing_ratio(exes, lines[span.start : span.stop])
             COUNTS["timed"] += ratio is not None
             slow |= ratio is not None and ratio > SLOWDOWN
             time_cell.append(

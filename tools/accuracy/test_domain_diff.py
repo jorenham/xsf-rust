@@ -1,4 +1,5 @@
 import math
+import subprocess
 import unittest
 from argparse import Namespace
 from multiprocessing.pool import ThreadPool
@@ -14,9 +15,38 @@ import accuracy
 
 REF: Final[accuracy.Ref] = ["1", None]
 STEP: Final = 2.0**-44
+# base 0.04 and head 0.06 s, in the alternating order of the runs
+SLOWER: Final = [0.04, 0.06, 0.06, 0.04, 0.04, 0.06]
 
 
 class TestDomainDiff(unittest.TestCase):
+    def test_paired_timing(self) -> None:
+        for times, expected in (
+            # One unusually fast base would make the ratio of minima 1.75.
+            ([0.04, 0.07, 0.07, 0.07, 0.07, 0.07], 1.0),
+            # A complete confirmation can clear a spike, but a timed-out one cannot.
+            (SLOWER + [0.04] * 6, 1.0),
+            ([*SLOWER, subprocess.TimeoutExpired("base", 0)], 1.5),
+            ([0.04, 0.06, 0.09, 0.06, 0.08, 0.12] * 2, 1.5),
+        ):
+            with (
+                self.subTest(times=times),
+                mock.patch.object(domain_diff, "has_time", return_value=True),
+                mock.patch.object(
+                    domain_diff, "timed_seconds", side_effect=times
+                ) as measure,
+            ):
+                self.assertEqual(
+                    domain_diff.timing_ratio([Path("base"), Path("head")], []),
+                    expected,
+                )
+                self.assertEqual(
+                    [call.args[0][0] for call in measure.call_args_list],
+                    (["base", "head", "head", "base", "base", "head"] * 2)[
+                        : len(times)
+                    ],
+                )
+
     def test_isolated_large_regression(self) -> None:
         base, head = Path("base"), Path("head")
         opts = Namespace(phase="accuracy", points=1, seed="0", max_refs=1)
