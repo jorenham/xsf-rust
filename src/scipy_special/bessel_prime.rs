@@ -1,6 +1,6 @@
 //! Derivatives of Bessel functions
 use crate::utils::neg_one_pow;
-use crate::xsf::bessel::{BesselArg, bessel_reflect_zero};
+use crate::xsf::bessel::BesselArg;
 
 /// Translated from <https://github.com/scipy/scipy/blob/9531cc5/scipy/special/_basic.py#L803-L814>
 #[inline]
@@ -41,7 +41,7 @@ where
 #[doc(alias = "jvp")]
 #[inline]
 pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
-    bessel_reflect_zero(v, z, n, |z| bessel_diff_formula(v, n, |v| z.bessel_j(v), -1.0))
+    bessel_diff_formula(v, n, |v| z.bessel_j(v), -1.0)
 }
 
 /// Compute the $n$th derivative of [`bessel_y(v, z)`](crate::bessel_y) w.r.t. `z`
@@ -72,7 +72,7 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
 #[inline]
 pub fn bessel_i_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     // as in xsf, as a sum with a finite and an overflowing part can be inf where xsf is NaN
-    bessel_reflect_zero(v, z, n, |z| bessel_diff_formula(v, n, |v| z.bessel_i_xsf(v), 1.0))
+    bessel_diff_formula(v, n, |v| z.bessel_i_xsf(v), 1.0)
 }
 
 /// Compute the $n$th derivative of [`bessel_k(v, z)`](crate::bessel_k) w.r.t. `z`

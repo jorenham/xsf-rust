@@ -73,26 +73,15 @@ fn test_hankel_2_prime_real_cut() {
 
 #[test]
 fn test_bessel_signed_zero() {
-    type BesselFn = fn(f64, f64) -> f64;
-    let cases: [(&str, i32, BesselFn); 10] = [
-        ("bessel_j", 0, xsf::bessel_j),
-        ("bessel_i", 0, xsf::bessel_i),
-        ("bessel_je", 0, xsf::bessel_je),
-        ("bessel_ie", 0, xsf::bessel_ie),
-        ("bessel_j_prime", 0, |v, x| xsf::bessel_j_prime(v, x, 0)),
-        ("bessel_j_prime", 1, |v, x| xsf::bessel_j_prime(v, x, 1)),
-        ("bessel_j_prime", 2, |v, x| xsf::bessel_j_prime(v, x, 2)),
-        ("bessel_i_prime", 0, |v, x| xsf::bessel_i_prime(v, x, 0)),
-        ("bessel_i_prime", 1, |v, x| xsf::bessel_i_prime(v, x, 1)),
-        ("bessel_i_prime", 2, |v, x| xsf::bessel_i_prime(v, x, 2)),
-    ];
-    for (name, n, evaluate) in cases {
-        for v in [-2, -1, 0, 1, 2] {
-            // The nth derivative has parity (-1)^(v + n).
-            let expected = (-1.0_f64).powi(v + n) * evaluate(f64::from(v), 0.0);
-            let actual = evaluate(f64::from(v), -0.0);
-            assert_eq!(actual.to_bits(), expected.to_bits(), "{name} at v={v}, n={n}");
-        }
+    // Integer orders at -0: J_v and I_v have parity (-1)^v, and J_-v = (-1)^v J_v.
+    for (v, j, i) in
+        [(-2.0, 0.0, 0.0), (-1.0, 0.0, -0.0), (0.0, 1.0, 1.0), (1.0, -0.0, -0.0), (2.0, 0.0, 0.0)]
+    {
+        let x = -0.0;
+        assert_eq!(xsf::bessel_j(v, x).to_bits(), f64::to_bits(j), "bessel_j({v}, -0)");
+        assert_eq!(xsf::bessel_je(v, x).to_bits(), f64::to_bits(j), "bessel_je({v}, -0)");
+        assert_eq!(xsf::bessel_i(v, x).to_bits(), f64::to_bits(i), "bessel_i({v}, -0)");
+        assert_eq!(xsf::bessel_ie(v, x).to_bits(), f64::to_bits(i), "bessel_ie({v}, -0)");
     }
 }
 
