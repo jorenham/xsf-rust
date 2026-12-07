@@ -4,7 +4,7 @@ use crate::utils::{is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::digamma::negative_real_psi_sign;
-use crate::xsf::loggamma::{cloggamma, exp_loggamma, rgamma_large_negative};
+use crate::xsf::loggamma::{cloggamma, exp_loggamma, gamma_complex, rgamma_large_negative};
 
 pub trait GammaArg: crate::sealed::Sealed {
     fn xsf_gamma(self) -> Self;
@@ -20,7 +20,7 @@ impl GammaArg for f64 {
 impl GammaArg for Complex<f64> {
     #[inline]
     fn xsf_gamma(self) -> Self {
-        self.via(cgamma)
+        self.via(gamma_complex::<false>)
     }
 }
 

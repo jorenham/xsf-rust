@@ -20,12 +20,17 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
+use crate::ext::{exp_rounded_times, ln_dd};
 use crate::utils::{LN_PI, LN_SQRT_TAU, is_nonpos_int, neg_if_odd, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::consts::{MAXGAM, MAXLOG};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, frexp_f64};
+use crate::xsf::cephes::consts::{MAXGAM, MAXLOG, MINLOG};
+use crate::xsf::cephes::dd_real::{
+    DoubleDouble as Dd, FRAC_PI_2_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64,
+};
 use crate::xsf::complex::Num;
 use crate::xsf::digamma::negative_real_psi_sign;
+use crate::xsf::gamma::cgamma;
+use crate::xsf::phase::{Quadrant, reduce_radians_dd};
 
 use core::f64::consts::TAU;
 use num_complex::Complex;
@@ -50,7 +55,12 @@ pub(super) const STIRLING_COEFFS: [f64; 8] = [
 fn loggamma_stirling(z: C64) -> C64 {
     let rz = 1.0 / z;
     let rzz = rz / z;
-    let logz = z.ln();
+    // Both callers have |z| > 7, so only the large-magnitude scaling in clog can apply.
+    let logz = if z.linf_norm() <= f64::MAX / 2.0 {
+        c64(z.re.hypot(z.im).ln(), z.im.atan2(z.re))
+    } else {
+        z.ln()
+    };
     let mut w = (z - 0.5) * logz - z + LN_SQRT_TAU + rz * rzz.evalpoly(&STIRLING_COEFFS);
     if z.im.abs() <= z.re * f64::MIN_POSITIVE && !z.is_real() && z.re.is_finite() {
         // Unlike in xsf, which corrects only the leading terms by y (log(x) - 1/(2x)).
@@ -121,6 +131,11 @@ pub(crate) fn loggamma_taylor<T: Num>(z: T) -> T {
     z * z.evalpoly(&LOGGAMMA_TAYLOR_COEFFS)
 }
 
+#[inline(never)]
+fn cloggamma_taylor(z: C64) -> C64 {
+    loggamma_taylor(z)
+}
+
 /// `xsf::detail::zlog1` from `xsf/zlog1.h` (original author: Josh Wilson, 2016)
 fn zlog1_c64(mut z: C64) -> C64 {
     /* Compute log, paying special attention to accuracy around 1. We
@@ -168,11 +183,11 @@ pub(crate) fn cloggamma(z: C64) -> C64 {
     }
     // Unlike in xsf, compare squared distances to avoid hypot rounding at the Taylor cutoff.
     if (z - 1.0).norm_sqr() < LOGGAMMA_TAYLOR_RADIUS_SQ {
-        return loggamma_taylor(z);
+        return cloggamma_taylor(z);
     }
     if (z - 2.0).norm_sqr() < LOGGAMMA_TAYLOR_RADIUS_SQ {
         // Recurrence relation and the Taylor series around 1.
-        return zlog1_c64(z - 1.0) + loggamma_taylor(z - 1.0);
+        return zlog1_c64(z - 1.0) + cloggamma_taylor(z - 1.0);
     }
     if z.re < 0.1 {
         // Reflection formula; see Proposition 3.1 in [1]
@@ -231,8 +246,96 @@ fn rgamma_magnitude_overflows(z: C64, log_magnitude: f64) -> bool {
     y * arg - x * log_r_minus_one > limit
 }
 
+#[inline]
+pub(super) fn gamma_complex<const RECIPROCAL: bool>(z: C64) -> C64 {
+    const MIN_HEIGHT: f64 = 32.0;
+    let ordinary: fn(C64) -> C64 = if RECIPROCAL { crgamma } else { cgamma };
+    if z.im.abs() >= MIN_HEIGHT {
+        gamma_stirling(z, RECIPROCAL, ordinary)
+    } else {
+        ordinary(z)
+    }
+}
+
+// Unlike in xsf, carry the Stirling residuals into the exponential.
+#[cold]
+fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
+    // Bound the phase and leave margin beyond MAXLOG - MINLOG for the estimate.
+    const MAX_COORDINATE: f64 = pow2(20);
+    const LOG_MAGNITUDE_CUTOFF: f64 = 1500.0;
+    if !z.is_finite() || z.linf_norm() > MAX_COORDINATE {
+        return ordinary(z);
+    }
+    let logz = z.ln();
+    if ((z.re - 0.5) * logz.re - z.im * logz.im - z.re).abs() > LOG_MAGNITUDE_CUTOFF {
+        return ordinary(z);
+    }
+    let (log_abs, phase) = stirling_dd(z);
+    if reciprocal {
+        exp_stirling(-log_abs, -phase)
+    } else {
+        exp_stirling(log_abs, phase)
+    }
+}
+
+fn stirling_dd(z: C64) -> (Dd, Dd) {
+    let (x, y) = (Dd::new(z.re), Dd::new(z.im));
+    let log_r = ln_dd(x * x + y * y).mul_pwr2(0.5);
+    let arg = y.atan2_stirling(x);
+    let rz = 1.0 / z;
+    // At |z| >= 32 the two omitted stored terms total less than 2e-22 in magnitude.
+    let tail = rz * (rz * rz).evalpoly(&STIRLING_COEFFS[2..]);
+    let xm = x - 0.5;
+    let log_abs = Dd::dot([(xm, log_r), (-y, arg), (-x, Dd::ONE)]) + LN_SQRT_2PI_DD + tail.re;
+    let phase = Dd::dot([(y, log_r - 1.0), (xm, arg)]) + tail.im;
+    (log_abs, phase)
+}
+
+fn exp_stirling(log_abs: Dd, phase: Dd) -> C64 {
+    const LN_MIN_NORMAL: f64 = (f64::MIN_EXP - 1) as f64 * core::f64::consts::LN_2;
+    let (sin, cos) = phase.sin_cos();
+    let limit = if log_abs.hi >= MAXLOG - 1.0 {
+        (MAXLOG - log_abs.hi).exp()
+    } else if log_abs.hi < LN_MIN_NORMAL {
+        (MINLOG - log_abs.hi).exp()
+    } else {
+        0.0
+    };
+    let gap = (cos.abs() - limit).abs().min((sin.abs() - limit).abs());
+    // Cover absolute rotation error and rounding in the logarithms, including near the axes.
+    if limit <= 2.0 && gap <= 8.0 * f64::EPSILON * (1.0 + MINLOG.abs() * limit) {
+        return exp_stirling_at_edge(log_abs, phase);
+    }
+    let rotation = c64(cos, sin);
+    if log_abs.hi < LN_MIN_NORMAL {
+        // Defer subnormal rounding until after applying the rotation.
+        const SCALE: i32 = f64::MAX_EXP / 2;
+        let scaled = log_abs + f64::from(SCALE) * LOG2;
+        return pow2(-SCALE) * (rotation * (1.0 + scaled.lo)).mul_exp(scaled.hi);
+    }
+    (rotation * (1.0 + log_abs.lo)).mul_exp(log_abs.hi)
+}
+
+#[cold]
+fn exp_stirling_at_edge(log_abs: Dd, phase: Dd) -> C64 {
+    let (r, q) = reduce_radians_dd(phase.hi);
+    let r = r + phase.lo;
+    let step = i32::from(r.abs() > FRAC_PI_2_DD.mul_pwr2(0.5)) * r.hi.signum() as i32;
+    let (cos, sin) =
+        Quadrant::from_index((q + step) as u64).cos_sin_dd(r - f64::from(step) * FRAC_PI_2_DD);
+    let scale = |r: Dd| {
+        if r.hi == 0.0 {
+            r.hi
+        } else {
+            exp_rounded_times(log_abs, r)
+        }
+    };
+    c64(scale(cos), scale(sin))
+}
+
 /// `exp(w)` for `w = +-loggamma(z)`, with only the magnitude where the computed `Im(w)` is
 /// non-finite
+#[inline(never)]
 pub(crate) fn exp_loggamma(w: C64, z: C64) -> C64 {
     if !w.re.is_finite() || w.im.is_finite() {
         return w.exp();
@@ -370,7 +473,7 @@ impl LogGammaArg for Complex<f64> {
 
     #[inline]
     fn xsf_rgamma(self) -> Self {
-        self.via(crgamma)
+        self.via(gamma_complex::<true>)
     }
 }
 

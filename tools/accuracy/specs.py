@@ -7928,6 +7928,7 @@ for f, r in [
         CZ,
         gamma_complex_poles,
         gamma_off_axis,
+        *([D(U(-200, 200), LU(10, 1e4, 0))] if f in ("gamma", "rgamma") else []),
         complex=True,
         note="zeros_c" if f in ("loggamma", "digamma") else "",
     )
