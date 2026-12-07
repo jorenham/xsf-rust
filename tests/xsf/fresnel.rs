@@ -13,8 +13,21 @@ fn test_fresnel_f64_huge() {
     }
 }
 
+#[test]
+fn test_fresnel_c64() {
+    xsref::test("fresnel", "cd-cd_cd", |x| xsf::fresnel(c64(x[0], x[1])));
+    let (s, c) = xsf::fresnel(c64(100.0, 2.27));
+    let actual = [s.re, s.im, c.re, c.im];
+    let expected = [
+        1.774_971_695_783_961_5e306,
+        -8.031_298_411_169_519e306,
+        -8.031_298_411_169_519e306,
+        -1.774_971_695_783_961_5e306,
+    ];
+    xsref::np_assert_allclose!(actual, expected, rtol = 1e-13);
+}
+
 xsref::tests! {
-    test_fresnel_c64: "fresnel", "cd-cd_cd", |x| xsf::fresnel(c64(x[0], x[1]));
     test_modified_fresnel_plus_c64: "modified_fresnel_plus", "d-cd_cd", |x| {
         xsf::modified_fresnel_plus(x[0])
     };
