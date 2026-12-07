@@ -28,9 +28,10 @@
 
 use core::f64::consts::{E, LN_2, TAU};
 
+use crate::ext::{ln_dd, ln_gamma_stirling};
 use crate::utils::{DENORM_MIN, LN_SQRT_TAU, SQRT_EPSILON, mul_exp, pow2};
-use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
-use crate::xsf::cephes::dd_real::two_sum;
+use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::gamma::GAMMA_STIRLING_CUTOFF;
 use crate::xsf::cephes::lanczos::{LANCZOS_G, lanczos_sum_expg_scaled};
 use crate::xsf::cephes::{erfc, gamma, lgam, lgam1p, rgamma};
@@ -396,7 +397,7 @@ fn igam_series<const LOWER: bool>(
     fac: impl FnOnce(f64, f64) -> f64,
 ) -> f64 {
     let ax = fac(a, x);
-    if LOWER && ax < f64::MIN_POSITIVE && (ax == 0.0 || a <= GAMMA_STIRLING_CUTOFF) {
+    if LOWER && ax < f64::MIN_POSITIVE {
         // Unlike in xsf, recover lower tails when the prefactor is subnormal or zero.
         return igam_series_underflow(a, x);
     }
@@ -423,6 +424,10 @@ fn igam_series<const LOWER: bool>(
         if res >= f64::MIN_POSITIVE {
             return res;
         }
+        if LOWER {
+            let (m, e) = asymptotic_series_scaled(a, x, IGAM);
+            return mul_exp(m, e);
+        }
     }
 
     // Unlike in xsf, add the density times the rate product residual.
@@ -432,8 +437,9 @@ fn igam_series<const LOWER: bool>(
 #[cold]
 #[inline(never)]
 fn igam_series_underflow(a: f64, x: f64) -> f64 {
-    // The Chernoff bound is below half a subnormal here.
-    if x < 0.5 * a && a * ((x / a).ln() + 1.0) - x < -746.0 {
+    let far = x < 0.5 * a;
+    // Chernoff bound with margin below half the smallest subnormal.
+    if far && a * ((x / a).ln() + 1.0) - x < MINLOG - 1.0 {
         return 0.0;
     }
     if a <= GAMMA_STIRLING_CUTOFF {
@@ -441,6 +447,12 @@ fn igam_series_underflow(a: f64, x: f64) -> f64 {
         let p = x.powf(a / 2.0) * (-x / 2.0).exp();
         let (sum, _) = igam_series_sum(a, x);
         return (sum * (rgamma(a) / a) * p) * p;
+    }
+    if far {
+        // Keep the low word of the log prefactor through the final rounding.
+        let e = ln_dd(x) * a - x - ln_gamma_stirling(Dd::new(a) + 1.0);
+        let (sum, _) = igam_series_sum(a, x);
+        return mul_exp(sum * e.lo.exp(), e.hi);
     }
 
     igam_exp_scaled(a, x).map_or(0.0, |(m, e)| mul_exp(m, e))

@@ -127,6 +127,15 @@ fn test_gammainc_large_a_tails() {
 }
 
 #[test]
+fn test_gammainc_subnormal_lower_tail() {
+    // Arb, rounded to f64.
+    assert_eq!(xsf::pdtrc(1.0, 1e-155), 5e-311);
+    assert_eq!(xsf::gammainc(39.0, 1.8e-7), 4.426_317_329_860_23e-310);
+    assert_eq!(xsf::gammainc(1e12, 999_961_540_000.0), f64::from_bits(1));
+    assert_eq!(xsf::gammainc(1e12, 999_962_019_091.0), 5.854_363_9e-316);
+}
+
+#[test]
 fn test_gammainc_huge_a() {
     // Arb: min(P, Q) < 10^(-6e306)
     assert_eq!(xsf::gammainc(f64::MAX, 3.0), 0.0);

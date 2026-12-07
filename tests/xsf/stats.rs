@@ -1278,7 +1278,6 @@ fn test_poisson_zero_count() {
 #[test]
 fn test_pdtr_subnormal_tail() {
     // Arb at 256 bits, rounded to f64.
-    assert_eq!(xsf::pdtrc(1.0, 1e-155), 5e-311);
     assert_eq!(xsf::pdtr(0.0, 730.0), 9.226_315e-318);
     assert_eq!(xsf::pdtr(1.0, 730.0), 6.744_435_22e-315);
     assert_eq!(xsf::pdtr(1.0, 744.5), 3.47e-321);
