@@ -473,7 +473,7 @@ pub fn oblate_radial2(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// Unlike in xsf, the functions return NaN instead of indexing out of bounds of the fixed-size
 /// buffers in `specfun` (or of overflowing `int`), which happens if `0.5 (n - m) + c` is not
 /// within `(lo, hi)`, or for the radial functions, if `m + n + 2 c` is roughly larger than 200 or
-/// `|c x| >= 2^31 / 1.1`.
+/// `|c x| >= 2^31 / 1.1`. `segv_all` also uses the bound to cap its cost.
 fn out_of_bounds(m: f64, n: f64, c: f64, lo: f64, hi: f64) -> bool {
     // `sckb` uses `max(c, 1e-10)`
     let h = 0.5 * (n - m);
@@ -485,8 +485,8 @@ fn segv_all(m: f64, n: f64, c: f64, kd: i32) -> Option<Vec<f64>> {
     // Unlike in xsf, use `|c|`: the characteristic values only depend on `c^2`
     let c = c.abs();
     let len = (n - m + 1.0) as usize;
-    // `nm = 10 + (int)(0.5 (n - m) + c)` indexes buffers of size 300
-    if out_of_bounds(m, n, c, -1e9, 291.0) {
+    // Limit workspace and bisection cost while admitting c = 1000 through n - m = 199.
+    if out_of_bounds(m, n, c, -1e9, 1100.0) {
         return Some(vec![f64::NAN; len]);
     }
     let int_m = m as i32;
@@ -514,11 +514,20 @@ fn segv_seq(m: u64, n: u64, c: f64, kd: i32) -> Vec<f64> {
 }
 
 /// `specfun::aswfa`, i.e. `prolate_aswfa` (`kd = 1`) or `oblate_aswfa` (`kd = -1`)
-fn aswfa(m: f64, n: f64, c: f64, cv: f64, x: f64, kd: i32) -> (f64, f64) {
+fn aswfa(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32) -> (f64, f64) {
     // `nm = 25 + (int)(0.5 (n - m) + c)` indexes buffers of size 200 in `sdmn` and `sckb`
     if out_of_bounds(m, n, c, -1e9, 175.0) {
         return (f64::NAN, f64::NAN);
     }
+    // Unlike in xsf, skip `segv` where `sdmn` ignores `cv`, i.e. for c < 1e-10.
+    let cv = match cv {
+        None if c < 1e-10 => Some(0.0),
+        None => segv(m, n, c, kd),
+        cv => cv,
+    };
+    let Some(cv) = cv else {
+        return (f64::NAN, f64::NAN);
+    };
     let (mut s1f, mut s1d) = (f64::NAN, f64::NAN);
     if specfun::aswfa(x, m as i32, n as i32, c, kd, cv, &mut s1f, &mut s1d) == Status::NoMemory {
         return (f64::NAN, f64::NAN);
@@ -530,17 +539,14 @@ fn aswfa_cv(m: f64, n: f64, c: f64, cv: f64, x: f64, kd: i32) -> (f64, f64) {
     if (x >= 1.0) || (x <= -1.0) || (n < m) {
         return (f64::NAN, f64::NAN);
     }
-    aswfa(m, n, c, cv, x, kd)
+    aswfa(m, n, c, Some(cv), x, kd)
 }
 
 fn aswfa_nocv(m: f64, n: f64, c: f64, x: f64, kd: i32) -> (f64, f64) {
     if (x >= 1.0) || (x <= -1.0) || (n < m) || ((n - m) > 198.0) {
         return (f64::NAN, f64::NAN);
     }
-    let Some(cv) = segv(m, n, c, kd) else {
-        return (f64::NAN, f64::NAN);
-    };
-    aswfa(m, n, c, cv, x, kd)
+    aswfa(m, n, c, None, x, kd)
 }
 
 /// `specfun::rswfp` (`kd = 1`) or `specfun::rswfo` (`kd = -1`), returning `(r1f, r1d)` if `kf = 1`,
