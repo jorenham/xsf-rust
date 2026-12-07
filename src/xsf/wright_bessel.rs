@@ -89,7 +89,7 @@ fn wb_large_a<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
      */
     // Unlike in xsf, k_max accounts for b, and n (from the caller in xsf) for the spread of the
     // terms: k_max solves ln(k) + a*ln(a*k + b) = ln(x), by Newton's method in ln(k) from xsf's
-    // root for b = 0, and n spans k_max +- 10 sigma, with 1/sigma^2 = 1/k + a^2/(a*k + b).
+    // root for b = 0, and n spans k_max ± 10 σ, with 1/σ^2 = 1/k + a^2/(a*k + b).
     let lnx = x.ln();
     let mut ln_k = (lnx - a * a.ln()) / (1.0 + a);
     let mut sigma = 0.0;
@@ -103,7 +103,7 @@ fn wb_large_a<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
     let k = ln_k.exp();
     let ln_term = |k: f64| k * lnx - lgam(k + 1.0) - lgam(a * k + b);
     // Unlike in xsf, where the `int` k_max overflows, Laplace's method for k_max >= 2^31: the sum
-    // is exp(ln_term(k_max)) * sqrt(2 pi) * sigma up to a factor 1 + O(1/k_max), which the log
+    // is exp(ln_term(k_max)) * √(2π) * σ up to a factor 1 + O(1/k_max), which the log
     // cannot resolve, and `wright_bessel` overflows.
     if k >= 2_f64.powi(31) {
         let res = ln_term(k) + (SQRT_TAU_DOWN * sigma).ln();
@@ -1299,12 +1299,12 @@ fn wright_bessel_t<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
         return wb_asymptotic::<LOG_WB>(a, b, x);
     }
     // Unlike in xsf, the series around the maximum term where the integral loses accuracy (large
-    // b, or large Z and x), with about 20 sqrt(k_max) <= 20 sqrt(Z / a) terms. This includes
+    // b, or large Z and x), with about 20 √k_max ≤ 20 √(Z / a) terms. This includes
     // xsf's NaN domain a in [0.5, 1.8], b >= 100, x >= 1e5.
     if (b >= 80.0 || (Z >= PEAK_SERIES_MIN_Z && x >= 200.0)) && series {
         return wb_large_a::<LOG_WB>(a, b, x);
     }
-    // For a <= 1, cos(a*phi) decreases on [0, pi].
+    // For a ≤ 1, cos(a*φ) decreases on [0, π].
     // At r = 1 + Z + b >= Z, the phase slope r - a*x/r^a + 1 - b is positive.
     // Unlike in xsf, cap the radius at this bound within the series budget.
     let eps_max = if a <= 1.0 && series && Z < PEAK_SERIES_MIN_Z && x >= EXP_INF {

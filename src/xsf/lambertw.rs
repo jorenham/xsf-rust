@@ -730,7 +730,7 @@ fn lambertw_f64(z: f64, k: isize) -> f64 {
     use lambertw_real::*;
     const X0: f64 = 0.606_530_659_712_633_4;
 
-    // upper bounds of z for the minimax approximations in sqrt(z - z0) for k = 0
+    // upper bounds of z for the minimax approximations in √(z - z0) for k = 0
     const K0_SQRT_FIRST_MAX: f64 = 2.182_014_465_332_031_2;
     // Unlike in xsf, a table for the later intervals, whose polynomials have eight coefficients
     // (P1 has nine).
@@ -752,7 +752,7 @@ fn lambertw_f64(z: f64, k: isize) -> f64 {
         (2.199_937_348_793_1e18, &P16, &Q16),
         (3.968_539_219_834_401_6e19, &P17, &Q17),
     ];
-    // upper bounds of z for the minimax approximations in -z / (sqrt(z - z0) + x0) for k = -1
+    // upper bounds of z for the minimax approximations in -z / (√(z - z0) + x0) for k = -1
     const KM1_SQRT: [(f64, &[f64], &[f64]); 7] = [
         (-0.188_726_882_822_894_35, &PM1, &QM1),
         (-0.060_497_597_226_958_34, &PM2, &QM2),

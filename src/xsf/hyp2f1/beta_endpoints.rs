@@ -143,7 +143,7 @@ fn endpoint_mean(
         });
         let [alpha_n, a_n, gamma_n] = [alpha, a, beta_sum].map(|x| (x + n).hi);
         // For positive shifted parameters, both ratio factors tend monotonically to 1.
-        // Pad rho upward for roundoff before testing rho < 1 and dividing by 1 - rho.
+        // Pad ρ upward for roundoff before testing ρ < 1 and dividing by 1 - ρ.
         let rho =
             radius * (alpha_n / gamma_n).max(1.0) * (a_n / (n + 1.0)).max(1.0) * (1.0 + 16.0 * U);
         let positive = alpha_n > 0.0 && a_n > 0.0 && gamma_n > 0.0;

@@ -17,7 +17,7 @@ const MAX_SHAPE: f64 = i32::MAX as f64 + 1.0;
 const ONE_TAIL: f64 = f64::EPSILON / 4.0;
 
 // For lambda = a - (a + b)x > 0, I_x(a, b) <= exp(-lambda^2 (a + b) / (2 (a - c) (b + c)))
-// with c = 2 lambda / 3.
+// with c = 2 λ / 3.
 #[inline]
 fn nbdtr_rounds_one(a: f64, b: f64, lambda: f64) -> bool {
     const LIMIT: f64 =

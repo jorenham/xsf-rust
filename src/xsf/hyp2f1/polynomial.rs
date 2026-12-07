@@ -361,7 +361,7 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
 
     if max_degree <= degree_limit {
         // Unlike in xsf, retain the exact cut phase for certified tiny ordinates.
-        // The power term alone limits |Im z| to about eps^2 (Re z - 1).
+        // The power term alone limits |Im z| to about ε^2 (Re z - 1).
         if z.re > 1.0
             && z.re.is_finite()
             && z.im.abs() <= f64::EPSILON.powi(2) * (z.re - 1.0).min(1.0)
@@ -508,7 +508,7 @@ fn pfaff(
     let sum = estimated_sum(-degree, c_minus_b, c, n, x, relative);
     let power = one_minus_z_pow(z, degree);
     let value = (power * sum.value).to_c64();
-    // The power and the product each round a component by at most eps |power| |sum|, and the
+    // The power and the product each round a component by at most ε |power| |sum|, and the
     // final scaling by less than the spacing of the subnormals.
     let product_error = 2.0 * f64::EPSILON * sum.value.norm();
     let pfaff_error =
@@ -639,7 +639,7 @@ fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
     // At the scale floor, the smallest nonzero ordinate squares to a normal.
     // A lower floor shrinks Im(P) / Im(t) relative to Re(P).
     const MIN_EXPONENT: i32 = MIN_SUBNORMAL_EXP - (f64::MIN_EXP - 1) / 2;
-    // Estimate double-double roundoff with eps^2 and charge one subnormal per Horner step.
+    // Estimate double-double roundoff with ε^2 and charge one subnormal per Horner step.
     const ROUNDING: f64 = f64::EPSILON * f64::EPSILON;
     const UNDERFLOW: f64 = DENORM_MIN / ROUNDING;
     const SCALE_LIMIT: i32 = 384;

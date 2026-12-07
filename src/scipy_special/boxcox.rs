@@ -55,7 +55,7 @@ pub fn boxcox1p(x: f64, lambda: f64) -> f64 {
 }
 
 fn boxcox_from_log(log_x: f64, lambda: f64) -> f64 {
-    // The linear limit also avoids underflow of lambda * log1p(x) for tiny x.
+    // The linear limit also avoids underflow of λ * log1p(x) for tiny x.
     let abs_lambda = lambda.abs();
     if abs_lambda < MIN_ABS_LAMBDA || (abs_lambda < MAX_ABS_LAMBDA && log_x.abs() < MIN_ABS_LOG_X) {
         // Unlike in xsf, use the endpoint formula for positive lambda.
@@ -74,7 +74,7 @@ fn boxcox_from_log(log_x: f64, lambda: f64) -> f64 {
     }
 }
 
-// Unlike in xsf, keep the product residual and use extra precision near lambda*y = -1.
+// Unlike in xsf, keep the product residual and use extra precision near λ*y = -1.
 fn inv_boxcox_boundary(y: f64, lambda: f64, product: f64, offset: f64) -> f64 {
     // Allow one bit of headroom past the half-subnormal rounding threshold.
     const SATURATION: f64 = 1076.0 * core::f64::consts::LN_2;

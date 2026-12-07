@@ -369,7 +369,7 @@ const RS_CORRECTION_TERMS: u32 =
 /// `C_k(sigma, p) = sum_l d_kl(sigma) F^(3k - 2l)(p) / (pi^(2k - l) (2i)^l)`, given the derivatives
 /// `fp[m] = F^(m)(p)`.
 fn rs_correction(sigma: f64, a: f64, fp: &[C64; RS_DERIVATIVES]) -> C64 {
-    // Row k of d_kl(sigma) by the recurrence of mpmath's `Rzeta_simul`, with d_kl at d[l + 2] so
+    // Row k of d_kl(σ) by the recurrence of mpmath's `Rzeta_simul`, with d_kl at d[l + 2] so
     // that d_k,-2 = d_k,-1 = 0
     let mut d = [0.0; 3 * RS_TERMS / 2 + 3];
     d[2] = 1.0;
@@ -377,7 +377,7 @@ fn rs_correction(sigma: f64, a: f64, fp: &[C64; RS_DERIVATIVES]) -> C64 {
     let mut scale = 1.0;
     for k in 1..RS_TERMS {
         let prev = d;
-        // 1 / (a^k pi^(2k - l) (2i)^l) = (pi^2 a)^-k (-i pi / 2)^l
+        // 1 / (a^k π^(2k - l) (2i)^l) = (π^2 a)^-k (-i π / 2)^l
         scale /= PI * PI * a;
         let mut g = C64::from(scale);
         for l in 0..=3 * k / 2 {
@@ -412,8 +412,8 @@ fn dirichlet_sums(z: C64, n_max: u32) -> (C64, C64) {
     for n in (1..=n_max).rev().map(f64::from) {
         let w = n.powf(-sigma);
         // The f64 phase t ln(n) is off by about eps t ln(n), which this and the smaller terms
-        // weigh by at most n^-sigma (1 + n / (sigma - 1)), so it is computed in double-double
-        // where that exceeds eps. For sigma >= 1/2, the terms of the second sum weigh no more in
+        // weigh by at most n^-σ (1 + n / (σ - 1)), so it is computed in double-double
+        // where that exceeds ε. For σ ≥ 1/2, the terms of the second sum weigh no more in
         // the Riemann-Siegel formula.
         let (sin, cos) = if sigma <= 1.0 || t * n.ln() * w * (1.0 + n / (sigma - 1.0)) > 1.0 {
             (Dd::new(n).log() * t).sin_cos()
@@ -447,7 +447,7 @@ fn zeta_riemann_siegel(z: C64) -> C64 {
     let p = (1.0 - (a_dd - f64::from(n_max)).mul_pwr2(2.0)).hi;
 
     // The Dirichlet series is cheaper than the two sums below and the correction where its tail
-    // after m terms, below m^(1 - sigma) / (sigma - 1), is below eps for some m <= N + the cost
+    // after m terms, below m^(1 - σ) / (σ - 1), is below ε for some m ≤ N + the cost
     // of the correction.
     if sigma > 1.0 {
         let m = ((sigma - 1.0) * f64::EPSILON)
@@ -482,8 +482,8 @@ fn zeta_riemann_siegel(z: C64) -> C64 {
     let cx = rs_correction(sigma, a, &fp);
     let cy = rs_correction(1.0 - sigma, a, &fp).conj();
 
-    // chi(s) = u^2 exp(-2i delta), with delta = theta(t + i(1/2 - sigma)) - phi from the Stirling
-    // series of theta (DLMF 5.11.1), whose next term 31 / (80640 t^5) is below eps / 50.
+    // χ(s) = u^2 exp(-2i δ), with δ = θ(t + i(1/2 - σ)) - φ from the Stirling
+    // series of θ (DLMF 5.11.1), whose next term 31 / (80640 t^5) is below ε / 50.
     let beta = sigma - 0.5;
     let w = c64(t, -beta);
     let delta = 0.5 * (w * clog1p(c64(0.0, -beta / t)) - C64::I * beta * (2.0 * a.ln() - 1.0))
@@ -503,7 +503,7 @@ fn zeta_right_halfplane(z: C64) -> C64 {
         return C64::NAN;
     }
     // Unlike in xsf, Euler-Maclaurin is used for |Im z| > 30 instead of 50: the error of the
-    // 50-term Borwein sum grows like exp(pi |Im z| / 2) / (3 + sqrt(8))^50 (2e-7 at 1/2 + 48i).
+    // 50-term Borwein sum grows like exp(π |Im z| / 2) / (3 + √8)^50 (2e-7 at 1/2 + 48i).
     if z.re < 50.0 && z.im.abs() > 30.0 {
         if z.re >= 0.0 && z.re < 2.5 && z.im.abs() > MAX_IM {
             /* Euler-MacLaurin summation starts to take an unreasonable amount of time in this
@@ -517,8 +517,8 @@ fn zeta_right_halfplane(z: C64) -> C64 {
         }
         return zeta_euler_maclaurin(z);
     }
-    // Unlike in xsf, Euler-Maclaurin is also used near the zeros 1 + 2 pi i k / ln(2) of
-    // eta_factor: the Borwein sum gives eta(z) = eta_factor zeta(z), and the division
+    // Unlike in xsf, Euler-Maclaurin is also used near the zeros 1 + 2π i k / ln(2) of
+    // eta_factor: the Borwein sum gives η(z) = eta_factor ζ(z), and the division
     // amplifies its rounding error by 1 / |eta_factor|.
     let eta_factor = 1.0 - rpow(2.0, 1.0 - z);
     if eta_factor.norm() < ETA_FACTOR_MIN {
@@ -672,7 +672,7 @@ fn zeta_reflection_scaled(z: C64) -> C64 {
     let (re, im) = (sin * ch, cos * sh);
     let (re, im) = (c * re - s * im, c * im + s * re);
     let w = 1.0 - z;
-    // Sum zeta(w) - 1 until the integral bound on the tail is below eps * 2^-Re(w).
+    // Sum ζ(w) - 1 until the integral bound on the tail is below ε * 2^-Re(w).
     let delta = if w.re >= LGAM_STIRLING_MIN {
         let n = (2.0 * f64::EPSILON.powf(-1.0 / (w.re - 1.0))).ceil() as u32;
         (2..=n)
@@ -863,7 +863,7 @@ pub fn zetac(x: f64) -> f64 {
 #[doc(alias = "alternating_zeta")]
 #[must_use]
 pub fn dirichlet_eta(s: f64) -> f64 {
-    // zeta(1 + d) = 1/d + EGAMMA - gamma_1 d + ...
+    // ζ(1 + d) = 1/d + EGAMMA - gamma_1 d + ...
     const STIELTJES_1: f64 = -0.072_815_845_483_676_73;
     const LINEAR: f64 = LN_2 * (EGAMMA - LN_2 / 2.0);
     const QUADRATIC: f64 = LN_2 * (LN_2 * (LN_2 / 6.0 - EGAMMA / 2.0) - STIELTJES_1);
@@ -875,7 +875,7 @@ pub fn dirichlet_eta(s: f64) -> f64 {
     let d = s - 1.0;
     if d.abs() <= pow2(-20) {
         // Multiply the zeta Laurent series by -expm1(-d ln 2). On |d| = 1/2,
-        // paired terms give |eta| <= |s| / Re(s) <= 3. Thus the tail at 2^-20
+        // paired terms give |η| ≤ |s| / Re(s) ≤ 3. Thus the tail at 2^-20
         // is bounded by 3 (2|d|)^3 / (1 - 2|d|) < 2^-55.
         return LN_2 + (LOG2.lo + d * (LINEAR + d * QUADRATIC));
     }

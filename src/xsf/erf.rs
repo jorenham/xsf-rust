@@ -215,7 +215,7 @@ fn erfc_rescale_overflow(z: C64, k: f64, result: C64) -> Option<C64> {
     Some(c64(reflect_real(certify(scaled.re, error)?), certify(scaled.im, error)?))
 }
 
-// Recover the zero signs of k/2 * erfc(z * sqrt(k/2)), with k = 1 or 2.
+// Recover the zero signs of k/2 * erfc(z * √(k/2)), with k = 1 or 2.
 #[cold]
 fn gaussian_tail_zeros(z: C64, k: f64, result: C64) -> C64 {
     let reflected = z.re < 0.0;
@@ -264,7 +264,7 @@ fn gaussian_tail_zeros(z: C64, k: f64, result: C64) -> C64 {
             rotation
         };
         let leading = c64(1.0, -y / x) * rotation;
-        // Integration by parts bounds the normalized remainder by sqrt(2)/(k*x²).
+        // Integration by parts bounds the normalized remainder by √2/(k*x²).
         let error = error + (2.0 / k / x) / x + pow2(-44);
         if leading.re.abs().min(leading.im.abs()) <= error {
             return result;
@@ -285,7 +285,7 @@ fn erfc_overrange_diagonal(z: C64, k: f64, result: C64) -> C64 {
     let ReducedPhase { quadrant, angle: r } = phase::reduce_diagonal_phase(x, k);
     let (sin, cos) = r.sin_cos();
     let (re, im) = quadrant.rotate(sin.abs().copysign(r), cos.abs());
-    // On |r| <= pi/4, Taylor bounds give 7|r|/8 <= |sin r| <= |r|
+    // On |r| ≤ π/4, Taylor bounds give 7|r|/8 ≤ |sin r| ≤ |r|
     // and 11/16 <= cos r <= 1. Odd quadrants exchange the magnitudes.
     let sin_bounds = (0.875 * r.abs(), r.abs());
     let cos_bounds = (0.6875, 1.0);
@@ -388,7 +388,7 @@ fn erfc_overflow(z: C64, k: f64) -> Option<C64> {
         leading = project(sin, cos);
         clearance = leading.re.abs().min(leading.im.abs()) - (error + pad);
     }
-    // The exact scale is at least sqrt(k/2) * exp(exponent) / (2*sqrt(pi)*|y|),
+    // The exact scale is at least √(k/2) * exp(exponent) / (2*√π*|y|),
     // which exceeds exp(exponent) / (6*|y|).
     // Positive clearance gives true normalized magnitudes above 2^-45, so
     // exponent >= 1536 suffices even at |y| = MAX.

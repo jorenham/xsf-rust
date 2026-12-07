@@ -75,7 +75,7 @@ fn iv_asymptotic(v: f64, x: f64) -> f64 {
 
     let prefactor = x.exp() / (TAU * x).sqrt();
 
-    // Unlike in xsf, also for the NaN of inf / inf, where 2 pi x overflows.
+    // Unlike in xsf, also for the NaN of inf / inf, where 2π x overflows.
     if !prefactor.is_finite() {
         return f64::INFINITY;
     }
@@ -226,8 +226,8 @@ pub(crate) fn ikv_asymptotic_uniform(
     // Unlike in xsf, 1 + z^2 saturates instead of overflowing, where eta would be inf - inf.
     let z2p1 = (1.0 + z * z).min(f64::MAX);
     let t = 1.0 / z2p1.sqrt();
-    // Unlike in xsf, eta (DLMF 10.41.7) and v eta are in double-double where I_v or K_v can be
-    // finite, as the terms of eta are large and cancel (eta = 0 at the Laplace limit z = 0.6627).
+    // Unlike in xsf, η (DLMF 10.41.7) and v η are in double-double where I_v or K_v can be
+    // finite, as the terms of η are large and cancel (η = 0 at the Laplace limit z = 0.6627).
     // The low word of v eta goes into the scales.
     let eta_approx = z2p1.sqrt() + (z / (1.0 + 1.0 / t)).ln();
     let eta = if (v * eta_approx).abs() < IKV_UNIFORM_DD_MAX + V_ETA_APPROX_ERR * v / t {
@@ -243,7 +243,7 @@ pub(crate) fn ikv_asymptotic_uniform(
     } else {
         Dd::new(v_eta_approx)
     };
-    // Unlike in xsf, 2 pi v and 2 v saturate instead of overflowing, where a zero scale would
+    // Unlike in xsf, 2π v and 2 v saturate instead of overflowing, where a zero scale would
     // multiply an infinite exponential.
     let (i_scale, k_scale) = (
         (t / (TAU * v).min(f64::MAX)).sqrt() * v_eta.lo.exp(),

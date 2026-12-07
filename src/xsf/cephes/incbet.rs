@@ -275,7 +275,7 @@ const INCBET_ZETA_MAX_K: usize = 20;
 // so it is below 2^-58 from q ~= 15.4 on.
 const INCBET_ZETA_MIN_Q: usize = 16;
 
-// First six Euler-Maclaurin correction coefficients of q^(k-1) * zeta(k, q).
+// First six Euler-Maclaurin correction coefficients of q^(k-1) * ζ(k, q).
 const INCBET_ZETA_COEFFS: [[f64; INCBET_ZETA_CORRECTIONS]; INCBET_ZETA_MAX_K - 1] = {
     let mut coeffs = [[0.0; INCBET_ZETA_CORRECTIONS]; INCBET_ZETA_MAX_K - 1];
     let mut k = 2;
@@ -304,7 +304,7 @@ const INCBET_ZETA_COEFFS: [[f64; INCBET_ZETA_CORRECTIONS]; INCBET_ZETA_MAX_K - 1
 /// from the Taylor series of `lgam1p(a)` and `ln(Gamma(1 + b + a) / Gamma(1 + b))` in `a`
 /// (DLMF 5.7.3 and 5.15.1), which avoids the cancellation of `1 - incbet_pseries`.
 fn incbet_pseries_compl(a: f64, b: f64, x: f64) -> f64 {
-    // `s` is needed up to ~eps, not ~eps / a as in `incbet_pseries`
+    // `s` is needed up to ~ε, not ~ε / a as in `incbet_pseries`
     let s = incbet_pseries_sum_to(a, b, x, MACHEP);
     let mut ln_i = a * (incbet_ln_x_psi(1.0 + b, x) + EGAMMA) + (a * s).ln_1p() - (a / b).ln_1p();
     let mut t = -a;
@@ -498,7 +498,7 @@ fn incbet_basym(a: f64, b: f64, lambda: f64) -> f64 {
     a0[0] = 2.0 / 3.0 * r1;
     c[0] = -0.5 * a0[0];
     d[0] = -c[0];
-    // TOMS 708's `j0` and `j1` times its final factor 2 / sqrt(pi)
+    // TOMS 708's `j0` and `j1` times its final factor 2 / √π
     let mut j0 = 0.5 * erfcx(z0);
     let mut j1 = 1.0 / SQRT_TAU_DOWN;
     let mut sum = j0 + d[0] * w0 * j1;
@@ -791,7 +791,7 @@ fn incbet_deep_tail(a: f64, b: f64, x: f64, y: f64, lambda: Dd) -> Option<f64> {
 
     let l2 = lambda.hi * lambda.hi;
     let a_shifted = a - lambda.hi;
-    // Keep the legacy prefactor when the deviance has O(eps) absolute rounding error.
+    // Keep the legacy prefactor when the deviance has O(ε) absolute rounding error.
     if l2 * (a_shifted + b) <= 2.0 * a_shifted * b {
         return None;
     }
@@ -956,8 +956,8 @@ pub(crate) fn incbet_tail<const LOG: bool>(
         let sum = aa + bb;
         let past_mean = xx > aa / sum || yy < bb / sum;
         // Unlike in xsf (scipy/xsf#358), they are also reversed if the power series of the
-        // complement applies and its absolute error of ~(1 - ln(b)) eps, relative to its result of
-        // at least ~b/5 (both measured), is below the ~0.1 eps / y of the continued fractions, or
+        // complement applies and its absolute error of ~(1 - ln(b)) ε, relative to its result of
+        // at least ~b/5 (both measured), is below the ~0.1 ε / y of the continued fractions, or
         // for `incbet_pseries_compl`.
         flag = past_mean
             || aa * yy <= 1.0 && 50.0 * (1.0 - bb.ln()) * yy < bb

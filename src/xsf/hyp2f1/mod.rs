@@ -575,7 +575,7 @@ fn series_term_small(term_norm: f64, sum: C64, tol: f64) -> bool {
 
 #[inline]
 fn series_stop_bound(sum: C64, tol: f64) -> f64 {
-    // |sum| <= sqrt(2) * linf_norm(sum), so 4 * linf_norm(sum) also covers the factor-of-two
+    // |sum| ≤ √2 * linf_norm(sum), so 4 * linf_norm(sum) also covers the factor-of-two
     // hypot allowance.
     (4.0 * sum.linf_norm()) * tol
 }
@@ -1066,7 +1066,7 @@ fn hyp2f1_transform2_limit_finite_part_generator(
     /* Initial finite sum in limit as a - b approaches a non-negative integer m. The limiting series
      * for the 1 - z transform also has an initial finite sum, but it is a standard hypergeometric
      * series. */
-    // Unlike in xsf, start from 1, as the caller includes Gamma(m) / Gamma(c - b).
+    // Unlike in xsf, start from 1, as the caller includes Γ(m) / Γ(c - b).
     let mut term = C64::ONE;
     let mut k: u64 = 0;
     move || {
@@ -1221,7 +1221,7 @@ fn lopez_temme_paired(a: f64, b: f64, c: f64, z: C64, max_terms: u64) -> Option<
         sum += even;
         sum += odd;
         // Unlike in xsf, skip Euclidean norms when the pair is too large to stop.
-        // Two bounds sqrt(2) with rounding room; half-MAX keeps the norms finite.
+        // Two bounds √2 with rounding room; half-MAX keeps the norms finite.
         let pair_abs = even.l1_norm() + odd.l1_norm();
         abs_sum += pair_abs;
         let sum_abs = sum.l1_norm();
@@ -1278,7 +1278,7 @@ fn hyp2f1_transform1_limiting_case<
     let (eps, scaled_ratio) = bound.unwrap_or((f64::EPSILON, None));
     /* 1 - z transform in limiting case where c - a - b approaches an integer m. */
     let m = (c - a - b).round();
-    // gamma(c) / (gamma(a) gamma(b)) for c near a + b + m and m >= 0.
+    // Γ(c) / (Γ(a) Γ(b)) for c near a + b + m and m ≥ 0.
     // Unlike in xsf, cancel it as four gammas if the ratio over- or underflows.
     // (in the order of a and b whose rising factorial is representable, if any)
     let recover = |ratio: f64, a: f64, b: f64, m: f64| {
@@ -1416,8 +1416,8 @@ fn hyp2f1_transform2_limiting_case(a: f64, b: f64, c: f64, m: f64, z: C64) -> (S
      * can be handled by swapping a and b. */
     // Unlike in xsf, take each ratio of gammas, including those of the first term of the series,
     // as one, as its factors can overflow or underflow alone. The second uses
-    // (1 - x)_m / Gamma(x) = (-1)^m / Gamma(x - m) for x = c - b, so it is 0 at a pole of
-    // Gamma(x - m), not 0 times infinity.
+    // (1 - x)_m / Γ(x) = (-1)^m / Γ(x - m) for x = c - b, so it is 0 at a pole of
+    // Γ(x - m), not 0 times infinity.
     //
     // (x is c - b rounded as in xsf, which in the Euler transform is exactly the original a.)
     let (a_dd, b_dd, c_dd, cb) = (Dd::new(a), Dd::new(b), Dd::new(c), Dd::new(c - b));
@@ -1435,7 +1435,7 @@ fn hyp2f1_transform2_limiting_case(a: f64, b: f64, c: f64, m: f64, z: C64) -> (S
     // Unlike in xsf, require an integer c - a (in binary64), so that the switch at k == n occurs.
     let n_is_integer = n == n_int;
     // Unlike in xsf, take x - m as c - a for c - a below 1/2 and not an integer, so that a zero of
-    // 1 / Gamma(c - a) cancels the pole of digamma(c - a) exactly.
+    // 1 / Γ(c - a) cancels the pole of digamma(c - a) exactly.
     let x_m = if n < 0.5 && !n_is_integer {
         Dd::new(n)
     } else {
@@ -1573,7 +1573,7 @@ fn steps_for_c_down(a: f64, b: f64, c: f64) -> Option<usize> {
 }
 
 // DLMF 15.5.18, with t=c+k and F_t=F(a,b;t;z):
-// F_(t-1) = ((1-l*z)*F_t + beta*z*F_(t+1))/(1-z).
+// F_(t-1) = ((1-l*z)*F_t + β*z*F_(t+1))/(1-z).
 // Carry an absolute bound over the vertical segment of width `vertical` from z.
 #[cold]
 fn c_down(a: f64, b: f64, c: f64, z: C64, vertical: f64) -> Option<(C64, f64)> {
@@ -1711,7 +1711,7 @@ fn hyp2f1_negative_c_bounded(a: f64, b: f64, c: f64, z: C64) -> Option<(C64, f64
 }
 
 // DLMF 15.10.17 solved for w1 = F(a,b;c;z), with w2 = z^(1-c) (1-z)^(c-a-b) F(1-a,1-b;2-c;z)
-// (DLMF 15.10.12, 15.8.1), w3 = F(a,b;a+b+1-c;1-z), and Gamma(c-1) by reflection (DLMF 5.5.3),
+// (DLMF 15.10.12, 15.8.1), w3 = F(a,b;a+b+1-c;1-z), and Γ(c-1) by reflection (DLMF 5.5.3),
 // and an estimated bound of its absolute error. For a, b > 0 > c, the gamma ratios are positive
 // except for the sine.
 // For a, b < 0, also include the signs of Gamma(a + 1) and Gamma(b + 1).
@@ -1733,7 +1733,7 @@ fn hyp2f1_negative_c_connection(
     let (a1, b1) = (one_c + a, one_c + b);
     let one = || Scaled::new(1.0, 0, 0.0);
     let g1 = mul_gamma_ratio([a1, b1], [a1 + b, one_c], one)?;
-    // (with Gamma(a) = Gamma(a + 1) / a, as `ln_gamma` fails at a subnormal a)
+    // (with Γ(a) = Γ(a + 1) / a, as `ln_gamma` fails at a subnormal a)
     let (a_1, b_1) = (Dd::new(a) + 1.0, Dd::new(b) + 1.0);
     let g2 = mul_gamma_ratio([a1, b1], [a_1, b_1, one_c, one_c + 1.0], one)?;
     let sin = sinpi(c);
@@ -1817,7 +1817,7 @@ fn centered_series(
         // Past the pole, the binomial factors are at most one.
         if d > 0.0 {
             let rho = centered_tail_ratio(r, slope.hi, excess, spread, k, d);
-            // Summing the recurrence gives T <= rho*(|t_k| + |t_(k-1)| + T) with term errors.
+            // Summing the recurrence gives T ≤ ρ*(|t_k| + |t_(k-1)| + T) with term errors.
             let tail = geometric_tail(mass + term.error + prev_mass + prev.error, rho);
             if tail <= f64::EPSILON * sum_mass {
                 if gauss_min_sum.is_some()
@@ -1948,7 +1948,7 @@ fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     if !(d > 0.0 && -b <= 2.0 * (2.0 - d)) {
         return None;
     }
-    // eps/8 per tail bound, at the scale of the first correction.
+    // ε/8 per tail bound, at the scale of the first correction.
     let tol = (f64::EPSILON / 8.0) * (a * b / c).abs() * r;
     if !tol.is_normal() {
         return None;
@@ -2322,7 +2322,7 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
         };
         // (as the other sums at least max(-b, a - c) terms for c < 0, there only if this one would
         // be continued, is not finite, or c is near a pole)
-        // sqrt(EPSILON) corresponds to losing half the bits of the pole offset.
+        // √EPSILON corresponds to losing half the bits of the pole offset.
         let needs_continuation = pfaff.is_continued();
         let try_negative = 0.0 < c || needs_continuation || !pfaff.value.is_finite();
         let m = if c < -0.5 { -c.round() } else { 0.0 };
@@ -2424,7 +2424,7 @@ fn hyp2f1_incomplete_beta(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     let z = if tiny_phase { c64(z.re, 0.0) } else { z };
     let w = 1.0 - z;
     let log_power = w.ln() * d;
-    // log(d B(d,a)) = log Gamma(1+d) - integral of psi from a to a+d.
+    // log(d B(d,a)) = log Γ(1+d) - integral of ψ from a to a+d.
     let log_beta = crate::lgam1p(d) - digamma_integral(shape, d).value;
     let constant = log_beta.exp_m1() - crate::xsf::cexpm1(log_power);
 
@@ -2482,7 +2482,7 @@ fn digamma_integral<T: Copy + Into<f64> + Add<f64, Output = T>>(mut x: T, h: f64
     }
 }
 
-// log(Gamma(1+m+d) Gamma(p) Gamma(q) / (m! Gamma(1-d) Gamma(p+d) Gamma(q+d))).
+// log(Γ(1+m+d) Γ(p) Γ(q) / (m! Γ(1-d) Γ(p+d) Γ(q+d))).
 fn paired_log_ratio<T: Copy + Into<f64> + Add<f64, Output = T>>(
     m: f64,
     d: f64,
@@ -2500,7 +2500,7 @@ fn paired_log_ratio<T: Copy + Into<f64> + Add<f64, Output = T>>(
 fn hyp2f1_transform1_near_balance(a: f64, b: f64, c: f64, w: C64) -> Option<Cancelled> {
     let d = small_balance(a, b, c)?;
     // Beyond its direct ratio, `four_gammas` reflects x < 1/2 with a relative error near
-    // eps |x| / dist(x, Z), worth it only where both the unpaired series, which lose eps / |d|
+    // ε |x| / dist(x, Z), worth it only where both the unpaired series, which lose ε / |d|
     // to their cancelling poles, and the limit for an integer balance, which is off by about
     // |d|, lose more.
     let tolerance = d.abs().max(f64::EPSILON / d.abs());
@@ -2522,8 +2522,8 @@ fn small_balance(a: f64, b: f64, c: f64) -> Option<f64> {
 /// estimated bound of its absolute error
 //
 // The k-th terms of the two series, whose poles in the balance d cancel, are paired: with
-// A_k = Gamma(a+k) Gamma(b+k) / (Gamma(a+d) Gamma(b+d) k! Gamma(1-d+k)) and
-// B_k = (a+d)_k (b+d)_k / (k! Gamma(1+d+k)), it is -Gamma(c) Gamma(-d) / (Gamma(a) Gamma(b))
+// A_k = Γ(a+k) Γ(b+k) / (Γ(a+d) Γ(b+d) k! Γ(1-d+k)) and
+// B_k = (a+d)_k (b+d)_k / (k! Γ(1+d+k)), it is -Γ(c) Γ(-d) / (Γ(a) Γ(b))
 // w^d / B_0 times the sum of B_k w^k expm1(log(A_k / B_k) - d log(w)), w = 1 - z.
 fn hyp2f1_transform1_paired(a: f64, b: f64, c: f64, d: f64, w: C64) -> Option<Bounded> {
     let log_power = w.ln() * d;
@@ -2702,7 +2702,7 @@ fn hyp2f1_paired<T: Copy + Into<f64> + Add<f64, Output = T> + Add<Output = T>>(
 
 /// The gamma coefficients of the 1 - z connection (DLMF 15.8.4), retaining pole offsets.
 fn offset_gammas([a, b, c]: [Dd; 3], d: Dd, roundoff: f64) -> Option<[(f64, f64); 2]> {
-    // Reflect Gamma(-d) at its unrounded distance to the pole.
+    // Reflect Γ(-d) at its unrounded distance to the pole.
     let reflection = -PI / crate::xsf::trig::sinpi_sub(d.hi, -d.lo);
     let second = mul_gamma_ratio([c], [d + 1.0, a, b], || {
         Scaled::new(reflection, 0, f64::EPSILON * roundoff)
@@ -2842,7 +2842,7 @@ fn hyp2f1_lower_pole(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C64> {
     (pole_rounding(c) > CONTINUED_ROUNDOFF).then_some(())?;
     let [a, b, c] = [a.min(b), a.max(b), c].map(Dd::new);
     let d = c - a - b;
-    // Past the constant term, n +/- delta >= n/2 bounds the two unpaired ratios.
+    // Past the constant term, n ± δ ≥ n/2 bounds the two unpaired ratios.
     let cap = 2.0 * w.norm() * ((1.0 + a.hi.abs()) * (1.0 + b.hi.abs()));
     ((Dd::new(0.5)..Dd::new(1.5)).contains(&d) && (w.is_real() || cap <= 0.5)).then_some(())?;
     let delta = (d - 1.0).hi;
@@ -2968,7 +2968,7 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> (C64, bool, bo
     }
     let mut selected = (estimate.value, f64::EPSILON * estimate.cancellation, 1.0);
     // Unlike in xsf, compare with the integer limit where pole rounding can dominate.
-    // Pole roundoff scales as eps / offset^2, while the limit error scales as offset.
+    // Pole roundoff scales as ε / offset^2, while the limit error scales as offset.
     let near = near_integer && balance.abs() <= HYP2F1_MAXITER as f64;
     if near
         && offset >= HYP2F1_EPS
@@ -3041,10 +3041,10 @@ const TRANSFORM2_POLE_OFFSET: f64 = 1.0 / 1024.0;
 /// powers of -z (which the unpaired estimate omits too), where that is accurate
 //
 // With a = b + m + d, the k-th term of the first series is paired with the (k + m)-th term of
-// the second, whose poles in d cancel. With p = b + m, their sum is -Gamma(c) Gamma(-m-d) /
-// (Gamma(b) Gamma(c-a)) (-z)^(-a) times the sum of `hyp2f1_paired` for p, p - c + 1, w = 1/z,
-// log_power = -d log(-z) and log_ratio = log(Gamma(1+m+d) Gamma(p) Gamma(c-a) / (m! Gamma(1-d)
-// Gamma(a) Gamma(c-a+d))).
+// the second, whose poles in d cancel. With p = b + m, their sum is -Γ(c) Γ(-m-d) /
+// (Γ(b) Γ(c-a)) (-z)^(-a) times the sum of `hyp2f1_paired` for p, p - c + 1, w = 1/z,
+// log_power = -d log(-z) and log_ratio = log(Γ(1+m+d) Γ(p) Γ(c-a) / (m! Γ(1-d)
+// Γ(a) Γ(c-a+d))).
 //
 // Each parameter is passed with its complement to c, and a - b exactly, so that for the Euler
 // transform c - (c - a) does not lose a tiny a, as in `hyp2f1_transform2_euler_generator`.
@@ -3073,7 +3073,7 @@ fn hyp2f1_transform2_near_integer(
     let w = 1.0 / z;
     let p = b + m;
     let log_ratio = || paired_log_ratio(m, d, p, ca);
-    // Gamma(-m-d) / Gamma(b) = (-1)^m (b)_m / (1+d)_m Gamma(-d) / Gamma(p), a balanced ratio.
+    // Γ(-m-d) / Γ(b) = (-1)^m (b)_m / (1+d)_m Γ(-d) / Γ(p), a balanced ratio.
     let rising = neg_one_pow(m) * (poch(b, m) / poch(1.0 + d, m));
     let prefactor = (-z).powf(-a) * (rising * -four_gammas(c, -d, p, ca));
     let log_z = (-z).ln();

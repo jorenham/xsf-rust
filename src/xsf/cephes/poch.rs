@@ -34,7 +34,7 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
             return if sum_pole { f64::INFINITY } else { 0.0 };
         }
         if sum_pole {
-            // both are poles: the limit (-1)^m Gamma(1 - a) / Gamma(1 - a - m), which the loops
+            // both are poles: the limit (-1)^m Γ(1 - a) / Γ(1 - a - m), which the loops
             // below can't reach when they overflow, or for |m| >= 2^53 (an even integer)
             if m.abs() >= BIG {
                 return if m > 0.0 { f64::INFINITY } else { 0.0 };
@@ -43,7 +43,7 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
             return sgn * poch((1.0 - s) - e, m);
         }
         if m <= -BIG && a + m < 0.0 {
-            // Gamma(a + m) underflows, with the sign of sin(pi (a + m)) = sin(pi a)
+            // Γ(a + m) underflows, with the sign of sin(π (a + m)) = sin(π a)
             return 0.0_f64.copysign(cephes_sinpi(a) * gammasgn(a));
         }
     }
@@ -88,7 +88,7 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
      */
 
     // Unlike in xsf, `r` is the result if it over- or underflows for a, a + m >= 1, where
-    // Gamma(a + m) / Gamma(a) can't undo that, instead of NaN if lgam(a) overflows
+    // Γ(a + m) / Γ(a) can't undo that, instead of NaN if lgam(a) overflows
     if finite && (r == 0.0 || r.is_infinite()) && a >= 1.0 && a + m >= 1.0 {
         return r;
     }
@@ -242,7 +242,7 @@ fn pow_rising_ln_large(x: f64, d: f64) -> f64 {
     let value = if a.hi > 0.0 {
         d.abs() * log_minus_one(b) + a * (ln_dd(b) - ln_dd(a))
     } else {
-        // Across zero the two log Gamma magnitudes add.
+        // Across zero the two log Γ magnitudes add.
         let g = b * log_minus_one(b);
         if a.hi == 0.0 {
             g
@@ -338,7 +338,7 @@ fn lgam_with_residual(z: Dd) -> f64 {
 #[must_use]
 #[inline]
 pub fn pow_falling(x: f64, m: f64) -> f64 {
-    // `poch(a, m)` amplifies the rounding error of `a` near the poles of Gamma(a) and Gamma(x + 1),
+    // `poch(a, m)` amplifies the rounding error of `a` near the poles of Γ(a) and Γ(x + 1),
     // so it is only the last resort
     let a = x - m + 1.0;
     // Reflection (DLMF 5.5.3), where the sine of x - m isn't affected by the rounding of `a`:
@@ -347,7 +347,7 @@ pub fn pow_falling(x: f64, m: f64) -> f64 {
         .then(|| poch(1.0 - x, m - 1.0))
         .filter(|p| p.is_normal());
     if let Some(p) = reflected {
-        // -x / sin(pi x), which is -1 / pi if sin(pi x) is subnormal
+        // -x / sin(π x), which is -1 / π if sin(π x) is subnormal
         let s = cephes_sinpi(x);
         let r = if s.is_normal() { -x / s } else { -FRAC_1_PI };
         p * (sinpi_sub(x, m) * r)

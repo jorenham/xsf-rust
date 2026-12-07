@@ -57,7 +57,7 @@ const STIRLING_RATIO_MIN: f64 = 64.0;
 // Keep the Lanczos normalization for noncentral t at tiny positive shapes.
 const STIRLING_RATIO_MIN_POSITIVE_STEP: f64 = 1.0 / 64.0;
 
-// Unlike in xsf, difference Stirling's formulas for the log Gamma ratio at large arguments.
+// Unlike in xsf, difference Stirling's formulas for the log Γ ratio at large arguments.
 fn beta_lgam_ratio(x: f64, m: f64) -> f64 {
     let (y, dy) = two_sum(x, m);
     if x < STIRLING_RATIO_MIN
@@ -69,7 +69,7 @@ fn beta_lgam_ratio(x: f64, m: f64) -> f64 {
     lgam_stirling_ratio(x, m, y, dy)
 }
 
-// Stirling log Gamma difference for x and x + m, with endpoint residual dy.
+// Stirling log Γ difference for x and x + m, with endpoint residual dy.
 pub(super) fn lgam_stirling_ratio(x: f64, m: f64, y: f64, dy: f64) -> f64 {
     // Split ln(2) so that multiplying the high part by the binary exponent is exact.
     const LN_2_HI: f64 = f64::from_bits(LOG2.hi.to_bits() & !0xffff_ffff);

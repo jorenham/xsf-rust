@@ -197,7 +197,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
                 // Bound both signs of the regular coefficient ratios by RATIO from k onward.
                 order <= k && distance * (vx * (vx + 1.0) - a * (a - 1.0)) <= 2.0 * RATIO * k * a
             };
-            // Bound the regular 2F1 term ratios by 1/2 from k = 2(m + 1), before log/psi weighting.
+            // Bound the regular 2F1 term ratios by 1/2 from k = 2(m + 1), before log/ψ weighting.
             if fits && 0.5 * distance * vx * (vx + 1.0) <= step * (step + order) {
                 // Unlike in xsf, try the endpoint series at the requested degree.
                 let endpoint = lpmv0::<true>(vx, mx, x, false, false);
@@ -230,7 +230,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
             }
         }
     } else {
-        // For binary64 |x| < 1, sqrt(1-x²) rounds to at least 2^-26.
+        // For binary64 |x| < 1, √(1-x²) rounds to at least 2^-26.
         // At m = 33 the separate normalization is still above 2^-1022.
         pmv = lpmv0::<false>(vx, mx, x, linear_seed, m >= 34);
     }
@@ -257,14 +257,14 @@ fn lpmv_negative_order(x: f64, k: f64, n: f64) -> f64 {
         return if x < 0.0 { f64::INFINITY } else { 0.0 };
     }
     // The Euler integral bounds the 2F1 in DLMF 14.3.1 by 1. For k(1+x) >= 1,
-    // P <= (e sqrt(2/k))^k < 2^-1075 at k >= 512. Otherwise the term ratios
+    // P ≤ (e √(2/k))^k < 2^-1075 at k ≥ 512. Otherwise the term ratios
     // below are <= k(1+x)/j < 1/j for these orders.
     if k >= 512.0 && k * (1.0 + x) >= 1.0 {
         return 0.0;
     }
     let u = (Dd::new(x) + 1.0) * 0.5;
     // Taylor expansion at z = 1 and Chu-Vandermonde give the positive polynomial
-    // F(-n,n+1;1-k;u) times Gamma(k) / (Gamma(k-n) Gamma(k+n+1)).
+    // F(-n,n+1;1-k;u) times Γ(k) / (Γ(k-n) Γ(k+n+1)).
     let mut term = Dd::ONE;
     let mut sum = term;
     for j in 1..=n as i32 {
@@ -577,7 +577,7 @@ fn lpmv0<const ENDPOINT: bool>(
             let r2 = pss * r;
             pmv += r2;
             let small = (r2 / pmv).abs() < eps;
-            // Unlike in xsf, require two small terms because the log/psi weight can vanish.
+            // Unlike in xsf, require two small terms because the log/ψ weight can vanish.
             if small && (!ENDPOINT || previous_small) {
                 break;
             }

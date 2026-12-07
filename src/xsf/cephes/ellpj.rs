@@ -102,7 +102,7 @@ pub(crate) fn ellpj(u: f64, m: f64) -> (f64, f64, f64, f64) {
             2.0 * t * t
         };
         // Unlike in xsf (scipy/xsf#375), am(u | 1) = gd(u) = atan(sinh(u)) (DLMF 4.23.40), since
-        // 2 atan(exp(u)) - pi/2 cancels for small |u|
+        // 2 atan(exp(u)) - π/2 cancels for small |u|
         return (u.tanh(), phi, phi, u.sinh().atan());
     }
     if m >= 0.999_999_999_9 && u.abs() < 1e10 {
@@ -122,10 +122,10 @@ pub(crate) fn ellpj(u: f64, m: f64) -> (f64, f64, f64, f64) {
         let cn = phi - ai * (twon - u);
         let dn = phi + ai * (twon + u);
 
-        // Shift back with DLMF 22.4(iii), where k' = sqrt(1 - m):
+        // Shift back with DLMF 22.4(iii), where k' = √(1 - m):
         //
         // - sn(u + K) = cd(u), cn(u + K) = -k' sd(u), dn(u + K) = k' nd(u), and for
-        //   |u| <= K/2, am(u + K) = atan2(cn(u), -k' sn(u)) in (0, pi)
+        //   |u| ≤ K/2, am(u + K) = atan2(cn(u), -k' sn(u)) in (0, π)
         // - the half period 2K flips the signs of sn and cn, and adds pi to am
         let (sn, cn, dn, ph) = if q % 2.0 == 0.0 {
             (sn, cn, dn, ph)

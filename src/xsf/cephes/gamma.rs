@@ -448,7 +448,7 @@ mod tests {
     /// Unlike in xsf, the sign is also correct for `x < -2^31`
     #[test]
     fn test_lgam_sgn_large_negative() {
-        // floor(x) = -2^31 - 1 is odd, so Gamma(x) < 0, and floor(x) = -2^31 - 2 is even
+        // floor(x) = -2^31 - 1 is odd, so Γ(x) < 0, and floor(x) = -2^31 - 2 is even
         assert_eq!(super::lgam_sgn(-2_147_483_648.5).1, -1);
         assert_eq!(super::lgam_sgn(-2_147_483_649.5).1, 1);
     }

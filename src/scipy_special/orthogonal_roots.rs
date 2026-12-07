@@ -219,7 +219,7 @@ pub fn roots_jacobi(n: usize, alpha: f64, beta: f64) -> (Vec<f64>, Vec<f64>) {
     if alpha == 0.0 && beta == 0.0 {
         return roots_legendre(n);
     }
-    // Unlike in SciPy, the rule for alpha == beta < -1/2 isn't the Gauss-Gegenbauer one, which is
+    // Unlike in SciPy, the rule for α == β < -1/2 isn't the Gauss-Gegenbauer one, which is
     // less accurate near -1 (see `roots_gegenbauer`).
     if alpha == beta && alpha >= -0.5 {
         return roots_gegenbauer(n, alpha + 0.5);
@@ -396,7 +396,7 @@ pub fn roots_gegenbauer(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
                 value
             }
         };
-        // Unlike in SciPy, use the shifted Gegenbauer derivative (DLMF 18.9.19) near alpha = -1/2.
+        // Unlike in SciPy, use the shifted Gegenbauer derivative (DLMF 18.9.19) near α = -1/2.
         let df = |_, x| 2.0 * alpha * at_one * slope(x);
         let (mut x, dx) = refined_roots(ni, an, bn, f, df, one_minus_x2);
         // Gaussian weight prefactor with the normalized Gegenbauer slope.
@@ -720,7 +720,7 @@ pub fn roots_genlaguerre(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
     // for alpha near -1.
     let df = |n: i32, x: f64| -eval_genlaguerre(n - 1, alpha + 1.0, x);
 
-    // Unlike in SciPy, the weights can be finite where `mu0` overflows (alpha > 170.6), with
+    // Unlike in SciPy, the weights can be finite where `mu0` overflows (α > 170.6), with
     // `ln(mu0)` in double-double.
     let (mu0, e) = if mu0.is_finite() {
         (mu0, 0.0)

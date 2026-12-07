@@ -291,7 +291,7 @@ pub fn ellippiinc(n: f64, phi: f64, m: f64) -> f64 {
         if within_quarter {
             principal
         } else {
-            // The residual sine and angle differ by at most pi/2 - 1.
+            // The residual sine and angle differ by at most π/2 - 1.
             let quarters = 2.0 * (phi / PI - s / PI).round();
             quarters * ellippi(n, m) + principal
         }

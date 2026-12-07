@@ -14,8 +14,8 @@ use crate::xsf::tools::{self, series_eval_fixed_length};
 // A step is at most this fraction of the distance to the nearest singular point, 0 or 1, for
 // Taylor terms that decay asymptotically as 4^-k.
 const TAYLOR_STEP_RATIO: f64 = 0.25;
-// A step h also has |kappa h| at most this, for the local exponents kappa of the equation, as
-// the Taylor terms of a solution near exp(kappa h) cancel by up to exp(|kappa h| - Re(kappa h)).
+// A step h also has |κ h| at most this, for the local exponents κ of the equation, as
+// the Taylor terms of a solution near exp(κ h) cancel by up to exp(|κ h| - Re(κ h)).
 // (measured for large a, b and c near a + b: 4 sums up to 45% more terms, 16 cancels too much)
 const TAYLOR_STEP_PHASE: f64 = 8.0;
 // The Taylor terms of a continuation, as many as of 20 series: about that many were measured for
@@ -189,7 +189,7 @@ fn hyp2f1_continued(
             return None;
         }
     };
-    // The local exponents are the roots of p (1 - p) kappa^2 + (c - (a + b + 1) p) kappa = a b.
+    // The local exponents are the roots of p (1 - p) κ^2 + (c - (a + b + 1) p) κ = a b.
     let step = |p: C64, distance: f64| {
         let (s, t) = ((p * (1.0 - p)).norm(), (c - (a + b + 1.0) * p).norm());
         let kappa = (t + t.hypot(2.0 * (s * a * b).abs().sqrt())) / (2.0 * s);

@@ -238,7 +238,7 @@ pub fn stdtr(nu: f64, x: f64) -> f64 {
         if x <= -const { pow2(510) } {
             stdtr_two_tiny_tail(x)
         } else if x < 0.0 {
-            // (1 + x / s) / 2 = 1 / (s (s - x)) with s = sqrt(2 + x^2) avoids the cancellation, and
+            // (1 + x / s) / 2 = 1 / (s (s - x)) with s = √(2 + x^2) avoids the cancellation, and
             // hypot the overflow
             let s = x.hypot(SQRT_2);
             s.recip() / (s - x)
@@ -253,12 +253,12 @@ pub fn stdtr(nu: f64, x: f64) -> f64 {
         let w = nu / (nu + t2);
         // Retain the beta argument residual for the Student t lower tail.
         // The beta path suffices near zero: the cubic CDF term is below 2^-78 for
-        // |x| <= 2^-26 and nu >= 1.
+        // |x| ≤ 2^-26 and ν ≥ 1.
         if x <= -const { pow2(-26) } && (1.0..=STDTRI_NEWTON_NU).contains(&nu) && w.is_normal() {
             let a = 0.5 * nu;
             let sum = Dd::new(x) * x + nu;
             if x > -1.5 {
-                // Here a*x^2/(nu+x^2) < 9/8 and subtracting the centered series costs < 4 bits.
+                // Here a*x^2/(ν+x^2) < 9/8 and subtracting the centered series costs < 4 bits.
                 let s = incbet_pseries_sum(0.5, a, t2 / sum.hi);
                 let root = w.sqrt();
                 let dr = (nu - sum * (Dd::new(root) * root)).hi / (2.0 * nu);
@@ -285,7 +285,7 @@ pub fn stdtr(nu: f64, x: f64) -> f64 {
         let p = 0.5
             * if w < f64::MIN_POSITIVE && nu < 2.0 && x.is_finite() {
                 // `w` underflows (and `t2` may overflow), so use the leading term of the power
-                // series I_w(a, 1/2) ~ w^a / (a B(a, 1/2)) in log space, with w ~ nu / t^2 and
+                // series I_w(a, 1/2) ~ w^a / (a B(a, 1/2)) in log space, with w ~ ν / t^2 and
                 // a B(a, 1/2) = Gamma(a + 1) sqrt(pi) / Gamma(a + 1/2). For nu >= 2 the tail
                 // probability is subnormal at most.
                 let a = 0.5 * nu;
@@ -339,7 +339,7 @@ const STDTR_GAMMA_RATIO: [f64; 4] = [-21.0 / 2048.0, 5.0 / 128.0, 1.0 / 32.0, -1
 /// (a B(a, 1/2))`, where `w^a = exp(-x^2 / 2 - a log1pmx(x^2 / nu))` and
 /// `sqrt(a) B(a, 1/2) = Gamma(a) sqrt(a pi) / Gamma(a + 1/2)`.
 fn stdtr_tail(nu: f64, x: f64) -> f64 {
-    // F underflows below -40 if nu > STDTR_TAIL_NU, and x^2 can overflow
+    // F underflows below -40 if ν > STDTR_TAIL_NU, and x^2 can overflow
     let t = x.max(-40.0);
     let a = 0.5 * nu;
     let t2 = Dd::new(t) * t;
@@ -359,16 +359,16 @@ fn stdtr_tail(nu: f64, x: f64) -> f64 {
 
 #[inline]
 fn stdtr_huge_approx(nu: f64, x: f64) -> (f64, f64) {
-    // The normal limit with its 1/nu series, where 4 terms suffice: `incbet` loses up to ~300
-    // eps for huge nu (and its continued fraction terms ~nu^2 overflow).
+    // The normal limit with its 1/ν series, where 4 terms suffice: `incbet` loses up to ~300
+    // ε for huge ν (and its continued fraction terms ~ν^2 overflow).
     //
-    // F(x) = Phi(x) - phi(x) (g_1(x) / nu + g_2(x) / nu^2 + ...)
+    // F(x) = Φ(x) - φ(x) (g_1(x) / ν + g_2(x) / ν^2 + ...)
     // g_1(x) = (x^3 + x) / 4, g_2(x) = (3x^7 - 7x^5 - 5x^3 - 3x) / 96, ...
     //
     // `G` holds g_k(x) / x as polynomials in x^2, and their denominators. Where ndtr(x) doesn't
-    // underflow (|x| < 38.5), the first neglected term phi g_5 / nu^5 is relatively below
-    // 4.1e26 / nu^5 < 0.002 eps. Rounding x^2 costs phi(x) up to x^2 eps / 4, but the whole sum
-    // is relatively below 5.6e5 / nu, so F loses < 0.25 eps. Clamping x at +-40, where phi(x)
+    // underflow (|x| < 38.5), the first neglected term φ g_5 / ν^5 is relatively below
+    // 4.1e26 / ν^5 < 0.002 ε. Rounding x^2 costs φ(x) up to x^2 ε / 4, but the whole sum
+    // is relatively below 5.6e5 / ν, so F loses < 0.25 ε. Clamping x at ±40, where φ(x)
     // underflows, keeps x^15 finite.
     const G: [(&[f64], f64); 4] = [
         (&[1.0, 1.0], 4.0),
@@ -422,25 +422,25 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
     } else if p == 0.5 {
         0.0
     } else if nu < 1e-19 {
-        // |t| ~ sqrt(nu) / 2 (2q)^(-1/nu) (the leading term below) overflows, since 1 - 2q >= 2^-53
+        // |t| ~ √ν / 2 (2q)^(-1/ν) (the leading term below) overflows, since 1 - 2q ≥ 2^-53
         // gives |t| > e^1000, and that term is NaN if nu is subnormal
         f64::INFINITY.copysign(p - 0.5)
     } else if nu.is_infinite() {
         ndtri(p)
     } else if nu == 1.0 {
-        // |tan(pi (p - 1/2))| = cot(pi q), since p - 1/2 rounds off the digits of a tiny q
+        // |tan(π (p - 1/2))| = cot(π q), since p - 1/2 rounds off the digits of a tiny q
         let t = cephes_cospi(q) / cephes_sinpi(q);
         if p < 0.5 { -t } else { t }
     } else if nu == 2.0 {
         // (p - 1/2) sqrt(2 / (p (1 - p))), rearranged so that it doesn't overflow for tiny p
         (2.0 * p - 1.0) / (2.0 * p * (1.0 - p)).sqrt()
     } else if nu > STDTRI_NEWTON_NU {
-        // With a = nu / 2, I_w(a, 1/2) <= w^a / sqrt(1 - w) puts the beta root w above 1/8 even
+        // With a = ν / 2, I_w(a, 1/2) ≤ w^a / √(1 - w) puts the beta root w above 1/8 even
         // for the smallest positive q, so t is finite and Newton can start at Cornish-Fisher.
         let t = stdtri_newton(nu, q, None);
         if p < 0.5 { -t } else { t }
     } else {
-        // For 4 <= nu < 16, q >= 1e-6 keeps the Halley seed in |z| < 4.754 and |t| < 42.
+        // For 4 ≤ ν < 16, q ≥ 1e-6 keeps the Halley seed in |z| < 4.754 and |t| < 42.
         const HALLEY_MIN_Q: f64 = 1e-6;
         let try_power_tail = nu >= 4.0 && q < HALLEY_MIN_Q;
         if try_power_tail {
@@ -455,7 +455,7 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
                 return if p < 0.5 { -t } else { t };
             }
         }
-        // For nu >= 16, also try Halley down to q = 1e-12 if the power series was skipped.
+        // For ν ≥ 16, also try Halley down to q = 1e-12 if the power series was skipped.
         if nu <= STDTRI_NEWTON_NU && (!try_power_tail || nu >= 16.0 && q >= 1e-12) {
             // This rejects a NaN nu. For small nu, select series inversion or centered Halley.
             if let Some(t) = stdtri_halley(nu, q) {
@@ -466,7 +466,7 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
         let y = 2.0 * q;
         let subnormal = q < f64::MIN_POSITIVE;
         if p > 0.25 && p < 0.75 {
-            // Solve I_x(1/2, a) = |1 - 2p| (exact) for x = t^2 / (nu + t^2) = 1 - w, which is more
+            // Solve I_x(1/2, a) = |1 - 2p| (exact) for x = t^2 / (ν + t^2) = 1 - w, which is more
             // accurate than computing `1 - w` if x < 1/2
             let x = crate::betaincinv(0.5, a, (1.0 - 2.0 * p).abs());
             if x < 0.5 {
@@ -479,10 +479,10 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
         if t.is_infinite() || subnormal && w < f64::EPSILON {
             // For small nu, `w` can underflow (or `nu / w` overflow), so invert the leading term
             // of the power series I_w(a, 1/2) ~ w^a / (a B(a, 1/2)) (see `stdtr`) instead. It is
-            // exact if w < eps, so it's also used then if q is subnormal, where `betaincinv` is
+            // exact if w < ε, so it's also used then if q is subnormal, where `betaincinv` is
             // inaccurate:
             //
-            // - t = sqrt(nu / w) = (y c)^(-1/2a), with c = a B(a, 1/2) / nu^a
+            // - t = √(ν / w) = (y c)^(-1/2a), with c = a B(a, 1/2) / ν^a
             // - computed as a square, since y^(-1/4a) can't overflow if t doesn't
             let e = -0.25 / a;
             let c = a * crate::beta(a, 0.5) / nu.powf(a);
@@ -502,7 +502,7 @@ fn stdtri_log_beta_root(nu: f64, q: f64, norm: impl FnOnce() -> Dd) -> Dd {
     if nu <= 0.125 {
         // Gamma duplication gives ln(a B(a, 1/2)) / a = 2 ln(2) + (2 lgam1p(a) -
         // lgam1p(2a)) / a. Cancel the linear terms in the Taylor series before dividing by a.
-        // At nu <= 1/8 the first omitted term is below 1e-19.
+        // At ν ≤ 1/8 the first omitted term is below 1e-19.
         static COEFFS: LazyLock<[f64; 19]> = LazyLock::new(|| {
             core::array::from_fn(|i| {
                 let k = i32::try_from(i).unwrap() + 2;
@@ -530,7 +530,7 @@ fn stdtri_power_tail(a: f64, sn: Dd, ln_w0: Dd, precise_complement: bool) -> f64
         // The linear correction to ln(t) has error O(w0^2).
         ln_t0 + (0.25 / (a + 1.0) - 0.5) * w0
     } else {
-        // Above the small-nu bound of 1/2, the omitted terms decay more slowly
+        // Above the small-ν bound of 1/2, the omitted terms decay more slowly
         // and 1 - w amplifies the root error.
         let term_tol = if ln_w0.hi > -LN_2 {
             f64::EPSILON / 128.0
@@ -591,7 +591,7 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
             return Some(t);
         }
     } else if err > 3e-6 * nu {
-        // The seed is off by about err / nu. Past this empirical cutoff, an f64 Halley step
+        // The seed is off by about err / ν. Past this empirical cutoff, an f64 Halley step
         // first usually saves a double-double step.
         let (cf, cut_off) = incbet_cf_factor(a, 0.5, nu / sum, t2 / sum);
         let pdf = stdtri_density_factor(a, t2 / nu) * pdf0.hi;
@@ -606,8 +606,8 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
         let w = Dd::ONE - x;
         let centered = small_nu || a * x.hi <= 1.0;
         let (residual, pdf) = if centered {
-            // Centered beta series (DLMF 8.17.7), with sqrt(x) = t sqrt(w / nu).
-            // The w0 > 1/2 dispatch bounds the small-nu root by x < 2/3, so use the series.
+            // Centered beta series (DLMF 8.17.7), with √x = t √(w / ν).
+            // The w0 > 1/2 dispatch bounds the small-ν root by x < 2/3, so use the series.
             let sum = if small_nu {
                 incbet_pseries_sum_to(0.5, a, x.hi, f64::EPSILON / 16.0)
             } else {
@@ -618,7 +618,7 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
             ((center - s * pdf0 * t * w.sqrt()).hi, pdf)
         } else {
             let cf = stdtri_tail_fraction(a, w, x)?;
-            // For Q = I_w(a, 1/2) / 2, Q / pdf = cf t / nu.
+            // For Q = I_w(a, 1/2) / 2, Q / pdf = cf t / ν.
             let pdf = (ln_dd(w) * (Dd::new(a) + 0.5)).exp() * pdf0;
             ((pdf * cf * t / nu - q).hi, pdf.hi)
         };
@@ -634,7 +634,7 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
             // Bound exact-arithmetic Halley truncation using the derivatives of log(pdf).
             let k = (a + 0.5) / sum.hi;
             let remainder = 4.0 * k * (1.0 + k * t2.hi) * d * d * d;
-            // The convergent gap bounds each fraction's relative truncation by eps/64. Allow for
+            // The convergent gap bounds each fraction's relative truncation by ε/64. Allow for
             // both steps and their roundoff. Both share the approximate pdf0, which cancels.
             let step_error = f64::EPSILON * (q / (16.0 * pdf) + 8.0 * d);
             // Half the smaller adjacent spacing.
@@ -670,7 +670,7 @@ fn stdtri_center(a: f64, center: Dd, c: Dd, sn: Dd, mut v: f64) -> Option<f64> {
         if !(v > 0.0 && x.hi < 2.0 / 3.0 && (a < 2.0 || a * x.hi <= 1.0)) {
             break;
         }
-        // The terms shrink by at least 1/3, bounding the omitted residual by c * v * eps / 32.
+        // The terms shrink by at least 1/3, bounding the omitted residual by c * v * ε / 32.
         let s = 0.5 * incbet_pseries_sum_to(0.5, a, x.hi, f64::EPSILON / 32.0);
         let pdf = ((a - 1.0) * (-x.hi).ln_1p()).exp();
         // `2 x S'(x) = pdf - S(x)` for the centered series `S(x) = 1 + s`.
@@ -681,7 +681,7 @@ fn stdtri_center(a: f64, center: Dd, c: Dd, sn: Dd, mut v: f64) -> Option<f64> {
         let dv = d / (1.0 - d * (a - 1.0) * v / w);
         let h = dv.abs();
         let k = a * x.hi;
-        // Limit the step to min(v, w/v)/64 and the cubic remainder to relative eps/128 in t.
+        // Limit the step to min(v, w/v)/64 and the cubic remainder to relative ε/128 in t.
         // The inverse change of variable to t amplifies a relative error in v by 1/w.
         let truncation = 16.0 * (a - 1.0).abs() * (1.0 + k) * h * h * h / (w * w);
         if h <= STEP_FRACTION * v.min(w / v) && truncation <= (f64::EPSILON / 128.0) * v * w {
@@ -715,14 +715,14 @@ fn stdtri_tail_fraction(a: f64, w: Dd, x: Dd) -> Option<Dd> {
 
         // Adjacent convergents bracket the fraction. Compare cross products to bound the
         // relative truncation error before dividing. Retain the low bits for the residual. A gap
-        // below eps / 64 is negligible in the step, and 128 pairs close it in this window.
+        // below ε / 64 is negligible in the step, and 128 pairs close it in this window.
         let product = next_num * prev_den;
         let gap = (prev_num * next_den - product).abs().hi / product.hi;
         if gap <= f64::EPSILON / 64.0 {
             return Some(next_num / (next_den * x));
         }
         // The initial gap bounds the remaining loss. At 8 eps per pair over 128 pairs,
-        // a gap of 2^-17 budgets eps/128 for roundoff and leaves eps/128 for truncation.
+        // a gap of 2^-17 budgets ε/128 for roundoff and leaves ε/128 for truncation.
         if gap <= const { pow2(-17) }
             && let Some(loss) =
                 stdtri_fraction_rest(a.hi, z.hi, k + 2, prev_den.hi / next_den.hi, gap)
@@ -786,7 +786,7 @@ fn stdtri_density_at_zero(a: f64) -> Dd {
         hi: 0.398_942_280_401_432_7,
         lo: -2.492_327_202_277_73e-17,
     };
-    // Interpolate (Gamma(x+1/2)/(sqrt(x) Gamma(x))-1)/u in 6u-1, with u = 1/(1+2x), x >= 1.
+    // Interpolate (Γ(x+1/2)/(√x Γ(x))-1)/u in 6u-1, with u = 1/(1+2x), x ≥ 1.
     // mpmath.chebyfit at 75 digits, 24 Chebyshev roots on [-1, 1], constant split into two words.
     #[rustfmt::skip]
     const COEFFS: [f64; 23] = [
@@ -841,9 +841,9 @@ fn stdtri_newton(nu: f64, q: f64, start: Option<f64>) -> f64 {
     let c = nu.sqrt() * crate::beta(a, 0.5);
     for _ in 0..20 {
         let (ln_fq, f_pdf) = if subnormal && nu <= 3e5 {
-            // A subnormal `stdtr` has too few digits, so use ln(stdtr(nu, -t)) =
-            // ln(w^a s / (nu B(a, 1/2))) with s = 2F1(a, 1/2; a + 1; w) (DLMF 8.17.7), from the
-            // power series of `incbet`, and stdtr / pdf = s / sqrt(nu w). For nu > 3e5 its ~nu / 40
+            // A subnormal `stdtr` has too few digits, so use ln(stdtr(ν, -t)) =
+            // ln(w^a s / (ν B(a, 1/2))) with s = 2F1(a, 1/2; a + 1; w) (DLMF 8.17.7), from the
+            // power series of `incbet`, and stdtr / pdf = s / √(ν w). For ν > 3e5 its ~ν / 40
             // terms are too many, but then the Cornish-Fisher start is accurate to ~eps.
             let r = t * t / nu;
             let w = (1.0 + r).recip();
@@ -1071,7 +1071,7 @@ fn von_mises_cdf_series<const N: usize>(x: f64, scale: f64, step: f64) -> f64 {
     if area <= FRAC_PI_4 {
         return 0.5 + (area / PI).copysign(x);
     }
-    // Unlike in xsf, subtract from split pi/2 where the leading subtraction is exact.
+    // Unlike in xsf, subtract from split π/2 where the leading subtraction is exact.
     let tail = ((FRAC_PI_2_DD.hi - area) + (FRAC_PI_2_DD.lo - lo)) / PI;
     if x > 0.0 { 1.0 - tail } else { tail }
 }

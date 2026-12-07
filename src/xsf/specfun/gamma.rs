@@ -95,8 +95,8 @@ fn gamma2_impl(x: f64, memo: Option<&mut (f64, f64)>) -> f64 {
             ga = SPECFUN_INF;
         }
     } else if (-1.0..-0.5).contains(&x) {
-        // Unlike in xsf, Gamma(x + 1) / x, as the series of 1 / Gamma below loses about
-        // eps / |x + 1| near its zero at -1
+        // Unlike in xsf, Γ(x + 1) / x, as the series of 1 / Γ below loses about
+        // ε / |x + 1| near its zero at -1
         ga = match memo {
             Some(memo) => gamma2_memo(x + 1.0, memo),
             None => gamma2(x + 1.0),

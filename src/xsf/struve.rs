@@ -58,7 +58,7 @@ fn itth0(x: f64) -> f64 {
         }
         tth = FRAC_PI_2 - FRAC_2_PI * x * s;
     } else {
-        // Unlike in xsf, sum up to eps (instead of 1e-12), and integrate `Y0(t)/t` by parts with
+        // Unlike in xsf, sum up to ε (instead of 1e-12), and integrate `Y0(t)/t` by parts with
         // `(t Y1)' = t Y0` and `Y0' = -Y1`, instead of using fits with a relative error of 1e-8.
         for k in 1..11 {
             let k = f64::from(k);

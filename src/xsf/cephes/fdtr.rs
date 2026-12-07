@@ -340,7 +340,7 @@ fn fdtr_tiny_y(a: f64, b: f64, x: f64) -> Option<(f64, f64)> {
         let (p, q) = igam_half(b, t);
         return Some((q, p));
     }
-    // P(B, t) = t^B / Gamma(1 + B) for tiny t
+    // P(B, t) = t^B / Γ(1 + B) for tiny t
     let ln_p = b * (0.5 * (s.ln() + b.ln() - x.ln())) - lgam1p(hb);
     Some((-ln_p.exp_m1(), ln_p.exp()))
 }

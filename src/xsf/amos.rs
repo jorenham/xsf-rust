@@ -1028,7 +1028,7 @@ pub(crate) fn airy(mut z: C64, id: i32, kode: i32, nz: &mut i32, ierr: &mut i32)
             //
             if aa <= -alim {
                 // Unlike in xsf: overflow threshold (see the module docs), as the result is scaled
-                // by sfac, of ln|2 sqrt(pi) Ai(z)| ~ -Re(zta) - ln|z| / 4 (+ ln|z| / 4 for Ai').
+                // by sfac, of ln|2 √π Ai(z)| ~ -Re(zta) - ln|z| / 4 (+ ln|z| / 4 for Ai').
                 aa = -aa + if id == 1 { 0.25 } else { -0.25 } * alaz;
                 iflag = 1;
                 sfac = tol;
@@ -3147,7 +3147,7 @@ pub(crate) fn biry(mut z: C64, id: i32, kode: i32, ierr: &mut i32) -> C64 {
         bb = aa.abs();
         if bb >= alim {
             // Unlike in xsf: overflow threshold (see the module docs), as the result is scaled by
-            // sfac, of ln|sqrt(pi) Bi(z)| ~ |Re(zta)| - ln|z| / 4 (+ ln|z| / 4 for Bi').
+            // sfac, of ln|√π Bi(z)| ~ |Re(zta)| - ln|z| / 4 (+ ln|z| / 4 for Bi').
             bb += if id == 1 { 0.25 } else { -0.25 } * az.ln();
             sfac = tol;
             if bb > MAXLOG {
@@ -4305,7 +4305,7 @@ fn mlri(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64) -> i32 {
         pt -= x;
     }
     // Unlike in xsf, `exp(z)` is a separate factor, as the rounding of the sum in its argument
-    // loses ~|z| eps
+    // loses ~|z| ε
     p1 = -fnf * rz.ln();
     ap = gamln(1. + fnf);
     let ez = pt.exp();

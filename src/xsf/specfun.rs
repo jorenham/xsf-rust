@@ -347,7 +347,7 @@ pub fn hypu(a: f64, b: f64, x: f64) -> f64 {
             }
             crate::cospi(a) * p
         } else if b >= 1.0 {
-            // Unlike in xsf, use the sign of 1 / Gamma(a) at b = 1.
+            // Unlike in xsf, use the sign of 1 / Γ(a) at b = 1.
             f64::INFINITY.copysign(crate::gammasgn(a))
         } else {
             // Unlike in xsf, use the falling factorial to avoid rounding a - b + 1 onto a pole.

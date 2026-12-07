@@ -614,9 +614,9 @@ fn radial_nocv(m: f64, n: f64, c: f64, x: f64, kd: i32, kf: i32) -> (f64, f64) {
     radial(m, n, c, None, x, kd, kf)
 }
 
-// For z=c*x, U=c*sqrt(x²-1)*R satisfies U''+(1+Q)U=0 (DLMF 30.2.4).
+// For z=c*x, U=c*√(x²-1)*R satisfies U''+(1+Q)U=0 (DLMF 30.2.4).
 // The outgoing solution uses i times the spherical Hankel phase at infinity,
-// exp(i*(z-n*pi/2)) (DLMF 30.11.6 and 10.52.4).
+// exp(i*(z-n*π/2)) (DLMF 30.11.6 and 10.52.4).
 #[cold]
 fn prolate_radial1_far(m: f64, n: i32, c: f64, cv: f64, x: f64) -> Option<(f64, f64)> {
     const N: usize = 6;
@@ -625,7 +625,7 @@ fn prolate_radial1_far(m: f64, n: i32, c: f64, cv: f64, x: f64) -> Option<(f64, 
     let d = (c / z).powi(2);
     let alpha = c.mul_add(c, -cv) / z;
     let beta = (1.0 - m * m) * d / z;
-    // z*Q(z/t) = alpha*t^2/(1-d*t^2) + beta*t^4/(1-d*t^2)^2.
+    // z*Q(z/t) = α*t^2/(1-d*t^2) + β*t^4/(1-d*t^2)^2.
     let coefficients = |q: [f64; 3]| {
         let mut a = [0.0; N + 1];
         a[0] = 1.0;

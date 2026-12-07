@@ -401,7 +401,7 @@ pub(super) fn safe_atan_sqrt_div(x: f64) -> f64 {
 }
 
 // The Carlson integrals give RJ = 3 RF/p with relative remainder
-// at most pi/(2 cos(arg(p)/2)) * sqrt(max(x,y,z)/|p|).
+// at most π/(2 cos(arg(p)/2)) * √(max(x,y,z)/|p|).
 #[cold]
 fn rj_far_p<T: Num>(xyz: [T; 3], p: T) -> Option<T> {
     let max_p = p.max_norm();
@@ -411,7 +411,7 @@ fn rj_far_p<T: Num>(xyz: [T; 3], p: T) -> Option<T> {
     // that of 1/p by at most 2t/(Re(p)+t).
     let near_real_p = p.real() > 0.0 && !real_p && p.imag().abs() < 0.5 * p.real();
     // For balanced p, cos(arg(p)/2) > 1/5 and each projection of 1/p
-    // is at least 1/sqrt(5) of its magnitude.
+    // is at least 1/√5 of its magnitude.
     let spatial_range = 0.0..=pow2(-120) * max_p;
     if !p.is_finite()
         || !(real_p || balanced_p || near_real_p)
@@ -699,7 +699,7 @@ fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
     let u = c64(0.0, -y.im.signum());
     let args = [x, y, z, p].map(|v| u * v);
     let norms = args.map(C64::max_norm);
-    // A midpoint panel of relative width sqrt(eps) has O(eps) relative error.
+    // A midpoint panel of relative width √ε has O(ε) relative error.
     let h = norms.into_iter().fold(f64::INFINITY, f64::min) * SQRT_EPSILON;
     let largest = norms.into_iter().fold(0.0, f64::max);
     if !(h.is_normal() && (h / largest).is_normal() && args.into_iter().all(|v| v.re > -h)) {
@@ -753,7 +753,7 @@ fn rj_ray_integral(args: [C64; 4]) -> (C64, f64) {
     const GUARD_BITS: i32 = 16;
     #[expect(clippy::cast_possible_wrap, reason = "binary64 precision fits i32")]
     const TAIL_BITS: i32 = f64::MANTISSA_DIGITS as i32 + GUARD_BITS;
-    // Six complex products contribute at most 6*sqrt(5)/2 unit roundoffs
+    // Six complex products contribute at most 6*√5/2 unit roundoffs
     // after correction. Include the nodes, arguments, weights, sum and rotation.
     const SAMPLE_RERR: f64 = 12.0 * f64::EPSILON;
     if !args.into_iter().all(C64::is_finite) {
@@ -765,7 +765,7 @@ fn rj_ray_integral(args: [C64; 4]) -> (C64, f64) {
         .filter(|(v, _)| *v != C64::ZERO)
         .map(|&(_, e)| e);
     // Extrapolate both ends as geometric sums. At zero the next powers after
-    // t and sqrt(t) are t^2 and t^(3/2), respectively. At infinity it is t^(-5/2).
+    // t and √t are t^2 and t^(3/2), respectively. At infinity it is t^(-5/2).
     let zero_root = args.iter().any(|&(v, _)| v == C64::ZERO);
     let lo = exps.clone().min().unwrap()
         - if zero_root {
@@ -807,8 +807,8 @@ fn rj_ray_integral(args: [C64; 4]) -> (C64, f64) {
             mass += term.norm();
         }
     }
-    // At strip width 7*pi/16 the trapezoid error is below unit roundoff:
-    // each |t + arg| loses less than a factor 11, against exp(-2*pi*width/STEP).
+    // At strip width 7π/16 the trapezoid error is below unit roundoff:
+    // each |t + arg| loses less than a factor 11, against exp(-2π*width/STEP).
     let samples = (hi - lo + 1) * 4;
     let radius = SAMPLE_RERR * mass + f64::from(samples) * crate::utils::DENORM_MIN;
     (sum + correction, radius)
@@ -858,9 +858,9 @@ fn div_bound<const N: usize>(error: f64, divisors: [f64; N]) -> f64 {
 }
 
 fn lip_error(offset: f64, b: f64, z: C64, p: C64) -> f64 {
-    // First power of two above the contour coefficient 3*pi/sqrt(2).
+    // First power of two above the contour coefficient 3π/√2.
     const OFFSET_BOUND: f64 = pow2(3);
-    // Omitting subnormal Im z costs at most 3*pi*|Im z|/(2*b*Re z*sqrt(Re p)).
+    // Omitting subnormal Im z costs at most 3π*|Im z|/(2*b*Re z*√(Re p)).
     let (offset, scale) = if z.is_real() {
         (offset, b)
     } else {
@@ -887,7 +887,7 @@ fn rj_repeated(
     normwise: bool,
     allow_unresolved_components: bool,
 ) -> Option<(C64, bool)> {
-    // On the rotated contour, the error is bounded by 16*gap^2/(b^3 sqrt(Re p)).
+    // On the rotated contour, the error is bounded by 16*gap^2/(b^3 √(Re p)).
     const QUADRATIC_BOUND: f64 = 16.0;
     let gap = (x - y).norm();
     if !(gap <= -x.re * SQRT_EPSILON) {
@@ -962,7 +962,7 @@ fn rj_midpoint_re(a: DoubleDouble, z: f64, p: f64) -> (f64, f64) {
     const FIXED_ROUNDINGS: f64 = 8.0;
     if a == p && p <= f64::EPSILON * z {
         // Unlike in xsf, use the leading term at the symmetric pole.
-        // At a = p the odd part of log((1+sqrt(1+t))/sqrt(p/z))/sqrt(1+t)
+        // At a = p the odd part of log((1+√(1+t))/√(p/z))/√(1+t)
         // at t = p/z gives the RC difference, with relative remainder O(t^2).
         let sz = z.sqrt();
         let re = 0.75 * (1.0 - 2.0 * rjimpl::ln_ratio(2.0, sz, p.sqrt())) / sz / z;
@@ -1269,7 +1269,7 @@ fn rj_unscaled<T: Num>(
                 /* Ref[5], Proposition J3
                  * The bounds given in the ref is better than the one in
                  * Ref[6]. */
-                // Unlike in xsf, ln(c v / (a + g)) as 2 ln(sqrt(2 c) sqrt(v) / (sqrt(x) + sqrt(y)))
+                // Unlike in xsf, ln(c v / (a + g)) as 2 ln(√(2 c) √v / (√x + √y))
                 // if `a + g = (sqrt(x) + sqrt(y))^2 / 2` is subnormal
                 let ag = config.a + config.g;
                 let ln_ag = |c: f64, v: f64| {

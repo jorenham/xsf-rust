@@ -82,7 +82,7 @@ pub(crate) fn lgam_ratio(x: f64, m: f64) -> f64 {
         + (lanczos_sum_expg_scaled(x + m) / lanczos_sum_expg_scaled(x)).ln()
 }
 
-// Gamma(x + m) / Gamma(x) for 1 <= x <= 1e4, x + m >= 1, and |m| <= 1.
+// Γ(x + m) / Γ(x) for 1 ≤ x ≤ 1e4, x + m ≥ 1, and |m| ≤ 1.
 pub(super) fn gamma_ratio_small_step(x: f64, m: f64) -> f64 {
     fn divided_difference(x: f64, y: f64, coeffs: &[f64]) -> (f64, f64) {
         let mut value = coeffs[0];

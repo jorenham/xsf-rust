@@ -36,7 +36,7 @@ pub(crate) fn tukeylambdacdf(x: f64, lmbda: f64) -> f64 {
         }
     }
 
-    // Unlike in xsf, the logistic CDF is only used for zero or subnormal lambda (not for
+    // Unlike in xsf, the logistic CDF is only used for zero or subnormal λ (not for
     // |lambda| < 1e-4), as its relative error is ~lambda x^2 / 2.
     if lmbda.abs() < f64::MIN_POSITIVE {
         if x >= 0.0 {
@@ -74,7 +74,7 @@ pub(crate) fn tukeylambdacdf(x: f64, lmbda: f64) -> f64 {
             if shifted <= 1.0 - TUKEY_SHIFT {
                 (shifted, delta)
             } else {
-                // Unlike in xsf, preserve small p when evaluating (1 - p)^lambda.
+                // Unlike in xsf, preserve small p when evaluating (1 - p)^λ.
                 ((power - log_power.exp()) / lmbda, x)
             }
         };

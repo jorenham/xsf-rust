@@ -1003,7 +1003,7 @@ fn first_kind_near_origin(
 
 // |J_k(t)| <= min(1, (t/2)^k/k!) for real t >= 0. Keep the unshifted sum
 // if its Fourier-Bessel factors are small relative to the first coefficient
-// (at most eps^(-1/4) times larger: a quarter of the significand); else shift to
+// (at most ε^(-1/4) times larger: a quarter of the significand); else shift to
 // the largest one.
 fn radial_shift(fg: &[f64], t: f64) -> i32 {
     let limit = fg[0].abs() / SQRT_EPSILON.sqrt();

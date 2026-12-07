@@ -85,7 +85,7 @@ pub(super) fn rf<T: Num>(x: T, y: T, z: T, rerr: f64) -> (ExitStatus, T) {
     let mut xm = cct1[0];
     let mut ym = cct1[1];
     let mut zm = cct1[2];
-    // Unlike in xsf, the expansion for x = 0 is used for a subnormal x only if |x| <= eps |y|, as
+    // Unlike in xsf, the expansion for x = 0 is used for a subnormal x only if |x| ≤ ε |y|, as
     // its first-order correction is inaccurate otherwise, and a subnormal y is not treated as 0
     if xm.too_small() && xm.abs() <= f64::EPSILON * ym.abs() {
         if ym == T::from(0.0) {
