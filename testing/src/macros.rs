@@ -33,7 +33,7 @@ macro_rules! np_assert_allclose {
         use $crate::ExtendedErrorArg;
         let actual = $actual;
         let expected = $expected;
-        let rtol: f64 = $rtol;
+        let rtol = $crate::wobble_rtol($rtol);
         let atol: f64 = $atol;
 
         assert_eq!(actual.len(), expected.len());

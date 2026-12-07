@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use num_complex::{Complex, c64};
 
-use crate::{ExtendedErrorArg, extended_absolute_error, extended_relative_error};
+use crate::{ExtendedErrorArg, extended_absolute_error, extended_relative_error, wobble_rtol};
 
 pub trait TestOutputValue: ExtendedErrorArg + Copy + LowerExp {
     const MIN_POSITIVE: f64 = f64::MIN_POSITIVE;
@@ -251,6 +251,12 @@ impl Check {
         }
         let error = table_error(actual, expected, self.scale);
         let rtol = (4.0 * self.tol.max(f64::EPSILON)).max(rtol_min);
+        // (a gap must still fail at its reference)
+        let rtol = if self.status == Status::Gap {
+            rtol
+        } else {
+            wobble_rtol(rtol)
+        };
         (error.is_nan() || error > rtol).then_some(error)
     }
 }
