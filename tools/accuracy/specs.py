@@ -5335,6 +5335,13 @@ add(
 )
 
 section("Bessel functions")
+negative_bessel = D(Int(-100, 100), LU(0.1, 700, -1), n=2000)
+bessel_turning_point = D(
+    sampler=lambda r: (v := r.uniform(20, 1000), v + r.uniform(-3, 3) * math.cbrt(v)),
+    label="v in [20, 1000], x = v + t cbrt(v), t in [-3, 3]",
+    pretty=f"v {IN} [20, 1000], x = v + t ∛v, t {IN} [{MINUS}3, 3]",
+    n=2000,
+)
 for f, r, v, x_hi, note in [
     ("bessel_j", r_jv, U(-100, 100), 1e4, "osc"),
     ("bessel_y", r_yv, U(-100, 100), 1e4, "osc"),
@@ -5345,7 +5352,12 @@ for f, r, v, x_hi, note in [
     ("bessel_ie", r_ie, U(-100, 100), 1e8, ""),
     ("bessel_ke", r_ke, U(0, 100), 1e8, ""),
 ]:
-    add(f, "v x", r, D(U(0, 20), U(0, 50)), D(v, LU(1e-300, x_hi)), note=note)
+    domains = [D(U(0, 20), U(0, 50)), D(v, LU(1e-300, x_hi))]
+    if f in ("bessel_j", "bessel_i", "bessel_je", "bessel_ie"):
+        domains.append(negative_bessel)
+    if f in ("bessel_j", "bessel_y"):
+        domains.append(bessel_turning_point)
+    add(f, "v x", r, *domains, note=note)
 for f, r, note in [
     ("bessel_j#c", c_besselj, "osc_c"),
     ("bessel_y#c", c_bessely, "osc_c"),
@@ -5553,11 +5565,14 @@ add(
 
 section("Derivatives of Bessel functions", 3)
 for f, r in [("j", r_jvp), ("y", r_yvp), ("i", r_ivp), ("k", r_kvp)]:
+    domains = [D(U(0, 20), U(0, 50), Int(1, 3))]
+    if f in "ji":
+        domains.append(D(*negative_bessel.dists, Int(1, 3), n=negative_bessel.n))
     add(
         f"bessel_{f}_prime",
         "v x n",
         r,
-        D(U(0, 20), U(0, 50), Int(1, 3)),
+        *domains,
         cpp=False,
         note="osc" if f in "jy" else "",
     )
