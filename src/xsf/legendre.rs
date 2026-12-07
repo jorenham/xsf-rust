@@ -21,7 +21,7 @@ use core::ffi::c_int;
 use num_complex::Complex64;
 
 use crate::utils;
-use crate::xsf::c64::{C64, c64};
+use crate::xsf::c64::{C64, c64, real_divisor};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 use crate::xsf::complex::Num;
 use crate::xsf::phase::cos_dd;
@@ -1443,6 +1443,9 @@ fn lqmn_large<T: Num>(z: T, zq: T, q0: T, mut qm: Mdspan<'_, T, 2>, km: i32) {
         let a = -frexp_f64(l1(s)).1;
         ldexp(s, a) * ldexp(c, k - a)
     };
+    let order_factor = |i| z * -(2.0 * (f64::from(i) + 1.0)) / zq;
+    // Unlike in xsf, reuse the complex order coefficients across degrees.
+    let factors = T::COMPLEX.then(|| (0..m - 1).map(order_factor).collect::<Vec<_>>());
     for j in 0..=n {
         // Unlike in xsf, the normalization of the orders 0 and 1 is deferred to here, where it is
         // lifted by `2^e` if they would be subnormal, since the recurrence in the order can raise
@@ -1473,7 +1476,10 @@ fn lqmn_large<T: Num>(z: T, zq: T, q0: T, mut qm: Mdspan<'_, T, 2>, km: i32) {
         let lifted = e != 0;
         for i in 0..=(m - 2) {
             let (i_, j_) = (f64::from(i), f64::from(j));
-            let mut qf = z * -(2.0 * (i_ + 1.0)) / zq * q1 + q0 * ((j_ - i_) * (j_ + i_ + 1.0));
+            let factor = factors
+                .as_ref()
+                .map_or_else(|| order_factor(i), |f| f[i as usize]);
+            let mut qf = factor * q1 + q0 * ((j_ - i_) * (j_ + i_ + 1.0));
             // the lifted values can overflow before they are scaled back, and their products
             // before they cancel, also once the lift is undone
             if lifted && l1(qf) > SPECFUN_BIG {
@@ -1977,9 +1983,11 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
         lqmn_large(z, zq, cq0, Mdspan::new(cqm.data, cqm.extents), km);
     }
 
+    // Unlike in xsf, prepare the division by zq once.
+    let divide = &real_divisor(zq);
     let derivative = |i| {
         let factor = z * f64::from(ls * i) / zs;
-        move |j, q, prev| factor * q + int_product(&[i + j, j - i + 1]) / zq * prev
+        move |j, q, prev| factor * q + divide(int_product(&[i + j, j - i + 1])) * prev
     };
     if first.is_empty() {
         for i in 1..=m {
