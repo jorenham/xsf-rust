@@ -3,27 +3,25 @@ use xsf::{hyp0f0, hyp0f1, hyp0f2, hyp1f0, hyp1f1, hyp1f2, hyp2f0, hyp2f1, hyp2f2
 
 use crate::DENORM_MIN;
 
-/// Asserts that `hyp3f2` is within a relative error of `1e-13` of `expected`
-fn assert_hyp3f2(a: [f64; 3], b: [f64; 2], z: f64, expected: f64) {
-    let actual = hyp3f2(a[0], a[1], a[2], b[0], b[1], z);
-    assert!(
-        (actual - expected).abs() <= 1e-13 * expected.abs(),
-        "hyp3f2({a:?}, {b:?}, {z}) = {actual} != {expected}"
-    );
+/// `hyp3f2(a1, a2, a3, b1, b2, z)`
+fn hyp3f2_at(([a1, a2, a3], [b1, b2], z): ([f64; 3], [f64; 2], f64)) -> f64 {
+    hyp3f2(a1, a2, a3, b1, b2, z)
 }
 
 #[test]
 fn test_hyp3f2_series() {
     // mpmath references, cross-checked with Arb
-    for (a, b, z, expected) in [
-        ([1.0, 1.0, 1.0], [2.0, 2.0], 0.5, 1.164_481_052_930_025),
-        ([0.5, 1.5, 2.5], [3.25, 4.75], -0.75, 0.923_404_451_082_218),
-        ([-0.3, 2.2, 12.5], [0.7, -3.4], 0.6, -11_935_539_783.064_94),
-        ([30.5, 0.25, -1.75], [20.25, 8.5], 0.95, 0.931_616_739_208_828_7),
-        ([1.5, 2.5, 3.5], [-0.5, 6.0], -0.125, 1.256_376_554_812_066),
-    ] {
-        assert_hyp3f2(a, b, z, expected);
-    }
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            (([1.0, 1.0, 1.0], [2.0, 2.0], 0.5), 1.164_481_052_930_025),
+            (([0.5, 1.5, 2.5], [3.25, 4.75], -0.75), 0.923_404_451_082_218),
+            (([-0.3, 2.2, 12.5], [0.7, -3.4], 0.6), -11_935_539_783.064_94),
+            (([30.5, 0.25, -1.75], [20.25, 8.5], 0.95), 0.931_616_739_208_828_7),
+            (([1.5, 2.5, 3.5], [-0.5, 6.0], -0.125), 1.256_376_554_812_066),
+        ],
+    );
     // the parts of the error estimate would overflow (Arb)
     let y = hyp3f2(2.0, 1.0, 900.2, 4.5, 350.2, 0.8);
     assert!(y.is_nan() || (y / 3.717_681_528_889_451e152 - 1.0).abs() < 1e-13);
@@ -32,17 +30,31 @@ fn test_hyp3f2_series() {
 #[test]
 fn test_hyp3f2_slow_series_near_one() {
     // Arb references for the slow-convergence cases in #1469.
-    assert_hyp3f2(
-        [-0.328_352_539_395_186_16, -26.625_768_395_152_62, -0.001_354_555_310_257_986_3],
-        [-38.757_165_091_415_82, -0.018_619_538_701_791_42],
-        0.996_910_993_942_903_7,
-        -9.574_487_125_974_66e16,
-    );
-    assert_hyp3f2(
-        [94.732_756_142_667_71, 0.012_403_187_554_002_115, 33.331_549_762_475_966],
-        [-0.001_477_817_023_524_852, -0.026_592_509_218_007_1],
-        0.991_391_382_662_632_4,
-        1.697_607_668_440_891e299,
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            (
+                (
+                    [
+                        -0.328_352_539_395_186_16,
+                        -26.625_768_395_152_62,
+                        -0.001_354_555_310_257_986_3,
+                    ],
+                    [-38.757_165_091_415_82, -0.018_619_538_701_791_42],
+                    0.996_910_993_942_903_7,
+                ),
+                -9.574_487_125_974_66e16,
+            ),
+            (
+                (
+                    [94.732_756_142_667_71, 0.012_403_187_554_002_115, 33.331_549_762_475_966],
+                    [-0.001_477_817_023_524_852, -0.026_592_509_218_007_1],
+                    0.991_391_382_662_632_4,
+                ),
+                1.697_607_668_440_891e299,
+            ),
+        ],
     );
 }
 
@@ -51,7 +63,7 @@ fn test_hyp3f2_clausen_near_one() {
     // Arb complete elliptic K at (1 - sqrt(1 - z)) / 2.
     for (z, expected) in [(0.999_999_99, 1.393_140_271_918_224_9), (1.0, 1.393_203_929_685_676_9)] {
         let (a, b) = ([0.5; 3], [1.0; 2]);
-        assert_hyp3f2(a, b, z, expected);
+        xsref::assert_cases(hyp3f2_at, 1e-13, &[((a, b, z), expected)]);
         assert!((hyppfq(a, b, z).unwrap() - expected).abs() < 1e-14);
     }
     // Two lowered upper parameters in the rank-one Gaussian distance covariance
@@ -66,21 +78,23 @@ fn test_hyp3f2_clausen_near_one() {
     // Arb on the Clausen square at the original argument.
     let (a, b) = ([2.5, 3.25, 2.875], [5.75, 3.375]);
     let expected = 27.908_323_339_537_848;
-    assert_hyp3f2(a, b, 0.999_999_99, expected);
-    assert!((hyppfq(a, b, 0.999_999_99).unwrap() / expected - 1.0).abs() < 1e-14);
+    xsref::assert_cases(hyp3f2_at, 1e-13, &[((a, b, 0.999_999_99), expected)]);
+    xsref::assert_close(hyppfq(a, b, 0.999_999_99).unwrap(), expected, 9e-15, (a, b));
 }
 
 #[test]
 fn test_hyp3f2_polynomial() {
     // mpmath references, cross-checked with Arb
-    for (a, b, z, expected) in [
-        ([-4.0, 2.5, 3.25], [0.75, -6.5], 12.5, 355_339.477_100_550_95),
-        ([-25.0, 10.5, 0.1], [30.25, 1.5], -3.0, 5_267_612.739_117_058),
-        // terminates before the zero of (b_1)_n
-        ([-3.0, -7.0, 1.5], [-5.0, 2.5], -40.0, 79_088.466_666_666_66),
-    ] {
-        assert_hyp3f2(a, b, z, expected);
-    }
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            (([-4.0, 2.5, 3.25], [0.75, -6.5], 12.5), 355_339.477_100_550_95),
+            (([-25.0, 10.5, 0.1], [30.25, 1.5], -3.0), 5_267_612.739_117_058),
+            // terminates before the zero of (b_1)_n
+            (([-3.0, -7.0, 1.5], [-5.0, 2.5], -40.0), 79_088.466_666_666_66),
+        ],
+    );
     assert_eq!(hyp3f2(0.0, 2.5, 3.5, -1.0, 2.0, 0.75), 1.0);
 }
 
@@ -96,9 +110,9 @@ fn test_hyp3f2_legendre_square() {
     ] {
         let a = [-n, n + 1.0, 0.5];
         let b = [1.0; 2];
-        assert_hyp3f2(a, b, z, expected);
-        let actual = hyppfq(a, b, z).unwrap();
-        assert!((actual - expected).abs() <= 1e-13 * expected.abs());
+        for actual in [hyp3f2_at((a, b, z)), hyppfq(a, b, z).unwrap()] {
+            assert!((actual - expected).abs() <= 1e-13 * expected.abs(), "{n}, {z}: {actual}");
+        }
     }
 }
 
@@ -115,30 +129,47 @@ fn test_hyp3f2_cancels_to_2f1() {
     assert_eq!(hyp3f2(2.0, 2.0, 3.0, 1.0, 3.0, 2.0), -3.0);
     assert_eq!(hyppfq([2.0, 2.0, 3.0], [1.0, 3.0], 2.0), Some(-3.0));
     assert_eq!(hyppfq([2.0, 2.0], [1.0], 2.0), Some(-3.0));
-    // 2F1(5/2, 1; 3/2; z) = (1 - z/3) / (1 - z)^2
-    assert_hyp3f2([1.0, 2.5, 1.0], [1.0, 1.5], 10.0, -7.0 / 243.0);
-    // Full-rank Gaussian distance covariance in two dimensions (Dueck et al.,
-    // Corollary 3.2). Arb reference for the reduced Gauss function.
-    assert_hyp3f2([-0.5, -0.5, 1.0], [1.0, 1.0], 0.999_999, 1.273_239_226_425_837);
-    // Euler's transformation leaves a degree-six polynomial.
-    assert_hyp3f2([16.5, -40.25, 7.0], [10.5, 7.0], 0.75, 9.914_080_408_384_09e-20);
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            // 2F1(5/2, 1; 3/2; z) = (1 - z/3) / (1 - z)^2
+            (([1.0, 2.5, 1.0], [1.0, 1.5], 10.0), -7.0 / 243.0),
+            // Full-rank Gaussian distance covariance in two dimensions (Dueck et al.,
+            // Corollary 3.2). Arb reference for the reduced Gauss function.
+            (([-0.5, -0.5, 1.0], [1.0, 1.0], 0.999_999), 1.273_239_226_425_837),
+            // Euler's transformation leaves a degree-six polynomial.
+            (([16.5, -40.25, 7.0], [10.5, 7.0], 0.75), 9.914_080_408_384_09e-20),
+        ],
+    );
     // F(1,1;2;z) = -log(1-z)/z.
     let z = 1.0 - 2.0_f64.powi(-40);
-    assert_hyp3f2([1.0, 7.0, 1.0], [7.0, 2.0], z, -(-z).ln_1p() / z);
-    // Terminating Hahn polynomial, from the exact rational sum.
-    for (z, expected) in [
-        (1.0, 0.000_402_866_243_889_239_3),
-        (1.0f64.next_down(), 0.000_402_866_243_889_197_8),
-        (1.0f64.next_up(), 0.000_402_866_243_889_322_3),
-    ] {
-        assert_hyp3f2([-32.0, 36.25, -32.0], [4.0, -32.0], z, expected);
-    }
-    // Other terminating reductions, from the exact rational sums.
-    assert_hyp3f2([-5.0, -60.0, 48.5], [-16.75, -5.0], 1.0, -9.020_867_640_595_778e23);
-    let z = 0.546_393_812_610_010_3;
-    assert_hyp3f2([-62.0, 51.25, -62.0], [-62.0, 33.75], z, -1.368_298_352_557_203e-25);
-    let z = 1.000_000_000_000_073_5;
-    assert_hyp3f2([20.75, -44.0, -44.0], [-44.0, 13.25], z, 1.277_819_349_241_632_3e-22);
+    let expected = -(-z).ln_1p() / z;
+    assert!(expected.is_finite());
+    xsref::assert_cases(hyp3f2_at, 1e-13, &[(([1.0, 7.0, 1.0], [7.0, 2.0], z), expected)]);
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            // Terminating Hahn polynomial, from the exact rational sum.
+            (([-32.0, 36.25, -32.0], [4.0, -32.0], 1.0), 0.000_402_866_243_889_239_3),
+            (
+                ([-32.0, 36.25, -32.0], [4.0, -32.0], 1.0f64.next_down()),
+                0.000_402_866_243_889_197_8,
+            ),
+            (([-32.0, 36.25, -32.0], [4.0, -32.0], 1.0f64.next_up()), 0.000_402_866_243_889_322_3),
+            // Other terminating reductions, from the exact rational sums.
+            (([-5.0, -60.0, 48.5], [-16.75, -5.0], 1.0), -9.020_867_640_595_778e23),
+            (
+                ([-62.0, 51.25, -62.0], [-62.0, 33.75], 0.546_393_812_610_010_3),
+                -1.368_298_352_557_203e-25,
+            ),
+            (
+                ([20.75, -44.0, -44.0], [-44.0, 13.25], 1.000_000_000_000_073_5),
+                1.277_819_349_241_632_3e-22,
+            ),
+        ],
+    );
     // complex, where `hyp2f1` is +inf
     assert!(hyp3f2(1.75, 3.0, 4.0, 2.0, 4.0, 2.0).is_nan());
     assert!(hyppfq([1.75, 3.0], [2.0], 2.0).is_some_and(f64::is_nan));
@@ -188,24 +219,30 @@ fn test_hyp3f2_special() {
 
     // a common parameter cancels, also a non-positive integer
     for z in [-30.0, 0.25, 0.95] {
-        assert_hyp3f2([1.5, 2.5, 3.25], [2.5, 6.5], z, hyp2f1(1.5, 3.25, 6.5, z));
-        assert_hyp3f2([-2.0, 1.5, -3.0], [4.5, -2.0], z, hyp2f1(1.5, -3.0, 4.5, z));
-        // two of them
-        assert_hyp3f2([1.5, 2.5, -3.0], [2.5, -3.0], z, (1.0 - z).powf(-1.5));
+        let cases = [
+            (([1.5, 2.5, 3.25], [2.5, 6.5], z), hyp2f1(1.5, 3.25, 6.5, z)),
+            (([-2.0, 1.5, -3.0], [4.5, -2.0], z), hyp2f1(1.5, -3.0, 4.5, z)),
+            // two of them
+            (([1.5, 2.5, -3.0], [2.5, -3.0], z), (1.0 - z).powf(-1.5)),
+        ];
+        assert!(cases.iter().all(|(_, expected)| expected.is_finite()), "{cases:?}");
+        xsref::assert_cases(hyp3f2_at, 1e-13, &cases);
     }
+    let half_eps = f64::EPSILON / 2.0;
     // z = 1 with Gauss's sum (Arb reference), also for a tiny excess c - a - b (exact
     // reference), and near a polynomial, where it cancels (exact and Arb references)
-    assert_hyp3f2([1.5, 2.5, 3.25], [2.5, 6.5], 1.0, 4.324_537_409_748_778);
-    let half_eps = f64::EPSILON / 2.0;
-    for (a1, a2) in [(0.1, 1.0), (1.0, 0.1)] {
-        let b = [5.0, 1.100_000_000_000_000_3];
-        assert_hyp3f2([a1, a2, 5.0], b, 1.0, 3.275_345_183_542_189_4e14);
-    }
-    for (a1, a2) in [(-1.0, 1.0 - half_eps), (1.0 - half_eps, -1.0)] {
-        assert_hyp3f2([a1, a2, 5.0], [1.0, 5.0], 1.0, half_eps);
-    }
-    let a = [-1.0 + half_eps, 1.0 + 2.0 * half_eps, 5.0];
-    assert_hyp3f2(a, [1.0, 5.0], 1.0, -2.0 * half_eps);
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            (([1.5, 2.5, 3.25], [2.5, 6.5], 1.0), 4.324_537_409_748_778),
+            (([0.1, 1.0, 5.0], [5.0, 1.100_000_000_000_000_3], 1.0), 3.275_345_183_542_189_4e14),
+            (([1.0, 0.1, 5.0], [5.0, 1.100_000_000_000_000_3], 1.0), 3.275_345_183_542_189_4e14),
+            (([-1.0, 1.0 - half_eps, 5.0], [1.0, 5.0], 1.0), half_eps),
+            (([1.0 - half_eps, -1.0, 5.0], [1.0, 5.0], 1.0), half_eps),
+            (([-1.0 + half_eps, 1.0 + 2.0 * half_eps, 5.0], [1.0, 5.0], 1.0), -2.0 * half_eps),
+        ],
+    );
     // just below f64::MAX (exact reference)
     let y = hyp3f2(-536.0, -537.0, 5.0, 7.875_869_841_387_024, 5.0, 1.0);
     assert!(y.is_nan() || (y / 1.797_693_134_862_315_3e308 - 1.0).abs() < 1e-13);
@@ -213,12 +250,19 @@ fn test_hyp3f2_special() {
     assert!(hyp3f2(1.5, 2.5, 3.25, 2.5, 1.5, 1.5).is_nan());
 
     // z < -1 with a common parameter; Arb references
-    // the factors of a coefficient of the continuation underflow, unlike their product
-    let (a, b) = ([80.25, 90.5, 3.5], [50.125, 3.5]);
-    assert_hyp3f2(a, b, -1000.0, -4.705_675_953_632_075e-278);
-    // a_1 - a_2 is nearly an integer
-    let a = [0.999_999_999_999_999_9, -20.000_000_000_000_004, 3.5];
-    assert_hyp3f2(a, [-60.75, 3.5], -2.0, 0.599_745_273_229_746_2);
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            // the factors of a coefficient of the continuation underflow, unlike their product
+            (([80.25, 90.5, 3.5], [50.125, 3.5], -1000.0), -4.705_675_953_632_075e-278),
+            // a_1 - a_2 is nearly an integer
+            (
+                ([0.999_999_999_999_999_9, -20.000_000_000_000_004, 3.5], [-60.75, 3.5], -2.0),
+                0.599_745_273_229_746_2,
+            ),
+        ],
+    );
 }
 
 #[test]
@@ -226,7 +270,7 @@ fn test_hyp3f2_dilogarithm_near_one() {
     // Arb Li₂(z) / z at the exact inputs.
     for (z, expected) in [(0.999_999_99, 1.644_933_889_090_756), (1.0, 1.644_934_066_848_226_4)] {
         let (a, b) = ([1.0; 3], [2.0; 2]);
-        assert_hyp3f2(a, b, z, expected);
+        xsref::assert_cases(hyp3f2_at, 1e-13, &[((a, b, z), expected)]);
         assert!((hyppfq(a, b, z).unwrap() - expected).abs() < 1e-14);
     }
 }
@@ -234,71 +278,77 @@ fn test_hyp3f2_dilogarithm_near_one() {
 #[test]
 fn test_hyp3f2_continuation() {
     // mpmath references at 50 and 120 digits, cross-checked with Mathematica
-    for (a, b, z, expected) in [
-        ([0.5, 1.25, 2.75], [3.25, 4.75], -100.0, 0.267_996_937_273_824_95),
-        ([10.5, 20.25, 0.125], [5.75, 30.5], -50.0, 0.594_745_542_710_990_4),
-        ([0.25, 1.375, 2.875], [1.75, 3.875], -1e6, 0.038_052_289_002_429_94),
-        // b_1 - a_1 = -1, so that the term of a_1 vanishes
-        ([2.5, 0.25, 1.125], [1.5, 4.25], -3.0, 0.822_861_429_867_887_1),
-        // the factors of each coefficient underflow or overflow, unlike their product
-        ([80.25, 120.5, 160.75], [150.125, 140.5], -1000.0, 1.689_865_300_058_061_6e-236),
-    ] {
-        assert_hyp3f2(a, b, z, expected);
-    }
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            (([0.5, 1.25, 2.75], [3.25, 4.75], -100.0), 0.267_996_937_273_824_95),
+            (([10.5, 20.25, 0.125], [5.75, 30.5], -50.0), 0.594_745_542_710_990_4),
+            (([0.25, 1.375, 2.875], [1.75, 3.875], -1e6), 0.038_052_289_002_429_94),
+            // b_1 - a_1 = -1, so that the term of a_1 vanishes
+            (([2.5, 0.25, 1.125], [1.5, 4.25], -3.0), 0.822_861_429_867_887_1),
+            // the factors of each coefficient underflow or overflow, unlike their product
+            (([80.25, 120.5, 160.75], [150.125, 140.5], -1000.0), 1.689_865_300_058_061_6e-236),
+        ],
+    );
     // integer a_i - a_j, where it is a limit; Arb references, as the sum of the residues of the
     // integrand of DLMF 16.5.1
-    for (a, b, z, expected) in [
-        // Li_2(z) / z
-        ([1.0, 1.0, 1.0], [2.0, 2.0], -50.0, 0.185_539_903_706_652_44),
-        ([0.5, 1.5, 2.25], [3.25, 4.75], -100.0, 0.263_996_241_269_326_5),
-        ([2.5, 0.5, 1.5], [1.25, 4.75], -1e6, 0.001_256_920_615_740_740_4),
-        // b_1 - a_1 and b_1 - a_2 are integers too
-        ([1.0, 3.0, 2.5], [2.0, 5.5], -30.0, 0.048_293_858_423_504_636),
-        // a huge |z|, where the sequence transformation does not converge
-        ([2e-15, 1.0, 1.0], [2.0, 2.0], -1e150, 0.999_999_999_999_313_2),
-        // a_1 - a_2 is so close to an integer that its distance to it is lost in an `f64`
-        ([1e-10, 1.0, 1.0], [2.0, 2.0], -1e10, 0.999_999_997_897_414_9),
-        // residues 1 and 2 nearly vanish at this z, unlike those after them (mpmath reference)
-        (
-            [0.125, 0.125, 0.375],
-            [-1.5, -0.333_950_201_884_253],
-            -13.364_862_417_958_138,
-            1.037_547_848_133_466,
-        ),
-    ] {
-        assert_hyp3f2(a, b, z, expected);
-    }
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            // Li_2(z) / z
+            (([1.0, 1.0, 1.0], [2.0, 2.0], -50.0), 0.185_539_903_706_652_44),
+            (([0.5, 1.5, 2.25], [3.25, 4.75], -100.0), 0.263_996_241_269_326_5),
+            (([2.5, 0.5, 1.5], [1.25, 4.75], -1e6), 0.001_256_920_615_740_740_4),
+            // b_1 - a_1 and b_1 - a_2 are integers too
+            (([1.0, 3.0, 2.5], [2.0, 5.5], -30.0), 0.048_293_858_423_504_636),
+            // a huge |z|, where the sequence transformation does not converge
+            (([2e-15, 1.0, 1.0], [2.0, 2.0], -1e150), 0.999_999_999_999_313_2),
+            // a_1 - a_2 is so close to an integer that its distance to it is lost in an `f64`
+            (([1e-10, 1.0, 1.0], [2.0, 2.0], -1e10), 0.999_999_997_897_414_9),
+            // residues 1 and 2 nearly vanish at this z, unlike those after them (mpmath reference)
+            (
+                ([0.125, 0.125, 0.375], [-1.5, -0.333_950_201_884_253], -13.364_862_417_958_138),
+                1.037_547_848_133_466,
+            ),
+        ],
+    );
 }
 
 #[test]
 fn test_hyp3f2_weniger() {
     // mpmath references at 50 and 120 digits, cross-checked with Mathematica
-    for (a, b, z, expected) in [
-        // -Li_2(-1) = pi^2 / 12
-        ([1.0, 1.0, 1.0], [2.0, 2.0], -1.0, PI * PI / 12.0),
-        ([0.5, 1.5, 2.5], [3.25, 4.75], -1.0, 0.902_702_134_732_558_7),
-        ([0.5, 1.25, 2.75], [3.25, 4.75], -0.99, 0.910_875_206_300_700_3),
-        // z < -1, where the terms of the continuation cancel
-        ([0.5, 1.25, 2.75], [3.25, 4.75], -2.5, 0.820_925_159_215_043_4),
-        // z < -1 with integer a_i - a_j
-        ([1.0, 1.0, 1.0], [2.0, 2.0], -2.0, 0.718_373_183_441_840_4),
-    ] {
-        assert_hyp3f2(a, b, z, expected);
-    }
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            // -Li_2(-1) = pi^2 / 12
+            (([1.0, 1.0, 1.0], [2.0, 2.0], -1.0), PI * PI / 12.0),
+            (([0.5, 1.5, 2.5], [3.25, 4.75], -1.0), 0.902_702_134_732_558_7),
+            (([0.5, 1.25, 2.75], [3.25, 4.75], -0.99), 0.910_875_206_300_700_3),
+            // z < -1, where the terms of the continuation cancel
+            (([0.5, 1.25, 2.75], [3.25, 4.75], -2.5), 0.820_925_159_215_043_4),
+            // z < -1 with integer a_i - a_j
+            (([1.0, 1.0, 1.0], [2.0, 2.0], -2.0), 0.718_373_183_441_840_4),
+        ],
+    );
 }
 
 #[test]
 fn test_hyp3f2_double_double() {
     // the terms cancel in `f64`; mpmath references at 50 and 120 digits, cross-checked with Arb
-    for (a, b, z, expected) in [
-        ([3.0, 0.5, -19.5], [0.25, 0.125], 0.25, -1.187_310_231_031_717_4),
-        ([10.5, 12.5, 9.25], [1.5, 2.5], -0.25, -0.037_909_280_209_963_286),
-        ([20.5, 0.75, 3.25], [1.5, 2.5], -0.5, 0.099_410_623_211_045_2),
-        // near a zero of the polynomial
-        ([-2.0, 1.0, 1.0], [0.5, 0.5], 0.143_237_254_218_789_44, -4.403_648_831_270_954e-17),
-    ] {
-        assert_hyp3f2(a, b, z, expected);
-    }
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            (([3.0, 0.5, -19.5], [0.25, 0.125], 0.25), -1.187_310_231_031_717_4),
+            (([10.5, 12.5, 9.25], [1.5, 2.5], -0.25), -0.037_909_280_209_963_286),
+            (([20.5, 0.75, 3.25], [1.5, 2.5], -0.5), 0.099_410_623_211_045_2),
+            // near a zero of the polynomial
+            (([-2.0, 1.0, 1.0], [0.5, 0.5], 0.143_237_254_218_789_44), -4.403_648_831_270_954e-17),
+        ],
+    );
 }
 
 #[test]
@@ -311,12 +361,16 @@ fn test_hyp3f2_positive_at_one() {
         ([1.55, 1.85, 1.95], [2.95; 2], 5.450_521_949_524_635),
         ([4.0, 4.0, 9.0], [10.0; 2], 13.491_924_519_086_487),
     ] {
-        assert_hyp3f2(a, b, 1.0, expected);
+        xsref::assert_cases(hyp3f2_at, 1e-13, &[((a, b, 1.0), expected)]);
         assert_eq!(hyppfq(a, b, 1.0), Some(hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0)));
     }
 
     // Cancel (1.5)_k/(0.5)_k = 1 + 2k and apply Gauss's sum to both parts.
-    assert_hyp3f2([1.5, 2.5, 3.5], [0.5, 8.5], 1.0, 855_855.0 * PI / 32_768.0);
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[(([1.5, 2.5, 3.5], [0.5, 8.5], 1.0), 855_855.0 * PI / 32_768.0)],
+    );
     // A tiny positive excess makes the tail bound too wide to certify.
     let a = [3.224_388_537_437_811, 10.385_285_271_587_83, 6.986_213_275_602_182];
     let b = [2.652_215_882_748_146, 17.943_671_203_742_323];
@@ -329,13 +383,17 @@ fn test_hyp3f2_thomae_at_one() {
     // Independent beta-negative-binomial mass and survival evaluated in Arb.
     for a in [[1.0, 2.25, 2.75], [2.75, 1.0, 2.25], [2.25, 2.75, 1.0]] {
         for b in [[2.0, 6.5], [6.5, 2.0]] {
-            assert_hyp3f2(a, b, 1.0, 2.259_850_619_351_811);
+            xsref::assert_cases(hyp3f2_at, 1e-13, &[((a, b, 1.0), 2.259_850_619_351_811)]);
             assert_eq!(hyppfq(a, b, 1.0), Some(hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0)));
         }
     }
     // Adjacent to the finite positive integer shift.
     let v = 14.0_f64.next_up();
-    assert_hyp3f2([1.0, v, v], [12.0, 20.0], 1.0, 6.869_230_769_230_779);
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[(([1.0, v, v], [12.0, 20.0], 1.0), 6.869_230_769_230_779)],
+    );
 
     let u = 2.0 + 2.0 * f64::EPSILON;
     // Adjacent denominators give exact excesses -2^-50, 0, and +2^-50.
@@ -345,7 +403,11 @@ fn test_hyp3f2_thomae_at_one() {
         assert_eq!(hyppfq([1.0, u, v], [2.0, w], 1.0), Some(f64::INFINITY));
     }
     let w = 4.25_f64.next_up().next_up();
-    assert_hyp3f2([1.0, u, v], [2.0, w], 1.0, 3_659_174_697_238_531.0);
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[(([1.0, u, v], [2.0, w], 1.0), 3_659_174_697_238_531.0)],
+    );
     assert_eq!(hyppfq([1.0, u, v], [2.0, w], 1.0), Some(hyp3f2(1.0, u, v, 2.0, w, 1.0)));
 
     // One large lower parameter still allows an exact two-word expansion.
@@ -356,7 +418,7 @@ fn test_hyp3f2_thomae_at_one() {
     let b = [2.0, 2.0_f64.powi(56)];
     for a in [[1.0, u_large, v_large], [1.0, v_large, u_large]] {
         // The large lower parameter makes an unsorted expansion order-dependent.
-        assert_hyp3f2(a, b, 1.0, 1.0 + f64::EPSILON);
+        xsref::assert_cases(hyp3f2_at, 1e-13, &[((a, b, 1.0), 1.0 + f64::EPSILON)]);
         assert_eq!(hyppfq(a, b, 1.0), Some(1.0 + f64::EPSILON));
     }
     for (a, b) in [
@@ -379,15 +441,17 @@ fn test_hyp3f2_thomae_at_one() {
 #[test]
 fn test_hyp3f2_conformal() {
     // Wolfram references
-    for (a, b, z, expected) in [
-        // more than 10^4 terms
-        ([1.5, 2.5, 3.5], [0.5, 4.5], 0.999, 2.209_183_333_563_127e8),
-        ([0.5, 0.5, 0.5], [1.5, 1.5], 0.999_999, 1.088_792_804_483_117),
-        // the terms cancel too much
-        ([1.5, 2.5, 3.5], [0.5, 4.5], -1.0, -0.263_538_393_682_344_94),
-    ] {
-        assert_hyp3f2(a, b, z, expected);
-    }
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            // more than 10^4 terms
+            (([1.5, 2.5, 3.5], [0.5, 4.5], 0.999), 2.209_183_333_563_127e8),
+            (([0.5, 0.5, 0.5], [1.5, 1.5], 0.999_999), 1.088_792_804_483_117),
+            // the terms cancel too much
+            (([1.5, 2.5, 3.5], [0.5, 4.5], -1.0), -0.263_538_393_682_344_94),
+        ],
+    );
 }
 
 #[test]
@@ -405,7 +469,7 @@ fn test_hyp3f2_positive_integer_shift_at_one() {
         for [i, j, k] in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
             let a = [a[i], a[j], a[k]];
             for b in [b, [b[1], b[0]]] {
-                assert_hyp3f2(a, b, 1.0, expected);
+                xsref::assert_cases(hyp3f2_at, 1e-13, &[((a, b, 1.0), expected)]);
                 let generic = hyppfq(a, b, 1.0).unwrap();
                 assert_eq!(generic, hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0));
             }
@@ -414,7 +478,7 @@ fn test_hyp3f2_positive_integer_shift_at_one() {
     // The integer-shift identity does not apply here. Arb beta-integral reference.
     let a = [1.0, 11.5, 14.0_f64.next_up()];
     let b = [12.0, 20.0];
-    assert_hyp3f2(a, b, 1.0, 3.410_937_780_168_550_5);
+    xsref::assert_cases(hyp3f2_at, 1e-13, &[((a, b, 1.0), 3.410_937_780_168_550_5)]);
     assert_eq!(hyppfq(a, b, 1.0), Some(hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0)));
     // A difference that rounds to 4 but is not integral.
     let (a, b) = ([1.0, 0.75, 4.0], [2.0_f64.powi(-55), 10.0]);
@@ -449,7 +513,7 @@ fn test_hyp3f2_long_series() {
         ([6e-30, 12.0, 13.0], [7.0, 11.0], 0.999, 1.000_000_000_000_594_9),
         ([2.4e-26, 12.0, 13.0], [7.0, 11.0], 0.996, 1.000_000_000_000_148_7),
     ] {
-        assert_hyp3f2(a, b, z, expected);
+        xsref::assert_cases(hyp3f2_at, 1e-13, &[((a, b, z), expected)]);
         assert_eq!(hyppfq(a, b, z), Some(hyp3f2(a[0], a[1], a[2], b[0], b[1], z)));
     }
     // the terms cancel too much, also in double-double (Arb reference)
@@ -463,125 +527,160 @@ fn test_hyp3f2_paired_upper_recurrence() {
     // Arb references, including a terminating series.
     for (v, expected) in [(-95.25, 125.837_171_555_470_62), (-95.0, 125.960_296_539_557_26)] {
         let (a, b, z) = ([45.5, v, 0.375], [-0.015, -0.0017], 0.875);
-        assert_hyp3f2(a, b, z, expected);
-        let actual = hyppfq(a, b, z).unwrap();
-        assert!((actual - expected).abs() <= 1e-13 * expected.abs(), "{actual} != {expected}");
+        xsref::assert_cases(hyp3f2_at, 1e-13, &[((a, b, z), expected)]);
+        xsref::assert_close(hyppfq(a, b, z).unwrap(), expected, 1e-13, (a, b, z));
     }
 }
 
 #[test]
 fn test_hyp3f2_recurrence() {
     // the terms cancel too much, also in double-double; Arb references
-    for (a, b, z, expected) in [
-        // from the smaller lower parameter
-        ([50.5, 60.5, 70.5], [1.5, 2.5], -0.75, -0.001_405_626_005_107_606_3),
-        // from the larger one, as the steps to the smaller one cancel
-        (
-            [20.0, 19.0, -191.883_718_479_187_68],
-            [-0.550_007_120_797_645_4, 47.286_239_465_585_32],
-            0.164_230_372_686_943_13,
-            -0.003_420_261_981_933_175_4,
-        ),
-        // from the second start, as the errors of the series of the first grow too much; the
-        // b_1 + m + k of the starts are not floats
-        (
-            [94.378_191_005_498_73, 173.300_865_140_052, 147.500_025_613_686_18],
-            [-13.643_774_007_711_395, 17.503_608_568_778_155],
-            -0.008_800_179_444_837_896,
-            17_600_470_648.833_354,
-        ),
-        // b_1 is close to a pole
-        (
-            [55.702_960_750_015_784, 104.952_956_865_680_7, 26.757_585_999_689_19],
-            [-16.000_000_359_538_15, -0.049_520_245_084_025_07],
-            -0.363_135_541_088_158_7,
-            -5.398_186_830_203_316e27,
-        ),
-        // z is tiny, so that the low part of c_0 underflows, which adds little to the error
-        (
-            [2.427_499_880_600_77, -14.741_567_093_881_988, 25.381_848_363_326_903],
-            [-1.143_065_210_718_003_2e-299, -2.751_195_480_316_527_5e-250],
-            1.097_287_567_318_436_7e-307,
-            -3.169_232_623_501_818e244,
-        ),
-        // down in a_1, as the steps in a lower parameter are unstable for z > 1/2
-        ([-150.5, 20.25, 0.5], [2.5, 1.5], 0.75, 0.025_047_672_505_746_516),
-        // z < 0, from the third start, as the series of the first two cancel too much
-        ([-220.25, -250.5, 30.5], [2.5, 1.5], -0.6, -2.331_472_191_451_277e74),
-        // in 8993 steps
-        ([-9000.5, 2.25, 0.75], [2.5, 1.5], 0.5, 0.001_489_134_401_576_868_4),
-        // two negative upper parameters: probe all before bisecting so the large one still succeeds
-        ([0.5, -200.5, -9000.5], [2.5, 1.5], -0.02, -1.687_481_900_654_389_6e32),
-        // z < 0 and large a_i > 0, where the steps down in b_j make the rounding errors too
-        // large: up in a_1
-        (
-            [97.956_824_227_648_03, -0.616_795_639_499_172_6, -0.616_794_877_033_292_7],
-            [0.063_737_300_150_794_8, -5.409_944_020_397_493],
-            -0.942_430_082_997_230_7,
-            86.828_604_252_284_17,
-        ),
-        // up in a_2 for each a_1 of the starts of the steps up in a_1
-        (
-            [86.669_015_218_836_36, 86.669_015_214_123_63, -0.342_161_258_796_916_06],
-            [0.006_099_327_489_741_903, -24.871_773_151_539_312],
-            -0.536_003_254_536_937_3,
-            -227_601.611_548_551_53,
-        ),
-        // down in a large negative b_2 from where it is about -8, ..., with the starts up in the
-        // large a_i, as the steps from b_2 + m > 0 make the errors too large
-        (
-            [-0.172_201_469_004_036_18, 96.137_189_053_415_8, -0.172_816_733_809_348_1],
-            [0.002_365_014_890_838_624_6, -36.366_935_171_618_344],
-            -0.388_254_698_398_966_54,
-            29.149_920_307_359_714,
-        ),
-        (
-            [49.967_682_358_836_456, 49.967_682_358_834_17, -0.003_228_150_097_381_314_3],
-            [0.031_508_936_960_521_56, -85.215_606_245_586_29],
-            -0.345_785_155_904_633_43,
-            821_447.247_158_456_2,
-        ),
-        // down in a large negative a_1 from where the rounding errors of the steps are within
-        // half of the tolerance, as from where it is about -8, ..., the series cancels too much
-        // or the errors grow too much
-        (
-            [-42.218_236_520_288_855, 82.937_075_502_875_77, -0.010_699_330_775_812_416],
-            [-0.007_539_046_179_480_939, 2.163_311_561_090_144_8],
-            0.756_325_475_197_407_3,
-            622_095_232.427_604,
-        ),
-        // the same from series of more than 2500 terms
-        (
-            [-0.114_022_201_911_358_77, 16.983_936_871_431_336, -36.194_302_717_639_12],
-            [0.871_800_762_335_526_7, 0.001_410_048_592_030_205_8],
-            0.977_528_259_874_388,
-            194.132_778_948_619_8,
-        ),
-        // down in b_2 from where it is about -8, ..., with the starts from the steps down in b_1
-        // from where it is positive, as the series cancel where both are negative
-        ([0.5, 0.25, -0.125], [-50.75, -80.25], -0.75, 1.000_002_876_951_059_2),
-        // the same with a large a_1
-        ([80.5, 0.5, 0.25], [-30.75, -60.25], -0.5, -223_263.106_822_880_22),
-        // up in all three a_i
-        ([300.5, 200.25, 100.75], [0.5, 1.25], -0.25, -6.193_192_091_840_847e24),
-        // from F = 1 at a_1 = 0
-        ([90.0, 80.5, 0.5], [0.75, -1.25], -0.7, 0.006_795_836_258_444_880_5),
-        // in 256 steps, as the errors of the first ones of all 280 grow too much
-        ([280.0, 282.0, 247.5], [-0.25, 6.5], -0.2, 1.539_240_808_399_805e39),
-        // in 8998 steps
-        ([9000.5, 0.25, 0.75], [0.5, 1.25], -0.5, 0.078_582_730_877_915_69),
-        // in 64 steps, as a series that all 70 start from is not accurate
-        (
-            [72.0, 0.029_710_275_578_575_418, 1.162_868_243_060_262],
-            [-0.970_289_724_421_424_6, 0.162_868_243_060_261_93],
-            -0.5,
-            -7.683_075_807_302_188e-10,
-        ),
-        // near z = -1, from series of more than 2500 terms
-        ([80.5, 0.125, 0.5], [-0.25, 0.25], -0.98, 0.523_156_315_386_979_5),
-    ] {
-        assert_hyp3f2(a, b, z, expected);
-    }
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            // from the smaller lower parameter
+            (([50.5, 60.5, 70.5], [1.5, 2.5], -0.75), -0.001_405_626_005_107_606_3),
+            // from the larger one, as the steps to the smaller one cancel
+            (
+                (
+                    [20.0, 19.0, -191.883_718_479_187_68],
+                    [-0.550_007_120_797_645_4, 47.286_239_465_585_32],
+                    0.164_230_372_686_943_13,
+                ),
+                -0.003_420_261_981_933_175_4,
+            ),
+            // from the second start, as the errors of the series of the first grow too much; the
+            // b_1 + m + k of the starts are not floats
+            (
+                (
+                    [94.378_191_005_498_73, 173.300_865_140_052, 147.500_025_613_686_18],
+                    [-13.643_774_007_711_395, 17.503_608_568_778_155],
+                    -0.008_800_179_444_837_896,
+                ),
+                17_600_470_648.833_354,
+            ),
+            // b_1 is close to a pole
+            (
+                (
+                    [55.702_960_750_015_784, 104.952_956_865_680_7, 26.757_585_999_689_19],
+                    [-16.000_000_359_538_15, -0.049_520_245_084_025_07],
+                    -0.363_135_541_088_158_7,
+                ),
+                -5.398_186_830_203_316e27,
+            ),
+            // z is tiny, so that the low part of c_0 underflows, which adds little to the error
+            (
+                (
+                    [2.427_499_880_600_77, -14.741_567_093_881_988, 25.381_848_363_326_903],
+                    [-1.143_065_210_718_003_2e-299, -2.751_195_480_316_527_5e-250],
+                    1.097_287_567_318_436_7e-307,
+                ),
+                -3.169_232_623_501_818e244,
+            ),
+            // down in a_1, as the steps in a lower parameter are unstable for z > 1/2
+            (([-150.5, 20.25, 0.5], [2.5, 1.5], 0.75), 0.025_047_672_505_746_516),
+            // z < 0, from the third start, as the series of the first two cancel too much
+            (([-220.25, -250.5, 30.5], [2.5, 1.5], -0.6), -2.331_472_191_451_277e74),
+            // in 8993 steps
+            (([-9000.5, 2.25, 0.75], [2.5, 1.5], 0.5), 0.001_489_134_401_576_868_4),
+            // two negative upper parameters: probe all before bisecting so the large one still
+            // succeeds
+            (([0.5, -200.5, -9000.5], [2.5, 1.5], -0.02), -1.687_481_900_654_389_6e32),
+        ],
+    );
+}
+
+#[test]
+fn test_hyp3f2_recurrence_large_parameters() {
+    // the terms cancel too much, also in double-double; Arb references
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            // z < 0 and large a_i > 0, where the steps down in b_j make the rounding errors too
+            // large: up in a_1
+            (
+                (
+                    [97.956_824_227_648_03, -0.616_795_639_499_172_6, -0.616_794_877_033_292_7],
+                    [0.063_737_300_150_794_8, -5.409_944_020_397_493],
+                    -0.942_430_082_997_230_7,
+                ),
+                86.828_604_252_284_17,
+            ),
+            // up in a_2 for each a_1 of the starts of the steps up in a_1
+            (
+                (
+                    [86.669_015_218_836_36, 86.669_015_214_123_63, -0.342_161_258_796_916_06],
+                    [0.006_099_327_489_741_903, -24.871_773_151_539_312],
+                    -0.536_003_254_536_937_3,
+                ),
+                -227_601.611_548_551_53,
+            ),
+            // down in a large negative b_2 from where it is about -8, ..., with the starts up in
+            // the large a_i, as the steps from b_2 + m > 0 make the errors too large
+            (
+                (
+                    [-0.172_201_469_004_036_18, 96.137_189_053_415_8, -0.172_816_733_809_348_1],
+                    [0.002_365_014_890_838_624_6, -36.366_935_171_618_344],
+                    -0.388_254_698_398_966_54,
+                ),
+                29.149_920_307_359_714,
+            ),
+            (
+                (
+                    [49.967_682_358_836_456, 49.967_682_358_834_17, -0.003_228_150_097_381_314_3],
+                    [0.031_508_936_960_521_56, -85.215_606_245_586_29],
+                    -0.345_785_155_904_633_43,
+                ),
+                821_447.247_158_456_2,
+            ),
+            // down in a large negative a_1 from where the rounding errors of the steps are within
+            // half of the tolerance, as from where it is about -8, ..., the series cancels too much
+            // or the errors grow too much
+            (
+                (
+                    [-42.218_236_520_288_855, 82.937_075_502_875_77, -0.010_699_330_775_812_416],
+                    [-0.007_539_046_179_480_939, 2.163_311_561_090_144_8],
+                    0.756_325_475_197_407_3,
+                ),
+                622_095_232.427_604,
+            ),
+            // the same from series of more than 2500 terms
+            (
+                (
+                    [-0.114_022_201_911_358_77, 16.983_936_871_431_336, -36.194_302_717_639_12],
+                    [0.871_800_762_335_526_7, 0.001_410_048_592_030_205_8],
+                    0.977_528_259_874_388,
+                ),
+                194.132_778_948_619_8,
+            ),
+            // down in b_2 from where it is about -8, ..., with the starts from the steps down in
+            // b_1 from where it is positive, as the series cancel where both are negative
+            (([0.5, 0.25, -0.125], [-50.75, -80.25], -0.75), 1.000_002_876_951_059_2),
+            // the same with a large a_1
+            (([80.5, 0.5, 0.25], [-30.75, -60.25], -0.5), -223_263.106_822_880_22),
+            // up in all three a_i
+            (([300.5, 200.25, 100.75], [0.5, 1.25], -0.25), -6.193_192_091_840_847e24),
+            // from F = 1 at a_1 = 0
+            (([90.0, 80.5, 0.5], [0.75, -1.25], -0.7), 0.006_795_836_258_444_880_5),
+            // in 256 steps, as the errors of the first ones of all 280 grow too much
+            (([280.0, 282.0, 247.5], [-0.25, 6.5], -0.2), 1.539_240_808_399_805e39),
+            // in 8998 steps
+            (([9000.5, 0.25, 0.75], [0.5, 1.25], -0.5), 0.078_582_730_877_915_69),
+            // in 64 steps, as a series that all 70 start from is not accurate
+            (
+                (
+                    [72.0, 0.029_710_275_578_575_418, 1.162_868_243_060_262],
+                    [-0.970_289_724_421_424_6, 0.162_868_243_060_261_93],
+                    -0.5,
+                ),
+                -7.683_075_807_302_188e-10,
+            ),
+            // near z = -1, from series of more than 2500 terms
+            (([80.5, 0.125, 0.5], [-0.25, 0.25], -0.98), 0.523_156_315_386_979_5),
+        ],
+    );
     // b_1 is subnormal, so that the last step divides by a product that underflows (Arb)
     let y = hyp3f2(0.25, 1.2, 0.3, 1e-316, 2.0, 7e-9);
     assert!(y.is_nan() || (y / 3.150_000_064_610_025e306 - 1.0).abs() < 1e-13);
@@ -597,15 +696,15 @@ fn test_hyp3f2_nan() {
     // a huge negative parameter
     assert!(hyp3f2(0.5 - 1e12, 1.0, 1.5, 2.0, 2.5, -0.9).is_nan());
     // a method with a NaN error estimate is not trusted, but another one is (Arb reference)
-    let y = hyp3f2(28.5, 1.25, 80.625, 20.125, 5.5, -1.125);
-    assert!((y / 0.014_103_262_754_441 - 1.0).abs() < 1e-3);
+    let input = ([28.5, 1.25, 80.625], [20.125, 5.5], -1.125);
+    xsref::assert_cases(hyp3f2_at, 9e-4, &[(input, 0.014_103_262_754_441)]);
 }
 
 #[test]
 fn test_hyp3f2_underflow() {
     // the product of the a_i underflows, but not the terms; Arb reference
     let (a, b) = ([1e-170, 1e-170, 100.0], [1e-150, 2e-150]);
-    assert_hyp3f2(a, b, 0.75, 8.034_690_221_294_95e19);
+    xsref::assert_cases(hyp3f2_at, 1e-13, &[((a, b, 0.75), 8.034_690_221_294_95e19)]);
     // the terms underflow, and stay negligible
     assert_eq!(hyp3f2(-30.0, 1.0, 1.0, 2.0, 2.0, 1e-20), 1.0);
     assert_eq!(hyp3f2(1.0, 1.0, 1.0, 1e200, 1e200, 0.5), 1.0);
