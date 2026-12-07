@@ -359,6 +359,9 @@ fn cyl_bessel_ie_amos(mut v: f64, z: C64, recover_reflection: bool) -> C64 {
 }
 
 fn cyl_bessel_ie_f64(v: f64, x: f64) -> f64 {
+    if let Some(value) = integer_bessel_at_negative_zero(v, x) {
+        return value;
+    }
     if v != v.floor() && x < 0.0 {
         return f64::NAN;
     }
@@ -1789,8 +1792,18 @@ fn bessel_j_small_x(v: f64, x: f64) -> Option<f64> {
     None
 }
 
+// Unlike in xsf, use integer-order parity at negative zero.
+#[inline]
+fn integer_bessel_at_negative_zero(v: f64, x: f64) -> Option<f64> {
+    (x.to_bits() == (-0.0_f64).to_bits() && v.fract() == 0.0).then(|| x.bessel_i(v))
+}
+
 /// The real J domain check and overrides, with parity from DLMF 10.11.1.
 fn real_bessel_j_override(v: f64, x: f64) -> Option<f64> {
+    if let Some(j) = integer_bessel_at_negative_zero(v, x) {
+        // J_-v = (-1)^v J_v for integer v.
+        return Some(if v < 0.0 { j.abs() } else { j });
+    }
     if v != v.floor() && x < 0.0 {
         return Some(f64::NAN);
     }

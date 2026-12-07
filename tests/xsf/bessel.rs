@@ -72,6 +72,31 @@ fn test_hankel_2_prime_real_cut() {
 }
 
 #[test]
+fn test_bessel_signed_zero() {
+    // At -0, odd v (or odd v + n for derivatives) gives a negative zero.
+    for (v, x, value, j_prime, i_prime) in [
+        (0.0, -0.0, 1.0, -0.0, -0.0),
+        (1.0, -0.0, -0.0, 0.5, 0.5),
+        (2.0, -0.0, 0.0, -0.0, -0.0),
+        (0.0, 0.0, 1.0, -0.0, 0.0),
+        (1.0, 0.0, 0.0, 0.5, 0.5),
+        (2.0, 0.0, 0.0, 0.0, 0.0),
+    ] {
+        let cases: [(&str, f64, f64); 6] = [
+            ("bessel_j", xsf::bessel_j(v, x), value),
+            ("bessel_i", xsf::bessel_i(v, x), value),
+            ("bessel_je", xsf::bessel_je(v, x), value),
+            ("bessel_ie", xsf::bessel_ie(v, x), value),
+            ("bessel_j_prime", xsf::bessel_j_prime(v, x, 1), j_prime),
+            ("bessel_i_prime", xsf::bessel_i_prime(v, x, 1), i_prime),
+        ];
+        for (name, actual, expected) in cases {
+            assert_eq!(actual.to_bits(), expected.to_bits(), "{name} at v={v}, x={x:?}");
+        }
+    }
+}
+
+#[test]
 fn test_bessel_j_small_x() {
     let expected = -0.019_793_445_467_583_23; // Arb
     let actual = xsf::bessel_j(11.0, -7.75);
@@ -116,9 +141,7 @@ fn test_bessel_j1_subnormal_midpoints() {
         for sign in [0, (-0.0_f64).to_bits()] {
             let x = f64::from_bits(input | sign);
             assert_eq!(xsf::bessel_j1(x).to_bits(), expected | sign);
-            // The general-order function already returns +0 for either exact-zero input.
-            let general = if input == 0 { 0 } else { expected | sign };
-            assert_eq!(xsf::bessel_j(1.0, x).to_bits(), general);
+            assert_eq!(xsf::bessel_j(1.0, x).to_bits(), expected | sign);
         }
     }
 }

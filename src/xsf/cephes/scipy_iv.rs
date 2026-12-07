@@ -627,7 +627,8 @@ pub(crate) fn iv(mut v: f64, x: f64) -> f64 {
         if v < 0.0 {
             return f64::INFINITY;
         }
-        return 0.0;
+        // Unlike in xsf, preserve the sign of zero at odd integer orders.
+        return if v % 2.0 == 1.0 { x } else { 0.0 };
     }
 
     let ax = x.abs();
