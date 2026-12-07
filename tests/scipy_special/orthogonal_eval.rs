@@ -424,6 +424,9 @@ fn test_eval_real_degree_recurrence_rounding() {
     let actual = eval_jacobi(5.364_764_422_583_145, 48.351_394_010_299_245, 25.0, z);
     let expected = c64(-249_015_323_724_302.7, 773_690_601_962_958.2);
     assert!((actual - expected).norm() <= 4.7e-14 * expected.norm());
+    let actual = eval_jacobi(10.24, 57.0, 20.0, c64(-0.9958, 0.0061));
+    let expected = c64(-2.266_580_739_418_609_6e27, 3.955_023_101_961_653_5e26);
+    assert!((actual - expected).norm() <= 5e-14 * expected.norm());
 }
 
 #[test]
