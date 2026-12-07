@@ -2315,7 +2315,10 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
         let accurate = best.is_accurate();
         let value = continued.unwrap_or(if accurate { best.value } else { pfaff.value });
         // Unlike in xsf, check a lossy negative-upper Pfaff sum in the other parameter.
-        let lossy_negative = a < c && c < 0.0 && 0.0 < b && b <= 1.0 && pfaff.is_continued();
+        let lossy_negative = c < 0.0
+            && pfaff.is_continued()
+            && ((a < c && 0.0 < b && b <= 1.0)
+                || (c < a && a < -1.0 && b.abs() <= 1.0 && continued.is_none()));
         let used_negative = negative.is_some() && (accurate || continued.is_some());
         // A direct stop before the pole can warrant checking the alternate transform.
         let before_pole = last <= m;
