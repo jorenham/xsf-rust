@@ -163,9 +163,7 @@ fn test_complex_erf_axis_near_overflow() {
             assert_eq!(w.re.to_bits(), (-0.0f64).to_bits());
             assert_eq!(wc.re, 1.0);
             assert_eq!(wi.im.to_bits(), (-0.0f64).to_bits());
-            for value in [w.im, -wc.im, wi.re, xsf::erfi(y)] {
-                assert!((value / expected - 1.0).abs() < 2e-15, "y = {y}: {value:e}");
-            }
+            xsref::assert_close([w.im, -wc.im, wi.re, xsf::erfi(y)], [expected; 4], 2e-15, y);
         }
     }
 
@@ -538,8 +536,7 @@ fn test_complex_erf_finite_diagonal_tail() {
                 let erfi = xsf::erfi(z);
                 assert_eq!(erf.re, sx * re);
                 assert_eq!(erfi.im, sy * re);
-                assert!((erf.im / (sy * im) - 1.0).abs() <= 2e-15, "erf({z}) = {erf}");
-                assert!((erfi.re / (sx * im) - 1.0).abs() <= 2e-15, "erfi({z}) = {erfi}");
+                xsref::assert_close([erf.im, erfi.re], [sy * im, sx * im], 2e-15, z);
             }
         }
     }

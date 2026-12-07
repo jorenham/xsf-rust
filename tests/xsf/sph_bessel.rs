@@ -7,56 +7,76 @@ fn test_sph_bessel_j_exact() {
     let x: [f64; 5] = [0.12, 1.23, 12.34, 123.45, 1234.5];
     // assert_allclose(spherical_jn(2, x),
     //                 (-1/x + 3/x**3)*sin(x) - 3/x**2*cos(x))
-    let actual = x.map(|x| xsf::sph_bessel_j(2, x));
-    let expected = x.map(|x| ((-1.0 + 3.0 / (x * x)) * x.sin() - 3.0 / x * x.cos()) / x);
-    xsref::np_assert_allclose!(&actual, &expected);
+    for x in x {
+        let expected = ((-1.0 + 3.0 / (x * x)) * x.sin() - 3.0 / x * x.cos()) / x;
+        assert!(expected.is_finite());
+        xsref::assert_close(xsf::sph_bessel_j(2, x), expected, 1e-7, x);
+    }
     let z = num_complex::c64(1e17, 0.0);
     let expected = num_complex::c64(-4.645_301_048_353_727e-18, 0.0);
-    assert!(xsref::extended_relative_error(xsf::sph_bessel_j(0, z), expected) <= 1e-13);
+    xsref::assert_close(xsf::sph_bessel_j(0, z), expected, 1e-13, z);
 }
 
 #[test]
 fn test_sph_bessel_j_tiny_x() {
     // mpmath: sqrt(pi / (2 x)) * besselj(n + 1/2, x)
-    let actual = [(1, 1.166e-222), (2, 1e-150), (5, 1e-60)].map(|(n, x)| xsf::sph_bessel_j(n, x));
-    let expected =
-        [3.886_666_666_666_666e-223, 6.666_666_666_666_667e-302, 9.620_009_620_009_619e-305];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(n, x)| xsf::sph_bessel_j(n, x),
+        1e-15,
+        &[
+            ((1, 1.166e-222), 3.886_666_666_666_666e-223),
+            ((2, 1e-150), 6.666_666_666_666_667e-302),
+            ((5, 1e-60), 9.620_009_620_009_619e-305),
+        ],
+    );
     assert_eq!(xsf::sph_bessel_j(3, -1e-150).to_bits(), (-0.0_f64).to_bits());
 }
 
 #[test]
 fn test_sph_bessel_j_backward() {
     // Arb references at the argument and order limits.
-    let y = [xsf::sph_bessel_j(96, 0.125), xsf::sph_bessel_j_prime(64, -64.0)];
-    let expected = [2.305_750_673_464_298e-267, -0.003_794_309_166_598_366_4];
-    xsref::np_assert_allclose!(y, expected, rtol = 1e-14);
-    xsref::np_assert_allclose!(
-        [xsf::sph_bessel_j_prime(97, 97.0)],
-        [0.002_367_988_130_350_178_4],
-        rtol = 1e-15
+    xsref::assert_close(
+        xsf::sph_bessel_j(96, 0.125),
+        2.305_750_673_464_298e-267,
+        1e-14,
+        (96, 0.125),
+    );
+    xsref::assert_close(
+        xsf::sph_bessel_j_prime(64, -64.0),
+        -0.003_794_309_166_598_366_4,
+        1e-14,
+        (64, -64.0),
+    );
+    xsref::assert_close(
+        xsf::sph_bessel_j_prime(97, 97.0),
+        0.002_367_988_130_350_178_4,
+        1e-15,
+        (97, 97.0),
     );
 }
 
 #[test]
 fn test_sph_bessel_prime_tiny_x() {
     // mpmath: (n f_{n-1}(x) -/+ (n + 1) f_{n+1}(x)) / (2n + 1), DLMF 10.51.2 and 10.51.4
-    let actual = [
-        xsf::sph_bessel_j_prime(2, 7.5e-179),
-        xsf::sph_bessel_j_prime(3, -1e-100),
-        xsf::sph_bessel_i_prime(2, 7.5e-179),
-        xsf::sph_bessel_i_prime(5, 1e-60),
-    ];
-    let expected = [1e-179, 2.857_142_857_142_857e-202, 1e-179, 4.810_004_810_004_809_4e-244];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(n, x)| xsf::sph_bessel_j_prime(n, x),
+        1e-15,
+        &[((2, 7.5e-179), 1e-179), ((3, -1e-100), 2.857_142_857_142_857e-202)],
+    );
+    xsref::assert_cases(
+        |(n, x)| xsf::sph_bessel_i_prime(n, x),
+        1e-15,
+        &[((2, 7.5e-179), 1e-179), ((5, 1e-60), 4.810_004_810_004_809_4e-244)],
+    );
 
     // the same leading term n z^(n - 1) / (2n + 1)!! for complex z
     let z = num_complex::c64(0.0, 1e-300);
     let expected = num_complex::c64(0.0, 1.333_333_333_333_333_3e-301);
-    xsref::np_assert_allclose!(
-        &[xsf::sph_bessel_j_prime(2, z), xsf::sph_bessel_i_prime(2, z)],
-        &[expected, expected],
-        rtol = 1e-15
+    xsref::assert_close(
+        [xsf::sph_bessel_j_prime(2, z), xsf::sph_bessel_i_prime(2, z)],
+        [expected; 2],
+        1e-15,
+        z,
     );
 
     // underflow to +0, since j_7' and i_7' are even
@@ -175,14 +195,15 @@ fn test_sph_bessel_complex_overflow() {
     let cases = [(1, 1420.0), (40_000, 1420.0), (28_000, 1451.93)];
     for z in cases.map(|(re, im)| c(f64::from_bits(re), im)) {
         let (y, dy) = (xsf::sph_bessel_y(0, z), xsf::sph_bessel_y_prime(0, z));
-        xsref::np_assert_allclose!(&[y.re, y.im, dy.re, dy.im], &[nan, inf, inf, nan]);
+        xsref::assert_close([y.re, y.im, dy.re, dy.im], [nan, inf, inf, nan], 0.0, z);
     }
 
     // NaN where the error interval of the nonzero part of `y_n(iy)` crosses `f64::MAX`, as for
     // `Im y_190 = -1.7977e308` (finite) and `Im y_65' = 1.7977e308` (overflows)
     let y = xsf::sph_bessel_y(190, c(0.0, 3.319_797_795_277_489_5));
     let dy = xsf::sph_bessel_y_prime(65, c(0.0, 720.031_463_373_729_7));
-    xsref::np_assert_allclose!(&[y.re, y.im, dy.re, dy.im], &[0.0, nan, 0.0, nan]);
+    assert_eq!([y.re, dy.re], [0.0; 2]);
+    assert!(y.im.is_nan() && dy.im.is_nan());
 
     // Within the cutoff on the error growth `exp(n (n + 1) / |z|) = 1024` of the recurrence
     let z = c(-717.02, 1e-8);
@@ -193,7 +214,7 @@ fn test_sph_bessel_complex_overflow() {
         1.717_596_095_670_765_9e307,
         -1.723_474_510_911_305e299,
     ];
-    xsref::np_assert_allclose!(&[k.re, k.im, dk.re, dk.im], &expected, rtol = 1e-12);
+    xsref::assert_close([k.re, k.im, dk.re, dk.im], expected, 1e-12, z);
 
     // NaN past that cutoff (`k_300(-800 + i) = -inf + inf i`), past the range of AMOS, and for an
     // infinite `z`
@@ -214,21 +235,21 @@ fn test_sph_bessel_complex_overflow_small_part() {
     assert_eq!(xsf::sph_bessel_y_prime(2, z), c(-inf, -inf));
     assert_eq!(xsf::sph_bessel_k(1, z), c(-FRAC_PI_2 / 2.0, -inf));
     assert_eq!(xsf::sph_bessel_k_prime(2, c(1e-280, -1e-128)), c(-inf, inf));
-    let k = xsf::sph_bessel_k(3, c(-1e-240, 1e-105));
-    xsref::np_assert_allclose!([k.re, k.im], [inf, -9.424_777_960_769_381e286], rtol = 1e-15);
+    let z = c(-1e-240, 1e-105);
+    let k = xsf::sph_bessel_k(3, z);
+    xsref::assert_close([k.re, k.im], [inf, -9.424_777_960_769_381e286], 1e-15, z);
 }
 
 #[test]
 fn test_sph_bessel_k_complex_overflow_regular_term() {
     let c = num_complex::c64;
     let inf = f64::INFINITY;
-    let k = xsf::sph_bessel_k(33, c(0.0, 1.5e-8));
-    let dk = xsf::sph_bessel_k_prime(150, c(0.0, 1.0));
-    xsref::np_assert_allclose!(
-        [k.re, k.im, dk.re, dk.im],
-        [-inf, 2.079_016_698_259_102e-306, -inf, -2.082_131_431_103_169e-307],
-        rtol = 1e-13
-    );
+    let z = c(0.0, 1.5e-8);
+    let k = xsf::sph_bessel_k(33, z);
+    xsref::assert_close([k.re, k.im], [-inf, 2.079_016_698_259_102e-306], 1e-13, (33, z));
+    let z = c(0.0, 1.0);
+    let dk = xsf::sph_bessel_k_prime(150, z);
+    xsref::assert_close([dk.re, dk.im], [-inf, -2.082_131_431_103_169e-307], 1e-13, (150, z));
 }
 
 #[test]
@@ -258,27 +279,27 @@ fn test_sph_bessel_k_complex_overflow_subnormal_term() {
 fn test_sph_bessel_i_complex_overflow() {
     let z = num_complex::c64(716.0, 0.1);
     let (i, di) = (xsf::sph_bessel_i(0, z), xsf::sph_bessel_i_prime(0, z));
-    xsref::np_assert_allclose!(&[i.re, i.im, di.re, di.im], &[f64::INFINITY, f64::NAN].repeat(2));
+    let (inf, nan) = (f64::INFINITY, f64::NAN);
+    xsref::assert_close([i.re, i.im, di.re, di.im], [inf, nan, inf, nan], 0.0, z);
 }
 
 #[test]
 fn test_sph_bessel_small_x_underflow() {
     // mpmath: sqrt(pi / (2 x)) * besselj(n + 1/2, x) etc.
-    let actual = [
+    xsref::assert_close(
         xsf::sph_bessel_j(256, 12.0),
-        xsf::sph_bessel_j_prime(256, 12.0),
-        xsf::sph_bessel_i_prime(256, 12.0),
-        xsf::sph_bessel_j_prime(38, 1.6e-7),
-        xsf::sph_bessel_i_prime(38, 1.6e-7),
-    ];
-    let expected = [
         9.023_631_246_020_03e-310,
-        1.922_937_600_412_866e-308,
-        2.548_870_172_169_520_4e-308,
-        1.342_663_609_784_847e-307,
-        1.342_663_609_784_847_7e-307,
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-13);
+        1e-13,
+        (256, 12.0),
+    );
+    xsref::assert_cases(
+        |(n, x)| [xsf::sph_bessel_j_prime(n, x), xsf::sph_bessel_i_prime(n, x)],
+        1e-13,
+        &[
+            ((256, 12.0), [1.922_937_600_412_866e-308, 2.548_870_172_169_520_4e-308]),
+            ((38, 1.6e-7), [1.342_663_609_784_847e-307, 1.342_663_609_784_847_7e-307]),
+        ],
+    );
 
     // Arb puts j_58' just below half the smallest subnormal.
     assert_eq!(xsf::sph_bessel_j_prime(58, 9.759_432_018_350_135e-5).to_bits(), 0);
@@ -294,9 +315,11 @@ fn test_sph_bessel_y_exact() {
     let x: [f64; 5] = [0.12, 1.23, 12.34, 123.45, 1234.5];
     // assert_allclose(spherical_yn(2, x),
     //                 (1/x - 3/x**3)*cos(x) - 3/x**2*sin(x))
-    let actual = x.map(|x| xsf::sph_bessel_y(2, x));
-    let expected = x.map(|x| ((1.0 - 3.0 / (x * x)) * x.cos() - 3.0 / x * x.sin()) / x);
-    xsref::np_assert_allclose!(&actual, &expected);
+    for x in x {
+        let expected = ((1.0 - 3.0 / (x * x)) * x.cos() - 3.0 / x * x.sin()) / x;
+        assert!(expected.is_finite());
+        xsref::assert_close(xsf::sph_bessel_y(2, x), expected, 1e-7, x);
+    }
 }
 
 #[test]
@@ -318,9 +341,11 @@ fn test_sph_bessel_i_exact() {
     let x: [f64; 4] = [0.12, 1.23, 12.34, 123.45];
     // assert_allclose(spherical_in(2, x),
     //                 (1/x + 3/x**3)*sinh(x) - 3/x**2*cosh(x))
-    let actual = x.map(|x| xsf::sph_bessel_i(2, x));
-    let expected = x.map(|x| ((1.0 + 3.0 / (x * x)) * x.sinh() - 3.0 / x * x.cosh()) / x);
-    xsref::np_assert_allclose!(&actual, &expected);
+    for x in x {
+        let expected = ((1.0 + 3.0 / (x * x)) * x.sinh() - 3.0 / x * x.cosh()) / x;
+        assert!(expected.is_finite());
+        xsref::assert_close(xsf::sph_bessel_i(2, x), expected, 1e-7, x);
+    }
 }
 
 /// From `scipy.special.tests.test_spherical_bessel.TestSphericalKn.test_spherical_kn_exact`
@@ -330,9 +355,11 @@ fn test_sph_bessel_k_exact() {
     let x: [f64; 4] = [0.12, 1.23, 12.34, 123.45];
     // assert_allclose(spherical_kn(2, x),
     //                 pi/2*exp(-x)*(1/x + 3/x**2 + 3/x**3))
-    let actual = x.map(|x| xsf::sph_bessel_k(2, x));
-    let expected = x.map(|x| FRAC_PI_2 * (-x).exp() * (1.0 + 3.0 / x + 3.0 / (x * x)) / x);
-    xsref::np_assert_allclose!(&actual, &expected);
+    for x in x {
+        let expected = FRAC_PI_2 * (-x).exp() * (1.0 + 3.0 / x + 3.0 / (x * x)) / x;
+        assert!(expected.is_finite());
+        xsref::assert_close(xsf::sph_bessel_k(2, x), expected, 1e-7, x);
+    }
 }
 
 /// From `scipy.special.tests.test_spherical_bessel.TestSphericalOld.test_sph_jn`
