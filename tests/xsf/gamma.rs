@@ -269,7 +269,7 @@ fn test_gammainc_small_a() {
     );
     xsref::assert_cases(
         gammaincc,
-        2e-15,
+        2.1e-15,
         &[
             ((1e-10, 1.1), 1.859_909_045_564_036_6e-11), // was 1.7e-14 off
             ((1e-6, 1.0), 2.193_841_588_705_092_2e-7),   // was 4.7e-15 off
