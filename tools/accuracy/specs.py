@@ -21,7 +21,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from functools import cache
+from functools import cache, partial
 from itertools import accumulate, islice, product
 from random import Random
 from types import FunctionType
@@ -9128,6 +9128,36 @@ add(
     note="omega_cut",
 )
 add("lambertw#c", "re im", _c(c_lambertw), CZ, complex=True)
+
+
+def lambertw_near_branch(r: Random, k: int) -> tuple[float, float, int, float]:
+    # Reserve a quarter of the samples for the real interval to the right of the branch point.
+    re = LU(1e-16, 1e-4, 0).sample(r)
+    im = LU(1e-25, 1e-4, 0).sample(r)
+    if r.random() < 0.25:
+        re, im = abs(re), math.copysign(0.0, im)
+    return INV_E + re, im, k, 1e-14
+
+
+add(
+    "lambertw#c_branch",
+    "re im k tol",
+    lambda re, im, k, tol: mp.lambertw(mp.mpc(re, im), int(k)),
+    *(
+        D(
+            sampler=partial(lambertw_near_branch, k=k),
+            label=f"z = -1/e + d, Re d in +-[1e-16, 1e-4], Im d in +-[1e-25, 1e-4] (log), "
+            f"or Re d in [1e-16, 1e-4] (log) with Im d = +-0, k = {k}, tol = 1e-14",
+            pretty=f"z = {MINUS}1/e + d (k = {_u(k)}, tol = {_u(1e-14)}), "
+            f"{nobreak('Re d', IN, LU(1e-16, 1e-4, 0).pretty())} (log), "
+            f"{nobreak('Im d', IN, LU(1e-25, 1e-4, 0).pretty())} (log), "
+            f"or {nobreak('Re d', IN, LU(1e-16, 1e-4).pretty())} (log) with Im d = {PM}0",
+            n=2000,
+        )
+        for k in (0, -1)
+    ),
+    complex=True,
+)
 
 section("Other special functions")
 add("agm", "a b", r_agm, D(U(0, 10), U(0, 10)), D(LU(1e-300, 1e300), LU(1e-300, 1e300)))
