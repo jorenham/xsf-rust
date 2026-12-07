@@ -7488,16 +7488,19 @@ add(
 section("Gamma and related functions")
 
 
+gamma_pole_n, gamma_pole_k = Int(1, 170), ILU(1, 52)
+
+
 def gamma_pole_re(rng: Random, *, real: bool = False) -> float:
-    pole = -Int(1, 170).sample(rng)
-    k = ILU(1, 52).sample(rng)
+    pole = -gamma_pole_n.sample(rng)
+    k = gamma_pole_k.sample(rng)
     sign = rng.choice((-1, 1))
     x = pole + sign * 2.0**-k
     # Keep real inputs off the singularity when the offset rounds away.
     return math.nextafter(pole, sign * math.inf) if real and x == pole else x
 
 
-gamma_pole_bounds = f"{nobreak('n', IN, Int(1, 170).pretty())}, {nobreak('k', IN, Int(1, 52).pretty())} (log)"
+gamma_pole_bounds = f"{nobreak('n', IN, gamma_pole_n.pretty())}, {nobreak('k', IN, gamma_pole_k.pretty())} (log)"
 gamma_real_poles = D(
     sampler=lambda r: (gamma_pole_re(r, real=True),),
     label="x = -n +- 2^-k, n in {1, ..., 170}, k in {1, ..., 52} (log), off the pole",
