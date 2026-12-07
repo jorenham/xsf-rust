@@ -138,8 +138,14 @@ SCIPY_EXCLUDED_SPECS: Final = {
     "eval_sh_jacobi",
     "eval_sh_jacobi#c",
     # SciPy's corresponding wrappers only accept real inputs.
+    "ellipj.0#c",
+    "ellipj.1#c",
+    "ellipj.2#c",
+    "ellipj.3#c",
     "sph_legendre_p#c",
     "trigamma#c",
+    # SciPy's two-argument zeta returns NaN for nonreal z.
+    "zeta#c",
 }
 # These APIs require a scalar last argument.
 SCIPY_GROUPED: Final[dict[str, Callable[..., object]]] = {

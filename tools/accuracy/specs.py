@@ -2885,6 +2885,8 @@ def c_ellipj(re, im, m, i):
         u = mp.mpc(re, im)
         if i < 3:
             return mp.ellipfun(("sn", "cn", "dn")[i], u, m=m)
+        if not (abs(re) <= 1 and abs(im) <= 1 and 0.05 <= m <= 0.95):
+            raise ValueError("outside the validated amplitude domain")
         # exp(i am) = cn + i sn. The sampled rectangle stays on the principal branch.
         return -1j * mp.log(mp.ellipfun("cn", u, m=m) + 1j * mp.ellipfun("sn", u, m=m))
 
@@ -4183,6 +4185,8 @@ c_riemann_zeta = _c(mp.zeta)
 
 
 def c_zeta(re, im, q):
+    if im != 0 and q != 1:
+        raise ValueError("nonreal z requires q = 1")
     return c_riemann_zeta(re, im) if q == 1 else r_hurwitz_zeta(re, q)
 
 
@@ -5387,20 +5391,15 @@ for f, r, note in [
         complex=True,
         note=note,
     )
-for f, r in [
-    ("hankel_1", c_hankel1),
-    ("hankel_2", c_hankel2),
-    ("hankel_1e", c_hankel1e),
-    ("hankel_2e", c_hankel2e),
-]:
-    add(
-        f"{f}#real",
-        "v x",
-        lambda v, x, r=r: r(v, x, 0),
-        D(Int(-2, 2), LU(0.5, 20, 0), n=2000),
-        cpp=False,
-        complex=True,
-    )
+    if f.startswith("hankel_"):
+        add(
+            f"{f.removesuffix('#c')}#real",
+            "v x",
+            lambda v, x, r=r: r(v, x, 0),
+            D(Int(-2, 2), LU(0.5, 20, 0), n=2000),
+            cpp=False,
+            complex=True,
+        )
 add(
     "wright_bessel",
     "a b x",

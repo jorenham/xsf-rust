@@ -88,7 +88,7 @@ LINE_TIMEOUT: Final = 0.02
 # rounds of mutants of the flagged inputs
 NEAR_ROUNDS: Final = 3
 CACHE: Final = accuracy.CACHE / "fuzz-diff"
-IMAG: Final = {"im", "xi", "yi", "zi", "pi"}
+IMAG: Final = {"im", "xi", "yi", "zi", "pi", "ui"}
 # (of a random sign)
 SPECIAL: Final = (0.0, math.ulp(0), DBL_MIN, DBL_MAX, math.inf, math.nan)
 KINDS: Final = (
