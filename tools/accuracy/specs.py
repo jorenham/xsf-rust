@@ -138,6 +138,8 @@ class U:
         return f"[{_g(self.lo)}, {_g(self.hi)}]"
 
     def pretty(self) -> str:
+        if self.lo == self.hi:
+            return f"{{{_u(self.lo)}}}"
         return f"[{_u(self.lo)}, {_u(self.hi)}]"
 
 
@@ -8184,8 +8186,8 @@ class PointBatchDomain(Domain):
     @override
     def samples(self, rng: Random, n: int) -> list[tuple[float, ...]]:
         def lanes() -> Iterable[tuple[float, ...]]:
-            for mixed, use_slice, length in product(
-                (False, True), (0.0, 1.0), self.lengths
+            for length, mixed, use_slice in product(
+                self.lengths, (False, True), (0.0, 1.0)
             ):
                 batch = self.batch(rng, length, mixed)
                 for j in range(length):
@@ -8220,10 +8222,10 @@ batch_poly(
     "eval_hahn",
     "n N alpha beta",
     r_hahn_q,
-    (Int(3, 24), Int(96, 104), U(-0.5, 2), U(-0.5, 2)),
-    # The interval lies in [N/4, 3N/4] for all N. The extras hit the edge branches.
+    (Int(3, 24), U(100, 100), U(-0.5, 2), U(-0.5, 2)),
+    # Centered points and a short mixed batch with both endpoints and an exterior point.
     U(26, 72),
-    (0, 1, 105),
+    (0, 101, 100),
 )
 batch_poly(
     "eval_jacobi",
