@@ -1114,21 +1114,7 @@ fn test_elliprj_wide_span() {
 }
 
 #[test]
-#[expect(clippy::too_many_lines)]
 fn test_elliprj_wide_span_complex() {
-    let x = c64(-1e70, 1e-100);
-    let p2 = |k: i32| 2.0_f64.powi(k);
-    let t = ONE * p2(-300);
-    let w = c64(-p2(900), 1.0);
-    let [x1, x2, x3] = [(300, -100), (300, -900), (-150, -460)].map(|(j, k)| c64(-p2(j), p2(k)));
-    let x4 = c64(-1.75 * p2(-207), 1.125 * p2(-412));
-    let x5 = c64(-p2(-28), p2(-519));
-    let x6 = c64(-p2(24), 1.916_433_886_452_932_6e-261);
-    let x7 = c64(-1.871_947_571_772_804e-21, 7.334_545_347_385_581e-291);
-    let x8 = c64(-3.404_076_565_287_425e255, 3.569_679_440_543_941e-182);
-    let x9 = c64(-p2(-60), 1.25 * p2(-848));
-    let v = c64(-1e215, 1e-99);
-    let s = DENORM_MIN;
     // Arb
     xsref::assert_cases(
         |(x, y, z, p)| xsf::elliprj(x, y, z, p),
@@ -1185,6 +1171,30 @@ fn test_elliprj_wide_span_complex() {
                 ),
                 c64(7.033_083_592_633_553e170, -6.879_496_782_700_67e170),
             ),
+        ],
+    );
+}
+
+#[test]
+fn test_elliprj_wide_span_duplication() {
+    let x = c64(-1e70, 1e-100);
+    let p2 = |k: i32| 2.0_f64.powi(k);
+    let t = ONE * p2(-300);
+    let w = c64(-p2(900), 1.0);
+    let [x1, x2, x3] = [(300, -100), (300, -900), (-150, -460)].map(|(j, k)| c64(-p2(j), p2(k)));
+    let x4 = c64(-1.75 * p2(-207), 1.125 * p2(-412));
+    let x5 = c64(-p2(-28), p2(-519));
+    let x6 = c64(-p2(24), 1.916_433_886_452_932_6e-261);
+    let x7 = c64(-1.871_947_571_772_804e-21, 7.334_545_347_385_581e-291);
+    let x8 = c64(-3.404_076_565_287_425e255, 3.569_679_440_543_941e-182);
+    let x9 = c64(-p2(-60), 1.25 * p2(-848));
+    let v = c64(-1e215, 1e-99);
+    let s = DENORM_MIN;
+    // Arb
+    xsref::assert_cases(
+        |(x, y, z, p)| xsf::elliprj(x, y, z, p),
+        1e-15,
+        &[
             // `p = x` near the negative real axis, where `p + lam` of the duplication step cancels
             (
                 (x, x.conj(), ONE * 1e-170, x),
