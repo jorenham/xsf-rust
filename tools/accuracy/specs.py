@@ -1833,9 +1833,23 @@ def r_iv_ratio_c(v, x):
         return 1 - _iv_ratio(v, x)
 
 
+def _iv_ratio_arb(v, x):
+    return x.bessel_i(v, scaled=True) / x.bessel_i(v - 1, scaled=True)
+
+
 def r_iv_ratioinv(v, r):
     if r == 0:
         return mp.mpf(0)
+    if v >= 20 and r >= 15 / 16:
+        # Start near the large-x root. Mpmath's hypergeometric series can fail
+        # to converge at large orders even with this closer starting point.
+        x0 = (v - 0.5) / (1 - r)
+        try:
+            return _invert_pos(lambda x: _iv_ratio(v, x), r, x0)
+        except NoConvergence:
+            return _invert_pos(
+                lambda x: mp.mpf(_arb_ball(_iv_ratio_arb, (v, x), mp.mp.prec)), r, x0
+            )
     return _invert_pos(lambda x: _iv_ratio(v, x), r, v)
 
 
@@ -5437,7 +5451,21 @@ add(
 )
 for f, r in [("iv_ratio", r_iv_ratio), ("iv_ratio_c", r_iv_ratio_c)]:
     add(f, "v x", r, D(U(0.5, 20), U(0, 50)), D(LU(0.5, 1e4), LU(1e-300, 1e4)))
-add("iv_ratioinv", "v r", r_iv_ratioinv, D(U(0.5, 20), U(0, 1), n=2000), note="inv")
+add(
+    "iv_ratioinv",
+    "v r",
+    r_iv_ratioinv,
+    D(U(0.5, 20), U(0, 1), n=2000),
+    D(
+        sampler=lambda rng: (LU(20, 1e4).sample(rng), 1 - 2.0 ** -rng.randint(4, 52)),
+        label="v in [20, 1e4] (log), r = 1 - 2^-k, k in {4, ..., 52}",
+        pretty=f"{nobreak('v', IN, '[20, 10\u2074]')} (log), "
+        + nobreak(f"r = 1 {MINUS} 2\u207b\u1d4f (k {IN} {{4, {ELLIPSIS}, 52}})"),
+        n=2000,
+    ),
+    D(LU(20, 1e4), LU(1e-300, 1e-3), n=2000),
+    note="inv",
+)
 for i, r in enumerate([r_lmbda, r_lmbdap]):
     add(
         f"jahnke_emden_lambda.{i}",
