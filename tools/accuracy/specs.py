@@ -452,7 +452,8 @@ def _envelope(v, x):
 
 
 def _osc(f, v, x):
-    """Use the Bessel modulus as error scale in the oscillatory region x > |v|."""
+    """Use the Bessel modulus as error scale in the oscillatory region |x| > |v|."""
+    x = abs(x)
     return (f, _envelope(v, x)) if x > abs(v) else f
 
 
@@ -5335,6 +5336,14 @@ add(
 )
 
 section("Bessel functions")
+negative_bessel = D(Int(-100, 100), LU(0.1, 700, -1), n=2000)
+bessel_turning_point = D(
+    sampler=lambda r: (v := r.uniform(20, 1000), v + r.uniform(-3, 3) * math.cbrt(v)),
+    label="v in [20, 1000], x = v + t cbrt(v), t in [-3, 3]",
+    pretty=f"{nobreak('v', IN, '[20, 1000]')}, {nobreak('x = v + t \u221bv')}, "
+    + nobreak("t", IN, f"[{MINUS}3, 3]"),
+    n=2000,
+)
 for f, r, v, x_hi, note in [
     ("bessel_j", r_jv, U(-100, 100), 1e4, "osc"),
     ("bessel_y", r_yv, U(-100, 100), 1e4, "osc"),
@@ -5345,7 +5354,12 @@ for f, r, v, x_hi, note in [
     ("bessel_ie", r_ie, U(-100, 100), 1e8, ""),
     ("bessel_ke", r_ke, U(0, 100), 1e8, ""),
 ]:
-    add(f, "v x", r, D(U(0, 20), U(0, 50)), D(v, LU(1e-300, x_hi)), note=note)
+    domains = [D(U(0, 20), U(0, 50)), D(v, LU(1e-300, x_hi))]
+    if f in ("bessel_j", "bessel_i", "bessel_je", "bessel_ie"):
+        domains.append(negative_bessel)
+    if f in ("bessel_j", "bessel_y"):
+        domains.append(bessel_turning_point)
+    add(f, "v x", r, *domains, note=note)
 for f, r, note in [
     ("bessel_j#c", c_besselj, "osc_c"),
     ("bessel_y#c", c_bessely, "osc_c"),
@@ -5553,11 +5567,14 @@ add(
 
 section("Derivatives of Bessel functions", 3)
 for f, r in [("j", r_jvp), ("y", r_yvp), ("i", r_ivp), ("k", r_kvp)]:
+    domains = [D(U(0, 20), U(0, 50), Int(1, 3))]
+    if f in "ji":
+        domains.append(D(*negative_bessel.dists, Int(1, 3), n=negative_bessel.n))
     add(
         f"bessel_{f}_prime",
         "v x n",
         r,
-        D(U(0, 20), U(0, 50), Int(1, 3)),
+        *domains,
         cpp=False,
         note="osc" if f in "jy" else "",
     )
@@ -9412,7 +9429,10 @@ NOTES = {
     "zeros_c": "Ill-conditioned near the zeros.",
     "zeros": "Ill-conditioned near the zeros, where the largest errors are.",
     "harmonic_large": "Arb reference. The C++ loop can take linear time in the sampled range.",
-    "osc": r"For $`x > \lvert v\rvert`$: $`A = \sqrt{J_v(x)^2 + Y_v(x)^2}`$.",
+    "osc": (
+        r"For $`\lvert x\rvert > \lvert v\rvert`$: "
+        r"$`A = \sqrt{J_v(\lvert x\rvert)^2 + Y_v(\lvert x\rvert)^2}`$."
+    ),
     "neg": (
         r"Ill-conditioned for negative non-integer $`a`$ with large $`\lvert a\rvert`$, and near the "
         r"poles of $`\Gamma(a + b)`$ (or $`\Gamma(a + m)`$), where the largest errors are."
