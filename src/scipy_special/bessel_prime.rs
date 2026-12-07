@@ -41,6 +41,10 @@ where
 #[doc(alias = "jvp")]
 #[inline]
 pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
+    // Unlike in scipy, check the original order before shifting it on the negative real axis.
+    if T::REAL && z.into().re < 0.0 && v.is_finite() && v != v.trunc() {
+        return f64::NAN.into();
+    }
     bessel_diff_formula(v, n, |v| z.bessel_j(v), -1.0)
 }
 
@@ -71,6 +75,9 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
 #[doc(alias = "ivp")]
 #[inline]
 pub fn bessel_i_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
+    if T::REAL && z.into().re < 0.0 && v.is_finite() && v != v.trunc() {
+        return f64::NAN.into();
+    }
     // as in xsf, as a sum with a finite and an overflowing part can be inf where xsf is NaN
     bessel_diff_formula(v, n, |v| z.bessel_i_xsf(v), 1.0)
 }
