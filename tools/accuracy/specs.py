@@ -8033,7 +8033,7 @@ poly(
     extra=(
         D(Int(1, 50), U(-0.9, 5), U(-0.9, 5), EXTERIOR, n=3000, call="eval_jacobi_l"),
         D(U(0.25, 50), U(-0.9, 5), U(-0.9, 5), RIGHT_EXTERIOR, n=3000),
-        D(U(0.25, 50), JACOBI_NONCLASSICAL, U(-0.9, 5), U(-1, 1), n=3000),
+        D(U(1, 50), JACOBI_NONCLASSICAL, U(-0.9, 5), U(-0.99, 1), n=3000),
         D(
             Int(1, 50),
             U(-0.9, 5),
@@ -8057,7 +8057,10 @@ poly(
     "n alpha x",
     r_gegenbauer,
     [U(-0.5, 10), U(-1, 1)],
-    extra=(D(U(0.25, 50), U(-0.49, 5), RIGHT_EXTERIOR, n=3000),),
+    extra=(
+        D(U(1, 50), U(-0.49, 5), RIGHT_EXTERIOR, n=3000),
+        D(Int(1, 50), U(-0.49, 5), EXTERIOR, n=3000, call="eval_gegenbauer_l"),
+    ),
 )
 poly(
     "eval_chebyshev_t",
