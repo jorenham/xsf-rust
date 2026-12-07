@@ -851,6 +851,17 @@ fn test_hypu_b_near_int() {
 
 #[test]
 fn test_hypu_large_a() {
+    // Arb (jorenham/xsf-rust#3215)
+    for (a, b, x, expected) in [
+        (172.5, 60.5, 1e-5, 3.503_018_183_853_481e66),
+        (171.0, 10.5, 1.0, 1.395_373_811_907_109_8e-307),
+        (173.0, 2.000_000_000_000_000_4, 1e-15, 4.684_825_811_862_038_6e-297),
+        (178.0, 2.0, 3e-15, 9.515_965_500_716_105e-309),
+        (180.0, 11.0, 0.56, 5.7e-323),
+    ] {
+        xsref::np_assert_allclose!([xsf::hypu(a, b, x)], [expected], rtol = 1e-14);
+    }
+
     // mpmath; NaN in xsf
     let actual = xsf::hypu(79.2, 8.12, 3.28);
     xsref::np_assert_allclose!([actual], [2.837_981_244_377_152_2e-124], rtol = 1e-13);

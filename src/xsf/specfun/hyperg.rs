@@ -10,8 +10,8 @@ use super::hyp1f1_recurrence::{
 };
 use super::{SPECFUN_INF, cgama, gamma2, psi_spec};
 use crate::ext::{
-    Scaled, abs_gamma_ratio_dd, add_exp, fixed, gamma_quot, ln_abs_gamma_ratio_dd, ln_dd, ln_gamma,
-    mul_gamma_ratio,
+    Scaled, abs_gamma_ratio_dd, add_exp, exp_rounded_times, fixed, gamma_quot,
+    ln_abs_gamma_ratio_dd, ln_dd, ln_gamma, mul_gamma_ratio, quadpack::quad_unimodal,
 };
 use crate::numpy::sinc;
 use crate::utils::{
@@ -3105,6 +3105,25 @@ pub(crate) fn chgu(
         if id_ln > id {
             (hu, id, id_rec_result) = (u, id_ln, None);
             *md = 1;
+        }
+    }
+    // Unlike in xsf, retry DLMF 13.4.4 in y = ln(x t / s0) to resolve the small-x endpoint.
+    let retry = a_arg >= MAXGAM.floor() && (2.0..MAXGAM).contains(&b_arg) && x <= 1.0;
+    if retry
+        && (id < ID_MIN || !hu.is_normal())
+        && let Some((lg, _, _)) = ln_gamma(a_arg)
+    {
+        let s0 = b_arg - 1.0;
+        let b1 = b_arg - a_arg - 1.0;
+        let f = |y: f64| (s0 * (y - y.exp_m1()) + b1 * (x / (s0 * y.exp())).ln_1p()).exp();
+        let tol = 64.0 * f64::EPSILON;
+        let v = quad_unimodal(f, f64::NEG_INFINITY, f64::INFINITY, 0.0, s0.sqrt().recip(), tol);
+        let ln_scale = ln_dd(s0) * s0 - s0 - ln_dd(x) * s0 - lg;
+        if v.is_normal() && ln_scale.is_finite() {
+            let u = exp_rounded_times(ln_scale, Dd::new(v));
+            if id < ID_ACCEPT || hu.is_nan() || (u - hu).abs() > 8.0 * f64::EPSILON * hu.abs() {
+                (hu, id, *md) = (u, ID_MIN, 4);
+            }
         }
     }
     if id < ID_ACCEPT {
