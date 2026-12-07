@@ -14,21 +14,24 @@ const I: Complex64 = Complex64::new(0.0, 1.0);
 
 #[test]
 fn test_elliprc() {
-    let actual = [
-        xsf::elliprc(0.0, 0.25),
-        xsf::elliprc(2.25, 2.0),
-        xsf::elliprc(0.25, -2.0), // Cauchy principal value
-    ];
-    let expected = [PI, LN_2, 0.231_049_060_186_648_45];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
-
-    let actual = [xsf::elliprc(ZERO, I), xsf::elliprc(-I, I), xsf::elliprc(I, -ONE)];
-    let expected = [
-        c64(1.110_720_734_539_591_5, -1.110_720_734_539_591_5),
-        c64(1.226_084_956_907_219_9, -0.344_711_369_887_676_8),
-        c64(0.777_785_969_204_473_8, 0.198_324_849_934_287_73),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y)| xsf::elliprc(x, y),
+        1e-15,
+        &[
+            ((0.0, 0.25), PI),
+            ((2.25, 2.0), LN_2),
+            ((0.25, -2.0), 0.231_049_060_186_648_45), // Cauchy principal value
+        ],
+    );
+    xsref::assert_cases(
+        |(x, y)| xsf::elliprc(x, y),
+        1e-15,
+        &[
+            ((ZERO, I), c64(1.110_720_734_539_591_5, -1.110_720_734_539_591_5)),
+            ((-I, I), c64(1.226_084_956_907_219_9, -0.344_711_369_887_676_8)),
+            ((I, -ONE), c64(0.777_785_969_204_473_8, 0.198_324_849_934_287_73)),
+        ],
+    );
 
     assert_eq!(xsf::elliprc(1.0, INF), 0.0);
     assert!(xsf::elliprc(1.0, 0.0).is_nan());
@@ -37,54 +40,59 @@ fn test_elliprc() {
 
 #[test]
 fn test_elliprc_subnormal_huge() {
-    let actual = [
-        xsf::elliprc(1.0, 5e-324),
-        xsf::elliprc(1.0, -5e-324), // Cauchy principal value
-        xsf::elliprc(0.0, 1e-320),
-        xsf::elliprc(1e-320, 1e-320),
-        xsf::elliprc(1e300, 1e308),
-    ];
     // Arb
-    let expected = [
-        372.913_183_141_250_6,        // 372.91318314125057647
-        372.913_183_141_250_6,        // 372.91318314125057647
-        1.570_805_070_562_178e160,    // 1.5708050705621779667e160
-        1.000_005_566_455_136_3e160,  // 1.0000055664551362865e160
-        1.570_696_334_648_211_6e-154, // 1.5706963346482116368e-154
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y)| xsf::elliprc(x, y),
+        1e-15,
+        &[
+            ((1.0, 5e-324), 372.913_183_141_250_6), // 372.91318314125057647
+            // Cauchy principal value
+            ((1.0, -5e-324), 372.913_183_141_250_6), // 372.91318314125057647
+            ((0.0, 1e-320), 1.570_805_070_562_178e160), // 1.5708050705621779667e160
+            ((1e-320, 1e-320), 1.000_005_566_455_136_3e160), // 1.0000055664551362865e160
+            ((1e300, 1e308), 1.570_696_334_648_211_6e-154), // 1.5706963346482116368e-154
+        ],
+    );
 
-    // Arb: 286.75424458785220432 - 118.77749717634007236i
-    let actual = xsf::elliprc(c64(1.0, 1.0), c64(1e-320, 1e-320));
-    let expected = c64(286.754_244_587_852_2, -118.777_497_176_340_07);
-    xsref::np_assert_allclose!(&[actual], &[expected], rtol = 1e-15);
-
-    // Cauchy principal value, as the imaginary part of y is subnormal
-    // Arb: 6.8720984451488491504e149 + 4.6016926624554902025e148i
-    let actual = xsf::elliprc(c64(1e-300, 1e-300), c64(-1e-300, 1e-310));
-    let expected = c64(6.872_098_445_148_849e149, 4.601_692_662_455_49e148);
-    xsref::np_assert_allclose!(&[actual], &[expected], rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y)| xsf::elliprc(x, y),
+        1e-15,
+        &[
+            // Arb: 286.75424458785220432 - 118.77749717634007236i
+            (
+                (c64(1.0, 1.0), c64(1e-320, 1e-320)),
+                c64(286.754_244_587_852_2, -118.777_497_176_340_07),
+            ),
+            // Cauchy principal value, as the imaginary part of y is subnormal
+            // Arb: 6.8720984451488491504e149 + 4.6016926624554902025e148i
+            (
+                (c64(1e-300, 1e-300), c64(-1e-300, 1e-310)),
+                c64(6.872_098_445_148_849e149, 4.601_692_662_455_49e148),
+            ),
+        ],
+    );
 }
 
 #[test]
 fn test_elliprd() {
-    let actual = [xsf::elliprd(0.0, 2.0, 1.0), xsf::elliprd(2.0, 3.0, 4.0)];
-    let expected = [1.797_210_352_103_388_4, 0.165_105_272_942_610_54];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
-
-    let actual = [
-        xsf::elliprd(I, -I, c64(2.0, 0.0)),
-        xsf::elliprd(ZERO, I, -I),
-        xsf::elliprd(ZERO, c64(-1.0, 1.0), I),
-        xsf::elliprd(c64(-2.0, -1.0), -I, c64(-1.0, 1.0)),
-    ];
-    let expected = [
-        c64(0.659_338_541_542_197_7, 0.0),
-        c64(1.270_819_627_190_968_6, 2.781_112_015_952_057_7),
-        c64(-1.857_723_543_923_906, -0.961_934_508_888_385_6),
-        c64(1.824_902_739_370_380_5, -1.221_847_578_482_703_6),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprd(x, y, z),
+        1e-15,
+        &[((0.0, 2.0, 1.0), 1.797_210_352_103_388_4), ((2.0, 3.0, 4.0), 0.165_105_272_942_610_54)],
+    );
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprd(x, y, z),
+        1e-15,
+        &[
+            ((I, -I, c64(2.0, 0.0)), c64(0.659_338_541_542_197_7, 0.0)),
+            ((ZERO, I, -I), c64(1.270_819_627_190_968_6, 2.781_112_015_952_057_7)),
+            ((ZERO, c64(-1.0, 1.0), I), c64(-1.857_723_543_923_906, -0.961_934_508_888_385_6)),
+            (
+                (c64(-2.0, -1.0), -I, c64(-1.0, 1.0)),
+                c64(1.824_902_739_370_380_5, -1.221_847_578_482_703_6),
+            ),
+        ],
+    );
 
     assert_eq!(xsf::elliprd(1.0, 1.0, INF), 0.0);
     assert_eq!(xsf::elliprd(1.0, 1.0, 0.0), INF);
@@ -96,25 +104,24 @@ fn test_elliprd() {
 
 #[test]
 fn test_elliprd_subnormal() {
-    let actual = [
-        xsf::elliprd(1.0, 1.0, 5e-324),
-        xsf::elliprd(1e10, 1e20, 1e-320),
-        xsf::elliprd(5e-324, 0.0, 1.0),
-        xsf::elliprd(0.0, 1e-310, 1.0),
-    ];
     // Arb
-    let expected = [
-        1.349_674_138_362_959e162, // 1.3496741383629589148e162
-        3.000_016_699_365_409e145, // 3.0000166993654088595e145
-        1_117.818_990_965_431_6,   // 1117.8189909654315653
-        1_071.860_951_325_591,     // 1071.8609513255909195
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprd(x, y, z),
+        1e-15,
+        &[
+            ((1.0, 1.0, 5e-324), 1.349_674_138_362_959e162), // 1.3496741383629589148e162
+            ((1e10, 1e20, 1e-320), 3.000_016_699_365_409e145), // 3.0000166993654088595e145
+            ((5e-324, 0.0, 1.0), 1_117.818_990_965_431_6),   // 1117.8189909654315653
+            ((0.0, 1e-310, 1.0), 1_071.860_951_325_591),     // 1071.8609513255909195
+        ],
+    );
 
     // Arb: 9.5436373562855885717e161 - 9.5436373562855885717e161i
-    let actual = xsf::elliprd(ONE, I, c64(5e-324, 0.0));
-    let expected = c64(9.543_637_356_285_59e161, -9.543_637_356_285_59e161);
-    xsref::np_assert_allclose!(&[actual], &[expected], rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprd(x, y, z),
+        1e-15,
+        &[((ONE, I, c64(5e-324, 0.0)), c64(9.543_637_356_285_59e161, -9.543_637_356_285_59e161))],
+    );
 
     // Arb: 6.0720675992193185506e323
     assert_eq!(xsf::elliprd(0.0, 1.0, 5e-324), INF);
@@ -122,23 +129,24 @@ fn test_elliprd_subnormal() {
 
 #[test]
 fn test_elliprf() {
-    let actual = [xsf::elliprf(0.0, 1.0, 2.0), xsf::elliprf(2.0, 3.0, 4.0)];
-    let expected = [1.311_028_777_146_059_8, 0.584_082_841_677_151_7];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
-
-    let actual = [
-        xsf::elliprf(I, -I, ZERO),
-        xsf::elliprf(c64(-1.0, 1.0), I, ZERO),
-        xsf::elliprf(I, -I, c64(2.0, 0.0)),
-        xsf::elliprf(c64(-1.0, 1.0), I, c64(1.0, -1.0)),
-    ];
-    let expected = [
-        c64(1.854_074_677_301_371_9, 0.0),
-        c64(0.796_125_865_842_339_1, -1.213_856_669_836_496),
-        c64(1.044_144_565_406_436, 0.0),
-        c64(0.939_120_502_186_193_7, -0.532_962_520_186_352_7),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprf(x, y, z),
+        1e-15,
+        &[((0.0, 1.0, 2.0), 1.311_028_777_146_059_8), ((2.0, 3.0, 4.0), 0.584_082_841_677_151_7)],
+    );
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprf(x, y, z),
+        1e-15,
+        &[
+            ((I, -I, ZERO), c64(1.854_074_677_301_371_9, 0.0)),
+            ((c64(-1.0, 1.0), I, ZERO), c64(0.796_125_865_842_339_1, -1.213_856_669_836_496)),
+            ((I, -I, c64(2.0, 0.0)), c64(1.044_144_565_406_436, 0.0)),
+            (
+                (c64(-1.0, 1.0), I, c64(1.0, -1.0)),
+                c64(0.939_120_502_186_193_7, -0.532_962_520_186_352_7),
+            ),
+        ],
+    );
 
     assert_eq!(xsf::elliprf(1.0, INF, 1.0), 0.0);
     assert_eq!(xsf::elliprf(0.0, 1.0, 0.0), INF);
@@ -148,91 +156,97 @@ fn test_elliprf() {
 
     // K(m) = R_F(0, 1 - m, 1)
     for m in [-1e300, -1e10, -1.0, 0.0, 0.5, 0.99, 1.0 - 1e-12] {
-        xsref::np_assert_allclose!(
-            [xsf::elliprf(0.0, 1.0 - m, 1.0)],
-            [xsf::ellipk(m)],
-            rtol = 1e-15
-        );
+        let expected = xsf::ellipk(m);
+        assert!(expected.is_finite(), "{m}");
+        xsref::assert_close(xsf::elliprf(0.0, 1.0 - m, 1.0), expected, 1e-15, m);
     }
 }
 
 #[test]
 fn test_elliprf_yz_underflow() {
-    let actual = [
-        xsf::elliprf(0.0, 1e-300, 1e-70),
-        // with a correction of -4e-13 relative
-        xsf::elliprf(1e-320, 1e-300, 1e-70),
-        xsf::elliprf(0.0, 5e-324, 1e-20),
-    ];
     // Arb
-    let expected = [
-        2.661_835_800_554_351_6e37, // 2.6618358005543514484e37
-        2.661_835_800_553_351_4e37, // 2.6618358005533514540e37
-        3_505_804_793_918.700_7,    // 3505804793918.7007452
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprf(x, y, z),
+        1e-15,
+        &[
+            ((0.0, 1e-300, 1e-70), 2.661_835_800_554_351_6e37), // 2.6618358005543514484e37
+            // with a correction of -4e-13 relative
+            ((1e-320, 1e-300, 1e-70), 2.661_835_800_553_351_4e37), // 2.6618358005533514540e37
+            ((0.0, 5e-324, 1e-20), 3_505_804_793_918.700_7),       // 3505804793918.7007452
+        ],
+    );
 
     // Arb: 2.6601029326029515852e37 - 3.9269908169872415566e34i
-    let actual = xsf::elliprf(ZERO, c64(1e-300, 1e-300), c64(1e-70, 0.0));
-    let expected = c64(2.660_102_932_602_951_7e37, -3.926_990_816_987_241_3e34);
-    xsref::np_assert_allclose!(&[actual], &[expected], rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprf(x, y, z),
+        1e-15,
+        &[(
+            (ZERO, c64(1e-300, 1e-300), c64(1e-70, 0.0)),
+            c64(2.660_102_932_602_951_7e37, -3.926_990_816_987_241_3e34),
+        )],
+    );
 }
 
 #[test]
 fn test_elliprf_tiny_x_branch() {
     // the correction for x is sqrt(x) / (sqrt(y) sqrt(z)), not sqrt(x / (y z)), if
     // arg(y) + arg(z) > pi; mpmath (dps = 50): 109.73848232833850925 - 264.93213234591670474i
-    let actual = xsf::elliprf(c64(1e-312, 0.0), c64(-1e-295, 1e-295), c64(-1.0, 1.0));
-    let expected = c64(109.738_482_328_338_5, -264.932_132_345_916_7);
-    xsref::np_assert_allclose!(&[actual], &[expected], rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprf(x, y, z),
+        1e-15,
+        &[(
+            (c64(1e-312, 0.0), c64(-1e-295, 1e-295), c64(-1.0, 1.0)),
+            c64(109.738_482_328_338_5, -264.932_132_345_916_7),
+        )],
+    );
 }
 
 #[test]
 fn test_elliprf_subnormal_huge() {
-    let actual = [
-        xsf::elliprf(5e-324, 5e-324, 1.0),
-        xsf::elliprf(0.0, 5e-324, 1.0),
-        xsf::elliprf(1e-310, 1e-309, 1.0),
-        xsf::elliprf(1e-310, 1e-306, 1.0),
-        xsf::elliprf(1e308, 1e308, 1e308),
-    ];
     // Arb
-    let expected = [
-        372.913_183_141_250_6, // 372.91318314125057647
-        373.606_330_321_810_5, // 373.60633032181052178
-        356.860_921_336_291_6, // 356.86092133629160316
-        353.671_863_258_355_7, // 353.67186325835571219
-        1e-154,                // 9.9999999999999999451e-155
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprf(x, y, z),
+        1e-15,
+        &[
+            ((5e-324, 5e-324, 1.0), 372.913_183_141_250_6), // 372.91318314125057647
+            ((0.0, 5e-324, 1.0), 373.606_330_321_810_5),    // 373.60633032181052178
+            ((1e-310, 1e-309, 1.0), 356.860_921_336_291_6), // 356.86092133629160316
+            ((1e-310, 1e-306, 1.0), 353.671_863_258_355_7), // 353.67186325835571219
+            ((1e308, 1e308, 1e308), 1e-154),                // 9.9999999999999999451e-155
+        ],
+    );
 
     // Arb: 356.91746341227886450 - 0.60464862014200434676i
-    let actual = xsf::elliprf(c64(1e-310, 0.0), c64(0.0, 1e-309), ONE);
-    let expected = c64(356.917_463_412_278_9, -0.604_648_620_142_004_3);
-    xsref::np_assert_allclose!(&[actual], &[expected], rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprf(x, y, z),
+        1e-15,
+        &[(
+            (c64(1e-310, 0.0), c64(0.0, 1e-309), ONE),
+            c64(356.917_463_412_278_9, -0.604_648_620_142_004_3),
+        )],
+    );
 }
 
 #[test]
 fn test_elliprg() {
-    let actual = [
-        xsf::elliprg(0.0, 16.0, 16.0),
-        xsf::elliprg(2.0, 3.0, 4.0),
-        xsf::elliprg(0.0, 0.0796, 4.0),
-    ];
-    let expected = [PI, 1.725_503_028_069_227_8, 1.028_475_809_028_804];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
-
-    let actual = [
-        xsf::elliprg(ZERO, I, -I),
-        xsf::elliprg(c64(-1.0, 1.0), I, ZERO),
-        xsf::elliprg(-I, c64(-1.0, 1.0), I),
-    ];
-    let expected = [
-        c64(0.423_606_542_396_989_5, 0.0),
-        c64(0.446_605_916_770_183_74, 0.707_683_523_575_153_8),
-        c64(0.360_233_921_844_733_1, 0.403_486_234_017_221_1),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprg(x, y, z),
+        1e-15,
+        &[
+            ((0.0, 16.0, 16.0), PI),
+            ((2.0, 3.0, 4.0), 1.725_503_028_069_227_8),
+            ((0.0, 0.0796, 4.0), 1.028_475_809_028_804),
+        ],
+    );
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprg(x, y, z),
+        1e-15,
+        &[
+            ((ZERO, I, -I), c64(0.423_606_542_396_989_5, 0.0)),
+            ((c64(-1.0, 1.0), I, ZERO), c64(0.446_605_916_770_183_74, 0.707_683_523_575_153_8)),
+            ((-I, c64(-1.0, 1.0), I), c64(0.360_233_921_844_733_1, 0.403_486_234_017_221_1)),
+        ],
+    );
 
     assert_eq!(xsf::elliprg(0.0, 0.0, 0.0), 0.0);
     assert_eq!(xsf::elliprg(1.0, INF, 1.0), INF);
@@ -240,41 +254,52 @@ fn test_elliprg() {
 
     // E(m) = 2 R_G(0, 1 - m, 1)
     for m in [-1e300, -1e10, -1.0, 0.0, 0.5, 0.99, 1.0] {
-        xsref::np_assert_allclose!(
-            [2.0 * xsf::elliprg(0.0, 1.0 - m, 1.0)],
-            [xsf::ellipe(m)],
-            rtol = 1e-15
-        );
+        let expected = xsf::ellipe(m);
+        assert!(expected.is_finite(), "{m}");
+        xsref::assert_close(2.0 * xsf::elliprg(0.0, 1.0 - m, 1.0), expected, 1e-15, m);
     }
 }
 
 #[test]
 fn test_carlson_agm_opposite_sides() {
     // `sqrt(y) + sqrt(z)` cancels, as y and z are on opposite sides of the negative real axis
-    let actual = [
-        xsf::elliprg(ZERO, c64(-0.043_001, -4.6e-11), c64(-0.043, 4.6e-11)),
-        xsf::elliprf(ZERO, c64(-32.000_003, -1.3e-9), c64(-32.0, 1.3e-9)),
-    ];
     // Arb
-    let expected = [
-        // -1.1862926450000208018 - 0.16285503760200789828i
-        c64(-1.186_292_645_000_020_9, -0.162_855_037_602_007_9),
-        // 3.3508415252610557203 + 0.27752697069943702297i
-        c64(3.350_841_525_261_056, 0.277_526_970_699_437_05),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    // -1.1862926450000208018 - 0.16285503760200789828i
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprg(x, y, z),
+        1e-15,
+        &[(
+            (ZERO, c64(-0.043_001, -4.6e-11), c64(-0.043, 4.6e-11)),
+            c64(-1.186_292_645_000_020_9, -0.162_855_037_602_007_9),
+        )],
+    );
+    // Arb
+    // 3.3508415252610557203 + 0.27752697069943702297i
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprf(x, y, z),
+        1e-15,
+        &[(
+            (ZERO, c64(-32.000_003, -1.3e-9), c64(-32.0, 1.3e-9)),
+            c64(3.350_841_525_261_056, 0.277_526_970_699_437_05),
+        )],
+    );
 }
 
 #[test]
 fn test_elliprg_negligible_imag_huge() {
     // a negligible imaginary part doesn't prevent downscaling the huge arguments
-    let actual = xsf::elliprg(
-        c64(1.735_778_648_751_103e186, -3.309_532_202_948_146e-247),
-        c64(1.106_380_492_215_430_7e198, 2.695_124_182_909_526_7e-261),
-        c64(3.913_736_070_965_839e206, -6.593_607_292_907_775e-23),
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprg(x, y, z),
+        1e-15,
+        &[(
+            (
+                c64(1.735_778_648_751_103e186, -3.309_532_202_948_146e-247),
+                c64(1.106_380_492_215_430_7e198, 2.695_124_182_909_526_7e-261),
+                c64(3.913_736_070_965_839e206, -6.593_607_292_907_775e-23),
+            ),
+            c64(9.891_582_519_574_452e102, -8.332_346_327_267_998e-127),
+        )],
     );
-    let expected = c64(9.891_582_519_574_452e102, -8.332_346_327_267_998e-127);
-    xsref::np_assert_allclose!(&[actual], &[expected], rtol = 1e-15);
 }
 
 #[test]
@@ -282,25 +307,27 @@ fn test_carlson_huge_near_cut() {
     // tiny imaginary parts next to a negative real part are not negligible
     let p = |k| 2.0_f64.powi(k);
     let [x, y, z] = [c64(-p(450), p(-797)), c64(-p(450), -p(-797)), c64(1.0, f64::MIN_POSITIVE)];
-    let actual = [xsf::elliprf(x, y, z), xsf::elliprd(x, y, z), xsf::elliprg(x, y, z)];
-    let expected = [
-        c64(1.606_891_115_915_371_2e-65, 0.0),
-        c64(1.031_865_770_122_304_8e-135, 0.0),
-        c64(-2.330_509_388_214_315e70, 0.0),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-14);
+    xsref::assert_close(
+        [xsf::elliprf(x, y, z), xsf::elliprd(x, y, z), xsf::elliprg(x, y, z)],
+        [
+            c64(1.606_891_115_915_371_2e-65, 0.0),
+            c64(1.031_865_770_122_304_8e-135, 0.0),
+            c64(-2.330_509_388_214_315e70, 0.0),
+        ],
+        1e-14,
+        (x, y, z),
+    );
 
     let x = c64(p(260), DENORM_MIN);
     let z = c64(p(260), 0.0);
-    let actual = [
-        xsf::elliprj(x, ZERO, z, c64(-p(260), 1.0)),
-        xsf::elliprj(x, ZERO, z, c64(-p(260), -1.0)),
-    ];
-    let expected = [
-        c64(-9.343_569_646_112_14e-118, -9.343_569_646_112_14e-118),
-        c64(-9.343_569_646_112_14e-118, 9.343_569_646_112_14e-118),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-14);
+    xsref::assert_cases(
+        |pole| xsf::elliprj(x, ZERO, z, pole),
+        1e-14,
+        &[
+            (c64(-p(260), 1.0), c64(-9.343_569_646_112_14e-118, -9.343_569_646_112_14e-118)),
+            (c64(-p(260), -1.0), c64(-9.343_569_646_112_14e-118, 9.343_569_646_112_14e-118)),
+        ],
+    );
 }
 
 #[test]
@@ -331,66 +358,76 @@ fn test_carlson_huge_negligible_imag_finite() {
 
 #[test]
 fn test_elliprj() {
-    let actual = [
-        xsf::elliprj(0.0, 1.0, 2.0, 3.0),
-        xsf::elliprj(2.0, 3.0, 4.0, 5.0),
-        // Cauchy principal values
-        xsf::elliprj(2.0, 3.0, 4.0, -0.5),
-        xsf::elliprj(2.0, 3.0, 4.0, -5.0),
-        // "difficult arguments"
-        xsf::elliprj(
-            6.483_625_725_195_452e-8,
-            1.164_913_652_819_688_6e-27,
-            3.676_734_016_716_8e13,
-            0.493_704_617_023_468,
-        ),
-        xsf::elliprj(
-            14.375_105_857_849_121,
-            9.993_988_969_725_365e-11,
-            1.728_442_622_699_44e-26,
-            5.898_871_222_598_245e-6,
-        ),
-    ];
-    let expected = [
-        0.776_886_237_785_823_3,
-        0.142_975_796_671_567_54,
-        0.247_238_197_030_515_64,
-        -0.127_112_300_429_639_1,
-        8.634_269_206_442_419e-6,
-        829_774.142_480_162_7,
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 5e-15);
+    xsref::assert_cases(
+        |(x, y, z, p)| xsf::elliprj(x, y, z, p),
+        5e-15,
+        &[
+            ((0.0, 1.0, 2.0, 3.0), 0.776_886_237_785_823_3),
+            ((2.0, 3.0, 4.0, 5.0), 0.142_975_796_671_567_54),
+            // Cauchy principal values
+            ((2.0, 3.0, 4.0, -0.5), 0.247_238_197_030_515_64),
+            ((2.0, 3.0, 4.0, -5.0), -0.127_112_300_429_639_1),
+            // "difficult arguments"
+            (
+                (
+                    6.483_625_725_195_452e-8,
+                    1.164_913_652_819_688_6e-27,
+                    3.676_734_016_716_8e13,
+                    0.493_704_617_023_468,
+                ),
+                8.634_269_206_442_419e-6,
+            ),
+            (
+                (
+                    14.375_105_857_849_121,
+                    9.993_988_969_725_365e-11,
+                    1.728_442_622_699_44e-26,
+                    5.898_871_222_598_245e-6,
+                ),
+                829_774.142_480_162_7,
+            ),
+        ],
+    );
 
-    let actual = [
-        xsf::elliprj(c64(2.0, 0.0), c64(3.0, 0.0), c64(4.0, 0.0), c64(-1.0, 1.0)),
-        xsf::elliprj(I, -I, ZERO, c64(2.0, 0.0)),
-        xsf::elliprj(c64(-1.0, 1.0), c64(-1.0, -1.0), ONE, c64(2.0, 0.0)),
-        xsf::elliprj(I, -I, ZERO, c64(1.0, -1.0)),
-        xsf::elliprj(c64(-1.0, 1.0), c64(-1.0, -1.0), ONE, c64(-3.0, 1.0)),
-        // `x = y` are both real and conjugate (Arb)
-        xsf::elliprj(ONE, ONE, c64(2.0, 0.0), c64(-1.0, 1.0)),
-    ];
-    let expected = [
-        c64(0.136_139_458_277_705_35, -0.382_075_616_244_271_67),
-        c64(1.649_001_166_271_088_4, 0.0),
-        c64(0.941_483_588_412_202_4, 0.0),
-        c64(1.826_011_522_900_931_7, 1.229_066_190_864_347_2),
-        c64(-0.611_279_708_120_281_8, -1.068_403_839_000_680_7),
-        c64(0.104_049_921_394_109_93, -0.870_513_482_495_226_4),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z, p)| xsf::elliprj(x, y, z, p),
+        1e-15,
+        &[
+            (
+                (c64(2.0, 0.0), c64(3.0, 0.0), c64(4.0, 0.0), c64(-1.0, 1.0)),
+                c64(0.136_139_458_277_705_35, -0.382_075_616_244_271_67),
+            ),
+            ((I, -I, ZERO, c64(2.0, 0.0)), c64(1.649_001_166_271_088_4, 0.0)),
+            (
+                (c64(-1.0, 1.0), c64(-1.0, -1.0), ONE, c64(2.0, 0.0)),
+                c64(0.941_483_588_412_202_4, 0.0),
+            ),
+            ((I, -I, ZERO, c64(1.0, -1.0)), c64(1.826_011_522_900_931_7, 1.229_066_190_864_347_2)),
+            (
+                (c64(-1.0, 1.0), c64(-1.0, -1.0), ONE, c64(-3.0, 1.0)),
+                c64(-0.611_279_708_120_281_8, -1.068_403_839_000_680_7),
+            ),
+            // `x = y` are both real and conjugate (Arb)
+            (
+                (ONE, ONE, c64(2.0, 0.0), c64(-1.0, 1.0)),
+                c64(0.104_049_921_394_109_93, -0.870_513_482_495_226_4),
+            ),
+        ],
+    );
 
     // based on scipy/xsf#568: equal positive real arguments (mpmath)
     let half = c64(0.5, 0.0);
-    let actual = [
-        xsf::elliprj(half, half, half, c64(-2.0, 0.1)),
-        xsf::elliprj(ONE, ONE, ONE, c64(-1.0, -1e-3)),
-    ];
-    let expected = [
-        c64(-1.259_664_965_962_783_9, -1.226_063_044_216_320_5),
-        c64(-0.563_913_158_248_595, 1.665_754_193_026_62),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-14);
+    xsref::assert_cases(
+        |(x, y, z, p)| xsf::elliprj(x, y, z, p),
+        1e-14,
+        &[
+            (
+                (half, half, half, c64(-2.0, 0.1)),
+                c64(-1.259_664_965_962_783_9, -1.226_063_044_216_320_5),
+            ),
+            ((ONE, ONE, ONE, c64(-1.0, -1e-3)), c64(-0.563_913_158_248_595, 1.665_754_193_026_62)),
+        ],
+    );
 
     assert_eq!(xsf::elliprj(1.0, 1.0, 1.0, INF), 0.0);
     assert_eq!(xsf::elliprj(1.0, 1.0, INF, 1.0), 0.0);
@@ -401,33 +438,45 @@ fn test_elliprj() {
 #[test]
 fn test_elliprj_nearly_imaginary_duplicated() {
     // the duplication step keeps the real parts nonnegative where they cancel
-    let actual = xsf::elliprj(
-        c64(9.916_661_834_316_465e-77, -5.966_600_187_505_507e238),
-        c64(2.848_126_752_962_884_6e-29, 4.000_597_101_020_285_5e-234),
-        c64(4.782_444_515_529_445e-116, -5.405_461_544_153_664e21),
-        c64(9.584_517_345_332_541e93, 4.512_323_928_209_932_5e31),
+    xsref::assert_cases(
+        |(x, y, z, p)| xsf::elliprj(x, y, z, p),
+        1e-15,
+        &[(
+            (
+                c64(9.916_661_834_316_465e-77, -5.966_600_187_505_507e238),
+                c64(2.848_126_752_962_884_6e-29, 4.000_597_101_020_285_5e-234),
+                c64(4.782_444_515_529_445e-116, -5.405_461_544_153_664e21),
+                c64(9.584_517_345_332_541e93, 4.512_323_928_209_932_5e31),
+            ),
+            c64(7.528_467_325_907_695e-212, 7.670_796_004_575_693e-212),
+        )],
     );
-    let expected = c64(7.528_467_325_907_695e-212, 7.670_796_004_575_693e-212);
-    xsref::np_assert_allclose!(&[actual], &[expected], rtol = 1e-15);
 }
 
 #[test]
 fn test_carlson_huge_negligible_real() {
     // a negligible real part doesn't prevent downscaling the huge arguments (Arb)
     let (s, e) = (2.0_f64.powi(620), 2.0_f64.powi(-80));
-    let actual = [
-        xsf::elliprg(
-            c64(3.160_931_853_621_509e-222, 2.546_737_660_160_885_7e232),
-            c64(2.770_788_258_627_483_4e-250, 8.876_654_259_025_239e205),
-            c64(3.515_741_291_918_735e211, 9.916_737_044_917_146e-127),
-        ),
-        xsf::elliprg(c64(1e-308, s), c64(0.0, e * s), c64(s, -e * s)) / s.sqrt(),
-    ];
-    let expected = [
-        c64(5.642_182_268_591_743_5e115, 5.642_182_268_591_743_5e115),
-        c64(0.641_920_478_949_122_3, 0.265_892_168_345_759_3),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprg(x, y, z),
+        1e-15,
+        &[(
+            (
+                c64(3.160_931_853_621_509e-222, 2.546_737_660_160_885_7e232),
+                c64(2.770_788_258_627_483_4e-250, 8.876_654_259_025_239e205),
+                c64(3.515_741_291_918_735e211, 9.916_737_044_917_146e-127),
+            ),
+            c64(5.642_182_268_591_743_5e115, 5.642_182_268_591_743_5e115),
+        )],
+    );
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprg(x, y, z) / s.sqrt(),
+        1e-15,
+        &[(
+            (c64(1e-308, s), c64(0.0, e * s), c64(s, -e * s)),
+            c64(0.641_920_478_949_122_3, 0.265_892_168_345_759_3),
+        )],
+    );
 
     // but not if a real part is negative, where the terms of the arguments on both sides of the
     // cut cancel (Arb: 2^310 (-21.4746 + 9.20807i))
