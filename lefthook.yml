@@ -14,6 +14,10 @@ pre-commit:
       root: tools/
       glob: ["*.py", "*uv.lock", "*pyproject.toml"]
       run: uv run --locked ruff check && uv run --locked ruff format --check
+    - name: zizmor
+      glob: [".github/*.yml", ".github/**/*.yml"]
+      # the pedantic persona of the CI job, without its online audits and info lines
+      run: uv run --locked --project tools zizmor --offline --persona pedantic -q .github
 
 commit-msg:
   jobs:
