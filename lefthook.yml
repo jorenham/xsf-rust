@@ -7,6 +7,9 @@ pre-commit:
       run: cargo fmt --check
     - name: whitespace
       run: git diff --cached --check
+    - name: style
+      glob: "*.rs"
+      run: python3 tools/check_style.py
     - name: ruff
       root: tools/
       glob: ["*.py", "*uv.lock", "*pyproject.toml"]
