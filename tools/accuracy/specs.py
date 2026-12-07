@@ -54,6 +54,7 @@ COMPLEX_ARG_PAIRS: Final = {
     ("xr", "xi"): "x",
     ("yr", "yi"): "y",
     ("zr", "zi"): "z",
+    ("ur", "ui"): "u",
     ("pr", "pi"): "p",
     ("qr", "qi"): "q",
 }
@@ -2886,6 +2887,17 @@ def _ellipj(u, m):
         return sn, cn, dn, n * mp.pi + mp.atan2(s * sn, s * cn)
 
 
+def c_ellipj(re, im, m, i):
+    with wdps(xd(re, im)):
+        u = mp.mpc(re, im)
+        if i < 3:
+            return mp.ellipfun(("sn", "cn", "dn")[i], u, m=m)
+        if not (abs(re) <= 1 and abs(im) <= 1 and 0.05 <= m <= 0.95):
+            raise ValueError("outside the validated amplitude domain")
+        # exp(i am) = cn + i sn. The sampled rectangle stays on the principal branch.
+        return -1j * mp.log(mp.ellipfun("cn", u, m=m) + 1j * mp.ellipfun("sn", u, m=m))
+
+
 def r_hyp0f0(z):
     return mp.exp(z)
 
@@ -4176,6 +4188,15 @@ def _c(f):
     return ref
 
 
+c_riemann_zeta = _c(mp.zeta)
+
+
+def c_zeta(re, im, q):
+    if im != 0 and q != 1:
+        raise ValueError("nonreal z requires q = 1")
+    return c_riemann_zeta(re, im) if q == 1 else r_hurwitz_zeta(re, q)
+
+
 def c_wofz(z):
     return mp.exp(-z * z) * mp.erfc(-1j * z)
 
@@ -5172,6 +5193,14 @@ for i in range(4):
         D(LU(1e-3, 1e3, 0), Offset(1, LU(1e-16, 1), -1)),
         note="zeros_c" if i != 2 else "",
     )
+    add(
+        f"ellipj.{i}#c",
+        "ur ui m",
+        lambda re, im, m, i=i: c_ellipj(re, im, m, i),
+        D(U(-1, 1), U(-1, 1), U(0.05, 0.95), n=1000),
+        cpp=False,
+        complex=True,
+    )
 add(
     "ellipcel",
     "kc p a b",
@@ -5382,6 +5411,15 @@ for f, r, note in [
         complex=True,
         note=note,
     )
+    if f.startswith("hankel_"):
+        add(
+            f"{f.removesuffix('#c')}#real",
+            "v x",
+            lambda v, x, r=r: r(v, x, 0),
+            D(Int(-2, 2), LU(0.5, 20, 0), n=2000),
+            cpp=False,
+            complex=True,
+        )
 add(
     "wright_bessel",
     "a b x",
@@ -5596,6 +5634,14 @@ for f, r in [("hankel_1_prime", c_hankel1p), ("hankel_2_prime", c_hankel2p)]:
         D(U(-20, 20), U(-50, 50), U(-50, 50), Int(1, 3), n=5000),
         complex=True,
         cpp=False,
+    )
+    add(
+        f"{f}#real",
+        "v x n",
+        lambda v, x, n, r=r: r(v, x, 0, n),
+        D(Int(-2, 2), LU(0.5, 20, 0), Int(1, 3), n=2000),
+        cpp=False,
+        complex=True,
     )
 
 section("Spherical Bessel functions", 3)
@@ -8871,6 +8917,14 @@ add(
     cpp=False,
     note="arb",
 )
+add(
+    "scaled_expn#u32",
+    "n x",
+    r_scaled_expn,
+    D(Int(0, 20), LU(0.01, 50), n=2000, call="scaled_expn_u32"),
+    cpp=False,
+    note="arb",
+)
 for f, r in [("exp1", mp.e1), ("expi", mp.ei)]:
     add(f"{f}#c", "re im", _c(r), CZ, complex=True)
 
@@ -8908,6 +8962,31 @@ add(
     D(Offset(1, LU(1e-15, 1e3)), LU(1e-300, 1e300)),
 )
 add(
+    "zeta#c",
+    "re im q",
+    c_zeta,
+    D(
+        U(-3, 3),
+        U(-10, 10),
+        Int(1, 1),
+        n=2000,
+        label="re in [-3, 3], im in [-10, 10], q = 1",
+        pretty=f"{nobreak('Re z', IN, U(-3, 3).pretty())}, "
+        f"{nobreak('Im z', IN, U(-10, 10).pretty())}, q = 1",
+    ),
+    D(
+        U(1.5, 10),
+        Int(0, 0),
+        U(1.5, 5),
+        n=2000,
+        label="re in [1.5, 10], im = 0, q in [1.5, 5]",
+        pretty=f"{nobreak('Re z', IN, U(1.5, 10).pretty())}, Im z = 0, "
+        f"{nobreak('q', IN, U(1.5, 5).pretty())}",
+    ),
+    cpp=False,
+    complex=True,
+)
+add(
     "riemann_zeta",
     "x",
     r_riemann_zeta,
@@ -8918,7 +8997,7 @@ add(
 add(
     "riemann_zeta#c",
     "re im",
-    _c(mp.zeta),
+    c_riemann_zeta,
     CZ,
     D(U(-20, 20), LU(20, 1e3, 0), n=5000),
     complex=True,
@@ -9633,7 +9712,6 @@ NOT_COVERED = """\
 
 - Exact functions: `comb`, `comb_rep`, `factorial`, `multifactorial` (and `_checked`) on unsigned
   integers, where an error is a wrong integer, not a rounding error, and `round`, which is exact
-- Complex input: `zeta` (NaN for non-real `z`, unless `q = 1`, where it is `riemann_zeta`)
 - Other: `lanczos_sum_expg_scaled` (internal) and the `extended_*_error` metrics
 """
 

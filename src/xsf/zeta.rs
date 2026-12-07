@@ -811,6 +811,8 @@ pub fn riemann_zeta<T: ZetaArg>(z: T) -> T {
 ///
 /// $$ \zeta(z, q) = \sum_{k=0}^\infty (k + q)^{-z} $$
 ///
+/// - NaN if $z$ is nonreal and $q \ne 1$
+///
 /// # See also
 /// - [`riemann_zeta`]: Riemann zeta function $\zeta(z)$
 /// - [`zetac`]: Riemann zeta function minus one, $\zeta(x) - 1$
