@@ -646,9 +646,27 @@ xsref::tests! {
 
     // wofz
     test_wofz: "wofz", "cd-cd", |x| xsf::wofz(c64(x[0], x[1]));
+}
 
-    // voigt_profile
-    test_voigt_profile: "voigt_profile", "d_d_d-d", |x| xsf::voigt_profile(x[0], x[1], x[2]);
+#[test]
+fn test_voigt_profile() {
+    xsref::test("voigt_profile", "d_d_d-d", |x| xsf::voigt_profile(x[0], x[1], x[2]));
+
+    for (x, sigma, gamma, expected, rtol) in [
+        (1.0, 1e-310, 1.0, 0.159_154_943_091_895_35, 1e-14),
+        (1e-200, 0.0, 1e-200, 1.591_549_430_918_953_4e199, 1e-14),
+        (1e200, 0.0, 1e200, 1.591_549_430_918_953_4e-201, 1e-14),
+        (0.01, 0.0, 5.371e-315, 1.709_642_399_458e-311, 1e-14),
+        (7.3e-6, 0.0, 5.66401e-318, 3.383_204_672_939_748_8e-308, 1e-14),
+        (1e-309, 1e-310, 0.0, 7.694_598_626_702_641e287, 1e-14),
+        (2e-322, 5e-324, 0.0, 2.961_691_959_672_261_7e-25, 1e-14),
+        (0.0, 2.5e-309, 1e-310, 1.546_089_494_758_336e308, 1e-14),
+        (9.4e-155, 1e-164, 7.2e-157, 2.593_590_684_452_479_6e151, 1e-16),
+        // Master already has about 4e-14 relative error at this Gaussian input.
+        (3.788e-307, 1e-308, 0.0, 1.041_238_094_872_149_5e-4, 4e-14),
+    ] {
+        xsref::np_assert_allclose!([xsf::voigt_profile(x, sigma, gamma)], [expected], rtol = rtol);
+    }
 }
 
 #[test]
