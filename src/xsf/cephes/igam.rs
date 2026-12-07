@@ -28,9 +28,10 @@
 
 use core::f64::consts::{E, LN_2, TAU};
 
+use crate::ext::{ln_dd, ln_gamma_stirling};
 use crate::utils::{DENORM_MIN, LN_SQRT_TAU, SQRT_EPSILON, mul_exp, pow2};
-use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
-use crate::xsf::cephes::dd_real::two_sum;
+use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::gamma::GAMMA_STIRLING_CUTOFF;
 use crate::xsf::cephes::lanczos::{LANCZOS_G, lanczos_sum_expg_scaled};
 use crate::xsf::cephes::{erfc, gamma, lgam, lgam1p, rgamma};
@@ -389,13 +390,17 @@ fn igam_series_sum(a: f64, x: f64) -> (f64, bool) {
 }
 
 /// Compute igam using DLMF 8.11.4.
-fn igam_series(
+fn igam_series<const LOWER: bool>(
     a: f64,
     x: f64,
     dx: impl Fn() -> Option<f64>,
     fac: impl FnOnce(f64, f64) -> f64,
 ) -> f64 {
     let ax = fac(a, x);
+    if LOWER && ax < f64::MIN_POSITIVE {
+        // Unlike in xsf, recover lower tails when the prefactor is subnormal or zero.
+        return igam_series_underflow(a, x);
+    }
     if ax == 0.0 {
         return 0.0;
     }
@@ -405,6 +410,10 @@ fn igam_series(
         let res = asymptotic_series(a, x, dx().unwrap_or(0.0), IGAM);
         if res >= f64::MIN_POSITIVE {
             return res;
+        }
+        if LOWER {
+            let (m, e) = asymptotic_series_scaled(a, x, IGAM);
+            return mul_exp(m, e);
         }
     }
 
@@ -423,6 +432,30 @@ fn igam_series(
 
     // Unlike in xsf, add the density times the rate product residual.
     correct_rate_product(a, x, ans * ax / a, ax, dx)
+}
+
+#[cold]
+#[inline(never)]
+fn igam_series_underflow(a: f64, x: f64) -> f64 {
+    let far = x < 0.5 * a;
+    // Chernoff bound with margin below half the smallest subnormal.
+    if far && a * ((x / a).ln() + 1.0) - x < MINLOG - 1.0 {
+        return 0.0;
+    }
+    if a <= GAMMA_STIRLING_CUTOFF {
+        // Split x^a exp(-x) and apply the series and normalization before the final product.
+        let p = x.powf(a / 2.0) * (-x / 2.0).exp();
+        let (sum, _) = igam_series_sum(a, x);
+        return (sum * (rgamma(a) / a) * p) * p;
+    }
+    if far {
+        // Keep the low word of the log prefactor through the final rounding.
+        let e = ln_dd(x) * a - x - ln_gamma_stirling(Dd::new(a) + 1.0);
+        let (sum, _) = igam_series_sum(a, x);
+        return mul_exp(sum * e.lo.exp(), e.hi);
+    }
+
+    igam_exp_scaled(a, x).map_or(0.0, |(m, e)| mul_exp(m, e))
 }
 
 /// Compute igamc using DLMF 8.7.3. This is related to the series in
@@ -621,7 +654,7 @@ pub(crate) fn igam_with_fac(
         return 1.0 - igamc_with_fac(a, x, dx, fac);
     }
 
-    igam_series(a, x, dx, fac)
+    igam_series::<true>(a, x, dx, fac)
 }
 
 /// Complemented incomplete Gamma integral
@@ -695,7 +728,7 @@ pub(crate) fn igamc_with_fac(
     /* Everywhere else; see [2]. */
     if x > IGAMC_CF_MIN_X {
         if x < a {
-            1.0 - igam_series(a, x, dx, fac)
+            1.0 - igam_series::<false>(a, x, dx, fac)
         } else {
             igamc_continued_fraction(a, x, dx, fac)
         }
@@ -703,12 +736,12 @@ pub(crate) fn igamc_with_fac(
         // Unlike in xsf, reuse the logarithm computed for branch selection.
         let logx = x.ln();
         if -0.4 / logx < a {
-            1.0 - igam_series(a, x, dx, fac)
+            1.0 - igam_series::<false>(a, x, dx, fac)
         } else {
             igamc_series(a, x, logx)
         }
     } else if x * 1.1 < a {
-        1.0 - igam_series(a, x, dx, fac)
+        1.0 - igam_series::<false>(a, x, dx, fac)
     } else {
         igamc_series(a, x, x.ln())
     }
