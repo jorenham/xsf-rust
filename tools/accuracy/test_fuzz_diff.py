@@ -152,7 +152,11 @@ def test_lambertw_cut() -> None:
 
     def fails(name: str, args: tuple[float, ...]) -> object:
         # (an error string of `accuracy.ref_task`)
-        return "timeout" if 0 < abs(args[-1]) < fd.TINY else value(name, args)
+        return (
+            "ValueError: no convergence"
+            if 0 < abs(args[-1]) < fd.TINY
+            else value(name, args)
+        )
 
     for ctx in [
         contextlib.nullcontext(),
@@ -240,15 +244,21 @@ def test_report() -> None:
 
 
 def test_side_timeout() -> None:
-    # The limit at the cut is -pi*i, but the value at the point is +pi*i.
-    line: Line = ("log1p#c", (-2.0, -0.0))
+    # at any probe, as the limit at a cut can differ from the value at the point (-pi*i for log1p)
+    # or approach it slowly (I_v(z) ~ (z / 2)^v)
     value = fd._value
+    for line in [("log1p#c", (-2.0, -0.0)), ("bessel_i#c", (fd.TINY, 0.0, 0.0))]:
+        with mock.patch.object(fd, "_value", wraps=value) as spy:
+            fd._ref(line)
+        for p in [c.args[1] for c in spy.call_args_list]:
 
-    def offsets_time_out(name: str, args: tuple[float, ...]) -> object:
-        return value(name, args) if args == line[1] else "timeout"
+            def times_out(
+                name: str, args: tuple[float, ...], p: tuple[float, ...] = p
+            ) -> object:
+                return "timeout" if args == p else value(name, args)
 
-    with mock.patch.object(fd, "_value", side_effect=offsets_time_out):
-        assert fd._ref(line) == "timeout"
+            with mock.patch.object(fd, "_value", times_out):
+                assert fd._ref(line) == "timeout", (line, p)
 
 
 def setup_module() -> None:

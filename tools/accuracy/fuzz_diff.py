@@ -436,22 +436,26 @@ def _side(
     offsets of `SIDES` that agree (with the zero parts signed as at the larger), unless the other
     side agrees but `r`, the value at the point, does not (as at a branch point of z^TINY); else
     `r` (as near one of (1 - z)^0.01). Where the reference fails, or is the same non-real value on
-    both sides, that at the last offset. A timeout at the first offset is passed on."""
+    both sides, that at the last offset. A timeout is passed on."""
     last = r
     for i, d in enumerate(SIDES):
         s = _value(name, _sided(args, at, d))
-        if s == "timeout" and not i:
-            return s
         if not _finite(s):
-            return last
+            return s if s == "timeout" else last
         if i and _agree(last, s):
             t = _value(name, _sided(args, at, -SIDES[i - 1]))
+            if t == "timeout":
+                return t
             if _finite(t) and _agree(last, t) and not _agree(last, r):
                 return r
             # (the signs of a tiny part, which Arb can tell at the larger offset)
             return _signs(s, list(map(mp.sign, _mpfs(last))))
-        if i and mp.mpc(*_mpfs(s)).imag and s == _value(name, _sided(args, at, -d)):
-            return last
+        if i and mp.mpc(*_mpfs(s)).imag:
+            t = _value(name, _sided(args, at, -d))
+            if t == "timeout":
+                return t
+            if s == t:
+                return last
         last = s
     return r
 
