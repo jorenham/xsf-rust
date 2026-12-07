@@ -604,15 +604,13 @@ fn cyl_bessel_ke_c64(v: f64, z: C64) -> C64 {
 
 pub(crate) fn cyl_bessel_ke_f64(v: f64, x: f64) -> f64 {
     if x < 0.0 {
-        return f64::NAN;
+        f64::NAN
+    } else if x == 0.0 {
+        f64::INFINITY
+    } else {
+        let ke = cyl_bessel_ke_c64(v, c64(x, 0.0)).re;
+        cyl_bessel_overflow(cyl_bessel_ke_c64, 1.0, v.abs(), x, ke)
     }
-
-    if x == 0.0 {
-        return f64::INFINITY;
-    }
-
-    let ke = cyl_bessel_ke_c64(v, c64(x, 0.0)).re;
-    cyl_bessel_overflow(cyl_bessel_ke_c64, 1.0, v.abs(), x, ke)
 }
 
 /// The most orders below `v` at which `cyl_bessel_overflow` starts its recurrence.
@@ -951,19 +949,15 @@ fn cyl_bessel_k_overflows(v: f64, z: C64, scaled: bool) -> bool {
 
 pub(crate) fn cyl_bessel_k_f64(v: f64, z: f64) -> f64 {
     if z < 0.0 {
-        return f64::NAN;
+        f64::NAN
+    } else if z == 0.0 {
+        f64::INFINITY
+    } else if real_k_underflows(v, z) {
+        0.0
+    } else {
+        let k = cyl_bessel_k_c64(v, c64(z, 0.0)).re;
+        cyl_bessel_overflow(cyl_bessel_k_c64, 1.0, v.abs(), z, k)
     }
-
-    if z == 0.0 {
-        return f64::INFINITY;
-    }
-
-    if real_k_underflows(v, z) {
-        return 0.0;
-    }
-
-    let k = cyl_bessel_k_c64(v, c64(z, 0.0)).re;
-    cyl_bessel_overflow(cyl_bessel_k_c64, 1.0, v.abs(), z, k)
 }
 
 /// Unlike in xsf, use a strict underflow bound for `K_v(x)` from `cosh(t) >= 1 + t^2 / 2`
@@ -987,13 +981,14 @@ fn cyl_bessel_je_f64(v: f64, x: f64) -> f64 {
         // The large-order expansion has already declined. For |x| <= 1, the AMOS power series
         // subtracts zero from its real exponent for kode = 2. Unlike in xsf, skip the second AMOS
         // call there and keep the scaled result if cephes returns NaN.
-        return if x.abs() <= 1.0 {
+        if x.abs() <= 1.0 {
             bessel_j_cephes_or(v, x, je)
         } else {
             cyl_bessel_j_amos(v, x)
-        };
+        }
+    } else {
+        cyl_bessel_jy_overflow(cyl_bessel_je_c64, v, x, je)
     }
-    cyl_bessel_jy_overflow(cyl_bessel_je_c64, v, x, je)
 }
 
 fn cyl_bessel_ye_c64(v: f64, z: C64) -> C64 {
@@ -1042,11 +1037,11 @@ fn normal_scaled_axis_k(n: f64, y: f64, decay: f64) -> Option<(f64, f64)> {
 
 fn cyl_bessel_ye_f64(v: f64, x: f64) -> f64 {
     if let Some(y) = real_bessel_y_override(v, x) {
-        return y;
+        y
+    } else {
+        let ye = cyl_bessel_ye_c64(v, c64(x, 0.0)).re;
+        cyl_bessel_jy_overflow(cyl_bessel_ye_c64, v, x, ye)
     }
-
-    let ye = cyl_bessel_ye_c64(v, c64(x, 0.0)).re;
-    cyl_bessel_jy_overflow(cyl_bessel_ye_c64, v, x, ye)
 }
 
 fn scaled_bessel(
@@ -1842,10 +1837,7 @@ fn real_bessel_j_override(v: f64, x: f64) -> Option<f64> {
 }
 
 pub(crate) fn cyl_bessel_j_f64(v: f64, x: f64) -> f64 {
-    if let Some(j) = real_bessel_j_override(v, x) {
-        return j;
-    }
-    cyl_bessel_j_amos(v, x)
+    real_bessel_j_override(v, x).unwrap_or_else(|| cyl_bessel_j_amos(v, x))
 }
 
 fn cyl_bessel_j_amos(v: f64, x: f64) -> f64 {
@@ -2091,10 +2083,10 @@ pub(crate) fn cyl_bessel_y_f64(v: f64, x: f64) -> f64 {
     // Unlike in xsf, apply the shared overflow recovery once, to the raw result.
     let res = cyl_bessel_y_kode(v, c64(x, 0.0), 1);
     if res.re.is_nan() {
-        return crate::xsf::cephes::yv(v, x);
+        crate::xsf::cephes::yv(v, x)
+    } else {
+        cyl_bessel_y_overflow(v, x, res.re)
     }
-
-    cyl_bessel_y_overflow(v, x, res.re)
 }
 
 // Bessel J

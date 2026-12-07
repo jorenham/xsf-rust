@@ -174,21 +174,21 @@ pub fn fdtridfd(dfn: f64, p: f64, f: f64) -> f64 {
 pub fn bdtrik(y: f64, n: f64, p: f64) -> f64 {
     if !((0.0..=1.0).contains(&y) && (0.0..f64::INFINITY).contains(&n) && (0.0..=1.0).contains(&p))
     {
-        return f64::NAN;
-    }
-    // the CDF is 0 below k = n if p = 1
-    if y > 0.0 && (y == 1.0 || p == 1.0) {
-        return n;
-    }
-    // The CDF `betaincc(k + 1, n - k, p)` increases from (1 - p)^n at k = 0 to 1 at k = n, beyond
-    // which it stays 1.
-    // Also require n - k to round to n throughout the skipped interval.
-    let lower = if n - DISCRETE_K_MIN == n {
-        DISCRETE_K_MIN
+        f64::NAN
+    } else if y > 0.0 && (y == 1.0 || p == 1.0) {
+        // the CDF is 0 below k = n if p = 1
+        n
     } else {
-        f64::MIN_POSITIVE
-    };
-    invert_betainc(y, true, lower, n, 1.0 - p, p, |k| ((n - k).max(0.0), k + 1.0))
+        // The CDF `betaincc(k + 1, n - k, p)` increases from (1 - p)^n at k = 0 to 1 at k = n,
+        // beyond which it stays 1.
+        // Also require n - k to round to n throughout the skipped interval.
+        let lower = if n - DISCRETE_K_MIN == n {
+            DISCRETE_K_MIN
+        } else {
+            f64::MIN_POSITIVE
+        };
+        invert_betainc(y, true, lower, n, 1.0 - p, p, |k| ((n - k).max(0.0), k + 1.0))
+    }
 }
 
 /// Inverse of [`bdtr`](crate::bdtr) with respect to `n`

@@ -24,15 +24,16 @@ use crate::xsf::tools::{bracket_root_for_cdf_inversion, find_root_chandrupatla};
 #[inline]
 pub fn gdtria(p: f64, b: f64, x: f64) -> f64 {
     if x == 0.0 {
-        return f64::NAN;
-    }
-    if b == 0.0 && p == 0.0 {
+        f64::NAN
+    } else if b == 0.0 && p == 0.0 {
         if x.is_infinite() && x > 0.0 {
-            return f64::NAN;
+            f64::NAN
+        } else {
+            0.0
         }
-        return 0.0;
+    } else {
+        gammaincinv(b, p) / x
     }
-    gammaincinv(b, p) / x
 }
 
 /// Inverse of [`gdtr`](crate::gdtr) with respect to `x`
