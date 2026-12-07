@@ -126,10 +126,14 @@ const LOGGAMMA_TAYLOR_COEFFS: [f64; 23] = [
 ];
 
 /// `xsf::detail::loggamma_taylor`
-#[inline(never)]
 pub(crate) fn loggamma_taylor<T: Num>(z: T) -> T {
     let z = z - 1.0;
     z * z.evalpoly(&LOGGAMMA_TAYLOR_COEFFS)
+}
+
+#[inline(never)]
+fn cloggamma_taylor(z: C64) -> C64 {
+    loggamma_taylor(z)
 }
 
 /// `xsf::detail::zlog1` from `xsf/zlog1.h` (original author: Josh Wilson, 2016)
@@ -179,11 +183,11 @@ pub(crate) fn cloggamma(z: C64) -> C64 {
     }
     // Unlike in xsf, compare squared distances to avoid hypot rounding at the Taylor cutoff.
     if (z - 1.0).norm_sqr() < LOGGAMMA_TAYLOR_RADIUS_SQ {
-        return loggamma_taylor(z);
+        return cloggamma_taylor(z);
     }
     if (z - 2.0).norm_sqr() < LOGGAMMA_TAYLOR_RADIUS_SQ {
         // Recurrence relation and the Taylor series around 1.
-        return zlog1_c64(z - 1.0) + loggamma_taylor(z - 1.0);
+        return zlog1_c64(z - 1.0) + cloggamma_taylor(z - 1.0);
     }
     if z.re < 0.1 {
         // Reflection formula; see Proposition 3.1 in [1]
@@ -244,8 +248,9 @@ fn rgamma_magnitude_overflows(z: C64, log_magnitude: f64) -> bool {
 
 #[inline]
 pub(super) fn gamma_complex<const RECIPROCAL: bool>(z: C64) -> C64 {
+    const MIN_HEIGHT: f64 = 32.0;
     let ordinary: fn(C64) -> C64 = if RECIPROCAL { crgamma } else { cgamma };
-    if z.im.abs() >= 32.0 {
+    if z.im.abs() >= MIN_HEIGHT {
         gamma_stirling(z, RECIPROCAL, ordinary)
     } else {
         ordinary(z)
@@ -255,12 +260,14 @@ pub(super) fn gamma_complex<const RECIPROCAL: bool>(z: C64) -> C64 {
 // Unlike in xsf, carry the Stirling residuals into the exponential.
 #[cold]
 fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
-    // Bound the phase and skip magnitudes beyond MAXLOG - MINLOG with margin.
-    if !z.is_finite() || z.linf_norm() > pow2(20) {
+    // Bound the phase and leave margin beyond MAXLOG - MINLOG for the estimate.
+    const MAX_COORDINATE: f64 = pow2(20);
+    const LOG_MAGNITUDE_CUTOFF: f64 = 1500.0;
+    if !z.is_finite() || z.linf_norm() > MAX_COORDINATE {
         return ordinary(z);
     }
     let logz = z.ln();
-    if ((z.re - 0.5) * logz.re - z.im * logz.im - z.re).abs() > 1500.0 {
+    if ((z.re - 0.5) * logz.re - z.im * logz.im - z.re).abs() > LOG_MAGNITUDE_CUTOFF {
         return ordinary(z);
     }
     let (log_abs, phase) = stirling_dd(z);
