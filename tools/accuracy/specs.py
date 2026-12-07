@@ -5013,7 +5013,7 @@ ERF_STRIPS = (
         sampler=erf_diagonal,
         label="|z| in [20, 100], |arg(|Re z| + i |Im z|) - pi/4| <= 0.01",
         pretty=nobreak("|z|", IN, "[20, 100]")
-        + "<br>|arg(|Re z| + i |Im z|) − π/4| ≤ 0.01",
+        + f"<br>|arg(|Re z| + i |Im z|) {MINUS} {_u(math.pi)}/4| \u2264 0.01",
         n=2000,
     ),
     D(
