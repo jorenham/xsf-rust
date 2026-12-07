@@ -1308,7 +1308,7 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
     }
     let x = z.re.abs();
     let cut = z.re < 0.0;
-    // H2 at real z from J and Y at |x| (DLMF 10.4.6, 10.11.1-2)
+    // H2 at real z from J and Y at |x| (DLMF 10.4.3, 10.4.6, 10.11.1-2)
     let h2_from_jy = |(j, y): (f64, f64)| {
         let mut value = if cut {
             let (s, c) = (cephes_sinpi(v), cephes_cospi(v));
@@ -1367,7 +1367,13 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
         }
         // Unlike in xsf, recover H2 from J and Y where only AMOS overflows.
         if m == 2 && x <= 1.0 && log_leading + 0.5 * x < MAXLOG - BESSEL_Y_OVERFLOW_LOG_MARGIN {
-            return h2_from_jy((cyl_bessel_j_f64(v, x), cyl_bessel_y_f64(v, x)));
+            let (j, y) = (cyl_bessel_j_f64(v, x), cyl_bessel_y_f64(v, x));
+            // H2_(-v)(x e^(pi i)) = e^(-2 pi i v) H2_v(x) + 2 J_v(x), without cancellation
+            return if cut && sign < 0 {
+                rotate(c64(j, -y), -2.0 * v) + 2.0 * j
+            } else {
+                h2_from_jy((j, y))
+            };
         }
     }
     set_error_and_nan(ierr_to_sferr(nz, ierr), &mut cy);
