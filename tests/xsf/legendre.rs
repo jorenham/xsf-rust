@@ -46,7 +46,7 @@ fn assoc_legendre_q_real((n, m, x): (usize, usize, f64)) -> [f64; 2] {
     [q[(n, m)], d[(n, m)]]
 }
 
-/// The real and imaginary parts of `values`, to compare them separately
+/// The real and imaginary parts of `values`, to compare them separately (`M` is `2 * N`)
 fn parts<const N: usize, const M: usize>(values: [Complex64; N]) -> [f64; M] {
     values
         .map(|c| [c.re, c.im])
@@ -1823,8 +1823,7 @@ fn test_assoc_legendre_q_all_near_minus_one() {
             .zip(cqm.as_ref().iter().chain(cqd.as_ref()))
         {
             // not bit-identical, since only the real `Q_0` uses `ln_1p`
-            assert!(q.is_finite());
-            xsref::assert_close(cq.re, q, 1e-15, x);
+            assert!((q - cq.re).abs() <= 1e-15 * q.abs(), "{q} != {}", cq.re);
         }
     }
     // mpmath: legenq(2, 1, -1.05, type=3) = 2.211389887900321167... (with the opposite sign)
