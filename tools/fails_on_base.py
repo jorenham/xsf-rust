@@ -76,11 +76,11 @@ def run_on_base(merge_base: str, head: str) -> subprocess.CompletedProcess[str] 
             loose.git("worktree", "remove", "--force", work)
 
 
-def summarize(summary: str) -> None:
+def summarize(summary: str, title: str = "Tests on the base") -> None:
     print(summary)
     if output := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(output).open("a", encoding="utf-8") as fh:
-            fh.write(f"## Tests on the base\n\n{summary}")
+            fh.write(f"## {title}\n\n{summary}")
 
 
 def main(argv: list[str]) -> int:

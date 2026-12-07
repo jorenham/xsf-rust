@@ -1,0 +1,29 @@
+name: libm-wobble
+permissions: {}
+
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  libm-wobble:
+    runs-on: ubuntu-latest
+    name: Tests with libm an ulp off
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # the merge commit and its first parent, the base tip
+          fetch-depth: 2
+          persist-credentials: false
+
+      # warns about tests that fail when libm results are an ulp off, but passed at the base tip
+      - run: python3 tools/libm_wobble.py HEAD^1

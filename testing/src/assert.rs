@@ -1,7 +1,22 @@
 use core::fmt::Debug;
+use std::env;
+use std::sync::LazyLock;
 
 use crate::xsref::same_class;
 use crate::{TestOutput, TestOutputValue, extended_relative_error};
+
+/// `rtol`, but at least `sqrt(EPSILON)` if it is positive and `LIBM_WOBBLE` is set
+///
+/// There, `tools/libm_wobble.py` moves the results of libm by up to an ulp, and a check fails only
+/// if it loses half of the digits.
+pub fn wobble_rtol(rtol: f64) -> f64 {
+    static WOBBLE: LazyLock<bool> = LazyLock::new(|| env::var_os("LIBM_WOBBLE").is_some());
+    if *WOBBLE && rtol > 0.0 {
+        rtol.max(f64::EPSILON.sqrt())
+    } else {
+        rtol
+    }
+}
 
 /// Asserts that `actual` is `expected`
 ///
@@ -10,6 +25,7 @@ use crate::{TestOutput, TestOutputValue, extended_relative_error};
 /// must be finite, with an extended relative error (norm-wise if complex) of at most `rtol`.
 #[track_caller]
 pub fn assert_close<T: TestOutput>(actual: T, expected: T, rtol: f64, input: impl Debug) {
+    let rtol = wobble_rtol(rtol);
     let equal = |a: T::Value, e: T::Value| {
         (a.parts().into_iter().zip(e.parts()))
             .all(|(a, e)| a.to_bits() == e.to_bits() || a.is_nan() && e.is_nan())

@@ -47,6 +47,10 @@ diff-coverage *args:
 fails-on-base *args:
     python3 tools/fails_on_base.py "$@"
 
+[positional-arguments]
+libm-wobble *args:
+    python3 tools/libm_wobble.py "$@"
+
 [working-directory("tools")]
 lint-py:
     uv run ruff check
