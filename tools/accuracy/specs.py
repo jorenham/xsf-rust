@@ -24,14 +24,15 @@ from fractions import Fraction
 from functools import cache
 from itertools import accumulate, islice, product
 from random import Random
-from types import FunctionType
+from types import FunctionType, SimpleNamespace
 from typing import Any, ClassVar, Final, Protocol, override
 
 import flint
+import gmpy2
 import mpmath as mp
 import numpy as np
 from binary32 import F32_MAX, F32_TINY, as_f32
-from mpmath.libmp import NoConvergence
+from mpmath.libmp import NoConvergence, dps_to_prec
 
 DBL_MAX: Final = 1.7976931348623157e308
 DPS: Final = 50  # the working digits of every reference
@@ -2521,7 +2522,7 @@ def _mathieu_radial(odd, kind, m, q, z, derivative=False):
 # Wave Functions" (1957), which SciPy uses.
 
 
-def _sw_rows(m, n, g2, L):
+def _sw_rows(m, n, g2, L, ctx=mp.mp):
     """The rows (a, b, c) of the recurrence a e_(l-2) + (b - cv) e_l + c e_(l+2) = 0 of the
     coefficients e_l of P_l^m in the angular function (DLMF 30.8.1) with gamma^2 = g2, for
     l = n - 2 floor((n - m) / 2), ..., L: -A_k, B_k + gamma^2, and -C_k of DLMF 30.8.3 with
@@ -2530,7 +2531,7 @@ def _sw_rows(m, n, g2, L):
     for l in range(m + (n - m) % 2, L + 1, 2):
         ll = l * (l + 1)
         a = g2 * ((l - m - 1) * (l - m)) / ((2 * l - 3) * (2 * l - 1))
-        b = ll + g2 * (1 - mp.mpf(2 * (ll - 1 + m * m)) / ((2 * l - 1) * (2 * l + 3)))
+        b = ll + g2 * (1 - ctx.mpf(2 * (ll - 1 + m * m)) / ((2 * l - 1) * (2 * l + 3)))
         c = g2 * ((l + m + 1) * (l + m + 2)) / ((2 * l + 3) * (2 * l + 5))
         rows.append((a, b, c))
     return rows
@@ -2562,11 +2563,11 @@ def _sw_guess(rows, i):
             lo = x
 
 
-def _sw_coef(rows, i, cv):
+def _sw_coef(rows, i, cv, ctx=mp.mp):
     """The coefficients e_l of `_sw_rows` with e_n = 1 (row i), from the ratios e_l / e_(l+2)
     below n (upward) and e_l / e_(l-2) above n (downward), which are the stable directions; and
     the Newton step f / f' of the residual f(cv) of row i, which is zero at an eigenvalue."""
-    e = [mp.mpf(1)] * len(rows)
+    e = [ctx.mpf(1)] * len(rows)
     r = dr = 0  # the ratio, and its derivative w.r.t. cv
     for j in range(i):
         a, b, c = rows[j]
@@ -2590,7 +2591,7 @@ def _sw_coef(rows, i, cv):
     return e, f / df
 
 
-def _sw_cv(m, n, g2):
+def _sw_cv(m, n, g2, ctx=mp.mp):
     """The characteristic value of SciPy, lambda_n^m(gamma^2) + gamma^2 of DLMF 30.3 with
     gamma^2 = g2, the coefficients e_l of `_sw_coef`, and their last degree L.
 
@@ -2598,29 +2599,29 @@ def _sw_cv(m, n, g2):
     eigenvalues are simple, and ordered like at gamma = 0, where they are l (l + 1). The
     truncation at L is doubled until e_L is negligible."""
     i = (n - m) // 2
-    tol = mp.mpf(10) ** -(mp.mp.dps + 10)
+    tol = ctx.mpf(10) ** -(ctx.dps + 10)
     # e_(l+2) / e_l ~ -g2 / (4 l^2) (DLMF 30.8.7), so e_L is of the order of (c e / (2 L))^L
-    k, c, cv = 4, float(mp.sqrt(abs(g2))), None
+    k, c, cv = 4, float(ctx.sqrt(abs(g2))), None
     while (n + 2 * k) * math.log10((n + 2 * k) / (1.4 * (1 + c))) < (
-        mp.mp.dps + 12 + 2 * m * math.log10(n + 2 * k)
+        ctx.dps + 12 + 2 * m * math.log10(n + 2 * k)
     ):
         k += 1
     while True:
         L = n + 2 * k
-        rows = _sw_rows(m, n, g2, L)
+        rows = _sw_rows(m, n, g2, L, ctx)
         if cv is None:
-            cv = mp.mpf(_sw_guess(rows, i))
+            cv = ctx.mpf(_sw_guess(rows, i))
         for _ in range(30):
-            e, step = _sw_coef(rows, i, cv)
+            e, step = _sw_coef(rows, i, cv, ctx)
             cv -= step
-            if abs(step) <= 1000 * mp.eps * max(1, abs(cv)):
+            if abs(step) <= 1000 * ctx.eps * max(1, abs(cv)):
                 break
         else:
             raise NoConvergence
         if abs(e[-1]) * math.perm(L + m, 2 * m) <= tol * max(map(abs, e)):
             break
         k *= 2
-    d = mp.sqrt(tol) * max(1, abs(cv))
+    d = ctx.sqrt(tol) * max(1, abs(cv))
     if (_sw_count(rows, cv - d), _sw_count(rows, cv + d)) != (i, i + 1):
         raise NoConvergence
     return cv, e, L
@@ -9273,6 +9274,12 @@ for odd, f, r in [
 
 section("Spheroidal wave functions")
 SW_N = 20  # the largest n; must match `SEGV_N` of the dump programs
+# the context of `_sw_cv` for the samplers: mpmath's at 30 digits, but in gmpy2, which also rounds
+# each operation correctly, and is faster
+_SW_PREC: Final = dps_to_prec(30)
+_SW_GMPY: Final = SimpleNamespace(
+    dps=30, mpf=gmpy2.mpfr, sqrt=gmpy2.sqrt, eps=math.ldexp(1.0, 1 - _SW_PREC)
+)
 
 
 def sw_domain(kd: int, c: Dist, x: Dist | None = None, cv: bool = False) -> Domain:
@@ -9283,8 +9290,9 @@ def sw_domain(kd: int, c: Dist, x: Dist | None = None, cv: bool = False) -> Doma
         n, m = nm_nonneg(r, SW_N)
         args = [m, n, c.sample(r)]
         if cv:
-            with mp.workdps(30):
-                args.append(float(_sw_cv(m, n, kd * mp.mpf(args[2]) ** 2)[0]))
+            with gmpy2.context(precision=_SW_PREC):
+                g2 = kd * gmpy2.mpfr(args[2]) ** 2
+                args.append(float(_sw_cv(m, n, g2, _SW_GMPY)[0]))
         return args if x is None else [*args, x.sample(r)]
 
     dists = [("c", c)] if x is None else [("c", c), ("x", x)]

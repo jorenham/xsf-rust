@@ -28,10 +28,11 @@ package = false
 preset = "strict"
 search-path = ["accuracy", "tables"]
 
-# the references are unannotated: they take and return untyped mpmath numbers
+# the references are unannotated: they take and return untyped mpmath numbers, and gmpy2 has no stubs
 [[tool.pyrefly.sub-config]]
 matches = "accuracy/specs.py"
 errors = { implicit-any-parameter = false, implicit-any-lambda = false }
+replace-imports-with-any = ["gmpy2"]
 
 # the SciPy versions are lambdas of the untyped arguments of a spec
 [[tool.pyrefly.sub-config]]
