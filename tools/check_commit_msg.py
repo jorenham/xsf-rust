@@ -29,7 +29,7 @@ MAX_SUBJECT = 60
 AI = re.compile(r"claude|anthropic|codex|openai|copilot", re.IGNORECASE)
 # a whole line such as "Generated with Codex" or "🤖 Generated with [Claude Code](URL)"
 FOOTER = re.compile(
-    rf"\W*Generated with \[?(?:{AI.pattern})\b[\w ]*\]?(?:\(\S*\))?", re.IGNORECASE
+    rf"\W*Generated with \[?(?:{AI.pattern})(?: Code)?\]?(?:\(\S*\))?", re.IGNORECASE
 )
 # GitHub's closing keywords (close, closes, closed, fix, ..., resolved), then a reference to an
 # issue of any repository

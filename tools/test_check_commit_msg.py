@@ -24,6 +24,7 @@ class CommitMsg(unittest.TestCase):
             ("S\n\n\U0001f916 Generated with [Claude Code](u)\n", False, [FOOTER]),
             ("S\n\nGenerated with numpy\n", False, []),
             ("S\n\nData generated with OpenAI-compatible tools\n", False, []),
+            ("S\n\nGenerated with Copilot disabled\n", False, []),
             ("S\n\nFixes: scipy/scipy#1\n", False, [CLOSING]),
             ("S\n\ncloses https://github.com/scipy/xsf/issues/2\n", False, [CLOSING]),
             ("S\n\nResolved jorenham/xsf-rust#3\n", False, [CLOSING]),
