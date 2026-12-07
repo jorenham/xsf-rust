@@ -2978,6 +2978,16 @@ pub fn besselpoly(a: f64, lambda: f64, v: f64) -> f64 {
 
 /* Integrals of bessel functions */
 
+/// Returns `prefactor * exp(x)` without premature overflow.
+fn rescale_i0_integral(prefactor: f64, x: f64) -> f64 {
+    if x > 725.0 {
+        // Both integrals already overflow at x = 725.
+        f64::INFINITY
+    } else {
+        mul_exp(prefactor, x)
+    }
+}
+
 /// For nonzero `x`, the K0 integral is NaN when `compute_k0` is false.
 fn itika(x: f64, compute_k0: bool) -> (f64, f64) {
     // =======================================================
@@ -3054,7 +3064,13 @@ fn itika(x: f64, compute_k0: bool) -> (f64, f64) {
             ti += A[k - 1] * r;
         }
         let rc1 = 1.0 / (TAU * x).sqrt();
-        ti *= rc1 * x.exp();
+        let ex = x.exp();
+        // Unlike in xsf, avoid premature overflow when exp(x) overflows.
+        ti = if ex.is_infinite() {
+            rescale_i0_integral(ti * rc1, x)
+        } else {
+            ti * (rc1 * ex)
+        };
     }
 
     // Unlike in xsf, skip the K0 integral for negative arguments, where it is undefined.
@@ -3354,7 +3370,13 @@ fn ittika(x: f64, compute_k0: bool) -> (f64, f64) {
             tti += C[k - 1] * r;
         }
         let rc = x * (TAU * x).sqrt();
-        tti = tti * x.exp() / rc;
+        let numerator = tti * x.exp();
+        // Unlike in xsf, avoid premature overflow when the numerator overflows.
+        tti = if numerator.is_infinite() {
+            rescale_i0_integral(tti / rc, x)
+        } else {
+            numerator / rc
+        };
     }
     // Unlike in xsf, skip the K0 integral for negative arguments, where it is undefined.
     if !compute_k0 {
