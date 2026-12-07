@@ -1,8 +1,7 @@
 use core::f64::consts::{FRAC_PI_4, PI};
 
-use num_complex::c64;
+use num_complex::{Complex, c64};
 use xsf::{expn, scaled_expn};
-use xsref::np_assert_allclose;
 
 use crate::DENORM_MIN;
 
@@ -16,19 +15,20 @@ xsref::tests! {
 
 #[test]
 fn test_expn_real_order() {
+    let expn = |(nu, x): (f64, f64)| expn(nu, x);
     // Arb expint at the exact binary64 inputs.
-    for (nu, x, expected) in [
-        (-4.25, 0.625, 415.142_802_694_386_26),
-        (4.501, 1.001, 0.077_408_854_698_667_4),
-        (1e3, DENORM_MIN, 0.001_001_001_001_001_001),
-        (-182.0, 5.0, 8.113_543_971_230_344e205),
-        (-2.4e3, 900.0, 1.422_882_411_241_720_2e-21),
-    ] {
-        let got = expn(nu, x);
-        assert!((got / expected - 1.0).abs() <= 2e-15, "nu={nu}, x={x}: {got} != {expected}");
-    }
-    assert_eq!(expn(190.0, 738.3), DENORM_MIN);
-    assert_eq!(expn(-3.7e3, 1.8e3), 0.0);
+    xsref::assert_cases(
+        expn,
+        2e-15,
+        &[
+            ((-4.25, 0.625), 415.142_802_694_386_26),
+            ((4.501, 1.001), 0.077_408_854_698_667_4),
+            ((1e3, DENORM_MIN), 0.001_001_001_001_001_001),
+            ((-182.0, 5.0), 8.113_543_971_230_344e205),
+            ((-2.4e3, 900.0), 1.422_882_411_241_720_2e-21),
+        ],
+    );
+    xsref::assert_cases(expn, 0.0, &[((190.0, 738.3), DENORM_MIN), ((-3.7e3, 1.8e3), 0.0)]);
 }
 
 #[test]
@@ -40,69 +40,84 @@ fn test_expn_integer_literal() {
 #[test]
 fn test_scaled_expn_values() {
     // Arb x * exp(x) * expint(nu, x), evaluated at the exact binary64 inputs.
-    for (nu, x, expected) in [
-        (-4.25, 0.625, 484.743_039_306_793_66),
-        (-4.25, 5.5, 2.460_312_436_734_665),
-        (-0.999, 1e-150, 7.076_467_674_993_274e149),
-        (-0.5, 1e-208, 8.862_269_254_527_58e103),
-        (-1e-16, 1e-300, 1.000_000_000_000_069),
-        (0.0, 0.5, 1.0),
-        (0.0, 2.0, 1.0),
-        (0.499, 1e-320, 3.695_905_450_769_115e-160),
-        (0.5, DENORM_MIN, 3.939_737_305_158_755e-162),
-        (0.999, 1e-300, 9.941_125_899_225_451e-298),
-        (1.001, 1e-300, 4.985_229_770_928_985e-298),
-        (1.0, 1.0, 0.596_347_362_323_194_1),
-        (1.0, 1000.0, 0.999_001_994_023_880_7),
-        (1.5, 1e300, 1.0),
-        (1.999, 1.0, 0.403_790_365_847_193_5),
-        (2.0, 0.5, 0.269_272_341_879_067_4),
-        (2.001, 1.0, 0.403_514_991_320_278_5),
-        (4.501, 1.001, 0.210_840_237_024_340_43),
-        (1000.0, 1.5, 0.001_499_248_125_946_602_7),
-        (-999.5, 1000.0, 39.798_300_323_997_15),
-        (-999.5, 1001.0, 38.837_512_178_539_534),
-        (-1000.0, 1100.0, 10.139_399_538_168_739),
-    ] {
-        let got = scaled_expn(nu, x);
-        assert!((got / expected - 1.0).abs() <= 2e-15, "nu={nu}, x={x}: {got} != {expected}");
-    }
+    xsref::assert_cases(
+        |(nu, x): (f64, f64)| scaled_expn(nu, x),
+        2e-15,
+        &[
+            ((-4.25, 0.625), 484.743_039_306_793_66),
+            ((-4.25, 5.5), 2.460_312_436_734_665),
+            ((-0.999, 1e-150), 7.076_467_674_993_274e149),
+            ((-0.5, 1e-208), 8.862_269_254_527_58e103),
+            ((-1e-16, 1e-300), 1.000_000_000_000_069),
+            ((0.0, 0.5), 1.0),
+            ((0.0, 2.0), 1.0),
+            ((0.499, 1e-320), 3.695_905_450_769_115e-160),
+            ((0.5, DENORM_MIN), 3.939_737_305_158_755e-162),
+            ((0.999, 1e-300), 9.941_125_899_225_451e-298),
+            ((1.001, 1e-300), 4.985_229_770_928_985e-298),
+            ((1.0, 1.0), 0.596_347_362_323_194_1),
+            ((1.0, 1000.0), 0.999_001_994_023_880_7),
+            ((1.5, 1e300), 1.0),
+            ((1.999, 1.0), 0.403_790_365_847_193_5),
+            ((2.0, 0.5), 0.269_272_341_879_067_4),
+            ((2.001, 1.0), 0.403_514_991_320_278_5),
+            ((4.501, 1.001), 0.210_840_237_024_340_43),
+            ((1000.0, 1.5), 0.001_499_248_125_946_602_7),
+            ((-999.5, 1000.0), 39.798_300_323_997_15),
+            ((-999.5, 1001.0), 38.837_512_178_539_534),
+            ((-1000.0, 1100.0), 10.139_399_538_168_739),
+        ],
+    );
 }
 
 #[test]
 fn test_scaled_expn_special_values() {
     let inf = f64::INFINITY;
     let nan = f64::NAN;
-    for (nu, x) in [(1.0, -0.5), (1.0, -inf), (nan, 0.0), (nan, inf), (2.0, nan)] {
-        assert!(scaled_expn(nu, x).is_nan());
-    }
-    for (nu, x, expected) in [
-        (2.5, -0.0, 0.0),
-        (1.0, 0.0, 0.0),
-        (0.5, 0.0, 0.0),
-        (0.0, 0.0, 1.0),
-        (-2.0, 0.0, inf),
-        (1.5, DENORM_MIN, 2.0 * DENORM_MIN),
-        (1e308, 1e308, 0.5),
-        (-2.0, 1e-200, inf),
-        (-2.0, inf, 1.0),
-        (inf, 0.0, 0.0),
-        (inf, 1.0, 0.0),
-        (-inf, 1.0, inf),
-        (-inf, inf, 1.0),
-    ] {
-        assert_eq!(scaled_expn(nu, x).to_bits(), expected.to_bits(), "nu={nu}, x={x}");
-    }
+    let scaled_expn = |(nu, x): (f64, f64)| scaled_expn(nu, x);
+    xsref::assert_nan(scaled_expn, &[(1.0, -0.5), (1.0, -inf), (nan, 0.0), (nan, inf), (2.0, nan)]);
+    xsref::assert_cases(
+        scaled_expn,
+        0.0,
+        &[
+            ((2.5, -0.0), 0.0),
+            ((1.0, 0.0), 0.0),
+            ((0.5, 0.0), 0.0),
+            ((0.0, 0.0), 1.0),
+            ((-2.0, 0.0), inf),
+            ((1.5, DENORM_MIN), 2.0 * DENORM_MIN),
+            ((1e308, 1e308), 0.5),
+            ((-2.0, 1e-200), inf),
+            ((-2.0, inf), 1.0),
+            ((inf, 0.0), 0.0),
+            ((inf, 1.0), 0.0),
+            ((-inf, 1.0), inf),
+            ((-inf, inf), 1.0),
+        ],
+    );
+}
+
+/// `exp1(z)` as `[re, im]`, to check each part on its own
+fn exp1_parts(z: Complex<f64>) -> [f64; 2] {
+    let w = xsf::exp1(z);
+    [w.re, w.im]
 }
 
 #[test]
 fn test_exp1_c64_negative_real_cut() {
     // the sign of `Im z` picks the side of the cut, also for `|z| >= 40` (continued fraction)
-    for x in [-39.0, -40.0, -100.0] {
-        for y in [0.0, -0.0] {
-            assert_eq!(xsf::exp1(c64(x, y)).im, -core::f64::consts::PI.copysign(y));
-        }
-    }
+    xsref::assert_cases(
+        |z| xsf::exp1(z).im,
+        0.0,
+        &[
+            (c64(-39.0, 0.0), -PI),
+            (c64(-39.0, -0.0), PI),
+            (c64(-40.0, 0.0), -PI),
+            (c64(-40.0, -0.0), PI),
+            (c64(-100.0, 0.0), -PI),
+            (c64(-100.0, -0.0), PI),
+        ],
+    );
 }
 
 #[test]
@@ -117,8 +132,8 @@ fn test_exp1_c64_near_negative_real_cut() {
         (-40.125, 0.24, -1_580_841_922_636_904.8),
         (-40.0, 0.99, -4_961_908_935_273_592.0),
     ] {
-        for (y, im) in [(-y, im), (y, -im)] {
-            np_assert_allclose!([xsf::exp1(c64(x, y)).im], [im], rtol = 1e-15);
+        for (z, im) in [(c64(x, -y), im), (c64(x, y), -im)] {
+            xsref::assert_close(xsf::exp1(z).im, im, 1e-15, z);
         }
     }
 }
@@ -132,14 +147,15 @@ fn test_exp1_c64_near_negative_real_cut_exp_overflow() {
         (-709.8, below_one, -1.397_299_739_654_388e305, 2.169_427_256_952_295e305),
         (-709.8, 1.0, -1.397_299_739_654_387_9e305, 2.169_427_256_952_295_3e305),
     ] {
-        for (y, im) in [(y, im), (-y, -im)] {
-            let res = xsf::exp1(c64(x, y));
-            np_assert_allclose!([res.re, res.im], [re, im], rtol = 1e-15);
+        for (z, im) in [(c64(x, y), im), (c64(x, -y), -im)] {
+            xsref::assert_close(exp1_parts(z), [re, im], 1e-15, z);
         }
     }
-    for (y, im) in [(0.0, -PI), (-0.0, PI)] {
-        assert_eq!(xsf::exp1(c64(-710.0, y)).im, im);
-    }
+    xsref::assert_cases(
+        |z| xsf::exp1(z).im,
+        0.0,
+        &[(c64(-710.0, 0.0), -PI), (c64(-710.0, -0.0), PI)],
+    );
     // `y / x` is subnormal (Arb)
     for (x, y, im) in [
         (-750.0, 1.48e-321, 100.780_067_417_471_7),
@@ -147,8 +163,8 @@ fn test_exp1_c64_near_negative_real_cut_exp_overflow() {
         (-710.0, 5e-310, -3.141_435_330_014_711_5),
         (-1417.0, 3.152_929_657_504_704e-305, 5.528_728_815_880_115e307),
     ] {
-        for (y, im) in [(y, im), (-y, -im)] {
-            np_assert_allclose!([xsf::exp1(c64(x, y)).im], [im], rtol = 1e-15);
+        for (z, im) in [(c64(x, y), im), (c64(x, -y), -im)] {
+            xsref::assert_close(xsf::exp1(z).im, im, 1e-15, z);
         }
     }
 }
@@ -156,22 +172,20 @@ fn test_exp1_c64_near_negative_real_cut_exp_overflow() {
 #[test]
 fn test_exp1_below_twice_maxlog_subnormal_fraction() {
     // `1 / z` is subnormal, so rotating it before `exp(-x)` loses the real part (mpmath; the subnormal costs bits)
-    let res = xsf::exp1(c64(-1_419.565_425_786_768, 1.241_672_507_613_542e308));
-    np_assert_allclose!([res.re], [6.731_329_597_421_645e291], rtol = 2e-15);
-    assert_eq!(res.im, f64::NEG_INFINITY);
+    let z = c64(-1_419.565_425_786_768, 1.241_672_507_613_542e308);
+    xsref::assert_close(exp1_parts(z), [6.731_329_597_421_645e291, f64::NEG_INFINITY], 2e-15, z);
 }
 
 #[test]
 fn test_expi_exp1_beyond_exp_overflow() {
     // `exp(712)` overflows, but `Ei(712)` and `E1(-712 + i)` do not (Arb)
-    np_assert_allclose!([xsf::expi(712.0)], [2.321_680_084_105_211_5e306], rtol = 1e-15);
+    xsref::assert_close(xsf::expi(712.0), 2.321_680_084_105_211_5e306, 1e-15, 712.0);
     for (x, y, re, im) in [
         (-712.0, 1.0, -1.257_154_343_466_966_8e306, 1.951_858_270_179_216_4e306),
         (-716.6, 3.0 * FRAC_PI_4, 1.617_350_753_780_958_3e308, 1.628_036_603_138_279_5e308),
     ] {
-        for (y, im) in [(y, im), (-y, -im)] {
-            let res = xsf::exp1(c64(x, y));
-            np_assert_allclose!([res.re, res.im], [re, im], rtol = 1e-15);
+        for (z, im) in [(c64(x, y), im), (c64(x, -y), -im)] {
+            xsref::assert_close(exp1_parts(z), [re, im], 1e-15, z);
         }
     }
 }
