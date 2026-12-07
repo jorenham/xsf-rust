@@ -45,10 +45,20 @@ fn test_polygamma() {
         rtol = 0.0
     );
 
-    // Arb references where gamma(n + 1) and zeta(n + 1, x) leave the binary64 range (#3084).
-    np_assert_allclose!(
-        [xsf::polygamma(170, 100.0), xsf::polygamma(200, 100.0)],
-        [-8.884_119_378_185_605e-36, -9.125_424_691_096_223e-28],
-        rtol = 1e-14
-    );
+    // Arb references for factors that leave the binary64 range (#3084, #3159).
+    for (n, x, expected) in [
+        (170, 100.0, -8.884_119_378_185_605e-36),
+        (200, 100.0, -9.125_424_691_096_223e-28),
+        (200, -99.5, -3.353_932_707_986_727e-28),
+        (172, -0.5, -7.337_003_656_221_51e280),
+        (170, -1024.5, -6.408_780_393_654_047e-208),
+        (170, -76.5, -6.947_109_342_848_36e-17),
+        (54, -765_186.5, -8.081_179_934_258_315e-249),
+    ] {
+        let actual = xsf::polygamma(n, x);
+        assert!(
+            xsref::extended_relative_error(actual, expected) <= 1e-14,
+            "({n}, {x}): {actual:e} vs {expected:e}"
+        );
+    }
 }
