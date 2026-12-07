@@ -154,19 +154,17 @@ pub fn inv_boxcox1p(y: f64, lambda: f64) -> f64 {
     if lambda == 0.0 {
         return y.exp_m1();
     }
-
     let lambda_y = lambda * y;
     if lambda_y.abs() < SQRT_F64_MIN_POSITIVE {
-        return y.exp_m1();
-    }
-
-    if lambda_y <= CANCELLING_LAMBDA_Y {
-        return inv_boxcox_boundary(y, lambda, lambda_y, 1.0);
-    }
-    let log_term = if lambda_y < f64::MAX {
-        lambda_y.ln_1p()
+        y.exp_m1()
+    } else if lambda_y <= CANCELLING_LAMBDA_Y {
+        inv_boxcox_boundary(y, lambda, lambda_y, 1.0)
     } else {
-        (1.0_f64.copysign(lambda) * (y + 1.0 / lambda)).ln() + lambda.abs().ln()
-    };
-    (log_term / lambda).exp_m1()
+        let log_term = if lambda_y < f64::MAX {
+            lambda_y.ln_1p()
+        } else {
+            (1.0_f64.copysign(lambda) * (y + 1.0 / lambda)).ln() + lambda.abs().ln()
+        };
+        (log_term / lambda).exp_m1()
+    }
 }

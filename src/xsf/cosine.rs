@@ -160,15 +160,14 @@ fn cosine_invcdf_poly_approx(s: f64) -> f64 {
 pub fn cosine_cdf(x: f64) -> f64 {
     // Compute the CDF of the standard cosine distribution.
     if x >= M_PI64 {
-        return 1.0;
+        1.0
+    } else if x < -M_PI64 {
+        0.0
+    } else if x < -1.6 {
+        cosine_cdf_pade_approx_at_neg_pi(x)
+    } else {
+        0.5 + (x + x.sin()) / (2.0 * M_PI64)
     }
-    if x < -M_PI64 {
-        return 0.0;
-    }
-    if x < -1.6 {
-        return cosine_cdf_pade_approx_at_neg_pi(x);
-    }
-    0.5 + (x + x.sin()) / (2.0 * M_PI64)
 }
 
 // The CDF of the cosine distribution is

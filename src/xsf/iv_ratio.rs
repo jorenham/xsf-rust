@@ -98,36 +98,29 @@ where
 /// - [`bessel_i`](crate::bessel_i): Modified Bessel function of the first kind $I_v(z)$
 #[must_use]
 pub fn iv_ratio(v: f64, x: f64) -> f64 {
-    if v.is_nan() || x.is_nan() {
-        return f64::NAN;
-    }
-    if v < 0.5 || x < 0.0 {
-        return f64::NAN;
-    }
-    if v.is_infinite() && x.is_infinite() {
+    if v.is_nan() || x.is_nan() || v < 0.5 || x < 0.0 {
+        f64::NAN
+    } else if v.is_infinite() && x.is_infinite() {
         // There is not a unique limit as both v and x tends to infinity.
-        return f64::NAN;
-    }
-    if x == 0.0 {
-        return x; // keep sign of x because iv_ratio is an odd function
-    }
-    if v.is_infinite() {
-        return 0.0;
-    }
-    if x.is_infinite() {
-        return 1.0;
-    }
-    if v == 0.5 {
+        f64::NAN
+    } else if x == 0.0 {
+        x // keep sign of x because iv_ratio is an odd function
+    } else if v.is_infinite() {
+        0.0
+    } else if x.is_infinite() {
+        1.0
+    } else if v == 0.5 {
         // Closed-form solution for v = 0.5: iv_ratio(0.5, x) = tanh(x)
-        return x.tanh();
+        x.tanh()
+    } else {
+        let (ret, terms) = iv_ratio_cf::<f64>(v, x, false);
+        if terms == 0 {
+            // failed to converge; should not happen
+            f64::NAN
+        } else {
+            ret
+        }
     }
-
-    let (ret, terms) = iv_ratio_cf::<f64>(v, x, false);
-    if terms == 0 {
-        // failed to converge; should not happen
-        return f64::NAN;
-    }
-    ret
 }
 
 /// Compute $1 - I_v(x) / I_{v-1}(x)$ of the modified Bessel function of the first kind

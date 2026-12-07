@@ -728,17 +728,16 @@ const ZETA_REGULAR_TAYLOR_COEFFS: [f64; 13] = [
 
 fn criemann_zeta(z: C64) -> C64 {
     if z.is_real() {
-        return c64(crate::xsf::cephes::riemann_zeta(z.re), 0.0);
-    }
-    if z.re >= 0.5 {
-        return zeta_right_halfplane(z);
-    }
-    if z.norm() < 0.5 {
+        c64(crate::xsf::cephes::riemann_zeta(z.re), 0.0)
+    } else if z.re >= 0.5 {
+        zeta_right_halfplane(z)
+    } else if z.norm() < 0.5 {
         // The reflection evaluates zeta(1 - z) next to its pole. Sum the Taylor series instead,
         // with 1/(z - 1) = -1 + z/(z - 1) so that the constant -1/2 is exact.
-        return -0.5 + z * (1.0 / (z - 1.0) + z.evalpoly(&ZETA_REGULAR_TAYLOR_COEFFS));
+        -0.5 + z * (1.0 / (z - 1.0) + z.evalpoly(&ZETA_REGULAR_TAYLOR_COEFFS))
+    } else {
+        zeta_reflection(z)
     }
-    zeta_reflection(z)
 }
 
 pub trait ZetaArg: crate::sealed::Sealed {

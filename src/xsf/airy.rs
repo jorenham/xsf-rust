@@ -284,17 +284,17 @@ fn airye_f64(z: f64) -> [f64; 4] {
     // Unlike in xsf, Cephes is used for z >= 0: it is faster than AMOS, whose series cancel for
     // Ai and Ai' at z < 2.09, and it has no upper limit.
     if z >= 0.0 {
-        return cephes::airye(z);
-    }
-    // Unlike in xsf, Bi and Bi' are those of `airy` beyond the power series of AMOS (z < -1), as
-    // their scaling e^-|Re ζ| is 1 for z < 0.
-    if z < -1.0 {
+        cephes::airye(z)
+    } else if z < -1.0 {
+        // Unlike in xsf, Bi and Bi' are those of `airy` beyond the power series of AMOS (z < -1),
+        // as their scaling e^-|Re ζ| is 1 for z < 0.
         let [_, _, bi, bip] = airy_f64(z);
-        return [f64::NAN, f64::NAN, bi, bip];
+        [f64::NAN, f64::NAN, bi, bip]
+    } else {
+        // exponentially scaled
+        let bi = |id| amos_airy_or_biry(true, c64(z, 0.0), id, 2).re;
+        [f64::NAN, f64::NAN, bi(0), bi(1)]
     }
-    // exponentially scaled
-    let bi = |id| amos_airy_or_biry(true, c64(z, 0.0), id, 2).re;
-    [f64::NAN, f64::NAN, bi(0), bi(1)]
 }
 
 // Translated into pure Rust from `xsf/cpu/airy.h` (scipy/xsf@313be90).

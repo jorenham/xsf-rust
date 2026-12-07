@@ -48,16 +48,15 @@ fn digammainv_newton_raphson(x: f64, y: f64) -> f64 {
 #[inline]
 pub fn digammainv(y: f64) -> f64 {
     if y.is_nan() {
-        return f64::NAN;
+        f64::NAN
+    } else if y > MAXLOG {
+        // digamma(x) app. log(x) for large x, so digammainv(y) must be inf for y > log(DBL_MAX)
+        f64::INFINITY
+    } else if y.is_infinite() && y < 0.0 {
+        // digamma(x) -> - inf for x -> 0+, so digammainv must be zero for y = - inf
+        0.0
+    } else {
+        let x = digammainv_initial_guess(y);
+        digammainv_newton_raphson(x, y)
     }
-    // digamma(x) app. log(x) for large x, so digammainv(y) must be inf for y > log(DBL_MAX)
-    if y > MAXLOG {
-        return f64::INFINITY;
-    }
-    // digamma(x) -> - inf for x -> 0+, so digammainv must be zero for y = - inf
-    if y.is_infinite() && y < 0.0 {
-        return 0.0;
-    }
-    let x = digammainv_initial_guess(y);
-    digammainv_newton_raphson(x, y)
 }

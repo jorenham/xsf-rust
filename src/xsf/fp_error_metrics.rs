@@ -9,24 +9,22 @@ const ULP_MAX: f64 = f64::EPSILON / 2.0 * f64::MAX;
 
 fn extended_absolute_error_f64(actual: f64, desired: f64) -> f64 {
     if actual == desired || (actual.is_nan() && desired.is_nan()) {
-        return 0.0;
-    }
-    if desired.is_nan() || actual.is_nan() {
+        0.0
+    } else if desired.is_nan() || actual.is_nan() {
         /* If expected nan but got non-NaN or expected non-NaN but got NaN
          * we consider this to be an infinite error. */
-        return f64::INFINITY;
-    }
-    if actual.is_infinite() {
+        f64::INFINITY
+    } else if actual.is_infinite() {
         /* We don't want to penalize early overflow too harshly, so instead
          * compare with the mythical value nextafter(max_float). */
         let sgn = actual.signum();
-        return ((sgn * f64::MAX - desired) + sgn * ULP_MAX).abs();
-    }
-    if desired.is_infinite() {
+        ((sgn * f64::MAX - desired) + sgn * ULP_MAX).abs()
+    } else if desired.is_infinite() {
         let sgn = desired.signum();
-        return ((sgn * f64::MAX - actual) + sgn * ULP_MAX).abs();
+        ((sgn * f64::MAX - actual) + sgn * ULP_MAX).abs()
+    } else {
+        (actual - desired).abs()
     }
-    (actual - desired).abs()
 }
 
 fn extended_absolute_error_c64(actual: Complex<f64>, desired: Complex<f64>) -> f64 {

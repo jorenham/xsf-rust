@@ -422,18 +422,18 @@ fn real_part_reciprocal(mut x: f64, mut y: f64) -> f64 {
     let ix = ((x.to_bits() >> 32) as u32 & 0x7ff0_0000) as i32;
     let iy = ((y.to_bits() >> 32) as u32 & 0x7ff0_0000) as i32;
     if ix - iy >= CUTOFF << 20 || x.is_infinite() {
-        return 1.0 / x; /* +-Inf -> +-0 is special */
+        1.0 / x /* +-Inf -> +-0 is special */
+    } else if iy - ix >= CUTOFF << 20 {
+        x / y / y /* should avoid double div, but hard */
+    } else if ix <= (BIAS + 1024 / 2 - CUTOFF) << 20 {
+        x / (x * x + y * y)
+    } else {
+        /* 2**(1-ilogb(x)) */
+        let scale = f64::from_bits(u64::from((0x7ff0_0000 - ix) as u32) << 32);
+        x *= scale;
+        y *= scale;
+        x / (x * x + y * y) * scale
     }
-    if iy - ix >= CUTOFF << 20 {
-        return x / y / y; /* should avoid double div, but hard */
-    }
-    if ix <= (BIAS + 1024 / 2 - CUTOFF) << 20 {
-        return x / (x * x + y * y);
-    }
-    let scale = f64::from_bits(u64::from((0x7ff0_0000 - ix) as u32) << 32); /* 2**(1-ilogb(x)) */
-    x *= scale;
-    y *= scale;
-    x / (x * x + y * y) * scale
 }
 
 /// glibc's `t = (int) ((DBL_MAX_EXP - 1) * ln(2))`, so that `e^t` doesn't overflow

@@ -40,12 +40,12 @@ impl Bounds {
 
     fn add(self, other: Self) -> Self {
         if self.is_zero() {
-            return other;
+            other
+        } else if other.is_zero() {
+            self
+        } else {
+            Self::outward(self.lo + other.lo, self.hi + other.hi)
         }
-        if other.is_zero() {
-            return self;
-        }
-        Self::outward(self.lo + other.lo, self.hi + other.hi)
     }
 
     fn neg(self) -> Self {
