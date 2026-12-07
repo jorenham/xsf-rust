@@ -21,6 +21,7 @@ dev = [
   "scipy==1.18.1",
   "scipy-stubs==1.18.1.1",
   "types-pyyaml==6.0.12.20261206",
+  "zizmor==1.33.1",
 ]
 
 [tool.uv]
