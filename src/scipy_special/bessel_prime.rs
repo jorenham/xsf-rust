@@ -41,7 +41,7 @@ where
 #[doc(alias = "jvp")]
 #[inline]
 pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
-    // Unlike in scipy, check the original order before shifting it on the negative real axis.
+    // Unlike in scipy, check the order before shifting: tiny noninteger orders round to integers.
     if T::REAL && z.into().re < 0.0 && v.is_finite() && v != v.trunc() {
         return f64::NAN.into();
     }
