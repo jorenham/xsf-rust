@@ -32,8 +32,7 @@ fn stirling1_recurrence_and_float_agreement() {
             let previous =
                 stirling1::<i128>(n - 1, k - 1) - i128::from(n - 1) * stirling1::<i128>(n - 1, k);
             assert_eq!(expected, previous, "s({n}, {k})");
-            let actual = stirling1::<f64>(n, k);
-            xsref::np_assert_allclose!([actual], [expected as f64], rtol = 4e-15);
+            xsref::assert_close(stirling1::<f64>(n, k), expected as f64, 4e-15, (n, k));
         }
     }
 }
@@ -51,10 +50,11 @@ fn stirling1_large_inputs() {
     assert_eq!(stirling1::<i128>(36, 11), -111_957_637_250_298_085_769_609_294_684_252_958_720);
 
     // Exact reference from enumerating nontrivial cycle lengths and multiplicities.
-    xsref::np_assert_allclose!(
-        [stirling1::<f64>(n, n - 17)],
-        [-7.113_065_657_182_519e307],
-        rtol = 4e-15
+    xsref::assert_close(
+        stirling1::<f64>(n, n - 17),
+        -7.113_065_657_182_519e307,
+        4e-15,
+        (n, n - 17),
     );
     assert_eq!(stirling1::<f64>(172, 1), f64::NEG_INFINITY);
     for (n, k) in [(200, 2), (n, n - 18), (n, n / 2), (n, 1)] {

@@ -19,9 +19,7 @@ fn test_kendalltau_exact() {
 #[test]
 fn test_kendalltau_domain() {
     for f in [kendalltau, kendalltauc] {
-        assert!(f(0, 0.0).is_nan());
-        assert!(f(-1, 0.0).is_nan());
-        assert!(f(2, f64::NAN).is_nan());
+        xsref::assert_nan(|(n, d)| f(n, d), &[(0, 0.0), (-1, 0.0), (2, f64::NAN)]);
         assert_eq!(f(1, 0.0), 1.0);
     }
     assert_eq!(tails(2, f64::NEG_INFINITY), [0.0; 2]);
@@ -61,7 +59,7 @@ fn test_kendalltau_large_samples() {
         (1000, 233_927.0, 0.001_343_323_487_228_671_4, 1e-8),
         (100_000, 2_484_163_493.0, 0.001_349_826_558_375_027, 1e-12),
     ] {
-        xsref::np_assert_allclose!(&tails(n, d), &[p; 2], rtol = rtol, atol = 0.0);
+        xsref::assert_close(tails(n, d), [p; 2], rtol, (n, d));
     }
     assert_eq!(tails(275, 585.0), [f64::from_bits(38); 2]);
     assert!(kendalltau(100, 544.0) < kendalltau(100, 545.0));

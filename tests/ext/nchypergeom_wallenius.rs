@@ -17,21 +17,26 @@ fn enumeration() {
 
 #[test]
 fn central_and_boundaries() {
+    let nan = f64::NAN;
     let central =
         [xsf::nchypergeom_fisher_pmf, xsf::nchypergeom_fisher_cdf, xsf::nchypergeom_fisher_sf];
     for (f, central) in [pmf, cdf, sf].into_iter().zip(central) {
         for x in [2.0, 3.0, 3.5, 4.0] {
             assert_eq!(f(x, 7.0, 4.0, 5.0, 1.0), central(x, 7.0, 4.0, 5.0, 1.0));
         }
-        for i in 0..5 {
-            let mut args = [1.0, 4.0, 2.0, 2.0, 2.0];
-            args[i] = f64::NAN;
-            let [x, m, n, draws, odds] = args;
-            assert!(f(x, m, n, draws, odds).is_nan());
-        }
-        assert!(f(1.0, 4.0, 5.0, 2.0, 2.0).is_nan());
-        assert!(f(1.0, 4.0, 2.0, 1.5, 2.0).is_nan());
-        assert!(f(1.0, 4.0, 2.0, 1.0, -0.5).is_nan());
+        xsref::assert_nan(
+            |(x, m, n, draws, odds)| f(x, m, n, draws, odds),
+            &[
+                (nan, 4.0, 2.0, 2.0, 2.0),
+                (1.0, nan, 2.0, 2.0, 2.0),
+                (1.0, 4.0, nan, 2.0, 2.0),
+                (1.0, 4.0, 2.0, nan, 2.0),
+                (1.0, 4.0, 2.0, 2.0, nan),
+                (1.0, 4.0, 5.0, 2.0, 2.0),
+                (1.0, 4.0, 2.0, 1.5, 2.0),
+                (1.0, 4.0, 2.0, 1.0, -0.5),
+            ],
+        );
     }
     for (odds, point) in [(0.0, 2.0), (f64::INFINITY, 4.0)] {
         assert_eq!(pmf(point, 7.0, 4.0, 5.0, odds), 1.0);
@@ -47,9 +52,13 @@ fn central_and_boundaries() {
 fn integral_and_small_tail() {
     // All 190 draws are red. The white item's relative weight is 16.
     let exact = (1..=16).fold(1.0, |p, j| p * f64::from(10 + j) / f64::from(200 + j));
-    for p in [pmf(190.0, 201.0, 200.0, 190.0, 0.0625), sf(189.0, 201.0, 200.0, 190.0, 0.0625)] {
-        assert!((p / exact - 1.0).abs() <= 8.0 * f64::EPSILON, "{p} vs {exact}");
-    }
+    assert!(exact.is_finite());
+    xsref::assert_close(
+        [pmf(190.0, 201.0, 200.0, 190.0, 0.0625), sf(189.0, 201.0, 200.0, 190.0, 0.0625)],
+        [exact; 2],
+        8.0 * f64::EPSILON,
+        (201.0, 200.0, 190.0, 0.0625),
+    );
     assert_eq!(cdf(189.0, 201.0, 200.0, 190.0, 0.0625), 1.0);
     // With one very slow red, its inclusion probability rounds to odds times H_199.
     assert_eq!(sf(0.0, 200.0, 1.0, 199.0, f64::from_bits(1)), f64::from_bits(6));
