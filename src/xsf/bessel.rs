@@ -2858,6 +2858,8 @@ pub fn hankel_2<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
     hankel_2_with_max_order(v, z.into(), v.abs())
 }
 
+/// `hankel_2`, where `max_order` is the largest |order| among terms that must share the
+/// negative-axis continuation, such as the shifted orders of a derivative
 #[inline]
 pub(crate) fn hankel_2_with_max_order(v: f64, z: Complex<f64>, max_order: f64) -> Complex<f64> {
     z.via(|z| cyl_hankel_c64(v, z, 1, 2, max_order))
