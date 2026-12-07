@@ -389,13 +389,17 @@ fn igam_series_sum(a: f64, x: f64) -> (f64, bool) {
 }
 
 /// Compute igam using DLMF 8.11.4.
-fn igam_series(
+fn igam_series<const LOWER: bool>(
     a: f64,
     x: f64,
     dx: impl Fn() -> Option<f64>,
     fac: impl FnOnce(f64, f64) -> f64,
 ) -> f64 {
     let ax = fac(a, x);
+    if LOWER && ax < f64::MIN_POSITIVE && (ax == 0.0 || a <= GAMMA_STIRLING_CUTOFF) {
+        // Unlike in xsf, recover lower tails when the prefactor is subnormal or zero.
+        return igam_series_underflow(a, x);
+    }
     if ax == 0.0 {
         return 0.0;
     }
@@ -423,6 +427,23 @@ fn igam_series(
 
     // Unlike in xsf, add the density times the rate product residual.
     correct_rate_product(a, x, ans * ax / a, ax, dx)
+}
+
+#[cold]
+#[inline(never)]
+fn igam_series_underflow(a: f64, x: f64) -> f64 {
+    // The Chernoff bound is below half a subnormal here.
+    if x < 0.5 * a && a * ((x / a).ln() + 1.0) - x < -746.0 {
+        return 0.0;
+    }
+    if a <= GAMMA_STIRLING_CUTOFF {
+        // Split x^a exp(-x) and apply the series and normalization before the final product.
+        let p = x.powf(a / 2.0) * (-x / 2.0).exp();
+        let (sum, _) = igam_series_sum(a, x);
+        return (sum * (rgamma(a) / a) * p) * p;
+    }
+
+    igam_exp_scaled(a, x).map_or(0.0, |(m, e)| mul_exp(m, e))
 }
 
 /// Compute igamc using DLMF 8.7.3. This is related to the series in
@@ -621,7 +642,7 @@ pub(crate) fn igam_with_fac(
         return 1.0 - igamc_with_fac(a, x, dx, fac);
     }
 
-    igam_series(a, x, dx, fac)
+    igam_series::<true>(a, x, dx, fac)
 }
 
 /// Complemented incomplete Gamma integral
@@ -695,7 +716,7 @@ pub(crate) fn igamc_with_fac(
     /* Everywhere else; see [2]. */
     if x > IGAMC_CF_MIN_X {
         if x < a {
-            1.0 - igam_series(a, x, dx, fac)
+            1.0 - igam_series::<false>(a, x, dx, fac)
         } else {
             igamc_continued_fraction(a, x, dx, fac)
         }
@@ -703,12 +724,12 @@ pub(crate) fn igamc_with_fac(
         // Unlike in xsf, reuse the logarithm computed for branch selection.
         let logx = x.ln();
         if -0.4 / logx < a {
-            1.0 - igam_series(a, x, dx, fac)
+            1.0 - igam_series::<false>(a, x, dx, fac)
         } else {
             igamc_series(a, x, logx)
         }
     } else if x * 1.1 < a {
-        1.0 - igam_series(a, x, dx, fac)
+        1.0 - igam_series::<false>(a, x, dx, fac)
     } else {
         igamc_series(a, x, x.ln())
     }
