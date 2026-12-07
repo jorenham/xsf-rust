@@ -622,44 +622,51 @@ fn test_ndtr_c64_overflow_like_erfc() {
         assert_eq!(xsf::ndtr(-z.conj()), -expected.conj());
     }
 
-    // An overflowing squared diagonal, and a finite part next to an overflowing one.
-    for (z, re, im) in [
-        (c64(-1e300, -1e300), 2.703_582_075_983_466_4e-301, -8.052_273_672_793_895e-302),
-        (
-            c64(-250.0, -252.835_915_170_293_8),
-            3.027_401_123_304_904e306,
-            -4.022_582_231_100_544e306,
-        ),
-    ] {
-        let actual = xsf::ndtr(z);
-        xsref::np_assert_allclose!([actual.re, actual.im], [re, im], rtol = 2e-15);
-    }
-    let actual = xsf::ndtr(c64(-250.0, -252.863_599_594_722_22));
+    let parts = |z| {
+        let w: num_complex::Complex64 = xsf::ndtr(z);
+        [w.re, w.im]
+    };
+    xsref::assert_cases(
+        parts,
+        2e-15,
+        &[
+            // An overflowing squared diagonal, and a finite part next to an overflowing one.
+            (c64(-1e300, -1e300), [2.703_582_075_983_466_4e-301, -8.052_273_672_793_895e-302]),
+            (
+                c64(-250.0, -252.835_915_170_293_8),
+                [3.027_401_123_304_904e306, -4.022_582_231_100_544e306],
+            ),
+            // The real part rounds just past MAX.
+            (
+                c64(-38.558_758_052_643_306, -54.008_571_720_344_385),
+                [f64::NEG_INFINITY, 1.172_872_151_448_828_9e308],
+            ),
+        ],
+    );
     // The real part is below 1% of the modulus.
-    xsref::np_assert_allclose!([actual.re], [3.968_472_849_220_208_6e307], rtol = 5e-14);
-    assert_eq!(actual.im, f64::NEG_INFINITY);
-    // The real part rounds just past MAX.
-    let actual = xsf::ndtr(c64(-38.558_758_052_643_306, -54.008_571_720_344_385));
-    assert_eq!(actual.re, f64::NEG_INFINITY);
-    xsref::np_assert_allclose!([actual.im], [1.172_872_151_448_828_9e308], rtol = 2e-15);
+    xsref::assert_cases(
+        parts,
+        5e-14,
+        &[(c64(-250.0, -252.863_599_594_722_22), [3.968_472_849_220_208_6e307, f64::NEG_INFINITY])],
+    );
 }
 
 #[test]
 fn test_log_ndtr_c64_near_0() {
     // mpmath `log1p(-erfc(z / sqrt(2)) / 2)`, where `ndtr(-z)` is small
-    let z = [
-        c64(5.901_265_878_562_874, 0.416_992_545_962_521_9),
-        c64(14.9375, -14.0),
-        c64(4.5, -1.25),
-        c64(6.25, -0.75),
-    ];
-    let expected = [
-        c64(1.604_864_238_438_167_5e-9, 1.130_791_271_554_178e-9),
-        c64(2.051_146_923_142_219_4e-8, -1.436_868_598_019_861_2e-8),
-        c64(-6.615_497_872_514_756e-6, 2.853_073_261_677_222_5e-6),
-        c64(-2.406_718_333_043_747_7e-11, 2.691_130_913_270_477e-10),
-    ];
-    xsref::np_assert_allclose!(z.map(xsf::log_ndtr), expected, rtol = 5e-14);
+    xsref::assert_cases(
+        xsf::log_ndtr,
+        5e-14,
+        &[
+            (
+                c64(5.901_265_878_562_874, 0.416_992_545_962_521_9),
+                c64(1.604_864_238_438_167_5e-9, 1.130_791_271_554_178e-9),
+            ),
+            (c64(14.9375, -14.0), c64(2.051_146_923_142_219_4e-8, -1.436_868_598_019_861_2e-8)),
+            (c64(4.5, -1.25), c64(-6.615_497_872_514_756e-6, 2.853_073_261_677_222_5e-6)),
+            (c64(6.25, -0.75), c64(-2.406_718_333_043_747_7e-11, 2.691_130_913_270_477e-10)),
+        ],
+    );
 }
 
 xsref::tests! {
@@ -748,71 +755,55 @@ fn test_geninvgauss() {
 
 #[test]
 fn test_genhyperbolic() {
-    // (x, p, a, b), with references from mpmath and the last six from Arb at the exact inputs.
+    let logpdf = |(x, p, a, b)| xsf::genhyperbolic_logpdf(x, p, a, b);
+    let pdf = |(x, p, a, b)| xsf::genhyperbolic_pdf(x, p, a, b);
+    // References from mpmath, and from Arb at the exact inputs from x = 1e12 on.
     let a = 2.0_f64.powi(-35);
-    let args = [
-        (-3.0, 2.0, 3.0, 1.5),
-        (0.0, 2.0, 3.0, 1.5),
-        (1.2, 2.0, 3.0, 1.5),
-        (4.0, -0.7, 0.5, -0.2),
-        (-10.0, 1.0, 2.0, 0.0),
-        (1e12, 1.0, 1.0, 0.999_999_999_999_090_5),
-        (1e16, 1.0, 1.0, 0.999_999_999_999_999_9),
-        (1000.0, 1.0, 1e4, 9_999.999_999_990_905),
-        (1.0, -40.0, 0.01, 0.009_999_999_999_990_905),
-        (1024.0, -40.0, a, a * (1.0 - 2.0_f64.powi(-40))),
-        (2.0_f64.powi(52), 400.0, 1.0, 1.0 - 2.0_f64.powi(-43)),
-    ];
-    let logpdf = [
-        -11.470_885_563_926_888,
-        -1.447_878_690_690_421_3,
-        -0.982_289_498_087_753,
-        -5.972_599_781_992_024,
-        -18.825_827_120_241_21,
-        -28.635_381_924_158_843,
-        -37.847_023_594_302_26,
-        -23.515_106_933_649_818,
-        -26.793_512_213_003_332,
-        -560.180_304_982_047_6,
-        -47.223_036_809_452_464,
-    ];
-    let pdf = [
-        1.042_936_092_158_763_5e-5,
-        0.235_068_412_380_730_5,
-        0.374_452_807_711_144_86,
-        0.002_547_609_572_561_395,
-        6.668_791_884_131_342e-9,
-        3.662_786_823_145_797e-13,
-        3.658_023_545_260_439e-17,
-        6.130_823_555_449_843e-11,
-        2.310_603_862_999_326_4e-12,
-        5.209_363_651_610_71e-244,
-        3.099_528_934_781_655e-21,
-    ];
-    let actual = args.map(|(x, p, a, b)| xsf::genhyperbolic_logpdf(x, p, a, b));
-    let n = pdf.len() - 1;
-    xsref::np_assert_allclose!(&actual[..n], &logpdf[..n], rtol = 1e-14);
+    xsref::assert_cases(
+        |input| [logpdf(input), pdf(input)],
+        1e-14,
+        &[
+            ((-3.0, 2.0, 3.0, 1.5), [-11.470_885_563_926_888, 1.042_936_092_158_763_5e-5]),
+            ((0.0, 2.0, 3.0, 1.5), [-1.447_878_690_690_421_3, 0.235_068_412_380_730_5]),
+            ((1.2, 2.0, 3.0, 1.5), [-0.982_289_498_087_753, 0.374_452_807_711_144_86]),
+            ((4.0, -0.7, 0.5, -0.2), [-5.972_599_781_992_024, 0.002_547_609_572_561_395]),
+            ((-10.0, 1.0, 2.0, 0.0), [-18.825_827_120_241_21, 6.668_791_884_131_342e-9]),
+            (
+                (1e12, 1.0, 1.0, 0.999_999_999_999_090_5),
+                [-28.635_381_924_158_843, 3.662_786_823_145_797e-13],
+            ),
+            (
+                (1e16, 1.0, 1.0, 0.999_999_999_999_999_9),
+                [-37.847_023_594_302_26, 3.658_023_545_260_439e-17],
+            ),
+            (
+                (1000.0, 1.0, 1e4, 9_999.999_999_990_905),
+                [-23.515_106_933_649_818, 6.130_823_555_449_843e-11],
+            ),
+        ],
+    );
+    let input = (1.0, -40.0, 0.01, 0.009_999_999_999_990_905);
+    xsref::assert_close(logpdf(input), -26.793_512_213_003_332, 1e-14, input);
+    xsref::assert_close(pdf(input), 2.310_603_862_999_326_4e-12, 2e-13, input);
+    let input = (1024.0, -40.0, a, a * (1.0 - 2.0_f64.powi(-40)));
+    xsref::assert_close(logpdf(input), -560.180_304_982_047_6, 1e-14, input);
+    xsref::assert_close(pdf(input), 5.209_363_651_610_71e-244, 1e-12, input);
+    let input = (2.0_f64.powi(52), 400.0, 1.0, 1.0 - 2.0_f64.powi(-43));
     // At p = 400, large terms amplify the rounding of the logarithms.
-    xsref::np_assert_allclose!(&actual[n..], &logpdf[n..], rtol = 8e-14);
-    let actual = args.map(|(x, p, a, b)| xsf::genhyperbolic_pdf(x, p, a, b));
-    xsref::np_assert_allclose!(&actual[..n - 2], &pdf[..n - 2], rtol = 1e-14);
-    xsref::np_assert_allclose!(&actual[n - 2..n - 1], &pdf[n - 2..n - 1], rtol = 2e-13);
-    xsref::np_assert_allclose!(&actual[n - 1..n], &pdf[n - 1..n], rtol = 1e-12);
-    xsref::np_assert_allclose!(&actual[n..], &pdf[n..], rtol = 4e-12);
+    xsref::assert_close(logpdf(input), -47.223_036_809_452_464, 8e-14, input);
+    xsref::assert_close(pdf(input), 3.099_528_934_781_655e-21, 4e-12, input);
 
     // Cauchy limit: p = -1/2, a -> 0, b = 0
-    let x = [-30.0, -1.0, 0.0, 0.5, 20.0];
-    let actual = x.map(|x| xsf::genhyperbolic_pdf(x, -0.5, f64::from(f32::EPSILON), 0.0));
-    let expected = x.map(|x| 1.0 / (core::f64::consts::PI * (1.0 + x * x)));
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-6);
+    for x in [-30.0, -1.0, 0.0, 0.5, 20.0] {
+        let expected = 1.0 / (core::f64::consts::PI * (1.0 + x * x));
+        xsref::assert_close(pdf((x, -0.5, f64::from(f32::EPSILON), 0.0)), expected, 1e-6, x);
+    }
 
     // Subnormal a^2 - b^2, with references from Arb
-    let actual = [
-        xsf::genhyperbolic_pdf(0.0, -0.5, 2.0_f64.powi(-512), 0.0),
-        xsf::genhyperbolic_logpdf(2.0_f64.powi(537), 400.0, 7.0 * 2.0_f64.powi(-540), 0.0),
-    ];
-    let expected = [core::f64::consts::FRAC_1_PI, -376.614_353_784_893_6];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-13);
+    let input = (0.0, -0.5, 2.0_f64.powi(-512), 0.0);
+    xsref::assert_close(pdf(input), core::f64::consts::FRAC_1_PI, 1e-13, input);
+    let input = (2.0_f64.powi(537), 400.0, 7.0 * 2.0_f64.powi(-540), 0.0);
+    xsref::assert_close(logpdf(input), -376.614_353_784_893_6, 1e-13, input);
 }
 
 #[test]
@@ -1412,12 +1403,12 @@ fn test_domain_ends() {
 fn test_poisson_zero_count() {
     let minsub = DENORM_MIN;
     let p = 0.367_879_441_171_442_33;
-    assert!((xsf::pdtr(0.0, 1.0) - p).abs() <= p * f64::EPSILON);
+    xsref::assert_close(xsf::pdtr(0.0, 1.0), p, f64::EPSILON, (0.0, 1.0));
     assert_eq!(xsf::pdtrc(0.0, minsub), minsub);
     assert_eq!(xsf::pdtrc(0.5, minsub), minsub);
 
     let m = xsf::pdtri(0, 0.05);
-    assert!((xsf::pdtr(0.0, m) - 0.05).abs() <= 0.05 * f64::EPSILON);
+    xsref::assert_close(xsf::pdtr(0.0, m), 0.05, f64::EPSILON, (0.0, m));
 }
 
 #[test]
