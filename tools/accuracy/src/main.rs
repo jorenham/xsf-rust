@@ -158,6 +158,49 @@ macro_rules! resolve {
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn eval_bessel_seq<const N: usize>(f: &str, a: &[f64]) -> Option<Call> {
+    resolve!(real; match (f, a) {
+        ("bessel_j_seq", &[v, x, i]) => black_box(xsf::bessel_j_seq::<N, _>(v, x))[i as usize],
+        ("bessel_je_seq", &[v, x, i]) => black_box(xsf::bessel_je_seq::<N, _>(v, x))[i as usize],
+        ("bessel_y_seq", &[v, x, i]) => black_box(xsf::bessel_y_seq::<N, _>(v, x))[i as usize],
+        ("bessel_ye_seq", &[v, x, i]) => black_box(xsf::bessel_ye_seq::<N, _>(v, x))[i as usize],
+        ("bessel_i_seq", &[v, x, i]) => black_box(xsf::bessel_i_seq::<N, _>(v, x))[i as usize],
+        ("bessel_ie_seq", &[v, x, i]) => black_box(xsf::bessel_ie_seq::<N, _>(v, x))[i as usize],
+        ("bessel_k_seq", &[v, x, i]) => black_box(xsf::bessel_k_seq::<N, _>(v, x))[i as usize],
+        ("bessel_ke_seq", &[v, x, i]) => black_box(xsf::bessel_ke_seq::<N, _>(v, x))[i as usize],
+        _ => {
+            resolve!(complex; match (f, a) {
+                ("bessel_j_seq", &[v, x, y, i]) => black_box(xsf::bessel_j_seq::<N, _>(v, Complex::new(x, y)))[i as usize],
+                ("bessel_je_seq", &[v, x, y, i]) => black_box(xsf::bessel_je_seq::<N, _>(v, Complex::new(x, y)))[i as usize],
+                ("bessel_y_seq", &[v, x, y, i]) => black_box(xsf::bessel_y_seq::<N, _>(v, Complex::new(x, y)))[i as usize],
+                ("bessel_ye_seq", &[v, x, y, i]) => black_box(xsf::bessel_ye_seq::<N, _>(v, Complex::new(x, y)))[i as usize],
+                ("bessel_i_seq", &[v, x, y, i]) => black_box(xsf::bessel_i_seq::<N, _>(v, Complex::new(x, y)))[i as usize],
+                ("bessel_ie_seq", &[v, x, y, i]) => black_box(xsf::bessel_ie_seq::<N, _>(v, Complex::new(x, y)))[i as usize],
+                ("bessel_k_seq", &[v, x, y, i]) => black_box(xsf::bessel_k_seq::<N, _>(v, Complex::new(x, y)))[i as usize],
+                ("bessel_ke_seq", &[v, x, y, i]) => black_box(xsf::bessel_ke_seq::<N, _>(v, Complex::new(x, y)))[i as usize],
+                ("hankel_1_seq", &[v, x, y, i]) => black_box(xsf::hankel_1_seq::<N, _>(v, Complex::new(x, y)))[i as usize],
+                ("hankel_1e_seq", &[v, x, y, i]) => black_box(xsf::hankel_1e_seq::<N, _>(v, Complex::new(x, y)))[i as usize],
+                ("hankel_2_seq", &[v, x, y, i]) => black_box(xsf::hankel_2_seq::<N, _>(v, Complex::new(x, y)))[i as usize],
+                ("hankel_2e_seq", &[v, x, y, i]) => black_box(xsf::hankel_2e_seq::<N, _>(v, Complex::new(x, y)))[i as usize],
+                ("hankel_1_seq", &[v, x, i]) => black_box(xsf::hankel_1_seq::<N, _>(v, x))[i as usize],
+                ("hankel_1e_seq", &[v, x, i]) => black_box(xsf::hankel_1e_seq::<N, _>(v, x))[i as usize],
+                ("hankel_2_seq", &[v, x, i]) => black_box(xsf::hankel_2_seq::<N, _>(v, x))[i as usize],
+                ("hankel_2e_seq", &[v, x, i]) => black_box(xsf::hankel_2e_seq::<N, _>(v, x))[i as usize],
+                _ => None,
+            })
+        },
+    })
+}
+
+fn resolve_bessel_seq(f: &str, a: &[f64]) -> Option<Call> {
+    match f.rsplit_once('.') {
+        Some((f, "1")) => eval_bessel_seq::<1>(f, a),
+        Some((f, "8")) => eval_bessel_seq::<8>(f, a),
+        _ => eval_bessel_seq::<BESSEL_SEQ_N>(f, a),
+    }
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
     resolve!(real; match (f, a) {
         // gamma and related
@@ -368,13 +411,6 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("bessel_i_ln", &[v, x]) => xsf::bessel_i_ln(v, x),
         ("bessel_k_ln", &[v, x]) => xsf::bessel_k_ln(v, x),
         ("bessel_ke", &[v, x]) => xsf::bessel_ke(v, x),
-        ("bessel_j_seq", &[v, x, i]) => xsf::bessel_j_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
-        ("bessel_je_seq", &[v, x, i]) => xsf::bessel_je_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
-        ("bessel_y_seq", &[v, x, i]) => xsf::bessel_y_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
-        ("bessel_ye_seq", &[v, x, i]) => xsf::bessel_ye_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
-        ("bessel_ie_seq", &[v, x, i]) => xsf::bessel_ie_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
-        ("bessel_k_seq", &[v, x, i]) => xsf::bessel_k_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
-        ("bessel_ke_seq", &[v, x, i]) => xsf::bessel_ke_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
         ("bessel_j_prime", &[v, x, n]) => xsf::bessel_j_prime(v, x, n as u32),
         ("bessel_y_prime", &[v, x, n]) => xsf::bessel_y_prime(v, x, n as u32),
         ("bessel_i_prime", &[v, x, n]) => xsf::bessel_i_prime(v, x, n as u32),
@@ -731,7 +767,9 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
         ("wilcoxon_pmf", &[n, k]) => xsf::wilcoxon_pmf(k, xsf::wilcoxon_pmf_all(n as usize)),
         ("wilcoxon_cdf", &[n, k]) => xsf::wilcoxon_cdf(k, xsf::wilcoxon_cdf_all(n as usize)),
         ("wilcoxon_sf", &[n, k]) => xsf::wilcoxon_sf(k, xsf::wilcoxon_cdf_all(n as usize)),
-        _ => eval_spheroidal(f, a).or_else(|| eval_xsf_zeros(f, a)),
+        _ => eval_spheroidal(f, a)
+            .or_else(|| eval_xsf_zeros(f, a))
+            .or_else(|| resolve_bessel_seq(f, a)),
     })
 }
 
@@ -923,22 +961,6 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
         ("bessel_ye", &[v, x, y]) => xsf::bessel_ye(v, c(x, y)),
         ("bessel_ie", &[v, x, y]) => xsf::bessel_ie(v, c(x, y)),
         ("bessel_ke", &[v, x, y]) => xsf::bessel_ke(v, c(x, y)),
-        ("bessel_j_seq", &[v, x, y, i]) => xsf::bessel_j_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
-        ("bessel_je_seq", &[v, x, y, i]) => xsf::bessel_je_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
-        ("bessel_y_seq", &[v, x, y, i]) => xsf::bessel_y_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
-        ("bessel_ye_seq", &[v, x, y, i]) => xsf::bessel_ye_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
-        ("bessel_i_seq", &[v, x, y, i]) => xsf::bessel_i_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
-        ("bessel_ie_seq", &[v, x, y, i]) => xsf::bessel_ie_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
-        ("bessel_k_seq", &[v, x, y, i]) => xsf::bessel_k_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
-        ("bessel_ke_seq", &[v, x, y, i]) => xsf::bessel_ke_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
-        ("hankel_1_seq", &[v, x, y, i]) => xsf::hankel_1_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
-        ("hankel_1e_seq", &[v, x, y, i]) => xsf::hankel_1e_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
-        ("hankel_2_seq", &[v, x, y, i]) => xsf::hankel_2_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
-        ("hankel_2e_seq", &[v, x, y, i]) => xsf::hankel_2e_seq::<BESSEL_SEQ_N, _>(v, c(x, y))[i as usize],
-        ("hankel_1_seq", &[v, x, i]) => xsf::hankel_1_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
-        ("hankel_1e_seq", &[v, x, i]) => xsf::hankel_1e_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
-        ("hankel_2_seq", &[v, x, i]) => xsf::hankel_2_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
-        ("hankel_2e_seq", &[v, x, i]) => xsf::hankel_2e_seq::<BESSEL_SEQ_N, _>(v, x)[i as usize],
         ("bessel_j_prime", &[v, x, y, n]) => xsf::bessel_j_prime(v, c(x, y), n as u32),
         ("bessel_y_prime", &[v, x, y, n]) => xsf::bessel_y_prime(v, c(x, y), n as u32),
         ("bessel_i_prime", &[v, x, y, n]) => xsf::bessel_i_prime(v, c(x, y), n as u32),
