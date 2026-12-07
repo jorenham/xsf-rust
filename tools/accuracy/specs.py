@@ -1840,7 +1840,7 @@ def _iv_ratio_arb(v, x):
 def r_iv_ratioinv(v, r):
     if r == 0:
         return mp.mpf(0)
-    if v >= 20 and r >= 15 / 16:
+    if v >= 20 and 15 / 16 <= r < 1:
         # Start near the large-x root. Mpmath's hypergeometric series can fail
         # to converge at large orders even with this closer starting point.
         x0 = (v - 0.5) / (1 - r)
