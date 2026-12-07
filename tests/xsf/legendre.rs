@@ -1,7 +1,7 @@
 // there are no xsref tables, so we use smoke tests instead
 
 use core::f64::consts;
-use num_complex::c64;
+use num_complex::{Complex64, c64};
 
 use crate::DENORM_MIN;
 const I: num_complex::Complex<f64> = num_complex::Complex::new(0.0, 1.0);
@@ -12,6 +12,31 @@ const LN_3: f64 = 1.098_612_288_668_109_8_f64;
 fn assert_near_subnormal(actual: f64, expected: f64) {
     assert_eq!(actual.is_sign_negative(), expected.is_sign_negative(), "{actual:e}");
     assert!((actual - expected).abs() <= DENORM_MIN, "{actual:e} != {expected:e}");
+}
+
+fn assoc_legendre_p((n, m, x): (i32, i32, f64)) -> f64 {
+    xsf::assoc_legendre_p(n, m, x)
+}
+
+fn assoc_legendre_p_real_degree((n, m, x): (f64, i32, f64)) -> f64 {
+    xsf::assoc_legendre_p(n, m, x)
+}
+
+fn assoc_legendre_p_norm((n, m, x): (i32, i32, f64)) -> f64 {
+    xsf::assoc_legendre_p_norm(n, m, x)
+}
+
+/// `assoc_legendre_p(n, m, x)` and its entry in `assoc_legendre_p_all(n, m, x)`
+fn assoc_legendre_p_and_all((n, m, x): (usize, usize, f64)) -> [f64; 2] {
+    let p = xsf::assoc_legendre_p(i32::try_from(n).unwrap(), i32::try_from(m).unwrap(), x);
+    [p, xsf::assoc_legendre_p_all(n, m, x)[(n, isize::try_from(m).unwrap())]]
+}
+
+/// `Q_n^m(z)` and its derivative, from `assoc_legendre_q_all(n, m, z)`
+fn assoc_legendre_q((n, m, z): (usize, usize, Complex64)) -> [Complex64; 2] {
+    let (q, d) = xsf::assoc_legendre_q_all(n, m, z);
+    let m = isize::try_from(m).unwrap();
+    [q[(n, m)], d[(n, m)]]
 }
 
 // legendre_p
@@ -70,9 +95,10 @@ fn test_sph_legendre_p_near_root() {
     // Arb at the exact binary64 theta and phi.
     let (theta, phi) = (1.698, 0.25);
     let expected = 3.915_705_706_415_522e-6;
-    xsref::np_assert_allclose!([xsf::sph_legendre_p(12, 2, theta)], [expected], rtol = 5e-14);
+    xsref::assert_close(xsf::sph_legendre_p(12, 2, theta), expected, 5e-14, (12, 2, theta));
     let expected = c64(3.436_355_045_444_885e-6, 1.877_289_317_313_812_7e-6);
-    xsref::np_assert_allclose!([xsf::sph_harm_y(12, 2, theta, phi)], [expected], rtol = 5e-14);
+    let actual = xsf::sph_harm_y(12, 2, theta, phi);
+    xsref::assert_close(actual, expected, 5e-14, (12, 2, theta, phi));
 }
 
 #[test]
@@ -81,11 +107,8 @@ fn test_sph_legendre_p_scaled_diagonal() {
     let expected = -5.828_985_299_854_025e-252;
     let scalar = xsf::sph_legendre_p(600, 475, 0.2);
     let all = xsf::sph_legendre_p_all(600, 475, 0.2);
-    xsref::np_assert_allclose!(
-        [scalar, all[(600, 475)], -all[(600, -475)]],
-        [expected; 3],
-        rtol = 1e-12
-    );
+    let actual = [scalar, all[(600, 475)], -all[(600, -475)]];
+    xsref::assert_close(actual, [expected; 3], 1e-12, (600, 475, 0.2));
 }
 
 #[test]
@@ -167,61 +190,49 @@ fn test_assoc_legendre_p_c64() {
 #[test]
 fn test_assoc_legendre_p_negative_degree() {
     // P_n^m = P_{-n-1}^m (DLMF 14.9.5); mpmath `legenp(n, m, z, type=2)`
-    xsref::np_assert_allclose!(
-        [
-            xsf::assoc_legendre_p(-2, 0, 0.5),
-            xsf::assoc_legendre_p(-3, 1, 0.5),
-            xsf::assoc_legendre_p(-3, -1, 0.5),
-            xsf::assoc_legendre_p(-4, 2, -0.3),
+    xsref::assert_cases(
+        assoc_legendre_p,
+        f64::EPSILON,
+        &[
+            ((-2, 0, 0.5), 0.5),
+            ((-3, 1, 0.5), -1.299_038_105_676_658),
+            ((-3, -1, 0.5), 0.216_506_350_946_109_65),
+            ((-4, 2, -0.3), -4.095_000_000_000_001),
         ],
-        [0.5, -1.299_038_105_676_658, 0.216_506_350_946_109_65, -4.095_000_000_000_001],
-        rtol = f64::EPSILON
     );
-    xsref::np_assert_allclose!(
-        [xsf::assoc_legendre_p(-3, 1, c64(0.5, 0.2))],
-        [c64(-1.410_682_430_103_991, -0.370_033_672_257_135_8)],
-        rtol = f64::EPSILON
-    );
-    xsref::np_assert_allclose!(
-        [xsf::legendre_p(-1, 0.5), xsf::legendre_p(-3, 0.5)],
-        [1.0, -0.125],
-        rtol = f64::EPSILON
-    );
+    let z = c64(0.5, 0.2);
+    let expected = c64(-1.410_682_430_103_991, -0.370_033_672_257_135_8);
+    xsref::assert_close(xsf::assoc_legendre_p(-3, 1, z), expected, f64::EPSILON, (-3, 1, z));
+    xsref::assert_close(xsf::legendre_p(-1, 0.5), 1.0, f64::EPSILON, (-1, 0.5));
+    xsref::assert_close(xsf::legendre_p(-3, 0.5), -0.125, f64::EPSILON, (-3, 0.5));
 }
 
 #[test]
 fn test_assoc_legendre_p_fractional_near_minus_one() {
     // Arb at the exact binary64 inputs.
-    xsref::np_assert_allclose!(
-        [
-            xsf::assoc_legendre_p(44.03, 10, -1.0 + 1e-14),
-            xsf::assoc_legendre_p(80.3, -20, -1.0 + 1e-6),
-            xsf::assoc_legendre_p(9.161, 0, -1.0 + 5.062e-3),
-            xsf::assoc_legendre_p(13.18, 1, -1.0 + 5.001e-3),
+    xsref::assert_cases(
+        assoc_legendre_p_real_degree,
+        1e-14,
+        &[
+            ((44.03, 10, -1.0 + 1e-14), -3.492_427_763_084_251e75),
+            ((80.3, -20, -1.0 + 1e-6), -2_457.264_734_667_892),
+            ((9.161, 0, -1.0 + 5.062e-3), -0.712_662_300_089_691_9),
+            ((13.18, 1, -1.0 + 5.001e-3), -2.517_165_023_074_915_6),
         ],
-        [
-            -3.492_427_763_084_251e75,
-            -2_457.264_734_667_892,
-            -0.712_662_300_089_691_9,
-            -2.517_165_023_074_915_6,
-        ],
-        rtol = 1e-14,
-        atol = 0.0
     );
 }
 
 #[test]
 fn test_assoc_legendre_p_fractional_left_endpoint_series() {
     // Arb at the exact binary64 inputs.
-    xsref::np_assert_allclose!(
-        [
-            xsf::assoc_legendre_p(84.9, -20, -0.9717),
-            xsf::assoc_legendre_p(95.5, 7, -0.978),
-            xsf::assoc_legendre_p(44.03, 10, -0.96),
+    xsref::assert_cases(
+        assoc_legendre_p_real_degree,
+        5e-12,
+        &[
+            ((84.9, -20, -0.9717), -7.062_867_763_595_388e-40),
+            ((95.5, 7, -0.978), 2_336_175_972_334.611_3),
+            ((44.03, 10, -0.96), 7_996_923_035_198_274.0),
         ],
-        [-7.062_867_763_595_388e-40, 2_336_175_972_334.611_3, 7_996_923_035_198_274.0],
-        rtol = 5e-12,
-        atol = 0.0
     );
 }
 
@@ -229,15 +240,19 @@ fn test_assoc_legendre_p_fractional_left_endpoint_series() {
 fn test_assoc_legendre_p_ferrers_negative_order() {
     // Arb at the exact binary64 inputs, including the neighbor of -1.
     let near = -1.0 + 0.5 * f64::EPSILON;
-    for (n, m, x, expected) in [
-        (0.0, -10, -0.5, 6.696_428_571_428_572e-5),
-        (-1.0, -1, 0.001, 0.999_000_499_500_374_6),
-        (91_210_395.0, -91_210_396, near, 1_232.054_081_147_147_6),
-        (47.0, -48, near, 3.415_407_392_770_131_6e301),
-    ] {
-        let values = [xsf::assoc_legendre_p(n, m, x), xsf::assoc_legendre_p(-1.0 - n, m, x)];
-        xsref::np_assert_allclose!(values, [expected; 2], rtol = f64::EPSILON, atol = 0.0);
-    }
+    let with_reflected_degree = |(n, m, x)| {
+        [assoc_legendre_p_real_degree((n, m, x)), assoc_legendre_p_real_degree((-1.0 - n, m, x))]
+    };
+    xsref::assert_cases(
+        with_reflected_degree,
+        f64::EPSILON,
+        &[
+            ((0.0, -10, -0.5), [6.696_428_571_428_572e-5; 2]),
+            ((-1.0, -1, 0.001), [0.999_000_499_500_374_6; 2]),
+            ((91_210_395.0, -91_210_396, near), [1_232.054_081_147_147_6; 2]),
+            ((47.0, -48, near), [3.415_407_392_770_131_6e301; 2]),
+        ],
+    );
 }
 
 #[test]
@@ -263,34 +278,31 @@ fn test_assoc_legendre_p_zero_and_infinity() {
 #[test]
 fn test_assoc_legendre_p_near_one() {
     // Arb at the exact binary64 inputs, on and above the diagonal.
-    let values = [
-        xsf::assoc_legendre_p(37, 37, -0.999_999_9),
-        xsf::assoc_legendre_p(40, 20, 0.999_999_9),
-        xsf::assoc_legendre_p(50, -30, -0.9999),
-        xsf::assoc_legendre_p_norm(37, 37, -0.999_999_9),
-    ];
-    let expected = [
-        -2.050_020_772_757_035_8e-71,
-        1.372_853_445_569_146_4e-28,
-        1.146_646_079_117_185_7e-97,
-        -2.182_723_203_681_194_5e-124,
-    ];
-    xsref::np_assert_allclose!(values, expected, rtol = 4e-15);
-    xsref::np_assert_allclose!(
-        [xsf::assoc_legendre_p(40, 20, c64(0.999_999_9, 1e-9))],
-        [c64(1.366_678_492_430_162e-28, -1.371_205_902_775_487_2e-29)],
-        rtol = 4e-15
+    xsref::assert_cases(
+        assoc_legendre_p,
+        4e-15,
+        &[
+            ((37, 37, -0.999_999_9), -2.050_020_772_757_035_8e-71),
+            ((40, 20, 0.999_999_9), 1.372_853_445_569_146_4e-28),
+            ((50, -30, -0.9999), 1.146_646_079_117_185_7e-97),
+        ],
     );
+    let expected = -2.182_723_203_681_194_5e-124;
+    let actual = xsf::assoc_legendre_p_norm(37, 37, -0.999_999_9);
+    xsref::assert_close(actual, expected, 4e-15, (37, 37, -0.999_999_9));
+    let z = c64(0.999_999_9, 1e-9);
+    let expected = c64(1.366_678_492_430_162e-28, -1.371_205_902_775_487_2e-29);
+    xsref::assert_close(xsf::assoc_legendre_p(40, 20, z), expected, 4e-15, (40, 20, z));
 }
 
 #[test]
 fn test_assoc_legendre_p_diagonal_underflow() {
     // Arb at the exact binary64 inputs.
     let x = 1.0 - 1e-15;
-    xsref::np_assert_allclose!(
-        [xsf::assoc_legendre_p(100, 60, -x), xsf::assoc_legendre_p_all(100, 60, -x)[(100, 60)]],
-        [6.314_204_314_769_359e-305; 2],
-        rtol = 3e-14
+    xsref::assert_cases(
+        assoc_legendre_p_and_all,
+        3e-14,
+        &[((100, 60, -x), [6.314_204_314_769_359e-305; 2])],
     );
 
     let values = xsf::assoc_legendre_p_all(74, 60, x);
@@ -302,24 +314,13 @@ fn test_assoc_legendre_p_diagonal_underflow() {
     // The cancelled last step rounds to negative zero.
     assert_eq!(xsf::assoc_legendre_p(161, -153, 0.0863).to_bits(), (-0.0_f64).to_bits());
 
-    let x = 1.0 - 1e-7;
-    xsref::np_assert_allclose!(
-        [
-            xsf::assoc_legendre_p(2143, 340, x),
-            xsf::assoc_legendre_p_all(2143, 340, x)[(2143, 340)]
+    xsref::assert_cases(
+        assoc_legendre_p_and_all,
+        3e-13,
+        &[
+            ((2143, 340, 1.0 - 1e-7), [1.079_206_871_310_483_3e308; 2]),
+            ((2160, 1990, 1.0 - 2.34e-7), [1.776_512_992_595_543e308; 2]),
         ],
-        [1.079_206_871_310_483_3e308; 2],
-        rtol = 3e-13
-    );
-
-    let x = 1.0 - 2.34e-7;
-    xsref::np_assert_allclose!(
-        [
-            xsf::assoc_legendre_p(2160, 1990, x),
-            xsf::assoc_legendre_p_all(2160, 1990, x)[(2160, 1990)]
-        ],
-        [1.776_512_992_595_543e308; 2],
-        rtol = 3e-13
     );
 }
 
@@ -329,11 +330,8 @@ fn test_assoc_legendre_p_complex_diagonal_underflow() {
     let z = c64(1.0, 1e-15);
     let expected = c64(-1.013_272_645_025_414_8e-287, 1.013_272_645_025_263_7e-287);
     let values = xsf::assoc_legendre_p_all(101, 60, z);
-    xsref::np_assert_allclose!(
-        [xsf::assoc_legendre_p(101, 57, z), values[(101, 57)]],
-        [expected; 2],
-        rtol = 3e-14
-    );
+    let actual = [xsf::assoc_legendre_p(101, 57, z), values[(101, 57)]];
+    xsref::assert_close(actual, [expected; 2], 3e-14, (101, 57, z));
     for (n, expected) in [(73, -0.0), (74, -DENORM_MIN)] {
         let scalar = xsf::assoc_legendre_p(n, 60, z);
         for value in [scalar, values[(n as usize, 60)]] {
@@ -353,14 +351,11 @@ fn test_assoc_legendre_p_norm_complex_diagonal_underflow() {
     // Arb type 2 with the associated Legendre normalization.
     let z = c64(1.0, 5e-12);
     let expected = c64(-6.532_747_506_559_559e-298, -6.406_911_796_392_223e-307);
-    xsref::np_assert_allclose!(
-        [
-            xsf::assoc_legendre_p_norm(160, 60, z),
-            xsf::assoc_legendre_p_norm_all(160, 60, z)[(160, 60)]
-        ],
-        [expected; 2],
-        rtol = 3e-14
-    );
+    let actual = [
+        xsf::assoc_legendre_p_norm(160, 60, z),
+        xsf::assoc_legendre_p_norm_all(160, 60, z)[(160, 60)],
+    ];
+    xsref::assert_close(actual, [expected; 2], 3e-14, (160, 60, z));
 }
 
 #[test]
@@ -368,30 +363,27 @@ fn test_assoc_legendre_p_overflow() {
     // Arb at the exact binary64 inputs.
     let x = 0.05723;
     let values = xsf::assoc_legendre_p_all(154, 151, x);
-    xsref::np_assert_allclose!(
-        [xsf::assoc_legendre_p(153, 151, x), values[(153, 151)]],
-        [1.391_840_399_815_264_4e308; 2],
-        rtol = 3e-13
-    );
+    let actual = [xsf::assoc_legendre_p(153, 151, x), values[(153, 151)]];
+    xsref::assert_close(actual, [1.391_840_399_815_264_4e308; 2], 3e-13, (153, 151, x));
     assert_eq!(xsf::assoc_legendre_p(151, 151, x), f64::NEG_INFINITY);
     assert_eq!(values[(151, 151)], f64::NEG_INFINITY);
     assert_eq!(xsf::assoc_legendre_p(154, 151, x), f64::INFINITY);
     assert_eq!(values[(154, 151)], f64::INFINITY);
 
     // The last step cancels before either the previous value or its leading term can overflow.
-    xsref::np_assert_allclose!(
-        [xsf::assoc_legendre_p(153, 151, 0.057_259_8), xsf::assoc_legendre_p(152, 150, 0.05745)],
-        [1.559_701_215_522_987_8e305, 2.303_633_366_290_928_4e304],
-        rtol = 3e-13
+    xsref::assert_cases(
+        assoc_legendre_p,
+        3e-13,
+        &[
+            ((153, 151, 0.057_259_8), 1.559_701_215_522_987_8e305),
+            ((152, 150, 0.05745), 2.303_633_366_290_928_4e304),
+        ],
     );
 
-    xsref::np_assert_allclose!(
-        [
-            xsf::assoc_legendre_p(387, 120, 0.5),
-            xsf::assoc_legendre_p_all(387, 120, 0.5)[(387, 120)]
-        ],
-        [5.524_443_182_710_142e307; 2],
-        rtol = 3e-13
+    xsref::assert_cases(
+        assoc_legendre_p_and_all,
+        3e-13,
+        &[((387, 120, 0.5), [5.524_443_182_710_142e307; 2])],
     );
 }
 
@@ -408,22 +400,23 @@ fn test_assoc_legendre_p_complex_diagonal() {
 #[test]
 fn test_assoc_legendre_p_near_roots() {
     // Arb at the exact binary64 inputs, where the last degree step cancels
-    xsref::np_assert_allclose!(
-        [
-            xsf::legendre_p(12, 0.7699),
-            xsf::assoc_legendre_p(11, 2, 0.5271),
-            xsf::assoc_legendre_p(12, -3, 0.7048),
-            xsf::assoc_legendre_p_norm(7, 1, 0.5917),
-            xsf::assoc_legendre_p_norm(11, -2, 0.5271),
+    let expected = -1.481_184_002_178_101_2e-5;
+    xsref::assert_close(xsf::legendre_p(12, 0.7699), expected, 1e-15, (12, 0.7699));
+    xsref::assert_cases(
+        assoc_legendre_p,
+        1e-15,
+        &[
+            ((11, 2, 0.5271), 1.036_416_110_628_803_7e-3),
+            ((12, -3, 0.7048), -5.293_188_317_061_332e-9),
         ],
-        [
-            -1.481_184_002_178_101_2e-5,
-            1.036_416_110_628_803_7e-3,
-            -5.293_188_317_061_332e-9,
-            -1.492_404_838_159_055e-6,
-            2.683_023_235_125_780_8e-5,
+    );
+    xsref::assert_cases(
+        assoc_legendre_p_norm,
+        1e-15,
+        &[
+            ((7, 1, 0.5917), -1.492_404_838_159_055e-6),
+            ((11, -2, 0.5271), 2.683_023_235_125_780_8e-5),
         ],
-        rtol = 1e-15
     );
 }
 
@@ -502,14 +495,15 @@ fn test_legendre_table_ndarray_conversion() {
 #[test]
 fn test_assoc_legendre_p_norm_small_diagonal() {
     // Arb references at the exact binary64 arguments.
-    for (n, m, x, expected) in [
-        (2100, 790, 0.925, 3.345_564_164_239_196),
-        (2000, 750, 0.925, 2.961_386_133_824_163_4),
-        (600, 475, 0.98, -3.169_217_138_093_830_4e-251),
-    ] {
-        let value = xsf::assoc_legendre_p_norm(n, m, x);
-        xsref::np_assert_allclose!([value], [expected], rtol = 4e-13);
-    }
+    xsref::assert_cases(
+        assoc_legendre_p_norm,
+        4e-13,
+        &[
+            ((2100, 790, 0.925), 3.345_564_164_239_196),
+            ((2000, 750, 0.925), 2.961_386_133_824_163_4),
+            ((600, 475, 0.98), -3.169_217_138_093_830_4e-251),
+        ],
+    );
     let table = xsf::assoc_legendre_p_norm_all(600, 475, 0.98);
     let value = xsf::assoc_legendre_p_norm(600, 475, 0.98);
     assert_eq!(table[(600, 475)], value);
@@ -563,26 +557,22 @@ fn test_legendre_q_all_f64() {
     assert_eq!(qn.len(), 5);
     assert_eq!(qd.len(), 5);
 
-    xsref::np_assert_allclose!(&qn[..2], &[LN_3 * 0.5, LN_3 * 0.25 - 1.0], rtol = f64::EPSILON);
-    xsref::np_assert_allclose!(&qd[..2], &[4.0 / 3.0, 2.0 / 3.0 + 0.5 * LN_3], rtol = f64::EPSILON);
+    let expected = [LN_3 * 0.5, LN_3 * 0.25 - 1.0];
+    xsref::assert_close([qn[0], qn[1]], expected, f64::EPSILON, (4, 0.5));
+    let expected = [4.0 / 3.0, 2.0 / 3.0 + 0.5 * LN_3];
+    xsref::assert_close([qd[0], qd[1]], expected, f64::EPSILON, (4, 0.5));
 }
 
 #[test]
 fn test_legendre_q_all_real_near_exterior() {
     // Arb at the exact binary64 inputs.
     let (q, d) = xsf::legendre_q_all(30, 1.02);
-    xsref::np_assert_allclose!(
-        [q[30], d[30]],
-        [0.001_124_872_278_150_315_5, -0.184_400_226_710_556_1],
-        rtol = 8e-15
-    );
+    let expected = [0.001_124_872_278_150_315_5, -0.184_400_226_710_556_1];
+    xsref::assert_close([q[30], d[30]], expected, 8e-15, (30, 1.02));
 
     let (_, d) = xsf::legendre_q_all(20, 1.001);
-    xsref::np_assert_allclose!(
-        [d[0], d[20]],
-        [-499.750_124_937_586_3, -318.744_061_148_147_26],
-        rtol = 8e-15
-    );
+    let expected = [-499.750_124_937_586_3, -318.744_061_148_147_26];
+    xsref::assert_close([d[0], d[20]], expected, 8e-15, (20, 1.001));
 }
 
 #[test]
@@ -603,23 +593,22 @@ fn test_legendre_q_all_c64_pole_at_one() {
         // Q_0(z) = log(1 - 8i) / 2 on the upper side and Q_0'(z) = 1 / (1 - z^2).
         let expected = c64(65.0_f64.ln() / 4.0, -sign * 8.0_f64.atan() / 2.0);
         let expected_derivative = c64(16.0 / 65.0, sign * (128.0 / 65.0));
-        xsref::np_assert_allclose!([q[0], d[0]], [expected, expected_derivative], rtol = 1e-15);
+        xsref::assert_close([q[0], d[0]], [expected, expected_derivative], 1e-15, z);
 
-        let (q, _) = xsf::legendre_q_all(0, c64(1.0, sign * DENORM_MIN));
+        let z = c64(1.0, sign * DENORM_MIN);
+        let (q, _) = xsf::legendre_q_all(0, z);
         let expected = c64(1075.0 * consts::LN_2 / 2.0, -sign * consts::FRAC_PI_4);
-        xsref::np_assert_allclose!([q[0]], [expected], rtol = f64::EPSILON);
+        xsref::assert_close(q[0], expected, f64::EPSILON, z);
 
         let (q, d) = xsf::legendre_q_all(0, c64(1.0, sign * 0.0));
         assert_eq!([q[0], d[0]], [c64(1e300, 0.0); 2]);
     }
 
     // The backward recurrence needs a positive start degree at z = 1 + 0.4i.
-    let (_, d) = xsf::legendre_q_all(1, c64(1.0, 0.4));
-    xsref::np_assert_allclose!(
-        [d[0].re, d[0].im],
-        [0.240_384_615_384_615_4, 1.201_923_076_923_076_9],
-        rtol = 1e-15
-    );
+    let z = c64(1.0, 0.4);
+    let (_, d) = xsf::legendre_q_all(1, z);
+    let expected = [0.240_384_615_384_615_4, 1.201_923_076_923_076_9];
+    xsref::assert_close([d[0].re, d[0].im], expected, 1e-15, z);
 }
 
 #[test]
@@ -651,11 +640,9 @@ fn test_legendre_q_all_backward_seeds() {
     // mpmath legenq with type=3, reflected by Q_k(-x) = (-1)^(k+1) Q_k(x).
     let (negative, _) = xsf::legendre_q_all(100, -1.02101);
     let (positive, _) = xsf::legendre_q_all(200, 1.02101);
-    xsref::np_assert_allclose!(
-        [negative[0], positive[0], negative[100]],
-        [-2.283_177_075_289_996_7, 2.283_177_075_289_996_7, -3.205_778_187_395_51e-10],
-        rtol = 1e-13
-    );
+    let expected = [-2.283_177_075_289_996_7, 2.283_177_075_289_996_7, -3.205_778_187_395_51e-10];
+    let actual = [negative[0], positive[0], negative[100]];
+    xsref::assert_close(actual, expected, 1e-13, (-1.02101, 1.02101));
     assert_eq!(xsf::legendre_q_all(3000, 1.2).0[3000], 0.0);
 }
 
@@ -667,10 +654,10 @@ fn test_legendre_q_all_c64_q0_subnormal_near_pole() {
         let y = lip * DENORM_MIN;
         let im = -lip * consts::FRAC_PI_4;
         let (q, _) = xsf::legendre_q_all(0, c64(-1.0, y));
-        xsref::np_assert_allclose!([q[0]], [c64(-re, im)], rtol = f64::EPSILON);
+        xsref::assert_close(q[0], c64(-re, im), f64::EPSILON, c64(-1.0, y));
         for sign in [-1.0, 1.0] {
             let (q, _) = xsf::assoc_legendre_q_all(0, 0, c64(sign, y));
-            xsref::np_assert_allclose!([q[(0, 0)]], [c64(sign * re, im)], rtol = f64::EPSILON);
+            xsref::assert_close(q[(0, 0)], c64(sign * re, im), f64::EPSILON, c64(sign, y));
         }
     }
 }
@@ -1022,8 +1009,9 @@ fn test_assoc_legendre_q_all_extreme_degree_one_order_one() {
 
 #[test]
 fn test_assoc_legendre_q_all_extreme_imaginary_axis() {
-    let (q, _) = xsf::assoc_legendre_q_all(1, 74, c64(0.0, 1e155));
-    xsref::np_assert_allclose!(
+    let z = c64(0.0, 1e155);
+    let (q, _) = xsf::assoc_legendre_q_all(1, 74, z);
+    xsref::assert_close(
         [q[(0, 3)].im, q[(0, 40)].im, q[(1, 3)].re, q[(1, 40)].re, q[(1, 74)].re],
         [
             6e-155,
@@ -1032,16 +1020,15 @@ fn test_assoc_legendre_q_all_extreme_imaginary_axis() {
             -1.115_084_220_438_793_6e-261,
             -8.269_713_603_798_466e-202,
         ],
-        rtol = 1e-15
+        1e-15,
+        z,
     );
 
     // The real part is about 1e-355 relative to the imaginary one.
-    let (q, _) = xsf::assoc_legendre_q_all(0, 170, c64(1e-200, 1e155));
-    xsref::np_assert_allclose!(
-        [q[(0, 121)].re, q[(0, 170)].re],
-        [-8.094_298_525_273_46e-310, 7.257_415_615_307_999e-204],
-        rtol = 1e-15
-    );
+    let z = c64(1e-200, 1e155);
+    let (q, _) = xsf::assoc_legendre_q_all(0, 170, z);
+    let expected = [-8.094_298_525_273_46e-310, 7.257_415_615_307_999e-204];
+    xsref::assert_close([q[(0, 121)].re, q[(0, 170)].re], expected, 1e-15, z);
 }
 
 #[test]
@@ -1063,10 +1050,11 @@ fn test_assoc_legendre_q_all_extreme_double_double_resolution() {
     let x = 2.0_f64.powi(479);
     let z = c64(4_217_293_152_016_490.0 * x, 1_746_860_020_068_409.0 * x);
     let (q, dq) = xsf::assoc_legendre_q_all(3, 333, z);
-    xsref::np_assert_allclose!(
+    xsref::assert_close(
         [dq[(2, 200)].re, dq[(2, 333)].re, q[(3, 200)].re],
         [1.686_547_975_285_891e-292, -6.090_345_402_686_098e30, -1.630_329_709_443_028e-291],
-        rtol = 1e-15
+        1e-15,
+        z,
     );
 }
 
@@ -1076,7 +1064,7 @@ fn test_assoc_legendre_q_all_extreme_pell_point() {
     let x = 2.0_f64.powi(479);
     let z = c64(5_170_128_475_599_457.0 * x, 2_984_975_067_132_296.0 * x);
     let (q, dq) = xsf::assoc_legendre_q_all(2, 200, z);
-    xsref::np_assert_allclose!(
+    xsref::assert_close(
         [q[(2, 200)].re, q[(2, 200)].im, dq[(1, 200)].re, dq[(1, 200)].im],
         [
             6.410_887_451_325_874e-134,
@@ -1084,7 +1072,8 @@ fn test_assoc_legendre_q_all_extreme_pell_point() {
             -3.173_706_659_072_214_6e-135,
             1.306_103_395_626_577_4e-103,
         ],
-        rtol = 1e-15
+        1e-15,
+        z,
     );
 
     // The same point at scale 2^427.
@@ -1104,15 +1093,16 @@ fn test_assoc_legendre_q_all_extreme_cancelled_leading_part() {
 
 #[test]
 fn test_assoc_legendre_q_all_extreme_z_squared_overflow() {
-    let (q, dq) = xsf::assoc_legendre_q_all(1, 100, c64(-6e199, 8e199));
-    xsref::np_assert_allclose!(
+    let z = c64(-6e199, 8e199);
+    let (q, dq) = xsf::assoc_legendre_q_all(1, 100, z);
+    xsref::assert_close(
         [
             q[(0, 5)].re,
             q[(0, 5)].im,
             q[(1, 100)].re,
             q[(1, 100)].im,
             dq[(0, 100)].re,
-            dq[(0, 100)].im
+            dq[(0, 100)].im,
         ],
         [
             -7.2e-199,
@@ -1122,7 +1112,8 @@ fn test_assoc_legendre_q_all_extreme_z_squared_overflow() {
             2.613_134_032_430_436_5e-243,
             -8.959_316_682_618_637e-243,
         ],
-        rtol = 1e-15
+        1e-15,
+        z,
     );
 }
 
@@ -1130,43 +1121,61 @@ fn test_assoc_legendre_q_all_extreme_z_squared_overflow() {
 fn test_assoc_legendre_q_all_large_x_and_z() {
     // where the backward recurrences are rescaled; mpmath: legenq(n, m, x, type=3), and Arb for
     // complex z
-    for (x, n, m, q) in [
-        (1e7, 0, 0, 1.000_000_000_000_003_4e-7),
-        (1e8, 0, 0, 1e-8),
-        (907.57, 30, 26, 8.065_789_716_549_577e-60),
-    ] {
-        let order = isize::try_from(m).unwrap();
-        let (qm, _) = xsf::assoc_legendre_q_all(n, m, x);
-        xsref::np_assert_allclose!([qm[(n, order)]], [q], rtol = 5e-15);
-    }
-    let (qm, _) = xsf::assoc_legendre_q_all(3, 2, c64(1e8, 3e7));
-    xsref::np_assert_allclose!(
-        [qm[(3, 2)]],
-        [c64(3.789_872_471_995_64e-33, -8.841_146_634_093_655e-33)],
-        rtol = 5e-15
+    let real = |(n, m, x): (usize, usize, f64)| {
+        xsf::assoc_legendre_q_all(n, m, x).0[(n, isize::try_from(m).unwrap())]
+    };
+    xsref::assert_cases(
+        real,
+        5e-15,
+        &[
+            ((0, 0, 1e7), 1.000_000_000_000_003_4e-7),
+            ((0, 0, 1e8), 1e-8),
+            ((30, 26, 907.57), 8.065_789_716_549_577e-60),
+        ],
     );
+    let z = c64(1e8, 3e7);
+    let (qm, _) = xsf::assoc_legendre_q_all(3, 2, z);
+    let expected = c64(3.789_872_471_995_64e-33, -8.841_146_634_093_655e-33);
+    xsref::assert_close(qm[(3, 2)], expected, 5e-15, z);
 }
 
 #[test]
 fn test_assoc_legendre_q_all_exterior_forward_seed() {
     // Arb at the exact binary64 inputs, with the principal sqrt(z² - 1).
-    for re in [-0.6_f64, 0.6] {
-        let z = c64(re, 0.800_000_001);
-        let (q, dq) = xsf::assoc_legendre_q_all(3, 1, z);
-        let expected = c64(0.025_564_854_500_179_927_f64.copysign(re), -0.132_252_482_592_822_88);
-        let expected_dq = c64(0.364_058_770_999_769_7, 0.185_370_137_953_699_2_f64.copysign(re));
-        xsref::np_assert_allclose!([q[(3, 1)], dq[(3, 1)]], [expected, expected_dq], rtol = 2e-14);
-    }
+    xsref::assert_cases(
+        assoc_legendre_q,
+        2e-14,
+        &[
+            (
+                (3, 1, c64(-0.6, 0.800_000_001)),
+                [
+                    c64(-0.025_564_854_500_179_927, -0.132_252_482_592_822_88),
+                    c64(0.364_058_770_999_769_7, -0.185_370_137_953_699_2),
+                ],
+            ),
+            (
+                (3, 1, c64(0.6, 0.800_000_001)),
+                [
+                    c64(0.025_564_854_500_179_927, -0.132_252_482_592_822_88),
+                    c64(0.364_058_770_999_769_7, 0.185_370_137_953_699_2),
+                ],
+            ),
+        ],
+    );
 
     // Cancellation in 1 - z*z near z = 1 warrants a looser tolerance.
-    for (z, m, expected) in [
-        (c64(1.00005, 0.0), 1, c64(-99.760_811_143_703_26, 0.0)),
-        (c64(0.6, 0.800_000_001), 2, c64(-0.062_931_177_480_390_97, 0.616_599_156_297_062_4)),
-    ] {
-        let order = isize::try_from(m).unwrap();
-        let (q, _) = xsf::assoc_legendre_q_all(3, m, z);
-        xsref::np_assert_allclose!([q[(3, order)]], [expected], rtol = 1e-11);
-    }
+    let q = |input| assoc_legendre_q(input)[0];
+    xsref::assert_cases(
+        q,
+        1e-11,
+        &[
+            ((3, 1, c64(1.00005, 0.0)), c64(-99.760_811_143_703_26, 0.0)),
+            (
+                (3, 2, c64(0.6, 0.800_000_001)),
+                c64(-0.062_931_177_480_390_97, 0.616_599_156_297_062_4),
+            ),
+        ],
+    );
 }
 
 #[test]
@@ -1175,7 +1184,7 @@ fn test_assoc_legendre_q_all_unit_circle_derivative() {
         let (q, dq) = xsf::assoc_legendre_q_all(0, 1, z);
         assert_eq!(dq[(0, 0)], c64(0.5, 0.0));
         // Both branch conventions give the same magnitude for Q_0^1.
-        xsref::np_assert_allclose!([q[(0, 1)].norm()], [consts::FRAC_1_SQRT_2], rtol = 1e-15);
+        xsref::assert_close(q[(0, 1)].norm(), consts::FRAC_1_SQRT_2, 1e-15, z);
     }
 
     // The norm rounds to one on both sides of the exact unit circle.
@@ -1190,32 +1199,44 @@ fn test_assoc_legendre_q_all_unit_circle_derivative() {
     }
 
     // mpmath legenq with type=2 on and inside the unit circle, and type=3 just outside it.
-    for (z, q31, d00) in [
-        (I, c64(0.0, 19.895_981_547_467_99), c64(0.5, 0.0)),
-        (
-            c64(0.28, 0.96),
-            c64(11.167_540_892_337_268, 15.542_883_693_804_391),
-            c64(0.5, 0.145_833_333_333_333_34),
-        ),
-        (c64(0.6, 0.8), c64(0.025_564_854_685_550_06, -0.132_252_482_956_881_65), c64(0.5, 0.375)),
-    ] {
+    let q31_and_d00 = |z| {
         let (q, dq) = xsf::assoc_legendre_q_all(3, 1, core::hint::black_box(z));
-        xsref::np_assert_allclose!([q[(3, 1)], dq[(0, 0)]], [q31, d00], rtol = 1e-15);
-    }
+        [q[(3, 1)], dq[(0, 0)]]
+    };
+    xsref::assert_cases(
+        q31_and_d00,
+        1e-15,
+        &[
+            (I, [c64(0.0, 19.895_981_547_467_99), c64(0.5, 0.0)]),
+            (
+                c64(0.28, 0.96),
+                [
+                    c64(11.167_540_892_337_268, 15.542_883_693_804_391),
+                    c64(0.5, 0.145_833_333_333_333_34),
+                ],
+            ),
+            (
+                c64(0.6, 0.8),
+                [c64(0.025_564_854_685_550_06, -0.132_252_482_956_881_65), c64(0.5, 0.375)],
+            ),
+        ],
+    );
 }
 
 #[test]
 fn test_assoc_legendre_q_all_q0_tiny_and_large_z() {
     // Arb: atanh(z), and acoth(z) for |z| > 1
-    for (z, q0) in [
-        (c64(1e-9, 2e-9), c64(1e-9, 2e-9)),
-        (c64(-3e-7, 1e-7), c64(-3.000_000_000_000_059_7e-7, 1.000_000_000_000_086_6e-7)),
-        (c64(1e8, 3e7), c64(9.174_311_926_605_505e-9, -2.752_293_577_981_651_6e-9)),
-        (c64(0.0, 1e-10), c64(0.0, 1e-10)),
-    ] {
-        let (qm, _) = xsf::assoc_legendre_q_all(0, 0, z);
-        xsref::np_assert_allclose!([qm[(0, 0)]], [q0], rtol = 1e-15);
-    }
+    let q0 = |z| xsf::assoc_legendre_q_all(0, 0, z).0[(0, 0)];
+    xsref::assert_cases(
+        q0,
+        1e-15,
+        &[
+            (c64(1e-9, 2e-9), c64(1e-9, 2e-9)),
+            (c64(-3e-7, 1e-7), c64(-3.000_000_000_000_059_7e-7, 1.000_000_000_000_086_6e-7)),
+            (c64(1e8, 3e7), c64(9.174_311_926_605_505e-9, -2.752_293_577_981_651_6e-9)),
+            (c64(0.0, 1e-10), c64(0.0, 1e-10)),
+        ],
+    );
 }
 
 #[test]
@@ -1258,44 +1279,37 @@ fn test_complex_legendre_q_exterior_near_unit_circle() {
 #[expect(clippy::excessive_precision, reason = "17-digit Arb references")]
 fn test_assoc_legendre_q_all_interior_high_order() {
     // Arb type 2 values and derivatives at the exact binary64 arguments.
-    for (n, m, z, value, derivative) in [
-        (
-            48,
-            44,
-            c64(0.792_269_086_272_488_2, 0.506_809_197_579_404_5),
-            c64(-2.083_843_661_547_236_7e73, 6.797_782_098_725_933_1e72),
-            c64(2.976_490_379_266_638_3e74, 8.902_406_008_814_751_5e74),
-        ),
-        (
-            60,
-            58,
-            c64(0.0, 0.95),
-            c64(0.0, -6.286_323_723_192_018_7e106),
-            c64(-1.951_761_049_736_325_8e108, 0.0),
-        ),
-        (
-            32,
-            25,
-            c64(-0.55, -0.61),
-            c64(-1.131_167_909_982_625_8e41, -1.412_986_801_915_826_3e41),
-            c64(3.429_614_892_087_653_3e42, -2.314_877_261_365_591_0e42),
-        ),
-        (
-            45,
-            48,
-            c64(0.625, -0.5),
-            c64(-4.066_058_487_967_119_5e72, 3.539_790_616_845_663_5e72),
-            c64(7.121_689_212_596_618_7e73, 1.763_636_709_655_573_0e74),
-        ),
-    ] {
-        let order = isize::try_from(m).unwrap();
-        let (q, d) = xsf::assoc_legendre_q_all(n, m, z);
-        xsref::np_assert_allclose!(
-            [q[(n, order)], d[(n, order)]],
-            [value, derivative],
-            rtol = 2e-14
-        );
-    }
+    xsref::assert_cases(
+        assoc_legendre_q,
+        2e-14,
+        &[
+            (
+                (48, 44, c64(0.792_269_086_272_488_2, 0.506_809_197_579_404_5)),
+                [
+                    c64(-2.083_843_661_547_236_7e73, 6.797_782_098_725_933_1e72),
+                    c64(2.976_490_379_266_638_3e74, 8.902_406_008_814_751_5e74),
+                ],
+            ),
+            (
+                (60, 58, c64(0.0, 0.95)),
+                [c64(0.0, -6.286_323_723_192_018_7e106), c64(-1.951_761_049_736_325_8e108, 0.0)],
+            ),
+            (
+                (32, 25, c64(-0.55, -0.61)),
+                [
+                    c64(-1.131_167_909_982_625_8e41, -1.412_986_801_915_826_3e41),
+                    c64(3.429_614_892_087_653_3e42, -2.314_877_261_365_591_0e42),
+                ],
+            ),
+            (
+                (45, 48, c64(0.625, -0.5)),
+                [
+                    c64(-4.066_058_487_967_119_5e72, 3.539_790_616_845_663_5e72),
+                    c64(7.121_689_212_596_618_7e73, 1.763_636_709_655_573_0e74),
+                ],
+            ),
+        ],
+    );
 }
 
 #[test]
@@ -1734,11 +1748,11 @@ fn test_large_n_normalized() {
     // NaN in xsf because of `int` overflow, for `n >= 646`
     let p = xsf::sph_legendre_p(700, 0, 0.5);
     let expected = -0.337_154_106_114_745_7; // mpmath
-    assert!(((p - expected) / expected).abs() < 1e-13, "{p}");
+    xsref::assert_close(p, expected, 1e-13, (700, 0, 0.5));
 
     let p = xsf::assoc_legendre_p_norm(700, 0, 0.3);
     let expected = 0.802_058_211_710_411_2; // mpmath
-    assert!(((p - expected) / expected).abs() < 1e-13, "{p}");
+    xsref::assert_close(p, expected, 1e-13, (700, 0, 0.3));
 }
 
 #[test]
