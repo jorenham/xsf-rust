@@ -808,6 +808,8 @@ fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     let mut sum = term;
     let mut weight = 0.0;
     let b = Dd::new(b);
+    // Zero low words let each multiply use a single product residual.
+    let (re, im) = (Dd::new(z.re), Dd::new(z.im));
     for k in 0..CCHG_TRIAL_TERMS {
         let n = f64::from(k);
         let size = term.to_c64().l1_norm();
@@ -832,8 +834,12 @@ fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
                 break;
             }
         }
-        let ratio = (a + n) / ((b + n) * Dd::new(n + 1.0));
-        term = term.mul_components(z.re, z.im).scale(ratio);
+        let num = a + n;
+        let den = (b + n) * Dd::new(n + 1.0);
+        // One quotient correction fits the roundoff bound, with full division at a zero numerator.
+        let ratio = div_dd_one_correction(num, den);
+        let ratio = if ratio.hi.is_nan() { num / den } else { ratio };
+        term = term.mul_components(re, im).scale(ratio);
         sum = sum + term;
     }
     None
