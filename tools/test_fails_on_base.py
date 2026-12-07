@@ -89,6 +89,12 @@ class FailsOnBase(unittest.TestCase):
             mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "t"}),
         ):
             self.assertEqual(f.target_dir(), str(Path.cwd() / "t"))
+            with mock.patch.object(f.subprocess, "run") as run:
+                f.cargo("w")
+            env = run.call_args.kwargs["env"]
+            target = str(Path.cwd() / "t" / "fails-on-base")
+            self.assertEqual(env["CARGO_TARGET_DIR"], target)
+            self.assertEqual(env["CARGO_BUILD_BUILD_DIR"], target)
 
     def test_skip(self) -> None:
         skips: list[Files] = [{TEST: AFTER[TEST]}, {SRC: AFTER[SRC]}]
