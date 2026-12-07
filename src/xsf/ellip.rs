@@ -476,6 +476,10 @@ const AXIS_REL_TOL: f64 = 1e-9 / 2.0;
 const PHASE_CANCELLATION_LIMIT: f64 = 2e-6;
 
 fn ellipj_c64(u: C64, m: f64) -> [C64; 4] {
+    if u == C64::ZERO && m != 0.0 && m.is_finite() && m <= 1.0 {
+        let xy = u.re * u.im;
+        return [u, c64(1.0, -xy), c64(1.0, -m * xy), u];
+    }
     if u.is_real() && (m == 1.0 || (m == 0.0 && !u.re.is_finite())) {
         let (s, c, d, a) = ellpj(u.re, m);
         return [s.into(), c.into(), d.into(), c64(a, u.im)];
