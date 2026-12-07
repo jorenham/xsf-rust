@@ -3730,6 +3730,11 @@ def _ncfdtr_series(a, b, nc, x, k=0):
 def r_ncfdtr(a, b, nc, x):
     if x == 0:
         return mp.mpf(0)
+    if a == b == 2:
+        # I_y(j + 1, 1) = y^(j + 1); sum the Poisson mixture in closed form.
+        with wdps(10):
+            den = 1 + x
+            return (x / den) * mp.exp(-nc / (2 * den))
     return _converged(_ncfdtr_series, a, b, nc, x)
 
 
@@ -3978,13 +3983,15 @@ def r_cdf_cvm(x, n):
 
 def _smirnov_terms(n, x, js):
     """The terms binom(n, j) (x + j/n)^(j - 1) (1 - x - j/n)^(n - j) of the Birnbaum-Tingey sum,
-    for j in js."""
-    return [
-        mp.binomial(n, j)
-        * (x + mp.mpf(j) / n) ** (j - 1)
-        * (mp.mpf(n - j) / n - x) ** (n - j)
-        for j in js
-    ]
+    for consecutive indices j in js."""
+    choose = math.comb(n, js.start)
+    for j in js:
+        yield (
+            mp.mpf(choose)
+            * (x + mp.mpf(j) / n) ** (j - 1)
+            * (mp.mpf(n - j) / n - x) ** (n - j)
+        )
+        choose = choose * (n - j) // (j + 1)
 
 
 def _smirnov_jmax(n, x):
@@ -5697,14 +5704,19 @@ for f, b, (re, im) in [
     ("k", mp.besselk, (700, 1e4)),
 ]:
     for d in [False, True]:
+        domains = [
+            D(Int(0, 50), U(-50, 50), U(-50, 50), n=5000),
+            D(Int(0, 100), LU(1e-300, re, 0), LU(1e-300, im, 0), n=5000),
+        ]
+        if f == "j" and not d:
+            domains.append(D(Int(0, 30), LU(1e15, 1e20), Int(0, 0), n=2000))
         add(
             f"sph_bessel_{f}{'_prime' if d else ''}#c",
             "n re im",
             lambda n, re, im, b=b, d=d: _csph(
                 b, n, re, im, d, b in (mp.besselj, mp.bessely)
             ),
-            D(Int(0, 50), U(-50, 50), U(-50, 50), n=5000),
-            D(Int(0, 100), LU(1e-300, re, 0), LU(1e-300, im, 0), n=5000),
+            *domains,
             complex=True,
             note="osc_sph_c" if f in "jy" else "",
         )
@@ -5792,6 +5804,18 @@ add(
     "a b nc x",
     r_ncfdtr,
     D(LU(1e-2, 1e3), LU(1e-2, 1e3), LU(1e-3, 1e3), LU(1e-3, 1e3), n=2000),
+    D(
+        sampler=lambda r: (
+            2,
+            2,
+            nc := LU(1e4, 1e9).sample(r),
+            nc * LU(0.1, 10).sample(r),
+        ),
+        label="a = b = 2, nc in [1e4, 1e9] (log), x/nc in [0.1, 10] (log)",
+        pretty=f"{nobreak('a = b = 2')}, {nobreak('nc', IN, LU(1e4, 1e9).pretty())} (log), "
+        + f"{nobreak('x/nc', IN, LU(0.1, 10).pretty())} (log)",
+        n=2000,
+    ),
     cpp=False,
     timeout=120,
 )
@@ -6720,10 +6744,7 @@ add(
 
 section("Poisson", 3)
 for f, r in [("pdtr", r_pdtr), ("pdtrc", r_pdtrc)]:
-    add(
-        f,
-        "k m",
-        r,
+    domains = [
         D(Int(0, 100), U(0, 100), n=5000),
         D(
             sampler=lambda r: (
@@ -6734,8 +6755,10 @@ for f, r in [("pdtr", r_pdtr), ("pdtrc", r_pdtrc)]:
             pretty=f"{nobreak('m', IN, LU(10, 1e9).pretty())} (log), {nobreak('k', IN, f'm {PM} 6{SQRT}m')}",
             n=2000,
         ),
-        timeout=60,
-    )
+    ]
+    if f == "pdtrc":
+        domains.append(D(Int(1, 1), LU(10**-161.5, 1e-154), n=2000))
+    add(f, "k m", r, *domains, timeout=60)
 add(
     "pdtri",
     "k y",
@@ -7248,14 +7271,24 @@ for f, r in [
     ("smirnovc", r_smirnovc),
     ("smirnovp", r_smirnovp),
 ]:
-    add(
-        f,
-        "n x",
-        r,
+    domains = [
         D(ILU(1, 1000), U(0, 1), n=5000),
         D(ILU(1, 1000), LU(1e-300, 1), n=2000),
-        timeout=60,
-    )
+    ]
+    if f == "smirnov":
+        domains.append(
+            D(
+                sampler=lambda r: (
+                    n := Int(2000, 10000).sample(r),
+                    r.uniform(0.3, 2) / math.sqrt(n),
+                ),
+                label="n in {2000, ..., 10000}, x in [0.3, 2]/sqrt(n)",
+                pretty=f"{nobreak('n', IN, Int(2000, 10000).pretty())}, "
+                + nobreak("x", IN, f"[0.3, 2]/{SQRT}n"),
+                n=2000,
+            )
+        )
+    add(f, "n x", r, *domains, timeout=60)
 for f, r in [("smirnovi", r_smirnovi), ("smirnovci", r_smirnovci)]:
     add(
         f,
@@ -7919,6 +7952,16 @@ for i in range(2):
         "re im",
         lambda re, im, i=i: c_fresnel(re, im)[i],
         D(U(-10, 10), U(-10, 10), n=5000),
+        D(
+            sampler=lambda r: (
+                re := LU(12, 1e3, 0).sample(r),
+                r.choice((-1, 1)) * r.uniform(705, 713) / (math.pi * abs(re)),
+            ),
+            label="Re z in +-[12, 1000] (log), Im z in +-[705, 713]/(pi |Re z|)",
+            pretty=f"{nobreak('Re z', IN, LU(12, 1e3, 0).pretty())} (log), "
+            + nobreak("Im z", IN, f"{PM}[705, 713]/({_u(math.pi)} |Re z|)"),
+            n=2000,
+        ),
         complex=True,
     )
 for i, f in enumerate(["plus.0", "plus.1", "minus.0", "minus.1"]):
