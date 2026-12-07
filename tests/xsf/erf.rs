@@ -1,6 +1,18 @@
-use num_complex::c64;
+use num_complex::{Complex64, c64};
 
 use crate::DENORM_MIN;
+
+/// `f(z)` as `[re, im]`, to check each part on its own
+fn parts(f: fn(Complex64) -> Complex64) -> impl Fn(Complex64) -> [f64; 2] {
+    move |z| {
+        let w = f(z);
+        [w.re, w.im]
+    }
+}
+
+fn erfdiff_and_ln((a, b): (f64, f64)) -> [f64; 2] {
+    [xsf::erfdiff(a, b), xsf::erfdiff_ln(a, b)]
+}
 
 xsref::tests! {
     // erf
@@ -23,33 +35,28 @@ xsref::tests! {
 #[test]
 fn test_erfdiff() {
     // Arb at the exact f64 endpoints.
-    for (a, b, difference, log) in [
-        (0.0, 1e-20, 1.128_379_167_095_512_5e-20, -45.930_919_622_245_67),
-        (-1e-20, 1e-20, 2.256_758_334_191_025e-20, -45.237_772_441_685_72),
-        (1.0, 1.001, 4.146_925_283_614_096_7e-4, -7.787_973_207_846_974),
-        (0.9, 1.4, 0.155_376_907_339_816_66, -1.861_901_453_507_755_8),
-        (12.34, 12.35, 7.370_524_073_643_755e-69, -156.880_882_603_873_46),
-        (26.65, 26.66, 3.134_144_112_732e-311, -714.961_607_794_630_3),
-        (27.0, 27.01, 2.186_6e-319, -733.742_296_272_024_5),
-        (-0.5, 0.25, 0.796_826_267_981_283_4, -0.227_118_606_411_162_77),
-        (-1e-12, 5.0, 0.999_999_999_999_590_9, -4.090_806_273_326_06e-13),
-        (30.0, 31.0, 0.0, -903.974_117_110_643_9),
-        (1e150, 2e150, 0.0, -9.999_999_999_999_999e299),
-        (0.0, 20.0, 1.0, -5.395_865_611_607_901e-176),
-        (-2e-323, 2e-323, 4.4e-323, -742.239_848_142_066_2),
-    ] {
-        let actual = xsf::erfdiff(a, b);
-        assert!(
-            (actual - difference).abs() <= 2e-15 * difference,
-            "erfdiff({a}, {b}) = {actual:e}"
-        );
-        assert_eq!(xsf::erfdiff(b, a).to_bits(), (-actual).to_bits());
-        assert_eq!(xsf::erfdiff(-b, -a).to_bits(), actual.to_bits());
-
-        let actual = xsf::erfdiff_ln(a, b);
-        assert!((actual / log - 1.0).abs() <= 2e-15, "erfdiff_ln({a}, {b}) = {actual:e}");
-        assert_eq!(xsf::erfdiff_ln(b, a), actual);
-        assert_eq!(xsf::erfdiff_ln(-b, -a), actual);
+    let cases = [
+        ((0.0, 1e-20), [1.128_379_167_095_512_5e-20, -45.930_919_622_245_67]),
+        ((-1e-20, 1e-20), [2.256_758_334_191_025e-20, -45.237_772_441_685_72]),
+        ((1.0, 1.001), [4.146_925_283_614_096_7e-4, -7.787_973_207_846_974]),
+        ((0.9, 1.4), [0.155_376_907_339_816_66, -1.861_901_453_507_755_8]),
+        ((12.34, 12.35), [7.370_524_073_643_755e-69, -156.880_882_603_873_46]),
+        ((26.65, 26.66), [3.134_144_112_732e-311, -714.961_607_794_630_3]),
+        ((27.0, 27.01), [2.186_6e-319, -733.742_296_272_024_5]),
+        ((-0.5, 0.25), [0.796_826_267_981_283_4, -0.227_118_606_411_162_77]),
+        ((-1e-12, 5.0), [0.999_999_999_999_590_9, -4.090_806_273_326_06e-13]),
+        ((30.0, 31.0), [0.0, -903.974_117_110_643_9]),
+        ((1e150, 2e150), [0.0, -9.999_999_999_999_999e299]),
+        ((0.0, 20.0), [1.0, -5.395_865_611_607_901e-176]),
+        ((-2e-323, 2e-323), [4.4e-323, -742.239_848_142_066_2]),
+    ];
+    xsref::assert_cases(erfdiff_and_ln, 2e-15, &cases);
+    for ((a, b), _) in cases {
+        let [difference, log] = erfdiff_and_ln((a, b));
+        assert_eq!(xsf::erfdiff(b, a).to_bits(), (-difference).to_bits());
+        assert_eq!(xsf::erfdiff(-b, -a).to_bits(), difference.to_bits());
+        assert_eq!(xsf::erfdiff_ln(b, a), log);
+        assert_eq!(xsf::erfdiff_ln(-b, -a), log);
     }
 }
 
@@ -64,22 +71,25 @@ fn test_erfdiff_ln_near_one() {
 #[test]
 fn test_erfdiff_endpoints() {
     let inf = f64::INFINITY;
-    for (a, b) in [(0.0, -0.0), (1.0, 1.0), (inf, inf), (-inf, -inf)] {
-        assert_eq!(xsf::erfdiff(a, b).to_bits(), 0);
-        assert_eq!(xsf::erfdiff_ln(a, b), -inf);
-    }
-    for (a, b) in [(f64::NAN, 1.0), (inf, f64::NAN)] {
-        assert!(xsf::erfdiff(a, b).is_nan());
-        assert!(xsf::erfdiff_ln(a, b).is_nan());
-    }
+    xsref::assert_cases(
+        erfdiff_and_ln,
+        0.0,
+        &[
+            ((0.0, -0.0), [0.0, -inf]),
+            ((1.0, 1.0), [0.0, -inf]),
+            ((inf, inf), [0.0, -inf]),
+            ((-inf, -inf), [0.0, -inf]),
+        ],
+    );
+    xsref::assert_nan(erfdiff_and_ln, &[(f64::NAN, 1.0), (inf, f64::NAN)]);
     // Arb, using erfc for the infinite endpoints.
-    for (a, b, difference, log) in [
-        (-inf, -8.5, 2.762_324_071_333_771_6e-33, -74.969_235_688_572_65),
-        (-inf, -30.0, 0.0, -903.974_117_110_643_9),
-        (-1e-20, inf, 1.0, 1.128_379_167_095_512_5e-20),
-    ] {
-        assert!((xsf::erfdiff(a, b) - difference).abs() <= 2e-15 * difference);
-        assert!((xsf::erfdiff_ln(a, b) / log - 1.0).abs() <= 2e-15);
+    let cases = [
+        ((-inf, -8.5), [2.762_324_071_333_771_6e-33, -74.969_235_688_572_65]),
+        ((-inf, -30.0), [0.0, -903.974_117_110_643_9]),
+        ((-1e-20, inf), [1.0, 1.128_379_167_095_512_5e-20]),
+    ];
+    xsref::assert_cases(erfdiff_and_ln, 2e-15, &cases);
+    for ((a, b), _) in cases {
         assert_eq!(xsf::erfdiff(a, b), xsf::erfdiff(-b, -a));
         assert_eq!(xsf::erfdiff_ln(a, b), xsf::erfdiff_ln(-b, -a));
     }
@@ -92,15 +102,17 @@ fn test_erfdiff_endpoints() {
 #[test]
 fn test_erfc_f64_tail() {
     // mpmath and Arb, at the f64 values of x, where rounding x^2 would cost ~x^2 ulp
-    let x = [10.5, 15.3, 20.1, 25.7, 26.5];
-    let desired = [
-        7.035_928_090_177_523e-50,
-        7.976_560_125_420_7e-104,
-        9.735_977_140_428_878e-178,
-        3.118_899_933_007_384e-289,
-        2.210_907_664_263_734e-307,
-    ];
-    xsref::np_assert_allclose!(x.map(xsf::erfc), desired, rtol = 2e-15);
+    xsref::assert_cases(
+        xsf::erfc,
+        2e-15,
+        &[
+            (10.5, 7.035_928_090_177_523e-50),
+            (15.3, 7.976_560_125_420_7e-104),
+            (20.1, 9.735_977_140_428_878e-178),
+            (25.7, 3.118_899_933_007_384e-289),
+            (26.5, 2.210_907_664_263_734e-307),
+        ],
+    );
 }
 
 #[test]
@@ -114,14 +126,22 @@ fn test_erfc_f64_subnormal() {
 
 #[test]
 fn test_erfi_f64_near_overflow() {
-    // mpmath
-    let x = [26.65, 26.7, 26.71];
-    let desired = [5.912_168_581_618_709e306, 8.499_867_261_268_985e307, 1.449_459_118_932_731e308];
-    xsref::np_assert_allclose!(x.map(xsf::erfi), desired, rtol = 1e-13);
-    xsref::np_assert_allclose!(x.map(|x| xsf::erfi(-x)), desired.map(|y| -y), rtol = 1e-13);
-    assert_eq!(
-        [26.72, -26.72, 1e200].map(xsf::erfi),
-        [f64::INFINITY, -f64::INFINITY, f64::INFINITY]
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        xsf::erfi,
+        1e-13,
+        &[
+            // mpmath
+            (26.65, 5.912_168_581_618_709e306),
+            (26.7, 8.499_867_261_268_985e307),
+            (26.71, 1.449_459_118_932_731e308),
+            (-26.65, -5.912_168_581_618_709e306),
+            (-26.7, -8.499_867_261_268_985e307),
+            (-26.71, -1.449_459_118_932_731e308),
+            (26.72, inf),
+            (-26.72, -inf),
+            (1e200, inf),
+        ],
     );
 }
 
@@ -156,19 +176,20 @@ fn test_complex_erf_axis_near_overflow() {
         assert_eq!(xsf::erfi(y), f64::INFINITY);
     }
 
-    let erf_inputs = [c64(1e-10, 26.7), c64(1e-10, 27.0)];
-    let erfi_inputs = [c64(26.7, 1e-10), c64(27.0, 1e-10)];
-    let [a, b] = erf_inputs.map(xsf::erf);
-    let [c, d] = erfi_inputs.map(xsf::erfi);
     let small = 4.535_741_165_306_302e299;
     let large = 8.499_867_261_268_985e307;
     let companion = 4.499_169_622_955_838e306;
-    xsref::np_assert_allclose!(
-        [a.re, a.im, b.re, c.re, c.im, d.im],
-        [small, large, companion, large, small, companion],
-        rtol = 1e-14
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        parts(xsf::erf),
+        1e-14,
+        &[(c64(1e-10, 26.7), [small, large]), (c64(1e-10, 27.0), [companion, inf])],
     );
-    assert_eq!([b.im, d.re], [f64::INFINITY; 2]);
+    xsref::assert_cases(
+        parts(xsf::erfi),
+        1e-14,
+        &[(c64(26.7, 1e-10), [large, small]), (c64(27.0, 1e-10), [inf, companion])],
+    );
 }
 
 #[test]
@@ -251,17 +272,21 @@ fn test_complex_erfc_overflow_signs() {
 #[test]
 fn test_complex_erf_mixed_overflow() {
     // Arb at the exact binary64 input.
-    let actual = xsf::erf(c64(100.0, 103.52));
-    xsref::np_assert_allclose!([actual.re], [7.091_972_038_792_896e307], rtol = 2e-15);
-    assert_eq!(actual.im, f64::INFINITY);
+    xsref::assert_cases(
+        parts(xsf::erf),
+        2e-15,
+        &[(c64(100.0, 103.52), [7.091_972_038_792_896e307, f64::INFINITY])],
+    );
 }
 
 #[test]
 fn test_wofz_reflection_mixed_overflow() {
     // Arb at the exact binary64 input.
-    let actual = xsf::wofz(c64(2e7, -20_000_000.000_017_732));
-    xsref::np_assert_allclose!([actual.re], [1.224_382_816_843_930_8e308], rtol = 2e-15);
-    assert_eq!(actual.im, f64::INFINITY);
+    xsref::assert_cases(
+        parts(xsf::wofz),
+        2e-15,
+        &[(c64(2e7, -20_000_000.000_017_732), [1.224_382_816_843_930_8e308, f64::INFINITY])],
+    );
 }
 
 #[test]
@@ -276,18 +301,14 @@ fn test_erf_overflowing_faddeeva_denominator() {
 fn test_wofz_near_overflow_threshold() {
     // Regression test: wofz returned 0 when the denominator of i / (sqrt(pi) z) overflowed.
     // Reference values from mpmath using i / (sqrt(pi) z) * (1 + O(1 / z^2)) for large |z|.
-    for (z, expected) in [
-        (c64(1e308, 9e307), c64(2.805_362_570_126_965e-309, 3.117_069_522_363_293e-309)),
-        (c64(9e307, 1e308), c64(3.117_069_522_363_293e-309, 2.805_362_570_126_965e-309)),
-    ] {
-        let actual = xsf::wofz(z);
-        let error = xsf::extended_relative_error(actual, expected);
-        let rtol = 1e-14; // the results are subnormal, with ~49 bits of precision
-        assert!(
-            error <= rtol,
-            "z = {z:?}, actual = {actual:?}, expected = {expected:?}, error = {error}"
-        );
-    }
+    xsref::assert_cases(
+        xsf::wofz,
+        1e-14, // the results are subnormal, with ~49 bits of precision
+        &[
+            (c64(1e308, 9e307), c64(2.805_362_570_126_965e-309, 3.117_069_522_363_293e-309)),
+            (c64(9e307, 1e308), c64(3.117_069_522_363_293e-309, 2.805_362_570_126_965e-309)),
+        ],
+    );
 }
 
 #[test]
@@ -352,22 +373,24 @@ fn test_complex_erfc_near_component_overflow() {
 fn test_complex_erfc_rescales_finite_overflow_companion() {
     let x = 63.495_043_197_677_92;
     let y = 68.897_756_302_938_25;
+    let y_over = 68.897_756_302_938_65;
+    let re = 1.797_693_134_861_679_2e308;
+    let inf = f64::INFINITY;
     // Arb at the exact binary64 inputs, including the actual two-component overflow nearby.
-    for sign_re in [-1.0, 1.0] {
-        for sign_im in [-1.0, 1.0] {
-            let actual = xsf::erfc(c64(sign_re * x, sign_im * y));
-            xsref::np_assert_allclose!(
-                [actual.re],
-                [-sign_re * 1.797_693_134_861_679_2e308],
-                rtol = 2e-15
-            );
-            assert_eq!(actual.im, sign_im * f64::INFINITY);
-            assert_eq!(
-                xsf::erfc(c64(sign_re * x, sign_im * 68.897_756_302_938_65)),
-                c64(-sign_re * f64::INFINITY, sign_im * f64::INFINITY)
-            );
-        }
-    }
+    xsref::assert_cases(
+        parts(xsf::erfc),
+        2e-15,
+        &[
+            (c64(-x, -y), [re, -inf]),
+            (c64(-x, y), [re, inf]),
+            (c64(x, -y), [-re, -inf]),
+            (c64(x, y), [-re, inf]),
+            (c64(-x, -y_over), [inf, -inf]),
+            (c64(-x, y_over), [inf, inf]),
+            (c64(x, -y_over), [-inf, -inf]),
+            (c64(x, y_over), [-inf, inf]),
+        ],
+    );
 
     // Arb at the exact binary64 inputs. Use componentwise condition number times epsilon.
     for (z, re, im, rtol) in [
@@ -391,55 +414,56 @@ fn test_complex_erfc_rescales_finite_overflow_companion() {
         ),
         (c64(-601.0, -601.597), -1.720_345_756_680_622e308, f64::INFINITY, 6e-10),
     ] {
-        let actual = xsf::erfc(z);
-        xsref::np_assert_allclose!([actual.re], [re], rtol = rtol);
-        assert_eq!(actual.im, im);
+        xsref::assert_close(parts(xsf::erfc)(z), [re, im], rtol, z);
     }
 }
 
 #[test]
 fn test_complex_erfc_rescales_nan_companion() {
     let x = 13.411_601_942_156_58;
-    // Arb at the exact binary64 inputs.
-    for (y, re, im) in [
-        (29.896_363_007_581_32, 7.349_056_666_811_188e307, f64::INFINITY),
-        (29.896_363_007_581_318, 7.349_056_666_807_914e307, 1.797_693_134_862_006_4e308),
-        (29.896_363_007_581_11, 7.349_056_666_618_002e307, 1.797_693_134_843_931_6e308),
-    ] {
-        let actual = xsf::erfc(c64(x, y));
-        xsref::np_assert_allclose!([actual.re], [re], rtol = 2e-15);
-        if im.is_infinite() {
-            assert_eq!(actual.im, im);
-        } else {
-            xsref::np_assert_allclose!([actual.im], [im], rtol = 2e-15);
-        }
-    }
-
-    let swapped = xsf::erfc(c64(-36.088_703_318_231_68, 44.909_029_817_434_586));
-    xsref::np_assert_allclose!(
-        [swapped.re, swapped.im],
-        [-1.797_693_134_862_158e308, -3.409_022_451_000_588e307],
-        rtol = 2e-15
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        parts(xsf::erfc),
+        2e-15,
+        &[
+            // Arb at the exact binary64 inputs.
+            (c64(x, 29.896_363_007_581_32), [7.349_056_666_811_188e307, inf]),
+            (
+                c64(x, 29.896_363_007_581_318),
+                [7.349_056_666_807_914e307, 1.797_693_134_862_006_4e308],
+            ),
+            (
+                c64(x, 29.896_363_007_581_11),
+                [7.349_056_666_618_002e307, 1.797_693_134_843_931_6e308],
+            ),
+            (
+                c64(-36.088_703_318_231_68, 44.909_029_817_434_586),
+                [-1.797_693_134_862_158e308, -3.409_022_451_000_588e307],
+            ),
+            (
+                c64(50.149_973_482_398_91, 56.836_113_599_097_594),
+                [-inf, -1.587_012_934_191_036_6e308],
+            ),
+        ],
     );
-
-    let z = c64(50.149_973_482_398_91, 56.836_113_599_097_594);
-    let actual = xsf::erfc(z);
-    assert_eq!(actual.re, f64::NEG_INFINITY);
-    xsref::np_assert_allclose!([actual.im], [-1.587_012_934_191_036_6e308], rtol = 2e-15);
 }
 
 #[test]
 fn test_complex_erfc_rescales_infinite_companion() {
+    let (x, y) = (63.495_043_197_677_92, 68.897_469_852_466_05);
+    let re = 1.794_691_780_639_764_7e308;
+    let inf = f64::INFINITY;
     // Arb at the exact binary64 inputs.
-    for sign_re in [-1.0, 1.0] {
-        for sign_im in [-1.0, 1.0] {
-            let z = c64(sign_re * 63.495_043_197_677_92, sign_im * 68.897_469_852_466_05);
-            let actual = xsf::erfc(z);
-            let expected_re = -sign_re * 1.794_691_780_639_764_7e308;
-            xsref::np_assert_allclose!([actual.re], [expected_re], rtol = 2e-15);
-            assert_eq!(actual.im, sign_im * f64::INFINITY);
-        }
-    }
+    xsref::assert_cases(
+        parts(xsf::erfc),
+        2e-15,
+        &[
+            (c64(-x, -y), [re, -inf]),
+            (c64(-x, y), [re, inf]),
+            (c64(x, -y), [-re, -inf]),
+            (c64(x, y), [-re, inf]),
+        ],
+    );
 }
 
 #[test]
@@ -526,31 +550,17 @@ fn test_complex_erf_near_diagonal() {
     let x = 6.8e7_f64;
     let y = x.next_up();
     let z = c64(x, y);
-    let off = xsf::erfc(z);
-    let diag = xsf::erfc(c64(6.077e9, 6.077e9));
-    let large = xsf::erfc(c64(1.3e307, 1.3e307));
-    xsref::np_assert_allclose!(
-        [
-            xsf::erf(z).im,
-            xsf::erfi(c64(y, -x)).re,
-            off.re,
-            off.im,
-            diag.re,
-            diag.im,
-            large.re,
-            large.im
+    let tail = -3.556_140_239_427_404_4e-9;
+    xsref::assert_cases(|z| xsf::erf(z).im, 2e-15, &[(z, tail)]);
+    xsref::assert_cases(|z| xsf::erfi(z).re, 2e-15, &[(c64(y, -x), tail)]);
+    xsref::assert_cases(
+        parts(xsf::erfc),
+        2e-15,
+        &[
+            (z, [-4.437_454_906_880_593e-8, -tail]),
+            (c64(6.077e9, 6.077e9), [4.702_148_612_136_161e-11, 4.581_076_780_296_498e-11]),
+            (c64(1.3e307, 1.3e307), [2.604_809_756_297_391e-308, -1.622_472_923_489_397e-308]),
         ],
-        [
-            -3.556_140_239_427_404_4e-9,
-            -3.556_140_239_427_404_4e-9,
-            -4.437_454_906_880_593e-8,
-            3.556_140_239_427_404_4e-9,
-            4.702_148_612_136_161e-11,
-            4.581_076_780_296_498e-11,
-            2.604_809_756_297_391e-308,
-            -1.622_472_923_489_397e-308,
-        ],
-        rtol = 2e-15
     );
 }
 
@@ -601,11 +611,9 @@ fn test_complex_erfc_overrange_diagonal() {
     }
 
     let x = f64::from_bits(0x5fe6_a09e_667f_3bcd);
-    let z = xsf::erfc(c64(x, x));
     let r = f64::from_bits(0x9fb5_3a53_34fc_2b35);
     let i = f64::from_bits(0x9fe1_dba6_454b_b024);
-    assert!((z.re - r).abs() <= 4.0 * f64::EPSILON * r.abs());
-    assert!((z.im - i).abs() <= 4.0 * f64::EPSILON * i.abs());
+    xsref::assert_cases(parts(xsf::erfc), 4.0 * f64::EPSILON, &[(c64(x, x), [r, i])]);
 }
 
 // erf_zeros (from `scipy.speceial.tests.test_basic.TestErf.test_erf_zeros`)
@@ -627,15 +635,15 @@ fn test_erf_zeros() {
 fn test_erf_zeros_large() {
     // Zeros from mpmath.findroot of mpmath.erf, starting at the asymptotic estimates.
     let erz = xsf::erf_zeros::<1000>();
-    xsref::np_assert_allclose!(
-        &[erz[76], erz[99], erz[399], erz[999]],
+    xsref::assert_cases(
+        |k: usize| erz[k],
+        1e-15,
         &[
-            c64(15.481_740_840_635_416, 15.599_573_700_766_374),
-            c64(17.659_970_331_721_766, 17.767_043_069_336_868),
-            c64(35.411_898_828_807_104, 35.475_194_975_359_294),
-            c64(56.024_353_733_827_17, 56.068_470_016_470_09),
+            (76, c64(15.481_740_840_635_416, 15.599_573_700_766_374)),
+            (99, c64(17.659_970_331_721_766, 17.767_043_069_336_868)),
+            (399, c64(35.411_898_828_807_104, 35.475_194_975_359_294)),
+            (999, c64(56.024_353_733_827_17, 56.068_470_016_470_09)),
         ],
-        rtol = 1e-15
     );
 }
 
@@ -665,7 +673,7 @@ fn test_voigt_profile() {
         // Master already has about 4e-14 relative error at this Gaussian input.
         (3.788e-307, 1e-308, 0.0, 1.041_238_094_872_149_5e-4, 4e-14),
     ] {
-        xsref::np_assert_allclose!([xsf::voigt_profile(x, sigma, gamma)], [expected], rtol = rtol);
+        xsref::assert_close(xsf::voigt_profile(x, sigma, gamma), expected, rtol, (x, sigma, gamma));
     }
 }
 
