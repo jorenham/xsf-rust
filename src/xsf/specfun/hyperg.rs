@@ -218,6 +218,7 @@ fn cchg_poly(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
     (degree <= CCHG_TRIAL_TERMS)
         .then(|| cchg_pole_poly_dd(a, b, z, degree))
         .flatten()
+        .map(|(sum, _)| sum)
 }
 
 /// The polynomial `P = M(-m, -n, x)` for `0 < m <= n` (cf. `hyp1f1_pole_poly`): its terms if they
@@ -398,12 +399,24 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         // for m = INT_MAX (a = -(2^31 - 1)) `m + 1` overflows (UB), and g++ -O2 then also runs
         // ~2^31 iterations (i.e. treats it as `k <= m`), giving NaN.
         let m = int_x86(-a);
-        // For b <= a, the quadratic's terms share a quadrant if |Im z| <= Re z.
-        if b < 0.0
-            && !(m == 2 && b <= a && z.re >= z.im.abs())
-            && (2..=CCHG_TRIAL_TERMS).contains(&m)
-        {
-            return cchg_terminating_checked(a, b, z, m);
+        if b < 0.0 && (2..=CCHG_TRIAL_TERMS).contains(&m) {
+            let well_conditioned = b <= a && {
+                let y = z.im.abs();
+                // The sector width is at most 8/3, including the same-quadrant quadratics.
+                f64::from(m - 1) * (0.5 * y) <= z.re || {
+                    let r = z.re.abs() + y;
+                    // The last case has three nonnegative real parts and a tail mass below 1.
+                    r <= 0.5 || y <= z.re && r * (a / b) <= 1.5
+                }
+            };
+            if !well_conditioned {
+                return cchg_terminating_checked(a, b, z, m);
+            }
+            match m {
+                2 => return cchg_terminating::<false>(a, b, z, 2).0,
+                3 => return cchg_terminating::<false>(a, b, z, 3).0,
+                _ => {},
+            }
         }
         chg = cchg_terminating::<false>(a, b, z, m).0;
     } else {
@@ -694,13 +707,16 @@ fn cchg_terminating<const TRACK_MASS: bool>(a: f64, b: f64, z: C64, degree: i32)
     (sum, mass)
 }
 
-#[cold]
 fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
     let (sum, mass) = cchg_terminating::<true>(a, b, z, degree);
     // Cancel (8m + 4)u from the mass-based estimate and the budget 2^7 * (8m + 4)u * |sum|_inf.
     // Unlike in xsf, retry sums that exceed the roundoff budget.
     if (!mass.is_finite() || mass > CCHG_CANCELLATION_LIMIT * sum.linf_norm())
-        && let Some(checked) = cchg_pole_poly_dd(a, b, z, degree)
+        && let Some((checked, err)) = cchg_pole_poly_dd(a, b, z, degree)
+        // A gap above 4 * err exceeds twice the Euclidean error bound.
+        && (!sum.is_finite()
+            || (err < (8.0 * f64::from(degree) + 4.0) * MACHEP * mass
+                && (checked - sum).linf_norm() > 4.0 * err))
     {
         return checked;
     }
@@ -708,7 +724,7 @@ fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
 }
 
 #[cold]
-fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
+fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<(C64, f64)> {
     // Leave room for the low part of the squared radius.
     const MIN_Z: f64 = pow2(MIN_SUBNORMAL_EXP / 2 + f64::MANTISSA_DIGITS.cast_signed() - 1);
     if z.linf_norm() < MIN_Z {
@@ -744,7 +760,7 @@ fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
     // The padded sum bounds absolute terms, with up to k-fold amplification from reducing z^k.
     let size = sum.linf_norm();
     let err = CCHG_DD_ROUNDOFF * f64::from(degree).powi(2) * bound + MACHEP * size + DENORM_MIN;
-    (sum.is_finite() && err <= SQRT_EPSILON * size).then_some(sum)
+    (sum.is_finite() && err <= SQRT_EPSILON * size).then_some((sum, err))
 }
 
 // For m = a/b, F = exp(-m*z) M satisfies z F'' + (b + (2*m-1)*z) F' = m*(1-m)*z F.

@@ -1575,6 +1575,10 @@ fn test_hyp1f1_complex_pole_polynomial() {
     assert_eq!(xsf::hyp1f1(-2.0, b, z), expected);
     assert_eq!(xsf::hyp1f1(-2.0, -b, -z.conj()), -expected);
     assert_eq!(xsf::hyp1f1(-2.0, -2.0, z), c64(1.0, z.im));
+
+    // The legacy real part is closer to the Arb value 4.06349e-42.
+    let near_root = xsf::hyp1f1(-2.0, -0.4375, c64(1.3125, 1e-21));
+    assert_eq!(near_root, c64(0.0, -6.095_238_095_238_094e-21));
 }
 
 #[test]
