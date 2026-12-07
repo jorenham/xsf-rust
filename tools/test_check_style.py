@@ -59,7 +59,13 @@ class Style(unittest.TestCase):
                     "--allow-empty",
                 )
         if merging:
-            git("update-ref", "MERGE_HEAD", "HEAD")
+            # as `git merge` leaves it on a conflict (`update-ref` refuses pseudorefs since Git 2.56)
+            head = subprocess.run(
+                ["git", "-C", root, "rev-parse", "HEAD"],
+                capture_output=True,
+                check=True,
+            ).stdout
+            (root / ".git" / "MERGE_HEAD").write_bytes(head)
         cwd = Path.cwd()
         os.chdir(root)
         try:
