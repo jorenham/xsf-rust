@@ -25,7 +25,7 @@ Steps:
    there are any (including a timeout or crash of the head alone).
 
 A dump of a revision before the `None` marker prints NaN for `None`, so a comparison with one
-shows changes between `None` and NaN that did not happen.
+can show changes between `None` and NaN that did not happen, or miss real ones.
 `test_fuzz_diff.py` checks the references and verdicts of known hard cases.
 """
 
