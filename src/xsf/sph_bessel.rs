@@ -273,9 +273,10 @@ fn sqrt_pi_2_div(z: C64) -> C64 {
 /// `out`, or unlike in xsf, `fallback()` (see [`sph_bessel_overflow`]) where `out` is not finite
 fn finite_or(out: C64, fallback: impl FnOnce() -> Option<C64>) -> C64 {
     if out.is_finite() {
-        return out;
+        out
+    } else {
+        fallback().unwrap_or(out)
     }
-    fallback().unwrap_or(out)
 }
 
 // Share the overflow result for order n.
@@ -639,50 +640,33 @@ fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
 
 fn sph_bessel_j_c64(n: i64, z: C64) -> C64 {
     if z.is_nan() {
-        return z;
-    }
-
-    if n < 0 {
-        return C64::NAN_RE;
-    }
-
-    if z.re.is_infinite() {
+        z
+    } else if n < 0 {
+        C64::NAN_RE
+    } else if z.re.is_infinite() {
         // https://dlmf.nist.gov/10.52.E3
         if z.is_real() {
-            return C64::ZERO;
+            C64::ZERO
+        } else {
+            c64(1.0, 1.0) * f64::INFINITY
         }
-
-        return c64(1.0, 1.0) * f64::INFINITY;
-    }
-
-    if z == C64::ZERO {
-        if n == 0 {
-            return C64::ONE;
-        }
-
-        return C64::ZERO;
-    }
-
-    if z.is_real() {
+    } else if z == C64::ZERO {
+        if n == 0 { C64::ONE } else { C64::ZERO }
+    } else if z.is_real() && n <= N_MAX && z.re.abs() > AMOS_MAX_ORDER {
         // Unlike in xsf, use real j beyond the AMOS argument limit.
-        if n <= N_MAX && z.re.abs() > AMOS_MAX_ORDER {
-            return c64(sph_bessel_j_f64(n, z.re), 0.0);
-        }
-
+        c64(sph_bessel_j_f64(n, z.re), 0.0)
+    } else if z.is_real() && z.re < 0.0 {
         // For real negative z, the principal-branch product introduces a spurious sign.
         // Use j_n(-z) = (-1)^n * j_n(z) (DLMF 10.47.14).
-        if z.re < 0.0 {
-            let r = sph_bessel_j_c64(n, c64(-z.re, 0.0));
-            return neg_if_odd(n, r);
+        neg_if_odd(n, sph_bessel_j_c64(n, c64(-z.re, 0.0)))
+    } else {
+        let out = sqrt_pi_2_div(z) * cyl_bessel_j_c64(half(n), z);
+        if z.is_real() {
+            c64(out.re, 0.0) // Small imaginary part is spurious
+        } else {
+            out
         }
     }
-
-    let out = sqrt_pi_2_div(z) * cyl_bessel_j_c64(half(n), z);
-    if z.is_real() {
-        return c64(out.re, 0.0); // Small imaginary part is spurious
-    }
-
-    out
 }
 
 fn sph_bessel_j_jac_f64(n: i64, z: f64) -> f64 {
@@ -695,20 +679,20 @@ fn sph_bessel_j_jac_f64(n: i64, z: f64) -> f64 {
 
 fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
     if n == 0 {
-        return -sph_bessel_j_c64(1, z);
+        -sph_bessel_j_c64(1, z)
+    } else if (1..=N_MAX).contains(&n)
+        && z.is_real()
+        && z.re.is_finite()
+        && z.re.abs() > AMOS_MAX_ORDER
+    {
+        // Unlike in xsf, use real j' beyond the AMOS argument limit.
+        c64(sph_bessel_j_jac_f64(n, z.re), 0.0)
+    } else if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
+        res
+    } else {
+        // DLMF 10.51.2
+        sph_bessel_j_c64(n.wrapping_sub(1), z) - c64(np1(n), 0.0) * sph_bessel_j_c64(n, z) / z
     }
-
-    // Unlike in xsf, use real j' beyond the AMOS argument limit.
-    if (1..=N_MAX).contains(&n) && z.is_real() && z.re.is_finite() && z.re.abs() > AMOS_MAX_ORDER {
-        return c64(sph_bessel_j_jac_f64(n, z.re), 0.0);
-    }
-
-    if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
-        return res;
-    }
-
-    // DLMF 10.51.2
-    sph_bessel_j_c64(n.wrapping_sub(1), z) - c64(np1(n), 0.0) * sph_bessel_j_c64(n, z) / z
 }
 
 fn sph_bessel_y_f64(n: i64, x: f64) -> f64 {
@@ -730,36 +714,28 @@ fn sph_bessel_y_f64(n: i64, x: f64) -> f64 {
 
 fn sph_bessel_y_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
     if z.is_nan() {
-        return z;
-    }
-
-    if n < 0 {
-        return C64::NAN_RE;
-    }
-
-    if z == C64::ZERO {
+        z
+    } else if n < 0 {
+        C64::NAN_RE
+    } else if z == C64::ZERO {
         // https://dlmf.nist.gov/10.52.E2
-        return C64::NAN_RE;
-    }
-
-    if z.re.is_infinite() {
+        C64::NAN_RE
+    } else if z.re.is_infinite() {
         // https://dlmf.nist.gov/10.52.E3
         if z.is_real() {
-            return C64::ZERO;
+            C64::ZERO
+        } else {
+            c64(1.0, 1.0) * f64::INFINITY
         }
-
-        return c64(1.0, 1.0) * f64::INFINITY;
-    }
-
-    if z.is_real() {
-        return c64(sph_bessel_y_f64(n, z.re), 0.0);
-    }
-
-    let out = sqrt_pi_2_div(z) * cyl_bessel_y_c64(half(n), z);
-    if RECOVER {
-        finite_or(out, || sph_bessel_y_overflow(n, z).map(|f| f.0))
+    } else if z.is_real() {
+        c64(sph_bessel_y_f64(n, z.re), 0.0)
     } else {
-        out
+        let out = sqrt_pi_2_div(z) * cyl_bessel_y_c64(half(n), z);
+        if RECOVER {
+            finite_or(out, || sph_bessel_y_overflow(n, z).map(|f| f.0))
+        } else {
+            out
+        }
     }
 }
 
@@ -788,22 +764,20 @@ fn sph_bessel_y_jac_f64(n: i64, x: f64) -> f64 {
 }
 
 fn sph_bessel_y_jac_c64(n: i64, x: C64) -> C64 {
-    // Real z: avoid nan + nan j where y_n(z) overflows; complex 0 still gives nan.
     if x.is_real() && x.re != 0.0 {
-        return c64(sph_bessel_y_jac_f64(n, x.re), 0.0);
+        // Real z: avoid nan + nan j where y_n(z) overflows; complex 0 still gives nan.
+        c64(sph_bessel_y_jac_f64(n, x.re), 0.0)
+    } else if n == 0 {
+        -sph_bessel_y_c64::<true>(1, x)
+    } else {
+        sph_bessel_yk_jac(
+            n,
+            x,
+            sph_bessel_y_c64::<false>(n, x),
+            || sph_bessel_y_c64::<true>(n.wrapping_sub(1), x),
+            || sph_bessel_y_overflow(n, x),
+        )
     }
-
-    if n == 0 {
-        return -sph_bessel_y_c64::<true>(1, x);
-    }
-
-    sph_bessel_yk_jac(
-        n,
-        x,
-        sph_bessel_y_c64::<false>(n, x),
-        || sph_bessel_y_c64::<true>(n.wrapping_sub(1), x),
-        || sph_bessel_y_overflow(n, x),
-    )
 }
 
 fn sph_bessel_i_f64(n: i64, x: f64) -> f64 {
@@ -836,49 +810,30 @@ fn sph_bessel_i_f64(n: i64, x: f64) -> f64 {
 
 fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
     if z.is_nan() {
-        return z;
-    }
-
-    if n < 0 {
-        return C64::NAN_RE;
-    }
-
-    if z.norm() == 0.0 {
+        z
+    } else if n < 0 {
+        C64::NAN_RE
+    } else if z.norm() == 0.0 {
         // https://dlmf.nist.gov/10.52.E1
-        if n == 0 {
-            return C64::ONE;
-        }
-
-        return C64::ZERO;
-    }
-
-    if z.re.is_infinite() || z.im.is_infinite() {
+        if n == 0 { C64::ONE } else { C64::ZERO }
+    } else if z.re.is_infinite() || z.im.is_infinite() {
         // https://dlmf.nist.gov/10.52.E5
-        if z.is_real() {
-            if z.re == f64::NEG_INFINITY {
-                return c64(pow_m1(n) * f64::INFINITY, 0.0);
-            }
-
-            return C64::INFINITY;
+        if !z.is_real() {
+            C64::NAN_RE
+        } else if z.re == f64::NEG_INFINITY {
+            c64(pow_m1(n) * f64::INFINITY, 0.0)
+        } else {
+            C64::INFINITY
         }
-
-        return C64::NAN_RE;
-    }
-
-    if z.is_real() {
+    } else if z.is_real() && n <= N_MAX && z.re.abs() > AMOS_MAX_ORDER {
         // Unlike in xsf, use real i beyond the AMOS argument limit.
-        if n <= N_MAX && z.re.abs() > AMOS_MAX_ORDER {
-            return c64(sph_bessel_i_f64(n, z.re), 0.0);
-        }
-
+        c64(sph_bessel_i_f64(n, z.re), 0.0)
+    } else if z.is_real() && z.re < 0.0 {
         // i_n(-z) = (-1)^n * i_n(z); see sph_bessel_j note above.
-        if z.re < 0.0 {
-            let r = sph_bessel_i_c64(n, c64(-z.re, 0.0));
-            return neg_if_odd(n, r);
-        }
+        neg_if_odd(n, sph_bessel_i_c64(n, c64(-z.re, 0.0)))
+    } else {
+        sqrt_pi_2_div(z) * cyl_bessel_i_c64(half(n), z)
     }
-
-    sqrt_pi_2_div(z) * cyl_bessel_i_c64(half(n), z)
 }
 
 fn sph_bessel_i_jac_f64(n: i64, z: f64) -> f64 {
@@ -891,14 +846,12 @@ fn sph_bessel_i_jac_f64(n: i64, z: f64) -> f64 {
 
 fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
     if n == 0 {
-        return sph_bessel_i_c64(1, z);
+        sph_bessel_i_c64(1, z)
+    } else if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
+        res
+    } else {
+        sph_bessel_i_c64(n.wrapping_sub(1), z) - c64(np1(n), 0.0) * sph_bessel_i_c64(n, z) / z
     }
-
-    if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
-        return res;
-    }
-
-    sph_bessel_i_c64(n.wrapping_sub(1), z) - c64(np1(n), 0.0) * sph_bessel_i_c64(n, z) / z
 }
 
 fn sph_bessel_k_f64(n: i64, z: f64) -> f64 {
@@ -928,39 +881,27 @@ fn sph_bessel_k_f64(n: i64, z: f64) -> f64 {
 
 fn sph_bessel_k_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
     if z.is_nan() {
-        return z;
-    }
-
-    if n < 0 {
-        return C64::NAN_RE;
-    }
-
-    if z.norm() == 0.0 {
-        return C64::NAN_RE;
-    }
-
-    if z.re.is_infinite() || z.im.is_infinite() {
+        z
+    } else if n < 0 || z.norm() == 0.0 {
+        C64::NAN_RE
+    } else if z.re.is_infinite() || z.im.is_infinite() {
         // https://dlmf.nist.gov/10.52.E6
-        if z.is_real() {
-            if z.re == f64::INFINITY {
-                return C64::ZERO;
-            }
-
-            return C64::NEG_INFINITY;
+        if !z.is_real() {
+            C64::NAN_RE
+        } else if z.re == f64::INFINITY {
+            C64::ZERO
+        } else {
+            C64::NEG_INFINITY
         }
-
-        return C64::NAN_RE;
-    }
-
-    if z.is_real() {
-        return c64(sph_bessel_k_f64(n, z.re), 0.0);
-    }
-
-    let out = sqrt_pi_2_div(z) * cyl_bessel_k_c64(half(n), z);
-    if RECOVER {
-        finite_or(out, || sph_bessel_k_overflow(n, z).map(|f| f.0))
+    } else if z.is_real() {
+        c64(sph_bessel_k_f64(n, z.re), 0.0)
     } else {
-        out
+        let out = sqrt_pi_2_div(z) * cyl_bessel_k_c64(half(n), z);
+        if RECOVER {
+            finite_or(out, || sph_bessel_k_overflow(n, z).map(|f| f.0))
+        } else {
+            out
+        }
     }
 }
 
@@ -1040,22 +981,20 @@ fn sph_bessel_k_jac_f64(n: i64, x: f64) -> f64 {
 }
 
 fn sph_bessel_k_jac_c64(n: i64, x: C64) -> C64 {
-    // Real z: avoid nan + nan j where k_n(z) overflows; complex 0 still gives nan.
     if x.is_real() && x.re != 0.0 {
-        return c64(sph_bessel_k_jac_f64(n, x.re), 0.0);
+        // Real z: avoid nan + nan j where k_n(z) overflows; complex 0 still gives nan.
+        c64(sph_bessel_k_jac_f64(n, x.re), 0.0)
+    } else if n == 0 {
+        -sph_bessel_k_c64::<true>(1, x)
+    } else {
+        sph_bessel_yk_jac(
+            n,
+            x,
+            sph_bessel_k_c64::<false>(n, x),
+            || -sph_bessel_k_c64::<true>(n.wrapping_sub(1), x),
+            || sph_bessel_k_overflow(n, x),
+        )
     }
-
-    if n == 0 {
-        return -sph_bessel_k_c64::<true>(1, x);
-    }
-
-    sph_bessel_yk_jac(
-        n,
-        x,
-        sph_bessel_k_c64::<false>(n, x),
-        || -sph_bessel_k_c64::<true>(n.wrapping_sub(1), x),
-        || sph_bessel_k_overflow(n, x),
-    )
 }
 
 /// Spherical Bessel function of the first kind, $j_n(z)$
