@@ -42,6 +42,38 @@ class TestDomainDiff(unittest.TestCase):
             ],
         )
 
+    def test_build_inputs_affect_all_specs(self) -> None:
+        expected = {s.func for s in specs.SPECS}
+        paths = (
+            # Crate inputs
+            "Cargo.toml",
+            "build.rs",
+            # Dump workspace inputs
+            "tools/accuracy/Cargo.toml",
+            "tools/accuracy/Cargo.lock",
+            "tools/accuracy/src/main.rs",
+            "tools/accuracy/build.rs",
+        )
+        with (
+            mock.patch.object(domain_diff.subprocess, "check_output") as git,
+            mock.patch.object(domain_diff.affected, "sources", return_value={}),
+        ):
+            for path in paths:
+                with self.subTest(path=path):
+                    git.return_value = f"{path}\0"
+                    self.assertEqual(
+                        domain_diff.affected_names("base", "head"), expected
+                    )
+            command = git.call_args.args[0]
+        pathspecs = command[command.index("--") + 1 :]
+        self.assertCountEqual(
+            pathspecs, ["src", *(p.removesuffix("/main.rs") for p in paths)]
+        )
+        workflow = (accuracy.ROOT / ".github/workflows/domain-diff.yml").read_text()
+        gate = workflow.split("- id: inputs", 1)[1].split("||", 1)[0]
+        gate_paths = gate.split(" -- ", 1)[1].replace("\\\n", "").split()
+        self.assertCountEqual(pathspecs, gate_paths)
+
     def test_isolated_large_regression(self) -> None:
         base, head = Path("base"), Path("head")
         opts = Namespace(phase="accuracy", points=1, seed="0", max_refs=1)

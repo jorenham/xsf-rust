@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs domain_diff.py in CI and writes its table to the job summary.
 #
-# Compares the merge commit with the base tip for the functions that depend on the changed files
-# of src/, in the phase PHASE (accuracy or timing, see `--phase` of domain_diff.py). Exit code 1
+# Compares affected functions between the merge commit and base tip in the phase PHASE
+# (accuracy or timing, see `--affected` and `--phase` of domain_diff.py). Exit code 1
 # is a regression. Exit code 2 is a comparison that could not be made (e.g. a new function, which
 # the base lacks, or a missing reference), which only warns. Exit code 3 (of the timing) is a
 # function that got slower, which fails unless the PR has the label `allow-slowdown`; re-run all

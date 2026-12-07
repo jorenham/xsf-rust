@@ -6,9 +6,10 @@ distributions map into the domain; repeated inputs count once. A sampler that ru
 coordinates of its point (e.g. when it rejects draws) draws pseudo-randomly instead. The inputs
 of each domain are cached in `.cache/domain-diff/`, keyed by the sources and versions that
 the sampling depends on, as some samplers are slow (e.g. those that compute by mpmath). With
-`--affected`, only the specs that depend on the files of `src/` changed since `--base` (see
-`affected.py`) are compared. `--shard K/N` takes the K-th of N interleaved parts of the
-selected specs, with the same inputs per domain as the full selection.
+`--affected`, changes to the root manifest or build script, or to the dump's manifest,
+lockfile, Rust sources or build script, select all specs. Changes under `src/` select the
+specs that depend on the changed files (see `affected.py`). `--shard K/N` takes the K-th of N
+interleaved parts of the selected specs, with the same inputs per domain as the full selection.
 
 Both revisions are evaluated with the dump programs of `fuzz_diff.py`. The references (as
 `fuzz_diff.ref`) of all inputs whose results differ and are of (a) or (b), and of a sample of at
@@ -671,6 +672,29 @@ def shard(s: str) -> tuple[int, int]:
     raise argparse.ArgumentTypeError("expected K/N with 1 <= K <= N")
 
 
+def affected_names(base: str, head: str | None) -> set[str]:
+    # Keep these paths in sync with .github/workflows/domain-diff.yml.
+    paths = (
+        "src",
+        "Cargo.toml",
+        "build.rs",
+        "tools/accuracy/Cargo.toml",
+        "tools/accuracy/Cargo.lock",
+        "tools/accuracy/src",
+        "tools/accuracy/build.rs",
+    )
+    # Include both sides of renames and untracked files in the working tree.
+    git = ["git", "-C", str(accuracy.ROOT)]
+    revs = [base, head] if head else [base]
+    diff = [*git, "diff", "--name-only", "--no-renames", "-z", *revs, "--", *paths]
+    out = subprocess.check_output(diff, text=True)
+    if not head:
+        new = [*git, "ls-files", "-oz", "--exclude-standard", "--", *paths]
+        out += subprocess.check_output(new, text=True)
+    files = [accuracy.ROOT / f for f in out.split("\0") if f]
+    return set(affected.affected(files, base, head))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__.splitlines()[0] if __doc__ else None
@@ -681,8 +705,8 @@ def main() -> None:
     ap.add_argument(
         "--affected",
         action="store_true",
-        help="only the specs that depend on the files of src/ changed since --base"
-        " (see affected.py); exit at once if there are none",
+        help="select specs affected by src/ changes since --base; select all for root"
+        " Cargo.toml or build.rs, or tools/accuracy/{Cargo.toml,Cargo.lock,src/,build.rs}",
     )
     ap.add_argument(
         "--points",
@@ -727,17 +751,8 @@ def main() -> None:
         ap.error(f"unknown spec or function: {', '.join(sorted(unknown))}")
     chosen = [s for s in specs.SPECS if not only or only & {s.name, s.func}]
     if opts.affected:
-        # (both sides of a rename, and with no --head also the untracked files)
-        git = ["git", "-C", str(accuracy.ROOT)]
-        revs = [opts.base, *([opts.head] if opts.head else [])]
-        diff = [*git, "diff", "--name-only", "--no-renames", "-z", *revs, "--", "src"]
-        out = subprocess.check_output(diff, text=True)
-        if not opts.head:
-            new = [*git, "ls-files", "-oz", "--exclude-standard", "--", "src"]
-            out += subprocess.check_output(new, text=True)
-        files = [accuracy.ROOT / f for f in out.split("\0") if f]
-        names = set(affected.affected(files, opts.base, opts.head))
-        chosen = [s for s in chosen if names & {s.name, s.func}]
+        names = affected_names(opts.base, opts.head)
+        chosen = [s for s in chosen if s.func in names]
         if not chosen:
             print("no function is affected")
             sys.exit(0)
