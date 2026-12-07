@@ -287,6 +287,7 @@ pub(crate) fn erf_c64(z: C64) -> C64 {
     // Unlike in xsf, apply the Taylor factors before the exponential overflows.
     if y2 > MAXLOG {
         let h = (0.25 * y2).exp();
+        // 1 + e ~ exp(e) restores the rounding error e of y^2.
         let correction = 1.0 + y.mul_add(y, -y2);
         let scale = |v, f| v * h * (f * correction) * h * h * h;
         return c64(scale(x, re), scale(im, 1.0));
