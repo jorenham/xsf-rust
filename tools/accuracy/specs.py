@@ -3970,8 +3970,6 @@ def r_cdf_cvm(x, n):
 def _smirnov_terms(n, x, js):
     """The terms binom(n, j) (x + j/n)^(j - 1) (1 - x - j/n)^(n - j) of the Birnbaum-Tingey sum,
     for consecutive indices j in js."""
-    if not js:
-        return
     choose = math.comb(n, js.start)
     for j in js:
         yield (
@@ -7855,7 +7853,7 @@ for i in range(2):
             ),
             label="Re z in +-[12, 1000] (log), Im z in +-[705, 713]/(pi |Re z|)",
             pretty=f"{nobreak('Re z', IN, LU(12, 1e3, 0).pretty())} (log), "
-            + nobreak("Im z", IN, f"{PM}[705, 713]/(π |Re z|)"),
+            + nobreak("Im z", IN, f"{PM}[705, 713]/({_u(math.pi)} |Re z|)"),
             n=2000,
         ),
         complex=True,
