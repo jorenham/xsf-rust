@@ -2092,15 +2092,23 @@ pub fn geninvgauss_logpdf(x: f64, p: f64, b: f64) -> f64 {
     }
 
     let z = cyl_bessel_ke_f64(p, b);
-    if z.is_infinite() {
+    let log_norm = if z.is_infinite() {
         // Unlike in xsf, compute log(K) when scaled K overflows.
-        if b > 0.0 {
-            return -LN_2 - bessel_k_ln(p, b) + (p - 1.0) * x.ln() - b * (x + 1.0 / x) / 2.0;
+        if b <= 0.0 {
+            return f64::NAN;
         }
-        return f64::NAN;
-    }
+        -LN_2 - bessel_k_ln(p, b)
+    } else {
+        -LN_2 - z.ln() + b
+    };
+    // At and below 2^-1024, the reciprocal overflows before multiplication by b.
+    let exponent = if x <= 0.25 * f64::MIN_POSITIVE {
+        (b * x + b / x) / 2.0
+    } else {
+        b * (x + 1.0 / x) / 2.0
+    };
 
-    -LN_2 - z.ln() + b + (p - 1.0) * x.ln() - b * (x + 1.0 / x) / 2.0
+    log_norm + (p - 1.0) * x.ln() - exponent
 }
 
 /// Generalized inverse Gaussian probability density function
@@ -2161,8 +2169,11 @@ pub fn genhyperbolic_logpdf(x: f64, p: f64, a: f64, b: f64) -> f64 {
     let z = a * t2;
     let ke = cyl_bessel_ke_f64(p - 0.5, z);
     let t5 = b * x;
-    // Unlike in xsf, expand scaled K beyond the AMOS range (DLMF 10.40.2).
-    let log_ke = if ke.is_nan() && z.is_finite() && z > 0.0 {
+    let log_ke = if ke.is_infinite() && z > 0.0 {
+        // Unlike in xsf, compute log(K) when scaled K overflows.
+        bessel_k_ln(p - 0.5, z) + z
+    } else if ke.is_nan() && z.is_finite() && z > 0.0 {
+        // Unlike in xsf, expand scaled K beyond the AMOS range (DLMF 10.40.2).
         let u = (p * (p - 1.0) * 0.5) / z;
         // For small u, (|u| + 3/z)^3 bounds the remainder (DLMF 10.40.11).
         if (u.abs() + 3.0 / z).powi(3) >= f64::EPSILON {
@@ -2172,8 +2183,8 @@ pub fn genhyperbolic_logpdf(x: f64, p: f64, a: f64, b: f64) -> f64 {
     } else {
         ke.ln()
     };
-    // Unlike in xsf, difference large tail exponents first.
-    // 2^19 is the next power of two above the last regression in the ungated accuracy sweep.
+    // Unlike in xsf, avoid cancellation in b*x - a*t2 for large z.
+    // Use t2 - |x| = 1 / (t2 + |x|) when b*x > 0.
     if z >= f64::from(1 << 19) && t5 > 0.0 {
         let decay = (a - b.abs()).mul_add(x.abs(), a / (t2 + x.abs()));
         t1 + t3 + log_ke - decay
