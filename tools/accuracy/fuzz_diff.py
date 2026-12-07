@@ -51,7 +51,7 @@ from typing import Final, TypeGuard
 import flint
 import mpmath as mp
 import specs
-from binary32 import F32_EPS, F32_TINY, nearest_f32
+from binary32 import F32_EPS, F32_MIN, nearest_f32
 
 import accuracy
 from accuracy import DBL_MAX, DBL_MIN
@@ -520,10 +520,9 @@ def _error(y: complex, r: accuracy.Ref) -> float:
 
 
 def _zeros(z: complex, r: accuracy.Ref, *, f32: bool) -> bool:
-    """Whether `z` and the rounded reference have the same parts below the smallest normal
-    (zeros only, for f32), with matching signs there. A reference part that is exactly 0 has an
-    unknown sign."""
-    normal = F32_TINY if f32 else DBL_MIN
+    """Whether `z` and the rounded reference have the same parts below the smallest normal,
+    with matching signs there. A reference part that is exactly 0 has an unknown sign."""
+    normal = F32_MIN if f32 else DBL_MIN
     rounded = nearest_f32 if f32 else float
     z, fs = complex(z), map(rounded, _values(r))
     return all(
@@ -547,7 +546,10 @@ def show_value(y: Value) -> str:
 
 
 def zero_verdict(x: complex, y: complex, r: accuracy.Ref, *, f32: bool = False) -> str:
-    """Break a tie in favor of the result that has the reference's zeros and signs."""
+    """Break a tie in favor of the result that has the reference's zeros and signs (for f32,
+    only between two zeros: other f32 results are judged numerically)."""
+    if f32 and (x or y):
+        return "both right"
     if (zx := _zeros(x, r, f32=f32)) != _zeros(y, r, f32=f32):
         return "regressed" if zx else "improved"
     return "both right"

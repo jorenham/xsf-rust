@@ -362,6 +362,10 @@ def test_f32_normal_boundary_verdicts() -> None:
         )
         row = domain_row(line, F32_MIN, largest_subnormal, ref)
         assert row[2:6] == ["1 / 1", "0", "0", f"0.0e+00 -> {head_error:.1e}"], row
+    # Zero and the smallest subnormal are both right at the midpoint 2^-150.
+    for sign in (1.0, -1.0):
+        tie: Ref = [str(Decimal(sign * F32_TINY / 2)), None]
+        assert fd.judge(sign * 0.0, sign * F32_TINY, tie, f32=True)[0] == "both right"
 
 
 def test_panics_and_unknown() -> None:
