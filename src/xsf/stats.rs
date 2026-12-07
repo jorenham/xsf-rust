@@ -17,7 +17,7 @@ use num_complex::Complex64;
 
 use crate::ext::{exp_rounded_times, ln_dd};
 use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, pow2};
-use crate::xsf::bessel::{cyl_bessel_k_f64, cyl_bessel_ke_f64};
+use crate::xsf::bessel::{bessel_k_ln, cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_sum};
@@ -2092,11 +2092,23 @@ pub fn geninvgauss_logpdf(x: f64, p: f64, b: f64) -> f64 {
     }
 
     let z = cyl_bessel_ke_f64(p, b);
-    if z.is_infinite() {
-        return f64::NAN;
-    }
+    let log_norm = if z.is_infinite() {
+        // Unlike in xsf, compute log(K) when scaled K overflows.
+        if b <= 0.0 {
+            return f64::NAN;
+        }
+        -LN_2 - bessel_k_ln(p, b)
+    } else {
+        -LN_2 - z.ln() + b
+    };
+    // At and below 2^-1024, the reciprocal overflows before multiplication by b.
+    let exponent = if x <= 0.25 * f64::MIN_POSITIVE {
+        b / (2.0 * x) + 0.5 * (b * x)
+    } else {
+        b * (x + 1.0 / x) / 2.0
+    };
 
-    -LN_2 - z.ln() + b + (p - 1.0) * x.ln() - b * (x + 1.0 / x) / 2.0
+    log_norm + (p - 1.0) * x.ln() - exponent
 }
 
 /// Generalized inverse Gaussian probability density function
@@ -2115,12 +2127,25 @@ pub fn geninvgauss_pdf(x: f64, p: f64, b: f64) -> f64 {
 }
 
 fn genhyperbolic_log_norming_constant(p: f64, a: f64, b: f64) -> f64 {
-    let t1 = (a + b) * (a - b);
-    let t2 = p * 0.5 * t1.ln();
+    let (u, v) = (a + b, a - b);
+    let t1 = u * v;
+    // Unlike in xsf, take the root of a subnormal product from its factors, for both the power
+    // and the Bessel argument.
+    let (t2, t5) = if u > 0.0 && v > 0.0 && t1 < f64::MIN_POSITIVE {
+        let root = u.sqrt() * v.sqrt();
+        (p * root.ln(), root)
+    } else {
+        (p * 0.5 * t1.ln(), t1.sqrt())
+    };
     let t3 = 0.5 * LN_TAU;
     let t4 = (p - 0.5) * a.ln();
-    let t5 = t1.sqrt();
-    let t6 = cyl_bessel_ke_f64(p, t5).ln() - t5;
+    let ke = cyl_bessel_ke_f64(p, t5);
+    // Unlike in xsf, compute log(K) when scaled K overflows.
+    let t6 = if ke.is_infinite() && t5 > 0.0 {
+        bessel_k_ln(p, t5)
+    } else {
+        ke.ln() - t5
+    };
 
     t2 - t3 - t4 - t6
 }
@@ -2148,10 +2173,31 @@ pub fn genhyperbolic_logpdf(x: f64, p: f64, a: f64, b: f64) -> f64 {
     let t1 = genhyperbolic_log_norming_constant(p, a, b);
     let t2 = 1.0_f64.hypot(x);
     let t3 = (p - 0.5) * t2.ln();
-    let t4 = cyl_bessel_ke_f64(p - 0.5, a * t2).ln() - a * t2;
+    let z = a * t2;
+    let ke = cyl_bessel_ke_f64(p - 0.5, z);
     let t5 = b * x;
-
-    t1 + t3 + t4 + t5
+    let log_ke = if ke.is_infinite() && z > 0.0 {
+        // Unlike in xsf, compute log(K) when scaled K overflows.
+        bessel_k_ln(p - 0.5, z) + z
+    } else if ke.is_nan() && z.is_finite() && z > 0.0 {
+        // Unlike in xsf, expand scaled K beyond the AMOS range (DLMF 10.40.2).
+        let u = (p * (p - 1.0) * 0.5) / z;
+        // For small u, (|u| + 3/z)^3 bounds the remainder (DLMF 10.40.11).
+        if (u.abs() + 3.0 / z).powi(3) >= f64::EPSILON {
+            return f64::NAN;
+        }
+        0.5 * (LN_PI - LN_2 - z.ln()) + (u + 0.5 * u * (u - 1.0 / z)).ln_1p()
+    } else {
+        ke.ln()
+    };
+    // Unlike in xsf, avoid cancellation in b*x - a*t2 for large z.
+    // Use t2 - |x| = 1 / (t2 + |x|) when b*x > 0.
+    if z >= f64::from(1 << 19) && t5 > 0.0 {
+        let decay = (a - b.abs()).mul_add(x.abs(), a / (t2 + x.abs()));
+        t1 + t3 + log_ke - decay
+    } else {
+        t1 + t3 + (log_ke - z) + t5
+    }
 }
 
 /// Generalized hyperbolic probability density function
