@@ -2995,15 +2995,25 @@ def _has_nonpos_int(*v):
     return any(u == int(u) <= 0 for u in v)
 
 
+HYP2F1_FAR_NEG_X: Final = LU(10, 1e8, -1)
+HYP2F1_CUT_RE: Final = U(0.9, 2)
+HYP2F1_CUT_IM: Final = LU(1e-15, 0.1, 0)
+
+
 def r_hyp2f1(a, b, c, x):
     # mpmath's hyp2f1 can be far off for large parameters (mpmath/mpmath#1216), so for x <= 0.95
     # sum the series directly (for x < 0 the series of the Pfaff transformation in x / (x - 1),
-    # DLMF 15.8.1), with 20 more digits than it loses to cancellation, up to 300 digits (else use
-    # Arb).
+    # DLMF 15.8.1), with 20 more digits than it loses to cancellation, up to 300 digits. Use Arb
+    # beyond that or for far-negative x.
     if x == 1:
         return _pfq_at_one(*_cancel((a, b), (c,)))
+    if x <= -HYP2F1_FAR_NEG_X.lo and not _has_nonpos_int(a, b):
+        value = _arb("hyp2f1", a, b, c, x)
+        if not mp.isfinite(value):
+            raise NoConvergence
+        return value
     w = x / (x - 1) if x < 0 else x
-    if w > 0.95 or a == int(a) <= 0 or b == int(b) <= 0 or c == int(c) <= 0:
+    if w > 0.95 or _has_nonpos_int(a, b, c):
         with wdps(20):
             return mp.hyp2f1(a, b, c, x, maxterms=10**6)
     extra = 20
@@ -4250,6 +4260,15 @@ def c_hyp1f1(a, b, re, im):
 
 
 def c_hyp2f1(a, b, c, re, im):
+    if (
+        HYP2F1_CUT_RE.lo <= re <= HYP2F1_CUT_RE.hi
+        and 0 < abs(im) <= HYP2F1_CUT_IM.hi
+        and not _has_nonpos_int(a, b)
+    ):
+        value = _acb(flint.acb.hypgeom_2f1, mp.mpc(re, im), a, b, c)
+        if not mp.isfinite(value):
+            raise NoConvergence
+        return value
     with wdps(20):
         return mp.hyp2f1(a, b, c, mp.mpc(re, im), maxterms=10**6)
 
@@ -8729,6 +8748,49 @@ add(
     note="arb zernike",
 )
 
+HYP_DELTA: Final = LU(1e-10, 1e-2, 0)
+
+
+def correlated(
+    inputs: Domain,
+    args: str,
+    transform: Callable[..., tuple[float, ...]],
+    *relations: str,
+) -> Domain:
+    """Transform sampled inputs, describing their ranges and the output relations."""
+    names = args.split()
+    pretty = [nobreak(s.replace("-", MINUS).replace("<=", "\u2264")) for s in relations]
+    return D(
+        sampler=lambda r: transform(r, *inputs.sample(r)),
+        label=", ".join((*relations, inputs.desc(names))),
+        pretty="<br>".join((*pretty, inputs.pretty(names))),
+        n=inputs.n,
+        note=inputs.note,
+    )
+
+
+def hyp1f1_terminating(args: str, dist: U, n: int, *, adjacent: bool) -> Domain:
+    names = ("N d " if adjacent else "N ") + args
+    delta = (HYP_DELTA,) if adjacent else ()
+    z_dists = (dist,) * len(args.split())
+
+    def sample(r: Random, order: float, *tail: float) -> tuple[float, ...]:
+        a = -r.randint(0, int(order))
+        if adjacent:
+            d, *z = tail
+            return a, -order + d, *z
+        return a, -order, *tail
+
+    return correlated(
+        D(Int(0, 50), *delta, *z_dists, n=n),
+        names,
+        sample,
+        "a = -m",
+        "b = -N + d" if adjacent else "b = -N",
+        "0 <= m <= N (integers)",
+    )
+
+
 section("Hypergeometric functions")
 add("hyp0f0", "z", r_hyp0f0, D(U(-700, 700)), cpp=False)
 add("hyp1f0", "a z", r_hyp1f0, D(U(-10, 10), U(-10, 1)), cpp=False)
@@ -8764,6 +8826,8 @@ add(
     r_hyp1f1,
     D(U(-20, 20), U(-20, 20), U(-50, 50), n=5000),
     D(LU(1e-3, 1e3, 0), LU(1e-3, 1e3, 0), LU(1e-3, 1e3, 0), n=2000),
+    hyp1f1_terminating("x", U(-50, 50), 2000, adjacent=False),
+    hyp1f1_terminating("x", U(-50, 50), 2000, adjacent=True),
     timeout=60,
     note="zeros_c",
 )
@@ -8784,6 +8848,20 @@ add(
     D(U(-10, 10), U(-10, 10), U(-10, 10), U(-1, 1), n=5000),
     D(LU(1e-3, 100, 0), LU(1e-3, 100, 0), LU(1e-3, 100, 0), U(-10, 1), n=2000),
     D(LU(1e-3, 1e3, 0), LU(1e-3, 1e3, 0), LU(1e-3, 1e3, 0), U(-10, 1), n=1000),
+    D(U(-5, 5), U(-5, 5), U(-5, 5), HYP2F1_FAR_NEG_X, n=2000, note="arb"),
+    correlated(
+        D(U(-5, 5), U(-5, 5), Int(-10, -1), HYP_DELTA, U(-1, 0.95), n=2000),
+        "a b j d x",
+        lambda _r, a, b, j, d, x: (a, b, j + d, x),
+        "c = j + d",
+    ),
+    D(Int(-30, 0), U(-5, 5), Offset(0.5, Int(0, 9)), U(-10, 1), n=2000),
+    correlated(
+        D(U(-5, 5), HYP_DELTA, U(-5, 5), U(-10, -1), n=2000),
+        "a d c x",
+        lambda _r, a, d, c, x: (a, a + d, c, x),
+        "b = a + d",
+    ),
     timeout=60,
     note="zeros_c",
 )
@@ -8908,6 +8986,8 @@ add(
     "a b re im",
     c_hyp1f1,
     D(U(-10, 10), U(-10, 10), U(-20, 20), U(-20, 20), n=2000),
+    hyp1f1_terminating("re im", U(-20, 20), 1500, adjacent=False),
+    hyp1f1_terminating("re im", U(-20, 20), 1500, adjacent=True),
     complex=True,
     timeout=60,
 )
@@ -8916,6 +8996,21 @@ add(
     "a b c re im",
     c_hyp2f1,
     D(U(-5, 5), U(-5, 5), U(-5, 5), U(-2, 2), U(-2, 2), n=2000),
+    correlated(
+        D(
+            U(-5, 5),
+            U(-5, 5),
+            Int(-3, 3),
+            HYP_DELTA,
+            HYP2F1_CUT_RE,
+            HYP2F1_CUT_IM,
+            n=1500,
+            note="arb",
+        ),
+        "a b j d re im",
+        lambda _r, a, b, j, d, re, im: (a, b, a + b + j + d, re, im),
+        "c - a - b = j + d",
+    ),
     complex=True,
     timeout=60,
 )
@@ -10067,6 +10162,20 @@ def _arb_polylog_complex(s, re, im):
     return y.conjugate() if z.imag.is_zero() and z.real > 1 else y
 
 
+def arb_hyp1f1(a, b, z):
+    """Arb's 1F1, but the terminating sum at integers b <= a <= 0, where Arb does not stop at
+    the pole of b. Longer sums fall through to Arb."""
+    if not (
+        a.is_integer() and b.is_integer() and -1000 <= b <= a <= 0 and z.is_finite()
+    ):
+        return z.hypgeom_1f1(a, b)
+    s = t = z**0
+    for k in range(-int(a.unique_fmpz())):
+        t = t * (a + k) * z / ((b + k) * (k + 1))
+        s += t
+    return s
+
+
 # the same functions in Arb (python-flint), on balls, to check the references (`--arb-check`)
 ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "kolmogn1": _arb_kolmogn,
@@ -10115,7 +10224,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "elliprg": flint.acb.elliptic_rg,
     "elliprj": flint.acb.elliptic_rj,
     "hyp0f1": lambda b, z: z.hypgeom_0f1(b),
-    "hyp1f1": lambda a, b, x: x.hypgeom_1f1(a, b),
+    "hyp1f1": arb_hyp1f1,
     "hypu": lambda a, b, x: x.hypgeom_u(a, b),
     "hyp2f1": lambda a, b, c, x: x.hypgeom_2f1(a, b, c),
     "hyp3f2": lambda a1, a2, a3, b1, b2, z: z.hypgeom([a1, a2, a3], [b1, b2]),

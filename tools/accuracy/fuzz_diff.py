@@ -105,7 +105,7 @@ type Value = accuracy.DumpValue | None  # Python None for a panic
 
 
 def _hyp1f1_c(a: flint.arb, b: flint.arb, re: flint.arb, im: flint.arb) -> flint.acb:
-    return flint.acb(re, im).hypgeom_1f1(a, b)
+    return specs.arb_hyp1f1(a, b, flint.acb(re, im))
 
 
 def _sph_k(n: flint.arb, z: flint.acb) -> flint.acb:
