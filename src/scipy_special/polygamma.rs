@@ -33,7 +33,7 @@ pub fn polygamma(n: u32, x: f64) -> f64 {
             let Some((lg, _, _)) = ln_gamma(n1p) else {
                 return value;
             };
-            return exp_rounded_times(lg - n1p * ln_dd(x), (sign * zeta_normalized(n1p, x)).into());
+            return sign * exp_rounded_times(lg - n1p * ln_dd(x), zeta_normalized(n1p, x).into());
         }
         value
     }

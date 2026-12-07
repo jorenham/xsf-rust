@@ -113,9 +113,9 @@ pub(crate) fn zeta(x: f64, q: f64) -> f64 {
     zeta_sum(x, q, |_, a| a.powf(-x))
 }
 
-/// Hurwitz zeta scaled by q^x for x > 1 and finite q > 1.
+/// Hurwitz zeta scaled by q^x for finite x > 1 and q > 1.
 pub(crate) fn zeta_normalized(x: f64, q: f64) -> f64 {
-    // The next term relative to the first, about (x / q)^4 / 720, is below EPSILON.
+    // Relative to the leading q / (x - 1), the next term is about (x / q)^4 / 720 < EPSILON.
     if q > ZETA_ASYMPTOTIC_Q && x / q < f64::EPSILON.sqrt().sqrt() {
         return q / (x - 1.0) + 0.5 + x / q / 12.0;
     }
