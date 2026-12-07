@@ -25,7 +25,7 @@ from functools import cache
 from itertools import accumulate
 from random import Random
 from types import FunctionType
-from typing import Any, ClassVar, Final, Protocol
+from typing import Any, ClassVar, Final, Protocol, override
 
 import flint
 import mpmath as mp
@@ -238,6 +238,68 @@ class Offset:
 
     def pretty(self) -> str:
         return f"{_u(self.c)} {'+' if self.sign > 0 else MINUS} {self.dist.pretty()}"
+
+
+@dataclass(frozen=True)
+class TailInt(Int):
+    """Weighted counts through 1000 and at three larger values, optionally including fractions."""
+
+    lo: int = 1
+    hi: int = field(default=1000, init=False)
+    fractional: bool = False
+    large: ClassVar[tuple[int, ...]] = (2000, 4000, 10000)
+
+    @override
+    def sample(self, rng: Random) -> float:
+        # Reserve eight Sobol strata for the minimum and one for each large value.
+        small_bins, bins = 8, 128
+        large_start = bins - len(self.large)
+        u = bins * rng.random()
+        # Use the same Sobol coordinate for the fractional draw regardless of the count.
+        fraction = 4 * rng.random() if self.fractional else 1.0
+        if u < small_bins:
+            return float(self.lo)
+        if u >= large_start:
+            return float(self.large[int(u) - large_start])
+        position = (u - small_bins) / (large_start - small_bins)
+        i = min(self.lo + int(position * (self.hi - self.lo + 1)), self.hi)
+        if fraction < 1 and i < self.hi:
+            return i + fraction
+        return float(i)
+
+    @override
+    def desc(self) -> str:
+        base = U(self.lo, self.hi).desc() if self.fractional else super().desc()
+        return f"{base} or {{{', '.join(map(str, self.large))}}}"
+
+    @override
+    def pretty(self) -> str:
+        base = U(self.lo, self.hi).pretty() if self.fractional else super().pretty()
+        return f"{base} \u222a {{{', '.join(map(_u, self.large))}}}"
+
+
+@dataclass(frozen=True)
+class TailProbability:
+    """Log-uniform distance to 0 or 1, with equal probability of either tail."""
+
+    distance: ClassVar[LU] = LU(1e-13, 1e-3)
+
+    def sample(self, rng: Random) -> float:
+        q = self.distance.sample(rng)
+        if rng.random() < 0.5:
+            return q
+        # Round the endpoints inward so the binary64 complement stays in the band.
+        lo = math.nextafter(1.0 - self.distance.hi, 1.0)
+        hi = math.nextafter(1.0 - self.distance.lo, 0.0)
+        return max(lo, min(hi, 1.0 - q))
+
+    def desc(self) -> str:
+        q = self.distance.desc()
+        return f"{q} or 1 - {q}"
+
+    def pretty(self) -> str:
+        q = self.distance.pretty()
+        return f"{q} \u222a (1 {MINUS} {q}) (log)"
 
 
 def _g(x: float) -> str:
@@ -5569,6 +5631,7 @@ add(
     "a b y",
     r_fdtri,
     D(LU(1e-3, 1e3), LU(1e-3, 1e3), U(0, 1), n=2000),
+    D(TailInt(fractional=True), TailInt(fractional=True), TailProbability(), n=2000),
     timeout=120,
     note="inv",
 )
@@ -5687,6 +5750,7 @@ add(
     "a b p",
     r_gdtrix,
     D(LU(1e-2, 1e2), LU(1e-2, 1e2), U(0, 1), n=2000),
+    D(LU(1e-2, 1e2), TailInt(fractional=True), TailProbability(), n=2000),
     timeout=120,
     note="inv",
 )
@@ -5813,6 +5877,7 @@ add(
     D(LU(1e-3, 1e3), U(0, 1), n=2000),
     D(LU(1e3, 1e20), U(0, 1), n=2000),
     D(LU(1, 1e20), LU(1e-323, 1e-10), n=2000),
+    D(TailInt(fractional=True), TailProbability(), n=2000),
     cpp=False,
     timeout=120,
     note="inv",
@@ -5853,6 +5918,7 @@ add(
     "v y",
     r_chdtri,
     D(LU(1e-3, 1e3), U(0, 1), n=2000),
+    D(TailInt(fractional=True), TailProbability(), n=2000),
     timeout=120,
     note="inv",
 )
@@ -6383,6 +6449,11 @@ def kn_below_n(r: Random) -> tuple[int, int]:
     return min(k, n - 1), n
 
 
+def bdtri_tail_args(r: Random) -> tuple[int, int, float]:
+    n = int(TailInt().sample(r))
+    return r.randrange(n), n, TailProbability().sample(r)
+
+
 def k_near_np(r: Random) -> tuple[int, int, float]:
     """(k, n, p) with n in [1e3, 2e9] (log), p in [1e-6, 1] (log), and k in np +- 6 sigma."""
     n, p = int(10 ** r.uniform(3, math.log10(2e9))), 10 ** r.uniform(-6, 0)
@@ -6425,6 +6496,14 @@ add(
         + nobreak("y", IN, U(0, 1).pretty()),
         n=2000,
     ),
+    D(
+        sampler=bdtri_tail_args,
+        label=f"n in {TailInt().desc()}, k in {{0, ..., n - 1}}, y in {TailProbability().desc()}",
+        pretty=f"{nobreak('n', IN, TailInt().pretty())}, "
+        + f"{nobreak('k', IN, '{0, ' + ELLIPSIS + f', n {MINUS} 1}}')}, "
+        + nobreak("y", IN, TailProbability().pretty()),
+        n=2000,
+    ),
     timeout=120,
     note="inv",
 )
@@ -6463,6 +6542,7 @@ add(
     "k n y",
     r_nbdtri,
     D(Int(0, 1000), Int(1, 1000), U(0, 1), n=2000),
+    D(TailInt(0), TailInt(), TailProbability(), n=2000),
     timeout=120,
     note="inv",
 )
@@ -6503,7 +6583,15 @@ for f, r in [("pdtr", r_pdtr), ("pdtrc", r_pdtrc)]:
         ),
         timeout=60,
     )
-add("pdtri", "k y", r_pdtri, D(Int(0, 100), U(0, 1), n=2000), timeout=120, note="inv")
+add(
+    "pdtri",
+    "k y",
+    r_pdtri,
+    D(Int(0, 100), U(0, 1), n=2000),
+    D(TailInt(0), TailProbability(), n=2000),
+    timeout=120,
+    note="inv",
+)
 add(
     "pdtrik",
     "p m",
