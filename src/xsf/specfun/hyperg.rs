@@ -209,13 +209,12 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
             && sum.is_finite()
             && err <= (sum * SQRT_EPSILON).norm()
         {
-            return Some(sum);
+            sum
+        } else if degree <= CCHG_TRIAL_TERMS {
+            cchg_pole_poly_dd(a, b, z, degree).map_or(C64::NAN, |(sum, _)| sum)
+        } else {
+            C64::NAN
         }
-        // Unlike in xsf, retry rejected short pole polynomials in double-double.
-        (b >= -MAX_SERIES_ITERATIONS && degree <= CCHG_TRIAL_TERMS)
-            .then(|| cchg_pole_poly_dd(a, b, z, degree))
-            .flatten()
-            .unwrap_or(C64::NAN)
     })
 }
 
@@ -372,7 +371,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
     // runs at least once).
     let mut chg = C64::ZERO;
     // `int_x86` maps |b| >= 2^31 to INT_MIN, which wraps on negation and catches b = -2^31.
-    if (b == 0.0) || (b == f64::from(int_x86(b.abs()).wrapping_neg())) {
+    if b == f64::from(int_x86(b.abs()).wrapping_neg()) {
         // Unlike in xsf, return infinity directly at these poles.
         return C64::INFINITY;
     }
@@ -397,13 +396,26 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         // for m = INT_MAX (a = -(2^31 - 1)) `m + 1` overflows (UB), and g++ -O2 then also runs
         // ~2^31 iterations (i.e. treats it as `k <= m`), giving NaN.
         let m = int_x86(-a);
-        let mut cr = C64::ONE;
-        chg = C64::ONE;
-        for k in 1..=m {
-            let n = f64::from(k - 1);
-            cr = cr * (a + n) / f64::from(k) / (b + n) * z;
-            chg += cr;
+        if b < 0.0 && (2..=CCHG_TRIAL_TERMS).contains(&m) {
+            let well_conditioned = b <= a && {
+                let y = z.im.abs();
+                // The sector width is at most 8/3, including the same-quadrant quadratics.
+                f64::from(m - 1) * (0.5 * y) <= z.re || {
+                    let r = z.re.abs() + y;
+                    // The last case has three nonnegative real parts and a tail mass below 1.
+                    r <= 0.5 || y <= z.re && r * (a / b) <= 1.5
+                }
+            };
+            if !well_conditioned {
+                return cchg_terminating_checked(a, b, z, m);
+            }
+            match m {
+                2 => return cchg_terminating::<false>(a, b, z, 2).0,
+                3 => return cchg_terminating::<false>(a, b, z, 3).0,
+                _ => {},
+            }
         }
+        chg = cchg_terminating::<false>(a, b, z, m).0;
     } else {
         let (original_a, original_z) = (a, z);
         let mut neg_b_series = None;
@@ -677,8 +689,44 @@ impl Mul for ComplexDd {
     }
 }
 
+#[allow(clippy::inline_always)]
+#[inline(always)] // Avoid an extra call on short terminating polynomials.
+fn cchg_terminating<const TRACK_MASS: bool>(a: f64, b: f64, z: C64, degree: i32) -> (C64, f64) {
+    let (mut term, mut sum, mut mass) = (C64::ONE, C64::ONE, 1.0);
+    for k in 1..=degree {
+        let n = f64::from(k - 1);
+        term = term * (a + n) / f64::from(k) / (b + n) * z;
+        sum += term;
+        if TRACK_MASS {
+            mass += term.l1_norm();
+        }
+    }
+    (sum, mass)
+}
+
+fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
+    let (sum, mass) = cchg_terminating::<true>(a, b, z, degree);
+    // Cancel (8m + 4)u from the mass-based estimate and the budget 2^7 * (8m + 4)u * |sum|_inf.
+    // Unlike in xsf, retry sums that exceed the roundoff budget.
+    if (!mass.is_finite() || mass > CCHG_CANCELLATION_LIMIT * sum.linf_norm())
+        && let Some((checked, err)) = cchg_pole_poly_dd(a, b, z, degree)
+        // A gap above 4 * err exceeds twice the Euclidean error bound.
+        && (!sum.is_finite()
+            || (err < (8.0 * f64::from(degree) + 4.0) * MACHEP * mass
+                && (checked - sum).linf_norm() > 4.0 * err))
+    {
+        return checked;
+    }
+    sum
+}
+
 #[cold]
-fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
+fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<(C64, f64)> {
+    // Leave room for the low part of the squared radius.
+    const MIN_Z: f64 = pow2(MIN_SUBNORMAL_EXP / 2 + f64::MANTISSA_DIGITS.cast_signed() - 1);
+    if z.linf_norm() < MIN_Z {
+        return None;
+    }
     let (re, im) = (Dd::new(z.re), Dd::new(z.im));
     let r2 = re * re + im * im;
     if !r2.hi.is_finite() {
@@ -690,20 +738,26 @@ fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
     let twice_re = Dd::new(2.0 * z.re);
     // Horner with real coefficients u + v*z, reducing z^2 to 2*Re(z)*z - |z|^2.
     let (mut u, mut v) = (Dd::ONE, Dd::ZERO);
+    // At these integer poles both denominator factors and their product are exact.
+    let exact_den = b >= -MAX_SERIES_ITERATIONS && is_nonpos_int(b);
     for n in (0..degree).rev().map(f64::from) {
-        // Both denominator factors and their product are exact in this range.
-        let (num, den) = (a + n, (b + n) * (n + 1.0));
-        bound = slack + (radius * (num / den)) * bound;
+        let den = if exact_den {
+            Dd::new((b + n) * (n + 1.0))
+        } else {
+            dd_quotient_product(Dd::new(b) + n, n + 1.0)
+        };
+        let ratio = div_dd_one_correction::<false>(Dd::new(a + n), den);
+        bound = slack + (radius * ratio.hi.abs()) * bound;
         if !bound.is_finite() {
             return None;
         }
-        let ratio = div_dd_one_correction::<false>(Dd::new(num), Dd::new(den));
         (u, v) = (1.0 - (r2 * v) * ratio, (u + twice_re * v) * ratio);
     }
     let sum = c64((u + v * re).hi, (v * im).hi);
     // The padded sum bounds absolute terms, with up to k-fold amplification from reducing z^k.
-    let err = CCHG_DD_ROUNDOFF * f64::from(degree).powi(2) * bound;
-    (sum.is_finite() && err <= (sum * SQRT_EPSILON).linf_norm()).then_some(sum)
+    let size = sum.linf_norm();
+    let err = CCHG_DD_ROUNDOFF * f64::from(degree).powi(2) * bound + MACHEP * size + DENORM_MIN;
+    (sum.is_finite() && err <= SQRT_EPSILON * size).then_some((sum, err))
 }
 
 // For m = a/b, F = exp(-m*z) M satisfies z F'' + (b + (2*m-1)*z) F' = m*(1-m)*z F.
@@ -1265,7 +1319,8 @@ fn hyp1f1_series<const NEG_B_TRIAL: bool>(
 /// The error is bounded for `a >= 1` and `b > 0` and estimated otherwise. Returns `None` if the
 /// series doesn't converge within 100000 terms (a cost bound). A negative-`b` trial can return
 /// a partial sum once its error rules out skipping the recurrence and its tail is bounded.
-/// For a terminating sum, `degree` gives the last index and `abs_z / (n+1)` bounds `|q_n|`.
+/// For a terminating sum, `degree` gives the last index. The caller must bound `|q_n|` by
+/// `abs_z / (n+1)`, as with `abs_z = |z|` when `b <= a`.
 ///
 /// The error estimate (to first order in `u = T::EPS / 2`) is the sum of:
 /// - the tail after the last term `t_N`: `|t_N| |q_N| / (1 - |q_N|)`, which bounds the tail when
