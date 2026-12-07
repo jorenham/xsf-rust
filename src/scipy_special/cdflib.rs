@@ -630,14 +630,89 @@ fn rescale(mut peak: f64, num: f64, den: f64, scale: &mut i32, values: &mut [&mu
     shift
 }
 
-/// `lambda^k exp(-lambda) / k!` for `k >= 1`
+/// `lambda^k exp(-lambda) / k!` for `k >= 0`
 fn poisson_weight(k: f64, lambda: f64) -> f64 {
     // `igam_fac` loses `~|ln(lambda)| eps` if lambda < 1
-    if k == 1.0 {
-        lambda * (-lambda).exp()
-    } else {
-        igam_fac(k + 1.0, lambda) / lambda
+    match k {
+        0.0 => (-lambda).exp(),
+        1.0 => lambda * (-lambda).exp(),
+        _ => igam_fac(k + 1.0, lambda) / lambda,
     }
+}
+
+// Unlike in xsf, switch tails at EPSILON^(1/4), a quarter-significand loss.
+const SF_SWITCH: f64 = 1.0 / 8192.0;
+
+fn poisson_shift_lost(df: f64, nc: f64) -> bool {
+    let lambda = nc / 2.0;
+    // The Poisson Bernstein bound beyond lambda + sqrt(2 lambda t) + 2t/3 is exp(-t).
+    // Round both coefficients up for t = 105 ln(2), so the omitted mass is <= EPSILON^2 / 2.
+    let last = lambda + 13.0 * lambda.sqrt() + 50.0;
+    df + 2.0 * last == df
+}
+
+// Unlike in xsf, these inverses sum conditional survival probabilities from the Poisson mode.
+fn poisson_sf(nc: f64, sf: impl Fn(f64) -> f64) -> f64 {
+    let lambda = nc / 2.0;
+    let mode = lambda.floor();
+    let weight = poisson_weight(mode, lambda);
+    let mut sum = weight * sf(mode);
+    let (mut j, mut w) = (mode, weight);
+    while j > 0.0 {
+        w *= j / lambda;
+        j -= 1.0;
+        let term = w * sf(j);
+        sum += term;
+        if term <= (1.0 - j / lambda) * f64::EPSILON * sum {
+            break;
+        }
+    }
+    (j, w) = (mode, weight);
+    loop {
+        j += 1.0;
+        w *= lambda / j;
+        // Bound the remaining Poisson mass by a geometric series. The least q is EPSILON / 2.
+        if w <= (1.0 - lambda / (j + 1.0)) * f64::EPSILON * sum.max(f64::EPSILON / 2.0) {
+            break;
+        }
+        sum += w * sf(j);
+    }
+    sum
+}
+
+fn chn_residual(x: f64, df: f64, nch: &Nch, p: f64, ln_norm: Option<f64>) -> f64 {
+    let q = 1.0 - p;
+    if q >= SF_SWITCH || poisson_shift_lost(df, nch.nc) {
+        return cumchn_with_norm::<false>(x, df, nch, ln_norm).0 - p;
+    }
+    let sf = if x < 2.0 * f64::MIN_POSITIVE {
+        // Use the log of the leading CDF term before x / 2 rounds.
+        let a = df / 2.0;
+        -(a * (x.ln() - LN_2) - crate::xsf::lgam1p(a) - nch.nc / 2.0).exp_m1()
+    } else {
+        poisson_sf(nch.nc, |j| crate::chdtrc(df + 2.0 * j, x))
+    };
+    q - sf
+}
+
+fn fnc_residual(f: f64, ncf: &Ncf, p: f64) -> f64 {
+    let q = 1.0 - p;
+    if q < SF_SWITCH && ncf.dfn.is_infinite() {
+        return q - crate::fdtrc(ncf.dfn, ncf.dfd, f);
+    }
+    if q >= SF_SWITCH || poisson_shift_lost(ncf.dfn, ncf.pnonc) {
+        return cumfnc(f, ncf) - p;
+    }
+    q - poisson_sf(ncf.pnonc, |j| {
+        let df = ncf.dfn + 2.0 * j;
+        let ratio = ncf.dfn / df;
+        let x = if ratio < f64::MIN_POSITIVE {
+            (ncf.dfn * f) / df
+        } else {
+            ratio * f
+        };
+        crate::fdtrc(df, ncf.dfd, x)
+    })
 }
 
 /// CDF of the noncentral chi-square distribution
@@ -723,7 +798,7 @@ pub fn chndtri(p: f64, df: f64, nc: f64) -> f64 {
         };
         // Unlike in cdflib, cache the fixed-shape log prefactor across CDF evaluations.
         let ln_norm = (nc >= 2.0 * f64::MIN_POSITIVE).then(|| ln_igam_fac_norm(a + center));
-        let residual = |x| cumchn_with_norm::<false>(x, df, &nch, ln_norm).0 - p;
+        let residual = |x| chn_residual(x, df, &nch, p, ln_norm);
         // Unlike in cdflib, try bracketed Newton before the existing solver.
         if let Some(ln_norm) = ln_norm
             && (MIN_P..MAX_P).contains(&p)
@@ -818,7 +893,7 @@ pub fn chndtridf(x: f64, p: f64, nc: f64) -> f64 {
     // the CDF decreases in df
     limit_if_p_is_0_or_1(p, false).unwrap_or_else(|| {
         let nch = Nch::new(nc);
-        find_df_root(|df| cumchn(x, df, &nch) - p, false)
+        find_df_root(|df| chn_residual(x, df, &nch, p, None), false)
     })
 }
 
@@ -838,7 +913,8 @@ pub fn chndtrinc(x: f64, df: f64, p: f64) -> f64 {
     }
     // the CDF decreases in nc, from chdtr(df, x) at nc = 0
     limit_if_p_is_0_or_1(p, false).unwrap_or_else(|| {
-        find_positive_root(|nc| cumchn(x, df, &Nch::new(nc)) - p, f64::MIN_POSITIVE, NC_MAX, false)
+        let func = |nc| chn_residual(x, df, &Nch::new(nc), p, None);
+        find_positive_root(func, f64::MIN_POSITIVE, NC_MAX, false)
     })
 }
 
@@ -1020,7 +1096,7 @@ pub fn ncfdtri(dfn: f64, dfd: f64, nc: f64, p: f64) -> f64 {
     limit_if_p_is_0_or_1(p, true).unwrap_or_else(|| {
         // as low as the smallest subnormal, like `chndtri`
         let ncf = Ncf::new(dfn, dfd, nc);
-        find_positive_root(|f| cumfnc(f, &ncf) - p, DENORM_MIN, f64::MAX, true)
+        find_positive_root(|f| fnc_residual(f, &ncf, p), DENORM_MIN, f64::MAX, true)
     })
 }
 
@@ -1268,7 +1344,7 @@ pub fn ncfdtridfd(dfn: f64, p: f64, nc: f64, f: f64) -> f64 {
         return f64::NAN;
     }
     limit_if_p_is_0_or_1(p, true)
-        .unwrap_or_else(|| find_df_root(|dfd| cumfnc(f, &Ncf::new(dfn, dfd, nc)) - p, true))
+        .unwrap_or_else(|| find_df_root(|dfd| fnc_residual(f, &Ncf::new(dfn, dfd, nc), p), true))
 }
 
 /// Inverse of the noncentral F CDF with respect to `dfn`
@@ -1288,8 +1364,8 @@ pub fn ncfdtridfn(p: f64, dfd: f64, nc: f64, f: f64) -> f64 {
     }
     // ncfdtr goes from exp(-nc/2) at dfn = 0 to chdtrc(dfd, dfd / f) at dfn = inf
     let increasing = crate::chdtrc(dfd, dfd / f) > (-nc / 2.0).exp();
-    limit_if_p_is_0_or_1(p, increasing)
-        .unwrap_or_else(|| find_df_root(|dfn| cumfnc(f, &Ncf::new(dfn, dfd, nc)) - p, increasing))
+    let func = |dfn| fnc_residual(f, &Ncf::new(dfn, dfd, nc), p);
+    limit_if_p_is_0_or_1(p, increasing).unwrap_or_else(|| find_df_root(func, increasing))
 }
 
 /// Inverse of the noncentral F CDF with respect to `nc`
@@ -1308,7 +1384,7 @@ pub fn ncfdtrinc(dfn: f64, dfd: f64, p: f64, f: f64) -> f64 {
     }
     // the CDF decreases in nc
     limit_if_p_is_0_or_1(p, false).unwrap_or_else(|| {
-        let func = |nc| cumfnc(f, &Ncf::new(dfn, dfd, nc)) - p;
+        let func = |nc| fnc_residual(f, &Ncf::new(dfn, dfd, nc), p);
         find_positive_root(func, f64::MIN_POSITIVE, NC_MAX, false)
     })
 }
@@ -1967,6 +2043,15 @@ fn nct_head<const SCALED: bool>(a: f64, nc: f64, d: f64, w0: f64, above: f64) ->
 /// terms.
 const NCT_MAX: f64 = 1e6;
 
+fn nct_residual(t: f64, df: f64, nc: f64, p: f64) -> f64 {
+    // Unlike in xsf, reflect the upper tail near p = 1.
+    if 1.0 - p < SF_SWITCH {
+        (1.0 - p) - nctdtr(df, -nc, -t)
+    } else {
+        cumtnc(t, df, nc) - p
+    }
+}
+
 /// Inverse of the noncentral t CDF with respect to `df`
 ///
 /// Corresponds to [`scipy.special.nctdtridf`][nctdtridf].
@@ -1986,11 +2071,16 @@ pub fn nctdtridf(p: f64, nc: f64, t: f64) -> f64 {
     if let Some(df) = limit_if_p_is_0_or_1(p, increasing) {
         return df;
     }
-    let func = |df: f64| cumtnc(t, df, nc) - p;
+    let func = |df| nct_residual(t, df, nc, p);
     // The CDF goes from ndtr(-nc) at df = 0 to ndtr(t - nc) at df = inf. If p lies outside, and
     // also beyond the CDF at the search points, only an extremum in between can reach it, which
     // saves the searches of `find_df_root` up to its bounds, of ~110 CDFs of ~12 |nc| terms each.
-    let (at_0, at_inf) = (crate::ndtr(-nc) - p, crate::ndtr(t - nc) - p);
+    let q = 1.0 - p;
+    let (at_0, at_inf) = if q < SF_SWITCH {
+        (q - crate::ndtr(nc), q - crate::ndtr(nc - t))
+    } else {
+        (crate::ndtr(-nc) - p, crate::ndtr(t - nc) - p)
+    };
     if (at_0 > 0.0 && at_inf > 0.0) || (at_0 < 0.0 && at_inf < 0.0) {
         let closest = if at_0.abs() < at_inf.abs() {
             0.0
@@ -2037,7 +2127,7 @@ pub fn nctdtrinc(df: f64, p: f64, t: f64) -> f64 {
             f64::NEG_INFINITY
         };
     }
-    let func = |nc: f64| cumtnc(t, df, nc) - p;
+    let func = |nc| nct_residual(t, df, nc, p);
     // The bracket is expanded in steps of 1, 2, 4, ... from 0, and 64 steps are more than enough
     // to reach NCT_MAX.
     let (xl, xr, f_xl, f_xr, bracket_status) = bracket_root_for_cdf_inversion(
