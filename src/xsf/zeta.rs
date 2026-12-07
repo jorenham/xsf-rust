@@ -413,7 +413,7 @@ fn dirichlet_sums(z: C64, n_max: u32) -> (C64, C64) {
         let w = n.powf(-sigma);
         // The f64 phase t ln(n) is off by about eps t ln(n), which this and the smaller terms
         // weigh by at most n^-σ (1 + n / (σ - 1)), so it is computed in double-double
-        // where that exceeds eps. For σ ≥ 1/2, the terms of the second sum weigh no more in
+        // where that exceeds ε. For σ ≥ 1/2, the terms of the second sum weigh no more in
         // the Riemann-Siegel formula.
         let (sin, cos) = if sigma <= 1.0 || t * n.ln() * w * (1.0 + n / (sigma - 1.0)) > 1.0 {
             (Dd::new(n).log() * t).sin_cos()
@@ -447,7 +447,7 @@ fn zeta_riemann_siegel(z: C64) -> C64 {
     let p = (1.0 - (a_dd - f64::from(n_max)).mul_pwr2(2.0)).hi;
 
     // The Dirichlet series is cheaper than the two sums below and the correction where its tail
-    // after m terms, below m^(1 - σ) / (σ - 1), is below eps for some m ≤ N + the cost
+    // after m terms, below m^(1 - σ) / (σ - 1), is below ε for some m ≤ N + the cost
     // of the correction.
     if sigma > 1.0 {
         let m = ((sigma - 1.0) * f64::EPSILON)

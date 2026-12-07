@@ -360,15 +360,15 @@ fn stdtr_tail(nu: f64, x: f64) -> f64 {
 #[inline]
 fn stdtr_huge_approx(nu: f64, x: f64) -> (f64, f64) {
     // The normal limit with its 1/ν series, where 4 terms suffice: `incbet` loses up to ~300
-    // eps for huge ν (and its continued fraction terms ~ν^2 overflow).
+    // ε for huge ν (and its continued fraction terms ~ν^2 overflow).
     //
     // F(x) = Φ(x) - φ(x) (g_1(x) / ν + g_2(x) / ν^2 + ...)
     // g_1(x) = (x^3 + x) / 4, g_2(x) = (3x^7 - 7x^5 - 5x^3 - 3x) / 96, ...
     //
     // `G` holds g_k(x) / x as polynomials in x^2, and their denominators. Where ndtr(x) doesn't
     // underflow (|x| < 38.5), the first neglected term φ g_5 / ν^5 is relatively below
-    // 4.1e26 / ν^5 < 0.002 eps. Rounding x^2 costs φ(x) up to x^2 ε / 4, but the whole sum
-    // is relatively below 5.6e5 / ν, so F loses < 0.25 eps. Clamping x at ±40, where φ(x)
+    // 4.1e26 / ν^5 < 0.002 ε. Rounding x^2 costs φ(x) up to x^2 ε / 4, but the whole sum
+    // is relatively below 5.6e5 / ν, so F loses < 0.25 ε. Clamping x at ±40, where φ(x)
     // underflows, keeps x^15 finite.
     const G: [(&[f64], f64); 4] = [
         (&[1.0, 1.0], 4.0),

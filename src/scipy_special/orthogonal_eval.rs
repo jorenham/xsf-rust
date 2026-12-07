@@ -669,7 +669,7 @@ fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg + Copy>(
             moment_mass += weighted_size;
             second_mass += k * weighted_size;
 
-            // rho(k) >= radius, so the tail check fails whenever this cheaper one does.
+            // ρ(k) ≥ radius, so the tail check fails whenever this cheaper one does.
             let moment_tol = MACHEP * moment_mass;
             if weighted_size * radius > moment_tol {
                 continue;
@@ -843,7 +843,7 @@ trait Jacobi: sealed::OrthoPolyArg {
             return Self::from(p);
         }
         // Unlike in xsf (scipy/xsf#457), if `|alpha + 1| < HYP2F1_EPS` (where the real `hyp2f1`
-        // loses precision), alpha is shifted up by a relation that follows from DLMF 18.5.7 term by
+        // loses precision), α is shifted up by a relation that follows from DLMF 18.5.7 term by
         // term.
         if (a + 1.0).abs() < HYP2F1_EPS && EXACT_N_MINUS_1.contains(&n) {
             let c = a + 1.0;
@@ -872,9 +872,9 @@ trait Jacobi: sealed::OrthoPolyArg {
             if a < 0.0 && is_nonpos_int(a) {
                 return Self::from(0.0_f64.copysign(d));
             }
-            // Mirror binom_alpha's -0.5 cutoff for 1 / (n B(alpha + 1, n)).
+            // Mirror binom_alpha's -0.5 cutoff for 1 / (n B(α + 1, n)).
             let uses_direct_beta = n.abs() < 1.0 && a < -0.5;
-            // Near a pole, error / distance > sqrt(eps) loses half the precision.
+            // Near a pole, error / distance > √ε loses half the precision.
             let loses_digits =
                 |x: f64, err: f64| x <= -0.5 && SQRT_EPSILON * (x - x.round()).abs() < err.abs();
             let retry = !d.is_finite()
@@ -933,7 +933,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn eval_jacobi(self, n: f64, a: f64, b: f64) -> Self {
-        // Unlike in xsf, try a lower-parameter Pfaff recurrence for -2 < alpha < -1.
+        // Unlike in xsf, try a lower-parameter Pfaff recurrence for -2 < α < -1.
         let x = self.as_f64().filter(|x| {
             -2.0 < a
                 && a < -1.0
@@ -1086,7 +1086,7 @@ fn legendre_fractional(n: f64, x: Dd) -> Option<f64> {
         (prev, p) = (p, ((2.0 * v - 1.0) * x.hi).mul_add(p, -(v - 1.0) * prev) / v);
         sum_abs += p.abs();
     }
-    // With s = sqrt(1 - x^2) = 2 sqrt(w t), a step scales q = (prev - x p)/s by r = (v - 1)/v and
+    // With s = √(1 - x^2) = 2 √(w t), a step scales q = (prev - x p)/s by r = (v - 1)/v and
     // rotates (p, r q), so the norm contracts and a local error in p costs at most its size over
     // s. That is five roundings per iterate, six with higher orders, plus 2|x.lo| for rounding
     // x since (2v - 1)/v < 2. Each seed error also costs its absolute error over s.
@@ -1131,7 +1131,7 @@ fn jacobi_left_zero<Z: sealed::OrthoPolyArg>(
     let top = n + a + 1.0;
     let c = 1.0 - b;
     let rho = distance * f64::from(m) * (top / c);
-    // Allow 8 eps per degree and 2 eps for scaling, with sum |terms| <= exp(rho).
+    // Allow 8 ε per degree and 2 ε for scaling, with sum |terms| ≤ exp(ρ).
     let u = (8.0 * n + 2.0) * f64::EPSILON;
     let error = u / (1.0 - u) * rho.exp();
     if !(error <= SQRT_EPSILON) {
@@ -1158,7 +1158,7 @@ fn jacobi_left_zero<Z: sealed::OrthoPolyArg>(
     if !magnitude.is_normal() {
         return None;
     }
-    // Rounding the original argument perturbs the power by about l * (eps / 2) / |t|.
+    // Rounding the original argument perturbs the power by about l * (ε / 2) / |t|.
     let resolved_power =
         power_magnitude > HYP2F1_ETHRESH && HYP2F1_ETHRESH * distance > (-b) * (f64::EPSILON / 2.0);
     // Where it is resolved, switch only on a half-precision discrepancy.
@@ -1338,8 +1338,8 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     x: Z,
     lo: f64,
 ) -> Option<Z> {
-    // Unlike in xsf, evaluate the symmetric degree-one polynomial as (1 + alpha) * x
-    // without forming 2 * (1 + alpha) or subtracting a constant term.
+    // Unlike in xsf, evaluate the symmetric degree-one polynomial as (1 + α) * x
+    // without forming 2 * (1 + α) or subtracting a constant term.
     if n == 1 && alpha == beta && alpha > -1.0 && alpha.is_finite() && x.is_finite() {
         return Some(x.scale_by_one_plus(alpha));
     }
@@ -1377,8 +1377,8 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     } else if n == 1 {
         (xm1 * ab2 + 2.0 * (alpha + 1.0)) * 0.5
     } else if alpha == -1.0 {
-        // Unlike in xsf, for every beta (not only |beta| = 1), since the recurrence below
-        // divides by alpha + 1. This follows from DLMF 18.5.7 term by term.
+        // Unlike in xsf, for every β (not only |β| = 1), since the recurrence below
+        // divides by α + 1. This follows from DLMF 18.5.7 term by term.
         let n = f64::from(n);
         xm1 * ((n + beta) / (2.0 * n)) * x.eval_jacobi(n - 1.0, 1.0, beta)
     } else {
@@ -1425,7 +1425,7 @@ fn jacobi_coefficients(k: f64, alpha: f64, beta: f64, ab2: f64) -> (f64, f64, f6
 fn jacobi_needs_replay(p_abs: f64, d_abs: f64) -> bool {
     // Unlike in xsf, replay where the last denominator and division alone can exceed the
     // relative error tolerance of the Jacobi 2F1 fallback (1e-12). With normal intermediates,
-    // the positive denominator accumulates at most 10 roundings: 2 in k + alpha + 1, 3 in each
+    // the positive denominator accumulates at most 10 roundings: 2 in k + α + 1, 3 in each
     // of k - 1 + ab2 and t, and 2 products (doubling is exact). The division adds one.
     // Holding the numerator fixed, the resulting error in p = p_prev + d is bounded by
     // gamma_11 * |d|, where gamma_m = m*u/(1-m*u) and u is the unit roundoff.
@@ -1527,7 +1527,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     if n < 0 || endpoint && (lo == 0.0 || !is_classical(alpha, beta)) {
         return x.eval_jacobi(f64::from(n), alpha, beta);
     }
-    // Unlike in xsf, x < 0 is reflected if alpha, beta > -1, unless that is nonfinite
+    // Unlike in xsf, x < 0 is reflected if α, β > -1, unless that is nonfinite
     let p = eval_jacobi_l_reflected::<_, REPLAY>(n, alpha, beta, x, lo)
         .unwrap_or_else(|| eval_jacobi_l::<_, REPLAY>(n, alpha, beta, x, lo));
     if is_classical(alpha, beta) {
@@ -1541,14 +1541,14 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     // the growth of P_k there, binom(k + e, k), beyond the error threshold of the 2F1. Repeat
     // it in double-double, whose error is then about EPSILON times that of `p`, and use it
     // while that stays below the threshold. An exact zero of either gives no estimate. For
-    // alpha = -1, `p` is already the 2F1 of P_{n-1}^{(1, beta)}.
+    // α = -1, `p` is already the 2F1 of P_{n-1}^{(1, β)}.
     let amplifies = |e: f64| e < -1.0 && !(endpoint_growth(n, e) <= HYP2F1_ETHRESH / f64::EPSILON);
     let near = (x < 0.0 && amplifies(beta)) || (x > 0.0 && amplifies(alpha));
     if p.is_finite() && (!near || alpha == -1.0) {
         return p;
     }
     let p_dd = if alpha == -1.0 {
-        // no p_dd for alpha = -1
+        // no p_dd for α = -1
         f64::NAN
     } else {
         eval_jacobi_l_dd(n, alpha, beta, x, lo)
@@ -1559,8 +1559,8 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
         return p_dd;
     }
     // Unlike in xsf, use the 2F1 where those are nonfinite or cancel. For an integer
-    // alpha = -l with 1 <= l <= n, the terms below l of DLMF 18.5.7 vanish, so it is
-    // binom(n + beta, l) / binom(n, l) ((x - 1) / 2)^l P_m^{(l, beta)} with m = n - l. For
+    // α = -l with 1 ≤ l ≤ n, the terms below l of DLMF 18.5.7 vanish, so it is
+    // binom(n + β, l) / binom(n, l) ((x - 1) / 2)^l P_m^{(l, β)} with m = n - l. For
     // such a beta, reflect (DLMF Table 18.6.1).
     let int_in_range = |t: f64| t.fract() == 0.0 && (-f64::from(n)..=-1.0).contains(&t);
     let f = if int_in_range(alpha) {
@@ -2101,7 +2101,7 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
         return Z::from(eval_gegenbauer_l(n as i64, alpha, x));
     }
 
-    // Unlike in xsf, complex x with n = alpha = 0 gives 0, like `eval_gegenbauer_l`, instead
+    // Unlike in xsf, complex x with n = α = 0 gives 0, like `eval_gegenbauer_l`, instead
     // of the NaN of the Gamma ratio below (inf / inf).
     if n == 0.0 && alpha == 0.0 && !z.is_nan() {
         return Z::ZERO;
@@ -2116,7 +2116,7 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     // (DLMF 5.12.1), avoiding overflow of the Gamma factors. At the poles of Gamma(2 alpha)
     // (2 alpha = 0, -1, ...) the Gamma form is kept.
     let d = if n >= 1.0 && (alpha2 > 0.0 || alpha2 != alpha2.floor())
-        // Unlike in xsf, retain the Gamma form when n + 2 alpha < 1, where beta loses accuracy.
+        // Unlike in xsf, retain the Gamma form when n + 2 α < 1, where beta loses accuracy.
         && b >= 1.0
     {
         let beta = crate::beta(alpha2, n);
@@ -2351,8 +2351,8 @@ pub fn eval_gegenbauer<N, Z: PolyArg<N>>(n: N, alpha: f64, z: Z) -> Z::Output {
 #[inline]
 fn chebyshev<const SECOND: bool, const SHIFTED: bool, Z: sealed::OrthoPolyArg>(n: f64, z: Z) -> Z {
     // Unlike in xsf, use the trigonometric forms (DLMF 18.5.1-2) for fractional degrees.
-    // Both parts of acos are bounded by pi here, so (|n| + 1) pi <= 1/sqrt(eps)
-    // keeps the double-double phase error O(eps^1.5).
+    // Both parts of acos are bounded by π here, so (|n| + 1) π ≤ 1/√ε
+    // keeps the double-double phase error O(ε^1.5).
     const MAX_DEGREE: f64 = 1.0 / (PI * SQRT_EPSILON) - 1.0;
     if n != f64::from(n as i32)
         && n.abs() <= MAX_DEGREE
@@ -2397,7 +2397,7 @@ fn chebyshev_fractional<const SECOND: bool>(n: f64, x: Dd) -> f64 {
     // Unlike in xsf, return exact zeros at roots. By Niven's theorem, for a fractional degree
     // these need x = +/-1/2.
     if x.lo == 0.0 && x.hi.abs() == 0.5 {
-        // pi/theta for theta = 2 pi/3 or pi/3.
+        // π/θ for θ = 2π/3 or π/3.
         let period = if x.hi < 0.0 { 1.5 } else { 3.0 };
         let exact = if SECOND {
             frequency.lo == 0.0 && frequency.hi % period == 0.0
@@ -2415,8 +2415,8 @@ fn chebyshev_fractional<const SECOND: bool>(n: f64, x: Dd) -> f64 {
 
     let sin_theta = ((1.0 - x) * (x + 1.0)).sqrt();
     let numerator = if x.hi < 0.0 {
-        // Unlike in xsf, use theta = pi - atan2(sin(theta), -x) to keep the small endpoint phase,
-        // reduced at k pi for U and (k + 1/2) pi for T.
+        // Unlike in xsf, use θ = π - atan2(sin(θ), -x) to keep the small endpoint phase,
+        // reduced at k π for U and (k + 1/2) π for T.
         let k = if SECOND {
             frequency.hi.round()
         } else {
@@ -2432,7 +2432,7 @@ fn chebyshev_fractional<const SECOND: bool>(n: f64, x: Dd) -> f64 {
 
     if SECOND {
         let quotient = numerator / sin_theta.hi;
-        // One residual correction against both words of sin(theta).
+        // One residual correction against both words of sin(θ).
         let residual = (-quotient).mul_add(sin_theta.hi, numerator) - quotient * sin_theta.lo;
         quotient + residual / sin_theta.hi
     } else {
@@ -2447,21 +2447,21 @@ fn chebyshev_fractional_complex<const SECOND: bool, const SHIFTED: bool>(
 ) -> Option<num_complex::Complex64> {
     use num_complex::Complex64;
 
-    // sinh(pi) rounded to binary64.
+    // sinh(π) rounded to binary64.
     const SINH_PI: f64 = 11.548_739_357_257_748;
     let y = if SHIFTED { 2.0 * z.im } else { z.im };
     let y_abs = y.abs();
-    // |y| >= sqrt(eps) bounds phase-error amplification near real roots.
+    // |y| ≥ √ε bounds phase-error amplification near real roots.
     if !(SQRT_EPSILON..=SINH_PI).contains(&y_abs) {
         return None;
     }
     let x = chebyshev_abscissa::<SHIFTED>(z.re);
-    // |z| <= sinh(pi) implies |Im(acos(z))| <= pi.
+    // |z| ≤ sinh(π) implies |Im(acos(z))| ≤ π.
     if !(x.abs() + y_abs <= SINH_PI) {
         return None;
     }
     // Near z = 1, U_n(z) / (n + 1) = 1 - n(n + 2)(1 - z) / 3 + ..., and the division can lose
-    // digits of that imaginary part, so use 2F1 while it is below sqrt(eps).
+    // digits of that imaginary part, so use 2F1 while it is below √ε.
     if SECOND && x.hi > 0.0 && (n * (n + 2.0)).abs() * y_abs <= 3.0 * SQRT_EPSILON {
         return None;
     }
@@ -2722,7 +2722,7 @@ pub fn eval_sh_chebyshev_u<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
 /// `beta = +-1`.
 fn jacobi_binom(n: f64, alpha: f64) -> f64 {
     if alpha < 0.0 && EXACT_N_MINUS_1.contains(&n) {
-        // Unlike in xsf, for integer n and noninteger alpha < -1, keep small k + alpha factors
+        // Unlike in xsf, for integer n and noninteger α < -1, keep small k + α factors
         // in the product for binom(n + alpha, n).
         if alpha < -1.0 && n.fract() == 0.0 && !is_nonpos_int(alpha) {
             jacobi_endpoint_binom(n, alpha)
@@ -2735,7 +2735,7 @@ fn jacobi_binom(n: f64, alpha: f64) -> f64 {
 }
 
 // binom(n + alpha, n) = 1 / (n B(alpha + 1, n)) (DLMF 5.12.1) for finite alpha < -0.5 and n > -1,
-// keeping the digits of a small alpha + 1 or n + alpha + 1, unless that isn't finite (for n = 0,
+// keeping the digits of a small α + 1 or n + α + 1, unless that isn't finite (for n = 0,
 // subnormal n, or at a pole)
 fn binom_alpha(n: f64, alpha: f64) -> f64 {
     // Unlike in xsf, also for `-1 < n < 1` (xsf: `n >= 1`), where rounding `n + alpha` loses the
@@ -3034,7 +3034,7 @@ fn hermite_negative_fractional(x: f64, p: f64, scale: f64) -> Option<f64> {
     let exponent = Dd::new(scale * x) * x;
     if exponent.hi >= 1500.0 {
         // The beta integral on [0, 1/z] bounds the correction below by
-        // p exp(z)/(e pi sqrt(z)), which overflows even for p = 2^-1074.
+        // p exp(z)/(e π √z), which overflows even for p = 2^-1074.
         return Some(f64::INFINITY);
     }
     let z = exponent.hi;
@@ -3094,7 +3094,7 @@ fn eval_hermite_impl(x: f64, n: f64, scale: f64) -> f64 {
             return crate::gammasgn(-n) * f64::INFINITY;
         }
         if n <= -1.0 {
-            // Both terms are positive and can overflow before the 1 / Gamma factors bring them
+            // Both terms are positive and can overflow before the 1 / Γ factors bring them
             // back, so use Kummer's M(a, b, z) = e^z M(b - a, b, -z) (DLMF 13.2.39), and apply
             // e^z last, in two halves since it can overflow while the result does not. Only for
             // n <= -1, since a = (1 + n) / 2 would round away a tiny n.
@@ -3116,7 +3116,7 @@ fn eval_hermite_impl(x: f64, n: f64, scale: f64) -> f64 {
                     return h;
                 }
             }
-            // 1 / Gamma or e^z would over- or underflow, so use logarithms, at the cost of a
+            // 1 / Γ or e^z would over- or underflow, so use logarithms, at the cost of a
             // relative error of about eps times the exponent
             let l0 = k0.ln() - crate::gammaln(g0);
             let l1 = w.ln() + k1.ln() - crate::gammaln(g1);
@@ -3133,8 +3133,8 @@ fn eval_hermite_impl(x: f64, n: f64, scale: f64) -> f64 {
                 return hermite_negative_integer(-x, (-n) as u32, scale);
             }
             let p = -n;
-            // It overflows where the integral over [sqrt(z), sqrt(z) + 1] bounds it from
-            // below, with Gamma(p) <= p^p; half of z pays for the normalization.
+            // It overflows where the integral over [√z, √z + 1] bounds it from
+            // below, with Γ(p) ≤ p^p; half of z pays for the normalization.
             return if 0.5 * (scale * x) * (x / p) > p.ln().max((MAXLOG + 1.0) / p) {
                 f64::INFINITY
             } else {

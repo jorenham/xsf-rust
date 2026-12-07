@@ -632,7 +632,7 @@ fn rescale(mut peak: f64, num: f64, den: f64, scale: &mut i32, values: &mut [&mu
 
 /// `lambda^k exp(-lambda) / k!` for `k >= 0`
 fn poisson_weight(k: f64, lambda: f64) -> f64 {
-    // `igam_fac` loses `~|ln(lambda)| eps` if lambda < 1
+    // `igam_fac` loses `~|ln(lambda)| eps` if λ < 1
     match k {
         0.0 => (-lambda).exp(),
         1.0 => lambda * (-lambda).exp(),
@@ -645,7 +645,7 @@ const SF_SWITCH: f64 = 1.0 / 8192.0;
 
 fn poisson_shift_lost(df: f64, nc: f64) -> bool {
     let lambda = nc / 2.0;
-    // The Poisson Bernstein bound beyond lambda + sqrt(2 lambda t) + 2t/3 is exp(-t).
+    // The Poisson Bernstein bound beyond λ + √(2 λ t) + 2t/3 is exp(-t).
     // Round both coefficients up for t = 105 ln(2), so the omitted mass is <= EPSILON^2 / 2.
     let last = lambda + 13.0 * lambda.sqrt() + 50.0;
     df + 2.0 * last == df
@@ -985,7 +985,7 @@ fn cumchn_with_norm<const PDF: bool>(
     let mut wt = centwt;
     let mut i = icent;
 
-    // chid2^acent exp(-chid2) / Gamma(acent + 1), in units of `2^scale`
+    // chid2^acent exp(-chid2) / Γ(acent + 1), in units of `2^scale`
     let ln_norm = ln_norm.unwrap_or_else(|| ln_igam_fac_norm(acent));
     let ln_centaj = ln_gamma_term_with_norm(acent, chid2, ln_norm);
     let centaj = (ln_centaj - f64::from(scale) * LN_2).exp();
@@ -1215,7 +1215,7 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
         dfd / dfn / f
     };
     let xx;
-    // `ln` of the rounded complement would lose ~eps / min(xx, yy), which `b` or `adn` amplify
+    // `ln` of the rounded complement would lose ~ε / min(xx, yy), which `b` or `adn` amplify
     let (lnxx, lnyy);
     if yy > 0.5 {
         // Unlike in cdflib, without the rounding of a subnormal `prod`
@@ -1512,7 +1512,7 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
         let even_diff_ratio = (ay + y * (j - 0.5)) * inv_j_half;
         let odd_diff_ratio = (ay + y * j) * reciprocal(j + 1.0);
         // At ratio 3/4, the remainder is at most 3 times this term.
-        // A term budget of eps/16 keeps the remainder below eps/4 of the sum.
+        // A term budget of ε/16 keeps the remainder below ε/4 of the sum.
         if term.hi <= f64::EPSILON * sum.hi / 16.0 && sum.hi.is_normal() {
             // Beta differences have ratios monotone toward y. The upper beta CDF
             // can grow by at most max(1 + difference / CDF, beta_growth).
@@ -1692,8 +1692,8 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     // Case : i = lambda
     let cent = lmbda.floor().max(1.0);
     // Compute d=T(2i) and e=t(2i+1), offset by exp(-lambda)
-    // lambda^cent exp(-lambda) / cent! and lambda^(cent + 1/2) exp(-lambda) / Gamma(cent + 3/2),
-    // where `igam_fac` loses `~|ln(lambda)| eps` if lambda < 1
+    // λ^cent exp(-λ) / cent! and λ^(cent + 1/2) exp(-λ) / Γ(cent + 3/2),
+    // where `igam_fac` loses `~|ln(lambda)| eps` if λ < 1
     let (dcent, mut ecent) = if cent == 1.0 {
         let dcent = lmbda * (-lmbda).exp();
         (dcent, dcent * lmbda.sqrt() / (0.75 * SQRT_PI))
@@ -1793,8 +1793,8 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     if qrevs { ccum } else { 1.0 - ccum }
 }
 
-// Gil, Segura and Temme (arXiv:2306.06681), Eq. 3.11, with u = sqrt(y * tau). The lower tail is
-// exp(-lambda)/pi times the integral of exp(-lambda*u^2) / ((1+r+r/u^2)^a * (1+u^2)).
+// Gil, Segura and Temme (arXiv:2306.06681), Eq. 3.11, with u = √(y * τ). The lower tail is
+// exp(-λ)/π times the integral of exp(-λ*u^2) / ((1+r+r/u^2)^a * (1+u^2)).
 fn nct_mixed_quad(df: f64, nc: f64, t: f64) -> Option<f64> {
     const EPSREL: f64 = 2e-14; // above quad's 50 eps floor
 
@@ -1845,16 +1845,16 @@ fn nct_mixed_quad(df: f64, nc: f64, t: f64) -> Option<f64> {
         .then(|| if nc < 0.0 { (1.0 - p).hi } else { p.hi })
 }
 
-// On log(u) = x +/- i*pi/6, put v = |u|/sqrt(2). The Gaussian has the
+// On log(u) = x ± i*π/6, put v = |u|/√2. The Gaussian has the
 // same modulus as at v. The denominator factors have moduli at least
 // 1+v^2 and (1+r+r/v^2)/4 before exponentiation. Thus each strip edge
-// has L1 norm at most sqrt(2)*2^df times the real integral.
+// has L1 norm at most √2*2^df times the real integral.
 fn nct_mixed_trapezoid(df: f64, s: f64, h: f64, f: impl Fn(f64) -> f64) -> Option<Dd> {
     const PANELS: f64 = 16.0;
     const STEP: f64 = LN_2 / PANELS;
     // Skip slow left tails, which decay as u^(df+1).
     const MIN_DF: f64 = 5.0;
-    // Require 2^(df+2) / expm1(pi^2/(3*step)) < 2^-53.
+    // Require 2^(df+2) / expm1(π^2/(3*step)) < 2^-53.
     const MAX_DF: f64 = PI * PI / (3.0 * STEP * LN_2) - f64::MANTISSA_DIGITS as f64 - 2.0;
     if !(MIN_DF..=MAX_DF).contains(&df) {
         return None;
@@ -2000,7 +2000,7 @@ fn nct_head<const SCALED: bool>(a: f64, nc: f64, d: f64, w0: f64, above: f64) ->
     // On |r| = 8 the relative density is <= exp(6), since |nc*d| <= 1/2 and |d| <= 1/4.
     const TERMS: usize = 23;
     let y = a * w0 * w0;
-    // P(W <= w0) has leading term y^a / Gamma(a + 1) when y underflows.
+    // P(W ≤ w0) has leading term y^a / Γ(a + 1) when y underflows.
     let mass = if y < f64::MIN_POSITIVE {
         (a * (a.ln() + 2.0 * w0.ln())).exp() * crate::rgamma(a + 1.0)
     } else {

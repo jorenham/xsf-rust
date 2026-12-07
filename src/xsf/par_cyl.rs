@@ -1914,7 +1914,7 @@ fn pb_scaled_finish(
     seed_error: f64,
     mut resolve: impl FnMut(f64) -> (f64, f64),
 ) -> Option<(Vec<f64>, Vec<f64>)> {
-    // At t ≥ √2, ratio errors contract by at least 1/2. Allow 4 eps per step
+    // At t ≥ √2, ratio errors contract by at least 1/2. Allow 4 ε per step
     // after summing the geometric series. The derivative subtraction amplifies by at most 5.
     let error = 5.0 * (seed_error + 4.0 * (n + 2) as f64 * f64::EPSILON);
     let cutoff = if h < 1.0 {

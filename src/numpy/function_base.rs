@@ -15,7 +15,7 @@ pub fn sinc(x: f64) -> f64 {
     if x == 0.0 {
         1.0
     } else {
-        // Unlike in NumPy, sin(pi x) is computed with `sinpi`, as the rounding error of y = pi x in
+        // Unlike in NumPy, sin(π x) is computed with `sinpi`, as the rounding error of y = π x in
         // sin(y) / y is amplified for large x and near the nonzero integers, where sinc is 0.
         crate::sinpi(x) / (PI * x)
     }

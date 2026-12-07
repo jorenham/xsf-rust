@@ -19,9 +19,9 @@ const BERNOULLI: [f64; 10] = [
 ];
 
 // Li2(w) = sum B_n u^(n+1)/(n+1)!, u = -log(1 - w).
-// For |w| <= 1 and Re(w) <= 1/2, 1/2 <= |1 - w| <= 2 and |arg(1 - w)| <= pi/3.
-// Thus q = |u/(2*pi)|^2 < 0.04. Since |B_(2k)|/(2k)! = 2*zeta(2k)/(2*pi)^(2k),
-// the tail after k = 10 is bounded by |u| * 2*zeta(2)*q^11/(23*(1 - q)) < 2^-53 * |u|.
+// For |w| ≤ 1 and Re(w) ≤ 1/2, 1/2 ≤ |1 - w| ≤ 2 and |arg(1 - w)| ≤ π/3.
+// Thus q = |u/(2π)|^2 < 0.04. Since |B_(2k)|/(2k)! = 2*ζ(2k)/(2π)^(2k),
+// the tail after k = 10 is bounded by |u| * 2*ζ(2)*q^11/(23*(1 - q)) < 2^-53 * |u|.
 #[inline]
 fn dilog_series(u: C64) -> C64 {
     let u2 = u * u;

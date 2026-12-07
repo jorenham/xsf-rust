@@ -31,8 +31,8 @@ pub fn diric(n: u32, x: f64) -> f64 {
     // Unlike in SciPy, sin(n x / 2) is evaluated at the exact product n (x / 2) = hi + lo, instead
     // of fixing the result at +1 or -1 where |sin(x / 2)| < 1e-7.
     //
-    // - Near x = 2 pi k the rounding error of n (x / 2) is large relative to sin(n x / 2), e.g. 3e-10
-    //   for diric(3, 2 pi + 1e-6), which the cutoff only hides for x even closer to 2 pi k.
+    // - Near x = 2π k the rounding error of n (x / 2) is large relative to sin(n x / 2), e.g. 3e-10
+    //   for diric(3, 2π + 1e-6), which the cutoff only hides for x even closer to 2π k.
     // - The cutoff is wrong for large n, e.g. it gives 1 for diric(2^30, 1e-7) ~ -0.005.
     let n_f64 = f64::from(n);
     let (hi, lo) = two_prod(n_f64, x_half);

@@ -39,8 +39,8 @@ fn hyp0f1_asy(v: f64, z: f64) -> f64 {
     // Unlike in xsf (scipy/xsf#366), the ~v1 ln(v1) terms of the exponent cancel analytically
     // (Stirling's formula):
     //
-    //   zeta = ln(Gamma(v) arg^(1-v) e^(v1 eta) / sqrt(2 pi v1))                (v > 1)
-    //        = -ln(Gamma(v) 2 sin(pi v1) arg^v1 e^(-v1 eta) / sqrt(2 pi v1))    (v < 1)
+    //   ζ = ln(Γ(v) arg^(1-v) e^(v1 η) / √(2π v1))                (v > 1)
+    //        = -ln(Γ(v) 2 sin(π v1) arg^v1 e^(-v1 η) / √(2π v1))    (v < 1)
     //        = v1 d + corr(v1),  d = 2 h - ln(1 + h),  h = (p1 - 1) / 2
     let h = x2 / ((p1 + 1.0) * 2.0);
     let v1_d = (h * 2.0 - ln_dd(h + 1.0)) * v1;
@@ -60,7 +60,7 @@ fn hyp0f1_asy(v: f64, z: f64) -> f64 {
         // `v1 eta = v1 (1 + ln(x / 2)) + v1 d`
         let v1_eta = (ln_dd(x2.abs() / 4.0) * 0.5 + 1.0) * v1 + v1_d;
         if z < 0.0 {
-            // the J_v term relative to the Y_v term, with cos(pi v1) = -cos(pi v)
+            // the J_v term relative to the Y_v term, with cos(π v1) = -cos(π v)
             out * (1.0 - crate::cospi(v) / s * exp_dd(v1_eta * 2.0) * u_corr_i / u_corr_k)
         } else {
             // DLMF 10.39.9: `0F1(; v; z) = Gamma(v) arg^(1-v) I_{v-1}(2 arg)`.
@@ -128,7 +128,7 @@ fn hyp0f1_asy_c64(v: f64, z: C64) -> Option<C64> {
 }
 
 fn use_hankel(v: f64, z: f64, x: f64) -> bool {
-    // At |z| = 1/(4 eps), the omitted quadratic phase correction is at most eps/8.
+    // At |z| = 1/(4 ε), the omitted quadratic phase correction is at most ε/8.
     (-f64::MAX..-0.25 / f64::EPSILON).contains(&z) && (v - 1.0).powi(2) <= x
 }
 
@@ -141,7 +141,7 @@ fn hyp0f1_hankel(v: f64, z: f64, x: f64) -> f64 {
     if wave == 0.0 {
         return wave;
     }
-    // Gamma(v) / sqrt(pi) times (-z)^((1/2-v)/2), including subnormal results.
+    // Γ(v) / √π times (-z)^((1/2-v)/2), including subnormal results.
     let lg = if g.is_normal() {
         ln_dd(g.abs())
     } else {
@@ -225,7 +225,7 @@ fn hyp0f1_real(v: f64, z: f64) -> f64 {
             let ln = crate::xlogy(1.0 - v, arg) + crate::gammaln(v) + bess_val.abs().ln();
             ln.exp().copysign(bess_val) * crate::gammasgn(v)
         } else if 4.0 * -z < (v - 1.0).powi(2) && (v > 1.0 || !bess_val.is_finite()) {
-            // Debye's expansion if J_{v-1}(2 sqrt(-z)) under- (or for v < 1, over-) flowed in its
+            // Debye's expansion if J_{v-1}(2 √(-z)) under- (or for v < 1, over-) flowed in its
             // non-oscillatory regime
             hyp0f1_asy(v, z)
         } else {
@@ -431,7 +431,7 @@ fn hyp0f1_cmplx(v: f64, z: C64) -> C64 {
         C64::ONE
     } else {
         // Unlike in xsf, the Maclaurin series is summed here like for real `z`, instead of using
-        // the Bessel functions, which lose digits for large `|v|`, e.g. ~eps ln(Gamma(v)) through
+        // the Bessel functions, which lose digits for large `|v|`, e.g. ~ε ln(Γ(v)) through
         // the logarithmic prefactor. An overflow of the series is kept, e.g. for `v = 5e-324`, as
         // within its rounding of `f64::MAX` the Bessel result is too rough to tell if it overflows.
         let radius = z.norm();
