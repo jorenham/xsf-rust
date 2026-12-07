@@ -1271,6 +1271,12 @@ fn test_eval_hermite_real_degree_neg_x() {
         [eval_hermite_he(2.5, -1.5), eval_hermite_he(17.25, -6.0), eval_hermite_he(-0.5, -9.5)];
     let he_expected = [2.234_925_546_810_356, 110_811_784_506.491_07, 1.824_056_114_304_247_2e19];
     np_assert_allclose!(he, he_expected, rtol = 1e-10);
+
+    // Arb, including the cancellation case from #3131.
+    let values =
+        [eval_hermite_he(26.84, -9.288), eval_hermite_he(0.5, -0.0), eval_hermite_h(0.5, -0.0)];
+    let expected = [9.431_099_218_065_105e20, 0.581_368_317_019_118_6, 0.691_367_339_036_293_3];
+    np_assert_allclose!(values, expected, rtol = 1e-13);
 }
 
 #[test]

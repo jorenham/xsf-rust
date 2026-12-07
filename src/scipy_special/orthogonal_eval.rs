@@ -12,12 +12,13 @@ use self::sealed::{PointBuffer, PointValues};
 
 use crate::ext::{
     HYP2F1_RECUR_TOL, abs_gamma_ratio_dd, hyp2f1_poly_dd, hyp2f1_recur, jacobi_seed,
-    jacobi_tail_ratio, legendre_seed, legendre_seeds_dd, legendre_series, ln_dd,
+    jacobi_tail_ratio, legendre_seed, legendre_seeds_dd, legendre_series, ln_abs_gamma_ratio_dd,
+    ln_dd,
 };
-use crate::utils::{LN_PI, SQRT_EPSILON, SQRT_PI, is_nonpos_int, neg_one_pow, pow2};
+use crate::utils::{EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum,
+    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_sum,
 };
 use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_RECUR_NEAR1};
 use crate::xsf::{hyp2f1_continued_c64, kahan_step, sinpi, sinpi_sub, xsf_binom};
@@ -2903,6 +2904,49 @@ fn hermite_rec(x: f64, n: f64, scale: f64) -> f64 {
 
 const MAX_HERMITE_RETRY_DEGREE: u32 = 1024;
 
+// Sum the fractional-degree Kummer series (DLMF 13.2.42) in double-double.
+#[cold]
+fn hermite_series(x: f64, n: f64, scale: f64) -> Option<f64> {
+    let z = Dd::new(2.0 * scale * x) * x;
+    // The forward recurrence is well conditioned beyond the positive turning point.
+    if x > 0.0 && z.hi >= 4.0 * n + 2.0 {
+        return None;
+    }
+
+    let a = Dd::new(-0.5 * n);
+    let rgamma = |g: Dd| Some(ln_abs_gamma_ratio_dd([], [g])?.exp() * crate::gammasgn(g.hi));
+    let mut term = rgamma(a + 0.5)?;
+    let mut next = rgamma(a)? * Dd::new(4.0 * scale).sqrt() * -x;
+    let mut sum = Dd::ZERO;
+    let mut total = 0.0;
+    let mut k = 0.0;
+    let tail_start = n.max(z.hi);
+    loop {
+        sum = sum + term;
+        total += term.hi.abs();
+        if !total.is_finite() {
+            return None;
+        }
+        // Bound both tails by a geometric series once their ratios are below z / (k + 2).
+        let roundoff = (k + 1.0) * EPSILON_SQ * total;
+        let tolerance = f64::EPSILON * sum.hi.abs();
+        if k >= tail_start
+            && (term.hi.abs() + next.hi.abs()) * (k + 2.0)
+                <= (k + 2.0 - z.hi) * tolerance.max(roundoff)
+        {
+            return (roundoff <= 16.0 * tolerance).then(|| SQRT_PI * (scale * n).exp2() * sum.hi);
+        }
+        // The divisor is an exact integer. One quotient correction suffices.
+        let num = term * (Dd::new(k) - n) * z;
+        let den = (k + 1.0) * (k + 2.0);
+        let q = num.hi / den;
+        let (p, err) = two_prod(q, den);
+        let (hi, lo) = quick_two_sum(q, ((num.hi - p) + (num.lo - err)) / den);
+        (term, next) = (next, Dd { hi, lo });
+        k += 1.0;
+    }
+}
+
 // Recur in negative integer degree at -x using the parabolic cylinder U
 // recurrence (DLMF 12.8.1) and its degree -1 seed (DLMF 12.7.5). Both Hermite
 // seeds share exp(scale*x²), and powers of two keep the recurrence away from underflow.
@@ -2978,11 +3022,17 @@ fn eval_hermite_impl(x: f64, n: f64, scale: f64) -> f64 {
     } else if n == 0.0 {
         1.0
     } else if x.is_zero() {
-        if n < 0.0 || n % 2.0 == 0.0 {
+        if n < 0.0 || (n.is_finite() && n % 2.0 != 1.0) {
             SQRT_PI * (scale * n).exp2() / crate::gamma(0.5 - 0.5 * n)
         } else {
             0.0
         }
+    } else if (0.0..MAXGAM).contains(&n)
+        && n.fract() != 0.0
+        && scale * x * x <= MAXLOG / 2.0
+        && let Some(h) = hermite_series(x, n, scale)
+    {
+        h
     } else if x.is_sign_negative() && n.is_finite() && (n < 0.0 || n.fract() != 0.0) {
         // For x < 0, the `hypu` formula below only holds for integer n >= 0, where H_n has the
         // parity (-1)^n, so otherwise use the two Kummer M terms of U(-n/2, 1/2, x^2)
