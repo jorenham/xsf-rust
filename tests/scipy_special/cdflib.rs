@@ -333,6 +333,14 @@ fn test_chndtri_chndtridf_chndtrinc() {
         np_assert_allclose!([xsf::chndtridf(x, p, nc)], [df], rtol = 1e-13);
         np_assert_allclose!([xsf::chndtrinc(x, df, p)], [nc], rtol = 1e-13);
     }
+    // Arb inverse at the largest probability below one.
+    np_assert_allclose!(
+        [xsf::chndtrinc(75.0, 2.0, 1.0_f64.next_down())],
+        [0.049_267_522_833_252_3],
+        rtol = 1e-13
+    );
+    let df = 2.0_f64.powi(89);
+    assert!(xsf::chndtrinc(df + 2.0_f64.powi(47), df, 0.999_968_328_758_166_7).is_finite());
     // `test_chndtrix_gh2158`, from R
     np_assert_allclose!(
         [xsf::chndtri(0.999_999, 2.0, 1.0 + 1e-6)],
@@ -354,8 +362,8 @@ fn test_chndtri_chndtridf_chndtrinc() {
     // The seed hits a rounded CDF tie at 8^-340. The search from 1 returns 8^-339.
     let p = xsf::chndtr(0.125_f64.powi(340), 1e-12, 12.0);
     assert_eq!(xsf::chndtri(p, 1e-12, 12.0), 0.125_f64.powi(339));
-    // Roundoff in the recurrence dominates the small-x estimate.
-    assert!(xsf::chndtri(1.0 - f64::EPSILON / 2.0, 1e-20, 1e-20) > 1.0);
+    // The upper-tail quantile is about 1.6e-9643.
+    assert_eq!(xsf::chndtri(1.0_f64.next_down(), 1e-20, 1e-20), 0.0);
     // The search starts at the largest grid point below the mean.
     assert_eq!(xsf::chndtri(0.5, f64::MAX, 0.0), f64::MAX);
     // the limits where the CDF is smallest or largest
@@ -618,6 +626,12 @@ fn test_ncfdtrinc() {
     for (dfn, dfd, nc, f, p) in cases {
         np_assert_allclose!([xsf::ncfdtrinc(dfn, dfd, p, f)], [nc], rtol = 1e-10);
     }
+    // Arb inverse of p = f / (1 + f) * exp(-nc / (2 + 2 f)).
+    np_assert_allclose!(
+        [xsf::ncfdtrinc(2.0, 2.0, 1.0 - 64.0 * f64::EPSILON, 1e14)],
+        [0.842_170_943_040_439_4],
+        rtol = 1e-13
+    );
     // `test_ncfdtrinc_zero_nc`
     for (dfn, dfd, f) in [(1.0, 10.0, 2.0), (3.0, 5.0, 1.0), (10.0, 10.0, 4.0)] {
         let p = xsf::fdtr(dfn, dfd, f);
@@ -661,6 +675,12 @@ fn test_ncfdtridfd_ncfdtridfn() {
     for (dfn, p) in cases {
         np_assert_allclose!([xsf::ncfdtridfn(p, 2.0, 0.25, 15.0)], [dfn], rtol = 1e-12);
     }
+    // Arb inverse of Q(dfd / 2, dfd / 4) at infinite dfn.
+    np_assert_allclose!(
+        [xsf::ncfdtridfd(f64::INFINITY, 0.99999, 0.0, 2.0)],
+        [96.413_666_194_245_58],
+        rtol = 1e-13
+    );
     // `dfn f` overflows, and the subnormal `1 - x` limits the accuracy; the root is from mpmath
     np_assert_allclose!(
         [xsf::ncfdtridfd(1e6, 0.5, 1.0, 1e308)],
@@ -964,10 +984,16 @@ fn test_nctdtrinc() {
         np_assert_allclose!([xsf::nctdtrinc(df[i], p[i], t[i])], [nc[i]], rtol = 5e-12);
     }
     // `test_nctdtrinc_zero_nc`
-    for (df, t) in [(10.0, 2.0), (100.0, -3.0), (1000.0, 4.0)] {
+    for (df, t) in [(10.0, 2.0), (100.0, -3.0)] {
         let p = xsf::stdtr(df, t);
         np_assert_allclose!([xsf::nctdtrinc(df, p, t)], [0.0], atol = 1e-15);
     }
+    // Arb inverse at the rounded stdtr(1000, 4).
+    np_assert_allclose!(
+        [xsf::nctdtrinc(1000.0, xsf::stdtr(1000.0, 4.0), 4.0)],
+        [-1.294_548_927_695_131e-13],
+        atol = 1e-15
+    );
     assert_eq!(xsf::nctdtrinc(1.0, 0.0, 1.0), f64::INFINITY);
     assert_eq!(xsf::nctdtrinc(1.0, 1.0, 1.0), f64::NEG_INFINITY);
     assert!(xsf::nctdtrinc(0.0, 0.5, 1.0).is_nan());
