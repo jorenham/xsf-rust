@@ -4998,6 +4998,47 @@ V_NEAR_HALF_INT = D(
 CZ = D(U(-20, 20), U(-20, 20), n=5000)
 
 
+def erf_diagonal(rng: Random) -> tuple[float, float]:
+    radius = rng.uniform(20, 100)
+    angle = math.pi / 4 + rng.uniform(-0.01, 0.01)
+    return (
+        rng.choice((-1, 1)) * radius * math.cos(angle),
+        rng.choice((-1, 1)) * radius * math.sin(angle),
+    )
+
+
+erf_axis_distance = LU(1e-10, 0.1, 0)
+ERF_STRIPS = (
+    D(
+        sampler=erf_diagonal,
+        label="|z| in [20, 100], |arg(|Re z| + i |Im z|) - pi/4| <= 0.01",
+        pretty=nobreak("|z|", IN, "[20, 100]")
+        + "<br>|arg(|Re z| + i |Im z|) − π/4| ≤ 0.01",
+        n=2000,
+    ),
+    D(
+        sampler=lambda r: (
+            erf_axis_distance.sample(r),
+            r.choice((-1, 1)) * r.uniform(1, 100),
+        ),
+        label="re in +-[1e-10, 0.1] (log), im in +-[1, 100]",
+        pretty=nobreak("Re z", IN, erf_axis_distance.pretty())
+        + f" (log)<br>{nobreak('Im z', IN, PM + '[1, 100]')}",
+        n=2000,
+    ),
+    D(
+        sampler=lambda r: (
+            r.choice((-1, 1)) * r.uniform(1, 100),
+            erf_axis_distance.sample(r),
+        ),
+        label="re in +-[1, 100], im in +-[1e-10, 0.1] (log)",
+        pretty=nobreak("Re z", IN, PM + "[1, 100]")
+        + f"<br>{nobreak('Im z', IN, erf_axis_distance.pretty())} (log)",
+        n=2000,
+    ),
+)
+
+
 def complex_parts(names: str, re: Dist, im: Dist, n: int = 5000) -> Domain:
     """The complex arguments `names` (e.g. "x y z"), as (real, imaginary) pairs, with the real
     parts from `re`, and the imaginary parts from `im`."""
@@ -5946,7 +5987,7 @@ add("ndtr", "x", r_ndtr, D(U(-10, 10)), D(LU(1e-300, 38, 0)))
 add("ndtri", "p", r_ndtri, D(U(0, 1)), D(LU(1e-300, 0.5)))
 add("log_ndtr", "x", r_log_ndtr, D(U(-20, 6)), D(LU(1e-300, 1e10, 0)))
 for f, r in [("ndtr", c_ndtr), ("log_ndtr", c_log_ndtr)]:
-    add(f"{f}#c", "re im", _c(r), CZ, complex=True)
+    add(f"{f}#c", "re im", _c(r), CZ, *ERF_STRIPS, complex=True)
 add("ndtri_exp", "y", r_ndtri_exp, D(U(-20, 0)), D(LU(1e-300, 1e300, -1)))
 add(
     "nrdtrimn",
@@ -7804,7 +7845,14 @@ for f, r in [
     ("erfi", mp.erfi),
     ("dawsn", c_dawsn),
 ]:
-    add(f"{f}#c", "re im", _c(r), D(U(-10, 10), U(-10, 10), n=5000), complex=True)
+    add(
+        f"{f}#c",
+        "re im",
+        _c(r),
+        D(U(-10, 10), U(-10, 10), n=5000),
+        *ERF_STRIPS,
+        complex=True,
+    )
 add("fresnel.0", "x", r_fresnel_s, D(U(-10, 10)), D(LU(1e-300, 1e300, 0)))
 add("fresnel.1", "x", r_fresnel_c, D(U(-10, 10)), D(LU(1e-300, 1e300, 0)))
 for i in range(2):
