@@ -89,17 +89,16 @@ const K0_B: [f64; 25] = [
 /// ```
 pub(crate) fn k0(x: f64) -> f64 {
     if x == 0.0 {
-        return f64::INFINITY;
+        f64::INFINITY
     } else if x < 0.0 {
-        return f64::NAN;
-    }
-
-    if x <= 2.0 {
+        f64::NAN
+    } else if x <= 2.0 {
         let y = x * x - 2.0;
-        return chbevl(y, &K0_A) - (0.5 * x).ln() * i0(x);
+        chbevl(y, &K0_A) - (0.5 * x).ln() * i0(x)
+    } else {
+        let z = 8.0 / x - 2.0;
+        (-x).exp() * chbevl(z, &K0_B) / x.sqrt()
     }
-    let z = 8.0 / x - 2.0;
-    (-x).exp() * chbevl(z, &K0_B) / x.sqrt()
 }
 
 /// Modified Bessel function, third kind, order zero,
@@ -119,16 +118,14 @@ pub(crate) fn k0(x: f64) -> f64 {
 /// See k0().
 pub(crate) fn k0e(x: f64) -> f64 {
     if x == 0.0 {
-        return f64::INFINITY;
+        f64::INFINITY
     } else if x < 0.0 {
-        return f64::NAN;
-    }
-
-    if x <= 2.0 {
+        f64::NAN
+    } else if x <= 2.0 {
         let y = x * x - 2.0;
         let y = chbevl(y, &K0_A) - (0.5 * x).ln() * i0(x);
-        return y * x.exp();
+        y * x.exp()
+    } else {
+        chbevl(8.0 / x - 2.0, &K0_B) / x.sqrt()
     }
-
-    chbevl(8.0 / x - 2.0, &K0_B) / x.sqrt()
 }

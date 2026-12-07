@@ -101,17 +101,15 @@ pub(crate) fn i0(mut x: f64) -> f64 {
     }
     if x <= 8.0 {
         let y = (x / 2.0) - 2.0;
-        return x.exp() * chbevl(y, &I0_A);
-    }
-
-    if x > MAXLOG {
+        x.exp() * chbevl(y, &I0_A)
+    } else if x > MAXLOG {
         /* exp(x) overflows here even though i0(x) is still finite up to x ~ 713.99,
          * so evaluate the exponential in two halves. */
         let e = (x / 2.0).exp();
-        return e * chbevl(32.0 / x - 2.0, &I0_B) / x.sqrt() * e;
+        e * chbevl(32.0 / x - 2.0, &I0_B) / x.sqrt() * e
+    } else {
+        x.exp() * chbevl(32.0 / x - 2.0, &I0_B) / x.sqrt()
     }
-
-    x.exp() * chbevl(32.0 / x - 2.0, &I0_B) / x.sqrt()
 }
 
 /// Modified Bessel function of order zero,

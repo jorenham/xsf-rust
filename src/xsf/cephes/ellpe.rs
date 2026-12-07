@@ -81,13 +81,10 @@ const ELLPE_Q: [f64; 10] = [
 pub(crate) fn ellpe(mut x: f64) -> f64 {
     x = 1.0 - x;
     if x <= 0.0 {
-        if x == 0.0 {
-            return 1.0;
-        }
-        return f64::NAN;
+        if x == 0.0 { 1.0 } else { f64::NAN }
+    } else if x > 1.0 {
+        ellpe(1.0 - 1.0 / x) * x.sqrt()
+    } else {
+        polevl(x, &ELLPE_P) - x.ln() * (x * polevl(x, &ELLPE_Q))
     }
-    if x > 1.0 {
-        return ellpe(1.0 - 1.0 / x) * x.sqrt();
-    }
-    polevl(x, &ELLPE_P) - x.ln() * (x * polevl(x, &ELLPE_Q))
 }

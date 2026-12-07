@@ -427,24 +427,23 @@ pub(crate) fn lgam(x: f64) -> f64 {
 /// Sign of the Gamma function
 pub(crate) fn gammasgn(x: f64) -> f64 {
     if x.is_nan() {
-        return x;
-    }
-    if x > 0.0 {
-        return 1.0;
-    }
-    if x == 0.0 {
-        return 1.0_f64.copysign(x);
-    }
-    if x.is_infinite() {
+        x
+    } else if x > 0.0 {
+        1.0
+    } else if x == 0.0 {
+        1.0_f64.copysign(x)
+    } else if x.is_infinite() {
         // x > 0 case handled, so x must be negative infinity.
-        return f64::NAN;
+        f64::NAN
+    } else {
+        let fx = x.floor();
+        if x - fx == 0.0 {
+            f64::NAN
+        } else {
+            // sign of gamma for x in (-n, -n+1) for positive integer n is (-1)^n.
+            neg_one_pow(fx as i64)
+        }
     }
-    let fx = x.floor();
-    if x - fx == 0.0 {
-        return f64::NAN;
-    }
-    // sign of gamma for x in (-n, -n+1) for positive integer n is (-1)^n.
-    neg_one_pow(fx as i64)
 }
 
 #[cfg(test)]

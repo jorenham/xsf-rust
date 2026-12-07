@@ -83,17 +83,14 @@ const ELLPK_C1: f64 = 1.386_294_361_119_890_6; /* log(4) */
 /// ```
 pub(crate) fn ellpk(x: f64) -> f64 {
     if x < 0.0 {
-        return f64::NAN;
-    }
-
-    if x > 1.0 {
+        f64::NAN
+    } else if x > 1.0 {
         if x.is_infinite() {
-            return 0.0;
+            0.0
+        } else {
+            ellpk(1.0 / x) / x.sqrt()
         }
-        return ellpk(1.0 / x) / x.sqrt();
-    }
-
-    if x > MACHEP {
+    } else if x > MACHEP {
         polevl(x, &ELLPK_P) - x.ln() * polevl(x, &ELLPK_Q)
     } else if x == 0.0 {
         f64::INFINITY
