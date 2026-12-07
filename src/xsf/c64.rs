@@ -383,7 +383,7 @@ fn div(mut a: C64, mut b: C64) -> C64 {
     w
 }
 
-/// `x / b` for real `x`, bit for bit, with the Smith ratio and denominator of [`div`] shared
+/// `x / b` for many real `x`, bit for bit, sharing the Smith setup of [`div`]
 pub(crate) fn real_divisor(b: C64) -> impl Fn(f64) -> C64 {
     let real_dominant = b.re.abs() >= b.im.abs();
     let (p, q) = if real_dominant {
@@ -393,7 +393,6 @@ pub(crate) fn real_divisor(b: C64) -> impl Fn(f64) -> C64 {
     };
     let r = q / p;
     let den = p + q * r;
-    // else `div` scales, halves or recovers
     let regular = p.abs() >= DIV_SCALE_BELOW && den.is_finite();
     let zero = 0.0 * r;
     move |x| {
