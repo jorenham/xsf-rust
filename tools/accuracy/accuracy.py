@@ -48,6 +48,7 @@ import zlib
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from decimal import Decimal
 from operator import itemgetter
 from pathlib import Path
 from types import CodeType, FrameType
@@ -67,6 +68,7 @@ CACHE: Final = HERE / ".cache"
 
 DBL_MIN: Final = 2.2250738585072014e-308
 DBL_MAX: Final = sys.float_info.max
+SUBNORMAL_STEP: Final = math.ulp(0.0)
 # how far (relative to |f|, or to the scale) a reference may be from the Arb ball: well below
 # the f64 errors in the table, but above the rounding to the 30 digits that the cache keeps
 ARB_TOL: Final = 1e-20
@@ -425,8 +427,35 @@ def arb_check(jobs: list[Job], refs: list[list[Ref | str]], nproc: int) -> None:
     (CACHE / "arb_check.txt").write_text("".join(f"{line}\n" for line in lines))
 
 
+def _midpoint_neighbor(value: str, rounded: float) -> float | None:
+    """The other possible rounding of a real reference near a subnormal midpoint."""
+    # (far below the first midpoint, `Decimal` can fail on the exponent)
+    if abs(mp.mpf(value)) < mp.mpf(SUBNORMAL_STEP) / 4:
+        return None
+    decimal = Decimal(value)
+    # The cache keeps 30 significant digits but omits trailing zeros.
+    digits = max(30, len(decimal.as_tuple().digits))
+    with mp.workdps(digits + 10):
+        r = mp.mpf(value)
+        delta = r - rounded
+        half_unit = mp.mpf(10) ** (decimal.adjusted() - digits + 1) / 2
+        if abs(abs(delta) - mp.mpf(SUBNORMAL_STEP) / 2) > half_unit:
+            return None
+    other = math.nextafter(rounded, math.inf if delta > 0 else -math.inf)
+    return other if abs(other) <= DBL_MIN else None
+
+
+def _subnormal_error(y: complex, rounded: mp.mpf | mp.mpc) -> float:
+    magnitude = abs(rounded)
+    distance = abs(y - rounded)
+    # Nonzero real values within one subnormal step have the same sign.
+    if isinstance(y, float) and y and magnitude and distance <= SUBNORMAL_STEP:
+        return float(distance / DBL_MIN)
+    return float(distance / max(magnitude, SUBNORMAL_STEP))
+
+
 def error(y: complex, ref: Ref) -> float:
-    """Relative error of `y` w.r.t. the reference (see the header of docs/accuracy.md)."""
+    """Relative error (see Method in docs/accuracy.md)."""
     value, scale = ref
     assert not isinstance(scale, list)
     # the reference rounded to f64 tells an overflow or underflow; the absolute values are of
@@ -447,8 +476,19 @@ def error(y: complex, ref: Ref) -> float:
             return math.inf
         if math.isinf(f):
             return 0.0 if math.isinf(y) and (y > 0) == (r > 0) else math.inf
-    if abs(mp.mpmathify(f)) < DBL_MIN:  # underflow
-        return 0.0 if abs(mp.mpmathify(y)) < DBL_MIN else float(abs(y - r) / DBL_MIN)
+        if abs(f) <= DBL_MIN and (other := _midpoint_neighbor(value, f)) is not None:
+            if (
+                y == 0.0
+                and 0.0 in (f, other)
+                and math.copysign(1, y) != math.copysign(1, f)
+            ):
+                return 1.0
+            return min(
+                _subnormal_error(y, mp.mpf(f)), _subnormal_error(y, mp.mpf(other))
+            )
+    rounded = mp.mpmathify(f)
+    if abs(rounded) < DBL_MIN:
+        return _subnormal_error(y, rounded)
     d = abs(y - r)
     e = d / abs(r)
     if scale is not None:
@@ -622,10 +662,16 @@ METHOD: Final = """\
   `tools/accuracy/specs.py`).
 - The error of $`y`$ is $`\\lvert y - f\\rvert / \\lvert f\\rvert`$ (of the complex values, for complex functions). Where
   a function oscillates, it is the smaller of that and $`\\lvert y - f\\rvert / A`$, with the local
-  amplitude $`A`$ given below the table. A result is exact if both overflow to the same infinity,
-  or both underflow ($`\\lvert f\\rvert`$ < 2.2e-308). If either component of the rounded complex
-  reference is infinite, the error is the larger of the two component errors, each scored by
-  the real-valued rules above.
+  amplitude $`A`$ given below the table. If the rounded reference has magnitude below
+  $`2^{{-1022}}`$, the error is the distance to that rounded value divided by its magnitude
+  (with a floor of $`2^{{-1074}}`$ on the denominator). For real, nonzero values of the
+  same sign within one step ($`2^{{-1074}}`$), divide the distance by $`2^{{-1022}}`$ instead.
+  At a real rounding midpoint below $`2^{{-1022}}`$, use the smaller error against either
+  neighbor if the midpoint is within half a unit of the reference's last significant digit.
+  A zero result with the wrong sign scores 1 at a midpoint next to zero.
+  Matching infinities score zero.
+  If either component of the rounded complex reference is infinite, the error is the larger
+  of the two component errors, each scored by the real-valued rules above.
 - **same** is rounded down, and counts any two NaNs as equal.
 - Built on {platform}: xsf-rust with `{rustc}` (release profile), xsf with `{gxx}`
   (`{cxxflags}`, as in SciPy's wheels).

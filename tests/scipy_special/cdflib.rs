@@ -740,7 +740,7 @@ fn test_nctdtr() {
         (980.0, 38.0, 15.0, 5.407_535_300_713_606e-105),
     ];
     for (df, nc, t, p) in cases {
-        np_assert_allclose!([xsf::nctdtr(df, nc, t)], [p], rtol = 1e-13, atol = 1e-303);
+        np_assert_allclose!([xsf::nctdtr(df, nc, t)], [p], rtol = 1e-13, atol = 2.0 * DENORM_MIN);
     }
 }
 

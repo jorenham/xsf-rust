@@ -400,10 +400,10 @@ def _mpfs(r: accuracy.Ref) -> list[mp.mpf]:
 
 
 def ref(line: Line) -> accuracy.Ref | str:
-    """The reference (see `_x_log` and `_value`), or an error string. For a signed zero part of
-    a complex argument, that on its side of a branch cut (see `_side`); and a part that is 0 gets
-    a sign where that of the function changes with those of the real zero arguments, that of the
-    limit from their side, as `TINY`."""
+    """The reference (see `_x_log` and `_value`), or an error string. Use the side of a branch
+    cut selected by signed zero parts of complex arguments (see `_side`). For zero result
+    parts whose sign depends on real zero arguments, use the sign of the limit from their side.
+    """
     # (also in a worker process, which does not inherit it)
     mp.mp.dps = specs.DPS
     try:
@@ -426,9 +426,9 @@ def _agree(x: accuracy.Ref, y: accuracy.Ref) -> bool:
 
 
 def _signs(r: accuracy.Ref, signs: list[mp.mpf]) -> accuracy.Ref:
-    """`r`, with each zero part replaced by `TINY` of the sign in `signs`, unless that is 0."""
+    """Encode known zero signs with nonzero decimals that round to zero."""
     parts = [
-        repr(math.copysign(TINY, q)) if x == 0 and q else p
+        f"{'-' if q < 0 else ''}1e-324" if x == 0 and q else p
         for p, x, q in zip(_values(r), _mpfs(r), signs, strict=True)
     ]
     return [parts if isinstance(r[0], list) else parts[0], r[1]]
@@ -542,6 +542,13 @@ def show_value(y: Value) -> str:
     return "panic" if y is None else str(y) if y == accuracy.UNSUPPORTED else repr(y)
 
 
+def zero_verdict(x: complex, y: complex, r: accuracy.Ref) -> str:
+    """Break a tie in favor of the result that has the reference's zeros and signs."""
+    if (zx := _zeros(x, r)) != _zeros(y, r):
+        return "regressed" if zx else "improved"
+    return "both right"
+
+
 def judge(x: Value, y: Value, r: accuracy.Ref | str | None) -> tuple[str, float, float]:
     """The kind (see `KINDS`) of the results of the base and the head, with their errors; a
     panic counts as a NaN, which is right only for `REJECTED`. If both are right, but only one
@@ -560,8 +567,8 @@ def judge(x: Value, y: Value, r: accuracy.Ref | str | None) -> tuple[str, float,
     kind = verdict(eb, eh)
     if nan == [True, False] and eh > NAN_ERR and cmath.isfinite(y):
         kind = "regressed"
-    if kind == "both right" and (zx := _zeros(x, r)) != _zeros(y, r):
-        kind = "regressed" if zx else "improved"
+    if kind == "both right":
+        kind = zero_verdict(x, y, r)
     return kind, eb, eh
 
 

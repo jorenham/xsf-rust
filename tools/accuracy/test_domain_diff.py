@@ -38,6 +38,7 @@ class TestDomainDiff(unittest.TestCase):
                 (1.0, 1 + STEP, REF, ""),
                 (1.0, 1 + 10 * STEP, "timeout", ""),
                 (1.0, 1 + 10 * STEP, "ValueError: no convergence", ""),
+                (-0.0, 0.0, "timeout", ""),
                 (1.0, math.inf, REF, "e"),
                 (0.875, 0.0, REF, "e"),
                 (1.5, 0.0, REF, "e"),
@@ -48,7 +49,7 @@ class TestDomainDiff(unittest.TestCase):
             ):
                 with self.subTest(base=b, head=h, ref=ref):
                     outputs.update({base: [b], head: [h]})
-                    references.return_value = [ref] if b != h else []
+                    references.return_value = [ref] if repr(b) != repr(h) else []
                     result = domain_diff.compare(
                         specs.BY_NAME["cbrt"], [base, head], pool, opts
                     )
