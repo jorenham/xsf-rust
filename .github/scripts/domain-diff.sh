@@ -29,6 +29,11 @@ awk -F ' [|] ' -v phase="$PHASE" '{ line = $0; sub(/ [|]$/, "") }
 {
   echo "## $TITLE"
   cat "$table"
+  if [[ $PHASE == accuracy ]]; then
+    echo
+    echo '`a` = new NaN or panic from an accurate base, `b` = inaccurate replacement for NaN,' \
+      '`c` = net loss, `d` = new panic, `e` = large regression.'
+  fi
 } >> "$GITHUB_STEP_SUMMARY"
 case "$code:$(tail -n 1 "$table")" in
   0:*) ;;
