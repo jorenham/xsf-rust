@@ -1539,16 +1539,23 @@ fn test_hyp1f1_complex_large_finite_result() {
 
 #[test]
 fn test_hyp1f1_complex_pole_polynomial() {
-    let ab_z = [
-        (-1.0, -10.0, c64(1.0, 1.0)),
-        (-2.0, -3.0, c64(1.0, 1.0)),
-        (-3.0, -3.0, c64(0.5, 0.5)),
-        (0.0, 0.0, c64(1.0, 1.0)),
-    ];
-    let expected =
-        [c64(1.1, 0.1), c64(5.0 / 3.0, 1.0), c64(35.0 / 24.0, 19.0 / 24.0), c64(1.0, 0.0)];
-    let actual = ab_z.map(|(a, b, z)| xsf::hyp1f1(a, b, z));
-    xsref::np_assert_allclose!(actual, expected, rtol = 1e-15);
+    for (a, b, z, expected) in [
+        (-1.0, -10.0, c64(1.0, 1.0), c64(1.1, 0.1)),
+        (-2.0, -3.0, c64(1.0, 1.0), c64(5.0 / 3.0, 1.0)),
+        (-3.0, -3.0, c64(0.5, 0.5), c64(35.0 / 24.0, 19.0 / 24.0)),
+        (0.0, 0.0, c64(1.0, 1.0), c64(1.0, 0.0)),
+        // Arb finite sums.
+        (
+            -13.0,
+            -26.0,
+            c64(-16.89, 2.029),
+            c64(2.209_632_416_269_669_5e-5, 6.114_519_998_108_056e-5),
+        ),
+        (-30.0, -300.0, c64(-500.0, 300.0), c64(-247.912_151_099_285_44, -3_795.510_053_590_474)),
+    ] {
+        let actual = xsf::hyp1f1(a, b, z);
+        assert!(xsref::extended_relative_error(actual, expected) <= 1e-15, "{actual}");
+    }
 
     assert_eq!(xsf::hyp1f1(-1.0, -1.0, c64(1e300, 1.0)), c64(1e300, 1.0));
     assert_eq!(xsf::hyp1f1(-3.0, -2.0, c64(1.0, 1.0)).re, f64::INFINITY);

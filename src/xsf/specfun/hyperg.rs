@@ -41,7 +41,7 @@ const CCHG_ROTATION_ROUNDOFF: f64 = 8.0 * f64::EPSILON;
 const CCHG_SEED_TERMS: i32 = 500;
 /// Below this radius, division by b + n can make the series ratio subnormal.
 const CCHG_TINY_Z: f64 = f64::MIN_POSITIVE * MAX_TERMS as f64;
-// Cap work on the Taylor and Laguerre trials.
+// Cap work on the Taylor, Laguerre, and pole-polynomial trials.
 const CCHG_TRIAL_TERMS: i32 = 500;
 const CCHG_CANCELLATION_BITS: i32 = 7;
 const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
@@ -204,9 +204,18 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
             1.0 - z / b
         }
     } else {
-        hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(-a as i32))
-            .filter(|&(sum, err)| sum.is_finite() && err <= (sum * SQRT_EPSILON).norm())
-            .map_or(C64::NAN, |(sum, _)| sum)
+        let degree = -a as i32;
+        if let Some((sum, err)) = hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
+            && sum.is_finite()
+            && err <= (sum * SQRT_EPSILON).norm()
+        {
+            return Some(sum);
+        }
+        // Unlike in xsf, retry rejected short pole polynomials in double-double.
+        (b >= -MAX_SERIES_ITERATIONS && degree <= CCHG_TRIAL_TERMS)
+            .then(|| cchg_pole_poly_dd(a, b, z, degree))
+            .flatten()
+            .unwrap_or(C64::NAN)
     })
 }
 
@@ -666,6 +675,35 @@ impl Mul for ComplexDd {
     fn mul(self, rhs: Self) -> Self {
         self.mul_components(rhs.0, rhs.1)
     }
+}
+
+#[cold]
+fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
+    let (re, im) = (Dd::new(z.re), Dd::new(z.im));
+    let r2 = re * re + im * im;
+    if !r2.hi.is_finite() {
+        return None;
+    }
+    let slack = 1.0 + 8.0 * f64::EPSILON;
+    let radius = r2.hi.sqrt() * slack;
+    let mut bound = slack;
+    let twice_re = Dd::new(2.0 * z.re);
+    // Horner with real coefficients u + v*z, reducing z^2 to 2*Re(z)*z - |z|^2.
+    let (mut u, mut v) = (Dd::ONE, Dd::ZERO);
+    for n in (0..degree).rev().map(f64::from) {
+        // Both denominator factors and their product are exact in this range.
+        let (num, den) = (a + n, (b + n) * (n + 1.0));
+        bound = slack + (radius * (num / den)) * bound;
+        if !bound.is_finite() {
+            return None;
+        }
+        let ratio = div_dd_one_correction(Dd::new(num), Dd::new(den));
+        (u, v) = (1.0 - (r2 * v) * ratio, (u + twice_re * v) * ratio);
+    }
+    let sum = c64((u + v * re).hi, (v * im).hi);
+    // The padded sum bounds absolute terms, with up to k-fold amplification from reducing z^k.
+    let err = CCHG_DD_ROUNDOFF * f64::from(degree).powi(2) * bound;
+    (sum.is_finite() && err <= (sum * SQRT_EPSILON).linf_norm()).then_some(sum)
 }
 
 // For m = a/b, F = exp(-m*z) M satisfies z F'' + (b + (2*m-1)*z) F' = m*(1-m)*z F.
