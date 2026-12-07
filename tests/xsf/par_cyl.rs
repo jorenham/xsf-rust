@@ -1,4 +1,7 @@
+use core::fmt::Debug;
+
 use num_complex::{Complex64, c64};
+use xsref::TestOutput;
 
 use crate::DENORM_MIN;
 
@@ -493,6 +496,28 @@ fn test_pbdv_pbvv_huge_v() {
 /// `(v, x, dv, dp)`
 type SeqCase = (f64, f64, &'static [f64], &'static [f64]);
 
+/// `[D_w, D_w', V_w, V_w']` for the orders `w` of `xsf::pbdv_seq(v, x)` and `xsf::pbvv_seq(v, x)`
+fn pbdv_pbvv_seq(v: f64, x: f64) -> [Vec<f64>; 4] {
+    let ((dv, dp), (vv, vp)) = (xsf::pbdv_seq(v, x), xsf::pbvv_seq(v, x));
+    [dv, dp, vv, vp]
+}
+
+/// Asserts that the sequences `(y, yp)` are `(dv, dp)`, like `xsref::assert_close` at each order
+#[track_caller]
+fn assert_seq<T: Copy + Debug>(
+    (y, yp): (Vec<T>, Vec<T>),
+    (dv, dp): (&[T], &[T]),
+    rtol: f64,
+    input: impl Debug,
+) where
+    [T; 2]: TestOutput,
+{
+    assert_eq!((y.len(), yp.len()), (dv.len(), dp.len()), "{input:?}");
+    for k in 0..dv.len() {
+        xsref::assert_close([y[k], yp[k]], [dv[k], dp[k]], rtol, (&input, k));
+    }
+}
+
 #[test]
 fn test_pbdv_seq() {
     // reference values from SciPy 1.18.1, which agree with mpmath to within 3e-15
@@ -560,9 +585,7 @@ fn test_pbdv_seq() {
         ),
     ];
     for (v, x, dv, dp) in cases {
-        let (y, yp) = xsf::pbdv_seq(v, x);
-        xsref::np_assert_allclose!(&y, dv, rtol = 1e-14);
-        xsref::np_assert_allclose!(&yp, dp, rtol = 1e-14);
+        assert_seq(xsf::pbdv_seq(v, x), (dv, dp), 1e-14, (v, x));
     }
 }
 
@@ -615,9 +638,7 @@ fn test_pbvv_seq() {
         ),
     ];
     for (v, x, vv, vp) in cases {
-        let (y, yp) = xsf::pbvv_seq(v, x);
-        xsref::np_assert_allclose!(&y, vv, rtol = 1e-13);
-        xsref::np_assert_allclose!(&yp, vp, rtol = 1e-13);
+        assert_seq(xsf::pbvv_seq(v, x), (vv, vp), 1e-13, (v, x));
     }
 }
 
@@ -625,20 +646,20 @@ fn test_pbvv_seq() {
 #[test]
 fn test_pbvv_seq_scipy() {
     // res1, res2 = special.pbvv_seq(2, 3)
-    let (res1, res2) = xsf::pbvv_seq(2.0, 3.0);
-    // assert_allclose(res1, np.array([2.976319645712036,
-    //                                 1.358840996329579,
-    //                                 0.5501016716383508]))
-    xsref::np_assert_allclose!(
-        &res1,
-        &[2.976_319_645_712_036, 1.358_840_996_329_579, 0.550_101_671_638_350_8]
-    );
-    // assert_allclose(res2, np.array([3.105638472238475,
-    //                                 0.9380581512176672,
-    //                                 0.533688488872053]))
-    xsref::np_assert_allclose!(
-        &res2,
-        &[3.105_638_472_238_475, 0.938_058_151_217_667_2, 0.533_688_488_872_053]
+    assert_seq(
+        xsf::pbvv_seq(2.0, 3.0),
+        (
+            // assert_allclose(res1, np.array([2.976319645712036,
+            //                                 1.358840996329579,
+            //                                 0.5501016716383508]))
+            &[2.976_319_645_712_036, 1.358_840_996_329_579, 0.550_101_671_638_350_8],
+            // assert_allclose(res2, np.array([3.105638472238475,
+            //                                 0.9380581512176672,
+            //                                 0.533688488872053]))
+            &[3.105_638_472_238_475, 0.938_058_151_217_667_2, 0.533_688_488_872_053],
+        ),
+        1e-7,
+        (2.0, 3.0),
     );
 }
 
@@ -672,9 +693,7 @@ fn test_pbvv_seq_extreme() {
         ),
     ];
     for (v, x, vv, vp) in cases {
-        let (y, yp) = xsf::pbvv_seq(v, x);
-        xsref::np_assert_allclose!(&y, vv, rtol = 1e-13);
-        xsref::np_assert_allclose!(&yp, vp, rtol = 1e-13);
+        assert_seq(xsf::pbvv_seq(v, x), (vv, vp), 1e-13, (v, x));
     }
 }
 
@@ -682,10 +701,9 @@ fn test_pbvv_seq_extreme() {
 fn test_pbdv_pbvv_seq_mpmath() {
     // D_v, D_v', V_v, V_v' at the last order, where SciPy is off by up to 1e34 for x < 0 (reference
     // values from mpmath)
-    let cases: [(f64, f64, [f64; 4]); 7] = [
+    let cases: [((f64, f64), [f64; 4]); 7] = [
         (
-            12.3,
-            -6.0,
+            (12.3, -6.0),
             [
                 19_693.375_088_003_137,
                 6_102.655_984_098_969,
@@ -694,8 +712,7 @@ fn test_pbdv_pbvv_seq_mpmath() {
             ],
         ),
         (
-            20.25,
-            -9.75,
+            (20.25, -9.75),
             [
                 -2_257_616_641.659_593_6,
                 3_838_833_608.496_538,
@@ -704,8 +721,7 @@ fn test_pbdv_pbvv_seq_mpmath() {
             ],
         ),
         (
-            29.25,
-            -27.25,
+            (29.25, -27.25),
             [
                 3.613_628_387_360_167_4e68,
                 -4.503_918_908_981_867e69,
@@ -715,8 +731,7 @@ fn test_pbdv_pbvv_seq_mpmath() {
         ),
         // half-integer v (scipy/xsf#520)
         (
-            10.5,
-            -12.0,
+            (10.5, -12.0),
             [
                 -27_648_252_045.213_875,
                 136_544_115_915.528_37,
@@ -726,8 +741,7 @@ fn test_pbdv_pbvv_seq_mpmath() {
         ),
         // x >= 0, where the recurrences start near x^2 / 4
         (
-            24.75,
-            5.5,
+            (24.75, 5.5),
             [
                 1_136_759_125_110.24,
                 614_257_430_493.421_1,
@@ -736,8 +750,7 @@ fn test_pbdv_pbvv_seq_mpmath() {
             ],
         ),
         (
-            6.25,
-            12.0,
+            (6.25, 12.0),
             [
                 1.145_726_729_863_287_4e-9,
                 -6.254_317_881_877_676e-9,
@@ -747,8 +760,7 @@ fn test_pbdv_pbvv_seq_mpmath() {
         ),
         // x > 10 and v > x^2 / 4
         (
-            120.25,
-            14.5,
+            (120.25, 14.5),
             [
                 -5.625_078_507_764_18e98,
                 -1.117_260_943_084_587_5e100,
@@ -757,23 +769,16 @@ fn test_pbdv_pbvv_seq_mpmath() {
             ],
         ),
     ];
-    for (v, x, expected) in cases {
-        let (dv, dp) = xsf::pbdv_seq(v, x);
-        let (vv, vp) = xsf::pbvv_seq(v, x);
-        let actual = [dv, dp, vv, vp].map(|y| y[y.len() - 1]);
-        xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-13);
-    }
+    xsref::assert_cases(|(v, x)| pbdv_pbvv_seq(v, x).map(|y| y[y.len() - 1]), 1e-13, &cases);
 }
 
 #[test]
 fn test_pbdv_pbvv_seq_negative_x() {
     // D_w, D_w', V_w, V_w' at the order w = v0 + k for x < 0 (reference values from mpmath)
-    let cases: [(f64, f64, usize, [f64; 4]); 7] = [
+    let cases: [((f64, f64, usize), [f64; 4]); 7] = [
         // by recurrence upwards
         (
-            30.25,
-            -3.0,
-            0,
+            (30.25, -3.0, 0),
             [
                 -1.456_261_965_365_941_7,
                 1.581_334_886_909_426_8,
@@ -782,9 +787,7 @@ fn test_pbdv_pbvv_seq_negative_x() {
             ],
         ),
         (
-            150.25,
-            -2.0,
-            0,
+            (150.25, -2.0, 0),
             [
                 -0.461_487_958_125_567,
                 0.736_055_843_823_063_2,
@@ -794,9 +797,7 @@ fn test_pbdv_pbvv_seq_negative_x() {
         ),
         // by reflection
         (
-            7.75,
-            -9.5,
-            0,
+            (7.75, -9.5, 0),
             [
                 -65_245_535.534_070_46,
                 297_501_666.177_631_2,
@@ -806,9 +807,7 @@ fn test_pbdv_pbvv_seq_negative_x() {
         ),
         // near an integer, where the recurrence would lose accuracy
         (
-            24.999,
-            -12.5,
-            0,
+            (24.999, -12.5, 0),
             [
                 -1_511_253_261_551.437_3,
                 9_198_792_574_222.822,
@@ -818,9 +817,7 @@ fn test_pbdv_pbvv_seq_negative_x() {
         ),
         // an integer
         (
-            20.0,
-            -15.0,
-            10,
+            (20.0, -15.0, 10),
             [
                 1.743_792_436_522_914_4e-13,
                 1.186_554_927_380_725_4e-12,
@@ -830,9 +827,7 @@ fn test_pbdv_pbvv_seq_negative_x() {
         ),
         // a half-integer, where V_w(x) = -sin(pi w) D_w(-x) / Gamma(w + 1)
         (
-            12.5,
-            -7.0,
-            3,
+            (12.5, -7.0, 3),
             [
                 409.449_518_253_618_35,
                 -1_128.898_906_702_858,
@@ -841,9 +836,7 @@ fn test_pbdv_pbvv_seq_negative_x() {
             ],
         ),
         (
-            299.5,
-            -5.0,
-            150,
+            (299.5, -5.0, 150),
             [
                 -1.107_132_256_131_699_2e131,
                 2.227_522_611_994_000_3e132,
@@ -852,41 +845,40 @@ fn test_pbdv_pbvv_seq_negative_x() {
             ],
         ),
     ];
-    for (v, x, k, expected) in cases {
-        let (dv, dp) = xsf::pbdv_seq(v, x);
-        let (vv, vp) = xsf::pbvv_seq(v, x);
-        let actual = [dv, dp, vv, vp].map(|y| y[k]);
-        xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-13);
-    }
+    xsref::assert_cases(|(v, x, k)| pbdv_pbvv_seq(v, x).map(|y| y[k]), 1e-13, &cases);
 }
 
 #[test]
 fn test_pbdv_seq_tiny_v() {
     // v + 1 rounds off v, which the recurrences and reflections can't use (reference values from
     // mpmath)
-    let (_, dp) = xsf::pbdv_seq(1e-20, -1e-30);
-    xsref::np_assert_allclose!(&dp[..1], &[1.253_314_137_365_500_2e-20], rtol = 1e-14);
-    let (_, dp) = xsf::pbdv_seq(1e-20, 1e-30);
-    xsref::np_assert_allclose!(&dp[..1], &[1.253_314_137_265_500_2e-20], rtol = 1e-14);
-    let (dv, _) = xsf::pbdv_seq(5e-324, -40.0);
-    xsref::np_assert_allclose!(
-        &dv,
-        &[-1.617_630_103_999_578e-151, -7.660_678_386_856_023e-173],
-        rtol = 1e-12
+    xsref::assert_cases(
+        |(v, x)| xsf::pbdv_seq(v, x).1[0],
+        1e-14,
+        &[
+            ((1e-20, -1e-30), 1.253_314_137_365_500_2e-20),
+            ((1e-20, 1e-30), 1.253_314_137_265_500_2e-20),
+        ],
+    );
+    let dv = <[f64; 2]>::try_from(xsf::pbdv_seq(5e-324, -40.0).0).unwrap();
+    xsref::assert_close(
+        dv,
+        [-1.617_630_103_999_578e-151, -7.660_678_386_856_023e-173],
+        1e-12,
+        (5e-324, -40.0),
     );
     // v0 + 1 is exact, but v0 + 2 rounds
-    let (dv, _) = xsf::pbdv_seq(0.999_999_999_999_999_8, -1e-30);
-    xsref::np_assert_allclose!(&dv[..1], &[2.782_916_424_671_757e-16], rtol = 1e-13);
+    let (v, x) = (0.999_999_999_999_999_8, -1e-30);
+    xsref::assert_close(xsf::pbdv_seq(v, x).0[0], 2.782_916_424_671_757e-16, 1e-13, (v, x));
 }
 
 #[test]
 fn test_pbdv_pbvv_seq_rounded_top() {
     // D_w, D_w', V_w, V_w' at the last order w = v, where v + 1 = 4.1 rounds off the last bit of v0
     // (reference values from mpmath)
-    let cases: [(f64, f64, [f64; 4]); 2] = [
+    let cases: [((f64, f64), [f64; 4]); 2] = [
         (
-            3.1,
-            -1.0,
+            (3.1, -1.0),
             [
                 1.530_947_645_326_732_8,
                 1.381_335_130_903_42,
@@ -895,8 +887,7 @@ fn test_pbdv_pbvv_seq_rounded_top() {
             ],
         ),
         (
-            3.1,
-            -5.0,
+            (3.1, -5.0),
             [
                 1.935_819_347_972_753_2,
                 -3.288_384_900_961_538,
@@ -905,12 +896,7 @@ fn test_pbdv_pbvv_seq_rounded_top() {
             ],
         ),
     ];
-    for (v, x, expected) in cases {
-        let (dv, dp) = xsf::pbdv_seq(v, x);
-        let (vv, vp) = xsf::pbvv_seq(v, x);
-        let actual = [dv, dp, vv, vp].map(|y| y[3]);
-        xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-13);
-    }
+    xsref::assert_cases(|(v, x)| pbdv_pbvv_seq(v, x).map(|y| y[3]), 1e-13, &cases);
 }
 
 #[test]
@@ -935,17 +921,23 @@ fn test_pbdv_seq_near_int_small_x() {
 fn test_pbdv_seq_near_overflow() {
     // the recurrence overflows at 301 D_300(x), but D_302(x) does not (reference value from mpmath)
     let (dv, _) = xsf::pbdv_seq(302.0, 0.625);
-    xsref::np_assert_allclose!(&dv[302..], &[1.417_826_147_401_142_5e308], rtol = 1e-12);
+    assert_eq!(dv.len(), 303);
+    xsref::assert_close(dv[302], 1.417_826_147_401_142_5e308, 1e-12, (302.0, 0.625));
     // x / 2 D_v(x) overflows, but D_v'(x) = x / 2 D_v(x) - D_{v+1}(x) does not
     let (_, dp) = xsf::pbdv_seq(295.5, -37.25);
-    xsref::np_assert_allclose!(&dp[295..], &[-7.409_263_218_453_497e307], rtol = 1e-12);
+    assert_eq!(dp.len(), 296);
+    xsref::assert_close(dp[295], -7.409_263_218_453_497e307, 1e-12, (295.5, -37.25));
 }
 
 #[test]
 fn test_pbdv_seq_scaled_seed() {
     // Arb reference.
-    let (d, _) = xsf::pbdv_seq(20.0, 54.0);
-    xsref::np_assert_allclose!(&d[6..7], &[6.186_539_221_516_194e-307], rtol = 1e-14, atol = 0.0);
+    xsref::assert_close(
+        xsf::pbdv_seq(20.0, 54.0).0[6],
+        6.186_539_221_516_194e-307,
+        1e-14,
+        (20.0, 54.0),
+    );
 }
 
 #[test]
@@ -953,7 +945,7 @@ fn test_pbvv_seq_scaled_reflection() {
     // Arb references. The positive-side derivative overflows before reflection.
     let (v, vp) = xsf::pbvv_seq(20.49, -53.5);
     let expected = [-3.880_595_088_918_655e306, 1.036_977_480_244_499e308];
-    xsref::np_assert_allclose!(&[v[0], vp[0]], &expected, rtol = 1e-14, atol = 0.0);
+    xsref::assert_close([v[0], vp[0]], expected, 1e-14, (20.49, -53.5));
 }
 
 #[test]
@@ -963,7 +955,7 @@ fn test_pbvv_reflection_near_overflow() {
         [1.797_434_852_169_557_3e308, 1.797_434_852_169_552_5e308, -1.592_773_444_451_851_3e308];
     let actual =
         [xsf::pbvv_seq(20.18, -53.92).0[3], xsf::pbvv(3.18, -53.92).0, xsf::pbvv(3.25, -53.81).1];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-13, atol = 0.0);
+    xsref::assert_close(actual, expected, 1e-13, [(20.18, -53.92), (3.18, -53.92), (3.25, -53.81)]);
 }
 
 #[test]
@@ -1082,90 +1074,109 @@ fn test_pbdn_seq() {
         ),
     ];
     for (n, z, dv, dp) in cases {
-        let (y, yp) = xsf::pbdn_seq(n, z);
-        xsref::np_assert_allclose!(&y, dv, rtol = 1e-14);
-        xsref::np_assert_allclose!(&yp, dp, rtol = 1e-14);
+        assert_seq(xsf::pbdn_seq(n, z), (dv, dp), 1e-14, (n, z));
     }
+}
+
+/// `[D_n(z), D_n'(z)]` from `xsf::pbdn_seq(n, z)`, for `n < 0`
+fn pbdn_seq_last((n, z): (i32, Complex64)) -> [Complex64; 2] {
+    let (y, yp) = xsf::pbdn_seq(n, z);
+    let k = n.unsigned_abs() as usize;
+    [y[k], yp[k]]
 }
 
 #[test]
 fn test_pbdn_seq_negative_n() {
     // D_n(z) and D_n'(z) for n < 0 and Re z >= 0, near the imaginary axis and for large |n|
     // (50-digit references from mpmath)
-    let args = [
-        (-200, c64(0.1, 50.0)),
-        (-40, c64(0.0, 20.0)),
-        (-248, c64(3.0, -4.0)),
-        (-248, c64(0.4654, -5.627)),
-        (-36, c64(39.8, 1.0)),
-        (-5, c64(0.06, -4.76)),
-    ];
-    let want = [
-        (
-            c64(-1.351_726_741_514_937_7e-65, -2.531_184_716_857_774e-65),
-            c64(-5.209_325_105_119_535e-64, 2.801_663_573_563_773e-64),
-        ),
-        (
-            c64(2.465_528_322_967_401_5e-8, 1.602_066_123_546_852_9e-40),
-            c64(-1.252_670_177_661_219_9e-39, -1.907_437_406_187_928e-7),
-        ),
-        (
-            c64(2.615_729_999_611_168e-264, 5.866_597_612_983_802e-265),
-            c64(-4.112_591_773_351_396_6e-263, -8.692_587_854_233_548e-264),
-        ),
-        (
-            c64(4.601_854_302_564_26e-247, 4.489_388_941_743_993e-248),
-            c64(-7.125_973_307_606_743e-246, -6.741_717_203_035_115e-247),
-        ),
-        (
-            c64(-7.871_140_063_076_846e-231, -2.067_159_744_141_775_3e-230),
-            c64(1.536_957_523_915_509e-229, 4.334_035_671_338_84e-229),
-        ),
-        (
-            c64(0.051_519_625_117_833_32, 0.330_542_355_570_978_33),
-            c64(-0.290_399_179_775_266_4, -0.119_733_890_253_836_45),
-        ),
-    ];
-    for ((n, z), (dv, dp)) in args.into_iter().zip(want) {
-        let (y, yp) = xsf::pbdn_seq(n, z);
-        let k = n.unsigned_abs() as usize;
-        xsref::np_assert_allclose!(&[y[k], yp[k]], &[dv, dp], rtol = 1e-13);
-    }
+    xsref::assert_cases(
+        pbdn_seq_last,
+        1e-13,
+        &[
+            (
+                (-200, c64(0.1, 50.0)),
+                [
+                    c64(-1.351_726_741_514_937_7e-65, -2.531_184_716_857_774e-65),
+                    c64(-5.209_325_105_119_535e-64, 2.801_663_573_563_773e-64),
+                ],
+            ),
+            (
+                (-40, c64(0.0, 20.0)),
+                [
+                    c64(2.465_528_322_967_401_5e-8, 1.602_066_123_546_852_9e-40),
+                    c64(-1.252_670_177_661_219_9e-39, -1.907_437_406_187_928e-7),
+                ],
+            ),
+            (
+                (-248, c64(3.0, -4.0)),
+                [
+                    c64(2.615_729_999_611_168e-264, 5.866_597_612_983_802e-265),
+                    c64(-4.112_591_773_351_396_6e-263, -8.692_587_854_233_548e-264),
+                ],
+            ),
+            (
+                (-248, c64(0.4654, -5.627)),
+                [
+                    c64(4.601_854_302_564_26e-247, 4.489_388_941_743_993e-248),
+                    c64(-7.125_973_307_606_743e-246, -6.741_717_203_035_115e-247),
+                ],
+            ),
+            (
+                (-36, c64(39.8, 1.0)),
+                [
+                    c64(-7.871_140_063_076_846e-231, -2.067_159_744_141_775_3e-230),
+                    c64(1.536_957_523_915_509e-229, 4.334_035_671_338_84e-229),
+                ],
+            ),
+            (
+                (-5, c64(0.06, -4.76)),
+                [
+                    c64(0.051_519_625_117_833_32, 0.330_542_355_570_978_33),
+                    c64(-0.290_399_179_775_266_4, -0.119_733_890_253_836_45),
+                ],
+            ),
+        ],
+    );
 }
 
 #[test]
 fn test_pbdn_seq_negative_n_negative_re_z() {
     // D_n(z) and D_n'(z) for n < 0 and Re z < 0, where forward recursion is unstable
     // (50-digit references from mpmath)
-    let args = [
-        (-16, c64(-2.884, -9.053)),
-        (-5, c64(-2.0, 6.0)),
-        (-16, c64(-3.0, -9.0)),
-        (-1, c64(-2.0, -6.0)),
-    ];
-    let want = [
-        (
-            c64(3.282_032_988_232_229e-6, -1.071_815_358_362_385_1e-6),
-            c64(-9.831_054_987_031_267e-6, -6.982_356_587_798_762e-6),
-        ),
-        (
-            c64(-0.328_547_912_347_491_8, 0.281_452_981_899_441_07),
-            c64(-0.050_335_971_757_136_25, 0.964_512_286_922_147),
-        ),
-        (
-            c64(5.129_546_403_366_147e-6, -5.094_539_133_212_368e-7),
-            c64(-1.287_390_833_430_933_6e-5, -1.364_410_963_083_023_5e-5),
-        ),
-        (
-            c64(-280.122_253_120_009_53, 391.028_184_381_977_04),
-            c64(-1_409.020_478_644_613_6, -383.587_286_081_280_24),
-        ),
-    ];
-    for ((n, z), (dv, dp)) in args.into_iter().zip(want) {
-        let (y, yp) = xsf::pbdn_seq(n, z);
-        let k = n.unsigned_abs() as usize;
-        xsref::np_assert_allclose!(&[y[k], yp[k]], &[dv, dp], rtol = 1e-13);
-    }
+    xsref::assert_cases(
+        pbdn_seq_last,
+        1e-13,
+        &[
+            (
+                (-16, c64(-2.884, -9.053)),
+                [
+                    c64(3.282_032_988_232_229e-6, -1.071_815_358_362_385_1e-6),
+                    c64(-9.831_054_987_031_267e-6, -6.982_356_587_798_762e-6),
+                ],
+            ),
+            (
+                (-5, c64(-2.0, 6.0)),
+                [
+                    c64(-0.328_547_912_347_491_8, 0.281_452_981_899_441_07),
+                    c64(-0.050_335_971_757_136_25, 0.964_512_286_922_147),
+                ],
+            ),
+            (
+                (-16, c64(-3.0, -9.0)),
+                [
+                    c64(5.129_546_403_366_147e-6, -5.094_539_133_212_368e-7),
+                    c64(-1.287_390_833_430_933_6e-5, -1.364_410_963_083_023_5e-5),
+                ],
+            ),
+            (
+                (-1, c64(-2.0, -6.0)),
+                [
+                    c64(-280.122_253_120_009_53, 391.028_184_381_977_04),
+                    c64(-1_409.020_478_644_613_6, -383.587_286_081_280_24),
+                ],
+            ),
+        ],
+    );
 }
 
 /// Based on `scipy.special.tests.test_basic.TestParabolicCylinder.test_pbdn_seq`
