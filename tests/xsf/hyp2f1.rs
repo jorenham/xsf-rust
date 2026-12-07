@@ -5990,7 +5990,7 @@ fn test_hyp2f1_c64_near_one_paired_lower_pole() {
         z,
         [0.999_999_999_989_981_1, 9.392_223_713_546_635e-15],
     );
-    // The first paired ratio has a zero numerator at these binary64 inputs.
+    // The numerator of y cancels in the first paired-series step.
     let h = 2.0_f64.powi(-16);
     let (a, b, c) = (-1.0 + h - h * h, -1.0 - h - h * h - 0.5 * h * h * h, -1.0 - 1.5 * h * h);
     for (a, b) in [(a, b), (b, a)] {
