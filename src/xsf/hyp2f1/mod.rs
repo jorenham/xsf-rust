@@ -63,7 +63,7 @@ use crate::xsf::tools::{self, Real, series_eval_fixed_length};
 use crate::{cospi, digamma, sinpi};
 
 pub(crate) use continuation::hyp2f1_continued_c64;
-use continuation::{hyp2f1_continuation, hyp2f1_continuation_estimate};
+use continuation::{continues_pfaff, hyp2f1_continuation, hyp2f1_continuation_estimate};
 use power::{ScaledC64, ldexp_sat};
 
 const HYP2F1_EPS: f64 = 1e-15;
@@ -542,6 +542,16 @@ impl Cancelled {
     /// Whether the estimated relative roundoff exceeds `CONTINUED_ROUNDOFF`
     fn is_continued(self) -> bool {
         self.cancellation * f64::EPSILON > CONTINUED_ROUNDOFF
+    }
+
+    /// Whether to try `hyp2f1_continuation` for a 1/z sum: if lossy, but for the Pfaff transform
+    /// with Re z >= 1 only if `is_continued`
+    fn worth_continuing(self, z: C64) -> bool {
+        if z.re >= 1.0 && continues_pfaff(z) {
+            self.is_continued()
+        } else {
+            self.is_lossy()
+        }
     }
 
     /// Whether the estimated relative roundoff is below sqrt(EPSILON)
@@ -3267,7 +3277,7 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
         error: f64::EPSILON * best.cancellation * result.norm(),
     };
     let lossy = result.is_nan() || best.is_lossy();
-    let continued = lossy
+    let continued = (result.is_nan() || best.worth_continuing(z))
         .then(|| hyp2f1_continuation_estimate(a, b, c, z, estimate))
         .flatten();
     let selected = continued.unwrap_or_else(|| {
@@ -3396,7 +3406,9 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     }
     // Unlike in xsf, continue the Maclaurin series analytically if the 1/z series cancel.
     let value = if series.is_lossy() {
-        hyp2f1_continuation(a, b, c, z, estimate).unwrap_or_else(|| {
+        let continued = series.worth_continuing(z);
+        let continued = continued.then(|| hyp2f1_continuation(a, b, c, z, estimate));
+        continued.flatten().unwrap_or_else(|| {
             if euler {
                 return series.value;
             }
