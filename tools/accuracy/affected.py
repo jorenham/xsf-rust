@@ -1,11 +1,11 @@
-"""The specs of `specs.py` whose Rust sources depend on changed files of `src/`.
+"""The specs of `specs.py` affected by changes to Rust sources or dump build inputs.
 
 A coarse, conservative approximation: the file of a function depends on the files whose
 top-level public items it names (other than as a method or field after a `.`), and a spec is
 affected if its function is defined or re-exported in a changed file or in a file that it
 depends on (transitively). A spec whose function is not defined by name (e.g. `pmv`) depends
-on every file, and a changed file of `src/` that is not a Rust source of the revision (e.g. a
-deleted one), or a changed module declaration or re-export, affects every spec.
+on every file. A changed dump build input, a file outside the revision's Rust source set (e.g. a
+deleted source), or a changed module declaration or re-export affects every spec.
 """
 
 import io
@@ -84,15 +84,15 @@ def graph(
 def affected(changed: list[Path], base: str, head: str | None = None) -> list[str]:
     """The names of the functions of the specs that the changed files of `head` can affect."""
     texts = sources(head)
-    defs, deps = graph(texts)
     funcs = list(dict.fromkeys(s.func for s in specs.SPECS))
     changed_set = set(changed)
-    if changed_set - set(deps):
+    if changed_set - texts.keys():
         return funcs
     # (the graph has no edges from the users of a name to its re-exports)
     old = sources(base)
     if any(bindings(old.get(p, "")) != bindings(texts[p]) for p in changed_set):
         return funcs
+    defs, deps = graph(texts)
     names: list[str] = []
     for name in funcs:
         roots = defs.get(re.split(r"[.\[]", name)[0], set(deps))

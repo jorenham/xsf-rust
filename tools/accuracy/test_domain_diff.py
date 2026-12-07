@@ -42,6 +42,29 @@ class TestDomainDiff(unittest.TestCase):
             ],
         )
 
+    def test_build_inputs_affect_all_specs(self) -> None:
+        expected = {s.func for s in specs.SPECS}
+        paths = (
+            # Crate inputs
+            "Cargo.toml",
+            "build.rs",
+            # Dump workspace inputs
+            "tools/accuracy/Cargo.toml",
+            "tools/accuracy/Cargo.lock",
+        )
+        with (
+            mock.patch.object(domain_diff.subprocess, "check_output") as git,
+            mock.patch.object(domain_diff.affected, "sources", return_value={}),
+        ):
+            for path in paths:
+                with self.subTest(path=path):
+                    git.return_value = f"{path}\0"
+                    self.assertEqual(
+                        domain_diff.affected_names("base", "head"), expected
+                    )
+            command = git.call_args.args[0]
+            self.assertCountEqual(command[command.index("--") + 1 :], ["src", *paths])
+
     def test_isolated_large_regression(self) -> None:
         base, head = Path("base"), Path("head")
         opts = Namespace(phase="accuracy", points=1, seed="0", max_refs=1)
