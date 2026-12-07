@@ -20,7 +20,7 @@ use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_sum,
 };
-use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_RECUR_NEAR1};
+use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1};
 use crate::xsf::{hyp2f1_continued_c64, kahan_step, sinpi, sinpi_sub, xsf_binom};
 
 /// The degrees `n` with an exact `n - 1`
@@ -764,6 +764,11 @@ pub trait PolyArg<N>: sealed::PointInput {
     fn eval_sh_jacobi(self, n: N, alpha: f64, beta: f64) -> Self::Output;
 
     #[doc(hidden)]
+    fn shifted_jacobi<const CHECKED: bool>(self, n: N, a: f64, b: f64) -> Self::Output {
+        self.eval_sh_jacobi(n, a, b)
+    }
+
+    #[doc(hidden)]
     fn eval_sh_legendre(self, n: N) -> Self::Output;
 
     fn eval_gegenbauer(self, n: N, alpha: f64) -> Self::Output;
@@ -831,10 +836,10 @@ trait Jacobi: sealed::OrthoPolyArg {
             // From<f64> keeps the real component's signed zero.
             return Self::from(sign * jacobi_endpoint_binom(k, shape));
         }
-        // Unlike in xsf, use both local solutions at the left endpoint for fractional degrees.
+        // Unlike in xsf, use both local solutions near the left endpoint for fractional degrees.
         let t = self.as_f64().filter(|_| CONNECT).map(|x| x.midpoint(1.0));
-        let connect = |n, a| t.and_then(|t| jacobi_left_connection(n, a, b, t));
-        if let Some(p) = connect(n, a) {
+        let connect = |n, a| t.and_then(|t| jacobi_left_connection::<false>(n, a, b, t));
+        if let Some((p, _)) = connect(n, a) {
             return Self::from(p);
         }
         // Unlike in xsf (scipy/xsf#457), if `|alpha + 1| < HYP2F1_EPS` (where the real `hyp2f1`
@@ -844,7 +849,7 @@ trait Jacobi: sealed::OrthoPolyArg {
             let c = a + 1.0;
             let d = n + c;
             let child = |n, a| match connect(n, a) {
-                Some(p) => (Self::from(p), true),
+                Some((p, _)) => (Self::from(p), true),
                 None => (self.clone().jacobi::<false>(n, a, b), false),
             };
             let (p, p_connected) = child(n, c);
@@ -928,6 +933,31 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn eval_jacobi(self, n: f64, a: f64, b: f64) -> Self {
+        // Unlike in xsf, try a lower-parameter Pfaff recurrence for -2 < alpha < -1.
+        let x = self.as_f64().filter(|x| {
+            -2.0 < a
+                && a < -1.0
+                && b > -1.0
+                && x.abs() < 1.0
+                && (1.0..HYP2F1_MAXITER as f64).contains(&n)
+                && n.fract() != 0.0
+        });
+        if let Some(x) = x {
+            let old = x.jacobi::<true>(n, a, b);
+            let candidate =
+                jacobi_left_connection::<true>(n, a, b, x.midpoint(1.0)).or_else(|| {
+                    let (g, err) = crate::ext::jacobi_pfaff(n, a, b, x, old / binom_alpha(n, a))?;
+                    let y = jacobi_fractional_endpoint(n, a)? * g;
+                    Some((y, (err + 4.0 * MACHEP) * y.abs()))
+                });
+            if let Some((y, error)) = candidate {
+                let gap = (old.clamp(-f64::MAX, f64::MAX) - y).abs();
+                if y.is_normal() && error.is_finite() && (old.is_nan() || gap > 2.0 * error) {
+                    return Self::from(y);
+                }
+            }
+            return Self::from(old);
+        }
         self.jacobi::<true>(n, a, b)
     }
 
@@ -949,6 +979,11 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn eval_sh_jacobi(self, n: f64, a: f64, b: f64) -> Self {
+        self.shifted_jacobi::<true>(n, a, b)
+    }
+
+    #[inline]
+    fn shifted_jacobi<const CHECKED: bool>(self, n: f64, a: f64, b: f64) -> Self {
         let t = self.as_f64();
         // Unlike in xsf, integer degrees keep the rounding error of Re(2z - 1) in the recurrence.
         let lo = two_sum(2.0 * self.re(), -1.0).1;
@@ -961,12 +996,14 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             return p;
         }
         // Unlike in xsf, use the unrounded complement for the fractional left connection.
-        if let Some(p) = t.and_then(|t| jacobi_left_connection(n, a, b, t)) {
+        if let Some((p, _)) = t.and_then(|t| jacobi_left_connection::<false>(n, a, b, t)) {
             return Self::from(p);
         }
         // After an inexact shift, use the fallback without a connection at the rounded point.
         if t.is_some() && lo != 0.0 {
             z.jacobi::<false>(n, a, b)
+        } else if CHECKED {
+            z.eval_jacobi(n, a, b)
         } else {
             z.jacobi::<true>(n, a, b)
         }
@@ -1141,8 +1178,13 @@ fn jacobi_endpoint_ratio(n: i32, l: i32, beta: f64) -> f64 {
         .product()
 }
 
-/// DLMF 15.8.4 with the Jacobi normalization absorbed into the two Gamma ratios.
-fn jacobi_left_connection(n: f64, a: f64, b: f64, t: f64) -> Option<f64> {
+/// DLMF 15.8.4 with Jacobi normalization in the two Gamma ratios, and its estimated absolute error.
+fn jacobi_left_connection<const EXTEND: bool>(
+    n: f64,
+    a: f64,
+    b: f64,
+    t: f64,
+) -> Option<(f64, f64)> {
     /// At this radius the eventual ratio of successive terms is bounded by 3/8.
     const MAX_COMPLEMENT: f64 = 1.0 / 16.0;
     /// Use the connection for the degrees that would otherwise try the recurrence in n.
@@ -1152,12 +1194,9 @@ fn jacobi_left_connection(n: f64, a: f64, b: f64, t: f64) -> Option<f64> {
     /// Allow one term per mantissa bit to reach the geometric tail, then as many to sum it.
     const GEOMETRIC_TAIL_INDEX_LIMIT: u32 = f64::MANTISSA_DIGITS;
 
-    if !(0.0 < t
-        && t <= MAX_COMPLEMENT
+    if !(t <= MAX_COMPLEMENT
         && n > MIN_DEGREE
-        && n.fract() != 0.0
-        && a > -1.0
-        && b > 0.0
+        && (EXTEND || 0.0 < t && n.fract() != 0.0 && a > -1.0 && b > 0.0)
         && (b - b.round()).abs() > MIN_BETA_INTEGER_DISTANCE)
     {
         return None;
@@ -1188,7 +1227,7 @@ fn jacobi_left_connection(n: f64, a: f64, b: f64, t: f64) -> Option<f64> {
     let u = abs_gamma_ratio_dd([s + 1.0], [Dd::new(n) + 1.0, Dd::ONE + b])? * sinpi_sub(n, -b)
         / sinpi(b)
         * f;
-    let w = abs_gamma_ratio_dd([Dd::new(b), v], [h])? * (sinpi(n) / PI) * g;
+    let w = abs_gamma_ratio_dd([Dd::new(b), v], [h])?.copysign(b) * (sinpi(n) / PI) * g;
     let power = t.powf(-b);
     let w = if power.is_infinite() {
         let half_power = t.powf(-0.5 * b);
@@ -1199,7 +1238,8 @@ fn jacobi_left_connection(n: f64, a: f64, b: f64, t: f64) -> Option<f64> {
     let y = u - w;
     // Term rounding is amplified by (|u| + |w|) / |y|. Use floor(n) as a roundoff budget
     // on the scale of the alternative recurrence: two seeds and floor(n) - 1 steps.
-    (y.is_normal() && (u / y).abs() + (w / y).abs() <= n.floor()).then_some(y)
+    (y.is_normal() && (u / y).abs() + (w / y).abs() <= n.floor())
+        .then_some((y, 16.0 * f64::EPSILON * (u.abs() + w.abs())))
 }
 
 #[cold]
@@ -1942,7 +1982,9 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: PolyArg<N>>(
     z: Z,
 ) -> Z::Output {
     let nf: f64 = n.into();
-    eval_sh_jacobi(n, p - q, q - 1.0, z).div_by(xsf_binom(2.0 * nf + p - 1.0, nf))
+    // The Jacobi error comparison precedes the rounding of this independent normalization.
+    z.shifted_jacobi::<false>(n, p - q, q - 1.0)
+        .div_by(xsf_binom(2.0 * nf + p - 1.0, nf))
 }
 
 /// Evaluate shifted Legendre polynomial $P_n^*$ at a point.
