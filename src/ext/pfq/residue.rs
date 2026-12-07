@@ -64,7 +64,7 @@ fn pole_distance(x: Dd) -> Option<f64> {
 /// has a `pole_distance`, for `j >= 1`
 fn ln_gamma_coef(j: u32, x: Dd) -> f64 {
     let (sign, power) = (neg_one_pow(j), f64::from(j));
-    // psi^(j-1)(x) / j!, which is (-1)^j zeta(j, x) / j for j > 1 (DLMF 25.11.12)
+    // ψ^(j-1)(x) / j!, which is (-1)^j ζ(j, x) / j for j > 1 (DLMF 25.11.12)
     // (by `psi`, as `digamma` is much slower near its negative root)
     let taylor = |x: f64| match j {
         1 => psi(x),
@@ -73,8 +73,8 @@ fn ln_gamma_coef(j: u32, x: Dd) -> f64 {
     let Some(d) = pole_distance(x) else {
         return taylor(x.hi);
     };
-    // by the reflection formula (DLMF 5.5.3), for x and for d, (d + eps) Gamma(x + eps) is
-    // +-Gamma(1 + d + eps) Gamma(1 - d - eps) / Gamma(1 - x - eps)
+    // by the reflection formula (DLMF 5.5.3), for x and for d, (d + ε) Γ(x + ε) is
+    // ±Γ(1 + d + ε) Γ(1 - d - ε) / Γ(1 - x - ε)
     taylor(1.0 + d) + sign * (taylor(1.0 - d) - taylor(1.0 - x.hi))
 }
 
@@ -118,13 +118,13 @@ impl Residues {
         let am = Dd::new(a[m]);
         let diffs = a.iter().map(|&ai| Dd::new(ai) - am);
         let degree = diffs.clone().filter(|d| d.is_integer()).count() - 1;
-        // Gamma(-s), the Gamma(a_i + s), and the 1 / Gamma(b_j + s), as the x, power and sign of
-        // Gamma(x + sign eps)^power
+        // Γ(-s), the Γ(a_i + s), and the 1 / Γ(b_j + s), as the x, power and sign of
+        // Γ(x + sign ε)^power
         let gammas = once((am, 1, -1.0))
             .chain(diffs.map(|d| (d, 1, 1.0)))
             .chain(b.iter().map(|&bj| (Dd::new(bj) - am, -1, 1.0)));
         // The logarithm of the integrand at n = 0 without the factors of the nearest poles, as
-        // its coefficients of eps, eps^2, ..., and the sizes of their parts, from (-z)^eps on.
+        // its coefficients of ε, ε^2, ..., and the sizes of their parts, from (-z)^ε on.
         let first = |l: f64| once(l).chain(repeat(0.0)).take(degree).collect::<Vec<_>>();
         let (ln_z, pi) = (z.abs().ln(), if z > 0.0 { PI } else { 0.0 });
         let mut coef = [ln_z, ln_z.abs() + pi].map(first);
@@ -136,7 +136,7 @@ impl Residues {
                 (coef[0][j], coef[1][j]) = (coef[0][j] + c, coef[1][j] + c.abs());
             }
         }
-        // those factors (d + sign eps)^-power: eps^-power for d = 0, else times d^-power
+        // those factors (d + sign ε)^-power: ε^-power for d = 0, else times d^-power
         let (mut order, mut u) = (0, coef.map(|c| exp_series(&c)));
         for (x, power, sign) in gammas {
             match pole_distance(x) {
@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn test_linear() {
-        // (1 + 2 eps + 3 eps^2) (1 - 4 eps), and back
+        // (1 + 2 ε + 3 ε^2) (1 - 4 ε), and back
         let mut u = [1.0, 2.0, 3.0];
         mul_linear(&mut u, -4.0, 1);
         assert_eq!(u, [1.0, -2.0, -5.0]);
@@ -244,7 +244,7 @@ mod tests {
     #[test]
     fn test_exp_series() {
         assert_eq!(exp_series(&[]), [1.0]);
-        // exp(2 eps) and exp(eps^2 - eps)
+        // exp(2 ε) and exp(ε^2 - ε)
         assert_eq!(exp_series(&[2.0, 0.0, 0.0]), [1.0, 2.0, 2.0, 4.0 / 3.0]);
         assert_eq!(exp_series(&[-1.0, 1.0, 0.0]), [1.0, -1.0, 1.5, -7.0 / 6.0]);
     }
@@ -267,18 +267,18 @@ mod tests {
         };
         let zeta_2 = PI * PI / 6.0;
         for (j, x, expected) in [
-            // psi(x), psi'(x) / 2, and psi''(1) / 6
+            // ψ(x), ψ'(x) / 2, and ψ''(1) / 6
             (1, 1.0, -EGAMMA),
             (2, 1.0, zeta_2 / 2.0),
             (2, 3.0, (zeta_2 - 1.25) / 2.0),
             (3, 1.0, -ZETA_3 / 3.0),
-            // at the poles 0 and -2: of Gamma(1 + eps), over (eps - 1) (eps - 2) for the latter
+            // at the poles 0 and -2: of Γ(1 + ε), over (ε - 1) (ε - 2) for the latter
             (1, 0.0, -EGAMMA),
             (2, 0.0, zeta_2 / 2.0),
             (1, -2.0, 1.5 - EGAMMA),
             (2, -2.0, (zeta_2 + 1.25) / 2.0),
             (3, -2.0, (1.125 - ZETA_3) / 3.0),
-            // at a distance 1/2 from the pole -1: psi(x) + 2
+            // at a distance 1/2 from the pole -1: ψ(x) + 2
             (1, -0.5, 4.0 - EGAMMA - 2.0 * LN_2),
         ] {
             check(j, Dd::new(x), expected);
@@ -315,12 +315,12 @@ mod tests {
         assert_eq!(residues.order, 2);
         assert!(close(residues.u[0][1], 3.0_f64.ln()));
         // 3F2(1, 1, 1; 2, 2; z) = Li_2(z) / z, which is
-        // (ln(-z)^2 / 2 + pi^2 / 6 + Li_2(1 / z)) / -z: a pole of order 3
+        // (ln(-z)^2 / 2 + π^2 / 6 + Li_2(1 / z)) / -z: a pole of order 3
         let (l, zeta_2) = (40.0_f64.ln(), PI * PI / 6.0);
         let residues = Residues::of_class(&[1.0; 3], &[2.0; 2], 0, -40.0);
         assert_eq!(residues.order, 3);
         assert!(close(residues.u[0][2], l * l / 2.0 + zeta_2));
-        // for z > 0, with ln(z) -+ pi i, the bound holds for (ln(z)^2 - pi^2) / 2 + pi^2 / 6
+        // for z > 0, with ln(z) ∓ π i, the bound holds for (ln(z)^2 - π^2) / 2 + π^2 / 6
         let residues = Residues::of_class(&[1.0; 3], &[2.0; 2], 0, 40.0);
         assert!(residues.u[1][2] >= (l * l + PI * PI) / 2.0 + zeta_2);
     }

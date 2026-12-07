@@ -259,7 +259,7 @@ impl Chi {
                 (x / a).sqrt()
             };
         }
-        // P(a,x) ~ x^a/Gamma(1+a) when the inverse cannot represent the squared radius.
+        // P(a,x) ≈ x^a/Γ(1+a) when the inverse cannot represent the squared radius.
         let log_p = if upper { (-u).ln_1p() } else { u.ln() };
         ((log_p + crate::lgam1p(a)) / df - 0.5 * a.ln()).exp()
     }
@@ -310,7 +310,7 @@ impl Chi {
         budget: usize,
     ) -> Vec<f64> {
         let n = bounds.len();
-        // The projected factor grid needs cut^2*hypot(1,loading/residual)/pi sites.
+        // The projected factor grid needs cut^2*hypot(1,loading/residual)/π sites.
         let sites = INITIAL_POINTS_PER_SHIFT.min(budget / (2 * KRONROD_POINTS)) as f64;
         let spacing = gaussian_cutoff(FACTOR_TAIL).powi(2) / (PI * sites);
         let mut narrow = vec![0.0_f64; n - 1];

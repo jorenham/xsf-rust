@@ -596,7 +596,7 @@ fn pfq_class_term(
         let args = bs.clone().map(|bj| bj - am);
         let poles = args.clone().filter(is_pole);
         let sign = neg_one_pow(poles.clone().filter(|g| g.hi % 2.0 != 0.0).count());
-        // (Gamma(a_i - a_m) has the residue 1 for a_i = a_m)
+        // (Γ(a_i - a_m) has the residue 1 for a_i = a_m)
         let num = bs
             .chain(diffs.filter(|d| d.hi != 0.0))
             .chain(poles.map(|g| -g + 1.0));
@@ -841,7 +841,7 @@ fn pfq_exp_cos(
     let kf = kappa as f64;
     let x = kf * root.hi;
     let (cos, sin) = cos_sin_pi_div(kappa);
-    // theta / pi in double-double, reduced to [-1, 1], and a bound of the error of theta
+    // θ / π in double-double, reduced to [-1, 1], and a bound of the error of θ
     let turns = root * kf * sin * (FRAC_2_PI_DD * 0.5) + nu / kf;
     let t = turns - 2.0 * (0.5 * turns.hi).round();
     let dtheta =
@@ -900,7 +900,7 @@ fn pfq_exp_cos(
                     size + s.hi.abs() + s_err,
                 )
             });
-    // the other exponentials of DLMF 16.11.9, with x e^(+-3 pi i / kappa), relative to these
+    // the other exponentials of DLMF 16.11.9, with x e^(±3 π i / κ), relative to these
     let next = 2.0 * (x * (cospi(3.0 / kf) - cos.hi)).exp();
     let others = if kappa == 2 { 0.0 } else { next };
     ((2.0 * sum.hi, 2.0 * (err + others * size)), cos)
@@ -938,7 +938,7 @@ fn pfq_exp(a: &[f64], b: &[f64], z: f64, cache: LogGammaCache<'_>) -> Option<Sca
     let terms = pfq_exp_terms(a, b, nu, nu_err, x_dd, x_rel);
     let (series, growth) = if real {
         let (sum, err) = asymptotic_sum_tol(terms, settled, x, f64::EPSILON, |_| 0.0);
-        // the other exponentials of DLMF 16.11.8 and 16.11.9, with x e^(+-2 pi i / kappa),
+        // the other exponentials of DLMF 16.11.8 and 16.11.9, with x e^(±2 π i / κ),
         // relative to this one
         let next = 2.0 * (x * (cospi(2.0 / kf) - 1.0)).exp();
         let others = if kappa == 1 { 0.0 } else { next };
@@ -946,7 +946,7 @@ fn pfq_exp(a: &[f64], b: &[f64], z: f64, cache: LogGammaCache<'_>) -> Option<Sca
     } else {
         pfq_exp_cos(terms, settled, kappa, root, nu, nu_err, x_rel)
     };
-    // (2 pi)^((1 - kappa) / 2) kappa^(-1/2) |z|^(nu / kappa) e^x
+    // (2 π)^((1 - κ) / 2) κ^(-1/2) |z|^(ν / κ) e^x
     let ln_power = nu / kf * ln_dd(z.abs()) - ln_dd(kf) * 0.5;
     let l = ln_power - LN_SQRT_2PI_DD * (kf - 1.0) + root * kf * growth;
     let num = b.iter().copied().map(Dd::new);
@@ -1306,7 +1306,7 @@ mod tests {
             0.0,
             1e-29,
         );
-        // 2 * |x * sin(pi / 3)| * 1e-29 ~ 0.257
+        // 2 * |x * sin(π / 3)| * 1e-29 ~ 0.257
         assert!(err_phase >= 0.25, "{err_phase}");
         // cross-term `s_err * c_err` with nonzero `nu_err` and an uncertain coefficient at
         // quadrature (`t = 5/6` puts class 1 at `cos(pi / 2) = 0`)

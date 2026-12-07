@@ -81,7 +81,7 @@ fn student_interval(lo: f64, hi: f64, width: f64, nu: f64, norm: f64) -> f64 {
             v.asinh()
         }
     };
-    // x = sqrt(nu) sinh(t) gives the density sech(t)^nu / B(nu/2,1/2).
+    // x = √ν sinh(t) gives the density sech(t)^ν / B(ν/2,1/2).
     let t = angle(a);
     let dt = if width < SHORT_INTERVAL * a.abs().max(s) {
         // tanh((u-v)/2) = (sinh(u)-sinh(v))/(cosh(u)+cosh(v)).
@@ -198,8 +198,8 @@ fn singular_probability(
         return 0.0;
     };
 
-    // On either half-axis set z = (nu/2) log(1 + x^2/nu) = z0 + t^2.
-    // The marginal measure becomes proportional to 2t exp(-z) / sqrt(1-exp(-2z/nu)).
+    // On either half-axis set z = (ν/2) log(1 + x^2/ν) = z0 + t^2.
+    // The marginal measure becomes proportional to 2t exp(-z) / √(1-exp(-2z/ν)).
     let s = nu.sqrt();
     let sn = (nu + 1.0).sqrt();
     let norm = student_tail_factor(nu);

@@ -13,7 +13,7 @@ use crate::{cospi, expit, gamma, gammaln, gen_harmonic, riemann_zeta, sinpi, sof
 
 // Measured: use faster direct powers at moderate orders and scale before range loss.
 const MIN_DIRECT_ORDER: f64 = -32.0;
-// Keep the log series within hypot(4, pi), below its convergence radius of 2*pi.
+// Keep the log series within hypot(4, π), below its convergence radius of 2*π.
 // Measured: 3.5 sends costly calls to inversion, 4.5 lengthens the log series.
 const LOG_SERIES_MAX_RE: f64 = 4.0;
 
@@ -74,7 +74,7 @@ pub(crate) fn polylog_neg_exp(s: f64, x: f64) -> f64 {
     const LOG_ROUNDOFF_LIMIT: f64 = -40.0;
     // Keep the peak index below |x| on this path and cap the backward sum at 31 terms.
     const MAX_SERIES_PEAK: u32 = 32;
-    // A degree d with 4 * 2^(-d) < EPSILON, including the 2*zeta(d) coefficient bound.
+    // A degree d with 4 * 2^(-d) < EPSILON, including the 2*ζ(d) coefficient bound.
     const UNSHIFTED_EM_BOUND_DEGREE: f64 = 64.0;
 
     if !s.is_finite() || x.is_nan() {
@@ -114,7 +114,7 @@ pub(crate) fn polylog_neg_exp(s: f64, x: f64) -> f64 {
     if s < 0.0 && s.fract() == 0.0 {
         return -back;
     }
-    // For a <= s, monotonicity in gamma shape gives F >= x^a / (2*Gamma(a+1)).
+    // For a ≤ s, monotonicity in gamma shape gives F ≥ x^a / (2*Γ(a+1)).
     if s > 0.0 && x > MAXLOG {
         // At x = a = MAX_EXP, Stirling already puts the lower bound above f64::MAX.
         let a = s.min(x).min(f64::from(f64::MAX_EXP));
@@ -289,7 +289,7 @@ fn log_series(s: f64, mu: C64) -> C64 {
     }
     let tolerance = f64::EPSILON * (1.0 - mu.norm() / TAU);
     let (mut err, mut p) = (C64::ZERO, C64::ONE);
-    // The reflection factor sin(pi * (s - k) / 2) repeats every four terms.
+    // The reflection factor sin(π * (s - k) / 2) repeats every four terms.
     let (sin, cos) = (sinpi(0.5 * (s % 4.0)), cospi(0.5 * (s % 4.0)));
     for k in 0.. {
         let x = s - f64::from(k);
@@ -433,7 +433,7 @@ fn inversion_correction(s: f64, q: C64, real: bool) -> C64 {
     const EM_MAX_ORDER: f64 = 32.0;
     // The degree of correction 18 exceeds every positive order on this path.
     const EM_DEGREE: u32 = 2 * 18;
-    // Each correction has coefficient 2*zeta(2*k) < 4.
+    // Each correction has coefficient 2*ζ(2*k) < 4.
     const EM_COEFFICIENT_BOUND: f64 = 4.0;
     // Measured: doubling the cap can nearly double the work at extreme negative orders.
     const EM_MAX_SHIFT: f64 = 256.0;

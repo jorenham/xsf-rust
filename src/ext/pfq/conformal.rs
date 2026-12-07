@@ -182,7 +182,7 @@ fn min_terms(alpha: &[f64], beta: &[f64], w: f64, m: usize) -> f64 {
     }
     // The coefficients of `w^n` grow at most about like `n^(g - 1) / r^n`, where `-g` is the
     // exponent of a singularity at `|w| = r`: at `w = 1` (`z = 1`), at `w = -1` (`z = inf`),
-    // and at `w = +-i tan(pi / m)` (`z = 0` on the other sheets). The terms can grow up to
+    // and at `w = ±i tan(π / m)` (`z = 0` on the other sheets). The terms can grow up to
     // the `n` with `(n + g) |w| = (n + 1) r`, also if the ones before it are negligible.
     let last_growing = |g: f64, r: f64| (g * w.abs() - r) / (r - w.abs());
     let excess = alpha.iter().sum::<f64>() - beta.iter().sum::<f64>();

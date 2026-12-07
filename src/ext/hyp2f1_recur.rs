@@ -787,7 +787,7 @@ fn hyp2f1_poly(
             }
             // `(1 - z)^p F(p, q; c; z) = F(p, c - q; c; w)`, as in step 2
             let y_w = poly_up(n, r, c, w).map(|y| y.with_l(l));
-            // `(c - q)_n / (c)_n = Gamma(c - q + n) Gamma(c) / (Gamma(c - q) Gamma(c + n))`
+            // `(c - q)_n / (c)_n = Γ(c - q + n) Γ(c) / (Γ(c - q) Γ(c + n))`
             let y_1mz = mul_gamma_ratio([r + n, c], [r, c + n], || {
                 let y = poly_up(n, q, q - c + (1.0 - n), one_mz)?;
                 Some(y.with_l(l_z))
@@ -1028,7 +1028,7 @@ pub(crate) fn ln_gamma(g: impl Into<Dd>) -> Option<(Dd, f64, f64)> {
 fn ln_sinpi(g: Dd, d: Option<f64>) -> Option<(Dd, f64, f64)> {
     let first_order = d.map(|d| {
         let s = sinpi(g.hi);
-        // d/dg ln|sin(pi g)| = pi cot(pi g)
+        // d/dg ln|sin(π g)| = π cot(π g)
         let dsin = PI * cospi(g.hi) / s * g.lo;
         let ln_sin = s.abs().ln();
         let err = F64_ROUNDING * (1.0 + ln_sin.abs() + dsin.abs())
@@ -1107,7 +1107,7 @@ pub(crate) fn gamma_quot(v: Dd, e: Dd) -> Option<(f64, f64)> {
         if v.is_integer() || ve.is_integer() {
             return None;
         }
-        // sin(pi g) or cos(pi g), from the distance of g to the nearest integer k
+        // sin(π g) or cos(π g), from the distance of g to the nearest integer k
         let reduced = |g: Dd, f: fn(f64) -> f64| {
             let k = g.hi.round();
             neg_one_pow(k) * f((g - k).hi)
@@ -1123,7 +1123,7 @@ pub(crate) fn gamma_quot(v: Dd, e: Dd) -> Option<(f64, f64)> {
     }
     let e = e.hi;
     // `psi(v)` at e = 0, and for a subnormal `e`, where `e / (v + i)` and `e l` underflow, but
-    // this is within about `e (psi'(v) + psi(v)^2) / 2` of it
+    // this is within about `e (ψ'(v) + ψ(v)^2) / 2` of it
     if !e.is_normal() {
         return psi_dd(v);
     }
@@ -1162,7 +1162,7 @@ pub(crate) fn mul_gamma_ratio(
     Some(y)
 }
 
-// Use 1/Gamma(g) = g/Gamma(1 + g) before psi(g) can overflow.
+// Use 1/Γ(g) = g/Γ(1 + g) before ψ(g) can overflow.
 pub(crate) fn mul_gamma_ratio_subnormal_den(
     num: impl IntoIterator<Item = Dd>,
     den: [Dd; 2],
@@ -1410,7 +1410,7 @@ fn hyp2f1_recip(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd, connect: bool) -> Optio
     if m.is_integer() || err_of(log) <= HYP2F1_ETHRESH {
         return log;
     }
-    // (a term is 0 at a pole of its `Gamma(b) Gamma(c - a)`)
+    // (a term is 0 at a pole of its `Γ(b) Γ(c - a)`)
     let is_zero = |&(a, b): &(Dd, Dd)| [b, c - a].iter().any(|g| g.hi <= 0.0 && g.is_integer());
     let terms = [(a, b), (b, a)].into_iter().filter(|t| !is_zero(t));
     let sum = terms.map(|(a, b)| term(a, b)).collect::<Option<Vec<_>>>();
@@ -1959,7 +1959,7 @@ mod tests {
             let (y, err) = gamma_quot(Dd::new(v), Dd::new(e)).unwrap();
             assert!((y - desired).abs() <= err && err <= 1e-14, "{y} {err}");
         }
-        // psi at e = 0, and None at a pole of Gamma(v) or Gamma(v + e)
+        // ψ at e = 0, and None at a pole of Γ(v) or Γ(v + e)
         let (one, pole, e) = (Dd::ONE, Dd::new(-3.0), Dd::new(1.0 / 4096.0));
         assert_eq!(gamma_quot(one, Dd::ZERO), psi_dd(one));
         assert_eq!(gamma_quot(pole, e), None);

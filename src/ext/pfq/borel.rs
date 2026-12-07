@@ -52,7 +52,7 @@ pub(super) fn hyp3f0_near_coincident(a: &[f64], b: &[f64], z: f64) -> Option<Est
     let [lo, mid, hi] = upper;
     let delta = mid - lo;
     // The symmetrized Gamma density ratio is cosh(delta*ln(X/Y))/M,
-    // with M = Gamma(lo)*Gamma(hi)/Gamma(mid)^2. The absolute error is at most
+    // with M = Γ(lo)*Γ(hi)/Γ(mid)^2. The absolute error is at most
     // 1 - 1/M <= ln(M) <= delta² (1/lo² + 1/lo), using the trigamma series (DLMF 5.15.1).
     let ratio = delta / lo;
     let bound = 2.0 * ratio * (ratio + delta); // allow for rounding in the bound
@@ -78,10 +78,10 @@ pub(super) fn hyp3f0_gamma_product(upper: &[f64], lower: &[f64], z: f64) -> Opti
         return None;
     }
     let root = (-z).sqrt() / 2.0;
-    // U <= X+Y ~ Gamma(s), and E[exp((X+Y)/2)] = 2^s. At this endpoint
+    // U ≤ X+Y ~ Gamma(s), and E[exp((X+Y)/2)] = 2^s. At this endpoint
     // Markov's inequality bounds the omitted probability by less than epsilon^2.
     let end = 2.0 * core::f64::consts::LN_2 * (s + 106.0);
-    // U = 2 sqrt(XY) has density 2 (u/2)^(b+c-1) K_(b-c)(u)/(Gamma(b) Gamma(c)).
+    // U = 2 √(XY) has density 2 (u/2)^(b+c-1) K_(b-c)(u)/(Γ(b) Γ(c)).
     // root*u = sinh(w) resolves the scale of (1+(root*u)^2)^(-a).
     let hi = (root * end).asinh();
     // Allow for the rounded abscissa in the powers, the Bessel value and normalization.
@@ -267,11 +267,11 @@ fn hyp2f0_miller(a1: f64, a2: f64, z: f64) -> Option<Estimate> {
         let rounding = (e_f / f[0].hi).abs() + (e_total / total.hi).abs() + f64::EPSILON;
         // The sum lacks the v_k past n, and v_(n+1) = 0 adds some of the dominant solution to
         // those up to n. By the recurrence at k = n, the two solutions are locally as
-        // `Gamma(k + 1 - mu) / Gamma(k + 1)` for the roots mu of
+        // `Γ(k + 1 - μ) / Γ(k + 1)` for the roots μ of
         //
-        // `q(mu) = (mu + a1 - 1) (mu + a2 - 1) + (mu - n) x`
+        // `q(μ) = (μ + a1 - 1) (μ + a2 - 1) + (μ - n) x`
         //
-        // which they are for x = 0, with mu = 1 - a_i. The sum of the one past n and that of
+        // which they are for x = 0, with μ = 1 - a_i. The sum of the one past n and that of
         // the other up to n are `q(n + 1) / -q(1)` in all for v_n = 1, or
         //
         // `(c1 c2 / x + 1) / (n - 1 - (c1 - n) (c2 - n) / x)` for `c_i = a_i + n`
@@ -345,7 +345,7 @@ pub(super) fn hyp2f0_borel(a1: f64, a2: f64, z: f64) -> Option<Estimate> {
             })
     };
     let settled = (-a1).max(-a2).max(0.0).ceil();
-    // with x capped, as sqrt(2 pi x) in the error estimate could overflow; it stays above
+    // with x capped, as √(2 π x) in the error estimate could overflow; it stays above
     // 1e8, while past `settled` the terms alternate, so the first omitted one bounds the
     // remainder
     let scale = x.min(f64::EPSILON.recip());

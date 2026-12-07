@@ -75,7 +75,7 @@ fn shift_nome(j: i32, odd: bool) -> i32 {
     if odd && j >= 3 { 7 - j } else { j }
 }
 
-// theta_j(x + k*pi/2) as a signed theta function of x.
+// θ_j(x + k*π/2) as a signed theta function of x.
 fn real_shift(j: i32, k: i32) -> (i32, f64) {
     if j >= 3 {
         return (shift_nome(j, !k.is_even()), 1.0);
@@ -176,7 +176,7 @@ fn modular_theta(mut j: i32, mut x: Dd, mut y: Dd, mut a: Dd, mut b: Dd, mut pha
         }
         let norm = a * a + b * b;
         let (u, v) = ((x * a + y * b) / norm, (y * a - x * b) / norm);
-        // S: z -> z/tau, multiplier exp(-i*z*z'/pi) / sqrt(-i*tau).
+        // S: z -> z/τ, multiplier exp(-i*z*z'/π) / √(-i*τ).
         growth = growth + (x * v + y * u) / PI_DD;
         phase = phase - (x * u - y * v) / (PI_DD * PI_DD) + Dd::new(a.hi.atan2(b.hi)) / PI_DD * 0.5;
         factor /= norm.hi.sqrt().sqrt();
@@ -194,7 +194,7 @@ fn modular_theta(mut j: i32, mut x: Dd, mut y: Dd, mut a: Dd, mut b: Dd, mut pha
         }
     }
 
-    // Shift by m half-periods so |Im z| <= pi*Im(tau)/4.
+    // Shift by m half-periods so |Im z| ≤ π*Im(τ)/4.
     let m = (y / (FRAC_PI_2_DD * b) + 0.5).floor();
     if m != 0.0 {
         let u = x - m * a * FRAC_PI_2_DD;
@@ -236,7 +236,7 @@ fn modular_theta(mut j: i32, mut x: Dd, mut y: Dd, mut a: Dd, mut b: Dd, mut pha
 }
 
 // Reduce y by m imaginary periods without forming m or m^2. The two products
-// modulo 2 give the real displacement m*a and phase m*(m*a - 2*x/pi).
+// modulo 2 give the real displacement m*a and phase m*(m*a - 2*x/π).
 #[cold]
 fn reduce_height(j: i32, x: Dd, y: Dd, a: Dd, t: Dd) -> (Dd, Dd, Dd) {
     let steps = frexp_f64(y.hi).1 - frexp_f64(t.hi).1 + 2;

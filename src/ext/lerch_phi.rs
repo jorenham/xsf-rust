@@ -166,7 +166,7 @@ fn alternating(z: f64, p: f64, a: f64) -> f64 {
         let mut d = if near_integer {
             let u = log_x * delta;
             let power = (0..m).fold(Dd::ONE, |acc, _| acc * x);
-            // Taylor series for expm1(u), with |u| <= eps^(1/4) * |log(x)| < 0.1.
+            // Taylor series for expm1(u), with |u| ≤ ε^(1/4) * |log(x)| < 0.1.
             let (mut term, mut residual) = (u, u);
             for k in 2.. {
                 term = term * u / f64::from(k);
