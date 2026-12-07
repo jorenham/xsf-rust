@@ -679,6 +679,7 @@ fn test_geninvgauss() {
     assert_eq!(xsf::geninvgauss_pdf(2e6, 50.0, 2.0), 0.0);
     assert!(xsf::geninvgauss_logpdf(1.0, 0.5, 0.0).is_nan());
     assert!(xsf::geninvgauss_logpdf(1.0, 0.5, -1.0).is_nan());
+    assert_eq!(xsf::geninvgauss_logpdf(f64::MIN_POSITIVE / 4.0, 0.5, 1.0), -(2.0_f64.powi(1023)));
 }
 
 #[test]
@@ -740,6 +741,9 @@ fn test_genhyperbolic() {
     let actual = x.map(|x| xsf::genhyperbolic_pdf(x, -0.5, f64::from(f32::EPSILON), 0.0));
     let expected = x.map(|x| 1.0 / (core::f64::consts::PI * (1.0 + x * x)));
     xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-6);
+
+    // a^2 - b^2 underflows
+    assert!(xsf::genhyperbolic_pdf(1e170, 400.0, 1e-170, 0.0).is_nan());
 }
 
 #[test]

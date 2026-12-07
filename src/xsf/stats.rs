@@ -2103,7 +2103,7 @@ pub fn geninvgauss_logpdf(x: f64, p: f64, b: f64) -> f64 {
     };
     // At and below 2^-1024, the reciprocal overflows before multiplication by b.
     let exponent = if x <= 0.25 * f64::MIN_POSITIVE {
-        (b * x + b / x) / 2.0
+        b / (2.0 * x) + 0.5 * (b * x)
     } else {
         b * (x + 1.0 / x) / 2.0
     };
@@ -2128,6 +2128,10 @@ pub fn geninvgauss_pdf(x: f64, p: f64, b: f64) -> f64 {
 
 fn genhyperbolic_log_norming_constant(p: f64, a: f64, b: f64) -> f64 {
     let t1 = (a + b) * (a - b);
+    // Unlike in xsf, reject a product that has lost its relative precision.
+    if t1 < f64::MIN_POSITIVE {
+        return f64::NAN;
+    }
     let t2 = p * 0.5 * t1.ln();
     let t3 = 0.5 * LN_TAU;
     let t4 = (p - 0.5) * a.ln();
