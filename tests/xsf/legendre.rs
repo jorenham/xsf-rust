@@ -1189,7 +1189,7 @@ fn test_assoc_legendre_q_all_unit_circle_derivative() {
         }
     }
 
-    // mpmath legenq with type=2 on the unit circle.
+    // mpmath legenq with type=2 on and inside the unit circle, and type=3 just outside it.
     for (z, q31, d00) in [
         (I, c64(0.0, 19.895_981_547_467_99), c64(0.5, 0.0)),
         (
@@ -1197,8 +1197,9 @@ fn test_assoc_legendre_q_all_unit_circle_derivative() {
             c64(11.167_540_892_337_268, 15.542_883_693_804_391),
             c64(0.5, 0.145_833_333_333_333_34),
         ),
+        (c64(0.6, 0.8), c64(0.025_564_854_685_550_06, -0.132_252_482_956_881_65), c64(0.5, 0.375)),
     ] {
-        let (q, dq) = xsf::assoc_legendre_q_all(3, 1, z);
+        let (q, dq) = xsf::assoc_legendre_q_all(3, 1, core::hint::black_box(z));
         xsref::np_assert_allclose!([q[(3, 1)], dq[(0, 0)]], [q31, d00], rtol = 1e-15);
     }
 }

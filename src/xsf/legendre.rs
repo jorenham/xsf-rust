@@ -1020,42 +1020,40 @@ fn lq0(x: f64) -> f64 {
     (t.ln_1p() / 2.0).copysign(x)
 }
 
-/// `|z|.partial_cmp(&1.0)` for `radius = |z|` rounded, exact near the unit circle
+/// Compares the exact `|z|` with one
 // Unlike in xsf, which compares the rounded `|z|` with 1.
 #[inline]
-fn cmp_unit_circle(z: C64, radius: f64) -> Option<Ordering> {
-    if (radius - 1.0).abs() < f64::EPSILON.sqrt() {
-        Some(cmp_unit_circle_exact(z))
+fn cmp_unit_circle(z: C64) -> Option<Ordering> {
+    // Near the unit circle, `s` is within `2 EPSILON` of `|z|^2`.
+    let s = z.norm_sqr();
+    if (s - 1.0).abs() > 2.0 * f64::EPSILON {
+        s.partial_cmp(&1.0)
     } else {
-        radius.partial_cmp(&1.0)
+        cmp_unit_circle_exact(z)
     }
 }
 
 #[cold]
-fn cmp_unit_circle_exact(z: C64) -> Ordering {
-    let (a, b) = (z.re.abs().max(z.im.abs()), z.re.abs().min(z.im.abs()));
-    // For a < 1, 1 - a^2 > EPSILON / 2 exceeds b^2.
-    if a >= 1.0 || b * b < f64::EPSILON / 2.0 {
-        return a.total_cmp(&1.0).then(b.total_cmp(&0.0));
+fn cmp_unit_circle_exact(z: C64) -> Option<Ordering> {
+    let (x, y) = (z.re.abs(), z.im.abs());
+    let (a, b) = (x.max(y), x.min(y));
+    if z.is_nan() {
+        // An infinite part makes `|z|` infinite, also with a NaN part.
+        return (a == f64::INFINITY).then_some(Ordering::Greater);
     }
-    // Shewchuk's Grow-Expansion of a^2 + b^2 - 1, whose largest nonzero part has its sign
-    let (aa, bb) = (two_prod_split(a, a), two_prod_split(b, b));
-    let mut parts = [0.0; 5];
-    for (k, mut q) in [-1.0, aa.0, bb.0, aa.1, bb.1].into_iter().enumerate() {
-        for part in &mut parts[..k] {
-            (q, *part) = two_sum(q, *part);
-        }
-        parts[k] = q;
+    // For a < 1, b^2 < 1 - a^2 if b^2 < EPSILON / 2 or a^2 < 1/2.
+    if a >= 1.0 || a * a < 0.5 || b * b < f64::EPSILON / 2.0 {
+        return (a, b).partial_cmp(&(1.0, 0.0));
     }
-    parts
-        .into_iter()
-        .rev()
-        .find(|&p| p != 0.0)
-        .map_or(Ordering::Equal, |p| p.total_cmp(&0.0))
+    // Compare the exact b^2 and 1 - a^2 as double-words.
+    let (aa, aa_err) = two_prod_split(a, a);
+    let gap = two_sum(1.0 - aa, -aa_err);
+    two_prod_split(b, b).partial_cmp(&gap)
 }
 
-/// `Q_0(z) = ln(ls (1 + z) / (1 - z)) / 2` for complex `z`, with `ls = -1` for `|z| > 1`, else 1
-fn q0_c64(z: C64) -> C64 {
+/// `Q_0(z) = ln(ls (1 + z) / (1 - z)) / 2` for complex `z`, with `ls = -1` for `|z| > 1`, else 1,
+/// given `side = cmp_unit_circle(z)`
+fn q0_c64(z: C64, side: Option<Ordering>) -> C64 {
     if z.is_nan() {
         return C64::NAN;
     }
@@ -1074,7 +1072,7 @@ fn q0_c64(z: C64) -> C64 {
     let w = if a > 2.0 { 1.0 / z } else { z };
     let t = 4.0 * w.re / (1.0 - w).norm_sqr();
     if (0.5..=2.0).contains(&a) {
-        let ls = if cmp_unit_circle(z, a) == Some(Ordering::Greater) {
+        let ls = if side == Some(Ordering::Greater) {
             -1.0
         } else {
             1.0
@@ -1251,8 +1249,8 @@ struct LqNearExterior {
     backward_start: Option<i32>,
 }
 
-fn lq_near_exterior(z: C64, radius: f64, n: i32) -> Option<LqNearExterior> {
-    if z.is_real() || !(radius < 1.1 && cmp_unit_circle(z, radius) == Some(Ordering::Greater)) {
+fn lq_near_exterior(z: C64, radius: f64, side: Option<Ordering>, n: i32) -> Option<LqNearExterior> {
+    if z.is_real() || !(radius < 1.1 && side == Some(Ordering::Greater)) {
         return None;
     }
 
@@ -1305,11 +1303,12 @@ fn lqn_c64(z: C64, mut cqn: Mdspan<'_, C64, 1>, mut cqd: Mdspan<'_, C64, 1>) {
         return;
     }
 
-    let cq0 = q0_c64(z);
+    let side = cmp_unit_circle(z);
+    let cq0 = q0_c64(z, side);
     cqn[0] = cq0;
 
     let radius = z.norm();
-    let near = lq_near_exterior(z, radius, n);
+    let near = lq_near_exterior(z, radius, side, n);
     let zz = near.map_or_else(|| z * z - 1.0, |near| near.square);
     if n == 0 {
         cqd[0] = q0_derivative_near_pole(z).unwrap_or_else(|| {
@@ -1954,7 +1953,7 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
     }
 
     let xc = z.norm();
-    let side = cmp_unit_circle(z, xc);
+    let side = cmp_unit_circle(z);
     let mut ls = 0;
     if z.is_real() || side.is_some_and(Ordering::is_le) {
         ls = 1;
@@ -1962,11 +1961,11 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
     if side == Some(Ordering::Greater) {
         ls = -1;
     }
-    let near = lq_near_exterior(z, xc, n);
+    let near = lq_near_exterior(z, xc, side, n);
     let denominator = near.map_or_else(|| 1.0 - z * z, |near| -near.square);
     let zs = denominator * f64::from(ls);
     let zq = near.map_or_else(|| zs.sqrt(), |near| near.root);
-    let cq0 = q0_c64(z);
+    let cq0 = q0_c64(z, side);
     let complex_interior = side.is_some_and(Ordering::is_le) && !z.is_real();
     let mut first = Vec::new();
     if near.map_or(xc < 1.0001, |near| near.backward_start.is_none()) {
@@ -2077,7 +2076,7 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
         let lift = z.re.is_subnormal();
         let (z, cq0) = if lift {
             let z = c64(ldexp_f64(z.re, 768), z.im);
-            (z, q0_c64(z))
+            (z, q0_c64(z, cmp_unit_circle(z)))
         } else {
             (z, cq0)
         };
