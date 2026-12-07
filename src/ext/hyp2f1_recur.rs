@@ -130,7 +130,7 @@ use core::cmp::Ordering;
 use core::f64::consts::{LN_2, LOG2_E, PI};
 
 use crate::numpy::sinc;
-use crate::utils::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP, neg_one_pow, pow2};
+use crate::utils::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
@@ -490,7 +490,7 @@ pub(crate) fn jacobi_tail_ratio(r: f64, b: f64, c: f64, terms: u32) -> Option<im
     Some(rho)
 }
 
-/// `2F1(-u, b; c; w)` for `0 < u < 2`, `b > -1`, `c > 0` and `0 < w < 1`, and an estimate of its
+/// `2F1(-u, b; c; w)` for `-1 < u < 2`, `b > -1`, `c > 0` and `0 < w < 1`, and an estimate of its
 /// absolute error, or `None` if the accumulated roundoff of the terms exceeds `HYP2F1_ETHRESH`
 /// times their absolute sum so far, or if it needs more terms than the series of `hyp2f1`.
 pub(crate) fn jacobi_seed(u: f64, b: Dd, c: f64, w: Dd) -> Option<(f64, f64)> {
@@ -627,40 +627,72 @@ fn recur_down(n: f64, y_n: Scaled, y_n1: Scaled, coefs: impl Fn(f64) -> Coefs) -
     Scaled::new(y0, e, err)
 }
 
-/// Jacobi's 2F1 for -2 < a < -1, using Pfaff at z = w/(w-1), w = (1-x)/2 (DLMF 15.8.1).
-pub(crate) fn jacobi_negative_alpha(n: f64, a: f64, beta: f64, x: f64) -> Option<f64> {
-    let v = n.fract();
-    if !((1.0..HYP2F1_MAXITER as f64).contains(&n) && v != 0.0 && beta > -1.0 && x.abs() < 1.0) {
+/// `2F1(-n, n + alpha + beta + 1; alpha + 1; (1-x)/2)` for `-2 < alpha < -1`.
+pub(crate) fn jacobi_pfaff(n: f64, alpha: f64, beta: f64, x: f64, old: f64) -> Option<(f64, f64)> {
+    // Sixteen double-double roundoffs cover a term ratio or a lowering step.
+    const ROUND: f64 = 16.0 * EPSILON_SQ;
+    let shift = n.floor();
+    let frac = n - shift;
+    if !((1.0..HYP2F1_MAXITER as f64).contains(&n) && frac != 0.0 && beta > -1.0 && x.abs() < 1.0) {
         return None;
     }
-    let (c, w) = (Dd::new(a + 1.0), (Dd::ONE - x).mul_pwr2(0.5));
-    let (q, start) = (c + n, c + n.floor());
+    let c = Dd::new(alpha + 1.0);
+    let w = (Dd::ONE - x).mul_pwr2(0.5);
+    let q = c + n;
     let p = q + beta;
-    let mut budget = HYP2F1_MAXITER as f64;
-    let mut seed = |k: f64| series_w(p, Dd::new(k - v), start + k, w, &mut budget);
+    let start = c + shift;
+    let lower = jacobi_seed(frac, p, start.hi, w)?;
+    let upper = jacobi_seed(frac - 1.0, p, (start + 1.0).hi, w)?;
+    // Rounding the lower parameter adds one roundoff per term to the ten in the seed bound.
+    let scaled = |(v, e): (f64, f64)| Scaled::new(v, 0, 1.125 * e / v.abs());
     let coefs = coefs_c(p, q, c, w / (w - 1.0));
-    let (g, err) = recur_down(n.floor(), seed(0.0)?, seed(1.0)?, coefs)
-        .map(Scaled::to_f64)
-        .filter(|(g, err)| g.is_normal() && err * f64::EPSILON <= HYP2F1_EPS)?;
-    if err <= HYP2F1_ETHRESH {
-        return Some(g);
+    let (g, err) = recur_down(shift, scaled(lower)?, scaled(upper)?, coefs)?.to_f64();
+    let difference = ((old - g) / g).abs();
+    if difference < 0.5 * HYP2F1_EPS && (err <= HYP2F1_ETHRESH || w.hi >= HYP2F1_RECUR_NEAR1) {
+        return None;
     }
-    // Lower C by z F'_C = (C-1)(F_{C-1}-F_C), carrying (1-z)^p times F and z F'.
-    let (mut y, mut moment, mut term) = (Dd::ONE, Dd::ZERO, Dd::ONE);
-    let rho = jacobi_tail_ratio(w.hi, p.hi, start.hi, HYP2F1_MAXITER as u32)?;
-    for k in (0..HYP2F1_MAXITER as u32).map(f64::from) {
-        term = term * (Dd::new(k) - v) * (p + k) * w / ((start + k) * (k + 1.0));
-        y = y + term;
-        let weighted = term * (k + 1.0);
-        moment = moment + weighted;
-        // rho also bounds the moment ratios, since (j-v)/j <= 1 for j >= 1.
-        if weighted.hi.abs() <= EPSILON_SQ * (1.0 - rho(k + 1.0)) {
-            let mut d = (Dd::ONE - w) * moment - w * p * y;
-            for j in (0..n as u32).rev().map(f64::from) {
-                let r = c + j;
-                (y, d) = (y + d / r, -w * (p * q * y + (p + q - r) * d) / r);
+    if g.is_normal() && err <= HYP2F1_ETHRESH && (old.is_nan() || difference > 2.0 * err) {
+        return Some((g, err));
+    }
+    // Lower the seed once: the terms at start-1 are (offset + j*slope) times those at start.
+    let next_c = start - 1.0;
+    let offset = Dd::ONE - w * p / next_c;
+    let slope = (Dd::ONE - w) / next_c;
+    let offset_mass = 1.0 + (w.hi * p.hi / next_c.hi).abs();
+    let (mut upper, mut y, mut term, mut mass) = (Dd::ONE, offset, Dd::ONE, offset_mass);
+    let tail_ratio = jacobi_tail_ratio(w.hi, p.hi, start.hi, HYP2F1_MAXITER as u32)?;
+    for j in (1..=HYP2F1_MAXITER as u32).map(f64::from) {
+        let k = j - 1.0;
+        term = term * (Dd::new(k) - frac) * (p + k) * w / ((start + k) * j);
+        upper = upper + term;
+        y = y + term * (offset + slope * j);
+        mass += term.hi.abs() * (offset_mass + slope.hi.abs() * j);
+        let round = ROUND * j;
+        // All upper-seed terms after the first have one sign.
+        let tail = round * (2.0 + upper.hi.abs());
+        // The moment tail bounds the omitted seed tails with weights 1/j and |offset|/j+|slope|.
+        if j * term.hi.abs() <= tail * (1.0 - tail_ratio(j) * (1.0 + 8.0 * MACHEP)) {
+            let mut relative =
+                (round * mass + tail * (offset.hi.abs() / j + slope.hi.abs())) / y.hi.abs();
+            let mut increment = relative + tail * (1.0 + 1.0 / j) / upper.hi.abs();
+            // The input errors are h*(y,upper) + (0,v*upper), with |v| <= increment.
+            // A local error changes h by at most the next increment and leaves upper = old y.
+            for j in (1..shift as u32).rev().map(f64::from) {
+                let next_c = c + (j - 1.0);
+                let degree = n - j;
+                let scale = w / next_c;
+                let current_term = scale * (p + degree) * y;
+                let upper_term = scale * (Dd::new(degree) + beta) * degree * upper / (next_c + 1.0);
+                let local = ROUND * (y.hi.abs() + current_term.hi.abs() + upper_term.hi.abs())
+                    + f64::MIN_POSITIVE;
+                (upper, y) = (y, y - current_term - upper_term);
+                increment =
+                    (increment * upper_term.hi.abs() + local * (1.0 + relative)) / y.hi.abs();
+                relative += increment;
             }
-            return (((y.hi - g) / g).abs() <= err).then_some(y.hi);
+            // Allow for rounding the result and the binary64 arithmetic of the bound.
+            let error = 2.0 * relative + MACHEP;
+            return (y.hi.is_normal() && error <= SQRT_EPSILON).then_some((y.hi, error));
         }
     }
     None
