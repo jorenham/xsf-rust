@@ -133,6 +133,10 @@ fn test_gammainc_subnormal_lower_tail() {
     assert_eq!(xsf::gammainc(39.0, 1.8e-7), 4.426_317_329_860_23e-310);
     assert_eq!(xsf::gammainc(1e12, 999_961_540_000.0), f64::from_bits(1));
     assert_eq!(xsf::gammainc(1e12, 999_962_019_091.0), 5.854_363_9e-316);
+
+    let expected = 1.538_149_086_145_571e-308_f64;
+    let actual = xsf::gammainc(6_480_108.0, 6_385_042.0);
+    assert!(actual.to_bits().abs_diff(expected.to_bits()) <= 64, "{actual:e} != {expected:e}");
 }
 
 #[test]

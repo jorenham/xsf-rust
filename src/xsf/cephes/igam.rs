@@ -411,6 +411,10 @@ fn igam_series<const LOWER: bool>(
         if res >= f64::MIN_POSITIVE {
             return res;
         }
+        if LOWER {
+            let (m, e) = asymptotic_series_scaled(a, x, IGAM);
+            return mul_exp(m, e);
+        }
     }
 
     /* power series */
@@ -423,10 +427,6 @@ fn igam_series<const LOWER: bool>(
         let res = asymptotic_series(a, x, dx().unwrap_or(0.0), IGAM);
         if res >= f64::MIN_POSITIVE {
             return res;
-        }
-        if LOWER {
-            let (m, e) = asymptotic_series_scaled(a, x, IGAM);
-            return mul_exp(m, e);
         }
     }
 
