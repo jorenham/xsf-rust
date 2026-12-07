@@ -9,6 +9,7 @@ fn test_bessel_j_prime() {
     let jv0 = (xsf::bessel_j(1.0, 2.0) - xsf::bessel_j(3.0, 2.0)) * 0.5;
     // assert_allclose(jvprim, jv0, atol=1.5e-10, rtol=0)
     xsref::np_assert_allclose!(&[jvprim], &[jv0], atol = ATOL);
+    assert!(xsf::bessel_j_prime(1e-20, -2.0, 1).is_nan());
 }
 
 /// Translated from `scipy.special.tests.test_basic.TestBessel.test_yvp`
@@ -42,6 +43,7 @@ fn test_bessel_i_prime() {
     let x = xsf::bessel_i_prime(1.0, 2.0, 1);
     // assert_allclose(x, y, atol=1.5e-10, rtol=0)
     xsref::np_assert_allclose!(&[x], &[y], atol = ATOL);
+    assert!(xsf::bessel_i_prime(1e-20, -2.0, 1).is_nan());
 }
 
 /// As in xsf where `I` overflows in a part (`ierr = 2`): the exact `Re I_250'` is 1.5958e308, but
