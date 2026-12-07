@@ -49,6 +49,23 @@ fn test_hankel_1_real_cut() {
 #[test]
 fn test_hankel_2_real_cut() {
     check_hankel_cut(xsf::hankel_2, xsf::hankel_2);
+
+    // Arb, using the exact binary64 inputs.
+    for (actual, upper, expected) in [
+        (
+            xsf::hankel_2(-49.7, -676.0),
+            xsf::hankel_2(-49.7, c64(-676.0, 0.0)),
+            c64(0.000_720_414_960_908_410_7, -0.005_685_544_463_104_944),
+        ),
+        (
+            xsf::hankel_2_prime(40.8, -675.0, 2),
+            xsf::hankel_2_prime(40.8, c64(-675.0, 0.0), 2),
+            c64(-0.006_376_775_840_180_609, -0.017_829_822_164_995_994),
+        ),
+    ] {
+        assert_eq!(actual, upper);
+        assert!((actual - expected).norm() <= 1e-13 * expected.norm(), "{actual} vs {expected}");
+    }
 }
 
 #[test]

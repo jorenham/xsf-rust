@@ -1299,6 +1299,19 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32) -> C64 {
     }
     let x = z.re.abs();
     let cut = z.re < 0.0;
+    // Unlike in xsf, continue H2 to the upper lip from J and Y at |x| (DLMF 10.11.1-2), away from
+    // the small-argument series and the turning point.
+    if m == 2 && cut && z.is_real() && x > 2.0 * v.max(1.0) && x <= AMOS_MAX_ORDER {
+        let phase = C64::cis(x);
+        let (h, _) = amos1(amos_hankel::<1>, c64(x, 0.0), v, 2);
+        let C64 { re: j, im: y } = h * phase;
+        let (s, c) = (cephes_sinpi(v), cephes_cospi(v));
+        let mut value = c64((3.0 * c) * j - s * y, s * j - c * y);
+        if kode == 2 {
+            value *= phase.conj();
+        }
+        return if sign < 0 { rotate(value, -v) } else { value };
+    }
     let axis = hankel_axis_coefficients(v, z, kode, m, sign < 0);
     let jy = axis.and_then(|_| bessel_jy_large_order(v, x));
     if let (Some(coeffs), Some(jy)) = (axis, jy)
