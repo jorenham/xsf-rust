@@ -1,6 +1,6 @@
 use num_complex::c64;
 
-use crate::{DENORM_MIN, ONE_BELOW, assert_inverse_probability, assert_special_values};
+use crate::{DENORM_MIN, ONE_BELOW, assert_inverse_probability};
 
 xsref::tests! {
     test_gamma_f64: "gamma", "d-d", |x| xsf::gamma(x[0]);
@@ -334,7 +334,7 @@ fn test_gammaln_subnormal() {
 
 #[test]
 fn test_gamma_special_values() {
-    assert_special_values(
+    xsref::assert_cases(
         xsf::gamma,
         0.0,
         &[
@@ -351,7 +351,7 @@ fn test_gamma_special_values() {
 
 #[test]
 fn test_gammaln_special_values() {
-    assert_special_values(
+    xsref::assert_cases(
         xsf::gammaln,
         0.0,
         &[

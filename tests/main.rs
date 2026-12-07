@@ -24,26 +24,9 @@ const DENORM_MIN: f64 = f64::from_bits(1);
 const ONE_BELOW: f64 = 1.0_f64.next_down();
 
 #[track_caller]
-fn assert_special_values(f: impl Fn(f64) -> f64, rtol: f64, cases: &[(f64, f64)]) {
-    for &(input, expected) in cases {
-        let actual = f(input);
-        assert!(
-            if expected.is_nan() {
-                actual.is_nan()
-            } else if rtol == 0.0 || expected == 0.0 || expected.is_infinite() {
-                actual.to_bits() == expected.to_bits()
-            } else {
-                actual.is_finite() && xsref::extended_relative_error(actual, expected) <= rtol
-            },
-            "{input:?}: got {actual:?}, expected {expected:?}"
-        );
-    }
-}
-
-#[track_caller]
 fn assert_inverse_probability(f: impl Fn(f64) -> f64, rtol: f64, cases: &[(f64, f64)]) {
-    assert_special_values(&f, rtol, cases);
-    assert_special_values(
+    xsref::assert_cases(&f, rtol, cases);
+    xsref::assert_cases(
         f,
         0.0,
         &[

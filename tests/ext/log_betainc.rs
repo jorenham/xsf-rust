@@ -82,9 +82,11 @@ fn test_log_betainc_edge_cases() {
         (1.0, inf, 0.5),
         (inf, 1.0, 0.5),
     ] {
-        xsref::np_assert_equal!(
-            &[xsf::log_betainc(a, b, x), xsf::log_betaincc(a, b, x)],
-            &[xsf::betainc(a, b, x).ln(), xsf::betaincc(a, b, x).ln()]
+        xsref::assert_close(
+            [xsf::log_betainc(a, b, x), xsf::log_betaincc(a, b, x)],
+            [xsf::betainc(a, b, x).ln(), xsf::betaincc(a, b, x).ln()],
+            0.0,
+            (a, b, x),
         );
     }
 }

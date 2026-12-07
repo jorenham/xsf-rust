@@ -1,6 +1,6 @@
 use num_complex::c64;
 
-use crate::{DENORM_MIN, assert_special_values};
+use crate::DENORM_MIN;
 
 xsref::tests! {
     test_loggamma_f64: "loggamma", "d-d", |x| xsf::loggamma(x[0]);
@@ -234,7 +234,7 @@ fn test_rgamma_c64_near_nonpositive_integer() {
 
 #[test]
 fn test_loggamma_special_values() {
-    assert_special_values(
+    xsref::assert_cases(
         xsf::loggamma,
         0.0,
         &[

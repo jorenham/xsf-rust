@@ -1,7 +1,7 @@
 //! Translated from `scipy.special.tests.test_basic.test_agm_simple`
 
 use core::f64::consts::SQRT_2;
-use xsref::{np_assert_allclose, np_assert_equal};
+use xsref::np_assert_allclose;
 
 #[test]
 fn test_agm_simple() {
@@ -61,6 +61,6 @@ fn test_agm_simple() {
         (-1.0, -inf, -inf),
         (-inf, -1.0, -inf),
     ] {
-        np_assert_equal!([xsf::agm(a, b)], [expected]);
+        xsref::assert_close(xsf::agm(a, b), expected, 0.0, (a, b));
     }
 }

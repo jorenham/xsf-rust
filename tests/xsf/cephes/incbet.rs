@@ -303,8 +303,7 @@ fn test_betainc_edge_cases() {
         ((f64::INFINITY, 1.0, 0.5), 0.0),
         ((f64::INFINITY, 1.0, 1.0), 1.0),
     ] {
-        let observed = xsf::betainc(a, b, x);
-        xsref::np_assert_equal!(&[observed], &[expected]);
+        xsref::assert_close(xsf::betainc(a, b, x), expected, 0.0, (a, b, x));
     }
 }
 
@@ -464,6 +463,6 @@ fn test_betaincc_edge_cases() {
         ((1.5, 2.0, 1.1), f64::NAN),
         ((-1.0, 2.0, 0.5), f64::NAN),
     ] {
-        xsref::np_assert_equal!(&[xsf::betaincc(a, b, x)], &[expected]);
+        xsref::assert_close(xsf::betaincc(a, b, x), expected, 0.0, (a, b, x));
     }
 }

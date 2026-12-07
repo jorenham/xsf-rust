@@ -1,4 +1,4 @@
-use crate::{ONE_BELOW, assert_special_values};
+use crate::ONE_BELOW;
 
 /// Based on `scipy.special.tests.test_TestInverseErrorFunction.test_literal_values`
 #[test]
@@ -41,7 +41,7 @@ fn test_erfcinv_subnormal() {
 
 #[test]
 fn test_erfinv_special_values() {
-    assert_special_values(
+    xsref::assert_cases(
         xsf::erfinv,
         4.0 * f64::EPSILON,
         &[

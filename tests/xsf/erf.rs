@@ -1,6 +1,6 @@
 use num_complex::c64;
 
-use crate::{DENORM_MIN, assert_special_values};
+use crate::DENORM_MIN;
 
 xsref::tests! {
     // erf
@@ -653,7 +653,7 @@ xsref::tests! {
 
 #[test]
 fn test_erf_special_values() {
-    assert_special_values(
+    xsref::assert_cases(
         xsf::erf,
         0.0,
         &[
@@ -670,7 +670,7 @@ fn test_erf_special_values() {
 
 #[test]
 fn test_erfc_special_values() {
-    assert_special_values(
+    xsref::assert_cases(
         xsf::erfc,
         0.0,
         &[
