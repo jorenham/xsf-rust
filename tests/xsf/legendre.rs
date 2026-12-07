@@ -606,7 +606,7 @@ fn test_legendre_q_all_c64_pole_at_one() {
         xsref::np_assert_allclose!([q[0], d[0]], [expected, expected_derivative], rtol = 1e-15);
 
         let (q, _) = xsf::legendre_q_all(0, c64(1.0, sign * DENORM_MIN));
-        let expected = c64(1075.0 * consts::LN_2 / 2.0, sign * consts::FRAC_PI_4);
+        let expected = c64(1075.0 * consts::LN_2 / 2.0, -sign * consts::FRAC_PI_4);
         xsref::np_assert_allclose!([q[0]], [expected], rtol = f64::EPSILON);
 
         let (q, d) = xsf::legendre_q_all(0, c64(1.0, sign * 0.0));
@@ -665,7 +665,7 @@ fn test_legendre_q_all_c64_q0_subnormal_near_pole() {
     let re = 1075.0 * consts::LN_2 / 2.0;
     for lip in [-1.0, 1.0] {
         let y = lip * DENORM_MIN;
-        let im = lip * consts::FRAC_PI_4;
+        let im = -lip * consts::FRAC_PI_4;
         let (q, _) = xsf::legendre_q_all(0, c64(-1.0, y));
         xsref::np_assert_allclose!([q[0]], [c64(-re, im)], rtol = f64::EPSILON);
         for sign in [-1.0, 1.0] {
@@ -1182,14 +1182,14 @@ fn test_assoc_legendre_q_all_unit_circle_derivative() {
     for (x, y) in [(0.6, 0.8), (0.28, 0.96)] {
         for re in [-x, x] {
             for im in [-y, y] {
-                let z = c64(re, im);
+                let z = core::hint::black_box(c64(re, im));
                 let (_, dq) = xsf::assoc_legendre_q_all(0, 0, z);
                 xsref::np_assert_allclose!([dq[(0, 0)]], [1.0 / (1.0 - z * z)], rtol = 1e-15);
             }
         }
     }
 
-    // mpmath legenq with type=2 on the unit circle.
+    // mpmath legenq with type=2 on and inside the unit circle, and type=3 just outside it.
     for (z, q31, d00) in [
         (I, c64(0.0, 19.895_981_547_467_99), c64(0.5, 0.0)),
         (
@@ -1197,8 +1197,9 @@ fn test_assoc_legendre_q_all_unit_circle_derivative() {
             c64(11.167_540_892_337_268, 15.542_883_693_804_391),
             c64(0.5, 0.145_833_333_333_333_34),
         ),
+        (c64(0.6, 0.8), c64(0.025_564_854_685_550_06, -0.132_252_482_956_881_65), c64(0.5, 0.375)),
     ] {
-        let (q, dq) = xsf::assoc_legendre_q_all(3, 1, z);
+        let (q, dq) = xsf::assoc_legendre_q_all(3, 1, core::hint::black_box(z));
         xsref::np_assert_allclose!([q[(3, 1)], dq[(0, 0)]], [q31, d00], rtol = 1e-15);
     }
 }

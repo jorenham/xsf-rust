@@ -15,6 +15,7 @@
 //!   since those of their seeds can be subnormal.
 //! - The complex `sin` and `cos` (for complex `theta`) follow glibc only for finite arguments.
 
+use core::cmp::Ordering;
 use core::ops::{Index, IndexMut};
 
 use core::ffi::c_int;
@@ -22,7 +23,9 @@ use num_complex::Complex64;
 
 use crate::utils;
 use crate::xsf::c64::{C64, c64, real_divisor};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
+use crate::xsf::cephes::dd_real::{
+    DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod_split, two_sum,
+};
 use crate::xsf::complex::Num;
 use crate::xsf::phase::cos_dd;
 use crate::xsf::specfun::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, lpmv_degree_step_ratio};
@@ -1017,8 +1020,40 @@ fn lq0(x: f64) -> f64 {
     (t.ln_1p() / 2.0).copysign(x)
 }
 
-/// `Q_0(z) = ln(ls (1 + z) / (1 - z)) / 2` for complex `z`, with `ls = -1` for `|z| > 1`, else 1
-fn q0_c64(z: C64) -> C64 {
+/// Compares the exact `|z|` with one
+// Unlike in xsf, which compares the rounded `|z|` with 1.
+#[inline]
+fn cmp_unit_circle(z: C64) -> Option<Ordering> {
+    // Near the unit circle, `s` is within `2 EPSILON` of `|z|^2`.
+    let s = z.norm_sqr();
+    if (s - 1.0).abs() > 2.0 * f64::EPSILON {
+        s.partial_cmp(&1.0)
+    } else {
+        cmp_unit_circle_exact(z)
+    }
+}
+
+#[cold]
+fn cmp_unit_circle_exact(z: C64) -> Option<Ordering> {
+    let (x, y) = (z.re.abs(), z.im.abs());
+    let (a, b) = (x.max(y), x.min(y));
+    if z.is_nan() {
+        // An infinite part makes `|z|` infinite, also with a NaN part.
+        return (a == f64::INFINITY).then_some(Ordering::Greater);
+    }
+    // For a < 1, b^2 < 1 - a^2 if b^2 < EPSILON / 2 or a^2 < 1/2.
+    if a >= 1.0 || a * a < 0.5 || b * b < f64::EPSILON / 2.0 {
+        return (a, b).partial_cmp(&(1.0, 0.0));
+    }
+    // Compare the exact b^2 and 1 - a^2 as double-words.
+    let (aa, aa_err) = two_prod_split(a, a);
+    let gap = two_sum(1.0 - aa, -aa_err);
+    two_prod_split(b, b).partial_cmp(&gap)
+}
+
+/// `Q_0(z) = ln(ls (1 + z) / (1 - z)) / 2` for complex `z`, with `ls = -1` for `|z| > 1`, else 1,
+/// given `side = cmp_unit_circle(z)`
+fn q0_c64(z: C64, side: Option<Ordering>) -> C64 {
     if z.is_nan() {
         return C64::NAN;
     }
@@ -1026,9 +1061,9 @@ fn q0_c64(z: C64) -> C64 {
         return C64::ZERO;
     }
     // Unlike in xsf, subtract the logs when the quotient can overflow or underflow.
-    // Here |z| rounds to 1 and the argument difference is on the principal branch.
+    // Here |z| > 1 and the argument difference is on the principal branch.
     if z.re.abs() == 1.0 && z.im.is_subnormal() {
-        return ((1.0 + z).ln() - (1.0 - z).ln()) * 0.5;
+        return ((1.0 + z).ln() - (z - 1.0).ln()) * 0.5;
     }
     // the quotient loses digits for `|z| < 1/2` and `|z| > 2`, where `Q_0(z) = atanh(w)`, with
     // `w = z` or `1 / z`, so there `Re atanh(w) = ln_1p(t) / 4` with `t = 4 Re w / |1 - w|^2`, and
@@ -1037,7 +1072,11 @@ fn q0_c64(z: C64) -> C64 {
     let w = if a > 2.0 { 1.0 / z } else { z };
     let t = 4.0 * w.re / (1.0 - w).norm_sqr();
     if (0.5..=2.0).contains(&a) {
-        let ls = if a > 1.0 { -1.0 } else { 1.0 };
+        let ls = if side == Some(Ordering::Greater) {
+            -1.0
+        } else {
+            1.0
+        };
         let mut q = ((1.0 + z) * ls / (1.0 - z)).ln() / 2.0;
         // in between, only a tiny `Re w` loses digits
         if (-0.5..=1.0).contains(&t) {
@@ -1210,8 +1249,8 @@ struct LqNearExterior {
     backward_start: Option<i32>,
 }
 
-fn lq_near_exterior(z: C64, radius: f64, n: i32) -> Option<LqNearExterior> {
-    if z.is_real() || !(radius > 1.0 && radius < 1.1) {
+fn lq_near_exterior(z: C64, radius: f64, side: Option<Ordering>, n: i32) -> Option<LqNearExterior> {
+    if z.is_real() || !(radius < 1.1 && side == Some(Ordering::Greater)) {
         return None;
     }
 
@@ -1264,11 +1303,12 @@ fn lqn_c64(z: C64, mut cqn: Mdspan<'_, C64, 1>, mut cqd: Mdspan<'_, C64, 1>) {
         return;
     }
 
-    let cq0 = q0_c64(z);
+    let side = cmp_unit_circle(z);
+    let cq0 = q0_c64(z, side);
     cqn[0] = cq0;
 
     let radius = z.norm();
-    let near = lq_near_exterior(z, radius, n);
+    let near = lq_near_exterior(z, radius, side, n);
     let zz = near.map_or_else(|| z * z - 1.0, |near| near.square);
     if n == 0 {
         cqd[0] = q0_derivative_near_pole(z).unwrap_or_else(|| {
@@ -1913,19 +1953,20 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
     }
 
     let xc = z.norm();
+    let side = cmp_unit_circle(z);
     let mut ls = 0;
-    if z.is_real() || xc <= 1.0 {
+    if z.is_real() || side.is_some_and(Ordering::is_le) {
         ls = 1;
     }
-    if xc > 1.0 {
+    if side == Some(Ordering::Greater) {
         ls = -1;
     }
-    let near = lq_near_exterior(z, xc, n);
+    let near = lq_near_exterior(z, xc, side, n);
     let denominator = near.map_or_else(|| 1.0 - z * z, |near| -near.square);
     let zs = denominator * f64::from(ls);
     let zq = near.map_or_else(|| zs.sqrt(), |near| near.root);
-    let cq0 = q0_c64(z);
-    let complex_interior = xc <= 1.0 && !z.is_real();
+    let cq0 = q0_c64(z, side);
+    let complex_interior = side.is_some_and(Ordering::is_le) && !z.is_real();
     let mut first = Vec::new();
     if near.map_or(xc < 1.0001, |near| near.backward_start.is_none()) {
         cqm[(0, 0)] = cq0;
@@ -2035,7 +2076,7 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
         let lift = z.re.is_subnormal();
         let (z, cq0) = if lift {
             let z = c64(ldexp_f64(z.re, 768), z.im);
-            (z, q0_c64(z))
+            (z, q0_c64(z, cmp_unit_circle(z)))
         } else {
             (z, cq0)
         };
