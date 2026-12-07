@@ -895,34 +895,16 @@ fn lambertw_c64(z: C64, k: isize, tol: f64) -> C64 {
     }
 
     // Unlike in xsf, evaluate the full branch-point series with a split 1/e.
-    let delta = z + EXPN1;
+    let delta = c64((z.re + EXPN1) - EXPN1_ERR, z.im);
     if delta.re.abs() < BRANCH_RADIUS {
-        // Both zero signs use the upper lip for k = -1 at the rounded endpoint.
-        let im = if k == -1 && delta == C64::ZERO {
-            0.0
-        } else {
-            z.im
-        };
-        let adjacent = if im.is_sign_negative() { 1 } else { -1 };
-        let delta = c64(delta.re - EXPN1_ERR, im);
-        if (k == 0 || k == adjacent) && delta.norm() < BRANCH_RADIUS {
-            // Keep Halley's finite complex results on the k = 1 real-axis lower lip.
-            if k == 1 && z.is_real() && delta.re > 0.0 {
-                let w = lambertw_halley(z, k, tol);
-                if w.is_finite() && !w.is_real() {
-                    return w;
-                }
-            }
+        let adjacent_branch = if z.im.is_sign_negative() { 1 } else { -1 };
+        if (k == 0 || k == adjacent_branch) && delta.norm() < BRANCH_RADIUS {
             let p = (2.0 * E * delta).sqrt();
             let p = if k == 0 { p } else { -p };
             return p * p.evalpoly(&BRANCH_COEFFS) - 1.0;
         }
     }
 
-    lambertw_halley(z, k, tol)
-}
-
-fn lambertw_halley(z: C64, k: isize, tol: f64) -> C64 {
     // Get an initial guess for Halley's method
     let mut w = if k == 0 {
         if (z + EXPN1).norm() < 0.3 {
