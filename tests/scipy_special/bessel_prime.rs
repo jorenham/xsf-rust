@@ -71,13 +71,13 @@ fn test_bessel_k_prime_n2() {
 #[test]
 fn test_bessel_prime_large_n() {
     // `1 << n` overflowed for n >= 31 (and panicked in debug builds for n >= 32)
-    xsref::np_assert_allclose!(
+    xsref::assert_cases(
+        |(v, x, n)| xsf::bessel_i_prime(v, x, n),
+        1e-13,
         &[
-            xsf::bessel_i_prime(0.0, 50.0, 31),
-            xsf::bessel_i_prime(0.0, 50.0, 32),
-            xsf::bessel_j_prime(0.0, 10.0, 31),
+            ((0.0, 50.0, 31), 2.297_645_414_977_523_4e20),
+            ((0.0, 50.0, 32), 2.283_520_782_378_117_5e20),
         ],
-        &[2.297_645_414_977_523_4e20, 2.283_520_782_378_117_5e20, -0.057_250_936_023_276_89,],
-        rtol = 1e-13
     );
+    xsref::assert_close(xsf::bessel_j_prime(0.0, 10.0, 31), -0.057_250_936_023_276_89, 1e-13, 31);
 }

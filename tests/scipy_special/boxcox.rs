@@ -162,18 +162,14 @@ fn test_inv_boxcox1p_underflow() {
 fn test_boxcox_premature_overflow() {
     for (x, lmb) in [(100.0, 155.0), (0.01, -155.0)] {
         // test boxcox & inv_boxcox
+        // (scipy's atol = eps is below rtol * |x| for these x)
         let y = xsf::boxcox(x, lmb);
-        assert!(y.is_finite());
-        np_assert_allclose!([xsf::inv_boxcox(y, lmb)], [x], rtol = 1e-7, atol = f64::EPSILON);
+        assert!(y.is_finite(), "{:?}", (x, lmb));
+        xsref::assert_close(xsf::inv_boxcox(y, lmb), x, 1e-7, (x, lmb));
 
         // test boxcox1p & inv_boxcox1p
         let y = xsf::boxcox1p(x - 1.0, lmb);
-        assert!(y.is_finite());
-        np_assert_allclose!(
-            [xsf::inv_boxcox1p(y, lmb)],
-            [x - 1.0],
-            rtol = 1e-7,
-            atol = f64::EPSILON
-        );
+        assert!(y.is_finite(), "{:?}", (x - 1.0, lmb));
+        xsref::assert_close(xsf::inv_boxcox1p(y, lmb), x - 1.0, 1e-7, (x - 1.0, lmb));
     }
 }
