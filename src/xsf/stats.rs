@@ -963,16 +963,11 @@ pub fn ndtri(x: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn nrdtrimn(p: f64, std: f64, x: f64) -> f64 {
-    if std.is_nan() || std <= 0.0 {
-        return f64::NAN;
+    if std.is_nan() || std <= 0.0 || p.is_nan() || p <= 0.0 || p >= 1.0 || x.is_nan() {
+        f64::NAN
+    } else {
+        x - std * crate::xsf::cephes::ndtri(p)
     }
-    if p.is_nan() || p <= 0.0 || p >= 1.0 {
-        return f64::NAN;
-    }
-    if x.is_nan() {
-        return f64::NAN;
-    }
-    x - std * crate::xsf::cephes::ndtri(p)
 }
 
 /// Standard deviation of the normal distribution, given the mean `mean`, the CDF value `p`, and
@@ -988,13 +983,11 @@ pub fn nrdtrimn(p: f64, std: f64, x: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn nrdtrisd(mean: f64, p: f64, x: f64) -> f64 {
-    if mean.is_nan() || p.is_nan() || x.is_nan() {
-        return f64::NAN;
+    if mean.is_nan() || p.is_nan() || x.is_nan() || p <= 0.0 || p >= 1.0 {
+        f64::NAN
+    } else {
+        (x - mean) / crate::xsf::cephes::ndtri(p)
     }
-    if p <= 0.0 || p >= 1.0 {
-        return f64::NAN;
-    }
-    (x - mean) / crate::xsf::cephes::ndtri(p)
 }
 
 // Positive nodes and weights of Gauss-Legendre rules on [-1, 1].
