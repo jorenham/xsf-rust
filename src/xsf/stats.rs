@@ -2127,20 +2127,17 @@ pub fn geninvgauss_pdf(x: f64, p: f64, b: f64) -> f64 {
 }
 
 fn genhyperbolic_log_norming_constant(p: f64, a: f64, b: f64) -> f64 {
-    let (u, v) = (a + b, a - b);
-    let t1 = u * v;
-    // Unlike in xsf, take the factors apart when their product is subnormal.
-    let (ln_t1, t5) = if t1 < f64::MIN_POSITIVE {
-        (u.ln() + v.ln(), u.sqrt() * v.sqrt())
-    } else {
-        (t1.ln(), t1.sqrt())
-    };
-    let t2 = p * 0.5 * ln_t1;
+    let t1 = (a + b) * (a - b);
+    let t2 = p * 0.5 * t1.ln();
     let t3 = 0.5 * LN_TAU;
     let t4 = (p - 0.5) * a.ln();
+    let t5 = t1.sqrt();
     let ke = cyl_bessel_ke_f64(p, t5);
-    // Unlike in xsf, compute log(K) when scaled K overflows.
-    let t6 = if ke.is_infinite() && t5 > 0.0 {
+    let t6 = if ke.is_infinite() {
+        // Unlike in xsf, compute log(K) when scaled K overflows, unless t1 lost precision.
+        if t1 < f64::MIN_POSITIVE {
+            return f64::NAN;
+        }
         bessel_k_ln(p, t5)
     } else {
         ke.ln() - t5
