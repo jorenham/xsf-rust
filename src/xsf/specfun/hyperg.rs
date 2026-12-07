@@ -373,8 +373,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
     // runs at least once).
     let mut chg = C64::ZERO;
     // `int_x86` maps |b| >= 2^31 to INT_MIN, which wraps on negation and catches b = -2^31.
-    let pole = f64::from(int_x86(b.abs()).wrapping_neg());
-    if b == pole {
+    if b == f64::from(int_x86(b.abs()).wrapping_neg()) {
         // Unlike in xsf, return infinity directly at these poles.
         return C64::INFINITY;
     }
@@ -399,33 +398,14 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         // for m = INT_MAX (a = -(2^31 - 1)) `m + 1` overflows (UB), and g++ -O2 then also runs
         // ~2^31 iterations (i.e. treats it as `k <= m`), giving NaN.
         let m = int_x86(-a);
-        // Unlike in xsf, try double-double for short polynomials near a pole.
-        if b < 0.0 && (2..=CCHG_TRIAL_TERMS).contains(&m) {
-            let trunc = if b > f64::from(i32::MIN) {
-                pole
-            } else {
-                b.trunc()
-            };
-            let d = trunc - b;
-            if d > 0.0 && (d <= 0.01 || 1.0 - d <= 0.01) {
-                // Here the term mass is at most exp(1/2), so |M| >= 2 - exp(1/2).
-                let checked = if b <= a && z.l1_norm() <= 0.5 {
-                    cchg_poly(a, b, z, m)
-                } else {
-                    cchg_pole_poly_dd(a, b, z, m)
-                };
-                if let Some(sum) = checked {
-                    return sum;
-                }
-            }
+        // For b <= a, the quadratic's terms share a quadrant if |Im z| <= Re z.
+        if b < 0.0
+            && !(m == 2 && b <= a && z.re >= z.im.abs())
+            && (2..=CCHG_TRIAL_TERMS).contains(&m)
+        {
+            return cchg_terminating_checked(a, b, z, m);
         }
-        let mut cr = C64::ONE;
-        chg = C64::ONE;
-        for k in 1..=m {
-            let n = f64::from(k - 1);
-            cr = cr * (a + n) / f64::from(k) / (b + n) * z;
-            chg += cr;
-        }
+        chg = cchg_terminating::<false>(a, b, z, m).0;
     } else {
         let (original_a, original_z) = (a, z);
         let mut neg_b_series = None;
@@ -697,6 +677,34 @@ impl Mul for ComplexDd {
     fn mul(self, rhs: Self) -> Self {
         self.mul_components(rhs.0, rhs.1)
     }
+}
+
+#[allow(clippy::inline_always)]
+#[inline(always)] // Avoid an extra call on short terminating polynomials.
+fn cchg_terminating<const TRACK_MASS: bool>(a: f64, b: f64, z: C64, degree: i32) -> (C64, f64) {
+    let (mut term, mut sum, mut mass) = (C64::ONE, C64::ONE, 1.0);
+    for k in 1..=degree {
+        let n = f64::from(k - 1);
+        term = term * (a + n) / f64::from(k) / (b + n) * z;
+        sum += term;
+        if TRACK_MASS {
+            mass += term.l1_norm();
+        }
+    }
+    (sum, mass)
+}
+
+#[cold]
+fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
+    let (sum, mass) = cchg_terminating::<true>(a, b, z, degree);
+    // Cancel (8m + 4)u from the mass-based estimate and the budget 2^7 * (8m + 4)u * |sum|_inf.
+    // Unlike in xsf, retry sums that exceed the roundoff budget.
+    if (!mass.is_finite() || mass > CCHG_CANCELLATION_LIMIT * sum.linf_norm())
+        && let Some(checked) = cchg_pole_poly_dd(a, b, z, degree)
+    {
+        return checked;
+    }
+    sum
 }
 
 #[cold]
@@ -1298,7 +1306,8 @@ fn hyp1f1_series<const NEG_B_TRIAL: bool>(
 /// The error is bounded for `a >= 1` and `b > 0` and estimated otherwise. Returns `None` if the
 /// series doesn't converge within 100000 terms (a cost bound). A negative-`b` trial can return
 /// a partial sum once its error rules out skipping the recurrence and its tail is bounded.
-/// For a terminating sum, `degree` gives the last index and `abs_z / (n+1)` bounds `|q_n|`.
+/// For a terminating sum, `degree` gives the last index. The caller must bound `|q_n|` by
+/// `abs_z / (n+1)`, as with `abs_z = |z|` when `b <= a`.
 ///
 /// The error estimate (to first order in `u = T::EPS / 2`) is the sum of:
 /// - the tail after the last term `t_N`: `|t_N| |q_N| / (1 - |q_N|)`, which bounds the tail when
