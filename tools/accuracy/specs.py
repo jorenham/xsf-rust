@@ -8826,10 +8826,8 @@ add(
     r_hyp1f1,
     D(U(-20, 20), U(-20, 20), U(-50, 50), n=5000),
     D(LU(1e-3, 1e3, 0), LU(1e-3, 1e3, 0), LU(1e-3, 1e3, 0), n=2000),
-    *(
-        hyp1f1_terminating("x", U(-50, 50), 2000, adjacent=adjacent)
-        for adjacent in (False, True)
-    ),
+    hyp1f1_terminating("x", U(-50, 50), 2000, adjacent=False),
+    hyp1f1_terminating("x", U(-50, 50), 2000, adjacent=True),
     timeout=60,
     note="zeros_c",
 )
@@ -8988,10 +8986,8 @@ add(
     "a b re im",
     c_hyp1f1,
     D(U(-10, 10), U(-10, 10), U(-20, 20), U(-20, 20), n=2000),
-    *(
-        hyp1f1_terminating("re im", U(-20, 20), 1500, adjacent=adjacent)
-        for adjacent in (False, True)
-    ),
+    hyp1f1_terminating("re im", U(-20, 20), 1500, adjacent=False),
+    hyp1f1_terminating("re im", U(-20, 20), 1500, adjacent=True),
     complex=True,
     timeout=60,
 )
