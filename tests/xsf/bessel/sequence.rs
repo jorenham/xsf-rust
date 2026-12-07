@@ -33,7 +33,7 @@ fn bessel_sequence_families() {
         for (i, value) in values.into_iter().enumerate() {
             let expected = scalar(v + i as f64, z);
             assert!(expected.is_finite());
-            assert_close(value, expected, 2e-13, (v + i as f64, z));
+            assert_close(value, expected, 1.8e-13, (v + i as f64, z));
         }
         assert_close(values[1], arb, 2e-13, (v + 1.0, z));
     }
@@ -110,7 +110,7 @@ fn bessel_sequence_real_arguments() {
             assert_eq!(one(v, x)[0].to_bits(), scalar(v, x).to_bits());
             for (i, value) in seq(v, x).into_iter().enumerate() {
                 let expected = scalar(v + i as f64, x);
-                let rtol = if expected.is_normal() { 2e-13 } else { 0.0 };
+                let rtol = if expected.is_normal() { 1.8e-13 } else { 0.0 };
                 assert_close(value, expected, rtol, (v, i, x));
             }
         }
@@ -130,7 +130,7 @@ fn bessel_sequence_real_arguments() {
 fn bessel_sequence_large_argument_dispatch() {
     assert_cases(
         |(v, z)| bessel_j_seq::<50, _>(v, z)[0],
-        2e-15,
+        1.8e-15,
         // Arb at the binary64 inputs and order.
         &[((40.0, c64(3600.0, 2.0)), c64(0.033_830_312_059_936_724, 0.035_525_304_343_833_25))],
     );
@@ -140,7 +140,7 @@ fn bessel_sequence_large_argument_dispatch() {
 fn bessel_sequence_hankel_uniform_dispatch() {
     assert_cases(
         |(v, z)| bessel_ye_seq::<50, _>(v, z)[49],
-        2.5e-14,
+        2.25e-14,
         // Arb at the binary64 inputs and order.
         &[((48.1, c64(57.0, 1e-10)), c64(-1_949_108_441_475.870_4, 267.884_762_067_169_5))],
     );
@@ -150,7 +150,7 @@ fn bessel_sequence_hankel_uniform_dispatch() {
 fn bessel_sequence_scaled_j_turning_point() {
     assert_cases(
         |(v, z)| bessel_je_seq::<50, _>(v, z)[37],
-        1e-13,
+        9e-14,
         // Arb at the binary64 inputs and order.
         &[((800.1, c64(850.0, 0.001)), c64(0.050_739_653_033_984_596, -8.073_264_514_222_089e-6))],
     );
@@ -160,7 +160,7 @@ fn bessel_sequence_scaled_j_turning_point() {
 fn bessel_sequence_scaled_j_uniform_seeds() {
     assert_cases(
         |(v, x, i)| bessel_je_seq::<10, _>(v, c64(x, 1.0))[i],
-        8e-14,
+        7.2e-14,
         // Arb at the binary64 inputs and orders.
         &[
             ((820.1, 850.0, 7), c64(-0.019_801_464_638_172_894, -0.001_689_455_444_054_624_7)),
@@ -173,7 +173,7 @@ fn bessel_sequence_scaled_j_uniform_seeds() {
 fn bessel_sequence_scaled_j_uni1_seeds() {
     assert_cases(
         |(v, z)| bessel_je_seq::<30, _>(v, z)[19],
-        1.5e-14,
+        1.35e-14,
         // Arb at order 119 and the binary64 argument.
         &[((100.0, c64(1.0, 700.0)), c64(-5.269_131_684_823_752e-7, -3.282_551_189_499_802e-7))],
     );
@@ -226,7 +226,7 @@ fn bessel_sequence_range_errors() {
         for (i, value) in bessel_je_seq::<10, _>(800.1, z).into_iter().enumerate() {
             let expected = bessel_je(800.1 + i as f64, z);
             assert!(expected.is_finite());
-            assert_close(value, expected, 2e-12, (800.1 + i as f64, z));
+            assert_close(value, expected, 1.8e-12, (800.1 + i as f64, z));
         }
     }
 
@@ -244,6 +244,6 @@ fn bessel_sequence_range_errors() {
     for (i, value) in bessel_ke_seq::<4, _>(0.5, z).into_iter().enumerate() {
         let expected = bessel_ke(0.5 + i as f64, z);
         assert!(expected.is_finite());
-        assert_close(value, expected, 2e-13, (0.5 + i as f64, z));
+        assert_close(value, expected, 1.8e-13, (0.5 + i as f64, z));
     }
 }
