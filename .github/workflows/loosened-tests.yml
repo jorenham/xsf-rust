@@ -6,6 +6,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
+# zizmor: ignore[concurrency-limits]
 # no concurrency group: events often arrive together (opened and labeled, restacks), and
 # cancelling the latest run of a required check can block merging
 
