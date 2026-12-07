@@ -1,5 +1,9 @@
 // ported from `scipy/special/_boxcox.pxd`
 
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+
+// Use the product residual when cancellation leaves at most 1/16 of the unit base.
+const CANCELLING_LAMBDA_Y: f64 = -1.0 + 1.0 / 16.0;
 const MIN_ABS_LAMBDA: f64 = 1e-19;
 const MAX_ABS_LAMBDA: f64 = 1e+273;
 const MIN_ABS_LOG_X: f64 = 1e-289;
@@ -26,23 +30,7 @@ const SQRT_F64_MIN_POSITIVE: f64 = 1.49e-154;
 #[must_use]
 #[inline]
 pub fn boxcox(x: f64, lambda: f64) -> f64 {
-    // if lmbda << 1 and x.ln() < 1.0, the lmbda*x.ln() product can lose
-    // precision, furthermore, expm1(x) == x for x < eps.
-    // For f64, the range of log is -744.44 to +709.78, with eps being
-    // the smallest value produced. This range means that we will have
-    // abs(lmbda)*x.ln() < eps whenever abs(lmbda) <= eps/-log(min double)
-    // which is ~2.98e-19.
-    let abs_lambda = lambda.abs();
-    if abs_lambda < MIN_ABS_LAMBDA {
-        return x.ln();
-    }
-
-    let lambda_log_x = lambda * x.ln();
-    if lambda_log_x < LOG_F64_MAX {
-        lambda_log_x.exp_m1() / lambda
-    } else {
-        1.0_f64.copysign(lambda) * (lambda_log_x - abs_lambda.ln()).exp() - 1.0 / lambda
-    }
+    boxcox_from_log(x.ln(), lambda)
 }
 
 /// Box-Cox transformation of 1 + `x`
@@ -63,13 +51,18 @@ pub fn boxcox(x: f64, lambda: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn boxcox1p(x: f64, lambda: f64) -> f64 {
-    // The argument given above in boxcox applies here with the modification
-    // that the smallest value produced by log1p is the minimum representable
-    // value, rather than eps.  The second condition here prevents underflow
-    // when log1p(x) is < eps.
-    let log_x = x.ln_1p();
+    boxcox_from_log(x.ln_1p(), lambda)
+}
+
+fn boxcox_from_log(log_x: f64, lambda: f64) -> f64 {
+    // The linear limit also avoids underflow of lambda * log1p(x) for tiny x.
     let abs_lambda = lambda.abs();
     if abs_lambda < MIN_ABS_LAMBDA || (abs_lambda < MAX_ABS_LAMBDA && log_x.abs() < MIN_ABS_LOG_X) {
+        // Unlike in xsf, use the endpoint formula for positive lambda.
+        if log_x == f64::NEG_INFINITY {
+            let denominator = if lambda > 0.0 { lambda } else { 0.0 };
+            return -1.0 / denominator;
+        }
         return log_x;
     }
 
@@ -79,6 +72,37 @@ pub fn boxcox1p(x: f64, lambda: f64) -> f64 {
     } else {
         1.0_f64.copysign(lambda) * (lambda_log_x - abs_lambda.ln()).exp() - 1.0 / lambda
     }
+}
+
+// Unlike in xsf, keep the product residual and use extra precision near lambda*y = -1.
+fn inv_boxcox_boundary(y: f64, lambda: f64, product: f64, offset: f64) -> f64 {
+    // Allow one bit of headroom past the half-subnormal rounding threshold.
+    const SATURATION: f64 = 1076.0 * core::f64::consts::LN_2;
+    if product < -1.0 {
+        return f64::NAN;
+    }
+    // Sterbenz gives the exact difference from one, and FMA recovers the product tail.
+    let base = Dd::new(1.0 + product) + lambda.mul_add(y, -product);
+    let log_base = base.hi.ln();
+    let log_power = log_base / lambda;
+    if offset == 1.0 && log_power.abs() < 1.0 {
+        return (log_power + (base.lo / base.hi) / lambda).exp_m1();
+    }
+    if !(-SATURATION..=SATURATION).contains(&log_power) {
+        return log_power.exp() - offset;
+    }
+
+    // Round only once near overflow or underflow.
+    if log_power.abs() >= -f64::MIN_POSITIVE.ln() {
+        return crate::ext::exp_rounded(base.log() / lambda) - offset;
+    }
+
+    // Correct the power for the rounding of the base and of the reciprocal.
+    let exponent = 1.0 / lambda;
+    let lo = (-exponent).mul_add(lambda, 1.0) / lambda;
+    let correction = exponent * (base.lo / base.hi) + lo * log_base;
+    let power = base.hi.powf(exponent);
+    power * correction + (power - offset)
 }
 
 /// Inverse of the Box-Cox transformation
@@ -101,6 +125,9 @@ pub fn inv_boxcox(y: f64, lambda: f64) -> f64 {
     }
 
     let lambda_y = lambda * y;
+    if lambda_y <= CANCELLING_LAMBDA_Y {
+        return inv_boxcox_boundary(y, lambda, lambda_y, 0.0);
+    }
     let log_term = if lambda_y < f64::MAX {
         lambda_y.ln_1p()
     } else {
@@ -133,6 +160,9 @@ pub fn inv_boxcox1p(y: f64, lambda: f64) -> f64 {
         return y.exp_m1();
     }
 
+    if lambda_y <= CANCELLING_LAMBDA_Y {
+        return inv_boxcox_boundary(y, lambda, lambda_y, 1.0);
+    }
     let log_term = if lambda_y < f64::MAX {
         lambda_y.ln_1p()
     } else {
