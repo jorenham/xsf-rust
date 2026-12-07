@@ -6,6 +6,7 @@ Usage (from tools/):
     uv run pytest accuracy/test_fuzz_diff.py
 """
 
+import argparse
 import cmath
 import contextlib
 import io
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Final
 from unittest import mock
 
+import domain_diff as dd
 import flint
 import fuzz_diff as fd
 import mpmath as mp
@@ -40,6 +42,23 @@ while read -r f x; do
 done
 printf %s "$out"
 """
+PFQ_ARGS: Final = (0.5, 0.5, -1.0)
+
+
+def pfq_dump(path: Path, result: str, *, other: str = "1") -> Path:
+    path.write_text(
+        FAKE.replace(
+            '  out="$out$x',
+            f"""\
+  case $x in
+    "0.5 0.5 -1.0") x={result} ;;
+    *) x={other} ;;
+  esac
+  out="$out$x""",
+        )
+    )
+    path.chmod(0o755)
+    return path
 
 
 def kind(line: Line, base: Value, head: Value) -> str:
@@ -259,6 +278,47 @@ def test_side_timeout() -> None:
 
             with mock.patch.object(fd, "_value", times_out):
                 assert fd._ref(line) == "timeout", (line, p)
+
+
+def test_none_nan_change() -> None:
+    spec = specs.BY_NAME["hyppfq#2f0"]
+    lines: list[Line] = [("hyppfq2", PFQ_ARGS)]
+    with tempfile.TemporaryDirectory() as tmp:
+        exes = [pfq_dump(Path(tmp) / s, s) for s in ("None", "NaN")]
+        b, h = [fd.evaluate(exe, lines) for exe in exes]
+        assert isinstance(b, list) and isinstance(h, list)
+        assert fd.differ(b[0], h[0], fd.RTOL)
+        assert fd.judge(b[0], h[0], fd.REJECTED)[0] == "regressed"
+        assert fd.judge(h[0], b[0], fd.REJECTED)[0] == "improved"
+
+        pool = mock.Mock(**{"starmap.return_value": [[PFQ_ARGS]]})
+        opts = argparse.Namespace(seed=0, points=1, phase="accuracy", max_refs=0)
+        forward = dd.compare(spec, exes, pool, opts)
+        reverse = dd.compare(spec, exes[::-1], pool, opts)
+        assert forward.failed and forward.rows[0][-1] == "f"
+        assert forward.rows[0][3:5] == ["0", "0"]
+        assert [line.split("\t")[-1] for _, line in forward.flagged] == ["None -> NaN"]
+        assert not reverse.failed and reverse.rows[0][-1] == ""
+        assert reverse.rows[0][3:5] == ["1", "0"]
+        assert [line.split("\t")[-1] for _, line in reverse.flagged] == ["NaN -> None"]
+
+
+def test_reference_budget() -> None:
+    spec = specs.BY_NAME["hyppfq#2f0"]
+    numeric = (0.5, 0.5, -2.0)
+    pool = mock.Mock(**{"map.return_value": [["1", None]]})
+    # This seed puts the None/NaN pair first in the unfiltered reference order.
+    opts = argparse.Namespace(seed=1, cases=2, max_refs=1)
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        mock.patch.object(fd, "NEAR_ROUNDS", 0),
+        mock.patch.object(fd.Mutator, "__call__", side_effect=[PFQ_ARGS, numeric]),
+    ):
+        base = pfq_dump(Path(tmp) / "base", "None")
+        head = pfq_dump(Path(tmp) / "head", "NaN", other="0")
+        row, worse = fd.fuzz(spec, [base, head], pool, opts)
+        pool.map.assert_called_once_with(fd.ref, [(spec.name, numeric)], chunksize=1)
+        assert row[:3] == [2, 2, 2] and len(worse) == 2
 
 
 def setup_module() -> None:

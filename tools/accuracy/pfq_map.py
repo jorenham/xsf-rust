@@ -70,8 +70,11 @@ MAP_DOMAINS: Final = {False: 100, True: 101}
 EPS: Final = 2.0**-52
 NONE_COLOR: Final = "0.8"
 NOREF_COLOR: Final = "tan"
+NAN_COLOR: Final = "magenta"
 
 type Grid = np.ndarray[tuple[int, int], np.dtype[np.float64]]
+type Mask = np.ndarray[tuple[int, int], np.dtype[np.bool_]]
+type Panel = tuple[Grid, Grid, Mask]
 
 
 def inputs(
@@ -109,18 +112,22 @@ def inputs(
 
 def grids(
     pts: list[tuple[int, int, accuracy.Args]],
-    ys: list[complex],
+    ys: list[accuracy.DumpValue],
     refs: list[accuracy.Ref | str],
-) -> tuple[Grid, Grid]:
+) -> Panel:
     """The geometric mean of the errors in eps of each bin, as in `accuracy.stats` (NaN where it
     has no inputs, all are `None`, or the others have no reference or an infinite error), and the
-    share of `None` (NaN where it has no inputs)."""
+    share of `None` (NaN where it has no inputs), and the bins containing `Some(NaN)`."""
     errs: dict[tuple[int, int], list[float]] = {}
     nones: dict[tuple[int, int], list[bool]] = {}
+    nans = np.zeros((S_BINS, NCOLS), dtype=np.bool_)
     for (i, j, _), y, ref in zip(pts, ys, refs, strict=True):
-        # (the dump program writes NaN for `None`, and `hyppfq` is only NaN where complex)
-        nones.setdefault((i, j), []).append(math.isnan(y.real))
-        if not math.isnan(y.real) and not isinstance(ref, str):
+        nones.setdefault((i, j), []).append(y == accuracy.UNSUPPORTED)
+        if y == accuracy.UNSUPPORTED:
+            continue
+        if math.isnan(y.real):
+            nans[j, i] = True
+        elif not isinstance(ref, str):
             errs.setdefault((i, j), []).append(accuracy.error(y, ref))
     err = np.full((S_BINS, NCOLS), np.nan)
     none = np.full((S_BINS, NCOLS), np.nan)
@@ -130,11 +137,11 @@ def grids(
             err[j, i] = stats[1] / EPS
     for (i, j), ns in nones.items():
         none[j, i] = sum(ns) / len(ns)
-    return err, none
+    return err, none, nans
 
 
 def plot(
-    panels: dict[tuple[int, int], tuple[Grid, Grid]],
+    panels: dict[tuple[int, int], Panel],
     ps: range,
     none: bool,
     title: str,
@@ -179,7 +186,7 @@ def plot(
             ax.set_facecolor(NONE_COLOR)
             ax.text(0, (S_MIN + S_MAX) / 2, "None", ha="center", va="center")
             continue
-        err_all, share_all = panels[p, q]
+        err_all, share_all, nans = panels[p, q]
         # (under the images: what they leave blank right of the grid, such as for p != q + 1)
         ax.axvspan(
             X_MAX,
@@ -195,18 +202,24 @@ def plot(
             err, share = err_all[:, cols], share_all[:, cols]
             if none:
                 im = ax.imshow(share, cmap=cmap, norm=norm, **kw)
-                continue
-            for color, mask in [
-                (NONE_COLOR, share == 1),
-                (NOREF_COLOR, np.isnan(err) & (share < 1)),
-            ]:
-                ax.imshow(
-                    np.where(mask, 1.0, np.nan), cmap=ListedColormap([color]), **kw
+            else:
+                for color, mask in [
+                    (NONE_COLOR, share == 1),
+                    (NOREF_COLOR, np.isnan(err) & (share < 1)),
+                ]:
+                    ax.imshow(
+                        np.where(mask, 1.0, np.nan), cmap=ListedColormap([color]), **kw
+                    )
+                # (saturated at the outer levels)
+                im = ax.imshow(
+                    np.clip(err, levels[0], levels[-1]), cmap=cmap, norm=norm, **kw
                 )
-            # (saturated at the outer levels)
-            im = ax.imshow(
-                np.clip(err, levels[0], levels[-1]), cmap=cmap, norm=norm, **kw
-            )
+            if nans[:, cols].any():
+                ax.imshow(
+                    np.where(nans[:, cols], 1.0, np.nan),
+                    cmap=ListedColormap([NAN_COLOR]),
+                    **kw,
+                )
         ax.set_xlim(-X_MAX, xs[-1] + POINT_WIDTH)
     ticks = [-X_MAX, Z_MIN, 0, -Z_MIN, X_MAX]
     labels = [
@@ -233,6 +246,8 @@ def plot(
     bar = fig.colorbar(im, ax=axes, label=label, shrink=0.5)
     if not none:
         bar.set_ticks(levels, labels=[f"{v:.0f}" for v in levels])
+    if any(nans.any() for _, _, nans in panels.values()):
+        keys.append((NAN_COLOR, "Some(NaN)"))
     handles = [Patch(facecolor=c, edgecolor="0.5", label=t) for c, t in keys]
     handles.append(
         Patch(facecolor="0.95", edgecolor="0.7", hatch="////", label="not sampled")
@@ -262,7 +277,7 @@ def main() -> None:
         if pq[0] in ps
     }
     lines = [(f"hyppfq{p}", args) for ((p, _), _), xs in pts.items() for *_, args in xs]
-    ys = iter(accuracy.run([*accuracy.build_rust(), "xsf"], lines))
+    ys = iter(accuracy.run_dump([*accuracy.build_rust(), "xsf"], lines))
     jobs = [
         accuracy.Job(
             specs.BY_NAME[SPECS[pq]], MAP_DOMAINS[int_diff], [a for *_, a in xs]
@@ -276,7 +291,9 @@ def main() -> None:
     }
     # the color levels of the error in eps: powers of 4 up to the largest bin of all maps, but at
     # most 2^52, where no digits are left
-    top = min(max(np.nanmax(err, initial=1.0) for err, _ in panels.values()), 2.0**52)
+    top = min(
+        max(np.nanmax(err, initial=1.0) for err, _, _ in panels.values()), 2.0**52
+    )
     levels = [1.0, 4.0]
     while levels[-1] < top:
         levels.append(4 * levels[-1])

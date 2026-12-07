@@ -15,14 +15,17 @@ Steps:
    sum of others, and imaginary parts set to signed zeros or tiny values. Skip a spec if a
    revision lacks its function, or times out or crashes (other than by a panic) on it.
 3. Flag the inputs whose results differ by more than `RTOL` or in the sign of a zero, or where
-   one revision panics. Repeat 2 and 3 for `NEAR_ROUNDS` rounds of `--cases` mutants of the
-   flagged inputs (else of those whose results differ at all, else of new samples).
-4. Compute the references of at most `--max-refs` flagged inputs per spec (those with a panic
-   first), with Arb where `ARB` has the function, else as `accuracy.py` does, and compare the
-   errors of both revisions (see `judge`).
+   only one revision panics or returns `None`. Repeat 2 and 3 for `NEAR_ROUNDS` rounds of
+   `--cases` mutants of the flagged inputs (else of those whose results differ at all, else of
+   new samples).
+4. Compute the references of at most `--max-refs` flagged inputs that need one per spec (those
+   with a panic first), with Arb where `ARB` has the function, else as `accuracy.py` does, and
+   compare the errors of both revisions (see `judge`).
 5. Print the counts, write the regressions to a new `.cache/fuzz-diff-*.tsv`, and exit with 1 if
    there are any (including a timeout or crash of the head alone).
 
+A dump of a revision before the `None` marker prints NaN for `None`, so a comparison with one
+can show changes between `None` and NaN that did not happen, or miss real ones.
 `test_fuzz_diff.py` checks the references and verdicts of known hard cases.
 """
 
@@ -97,7 +100,7 @@ KINDS: Final = (
 )
 
 type Line = tuple[str, accuracy.Args]
-type Value = complex | None  # None for a panic
+type Value = accuracy.DumpValue | None  # Python None for a panic
 
 
 def _hyp1f1_c(a: flint.arb, b: flint.arb, re: flint.arb, im: flint.arb) -> flint.acb:
@@ -213,7 +216,9 @@ def run(exe: Path, lines: list[Line]) -> list[Value]:
     while len(out) < len(lines):
         try:
             todo = lines[len(out) :]
-            out += accuracy.run([str(exe), "xsf"], todo, deadline - time.monotonic())
+            out += accuracy.run_dump(
+                [str(exe), "xsf"], todo, deadline - time.monotonic()
+            )
         except subprocess.CalledProcessError as e:
             # (also if it dies without unwinding, e.g. by a signal)
             if "unknown function" in e.stderr or e.returncode != PANIC:
@@ -294,9 +299,9 @@ class Mutator:
 
 def differ(x: Value, y: Value, rtol: float) -> bool:
     """Whether a part of two results differs by more than `rtol` (relative to the larger) or in
-    the sign of a zero, or only one is a panic."""
-    if x is None or y is None:
-        return (x is None) != (y is None)
+    the sign of a zero, or only one is a panic or an unsupported result."""
+    if x is None or y is None or x == accuracy.UNSUPPORTED or y == accuracy.UNSUPPORTED:
+        return x != y
     x, y = complex(x), complex(y)
     return not all(
         (
@@ -525,11 +530,26 @@ def _zeros(z: complex, r: accuracy.Ref) -> bool:
     )
 
 
+def none_nan_verdict(x: Value, y: Value) -> str | None:
+    if x == accuracy.UNSUPPORTED and y is not None and y != x and cmath.isnan(y):
+        return "regressed"
+    if y == accuracy.UNSUPPORTED and x is not None and x != y and cmath.isnan(x):
+        return "improved"
+    return None
+
+
+def show_value(y: Value) -> str:
+    return "panic" if y is None else str(y) if y == accuracy.UNSUPPORTED else repr(y)
+
+
 def judge(x: Value, y: Value, r: accuracy.Ref | str | None) -> tuple[str, float, float]:
     """The kind (see `KINDS`) of the results of the base and the head, with their errors; a
     panic counts as a NaN, which is right only for `REJECTED`. If both are right, but only one
-    has the zeros of the reference (see `_zeros`), the other is wrong."""
-    x, y = (math.nan if v is None else v for v in (x, y))
+    has the zeros of the reference (see `_zeros`), the other is wrong. A change between
+    `None` and a returned NaN has a verdict without a reference."""
+    if kind := none_nan_verdict(x, y):
+        return kind, math.inf, math.inf
+    x, y = (math.nan if v is None or v == accuracy.UNSUPPORTED else v for v in (x, y))
     nan = [cmath.isnan(v) for v in (x, y)]
     if r == REJECTED:
         eb, eh = (0.0 if n else math.inf for n in nan)
@@ -591,7 +611,10 @@ def fuzz(
         )
     # those with a panic first: it is a regression only where the function has a value (not
     # where it rejects the input)
-    todo = sorted(flagged, key=lambda i: (None not in (base[i], head[i]), rng.random()))
+    todo = sorted(
+        (i for i in flagged if not none_nan_verdict(base[i], head[i])),
+        key=lambda i: (None not in (base[i], head[i]), rng.random()),
+    )
     todo = todo[: opts.max_refs]
     tasks = [(spec.name, lines[i][1]) for i in todo]
     refs = dict(zip(todo, pool.map(ref, tasks, chunksize=1), strict=True))
@@ -604,7 +627,7 @@ def fuzz(
         if kind == "regressed":
             v = r[0] if isinstance(r, list) else r
             v = " ".join(v) if isinstance(v, list) else v or ""
-            show = ["panic" if u is None else repr(u) for u in (x, y)]
+            show = [show_value(u) for u in (x, y)]
             cols = [spec.name, " ".join(map(repr, lines[i][1])), *show, v]
             worse.append((eh, "\t".join([*cols, f"{eb:.1e}", f"{eh:.1e}"])))
     return [len(lines), len(flagged), *(count[k] for k in KINDS)], worse

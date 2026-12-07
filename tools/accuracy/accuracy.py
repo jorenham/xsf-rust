@@ -51,7 +51,7 @@ from dataclasses import dataclass
 from operator import itemgetter
 from pathlib import Path
 from types import CodeType, FrameType
-from typing import Final, NamedTuple, Never
+from typing import Final, Literal, NamedTuple, Never
 
 import flint
 import mpmath as mp
@@ -71,7 +71,9 @@ DBL_MAX: Final = sys.float_info.max
 # the f64 errors in the table, but above the rounding to the 30 digits that the cache keeps
 ARB_TOL: Final = 1e-20
 
+UNSUPPORTED: Final = "None"
 type Args = tuple[float, ...]
+type DumpValue = complex | Literal["None"]
 # [value, scale or None], where the value is [real, imaginary] for a complex function
 type Ref = list[str | list[str] | None]
 type Stats = tuple[float, float | None, int]
@@ -199,16 +201,26 @@ def feed(cmd: list[str], inp: str, timeout: float | None = None) -> str:
 def run(
     cmd: list[str], lines: list[tuple[str, Args]], timeout: float | None = None
 ) -> list[complex]:
-    """Feed lines to a dump program; return the f64 (or complex) results."""
+    """Return numeric results for the accuracy and test tables, with NaN for `None`."""
+    return [math.nan if y == UNSUPPORTED else y for y in run_dump(cmd, lines, timeout)]
+
+
+def run_dump(
+    cmd: list[str], lines: list[tuple[str, Args]], timeout: float | None = None
+) -> list[DumpValue]:
+    """Feed lines to a dump program; return its per-input results."""
     res = parse(dump(cmd, lines, timeout))
     assert len(res) == len(lines), (cmd, len(res), len(lines))
     return res
 
 
-def parse(out: str) -> list[complex]:
-    """The f64 (or complex) results in the output of a dump program, one per line."""
-    res: list[complex] = []
+def parse(out: str) -> list[DumpValue]:
+    """The real, complex or unsupported results of a dump program, one per line."""
+    res: list[DumpValue] = []
     for line in out.splitlines():
+        if line == UNSUPPORTED:
+            res.append(UNSUPPORTED)
+            continue
         re_im = [float(s) for s in line.split()]
         res.append(re_im[0] if len(re_im) == 1 else complex(*re_im))
     return res

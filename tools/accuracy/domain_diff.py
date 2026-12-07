@@ -12,26 +12,29 @@ selected specs, with the same inputs per domain as the full selection.
 
 Both revisions are evaluated with the dump programs of `fuzz_diff.py`. The references (as
 `fuzz_diff.ref`) of all inputs whose results differ and are of (a) or (b), and of a sample of
-at most `--max-refs` of the other differing inputs, are cached by input in `.cache/domain-diff/`.
-Above that limit, the sample keeps the inputs with the smallest hashes of the domain seed and
-the input's index within that domain. An input in the sample got better or worse if
-`fuzz_diff.verdict` says so and one of its errors is at least `ACCURATE`. The peak errors are
-those of the sample. The table has a row per domain, and `.cache/domain-diff.tsv` has the inputs
-that got worse, fail, panic, or whose reference failed.
+at most `--max-refs` of the other inputs that need a reference, are cached by input in
+`.cache/domain-diff/`. Above that limit, the sample keeps the inputs with the smallest hashes of
+the domain seed and the input's index within that domain. An input in the sample got better or
+worse if `fuzz_diff.verdict` says so and one of its errors is at least `ACCURATE`. The "better"
+column also counts NaN to `None` changes. The peak errors are those of the sample. The table has
+a row per domain, and `.cache/domain-diff.tsv` has the inputs that got worse, fail, panic, change
+between `None` and NaN, or whose reference failed.
+A dump of a revision before the `None` marker prints NaN for `None` (see `fuzz_diff.py`).
 
 Exit with 1 if a domain has
 
-- (a) a base result that is neither NaN nor a panic (so an infinity counts), with a base error
-  of at most `NAN_BASE`, and a head result that is NaN or a panic,
-- (b) a base NaN (not a panic) and a head result that is neither NaN nor a panic (so a wrong
-  infinity counts), with a head error above `NAN_HEAD`,
-- (c) a net loss: `worse - better > SIGMAS * sqrt(worse + better)`; a heuristic of a sign test
-  with more than `SIGMAS` standard deviations, so that a loss in one domain fails whatever the
-  gains in the others, but a few losses among many gains do not (the inputs of one Sobol net
-  are not independent),
+- (a) a base value (including infinity) with a base error of at most `NAN_BASE`, and a head
+  result that is NaN, `None` or a panic,
+- (b) a base NaN or `None` and a head value (including infinity) with a head error above
+  `NAN_HEAD`,
+- (c) a net loss in the reference sample, where `worse - better > SIGMAS * sqrt(worse + better)`.
+  This approximates a sign test with more than `SIGMAS` standard deviations. A loss in one
+  domain fails whatever the gains in the others, but a few losses among many gains do not
+  (the inputs of one Sobol net are not independent),
 - (d) a new panic,
 - (e) a sampled pair with a finite head error above `LARGE_ERROR` and at least `LARGE_FACTOR`
-  times the base error, or with base error below 1 and head error at least 1.
+  times the base error, or with base error below 1 and head error at least 1,
+- (f) a base `None` and a head NaN.
 
 Otherwise exit with 2 if a comparison could not be made: a spec was skipped (a revision that
 failed, e.g. unsupported or timed out; a timeout is retried once if the other revision
@@ -121,8 +124,8 @@ COLUMNS: Final = (
     "better",
     "worse",
     "peak",
-    "value -> NaN",
-    "NaN -> value",
+    "value -> NaN/None/panic",
+    "NaN/None -> value",
     "panics",
     "fails",
     "time",
@@ -221,17 +224,17 @@ def sample(name: str, i: int, n: int, seed: int) -> list[accuracy.Args]:
     return inputs
 
 
-def nan(y: Value) -> bool:
-    return y is not None and cmath.isnan(y)
+def missing(y: Value) -> bool:
+    return y == accuracy.UNSUPPORTED or (y is not None and cmath.isnan(y))
 
 
 def bad(y: Value) -> bool:
-    """NaN or a panic"""
-    return y is None or cmath.isnan(y)
+    """NaN, an unsupported result or a panic."""
+    return y is None or missing(y)
 
 
 def error(y: Value, r: accuracy.Ref) -> float:
-    return math.inf if y is None else accuracy.error(y, r)
+    return math.inf if y is None or y == accuracy.UNSUPPORTED else accuracy.error(y, r)
 
 
 def load(path: Path) -> dict[str, accuracy.Ref]:
@@ -500,9 +503,15 @@ def compare(
         # the differing inputs, the candidates of (a) and (b), and a sample of the others
         diff = [i for i in span if fuzz_diff.differ(b[i], h[i], 0.0)]
         COUNTS["with differences"] += bool(diff)
+        none_nan = {
+            i: kind for i in diff if (kind := fuzz_diff.none_nan_verdict(b[i], h[i]))
+        }
+        none_to_nan = [i for i, kind in none_nan.items() if kind == "regressed"]
+        nan_to_none = [i for i, kind in none_nan.items() if kind == "improved"]
         cand_a = [i for i in diff if not bad(b[i]) and bad(h[i])]
-        cand_b = [i for i in diff if nan(b[i]) and not bad(h[i])]
-        rest = [i for i in diff if i not in {*cand_a, *cand_b}]
+        cand_b = [i for i in diff if missing(b[i]) and not bad(h[i])]
+        candidates = {*cand_a, *cand_b, *none_nan}
+        rest = [i for i in diff if i not in candidates]
         rest = sorted(
             rest, key=lambda i: zlib.crc32(f"{seed}:{i - span.start}".encode())
         )[: opts.max_refs]
@@ -557,7 +566,9 @@ def compare(
         fails = "".join(
             c
             for c, bad in zip(
-                "abcde", (fail_a, fail_b, loss, panics, large), strict=True
+                "abcdef",
+                (fail_a, fail_b, loss, panics, large, none_to_nan),
+                strict=True,
             )
             if bad
         )
@@ -568,7 +579,7 @@ def compare(
                 spec.name,
                 desc,
                 f"{len(diff)} / {len(span)}",
-                str(better),
+                str(better + len(nan_to_none)),
                 str(worse),
                 peak,
                 str(len(cand_a)),
@@ -585,10 +596,12 @@ def compare(
             "a": fail_a,
             "b": fail_b,
             "panic": panics,
+            "None -> NaN": none_to_nan,
+            "NaN -> None": nan_to_none,
             "no ref": noref,
         }
         for i in sorted({i for v in labels.values() for i in v}):
-            show = ["panic" if y is None else repr(y) for y in (b[i], h[i])]
+            show = [fuzz_diff.show_value(y) for y in (b[i], h[i])]
             eb, eh = errs.get(i, (math.nan, math.inf))
             ref = json.dumps(refs[ids.index(i)][0]) if i in errs else "-"
             note = ", ".join(k for k, v in labels.items() if i in v)
