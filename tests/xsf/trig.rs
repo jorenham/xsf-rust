@@ -31,38 +31,40 @@ fn assert_close(actual: f64, expected: f64) {
 
 #[test]
 fn test_nan() {
-    for f in [
-        xsf::sinpi::<f64>,
-        xsf::cospi::<f64>,
-        xsf::sindg,
-        xsf::cosdg,
-        xsf::tandg,
-        xsf::cotdg,
-        xsf::cosm1,
-    ] {
-        assert!(f(f64::NAN).is_nan());
+    let (nan, inf) = (f64::NAN, f64::INFINITY);
+    xsref::assert_nan(xsf::sinpi::<f64>, &[nan, inf]);
+    xsref::assert_nan(xsf::cospi::<f64>, &[nan, -inf]);
+    xsref::assert_nan(xsf::cosm1, &[nan, inf]);
+    for f in [xsf::sindg, xsf::cosdg, xsf::tandg, xsf::cotdg] {
+        xsref::assert_nan(f, &[nan]);
     }
-    assert!(xsf::radian(f64::NAN, 0.0, 0.0).is_nan());
-    assert!(xsf::sinpi(f64::INFINITY).is_nan());
-    assert!(xsf::cospi(f64::NEG_INFINITY).is_nan());
-    assert!(xsf::cosm1(f64::INFINITY).is_nan());
+    xsref::assert_nan(|(d, m, s)| xsf::radian(d, m, s), &[(nan, 0.0, 0.0)]);
 }
 
 #[test]
 fn test_sinpi_cospi_exact() {
-    assert_eq!(xsf::sinpi(-0.0_f64).to_bits(), (-0.0_f64).to_bits());
-    assert_eq!(xsf::sinpi(0.5_f64), 1.0);
-    assert_eq!(xsf::sinpi(-0.5_f64), -1.0);
-    assert_eq!(xsf::sinpi(1.5_f64), -1.0);
+    xsref::assert_cases(
+        xsf::sinpi::<f64>,
+        0.0,
+        &[(-0.0, -0.0), (0.5, 1.0), (-0.5, -1.0), (1.5, -1.0)],
+    );
     assert_eq!(xsf::sinpi(1e300_f64), 0.0);
-    assert_eq!(xsf::cospi(0.0_f64), 1.0);
-    assert_eq!(xsf::cospi(-0.0_f64), 1.0);
-    assert_eq!(xsf::cospi(1.0_f64), -1.0);
-    assert_eq!(xsf::cospi(-3.0_f64), -1.0);
-    // never -0.0
-    for x in [0.5, -0.5, 2.5, -2.5, 1e15 + 0.5] {
-        assert_eq!(xsf::cospi(x).to_bits(), 0.0_f64.to_bits(), "cospi({x})");
-    }
+    xsref::assert_cases(
+        xsf::cospi::<f64>,
+        0.0,
+        &[
+            (0.0, 1.0),
+            (-0.0, 1.0),
+            (1.0, -1.0),
+            (-3.0, -1.0),
+            // never -0.0
+            (0.5, 0.0),
+            (-0.5, 0.0),
+            (2.5, 0.0),
+            (-2.5, 0.0),
+            (1e15 + 0.5, 0.0),
+        ],
+    );
 }
 
 #[test]
@@ -110,18 +112,21 @@ fn test_tandg_cotdg_exact() {
 #[test]
 fn test_tandg_cotdg_near_poles() {
     // mpmath reference values
-    let x = [89.999_999_999_9, 270.000_000_001];
-    let t = [572_947_570_131.580_4, -57_296_385_445.315_09];
-    xsref::np_assert_allclose!(&x.map(xsf::tandg), &t, rtol = 1e-15);
-
-    let x = [1e-10, 1e-15, -1e-300, 179.999_999_999_9];
-    let c = [
-        572_957_795_130.823_2,
-        5.729_577_951_308_232e16,
-        -5.729_577_951_308_232e301,
-        -573_029_000_997.147_8,
-    ];
-    xsref::np_assert_allclose!(&x.map(xsf::cotdg), &c, rtol = 1e-15);
+    xsref::assert_cases(
+        xsf::tandg,
+        1e-15,
+        &[(89.999_999_999_9, 572_947_570_131.580_4), (270.000_000_001, -57_296_385_445.315_09)],
+    );
+    xsref::assert_cases(
+        xsf::cotdg,
+        1e-15,
+        &[
+            (1e-10, 572_957_795_130.823_2),
+            (1e-15, 5.729_577_951_308_232e16),
+            (-1e-300, -5.729_577_951_308_232e301),
+            (179.999_999_999_9, -573_029_000_997.147_8),
+        ],
+    );
 }
 
 #[test]
