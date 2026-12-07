@@ -1,6 +1,6 @@
 //! Derivatives of Bessel functions
 use crate::utils::neg_one_pow;
-use crate::xsf::bessel::BesselArg;
+use crate::xsf::bessel::{BesselArg, hankel_2_with_max_order};
 
 /// Translated from <https://github.com/scipy/scipy/blob/9531cc5/scipy/special/_basic.py#L803-L814>
 #[inline]
@@ -123,5 +123,8 @@ pub fn hankel_1_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Comple
 #[doc(alias = "h2vp")]
 #[inline]
 pub fn hankel_2_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Complex<f64> {
-    bessel_diff_formula(v, n, |v| crate::hankel_2(v, z), -1.0)
+    let z = z.into();
+    // Continue only if all shifted orders satisfy the cutoff.
+    let max_order = v.abs() + f64::from(n);
+    bessel_diff_formula(v, n, |v| hankel_2_with_max_order(v, z, max_order), -1.0)
 }
