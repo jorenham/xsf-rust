@@ -9,8 +9,8 @@ the sampling depends on, as some samplers are slow (e.g. those that compute by m
 `--affected`, changes to the root manifest, lockfile or build script, or to the dump's manifest,
 Rust sources or build script (or its own lockfile, in older revisions), select all specs. Changes
 under `src/` select the specs that depend on the changed files (see `affected.py`). `--shard K/N`
-takes the K-th of N interleaved parts of the selected specs, with the same inputs per domain as the
-full selection.
+takes the K-th of N parts of the selected specs with about as many domains each, with the same
+inputs per domain as the full selection.
 
 Both revisions are evaluated with the dump programs of `fuzz_diff.py`. The references (as
 `fuzz_diff.ref`) of all inputs whose results differ and are of (a) or (b), and of a sample of at
@@ -463,25 +463,56 @@ class Comparison(NamedTuple):
     slow: bool
 
 
-def evaluate(side: str, exe: Path, lines: list[fuzz_diff.Line]) -> list[Value] | str:
+def evaluate(
+    side: str, exe: Path, lines: list[fuzz_diff.Line], chunks: int = 1
+) -> list[Value] | str:
+    """The results of `fuzz_diff.evaluate`, in up to `chunks` concurrent runs of every
+    `chunks`-th line (which spreads a slow domain), or the failure of a single run."""
+    n = max(1, min(chunks, len(lines)))
     with timed(f"{side} values (overlapping)"):
-        return fuzz_diff.evaluate(exe, lines)
+        with ThreadPoolExecutor(n) as threads:
+            parts = [lines[j::n] for j in range(n)]
+            res = list(threads.map(fuzz_diff.evaluate, [exe] * n, parts))
+        values: list[Value] = [None] * len(lines)
+        for j, ys in enumerate(res):
+            if isinstance(ys, str):
+                # (with the time budget and the failure of a single run)
+                return fuzz_diff.evaluate(exe, lines) if n > 1 else ys
+            values[j::n] = ys
+        return values
+
+
+def seeds(spec: specs.Spec, seed: str) -> list[int]:
+    """The seeds of the domains of `spec`."""
+    return [
+        zlib.crc32(f"{seed}:{spec.name}: {d.desc(spec.args)}".encode())
+        for d in spec.domains
+    ]
+
+
+def shards(chosen: list[specs.Spec], n: int) -> dict[str, int]:
+    """The shard of each spec, the one with the fewest domains so far, the largest first."""
+    loads = [0] * n
+    owner: dict[str, int] = {}
+    for s in sorted(chosen, key=lambda s: (-len(s.domains), s.name)):
+        owner[s.name] = loads.index(min(loads))
+        loads[owner[s.name]] += len(s.domains)
+    return owner
 
 
 def compare(
-    spec: specs.Spec, exes: list[Path], pool: Pool, opts: argparse.Namespace
+    spec: specs.Spec,
+    samples: list[list[accuracy.Args]],
+    exes: list[Path],
+    pool: Pool,
+    opts: argparse.Namespace,
 ) -> Comparison:
-    """The rows of the domains of `spec`, its flagged inputs (as TSV lines, with their head
-    errors), whether it fails, whether it is inconclusive, and whether it got slower."""
+    """The rows of the domains of `spec` with the inputs `samples`, its flagged inputs (as TSV
+    lines, with their head errors), whether it fails, whether it is inconclusive, and whether it
+    got slower."""
     lines: list[fuzz_diff.Line] = []
     spans: list[range] = []
     descs = [d.desc(spec.args) for d in spec.domains]
-    seeds = [zlib.crc32(f"{opts.seed}:{spec.name}: {d}".encode()) for d in descs]
-    # (in the worker processes, as some samplers compute their inputs, e.g. by mpmath)
-    tasks = [(spec.name, i, opts.points, seed) for i, seed in enumerate(seeds)]
-    # (without a chunksize, `Pool` divides by its size, which is briefly 0 while recycling workers)
-    with timed("sampling"):
-        samples = pool.starmap(sample, tasks, chunksize=1)
     for dom, xs in zip(spec.domains, samples, strict=True):
         spans.append(range(len(lines), len(lines) + len(xs)))
         lines += [(dom.call or spec.func, x) for x in xs]
@@ -489,9 +520,15 @@ def compare(
     res: list[list[Value] | str] = [[], []]
     if opts.phase != "timing":
         # (both revisions at once, so also timed together)
+        # (each in chunks, so that both together use about `--jobs` processes)
+        chunks = max(1, opts.jobs // len(exes))
         with timed("values (both sides, elapsed)"):
             with ThreadPoolExecutor() as threads:
-                res = list(threads.map(evaluate, SIDES, exes, [lines] * len(exes)))
+                res = list(
+                    threads.map(
+                        evaluate, SIDES, exes, [lines] * len(exes), [chunks] * len(exes)
+                    )
+                )
             # a timeout of one revision only is probably the load of the machine, so it gets a
             # retry
             timed_out = [y == "timeout" for y in res]
@@ -499,7 +536,7 @@ def compare(
                 isinstance(y, str) and y != "timeout" for y in res
             ):
                 i = timed_out.index(True)
-                res[i] = evaluate(SIDES[i], exes[i], lines)
+                res[i] = evaluate(SIDES[i], exes[i], lines, chunks)
     skipped: dict[range, list[str]] = {}
     terminal = any(isinstance(y, str) and y != "unsupported" for y in res)
     for i in (i for i, y in enumerate(res) if y == "unsupported" and not terminal):
@@ -523,7 +560,7 @@ def compare(
     rows: list[list[str]] = []
     flagged: list[tuple[float, str]] = []
     failed = inconclusive = slow = False
-    for desc, span, seed in zip(descs, spans, seeds, strict=True):
+    for desc, span, seed in zip(descs, spans, seeds(spec, opts.seed), strict=True):
         if status := skipped.get(span):
             inconclusive = True
             note = f"skipped: base {status[0]}, head {status[1]}"
@@ -756,14 +793,14 @@ def main() -> None:
         type=shard,
         default=(1, 1),
         metavar="K/N",
-        help="take the K-th of N interleaved parts",
+        help="take the K-th of N parts with about as many domains each",
     )
     ap.add_argument("--seed", default="0", help="the seed of the inputs")
     ap.add_argument(
         "--jobs",
         type=positive,
         default=2,
-        help="worker processes for sampling and references",
+        help="worker processes for sampling and references, and runs for the values",
     )
     opts = ap.parse_args()
     only = set(opts.only)
@@ -782,28 +819,44 @@ def main() -> None:
             ap.error(f"--max-inputs is below {MIN_POINTS} inputs per domain")
         opts.points = min(opts.points, 1 << (each.bit_length() - 1))
     k, n = opts.shard
-    chosen = chosen[k - 1 :: n]
+    owner = shards(chosen, n)
+    chosen = [s for s in chosen if owner[s.name] == k - 1]
     if not chosen:
         print("no spec is in this shard")
         sys.exit(0)
     fuzz_diff.CACHE.mkdir(parents=True, exist_ok=True)
     CACHE.mkdir(parents=True, exist_ok=True)
-    exes: list[Path] = []
-    for side, rev in zip(SIDES, (opts.base, opts.head), strict=True):
-        with timed(f"{side} build"):
-            exes.append(fuzz_diff.program(rev))
-        accuracy.log(f"{side} build: {TIMES[f'{side} build']:.1f} s")
     mp.mp.dps = specs.DPS
-
-    cols = columns(opts.phase)
-    print("|", " | ".join(cols), "|")
-    print("|", " | ".join("---" for _ in cols), "|")
     flagged: list[tuple[float, str]] = []
     failed = inconclusive = slow = False
     with multiprocessing.Pool(opts.jobs, maxtasksperchild=500) as pool:
+        # (in the worker processes, as some samplers compute their inputs, e.g. by mpmath; all
+        # domains at once, during the builds)
+        tasks = [
+            (s.name, i, opts.points, seed)
+            for s in chosen
+            for i, seed in enumerate(seeds(s, opts.seed))
+        ]
+        # (without a chunksize, `Pool` divides by its size, which is briefly 0 while recycling
+        # workers)
+        sampled = pool.starmap_async(sample, tasks, chunksize=1)
+        exes: list[Path] = []
+        for side, rev in zip(SIDES, (opts.base, opts.head), strict=True):
+            with timed(f"{side} build"):
+                exes.append(fuzz_diff.program(rev))
+            accuracy.log(f"{side} build: {TIMES[f'{side} build']:.1f} s")
+        with timed("sampling (after the builds)"):
+            samples = sampled.get()
+        # (popped as compared, which releases them)
+        samples.reverse()
+
+        cols = columns(opts.phase)
+        print("|", " | ".join(cols), "|")
+        print("|", " | ".join("---" for _ in cols), "|")
         last = time.monotonic()
         for i, spec in enumerate(chosen, 1):
-            res = compare(spec, exes, pool, opts)
+            domains = [samples.pop() for _ in spec.domains]
+            res = compare(spec, domains, exes, pool, opts)
             if time.monotonic() - last >= PROGRESS_SECONDS:
                 last = time.monotonic()
                 accuracy.log(f"{i}/{len(chosen)} specs: {times()}")

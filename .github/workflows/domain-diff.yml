@@ -107,36 +107,60 @@ jobs:
 
   # (separate jobs: a matrix reports success to `needs` if a leg never gets a runner)
   timing-1:
-    name: Timing shard 1/3
+    name: Timing shard 1/6
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions: *diff-permissions
-    env: {PHASE: timing, TITLE: Timing shard 1/3, SHARD: 1/3}
+    env: {PHASE: timing, TITLE: Timing shard 1/6, SHARD: 1/6}
     steps: *diff-steps
 
   timing-2:
-    name: Timing shard 2/3
+    name: Timing shard 2/6
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions: *diff-permissions
-    env: {PHASE: timing, TITLE: Timing shard 2/3, SHARD: 2/3}
+    env: {PHASE: timing, TITLE: Timing shard 2/6, SHARD: 2/6}
     steps: *diff-steps
 
   timing-3:
-    name: Timing shard 3/3
+    name: Timing shard 3/6
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions: *diff-permissions
-    env: {PHASE: timing, TITLE: Timing shard 3/3, SHARD: 3/3}
+    env: {PHASE: timing, TITLE: Timing shard 3/6, SHARD: 3/6}
+    steps: *diff-steps
+
+  timing-4:
+    name: Timing shard 4/6
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions: *diff-permissions
+    env: {PHASE: timing, TITLE: Timing shard 4/6, SHARD: 4/6}
+    steps: *diff-steps
+
+  timing-5:
+    name: Timing shard 5/6
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions: *diff-permissions
+    env: {PHASE: timing, TITLE: Timing shard 5/6, SHARD: 5/6}
+    steps: *diff-steps
+
+  timing-6:
+    name: Timing shard 6/6
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions: *diff-permissions
+    env: {PHASE: timing, TITLE: Timing shard 6/6, SHARD: 6/6}
     steps: *diff-steps
 
   timing:
     name: Timing over whole domains
-    needs: [timing-1, timing-2, timing-3]
+    needs: [timing-1, timing-2, timing-3, timing-4, timing-5, timing-6]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: test "$RESULTS" = "success success success"
+        run: test "$RESULTS" = "success success success success success success"

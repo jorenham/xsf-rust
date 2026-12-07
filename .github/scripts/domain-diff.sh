@@ -16,7 +16,7 @@ set -euo pipefail
 table=$RUNNER_TEMP/table.md
 code=0
 uv run --project tools tools/accuracy/domain_diff.py \
-  --base HEAD^1 --affected --max-inputs 2097152 --phase "$PHASE" \
+  --base HEAD^1 --affected --max-inputs 2097152 --phase "$PHASE" --jobs "$(nproc)" \
   ${SHARD:+--shard "$SHARD"} > "$table" || code=$?
 # (the log has only the rows that differ, fail, or are marked SLOW, and the count of the others;
 # the summary has all; the fields are split without the last " |", and those of the timing are
