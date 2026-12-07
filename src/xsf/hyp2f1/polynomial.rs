@@ -336,7 +336,7 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // |small| <= 1 bounds the upper-factor ratio and |large*z| <= 1 caps the starting scale.
     if oversized && small.abs() <= 1.0 && z_abs * large <= 1.0 {
         let (mut term, bz) = (C64::ONE, z * large);
-        let series = series_eval_settled(|k| {
+        let series = series_eval_settled(super::HYP2F1_MAXITER, |k| {
             let (current, d) = (term, c + k);
             term = term * (bz + z * k) * ((small + k) / (k + 1.0) / d);
             // A term ratio of at most 1/2 bounds the tail by the last term.

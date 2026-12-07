@@ -6035,15 +6035,16 @@ fn test_hyp2f1_c64_maclaurin_tail_below_head_rounding() {
     clippy::excessive_precision,
     reason = "keep 17 digits of the Arb references"
 )]
-fn test_hyp2f1_c64_near_integer_balance_large_upper_parameter() {
+fn test_hyp2f1_c64_near_integer_balance() {
     // Arb at the exact binary64 inputs. Swapping a and b changes whether c - a - b rounds to -1.
-    for (a, b, c, z, expected) in [
+    for (a, b, c, z, expected, rtol) in [
         (
             87.0,
             14.128_213_467_658_496,
             100.128_213_467_658_5,
             c64(0.900_000_000_000_522_8, -1.102_182_119_233_258_1e-16),
             c64(15_177_735_042.591_150, -0.000_129_792_268_759_835_37),
+            1e-13,
         ),
         (
             98.892_847_372_234_46,
@@ -6051,6 +6052,7 @@ fn test_hyp2f1_c64_near_integer_balance_large_upper_parameter() {
             108.975_995_487_836_23,
             c64(0.908_519_192_611_298_7, 0.0),
             c64(812_270_098.874_600_64, 0.0),
+            1e-13,
         ),
         (
             106.084_570_371_679_9,
@@ -6058,6 +6060,16 @@ fn test_hyp2f1_c64_near_integer_balance_large_upper_parameter() {
             120.544_980_999_707_32,
             c64(0.920_908_283_034_062_1, 5.757e-8),
             c64(1_735_826_476_396.611_8, 10_326_804.787_820_954),
+            1e-13,
+        ),
+        // Just above the cut, with balance close to -2 (#3145).
+        (
+            -0.7428,
+            -1.364,
+            -4.1068 - 1.42e-10,
+            c64(1.031, 8.21e-11),
+            c64(35.695_857_876_208_414, 1.482_750_478_379_100_3),
+            5e-16,
         ),
     ] {
         let actual = xsf::hyp2f1(a, b, c, z);
@@ -6065,9 +6077,57 @@ fn test_hyp2f1_c64_near_integer_balance_large_upper_parameter() {
         np_assert_allclose!(
             [actual.re, actual.im],
             [expected.re, expected.im],
-            rtol = 1e-13,
+            rtol = rtol,
             atol = 0.0
         );
+    }
+
+    // Arb at the exact binary64 inputs on both sides of the real axis.
+    for (a, b, c, z, expected, rtol) in [
+        (
+            1.3e-7,
+            -21.0 - 1.01e-7,
+            -25.0 - 1e-9,
+            c64(1.03, 0.0),
+            c64(1.000_917_305_866_375_2, 4.124_920_507_328_567e-5),
+            5e-14,
+        ),
+        // Closer to the lower pole, the absolute bound still masks the imaginary correction.
+        (
+            1.27e-7,
+            -21.0 - 2.27e-7,
+            -25.0 - 7e-15,
+            c64(1.07, 0.0),
+            c64(35.588_906_572_117_985, 12.746_442_544_526_214),
+            1.5e-10,
+        ),
+        (
+            74.7,
+            -7.3e-11,
+            -9.3 - 6.3e-11,
+            c64(0.61, -0.755),
+            c64(-113_470_814.611_124_84, -29_535_805.901_896_32),
+            7e-15,
+        ),
+        // (1-z)^2 has exactly zero imaginary part.
+        (
+            -0.7,
+            -1.4,
+            -4.1 - 1e-10,
+            c64(1.0, 0.125),
+            c64(-0.316_418_952_999_688_8, -1.564_156_395_795_625),
+            1e-15,
+        ),
+    ] {
+        for sign in [-1.0, 1.0] {
+            let actual = xsf::hyp2f1(a, b, c, c64(z.re, sign * z.im));
+            np_assert_allclose!(
+                [actual.re, actual.im],
+                [expected.re, sign * expected.im],
+                rtol = rtol,
+                atol = 0.0
+            );
+        }
     }
 }
 
