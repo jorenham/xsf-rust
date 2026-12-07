@@ -17,16 +17,14 @@ use crate::xsf::specfun::specfun_convinf;
 /// `(int_0^x H0(t) dt, int_0^x H0(t)/t dt)` for `0.5 <= x < 40`, by integrating DLMF 11.4.21,
 /// `H0 = 4/pi sum_k J_{2k+1} / (2k+1)`, term by term, with Miller's backward recurrence for `J_n`.
 fn itsh0_neumann(x: f64) -> (f64, f64) {
-    // sum_{2j > n} J_{2j}, sum_{2j+1 >= n} J_{2j+1}, and the two series
-    let (mut te, mut to, mut se, mut so) = (0.0, 0.0, 0.0, 0.0);
-    let norm = bessel_j_miller(x, |k, j| {
+    // sum_{2j+1 >= n} J_{2j+1} and the two series
+    let (mut to, mut se, mut so) = (0.0, 0.0, 0.0);
+    let norm = bessel_j_miller(x, |k, j, te| {
         let n = f64::from(k);
         if k % 2 == 1 {
             to += j;
             so += (2.0 * to - j) / (n * n);
             se += te / n;
-        } else {
-            te += j;
         }
     });
     (4.0 * FRAC_2_PI * se / norm, 2.0 * FRAC_2_PI * so / norm)
