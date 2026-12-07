@@ -9,7 +9,7 @@ fn polylog_identities() {
         let w: Complex<f64> = 1.0 - z;
         for (s, expected) in [(0.0, z / w), (-1.0, z / (w * w)), (1.0, -w.ln()), (2.0, spence(w))] {
             assert!(expected.is_finite(), "{s}, {z}: {expected}");
-            xsref::assert_close(polylog(s, z), expected, 2e-15, (s, z));
+            xsref::assert_close(polylog(s, z), expected, 1.8e-15, (s, z));
         }
         assert_eq!(polylog(2.5, z.conj()), polylog(2.5, z).conj());
     }
