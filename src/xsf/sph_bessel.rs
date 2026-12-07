@@ -168,9 +168,10 @@ fn sph_bessel_jac_tiny<T: Num, const REAL_J: bool>(n: i64, z: T) -> Option<T> {
     let (nf, abs_z) = (n as f64, z.abs());
     (abs_z < 1.0 && abs_z * abs_z < (nf + 0.5) * f64::EPSILON).then(|| {
         if REAL_J && tiny_product_is_zero(n - 1, abs_z) {
-            return T::from(0.0);
+            T::from(0.0)
+        } else {
+            sph_bessel_tiny(n - 1, z, T::from(1.0)) * (nf / (2.0 * nf + 1.0))
         }
-        sph_bessel_tiny(n - 1, z, T::from(1.0)) * (nf / (2.0 * nf + 1.0))
     })
 }
 
@@ -589,65 +590,51 @@ fn cyl_j_underflows(v: f64, x: f64) -> bool {
 
 fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
     if x.is_nan() {
-        return x;
-    }
-
-    if n < 0 {
-        return f64::NAN;
-    }
-
-    // For real negative x, the principal-branch product
-    // sqrt(M_PI_2/x) * J_{n+1/2}(x) introduces a spurious sign relative
-    // to the (entire) function j_n. Use the reflection identity
-    // j_n(-x) = (-1)^n * j_n(x) explicitly (DLMF 10.47.14).
-    if x < 0.0 {
-        let r = sph_bessel_j_f64(n, -x);
-        return neg_if_odd(n, r);
-    }
-
-    if x.is_infinite() {
-        return 0.0;
-    }
-
-    if x == 0.0 {
-        if n == 0 {
-            return 1.0;
-        }
-
-        return 0.0;
-    }
-
-    // Avoid underflow of J_{n + 1/2}(x) as in sph_bessel_i; the first correction term,
-    // -x^2 / (4n + 6) (https://dlmf.nist.gov/10.53.E1), is below eps / 4 here.
-    // x < 1 keeps the product from overflowing for huge n.
-    if x < 1.0 && x * x < (n as f64 + 1.5) * f64::EPSILON {
+        x
+    } else if n < 0 {
+        f64::NAN
+    } else if x < 0.0 {
+        // For real negative x, the principal-branch product
+        // sqrt(M_PI_2/x) * J_{n+1/2}(x) introduces a spurious sign relative
+        // to the (entire) function j_n. Use the reflection identity
+        // j_n(-x) = (-1)^n * j_n(x) explicitly (DLMF 10.47.14).
+        neg_if_odd(n, sph_bessel_j_f64(n, -x))
+    } else if x.is_infinite() {
+        0.0
+    } else if x == 0.0 {
+        if n == 0 { 1.0 } else { 0.0 }
+    } else if x < 1.0 && x * x < (n as f64 + 1.5) * f64::EPSILON {
+        // Avoid underflow of J_{n + 1/2}(x) as in sph_bessel_i; the first correction term,
+        // -x^2 / (4n + 6) (https://dlmf.nist.gov/10.53.E1), is below eps / 4 here.
+        // x < 1 keeps the product from overflowing for huge n.
         if tiny_product_is_zero(n, x) {
-            return 0.0;
-        }
-        return sph_bessel_tiny(n, x, 1.0);
-    }
-
-    if n > 0 && n as f64 >= x {
-        if n <= MILLER_MAX_N && x >= MILLER_MIN_X {
-            return sph_bessel_j_backward::<false>(n, x);
-        }
-        let v = half(n);
-        // Unlike in xsf, skip the cylindrical kernel when its factors underflow.
-        let jv = if cyl_j_underflows(v, x) {
             0.0
         } else {
-            cyl_bessel_j_f64(v, x)
-        };
-        // Unlike in xsf, use the power series if J_{n + 1/2}(x) underflows.
-        if jv.abs() < f64::MIN_POSITIVE
-            && let Some(res) = sph_bessel_j_series::<false>(n, x)
-        {
-            return res;
+            sph_bessel_tiny(n, x, 1.0)
         }
-        return (FRAC_PI_2 / x).sqrt() * jv;
+    } else if n > 0 && n as f64 >= x {
+        if n <= MILLER_MAX_N && x >= MILLER_MIN_X {
+            sph_bessel_j_backward::<false>(n, x)
+        } else {
+            let v = half(n);
+            // Unlike in xsf, skip the cylindrical kernel when its factors underflow.
+            let jv = if cyl_j_underflows(v, x) {
+                0.0
+            } else {
+                cyl_bessel_j_f64(v, x)
+            };
+            // Unlike in xsf, use the power series if J_{n + 1/2}(x) underflows.
+            if jv.abs() < f64::MIN_POSITIVE
+                && let Some(res) = sph_bessel_j_series::<false>(n, x)
+            {
+                res
+            } else {
+                (FRAC_PI_2 / x).sqrt() * jv
+            }
+        }
+    } else {
+        sph_bessel_j_recur(n, x).1
     }
-
-    sph_bessel_j_recur(n, x).1
 }
 
 fn sph_bessel_j_c64(n: i64, z: C64) -> C64 {
@@ -700,10 +687,10 @@ fn sph_bessel_j_c64(n: i64, z: C64) -> C64 {
 
 fn sph_bessel_j_jac_f64(n: i64, z: f64) -> f64 {
     if n == 0 {
-        return -sph_bessel_j_f64(1, z);
+        -sph_bessel_j_f64(1, z)
+    } else {
+        sph_bessel_ji_jac::<true>(n, z)
     }
-
-    sph_bessel_ji_jac::<true>(n, z)
 }
 
 fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
@@ -726,28 +713,19 @@ fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
 
 fn sph_bessel_y_f64(n: i64, x: f64) -> f64 {
     if x.is_nan() {
-        return x;
+        x
+    } else if n < 0 {
+        f64::NAN
+    } else if x < 0.0 {
+        -neg_if_odd(n, sph_bessel_y_f64(n, -x))
+    } else if x.is_infinite() {
+        0.0
+    } else if x == 0.0 {
+        f64::NEG_INFINITY
+    } else {
+        let s0 = -x.cos() / x;
+        sph_bessel_recur(n, x, s0, (s0 - x.sin()) / x).1
     }
-
-    if n < 0 {
-        return f64::NAN;
-    }
-
-    if x < 0.0 {
-        let r = sph_bessel_y_f64(n, -x);
-        return -neg_if_odd(n, r);
-    }
-
-    if x.is_infinite() {
-        return 0.0;
-    }
-
-    if x == 0.0 {
-        return f64::NEG_INFINITY;
-    }
-
-    let s0 = -x.cos() / x;
-    sph_bessel_recur(n, x, s0, (s0 - x.sin()) / x).1
 }
 
 fn sph_bessel_y_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
@@ -830,44 +808,30 @@ fn sph_bessel_y_jac_c64(n: i64, x: C64) -> C64 {
 
 fn sph_bessel_i_f64(n: i64, x: f64) -> f64 {
     if x.is_nan() {
-        return x;
-    }
-
-    if n < 0 {
-        return f64::NAN;
-    }
-
-    if x < 0.0 {
-        let r = sph_bessel_i_f64(n, -x);
-        return neg_if_odd(n, r);
-    }
-
-    if x == 0.0 {
+        x
+    } else if n < 0 {
+        f64::NAN
+    } else if x < 0.0 {
+        neg_if_odd(n, sph_bessel_i_f64(n, -x))
+    } else if x == 0.0 {
         // https://dlmf.nist.gov/10.52.E1
-        if n == 0 {
-            return 1.0;
-        }
-        return 0.0;
-    }
-
-    if x.is_infinite() {
+        if n == 0 { 1.0 } else { 0.0 }
+    } else if x.is_infinite() {
         // https://dlmf.nist.gov/10.49.E8
         if x == f64::NEG_INFINITY {
-            return pow_m1(n) * f64::INFINITY;
+            pow_m1(n) * f64::INFINITY
+        } else {
+            f64::INFINITY
         }
-
-        return f64::INFINITY;
+    } else if x * x < (n as f64 + 1.5) * f64::EPSILON {
+        // Computing i_n through I_{n + 1/2} can underflow before multiplication
+        // by the spherical normalization.  In the tiny-x region, use the leading
+        // term of the power series i_n(x) = x^n / (2n + 1)!! * (1 + O(x^2)).
+        // The cutoff bounds the omitted first correction by roughly eps / 4.
+        sph_bessel_tiny(n, x, 1.0)
+    } else {
+        (FRAC_PI_2 / x).sqrt() * crate::bessel_i(half(n), x)
     }
-
-    // Computing i_n through I_{n + 1/2} can underflow before multiplication
-    // by the spherical normalization.  In the tiny-x region, use the leading
-    // term of the power series i_n(x) = x^n / (2n + 1)!! * (1 + O(x^2)).
-    // The cutoff bounds the omitted first correction by roughly eps / 4.
-    if x * x < (n as f64 + 1.5) * f64::EPSILON {
-        return sph_bessel_tiny(n, x, 1.0);
-    }
-
-    (FRAC_PI_2 / x).sqrt() * crate::bessel_i(half(n), x)
 }
 
 fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
@@ -919,10 +883,10 @@ fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
 
 fn sph_bessel_i_jac_f64(n: i64, z: f64) -> f64 {
     if n == 0 {
-        return sph_bessel_i_f64(1, z);
+        sph_bessel_i_f64(1, z)
+    } else {
+        sph_bessel_ji_jac::<false>(n, z)
     }
-
-    sph_bessel_ji_jac::<false>(n, z)
 }
 
 fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
@@ -939,35 +903,27 @@ fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
 
 fn sph_bessel_k_f64(n: i64, z: f64) -> f64 {
     if z.is_nan() {
-        return z;
-    }
-
-    if n < 0 {
-        return f64::NAN;
-    }
-
-    if z == 0.0 {
-        return f64::INFINITY;
-    }
-
-    if z < 0.0 {
+        z
+    } else if n < 0 {
+        f64::NAN
+    } else if z == 0.0 {
+        f64::INFINITY
+    } else if z < 0.0 {
         // https://dlmf.nist.gov/10.47#E17
         // and
         // https://dlmf.nist.gov/10.47.E11
         let sign = neg_one_pow(n);
-        return -(PI * sph_bessel_i_f64(n, -z) + sign * sph_bessel_k_f64(n, -z));
-    }
-
-    if z.is_infinite() {
+        -(PI * sph_bessel_i_f64(n, -z) + sign * sph_bessel_k_f64(n, -z))
+    } else if z.is_infinite() {
         // https://dlmf.nist.gov/10.52.E6
         if z == f64::INFINITY {
-            return 0.0;
+            0.0
+        } else {
+            f64::NEG_INFINITY
         }
-
-        return f64::NEG_INFINITY;
+    } else {
+        (FRAC_PI_2 / z).sqrt() * cyl_bessel_k_f64(half(n), z)
     }
-
-    (FRAC_PI_2 / z).sqrt() * cyl_bessel_k_f64(half(n), z)
 }
 
 fn sph_bessel_k_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
@@ -1077,10 +1033,10 @@ fn sph_bessel_k_regular(n: i64, z: C64) -> (C64, C64) {
 
 fn sph_bessel_k_jac_f64(n: i64, x: f64) -> f64 {
     if n == 0 {
-        return -sph_bessel_k_f64(1, x);
+        -sph_bessel_k_f64(1, x)
+    } else {
+        -sph_bessel_k_f64(n.wrapping_sub(1), x) - np1(n) * sph_bessel_k_f64(n, x) / x
     }
-
-    -sph_bessel_k_f64(n.wrapping_sub(1), x) - np1(n) * sph_bessel_k_f64(n, x) / x
 }
 
 fn sph_bessel_k_jac_c64(n: i64, x: C64) -> C64 {
