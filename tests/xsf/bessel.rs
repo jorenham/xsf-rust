@@ -73,25 +73,25 @@ fn test_hankel_2_prime_real_cut() {
 
 #[test]
 fn test_bessel_signed_zero() {
-    // At -0, odd v (or odd v + n for derivatives) gives a negative zero.
-    for (v, x, value, j_prime, i_prime) in [
-        (0.0, -0.0, 1.0, -0.0, -0.0),
-        (1.0, -0.0, -0.0, 0.5, 0.5),
-        (2.0, -0.0, 0.0, -0.0, -0.0),
-        (0.0, 0.0, 1.0, -0.0, 0.0),
-        (1.0, 0.0, 0.0, 0.5, 0.5),
-        (2.0, 0.0, 0.0, 0.0, 0.0),
-    ] {
-        let cases: [(&str, f64, f64); 6] = [
-            ("bessel_j", xsf::bessel_j(v, x), value),
-            ("bessel_i", xsf::bessel_i(v, x), value),
-            ("bessel_je", xsf::bessel_je(v, x), value),
-            ("bessel_ie", xsf::bessel_ie(v, x), value),
-            ("bessel_j_prime", xsf::bessel_j_prime(v, x, 1), j_prime),
-            ("bessel_i_prime", xsf::bessel_i_prime(v, x, 1), i_prime),
-        ];
-        for (name, actual, expected) in cases {
-            assert_eq!(actual.to_bits(), expected.to_bits(), "{name} at v={v}, x={x:?}");
+    type BesselFn = fn(f64, f64) -> f64;
+    let cases: [(&str, i32, BesselFn); 10] = [
+        ("bessel_j", 0, xsf::bessel_j),
+        ("bessel_i", 0, xsf::bessel_i),
+        ("bessel_je", 0, xsf::bessel_je),
+        ("bessel_ie", 0, xsf::bessel_ie),
+        ("bessel_j_prime", 0, |v, x| xsf::bessel_j_prime(v, x, 0)),
+        ("bessel_j_prime", 1, |v, x| xsf::bessel_j_prime(v, x, 1)),
+        ("bessel_j_prime", 2, |v, x| xsf::bessel_j_prime(v, x, 2)),
+        ("bessel_i_prime", 0, |v, x| xsf::bessel_i_prime(v, x, 0)),
+        ("bessel_i_prime", 1, |v, x| xsf::bessel_i_prime(v, x, 1)),
+        ("bessel_i_prime", 2, |v, x| xsf::bessel_i_prime(v, x, 2)),
+    ];
+    for (name, n, evaluate) in cases {
+        for v in [-2, -1, 0, 1, 2] {
+            // The nth derivative has parity (-1)^(v + n).
+            let expected = (-1.0_f64).powi(v + n) * evaluate(f64::from(v), 0.0);
+            let actual = evaluate(f64::from(v), -0.0);
+            assert_eq!(actual.to_bits(), expected.to_bits(), "{name} at v={v}, n={n}");
         }
     }
 }

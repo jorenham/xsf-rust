@@ -59,14 +59,36 @@ pub trait BesselArg:
     fn bessel_ke(self, v: f64) -> Self;
 }
 
+// Unlike in xsf, apply integer-order parity at real negative zero.
+#[inline]
+pub(crate) fn bessel_reflect_zero<T: BesselArg>(
+    v: f64,
+    z: T,
+    n: u32,
+    evaluate: impl FnOnce(T) -> T,
+) -> T {
+    if T::REAL {
+        let x = z.into().re;
+        if x == 0.0 && x.is_sign_negative() && v.fract() == 0.0 {
+            let value = evaluate(0.0.into());
+            return if v.abs() % 2.0 == f64::from(1 - n % 2) {
+                (-value.into().re).into()
+            } else {
+                value
+            };
+        }
+    }
+    evaluate(z)
+}
+
 impl BesselArg for f64 {
     #[inline]
     fn bessel_j(self, v: f64) -> Self {
-        cyl_bessel_j_f64(v, self)
+        bessel_reflect_zero(v, self, 0, |x| cyl_bessel_j_f64(v, x))
     }
     #[inline]
     fn bessel_je(self, v: f64) -> Self {
-        cyl_bessel_je_f64(v, self)
+        bessel_reflect_zero(v, self, 0, |x| cyl_bessel_je_f64(v, x))
     }
     #[inline]
     fn bessel_y(self, v: f64) -> Self {
@@ -78,7 +100,7 @@ impl BesselArg for f64 {
     }
     #[inline]
     fn bessel_i(self, v: f64) -> Self {
-        crate::xsf::cephes::iv(v, self)
+        bessel_reflect_zero(v, self, 0, |x| crate::xsf::cephes::iv(v, x))
     }
     #[inline]
     fn bessel_i_xsf(self, v: f64) -> Self {
@@ -86,7 +108,7 @@ impl BesselArg for f64 {
     }
     #[inline]
     fn bessel_ie(self, v: f64) -> Self {
-        cyl_bessel_ie_f64(v, self)
+        bessel_reflect_zero(v, self, 0, |x| cyl_bessel_ie_f64(v, x))
     }
     #[inline]
     fn bessel_k(self, v: f64) -> Self {
@@ -359,9 +381,6 @@ fn cyl_bessel_ie_amos(mut v: f64, z: C64, recover_reflection: bool) -> C64 {
 }
 
 fn cyl_bessel_ie_f64(v: f64, x: f64) -> f64 {
-    if let Some(value) = integer_bessel_at_negative_zero(v, x) {
-        return value;
-    }
     if v != v.floor() && x < 0.0 {
         return f64::NAN;
     }
@@ -1792,18 +1811,8 @@ fn bessel_j_small_x(v: f64, x: f64) -> Option<f64> {
     None
 }
 
-// Unlike in xsf, use integer-order parity at negative zero.
-#[inline]
-fn integer_bessel_at_negative_zero(v: f64, x: f64) -> Option<f64> {
-    (x.to_bits() == (-0.0_f64).to_bits() && v.fract() == 0.0).then(|| x.bessel_i(v))
-}
-
 /// The real J domain check and overrides, with parity from DLMF 10.11.1.
 fn real_bessel_j_override(v: f64, x: f64) -> Option<f64> {
-    if let Some(j) = integer_bessel_at_negative_zero(v, x) {
-        // J_-v = (-1)^v J_v for integer v.
-        return Some(if v < 0.0 { j.abs() } else { j });
-    }
     if v != v.floor() && x < 0.0 {
         return Some(f64::NAN);
     }
