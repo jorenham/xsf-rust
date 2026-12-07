@@ -200,8 +200,9 @@ pub fn iv_ratioinv(v: f64, r: f64) -> f64 {
         // iv_ratioinv is only defined for v >= 0.5
         return f64::NAN;
     }
-    if r == 0.0 {
-        return 0.0;
+    // Unlike in xsf, use the small-r limit when the O(r^2) correction is negligible.
+    if r <= f64::EPSILON {
+        return v * (2.0 * r.abs());
     }
     if r == 1.0 {
         return f64::INFINITY;
