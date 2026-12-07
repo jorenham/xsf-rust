@@ -16,6 +16,7 @@ GUARDED = (
 )
 GUARD = "`f`: use an if/else expression instead of its guard `return`s"
 HELPERS = "use `xsref::assert_close` or `assert_cases` (or an `atol` mirror)"
+LONG = f"{c.MAX_COLUMNS + 1} columns (at most {c.MAX_COLUMNS})"
 ALLCLOSE = "np_assert_allclose!(\n    &[f(1.0)],\n    &[1.0],\n    atol = 1e-15\n);\n"
 
 # file contents by path, where `None` deletes the file
@@ -111,7 +112,7 @@ class Style(unittest.TestCase):
 
     def test_findings(self) -> None:
         cases = [
-            ("// " + "x" * 98, "101 columns (at most 100)"),
+            ("// " + "x" * (c.MAX_COLUMNS - 2), LONG),
             ("// “x”", "not ASCII, Greek or math: '“' (U+201C) '”' (U+201D)"),
             ("// eps = ε", "both ε and 'eps'"),
             # a brace in a char literal

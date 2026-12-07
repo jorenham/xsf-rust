@@ -8,8 +8,8 @@ Checks the staged diff (skipped during a merge), with `BASE` the diff of `HEAD` 
 base with `BASE`, or with `--all` every line. Of comments, it checks only full-line `//` comments.
 Reports with file and line:
 
-- a `//` comment line over 100 columns (stable rustfmt does not wrap comments), except table rows
-  and URLs
+- a `//` comment line over `MAX_COLUMNS` columns (stable rustfmt does not wrap comments), except
+  table rows and URLs
 - a `//` comment with a character other than ASCII, Greek letters, the math symbols in `MATH`,
   super- and subscripts, and accented Latin letters (in names), e.g. typographic quotes and
   dashes, or a Cyrillic `Г` (skip this job with `LEFTHOOK_EXCLUDE=style` for upstream copies)
