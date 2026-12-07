@@ -1442,6 +1442,9 @@ def r_voigt_profile(x, sigma, gamma):
     # Re w(z) / (sigma sqrt(2 pi)), with z = (x + i gamma) / (sigma sqrt(2)) and the Faddeeva
     # function w(z) = exp(-z^2) erfc(-iz)
     with wdps(20):
+        if gamma > 10**40 * sigma and abs(x) <= 2 * gamma:
+            # The Lorentzian limit here has a relative correction of order (sigma/gamma)^2.
+            return gamma / (mp.pi * (x * x + gamma * gamma))
         z = mp.mpc(x, gamma) / (sigma * mp.sqrt(2))
         return mp.re(mp.exp(-z * z) * mp.erfc(-1j * z)) / (sigma * mp.sqrt(2 * mp.pi))
 
@@ -2180,8 +2183,23 @@ def c_pbdn(n, re, im):
 
 
 def r_pbwa(a, x):
-    with wdps(20):
-        return mp.pcfw(a, x), mp.diff(lambda t: mp.pcfw(a, t), x)
+    if a <= 20:
+        with wdps(20):
+            return mp.pcfw(a, x), mp.diff(lambda t: mp.pcfw(a, t), x)
+    # Kummer solutions with W(a, 0) and W'(a, 0) as coefficients (DLMF 12.14).
+    # The solutions cancel near the positive-a turning point.
+    with wdps(20 + 2 * int(a)):
+        a0, a1 = mp.mpc(0.25, -a / 2), mp.mpc(0.75, -a / 2)
+        ratio = mp.sqrt(abs(mp.gamma(a0) / mp.gamma(a1)))
+        c0, c1 = mp.power(2, -0.75) * ratio, -mp.power(2, -0.25) / ratio
+        z = mp.mpc(0, x * x / 2)
+        y0, y1 = mp.hyp1f1(a0, 0.5, z), mp.hyp1f1(a1, 1.5, z)
+        d0 = 2 * a0 * mp.hyp1f1(a0 + 1, 1.5, z)
+        d1 = a1 / 1.5 * mp.hyp1f1(a1 + 1, 2.5, z)
+        w = c0 * y0 + x * c1 * y1
+        dw = c1 * y1 + mp.j * x * (c0 * d0 + x * c1 * d1 - w / 2)
+        factor = mp.exp(-z / 2)
+        return mp.re(factor * w), mp.re(factor * dw)
 
 
 def _mathieu_matrix(odd, m, q, n):
@@ -4938,11 +4956,13 @@ def root_domain(
     dists: Mapping[str, Dist],
     where: tuple[str, Callable[..., bool]] | None = None,
     n: int = 500,
+    *,
+    p_max: Callable[..., Any] | None = None,
 ) -> Domain:
     """Domain of the inverse of `fwd` with respect to one of its arguments: the arguments of `fwd`
     are sampled from `dists` (in order, and if given, until `where` holds for them), and in
     `args`, p = F(...) at 20 digits, rounded to f64 (and resampled if 0 or 1), replaces the
-    argument, so that the root is near its sample."""
+    argument, so that the root is near its sample. If given, p must also be below p_max."""
     names = list(dists)
     call = f"p = {fwd}({', '.join(names)})"
     cond = f"{where[0]}, " if where else ""
@@ -4955,9 +4975,11 @@ def root_domain(
             if where and not where[1](*v.values()):
                 continue
             with mp.workdps(20):
-                v["p"] = float(F(*map(mp.mpf, v.values())))
-            if 0 < v["p"] < 1:
-                return [v[a] for a in args.split()]
+                values = tuple(map(mp.mpf, v.values()))
+                p = float(F(*values))
+                if 0 < p < 1 and (p_max is None or p < p_max(*values)):
+                    v["p"] = p
+                    return [v[a] for a in args.split()]
 
     dom = D(*dists.values())
     return D(
@@ -4966,6 +4988,14 @@ def root_domain(
         pretty=f"{dom.pretty(names)}<br>{pretty_cond}{pretty_call}",
         n=n,
     )
+
+
+def above_neg_reciprocal(r: Random, dist: Dist, ulps: int) -> tuple[float, float]:
+    lam = dist.sample(r)
+    boundary = -1 / lam
+    # The rounded reciprocal may already be strictly inside the domain.
+    first = 0 if math.fma(lam, boundary, 1) > 0 else 1
+    return math.nextafter(boundary, math.inf, steps=r.randint(first, ulps)), lam
 
 
 INV_E = float(-1 / mp.e)  # the smallest f64 > -1/e
@@ -5614,6 +5644,7 @@ for f, r in [("k0e", r_k0e), ("k1e", r_k1e)]:
     add(f"bessel_{f}", "x", r, D(U(0, 30)), D(LU(1e-300, 1e300)))
 
 section("Integrals of Bessel functions", 3)
+overflow_hi = {"it1i0k0.0": 713.9, "it2i0k0.0": 720.4}
 for f, r, hi in [
     ("it1j0y0.0", r_itj0, 1e4),
     ("it1j0y0.1", r_ity0, 1e4),
@@ -5624,12 +5655,14 @@ for f, r, hi in [
     ("it2i0k0.0", r_it2i0, 700),
     ("it2i0k0.1", r_it2k0, 700),
 ]:
+    domains = [D(U(0, 30)), D(LU(1e-300, hi))]
+    if f in overflow_hi:
+        domains.append(D(U(708, overflow_hi[f])))
     add(
         f,
         "x",
         r,
-        D(U(0, 30)),
-        D(LU(1e-300, hi)),
+        *domains,
         note="zeros_c" if f[-1] == "1" else "",
     )
 add(
@@ -5859,6 +5892,13 @@ add(
     "a b p x",
     r_ncfdtrinc,
     root_domain("ncfdtr", _ncfdtr_series, "a b p x", NCF),
+    root_domain(
+        "ncfdtr",
+        _ncfdtr_series,
+        "a b p x",
+        {"a": U(2, 2), "b": U(2, 2), "nc": LU(0.01, 10**1.2), "x": LU(10**2.4, 1e14)},
+        p_max=lambda a, b, nc, x: x / (1 + x),
+    ),
     cpp=False,
     timeout=120,
     note="inv",
@@ -6195,6 +6235,13 @@ add(
         pretty=f"{nobreak('x, v', IN, LU(1e-3, 1e3).pretty())} (log), "
         + nobreak("p", IN, "(0, chdtr(v, x)]"),
         n=500,
+    ),
+    root_domain(
+        "chndtr",
+        _chndtr_series,
+        "x v p",
+        {"x": U(35, 76), "v": U(2, 2), "nc": U(0.01, 2)},
+        p_max=lambda x, v, nc: -mp.expm1(-x / 2),
     ),
     cpp=False,
     timeout=120,
@@ -6593,6 +6640,13 @@ add(
     "x lambda",
     r_tukeylambdacdf,
     D(U(-5, 5), U(-2, 2), n=2000),
+    D(
+        sampler=lambda r: above_neg_reciprocal(r, U(0.3, 1.3), 100),
+        label="lambda in [0.3, 1.3], x up to 100 ulps above -1/lambda",
+        pretty=f"{nobreak(GREEK['lambda'], IN, '[0.3, 1.3]')}, "
+        + nobreak("x", f"up to 100 ulps above {MINUS}1/{GREEK['lambda']}"),
+        n=2000,
+    ),
     timeout=60,
 )
 
@@ -7500,6 +7554,7 @@ add(
     r_boxcox,
     D(LU(1e-3, 1e3), U(-5, 5)),
     D(LU(1e-300, 1e300), LU(1e-300, 1e3, 0)),
+    D(U(0, 0), LU(1e-300, 1e-20, 0)),
 )
 add(
     "boxcox1p",
@@ -7507,6 +7562,13 @@ add(
     r_boxcox1p,
     D(U(-1, 10), U(-5, 5)),
     D(LU(1e-300, 1e300), LU(1e-300, 1e3, 0)),
+    D(U(-1, -1), LU(1e-300, 1e-20, 0)),
+)
+boxcox_inner = D(
+    sampler=lambda r: above_neg_reciprocal(r, LU(1, 1e6), 60),
+    label="lambda in [1, 1e6] (log), y up to 60 ulps above -1/lambda",
+    pretty=f"{nobreak(GREEK['lambda'], IN, LU(1, 1e6).pretty())} (log), "
+    + nobreak("y", f"up to 60 ulps above {MINUS}1/{GREEK['lambda']}"),
 )
 for f, r in [("inv_boxcox", r_inv_boxcox), ("inv_boxcox1p", r_inv_boxcox1p)]:
     add(
@@ -7515,6 +7577,7 @@ for f, r in [("inv_boxcox", r_inv_boxcox), ("inv_boxcox1p", r_inv_boxcox1p)]:
         r,
         D(U(-1, 1), U(-1, 1)),
         D(LU(1e-300, 10, 0), LU(1e-300, 0.1, 0)),
+        boxcox_inner,
     )
 
 section("Sigmoidal functions", 3)
@@ -7934,6 +7997,28 @@ add(
     r_voigt_profile,
     D(U(-10, 10), U(0, 5), U(0, 5)),
     D(LU(1e-3, 1e3, 0), LU(1e-3, 1e3), LU(1e-3, 1e3)),
+    D(
+        sampler=lambda r: (
+            (gamma := LU(0.1, 100).sample(r)) * r.uniform(0.1, 2) * r.choice((-1, 1)),
+            LU(1e-323, 1e-308).sample(r),
+            gamma,
+        ),
+        label="sigma in [1e-323, 1e-308] (log), gamma in [0.1, 100] (log), |x|/gamma in [0.1, 2]",
+        pretty=f"{nobreak(GREEK['sigma'], IN, LU(1e-323, 1e-308).pretty())} (log), "
+        + f"{nobreak(GREEK['gamma'], IN, '[0.1, 100]')} (log), "
+        + nobreak(f"|x|/{GREEK['gamma']}", IN, "[0.1, 2]"),
+    ),
+    D(
+        sampler=lambda r: (
+            (sigma := LU(1e-323, 1e-308).sample(r)) * r.uniform(5, 16),
+            sigma,
+            0,
+        ),
+        label="gamma = 0, sigma in [1e-323, 1e-308] (log), x/sigma in [5, 16]",
+        pretty=f"{nobreak(GREEK['gamma'], '=', '0')}, "
+        + f"{nobreak(GREEK['sigma'], IN, LU(1e-323, 1e-308).pretty())} (log), "
+        + nobreak(f"x/{GREEK['sigma']}", IN, "[5, 16]"),
+    ),
 )
 for f, r in [
     ("erf", mp.erf),
@@ -8634,6 +8719,7 @@ add(
     r_hypu,
     D(U(-10, 10), U(-10, 10), U(0, 50), n=2000),
     D(LU(1e-3, 100, 0), LU(1e-3, 100, 0), LU(1e-3, 1e3), n=2000),
+    D(U(171, 220), U(10, 80), LU(1e-5, 1), n=2000),
     timeout=60,
     note="zeros_c",
 )
@@ -8800,6 +8886,16 @@ for i in range(2):
         lambda a, x, i=i: r_pbwa(a, x)[i],
         D(U(-5, 5), U(-5, 5), n=2000),
         D(U(-20, 20), U(-20, 20), n=2000),
+        D(
+            sampler=lambda r: (
+                a := r.uniform(22, 64),
+                2 * math.sqrt(a) * r.uniform(0.98, 1.02),
+            ),
+            label="a in [22, 64], x/(2 sqrt(a)) in [0.98, 1.02]",
+            pretty=f"{nobreak('a', IN, '[22, 64]')}, "
+            + nobreak(f"x/(2{SQRT}a)", IN, "[0.98, 1.02]"),
+            n=2000,
+        ),
         note="zeros_c",
     )
 for i in range(2):
@@ -9470,6 +9566,19 @@ add(
     r_cosm1,
     D(U(-math.pi, math.pi)),
     D(LU(1e-300, 1e3, 0)),
+    D(
+        sampler=lambda r: (
+            r.choice((-1, 1))
+            * math.nextafter(
+                math.tau * Int(1, 32).sample(r),
+                r.choice((-math.inf, math.inf)),
+                steps=r.randint(0, 128),
+            ),
+        ),
+        label="k in {1, ..., 32}, x within 128 ulps of +-2 pi k",
+        pretty=f"{nobreak('k', IN, Int(1, 32).pretty())}, "
+        + nobreak("x", f"within 128 ulps of {PM}2{_u(math.pi)}k"),
+    ),
     note="zeros_c",
 )
 add(
