@@ -768,10 +768,21 @@ fn test_kolmogp_near_cutover() {
 }
 
 xsref::tests! {
-    test_smirnov: "smirnov", "p_d-d", |x| xsf::smirnov(x[0] as i32, x[1]);
     test_smirnovc: "smirnovc", "p_d-d", |x| xsf::smirnovc(x[0] as i32, x[1]);
     test_smirnovi: "smirnovi", "p_d-d", |x| xsf::smirnovi(x[0] as i32, x[1]);
     test_smirnovci: "smirnovci", "p_d-d", |x| xsf::smirnovci(x[0] as i32, x[1]);
+}
+
+#[test]
+fn test_smirnov() {
+    xsref::test("smirnov", "p_d-d", |x| xsf::smirnov(x[0] as i32, x[1]));
+    for (n, x) in [
+        (1028, 0.007_797_285_769_397_566_f64),
+        (78_130, 0.000_894_398_570_703_570_7),
+        (315_657, 0.000_444_971_603_085_382_15),
+    ] {
+        assert!(xsf::smirnovc(n, x) <= xsf::smirnovc(n, x.next_up()), "n={n}, x={x}");
+    }
 }
 
 #[test]

@@ -603,22 +603,87 @@ fn logpow4(a: f64, b: f64, c: f64, d: f64, m: i32) -> f64 {
     f64::from(ans)
 }
 
+// Unlike in xsf, keep large-n sum powers in double-double throughout.
+fn pow2_scaled_binary(a: Dd, m: i32) -> (Dd, i32) {
+    if m == 0 {
+        return (Dd::ONE, 0);
+    }
+    let (base, e) = a.frexp();
+    let (mut value, mut exponent) = (base, 0);
+    for bit in (0..m.ilog2()).rev() {
+        let mut square = value * value;
+        if m & (1 << bit) != 0 {
+            square = square * base;
+        }
+        exponent *= 2;
+        // Eight bits take a normalized mantissa no lower than 2^-511.
+        if bit % 8 == 0 {
+            let (mantissa, shift) = square.frexp();
+            value = mantissa;
+            exponent += shift;
+        } else {
+            value = square;
+        }
+    }
+    (value, exponent + m * e)
+}
+
 /*
  *  Compute a single term in the summation, A_v(n, x):
  *  A_v(n, x) =  Binomial(n,v) * (1-x-v/n)^(n-v) * (x+v/n)^(v-1)
  */
-fn compute_av(n: i32, x: f64, v: i32, cman: Dd, cexpt: i32) -> Dd {
+fn compute_av<P>(n: i32, x: f64, v: i32, cman: Dd, cexpt: i32, power: P) -> Dd
+where
+    P: Fn(Dd, i32) -> (Dd, i32),
+{
     let t2x = Dd::new(f64::from(n - v)) / f64::from(n) - x; /*  1 - x - v/n */
-    let (t2, t2_e) = pow2_scaled_d(t2x, n - v);
+    let (t2, t2_e) = power(t2x, n - v);
     let t1x = Dd::new(f64::from(v)) / f64::from(n) + x; /* x + v/n */
-    let (t1, t1_e) = pow2_scaled_d(t1x, v - 1);
+    let (t1, t1_e) = power(t1x, v - 1);
     let mut ans = t1 * t2;
     ans = ans * cman;
     let ans_e = cexpt + t1_e + t2_e;
     ans.ldexp(ans_e)
 }
 
+// Unlike in xsf, compute the next lower-sum term from its log ratio.
+fn next_av(aj: Dd, n: i32, j: i32, nx: f64) -> Dd {
+    const FACTOR_TERMS: usize = 11; // Keep the atanh tail below rounding for 0 <= u,w <= 1/2.
+    const POWER_TERMS: usize = 5; // Likewise for |a,b| <= 1/16.
+
+    // log1p(u) - u = -u*z + 2*(z^3/3 + z^5/5 + ...), z = u/(2+u).
+    fn log_remainder(u: f64, last: usize) -> f64 {
+        let z = u / (2.0 + u);
+        let z2 = z * z;
+        let tail = (1..=last)
+            .rev()
+            .fold(0.0, |p, k| 1.0 / (2 * k + 1) as f64 + z2 * p);
+        -u * z + 2.0 * z * z2 * tail
+    }
+
+    let (j, m) = (f64::from(j), f64::from(n - j));
+    let a = 1.0 / (j + nx);
+    let b = -1.0 / (m - nx);
+    let u = (nx - 1.0) / (j + 1.0);
+    let w = -nx * b;
+    // A[j+1]/A[j] = (1+u)(1+w)(1+a)^j(1+b)^(m-1).
+    // Combine u + w + j*a + (m-1)*b to avoid cancellation.
+    let linear = ((nx - 1.0) * u - 1.0) * a - b;
+    let log_ratio = linear
+        + log_remainder(u, FACTOR_TERMS)
+        + log_remainder(w, FACTOR_TERMS)
+        + j * log_remainder(a, POWER_TERMS)
+        + (m - 1.0) * log_remainder(b, POWER_TERMS);
+    aj + aj * log_ratio.exp_m1()
+}
+
 fn smirnov_(n: i32, x: f64) -> ThreeProbs {
+    // Preserve results through n = 1000 and ensure 2*nx + 1 >= 16 at the lower cutoff.
+    const RECURRENCE_MIN_N: i32 = 1_001;
+    // Measured accuracy window 1/4 <= x*sqrt(n) <= 3.
+    const RECURRENCE_N_X_SQUARED: core::ops::RangeInclusive<f64> = 1.0 / 16.0..=9.0;
+    const REANCHOR_INTERVAL: i32 = 16; // Limit rounding drift at the recurrence cutoffs.
+
     let mut aj_sum = Dd::ZERO;
     let mut daj_sum = Dd::ZERO;
     let (cdf, sf, mut pdf);
@@ -731,19 +796,31 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
         let mut cexpt = 0;
         let (mut aj, mut daj_coeff);
         let one_over_x = Dd::ONE / x;
+        // Unlike in xsf, use double-double binary powers for the initial terms at large n.
+        let large_n = n >= RECURRENCE_MIN_N;
 
         if use_upper_sum {
             start = n;
             step = -1;
             n_terms = n - n1mxceil + 1;
 
-            let t1 = pow4_d(1.0, x, 1.0, 0.0, n - 1);
+            let t1 = if large_n {
+                let (mantissa, exponent) = pow2_scaled_binary(Dd::ONE + x, n - 1);
+                mantissa.ldexp(exponent)
+            } else {
+                pow4_d(1.0, x, 1.0, 0.0, n - 1)
+            };
             aj = t1;
 
             daj_coeff = f64::from(n - 1) / (Dd::ONE + x);
             daj_coeff = daj_coeff + one_over_x;
         } else {
-            let t2 = pow4_d(1.0, -x, 1.0, 0.0, n);
+            let t2 = if large_n {
+                let (mantissa, exponent) = pow2_scaled_binary(Dd::ONE - x, n);
+                mantissa.ldexp(exponent)
+            } else {
+                pow4_d(1.0, -x, 1.0, 0.0, n)
+            };
             aj = t2 / x;
 
             daj_coeff = (-1.0 - Dd::new(f64::from(n - 1)) * x) / (Dd::ONE - x);
@@ -758,10 +835,24 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
         update_binomial(&mut cman, &mut cexpt, n, 0);
         first_j += 1;
 
+        // Unlike in xsf, use a recurrence for the central terms of the lower sum.
+        let use_recurrence =
+            !use_upper_sum && large_n && RECURRENCE_N_X_SQUARED.contains(&(nx * x));
+        // j >= 2*nx and n-j >= 3*nx keep the ratio increments within the series bounds.
+        let first = (2.0 * nx).ceil() as i32;
+        let last = n - (3.0 * nx).ceil() as i32;
         for j in first_j..n_terms {
             let v = start + j * step;
-
-            aj = compute_av(n, x, v, cman, cexpt);
+            aj = if use_recurrence
+                && (first..=last).contains(&j)
+                && (j - first) % REANCHOR_INTERVAL != 0
+            {
+                next_av(aj, n, j - 1, nx)
+            } else if large_n {
+                compute_av(n, x, v, cman, cexpt, pow2_scaled_binary)
+            } else {
+                compute_av(n, x, v, cman, cexpt, pow2_scaled_d)
+            };
 
             if aj.is_finite() && (aj != 0.0) {
                 /* coeff = 1/x + (j-1)/(x+j/n) - (n-j)/(1-x-j/n) */
@@ -804,7 +895,12 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
                 sf = 1.0 - prob;
                 pdf = deriv;
             } else {
-                cdf = 1.0 - prob;
+                // Unlike in xsf, take the lower-sum complement before rounding at large n.
+                cdf = if large_n {
+                    f64::from(1.0 - prob_d)
+                } else {
+                    1.0 - prob
+                };
                 sf = prob;
                 pdf = -deriv;
             }
