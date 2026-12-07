@@ -391,7 +391,7 @@ fn airy_impl(x: f64, scaled: bool) -> (i32, f64, f64, f64, f64) {
         domflg = 5;
         let t = x.sqrt();
         let zeta = 2.0 * x * t / 3.0;
-        // Unlike in xsf, zeta is in double-double for e^zeta.
+        // Unlike in xsf, ζ is in double-double for e^ζ.
         let g = if scaled { 1.0 } else { exp_zeta(x, t) };
         let t = t.sqrt();
         let k = 2.0 * t * g;

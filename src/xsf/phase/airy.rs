@@ -46,7 +46,7 @@ pub(in crate::xsf) fn reduce_airy_phase(x: f64) -> Option<[ReducedPhase; 2]> {
         return None;
     }
     let (m, e) = decompose(x);
-    // x^(3/2) = m sqrt(m 2^(e mod 2)) 2^d
+    // x^(3/2) = m √(m 2^(e mod 2)) 2^d
     let d = e + e.div_euclid(2);
     // The 53-bit mantissa times the square root error costs < 2^-195 quadrants.
     let frac_words = ((d + 53 + 195) as u16).div_ceil(64);

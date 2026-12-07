@@ -148,7 +148,7 @@ pub(crate) fn ellik(mut phi: f64, m: f64) -> f64 {
     }
     let mut a = 1.0 - m;
     if a == 0.0 {
-        // Unlike in xsf, `>` instead of `>=`: fl(pi/2) < pi/2, so F(fl(pi/2) | 1) is finite
+        // Unlike in xsf, `>` instead of `>=`: fl(π/2) < π/2, so F(fl(π/2) | 1) is finite
         if phi.abs() > FRAC_PI_2 {
             // Unlike in xsf, preserve the sign of the divergence.
             return f64::INFINITY.copysign(phi);
@@ -167,7 +167,7 @@ pub(crate) fn ellik(mut phi: f64, m: f64) -> f64 {
         npio2 += 1.0;
     }
     let mut k = if npio2 != 0.0 {
-        // Unlike in xsf, fuse the high-part subtraction and subtract the low part of pi/2.
+        // Unlike in xsf, fuse the high-part subtraction and subtract the low part of π/2.
         phi = (-npio2).mul_add(FRAC_PI_2, phi) - npio2 * FRAC_PI_2_DD.lo;
         ellpk(a)
     } else {

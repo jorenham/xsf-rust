@@ -72,7 +72,7 @@ enum AngleUnit {
 impl AngleUnit {
     fn to_radians(self, x: f64) -> f64 {
         match self {
-            // Unlike in xsf, the f64 pi / 180 (xsf has 15 digits)
+            // Unlike in xsf, the f64 π / 180 (xsf has 15 digits)
             Self::Degrees => x.to_radians(),
             Self::Radians => x,
         }

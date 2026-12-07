@@ -357,9 +357,9 @@ pub fn betaincinv(a: f64, b: f64, y: f64) -> f64 {
         // Cephes `incbi` (SciPy wraps Boost `ibeta_inv`)
         let x = incbi(a, b, y).0;
         // Unlike in xsf, a root below 1/2 for `y > 1/2` is refined, as `incbi` returns `1 - t` of
-        // the root `t` near 1 if it ends in its reflected frame, which loses ~eps / x. Other roots
+        // the root `t` near 1 if it ends in its reflected frame, which loses ~ε / x. Other roots
         // (where `1 - (1 - x) != x`) are kept if their residual is within its rounding, which
-        // moves the root by up to ~eps / a for tiny `a`.
+        // moves the root by up to ~ε / a for tiny `a`.
         if y > 0.5 && x < 0.5 {
             let tol = if 1.0 - (1.0 - x) == x {
                 0.0

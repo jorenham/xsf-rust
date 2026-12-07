@@ -106,9 +106,9 @@ fn rg_unscaled<T: Num>(x: T, y: T, z: T, rerr: f64) -> (ExitStatus, T) {
         return (ExitStatus::Singular, T::HUGE);
     }
 
-    // Unlike in xsf (scipy/xsf#376), if all arguments are valid, those below eps^2 times the
+    // Unlike in xsf (scipy/xsf#376), if all arguments are valid, those below ε^2 times the
     // largest one are treated as 0. This avoids the overflow of R_D(y, z, x) for tiny x, and
-    // changes real results by a relative O(eps^2 ln(eps)) (https://dlmf.nist.gov/19.27.iii).
+    // changes real results by a relative O(ε^2 ln(ε)) (https://dlmf.nist.gov/19.27.iii).
     let valid = cct.iter().all(|a| a.ph_good());
     let negligible =
         |a: T| a.too_small() || (valid && a.max_norm() < EPSILON_SQ * cct[2].max_norm());

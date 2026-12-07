@@ -170,7 +170,7 @@ fn shichi_overflow(z: C64, shi: C64, chi: C64) -> (C64, C64) {
     }
 
     // DLMF 6.12.2 gives the Ei expansion. Rotating the E1 contour (DLMF 6.2.1)
-    // by pi/4 away from the pole bounds the normalized remainder by 32 * 8! / |w|^8.
+    // by π/4 away from the pole bounds the normalized remainder by 32 * 8! / |w|^8.
     let factorials = [5040.0, 720.0, 120.0, 24.0, 6.0, 2.0, 1.0, 1.0];
     let series = factorials.into_iter().fold(C64::ZERO, |s, c| s * inv + c);
     // The remainder of `q`: the normalized bound, with 8! = 8 * 7!, times `|1/w|`.

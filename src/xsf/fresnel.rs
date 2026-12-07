@@ -35,7 +35,7 @@ fn fresnel_scaled(z: C64, zp_im: f64, cos_coeff: C64, sin_coeff: C64, term: C64)
     let factor = (cos_coeff + c64(0.0, sign) * sin_coeff) * cis * 0.5 / (PI * z);
 
     let scaled = if exponent <= MAXLOG - MINLOG {
-        // Recover the low part of pi * |Re(z) Im(z)| near the overflow threshold.
+        // Recover the low part of π * |Re(z) Im(z)| near the overflow threshold.
         let (xy, xy_lo) = two_prod_split(z.re.abs(), z.im.abs());
         let (x, x_lo) = two_prod_split(PI, xy);
         (factor * (x_lo + PI * xy_lo + 2.0 * FRAC_PI_2_DD.lo * xy).exp()).mul_exp(x)

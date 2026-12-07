@@ -206,7 +206,7 @@ fn reflect_i(_ik: &mut C64, v: f64) -> bool {
 }
 
 fn rotate_i(i: C64, k: C64, v: f64) -> C64 {
-    // Unlike in xsf (scipy/xsf#383), sinpi(v) instead of the inaccurate sin(pi v).
+    // Unlike in xsf (scipy/xsf#383), sinpi(v) instead of the inaccurate sin(π v).
     let s = cephes_sinpi(v) * FRAC_2_PI;
 
     i + s * k
@@ -286,7 +286,7 @@ fn amos_j(z: C64, v: f64, kode: i32) -> (C64, i32) {
         let (h, ierr) = amos1(amos_hankel::<1>, z, v, 1);
         return (c64(h.re, 0.0), ierr);
     }
-    // Unlike in xsf, skip the power series when its leading exponent v * ln(x/2) - ln(Gamma(v + 1))
+    // Unlike in xsf, skip the power series when its leading exponent v * ln(x/2) - ln(Γ(v + 1))
     // is already below AMOS's -elim cutoff.
     if z.is_real() && jy_beyond_amos_range(v, z.re.abs()) {
         let ierr = if v > AMOS_MAX_ORDER.sqrt() { 3 } else { 0 };
@@ -470,7 +470,7 @@ fn bessel_debye_terms(v: f64, x: f64, scale: f64) -> DebyeTerms {
 fn bessel_i_ln_reflect(v: f64, eta: Dd, terms: &DebyeTerms) -> (Dd, f64) {
     let a = FRAC_PI_2_DD * (2.0 * (v - v.round()).abs());
     let a2 = -a * a;
-    // The omitted sinc term is bounded by (pi/2)^34 / 35! < 2^-110.
+    // The omitted sinc term is bounded by (π/2)^34 / 35! < 2^-110.
     let sinc = (1..=16).rev().fold(Dd::ONE, |s, k| {
         let j = 2 * k;
         s * a2 / f64::from(j * (j + 1)) + 1.0
@@ -532,8 +532,8 @@ fn bessel_debye_log_large(eta: Dd, scale: f64, pref: Dd) -> f64 {
     }
 }
 
-// Taylor expansion at eta(z0) = 0, with dx = x - v*z0.
-// Slope = sqrt(1 + z0^2)/z0, half-curvature = -1/(2*z0^2*sqrt(1 + z0^2)).
+// Taylor expansion at η(z0) = 0, with dx = x - v*z0.
+// Slope = √(1 + z0^2)/z0, half-curvature = -1/(2*z0^2*√(1 + z0^2)).
 fn bessel_debye_exponent(v: f64, x: f64, scale: f64, eta: Dd) -> Dd {
     const Z0: [f64; 3] =
         [0.662_743_419_349_181_6, 8.155_323_790_501_267e-18, -8.296_314_376_226_82e-35];
@@ -1074,7 +1074,7 @@ fn rescale_bessel(raw: C64, exponent: C64) -> Option<C64> {
     }
     let raw = 0.5 * raw;
     let rotated = raw * C64::cis(exponent.im);
-    // The rotation amplifies errors by at most sqrt(2) in max norm. Keep
+    // The rotation amplifies errors by at most √2 in max norm. Keep
     // components large enough to limit the subsequent relative error.
     let min = (raw.linf_norm() / 32.0).max(2.0 * f64::MIN_POSITIVE);
     if rotated.re.abs().min(rotated.im.abs()) < min {
@@ -1193,7 +1193,7 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     if !(exponent.re > 0.0) || (shift.re < 0.0 && exponent.re < -f64::EPSILON.ln()) {
         return None;
     }
-    // Keep the low words of v * log((v + s) / w) - s, s = sqrt(v^2 + w^2).
+    // Keep the low words of v * log((v + s) / w) - s, s = √(v^2 + w^2).
     let (x, y) = (Dd::new(w.re), Dd::new(w.im));
     let a = (x - y) * (x + y) + Dd::new(order) * order;
     let b = x * y * 2.0;
@@ -1439,7 +1439,7 @@ fn hankel_axis_saturated(v: f64, neg_order: bool, cut: bool, m: i32) -> C64 {
         (true, true, _) => {
             let sin = cephes_sinpi(2.0 * v);
             let cos = cephes_cospi(2.0 * v);
-            // The coefficient 2 + cos(2 pi v) is positive.
+            // The coefficient 2 + cos(2π v) is positive.
             c64(component(1.0, -sin), component(-sin, -cos))
         },
         (cut, _, _) => {
@@ -1552,7 +1552,7 @@ fn debye_is_accurate(v: f64, x: f64) -> bool {
 /// its rounding error is the error of `J` and `Y` relative to their amplitude.
 fn bessel_jy_debye(order: f64, x: f64) -> (f64, f64) {
     let v = order.abs();
-    // t = tan(beta / 2), u = tan(pi / 4 - beta / 2)
+    // t = tan(β / 2), u = tan(π / 4 - β / 2)
     let sum_xv = Dd::new(x) + v;
     let t = ((Dd::new(x) - v) / sum_xv).sqrt();
     let w = t.hi * sum_xv.hi;
@@ -1560,7 +1560,7 @@ fn bessel_jy_debye(order: f64, x: f64) -> (f64, f64) {
     let shift_error = EPSILON_SQ * x;
     let direct = shift_error > f64::EPSILON && cot >= 16.0 && {
         // Error model: 3*4 DD roundings forming q and 33 in the series and phase.
-        // For q = 1/cot <= 1/16, q^26 <= eps^2 bounds the tail v*q^29/29.
+        // For q = 1/cot ≤ 1/16, q^26 ≤ ε^2 bounds the tail v*q^29/29.
         let phase_error_times_cot_sq = w * (EPSILON_SQ * (45.0 + 3.0 / 29.0) / 3.0);
         phase_error_times_cot_sq <= f64::EPSILON * (cot * cot)
     };
@@ -1586,7 +1586,7 @@ fn bessel_jy_debye(order: f64, x: f64) -> (f64, f64) {
             (cos, sin)
         }
     } else {
-        // xi - arg(S) = x - shift, as w = x - |v| u
+        // ξ - arg(S) = x - shift, as w = x - |v| u
         let shift = angle * v + FRAC_PI_2_DD.mul_pwr2(0.5) + correction;
         let (hi, lo) = two_sum(x, -shift.hi);
         let (sin, cos) = Dd { hi, lo }.sin_cos();
@@ -1637,7 +1637,7 @@ fn bessel_jy_airy(v: f64, x: f64) -> Option<(f64, f64)> {
     } else {
         UNHJ_MIN_ETA_OSC
     };
-    // from eta = 2 MAXLOG on, J = 0 and Y = -inf
+    // from η = 2 MAXLOG on, J = 0 and Y = -inf
     if !(eta.hi < 2.0 * MAXLOG && (w.hi <= UNHJ_SERIES_MAX_W || eta.hi >= min_eta)) {
         return None;
     }
@@ -1650,7 +1650,7 @@ fn bessel_jy_airy(v: f64, x: f64) -> Option<(f64, f64)> {
     let sum = |f: f64, fp: f64| phi * (f * asum + fp * bsum);
     let t = (1.5 * eta.hi).cbrt().powi(2);
     if x <= v {
-        // Ai(t) e^eta and Bi(t) e^-eta
+        // Ai(t) e^η and Bi(t) e^-η
         let [ai, aip, bi, bip] = airy_scaled(t);
         let j = sum(ai, aip) * (1.0 - eta.lo);
         let y = -sum(bi, bip) * (1.0 + eta.lo);
@@ -1678,7 +1678,7 @@ fn bessel_jy_airy_recur(v: f64, x: f64) -> Option<(f64, f64)> {
     if jy.is_some() || !(x > 0.0) {
         return jy;
     }
-    // eta = v |w - a| (DLMF 10.20.2, 10.20.3)
+    // η = v |w - a| (DLMF 10.20.2, 10.20.3)
     let w = (1.0 - (x / v).powi(2)).abs().sqrt();
     let a = if x > v { w.atan() } else { w.atanh() };
     let eta = v * (w - a).abs();
@@ -1687,7 +1687,7 @@ fn bessel_jy_airy_recur(v: f64, x: f64) -> Option<(f64, f64)> {
     } else if eta < MAXLOG {
         (v - x / (1.0 - UNHJ_SERIES_MAX_W.powi(2)).sqrt()).ceil()
     } else {
-        // eta >= MAXLOG, where Y ~ e^eta is near overflow: left to AMOS
+        // η ≥ MAXLOG, where Y ~ e^η is near overflow: left to AMOS
         return None;
     };
     if m < 1.0 {
@@ -1777,18 +1777,18 @@ fn bessel_j_small_x(v: f64, x: f64) -> Option<f64> {
         return None;
     }
 
-    // If h^v is below the normal range, so is J: Gamma(v+1) > 1 and the sum <= 1.
+    // If h^v is below the normal range, so is J: Γ(v+1) > 1 and the sum ≤ 1.
     if v * f64::from(frexp_f64(h).1) <= f64::from(f64::MIN_EXP - 1) {
         return None;
     }
-    // One reciprocal and one residual correction give each quotient an O(eps^2) relative error.
+    // One reciprocal and one residual correction give each quotient an O(ε^2) relative error.
     let quotient = |num: Dd, den: Dd| {
         let inv = 1.0 / den.hi;
         let t = num.hi * inv;
         let (prod, err) = two_prod(t, den.hi);
         Dd::new(t) + (((num.hi - prod) - err) + (num.lo - t * den.lo)) * inv
     };
-    // Stirling: (e h / v)^v exp(-corr(v)) / sqrt(2 pi v). Recover the low part of e h / v.
+    // Stirling: (e h / v)^v exp(-corr(v)) / √(2π v). Recover the low part of e h / v.
     let b = quotient(E_DD * h, Dd::new(v));
     let p = b.hi.powf(v);
     if !p.is_normal() {
@@ -1798,7 +1798,7 @@ fn bessel_j_small_x(v: f64, x: f64) -> Option<f64> {
     let prefactor = p / (TAU * v).sqrt();
     let z = Dd::new(-h) * h;
     let (mut term, mut sum) = (Dd::ONE, Dd::ONE);
-    // At k = 37, 2^k / k! < eps^2. From k = 1 on, the terms decrease in magnitude.
+    // At k = 37, 2^k / k! < ε^2. From k = 1 on, the terms decrease in magnitude.
     for k in 1..=37 {
         let k = f64::from(k);
         term = quotient(term * z, (Dd::new(v) + k) * k);
@@ -1877,7 +1877,7 @@ fn bessel_small_argument_overflow(v: f64, z: C64, weight: f64) -> Option<C64> {
     let fraction = v.fract();
     let supported = matches!(fraction, 0.0 | 0.5)
         || v >= 1.0 && (0.125..=0.875).contains(&fraction)
-        // For noninteger v > 1, binary64 spacing bounds the tail by 4m^2/eps <= 2m if m <= eps/2.
+        // For noninteger v > 1, binary64 spacing bounds the tail by 4m^2/ε ≤ 2m if m ≤ ε/2.
         || v > 1.0 && m <= f64::EPSILON / 2.0;
     if v <= 0.0 || !supported || !z.is_finite() || z.re == 0.0 || z.im == 0.0 || m > 0.125 {
         return None;
@@ -1887,14 +1887,14 @@ fn bessel_small_argument_overflow(v: f64, z: C64, weight: f64) -> Option<C64> {
     // and exp(|z|²/2)-1 (Y). For integers, the Laurent and logarithmic
     // tails (DLMF 10.8.1 and 10.31.1) are also less than 8m.
     // At fractional parts in [1/8, 7/8], every |k - v| is at least 1/8.
-    // This and |sin(pi*v)| >= sin(pi/8) bound the series and connection terms
+    // This and |sin(π*v)| ≥ sin(π/8) bound the series and connection terms
     // (DLMF 10.2.2–3, 10.25.2 and 10.27.4) by the same relative 8m
     // when v >= 1 and |z|/2 <= 1/8.
     let clearance = re.abs().min(im.abs()) - 8.0 * m - 16.0 * f64::EPSILON * v;
     if clearance <= 0.0 {
         return None;
     }
-    // Gamma(v) m^(-v) / pi is below either leading magnitude since r <= 2m.
+    // Γ(v) m^(-v) / π is below either leading magnitude since r ≤ 2m.
     let mut log_component = crate::gammaln(v) - v * m.ln() - LN_PI + clearance.ln();
     if weight != 1.0 {
         log_component += weight.abs().ln();
@@ -1992,7 +1992,7 @@ fn bessel_j_axis_rounding_is_clear(v: f64, x: f64, log_y_leading: f64, j: f64) -
     if j.is_normal() {
         return true;
     }
-    // The leading terms of J and |Y| multiply to 1/(pi v).
+    // The leading terms of J and |Y| multiply to 1/(π v).
     if j == 0.0 {
         return -log_y_leading - LN_PI - v.ln()
             < LOG_HALF_MIN_SUBNORMAL - BESSEL_Y_OVERFLOW_LOG_MARGIN;
@@ -2535,7 +2535,7 @@ fn polish_bessel_zero(
     positive: bool,
     evaluate: impl Fn(f64) -> (f64, f64),
 ) -> f64 {
-    // The geometric midpoint also works for the first J' zero, which scales as sqrt(v).
+    // The geometric midpoint also works for the first J' zero, which scales as √v.
     let mut x = lo.sqrt() * hi.sqrt();
     // Allow a full f64 mantissa's worth of bisections.
     for _ in 0..64 {
@@ -2599,7 +2599,7 @@ fn bessel_zeros_f64<const N: usize>(v: f64) -> [[f64; N]; 4] {
         let limit = scan.max(2.0 * v) + TAU;
         let j = loop {
             let lo = scan;
-            // The potential of sqrt(x) J_v(x) is at most 2 and increases for v >= 1/2.
+            // The potential of √x J_v(x) is at most 2 and increases for v ≥ 1/2.
             // Its value at the far end of the longest step permits wider steps near x = v.
             let horizon = scan + max_stride;
             let r = v / horizon;
@@ -2898,7 +2898,7 @@ pub fn hankel_2e<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 fn besselpoly_neumann(a: f64, lambda: f64, nu: f64) -> f64 {
     // Unlike in xsf, use AMOS where cephes `jv` recurs down from the power series at order
     // ~ v + x, which cancels for large x and can underflow: for a non-integer order 2x < v < 500
-    // with x >= 3.6 sqrt(v).
+    // with x ≥ 3.6 √v.
     let jv = |v: f64, x: f64| {
         if v.fract() != 0.0 && v > 2.0 * x && v < 500.0 && x >= 3.6 * v.sqrt() {
             cyl_bessel_j_f64(v, x)
@@ -2945,7 +2945,7 @@ pub fn besselpoly(a: f64, lambda: f64, v: f64) -> f64 {
     let n = if is_neg_int(v) { -v } else { v }; // J_(-n) = (-1)^n J_n
     let negate = n != v && n % 2.0 == 1.0;
 
-    // Unlike in xsf, +-inf at the poles of the series (lambda + n + 1 = 0, -2, ...), with the sign
+    // Unlike in xsf, ±inf at the poles of the series (λ + n + 1 = 0, -2, ...), with the sign
     // of the leading term, instead of a partial sum (only where `pole` is exact, so above -2^53)
     let (s, e0) = two_sum(lambda, n);
     let (pole, e1) = two_sum(s, 1.0);
@@ -3099,8 +3099,8 @@ fn itika(x: f64, compute_k0: bool) -> (f64, f64) {
         }
         tk *= x;
     } else if x < 40.0 {
-        // Unlike in xsf (scipy/xsf#379), use pi/2 - int_x^inf K0 for 0.5 <= x < 40, with split
-        // pi/2 and the tail int_x^inf K0 = int_0^inf exp(-x cosh(u)) / cosh(u) du (DLMF 10.32.9)
+        // Unlike in xsf (scipy/xsf#379), use π/2 - int_x^inf K0 for 0.5 ≤ x < 40, with split
+        // π/2 and the tail int_x^inf K0 = int_0^inf exp(-x cosh(u)) / cosh(u) du (DLMF 10.32.9)
         // evaluated by quadrature.
         // The xsf series runs up to x = 12, where its asymptotic expansion takes over.
         let tail = trapezoid_cosh::<true>(x, |_, c| (-x * c).exp() / (1.0 + c)) * (-x).exp();

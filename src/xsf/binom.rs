@@ -93,7 +93,7 @@ pub fn binomln(n: f64, k: f64) -> f64 {
         return binomln_beta(n, a, b);
     }
 
-    // Reflect Gamma(1 + a). Reduce the sine before rounding n - k.
+    // Reflect Γ(1 + a). Reduce the sine before rounding n - k.
     if n > -0.5 {
         // Use k - n to avoid overflow in two_sum. A pole can leave an integer residual.
         let d = if k_first {
@@ -105,7 +105,7 @@ pub fn binomln(n: f64, k: f64) -> f64 {
             return f64::NEG_INFINITY;
         }
         let log_sine_over_pi = if d.abs() < f64::MIN_POSITIVE {
-            // sin(pi * d) / pi is d to working precision here.
+            // sin(π * d) / π is d to working precision here.
             d.abs().ln()
         } else {
             cephes_sinpi(d).abs().ln() - LN_PI
@@ -122,7 +122,7 @@ pub fn binomln(n: f64, k: f64) -> f64 {
         return f64::NEG_INFINITY;
     }
 
-    // Reflect Gamma(1 + n) as well.
+    // Reflect Γ(1 + n) as well.
     let sn = cephes_sinpi(n);
     if b < -0.5 {
         // Both denominator Gamma factors are reflected, leaving a beta function.
@@ -146,7 +146,7 @@ pub fn binomln(n: f64, k: f64) -> f64 {
 
     let ratio = s / sn;
     let log_sine_ratio = if b.abs() <= 0.25 && (0.5..=1.5).contains(&ratio) {
-        // sin(pi * (n - b)) / sin(pi * n) = cos(pi * b) - cot(pi * n) sin(pi * b).
+        // sin(π * (n - b)) / sin(π * n) = cos(π * b) - cot(π * n) sin(π * b).
         let delta = -2.0 * cephes_sinpi(0.5 * b).powi(2) - cephes_cospi(n) / sn * cephes_sinpi(b);
         delta.ln_1p()
     } else {
@@ -164,7 +164,7 @@ fn binomln_beta(n: f64, a: f64, b: f64) -> f64 {
     }
     if n.abs().max(b.abs()) <= 0.25 {
         // Factor a*b out of the Taylor series of lgam1p(n) - lgam1p(a) - lgam1p(b).
-        // The tail sum_{j > 32} (j - 1) r^(j - 2) zeta(j) is below 1e-17 at r = 1/4.
+        // The tail sum_{j > 32} (j - 1) r^(j - 2) ζ(j) is below 1e-17 at r = 1/4.
         let (mut d, mut pa, mut pb) = (2.0, -a, -b);
         let mut sum = 0.0;
         for (i, &zeta) in ZETA[..31].iter().enumerate() {
@@ -263,7 +263,7 @@ pub(crate) fn xsf_binom(n: f64, k: f64) -> f64 {
             kx = nx - kx;
         }
         if kx < 0.0 && kx.is_finite() {
-            // Unlike in xsf, 1 / Gamma(1 + kx) = 0 is not lost to the rounding of 1 + k or 1 + n - k
+            // Unlike in xsf, 1 / Γ(1 + kx) = 0 is not lost to the rounding of 1 + k or 1 + n - k
             // for |k| >= 2^53
             return 0.0;
         }
@@ -330,8 +330,8 @@ pub(crate) fn xsf_binom(n: f64, k: f64) -> f64 {
     }
     let a = 1.0 + n - k;
     if a < 0.0 && n.fract() != 0.0 {
-        // Unlike in xsf (scipy/xsf#352), Gamma(1 + n) and Gamma(1 + n - k) are reflected, without
-        // the rounding error of `a`, which Gamma(a) amplifies ~|a| times, and more near its poles
+        // Unlike in xsf (scipy/xsf#352), Γ(1 + n) and Γ(1 + n - k) are reflected, without
+        // the rounding error of `a`, which Γ(a) amplifies ~|a| times, and more near its poles
         // (`a` is exact for integer n):
         //
         // binom(n, k) = sin(pi (n - k)) / (sin(pi n) (k - n) B(1 + k, -n))
@@ -353,11 +353,11 @@ pub(crate) fn xsf_binom(n: f64, k: f64) -> f64 {
 fn binom_reflection(n: f64, k: f64) -> f64 {
     let (a, s) = if k > 0.0 {
         let (kx, nx) = (k.round(), n.round());
-        // sin(pi (n - k + 1)) = (-1)^(kx - nx) sin(pi ((k - kx) - (n - nx)))
+        // sin(π (n - k + 1)) = (-1)^(kx - nx) sin(π ((k - kx) - (n - nx)))
         let sgn = neg_one_pow(kx - nx);
         (k - n, cephes_sinpi((k - kx) - (n - nx)) * sgn)
     } else {
-        // the reflection of Gamma(1 + k) instead of Gamma(1 + n - k)
+        // the reflection of Γ(1 + k) instead of Γ(1 + n - k)
         (-k, cephes_sinpi(-k))
     };
     if s == 0.0 {

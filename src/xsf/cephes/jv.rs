@@ -200,7 +200,7 @@ fn jv_jvs(n: f64, x: f64) -> f64 {
         t = (0.5 * x).powf(n) * rgamma(n + 1.0);
         y *= t;
     } else if let Some(t) = pow_rgamma(0.5 * x, n, 0, n + 1.0, 0.0) {
-        // Unlike in xsf, `exp(n ln(x/2) - lgam(n + 1))` below loses ~|n ln(x/2)| eps
+        // Unlike in xsf, `exp(n ln(x/2) - lgam(n + 1))` below loses ~|n ln(x/2)| ε
         y *= t;
     } else {
         let (lgam, mut sgngam) = lgam_sgn(n + 1.0);

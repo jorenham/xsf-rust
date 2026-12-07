@@ -131,7 +131,7 @@ impl IgamFac {
     pub(super) fn evaluate(&mut self, x: f64) -> f64 {
         let a = self.a;
         // Unlike in xsf (scipy/scipy#26535), the Lanczos form is also used for a > IGAM_LARGE,
-        // where `a ln(x)` and `lgam(a)` cancel, losing ~a ln(a) eps.
+        // where `a ln(x)` and `lgam(a)` cancel, losing ~a ln(a) ε.
         if (a - x).abs() > IGAM_FAC_NEAR_RATIO * a.abs() && a <= IGAM_LARGE {
             // Unlike in xsf, rgamma is used for all a < 1, not only below MACHEP (scipy/xsf#456).
             // `e^-x` is split, since it is subnormal for x > 708 where the result can still be
@@ -422,7 +422,7 @@ fn igam_series<const LOWER: bool>(
     if !converged {
         // Unlike in xsf (scipy/xsf#339), the asymptotic series is used if the power series did not
         // converge within IGAM_MAXITER terms (only near the asymptotic window for a > 1.8e5, where
-        // it needs ~5 sqrt(a) terms). The asymptotic series is accurate there, unless the result
+        // it needs ~5 √a terms). The asymptotic series is accurate there, unless the result
         // is subnormal, where `erfc` flushes to 0.
         let res = asymptotic_series(a, x, dx().unwrap_or(0.0), IGAM);
         if res >= f64::MIN_POSITIVE {

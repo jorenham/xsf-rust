@@ -798,7 +798,7 @@ mod tests {
     #[test]
     fn test_atan() {
         let atan = |p: f64, q: f64| (DoubleDouble::new(p) / q).atan();
-        // Machin-like formulas for pi / 4
+        // Machin-like formulas for π / 4
         for y in [
             atan(1.0, 1.0),
             atan(1.0, 2.0) + atan(1.0, 3.0),

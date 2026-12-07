@@ -215,7 +215,7 @@ pub(crate) fn psi(mut x: f64) -> f64 {
             // w dominates the result, so it is added last.
             w = -PI / (PI * (r + 1.0)).tan();
         } else {
-            // Unlike in xsf, also reduce r in [-0.99, -0.5) to [-1/2, 1/2), where tan(pi r)
+            // Unlike in xsf, also reduce r in [-0.99, -0.5) to [-1/2, 1/2), where tan(π r)
             // doesn't lose precision.
             let r = if r < -0.5 { r + 1.0 } else { r };
             y = -PI / (PI * r).tan();

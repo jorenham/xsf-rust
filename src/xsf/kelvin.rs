@@ -129,7 +129,7 @@ fn klvna(x: f64) -> Klvna {
         // Unlike in xsf (scipy/xsf#232):
         // - ber, bei, ber' and bei' use the series up to x = 18, where the asymptotic expansion
         //   becomes the more accurate one;
-        // - ker x + i kei x = K_0(z) and ker'x + i kei'x = -w K_1(z), with z = w x, w = e^(i pi/4)
+        // - ker x + i kei x = K_0(z) and ker'x + i kei'x = -w K_1(z), with z = w x, w = e^(i π/4)
         //   (DLMF 10.61.2, 10.29.3), since their series cancels from x = 3 on. AMOS can't
         //   overflow or underflow here.
         (ber, bei, der, dei) = ber_series(x);

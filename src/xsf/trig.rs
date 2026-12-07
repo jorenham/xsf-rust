@@ -113,7 +113,7 @@ pub(crate) fn sinpi_sub(x: f64, m: f64) -> f64 {
     neg_if_odd(n, cephes_sinpi(d))
 }
 
-// Integer part and reduced distance for sin(pi * (x - m)).
+// Integer part and reduced distance for sin(π * (x - m)).
 #[inline]
 pub(super) fn sinpi_sub_reduce(x: f64, m: f64) -> (f64, f64) {
     let (s, e) = two_sum(x, -m);
@@ -200,7 +200,7 @@ pub(crate) fn ccospi(z: C64) -> C64 {
 /// `cephes::detail::tancot`
 #[inline]
 fn tancot(xx: f64, cotflg: bool) -> f64 {
-    // Unlike in xsf, use tan(r) = r where it rounds to r, i.e. |r| < sqrt(eps) / 2.
+    // Unlike in xsf, use tan(r) = r where it rounds to r, i.e. |r| < √ε / 2.
     const TINY_DEGREES: f64 = 0.5 * SQRT_EPSILON / PI180;
     if xx.abs() < TINY_DEGREES {
         let radians = xx * PI180;
@@ -495,7 +495,7 @@ pub fn cotdg(x: f64) -> f64 {
 pub fn cosm1(x: f64) -> f64 {
     if x < -FRAC_PI_4 || x > FRAC_PI_4 {
         let c = x.cos();
-        // Unlike in xsf, use the half-angle identity where c - 1 cancels 3+ bits (near 2 pi k).
+        // Unlike in xsf, use the half-angle identity where c - 1 cancels 3+ bits (near 2π k).
         if c > 1.0 - 0.125 {
             let s = (0.5 * x).sin();
             return -2.0 * s * s;

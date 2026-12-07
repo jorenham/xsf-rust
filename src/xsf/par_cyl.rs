@@ -178,7 +178,7 @@ const PB_GAUSSIAN_SCALE: f64 = 1.0 / 16.0;
 fn series_gamma(va: f64) -> impl FnMut(usize, f64) -> f64 {
     // Unlike in xsf, reuse the gamma2 series for each parity of m.
     let mut memo = [(f64::NAN, 0.0); 2];
-    // Unlike in xsf, Gamma(z) = (z - 1) Gamma(z - 1) in double-double for z > 1, starting from
+    // Unlike in xsf, Γ(z) = (z - 1) Γ(z - 1) in double-double for z > 1, starting from
     // the (possibly virtual) term with z in (0, 1] up to the rounding of z, away from the poles.
     let mut prev = [(f64::NAN, Dd::ZERO); 2];
     move |m, z| {
@@ -799,7 +799,7 @@ fn pbwa_uniform(a: f64, x: f64) -> (f64, f64) {
     let t = Dd::new(0.5 * x.abs()) / root;
     let inv = 0.5 / b; // 1 / mu^2
     let inv4 = inv * inv;
-    // l(mu) times |a|^(1/4), 12.14.29-30
+    // l(μ) times |a|^(1/4), 12.14.29-30
     let l = L0 + inv4 * (L1 + inv4 * L2);
     // Use the Airy form through the turning point t = 1, where the elementary coefficients diverge.
     // At a (t-1)^(3/2) >= 64 the elementary expansion needs no Airy phase correction.
@@ -814,7 +814,7 @@ fn pbwa_uniform(a: f64, x: f64) -> (f64, f64) {
 
 /// Oscillatory exponent -pi a / 2 for positive a, with a capped at `f64::MAX_EXP`.
 fn pbwa_osc_exp(a: f64) -> Dd {
-    // Beyond this cap exp(pi a / 2) overflows even with a subnormal prefactor.
+    // Beyond this cap exp(π a / 2) overflows even with a subnormal prefactor.
     FRAC_PI_2_DD * -a.min(f64::from(f64::MAX_EXP))
 }
 
@@ -826,7 +826,7 @@ fn pbwa_airy(b: f64, x: f64, root: Dd, t: Dd, dt: Dd, inv: f64, l: f64) -> (f64,
     let mu23 = b.cbrt() * f64::cbrt(2.0);
     let mu43 = mu23 * mu23;
     let z = -mu43 * zeta;
-    // Combine the Airy exponential with exp(-pi a / 2) before either rounds.
+    // Combine the Airy exponential with exp(-π a / 2) before either rounds.
     let ([ai, aip, bi, bip], e) = if z > 1.0 {
         let t = t.hi;
         let y = 0.5 * x.abs();
@@ -858,16 +858,16 @@ fn pbwa_airy(b: f64, x: f64, root: Dd, t: Dd, dt: Dd, inv: f64, l: f64) -> (f64,
 
 /// Elementary oscillatory expansions (DLMF 12.14.25-27 and 12.14.34-36).
 fn pbwa_elementary(a: f64, x: f64, root: Dd, t: Dd, inv: f64, l: f64) -> (f64, f64) {
-    // A double-double phase loses half the f64 digits at eps^(-3/2).
+    // A double-double phase loses half the f64 digits at ε^(-3/2).
     const PHASE_LIMIT: f64 = 1.0 / (f64::EPSILON * SQRT_EPSILON);
-    // Beyond the turning point even f64::MAX * exp(-pi a / 2) rounds to zero at the cap.
+    // Beyond the turning point even f64::MAX * exp(-π a / 2) rounds to zero at the cap.
     if x > 0.0 && a >= f64::from(f64::MAX_EXP) {
         return (0.0, 0.0);
     }
     let ax = x.abs();
     let y = 0.5 * ax;
     let (momentum, phase_x, delta) = if t.hi < 0.5 {
-        // Integrate the binomial series of sqrt(1+t^2) from zero, with term ratio below 1/4.
+        // Integrate the binomial series of √(1+t^2) from zero, with term ratio below 1/4.
         let t2 = t * t;
         let mut term = Dd::ONE;
         let mut sum = term;
@@ -1053,7 +1053,7 @@ fn pb_recur(
 /// `c cos(pi w) a_w + s sin(pi w) b(k)` for `w = v0 + k`, `k < a.len()`
 fn pb_reflect(v0: f64, (c, s): (f64, f64), mut a: Vec<f64>, b: impl Fn(usize) -> f64) -> Vec<f64> {
     let (c, s) = (c * cospi(v0), s * sinpi(v0));
-    // cos(pi w) and sin(pi w) alternate in sign
+    // cos(π w) and sin(π w) alternate in sign
     for (k, ak) in a.iter_mut().enumerate() {
         *ak = (c * *ak + s * b(k)) * neg_one_pow(k);
     }
@@ -1173,7 +1173,7 @@ fn airy_coefs(t: f64, eps: f64) -> (f64, f64, [[f64; 5]; 4]) {
         return (zeta, phi, c);
     }
 
-    // 12.10.7, 12.10.23, 12.10.39, with t = cosh(theta) or cos(theta)
+    // 12.10.7, 12.10.23, 12.10.39, with t = cosh(θ) or cos(θ)
     let zeta = if eps > 0.0 {
         let theta = (eps + (eps * (t + 1.0)).sqrt()).ln_1p();
         (0.375 * sin_tail(2.0 * theta, true)).powf(2.0 / 3.0)
@@ -1187,7 +1187,7 @@ fn airy_coefs(t: f64, eps: f64) -> (f64, f64, [[f64; 5]; 4]) {
     let n = if eps.abs() < 0.3 { 3 } else { 4 };
     let u: [f64; 10] = core::array::from_fn(|k| uv_poly(U_POLY[k], k, t, false));
     let v: [f64; 10] = core::array::from_fn(|k| uv_poly(V_POLY[k], k, t, false));
-    // alpha_m and beta_m of 12.10.43, and phi^6m
+    // alpha_m and beta_m of 12.10.43, and φ^6m
     let (mut alpha, mut beta, mut p6k) = ([1.0; 10], [1.0; 10], [1.0; 10]);
     let mut mf = 0.0;
     for m in 1..10 {
@@ -1238,8 +1238,8 @@ fn pbdv_airy(v: f64, y: f64) -> ([f64; 4], f64, f64) {
     let rm = m.sqrt();
     let y = y.min(1e100); // far beyond the turning point, where D_v(y) underflows anyway
     let t = 0.5 * y / rm;
-    // ln h(mu) (12.10.15), and for t > 1 also ln h -+ mu^2 xi, with
-    // mu^2 xi = (y / 2) s - m ln((y / 2 + s) / sqrt(m)) and s = sqrt(y^2 / 4 - m) (12.10.7)
+    // ln h(μ) (12.10.15), and for t > 1 also ln h -+ μ^2 ξ, with
+    // μ^2 ξ = (y / 2) s - m ln((y / 2 + s) / √m) and s = √(y^2 / 4 - m) (12.10.7)
     let l4 = 0.25 * (2.0 * mu2).ln();
     let lh = 0.5 * m * (m.ln() - 1.0) - l4;
     let (ea, eb) = if t > 1.0 {
@@ -1261,7 +1261,7 @@ fn pbdv_airy(v: f64, y: f64) -> ([f64; 4], f64, f64) {
     let mu43 = mu23 * mu23;
     let z = mu43 * zeta;
     let [ai, aip, bi, bip] = if t > 1.0 { airy_scaled(z) } else { airy(z) };
-    // g(mu) / h(mu) = (1 + r) / 2 (12.10.14, 12.10.16)
+    // g(μ) / h(μ) = (1 + r) / 2 (12.10.14, 12.10.16)
     let g = 1.0 + 0.5 * ln_gamma_ratio(m).exp_m1();
     let pre = 2.0 * SQRT_PI * mu23.sqrt() * g * phi;
     let pre_d = SQRT_TAU * mu23 * g / phi;
@@ -1281,8 +1281,8 @@ fn pbdv_elementary(v: f64, x: f64) -> ([f64; 2], f64) {
     let a = -v - 0.5;
     let x = x.clamp(-1e9, 1e9); // far beyond, the result under/overflows, and so would u_s(t)
     let s = (0.25 * x * x + a).sqrt();
-    // gbar(mu) = (1 + 1/r) / (2 sqrt(2) mu h(mu)) (12.10.28, with r as in `ln_gamma_ratio`), and
-    // e^(-mu^2 xibar) / (sqrt(2) mu h(mu) (t^2 + 1)^(1/4)) = e^l / sqrt(2 s) (12.10.15, 12.10.26)
+    // gbar(μ) = (1 + 1/r) / (2 √2 μ h(μ)) (12.10.28, with r as in `ln_gamma_ratio`), and
+    // e^(-μ^2 xibar) / (√2 μ h(μ) (t^2 + 1)^(1/4)) = e^l / √(2 s) (12.10.15, 12.10.26)
     let ln_xs = if x >= 0.0 {
         (0.5 * x + s).ln()
     } else {
@@ -1436,7 +1436,7 @@ fn pbdv_reflect_from_ubar(
     (ea, eb): (f64, f64),
 ) -> (f64, f64) {
     if ea < -HUGE_EXP {
-        // D_v(y) underflows, and sin(pi v) Ubar_v(y) overflows unless v is tiny
+        // D_v(y) underflows, and sin(π v) Ubar_v(y) overflows unless v is tiny
         let ub = mul_exp(s, eb);
         return if ub.is_infinite() {
             (-ub, ub)
@@ -1445,7 +1445,7 @@ fn pbdv_reflect_from_ubar(
         };
     }
     let (dy, dpy) = pbdv(v, y);
-    // sin(pi v) = pi v loses precision for subnormal v, so then ln|v| moves to the exponent
+    // sin(π v) = π v loses precision for subnormal v, so then ln|v| moves to the exponent
     let (s, eb) = if v.is_subnormal() {
         (PI.copysign(v), eb + v.abs().ln())
     } else {
@@ -1474,11 +1474,11 @@ fn pbdv_ubar(v: f64, n: usize, y: f64) -> (Vec<f64>, f64, f64) {
 /// `dvla` without the exponentially small `D_v(y)`
 fn pbdv_large_neg_x(v: f64, y: f64) -> (f64, f64) {
     let y = y.min(100.0); // D_v(-y) overflows for y > 77 anyway
-    // half of e^(y^2 / 4) is applied first, since 1 / Gamma(-v) ~ -v can be subnormal
+    // half of e^(y^2 / 4) is applied first, since 1 / Γ(-v) ~ -v can be subnormal
     let e = 0.125 * y * y;
     let r = mul_exp(rgamma(-v), e) * PI;
     let w = vvla_qe(y, v, 1.0);
-    // D_v' = v D_{v-1} - x / 2 D_v (12.8.2), with v / Gamma(1 - v) = -1 / Gamma(-v)
+    // D_v' = v D_{v-1} - x / 2 D_v (12.8.2), with v / Γ(1 - v) = -1 / Γ(-v)
     let wp = 0.5 * y * w - vvla_qe(y, v - 1.0, 1.0);
     (mul_exp(r * w, e), mul_exp(r * wp, e))
 }
@@ -1492,7 +1492,7 @@ fn pbvv_log_norm(m: f64) -> f64 {
 fn pbvv_airy(v: f64, x: f64) -> (f64, f64) {
     let ([d, dp, ub, ubp], ea, eb) = pbdv_airy(v, x.abs());
     let m = v + 0.5;
-    // e^l = e^eb / Gamma(v + 1), with ea + eb = 2 ln h(mu) (see `pbdv_airy`) and
+    // e^l = e^eb / Γ(v + 1), with ea + eb = 2 ln h(μ) (see `pbdv_airy`) and
     // Gamma(v + 1) = sqrt(2 pi) (m / e)^m e^(ln_gamma_ratio(m))
     let g = pbvv_log_norm(m);
     let l = g - ea;
@@ -1569,7 +1569,7 @@ fn pbvv_elementary(v: f64, x: f64) -> (f64, f64) {
     let ([d, dp], l) = pbdv_elementary(v, y);
     let ([e, ep], l2) = pbdv_elementary(v, -y);
     let c = cospi(v);
-    // Gamma(-v) = sqrt(2 pi) e^(lg - l - l2)
+    // Γ(-v) = √(2π) e^(lg - l - l2)
     let lg = ln_gamma_ratio(-v - 0.5);
     // only D_v(y) remains for x < 0 at a half-integer v
     let (q, lv) = if x < 0.0 && c == 0.0 {
@@ -1638,7 +1638,7 @@ pub fn pbwa(a: f64, mut x: f64) -> (f64, f64) {
         return (f64::NAN, f64::NAN);
     }
     // Unlike in xsf, which returns NaN outside [-5, 5]^2, use large-x or large-order expansions.
-    // The first omitted term of l(mu) in 12.14.29 is below 1.3e-16 at |a| >= 64.
+    // The first omitted term of l(μ) in 12.14.29 is below 1.3e-16 at |a| ≥ 64.
     // At a <= -48 the uniform expansion avoids accumulated roundoff in the oscillatory march.
     if a.abs() >= 64.0 || (a <= -48.0 && x.abs() < a.abs().ceil()) {
         return pbwa_uniform(a, x);
@@ -1690,7 +1690,7 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
     //   in `pbdv_uniform`, for finite x and |v| < 2^31:
     //     v <= -20 and (x >= 0, x < -50, -10 <= x < -5.8      `pbdv_elementary`
     //       or v <= -LARGE_V)
-    //     v >= 300 and |x| sqrt(v + 1/2) < 1                  `pbdv_maclaurin`
+    //     v ≥ 300 and |x| √(v + 1/2) < 1                  `pbdv_maclaurin`
     //     x >= 0 and (v >= 300, or v >= 20 and x >= 53)       `pbdv_airy`
     //     x < 0 and (v >= 300, or x < -4 and (v >= 2 or       `pbdv_reflect`
     //       near an integer))
@@ -1746,7 +1746,7 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
     // D_w(x) and D_{w-1}(x) with w = v - n.
     let (n, w) = (v.round(), v - v.round());
     if near_int(v) && w != 0.0 && v < 300.0 && x.abs() <= 5.8 {
-        // D_w = D_0 to double precision for |w| <= eps^2, where `dvsa` can overflow
+        // D_w = D_0 to double precision for |w| ≤ ε^2, where `dvsa` can overflow
         let tiny = w.abs() <= EPSILON_SQ;
         let d0 = dvsa(x, if tiny { 0.0 } else { w });
         // D_{w+1} = x D_w - w D_{w-1} (12.8.1)
@@ -1820,7 +1820,7 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
     }
     if x < 0.0 {
         // Unlike in xsf (scipy/xsf#374), V_v(x) for x < -10 and 0 <= v < 20 is computed from
-        // V_v(-x) and D_v(-x) (DLMF 12.2.16), with c = cos(pi v) and s = sin(pi v) / Gamma(v + 1):
+        // V_v(-x) and D_v(-x) (DLMF 12.2.16), with c = cos(π v) and s = sin(π v) / Γ(v + 1):
         //
         //   V_v(x) = -s D_v(-x) - c V_v(-x)
         //
@@ -1845,7 +1845,7 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
 
 fn pb_scaled_outer(w: f64, y: f64) -> bool {
     let extra = 1.0 + 0.5; // next order plus the half-order offset
-    // t = y / (2 sqrt(w + extra)) >= sqrt(2), even at the extra order.
+    // t = y / (2 √(w + extra)) ≥ √2, even at the extra order.
     w >= UNIFORM_V
         && (D_X_MIN..D_X_MAX).contains(&y)
         && w + extra <= y * y / (4.0 * 2.0)
@@ -1914,7 +1914,7 @@ fn pb_scaled_finish(
     seed_error: f64,
     mut resolve: impl FnMut(f64) -> (f64, f64),
 ) -> Option<(Vec<f64>, Vec<f64>)> {
-    // At t >= sqrt(2), ratio errors contract by at least 1/2. Allow 4 eps per step
+    // At t ≥ √2, ratio errors contract by at least 1/2. Allow 4 eps per step
     // after summing the geometric series. The derivative subtraction amplifies by at most 5.
     let error = 5.0 * (seed_error + 4.0 * (n + 2) as f64 * f64::EPSILON);
     let cutoff = if h < 1.0 {
@@ -1999,7 +1999,7 @@ fn pb_scaled_backward<const D: bool>(
     if sign == 0.0 {
         return None;
     }
-    // At t >= sqrt(2) the other reflection term is below roundoff.
+    // At t ≥ √2 the other reflection term is below roundoff.
     // Unlike in xsf, seed the backward recurrence at the two largest orders.
     let (a, ea) = pb_scaled_airy::<D>(w, y);
     let (b, eb) = pb_scaled_airy::<D>(w + 1.0, y);
@@ -2009,7 +2009,7 @@ fn pb_scaled_backward<const D: bool>(
     let ca = |w| if D { (1.0, w) } else { (w + 1.0, 1.0) };
     let ys = pb_recur(orders, y, seeds, ca, w)?;
     // Use the leading A and B corrections as a margin for the omitted terms (DLMF 12.10.37).
-    // Bi'/Bi is at most sqrt(z) here, so B starts at mu^-2, and A_1 at mu^-4.
+    // Bi'/Bi is at most √z here, so B starts at μ^-2, and A_1 at μ^-4.
     // At t >= sqrt(2), |sqrt(zeta) B_0| < 1 and |A_1| < 2 (12.10.42).
     // Allow eight eps for the rounded Airy mantissa, normalization and split exponential.
     let inv_mu2 = (2.0 * (w + 0.5)).recip();
@@ -2054,7 +2054,7 @@ pub fn pbdv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
         if x >= -4.0 {
             return recur(x);
         }
-        // D_w(x) = cos(pi w) D_w(-x) - sin(pi w) Ubar_w(-x) (DLMF 12.2.15, 12.2.21), like in
+        // D_w(x) = cos(π w) D_w(-x) - sin(π w) Ubar_w(-x) (DLMF 12.2.15, 12.2.21), like in
         // `pbdv_reflect`
         let d = recur(-x)?;
         if v0 == 0.0 {
@@ -2125,8 +2125,8 @@ pub fn pbvv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
     let ys = || {
         let vy = pb_recur(orders, y, |w, next| pbvv_seeds(w, next, y), ca, 0.25 * y * y)?;
         if x < 0.0 {
-            // V_w(x) = -sin(pi w) D_w(-x) / Gamma(w + 1) - cos(pi w) V_w(-x) (DLMF 12.2.16), with
-            // D_w(-x) / Gamma(w + 1) by the recurrence of V_w, since D_w(-x) can overflow
+            // V_w(x) = -sin(π w) D_w(-x) / Γ(w + 1) - cos(π w) V_w(-x) (DLMF 12.2.16), with
+            // D_w(-x) / Γ(w + 1) by the recurrence of V_w, since D_w(-x) can overflow
             let e = pb_recur(orders, y, |w, next| pbdv_seeds(w, next, y), ca, 0.0)?;
             Some(pb_reflect(v0, (-1.0, -1.0), vy, |k| e[k]))
         } else {

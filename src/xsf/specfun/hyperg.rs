@@ -503,7 +503,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                     let change = delta.l1_norm();
                     let size = chg.l1_norm();
                     // Unlike in xsf, skip the division while the L1 norms rule out convergence.
-                    // The factor 2 > sqrt(2) leaves room for rounding.
+                    // The factor 2 > √2 leaves room for rounding.
                     let large_change = change > 2.0 * TOL * size && size.is_normal();
                     if !large_change && (delta / chg).norm() < TOL {
                         if term_ratio(a, b, r, f64::from(j)).is_some() {
@@ -847,19 +847,19 @@ fn cchg_laguerre(a: f64, b: f64, z: C64) -> Option<C64> {
         let an = Dd::new(a) + n;
         let bn = Dd::new(b) + n;
         let scale = rho * an / (bn * (n + 1.0));
-        // u and its first difference d carry the weight (a)_n rho^n/n!.
+        // u and its first difference d carry the weight (a)_n ρ^n/n!.
         (u, d) = ((u + d) * n * scale, (d * n - u * b) * scale);
         power = power * rotation;
         sum = sum + power.scale(u);
         // The unweighted step contracts u^2 + n*d^2/b by n/(n+b).
-        // Changing n to n+1 gives |M(-n,b,b)| <= sqrt(n!/(b)_n).
+        // Changing n to n+1 gives |M(-n,b,b)| ≤ √(n!/(b)_n).
         let q = an.hi / ((n + 1.0) * bn.hi).sqrt() * rho_bound;
         bound *= q;
         error += CCHG_DD_ROUNDOFF * (n + 2.0) * bound;
         if !error.is_finite() {
             break;
         }
-        // Concavity of sqrt((n+1)(n+b)) bounds later ratios by max(q,rho).
+        // Concavity of √((n+1)(n+b)) bounds later ratios by max(q,ρ).
         let ratio = q.max(rho_bound);
         if ratio < 1.0 {
             let tail = bound * ratio / (1.0 - ratio);
@@ -882,7 +882,7 @@ fn cchg_laguerre(a: f64, b: f64, z: C64) -> Option<C64> {
 }
 
 fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
-    // Limit exp(r) in the Taylor majorant to 1/eps before the Pochhammer weights.
+    // Limit exp(r) in the Taylor majorant to 1/ε before the Pochhammer weights.
     if r >= -f64::EPSILON.ln() {
         return None;
     }
@@ -919,7 +919,7 @@ fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             let bound = error + tail;
             let sum_size = sum.to_c64().l1_norm();
             // Rotation bounds each component by the L1 norm, scaled by the lift amplitude.
-            // Half an ulp is at most eps/2 times that bound, leaving room for rounding.
+            // Half an ulp is at most ε/2 times that bound, leaving room for rounding.
             if bound < f64::EPSILON * sum_size {
                 let (rounded, bound) = lift.map_or((sum, bound), |(factor, amp)| {
                     (sum * factor, (bound + CCHG_DD_ROUNDOFF * sum_size) * amp)
@@ -1211,7 +1211,7 @@ impl Term for C64 {
         C64::norm(self)
     }
     fn surely_unconverged(self, term_norm: f64) -> bool {
-        // The Euclidean norm is at most sqrt(2) times the largest component.
+        // The Euclidean norm is at most √2 times the largest component.
         term_norm > Self::EPS * (2.0 * self.linf_norm())
     }
     fn add_to(self, sum: &mut Self, comp: &mut Self) {
@@ -1581,7 +1581,7 @@ fn chgm_neg_b_poly(a: f64, b: f64, x: f64) -> Option<f64> {
             below_cutoff = below;
         }
     }
-    // Amplification <= 1/sqrt(eps) leaves room for O(n eps^2) roundoff in double-double.
+    // Amplification ≤ 1/√ε leaves room for O(n ε^2) roundoff in double-double.
     if check && !(bound * SQRT_EPSILON <= p.hi.abs()) {
         return None;
     }
@@ -2890,7 +2890,7 @@ pub(crate) fn chgu(
 
     let aa = a - b + 1.0;
     *isfer = 0;
-    // Unlike in xsf, return the x = 0 limit when Gamma(1 + a - b) overflows and its
+    // Unlike in xsf, return the x = 0 limit when Γ(1 + a - b) overflows and its
     // relative correction is below roundoff.
     // Integrating 1 - exp(-xt) <= xt in DLMF 13.4.4 gives 0 <= 1 - U(x) / U(0) <= ax / (-b).
     if x <= MACHEP
@@ -2984,13 +2984,13 @@ pub(crate) fn chgu(
         if !ubi || id < ID_MIN && hu.is_finite() {
             let (mut u, mut id_it) = chguit_id(a, b, false);
             // Unlike in xsf, an overflowing integral is redone without x^(1-b) (DLMF 13.2.40), as
-            // Gamma(a) U, or t^(a-1) in it, can overflow if U doesn't, e.g. for
+            // Γ(a) U, or t^(a-1) in it, can overflow if U doesn't, e.g. for
             // U(20, 7 - 2e-11, 6e-18) = 2.1e88. Then x^(1-b) is applied in halves, as it can
             // overflow too. Only a finite result replaces the infinite one (e.g. not inf * 0 if
             // U overflows and x^(1-b) underflows).
             //
             // This is skipped if step 1 has 9 digits, since step 3 then keeps it anyway. After
-            // chgubi, it is also done for inf / inf, where Gamma(a) overflows as well, and then
+            // chgubi, it is also done for inf / inf, where Γ(a) overflows as well, and then
             // only used if it has more digits than chgubi.
             if (u.is_infinite() || ubi && u.is_nan()) && id0 < 9 {
                 let h = x.powf(0.5 * (1.0 - b));
@@ -3027,15 +3027,15 @@ pub(crate) fn chgu(
         b = 2.0 - b;
         *md = 4;
         let kummer = (-1e5..=0.0).contains(&b00);
-        // (not if Gamma(a) overflows, as this is then 0 or NaN, and a NaN integral takes all the
+        // (not if Γ(a) overflows, as this is then 0 or NaN, and a NaN integral takes all the
         // refinements of chguit; see below)
         if !kummer || a <= MAXGAM {
             hu = chguit(x, a, b, false, &mut id);
             hu *= x.powf(1.0 - b00);
         }
         // Unlike in xsf (scipy/xsf#380), if this or the sum in chgul over- or underflows, or
-        // Gamma(a) overflows, x^(1-b) is moved into the integral, for -1e5 <= b <= 0 (where its
-        // integrand is bounded at 0; in log space it loses about |b| ln|b| eps)
+        // Γ(a) overflows, x^(1-b) is moved into the integral, for -1e5 ≤ b ≤ 0 (where its
+        // integrand is bounded at 0; in log space it loses about |b| ln|b| ε)
         if kummer && (a > MAXGAM || !hu.is_normal() || hu0.is_infinite()) {
             hu = chguit(x, a, b, true, &mut id);
             if hu0.is_infinite() {
@@ -3187,11 +3187,11 @@ fn chgubi_with(x: f64, a: f64, b: f64, id: &mut i32, xsf: bool) -> f64 {
     let n = (b - 1.0).abs() as i32;
     let ps = if xsf { psi_spec(a) } else { digamma(a) };
     // Unlike in xsf, the prefactors `ua` and `ub` are products of ratios with their exponents
-    // apart (`p 2^e`), as n!, x^n and Gamma(a) over- or underflow where U(a, b, x) doesn't (e.g.
+    // apart (`p 2^e`), as n!, x^n and Γ(a) over- or underflow where U(a, b, x) doesn't (e.g.
     // for U(0.936, 172, 197)), and `a -+ n` rounds.
     //
-    // 1 / Gamma(a) = rg, by Gamma(a) = Gamma(a0) (a - 1) ... (a - m) for a > 171, where it
-    // overflows, and Gamma(a0) = Gamma(a) (a0 - 1) ... (a0 + m) for a < -170, where it underflows.
+    // 1 / Γ(a) = rg, by Γ(a) = Γ(a0) (a - 1) ... (a - m) for a > 171, where it
+    // overflows, and Γ(a0) = Γ(a) (a0 - 1) ... (a0 + m) for a < -170, where it underflows.
     // Beyond |m| = 1e5, rg is 0 or infinite, like U(a, b, x).
     let m = (a - 171.0).clamp(0.0, 1e5).ceil() + (a + 170.0).clamp(-1e5, 0.0).floor();
     let a0 = a - m;
@@ -3209,7 +3209,7 @@ fn chgubi_with(x: f64, a: f64, b: f64, id: &mut i32, xsf: bool) -> f64 {
     let (n0, n2, ua, mut ub);
     if b > 0.0 {
         (n0, n2) = (0, -n);
-        // (-1)^(n+1) / (n! Gamma(a - n)), by `ln_1p` for |a| < 1, as j - a rounds off a tiny a
+        // (-1)^(n+1) / (n! Γ(a - n)), by `ln_1p` for |a| < 1, as j - a rounds off a tiny a
         ua = if a.abs() < 1.0 {
             let l: f64 = (1..=n).map(|j| (-a / f64::from(j)).ln_1p()).sum();
             (-rg.0 * l.exp(), rg.1)
@@ -3328,7 +3328,7 @@ fn chgubi_with(x: f64, a: f64, b: f64, id: &mut i32, xsf: bool) -> f64 {
     // largest partial sums) and the truncation errors (the last terms) of the series. If `hu`
     // overflows (inf / inf) or underflows to 0 (0 / 0), `min` turns the NaN into 15 digits.
     //
-    // Unlike in xsf, if n! overflows or Gamma(a) is shifted, an infinite `hu` has the digits of the
+    // Unlike in xsf, if n! overflows or Γ(a) is shifted, an infinite `hu` has the digits of the
     // sum without its exponent, as its sign can be a rounding error (e.g. for U(-160.5, 400, 300)).
     let unscaled = hu.is_infinite() && (m != 0.0 || f64::from(n) > MAXGAM - 1.0);
     let k = if unscaled { 0 } else { e };
@@ -3519,7 +3519,7 @@ fn chguit(x: f64, a: f64, b: f64, kummer: bool, id: &mut i32) -> f64 {
     // integration u from 0 to 1, i.e. t from C to infinity
     let mut hu2 = 0.0;
     // Unlike in xsf (scipy/xsf#380), a non-finite integrand (0 * inf) is recomputed in log space,
-    // unless b is infinite or Gamma(a) overflows (a > 171)
+    // unless b is infinite or Γ(a) overflows (a > 171)
     let log_space = b1.is_finite() && a < 171.0;
     // the integrand times dt/du = t^2 / c
     let f_tail = |t: f64| {
@@ -3558,7 +3558,7 @@ fn chguit(x: f64, a: f64, b: f64, kummer: bool, id: &mut i32) -> f64 {
     // (relative to U, as d |h| can underflow)
     let err = |d: f64, h: f64| if h == 0.0 { 0.0 } else { d * (h / hu).abs() };
     let rel = err(d_head, hu1) + err(d_tail, hu2);
-    // the rounding error, which grows with the exponents in the integrand and ln Gamma(a)
+    // the rounding error, which grows with the exponents in the integrand and ln Γ(a)
     // (empirical)
     let rounding = 2.0 * f64::EPSILON * (1.0 + a.abs() + b.abs() + lg.abs());
     *id = if hu == 0.0 || hu.is_infinite() {
@@ -3659,7 +3659,7 @@ pub(super) fn hypu_neg_x(x: f64, a: f64, b: f64) -> f64 {
 
 fn chgul_exact_polynomial(x: f64, a: f64, b: f64, old_is_normal: bool) -> Option<f64> {
     // Each term uses at most five roundings per iteration. Bound the
-    // error with room for the sum and final scaling (1000 eps < 1e-12).
+    // error with room for the sum and final scaling (1000 ε < 1e-12).
     const ROUNDING_LIMIT: f64 = 1000.0;
     let error_factor = -8.0 * a;
     if !(0.0 < error_factor && error_factor <= ROUNDING_LIMIT) {
@@ -3909,7 +3909,7 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
     *id = 100;
     let ga = gamma2(a);
     // Unlike in xsf, for d != 0 (where a - b + 1 = aa + d is rounded to an integer aa, see
-    // `aa_rounding`), with 1 / Gamma(aa + d) = (-1)^aa (-aa)! d to first order in d (DLMF 5.5.3),
+    // `aa_rounding`), with 1 / Γ(aa + d) = (-1)^aa (-aa)! d to first order in d (DLMF 5.5.3),
     // and with aa + d in the terms of r2
     let (rounded, aa) = (d != 0.0, a - b + 1.0);
     let gab = if rounded {
@@ -3917,7 +3917,7 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
     } else {
         gamma2(1.0 + a - b)
     };
-    // Unlike in xsf, with sinpi, as sin(pi b) loses about eps / |b - n| near an integer n, and
+    // Unlike in xsf, with sinpi, as sin(π b) loses about ε / |b - n| near an integer n, and
     // reflected (DLMF 5.5.3) where gamma2(b) (b < -1) or gamma2(2 - b) (b > 3) loses as much
     let hu0 = PI / cephes_sinpi(b);
     let mut r1 = if b < -1.0 {
@@ -3925,7 +3925,7 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
     } else {
         hu0 / (gab * gamma2(b))
     };
-    // r2 without x^(1-b), which it is multiplied by last (as Gamma(b - 1) x^(1-b) can overflow)
+    // r2 without x^(1-b), which it is multiplied by last (as Γ(b - 1) x^(1-b) can overflow)
     let c = if b > 3.0 {
         -gamma2(b - 1.0) / ga
     } else {
@@ -3933,7 +3933,7 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
     };
     let xp = x.powf(1.0 - b);
     let mut r2 = c * xp;
-    // Unlike in xsf (scipy/xsf#380), 1/Gamma is 0 at the poles (where gamma2 returns 1e300)
+    // Unlike in xsf (scipy/xsf#380), 1/Γ is 0 at the poles (where gamma2 returns 1e300)
     if ga == SPECFUN_INF {
         r2 = 0.0;
     }
@@ -3941,7 +3941,7 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
         r1 = 0.0;
     }
     // Unlike in xsf, no digits if r1 or r2 is 0 but not at a pole (or as x^(1-b) underflows, see
-    // below), e.g. for U(115.7, -62.2, 4.86) = 5.3e-243, where r1 = Gamma(63.2) / inf and
+    // below), e.g. for U(115.7, -62.2, 4.86) = 5.3e-243, where r1 = Γ(63.2) / inf and
     // hu = 1.5e-226
     let mut lost = r1 == 0.0 && gab != SPECFUN_INF || c == 0.0 && ga != SPECFUN_INF && xp != 0.0;
     // Unlike in xsf (scipy/xsf#380), if r2 overflows, or x^(1-b) or r2 underflows for b > 1, the
@@ -3962,7 +3962,7 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
         }
     }
     // Unlike in xsf, `chgu` can retry with both prefactors by `chgus_ln_prefactors`, e.g. where
-    // gamma2 loses digits near a pole of Gamma(a) or Gamma(1 + a - b) (3.6e-4 of Gamma(a) for
+    // gamma2 loses digits near a pole of Γ(a) or Γ(1 + a - b) (3.6e-4 of Γ(a) for
     // U(-127 - 1.7e-11, 33.5, 0.076) = 1.2e274), or r2 or its next term overflows (for
     // U(-113 + 2.2e-7, 54.6, 0.074) = -2.7e307)
     let mut ln_err = None;
@@ -4022,7 +4022,7 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
     // GCC/x86: INT_MIN, same as the saturated i32::MIN here) if `hmax` is 0 or inf.
     *id = (15.0 - (if d1 - d2 < 0.0 { d2 - d1 } else { d1 - d2 })) as i32;
     if !converged {
-        // the last term, and the sum of the next 150 (which can be about sqrt(x) times their
+        // the last term, and the sum of the next 150 (which can be about √x times their
         // largest, e.g. for r2 terms that peak at j ~ x)
         let mut rest = (r1 - r2).abs();
         for j in 151..=300 {
@@ -4034,8 +4034,8 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
     }
     // Unlike in xsf (scipy/xsf#380), the id includes the errors of the sums s1 and s2, incl. those
     // of gamma2 and hu0 near their poles (z < 0), amplified if s1 and s2 cancel. For z < -1, gamma2
-    // reflects with sin(PI z), which loses the rounding of PI z (up to pi/2 eps |z|) and the error
-    // of PI (|z| PI_LO), over |sin(pi z)|.
+    // reflects with sin(PI z), which loses the rounding of PI z (up to π/2 ε |z|) and the error
+    // of PI (|z| PI_LO), over |sin(π z)|.
     let k = |z: f64| {
         if z < 0.0 && z.fract() != 0.0 {
             let rounding = if z < -1.0 {
@@ -4068,7 +4068,7 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
         let (b2, d_b2) = two_sum(2.0, -b);
         psi_err(b2, d_b2)
     };
-    // (that first order of 1 / Gamma(aa + d) has a relative error of about d psi(1 - aa))
+    // (that first order of 1 / Γ(aa + d) has a relative error of about d ψ(1 - aa))
     let (z_gab, z_psi, d_psi) = if rounded {
         (aa, 1.0 - aa, d)
     } else {
@@ -4131,9 +4131,9 @@ fn chgus_near_1(x: f64, a: f64, e: f64, id: &mut i32) -> Option<f64> {
     if !ra.is_normal() && !pole {
         return None;
     }
-    // Gamma(1 + e) / Gamma(1 - e) = 1 + 2e q_1, and s = (1 / Gamma(a) - 1 / Gamma(a - e)) / e
-    // from Gamma(a) / Gamma(a - e) = 1 + e q_2, or at a pole a = -n by DLMF 5.5.3 as
-    // (-1)^n Gamma(1 - a + e) sin(pi e) / (pi e)
+    // Γ(1 + e) / Γ(1 - e) = 1 + 2e q_1, and s = (1 / Γ(a) - 1 / Γ(a - e)) / e
+    // from Γ(a) / Γ(a - e) = 1 + e q_2, or at a pole a = -n by DLMF 5.5.3 as
+    // (-1)^n Γ(1 - a + e) sin(π e) / (π e)
     let (dd_1, dd_e) = (Dd::ONE, Dd::new(e));
     let q_1 = gamma_quot(dd_1 - e, dd_e * 2.0)?.0;
     let rm = rp * (1.0 + 2.0 * e * q_1);
@@ -4144,10 +4144,10 @@ fn chgus_near_1(x: f64, a: f64, e: f64, id: &mut i32) -> Option<f64> {
         -ra * gamma_quot(Dd::new(a) - e, dd_e)?.0
     };
     let lx = x.ln();
-    // d_k = (p_k - q_k) / e, with p_k = x^(k-e) (a - e)_k / (k! Gamma(a) Gamma(1 - e + k)) and
+    // d_k = (p_k - q_k) / e, with p_k = x^(k-e) (a - e)_k / (k! Γ(a) Γ(1 - e + k)) and
     // q_k = x^k (a)_k / (k! Gamma(a - e) Gamma(1 + e + k)), so d_0 is the sum of
-    // (x^-e - 1) / (e Gamma(a) Gamma(1 - e)), (1 / Gamma(1 - e) - 1 / Gamma(1 + e)) / (e Gamma(a))
-    // and s / Gamma(1 + e)
+    // (x^-e - 1) / (e Γ(a) Γ(1 - e)), (1 / Γ(1 - e) - 1 / Γ(1 + e)) / (e Γ(a))
+    // and s / Γ(1 + e)
     let parts = [-lx * exprel(-e * lx) * ra * rm, 2.0 * q_1 * rp * ra, s * rp];
     let mut d = parts[0] + parts[1] + parts[2];
     let mut p = (-e * lx).exp() * ra * rm;
@@ -4261,14 +4261,14 @@ mod tests {
         chgus(55.0, 164.9, 168.900_01, 0.0, false, &mut id);
         assert!(id <= 0);
 
-        // U(a, b, x) (Arb), where the rounding error 1.4e-14 of 1 - b = 128.1 makes Gamma(1 - b)
+        // U(a, b, x) (Arb), where the rounding error 1.4e-14 of 1 - b = 128.1 makes Γ(1 - b)
         // 6.9e-14 off (13.2 digits)
         let (x, a, b) = (1.922_426_784_912_072_6, 16.014_115_853_033_63, -127.117_796_766_930_57);
         let mut id = 0;
         let u = chgus(x, a, b, 0.0, false, &mut id);
         assert!(digits_ok(u, 5.652_129_176_700_298e-35, id));
 
-        // U(a, b, x) (Arb), near b = 1, where 1 / Gamma(a) is near the underflow threshold
+        // U(a, b, x) (Arb), near b = 1, where 1 / Γ(a) is near the underflow threshold
         let u = chgus(1e-3, 171.3, 1.001, 0.0, false, &mut id);
         assert!(id >= 13 && digits_ok(u, 3.223_069_881_767_204_4e-308, id));
     }

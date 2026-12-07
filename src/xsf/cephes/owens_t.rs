@@ -130,7 +130,7 @@ fn owens_t_norm1(x: f64) -> f64 {
 }
 
 fn owens_t_norm2(x: f64) -> f64 {
-    // Unlike in xsf, erfc(x / sqrt(2)) / 2 is ndtr(-x), which avoids the rounding error of
+    // Unlike in xsf, erfc(x / √2) / 2 is ndtr(-x), which avoids the rounding error of
     // x / sqrt(2) in the tail
     ndtr(-x)
 }

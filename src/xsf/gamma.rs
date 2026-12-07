@@ -34,7 +34,7 @@ pub(crate) fn cgamma(z: C64) -> C64 {
     if z.re <= -pow2(53) && z.is_finite() {
         // For real(z) <= -2**53, every representable real part has even-integer
         // parity, and Gamma(z) underflows to signed zero.
-        // Unlike in xsf, take the signs from 1/Gamma(z) where its phase resolves them.
+        // Unlike in xsf, take the signs from 1/Γ(z) where its phase resolves them.
         return rgamma_large_negative(z).map_or(c64(0.0, 0.0_f64.copysign(z.im)), |w| {
             c64(0.0_f64.copysign(w.re), 0.0_f64.copysign(-w.im))
         });
@@ -56,8 +56,8 @@ pub(crate) fn cgamma(z: C64) -> C64 {
         // The real Gamma is more accurate, and its reflection formula cannot overflow here.
         return c64(crate::xsf::cephes::gamma(z.re), z.im);
     }
-    // Unlike in xsf, keep only the magnitude where the computed Im(log Gamma) is non-finite, and
-    // exp(log Gamma) where Re(log Gamma) = -inf, or where it overflows with x, |y| > sqrt(max).
+    // Unlike in xsf, keep only the magnitude where the computed Im(log Γ) is non-finite, and
+    // exp(log Γ) where Re(log Γ) = -inf, or where it overflows with x, |y| > √max.
     exp_loggamma(cloggamma(z), z)
 }
 

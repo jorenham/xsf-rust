@@ -683,7 +683,7 @@ fn next_av(aj: Dd, n: i32, j: i32, nx: f64) -> Dd {
 fn smirnov_(n: i32, x: f64) -> ThreeProbs {
     // Preserve results through n = 1000 and ensure 2*nx + 1 >= 16 at the lower cutoff.
     const RECURRENCE_MIN_N: i32 = 1_001;
-    // Measured accuracy window 1/4 <= x*sqrt(n) <= 3.
+    // Measured accuracy window 1/4 ≤ x*√n ≤ 3.
     const RECURRENCE_N_X_SQUARED: core::ops::RangeInclusive<f64> = 1.0 / 16.0..=9.0;
     const REANCHOR_INTERVAL: i32 = 16; // Limit rounding drift at the recurrence cutoffs.
 

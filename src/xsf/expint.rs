@@ -564,7 +564,7 @@ fn expn_cf_gap(nu: f64, x: f64) -> Option<f64> {
 }
 
 fn expn_large_shape(nu: f64, x: f64) -> f64 {
-    // E = Q(a, x) Gamma(a) / x^a. Combine the powers in Stirling's formula before
+    // E = Q(a, x) Γ(a) / x^a. Combine the powers in Stirling's formula before
     // exponentiating. Near x = a/e, rounding log(a/x) to f64 loses precision in a * (log(a/x) - 1).
     let a = 1.0 - Dd::new(nu);
     if a.hi / x >= 1024.0 {
@@ -622,7 +622,7 @@ fn scaled_expn_gamma(nu: f64, x: f64) -> f64 {
     let (a, offset) = two_sum(1.0, -nu);
     let q = igamc(a, x);
     if a <= 128.0 {
-        // Use nu directly in the power and correct for the rounding of 1 - nu in Gamma(a).
+        // Use ν directly in the power and correct for the rounding of 1 - ν in Γ(a).
         let p = x.powf(0.5 * nu);
         let correction = if offset == 0.0 {
             1.0

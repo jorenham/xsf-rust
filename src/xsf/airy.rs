@@ -77,11 +77,11 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
         return [ai, aip, bi.into(), bip.into()];
     }
     let zeta = zeta_err(z);
-    // whether Ai decays: AMOS evaluates it as sqrt(z) K(zta) for |ph z| <= pi/3, and continues K
+    // whether Ai decays: AMOS evaluates it as √z K(zta) for |ph z| ≤ π/3, and continues K
     // from -zta beyond that
     let decays = zeta.is_some_and(|(zta, _)| z.re > 0.0 && zta.re >= 0.0);
-    // Unlike in xsf, use a Taylor expansion where the series for K(1/3, zeta)
-    // and K(2/3, zeta) lose digits by cancellation.
+    // Unlike in xsf, use a Taylor expansion where the series for K(1/3, ζ)
+    // and K(2/3, ζ) lose digits by cancellation.
     let taylor = zeta.filter(|(zta, _)| decays && z.re >= 1.0 && zta.norm() <= 2.0);
     let (ai, aip) = if let Some((zta, d)) = taylor {
         let (value, derivative) = ai_taylor(z);
@@ -97,8 +97,8 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
             (ai, aip)
         }
     } else {
-        // Unlike in xsf, unscale a decaying Ai from `airye` below. AMOS loses up to |zeta| eps
-        // in e^-zeta and flushes Ai to 0 below ~1e-305.
+        // Unlike in xsf, unscale a decaying Ai from `airye` below. AMOS loses up to |ζ| ε
+        // in e^-ζ and flushes Ai to 0 below ~1e-305.
         let ai_kode = if decays { 2 } else { kode };
         (amos_airy_or_biry(false, z, 0, ai_kode), amos_airy_or_biry(false, z, 1, ai_kode))
     };
@@ -126,13 +126,13 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
         }
         return [ai, aip, bi, bip];
     };
-    // Unlike in xsf, the rounding error d of zeta = zta + d is undone. AMOS evaluates
-    // w = sqrt(z) F(zta) and w' = z G(zta) for w = Ai and w = Bi. With d zeta / dz = sqrt(z) and
-    // w'' = z w, to first order in d, w += d (w' - w / (2 z)) / sqrt(z) and
-    // w' += d (z w - w' / z) / sqrt(z). These are applied as factors of q = w' / w, as `z w` can
-    // overflow. If w' does, q ~ +-sqrt(z), as w ~ e^(+-zeta) there (+ where Ai decays).
+    // Unlike in xsf, the rounding error d of ζ = zta + d is undone. AMOS evaluates
+    // w = √z F(zta) and w' = z G(zta) for w = Ai and w = Bi. With d ζ / dz = √z and
+    // w'' = z w, to first order in d, w += d (w' - w / (2 z)) / √z and
+    // w' += d (z w - w' / z) / √z. These are applied as factors of q = w' / w, as `z w` can
+    // overflow. If w' does, q ~ ±√z, as w ~ e^(±ζ) there (+ where Ai decays).
     //
-    // A w that AMOS scaled by e^zta is also off by e^d, which adds c = sqrt(z) to q.
+    // A w that AMOS scaled by e^zta is also off by e^d, which adds c = √z to q.
     let s = z.sqrt();
     let q_inf = if decays { s } else { -s };
     let undo = |w: C64, wp: C64, c: C64| {
@@ -146,7 +146,7 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
     let c = if kode == 2 { s } else { C64::ZERO };
     let (ai, aip) = if decays { (ai, aip) } else { undo(ai, aip, c) };
     if kode == 2 {
-        // The scaling of Bi by AMOS is off as well, by e^-(|Re zeta| - |Re zta|), where Re zeta
+        // The scaling of Bi by AMOS is off as well, by e^-(|Re ζ| - |Re zta|), where Re ζ
         // can be just across 0 from Re zta.
         let (a, e) = (zta.re.abs(), d.re * zta.re.signum());
         let fb = 1.0 - if e < -a { -2.0 * a - e } else { e };
@@ -178,7 +178,7 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
         };
         return [ai, aip, bi, bip];
     }
-    // Ai is unscaled from its `airye` by e^-zeta = e^-zta (1 - d).
+    // Ai is unscaled from its `airye` by e^-ζ = e^-zta (1 - d).
     let (fa, ez) = ((C64::ONE - d) * C64::cis(-zta.im), (-zta.re).exp());
     // by component if `e^-zta.re` underflows, as `w fa e^-zta.re` may not
     let unscale = |w: C64| {
@@ -195,7 +195,7 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
 /// Ai and Ai' from the Taylor series at 2, where Ai''(z) = z Ai(z) (DLMF 9.2.1) gives
 /// n(n - 1) c_n = 2 c_(n - 2) + c_(n - 3).
 fn ai_taylor(z: C64) -> (C64, C64) {
-    // Re z >= 1 gives |z - 2| <= |z|. For |zeta| <= 2, |z| < 2.081, and
+    // Re z ≥ 1 gives |z - 2| ≤ |z|. For |ζ| ≤ 2, |z| < 2.081, and
     // the omitted terms for Ai and Ai' are below 4e-18 in absolute value.
     // The first two coefficients are Ai(2) and Ai'(2), rounded from Arb. The rest use the recurrence above in f64.
     const COEFFS: [f64; 36] = [
@@ -287,7 +287,7 @@ fn airye_f64(z: f64) -> [f64; 4] {
         return cephes::airye(z);
     }
     // Unlike in xsf, Bi and Bi' are those of `airy` beyond the power series of AMOS (z < -1), as
-    // their scaling e^-|Re zeta| is 1 for z < 0.
+    // their scaling e^-|Re ζ| is 1 for z < 0.
     if z < -1.0 {
         let [_, _, bi, bip] = airy_f64(z);
         return [f64::NAN, f64::NAN, bi, bip];
@@ -307,7 +307,7 @@ fn airy_f64(x: f64) -> [f64; 4] {
         // underflows at x = 107.47.
         let [ai, aip, bi, bip] = airye_f64(x);
         let zeta = cephes::zeta_dd(x, x.sqrt());
-        // e^(+-zeta.lo) = 1 +- zeta.lo
+        // e^(±ζ.lo) = 1 ± ζ.lo
         let (ai, aip) = (ai * (1.0 - zeta.lo), aip * (1.0 - zeta.lo));
         let (bi, bip) = (bi * (1.0 + zeta.lo), bip * (1.0 + zeta.lo));
         [

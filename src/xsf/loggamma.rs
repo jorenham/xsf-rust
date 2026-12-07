@@ -64,7 +64,7 @@ fn loggamma_stirling(z: C64) -> C64 {
     let mut w = (z - 0.5) * logz - z + LN_SQRT_TAU + rz * rzz.evalpoly(&STIRLING_COEFFS);
     if z.im.abs() <= z.re * f64::MIN_POSITIVE && !z.is_real() && z.re.is_finite() {
         // Unlike in xsf, which corrects only the leading terms by y (log(x) - 1/(2x)).
-        // At this ratio the linear term y * psi(x) (DLMF 5.2.2) resolves the imaginary component.
+        // At this ratio the linear term y * ψ(x) (DLMF 5.2.2) resolves the imaginary component.
         w.im = z.im * crate::xsf::cephes::psi(z.re);
     }
     w
@@ -341,13 +341,13 @@ pub(crate) fn exp_loggamma(w: C64, z: C64) -> C64 {
         return w.exp();
     }
     // Rounding in (z - 1/2)*ln(z) - z (DLMF 5.11.1) moves Re(w) by less than
-    // 4*eps*(|x|*(ln|z| + 1) + |y|*|arg z|). Im(w) overflows only for |z| > 1e305, where this
+    // 4*ε*(|x|*(ln|z| + 1) + |y|*|arg z|). Im(w) overflows only for |z| > 1e305, where this
     // bound is far beyond the range of exp, so a larger |Re(w)| means 0, or inf + NaN i like
     // C's cexp(inf + i inf). This assumes round-to-nearest and errors of about one ulp in
-    // hypot, ln and atan2, which leave an error below 3.5*eps times the same scale.
+    // hypot, ln and atan2, which leave an error below 3.5*ε times the same scale.
     let tol = stirling_real_error(z);
     if w.re < -tol {
-        // (with the sign of conj(Gamma(z)) = Gamma(conj(z)))
+        // (with the sign of conj(Γ(z)) = Γ(conj(z)))
         c64(0.0, 0.0f64.copysign(z.im))
     } else if w.re > tol {
         c64(f64::INFINITY, f64::NAN)
@@ -359,9 +359,9 @@ pub(crate) fn exp_loggamma(w: C64, z: C64) -> C64 {
 /// `1/Gamma(z)` for `Re(z) <= -2^53` and `Im(z) != 0`, where its reflected phase resolves the
 /// signs of the overflowing components
 pub(crate) fn rgamma_large_negative(z: C64) -> Option<C64> {
-    // Here the real part is an even integer, so sin(pi*z) = i*sinh(pi*Im(z)).
-    // For z = -N + iy with |y| <= sqrt(eps)*N, replacing Im(log Gamma(N + 1 - iy)) with
-    // -y*ln(N) errs by about |y|/(2N) + |y|^3/(6N^2) (DLMF 5.11.1), at most eps*|y|.
+    // Here the real part is an even integer, so sin(π*z) = i*sinh(π*Im(z)).
+    // For z = -N + iy with |y| ≤ √ε*N, replacing Im(log Γ(N + 1 - iy)) with
+    // -y*ln(N) errs by about |y|/(2N) + |y|^3/(6N^2) (DLMF 5.11.1), at most ε*|y|.
     if !(z.re <= -pow2(53) && z.re.is_finite() && z.im.abs() <= -z.re * f64::EPSILON.sqrt()) {
         return None;
     }
@@ -374,7 +374,7 @@ pub(crate) fn rgamma_large_negative(z: C64) -> Option<C64> {
     }
     let (sin, cos) = phase.sin_cos();
     // The rounding of ln(N) and of the product, and the omitted terms above, shift the
-    // phase by less than 2*eps*|phase|, so the signs hold beyond that.
+    // phase by less than 2*ε*|phase|, so the signs hold beyond that.
     (sin.abs().min(cos.abs()) > 2.0 * f64::EPSILON * phase.abs())
         .then(|| c64(f64::INFINITY.copysign(-sign * sin), f64::INFINITY.copysign(sign * cos)))
 }
@@ -427,12 +427,12 @@ fn crgamma(z: C64) -> C64 {
             return c64(re, im);
         }
     }
-    // Unlike in xsf, keep only the magnitude where the computed Im(log Gamma) is non-finite, and
-    // exp(-log Gamma) where Re(log Gamma) = +inf.
+    // Unlike in xsf, keep only the magnitude where the computed Im(log Γ) is non-finite, and
+    // exp(-log Γ) where Re(log Γ) = +inf.
     let w = -cloggamma(z);
     let value = exp_loggamma(w, z);
     // Unlike in xsf, keep only the magnitude on overflow if the Stirling phase is unresolved.
-    // At |Im(w)| >= 2^53 in DLMF 5.11.1, its binary64 spacing is at least 2 radians (> pi/2).
+    // At |Im(w)| ≥ 2^53 in DLMF 5.11.1, its binary64 spacing is at least 2 radians (> π/2).
     if (pow2(53)..f64::INFINITY).contains(&w.im.abs())
         && uses_stirling(z)
         && (value.re.is_infinite() || value.im.is_infinite())

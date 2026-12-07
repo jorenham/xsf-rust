@@ -44,7 +44,7 @@ impl Quadrant {
 }
 
 // A phase of `quadrant` quarter turns plus `angle`.
-// The exact reducers give |angle| <= pi/4.
+// The exact reducers give |angle| ≤ π/4.
 pub(crate) struct ReducedPhase {
     pub(super) quadrant: Quadrant,
     pub(super) angle: f64,
@@ -65,7 +65,7 @@ impl ReducedPhase {
     }
 }
 
-// Little-endian limbs of floor(2^2305/pi), with three high zero words for the window.
+// Little-endian limbs of floor(2^2305/π), with three high zero words for the window.
 const RECIPROCAL_BITS: i32 = 2304;
 const INV_PIO2: [u64; 39] = [
     0xc4ad414d2c5d000c,
@@ -121,7 +121,7 @@ pub(super) const MIN_DIAGONAL_TAIL_ARG: f64 = pow2(55);
 // For |x| >= 2^13, the amplitude correction 5/(32*x^4) is below EPSILON/4.
 pub(super) const MIN_ERF_DIAGONAL_TAIL_ARG: f64 = pow2(13);
 
-// Payne–Hanek reduction of pi/4 + 2*x^2 without rounding the doubled square.
+// Payne–Hanek reduction of π/4 + 2*x^2 without rounding the doubled square.
 #[inline]
 pub(super) fn diagonal_tail_phase(x: f64) -> ReducedPhase {
     let mut phase = reduce_diagonal_phase(x, 2.0);
@@ -238,12 +238,12 @@ fn product_window(x: f64, y: f64) -> [u64; 4] {
 }
 
 fn center_pi_4([quadrant, lo, mid, hi]: [u64; 4]) -> ReducedPhase {
-    // Adding pi/4 gives remainder f - 1/2 and advances the quadrant by one.
-    // In the window, pi/4 is half a quadrant: flip the top bit, and carry if it was set.
+    // Adding π/4 gives remainder f - 1/2 and advances the quadrant by one.
+    // In the window, π/4 is half a quadrant: flip the top bit, and carry if it was set.
     center([quadrant + (hi >> 63), lo, mid, hi ^ (1 << 63)])
 }
 
-// Reduce the quadrant plus fraction f to the nearest quadrant, with |angle| <= pi/4.
+// Reduce the quadrant plus fraction f to the nearest quadrant, with |angle| ≤ π/4.
 fn center([quadrant, lo, mid, hi]: [u64; 4]) -> ReducedPhase {
     // From f >= 1/2 on, the remainder is f - 1, in the next quadrant.
     let sign = if hi >> 63 == 0 { 0 } else { u64::MAX };

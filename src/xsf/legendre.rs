@@ -807,7 +807,7 @@ fn sph_legendre_p_for_each_m_abs_m<T: Num>(m: i32, theta: T, mut f: impl FnMut(i
 
     // Unlike in xsf, keep the scale of small real diagonal seeds through the degree recurrence.
     // The normalized diagonal (DLMF 14.7.10 and 14.30.1) has magnitude at least
-    // |sin(theta)|^|m| / sqrt(4 pi).
+    // |sin(θ)|^|m| / √(4π).
     if !T::COMPLEX && m != i32::MIN && m != 0 {
         let sin = theta_sin.real();
         // For a subnormal sine the exponent field is zero, which also takes this path.
@@ -1148,7 +1148,7 @@ fn lqn(x: f64, mut qn: Mdspan<'_, f64, 1>, mut qd: Mdspan<'_, f64, 1>) {
         return;
     }
 
-    // acosh(1 + delta) <= sqrt(2*delta), so n*acosh(ax) <= 1 bounds forward growth.
+    // acosh(1 + δ) ≤ √(2*δ), so n*acosh(ax) ≤ 1 bounds forward growth.
     if 2.0 * delta * f64::from(n).powi(2) <= 1.0 {
         // Unlike in xsf, recur on k*(Q_k - Q_(k-1)).
         let mut q = qn[0].abs();
@@ -1172,7 +1172,7 @@ fn lqn(x: f64, mut qn: Mdspan<'_, f64, 1>, mut qd: Mdspan<'_, f64, 1>) {
     let damping = f64::from(f64::MANTISSA_DIGITS) * core::f64::consts::LN_2 / 2.0;
     let extra = (damping / ax.acosh()).ceil() as i64;
     let t = 1.0 / ax;
-    // Up to 2, delta is exact and avoids cancellation in 1 - t^2.
+    // Up to 2, δ is exact and avoids cancellation in 1 - t^2.
     let base_gap = if ax <= 2.0 {
         delta / ax * (1.0 + t)
     } else {
@@ -1228,10 +1228,10 @@ fn lq_near_exterior(z: C64, radius: f64, n: i32) -> Option<LqNearExterior> {
 
 fn lq_backward_start(z: C64, root: C64, n: i32) -> Option<i32> {
     // Unlike in xsf, select the recurrence direction using the large-degree roots.
-    // An extra k steps dampen contamination by about rho^(-2k), with rho the larger modulus.
+    // An extra k steps dampen contamination by about ρ^(-2k), with ρ the larger modulus.
     let log_rho = (z + root).norm().max((z - root).norm()).max(1.0).ln();
     let extra = (18.0 / log_rho).ceil(); // exp(-2 * 18) is about f64::EPSILON
-    // If backward iteration would take too long, n * log(rho) < 1.5 limits forward growth.
+    // If backward iteration would take too long, n * log(ρ) < 1.5 limits forward growth.
     (extra <= (18.0 / 1.5) * (f64::from(n) + 1.0)).then(|| n.saturating_add(extra as i32))
 }
 
@@ -1499,7 +1499,7 @@ fn lq_is_extreme(z: C64) -> bool {
 }
 
 // Use the first two terms of the expansion in 1/z (DLMF 14.3.7 and 14.8.15), with the exterior
-// branch sqrt(z^2 - 1) ~ sign(Re z) z:
+// branch √(z^2 - 1) ~ sign(Re z) z:
 //
 //   Q_n^m(z) ~ c_{n,m} z^-(n+1) (1 + k / z^2),
 //   c_{n,m} = (-sign(Re z))^m (n+1)_m n! / (2n+1)!!,   k = (m^2 + (n+1)(n+2)) / (2 (2n+3)).
@@ -1808,7 +1808,7 @@ fn lqmn(x: f64, mut qm: Mdspan<'_, f64, 2>, mut qd: Mdspan<'_, f64, 2>) {
 // On the interior Arb grid, order 8 was the first to lose 1e-13 relative accuracy.
 const LQ_INTERIOR_CHECK_ORDER: i32 = 8;
 
-// Check sqrt(1-z^2) Q_j^i using order i-1 at degrees j and j-1 (j+1 at zero).
+// Check √(1-z^2) Q_j^i using order i-1 at degrees j and j-1 (j+1 at zero).
 // Allow 64 eps of the largest term for roundoff in the two forward recurrences.
 // Subsequent orders inherit a discrepancy at the same degree.
 fn lqmn_interior_needs_repair(z: C64, zq: C64, qm: &Mdspan<'_, C64, 2>, i: i32, j: i32) -> bool {

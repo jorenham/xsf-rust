@@ -90,7 +90,7 @@ use crate::xsf::cephes::{gammasgn, iv, lgam, pow_rgamma, rgamma};
 const STRUVE_MAXITER: i32 = 10000;
 const STRUVE_SUM_EPS: f64 = 1e-16; /* be sure we are in the tail of the sum */
 const STRUVE_SUM_TINY: f64 = 1e-100;
-// Unlike in xsf, return early only if accurate to about eps (instead of 1e-12), and else the
+// Unlike in xsf, return early only if accurate to about ε (instead of 1e-12), and else the
 // best of the three expansions
 const STRUVE_GOOD_EPS: f64 = 1e-15;
 const STRUVE_ACCEPTABLE_EPS: f64 = 1e-7;

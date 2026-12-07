@@ -58,7 +58,7 @@ pub fn multibetaln(alpha: impl AsRef<[f64]>) -> f64 {
     let alpha = alpha.as_ref();
     match alpha {
         [first, rest @ ..] if alpha.iter().all(|&a| a > 0.0 && a.is_finite()) => {
-            // Telescope the log Gamma terms with betaln.
+            // Telescope the log Γ terms with betaln.
             let fold = |(sum, log_beta), &a| (sum + a, log_beta + betaln(sum, a));
             rest.iter().fold((*first, 0.0), fold).1
         },

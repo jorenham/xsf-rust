@@ -56,7 +56,7 @@ pub(crate) fn cpbdn(n: i32, z: C64, cpb: &mut [C64], cpd: &mut [C64]) {
         let cpb = &mut cpb[..=n0 as usize];
 
         if x < 0.0 {
-            // Unlike in xsf, D_{-k}(z) = (-1)^k D_{-k}(-z) + sqrt(2 pi) f_{k-1} with
+            // Unlike in xsf, D_{-k}(z) = (-1)^k D_{-k}(-z) + √(2π) f_{k-1} with
             // f_j = i^j D_j(iz) / j! (https://dlmf.nist.gov/12.2.E19), instead of the forward
             // recurrence from D_0 and D_{-1}, which is unstable where D_{-k}(z) decays in k
             pbdn_neg(-z, ca0, cpb);
@@ -134,7 +134,7 @@ fn pbdn_neg(z: C64, ca0: C64, cpb: &mut [C64]) {
 /// decays. That error is not bounded here; on a test map of Re z >= 0, the normalized results
 /// are within 5e-14 of mpmath.
 fn seeds(kk: f64, z: C64) -> (C64, C64, f64) {
-    // t_s = (sqrt(z^2 + 4K) - z) / 2 without cancellation, where Im sqrt has the sign of Im z,
+    // t_s = (√(z^2 + 4K) - z) / 2 without cancellation, where Im sqrt has the sign of Im z,
     // also on the imaginary axis past the turning points (the limit from Re z > 0)
     let z2 = z * z;
     let s = (z2 + 4.0 * kk).sqrt();
@@ -157,7 +157,7 @@ fn seeds(kk: f64, z: C64) -> (C64, C64, f64) {
             }
         }
     }
-    // the integrand at v = 0, and 1 / Gamma(K), as 2^e times a number of order 1
+    // the integrand at v = 0, and 1 / Γ(K), as 2^e times a number of order 1
     let lp = -0.25 * z2 + kk * ts.ln() - a_half - z * ts - lgam(kk);
     let e = (lp.re / LN_2).round();
     let cs = (lp - e * LN_2).exp() * h;

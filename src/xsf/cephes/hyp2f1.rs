@@ -1061,7 +1061,7 @@ pub(crate) fn hyp2f1_at_1(
     }
     let gamma_args = [c, d.hi, p.hi, q.hi];
     if gamma_args.into_iter().all(|r| r.abs() <= MACHEP) {
-        // Gamma(1+r) = r Gamma(r). The linear terms cancel because c+d = p+q.
+        // Γ(1+r) = r Γ(r). The linear terms cancel because c+d = p+q.
         let [(cm, ce), (dm, de), (pm, pe), (qm, qe)] = gamma_args.map(frexp_f64);
         return Some(ldexp_f64((pm * qm) / (cm * dm), pe + qe - ce - de));
     }
@@ -1599,7 +1599,7 @@ fn hyp2f1_short_reciprocal(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     let px = p.hi * (-x).powf(-a);
     let qx = q.hi * (-x).powf(-b);
     let (u, v) = weight_reciprocal_terms(a, b, c, e.hi, px, qx, |t| rgamma(c - t));
-    // For |t| < 10, reflection and recurrence give |psi(t)| <= 4 + 1/distance to a pole.
+    // For |t| < 10, reflection and recurrence give |ψ(t)| ≤ 4 + 1/distance to a pole.
     let shift = |t: Dd| {
         let lo = t.lo.abs();
         let distance = (t.hi - t.hi.round().min(0.0)).abs() - lo;
@@ -2365,7 +2365,7 @@ mod tests {
             let rel_err = err * MACHEP / desired;
             assert!((y / desired - 1.0).abs() <= rel_err && rel_err < 1e-12, "{y} {err}");
         }
-        // normal factors, but `y f` underflows: 2^-1074 / Gamma(3) 2^1000 = 2^-75
+        // normal factors, but `y f` underflows: 2^-1074 / Γ(3) 2^1000 = 2^-75
         let tiny = DENORM_MIN;
         let (y, err) = ratio((tiny, tiny), 0.5, -1000.0, [1.0, 1.0], [3.0, 1.0]);
         let rel_err = err * MACHEP / 2f64.powi(-75);
