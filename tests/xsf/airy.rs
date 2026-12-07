@@ -6,6 +6,11 @@ fn as_tuple<T: Clone>(x: &[T; 4]) -> (T, T, T, T) {
     (x[0].clone(), x[1].clone(), x[2].clone(), x[3].clone())
 }
 
+fn scaled_bi(z: Complex64) -> [Complex64; 2] {
+    let [.., bi, bip] = xsf::airy_scaled(z);
+    [bi, bip]
+}
+
 xsref::tests! {
     test_airy_f64: "airy", "d-d_d_d_d", |x| as_tuple(&xsf::airy(x[0]));
 }
@@ -19,39 +24,43 @@ fn test_airy_f64_large() {
         (50.0, [4.584_941_724_074_828_5e-104, -3.244_331_819_828_799e-103, 4.909_099_699_444_219_5e101, 3.468_798_779_545_976_5e102]),
         (100.0, [2.634_482_152_088_184_6e-291, -2.635_140_361_604_409_7e-290, 6.041_223_996_670_201e288, 6.039_712_745_310_603e289]),
     ];
-    for (x, expected) in cases {
-        xsref::np_assert_allclose!(&xsf::airy(x), &expected, rtol = 1e-15);
-    }
+    xsref::assert_cases(xsf::airy, 1e-15, &cases);
 }
 
 #[test]
 fn test_airy_f64_overflow() {
     // mpmath: airyai(x), airyai(x, 1), airybi(x), airybi(x, 1)
-    xsref::np_assert_allclose!(
-        &xsf::airy(103.5),
+    xsref::assert_cases(
+        xsf::airy,
+        1e-13,
         &[
-            1.214_559_328_776_030_7e-306,
-            -1.235_924_520_706_669e-305,
-            1.288_045_734_902_866_3e304,
-            1.310_081_374_026_67e305,
+            (
+                103.5,
+                [
+                    1.214_559_328_776_030_7e-306,
+                    -1.235_924_520_706_669e-305,
+                    1.288_045_734_902_866_3e304,
+                    1.310_081_374_026_67e305,
+                ],
+            ),
+            (
+                104.0,
+                [
+                    7.448_752_158_292_226e-309,
+                    -7.598_056_033_156_867e-308,
+                    2.095_173_527_033_602e306,
+                    2.136_162_195_043_275_3e307,
+                ],
+            ),
         ],
-        rtol = 1e-13
     );
     let inf = f64::INFINITY;
-    let expected = [
-        7.448_752_158_292_226e-309,
-        -7.598_056_033_156_867e-308,
-        2.095_173_527_033_602e306,
-        2.136_162_195_043_275_3e307,
-    ];
-    xsref::np_assert_allclose!(&xsf::airy(104.0), &expected, rtol = 1e-13);
     let [ai, aip, bi, _] = xsf::airy(106.5);
-    let expected = [5.3808e-320, -5.5542e-319];
-    xsref::np_assert_allclose!([ai, aip], expected, rtol = 1e-4);
+    xsref::assert_close([ai, aip], [5.3808e-320, -5.5542e-319], 1e-4, 106.5);
     assert_eq!(bi, inf);
     assert_eq!(xsf::airy(107.7), [0.0, 0.0, inf, inf]);
     let [_, _, bi, bip] = xsf::airy(104.4);
-    xsref::np_assert_allclose!([bi], [1.241_898_624_243_905_2e308], rtol = 1e-13);
+    xsref::assert_close(bi, 1.241_898_624_243_905_2e308, 1e-13, 104.4);
     assert_eq!(bip, inf);
     assert_eq!(xsf::airy(1e9), [0.0, 0.0, inf, inf]);
 }
@@ -59,34 +68,48 @@ fn test_airy_f64_overflow() {
 #[test]
 fn test_airy_f64_ai_below_asymptotic() {
     // Arb: airyai(x) and airyai(x, 1), where their Maclaurin series cancel
-    for (x, expected) in [
-        (0.75, [0.179_336_305_478_645_23, -0.193_175_208_104_376_46]),
-        (1.0, [0.135_292_416_312_881_42, -0.159_147_441_296_793_2]),
-        (1.5, [0.071_749_497_008_105_41, -0.097_382_012_842_301_32]),
-        (2.0, [0.034_924_130_423_274_38, -0.053_090_384_433_653_63]),
-    ] {
-        let [ai, aip, _, _] = xsf::airy(x);
-        xsref::np_assert_allclose!([ai, aip], expected, rtol = 1e-15);
-    }
+    xsref::assert_cases(
+        |x| {
+            let [ai, aip, _, _] = xsf::airy(x);
+            [ai, aip]
+        },
+        1e-15,
+        &[
+            (0.75, [0.179_336_305_478_645_23, -0.193_175_208_104_376_46]),
+            (1.0, [0.135_292_416_312_881_42, -0.159_147_441_296_793_2]),
+            (1.5, [0.071_749_497_008_105_41, -0.097_382_012_842_301_32]),
+            (2.0, [0.034_924_130_423_274_38, -0.053_090_384_433_653_63]),
+        ],
+    );
 }
 
 #[test]
 fn test_airy_f64_large_negative() {
     // mpmath: airyai(x), airyai(x, 1), airybi(x), airybi(x, 1)
-    let expected = [
-        -0.013_152_978_737_498_165,
-        -9.130_078_851_932_488,
-        0.028_871_844_285_058_44,
-        -4.159_337_010_446_404,
-    ];
-    xsref::np_assert_allclose!(&xsf::airy(-1e5), &expected, rtol = 1e-14);
-    let expected = [
-        0.005_418_514_944_210_602,
-        -26.701_707_811_976_564,
-        0.008_443_821_410_258_535,
-        17.134_848_759_576_796,
-    ];
-    xsref::np_assert_allclose!(&xsf::airy(-1e7), &expected, rtol = 1e-14);
+    xsref::assert_cases(
+        xsf::airy,
+        1e-14,
+        &[
+            (
+                -1e5,
+                [
+                    -0.013_152_978_737_498_165,
+                    -9.130_078_851_932_488,
+                    0.028_871_844_285_058_44,
+                    -4.159_337_010_446_404,
+                ],
+            ),
+            (
+                -1e7,
+                [
+                    0.005_418_514_944_210_602,
+                    -26.701_707_811_976_564,
+                    0.008_443_821_410_258_535,
+                    17.134_848_759_576_796,
+                ],
+            ),
+        ],
+    );
 }
 
 #[test]
@@ -120,7 +143,7 @@ fn test_airy_extreme_negative_axis() {
     ];
     for (x, expected) in cases {
         let real = xsf::airy(x);
-        xsref::np_assert_allclose!(real, expected, rtol = 1e-15);
+        xsref::assert_close(real, expected, 1e-15, x);
         for y in [0.0, -0.0] {
             let complex = xsf::airy(c64(x, y));
             assert_eq!(complex.map(|z| z.re), real);
@@ -163,9 +186,9 @@ fn test_airy_c64_ai_below_k_switch() {
         ),
     ] {
         let [ai, aip, ..] = xsf::airy(z);
-        xsref::np_assert_allclose!([ai, aip], expected, rtol = 2e-15);
+        xsref::assert_close([ai, aip], expected, 2e-15, z);
         let [ai, aip, ..] = xsf::airy_scaled(z);
-        xsref::np_assert_allclose!([ai, aip], scaled, rtol = 2e-15);
+        xsref::assert_close([ai, aip], scaled, 2e-15, z);
     }
 
     for y in [0.0, -0.0] {
@@ -182,9 +205,11 @@ fn test_airy_c64_ai_derivative_miller_normalization() {
     // Arb at the exact binary64 inputs.
     let z = c64(-5.0, -8.571_428_571_428_571);
     let expected = c64(-440_299_386.959_401_5, 345_014_529.989_272_06);
-    for (z, expected) in [(z, expected), (z.conj(), expected.conj())] {
-        xsref::np_assert_allclose!(&[xsf::airy(z)[1]], &[expected], rtol = 4.0 * f64::EPSILON);
-    }
+    xsref::assert_cases(
+        |z| xsf::airy(z)[1],
+        4.0 * f64::EPSILON,
+        &[(z, expected), (z.conj(), expected.conj())],
+    );
 }
 
 #[test]
@@ -196,21 +221,23 @@ fn test_airy_c64_near_overflow() {
         c64(6.086_330_281_445_445e303, 1.360_456_903_014_940_5e304),
         c64(8.892_381_505_257_792e304, -1.228_420_803_265_360_1e305),
     ];
-    xsref::np_assert_allclose!(&xsf::airy(c64(-51.8, 89.7)), &expected, rtol = 2e-15);
+    xsref::assert_cases(xsf::airy, 2e-15, &[(c64(-51.8, 89.7), expected)]);
     // Arb: airyai(z) and airybi(z) for z = -52.2 + 90.2j, where AMOS takes Ai' and Bi' to overflow
-    let [ai, _, bi, _] = xsf::airy(c64(-52.2, 90.2));
+    let z = c64(-52.2, 90.2);
+    let [ai, _, bi, _] = xsf::airy(z);
     let expected = [
         c64(7.975_579_981_739_534e306, 5.040_682_424_706_254e306),
         c64(-5.040_682_424_706_254e306, 7.975_579_981_739_534e306),
     ];
-    xsref::np_assert_allclose!(&[ai, bi], &expected, rtol = 2e-15);
+    xsref::assert_close([ai, bi], expected, 2e-15, z);
     // Arb: airyai(z) and airyai(z, 1) for z = 101.5 exp(2 pi i / 3)
-    let [ai, aip, _, _] = xsf::airy(Complex64::from_polar(101.5, 2.0 * PI / 3.0));
+    let z = Complex64::from_polar(101.5, 2.0 * PI / 3.0);
+    let [ai, aip, _, _] = xsf::airy(z);
     let expected = [
         c64(9.011_428_166_917_66e294, -5.202_750_477_955_84e294),
         c64(-9.076_541_392_795_495e295, -5.240_343_616_438_283e295),
     ];
-    xsref::np_assert_allclose!(&[ai, aip], &expected, rtol = 1e-12);
+    xsref::assert_close([ai, aip], expected, 1e-12, z);
 }
 
 #[test]
@@ -245,9 +272,7 @@ fn test_airy_c64_small_imaginary_axis() {
         ),
     ] {
         let values = xsf::airy(c64(0.0, y));
-        for (actual, expected) in values.into_iter().zip(expected) {
-            assert!((actual.im / expected - 1.0).abs() < 2e-15);
-        }
+        xsref::assert_close(values.map(|w| w.im), expected, 2e-15, y);
         assert_eq!(xsf::airy(c64(0.0, -y)), values.map(|w| w.conj()));
     }
     let y = 1e-323;
@@ -298,9 +323,7 @@ fn test_airy_c64_large_re() {
             ],
         ),
     ];
-    for (z, expected) in cases {
-        xsref::np_assert_allclose!(&xsf::airy(z), &expected, rtol = 1e-15);
-    }
+    xsref::assert_cases(xsf::airy, 1e-15, &cases);
 }
 
 #[test]
@@ -359,8 +382,8 @@ fn test_airy_c64_large_phase() {
             (z, expected, scaled),
             (z.conj(), expected.map(|w| w.conj()), scaled.map(|w| w.conj())),
         ] {
-            xsref::np_assert_allclose!(&xsf::airy(z), &expected, rtol = 2e-15);
-            xsref::np_assert_allclose!(&xsf::airy_scaled(z), &scaled, rtol = 2e-15);
+            xsref::assert_close(xsf::airy(z), expected, 2e-15, z);
+            xsref::assert_close(xsf::airy_scaled(z), scaled, 2e-15, z);
         }
     }
 }
@@ -368,12 +391,13 @@ fn test_airy_c64_large_phase() {
 #[test]
 fn test_airye_c64_large_zeta() {
     // Arb: Ai e^zeta and Ai' e^zeta at |zeta| = 5.7e8, whose rounding error squared is 145 eps
-    let [ai, aip, ..] = xsf::airy_scaled(c64(-9e5, 1e5));
+    let z = c64(-9e5, 1e5);
+    let [ai, aip, ..] = xsf::airy_scaled(z);
     let expected = [
         c64(0.006_642_650_257_930_512, -0.006_284_926_565_899_082_5),
         c64(-6.321_131_862_627_363, -5.980_722_758_411_47),
     ];
-    xsref::np_assert_allclose!(&[ai, aip], &expected, rtol = 2e-15);
+    xsref::assert_close([ai, aip], expected, 2e-15, z);
 }
 
 #[test]
@@ -431,8 +455,9 @@ fn test_airye_c64_large_negative_axis() {
         ),
     ] {
         for im in [0.0, -0.0] {
-            let actual = xsf::airy_scaled(c64(x, im));
-            xsref::np_assert_allclose!(actual, expected, rtol = 6e-15);
+            let z = c64(x, im);
+            let actual = xsf::airy_scaled(z);
+            xsref::assert_close(actual, expected, 6e-15, z);
             assert_eq!([actual[2].im.to_bits(), actual[3].im.to_bits()], [0; 2]);
         }
     }
@@ -441,12 +466,13 @@ fn test_airye_c64_large_negative_axis() {
 #[test]
 fn test_airye_c64_continuation_phase() {
     // scipy/xsf#516; Arb: Ai e^zeta and Ai' e^zeta at zeta = -2.1e7 i
-    let [ai, aip, ..] = xsf::airy_scaled(c64(-1e5, 0.0));
+    let z = c64(-1e5, 0.0);
+    let [ai, aip, ..] = xsf::airy_scaled(z);
     let expected = [
         c64(-0.004_607_923_491_538_154, -0.012_319_411_137_112_426),
         c64(-3.198_568_602_675_145_6, -8.551_461_789_453_638),
     ];
-    xsref::np_assert_allclose!(&[ai, aip], &expected, rtol = 2e-15);
+    xsref::assert_close([ai, aip], expected, 2e-15, z);
 }
 
 #[test]
@@ -459,8 +485,8 @@ fn test_airy_c64_negative_real() {
         c64(2.667_171_540_341_03, 0.0),
     ];
     let z = c64(-700.0, 0.0);
-    xsref::np_assert_allclose!(&xsf::airy(z), &expected, rtol = 2e-15);
-    xsref::np_assert_allclose!(&xsf::airy_scaled(z)[2..], &expected[2..], rtol = 2e-15);
+    xsref::assert_close(xsf::airy(z), expected, 2e-15, z);
+    xsref::assert_close(scaled_bi(z), [expected[2], expected[3]], 2e-15, z);
 }
 
 #[test]
@@ -481,8 +507,8 @@ fn test_airy_c64_stokes_line() {
     for (z, expected, scaled) in
         [(z, expected, scaled), (z.conj(), expected.map(|w| w.conj()), scaled.map(|w| w.conj()))]
     {
-        xsref::np_assert_allclose!(&xsf::airy(z), &expected, rtol = 1e-15);
-        xsref::np_assert_allclose!(&xsf::airy_scaled(z)[2..], &scaled, rtol = 1e-15);
+        xsref::assert_close(xsf::airy(z), expected, 1e-15, z);
+        xsref::assert_close(scaled_bi(z), scaled, 1e-15, z);
     }
 }
 
@@ -500,7 +526,7 @@ fn test_airy_c64_near_real_axis() {
             5.542_307_563_918_05e-21,
             8.281_415_584_286_761e-21,
         ];
-        xsref::np_assert_allclose!(&actual, &expected.map(|w| sign * w), rtol = 2e-15);
+        xsref::assert_close(actual, expected.map(|w| sign * w), 2e-15, z);
     }
 }
 
@@ -512,12 +538,14 @@ fn test_airy_c64_scaled_zeta_re_below_zero() {
         c64(0.054_250_139_932_712_535, 0.139_399_474_750_160_3),
         c64(-1.733_613_607_948_874_9, 1.348_329_937_932_414_5),
     ];
-    for (z, expected) in [
-        (c64(30.0, 51.961_524_227_066_32), expected),
-        (c64(30.0, -51.961_524_227_066_32), expected.map(|w| w.conj())),
-    ] {
-        xsref::np_assert_allclose!(&xsf::airy_scaled(z)[2..], &expected, rtol = 1e-15);
-    }
+    xsref::assert_cases(
+        scaled_bi,
+        1e-15,
+        &[
+            (c64(30.0, 51.961_524_227_066_32), expected),
+            (c64(30.0, -51.961_524_227_066_32), expected.map(|w| w.conj())),
+        ],
+    );
 }
 
 #[test]
@@ -528,12 +556,14 @@ fn test_airy_c64_scaled_zeta_re_above_zero() {
         c64(-0.005_327_918_203_229_043, 0.070_112_237_908_936_32),
         c64(-3.082_427_605_065_668_3, 2.005_886_794_538_590_8),
     ];
-    for (z, expected) in [
-        (c64(186.5, 323.027_475_611_595_6), expected),
-        (c64(186.5, -323.027_475_611_595_6), expected.map(|w| w.conj())),
-    ] {
-        xsref::np_assert_allclose!(&xsf::airy_scaled(z)[2..], &expected, rtol = 1e-15);
-    }
+    xsref::assert_cases(
+        scaled_bi,
+        1e-15,
+        &[
+            (c64(186.5, 323.027_475_611_595_6), expected),
+            (c64(186.5, -323.027_475_611_595_6), expected.map(|w| w.conj())),
+        ],
+    );
 }
 
 #[test]
@@ -569,18 +599,13 @@ fn test_airy_c64_positive_axis_underflow_and_overflow() {
 
 #[test]
 fn test_airy_c64_positive_axis_bi_overflow_transition() {
-    for (x, bi, bip) in [
-        (104.2, 1.611_489_275_957_690_5e307, 1.644_595_627_865_468_7e308),
-        (104.4, 1.241_898_624_243_905e308, f64::INFINITY),
+    for (x, expected) in [
+        (104.2, [1.611_489_275_957_690_5e307, 1.644_595_627_865_468_7e308]),
+        (104.4, [1.241_898_624_243_905e308, f64::INFINITY]),
     ] {
         for y in [0.0, -0.0] {
             let [_, _, actual_bi, actual_bip] = xsf::airy(c64(x, y));
-            assert!((actual_bi.re / bi - 1.0).abs() < 2e-15);
-            if bip.is_infinite() {
-                assert_eq!(actual_bip.re, bip);
-            } else {
-                assert!((actual_bip.re / bip - 1.0).abs() < 2e-15);
-            }
+            xsref::assert_close([actual_bi.re, actual_bip.re], expected, 2e-15, (x, y));
             assert_eq!(actual_bi.im.to_bits(), 0.0_f64.to_bits());
             assert_eq!(actual_bip.im.to_bits(), 0.0_f64.to_bits());
         }
@@ -590,12 +615,11 @@ fn test_airy_c64_positive_axis_bi_overflow_transition() {
 #[test]
 fn test_airye_c64_large_re() {
     // Arb: acb(z).airy()[2:] e^-|Re zeta|
-    let [_, _, bi, bip] = xsf::airy_scaled(c64(50.0, -10.0));
     let expected = [
         c64(-0.019_484_259_483_357_722, -0.210_288_835_538_684_27),
         c64(-0.286_530_073_905_391_7, -1.479_569_293_593_267_2),
     ];
-    xsref::np_assert_allclose!(&[bi, bip], &expected, rtol = 1e-15);
+    xsref::assert_cases(scaled_bi, 1e-15, &[(c64(50.0, -10.0), expected)]);
 }
 
 #[test]
@@ -611,9 +635,7 @@ fn test_airye_f64_cephes() {
         // AMOS fails for x > 1.05e6
         (2e6, [0.007_501_317_867_926_573, -10.608_465_465_431_054, 0.015_002_635_736_958_195, 21.216_930_928_674_223]),
     ];
-    for (x, expected) in cases {
-        xsref::np_assert_allclose!(&xsf::airy_scaled(x), &expected, rtol = 2e-15);
-    }
+    xsref::assert_cases(xsf::airy_scaled, 2e-15, &cases);
 }
 
 xsref::tests! {
@@ -626,10 +648,15 @@ xsref::tests! {
 #[test]
 fn test_itairy_overflow() {
     // Wolfram: Integrate[AiryBi[t], {t, 0, x}]
-    let bpt = [104.3, 104.5, 104.663].map(|x| xsf::airy_integrals(x)[1]);
-    let expected =
-        [4.382_426_630_792_426e306, 3.377_394_984_522_598_2e307, 1.786_520_403_853_323_6e308];
-    xsref::np_assert_allclose!(bpt, expected, rtol = 1e-13);
+    xsref::assert_cases(
+        |x| xsf::airy_integrals(x)[1],
+        1e-13,
+        &[
+            (104.3, 4.382_426_630_792_426e306),
+            (104.5, 3.377_394_984_522_598_2e307),
+            (104.663, 1.786_520_403_853_323_6e308),
+        ],
+    );
     assert_eq!(xsf::airy_integrals(104.67)[1], f64::INFINITY);
 }
 
@@ -641,7 +668,7 @@ fn test_itairy_inf() {
         assert_eq!(xsf::airy_integrals(x), [a, b, c, d]);
         assert_eq!(xsf::airy_integrals(-x), [-c, -d, -a, -b]);
     }
-    assert!(xsf::airy_integrals(f64::NAN).iter().all(|y| y.is_nan()));
+    xsref::assert_nan(xsf::airy_integrals, &[f64::NAN]);
 }
 
 #[test]
@@ -676,9 +703,7 @@ fn test_itairy_2_20() {
             ],
         ),
     ];
-    for (x, expected) in cases {
-        xsref::np_assert_allclose!(xsf::airy_integrals(x), expected, rtol = 2e-15);
-    }
+    xsref::assert_cases(xsf::airy_integrals, 2e-15, &cases);
 }
 
 #[test]
@@ -693,23 +718,23 @@ fn test_ai_zeros() {
     let [a, ap, ai, aip] = xsf::airy_ai_zeros::<3>();
     // >>> a
     // array([-2.33810741, -4.08794944, -5.52055983])
-    xsref::np_assert_allclose!(&a, &[-2.338_107_41, -4.087_949_44, -5.520_559_83]);
+    xsref::assert_close(a, [-2.338_107_41, -4.087_949_44, -5.520_559_83], 1e-7, "a");
     // >>> ap
     // array([-1.01879297, -3.24819758, -4.82009921])
-    xsref::np_assert_allclose!(&ap, &[-1.018_792_97, -3.248_197_58, -4.820_099_21]);
+    xsref::assert_close(ap, [-1.018_792_97, -3.248_197_58, -4.820_099_21], 1e-7, "ap");
     // >>> ai
     // array([ 0.53565666, -0.41901548,  0.38040647])
-    xsref::np_assert_allclose!(&ai, &[0.535_656_66, -0.419_015_48, 0.380_406_47]);
+    xsref::assert_close(ai, [0.535_656_66, -0.419_015_48, 0.380_406_47], 1e-7, "ai");
     // >>> aip
     // array([ 0.70121082, -0.80311137,  0.86520403])
-    xsref::np_assert_allclose!(&aip, &[0.701_210_82, -0.803_111_37, 0.865_204_03]);
+    xsref::assert_close(aip, [0.701_210_82, -0.803_111_37, 0.865_204_03], 1e-7, "aip");
 }
 
 #[test]
 fn test_ai_zeros_5() {
     // the 5th zeros of Ai and Ai', and Ai and Ai' there (Arb)
     let [a, ap, ai, aip] = xsf::airy_ai_zeros::<5>();
-    xsref::np_assert_allclose!(
+    xsref::assert_close(
         [a[4], ap[4], ai[4], aip[4]],
         [
             -7.944_133_587_120_853,
@@ -717,7 +742,8 @@ fn test_ai_zeros_5() {
             0.342_301_244_411_623_8,
             0.947_335_709_441_567_8,
         ],
-        rtol = 2e-15
+        2e-15,
+        5,
     );
 }
 
@@ -733,23 +759,23 @@ fn test_bi_zeros() {
     let [b, bp, bi, bip] = xsf::airy_bi_zeros::<3>();
     // >>> b
     // array([-1.17371322, -3.2710933 , -4.83073784])
-    xsref::np_assert_allclose!(&b, &[-1.173_713_22, -3.271_093_3, -4.830_737_84]);
+    xsref::assert_close(b, [-1.173_713_22, -3.271_093_3, -4.830_737_84], 1e-7, "b");
     // >>> bp
     // array([-2.29443968, -4.07315509, -5.51239573])
-    xsref::np_assert_allclose!(&bp, &[-2.294_439_68, -4.073_155_09, -5.512_395_73]);
+    xsref::assert_close(bp, [-2.294_439_68, -4.073_155_09, -5.512_395_73], 1e-7, "bp");
     // >>> bi
     // array([-0.45494438,  0.39652284, -0.36796916])
-    xsref::np_assert_allclose!(&bi, &[-0.454_944_38, 0.396_522_84, -0.367_969_16]);
+    xsref::assert_close(bi, [-0.454_944_38, 0.396_522_84, -0.367_969_16], 1e-7, "bi");
     // >>> bip
     // array([ 0.60195789, -0.76031014,  0.83699101])
-    xsref::np_assert_allclose!(&bip, &[0.601_957_89, -0.760_310_14, 0.836_991_01]);
+    xsref::assert_close(bip, [0.601_957_89, -0.760_310_14, 0.836_991_01], 1e-7, "bip");
 }
 
 #[test]
 fn test_bi_zeros_5() {
     // the 5th zeros of Bi and Bi', and Bi and Bi' there (Arb)
     let [b, bp, bi, bip] = xsf::airy_bi_zeros::<5>();
-    xsref::np_assert_allclose!(
+    xsref::assert_close(
         [b[4], bp[4], bi[4], bip[4]],
         [
             -7.376_762_079_367_764,
@@ -757,6 +783,7 @@ fn test_bi_zeros_5() {
             -0.336_026_240_133_660_04,
             0.929_983_638_568_026_6,
         ],
-        rtol = 2e-15
+        2e-15,
+        5,
     );
 }
