@@ -5867,6 +5867,26 @@ def gh_sampler(r: Random) -> tuple[float, float, float, float]:
     return r.uniform(-10, 10), r.uniform(-5, 5), a, a * r.uniform(-0.99, 0.99)
 
 
+def gh_near_boundary(x_max: float) -> Domain:
+    x_dist, p_dist, a_dist = U(-x_max, x_max), U(-5, 5), LU(1e-2, 100)
+
+    def sample(r: Random) -> tuple[float, float, float, float]:
+        x, p, a = x_dist.sample(r), p_dist.sample(r), a_dist.sample(r)
+        k = r.randint(1, 40)
+        return x, p, a, r.choice((-1, 1)) * a * (1 - 2.0**-k)
+
+    return D(
+        sampler=sample,
+        label=f"x in {x_dist.desc()}, p in {p_dist.desc()}, a in {a_dist.desc()}, "
+        + "|b/a| = 1 - 2^-k, k in {1, ..., 40}",
+        pretty=f"{nobreak('x', IN, x_dist.pretty())}, {nobreak('p', IN, p_dist.pretty())}, "
+        + f"{nobreak('a', IN, a_dist.pretty())} (log), "
+        + f"{nobreak('|b/a|', '=', '1', MINUS, '2\u207b\u1d4f')}, "
+        + nobreak("k", IN, Int(1, 40).pretty()),
+        n=2000,
+    )
+
+
 for f, r in [
     ("genhyperbolic_pdf", r_genhyperbolic_pdf),
     ("genhyperbolic_logpdf", r_genhyperbolic_logpdf),
@@ -5881,6 +5901,7 @@ for f, r in [
             pretty=f"{nobreak('x', IN, U(-10, 10).pretty())}, {nobreak('p', IN, U(-5, 5).pretty())}, "
             + f"{nobreak('a', IN, LU(1e-2, 100).pretty())} (log), {nobreak('b', IN, 'a [' + MINUS + '0.99, 0.99]')}",
         ),
+        gh_near_boundary(1000 if "log" in f else 10),
         note="zeros_c" if "log" in f else "",
     )
 
@@ -5889,13 +5910,10 @@ for f, r in [
     ("geninvgauss_pdf", r_geninvgauss_pdf),
     ("geninvgauss_logpdf", r_geninvgauss_logpdf),
 ]:
-    add(
-        f,
-        "x p b",
-        r,
-        D(LU(1e-3, 1e3), U(-10, 10), LU(1e-3, 1e3)),
-        note="zeros_c" if "log" in f else "",
-    )
+    domains = [D(LU(1e-3, 1e3), U(-10, 10), LU(1e-3, 1e3))]
+    if "log" in f:
+        domains.append(D(LU(1e-300, 1e300), U(-10, 10), LU(1e-3, 1e3), n=2000))
+    add(f, "x p b", r, *domains, note="zeros_c" if "log" in f else "")
 
 section("Noncentral t", 3)
 add(

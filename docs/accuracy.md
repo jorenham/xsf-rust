@@ -626,7 +626,9 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 </thead>
 <tbody>
 <tr><td><code>genhyperbolic_pdf</code></td><td>x ∈ [−10, 10]<br>p ∈ [−5, 5]<br>a ∈ [0.01, 100] (log)<br>b ∈ a [−0.99, 0.99]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.1e-13</samp></td><td align="right" nowrap><samp>2.0e-15</samp></td><td align="right" nowrap><samp>2.1e-13</samp></td><td align="right" nowrap><samp>2.0e-15</samp></td><td align="right" nowrap>99.6%</td></tr>
+<tr><td><code>genhyperbolic_pdf</code></td><td>x ∈ [−10, 10]<br>p ∈ [−5, 5]<br>a ∈ [0.01, 100] (log)<br>|b/a| = 1 − 2⁻ᵏ<br>k ∈ {1, …, 40}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.3e-13</samp></td><td align="right" nowrap><samp>2.8e-15</samp></td><td align="right" nowrap><samp>1.3e-13</samp></td><td align="right" nowrap><samp>2.8e-15</samp></td><td align="right" nowrap>99.9%</td></tr>
 <tr><td><code>genhyperbolic_logpdf</code><sup>*</sup></td><td>x ∈ [−10, 10]<br>p ∈ [−5, 5]<br>a ∈ [0.01, 100] (log)<br>b ∈ a [−0.99, 0.99]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>8.3e-13</samp></td><td align="right" nowrap><samp>2.6e-16</samp></td><td align="right" nowrap><samp>8.3e-13</samp></td><td align="right" nowrap><samp>2.6e-16</samp></td><td align="right" nowrap>99.7%</td></tr>
+<tr><td><code>genhyperbolic_logpdf</code><sup>*</sup></td><td>x ∈ [−1000, 1000]<br>p ∈ [−5, 5]<br>a ∈ [0.01, 100] (log)<br>|b/a| = 1 − 2⁻ᵏ<br>k ∈ {1, …, 40}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>8.9e-13</samp></td><td align="right" nowrap><samp>4.0e-16</samp></td><td align="right" nowrap><samp>8.9e-13</samp></td><td align="right" nowrap><samp>4.0e-16</samp></td><td align="right" nowrap>99.9%</td></tr>
 </tbody>
 </table>
 
@@ -642,6 +644,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tbody>
 <tr><td><code>geninvgauss_pdf</code></td><td>x ∈ [10⁻³, 1000] (log)<br>p ∈ [−10, 10]<br>b ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.0e-13</samp></td><td align="right" nowrap><samp>1.3e-15</samp></td><td align="right" nowrap><samp>2.0e-13</samp></td><td align="right" nowrap><samp>1.3e-15</samp></td><td align="right" nowrap>99.9%</td></tr>
 <tr><td><code>geninvgauss_logpdf</code><sup>*</sup></td><td>x ∈ [10⁻³, 1000] (log)<br>p ∈ [−10, 10]<br>b ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.0e-12</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap><samp>2.0e-12</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap>99.9%</td></tr>
+<tr><td><code>geninvgauss_logpdf</code><sup>*</sup></td><td>x ∈ [10⁻³⁰⁰, 10³⁰⁰] (log)<br>p ∈ [−10, 10]<br>b ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.1e-15</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.1e-15</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
 </tbody>
 </table>
 
