@@ -1275,6 +1275,26 @@ fn test_hyp2f1_c64_inverse_integer_fallback() {
         let actual = xsf::hyp2f1(a, b, c, c64(x, 0.0));
         np_assert_allclose!([actual.re, actual.im], [re, im], rtol = 1e-13);
     }
+    // A resolved 1/z limit on the cut (Arb)
+    let actual = xsf::hyp2f1(-0.5, -0.5, -1.999_999, c64(1.8, 0.0));
+    let expected = [-788.631_445_004_051_8, -253_948.633_625_604_27];
+    np_assert_allclose!([actual.re, actual.im], expected, rtol = 1e-12);
+    // On the cut, a resolved Euler fallback, and an exact integer balance whose 1/z limit resolves
+    // only the real part (Arb)
+    for (a, b, c, x, re, im) in [
+        (-28.125, -43.125, -44.2499, 1.95, -0.053_001_036_867_167_19, 0.012_656_962_210_785_355),
+        (
+            -4.996_093_75,
+            -94.996_093_75,
+            -169.992_187_5,
+            1.125,
+            171_653_205_451.113_92,
+            3.781_288_158_078_687e-5,
+        ),
+    ] {
+        let actual = xsf::hyp2f1(a, b, c, c64(x, 0.0));
+        np_assert_allclose!([actual.re, actual.im], [re, im], rtol = 1e-13);
+    }
     // The gamma coefficient of the finite sum underflows.
     for (a, b, c, x, y) in
         [(-443.875, -444.875, -720.75, 1.101, 1e-150), (-202.375, -337.375, -709.75, 1.101, 0.01)]

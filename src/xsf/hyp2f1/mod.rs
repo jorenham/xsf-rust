@@ -3268,20 +3268,20 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
     };
     let lossy = result.is_nan() || best.is_lossy();
     let continued = lossy
-        .then(|| hyp2f1_continuation(a, b, c, z, estimate))
+        .then(|| hyp2f1_continuation_estimate(a, b, c, z, estimate))
         .flatten();
-    let value = continued.unwrap_or_else(|| {
+    let selected = continued.unwrap_or_else(|| {
         // Unlike in xsf, if that fails, use the Euler form even if it does not reduce a and b:
         // for a NaN limit if usable, else if not lossy.
         // For the unscaled limit, also if it loses fewer digits.
         if euler || !lossy {
-            return result;
+            return estimate;
         }
         // Heuristic loss of the extra Euler power (1 - z)^(c - a - b).
         let unscaled = unscaled_inverse_limit(a, b, c, c - a, z);
         let power_loss = if unscaled { (c - a - b).abs() } else { 0.0 };
         if unscaled && !result.is_nan() && best.cancellation <= 1.0 + power_loss {
-            return result;
+            return estimate;
         }
         hyp2f1_inverse_euler_limit(a, b, c, m, z)
             .filter(|l| {
@@ -3290,12 +3290,14 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
                         || ((!l.is_lossy() || (unscaled && best.is_continued()))
                             && l.cancellation + power_loss < best.cancellation))
             })
-            .map_or(result, |l| l.value)
+            .map_or(estimate, Estimate::from)
     });
-    // Unlike in xsf, recover an unusable 1/z limit with the convergent 1 - z connection, or its
-    // logarithmic limit at an exact nonzero integer balance.
+    let value = selected.value;
+    // Unlike in xsf, recover an unusable 1/z limit, or one on the cut whose imaginary part (which
+    // can cancel there) is unresolved, with the convergent 1 - z connection, or its logarithmic
+    // limit at an exact nonzero integer balance.
     let w = 1.0 - z;
-    if value.is_nan()
+    if (value.is_nan() || z.im == 0.0 && !(value.im.abs() > selected.error))
         && a < 0.0
         && c < 0.0
         && z.re > 1.0
@@ -3306,7 +3308,13 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
             (m != 0.0 && d == m).then(|| hyp2f1_transform1_limit_dd([a, b, c], m, z))?
         })
     {
-        return check.value;
+        // Keep the real part of the limit where its estimate is more accurate.
+        let re = if !value.re.is_nan() && selected.error < check.error {
+            value.re
+        } else {
+            check.value.re
+        };
+        return c64(re, check.value.im);
     }
     // Unlike in xsf, retry the logarithmic series at exact balance to the right of one.
     let try_limit = z.re > 1.0;
