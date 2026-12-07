@@ -1257,7 +1257,9 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
     mut log_scale: f64,
     degree: Option<i32>,
 ) -> Option<(T, f64)> {
-    let scale_threshold = 1e250 / if CERTIFY { 2.0 } else { 1.0 };
+    const SCALE_THRESHOLD: f64 = 1e250;
+    const MARGIN: f64 = pow2(-30);
+    let scale_trigger = SCALE_THRESHOLD * if CERTIFY { 1.0 - MARGIN } else { 1.0 };
     // the term `tn` as scaled `k` times by `rescale_term`
     let (mut t, mut k) = (scale, 0);
     let mut sum = scale;
@@ -1278,8 +1280,9 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
             err_scale * norm
         };
         err += (n + 2.0) * err_norm;
-        if log_scale < 0.0 && err > scale_threshold {
-            if CERTIFY {
+        if log_scale < 0.0 && err > scale_trigger {
+            // Match the full DD scaling steps away from the rounding margin.
+            if CERTIFY && err <= SCALE_THRESHOLD * (1.0 + MARGIN) {
                 return None;
             }
             let s = log_scale.max(-600.0);
@@ -1525,7 +1528,7 @@ fn chgm_real_sum(a: f64, b: f64, x: f64, scale: f64, log_scale: f64) -> Option<(
 
 /// `chgm_series` in double-double, with `log_scale = min(x0, 0)`.
 fn chgm_series_dd(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(f64, f64)> {
-    chgm_sum_dd::<false>(a, b, x, x0, Dd::div).map(|(hg, err)| (hg.hi, err))
+    chgm_sum_dd::<false>(a, b, x, x0).map(|(hg, err)| (hg.hi, err))
 }
 
 fn div_dd_one_correction(num: Dd, den: Dd) -> Dd {
@@ -1543,14 +1546,22 @@ fn div_dd_one_correction(num: Dd, den: Dd) -> Dd {
     Dd { hi, lo }
 }
 
-fn chgm_sum_dd<const CERTIFY: bool>(
-    a: Dd,
-    b: Dd,
-    x: f64,
-    x0: f64,
-    div: impl Fn(Dd, Dd) -> Dd,
-) -> Option<(Dd, f64)> {
-    let next_term = |t: Dd, n: f64| div(t * (a + n) * x, (b + n) * (n + 1.0));
+fn mul_dd_one_residual(a: Dd, b: f64) -> Dd {
+    let (p, e) = two_prod(a.hi, b);
+    let (hi, lo) = quick_two_sum(p, e + a.lo * b);
+    Dd { hi, lo }
+}
+
+fn chgm_sum_dd<const CERTIFY: bool>(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(Dd, f64)> {
+    let next_term = |t: Dd, n: f64| {
+        let num = t * (a + n);
+        let den = b + n;
+        if CERTIFY {
+            div_dd_one_correction(mul_dd_one_residual(num, x), mul_dd_one_residual(den, n + 1.0))
+        } else {
+            (num * x) / (den * (n + 1.0))
+        }
+    };
     hyp1f1_sum_impl::<_, false, CERTIFY>(a.hi, b.hi, x, next_term, Dd::ONE, x0.min(0.0), None)
 }
 
@@ -1727,7 +1738,7 @@ fn chgm_neg_x_series(x: f64, a: f64, b: f64) -> Option<f64> {
 fn chgm_neg_x_checked_series(x: f64, ak: Dd, b: f64) -> Option<f64> {
     let b = Dd::new(b);
     if (f64::EPSILON..=-4.0 * GRADUAL_EXP_X0).contains(&-x)
-        && let Some((sum, err)) = chgm_sum_dd::<true>(ak, b, -x, x, div_dd_one_correction)
+        && let Some((sum, err)) = chgm_sum_dd::<true>(ak, b, -x, x)
     {
         let value = sum.hi.abs();
         if value.is_normal()
