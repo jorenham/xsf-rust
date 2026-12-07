@@ -11,46 +11,48 @@ fn test_logsumexp() {
     let rtol: f64 = f64::EPSILON.sqrt() * 4.0;
 
     // Test with zero-size array
-    assert_eq!(xsf::logsumexp([]), f64::NEG_INFINITY);
+    xsref::assert_close(xsf::logsumexp([]), f64::NEG_INFINITY, 0.0, "[]");
 
     // Test whether logsumexp() function correctly handles large inputs.
     let xs = (0..200).map(f64::from).collect::<Vec<f64>>();
     let desired = xs.iter().copied().map(f64::exp).sum::<f64>().ln();
-    np_assert_allclose!([xsf::logsumexp(&xs)], [desired], rtol = rtol);
+    xsref::assert_close(xsf::logsumexp(&xs), desired, rtol, "0..200");
 
     // Now test with large numbers
-    let xs = [1000.0, 1000.0];
-    let desired = 1000.0 + LN_2;
-    np_assert_allclose!([xsf::logsumexp(xs)], [desired], rtol = rtol);
+    xsref::assert_cases(xsf::logsumexp, rtol, &[([1000.0, 1000.0], 1000.0 + LN_2)]);
 
     let (x, n) = (10_000.0, 1_000);
-    let xs = vec![x; n];
     let desired = x + (n as f64).ln();
-    np_assert_allclose!([xsf::logsumexp(&xs)], [desired], rtol = rtol);
+    xsref::assert_close(xsf::logsumexp(vec![x; n]), desired, rtol, "[1e4; 1000]");
 
     let ys = vec![1e-40; 1_000_000];
     let xs = ys.iter().copied().map(f64::ln).collect::<Vec<f64>>();
-    np_assert_allclose!([xsf::logsumexp(&xs).exp()], [ys.iter().sum::<f64>()], rtol = rtol);
+    let desired = ys.iter().sum::<f64>();
+    xsref::assert_close(xsf::logsumexp(&xs).exp(), desired, rtol, "[ln(1e-40); 1e6]");
 
     // Handling special values properly
-    assert!(xsf::logsumexp([f64::NAN]).is_nan());
-    assert_eq!(xsf::logsumexp([f64::INFINITY]), f64::INFINITY);
-    assert_eq!(xsf::logsumexp([f64::NEG_INFINITY]), f64::NEG_INFINITY);
-    assert_eq!(xsf::logsumexp([f64::NEG_INFINITY, f64::NEG_INFINITY]), f64::NEG_INFINITY);
+    xsref::assert_nan(xsf::logsumexp, &[[f64::NAN]]);
+    xsref::assert_cases(
+        xsf::logsumexp,
+        0.0,
+        &[([f64::INFINITY], f64::INFINITY), ([f64::NEG_INFINITY], f64::NEG_INFINITY)],
+    );
+    let xs = [f64::NEG_INFINITY; 2];
+    xsref::assert_close(xsf::logsumexp(xs), f64::NEG_INFINITY, 0.0, xs);
 }
 
 #[test]
 fn test_logsumexp_tied_max() {
     // ln(2 + 1/e)
-    let xs = [0.0, 0.0, -1.0];
-    np_assert_allclose!([xsf::logsumexp(xs)], [0.861_994_804_058_251_1], rtol = 1e-15);
+    xsref::assert_cases(xsf::logsumexp, 1e-15, &[([0.0, 0.0, -1.0], 0.861_994_804_058_251_1)]);
 }
 
 #[test]
 fn test_logsumexp_nan() {
-    for xs in [[f64::NAN, 0.0], [f64::NAN, f64::INFINITY], [0.0, f64::NAN]] {
-        assert!(xsf::logsumexp(xs).is_nan());
-    }
+    xsref::assert_nan(
+        xsf::logsumexp,
+        &[[f64::NAN, 0.0], [f64::NAN, f64::INFINITY], [0.0, f64::NAN]],
+    );
 }
 
 /// Corresponds to `TestSoftmax.test_softmax_fixtures`.

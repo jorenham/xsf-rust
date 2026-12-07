@@ -1,6 +1,8 @@
 //! Translated from `scipy/special/tests/test_ellip_harm.py`
 
-use xsref::np_assert_allclose;
+fn ellip_harm((h2, k2, n, p, s): (f64, f64, u32, u32, f64)) -> f64 {
+    xsf::ellip_harm(h2, k2, n, p, s, 1.0, 1.0)
+}
 
 /// The closed forms of `E_n^p(s)` for `n <= 3`
 fn ellip_harm_known(h2: f64, k2: f64, n: u32, p: u32, s: f64) -> f64 {
@@ -40,10 +42,12 @@ fn test_ellip_harm() {
     for (h2, k2, s) in [(0.5, 2.0, 0.2), (5.0, 8.0, 2.5), (3.0, 100.0, 12.0), (1e-3, 4e3, 0.7)] {
         for n in 0..=3 {
             for p in 1..=2 * n + 1 {
-                np_assert_allclose!(
-                    [xsf::ellip_harm(h2, k2, n, p, s, 1.0, 1.0)],
-                    [ellip_harm_known(h2, k2, n, p, s)],
-                    rtol = 1e-12
+                let input = (h2, k2, n, p, s);
+                xsref::assert_close(
+                    ellip_harm(input),
+                    ellip_harm_known(h2, k2, n, p, s),
+                    1e-12,
+                    input,
                 );
             }
         }
@@ -53,57 +57,46 @@ fn test_ellip_harm() {
 #[test]
 fn test_ellip_harm_signs() {
     // n = 2, p = 5 is of type N, with the sign `signm * signn`
-    let e = xsf::ellip_harm(5.0, 8.0, 2, 5, 2.5, 1.0, 1.0);
-    assert_eq!(xsf::ellip_harm(5.0, 8.0, 2, 5, 2.5, -1.0, -1.0), e);
-    assert_eq!(xsf::ellip_harm(5.0, 8.0, 2, 5, 2.5, -1.0, 1.0), -e);
-    assert!(xsf::ellip_harm(5.0, 8.0, 2, 5, 2.5, 0.5, 1.0).is_nan());
+    let ellip_harm_signs = |(signm, signn)| xsf::ellip_harm(5.0, 8.0, 2, 5, 2.5, signm, signn);
+    let e = ellip_harm_signs((1.0, 1.0));
+    assert_eq!(ellip_harm_signs((-1.0, -1.0)), e, "(-1, -1)");
+    assert_eq!(ellip_harm_signs((-1.0, 1.0)), -e, "(-1, 1)");
+    xsref::assert_nan(ellip_harm_signs, &[(0.5, 1.0)]);
 }
 
 #[test]
 fn test_ellip_harm_invalid_p() {
-    assert!(xsf::ellip_harm(0.5, 2.0, 4, 10, 0.2, 1.0, 1.0).is_nan());
-    assert!(xsf::ellip_harm(0.5, 2.0, 4, 0, 0.2, 1.0, 1.0).is_nan());
+    xsref::assert_nan(ellip_harm, &[(0.5, 2.0, 4, 10, 0.2), (0.5, 2.0, 4, 0, 0.2)]);
 }
 
 #[test]
 fn test_ellip_harm_graded() {
     // the eigenvector of the coefficients is graded, with `|v_0 / v_1| ~ 1e20`
-    np_assert_allclose!(
-        [xsf::ellip_harm(1e-40, 1.0, 2, 1, 2.0, 1.0, 1.0)],
-        [10.0 / 3.0],
-        rtol = 1e-15
-    );
+    xsref::assert_cases(ellip_harm, 1e-15, &[((1e-40, 1.0, 2, 1, 2.0), 10.0 / 3.0)]);
 }
 
 #[test]
 fn test_ellip_harm_large_s() {
     // `(s^2 - h2) (s^2 - k2)` overflows
-    np_assert_allclose!(
-        [xsf::ellip_harm(1.0, 4.0, 2, 5, 1e90, 1.0, 1.0)],
-        [9.999_999_999_999_999e179],
-        rtol = 1e-15
-    );
+    xsref::assert_cases(ellip_harm, 1e-15, &[((1.0, 4.0, 2, 5, 1e90), 9.999_999_999_999_999e179)]);
 }
 
 #[test]
 fn test_ellip_harm_s_near_k() {
     // `s^2 - k2` cancels
-    np_assert_allclose!(
-        [xsf::ellip_harm(1.0, 2.0, 1, 3, 1.414_213_562_374_509_3, 1.0, 1.0)],
-        [2.000_060_244_115_435e-6],
-        rtol = 1e-14
+    xsref::assert_cases(
+        ellip_harm,
+        1e-14,
+        &[((1.0, 2.0, 1, 3, 1.414_213_562_374_509_3), 2.000_060_244_115_435e-6)],
     );
 }
 
 #[test]
 fn test_ellip_harm_extreme() {
     // `(-h2)^10` underflows, and `s^2` overflows
-    np_assert_allclose!(
-        [
-            xsf::ellip_harm(1e-40, 2e-40, 20, 1, 1.0, 1.0, 1.0),
-            xsf::ellip_harm(1e20, 4e20, 1, 2, 1e160, 1.0, 1.0),
-        ],
-        [1.0, 1e160],
-        rtol = 1e-15
+    xsref::assert_cases(
+        ellip_harm,
+        1e-15,
+        &[((1e-40, 2e-40, 20, 1, 1.0), 1.0), ((1e20, 4e20, 1, 2, 1e160), 1e160)],
     );
 }

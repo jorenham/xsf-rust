@@ -26,7 +26,7 @@ const PASCAL_S08: [[usize; 8]; 9] = [
 fn test_comb() {
     for (n, nc) in PASCAL_L8.iter().enumerate() {
         for (k, &nck) in nc.iter().enumerate() {
-            assert_eq!(xsf::comb(n, k), nck);
+            assert_eq!(xsf::comb(n, k), nck, "comb({n}, {k})");
         }
     }
 }
@@ -35,7 +35,7 @@ fn test_comb() {
 fn test_comb_rep() {
     for (n, nr) in PASCAL_S08.iter().enumerate() {
         for (k, &nrk) in nr.iter().enumerate() {
-            assert_eq!(xsf::comb_rep(n, k), nrk);
+            assert_eq!(xsf::comb_rep(n, k), nrk, "comb_rep({n}, {k})");
         }
     }
 }
