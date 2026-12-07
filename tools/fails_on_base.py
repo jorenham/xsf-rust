@@ -5,9 +5,10 @@ Usage (from the repository root):
     python3 tools/fails_on_base.py [BASE [HEAD]]
 
 A regression test of a fix fails on the base. If `HEAD` (default: `HEAD`) changes both `tests/` and
-code in `src/`, this runs the tests in `tests/` of `HEAD` with `src/` of its merge base with `BASE`
-(default: `origin/master`). As the tests of the base pass there, the tests that fail are new or
-changed ones. It lists them, or reports that the tests do not compile against the base (a new API).
+code in `src/`, this runs the tests of `HEAD` with `src/` of its merge base with `BASE` (default:
+`origin/master`). As the tests of the base pass there, the tests that fail are new or changed ones,
+or depend on other changes of the PR outside `src/` (e.g. `testing/` or `Cargo.lock`). It lists
+them, or reports that the tests do not compile against the base (a new API).
 
 If every test passes on the base, the exit status is 1. On GitHub Actions, that is a warning
 annotation instead (exit status 0), and the results are in the job summary.
@@ -25,10 +26,10 @@ import check_loosened_tests as loose
 FAILED = re.compile(r"^test (\S+) \.\.\. FAILED$", re.MULTILINE)
 
 
-def changed(merge_base: str, head: str, path: str) -> bool:
-    """Whether a line of `path` changes, other than a comment or a blank line"""
+def src_changed(merge_base: str, head: str) -> bool:
+    """Whether a line of `src/` changes, other than a blank line or one that starts with `//`"""
     diff = loose.git(
-        "diff", "--text", "--no-renames", "-U0", merge_base, head, "--", path
+        "diff", "--text", "--no-renames", "-U0", merge_base, head, "--", "src/"
     )
     return any(
         (text := ln.text.strip()) and not text.startswith("//")
@@ -83,7 +84,8 @@ def main(argv: list[str]) -> int:
     base = argv[1] if len(argv) > 1 else "origin/master"
     head = argv[2] if len(argv) > 2 else "HEAD"
     merge_base = loose.git("merge-base", base, head).decode().strip()
-    if not (changed(merge_base, head, "tests/") and changed(merge_base, head, "src/")):
+    tests = loose.git("diff", "--name-only", merge_base, head, "--", "tests/")
+    if not (tests and src_changed(merge_base, head)):
         summarize("No changed tests, or no changed code in `src/`: nothing to run.\n")
         return 0
     run = run_on_base(merge_base, head)
@@ -94,7 +96,8 @@ def main(argv: list[str]) -> int:
         summarize(f"Fail on `{base}`:\n\n" + "".join(f"- `{t}`\n" for t in failed))
         return 0
     if run.returncode:
-        summarize(f"The tests did not run on `{base}` (see the log).\n")
+        print(run.stdout)
+        summarize(f"The tests did not complete on `{base}` (see the log).\n")
         return 0
     message = f"src/ changes, but all tests pass on {base}"
     summarize(message + "\n")
