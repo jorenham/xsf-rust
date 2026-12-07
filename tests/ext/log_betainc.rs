@@ -4,7 +4,8 @@ fn log_tails((a, b, x): (f64, f64, f64)) -> [f64; 2] {
 
 #[test]
 fn test_log_betainc_tails() {
-    // Arb at 2048 bits, with exact binary64 inputs.
+    // Arb at 2048 bits, with exact binary64 inputs. The rounded zero tails must preserve their
+    // sign.
     let deep_tail = -1_386.294_361_119_890_7;
     xsref::assert_cases(
         log_tails,
