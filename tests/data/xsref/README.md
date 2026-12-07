@@ -87,7 +87,8 @@ the test counts a pass as a known gap. Keep gaps to classes (e.g. NaN for a fini
 value, or zero for a nonzero one), which do not flip on a rounding error. The zeros are a class
 of their own, as for a convention.
 
-An output passes if its error is at most `4 max(eps, tol)`, with `eps` the `f64::EPSILON`. The error
+An output passes if each subnormal reference component has a nonzero result of the same sign
+and its error is at most `4 max(eps, tol)`, with `eps` the `f64::EPSILON`. The error
 is xsf's `extended_relative_error`. When one component is infinite and the other is finite,
 the error also includes the finite component's scalar relative error if larger. Use xsf's
 `extended_absolute_error` over the scale (the local

@@ -118,10 +118,17 @@ def magnitude(f: float) -> float:
     return 1.0 if math.isnan(f) else f
 
 
-def table_error(y: complex, f: complex, scale: float = 0.0) -> float:
+def table_error(
+    y: complex, f: complex, scale: float = 0.0, *, f32: bool = False
+) -> float:
     """The table metric of `y` for the reference `f`, like in `testing/src/xsref.rs`."""
     f_parts = parts(f)
-    errors = tuple(map(abs_error, parts(y), f_parts))
+    y_parts = parts(y)
+    tiny = F32_MIN if f32 else DBL_MIN
+    for a, e in zip(y_parts, f_parts, strict=True):
+        if 0 < abs(e) < tiny and (a == 0 or math.copysign(1, a) != math.copysign(1, e)):
+            return math.inf
+    errors = tuple(map(abs_error, y_parts, f_parts))
     d = math.hypot(*errors)
     m = [magnitude(x) for x in f_parts]
     e = d / math.hypot(*m)
@@ -488,12 +495,12 @@ def change(old: complex, new: complex) -> str:
     return ("same", "rounding", "value", "class")[max(kinds)]
 
 
-def describe(cells: dict[Args, tuple[Computed, float]]) -> list[str]:
+def describe(cells: dict[Args, tuple[Computed, float]], f32: bool) -> list[str]:
     """The report of the computed outputs of a logical output."""
     kinds = {args: change(c.xsref, c.ref) for args, (c, _) in cells.items()}
     changes = sorted(
         (
-            (table_error(c.xsref, c.ref), args, c)
+            (table_error(c.xsref, c.ref, f32=f32), args, c)
             for args, (c, _) in cells.items()
             if kinds[args] in ("value", "class")
         ),
@@ -583,7 +590,9 @@ def generate(
                 # a convention must pass xsref's test, unless an override marks xsf (and so
                 # xsref) wrong there, and xsf-rust must follow it already
                 over = next((o for o in out.overrides if o.when(inputs[r])), None)
-                ok = table_error(rule.value, old_ref) <= 4 * max(EPS, rows[r][tol])
+                ok = table_error(rule.value, old_ref, f32=f32[i]) <= 4 * max(
+                    EPS, rows[r][tol]
+                )
                 require(
                     ok or over is not None,
                     f"xsref has {old_ref}, the rule {rule.value} ({rule.why})",
@@ -630,7 +639,7 @@ def generate(
                     )
                     require(
                         same_class(rust[r, i], want)
-                        and table_error(rust[r, i], want) <= 4 * EPS,
+                        and table_error(rust[r, i], want, f32=f32[i]) <= 4 * EPS,
                         f"xsf-rust has {rust[r, i]}, the gap rule {rule.value} "
                         f"({rule.why}): replace the rule by a computed reference",
                     )
@@ -646,7 +655,9 @@ def generate(
                         scale == 0 or DBL_MIN <= scale <= DBL_MAX,
                         f"invalid scale {scale}",
                     )
-                e_rust, e_xsf = (table_error(y[r, i], f, scale) for y in (rust, xsf))
+                e_rust, e_xsf = (
+                    table_error(y[r, i], f, scale, f32=f32[i]) for y in (rust, xsf)
+                )
                 if not same_class(xsf[r, i], f, zeros=False):
                     e_xsf = math.inf
                 by_arb = all(confirmed for _, _, confirmed in checked)
@@ -683,7 +694,7 @@ def generate(
             out_rust = rust[r, i]
             rtol = max(4 * max(EPS, tol), rtol_ill_conditioned(table, inputs[r]))
             if same_class(out_rust, c.ref) and (
-                table_error(out_rust, c.ref, c.scale) <= rtol
+                table_error(out_rust, c.ref, c.scale, f32=f32[i]) <= rtol
             ):
                 problems.append(
                     f"[{i}] at {inputs[r]}: the gap rule {rules[r, i].value} "
@@ -736,7 +747,7 @@ def generate(
     for i, out in enumerate(entry.outs):
         report += ["", f"## [{i}] {out.func}"]
         report += [f"{k:6} {name}" for name, k in sorted(notes[i].items()) if k]
-        report += describe(described[i])
+        report += describe(described[i], f32[i])
 
     data = b""
     if not problems:
