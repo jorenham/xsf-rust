@@ -7,8 +7,9 @@ fn test_multivariate_t_cdf_ar1() {
     let inf = f64::INFINITY;
     let lag = [1.0, -0.5, 0.25, -0.125];
     let cov: [f64; 16] = std::array::from_fn(|i| lag[(i / 4).abs_diff(i % 4)]);
-    let p = multivariate_t_cdf(&[-inf, -1.25, -1.25, 0.25], &[-0.25, 0.75, 0.75, inf], &cov, 3.5);
-    xsref::np_assert_allclose!([p], [0.061_866_513_408_973_48], rtol = 2e-12);
+    let (lower, upper) = ([-inf, -1.25, -1.25, 0.25], [-0.25, 0.75, 0.75, inf]);
+    let p = multivariate_t_cdf(&lower, &upper, &cov, 3.5);
+    xsref::assert_close(p, 0.061_866_513_408_973_48, 2e-12, (lower, upper));
 }
 
 #[test]
@@ -23,12 +24,16 @@ fn test_multivariate_t_cdf_reductions() {
             expected
         );
     }
-    // A one-ulp interval at 1 has mass equal to its width times the local density.
-    let p = multivariate_t_cdf(&[1.0], &[1.0 + f64::EPSILON], &[1.0], 30.0);
-    xsref::np_assert_allclose!([p], [5.284_513_767e-17], rtol = 1e-8);
     let h = 1e-17_f64;
-    let p = multivariate_t_cdf(&[0.0], &[h], &[1.0], 1.0);
-    xsref::np_assert_allclose!([p], [h.atan() / core::f64::consts::PI], rtol = 1e-8);
+    xsref::assert_cases(
+        |(lo, hi, df)| multivariate_t_cdf(&[lo], &[hi], &[1.0], df),
+        1e-8,
+        &[
+            // A one-ulp interval at 1 has mass equal to its width times the local density.
+            ((1.0, 1.0 + f64::EPSILON, 30.0), 5.284_513_767e-17),
+            ((0.0, h, 1.0), h.atan() / core::f64::consts::PI),
+        ],
+    );
     for (df, lo, hi) in
         [(3.0, 0.5, 0.500_000_015_497_961_4_f64), (1e-14, 1.0, 1.001_000_500_250_125)]
     {
@@ -58,15 +63,12 @@ fn test_multivariate_t_cdf_box() {
     let (a, b) = (0.5_f64, 2.0_f64);
     let expected = FRAC_2_PI * (a * b / (1.0 + a * a + b * b).sqrt()).atan();
     let p = multivariate_t_cdf(&[-a, -b], &[a, b], &[1.0, 0.0, 0.0, 1.0], 1.0);
-    xsref::np_assert_allclose!([p], [expected], rtol = 1e-14);
+    xsref::assert_close(p, expected, 1e-14, (a, b));
 
-    let p = multivariate_t_cdf(
-        &[-0.8, -0.6, -1.0],
-        &[1.2, 0.7, 0.3],
-        &[1.0, 0.25, -0.3, 0.25, 1.0, 0.4, -0.3, 0.4, 1.0],
-        0.75,
-    );
-    xsref::np_assert_allclose!([p], [0.139_528_839_150_528_17], rtol = 1e-14);
+    let (lower, upper) = ([-0.8, -0.6, -1.0], [1.2, 0.7, 0.3]);
+    let shape = [1.0, 0.25, -0.3, 0.25, 1.0, 0.4, -0.3, 0.4, 1.0];
+    let p = multivariate_t_cdf(&lower, &upper, &shape, 0.75);
+    xsref::assert_close(p, 0.139_528_839_150_528_17, 1e-14, (lower, upper));
 
     // The sign of an uncorrelated coordinate is independent of the shared radius.
     let h = 1e200;
@@ -76,7 +78,9 @@ fn test_multivariate_t_cdf_box() {
         &[1.0, 0.0, 0.0, 1.0],
         1.0,
     );
-    assert!((p / (0.5 * stdtr(1.0, -h)) - 1.0).abs() < 5e-4);
+    let expected = 0.5 * stdtr(1.0, -h);
+    assert!(!expected.is_nan());
+    xsref::assert_close(p, expected, 5e-4, h);
 }
 
 #[test]
@@ -91,7 +95,7 @@ fn test_multivariate_t_cdf_near_anticorrelation_is_monotone() {
 fn test_multivariate_t_cdf_near_anticorrelation_tail() {
     let c = -1.999_999_999_609_201_5;
     let p = multivariate_t_cdf(&[-0.000_500_5; 2], &[-0.000_5; 2], &[2.0, c, c, 2.0], 1000.0);
-    assert!((p / 4.096_103_474_375_73e-189 - 1.0).abs() <= 1e-6, "{p:.17e}");
+    xsref::assert_close(p, 4.096_103_474_375_73e-189, 9e-7, c);
 }
 
 #[test]
@@ -100,7 +104,7 @@ fn test_multivariate_t_cdf_near_singular_box() {
     shape.iter_mut().step_by(4).for_each(|d| *d = 2.0);
     let p = multivariate_t_cdf(&[-2.0; 3], &[-1.0; 3], &shape, 10.0);
     // Integrate the trivariate t density over the box.
-    assert!((p / 1.183e-94 - 1.0).abs() < 1e-3);
+    xsref::assert_close(p, 1.183e-94, 1e-3, shape[1]);
 }
 
 #[test]
@@ -125,21 +129,24 @@ fn test_multivariate_t_cdf_independent_signs() {
     shape[7] = 0.5;
     shape[11] = 0.5;
     let upper = [1.0, 0.0, 0.0, 0.0, 0.0];
+    let marginal = stdtr(5.0, 1.0);
+    assert!(!marginal.is_nan());
     for (r, orthant) in [(0.0, 1.0 / 12.0), (-0.5, 1.0 / 18.0)] {
         shape[19] = r;
         shape[23] = r;
         let p = multivariate_t_cdf(&[f64::NEG_INFINITY; 5], &upper, &shape, 5.0);
-        xsref::np_assert_allclose!([p], [orthant * stdtr(5.0, 1.0)], rtol = 1e-3);
+        xsref::assert_close(p, orthant * marginal, 1e-3, r);
     }
 }
 
 #[test]
 fn test_multivariate_t_cdf_remote_pairs() {
     // Integrate the conditional t_4 interval against the first t_3 marginal.
-    for (r, reference) in [(0.99999, 5.098e-5), (0.999_969_483_818_787_8, 2.544_229e-4)] {
-        let p = multivariate_t_cdf(&[-1.0, 0.01], &[0.0, 1.0], &[1.0, r, r, 1.0], 3.0);
-        xsref::np_assert_allclose!([p], [reference], rtol = 1e-3);
-    }
+    xsref::assert_cases(
+        |r| multivariate_t_cdf(&[-1.0, 0.01], &[0.0, 1.0], &[1.0, r, r, 1.0], 3.0),
+        1e-3,
+        &[(0.99999, 5.098e-5), (0.999_969_483_818_787_8, 2.544_229e-4)],
+    );
 
     // Polar integral for the first block times the second block's orthant probability, 1/3.
     #[rustfmt::skip]
@@ -150,20 +157,23 @@ fn test_multivariate_t_cdf_remote_pairs() {
         0.0, 0.0, 0.5, 1.0,
     ];
     let p = multivariate_t_cdf(&[2.0, 2.0, 0.0, 0.0], &[f64::INFINITY; 4], &shape, 10.0);
-    xsref::np_assert_allclose!([p], [1.979e-13], rtol = 5e-3);
+    xsref::assert_close(p, 1.979e-13, 5e-3, 10.0);
 
     // Direct t-density integration over the positive simplex above the three lower bounds.
-    for (lo, r, df, reference) in [
-        ([0.75; 3], -0.499, 3.0, 9.89260e-9),
-        ([2.0, 0.0, 0.0], -0.499, 5.0, 1.281_191_1e-10),
-        ([-0.25, 1.0, 1.5], -0.4999, 10.0, 2.630_497_6e-21),
-        ([-0.25, 1.0, 1.5], -0.499, 2.0, 1.630_588_8e-7),
-    ] {
-        let mut shape = [r; 9];
-        shape.iter_mut().step_by(4).for_each(|d| *d = 1.0);
-        let p = multivariate_t_cdf(&lo, &[f64::INFINITY; 3], &shape, df);
-        xsref::np_assert_allclose!([p], [reference], rtol = 5e-3);
-    }
+    xsref::assert_cases(
+        |(lo, r, df): ([f64; 3], f64, f64)| {
+            let mut shape = [r; 9];
+            shape.iter_mut().step_by(4).for_each(|d| *d = 1.0);
+            multivariate_t_cdf(&lo, &[f64::INFINITY; 3], &shape, df)
+        },
+        5e-3,
+        &[
+            (([0.75; 3], -0.499, 3.0), 9.89260e-9),
+            (([2.0, 0.0, 0.0], -0.499, 5.0), 1.281_191_1e-10),
+            (([-0.25, 1.0, 1.5], -0.4999, 10.0), 2.630_497_6e-21),
+            (([-0.25, 1.0, 1.5], -0.499, 2.0), 1.630_588_8e-7),
+        ],
+    );
 }
 
 #[test]
@@ -173,7 +183,7 @@ fn test_multivariate_t_cdf_diagonal_tails() {
     shape.iter_mut().step_by(n + 1).for_each(|d| *d = 1.0);
     // Integrate erf(0.7*r/sqrt(10))^100 against the chi_5 density.
     let p = multivariate_t_cdf(&[-0.7; 100], &[0.7; 100], &shape, 5.0);
-    xsref::np_assert_allclose!([p], [1.358e-8], rtol = 1e-3);
+    xsref::assert_close(p, 1.358e-8, 1e-3, 5.0);
 
     // Two correlated squares and 96 independent intervals conditional on the chi radius.
     for (i, j) in [(0, 1), (2, 3)] {
@@ -182,19 +192,28 @@ fn test_multivariate_t_cdf_diagonal_tails() {
     }
     let cdf = |df| multivariate_t_cdf(&[-0.5; 100], &[0.5; 100], &shape, df);
     let p = cdf(2.0);
-    xsref::np_assert_allclose!([p], [9.256_673e-9], rtol = 5e-3);
-    for df in [2.0_f64.next_down(), 2.0_f64.next_up()] {
-        xsref::np_assert_allclose!([cdf(df)], [p], rtol = 1e-12);
-    }
+    xsref::assert_close(p, 9.256_673e-9, 5e-3, 2.0);
+    xsref::assert_cases(cdf, 1e-12, &[(2.0_f64.next_down(), p), (2.0_f64.next_up(), p)]);
 
-    let id = [1.0, 0.0, 0.0, 1.0];
-    let p = multivariate_t_cdf(&[20.0, 0.0], &[f64::INFINITY; 2], &id, 10.0);
-    xsref::np_assert_allclose!([p], [0.5 * stdtr(10.0, -20.0)], rtol = 1e-3);
-    let p = multivariate_t_cdf(&[33.0, 0.0], &[f64::INFINITY; 2], &id, 5e18);
-    xsref::np_assert_allclose!([p], [2.030_592_810_458_048e-239], rtol = 1e-11);
-    // Polar integration for the square, and half the central t mass for the half-strip.
-    let p = multivariate_t_cdf(&[-1.0; 2], &[1.0; 2], &id, 1e-8);
-    xsref::np_assert_allclose!([p], [9.320e-8], rtol = 1e-3);
-    let p = multivariate_t_cdf(&[-1.0, 0.0], &[1.0, f64::INFINITY], &id, 1e-8);
-    xsref::np_assert_allclose!([p], [4.952e-8], rtol = 1e-3);
+    let id_cdf = |(lo, hi, df): ([f64; 2], [f64; 2], f64)| {
+        multivariate_t_cdf(&lo, &hi, &[1.0, 0.0, 0.0, 1.0], df)
+    };
+    let inf = f64::INFINITY;
+    let expected = 0.5 * stdtr(10.0, -20.0);
+    assert!(!expected.is_nan());
+    xsref::assert_cases(
+        id_cdf,
+        1e-11,
+        &[(([33.0, 0.0], [inf; 2], 5e18), 2.030_592_810_458_048e-239)],
+    );
+    xsref::assert_cases(
+        id_cdf,
+        1e-3,
+        &[
+            (([20.0, 0.0], [inf; 2], 10.0), expected),
+            // Polar integration for the square, and half the central t mass for the half-strip.
+            (([-1.0; 2], [1.0; 2], 1e-8), 9.320e-8),
+            (([-1.0, 0.0], [1.0, inf], 1e-8), 4.952e-8),
+        ],
+    );
 }
