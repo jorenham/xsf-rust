@@ -547,17 +547,16 @@ def compare(
             if LARGE_ERROR < eh < math.inf and eh >= LARGE_FACTOR * eb or eh >= 1 > eb
         ]
         # inputs without a reference could vote for either side, except a side that is NaN or a
-        # panic, whose error is infinite, or a tie such as +0 and -0: a loss must hold if they
-        # all got better, and the domain is inconclusive if they could still make one
+        # panic, whose error is infinite: a loss must hold if they all got better, and the domain
+        # is inconclusive if they could still make one
         noref_rest = [i for i in rest if i in noref]
-        votes = [i for i in noref_rest if b[i] != h[i]]
-        maybe_worse = sum(not bad(b[i]) for i in votes)
-        maybe_better = sum(not bad(h[i]) for i in votes)
+        maybe_worse = sum(not bad(b[i]) for i in noref_rest)
+        maybe_better = sum(not bad(h[i]) for i in noref_rest)
         loss = net_loss(worse, better + maybe_better)
         # A single timed-out reference that could vote worse could also hide (e).
         timeouts = {i for i, r in zip(ids, refs, strict=True) if r == "timeout"}
         hidden = (not loss and net_loss(worse + maybe_worse, better)) or any(
-            i in timeouts and not bad(b[i]) for i in votes
+            i in timeouts and not bad(b[i]) for i in noref_rest
         )
         peak = " -> ".join(
             fmt(max((e[j] for e in sampled.values()), default=None)) for j in (0, 1)
