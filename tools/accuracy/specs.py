@@ -452,7 +452,8 @@ def _envelope(v, x):
 
 
 def _osc(f, v, x):
-    """Use the Bessel modulus as error scale in the oscillatory region x > |v|."""
+    """Use the Bessel modulus as error scale in the oscillatory region |x| > |v|."""
+    x = abs(x)
     return (f, _envelope(v, x)) if x > abs(v) else f
 
 
@@ -5339,7 +5340,8 @@ negative_bessel = D(Int(-100, 100), LU(0.1, 700, -1), n=2000)
 bessel_turning_point = D(
     sampler=lambda r: (v := r.uniform(20, 1000), v + r.uniform(-3, 3) * math.cbrt(v)),
     label="v in [20, 1000], x = v + t cbrt(v), t in [-3, 3]",
-    pretty=f"v {IN} [20, 1000], x = v + t ∛v, t {IN} [{MINUS}3, 3]",
+    pretty=f"{nobreak('v', IN, '[20, 1000]')}, {nobreak('x = v + t \u221bv')}, "
+    + nobreak("t", IN, f"[{MINUS}3, 3]"),
     n=2000,
 )
 for f, r, v, x_hi, note in [
@@ -9361,7 +9363,10 @@ NOTES = {
     "zeros_c": "Ill-conditioned near the zeros.",
     "zeros": "Ill-conditioned near the zeros, where the largest errors are.",
     "harmonic_large": "Arb reference. The C++ loop can take linear time in the sampled range.",
-    "osc": r"For $`x > \lvert v\rvert`$: $`A = \sqrt{J_v(x)^2 + Y_v(x)^2}`$.",
+    "osc": (
+        r"For $`\lvert x\rvert > \lvert v\rvert`$: "
+        r"$`A = \sqrt{J_v(\lvert x\rvert)^2 + Y_v(\lvert x\rvert)^2}`$."
+    ),
     "neg": (
         r"Ill-conditioned for negative non-integer $`a`$ with large $`\lvert a\rvert`$, and near the "
         r"poles of $`\Gamma(a + b)`$ (or $`\Gamma(a + m)`$), where the largest errors are."
