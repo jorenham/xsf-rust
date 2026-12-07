@@ -833,7 +833,11 @@ trait Jacobi: sealed::OrthoPolyArg {
         // Unlike in xsf, use both local solutions at the left endpoint for fractional degrees.
         let t = self.as_f64().filter(|_| CONNECT).map(|x| x.midpoint(1.0));
         let connect = |n, a| t.and_then(|t| jacobi_left_connection(n, a, b, t));
-        if let Some(p) = connect(n, a) {
+        // Unlike in xsf, lower c in the Pfaff transform where the real Jacobi series cancels.
+        if let Some(p) = connect(n, a).or_else(|| {
+            let x = self.as_f64().filter(|_| CONNECT && -2.0 < a && a < -1.0)?;
+            crate::ext::jacobi_negative_alpha(n, a, b, x).map(|g| binom_alpha(n, a) * g)
+        }) {
             return Self::from(p);
         }
         // Unlike in xsf (scipy/xsf#457), if `|alpha + 1| < HYP2F1_EPS` (where the real `hyp2f1`
@@ -1155,7 +1159,8 @@ fn jacobi_left_connection(n: f64, a: f64, b: f64, t: f64) -> Option<f64> {
         && t <= MAX_COMPLEMENT
         && n > MIN_DEGREE
         && n.fract() != 0.0
-        && a > -1.0
+        && a > -2.0
+        && a != -1.0
         && b > 0.0
         && (b - b.round()).abs() > MIN_BETA_INTEGER_DISTANCE)
     {

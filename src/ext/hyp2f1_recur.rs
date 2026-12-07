@@ -135,7 +135,7 @@ use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
 };
-use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1};
+use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1};
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, lgam_sgn, lgam_stirling_corr, psi};
 use crate::xsf::{Real, cospi, sinpi};
 
@@ -625,6 +625,45 @@ fn recur_down(n: f64, y_n: Scaled, y_n1: Scaled, coefs: impl Fn(f64) -> Coefs) -
         .rfold((1.0_f64, 0.0), |(u, err), (t_m, rho)| (1.0 + u * rho, err + t_m * u.abs()));
     let err = err + (y_n.err * u.abs() + y_n1.err * (1.0 - u).abs());
     Scaled::new(y0, e, err)
+}
+
+/// Jacobi's 2F1 for -2 < a < -1, using Pfaff at z = w/(w-1), w = (1-x)/2 (DLMF 15.8.1).
+pub(crate) fn jacobi_negative_alpha(n: f64, a: f64, beta: f64, x: f64) -> Option<f64> {
+    let v = n.fract();
+    if !((1.0..HYP2F1_MAXITER as f64).contains(&n) && v != 0.0 && beta > -1.0 && x.abs() < 1.0) {
+        return None;
+    }
+    let (c, w) = (Dd::new(a + 1.0), (Dd::ONE - x).mul_pwr2(0.5));
+    let (q, start) = (c + n, c + n.floor());
+    let p = q + beta;
+    let mut budget = HYP2F1_MAXITER as f64;
+    let mut seed = |k: f64| series_w(p, Dd::new(k - v), start + k, w, &mut budget);
+    let coefs = coefs_c(p, q, c, w / (w - 1.0));
+    let (g, err) = recur_down(n.floor(), seed(0.0)?, seed(1.0)?, coefs)
+        .map(Scaled::to_f64)
+        .filter(|(g, err)| g.is_normal() && err * f64::EPSILON <= HYP2F1_EPS)?;
+    if err <= HYP2F1_ETHRESH {
+        return Some(g);
+    }
+    // Lower C by z F'_C = (C-1)(F_{C-1}-F_C), carrying (1-z)^p times F and z F'.
+    let (mut y, mut moment, mut term) = (Dd::ONE, Dd::ZERO, Dd::ONE);
+    let rho = jacobi_tail_ratio(w.hi, p.hi, start.hi, HYP2F1_MAXITER as u32)?;
+    for k in (0..HYP2F1_MAXITER as u32).map(f64::from) {
+        term = term * (Dd::new(k) - v) * (p + k) * w / ((start + k) * (k + 1.0));
+        y = y + term;
+        let weighted = term * (k + 1.0);
+        moment = moment + weighted;
+        // rho also bounds the moment ratios, since (j-v)/j <= 1 for j >= 1.
+        if weighted.hi.abs() <= EPSILON_SQ * (1.0 - rho(k + 1.0)) {
+            let mut d = (Dd::ONE - w) * moment - w * p * y;
+            for j in (0..n as u32).rev().map(f64::from) {
+                let r = c + j;
+                (y, d) = (y + d / r, -w * (p * q * y + (p + q - r) * d) / r);
+            }
+            return (((y.hi - g) / g).abs() <= err).then_some(y.hi);
+        }
+    }
+    None
 }
 
 /// The coefficients of `recur_down` for `y_k = F(p, q; c + k; z)` (DLMF 15.5.18, `C = c + k`):
