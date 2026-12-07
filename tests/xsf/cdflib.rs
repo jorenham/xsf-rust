@@ -6,23 +6,20 @@ xsref::tests! {
 fn test_gdtrib_adjacent_p() {
     // in decreasing order, as in Arb, although other adjacent `p` can still reverse by a few ulp
     let (p, x) = (0.721_501_767_635_344_3, 1.126_986_861_228_942_9);
-    let actual = [xsf::gdtrib(1.0, p, x), xsf::gdtrib(1.0, p.next_up(), x)];
-    xsref::np_assert_allclose!(
-        &actual,
-        &[0.886_729_400_369_774, 0.886_729_400_369_773_7],
-        rtol = 5e-16
-    );
-    assert!(actual[0] >= actual[1], "{actual:?}");
+    let ps = [p, f64::next_up(p)];
+    let actual = ps.map(|p| xsf::gdtrib(1.0, p, x));
+    xsref::assert_close(actual, [0.886_729_400_369_774, 0.886_729_400_369_773_7], 5e-16, (ps, x));
+    assert!(actual[0] >= actual[1], "{actual:?} at {ps:?}, {x}");
 }
 
 #[test]
 fn test_gdtria_gdtrix() {
+    let gdtria = |(p, b, x)| xsf::gdtria(p, b, x);
+    let gdtrix = |(a, b, p)| xsf::gdtrix(a, b, p);
     // reference values from scipy.special
-    xsref::np_assert_allclose!([xsf::gdtria(0.5, 2.0, 3.0)], [0.559_448_996_672_220_4]);
-    xsref::np_assert_allclose!([xsf::gdtrix(1.5, 2.5, 0.25)], [0.891_534_269_810_721_3]);
-    assert_eq!(xsf::gdtria(0.0, 0.0, 1.0), 0.0);
-    assert!(xsf::gdtria(0.0, 0.0, f64::INFINITY).is_nan());
-    assert!(xsf::gdtria(0.5, 1.0, 0.0).is_nan());
-    assert!(xsf::gdtrix(0.0, 0.0, 0.5).is_nan());
-    assert!(xsf::gdtrix(f64::INFINITY, 1.0, 0.5).is_nan());
+    xsref::assert_cases(gdtria, 1e-7, &[((0.5, 2.0, 3.0), 0.559_448_996_672_220_4)]);
+    xsref::assert_cases(gdtrix, 1e-7, &[((1.5, 2.5, 0.25), 0.891_534_269_810_721_3)]);
+    xsref::assert_cases(gdtria, 0.0, &[((0.0, 0.0, 1.0), 0.0)]);
+    xsref::assert_nan(gdtria, &[(0.0, 0.0, f64::INFINITY), (0.5, 1.0, 0.0)]);
+    xsref::assert_nan(gdtrix, &[(0.0, 0.0, 0.5), (f64::INFINITY, 1.0, 0.5)]);
 }
