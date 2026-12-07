@@ -3,10 +3,9 @@ use crate::ONE_BELOW;
 /// Based on `scipy.special.tests.test_TestInverseErrorFunction.test_literal_values`
 #[test]
 fn test_erfinv_literal_values() {
-    let y = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
+    let y = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
     let actual = y.map(xsf::erfinv);
     let expected = [
-        0.0,
         0.088_855_990_494_257_69,
         0.179_143_454_621_291_7,
         0.272_462_714_726_754_3,

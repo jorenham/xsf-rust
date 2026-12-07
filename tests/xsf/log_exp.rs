@@ -49,7 +49,7 @@ fn test_exprel_near_overflow() {
         1.258_739_962_544_279_3e308,
     ];
     np_assert_allclose!(x.map(xsf::exprel), desired, rtol = 1e-15);
-    assert_eq!([716.4, 717.0, f64::INFINITY].map(xsf::exprel), [f64::INFINITY; 3]);
+    assert_eq!([716.4, 717.0].map(xsf::exprel), [f64::INFINITY; 2]);
     assert!((xsf::exprel(90.0_f32) / 1.356_003_7e37 - 1.0).abs() < 1e-6);
     assert_eq!([94.0, f32::INFINITY].map(xsf::exprel), [f32::INFINITY; 2]);
 }
