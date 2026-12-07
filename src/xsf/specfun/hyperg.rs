@@ -204,21 +204,18 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
             1.0 - z / b
         }
     } else {
-        cchg_poly(a, b, z, -a as i32).unwrap_or(C64::NAN)
+        let degree = -a as i32;
+        if let Some((sum, err)) = hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
+            && sum.is_finite()
+            && err <= (sum * SQRT_EPSILON).norm()
+        {
+            sum
+        } else if degree <= CCHG_TRIAL_TERMS {
+            cchg_pole_poly_dd(a, b, z, degree).map_or(C64::NAN, |(sum, _)| sum)
+        } else {
+            C64::NAN
+        }
     })
-}
-
-fn cchg_poly(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
-    if let Some((sum, err)) = hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
-        && sum.is_finite()
-        && err <= (sum * SQRT_EPSILON).norm()
-    {
-        return Some(sum);
-    }
-    (degree <= CCHG_TRIAL_TERMS)
-        .then(|| cchg_pole_poly_dd(a, b, z, degree))
-        .flatten()
-        .map(|(sum, _)| sum)
 }
 
 /// The polynomial `P = M(-m, -n, x)` for `0 < m <= n` (cf. `hyp1f1_pole_poly`): its terms if they
