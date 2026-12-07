@@ -16,9 +16,11 @@ dev = [
   "pyrefly==1.5.0",
   "pytest==9.2.0",
   "python-flint==0.9.0",
+  "pyyaml==6.0.4",
   "ruff==0.17.6",
   "scipy==1.18.1",
   "scipy-stubs==1.18.1.1",
+  "types-pyyaml==6.0.12.20261206",
 ]
 
 [tool.uv]
