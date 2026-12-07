@@ -1,6 +1,6 @@
 use num_complex::c64;
 
-use crate::DENORM_MIN;
+use crate::{DENORM_MIN, assert_special_values};
 
 xsref::tests! {
     test_loggamma_f64: "loggamma", "d-d", |x| xsf::loggamma(x[0]);
@@ -221,4 +221,21 @@ fn test_rgamma_c64_near_nonpositive_integer() {
         assert!((result.im / im - 1.0).abs() <= 4.0 * f64::EPSILON);
         assert_eq!(xsf::rgamma(c64(x, -1e-30)), result.conj());
     }
+}
+
+#[test]
+fn test_loggamma_special_values() {
+    assert_special_values(
+        xsf::loggamma,
+        0.0,
+        &[
+            // NaN, outside the real domain, and positive overflow limit.
+            (f64::NAN, f64::NAN),
+            (f64::NEG_INFINITY, f64::NAN),
+            (f64::INFINITY, f64::INFINITY),
+            // Pole at zero.
+            (-0.0, f64::INFINITY),
+            (0.0, f64::INFINITY),
+        ],
+    );
 }

@@ -1,3 +1,5 @@
+use crate::{ONE_BELOW, assert_special_values};
+
 /// Based on `scipy.special.tests.test_TestInverseErrorFunction.test_literal_values`
 #[test]
 fn test_erfinv_literal_values() {
@@ -35,4 +37,30 @@ fn test_erfcinv_subnormal() {
         26.530_207_562_276_377,
     ];
     xsref::np_assert_allclose!(&actual, &expected, rtol = 2e-16);
+}
+
+#[test]
+fn test_erfinv_special_values() {
+    assert_special_values(
+        xsf::erfinv,
+        4.0 * f64::EPSILON,
+        &[
+            // NaN and infinite inputs outside the domain.
+            (f64::NAN, f64::NAN),
+            (f64::NEG_INFINITY, f64::NAN),
+            (f64::INFINITY, f64::NAN),
+            // Signed zero of the odd inverse.
+            (-0.0, -0.0),
+            (0.0, 0.0),
+            // Domain endpoints.
+            (-1.0, f64::NEG_INFINITY),
+            (1.0, f64::INFINITY),
+            // Interior neighbours from mpmath.
+            (-ONE_BELOW, -5.863_584_748_755_168),
+            (ONE_BELOW, 5.863_584_748_755_168),
+            // Exterior neighbours.
+            ((-1.0_f64).next_down(), f64::NAN),
+            (1.0_f64.next_up(), f64::NAN),
+        ],
+    );
 }

@@ -1,6 +1,6 @@
 use num_complex::c64;
 
-use crate::DENORM_MIN;
+use crate::{DENORM_MIN, assert_special_values};
 
 xsref::tests! {
     // erf
@@ -635,4 +635,38 @@ xsref::tests! {
 
     // voigt_profile
     test_voigt_profile: "voigt_profile", "d_d_d-d", |x| xsf::voigt_profile(x[0], x[1], x[2]);
+}
+
+#[test]
+fn test_erf_special_values() {
+    assert_special_values(
+        xsf::erf,
+        0.0,
+        &[
+            // NaN and infinite limits.
+            (f64::NAN, f64::NAN),
+            (f64::NEG_INFINITY, -1.0),
+            (f64::INFINITY, 1.0),
+            // Signed zero of the odd function.
+            (-0.0, -0.0),
+            (0.0, 0.0),
+        ],
+    );
+}
+
+#[test]
+fn test_erfc_special_values() {
+    assert_special_values(
+        xsf::erfc,
+        0.0,
+        &[
+            // NaN and infinite limits of 1 - erf(x).
+            (f64::NAN, f64::NAN),
+            (f64::NEG_INFINITY, 2.0),
+            (f64::INFINITY, 0.0),
+            // Complement at zero.
+            (-0.0, 1.0),
+            (0.0, 1.0),
+        ],
+    );
 }
