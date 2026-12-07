@@ -125,19 +125,19 @@ fn check_binary(f32_fn: fn(f32, f32) -> f32, f64_fn: fn(f64, f64) -> f64, pairs:
 
 #[test]
 fn test_expit_f32_edges() {
-    let saturation = 17.328_68_f32; // The rounded reference first reaches 1.
+    let saturation = 17.328_68_f32; // The reference first rounds to 1 (1 ulp lets f32 be early).
     let exp_overflow = f64::from(f32::MAX).ln() as f32;
     check_unary(
         expit,
         expit,
         &[
-            // Early saturation and the rounding boundary.
+            // No premature saturation, then the reference's rounding to 1.
             16.0,
             16.125,
             16.5,
             saturation.next_down(),
             saturation,
-            // exp(-x) overflows and expit falls back to exp(x).
+            // Straddle the overflow of exp(-x), where expit falls back to exp(x).
             -exp_overflow.next_down(),
             -exp_overflow,
             // Normal to subnormal, then smallest subnormal to zero.
@@ -214,7 +214,7 @@ fn test_exprel_f32_edges() {
             overflow.next_up(),
             // The exponential term still matters at -16.
             -16.0,
-            // Normal to subnormal in the -1/x tail.
+            // Normal to subnormal in the -1/x tail, and deeper, where clamping shows.
             subnormal_boundary.next_up(),
             subnormal_boundary.next_down(),
             subnormal_boundary * 1.01,
@@ -252,7 +252,8 @@ fn test_log1mexp_f32_edges() {
             -87.34,
             EXP_UNDERFLOW,
             EXP_UNDERFLOW.next_down(),
-            // Formula switch at -1, with -3 probing the ln_1p branch.
+            // Formula switch at -1. The other formula misses by 7 ulp at -3 and by 2 ulp
+            // two floats below -1.
             -3.0,
             (-1.0_f32).next_down().next_down(),
             (-1.0_f32).next_down(),
@@ -288,7 +289,7 @@ fn test_logaddexp2_f32_edges() {
         logaddexp2,
         logaddexp2,
         &[
-            // Normal to subnormal, then smallest subnormal to zero.
+            // Normal to subnormal; the correction 2^y / ln 2 still rounds up at -150, not at -151.
             (0.0, -126.0),
             (0.0, -127.0),
             (0.0, -150.0),
