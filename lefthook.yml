@@ -1,0 +1,41 @@
+# Git hooks for the checks CI runs, and for common slips; enable them with `lefthook install`.
+pre-commit:
+  parallel: true
+  jobs:
+    - name: rustfmt
+      glob: "*.rs"
+      run: cargo fmt --check
+    - name: whitespace
+      run: git diff --cached --check
+    - name: ruff
+      root: tools/
+      glob: ["*.py", "*uv.lock", "*pyproject.toml"]
+      run: uv run --locked ruff check && uv run --locked ruff format --check
+
+commit-msg:
+  jobs:
+    - name: message
+      run: python3 tools/check_commit_msg.py '{1}'
+
+# these check the checked-out tree, also when another branch is pushed
+pre-push:
+  jobs:
+    - name: clippy
+      run: cargo clippy --all-targets --all-features -- -D warnings
+    - name: msrv
+      # the `rust-version` of Cargo.toml
+      run: >-
+        cargo +"$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["rust-version"])')"
+        check --all-targets --all-features
+    - name: pyrefly
+      root: tools/
+      run: uv run --locked pyrefly check
+    # only reports: the CI job then needs the `allow-loosened-tests` label
+    - name: loosened tests
+      run: python3 tools/check_loosened_tests.py || true
+
+# after a rebase: a clean rebase can still break the build
+post-rewrite:
+  jobs:
+    - name: check
+      run: test {1} != rebase || cargo check --all-targets --all-features
