@@ -12,6 +12,10 @@ repository = "https://github.com/jorenham/xsf-rust"
 rust-version = "1.88"
 description = "Pure Rust implementations of scipy.special functions."
 
+[workspace]
+members = ["tools/accuracy"]
+exclude = ["testing"]
+
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--html-in-header", "katex.html"]

@@ -28,7 +28,8 @@ jobs:
 
       - name: Check that the tag matches the version
         run: |
-          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          version=$(cargo metadata --no-deps --format-version 1 |
+            jq -r '.packages[] | select(.name == "xsf") | .version')
           if [ "v${version%%+*}" != "$GITHUB_REF_NAME" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match version $version"
             exit 1

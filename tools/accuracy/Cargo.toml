@@ -8,6 +8,3 @@ description = "Evaluates xsf-rust and Rust std functions for the accuracy table 
 [dependencies]
 num-complex = "0.4.6"
 xsf = { path = "../.." }
-
-# not part of the xsf package or workspace
-[workspace]

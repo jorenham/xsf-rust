@@ -6,10 +6,11 @@ distributions map into the domain; repeated inputs count once. A sampler that ru
 coordinates of its point (e.g. when it rejects draws) draws pseudo-randomly instead. The inputs
 of each domain are cached in `.cache/domain-diff/`, keyed by the sources and versions that
 the sampling depends on, as some samplers are slow (e.g. those that compute by mpmath). With
-`--affected`, changes to the root manifest or build script, or to the dump's manifest,
-lockfile, Rust sources or build script, select all specs. Changes under `src/` select the
-specs that depend on the changed files (see `affected.py`). `--shard K/N` takes the K-th of N
-interleaved parts of the selected specs, with the same inputs per domain as the full selection.
+`--affected`, changes to the root manifest, lockfile or build script, or to the dump's manifest,
+Rust sources or build script (or its own lockfile, in older revisions), select all specs. Changes
+under `src/` select the specs that depend on the changed files (see `affected.py`). `--shard K/N`
+takes the K-th of N interleaved parts of the selected specs, with the same inputs per domain as the
+full selection.
 
 Both revisions are evaluated with the dump programs of `fuzz_diff.py`. The references (as
 `fuzz_diff.ref`) of all inputs whose results differ and are of (a) or (b), and of a sample of at
@@ -677,6 +678,7 @@ def affected_names(base: str, head: str | None) -> set[str]:
     paths = (
         "src",
         "Cargo.toml",
+        "Cargo.lock",
         "build.rs",
         "tools/accuracy/Cargo.toml",
         "tools/accuracy/Cargo.lock",
@@ -705,8 +707,8 @@ def main() -> None:
     ap.add_argument(
         "--affected",
         action="store_true",
-        help="select specs affected by src/ changes since --base; select all for root"
-        " Cargo.toml or build.rs, or tools/accuracy/{Cargo.toml,Cargo.lock,src/,build.rs}",
+        help="select specs affected by src/ changes since --base; select all if a build input"
+        " changed",
     )
     ap.add_argument(
         "--points",
