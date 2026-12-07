@@ -129,11 +129,11 @@ fn test_hyp3f2_cancels_to_2f1() {
     assert_eq!(hyp3f2(2.0, 2.0, 3.0, 1.0, 3.0, 2.0), -3.0);
     assert_eq!(hyppfq([2.0, 2.0, 3.0], [1.0, 3.0], 2.0), Some(-3.0));
     assert_eq!(hyppfq([2.0, 2.0], [1.0], 2.0), Some(-3.0));
-    // 2F1(5/2, 1; 3/2; z) = (1 - z/3) / (1 - z)^2
     xsref::assert_cases(
         hyp3f2_at,
         1e-13,
         &[
+            // 2F1(5/2, 1; 3/2; z) = (1 - z/3) / (1 - z)^2
             (([1.0, 2.5, 1.0], [1.0, 1.5], 10.0), -7.0 / 243.0),
             // Full-rank Gaussian distance covariance in two dimensions (Dueck et al.,
             // Corollary 3.2). Arb reference for the reduced Gauss function.
@@ -250,11 +250,11 @@ fn test_hyp3f2_special() {
     assert!(hyp3f2(1.5, 2.5, 3.25, 2.5, 1.5, 1.5).is_nan());
 
     // z < -1 with a common parameter; Arb references
-    // the factors of a coefficient of the continuation underflow, unlike their product
     xsref::assert_cases(
         hyp3f2_at,
         1e-13,
         &[
+            // the factors of a coefficient of the continuation underflow, unlike their product
             (([80.25, 90.5, 3.5], [50.125, 3.5], -1000.0), -4.705_675_953_632_075e-278),
             // a_1 - a_2 is nearly an integer
             (
