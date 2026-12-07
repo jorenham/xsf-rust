@@ -76,6 +76,9 @@ jobs:
       - name: pyrefly
         run: uv run pyrefly check
 
+      - name: Python tool tests
+        run: uv run pytest -q
+
   msrv:
     runs-on: ubuntu-latest
     name: MSRV

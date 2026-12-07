@@ -1,9 +1,9 @@
 """Checks of the references and verdicts of `fuzz_diff.py` in known hard cases, and of the
 handling of panics, unknown functions, and slow programs.
 
-Usage (from the repository root):
+Usage (from tools/):
 
-    uv run --project tools tools/accuracy/test_fuzz_diff.py
+    uv run pytest accuracy/test_fuzz_diff.py
 """
 
 import cmath
@@ -239,10 +239,6 @@ def test_report() -> None:
             p.unlink()
 
 
-if __name__ == "__main__":
+def setup_module() -> None:
     mp.mp.dps = specs.DPS
     fd.CACHE.mkdir(parents=True, exist_ok=True)
-    for name, f in list(globals().items()):
-        if name.startswith("test_") and callable(f):
-            f()
-            print(f"{name}: ok")
