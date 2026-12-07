@@ -205,6 +205,14 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
         }
     } else {
         let degree = -a as i32;
+        let series = hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
+            .filter(|&(sum, _)| sum.is_finite());
+        // Allow twice the 4 eps baseline for the term-weighted roundoff and tail.
+        if let Some((sum, err)) = series
+            && err <= (sum * (8.0 * f64::EPSILON)).norm()
+        {
+            return Some(sum);
+        }
         // Unlike in xsf, try double-double for short pole polynomials.
         if b >= -MAX_SERIES_ITERATIONS
             && degree <= CCHG_TRIAL_TERMS
@@ -212,8 +220,8 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
         {
             return Some(sum);
         }
-        hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
-            .filter(|&(sum, err)| sum.is_finite() && err <= (sum * SQRT_EPSILON).norm())
+        series
+            .filter(|&(sum, err)| err <= (sum * SQRT_EPSILON).norm())
             .map_or(C64::NAN, |(sum, _)| sum)
     })
 }
@@ -677,10 +685,6 @@ impl Mul for ComplexDd {
 }
 
 fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
-    // At this radius the absolute nonconstant terms sum to at most exp(0.5) - 1.
-    if z.l1_norm() * (a / b) <= 0.5 {
-        return None;
-    }
     let (re, im) = (Dd::new(z.re), Dd::new(z.im));
     let r2 = re * re + im * im;
     if !r2.hi.is_finite() {
@@ -694,9 +698,13 @@ fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
     let (mut u, mut v) = (Dd::ONE, Dd::ZERO);
     for n in (0..degree).rev().map(f64::from) {
         // Both denominator factors and their product are exact in this range.
-        let ratio = div_dd_one_correction(Dd::new(a + n), Dd::new((b + n) * (n + 1.0)));
+        let (num, den) = (a + n, (b + n) * (n + 1.0));
+        bound = slack + (radius * (num / den)) * bound;
+        if !bound.is_finite() {
+            return None;
+        }
+        let ratio = div_dd_one_correction(Dd::new(num), Dd::new(den));
         (u, v) = (1.0 - (r2 * v) * ratio, (u + twice_re * v) * ratio);
-        bound = slack + (radius * ratio.hi) * bound;
     }
     let sum = c64((u + v * re).hi, (v * im).hi);
     // The padded sum bounds absolute terms, with up to k-fold amplification from reducing z^k.
