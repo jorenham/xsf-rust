@@ -125,6 +125,8 @@ fn test_sph_bessel_complex_overflow() {
         ),
         // `exp(-x)` underflows and `2^e` overflows
         (16500, c(10000.0, 1.0), [c(-inf, inf), c(inf, -inf), c(-inf, -inf), c(inf, inf)]),
+        // the leading Laurent term, by a subnormal real part off the imaginary axis
+        (84, c(5e-324, 7.5e-9), [c(-inf, inf), c(-inf, -inf), c(inf, -inf), c(inf, inf)]),
         // `1 / z` overflows, and the zero parts of `y_n(iy)` are exact
         (
             0,

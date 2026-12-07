@@ -299,7 +299,8 @@ fn sph_bessel_yk_jac(
 fn sph_bessel_tiny_overflow(n: i64, z: C64, m: i32, s: f64) -> Option<(C64, C64)> {
     let p = n + 1;
     // |z| < 2^(m + 1), and |b/a| >= 2^-1074 for nonzero b below.
-    // Reserve two bits for the smaller projection and one for the Laurent tail.
+    // Reserve two bits for the smaller projection and one for the Laurent tail, whose terms
+    // share the angular factor and stay below half the leading one, also for the derivative.
     if -i64::from(m + 1) * p < i64::from(f64::MAX_EXP - MIN_SUBNORMAL_EXP + 3) {
         return None;
     }
