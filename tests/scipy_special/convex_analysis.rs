@@ -8,8 +8,12 @@ fn get_test_xy() -> [(f64, f64); 25] {
     z2.as_flattened().try_into().unwrap()
 }
 
-fn map2<const N: usize>(func: impl Fn(f64, f64) -> f64, xy: [(f64, f64); N]) -> [f64; N] {
-    xy.map(|(x, y)| func(x, y))
+fn kl_div((x, y): (f64, f64)) -> f64 {
+    xsf::kl_div(x, y)
+}
+
+fn rel_entr((x, y): (f64, f64)) -> f64 {
+    xsf::rel_entr(x, y)
 }
 
 /// translated from `scipy.special.tests.test_basic.test_entr`
@@ -46,17 +50,24 @@ fn test_kl_div() {
     }
 
     let z = get_test_xy();
-    let w = map2(xfunc, z);
-    np_assert_allclose!(map2(xsf::kl_div, z), w, rtol = 1e-13, atol = 1e-13);
+    let w = z.map(|(x, y)| xfunc(x, y));
+    np_assert_allclose!(z.map(kl_div), w, rtol = 1e-13, atol = 1e-13);
 }
 
 #[test]
 fn test_kl_div_ratio_overflow() {
-    // x / y underflows or overflows
-    let inputs = [(1.126_513_958_653_338_2e-184, 1.521_698_452_194_790_4e258), (1e300, 1e-10)];
-    // mpmath, x * (log(x) - log(y)) - x + y
-    let expected = [1.521_698_452_194_790_4e258, 7.128_013_788_281_542e302];
-    np_assert_allclose!(map2(xsf::kl_div, inputs), expected, rtol = 1e-15);
+    // x / y underflows or overflows; mpmath, x * (log(x) - log(y)) - x + y
+    xsref::assert_cases(
+        kl_div,
+        1e-15,
+        &[
+            (
+                (1.126_513_958_653_338_2e-184, 1.521_698_452_194_790_4e258),
+                1.521_698_452_194_790_4e258,
+            ),
+            ((1e300, 1e-10), 7.128_013_788_281_542e302),
+        ],
+    );
 }
 
 /// translated from `scipy.special.tests.test_basic.test_rel_entr`
@@ -73,75 +84,94 @@ fn test_rel_entr() {
     }
 
     let z = get_test_xy();
-    let w = map2(xfunc, z);
-    np_assert_allclose!(map2(xsf::rel_entr, z), w, rtol = 1e-13, atol = 1e-13);
+    let w = z.map(|(x, y)| xfunc(x, y));
+    np_assert_allclose!(z.map(rel_entr), w, rtol = 1e-13, atol = 1e-13);
 }
 
 /// translated from `scipy.special.tests.test_basic.test_rel_entr_gh_20710_near_zero`
 #[test]
 fn test_rel_entr_gh_20710_near_zero() {
     // Check accuracy of inputs which are very close
-    let inputs = [
-        // x, y
-        (0.945_665_771_343_000_1, 0.945_665_771_343_009_4),
-        (0.480_660_985_647_915_15, 0.480_660_985_647_947_74),
-        (0.786_048_657_854_401, 0.786_048_657_854_236_7),
-    ];
     // Known values produced using `x * mpmath.log(x / y)` with dps=30
-    let expected =
-        [-9.325_873_406_851_269e-15, -3.258_504_577_274_724e-14, 1.643_130_076_445_403_3e-13];
-    np_assert_allclose!(map2(xsf::rel_entr, inputs), expected, rtol = 1e-13);
+    xsref::assert_cases(
+        rel_entr,
+        1e-13,
+        &[
+            ((0.945_665_771_343_000_1, 0.945_665_771_343_009_4), -9.325_873_406_851_269e-15),
+            ((0.480_660_985_647_915_15, 0.480_660_985_647_947_74), -3.258_504_577_274_724e-14),
+            ((0.786_048_657_854_401, 0.786_048_657_854_236_7), 1.643_130_076_445_403_3e-13),
+        ],
+    );
 }
 
 /// translated from `scipy.special.tests.test_basic.test_rel_entr_gh_20710_overflow`
 #[test]
 fn test_rel_entr_gh_20710_overflow() {
-    let inputs = [
-        // x, y
-        // Overflow
-        (4.0, 2.22e-308),
-        // Underflow
-        (1e-200, 1e+200),
-        // Subnormal
-        (2.22e-308, 1e15),
-    ];
     // Known values produced using `x * mpmath.log(x / y)` with dps=30
-    let expected =
-        [2_839.139_983_229_607, -9.210_340_371_976_183e-198, -1.649_321_200_807_447_5e-305];
-    np_assert_allclose!(map2(xsf::rel_entr, inputs), expected, rtol = 1e-13);
+    xsref::assert_cases(
+        rel_entr,
+        1e-13,
+        &[
+            // Overflow
+            ((4.0, 2.22e-308), 2_839.139_983_229_607),
+            // Underflow
+            ((1e-200, 1e+200), -9.210_340_371_976_183e-198),
+            // Subnormal
+            ((2.22e-308, 1e15), -1.649_321_200_807_447_5e-305),
+        ],
+    );
 }
 
 /// translated from `scipy.special.tests.test_basic.test_huber`
 #[test]
 fn test_huber() {
-    assert_eq!(xsf::huber(-1.0, 1.5), f64::INFINITY);
-    np_assert_allclose!([xsf::huber(2.0, 1.5)], [0.5 * 1.5_f64.powi(2)]);
-    np_assert_allclose!([xsf::huber(2.0, 2.5)], [2.0 * (2.5 - 0.5 * 2.0)]);
+    // the default rtol of `assert_allclose`
+    xsref::assert_cases(
+        |(delta, r)| xsf::huber(delta, r),
+        1e-7,
+        &[
+            ((-1.0, 1.5), f64::INFINITY),
+            ((2.0, 1.5), 0.5 * 1.5_f64.powi(2)),
+            ((2.0, 2.5), 2.0 * (2.5 - 0.5 * 2.0)),
+        ],
+    );
+}
+
+fn pseudo_huber((delta, r): (f64, f64)) -> f64 {
+    xsf::pseudo_huber(delta, r)
 }
 
 #[test]
 fn test_pseudo_huber() {
-    assert_eq!(xsf::pseudo_huber(-1.0, 1.5), f64::INFINITY);
-    np_assert_allclose!([xsf::pseudo_huber(2.0, 1.5)], [1.0]);
-    np_assert_allclose!([xsf::pseudo_huber(2.0, 2.5)], [41.0_f64.sqrt() - 4.0]);
-    // delta^2 underflows to 0, but r / delta doesn't
-    assert_eq!(xsf::pseudo_huber(1e-170, 1e-160), 0.0);
+    // the default rtol of `assert_allclose`
+    xsref::assert_cases(
+        pseudo_huber,
+        1e-7,
+        &[
+            ((-1.0, 1.5), f64::INFINITY),
+            ((2.0, 1.5), 1.0),
+            ((2.0, 2.5), 41.0_f64.sqrt() - 4.0),
+            // delta^2 underflows to 0, but r / delta doesn't
+            ((1e-170, 1e-160), 0.0),
+        ],
+    );
 }
 
 #[test]
 fn test_pseudo_huber_extreme() {
     // delta^2 or (r / delta)^2 over- or underflows, or |r / delta| is large
-    let inputs = [
-        (5.632_860_139_466_413e-99, 1.158_620_610_502_460_7e211),
-        (1e200, 1.0),
-        (1e160, -1e150),
-        (1e-170, 1e-100),
-        (1.0, 1e100),
-        (DENORM_MIN, 1e300),
-        (f64::INFINITY, 1.0),
-    ];
     // mpmath, r^2 / (sqrt(1 + (r / delta)^2) + 1)
-    let expected =
-        [6.526_347_853_663_551e112, 0.5, 5e299, 1e-270, 1e100, 4.940_656_458_412_466e-24, 0.5];
-    np_assert_allclose!(map2(xsf::pseudo_huber, inputs), expected, rtol = 1e-15);
+    xsref::assert_cases(
+        pseudo_huber,
+        1e-15,
+        &[
+            ((5.632_860_139_466_413e-99, 1.158_620_610_502_460_7e211), 6.526_347_853_663_551e112),
+            ((1e200, 1.0), 0.5),
+            ((1e160, -1e150), 5e299),
+            ((1e-170, 1e-100), 1e-270),
+            ((1.0, 1e100), 1e100),
+            ((DENORM_MIN, 1e300), 4.940_656_458_412_466e-24),
+            ((f64::INFINITY, 1.0), 0.5),
+        ],
+    );
 }
