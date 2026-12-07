@@ -25,6 +25,10 @@ fn test_fresnel_c64() {
         -1.774_971_695_783_961_5e306,
     ];
     xsref::np_assert_allclose!(actual, expected, rtol = 1e-13);
+
+    let (s, c) = xsf::fresnel(c64(1e120, 1e-117));
+    let inf = f64::INFINITY;
+    assert_eq!([s.re, s.im, c.re, c.im], [-inf, -inf, -inf, inf]);
 }
 
 xsref::tests! {
