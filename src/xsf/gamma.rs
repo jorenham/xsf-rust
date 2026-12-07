@@ -198,6 +198,8 @@ pub fn gammainccinv(a: f64, p: f64) -> f64 {
 
 /// Logarithm of the absolute value of [`gamma`], $\ln{\abs{\Gamma(x)}}$
 ///
+/// Returns [`f64::INFINITY`] at [`f64::NEG_INFINITY`].
+///
 /// # See also
 /// - [`gamma`]: Gamma function $\Gamma(z)$
 /// - [`gammasgn`]: $\sgn \Gamma(x)$
@@ -208,7 +210,12 @@ pub fn gammainccinv(a: f64, p: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn gammaln(x: f64) -> f64 {
-    crate::xsf::cephes::lgam(x)
+    if x == f64::NEG_INFINITY {
+        // Unlike in xsf, return +inf: all finite binary64 inputs <= -2^52 are poles.
+        f64::INFINITY
+    } else {
+        crate::xsf::cephes::lgam(x)
+    }
 }
 
 /// Sign of the Gamma function, $\sgn \Gamma(x)$
