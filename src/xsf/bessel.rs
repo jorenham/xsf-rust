@@ -233,7 +233,7 @@ fn overflowed_real(ierr: i32, z: C64) -> bool {
     ierr == 2 && z.re >= 0.0 && z.is_real()
 }
 
-/// The largest order AMOS accepts, 2^51.
+/// AMOS limits both the order and |z| to 2^51.
 const AMOS_MAX_ORDER: f64 = 0.5 / amos::MACH.0;
 
 /// Whether `J_v(x) = 0` and `Y_v(x) = -inf` in f64, for real `z = x` and a finite order `v` above
@@ -1299,18 +1299,27 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32) -> C64 {
     }
     let x = z.re.abs();
     let cut = z.re < 0.0;
-    // Unlike in xsf, continue H2 to the upper lip from J and Y at |x| (DLMF 10.11.1-2), away from
-    // the small-argument series and the turning point.
-    if m == 2 && cut && z.is_real() && x > 2.0 * v.max(1.0) && x <= AMOS_MAX_ORDER {
-        let phase = C64::cis(x);
-        let (h, _) = amos1(amos_hankel::<1>, c64(x, 0.0), v, 2);
-        let C64 { re: j, im: y } = h * phase;
-        let (s, c) = (cephes_sinpi(v), cephes_cospi(v));
-        let mut value = c64((3.0 * c) * j - s * y, s * j - c * y);
-        if kode == 2 {
-            value *= phase.conj();
+    // Unlike in xsf, continue H2 to the upper lip from J and Y at |x| (DLMF 10.11.1-2).
+    if m == 2 && cut && z.is_real() && x <= AMOS_MAX_ORDER {
+        let jy = if x > 2.0 * v.max(1.0) {
+            Some(bessel_jy_large_order(v, x).unwrap_or_else(|| {
+                let (h, _) = amos1(amos_hankel::<1>, c64(x, 0.0), v, 2);
+                let C64 { re, im } = h * C64::cis(x);
+                (re, im)
+            }))
+        } else if v >= LARGE_ORDER_MIN_V && debye_is_accurate(v, x) {
+            Some(bessel_jy_debye(v, x))
+        } else {
+            None
+        };
+        if let Some((j, y)) = jy {
+            let (s, c) = (cephes_sinpi(v), cephes_cospi(v));
+            let mut value = c64((3.0 * c) * j - s * y, s * j - c * y);
+            if kode == 2 {
+                value *= C64::cis(-x);
+            }
+            return if sign < 0 { rotate(value, -v) } else { value };
         }
-        return if sign < 0 { rotate(value, -v) } else { value };
     }
     let axis = hankel_axis_coefficients(v, z, kode, m, sign < 0);
     let jy = axis.and_then(|_| bessel_jy_large_order(v, x));
@@ -1751,7 +1760,6 @@ fn bessel_jy_hankel(v: f64, x: f64) -> (f64, f64) {
 
 /// Real (J, Y) where the Hankel or large-order expansion applies.
 fn real_bessel_jy(v: f64, x: f64) -> Option<(f64, f64)> {
-    // Pinned AMOS applies the same 0.5 / tol limit to |z| and the order.
     if x > AMOS_MAX_ORDER && v.abs() < LARGE_ORDER_MIN_V && x.is_finite() {
         Some(bessel_jy_hankel(v, x))
     } else {
