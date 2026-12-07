@@ -46,4 +46,6 @@ jobs:
           python3 tools/diff_coverage.py HEAD^1
 
       - if: steps.inputs.outputs.changed && steps.coverage.outcome != 'success'
-        run: printf '## Diff coverage\n\nCoverage unavailable: the LLVM tools install, the build or the tests failed or timed out.\n' >> "$GITHUB_STEP_SUMMARY"
+        run: >-
+          printf '## Diff coverage\n\nCoverage unavailable: the LLVM tools install, the build or the
+          tests failed or timed out.\n' >> "$GITHUB_STEP_SUMMARY"
