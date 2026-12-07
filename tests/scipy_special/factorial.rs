@@ -9,11 +9,11 @@ const FACT1_34: u128 = 295_232_799_039_604_140_847_618_609_643_520_000_000;
 #[test]
 fn test_factorial_one() {
     for n in [0, 1] {
-        assert_eq!(xsf::factorial(n as u8), 1);
-        assert_eq!(xsf::factorial(n as u16), 1);
-        assert_eq!(xsf::factorial(n as u32), 1);
-        assert_eq!(xsf::factorial(n as u64), 1);
-        assert_eq!(xsf::factorial(n as u128), 1);
+        assert_eq!(xsf::factorial(n as u8), 1, "{n}");
+        assert_eq!(xsf::factorial(n as u16), 1, "{n}");
+        assert_eq!(xsf::factorial(n as u32), 1, "{n}");
+        assert_eq!(xsf::factorial(n as u64), 1, "{n}");
+        assert_eq!(xsf::factorial(n as u128), 1, "{n}");
     }
 }
 
