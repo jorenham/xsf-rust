@@ -28,9 +28,8 @@ fn exp1_f64(x: f64) -> f64 {
     const GA: f64 = EGAMMA;
 
     if x == 0.0 {
-        return f64::INFINITY;
-    }
-    if x <= 1.0 {
+        f64::INFINITY
+    } else if x <= 1.0 {
         let mut e1 = 1.0;
         let mut r = 1.0;
         for k in 1..26 {
@@ -41,16 +40,17 @@ fn exp1_f64(x: f64) -> f64 {
                 break;
             }
         }
-        return -GA - x.ln() + x * e1;
+        -GA - x.ln() + x * e1
+    } else {
+        let m = 20 + (80.0 / x) as i32;
+        let mut t0 = 0.0;
+        for k in (1..=m).rev() {
+            let k = f64::from(k);
+            t0 = k / (1.0 + k / (x + t0));
+        }
+        let t = 1.0 / (x + t0);
+        (-x).exp() * t
     }
-    let m = 20 + (80.0 / x) as i32;
-    let mut t0 = 0.0;
-    for k in (1..=m).rev() {
-        let k = f64::from(k);
-        t0 = k / (1.0 + k / (x + t0));
-    }
-    let t = 1.0 / (x + t0);
-    (-x).exp() * t
 }
 
 pub(crate) fn exp1_c64(z: C64) -> C64 {
@@ -388,26 +388,20 @@ pub fn expi<T: ExpIntArg>(z: T) -> T {
 #[inline]
 pub fn scaled_exp1(x: f64) -> f64 {
     if x < 0.0 {
-        return f64::NAN;
-    }
-
-    if x == 0.0 {
-        return 0.0;
-    }
-
-    if x <= 1.0 {
+        f64::NAN
+    } else if x == 0.0 {
+        0.0
+    } else if x <= 1.0 {
         // For small x, the naive implementation is sufficiently accurate.
-        return x * x.exp() * exp1_f64(x);
-    }
-
-    if x <= 1250.0 {
+        x * x.exp() * exp1_f64(x)
+    } else if x <= 1250.0 {
         // For moderate x, use the continued fraction expansion.
-        return expint1_factor_cont_frac(x);
+        expint1_factor_cont_frac(x)
+    } else {
+        // For large x, use the asymptotic expansion.  This is equation 5.1.51
+        // from Abramowitz & Stegun, "Handbook of Mathematical Functions".
+        1.0 + (-1.0 + (2.0 + (-6.0 + (24.0 - 120.0 / x) / x) / x) / x) / x
     }
-
-    // For large x, use the asymptotic expansion.  This is equation 5.1.51
-    // from Abramowitz & Stegun, "Handbook of Mathematical Functions".
-    1.0 + (-1.0 + (2.0 + (-6.0 + (24.0 - 120.0 / x) / x) / x) / x) / x
 }
 
 /// Order type for [`expn`] and [`scaled_expn`].

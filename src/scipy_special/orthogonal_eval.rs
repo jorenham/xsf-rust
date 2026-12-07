@@ -2773,13 +2773,13 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
 fn genlaguerre_real(n: i32, alpha: f64, x: f64) -> f64 {
     if alpha <= -1.0 || alpha.is_nan() || x.is_nan() {
         // polynomial defined only for alpha > -1
-        return f64::NAN;
-    }
-    if n == 1 {
+        f64::NAN
+    } else if n == 1 {
         // as in xsf, unlike `eval_genlaguerre_l`
-        return -x + alpha + 1.0;
+        -x + alpha + 1.0
+    } else {
+        eval_genlaguerre_l(n, alpha, x)
     }
-    eval_genlaguerre_l(n, alpha, x)
 }
 
 /// Corresponds to `xsf::detail::eval_genlaguerre_l`, for `alpha > -1`
