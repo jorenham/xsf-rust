@@ -7,10 +7,22 @@ xsref::tests! {
 #[test]
 fn test_fresnel_f64_huge() {
     // x * x overflows; S(x) and C(x) round to +-1/2 (mpmath)
-    for x in [2.0_f64.powi(512), 1e155, -1e200, f64::MAX] {
-        let half = 0.5_f64.copysign(x);
-        assert_eq!(xsf::fresnel(x), (half, half));
-    }
+    xsref::assert_cases(
+        |x: f64| xsf::fresnel(x),
+        0.0,
+        &[
+            (2.0_f64.powi(512), (0.5, 0.5)),
+            (1e155, (0.5, 0.5)),
+            (-1e200, (-0.5, -0.5)),
+            (f64::MAX, (0.5, 0.5)),
+        ],
+    );
+}
+
+/// `fresnel(z)` as `[S.re, S.im, C.re, C.im]`, to check each part on its own
+fn fresnel_parts(z: Complex64) -> [f64; 4] {
+    let (s, c) = xsf::fresnel(z);
+    [s.re, s.im, c.re, c.im]
 }
 
 #[test]
@@ -21,18 +33,16 @@ fn test_fresnel_c64() {
     let s1 = 1.774_971_695_783_961_5e306;
     let s2 = -8.031_298_411_169_519e306;
     let s3 = -6.787_861_811_478_059e307;
-    for (z, expected) in [
-        (c64(100.0, 2.27), [s1, s2, s2, -s1]),
-        (c64(1000.0, 0.2292), [-inf, s3, s3, inf]),
-        (c64(1.0, 237.0), [-inf, inf, inf, inf]),
-        (c64(1e120, 1e-117), [-inf, -inf, -inf, inf]),
-    ] {
-        let (s, c) = xsf::fresnel(z);
-        for (a, e) in [s.re, s.im, c.re, c.im].into_iter().zip(expected) {
-            let close = e.is_finite() && xsref::extended_relative_error(a, e) <= 1e-13;
-            assert!(close || a.to_bits() == e.to_bits(), "{z}: {a:e} vs {e:e}");
-        }
-    }
+    xsref::assert_cases(
+        fresnel_parts,
+        1e-13,
+        &[
+            (c64(100.0, 2.27), [s1, s2, s2, -s1]),
+            (c64(1000.0, 0.2292), [-inf, s3, s3, inf]),
+            (c64(1.0, 237.0), [-inf, inf, inf, inf]),
+            (c64(1e120, 1e-117), [-inf, -inf, -inf, inf]),
+        ],
+    );
 }
 
 xsref::tests! {
@@ -48,53 +58,48 @@ xsref::tests! {
 fn test_modified_fresnel_negative_x() {
     // `ffk` in xsf computes the imaginary part of F±(x) from its real part if x < 0;
     // the reference values are from mpmath
-    let (fp, _) = xsf::modified_fresnel_plus(-1.0);
-    let (fm, _) = xsf::modified_fresnel_minus(-1.0);
-    xsref::np_assert_allclose!(&[fp.im], &[0.936_925_370_381_131_2], rtol = 1e-15);
-    xsref::np_assert_allclose!(&[fm.im], &[-0.936_925_370_381_131_2], rtol = 1e-15);
+    let fp = xsf::modified_fresnel_plus(-1.0).0;
+    let fm = xsf::modified_fresnel_minus(-1.0).0;
+    xsref::assert_close(fp.im, 0.936_925_370_381_131_2, 1e-15, -1.0);
+    xsref::assert_close(fm.im, -0.936_925_370_381_131_2, 1e-15, -1.0);
 }
 
 #[test]
 fn test_modified_fresnel_k_large_x() {
     // K+(x) = erfcx(e^(-i pi/4) x) / 2 (Arb), and K-(x) its conjugate
-    let xs = [1e2, 1e3, 1e4, 1e200, f64::MAX];
     let k = [
-        c64(1.994_811_122_613_189_5e-3, 1.994_611_651_480_469e-3),
-        c64(1.994_712_399_361_368_2e-4, 1.994_710_404_649_966_4e-4),
-        c64(1.994_711_411_980_720_2e-5, 1.994_711_392_033_606_3e-5),
-        c64(1.994_711_402_007_163_6e-201, 1.994_711_402_007_163_6e-201),
-        c64(1.109_595_048_968_1e-309, 1.109_595_048_968_1e-309),
+        (1e2, c64(1.994_811_122_613_189_5e-3, 1.994_611_651_480_469e-3)),
+        (1e3, c64(1.994_712_399_361_368_2e-4, 1.994_710_404_649_966_4e-4)),
+        (1e4, c64(1.994_711_411_980_720_2e-5, 1.994_711_392_033_606_3e-5)),
+        (1e200, c64(1.994_711_402_007_163_6e-201, 1.994_711_402_007_163_6e-201)),
+        (f64::MAX, c64(1.109_595_048_968_1e-309, 1.109_595_048_968_1e-309)),
     ];
-    let kp = xs.map(|x| xsf::modified_fresnel_plus(x).1);
-    let km = xs.map(|x| xsf::modified_fresnel_minus(x).1);
-    xsref::np_assert_allclose!(&kp, &k, rtol = 1e-15);
-    xsref::np_assert_allclose!(&km, &k.map(|k| k.conj()), rtol = 1e-15);
+    xsref::assert_cases(|x| xsf::modified_fresnel_plus(x).1, 1e-15, &k);
+    xsref::assert_cases(|x| xsf::modified_fresnel_minus(x).1.conj(), 1e-15, &k);
 }
 
 #[test]
 fn test_fresnel_zeros_large() {
     // The deflation product prod(z - zo[i]) overflowed, so zeros 332 and up were NaN.
     let (szo, czo) = xsf::fresnel_zeros(1000);
-    for (n, s, c) in [
-        (
-            332,
-            c64(36.441_750_007_295_24, 0.041_405_977_801_770_87),
-            c64(36.428_026_905_677_456, 0.041_418_284_525_964_73),
-        ),
-        (
-            400,
-            c64(40.000_012_423_593_72, 0.038_464_128_942_121_15),
-            c64(39.987_510_479_614_684, 0.038_473_665_945_137_306),
-        ),
-        (
-            1000,
-            c64(63.245_557_091_972_1, 0.026_632_855_870_228_636),
-            c64(63.237_650_904_897_71, 0.026_635_556_296_725_618),
-        ),
-    ] {
-        xsref::np_assert_allclose!(&[szo[n - 1]], &[s], rtol = 1e-15);
-        xsref::np_assert_allclose!(&[czo[n - 1]], &[c], rtol = 1e-15);
-    }
+    xsref::assert_cases(
+        |n: usize| szo[n - 1],
+        1e-15,
+        &[
+            (332, c64(36.441_750_007_295_24, 0.041_405_977_801_770_87)),
+            (400, c64(40.000_012_423_593_72, 0.038_464_128_942_121_15)),
+            (1000, c64(63.245_557_091_972_1, 0.026_632_855_870_228_636)),
+        ],
+    );
+    xsref::assert_cases(
+        |n: usize| czo[n - 1],
+        1e-15,
+        &[
+            (332, c64(36.428_026_905_677_456, 0.041_418_284_525_964_73)),
+            (400, c64(39.987_510_479_614_684, 0.038_473_665_945_137_306)),
+            (1000, c64(63.237_650_904_897_71, 0.026_635_556_296_725_618)),
+        ],
+    );
 }
 
 #[test]
