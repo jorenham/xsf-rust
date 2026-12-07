@@ -500,6 +500,17 @@ def compare(
             ):
                 i = timed_out.index(True)
                 res[i] = evaluate(SIDES[i], exes[i], lines)
+    skipped: dict[range, list[str]] = {}
+    terminal = any(isinstance(y, str) and y != "unsupported" for y in res)
+    for i in (i for i, y in enumerate(res) if y == "unsupported" and not terminal):
+        values: list[Value] = []
+        for span in spans:
+            out = evaluate(SIDES[i], exes[i], lines[span.start : span.stop])
+            if isinstance(out, str):
+                skipped.setdefault(span, ["ok", "ok"])[i] = out
+                out = [None] * len(span)
+            values.extend(out)
+        res[i] = values
     b, h = res
     if isinstance(b, str) or isinstance(h, str):
         status = [y if isinstance(y, str) else "ok" for y in (b, h)]
@@ -513,6 +524,13 @@ def compare(
     flagged: list[tuple[float, str]] = []
     failed = inconclusive = slow = False
     for desc, span, seed in zip(descs, spans, seeds, strict=True):
+        if status := skipped.get(span):
+            inconclusive = True
+            note = f"skipped: base {status[0]}, head {status[1]}"
+            rows.append(
+                [spec.name, desc, note, *["-"] * (len(columns(opts.phase)) - 3)]
+            )
+            continue
         time_cell: list[str] = []
         if opts.phase != "accuracy":
             with timed("timing"):
@@ -790,7 +808,8 @@ def main() -> None:
                 last = time.monotonic()
                 accuracy.log(f"{i}/{len(chosen)} specs: {times()}")
             for row in res.rows:
-                print("|", " | ".join(row), "|", flush=True)
+                cells = (cell.replace("|", r"\|") for cell in row)
+                print("|", " | ".join(cells), "|", flush=True)
             flagged += res.flagged
             failed |= res.failed
             inconclusive |= res.inconclusive

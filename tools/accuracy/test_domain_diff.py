@@ -133,6 +133,33 @@ class TestDomainDiff(unittest.TestCase):
                     result = domain_diff.compare(spec, [base, head], pool, opts)
                     self.assertEqual(result.rows[0][-1], flags)
 
+    def test_unsupported_call_skips_only_its_domain(self) -> None:
+        base, head = Path("base"), Path("head")
+        opts = Namespace(phase="accuracy", points=1, seed="0", max_refs=1)
+        spec = specs.BY_NAME["bessel_j_seq#real"]
+
+        def evaluate(
+            exe: Path, lines: list[fuzz_diff.Line]
+        ) -> list[fuzz_diff.Value] | str:
+            if exe == base and any(name != spec.func for name, _ in lines):
+                return "unsupported"
+            return [1.0 if exe == base else 1 + 10 * STEP] * len(lines)
+
+        with (
+            ThreadPool(1) as pool,
+            mock.patch.object(domain_diff, "sample", return_value=[(1.0, 1.0, 0.0)]),
+            mock.patch.object(fuzz_diff, "evaluate", side_effect=evaluate),
+            mock.patch.object(domain_diff, "references", return_value=[REF]),
+        ):
+            result = domain_diff.compare(spec, [base, head], pool, opts)
+        self.assertTrue(result.failed)
+        self.assertTrue(result.inconclusive)
+        self.assertEqual(result.rows[0][-1], "e")
+        self.assertEqual(
+            [row[2] for row in result.rows[1:]],
+            ["skipped: base unsupported, head ok"] * 2,
+        )
+
     def test_reference_sample_is_stable(self) -> None:
         base, head = Path("base"), Path("head")
         opts = Namespace(phase="accuracy", points=16, seed="0", max_refs=4)

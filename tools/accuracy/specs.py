@@ -413,6 +413,25 @@ class Domain:
 D = Domain
 
 
+def correlated(
+    inputs: Domain,
+    args: str,
+    transform: Callable[..., tuple[float, ...]],
+    *relations: str,
+) -> Domain:
+    """Transform sampled inputs, describing their ranges and the output relations."""
+    names = args.split()
+    pretty = [nobreak(s.replace("-", MINUS).replace("<=", "\u2264")) for s in relations]
+    return D(
+        sampler=lambda r: transform(r, *inputs.sample(r)),
+        label=", ".join((*relations, inputs.desc(names))),
+        pretty="<br>".join((*pretty, inputs.pretty(names))),
+        n=inputs.n,
+        call=inputs.call,
+        note=inputs.note,
+    )
+
+
 @dataclass
 class Spec:
     name: str  # a suffix "#..." distinguishes specs of the same function, e.g. for complex input
@@ -772,6 +791,13 @@ def r_iv(v, x):
 
 def r_bessel_i_ln(v, x):
     return _arb("bessel_i_ln", v, x)
+
+
+def _arb_bessel_i_ln(v, x):
+    y = x.bessel_i(v, scaled=True)
+    if y < 0:
+        raise ValueError("I_v(x) is negative")
+    return y.log() + x
 
 
 def r_bessel_k_ln(v, x):
@@ -1856,17 +1882,31 @@ def r_iv_ratioinv(v, r):
     return _invert_pos(lambda x: _iv_ratio(v, x), r, v)
 
 
-def _sph(f, n, x, derivative=False):
+def _sph_cyl(f, v, z):
+    method = {
+        mp.besselj: flint.acb.bessel_j,
+        mp.bessely: flint.acb.bessel_y,
+        mp.besseli: flint.acb.bessel_i,
+        mp.besselk: flint.acb.bessel_k,
+    }[f]
+    return _acb(lambda w: method(w, v), z)
+
+
+def _sph(f, n, x, derivative=False, *, value=None):
     """sqrt(pi / (2x)) f(n + 1/2, x), or its derivative, as n/x f_n(x) - f_(n+1)(x) (or with
     +f_(n+1)(x) for i_n), DLMF 10.51.2 and 10.51.5, without cancellation for small x."""
     v = n + mp.mpf(1) / 2
     c = mp.sqrt(mp.pi / (2 * x))
+    cyl = (lambda order, z: _sph_cyl(f, order, z)) if n > 100 else f
+    y = cyl(v, x) if value is None else value
     if derivative:
-        return c * (n / x * f(v, x) + (1 if f is mp.besseli else -1) * f(v + 1, x))
-    return c * f(v, x)
+        return c * (n / x * y + (1 if f is mp.besseli else -1) * cyl(v + 1, x))
+    return c * y
 
 
 def _sph_osc(f, n, x, derivative=False):
+    if n > 100:
+        return _csph(f, n, x, 0, derivative, True)
     with wdps(xd(n, x)):
         y = _sph(f, n, x, derivative)
         if x > n + 0.5:
@@ -1921,12 +1961,15 @@ def _csph(f, n, re, im, derivative=False, osc=False):
         extra += int(mp.log10(hi / lo) + max(0, -2 * mp.log10(hi)))
     with wdps(extra):
         z = mp.mpc(re, im)
-        y = _sph(f, n, z, derivative)
         if osc and abs(z) > n + 0.5:
             v = n + mp.mpf(1) / 2
-            env = mp.sqrt(abs(mp.besselj(v, z)) ** 2 + abs(mp.bessely(v, z)) ** 2)
+            evaluate = (lambda f: _sph_cyl(f, v, z)) if n > 100 else (lambda f: f(v, z))
+            j, yv = map(evaluate, (mp.besselj, mp.bessely))
+            env = mp.sqrt(abs(j) ** 2 + abs(yv) ** 2)
+            value = (j if f is mp.besselj else yv) if n > 100 else None
+            y = _sph(f, n, z, derivative, value=value)
             return y, mp.sqrt(mp.pi / (2 * abs(z))) * env
-        return y
+        return _sph(f, n, z, derivative)
 
 
 def _riccati(f, n, x, derivative=False):
@@ -4510,7 +4553,7 @@ def c_besselke(v, re, im):
 
 
 def c_bessel_seq(kind, scaled, v, re, im, i):
-    v, z = float(v) + float(i), mp.mpc(re, im)
+    v, z = v + i, mp.mpc(re, im)
     if kind in ("h1", "h2"):
         sign = 1 if kind == "h1" else -1
         y = _acb(lambda w: w.bessel_j(v) + flint.acb(0, sign) * w.bessel_y(v), z)
@@ -5505,6 +5548,18 @@ for f, r, v, x_hi, note in [
     if f in ("bessel_j", "bessel_y"):
         domains.append(bessel_turning_point)
     add(f, "v x", r, *domains, note=note)
+# The leading large-order log magnitude of K is v(log(2v/|z|) - 1).
+bessel_large_order = correlated(
+    D(LU(100, 1000, 0), U(650, 770), U(-math.pi / 4, math.pi / 4), n=1500),
+    "v L θ",
+    lambda _, v, loss, theta: (
+        v,
+        (radius := 2 * abs(v) * math.exp(-1 - loss / abs(v))) * math.cos(theta),
+        radius * math.sin(theta),
+    ),
+    "|z| = 2|v| exp(-1 - L/|v|)",
+    "arg z = θ",
+)
 for f, r, note in [
     ("bessel_j#c", c_besselj, "osc_c"),
     ("bessel_y#c", c_bessely, "osc_c"),
@@ -5524,6 +5579,7 @@ for f, r, note in [
         "v re im",
         r,
         D(U(-20, 20), U(-50, 50), U(-50, 50), n=5000),
+        *((bessel_large_order,) if f.startswith(("bessel_i", "bessel_k")) else ()),
         complex=True,
         note=note,
     )
@@ -5588,6 +5644,12 @@ add(
     D(LU(20, 1e4), LU(10, 1e5)),
     D(U(0, 50), LU(700, 1e300)),
     D(U(-51, -50), LU(1e-300, 100)),
+    correlated(
+        D(Int(1, 50), LU(1e-12, 0.25, 0), LU(0.1, 100), n=1500),
+        "j d x",
+        lambda _, j, d, x: (-j + d, x),
+        "v = -j + d",
+    ),
     cpp=False,
     note="arb",
 )
@@ -5605,6 +5667,39 @@ add(
     cpp=False,
     note="arb",
 )
+
+
+def bessel_sequence_domains(f: str, *, real: bool) -> tuple[Domain, ...]:
+    wide = (U(1, 150),) if real else (U(-50, 50), U(-50, 50))
+    long_args = "v x i" if real else "v re im i"
+    long = D(U(0, 20), *wide, Int(0, 99), n=1000)
+    long.pretty_label = f"{nobreak('N = 100')}<br>{long.pretty(long_args.split())}"
+    domains = [long]
+    imag = () if real else (U(-0.5, 0.5),)
+    args = "v t i" if real else "v t im i"
+    lengths = (1, 8) if f == ("bessel_j_seq" if real else "bessel_k_seq") else (8,)
+    for length in lengths:
+        domain = correlated(
+            D(
+                U(-6.75, -0.25),
+                U(0.5, 2),
+                *imag,
+                Int(0, length - 1),
+                n=300,
+                call=f"{f}.{length}",
+            ),
+            args,
+            lambda _, v, t, *tail: (v, -t * v, *tail),
+            f"N = {length}",
+            f"{'x' if real else 'Re z'} = t |v|",
+        )
+        if length == 1:
+            domain.pretty_label = domain.pretty_label.removesuffix(
+                nobreak("i", IN, Int(0, 0).pretty())
+            ) + nobreak("i = 0")
+        domains.append(domain)
+    return tuple(domains)
+
 
 section("Bessel and Hankel sequences", 3)
 for kind, family in (
@@ -5624,23 +5719,22 @@ for kind, family in (
             lambda v, re, im, i, kind=kind, scaled=scaled: c_bessel_seq(
                 kind, scaled, v, re, im, i
             ),
-            D(U(0, 20), U(-50, 50), U(-50, 50), Int(0, 99), n=1000),
+            *bessel_sequence_domains(f, real=False),
             cpp=False,
             complex=True,
             note=note,
         )
-        if kind != "i" or scaled:
-            add(
-                f"{f}#real",
-                "v x i",
-                lambda v, x, i, kind=kind, scaled=scaled: c_bessel_seq(
-                    kind, scaled, v, x, 0, i
-                ),
-                D(U(0, 20), U(1, 150), Int(0, 99), n=1000),
-                cpp=False,
-                complex=kind in ("h1", "h2"),
-                note=note,
-            )
+        add(
+            f"{f}#real",
+            "v x i",
+            lambda v, x, i, kind=kind, scaled=scaled: c_bessel_seq(
+                kind, scaled, v, x, 0, i
+            ),
+            *bessel_sequence_domains(f, real=True),
+            cpp=False,
+            complex=kind in ("h1", "h2"),
+            note=note,
+        )
 
 section("Zeros of Bessel functions", 3)
 for i in range(4):
@@ -5780,6 +5874,19 @@ for f, r in [("hankel_1_prime", c_hankel1p), ("hankel_2_prime", c_hankel2p)]:
     )
 
 section("Spherical Bessel functions", 3)
+sph_turning_inputs = (Int(20, 10000), U(-3, 3))
+sph_turning = correlated(
+    D(*sph_turning_inputs, n=1000, note="sph_arb"),
+    "n t",
+    lambda _, n, t: (n, n + t * math.cbrt(n)),
+    "x = n + t ∛n",
+)
+sph_turning_complex = correlated(
+    D(*sph_turning_inputs, U(-1, 1), n=1000, note="sph_arb"),
+    "n t im",
+    lambda _, n, t, im: (n, n + t * math.cbrt(n), im),
+    "Re z = n + t ∛n",
+)
 for f, r, rp in [("j", r_sph_j, r_sph_jp), ("y", r_sph_y, r_sph_yp)]:
     for g, ref in [(f"sph_bessel_{f}", r), (f"sph_bessel_{f}_prime", rp)]:
         add(
@@ -5788,11 +5895,19 @@ for f, r, rp in [("j", r_sph_j, r_sph_jp), ("y", r_sph_y, r_sph_yp)]:
             ref,
             D(Int(0, 50), U(0, 50)),
             D(Int(0, 100), LU(1e-300, 1e4)),
+            sph_turning,
             note="osc_sph",
         )
 for f, r, rp in [("i", r_sph_i, r_sph_ip), ("k", r_sph_k, r_sph_kp)]:
     for g, ref in [(f"sph_bessel_{f}", r), (f"sph_bessel_{f}_prime", rp)]:
-        add(g, "n x", ref, D(Int(0, 50), U(0, 50)), D(Int(0, 100), LU(1e-300, 700)))
+        add(
+            g,
+            "n x",
+            ref,
+            D(Int(0, 50), U(0, 50)),
+            D(Int(0, 100), LU(1e-300, 700)),
+            sph_turning,
+        )
 # j and y grow like e^|Im z|, and i and k like e^|Re z|, which overflows beyond 700
 for f, b, (re, im) in [
     ("j", mp.besselj, (1e4, 700)),
@@ -5814,6 +5929,7 @@ for f, b, (re, im) in [
                 b, n, re, im, d, b in (mp.besselj, mp.bessely)
             ),
             *domains,
+            sph_turning_complex,
             complex=True,
             note="osc_sph_c" if f in "jy" else "",
         )
@@ -8751,24 +8867,6 @@ add(
 HYP_DELTA: Final = LU(1e-10, 1e-2, 0)
 
 
-def correlated(
-    inputs: Domain,
-    args: str,
-    transform: Callable[..., tuple[float, ...]],
-    *relations: str,
-) -> Domain:
-    """Transform sampled inputs, describing their ranges and the output relations."""
-    names = args.split()
-    pretty = [nobreak(s.replace("-", MINUS).replace("<=", "\u2264")) for s in relations]
-    return D(
-        sampler=lambda r: transform(r, *inputs.sample(r)),
-        label=", ".join((*relations, inputs.desc(names))),
-        pretty="<br>".join((*pretty, inputs.pretty(names))),
-        n=inputs.n,
-        note=inputs.note,
-    )
-
-
 def hyp1f1_terminating(args: str, dist: U, n: int, *, adjacent: bool) -> Domain:
     names = ("N d " if adjacent else "N ") + args
     delta = (HYP_DELTA,) if adjacent else ()
@@ -9991,6 +10089,7 @@ NOTES |= {
         "Reference: the mpmath root of the forward reference. Ill-conditioned where the forward "
         "function is flat, e.g. in its tails."
     ),
+    "sph_arb": "Arb reference for n > 100.",
     "osc_sph": (
         r"For $`x > n + 1/2`$: "
         r"$`A = \sqrt{\pi/(2x)}\,\sqrt{J_{n+1/2}(x)^2 + Y_{n+1/2}(x)^2}`$."
@@ -10209,7 +10308,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "bessel_j": lambda v, x: x.bessel_j(v),
     "bessel_y": lambda v, x: x.bessel_y(v),
     "bessel_i": lambda v, x: x.bessel_i(v),
-    "bessel_i_ln": lambda v, x: x.bessel_i(v, scaled=True).log() + x,
+    "bessel_i_ln": _arb_bessel_i_ln,
     "bessel_k": lambda v, x: x.bessel_k(v),
     "bessel_k_ln": lambda v, x: (
         x.bessel_k(v).log() if x < 1e6 else x.bessel_k(v, scaled=True).log() - x
