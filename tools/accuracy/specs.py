@@ -9278,6 +9278,35 @@ add(
 )
 add("lambertw#c", "re im", _c(c_lambertw), CZ, complex=True)
 
+
+lambertw_re = Offset(INV_E, LU(1e-16, 1e-4, 0))
+lambertw_im = LU(1e-25, 1e-4, 0)
+lambertw_tol = 1e-14
+add(
+    "lambertw#c_branch",
+    "re im k tol",
+    lambda re, im, k, tol: mp.lambertw(mp.mpc(re, im), int(k)),
+    *(
+        D(
+            lambertw_re,
+            lambertw_im,
+            U(k, k),
+            U(lambertw_tol, lambertw_tol),
+            edges=tuple(
+                (INV_E + 10.0**e, im, float(k), lambertw_tol)
+                for e in range(-16, -3)
+                for im in (0.0, -0.0)
+            ),
+            pretty=f"{nobreak('Re z', IN, lambertw_re.pretty())} (log), "
+            f"{nobreak('Im z', IN, lambertw_im.pretty())} (log), "
+            f"k = {_u(k)}, tol = {_u(lambertw_tol)}, incl. 26 real-axis points (Im z = {PM}0)",
+            n=2000,
+        )
+        for k in (0, -1)
+    ),
+    complex=True,
+)
+
 section("Other special functions")
 add("agm", "a b", r_agm, D(U(0, 10), U(0, 10)), D(LU(1e-300, 1e300), LU(1e-300, 1e300)))
 BINOM_DOMAINS = (
