@@ -3116,17 +3116,18 @@ fn trapezoid_cosh<const RECURRENCE: bool>(x: f64, f: impl Fn(f64, f64) -> f64) -
     h * s
 }
 
-/// Calls `f(n, J_n(x))` for `n = N, ..., 1` with the unnormalized `J_n` of Miller's backward
-/// recurrence from `J_{N+1} = 0`, `J_N = 1`, and returns `J_0 + 2 (J_2 + J_4 + ...)`, i.e. 1 for
-/// the exact `J_n` (DLMF 10.12.4). For `0.5 <= x < 40`, the odd `N = 2 floor(x/2) + 51` has
-/// `|J_{N+1}(x) / Y_{N+1}(x)| < 1e-43`, so the error from `J_{N+1} = 0` is far below eps.
-pub(crate) fn bessel_j_miller(x: f64, mut f: impl FnMut(u32, f64)) -> f64 {
+/// Calls `f(n, J_n(x), sum_{even k >= n} J_k(x))` for `n = N, ..., 1` with the unnormalized `J_n`
+/// of Miller's backward recurrence from `J_{N+1} = 0`, `J_N = 1`, and returns
+/// `J_0 + 2 (J_2 + J_4 + ...)`, i.e. 1 for the exact `J_n` (DLMF 10.12.4). For `0.5 <= x < 40`, the
+/// odd `N = 2 floor(x/2) + 51` has `|J_{N+1}(x) / Y_{N+1}(x)| < 1e-43`, so the error from
+/// `J_{N+1} = 0` is far below eps.
+pub(crate) fn bessel_j_miller(x: f64, mut f: impl FnMut(u32, f64, f64)) -> f64 {
     let (mut jp, mut j, mut je) = (0.0, 1.0, 0.0);
     for k in (1..=2 * (0.5 * x) as u32 + 51).rev() {
-        f(k, j);
         if k % 2 == 0 {
             je += j;
         }
+        f(k, j, je);
         (jp, j) = (j, 2.0 * f64::from(k) / x * j - jp);
     }
     j + 2.0 * je
@@ -3145,15 +3146,14 @@ pub(crate) fn bessel_j_miller(x: f64, mut f: impl FnMut(u32, f64)) -> f64 {
 fn itj0y0_neumann(x: f64) -> [f64; 4] {
     // the sums of J_n and w_n over the odd n, of w_n and of int_0^x w_n(t)/t dt over the even
     // n, and two alternating sums (`a = t_k - a` for k downwards gives `a = -sum_k (-1)^k t_k`)
-    let (mut jo, mut wo, mut je, mut we, mut ww) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    let (mut jo, mut wo, mut we, mut ww) = (0.0, 0.0, 0.0, 0.0);
     let (mut ajo, mut awe) = (0.0, 0.0);
-    let norm = bessel_j_miller(x, |k, j| {
+    let norm = bessel_j_miller(x, |k, j, je| {
         let n = f64::from(k);
         if k % 2 == 1 {
             jo += j;
             wo += (2.0 * jo - j) / n;
         } else {
-            je += j;
             let w = (2.0 * je - j) / n;
             we += w;
             ww += (2.0 * we - w) / n;
