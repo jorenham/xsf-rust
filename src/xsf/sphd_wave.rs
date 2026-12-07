@@ -473,7 +473,7 @@ pub fn oblate_radial2(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// Unlike in xsf, the functions return NaN instead of indexing out of bounds of the fixed-size
 /// buffers in `specfun` (or of overflowing `int`), which happens if `0.5 (n - m) + c` is not
 /// within `(lo, hi)`, or for the radial functions, if `m + n + 2 c` is roughly larger than 200 or
-/// `|c x| >= 2^31 / 1.1`.
+/// `|c x| >= 2^31 / 1.1`. `segv_all` also uses the bound to cap its cost.
 fn out_of_bounds(m: f64, n: f64, c: f64, lo: f64, hi: f64) -> bool {
     // `sckb` uses `max(c, 1e-10)`
     let h = 0.5 * (n - m);
@@ -519,7 +519,7 @@ fn aswfa(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32) -> (f64, f64)
     if out_of_bounds(m, n, c, -1e9, 175.0) {
         return (f64::NAN, f64::NAN);
     }
-    // `sdmn` ignores `cv` when c < 1e-10.
+    // Unlike in xsf, skip `segv` where `sdmn` ignores `cv`, i.e. for c < 1e-10.
     let cv = match cv {
         None if c < 1e-10 => Some(0.0),
         None => segv(m, n, c, kd),
