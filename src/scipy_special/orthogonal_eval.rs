@@ -19,7 +19,7 @@ use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, two_prod, two_sum,
 };
-use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_RECUR_NEAR1};
+use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1};
 use crate::xsf::{hyp2f1_continued_c64, kahan_step, sinpi, sinpi_sub, xsf_binom};
 
 /// The degrees `n` with an exact `n - 1`
@@ -933,7 +933,15 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     #[inline]
     fn eval_jacobi(self, n: f64, a: f64, b: f64) -> Self {
         // Unlike in xsf, try a lower-parameter Pfaff recurrence for -2 < alpha < -1.
-        if let Some(x) = self.as_f64().filter(|_| -2.0 < a && a < -1.0) {
+        let x = self.as_f64().filter(|x| {
+            -2.0 < a
+                && a < -1.0
+                && b > -1.0
+                && x.abs() < 1.0
+                && (1.0..HYP2F1_MAXITER as f64).contains(&n)
+                && n.fract() != 0.0
+        });
+        if let Some(x) = x {
             let old = x.jacobi::<true>(n, a, b);
             let candidate =
                 jacobi_left_connection::<true>(n, a, b, x.midpoint(1.0)).or_else(|| {
@@ -1169,7 +1177,7 @@ fn jacobi_endpoint_ratio(n: i32, l: i32, beta: f64) -> f64 {
         .product()
 }
 
-/// DLMF 15.8.4 with the Jacobi normalization absorbed into the two Gamma ratios.
+/// DLMF 15.8.4 with Jacobi normalization in the two Gamma ratios, and its estimated absolute error.
 fn jacobi_left_connection<const EXTEND: bool>(
     n: f64,
     a: f64,
@@ -1185,12 +1193,9 @@ fn jacobi_left_connection<const EXTEND: bool>(
     /// Allow one term per mantissa bit to reach the geometric tail, then as many to sum it.
     const GEOMETRIC_TAIL_INDEX_LIMIT: u32 = f64::MANTISSA_DIGITS;
 
-    if !(0.0 < t
-        && t <= MAX_COMPLEMENT
+    if !(t <= MAX_COMPLEMENT
         && n > MIN_DEGREE
-        && n.fract() != 0.0
-        && (a > -1.0 || EXTEND && -2.0 < a && a < -1.0)
-        && (b > 0.0 || EXTEND && b > -1.0)
+        && (EXTEND || 0.0 < t && n.fract() != 0.0 && a > -1.0 && b > 0.0)
         && (b - b.round()).abs() > MIN_BETA_INTEGER_DISTANCE)
     {
         return None;

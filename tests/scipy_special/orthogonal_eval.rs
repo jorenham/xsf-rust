@@ -1907,8 +1907,7 @@ fn test_eval_jacobi_alpha_lt_minus_one_int_n_plus_beta() {
 
 #[test]
 fn test_eval_jacobi_alpha_lt_minus_one() {
-    // The recurrence in `a` of `hyp2f1` gave 1.32815e-4 and two NaNs for the first three
-    // fractional degrees (Arb, Wolfram).
+    // Arb at the binary64 inputs.
     let actual = [
         eval_jacobi(
             24.445_335_888_413_27,
@@ -1931,17 +1930,15 @@ fn test_eval_jacobi_alpha_lt_minus_one() {
         eval_jacobi(8.27, -1.68, -0.48, -0.74),
         eval_jacobi(100.25, -1.75, 100.0, -0.85),
         eval_jacobi(46.25, -1.25, 275.0, -0.5),
-        eval_sh_jacobi(50.25, -1.8, 200.0, 0.25),
         eval_jacobi(199.25, -2.0 + f64::EPSILON, 50.0, -0.9),
     ];
     let desired = [
         1.326_943_780_835_686_8e-4,
         -0.003_454_508_238_536_124_4,
         -2.685_625_233_703_272_5e-4,
-        0.008_570_686_669_363_586, // Arb at the binary64 inputs.
+        0.008_570_686_669_363_586,
         -8.262_710_445_207_507e58,
         -1.630_673_474_942_489e114,
-        -4.555_914_547_465_947e73,
         1.004_323_627_289_928_4e31,
     ];
     np_assert_allclose!(actual, desired, rtol = 1e-11);
@@ -2082,6 +2079,12 @@ fn test_eval_sh_jacobi() {
     np_assert_allclose!(p, [-1.210_937_5, 0.625, -0.585_937_5], rtol = 1e-14);
     let p = xsf::eval_sh_jacobi(2.5, 1.0, 2.0, 0.3);
     np_assert_allclose!([p], [1.303_920_745_846_762_5], rtol = 1e-14);
+
+    // Arb at the binary64 inputs.
+    let actual =
+        [eval_sh_jacobi(8.27, -1.68, -0.48, 0.13), eval_sh_jacobi(50.25, -1.8, 200.0, 0.25)];
+    let desired = [0.008_570_686_669_363_586, -4.555_914_547_465_947e73];
+    np_assert_allclose!(actual, desired, rtol = 1e-13);
 }
 
 #[test]

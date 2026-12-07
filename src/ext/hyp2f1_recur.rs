@@ -627,15 +627,13 @@ fn recur_down(n: f64, y_n: Scaled, y_n1: Scaled, coefs: impl Fn(f64) -> Coefs) -
     Scaled::new(y0, e, err)
 }
 
-/// `2F1(-n, n + alpha + beta + 1; alpha + 1; (1-x)/2)` for `-2 < alpha < -1`.
+/// `2F1(-n, n + alpha + beta + 1; alpha + 1; (1-x)/2)` and its estimated relative error.
+/// Requires fractional `1 <= n < HYP2F1_MAXITER`, `-2 < alpha < -1`, `beta > -1` and `|x| < 1`.
 pub(crate) fn jacobi_pfaff(n: f64, alpha: f64, beta: f64, x: f64, old: f64) -> Option<(f64, f64)> {
-    // Sixteen double-double roundoffs cover a term ratio or a lowering step.
-    const ROUND: f64 = 16.0 * EPSILON_SQ;
+    // Estimated roundoff per double-double term ratio or lowering step.
+    const ROUND: f64 = 32.0 * EPSILON_SQ;
     let shift = n.floor();
     let frac = n - shift;
-    if !((1.0..HYP2F1_MAXITER as f64).contains(&n) && frac != 0.0 && beta > -1.0 && x.abs() < 1.0) {
-        return None;
-    }
     let c = Dd::new(alpha + 1.0);
     let w = (Dd::ONE - x).mul_pwr2(0.5);
     let q = c + n;
@@ -643,7 +641,7 @@ pub(crate) fn jacobi_pfaff(n: f64, alpha: f64, beta: f64, x: f64, old: f64) -> O
     let start = c + shift;
     let lower = jacobi_seed(frac, p, start.hi, w)?;
     let upper = jacobi_seed(frac - 1.0, p, (start + 1.0).hi, w)?;
-    // Rounding the lower parameter adds one roundoff per term to the ten in the seed bound.
+    // Rounding the lower parameter adds one roundoff per term to the ten in the seed estimate.
     let scaled = |(v, e): (f64, f64)| Scaled::new(v, 0, 1.125 * e / v.abs());
     let coefs = coefs_c(p, q, c, w / (w - 1.0));
     let (g, err) = recur_down(shift, scaled(lower)?, scaled(upper)?, coefs)?.to_f64();
@@ -654,35 +652,44 @@ pub(crate) fn jacobi_pfaff(n: f64, alpha: f64, beta: f64, x: f64, old: f64) -> O
     if g.is_normal() && err <= HYP2F1_ETHRESH && (old.is_nan() || difference > 2.0 * err) {
         return Some((g, err));
     }
-    // Lower the seed once: the terms at start-1 are (offset + j*slope) times those at start.
+    // Form the lower seed from the start seed and its first moment.
     let next_c = start - 1.0;
     let offset = Dd::ONE - w * p / next_c;
     let slope = (Dd::ONE - w) / next_c;
-    let offset_mass = 1.0 + (w.hi * p.hi / next_c.hi).abs();
-    let (mut upper, mut y, mut term, mut mass) = (Dd::ONE, offset, Dd::ONE, offset_mass);
+    // The offset is computed once and multiplies the entire start seed.
+    let offset_error = ROUND * (1.0 + (w.hi * p.hi / next_c.hi).abs());
+    let (mut upper, mut y, mut term, mut mass) = (Dd::ONE, offset, Dd::ONE, offset.hi.abs());
     let tail_ratio = jacobi_tail_ratio(w.hi, p.hi, start.hi, HYP2F1_MAXITER as u32)?;
+    let div = |v: Dd, d: Dd| {
+        let q = v.hi / d.hi;
+        Dd::new(q) + (v - d * q).hi / d.hi
+    };
     for j in (1..=HYP2F1_MAXITER as u32).map(f64::from) {
         let k = j - 1.0;
-        term = term * (Dd::new(k) - frac) * (p + k) * w / ((start + k) * j);
+        term = div(term * (Dd::new(k) - frac) * (p + k) * w, (start + k) * j);
         upper = upper + term;
         y = y + term * (offset + slope * j);
-        mass += term.hi.abs() * (offset_mass + slope.hi.abs() * j);
+        mass += term.hi.abs() * (offset.hi.abs() + slope.hi.abs() * j);
         let round = ROUND * j;
         // All upper-seed terms after the first have one sign.
-        let tail = round * (2.0 + upper.hi.abs());
-        // The moment tail bounds the omitted seed tails with weights 1/j and |offset|/j+|slope|.
+        let upper_mass = 2.0 + upper.hi.abs();
+        let tail = round * upper_mass;
+        // Weight the moment tail by 1/j and |offset|/j+|slope| to estimate the seed tails.
         if j * term.hi.abs() <= tail * (1.0 - tail_ratio(j) * (1.0 + 8.0 * MACHEP)) {
-            let mut relative =
-                (round * mass + tail * (offset.hi.abs() / j + slope.hi.abs())) / y.hi.abs();
+            let mut relative = (round * mass
+                + offset_error * upper_mass
+                + tail * (offset.hi.abs() / j + slope.hi.abs()))
+                / y.hi.abs();
             let mut increment = relative + tail * (1.0 + 1.0 / j) / upper.hi.abs();
-            // The input errors are h*(y,upper) + (0,v*upper), with |v| <= increment.
-            // A local error changes h by at most the next increment and leaves upper = old y.
+            // Write the seed errors as h*(y,upper) + (0,v*upper). Estimate |h| and |v|
+            // by relative and increment. The next upper value copies the old y.
             for j in (1..shift as u32).rev().map(f64::from) {
                 let next_c = c + (j - 1.0);
                 let degree = n - j;
-                let scale = w / next_c;
+                let scale = div(w, next_c);
                 let current_term = scale * (p + degree) * y;
-                let upper_term = scale * (Dd::new(degree) + beta) * degree * upper / (next_c + 1.0);
+                let upper_term =
+                    div(scale * (Dd::new(degree) + beta) * degree * upper, next_c + 1.0);
                 let local = ROUND * (y.hi.abs() + current_term.hi.abs() + upper_term.hi.abs())
                     + f64::MIN_POSITIVE;
                 (upper, y) = (y, y - current_term - upper_term);
@@ -690,7 +697,7 @@ pub(crate) fn jacobi_pfaff(n: f64, alpha: f64, beta: f64, x: f64, old: f64) -> O
                     (increment * upper_term.hi.abs() + local * (1.0 + relative)) / y.hi.abs();
                 relative += increment;
             }
-            // Allow for rounding the result and the binary64 arithmetic of the bound.
+            // Allow for rounding the result and the binary64 arithmetic of the estimate.
             let error = 2.0 * relative + MACHEP;
             return (y.hi.is_normal() && error <= SQRT_EPSILON).then_some((y.hi, error));
         }
