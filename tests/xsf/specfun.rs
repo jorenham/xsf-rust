@@ -1547,6 +1547,7 @@ fn test_hyp1f1_complex_pole_polynomial() {
         (-13.0, -26.0, c64(-16.89, 2.029)),
         (-30.0, -300.0, c64(-500.0, 300.0)),
         (-37.0, -48.01, c64(-18.3, -16.82)),
+        (-17.0, -25.999_999_7, c64(-9.596, 10.18)),
     ];
     let expected = [
         c64(1.1, 0.1),
@@ -1557,12 +1558,21 @@ fn test_hyp1f1_complex_pole_polynomial() {
         c64(2.209_632_416_269_669_5e-5, 6.114_519_998_108_056e-5),
         c64(-247.912_151_099_285_44, -3_795.510_053_590_474),
         c64(2.055_755_072_980_642_5e-7, -8.328_650_943_671_313e-7),
+        c64(6.768_678_159_247_673e-4, 1.679_060_869_214_374_8e-3),
     ];
     let actual = ab_z.map(|(a, b, z)| xsf::hyp1f1(a, b, z));
     xsref::np_assert_allclose!(actual, expected, rtol = 1e-15);
 
     assert_eq!(xsf::hyp1f1(-1.0, -1.0, c64(1e300, 1.0)), c64(1e300, 1.0));
     assert_eq!(xsf::hyp1f1(-3.0, -2.0, c64(1.0, 1.0)).re, f64::INFINITY);
+
+    // The squared radius underflows, but the quadratic term contributes to the real part.
+    let z = c64(2.0_f64.powi(-539), 2.0_f64.powi(-565));
+    let b = 2.0 * z.re;
+    let expected = c64(2.778_448_436_856_346_2e-163, -2.0_f64.powi(-26));
+    assert_eq!(xsf::hyp1f1(-2.0, b, z), expected);
+    assert_eq!(xsf::hyp1f1(-2.0, -b, -z.conj()), -expected);
+    assert_eq!(xsf::hyp1f1(-2.0, -2.0, z), c64(1.0, z.im));
 }
 
 #[test]

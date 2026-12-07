@@ -373,7 +373,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
     // runs at least once).
     let mut chg = C64::ZERO;
     // `int_x86` maps |b| >= 2^31 to INT_MIN, which wraps on negation and catches b = -2^31.
-    if (b == 0.0) || (b == f64::from(int_x86(b.abs()).wrapping_neg())) {
+    let pole = f64::from(int_x86(b.abs()).wrapping_neg());
+    if b == pole {
         // Unlike in xsf, return infinity directly at these poles.
         return C64::INFINITY;
     }
@@ -398,12 +399,25 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         // for m = INT_MAX (a = -(2^31 - 1)) `m + 1` overflows (UB), and g++ -O2 then also runs
         // ~2^31 iterations (i.e. treats it as `k <= m`), giving NaN.
         let m = int_x86(-a);
-        // Unlike in xsf, check short polynomial sums and retry cancellation in double-double.
-        if (2..=CCHG_TRIAL_TERMS).contains(&m)
-            && b.is_finite()
-            && let Some(sum) = cchg_poly(a, b, z, m)
-        {
-            return sum;
+        // Unlike in xsf, try double-double for short polynomials near a pole.
+        if b < 0.0 && (2..=CCHG_TRIAL_TERMS).contains(&m) {
+            let trunc = if b > f64::from(i32::MIN) {
+                pole
+            } else {
+                b.trunc()
+            };
+            let d = trunc - b;
+            if d > 0.0 && (d <= 0.01 || 1.0 - d <= 0.01) {
+                // Here the term mass is at most exp(1/2), so |M| >= 2 - exp(1/2).
+                let checked = if b <= a && z.l1_norm() <= 0.5 {
+                    cchg_poly(a, b, z, m)
+                } else {
+                    cchg_pole_poly_dd(a, b, z, m)
+                };
+                if let Some(sum) = checked {
+                    return sum;
+                }
+            }
         }
         let mut cr = C64::ONE;
         chg = C64::ONE;
@@ -687,6 +701,11 @@ impl Mul for ComplexDd {
 
 #[cold]
 fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
+    // Leave room for the low part of the squared radius.
+    const MIN_Z: f64 = pow2(MIN_SUBNORMAL_EXP / 2 + f64::MANTISSA_DIGITS.cast_signed() - 1);
+    if z.linf_norm() < MIN_Z {
+        return None;
+    }
     let (re, im) = (Dd::new(z.re), Dd::new(z.im));
     let r2 = re * re + im * im;
     if !r2.hi.is_finite() {
@@ -704,7 +723,7 @@ fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
         let den = if exact_den {
             Dd::new((b + n) * (n + 1.0))
         } else {
-            (Dd::new(b) + n) * (n + 1.0)
+            dd_quotient_product(Dd::new(b) + n, n + 1.0)
         };
         let ratio = div_dd_one_correction::<false>(Dd::new(a + n), den);
         bound = slack + (radius * ratio.hi.abs()) * bound;
@@ -715,8 +734,9 @@ fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
     }
     let sum = c64((u + v * re).hi, (v * im).hi);
     // The padded sum bounds absolute terms, with up to k-fold amplification from reducing z^k.
-    let err = CCHG_DD_ROUNDOFF * f64::from(degree).powi(2) * bound;
-    (sum.is_finite() && err <= (sum * SQRT_EPSILON).linf_norm()).then_some(sum)
+    let size = sum.linf_norm();
+    let err = CCHG_DD_ROUNDOFF * f64::from(degree).powi(2) * bound + MACHEP * size + DENORM_MIN;
+    (sum.is_finite() && err <= SQRT_EPSILON * size).then_some(sum)
 }
 
 // For m = a/b, F = exp(-m*z) M satisfies z F'' + (b + (2*m-1)*z) F' = m*(1-m)*z F.
@@ -1278,7 +1298,7 @@ fn hyp1f1_series<const NEG_B_TRIAL: bool>(
 /// The error is bounded for `a >= 1` and `b > 0` and estimated otherwise. Returns `None` if the
 /// series doesn't converge within 100000 terms (a cost bound). A negative-`b` trial can return
 /// a partial sum once its error rules out skipping the recurrence and its tail is bounded.
-/// For a polynomial, `degree` gives the last index. If `b <= a`, `abs_z / (n+1)` bounds `|q_n|`.
+/// For a terminating sum, `degree` gives the last index and `abs_z / (n+1)` bounds `|q_n|`.
 ///
 /// The error estimate (to first order in `u = T::EPS / 2`) is the sum of:
 /// - the tail after the last term `t_N`: `|t_N| |q_N| / (1 - |q_N|)`, which bounds the tail when
@@ -1379,7 +1399,7 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
                 Some(0.0)
             } else if degree.is_some() {
                 let q = abs_z / (n + 2.0);
-                (b <= a && q < 1.0).then_some(q)
+                (q < 1.0).then_some(q)
             } else if NEG_B_TRIAL {
                 term_ratio_bound(a, b, abs_z, n + 1.0)
             } else {
