@@ -1898,14 +1898,15 @@ pub(crate) fn segv(m: i32, n: i32, c: f64, kd: i32, cv: &mut f64, eg: &mut [f64]
         return Status::Ok;
     }
 
-    // TODO: Following array sizes should be decided dynamically
-    let a = try_zeroed(300);
+    // Unlike in xsf, size the expansion buffers by the required term count.
+    let nm = 10 + (0.5 * f64::from(n - m) + c) as i32;
+    let a = try_zeroed(nm as usize);
     let b = try_zeroed(100);
     let cv0 = try_zeroed(100);
-    let d = try_zeroed(300);
-    let e = try_zeroed(300);
-    let f = try_zeroed(300);
-    let g = try_zeroed(300);
+    let d = try_zeroed(nm as usize);
+    let e = try_zeroed(nm as usize);
+    let f = try_zeroed(nm as usize);
+    let g = try_zeroed(nm as usize);
     let h = try_zeroed(100);
 
     let (
@@ -1922,17 +1923,10 @@ pub(crate) fn segv(m: i32, n: i32, c: f64, kd: i32, cv: &mut f64, eg: &mut [f64]
         return Status::NoMemory;
     };
     // NOTE: b, cv0 and h have 100 elements, so b[icm - 1] etc. are out of bounds (UB in C++) if
-    // icm > 100, i.e. n - m >= 200 (the public callers require n - m <= 198).
+    // icm > 100, i.e. n - m >= 200 (the public callers require n - m <= 199).
     let icm = (n - m + 2) / 2;
-    // NOTE: `(int)` is UB in C++ if `0.5 * (n - m) + c` is NaN or out of the int range; `as i32`
-    // saturates (NaN -> 0). For NaN c, g++ on x86-64 gives nm = 10 + INT_MIN, so d[nm - 1] below is
-    // wildly out of bounds (in practice a segfault); here nm = 10 and everything is NaN, so the
-    // bisection loop below never terminates (`fabs(NaN) < 1e-14` is never true).
-    let nm = 10 + (0.5 * f64::from(n - m) + c) as i32;
     let cs = c * c * f64::from(kd);
     // k = 0;  (dead store in C++)
-    // NOTE: a, d, e, f and g have 300 elements, so the accesses with index nm - 1 are out of bounds
-    // (UB in C++) if nm > 300, i.e. for 0.5 * (n - m) + c >= 291.
     for l in 0..=1 {
         for i in 1..=nm {
             let k = if l == 0 { 2 * (i - 1) } else { 2 * i - 1 };

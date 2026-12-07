@@ -485,8 +485,8 @@ fn segv_all(m: f64, n: f64, c: f64, kd: i32) -> Option<Vec<f64>> {
     // Unlike in xsf, use `|c|`: the characteristic values only depend on `c^2`
     let c = c.abs();
     let len = (n - m + 1.0) as usize;
-    // `nm = 10 + (int)(0.5 (n - m) + c)` indexes buffers of size 300
-    if out_of_bounds(m, n, c, -1e9, 291.0) {
+    // Limit workspace and bisection cost while allowing c = 1000 for all supported modes.
+    if out_of_bounds(m, n, c, -1e9, 1100.0) {
         return Some(vec![f64::NAN; len]);
     }
     let int_m = m as i32;

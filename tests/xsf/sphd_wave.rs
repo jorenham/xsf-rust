@@ -200,12 +200,20 @@ fn test_segv_seq_longest() {
 }
 
 #[test]
-fn test_segv_seq_nan() {
+fn test_segv_limits() {
     // m and n round to the same f64
     let seq = xsf::prolate_segv_seq(1 << 53, (1 << 53) + 1, 0.0);
     assert!(seq.len() == 2 && seq.iter().all(|x| x.is_nan()));
-    // SciPy segfaults for `c` this large
-    assert!(xsf::oblate_segv_seq(1, 3, 400.0).iter().all(|x| x.is_nan()));
+    assert!(xsf::oblate_segv_seq(1, 3, 1e20).iter().all(|x| x.is_nan()));
+
+    // Binary128 eigenvalues of the angular tridiagonal matrix.
+    for (m, n, c, pro, obl) in [
+        (0, 30, 300.0, 17_821.565_864_361_286, -71_894.305_367_035_9),
+        (20, 90, 1000.0, 138_899.914_264_678_34, -822_036.119_794_491),
+    ] {
+        let actual = [xsf::prolate_segv(m, n, c), xsf::oblate_segv(m, n, c)];
+        xsref::np_assert_allclose!(actual, [pro, obl], rtol = 1e-13);
+    }
 }
 
 #[test]
