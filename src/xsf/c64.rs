@@ -383,6 +383,30 @@ fn div(mut a: C64, mut b: C64) -> C64 {
     w
 }
 
+/// `x / b` for real `x`, bit for bit, with the Smith ratio and denominator of [`div`] shared
+pub(crate) fn real_divisor(b: C64) -> impl Fn(f64) -> C64 {
+    let real_dominant = b.re.abs() >= b.im.abs();
+    let (p, q) = if real_dominant {
+        (b.re, b.im)
+    } else {
+        (b.im, b.re)
+    };
+    let r = q / p;
+    let den = p + q * r;
+    // else `div` scales, halves or recovers
+    let regular = p.abs() >= DIV_SCALE_BELOW && den.is_finite();
+    let zero = 0.0 * r;
+    move |x| {
+        if !regular {
+            x / b
+        } else if real_dominant {
+            c64((x + zero) / den, (0.0 - x * r) / den)
+        } else {
+            c64((x * r + 0.0) / den, (zero - x) / den)
+        }
+    }
+}
+
 /// Complex multiplication `a * b`, like GCC's `__muldc3` (C99 Annex G)
 ///
 /// This replaces the complex multiplication in C++. For finite results it is the same as the naive
