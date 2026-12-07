@@ -295,6 +295,40 @@ fn sph_bessel_yk_jac(
     }
 }
 
+// Signed infinities from the leading Laurent terms near a coordinate axis.
+fn sph_bessel_tiny_overflow(n: i64, z: C64, m: i32, s: f64) -> Option<(C64, C64)> {
+    let p = n + 1;
+    // |z| < 2^(m + 1), and |b/a| >= 2^-1074 for nonzero b below.
+    // Reserve two bits for the smaller projection and one for the Laurent tail, whose terms
+    // share the angular factor and stay below half the leading one, also for the derivative.
+    if -i64::from(m + 1) * p < i64::from(f64::MAX_EXP - MIN_SUBNORMAL_EXP + 3) {
+        return None;
+    }
+    let imaginary = z.im.abs() > z.re.abs();
+    let (a, b) = if imaginary {
+        (z.im, -z.re)
+    } else {
+        (z.re, z.im)
+    };
+    let t = -b / a;
+    // For both powers, the smaller projection is at least |b/a| / 4.
+    if b == 0.0 || t.abs() * (p + 1) as f64 > 0.25 {
+        return None;
+    }
+    // For an imaginary dominant component, rotate back by (-i)^p.
+    let signs = |p, weight| {
+        let re = neg_if_odd(if a < 0.0 { p } else { 0 }, f64::INFINITY.copysign(weight));
+        let im = re * t.signum();
+        match if imaginary { p % 4 } else { 0 } {
+            1 => c64(im, -re),
+            2 => c64(-re, -im),
+            3 => c64(-im, re),
+            _ => c64(re, im),
+        }
+    };
+    Some((signs(p, s), signs(p + 1, -s)))
+}
+
 /// `(f_n(z), f_n'(z))` for complex `z` where they overflow, by the upward recurrence
 /// `f_(k+1) = (2k + 1) f_k / z + s f_(k-1)` from `g_k = z exp(x) f_k` at `k = -1, 0`, and
 /// `f_n' = -s f_(n-1) - (n + 1) f_n / z`, for `y_n` (`s = -1`, `x = -|Im z|`, DLMF 10.51.1 and
@@ -352,6 +386,11 @@ fn sph_bessel_overflow(
 
     // `1 / z = 2^-m / w`, as `1 / z` overflows for tiny `z`
     let m = exp2(z).min(0);
+    if r <= SQRT_EPSILON
+        && let Some(infs) = sph_bessel_tiny_overflow(n, z, m, s)
+    {
+        return Some(infs);
+    }
     let w = z.ldexp(-m);
     let rw = C64::ONE / w;
     // The partwise bound `|a b|` for `a >= 0`
@@ -960,6 +999,10 @@ fn sph_bessel_k_overflow(n: i64, z: C64) -> Option<(C64, C64)> {
     if z.re.abs() <= z.im.abs() && r <= 1.0 {
         let (f, df) =
             sph_bessel_overflow(n, z, r, 1.0, -FRAC_PI_2 * z.sinh(), FRAC_PI_2 * z.cosh(), 0.0)?;
+        // The regular term is finite off-axis and cannot change signed infinities.
+        if [f.re, f.im, df.re, df.im].into_iter().all(f64::is_infinite) {
+            return Some((f, df));
+        }
         let (i, di) = sph_bessel_k_regular(n, z);
         // An exact axial zero in the singular term must preserve the regular term's sign.
         let add_part = |f: f64, i: f64| if z.re == 0.0 && f == 0.0 { i } else { f + i };
