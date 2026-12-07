@@ -547,11 +547,7 @@ impl Cancelled {
     /// Whether to try `hyp2f1_continuation` for a 1/z sum: if lossy, but for the Pfaff transform
     /// with Re z >= 1 only if `is_continued`
     fn worth_continuing(self, z: C64) -> bool {
-        if z.re >= 1.0 && continues_pfaff(z) {
-            self.is_continued()
-        } else {
-            self.is_lossy()
-        }
+        self.is_lossy() && (self.is_continued() || z.re < 1.0 || !continues_pfaff(z))
     }
 
     /// Whether the estimated relative roundoff is below sqrt(EPSILON)
@@ -3272,6 +3268,7 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
     };
     // Unlike in xsf, continue the Maclaurin series analytically if the limit is NaN or lossy and
     // the continuation is more accurate.
+    // (For the Pfaff transform with Re z >= 1, lossy means above CONTINUED_ROUNDOFF instead.)
     let estimate = Estimate {
         value: result,
         error: f64::EPSILON * best.cancellation * result.norm(),

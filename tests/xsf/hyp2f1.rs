@@ -1031,11 +1031,7 @@ fn test_hyp2f1_c64_inverse_right_of_one() {
         (30.0, 30.0, 70.0, c64(5.0, 0.0), c64(0.087_426_398_082_778_76, -0.134_398_424_163_559_2)),
     ] {
         for (z, expected) in [(z, expected), (z.conj(), expected.conj())] {
-            let actual = xsf::hyp2f1(a, b, c, z);
-            assert!(
-                (actual - expected).norm() <= 2e-14 * expected.norm(),
-                "hyp2f1({a}, {b}, {c}, {z}) = {actual} != {expected}"
-            );
+            xsref::assert_close(xsf::hyp2f1(a, b, c, z), expected, 2e-14, (a, b, c, z));
         }
     }
 }
