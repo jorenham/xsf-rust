@@ -606,7 +606,7 @@ fn test_legendre_q_all_c64_pole_at_one() {
         xsref::np_assert_allclose!([q[0], d[0]], [expected, expected_derivative], rtol = 1e-15);
 
         let (q, _) = xsf::legendre_q_all(0, c64(1.0, sign * DENORM_MIN));
-        let expected = c64(1075.0 * consts::LN_2 / 2.0, sign * consts::FRAC_PI_4);
+        let expected = c64(1075.0 * consts::LN_2 / 2.0, -sign * consts::FRAC_PI_4);
         xsref::np_assert_allclose!([q[0]], [expected], rtol = f64::EPSILON);
 
         let (q, d) = xsf::legendre_q_all(0, c64(1.0, sign * 0.0));
@@ -665,7 +665,7 @@ fn test_legendre_q_all_c64_q0_subnormal_near_pole() {
     let re = 1075.0 * consts::LN_2 / 2.0;
     for lip in [-1.0, 1.0] {
         let y = lip * DENORM_MIN;
-        let im = lip * consts::FRAC_PI_4;
+        let im = -lip * consts::FRAC_PI_4;
         let (q, _) = xsf::legendre_q_all(0, c64(-1.0, y));
         xsref::np_assert_allclose!([q[0]], [c64(-re, im)], rtol = f64::EPSILON);
         for sign in [-1.0, 1.0] {
@@ -1182,7 +1182,7 @@ fn test_assoc_legendre_q_all_unit_circle_derivative() {
     for (x, y) in [(0.6, 0.8), (0.28, 0.96)] {
         for re in [-x, x] {
             for im in [-y, y] {
-                let z = c64(re, im);
+                let z = core::hint::black_box(c64(re, im));
                 let (_, dq) = xsf::assoc_legendre_q_all(0, 0, z);
                 xsref::np_assert_allclose!([dq[(0, 0)]], [1.0 / (1.0 - z * z)], rtol = 1e-15);
             }
