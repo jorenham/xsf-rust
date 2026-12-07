@@ -8007,6 +8007,7 @@ def poly(
     dists: list[Dist],
     int_n: int = 50,
     cpp: bool = True,
+    extra: tuple[Domain, ...] = (),
 ) -> None:
     """A spec with an integer-degree domain (via the `_l` variant), and a real-degree one."""
     add(
@@ -8015,12 +8016,34 @@ def poly(
         ref,
         D(Int(0, int_n), *dists, call=f"{name}_l"),
         D(U(0, int_n), *dists),
+        *extra,
         cpp=cpp,
         note="zeros_c poly",
     )
 
 
-poly("eval_jacobi", "n alpha beta x", r_jacobi, [U(-1, 10), U(-1, 10), U(-1, 1)])
+EXTERIOR = LU(1.01, 4, 0)
+RIGHT_EXTERIOR = U(1.01, 4)
+JACOBI_NONCLASSICAL = U(-1.999, -1.001)
+poly(
+    "eval_jacobi",
+    "n alpha beta x",
+    r_jacobi,
+    [U(-1, 10), U(-1, 10), U(-1, 1)],
+    extra=(
+        D(Int(1, 50), U(-0.9, 5), U(-0.9, 5), EXTERIOR, n=3000, call="eval_jacobi_l"),
+        D(U(0.25, 50), U(-0.9, 5), U(-0.9, 5), RIGHT_EXTERIOR, n=3000),
+        D(U(0.25, 50), JACOBI_NONCLASSICAL, U(-0.9, 5), U(-1, 1), n=3000),
+        D(
+            Int(1, 50),
+            U(-0.9, 5),
+            JACOBI_NONCLASSICAL,
+            U(-1, 1),
+            n=3000,
+            call="eval_jacobi_l",
+        ),
+    ),
+)
 poly(
     "eval_sh_jacobi",
     "n alpha beta x",
@@ -8029,17 +8052,53 @@ poly(
     cpp=False,
 )
 poly("eval_gengegenbauer", "n p q x", r_gengegenbauer, [U(1, 10), U(0.5, 1), U(0, 1)])
-poly("eval_gegenbauer", "n alpha x", r_gegenbauer, [U(-0.5, 10), U(-1, 1)])
-poly("eval_chebyshev_t", "n x", r_chebyt, [U(-1, 1)], 100)
-poly("eval_chebyshev_u", "n x", r_chebyu, [U(-1, 1)], 100)
+poly(
+    "eval_gegenbauer",
+    "n alpha x",
+    r_gegenbauer,
+    [U(-0.5, 10), U(-1, 1)],
+    extra=(D(U(0.25, 50), U(-0.49, 5), RIGHT_EXTERIOR, n=3000),),
+)
+poly(
+    "eval_chebyshev_t",
+    "n x",
+    r_chebyt,
+    [U(-1, 1)],
+    100,
+    extra=(D(Int(-100, -1), EXTERIOR, n=3000, call="eval_chebyshev_t_l"),),
+)
+poly(
+    "eval_chebyshev_u",
+    "n x",
+    r_chebyu,
+    [U(-1, 1)],
+    100,
+    extra=(D(U(-100, -0.25), RIGHT_EXTERIOR, n=3000),),
+)
 poly("eval_chebyshev_c", "n x", r_chebyc, [U(-2, 2)], 100)
 poly("eval_chebyshev_s", "n x", r_chebys, [U(-2, 2)], 100)
 poly("eval_sh_chebyshev_t", "n x", r_sh_chebyt, [U(0, 1)], 100)
 poly("eval_sh_chebyshev_u", "n x", r_sh_chebyu, [U(0, 1)], 100)
-poly("eval_legendre", "n x", r_legendre, [U(-1, 1)], 100)
+poly(
+    "eval_legendre",
+    "n x",
+    r_legendre,
+    [U(-1, 1)],
+    100,
+    extra=(
+        D(Int(-100, -1), EXTERIOR, n=3000, call="eval_legendre_l"),
+        D(U(-50, -0.25), RIGHT_EXTERIOR, n=3000),
+    ),
+)
 poly("eval_sh_legendre", "n x", r_sh_legendre, [U(0, 1)], 100)
 poly("eval_genlaguerre", "n alpha x", r_genlaguerre, [U(-1, 10), U(0, 50)])
-poly("eval_laguerre", "n x", r_laguerre, [U(0, 50)])
+poly(
+    "eval_laguerre",
+    "n x",
+    r_laguerre,
+    [U(0, 50)],
+    extra=(D(U(-20, -0.25), U(-25, -0.01), n=3000),),
+)
 
 
 def cpoly(
@@ -8092,13 +8151,17 @@ cpoly("eval_legendre", "n", c_legendre, [U(-1, 1), U(-1, 1)], 100)
 cpoly("eval_sh_legendre", "n", c_sh_legendre, [U(0, 1), U(-0.5, 0.5)], 100)
 cpoly("eval_genlaguerre", "n alpha", c_genlaguerre, [U(-1, 10), U(0, 50), U(-25, 25)])
 cpoly("eval_laguerre", "n", c_laguerre, [U(0, 50), U(-25, 25)])
-for f, r in [("eval_hermite_h", r_hermite_h), ("eval_hermite_he", r_hermite_he)]:
+for f, r, degree in [
+    ("eval_hermite_h", r_hermite_h, Int(-20, -1)),
+    ("eval_hermite_he", r_hermite_he, U(-20, -0.25)),
+]:
     add(
         f,
         "n x",
         r,
         D(Int(0, 50), U(-10, 10), call=f"{f}_l"),
         D(U(0, 50), U(-10, 10), cpp=False),
+        D(degree, U(-10, 10), n=3000, cpp=False),
         note="zeros_c poly",
     )
 
