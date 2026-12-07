@@ -7,77 +7,80 @@ xsref::tests! {
     test_zetac_f64: "zetac", "d-d", |x| xsf::zetac(x[0]);
 }
 
-fn check_zeta_nan(inputs: &[(Complex64, f64)]) {
-    for &(z, q) in inputs {
-        let actual = xsf::zeta(z, q);
-        assert!(actual.re.is_nan() && actual.im.is_nan(), "zeta({z}, {q}) = {actual}");
-    }
+fn zeta((x, q): (f64, f64)) -> f64 {
+    xsf::zeta(x, q)
 }
 
 #[test]
 fn test_zeta_complex_nan() {
-    check_zeta_nan(&[
-        // Nonreal z and q on either side of 1.
-        (c64(2.0, 0.5), 0.5),
-        (c64(3.0, -0.5), 2.0),
-    ]);
+    xsref::assert_nan(
+        |(z, q): (Complex64, f64)| xsf::zeta(z, q),
+        &[
+            // Nonreal z and q on either side of 1.
+            (c64(2.0, 0.5), 0.5),
+            (c64(3.0, -0.5), 2.0),
+        ],
+    );
 }
 
 #[test]
 fn test_dirichlet_eta_reference() {
     // Arb at the exact binary64 inputs.
-    for (s, expected) in [
-        (-4.001, 0.000_247_586_253_658_482_9),
-        (-2.5, -0.087_841_120_721_362_84),
-        (-0.0125, 0.497_172_847_882_576_43),
-        (0.5, 0.604_898_643_421_630_4),
-        (1.0 - 1e-12, 0.693_147_180_559_785_4),
-        (1.0 + 1e-12, 0.693_147_180_560_105_2),
-        (2.25, 0.846_268_404_276_776_3),
-        (20.5, 0.999_999_325_815_556_1),
-    ] {
-        let actual = xsf::dirichlet_eta(s);
-        assert!(((actual - expected) / expected).abs() <= 2e-15, "dirichlet_eta({s}) = {actual:e}");
-    }
+    xsref::assert_cases(
+        xsf::dirichlet_eta,
+        2e-15,
+        &[
+            (-4.001, 0.000_247_586_253_658_482_9),
+            (-2.5, -0.087_841_120_721_362_84),
+            (-0.0125, 0.497_172_847_882_576_43),
+            (0.5, 0.604_898_643_421_630_4),
+            (1.0 - 1e-12, 0.693_147_180_559_785_4),
+            (1.0 + 1e-12, 0.693_147_180_560_105_2),
+            (2.25, 0.846_268_404_276_776_3),
+            (20.5, 0.999_999_325_815_556_1),
+        ],
+    );
 }
 
 #[test]
 fn test_dirichlet_eta_limits() {
     use std::f64::consts::LN_2;
 
-    use xsf::dirichlet_eta;
-
-    assert_eq!(dirichlet_eta(1.0), LN_2);
-    // Arb at the binary64 neighbors of 1.
-    assert_eq!(dirichlet_eta(1.0 - f64::EPSILON / 2.0), LN_2);
-    assert_eq!(dirichlet_eta(1.0 + f64::EPSILON), LN_2.next_up());
-    assert_eq!(dirichlet_eta(-0.0), 0.5);
-    for s in [-2.0, -20.0, -1e300, -f64::MAX] {
-        assert_eq!(dirichlet_eta(s).to_bits(), 0);
-    }
-    let expected = -3.017_054_774_159_440_7e307;
-    assert!(((dirichlet_eta(-218.1) - expected) / expected).abs() <= 5e-14);
-    assert_eq!(dirichlet_eta(-218.5), f64::NEG_INFINITY);
-    assert_eq!(dirichlet_eta(-220.5), f64::INFINITY);
-    assert_eq!(dirichlet_eta(53.0), 1.0 - f64::EPSILON / 2.0);
-    assert_eq!(dirichlet_eta(54.0), 1.0);
-    assert_eq!(dirichlet_eta(f64::INFINITY), 1.0);
-    assert!(dirichlet_eta(f64::NEG_INFINITY).is_nan());
-    assert!(dirichlet_eta(f64::NAN).is_nan());
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        xsf::dirichlet_eta,
+        0.0,
+        &[
+            (1.0, LN_2),
+            // Arb at the binary64 neighbors of 1.
+            (1.0 - f64::EPSILON / 2.0, LN_2),
+            (1.0 + f64::EPSILON, LN_2.next_up()),
+            (-0.0, 0.5),
+            (-2.0, 0.0),
+            (-20.0, 0.0),
+            (-1e300, 0.0),
+            (-f64::MAX, 0.0),
+        ],
+    );
+    xsref::assert_cases(xsf::dirichlet_eta, 5e-14, &[(-218.1, -3.017_054_774_159_440_7e307)]);
+    xsref::assert_cases(
+        xsf::dirichlet_eta,
+        0.0,
+        &[(-218.5, -inf), (-220.5, inf), (53.0, 1.0 - f64::EPSILON / 2.0), (54.0, 1.0), (inf, 1.0)],
+    );
+    xsref::assert_nan(xsf::dirichlet_eta, &[-inf, f64::NAN]);
 }
 
 #[test]
 fn test_real_zeta_near_trivial_zeros() {
     // Arb references at the exact binary64 inputs, with 2000 bits of precision.
-    for (s, expected) in [(-2.001, 3.041_558_916_493_677_7e-5), (-3.999, 7.986_678_361_516_183e-6)]
-    {
-        let rel = (xsf::riemann_zeta(s) - expected).abs() / expected.abs();
-        assert!(rel < 1e-14, "riemann_zeta({s}): rel = {rel:e}");
-    }
+    xsref::assert_cases(
+        xsf::riemann_zeta,
+        1e-14,
+        &[(-2.001, 3.041_558_916_493_677_7e-5), (-3.999, 7.986_678_361_516_183e-6)],
+    );
 
-    let expected = 212.516_631_814_996_7;
-    let rel = (xsf::zetac(-23.99) - expected).abs() / expected;
-    assert!(rel < 1e-14, "zetac(-23.99): rel = {rel:e}");
+    xsref::assert_cases(xsf::zetac, 1e-14, &[(-23.99, 212.516_631_814_996_7)]);
 }
 
 #[test]
@@ -205,10 +208,8 @@ fn test_riemann_zeta_c64_small() {
 #[test]
 fn test_zeta_large_q() {
     // asymptotic expansion for q > 1e8 (reference value from mpmath)
-    let (x, q) = (36.0, 1.1e8);
-    let expected = 1.016_688_811_413_570_4e-283;
-    let rel = (xsf::zeta(x, q) - expected).abs() / expected.abs();
-    assert!(rel < 1e-15, "rel = {rel:e}");
+    let q = 1.1e8;
+    xsref::assert_cases(zeta, 1e-15, &[((36.0, q), 1.016_688_811_413_570_4e-283)]);
 
     assert_eq!(xsf::zeta(f64::INFINITY, q), 0.0);
     assert_eq!(xsf::zeta(f64::INFINITY, f64::INFINITY), 0.0);
@@ -217,27 +218,29 @@ fn test_zeta_large_q() {
 #[test]
 fn test_zeta_near_1_tiny_q() {
     // the tail sum ~ 1 / (x - 1) isn't negligible (reference values from mpmath)
-    for (x, q, expected) in [
-        (1.0 + f64::EPSILON, 1e-15, 5.503_599_627_370_504e15),
-        (1.000_000_000_001, 1e-17, 1.000_009_999_150_220_6e17),
-    ] {
-        let rel = (xsf::zeta(x, q) - expected).abs() / expected.abs();
-        assert!(rel < 1e-15, "zeta({x}, {q}): rel = {rel:e}");
-    }
+    xsref::assert_cases(
+        zeta,
+        1e-15,
+        &[
+            ((1.0 + f64::EPSILON, 1e-15), 5.503_599_627_370_504e15),
+            ((1.000_000_000_001, 1e-17), 1.000_009_999_150_220_6e17),
+        ],
+    );
 }
 
 #[test]
 fn test_zeta_negative_q() {
     // reference values from mpmath, by summing the terms with q + k < 0 directly
-    for (x, q, expected) in [
-        (4.0, -431.636_697_197_915_6, 63.992_140_081_094_475),
-        (2.0, -1e10 - 0.5, 9.869_604_400_989_358),
-        (31.0, -7.5, 1.593_135_539_215_446_3e-29),
-        (31.0, -0.500_000_000_000_000_1, 3.304_063_430_367_368e-5),
-    ] {
-        let rel = (xsf::zeta(x, q) - expected).abs() / expected.abs();
-        assert!(rel < 1e-15, "zeta({x}, {q}): rel = {rel:e}");
-    }
+    xsref::assert_cases(
+        zeta,
+        1e-15,
+        &[
+            ((4.0, -431.636_697_197_915_6), 63.992_140_081_094_475),
+            ((2.0, -1e10 - 0.5), 9.869_604_400_989_358),
+            ((31.0, -7.5), 1.593_135_539_215_446_3e-29),
+            ((31.0, -0.500_000_000_000_000_1), 3.304_063_430_367_368e-5),
+        ],
+    );
     // all terms underflow
     assert_eq!(xsf::zeta(1e300, 1.5), 0.0);
     assert_eq!(xsf::zeta(f64::INFINITY, 1.5), 0.0);
