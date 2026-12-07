@@ -697,7 +697,7 @@ fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
         if !bound.is_finite() {
             return None;
         }
-        let ratio = div_dd_one_correction(Dd::new(num), Dd::new(den));
+        let ratio = div_dd_one_correction::<false>(Dd::new(num), Dd::new(den));
         (u, v) = (1.0 - (r2 * v) * ratio, (u + twice_re * v) * ratio);
     }
     let sum = c64((u + v * re).hi, (v * im).hi);
@@ -881,7 +881,7 @@ fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
         let num = a + n;
         let den = (b + n) * Dd::new(n + 1.0);
         // One quotient correction fits the roundoff bound, with full division at a zero numerator.
-        let ratio = div_dd_one_correction(num, den);
+        let ratio = div_dd_one_correction::<false>(num, den);
         let ratio = if ratio.hi.is_nan() { num / den } else { ratio };
         term = term.mul_components(re, im).scale(ratio);
         sum = sum + term;
@@ -1581,35 +1581,50 @@ fn chgm_series_dd(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(f64, f64)> {
     chgm_sum_dd::<false>(a, b, x, x0).map(|(hg, err)| (hg.hi, err))
 }
 
-fn div_dd_one_correction(num: Dd, den: Dd) -> Dd {
-    // Leave room for both product residuals and the two quotient corrections.
+fn div_dd_one_correction<const RECIPROCAL: bool>(num: Dd, den: Dd) -> Dd {
+    // Leave room for the product residuals and the quotient correction.
     const MIN: f64 = pow2(-880);
     const MAX: f64 = f64::EPSILON / f64::MIN_POSITIVE;
-    let q = num.hi / den.hi;
+    let inv = if RECIPROCAL { den.hi.recip() } else { 0.0 };
+    let q = if RECIPROCAL {
+        num.hi * inv
+    } else {
+        num.hi / den.hi
+    };
     let range = MIN..MAX;
-    if !(range.contains(&num.hi.abs()) && range.contains(&q.abs())) {
+    if RECIPROCAL && !inv.is_normal()
+        || !(range.contains(&num.hi.abs()) && range.contains(&q.abs()))
+    {
         return Dd::NAN;
     }
     let (p, e) = two_prod(den.hi, q);
     let r = (num.hi - p) + (num.lo - (e + den.lo * q));
-    let (hi, lo) = quick_two_sum(q, r / den.hi);
+    let correction = if RECIPROCAL { r * inv } else { r / den.hi };
+    let (hi, lo) = quick_two_sum(q, correction);
     Dd { hi, lo }
 }
 
-fn mul_dd_one_residual(a: Dd, b: f64) -> Dd {
-    let (p, e) = two_prod(a.hi, b);
-    let (hi, lo) = quick_two_sum(p, e + a.lo * b);
-    Dd { hi, lo }
+fn dd_quotient_product(a: Dd, b: f64) -> Dd {
+    // The correction uses the low part directly, so the product can stay unnormalized.
+    let (hi, e) = two_prod(a.hi, b);
+    Dd {
+        hi,
+        lo: e + a.lo * b,
+    }
 }
 
 fn chgm_sum_dd<const CERTIFY: bool>(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(Dd, f64)> {
+    debug_assert!(!CERTIFY || b.lo == 0.0);
     let next_term = |t: Dd, n: f64| {
         let num = t * (a + n);
-        let den = b + n;
         if CERTIFY {
-            div_dd_one_correction(mul_dd_one_residual(num, x), mul_dd_one_residual(den, n + 1.0))
+            let (hi, lo) = two_sum(b.hi, n);
+            div_dd_one_correction::<true>(
+                dd_quotient_product(num, x),
+                dd_quotient_product(Dd { hi, lo }, n + 1.0),
+            )
         } else {
-            (num * x) / (den * (n + 1.0))
+            (num * x) / ((b + n) * (n + 1.0))
         }
     };
     hyp1f1_sum_impl::<_, false, CERTIFY>(a.hi, b.hi, x, next_term, Dd::ONE, x0.min(0.0), None)
