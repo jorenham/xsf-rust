@@ -136,11 +136,6 @@ fn maclaurin(a: f64, b: f64, c: f64, start: C64) -> Option<(C64, f64)> {
     Some((sum, n * abs_sum))
 }
 
-/// Whether `hyp2f1_continued` continues the Pfaff transform, as z is outside the unit disk about 1
-pub(super) fn continues_pfaff(z: C64) -> bool {
-    (1.0 - z).norm() > 1.0
-}
-
 // Unlike in xsf, use Taylor steps from a Maclaurin seed.
 // After any Pfaff transform, require c > 0, a positive upper parameter, and r = |1 - z| < 1.
 // Seed at min(1/2, 1 - r), capping the first term ratio at TAYLOR_STEP_RATIO for a b < 0.
@@ -153,7 +148,7 @@ fn hyp2f1_continued(
     z: C64,
     reference: Option<C64>,
 ) -> Option<(Estimate, bool)> {
-    let (power, a, b, z) = if continues_pfaff(z) {
+    let (power, a, b, z) = if (1.0 - z).norm() > 1.0 {
         // Keep at least one upper parameter positive after the transform.
         let (a, b) = if a < 0.0 && 0.0 < b && c <= b {
             (b, a)
