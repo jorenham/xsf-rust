@@ -742,9 +742,13 @@ fn test_genhyperbolic() {
     let expected = x.map(|x| 1.0 / (core::f64::consts::PI * (1.0 + x * x)));
     xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-6);
 
-    // Subnormal a^2 - b^2
-    let actual = xsf::genhyperbolic_pdf(0.0, -0.5, 2.0_f64.powi(-512), 0.0);
-    xsref::np_assert_allclose!([actual], [core::f64::consts::FRAC_1_PI], rtol = 1e-13);
+    // Subnormal a^2 - b^2, with references from Arb
+    let actual = [
+        xsf::genhyperbolic_pdf(0.0, -0.5, 2.0_f64.powi(-512), 0.0),
+        xsf::genhyperbolic_logpdf(2.0_f64.powi(537), 400.0, 7.0 * 2.0_f64.powi(-540), 0.0),
+    ];
+    let expected = [core::f64::consts::FRAC_1_PI, -376.614_353_784_893_6];
+    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-13);
 }
 
 #[test]
