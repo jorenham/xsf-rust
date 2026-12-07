@@ -634,15 +634,22 @@ fn test_von_mises_cdf() {
 
 #[test]
 fn test_geninvgauss() {
-    // (x, p, b), with the reference values from mpmath
-    let args =
-        [(0.01, 0.5, 1.0), (1.0, 0.5, 1.0), (5.0, 0.5, 1.0), (0.3, -2.5, 10.0), (7.0, 3.0, 0.25)];
+    // (x, p, b), with references from mpmath and the final case from Arb at the exact f64 inputs.
+    let args = [
+        (0.01, 0.5, 1.0),
+        (1.0, 0.5, 1.0),
+        (5.0, 0.5, 1.0),
+        (0.3, -2.5, 10.0),
+        (7.0, 3.0, 0.25),
+        (1.0, 10.0, 1e-30),
+    ];
     let logpdf = [
         -47.621_353_440_210_626,
         -0.918_938_533_204_672_8,
         -3.323_657_489_421_723,
         -4.005_586_780_467_203,
         -3.924_725_429_203_324,
+        -710.508_827_183_894_6,
     ];
     let pdf = [
         2.081_176_820_202_832e-21,
@@ -650,11 +657,15 @@ fn test_geninvgauss() {
         0.036_020_844_672_153_66,
         0.018_213_598_738_512_592,
         0.019_747_558_229_980_97,
+        2.691_144_455_467_374e-309,
     ];
     let actual = args.map(|(x, p, b)| xsf::geninvgauss_logpdf(x, p, b));
     xsref::np_assert_allclose!(&actual, &logpdf, rtol = 1e-14);
     let actual = args.map(|(x, p, b)| xsf::geninvgauss_pdf(x, p, b));
-    xsref::np_assert_allclose!(&actual, &pdf, rtol = 1e-14);
+    let n = pdf.len() - 1;
+    xsref::np_assert_allclose!(&actual[..n], &pdf[..n], rtol = 1e-14);
+    // Exponentiating a log-density near -710 amplifies its rounding error.
+    xsref::np_assert_allclose!(&actual[n..], &pdf[n..], rtol = 1.5e-13);
 
     assert_eq!(xsf::geninvgauss_logpdf(0.0, 0.5, 0.5), f64::NEG_INFINITY);
     assert_eq!(xsf::geninvgauss_pdf(0.0, 0.5, 0.5), 0.0);
@@ -665,13 +676,17 @@ fn test_geninvgauss() {
 
 #[test]
 fn test_genhyperbolic() {
-    // (x, p, a, b), with the reference values from mpmath
+    // (x, p, a, b), with references from mpmath and the last four from Arb at the exact inputs.
     let args = [
         (-3.0, 2.0, 3.0, 1.5),
         (0.0, 2.0, 3.0, 1.5),
         (1.2, 2.0, 3.0, 1.5),
         (4.0, -0.7, 0.5, -0.2),
         (-10.0, 1.0, 2.0, 0.0),
+        (1e12, 1.0, 1.0, 0.999_999_999_999_090_5),
+        (1e16, 1.0, 1.0, 0.999_999_999_999_999_9),
+        (1000.0, 1.0, 1e4, 9_999.999_999_990_905),
+        (1.0, -40.0, 0.01, 0.009_999_999_999_990_905),
     ];
     let logpdf = [
         -11.470_885_563_926_888,
@@ -679,6 +694,10 @@ fn test_genhyperbolic() {
         -0.982_289_498_087_753,
         -5.972_599_781_992_024,
         -18.825_827_120_241_21,
+        -28.635_381_924_158_843,
+        -37.847_023_594_302_26,
+        -23.515_106_933_649_818,
+        -26.793_512_213_003_332,
     ];
     let pdf = [
         1.042_936_092_158_763_5e-5,
@@ -686,11 +705,18 @@ fn test_genhyperbolic() {
         0.374_452_807_711_144_86,
         0.002_547_609_572_561_395,
         6.668_791_884_131_342e-9,
+        3.662_786_823_145_797e-13,
+        3.658_023_545_260_439e-17,
+        6.130_823_555_449_843e-11,
+        2.310_603_862_999_326_4e-12,
     ];
     let actual = args.map(|(x, p, a, b)| xsf::genhyperbolic_logpdf(x, p, a, b));
     xsref::np_assert_allclose!(&actual, &logpdf, rtol = 1e-14);
     let actual = args.map(|(x, p, a, b)| xsf::genhyperbolic_pdf(x, p, a, b));
-    xsref::np_assert_allclose!(&actual, &pdf, rtol = 1e-14);
+    let n = pdf.len() - 1;
+    xsref::np_assert_allclose!(&actual[..n], &pdf[..n], rtol = 1e-14);
+    // The final case cancels large terms in the log normalization.
+    xsref::np_assert_allclose!(&actual[n..], &pdf[n..], rtol = 2e-13);
 
     // Cauchy limit: p = -1/2, a -> 0, b = 0
     let x = [-30.0, -1.0, 0.0, 0.5, 20.0];
