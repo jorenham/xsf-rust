@@ -239,6 +239,18 @@ def test_report() -> None:
             p.unlink()
 
 
+def test_side_timeout() -> None:
+    # The limit at the cut is -pi*i, but the value at the point is +pi*i.
+    line: Line = ("log1p#c", (-2.0, -0.0))
+    value = fd._value
+
+    def offsets_time_out(name: str, args: tuple[float, ...]) -> object:
+        return value(name, args) if args == line[1] else "timeout"
+
+    with mock.patch.object(fd, "_value", side_effect=offsets_time_out):
+        assert fd._ref(line) == "timeout"
+
+
 def setup_module() -> None:
     mp.mp.dps = specs.DPS
     fd.CACHE.mkdir(parents=True, exist_ok=True)

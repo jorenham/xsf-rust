@@ -431,15 +431,17 @@ def _signs(r: accuracy.Ref, signs: list[mp.mpf]) -> accuracy.Ref:
 
 def _side(
     name: str, args: accuracy.Args, at: set[int], r: accuracy.Ref
-) -> accuracy.Ref:
+) -> accuracy.Ref | str:
     """The limit from the side of the signed zeros at `at`: the value at the smaller of two
     offsets of `SIDES` that agree (with the zero parts signed as at the larger), unless the other
     side agrees but `r`, the value at the point, does not (as at a branch point of z^TINY); else
     `r` (as near one of (1 - z)^0.01). Where the reference fails, or is the same non-real value on
-    both sides, that at the last offset."""
+    both sides, that at the last offset. A timeout at the first offset is passed on."""
     last = r
     for i, d in enumerate(SIDES):
         s = _value(name, _sided(args, at, d))
+        if s == "timeout" and not i:
+            return s
         if not _finite(s):
             return last
         if i and _agree(last, s):
@@ -472,6 +474,8 @@ def _ref(line: Line) -> accuracy.Ref | str:
         return r
     near = _sided(args, imag, TINY)
     s, t = (_value(name, _sided(near, real, d)) for d in (TINY, -TINY))
+    if "timeout" in (s, t):
+        return "timeout"
     if not isinstance(s, list) or not isinstance(t, list):
         return r
     q, u = ([mp.sign(p) for p in _mpfs(v)] for v in (s, t))
