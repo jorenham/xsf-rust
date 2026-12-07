@@ -25,8 +25,9 @@ pub fn polygamma(n: u32, x: f64) -> f64 {
         let g = sign * crate::gamma(n1p);
         let z = crate::zeta(n1p, x);
         let value = g * z;
+        let lost_range = z.abs() < f64::MIN_POSITIVE || !value.is_finite();
         // Unlike in SciPy, rescale the product when its factors lose range.
-        if (z.abs() < f64::MIN_POSITIVE || !value.is_finite()) && x > 1.0 {
+        if lost_range && x > 1.0 {
             if x.is_infinite() {
                 return sign * 0.0;
             }
@@ -36,7 +37,7 @@ pub fn polygamma(n: u32, x: f64) -> f64 {
             return sign * exp_rounded_times(lg - n1p * ln_dd(x), zeta_normalized(n1p, x).into());
         }
         // Unlike in SciPy, reflect even orders at negative half-integers (the cot term vanishes).
-        if (value == 0.0 || !value.is_finite()) && n.is_multiple_of(2) && x.fract() == -0.5 {
+        if lost_range && n.is_multiple_of(2) && x.fract() == -0.5 {
             return polygamma(n, 1.0 - x);
         }
         value
