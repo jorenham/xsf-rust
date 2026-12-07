@@ -35,7 +35,8 @@ const HYP2F1_PFAFF_MAX_LOSS: f64 = 0.01 * HYP2F1_ETHRESH;
 /// an accurate series of the Pfaff transformations, as that is often more accurate than its own
 /// estimate (empirical)
 const HYP2F1_RECIP_MAX_ERR: f64 = 1.0e-13;
-const HYP2F1_SHORT_RECIP_MAX_ERR: f64 = 4.5e-14;
+const HYP2F1_SHORT_RECIP_MAX_ERR: f64 = 3.2e-14;
+const HYP2F1_SHORT_RETRY_MAX_ERR: f64 = 4.0e-14;
 const HYP2F1_SHORT_RECIP_MAX_PARAM: f64 = 5.0;
 const GAMMA_PEAK_ERR: f64 = 1.1e-15; // Peak relative error on [-33, 33] in gamma.rs.
 /// The estimated relative error from which `hyp2f1` and the fixed-arity pFq functions return NaN:
@@ -1619,6 +1620,7 @@ fn hyp2f1_short_reciprocal(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
         return Some(sum);
     }
     // Retry the coefficients with Stirling's formula and unscaled rising factorials.
+    // The rising products shift g to Stirling's range and carry the signs of Gamma.
     let log_x = ln_dd(-x);
     let lifted = |g: Dd| {
         let n = (LGAM_STIRLING_MIN - g.hi).floor() as u32 + 1;
@@ -1635,7 +1637,7 @@ fn hyp2f1_short_reciprocal(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     let sum = uc * p + vc * q;
     let err = (ep + MACHEP) * (uc.hi * p.hi).abs() + (eq + MACHEP) * (vc.hi * q.hi).abs();
     let y = f64::from(sum * gamma(c));
-    (err < (HYP2F1_SHORT_RECIP_MAX_ERR - GAMMA_PEAK_ERR - MACHEP) * sum.hi.abs() && y.is_normal())
+    (err < (HYP2F1_SHORT_RETRY_MAX_ERR - GAMMA_PEAK_ERR - MACHEP) * sum.hi.abs() && y.is_normal())
         .then_some(y)
 }
 

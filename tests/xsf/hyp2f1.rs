@@ -453,6 +453,12 @@ fn test_hyp2f1_large_negative_x_accuracy_and_range() {
     ] {
         np_assert_allclose!([xsf::hyp2f1(a, b, c, x)], [expected], rtol = 5e-15);
     }
+    for (a, b, c, x, expected) in [
+        (-1.133, -2.210_986, 4.342, -57.479, 3.541_633_552_827_935_4),
+        (1.82, 1.948, 3.17, -15.0, 0.027_043_037_939_157_872),
+    ] {
+        np_assert_allclose!([xsf::hyp2f1(a, b, c, x)], [expected], rtol = 2e-15);
+    }
     // Preserve the legacy dispatch at the overflow and underflow midpoints.
     for (a, b, c, x, expected) in [
         (
