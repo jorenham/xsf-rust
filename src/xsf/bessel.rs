@@ -1308,19 +1308,26 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
     }
     let x = z.re.abs();
     let cut = z.re < 0.0;
-    // Unlike in xsf, continue H2 to the upper lip from J and Y at |x| (DLMF 10.11.1-2).
-    if m == 2 && cut && z.is_real() && x <= AMOS_MAX_ORDER && x > 2.0 * max_order.max(1.0) {
-        let (j, y) = bessel_jy_large_order(v, x).unwrap_or_else(|| {
-            let (h, _) = amos1(amos_hankel::<1>, c64(x, 0.0), v, 2);
-            let C64 { re, im } = h * C64::cis(x);
-            (re, im)
-        });
-        let (s, c) = (cephes_sinpi(v), cephes_cospi(v));
-        let mut value = c64((3.0 * c) * j - s * y, s * j - c * y);
+    // H2 at real z from J and Y at |x| (DLMF 10.4.3, 10.4.6, 10.11.1-2)
+    let h2_from_jy = |(j, y): (f64, f64)| {
+        let mut value = if cut {
+            let (s, c) = (cephes_sinpi(v), cephes_cospi(v));
+            c64((3.0 * c) * j - s * y, s * j - c * y)
+        } else {
+            c64(j, -y)
+        };
         if kode == 2 {
             value *= C64::cis(-x);
         }
-        return if sign < 0 { rotate(value, -v) } else { value };
+        if sign < 0 { rotate(value, -v) } else { value }
+    };
+    // Unlike in xsf, continue H2 to the upper lip from J and Y at |x| (DLMF 10.11.1-2).
+    if m == 2 && cut && z.is_real() && x <= AMOS_MAX_ORDER && x > 2.0 * max_order.max(1.0) {
+        return h2_from_jy(bessel_jy_large_order(v, x).unwrap_or_else(|| {
+            let (h, _) = amos1(amos_hankel::<1>, c64(x, 0.0), v, 2);
+            let C64 { re, im } = h * C64::cis(x);
+            (re, im)
+        }));
     }
     let axis = hankel_axis_coefficients(v, z, kode, m, sign < 0);
     let jy = axis.and_then(|_| bessel_jy_large_order(v, x));
@@ -1357,6 +1364,16 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
                     return c64(parity * re, parity * im);
                 }
             }
+        }
+        // Unlike in xsf, recover H2 from J and Y where only AMOS overflows.
+        if m == 2 && x <= 1.0 && log_leading + 0.5 * x < MAXLOG - BESSEL_Y_OVERFLOW_LOG_MARGIN {
+            let (j, y) = (cyl_bessel_j_f64(v, x), cyl_bessel_y_f64(v, x));
+            // H2_(-v)(x e^(pi i)) = e^(-2 pi i v) H2_v(x) + 2 J_v(x), without cancellation
+            return if cut && sign < 0 {
+                rotate(c64(j, -y), -2.0 * v) + 2.0 * j
+            } else {
+                h2_from_jy((j, y))
+            };
         }
     }
     set_error_and_nan(ierr_to_sferr(nz, ierr), &mut cy);

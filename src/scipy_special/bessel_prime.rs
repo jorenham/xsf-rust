@@ -1,6 +1,7 @@
 //! Derivatives of Bessel functions
 use crate::utils::neg_one_pow;
 use crate::xsf::bessel::{BesselArg, hankel_2_with_max_order};
+use crate::xsf::c64::C64;
 
 /// Translated from <https://github.com/scipy/scipy/blob/9531cc5/scipy/special/_basic.py#L803-L814>
 #[inline]
@@ -126,5 +127,13 @@ pub fn hankel_2_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Comple
     let z = z.into();
     // Continue only if all shifted orders satisfy the cutoff.
     let max_order = v.abs() + f64::from(n);
-    bessel_diff_formula(v, n, |v| hankel_2_with_max_order(v, z, max_order), -1.0)
+    let h = |v| hankel_2_with_max_order(v, z, max_order);
+    let derivative = bessel_diff_formula(v, n, h, -1.0);
+    if n == 1 && !derivative.is_finite() {
+        // Unlike in scipy, recur from the neighbour with the smaller absolute order (DLMF 10.6.2).
+        let s = v.signum();
+        s * (h(v - s) - h(v) * num_complex::Complex::from(v / C64::from(z)))
+    } else {
+        derivative
+    }
 }

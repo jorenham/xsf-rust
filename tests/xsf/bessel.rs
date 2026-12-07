@@ -78,9 +78,29 @@ fn test_hankel_2_real_cut() {
             xsf::hankel_2(1e14, c64(-3e14, 0.0)),
             c64(5.649_980_105_863_917e-8, 4.354_421_711_046_406_5e-8),
         ),
+        (
+            xsf::hankel_2(1.5, -3e-206),
+            xsf::hankel_2(1.5, c64(-3e-206, 0.0)),
+            c64(-1.535_529_553_205_935_3e308, -1.381_976_597_885_34e-309),
+        ),
+        (
+            xsf::hankel_2(-1.25, -2.5e-247),
+            xsf::hankel_2(-1.25, c64(-2.5e-247, 0.0)),
+            c64(1.227_534_465_793_119_3e308, -2.074_466_469_521_92e-309),
+        ),
+        (
+            xsf::hankel_2(-1.25, -2e-247),
+            xsf::hankel_2(-1.25, c64(-2e-247, 0.0)),
+            c64(1.622_449_586_265_635_3e308, -1.569_527_405_367_037e-309),
+        ),
+        (
+            xsf::hankel_2(-1.25, 2e-247),
+            xsf::hankel_2(-1.25, c64(2e-247, 0.0)),
+            c64(-1.147_245_104_581_739_2e308, -1.147_245_104_581_739_2e308),
+        ),
     ] {
         assert_eq!(actual, upper);
-        assert!((actual - expected).norm() <= 1e-13 * expected.norm(), "{actual} vs {expected}");
+        np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 1e-13);
     }
 }
 
@@ -102,6 +122,31 @@ fn test_hankel_1_prime_real_cut() {
 #[test]
 fn test_hankel_2_prime_real_cut() {
     check_hankel_cut(|v, x| xsf::hankel_2_prime(v, x, 2), |v, z| xsf::hankel_2_prime(v, z, 2));
+
+    // Arb
+    for (actual, upper, expected) in [
+        (
+            xsf::hankel_2_prime(-46.0, -9e-6, 1),
+            xsf::hankel_2_prime(-46.0, c64(-9e-6, 0.0), 1),
+            c64(-3.110_588_183_237_966_6e-297, 1.743_418_607_899_117_6e308),
+        ),
+        (
+            xsf::hankel_2_prime(0.75, -6e-177, 1),
+            xsf::hankel_2_prime(0.75, c64(-6e-177, 0.0), 1),
+            c64(8.505_267_886_261_661e307, -8.505_267_886_261_661e307),
+        ),
+        (
+            xsf::hankel_2_prime(0.92, -2.3e-161, 1),
+            xsf::hankel_2_prime(0.92, c64(-2.3e-161, 0.0), 1),
+            c64(3.865_102_509_316_239_4e307, -1.505_358_038_173_090_2e308),
+        ),
+    ] {
+        assert_eq!(actual, upper);
+        np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 1e-13);
+    }
+    let actual = xsf::hankel_2_prime(0.92, c64(1.4e-161, 1.9e-161), 1);
+    let expected = c64(-1.441_532_596_385_681_6e308, 3.312_685_320_124_485_5e307);
+    np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 1e-13);
 }
 
 #[test]
