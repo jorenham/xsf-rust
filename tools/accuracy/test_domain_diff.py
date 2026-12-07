@@ -65,6 +65,15 @@ class TestDomainDiff(unittest.TestCase):
                         ),
                         "e" in flags,
                     )
+            # one f32 ulp is not large, but 2^13 of them are
+            spec = specs.BY_NAME["expit#f32"]
+            for h, flags in ((1 + 2.0**-23, ""), (1 + 2.0**-10, "e")):
+                with self.subTest(f32=h):
+                    n = len(spec.domains)
+                    outputs.update({base: [1.0] * n, head: [h] * n})
+                    references.return_value = [REF]
+                    result = domain_diff.compare(spec, [base, head], pool, opts)
+                    self.assertEqual(result.rows[0][-1], flags)
 
     def test_reference_sample_is_stable(self) -> None:
         base, head = Path("base"), Path("head")

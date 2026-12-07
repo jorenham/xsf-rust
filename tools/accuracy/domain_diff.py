@@ -33,8 +33,9 @@ Exit with 1 if a domain has
   domain fails whatever the gains in the others, but a few losses among many gains do not
   (the inputs of one Sobol net are not independent),
 - (d) a new panic,
-- (e) a sampled pair with a finite head error above `LARGE_ERROR` and at least `LARGE_FACTOR`
-  times the base error, or with base error below 1 and head error at least 1,
+- (e) a sampled pair with a finite head error above `LARGE_ERROR` (for f32, as many f32
+  epsilons) and at least `LARGE_FACTOR` times the base error, or with base error below 1 and
+  head error at least 1,
 - (f) a base `None` and a head NaN.
 
 Otherwise exit with 2 if a comparison could not be made: a spec was skipped (a revision that
@@ -95,6 +96,7 @@ import mpmath as mp
 import numpy as np
 import scipy
 import specs
+from binary32 import F32_EPS
 from fuzz_diff import Value
 from scipy.stats import qmc
 
@@ -548,10 +550,14 @@ def compare(
         better = sum(k == "improved" for k in kinds.values())
         worse_ids = [i for i, k in kinds.items() if k == "regressed"]
         worse = len(worse_ids)
+        # (as a multiple of the format's epsilon)
+        large_error = LARGE_ERROR * (
+            F32_EPS / sys.float_info.epsilon if spec.f32 else 1
+        )
         large = [
             i
             for i, (eb, eh) in sampled.items()
-            if LARGE_ERROR < eh < math.inf and eh >= LARGE_FACTOR * eb or eh >= 1 > eb
+            if large_error < eh < math.inf and eh >= LARGE_FACTOR * eb or eh >= 1 > eb
         ]
         # inputs without a reference could vote for either side, except a side that is NaN or a
         # panic, whose error is infinite: a loss must hold if they all got better, and the domain
