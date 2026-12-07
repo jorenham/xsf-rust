@@ -20,9 +20,7 @@ use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, pow2};
 use crate::xsf::bessel::{bessel_k_ln, cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MINLOG;
-use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_prod, two_sum,
-};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     ZETA, betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum, incbet_pseries_sum_to, lgam,
@@ -2128,21 +2126,15 @@ pub fn geninvgauss_pdf(x: f64, p: f64, b: f64) -> f64 {
     geninvgauss_logpdf(x, p, b).exp()
 }
 
-/// Whether `t1 = u * v` rounded, for a product below 2^-1022 and `min(u, v)` below 2^-511
-fn product_rounded(u: f64, v: f64, t1: f64) -> bool {
-    // From 2^-968 up, the scaled product and its residual are exact.
-    let scale = pow2(106);
-    let (scaled, residual) = two_prod(u.min(v) * scale, u.max(v));
-    residual != 0.0 || scaled != t1 * scale
-}
-
 fn genhyperbolic_log_norming_constant(p: f64, a: f64, b: f64) -> f64 {
     let (u, v) = (a + b, a - b);
     let t1 = u * v;
-    // Unlike in xsf, take the factors apart when only their product is subnormal and rounded.
-    let root = (t1 < f64::MIN_POSITIVE && product_rounded(u, v, t1)).then(|| u.sqrt() * v.sqrt());
-    let (ln_t1, t5) = match root {
-        Some(root) if root >= f64::MIN_POSITIVE => (u.ln() + v.ln(), root),
+    // Unlike in xsf, keep the relative precision of a subnormal product. Scaled by 2^1022, it is
+    // normal whenever its root is.
+    let scaled =
+        (u > 0.0 && v > 0.0 && t1 < f64::MIN_POSITIVE).then(|| u.min(v) * pow2(1022) * u.max(v));
+    let (ln_t1, t5) = match scaled {
+        Some(s) if s >= f64::MIN_POSITIVE => ((ln_dd(u) + ln_dd(v)).hi, s.sqrt() * pow2(-511)),
         _ => (t1.ln(), t1.sqrt()),
     };
     let t2 = p * 0.5 * ln_t1;
