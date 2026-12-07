@@ -62,46 +62,31 @@ fn test_hankel_2_real_cut() {
     check_hankel_cut(xsf::hankel_2, xsf::hankel_2);
 
     // Arb at the exact binary64 inputs, using Debye for the large-order row.
-    for (actual, upper, expected) in [
-        (
-            xsf::hankel_2(-49.7, -676.0),
-            xsf::hankel_2(-49.7, c64(-676.0, 0.0)),
-            c64(0.000_720_414_960_908_410_7, -0.005_685_544_463_104_944),
-        ),
-        (
-            xsf::hankel_2_prime(40.8, -675.0, 2),
-            xsf::hankel_2_prime(40.8, c64(-675.0, 0.0), 2),
-            c64(-0.006_376_775_840_180_609, -0.017_829_822_164_995_994),
-        ),
-        (
-            xsf::hankel_2(1e14, -3e14),
-            xsf::hankel_2(1e14, c64(-3e14, 0.0)),
-            c64(5.649_980_105_863_917e-8, 4.354_421_711_046_406_5e-8),
-        ),
-        (
-            xsf::hankel_2(1.5, -3e-206),
-            xsf::hankel_2(1.5, c64(-3e-206, 0.0)),
-            c64(-1.535_529_553_205_935_3e308, -1.381_976_597_885_34e-309),
-        ),
-        (
-            xsf::hankel_2(-1.25, -2.5e-247),
-            xsf::hankel_2(-1.25, c64(-2.5e-247, 0.0)),
-            c64(1.227_534_465_793_119_3e308, -2.074_466_469_521_92e-309),
-        ),
-        (
-            xsf::hankel_2(-1.25, -2e-247),
-            xsf::hankel_2(-1.25, c64(-2e-247, 0.0)),
-            c64(1.622_449_586_265_635_3e308, -1.569_527_405_367_037e-309),
-        ),
-        (
-            xsf::hankel_2(-1.25, 2e-247),
-            xsf::hankel_2(-1.25, c64(2e-247, 0.0)),
-            c64(-1.147_245_104_581_739_2e308, -1.147_245_104_581_739_2e308),
-        ),
-    ] {
-        assert_eq!(actual, upper);
-        np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 1e-13);
-    }
+    xsref::assert_cases(
+        |(v, x)| {
+            let h = xsf::hankel_2(v, x);
+            assert_eq!(h, xsf::hankel_2(v, c64(x, 0.0)));
+            [h.re, h.im]
+        },
+        1e-13,
+        &[
+            ((-49.7, -676.0), [0.000_720_414_960_908_410_7, -0.005_685_544_463_104_944]),
+            ((1e14, -3e14), [5.649_980_105_863_917e-8, 4.354_421_711_046_406_5e-8]),
+            ((1.5, -3e-206), [-1.535_529_553_205_935_3e308, -1.381_976_597_885_34e-309]),
+            ((-1.25, -2.5e-247), [1.227_534_465_793_119_3e308, -2.074_466_469_521_92e-309]),
+            ((-1.25, -2e-247), [1.622_449_586_265_635_3e308, -1.569_527_405_367_037e-309]),
+            ((-1.25, 2e-247), [-1.147_245_104_581_739_2e308, -1.147_245_104_581_739_2e308]),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, x)| {
+            let h = xsf::hankel_2_prime(v, x, 2);
+            assert_eq!(h, xsf::hankel_2_prime(v, c64(x, 0.0), 2));
+            [h.re, h.im]
+        },
+        1e-13,
+        &[((40.8, -675.0), [-0.006_376_775_840_180_609, -0.017_829_822_164_995_994])],
+    );
 }
 
 #[test]
@@ -124,29 +109,30 @@ fn test_hankel_2_prime_real_cut() {
     check_hankel_cut(|v, x| xsf::hankel_2_prime(v, x, 2), |v, z| xsf::hankel_2_prime(v, z, 2));
 
     // Arb
-    for (actual, upper, expected) in [
-        (
-            xsf::hankel_2_prime(-46.0, -9e-6, 1),
-            xsf::hankel_2_prime(-46.0, c64(-9e-6, 0.0), 1),
-            c64(-3.110_588_183_237_966_6e-297, 1.743_418_607_899_117_6e308),
-        ),
-        (
-            xsf::hankel_2_prime(0.75, -6e-177, 1),
-            xsf::hankel_2_prime(0.75, c64(-6e-177, 0.0), 1),
-            c64(8.505_267_886_261_661e307, -8.505_267_886_261_661e307),
-        ),
-        (
-            xsf::hankel_2_prime(0.92, -2.3e-161, 1),
-            xsf::hankel_2_prime(0.92, c64(-2.3e-161, 0.0), 1),
-            c64(3.865_102_509_316_239_4e307, -1.505_358_038_173_090_2e308),
-        ),
-    ] {
-        assert_eq!(actual, upper);
-        np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 1e-13);
-    }
-    let actual = xsf::hankel_2_prime(0.92, c64(1.4e-161, 1.9e-161), 1);
-    let expected = c64(-1.441_532_596_385_681_6e308, 3.312_685_320_124_485_5e307);
-    np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 1e-13);
+    xsref::assert_cases(
+        |(v, x)| {
+            let h = xsf::hankel_2_prime(v, x, 1);
+            assert_eq!(h, xsf::hankel_2_prime(v, c64(x, 0.0), 1));
+            [h.re, h.im]
+        },
+        1e-13,
+        &[
+            ((-46.0, -9e-6), [-3.110_588_183_237_966_6e-297, 1.743_418_607_899_117_6e308]),
+            ((0.75, -6e-177), [8.505_267_886_261_661e307, -8.505_267_886_261_661e307]),
+            ((0.92, -2.3e-161), [3.865_102_509_316_239_4e307, -1.505_358_038_173_090_2e308]),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, z)| {
+            let h = xsf::hankel_2_prime(v, z, 1);
+            [h.re, h.im]
+        },
+        1e-13,
+        &[(
+            (0.92, c64(1.4e-161, 1.9e-161)),
+            [-1.441_532_596_385_681_6e308, 3.312_685_320_124_485_5e307],
+        )],
+    );
 }
 
 #[test]
@@ -165,9 +151,11 @@ fn test_bessel_signed_zero() {
 
 #[test]
 fn test_bessel_j_small_x() {
-    let expected = -0.019_793_445_467_583_23; // Arb
-    let actual = xsf::bessel_j(11.0, -7.75);
-    np_assert_allclose!([actual], [expected], rtol = 5e-16);
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_j(v, x),
+        5e-16,
+        &[((11.0, -7.75), -0.019_793_445_467_583_23)], // Arb
+    );
 }
 
 #[test]
@@ -184,9 +172,12 @@ fn test_bessel_j0_rounds_to_one() {
 fn test_bessel_y0_tiny() {
     let x = 2.0_f64.powi(-28);
     let above = x.next_up();
-    let actual = [xsf::bessel_y0(x), xsf::bessel_y0(above)];
-    let expected = [-12.429_397_903_657_176; 2]; // Arb
-    np_assert_allclose!(&actual, &expected, rtol = 2e-16);
+    // Arb
+    xsref::assert_cases(
+        xsf::bessel_y0,
+        2e-16,
+        &[(x, -12.429_397_903_657_176), (above, -12.429_397_903_657_176)],
+    );
 }
 
 #[test]
@@ -265,17 +256,22 @@ fn test_bessel_y_and_k_signed_small_argument_overflow() {
 
 #[test]
 fn test_bessel_y_c64_positive_axis_overflow_recovery() {
-    for (v, x, expected, imaginary_zero) in [
-        (10.0, 1e-30, -1.182_804_904_943_348_4e308, 0.0_f64),
-        (-10.0, 1e-30, -1.182_804_904_943_348_4e308, 0.0_f64),
-        (-9.0, 3.4e-34, 1.082_256_887_469_868_4e308, -0.0_f64),
-    ] {
-        for im in [0.0_f64, -0.0] {
-            let y = xsf::bessel_y(v, c64(x, im));
-            assert!((y.re / expected - 1.0).abs() < 8.0 * f64::EPSILON);
-            assert_eq!(y.im.to_bits(), imaginary_zero.to_bits());
-        }
-    }
+    let large = 1.182_804_904_943_348_4e308;
+    xsref::assert_cases(
+        |(v, z)| {
+            let y = xsf::bessel_y(v, z);
+            [y.re, y.im]
+        },
+        1.6e-15,
+        &[
+            ((10.0, c64(1e-30, 0.0)), [-large, 0.0]),
+            ((10.0, c64(1e-30, -0.0)), [-large, 0.0]),
+            ((-10.0, c64(1e-30, 0.0)), [-large, 0.0]),
+            ((-10.0, c64(1e-30, -0.0)), [-large, 0.0]),
+            ((-9.0, c64(3.4e-34, 0.0)), [1.082_256_887_469_868_4e308, -0.0]),
+            ((-9.0, c64(3.4e-34, -0.0)), [1.082_256_887_469_868_4e308, -0.0]),
+        ],
+    );
     let overflow = xsf::bessel_y(10.0, c64(9e-31, 0.0));
     assert_eq!(overflow, c64(f64::NEG_INFINITY, 0.0));
 
@@ -293,22 +289,28 @@ fn test_bessel_y_c64_positive_axis_overflow_recovery() {
 fn test_bessel_y_c64_axis_continuation() {
     let large = 1.182_804_904_943_348_4e308;
     let small = 2.691_144_455_467_36e-310;
-    for v in [10.0, -10.0] {
-        for zero in [0.0, -0.0] {
-            for (z, re, im) in [
-                (c64(-1e-30, zero), -large, 2.0 * small),
-                (c64(zero, 1e-30), large, -small),
-                (c64(zero, -1e-30), large, small),
-            ] {
-                let y = xsf::bessel_y(v, z);
-                assert!((y.re / re - 1.0).abs() < 2e-14);
-                assert!((y.im / im - 1.0).abs() < 2e-14);
-            }
-        }
-    }
-    let y = xsf::bessel_y(-9.0, c64(0.0, -3.4e-34));
-    assert!((y.re / 3.267_963_968_722_4e-310 - 1.0).abs() < 2e-14);
-    assert!((y.im / 1.082_256_887_469_868_4e308 - 1.0).abs() < 2e-14);
+    xsref::assert_cases(
+        |(v, z)| {
+            let y = xsf::bessel_y(v, z);
+            [y.re, y.im]
+        },
+        2e-14,
+        &[
+            ((10.0, c64(-1e-30, 0.0)), [-large, 2.0 * small]),
+            ((10.0, c64(0.0, 1e-30)), [large, -small]),
+            ((10.0, c64(0.0, -1e-30)), [large, small]),
+            ((10.0, c64(-1e-30, -0.0)), [-large, 2.0 * small]),
+            ((10.0, c64(-0.0, 1e-30)), [large, -small]),
+            ((10.0, c64(-0.0, -1e-30)), [large, small]),
+            ((-10.0, c64(-1e-30, 0.0)), [-large, 2.0 * small]),
+            ((-10.0, c64(0.0, 1e-30)), [large, -small]),
+            ((-10.0, c64(0.0, -1e-30)), [large, small]),
+            ((-10.0, c64(-1e-30, -0.0)), [-large, 2.0 * small]),
+            ((-10.0, c64(-0.0, 1e-30)), [large, -small]),
+            ((-10.0, c64(-0.0, -1e-30)), [large, small]),
+            ((-9.0, c64(0.0, -3.4e-34)), [3.267_963_968_722_4e-310, 1.082_256_887_469_868_4e308]),
+        ],
+    );
 }
 
 #[test]
@@ -337,34 +339,32 @@ xsref::tests! {
 #[test]
 fn test_bessel_i_ln() {
     // Arb at the exact binary64 inputs.
-    for (v, x, expected) in [
-        (0.0, 1e-8, 2.5e-17),
-        (1e-10, 1e-4, 1.567_372_809_415_816e-9),
-        (19.8, 14.19, -0.634_740_256_423_614_5),
-        (49.75, 35.0, 0.623_801_149_557_286_8),
-        (50.25, 35.0, 0.043_194_691_742_91),
-        (35.3, 89.65, 79.584_212_859_608_07),
-        (0.75, 720.0, 715.791_218_695_998_5),
-        (200.0, 1.0, -1_001.860_179_527_129_2),
-        (200.0, DENORM_MIN, -149_889.875_807_580_65),
-        (1e4, 5_000.0, -3_261.594_762_623_256_4),
-        (1.2e5, 9e4, 18_159.647_225_951_536),
-        (49.5, 1e300, 1e300),
-        (50.0, 1e300, 1e300),
-        (-0.5, 0.1, 0.930_492_882_673_941_9),
-        (-1.5, 1.2, -7.766_480_375_523_915),
-        (-50.5, 1e-310, 36_227.348_089_044_935),
-        (-50.5, 1e308, 1e308),
-        (-125.7, 83.44, -11.242_555_273_174_945),
-        (-201.5, 138.0, 4.309_023_257_962_876),
-        (-8.0, -3.125, -6.766_602_027_353_311),
-    ] {
-        let actual = xsf::bessel_i_ln(v, x);
-        assert!(
-            (actual - expected).abs() <= 4.0 * f64::EPSILON * expected.abs(),
-            "bessel_i_ln({v}, {x}) = {actual}, expected {expected}"
-        );
-    }
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_i_ln(v, x),
+        8.8e-16,
+        &[
+            ((0.0, 1e-8), 2.5e-17),
+            ((1e-10, 1e-4), 1.567_372_809_415_816e-9),
+            ((19.8, 14.19), -0.634_740_256_423_614_5),
+            ((49.75, 35.0), 0.623_801_149_557_286_8),
+            ((50.25, 35.0), 0.043_194_691_742_91),
+            ((35.3, 89.65), 79.584_212_859_608_07),
+            ((0.75, 720.0), 715.791_218_695_998_5),
+            ((200.0, 1.0), -1_001.860_179_527_129_2),
+            ((200.0, DENORM_MIN), -149_889.875_807_580_65),
+            ((1e4, 5_000.0), -3_261.594_762_623_256_4),
+            ((1.2e5, 9e4), 18_159.647_225_951_536),
+            ((49.5, 1e300), 1e300),
+            ((50.0, 1e300), 1e300),
+            ((-0.5, 0.1), 0.930_492_882_673_941_9),
+            ((-1.5, 1.2), -7.766_480_375_523_915),
+            ((-50.5, 1e-310), 36_227.348_089_044_935),
+            ((-50.5, 1e308), 1e308),
+            ((-125.7, 83.44), -11.242_555_273_174_945),
+            ((-201.5, 138.0), 4.309_023_257_962_876),
+            ((-8.0, -3.125), -6.766_602_027_353_311),
+        ],
+    );
 }
 
 #[test]
@@ -402,28 +402,30 @@ fn test_bessel_i_ln_special_values() {
     assert_eq!(f(-2.0, -inf), inf);
     assert_eq!(f(-3.5, inf), inf);
     assert_eq!(f(f64::MAX, 1.0), -inf);
-    for (v, x) in [
-        (3.0, -1.0),
-        (0.5, -1.0),
-        (3.0, -inf),
-        (-1.5, 1.0),
-        (-51.5, 34.0),
-        (f64::NAN, 1.0),
-        (1.0, f64::NAN),
-        (inf, 1.0),
-        (-inf, 1.0),
-    ] {
-        assert!(f(v, x).is_nan(), "bessel_i_ln({v}, {x})");
-    }
+    xsref::assert_nan(
+        |(v, x)| f(v, x),
+        &[
+            (3.0, -1.0),
+            (0.5, -1.0),
+            (3.0, -inf),
+            (-1.5, 1.0),
+            (-51.5, 34.0),
+            (f64::NAN, 1.0),
+            (1.0, f64::NAN),
+            (inf, 1.0),
+            (-inf, 1.0),
+        ],
+    );
 }
 
 #[test]
 fn test_bessel_i_near_negative_integer() {
     // mpmath: besseli(-2.0000000000000004, 1e-150) = 1.7763568394005238e285
-    let (v, x) = (-2.000_000_000_000_000_4, 1e-150);
-    let actual = [xsf::bessel_ie(v, x), xsf::bessel_i(v, c64(x, 0.0)).re];
-    let expected = [1.776_356_839_400_523_8e285; 2];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-14);
+    xsref::assert_cases(
+        |(v, x)| [xsf::bessel_ie(v, x), xsf::bessel_i(v, c64(x, 0.0)).re],
+        1e-14,
+        &[((-2.000_000_000_000_000_4, 1e-150), [1.776_356_839_400_523_8e285; 2])],
+    );
 }
 
 #[test]
@@ -474,18 +476,20 @@ fn test_bessel_i_complex_reflection_mixed_overflow() {
     let i = xsf::bessel_i(v, z);
     let ie = xsf::bessel_ie(v, z);
     assert_eq!(i.im, f64::INFINITY);
-    np_assert_allclose!(
+    xsref::assert_close(
         [i.re, ie.re, ie.im],
         [-4.108_401_784_055_813e307, -1.511_396_552_426_209_1e307, 1.717_602_088_105_484_9e308],
-        rtol = 1e-12
+        1e-12,
+        (v, z),
     );
 }
 
 #[test]
 fn test_bessel_ie_complex_reflection_real_axis() {
-    let ie = xsf::bessel_ie(-151.000_000_000_000_03, c64(0.85, 0.0));
+    let (v, z) = (-151.000_000_000_000_03, c64(0.85, 0.0));
+    let ie = xsf::bessel_ie(v, z);
     assert_eq!(ie.im, 0.0);
-    np_assert_allclose!([ie.re], [-8.997_915_244_028_918e304], rtol = 1e-12);
+    xsref::assert_close(ie.re, -8.997_915_244_028_918e304, 1e-12, (v, z));
 }
 
 #[test]
@@ -521,12 +525,16 @@ fn test_bessel_i_complex_reflection_overflow_signs() {
 #[test]
 fn test_bessel_miller_normalization() {
     // 2 < |z| < 21.8, where AMOS uses the Miller algorithm; Arb references
-    let actual = [xsf::bessel_j(-0.3, c64(14.0, 3.0)), xsf::bessel_i(0.3, c64(18.2, 0.5))];
-    let expected = [
-        c64(0.732_258_715_423_858, -1.985_838_727_686_285_7),
-        c64(6_659_440.736_169_231, 3_519_109.449_188_194_2),
-    ];
-    np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_j(v, z),
+        1e-15,
+        &[((-0.3, c64(14.0, 3.0)), c64(0.732_258_715_423_858, -1.985_838_727_686_285_7))],
+    );
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_i(v, z),
+        1e-15,
+        &[((0.3, c64(18.2, 0.5)), c64(6_659_440.736_169_231, 3_519_109.449_188_194_2))],
+    );
 }
 
 #[test]
@@ -534,14 +542,15 @@ fn test_bessel_i_small_x_k_overflow() {
     // mpmath: besseli(46.408, 9.696e-6) = 8.8291863067264228e-306,
     // besseli(-40.00000109418565, 4.4076818963921526e-7) = 4.1828779773220576e306, and
     // besseli(-48.000001, 9.813429518583089e-6) = 1.7976931348622338e308
-    let actual = [
-        xsf::bessel_i(46.408, 9.696e-6),
-        xsf::bessel_i(-40.000_001_094_185_65, 4.407_681_896_392_152_6e-7),
-        xsf::bessel_i(-48.000_001, 9.813_429_518_583_089e-6),
-    ];
-    let expected =
-        [8.829_186_306_726_423e-306, 4.182_877_977_322_057_6e306, 1.797_693_134_862_233_8e308];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-14);
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_i(v, x),
+        1e-14,
+        &[
+            ((46.408, 9.696e-6), 8.829_186_306_726_423e-306),
+            ((-40.000_001_094_185_65, 4.407_681_896_392_152_6e-7), 4.182_877_977_322_057_6e306),
+            ((-48.000_001, 9.813_429_518_583_089e-6), 1.797_693_134_862_233_8e308),
+        ],
+    );
 
     // mpmath: besseli(-3.000053769783958, 0.5818348207903663) = 1.8e-19 (cancellation, not overflow)
     let i = xsf::bessel_i(-3.000_053_769_783_958, 0.581_834_820_790_366_3);
@@ -552,28 +561,27 @@ fn test_bessel_i_small_x_k_overflow() {
 fn test_bessel_i_large_v_vanishing_term() {
     // Arb: I_v(x) where u_1(t) = 0 (x = |v| sqrt(2/3)) or u_2(t) = 0 (x = 1.921 |v| or
     // x = 0.1157 |v|, where K_v dominates I_{-v}) in the uniform asymptotic expansion
-    let actual = [
-        xsf::bessel_i(100.0, 81.649_658_092_772_6),
-        xsf::bessel_i(-100.5, 82.057_906_383_236_47),
-        xsf::bessel_i(1000.0, 816.496_580_927_726_1),
-        xsf::bessel_i(100.0, 192.102_108_828_307_14),
-        xsf::bessel_i(-70.5, 8.155_385_051_326_476),
-    ];
-    let expected = [
-        6_392_289_838.263_86,
-        7_258_961_449.952_213,
-        4.441_674_522_431_231e110,
-        6.238_986_295_989_078e70,
-        3.311_216_933_797_801_6e55,
-    ];
-    np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_i(v, x),
+        1e-15,
+        &[
+            ((100.0, 81.649_658_092_772_6), 6_392_289_838.263_86),
+            ((-100.5, 82.057_906_383_236_47), 7_258_961_449.952_213),
+            ((1000.0, 816.496_580_927_726_1), 4.441_674_522_431_231e110),
+            ((100.0, 192.102_108_828_307_14), 6.238_986_295_989_078e70),
+            ((-70.5, 8.155_385_051_326_476), 3.311_216_933_797_801_6e55),
+        ],
+    );
 }
 
 #[test]
 fn test_bessel_i_large_v_cancellation() {
     // Arb: the terms of v eta in the uniform asymptotic expansion are large and cancel
-    let actual = xsf::bessel_i(2277.875, 1606.5);
-    np_assert_allclose!(&[actual], &[2.522_847_039_973_749_8e72], rtol = 1e-15);
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_i(v, x),
+        1e-15,
+        &[((2277.875, 1606.5), 2.522_847_039_973_749_8e72)],
+    );
 }
 
 #[test]
@@ -589,25 +597,19 @@ fn test_bessel_i_huge_v_laplace_limit() {
 #[test]
 fn test_bessel_i_large_v_near_overflow() {
     // mpmath: besseli(v, x), where e^(v eta) or e^(-v eta) of the uniform expansion overflows
-    let actual = [
-        xsf::bessel_i(151.25, 725.75),
-        xsf::bessel_i(-110.325, 0.128),
-        xsf::bessel_i(60.0, 716.0),
-        xsf::bessel_i(-60.5, 716.0),
-        xsf::bessel_i(4000.0, 3_066.106_224),
-        xsf::bessel_i(2081.0, -1_810.018_939_996_028_6),
-        xsf::bessel_i(-1_770.246_227_066_590_8, 1_611.000_032_729_132),
-    ];
-    let expected = [
-        3.426_801_707_970_078_3e306,
-        9.211_668_616_148_808e307,
-        1.087_560_322_184_507_3e308,
-        1.042_772_683_333_504_7e308,
-        1.797_692_243_068_206_4e308,
-        -8.596_940_648_747_34e306,
-        2.391_964_268_782_783e307,
-    ];
-    np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_i(v, x),
+        1e-15,
+        &[
+            ((151.25, 725.75), 3.426_801_707_970_078_3e306),
+            ((-110.325, 0.128), 9.211_668_616_148_808e307),
+            ((60.0, 716.0), 1.087_560_322_184_507_3e308),
+            ((-60.5, 716.0), 1.042_772_683_333_504_7e308),
+            ((4000.0, 3_066.106_224), 1.797_692_243_068_206_4e308),
+            ((2081.0, -1_810.018_939_996_028_6), -8.596_940_648_747_34e306),
+            ((-1_770.246_227_066_590_8, 1_611.000_032_729_132), 2.391_964_268_782_783e307),
+        ],
+    );
     // mpmath: 1.1e310
     assert_eq!(xsf::bessel_i(100.0, 725.0), f64::INFINITY);
 }
@@ -635,23 +637,27 @@ fn test_bessel_amos_underflow() {
     // besselj(5, -2.9e-60) = -5.341445052083332e-302,
     // besseli(46.408, 9.696e-6) exp(-9.696e-6) = 8.829100699351018e-306, and
     // besseli(155.25, 1.25) exp(-1.25) = 3.4698644197170413e-307
-    let actual = [
-        xsf::bessel_j(7.3156, 1.19e-41),
-        xsf::bessel_je(7.3156, 1.19e-41),
-        xsf::bessel_j(-43.0, 4.4e-6),
-        xsf::bessel_j(5.0, -2.9e-60),
-        xsf::bessel_ie(46.408, 9.696e-6),
-        xsf::bessel_ie(155.25, 1.25),
-    ];
-    let expected = [
-        2.687_293_555_509_464_2e-306,
-        2.687_293_555_509_464_2e-306,
-        -8.770_585_860_904_835e-297,
-        -5.341_445_052_083_332e-302,
-        8.829_100_699_351_018e-306,
-        3.469_864_419_717_041_3e-307,
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-12);
+    xsref::assert_cases(
+        |(v, x)| [xsf::bessel_j(v, x), xsf::bessel_je(v, x)],
+        1e-12,
+        &[((7.3156, 1.19e-41), [2.687_293_555_509_464_2e-306; 2])],
+    );
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_j(v, x),
+        1e-12,
+        &[
+            ((-43.0, 4.4e-6), -8.770_585_860_904_835e-297),
+            ((5.0, -2.9e-60), -5.341_445_052_083_332e-302),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_ie(v, x),
+        1e-12,
+        &[
+            ((46.408, 9.696e-6), 8.829_100_699_351_018e-306),
+            ((155.25, 1.25), 3.469_864_419_717_041_3e-307),
+        ],
+    );
 
     // an AMOS 0 from cancellation (not underflow), where cephes is NaN
     assert!(xsf::bessel_j(-782.299_556_217_053_6, 794.671_828_363_666_9).is_finite());
@@ -689,28 +695,34 @@ fn test_bessel_jy_negative_order_overflow() {
     assert_eq!(xsf::bessel_je(-10.25, 1e-100), inf);
     assert_eq!(xsf::bessel_y(-200.5, 1.0), 0.0);
     assert_eq!(xsf::bessel_j(-1611.5, 200.0), -inf);
-    let j = xsf::bessel_j(-10.001, 1e-30);
-    np_assert_allclose!(&[j], &[3.993_385_638_016_181e305], rtol = 1e-13);
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_j(v, x),
+        1e-13,
+        &[((-10.001, 1e-30), 3.993_385_638_016_181e305)],
+    );
 }
 
 #[test]
 fn test_bessel_j_c64_below_amos_underflow() {
     // Arb, where AMOS underflows to 0 below about 4e-305
-    let actual = [
-        xsf::bessel_j(63.886_764_526_367_19, c64(0.000_550_286_553_334_444_8, 0.0)),
-        xsf::bessel_j(84.0, c64(0.011_950_606_943_212_828, -0.008_524_519_721_266_655)),
-        xsf::bessel_j(10.5, c64(-1e-29, -0.0)),
-        xsf::bessel_j(171.0, c64(-2.0, 0.0)),
-    ];
-    let expected = [
-        c64(4.328_973e-317, 0.0),
-        c64(-3.286_018_720_031_373e-307, -1.537_688_140_498_833_6e-306),
-        c64(0.0, 1.835_097_48e-315),
-        c64(-8.011_187_278_898_1e-310, 0.0),
-    ];
-    np_assert_allclose!(&actual, &expected, rtol = 1e-12);
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_j(v, z),
+        1e-12,
+        &[
+            (
+                (63.886_764_526_367_19, c64(0.000_550_286_553_334_444_8, 0.0)),
+                c64(4.328_973e-317, 0.0),
+            ),
+            (
+                (84.0, c64(0.011_950_606_943_212_828, -0.008_524_519_721_266_655)),
+                c64(-3.286_018_720_031_373e-307, -1.537_688_140_498_833_6e-306),
+            ),
+            ((10.5, c64(-1e-29, -0.0)), c64(0.0, 1.835_097_48e-315)),
+            ((171.0, c64(-2.0, 0.0)), c64(-8.011_187_278_898_1e-310, 0.0)),
+        ],
+    );
     // exactly 0 on the real axis, also past the overflow of `Gamma(v + 1)`
-    assert_eq!(actual[3].im, 0.0);
+    assert_eq!(xsf::bessel_j(171.0, c64(-2.0, 0.0)).im, 0.0);
 }
 
 #[test]
@@ -729,17 +741,15 @@ fn test_bessel_j_power_series_overflow_sign() {
 #[test]
 fn test_bessel_ie_negative_order_large_imag() {
     // mpmath (dps = 50): besseli(-7.25, 1e9j), besseli(-0.5, 1e9j), and besseli(-7.25, 1e8j)
-    let actual = [
-        xsf::bessel_ie(-7.25, c64(0.0, 1e9)),
-        xsf::bessel_ie(-0.5, c64(0.0, 1e9)),
-        xsf::bessel_ie(-7.25, c64(0.0, 1e8)),
-    ];
-    let expected = [
-        c64(1.773_234_206_304_038_3e-6, 4.280_966_070_123_1e-6),
-        c64(1.494_894_726_886_609e-5, -1.494_894_726_886_609e-5),
-        c64(3.052_711_541_179_276e-5, 7.369_897_604_727_882e-5),
-    ];
-    np_assert_allclose!(&actual, &expected, rtol = 1e-12);
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_ie(v, z),
+        1e-12,
+        &[
+            ((-7.25, c64(0.0, 1e9)), c64(1.773_234_206_304_038_3e-6, 4.280_966_070_123_1e-6)),
+            ((-0.5, c64(0.0, 1e9)), c64(1.494_894_726_886_609e-5, -1.494_894_726_886_609e-5)),
+            ((-7.25, c64(0.0, 1e8)), c64(3.052_711_541_179_276e-5, 7.369_897_604_727_882e-5)),
+        ],
+    );
 }
 
 #[test]
