@@ -457,10 +457,12 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 /// - Otherwise, the recurrence replaces `series` if that isn't finite, or if they differ by
 ///   more than `min(estimate, tol * growth)`, where `tol * growth` estimates the effect of relative
 ///   errors `tol` in the two starting values.
-///   Off `-1 < x < 1`, it also does if `estimate` is at most `HYP2F1_ETHRESH |G_n|` or if a
-///   finite `estimate` is below the error of a `continued` value equal to `series`, but not by
-///   that difference if it exceeds twice the error bound `error + |value - series|` of `series`
-///   from `continued`. There, where `series` can overflow, the recurrence must also be finite.
+///   Off `-1 < x < 1`, it also does if `estimate` is at most `HYP2F1_ETHRESH |G_n|`, and there,
+///   where `series` can overflow, the recurrence must also be finite.
+///   A finite `estimate` enables a check against `continued`, a `value` with an estimated `error`:
+///   if `value == series`, the recurrence replaces `series` if `estimate < error`. If not, a
+///   difference above `2 B` keeps `series`, where `B = error + |value - series|` estimates the
+///   error of `series`: if `B` bounds it, the recurrence is off by more than `B`.
 /// - `tol` is `HYP2F1_ETHRESH`. Off `-1 < x < 1`, it is `max(HYP2F1_ETHRESH, seed_error)` plus
 ///   `floor(n) EPSILON` for the rounding in the steps. The seed error is relative, twice the
 ///   relative residual at `G_{n - floor(n) + 2}` for seeds from `hyp2f1`, which can lose accuracy
@@ -618,15 +620,15 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
         return Some(rec);
     }
     let gap = (rec - series).norm();
-    let continued = estimate.is_finite().then(continued).flatten();
-    // Unlike in xsf, keep `series` where `continued` confirms it, as `estimate` can miss a shared
-    // error of seeds from `hyp2f1` near an integer `c - a - b`.
-    let confirmed = continued
-        .is_some_and(|(value, error)| gap > 2.0 * (error + (value - series.into()).norm()));
-    let series_error = continued
-        .filter(|&(value, _)| value == series.into())
-        .map_or(f64::NAN, |(_, error)| error);
-    let better = (gap > estimate.min(tol * growth) && !confirmed) || estimate < series_error;
+    let disagrees = gap > estimate.min(tol * growth);
+    let better = match estimate.is_finite().then(continued).flatten() {
+        Some((value, error)) if value == series.into() && estimate < error => true,
+        // `estimate` can miss a shared error of seeds from `hyp2f1` near an integer `c - a - b`
+        Some((value, error)) => {
+            disagrees && !(gap > 2.0 * (error + (value - series.into()).norm()))
+        },
+        None => disagrees,
+    };
     better.then_some(rec)
 }
 
