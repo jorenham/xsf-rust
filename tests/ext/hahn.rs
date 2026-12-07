@@ -8,62 +8,57 @@ fn poch(a: f64, k: u32) -> f64 {
     (0..k).map(|j| a + f64::from(j)).product()
 }
 
+fn hahn((n, big_n, alpha, beta, x): (u32, u32, f64, f64, f64)) -> f64 {
+    eval_hahn(n, big_n, alpha, beta, x)
+}
+
 #[test]
 fn test_eval_hahn_exact() {
     // exact rational 3F2 sums
-    let actual = [
-        eval_hahn(2, 7, 0.5, 1.25, 2.0),
-        eval_hahn(3, 7, 0.5, 1.25, 2.5),
-        eval_hahn(4, 6, -0.5, -0.5, 9.0),
-        eval_hahn(3, 6, -0.5, -0.5, -1.5),
-        eval_hahn(40, 50, 3.0, 0.25, -2.0),
-        eval_hahn(500, 1000, 0.5, 2.0, 300.5),
-        // the recurrence in n is unstable here
-        eval_hahn(900, 1000, 0.5, 2.0, 50.0),
-        eval_hahn(900, 1000, 0.5, 2.0, 950.0),
-        // and the difference equation in x from x = 0
-        eval_hahn(54, 54, 100.0, -0.875, 27.0),
-    ];
-    let desired = [
-        -0.462_698_412_698_412_7,
-        -0.539_445_153_061_224_5,
-        337.0,
-        15.0,
-        334_235_228_600_388.3,
-        3.922_564_427_998_434e53,
-        1.860_391_435_583_974_5e79,
-        1.228_530_893_036_386_2e81,
-        -3.584_514_762_843_715_7e-13,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-13);
+    xsref::assert_cases(
+        hahn,
+        1e-13,
+        &[
+            ((2, 7, 0.5, 1.25, 2.0), -0.462_698_412_698_412_7),
+            ((3, 7, 0.5, 1.25, 2.5), -0.539_445_153_061_224_5),
+            ((4, 6, -0.5, -0.5, 9.0), 337.0),
+            ((3, 6, -0.5, -0.5, -1.5), 15.0),
+            ((40, 50, 3.0, 0.25, -2.0), 334_235_228_600_388.3),
+            ((500, 1000, 0.5, 2.0, 300.5), 3.922_564_427_998_434e53),
+            // the recurrence in n is unstable here
+            ((900, 1000, 0.5, 2.0, 50.0), 1.860_391_435_583_974_5e79),
+            ((900, 1000, 0.5, 2.0, 950.0), 1.228_530_893_036_386_2e81),
+            // and the difference equation in x from x = 0
+            ((54, 54, 100.0, -0.875, 27.0), -3.584_514_762_843_715_7e-13),
+        ],
+    );
 }
 
 #[test]
 fn test_eval_hahn_degree_recurrence() {
-    let actual = eval_hahn(208, 957, 90.3, 26.6, 513.0);
     // Terminating 3F2 sum evaluated by Arb at the binary64 inputs.
-    let desired = -5.008_058_769_066_839e-52;
-    np_assert_allclose!([actual], [desired], rtol = 3e-14, atol = 0.0);
+    xsref::assert_cases(
+        hahn,
+        3e-14,
+        &[((208, 957, 90.3, 26.6, 513.0), -5.008_058_769_066_839e-52)],
+    );
 }
 
 #[test]
 fn test_eval_hahn_near_roots() {
-    let actual = [
-        eval_hahn(49, 196, 8.0, 71.9, 66.15),
-        eval_hahn(302, 359, 77.1, 81.4, 144.0),
-        eval_hahn(2, 8, 2.0, 2.0_f64.next_down(), 2.0),
-        eval_hahn(2, 18, 7.0, 7.0, 6.0),
-        eval_hahn(2, 13, 5.0, 5.0, 4.0),
-    ];
     // Terminating 3F2 sums evaluated by Arb at the binary64 inputs.
-    let desired = [
-        0.002_137_810_360_382_785_7,
-        -2.648_634_988_512_016e17,
-        2.709_472_857_716_155_8e-17,
-        0.0,
-        0.0,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-14, atol = 0.0);
+    xsref::assert_cases(
+        hahn,
+        1e-14,
+        &[
+            ((49, 196, 8.0, 71.9, 66.15), 0.002_137_810_360_382_785_7),
+            ((302, 359, 77.1, 81.4, 144.0), -2.648_634_988_512_016e17),
+            ((2, 8, 2.0, 2.0_f64.next_down(), 2.0), 2.709_472_857_716_155_8e-17),
+        ],
+    );
+    for input in [(2, 18, 7.0, 7.0, 6.0), (2, 13, 5.0, 5.0, 4.0)] {
+        assert_eq!(hahn(input), 0.0, "{input:?}");
+    }
 
     // Arb: +5.8e-319.
     let tiny = eval_hahn(1331, 2218, 1450.17, 75.85, 800.330_008_289_485_9);
@@ -73,52 +68,48 @@ fn test_eval_hahn_near_roots() {
 #[test]
 fn test_eval_hahn_degree_recurrence_near_endpoint() {
     let x = 1.0_f64.next_up();
-    let actual = [
-        eval_hahn(2, 5, 0.0, 1e30, x),
-        eval_hahn(9, 1024, 0.0, 1e39, x),
-        eval_hahn(15, u32::MAX, 0.0, 1_048_576.0, 1.125),
-    ];
-    assert!(actual[1].is_finite());
     // Terminating 3F2 sums evaluated by Arb at the binary64 inputs.
-    let desired = [5.551_115_123_125_384e42, 2.580_588_194_518_360_3e306, 0.995_880_504_287_495_8];
-    np_assert_allclose!(actual, desired, rtol = 6e-14, atol = 0.0);
+    xsref::assert_cases(
+        hahn,
+        6e-14,
+        &[
+            ((2, 5, 0.0, 1e30, x), 5.551_115_123_125_384e42),
+            ((9, 1024, 0.0, 1e39, x), 2.580_588_194_518_360_3e306),
+            ((15, u32::MAX, 0.0, 1_048_576.0, 1.125), 0.995_880_504_287_495_8),
+        ],
+    );
 }
 
 #[test]
 fn test_eval_hahn_edges() {
     // exact rational 3F2 sums; the recurrence in n is unstable for x near 0 (and N)
-    let actual = [
-        eval_hahn(100, 100, 0.0, 0.0, 1e-10),
-        eval_hahn(100, 100, 0.0, 0.0, 1e-100),
-        eval_hahn(100, 100, 0.0, 0.0, 100.0 - 1e-10),
-        eval_hahn(100, 100, 0.5, 2.0, 1e-300),
-        // no premature underflow for subnormal x
-        eval_hahn(1000, 1000, 0.0, 0.0, -DENORM_MIN),
-        eval_hahn(1000, 1000, 0.3, 1.7, -1e-310),
-    ];
-    let desired = [
-        -1.820_210_918_965_873_8e47,
-        1.0,
-        -1.820_243_403_011_934_2e47,
-        1.0,
-        2.024_856_663_013_668e274,
-        1.847_782_799_881_995_5e287,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-13);
+    xsref::assert_cases(
+        hahn,
+        1e-13,
+        &[
+            ((100, 100, 0.0, 0.0, 1e-10), -1.820_210_918_965_873_8e47),
+            ((100, 100, 0.0, 0.0, 1e-100), 1.0),
+            ((100, 100, 0.0, 0.0, 100.0 - 1e-10), -1.820_243_403_011_934_2e47),
+            ((100, 100, 0.5, 2.0, 1e-300), 1.0),
+            // no premature underflow for subnormal x
+            ((1000, 1000, 0.0, 0.0, -DENORM_MIN), 2.024_856_663_013_668e274),
+            ((1000, 1000, 0.3, 1.7, -1e-310), 1.847_782_799_881_995_5e287),
+        ],
+    );
 }
 
 #[test]
 fn test_eval_hahn_domain() {
-    assert_eq!(eval_hahn(0, 3, 0.5, 0.5, 1.5), 1.0);
-    assert_eq!(eval_hahn(5, 5, 1.0, 2.0, 0.0), 1.0);
-    for q in [
-        eval_hahn(4, 3, 0.5, 0.5, 1.0),
-        eval_hahn(1, 3, -1.0, 0.5, 1.0),
-        eval_hahn(1, 3, 0.5, f64::NAN, 1.0),
-        eval_hahn(1, 3, 0.5, 0.5, f64::NAN),
-    ] {
-        assert!(q.is_nan());
-    }
+    xsref::assert_cases(hahn, 0.0, &[((0, 3, 0.5, 0.5, 1.5), 1.0), ((5, 5, 1.0, 2.0, 0.0), 1.0)]);
+    xsref::assert_nan(
+        hahn,
+        &[
+            (4, 3, 0.5, 0.5, 1.0),
+            (1, 3, -1.0, 0.5, 1.0),
+            (1, 3, 0.5, f64::NAN, 1.0),
+            (1, 3, 0.5, 0.5, f64::NAN),
+        ],
+    );
 }
 
 #[test]
@@ -164,7 +155,8 @@ fn test_eval_hahn_jacobi_limit() {
         let nf = f64::from(n);
         let p = xsf::eval_jacobi(nf, alpha, beta, 1.0 - 2.0 * x)
             / xsf::eval_jacobi(nf, alpha, beta, 1.0);
-        np_assert_allclose!([q], [p], rtol = 1e-4);
+        assert!(!p.is_nan());
+        xsref::assert_close(q, p, 1e-4, n);
     }
 }
 
@@ -199,91 +191,71 @@ fn test_eval_hahn_integer_cancellation() {
     assert!(eval_hahn(30, 32, alpha, alpha, 18.0).abs() < 1e-22);
     assert_eq!(eval_hahn(31, 32, alpha, alpha, 16.0).to_bits(), (-0.0_f64).to_bits());
 
-    let actual = [
-        eval_hahn(30, 32, below, alpha, 18.0),
-        eval_hahn(30, 32, above, alpha, 18.0),
-        eval_hahn(30, 32, alpha, above, 14.0),
-        eval_hahn(30, 32, alpha + 1.0 / 4096.0, alpha, 18.0),
-    ];
     // Exact rational terminating 3F2 sums evaluated at the binary64 inputs.
-    let desired = [
-        -9.951_973_626_777_816e-10,
-        4.975_986_813_388_904e-10,
-        4.975_986_813_388_905e-10,
-        2_185.915_897_956_367_6,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-14, atol = 0.0);
+    xsref::assert_cases(
+        hahn,
+        1e-14,
+        &[
+            ((30, 32, below, alpha, 18.0), -9.951_973_626_777_816e-10),
+            ((30, 32, above, alpha, 18.0), 4.975_986_813_388_904e-10),
+            ((30, 32, alpha, above, 14.0), 4.975_986_813_388_905e-10),
+            ((30, 32, alpha + 1.0 / 4096.0, alpha, 18.0), 2_185.915_897_956_367_6),
+        ],
+    );
 }
 
 #[test]
 fn test_eval_hahn_huge_shapes() {
-    let actual = [
-        eval_hahn(316, 3800, 1.797e308, 0.0, 38.0),
-        eval_hahn(772, 2200, 8.526e228, 90.0, 1.0),
-        eval_hahn(605, 9000, 1.175e295, 0.0, 57.0),
-        eval_hahn(20, 1000, 1e205, 1e205, 10.0),
-        eval_hahn(21, 1000, 1e308, 1e308, 990.0),
-        eval_hahn(5, 20, 1e200, 1e180, 16.0),
-        eval_hahn(11, 22, 3e160, 3e144, 12.0),
-        eval_hahn(4, 7, 1e154, -0.99, 4.0),
-        eval_hahn(3, 3, 1.53e200, 1e110, 1.0),
-        eval_hahn(1028, 2054, 1e153, 1.01e153, 1027.0),
-    ];
     // Terminating 3F2 sums evaluated by Arb at the binary64 inputs.
-    let desired = [
-        0.036_295_694_384_192_13,
-        0.649_090_909_090_909,
-        0.018_697_454_969_244_527,
-        0.662_260_598_775_095_8,
-        -0.648_458_012_262_198_8,
-        -1.031_991_744_066_047_5e-23,
-        -1.701_085_292_416_552_4e-21,
-        -3.44e-155,
-        -6.535_947_712_418_301e-91,
-        6.449_883_601_668_728e-308,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-14, atol = 0.0);
+    xsref::assert_cases(
+        hahn,
+        1e-14,
+        &[
+            ((316, 3800, 1.797e308, 0.0, 38.0), 0.036_295_694_384_192_13),
+            ((772, 2200, 8.526e228, 90.0, 1.0), 0.649_090_909_090_909),
+            ((605, 9000, 1.175e295, 0.0, 57.0), 0.018_697_454_969_244_527),
+            ((20, 1000, 1e205, 1e205, 10.0), 0.662_260_598_775_095_8),
+            ((21, 1000, 1e308, 1e308, 990.0), -0.648_458_012_262_198_8),
+            ((5, 20, 1e200, 1e180, 16.0), -1.031_991_744_066_047_5e-23),
+            ((11, 22, 3e160, 3e144, 12.0), -1.701_085_292_416_552_4e-21),
+            ((4, 7, 1e154, -0.99, 4.0), -3.44e-155),
+            ((3, 3, 1.53e200, 1e110, 1.0), -6.535_947_712_418_301e-91),
+            ((1028, 2054, 1e153, 1.01e153, 1027.0), 6.449_883_601_668_728e-308),
+        ],
+    );
 }
 
 #[test]
 fn test_eval_hahn_cancelling_shapes() {
-    let actual = [
-        eval_hahn(2, 7, 1e20, -0.9, 6.0),
-        eval_hahn(2, 20, 1e100, 0.3, 19.0),
-        eval_hahn(5, 41, 1e20, 0.3, 37.0),
-        eval_hahn(2, 4, 1e20, 1e20, 1.0),
-        eval_hahn(10, 20, 1e20, 1e20, 9.0),
-        eval_hahn(2, 7, 2e20, 5e20, 1.0),
-    ];
     // Terminating 3F2 sums evaluated by Arb at the binary64 inputs.
-    let desired = [
-        -3.142_857_142_857_143e-21,
-        -2.3e-101,
-        -2.616_767_058_358_842_7e-24,
-        -5e-21,
-        -7.501_786_139_557_038e-23,
-        7.142_857_142_857_142e-22,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-14, atol = 0.0);
+    xsref::assert_cases(
+        hahn,
+        1e-14,
+        &[
+            ((2, 7, 1e20, -0.9, 6.0), -3.142_857_142_857_143e-21),
+            ((2, 20, 1e100, 0.3, 19.0), -2.3e-101),
+            ((5, 41, 1e20, 0.3, 37.0), -2.616_767_058_358_842_7e-24),
+            ((2, 4, 1e20, 1e20, 1.0), -5e-21),
+            ((10, 20, 1e20, 1e20, 9.0), -7.501_786_139_557_038e-23),
+            ((2, 7, 2e20, 5e20, 1.0), 7.142_857_142_857_142e-22),
+        ],
+    );
 }
 
 #[test]
 fn test_eval_hahn_beyond_n() {
     // Q_n(N) underflows here.
-    let actual = [
-        eval_hahn(500, 1000, 1e6, 0.0, 1500.5),
-        eval_hahn(500, 1000, 1e6, 0.0, 1100.0),
-        eval_hahn(33, 100, 1e20, -0.9, 101.0),
-        eval_hahn(5, 20, 1e200, -0.9, 21.0),
-    ];
     // Terminating 3F2 sums evaluated by Arb at the binary64 inputs.
-    let desired = [
-        1.029_019_008_421_615,
-        1.084_256_613_955_041_9e-184,
-        -3.393_368_503_234_426e-27,
-        -6.449_948_400_412_796e-5,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-14, atol = 0.0);
+    xsref::assert_cases(
+        hahn,
+        1e-14,
+        &[
+            ((500, 1000, 1e6, 0.0, 1500.5), 1.029_019_008_421_615),
+            ((500, 1000, 1e6, 0.0, 1100.0), 1.084_256_613_955_041_9e-184),
+            ((33, 100, 1e20, -0.9, 101.0), -3.393_368_503_234_426e-27),
+            ((5, 20, 1e200, -0.9, 21.0), -6.449_948_400_412_796e-5),
+        ],
+    );
 }
 
 #[test]

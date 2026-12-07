@@ -7,10 +7,11 @@ fn test_multivariate_normal_cdf_near_unit_correlation() {
     let cdf = |h| multivariate_normal_cdf(&[f64::NEG_INFINITY; 2], &[h, 0.0], &cov);
     let larger = cdf(1e-12);
     assert!(cdf(0.0) < larger);
-    xsref::np_assert_allclose!(
+    xsref::assert_close(
         [larger, cdf(-1.5e-6)],
         [2.449_377_844_127_61e-8, 9.476_947_873_796_11e-12],
-        rtol = 5e-9
+        5e-9,
+        [1e-12, -1.5e-6],
     );
 
     let inf = f64::INFINITY;
@@ -24,15 +25,17 @@ fn test_multivariate_normal_cdf_near_unit_tail() {
     let lower = [f64::NEG_INFINITY; 2];
     let cdf = |upper: [f64; 2], r| multivariate_normal_cdf(&lower, &upper, &[1.0, r, r, 1.0]);
     assert!(cdf([1e-16, 0.0], r) < cdf([2e-16, 0.0], r));
-    let pair = [15.0, 15.001].map(|y| cdf([-15.0, y], -0.925));
+    let ys = [15.0, 15.001];
+    let pair = ys.map(|y| cdf([-15.0, y], -0.925));
     assert!(pair[0] < pair[1]);
-    xsref::np_assert_allclose!(pair, [3.66016e-51, 3.66025e-51], rtol = 1e-4);
-    let pair = [12.488_541_2, 12.488_541_23].map(|y| cdf([-12.5, y], -0.99999));
+    xsref::assert_close(pair, [3.66016e-51, 3.66025e-51], 1e-4, ys);
+    let ys = [12.488_541_2, 12.488_541_23];
+    let pair = ys.map(|y| cdf([-12.5, y], -0.99999));
     assert!(pair[0] < pair[1]);
-    xsref::np_assert_allclose!(pair, [3.72002e-40, 3.72009e-40], rtol = 1e-4);
+    xsref::assert_close(pair, [3.72002e-40, 3.72009e-40], 1e-4, ys);
     let p = cdf([-32.0, 32.0], -0.925);
     assert!(p <= xsf::ndtr(-32.0));
-    xsref::np_assert_allclose!([p], [5.45208e-225], rtol = 1e-4);
+    xsref::assert_close(p, 5.45208e-225, 1e-4, -32.0);
 
     for (upper, r, expected, rtol) in [
         ([-15.0, 15.0], r, 9.863_528e-58, 1e-6),
@@ -41,7 +44,7 @@ fn test_multivariate_normal_cdf_near_unit_tail() {
         ([-0.3; 2], -0.999, 3.188_337_604_511_335e-44, 1e-12),
         ([-35.0, 32.375], -0.925, 5.314e-269, 1e-4),
     ] {
-        xsref::np_assert_allclose!([cdf(upper, r)], [expected], rtol = rtol);
+        xsref::assert_close(cdf(upper, r), expected, rtol, (upper, r));
     }
 }
 
@@ -50,8 +53,9 @@ fn test_multivariate_normal_cdf_ar1() {
     let inf = f64::INFINITY;
     let lag = [1.0, 0.5, 0.25, 0.125];
     let cov: [f64; 16] = std::array::from_fn(|i| lag[(i / 4).abs_diff(i % 4)]);
-    let p = multivariate_normal_cdf(&[-inf, -0.75, -0.75, -0.25], &[0.25, 1.25, 1.25, inf], &cov);
-    xsref::np_assert_allclose!([p], [0.176_311_722_045_205_62], rtol = 2e-12);
+    let (lower, upper) = ([-inf, -0.75, -0.75, -0.25], [0.25, 1.25, 1.25, inf]);
+    let p = multivariate_normal_cdf(&lower, &upper, &cov);
+    xsref::assert_close(p, 0.176_311_722_045_205_62, 2e-12, (lower, upper));
 }
 
 #[test]
@@ -59,8 +63,9 @@ fn test_multivariate_normal_cdf_chain_innovation() {
     let inf = f64::INFINITY;
     let (v, c) = (1.908, 1.907);
     let cov = [v, c, 0.0, 0.0, c, v, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 0.0, 0.0, 0.5, 1.0];
-    let p = multivariate_normal_cdf(&[-inf, 0.11, -inf, -inf], &[-0.11, inf, 0.0, 0.0], &cov);
-    xsref::np_assert_allclose!([p], [3.536_604_241_763_753e-10], rtol = 2e-12);
+    let (lower, upper) = ([-inf, 0.11, -inf, -inf], [-0.11, inf, 0.0, 0.0]);
+    let p = multivariate_normal_cdf(&lower, &upper, &cov);
+    xsref::assert_close(p, 3.536_604_241_763_753e-10, 2e-12, (lower, upper));
 }
 
 #[test]
@@ -110,7 +115,7 @@ fn test_multivariate_normal_cdf_qmc() {
     }
     // As above, integral_0^1 u^34 du, using the higher-dimensional sequence.
     let p = multivariate_normal_cdf(&[-inf; 34], &[0.0; 34], &cov);
-    xsref::np_assert_allclose!([p], [1.0 / 35.0], rtol = 5e-3);
+    xsref::assert_close(p, 1.0 / 35.0, 5e-3, 34);
 
     let mut diagonal = [0.0; 25];
     for i in 0..5 {
@@ -144,7 +149,7 @@ fn test_multivariate_normal_cdf_rare_box() {
     let cov: [f64; 25] = core::array::from_fn(|k| lag[(k / 5).abs_diff(k % 5)]);
     let p = multivariate_normal_cdf(&[0.1; 5], &[0.2; 5], &cov);
     // Tensor Gauss-Legendre quadrature of the first four marginals and the final conditional mass.
-    xsref::np_assert_allclose!([p], [1.109_143_139_340_455e-7], rtol = 1e-10);
+    xsref::assert_close(p, 1.109_143_139_340_455e-7, 1e-10, ([0.1; 5], [0.2; 5]));
 }
 
 #[test]
@@ -157,13 +162,10 @@ fn test_multivariate_normal_cdf_wide_tail_box() {
         cov[i * 5 + j] = r;
         cov[j * 5 + i] = r;
     }
-    let p = multivariate_normal_cdf(
-        &[-10.0, -10.0, -12.0, -12.0, -12.0],
-        &[-2.0, -2.0, 12.0, 12.0, 12.0],
-        &cov,
-    );
+    let (lower, upper) = ([-10.0, -10.0, -12.0, -12.0, -12.0], [-2.0, -2.0, 12.0, 12.0, 12.0]);
+    let p = multivariate_normal_cdf(&lower, &upper, &cov);
     // Arb: integrate the bivariate tail. The other three coordinates omit at most 6 * Phi(-12).
-    xsref::np_assert_allclose!([p], [0.008_499_946_510_199_067], rtol = 1e-4);
+    xsref::assert_close(p, 0.008_499_946_510_199_067, 1e-4, (lower, upper));
 }
 
 #[test]
@@ -196,28 +198,28 @@ fn test_multivariate_normal_cdf_nearly_singular_box() {
     cov[9] = cov[6];
     let p = multivariate_normal_cdf(&[-inf; 4], &[-0.5, 0.0, 0.0, 0.0], &cov);
     // Product of the bivariate orthant and the two independent marginals.
-    xsref::np_assert_allclose!([p], [1.098_027_301_080_756_5e-6], rtol = 1e-13);
+    xsref::assert_close(p, 1.098_027_301_080_756_5e-6, 1e-13, cov[6]);
 
     let r = -1.0 + 1.0 / (1_u64 << 30) as f64;
     let c = 1.0 / f64::from(1 << 17);
     let cov = [1.0, c, c, 0.125, c, 1.0, r, c, c, r, 1.0, c, 0.125, c, c, 1.0];
     let p = multivariate_normal_cdf(&[-inf; 4], &[-0.5, 0.0, 0.0, 0.0], &cov);
     // Arb: condition on the standardized sum of the anticorrelated pair.
-    xsref::np_assert_allclose!([p], [2.267_162_320_465_515e-6], rtol = 1e-3);
+    xsref::assert_close(p, 2.267_162_320_465_515e-6, 1e-3, (r, c));
 }
 
 #[test]
 fn test_multivariate_normal_cdf_trivariate_tails() {
     let inf = f64::INFINITY;
-    for (h, r, expected) in [
-        (-30.0, 0.5, 1.864_174_990_479_260_7e-298),
-        (-10.0, 0.5, 1.727_954_651_838_026e-36),
-        (-8.0, -0.25, 7.102_419_481_058_687e-89),
-    ] {
-        let cov = [1.0, r, r, r, 1.0, r, r, r, 1.0];
-        let p = multivariate_normal_cdf(&[-inf; 3], &[h; 3], &cov);
-        xsref::np_assert_allclose!([p], [expected], rtol = 1e-3, atol = 0.0);
-    }
+    xsref::assert_cases(
+        |(h, r)| multivariate_normal_cdf(&[-inf; 3], &[h; 3], &[1.0, r, r, r, 1.0, r, r, r, 1.0]),
+        1e-3,
+        &[
+            ((-30.0, 0.5), 1.864_174_990_479_260_7e-298),
+            ((-10.0, 0.5), 1.727_954_651_838_026e-36),
+            ((-8.0, -0.25), 7.102_419_481_058_687e-89),
+        ],
+    );
 }
 
 #[test]
@@ -232,7 +234,7 @@ fn test_multivariate_normal_cdf_definiteness() {
 
     let x = -2.0_f64.next_down();
     let p = multivariate_normal_cdf(&[-inf; 2], &[1.0, -1.0], &[2.0, x, x, 2.0]);
-    xsref::np_assert_allclose!([p], [1.846_998_845_184_639e-9], rtol = 1e-6);
+    xsref::assert_close(p, 1.846_998_845_184_639e-9, 1e-6, x);
 
     // The Gram matrix of (1, 2), (1, 3), and (1, 5) has rank two.
     let mut cov = [5.0, 7.0, 11.0, 7.0, 10.0, 16.0, 11.0, 16.0, 26.0];
