@@ -78,6 +78,11 @@ fn test_hankel_2_real_cut() {
             xsf::hankel_2(1e14, c64(-3e14, 0.0)),
             c64(5.649_980_105_863_917e-8, 4.354_421_711_046_406_5e-8),
         ),
+        (
+            xsf::hankel_2(1.5, -3e-206),
+            xsf::hankel_2(1.5, c64(-3e-206, 0.0)),
+            c64(-1.535_529_553_205_935_3e308, -1.381_976_597_885_34e-309),
+        ),
     ] {
         assert_eq!(actual, upper);
         assert!((actual - expected).norm() <= 1e-13 * expected.norm(), "{actual} vs {expected}");
@@ -102,6 +107,14 @@ fn test_hankel_1_prime_real_cut() {
 #[test]
 fn test_hankel_2_prime_real_cut() {
     check_hankel_cut(|v, x| xsf::hankel_2_prime(v, x, 2), |v, z| xsf::hankel_2_prime(v, z, 2));
+
+    // Arb
+    let expected = c64(-3.110_588_183_237_966_6e-297, 1.743_418_607_899_117_6e308);
+    for actual in
+        [xsf::hankel_2_prime(-46.0, -9e-6, 1), xsf::hankel_2_prime(-46.0, c64(-9e-6, 0.0), 1)]
+    {
+        assert!((actual - expected).norm() <= 1e-14 * expected.norm(), "{actual} vs {expected}");
+    }
 }
 
 #[test]
