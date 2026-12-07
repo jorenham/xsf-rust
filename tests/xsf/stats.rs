@@ -635,44 +635,27 @@ fn test_von_mises_cdf() {
 #[test]
 fn test_geninvgauss() {
     // (x, p, b), with references from mpmath and the last three from Arb at the exact inputs.
-    let args = [
-        (0.01, 0.5, 1.0),
-        (1.0, 0.5, 1.0),
-        (5.0, 0.5, 1.0),
-        (0.3, -2.5, 10.0),
-        (7.0, 3.0, 0.25),
-        (1.0, 10.0, 1e-30),
-        (1e-309, -10.0, 1e-309),
-        (1e-309, -2.0, 1e-310),
-    ];
-    let logpdf = [
-        -47.621_353_440_210_626,
-        -0.918_938_533_204_672_8,
-        -3.323_657_489_421_723,
-        -4.005_586_780_467_203,
-        -3.924_725_429_203_324,
-        -710.508_827_183_894_6,
-        691.265_494_449_479_2,
-        705.457_329_188_052_1,
-    ];
-    let pdf = [
-        2.081_176_820_202_832e-21,
-        0.398_942_280_401_432_7,
-        0.036_020_844_672_153_66,
-        0.018_213_598_738_512_592,
-        0.019_747_558_229_980_97,
-        2.691_144_455_467_374e-309,
-        1.632_261_621_956_617_8e300,
-        2.378_073_561_251_758e306,
-    ];
-    let actual = args.map(|(x, p, b)| xsf::geninvgauss_logpdf(x, p, b));
-    xsref::np_assert_allclose!(&actual, &logpdf, rtol = 1e-14);
-    let actual = args.map(|(x, p, b)| xsf::geninvgauss_pdf(x, p, b));
-    let n = pdf.len() - 2;
-    xsref::np_assert_allclose!(&actual[..n - 1], &pdf[..n - 1], rtol = 1e-14);
-    xsref::np_assert_allclose!(&actual[n - 1..n], &pdf[n - 1..n], rtol = 1.5e-13);
-    // Exponentiating log-densities of magnitude around 700 amplifies their rounding errors.
-    xsref::np_assert_allclose!(&actual[n..], &pdf[n..], rtol = 2e-12);
+    for ((x, p, b), log, pdf, log_tol, pdf_tol) in [
+        ((0.01, 0.5, 1.0), -47.621_353_440_210_626, 2.081_176_820_202_832e-21, 1e-14, 1e-14),
+        ((1.0, 0.5, 1.0), -0.918_938_533_204_672_8, 0.398_942_280_401_432_7, 1e-14, 1e-14),
+        ((5.0, 0.5, 1.0), -3.323_657_489_421_723, 0.036_020_844_672_153_66, 1e-14, 1e-14),
+        ((0.3, -2.5, 10.0), -4.005_586_780_467_203, 0.018_213_598_738_512_592, 1e-14, 1e-14),
+        ((7.0, 3.0, 0.25), -3.924_725_429_203_324, 0.019_747_558_229_980_97, 1e-14, 1e-14),
+        ((1.0, 10.0, 1e-30), -710.508_827_183_894_6, 2.691_144_455_467_374e-309, 1e-14, 1.5e-13),
+        (
+            (1e-309, -10.0, 1e-309),
+            691.265_494_449_479_2,
+            1.632_261_621_956_617_8e300,
+            1e-14,
+            2e-12,
+        ),
+        ((1e-309, -2.0, 1e-310), 705.457_329_188_052_1, 2.378_073_561_251_758e306, 1e-14, 2e-12),
+    ] {
+        let l = xsf::geninvgauss_logpdf(x, p, b);
+        let y = xsf::geninvgauss_pdf(x, p, b);
+        assert!(xsref::extended_relative_error(l, log) <= log_tol, "{l:e} vs {log:e}");
+        assert!(xsref::extended_relative_error(y, pdf) <= pdf_tol, "{y:e} vs {pdf:e}");
+    }
 
     assert_eq!(xsf::geninvgauss_logpdf(0.0, 0.5, 0.5), f64::NEG_INFINITY);
     assert_eq!(xsf::geninvgauss_pdf(0.0, 0.5, 0.5), 0.0);
