@@ -394,14 +394,12 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg + Copy>(x: Z, n: f64, b: f64, c: f64
     let w = x * -0.5 + 0.5;
     let mut y = None;
     let mut series = || *y.get_or_insert_with(|| hyp2f1_shifted(-n, b, c, x, w));
-    // the estimated error of `y` if it is the analytic continuation of the complex `hyp2f1`
-    let y_error = |y: Z| match x.as_f64() {
-        Some(_) => f64::NAN,
-        None => hyp2f1_continued_c64(-n, b, c, w.into())
-            .filter(|&(value, _)| value == y.into())
-            .map_or(f64::NAN, |(_, error)| error),
+    // the analytic continuation of the complex `hyp2f1` and its estimated error
+    let continued = || match x.as_f64() {
+        Some(_) => None,
+        None => hyp2f1_continued_c64(-n, b, c, w.into()),
     };
-    jacobi_hyp2f1_recurrence(x, nu, lam, c, &mut series, y_error).unwrap_or_else(series)
+    jacobi_hyp2f1_recurrence(x, nu, lam, c, &mut series, continued).unwrap_or_else(series)
 }
 
 /// `2F1(a, b; c; (1 - x) / 2)`, given its rounded argument `w`
@@ -439,8 +437,8 @@ const MAX_RECURRENCE_DEGREE: f64 = 1e5;
 const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 
 /// `G_n = 2F1(-n, n + lam; c; (1 - x) / 2)` by forward recurrence in `n` from `n - floor(n)`, or
-/// `None` if that isn't estimated to be more accurate than `series` (`G_n` itself), whose
-/// estimated error is `series_error(y)` for value `y` if known (else NaN).
+/// `None` if that isn't estimated to be more accurate than `series` (`G_n` itself), which
+/// `continued` may give by another method, with an estimated error.
 ///
 /// - With `alpha = c - 1` and `beta = lam - c`, this is the Jacobi recurrence (DLMF 18.9.2) of
 ///   `binom(n + alpha, n) G_n`, also for non-integer `n` (as a contiguous relation of 2F1).
@@ -459,9 +457,12 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 /// - Otherwise, the recurrence replaces `series` if that isn't finite, or if they differ by
 ///   more than `min(estimate, tol * growth)`, where `tol * growth` estimates the effect of relative
 ///   errors `tol` in the two starting values.
-///   Off `-1 < x < 1`, it also does if `estimate` is at most `HYP2F1_ETHRESH |G_n|` or if a
-///   finite `estimate` is below `series_error(y)`. There, where `series` can overflow, the
-///   recurrence must also be finite.
+///   Off `-1 < x < 1`, it also does if `estimate` is at most `HYP2F1_ETHRESH |G_n|`, and there,
+///   where `series` can overflow, the recurrence must also be finite.
+///   A finite `estimate` enables a check against `continued`, a `value` with an estimated `error`:
+///   if `value == series`, the recurrence replaces `series` if `estimate < error`. If not, a
+///   difference above `2 B` keeps `series`, where `B = error + |value - series|` estimates the
+///   error of `series`: if `B` bounds it, the recurrence is off by more than `B`.
 /// - `tol` is `HYP2F1_ETHRESH`. Off `-1 < x < 1`, it is `max(HYP2F1_ETHRESH, seed_error)` plus
 ///   `floor(n) EPSILON` for the rounding in the steps. The seed error is relative, twice the
 ///   relative residual at `G_{n - floor(n) + 2}` for seeds from `hyp2f1`, which can lose accuracy
@@ -482,7 +483,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
     lam: f64,
     c: f64,
     mut series: impl FnMut() -> Z,
-    series_error: impl FnOnce(Z) -> f64,
+    continued: impl FnOnce() -> Option<(num_complex::Complex64, f64)>,
 ) -> Option<Z> {
     if !(n > 2.0 && n < MAX_RECURRENCE_DEGREE && n.fract() != 0.0) {
         return None;
@@ -615,9 +616,19 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
         return Some(rec);
     }
     let series = series();
-    let better = !series.is_finite()
-        || (rec - series).norm() > estimate.min(tol * growth)
-        || (estimate.is_finite() && estimate < series_error(series));
+    if !series.is_finite() {
+        return Some(rec);
+    }
+    let gap = (rec - series).norm();
+    let disagrees = gap > estimate.min(tol * growth);
+    let better = match estimate.is_finite().then(continued).flatten() {
+        Some((value, error)) if value == series.into() && estimate < error => true,
+        // `estimate` can miss a shared error of seeds from `hyp2f1` near an integer `c - a - b`
+        Some((value, error)) => {
+            disagrees && !(gap > 2.0 * (error + (value - series.into()).norm()))
+        },
+        None => disagrees,
+    };
     better.then_some(rec)
 }
 
