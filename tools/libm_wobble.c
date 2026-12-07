@@ -2,13 +2,18 @@
 // Windows, musl) may round them (see tools/libm_wobble.py).
 //
 //     cc -O2 -shared -fPIC -o libm_wobble.so tools/libm_wobble.c -lm
-//     LIBM_WOBBLE=<mode> LD_PRELOAD=./libm_wobble.so cargo test --release
+//     runner="['env', 'LD_PRELOAD=$PWD/libm_wobble.so', 'LIBM_WOBBLE=up']"
+//     cargo test --release --config "target.'cfg(all())'.runner = $runner"
 //
 // LIBM_WOBBLE=up or down moves every inexact result up or down, and a number seeds a hash of the
 // function and its arguments that moves each result down, up, or not at all, so that the results
 // do not depend on the order of the calls. Without LIBM_WOBBLE, the results are those of glibc.
+// Only normal results move, and only to normal numbers. `errno` and the floating-point exception
+// flags are those of glibc.
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <errno.h>
+#include <fenv.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -29,9 +34,10 @@ static uint64_t splitmix64(uint64_t h) {
     return h ^ (h >> 31);
 }
 
-// -1, 0 or +1 for the call `name(x, y)`
-static int direction(const char *name, double x, double y) {
-    if (!mode) return 0;
+// -1, 0 or +1 for the result `v` of `name(x, y)`: 0 if `v` is `exact`, the result in long double
+// (the same only if both are exact)
+static int direction(const char *name, double x, double y, double v, long double exact) {
+    if (!mode || v == exact) return 0;
     if (!strcmp(mode, "up")) return 1;
     if (!strcmp(mode, "down")) return -1;
     uint64_t bx, by, h = seed;
@@ -42,36 +48,49 @@ static int direction(const char *name, double x, double y) {
     return (int)(h % 3) - 1;
 }
 
-// The result `v` of `name(x, y)`, moved unless it is `exact`, the result in long double, which is
-// the same only if both are exact.
-static double wobble(const char *name, double x, double y, double v, long double exact) {
-    int d = isfinite(v) && v != 0 && v != exact ? direction(name, x, y) : 0;
-    return d ? nextafter(v, d * INFINITY) : v;
+typedef struct {
+    int errno_;
+    fexcept_t flags;
+} side_effects;
+
+static side_effects save(void) {
+    side_effects s = {.errno_ = errno};
+    fegetexceptflag(&s.flags, FE_ALL_EXCEPT);
+    return s;
 }
 
-static float wobblef(const char *name, float x, float v, long double exact) {
-    int d = isfinite(v) && v != 0 && v != exact ? direction(name, x, 0.0) : 0;
-    return d ? nextafterf(v, d * INFINITY) : v;
+static void restore(const side_effects *s) {
+    fesetexceptflag(&s->flags, FE_ALL_EXCEPT);
+    errno = s->errno_;
 }
 
-#define F1(f)                                                \
-    double f(double x) {                                     \
-        static double (*next)(double);                       \
-        if (!next) next = dlsym(RTLD_NEXT, #f);              \
-        return wobble(#f, x, 0.0, next(x), f##l(x));         \
+// `v`, moved by an ulp in direction `d` unless that leaves the normal numbers
+static double step(double v, int d) {
+    double w = d ? nextafter(v, d * INFINITY) : v;
+    return isnormal(w) ? w : v;
+}
+
+static float stepf(float v, int d) {
+    float w = d ? nextafterf(v, d * INFINITY) : v;
+    return isnormal(w) ? w : v;
+}
+
+// the wrapper `T f(params)` of `f` of glibc, which is resolved before `main`
+#define WRAP(T, f, params, args, x, y, exact)                                             \
+    static T(*next_##f) params;                                                           \
+    __attribute__((constructor)) static void resolve_##f(void) {                          \
+        next_##f = dlsym(RTLD_NEXT, #f);                                                  \
+    }                                                                                     \
+    T f params {                                                                          \
+        T v = next_##f args;                                                              \
+        side_effects s = save();                                                          \
+        v = _Generic(v, float: stepf, default: step)(v, direction(#f, x, y, v, exact));   \
+        restore(&s);                                                                      \
+        return v;                                                                         \
     }
-#define F2(f)                                                \
-    double f(double x, double y) {                           \
-        static double (*next)(double, double);               \
-        if (!next) next = dlsym(RTLD_NEXT, #f);              \
-        return wobble(#f, x, y, next(x, y), f##l(x, y));     \
-    }
-#define F1F(g)                                               \
-    float g##f(float x) {                                    \
-        static float (*next)(float);                         \
-        if (!next) next = dlsym(RTLD_NEXT, #g "f");          \
-        return wobblef(#g "f", x, next(x), g##l(x));         \
-    }
+#define F1(f) WRAP(double, f, (double x), (x), x, 0.0, f##l(x))
+#define F2(f) WRAP(double, f, (double x, double y), (x, y), x, y, f##l(x, y))
+#define F1F(g) WRAP(float, g##f, (float x), (x), x, 0.0, g##l(x))
 
 // the functions of libm that the methods of `f64` and `f32` call
 F1(acos) F1(acosh) F1(asin) F1(asinh) F1(atan) F1(atanh) F1(cbrt) F1(cos) F1(cosh) F1(exp)
@@ -79,12 +98,17 @@ F1(exp2) F1(expm1) F1(log) F1(log10) F1(log1p) F1(log2) F1(sin) F1(sinh) F1(tan)
 F2(atan2) F2(hypot) F2(pow)
 F1F(exp) F1F(expm1) F1F(log) F1F(log1p)
 
+static void (*next_sincos)(double, double *, double *);
+__attribute__((constructor)) static void resolve_sincos(void) {
+    next_sincos = dlsym(RTLD_NEXT, "sincos");
+}
+
 void sincos(double x, double *s, double *c) {
-    static void (*next)(double, double *, double *);
-    if (!next) next = dlsym(RTLD_NEXT, "sincos");
-    next(x, s, c);
+    next_sincos(x, s, c);
+    side_effects e = save();
     long double sl, cl;
     sincosl(x, &sl, &cl);
-    *s = wobble("sin", x, 0.0, *s, sl);
-    *c = wobble("cos", x, 0.0, *c, cl);
+    *s = step(*s, direction("sin", x, 0.0, *s, sl));
+    *c = step(*c, direction("cos", x, 0.0, *c, cl));
+    restore(&e);
 }
