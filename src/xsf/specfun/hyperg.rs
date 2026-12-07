@@ -205,24 +205,16 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
         }
     } else {
         let degree = -a as i32;
-        let series = hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
-            .filter(|&(sum, _)| sum.is_finite());
-        // Allow twice the 4 eps baseline for the term-weighted roundoff and tail.
-        if let Some((sum, err)) = series
-            && err <= (sum * (8.0 * f64::EPSILON)).norm()
-        {
-            return Some(sum);
-        }
-        // Unlike in xsf, try double-double for short pole polynomials.
-        if b >= -MAX_SERIES_ITERATIONS
-            && degree <= CCHG_TRIAL_TERMS
-            && let Some(sum) = cchg_pole_poly_dd(a, b, z, degree)
-        {
-            return Some(sum);
-        }
-        series
-            .filter(|&(sum, err)| err <= (sum * SQRT_EPSILON).norm())
-            .map_or(C64::NAN, |(sum, _)| sum)
+        hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
+            .filter(|&(sum, err)| sum.is_finite() && err <= (sum * SQRT_EPSILON).norm())
+            .map(|(sum, _)| sum)
+            // Unlike in xsf, retry rejected short pole polynomials in double-double.
+            .or_else(|| {
+                (b >= -MAX_SERIES_ITERATIONS && degree <= CCHG_TRIAL_TERMS)
+                    .then(|| cchg_pole_poly_dd(a, b, z, degree))
+                    .flatten()
+            })
+            .unwrap_or(C64::NAN)
     })
 }
 
@@ -684,6 +676,7 @@ impl Mul for ComplexDd {
     }
 }
 
+#[cold]
 fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
     let (re, im) = (Dd::new(z.re), Dd::new(z.im));
     let r2 = re * re + im * im;
