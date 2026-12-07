@@ -11,8 +11,17 @@ fn test_iv_ratio_half() {
 
 #[test]
 fn test_iv_ratioinv() {
-    // mpmath: x such that besseli(v, x) / besseli(v - 1, x) == r
-    let vr = [(0.5, 0.5), (0.75, 1e-10), (1.0, 0.5), (2.5, 0.1), (10.0, 0.9), (100.0, 0.999)];
+    // x such that besseli(v, x) / besseli(v - 1, x) == r (mpmath, then Arb for the last two).
+    let vr = [
+        (0.5, 0.5),
+        (0.75, 1e-10),
+        (1.0, 0.5),
+        (2.5, 0.1),
+        (10.0, 0.9),
+        (100.0, 0.999),
+        (20.0, 1e-162),
+        (0.6, 1e-308),
+    ];
     let xs = [
         0.549_306_144_334_054_9,
         1.5e-10,
@@ -20,6 +29,8 @@ fn test_iv_ratioinv() {
         0.503_608_676_589_03,
         90.499_984_217_183_92,
         99_450.725_114_819_78,
+        4e-161,
+        1.2e-308,
     ];
     xsref::np_assert_allclose!(vr.map(|(v, r)| xsf::iv_ratioinv(v, r)), xs, rtol = 1e-15);
 
