@@ -31,7 +31,6 @@ jobs:
       - if: steps.inputs.outputs.changed
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
-          components: llvm-tools-preview
           cache: false
           # (the lint job checks the warnings)
           build-warnings: warn
@@ -42,7 +41,9 @@ jobs:
         name: diff-coverage
         timeout-minutes: 5
         continue-on-error: true
-        run: python3 tools/diff_coverage.py HEAD^1
+        run: |
+          rustup component add llvm-tools-preview
+          python3 tools/diff_coverage.py HEAD^1
 
       - if: steps.inputs.outputs.changed && steps.coverage.outcome != 'success'
-        run: printf '## Diff coverage\n\nCoverage unavailable: the tests failed or timed out.\n' >> "$GITHUB_STEP_SUMMARY"
+        run: printf '## Diff coverage\n\nCoverage unavailable: the LLVM tools install, the build or the tests failed or timed out.\n' >> "$GITHUB_STEP_SUMMARY"
