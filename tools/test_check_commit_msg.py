@@ -8,7 +8,9 @@ import unittest
 import check_commit_msg as c
 
 TRAILER = "AI co-author trailer"
-CLOSING = "closing keyword for an issue in another repository"
+OK, LONG = "x" * c.MAX_SUBJECT, "x" * (c.MAX_SUBJECT + 1)
+SUBJECT = f"subject of {len(LONG)} characters (at most {c.MAX_SUBJECT})"
+CLOSING = "closing keyword for an issue by repository (write #N for this one)"
 
 
 class CommitMsg(unittest.TestCase):
@@ -17,16 +19,17 @@ class CommitMsg(unittest.TestCase):
             ("S\n\nCo-authored-by:\tCodex <c@x>\n", False, [TRAILER]),
             ("S\n\nFixes: scipy/scipy#1\n", False, [CLOSING]),
             ("S\n\ncloses https://github.com/scipy/xsf/issues/2\n", False, [CLOSING]),
-            ("S\n\nFixes jorenham/xsf-rust#3, closes #4\n", False, []),
-            ("x" * 55 + " (#5)\n# fixes scipy/scipy#6\n", False, []),
-            ("x" * 61 + "\n", False, ["subject of 61 characters (at most 60)"]),
-            ("fixup! " + "x" * 60 + "\n", False, []),
+            ("S\n\nResolved jorenham/xsf-rust#3\n", False, [CLOSING]),
+            ("S\n\nFixes #3, closes #4, see scipy/scipy#5\n", False, []),
+            (OK + " (#5)\n# fixes scipy/scipy#6\n", False, []),
+            (LONG + "\n", False, [SUBJECT]),
+            ("fixup! " + LONG + "\n", False, []),
             # a merge
-            ("x" * 61 + "\n", True, []),
+            (LONG + "\n", True, []),
         ]
         for message, merging, expected in cases:
             with self.subTest(message):
-                found = [f.split(":")[0] for f in c.findings(message, merging)]
+                found = [f.split(": ")[0] for f in c.findings(message, merging)]
                 self.assertEqual(found, expected)
 
 

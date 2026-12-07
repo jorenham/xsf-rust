@@ -23,7 +23,10 @@ pre-push:
     - name: clippy
       run: cargo clippy --all-targets --all-features -- -D warnings
     - name: msrv
-      run: cargo +1.88 check --all-targets --all-features
+      # the `rust-version` of Cargo.toml
+      run: >-
+        cargo +"$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["rust-version"])')"
+        check --all-targets --all-features
     - name: pyrefly
       root: tools/
       run: uv run --locked pyrefly check

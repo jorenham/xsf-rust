@@ -7,7 +7,8 @@ Usage:
 Reports, without the `#` comment lines:
 
 - an AI co-author trailer
-- a closing keyword for an issue in another repository, which merging would close
+- a closing keyword with an `owner/repo#N` or issue URL reference, which merging would close in
+  that repository (write `#N` for an issue here)
 - a subject over `MAX_SUBJECT` characters, without a trailing ` (#N)`, except for merges and
   `fixup!`, `squash!` and `amend!` commits
 
@@ -21,11 +22,13 @@ from collections.abc import Iterator
 from pathlib import Path
 
 MAX_SUBJECT = 60
-REPO = "jorenham/xsf-rust"
+# names in the co-author trailers of AI agents
 AI = re.compile(r"claude|anthropic|codex|openai|copilot", re.IGNORECASE)
+# GitHub's closing keywords (close, closes, closed, fix, ..., resolved), then a reference to an
+# issue of any repository
 CLOSING = re.compile(
     r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+"
-    r"(?:https://github\.com/)?([\w.-]+/[\w.-]+)(?:#|/issues/)\d+",
+    r"(?:https://github\.com/)?[\w.-]+/[\w.-]+(?:#|/issues/)\d+",
     re.IGNORECASE,
 )
 PR_NUMBER = re.compile(r" \(#\d+\)$")
@@ -44,8 +47,7 @@ def findings(message: str, merging: bool) -> Iterator[str]:
         if key.lower() == "co-authored-by" and AI.search(value):
             yield f"AI co-author trailer: {trailer}"
     for match in CLOSING.finditer(message):
-        if match[1].lower() != REPO:
-            yield f"closing keyword for an issue in another repository: {match[0]}"
+        yield f"closing keyword for an issue by repository (write #N for this one): {match[0]}"
     subject = PR_NUMBER.sub("", message.partition("\n")[0])
     if (
         not merging
