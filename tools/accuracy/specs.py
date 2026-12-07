@@ -7532,12 +7532,57 @@ add(
 )
 
 section("Gamma and related functions")
-add("gamma", "x", r_gamma, D(U(-30, 30)), D(U(-170, 171.6)), D(LU(1e-300, 171)))
-add("gammaln", "x", r_gammaln, D(U(-30, 30)), D(LU(1e-300, 1e300)), note="zeros")
-add("rgamma", "x", r_rgamma, D(U(-30, 30)), D(U(-200, 200)))
-add("digamma", "x", r_digamma, D(U(-30, 30)), D(LU(1e-300, 1e300)), note="zeros")
+
+
+gamma_pole_n, gamma_pole_k = Int(1, 170), ILU(1, 52)
+
+
+def gamma_pole_re(rng: Random, *, real: bool = False) -> float:
+    pole = -gamma_pole_n.sample(rng)
+    k = gamma_pole_k.sample(rng)
+    sign = rng.choice((-1, 1))
+    x = pole + sign * 2.0**-k
+    # Keep real inputs off the singularity when the offset rounds away.
+    return math.nextafter(pole, sign * math.inf) if real and x == pole else x
+
+
+gamma_pole_bounds = f"{nobreak('n', IN, gamma_pole_n.pretty())}, {nobreak('k', IN, gamma_pole_k.pretty())} (log)"
+gamma_real_poles = D(
+    sampler=lambda r: (gamma_pole_re(r, real=True),),
+    label="x = -n +- 2^-k, n in {1, ..., 170}, k in {1, ..., 52} (log), off the pole",
+    pretty=f"{nobreak('x = −n ± 2⁻ᵏ')}, {gamma_pole_bounds}",
+    n=2000,
+)
+add(
+    "gamma",
+    "x",
+    r_gamma,
+    D(U(-30, 30)),
+    D(U(-170, 171.6)),
+    D(LU(1e-300, 171)),
+    gamma_real_poles,
+)
+add(
+    "gammaln",
+    "x",
+    r_gammaln,
+    D(U(-30, 30)),
+    D(LU(1e-300, 1e300)),
+    gamma_real_poles,
+    note="zeros",
+)
+add("rgamma", "x", r_rgamma, D(U(-30, 30)), D(U(-200, 200)), gamma_real_poles)
+add(
+    "digamma",
+    "x",
+    r_digamma,
+    D(U(-30, 30)),
+    D(LU(1e-300, 1e300)),
+    gamma_real_poles,
+    note="zeros",
+)
 add("digammainv", "y", r_digammainv, D(U(-10, 10)), D(U(-1000, 700)))
-add("trigamma", "x", r_trigamma, D(U(-30, 30)), D(LU(1e-300, 1e300)))
+add("trigamma", "x", r_trigamma, D(U(-30, 30)), D(LU(1e-300, 1e300)), gamma_real_poles)
 add(
     "beta",
     "a b",
@@ -7716,6 +7761,16 @@ for f, r in [("betaincinv", r_betaincinv), ("betainccinv", r_betainccinv)]:
         timeout=120,
         note="inv",
     )
+gamma_pole_im = LU(1e-300, 1e-3, 0)
+gamma_complex_poles = D(
+    sampler=lambda r: (gamma_pole_re(r), gamma_pole_im.sample(r)),
+    label=f"z = -n +- 2^-k + i eps, n in {{1, ..., 170}}, k in {{1, ..., 52}} (log), eps in {gamma_pole_im.desc()}",
+    pretty=f"{nobreak('z = −n ± 2⁻ᵏ + iε')}, {gamma_pole_bounds}, "
+    + nobreak("ε", IN, gamma_pole_im.pretty())
+    + " (log)",
+    n=2000,
+)
+gamma_off_axis = D(U(-100, 100), LU(20, 1e3, 0), n=2000)
 for f, r in [
     ("gamma", mp.gamma),
     ("rgamma", mp.rgamma),
@@ -7727,6 +7782,8 @@ for f, r in [
         "re im",
         _c(r),
         CZ,
+        gamma_complex_poles,
+        gamma_off_axis,
         complex=True,
         note="zeros_c" if f in ("loggamma", "digamma") else "",
     )
