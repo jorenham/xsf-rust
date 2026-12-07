@@ -3,6 +3,7 @@
 use core::ops::AddAssign;
 use num_complex::Complex64;
 
+use super::power::pow_1mz;
 use super::{Estimate, HYP2F1_MAXITER, hypergeometric_series_generator, pfaff_power};
 use crate::ext::{Scaled, ln_dd, mul_gamma_ratio};
 use crate::xsf::c64::{C64, DIV_SCALE_BELOW, c64};
@@ -147,16 +148,26 @@ fn hyp2f1_continued(
     z: C64,
     reference: Option<C64>,
 ) -> Option<(Estimate, bool)> {
-    let (power, a, b, z) = if (1.0 - z).norm() > 1.0 && z.re < 1.0 {
+    let (power, a, b, z) = if (1.0 - z).norm() > 1.0 {
         // Keep at least one upper parameter positive after the transform.
         let (a, b) = if a < 0.0 && 0.0 < b && c <= b {
             (b, a)
         } else {
             (a, b)
         };
+        let w = z / (z - 1.0);
+        // For Re z >= 1, Im w = -Im z / |z - 1|^2 keeps its sign if it underflows, so that w
+        // stays on the opposite lip of the cut, which the transform maps onto itself.
+        // There, the prefactor has an unwrapped phase of at least |a| π/2, so take the slower
+        // power that rounds less.
+        let (power, im) = if z.re < 1.0 {
+            (pfaff_power(a, z), w.im)
+        } else {
+            (pow_1mz(z, -a), -z.im / (z - 1.0).norm_sqr())
+        };
         // The error estimate assumes normal rounding of the prefactor.
-        let power = Some(pfaff_power(a, z)).filter(|p| p.norm().is_normal())?;
-        (Some(power), a, c - b, z / (z - 1.0))
+        let power = Some(power).filter(|p| p.norm().is_normal())?;
+        (Some(power), a, c - b, c64(w.re, im))
     } else {
         (None, a, b, z)
     };

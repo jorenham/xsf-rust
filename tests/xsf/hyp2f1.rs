@@ -1009,6 +1009,34 @@ fn test_hyp2f1_c64_inverse_lopez_temme() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_right_of_one() {
+    // The 1/z terms cancel, but a continuation of the Pfaff transform does not, also on the cut.
+    // Arb at the binary64 inputs.
+    for (a, b, c, z, expected) in [
+        (
+            30.0,
+            30.0,
+            70.0,
+            c64(3.0, 4.0),
+            c64(-5.028_792_555_838_451e-9, 1.124_381_477_749_243_9e-7),
+        ),
+        (30.0, 30.5, 70.0, c64(3.0, 4.0), c64(-4.065_511_211_700_63e-8, 7.076_264_168_987_259e-8)),
+        (
+            30.0,
+            30.0,
+            70.0,
+            c64(1.3, 2.7),
+            c64(-8.591_272_605_371_156e-5, -5.779_824_854_777_998_4e-5),
+        ),
+        (30.0, 30.0, 70.0, c64(5.0, 0.0), c64(0.087_426_398_082_778_76, -0.134_398_424_163_559_2)),
+    ] {
+        for (z, expected) in [(z, expected), (z.conj(), expected.conj())] {
+            xsref::assert_close(xsf::hyp2f1(a, b, c, z), expected, 2e-14, (a, b, c, z));
+        }
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_tiny_imag() {
     // The imaginary part of the Lopez-Temme prefactor underflows, so keep the 1/z sum.
     // Arb at the binary64 inputs, compared componentwise.
