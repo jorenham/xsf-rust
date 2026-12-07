@@ -47,6 +47,7 @@ class TestDomainDiff(unittest.TestCase):
         paths = (
             # Crate inputs
             "Cargo.toml",
+            "Cargo.lock",
             "build.rs",
             # Dump workspace inputs
             "tools/accuracy/Cargo.toml",

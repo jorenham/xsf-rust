@@ -36,14 +36,13 @@ jobs:
         # Keep these paths in sync with tools/accuracy/domain_diff.py.
         run: |
           git diff --quiet --no-renames HEAD^1 HEAD -- \
-            src Cargo.toml build.rs tools/accuracy/Cargo.toml tools/accuracy/Cargo.lock \
+            src Cargo.toml Cargo.lock build.rs tools/accuracy/Cargo.toml tools/accuracy/Cargo.lock \
             tools/accuracy/src tools/accuracy/build.rs ||
             echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - if: steps.inputs.outputs.changed
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
-          cache-workspaces: tools/accuracy
           # (the lint job checks the warnings)
           build-warnings: warn
           # (only accuracy saves the Rust cache)

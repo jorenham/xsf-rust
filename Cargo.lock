@@ -521,6 +521,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "xsf-accuracy"
+version = "0.0.0"
+dependencies = [
+ "num-complex",
+ "xsf",
+]
+
+[[package]]
 name = "xsref"
 version = "0.1.0"
 dependencies = [
