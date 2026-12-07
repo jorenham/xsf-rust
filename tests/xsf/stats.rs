@@ -1166,6 +1166,14 @@ xsref::tests! {
 }
 
 #[test]
+fn test_fdtri_upper_tail() {
+    // Reference from Arb for the exact f64 inputs.
+    let x = xsf::fdtri(1.0, 1e4, 0.9998);
+    xsref::np_assert_allclose!([x], [13.841_345_422_947_809], rtol = 1e-14);
+    assert_eq!(xsf::fdtri(1.0, f64::INFINITY, 1.0), f64::INFINITY);
+}
+
+#[test]
 fn test_fdtri_tiny_p() {
     // reference values from Arb
     let x = [
