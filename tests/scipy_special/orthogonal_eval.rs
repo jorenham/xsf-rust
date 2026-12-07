@@ -973,6 +973,7 @@ macro_rules! check_batch_lengths {
     ($check:ident, $last:literal $(, $arg:expr)* $(,)?) => {
         $check::<0>($($arg),*);
         $check::<1>($($arg),*);
+        $check::<3>($($arg),*);
         $check::<4>($($arg),*);
         $check::<5>($($arg),*);
         $check::<$last>($($arg),*);

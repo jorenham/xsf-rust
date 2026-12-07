@@ -797,7 +797,7 @@ def main() -> None:
             rng = random.Random(zlib.crc32(f"{spec.name}: {desc}".encode()))
             n = min(dom.n, opts.n) if opts.n else dom.n
             args = list(dom.edges[:n])
-            args.extend(dom.sample(rng) for _ in range(n - len(args)))
+            args.extend(dom.samples(rng, n - len(args)))
             jobs.append(Job(spec, di, args))
 
     def has(job: Job, impl: str) -> bool:

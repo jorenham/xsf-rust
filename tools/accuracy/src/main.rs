@@ -102,6 +102,24 @@ fn complex(z: Complex<f64>) -> Value {
     z
 }
 
+// Keep the full batch live in timing mode, which consumes only the projected lane.
+macro_rules! batch_lane {
+    ($eval:path, $slice:expr, $j:expr, $xs:expr, $($param:expr),+) => {{
+        let j = $j as usize;
+        if $slice != 0.0 {
+            black_box($eval($($param,)+ $xs))[j]
+        } else {
+            match $xs.len() {
+                3 => black_box($eval($($param,)+ <[f64; 3]>::try_from($xs).unwrap()))[j],
+                4 => black_box($eval($($param,)+ <[f64; 4]>::try_from($xs).unwrap()))[j],
+                5 => black_box($eval($($param,)+ <[f64; 5]>::try_from($xs).unwrap()))[j],
+                128 => black_box($eval($($param,)+ <[f64; 128]>::try_from($xs).unwrap()))[j],
+                _ => unreachable!("unsupported batch length"),
+            }
+        }
+    }};
+}
+
 macro_rules! theta {
     ($j:expr, $z:expr, $q:expr) => {
         match $j as i32 {
@@ -540,6 +558,18 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
         ("eval_hermite_he", &[n, x]) => xsf::eval_hermite_he(n, x),
         ("eval_hermite_he_l", &[n, x]) => xsf::eval_hermite_he(n as u32, x),
         ("eval_hahn", &[n, big_n, a, b, x]) => xsf::eval_hahn(n as u32, big_n as u32, a, b, x),
+        ("eval_hahn_batch", &[slice, j, n, big_n, a, b, ref xs @ ..]) => {
+            batch_lane!(xsf::eval_hahn, slice, j, xs, n as u32, big_n as u32, a, b)
+        },
+        ("eval_jacobi_batch", &[slice, j, n, a, b, ref xs @ ..]) => {
+            batch_lane!(xsf::eval_jacobi, slice, j, xs, n as i32, a, b)
+        },
+        ("eval_legendre_batch", &[slice, j, n, ref xs @ ..]) => {
+            batch_lane!(xsf::eval_legendre, slice, j, xs, n as i32)
+        },
+        ("eval_hermite_he_batch", &[slice, j, n, ref xs @ ..]) => {
+            batch_lane!(xsf::eval_hermite_he, slice, j, xs, n as u32)
+        },
         // Legendre functions
         ("legendre_p", &[n, x]) => xsf::legendre_p(n as i32, x),
         ("assoc_legendre_p", &[n, m, x]) => xsf::assoc_legendre_p(n as i32, m as i32, x),

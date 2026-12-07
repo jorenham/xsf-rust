@@ -335,3 +335,22 @@ fn test_eval_hahn_points() {
     let empty: [f64; 0] = [];
     assert_eq!(eval_hahn(2, 10, 0.5, 0.5, empty), []);
 }
+
+#[test]
+fn test_eval_hahn_batch_lengths() {
+    fn check<const L: usize>(points: &[f64]) {
+        let points = *points.first_chunk::<L>().unwrap();
+        let (n, big_n, alpha, beta) = (4, 24, 0.5, 2.0);
+        let expected = points.map(|x| eval_hahn(n, big_n, alpha, beta, x).to_bits());
+        assert_eq!(eval_hahn(n, big_n, alpha, beta, points).map(f64::to_bits), expected);
+        let values = eval_hahn(n, big_n, alpha, beta, points.as_slice());
+        assert!(values.into_iter().map(f64::to_bits).eq(expected), "slice length {L}");
+    }
+
+    // Four points in [N/4, 3N/4] for N = 24, then a reflected tail.
+    let points = [6.25, 12.0, 15.5, 18.0, 24.5];
+    check::<1>(&points);
+    check::<3>(&points);
+    check::<4>(&points);
+    check::<5>(&points);
+}

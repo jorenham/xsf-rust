@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import cache
-from itertools import accumulate
+from itertools import accumulate, islice, product
 from random import Random
 from types import FunctionType
 from typing import Any, ClassVar, Final, Protocol, override
@@ -401,6 +401,10 @@ class Domain:
         if self.sampler is not None:
             return tuple(float(a) for a in self.sampler(rng))
         return tuple(d.sample(rng) for d in self.dists)
+
+    def samples(self, rng: Random, n: int) -> list[tuple[float, ...]]:
+        """The inputs for an accuracy run, capped at `n`."""
+        return [self.sample(rng) for _ in range(n)]
 
 
 D = Domain
@@ -8131,6 +8135,107 @@ add(
         lambda r, m: r.uniform(-m, 0) if r.random() < 0.5 else r.uniform(m, 2 * m),
     ),
     note="zeros_c",
+)
+
+
+class PointBatchDomain(Domain):
+    """Project every lane for accuracy and sample one lane per call for timing."""
+
+    # Around the four-point recurrence block, plus a longer batch.
+    lengths: ClassVar[tuple[int, ...]] = (3, 4, 5, 128)
+
+    def __init__(
+        self,
+        call: str,
+        args: str,
+        params: tuple[Dist, ...],
+        x: U,
+        extra: tuple[float, ...],
+    ) -> None:
+        self.params, self.x, self.extra = D(*params), x, extra
+        argnames = args.split()
+        lengths = f"{{{', '.join(map(str, self.lengths))}}}"
+        extras = ", ".join(map(_u, extra))
+        super().__init__(
+            label=f"{self.params.desc(argnames)}, x in {x.desc()} or {{{extras}}}, "
+            f"length in {lengths}, array or slice",
+            pretty=f"{self.params.pretty(argnames)}, "
+            + array("x", x, extras, length="\u1d38")
+            + f", {nobreak('L', IN, lengths)} (array / slice)",
+            # One ordinary and one mixed batch at each length for each overload.
+            n=4 * sum(self.lengths),
+            call=call,
+        )
+
+    def batch(self, rng: Random, length: int, mixed: bool) -> tuple[float, ...]:
+        args = list(self.params.sample(rng))
+        args.extend(self.x.sample(rng) for _ in range(length))
+        if mixed:
+            args[-len(self.extra) :] = self.extra
+        return tuple(args)
+
+    @override
+    def sample(self, rng: Random) -> tuple[float, ...]:
+        use_slice = float(rng.randrange(2))
+        length = rng.choice(self.lengths)
+        j = float(rng.randrange(length))
+        return (use_slice, j, *self.batch(rng, length, rng.random() < 0.5))
+
+    @override
+    def samples(self, rng: Random, n: int) -> list[tuple[float, ...]]:
+        def lanes() -> Iterable[tuple[float, ...]]:
+            for mixed, use_slice, length in product(
+                (False, True), (0.0, 1.0), self.lengths
+            ):
+                batch = self.batch(rng, length, mixed)
+                for j in range(length):
+                    yield (use_slice, float(j), *batch)
+
+        return list(islice(lanes(), n))
+
+
+def batch_poly(
+    name: str,
+    args: str,
+    ref: FunctionType,
+    params: tuple[Dist, ...],
+    x: U,
+    extra: tuple[float, ...],
+) -> None:
+    n_params = len(params)
+
+    def lane(_use_slice, j, *args_x):
+        return ref(*args_x[:n_params], args_x[n_params + int(j)])
+
+    add(
+        f"{name}#batch",
+        f"slice j {args} x",
+        lane,
+        PointBatchDomain(f"{name}_batch", args, params, x, extra),
+        cpp=False,
+    )
+
+
+batch_poly(
+    "eval_hahn",
+    "n N alpha beta",
+    r_hahn_q,
+    (Int(3, 24), Int(96, 104), U(-0.5, 2), U(-0.5, 2)),
+    # The interval lies in [N/4, 3N/4] for all N. The extras hit the edge branches.
+    U(26, 72),
+    (0, 1, 105),
+)
+batch_poly(
+    "eval_jacobi",
+    "n alpha beta",
+    r_jacobi,
+    (Int(3, 50), U(-0.5, 2), U(-0.5, 2)),
+    U(-1, 1),
+    (-1, 1, 1.25),
+)
+batch_poly("eval_legendre", "n", r_legendre, (Int(2, 100),), U(-1, 1), (-1, 0, 1.25))
+batch_poly(
+    "eval_hermite_he", "n", r_hermite_he, (Int(2, 50),), U(-10, 10), (-10, 0, 10)
 )
 
 NK100 = Int(1, 100)
