@@ -204,19 +204,20 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
             1.0 - z / b
         }
     } else {
-        let degree = -a as i32;
-        if let Some((sum, err)) = hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
-            && sum.is_finite()
-            && err <= (sum * SQRT_EPSILON).norm()
-        {
-            return Some(sum);
-        }
-        // Unlike in xsf, retry rejected short pole polynomials in double-double.
-        (b >= -MAX_SERIES_ITERATIONS && degree <= CCHG_TRIAL_TERMS)
-            .then(|| cchg_pole_poly_dd(a, b, z, degree))
-            .flatten()
-            .unwrap_or(C64::NAN)
+        cchg_poly(a, b, z, -a as i32).unwrap_or(C64::NAN)
     })
+}
+
+fn cchg_poly(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
+    if let Some((sum, err)) = hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
+        && sum.is_finite()
+        && err <= (sum * SQRT_EPSILON).norm()
+    {
+        return Some(sum);
+    }
+    (degree <= CCHG_TRIAL_TERMS)
+        .then(|| cchg_pole_poly_dd(a, b, z, degree))
+        .flatten()
 }
 
 /// The polynomial `P = M(-m, -n, x)` for `0 < m <= n` (cf. `hyp1f1_pole_poly`): its terms if they
@@ -397,6 +398,13 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         // for m = INT_MAX (a = -(2^31 - 1)) `m + 1` overflows (UB), and g++ -O2 then also runs
         // ~2^31 iterations (i.e. treats it as `k <= m`), giving NaN.
         let m = int_x86(-a);
+        // Unlike in xsf, check short polynomial sums and retry cancellation in double-double.
+        if (2..=CCHG_TRIAL_TERMS).contains(&m)
+            && b.is_finite()
+            && let Some(sum) = cchg_poly(a, b, z, m)
+        {
+            return sum;
+        }
         let mut cr = C64::ONE;
         chg = C64::ONE;
         for k in 1..=m {
@@ -690,14 +698,19 @@ fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
     let twice_re = Dd::new(2.0 * z.re);
     // Horner with real coefficients u + v*z, reducing z^2 to 2*Re(z)*z - |z|^2.
     let (mut u, mut v) = (Dd::ONE, Dd::ZERO);
+    // At these integer poles both denominator factors and their product are exact.
+    let exact_den = b >= -MAX_SERIES_ITERATIONS && is_nonpos_int(b);
     for n in (0..degree).rev().map(f64::from) {
-        // Both denominator factors and their product are exact in this range.
-        let (num, den) = (a + n, (b + n) * (n + 1.0));
-        bound = slack + (radius * (num / den)) * bound;
+        let den = if exact_den {
+            Dd::new((b + n) * (n + 1.0))
+        } else {
+            (Dd::new(b) + n) * (n + 1.0)
+        };
+        let ratio = div_dd_one_correction::<false>(Dd::new(a + n), den);
+        bound = slack + (radius * ratio.hi.abs()) * bound;
         if !bound.is_finite() {
             return None;
         }
-        let ratio = div_dd_one_correction::<false>(Dd::new(num), Dd::new(den));
         (u, v) = (1.0 - (r2 * v) * ratio, (u + twice_re * v) * ratio);
     }
     let sum = c64((u + v * re).hi, (v * im).hi);
@@ -1265,7 +1278,7 @@ fn hyp1f1_series<const NEG_B_TRIAL: bool>(
 /// The error is bounded for `a >= 1` and `b > 0` and estimated otherwise. Returns `None` if the
 /// series doesn't converge within 100000 terms (a cost bound). A negative-`b` trial can return
 /// a partial sum once its error rules out skipping the recurrence and its tail is bounded.
-/// For a terminating sum, `degree` gives the last index and `abs_z / (n+1)` bounds `|q_n|`.
+/// For a polynomial, `degree` gives the last index. If `b <= a`, `abs_z / (n+1)` bounds `|q_n|`.
 ///
 /// The error estimate (to first order in `u = T::EPS / 2`) is the sum of:
 /// - the tail after the last term `t_N`: `|t_N| |q_N| / (1 - |q_N|)`, which bounds the tail when
@@ -1366,7 +1379,7 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
                 Some(0.0)
             } else if degree.is_some() {
                 let q = abs_z / (n + 2.0);
-                (q < 1.0).then_some(q)
+                (b <= a && q < 1.0).then_some(q)
             } else if NEG_B_TRIAL {
                 term_ratio_bound(a, b, abs_z, n + 1.0)
             } else {
