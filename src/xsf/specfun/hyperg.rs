@@ -619,8 +619,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
     chg
 }
 
-#[derive(Clone, Copy)]
-struct ComplexDd(Dd, Dd);
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ComplexDd(pub(crate) Dd, pub(crate) Dd);
 
 impl ComplexDd {
     fn scale<T: Copy>(self, x: T) -> Self
@@ -643,6 +643,12 @@ impl ComplexDd {
 
     fn norm(self) -> f64 {
         self.to_c64().norm()
+    }
+}
+
+impl From<ComplexDd> for C64 {
+    fn from(z: ComplexDd) -> Self {
+        z.to_c64()
     }
 }
 

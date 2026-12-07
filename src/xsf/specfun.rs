@@ -20,7 +20,7 @@ pub(crate) use bessel::{SPHJ_TINY, cyzo, jdzo, jynb, jyzo, lamn, lamv, msta2, sp
 pub(crate) use erf::cerzo;
 pub(crate) use gamma::{cgama, gamma2, gamma2_memo, psi_spec};
 pub(crate) use hyperg::{
-    cchg, chgm, chgm_neg_x_asymptotic, chgu, hyp1f1_neg_b_fallback, hyp1f1_small_b,
+    ComplexDd, cchg, chgm, chgm_neg_x_asymptotic, chgu, hyp1f1_neg_b_fallback, hyp1f1_small_b,
 };
 pub(crate) use legendre::{lpmns, lpmv, lpmv_degree_step_ratio, lqmns};
 pub(crate) use mathieu::{cva2, fcoef, mtu0, mtu12};
