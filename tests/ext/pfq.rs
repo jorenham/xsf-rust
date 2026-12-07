@@ -1029,56 +1029,89 @@ fn test_hyp0f2() {
     assert_eq!(hyppfq([], [1.5, 2.5], -0.75), Some(hyp0f2(1.5, 2.5, -0.75)));
 }
 
+/// A case `(([a1, a2], z), expected)` of 2F0
+type Case2F0 = (([f64; 2], f64), f64);
+
+/// `hyp2f0(a1, a2, z)`
+fn hyp2f0_at(([a1, a2], z): ([f64; 2], f64)) -> f64 {
+    hyp2f0(a1, a2, z)
+}
+
+/// `hyppfq(a, [], z)`, or NaN for `None`
+fn hyppfq_2f0((a, z): ([f64; 2], f64)) -> f64 {
+    hyppfq(a, [], z).unwrap_or(f64::NAN)
+}
+
+/// Each case, and the case with `a1` and `a2` swapped
+fn both_orders(cases: &[Case2F0]) -> Vec<Case2F0> {
+    cases
+        .iter()
+        .flat_map(|&(([a1, a2], z), y)| [(([a1, a2], z), y), (([a2, a1], z), y)])
+        .collect()
+}
+
+/// Asserts that `hyppfq(a, [], z)` is `None` or `expected` for each `((a, z), expected)`
+#[track_caller]
+fn assert_2f0_none_or(rtol: f64, cases: &[Case2F0]) {
+    for &((a, z), expected) in cases {
+        if let Some(actual) = hyppfq(a, [], z) {
+            xsref::assert_close(actual, expected, rtol, (a, z));
+        }
+    }
+}
+
 #[test]
 fn test_hyp2f0() {
     // the Borel sum for z < 0 (Arb: `(-1/z)^a1 U(a1, a1 - a2 + 1, -1/z)`, and mpmath)
-    for (a, z, expected) in [
-        ([1.5, 2.5], -0.01, 0.964_059_468_995_989_7),
-        ([0.5, 1.25], -2.0, 0.606_215_898_670_491_7),
-        ([2.5, -1.5], -50.0, 1_611.766_578_245_452_8),
-        ([-0.75, 3.25], -0.5, 2.041_085_184_015_574),
-        ([4.5, 0.25], -1e4, 0.071_227_775_698_633),
-        // a polynomial
-        ([-3.0, 2.5], 0.5, -1.109_375),
-        ([-3.0, 2.5], -4.0, 2971.0),
-    ] {
-        let actual = hyp2f0(a[0], a[1], z);
-        assert!(
-            (actual - expected).abs() <= 1e-13 * expected.abs(),
-            "hyp2f0({a:?}, {z}) = {actual} != {expected}"
-        );
-    }
+    xsref::assert_cases(
+        hyp2f0_at,
+        1e-13,
+        &[
+            (([1.5, 2.5], -0.01), 0.964_059_468_995_989_7),
+            (([0.5, 1.25], -2.0), 0.606_215_898_670_491_7),
+            (([2.5, -1.5], -50.0), 1_611.766_578_245_452_8),
+            (([-0.75, 3.25], -0.5), 2.041_085_184_015_574),
+            (([4.5, 0.25], -1e4), 0.071_227_775_698_633),
+            // a polynomial
+            (([-3.0, 2.5], 0.5), -1.109_375),
+            (([-3.0, 2.5], -4.0), 2971.0),
+        ],
+    );
     assert_eq!(hyp2f0(1.5, 2.5, 0.0), 1.0);
-    // the series diverges
-    assert!(hyp2f0(1.5, 2.5, 0.5).is_nan());
-    assert!(hyp2f0(f64::NAN, 2.5, -0.5).is_nan());
-    assert!(hyp2f0(1.5, 2.5, f64::NAN).is_nan());
+    xsref::assert_nan(
+        hyp2f0_at,
+        &[
+            // the series diverges
+            ([1.5, 2.5], 0.5),
+            ([f64::NAN, 2.5], -0.5),
+            ([1.5, 2.5], f64::NAN),
+        ],
+    );
     assert_eq!(hyppfq([1.5, 2.5], [], -0.75), Some(hyp2f0(1.5, 2.5, -0.75)));
     // a1 is a spacing from -31, past which a1 - (a1 - a2 + 1) + 1 rounds (Arb: 3.457_054_166e108)
-    let (a1, a2) = (-31.000_000_000_000_004, -41.5);
-    assert!((hyp2f0(a1, a2, -100.0) / 3.457_054_166_467_876e108 - 1.0).abs() < 1e-6);
-    for a in [[a1, a2], [a2, a1]] {
-        let actual = hyppfq(a, [], -100.0).unwrap();
-        assert!((actual / 3.457_054_166_467_876e108 - 1.0).abs() < 1e-14, "{actual}");
-    }
+    let (a, z, expected) = ([-31.000_000_000_000_004, -41.5], -100.0, 3.457_054_166_467_876e108);
+    xsref::assert_cases(hyp2f0_at, 1e-6, &[((a, z), expected)]);
+    xsref::assert_cases(hyppfq_2f0, 1e-14, &both_orders(&[((a, z), expected)]));
     // an a_i a few spacings from a non-positive integer, which chgu's rounded a1 - b + 1 moves
     // by a spacing, and in the last an a2 at 2.4e-9 from -7 that it moves by one: U has no
     // digits, or 8 to 11, where the residues are accurate (Arb)
-    for (a1, a2, z, expected) in [
-        (-5.999_999_999_999_998, -22.999_999_999_999_996, -1e10, 2.675_976_546_400_021e231),
-        (1.776_356_839_400_250_5e-15, -20.000_000_000_000_004, -1e13, 2.160_851_060_908_083e262),
-        (-15.000_000_000_000_012, -30.999_999_999_999_993, -1e7, 2.126_314_811_847_468_7e227),
-        (-3.000_000_000_000_001_3, -5.875, -336_536.0, 63_343_197_259_831.39),
+    let cases = [
+        (([-5.999_999_999_999_998, -22.999_999_999_999_996], -1e10), 2.675_976_546_400_021e231),
         (
-            -7.999_999_999_999_998,
-            -7.000_000_002_437_216,
-            -118_035_487.239_557_88,
+            ([1.776_356_839_400_250_5e-15, -20.000_000_000_000_004], -1e13),
+            2.160_851_060_908_083e262,
+        ),
+        (([-15.000_000_000_000_012, -30.999_999_999_999_993], -1e7), 2.126_314_811_847_468_7e227),
+        (([-3.000_000_000_000_001_3, -5.875], -336_536.0), 63_343_197_259_831.39),
+        (
+            ([-7.999_999_999_999_998, -7.000_000_002_437_216], -118_035_487.239_557_88),
             -1.240_805_934_615_225_3e61,
         ),
-    ] {
-        let actual = hyp2f0(a1, a2, z);
-        assert!((actual / expected - 1.0).abs() < 1e-14, "{actual}");
-        assert_eq!(hyppfq([a1, a2], [], z), Some(actual));
+    ];
+    for (input @ (a, z), expected) in cases {
+        let actual = hyp2f0_at(input);
+        xsref::assert_close(actual, expected, 1e-14, input);
+        assert_eq!(hyppfq(a, [], z), Some(actual));
     }
     // the result is subnormal (Arb: 2.792_686_307e-324), or underflows (Arb: 2.002_611_525e-334)
     assert!(hyp2f0(20.5, 200.5, -3.2e13).is_nan());
@@ -1088,22 +1121,18 @@ fn test_hyp2f0() {
     assert_eq!(hyp2f0(-1.0, -2.0, -1e308), f64::NEG_INFINITY);
     // the Borel sum with fewer digits than `hyppfq` needs, for a_i that differ by an integer
     // (Arb)
-    let actual = hyp2f0(0.5, 90.5, -1e4);
-    assert!((actual / 0.001_055_556_987_423_832_8 - 1.0).abs() < 1e-12, "{actual}");
+    xsref::assert_cases(hyp2f0_at, 1e-12, &[(([0.5, 90.5], -1e4), 0.001_055_556_987_423_832_8)]);
     assert_eq!(hyppfq([0.5, 90.5], [], -1e4), None);
     // chgu estimates 12 digits of the Borel sum, which has 11.8, where the residues of a_i that
     // differ by an integer are accurate (Arb)
-    let (a1, a2, z) = (-33.469_052_875_157_17, -30.469_052_875_157_17, -36.589_122_667_683_775);
-    let actual = hyppfq([a1, a2], [], z).unwrap();
-    assert!((actual / -2.953_959_436_326_337e85 - 1.0).abs() < 1e-14, "{actual}");
+    let (a, z) = ([-33.469_052_875_157_17, -30.469_052_875_157_17], -36.589_122_667_683_775);
+    xsref::assert_cases(hyppfq_2f0, 1e-14, &[((a, z), -2.953_959_436_326_337e85)]);
     // the Weniger sum, with 3.7 digits, where hyppfq has U (Arb: 2.968_695_239_976_95e209)
-    let (a1, a2, z) = (-62.084_104_456_978_59, -49.999_999_999_996_75, -249.109_088_375_704_2);
-    let actual = hyp2f0(a1, a2, z);
-    assert!((actual / 2.968_695_239_976_95e209 - 1.0).abs() < 3e-4, "{actual}");
-    let actual = hyppfq([a1, a2], [], z).unwrap();
-    assert!((actual / 2.968_695_239_976_95e209 - 1.0).abs() < 1e-14, "{actual}");
+    let (a, z) = ([-62.084_104_456_978_59, -49.999_999_999_996_75], -249.109_088_375_704_2);
+    xsref::assert_cases(hyp2f0_at, 3e-4, &[((a, z), 2.968_695_239_976_95e209)]);
+    xsref::assert_cases(hyppfq_2f0, 1e-14, &[((a, z), 2.968_695_239_976_95e209)]);
     // the zero 1 - 0.5 * 2 of a polynomial, where the error estimate is not 0
-    assert!(hyp2f0(-1.0, 0.5, 2.0).is_nan());
+    xsref::assert_nan(hyp2f0_at, &[([-1.0, 0.5], 2.0)]);
 }
 
 #[test]
@@ -1153,116 +1182,112 @@ fn test_hyppfq_routing() {
 fn test_hyppfq_2f0() {
     // the Borel sum for z < 0 (Arb, as x^a1 U(a1, a1 - a2 + 1, x) with x = -1/z), symmetric in
     // a1 and a2, also where x^a1 overflows (series)
-    for (a, z, expected) in [
-        ([0.3, 1.7], -0.5, 0.848_525_611_949_669_8),
-        ([-2.5, 0.75], -4.0, 88.108_287_408_568_78),
-        ([40.0, 2.5], -1e-3, 0.906_748_253_693_675_3),
-        ([1.5, 2.5], -1e-300, 1.0),
-        ([1.5, 2.5], -1e-308, 1.0),
-        ([1.5, 2.5], -1e-320, 1.0),
+    let cases = both_orders(&[
+        (([0.3, 1.7], -0.5), 0.848_525_611_949_669_8),
+        (([-2.5, 0.75], -4.0), 88.108_287_408_568_78),
+        (([40.0, 2.5], -1e-3), 0.906_748_253_693_675_3),
+        (([1.5, 2.5], -1e-300), 1.0),
+        (([1.5, 2.5], -1e-308), 1.0),
+        (([1.5, 2.5], -1e-320), 1.0),
         // where `chguit` has more than 9 digits
-        ([2.25, 3.25], -2.0, 0.025_935_294_832_104_445),
-        ([1.25, 2.25], -1e3, 1.557_385_299_869_812_4e-4),
-        ([2.5, 3.25], -2.0, 0.018_699_308_601_436_784),
-        ([3.5, 7.5], -0.5, 0.008_273_723_913_148_375),
-    ] {
-        for a in [a, [a[1], a[0]]] {
-            let actual = hyppfq(a, [], z).unwrap();
-            xsref::np_assert_allclose!([actual], [expected], rtol = 1e-14);
-        }
-    }
+        (([2.25, 3.25], -2.0), 0.025_935_294_832_104_445),
+        (([1.25, 2.25], -1e3), 1.557_385_299_869_812_4e-4),
+        (([2.5, 3.25], -2.0), 0.018_699_308_601_436_784),
+        (([3.5, 7.5], -0.5), 0.008_273_723_913_148_375),
+    ]);
+    xsref::assert_cases(hyppfq_2f0, 1e-14, &cases);
     // with a1 and a2 swapped, as `chgu` estimates 12 digits for U(a1, a1 - a2 + 1, x), by `chgus`
     // and `chguit` (Arb)
-    for (a, z, expected) in [
-        ([7.3, -7.69], -2.7, 169_644_321_290.509_92),
-        ([4.3, 7.0], -0.97, 5.585_769_788_936_731e-4),
-    ] {
-        let actual = hyppfq(a, [], z).unwrap();
-        xsref::np_assert_allclose!([actual], [expected], rtol = 1e-14);
-    }
+    xsref::assert_cases(
+        hyppfq_2f0,
+        1e-14,
+        &[
+            (([7.3, -7.69], -2.7), 169_644_321_290.509_92),
+            (([4.3, 7.0], -0.97), 5.585_769_788_936_731e-4),
+        ],
+    );
     // for a1, a2 << 0, where U is by the recurrence in a, with more than 12 digits (Arb)
-    for (a, z, expected) in [
-        ([-36.96, -50.1], -0.009_96, 2.252_440_982_724_057e-13),
-        ([-37.14, -63.61], -0.0107, 4.832_372_813_708_457e-15),
-        ([-68.36, -79.5], -0.009_69, 4.287_653_719_473_163_5e-21),
-        ([-77.66, -116.73], -0.004_77, -4.990_584_018_414_777_5e-29),
-    ] {
-        for a in [a, [a[1], a[0]]] {
-            let actual = hyppfq(a, [], z).unwrap();
-            xsref::np_assert_allclose!([actual], [expected], rtol = 1e-14);
-        }
-    }
+    let cases = both_orders(&[
+        (([-36.96, -50.1], -0.009_96), 2.252_440_982_724_057e-13),
+        (([-37.14, -63.61], -0.0107), 4.832_372_813_708_457e-15),
+        (([-68.36, -79.5], -0.009_69), 4.287_653_719_473_163_5e-21),
+        (([-77.66, -116.73], -0.004_77), -4.990_584_018_414_777_5e-29),
+    ]);
+    xsref::assert_cases(hyppfq_2f0, 1e-14, &cases);
     // but not the Borel sum where U by the recurrence is 1.1e-13 off (Arb)
-    let actual =
-        hyppfq([-66.955_195_369_874_3, -86.323_704_933_975_42], [], -0.356_603_437_508_210_8);
-    xsref::np_assert_allclose!([actual.unwrap()], [-3.721_878_069_495_089e77], rtol = 1e-14);
+    xsref::assert_cases(
+        hyppfq_2f0,
+        1e-14,
+        &[(
+            ([-66.955_195_369_874_3, -86.323_704_933_975_42], -0.356_603_437_508_210_8),
+            -3.721_878_069_495_089e77,
+        )],
+    );
     // nor where it is 2.2e-13 off by the rounding of the coefficients of the recurrence (Arb)
-    let a = [-121.661_194_083_177_43, -125.496_107_001_270_77];
-    let actual = hyppfq(a, [], -0.011_817_257_637_100_627);
-    assert!(actual.is_none_or(|y| (y / 6.013_041_362_636_676e-17 - 1.0).abs() < 1e-13));
+    assert_2f0_none_or(
+        1e-13,
+        &[(
+            ([-121.661_194_083_177_43, -125.496_107_001_270_77], -0.011_817_257_637_100_627),
+            6.013_041_362_636_676e-17,
+        )],
+    );
     // nor where the rounding of x = -1/z or a1 - a2 + 1 changes it by more than 1e-13 (Arb)
-    for (a, z, expected) in [
-        (
-            [-1.968_075_690_757_376e-12, -6.000_000_000_001_97],
-            -734.029_490_840_056_6,
-            -3.700_105_420_631_436e7,
-        ),
-        (
-            [-129.715_870_814_732_23, -147.715_870_814_734_2],
-            -0.009_864_846_651_846_624,
-            1.152_931_589_568_623_8e-21,
-        ),
-        (
-            [-12.000_000_000_000_002, -41.429_461_690_122_9],
-            -9.964_632_067_709_93,
-            -2.947_780_833_978_018_3e65,
-        ),
-        ([-1e-48, -20.5], -30.0, -0.069_303_167_698_671_19),
-    ] {
-        if let Some(actual) = hyppfq(a, [], z) {
-            xsref::np_assert_allclose!([actual], [expected], rtol = 1e-13);
-        }
-    }
+    assert_2f0_none_or(
+        1e-13,
+        &[
+            (
+                ([-1.968_075_690_757_376e-12, -6.000_000_000_001_97], -734.029_490_840_056_6),
+                -3.700_105_420_631_436e7,
+            ),
+            (
+                ([-129.715_870_814_732_23, -147.715_870_814_734_2], -0.009_864_846_651_846_624),
+                1.152_931_589_568_623_8e-21,
+            ),
+            (
+                ([-12.000_000_000_000_002, -41.429_461_690_122_9], -9.964_632_067_709_93),
+                -2.947_780_833_978_018_3e65,
+            ),
+            (([-1e-48, -20.5], -30.0), -0.069_303_167_698_671_19),
+        ],
+    );
     // the Weniger fallback (Arb)
-    for (a, z, expected) in [
-        ([0.05, -0.06], -0.1, 1.000_286_818_712_551_8),
-        ([0.25, 0.25], -0.1, 0.994_172_149_016_540_8),
-        ([-0.25, 0.5], -0.075, 1.009_016_452_746_753),
-        ([0.75, -0.5], -0.08, 1.029_048_187_106_747_8),
-        ([-2.4, 2.75], -0.1875, 2.910_254_702_412_351),
-    ] {
-        for a in [a, [a[1], a[0]]] {
-            let actual = hyppfq(a, [], z).unwrap();
-            xsref::np_assert_allclose!([actual], [expected], rtol = 1e-14);
-        }
-    }
+    let cases = both_orders(&[
+        (([0.05, -0.06], -0.1), 1.000_286_818_712_551_8),
+        (([0.25, 0.25], -0.1), 0.994_172_149_016_540_8),
+        (([-0.25, 0.5], -0.075), 1.009_016_452_746_753),
+        (([0.75, -0.5], -0.08), 1.029_048_187_106_747_8),
+        (([-2.4, 2.75], -0.1875), 2.910_254_702_412_351),
+    ]);
+    xsref::assert_cases(hyppfq_2f0, 1e-14, &cases);
     // the Weniger fallback in double-double, for z < -1 and where the terms cancel (Arb)
-    for (a, z, expected) in [
-        ([1.1, 1.15], -1.09, 0.513_551_761_026_235_1),
-        ([-1.47, -2.49], -1.76, -0.976_714_154_400_257_8),
-        ([-17.57, -20.06], -1.04, 5.336_115_439_600_885_6e16),
-        ([0.7, 0.8], -0.46, 0.835_046_888_976_750_3),
-        ([-3.29, -13.69], -0.178, -1.070_282_071_194_967_9),
-        ([-8.27, -33.08], -0.067, -0.114_157_126_503_264_89),
-        ([-14.93, -14.85], -0.32, -31_736.919_105_697_503),
-    ] {
-        for a in [a, [a[1], a[0]]] {
-            let actual = hyppfq(a, [], z).unwrap();
-            xsref::np_assert_allclose!([actual], [expected], rtol = 1e-14);
-        }
-    }
+    let cases = both_orders(&[
+        (([1.1, 1.15], -1.09), 0.513_551_761_026_235_1),
+        (([-1.47, -2.49], -1.76), -0.976_714_154_400_257_8),
+        (([-17.57, -20.06], -1.04), 5.336_115_439_600_885_6e16),
+        (([0.7, 0.8], -0.46), 0.835_046_888_976_750_3),
+        (([-3.29, -13.69], -0.178), -1.070_282_071_194_967_9),
+        (([-8.27, -33.08], -0.067), -0.114_157_126_503_264_89),
+        (([-14.93, -14.85], -0.32), -31_736.919_105_697_503),
+    ]);
+    xsref::assert_cases(hyppfq_2f0, 1e-14, &cases);
     // where it stops with steps below its noise, but 1.2e-13 off by truncation (Arb)
-    let y = hyppfq([-28.697, -30.146], [], -16.155);
-    assert!(y.is_none_or(|y| (y / -4.139_259_483_009_185e66 - 1.0).abs() <= 1e-13));
+    assert_2f0_none_or(1e-13, &[(([-28.697, -30.146], -16.155), -4.139_259_483_009_185e66)]);
     // and where only its last two steps are below its noise, 1.4e-13 off (Arb)
-    let y = hyppfq([-13.0541, -13.0541], [], -8.2586);
-    assert!(y.is_none_or(|y| (y / -3.712_522_542_395_385e19 - 1.0).abs() <= 1e-13));
+    assert_2f0_none_or(1e-13, &[(([-13.0541, -13.0541], -8.2586), -3.712_522_542_395_385e19)]);
     // a terminating sum whose drift bound would overflow unscaled (Arb)
-    let actual = hyppfq([-125.0, -1000.0], [], -0.3).unwrap();
-    xsref::np_assert_allclose!([actual], [-8.284_573_243_742_23e305], rtol = 1e-14);
+    xsref::assert_cases(
+        hyppfq_2f0,
+        1e-14,
+        &[(([-125.0, -1000.0], -0.3), -8.284_573_243_742_23e305)],
+    );
     // the Weniger fallback, after 1549 terms (Arb)
-    let y = hyppfq([-1548.5, 1.000_000_000_000_028_4], [], -0.001_953_124_999_999_999_8);
-    assert!(y.is_none_or(|y| (y / 1.320_723_958_873_985_9e296 - 1.0).abs() <= 1e-13));
+    assert_2f0_none_or(
+        1e-13,
+        &[(
+            ([-1548.5, 1.000_000_000_000_028_4], -0.001_953_124_999_999_999_8),
+            1.320_723_958_873_985_9e296,
+        )],
+    );
     // `chgu` estimates too few digits, and `(-1/z)^a1 U` gives 5.9e-19 (Arb:
     // -1.000_327_845_432_870_3e-19)
     assert_eq!(hyppfq([-10.5, -9.5], [], -0.033_448_280_861_346_91), None);
@@ -1271,152 +1296,134 @@ fn test_hyppfq_2f0() {
 #[test]
 fn test_hyppfq_2f0_borel_digits() {
     // where chgu claims the digits of `PFQ_TOL`, but the Borel sum is 1.5e-13 off (Arb)
-    let y = hyppfq([-6.004_858_572_925_059, -21.079_297_738_677_543], [], -151_588_853.883_445_23);
-    assert!(y.is_none_or(|y| (y / -1.040_990_391_775_226_8e184 - 1.0).abs() <= 1e-13));
+    assert_2f0_none_or(
+        1e-13,
+        &[(
+            ([-6.004_858_572_925_059, -21.079_297_738_677_543], -151_588_853.883_445_23),
+            -1.040_990_391_775_226_8e184,
+        )],
+    );
 }
 
 #[test]
 fn test_hyppfq_2f0_weniger_f64() {
     // where the noise that stops Weniger in f64 is below its error of 2.0e-13 and 1.4e-13 (Arb)
-    let z = -59_302.810_486_050_94;
-    for (a1, expected) in [
-        (-1.368_297_746_698_496_2e-15, 0.429_248_028_314_945_7),
-        (-1.137_055_427_506_450_3e-15, 0.525_705_111_529_719_7),
-    ] {
-        let y = hyppfq([a1, -2.999_999_999_999_947], [], z);
-        assert!(y.is_none_or(|y| (y / expected - 1.0).abs() <= 1e-13), "{y:?}");
-    }
+    let (a2, z) = (-2.999_999_999_999_947, -59_302.810_486_050_94);
+    assert_2f0_none_or(
+        1e-13,
+        &[
+            (([-1.368_297_746_698_496_2e-15, a2], z), 0.429_248_028_314_945_7),
+            (([-1.137_055_427_506_450_3e-15, a2], z), 0.525_705_111_529_719_7),
+        ],
+    );
 }
 
 #[test]
 fn test_hyppfq_2f0_hard_cases() {
     // where `chgu` lacks the extra digit margin: Weniger, the residues, or Miller's algorithm (Arb)
-    for (a, z, expected) in [
-        ([2.2, 2.0], -1.5, 0.111_476_049_921_291_88),
-        ([2.0, 3.2], -1.6, 0.051_620_474_992_384_33),
-        ([-44.04, -60.33], -0.0903, 1.535_642_058_980_361_2e15),
-        ([4.0, 4.5], -2.3, 5.149_428_916_838_061e-4),
-        ([2.9, 2.8], -2.8, 0.009_916_196_734_627_417),
-        ([7.6, 6.8], -3.3, 1.827_708_981_196_445e-8),
-        ([-25.76, -92.98], -0.0111, 3.688_195_274_697_654_4e-13),
-        ([-51.8, -36.5], -0.026, -6.120_387_741_382_293e-9),
-        ([-81.6, -89.2], -0.002_72, 4.957_519_047_755_375e-13),
-        ([-74.73, -90.73], -0.018_23, -1.280_977_214_916_313_9e-9),
-        ([-111.52, -110.52], -0.0137, -2.235_055_638_338_494e-13),
-        ([-122.89, -56.73], -0.0238, 519.670_814_874_989_4),
-        ([-238.57, -244.72], -0.0065, 5.655_119_399_242_013e-25),
-        ([-1606.98, 114.09], -6.78e-8, 1.012_508_691_661_776_5),
-        ([445.47, -1302.36], -4.21e-5, 63_016_049_258.297_64),
-        ([-100.0, -39.22], -0.0268, 0.312_116_603_209_507_8),
-        ([5.5, 7.5], -1.0, 6.067_555_507_251_268_4e-5),
-        ([7.0, 9.0], -1.8, 6.911_864_984_250_697e-8),
-    ] {
-        for a in [a, [a[1], a[0]]] {
-            let actual = hyppfq(a, [], z).unwrap();
-            xsref::np_assert_allclose!([actual], [expected], rtol = 1e-14);
-            assert_eq!(hyp2f0(a[0], a[1], z), actual);
-        }
+    let cases = both_orders(&[
+        (([2.2, 2.0], -1.5), 0.111_476_049_921_291_88),
+        (([2.0, 3.2], -1.6), 0.051_620_474_992_384_33),
+        (([-44.04, -60.33], -0.0903), 1.535_642_058_980_361_2e15),
+        (([4.0, 4.5], -2.3), 5.149_428_916_838_061e-4),
+        (([2.9, 2.8], -2.8), 0.009_916_196_734_627_417),
+        (([7.6, 6.8], -3.3), 1.827_708_981_196_445e-8),
+        (([-25.76, -92.98], -0.0111), 3.688_195_274_697_654_4e-13),
+        (([-51.8, -36.5], -0.026), -6.120_387_741_382_293e-9),
+        (([-81.6, -89.2], -0.002_72), 4.957_519_047_755_375e-13),
+        (([-74.73, -90.73], -0.018_23), -1.280_977_214_916_313_9e-9),
+        (([-111.52, -110.52], -0.0137), -2.235_055_638_338_494e-13),
+        (([-122.89, -56.73], -0.0238), 519.670_814_874_989_4),
+        (([-238.57, -244.72], -0.0065), 5.655_119_399_242_013e-25),
+        (([-1606.98, 114.09], -6.78e-8), 1.012_508_691_661_776_5),
+        (([445.47, -1302.36], -4.21e-5), 63_016_049_258.297_64),
+        (([-100.0, -39.22], -0.0268), 0.312_116_603_209_507_8),
+        (([5.5, 7.5], -1.0), 6.067_555_507_251_268_4e-5),
+        (([7.0, 9.0], -1.8), 6.911_864_984_250_697e-8),
+    ]);
+    for &(input @ ([a1, a2], z), expected) in &cases {
+        let actual = hyppfq([a1, a2], [], z);
+        xsref::assert_close(actual.unwrap_or(f64::NAN), expected, 1e-14, input);
+        assert_eq!(actual, Some(hyp2f0(a1, a2, z)));
     }
     // where the recurrence amplifies its rounding errors past the tolerance, or where its terms
     // only decay as 1 / k for the first ~ -z of them (Arb)
-    for (a, z, expected) in [
+    let cases = [
         (
-            [-50.999_999_999_699_924, -104.536_535_990_336_39],
-            -0.056_613_881_920_597_09,
+            ([-50.999_999_999_699_924, -104.536_535_990_336_39], -0.056_613_881_920_597_09),
             2.794_502_416_895_517_4e22,
         ),
-        ([2.2e-16, 300.0], -1e304, 0.999_999_999_999_844_7),
-    ] {
-        let y = hyppfq(a, [], z);
-        assert!(y.is_none_or(|y| (y / expected - 1.0).abs() < 1e-13));
-        assert!((hyp2f0(a[0], a[1], z) / expected - 1.0).abs() < 1e-13);
-    }
+        (([2.2e-16, 300.0], -1e304), 0.999_999_999_999_844_7),
+    ];
+    assert_2f0_none_or(1e-13, &cases);
+    xsref::assert_cases(hyp2f0_at, 1e-13, &cases);
     // or where a1 a2 and -1 / z are near `f64::MAX`: exp(a1 a2 z), as (a)_k is a^k (mpmath)
-    for (a, z, expected) in [
-        (1.3e154, -2e-307, 2.093_372_485_519_397_8e-15),
-        (1e153, -2.2e-305, 2.789_468_092_868_925_7e-10),
-    ] {
-        let y = hyppfq([a, a], [], z);
-        assert!(y.is_none_or(|y| (y / expected - 1.0).abs() < 1e-13));
-    }
+    assert_2f0_none_or(
+        1e-13,
+        &[
+            (([1.3e154; 2], -2e-307), 2.093_372_485_519_397_8e-15),
+            (([1e153; 2], -2.2e-305), 2.789_468_092_868_925_7e-10),
+        ],
+    );
     // a subnormal result, ~8.63e-322 or ~6.8e-324 (Arb), is not that accurate
     assert_eq!(hyppfq([-2000.0, -2000.0], [], -0.000_122_549_019_607_843_14), None);
     assert_eq!(hyppfq([600.0, 4600.0], [], -0.000_56), None);
     // but one near `f64::MIN_POSITIVE` can be (Arb)
-    let y = hyp2f0(600.0, 4600.0, -0.000_514_2);
-    assert!((y / 1.639_445_051_441_121_7e-308 - 1.0).abs() < 1e-13);
-    assert_eq!(hyppfq([600.0, 4600.0], [], -0.000_514_2), Some(y));
+    let (a, z) = ([600.0, 4600.0], -0.000_514_2);
+    let actual = hyp2f0_at((a, z));
+    xsref::assert_close(actual, 1.639_445_051_441_121_7e-308, 1e-13, (a, z));
+    assert_eq!(hyppfq(a, [], z), Some(actual));
     // underflowing (zero) or nonzero subnormal t_1 in the asymptotic series still yields exact 1.0
-    for (a, z) in [
-        ([1e-300, 1e-300], -1e160),
-        ([1.5e-308, -0.999_999_999_999_999_9], -1e-300),
-        ([1.5e-308, -0.999_999_999_999_999_9], -0.125),
-    ] {
-        assert_eq!(hyppfq(a, [], z), Some(1.0));
-        assert_eq!(hyp2f0(a[0], a[1], z), 1.0);
-    }
+    let cases = [
+        (([1e-300, 1e-300], -1e160), 1.0),
+        (([1.5e-308, -0.999_999_999_999_999_9], -1e-300), 1.0),
+        (([1.5e-308, -0.999_999_999_999_999_9], -0.125), 1.0),
+    ];
+    xsref::assert_cases(hyppfq_2f0, 0.0, &cases);
+    xsref::assert_cases(hyp2f0_at, 0.0, &cases);
 }
 
 #[test]
 fn test_hyppfq_2f0_chgu() {
     // where U has the digits of the tolerance, but not those beyond (Arb)
-    for (a, z, expected) in [
+    let cases = both_orders(&[
         (
-            [0.426_888_586_508_577_86, 0.520_572_398_653_129_9],
-            -4.231_846_256_386_015,
+            ([0.426_888_586_508_577_86, 0.520_572_398_653_129_9], -4.231_846_256_386_015),
             0.723_332_978_613_73,
         ),
         (
-            [-1.551_522_628_340_824, -1.383_752_833_722_752],
-            -4.665_207_575_026_064,
+            ([-1.551_522_628_340_824, -1.383_752_833_722_752], -4.665_207_575_026_064),
             -4.942_797_210_602_93,
         ),
         (
-            [0.791_211_332_690_890_1, 0.991_733_912_074_225_5],
-            -4.008_904_464_785_383,
+            ([0.791_211_332_690_890_1, 0.991_733_912_074_225_5], -4.008_904_464_785_383),
             0.407_420_222_646_740_3,
         ),
-    ] {
-        for a in [a, [a[1], a[0]]] {
-            let actual = hyppfq(a, [], z).unwrap();
-            xsref::np_assert_allclose!([actual], [expected], rtol = 1e-14);
-        }
-    }
+    ]);
+    xsref::assert_cases(hyppfq_2f0, 1e-14, &cases);
     // where chgus would claim 13 digits without the rounding of pi z in gamma2 (Arb)
-    for (a, z, expected) in [
+    let cases = both_orders(&[
         (
-            [-52.086_010_359_946_73, -21.984_045_607_822_907],
-            -13.677_918_500_493_34,
+            ([-52.086_010_359_946_73, -21.984_045_607_822_907], -13.677_918_500_493_34),
             3.597_641_568_386_878e109,
         ),
         (
-            [-22.983_102_797_885_714, -35.543_635_003_749_316],
-            -43.587_828_860_606_53,
+            ([-22.983_102_797_885_714, -35.543_635_003_749_316], -43.587_828_860_606_53),
             -1.313_003_920_498_504_4e87,
         ),
-    ] {
-        for a in [a, [a[1], a[0]]] {
-            let actual = hyppfq(a, [], z);
-            assert!(actual.is_none_or(|y| (y / expected - 1.0).abs() <= 1e-13), "{actual:?}");
-        }
-    }
+    ]);
+    assert_2f0_none_or(1e-13, &cases);
     // U with 13 digits, but not 14, where the rounding of x adds to its error (Arb)
-    let (a, z) = ([-41.063_445_135_539_524, -85.142_031_763_609_13], -244.069_262_850_980_4);
-    for a in [a, [a[1], a[0]]] {
-        let actual = hyppfq(a, [], z).unwrap();
-        assert!((actual / 4.147_636_829_929_707_7e304 - 1.0).abs() <= 1.5e-13, "{actual}");
-    }
+    let a = [-41.063_445_135_539_524, -85.142_031_763_609_13];
+    let cases = both_orders(&[((a, -244.069_262_850_980_4), 4.147_636_829_929_707_7e304)]);
+    xsref::assert_cases(hyppfq_2f0, 1.5e-13, &cases);
     // where x^a1 U with 13 digits, but not 14, rounds to infinity, but the result is finite (Arb)
-    let (a, z) = ([-41.529_323_181_743_06, -152.000_000_000_000_7], -3.414_969_771_369_697);
-    for a in [a, [a[1], a[0]]] {
-        let actual = hyppfq(a, [], z);
-        let expected = 1.797_693_134_862_228_7e308;
-        assert!(actual.is_none_or(|y| (y / expected - 1.0).abs() <= 1e-13), "{actual:?}");
-    }
+    let a = [-41.529_323_181_743_06, -152.000_000_000_000_7];
+    let cases = both_orders(&[((a, -3.414_969_771_369_697), 1.797_693_134_862_228_7e308)]);
+    assert_2f0_none_or(1e-13, &cases);
     // and where the result overflows by 1.3e-9 (Arb: 1.797_693_137_280_425e308)
-    for a in [a, [a[1], a[0]]] {
-        assert_eq!(hyppfq(a, [], -3.414_969_771_4), Some(f64::INFINITY));
-    }
+    let cases = both_orders(&[((a, -3.414_969_771_4), f64::INFINITY)]);
+    xsref::assert_cases(hyppfq_2f0, 0.0, &cases);
 }
 
 #[test]
@@ -1424,51 +1431,40 @@ fn test_hyppfq_2f0_residues() {
     // the residues in double-double, where U lacks a digit by the estimate of chgu and the other
     // methods fail: the two terms cancel, an a_i is near a negative integer, or the a_i are large
     // (Arb)
-    for (a, z, expected) in [
+    let cases = both_orders(&[
         (
-            [-0.630_819_077_138_073, -0.275_665_062_986_481_63],
-            -7.558_864_736_580_486,
+            ([-0.630_819_077_138_073, -0.275_665_062_986_481_63], -7.558_864_736_580_486),
             0.040_883_462_433_760_266,
         ),
         (
-            [-2.119_115_473_067_204, -2.859_944_142_412_956_6],
-            -36.660_124_137_565_52,
+            ([-2.119_115_473_067_204, -2.859_944_142_412_956_6], -36.660_124_137_565_52),
             -329.568_040_645_147_56,
         ),
         (
-            [-0.094_507_904_192_269_51, -0.325_624_596_942_675_3],
-            -258.944_637_515_321_4,
+            ([-0.094_507_904_192_269_51, -0.325_624_596_942_675_3], -258.944_637_515_321_4),
             0.000_730_242_530_534_494_1,
         ),
         (
-            [14.268_010_365_162_187, 5.147_607_270_817_833],
-            -0.810_709_749_254_161_2,
+            ([14.268_010_365_162_187, 5.147_607_270_817_833], -0.810_709_749_254_161_2),
             6.120_460_595_313_305e-6,
         ),
         (
-            [-61.036_263_054_217_294, -59.649_519_065_312_376],
-            -23.359_289_672_927_265,
+            ([-61.036_263_054_217_294, -59.649_519_065_312_376], -23.359_289_672_927_265),
             -2.744_638_996_882_791e163,
         ),
         (
-            [-6.004_858_572_925_059, -21.079_297_738_677_543],
-            -151_588_853.883_445_23,
+            ([-6.004_858_572_925_059, -21.079_297_738_677_543], -151_588_853.883_445_23),
             -1.040_990_391_775_226_8e184,
         ),
-        ([0.5, 190.0], -100.0, 0.007_268_927_663_459_597),
-    ] {
-        for a in [a, [a[1], a[0]]] {
-            let actual = hyppfq(a, [], z).unwrap();
-            xsref::np_assert_allclose!([actual], [expected], rtol = 1e-14);
-        }
-    }
+        (([0.5, 190.0], -100.0), 0.007_268_927_663_459_597),
+    ]);
+    xsref::assert_cases(hyppfq_2f0, 1e-14, &cases);
     // where the result overflows (Arb: 2.119_933_336_826_352e381)
     let (a, z) = ([-66.319_864_448_545_77, -31.004_863_381_873_136], -48_506.922_888_667_235);
     assert_eq!(hyppfq(a, [], z), Some(f64::INFINITY));
     // but not within its error of the threshold, where it rounds to -f64::MAX or to -inf (Arb)
     let (a, z) = ([-7.000_000_000_000_008, -2.999_999_999_999_999_6], -1.016_898_363_184_092_2e46);
-    let actual = hyppfq(a, [], z);
-    assert!(actual.is_none_or(|y| (y / -f64::MAX - 1.0).abs() <= 1e-13), "{actual:?}");
+    assert_2f0_none_or(1e-13, &[((a, z), -f64::MAX)]);
     let (a, z) = ([-31.054_392_382_065_505, -30.054_392_339_243_95], -832_485_448.947_283_6);
     assert!([None, Some(f64::NEG_INFINITY)].contains(&hyppfq(a, [], z)));
     // nor where it underflows (Arb: 3.169e-395), as for a subnormal one
@@ -1509,8 +1505,8 @@ fn test_hyppfq_borel() {
             -761.523_562_944_142_1,
         ),
     ] {
-        let actual = hyppfq(a, b, z).unwrap();
-        xsref::np_assert_allclose!([actual], [expected], rtol = 1e-14);
+        let actual = hyppfq(a, b, z).unwrap_or(f64::NAN);
+        xsref::assert_close(actual, expected, 1e-14, (a, b, z));
     }
     // complex for z > 0, as for 2F0
     assert_eq!(hyppfq([1.0, 2.0, 3.0], [], 0.01), None);
@@ -1546,8 +1542,8 @@ fn test_hyppfq_near_coincident_3f0() {
     // Meijer G at 100 and 150 digits.
     let expected = 0.305_687_697_410_890_3;
     for upper in [[a, b, c], [b, c, a], [c, a, b], [c, b, a], [b, a, c], [a, c, b]] {
-        let actual = hyppfq(upper, [], -10.0).unwrap();
-        xsref::np_assert_allclose!([actual], [expected], rtol = 1e-14);
+        let actual = hyppfq(upper, [], -10.0).unwrap_or(f64::NAN);
+        xsref::assert_close(actual, expected, 1e-14, upper);
     }
 }
 
@@ -1609,8 +1605,8 @@ fn test_hyppfq_borel_residues() {
             -0.782_284_272_649_868_6,
         ),
     ] {
-        let actual = hyppfq(a, b, z).unwrap();
-        xsref::np_assert_allclose!([actual], [expected], rtol = 1e-14);
+        let actual = hyppfq(a, b, z).unwrap_or(f64::NAN);
+        xsref::assert_close(actual, expected, 1e-14, (a, b, z));
     }
     // but not within its error of the overflow threshold, where it rounds to f64::MAX (mpmath)
     let a = [-2.553_111_606_766_203, -2.553_111_499_272_675_6, -2.553_111_780_257_576_7];
