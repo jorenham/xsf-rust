@@ -21,6 +21,7 @@ Actions, they are warning annotations instead (exit status 0), as an exact compa
 the tests of the base do not compile with `testing/` of `HEAD`.
 """
 
+import functools
 import json
 import os
 import re
@@ -45,6 +46,13 @@ RESULT = re.compile(r"^test result: ", re.MULTILINE)
 type Panic = tuple[str, str, str]
 
 
+@functools.cache
+def host() -> str:
+    """The target triple of the host"""
+    rustc = subprocess.check_output(["rustc", "-vV"], text=True)
+    return re.findall(r"^host: (\S+)$", rustc, re.MULTILINE)[0]
+
+
 def failures(proc: subprocess.CompletedProcess[str]) -> set[str] | None:
     """The tests that fail in `proc`, or `None` if it fails otherwise"""
     failed = set(FAILED.findall(proc.stdout))
@@ -57,9 +65,10 @@ def run_tests(
 ) -> tuple[set[str], dict[str, Panic]]:
     """The tests that fail under `mode` (all but the property tests, or only `names`), and panics"""
     env = {**os.environ, "CARGO_TARGET_DIR": target, "CARGO_TERM_COLOR": "never"}
-    # (only in the test executables, as rustc folds calls of libm with the host's libm)
+    # (only in the test executables, as rustc folds calls of libm with the host's libm, and for
+    # the host, as `--config` then beats any other runner)
     runner = json.dumps(["env", f"LD_PRELOAD={shim}", f"LIBM_WOBBLE={mode}"])
-    config = f"target.'cfg(all())'.runner = {runner}"
+    config = f"target.{host()}.runner = {runner}"
     filters = ["--exact", *names] if names else ["--skip", "properties::"]
     cmd = [*TEST, "--no-fail-fast", "--config", config, "--", *filters]
     proc = subprocess.run(

@@ -3,7 +3,7 @@
 //
 //     cc -O2 -shared -fPIC -o libm_wobble.so tools/libm_wobble.c -lm
 //     runner="['env', 'LD_PRELOAD=$PWD/libm_wobble.so', 'LIBM_WOBBLE=up']"
-//     cargo test --release --config "target.'cfg(all())'.runner = $runner"
+//     cargo test --release --config "target.$(rustc -vV | sed -n 's/^host: //p').runner = $runner"
 //
 // LIBM_WOBBLE=up or down moves every inexact result up or down, and a number seeds a hash of the
 // function and its arguments that moves each result down, up, or not at all, so that the results
@@ -48,31 +48,32 @@ static int direction(const char *name, double x, double y, double v, long double
     return (int)(h % 3) - 1;
 }
 
+// (the floating-point environment is held, with traps masked, until `restore`)
 typedef struct {
     int errno_;
-    fexcept_t flags;
+    fenv_t env;
 } side_effects;
 
 static side_effects save(void) {
     side_effects s = {.errno_ = errno};
-    fegetexceptflag(&s.flags, FE_ALL_EXCEPT);
+    feholdexcept(&s.env);
     return s;
 }
 
 static void restore(const side_effects *s) {
-    fesetexceptflag(&s->flags, FE_ALL_EXCEPT);
+    fesetenv(&s->env);
     errno = s->errno_;
 }
 
-// `v`, moved by an ulp in direction `d` unless that leaves the normal numbers
+// `v`, moved by an ulp in direction `d` unless `v` or the result is not normal
 static double step(double v, int d) {
     double w = d ? nextafter(v, d * INFINITY) : v;
-    return isnormal(w) ? w : v;
+    return isnormal(v) && isnormal(w) ? w : v;
 }
 
 static float stepf(float v, int d) {
     float w = d ? nextafterf(v, d * INFINITY) : v;
-    return isnormal(w) ? w : v;
+    return isnormal(v) && isnormal(w) ? w : v;
 }
 
 // the wrapper `T f(params)` of `f` of glibc, which is resolved before `main`
@@ -83,6 +84,7 @@ static float stepf(float v, int d) {
     }                                                                                     \
     T f params {                                                                          \
         T v = next_##f args;                                                              \
+        if (!isnormal(v)) return v;                                                       \
         side_effects s = save();                                                          \
         v = _Generic(v, float: stepf, default: step)(v, direction(#f, x, y, v, exact));   \
         restore(&s);                                                                      \
