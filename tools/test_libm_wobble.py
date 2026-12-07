@@ -37,6 +37,8 @@ def test_failures() -> None:
     assert failures(CompletedProcess([], 101, OK + FAILED, 2 * RUNNING)) == {"t"}
     assert failures(CompletedProcess([], 101, FAILED, 2 * RUNNING)) is None
     assert failures(CompletedProcess([], 101, "", "error: could not compile")) is None
+    # (e.g. another runner that runs no tests)
+    assert failures(CompletedProcess([], 0, "", 2 * RUNNING)) is None
 
 
 def test_report() -> None:

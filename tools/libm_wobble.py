@@ -56,8 +56,9 @@ def host() -> str:
 def failures(proc: subprocess.CompletedProcess[str]) -> set[str] | None:
     """The tests that fail in `proc`, or `None` if it fails otherwise"""
     failed = set(FAILED.findall(proc.stdout))
-    complete = len(RUNNING.findall(proc.stderr)) == len(RESULT.findall(proc.stdout))
-    return failed if not proc.returncode or failed and complete else None
+    results = len(RESULT.findall(proc.stdout))
+    complete = results and results == len(RUNNING.findall(proc.stderr))
+    return failed if complete and (failed or not proc.returncode) else None
 
 
 def run_tests(
