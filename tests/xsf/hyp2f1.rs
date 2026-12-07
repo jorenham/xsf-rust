@@ -422,6 +422,26 @@ fn test_hyp2f1_c64_zero_balance_negative_parameters() {
         let actual = xsf::hyp2f1(a, b, -165.300_765_040_164_72, c64(0.84375, 0.0));
         np_assert_allclose!([actual], [c64(5.646_948_386_747_037e-18, 0.0)], rtol = 1e-13);
     }
+    // Arb at the exact inputs, taking the lip selected by each signed zero.
+    for (a, b, c, x, y, re, im) in [
+        (-13.75, -39.75, -53.5, 1.2, 0.0, 9.263_605_256_045_218e-12, 5.531_227_576_318_61e-12),
+        (-13.75, -39.75, -53.5, 1.2, -0.0, 9.263_605_256_045_218e-12, -5.531_227_576_318_61e-12),
+        (
+            -19.25,
+            -32.25,
+            -51.5,
+            1.5,
+            -0.0625,
+            -7.011_709_699_010_411e-11,
+            -1.523_998_672_116_570_8e-10,
+        ),
+        (-8.25, -32.25, -40.5, 0.75, -0.0625, 1.542_300_429_272_862e-4, 3.748_603_323_007_849e-4),
+    ] {
+        for (a, b) in [(a, b), (b, a)] {
+            let actual = xsf::hyp2f1(a, b, c, c64(x, y));
+            np_assert_allclose!([actual.re, actual.im], [re, im], rtol = 1e-14);
+        }
+    }
 }
 
 #[test]
