@@ -3,6 +3,7 @@
 // exact parameters, e.g. c = a
 #![allow(clippy::float_cmp)]
 
+use proptest::num::f32::ANY as ANY_F32;
 use proptest::prelude::*;
 
 use super::strategies::{arg, balanced, moderate};
@@ -45,3 +46,21 @@ proptest! {
         prop_assert!(close(ab, ba, 0.0), "{ab:e} != {ba:e}");
     }
 }
+
+fn same_value<T: Into<f64>>((ab, ba): (T, T)) -> Result<(), TestCaseError> {
+    let (ab, ba) = (ab.into(), ba.into());
+    prop_assert!(close(ab, ba, 0.0), "{ab:e} != {ba:e}");
+    Ok(())
+}
+
+property!(same_value, logaddexp(x, y) => (xsf::logaddexp(x, y), xsf::logaddexp(y, x)));
+property!(
+    same_value,
+    logaddexp_f32(x in ANY_F32, y in ANY_F32) => (xsf::logaddexp(x, y), xsf::logaddexp(y, x))
+);
+
+property!(same_value, logaddexp2(x, y) => (xsf::logaddexp2(x, y), xsf::logaddexp2(y, x)));
+property!(
+    same_value,
+    logaddexp2_f32(x in ANY_F32, y in ANY_F32) => (xsf::logaddexp2(x, y), xsf::logaddexp2(y, x))
+);
