@@ -6,8 +6,8 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
-# no concurrency group: events often arrive together (opened and labeled, restacks), and a
-# cancelled run blocks merging
+# no concurrency group: events often arrive together (opened and labeled, restacks), and
+# cancelling the latest run of a required check can block merging
 
 jobs:
   loosened-tests:

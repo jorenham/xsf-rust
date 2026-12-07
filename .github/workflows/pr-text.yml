@@ -6,9 +6,8 @@ on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+# no concurrency group: events often arrive together (opened and edited), and cancelling the
+# latest run of a required check can block merging
 
 jobs:
   pr-text:
