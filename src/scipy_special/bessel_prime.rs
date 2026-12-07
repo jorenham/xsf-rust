@@ -132,7 +132,8 @@ pub fn hankel_2_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Comple
     if n == 1 && !derivative.is_finite() {
         // Unlike in scipy, recur from the neighbour with the smaller absolute order (DLMF 10.6.2).
         let s = v.signum();
-        return s * (h(v - s) - h(v) * num_complex::Complex::from(v / C64::from(z)));
+        s * (h(v - s) - h(v) * num_complex::Complex::from(v / C64::from(z)))
+    } else {
+        derivative
     }
-    derivative
 }
