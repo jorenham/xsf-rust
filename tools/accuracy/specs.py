@@ -10166,6 +10166,20 @@ def _arb_polylog_complex(s, re, im):
     return y.conjugate() if z.imag.is_zero() and z.real > 1 else y
 
 
+def arb_hyp1f1(a, b, z):
+    """Arb's 1F1, but the terminating sum at integers b <= a <= 0, where Arb does not stop at
+    the pole of b. Longer sums fall through to Arb."""
+    if not (
+        a.is_integer() and b.is_integer() and -1000 <= b <= a <= 0 and z.is_finite()
+    ):
+        return z.hypgeom_1f1(a, b)
+    s = t = z**0
+    for k in range(-int(a.unique_fmpz())):
+        t = t * (a + k) * z / ((b + k) * (k + 1))
+        s += t
+    return s
+
+
 # the same functions in Arb (python-flint), on balls, to check the references (`--arb-check`)
 ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "kolmogn1": _arb_kolmogn,
@@ -10214,7 +10228,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "elliprg": flint.acb.elliptic_rg,
     "elliprj": flint.acb.elliptic_rj,
     "hyp0f1": lambda b, z: z.hypgeom_0f1(b),
-    "hyp1f1": lambda a, b, x: x.hypgeom_1f1(a, b),
+    "hyp1f1": arb_hyp1f1,
     "hypu": lambda a, b, x: x.hypgeom_u(a, b),
     "hyp2f1": lambda a, b, c, x: x.hypgeom_2f1(a, b, c),
     "hyp3f2": lambda a1, a2, a3, b1, b2, z: z.hypgeom([a1, a2, a3], [b1, b2]),
