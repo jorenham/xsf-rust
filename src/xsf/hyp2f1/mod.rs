@@ -2443,28 +2443,29 @@ fn hyp2f1_incomplete_beta(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     Some(value)
 }
 
-/// `ln Gamma(x + h) - ln Gamma(x)`, the integral of digamma from `x` to `x + h`, and an estimated
+/// `ln |Gamma(x + h)| - ln |Gamma(x)|` on a pole-free interval, and an estimated
 /// bound of its absolute error, or NaN if `x < -HYP2F1_MAXITER`
 //
+// Unlike in xsf, only the integer shifts retain the precision of x.
 // Gamma(x + 1) = x Gamma(x) (DLMF 5.5.1) moves x to at least max(1, 128 |h|), where
 // three-point Gauss quadrature errs by less than 4.2e-4 (h/x)^6 |h| < 1e-16 |h|.
-fn digamma_integral(mut x: f64, h: f64) -> Estimate<f64> {
-    if x < -(HYP2F1_MAXITER as f64) {
+fn digamma_integral<T: Copy + Into<f64> + Add<f64, Output = T>>(mut x: T, h: f64) -> Estimate<f64> {
+    if x.into() < -(HYP2F1_MAXITER as f64) {
         return Estimate {
             value: f64::NAN,
             error: f64::NAN,
         };
     }
     let (mut integral, mut error) = (0.0, 0.0);
-    while x < (128.0 * h.abs()).max(1.0) {
-        let y = h / x;
+    while x.into() < (128.0 * h.abs()).max(1.0) {
+        let y = h / x.into();
         let term = y.ln_1p();
         integral -= term;
         // (with the rounding of y, which ln_1p amplifies near -1)
         error += term.abs() + (y / (1.0 + y)).abs();
-        x += 1.0;
+        x = x + 1.0;
     }
-    let mid = x + 0.5 * h;
+    let mid = x.into() + 0.5 * h;
     let step = 0.5 * (3.0_f64 / 5.0).sqrt() * h;
     let quadrature =
         h / 18.0 * (5.0 * (digamma(mid - step) + digamma(mid + step)) + 8.0 * digamma(mid));
@@ -2477,8 +2478,14 @@ fn digamma_integral(mut x: f64, h: f64) -> Estimate<f64> {
 }
 
 // log(Gamma(1+m+d) Gamma(p) Gamma(q) / (m! Gamma(1-d) Gamma(p+d) Gamma(q+d))).
-fn paired_log_ratio(m: f64, d: f64, p: f64, q: f64) -> Estimate<f64> {
-    let [ln_m, ln_p, ln_q] = [m + 1.0, p, q].map(|x| digamma_integral(x, d));
+fn paired_log_ratio<T: Copy + Into<f64> + Add<f64, Output = T>>(
+    m: f64,
+    d: f64,
+    p: T,
+    q: T,
+) -> Estimate<f64> {
+    let ln_m = digamma_integral(m + 1.0, d);
+    let [ln_p, ln_q] = [p, q].map(|x| digamma_integral(x, d));
     ln_m - Estimate::from_relative(crate::lgam1p(-d), f64::EPSILON) - ln_p - ln_q
 }
 
@@ -2598,14 +2605,15 @@ fn hyp2f1_near_balance_retry(
 }
 
 /// `prefactor` times the sum of w^k B_k expm1(log_ratio() + log(A_k / B_k) - log_power) over
-/// k, with A_k = (a)_k (b)_k / ((1-d)_k (1+m)_k) and B_k = (a+d)_k (b+d)_k / (k! (1+m+d)_k),
+/// k, with A_k = (a)_k (b)_k / ((1-offset)_k (1+m)_k) and
+/// B_k = (a+offset)_k (b+offset)_k / (k! (1+m+offset)_k),
 /// its estimated cancellation as in `series_eval_cancellation`, and an estimated bound of its
 /// absolute error given the relative error of the prefactor and the error of `log_ratio()`.
-/// A ratio bound applies to the two unpaired tails.
-fn hyp2f1_paired(
-    (a, b): (f64, f64),
+/// An optional ratio cap bounds both tails in the error estimate.
+fn hyp2f1_paired<T: Copy + Into<f64> + Add<f64, Output = T> + Add<Output = T>>(
+    (a, b): (T, T),
     m: f64,
-    d: f64,
+    offset: T,
     w: C64,
     log_ratio: impl FnOnce() -> Estimate<f64>,
     log_power: C64,
@@ -2614,6 +2622,7 @@ fn hyp2f1_paired(
 ) -> Option<Bounded> {
     // The phase of exp(log_power) must not underflow before the prefactor restores its scale,
     // and an over- or underflowed prefactor loses the scale.
+    let d = offset.into();
     let scaled = prefactor.is_finite() && prefactor.norm() >= f64::MIN_POSITIVE;
     if w.im != 0.0 && log_power.im.abs() < f64::MIN_POSITIVE || !scaled {
         return None;
@@ -2636,9 +2645,12 @@ fn hyp2f1_paired(
         let ratio_norm = (expm1 + 1.0).norm();
         error += upper_norm * (ratio_norm * log_error + rounding);
         let (p, q, n) = (a + k, b + k, k + 1.0);
-        let (shifted, nd) = ((p + d) * (q + d), n - d);
+        // Unlike in xsf, add the full offset before rounding the shifted factors.
+        let (shifted, nd) = ((p + offset).into() * (q + offset).into(), n - d);
+        let sum = (p + q + offset).into() * nd;
+        let (p, q) = (p.into(), q.into());
         // A_k+1 / B_k+1 = (A_k / B_k) (1 + y)
-        let (product, sum) = ((1.0 + n / (n + m)) * p * q, (p + q + d) * nd);
+        let product = (1.0 + n / (n + m)) * p * q;
         let y = d * ((product - sum) / (nd * shifted));
         let ln = y.ln_1p();
         log_ratio += ln;
