@@ -461,6 +461,16 @@ fn test_ellipj_am_small_u() {
 }
 
 #[test]
+fn test_ellipj_signed_zero() {
+    for m in [-1e12, -2.0, -1e-20, -0.0, 0.5, 1.0 - 1e-12] {
+        for u in [-0.0, 0.0_f64] {
+            let want = [u, 1.0, 1.0, u].map(f64::to_bits);
+            assert_eq!(ellipj((u, m)).map(f64::to_bits), want, "{u:?}, {m:?}");
+        }
+    }
+}
+
+#[test]
 fn test_ellipj_complex_arb() {
     // Arb references at the exact binary64 inputs.
     xsref::assert_cases(

@@ -64,6 +64,10 @@ pub(crate) fn ellpj(u: f64, m: f64) -> (f64, f64, f64, f64) {
     if m > 1.0 || m.is_nan() {
         return (f64::NAN, f64::NAN, f64::NAN, f64::NAN);
     }
+    // Unlike in xsf, u = ±0 returns early, so that sn and am keep its sign
+    if u == 0.0 && m.is_finite() {
+        return (u, 1.0, 1.0, u);
+    }
     /* Handle negative m by transformation (DLMF 22.17) */
     if m < 0.0 {
         let m1 = -m / (1.0 - m);
