@@ -1,6 +1,7 @@
-//! No panics, e.g. from the overflow checks of debug builds, over the full `f64` range
+//! No panics, e.g. from the overflow checks of debug builds, over the full input range
 
 use num_complex::c64;
+use proptest::num::f32::ANY as ANY_F32;
 use proptest::prelude::*;
 
 use super::strategies::{balanced, imag, near_threshold_z};
@@ -73,3 +74,27 @@ property!(no_panic, mathieu_cem(m in 0..10_000_u32, q, x));
 property!(no_panic, mathieu_sem(m in 0..10_000_u32, q, x));
 
 property!(no_panic, eval_hahn(n in 0..1000_u32, big_n in any::<u32>(), alpha, beta, x));
+
+property!(no_panic, expit(x));
+property!(no_panic, expit_f32(x in ANY_F32) => xsf::expit(x));
+
+property!(no_panic, logit(x));
+property!(no_panic, logit_f32(x in ANY_F32) => xsf::logit(x));
+
+property!(no_panic, log_expit(x));
+property!(no_panic, log_expit_f32(x in ANY_F32) => xsf::log_expit(x));
+
+property!(no_panic, exprel(x));
+property!(no_panic, exprel_f32(x in ANY_F32) => xsf::exprel(x));
+
+property!(no_panic, logaddexp(x, y));
+property!(no_panic, logaddexp_f32(x in ANY_F32, y in ANY_F32) => xsf::logaddexp(x, y));
+
+property!(no_panic, logaddexp2(x, y));
+property!(no_panic, logaddexp2_f32(x in ANY_F32, y in ANY_F32) => xsf::logaddexp2(x, y));
+
+property!(no_panic, softplus(x));
+property!(no_panic, softplus_f32(x in ANY_F32) => xsf::softplus(x));
+
+property!(no_panic, log1mexp(x));
+property!(no_panic, log1mexp_f32(x in ANY_F32) => xsf::log1mexp(x));
