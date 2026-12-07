@@ -1407,7 +1407,7 @@ xsref::tests! {
 fn test_bessel_k_ln() {
     let k_ln = |(v, x): (f64, f64)| {
         let k = xsf::bessel_k_ln(v, x);
-        assert_eq!(k, xsf::bessel_k_ln(-v, x));
+        assert_eq!(k, xsf::bessel_k_ln(-v, x), "{v}, {x}");
         k
     };
     // Arb at the exact binary64 inputs.
