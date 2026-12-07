@@ -674,8 +674,6 @@ pub fn wofz(z: Complex64) -> Complex64 {
 #[must_use]
 #[inline]
 pub fn voigt_profile(x: f64, sigma: f64, gamma: f64) -> f64 {
-    const INV_SQRT_2: f64 = FRAC_1_SQRT_2;
-
     if sigma == 0.0 {
         if gamma == 0.0 {
             if x.is_nan() {
@@ -686,15 +684,49 @@ pub fn voigt_profile(x: f64, sigma: f64, gamma: f64) -> f64 {
             }
             return 0.0;
         }
-        return gamma / PI / (x * x + gamma * gamma);
+        let squares = x * x + gamma * gamma;
+        // Unlike in xsf, avoid range loss in the Cauchy square sum and numerator.
+        if x.is_finite() && (!squares.is_normal() || gamma.abs() < f64::MIN_POSITIVE * PI) {
+            return voigt_cauchy(x, gamma, Dd::new(x.abs().max(gamma.abs())).frexp().1);
+        }
+        return gamma / PI / squares;
     }
     if gamma == 0.0 {
-        return 1.0 / SQRT_TAU_DOWN / sigma * (-(x / sigma) * (x / sigma) / 2.0).exp();
+        let t = x / sigma;
+        let e = -t * t / 2.0;
+        let norm = 1.0 / SQRT_TAU_DOWN;
+        // Unlike in xsf, split the exponential if either factor loses range.
+        if sigma.abs() > norm / f64::MAX {
+            let g = e.exp();
+            if g != 0.0 {
+                return norm / sigma * g;
+            }
+        }
+        let k = pow2(52);
+        let h = (0.5 * e).exp();
+        return (norm * h * k) * (h / (sigma * k));
     }
 
-    let zreal = x / sigma * INV_SQRT_2;
-    let zimag = gamma / sigma * INV_SQRT_2;
-    let z = c64(zreal, zimag);
-    let w = crate::xsf::faddeeva::w(z);
-    w.re / sigma / SQRT_TAU_DOWN
+    let w = faddeeva::w(c64(x / sigma * FRAC_1_SQRT_2, gamma / sigma * FRAC_1_SQRT_2)).re;
+    // Unlike in xsf, use the Cauchy limit on range loss.
+    if !w.is_normal() && sigma > 0.0 && gamma > 0.0 {
+        let scale = x.abs().max(gamma);
+        if scale.is_finite() && sigma < scale * pow2(-28) {
+            return voigt_cauchy(x, gamma, Dd::new(scale).frexp().1); // Correction below eps/2.
+        }
+    }
+    let v = w / sigma;
+    if v.is_infinite() {
+        return w / SQRT_TAU_DOWN / sigma; // Unlike in xsf, normalize first.
+    }
+    v / SQRT_TAU_DOWN
+}
+
+fn voigt_cauchy(x: f64, gamma: f64, e: i32) -> f64 {
+    let (g, ge) = Dd::new(gamma).frexp();
+    let x = Dd::new(x).ldexp(-e);
+    let y = g.ldexp(ge - e);
+    (g / (FRAC_PI_2_DD * 2.0 * (x * x + y * y)))
+        .ldexp_rounded(ge - 2 * e)
+        .copysign(gamma)
 }
