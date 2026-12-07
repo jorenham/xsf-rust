@@ -300,6 +300,13 @@ fn test_eval_hahn_points() {
         }
     }
 
+    fn check_length<const L: usize>(points: &[f64]) {
+        let points = *points.first_chunk::<L>().unwrap();
+        let (n, big_n, alpha, beta) = (4, 24, 0.5, 2.0);
+        check(n, big_n, alpha, beta, &points, &eval_hahn(n, big_n, alpha, beta, points));
+        check(n, big_n, alpha, beta, &points, &eval_hahn(n, big_n, alpha, beta, points.as_slice()));
+    }
+
     for (n, big_n, alpha, beta, points) in [
         (4, 23, 0.5, 2.0, 0..=25),
         (4, 28, 1.0, 2.5, 0..=28), // Retry at x = 2; retain the state for x = 3.
@@ -334,4 +341,11 @@ fn test_eval_hahn_points() {
     assert_eq!(eval_hahn(2, 10, 0.5, 0.5, empty), []);
     let empty: [f64; 0] = [];
     assert_eq!(eval_hahn(2, 10, 0.5, 0.5, empty), []);
+
+    // Four points in [N/4, 3N/4] for N = 24, then a reflected tail.
+    let points = [6.25, 12.0, 15.5, 18.0, 24.5];
+    check_length::<1>(&points);
+    check_length::<3>(&points);
+    check_length::<4>(&points);
+    check_length::<5>(&points);
 }
