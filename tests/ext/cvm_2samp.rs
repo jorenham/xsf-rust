@@ -45,23 +45,19 @@ fn domain_and_atoms() {
         let total = xsf::comb(2 * n as u128, n as u128) as f64;
         assert_eq!(cdf_cvm_2samp(n, n, lo - 0.5), 0.0);
         assert_eq!(sf_cvm_2samp(n, n, hi), 0.0);
-        xsref::np_assert_allclose!(
-            [cdf_cvm_2samp(n, n, lo), sf_cvm_2samp(n, n, hi - 0.5)],
-            [2_f64.powi(n) / total, 2.0 / total],
-            rtol = 2e-14,
-            atol = 0.0
-        );
+        let actual = [cdf_cvm_2samp(n, n, lo), sf_cvm_2samp(n, n, hi - 0.5)];
+        xsref::assert_close(actual, [2_f64.powi(n) / total, 2.0 / total], 2e-14, (n, lo, hi));
     }
     // At the second maximum only the two completely separated orders exceed the cutoff.
     for (m, n) in [(2, 300), (3, 300), (3, 2000)] {
         let p = m * n;
         let u = f64::from(p * p - (2 * p - m - n));
         let q = 2.0 / xsf::comb((m + n) as u128, m as u128) as f64;
-        xsref::np_assert_allclose!(
+        xsref::assert_close(
             [sf_cvm_2samp(m, n, u), sf_cvm_2samp(m, n, u + 1.0)],
-            [q, q],
-            rtol = 2e-14,
-            atol = 0.0
+            [q; 2],
+            2e-14,
+            (m, n, u),
         );
     }
 }
@@ -95,17 +91,18 @@ fn extreme_unbalanced_tails() {
     assert_eq!(cdf_cvm_2samp(4, 512, 2_824_420.0), 12_529_017.0 / xsf::comb(516_u128, 4) as f64);
 
     // Independent theta-series and pooled-rank polynomial counts beyond the exact budgets.
-    xsref::np_assert_allclose!(
-        [cdf_cvm_2samp(6, 383, 3_538_872.0), cdf_cvm_2samp(12, 99_984, 960_566_765_352.0)],
-        [5_463_636_283.0 / xsf::comb(389_u128, 6) as f64, 1.000_000_456_679_556_8e-12],
-        rtol = 1e-4,
-        atol = 0.0
+    xsref::assert_cases(
+        |(m, n, u)| cdf_cvm_2samp(m, n, u),
+        1e-4,
+        &[
+            ((6, 383, 3_538_872.0), 5_463_636_283.0 / xsf::comb(389_u128, 6) as f64),
+            ((12, 99_984, 960_566_765_352.0), 1.000_000_456_679_556_8e-12),
+        ],
     );
-    xsref::np_assert_allclose!(
-        [sf_cvm_2samp(10, 310, 9_351_040.0)],
-        [2_691_964.0 / 2_691_848_512_864_098_016.0],
-        rtol = 0.02,
-        atol = 0.0
+    xsref::assert_cases(
+        |(m, n, u)| sf_cvm_2samp(m, n, u),
+        0.02,
+        &[((10, 310, 9_351_040.0), 2_691_964.0 / 2_691_848_512_864_098_016.0)],
     );
 }
 
@@ -128,7 +125,7 @@ fn limiting_tails() {
         assert!((p - cdf_cvm_inf(t)).abs() < 1e-4);
         if t > 1.0 {
             // High-precision limiting SF at the finite-sample corrected argument.
-            xsref::np_assert_allclose!([q], [9.016e-19], rtol = 1e-4, atol = 0.0);
+            xsref::assert_close(q, 9.016e-19, 1e-4, (n, n, u));
         }
     }
     for u in [109_071_048_003_149_248.0, 109_071_052_643_111_248.0] {

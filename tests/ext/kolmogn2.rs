@@ -1,5 +1,13 @@
 use xsf::{comb, kolmogn2, kolmogn2c};
 
+fn two_sample_cdf((m, n, x): (i32, i32, f64)) -> f64 {
+    kolmogn2(m, n, x)
+}
+
+fn two_sample_sf((m, n, x): (i32, i32, f64)) -> f64 {
+    kolmogn2c(m, n, x)
+}
+
 #[test]
 fn lattice_probabilities() {
     // Counts at each successive support point from enumerating the rank assignments.
@@ -26,12 +34,14 @@ fn lattice_probabilities() {
 #[test]
 fn small_tails() {
     // At x = 1/100, 2^100 out of choose(200, 100) paths stay within the band.
-    let cdf = 1.399_968_409_247_435e-29;
-    assert!((kolmogn2(100, 100, 0.01) / cdf - 1.0).abs() < 1e-14);
+    xsref::assert_cases(two_sample_cdf, 1e-14, &[((100, 100, 0.01), 1.399_968_409_247_435e-29)]);
 
     // At the last threshold below one, two paths leave the band.
-    let sf = 1.109_874_776_184_824_7e-59;
-    assert!((kolmogn2c(100, 101, 100.0 / 101.0) / sf - 1.0).abs() < 1e-14);
+    xsref::assert_cases(
+        two_sample_sf,
+        1e-14,
+        &[((100, 101, 100.0 / 101.0), 1.109_874_776_184_824_7e-59)],
+    );
 
     assert_eq!(kolmogn2(1050, 1050, 1.0 / 1050.0), 4.761_303_223e-315);
     assert_eq!(kolmogn2c(540, 540, 539.0 / 540.0), f64::from_bits(1));
@@ -42,7 +52,7 @@ fn unequal_sample_lower_support() {
     // An odd reduced period forces one path, and an even period gives two choices per repeat.
     for (m, n, x, paths) in [(60, 59, 1.0 / 60.0, 1_u128), (99, 33, 2.0 / 99.0, 1 << 33)] {
         let cdf = paths as f64 / comb((m + n) as u128, n as u128) as f64;
-        assert!((kolmogn2(m, n, x) / cdf - 1.0).abs() < 5e-14);
+        xsref::assert_close(kolmogn2(m, n, x), cdf, 5e-14, (m, n, x));
         assert_eq!(kolmogn2(m, n, x.next_down()), 0.0);
         assert_eq!(kolmogn2c(m, n, x), 1.0);
     }
@@ -78,9 +88,12 @@ fn exact_large_samples() {
     assert!((kolmogn2(10_000, 9_999, 0.01) - cdf).abs() < 5e-14);
     assert!((kolmogn2c(9_999, 10_000, 0.01) - (1.0 - cdf)).abs() < 5e-14);
 
-    let cdf = 0.000_526_643_512_425_704_9;
+    xsref::assert_cases(
+        two_sample_cdf,
+        5e-14,
+        &[((10_000, 10_000, 0.005), 0.000_526_643_512_425_704_9)],
+    );
     let sf = 0.035_188_769_577_956_86;
-    assert!((kolmogn2(10_000, 10_000, 0.005) / cdf - 1.0).abs() < 5e-14);
     assert!((kolmogn2c(10_000, 10_000, 0.02) - sf).abs() < 5e-14);
 }
 
@@ -112,21 +125,27 @@ fn unbalanced_rank_counts() {
     // Independent integer path counts for three and eight small-sample observations.
     let cdf = kolmogn2(1_000_003, 3, 0.2);
     let sf = kolmogn2c(1_000_000, 8, 0.95);
-    assert!((cdf / 0.001_777_751_111_246_221_6 - 1.0).abs() < 2e-14);
-    assert!((sf / 7.816_594_604_698_843e-11 - 1.0).abs() < 2e-14);
+    xsref::assert_close(cdf, 0.001_777_751_111_246_221_6, 2e-14, (1_000_003, 3, 0.2));
+    xsref::assert_close(sf, 7.816_594_604_698_843e-11, 2e-14, (1_000_000, 8, 0.95));
     assert_eq!(cdf, kolmogn2(3, 1_000_003, 0.2));
     assert_eq!(sf, kolmogn2c(8, 1_000_000, 0.95));
 
     // Integer path count for a narrow rank band.
-    let cdf = 3.204_127_830_404_388e-27;
-    assert!((kolmogn2(400_001, 64, 1.0 / 64.0) / cdf - 1.0).abs() < 1e-4);
+    xsref::assert_cases(
+        two_sample_cdf,
+        1e-4,
+        &[((400_001, 64, 1.0 / 64.0), 3.204_127_830_404_388e-27)],
+    );
 }
 
 #[test]
 fn rank_band_work_limit() {
     // Independent integer path count at a threshold with short rank kernels.
-    let cdf = 3.220_628_051_550_791_6e-27;
-    assert!((kolmogn2(400_001, 240, 0.0084) / cdf - 1.0).abs() < 1e-12);
+    xsref::assert_cases(
+        two_sample_cdf,
+        1e-12,
+        &[((400_001, 240, 0.0084), 3.220_628_051_550_791_6e-27)],
+    );
 }
 
 #[test]
@@ -135,7 +154,7 @@ fn narrow_diagonal_lower_tail() {
     let (m, n) = (400_001, 256);
     let x = 0.135 / (f64::from(m * n) / f64::from(m + n)).sqrt();
     let cdf = 1.951_133_200_762_590_3e-25;
-    assert!((kolmogn2(m, n, x) / cdf - 1.0).abs() <= 1e-12);
+    xsref::assert_close(kolmogn2(m, n, x), cdf, 1e-12, (m, n, x));
 }
 
 #[test]
@@ -168,8 +187,10 @@ fn large_tail_and_size_transitions() {
     assert!((b - 0.146_883_998_527_607_3).abs() < 5e-14);
     assert!(a < b);
 
-    let cdf = kolmogn2(20_011, 1024, 0.005);
-    let sf = kolmogn2c(20_011, 1024, 0.25);
-    assert!((cdf / 3.843_716_214_717_694e-20 - 1.0).abs() < 5e-13);
-    assert!((sf / 4.259_693_018_894_027e-54 - 1.0).abs() < 5e-4);
+    xsref::assert_cases(
+        two_sample_cdf,
+        4.5e-13,
+        &[((20_011, 1024, 0.005), 3.843_716_214_717_694e-20)],
+    );
+    xsref::assert_cases(two_sample_sf, 5e-4, &[((20_011, 1024, 0.25), 4.259_693_018_894_027e-54)]);
 }
