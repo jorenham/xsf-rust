@@ -1,6 +1,6 @@
 use num_complex::c64;
 
-use crate::DENORM_MIN;
+use crate::{DENORM_MIN, ONE_BELOW, assert_inverse_probability, assert_special_values};
 
 #[test]
 fn test_stdtr() {
@@ -1447,4 +1447,103 @@ fn test_cdf_cvm_nonfinite() {
     xsref::np_assert_allclose!(&[xsf::cdf_cvm(7.75, 10_000)], &[1.0], rtol = 4e-15);
     assert_eq!(xsf::cdf_cvm(8.0, 10_000), 1.0);
     assert_eq!(xsf::cdf_cvm(1e8, 1_000_000_000), 1.0);
+}
+
+#[test]
+fn test_ndtr_special_values() {
+    assert_special_values(
+        xsf::ndtr,
+        0.0,
+        &[
+            // NaN and infinite tails.
+            (f64::NAN, f64::NAN),
+            (f64::NEG_INFINITY, 0.0),
+            (f64::INFINITY, 1.0),
+            // Symmetry at zero.
+            (-0.0, 0.5),
+            (0.0, 0.5),
+        ],
+    );
+}
+
+#[test]
+fn test_log_ndtr_special_values() {
+    assert_special_values(
+        xsf::log_ndtr,
+        0.0,
+        &[
+            // NaN and infinite tails.
+            (f64::NAN, f64::NAN),
+            (f64::NEG_INFINITY, f64::NEG_INFINITY),
+            // Preserve the upper-tail -0.0 convention used by SciPy 1.18.1.
+            (f64::INFINITY, -0.0),
+            // Log of the midpoint probability.
+            (-0.0, -core::f64::consts::LN_2),
+            (0.0, -core::f64::consts::LN_2),
+        ],
+    );
+}
+
+#[test]
+fn test_ndtri_special_values() {
+    assert_inverse_probability(
+        xsf::ndtri,
+        4.0 * f64::EPSILON,
+        &[
+            // Support endpoints.
+            (0.0, f64::NEG_INFINITY),
+            (1.0, f64::INFINITY),
+            // Interior neighbours from sqrt(2) * erfinv(2*p - 1) in mpmath.
+            (DENORM_MIN, -38.467_405_617_144_344),
+            (ONE_BELOW, 8.209_536_151_601_387),
+        ],
+    );
+}
+
+#[test]
+fn test_stdtri_special_values() {
+    assert_inverse_probability(
+        |p| xsf::stdtri(2.0, p),
+        4.0 * f64::EPSILON,
+        &[
+            // Support endpoints. SciPy 1.18.1 stdtrit(2, 0) returns +inf.
+            (0.0, f64::NEG_INFINITY),
+            (1.0, f64::INFINITY),
+            // Interior neighbours from (2*p - 1)/sqrt(2*p*(1 - p)) in mpmath.
+            (DENORM_MIN, -3.181_212_452_095_196_4e161),
+            (ONE_BELOW, 67_108_863.999_999_985),
+        ],
+    );
+}
+
+#[test]
+fn test_fdtri_special_values() {
+    assert_inverse_probability(
+        |p| xsf::fdtri(2.0, 2.0, p),
+        0.0,
+        &[
+            // Support endpoints.
+            (0.0, 0.0),
+            (1.0, f64::INFINITY),
+            // Interior neighbours from p/(1 - p), rounded to f64.
+            (DENORM_MIN, DENORM_MIN),
+            (ONE_BELOW, ONE_BELOW / (1.0 - ONE_BELOW)),
+        ],
+    );
+}
+
+#[test]
+fn test_nbdtri_special_values() {
+    assert_inverse_probability(
+        |p| xsf::nbdtri(0, 1, p),
+        0.0,
+        &[
+            // Endpoints of the success probability.
+            (0.0, 0.0),
+            (1.0, 1.0),
+            // Interior neighbours: one success with no failures has probability p.
+            (DENORM_MIN, DENORM_MIN),
+            (ONE_BELOW, ONE_BELOW),
+        ],
+    );
 }
