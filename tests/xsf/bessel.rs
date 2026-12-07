@@ -41,15 +41,23 @@ fn check_hankel_cut(
     }
 }
 
-#[track_caller]
-fn check_scaled<const N: usize>(
-    scaled: impl Fn(f64, f64) -> f64,
-    vx: &[(f64, f64); N],
-    expected: &[f64; N],
-) {
-    for (&(v, x), &y) in vx.iter().zip(expected) {
-        xsref::assert_close(scaled(v, x), y, 0.0, (v, x));
-    }
+/// `J_v(x)`, asserting that `bessel_je` gives the same bits
+fn bessel_j_je((v, x): (f64, f64)) -> f64 {
+    let j = xsf::bessel_j(v, x);
+    xsref::assert_close(xsf::bessel_je(v, x), j, 0.0, (v, x));
+    j
+}
+
+/// `Y_v(x)`, asserting that `bessel_ye` gives the same bits
+fn bessel_y_ye((v, x): (f64, f64)) -> f64 {
+    let y = xsf::bessel_y(v, x);
+    xsref::assert_close(xsf::bessel_ye(v, x), y, 0.0, (v, x));
+    y
+}
+
+/// `[J_v(x), Y_v(x)]`, asserting that the scaled functions give the same bits
+fn bessel_jy_jye(vx: (f64, f64)) -> [f64; 2] {
+    [bessel_j_je(vx), bessel_y_ye(vx)]
 }
 
 fn re_im(z: Complex64) -> [f64; 2] {
@@ -510,14 +518,14 @@ fn test_bessel_ie_complex_reflection_real_axis() {
 
 #[test]
 fn test_bessel_i_complex_reflection_uncertain() {
-    for value in [
-        xsf::bessel_i(-0.125, c64(-714.0, 0.3)),
-        xsf::bessel_ie(-1071.5, c64(710.5, 0.01)),
-        xsf::bessel_i(-90.5, c64(0.025_431_109_100_191_637, 0.0)),
-        xsf::bessel_ie(-151.5, c64(0.997_050_776_894_704_2, 0.008)),
-    ] {
-        assert!(value.re.is_nan() && value.im.is_nan(), "{value}");
-    }
+    xsref::assert_nan(
+        |(v, z)| xsf::bessel_i(v, z),
+        &[(-0.125, c64(-714.0, 0.3)), (-90.5, c64(0.025_431_109_100_191_637, 0.0))],
+    );
+    xsref::assert_nan(
+        |(v, z)| xsf::bessel_ie(v, z),
+        &[(-1071.5, c64(710.5, 0.01)), (-151.5, c64(0.997_050_776_894_704_2, 0.008))],
+    );
 }
 
 #[test]
@@ -1141,208 +1149,160 @@ fn test_bessel_jy_large_x() {
 fn test_bessel_j_oscillatory() {
     // Arb: besselj(v, x) for |x| > |v| >= 10, where AMOS lost ~eps |x| through its phase (up to
     // 5e-7 near a zero), and J_v(x) = 0 or the wrong sign for x >= 1e17
-    let vx = [
-        (2611.25, 2_502_847.0),
-        (-2_652.249_251_597_461_4, 598_667.409_649_828),
-        (-2213.75, 2_202_672.5),
-        (861.625, 1036.375),
-        (101.0, -1000.0),
-        (-101.0, -1000.0),
-        (-102.0, 1000.0),
-        (10.0, 80.0),
-        (1e7, 1e9),
-        (100.0, 1e20),
-        (100.5, 1e308),
-    ];
-    let expected = [
-        3.642_473_563_404_470_3e-6,
-        -8.122_052_923_768_204e-7,
-        -0.000_146_941_885_726_263_02,
-        -0.003_007_408_152_349_567_5,
-        0.021_152_705_375_840_766,
-        -0.021_152_705_375_840_766,
-        -0.015_948_981_493_722_39,
-        0.024_043_850_978_184_764,
-        4.785_055_993_128_89e-6,
-        6.698_009_040_703_428e-12,
-        3.617_580_596_934_688_3e-155,
-    ];
-    let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
-    np_assert_allclose!(actual, expected, rtol = 2e-15);
-    check_scaled(xsf::bessel_je, &vx, &actual);
+    xsref::assert_cases(
+        bessel_j_je,
+        2e-15,
+        &[
+            ((2611.25, 2_502_847.0), 3.642_473_563_404_470_3e-6),
+            ((-2_652.249_251_597_461_4, 598_667.409_649_828), -8.122_052_923_768_204e-7),
+            ((-2213.75, 2_202_672.5), -0.000_146_941_885_726_263_02),
+            ((861.625, 1036.375), -0.003_007_408_152_349_567_5),
+            ((101.0, -1000.0), 0.021_152_705_375_840_766),
+            ((-101.0, -1000.0), -0.021_152_705_375_840_766),
+            ((-102.0, 1000.0), -0.015_948_981_493_722_39),
+            ((10.0, 80.0), 0.024_043_850_978_184_764),
+            ((1e7, 1e9), 4.785_055_993_128_89e-6),
+            ((100.0, 1e20), 6.698_009_040_703_428e-12),
+            ((100.5, 1e308), 3.617_580_596_934_688_3e-155),
+        ],
+    );
 }
 
 #[test]
 fn test_bessel_j_turning_point() {
     // Arb: besselj(v, x) for v >= 10 below and around x = v, where AMOS loses ~eps of its exponent
     // or phase
-    let vx = [
-        (1000.0, 950.0),
-        (300.0, 270.0),
-        (60.5, 3.25),
-        (50.0, 20.0),
-        (1000.0, 1005.0),
-        (5000.0, 5030.0),
-        (3000.5, 3010.0),
-        (301.0, -270.0),
-    ];
-    let expected = [
-        4.639_221_366_465_356e-7,
-        2.933_415_684_728_316_7e-6,
-        8.433_834_271_887_743e-71,
-        4.451_039_284_700_681e-16,
-        0.062_916_645_435_363_97,
-        0.006_749_289_286_719_537,
-        0.045_959_772_400_047_88,
-        -1.816_491_558_189_553_6e-6,
-    ];
-    let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
-    np_assert_allclose!(actual, expected, rtol = 1e-15);
-    check_scaled(xsf::bessel_je, &vx, &actual);
+    xsref::assert_cases(
+        bessel_j_je,
+        1e-15,
+        &[
+            ((1000.0, 950.0), 4.639_221_366_465_356e-7),
+            ((300.0, 270.0), 2.933_415_684_728_316_7e-6),
+            ((60.5, 3.25), 8.433_834_271_887_743e-71),
+            ((50.0, 20.0), 4.451_039_284_700_681e-16),
+            ((1000.0, 1005.0), 0.062_916_645_435_363_97),
+            ((5000.0, 5030.0), 0.006_749_289_286_719_537),
+            ((3000.5, 3010.0), 0.045_959_772_400_047_88),
+            ((301.0, -270.0), -1.816_491_558_189_553_6e-6),
+        ],
+    );
+    let j = |(v, x)| xsf::bessel_j(v, x);
     // subnormal, rounded
-    np_assert_allclose!([xsf::bessel_j(903.75, 303.25)], [5.79e-322], rtol = 5e-3);
-    // DLMF 10.19.8: Ai(0) (2 / v)^(1/3)
-    let expected = [4.473_073_183_964_723e-101];
-    np_assert_allclose!([xsf::bessel_j(1e300, 1e300)], expected, rtol = 1e-15);
-    // Arb, by DLMF 10.20.4 up to A_1 and B_1: an ulp below x = v, where eta ~ v w^3 / 3 cancels
-    // in its closed form
-    let expected = [1.891_197_090_318_688e-8];
-    np_assert_allclose!([xsf::bessel_j(1e22, 9.999_999_999_999_998e21)], expected, rtol = 1e-15);
+    xsref::assert_cases(j, 5e-3, &[((903.75, 303.25), 5.79e-322)]);
+    xsref::assert_cases(
+        j,
+        1e-15,
+        &[
+            // DLMF 10.19.8: Ai(0) (2 / v)^(1/3)
+            ((1e300, 1e300), 4.473_073_183_964_723e-101),
+            // Arb, by DLMF 10.20.4 up to A_1 and B_1: an ulp below x = v, where eta ~ v w^3 / 3
+            // cancels in its closed form
+            ((1e22, 9.999_999_999_999_998e21), 1.891_197_090_318_688e-8),
+        ],
+    );
 }
 
 #[test]
 fn test_bessel_y_oscillatory() {
     // Arb: bessely(v, x) for x > |v| >= 10, where AMOS lost ~eps x through its phase, and
     // Y_v(x) = 0 for v = 1e7 or x = 1e308
-    let vx = [
-        (2611.25, 2_502_847.0),
-        (-2652.25, 598_667.5),
-        (861.625, 1036.375),
-        (-101.0, 1000.0),
-        (1e7, 1e9),
-        (-100.5, 1e308),
-    ];
-    let expected = [
-        -0.000_504_326_398_870_437_1,
-        -0.001_026_972_783_890_225_6,
-        -0.033_111_163_526_816_485,
-        0.013_872_810_696_637_188,
-        -2.477_407_606_524_094_2e-5,
-        3.617_580_596_934_688_3e-155,
-    ];
-    let actual = vx.map(|(v, x)| xsf::bessel_y(v, x));
-    np_assert_allclose!(actual, expected, rtol = 2e-15);
-    check_scaled(xsf::bessel_ye, &vx, &actual);
+    xsref::assert_cases(
+        bessel_y_ye,
+        2e-15,
+        &[
+            ((2611.25, 2_502_847.0), -0.000_504_326_398_870_437_1),
+            ((-2652.25, 598_667.5), -0.001_026_972_783_890_225_6),
+            ((861.625, 1036.375), -0.033_111_163_526_816_485),
+            ((-101.0, 1000.0), 0.013_872_810_696_637_188),
+            ((1e7, 1e9), -2.477_407_606_524_094_2e-5),
+            ((-100.5, 1e308), 3.617_580_596_934_688_3e-155),
+        ],
+    );
 }
 
 #[test]
 fn test_bessel_y_turning_point() {
     // Arb: bessely(v, x) for |v| >= 10 below and around x = |v|, where AMOS loses ~eps of its
     // exponent or phase
-    let vx = [
-        (1000.0, 950.0),
-        (300.0, 270.0),
-        (60.5, 3.25),
-        (50.0, 20.0),
-        (1000.0, 1010.0),
-        (3000.5, 3010.0),
-        (-100.5, 95.0),
-        (-2000.5, 2020.0),
-    ];
-    let expected = [
-        -2_198.697_783_894_989,
-        -830.477_035_670_576_9,
-        -6.247_372_440_247_314e67,
-        -15_606_426_801_663.736,
-        0.006_232_063_932_500_365,
-        -0.017_754_079_052_189_897,
-        0.019_243_195_235_249_747,
-        0.026_065_963_491_770_55,
-    ];
-    let actual = vx.map(|(v, x)| xsf::bessel_y(v, x));
-    np_assert_allclose!(actual, expected, rtol = 1e-15);
-    check_scaled(xsf::bessel_ye, &vx, &actual);
-    // DLMF 10.19.8: -Bi(0) (2 / v)^(1/3)
-    let expected = [-7.747_590_020_600_788e-101];
-    np_assert_allclose!([xsf::bessel_y(1e300, 1e300)], expected, rtol = 1e-15);
-    // Arb, by DLMF 10.20.5 up to A_1 and B_1: an ulp below x = v
-    let expected = [-3.918_787_372_858_491e-8];
-    np_assert_allclose!([xsf::bessel_y(1e22, 9.999_999_999_999_998e21)], expected, rtol = 1e-15);
+    xsref::assert_cases(
+        bessel_y_ye,
+        1e-15,
+        &[
+            ((1000.0, 950.0), -2_198.697_783_894_989),
+            ((300.0, 270.0), -830.477_035_670_576_9),
+            ((60.5, 3.25), -6.247_372_440_247_314e67),
+            ((50.0, 20.0), -15_606_426_801_663.736),
+            ((1000.0, 1010.0), 0.006_232_063_932_500_365),
+            ((3000.5, 3010.0), -0.017_754_079_052_189_897),
+            ((-100.5, 95.0), 0.019_243_195_235_249_747),
+            ((-2000.5, 2020.0), 0.026_065_963_491_770_55),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_y(v, x),
+        1e-15,
+        &[
+            // DLMF 10.19.8: -Bi(0) (2 / v)^(1/3)
+            ((1e300, 1e300), -7.747_590_020_600_788e-101),
+            // Arb, by DLMF 10.20.5 up to A_1 and B_1: an ulp below x = v
+            ((1e22, 9.999_999_999_999_998e21), -3.918_787_372_858_491e-8),
+        ],
+    );
 }
 
 #[test]
 fn test_bessel_j_turning_point_negative_order() {
     // Arb: besselj(v, x) for v <= -10 below and around x = |v|
-    let vx = [(-100.5, 95.0), (-50.5, 20.0), (-2000.5, 2020.0), (-301.0, 270.0)];
-    let expected = [
-        0.523_152_470_400_604_5,
-        34_050_157_434_984.086,
-        -0.039_467_973_608_718_98,
-        -1.816_491_558_189_553_6e-6,
-    ];
-    let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
-    np_assert_allclose!(actual, expected, rtol = 1e-15);
-    check_scaled(xsf::bessel_je, &vx, &actual);
+    xsref::assert_cases(
+        bessel_j_je,
+        1e-15,
+        &[
+            ((-100.5, 95.0), 0.523_152_470_400_604_5),
+            ((-50.5, 20.0), 34_050_157_434_984.086),
+            ((-2000.5, 2020.0), -0.039_467_973_608_718_98),
+            ((-301.0, 270.0), -1.816_491_558_189_553_6e-6),
+        ],
+    );
 }
 
 #[test]
 fn test_bessel_jy_below_turning_point() {
     // Arb: besselj(v, x) and bessely(v, x) for x / |v| in [0.80, 0.87] with eta in [4, 6), where
     // AMOS loses up to ~430 eps
-    let vx = [
-        (77.264_841_492_886_82, 63.616_263_749_279_72),
-        (83.689_103_548_745_25, 71.430_835_724_982_23),
-        (60.0, 48.0),
-        (110.0, 95.0),
-        (-70.5, 58.5),
-    ];
-    let expected = [
-        0.000_163_471_623_958_521_48,
-        0.000_516_894_790_852_201_5,
-        0.000_245_751_851_522_892_3,
-        0.000_200_535_695_968_452_25,
-        20.631_660_341_613_38,
-    ];
-    let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
-    np_assert_allclose!(actual, expected, rtol = 2e-15);
-    check_scaled(xsf::bessel_je, &vx, &actual);
-    let expected = [
-        -44.498_833_410_646_4,
-        -14.169_708_874_182_264,
-        -36.063_813_253_052_786,
-        -28.692_287_874_628_192,
-        0.000_393_271_029_089_817_3,
-    ];
-    let actual = vx.map(|(v, x)| xsf::bessel_y(v, x));
-    np_assert_allclose!(actual, expected, rtol = 2e-15);
-    check_scaled(xsf::bessel_ye, &vx, &actual);
+    xsref::assert_cases(
+        bessel_jy_jye,
+        2e-15,
+        &[
+            (
+                (77.264_841_492_886_82, 63.616_263_749_279_72),
+                [0.000_163_471_623_958_521_48, -44.498_833_410_646_4],
+            ),
+            (
+                (83.689_103_548_745_25, 71.430_835_724_982_23),
+                [0.000_516_894_790_852_201_5, -14.169_708_874_182_264],
+            ),
+            ((60.0, 48.0), [0.000_245_751_851_522_892_3, -36.063_813_253_052_786]),
+            ((110.0, 95.0), [0.000_200_535_695_968_452_25, -28.692_287_874_628_192]),
+            ((-70.5, 58.5), [20.631_660_341_613_38, 0.000_393_271_029_089_817_3]),
+        ],
+    );
 }
 
 #[test]
 fn test_bessel_jy_below_turning_point_recurrence() {
     // Arb: besselj(v, x) and bessely(v, x) for x / |v| in [0.82, 0.87] with eta < 4, where AMOS
     // loses up to ~280 eps
-    let vx = [(83.375, 72.5), (70.0, 60.0), (50.5, 43.0), (40.0, 33.0), (-62.5, 54.0)];
-    let expected = [
-        0.001_187_826_402_904_425_9,
-        0.001_436_386_052_336_167_7,
-        0.004_062_204_729_530_515,
-        0.004_058_987_686_471_918,
-        3.430_481_146_054_990_7,
-    ];
-    let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
-    np_assert_allclose!(actual, expected, rtol = 3e-15);
-    check_scaled(xsf::bessel_je, &vx, &actual);
-    let expected = [
-        -6.542_065_712_945_027,
-        -6.180_085_145_468_044,
-        -2.988_764_285_772_928,
-        -3.501_917_079_225_303,
-        0.002_973_733_550_822_862_3,
-    ];
-    let actual = vx.map(|(v, x)| xsf::bessel_y(v, x));
-    np_assert_allclose!(actual, expected, rtol = 3e-15);
-    check_scaled(xsf::bessel_ye, &vx, &actual);
+    xsref::assert_cases(
+        bessel_jy_jye,
+        3e-15,
+        &[
+            ((83.375, 72.5), [0.001_187_826_402_904_425_9, -6.542_065_712_945_027]),
+            ((70.0, 60.0), [0.001_436_386_052_336_167_7, -6.180_085_145_468_044]),
+            ((50.5, 43.0), [0.004_062_204_729_530_515, -2.988_764_285_772_928]),
+            ((40.0, 33.0), [0.004_058_987_686_471_918, -3.501_917_079_225_303]),
+            ((-62.5, 54.0), [3.430_481_146_054_990_7, 0.002_973_733_550_822_862_3]),
+        ],
+    );
 }
 
 #[test]
@@ -1350,84 +1310,65 @@ fn test_bessel_jy_below_turning_point_recurrence_edges() {
     // Arb: besselj(v, x) and bessely(v, x); the lowest order of the recurrence is 10 (the least of
     // the expansion), 9 (so AMOS), and 17, and at 70 it is one lower, as order 69 rounds to just
     // outside the power series
-    let vx = [(13.0, 10.0), (13.0, 9.5), (20.0, 16.0), (70.0, 60.148_847_869_265_126)];
-    let expected = [
-        0.028_972_083_926_776_766,
-        0.018_156_064_603_798_993,
-        0.017_328_746_227_591_996,
-        0.001_575_026_341_020_990_7,
-    ];
-    let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
-    np_assert_allclose!(actual, expected, rtol = 3e-15);
-    let expected = [
-        -1.363_454_319_803_315,
-        -2.018_456_307_835_525_5,
-        -1.567_173_990_858_811_6,
-        -5.676_985_765_349_779,
-    ];
-    let actual = vx.map(|(v, x)| xsf::bessel_y(v, x));
-    np_assert_allclose!(actual, expected, rtol = 3e-15);
+    xsref::assert_cases(
+        |(v, x)| [xsf::bessel_j(v, x), xsf::bessel_y(v, x)],
+        3e-15,
+        &[
+            ((13.0, 10.0), [0.028_972_083_926_776_766, -1.363_454_319_803_315]),
+            ((13.0, 9.5), [0.018_156_064_603_798_993, -2.018_456_307_835_525_5]),
+            ((20.0, 16.0), [0.017_328_746_227_591_996, -1.567_173_990_858_811_6]),
+            ((70.0, 60.148_847_869_265_126), [0.001_575_026_341_020_990_7, -5.676_985_765_349_779]),
+        ],
+    );
 }
 
 #[test]
 fn test_bessel_jy_above_turning_point() {
     // Arb: besselj(v, x) and bessely(v, x) for x / |v| in [1.11, 1.36] with eta in [3, 6), where
     // AMOS loses up to ~200 eps of their amplitude
-    let vx = [
-        (81.046_006_211_873_38, 95.862_273_724_479_32),
-        (100.0, 115.0),
-        (150.0, 168.5),
-        (-70.5, 82.0),
-        (60.0, 70.0),
-    ];
-    let expected = [
-        0.002_786_135_086_496_126_6,
-        -0.038_196_043_224_737_4,
-        0.027_066_073_979_626_733,
-        0.017_885_916_555_457_456,
-        -0.124_230_136_973_084_74,
-    ];
-    let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
-    np_assert_allclose!(actual, expected, rtol = 2e-15);
-    check_scaled(xsf::bessel_je, &vx, &actual);
-    let expected = [
-        -0.111_355_875_330_217_51,
-        -0.098_607_469_724_625_39,
-        -0.086_859_880_177_404_84,
-        -0.121_752_801_011_926,
-        0.046_233_208_026_780_416,
-    ];
-    let actual = vx.map(|(v, x)| xsf::bessel_y(v, x));
-    np_assert_allclose!(actual, expected, rtol = 2e-15);
-    check_scaled(xsf::bessel_ye, &vx, &actual);
+    xsref::assert_cases(
+        bessel_jy_jye,
+        2e-15,
+        &[
+            (
+                (81.046_006_211_873_38, 95.862_273_724_479_32),
+                [0.002_786_135_086_496_126_6, -0.111_355_875_330_217_51],
+            ),
+            ((100.0, 115.0), [-0.038_196_043_224_737_4, -0.098_607_469_724_625_39]),
+            ((150.0, 168.5), [0.027_066_073_979_626_733, -0.086_859_880_177_404_84]),
+            ((-70.5, 82.0), [0.017_885_916_555_457_456, -0.121_752_801_011_926]),
+            ((60.0, 70.0), [-0.124_230_136_973_084_74, 0.046_233_208_026_780_416]),
+        ],
+    );
 }
 
 #[test]
 fn test_bessel_jy_above_turning_point_recurrence() {
     // Arb: besselj(v, x) and bessely(v, x) for x / |v| in [1.11, 1.36] with eta < 3, where AMOS
     // loses up to ~80 eps of their amplitude
-    let vx = [(20.0, 24.0), (30.5, 35.0), (33.0, 38.0), (58.0, 65.0), (-41.5, 47.5)];
-    let expected = [
-        0.161_912_651_664_495_28,
-        0.145_025_859_216_876_58,
-        0.113_311_343_523_371_29,
-        0.030_263_581_939_060_775,
-        0.154_045_968_240_138_16,
-    ];
-    let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
-    np_assert_allclose!(actual, expected, rtol = 1e-15);
-    check_scaled(xsf::bessel_je, &vx, &actual);
-    let expected = [
-        0.144_201_886_060_214_56,
-        0.123_597_316_078_740_12,
-        0.142_700_612_314_663_6,
-        0.143_263_581_238_127_85,
-        -0.058_755_646_317_514_87,
-    ];
-    let actual = vx.map(|(v, x)| xsf::bessel_y(v, x));
-    // 11 ulp in the last one with the Windows libm (2 ulp on Linux)
-    np_assert_allclose!(actual, expected, rtol = 2e-15);
-    check_scaled(xsf::bessel_ye, &vx, &actual);
+    xsref::assert_cases(
+        bessel_j_je,
+        1e-15,
+        &[
+            ((20.0, 24.0), 0.161_912_651_664_495_28),
+            ((30.5, 35.0), 0.145_025_859_216_876_58),
+            ((33.0, 38.0), 0.113_311_343_523_371_29),
+            ((58.0, 65.0), 0.030_263_581_939_060_775),
+            ((-41.5, 47.5), 0.154_045_968_240_138_16),
+        ],
+    );
+    xsref::assert_cases(
+        bessel_y_ye,
+        2e-15,
+        &[
+            ((20.0, 24.0), 0.144_201_886_060_214_56),
+            ((30.5, 35.0), 0.123_597_316_078_740_12),
+            ((33.0, 38.0), 0.142_700_612_314_663_6),
+            ((58.0, 65.0), 0.143_263_581_238_127_85),
+            // 11 ulp in the last one with the Windows libm (2 ulp on Linux)
+            ((-41.5, 47.5), -0.058_755_646_317_514_87),
+        ],
+    );
 }
 
 #[test]
@@ -1505,10 +1446,11 @@ fn test_bessel_k_ln() {
 #[test]
 fn test_bessel_k_ln_overflow_boundary() {
     // Arb bounds at x = 1.
-    let expected = 1.797_367_552_908_815_4e308;
-    let actual = xsf::bessel_k_ln(2.557e305, 1.0);
-    assert!((actual - expected).abs() <= 4.0 * f64::EPSILON * expected);
-    assert_eq!(xsf::bessel_k_ln(2.558e305, 1.0), f64::INFINITY);
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_k_ln(v, x),
+        8.8e-16,
+        &[((2.557e305, 1.0), 1.797_367_552_908_815_4e308), ((2.558e305, 1.0), f64::INFINITY)],
+    );
 }
 
 #[test]
@@ -1535,51 +1477,69 @@ fn test_bessel_k_ln_special_values() {
 #[test]
 fn test_bessel_k_near_overflow() {
     // mpmath: besselk(v, x) and besselk(v, x) * exp(x)
-    let actual = [
-        xsf::bessel_k(1.5, 1e-205),
-        xsf::bessel_k(27.375, 1.44e-10),
-        xsf::bessel_ke(1.280_346_742_634_130_8, 2.382_283_514_915_581_2e-239),
-        xsf::bessel_ke(46.4, 8.625e-6),
-    ];
-    let expected = [
-        3.963_327_297_606_011e307,
-        3.125_975_622_874_344_7e304,
-        3.623_615_504_892_954e305,
-        2.450_893_202_543_499_5e305,
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-14);
-    let actual = [xsf::bessel_k(115.0, 0.178), xsf::bessel_ke(115.0, 0.178)];
-    let expected = [8.404_870_096_416_689e306, 1.004_235_161_288_784_1e307];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-12);
-    for (v, x) in [(1.5, 1e-210), (1.0, 1e-310), (-1.0, 1e-310), (0.99, 5e-324)] {
-        assert_eq!(xsf::bessel_k(v, x), f64::INFINITY);
-        assert_eq!(xsf::bessel_ke(v, x), f64::INFINITY);
-    }
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_k(v, x),
+        1e-14,
+        &[
+            ((1.5, 1e-205), 3.963_327_297_606_011e307),
+            ((27.375, 1.44e-10), 3.125_975_622_874_344_7e304),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_ke(v, x),
+        1e-14,
+        &[
+            ((1.280_346_742_634_130_8, 2.382_283_514_915_581_2e-239), 3.623_615_504_892_954e305),
+            ((46.4, 8.625e-6), 2.450_893_202_543_499_5e305),
+        ],
+    );
+    let k_ke = |(v, x)| [xsf::bessel_k(v, x), xsf::bessel_ke(v, x)];
+    xsref::assert_cases(
+        k_ke,
+        1e-12,
+        &[((115.0, 0.178), [8.404_870_096_416_689e306, 1.004_235_161_288_784_1e307])],
+    );
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        k_ke,
+        0.0,
+        &[
+            ((1.5, 1e-210), [inf; 2]),
+            ((1.0, 1e-310), [inf; 2]),
+            ((-1.0, 1e-310), [inf; 2]),
+            ((0.99, 5e-324), [inf; 2]),
+        ],
+    );
 }
 
 #[test]
 fn test_bessel_k_at_amos_overflow() {
-    for (v, x, expected) in [
-        (1.5, 1e-205, [3.963_327_297_606_011e307, 3.963_327_297_606_011e307]),
-        (-70.0, 0.002, [8.556_122_497_405_277e307, 8.573_251_866_058_952e307]),
-    ] {
-        let actual = [xsf::bessel_k(v, x), xsf::bessel_ke(v, x)];
-        xsref::np_assert_allclose!(actual, expected, rtol = 5e-14);
-    }
-    assert_eq!(xsf::bessel_k(1.5, 1e-206), f64::INFINITY);
-    assert_eq!(xsf::bessel_ke(1.5, 1e-206), f64::INFINITY);
+    let k_ke = |(v, x)| [xsf::bessel_k(v, x), xsf::bessel_ke(v, x)];
+    xsref::assert_cases(
+        k_ke,
+        5e-14,
+        &[
+            ((1.5, 1e-205), [3.963_327_297_606_011e307, 3.963_327_297_606_011e307]),
+            ((-70.0, 0.002), [8.556_122_497_405_277e307, 8.573_251_866_058_952e307]),
+        ],
+    );
+    xsref::assert_cases(k_ke, 0.0, &[((1.5, 1e-206), [f64::INFINITY; 2])]);
 }
 
 #[test]
 fn test_bessel_k_near_underflow() {
     // mpmath: besselk(v, x)
-    let actual = [xsf::bessel_k(0.0, c64(700.6, 1.0)).re, xsf::bessel_k(0.0, c64(700.6, 1.0)).im];
-    let expected = [1.382_569_916_659_872e-306, -2.156_607_594_040_158_8e-306];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-14);
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_k(v, z)),
+        1e-14,
+        &[((0.0, c64(700.6, 1.0)), [1.382_569_916_659_872e-306, -2.156_607_594_040_158_8e-306])],
+    );
     // subnormal, rounded
-    let actual = [xsf::bessel_k(1.0, 708.0), xsf::bessel_k(0.0, 720.0)];
-    let expected = [1.558_762_642_090_316e-309, 9.490_549_83e-315];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-9);
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_k(v, x),
+        1e-9,
+        &[((1.0, 708.0), 1.558_762_642_090_316e-309), ((0.0, 720.0), 9.490_549_83e-315)],
+    );
     // mpmath: 9.6e-325, 2.4e-325, and below e^-800
     for (v, x) in [(0.0, 743.0), (30.25, 745.0), (100.0, 800.0), (1e9, 1.1e9)] {
         assert_eq!(xsf::bessel_k(v, x), 0.0);
@@ -1589,39 +1549,47 @@ fn test_bessel_k_near_underflow() {
 #[test]
 fn test_bessel_k_normal_near_underflow() {
     // Regression cases from xsf where AMOS returned zero although K is normal, with mpmath references.
-    for (v, z, expected) in [
-        (0.0, c64(699.0, 0.0), c64(1.270_284_188_032_741_8e-305, 0.0)),
-        (50.0, c64(700.0, 0.0), c64(2.779_335_877_012_058_7e-305, 0.0)),
-        (0.5, c64(702.0, -50.0), c64(6.138_086_236_570_686e-307, -1.436_738_677_334_688_3e-307)),
-        (0.0, c64(700.0, 1e5), c64(-2.869_453_464_726_56e-307, 2.652_560_945_968_814_4e-307)),
-    ] {
-        np_assert_allclose!([xsf::bessel_k(v, z)], [expected], rtol = 5e-14);
-        if z.im == 0.0 {
-            np_assert_allclose!([xsf::bessel_k(v, z.re)], [expected.re], rtol = 5e-14);
-        }
-    }
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_k(v, z),
+        5e-14,
+        &[
+            ((0.0, c64(699.0, 0.0)), c64(1.270_284_188_032_741_8e-305, 0.0)),
+            ((50.0, c64(700.0, 0.0)), c64(2.779_335_877_012_058_7e-305, 0.0)),
+            (
+                (0.5, c64(702.0, -50.0)),
+                c64(6.138_086_236_570_686e-307, -1.436_738_677_334_688_3e-307),
+            ),
+            ((0.0, c64(700.0, 1e5)), c64(-2.869_453_464_726_56e-307, 2.652_560_945_968_814_4e-307)),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_k(v, x),
+        5e-14,
+        &[
+            ((0.0, 699.0), 1.270_284_188_032_741_8e-305),
+            ((50.0, 700.0), 2.779_335_877_012_058_7e-305),
+        ],
+    );
 }
 
 #[test]
 fn test_bessel_k_large_order_near_underflow() {
     // Arb: besselk(v, x), where e^x K_v(x) overflows
-    let actual = [
-        xsf::bessel_k(2000.0, 1749.66),
-        xsf::bessel_k(-1e4, 7022.24),
-        xsf::bessel_k(1e5, 66659.8),
-        xsf::bessel_k(3000.0, c64(2400.63, 0.0)).re,
-    ];
-    let expected = [
-        4.932_831_061_297_247e-306,
-        6.630_171_739_413_170_6e-307,
-        1.383_450_601_290_715_8e-305,
-        1.796_796_534_493_318e-306,
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-11);
-    assert_eq!(xsf::bessel_k(3000.0, c64(2400.63, 0.0)).im, 0.0);
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_k(v, x),
+        1e-11,
+        &[
+            ((2000.0, 1749.66), 4.932_831_061_297_247e-306),
+            ((-1e4, 7022.24), 6.630_171_739_413_170_6e-307),
+            ((1e5, 66659.8), 1.383_450_601_290_715_8e-305),
+        ],
+    );
+    let (v, z) = (3000.0, c64(2400.63, 0.0));
+    let k = xsf::bessel_k(v, z);
+    xsref::assert_close(k.re, 1.796_796_534_493_318e-306, 1e-11, (v, z));
+    assert_eq!(k.im, 0.0);
     // subnormal, rounded
-    let actual = [xsf::bessel_k(5000.0, 3731.38)];
-    xsref::np_assert_allclose!(&actual, &[9.233_667e-318], rtol = 1e-9);
+    xsref::assert_close(xsf::bessel_k(5000.0, 3731.38), 9.233_667e-318, 1e-9, (5000.0, 3731.38));
 }
 
 #[test]
