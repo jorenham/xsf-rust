@@ -273,20 +273,26 @@ pub(crate) fn erf_c64(z: C64) -> C64 {
           erf(iy) = exp(y^2) * Im[w(y)]
     */
     let (x2, y2) = (x * x, y * y);
+    // Here exp(y^2) times any nonzero x overflows.
+    if y2 > MAXLOG - MINLOG {
+        return c64(f64::INFINITY.copysign(x), f64::INFINITY.copysign(y));
+    }
+    let re = FRAC_2_SQRT_PI - x2 * (0.376_126_389_031_837_54 + 0.752_252_778_063_675_1 * y2)
+        + x2 * x2
+            * (0.112_837_916_709_551_26
+                + y2 * (0.451_351_666_838_205_05 + 0.150_450_555_612_735_02 * y2));
+    let im = w_im(y)
+        - x2 * y
+            * (FRAC_2_SQRT_PI - x2 * (0.564_189_583_547_756_3 + 0.376_126_389_031_837_54 * y2));
+    // Unlike in xsf, apply the Taylor factors before the exponential overflows.
+    if y2 > MAXLOG {
+        let h = (0.25 * y2).exp();
+        let correction = 1.0 + y.mul_add(y, -y2);
+        let scale = |v, f| v * h * (f * correction) * h * h * h;
+        return c64(scale(x, re), scale(im, 1.0));
+    }
     let expy2 = y2.exp();
-    c64(
-        expy2
-            * x
-            * (FRAC_2_SQRT_PI - x2 * (0.376_126_389_031_837_54 + 0.752_252_778_063_675_1 * y2)
-                + x2 * x2
-                    * (0.112_837_916_709_551_26
-                        + y2 * (0.451_351_666_838_205_05 + 0.150_450_555_612_735_02 * y2))),
-        expy2
-            * (w_im(y)
-                - x2 * y
-                    * (FRAC_2_SQRT_PI
-                        - x2 * (0.564_189_583_547_756_3 + 0.376_126_389_031_837_54 * y2))),
-    )
+    c64(expy2 * x * re, expy2 * im)
 }
 
 #[cold]
