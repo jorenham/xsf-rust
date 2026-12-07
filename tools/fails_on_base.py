@@ -53,10 +53,16 @@ def module(path: str) -> list[str]:
 
 
 def end(lines: list[str], start: int, closing: str) -> int:
-    """The index of the first line from `start` on that is `closing` at the indent of `start`"""
+    """The index of the first line from `start` on that is `closing` at the indent of `start`,
+    possibly followed by a comment"""
     indent = lines[start][: len(lines[start]) - len(lines[start].lstrip())]
     return next(
-        (i for i in range(start, len(lines)) if lines[i] == indent + closing), start
+        (
+            i
+            for i in range(start, len(lines))
+            if lines[i].split("//", 1)[0].rstrip() == indent + closing
+        ),
+        start,
     )
 
 
@@ -68,12 +74,13 @@ def spans(path: str, text: str) -> list[tuple[int, int, Test]]:
         for i, ln in enumerate(lines)
         if (m := MOD.match(ln))
     ]
+    prefix = module(path)
     out: list[tuple[int, int, Test]] = []
     in_entries = False
 
     def add(first: int, last: int, name: str) -> None:
         scope = [m for start, stop, m in mods if start < first <= stop]
-        name = "::".join([*module(path), *scope, name])
+        name = "::".join([*prefix, *scope, name])
         out.append((first + 1, last + 1, Test(path, first + 1, name)))
 
     for i, line in enumerate(lines):

@@ -65,9 +65,9 @@ def names(path: str = PATH, text: str = TESTS) -> list[tuple[int, int, str]]:
 
 class Spans(unittest.TestCase):
     def test_full_paths(self) -> None:
-        text = "#[test]\nfn t() {}\n\npub(crate) mod inner {\n    #[test]\n    fn t() {}\n}\n"
+        text = "pub(crate) mod inner {\n    #[test]\n    fn t() {}\n} // inner\n\n#[test]\nfn t() {}\n"
         self.assertEqual(
-            names("tests/xsf/mod.rs", text), [(1, 2, "xsf::t"), (5, 6, "xsf::inner::t")]
+            names("tests/xsf/mod.rs", text), [(2, 3, "xsf::inner::t"), (6, 7, "xsf::t")]
         )
 
     def test_spans(self) -> None:
