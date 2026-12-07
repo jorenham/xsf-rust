@@ -155,6 +155,20 @@ fn test_complex_erf_axis_near_overflow() {
         assert_eq!(xsf::erfi(c64(-y, 0.0)), c64(f64::NEG_INFINITY, 0.0));
         assert_eq!(xsf::erfi(y), f64::INFINITY);
     }
+
+    let erf_inputs = [c64(1e-10, 26.7), c64(1e-10, 27.0)];
+    let erfi_inputs = [c64(26.7, 1e-10), c64(27.0, 1e-10)];
+    let [a, b] = erf_inputs.map(xsf::erf);
+    let [c, d] = erfi_inputs.map(xsf::erfi);
+    let small = 4.535_741_165_306_302e299;
+    let large = 8.499_867_261_268_985e307;
+    let companion = 4.499_169_622_955_838e306;
+    xsref::np_assert_allclose!(
+        [a.re, a.im, b.re, c.re, c.im, d.im],
+        [small, large, companion, large, small, companion],
+        rtol = 1e-14
+    );
+    assert_eq!([b.im, d.re], [f64::INFINITY; 2]);
 }
 
 #[test]
