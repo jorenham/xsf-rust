@@ -6,6 +6,7 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
+use crate::utils::SQRT_EPSILON;
 use crate::xsf::cephes::consts::MACHEP;
 
 /// Above this q, use the large-q asymptotic expansion.
@@ -116,7 +117,7 @@ pub(crate) fn zeta(x: f64, q: f64) -> f64 {
 /// Hurwitz zeta scaled by q^x for finite x > 1 and q > 1.
 pub(crate) fn zeta_normalized(x: f64, q: f64) -> f64 {
     // Relative to the leading q / (x - 1), the next term is about (x / q)^4 / 720 < EPSILON.
-    if q > ZETA_ASYMPTOTIC_Q && x / q < f64::EPSILON.sqrt().sqrt() {
+    if q > ZETA_ASYMPTOTIC_Q && x / q < SQRT_EPSILON.sqrt() {
         return q / (x - 1.0) + 0.5 + x / q / 12.0;
     }
     zeta_sum(x, q, |k, _| (-x * (f64::from(k) / q).ln_1p()).exp())
