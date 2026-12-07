@@ -4,7 +4,10 @@ Usage:
 
     python3 tools/check_commit_msg.py PATH
 
-Reports, without the `#` comment lines:
+With `PATH` `-`, it reads the title and body of a PR from stdin instead (CI checks them, as squash
+merges turn them into commit messages) and keeps `#` lines, which are Markdown headings there.
+
+Reports, without the `#` comment lines of a commit message:
 
 - an AI co-author trailer or "Generated with" footer
 - a closing keyword with an `owner/repo#N` or issue URL reference, which merging would close in
@@ -12,8 +15,7 @@ Reports, without the `#` comment lines:
 - a subject over `MAX_SUBJECT` characters, without a trailing ` (#N)`, except for merges and
   `fixup!`, `squash!` and `amend!` commits
 
-The exit status is 1 if there are findings. CI also checks PR titles and bodies, which squash merges
-turn into commit messages, with `PATH` `/dev/stdin`.
+The exit status is 1 if there are findings.
 """
 
 import re
@@ -25,7 +27,10 @@ from pathlib import Path
 MAX_SUBJECT = 60
 # names in the co-author trailers of AI agents
 AI = re.compile(r"claude|anthropic|codex|openai|copilot", re.IGNORECASE)
-FOOTER = re.compile(rf".*Generated with\W+(?:{AI.pattern}).*", re.IGNORECASE)
+# a whole line such as "Generated with Codex" or "🤖 Generated with [Claude Code](URL)"
+FOOTER = re.compile(
+    rf"\W*Generated with \[?(?:{AI.pattern})\b[\w ]*\]?(?:\(\S*\))?", re.IGNORECASE
+)
 # GitHub's closing keywords (close, closes, closed, fix, ..., resolved), then a reference to an
 # issue of any repository
 CLOSING = re.compile(
@@ -42,14 +47,16 @@ def git(*args: str, stdin: str = "", check: bool = True) -> str:
     ).stdout
 
 
-def findings(message: str, merging: bool) -> Iterator[str]:
-    message = git("stripspace", "--strip-comments", stdin=message)
+def findings(message: str, merging: bool, pr: bool = False) -> Iterator[str]:
+    if not pr:
+        message = git("stripspace", "--strip-comments", stdin=message)
     for trailer in git("interpret-trailers", "--parse", stdin=message).splitlines():
         key, _, value = trailer.partition(":")
         if key.lower() == "co-authored-by" and AI.search(value):
             yield f"AI co-author trailer: {trailer}"
-    for match in FOOTER.finditer(message):
-        yield f"AI footer: {match[0]}"
+    for line in message.splitlines():
+        if FOOTER.fullmatch(line.strip()):
+            yield f"AI footer: {line.strip()}"
     for match in CLOSING.finditer(message):
         yield f"closing keyword for an issue by repository (write #N for this one): {match[0]}"
     subject = PR_NUMBER.sub("", message.partition("\n")[0])
@@ -63,7 +70,9 @@ def findings(message: str, merging: bool) -> Iterator[str]:
 
 def main(path: str) -> int:
     merging = bool(git("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False))
-    found = list(findings(Path(path).read_text(), merging))
+    pr = path == "-"
+    message = sys.stdin.read() if pr else Path(path).read_text()
+    found = list(findings(message, merging, pr))
     for message in found:
         print(message)
     return int(bool(found))
