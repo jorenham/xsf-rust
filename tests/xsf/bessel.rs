@@ -2329,8 +2329,8 @@ fn test_bessel_zeros_real_order() {
             ],
         ),
     ] {
-        for (row, want) in xsf::bessel_zeros::<3>(v).iter().zip(&expected) {
-            xsref::np_assert_allclose!(row, want, rtol = 4e-15, atol = 0.0);
+        for (zeros, expected) in xsf::bessel_zeros::<3>(v).into_iter().zip(expected) {
+            xsref::assert_close(zeros, expected, 4e-15, v);
         }
     }
 }
@@ -2338,10 +2338,11 @@ fn test_bessel_zeros_real_order() {
 #[test]
 fn test_bessel_zeros_first_j_prime() {
     // Arb roots for v = 0 and v = 1e-16 at the exact f64 inputs.
-    let zero = xsf::bessel_zeros::<1>(0.0)[1];
-    let small = xsf::bessel_zeros::<1>(1e-16)[1];
-    xsref::np_assert_allclose!(&zero, &[3.831_705_970_207_512_5], rtol = 4e-15, atol = 0.0);
-    xsref::np_assert_allclose!(&small, &[1.414_213_562_373_095e-8], rtol = 4e-15, atol = 0.0);
+    xsref::assert_cases(
+        |v| xsf::bessel_zeros::<1>(v)[1],
+        4e-15,
+        &[(0.0, [3.831_705_970_207_512_5]), (1e-16, [1.414_213_562_373_095e-8])],
+    );
 }
 
 #[test]
@@ -2697,22 +2698,24 @@ fn test_riccati_n1() {
 fn test_riccati_j_all_orders() {
     fn check<const N: usize>(x: f64, k: usize, expected: [f64; 2]) {
         let (rj, dj) = xsf::riccati_j::<N>(x);
-        np_assert_allclose!([rj[k], dj[k]], expected, rtol = 1e-12);
+        xsref::assert_close([rj[k], dj[k]], expected, 1e-12, (N, x, k));
     }
 
     // Arb; 0 in xsf for `|x| < 1e-100`, and `rj[1]`
     // cancels for `N = 2`
     let (rj, dj) = xsf::riccati_j::<201>(10.0);
-    np_assert_allclose!(
+    xsref::assert_close(
         [rj[200], dj[200]],
         [4.359_433_049_621_081e-236, 8.751_636_342_177_128e-235],
-        rtol = 1e-14
+        1e-14,
+        10.0,
     );
     let (rj, dj) = xsf::riccati_j::<5>(1e-150);
-    np_assert_allclose!(
+    xsref::assert_close(
         [rj[0], rj[1], rj[2], dj[0], dj[1], dj[2]],
         [1e-150, 3.333_333_333_333_333e-301, 0.0, 1.0, 6.666_666_666_666_667e-151, 2e-301],
-        rtol = 1e-15
+        1e-15,
+        1e-150,
     );
     assert_eq!(rj[3..], [0.0; 2]);
     assert_eq!(dj[3..], [0.0; 2]);
@@ -2720,10 +2723,11 @@ fn test_riccati_j_all_orders() {
     assert_eq!(rj[4].to_bits(), (-0.0_f64).to_bits());
     assert_eq!(dj[3].to_bits(), (-0.0_f64).to_bits());
     let (rj, dj) = xsf::riccati_j::<2>(1e-5);
-    np_assert_allclose!(
+    xsref::assert_close(
         [rj[1], dj[1]],
         [3.333_333_333_300_000_5e-11, 6.666_666_666_533_334e-6],
-        rtol = 1e-15
+        1e-15,
+        1e-5,
     );
 
     // High orders and underflow cases from xsf's `test_rctj.cpp`.
@@ -2740,7 +2744,7 @@ fn test_riccati_j_all_orders() {
 fn test_riccati_j_large_x() {
     fn check<const N: usize>(x: f64, rj_n: f64, dj_n: f64) {
         let (rj, dj) = xsf::riccati_j::<N>(x);
-        np_assert_allclose!([rj[N - 1], dj[N - 1]], [rj_n, dj_n], rtol = 1e-13);
+        xsref::assert_close([rj[N - 1], dj[N - 1]], [rj_n, dj_n], 1e-13, (N, x));
     }
     check::<3>(5000.0, 0.987_873_519_167_095_8, -0.155_261_148_876_167_32);
     check::<6>(10000.0, 0.951_695_947_040_993_8, -0.307_042_254_603_583_53);
@@ -2752,7 +2756,7 @@ fn test_riccati_j_large_x() {
 fn test_riccati_y_near_max() {
     fn check<const N: usize>(x: f64, k: usize, expected: [f64; 2]) {
         let (ry, dy) = xsf::riccati_y::<N>(x);
-        np_assert_allclose!([ry[k], dy[k]], expected, rtol = 1e-12);
+        xsref::assert_close([ry[k], dy[k]], expected, 1e-12, (N, x, k));
     }
     check::<5>(1e-70, 2, [-3e140, 6e210]);
     check::<151>(1.0, 149, [-1.257_390_673_139_500_4e304, 1.873_469_766_108_334e306]);
@@ -2775,28 +2779,30 @@ fn test_riccati_y_order_zero() {
 fn test_riccati_y_overflow() {
     // Arb
     let (ry, dy) = xsf::riccati_y::<3>(1e-61);
-    np_assert_allclose!(
+    xsref::assert_close(
         [ry[0], ry[1], ry[2], dy[0], dy[1], dy[2]],
         [-1.0, -1e61, -3e122, 1e-61, 1e122, 6e183],
-        rtol = 1e-15
+        1e-15,
+        1e-61,
     );
     let (ry, dy) = xsf::riccati_y::<152>(1.0);
-    np_assert_allclose!(
+    xsref::assert_close(
         [ry[148], dy[148]],
         [-4.233_686_952_143_891_5e301, 6.265_713_172_700_605e303],
-        rtol = 1e-14
+        1e-14,
+        1.0,
     );
     assert_eq!((ry[151], dy[151]), (f64::NEG_INFINITY, f64::INFINITY));
     // `k ry[k - 1]` or `k ry[k]` overflows before the division by `x`
     let (ry, _) = xsf::riccati_y::<522>(100.0);
-    np_assert_allclose!([ry[521]], [-1.940_212_970_375_218_5e306], rtol = 1e-14);
+    xsref::assert_close(ry[521], -1.940_212_970_375_218_5e306, 1e-14, 100.0);
     let (_, dy) = xsf::riccati_y::<245>(10.0);
-    np_assert_allclose!([dy[244]], [3.878_341_575_822_852_3e307], rtol = 1e-14);
+    xsref::assert_close(dy[244], 3.878_341_575_822_852_3e307, 1e-14, 10.0);
     // the reordered products overflow too, but `ry[k - 1]` cancels them
-    let (_, dy) = xsf::riccati_y::<245>(9.937_577_591_883_544);
-    np_assert_allclose!([dy[244]], [1.796_242_455_728_229_5e308], rtol = 1e-14);
-    let (_, dy) = xsf::riccati_y::<522>(99.439_790_658_471_24);
-    np_assert_allclose!([dy[521]], [1.764_702_935_338_309_7e308], rtol = 1e-14);
+    let x = 9.937_577_591_883_544;
+    xsref::assert_close(xsf::riccati_y::<245>(x).1[244], 1.796_242_455_728_229_5e308, 1e-14, x);
+    let x = 99.439_790_658_471_24;
+    xsref::assert_close(xsf::riccati_y::<522>(x).1[521], 1.764_702_935_338_309_7e308, 1e-14, x);
     let (ry, dy) = xsf::riccati_y::<3>(0.0);
     assert_eq!(ry, [-1.0, f64::NEG_INFINITY, f64::NEG_INFINITY]);
     assert_eq!(dy, [0.0, f64::INFINITY, f64::INFINITY]);
@@ -2907,30 +2913,54 @@ fn test_bessel_y_zeros() {
 fn test_bessel_y_zeros_mpmath() {
     // mpmath.findroot(lambda z: mpmath.bessely(0, z), z0), and bessely(1, z) there
     let [z, v] = xsf::bessel_y0_zeros::<5>(false);
-    let (zr, vr) = (13.361_097_473_872_763, -0.218_358_296_597_671_34);
-    // in SciPy 1.18.1: 13.361097493, with relative error 1.4e-9
-    np_assert_allclose!(&[z[4].re], &[zr], rtol = 2e-15);
-    np_assert_allclose!(&[v[4].re], &[vr], rtol = 2e-15);
+    xsref::assert_close(
+        [z[4].re, v[4].re],
+        // in SciPy 1.18.1: 13.361097493, with relative error 1.4e-9
+        [13.361_097_473_872_763, -0.218_358_296_597_671_34],
+        2e-15,
+        5,
+    );
 
     // complex zeros near |z| = 12, as above
     let [z, v] = xsf::bessel_y0_zeros::<4>(true);
-    let zr = c64(-11.791_512_030_381_03, 0.548_819_118_378_619_2);
-    let vr = c64(-0.009_373_681_680_503_708, 0.402_304_542_938_848_1);
-    np_assert_allclose!(&[z[3]], &[zr], rtol = 2e-15);
-    np_assert_allclose!(&[v[3]], &[vr], rtol = 2e-15);
+    xsref::assert_close(
+        [z[3], v[3]],
+        [
+            c64(-11.791_512_030_381_03, 0.548_819_118_378_619_2),
+            c64(-0.009_373_681_680_503_708, 0.402_304_542_938_848_1),
+        ],
+        2e-15,
+        4,
+    );
     // mpmath.findroot(lambda z: mpmath.bessely(1, z, 1), z0), and bessely(1, z) there
     let [z, v] = xsf::bessel_y1_prime_zeros::<5>(true);
-    let zr = c64(-11.706_175_218_894_689, 0.552_859_060_733_942_4);
-    let vr = c64(-0.009_544_376_760_384_838, 0.403_753_339_564_625_7);
-    np_assert_allclose!(&[z[4]], &[zr], rtol = 2e-15);
-    np_assert_allclose!(&[v[4]], &[vr], rtol = 2e-15);
+    xsref::assert_close(
+        [z[4], v[4]],
+        [
+            c64(-11.706_175_218_894_689, 0.552_859_060_733_942_4),
+            c64(-0.009_544_376_760_384_838, 0.403_753_339_564_625_7),
+        ],
+        2e-15,
+        5,
+    );
 
     // the 200th zero, which is NaN in SciPy 1.18.1
     let [z, v] = xsf::bessel_y1_zeros::<200>(true);
-    let zr = c64(-625.961_737_150_745_7, 0.549_306_670_047_127_9);
-    let vr = c64(2.423_609_448_416_835e-5, -0.055_236_539_410_424_08);
-    np_assert_allclose!(&[z[199]], &[zr], rtol = 1e-14);
-    np_assert_allclose!(&[v[199]], &[vr], rtol = 1e-14);
+    xsref::assert_close(
+        [z[199], v[199]],
+        [
+            c64(-625.961_737_150_745_7, 0.549_306_670_047_127_9),
+            c64(2.423_609_448_416_835e-5, -0.055_236_539_410_424_08),
+        ],
+        1e-14,
+        200,
+    );
+}
+
+/// `[Lambda_v(x), Lambda_v'(x)]`
+fn jahnke_emden_lambda_last((v, x): (f64, f64)) -> [f64; 2] {
+    let (vl, dl) = xsf::jahnke_emden_lambda(v, x);
+    [vl[vl.len() - 1], dl[dl.len() - 1]]
 }
 
 #[test]
@@ -2946,11 +2976,9 @@ fn test_jahnke_emden_lambda_tiny_x() {
         for x in [0.0, 1e-101, 1e-50] {
             let (vl, dl) = xsf::jahnke_emden_lambda(v, x);
             let v0 = v - 3.0;
-            let dlr: Vec<f64> = (0..4)
-                .map(|k| -x / (2.0 * (v0 + f64::from(k) + 1.0)))
-                .collect();
+            let dlr = [0.0, 1.0, 2.0, 3.0].map(|k| -x / (2.0 * (v0 + k + 1.0)));
             assert_eq!(vl, [1.0; 4], "v = {v}, x = {x}");
-            np_assert_allclose!(&dl, &dlr, rtol = 1e-15);
+            xsref::assert_close(<[f64; 4]>::try_from(dl).unwrap(), dlr, 1e-15, (v, x));
         }
     }
 }
@@ -2958,69 +2986,75 @@ fn test_jahnke_emden_lambda_tiny_x() {
 #[test]
 fn test_jahnke_emden_lambda_high_orders() {
     // mpmath (v = 500) and Arb (v = 500.5); xsf stops at order `msta1(60, 200) = 328`
-    for (v, expected) in [
-        (
-            500.0,
-            [
-                0.064_658_649_612_803_2,
-                0.105_325_332_091_226_67,
-                0.165_358_932_985_256_56,
-                -0.005_927_303_686_869_632,
-                -0.007_924_190_401_755_885,
-                -0.009_937_421_238_798_044,
-            ],
-        ),
-        (
-            500.5,
-            [
-                0.064_929_345_091_574_51,
-                0.105_622_626_797_108_82,
-                0.165_656_964_513_909_68,
-                -0.005_942_962_254_042_083,
-                -0.007_936_549_366_129_714,
-                -0.009_945_334_579_170_939,
-            ],
-        ),
-    ] {
+    let lambda = |v| {
         let (vl, dl) = xsf::jahnke_emden_lambda(v, 60.0);
-        let actual = [vl[329], vl[400], vl[500], dl[329], dl[400], dl[500]];
-        np_assert_allclose!(actual, expected, rtol = 1e-13);
-    }
+        [vl[329], vl[400], vl[500], dl[329], dl[400], dl[500]]
+    };
+    xsref::assert_cases(
+        lambda,
+        1e-13,
+        &[
+            (
+                500.0,
+                [
+                    0.064_658_649_612_803_2,
+                    0.105_325_332_091_226_67,
+                    0.165_358_932_985_256_56,
+                    -0.005_927_303_686_869_632,
+                    -0.007_924_190_401_755_885,
+                    -0.009_937_421_238_798_044,
+                ],
+            ),
+            (
+                500.5,
+                [
+                    0.064_929_345_091_574_51,
+                    0.105_622_626_797_108_82,
+                    0.165_656_964_513_909_68,
+                    -0.005_942_962_254_042_083,
+                    -0.007_936_549_366_129_714,
+                    -0.009_945_334_579_170_939,
+                ],
+            ),
+        ],
+    );
 }
 
 #[test]
 fn test_jahnke_emden_lambda_near_zero() {
     // Arb; the highest orders are close to a zero of `J_v(x)`, which the recurrence rounds to 0
-    for (v, x, expected) in [
-        (370.5, 383.972_410_969_705_27, -7.648_634_385_955_928e-56),
-        (10.0, 18.433_463_666_966_58, 1.398_808_575_581_345_8e-4),
-        (4.0, 7.588_342_434_503_804, -0.031_079_002_653_488_355),
-    ] {
-        let (_, dl) = xsf::jahnke_emden_lambda(v, x);
-        np_assert_allclose!([dl[dl.len() - 1]], [expected], rtol = 1e-14);
-    }
+    xsref::assert_cases(
+        |vx| jahnke_emden_lambda_last(vx)[1],
+        1e-14,
+        &[
+            ((370.5, 383.972_410_969_705_27), -7.648_634_385_955_928e-56),
+            ((10.0, 18.433_463_666_966_58), 1.398_808_575_581_345_8e-4),
+            ((4.0, 7.588_342_434_503_804), -0.031_079_002_653_488_355),
+        ],
+    );
 }
 
 #[test]
 fn test_jahnke_emden_lambda_subnormal() {
     // Arb; the derivatives are larger than the subnormal `Lambda_{v+1}(x)` they are formed from
-    for (v, x, expected) in [(42.5, 1e9, -4e-323), (169.0, 1e4, -1.5e-323)] {
-        let (_, dl) = xsf::jahnke_emden_lambda(v, x);
-        assert_eq!(dl[dl.len() - 1], expected, "v = {v}, x = {x}");
-    }
+    xsref::assert_cases(
+        |vx| jahnke_emden_lambda_last(vx)[1],
+        0.0,
+        &[((42.5, 1e9), -4e-323), ((169.0, 1e4), -1.5e-323)],
+    );
 }
 
 #[test]
 fn test_jahnke_emden_lambda_negative_x() {
     // mpmath: Lambda_v(-60) and Lambda_v'(-60) for v = 2 and 1.5
-    for (v, expected) in [
-        (2.0, [2.067_224_078_837_053_6e-4, -8.977_047_004_812_257e-5]),
-        (1.5, [7.894_440_028_306_55e-4, 2.934_810_510_600_466_6e-4]),
-    ] {
-        let (vl, dl) = xsf::jahnke_emden_lambda(v, -60.0);
-        let actual = [vl[vl.len() - 1], dl[dl.len() - 1]];
-        np_assert_allclose!(actual, expected, rtol = 1e-13);
-    }
+    xsref::assert_cases(
+        jahnke_emden_lambda_last,
+        1e-13,
+        &[
+            ((2.0, -60.0), [2.067_224_078_837_053_6e-4, -8.977_047_004_812_257e-5]),
+            ((1.5, -60.0), [7.894_440_028_306_55e-4, 2.934_810_510_600_466_6e-4]),
+        ],
+    );
     // Lambda_v is even, so Lambda_v' is odd
     for v in [2.0, 1.5, 500.0] {
         for x in [2.0, 20.0, 60.0] {
@@ -3034,59 +3068,67 @@ fn test_jahnke_emden_lambda_negative_x() {
 
 #[test]
 fn test_jahnke_emden_lambda_large_x() {
-    for (v, x, k, expected) in [
-        (2.0, 5000.0, 2, [2.126_507_932_532_124_8e-9, -2.919_271_034_712_797e-9]),
-        (2.0, 9215.6, 2, [6.780_524_556_275_264e-10, -3.916_157_000_109_374e-10]),
-        (4600.5, 5000.0, 2, [1.185_448_223_000_514_9e-10, -1.870_246_475_852_011e-11]),
-        (1480.0, 800.0, 856, [1.798_396_960_028_322_8e-95, -1.232_184_002_870_922_6e-95]),
-        (1480.5, 800.0, 856, [2.179_471_070_998_197_6e-95, -1.490_900_613_839_570_3e-95]),
-    ] {
+    let lambda = |(v, x, k): (f64, f64, usize)| {
         let (vl, dl) = xsf::jahnke_emden_lambda(v, x);
-        np_assert_allclose!([vl[k], dl[k]], expected, rtol = 1e-13);
-    }
+        [vl[k], dl[k]]
+    };
+    xsref::assert_cases(
+        lambda,
+        1e-13,
+        &[
+            ((2.0, 5000.0, 2), [2.126_507_932_532_124_8e-9, -2.919_271_034_712_797e-9]),
+            ((2.0, 9215.6, 2), [6.780_524_556_275_264e-10, -3.916_157_000_109_374e-10]),
+            ((4600.5, 5000.0, 2), [1.185_448_223_000_514_9e-10, -1.870_246_475_852_011e-11]),
+            ((1480.0, 800.0, 856), [1.798_396_960_028_322_8e-95, -1.232_184_002_870_922_6e-95]),
+            ((1480.5, 800.0, 856), [2.179_471_070_998_197_6e-95, -1.490_900_613_839_570_3e-95]),
+        ],
+    );
 }
 
 #[test]
 fn test_jahnke_emden_lambda_large_v_and_x() {
     // Arb; in xsf, the scale of `J_v(x)` underflows around order `x / 2`, and `J_v(x)` itself
     // for `v > x`, which made these orders of magnitude off or 0
-    for (v, x, expected) in [
-        (2542.59, 1764.81, [2.365_382_472_695_595_7e-143, -9.539_856_558_966_074e-144]),
-        (4485.0, 3156.13, [5.456_508_530_235_721e-260, -2.244_000_327_982_604_5e-260]),
-        (4421.5, 3132.18, [4.873_607_538_273_819e-260, -2.023_149_554_161_378_5e-260]),
-        // above `msta1(x, 200)`, where the power series cancels
-        (5016.0, 3363.0, [7.165_465_027_825_305e-262, -2.757_026_551_415_938_5e-262]),
-    ] {
-        let (vl, dl) = xsf::jahnke_emden_lambda(v, x);
-        np_assert_allclose!([vl[vl.len() - 1], dl[dl.len() - 1]], expected, rtol = 1e-13);
-    }
+    xsref::assert_cases(
+        jahnke_emden_lambda_last,
+        1e-13,
+        &[
+            ((2542.59, 1764.81), [2.365_382_472_695_595_7e-143, -9.539_856_558_966_074e-144]),
+            ((4485.0, 3156.13), [5.456_508_530_235_721e-260, -2.244_000_327_982_604_5e-260]),
+            ((4421.5, 3132.18), [4.873_607_538_273_819e-260, -2.023_149_554_161_378_5e-260]),
+            // above `msta1(x, 200)`, where the power series cancels
+            ((5016.0, 3363.0), [7.165_465_027_825_305e-262, -2.757_026_551_415_938_5e-262]),
+        ],
+    );
 }
 
 #[test]
 fn test_jahnke_emden_lambda_series_cancellation() {
     // Arb; xsf sums the power series up to `x = 12`, which loses up to about 1e-12 there
-    for (v, expected) in [
-        (1.0, [-0.038_484_579_775_113_284, 0.010_677_986_802_471_08]),
-        (1.5, [-0.017_753_292_661_966_142, -0.008_619_580_458_152_027]),
-    ] {
-        let (vl, dl) = xsf::jahnke_emden_lambda(v, 11.9);
-        np_assert_allclose!([vl[1], dl[1]], expected, rtol = 1e-14);
-    }
+    xsref::assert_cases(
+        jahnke_emden_lambda_last,
+        1e-14,
+        &[
+            ((1.0, 11.9), [-0.038_484_579_775_113_284, 0.010_677_986_802_471_08]),
+            ((1.5, 11.9), [-0.017_753_292_661_966_142, -0.008_619_580_458_152_027]),
+        ],
+    );
 }
 
 #[test]
 fn test_jahnke_emden_lambda_large_x_seeds() {
     // Arb; xsf starts the recurrences from the asymptotic expansions of `J_v0(x)` and
     // `J_{v0+1}(x)`, which lose up to about 4e-8 here
-    for (v, x, expected) in [
-        (2.25, 12.3, [-0.003_104_530_913_754_87, -0.008_465_513_461_267_032]),
-        (13.25, 674_667.78, [-1.015_759_064_595_633_6e-67, -6.505_120_550_041_504e-67]),
-        // `Lambda_41(x)` is subnormal
-        (40.25, 1e9, [3.152_575_638_733_010_5e-307, 2.160_038_828_520_150_6e-307]),
-    ] {
-        let (vl, dl) = xsf::jahnke_emden_lambda(v, x);
-        np_assert_allclose!([vl[vl.len() - 1], dl[dl.len() - 1]], expected, rtol = 1e-14);
-    }
+    xsref::assert_cases(
+        jahnke_emden_lambda_last,
+        1e-14,
+        &[
+            ((2.25, 12.3), [-0.003_104_530_913_754_87, -0.008_465_513_461_267_032]),
+            ((13.25, 674_667.78), [-1.015_759_064_595_633_6e-67, -6.505_120_550_041_504e-67]),
+            // `Lambda_41(x)` is subnormal
+            ((40.25, 1e9), [3.152_575_638_733_010_5e-307, 2.160_038_828_520_150_6e-307]),
+        ],
+    );
 }
 
 #[test]
@@ -3104,31 +3146,24 @@ fn test_jahnke_emden_lambda_nan() {
 #[test]
 fn test_amos_large_z() {
     // based on scipy/xsf#509: hankel_1 returned 0, the others NaN (mpmath)
-    let h1 = xsf::hankel_1(86.0, c64(1e9, 0.0));
-    np_assert_allclose!(
-        [h1.re, h1.im],
-        [-2.468_749_115_424_341e-5, 5.210_331_359_590_961e-6],
-        rtol = 1e-6
-    );
-    let actual = [xsf::bessel_ie(0.0, 2e9), xsf::bessel_ke(10.0, 2e9)];
-    np_assert_allclose!(
-        actual,
-        [8.920_620_581_321_394e-6, 2.802_495_678_086_199_5e-5],
-        rtol = 5e-15
-    );
+    let h1 = re_im(xsf::hankel_1(86.0, c64(1e9, 0.0)));
+    let expected = [-2.468_749_115_424_341e-5, 5.210_331_359_590_961e-6];
+    xsref::assert_close(h1, expected, 1e-6, (86.0, 1e9));
+    xsref::assert_close(xsf::bessel_ie(0.0, 2e9), 8.920_620_581_321_394e-6, 5e-15, (0.0, 2e9));
+    xsref::assert_close(xsf::bessel_ke(10.0, 2e9), 2.802_495_678_086_199_5e-5, 5e-15, (10.0, 2e9));
     let [ai, _, bi, _] = xsf::airy_scaled(2e6);
-    np_assert_allclose!(
+    xsref::assert_close(
         [ai, bi],
         [0.007_501_317_867_926_573, 0.015_002_635_736_958_194],
-        rtol = 5e-15
+        5e-15,
+        2e6,
     );
 }
 
 #[test]
 fn test_amos_uniform_expansions_large_z() {
     // Regression test for scipy/xsf#502: these returned 0.
-    let y = xsf::bessel_y(86.0, 2e15);
-    np_assert_allclose!([y], [5.142_851_446_965_517e-9], rtol = 5e-15);
+    xsref::assert_close(xsf::bessel_y(86.0, 2e15), 5.142_851_446_965_517e-9, 5e-15, (86.0, 2e15));
     for value in [
         xsf::hankel_1(86.0, c64(2e15, 0.0)),
         xsf::bessel_ke(86.0, c64(0.0, 2e15)),
@@ -3152,7 +3187,7 @@ fn test_amos_orders_above_2_30() {
     assert_eq!(xsf::bessel_j(2.0 * v30, -1.0), 0.0);
     let (v, j, y) = (1e15 + 1.0, 4.473_073_183_964_722e-6, -7.747_590_020_600_784e-6);
     let actual = [xsf::bessel_j(v, c64(-v, 0.0)), xsf::hankel_1(v, c64(-v, 0.0))];
-    np_assert_allclose!(&actual, &[c64(-j, 0.0), c64(j, -y)], rtol = 1e-13);
+    xsref::assert_close(actual, [c64(-j, 0.0), c64(j, -y)], 1e-13, v);
 
     // NaN before; I_v(ix) = e^(i pi v / 2) J_v(x) and K_v(-ix) = i pi / 2 e^(i pi v / 2) H1_v(x)
     // (DLMF 10.27.6, 10.27.8), with J and Y from DLMF 10.19.6 (60 digits). The phase is only
@@ -3161,26 +3196,22 @@ fn test_amos_orders_above_2_30() {
     let actual = [xsf::bessel_i(v, c64(0.0, x)), xsf::bessel_k(v, c64(0.0, -x))];
     let i = -9.107_019_807_551_605e-6;
     let desired = [c64(i, i), c64(1.685_736_916_683_522e-5, -1.175_317_735_666_563_8e-5)];
-    np_assert_allclose!(&actual, &desired, rtol = 1e-5);
+    xsref::assert_close(actual, desired, 1e-5, (v, x));
 }
 
 #[test]
 fn bessel_ye_integer_order_on_imaginary_axis() {
-    for (order, re, im) in [
-        (1000.0, -0.741_397_822_053_917_6, 0.0),
-        (1001.0, -0.0, 3.477_291_343_434_034_7),
-        (-1001.0, 0.0, -3.477_291_343_434_034_7),
-    ] {
-        let expected = c64(re, im);
-        for (z, expected) in [(c64(0.0, 446.75), expected), (c64(-0.0, -446.75), expected.conj())] {
-            let y = xsf::bessel_ye(order, z);
-            for (actual, expected) in [(y.re, expected.re), (y.im, expected.im)] {
-                if expected == 0.0 {
-                    assert_eq!(actual.to_bits(), expected.to_bits(), "{order}, {z:?}");
-                } else {
-                    assert!((actual / expected - 1.0).abs() < 2e-13, "{order}, {z:?}: {y:?}");
-                }
-            }
-        }
-    }
+    let (z, conj) = (c64(0.0, 446.75), c64(-0.0, -446.75));
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_ye(v, z)),
+        1.9e-13,
+        &[
+            ((1000.0, z), [-0.741_397_822_053_917_6, 0.0]),
+            ((1000.0, conj), [-0.741_397_822_053_917_6, -0.0]),
+            ((1001.0, z), [-0.0, 3.477_291_343_434_034_7]),
+            ((1001.0, conj), [-0.0, -3.477_291_343_434_034_7]),
+            ((-1001.0, z), [0.0, -3.477_291_343_434_034_7]),
+            ((-1001.0, conj), [0.0, 3.477_291_343_434_034_7]),
+        ],
+    );
 }
