@@ -243,7 +243,7 @@ fn overflowed_real(ierr: i32, z: C64) -> bool {
 }
 
 /// AMOS limits both the order and |z| to 2^51.
-const AMOS_MAX_ORDER: f64 = 0.5 / amos::MACH.0;
+pub(super) const AMOS_MAX_ORDER: f64 = 0.5 / amos::MACH.0;
 
 /// Whether `J_v(x) = 0` and `Y_v(x) = -inf` in f64, for real `z = x` and a finite order `v` above
 /// the AMOS limit of 2^51.

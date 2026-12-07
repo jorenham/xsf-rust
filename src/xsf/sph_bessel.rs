@@ -9,16 +9,17 @@ use core::f64::consts::{FRAC_PI_2, LN_2, LOG2_E, PI};
 use num_complex::Complex64;
 
 use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_EPSILON, neg_if_odd, neg_one_pow, pow2};
-use crate::xsf::amos::MACH;
 use crate::xsf::bessel::{
-    cyl_bessel_i_c64, cyl_bessel_j_c64, cyl_bessel_j_f64, cyl_bessel_k_c64, cyl_bessel_k_f64,
-    cyl_bessel_y_c64,
+    AMOS_MAX_ORDER, cyl_bessel_i_c64, cyl_bessel_j_c64, cyl_bessel_j_f64, cyl_bessel_k_c64,
+    cyl_bessel_k_f64, cyl_bessel_y_c64,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, LOG2, frexp_f64, quick_two_sum, two_prod, two_prod_split, two_sum,
 };
 use crate::xsf::complex::Num;
+
+const N_MAX: i64 = 1 << 20;
 
 // The absolute recurrence with both terms added stays below 2^988 at x = n = 96
 // and below 2^997 at x = n = 97 (the derivative's upper limit).
@@ -351,7 +352,6 @@ fn sph_bessel_overflow(
     // Past `2^+-E_MAX`, any nonzero part of the result over- or underflows
     const E_MAX: i64 = 1 << 13;
     // The limits on the steps and on the error growth
-    const N_MAX: i64 = 1 << 20;
     const GROWTH_MAX: f64 = 1024.0;
 
     // The binary exponent of the larger part
@@ -380,7 +380,7 @@ fn sph_bessel_overflow(
     }
 
     let growth = (-2.0 * x).min(n as f64 * np1(n) / r);
-    if !((0..=N_MAX).contains(&n) && r > 0.0 && r <= 0.5 / MACH.0 && growth <= GROWTH_MAX.ln()) {
+    if !((0..=N_MAX).contains(&n) && r > 0.0 && r <= AMOS_MAX_ORDER && growth <= GROWTH_MAX.ln()) {
         return None;
     }
 
@@ -676,13 +676,18 @@ fn sph_bessel_j_c64(n: i64, z: C64) -> C64 {
         return C64::ZERO;
     }
 
-    // For purely real negative z, the principal-branch product
-    // sqrt(M_PI_2/z) * J_{n+1/2}(z) introduces a spurious sign relative
-    // to the (entire) function j_n. Use the reflection identity
-    // j_n(-z) = (-1)^n * j_n(z) explicitly (DLMF 10.47.14).
-    if z.is_real() && z.re < 0.0 {
-        let r = sph_bessel_j_c64(n, c64(-z.re, 0.0));
-        return neg_if_odd(n, r);
+    if z.is_real() {
+        // Unlike in xsf, use real j beyond the AMOS argument limit.
+        if n <= N_MAX && z.re.abs() > AMOS_MAX_ORDER {
+            return c64(sph_bessel_j_f64(n, z.re), 0.0);
+        }
+
+        // For real negative z, the principal-branch product introduces a spurious sign.
+        // Use j_n(-z) = (-1)^n * j_n(z) (DLMF 10.47.14).
+        if z.re < 0.0 {
+            let r = sph_bessel_j_c64(n, c64(-z.re, 0.0));
+            return neg_if_odd(n, r);
+        }
     }
 
     let out = sqrt_pi_2_div(z) * cyl_bessel_j_c64(half(n), z);
@@ -704,6 +709,11 @@ fn sph_bessel_j_jac_f64(n: i64, z: f64) -> f64 {
 fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
     if n == 0 {
         return -sph_bessel_j_c64(1, z);
+    }
+
+    // Unlike in xsf, use real j' beyond the AMOS argument limit.
+    if (1..=N_MAX).contains(&n) && z.is_real() && z.re.is_finite() && z.re.abs() > AMOS_MAX_ORDER {
+        return c64(sph_bessel_j_jac_f64(n, z.re), 0.0);
     }
 
     if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
@@ -891,10 +901,17 @@ fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
         return C64::NAN_RE;
     }
 
-    // i_n(-z) = (-1)^n * i_n(z); see sph_bessel_j note above.
-    if z.is_real() && z.re < 0.0 {
-        let r = sph_bessel_i_c64(n, c64(-z.re, 0.0));
-        return neg_if_odd(n, r);
+    if z.is_real() {
+        // Unlike in xsf, use real i beyond the AMOS argument limit.
+        if n <= N_MAX && z.re.abs() > AMOS_MAX_ORDER {
+            return c64(sph_bessel_i_f64(n, z.re), 0.0);
+        }
+
+        // i_n(-z) = (-1)^n * i_n(z); see sph_bessel_j note above.
+        if z.re < 0.0 {
+            let r = sph_bessel_i_c64(n, c64(-z.re, 0.0));
+            return neg_if_odd(n, r);
+        }
     }
 
     sqrt_pi_2_div(z) * cyl_bessel_i_c64(half(n), z)
