@@ -413,14 +413,15 @@ fn test_hyp2f1_rounded_pfaff_cancellation() {
 #[test]
 fn test_hyp2f1_large_negative_x_accuracy_and_range() {
     // Arb at the exact binary64 inputs.
-    for (a, b, c, x, expected) in [
-        (-3.25, -0.6, -3.249_999_9, -782.836, -0.014_424_148_070_119_488),
+    for (a, b, c, x, expected, rtol) in [
+        (-3.25, -0.6, -3.249_999_9, -782.836, -0.014_424_148_070_119_488, Some(2e-14)),
         (
             5.808_036_435_938_952,
             2.806_764_087_135_377_4,
             -5.443_080_260_668_081,
             -10.195_672_898_955_934,
             0.004_972_168_665_483_029,
+            Some(2e-14),
         ),
         (
             6.370_895_652_806_215,
@@ -428,6 +429,7 @@ fn test_hyp2f1_large_negative_x_accuracy_and_range() {
             -9.629_104_347_124_134,
             -11.230_789_281_281_163,
             -0.001_904_008_016_698_337_4,
+            Some(2e-14),
         ),
         (
             1.902_792_267_501_354_2,
@@ -435,38 +437,29 @@ fn test_hyp2f1_large_negative_x_accuracy_and_range() {
             -3.374_496_223_405_003_5,
             -218.795_229_117_451_95,
             5.684_645_722_776_157e-5,
+            Some(2e-14),
         ),
-    ] {
-        np_assert_allclose!([xsf::hyp2f1(a, b, c, x)], [expected], rtol = 2e-14);
-    }
-    for (a, b, c, x, expected) in [
-        (2.41, 0.408, 3.8, -20.0, 0.358_757_916_484_587_44),
-        (-2.753, -0.743, -4.6, -28.5, 32.238_585_278_140_67),
-        (1.9, 2.01, -3.4, -218.8, 0.000_223_635_718_046_118_22),
+        (2.41, 0.408, 3.8, -20.0, 0.358_757_916_484_587_44, Some(5e-15)),
+        (-2.753, -0.743, -4.6, -28.5, 32.238_585_278_140_67, Some(5e-15)),
+        (1.9, 2.01, -3.4, -218.8, 0.000_223_635_718_046_118_22, Some(5e-15)),
         (
             -4.694_540_844_920_237,
             -4.715_848_982_392_262,
             -3.022_265_258_234_889_5,
             -826.195_194_437_611_1,
             -4.807_602_528_325_428e16,
+            Some(5e-15),
         ),
-    ] {
-        np_assert_allclose!([xsf::hyp2f1(a, b, c, x)], [expected], rtol = 5e-15);
-    }
-    for (a, b, c, x, expected) in [
-        (-1.133, -2.210_986, 4.342, -57.479, 3.541_633_552_827_935_4),
-        (1.82, 1.948, 3.17, -15.0, 0.027_043_037_939_157_872),
-    ] {
-        np_assert_allclose!([xsf::hyp2f1(a, b, c, x)], [expected], rtol = 2e-15);
-    }
-    // Preserve the legacy dispatch at the overflow and underflow midpoints.
-    for (a, b, c, x, expected) in [
+        (-1.133, -2.210_986, 4.342, -57.479, 3.541_633_552_827_935_4, Some(2e-15)),
+        (1.82, 1.948, 3.17, -15.0, 0.027_043_037_939_157_872, Some(2e-15)),
+        // Preserve the legacy dispatch at the overflow and underflow midpoints.
         (
             -8.110_026_039_943_616,
             6.472_930_802_997_054_5,
             -0.075_040_652_030_025_97,
             -2.183_627_922_578_117e37,
             -1.797_693_134_862_315_3e308_f64,
+            None,
         ),
         (
             1.071_947_038_443_651_4,
@@ -474,9 +467,15 @@ fn test_hyp2f1_large_negative_x_accuracy_and_range() {
             5.929_543_118_739_547,
             -8.503_405_674_571_741e301,
             0.0,
+            None,
         ),
     ] {
-        assert_eq!(xsf::hyp2f1(a, b, c, x).to_bits(), expected.to_bits());
+        let actual = xsf::hyp2f1(a, b, c, x);
+        if let Some(rtol) = rtol {
+            assert!(xsref::extended_relative_error(actual, expected) <= rtol, "{actual}");
+        } else {
+            assert_eq!(actual.to_bits(), expected.to_bits());
+        }
     }
 }
 
