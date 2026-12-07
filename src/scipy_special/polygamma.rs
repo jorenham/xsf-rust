@@ -35,6 +35,10 @@ pub fn polygamma(n: u32, x: f64) -> f64 {
             };
             return sign * exp_rounded_times(lg - n1p * ln_dd(x), zeta_normalized(n1p, x).into());
         }
+        // Unlike in SciPy, reflect even orders at negative half-integers (the cot term vanishes).
+        if (value == 0.0 || !value.is_finite()) && n.is_multiple_of(2) && x.fract() == -0.5 {
+            return polygamma(n, 1.0 - x);
+        }
         value
     }
 }
