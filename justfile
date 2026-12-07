@@ -43,6 +43,10 @@ bench *args:
 diff-coverage *args:
     python3 tools/diff_coverage.py "$@"
 
+[positional-arguments]
+fails-on-base *args:
+    python3 tools/fails_on_base.py "$@"
+
 [working-directory("tools")]
 lint-py:
     uv run ruff check
