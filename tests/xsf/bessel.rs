@@ -2035,39 +2035,48 @@ xsref::tests! {
 #[test]
 fn test_hankel_scaled_normal_imaginary_axis_components() {
     // Arb from the real I and K projections at the exact inputs.
-    for (v, y, expected, reflection) in [
-        (5.0, 0.1, c64(22_106_016.678_818_2, 4.714_658_859_156_428e-9), -1.0),
-        (1000.0, 620.0, c64(5.119_524_193_643_601e-306, 3.154_003_271_594_677_5e-237), 1.0),
-    ] {
-        for (actual, expected) in [
-            (xsf::hankel_2e(v, c64(0.0, y)), expected),
-            (xsf::hankel_1e(-v, c64(-0.0, -y)), expected.conj() * reflection),
-        ] {
-            np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 5e-13);
-        }
-    }
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::hankel_2e(v, z)),
+        5e-13,
+        &[
+            ((5.0, c64(0.0, 0.1)), [22_106_016.678_818_2, 4.714_658_859_156_428e-9]),
+            ((1000.0, c64(0.0, 620.0)), [5.119_524_193_643_601e-306, 3.154_003_271_594_677_5e-237]),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::hankel_1e(v, z)),
+        5e-13,
+        &[
+            ((-5.0, c64(-0.0, -0.1)), [-22_106_016.678_818_2, 4.714_658_859_156_428e-9]),
+            (
+                (-1000.0, c64(-0.0, -620.0)),
+                [5.119_524_193_643_601e-306, -3.154_003_271_594_677_5e-237],
+            ),
+        ],
+    );
 }
 
 #[test]
 fn test_hankel_scaled_integer_imaginary_axis() {
     // Arb from the real I and K projections at the exact inputs.
-    for (v, re, im) in [
-        (999.0, -0.158_218_832_840_111_5, -0.0),
-        (1000.0, 0.0, 0.741_397_822_053_917_6),
-        (-1001.0, -3.477_291_343_434_034_7, -0.0),
-    ] {
-        for (actual, expected) in [
-            (xsf::hankel_2e(v, c64(0.0, 446.75)), c64(re, im)),
-            (xsf::hankel_1e(v, c64(-0.0, -446.75)), c64(re, -im)),
-        ] {
-            np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 5e-13);
-            for (part, reference) in [(actual.re, expected.re), (actual.im, expected.im)] {
-                if reference == 0.0 {
-                    assert_eq!(part.to_bits(), reference.to_bits());
-                }
-            }
-        }
-    }
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::hankel_2e(v, z)),
+        5e-13,
+        &[
+            ((999.0, c64(0.0, 446.75)), [-0.158_218_832_840_111_5, -0.0]),
+            ((1000.0, c64(0.0, 446.75)), [0.0, 0.741_397_822_053_917_6]),
+            ((-1001.0, c64(0.0, 446.75)), [-3.477_291_343_434_034_7, -0.0]),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::hankel_1e(v, z)),
+        5e-13,
+        &[
+            ((999.0, c64(-0.0, -446.75)), [-0.158_218_832_840_111_5, 0.0]),
+            ((1000.0, c64(-0.0, -446.75)), [0.0, -0.741_397_822_053_917_6]),
+            ((-1001.0, c64(-0.0, -446.75)), [-3.477_291_343_434_034_7, 0.0]),
+        ],
+    );
 
     // Arb rounds the real projection to 41 multiples of the least subnormal.
     let re = xsf::hankel_2e(1000.0, c64(0.0, 580.0)).re;
@@ -2084,41 +2093,36 @@ fn test_hankel_positive_axis_overflow_recovery() {
         for im in [0.0, -0.0] {
             let z = c64(x, im);
             for (h, expected_im) in [(xsf::hankel_1(v, z), y), (xsf::hankel_2(v, z), -y)] {
-                assert!((h.re / j - 1.0).abs() < 5e-13);
-                if expected_im.is_finite() {
-                    assert!((h.im / expected_im - 1.0).abs() < 8.0 * f64::EPSILON);
-                } else {
-                    assert_eq!(h.im.to_bits(), expected_im.to_bits());
-                }
+                xsref::assert_close(h.re, j, 5e-13, (v, z));
+                xsref::assert_close(h.im, expected_im, 7.2 * f64::EPSILON, (v, z));
             }
         }
     }
 
-    // The next order above 2 and adjacent arguments near the overflow boundary.
-    let v = 2.000_000_000_000_000_4;
+    let h = |(v, z)| [xsf::hankel_1(v, z), xsf::hankel_2(v, z)];
     for im in [0.0, -0.0] {
-        for x in [8.415_836_302_186_89e-155, 8.415_836_302_186_891e-155] {
-            let z = c64(x, im);
-            for h in [xsf::hankel_1(v, z), xsf::hankel_2(v, z)] {
-                assert!(h.re.is_nan() && h.im.is_nan());
-            }
-        }
+        // The next order above 2 and adjacent arguments near the overflow boundary.
+        let v = 2.000_000_000_000_000_4;
+        xsref::assert_nan(
+            h,
+            &[(v, c64(8.415_836_302_186_89e-155, im)), (v, c64(8.415_836_302_186_891e-155, im))],
+        );
         // At these inputs the scalar J rounds to the wrong zero or subnormal value.
-        for (v, x) in [
-            (-4.0, 5.561_119_111_738_597e-81),
-            (121.985_541_617_449_4, 0.205_105_923_264_596_23),
-            (27.664_275_283_543_983, 4.663_746_669_313_24e-11),
-        ] {
-            let z = c64(x, im);
-            for h in [xsf::hankel_1(v, z), xsf::hankel_2(v, z)] {
-                assert!(h.re.is_nan() && h.im.is_nan());
-            }
-        }
+        xsref::assert_nan(
+            h,
+            &[
+                (-4.0, c64(5.561_119_111_738_597e-81, im)),
+                (121.985_541_617_449_4, c64(0.205_105_923_264_596_23, im)),
+                (27.664_275_283_543_983, c64(4.663_746_669_313_24e-11, im)),
+            ],
+        );
     }
 }
 
 #[test]
 fn test_hankel_finite_real_axis_small_components() {
+    type Hankel = fn(f64, Complex64) -> Complex64;
+    let (h1, h2): (Hankel, Hankel) = (xsf::hankel_1, xsf::hankel_2);
     // Arb J_v(x) and Y_v(x), with the integer-order signs on the upper lip.
     for (v, x, j, triple_j, y, parity) in [
         (
@@ -2141,23 +2145,24 @@ fn test_hankel_finite_real_axis_small_components() {
         for im in [0.0, -0.0] {
             let z = c64(x, im);
             let cut = c64(-x, im);
-            for (h, re, im) in [
-                (xsf::hankel_1(v, z), j, y),
-                (xsf::hankel_2(v, z), j, -y),
-                (xsf::hankel_1(v, cut), -parity * j, parity * y),
-                (xsf::hankel_1(-v, z), parity * j, parity * y),
-                (xsf::hankel_2(-v, z), parity * j, -parity * y),
-                (xsf::hankel_1(-v, cut), -j, y),
+            for (h, v, z, re, im) in [
+                (h1, v, z, j, y),
+                (h2, v, z, j, -y),
+                (h1, v, cut, -parity * j, parity * y),
+                (h1, -v, z, parity * j, parity * y),
+                (h2, -v, z, parity * j, -parity * y),
+                (h1, -v, cut, -j, y),
             ] {
-                assert_eq!(h.re, re);
-                assert!((h.im / im - 1.0).abs() < 8.0 * f64::EPSILON);
+                let h = h(v, z);
+                xsref::assert_close(h.re, re, 0.0, (v, z));
+                xsref::assert_close(h.im, im, 7.2 * f64::EPSILON, (v, z));
             }
-            for (h, re, im) in [
-                (xsf::hankel_2(v, cut), parity * triple_j, -parity * y),
-                (xsf::hankel_2(-v, cut), triple_j, -y),
-            ] {
-                assert!((h.re - re).abs() <= DENORM_MIN);
-                assert!((h.im / im - 1.0).abs() < 8.0 * f64::EPSILON);
+            for (h, v, z, re, im) in
+                [(h2, v, cut, parity * triple_j, -parity * y), (h2, -v, cut, triple_j, -y)]
+            {
+                let h = h(v, z);
+                assert!((h.re - re).abs() <= DENORM_MIN, "{v}, {z}: {h}");
+                xsref::assert_close(h.im, im, 7.2 * f64::EPSILON, (v, z));
             }
         }
     }
@@ -2166,53 +2171,54 @@ fn test_hankel_finite_real_axis_small_components() {
 #[test]
 fn test_hankel_integer_real_axis_below_turning_point() {
     // Arb Re H1, Im H1 = -Im H2, and Re H2
-    for (v, x, re1, im1, re2) in [
-        (5.0, 1.0, 2.497_577_302_112_344_4e-4, -260.405_866_625_812_2, 2.497_577_302_112_344_4e-4),
-        (7.0, -3.5, 6.743_000_315_638_399e-3, 7.848_865_619_868_793, -2.022_900_094_691_519_6e-2),
-        (
-            60.0,
-            30.0,
-            9.807_557_643_128_625e-14,
-            -6.246_625_104_472_867_6e10,
-            9.807_557_643_128_625e-14,
-        ),
-        (
-            100.0,
-            80.0,
-            4.606_553_064_823_477e-6,
-            -1_152.590_518_569_850_5,
-            4.606_553_064_823_477e-6,
-        ),
-        // subnormal J
-        (
-            40.0,
-            5.771_930_888_991_642e-7,
-            3.162_277_660_168_2e-310,
-            -2.516_460_605_224_502e307,
-            3.162_277_660_168_2e-310,
-        ),
-        (
-            10.0,
-            1.076_480_826_656_933e-30,
-            5.623_413_251_903_1e-310,
-            -5.660_439_166_125_061e307,
-            5.623_413_251_903_1e-310,
-        ),
-        // subnormal J at a small order
-        (
-            9.0,
-            -5.041_445_768_569_864e-34,
-            1.132_303_642_210_289_4e-308,
-            3.123_523_038_616_515e306,
-            -3.396_910_926_630_868e-308,
-        ),
-    ] {
-        let z = c64(x, 0.0);
-        for (h, re, im) in [(xsf::hankel_1(v, z), re1, im1), (xsf::hankel_2(v, z), re2, -im1)] {
-            assert!((h.re / re - 1.0).abs() < 6.0 * f64::EPSILON, "{v} {x} {h}");
-            assert!((h.im / im - 1.0).abs() < 6.0 * f64::EPSILON, "{v} {x} {h}");
-        }
-    }
+    xsref::assert_cases(
+        |(v, x)| re_im(xsf::hankel_1(v, c64(x, 0.0))),
+        5.4 * f64::EPSILON,
+        &[
+            ((5.0, 1.0), [2.497_577_302_112_344_4e-4, -260.405_866_625_812_2]),
+            ((7.0, -3.5), [6.743_000_315_638_399e-3, 7.848_865_619_868_793]),
+            ((60.0, 30.0), [9.807_557_643_128_625e-14, -6.246_625_104_472_867_6e10]),
+            ((100.0, 80.0), [4.606_553_064_823_477e-6, -1_152.590_518_569_850_5]),
+            // subnormal J
+            (
+                (40.0, 5.771_930_888_991_642e-7),
+                [3.162_277_660_168_2e-310, -2.516_460_605_224_502e307],
+            ),
+            (
+                (10.0, 1.076_480_826_656_933e-30),
+                [5.623_413_251_903_1e-310, -5.660_439_166_125_061e307],
+            ),
+            // subnormal J at a small order
+            (
+                (9.0, -5.041_445_768_569_864e-34),
+                [1.132_303_642_210_289_4e-308, 3.123_523_038_616_515e306],
+            ),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, x)| re_im(xsf::hankel_2(v, c64(x, 0.0))),
+        5.4 * f64::EPSILON,
+        &[
+            ((5.0, 1.0), [2.497_577_302_112_344_4e-4, 260.405_866_625_812_2]),
+            ((7.0, -3.5), [-2.022_900_094_691_519_6e-2, -7.848_865_619_868_793]),
+            ((60.0, 30.0), [9.807_557_643_128_625e-14, 6.246_625_104_472_867_6e10]),
+            ((100.0, 80.0), [4.606_553_064_823_477e-6, 1_152.590_518_569_850_5]),
+            // subnormal J
+            (
+                (40.0, 5.771_930_888_991_642e-7),
+                [3.162_277_660_168_2e-310, 2.516_460_605_224_502e307],
+            ),
+            (
+                (10.0, 1.076_480_826_656_933e-30),
+                [5.623_413_251_903_1e-310, 5.660_439_166_125_061e307],
+            ),
+            // subnormal J at a small order
+            (
+                (9.0, -5.041_445_768_569_864e-34),
+                [-3.396_910_926_630_868e-308, -3.123_523_038_616_515e306],
+            ),
+        ],
+    );
 }
 
 #[test]
@@ -2226,33 +2232,40 @@ fn test_unscaled_hankel_upper_cut_overflow() {
             let z = c64(-1e-30, zero);
             let h1 = xsf::hankel_1(v, z);
             let h2 = xsf::hankel_2(v, z);
-            assert_eq!(h1.re.to_bits(), small_h1.to_bits());
-            assert_eq!(h2.re.to_bits(), small_h2.to_bits());
-            assert!((h1.im / -large - 1.0).abs() < 8.0 * f64::EPSILON);
-            assert!((h2.im / large - 1.0).abs() < 8.0 * f64::EPSILON);
+            xsref::assert_close(h1.re, small_h1, 0.0, (v, z));
+            xsref::assert_close(h2.re, small_h2, 0.0, (v, z));
+            xsref::assert_close(h1.im, -large, 7.2 * f64::EPSILON, (v, z));
+            xsref::assert_close(h2.im, large, 7.2 * f64::EPSILON, (v, z));
         }
     }
 }
 
 #[test]
 fn test_unscaled_hankel_large_order_overflow() {
+    let v = 31_622_776_601.683_792;
+    let inf = f64::INFINITY;
     for zero in [0.0, -0.0] {
-        let v = 31_622_776_601.683_792;
-        let inf = f64::INFINITY;
-        for (v, x, expected1, expected2) in [
-            (v, 10.0, c64(0.0, -inf), c64(0.0, inf)),
-            (-v, 10.0, c64(-inf, -inf), c64(-inf, inf)),
-            (v, -10.0, c64(inf, -inf), c64(-inf, inf)),
-            (-v, -10.0, c64(-0.0, -inf), c64(-inf, -inf)),
-        ] {
-            let z = c64(x, zero);
-            for (actual, expected) in
-                [(xsf::hankel_1(v, z), expected1), (xsf::hankel_2(v, z), expected2)]
-            {
-                assert_eq!(actual.re.to_bits(), expected.re.to_bits());
-                assert_eq!(actual.im.to_bits(), expected.im.to_bits());
-            }
-        }
+        let (z, cut) = (c64(10.0, zero), c64(-10.0, zero));
+        xsref::assert_cases(
+            |(v, z)| xsf::hankel_1(v, z),
+            0.0,
+            &[
+                ((v, z), c64(0.0, -inf)),
+                ((-v, z), c64(-inf, -inf)),
+                ((v, cut), c64(inf, -inf)),
+                ((-v, cut), c64(-0.0, -inf)),
+            ],
+        );
+        xsref::assert_cases(
+            |(v, z)| xsf::hankel_2(v, z),
+            0.0,
+            &[
+                ((v, z), c64(0.0, inf)),
+                ((-v, z), c64(-inf, inf)),
+                ((v, cut), c64(-inf, inf)),
+                ((-v, cut), c64(-inf, -inf)),
+            ],
+        );
     }
 }
 
@@ -2359,38 +2372,27 @@ fn test_it2j0y0() {
     // This xsref table contains incorrect values for the 4th integral,
     // see https://github.com/scipy/xsref/issues/10.
     // So we instead use values that were verified using a Wolfram notebook.
-
-    let xs = [-1.0, 10.0, -10.0, 1.0, 0.2];
-    let expect_0 = [
-        0.121_165_246_995_068_71,
-        2.177_866_420_093_336,
-        2.177_866_420_093_336,
-        0.121_165_246_995_068_71,
-        0.004_993_754_627_460_185,
-    ];
-    let expect_1 = [
-        f64::NAN,
-        -0.022_987_933_564_659_65,
-        f64::NAN,
-        0.395_272_901_699_293_2,
-        -0.434_230_670_112_316_34,
-    ];
-    np_assert_allclose!(xs.map(|x| xsf::it2j0y0(x).0), expect_0);
-    np_assert_allclose!(xs.map(|x| xsf::it2j0y0(x).1), expect_1);
+    xsref::assert_cases(
+        xsf::it2j0y0,
+        1e-7,
+        &[
+            (-1.0, (0.121_165_246_995_068_71, f64::NAN)),
+            (10.0, (2.177_866_420_093_336, -0.022_987_933_564_659_65)),
+            (-10.0, (2.177_866_420_093_336, f64::NAN)),
+            (1.0, (0.121_165_246_995_068_71, 0.395_272_901_699_293_2)),
+            (0.2, (0.004_993_754_627_460_185, -0.434_230_670_112_316_34)),
+        ],
+    );
 }
 
 #[test]
 fn test_itj0y0_mid_x() {
     // the Neumann series for 0.5 <= x < 40, unlike in xsf (scipy/xsf#446) (mpmath)
-    for (actual, expected, rtol) in [
-        (xsf::it1j0y0(18.1).1, -0.000_306_924_251_694_864_96, 1e-11),
-        (xsf::it1j0y0(19.63).1, -0.179_595_167_019_751_2, 1e-14),
-        (xsf::it1j0y0(19.92).0, 1.044_817_073_262_731_5, 1e-15),
-        (xsf::it2j0y0(20.0).0, 2.877_310_607_840_809_7, 1e-15),
-        (xsf::it2j0y0(21.28).1, 9.723_256_856_027_431e-6, 1e-10),
-    ] {
-        assert!((actual / expected - 1.0).abs() < rtol, "{actual:e} != {expected:e}");
-    }
+    xsref::assert_close(xsf::it1j0y0(18.1).1, -0.000_306_924_251_694_864_96, 9e-12, 18.1);
+    xsref::assert_close(xsf::it1j0y0(19.63).1, -0.179_595_167_019_751_2, 1e-14, 19.63);
+    xsref::assert_close(xsf::it1j0y0(19.92).0, 1.044_817_073_262_731_5, 1e-15, 19.92);
+    xsref::assert_close(xsf::it2j0y0(20.0).0, 2.877_310_607_840_809_7, 1e-15, 20.0);
+    xsref::assert_close(xsf::it2j0y0(21.28).1, 9.723_256_856_027_431e-6, 1e-10, 21.28);
 }
 
 xsref::tests! {
@@ -2402,142 +2404,171 @@ xsref::tests! {
 fn test_iti0k0_series_near_40() {
     // the power series up to x = 40 (mpmath: `x * hyp1f2(1/2, 1, 3/2, x^2 / 4)` and
     // `x^2 / 8 * hyp2f3(1, 1, 2, 2, 2, x^2 / 4)`)
-    for (actual, expected) in [
-        (xsf::it1i0k0(35.5).0, 178_319_243_668_161.0),
-        (xsf::it1i0k0(39.25).0, 7_197_960_272_196_551.0),
-        (xsf::it1i0k0(39.75).0, 11_790_021_865_325_739.0),
-        (xsf::it2i0k0(35.5).0, 5_175_762_522_389.534),
-        (xsf::it2i0k0(39.25).0, 188_389_991_318_682.9),
-        (xsf::it2i0k0(39.75).0, 304_585_988_297_001.7),
-    ] {
-        assert!((actual / expected - 1.0).abs() < 1e-14, "{actual:e} != {expected:e}");
-    }
+    xsref::assert_cases(
+        |x| xsf::it1i0k0(x).0,
+        1e-14,
+        &[
+            (35.5, 178_319_243_668_161.0),
+            (39.25, 7_197_960_272_196_551.0),
+            (39.75, 11_790_021_865_325_739.0),
+        ],
+    );
+    xsref::assert_cases(
+        |x| xsf::it2i0k0(x).0,
+        1e-14,
+        &[
+            (35.5, 5_175_762_522_389.534),
+            (39.25, 188_389_991_318_682.9),
+            (39.75, 304_585_988_297_001.7),
+        ],
+    );
 }
 
 #[test]
 fn test_iti0k0_large_x() {
     // unlike in xsf: quadrature and more asymptotic terms (mpmath)
-    for (actual, expected, rtol) in [
-        (xsf::it1i0k0(20.0).0, 44_758_598.913_855_75, 1e-12),
-        (xsf::it1i0k0(30.0).0, 795_538_858_184.723_6, 1e-12),
-        (xsf::it1i0k0(40.0).0, 1.508_971_508_271_920_2e16, 1e-14),
-        (xsf::it2i0k0(40.0).0, 387_326_525_512_364.4, 1e-14),
-        // unlike in xsf: no premature overflow (Arb)
-        (xsf::it1i0k0(710.0).0, 3.347_696_257_061_246e306, 1e-14),
-        (xsf::it2i0k0(709.781).0, 3.794_826_262_948_049e303, 1e-14),
-        (xsf::it2i0k0(720.0).0, 1.018_405_736_758_790_1e308, 1e-14),
-        (xsf::it2i0k0(12.014_948_790_755_168).1, 1.616_101_465_331_337_3e-7, 1e-14),
-        (xsf::it2i0k0(13.5).1, 3.110_087_578_320_996e-8, 1e-14),
-        (xsf::it2i0k0(1.0625).1, 0.184_084_183_639_630_33, 1e-14),
-        (xsf::it2i0k0(30.0).1, 6.780_268_362_546_424e-16, 1e-14),
-        (xsf::it2i0k0(39.5).1, 3.399_304_068_768_309e-20, 1e-14),
-        (xsf::it2i0k0(40.0).1, 2.024_204_614_539_913_3e-20, 1e-14),
-        (xsf::it2i0k0(100.0).1, 4.588_521_432_774_676e-47, 1e-14),
-    ] {
-        assert!((actual / expected - 1.0).abs() < rtol, "{actual:e} != {expected:e}");
-    }
+    let it1i0k0 = |x| xsf::it1i0k0(x).0;
+    xsref::assert_cases(
+        it1i0k0,
+        9e-13,
+        &[(20.0, 44_758_598.913_855_75), (30.0, 795_538_858_184.723_6)],
+    );
+    xsref::assert_cases(
+        it1i0k0,
+        1e-14,
+        &[
+            (40.0, 1.508_971_508_271_920_2e16),
+            // unlike in xsf: no premature overflow (Arb)
+            (710.0, 3.347_696_257_061_246e306),
+        ],
+    );
+    xsref::assert_cases(
+        |x| xsf::it2i0k0(x).0,
+        1e-14,
+        &[
+            (40.0, 387_326_525_512_364.4),
+            // unlike in xsf: no premature overflow (Arb)
+            (709.781, 3.794_826_262_948_049e303),
+            (720.0, 1.018_405_736_758_790_1e308),
+        ],
+    );
+    xsref::assert_cases(
+        |x| xsf::it2i0k0(x).1,
+        1e-14,
+        &[
+            (12.014_948_790_755_168, 1.616_101_465_331_337_3e-7),
+            (13.5, 3.110_087_578_320_996e-8),
+            (1.0625, 0.184_084_183_639_630_33),
+            (30.0, 6.780_268_362_546_424e-16),
+            (39.5, 3.399_304_068_768_309e-20),
+            (40.0, 2.024_204_614_539_913_3e-20),
+            (100.0, 4.588_521_432_774_676e-47),
+        ],
+    );
 }
 
 #[test]
 fn test_itk0_mid_x() {
     // unlike in xsf: pi/2 minus the trapezoidal rule on int_x^inf K0 (mpmath)
-    for (x, expected) in [
-        (1.0, 1.242_509_848_623_778_2),
-        (4.0, 1.560_649_570_605_174_2),
-        (11.4, 1.570_792_372_273_874_1),
-        (12.0, 1.570_794_206_646_576_8),
-        (13.0, 1.570_795_574_915_093_5),
-    ] {
-        let actual = xsf::it1i0k0(x).1;
-        assert!((actual / expected - 1.0).abs() < 1e-15, "{actual:e} != {expected:e}");
-    }
+    xsref::assert_cases(
+        |x| xsf::it1i0k0(x).1,
+        1e-15,
+        &[
+            (1.0, 1.242_509_848_623_778_2),
+            (4.0, 1.560_649_570_605_174_2),
+            (11.4, 1.570_792_372_273_874_1),
+            (12.0, 1.570_794_206_646_576_8),
+            (13.0, 1.570_795_574_915_093_5),
+        ],
+    );
 }
 
 #[test]
 fn test_bessel_j_negative_order_near_overflow() {
     // AMOS overflows here, and unlike in xsf, cephes `jv` doesn't compute `(x/2)^v / Gamma(v + 1)`
     // as `exp(v ln(x/2) - lgam(v + 1))`, which loses ~|v ln(x/2)| eps (Arb)
-    let actual = [
-        xsf::bessel_j(-106.25, 0.097),
-        xsf::bessel_j(-148.25, 0.9),
-        xsf::bessel_j(-150.25, 0.97),
-        xsf::bessel_j(-144.75, 0.78),
-    ];
-    let expected = [
-        3.405_745_826_291_524e307,
-        3.498_014_073_972_006e307,
-        4.953_096_151_443_244e307,
-        5.631_648_726_887_811e307,
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_j(v, x),
+        1e-15,
+        &[
+            ((-106.25, 0.097), 3.405_745_826_291_524e307),
+            ((-148.25, 0.9), 3.498_014_073_972_006e307),
+            ((-150.25, 0.97), 4.953_096_151_443_244e307),
+            ((-144.75, 0.78), 5.631_648_726_887_811e307),
+        ],
+    );
 }
 
 xsref::tests! {
     test_besselpoly: "besselpoly", "d_d_d-d", |x| xsf::besselpoly(x[0], x[1], x[2]);
 }
 
+fn besselpoly((a, lambda, v): (f64, f64, f64)) -> f64 {
+    xsf::besselpoly(a, lambda, v)
+}
+
 #[test]
 fn test_besselpoly_large_a() {
     // mpmath: `r_besselpoly` in tools/accuracy/specs.py
-    for (a, lambda, v, expected) in [
-        (7.0, 0.0, 0.0, 0.080_048_416_665_887_81),
-        (9.5, 6.5, 1.5, -0.004_626_673_452_494_62),
-        (10.0, 2.0, -3.0, -0.008_181_711_690_050_824),
-        (30.0, 1.0, 0.5, 0.001_769_720_528_262_000_3),
-        (200.0, 0.5, 5.0, 0.000_376_502_079_621_611_3),
-    ] {
-        let actual = xsf::besselpoly(a, lambda, v);
-        assert!((actual / expected - 1.0).abs() < 1e-14, "{actual:e} != {expected:e}");
-    }
+    xsref::assert_cases(
+        besselpoly,
+        1e-14,
+        &[
+            ((7.0, 0.0, 0.0), 0.080_048_416_665_887_81),
+            ((9.5, 6.5, 1.5), -0.004_626_673_452_494_62),
+            ((10.0, 2.0, -3.0), -0.008_181_711_690_050_824),
+            ((30.0, 1.0, 0.5), 0.001_769_720_528_262_000_3),
+            ((200.0, 0.5, 5.0), 0.000_376_502_079_621_611_3),
+        ],
+    );
 }
 
 #[test]
 fn test_besselpoly_large_order() {
     // mpmath: `a**v / gamma(v + 1) / (l + v + 1) * hyp1f2((l + v + 1) / 2, (l + v + 3) / 2, v + 1,
     // -a**2)`
-    for (a, lambda, v, expected) in [
-        (92.0, 4.0, 390.5, 3.275_700_191_214_943e-90),
-        (64.0, 0.0, 262.5, 1.460_944_853_450_890_9e-58),
-        (41.0, -1.0, 398.5, 2.303_483_041_345_722_4e-227),
-        (42.23, 0.0, 484.0, 3.238_013_225_871_64e-309),
-        (43.75, 0.0, 490.0, 3.625_046_885_527_423_5e-308),
-    ] {
-        let actual = xsf::besselpoly(a, lambda, v);
-        assert!((actual / expected - 1.0).abs() < 1e-12, "{actual:e} != {expected:e}");
-    }
+    xsref::assert_cases(
+        besselpoly,
+        9e-13,
+        &[
+            ((92.0, 4.0, 390.5), 3.275_700_191_214_943e-90),
+            ((64.0, 0.0, 262.5), 1.460_944_853_450_890_9e-58),
+            ((41.0, -1.0, 398.5), 2.303_483_041_345_722_4e-227),
+            ((42.23, 0.0, 484.0), 3.238_013_225_871_64e-309),
+            ((43.75, 0.0, 490.0), 3.625_046_885_527_423_5e-308),
+        ],
+    );
 }
 
 #[test]
 fn test_besselpoly_small_a() {
     // unlike in xsf, `a^v` isn't `exp(v ln(a))`, which loses ~|v ln(a)| eps (Arb)
-    let actual = [
-        xsf::besselpoly(0.001, 0.0, 60.5),
-        xsf::besselpoly(1e-5, 2.0, 25.5),
-        xsf::besselpoly(0.001, 0.0, -40.5),
-        xsf::besselpoly(0.001, 3.0, -50.25),
-    ];
-    let expected = [
-        7.928_208_231_877_119e-267,
-        1.409_647_783_394_057_2e-155,
-        -3.277_260_630_252_027e166,
-        -4.418_299_195_223_619e211,
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        besselpoly,
+        1e-15,
+        &[
+            ((0.001, 0.0, 60.5), 7.928_208_231_877_119e-267),
+            ((1e-5, 2.0, 25.5), 1.409_647_783_394_057_2e-155),
+            ((0.001, 0.0, -40.5), -3.277_260_630_252_027e166),
+            ((0.001, 3.0, -50.25), -4.418_299_195_223_619e211),
+        ],
+    );
 }
 
 #[test]
 fn test_besselpoly_gamma_overflow() {
     // `gamma(v + 1)` overflows for v > 171, outside the Neumann series (v >= a^2 - 1); mpmath:
     // `a**v / gamma(v + 1) / (l + v + 1) * hyp1f2((l + v + 1) / 2, (l + v + 3) / 2, v + 1, -a**2)`
-    for (a, lambda, v, expected) in [
-        (12.3149, 8.9376, 192.1873, 8.809_530_109_564_947e-151),
-        (8.0, 1.0, 175.5, 8.200_286_437_680_841e-164),
-        (15.0, 0.0, 300.0, 3.468_324_551_656_663_7e-265),
-        (5.0, -0.5, 210.25, 9.512_379_993_975_827e-255),
-    ] {
-        let actual = xsf::besselpoly(a, lambda, v);
-        assert!((actual / expected - 1.0).abs() < 1e-12, "{actual:e} != {expected:e}");
-    }
+    xsref::assert_cases(
+        besselpoly,
+        1e-12,
+        &[
+            ((12.3149, 8.9376, 192.1873), 8.809_530_109_564_947e-151),
+            ((8.0, 1.0, 175.5), 8.200_286_437_680_841e-164),
+            ((15.0, 0.0, 300.0), 3.468_324_551_656_663_7e-265),
+            ((5.0, -0.5, 210.25), 9.512_379_993_975_827e-255),
+        ],
+    );
     // `a^v` overflows, but `lambda` is infinite
     assert_eq!(xsf::besselpoly(1e-29, f64::INFINITY, -10.5), 0.0);
 }
@@ -2551,48 +2582,50 @@ fn test_besselpoly_odd_nu_large() {
 
 #[test]
 fn test_besselpoly_negative_a_upstream() {
-    for (a, lambda, v, expected) in
-        [(-2.0, 0.0, 1.0, -0.349_287_452_465_961_8), (-7.0, 0.0, 0.0, 0.080_048_416_665_887_81)]
-    {
-        let actual = xsf::besselpoly(a, lambda, v);
-        assert!(
-            xsref::extended_relative_error(actual, expected) <= 1e-14,
-            "{actual:e} != {expected:e}"
-        );
-    }
+    xsref::assert_cases(
+        besselpoly,
+        1e-14,
+        &[
+            ((-2.0, 0.0, 1.0), -0.349_287_452_465_961_8),
+            ((-7.0, 0.0, 0.0), 0.080_048_416_665_887_81),
+        ],
+    );
 }
 
 #[test]
 fn test_besselpoly_negative_a_and_poles() {
     // mpmath: `quad(lambda t: t**l * besselj(v, 2 * a * t), [0, 0.5, 1])`
-    for (a, lambda, v, expected) in [
-        (-1.0, -1.0, -1.0, 0.849_045_485_440_153_2),
-        (-2.5, 0.5, 2.0, 0.205_682_344_823_084_3),
-        (-3.0, 1.0, 3.0, -0.145_444_613_310_487_95),
-        (-1.5, 0.0, -2.0, 0.236_483_111_652_664_03),
-        (-0.5, 2.0, -1.0, 0.114_903_484_931_900_48),
-    ] {
-        let actual = xsf::besselpoly(a, lambda, v);
-        assert!((actual / expected - 1.0).abs() < 1e-14, "{actual:e} != {expected:e}");
-    }
-    assert!(xsf::besselpoly(-1.0, 0.0, 0.5).is_nan());
+    xsref::assert_cases(
+        besselpoly,
+        1e-14,
+        &[
+            ((-1.0, -1.0, -1.0), 0.849_045_485_440_153_2),
+            ((-2.5, 0.5, 2.0), 0.205_682_344_823_084_3),
+            ((-3.0, 1.0, 3.0), -0.145_444_613_310_487_95),
+            ((-1.5, 0.0, -2.0), 0.236_483_111_652_664_03),
+            ((-0.5, 2.0, -1.0), 0.114_903_484_931_900_48),
+        ],
+    );
+    xsref::assert_nan(besselpoly, &[(-1.0, 0.0, 0.5)]);
 
     // lambda + |v| + 1 is a non-positive even integer: the integral diverges
-    for (a, lambda, v, expected) in [
-        (10.0, -10.0, 1.0, f64::INFINITY),
-        (1.0, -10.0, 1.0, f64::INFINITY),
-        (1.0, -10.0, -1.0, f64::NEG_INFINITY),
-        (10.0, -10.0, -1.0, f64::NEG_INFINITY),
-        (-1.0, -10.0, 1.0, f64::NEG_INFINITY),
-        (2.0, -1.0, 0.0, f64::INFINITY),
-    ] {
-        assert_eq!(xsf::besselpoly(a, lambda, v), expected, "{a} {lambda} {v}");
-    }
+    xsref::assert_cases(
+        besselpoly,
+        0.0,
+        &[
+            ((10.0, -10.0, 1.0), f64::INFINITY),
+            ((1.0, -10.0, 1.0), f64::INFINITY),
+            ((1.0, -10.0, -1.0), f64::NEG_INFINITY),
+            ((10.0, -10.0, -1.0), f64::NEG_INFINITY),
+            ((-1.0, -10.0, 1.0), f64::NEG_INFINITY),
+            ((2.0, -1.0, 0.0), f64::INFINITY),
+        ],
+    );
     // lambda + 1 rounds to an even integer, but is not a pole; reference value from mpmath
-    np_assert_allclose!(
-        [xsf::besselpoly(1.0, -18_014_398_509_481_984.0, 0.0)],
-        [-1.242_843_490_019_327_6e-17],
-        rtol = 1e-15
+    xsref::assert_cases(
+        besselpoly,
+        1e-15,
+        &[((1.0, -18_014_398_509_481_984.0, 0.0), -1.242_843_490_019_327_6e-17)],
     );
     assert_eq!(xsf::besselpoly(1.0, -4_503_599_627_370_499.0, 0.0), f64::INFINITY);
 }
