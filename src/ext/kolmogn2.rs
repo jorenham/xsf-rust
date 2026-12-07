@@ -437,7 +437,7 @@ fn strip_eigenmode_cdf(m: i64, n: i64, a: i64, b: i64, k: i64) -> f64 {
     let p = n as f64 / total;
     let ne = (m * n) as f64 / total;
     let w = (k as f64 + 0.5) / (a + b) as f64 + mean_boundary_shift(a, b, p);
-    // Expand log(sinc(theta)) - p*log(sinc(p*theta)) - q*log(sinc(q*theta)), with q = 1-p.
+    // Expand log(sinc(θ)) - p*log(sinc(p*θ)) - q*log(sinc(q*θ)), with q = 1-p.
     let theta2 = (PI / (2.0 * w)).powi(2);
     let t = (1.0 - p * (1.0 - p)) * theta2;
     let rate = ne * theta2 * (0.5 + t * (1.0 / QUARTIC_DENOMINATOR + t / SEXTIC_DENOMINATOR));
@@ -470,7 +470,7 @@ fn mean_boundary_shift(a: i64, b: i64, p: f64) -> f64 {
     let (short_mean, mass) = (1..=BOUNDARY_SHIFT_RANKS).fold((0.0, 1.0), accumulate);
     let (long_mean, _) = (BOUNDARY_SHIFT_RANKS + 1..=EXTRAPOLATION_FACTOR * BOUNDARY_SHIFT_RANKS)
         .fold((short_mean, mass), accumulate);
-    // Extrapolate sqrt(2*K*v/pi) - E[M_K] to cancel the leading error.
+    // Extrapolate √(2*K*v/π) - E[M_K] to cancel the leading error.
     let root = (2.0 * BOUNDARY_SHIFT_RANKS as f64 * v / PI).sqrt();
     let scale = (EXTRAPOLATION_FACTOR as f64).sqrt();
     (scale * (scale * root - long_mean) - (root - short_mean)) / (scale - 1.0)

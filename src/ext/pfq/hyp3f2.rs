@@ -116,7 +116,7 @@ fn clausen(mut a: [f64; 3], b: [f64; 2], z: f64) -> Option<Estimate> {
         if a != [0.5, -0.5, -0.5] || b != [1.0; 2] {
             return None;
         }
-        // Lower two upper parameters of the Clausen square (2 K(m) / pi)^2
+        // Lower two upper parameters of the Clausen square (2 K(m) / π)^2
         // by one. With D = K - E this gives a sum of three squares.
         let m = 0.5 * (1.0 - (1.0 - z).sqrt());
         let k = core::f64::consts::FRAC_2_PI * crate::ellipk(m);

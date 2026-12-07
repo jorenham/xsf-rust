@@ -217,7 +217,7 @@ fn tilted_tail(n: u64, mid: f64, d: f64, v: f64) -> f64 {
     const RTOL: f64 = 1e-13;
     let scale = 2.0 * n as f64;
     let target = d / scale;
-    // The (unreflected) tilted mean at lambda > 0 is bounded by n/lambda.
+    // The (unreflected) tilted mean at λ > 0 is bounded by n/λ.
     let hi = n as f64 * scale / mid;
     lattice_saddlepoint_tail(target, 2.0 * scale, d * scale / v, hi, RTOL, |t| {
         tilted_cumulants(n, t)

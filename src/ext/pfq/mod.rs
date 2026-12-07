@@ -983,7 +983,7 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         (&[], &[b]) => xsf(crate::hyp0f1(b, z)),
         (&[a0], &[b0]) => xsf(crate::hyp1f1(a0, b0, z)).or_better(|| {
             if a0 > 0.0 && b0 > a0 && z.is_finite() && -z >= HYP2F2_ASYMPTOTIC_FIRST {
-                // For b-a >= 1, the beta integral gives M(a,b,-t) <= (b/t)^a
+                // For b-a >= 1, the beta integral gives M(a,b,-t) ≤ (b/t)^a
                 // (DLMF 13.4.1 and Jensen's inequality for the gamma ratio).
                 // Use only exponents to skip values below half the smallest subnormal.
                 let (_, b_exp) = frexp_f64(b0);
@@ -1013,7 +1013,7 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         _ if a.len() == b.len() + 1 => pfq_real(&mut a, &mut b, z),
         _ if a.len() <= b.len() => {
             // the terms of the series for z < 0 reach about e^x, and the result
-            // e^(x cos(pi / kappa)), or a power of z for p = q
+            // e^(x cos(π / κ)), or a power of z for p = q
             let kappa = (b.len() + 1 - a.len()) as f64;
             let x = kappa * z.abs().powf(1.0 / kappa);
             let cancellation = x * (1.0 - cospi(1.0 / kappa).max(0.0));
@@ -1145,7 +1145,7 @@ fn hyp4f3_half_integral(z: f64) -> Estimate {
     let (value, error) = if z == 1.0 {
         quad(f, 0.0, FRAC_PI_2, 0.0, PFQ_TOL / 4.0)
     } else {
-        // Resolve the layer at theta = 0 with theta = sqrt(1-z) sinh(u).
+        // Resolve the layer at θ = 0 with θ = √(1-z) sinh(u).
         let d = gap.sqrt();
         let hi = (FRAC_PI_2 / d).asinh();
         quad(|u| f(d * u.sinh()) * (d * u.cosh()), 0.0, hi, 0.0, PFQ_TOL / 4.0)

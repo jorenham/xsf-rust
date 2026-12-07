@@ -237,7 +237,7 @@ mod tests {
 
     #[test]
     fn test_mul_gammas() {
-        // Gamma(g) Gamma(180.5) / (Gamma(178.25) Gamma(1.5)) for g = -3 + 2^-40 + lo, where the
+        // Γ(g) Γ(180.5) / (Γ(178.25) Γ(1.5)) for g = -3 + 2^-40 + lo, where the
         // large arguments are by `ln_gamma`, and where (lo 2^40)^2 is negligible or not (mpmath)
         let one = Scaled::new(1.0, 0, 0.0).unwrap();
         let (num, den) = ([Dd::new(180.5)], [178.25, 1.5].map(Dd::new));
@@ -268,14 +268,14 @@ mod tests {
         // a pole
         assert!(mul_gammas([Dd::new(-2.0)], den, one).is_none());
         assert!(mul_gammas(num, [Dd::new(-2.0)], one).is_none());
-        // in double-double, below `-PFQ_GAMMA_MAX`: Gamma(-30.5) / Gamma(-28.5)
+        // in double-double, below `-PFQ_GAMMA_MAX`: Γ(-30.5) / Γ(-28.5)
         let y = mul_gammas_in([Dd::new(-30.5)], [Dd::new(-28.5)], one, true, &mut []);
         check(y, 1.0 / (30.5 * 29.5), 1e-15);
     }
 
     #[test]
     fn test_ln_gamma_stirling() {
-        // where its error is the largest: Gamma(13) = 12!
+        // where its error is the largest: Γ(13) = 12!
         let (v, sign, err) = ln_gamma_stirling(Dd::new(PFQ_GAMMA_MAX));
         assert!(sign == 1.0 && err <= 1e-28);
         assert!((v - ln_dd(479_001_600.0)).hi.abs() <= err);

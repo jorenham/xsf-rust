@@ -165,7 +165,7 @@ fn log_shape(t: f64, h: f64, u: f64, z: f64) -> f64 {
 
 /// Integrate the normalized log-time density on a uniform grid centered at its peak.
 fn integrate_peak(f: impl Fn(f64) -> f64, draws: i32) -> f64 {
-    // Rotation by theta bounds alias j by sec(theta)^(N+1) exp(-2 pi |j| theta / step).
+    // Rotation by θ bounds alias j by sec(θ)^(N+1) exp(-2 π |j| θ / step).
     let count = f64::from(draws) + 1.0;
     // Give each first alias a quarter of the budget and bound the higher aliases geometrically.
     let budget = -(0.25 * SUM_TOL).ln();

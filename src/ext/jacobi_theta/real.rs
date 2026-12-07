@@ -14,7 +14,7 @@ pub(super) fn theta(j: i32, z: f64, q: f64) -> f64 {
     let (x, quadrant) = reduce_radians_dd(z);
     let (j, sign) = real_shift(shift_nome(j, q < 0.0), quadrant);
     let q = q.abs();
-    // At exp(-pi) the nome and its modular transform coincide.
+    // At exp(-π) the nome and its modular transform coincide.
     sign * if q <= (-PI).exp() {
         fourier(j, x.hi, q)
     } else {
