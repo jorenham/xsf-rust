@@ -1284,29 +1284,26 @@ fn hyp2f1_transform1_limiting_case<
             .map_or((ratio, None), |(value, error)| (value, Some(error)))
     };
     let mut result = C64::ZERO;
-    let (prefactor, mut series_generator, prefactor_error) = if m >= 0.0 {
+    let w = 1.0 - z;
+    let (prefactor, parameters, prefactor_error) = if m >= 0.0 {
         if m != 0.0 {
-            let series_generator = hypergeometric_series_generator(a, b, 1.0 - m, 1.0 - z);
+            let series_generator = hypergeometric_series_generator(a, b, 1.0 - m, w);
             result +=
                 series_eval_finite(series_generator, m as u64) * four_gammas(m, c, a + m, b + m);
         }
         let (gammas, error) = recover(gamma(c) / (gamma(a) * gamma(b)), a, b, m);
-        let prefactor = (1.0 - z).powf(m) * (neg_one_pow(m + 1.0) * gammas);
-        let series_generator =
-            hyp2f1_transform1_limit_series_generator([a + m, b + m, m], 1.0 - z, complex);
-        (prefactor, series_generator, error)
+        let prefactor = w.powf(m) * (neg_one_pow(m + 1.0) * gammas);
+        (prefactor, [a + m, b + m, m], error)
     } else {
-        result = (1.0 - z).powf(m) * four_gammas(-m, c, a, b);
-        let series_generator1 = hypergeometric_series_generator(a + m, b + m, 1.0 + m, 1.0 - z);
+        result = w.powf(m) * four_gammas(-m, c, a, b);
+        let series_generator1 = hypergeometric_series_generator(a + m, b + m, 1.0 + m, w);
         result *= series_eval_finite(series_generator1, (-m) as u64);
         let (gammas, error) = recover(gamma(c) * (rgamma(a + m) * rgamma(b + m)), a + m, b + m, -m);
         let prefactor = neg_one_pow(m + 1.0) * gammas;
-        let series_generator2 =
-            hyp2f1_transform1_limit_series_generator([a, b, -m], 1.0 - z, complex);
-        (c64(prefactor, 0.0), series_generator2, error)
+        (c64(prefactor, 0.0), [a, b, -m], error)
     };
+    let mut series_generator = hyp2f1_transform1_limit_series_generator(parameters, w, complex);
     let (series, series_error) = if bound.is_some() {
-        let w = 1.0 - z;
         let (radius, log_error) = (w.norm(), eps * w.ln().norm());
         let (mut digamma_roundoff, mut error, mut tail) = (0.0, 0.0, f64::INFINITY);
         let series = series_eval_settled(|k| {
@@ -2520,13 +2517,8 @@ fn hyp2f1_near_balance_retry(
             if d == 0.0 {
                 // Unlike in xsf, retry with the convergent 1 - z logarithmic series at zero balance.
                 try_limit.then(|| {
-                    hyp2f1_transform1_limiting_case(
-                        [a, b, c],
-                        1.0 - w,
-                        true,
-                        Some(f64::EPSILON),
-                        c64,
-                    )
+                    let bound = Some(f64::EPSILON);
+                    hyp2f1_transform1_limiting_case([a, b, c], 1.0 - w, true, bound, c64)
                 })
             } else {
                 hyp2f1_transform1_paired(a, b, c, d, w)
