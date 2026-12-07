@@ -1,4 +1,4 @@
-"""Tests that the YAML files of the repository parse."""
+"""Tests that the YAML files of the repository parse, and that each workflow is one mapping."""
 
 import unittest
 from pathlib import Path
@@ -14,9 +14,11 @@ class TestYaml(unittest.TestCase):
         for path in git("ls-files", "-z", "*.yml", "*.yaml").decode().split("\0")[:-1]:
             with self.subTest(path=path):
                 try:
-                    yaml.safe_load((root / path).read_text())
+                    docs = list(yaml.safe_load_all((root / path).read_bytes()))
                 except yaml.YAMLError as e:
                     self.fail(f"{path}: {e}")
+                if path.startswith(".github/workflows/"):
+                    self.assertEqual([type(doc) for doc in docs], [dict])
 
 
 if __name__ == "__main__":
