@@ -5990,6 +5990,13 @@ fn test_hyp2f1_c64_near_one_paired_lower_pole() {
         z,
         [0.999_999_999_989_981_1, 9.392_223_713_546_635e-15],
     );
+    // The numerator of y cancels in the first paired-series step.
+    let h = 2.0_f64.powi(-16);
+    let (a, b, c) = (-1.0 + h - h * h, -1.0 - h - h * h - 0.5 * h * h * h, -1.0 - 1.5 * h * h);
+    for (a, b) in [(a, b), (b, a)] {
+        let y = xsf::hyp2f1(a, b, c, c64(0.96, 0.0));
+        np_assert_allclose!([y.re, y.im], [-0.514_163_310_976_401_6, 0.0], rtol = 1e-12);
+    }
     // The excess rounds to 1.5, with a negative low word.
     check_lower_pole(
         [-101.625, 0.25 * (1.0 + f64::EPSILON), -99.875],

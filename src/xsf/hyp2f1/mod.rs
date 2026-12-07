@@ -2596,8 +2596,8 @@ fn hyp2f1_paired(
         let y = d * ((product - sum) / (nd * shifted));
         let ln = y.ln_1p();
         log_ratio += ln;
-        // (with the rounding of the difference, which ln_1p amplifies near y = -1)
-        let amplified = (y / (1.0 + y)).abs() * (product.abs() + sum.abs()) / (product - sum).abs();
+        // Bound roundoff in ln_1p even when the numerator of y cancels.
+        let amplified = (d / (nd * shifted) / (1.0 + y)).abs() * (product.abs() + sum.abs());
         log_error += f64::EPSILON * (ln.abs() + amplified);
         let factor = w * (shifted / (n * (n + m + d)));
         (last, ratio) = match tail_ratio {
