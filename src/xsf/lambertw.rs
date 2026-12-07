@@ -26,9 +26,6 @@
 //!     minimax rational function approximation with variable transformation, 2020. Preprint.
 //!     <https://doi.org/10.13140/RG.2.2.30264.37128>
 //!
-//! TODO: use a series expansion when extremely close to the branch point
-//! at `-1/e` and make sure that the proper branch is chosen there.
-//!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted. Complex division
 //! uses Smith's algorithm (see [`C64`]), which, like GCC's `__divdc3`, avoids the spurious
 //! underflow of the naive formula for tiny `z` with `k != 0`.
@@ -40,7 +37,31 @@ use core::f64::consts::{E, PI, TAU};
 use num_complex::Complex;
 
 const EXPN1: f64 = 0.367_879_441_171_442_33; // exp(-1)
+const EXPN1_ERR: f64 = 1.242_875_367_278_836_3e-17; // EXPN1 - exp(-1)
+const BRANCH_RADIUS: f64 = 0.012;
 const OMEGA: f64 = 0.567_143_290_409_783_8; // W(1, 0)
+
+// Corless et al. [1], equations (4.22)-(4.24), with the constant term removed.
+const BRANCH_COEFFS: [f64; 18] = [
+    -0.000_129_574_266_852_748_83,
+    0.000_194_387_276_054_539_33,
+    -0.000_292_677_224_729_627_46,
+    0.000_442_473_061_814_620_9,
+    -0.000_672_061_631_156_136_2,
+    0.001_026_263_320_507_607_1,
+    -0.001_576_930_344_686_784_1,
+    0.002_440_877_991_143_982_6,
+    -0.003_811_298_034_891_999_3,
+    0.006_014_543_252_956_118,
+    -0.009_616_892_024_299_432,
+    0.015_635_632_532_333_92,
+    -0.025_984_714_873_603_76,
+    0.044_502_314_814_814_814,
+    -43.0 / 540.0,
+    11.0 / 72.0,
+    -1.0 / 3.0,
+    1.0,
+];
 
 fn lambertw_branchpt(z: C64) -> C64 {
     // Series for W(z, 0) around the branch point; see 4.22 in [1].
@@ -70,8 +91,6 @@ fn lambertw_asy(z: C64, k: isize) -> C64 {
 }
 
 mod lambertw_real {
-    pub(super) const Z0: f64 = -0.367_879_441_171_442_33;
-
     // coefficients for the high-precision method for lambertw(z, k=0)
     pub(super) const P1: [f64; 9] = [
         7.736_576_009_377_243e-5,
@@ -750,8 +769,7 @@ fn lambertw_f64(z: f64, k: isize) -> f64 {
         (0.0, &PM10, &QM10),
     ];
 
-    // tol not used in this method
-    if z.is_nan() || z < Z0 {
+    if z.is_nan() || z < -EXPN1 {
         return f64::NAN;
     }
 
@@ -762,11 +780,12 @@ fn lambertw_f64(z: f64, k: isize) -> f64 {
             return lambertw_series(z);
         }
         if z < K0_SQRT_FIRST_MAX {
-            return ratevl((z - Z0).sqrt(), &P1, &Q1);
+            return ratevl(lambertw_sqrt_delta(z), &P1, &Q1);
         }
+        // The correction rounds away throughout these intervals.
         for &(zmax, p, q) in &K0_SQRT {
             if z < zmax {
-                return ratevl((z - Z0).sqrt(), p, q);
+                return ratevl((z + EXPN1).sqrt(), p, q);
             }
         }
         if z < 1.412_707_514_527_465_2e104 {
@@ -778,11 +797,11 @@ fn lambertw_f64(z: f64, k: isize) -> f64 {
         f64::INFINITY
     } else if k == -1 {
         if z < -0.354_291_330_944_216_4 {
-            return ratevl((z - Z0).sqrt(), &PM05, &QM05);
+            return ratevl(lambertw_sqrt_delta(z), &PM05, &QM05);
         }
         for (zmax, p, q) in KM1_SQRT {
             if z < zmax {
-                return ratevl(-z / ((z - Z0).sqrt() + X0), p, q);
+                return ratevl(-z / (lambertw_sqrt_delta(z) + X0), p, q);
             }
         }
         for (zmax, p, q) in KM1_LOG {
@@ -794,6 +813,12 @@ fn lambertw_f64(z: f64, k: isize) -> f64 {
     } else {
         f64::NAN
     }
+}
+
+#[inline]
+fn lambertw_sqrt_delta(z: f64) -> f64 {
+    // Unlike in xsf, use a split 1/e and keep zero at the rounded endpoint.
+    ((z + EXPN1) - EXPN1_ERR).max(0.0).sqrt()
 }
 
 /// Lambert W function.
@@ -831,45 +856,20 @@ pub fn lambertw_bp(delta: f64, k: isize) -> f64 {
         f64::NAN
     } else if delta == 0.0 {
         0.0
-    } else if delta < 0.012 {
-        // Corless et al. [1], equations (4.22)-(4.24), with the constant term removed.
-        const COEFFS: [f64; 18] = [
-            -0.000_129_574_266_852_748_83,
-            0.000_194_387_276_054_539_33,
-            -0.000_292_677_224_729_627_46,
-            0.000_442_473_061_814_620_9,
-            -0.000_672_061_631_156_136_2,
-            0.001_026_263_320_507_607_1,
-            -0.001_576_930_344_686_784_1,
-            0.002_440_877_991_143_982_6,
-            -0.003_811_298_034_891_999_3,
-            0.006_014_543_252_956_118,
-            -0.009_616_892_024_299_432,
-            0.015_635_632_532_333_92,
-            -0.025_984_714_873_603_76,
-            0.044_502_314_814_814_814,
-            -43.0 / 540.0,
-            11.0 / 72.0,
-            -1.0 / 3.0,
-            1.0,
-        ];
+    } else if delta < BRANCH_RADIUS {
         // Multiply after the square root to avoid rounding in the subnormal range.
         let p = (2.0 * E).sqrt() * delta.sqrt();
         let p = if k == 0 { p } else { -p };
-        p * polevl(p, &COEFFS)
+        p * polevl(p, &BRANCH_COEFFS)
     } else {
         // Compensate for rounding in 1/e to retain accuracy near z = 0.
-        const EXPN1_ERR: f64 = 1.242_875_367_278_836_3e-17;
         1.0 + lambertw_f64((delta - EXPN1) + EXPN1_ERR, k)
     }
 }
 
 /// `xsf::lambertw(std::complex<double>, long, double)`
 fn lambertw_c64(z: C64, k: isize, tol: f64) -> C64 {
-    if z.is_real()
-        && ((k == 0 && z.re > lambertw_real::Z0)
-            || (k == -1 && z.re > lambertw_real::Z0 && z.re < 0.0))
-    {
+    if z.is_real() && z.re > -EXPN1 && (k == 0 || (k == -1 && z.re < 0.0)) {
         // shortcut and use the real-valued calculation
         return c64(lambertw_f64(z.re, k), 0.0);
     }
@@ -894,7 +894,35 @@ fn lambertw_c64(z: C64, k: isize, tol: f64) -> C64 {
         return c64(OMEGA, 0.0);
     }
 
-    let absz = z.norm();
+    // Unlike in xsf, evaluate the full branch-point series with a split 1/e.
+    let delta = z + EXPN1;
+    if delta.re.abs() < BRANCH_RADIUS {
+        // Both zero signs use the upper lip for k = -1 at the rounded endpoint.
+        let im = if k == -1 && delta == C64::ZERO {
+            0.0
+        } else {
+            z.im
+        };
+        let adjacent = if im.is_sign_negative() { 1 } else { -1 };
+        let delta = c64(delta.re - EXPN1_ERR, im);
+        if (k == 0 || k == adjacent) && delta.norm() < BRANCH_RADIUS {
+            // Keep Halley's finite complex results on the k = 1 real-axis lower lip.
+            if k == 1 && z.is_real() && delta.re > 0.0 {
+                let w = lambertw_halley(z, k, tol);
+                if w.is_finite() && !w.is_real() {
+                    return w;
+                }
+            }
+            let p = (2.0 * E * delta).sqrt();
+            let p = if k == 0 { p } else { -p };
+            return p * p.evalpoly(&BRANCH_COEFFS) - 1.0;
+        }
+    }
+
+    lambertw_halley(z, k, tol)
+}
+
+fn lambertw_halley(z: C64, k: isize, tol: f64) -> C64 {
     // Get an initial guess for Halley's method
     let mut w = if k == 0 {
         if (z + EXPN1).norm() < 0.3 {
@@ -903,12 +931,6 @@ fn lambertw_c64(z: C64, k: isize, tol: f64) -> C64 {
             /* Empirically determined decision boundary where the Pade
              * approximation is more accurate. */
             lambertw_pade0(z)
-        } else {
-            lambertw_asy(z, k)
-        }
-    } else if k == -1 {
-        if absz <= EXPN1 && z.is_real() && z.re < 0.0 {
-            c64((-z.re).ln(), 0.0)
         } else {
             lambertw_asy(z, k)
         }
