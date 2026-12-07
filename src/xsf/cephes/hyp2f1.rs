@@ -18,12 +18,12 @@ use core::{f64::consts::LN_2, iter};
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp, exp_rounded,
     fold_exp, hyp2f1_poly_dd, hyp2f1_poly_dd_with_tail, hyp2f1_recur, hyp2f1_recur_impl, ln_dd,
-    mul_gamma_ratio, mul_gamma_ratio_subnormal_den, poly_dd,
+    ln_gamma_stirling, mul_gamma_ratio, mul_gamma_ratio_subnormal_den, poly_dd,
 };
 use crate::utils::{is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod, two_sum};
-use crate::xsf::cephes::{gamma, gammasgn, lgam_ratio, lgam_sgn, psi, rgamma};
+use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma, gammasgn, lgam_ratio, lgam_sgn, psi, rgamma};
 use crate::xsf::hyp2f1_cut_limit;
 
 pub(crate) const HYP2F1_EPS: f64 = 1.0e-13;
@@ -35,6 +35,9 @@ const HYP2F1_PFAFF_MAX_LOSS: f64 = 0.01 * HYP2F1_ETHRESH;
 /// an accurate series of the Pfaff transformations, as that is often more accurate than its own
 /// estimate (empirical)
 const HYP2F1_RECIP_MAX_ERR: f64 = 1.0e-13;
+const HYP2F1_SHORT_RECIP_MAX_ERR: f64 = 4.5e-14;
+const HYP2F1_SHORT_RECIP_MAX_PARAM: f64 = 5.0;
+const GAMMA_PEAK_ERR: f64 = 1.1e-15; // Peak relative error on [-33, 33] in gamma.rs.
 /// The estimated relative error from which `hyp2f1` and the fixed-arity pFq functions return NaN:
 /// if a sum is only rounding error, then its estimate is about 1/2 to 1.
 pub(crate) const HYP2F1_LOST: f64 = 0.5;
@@ -1562,6 +1565,80 @@ fn try_reciprocal_recur(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
         .map(|(y, _)| y)
 }
 
+// Sum each short series with a first-order estimate of roundoff and truncation.
+fn short_series(a: f64, b: Dd, c: Dd, z: f64) -> Option<(Dd, f64)> {
+    let (mut p, mut q, mut r) = (a, b.hi, c.hi);
+    let (mut sum, mut term, mut correction, mut error) = (1.0, 1.0, 0.0, 0.0);
+    for m in (1..=HYP2F1_MAXITER as u32).map(f64::from) {
+        term *= p * q * z / (r * m);
+        (sum, correction) = two_sum(sum, term + correction);
+        // Eleven roundings per step including 1/x, plus the addition of the correction.
+        error += (11.0 * m + 1.0) * MACHEP * term.abs();
+        (p, q, r) = (a + m, (b.hi + m) + b.lo, (c.hi + m) + c.lo);
+        // Past the sign changes, the two positive ratio factors tend monotonically to 1.
+        if term.abs() <= MACHEP * sum.abs()
+            && p.min(q).min(r) > 0.0
+            && z.abs() * (p / (m + 1.0)).max(1.0) * (q / r).max(1.0) < 0.5
+        {
+            return Some((Dd::new(sum) + correction, (error + term.abs()) / sum.abs()));
+        }
+    }
+    None
+}
+
+#[cold]
+fn hyp2f1_short_reciprocal(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
+    let (e, ca, cb) = (Dd::new(b) - a, Dd::new(c) - a, Dd::new(c) - b);
+    if near_int(e.hi) {
+        return None;
+    }
+    let z = 1.0 / x;
+    let inner = |a, c: Dd, gap: Dd| short_series(a, Dd::ONE - c, Dd::ONE - gap, z);
+    let ((p, ep), (q, eq)) = (inner(a, ca, e)?, inner(b, cb, -e)?);
+    let px = p.hi * (-x).powf(-a);
+    let qx = q.hi * (-x).powf(-b);
+    let (u, v) = weight_reciprocal_terms(a, b, c, e.hi, px, qx, |t| rgamma(c - t));
+    // For |t| < 10, reflection and recurrence give |psi(t)| <= 4 + 1/distance to a pole.
+    let shift = |t: Dd| {
+        let lo = t.lo.abs();
+        let distance = (t.hi - t.hi.round().min(0.0)).abs() - lo;
+        if lo == 0.0 {
+            0.0
+        } else {
+            lo * (4.0 + 1.0 / distance.max(0.0))
+        }
+    };
+    let common = 3.0 * GAMMA_PEAK_ERR + 7.0 * MACHEP;
+    let sum = u + v;
+    let shift_err = (shift(e) + shift(ca)) * u.abs() + (shift(-e) + shift(cb)) * v.abs();
+    let err = (ep + common) * u.abs() + (eq + common) * v.abs() + shift_err;
+    if sum.is_normal()
+        && shift_err <= GAMMA_PEAK_ERR * sum.abs()
+        && err < (HYP2F1_SHORT_RECIP_MAX_ERR - GAMMA_PEAK_ERR) * sum.abs()
+    {
+        return Some(sum);
+    }
+    // Retry the coefficients with Stirling's formula and unscaled rising factorials.
+    let log_x = ln_dd(-x);
+    let lifted = |g: Dd| {
+        let n = (LGAM_STIRLING_MIN - g.hi).floor() as u32 + 1;
+        let product = (0..n).fold(Dd::ONE, |r, k| r * (g + f64::from(k)));
+        (ln_gamma_stirling(g + f64::from(n)), product)
+    };
+    let coefficient = |a: f64, b, g, ch| {
+        let (lg, pg) = lifted(g);
+        let (lb, pb) = lifted(Dd::new(b));
+        let (lh, ph) = lifted(ch);
+        (lg - lb - lh - log_x * a).exp() * (pb * ph / pg)
+    };
+    let (uc, vc) = (coefficient(a, b, e, ca), coefficient(b, a, -e, cb));
+    let sum = uc * p + vc * q;
+    let err = (ep + MACHEP) * (uc.hi * p.hi).abs() + (eq + MACHEP) * (vc.hi * q.hi).abs();
+    let y = f64::from(sum * gamma(c));
+    (err < (HYP2F1_SHORT_RECIP_MAX_ERR - GAMMA_PEAK_ERR - MACHEP) * sum.hi.abs() && y.is_normal())
+        .then_some(y)
+}
+
 /// The two-term 1/x transformation (DLMF 15.8.2).
 fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(f64, f64)>) -> f64 {
     // Unlike in xsf (scipy/xsf#465), also sum the series of the Pfaff transformations
@@ -1694,8 +1771,6 @@ fn hyp2f1_reciprocal_without_pfaff(
     saved: Option<(f64, f64)>,
     allow_unscaled: bool,
 ) -> f64 {
-    const GAMMA_PEAK_ERR: f64 = 1.1e-15; // Peak relative error on [-33, 33] in gamma.rs.
-
     let e = b - a;
     // Unlike in xsf, prefer the scaled 1/x connection with compensated parameters.
     let scaled = saved.or_else(|| hyp2f1_recur(a, b, c, x).map(Scaled::to_f64));
@@ -1886,6 +1961,20 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         {
             return y;
         }
+    }
+    // Unlike in xsf, try an error-checked short 1/x connection before Euler for large negative x.
+    if -1.0 / MACHEP < x
+        && x < -10.0
+        && outer
+        && a.abs().max(b.abs()).max(c.abs()) < HYP2F1_SHORT_RECIP_MAX_PARAM
+        && !(neg_int_a || neg_int_b)
+        && a.abs().min(b.abs()) >= f64::EPSILON.sqrt()
+        && c.abs() >= HYP2F1_EPS
+        && (c > 0.0 || (c - ic).abs() > HYP2F1_EULER_NEAR_POLE)
+        && (d + 1.0).abs() > HYP2F1_EPS
+        && let Some(y) = hyp2f1_short_reciprocal(a, b, c, x)
+    {
+        return prefer_recur(y, saved);
     }
     if d <= -1.0 && !((d - id).abs() > HYP2F1_EPS && s < 0.0) && !(neg_int_a || neg_int_b || lost) {
         return hyp2f1_euler(a, b, c, x, d, call, saved);
