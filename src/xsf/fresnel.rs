@@ -7,18 +7,17 @@ use num_complex::Complex;
 
 use crate::utils::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, SQRT_TAU_DOWN, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::consts::MAXLOG;
+use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, two_prod_split};
 use crate::xsf::specfun::deflated_newton_step;
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
 // Unlike in xsf, apply the growing exponential after the asymptotic factor.
 #[cold]
-fn fresnel_scaled(z: C64, zp_im: f64, cos_coeff: C64, sin_coeff: C64) -> Option<C64> {
-    // |result| ~ exp(|Im zp|) / (2 pi |z|), so past this bound it overflows anyway.
+fn fresnel_scaled(z: C64, zp_im: f64, cos_coeff: C64, sin_coeff: C64, term: C64) -> C64 {
     let exponent = zp_im.abs();
-    if !(exponent <= MAXLOG + (2.0 * PI * z.norm()).ln() + 1.0) {
-        return None;
+    if !(exponent > MAXLOG - 1.0 && exponent.is_finite()) {
+        return term;
     }
     // Reduce the squared components modulo 4 before rounding their difference.
     let square_mod_4 = |x: f64| {
@@ -35,10 +34,23 @@ fn fresnel_scaled(z: C64, zp_im: f64, cos_coeff: C64, sin_coeff: C64) -> Option<
     // At this magnitude, sin(zp) is i * sign * cos(zp) to working precision.
     let factor = (cos_coeff + c64(0.0, sign) * sin_coeff) * cis * 0.5 / (PI * z);
 
-    // Recover the low part of pi * |Re(z) Im(z)| near the overflow threshold.
-    let (xy, xy_lo) = two_prod_split(z.re.abs(), z.im.abs());
-    let (x, x_lo) = two_prod_split(PI, xy);
-    Some((factor * (x_lo + PI * xy_lo + 2.0 * FRAC_PI_2_DD.lo * xy).exp()).mul_exp(x))
+    let scaled = if exponent <= MAXLOG - MINLOG {
+        // Recover the low part of pi * |Re(z) Im(z)| near the overflow threshold.
+        let (xy, xy_lo) = two_prod_split(z.re.abs(), z.im.abs());
+        let (x, x_lo) = two_prod_split(PI, xy);
+        (factor * (x_lo + PI * xy_lo + 2.0 * FRAC_PI_2_DD.lo * xy).exp()).mul_exp(x)
+    } else {
+        factor.mul_exp(exponent)
+    };
+    // Keep `term` where a component is within the rounding of `factor` and that rounding
+    // overflows, so that its sign is undetermined.
+    let noise = f64::EPSILON * factor.norm();
+    if exponent + noise.ln() <= MAXLOG {
+        return scaled;
+    }
+    let pick =
+        |scaled: f64, factor: f64, term: f64| if factor.abs() > noise { scaled } else { term };
+    c64(pick(scaled.re, factor.re, term.re), pick(scaled.im, factor.im, term.im))
 }
 
 fn cfc(z: C64) -> (C64, C64) {
@@ -117,11 +129,11 @@ fn cfc(z: C64) -> (C64, C64) {
             cr = -0.25 * cr * (4.0 * k + 1.0) * (4.0 * k - 1.0) / zp2;
             cg += cr;
         }
-        let c = d + (cf * zp.sin() - cg * zp.cos()) / (PI * z);
-        if c.is_finite() {
-            c
+        let term = (cf * zp.sin() - cg * zp.cos()) / (PI * z);
+        if term.is_finite() {
+            d + term
         } else {
-            fresnel_scaled(z, zp.im, -cg, cf).map_or(c, |f| d + f)
+            d + fresnel_scaled(z, zp.im, -cg, cf, term)
         }
     };
     (c, (FRAC_PI_2 * z * z).cos())
@@ -208,11 +220,11 @@ fn cfs(z: C64) -> (C64, C64) {
             cg += cr;
         }
         cg /= PI * z * z;
-        let s = d - (cf * zp.cos() + cg * zp.sin()) / (PI * z);
-        if s.is_finite() {
-            s
+        let term = (cf * zp.cos() + cg * zp.sin()) / (PI * z);
+        if term.is_finite() {
+            d - term
         } else {
-            fresnel_scaled(z, zp.im, cf, cg).map_or(s, |f| d - f)
+            d - fresnel_scaled(z, zp.im, cf, cg, term)
         }
     };
     (s, (FRAC_PI_2 * z * z).sin())
