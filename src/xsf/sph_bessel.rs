@@ -20,6 +20,9 @@ use crate::xsf::cephes::dd_real::{
 };
 use crate::xsf::complex::Num;
 
+// Argument-reduction limit of AMOS besj and besi.
+const AMOS_MAX_ARG: f64 = 0.5 / MACH.0;
+
 // The absolute recurrence with both terms added stays below 2^988 at x = n = 96
 // and below 2^997 at x = n = 97 (the derivative's upper limit).
 const MILLER_MAX_N: i64 = 96;
@@ -252,6 +255,11 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
     } else {
         (f(n.wrapping_sub(1), x), f(n, x))
     };
+
+    // At huge finite x, avoid inf - inf: i_n' overflows with the sign of i_{n-1}.
+    if !J && abs_x > AMOS_MAX_ARG && abs_x.is_finite() && f_m.is_infinite() && f_n.is_infinite() {
+        return f_m;
+    }
 
     // Unlike in xsf, use (2n + 1) f_n' = n f_{n-1} + c (n + 1) f_{n+1} (DLMF 10.51.1, 10.51.4)
     // if f_n(x) underflows, since (n + 1) f_n(x) / x then loses precision.
@@ -676,13 +684,17 @@ fn sph_bessel_j_c64(n: i64, z: C64) -> C64 {
         return C64::ZERO;
     }
 
-    // For purely real negative z, the principal-branch product
-    // sqrt(M_PI_2/z) * J_{n+1/2}(z) introduces a spurious sign relative
-    // to the (entire) function j_n. Use the reflection identity
-    // j_n(-z) = (-1)^n * j_n(z) explicitly (DLMF 10.47.14).
-    if z.is_real() && z.re < 0.0 {
-        let r = sph_bessel_j_c64(n, c64(-z.re, 0.0));
-        return neg_if_odd(n, r);
+    if z.is_real() {
+        if z.re.abs() > AMOS_MAX_ARG {
+            return c64(sph_bessel_j_f64(n, z.re), 0.0);
+        }
+
+        // For real negative z, the principal-branch product introduces a spurious sign.
+        // Use j_n(-z) = (-1)^n * j_n(z) (DLMF 10.47.14).
+        if z.re < 0.0 {
+            let r = sph_bessel_j_c64(n, c64(-z.re, 0.0));
+            return neg_if_odd(n, r);
+        }
     }
 
     let out = sqrt_pi_2_div(z) * cyl_bessel_j_c64(half(n), z);
@@ -704,6 +716,10 @@ fn sph_bessel_j_jac_f64(n: i64, z: f64) -> f64 {
 fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
     if n == 0 {
         return -sph_bessel_j_c64(1, z);
+    }
+
+    if z.is_real() && z.re.abs() > AMOS_MAX_ARG && z.re.is_finite() && n > 0 {
+        return c64(sph_bessel_j_jac_f64(n, z.re), 0.0);
     }
 
     if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
@@ -891,10 +907,16 @@ fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
         return C64::NAN_RE;
     }
 
-    // i_n(-z) = (-1)^n * i_n(z); see sph_bessel_j note above.
-    if z.is_real() && z.re < 0.0 {
-        let r = sph_bessel_i_c64(n, c64(-z.re, 0.0));
-        return neg_if_odd(n, r);
+    if z.is_real() {
+        if z.re.abs() > AMOS_MAX_ARG {
+            return c64(sph_bessel_i_f64(n, z.re), 0.0);
+        }
+
+        // i_n(-z) = (-1)^n * i_n(z); see sph_bessel_j note above.
+        if z.re < 0.0 {
+            let r = sph_bessel_i_c64(n, c64(-z.re, 0.0));
+            return neg_if_odd(n, r);
+        }
     }
 
     sqrt_pi_2_div(z) * cyl_bessel_i_c64(half(n), z)
@@ -911,6 +933,10 @@ fn sph_bessel_i_jac_f64(n: i64, z: f64) -> f64 {
 fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
     if n == 0 {
         return sph_bessel_i_c64(1, z);
+    }
+
+    if z.is_real() && z.re.abs() > AMOS_MAX_ARG && z.re.is_finite() && n > 0 {
+        return c64(sph_bessel_i_jac_f64(n, z.re), 0.0);
     }
 
     if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {

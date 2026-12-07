@@ -10,6 +10,11 @@ fn test_sph_bessel_j_exact() {
     let actual = x.map(|x| xsf::sph_bessel_j(2, x));
     let expected = x.map(|x| ((-1.0 + 3.0 / (x * x)) * x.sin() - 3.0 / x * x.cos()) / x);
     xsref::np_assert_allclose!(&actual, &expected);
+    xsref::np_assert_allclose!(
+        [xsf::sph_bessel_j(0, num_complex::c64(1e17, 0.0))],
+        [num_complex::c64(-4.645_301_048_353_727e-18, 0.0)],
+        rtol = 1e-13
+    );
 }
 
 #[test]
