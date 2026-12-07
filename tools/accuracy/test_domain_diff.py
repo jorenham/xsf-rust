@@ -49,7 +49,7 @@ class TestDomainDiff(unittest.TestCase):
             "Cargo.toml",
             "Cargo.lock",
             "build.rs",
-            # Dump workspace inputs
+            # Dump build inputs
             "tools/accuracy/Cargo.toml",
             "tools/accuracy/Cargo.lock",
             "tools/accuracy/src/main.rs",
