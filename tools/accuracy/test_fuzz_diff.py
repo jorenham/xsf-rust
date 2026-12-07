@@ -13,6 +13,7 @@ import io
 import math
 import tempfile
 from dataclasses import replace
+from decimal import Decimal
 from multiprocessing.pool import ThreadPool
 from pathlib import Path
 from typing import Final
@@ -23,7 +24,7 @@ import flint
 import fuzz_diff as fd
 import mpmath as mp
 import specs
-from binary32 import F32_EPS, F32_MAX, F32_TINY, nearest_f32
+from binary32 import F32_EPS, F32_MAX, F32_MIN, F32_TINY, nearest_f32
 from fuzz_diff import Line, Value
 
 from accuracy import Ref, error, ref_task
@@ -112,6 +113,30 @@ def test_zero_subnormal_rounding() -> None:
     assert error(0.0, ref) == 0.0
 
 
+def domain_row(line: Line, base: complex, head: complex, ref: Ref | str) -> list[str]:
+    name, args = line
+    spec = specs.BY_NAME[name]
+    opts = argparse.Namespace(seed=0, points=1, phase="accuracy", max_refs=1)
+    outputs = {"base": base, "head": head}
+
+    def evaluate(side: str, *_: object) -> list[complex]:
+        return [outputs[side]]
+
+    with (
+        ThreadPool(1) as pool,
+        mock.patch.object(dd, "sample", return_value=[args]),
+        mock.patch.object(dd, "evaluate", evaluate),
+        mock.patch.object(dd, "references", return_value=[ref]),
+    ):
+        cmp = dd.compare(
+            replace(spec, domains=spec.domains[:1]),
+            [Path("base"), Path("head")],
+            pool,
+            opts,
+        )
+    return cmp.rows[0]
+
+
 def test_domain_diff_signed_zero() -> None:
     cases = [
         (("sinpi", (-0.0,)), -0.0, 0.0, "0.0e+00 -> 0.0e+00"),
@@ -122,57 +147,13 @@ def test_domain_diff_signed_zero() -> None:
             complex(0.56714329041, 0.0),
             "3.8e-13 -> 3.8e-13",
         ),
+        (("expit#f32", (-103.0,)), F32_TINY, 0.0, "0.0e+00 -> 1.0e+00"),
+        (("log1mexp#f32", (-104.0,)), -0.0, 0.0, "0.0e+00 -> 0.0e+00"),
+        (("log_expit#f32", (104.0,)), -0.0, 0.0, "0.0e+00 -> 0.0e+00"),
     ]
-    opts = argparse.Namespace(seed=0, points=1, phase="accuracy", max_refs=1)
-
-    def evaluate(side: str, *_: object) -> list[complex]:
-        return [outputs[side]]
-
-    for (name, args), base, head, peak in cases:
-        ref = fd.ref((name, args))
-        spec = specs.BY_NAME[name]
-        outputs = {"base": base, "head": head}
-        with (
-            ThreadPool(1) as pool,
-            mock.patch.object(dd, "sample", return_value=[args]),
-            mock.patch.object(dd, "evaluate", evaluate),
-            mock.patch.object(dd, "references", return_value=[ref]),
-        ):
-            cmp = dd.compare(
-                replace(spec, domains=spec.domains[:1]),
-                [Path("base"), Path("head")],
-                pool,
-                opts,
-            )
-        assert cmp.rows[0][3:6] == ["0", "1", peak], cmp.rows[0]
-
-
-def test_domain_diff_underflow() -> None:
-    opts = argparse.Namespace(seed=0, points=1, phase="accuracy", max_refs=1)
-    for name, args, base, head_error in (
-        ("sinpi", (-0.0,), -0.0, 0.0),
-        ("expit#f32", (-103.0,), F32_TINY, 1.0),
-        ("log1mexp#f32", (-104.0,), -0.0, 0.0),
-    ):
-        ref = fd.ref((name, args))
-        spec = specs.BY_NAME[name]
-
-        def evaluate(side: str, *_: object, base: float = base) -> list[float]:
-            return [base if side == "base" else 0.0]
-
-        with (
-            ThreadPool(1) as pool,
-            mock.patch.object(dd, "sample", return_value=[args]),
-            mock.patch.object(dd, "evaluate", evaluate),
-            mock.patch.object(dd, "references", return_value=[ref]),
-        ):
-            cmp = dd.compare(
-                replace(spec, domains=spec.domains[:1]),
-                [Path("base"), Path("head")],
-                pool,
-                opts,
-            )
-        assert cmp.rows[0][3:6] == ["0", "1", f"0.0e+00 -> {head_error:.1e}"]
+    for line, base, head, peak in cases:
+        row = domain_row(line, base, head, fd.ref(line))
+        assert row[3:6] == ["0", "1", peak], row
 
 
 def conj(z: complex) -> complex:
@@ -367,6 +348,20 @@ def test_f32_underflow_verdicts() -> None:
     assert fd.judge(F32_TINY, 0.0, r, f32=True) == ("regressed", 0.0, 1.0)
     r = fd.ref(("log1mexp#f32", (-104.0,)))
     assert fd.judge(-0.0, 0.0, r, f32=True) == ("regressed", 0.0, 0.0)
+
+
+def test_f32_normal_boundary_verdicts() -> None:
+    line = ("exprel#f32", (-1 / F32_MIN,))
+    midpoint: Ref = [str(Decimal(F32_MIN - F32_TINY / 2)), None]
+    largest_subnormal = F32_MIN - F32_TINY
+    for ref, head_error in ((midpoint, 0.0), (fd.ref(line), F32_EPS)):
+        assert fd.judge(F32_MIN, largest_subnormal, ref, f32=True) == (
+            "both right",
+            0.0,
+            head_error,
+        )
+        row = domain_row(line, F32_MIN, largest_subnormal, ref)
+        assert row[2:6] == ["1 / 1", "0", "0", f"0.0e+00 -> {head_error:.1e}"], row
 
 
 def test_panics_and_unknown() -> None:
