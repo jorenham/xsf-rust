@@ -54,6 +54,7 @@ and cleared only by a complete second measurement. Before pairing, calibrate a s
 for both revisions using `MIN_SECONDS` as the base timing floor. Later runs use the same count
 regardless of duration. It is "-" if calibration fails, a run panics, the least base time
 is zero, fewer than `REPEATS` pairs fit in the budget, or a revision lacks `time N`.
+Both revisions run on the same CPU when affinity can be set.
 
 Exit with 3 if there is no failure, but a ratio above `SLOWDOWN` (marked "SLOW"), even if a
 comparison is inconclusive. The precedence is FAIL (1) over SLOW (3) over INCONCLUSIVE (2). CI
@@ -330,6 +331,22 @@ def has_time(exe: Path) -> bool:
     return False
 
 
+@contextlib.contextmanager
+def same_cpu() -> Generator[None]:
+    """Keep timing subprocesses on one CPU where affinity is supported."""
+    cpus = None
+    try:
+        if hasattr(os, "sched_getaffinity"):
+            with contextlib.suppress(OSError):
+                cpus = os.sched_getaffinity(0)
+                os.sched_setaffinity(0, {min(cpus)})
+        yield
+    finally:
+        if cpus is not None:
+            with contextlib.suppress(OSError):
+                os.sched_setaffinity(0, cpus)
+
+
 def seconds(exes: list[Path], lines: list[fuzz_diff.Line]) -> list[float] | None:
     """The least measured time for each revision, or None (see the module docstring)."""
     if not all(has_time(exe) for exe in exes):
@@ -337,12 +354,13 @@ def seconds(exes: list[Path], lines: list[fuzz_diff.Line]) -> list[float] | None
     best = None
     # Only a second, complete measurement can clear a slowdown.
     for _ in range(2):
-        times = best_seconds(
-            [[str(exe), "xsf", "time"] for exe in exes],
-            accuracy.dump_input(lines),
-            enough=lambda best: best[1] <= SLOWDOWN * best[0],
-            min_first=MIN_SECONDS,
-        )
+        with same_cpu():
+            times = best_seconds(
+                [[str(exe), "xsf", "time"] for exe in exes],
+                accuracy.dump_input(lines),
+                enough=lambda best: best[1] <= SLOWDOWN * best[0],
+                min_first=MIN_SECONDS,
+            )
         if times is None or times[0] == 0:
             break
         best = times

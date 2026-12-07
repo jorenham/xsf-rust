@@ -17,6 +17,31 @@ STEP: Final = 2.0**-44
 
 
 class TestDomainDiff(unittest.TestCase):
+    def test_timing_affinity(self) -> None:
+        calls = mock.Mock()
+        calls.measure.side_effect = [0.04, KeyboardInterrupt]
+        with (
+            mock.patch.object(
+                domain_diff.os, "sched_getaffinity", return_value={2, 3}, create=True
+            ),
+            mock.patch.object(
+                domain_diff.os, "sched_setaffinity", calls.set_affinity, create=True
+            ),
+            mock.patch.object(domain_diff, "has_time", return_value=True),
+            mock.patch.object(domain_diff, "timed_seconds", calls.measure),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            domain_diff.seconds([Path("base"), Path("head")], [])
+        self.assertEqual(
+            calls.mock_calls,
+            [
+                mock.call.set_affinity(0, {2}),
+                mock.call.measure(["base", "xsf", "time"], "", mock.ANY),
+                mock.call.measure(["head", "xsf", "time"], "", mock.ANY),
+                mock.call.set_affinity(0, {2, 3}),
+            ],
+        )
+
     def test_isolated_large_regression(self) -> None:
         base, head = Path("base"), Path("head")
         opts = Namespace(phase="accuracy", points=1, seed="0", max_refs=1)
