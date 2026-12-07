@@ -4957,17 +4957,19 @@ def root_domain(
     where: tuple[str, Callable[..., bool]] | None = None,
     n: int = 500,
     *,
-    p_max: Callable[..., Any] | None = None,
+    p_max: tuple[str, Callable[..., Any]] | None = None,
 ) -> Domain:
     """Domain of the inverse of `fwd` with respect to one of its arguments: the arguments of `fwd`
     are sampled from `dists` (in order, and if given, until `where` holds for them), and in
     `args`, p = F(...) at 20 digits, rounded to f64 (and resampled if 0 or 1), replaces the
-    argument, so that the root is near its sample. If given, p must also be below p_max."""
+    argument, so that the root is near its sample. If given, p_max supplies a label for
+    the ceiling condition and a callable returning the ceiling, which p must be below."""
     names = list(dists)
     call = f"p = {fwd}({', '.join(names)})"
     cond = f"{where[0]}, " if where else ""
     pretty_cond = cond.replace(">=", "\u2265")
     pretty_call = f"p = {fwd}({', '.join(GREEK.get(a, a) for a in names)})"
+    ceiling = f", {p_max[0]}" if p_max else ""
 
     def sampler(r: Random) -> list[float]:
         while True:
@@ -4977,15 +4979,15 @@ def root_domain(
             with mp.workdps(20):
                 values = tuple(map(mp.mpf, v.values()))
                 p = float(F(*values))
-                if 0 < p < 1 and (p_max is None or p < p_max(*values)):
+                if 0 < p < 1 and (p_max is None or p < p_max[1](*values)):
                     v["p"] = p
                     return [v[a] for a in args.split()]
 
     dom = D(*dists.values())
     return D(
         sampler=sampler,
-        label=f"{dom.desc(names)}, {cond}{call}",
-        pretty=f"{dom.pretty(names)}<br>{pretty_cond}{pretty_call}",
+        label=f"{dom.desc(names)}, {cond}{call}{ceiling}",
+        pretty=f"{dom.pretty(names)}<br>{pretty_cond}{pretty_call}{ceiling.replace('<', '&lt;')}",
         n=n,
     )
 
@@ -4995,7 +4997,9 @@ def above_neg_reciprocal(r: Random, dist: Dist, ulps: int) -> tuple[float, float
     boundary = -1 / lam
     # The rounded reciprocal may already be strictly inside the domain.
     first = 0 if math.fma(lam, boundary, 1) > 0 else 1
-    return math.nextafter(boundary, math.inf, steps=r.randint(first, ulps)), lam
+    return math.nextafter(
+        boundary, math.inf, steps=r.randint(first, first + ulps - 1)
+    ), lam
 
 
 INV_E = float(-1 / mp.e)  # the smallest f64 > -1/e
@@ -5897,7 +5901,7 @@ add(
         _ncfdtr_series,
         "a b p x",
         {"a": U(2, 2), "b": U(2, 2), "nc": LU(0.01, 10**1.2), "x": LU(10**2.4, 1e14)},
-        p_max=lambda a, b, nc, x: x / (1 + x),
+        p_max=("p < x/(1 + x)", lambda a, b, nc, x: x / (1 + x)),
     ),
     cpp=False,
     timeout=120,
@@ -6241,7 +6245,7 @@ add(
         _chndtr_series,
         "x v p",
         {"x": U(35, 76), "v": U(2, 2), "nc": U(0.01, 2)},
-        p_max=lambda x, v, nc: -mp.expm1(-x / 2),
+        p_max=("p < 1 - exp(-x/2)", lambda x, v, nc: -mp.expm1(-x / 2)),
     ),
     cpp=False,
     timeout=120,
@@ -7991,6 +7995,7 @@ add("erfinv", "y", r_erfinv, D(U(-1, 1)), D(Offset(1, LU(1e-16, 1), -1)))
 add("erfcinv", "y", r_erfcinv, D(U(0, 2)), D(LU(1e-300, 1)))
 add("erfi", "x", r_erfi, D(U(-6, 6)), D(LU(1e-300, 26.6, 0)))
 add("dawsn", "x", r_dawsn, D(U(-10, 10)), D(LU(1e-300, 1e300, 0)))
+VOIGT_SUBNORMAL_SIGMA = LU(1e-323, 1e-308)
 add(
     "voigt_profile",
     "x sigma gamma",
@@ -8000,23 +8005,23 @@ add(
     D(
         sampler=lambda r: (
             (gamma := LU(0.1, 100).sample(r)) * r.uniform(0.1, 2) * r.choice((-1, 1)),
-            LU(1e-323, 1e-308).sample(r),
+            VOIGT_SUBNORMAL_SIGMA.sample(r),
             gamma,
         ),
         label="sigma in [1e-323, 1e-308] (log), gamma in [0.1, 100] (log), |x|/gamma in [0.1, 2]",
-        pretty=f"{nobreak(GREEK['sigma'], IN, LU(1e-323, 1e-308).pretty())} (log), "
+        pretty=f"{nobreak(GREEK['sigma'], IN, VOIGT_SUBNORMAL_SIGMA.pretty())} (log), "
         + f"{nobreak(GREEK['gamma'], IN, '[0.1, 100]')} (log), "
         + nobreak(f"|x|/{GREEK['gamma']}", IN, "[0.1, 2]"),
     ),
     D(
         sampler=lambda r: (
-            (sigma := LU(1e-323, 1e-308).sample(r)) * r.uniform(5, 16),
+            (sigma := VOIGT_SUBNORMAL_SIGMA.sample(r)) * r.uniform(5, 16),
             sigma,
             0,
         ),
         label="gamma = 0, sigma in [1e-323, 1e-308] (log), x/sigma in [5, 16]",
         pretty=f"{nobreak(GREEK['gamma'], '=', '0')}, "
-        + f"{nobreak(GREEK['sigma'], IN, LU(1e-323, 1e-308).pretty())} (log), "
+        + f"{nobreak(GREEK['sigma'], IN, VOIGT_SUBNORMAL_SIGMA.pretty())} (log), "
         + nobreak(f"x/{GREEK['sigma']}", IN, "[5, 16]"),
     ),
 )
@@ -8879,6 +8884,7 @@ for f, r in [("pbdv", r_pbdv), ("pbvv", r_pbvv)]:
                 D(LU(20, 300, 0 if not seq else 1), U(-60, 60), n=2000),
                 note="zeros_c" + (" seq" if seq else ""),
             )
+
 for i in range(2):
     add(
         f"pbwa.{i}",
@@ -9572,12 +9578,12 @@ add(
             * math.nextafter(
                 math.tau * Int(1, 32).sample(r),
                 r.choice((-math.inf, math.inf)),
-                steps=r.randint(0, 128),
+                steps=r.randint(0, 127),  # allow for rounding in the center
             ),
         ),
         label="k in {1, ..., 32}, x within 128 ulps of +-2 pi k",
         pretty=f"{nobreak('k', IN, Int(1, 32).pretty())}, "
-        + nobreak("x", f"within 128 ulps of {PM}2{_u(math.pi)}k"),
+        + nobreak("x", f"within 128 ulps of {PM}{_u(math.tau)}k"),
     ),
     note="zeros_c",
 )
