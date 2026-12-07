@@ -58,25 +58,15 @@ use crate::xsf::cephes::incbi::incbi;
 /// ```
 pub(crate) fn bdtrc(k: f64, n: i32, p: f64) -> f64 {
     let fk = k.floor();
-
-    if p.is_nan() || k.is_nan() {
-        return f64::NAN;
-    }
-
-    if p < 0.0 || p > 1.0 || f64::from(n) < fk {
-        return f64::NAN;
-    }
-
-    if fk < 0.0 {
-        return 1.0;
-    }
-
-    if fk == f64::from(n) {
-        return 0.0;
-    }
-
     let dn = f64::from(n) - fk;
-    if k == 0.0 {
+
+    if p.is_nan() || k.is_nan() || p < 0.0 || p > 1.0 || f64::from(n) < fk {
+        f64::NAN
+    } else if fk < 0.0 {
+        1.0
+    } else if fk == f64::from(n) {
+        0.0
+    } else if k == 0.0 {
         if p < 0.01 {
             -(dn * (-p).ln_1p()).exp_m1()
         } else {
@@ -132,26 +122,18 @@ pub(crate) fn bdtrc(k: f64, n: i32, p: f64) -> f64 {
 /// ```
 pub(crate) fn bdtr(k: f64, n: i32, p: f64) -> f64 {
     let fk = k.floor();
-
-    if p.is_nan() || k.is_nan() {
-        return f64::NAN;
-    }
-
-    if p < 0.0 || p > 1.0 || fk < 0.0 || f64::from(n) < fk {
-        return f64::NAN;
-    }
-
-    if fk == f64::from(n) {
-        return 1.0;
-    }
-
     let dn = f64::from(n) - fk;
-    // Unlike in xsf (scipy/xsf#358), the rounding error of `1 - p` (exact if `p >= 0.5`) is
-    // accounted for.
-    //
-    // For `k = 0`, `(1 - p)^n = q^n (1 + e/q)^n ~ q^n exp(n e/q)`, with the rounded `q = 1 - p`
-    // and its exact rounding error `e = (1 - q) - p`.
-    if fk == 0.0 {
+
+    if p.is_nan() || k.is_nan() || p < 0.0 || p > 1.0 || fk < 0.0 || f64::from(n) < fk {
+        f64::NAN
+    } else if fk == f64::from(n) {
+        1.0
+    } else if fk == 0.0 {
+        // Unlike in xsf (scipy/xsf#358), the rounding error of `1 - p` (exact if `p >= 0.5`) is
+        // accounted for.
+        //
+        // For `k = 0`, `(1 - p)^n = q^n (1 + e/q)^n ~ q^n exp(n e/q)`, with the rounded `q = 1 - p`
+        // and its exact rounding error `e = (1 - q) - p`.
         let q = 1.0 - p;
         let qn = q.powf(dn);
         if p < 0.5 {
@@ -209,22 +191,13 @@ pub(crate) fn bdtr(k: f64, n: i32, p: f64) -> f64 {
 /// ```
 pub(crate) fn bdtri(k: f64, n: i32, y: f64) -> f64 {
     let fk = k.floor();
-
-    if k.is_nan() {
-        return f64::NAN;
-    }
-
-    if y < 0.0 || y > 1.0 || fk < 0.0 || f64::from(n) <= fk {
-        return f64::NAN;
-    }
-
     let dn = f64::from(n) - fk;
 
-    if fk == f64::from(n) {
-        return 1.0;
-    }
-
-    if fk == 0.0 {
+    if k.is_nan() || y < 0.0 || y > 1.0 || fk < 0.0 || f64::from(n) <= fk {
+        f64::NAN
+    } else if fk == f64::from(n) {
+        1.0
+    } else if fk == 0.0 {
         if y > 0.8 {
             -(y.ln() / dn).exp_m1()
         } else {

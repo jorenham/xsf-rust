@@ -140,21 +140,17 @@ pub(crate) fn ndtri(y0: f64) -> f64 {
 
     // Unlike in xsf, test the central interval first.
     if y0 > LOWER && y0 <= UPPER {
-        return ndtri_central(y0 - 0.5);
-    }
-    if y0 <= 0.0 {
-        return if y0 == 0.0 {
+        ndtri_central(y0 - 0.5)
+    } else if y0 <= 0.0 {
+        if y0 == 0.0 {
             f64::NEG_INFINITY
         } else {
             f64::NAN
-        };
-    }
-    if y0 >= 1.0 {
-        return if y0 == 1.0 { f64::INFINITY } else { f64::NAN };
-    }
-
-    // Unlike in xsf, select the tail sign without a flag.
-    if y0 > UPPER {
+        }
+    } else if y0 >= 1.0 {
+        if y0 == 1.0 { f64::INFINITY } else { f64::NAN }
+    } else if y0 > UPPER {
+        // Unlike in xsf, select the tail sign without a flag.
         ndtri_tail((-2.0 * (1.0 - y0).ln()).sqrt())
     } else {
         -ndtri_tail((-2.0 * y0.ln()).sqrt())

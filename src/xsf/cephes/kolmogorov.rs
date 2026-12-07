@@ -371,12 +371,12 @@ pub(crate) fn kolmogc(x: f64) -> f64 {
 
 pub(crate) fn kolmogp(x: f64) -> f64 {
     if x.is_nan() {
-        return f64::NAN;
+        f64::NAN
+    } else if x <= 0.0 {
+        -0.0
+    } else {
+        -kolmogorov_(x).pdf
     }
-    if x <= 0.0 {
-        return -0.0;
-    }
-    -kolmogorov_(x).pdf
 }
 
 /// Functional inverse of Kolmogorov survival statistic for two-sided test.
@@ -548,20 +548,21 @@ fn pow4_d(a: f64, b: f64, c: f64, d: f64, m: i32) -> Dd {
     /* Compute ((a+b)/(c+d)) ^ m */
     if m <= 0 {
         if m == 0 {
-            return Dd::ONE;
+            Dd::ONE
+        } else {
+            pow4_d(c, d, a, b, -m)
         }
-        return pow4_d(c, d, a, b, -m);
+    } else {
+        let A = Dd::new(a) + b;
+        let C = Dd::new(c) + d;
+        if A == 0.0 {
+            if C == 0.0 { Dd::NAN } else { Dd::ZERO }
+        } else if C == 0.0 {
+            if A < 0.0 { -Dd::INFINITY } else { Dd::INFINITY }
+        } else {
+            pow_d(A / C, m)
+        }
     }
-    let A = Dd::new(a) + b;
-    let C = Dd::new(c) + d;
-    if A == 0.0 {
-        return if C == 0.0 { Dd::NAN } else { Dd::ZERO };
-    }
-    if C == 0.0 {
-        return if A < 0.0 { -Dd::INFINITY } else { Dd::INFINITY };
-    }
-    let X = A / C;
-    pow_d(X, m)
 }
 
 fn pow4(a: f64, b: f64, c: f64, d: f64, m: i32) -> f64 {
@@ -1118,23 +1119,21 @@ pub(crate) fn smirnovc(n: i32, d: f64) -> f64 {
 ///  One interior point of discontinuity at d=1/n.
 pub(crate) fn smirnovp(n: i32, d: f64) -> f64 {
     if !(n > 0 && (0.0..=1.0).contains(&d)) {
-        return f64::NAN;
-    }
-    if n == 1 {
+        f64::NAN
+    } else if n == 1 {
         /* Slope is always -1 for n=1, even at d = 1.0 */
-        return -1.0;
+        -1.0
+    } else if d == 1.0 {
+        -0.0
+    } else if d == 0.0 {
+        /*
+         * If d is 0, the derivative is discontinuous, but approaching
+         * from the right the limit is -1
+         */
+        -1.0
+    } else {
+        -smirnov_(n, d).pdf
     }
-    if d == 1.0 {
-        return -0.0;
-    }
-    /*
-     * If d is 0, the derivative is discontinuous, but approaching
-     * from the right the limit is -1
-     */
-    if d == 0.0 {
-        return -1.0;
-    }
-    -smirnov_(n, d).pdf
 }
 
 pub(crate) fn smirnovi(n: i32, p: f64) -> f64 {
