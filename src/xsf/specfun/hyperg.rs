@@ -41,7 +41,7 @@ const CCHG_ROTATION_ROUNDOFF: f64 = 8.0 * f64::EPSILON;
 const CCHG_SEED_TERMS: i32 = 500;
 /// Below this radius, division by b + n can make the series ratio subnormal.
 const CCHG_TINY_Z: f64 = f64::MIN_POSITIVE * MAX_TERMS as f64;
-// Cap work on the Taylor and Laguerre trials.
+// Cap work on the Taylor, Laguerre, and pole-polynomial trials.
 const CCHG_TRIAL_TERMS: i32 = 500;
 const CCHG_CANCELLATION_BITS: i32 = 7;
 const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
@@ -204,7 +204,15 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
             1.0 - z / b
         }
     } else {
-        hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(-a as i32))
+        let degree = -a as i32;
+        // Unlike in xsf, evaluate short pole polynomials in double-double.
+        if b >= -MAX_SERIES_ITERATIONS
+            && degree <= CCHG_TRIAL_TERMS
+            && let Some(sum) = cchg_pole_poly_dd(a, b, z, degree)
+        {
+            return Some(sum);
+        }
+        hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
             .filter(|&(sum, err)| sum.is_finite() && err <= (sum * SQRT_EPSILON).norm())
             .map_or(C64::NAN, |(sum, _)| sum)
     })
@@ -666,6 +674,28 @@ impl Mul for ComplexDd {
     fn mul(self, rhs: Self) -> Self {
         self.mul_components(rhs.0, rhs.1)
     }
+}
+
+fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
+    let (re, im) = (Dd::new(z.re), Dd::new(z.im));
+    let r2 = re * re + im * im;
+    // The absolute terms are bounded by those of exp(|z| * a/b).
+    let bound = (r2.hi.sqrt() * (a / b)).exp();
+    if !bound.is_finite() {
+        return None;
+    }
+    let twice_re = Dd::new(2.0 * z.re);
+    // Horner with real coefficients u + v*z, reducing z^2 to 2*Re(z)*z - |z|^2.
+    let (mut u, mut v) = (Dd::ONE, Dd::ZERO);
+    for n in (0..degree).rev().map(f64::from) {
+        // Both denominator factors and their product are exact in this range.
+        let ratio = div_dd_one_correction(Dd::new(a + n), Dd::new((b + n) * (n + 1.0)));
+        (u, v) = (1.0 - (r2 * v) * ratio, (u + twice_re * v) * ratio);
+    }
+    let sum = c64((u + v * re).hi, (v * im).hi);
+    // Reduction of z^k can magnify its coefficients by k before the final evaluation.
+    let err = CCHG_DD_ROUNDOFF * f64::from(degree).powi(2) * bound;
+    (sum.is_finite() && err <= (sum * SQRT_EPSILON).linf_norm()).then_some(sum)
 }
 
 // For m = a/b, F = exp(-m*z) M satisfies z F'' + (b + (2*m-1)*z) F' = m*(1-m)*z F.

@@ -1550,6 +1550,11 @@ fn test_hyp1f1_complex_pole_polynomial() {
     let actual = ab_z.map(|(a, b, z)| xsf::hyp1f1(a, b, z));
     xsref::np_assert_allclose!(actual, expected, rtol = 1e-15);
 
+    // Arb finite sum, issue #3142.
+    let actual = xsf::hyp1f1(-13.0, -26.0, c64(-16.89, 2.029));
+    let expected = c64(2.209_632_416_269_669_5e-5, 6.114_519_998_108_056e-5);
+    xsref::np_assert_allclose!([actual], [expected], rtol = 1e-15);
+
     assert_eq!(xsf::hyp1f1(-1.0, -1.0, c64(1e300, 1.0)), c64(1e300, 1.0));
     assert_eq!(xsf::hyp1f1(-3.0, -2.0, c64(1.0, 1.0)).re, f64::INFINITY);
 }
