@@ -50,7 +50,7 @@ fn test_hankel_1_real_cut() {
 fn test_hankel_2_real_cut() {
     check_hankel_cut(xsf::hankel_2, xsf::hankel_2);
 
-    // Arb, using the exact binary64 inputs.
+    // Arb at the exact binary64 inputs, using Debye for the large-order row.
     for (actual, upper, expected) in [
         (
             xsf::hankel_2(-49.7, -676.0),
@@ -61,6 +61,11 @@ fn test_hankel_2_real_cut() {
             xsf::hankel_2_prime(40.8, -675.0, 2),
             xsf::hankel_2_prime(40.8, c64(-675.0, 0.0), 2),
             c64(-0.006_376_775_840_180_609, -0.017_829_822_164_995_994),
+        ),
+        (
+            xsf::hankel_2(1e14, -3e14),
+            xsf::hankel_2(1e14, c64(-3e14, 0.0)),
+            c64(5.649_980_105_863_917e-8, 4.354_421_711_046_406_5e-8),
         ),
     ] {
         assert_eq!(actual, upper);

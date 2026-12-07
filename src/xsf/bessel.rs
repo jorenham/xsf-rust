@@ -1087,7 +1087,7 @@ fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
     scaled_bessel(
         z,
         c64(sign * z.im, -sign * z.re),
-        |kode| cyl_hankel_c64(v, z, kode, m),
+        |kode| cyl_hankel_c64(v, z, kode, m, v.abs()),
         || {
             if sign * z.im < 0.0 {
                 // Unlike in xsf, recover a failed damped Hankel value on the imaginary axis.
@@ -1279,7 +1279,7 @@ fn hankel_small_real_part(value: C64) -> bool {
 
 /// Unlike in xsf, the four Hankel functions share this implementation, with `kode = 2` for the
 /// exponentially scaled ones and `m` the kind.
-fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32) -> C64 {
+fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 {
     let n = 1;
     let mut ierr = 0;
     let mut sign = 1;
@@ -1300,26 +1300,18 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32) -> C64 {
     let x = z.re.abs();
     let cut = z.re < 0.0;
     // Unlike in xsf, continue H2 to the upper lip from J and Y at |x| (DLMF 10.11.1-2).
-    if m == 2 && cut && z.is_real() && x <= AMOS_MAX_ORDER {
-        let jy = if x > 2.0 * v.max(1.0) {
-            Some(bessel_jy_large_order(v, x).unwrap_or_else(|| {
-                let (h, _) = amos1(amos_hankel::<1>, c64(x, 0.0), v, 2);
-                let C64 { re, im } = h * C64::cis(x);
-                (re, im)
-            }))
-        } else if v >= LARGE_ORDER_MIN_V && debye_is_accurate(v, x) {
-            Some(bessel_jy_debye(v, x))
-        } else {
-            None
-        };
-        if let Some((j, y)) = jy {
-            let (s, c) = (cephes_sinpi(v), cephes_cospi(v));
-            let mut value = c64((3.0 * c) * j - s * y, s * j - c * y);
-            if kode == 2 {
-                value *= C64::cis(-x);
-            }
-            return if sign < 0 { rotate(value, -v) } else { value };
+    if m == 2 && cut && z.is_real() && x <= AMOS_MAX_ORDER && x > 2.0 * max_order.max(1.0) {
+        let (j, y) = bessel_jy_large_order(v, x).unwrap_or_else(|| {
+            let (h, _) = amos1(amos_hankel::<1>, c64(x, 0.0), v, 2);
+            let C64 { re, im } = h * C64::cis(x);
+            (re, im)
+        });
+        let (s, c) = (cephes_sinpi(v), cephes_cospi(v));
+        let mut value = c64((3.0 * c) * j - s * y, s * j - c * y);
+        if kode == 2 {
+            value *= C64::cis(-x);
         }
+        return if sign < 0 { rotate(value, -v) } else { value };
     }
     let axis = hankel_axis_coefficients(v, z, kode, m, sign < 0);
     let jy = axis.and_then(|_| bessel_jy_large_order(v, x));
@@ -2826,7 +2818,7 @@ pub fn bessel_j_jprime_zeros<const N: usize>() -> ([f64; N], [u32; N], [u32; N],
 #[inline]
 pub fn hankel_1<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
     let z: Complex<f64> = z.into();
-    z.via(|z| cyl_hankel_c64(v, z, 1, 1))
+    z.via(|z| cyl_hankel_c64(v, z, 1, 1, v.abs()))
 }
 
 /// Exponentially scaled Hankel function of the first kind, $e^{-iz} H_v^{(1)}(z)$
@@ -2863,8 +2855,12 @@ pub fn hankel_1e<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 #[must_use]
 #[inline]
 pub fn hankel_2<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
-    let z: Complex<f64> = z.into();
-    z.via(|z| cyl_hankel_c64(v, z, 1, 2))
+    hankel_2_with_max_order(v, z.into(), v.abs())
+}
+
+#[inline]
+pub(crate) fn hankel_2_with_max_order(v: f64, z: Complex<f64>, max_order: f64) -> Complex<f64> {
+    z.via(|z| cyl_hankel_c64(v, z, 1, 2, max_order))
 }
 
 /// Exponentially scaled Hankel function of the second kind, $e^{iz} H_v^{(2)}(z)$
