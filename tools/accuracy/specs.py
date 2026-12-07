@@ -5366,6 +5366,7 @@ add(
 
 section("Bessel functions")
 negative_bessel = D(Int(-100, 100), LU(0.1, 700, -1), n=2000)
+real_hankel = D(U(-50, 50), LU(1e-3, 1e3, 0), n=2000)
 bessel_turning_point = D(
     sampler=lambda r: (v := r.uniform(20, 1000), v + r.uniform(-3, 3) * math.cbrt(v)),
     label="v in [20, 1000], x = v + t cbrt(v), t in [-3, 3]",
@@ -5417,6 +5418,7 @@ for f, r, note in [
             "v x",
             lambda v, x, r=r: r(v, x, 0),
             D(Int(-2, 2), LU(0.5, 20, 0), n=2000),
+            real_hankel,
             cpp=False,
             complex=True,
         )
@@ -5640,6 +5642,7 @@ for f, r in [("hankel_1_prime", c_hankel1p), ("hankel_2_prime", c_hankel2p)]:
         "v x n",
         lambda v, x, n, r=r: r(v, x, 0, n),
         D(Int(-2, 2), LU(0.5, 20, 0), Int(1, 3), n=2000),
+        D(*real_hankel.dists, Int(1, 3), n=real_hankel.n),
         cpp=False,
         complex=True,
     )
