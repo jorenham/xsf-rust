@@ -132,8 +132,13 @@ fn test_rgamma_f64_near_overflow() {
     assert_eq!(xsf::rgamma(-173.5), f64::INFINITY);
 }
 
-xsref::tests! {
-    test_rgamma_c64: "rgamma", "cd-cd", |x| xsf::rgamma(c64(x[0], x[1]));
+#[test]
+fn test_rgamma_c64() {
+    xsref::test("rgamma", "cd-cd", |x| xsf::rgamma(c64(x[0], x[1])));
+    // Arb
+    let (x, y, re, im) = (90.0, 725.0, 1.105_302_165_019_587_2e238, -5.325_580_622_568_477e237);
+    let w = xsf::rgamma(c64(x, y));
+    xsref::np_assert_allclose!([w.re, w.im], [re, im], rtol = 2e-14);
 }
 
 #[test]

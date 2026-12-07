@@ -4,7 +4,15 @@ use crate::{DENORM_MIN, ONE_BELOW, assert_inverse_probability, assert_special_va
 
 xsref::tests! {
     test_gamma_f64: "gamma", "d-d", |x| xsf::gamma(x[0]);
-    test_gamma_c64: "gamma", "cd-cd", |x| xsf::gamma(c64(x[0], x[1]));
+}
+
+#[test]
+fn test_gamma_c64() {
+    xsref::test("gamma", "cd-cd", |x| xsf::gamma(c64(x[0], x[1])));
+    // Arb
+    let (x, y, re, im) = (90.0, 725.0, 7.342_683_274_258_476e-239, 3.537_860_776_953_751e-239);
+    let w = xsf::gamma(c64(x, y));
+    xsref::np_assert_allclose!([w.re, w.im], [re, im], rtol = 2e-14);
 }
 
 #[test]

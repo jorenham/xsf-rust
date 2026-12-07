@@ -512,6 +512,51 @@ impl DoubleDouble {
         }
     }
 
+    /// `atan(self)` for `0 <= self <= 1`.
+    fn atan_reduced(self) -> Self {
+        const NEG_ONE_THIRD: DoubleDouble = DoubleDouble {
+            hi: -1.0 / 3.0,
+            lo: -1.850_371_707_708_594e-17,
+        };
+        let j = (8.0 * self.hi).round();
+        let t0 = j / 8.0;
+        let r = (self - t0).div_corrected(self * Self::new(t0) + 1.0);
+        let r2 = r.square();
+        // Keep the cubic in double-double. Since |r| <= 1/16, the f64 tail starts below 2^-22.
+        let tail = (2..=8)
+            .rev()
+            .fold(0.0, |s, k| 1.0 / f64::from(2 * k + 1) - r2.hi * s);
+        let correction = r * r2 * NEG_ONE_THIRD + r.hi * r2.hi * r2.hi * tail;
+        ATAN_EIGHTHS[j as usize] + (r + correction)
+    }
+
+    #[inline]
+    fn div_corrected(self, rhs: Self) -> Self {
+        let q = self.hi / rhs.hi;
+        let (p, err) = two_prod(q, rhs.hi);
+        Self::new(q) + ((self.hi - p) + (self.lo - err - q * rhs.lo)) / rhs.hi
+    }
+
+    /// `atan2(self, x)` for bounded finite inputs with `|self| >= 32`.
+    pub(crate) fn atan2_stirling(self, x: Self) -> Self {
+        let (a, b) = (x.abs(), self.abs());
+        let angle = if b > a {
+            FRAC_PI_2_DD - a.div_corrected(b).atan_reduced()
+        } else {
+            b.div_corrected(a).atan_reduced()
+        };
+        let angle = if x.hi.is_sign_negative() {
+            FRAC_PI_2_DD.mul_pwr2(2.0) - angle
+        } else {
+            angle
+        };
+        if self.hi.is_sign_negative() {
+            -angle
+        } else {
+            angle
+        }
+    }
+
     /// `(sin(self), cos(self))`
     pub(crate) fn sin_cos(self) -> (f64, f64) {
         let (s, c) = self.hi.sin_cos();

@@ -20,10 +20,11 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
+use crate::ln_dd;
 use crate::utils::{LN_PI, LN_SQRT_TAU, is_nonpos_int, neg_if_odd, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, frexp_f64};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LN_SQRT_2PI_DD, LOG2, frexp_f64};
 use crate::xsf::complex::Num;
 use crate::xsf::digamma::negative_real_psi_sign;
 
@@ -231,6 +232,59 @@ fn rgamma_magnitude_overflows(z: C64, log_magnitude: f64) -> bool {
     y * arg - x * log_r_minus_one > limit
 }
 
+// Use double-double once rounding the Stirling phase can cost several bits.
+pub(super) const STIRLING_MIN_HEIGHT: f64 = 32.0;
+// Bound the compensated phase. Larger coordinates use the loggamma fallback.
+const STIRLING_MAX_COORDINATE: f64 = pow2(20);
+// Leave margin above MAXLOG - MINLOG for rounding and the omitted Stirling terms.
+const LOG_MAGNITUDE_CUTOFF: f64 = 1500.0;
+
+fn stirling_dd(z: C64) -> (Dd, Dd) {
+    let (x, y) = (Dd::new(z.re), Dd::new(z.im));
+    let log_r = ln_dd(x * x + y * y).mul_pwr2(0.5);
+    let arg = y.atan2_stirling(x);
+    let rz = 1.0 / z;
+    // At |z| >= 32 the two highest terms are below binary64 rounding error.
+    let tail = rz * (rz * rz).evalpoly(&STIRLING_COEFFS[2..]);
+    let xm = x - 0.5;
+    let log_abs = Dd::dot([(xm, log_r), (-y, arg), (-x, Dd::ONE)]) + LN_SQRT_2PI_DD + tail.re;
+    let phase = Dd::dot([(y, log_r - 1.0), (xm, arg)]) + tail.im;
+    (log_abs, phase)
+}
+
+// Unlike in xsf, carry the Stirling residuals into the exponential.
+pub(super) fn exp_stirling<const RECIPROCAL: bool>(z: C64) -> Option<C64> {
+    if !z.is_finite() || z.linf_norm() > STIRLING_MAX_COORDINATE {
+        return None;
+    }
+    let logz = z.ln();
+    let estimate = (z.re - 0.5) * logz.re - z.im * logz.im - z.re;
+    if estimate.abs() > LOG_MAGNITUDE_CUTOFF {
+        return None;
+    }
+    let (log_abs, phase) = stirling_dd(z);
+    // The coordinate cap gives |phase.lo| < 2^-28, so sin(lo) rounds to lo and cos(lo) to 1.
+    let (sin, cos) = phase.hi.sin_cos();
+    let (sin, cos) = (sin + cos * phase.lo, cos - sin * phase.lo);
+    let (log_abs, rotation) = if RECIPROCAL {
+        (-log_abs, c64(cos, -sin))
+    } else {
+        (log_abs, c64(cos, sin))
+    };
+    Some(exp_stirling_polar(log_abs, rotation))
+}
+
+fn exp_stirling_polar(log_abs: Dd, rotation: C64) -> C64 {
+    const LN_MIN_NORMAL: f64 = (f64::MIN_EXP - 1) as f64 * core::f64::consts::LN_2;
+    const SCALE_EXPONENT: i32 = f64::MAX_EXP / 2;
+    if log_abs.hi < LN_MIN_NORMAL {
+        // Defer subnormal rounding until after applying the rotation.
+        let scaled = log_abs + f64::from(SCALE_EXPONENT) * LOG2;
+        return pow2(-SCALE_EXPONENT) * (rotation * (1.0 + scaled.lo)).mul_exp(scaled.hi);
+    }
+    (rotation * (1.0 + log_abs.lo)).mul_exp(log_abs.hi)
+}
+
 /// `exp(w)` for `w = +-loggamma(z)`, with only the magnitude where the computed `Im(w)` is
 /// non-finite
 pub(crate) fn exp_loggamma(w: C64, z: C64) -> C64 {
@@ -323,6 +377,11 @@ fn crgamma(z: C64) -> C64 {
         if re.abs() >= 2.0 * f64::MIN_POSITIVE {
             return c64(re, im);
         }
+    }
+    if z.im.abs() >= STIRLING_MIN_HEIGHT
+        && let Some(value) = exp_stirling::<true>(z)
+    {
+        return value;
     }
     // Unlike in xsf, keep only the magnitude where the computed Im(log Gamma) is non-finite, and
     // exp(-log Gamma) where Re(log Gamma) = +inf.
