@@ -2199,6 +2199,18 @@ fn hyp2f1_pfaff_pole_retry(
                 return value;
             }
         }
+        // Unlike in xsf, check a cancelling tail near the smallest convergent center.
+        if c < b && a.abs() < -b {
+            // For s <= 1/2, convergence needs 2s (|z|^2 - Re z) > |z|^2 - 1.
+            let r2 = z.norm_sqr();
+            let center = ((r2 - 1.0) / (2.0 * (r2 - z.re)) + 1.0 / 16.0).max(0.0);
+            if let Some(check) = centered_series(a, b, c, z, center, None)
+                && (check.accurate()
+                    || value.is_finite() && (check.value - value).norm() > 2.0 * check.error)
+            {
+                return check.keep_if_close(value);
+            }
+        }
         // Unlike in xsf, check a lossy Pfaff transform with the Gauss series past the pole.
         gauss_pole_retry(a, b, c, z, value)
     }
@@ -2316,7 +2328,12 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
         let accurate = best.is_accurate();
         let value = continued.unwrap_or(if accurate { best.value } else { pfaff.value });
         // Unlike in xsf, check a lossy negative-upper Pfaff sum in the other parameter.
-        let lossy_negative = a < c && c < 0.0 && 0.0 < b && b <= 1.0 && needs_continuation;
+        // |b| <= 1 enables the centered tail bound, and |b| < -a makes it sum in b.
+        let unresolved = !accurate && continued.is_none();
+        let lossy_negative = c < 0.0
+            && needs_continuation
+            && ((a < c && 0.0 < b && b <= 1.0)
+                || (unresolved && c < a && b.abs() < -a && b.abs() <= 1.0));
         let used_negative = negative.is_some() && (accurate || continued.is_some());
         // A direct stop before the pole can warrant checking the alternate transform.
         let before_pole = last <= m;
@@ -2331,22 +2348,12 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
                         tiny_pole_rounding(subtrahend, c, m)
                     }
             });
-        let mut checked = value;
         if pole_retry || lossy_negative {
             let direct_stop =
                 (before_pole && !used_negative && continued.is_none()).then_some(last);
-            checked =
-                hyp2f1_pfaff_pole_retry((a, b), c, z, z_pfaff, value, direct_stop, !pole_retry);
+            return hyp2f1_pfaff_pole_retry((a, b), c, z, z_pfaff, value, direct_stop, !pole_retry);
         }
-        let unresolved = !value.is_finite() || !accurate && checked == value;
-        // Unlike in xsf, retry the cancelled sum in the smaller upper within the centered bound.
-        if unresolved && continued.is_none() && c < a && b.abs() <= 1.0 && b.abs() < -a {
-            let swapped = hyp2f1_pfaff(b, a, c, z);
-            if swapped.is_finite() {
-                return swapped;
-            }
-        }
-        return checked;
+        return value;
     }
     // Unlike in xsf, evaluate the Pfaff prefactor without rounding |1-z| first.
     let power = pfaff_power(a, z);

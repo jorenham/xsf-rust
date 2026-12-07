@@ -276,6 +276,31 @@ fn test_hyp2f1_pfaff_inexact_upper_near_pole() {
         let values = [xsf::hyp2f1(a, b, c, z), xsf::hyp2f1(b, a, c, z)];
         np_assert_allclose!(values, [expected; 2], rtol = rtol);
     }
+
+    // A finite partial sum can miss the tail. Compare each order with Arb at the binary64 inputs.
+    for (a, b, c, z, expected, tolerances) in [
+        (
+            -40.25,
+            1.0,
+            -40.375,
+            c64(-0.125, 1.0625),
+            c64(-1.790_782_400_788_433_4, -0.500_223_630_547_662_6),
+            [2e-14; 2],
+        ),
+        (
+            -38.75,
+            0.5,
+            -40.0 - 2.0_f64.powi(-44),
+            c64(-0.0625, 0.875),
+            c64(8_737_307.639_786_52, -2_245_517.671_261_274_7),
+            [2e-11, 2e-14],
+        ),
+    ] {
+        for ((a, b), tolerance) in [(a, b), (b, a)].into_iter().zip(tolerances) {
+            let actual = xsf::hyp2f1(a, b, c, z);
+            assert!((actual - expected).norm() <= tolerance * expected.norm(), "{actual}");
+        }
+    }
 }
 
 #[test]
