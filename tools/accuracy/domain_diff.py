@@ -6,10 +6,10 @@ distributions map into the domain; repeated inputs count once. A sampler that ru
 coordinates of its point (e.g. when it rejects draws) draws pseudo-randomly instead. The inputs
 of each domain are cached in `.cache/domain-diff/`, keyed by the sources and versions that
 the sampling depends on, as some samplers are slow (e.g. those that compute by mpmath). With
-`--affected`, changes to the crate's manifest or build script, or to the dump's manifest
-or lockfile, select all specs. Source changes select the specs that depend on changed files
-of `src/` (see `affected.py`). `--shard K/N` takes the K-th of N interleaved parts of the
-selected specs, with the same inputs per domain as the full selection.
+`--affected`, changes to the root manifest or build script, or to the dump's manifest,
+lockfile, Rust sources or build script, select all specs. Changes under `src/` select the
+specs that depend on the changed files (see `affected.py`). `--shard K/N` takes the K-th of N
+interleaved parts of the selected specs, with the same inputs per domain as the full selection.
 
 Both revisions are evaluated with the dump programs of `fuzz_diff.py`. The references (as
 `fuzz_diff.ref`) of all inputs whose results differ and are of (a) or (b), and of a sample of at
@@ -680,6 +680,8 @@ def affected_names(base: str, head: str | None) -> set[str]:
         "build.rs",
         "tools/accuracy/Cargo.toml",
         "tools/accuracy/Cargo.lock",
+        "tools/accuracy/src",
+        "tools/accuracy/build.rs",
     )
     # Include both sides of renames and untracked files in the working tree.
     git = ["git", "-C", str(accuracy.ROOT)]
@@ -703,7 +705,8 @@ def main() -> None:
     ap.add_argument(
         "--affected",
         action="store_true",
-        help="select specs affected by changes since --base; select all for dump build changes",
+        help="select specs affected by src/ changes since --base; select all for root"
+        " Cargo.toml or build.rs, or tools/accuracy/{Cargo.toml,Cargo.lock,src/,build.rs}",
     )
     ap.add_argument(
         "--points",
@@ -749,7 +752,7 @@ def main() -> None:
     chosen = [s for s in specs.SPECS if not only or only & {s.name, s.func}]
     if opts.affected:
         names = affected_names(opts.base, opts.head)
-        chosen = [s for s in chosen if names & {s.name, s.func}]
+        chosen = [s for s in chosen if s.func in names]
         if not chosen:
             print("no function is affected")
             sys.exit(0)

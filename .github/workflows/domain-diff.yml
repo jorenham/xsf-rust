@@ -36,7 +36,8 @@ jobs:
         # Keep these paths in sync with tools/accuracy/domain_diff.py.
         run: |
           git diff --quiet --no-renames HEAD^1 HEAD -- \
-            src Cargo.toml build.rs tools/accuracy/Cargo.toml tools/accuracy/Cargo.lock ||
+            src Cargo.toml build.rs tools/accuracy/Cargo.toml tools/accuracy/Cargo.lock \
+            tools/accuracy/src tools/accuracy/build.rs ||
             echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - if: steps.inputs.outputs.changed
