@@ -512,6 +512,7 @@ fn assert_seq<T: Copy + Debug>(
 ) where
     [T; 2]: TestOutput,
 {
+    assert_eq!(dv.len(), dp.len(), "{input:?}");
     assert_eq!((y.len(), yp.len()), (dv.len(), dp.len()), "{input:?}");
     for k in 0..dv.len() {
         xsref::assert_close([y[k], yp[k]], [dv[k], dp[k]], rtol, (&input, k));
