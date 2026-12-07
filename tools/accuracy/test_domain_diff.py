@@ -75,9 +75,27 @@ class TestDomainDiff(unittest.TestCase):
         gate_paths = gate.split(" -- ", 1)[1].replace("\\\n", "").split()
         self.assertCountEqual(pathspecs, gate_paths)
 
+    def test_failed_chunk_reruns_serially(self) -> None:
+        lines: list[fuzz_diff.Line] = [("cbrt", (float(i),)) for i in range(4)]
+
+        def evaluate(
+            _: Path, part: list[fuzz_diff.Line]
+        ) -> list[fuzz_diff.Value] | str:
+            return [x[0] for _, x in part] if part == lines else "timeout"
+
+        with mock.patch.object(fuzz_diff, "evaluate", side_effect=evaluate):
+            result = domain_diff.evaluate("base", Path("base"), lines, 2)
+        self.assertEqual(result, [0.0, 1.0, 2.0, 3.0])
+
+    def test_shards_ignore_order(self) -> None:
+        chosen = list(specs.BY_NAME.values())
+        self.assertEqual(
+            domain_diff.shards(chosen, 6), domain_diff.shards(chosen[::-1], 6)
+        )
+
     def test_isolated_large_regression(self) -> None:
         base, head = Path("base"), Path("head")
-        opts = Namespace(phase="accuracy", points=1, seed="0", max_refs=1)
+        opts = Namespace(phase="accuracy", points=1, seed="0", max_refs=1, jobs=1)
         outputs: dict[Path, list[fuzz_diff.Value]] = {}
 
         def evaluate(exe: Path, _: list[fuzz_diff.Line]) -> list[fuzz_diff.Value]:
@@ -85,7 +103,6 @@ class TestDomainDiff(unittest.TestCase):
 
         with (
             ThreadPool(1) as pool,
-            mock.patch.object(domain_diff, "sample", return_value=[(1.0,)]),
             mock.patch.object(fuzz_diff, "evaluate", side_effect=evaluate),
             mock.patch.object(domain_diff, "references") as references,
         ):
@@ -109,7 +126,7 @@ class TestDomainDiff(unittest.TestCase):
                     outputs.update({base: [b], head: [h]})
                     references.return_value = [ref] if repr(b) != repr(h) else []
                     result = domain_diff.compare(
-                        specs.BY_NAME["cbrt"], [base, head], pool, opts
+                        specs.BY_NAME["cbrt"], [[(1.0,)]], [base, head], pool, opts
                     )
                     self.assertEqual(result.failed, bool(flags))
                     self.assertEqual(result.inconclusive, ref == "timeout")
@@ -130,12 +147,14 @@ class TestDomainDiff(unittest.TestCase):
                     n = len(spec.domains)
                     outputs.update({base: [1.0] * n, head: [h] * n})
                     references.return_value = [REF]
-                    result = domain_diff.compare(spec, [base, head], pool, opts)
+                    result = domain_diff.compare(
+                        spec, [[(1.0,)] for _ in range(n)], [base, head], pool, opts
+                    )
                     self.assertEqual(result.rows[0][-1], flags)
 
     def test_unsupported_call_skips_only_its_domain(self) -> None:
         base, head = Path("base"), Path("head")
-        opts = Namespace(phase="accuracy", points=1, seed="0", max_refs=1)
+        opts = Namespace(phase="accuracy", points=1, seed="0", max_refs=1, jobs=1)
         spec = specs.BY_NAME["bessel_j_seq#real"]
 
         def evaluate(
@@ -147,11 +166,12 @@ class TestDomainDiff(unittest.TestCase):
 
         with (
             ThreadPool(1) as pool,
-            mock.patch.object(domain_diff, "sample", return_value=[(1.0, 1.0, 0.0)]),
             mock.patch.object(fuzz_diff, "evaluate", side_effect=evaluate),
             mock.patch.object(domain_diff, "references", return_value=[REF]),
         ):
-            result = domain_diff.compare(spec, [base, head], pool, opts)
+            result = domain_diff.compare(
+                spec, [[(1.0, 1.0, 0.0)]] * 3, [base, head], pool, opts
+            )
         self.assertTrue(result.failed)
         self.assertTrue(result.inconclusive)
         self.assertEqual(result.rows[0][-1], "e")
@@ -162,8 +182,8 @@ class TestDomainDiff(unittest.TestCase):
 
     def test_reference_sample_is_stable(self) -> None:
         base, head = Path("base"), Path("head")
-        opts = Namespace(phase="accuracy", points=16, seed="0", max_refs=4)
-        inputs = [(float(i),) for i in range(16)]
+        opts = Namespace(phase="accuracy", points=16, seed="0", max_refs=4, jobs=1)
+        inputs: list[accuracy.Args] = [(float(i),) for i in range(16)]
         outputs: dict[Path, list[fuzz_diff.Value]] = {base: [1.0] * len(inputs)}
 
         def evaluate(exe: Path, _: list[fuzz_diff.Line]) -> list[fuzz_diff.Value]:
@@ -176,7 +196,6 @@ class TestDomainDiff(unittest.TestCase):
 
         with (
             ThreadPool(1) as pool,
-            mock.patch.object(domain_diff, "sample", return_value=inputs),
             mock.patch.object(fuzz_diff, "evaluate", side_effect=evaluate),
             mock.patch.object(
                 domain_diff, "references", side_effect=references
@@ -190,7 +209,7 @@ class TestDomainDiff(unittest.TestCase):
                     ]
                     outputs[head][0] = 1 + 10 * STEP
                     result = domain_diff.compare(
-                        specs.BY_NAME["cbrt"], [base, head], pool, opts
+                        specs.BY_NAME["cbrt"], [inputs], [base, head], pool, opts
                     )
                     self.assertEqual(
                         get_refs.call_args.args[1], [inputs[i] for i in sampled]

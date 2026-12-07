@@ -116,7 +116,7 @@ def test_zero_subnormal_rounding() -> None:
 def domain_row(line: Line, base: complex, head: complex, ref: Ref | str) -> list[str]:
     name, args = line
     spec = specs.BY_NAME[name]
-    opts = argparse.Namespace(seed=0, points=1, phase="accuracy", max_refs=1)
+    opts = argparse.Namespace(seed=0, points=1, phase="accuracy", max_refs=1, jobs=1)
     outputs = {"base": base, "head": head}
 
     def evaluate(side: str, *_: object) -> list[complex]:
@@ -124,12 +124,12 @@ def domain_row(line: Line, base: complex, head: complex, ref: Ref | str) -> list
 
     with (
         ThreadPool(1) as pool,
-        mock.patch.object(dd, "sample", return_value=[args]),
         mock.patch.object(dd, "evaluate", evaluate),
         mock.patch.object(dd, "references", return_value=[ref]),
     ):
         cmp = dd.compare(
             replace(spec, domains=spec.domains[:1]),
+            [[args]],
             [Path("base"), Path("head")],
             pool,
             opts,
@@ -433,10 +433,12 @@ def test_none_nan_change() -> None:
         assert fd.judge(b[0], h[0], fd.REJECTED)[0] == "regressed"
         assert fd.judge(h[0], b[0], fd.REJECTED)[0] == "improved"
 
-        pool = mock.Mock(**{"starmap.return_value": [[PFQ_ARGS]]})
-        opts = argparse.Namespace(seed=0, points=1, phase="accuracy", max_refs=0)
-        forward = dd.compare(spec, exes, pool, opts)
-        reverse = dd.compare(spec, exes[::-1], pool, opts)
+        pool = mock.Mock()
+        opts = argparse.Namespace(
+            seed=0, points=1, phase="accuracy", max_refs=0, jobs=1
+        )
+        forward = dd.compare(spec, [[PFQ_ARGS]], exes, pool, opts)
+        reverse = dd.compare(spec, [[PFQ_ARGS]], exes[::-1], pool, opts)
         assert forward.failed and forward.rows[0][-1] == "f"
         assert forward.rows[0][3:5] == ["0", "0"]
         assert [line.split("\t")[-1] for _, line in forward.flagged] == ["None -> NaN"]
