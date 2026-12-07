@@ -796,12 +796,18 @@ xsref::tests! {
 
 #[test]
 fn test_tukeylambdacdf_small_p_or_lambda() {
-    // mpmath; the first is ill-conditioned (condition number ~2600)
+    // mpmath for the first four rows; the first has condition number ~2600.
     for (x, lambda, expected, tol) in [
         (-4.687_066_523_927_919_4, 0.212_969_479_099_442_08, 1.287_389_454_410_983_2e-13, 1e-12),
         (-20.0, 9e-5, 2.024_340_980_204_265e-9, 1e-14),
         (-20.0, -9e-5, 2.098_545_034_667_178_4e-9, 1e-14),
         (3.0, 5e-5, 0.952_584_620_711_382_7, 1e-15),
+        // Arb, for the exact f64 inputs.
+        (-2.0 / 3.0, 1.5, 3.700_743_400_408_518_5e-17, 1e-14),
+        (-3.33, 0.3, 9.999_999_000_000_648e-11, 1e-14),
+        (-7e-16, 1.25e15, 1.068_251_140_996_180_5e-16, 1e-14),
+        ((-7e-16_f64).next_up(), 1.25e15, 1.068_251_140_996_181_7e-16, 1e-14),
+        (-5e-309, 1e308, 6.931_471_805_599_45e-309, 1e-14),
     ] {
         let rel = (xsf::tukeylambdacdf(x, lambda) - expected).abs() / expected.abs();
         assert!(rel < tol, "tukeylambdacdf({x}, {lambda}): rel = {rel:e}");

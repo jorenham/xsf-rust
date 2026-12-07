@@ -12,18 +12,26 @@
 const TUKEY_SMALLVAL: f64 = 1e-4;
 const TUKEY_EPS: f64 = 1.0e-18;
 const TUKEY_MAXCOUNT: i32 = 60;
+const TUKEY_SHIFT: f64 = 7.0 / 8.0;
 
 pub(crate) fn tukeylambdacdf(x: f64, lmbda: f64) -> f64 {
     if x.is_nan() || lmbda.is_nan() {
         return f64::NAN;
     }
 
-    let mut xeval = 1.0 / lmbda;
+    let bound = 1.0 / lmbda;
+    let delta = x.mul_add(lmbda, 1.0);
     if lmbda > 0.0 {
-        if x <= (-xeval) {
+        // Unlike in xsf, use the fused support distance for negative x and normal lambda.
+        let below = if x < 0.0 && lmbda >= f64::MIN_POSITIVE {
+            delta <= 0.0
+        } else {
+            x <= -bound
+        };
+        if below {
             return 0.0;
         }
-        if x >= xeval {
+        if x >= bound {
             return 1.0;
         }
     }
@@ -50,16 +58,30 @@ pub(crate) fn tukeylambdacdf(x: f64, lmbda: f64) -> f64 {
     while (f64::from(count) < f64::from(TUKEY_MAXCOUNT) - pmid.log2())
         && ((pmid - plow).abs() > TUKEY_EPS * pmid)
     {
-        xeval = if lmbda.abs() < TUKEY_SMALLVAL {
-            // Unlike in xsf, without the cancellation of p^lambda - (1-p)^lambda for small lambda
-            ((lmbda * pmid.ln()).exp_m1() - (lmbda * (-pmid).ln_1p()).exp_m1()) / lmbda
+        let log_power = lmbda * (-pmid).ln_1p();
+        let (xeval, target) = if lmbda.abs() < TUKEY_SMALLVAL {
+            // Unlike in xsf, use exp_m1 to avoid cancellation for small lambda.
+            (((lmbda * pmid.ln()).exp_m1() - log_power.exp_m1()) / lmbda, x)
         } else {
-            (pmid.powf(lmbda) - (1.0 - pmid).powf(lmbda)) / lmbda
+            let power = pmid.powf(lmbda);
+            // Unlike in xsf, shift at 7/8 of the lower bound, leaving at most 1/8.
+            // Base the choice on p to keep each comparison monotone in x.
+            let shifted = if power <= 1.0 - TUKEY_SHIFT && log_power >= TUKEY_SHIFT.ln() {
+                power - log_power.exp_m1()
+            } else {
+                f64::INFINITY
+            };
+            if shifted <= 1.0 - TUKEY_SHIFT {
+                (shifted, delta)
+            } else {
+                // Unlike in xsf, preserve small p when evaluating (1 - p)^lambda.
+                ((power - log_power.exp()) / lmbda, x)
+            }
         };
-        if xeval == x {
+        if xeval == target {
             return pmid;
         }
-        if xeval > x {
+        if xeval > target {
             phigh = pmid;
             pmid = f64::midpoint(pmid, plow);
         } else {

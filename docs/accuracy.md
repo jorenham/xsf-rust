@@ -904,8 +904,8 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
 </thead>
 <tbody>
-<tr><td><code>tukeylambdacdf</code></td><td>x ∈ [−5, 5]<br>λ ∈ [−2, 2]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.5e-12</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap>❗<samp>6.1e-06</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap>99.6%</td></tr>
-<tr><td><code>tukeylambdacdf</code></td><td>λ ∈ [0.3, 1.3]<br>x up to 100 ulps above −1/λ</td><td align="right" nowrap>2,000</td><td align="right" nowrap>❗<b><samp>1.0e+00</samp></b></td><td align="right" nowrap>❗<b><samp>6.7e-03</samp></b></td><td align="right" nowrap>❗<samp>6.8e+31</samp></td><td align="right" nowrap>❗<samp>8.1e+03</samp></td><td align="right" nowrap>41.9%</td></tr>
+<tr><td><code>tukeylambdacdf</code></td><td>x ∈ [−5, 5]<br>λ ∈ [−2, 2]</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>1.9e-14</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap>❗<samp>6.1e-06</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap>91.2%</td></tr>
+<tr><td><code>tukeylambdacdf</code></td><td>λ ∈ [0.3, 1.3]<br>x up to 100 ulps above −1/λ</td><td align="right" nowrap>2,000</td><td align="right" nowrap><b><samp>5.0e-16</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap>❗<samp>6.8e+31</samp></td><td align="right" nowrap>❗<samp>8.1e+03</samp></td><td align="right" nowrap>0.0%</td></tr>
 </tbody>
 </table>
 
