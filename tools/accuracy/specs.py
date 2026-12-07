@@ -2995,25 +2995,25 @@ def _has_nonpos_int(*v):
     return any(u == int(u) <= 0 for u in v)
 
 
-HYP2F1_NEG_X: Final = LU(10, 1e8, -1)
+HYP2F1_FAR_NEG_X: Final = LU(10, 1e8, -1)
 HYP2F1_CUT_RE: Final = U(0.9, 2)
-HYP2F1_CUT_K: Final = LU(1, 15)
+HYP2F1_CUT_IM: Final = LU(1e-15, 0.1, 0)
 
 
 def r_hyp2f1(a, b, c, x):
     # mpmath's hyp2f1 can be far off for large parameters (mpmath/mpmath#1216), so for x <= 0.95
     # sum the series directly (for x < 0 the series of the Pfaff transformation in x / (x - 1),
-    # DLMF 15.8.1), with 20 more digits than it loses to cancellation, up to 300 digits (else use
-    # Arb).
+    # DLMF 15.8.1), with 20 more digits than it loses to cancellation, up to 300 digits. Use Arb
+    # beyond that or for far-negative x.
     if x == 1:
         return _pfq_at_one(*_cancel((a, b), (c,)))
-    if x <= -HYP2F1_NEG_X.lo:
+    if x <= -HYP2F1_FAR_NEG_X.lo and not _has_nonpos_int(a, b):
         value = _arb("hyp2f1", a, b, c, x)
         if not mp.isfinite(value):
             raise NoConvergence
         return value
     w = x / (x - 1) if x < 0 else x
-    if w > 0.95 or a == int(a) <= 0 or b == int(b) <= 0 or c == int(c) <= 0:
+    if w > 0.95 or _has_nonpos_int(a, b, c):
         with wdps(20):
             return mp.hyp2f1(a, b, c, x, maxterms=10**6)
     extra = 20
@@ -4260,7 +4260,11 @@ def c_hyp1f1(a, b, re, im):
 
 
 def c_hyp2f1(a, b, c, re, im):
-    if HYP2F1_CUT_RE.lo <= re <= HYP2F1_CUT_RE.hi and 0 < abs(im) <= 0.1:
+    if (
+        HYP2F1_CUT_RE.lo <= re <= HYP2F1_CUT_RE.hi
+        and 0 < abs(im) <= HYP2F1_CUT_IM.hi
+        and not _has_nonpos_int(a, b)
+    ):
         value = _acb(flint.acb.hypgeom_2f1, mp.mpc(re, im), a, b, c)
         if not mp.isfinite(value):
             raise NoConvergence
@@ -8744,34 +8748,46 @@ add(
     note="arb zernike",
 )
 
-HYP_OFFSET: Final = LU(1e-10, 1e-2, 0)
+HYP_DELTA: Final = LU(1e-10, 1e-2, 0)
+
+
+def correlated(
+    inputs: Domain,
+    args: str,
+    transform: Callable[..., tuple[float, ...]],
+    *relations: str,
+) -> Domain:
+    """Transform sampled inputs, describing their ranges and the output relations."""
+    names = args.split()
+    pretty = [nobreak(s.replace("-", MINUS).replace("<=", "\u2264")) for s in relations]
+    return D(
+        sampler=lambda r: transform(r, *inputs.sample(r)),
+        label=", ".join((*relations, inputs.desc(names))),
+        pretty="<br>".join((*pretty, inputs.pretty(names))),
+        n=inputs.n,
+        note=inputs.note,
+    )
 
 
 def hyp1f1_terminating(args: str, dist: U, n: int, *, adjacent: bool) -> Domain:
-    names = args.split()
+    names = ("N d " if adjacent else "N ") + args
+    delta = (HYP_DELTA,) if adjacent else ()
+    z_dists = (dist,) * len(args.split())
 
-    def sampler(r: Random) -> tuple[float, ...]:
-        order = r.randint(0, 50)
-        m = r.randint(0, order)
-        b = -order + HYP_OFFSET.sample(r) if adjacent else -order
-        return -m, b, *(dist.sample(r) for _ in names)
+    def sample(r: Random, order: float, *tail: float) -> tuple[float, ...]:
+        a = -r.randint(0, int(order))
+        if adjacent:
+            d, *z = tail
+            return a, -order + d, *z
+        return a, -order, *tail
 
-    b = "-N + d" if adjacent else "-N"
-    label = f"a = -m, b = {b}, 0 <= m <= N <= 50 (integers)"
-    pretty = (
-        f"{nobreak(f'a = {MINUS}m, b = {b.replace("-", MINUS)}')}, "
-        + nobreak("0 \u2264 m \u2264 N \u2264 50")
-        + " (integers)"
-    )
-    if adjacent:
-        label += f", d in {HYP_OFFSET.desc()}"
-        pretty += f", {nobreak('d', IN, HYP_OFFSET.pretty())} (log)"
-    arg_domain = D(*(dist for _ in names))
-    return D(
-        sampler=sampler,
-        label=f"{label}, {arg_domain.desc(names)}",
-        pretty=f"{pretty}, {arg_domain.pretty(names)}",
-        n=n,
+    return correlated(
+        D(Int(0, 50), *delta, *z_dists, n=n),
+        names,
+        sample,
+        "a = -m",
+        "b = -N + d" if adjacent else "b = -N",
+        "0 <= m <= N (integers)",
     )
 
 
@@ -8834,33 +8850,19 @@ add(
     D(U(-10, 10), U(-10, 10), U(-10, 10), U(-1, 1), n=5000),
     D(LU(1e-3, 100, 0), LU(1e-3, 100, 0), LU(1e-3, 100, 0), U(-10, 1), n=2000),
     D(LU(1e-3, 1e3, 0), LU(1e-3, 1e3, 0), LU(1e-3, 1e3, 0), U(-10, 1), n=1000),
-    D(U(-5, 5), U(-5, 5), U(-5, 5), HYP2F1_NEG_X, n=2000, note="arb"),
-    D(
-        sampler=lambda r: (
-            r.uniform(-5, 5),
-            r.uniform(-5, 5),
-            r.randint(-10, -1) + HYP_OFFSET.sample(r),
-            r.uniform(-1, 0.95),
-        ),
-        label=f"a, b in [-5, 5], c = -j + d, j in {{1, ..., 10}}, d in {HYP_OFFSET.desc()}, "
-        "x in [-1, 0.95]",
-        pretty=f"{nobreak('a, b', IN, U(-5, 5).pretty())}, {nobreak(f'c = {MINUS}j + d')}, "
-        f"{nobreak('j', IN, Int(1, 10).pretty())}, "
-        f"{nobreak('d', IN, HYP_OFFSET.pretty())} (log), {nobreak('x', IN, U(-1, 0.95).pretty())}",
-        n=2000,
+    D(U(-5, 5), U(-5, 5), U(-5, 5), HYP2F1_FAR_NEG_X, n=2000, note="arb"),
+    correlated(
+        D(U(-5, 5), U(-5, 5), Int(-10, -1), HYP_DELTA, U(-1, 0.95), n=2000),
+        "a b j d x",
+        lambda _r, a, b, j, d, x: (a, b, j + d, x),
+        "c = j + d",
     ),
     D(Int(-30, 0), U(-5, 5), Offset(0.5, Int(0, 9)), U(-10, 1), n=2000),
-    D(
-        sampler=lambda r: (
-            a := r.uniform(-5, 5),
-            a + HYP_OFFSET.sample(r),
-            r.uniform(-5, 5),
-            r.uniform(-10, -1),
-        ),
-        label=f"a, c in [-5, 5], b = a + d, d in {HYP_OFFSET.desc()}, x in [-10, -1]",
-        pretty=f"{nobreak('a, c', IN, U(-5, 5).pretty())}, {nobreak('b = a + d')}, "
-        f"{nobreak('d', IN, HYP_OFFSET.pretty())} (log), {nobreak('x', IN, U(-10, -1).pretty())}",
-        n=2000,
+    correlated(
+        D(U(-5, 5), HYP_DELTA, U(-5, 5), U(-10, -1), n=2000),
+        "a d c x",
+        lambda _r, a, d, c, x: (a, a + d, c, x),
+        "b = a + d",
     ),
     timeout=60,
     note="zeros_c",
@@ -8998,24 +9000,20 @@ add(
     "a b c re im",
     c_hyp2f1,
     D(U(-5, 5), U(-5, 5), U(-5, 5), U(-2, 2), U(-2, 2), n=2000),
-    D(
-        sampler=lambda r: (
-            a := r.uniform(-5, 5),
-            b := r.uniform(-5, 5),
-            a + b + r.randint(-3, 3) + HYP_OFFSET.sample(r),
-            HYP2F1_CUT_RE.sample(r),
-            r.choice((-1, 1)) * 10 ** -HYP2F1_CUT_K.sample(r),
+    correlated(
+        D(
+            U(-5, 5),
+            U(-5, 5),
+            Int(-3, 3),
+            HYP_DELTA,
+            HYP2F1_CUT_RE,
+            HYP2F1_CUT_IM,
+            n=1500,
+            note="arb",
         ),
-        label=f"a, b in [-5, 5], c - a - b = j + d, j in {{-3, ..., 3}}, d in {HYP_OFFSET.desc()}, "
-        f"re in {HYP2F1_CUT_RE.desc()}, im = +-10^-k, k in {HYP2F1_CUT_K.desc()}",
-        pretty=f"{nobreak('a, b', IN, U(-5, 5).pretty())}, "
-        f"{nobreak(f'c {MINUS} a {MINUS} b = j + d')}, {nobreak('j', IN, Int(-3, 3).pretty())}, "
-        f"{nobreak('d', IN, HYP_OFFSET.pretty())} (log), "
-        f"{nobreak('Re z', IN, HYP2F1_CUT_RE.pretty())}, "
-        f"{nobreak(f'Im z = {PM}10\u207b\u1d4f')}, "
-        f"{nobreak('k', IN, HYP2F1_CUT_K.pretty())} (log)",
-        n=1500,
-        note="arb",
+        "a b j d re im",
+        lambda _r, a, b, j, d, re, im: (a, b, a + b + j + d, re, im),
+        "c - a - b = j + d",
     ),
     complex=True,
     timeout=60,
