@@ -1506,7 +1506,7 @@ fn test_stdtri_special_values() {
         |p| xsf::stdtri(2.0, p),
         4.0 * f64::EPSILON,
         &[
-            // Lower support endpoint. SciPy 1.18.1 stdtrit(2, 0) returns +inf.
+            // Support endpoints. SciPy 1.18.1 stdtrit(2, 0) returns +inf.
             (0.0, f64::NEG_INFINITY),
             (1.0, f64::INFINITY),
             // Interior neighbours from (2*p - 1)/sqrt(2*p*(1 - p)) in mpmath.

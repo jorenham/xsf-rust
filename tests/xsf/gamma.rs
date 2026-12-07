@@ -332,9 +332,8 @@ fn test_gammaln_special_values() {
         xsf::gammaln,
         0.0,
         &[
-            // NaN and positive overflow limit.
+            // NaN and positive overflow limit (-inf is pending #3124).
             (f64::NAN, f64::NAN),
-            // -inf is pending #3124.
             (f64::INFINITY, f64::INFINITY),
             // Log of the absolute value at the pole.
             (-0.0, f64::INFINITY),
