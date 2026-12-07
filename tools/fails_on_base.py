@@ -47,7 +47,10 @@ def target_dir() -> str:
 def cargo(work: str, *args: str) -> subprocess.CompletedProcess[str]:
     """Run `cargo test` of the test harness in a worktree, and print its stderr"""
     cmd = ["cargo", "test", "--all-features", "--test", "main", *args]
-    env = {**os.environ, "CARGO_TARGET_DIR": target_dir()}
+    # (not in the target or build directory of the checkout, whose tests cargo could then run with
+    # `src/` of the base)
+    target = f"{target_dir()}/fails-on-base"
+    env = {**os.environ, "CARGO_TARGET_DIR": target, "CARGO_BUILD_BUILD_DIR": target}
     proc = subprocess.run(
         cmd, check=False, cwd=work, env=env, capture_output=True, text=True
     )
