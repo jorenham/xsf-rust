@@ -1,0 +1,116 @@
+"""Tests of `diff_coverage.py`, from the repository root:
+
+python3 -m unittest discover -s tools -p 'test_diff*.py'
+"""
+
+import contextlib
+import io
+import tempfile
+import unittest
+from pathlib import Path
+
+import diff_coverage as d
+
+DIFF = """\
+diff --git a/src/a.rs b/src/a.rs
+index 1111111..2222222 100644
+--- a/src/a.rs
++++ b/src/a.rs
+@@ -2,0 +3,6 @@ fn f() {
++    if x < 0.0 {
++        // a comment
++        return g(x);
++    }
++    let y = 1.0;
++    let z = 2.0;
+@@ -10 +16 @@ fn f() {
+-    old()
++    new()
+diff --git a/src/b.rs b/src/b.rs
+deleted file mode 100644
+--- a/src/b.rs
++++ /dev/null
+@@ -1 +0,0 @@
+-fn b() {}
+"""
+
+LCOV = """\
+SF:/repo/src/a.rs
+DA:3,0
+DA:5,0
+DA:7,1
+DA:8,0
+DA:16,0
+DA:16,2
+end_of_record
+SF:/elsewhere/src/a.rs
+DA:7,0
+end_of_record
+"""
+
+
+class TestDiffCoverage(unittest.TestCase):
+    def test_added_lines(self) -> None:
+        added = d.added_lines(DIFF)
+        self.assertEqual(list(added["src/a.rs"]), [3, 4, 5, 6, 7, 8, 16])
+        self.assertEqual(added["src/a.rs"][5], "        return g(x);")
+        self.assertEqual(list(added), ["src/a.rs"])
+
+    def test_line_hits(self) -> None:
+        hits = d.line_hits(LCOV, Path("/repo"))
+        # the largest count of a line, and no file outside the root
+        self.assertEqual(hits["src/a.rs"], {3: 0, 5: 0, 7: 1, 8: 0, 16: 2})
+        self.assertEqual(hits[""], {7: 0})
+
+    def test_src_hits(self) -> None:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            d.src_hits(LCOV, Path("/repo"), on_github=False)
+            self.assertEqual(stderr.getvalue(), "")
+            d.src_hits(LCOV, Path("/other"), on_github=False)
+        self.assertIn("no files in src/", stderr.getvalue())
+
+    def test_src_diff_renames(self) -> None:
+        git = d.git
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
+            git("init", "-q")
+            Path("src").mkdir()
+            Path("src/a.rs").write_text("".join(f"fn f{i}() {{}}\n" for i in range(9)))
+            git("add", "src")
+            tree = git("write-tree").strip()
+            git("mv", "src/a.rs", "src/b.rs")
+            with Path("src/b.rs").open("a") as fh:
+                fh.write("fn g() {}\n")
+            added = d.added_lines(d.src_diff(tree))
+        # only the line added to the moved file
+        self.assertEqual(added, {"src/b.rs": {10: "fn g() {}"}})
+
+    def test_escape(self) -> None:
+        self.assertEqual(d.escape("src/a%b,c:d\r\n.rs"), "src/a%25b%2Cc%3Ad%0D%0A.rs")
+
+    def test_uncovered(self) -> None:
+        added = d.added_lines(DIFF)
+        found = d.uncovered(added, d.line_hits(LCOV, Path("/repo")))
+        # the comment does not break a run, the covered line 7 does, line 16 is covered
+        self.assertEqual(found, {"src/a.rs": [[3, 5], [8]]})
+
+    def test_unchanged_line_breaks_run(self) -> None:
+        added = {"src/a.rs": {1: "a();", 3: "b();"}}
+        hits = {"src/a.rs": {1: 0, 3: 0}}
+        self.assertEqual(d.uncovered(added, hits), {"src/a.rs": [[1], [3]]})
+
+    def test_no_records(self) -> None:
+        added = {"src/c.rs": {1: "// only comments"}}
+        self.assertEqual(d.uncovered(added, {}), {})
+
+    def test_report(self) -> None:
+        added = d.added_lines(DIFF)
+        md = d.report({"src/a.rs": [[3, 5], [8]]}, added)
+        self.assertIn("3 added lines in `src/` have zero hits in this run", md[0])
+        self.assertIn("    3 |     if x < 0.0 {", md)
+        self.assertIn("...", md)
+        self.assertIn("    4 |         // a comment", md)
+
+
+if __name__ == "__main__":
+    unittest.main()

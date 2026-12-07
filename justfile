@@ -39,6 +39,10 @@ domain-diff *args:
 bench *args:
     uv run --project tools tools/accuracy/bench.py "$@"
 
+[positional-arguments]
+diff-coverage *args:
+    python3 tools/diff_coverage.py "$@"
+
 [working-directory("tools")]
 lint-py:
     uv run ruff check
