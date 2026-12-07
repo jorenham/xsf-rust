@@ -26,16 +26,17 @@ xsref::tests! {
 /// Based on the "cephes::erfcinv subnormal arguments" test in xsf
 #[test]
 fn test_erfcinv_subnormal() {
-    let y = [5e-324, 1e-323, 1.5e-323, f64::MIN_POSITIVE, 2.0 * f64::MIN_POSITIVE];
-    let actual = y.map(xsf::erfcinv);
-    let expected = [
-        27.213_293_210_812_95,
-        27.200_563_366_536_258,
-        27.193_114_126_203_97,
-        26.543_258_454_250_98,
-        26.530_207_562_276_377,
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 2e-16);
+    xsref::assert_cases(
+        xsf::erfcinv,
+        2e-16,
+        &[
+            (5e-324, 27.213_293_210_812_95),
+            (1e-323, 27.200_563_366_536_258),
+            (1.5e-323, 27.193_114_126_203_97),
+            (f64::MIN_POSITIVE, 26.543_258_454_250_98),
+            (2.0 * f64::MIN_POSITIVE, 26.530_207_562_276_377),
+        ],
+    );
 }
 
 #[test]

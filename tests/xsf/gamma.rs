@@ -1,4 +1,4 @@
-use num_complex::c64;
+use num_complex::{Complex64, c64};
 
 use crate::{DENORM_MIN, ONE_BELOW, assert_inverse_probability};
 
@@ -6,25 +6,31 @@ xsref::tests! {
     test_gamma_f64: "gamma", "d-d", |x| xsf::gamma(x[0]);
 }
 
+/// `gamma(z)` as `[re, im]`, to check each part on its own
+fn gamma_parts(z: Complex64) -> [f64; 2] {
+    let w = xsf::gamma(z);
+    [w.re, w.im]
+}
+
 #[test]
 fn test_gamma_c64() {
     xsref::test("gamma", "cd-cd", |x| xsf::gamma(c64(x[0], x[1])));
     // Arb
-    let (x, y, re, im) = (90.0, 725.0, 7.342_683_274_258_476e-239, 3.537_860_776_953_751e-239);
-    let w = xsf::gamma(c64(x, y));
-    xsref::np_assert_allclose!([w.re, w.im], [re, im], rtol = 2e-14);
+    xsref::assert_cases(
+        gamma_parts,
+        2e-14,
+        &[(c64(90.0, 725.0), [7.342_683_274_258_476e-239, 3.537_860_776_953_751e-239])],
+    );
     let w = xsf::gamma(c64(-0.183_890_728_936_351_3, 472.207_091_710_728_4));
     assert_eq!([w.re, w.im], [-DENORM_MIN, 0.0]);
 }
 
 #[test]
 fn test_gamma_c64_real_axis() {
-    let w = xsf::gamma(c64(-2.0, 0.0));
-    assert!(w.re.is_nan() && w.im.is_nan());
+    let inf = f64::INFINITY;
+    xsref::assert_nan(xsf::gamma, &[c64(-2.0, 0.0)]);
     // overflow: inf + 0i instead of inf + NaN i
-    let w = xsf::gamma(c64(200.0, 0.0));
-    assert_eq!(w.re, f64::INFINITY);
-    assert_eq!(w.im.to_bits(), 0.0_f64.to_bits());
+    xsref::assert_cases(gamma_parts, 0.0, &[(c64(200.0, 0.0), [inf, 0.0])]);
 
     for im in [0.0_f64, -0.0] {
         let w = xsf::gamma(c64(-0.5, im));
@@ -39,23 +45,23 @@ fn test_gamma_c64_real_axis() {
         assert_eq!(w.im.to_bits(), (-im).to_bits());
 
         // The reciprocal of this negative subnormal overflows.
-        let w = xsf::gamma(c64(-f64::from_bits(1 << 50), im));
-        assert_eq!(w.re, f64::NEG_INFINITY);
-        assert_eq!(w.im.to_bits(), (-im).to_bits());
+        xsref::assert_cases(gamma_parts, 0.0, &[(c64(-f64::from_bits(1 << 50), im), [-inf, -im])]);
 
         // Regression test: exp(loggamma(z)) lost accuracy and gave a nonzero imaginary part.
-        for (x, expected) in
-            [(-150.7, -2.029_162_431_825_101e-264), (-2.5, -0.945_308_720_482_941_9)]
-        {
-            let w = xsf::gamma(c64(x, im));
-            xsref::np_assert_allclose!([w.re], [expected], rtol = 1e-14);
-            assert_eq!(w.im, 0.0);
-            assert_eq!(w.im.is_sign_negative(), (-im).is_sign_negative());
-        }
+        xsref::assert_cases(
+            gamma_parts,
+            1e-14,
+            &[
+                (c64(-150.7, im), [-2.029_162_431_825_101e-264, -im]),
+                (c64(-2.5, im), [-0.945_308_720_482_941_9, -im]),
+            ],
+        );
 
-        let w = xsf::gamma(c64(150.7, im));
-        xsref::np_assert_allclose!([w.re], [1.269_878_477_586_582e262], rtol = 1e-14);
-        assert_eq!(w.im.to_bits(), im.to_bits());
+        xsref::assert_cases(
+            gamma_parts,
+            1e-14,
+            &[(c64(150.7, im), [1.269_878_477_586_582e262, im])],
+        );
     }
 }
 
@@ -63,34 +69,43 @@ fn test_gamma_c64_real_axis() {
 fn test_gamma_c64_log_overflow() {
     // Gamma underflows or overflows, and the imaginary part of its logarithm overflows.
     let y = 8.988_465_674_311_05e307;
-    for x in [10.0, 1e-30, -6.666_666_666_666_667] {
-        for (y, zero) in [(y, 0.0_f64), (-y, -0.0)] {
-            let w = xsf::gamma(c64(x, y));
-            assert_eq!((w.re.to_bits(), w.im.to_bits()), (0, zero.to_bits()));
-        }
-    }
-    let w = xsf::gamma(c64(y, y));
-    assert!(w.re == f64::INFINITY && w.im.is_nan());
+    xsref::assert_cases(
+        gamma_parts,
+        0.0,
+        &[
+            (c64(10.0, y), [0.0, 0.0]),
+            (c64(10.0, -y), [0.0, -0.0]),
+            (c64(1e-30, y), [0.0, 0.0]),
+            (c64(1e-30, -y), [0.0, -0.0]),
+            (c64(-6.666_666_666_666_667, y), [0.0, 0.0]),
+            (c64(-6.666_666_666_666_667, -y), [0.0, -0.0]),
+            (c64(y, y), [f64::INFINITY, f64::NAN]),
+        ],
+    );
     // The sign of the real part of the logarithm is lost to cancellation.
-    let w = xsf::gamma(c64(2.229_373_124_571_598e303, 1e306));
-    assert!(w.re.is_nan() && w.im.is_nan());
+    xsref::assert_nan(xsf::gamma, &[c64(2.229_373_124_571_598e303, 1e306)]);
 }
 
 #[test]
 fn test_gamma_c64_underflow_at_large_even_real_part() {
     // the signs of the underflowed components (Arb)
-    for (x, y, re, im) in [
-        (-9_007_199_254_740_992.0, DENORM_MIN, 0.0_f64, -0.0_f64),
-        (-1e17, 1.0, 0.0, -0.0),
-        (-2.998_076_996_061_15e154, 8.333_333_333_333_334, -0.0, -0.0),
-        (-8.988_465_674_311_05e307, 10.0, -0.0, 0.0),
-        (-8.988_465_674_311_05e307, 1e6, 0.0, 0.0),
-    ] {
-        for (y, im) in [(y, im), (-y, -im)] {
-            let w = xsf::gamma(c64(x, y));
-            assert_eq!((w.re.to_bits(), w.im.to_bits()), (re.to_bits(), im.to_bits()), "{x} {y}");
-        }
-    }
+    let x = 8.988_465_674_311_05e307;
+    xsref::assert_cases(
+        gamma_parts,
+        0.0,
+        &[
+            (c64(-9_007_199_254_740_992.0, DENORM_MIN), [0.0, -0.0]),
+            (c64(-9_007_199_254_740_992.0, -DENORM_MIN), [0.0, 0.0]),
+            (c64(-1e17, 1.0), [0.0, -0.0]),
+            (c64(-1e17, -1.0), [0.0, 0.0]),
+            (c64(-2.998_076_996_061_15e154, 8.333_333_333_333_334), [-0.0, -0.0]),
+            (c64(-2.998_076_996_061_15e154, -8.333_333_333_333_334), [-0.0, 0.0]),
+            (c64(-x, 10.0), [-0.0, 0.0]),
+            (c64(-x, -10.0), [-0.0, -0.0]),
+            (c64(-x, 1e6), [0.0, 0.0]),
+            (c64(-x, -1e6), [0.0, -0.0]),
+        ],
+    );
 }
 
 xsref::tests! {
@@ -98,51 +113,68 @@ xsref::tests! {
     test_gammaincc: "gammaincc", "d_d-d", |x| xsf::gammaincc(x[0], x[1]);
 }
 
+fn gammainc((a, x): (f64, f64)) -> f64 {
+    xsf::gammainc(a, x)
+}
+
+fn gammaincc((a, x): (f64, f64)) -> f64 {
+    xsf::gammaincc(a, x)
+}
+
 #[test]
 fn test_gammainc_large_a() {
     // unlike in xsf (scipy/xsf#339): accurate near x ~ a for large `a`, where the power series
     // needs more terms than its iteration limit (mpmath)
-    for (a, x, expected) in [
-        (300_000.0, 297_500.0, 2.364_252_205_564_727e-6),
-        (1e6, 995_000.0, 2.749_580_359_270_071e-7),
-        (1e8, 99_950_000.0, 2.854_642_139_958_626e-7),
-        (1e10, 9_999_500_000.0, 2.865_326_545_108_891e-7),
-        (1e12, 999_970_000_000.0, 4.862_750_805_536_816e-198),
-    ] {
-        let actual = xsf::gammainc(a, x);
-        assert!((actual / expected - 1.0).abs() < 1e-13, "{actual:e} != {expected:e}");
-    }
-    let q = xsf::gammaincc(1e8, 99_950_000.0);
-    assert!((q / 0.999_999_714_535_786 - 1.0).abs() < 1e-15, "{q}");
-    let x = xsf::gammaincinv(1e10, 2.865_326_545_108_891e-7);
-    assert!((x / 9_999_500_000.0 - 1.0).abs() < 1e-15, "{x}");
+    xsref::assert_cases(
+        gammainc,
+        1e-13,
+        &[
+            ((300_000.0, 297_500.0), 2.364_252_205_564_727e-6),
+            ((1e6, 995_000.0), 2.749_580_359_270_071e-7),
+            ((1e8, 99_950_000.0), 2.854_642_139_958_626e-7),
+            ((1e10, 9_999_500_000.0), 2.865_326_545_108_891e-7),
+            ((1e12, 999_970_000_000.0), 4.862_750_805_536_816e-198),
+        ],
+    );
+    xsref::assert_cases(gammaincc, 9e-16, &[((1e8, 99_950_000.0), 0.999_999_714_535_786)]);
+    xsref::assert_cases(
+        |(a, p)| xsf::gammaincinv(a, p),
+        1e-15,
+        &[((1e10, 2.865_326_545_108_891e-7), 9_999_500_000.0)],
+    );
 }
 
 #[test]
 fn test_gammainc_large_a_tails() {
     // unlike in xsf (scipy/scipy#26535): accurate for |x - a| > 0.4 a, where these were ~2e-11 off
     // (mpmath, Arb)
-    for (a, x, expected) in [
-        (4_539.614_661_308_867, 2_638.637_810_126_278_5, 1.053_583_186_114_541_3e-246),
-        (5_965.501_074_765_158, 3_523.337_672_155_038_5, 2.834_471_063_272_162_8e-306),
-        (4_532.911_009_098_821, 2_712.174_570_596_431_7, 6.239_827_729_196_435e-223),
-        (4_600.020_859_664_592_5, 2_684.110_636_552_072_3, 1.001_757_841_288_208e-246),
-    ] {
-        let actual = xsf::gammainc(a, x);
-        assert!((actual / expected - 1.0).abs() < 3e-13, "{actual:e} != {expected:e}");
-    }
-    let q = xsf::gammaincc(4_757.0, 7_144.0);
-    let expected = 3.356_618_642_771_360_5e-199; // was 4.5e-12 off
-    assert!((q / expected - 1.0).abs() < 3e-13, "{q:e} != {expected:e}");
+    xsref::assert_cases(
+        gammainc,
+        3e-13,
+        &[
+            ((4_539.614_661_308_867, 2_638.637_810_126_278_5), 1.053_583_186_114_541_3e-246),
+            ((5_965.501_074_765_158, 3_523.337_672_155_038_5), 2.834_471_063_272_162_8e-306),
+            ((4_532.911_009_098_821, 2_712.174_570_596_431_7), 6.239_827_729_196_435e-223),
+            ((4_600.020_859_664_592_5, 2_684.110_636_552_072_3), 1.001_757_841_288_208e-246),
+        ],
+    );
+    // was 4.5e-12 off
+    xsref::assert_cases(gammaincc, 3e-13, &[((4_757.0, 7_144.0), 3.356_618_642_771_360_5e-199)]);
 }
 
 #[test]
 fn test_gammainc_subnormal_lower_tail() {
     // Arb, rounded to f64.
-    assert_eq!(xsf::pdtrc(1.0, 1e-155), 5e-311);
-    assert_eq!(xsf::gammainc(39.0, 1.8e-7), 4.426_317_329_860_23e-310);
-    assert_eq!(xsf::gammainc(1e12, 999_961_540_000.0), f64::from_bits(1));
-    assert_eq!(xsf::gammainc(1e12, 999_962_019_091.0), 5.854_363_9e-316);
+    xsref::assert_cases(|(k, m)| xsf::pdtrc(k, m), 0.0, &[((1.0, 1e-155), 5e-311)]);
+    xsref::assert_cases(
+        gammainc,
+        0.0,
+        &[
+            ((39.0, 1.8e-7), 4.426_317_329_860_23e-310),
+            ((1e12, 999_961_540_000.0), DENORM_MIN),
+            ((1e12, 999_962_019_091.0), 5.854_363_9e-316),
+        ],
+    );
 
     let expected = 1.538_149_086_145_571e-308_f64;
     let actual = xsf::gammainc(6_480_108.0, 6_385_042.0);
@@ -162,32 +194,48 @@ fn test_gammainc_huge_a() {
 #[test]
 fn test_gammainc_tiny_a() {
     // unlike in xsf, these are accurate for tiny `a` (Arb)
-    assert_eq!(xsf::gammainc(1e-310, 0.5), 1.0); // was 0
-    assert_eq!(xsf::gammainc(1e-300, 1.0), 1.0); // was 1.0000000000000238
-    for (a, x, expected) in [
-        (3e-309, 1e-4, 2.589_967_411_372_412e-308),
-        (1e-300, 1.0, 2.193_839_343_955_203e-301),
-        (1e-200, 2.0, 4.890_051_070_806_111_5e-202),
-    ] {
-        let actual = xsf::gammaincc(a, x);
-        assert!((actual / expected - 1.0).abs() < 1e-14, "{actual:e} != {expected:e}");
-    }
-    let x = xsf::gammainccinv(1e-200, 1e-210);
-    assert!((x / 19.984_172_765_540_563 - 1.0).abs() < 1e-15, "{x}");
+    xsref::assert_cases(
+        gammainc,
+        0.0,
+        &[
+            ((1e-310, 0.5), 1.0), // was 0
+            ((1e-300, 1.0), 1.0), // was 1.0000000000000238
+        ],
+    );
+    xsref::assert_cases(
+        gammaincc,
+        1e-14,
+        &[
+            ((3e-309, 1e-4), 2.589_967_411_372_412e-308),
+            ((1e-300, 1.0), 2.193_839_343_955_203e-301),
+            ((1e-200, 2.0), 4.890_051_070_806_111_5e-202),
+        ],
+    );
+    xsref::assert_cases(
+        |(a, p)| xsf::gammainccinv(a, p),
+        1e-15,
+        &[((1e-200, 1e-210), 19.984_172_765_540_563)],
+    );
 }
 
 #[test]
 fn test_gdtrc_rate_product() {
-    let expected = 7.326_099_689_830_78e-9; // 256-bit Arb
-    let actual = xsf::gdtrc(3.08, 88.2, 49.4);
-    assert!((actual / expected - 1.0).abs() <= 1e-15, "{actual:e} != {expected:e}");
+    // 256-bit Arb
+    xsref::assert_cases(
+        |(a, b, x)| xsf::gdtrc(a, b, x),
+        1e-15,
+        &[((3.08, 88.2, 49.4), 7.326_099_689_830_78e-9)],
+    );
 }
 
 #[test]
 fn test_gdtrc_asymptotic_rate_product() {
-    let expected = 0.841_344_746_471_660_8; // 256-bit Arb
-    let actual = xsf::gdtrc(1.1, 1e8, 90_900_000.0);
-    assert!((actual / expected - 1.0).abs() <= 1e-15, "{actual:e} != {expected:e}");
+    // 256-bit Arb
+    xsref::assert_cases(
+        |(a, b, x)| xsf::gdtrc(a, b, x),
+        1e-15,
+        &[((1.1, 1e8, 90_900_000.0), 0.841_344_746_471_660_8)],
+    );
 }
 
 #[test]
@@ -197,78 +245,75 @@ fn test_gammainc_tiny_a_near_1() {
     assert_eq!(xsf::chdtr(4e-16, 1.8), 1.0);
     assert_eq!(xsf::gdtr(2.0, 2e-16, 0.45), 1.0);
     // P = 1 - O(a) (mpmath)
-    for (a, x, expected) in [
-        (3e-14, 0.5, 0.999_999_999_999_983_2),   // was 1.9e-16 off
-        (1e-9, 1e-100, 0.999_999_770_318_732_8), // was 1.9e-16 off
-        (1e-6, 0.3, 0.999_999_094_323_186_3),    // was 4.1e-16 off
-    ] {
-        let actual = xsf::gammainc(a, x);
-        assert!((actual / expected - 1.0).abs() < 1e-16, "{actual} != {expected}");
-    }
+    xsref::assert_cases(
+        gammainc,
+        1e-16,
+        &[
+            ((3e-14, 0.5), 0.999_999_999_999_983_2),   // was 1.9e-16 off
+            ((1e-9, 1e-100), 0.999_999_770_318_732_8), // was 1.9e-16 off
+            ((1e-6, 0.3), 0.999_999_094_323_186_3),    // was 4.1e-16 off
+        ],
+    );
 }
 
 #[test]
 fn test_gammainc_small_a() {
     // unlike in xsf, these are accurate for a < 1 (mpmath)
-    for (a, x, expected) in [
-        (1e-10, 1e-50, 0.999_999_988_544_796_2), // was 4e-15 off
-        (1e-12, 0.3, 0.999_999_999_999_094_3),   // was 1.9e-15 off
-    ] {
-        let actual = xsf::gammainc(a, x);
-        assert!((actual / expected - 1.0).abs() < 4e-16, "{actual} != {expected}");
-    }
-    for (a, x, expected) in [
-        (1e-10, 1.1, 1.859_909_045_564_036_6e-11), // was 1.7e-14 off
-        (1e-6, 1.0, 2.193_841_588_705_092_2e-7),   // was 4.7e-15 off
-    ] {
-        let actual = xsf::gammaincc(a, x);
-        assert!((actual / expected - 1.0).abs() < 2e-15, "{actual:e} != {expected:e}");
-    }
+    xsref::assert_cases(
+        gammainc,
+        3e-16,
+        &[
+            ((1e-10, 1e-50), 0.999_999_988_544_796_2), // was 4e-15 off
+            ((1e-12, 0.3), 0.999_999_999_999_094_3),   // was 1.9e-15 off
+        ],
+    );
+    xsref::assert_cases(
+        gammaincc,
+        2e-15,
+        &[
+            ((1e-10, 1.1), 1.859_909_045_564_036_6e-11), // was 1.7e-14 off
+            ((1e-6, 1.0), 2.193_841_588_705_092_2e-7),   // was 4.7e-15 off
+        ],
+    );
 }
 
 #[test]
 fn test_gammainc_far_from_a() {
     // unlike in xsf, `x^a e^-x / Gamma(a)` isn't `exp(a ln(x) - x - lgam(a))` for |x - a| > 0.4 a,
     // which loses ~eps times its largest term (Arb)
-    let actual = [
-        xsf::gammainc(120.0, 10.0),
-        xsf::gammainc(30.0, 1e-5),
-        xsf::gammaincc(100.0, 700.0),
-        xsf::gammaincc(160.0, 300.0),
-        xsf::gammaincc(0.5, 600.0),
-        xsf::gammaincc(0.99, 709.0), // e^-x is subnormal
-    ];
-    let expected = [
-        7.397_669_455_489_574e-84,
-        3.769_951_145_241_386e-183,
-        5.684_208_283_879_768e-179,
-        2.686_206_949_999_588e-19,
-        6.099_568_814_808_433_4e-263,
-        1.132_809_914_017_541_5e-308,
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        gammainc,
+        1e-15,
+        &[((120.0, 10.0), 7.397_669_455_489_574e-84), ((30.0, 1e-5), 3.769_951_145_241_386e-183)],
+    );
+    xsref::assert_cases(
+        gammaincc,
+        1e-15,
+        &[
+            ((100.0, 700.0), 5.684_208_283_879_768e-179),
+            ((160.0, 300.0), 2.686_206_949_999_588e-19),
+            ((0.5, 600.0), 6.099_568_814_808_433_4e-263),
+            ((0.99, 709.0), 1.132_809_914_017_541_5e-308), // e^-x is subnormal
+        ],
+    );
 }
 
 #[test]
 fn test_gammaincc_continued_fraction() {
     // where the continued fraction converges slowly (Arb)
-    let actual = [
-        xsf::gammaincc(0.8152, 1.145),
-        xsf::gammaincc(0.4907, 1.523),
-        xsf::gammaincc(0.06597, 1.336),
-        xsf::gammaincc(1e18, 1.000_000_005e18), // where `1 - a` rounds, but `x - a` is exact
-    ];
-    let expected = [
-        0.245_234_450_295_688_4,
-        0.078_856_959_512_796_04,
-        0.009_146_010_528_532_237,
-        2.866_515_837_729_502_4e-7,
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        gammaincc,
+        1e-15,
+        &[
+            ((0.8152, 1.145), 0.245_234_450_295_688_4),
+            ((0.4907, 1.523), 0.078_856_959_512_796_04),
+            ((0.06597, 1.336), 0.009_146_010_528_532_237),
+            // where `1 - a` rounds, but `x - a` is exact
+            ((1e18, 1.000_000_005e18), 2.866_515_837_729_502_4e-7),
+        ],
+    );
 
-    let actual = [xsf::gammaincc(1e16, 1.000_000_06e16)];
-    let expected = [9.865_883_538_909_2e-10];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-13);
+    xsref::assert_cases(gammaincc, 1e-13, &[((1e16, 1.000_000_06e16), 9.865_883_538_909_2e-10)]);
 }
 
 xsref::tests! {
@@ -281,55 +326,51 @@ xsref::tests! {
 #[test]
 fn test_gammasgn_large_negative() {
     // unlike in xsf, also for `x < -2^31`: Gamma(x) < 0 if floor(x) is odd, else Gamma(x) > 0
-    for (x, s) in [(-2_147_483_648.5, -1.0), (-2_147_483_649.5, 1.0)] {
-        assert_eq!(xsf::gammasgn(x), s);
-        assert_eq!(xsf::gamma(x).signum(), s);
-    }
+    xsref::assert_cases(
+        |x| [xsf::gammasgn(x), xsf::gamma(x).signum()],
+        0.0,
+        &[(-2_147_483_648.5, [-1.0; 2]), (-2_147_483_649.5, [1.0; 2])],
+    );
 }
 
 #[test]
 fn test_gammaln_near_zeros() {
     // Arb, mpmath
-    let x = [
-        0.999_999_999_999_999_9,
-        0.998_046_875,
-        2.0 - 3e-14,
-        1.15,
-        1.85,
-        1.999_999_999_9,
-        1.000_000_001,
-        0.999_999_999,
+    let cases = [
+        (0.999_999_999_999_999_9, 6.408_381_213_480_008e-17),
+        (0.998_046_875, 0.001_130_514_797_538_261_8),
+        (2.0 - 3e-14, -1.267_339_238_848_292e-14),
+        (1.15, -0.069_306_208_671_046_85),
+        (1.85, -0.055_923_813_019_657_244),
+        (1.999_999_999_9, -4.227_843_700_475_531_7e-11),
+        (1.000_000_001, -5.772_157_118_381_039e-10),
+        (0.999_999_999, 5.772_156_493_992_26e-10),
     ];
-    let expected = [
-        6.408_381_213_480_008e-17,
-        0.001_130_514_797_538_261_8,
-        -1.267_339_238_848_292e-14,
-        -0.069_306_208_671_046_85,
-        -0.055_923_813_019_657_244,
-        -4.227_843_700_475_531_7e-11,
-        -5.772_157_118_381_039e-10,
-        5.772_156_493_992_26e-10,
-    ];
-    xsref::np_assert_allclose!(&x.map(xsf::gammaln), &expected, rtol = 1e-15);
+    xsref::assert_cases(xsf::gammaln, 1e-15, &cases);
+    let x = cases.map(|(x, _)| x);
     assert_eq!(x.map(xsf::loggamma), x.map(xsf::gammaln));
     // the zeros are +0
-    assert_eq!([1.0, 2.0].map(|x| xsf::gammaln(x).to_bits()), [0, 0]);
-    assert_eq!([1.0, 2.0].map(|x| xsf::loggamma(x).to_bits()), [0, 0]);
+    xsref::assert_cases(
+        |x| [xsf::gammaln(x), xsf::loggamma(x)],
+        0.0,
+        &[(1.0, [0.0; 2]), (2.0, [0.0; 2])],
+    );
 }
 
 #[test]
 fn test_gammaln_subnormal() {
-    for (x, expected) in [
-        (5e-309, 709.889_355_822_726),
-        (2e-308, 708.503_061_461_606_1),
-        (DENORM_MIN, 744.440_071_921_381_2),
-        (f64::MIN_POSITIVE.next_down(), 708.396_418_532_264_1),
-        (f64::MIN_POSITIVE, 708.396_418_532_264_1),
-        (f64::MIN_POSITIVE.next_up(), 708.396_418_532_264_1),
-    ] {
-        assert_eq!(xsf::gammaln(x), expected);
-        assert_eq!(xsf::gammaln(-x), expected);
-    }
+    xsref::assert_cases(
+        |x: f64| [xsf::gammaln(x), xsf::gammaln(-x)],
+        0.0,
+        &[
+            (5e-309, [709.889_355_822_726; 2]),
+            (2e-308, [708.503_061_461_606_1; 2]),
+            (DENORM_MIN, [744.440_071_921_381_2; 2]),
+            (f64::MIN_POSITIVE.next_down(), [708.396_418_532_264_1; 2]),
+            (f64::MIN_POSITIVE, [708.396_418_532_264_1; 2]),
+            (f64::MIN_POSITIVE.next_up(), [708.396_418_532_264_1; 2]),
+        ],
+    );
 }
 
 #[test]

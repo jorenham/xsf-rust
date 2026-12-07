@@ -21,17 +21,23 @@ xsref::tests! {
         }
     };
 }
+
+fn expn((n, x): (u32, f64)) -> f64 {
+    xsf::expn(n, x)
+}
+
 #[test]
 fn test_expn_large_n() {
     // n > i32::MAX, which doesn't fit in the C++ `int n`
-    for (n, x, expected) in [
-        (2_147_483_648, 1.0, 1.713_072_141_499_455_7e-10),
-        (u32::MAX, 1.0, 8.565_360_709_491_557e-11),
-    ] {
-        let actual = xsf::expn(n, x);
-        assert!((actual / expected - 1.0).abs() < 1e-14, "{actual:e} != {expected:e}");
-    }
-    assert_eq!(xsf::expn(u32::MAX, 0.0), 1.0 / f64::from(u32::MAX - 1));
+    xsref::assert_cases(
+        expn,
+        1e-14,
+        &[
+            ((2_147_483_648, 1.0), 1.713_072_141_499_455_7e-10),
+            ((u32::MAX, 1.0), 8.565_360_709_491_557e-11),
+        ],
+    );
+    xsref::assert_cases(expn, 0.0, &[((u32::MAX, 0.0), 1.0 / f64::from(u32::MAX - 1))]);
 }
 
 #[test]
@@ -48,9 +54,15 @@ fn test_expn_subnormal() {
         assert!((actual - expected).abs() <= 5e-324, "expn({n}, {x}) = {actual:e} != {expected:e}");
     }
     // just above half the smallest subnormal, in each of the three paths
-    for (n, x) in [(0, 738.528_114_325_140_7), (10, 738.514_767_187_870_7), (52, 738.46)] {
-        assert_eq!(xsf::expn(n, x), DENORM_MIN, "expn({n}, {x})");
-    }
+    xsref::assert_cases(
+        expn,
+        0.0,
+        &[
+            ((0, 738.528_114_325_140_7), DENORM_MIN),
+            ((10, 738.514_767_187_870_7), DENORM_MIN),
+            ((52, 738.46), DENORM_MIN),
+        ],
+    );
     // just below it (by 2.5e-14), where -lambda p (rounded) instead of -x gave 5e-324
     assert_eq!(xsf::expn(69, 738.439_456_627_518_1), 0.0);
 }
