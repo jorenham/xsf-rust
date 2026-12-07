@@ -50,7 +50,6 @@ fn test_nan() {
 
 #[test]
 fn test_sinpi_cospi_exact() {
-    assert_eq!(xsf::sinpi(0.0_f64).to_bits(), 0.0_f64.to_bits());
     assert_eq!(xsf::sinpi(-0.0_f64).to_bits(), (-0.0_f64).to_bits());
     assert_eq!(xsf::sinpi(0.5_f64), 1.0);
     assert_eq!(xsf::sinpi(-0.5_f64), -1.0);

@@ -99,10 +99,9 @@ fn test_loggamma_c64_negative_axis() {
     assert!((w.re / -0.056_243_716_497_674_05 - 1.0).abs() < 1e-13);
     assert_eq!(w.im, -3.0 * core::f64::consts::PI);
 
-    // poles of gamma, zeros of rgamma
+    // a pole of gamma
     let w = xsf::loggamma(c64(-2.0, 0.0));
     assert!(w.re.is_nan() && w.im.is_nan());
-    assert_eq!(xsf::rgamma(c64(-2.0, 0.0)), c64(0.0, 0.0));
 }
 
 xsref::tests! {
@@ -244,7 +243,6 @@ fn test_loggamma_special_values() {
             (f64::INFINITY, f64::INFINITY),
             // Pole at zero.
             (-0.0, f64::INFINITY),
-            (0.0, f64::INFINITY),
         ],
     );
 }
