@@ -215,17 +215,18 @@ fn test_rgamma_c64_unresolved_phase() {
 
 #[test]
 fn test_rgamma_c64_log_overflow() {
-    // 1/Gamma overflows, and so does the imaginary part of its logarithm.
     let (inf, nan) = (f64::INFINITY, f64::NAN);
     let y = 8.988_465_674_311_05e307;
     xsref::assert_cases(
         |z| parts(xsf::rgamma(z)),
         0.0,
         &[
+            // 1/Gamma overflows, and so does the imaginary part of its logarithm.
             (c64(10.0, y), [inf, nan]),
             (c64(10.0, -y), [inf, nan]),
             (c64(-y, y), [inf, nan]),
             (c64(-y, -y), [inf, nan]),
+            // Signed-zero underflow.
             (c64(1e308, 1e307), [0.0, -0.0]),
         ],
     );
@@ -235,14 +236,13 @@ fn test_rgamma_c64_log_overflow() {
 
 #[test]
 fn test_rgamma_c64_near_nonpositive_integer() {
-    for (x, re, im) in [
-        (0.0, -5.772_156_649_015_329_4e-61, 1.0e-30),
-        (-5.0, -2.047_341_202_118_160_8e-58, -1.2e-28),
-        (-10.0, 8.534_039_795_205_319e-54, 3.6288e-24),
+    for (z, expected) in [
+        (c64(0.0, 1e-30), [-5.772_156_649_015_329_4e-61, 1.0e-30]),
+        (c64(-5.0, 1e-30), [-2.047_341_202_118_160_8e-58, -1.2e-28]),
+        (c64(-10.0, 1e-30), [8.534_039_795_205_319e-54, 3.6288e-24]),
     ] {
-        let z = c64(x, 1e-30);
         let result = xsf::rgamma(z);
-        xsref::assert_close(parts(result), [re, im], 4.0 * f64::EPSILON, z);
+        xsref::assert_close(parts(result), expected, 4.0 * f64::EPSILON, z);
         assert_eq!(xsf::rgamma(z.conj()), result.conj());
     }
 }

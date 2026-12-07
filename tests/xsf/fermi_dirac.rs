@@ -142,12 +142,11 @@ fn test_fermi_dirac_general_limits() {
         ],
     );
     xsref::assert_nan(fermi_dirac, &[(nan, 0.0), (-inf, 0.0), (inf, 0.0)]);
+    let expected = 1.103_262_651_320_837_2 * f64::MAX.powf(0.25);
+    assert!(expected.is_finite());
     xsref::assert_cases(
         fermi_dirac,
         8e-16,
-        &[
-            ((-0.75, f64::MAX), 1.103_262_651_320_837_2 * f64::MAX.powf(0.25)),
-            ((1.0, 1.8e154), 1.62e308),
-        ],
+        &[((-0.75, f64::MAX), expected), ((1.0, 1.8e154), 1.62e308)],
     );
 }
