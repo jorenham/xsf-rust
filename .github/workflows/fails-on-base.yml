@@ -25,5 +25,5 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      # runs the new and changed tests with src/ of the base, and warns if none of them fails there
+      # runs the tests with src/ of the base, and warns if src/ changes but none of them fails there
       - run: python3 tools/fails_on_base.py HEAD^1 HEAD
