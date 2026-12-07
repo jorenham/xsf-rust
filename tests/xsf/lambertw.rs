@@ -1,3 +1,4 @@
+use core::f64::consts::E;
 use num_complex::c64;
 use num_traits::ToPrimitive;
 
@@ -8,7 +9,7 @@ xsref::tests! {
 }
 
 #[test]
-fn test_lambertw_real() {
+fn test_lambertw_values() {
     // mpmath: lambertw(z, k)
     for (z, k, expected) in [
         (10.0, 0, 1.745_528_002_740_699_4),
@@ -22,6 +23,18 @@ fn test_lambertw_real() {
         let w = xsf::lambertw(c64(z, 0.0), k, 1e-8);
         assert_eq!(w.im, 0.0);
         xsref::np_assert_allclose!([w.re], [expected], rtol = 1e-15);
+    }
+
+    // Arb references evaluated at the exact f64 inputs.
+    for (delta, im, k, re_w, im_w) in [
+        (1e-15, 1e-14, 0, -0.999_999_826_803_107_7, 1.569_474_746_734_585_7e-7),
+        (0.0, 0.0, -1, -1.0, -8.220_079_714_836_618e-9),
+        (0.0, -0.0, -1, -3.088_843_015_613_044, -7.461_489_285_654_254),
+        (1e-16, 0.0, 0, -0.999_999_976_848_108_2, 0.0),
+        (1e-16, -0.0, 1, -1.000_000_023_151_892_2, 0.0),
+    ] {
+        let w = xsf::lambertw(c64(-1.0 / E + delta, im), k, 1e-14);
+        xsref::np_assert_allclose!([w.re, w.im], [re_w, im_w], rtol = 1e-13);
     }
 }
 
