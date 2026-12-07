@@ -1233,13 +1233,74 @@ fn test_hyp2f1_c64_inverse_integer_large_a() {
 }
 
 #[test]
-fn test_hyp2f1_c64_inverse_integer_euler_fallback() {
+fn test_hyp2f1_c64_inverse_integer_fallback() {
     // The 1/z limit is not usable, but the Euler form, which does not reduce a and b, is.
     let (a, b, c) = (11.911_949_601_445_617, 10.911_949_601_445_617, 41.775_963_390_755_535);
     let actual = xsf::hyp2f1(a, b, c, c64(2.216_671_797_966_365, 0.113_686_126_346_338_54));
     // (Arb)
     let expected = [-5_576.909_964_282_516, 1_424.503_175_073_857_4];
     np_assert_allclose!([actual.re, actual.im], expected, rtol = 2e-10);
+
+    // Both 1/z limits lose all precision near the cut (#3225). Arb at the binary64 inputs.
+    for (a, b, c, x, y, re, im) in [
+        (-24.2, -30.2, -58.3, 1.25, -0.05, 1.083_164_416_439_421e-13, 3.208_888_209_251_338e-13),
+        (-28.1, -29.1, -53.7, 1.9, -0.09, 2.750_902_923_775_158_3e-9, 4.938_173_956_068_708e-9),
+        (-27.1, -30.1, -66.9, 1.85, 0.04, -4.707_525_863_267_264e-11, -5.220_852_627_030_645e-12),
+        (
+            -50.125,
+            -53.125,
+            -331.75,
+            1.1,
+            1e-150,
+            2.631_263_013_485_666e-5,
+            -2.022_313_643_762_813e121,
+        ),
+        (-24.25, -30.25, -58.5, 1.25, -0.05, 1.182_157_243_675_729e-13, 3.036_566_527_296_731e-13),
+    ] {
+        let actual = xsf::hyp2f1(a, b, c, c64(x, y));
+        np_assert_allclose!([actual.re, actual.im], [re, im], rtol = 1e-14);
+    }
+    // Exact integer balances on the cut (Arb)
+    for (a, b, c, x, re, im) in [
+        (
+            -99.125,
+            -100.125,
+            -368.25,
+            1.101,
+            -3_295_903_599_428_017.5,
+            -1.332_812_320_724_369_4e-20,
+        ),
+        (-90.125, -104.125, -354.25, 1.1, -4_239_931_342_023.107, -2.159_255_033_009_941e-20),
+    ] {
+        let actual = xsf::hyp2f1(a, b, c, c64(x, 0.0));
+        np_assert_allclose!([actual.re, actual.im], [re, im], rtol = 1e-13);
+    }
+    // A resolved 1/z limit on the cut (Arb)
+    let actual = xsf::hyp2f1(-0.5, -0.5, -1.999_999, c64(1.8, 0.0));
+    let expected = [-788.631_445_004_051_8, -253_948.633_625_604_27];
+    np_assert_allclose!([actual.re, actual.im], expected, rtol = 1e-12);
+    // On the cut, a resolved Euler fallback, and an exact integer balance whose 1/z limit resolves
+    // only the real part (Arb)
+    for (a, b, c, x, re, im) in [
+        (-28.125, -43.125, -44.2499, 1.95, -0.053_001_036_867_167_19, 0.012_656_962_210_785_355),
+        (
+            -4.996_093_75,
+            -94.996_093_75,
+            -169.992_187_5,
+            1.125,
+            171_653_205_451.113_92,
+            3.781_288_158_078_687e-5,
+        ),
+    ] {
+        let actual = xsf::hyp2f1(a, b, c, c64(x, 0.0));
+        np_assert_allclose!([actual.re, actual.im], [re, im], rtol = 1e-13);
+    }
+    // The gamma coefficient of the finite sum underflows.
+    for (a, b, c, x, y) in
+        [(-443.875, -444.875, -720.75, 1.101, 1e-150), (-202.375, -337.375, -709.75, 1.101, 0.01)]
+    {
+        assert!(xsf::hyp2f1(a, b, c, c64(x, y)).is_nan());
+    }
 }
 
 #[test]
