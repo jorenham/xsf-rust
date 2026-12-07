@@ -79,7 +79,7 @@ fn test_multivariate_t_cdf_box() {
         1.0,
     );
     let expected = 0.5 * stdtr(1.0, -h);
-    assert!(!expected.is_nan());
+    assert!(expected.is_finite() && expected > 0.0);
     xsref::assert_close(p, expected, 5e-4, h);
 }
 
