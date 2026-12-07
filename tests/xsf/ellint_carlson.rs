@@ -1114,6 +1114,7 @@ fn test_elliprj_wide_span() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines)]
 fn test_elliprj_wide_span_complex() {
     let x = c64(-1e70, 1e-100);
     let p2 = |k: i32| 2.0_f64.powi(k);
@@ -1128,106 +1129,149 @@ fn test_elliprj_wide_span_complex() {
     let x9 = c64(-p2(-60), 1.25 * p2(-848));
     let v = c64(-1e215, 1e-99);
     let s = DENORM_MIN;
-    let actual = [
-        xsf::elliprj(c64(1e-60, 1e-60), c64(3e142, 3.5e142), c64(1e120, 3e120), c64(3e112, 9e112)),
-        xsf::elliprj(
-            c64(4e124, 2e125),
-            c64(2e-125, -1e-125),
-            c64(2.5e116, 2.6e116),
-            c64(3e140, -4e140),
-        ),
-        // the duplicated `x` and `y` are equal
-        xsf::elliprj(ZERO, ONE * 1e-130, ONE * 1e80, c64(-1e75, 1e74)),
-        // the duplicated `p` has a tiny imaginary part, which mustn't prevent the downscaling
-        xsf::elliprj(ONE * 1e-130, ONE * 1e150, ONE * 1e72, c64(-5e-82, -5e-81)),
-        // tiny arguments next to a larger one, where `delta` underflows (#1655)
-        xsf::elliprj(
-            c64(4.111_978_644_178_181e-155, -5.905_609_635_520_994e72),
-            c64(6.526_168_150_887_142e-140, 3.950_623_117_497_389_6e-196),
-            c64(1.056_940_585_316_440_9e-284, -1.029_633_047_706_145_6e-256),
-            c64(8.319_008_270_198_852e-254, -1.881_357_037_524_383_9e-261),
-        ),
-        xsf::elliprj(
-            c64(7.880_448_859_174_146e-106, 2.019_480_815_864_376_2e-212),
-            c64(2.416_079_673_010_958_7e-291, 2.343_972_336_601_560_3e-244),
-            c64(1.003_671_132_383_083_1e-160, -1.199_478_819_847_264_8e-15),
-            c64(1.504_115_561_441_218e-232, -8.063_479_214_635_844e-270),
-        ),
-        xsf::elliprj(
-            c64(8.845_099_372_497_506e-180, -5.343_768_257_914_506e-286),
-            c64(1.858_782_969_335_321_4e-173, 3.985_589_097_049_306e-6),
-            c64(7.453_035_834_548_298e-260, -6.874_725_959_934_287e-181),
-            c64(2.258_262_926_985_609e-167, 1.507_805_556_876_459e-293),
-        ),
-        // `p = x` near the negative real axis, where `p + lam` of the duplication step cancels
-        xsf::elliprj(x, x.conj(), ONE * 1e-170, x),
-        // also with a huge `sqrt(p)` over a tiny square root sum, a quotient that overflows for `v`
-        xsf::elliprj(w, w.conj(), t, w),
-        xsf::elliprj(v, v.conj(), ONE * 1e-296, v),
-        // a slightly cancelling `p + lam` keeps the tiny `Im p`
-        xsf::elliprj(c64(-3e-214, 7e-51), c64(-3e-214, -7e-51), ONE * 2e237, c64(-4e95, -2e-90)),
-        xsf::elliprj(x1, x1.conj(), t, c64(-1.25 * p2(300), p2(-200))),
-        // the `R_C` term of the duplication step overflows if divided by the tiniest factor first
-        xsf::elliprj(x2, x2.conj(), t, x2),
-        // `p = x`, where `delta = 0` at any scale
-        xsf::elliprj(x3, x3.conj(), ONE * p2(-750), x3),
-        // also with a subnormal `Im z`, which is in the domain as long as it isn't upscaled
-        xsf::elliprj(x3, x3.conj(), c64(p2(-750), s), x3),
-        // and with an `s^2` of the loop that underflows at any scale
-        xsf::elliprj(x7, x7.conj(), ONE * 1.547_841_309_340_748_8e-15, x7),
-        // `delta` underflows to 0 or is subnormal, but is normal once the arguments are upscaled
-        xsf::elliprj(x3, x3.conj(), ONE * p2(-750), c64(x3.re, x3.im.next_up())),
-        xsf::elliprj(x4, x4.conj(), ONE * p2(-850), c64(x4.re, x4.im / 8.0)),
-        xsf::elliprj(x5, x5.conj(), ONE * p2(-628), c64(x5.re, -x5.im / 8.0)),
-        // the product of two tiny factors of `delta` underflows before the huge one
-        xsf::elliprj(
-            x6,
-            x6.conj(),
-            ONE * 1.020_561_412_397_825_7e-44,
-            c64(x6.re, 5.218_315_697_306_068e-261),
-        ),
-        // or is subnormal, also if the last factor makes `delta` normal
-        xsf::elliprj(x9, x9.conj(), ZERO, c64(x9.re, 0.75 * x9.im)),
-        // a subnormal square root sum of the duplication step
-        xsf::elliprj(x8, x8.conj(), ONE * 2.726_537_368_598_458_6e-132, x8),
-        // `delta` and `s^2` of the loop overflow, in the right half-plane
-        xsf::elliprj(
-            c64(1.0, -1.0),
-            c64(1e-308, -3.0 * p2(358)),
-            c64(1.0, -p2(359)),
-            c64(1.0, p2(314)),
-        ),
-        // subnormal arguments, where the product of their square root sums would be subnormal
-        xsf::elliprj(I * 1e65, ONE * s, ONE * 2.0 * s, ONE * 3.0 * s),
-    ];
     // Arb
-    let expected = [
-        c64(-4.372_042_713_197_493e-189, -3.982_831_329_114_256e-188),
-        c64(1.470_038_697_995_964_6e-202, 3.995_469_583_856_571_3e-203),
-        c64(-7.026_491_305_778_003e-113, -7.482_776_732_461_581e-114),
-        c64(4.460_686_995_705_570_6e-71, 4.929_003_648_729_797_4e-71),
-        c64(1.803_132_905_404_062_6e160, 1.859_820_912_247_241e160),
-        c64(2.794_562_084_032_514e176, 2.794_558_943_206_208e176),
-        c64(7.033_083_592_633_553e170, -6.879_496_782_700_67e170),
-        c64(-5.872_783_610_260_013e-103, -2.999_999_999_999_999_7e65),
-        c64(0.0, -1.031_865_770_122_304_8e-135),
-        c64(-3.43e-320, -9.486_832_980_505_139e-9),
-        c64(-2.820_053_088_338_412_6e-212, 2.634_305_524_140_272_6e-214),
-        c64(-1.142_299_594_953_818_3e-132, -5.798_932_689_929_481e-135),
-        c64(1.234_608_741_757_442e-43, -1.776_715_956_459_856_7e226),
-        c64(2.285_460_988_448_679e87, -3.374_185_345_907_397_3e161),
-        c64(2.285_460_988_448_679e87, -3.374_185_345_907_397_3e161),
-        c64(2.035_188_486_092_850_5e28, -1.039_643_822_894_742_4e298),
-        c64(3.489_340_983_474_825e87, -3.374_185_345_907_397_3e161),
-        c64(-2.741_580_245_462_780_4e95, -4.454_929_293_580_444e155),
-        c64(-2.251_135_237_744_843e15, 1.228_958_694_522_29e161),
-        c64(-1.345_154_158_350_593_6e-8, -2.503_882_255_550_643e257),
-        c64(-1.014_312_557_716_746_1e30, -5.284_903_246_867_195e264),
-        c64(4.413_282_569_619_264e-140, -1.440_430_726_332_907_9e54),
-        c64(1.268_243_976_859_445_2e-155, 1.268_243_587_482_952_2e-155),
-        c64(3.188_107_080_038_646_5e290, -3.188_107_080_038_646_5e290),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z, p)| xsf::elliprj(x, y, z, p),
+        1e-15,
+        &[
+            (
+                (c64(1e-60, 1e-60), c64(3e142, 3.5e142), c64(1e120, 3e120), c64(3e112, 9e112)),
+                c64(-4.372_042_713_197_493e-189, -3.982_831_329_114_256e-188),
+            ),
+            (
+                (
+                    c64(4e124, 2e125),
+                    c64(2e-125, -1e-125),
+                    c64(2.5e116, 2.6e116),
+                    c64(3e140, -4e140),
+                ),
+                c64(1.470_038_697_995_964_6e-202, 3.995_469_583_856_571_3e-203),
+            ),
+            // the duplicated `x` and `y` are equal
+            (
+                (ZERO, ONE * 1e-130, ONE * 1e80, c64(-1e75, 1e74)),
+                c64(-7.026_491_305_778_003e-113, -7.482_776_732_461_581e-114),
+            ),
+            // the duplicated `p` has a tiny imaginary part, which mustn't prevent the downscaling
+            (
+                (ONE * 1e-130, ONE * 1e150, ONE * 1e72, c64(-5e-82, -5e-81)),
+                c64(4.460_686_995_705_570_6e-71, 4.929_003_648_729_797_4e-71),
+            ),
+            // tiny arguments next to a larger one, where `delta` underflows (#1655)
+            (
+                (
+                    c64(4.111_978_644_178_181e-155, -5.905_609_635_520_994e72),
+                    c64(6.526_168_150_887_142e-140, 3.950_623_117_497_389_6e-196),
+                    c64(1.056_940_585_316_440_9e-284, -1.029_633_047_706_145_6e-256),
+                    c64(8.319_008_270_198_852e-254, -1.881_357_037_524_383_9e-261),
+                ),
+                c64(1.803_132_905_404_062_6e160, 1.859_820_912_247_241e160),
+            ),
+            (
+                (
+                    c64(7.880_448_859_174_146e-106, 2.019_480_815_864_376_2e-212),
+                    c64(2.416_079_673_010_958_7e-291, 2.343_972_336_601_560_3e-244),
+                    c64(1.003_671_132_383_083_1e-160, -1.199_478_819_847_264_8e-15),
+                    c64(1.504_115_561_441_218e-232, -8.063_479_214_635_844e-270),
+                ),
+                c64(2.794_562_084_032_514e176, 2.794_558_943_206_208e176),
+            ),
+            (
+                (
+                    c64(8.845_099_372_497_506e-180, -5.343_768_257_914_506e-286),
+                    c64(1.858_782_969_335_321_4e-173, 3.985_589_097_049_306e-6),
+                    c64(7.453_035_834_548_298e-260, -6.874_725_959_934_287e-181),
+                    c64(2.258_262_926_985_609e-167, 1.507_805_556_876_459e-293),
+                ),
+                c64(7.033_083_592_633_553e170, -6.879_496_782_700_67e170),
+            ),
+            // `p = x` near the negative real axis, where `p + lam` of the duplication step cancels
+            (
+                (x, x.conj(), ONE * 1e-170, x),
+                c64(-5.872_783_610_260_013e-103, -2.999_999_999_999_999_7e65),
+            ),
+            // also with a huge `sqrt(p)` over a tiny square root sum, a quotient that
+            // overflows for `v`
+            ((w, w.conj(), t, w), c64(0.0, -1.031_865_770_122_304_8e-135)),
+            ((v, v.conj(), ONE * 1e-296, v), c64(-3.43e-320, -9.486_832_980_505_139e-9)),
+            // a slightly cancelling `p + lam` keeps the tiny `Im p`
+            (
+                (c64(-3e-214, 7e-51), c64(-3e-214, -7e-51), ONE * 2e237, c64(-4e95, -2e-90)),
+                c64(-2.820_053_088_338_412_6e-212, 2.634_305_524_140_272_6e-214),
+            ),
+            (
+                (x1, x1.conj(), t, c64(-1.25 * p2(300), p2(-200))),
+                c64(-1.142_299_594_953_818_3e-132, -5.798_932_689_929_481e-135),
+            ),
+            // the `R_C` term of the duplication step overflows if divided by the tiniest factor
+            // first
+            ((x2, x2.conj(), t, x2), c64(1.234_608_741_757_442e-43, -1.776_715_956_459_856_7e226)),
+            // `p = x`, where `delta = 0` at any scale
+            (
+                (x3, x3.conj(), ONE * p2(-750), x3),
+                c64(2.285_460_988_448_679e87, -3.374_185_345_907_397_3e161),
+            ),
+            // also with a subnormal `Im z`, which is in the domain as long as it isn't upscaled
+            (
+                (x3, x3.conj(), c64(p2(-750), s), x3),
+                c64(2.285_460_988_448_679e87, -3.374_185_345_907_397_3e161),
+            ),
+            // and with an `s^2` of the loop that underflows at any scale
+            (
+                (x7, x7.conj(), ONE * 1.547_841_309_340_748_8e-15, x7),
+                c64(2.035_188_486_092_850_5e28, -1.039_643_822_894_742_4e298),
+            ),
+            // `delta` underflows to 0 or is subnormal, but is normal once the arguments are
+            // upscaled
+            (
+                (x3, x3.conj(), ONE * p2(-750), c64(x3.re, x3.im.next_up())),
+                c64(3.489_340_983_474_825e87, -3.374_185_345_907_397_3e161),
+            ),
+            (
+                (x4, x4.conj(), ONE * p2(-850), c64(x4.re, x4.im / 8.0)),
+                c64(-2.741_580_245_462_780_4e95, -4.454_929_293_580_444e155),
+            ),
+            (
+                (x5, x5.conj(), ONE * p2(-628), c64(x5.re, -x5.im / 8.0)),
+                c64(-2.251_135_237_744_843e15, 1.228_958_694_522_29e161),
+            ),
+            // the product of two tiny factors of `delta` underflows before the huge one
+            (
+                (
+                    x6,
+                    x6.conj(),
+                    ONE * 1.020_561_412_397_825_7e-44,
+                    c64(x6.re, 5.218_315_697_306_068e-261),
+                ),
+                c64(-1.345_154_158_350_593_6e-8, -2.503_882_255_550_643e257),
+            ),
+            // or is subnormal, also if the last factor makes `delta` normal
+            (
+                (x9, x9.conj(), ZERO, c64(x9.re, 0.75 * x9.im)),
+                c64(-1.014_312_557_716_746_1e30, -5.284_903_246_867_195e264),
+            ),
+            // a subnormal square root sum of the duplication step
+            (
+                (x8, x8.conj(), ONE * 2.726_537_368_598_458_6e-132, x8),
+                c64(4.413_282_569_619_264e-140, -1.440_430_726_332_907_9e54),
+            ),
+            // `delta` and `s^2` of the loop overflow, in the right half-plane
+            (
+                (
+                    c64(1.0, -1.0),
+                    c64(1e-308, -3.0 * p2(358)),
+                    c64(1.0, -p2(359)),
+                    c64(1.0, p2(314)),
+                ),
+                c64(1.268_243_976_859_445_2e-155, 1.268_243_587_482_952_2e-155),
+            ),
+            // subnormal arguments, where the product of their square root sums would be subnormal
+            (
+                (I * 1e65, ONE * s, ONE * 2.0 * s, ONE * 3.0 * s),
+                c64(3.188_107_080_038_646_5e290, -3.188_107_080_038_646_5e290),
+            ),
+        ],
+    );
 }
 
 #[test]
@@ -1235,20 +1279,27 @@ fn test_elliprj_tiny_square_root_sum() {
     let x = c64(-8.492_010_046_825_438e99, 4.925_013_126_945_802e-253);
     let x1 = c64(-0.5, f64::from_bits(4));
     let x2 = c64(-2.500_350_457_769_907_7e58, 2.344_608_882_961_892_2e-300);
-    let actual = [
-        // `sqrt(p) / 2` over the tiny `sqrt(p) + sqrt(x)` of the duplication step overflows
-        xsf::elliprj(x, x.conj(), ONE * 7.564_518_093_696_574e-224, c64(x.re, -x.im / 2.0)),
-        // `sqrt(x) + sqrt(y)` is subnormal at any scale, in the duplicated `x` and `y` too
-        xsf::elliprj(x1, x1.conj(), ONE * 2.0_f64.powi(800), x1),
-        xsf::elliprj(x2, x2.conj(), ONE * 1.842_999_700_315_177_4e-290, x2),
-    ];
     // Arb
-    let expected = [
-        c64(9.383_207_441_725_736e-76, 7.992_940_847_747_7e202),
-        c64(-1.986_267_058_634_141_7e-96, -5.878_659_972_788_811e202),
-        c64(0.058_606_435_074_860_28, -8.091_898_117_828_573e270),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z, p)| xsf::elliprj(x, y, z, p),
+        1e-15,
+        &[
+            // `sqrt(p) / 2` over the tiny `sqrt(p) + sqrt(x)` of the duplication step overflows
+            (
+                (x, x.conj(), ONE * 7.564_518_093_696_574e-224, c64(x.re, -x.im / 2.0)),
+                c64(9.383_207_441_725_736e-76, 7.992_940_847_747_7e202),
+            ),
+            // `sqrt(x) + sqrt(y)` is subnormal at any scale, in the duplicated `x` and `y` too
+            (
+                (x1, x1.conj(), ONE * 2.0_f64.powi(800), x1),
+                c64(-1.986_267_058_634_141_7e-96, -5.878_659_972_788_811e202),
+            ),
+            (
+                (x2, x2.conj(), ONE * 1.842_999_700_315_177_4e-290, x2),
+                c64(0.058_606_435_074_860_28, -8.091_898_117_828_573e270),
+            ),
+        ],
+    );
 }
 
 #[test]
@@ -1256,25 +1307,31 @@ fn test_elliprj_subnormal_difference() {
     let p2 = |k: i32| 2.0_f64.powi(k);
     let s = DENORM_MIN;
     let x = c64(-0.5, f64::from_bits(5));
-    let actual = [
-        // quartering the arguments rounds the subnormal `p - y` of a square root sum that cancels
-        xsf::elliprj(x, x.conj(), ONE * p2(800), x),
-        xsf::elliprj(x, x.conj(), ONE * p2(800), c64(x.re, f64::from_bits(3))),
-        // also next to a huge `z`, as the arguments aren't scaled up
-        xsf::elliprj(x, x.conj(), ONE * p2(1022), x),
-        // a rounded `p - x` that nothing cancelling is formed from
-        xsf::elliprj(ONE, ZERO, ONE * p2(1022), c64(1.0, s)),
-        xsf::elliprj(ONE * p2(717), ZERO, ONE * p2(717), c64(p2(717), s)),
-    ];
     // Arb
-    let expected = [
-        c64(-6.356_054_587_629_254e-97, -4.702_927_978_231_049e202),
-        c64(9.294_220_595_638_364e-121, -5.451_253_281_024_553e202),
-        c64(-4.896_526_343_390_018e-130, -1.811_501_963_914_339_8e169),
-        c64(4.475_004_438_720_124e-154, 0.0),
-        c64(s, 0.0),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z, p)| xsf::elliprj(x, y, z, p),
+        1e-15,
+        &[
+            // quartering the arguments rounds the subnormal `p - y` of a square root sum that
+            // cancels
+            (
+                (x, x.conj(), ONE * p2(800), x),
+                c64(-6.356_054_587_629_254e-97, -4.702_927_978_231_049e202),
+            ),
+            (
+                (x, x.conj(), ONE * p2(800), c64(x.re, f64::from_bits(3))),
+                c64(9.294_220_595_638_364e-121, -5.451_253_281_024_553e202),
+            ),
+            // also next to a huge `z`, as the arguments aren't scaled up
+            (
+                (x, x.conj(), ONE * p2(1022), x),
+                c64(-4.896_526_343_390_018e-130, -1.811_501_963_914_339_8e169),
+            ),
+            // a rounded `p - x` that nothing cancelling is formed from
+            ((ONE, ZERO, ONE * p2(1022), c64(1.0, s)), c64(4.475_004_438_720_124e-154, 0.0)),
+            ((ONE * p2(717), ZERO, ONE * p2(717), c64(p2(717), s)), c64(s, 0.0)),
+        ],
+    );
 
     // 0 by underflow, where the unquartered duplicated arguments would overflow
     let h = p2(1023);
@@ -1291,24 +1348,36 @@ fn test_elliprj_subnormal_imag() {
     let x = c64(-p2(-30), 4.342_393_763_554_186_5e-272);
     let x1 = c64(-1.231_626_472_742_281_6e226, 5.530_266_466_854_912e-223);
     let x2 = c64(-1.892_873_431_416_007_7e206, 6.975_985_885_499_649e-178);
-    let actual = [
-        // quartered, the duplicated arguments get subnormal imaginary parts, which count as 0
-        xsf::elliprj(x, x.conj(), ONE * 7.834_207_360_637_343e168, c64(x.re.next_down(), x.im)),
-        xsf::elliprj(x1, x1.conj(), ZERO, c64(x1.re, -2.018_394_559_566_016e-223)),
-        xsf::elliprj(x2, x2.conj(), ONE * 4.124_929_518_853_05e207, x2),
-    ];
     // Arb
-    let expected = [
-        c64(-2.947_533_875_963_715_5e-57, -8.141_477_836_328_409e-60),
-        c64(4.243_660_222_025_578_4e-75, 6.285_526_858_619_49e109),
-        c64(-8.074_964_604_501_736e-165, -6.547_336_703_589_425e73),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z, p)| xsf::elliprj(x, y, z, p),
+        1e-15,
+        &[
+            // quartered, the duplicated arguments get subnormal imaginary parts, which count as 0
+            (
+                (x, x.conj(), ONE * 7.834_207_360_637_343e168, c64(x.re.next_down(), x.im)),
+                c64(-2.947_533_875_963_715_5e-57, -8.141_477_836_328_409e-60),
+            ),
+            (
+                (x1, x1.conj(), ZERO, c64(x1.re, -2.018_394_559_566_016e-223)),
+                c64(4.243_660_222_025_578_4e-75, 6.285_526_858_619_49e109),
+            ),
+            (
+                (x2, x2.conj(), ONE * 4.124_929_518_853_05e207, x2),
+                c64(-8.074_964_604_501_736e-165, -6.547_336_703_589_425e73),
+            ),
+        ],
+    );
 
     // not if nothing cancels, where taking them as real is as accurate as before
-    let actual = [xsf::elliprj(c64(m, -4.0 * s), ZERO, ONE * m, c64(p2(549), m))];
-    let expected = [c64(1.714_357_124_141_202_7e-11, 3.806_637_503_303_462e-27)];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 2e-15);
+    xsref::assert_cases(
+        |(x, y, z, p)| xsf::elliprj(x, y, z, p),
+        2e-15,
+        &[(
+            (c64(m, -4.0 * s), ZERO, ONE * m, c64(p2(549), m)),
+            c64(1.714_357_124_141_202_7e-11, 3.806_637_503_303_462e-27),
+        )],
+    );
 }
 
 #[test]
@@ -1318,106 +1387,129 @@ fn test_elliprj_subnormal_delta() {
     let x1 = c64(-4.434_065_827_113_934e34, 2.186_661_079_437_059e-161);
     let x2 = c64(-3.014_284_785_580_670_7e-77, 3.022_044_004_073_942e-88);
     let y = c64(p2(-900), p2(-901));
-    let actual = [
-        // `delta` of the loop underflows, or a partial product of it, unless the arguments are
-        // upscaled
-        xsf::elliprj(
-            x,
-            x.conj(),
-            ONE * 1.210_487_892_549_367e43,
-            c64(x.re, -3.205_624_184_419_254e-172),
-        ),
-        xsf::elliprj(
-            x1,
-            x1.conj(),
-            ONE * 8.214_861_731_877_567e-204,
-            c64(x1.re, -5.662_168_100_451_648_5e-161),
-        ),
-        // `delta` is normal, but `delta 4^-2m` in the loop isn't
-        xsf::elliprj(ZERO, y, ONE * p2(78), ONE * p2(-500)),
-        // nor the product of its first two factors, or `s^2` (in the first one)
-        xsf::elliprj(ZERO, y, ONE * p2(78), ONE * p2(-550)),
-        xsf::elliprj(ZERO, y, ONE * p2(81), ONE * p2(-550)),
-        // also if the arguments can't be upscaled
-        xsf::elliprj(ZERO, y, ONE * p2(256), ONE * p2(-589)),
-        // the step and the upscaling alternate
-        xsf::elliprj(ZERO, ONE * DENORM_MIN, ONE * p2(253), c64(p2(-1020), p2(-1020))),
-        // not by the step if the subnormal `Im z` takes the shifted arguments out of the domain
-        xsf::elliprj(
-            x2,
-            x2.conj(),
-            c64(1.763_600_756_787_408_2e-249, 1e-310),
-            c64(1.5 * x2.re, x2.im),
-        ),
-    ];
     // Arb (the last one with `Im z = 0`)
-    let expected = [
-        c64(-1.845_574_348_790_100_6e-65, 4.337_305_767_725_274e149),
-        c64(-7.214_117_479_787_963e-50, 4.378_123_669_686_43e143),
-        c64(2.487_693_345_481_894e141, -4.141_019_586_341_121_4e138),
-        c64(2.452_384_296_026_243e156, -4.662_373_566_494_95e153),
-        c64(8.670_487_828_977_77e155, -1.648_397_982_646_743_8e153),
-        c64(1.936_714_749_728_869_7e141, -4.141_019_586_341_121_4e138),
-        c64(2.798_077_604_098_084e270, -2.688_054_912_283_786_6e270),
-        c64(-9.257_333_890_993_706e116, -4.649_958_488_504_821e115),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z, p)| xsf::elliprj(x, y, z, p),
+        1e-15,
+        &[
+            // `delta` of the loop underflows, or a partial product of it, unless the arguments are
+            // upscaled
+            (
+                (
+                    x,
+                    x.conj(),
+                    ONE * 1.210_487_892_549_367e43,
+                    c64(x.re, -3.205_624_184_419_254e-172),
+                ),
+                c64(-1.845_574_348_790_100_6e-65, 4.337_305_767_725_274e149),
+            ),
+            (
+                (
+                    x1,
+                    x1.conj(),
+                    ONE * 8.214_861_731_877_567e-204,
+                    c64(x1.re, -5.662_168_100_451_648_5e-161),
+                ),
+                c64(-7.214_117_479_787_963e-50, 4.378_123_669_686_43e143),
+            ),
+            // `delta` is normal, but `delta 4^-2m` in the loop isn't
+            (
+                (ZERO, y, ONE * p2(78), ONE * p2(-500)),
+                c64(2.487_693_345_481_894e141, -4.141_019_586_341_121_4e138),
+            ),
+            // nor the product of its first two factors, or `s^2` (in the first one)
+            (
+                (ZERO, y, ONE * p2(78), ONE * p2(-550)),
+                c64(2.452_384_296_026_243e156, -4.662_373_566_494_95e153),
+            ),
+            (
+                (ZERO, y, ONE * p2(81), ONE * p2(-550)),
+                c64(8.670_487_828_977_77e155, -1.648_397_982_646_743_8e153),
+            ),
+            // also if the arguments can't be upscaled
+            (
+                (ZERO, y, ONE * p2(256), ONE * p2(-589)),
+                c64(1.936_714_749_728_869_7e141, -4.141_019_586_341_121_4e138),
+            ),
+            // the step and the upscaling alternate
+            (
+                (ZERO, ONE * DENORM_MIN, ONE * p2(253), c64(p2(-1020), p2(-1020))),
+                c64(2.798_077_604_098_084e270, -2.688_054_912_283_786_6e270),
+            ),
+            // not by the step if the subnormal `Im z` takes the shifted arguments out of the domain
+            (
+                (x2, x2.conj(), c64(1.763_600_756_787_408_2e-249, 1e-310), c64(1.5 * x2.re, x2.im)),
+                c64(-9.257_333_890_993_706e116, -4.649_958_488_504_821e115),
+            ),
+        ],
+    );
 }
 
 #[test]
 fn test_elliprj_tiny_y() {
     // `y <= 1e-26` but not small enough for the "tiny y" asymptotic case
-    let actual = [xsf::elliprj(0.0, 1e-21, 6e-29, 3e-9), xsf::elliprj(5e-37, 1e-30, 1e-19, 2e-9)];
     // Arb
-    let expected = [
-        3.067_647_836_331_202e20, // 3.0676478363312025864e20
-        6.664_402_648_223_819e19, // 6.6644026482238192011e19
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z, p)| xsf::elliprj(x, y, z, p),
+        1e-15,
+        &[
+            ((0.0, 1e-21, 6e-29, 3e-9), 3.067_647_836_331_202e20), // 3.0676478363312025864e20
+            ((5e-37, 1e-30, 1e-19, 2e-9), 6.664_402_648_223_819e19), // 6.6644026482238192011e19
+        ],
+    );
 }
 
 #[test]
 fn test_elliprj_huge_p() {
     // complex `x, y, z << p`, where the `s` of the main loop cancels
-    let actual = [
-        xsf::elliprj(
-            c64(2.4e-65, 1.8e-64),
-            c64(1e-142, -5.2e-142),
-            c64(4.2e-148, -1.35e-147),
-            c64(4e16, -2e15),
-        ),
-        xsf::elliprj(
-            c64(4.16e-18, 9.22e-18),
-            c64(4.2e-113, -2.86e-112),
-            c64(3.6e-32, 2.6e-33),
-            c64(1.32e56, -4e56),
-        ),
-        xsf::elliprj(
-            c64(1.5e-130, 2.7e-130),
-            c64(2.4e-150, -8.6e-150),
-            c64(3.4e-133, -3.4e-132),
-            c64(2.2e-54, 2.5e-55),
-        ),
-    ];
     // Arb
-    let expected = [
-        // 400084498862560409.57 - 306435843021533679.75i
-        c64(4.000_844_988_625_604e17, -3.064_358_430_215_337e17),
-        // 3.0658237668252603484e-47 + 2.6265878247629335519e-47i
-        c64(3.065_823_766_825_260_6e-47, 2.626_587_824_762_933_7e-47),
-        // 2.8232070639983970999e119 - 9.0800781779622300614e118i
-        c64(2.823_207_063_998_397e119, -9.080_078_177_962_23e118),
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z, p)| xsf::elliprj(x, y, z, p),
+        1e-15,
+        &[
+            // 400084498862560409.57 - 306435843021533679.75i
+            (
+                (
+                    c64(2.4e-65, 1.8e-64),
+                    c64(1e-142, -5.2e-142),
+                    c64(4.2e-148, -1.35e-147),
+                    c64(4e16, -2e15),
+                ),
+                c64(4.000_844_988_625_604e17, -3.064_358_430_215_337e17),
+            ),
+            // 3.0658237668252603484e-47 + 2.6265878247629335519e-47i
+            (
+                (
+                    c64(4.16e-18, 9.22e-18),
+                    c64(4.2e-113, -2.86e-112),
+                    c64(3.6e-32, 2.6e-33),
+                    c64(1.32e56, -4e56),
+                ),
+                c64(3.065_823_766_825_260_6e-47, 2.626_587_824_762_933_7e-47),
+            ),
+            // 2.8232070639983970999e119 - 9.0800781779622300614e118i
+            (
+                (
+                    c64(1.5e-130, 2.7e-130),
+                    c64(2.4e-150, -8.6e-150),
+                    c64(3.4e-133, -3.4e-132),
+                    c64(2.2e-54, 2.5e-55),
+                ),
+                c64(2.823_207_063_998_397e119, -9.080_078_177_962_23e118),
+            ),
+        ],
+    );
 
     // the asymptotic form for `z / p <= 5e-14`
-    let actual = [xsf::elliprj(1.0, 2.0, 3.0, 1e14), xsf::elliprj(0.0, 0.5, 7.0, 2e14)];
     // Arb
-    let expected = [
-        2.180_837_335_167_910_8e-14, // 2.1808373351679106680e-14
-        1.551_984_603_581_836e-14,   // 1.5519846035818361032e-14
-    ];
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 1e-15);
+    xsref::assert_cases(
+        |(x, y, z, p)| xsf::elliprj(x, y, z, p),
+        1e-15,
+        &[
+            ((1.0, 2.0, 3.0, 1e14), 2.180_837_335_167_910_8e-14), // 2.1808373351679106680e-14
+            ((0.0, 0.5, 7.0, 2e14), 1.551_984_603_581_836e-14),   // 1.5519846035818361032e-14
+        ],
+    );
 }
 
 #[test]
