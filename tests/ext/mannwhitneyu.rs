@@ -24,9 +24,7 @@ fn test_mannwhitneyu_exact() {
 #[test]
 fn test_mannwhitneyu_domain() {
     for f in [mannwhitneyu, mannwhitneyuc] {
-        assert!(f(0, 3, 1.0).is_nan());
-        assert!(f(3, -1, 1.0).is_nan());
-        assert!(f(2, 3, f64::NAN).is_nan());
+        xsref::assert_nan(|(m, n, u)| f(m, n, u), &[(0, 3, 1.0), (3, -1, 1.0), (2, 3, f64::NAN)]);
     }
     assert_eq!(tails(2, 3, f64::NEG_INFINITY), [0.0; 2]);
     assert_eq!(tails(2, 3, f64::INFINITY), [1.0; 2]);
@@ -34,14 +32,16 @@ fn test_mannwhitneyu_domain() {
 
 #[test]
 fn test_mannwhitneyu_rounding() {
-    for (m, n, u, p) in [
-        (64, 64, 1657.0, 0.031_302_451_901_235_85),
-        (25, 32, 0.0, 1.007_102_866_544_004e-16),
-        (199, 199, 50.0, 5.022_631_099_971_960_4e-113),
-        (540, 540, 2.0, 1.5e-323),
-    ] {
-        assert_eq!(tails(m, n, u), [p; 2], "m={m}, n={n}, u={u}");
-    }
+    xsref::assert_cases(
+        |(m, n, u)| tails(m, n, u),
+        0.0,
+        &[
+            ((64, 64, 1657.0), [0.031_302_451_901_235_85; 2]),
+            ((25, 32, 0.0), [1.007_102_866_544_004e-16; 2]),
+            ((199, 199, 50.0), [5.022_631_099_971_960_4e-113; 2]),
+            ((540, 540, 2.0), [1.5e-323; 2]),
+        ],
+    );
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn test_mannwhitneyu_large_samples() {
     for (u, p, rtol) in
         [(17_000.0, 0.004_687_461_007_550_849, 5e-6), (1000.0, 5.897_086_517_195_015e-87, 3e-3)]
     {
-        xsref::np_assert_allclose!(&tails(200, 200, u), &[p; 2], rtol = rtol, atol = 0.0);
+        xsref::assert_close(tails(200, 200, u), [p; 2], rtol, (200, 200, u));
     }
     for u in [149_998.0, 250_000.0] {
         assert!(mannwhitneyu(4, 100_000, u) <= mannwhitneyu(4, 100_000, u + 1.0));
