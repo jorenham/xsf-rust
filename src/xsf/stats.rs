@@ -3,8 +3,8 @@
 //! SciPy's `_poisson_binom_cdf_kernel` in `scipy/special/_gufuncs.cpp`.
 //!
 //! The `wilcoxon_{pmf,cdf}_all` and `wilcoxon_{pmf,cdf,sf}` functions are translated from
-//! `xsf/stats.h`. Unlike in xsf, a `k` that is out of range for `i64` (e.g. `inf`) saturates,
-//! instead of being undefined behavior in the cast to `long long`.
+//! `xsf/stats.h` (scipy/xsf@7dc5c4f). Unlike in xsf, a `k` that is out of range for `i64` (e.g.
+//! `inf`) saturates, instead of being undefined behavior in the cast to `long long`.
 
 #![allow(clippy::needless_range_loop, non_snake_case)]
 
@@ -1741,7 +1741,7 @@ fn wilcoxon_pmf_all_impl(n: usize, res: &mut [f64]) {
 
     for k in 1..=n {
         let curr_max = k * (k + 1) / 2;
-        // Update high chunks first so each reads the previous step's values k slots below.
+        // Reverse chunks of length k: each chunk reads only previous-step values.
         let mut chunks = res[..=curr_max].chunks_mut(k).rev();
         let mut dest = chunks.next().unwrap();
         for src in chunks {
