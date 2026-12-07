@@ -26,6 +26,34 @@ fn cdf_cvm((x, n): (f64, i32)) -> f64 {
     xsf::cdf_cvm(x, n)
 }
 
+fn chdtr((df, x): (f64, f64)) -> f64 {
+    xsf::chdtr(df, x)
+}
+
+fn fdtr((a, b, x): (f64, f64, f64)) -> f64 {
+    xsf::fdtr(a, b, x)
+}
+
+fn fdtrc((a, b, x): (f64, f64, f64)) -> f64 {
+    xsf::fdtrc(a, b, x)
+}
+
+fn fdtr_fdtrc((a, b, x): (f64, f64, f64)) -> [f64; 2] {
+    [xsf::fdtr(a, b, x), xsf::fdtrc(a, b, x)]
+}
+
+fn fdtri((a, b, p): (f64, f64, f64)) -> f64 {
+    xsf::fdtri(a, b, p)
+}
+
+fn bdtr((k, n, p): (f64, i32, f64)) -> f64 {
+    xsf::bdtr(k, n, p)
+}
+
+fn nbdtrc((k, n, p): (i32, i32, f64)) -> f64 {
+    xsf::nbdtrc(k, n, p)
+}
+
 #[test]
 fn test_stdtr() {
     const NU: [f64; 6] = [0.5, 1.0, 2.0, 3.0, 4.0, 10.0];
@@ -706,10 +734,8 @@ fn test_geninvgauss() {
         ),
         ((1e-309, -2.0, 1e-310), 705.457_329_188_052_1, 2.378_073_561_251_758e306, 1e-14, 2e-12),
     ] {
-        let l = xsf::geninvgauss_logpdf(x, p, b);
-        let y = xsf::geninvgauss_pdf(x, p, b);
-        assert!(xsref::extended_relative_error(l, log) <= log_tol, "{l:e} vs {log:e}");
-        assert!(xsref::extended_relative_error(y, pdf) <= pdf_tol, "{y:e} vs {pdf:e}");
+        xsref::assert_close(xsf::geninvgauss_logpdf(x, p, b), log, log_tol, (x, p, b));
+        xsref::assert_close(xsf::geninvgauss_pdf(x, p, b), pdf, pdf_tol, (x, p, b));
     }
 
     assert_eq!(xsf::geninvgauss_logpdf(0.0, 0.5, 0.5), f64::NEG_INFINITY);
@@ -792,8 +818,8 @@ fn test_genhyperbolic() {
 #[test]
 fn test_nrdtrimn_nrdtrisd() {
     // reference values from scipy.special
-    xsref::np_assert_allclose!([xsf::nrdtrimn(0.3, 2.0, 1.0)], [2.048_801_025_416_082]);
-    xsref::np_assert_allclose!([xsf::nrdtrisd(1.0, 0.7, 3.0)], [3.813_878_803_572_981]);
+    xsref::assert_close(xsf::nrdtrimn(0.3, 2.0, 1.0), 2.048_801_025_416_082, 1e-7, (0.3, 2.0, 1.0));
+    xsref::assert_close(xsf::nrdtrisd(1.0, 0.7, 3.0), 3.813_878_803_572_981, 1e-7, (1.0, 0.7, 3.0));
     assert!(xsf::nrdtrimn(0.5, 0.0, 1.0).is_nan());
     assert!(xsf::nrdtrisd(0.0, 1.0, 1.0).is_nan());
 }
@@ -845,8 +871,8 @@ fn test_smirnovp_large_n() {
     // scipy/xsf#315: `int` overflow made this -0.0
     let (n, x, h) = (50_000, 2e-3, 1e-8);
     let expected = (xsf::smirnov(n, x + h) - xsf::smirnov(n, x - h)) / (2.0 * h);
-    let actual = xsf::smirnovp(n, x);
-    assert!(((actual - expected) / expected).abs() < 1e-6, "{actual} != {expected}");
+    assert!(expected.is_normal(), "{expected}");
+    xsref::assert_close(xsf::smirnovp(n, x), expected, 1e-6, (n, x));
 }
 
 #[test]
@@ -875,8 +901,7 @@ fn test_tukeylambdacdf_small_p_or_lambda() {
         ((-7e-16_f64).next_up(), 1.25e15, 1.068_251_140_996_181_7e-16, 1e-14),
         (-5e-309, 1e308, 6.931_471_805_599_45e-309, 1e-14),
     ] {
-        let rel = (xsf::tukeylambdacdf(x, lambda) - expected).abs() / expected.abs();
-        assert!(rel < tol, "tukeylambdacdf({x}, {lambda}): rel = {rel:e}");
+        xsref::assert_close(xsf::tukeylambdacdf(x, lambda), expected, tol, (x, lambda));
     }
 }
 
@@ -925,10 +950,8 @@ fn test_fdtr_fdtrc_inf() {
 #[test]
 fn test_fdtr_fdtrc_w_near_1() {
     // reference values from mpmath
-    let p = xsf::fdtr(1.38, 0.112, 5.77e62);
-    xsref::np_assert_allclose!(&[p], &[0.999_743_687_449_994_5], rtol = 1e-13);
-    let q = xsf::fdtrc(0.00118, 1.46e11, 0.00286);
-    xsref::np_assert_allclose!(&[q], &[0.007_474_128_501_559_321], rtol = 1e-12);
+    xsref::assert_cases(fdtr, 1e-13, &[((1.38, 0.112, 5.77e62), 0.999_743_687_449_994_5)]);
+    xsref::assert_cases(fdtrc, 1e-12, &[((0.00118, 1.46e11, 0.00286), 0.007_474_128_501_559_321)]);
     // `incbet` slightly exceeds 1 here (the true value is 4.6245e-10)
     let p = xsf::fdtr(458_884.656_463_958_03, 2.951_258_965_120_171e-11, 1_072.009_775_175_712_8);
     assert!((0.0..1e-9).contains(&p));
@@ -941,78 +964,85 @@ fn test_fdtr_fdtrc_w_near_1() {
 fn test_fdtr_fdtrc_tiny_df() {
     // reference values from mpmath; one df is tiny and the other large, so that `w` is near 1
     // but below the mean
-    for &(a, b, x, p) in &[
-        (1e7, 0.001, 0.5, 0.003_160_968_634_795_953_3),
-        (1e7, 0.002, 1.0, 0.006_312_353_390_409_258),
-    ] {
-        xsref::np_assert_allclose!(&[xsf::fdtr(a, b, x)], &[p], rtol = 1e-12);
-    }
+    xsref::assert_cases(
+        fdtr,
+        1e-12,
+        &[
+            ((1e7, 0.001, 0.5), 0.003_160_968_634_795_953_3),
+            ((1e7, 0.002, 1.0), 0.006_312_353_390_409_258),
+        ],
+    );
     // `incbet` with tiny b and x near 1, where the continued fractions are cut off (mpmath and
     // Wolfram)
-    let p = xsf::fdtr(1000.0, 6.2e-10, 0.3);
-    xsref::np_assert_allclose!(&[p], &[6.235_420_792_551_117e-9], rtol = 1e-14);
+    xsref::assert_cases(fdtr, 1e-14, &[((1000.0, 6.2e-10, 0.3), 6.235_420_792_551_117e-9)]);
     // inaccurate either way, but the complement would be far worse
-    let p = xsf::fdtr(1e16, 1e-13, 6e-14);
-    xsref::np_assert_allclose!(&[p], &[1.462_771_840_746_950_6e-14], rtol = 0.02);
-    for &(a, b, x, q) in &[
-        (0.002, 1e7, 1.0, 0.006_312_353_390_409_258),
-        (0.00115, 731_611.0, 3.25, 0.003_276_496_748_104_418_5),
-    ] {
-        xsref::np_assert_allclose!(&[xsf::fdtrc(a, b, x)], &[q], rtol = 1e-12);
-    }
+    xsref::assert_cases(fdtr, 0.02, &[((1e16, 1e-13, 6e-14), 1.462_771_840_746_950_6e-14)]);
+    xsref::assert_cases(
+        fdtrc,
+        1e-12,
+        &[
+            ((0.002, 1e7, 1.0), 0.006_312_353_390_409_258),
+            ((0.00115, 731_611.0, 3.25), 0.003_276_496_748_104_418_5),
+        ],
+    );
 }
 
 #[test]
 fn test_fdtr_fdtrc_df_below_eps() {
     // reference values from mpmath and Arb; one df is below eps times the other (see `incbet_xy`)
-    let p = [
-        xsf::fdtrc(1e-300, 1.0, 1.0),
-        xsf::fdtr(1.0, 1e-300, 1.0),
-        xsf::fdtr(0.1, 1e-20, 1e10),
-        xsf::fdtr(3.0, 1e-20, 1e-3),
-        // both df are below eps / 1000
-        xsf::fdtr(1e-200, 1e-210, 1e100),
-        // the small result is not computed as `1 - (1 - I)`
-        xsf::fdtrc(2.3e-16, 1e6, 172.0),
-        xsf::fdtrc(1e-15, 100.0, 0.093_75),
-    ];
-    let p_ref = [
-        3.460_809_111_296_668e-298,
-        3.460_809_111_296_668e-298,
-        4.334_779_851_161_283e-19,
-        1.981_442_661_534_338_8e-19,
-        9.999_999_999_000_001e-11,
-        3.562_342_396_438_712e-15,
-        1.851_593_242_835_031_3e-14,
-    ];
-    xsref::np_assert_allclose!(&p, &p_ref, rtol = 1e-14);
+    xsref::assert_cases(fdtrc, 1e-14, &[((1e-300, 1.0, 1.0), 3.460_809_111_296_668e-298)]);
+    xsref::assert_cases(
+        fdtr,
+        1e-14,
+        &[
+            ((1.0, 1e-300, 1.0), 3.460_809_111_296_668e-298),
+            ((0.1, 1e-20, 1e10), 4.334_779_851_161_283e-19),
+            ((3.0, 1e-20, 1e-3), 1.981_442_661_534_338_8e-19),
+            // both df are below eps / 1000
+            ((1e-200, 1e-210, 1e100), 9.999_999_999_000_001e-11),
+        ],
+    );
+    xsref::assert_cases(
+        fdtrc,
+        1e-14,
+        &[
+            // the small result is not computed as `1 - (1 - I)`
+            ((2.3e-16, 1e6, 172.0), 3.562_342_396_438_712e-15),
+            ((1e-15, 100.0, 0.093_75), 1.851_593_242_835_031_3e-14),
+        ],
+    );
 }
 
 #[test]
 fn test_fdtr_fdtrc_ax_overflow() {
     // reference values from Arb; `a x` overflows and `1 - w = b / (b + a x)` is tiny
-    let abx = [(4e178, 0.006, 8e182), (1e308, 10.0, 2.0), (1e200, 1e-250, 1e200)];
-    let p = [0.721_727_090_722_264_3, 0.891_178_018_914_151_3, 5.181_396_116_814_895_5e-248];
-    let q = [0.278_272_909_277_735_74, 0.108_821_981_085_848_76, 1.0];
-    let rtol = 1e-13;
-    xsref::np_assert_allclose!(&abx.map(|(a, b, x)| xsf::fdtr(a, b, x)), &p, rtol = rtol);
-    xsref::np_assert_allclose!(&abx.map(|(a, b, x)| xsf::fdtrc(a, b, x)), &q, rtol = rtol);
-    let q = xsf::fdtrc(1.4e13, 1.0, 1.4e306);
-    xsref::np_assert_allclose!(&[q], &[6.743_355_313_447_234e-154], rtol = rtol);
+    xsref::assert_cases(
+        fdtr_fdtrc,
+        1e-13,
+        &[
+            ((4e178, 0.006, 8e182), [0.721_727_090_722_264_3, 0.278_272_909_277_735_74]),
+            ((1e308, 10.0, 2.0), [0.891_178_018_914_151_3, 0.108_821_981_085_848_76]),
+            ((1e200, 1e-250, 1e200), [5.181_396_116_814_895_5e-248, 1.0]),
+        ],
+    );
+    xsref::assert_cases(fdtrc, 1e-13, &[((1.4e13, 1.0, 1.4e306), 6.743_355_313_447_234e-154)]);
     // fdtr(inf, b, x) = Q(b/2, b / (2 x))
-    let p = xsf::fdtr(f64::INFINITY, 1.0, 1.0);
-    xsref::np_assert_allclose!(&[p], &[0.317_310_507_862_914_1], rtol = rtol);
+    xsref::assert_cases(fdtr, 1e-13, &[((f64::INFINITY, 1.0, 1.0), 0.317_310_507_862_914_1)]);
 }
 
 #[test]
 fn test_fdtr_fdtrc_subnormal_1mw() {
     // reference values from Arb; `1 - w = b / (b + a x)` is subnormal or underflows
-    let abx = [(2.0, 1e-278, 1e307), (0.1, 1e-300, 1e300), (1e8, 0.002, 1e308), (1.0, 1.0, 1e308)];
-    let p = [6.738_527_132_910_383e-276, 6.995_845_500_149_159e-298, 0.511_065_903_382_357_5, 1.0];
-    let q = [1.0, 1.0, 0.488_934_096_617_642_5, 6.366_197_723_675_813_5e-155];
-    let rtol = 1e-14;
-    xsref::np_assert_allclose!(&abx.map(|(a, b, x)| xsf::fdtr(a, b, x)), &p, rtol = rtol);
-    xsref::np_assert_allclose!(&abx.map(|(a, b, x)| xsf::fdtrc(a, b, x)), &q, rtol = rtol);
+    xsref::assert_cases(
+        fdtr_fdtrc,
+        1e-14,
+        &[
+            ((2.0, 1e-278, 1e307), [6.738_527_132_910_383e-276, 1.0]),
+            ((0.1, 1e-300, 1e300), [6.995_845_500_149_159e-298, 1.0]),
+            ((1e8, 0.002, 1e308), [0.511_065_903_382_357_5, 0.488_934_096_617_642_5]),
+            ((1.0, 1.0, 1e308), [1.0, 6.366_197_723_675_813_5e-155]),
+        ],
+    );
     // `b / a` underflows, but `1 - w = 1/3`
     assert_eq!(xsf::fdtr(4.0, 1e-323, 5e-324), 0.0);
 }
@@ -1021,30 +1051,22 @@ fn test_fdtr_fdtrc_subnormal_1mw() {
 fn test_fdtrc_subnormal_w() {
     // reference values from Arb; `w = a x / (b + a x)` is subnormal or underflows, or `b = inf`,
     // where `fdtrc` is the chi-square survival function of `a x`
-    let abx = [
-        (3.0, f64::INFINITY, 0.5),
-        (1e-20, f64::INFINITY, 1.0),
-        (0.01, 1e300, 1e-30),
-        (0.5, 1e308, 1e-8),
-        (1e-10, 1e300, 1e-20),
-        // `a x` is subnormal or underflows
-        (0.001, f64::INFINITY, 5e-324),
-        (2.7e-185, f64::INFINITY, 3.96e-318),
-        (1e-20, f64::INFINITY, 1e-310),
-    ];
-    let q = [
-        0.682_270_330_336_212_5,
-        2.308_381_668_776_966_3e-19,
-        0.308_584_120_241_167_6,
-        0.992_198_754_982_112_5,
-        3.459_674_209_291_373e-9,
-        0.313_213_691_198_101_83,
-        1.560_528_095_486_543e-182,
-        3.799_845_061_018_467e-18,
-    ];
-    xsref::np_assert_allclose!(&abx.map(|(a, b, x)| xsf::fdtrc(a, b, x)), &q, rtol = 1e-14);
-    let p = xsf::fdtr(0.001, f64::INFINITY, 5e-324);
-    xsref::np_assert_allclose!(&[p], &[0.686_786_308_801_898_2], rtol = 1e-14);
+    xsref::assert_cases(
+        fdtrc,
+        1e-14,
+        &[
+            ((3.0, f64::INFINITY, 0.5), 0.682_270_330_336_212_5),
+            ((1e-20, f64::INFINITY, 1.0), 2.308_381_668_776_966_3e-19),
+            ((0.01, 1e300, 1e-30), 0.308_584_120_241_167_6),
+            ((0.5, 1e308, 1e-8), 0.992_198_754_982_112_5),
+            ((1e-10, 1e300, 1e-20), 3.459_674_209_291_373e-9),
+            // `a x` is subnormal or underflows
+            ((0.001, f64::INFINITY, 5e-324), 0.313_213_691_198_101_83),
+            ((2.7e-185, f64::INFINITY, 3.96e-318), 1.560_528_095_486_543e-182),
+            ((1e-20, f64::INFINITY, 1e-310), 3.799_845_061_018_467e-18),
+        ],
+    );
+    xsref::assert_cases(fdtr, 1e-14, &[((0.001, f64::INFINITY, 5e-324), 0.686_786_308_801_898_2)]);
     // `a / 2` rounds; Arb gives 1.1026785e-320, i.e. 2232 times the smallest subnormal
     assert_eq!(xsf::fdtrc(1.5e-323, f64::INFINITY, 5e-324), 1.103e-320);
     // `a x` is just below `2 MIN_POSITIVE`; Arb gives 8.7427288e-321
@@ -1065,65 +1087,60 @@ fn test_fdtrc_subnormal_w() {
 fn test_fdtr_tiny_w() {
     // `w` underflows or `a x` is subnormal, with a finite `b`, where `fdtrc = O(a)` for a tiny (or
     // subnormal) `a`, or `fdtr = O(b)` for a subnormal `b`; from Arb
-    let p = [
-        xsf::fdtrc(1e-307, 1.0, 5e-324),
-        xsf::fdtrc(1e-308, 1.0, 1e-320),
-        xsf::fdtrc(1e-310, 1e308, 1e-310),
-        xsf::fdtrc(4.4e-308, 1e308, 1e-310),
-        xsf::fdtrc(1e-20, 1.0, 1e-320),
-        xsf::fdtrc(1e-10, 1.0, 1e-320),
-        xsf::fdtrc(6e-5, 1.0, 1e-315),
-        xsf::fdtrc(3e-4, 0.01, 1e-315),
-        xsf::fdtrc(0.01, 1e45, 1e-313),
-        xsf::fdtr(1e-10, 1.0, 1e-320),
-        xsf::fdtr(6e-307, 2.5e-323, 5e-324),
-    ];
-    let desired = [
-        7.263_599_949_158_365e-305,
-        7.237_048_719_471_299e-306,
-        7.138_593_445_859_812e-308,
-        3.127_590_211_779_119_6e-305,
-        3.921_326_185_559_873e-18,
-        3.806_196_858_474_085_4e-8,
-        0.021_850_396_135_364_984,
-        0.129_668_149_313_479_72,
-        0.973_408_713_466_907_7,
-        0.999_999_961_938_031_4,
-        4.117_213_715_343_721e-17,
-    ];
-    xsref::np_assert_allclose!(&p, &desired, rtol = 1e-14);
+    xsref::assert_cases(
+        fdtrc,
+        1e-14,
+        &[
+            ((1e-307, 1.0, 5e-324), 7.263_599_949_158_365e-305),
+            ((1e-308, 1.0, 1e-320), 7.237_048_719_471_299e-306),
+            ((1e-310, 1e308, 1e-310), 7.138_593_445_859_812e-308),
+            ((4.4e-308, 1e308, 1e-310), 3.127_590_211_779_119_6e-305),
+            ((1e-20, 1.0, 1e-320), 3.921_326_185_559_873e-18),
+            ((1e-10, 1.0, 1e-320), 3.806_196_858_474_085_4e-8),
+            ((6e-5, 1.0, 1e-315), 0.021_850_396_135_364_984),
+            ((3e-4, 0.01, 1e-315), 0.129_668_149_313_479_72),
+            ((0.01, 1e45, 1e-313), 0.973_408_713_466_907_7),
+        ],
+    );
+    xsref::assert_cases(
+        fdtr,
+        1e-14,
+        &[
+            ((1e-10, 1.0, 1e-320), 0.999_999_961_938_031_4),
+            ((6e-307, 2.5e-323, 5e-324), 4.117_213_715_343_721e-17),
+        ],
+    );
 }
 
 #[test]
 fn test_chdtr_fdtr_subnormal() {
     // reference values from mpmath; `x / 2`, `a x` or `w = a x / (b + a x)` is subnormal and rounds
-    let p = [
-        xsf::chdtr(1.0, DENORM_MIN),
-        xsf::chdtr(1.0, f64::from_bits(3)),
-        xsf::chdtr(0.5, 2.5e-322),
-        xsf::chdtr(1.0, 1e-310),
-        xsf::chdtr(0.5, 1e-310),
-        xsf::fdtr(0.3, 1.0, 1e-320),
-        xsf::fdtr(0.3, 1e-13, 1e-320),
-        xsf::fdtr(0.7, 1e-10, 3e-319),
-    ];
-    let p_ref = [
-        1.773_504_888_603_627_3e-162,
-        3.071_800_574_533_264_4e-162,
-        3.696_239_685_446_701e-81,
-        7.978_845_608_028_641e-156,
-        2.933_738_615_886_127e-78,
-        6.990_002_794_838_8e-49,
-        2.479_968_749_514_133_6e-59,
-        1.311_231_953_921_511_3e-118,
-    ];
-    xsref::np_assert_allclose!(&p, &p_ref, rtol = 1e-14);
+    xsref::assert_cases(
+        chdtr,
+        1e-14,
+        &[
+            ((1.0, DENORM_MIN), 1.773_504_888_603_627_3e-162),
+            ((1.0, f64::from_bits(3)), 3.071_800_574_533_264_4e-162),
+            ((0.5, 2.5e-322), 3.696_239_685_446_701e-81),
+            ((1.0, 1e-310), 7.978_845_608_028_641e-156),
+            ((0.5, 1e-310), 2.933_738_615_886_127e-78),
+        ],
+    );
+    xsref::assert_cases(
+        fdtr,
+        1e-14,
+        &[
+            ((0.3, 1.0, 1e-320), 6.990_002_794_838_8e-49),
+            ((0.3, 1e-13, 1e-320), 2.479_968_749_514_133_6e-59),
+            ((0.7, 1e-10, 3e-319), 1.311_231_953_921_511_3e-118),
+        ],
+    );
     assert_eq!(xsf::chdtr(2.002, f64::from_bits(3)), DENORM_MIN);
     // the chi-square limit if `b = inf`
     assert_eq!(xsf::fdtr(1.0, f64::INFINITY, 1e-300), xsf::chdtr(1.0, 1e-300));
     // `x^(a / 2)` underflows, but the subnormal result does not; from mpmath
     let p = [xsf::fdtr(2.2, 1e-290, 1e-310), xsf::ncfdtr(2.2, 1e-290, 0.0, 1e-310)];
-    xsref::np_assert_allclose!(&p, &[1.082_037_389_82e-312; 2], rtol = 1e-11);
+    xsref::assert_close(p, [1.082_037_389_82e-312; 2], 1e-11, (2.2, 1e-290, 1e-310));
     // `df / 2` rounds to 0
     let tiny = DENORM_MIN;
     assert_eq!(xsf::chdtr(tiny, 0.0), 0.0);
@@ -1141,98 +1158,104 @@ fn test_chdtr_fdtr_subnormal() {
     assert_eq!(xsf::fdtr(5.0 * tiny, tiny, 1e10), 1.0 / 6.0);
     assert_eq!(xsf::fdtrc(tiny, 7.0 * tiny, 0.5), 0.125);
     assert_eq!(xsf::ncfdtr(3.0 * tiny, 2.0 * tiny, 0.0, 1.0), 0.4);
-    let q = xsf::fdtrc(16.0 * tiny, f64::MIN_POSITIVE, 1e-127);
-    xsref::np_assert_allclose!(&[q], &[3.552_713_678_800_488_3e-15], rtol = 1e-15);
+    xsref::assert_cases(
+        fdtrc,
+        1e-15,
+        &[((16.0 * tiny, f64::MIN_POSITIVE, 1e-127), 3.552_713_678_800_488_3e-15)],
+    );
     // from Arb; the small `fdtr` or `fdtrc` that is `O(df)` for the subnormal `df`
-    let pq = [
-        xsf::fdtr(1e-300, tiny, 1.0),
-        xsf::fdtr(1e-300, tiny, 1e300),
-        xsf::fdtrc(tiny, 1e-300, 1.0),
-        xsf::fdtrc(tiny, 1e-300, 1e-10),
-        xsf::fdtrc(3.0 * tiny, 1e-300, 1.0),
-        xsf::fdtrc(tiny, 1e-18, 1.0),
-        xsf::fdtrc(1e-310, 1.0, 1.0),
-    ];
-    let pq_ref = [
-        4.940_656_458_412_465e-24,
-        4.940_656_458_412_465e-24,
-        4.940_656_458_412_465e-24,
-        4.940_656_458_412_465e-24,
-        1.482_196_937_523_739_7e-23,
-        4.940_656_458_412_467e-306,
-        3.575_938_365_946_359e-308,
-    ];
-    xsref::np_assert_allclose!(&pq, &pq_ref, rtol = 1e-15);
+    xsref::assert_cases(
+        fdtr,
+        1e-15,
+        &[
+            ((1e-300, tiny, 1.0), 4.940_656_458_412_465e-24),
+            ((1e-300, tiny, 1e300), 4.940_656_458_412_465e-24),
+        ],
+    );
+    xsref::assert_cases(
+        fdtrc,
+        1e-15,
+        &[
+            ((tiny, 1e-300, 1.0), 4.940_656_458_412_465e-24),
+            ((tiny, 1e-300, 1e-10), 4.940_656_458_412_465e-24),
+            ((3.0 * tiny, 1e-300, 1.0), 1.482_196_937_523_739_7e-23),
+            ((tiny, 1e-18, 1.0), 4.940_656_458_412_467e-306),
+            ((1e-310, 1.0, 1.0), 3.575_938_365_946_359e-308),
+        ],
+    );
 }
 
 #[test]
 fn test_fdtr_bdtr_large_df() {
     // reference values from mpmath (see `incbet_lnpow`)
-    let p = xsf::fdtr(100.0, 1e20, 0.5);
-    xsref::np_assert_allclose!(&[p], &[6.953_305_247_616_099e-6], rtol = 1e-12);
-    let p = xsf::bdtr(3e8, 1_000_000_000, 0.3);
-    xsref::np_assert_allclose!(&[p], &[0.500_015_600_125_545], rtol = 1e-11);
+    xsref::assert_cases(fdtr, 1e-12, &[((100.0, 1e20, 0.5), 6.953_305_247_616_099e-6)]);
+    xsref::assert_cases(bdtr, 1e-11, &[((3e8, 1_000_000_000, 0.3), 0.500_015_600_125_545)]);
 }
 
 #[test]
 fn test_bdtr_nbdtrc_large_n() {
     // reference values from mpmath
-    let p = [
-        xsf::bdtr(0.0, 1_000_000_000, 1e-10),
-        xsf::bdtr(2.0, 2_000_000_000, 1e-9),
-        xsf::nbdtrc(2_000_000_000, 1, 1e-13),
-        xsf::nbdtrc(2_000_000_000, 3, 1e-9),
-    ];
-    let p_ref = [
-        0.904_837_418_031_435_4,
-        0.676_676_416_183_063_4,
-        0.999_800_019_998_566_7,
-        0.676_676_415_371_051_7,
-    ];
-    xsref::np_assert_allclose!(&p, &p_ref, rtol = 1e-14);
+    xsref::assert_cases(
+        bdtr,
+        1e-14,
+        &[
+            ((0.0, 1_000_000_000, 1e-10), 0.904_837_418_031_435_4),
+            ((2.0, 2_000_000_000, 1e-9), 0.676_676_416_183_063_4),
+        ],
+    );
+    xsref::assert_cases(
+        nbdtrc,
+        1e-14,
+        &[
+            ((2_000_000_000, 1, 1e-13), 0.999_800_019_998_566_7),
+            ((2_000_000_000, 3, 1e-9), 0.676_676_415_371_051_7),
+        ],
+    );
 }
 
 #[test]
 fn test_fdtr_stdtr_huge_df() {
     // reference values from mpmath (see `incbet_xy`)
-    let abx = [(100.0, 1e20, 0.5), (30.0, 1e20, 2.0), (1e20, 30.0, 2.0), (3.0, 1e14, 2.0)];
-    let p = [
-        6.953_305_247_616_099e-6,
-        0.999_079_317_603_851_4,
-        0.989_739_572_087_657_4,
-        0.888_389_774_905_280_1,
-    ];
-    let q = [
-        0.999_993_046_694_752_4,
-        9.206_823_961_486_663e-4,
-        0.010_260_427_912_342_617,
-        0.111_610_225_094_719_86,
-    ];
-    let rtol = 1e-13;
-    xsref::np_assert_allclose!(&abx.map(|(a, b, x)| xsf::fdtr(a, b, x)), &p, rtol = rtol);
-    xsref::np_assert_allclose!(&abx.map(|(a, b, x)| xsf::fdtrc(a, b, x)), &q, rtol = rtol);
+    xsref::assert_cases(
+        fdtr_fdtrc,
+        1e-13,
+        &[
+            ((100.0, 1e20, 0.5), [6.953_305_247_616_099e-6, 0.999_993_046_694_752_4]),
+            ((30.0, 1e20, 2.0), [0.999_079_317_603_851_4, 9.206_823_961_486_663e-4]),
+            ((1e20, 30.0, 2.0), [0.989_739_572_087_657_4, 0.010_260_427_912_342_617]),
+            ((3.0, 1e14, 2.0), [0.888_389_774_905_280_1, 0.111_610_225_094_719_86]),
+        ],
+    );
 
-    let p = [xsf::stdtr(1e20, -3.0), xsf::stdtr(1e20, 3.0)];
     let q = 0.001_349_898_031_630_094_6;
-    xsref::np_assert_allclose!(&p, &[q, 1.0 - q], rtol = 1e-14);
+    xsref::assert_cases(stdtr, 1e-14, &[((1e20, -3.0), q), ((1e20, 3.0), 1.0 - q)]);
 }
 
 #[test]
 fn test_fdtr_fdtrc_huge_dfn() {
     // `dfn = 1e300`, where `-ln(B(dfn / 2, dfd / 2))` cancels `dfd / 2 ln(1 - w)`; from Arb
-    let bx = [(5.0, 0.5), (5.0, 2.0), (0.5, 0.5)];
-    let p = [0.075_235_246_146_512_18, 0.776_495_071_123_322_7, 0.153_513_595_808_322_47];
-    let q = [0.924_764_753_853_487_8, 0.223_504_928_876_677_3, 0.846_486_404_191_677_5];
-    let rtol = 1e-15;
-    xsref::np_assert_allclose!(&bx.map(|(b, x)| xsf::fdtr(1e300, b, x)), &p, rtol = rtol);
-    xsref::np_assert_allclose!(&bx.map(|(b, x)| xsf::fdtrc(1e300, b, x)), &q, rtol = rtol);
+    xsref::assert_cases(
+        fdtr_fdtrc,
+        1e-15,
+        &[
+            ((1e300, 5.0, 0.5), [0.075_235_246_146_512_18, 0.924_764_753_853_487_8]),
+            ((1e300, 5.0, 2.0), [0.776_495_071_123_322_7, 0.223_504_928_876_677_3]),
+            ((1e300, 0.5, 0.5), [0.153_513_595_808_322_47, 0.846_486_404_191_677_5]),
+        ],
+    );
 }
 
 #[test]
 fn test_fdtr_huge_dfn_rounded_w() {
     // the power of the rounded `w` underflows, unlike that of `1 - (1 - w)`; from Arb
-    let p = xsf::fdtr(1.440_000_000_000_000_2e19, 2.0, 0.001_666_666_666_666_666_8);
-    xsref::np_assert_allclose!(&[p], &[2.650_396_553_004_479e-261], rtol = 1e-13);
+    xsref::assert_cases(
+        fdtr,
+        1e-13,
+        &[(
+            (1.440_000_000_000_000_2e19, 2.0, 0.001_666_666_666_666_666_8),
+            2.650_396_553_004_479e-261,
+        )],
+    );
 }
 
 #[test]
@@ -1249,24 +1272,37 @@ fn test_fdtr_fdtrc_rounded_tail() {
 fn test_fdtr_fdtrc_exact_1mw() {
     // reference values from Arb; the Beta argument (`w` for fdtr, `1 - w` for fdtrc) is in
     // (1/2, 0.95], where its complement is inexact
-    let p = [xsf::fdtr(1.76e5, 1e4, 1.031), xsf::fdtr(1.2e7, 1.1e6, 1.0042)];
-    let q = [xsf::fdtrc(5.165e4, 2.308e5, 0.987), xsf::fdtrc(2.5e6, 3.3e7, 0.9976)];
-    let p_ref = [0.981_513_729_308_534_3, 0.998_524_516_014_640_7];
-    let q_ref = [0.971_070_538_485_072_5, 0.995_187_634_483_848_4];
-    xsref::np_assert_allclose!(&p, &p_ref, rtol = 1e-15);
-    xsref::np_assert_allclose!(&q, &q_ref, rtol = 1e-15);
+    xsref::assert_cases(
+        fdtr,
+        1e-15,
+        &[
+            ((1.76e5, 1e4, 1.031), 0.981_513_729_308_534_3),
+            ((1.2e7, 1.1e6, 1.0042), 0.998_524_516_014_640_7),
+        ],
+    );
+    xsref::assert_cases(
+        fdtrc,
+        1e-15,
+        &[
+            ((5.165e4, 2.308e5, 0.987), 0.971_070_538_485_072_5),
+            ((2.5e6, 3.3e7, 0.9976), 0.995_187_634_483_848_4),
+        ],
+    );
 }
 
 #[test]
 fn test_fdtr_fdtrc_near_mean() {
     // reference values from Arb, within ~3 standard deviations of the mean, where the rounding of
     // `w` would be amplified ~`dfn + dfd` times
-    let p = [xsf::fdtr(3.4e6, 8.9e6, 0.9987), xsf::fdtr(6.1e6, 7.9e5, 0.99666)];
-    let q = [xsf::fdtrc(6.7e6, 3.4e6, 1.00176)];
-    let p_ref = [0.074_583_358_906_805_76, 0.023_866_291_181_763_397];
-    let q_ref = [0.030_944_149_108_297_337];
-    xsref::np_assert_allclose!(&p, &p_ref, rtol = 2e-15);
-    xsref::np_assert_allclose!(&q, &q_ref, rtol = 2e-15);
+    xsref::assert_cases(
+        fdtr,
+        2e-15,
+        &[
+            ((3.4e6, 8.9e6, 0.9987), 0.074_583_358_906_805_76),
+            ((6.1e6, 7.9e5, 0.99666), 0.023_866_291_181_763_397),
+        ],
+    );
+    xsref::assert_cases(fdtrc, 2e-15, &[((6.7e6, 3.4e6, 1.00176), 0.030_944_149_108_297_337)]);
 }
 
 xsref::tests! {
@@ -1276,83 +1312,84 @@ xsref::tests! {
 #[test]
 fn test_fdtri_upper_tail() {
     // Reference from Arb for the exact f64 inputs.
-    let x = xsf::fdtri(1.0, 1e4, 0.9998);
-    xsref::np_assert_allclose!([x], [13.841_345_422_947_809], rtol = 1e-14);
+    xsref::assert_cases(fdtri, 1e-14, &[((1.0, 1e4, 0.9998), 13.841_345_422_947_809)]);
     assert_eq!(xsf::fdtri(1.0, f64::INFINITY, 1.0), f64::INFINITY);
 }
 
 #[test]
 fn test_fdtri_tiny_p() {
     // reference values from Arb
-    let x = [
-        xsf::fdtri(10.0, 20.0, 1e-20),
-        xsf::fdtri(3.0, 4.0, 1e-15),
-        xsf::fdtri(100.0, 50.0, 1e-30),
-    ];
-    let x_ref = [4.372_813_139_522_666e-5, 7.238_446_978_136_566e-11, 0.061_376_206_282_273_02];
-    xsref::np_assert_allclose!(&x, &x_ref, rtol = 1e-14);
+    xsref::assert_cases(
+        fdtri,
+        1e-14,
+        &[
+            ((10.0, 20.0, 1e-20), 4.372_813_139_522_666e-5),
+            ((3.0, 4.0, 1e-15), 7.238_446_978_136_566e-11),
+            ((100.0, 50.0, 1e-30), 0.061_376_206_282_273_02),
+        ],
+    );
 }
 
 #[test]
 fn test_fdtri_small_p_large_dfn() {
     // reference values from Arb; here `incbet(dfd/2, dfn/2, 1/2) > 1 - p`
-    let x = [xsf::fdtri(1e4, 1e3, 1e-14), xsf::fdtri(1e4, 1.0, 1e-14), xsf::fdtri(1e3, 0.5, 1e-9)];
-    let x_ref = [0.710_423_069_118_838, 0.016_644_796_655_940_685, 0.014_226_162_949_357_642];
-    xsref::np_assert_allclose!(&x, &x_ref, rtol = 1e-14);
+    xsref::assert_cases(
+        fdtri,
+        1e-14,
+        &[
+            ((1e4, 1e3, 1e-14), 0.710_423_069_118_838),
+            ((1e4, 1.0, 1e-14), 0.016_644_796_655_940_685),
+            ((1e3, 0.5, 1e-9), 0.014_226_162_949_357_642),
+        ],
+    );
 }
 
 #[test]
 fn test_fdtri_huge_dfn() {
     // reference values from Arb; here `w = dfn x / (dfd + dfn x)` is close to 1
-    let x = [
-        xsf::fdtri(1e10, 4.0, 1e-14),
-        xsf::fdtri(1e8, 10.0, 1e-20),
-        xsf::fdtri(1_318_190.8, 1133.5, 4.9e-33),
-        xsf::fdtri(1e6, 1e3, 1e-100),
-        xsf::fdtri(1e9, 4.0, 1e-8),
-        xsf::fdtri(1e9, 2.0, 1e-7),
-    ];
-    let x_ref = [
-        0.055_799_129_486_423_39,
-        0.084_358_636_560_782_81,
-        0.630_147_551_837_172_9,
-        0.439_640_524_172_038_86,
-        0.092_868_680_485_509_71,
-        0.062_042_067_843_321_7,
-    ];
-    xsref::np_assert_allclose!(&x, &x_ref, rtol = 1e-15);
+    xsref::assert_cases(
+        fdtri,
+        1e-15,
+        &[
+            ((1e10, 4.0, 1e-14), 0.055_799_129_486_423_39),
+            ((1e8, 10.0, 1e-20), 0.084_358_636_560_782_81),
+            ((1_318_190.8, 1133.5, 4.9e-33), 0.630_147_551_837_172_9),
+            ((1e6, 1e3, 1e-100), 0.439_640_524_172_038_86),
+            ((1e9, 4.0, 1e-8), 0.092_868_680_485_509_71),
+            ((1e9, 2.0, 1e-7), 0.062_042_067_843_321_7),
+        ],
+    );
 }
 
 #[test]
 fn test_fdtri_tiny_dfd_p_eps() {
     // reference values from Arb; here `1 - p` rounds to `1 - 2^-53` and
     // `incbet(dfd/2, dfn/2, 1/2)` to 1
-    let x = [
-        xsf::fdtri(3.0, 1e-16, 1e-16),
-        xsf::fdtri(10.0, 1e-16, 1e-16),
-        xsf::fdtri(100.0, 1e-16, 1e-16),
-    ];
-    let x_ref = [4.044_941_625_584_34e-16, 5.425_247_889_451_073e-16, 6.004_433_381_771_332e-16];
-    xsref::np_assert_allclose!(&x, &x_ref, rtol = 1e-14);
+    xsref::assert_cases(
+        fdtri,
+        1e-14,
+        &[
+            ((3.0, 1e-16, 1e-16), 4.044_941_625_584_34e-16),
+            ((10.0, 1e-16, 1e-16), 5.425_247_889_451_073e-16),
+            ((100.0, 1e-16, 1e-16), 6.004_433_381_771_332e-16),
+        ],
+    );
 }
 
 #[test]
 fn test_fdtri_tiny_dfd_small_p() {
     // reference values from Arb; here the rounding of `1 - p` changes p by far more than the
     // ~eps / (1 - w) lost in the other branch
-    let x = [
-        xsf::fdtri(30.0, 1e-12, 1e-13),
-        xsf::fdtri(100.0, 1e-14, 1e-15),
-        xsf::fdtri(1e3, 1e-10, 1e-13),
-        xsf::fdtri(1e4, 1e-9, 1e-12),
-    ];
-    let x_ref = [
-        4.415_753_830_305_983e-13,
-        4.639_393_680_922_096e-15,
-        1.097_587_864_249_657_5e-11,
-        1.103_072_688_087_557_6e-10,
-    ];
-    xsref::np_assert_allclose!(&x, &x_ref, rtol = 1e-14);
+    xsref::assert_cases(
+        fdtri,
+        1e-14,
+        &[
+            ((30.0, 1e-12, 1e-13), 4.415_753_830_305_983e-13),
+            ((100.0, 1e-14, 1e-15), 4.639_393_680_922_096e-15),
+            ((1e3, 1e-10, 1e-13), 1.097_587_864_249_657_5e-11),
+            ((1e4, 1e-9, 1e-12), 1.103_072_688_087_557_6e-10),
+        ],
+    );
 }
 
 xsref::tests! {
@@ -1401,8 +1438,7 @@ fn test_pdtr_subnormal_tail() {
 #[test]
 fn test_pdtri_k_max() {
     // `k + 1` overflows `int` in xsf; the median of Gamma(k + 1), from mpmath
-    let m = xsf::pdtri(i32::MAX, 0.5);
-    xsref::np_assert_allclose!(&[m], &[2_147_483_647.666_666_7], rtol = 1e-15);
+    xsref::assert_close(xsf::pdtri(i32::MAX, 0.5), 2_147_483_647.666_666_7, 1e-15, (i32::MAX, 0.5));
 }
 
 #[test]
@@ -1419,18 +1455,6 @@ xsref::tests! {
 #[test]
 fn test_poisson_binom_smoke() {
     // Subset of xsf's `test_poisson_binom.cpp`
-    const K: [usize; 8] = [0, 7, 14, 21, 25, 26, 44, 51];
-    const PMF_REF: [f64; 8] = [
-        3.428_603_61e-26,
-        2.575_893_01e-11,
-        4.150_992_19e-5,
-        4.122_831_29e-2,
-        1.357_810_59e-1,
-        1.357_810_59e-1,
-        2.575_893_01e-11,
-        3.428_603_61e-26,
-    ];
-
     // np.linspace(1e-5, 1 - 1e-5, 51)
     let p: Vec<f64> = (0..51)
         .map(|i| 1e-5 + f64::from(i) * (1.0 - 2e-5) / 50.0)
@@ -1439,7 +1463,20 @@ fn test_poisson_binom_smoke() {
     let pmf = xsf::poisson_binom_pmf_all(&p);
     let cdf = xsf::poisson_binom_cdf_all(&p);
 
-    xsref::np_assert_allclose!(K.map(|k| pmf[k]), PMF_REF, rtol = 1e-8);
+    xsref::assert_cases(
+        |k: usize| pmf[k],
+        1e-8,
+        &[
+            (0, 3.428_603_61e-26),
+            (7, 2.575_893_01e-11),
+            (14, 4.150_992_19e-5),
+            (21, 4.122_831_29e-2),
+            (25, 1.357_810_59e-1),
+            (26, 1.357_810_59e-1),
+            (44, 2.575_893_01e-11),
+            (51, 3.428_603_61e-26),
+        ],
+    );
 
     xsref::np_assert_allclose!([cdf[25], cdf[51]], [0.5, 1.0], atol = 1e-15);
 }
@@ -1448,8 +1485,12 @@ fn test_poisson_binom_smoke() {
 fn test_poisson_binom_cdf() {
     // SciPy's `poisson_binom_cdf` docstring example
     let p = [0.2, 0.4, 0.6];
-    let actual = [-1, 0, 1, 2, 3, 4].map(|k| xsf::poisson_binom_cdf(k, p));
-    xsref::np_assert_allclose!(actual, [0.0, 0.192, 0.656, 0.952, 1.0, 1.0], rtol = 1e-15);
+    assert_eq!(xsf::poisson_binom_cdf(-1, p), 0.0);
+    xsref::assert_cases(
+        |k| xsf::poisson_binom_cdf(k, p),
+        1e-15,
+        &[(0, 0.192), (1, 0.656), (2, 0.952), (3, 1.0), (4, 1.0)],
+    );
 }
 
 #[test]
