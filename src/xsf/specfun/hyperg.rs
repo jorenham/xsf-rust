@@ -205,7 +205,7 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
         }
     } else {
         let degree = -a as i32;
-        // Unlike in xsf, evaluate short pole polynomials in double-double.
+        // Unlike in xsf, try double-double for short pole polynomials.
         if b >= -MAX_SERIES_ITERATIONS
             && degree <= CCHG_TRIAL_TERMS
             && let Some(sum) = cchg_pole_poly_dd(a, b, z, degree)
@@ -677,13 +677,18 @@ impl Mul for ComplexDd {
 }
 
 fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
-    let (re, im) = (Dd::new(z.re), Dd::new(z.im));
-    let r2 = re * re + im * im;
-    // The absolute terms are bounded by those of exp(|z| * a/b).
-    let bound = (r2.hi.sqrt() * (a / b)).exp();
-    if !bound.is_finite() {
+    // At this radius the absolute nonconstant terms sum to at most exp(0.5) - 1.
+    if z.l1_norm() * (a / b) <= 0.5 {
         return None;
     }
+    let (re, im) = (Dd::new(z.re), Dd::new(z.im));
+    let r2 = re * re + im * im;
+    if !r2.hi.is_finite() {
+        return None;
+    }
+    let slack = 1.0 + 8.0 * f64::EPSILON;
+    let radius = r2.hi.sqrt() * slack;
+    let mut bound = slack;
     let twice_re = Dd::new(2.0 * z.re);
     // Horner with real coefficients u + v*z, reducing z^2 to 2*Re(z)*z - |z|^2.
     let (mut u, mut v) = (Dd::ONE, Dd::ZERO);
@@ -691,9 +696,10 @@ fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<C64> {
         // Both denominator factors and their product are exact in this range.
         let ratio = div_dd_one_correction(Dd::new(a + n), Dd::new((b + n) * (n + 1.0)));
         (u, v) = (1.0 - (r2 * v) * ratio, (u + twice_re * v) * ratio);
+        bound = slack + (radius * ratio.hi) * bound;
     }
     let sum = c64((u + v * re).hi, (v * im).hi);
-    // Reduction of z^k can magnify its coefficients by k before the final evaluation.
+    // The padded sum bounds absolute terms, with up to k-fold amplification from reducing z^k.
     let err = CCHG_DD_ROUNDOFF * f64::from(degree).powi(2) * bound;
     (sum.is_finite() && err <= (sum * SQRT_EPSILON).linf_norm()).then_some(sum)
 }
