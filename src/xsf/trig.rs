@@ -481,7 +481,7 @@ pub fn cotdg(x: f64) -> f64 {
     tancot(x, true)
 }
 
-/// $\cos(x) - 1$ for use when $x$ is near zero
+/// $\cos(x) - 1$, accurate near multiples of $2\pi$.
 ///
 /// Corresponds to [`scipy.special.cosm1`][scipy].
 ///
@@ -494,7 +494,13 @@ pub fn cotdg(x: f64) -> f64 {
 #[inline]
 pub fn cosm1(x: f64) -> f64 {
     if x < -FRAC_PI_4 || x > FRAC_PI_4 {
-        return x.cos() - 1.0;
+        let c = x.cos();
+        // Unlike in xsf, use the half-angle identity where c - 1 cancels 3+ bits (near 2 pi k).
+        if c > 1.0 - 0.125 {
+            let s = (0.5 * x).sin();
+            return -2.0 * s * s;
+        }
+        return c - 1.0;
     }
     let mut xx = x * x;
     xx = -0.5 * xx + xx * xx * polevl(xx, &UNITY_COSCOF);

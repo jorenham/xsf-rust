@@ -1,4 +1,4 @@
-use core::f64::consts::{FRAC_PI_4, PI};
+use core::f64::consts::{FRAC_PI_4, PI, TAU};
 
 use num_complex::c64;
 
@@ -146,11 +146,14 @@ fn test_degrees_loss_threshold() {
 fn test_cosm1_edges() {
     assert_eq!(xsf::cosm1(0.0).to_bits(), 0.0_f64.to_bits());
     assert_eq!(xsf::cosm1(-0.0).to_bits(), 0.0_f64.to_bits());
-    // the polynomial is used for |x| <= pi/4, and cos(x) - 1 beyond
     for x in [FRAC_PI_4, FRAC_PI_4.next_up(), -FRAC_PI_4, -FRAC_PI_4.next_up()] {
         assert_close(xsf::cosm1(x), x.cos() - 1.0);
     }
     assert_close(xsf::cosm1(1e-5), -5e-11 + 1e-20 / 24.0);
+    // Arb reference values near nonzero multiples of 2 pi.
+    for (x, y) in [(TAU, -2.999_519_565_323_715e-32), (-6.29, -2.321_992_925_688_918_3e-5)] {
+        assert_close(xsf::cosm1(x), y);
+    }
 }
 
 #[test]
