@@ -36,11 +36,6 @@ jobs:
           # (the lint job checks the warnings)
           build-warnings: warn
 
-      - if: steps.inputs.outputs.changed
-        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: cargo-llvm-cov
-
       # warns about the added lines in src/ with zero hits in the tests (not blocking)
       - if: steps.inputs.outputs.changed
         id: coverage
