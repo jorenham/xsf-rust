@@ -37,6 +37,7 @@ class TestDomainDiff(unittest.TestCase):
                 (1 + STEP, 1 + 9 * STEP, REF, ""),
                 (1.0, 1 + STEP, REF, ""),
                 (1.0, 1 + 10 * STEP, "timeout", ""),
+                (1.0, 1 + 10 * STEP, "ValueError: no convergence", ""),
                 (1.0, math.inf, REF, "e"),
                 (0.875, 0.0, REF, "e"),
                 (1.5, 0.0, REF, "e"),
@@ -52,7 +53,10 @@ class TestDomainDiff(unittest.TestCase):
                         specs.BY_NAME["cbrt"], [base, head], pool, opts
                     )
                     self.assertEqual(result.failed, bool(flags))
-                    self.assertEqual(result.rows[0][-1], flags)
+                    self.assertEqual(result.inconclusive, ref == "timeout")
+                    self.assertEqual(
+                        result.rows[0][-1], flags + " (1 no ref)" * (ref == "timeout")
+                    )
                     self.assertEqual(
                         any(
                             line.endswith("large regression")
@@ -60,6 +64,43 @@ class TestDomainDiff(unittest.TestCase):
                         ),
                         "e" in flags,
                     )
+
+    def test_reference_sample_is_stable(self) -> None:
+        base, head = Path("base"), Path("head")
+        opts = Namespace(phase="accuracy", points=16, seed="0", max_refs=4)
+        inputs = [(float(i),) for i in range(16)]
+        outputs: dict[Path, list[fuzz_diff.Value]] = {base: [1.0] * len(inputs)}
+
+        def evaluate(exe: Path, _: list[fuzz_diff.Line]) -> list[fuzz_diff.Value]:
+            return outputs[exe]
+
+        def references(
+            _spec: specs.Spec, args: list[accuracy.Args], _pool: ThreadPool
+        ) -> list[accuracy.Ref]:
+            return [REF] * len(args)
+
+        with (
+            ThreadPool(1) as pool,
+            mock.patch.object(domain_diff, "sample", return_value=inputs),
+            mock.patch.object(fuzz_diff, "evaluate", side_effect=evaluate),
+            mock.patch.object(
+                domain_diff, "references", side_effect=references
+            ) as get_refs,
+        ):
+            for n, sampled in ((5, [0, 4, 1, 3]), (8, [0, 4, 5, 1])):
+                with self.subTest(differing=n):
+                    # Index 0 has the smallest hash of all 16 and is the only large regression.
+                    outputs[head] = [
+                        1 + STEP if i < n else 1.0 for i in range(len(inputs))
+                    ]
+                    outputs[head][0] = 1 + 10 * STEP
+                    result = domain_diff.compare(
+                        specs.BY_NAME["cbrt"], [base, head], pool, opts
+                    )
+                    self.assertEqual(
+                        get_refs.call_args.args[1], [inputs[i] for i in sampled]
+                    )
+                    self.assertEqual(result.rows[0][-1], "e")
 
 
 if __name__ == "__main__":

@@ -11,11 +11,13 @@ the sampling depends on, as some samplers are slow (e.g. those that compute by m
 selected specs, with the same inputs per domain as the full selection.
 
 Both revisions are evaluated with the dump programs of `fuzz_diff.py`. The references (as
-`fuzz_diff.ref`) of all inputs whose results differ and are of (a) or (b), and of a random sample
-of at most `--max-refs` of the others, are cached by input in `.cache/domain-diff/`. Of that
-sample, an input got better or worse if `fuzz_diff.verdict` says so and one of its errors is at
-least `ACCURATE`. The peak errors are those of that sample. The table has a row per domain, and
-`.cache/domain-diff.tsv` has the inputs that got worse, fail, panic, or whose reference failed.
+`fuzz_diff.ref`) of all inputs whose results differ and are of (a) or (b), and of a sample of
+at most `--max-refs` of the other differing inputs, are cached by input in `.cache/domain-diff/`.
+Above that limit, the sample keeps the inputs with the smallest hashes of the domain seed and
+the input's index within that domain. An input in the sample got better or worse if
+`fuzz_diff.verdict` says so and one of its errors is at least `ACCURATE`. The peak errors are
+those of the sample. The table has a row per domain, and `.cache/domain-diff.tsv` has the inputs
+that got worse, fail, panic, or whose reference failed.
 
 Exit with 1 if a domain has
 
@@ -34,8 +36,9 @@ Exit with 1 if a domain has
 Otherwise exit with 2 if a comparison could not be made: a spec was skipped (a revision that
 failed, e.g. unsupported or timed out; a timeout is retried once if the other revision
 succeeded), the reference of an input of (a) or (b) failed or is NaN (marked "?" in "fails"),
-or the sampled inputs without a reference would make (c) a net loss if they all got worse
-(marked with their count). (c) fails only if it holds when they all got better. Each bound
+a sampled reference timed out and could hide (e), or the sampled inputs without a reference
+would make (c) a net loss if they all got worse. The last two cases are marked with the count
+of missing sampled references. (c) fails only if it holds when they all got better. Each bound
 counts only the inputs that can vote that way.
 
 The "time" column is the head/base ratio of the time of the calls (not of the startup or the
@@ -500,7 +503,9 @@ def compare(
         cand_a = [i for i in diff if not bad(b[i]) and bad(h[i])]
         cand_b = [i for i in diff if nan(b[i]) and not bad(h[i])]
         rest = [i for i in diff if i not in {*cand_a, *cand_b}]
-        rest = random.Random(seed).sample(rest, min(opts.max_refs, len(rest)))
+        rest = sorted(
+            rest, key=lambda i: zlib.crc32(f"{seed}:{i - span.start}".encode())
+        )[: opts.max_refs]
         ids = [*cand_a, *cand_b, *rest]
         if need := len(cand_a) + len(cand_b):
             accuracy.log(f"{spec.name}: {need} inputs of (a) or (b) need references")
@@ -534,7 +539,11 @@ def compare(
         maybe_worse = sum(not bad(b[i]) for i in votes)
         maybe_better = sum(not bad(h[i]) for i in votes)
         loss = net_loss(worse, better + maybe_better)
-        hidden = not loss and net_loss(worse + maybe_worse, better)
+        # A single timed-out reference that could vote worse could also hide (e).
+        timeouts = {i for i, r in zip(ids, refs, strict=True) if r == "timeout"}
+        hidden = (not loss and net_loss(worse + maybe_worse, better)) or any(
+            i in timeouts and not bad(b[i]) for i in votes
+        )
         peak = " -> ".join(
             fmt(max((e[j] for e in sampled.values()), default=None)) for j in (0, 1)
         )
@@ -642,7 +651,7 @@ def main() -> None:
         "--max-refs",
         type=positive,
         default=500,
-        help="references per domain and kind (default: %(default)s)",
+        help="maximum references per domain for the sample (default: %(default)s)",
     )
     ap.add_argument(
         "--phase",
