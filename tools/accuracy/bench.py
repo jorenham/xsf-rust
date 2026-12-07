@@ -880,7 +880,7 @@ def scipy_timing(
     if isinstance(f, scipy_funcs.ColumnCall):
         ints.update(f.ints)
         f = f.f
-    cols = scipy_funcs.columns(xs, ints, pairs)
+    cols = scipy_funcs.columns(xs, ints, pairs, f32=spec.f32)
     batch_points = (
         SCIPY_MULTIVARIATE_BATCH_POINTS
         if spec.func in {"multivariate_normal_cdf", "multivariate_t_cdf"}

@@ -6,14 +6,13 @@ the Rust standard library where it has the function. Where xsf lacks a function,
 or NumPy 2.5.5 takes its place.
 
 - **peak**: the largest error; **gmean**: the geometric mean of the finite errors, each at least
-  $`2^{-53}`$ (0 if all are 0)
+  $`2^{-53}`$ for f64 or $`2^{-24}`$ for f32 (0 if all are 0)
 - **∞ (k)**: $`k`$ infinite errors, e.g. NaN, or a spurious overflow
 - **bold**: the smallest peak or gmean of a row (unless all are equal at the displayed precision)
 - **❗**: an error of $`10^{-6}`$ or more, or infinite errors
 - **—**: in neither xsf nor SciPy (with the same definition); footnotes mark the rows with
   SciPy or NumPy instead of xsf
-- **same**: the share of inputs where xsf-rust and xsf (or SciPy) return the same f64
-  (bit-identical)
+- **same**: the share of inputs where xsf-rust and the comparison return bit-identical values
 - **(log)**: sampled log-uniformly; **$`\pm`$**: with a random sign
 
 For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
@@ -1210,10 +1209,16 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tbody>
 <tr><td><code>logit</code><sup>*</sup></td><td>p ∈ [0, 1]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>2.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>logit</code><sup>*</sup></td><td>p ∈ [10⁻³⁰⁰, 0.5] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>logit</code> (f32)<sup>*</sup></td><td>p ∈ [0, 1]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.4e-07</samp></td><td align="right" nowrap><samp>6.4e-08</samp></td><td align="right" nowrap><samp>1.4e-07</samp></td><td align="right" nowrap><samp>6.4e-08</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>logit</code> (f32)<sup>*</sup></td><td>p ∈ [1.401e-45, 0.5] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.2e-07</samp></td><td align="right" nowrap><samp>6.0e-08</samp></td><td align="right" nowrap><samp>1.2e-07</samp></td><td align="right" nowrap><samp>6.0e-08</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>expit</code></td><td>x ∈ [−10, 10]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>2.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>expit</code></td><td>x ∈ ±⁠[10⁻³⁰⁰, 750] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>2.0e-16</samp></b></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>❗<samp>1.0e+00</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>99.9%</td></tr>
+<tr><td><code>expit</code> (f32)</td><td>x ∈ [−10, 10]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.3e-07</samp></td><td align="right" nowrap><samp>6.3e-08</samp></td><td align="right" nowrap><samp>1.3e-07</samp></td><td align="right" nowrap><samp>6.3e-08</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>expit</code> (f32)</td><td>x ∈ ±⁠[1.401e-45, 750] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>1.3e-07</samp></b></td><td align="right" nowrap><b><samp>6.0e-08</samp></b></td><td align="right" nowrap>❗<samp>1.0e+00</samp></td><td align="right" nowrap><samp>6.1e-08</samp></td><td align="right" nowrap>99.8%</td></tr>
 <tr><td><code>log_expit</code></td><td>x ∈ [−20, 20]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>2.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>log_expit</code></td><td>x ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>log_expit</code> (f32)</td><td>x ∈ [−20, 20]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.2e-07</samp></td><td align="right" nowrap><samp>6.2e-08</samp></td><td align="right" nowrap><samp>1.2e-07</samp></td><td align="right" nowrap><samp>6.2e-08</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>log_expit</code> (f32)</td><td>x ∈ ±⁠[1.401e-45, 3.403e38] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.1e-07</samp></td><td align="right" nowrap><samp>6.0e-08</samp></td><td align="right" nowrap><samp>1.1e-07</samp></td><td align="right" nowrap><samp>6.0e-08</samp></td><td align="right" nowrap>100%</td></tr>
 </tbody>
 </table>
 
@@ -2126,8 +2131,12 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>spence</code></td><td>Re z, Im z ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log)</td><td align="right" nowrap>5,000</td><td align="right" nowrap><b><samp>4.7e-16</samp></b></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap><samp>2.6e-15</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>98.3%</td></tr>
 <tr><td><code>softplus</code><sup>§</sup></td><td>x ∈ [−20, 20]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>2.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>softplus</code><sup>§</sup></td><td>x ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.6e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.6e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>softplus</code> (f32)<sup>§</sup></td><td>x ∈ [−20, 20]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap><samp>1.2e-07</samp></td><td align="right" nowrap><samp>6.2e-08</samp></td><td align="right" nowrap>87.9%</td></tr>
+<tr><td><code>softplus</code> (f32)<sup>§</sup></td><td>x ∈ ±⁠[1.401e-45, 3.403e38] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap><samp>1.2e-07</samp></td><td align="right" nowrap><samp>6.0e-08</samp></td><td align="right" nowrap>97.6%</td></tr>
 <tr><td><code>log1mexp</code></td><td>x ∈ [−20, 0]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.5e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>2.5e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>log1mexp</code></td><td>x ∈ −⁠[10⁻³⁰⁰, 10³⁰⁰] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>log1mexp</code> (f32)</td><td>x ∈ [−20, 0]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.3e-07</samp></td><td align="right" nowrap><samp>6.5e-08</samp></td><td align="right" nowrap><samp>1.3e-07</samp></td><td align="right" nowrap><samp>6.5e-08</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>log1mexp</code> (f32)</td><td>x ∈ −⁠[1.401e-45, 3.403e38] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.2e-07</samp></td><td align="right" nowrap><samp>6.0e-08</samp></td><td align="right" nowrap><samp>1.2e-07</samp></td><td align="right" nowrap><samp>6.0e-08</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>bernoulli</code><sup>‡</sup></td><td>n ∈ {0, …, 499}</td><td align="right" nowrap>500</td><td align="right" nowrap><samp>1.0e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.0e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>euler</code><sup>‡</sup></td><td>n ∈ {0, …, 499}</td><td align="right" nowrap>500</td><td align="right" nowrap><samp>1.2e-14</samp></td><td align="right" nowrap><samp>2.2e-16</samp></td><td align="right" nowrap><samp>1.2e-14</samp></td><td align="right" nowrap><samp>2.2e-16</samp></td><td align="right" nowrap>100%</td></tr>
 </tbody>
@@ -2199,10 +2208,16 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>xlog1py</code></td><td>Re x, Im x ∈ [−10, 10]<br>Re y, Im y ∈ ±⁠[10⁻³⁰⁰, 1] (log)</td><td align="right" nowrap>5,000</td><td align="right" nowrap><samp>2.8e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>2.8e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>99.8%</td></tr>
 <tr><td><code>logaddexp</code><sup>*‡</sup></td><td>x, y ∈ [−100, 100]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>logaddexp</code><sup>*‡</sup></td><td>x, y ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>3.8e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>3.8e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>logaddexp</code> (f32)<sup>*‡</sup></td><td>x, y ∈ [−100, 100]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap><samp>1.0e-07</samp></td><td align="right" nowrap><samp>6.0e-08</samp></td><td align="right" nowrap>99.9%</td></tr>
+<tr><td><code>logaddexp</code> (f32)<sup>*‡</sup></td><td>x, y ∈ ±⁠[1.401e-45, 3.403e38] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap><samp>2.4e-07</samp></td><td align="right" nowrap><samp>6.0e-08</samp></td><td align="right" nowrap>97.7%</td></tr>
 <tr><td><code>logaddexp2</code><sup>*‡</sup></td><td>x, y ∈ [−100, 100]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>3.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>3.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>logaddexp2</code><sup>*‡</sup></td><td>x, y ∈ ±⁠[10⁻³⁰⁰, 10³⁰⁰] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>3.1e-15</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>3.1e-15</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>logaddexp2</code> (f32)<sup>*‡</sup></td><td>x, y ∈ [−100, 100]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap><samp>1.2e-07</samp></td><td align="right" nowrap><samp>6.0e-08</samp></td><td align="right" nowrap>99.9%</td></tr>
+<tr><td><code>logaddexp2</code> (f32)<sup>*‡</sup></td><td>x, y ∈ ±⁠[1.401e-45, 3.403e38] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap><samp>2.1e-07</samp></td><td align="right" nowrap><samp>6.0e-08</samp></td><td align="right" nowrap>96.3%</td></tr>
 <tr><td><code>exprel</code></td><td>x ∈ [−2, 2]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>2.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>exprel</code></td><td>x ∈ ±⁠[10⁻³⁰⁰, 709] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>exprel</code> (f32)</td><td>x ∈ [−2, 2]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.3e-07</samp></td><td align="right" nowrap><samp>6.5e-08</samp></td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap>72.3%</td></tr>
+<tr><td><code>exprel</code> (f32)</td><td>x ∈ ±⁠[1.401e-45, 709] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.2e-07</samp></td><td align="right" nowrap><samp>6.0e-08</samp></td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap>95.1%</td></tr>
 <tr><td><code>sinc</code><sup>*‡</sup></td><td>x ∈ [−10, 10]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>2.9e-16</samp></b></td><td align="right" nowrap><b><samp>1.2e-16</samp></b></td><td align="right" nowrap><samp>1.4e-12</samp></td><td align="right" nowrap><samp>5.7e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>21.2%</td></tr>
 <tr><td><code>sinc</code><sup>*‡</sup></td><td>x ∈ ±⁠[10⁻³⁰⁰, 10¹⁵] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>2.6e-16</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap>❗<samp>8.9e+306</samp></td><td align="right" nowrap><samp>3.0e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>95.5%</td></tr>
 </tbody>
@@ -2254,19 +2269,21 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 ## Method
 
 - Each domain has $`N`$ seeded pseudo-random f64 inputs, typically uniform or log-uniform
-  (marked "(log)").
+  (marked "(log)"). The f32 rows round them to f32. Selected f32 domains include fixed inputs at
+  range transitions. C++ `exprel(float)` computes in double internally.
 - The critical-value tail domains give extra weight to the smallest and large counts.
   Degrees of freedom and the gamma shape also include fractional draws.
-- The reference $`f`$ is computed with mpmath 1.4.1 at 50 or more digits, for the exact f64
+- The reference $`f`$ is computed with mpmath 1.4.1 at 50 or more digits, for the exact
   input, or with an alternative formula where mpmath is inaccurate (see
   `tools/accuracy/specs.py`).
 - The error of $`y`$ is $`\lvert y - f\rvert / \lvert f\rvert`$ (of the complex values, for complex functions). Where
   a function oscillates, it is the smaller of that and $`\lvert y - f\rvert / A`$, with the local
-  amplitude $`A`$ given below the table. If the rounded reference has magnitude below
-  $`2^{-1022}`$, the error is the distance to that rounded value divided by its magnitude
-  (with a floor of $`2^{-1074}`$ on the denominator). For real, nonzero values of the
-  same sign within one step ($`2^{-1074}`$), divide the distance by $`2^{-1022}`$ instead.
-  At a real rounding midpoint below $`2^{-1022}`$, use the smaller error against either
+  amplitude $`A`$ given below the table. For f32, round the reference to f32 before scoring.
+  If the rounded magnitude is below the smallest normal ($`2^{-1022}`$ for f64 or
+  $`2^{-126}`$ for f32), divide the distance to the rounded reference by its magnitude,
+  with a floor of one subnormal step ($`2^{-1074}`$ for f64 or $`2^{-149}`$ for f32).
+  For real, nonzero values of the same sign within one step, divide by the smallest normal.
+  At a real rounding midpoint below the smallest normal, use the smaller error against either
   neighbor if the midpoint is within half a unit of the reference's last significant digit.
   A zero result with the wrong sign scores 1 at a midpoint next to zero.
   Matching infinities score zero.

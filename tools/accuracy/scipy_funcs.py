@@ -1,6 +1,6 @@
 """SciPy (or NumPy) versions of the functions that xsf lacks, for the second column of the table.
 
-Each is called on the same f64 inputs, so that the column shows what a SciPy user gets. Only
+Each is called on the same inputs and in the same precision as xsf-rust. Only
 where SciPy has the same function, with the same definition and argument convention; so not:
 
 | xsf-rust                     | SciPy                                        |
@@ -43,11 +43,16 @@ VERSIONS: Final = {"scipy": scipy.__version__, "numpy": np.__version__}
 
 
 def columns(
-    args: list[Args], ints: Collection[int] = (), pairs: Collection[int] = ()
+    args: list[Args],
+    ints: Collection[int] = (),
+    pairs: Collection[int] = (),
+    *,
+    f32: bool = False,
 ) -> tuple[np.ndarray, ...]:
     """Contiguous argument columns, with integers at `ints` and complex pairs at `pairs`."""
     xs: list[np.ndarray] = []
     raw = iter(enumerate(zip(*args, strict=True)))
+    real = np.float32 if f32 else np.float64
     for i, values in raw:
         if i in pairs:
             # Assign the parts separately to keep the signs of zeros on branch cuts.
@@ -55,7 +60,7 @@ def columns(
             z.real, z.imag = values, next(raw)[1]
             xs.append(z)
         else:
-            xs.append(np.array(values, dtype=np.int64 if i in ints else np.float64))
+            xs.append(np.array(values, dtype=np.int64 if i in ints else real))
     return tuple(xs)
 
 
@@ -63,14 +68,17 @@ def columns(
 class ColumnCall:
     f: Callable[..., np.ndarray]
     ints: Sequence[int]
+    f32: bool = False
 
     def __call__(self, args: list[Args]) -> np.ndarray:
-        return self.f(*columns(args, self.ints))
+        return self.f(*columns(args, self.ints, f32=self.f32))
 
 
-def cols(f: Callable[..., np.ndarray], ints: Sequence[int] = ()) -> ColumnCall:
+def cols(
+    f: Callable[..., np.ndarray], ints: Sequence[int] = (), *, f32: bool = False
+) -> ColumnCall:
     """`f` of the argument columns, with those at `ints` as integers."""
-    return ColumnCall(f, ints)
+    return ColumnCall(f, ints, f32)
 
 
 def each(f: Callable[..., object]) -> Callable[[list[Args]], Values]:
@@ -176,9 +184,12 @@ FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
     "betainccinv": (cols(sp.betainccinv), BOOST),
     "diric": (cols(lambda n, x: sp.diric(x, n)), OWN),
     "softplus": (cols(sp.softplus), OWN),
+    "softplus#f32": (cols(sp.softplus, f32=True), OWN),
     "powm1": (cols(sp.powm1), BOOST),
     "logaddexp": (cols(np.logaddexp), NUMPY),
+    "logaddexp#f32": (cols(np.logaddexp, f32=True), NUMPY),
     "logaddexp2": (cols(np.logaddexp2), NUMPY),
+    "logaddexp2#f32": (cols(np.logaddexp2, f32=True), NUMPY),
     "sinc": (cols(np.sinc), NUMPY),
     "logsumexp": (each(lambda *x: sp.logsumexp(x)), OWN),
     "softmax": (each(lambda j, *x: sp.softmax(x)[int(j)]), OWN),

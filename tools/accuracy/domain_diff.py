@@ -33,8 +33,9 @@ Exit with 1 if a domain has
   domain fails whatever the gains in the others, but a few losses among many gains do not
   (the inputs of one Sobol net are not independent),
 - (d) a new panic,
-- (e) a sampled pair with a finite head error above `LARGE_ERROR` and at least `LARGE_FACTOR`
-  times the base error, or with base error below 1 and head error at least 1,
+- (e) a sampled pair with a finite head error above `LARGE_ERROR` (for f32, as many f32
+  epsilons) and at least `LARGE_FACTOR` times the base error, or with base error below 1 and
+  head error at least 1,
 - (f) a base `None` and a head NaN.
 
 Otherwise exit with 2 if a comparison could not be made: a spec was skipped (a revision that
@@ -95,6 +96,7 @@ import mpmath as mp
 import numpy as np
 import scipy
 import specs
+from binary32 import F32_EPS
 from fuzz_diff import Value
 from scipy.stats import qmc
 
@@ -185,8 +187,8 @@ def key(args: accuracy.Args) -> str:
 
 
 def sample(name: str, i: int, n: int, seed: int) -> list[accuracy.Args]:
-    """The distinct inputs of domain `i` of the spec `name` at `n` Sobol points (rounded up to
-    a power of 2), cached in a file keyed by the arguments, the sources and the versions."""
+    """The distinct inputs of domain `i` of the spec `name`, including its edge inputs and
+    `n` Sobol points (rounded up to a power of 2), cached by arguments, sources and versions."""
     m = (n - 1).bit_length()
     src = [
         name,
@@ -215,7 +217,7 @@ def sample(name: str, i: int, n: int, seed: int) -> list[accuracy.Args]:
     # (a value and a sign per argument, as for `LU(..., sign=0)`)
     points = qmc.Sobol(2 * len(spec.args), rng=seed).random_base2(m)
     rng = Quasi(seed)
-    xs: dict[str, accuracy.Args] = {}
+    xs = {key(x): x for x in dom.edges}
     for p in points:
         rng.coords = iter(p.tolist())
         x = dom.sample(rng)
@@ -234,8 +236,12 @@ def bad(y: Value) -> bool:
     return y is None or missing(y)
 
 
-def error(y: Value, r: accuracy.Ref) -> float:
-    return math.inf if y is None or y == accuracy.UNSUPPORTED else accuracy.error(y, r)
+def error(y: Value, r: accuracy.Ref, *, f32: bool = False) -> float:
+    return (
+        math.inf
+        if y is None or y == accuracy.UNSUPPORTED
+        else accuracy.error(y, r, f32=f32)
+    )
 
 
 def load(path: Path) -> dict[str, accuracy.Ref]:
@@ -522,7 +528,10 @@ def compare(
         with timed("references (lookup and computation)"):
             refs = references(spec, [lines[i][1] for i in ids], pool)
         known = {i: r for i, r in zip(ids, refs, strict=True) if isinstance(r, list)}
-        errs = {i: (error(b[i], r), error(h[i], r)) for i, r in known.items()}
+        errs = {
+            i: (error(b[i], r, f32=spec.f32), error(h[i], r, f32=spec.f32))
+            for i, r in known.items()
+        }
         noref = set(ids) - known.keys()
 
         # (c), from the sample, also checking signs when only signed zeros differ
@@ -535,16 +544,20 @@ def compare(
                 and isinstance(y, complex | float)
                 and x == y
             ):
-                kinds[i] = fuzz_diff.zero_verdict(x, y, known[i])
+                kinds[i] = fuzz_diff.zero_verdict(x, y, known[i], f32=spec.f32)
             elif max(e) >= ACCURATE:
-                kinds[i] = fuzz_diff.verdict(*e)
+                kinds[i] = fuzz_diff.verdict(*e, f32=spec.f32)
         better = sum(k == "improved" for k in kinds.values())
         worse_ids = [i for i, k in kinds.items() if k == "regressed"]
         worse = len(worse_ids)
+        # (as a multiple of the format's epsilon)
+        large_error = LARGE_ERROR * (
+            F32_EPS / sys.float_info.epsilon if spec.f32 else 1
+        )
         large = [
             i
             for i, (eb, eh) in sampled.items()
-            if LARGE_ERROR < eh < math.inf and eh >= LARGE_FACTOR * eb or eh >= 1 > eb
+            if large_error < eh < math.inf and eh >= LARGE_FACTOR * eb or eh >= 1 > eb
         ]
         # inputs without a reference could vote for either side, except a side that is NaN or a
         # panic, whose error is infinite: a loss must hold if they all got better, and the domain

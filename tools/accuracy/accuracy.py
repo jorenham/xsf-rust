@@ -58,6 +58,7 @@ import flint
 import mpmath as mp
 import scipy_funcs
 import specs
+from binary32 import F32_EPS, F32_MIN, F32_TINY, as_f32, nearest_f32
 
 XSF_COMMIT: Final = "022708892681a253b8d80c5f6eb457425a7eee0e"
 XSF_URL: Final = f"https://codeload.github.com/scipy/xsf/tar.gz/{XSF_COMMIT}"
@@ -245,7 +246,7 @@ def ref_task(task: tuple[str, Args]) -> Ref | str:
     signal.alarm(spec.timeout)
     try:
         mp.mp.dps = specs.DPS
-        v = spec.ref(*map(mp.mpf, args))
+        v = spec.ref(*map(mp.mpf, map(as_f32, args) if spec.f32 else args))
         scale = None
         if isinstance(v, tuple):
             v, scale = v
@@ -257,7 +258,8 @@ def ref_task(task: tuple[str, Args]) -> Ref | str:
             if abs(v.imag) > abs(v.real) * mp.mpf(10) ** -40:
                 return f"complex result {v}"
             v = v.real
-        return [mp.nstr(v, 30), sc]
+        # Keep enough decimal digits to represent even the smallest f32 rounding midpoint.
+        return [mp.nstr(v, 120 if spec.f32 else 30), sc]
     except Timeout:
         return "timeout"
     except Exception as e:  # noqa: BLE001
@@ -427,10 +429,12 @@ def arb_check(jobs: list[Job], refs: list[list[Ref | str]], nproc: int) -> None:
     (CACHE / "arb_check.txt").write_text("".join(f"{line}\n" for line in lines))
 
 
-def _midpoint_neighbor(value: str, rounded: float) -> float | None:
+def _midpoint_neighbor(
+    value: str, rounded: float, normal: float, step: float
+) -> float | None:
     """The other possible rounding of a real reference near a subnormal midpoint."""
     # (far below the first midpoint, `Decimal` can fail on the exponent)
-    if abs(mp.mpf(value)) < mp.mpf(SUBNORMAL_STEP) / 4:
+    if abs(mp.mpf(value)) < mp.mpf(step) / 4:
         return None
     decimal = Decimal(value)
     # The cache keeps 30 significant digits but omits trailing zeros.
@@ -439,28 +443,30 @@ def _midpoint_neighbor(value: str, rounded: float) -> float | None:
         r = mp.mpf(value)
         delta = r - rounded
         half_unit = mp.mpf(10) ** (decimal.adjusted() - digits + 1) / 2
-        if abs(abs(delta) - mp.mpf(SUBNORMAL_STEP) / 2) > half_unit:
+        if abs(abs(delta) - mp.mpf(step) / 2) > half_unit:
             return None
-    other = math.nextafter(rounded, math.inf if delta > 0 else -math.inf)
-    return other if abs(other) <= DBL_MIN else None
+    other = rounded + (step if delta > 0 else -step)
+    return other if abs(other) <= normal else None
 
 
-def _subnormal_error(y: complex, rounded: mp.mpf | mp.mpc) -> float:
+def _subnormal_error(
+    y: complex, rounded: mp.mpf | mp.mpc, normal: float, step: float
+) -> float:
     magnitude = abs(rounded)
     distance = abs(y - rounded)
     # Nonzero real values within one subnormal step have the same sign.
-    if isinstance(y, float) and y and magnitude and distance <= SUBNORMAL_STEP:
-        return float(distance / DBL_MIN)
-    return float(distance / max(magnitude, SUBNORMAL_STEP))
+    if isinstance(y, float) and y and magnitude and distance <= step:
+        return float(distance / normal)
+    return float(distance / max(magnitude, step))
 
 
-def error(y: complex, ref: Ref) -> float:
+def error(y: complex, ref: Ref, *, f32: bool = False) -> float:
     """Relative error (see Method in docs/accuracy.md)."""
     value, scale = ref
     assert not isinstance(scale, list)
-    # the reference rounded to f64 tells an overflow or underflow; the absolute values are of
-    # mpmath, since that of a complex f64 can overflow
+    normal, step = (F32_MIN, F32_TINY) if f32 else (DBL_MIN, SUBNORMAL_STEP)
     if isinstance(value, list):
+        assert not f32
         y, r, f = complex(y), mp.mpc(*value), complex(*map(float, value))
         if cmath.isnan(y) or cmath.isnan(f):
             return math.inf
@@ -471,12 +477,15 @@ def error(y: complex, ref: Ref) -> float:
             return math.inf
     else:
         assert isinstance(y, float) and isinstance(value, str)
-        r, f = mp.mpf(value), float(value)
-        if math.isnan(y):
+        f = nearest_f32(value) if f32 else float(value)
+        if math.isnan(y) or (f32 and math.isnan(f)):
             return math.inf
         if math.isinf(f):
-            return 0.0 if math.isinf(y) and (y > 0) == (r > 0) else math.inf
-        if abs(f) <= DBL_MIN and (other := _midpoint_neighbor(value, f)) is not None:
+            return 0.0 if y == f else math.inf
+        if (
+            abs(f) <= normal
+            and (other := _midpoint_neighbor(value, f, normal, step)) is not None
+        ):
             if (
                 y == 0.0
                 and 0.0 in (f, other)
@@ -484,11 +493,14 @@ def error(y: complex, ref: Ref) -> float:
             ):
                 return 1.0
             return min(
-                _subnormal_error(y, mp.mpf(f)), _subnormal_error(y, mp.mpf(other))
+                _subnormal_error(y, mp.mpf(f), normal, step),
+                _subnormal_error(y, mp.mpf(other), normal, step),
             )
+        r = f if f32 else mp.mpf(value)
+    # mpmath keeps the magnitude of a complex f64 from overflowing.
     rounded = mp.mpmathify(f)
-    if abs(rounded) < DBL_MIN:
-        return _subnormal_error(y, rounded)
+    if abs(rounded) < normal:
+        return _subnormal_error(y, rounded, normal, step)
     d = abs(y - r)
     e = d / abs(r)
     if scale is not None:
@@ -501,14 +513,14 @@ def error(y: complex, ref: Ref) -> float:
 GMEAN_FLOOR: Final = 2.0**-53
 
 
-def stats(errs: list[float]) -> Stats | None:
+def stats(errs: list[float], floor: float = GMEAN_FLOOR) -> Stats | None:
     """(peak, geometric mean, number of infinite errors); the mean is over the finite errors."""
     if not errs:
         return None
     fin = [e for e in errs if math.isfinite(e)]
     peak = max(fin, default=0.0)
     gmean = (
-        math.exp(math.fsum(math.log(max(e, GMEAN_FLOOR)) for e in fin) / len(fin))
+        math.exp(math.fsum(math.log(max(e, floor)) for e in fin) / len(fin))
         if peak
         else 0.0
     )
@@ -637,14 +649,13 @@ the Rust standard library where it has the function. Where xsf lacks a function,
 or NumPy {numpy} takes its place.
 
 - **peak**: the largest error; **gmean**: the geometric mean of the finite errors, each at least
-  $`2^{{-53}}`$ (0 if all are 0)
+  $`2^{{-53}}`$ for f64 or $`2^{{-24}}`$ for f32 (0 if all are 0)
 - **\u221e (k)**: $`k`$ infinite errors, e.g. NaN, or a spurious overflow
 - **bold**: the smallest peak or gmean of a row (unless all are equal at the displayed precision)
 - **\u2757**: an error of {bad} or more, or infinite errors
 - **\u2014**: in neither xsf nor SciPy (with the same definition); footnotes mark the rows with
   SciPy or NumPy instead of xsf
-- **same**: the share of inputs where xsf-rust and xsf (or SciPy) return the same f64
-  (bit-identical)
+- **same**: the share of inputs where xsf-rust and the comparison return bit-identical values
 - **(log)**: sampled log-uniformly; **$`\\pm`$**: with a random sign
 
 For reference, $`\\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
@@ -654,19 +665,21 @@ METHOD: Final = """\
 ## Method
 
 - Each domain has $`N`$ seeded pseudo-random f64 inputs, typically uniform or log-uniform
-  (marked "(log)").
+  (marked "(log)"). The f32 rows round them to f32. Selected f32 domains include fixed inputs at
+  range transitions. C++ `exprel(float)` computes in double internally.
 - The critical-value tail domains give extra weight to the smallest and large counts.
   Degrees of freedom and the gamma shape also include fractional draws.
-- The reference $`f`$ is computed with mpmath {mpmath} at 50 or more digits, for the exact f64
+- The reference $`f`$ is computed with mpmath {mpmath} at 50 or more digits, for the exact
   input, or with an alternative formula where mpmath is inaccurate (see
   `tools/accuracy/specs.py`).
 - The error of $`y`$ is $`\\lvert y - f\\rvert / \\lvert f\\rvert`$ (of the complex values, for complex functions). Where
   a function oscillates, it is the smaller of that and $`\\lvert y - f\\rvert / A`$, with the local
-  amplitude $`A`$ given below the table. If the rounded reference has magnitude below
-  $`2^{{-1022}}`$, the error is the distance to that rounded value divided by its magnitude
-  (with a floor of $`2^{{-1074}}`$ on the denominator). For real, nonzero values of the
-  same sign within one step ($`2^{{-1074}}`$), divide the distance by $`2^{{-1022}}`$ instead.
-  At a real rounding midpoint below $`2^{{-1022}}`$, use the smaller error against either
+  amplitude $`A`$ given below the table. For f32, round the reference to f32 before scoring.
+  If the rounded magnitude is below the smallest normal ($`2^{{-1022}}`$ for f64 or
+  $`2^{{-126}}`$ for f32), divide the distance to the rounded reference by its magnitude,
+  with a floor of one subnormal step ($`2^{{-1074}}`$ for f64 or $`2^{{-149}}`$ for f32).
+  For real, nonzero values of the same sign within one step, divide by the smallest normal.
+  At a real rounding midpoint below the smallest normal, use the smaller error against either
   neighbor if the midpoint is within half a unit of the reference's last significant digit.
   A zero result with the wrong sign scores 1 at a midpoint next to zero.
   Matching infinities score zero.
@@ -720,7 +733,9 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
         rows: list[list[str]] = []
         for r in sec:
             sup = "".join(marks[note] for note in r.notes)
-            name = f"<code>{r.spec.func}</code>" + (f"<sup>{sup}</sup>" if sup else "")
+            name = f"<code>{r.spec.func}</code>" + (" (f32)" if r.spec.f32 else "")
+            if sup:
+                name += f"<sup>{sup}</sup>"
             row = [name, r.domain.pretty(r.spec.args), f"{r.n:,}"]
             for impl in impls:
                 # SciPy in the xsf column, where xsf lacks the function
@@ -781,7 +796,9 @@ def main() -> None:
             desc = dom.desc(spec.args)
             rng = random.Random(zlib.crc32(f"{spec.name}: {desc}".encode()))
             n = min(dom.n, opts.n) if opts.n else dom.n
-            jobs.append(Job(spec, di, [dom.sample(rng) for _ in range(n)]))
+            args = list(dom.edges[:n])
+            args.extend(dom.sample(rng) for _ in range(n - len(args)))
+            jobs.append(Job(spec, di, args))
 
     def has(job: Job, impl: str) -> bool:
         return getattr(job.spec, impl) and (
@@ -831,8 +848,10 @@ def main() -> None:
             )
         st: dict[str, Stats | None] = {}
         for impl, y in ys.items():
-            errs = [(error(y[i], r), i) for i, r in ok.items()]
-            st[impl] = stats([e for e, _ in errs])
+            errs = [(error(y[i], r, f32=spec.f32), i) for i, r in ok.items()]
+            st[impl] = stats(
+                [e for e, _ in errs], F32_EPS / 2 if spec.f32 else GMEAN_FLOOR
+            )
             for e, i in sorted(errs, reverse=True)[:3]:
                 worst.append(
                     f"{spec.name}{args[i]} {impl}: {y[i]!r} ref={ok[i][0]} err={e:.2e}"
