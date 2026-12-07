@@ -1,0 +1,49 @@
+name: diff-coverage
+permissions: {}
+
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  diff-coverage:
+    runs-on: ubuntu-latest
+    name: Diff coverage
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # the merge commit and its first parent, the base tip
+          fetch-depth: 2
+          persist-credentials: false
+
+      - id: inputs
+        run: git diff --quiet --no-renames HEAD^1 HEAD -- src || echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - if: steps.inputs.outputs.changed
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          cache: false
+          # (the lint job checks the warnings)
+          build-warnings: warn
+
+      # warns about the added lines in src/ with zero hits in the tests (not blocking)
+      - if: steps.inputs.outputs.changed
+        id: coverage
+        name: diff-coverage
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          rustup component add llvm-tools-preview
+          python3 tools/diff_coverage.py HEAD^1
+
+      - if: steps.inputs.outputs.changed && steps.coverage.outcome != 'success'
+        run: printf '## Diff coverage\n\nCoverage unavailable: the LLVM tools install, the build or the tests failed or timed out.\n' >> "$GITHUB_STEP_SUMMARY"
