@@ -440,9 +440,10 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
         let t = stdtri_newton(nu, q, None);
         if p < 0.5 { -t } else { t }
     } else {
-        // For nu >= 4, keep the Halley seed in |z| < 4.754 and |t| < 42.
+        // For 4 <= nu < 16, q >= 1e-6 keeps the Halley seed in |z| < 4.754 and |t| < 42.
         const HALLEY_MIN_Q: f64 = 1e-6;
-        if nu >= 4.0 && q < HALLEY_MIN_Q {
+        let try_power_tail = nu >= 4.0 && q < HALLEY_MIN_Q;
+        if try_power_tail {
             // Positive terms give w <= w0. Cap the successive term ratios at 7/8
             // by requiring ln(w0) <= ln(7/8).
             const LN_MAX_TERM_RATIO: f64 = -0.133_531_392_624_522_63;
@@ -453,7 +454,9 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
                 let t = stdtri_power_tail(a, sn, ln_w0, true);
                 return if p < 0.5 { -t } else { t };
             }
-        } else if nu <= STDTRI_NEWTON_NU {
+        }
+        // For nu >= 16, also try Halley down to q = 1e-12 if the power series was skipped.
+        if nu <= STDTRI_NEWTON_NU && (!try_power_tail || nu >= 16.0 && q >= 1e-12) {
             // This rejects a NaN nu. For small nu, select series inversion or centered Halley.
             if let Some(t) = stdtri_halley(nu, q) {
                 return if p < 0.5 { -t } else { t };
