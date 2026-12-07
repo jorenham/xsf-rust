@@ -6,6 +6,7 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
+use crate::utils::SQRT_EPSILON;
 use crate::xsf::cephes::consts::MACHEP;
 
 /// Above this q, use the large-q asymptotic expansion.
@@ -110,21 +111,34 @@ pub(crate) fn zeta(x: f64, q: f64) -> f64 {
         return (1.0 / (x - 1.0) + (6.0 + xq) / q / 12.0) * q.powf(1.0 - x);
     }
 
-    /* Euler-Maclaurin summation formula */
+    zeta_sum(x, q, |_, a| a.powf(-x))
+}
 
+/// Hurwitz zeta scaled by q^x for finite x > 1 and q > 1.
+pub(crate) fn zeta_normalized(x: f64, q: f64) -> f64 {
+    // Relative to the leading q / (x - 1), the next term is about (x / q)^4 / 720 < EPSILON.
+    if q > ZETA_ASYMPTOTIC_Q && x / q < SQRT_EPSILON.sqrt() {
+        return q / (x - 1.0) + 0.5 + x / q / 12.0;
+    }
+    zeta_sum(x, q, |k, _| (-x * (f64::from(k) / q).ln_1p()).exp())
+}
+
+#[inline]
+fn zeta_sum(x: f64, q: f64, power: impl Fn(i32, f64) -> f64) -> f64 {
+    /* Euler-Maclaurin summation formula */
     /* Permit negative q but continue sum until n+q > +9 .
      * This case should be handled by a reflection formula.
      * If q<0 and x is an integer, there is a relation to
      * the polyGamma function.
      */
-    let mut s = q.powf(-x);
+    let mut s = power(0, q);
     let mut a = q;
     let mut i = 0;
     let mut b = 0.0;
     while (i < 9) || (a <= 9.0) {
         i += 1;
         a += 1.0;
-        b = a.powf(-x);
+        b = power(i, a);
         s += b;
         // stop only if the corrections below, b * a / (x - 1) and -b / 2, are negligible
         //

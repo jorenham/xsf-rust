@@ -114,5 +114,5 @@ pub(crate) use tukey::tukeylambdacdf;
 pub use unity::*;
 pub(crate) use yn::yn;
 pub(crate) use yv::yv;
-pub(crate) use zeta::{ZETA_A, zeta};
+pub(crate) use zeta::{ZETA_A, zeta, zeta_normalized};
 pub(crate) use zetac::{riemann_zeta, zetac};

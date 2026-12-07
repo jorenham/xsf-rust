@@ -1,6 +1,8 @@
 //! Translated from <https://github.com/scipy/scipy/blob/38ecfef/scipy/special/_basic.py#L1539-L1579>
 
+use crate::ext::{exp_rounded_times, ln_dd, ln_gamma};
 use crate::utils::neg_one_pow;
+use crate::xsf::cephes::zeta_normalized;
 
 /// Polygamma function $\psi^{(n)}(x)$
 ///
@@ -20,6 +22,19 @@ pub fn polygamma(n: u32, x: f64) -> f64 {
     } else {
         let n1p = f64::from(n) + 1.0;
         let sign = -neg_one_pow(n);
-        sign * crate::gamma(n1p) * crate::zeta(n1p, x)
+        let g = sign * crate::gamma(n1p);
+        let z = crate::zeta(n1p, x);
+        let value = g * z;
+        // Unlike in SciPy, rescale the product when its factors lose range.
+        if (z.abs() < f64::MIN_POSITIVE || !value.is_finite()) && x > 1.0 {
+            if x.is_infinite() {
+                return sign * 0.0;
+            }
+            let Some((lg, _, _)) = ln_gamma(n1p) else {
+                return value;
+            };
+            return sign * exp_rounded_times(lg - n1p * ln_dd(x), zeta_normalized(n1p, x).into());
+        }
+        value
     }
 }
