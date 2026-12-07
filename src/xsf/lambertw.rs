@@ -36,7 +36,7 @@ use crate::xsf::cephes::polevl::{polevl, ratevl};
 use core::f64::consts::{E, PI, TAU};
 use num_complex::Complex;
 
-const EXPN1: f64 = 0.367_879_441_171_442_33; // exp(-1)
+const EXPN1: f64 = 1.0 / E;
 const EXPN1_ERR: f64 = 1.242_875_367_278_836_3e-17; // EXPN1 - exp(-1)
 const BRANCH_RADIUS: f64 = 0.012;
 const OMEGA: f64 = 0.567_143_290_409_783_8; // W(1, 0)
