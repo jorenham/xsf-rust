@@ -1,6 +1,6 @@
 use num_complex::c64;
 
-use crate::{DENORM_MIN, ONE_BELOW, assert_inverse_probability, assert_special_values};
+use crate::{DENORM_MIN, ONE_BELOW, assert_inverse_probability};
 
 #[test]
 fn test_stdtr() {
@@ -1503,7 +1503,7 @@ fn test_cdf_cvm_nonfinite() {
 
 #[test]
 fn test_ndtr_special_values() {
-    assert_special_values(
+    xsref::assert_cases(
         xsf::ndtr,
         0.0,
         &[
@@ -1520,7 +1520,7 @@ fn test_ndtr_special_values() {
 
 #[test]
 fn test_log_ndtr_special_values() {
-    assert_special_values(
+    xsref::assert_cases(
         xsf::log_ndtr,
         0.0,
         &[

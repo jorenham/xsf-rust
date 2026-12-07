@@ -346,6 +346,6 @@ fn test_betainccinv_edge_cases() {
         ((2.0, 3.0, 1.1), f64::NAN),
         ((2.0, 3.0, f64::NAN), f64::NAN),
     ] {
-        xsref::np_assert_equal!(&[xsf::betainccinv(a, b, y)], &[expected]);
+        xsref::assert_close(xsf::betainccinv(a, b, y), expected, 0.0, (a, b, y));
     }
 }

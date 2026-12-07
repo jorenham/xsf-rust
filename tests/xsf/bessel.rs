@@ -1,7 +1,7 @@
 #![allow(clippy::needless_range_loop)]
 
 use num_complex::{Complex64, c64};
-use xsref::{np_assert_allclose, np_assert_equal};
+use xsref::np_assert_allclose;
 
 use crate::DENORM_MIN;
 
@@ -38,6 +38,17 @@ fn check_hankel_cut(
 ) {
     for (v, x) in HANKEL_CUT {
         assert_eq!(real(v, x), complex(v, c64(x, 0.0)), "v={v}, x={x}");
+    }
+}
+
+#[track_caller]
+fn check_scaled<const N: usize>(
+    scaled: impl Fn(f64, f64) -> f64,
+    vx: &[(f64, f64); N],
+    expected: &[f64; N],
+) {
+    for (&(v, x), &y) in vx.iter().zip(expected) {
+        xsref::assert_close(scaled(v, x), y, 0.0, (v, x));
     }
 }
 
@@ -1045,7 +1056,7 @@ fn test_bessel_j_oscillatory() {
     ];
     let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
     np_assert_allclose!(actual, expected, rtol = 2e-15);
-    np_assert_equal!(vx.map(|(v, x)| xsf::bessel_je(v, x)), actual);
+    check_scaled(xsf::bessel_je, &vx, &actual);
 }
 
 #[test]
@@ -1074,7 +1085,7 @@ fn test_bessel_j_turning_point() {
     ];
     let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
     np_assert_allclose!(actual, expected, rtol = 1e-15);
-    np_assert_equal!(vx.map(|(v, x)| xsf::bessel_je(v, x)), actual);
+    check_scaled(xsf::bessel_je, &vx, &actual);
     // subnormal, rounded
     np_assert_allclose!([xsf::bessel_j(903.75, 303.25)], [5.79e-322], rtol = 5e-3);
     // DLMF 10.19.8: Ai(0) (2 / v)^(1/3)
@@ -1108,7 +1119,7 @@ fn test_bessel_y_oscillatory() {
     ];
     let actual = vx.map(|(v, x)| xsf::bessel_y(v, x));
     np_assert_allclose!(actual, expected, rtol = 2e-15);
-    np_assert_equal!(vx.map(|(v, x)| xsf::bessel_ye(v, x)), actual);
+    check_scaled(xsf::bessel_ye, &vx, &actual);
 }
 
 #[test]
@@ -1137,7 +1148,7 @@ fn test_bessel_y_turning_point() {
     ];
     let actual = vx.map(|(v, x)| xsf::bessel_y(v, x));
     np_assert_allclose!(actual, expected, rtol = 1e-15);
-    np_assert_equal!(vx.map(|(v, x)| xsf::bessel_ye(v, x)), actual);
+    check_scaled(xsf::bessel_ye, &vx, &actual);
     // DLMF 10.19.8: -Bi(0) (2 / v)^(1/3)
     let expected = [-7.747_590_020_600_788e-101];
     np_assert_allclose!([xsf::bessel_y(1e300, 1e300)], expected, rtol = 1e-15);
@@ -1158,7 +1169,7 @@ fn test_bessel_j_turning_point_negative_order() {
     ];
     let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
     np_assert_allclose!(actual, expected, rtol = 1e-15);
-    np_assert_equal!(vx.map(|(v, x)| xsf::bessel_je(v, x)), actual);
+    check_scaled(xsf::bessel_je, &vx, &actual);
 }
 
 #[test]
@@ -1181,7 +1192,7 @@ fn test_bessel_jy_below_turning_point() {
     ];
     let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
     np_assert_allclose!(actual, expected, rtol = 2e-15);
-    np_assert_equal!(vx.map(|(v, x)| xsf::bessel_je(v, x)), actual);
+    check_scaled(xsf::bessel_je, &vx, &actual);
     let expected = [
         -44.498_833_410_646_4,
         -14.169_708_874_182_264,
@@ -1191,7 +1202,7 @@ fn test_bessel_jy_below_turning_point() {
     ];
     let actual = vx.map(|(v, x)| xsf::bessel_y(v, x));
     np_assert_allclose!(actual, expected, rtol = 2e-15);
-    np_assert_equal!(vx.map(|(v, x)| xsf::bessel_ye(v, x)), actual);
+    check_scaled(xsf::bessel_ye, &vx, &actual);
 }
 
 #[test]
@@ -1208,7 +1219,7 @@ fn test_bessel_jy_below_turning_point_recurrence() {
     ];
     let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
     np_assert_allclose!(actual, expected, rtol = 3e-15);
-    np_assert_equal!(vx.map(|(v, x)| xsf::bessel_je(v, x)), actual);
+    check_scaled(xsf::bessel_je, &vx, &actual);
     let expected = [
         -6.542_065_712_945_027,
         -6.180_085_145_468_044,
@@ -1218,7 +1229,7 @@ fn test_bessel_jy_below_turning_point_recurrence() {
     ];
     let actual = vx.map(|(v, x)| xsf::bessel_y(v, x));
     np_assert_allclose!(actual, expected, rtol = 3e-15);
-    np_assert_equal!(vx.map(|(v, x)| xsf::bessel_ye(v, x)), actual);
+    check_scaled(xsf::bessel_ye, &vx, &actual);
 }
 
 #[test]
@@ -1265,7 +1276,7 @@ fn test_bessel_jy_above_turning_point() {
     ];
     let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
     np_assert_allclose!(actual, expected, rtol = 2e-15);
-    np_assert_equal!(vx.map(|(v, x)| xsf::bessel_je(v, x)), actual);
+    check_scaled(xsf::bessel_je, &vx, &actual);
     let expected = [
         -0.111_355_875_330_217_51,
         -0.098_607_469_724_625_39,
@@ -1275,7 +1286,7 @@ fn test_bessel_jy_above_turning_point() {
     ];
     let actual = vx.map(|(v, x)| xsf::bessel_y(v, x));
     np_assert_allclose!(actual, expected, rtol = 2e-15);
-    np_assert_equal!(vx.map(|(v, x)| xsf::bessel_ye(v, x)), actual);
+    check_scaled(xsf::bessel_ye, &vx, &actual);
 }
 
 #[test]
@@ -1292,7 +1303,7 @@ fn test_bessel_jy_above_turning_point_recurrence() {
     ];
     let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
     np_assert_allclose!(actual, expected, rtol = 1e-15);
-    np_assert_equal!(vx.map(|(v, x)| xsf::bessel_je(v, x)), actual);
+    check_scaled(xsf::bessel_je, &vx, &actual);
     let expected = [
         0.144_201_886_060_214_56,
         0.123_597_316_078_740_12,
@@ -1303,7 +1314,7 @@ fn test_bessel_jy_above_turning_point_recurrence() {
     let actual = vx.map(|(v, x)| xsf::bessel_y(v, x));
     // 11 ulp in the last one with the Windows libm (2 ulp on Linux)
     np_assert_allclose!(actual, expected, rtol = 2e-15);
-    np_assert_equal!(vx.map(|(v, x)| xsf::bessel_ye(v, x)), actual);
+    check_scaled(xsf::bessel_ye, &vx, &actual);
 }
 
 #[test]

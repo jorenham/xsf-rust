@@ -1,4 +1,4 @@
-use core::fmt::LowerExp;
+use core::fmt::{Debug, LowerExp};
 use std::fs;
 use std::io::Error as IOError;
 use std::path::PathBuf;
@@ -9,6 +9,8 @@ use crate::{ExtendedErrorArg, extended_absolute_error, extended_relative_error};
 
 pub trait TestOutputValue: ExtendedErrorArg + Copy + LowerExp {
     const MIN_POSITIVE: f64 = f64::MIN_POSITIVE;
+    /// Whether the value has an imaginary part
+    const COMPLEX: bool = false;
 
     /// The real and imaginary parts
     fn parts(self) -> [f64; 2];
@@ -35,13 +37,15 @@ impl TestOutputValue for f64 {
 }
 
 impl TestOutputValue for Complex<f64> {
+    const COMPLEX: bool = true;
+
     #[inline]
     fn parts(self) -> [f64; 2] {
         [self.re, self.im]
     }
 }
 
-pub trait TestOutput: Copy {
+pub trait TestOutput: Copy + Debug {
     type Value: TestOutputValue;
 
     fn from_row(row: &[f64]) -> Self;
@@ -169,6 +173,26 @@ impl TestOutput for (Complex<f64>, Complex<f64>, Complex<f64>, Complex<f64>) {
     }
 }
 
+impl<V: TestOutputValue + TestOutput<Value = V>, const N: usize> TestOutput for [V; N] {
+    type Value = V;
+
+    #[inline]
+    fn from_row(row: &[f64]) -> Self {
+        let width = 1 + usize::from(V::COMPLEX);
+        core::array::from_fn(|i| V::from_row(&row[i * width..]))
+    }
+
+    #[inline]
+    fn values(&self) -> Vec<Self::Value> {
+        self.to_vec()
+    }
+
+    #[inline]
+    fn nan() -> Self {
+        [V::nan(); N]
+    }
+}
+
 /// How the reference of an output was derived
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Status {
@@ -262,7 +286,7 @@ fn table_error<T: TestOutputValue>(actual: T, expected: T, scale: f64) -> f64 {
 
 /// Whether each part of `actual` is in the class of that of `expected`: NaN, an infinity of the
 /// same sign, or finite. With `zeros`, a zero of the same sign is a class of its own.
-fn same_class<T: TestOutputValue>(actual: T, expected: T, zeros: bool) -> bool {
+pub(crate) fn same_class<T: TestOutputValue>(actual: T, expected: T, zeros: bool) -> bool {
     (actual.parts().into_iter().zip(expected.parts())).all(|(a, e)| {
         if e.is_nan() {
             a.is_nan()
@@ -480,7 +504,7 @@ fn rtol_ill_conditioned(name: &str, x: &[f64]) -> f64 {
 #[inline]
 pub fn test<T, F>(name: &str, signature: &str, test_fn: F)
 where
-    T: TestOutput + std::fmt::Debug,
+    T: TestOutput,
     F: Fn(&[f64]) -> T,
 {
     let cases = load_testcases::<T>(name, signature).unwrap();

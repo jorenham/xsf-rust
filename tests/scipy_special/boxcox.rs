@@ -47,15 +47,16 @@ fn test_boxcox_underflow() {
 
 #[test]
 fn test_boxcox_nonfinite() {
+    let boxcox = |(x, lmbda)| xsf::boxcox(x, lmbda);
     // x < 0  =>  y = nan
-    let x = [-1.0, -1.0, -0.5];
-    let y = map2(xsf::boxcox, &x, &[0.5, 2.0, -1.5]);
-    xsref::np_assert_equal!(&y, &[f64::NAN; 3]);
+    xsref::assert_nan(boxcox, &[(-1.0, 0.5), (-1.0, 2.0), (-0.5, -1.5)]);
 
     // x = 0 and lambda <= 0  =>  y = -inf
-    let x = 0.0;
-    let y = map2(xsf::boxcox, &[x; 2], &[-2.5, 0.0]);
-    xsref::np_assert_equal!(&y, &[f64::NEG_INFINITY; 2]);
+    xsref::assert_cases(
+        boxcox,
+        0.0,
+        &[((0.0, -2.5), f64::NEG_INFINITY), ((0.0, 0.0), f64::NEG_INFINITY)],
+    );
 }
 
 #[test]
@@ -96,15 +97,16 @@ fn test_boxcox1p_underflow() {
 
 #[test]
 fn test_boxcox1p_nonfinite() {
+    let boxcox1p = |(x, lmbda)| xsf::boxcox1p(x, lmbda);
     // x < -1  =>  y = nan
-    let x = [-2.0, -2.0, -1.5];
-    let y = map2(xsf::boxcox1p, &x, &[0.5, 2.0, -1.5]);
-    xsref::np_assert_equal!(&y, &[f64::NAN; 3]);
+    xsref::assert_nan(boxcox1p, &[(-2.0, 0.5), (-2.0, 2.0), (-1.5, -1.5)]);
 
     // x = -1 and lambda <= 0  =>  y = -inf
-    let x = -1.0;
-    let y = map2(xsf::boxcox1p, &[x; 2], &[-2.5, 0.0]);
-    xsref::np_assert_equal!(&y, &[f64::NEG_INFINITY; 2]);
+    xsref::assert_cases(
+        boxcox1p,
+        0.0,
+        &[((-1.0, -2.5), f64::NEG_INFINITY), ((-1.0, 0.0), f64::NEG_INFINITY)],
+    );
 }
 
 #[test]

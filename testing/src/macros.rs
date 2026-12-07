@@ -37,9 +37,9 @@ macro_rules! np_assert_allclose {
         let atol: f64 = $atol;
 
         assert_eq!(actual.len(), expected.len());
-        for (&a, &e) in actual.iter().zip(expected.iter()) {
+        for (i, (&a, &e)) in actual.iter().zip(expected.iter()).enumerate() {
             if e.xsf_is_nan() {
-                assert!(a.xsf_is_nan(), "expected NaN but got {:?}", a);
+                assert!(a.xsf_is_nan(), "[{}]: expected NaN but got {:?}", i, a);
             } else {
                 let (err, tol) = if atol == 0.0 {
                     (a.xsf_extended_relative_error(e), rtol)
@@ -50,30 +50,13 @@ macro_rules! np_assert_allclose {
                 };
                 assert!(
                     err <= tol,
-                    "actual: {:?}, desired: {:?}, error: {:.3e}, tol: {:.3e}",
+                    "[{}]: actual: {:?}, desired: {:?}, error: {:.3e}, tol: {:.3e}",
+                    i,
                     a,
                     e,
                     err,
                     tol
                 );
-            }
-        }
-    }};
-}
-
-/// Similar to `numpy.testing.assert_equal`
-#[macro_export]
-macro_rules! np_assert_equal {
-    ($actual:expr, $expected:expr) => {{
-        let actual = $actual;
-        let expected = $expected;
-        assert_eq!(actual.len(), expected.len());
-        for (&a, &e) in actual.iter().zip(expected.iter()) {
-            #[allow(clippy::float_cmp)]
-            if e.is_nan() {
-                assert!(a.is_nan(), "expected NaN but got {a}");
-            } else {
-                assert_eq!(a, e, "desired {e} but got {a}");
             }
         }
     }};
