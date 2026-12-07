@@ -11,14 +11,15 @@ the sampling depends on, as some samplers are slow (e.g. those that compute by m
 selected specs, with the same inputs per domain as the full selection.
 
 Both revisions are evaluated with the dump programs of `fuzz_diff.py`. The references (as
-`fuzz_diff.ref`) of all inputs whose results differ and are of (a) or (b), and of a sample of
-at most `--max-refs` of the other inputs that need a reference, are cached by input in
-`.cache/domain-diff/`. Above that limit, the sample keeps the inputs with the smallest hashes of
-the domain seed and the input's index within that domain. An input in the sample got better or
-worse if `fuzz_diff.verdict` says so and one of its errors is at least `ACCURATE`. The "better"
-column also counts NaN to `None` changes. The peak errors are those of the sample. The table has
-a row per domain, and `.cache/domain-diff.tsv` has the inputs that got worse, fail, panic, change
-between `None` and NaN, or whose reference failed.
+`fuzz_diff.ref`) of all inputs whose results differ and are of (a) or (b), and of a sample of at
+most `--max-refs` of the other inputs that need a reference, are cached by input in
+`.cache/domain-diff/`. Above that limit, the sample keeps the inputs with the smallest hashes of the
+domain seed and the input's index within that domain. An input in the sample got better or worse if
+`fuzz_diff.verdict` says so and one of its errors is at least `ACCURATE`, or if a signed zero
+changed in otherwise equal results and only one matches the reference's zeros and signs. The
+"better" column also counts NaN to `None` changes. The peak errors are those of the sample. The
+table has a row per domain, and `.cache/domain-diff.tsv` has the inputs that got worse, fail, panic,
+change between `None` and NaN, or whose reference failed.
 A dump of a revision before the `None` marker prints NaN for `None` (see `fuzz_diff.py`).
 
 Exit with 1 if a domain has
@@ -520,18 +521,23 @@ def compare(
             accuracy.log(f"{spec.name}: {need} inputs of (a) or (b) need references")
         with timed("references (lookup and computation)"):
             refs = references(spec, [lines[i][1] for i in ids], pool)
-        errs = {
-            i: (error(b[i], r), error(h[i], r))
-            for i, r in zip(ids, refs, strict=True)
-            if isinstance(r, list)
-        }
-        noref = {i for i in ids if i not in errs}
+        known = {i: r for i, r in zip(ids, refs, strict=True) if isinstance(r, list)}
+        errs = {i: (error(b[i], r), error(h[i], r)) for i, r in known.items()}
+        noref = set(ids) - known.keys()
 
-        # (c), from the sample, ignoring inputs whose errors are both small
+        # (c), from the sample, also checking signs when only signed zeros differ
         sampled = {i: errs[i] for i in rest if i in errs}
-        kinds = {
-            i: fuzz_diff.verdict(*e) for i, e in sampled.items() if max(e) >= ACCURATE
-        }
+        kinds: dict[int, str] = {}
+        for i, e in sampled.items():
+            x, y = b[i], h[i]
+            if (
+                isinstance(x, complex | float)
+                and isinstance(y, complex | float)
+                and x == y
+            ):
+                kinds[i] = fuzz_diff.zero_verdict(x, y, known[i])
+            elif max(e) >= ACCURATE:
+                kinds[i] = fuzz_diff.verdict(*e)
         better = sum(k == "improved" for k in kinds.values())
         worse_ids = [i for i, k in kinds.items() if k == "regressed"]
         worse = len(worse_ids)
@@ -603,7 +609,7 @@ def compare(
         for i in sorted({i for v in labels.values() for i in v}):
             show = [fuzz_diff.show_value(y) for y in (b[i], h[i])]
             eb, eh = errs.get(i, (math.nan, math.inf))
-            ref = json.dumps(refs[ids.index(i)][0]) if i in errs else "-"
+            ref = json.dumps(known[i][0]) if i in known else "-"
             note = ", ".join(k for k, v in labels.items() if i in v)
             cols = [
                 spec.name,

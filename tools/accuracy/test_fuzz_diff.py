@@ -1,5 +1,5 @@
-"""Checks of the references and verdicts of `fuzz_diff.py` in known hard cases, and of the
-handling of panics, unknown functions, and slow programs.
+"""Checks of accuracy references and verdicts, including panics, unknown functions, and slow
+programs.
 
 Usage (from tools/):
 
@@ -12,6 +12,8 @@ import contextlib
 import io
 import math
 import tempfile
+from dataclasses import replace
+from multiprocessing.pool import ThreadPool
 from pathlib import Path
 from typing import Final
 from unittest import mock
@@ -22,6 +24,8 @@ import fuzz_diff as fd
 import mpmath as mp
 import specs
 from fuzz_diff import Line, Value
+
+from accuracy import error, ref_task
 
 # a dump program that echoes the argument of each line, writes them as it ends or panics on
 # `panic` (as a buffer that is flushed as it unwinds), fails on `unknown`, dies by a signal on
@@ -63,6 +67,83 @@ def pfq_dump(path: Path, result: str, *, other: str = "1") -> Path:
 
 def kind(line: Line, base: Value, head: Value) -> str:
     return fd.judge(base, head, fd.ref(line))[0]
+
+
+def test_subnormal_error() -> None:
+    step = math.ulp(0.0)
+    assert error(step, ["4e-324", None]) == 0.0
+    assert error(0.0, ["4e-324", None]) == 1.0
+    assert error(-step, ["4e-324", None]) == 2.0
+    assert error(10 * step, ["4e-324", None]) == 9.0
+    assert error(2 * step, ["4e-324", None]) == math.ulp(1.0)
+    assert error(4 * step, ["1e-323", None]) == 1.0
+    assert error(0.0, ["2e-324", None]) == 0.0
+    assert error(step, ["2e-324", None]) == 1.0
+    assert error(complex(step, -step), [["4e-324", "-4e-324"], None]) == 0.0
+
+
+def test_bdtrc_subnormal_tie() -> None:
+    # 5**5 / 2 = 1562.5 steps, which rounds to 1562 in binary64.
+    ref = ref_task(("bdtrc", (4.0, 5.0, 5 * 2.0**-215)))
+    assert isinstance(ref, list)
+    step = math.ulp(0.0)
+    assert error(1562 * step, ref) == error(1563 * step, ref) == 0.0
+    assert error(0.0, ref) == 1.0
+
+
+def test_zero_subnormal_rounding() -> None:
+    step = math.ulp(0.0)
+    # The true result is below -2^-1075, but the cached decimal rounds to -0.0.
+    ref = ref_task(("log1pmx", (-(2.0**-537),)))
+    assert isinstance(ref, list) and isinstance(ref[0], str)
+    assert repr(float(ref[0])) == "-0.0"
+    assert error(-step, ref) == error(-0.0, ref) == 0.0
+    assert error(0.0, ref) == 1.0
+
+    # The cached decimal is 1.89 units in its last digit past the midpoint.
+    ref = ref_task(("xlog1py", (2.0**-979, -(2.0**-96))))
+    assert isinstance(ref, list)
+    assert error(-step, ref) == 0.0
+    assert error(-0.0, ref) == 1.0
+
+    ref = ref_task(("expit", (-1e20,)))
+    assert isinstance(ref, list)
+    assert error(0.0, ref) == 0.0
+
+
+def test_domain_diff_signed_zero() -> None:
+    cases = [
+        (("sinpi", (-0.0,)), -0.0, 0.0, "0.0e+00 -> 0.0e+00"),
+        (("log1pmx", (-(2.0**-537),)), -math.ulp(0.0), 0.0, "0.0e+00 -> 1.0e+00"),
+        (
+            ("lambertw#c", (1.0, -0.0)),
+            complex(0.56714329041, -0.0),
+            complex(0.56714329041, 0.0),
+            "3.8e-13 -> 3.8e-13",
+        ),
+    ]
+    opts = argparse.Namespace(seed=0, points=1, phase="accuracy", max_refs=1)
+
+    def evaluate(side: str, *_: object) -> list[complex]:
+        return [outputs[side]]
+
+    for (name, args), base, head, peak in cases:
+        ref = fd.ref((name, args))
+        spec = specs.BY_NAME[name]
+        outputs = {"base": base, "head": head}
+        with (
+            ThreadPool(1) as pool,
+            mock.patch.object(dd, "sample", return_value=[args]),
+            mock.patch.object(dd, "evaluate", evaluate),
+            mock.patch.object(dd, "references", return_value=[ref]),
+        ):
+            cmp = dd.compare(
+                replace(spec, domains=spec.domains[:1]),
+                [Path("base"), Path("head")],
+                pool,
+                opts,
+            )
+        assert cmp.rows[0][3:6] == ["0", "1", peak], cmp.rows[0]
 
 
 def conj(z: complex) -> complex:
@@ -116,6 +197,7 @@ CASES: Final[list[tuple[Line, Value, Value, str]]] = [
     ),
     (("xlogy", (3.2101030212800104e-308, 2.0)), DBL_MIN, SUB, "regressed"),
     (("xlogy", (3.2101030212800104e-308, 2.0)), 2 * DBL_MIN, 0.0, "both wrong"),
+    (("ndtr", (-37.550032826206795,)), 7.03565196443558e-309, 0.0, "regressed"),
     (("erfcinv", (0.0,)), INF, -INF, "regressed"),
     # and per part, with its sign
     (("log1p#c", (-1.0, -0.0)), c(-INF, 0), c(INF, 0), "regressed"),
