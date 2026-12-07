@@ -435,14 +435,11 @@ pub(crate) fn gammasgn(x: f64) -> f64 {
     } else if x.is_infinite() {
         // x > 0 case handled, so x must be negative infinity.
         f64::NAN
+    } else if x - x.floor() == 0.0 {
+        f64::NAN
     } else {
-        let fx = x.floor();
-        if x - fx == 0.0 {
-            f64::NAN
-        } else {
-            // sign of gamma for x in (-n, -n+1) for positive integer n is (-1)^n.
-            neg_one_pow(fx as i64)
-        }
+        // sign of gamma for x in (-n, -n+1) for positive integer n is (-1)^n.
+        neg_one_pow(x.floor() as i64)
     }
 }
 
