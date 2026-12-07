@@ -30,6 +30,8 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
+import check_loosened_tests as loose
+
 MAX_COLUMNS = 100
 MAX_REST = 20
 MATH = frozenset("≤≥±∓−√∞≈≠×·∑∏∫∂∇∈∉⊂⊆∪∩∘→↦⌊⌋⌈⌉′″²³¹")
@@ -45,7 +47,6 @@ NOT_ONLY_NAN = re.compile(r"!|&&|\|\||==|\s[<>]")
 LITERAL_OR_COMMENT = re.compile(
     r'b?r(#*)".*?"\1|b?"(?:\\.|[^"\\])*"|b?\'(?:\\[^\']+|[^\'\\])\'|(//.*)'
 )
-HUNK = re.compile(r"@@ -\S+ \+(\d+)")
 # a diff of `+` lines alone, whatever the diff config
 DIFF = ("diff", "-U0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff")
 
@@ -190,19 +191,6 @@ def findings(path: str, lines: list[str], added: set[int]) -> Iterator[tuple[int
             )
 
 
-def added_lines(patch: str) -> set[int]:
-    """The indices of the `+` lines of a `git diff` patch, in the new file."""
-    added, line = set[int](), None
-    for text in patch.split("\n"):
-        if match := HUNK.match(text):
-            line = int(match[1]) - 1
-        elif line is not None and text[:1] in ("+", " "):
-            if text[0] == "+":
-                added.add(line)
-            line += 1
-    return added
-
-
 def changed_files(args: list[str]) -> Iterator[tuple[str, list[str], set[int]]]:
     """`(path, lines, added line indices)` of the `.rs` files to check."""
     if args == ["--all"]:
@@ -230,7 +218,8 @@ def changed_files(args: list[str]) -> Iterator[tuple[str, list[str], set[int]]]:
         if status == "A":
             added = set(range(len(lines)))
         else:
-            added = added_lines(git(*DIFF, old, new))
+            hunks = loose.hunks(git(*DIFF, old, new))
+            added = {line.no - 1 for hunk in hunks for line in hunk.added}
         if added:
             yield path, lines, added
 

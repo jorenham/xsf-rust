@@ -34,6 +34,8 @@ class Style(unittest.TestCase):
             subprocess.run(["git", "-C", root, *args], check=True)
 
         git("init", "-q")
+        git("config", "user.name", "t")
+        git("config", "user.email", "t")
         git("config", "diff.interHunkContext", "1")
         git("config", "diff.suppressBlankEmpty", "true")
         for files in [before, after]:
@@ -48,16 +50,7 @@ class Style(unittest.TestCase):
                     path.write_text(content)
             git("add", "-A")
             if files is before:
-                git(
-                    "-c",
-                    "user.name=t",
-                    "-c",
-                    "user.email=t",
-                    "commit",
-                    "-qm",
-                    "c",
-                    "--allow-empty",
-                )
+                git("commit", "-qm", "c", "--allow-empty")
         if merging:
             # as `git merge` leaves it on a conflict (`update-ref` refuses pseudorefs since Git 2.56)
             head = subprocess.run(
