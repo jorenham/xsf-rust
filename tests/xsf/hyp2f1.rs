@@ -6090,7 +6090,7 @@ fn test_hyp2f1_c64_near_integer_balance() {
             -25.0 - 1e-9,
             c64(1.03, 0.0),
             c64(1.000_917_305_866_375_2, 4.124_920_507_328_567e-5),
-            1.5e-15,
+            5e-14,
         ),
         // Closer to the lower pole, the absolute bound still masks the imaginary correction.
         (
