@@ -632,6 +632,8 @@ fn pow2_scaled_binary(a: Dd, m: i32) -> (Dd, i32) {
  *  Compute a single term in the summation, A_v(n, x):
  *  A_v(n, x) =  Binomial(n,v) * (1-x-v/n)^(n-v) * (x+v/n)^(v-1)
  */
+#[allow(clippy::inline_always)]
+#[inline(always)] // Avoid a call per summation term.
 fn compute_av<P>(n: i32, x: f64, v: i32, cman: Dd, cexpt: i32, power: P) -> Dd
 where
     P: Fn(Dd, i32) -> (Dd, i32),
