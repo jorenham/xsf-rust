@@ -13,6 +13,8 @@ fn test_gamma_c64() {
     let (x, y, re, im) = (90.0, 725.0, 7.342_683_274_258_476e-239, 3.537_860_776_953_751e-239);
     let w = xsf::gamma(c64(x, y));
     xsref::np_assert_allclose!([w.re, w.im], [re, im], rtol = 2e-14);
+    let w = xsf::gamma(c64(-0.183_890_728_936_351_3, 472.207_091_710_728_4));
+    assert_eq!([w.re, w.im], [-DENORM_MIN, 0.0]);
 }
 
 #[test]

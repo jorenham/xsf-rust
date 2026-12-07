@@ -490,15 +490,20 @@ impl DoubleDouble {
     /// `atan2(self, x)` for finite, scaled coordinates with magnitude at most 2.
     /// The larger magnitude must be normal unless both coordinates are zero.
     pub(crate) fn atan2(self, x: Self) -> Self {
+        self.atan2_with(x, |n, d| (n / d).atan())
+    }
+
+    #[inline]
+    fn atan2_with(self, x: Self, atan_ratio: impl Fn(Self, Self) -> Self) -> Self {
         let (a, b) = (x.abs(), self.abs());
         let angle = if b.hi == 0.0 {
             Self::ZERO
         } else if a.hi == 0.0 {
             FRAC_PI_2_DD
         } else if b > a {
-            FRAC_PI_2_DD - (a / b).atan()
+            FRAC_PI_2_DD - atan_ratio(a, b)
         } else {
-            (b / a).atan()
+            atan_ratio(b, a)
         };
         let angle = if x.hi.is_sign_negative() {
             2.0 * FRAC_PI_2_DD - angle
@@ -516,13 +521,13 @@ impl DoubleDouble {
     fn atan_reduced(self) -> Self {
         const NEG_ONE_THIRD: DoubleDouble = DoubleDouble {
             hi: -1.0 / 3.0,
-            lo: -1.850_371_707_708_594e-17,
+            lo: -pow2(-54) / 3.0,
         };
         let j = (8.0 * self.hi).round();
         let t0 = j / 8.0;
         let r = (self - t0).div_corrected(self * Self::new(t0) + 1.0);
         let r2 = r.square();
-        // Keep the cubic in double-double. Since |r| <= 1/16, the f64 tail starts below 2^-22.
+        // For |r| <= 1/16, the f64 tail starts below 2^-22 and the remainder is below 2^-80.
         let tail = (2..=8)
             .rev()
             .fold(0.0, |s, k| 1.0 / f64::from(2 * k + 1) - r2.hi * s);
@@ -539,22 +544,7 @@ impl DoubleDouble {
 
     /// `atan2(self, x)` for bounded finite inputs with `|self| >= 32`.
     pub(crate) fn atan2_stirling(self, x: Self) -> Self {
-        let (a, b) = (x.abs(), self.abs());
-        let angle = if b > a {
-            FRAC_PI_2_DD - a.div_corrected(b).atan_reduced()
-        } else {
-            b.div_corrected(a).atan_reduced()
-        };
-        let angle = if x.hi.is_sign_negative() {
-            FRAC_PI_2_DD.mul_pwr2(2.0) - angle
-        } else {
-            angle
-        };
-        if self.hi.is_sign_negative() {
-            -angle
-        } else {
-            angle
-        }
+        self.atan2_with(x, |n, d| n.div_corrected(d).atan_reduced())
     }
 
     /// `(sin(self), cos(self))`

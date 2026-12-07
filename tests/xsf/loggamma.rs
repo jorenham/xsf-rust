@@ -139,6 +139,10 @@ fn test_rgamma_c64() {
     let (x, y, re, im) = (90.0, 725.0, 1.105_302_165_019_587_2e238, -5.325_580_622_568_477e237);
     let w = xsf::rgamma(c64(x, y));
     xsref::np_assert_allclose!([w.re, w.im], [re, im], rtol = 2e-14);
+    let w = xsf::rgamma(c64(14.865_141_951_886_677, 509.696_014_603_364_86));
+    assert!(w.re.is_finite());
+    assert_eq!(w.im, f64::NEG_INFINITY);
+    xsref::np_assert_allclose!([w.re], [1.797_693_134_862_315_5e308], rtol = 2e-14);
 }
 
 #[test]
