@@ -21,7 +21,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from functools import cache, partial
+from functools import cache
 from itertools import accumulate, islice, product
 from random import Random
 from types import FunctionType
@@ -9130,28 +9130,27 @@ add(
 add("lambertw#c", "re im", _c(c_lambertw), CZ, complex=True)
 
 
-def lambertw_near_branch(r: Random, k: int) -> tuple[float, float, int, float]:
-    # Reserve a quarter of the samples for the real interval to the right of the branch point.
-    re = LU(1e-16, 1e-4, 0).sample(r)
-    im = LU(1e-25, 1e-4, 0).sample(r)
-    if r.random() < 0.25:
-        re, im = abs(re), math.copysign(0.0, im)
-    return INV_E + re, im, k, 1e-14
-
-
+lambertw_re = Offset(INV_E, LU(1e-16, 1e-4, 0))
+lambertw_im = LU(1e-25, 1e-4, 0)
+lambertw_tol = 1e-14
 add(
     "lambertw#c_branch",
     "re im k tol",
     lambda re, im, k, tol: mp.lambertw(mp.mpc(re, im), int(k)),
     *(
         D(
-            sampler=partial(lambertw_near_branch, k=k),
-            label=f"z = -1/e + d, Re d in +-[1e-16, 1e-4], Im d in +-[1e-25, 1e-4] (log), "
-            f"or Re d in [1e-16, 1e-4] (log) with Im d = +-0, k = {k}, tol = 1e-14",
-            pretty=f"z = {MINUS}1/e + d (k = {_u(k)}, tol = {_u(1e-14)}), "
-            f"{nobreak('Re d', IN, LU(1e-16, 1e-4, 0).pretty())} (log), "
-            f"{nobreak('Im d', IN, LU(1e-25, 1e-4, 0).pretty())} (log), "
-            f"or {nobreak('Re d', IN, LU(1e-16, 1e-4).pretty())} (log) with Im d = {PM}0",
+            lambertw_re,
+            lambertw_im,
+            U(k, k),
+            U(lambertw_tol, lambertw_tol),
+            edges=tuple(
+                (INV_E + 10.0**e, im, float(k), lambertw_tol)
+                for e in range(-16, -3)
+                for im in (0.0, -0.0)
+            ),
+            pretty=f"{nobreak('Re z', IN, lambertw_re.pretty())} (log), "
+            f"{nobreak('Im z', IN, lambertw_im.pretty())} (log), "
+            f"k = {_u(k)}, tol = {_u(lambertw_tol)}, incl. 26 real-axis points (Im z = {PM}0)",
             n=2000,
         )
         for k in (0, -1)
