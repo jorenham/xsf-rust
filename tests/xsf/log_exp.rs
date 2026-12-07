@@ -21,36 +21,40 @@ fn test_expit_subnormal() {
     assert!(actual[..4].iter().all(|&y| y > 0.0), "{actual:?}");
     np_assert_allclose!(actual, desired, rtol = 1e-15, atol = 5e-324);
     assert_eq!(xsf::expit(f64::NEG_INFINITY), 0.0);
-    assert!((xsf::expit(-89.0_f32) / 2.227_364e-39 - 1.0).abs() < 1e-6);
+    xsref::assert_close(xsf::expit(-89.0_f32), 2.227_364e-39, 1e-6, -89.0_f32);
 }
 
 #[test]
 fn test_exprel_below_zero() {
     // exprel(x) = 1 + x / 2 + O(x^2) rounds to the float below 1 for -eps < x < -eps / 2
-    for (x, expected) in [
-        (-1.998_401_444_325_281_8e-16, 0.999_999_999_999_999_9),
-        (-1.7e-16, 0.999_999_999_999_999_9),
-        (-1.110_223_024_625_156_8e-16, 0.999_999_999_999_999_9),
-        (-1.110_223_024_625_156_5e-16, 1.0),
-    ] {
-        assert_eq!(xsf::exprel(x), expected, "x = {x}");
-    }
+    xsref::assert_cases(
+        xsf::exprel,
+        0.0,
+        &[
+            (-1.998_401_444_325_281_8e-16, 0.999_999_999_999_999_9),
+            (-1.7e-16, 0.999_999_999_999_999_9),
+            (-1.110_223_024_625_156_8e-16, 0.999_999_999_999_999_9),
+            (-1.110_223_024_625_156_5e-16, 1.0),
+        ],
+    );
     assert_eq!(xsf::exprel(-9e-8_f32), 1.0 - f32::EPSILON / 2.0);
 }
 
 #[test]
 fn test_exprel_near_overflow() {
     // mpmath
-    let x = [709.0, 710.0, 715.0, 716.0];
-    let desired = [
-        1.159_154_790_064_171e305,
-        3.146_471_501_636_212_5e305,
-        4.637_121_967_338_202e307,
-        1.258_739_962_544_279_3e308,
-    ];
-    np_assert_allclose!(x.map(xsf::exprel), desired, rtol = 1e-15);
+    xsref::assert_cases(
+        xsf::exprel,
+        1e-15,
+        &[
+            (709.0, 1.159_154_790_064_171e305),
+            (710.0, 3.146_471_501_636_212_5e305),
+            (715.0, 4.637_121_967_338_202e307),
+            (716.0, 1.258_739_962_544_279_3e308),
+        ],
+    );
     assert_eq!([716.4, 717.0].map(xsf::exprel), [f64::INFINITY; 2]);
-    assert!((xsf::exprel(90.0_f32) / 1.356_003_7e37 - 1.0).abs() < 1e-6);
+    xsref::assert_close(xsf::exprel(90.0_f32), 1.356_003_7e37, 1e-6, 90.0_f32);
     assert_eq!([94.0, f32::INFINITY].map(xsf::exprel), [f32::INFINITY; 2]);
 }
 
@@ -60,10 +64,8 @@ fn test_log1mexp() {
     let expected = xs.map(|x| (-x.exp_m1()).ln());
     np_assert_allclose!(xs.map(xsf::log1mexp), expected, atol = 1e-15);
 
-    assert!(xsf::log1mexp(0.5_f64).is_nan());
-
-    let zero_limit = xsf::log1mexp(0.0_f64);
-    assert!(zero_limit.is_infinite() && zero_limit.is_sign_negative());
+    xsref::assert_nan(xsf::log1mexp, &[0.5_f64]);
+    xsref::assert_close(xsf::log1mexp(0.0_f64), f64::NEG_INFINITY, 0.0, 0.0);
 }
 
 #[track_caller]
