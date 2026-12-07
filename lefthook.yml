@@ -16,8 +16,8 @@ pre-commit:
       run: uv run --locked ruff check && uv run --locked ruff format --check
     - name: zizmor
       glob: [".github/*.yml", ".github/**/*.yml"]
-      # the pedantic persona of the CI job, without its online audits
-      run: uv run --locked --project tools zizmor --offline --persona pedantic .github
+      # the pedantic persona of the CI job, without its online audits and log lines
+      run: uv run --locked --project tools zizmor --offline --persona pedantic -qq .github
 
 commit-msg:
   jobs:
