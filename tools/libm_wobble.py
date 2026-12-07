@@ -33,7 +33,8 @@ import check_loosened_tests as loose
 from fails_on_base import FAILED, summarize, target_dir
 
 MODES = ("up", "down", "1")
-TEST = ["cargo", "test", "--release", "--all-features", "--tests"]
+# (followed by the target)
+TEST = ["cargo", "test", "--release", "--all-features", "--tests", "--target"]
 TITLE = "Tests with libm an ulp off"
 PANIC = re.compile(
     r"^thread '([^']+)'(?: \(\d+\))? panicked at ([^:\n]+):(\d+):\d+:\n(.*)$",
@@ -67,11 +68,11 @@ def run_tests(
     """The tests that fail under `mode` (all but the property tests, or only `names`), and panics"""
     env = {**os.environ, "CARGO_TARGET_DIR": target, "CARGO_TERM_COLOR": "never"}
     # (only in the test executables, as rustc folds calls of libm with the host's libm, and for
-    # the host, as `--config` then beats any other runner)
+    # the host, as `--config` then beats any other runner, and the tests are built for it)
     runner = json.dumps(["env", f"LD_PRELOAD={shim}", f"LIBM_WOBBLE={mode}"])
     config = f"target.{host()}.runner = {runner}"
     filters = ["--exact", *names] if names else ["--skip", "properties::"]
-    cmd = [*TEST, "--no-fail-fast", "--config", config, "--", *filters]
+    cmd = [*TEST, host(), "--no-fail-fast", "--config", config, "--", *filters]
     proc = subprocess.run(
         cmd, check=False, cwd=work, env=env, capture_output=True, text=True
     )
@@ -101,7 +102,7 @@ def fail_on_base(
             restore = ["git", "restore", f"--source={head}", "--", "testing"]
             subprocess.run(restore, cwd=work, check=True)
             env = {**os.environ, "CARGO_TARGET_DIR": target}
-            build = [*TEST, "--no-run", "--quiet"]
+            build = [*TEST, host(), "--no-run", "--quiet"]
             if subprocess.run(build, check=False, cwd=work, env=env).returncode:
                 return None
             return {
