@@ -25,6 +25,52 @@ xsref::tests! {
     test_bessel_ye_c64: "cyl_bessel_ye", "d_cd-cd", |x| xsf::bessel_ye(x[0], c64(x[1], x[2]));
 }
 
+const HANKEL_CUT: [(f64, f64); 3] = [
+    // Integer, half-integer and negative fractional orders on the upper lip.
+    (0.0, -0.5),
+    (0.5, -2.0),
+    (-1.25, -5.0),
+];
+
+fn check_hankel_cut(
+    real: impl Fn(f64, f64) -> Complex64,
+    complex: impl Fn(f64, Complex64) -> Complex64,
+) {
+    for (v, x) in HANKEL_CUT {
+        assert_eq!(real(v, x), complex(v, c64(x, 0.0)), "v={v}, x={x}");
+    }
+}
+
+#[test]
+fn test_hankel_1_real_cut() {
+    check_hankel_cut(xsf::hankel_1, xsf::hankel_1);
+}
+
+#[test]
+fn test_hankel_2_real_cut() {
+    check_hankel_cut(xsf::hankel_2, xsf::hankel_2);
+}
+
+#[test]
+fn test_hankel_1e_real_cut() {
+    check_hankel_cut(xsf::hankel_1e, xsf::hankel_1e);
+}
+
+#[test]
+fn test_hankel_2e_real_cut() {
+    check_hankel_cut(xsf::hankel_2e, xsf::hankel_2e);
+}
+
+#[test]
+fn test_hankel_1_prime_real_cut() {
+    check_hankel_cut(|v, x| xsf::hankel_1_prime(v, x, 1), |v, z| xsf::hankel_1_prime(v, z, 1));
+}
+
+#[test]
+fn test_hankel_2_prime_real_cut() {
+    check_hankel_cut(|v, x| xsf::hankel_2_prime(v, x, 2), |v, z| xsf::hankel_2_prime(v, z, 2));
+}
+
 #[test]
 fn test_bessel_j_small_x() {
     let expected = -0.019_793_445_467_583_23; // Arb

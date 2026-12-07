@@ -1,10 +1,26 @@
-use num_complex::c64;
+use num_complex::{Complex64, c64};
 
 xsref::tests! {
     test_riemann_zeta_f64: "riemann_zeta", "d-d", |x| xsf::riemann_zeta(x[0]);
     test_riemann_zeta_c64: "riemann_zeta", "cd-cd", |x| xsf::riemann_zeta(c64(x[0], x[1]));
     test_zeta_f64: "zeta", "d_d-d", |x| xsf::zeta(x[0], x[1]);
     test_zetac_f64: "zetac", "d-d", |x| xsf::zetac(x[0]);
+}
+
+fn check_zeta_nan(inputs: &[(Complex64, f64)]) {
+    for &(z, q) in inputs {
+        let actual = xsf::zeta(z, q);
+        assert!(actual.re.is_nan() && actual.im.is_nan(), "zeta({z}, {q}) = {actual}");
+    }
+}
+
+#[test]
+fn test_zeta_complex_nan() {
+    check_zeta_nan(&[
+        // Nonreal z and q on either side of 1.
+        (c64(2.0, 0.5), 0.5),
+        (c64(3.0, -0.5), 2.0),
+    ]);
 }
 
 #[test]
