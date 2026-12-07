@@ -1,6 +1,6 @@
 use num_complex::c64;
 
-use crate::{DENORM_MIN, ONE_BELOW, assert_inverse_cdf, assert_special_values};
+use crate::{DENORM_MIN, ONE_BELOW, assert_inverse_probability, assert_special_values};
 
 xsref::tests! {
     test_gamma_f64: "gamma", "d-d", |x| xsf::gamma(x[0]);
@@ -334,6 +334,7 @@ fn test_gammaln_special_values() {
         &[
             // NaN and positive overflow limit.
             (f64::NAN, f64::NAN),
+            // -inf is pending #3124.
             (f64::INFINITY, f64::INFINITY),
             // Log of the absolute value at the pole.
             (-0.0, f64::INFINITY),
@@ -344,12 +345,13 @@ fn test_gammaln_special_values() {
 
 #[test]
 fn test_gammaincinv_special_values() {
-    assert_inverse_cdf(
+    assert_inverse_probability(
         |p| xsf::gammaincinv(1.0, p),
         4.0 * f64::EPSILON,
         &[
             // Lower-tail support endpoints.
             (0.0, 0.0),
+            (-0.0, 0.0),
             (1.0, f64::INFINITY),
             // Interior neighbours from -log1p(-p), rounded to f64.
             (DENORM_MIN, DENORM_MIN),
@@ -360,12 +362,13 @@ fn test_gammaincinv_special_values() {
 
 #[test]
 fn test_gammainccinv_special_values() {
-    assert_inverse_cdf(
+    assert_inverse_probability(
         |p| xsf::gammainccinv(1.0, p),
         4.0 * f64::EPSILON,
         &[
             // Upper-tail support endpoints.
             (0.0, f64::INFINITY),
+            (-0.0, f64::INFINITY),
             (1.0, 0.0),
             // Interior neighbours from -log(p).
             (DENORM_MIN, -DENORM_MIN.ln()),

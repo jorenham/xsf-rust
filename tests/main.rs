@@ -27,19 +27,21 @@ const ONE_BELOW: f64 = 1.0_f64.next_down();
 fn assert_special_values(f: impl Fn(f64) -> f64, rtol: f64, cases: &[(f64, f64)]) {
     for &(input, expected) in cases {
         let actual = f(input);
-        let matches = if expected.is_nan() {
-            actual.is_nan()
-        } else if rtol == 0.0 || expected == 0.0 || expected.is_infinite() {
-            actual.to_bits() == expected.to_bits()
-        } else {
-            actual.is_finite() && xsref::extended_relative_error(actual, expected) <= rtol
-        };
-        assert!(matches, "{input:?}: got {actual:?}, expected {expected:?}");
+        assert!(
+            if expected.is_nan() {
+                actual.is_nan()
+            } else if rtol == 0.0 || expected == 0.0 || expected.is_infinite() {
+                actual.to_bits() == expected.to_bits()
+            } else {
+                actual.is_finite() && xsref::extended_relative_error(actual, expected) <= rtol
+            },
+            "{input:?}: got {actual:?}, expected {expected:?}"
+        );
     }
 }
 
 #[track_caller]
-fn assert_inverse_cdf(f: impl Fn(f64) -> f64, rtol: f64, cases: &[(f64, f64)]) {
+fn assert_inverse_probability(f: impl Fn(f64) -> f64, rtol: f64, cases: &[(f64, f64)]) {
     assert_special_values(&f, rtol, cases);
     assert_special_values(
         f,
@@ -51,6 +53,8 @@ fn assert_inverse_cdf(f: impl Fn(f64) -> f64, rtol: f64, cases: &[(f64, f64)]) {
             // Other invalid probabilities.
             (-0.1, f64::NAN),
             (1.1, f64::NAN),
+            (f64::NEG_INFINITY, f64::NAN),
+            (f64::INFINITY, f64::NAN),
             (f64::NAN, f64::NAN),
         ],
     );

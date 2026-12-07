@@ -1,6 +1,6 @@
 use num_complex::c64;
 
-use crate::{DENORM_MIN, ONE_BELOW, assert_inverse_cdf, assert_special_values};
+use crate::{DENORM_MIN, ONE_BELOW, assert_inverse_probability, assert_special_values};
 
 #[test]
 fn test_stdtr() {
@@ -1472,9 +1472,10 @@ fn test_log_ndtr_special_values() {
         xsf::log_ndtr,
         0.0,
         &[
-            // NaN and infinite tails. The upper tail approaches zero from below.
+            // NaN and infinite tails.
             (f64::NAN, f64::NAN),
             (f64::NEG_INFINITY, f64::NEG_INFINITY),
+            // Preserve the upper-tail -0.0 convention used by SciPy 1.18.1.
             (f64::INFINITY, -0.0),
             // Log of the midpoint probability.
             (-0.0, -core::f64::consts::LN_2),
@@ -1485,7 +1486,7 @@ fn test_log_ndtr_special_values() {
 
 #[test]
 fn test_ndtri_special_values() {
-    assert_inverse_cdf(
+    assert_inverse_probability(
         xsf::ndtri,
         4.0 * f64::EPSILON,
         &[
@@ -1501,11 +1502,11 @@ fn test_ndtri_special_values() {
 
 #[test]
 fn test_stdtri_special_values() {
-    assert_inverse_cdf(
+    assert_inverse_probability(
         |p| xsf::stdtri(2.0, p),
         4.0 * f64::EPSILON,
         &[
-            // Support endpoints.
+            // Lower support endpoint. SciPy 1.18.1 stdtrit(2, 0) returns +inf.
             (0.0, f64::NEG_INFINITY),
             (1.0, f64::INFINITY),
             // Interior neighbours from (2*p - 1)/sqrt(2*p*(1 - p)) in mpmath.
@@ -1517,7 +1518,7 @@ fn test_stdtri_special_values() {
 
 #[test]
 fn test_fdtri_special_values() {
-    assert_inverse_cdf(
+    assert_inverse_probability(
         |p| xsf::fdtri(2.0, 2.0, p),
         0.0,
         &[
@@ -1533,7 +1534,7 @@ fn test_fdtri_special_values() {
 
 #[test]
 fn test_nbdtri_special_values() {
-    assert_inverse_cdf(
+    assert_inverse_probability(
         |p| xsf::nbdtri(0, 1, p),
         0.0,
         &[
