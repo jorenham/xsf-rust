@@ -28,7 +28,10 @@ fn test_fresnel_c64() {
         (c64(1e120, 1e-117), [-inf, -inf, -inf, inf]),
     ] {
         let (s, c) = xsf::fresnel(z);
-        xsref::np_assert_allclose!([s.re, s.im, c.re, c.im], expected, rtol = 1e-13);
+        for (a, e) in [s.re, s.im, c.re, c.im].into_iter().zip(expected) {
+            let close = e.is_finite() && xsref::extended_relative_error(a, e) <= 1e-13;
+            assert!(close || a.to_bits() == e.to_bits(), "{z}: {a:e} vs {e:e}");
+        }
     }
 }
 

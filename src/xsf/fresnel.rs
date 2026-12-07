@@ -44,7 +44,7 @@ fn fresnel_scaled(z: C64, zp_im: f64, cos_coeff: C64, sin_coeff: C64, term: C64)
     };
     // Keep `term` where a component is within the rounding of `factor` and that rounding
     // overflows, so that its sign is undetermined.
-    let noise = f64::EPSILON * factor.norm();
+    let noise = 4.0 * f64::EPSILON * factor.norm();
     if exponent + noise.ln() <= MAXLOG {
         return scaled;
     }
