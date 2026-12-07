@@ -1369,10 +1369,15 @@ pub(crate) fn hyp1f1_small_b(a: f64, b: f64, z: C64, hg: C64) -> C64 {
     } else {
         (a, z, 0.0, 0.0)
     };
-    let scale = b.abs() * C64::cis(phase);
-    hyp1f1_series::<false>(a, b, z, scale, ln_scale, None)
+    let b_abs = b.abs();
+    let series = if z.im == 0.0 && chgm_bounded_ratios(a, b, z.re) {
+        chgm_real_sum(a, b, z.re, b_abs, ln_scale).map(|(m, err)| (c64(m, 0.0), err))
+    } else {
+        hyp1f1_series::<false>(a, b, z, b_abs * C64::cis(phase), ln_scale, None)
+    };
+    series
         .filter(|&(m, err)| m.norm().is_normal() && err <= SQRT_EPSILON * m.norm())
-        .map_or(hg, |(m, _)| m / b.abs())
+        .map_or(hg, |(m, _)| m / b_abs)
 }
 
 #[inline]
@@ -1490,18 +1495,32 @@ fn chgm_series(a: f64, b: f64, x: f64, x0: f64) -> Option<(f64, f64)> {
     };
     let scale = s.exp();
     let log_scale = x0.min(0.0) - s;
-    let abs_x = x.abs();
-    // Unlike in xsf, try real Kahan summation without gradual scaling if the series can
-    // converge by the cap. Retry in complex for exceptional products and the sign of a zero sum.
-    if log_scale == 0.0 && term_ratio(a, b, abs_x, f64::from(MAX_TERMS)).is_some() {
-        let next_term = |t, n| t * ((a + n) / (n + 1.0) * (x / (b + n)));
-        let result = hyp1f1_sum::<_, false>(a, b, abs_x, next_term, scale, 0.0, None);
-        if result.is_some_and(|(hg, _)| hg.is_finite() && hg != 0.0) {
+    // Unlike in xsf, use real Kahan summation with gradual scaling.
+    // Retry in complex for exceptional products and the sign of a zero sum.
+    if term_ratio(a, b, x.abs(), f64::from(MAX_TERMS)).is_some()
+        && (log_scale == 0.0 || chgm_bounded_ratios(a, b, x))
+    {
+        let result = chgm_real_sum(a, b, x, scale, log_scale);
+        if result.is_some_and(|(hg, _)| hg.is_finite() && hg != 0.0)
+            || (result.is_none_or(|(hg, _)| hg.is_infinite()) && chgm_bounded_ratios(a, b, x))
+        {
             return result;
         }
     }
     hyp1f1_series::<false>(a, b, c64(x, 0.0), c64(scale, 0.0), log_scale, None)
         .map(|(hg, err)| (hg.re, err))
+}
+
+// Keep ratios below the 2^512 rescaling step, so an overflow reaches the sum immediately.
+fn chgm_bounded_ratios(a: f64, b: f64, x: f64) -> bool {
+    const LIMIT: f64 = pow2(64);
+    let nearest = b.round().clamp(-f64::from(MAX_TERMS), 0.0);
+    a.abs() <= LIMIT && x.abs() <= LIMIT && (b - nearest).abs() >= 1.0 / LIMIT
+}
+
+fn chgm_real_sum(a: f64, b: f64, x: f64, scale: f64, log_scale: f64) -> Option<(f64, f64)> {
+    let next_term = |t, n| t * ((a + n) / (n + 1.0) * (x / (b + n)));
+    hyp1f1_sum::<_, false>(a, b, x.abs(), next_term, scale, log_scale, None)
 }
 
 /// `chgm_series` in double-double, with `log_scale = min(x0, 0)`.
@@ -1870,8 +1889,9 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
     // the logarithms of their factors until they shrink (as in `term_ratio`)
     let ln_max = LazyCell::new(|| {
         let (mut ln_t, mut ln_max) = (x.min(0.0), x.min(0.0));
+        let ln_xk = xk.ln();
         for n in (0..MAX_TERMS).map(f64::from) {
-            let ln_q = (ak + n).hi.abs().ln() - (n + 1.0).ln() + xk.ln() - (b + n).abs().ln();
+            let ln_q = (ak + n).hi.abs().ln() - (n + 1.0).ln() + ln_xk - (b + n).abs().ln();
             if ln_q < 0.0 && b + n >= xk {
                 break;
             }
@@ -4052,7 +4072,7 @@ mod tests {
             (1e-17, -0.5, -51.0, 0x3ff0_0000_0000_0001),
             // Reject the fast sum near the convergence cutoff.
             (1.0, 2.0 * eps / 3.0, -2.0 * eps, 0xbfff_ffff_ffff_fffb),
-            // Reject the fast sum before the full series gradually scales it.
+            // Gradual scaling when the unscaled terms are large.
             (1.0, -0.5, -580.0, 0xbf65_4730_641a_772a),
             // Reject the fast sum with substantial cancellation.
             (35.43, 0.4954, -56.74, 0x3d48_85c4_a869_76c9),
