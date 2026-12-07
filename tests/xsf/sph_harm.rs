@@ -62,19 +62,19 @@ fn test_sph_harm_y_vs_all_single(n_max: usize, m_max: usize, theta: f64, phi: f6
 #[test]
 fn test_sph_harm_y_basic() {
     // Test Y_0^0 at theta=0, phi=0 should be sqrt(1/(4*pi))
-    let y00 = xsf::sph_harm_y(0, 0, 0.0, 0.0);
     let expected = c64((4.0 * PI).sqrt().recip(), 0.0);
-    assert!((y00 - expected).norm() < 1e-14);
+    xsref::assert_close(xsf::sph_harm_y(0, 0, 0.0, 0.0), expected, 1e-14, (0, 0, 0.0, 0.0));
 }
 
 #[test]
 fn test_sph_harm_y_scaled_diagonal() {
     // Arb evaluated at the exact binary64 angles.
     let actual = xsf::sph_harm_y(2400, 850, 0.4, 1.2);
-    xsref::np_assert_allclose!(
+    xsref::assert_close(
         [actual.re, actual.im],
         [-0.408_905_152_969_318_84, 0.662_200_443_587_074_7],
-        rtol = 1e-12
+        1e-12,
+        (2400, 850, 0.4, 1.2),
     );
 }
 
@@ -84,10 +84,11 @@ fn test_sph_harm_y_subnormal_projection() {
     let phi = f64::from_bits(0x3f84_1b2f_769c_f0e0);
     // Arb gives P in units of MIN_SUBNORMAL as 0.60, and each projection as 0.424.
     // Projecting the rounded P would give one unit in both components.
-    assert_eq!(xsf::sph_legendre_p(100, 80, theta).to_bits(), 1);
+    let p = xsf::sph_legendre_p(100, 80, theta);
+    xsref::assert_close(p, f64::from_bits(1), 0.0, (100, 80, theta));
     let all = xsf::sph_harm_y_all(100, 80, theta, phi);
     for harmonic in [xsf::sph_harm_y(100, 80, theta, phi), all[(100, 80)]] {
-        assert_eq!([harmonic.re.to_bits(), harmonic.im.to_bits()], [0, 0]);
+        xsref::assert_close(harmonic, c64(0.0, 0.0), 0.0, (100, 80, theta, phi));
     }
 }
 

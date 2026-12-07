@@ -13,14 +13,15 @@ xsref::tests! {
 #[test]
 fn test_log1p_c64_double_double() {
     // |1 + z|^2 = 1 + 2^-50 exactly
-    let w = xsf::log1p(c64(-2f64.powi(-25), 2f64.powi(-12)));
-    xsref::np_assert_allclose!([w.re], [0.5 * 2f64.powi(-50).ln_1p()], rtol = 1e-15);
+    let z = c64(-2f64.powi(-25), 2f64.powi(-12));
+    xsref::assert_close(xsf::log1p(z).re, 0.5 * 2f64.powi(-50).ln_1p(), 1e-15, z);
 }
 
 #[test]
 fn test_xlogy_xlog1py_zero() {
-    assert_eq!(xsf::xlogy(0.0, f64::INFINITY), 0.0);
-    assert_eq!(xsf::xlog1py(0.0, -1.0), 0.0);
-    assert_eq!(xsf::xlogy(c64(0.0, 0.0), c64(0.0, 0.0)), c64(0.0, 0.0));
-    assert!(xsf::xlogy(0.0, f64::NAN).is_nan());
+    let xlogy = |(x, y)| xsf::xlogy(x, y);
+    xsref::assert_cases(xlogy, 0.0, &[((0.0, f64::INFINITY), 0.0), ((0.0, f64::NAN), f64::NAN)]);
+    xsref::assert_close(xsf::xlog1py(0.0, -1.0), 0.0, 0.0, (0.0, -1.0));
+    let zero = c64(0.0, 0.0);
+    xsref::assert_close(xsf::xlogy(zero, zero), zero, 0.0, (zero, zero));
 }
