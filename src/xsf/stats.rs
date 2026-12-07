@@ -2129,15 +2129,13 @@ pub fn geninvgauss_pdf(x: f64, p: f64, b: f64) -> f64 {
 fn genhyperbolic_log_norming_constant(p: f64, a: f64, b: f64) -> f64 {
     let (u, v) = (a + b, a - b);
     let t1 = u * v;
-    // Unlike in xsf, keep the relative precision of a subnormal product. Scaled by 2^1022, it is
-    // normal whenever its root is.
-    let scaled =
-        (u > 0.0 && v > 0.0 && t1 < f64::MIN_POSITIVE).then(|| u.min(v) * pow2(1022) * u.max(v));
-    let (ln_t1, t5) = match scaled {
-        Some(s) if s >= f64::MIN_POSITIVE => ((ln_dd(u) + ln_dd(v)).hi, s.sqrt() * pow2(-511)),
-        _ => (t1.ln(), t1.sqrt()),
+    // Unlike in xsf, take the root of a subnormal product from its factors, and the power of the
+    // product from that root, so that it cancels with the Bessel function for small roots.
+    let root = (u > 0.0 && v > 0.0 && t1 < f64::MIN_POSITIVE).then(|| u.sqrt() * v.sqrt());
+    let (t2, t5) = match root {
+        Some(t5) => (p * t5.ln(), t5),
+        None => (p * 0.5 * t1.ln(), t1.sqrt()),
     };
-    let t2 = p * 0.5 * ln_t1;
     let t3 = 0.5 * LN_TAU;
     let t4 = (p - 0.5) * a.ln();
     let ke = cyl_bessel_ke_f64(p, t5);
