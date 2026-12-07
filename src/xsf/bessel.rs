@@ -59,14 +59,23 @@ pub trait BesselArg:
     fn bessel_ke(self, v: f64) -> Self;
 }
 
+// Unlike in xsf, evaluate at +0 and apply the integer-order parity f(-0) = (-1)^v f(+0).
+#[inline]
+fn bessel_at_negative_zero(v: f64, x: f64, f: impl FnOnce(f64) -> f64) -> f64 {
+    if x == 0.0 && x.is_sign_negative() && v.fract() == 0.0 {
+        return neg_if_odd(v, f(0.0));
+    }
+    f(x)
+}
+
 impl BesselArg for f64 {
     #[inline]
     fn bessel_j(self, v: f64) -> Self {
-        cyl_bessel_j_f64(v, self)
+        bessel_at_negative_zero(v, self, |x| cyl_bessel_j_f64(v, x))
     }
     #[inline]
     fn bessel_je(self, v: f64) -> Self {
-        cyl_bessel_je_f64(v, self)
+        bessel_at_negative_zero(v, self, |x| cyl_bessel_je_f64(v, x))
     }
     #[inline]
     fn bessel_y(self, v: f64) -> Self {
@@ -78,7 +87,7 @@ impl BesselArg for f64 {
     }
     #[inline]
     fn bessel_i(self, v: f64) -> Self {
-        crate::xsf::cephes::iv(v, self)
+        bessel_at_negative_zero(v, self, |x| crate::xsf::cephes::iv(v, x))
     }
     #[inline]
     fn bessel_i_xsf(self, v: f64) -> Self {
@@ -86,7 +95,7 @@ impl BesselArg for f64 {
     }
     #[inline]
     fn bessel_ie(self, v: f64) -> Self {
-        cyl_bessel_ie_f64(v, self)
+        bessel_at_negative_zero(v, self, |x| cyl_bessel_ie_f64(v, x))
     }
     #[inline]
     fn bessel_k(self, v: f64) -> Self {

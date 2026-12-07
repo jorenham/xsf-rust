@@ -72,6 +72,20 @@ fn test_hankel_2_prime_real_cut() {
 }
 
 #[test]
+fn test_bessel_signed_zero() {
+    // Integer orders at -0: J_v and I_v have parity (-1)^v, and J_-v = (-1)^v J_v.
+    for (v, j, i) in
+        [(-2.0, 0.0, 0.0), (-1.0, 0.0, -0.0), (0.0, 1.0, 1.0), (1.0, -0.0, -0.0), (2.0, 0.0, 0.0)]
+    {
+        let x = -0.0;
+        assert_eq!(xsf::bessel_j(v, x).to_bits(), f64::to_bits(j), "bessel_j({v}, -0)");
+        assert_eq!(xsf::bessel_je(v, x).to_bits(), f64::to_bits(j), "bessel_je({v}, -0)");
+        assert_eq!(xsf::bessel_i(v, x).to_bits(), f64::to_bits(i), "bessel_i({v}, -0)");
+        assert_eq!(xsf::bessel_ie(v, x).to_bits(), f64::to_bits(i), "bessel_ie({v}, -0)");
+    }
+}
+
+#[test]
 fn test_bessel_j_small_x() {
     let expected = -0.019_793_445_467_583_23; // Arb
     let actual = xsf::bessel_j(11.0, -7.75);
@@ -116,9 +130,7 @@ fn test_bessel_j1_subnormal_midpoints() {
         for sign in [0, (-0.0_f64).to_bits()] {
             let x = f64::from_bits(input | sign);
             assert_eq!(xsf::bessel_j1(x).to_bits(), expected | sign);
-            // The general-order function already returns +0 for either exact-zero input.
-            let general = if input == 0 { 0 } else { expected | sign };
-            assert_eq!(xsf::bessel_j(1.0, x).to_bits(), general);
+            assert_eq!(xsf::bessel_j(1.0, x).to_bits(), expected | sign);
         }
     }
 }
