@@ -13,8 +13,29 @@ fn test_fresnel_f64_huge() {
     }
 }
 
+#[test]
+fn test_fresnel_c64() {
+    xsref::test("fresnel", "cd-cd_cd", |x| xsf::fresnel(c64(x[0], x[1])));
+    // [S.re, S.im, C.re, C.im] from Arb
+    let inf = f64::INFINITY;
+    let s1 = 1.774_971_695_783_961_5e306;
+    let s2 = -8.031_298_411_169_519e306;
+    let s3 = -6.787_861_811_478_059e307;
+    for (z, expected) in [
+        (c64(100.0, 2.27), [s1, s2, s2, -s1]),
+        (c64(1000.0, 0.2292), [-inf, s3, s3, inf]),
+        (c64(1.0, 237.0), [-inf, inf, inf, inf]),
+        (c64(1e120, 1e-117), [-inf, -inf, -inf, inf]),
+    ] {
+        let (s, c) = xsf::fresnel(z);
+        for (a, e) in [s.re, s.im, c.re, c.im].into_iter().zip(expected) {
+            let close = e.is_finite() && xsref::extended_relative_error(a, e) <= 1e-13;
+            assert!(close || a.to_bits() == e.to_bits(), "{z}: {a:e} vs {e:e}");
+        }
+    }
+}
+
 xsref::tests! {
-    test_fresnel_c64: "fresnel", "cd-cd_cd", |x| xsf::fresnel(c64(x[0], x[1]));
     test_modified_fresnel_plus_c64: "modified_fresnel_plus", "d-cd_cd", |x| {
         xsf::modified_fresnel_plus(x[0])
     };
