@@ -93,8 +93,9 @@ class Finding:
     message: str
 
 
+@cache
 def blob(rev: str, path: str) -> str:
-    """The text of a file at a revision, which is empty if there is none"""
+    """The text of a file at a commit hash, which is empty if there is none"""
     try:
         return git("show", f"{rev}:{path}").decode(errors="replace")
     except subprocess.CalledProcessError:
@@ -483,17 +484,19 @@ def check_tables(base: str, head: str, changed: list[tuple[str, str]]) -> list[F
 
 
 def find(base: str, head: str) -> list[Finding]:
+    # hashes, as keys of the caches
     merge_base = git("merge-base", base, head).decode().strip()
+    head = git("rev-parse", head).decode().strip()
     diff = git(*DIFF, "--text", "--no-renames", merge_base, head, "--", "*.rs")
-    changed = [
-        (status, path)
-        for line in git(
-            "diff", "--name-status", "--no-renames", merge_base, head, "--", XSREF
+    # the status and the path of each change
+    fields = (
+        git(
+            "diff", "--name-status", "-z", "--no-renames", merge_base, head, "--", XSREF
         )
         .decode()
-        .splitlines()
-        for status, path in [line.split("\t")]
-    ]
+        .split("\0")[:-1]
+    )
+    changed = list(zip(fields[::2], fields[1::2], strict=True))
     return check_code(diff.decode(errors="replace"), merge_base, head) + check_tables(
         merge_base, head, changed
     )

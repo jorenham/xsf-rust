@@ -178,6 +178,19 @@ class Synthetic(unittest.TestCase):
                     (found,) = c.find("HEAD~", "HEAD")
                 self.assertEqual(found.message, "tolerance 1e-13 > 1e-14")
 
+    def test_moved_test_module(self) -> None:
+        # a second scan of `HEAD`, where `#[cfg(test)]` has moved
+        path = "src/a.rs"
+        repo = Repo({path: "let rtol = 1e-14;\n\n#[cfg(test)]\n"})
+        self.addCleanup(repo.cleanup)
+        repo.commit({path: "let rtol = 1e-13;\n\n#[cfg(test)]\n"})
+        with contextlib.chdir(repo.root):
+            self.assertEqual(c.find("HEAD~", "HEAD"), [])
+            repo.commit({path: "#[cfg(test)]\nlet rtol = 1e-13;\n"})
+            repo.commit({path: "#[cfg(test)]\nlet rtol = 1e-12;\n"})
+            (found,) = c.find("HEAD~", "HEAD")
+        self.assertEqual(found.message, "tolerance 1e-12 > 1e-13")
+
     def test_removed_tests(self) -> None:
         no_g = BEFORE.replace("\n#[test]\nfn test_g() {}\n", "")
         self.one(BEFORE, no_g, [f"{F}: removed test `test_g`"])
@@ -288,6 +301,12 @@ class Synthetic(unittest.TestCase):
             self.assertEqual(
                 self.check({BIN: table(ROWS)}, {BIN: table(rows)}), expected
             )
+        # a path that git quotes
+        quoted = 'tests/data/xsref/f/"d".bin'
+        self.assertEqual(
+            self.check({quoted: table(ROWS)}, {quoted: table(ROWS[:1])}),
+            [f"{quoted}: removed 1 row of an xsref table"],
+        )
         # a scale column that is added is a scale
         plain = table([r[:3] for r in ROWS], scaled=False)
         self.assertEqual(
