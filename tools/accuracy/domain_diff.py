@@ -37,8 +37,11 @@ Exit with 1 if a domain has
 - (d) a new panic,
 - (e) a sampled pair with a finite head error above `LARGE_ERROR` (for f32, as many f32
   epsilons) and at least `LARGE_FACTOR` times the base error, or with base error below 1 and
-  head error at least 1, unless the head is a root of a domain of `specs.root_domain` that
-  solves its equation for a p within `BACKWARD_ULPS` ulps of the input p (marked "conditioned"),
+  head error at least 1. A head error of at most `CONDITIONED_ERROR` is waived (marked
+  "conditioned") in a domain of `specs.root_domain` with `unique=True` if the head is positive,
+  finite, and solves the equation for a p within `BACKWARD_ULPS` ulps of the input p, as checked
+  within `BACKWARD_BUDGET` seconds for the domain. Only such domains qualify, as elsewhere the
+  head could solve it on a branch other than the reference's,
 - (f) a base `None` and a head NaN.
 
 Otherwise exit with 2 if a comparison could not be made: a spec was skipped (a revision that
@@ -115,6 +118,10 @@ LARGE_ERROR: Final = 4e-13
 LARGE_FACTOR: Final = 10
 # (e) for the backward error, against the half ulp of a correctly rounded ill-conditioned root
 BACKWARD_ULPS: Final = LARGE_FACTOR / 2
+# (e) waives no larger head error: however ill-conditioned, a root keeps half its digits
+CONDITIONED_ERROR: Final = math.sqrt(sys.float_info.epsilon)
+# (e) a backward error takes milliseconds; this bounds those that hang
+BACKWARD_BUDGET: Final = 10
 MIN_POINTS: Final = 2**10
 # In a master/self run with 16384 inputs per domain, ratios for runs of at least 30 ms
 # stayed in 0.9 to 1.15. Shorter runs reached 1.6, so batch their calls before comparing.
@@ -308,22 +315,23 @@ def references(
     return [cache[k] if k in cache else new[k] for k in keys]
 
 
-def backward(task: tuple[str, int, accuracy.Args, float]) -> float:
-    """The `Domain.backward` of a root of domain `d` of a spec, with the timeout of its
-    references, or NaN if it failed."""
-    name, d, args, root = task
-    spec = specs.BY_NAME[name]
-    f = spec.domains[d].backward
+def backward(task: tuple[str, int, accuracy.Args, float, float]) -> float:
+    """The `Domain.backward` of a root of domain `d` of a spec, or NaN if it failed or did not
+    finish by the `time.time()` deadline."""
+    name, d, args, root, deadline = task
+    f = specs.BY_NAME[name].domains[d].backward
     assert f is not None
+    if (left := deadline - time.time()) <= 0:
+        return math.nan
     signal.signal(signal.SIGALRM, accuracy._alarm)
-    signal.alarm(spec.timeout)
+    signal.setitimer(signal.ITIMER_REAL, left)
     try:
         mp.mp.dps = specs.DPS
         return f(args, root)
     except Exception:  # noqa: BLE001
         return math.nan
     finally:
-        signal.alarm(0)
+        signal.setitimer(signal.ITIMER_REAL, 0)
 
 
 def net_loss(worse: int, better: int) -> bool:
@@ -657,8 +665,16 @@ def compare(
             for i, (eb, eh) in sampled.items()
             if large_error < eh < math.inf and eh >= LARGE_FACTOR * eb or eh >= 1 > eb
         ]
-        roots = {i: y for i in large if dom.backward and isinstance(y := h[i], float)}
-        tasks = [(spec.name, d, lines[i][1], y) for i, y in roots.items()]
+        roots = {
+            i: y
+            for i in large
+            if dom.backward
+            and sampled[i][1] <= CONDITIONED_ERROR
+            and isinstance(y := h[i], float)
+            and 0 < y < math.inf
+        }
+        deadline = time.time() + BACKWARD_BUDGET
+        tasks = [(spec.name, d, lines[i][1], y, deadline) for i, y in roots.items()]
         ulps = pool.map(backward, tasks, chunksize=1) if tasks else []
         conditioned = [
             i for i, u in zip(roots, ulps, strict=True) if u <= BACKWARD_ULPS

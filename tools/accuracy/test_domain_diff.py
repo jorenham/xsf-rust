@@ -1,4 +1,5 @@
 import math
+import time
 import unittest
 from argparse import Namespace
 from multiprocessing.pool import ThreadPool
@@ -155,10 +156,33 @@ class TestDomainDiff(unittest.TestCase):
     def test_conditioned_root(self) -> None:
         base, head = Path("base"), Path("head")
         opts = Namespace(phase="accuracy", points=1, seed="0", max_refs=1, jobs=1)
-        # an ill-conditioned input of the second domain, with a head 10x worse
-        x = (2.0, 2.0, 0.9994684220363321, 3583.4614311213218)
-        root = 1.8115756217198578
-        outputs: dict[Path, list[fuzz_diff.Value]] = {base: [1.8115756217188062]}
+        # ill-conditioned inputs of the ncfdtrinc a = b = 2 domain, and of ncfdtridfn, which
+        # is not `unique`, with their references and f64 roots
+        x1 = (2.0, 2.0, 0.9994684220363321, 3583.4614311213218)
+        x2 = (2.0, 2.0, 0.9999999999999898, 9.92e13)
+        x3 = (0.9999999999999996, 218.9, 0.413, 9.226)
+        refs: dict[accuracy.Args, str] = {
+            x1: "1.81157562171889655080802085418",
+            x2: "0.0264678823878264267869259993973",
+            x3: "14.907539205162868839675159294",
+        }
+        root1, root2, root3 = (
+            1.8115756217188062,
+            0.026467882387826425,
+            14.90753920516287,
+        )
+        waived, large = ("", "worse, conditioned"), ("e", "worse, large regression")
+        cases = [
+            ("ncfdtrinc", x1, root1, 1.8115756217198578, waived),
+            # a backward error of 2e3 ulps
+            ("ncfdtrinc", x1, root1, root1 * (1 + 1e-9), large),
+            # backward errors of at most 1.2 ulps, but a zero root, a forward error above
+            # `CONDITIONED_ERROR`, and a domain that is not `unique`
+            ("ncfdtrinc", x2, root2, 0.0, large),
+            ("ncfdtrinc", x2, root2, root2 * (1 + 1e-6), large),
+            ("ncfdtridfn", x3, root3, root3 * (1 + 1e-9), large),
+        ]
+        outputs: dict[Path, list[fuzz_diff.Value]] = {}
 
         def evaluate(exe: Path, _: list[fuzz_diff.Line]) -> list[fuzz_diff.Value]:
             return outputs[exe]
@@ -166,7 +190,7 @@ class TestDomainDiff(unittest.TestCase):
         def references(
             _spec: specs.Spec, args: list[accuracy.Args], _pool: ThreadPool
         ) -> list[accuracy.Ref]:
-            return [["1.81157562171889655080802085418", None]] * len(args)
+            return [[refs[a], None] for a in args]
 
         with (
             ThreadPool(1) as pool,
@@ -175,17 +199,24 @@ class TestDomainDiff(unittest.TestCase):
             # (no alarm outside the main thread)
             mock.patch.object(domain_diff, "signal"),
         ):
-            for h, flags, note in (
-                (root, "", "worse, conditioned"),
-                (root * (1 + 1e-9), "e", "worse, large regression"),
-            ):
-                with self.subTest(head=h):
-                    outputs[head] = [h]
+            for name, x, b, h, (flags, note) in cases:
+                with self.subTest(name=name, x=x, head=h):
+                    spec = specs.BY_NAME[name]
+                    outputs.update({base: [b], head: [h]})
+                    domains: list[list[accuracy.Args]] = [
+                        [] for _ in spec.domains[1:]
+                    ] + [[x]]
                     result = domain_diff.compare(
-                        specs.BY_NAME["ncfdtrinc"], [[], [x]], [base, head], pool, opts
+                        spec, domains, [base, head], pool, opts
                     )
-                    self.assertEqual(result.rows[1][-1], flags)
+                    self.assertEqual(result.rows[-1][-1], flags)
                     self.assertTrue(result.flagged[0][1].endswith(f"\t{note}"))
+
+        # a zero chndtrinc root makes its series loop on NaN, until the deadline
+        for deadline in (0.0, time.time() + 0.1):
+            with self.subTest(deadline=deadline):
+                task = ("chndtrinc", 1, (69.62, 2.0, 0.9999), 0.0, deadline)
+                self.assertTrue(math.isnan(domain_diff.backward(task)))
 
     def test_unsupported_call_skips_only_its_domain(self) -> None:
         base, head = Path("base"), Path("head")
