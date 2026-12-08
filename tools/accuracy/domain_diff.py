@@ -377,15 +377,15 @@ def seconds(exes: list[Path], lines: list[fuzz_diff.Line]) -> list[float] | None
     # Only a second, complete measurement can clear a slowdown.
     for _ in range(2):
         with same_cpu():
-            times = best_seconds(
+            times = round_seconds(
                 [[str(exe), "xsf", "time"] for exe in exes],
                 accuracy.dump_input(lines),
                 enough=lambda best: best[1] <= SLOWDOWN * best[0],
                 min_first=MIN_SECONDS,
             )
-        if times is None or times[0] == 0:
+        if times is None or min(times[0]) == 0:
             break
-        best = times
+        best = list(map(min, times))
         if best[1] <= SLOWDOWN * best[0]:
             break
     return best
@@ -417,25 +417,22 @@ def calibrate(
     return (loops, t) if t is not None and t >= minimum else None
 
 
-def best_seconds(
+def round_seconds(
     cmds: list[list[str]],
     inp: str,
     *,
     enough: Callable[[list[float]], bool] | None = None,
     min_first: float | None = None,
-    runs: list[list[float]] | None = None,
-) -> list[float] | None:
-    """Time the commands in alternating order, keeping the least times of complete rounds.
+) -> list[list[float]] | None:
+    """Time the commands in alternating order, returning the times of each over the complete
+    rounds.
 
     `min_first` requires commands that honor a trailing `time N` count. Use the floor to
     calibrate a shared count on the first command and reuse its measurement in round one.
-    After `REPEATS` rounds, stop if `enough` holds or is absent. A timeout keeps the least
-    times from the last complete round if at least `REPEATS` rounds were completed.
-    If supplied, `runs` has one list per command for collected times, including partial rounds.
+    After `REPEATS` rounds, stop if `enough` holds for the least times or is absent. A timeout
+    keeps the complete rounds if there are at least `REPEATS`.
     """
-    best = [math.inf] * len(cmds)
-    # The least times once `REPEATS` rounds are complete.
-    done: list[float] | None = None
+    times: list[list[float]] = [[] for _ in cmds]
     order = range(len(cmds))
     deadline = time.monotonic() + BUDGET
     first_order = order
@@ -446,9 +443,8 @@ def best_seconds(
             return None
         if batch is None:
             return None
-        loops, best[0] = batch
-        if runs is not None:
-            runs[0].append(best[0])
+        loops, t = batch
+        times[0].append(t)
         if loops > 1:
             cmds = [[*cmd, str(loops)] for cmd in cmds]
         first_order = order[1:]
@@ -460,19 +456,15 @@ def best_seconds(
             try:
                 t = timed_seconds(cmds[j], inp, deadline)
             except subprocess.TimeoutExpired:
-                return done
+                return [ts[:i] for ts in times] if i >= REPEATS else None
             except subprocess.SubprocessError:
                 return None
             if t is None:
                 return None
-            if runs is not None:
-                runs[j].append(t)
-            best[j] = min(best[j], t)
-        if i + 1 >= REPEATS:
-            done = best.copy()
-            if enough is None or enough(best):
-                break
-    return best
+            times[j].append(t)
+        if i + 1 >= REPEATS and (enough is None or enough(list(map(min, times)))):
+            break
+    return times
 
 
 class Comparison(NamedTuple):

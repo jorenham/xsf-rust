@@ -41,10 +41,10 @@ from domain_diff import (
     CACHE,
     MIN_SECONDS,
     REPEATS,
-    best_seconds,
     domain_seed,
     parse_seconds,
     positive,
+    round_seconds,
     sample,
 )
 from scipy import special as sp
@@ -910,18 +910,15 @@ def measure(
             cmds = [rust, cpp] if has_cpp else [rust]
             # Each program gets its own repeat count, so neither exceeds the budget.
             counts = [repetitions(cmd, inp) for cmd in cmds]
-            runs: list[list[float]] = [[] for _ in cmds]
-            best = (
-                best_seconds(
-                    [[*cmd, str(n)] for cmd, n in zip(cmds, counts, strict=True)],
-                    inp,
-                    runs=runs,
+            runs = (
+                round_seconds(
+                    [[*cmd, str(n)] for cmd, n in zip(cmds, counts, strict=True)], inp
                 )
                 if all(counts)
                 else None
             )
             rust_timing, cpp_timing = None, None
-            if best is None or not all(best):
+            if runs is None or not all(map(min, runs)):
                 accuracy.log(f"{spec.name} [{desc}]: timing unavailable")
             else:
                 rust_timing, *other = (
