@@ -30,6 +30,12 @@ fn test_sph_bessel_j_tiny_x() {
         ],
     );
     assert_eq!(xsf::sph_bessel_j(3, -1e-150).to_bits(), (-0.0_f64).to_bits());
+    // f_n(-x) = (-1)^n f_n(x) (DLMF 10.47.14, 10.47.16)
+    xsref::assert_cases(
+        |(n, x)| [xsf::sph_bessel_j(n, x), xsf::sph_bessel_i(n, x)],
+        0.0,
+        &[((1, -0.0), [-0.0; 2])],
+    );
 }
 
 #[test]
@@ -82,6 +88,11 @@ fn test_sph_bessel_prime_tiny_x() {
     // underflow to +0, since j_7' and i_7' are even
     assert_eq!(xsf::sph_bessel_j_prime(7, -1e-80).to_bits(), 0);
     assert_eq!(xsf::sph_bessel_i_prime(7, -1e-80).to_bits(), 0);
+    xsref::assert_cases(
+        |(n, x)| [xsf::sph_bessel_j_prime(n, x), xsf::sph_bessel_i_prime(n, x)],
+        0.0,
+        &[((0, -0.0), [0.0, -0.0]), ((2, -0.0), [-0.0; 2])],
+    );
 
     // y_n(x) and y_{n-1}(x) both overflow, y_n'(x) = y_{n-1}(x) - (n + 1) y_n(x) / x
     assert_eq!(xsf::sph_bessel_y_prime(8, 7e-46), f64::INFINITY);
