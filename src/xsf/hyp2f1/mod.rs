@@ -263,7 +263,7 @@ where
     }
 }
 
-/// The term k + 1 of the Maclaurin series from its term k
+/// The term k + 1 of the Maclaurin series (DLMF 15.2.1) from its term k
 fn next_term<T>(term: C64, [a, b, c]: [T; 3], k: f64, z: C64) -> C64
 where
     T: Copy + Add<f64, Output: Into<f64>>,
@@ -2892,8 +2892,7 @@ fn scaled_series_generator(p: Dd, q: Dd, r: Dd, w: C64) -> impl FnMut() -> C64 {
             mantissa: next_term(term.mantissa, [p, q, r], k, w),
             ..term
         };
-        // (rescaled only past half the exponent range, which keeps the plain terms otherwise, and
-        // then updated again from the rescaled term, as the update may have left the range)
+        // Rescale past half the exponent range, and redo the update that left it.
         let plain = next(term);
         term = if (pow2(f64::MIN_EXP / 2)..pow2(f64::MAX_EXP / 2))
             .contains(&plain.mantissa.linf_norm())
@@ -3640,9 +3639,8 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // Unlike in xsf, also try the paired 1 - z series if the 1/z series cancel.
     let w = 1.0 - z;
     let value = hyp2f1_near_balance_retry(a, b, c, w, value, series.cancellation, z.re > 1.0);
-    // Unlike in xsf, check an exhausted or lossy partial sum with the convergent 1 - z connection,
-    // and if the sum is exhausted or continued, retry each of its series that fails or is
-    // inaccurate in Pfaff form, keeping the smaller estimated relative error.
+    // Unlike in xsf, check an exhausted or lossy sum with the 1 - z connection (DLMF 15.8.4),
+    // and its Pfaff forms if the sum is exhausted or continued.
     let exhausted = matches!(end, SumEnd::Exhausted);
     let pfaff = exhausted || unpaired.is_continued();
     if (exhausted || unpaired.is_lossy())
