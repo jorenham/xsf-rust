@@ -252,8 +252,8 @@ impl SeriesReal for f64 {
 
     #[inline]
     fn shifted_product(init: Self, params: &[f64], n: f64) -> Self {
-        // with the rounding errors `e` of the `v + n` to first order: they are alike for all `n`
-        // between two powers of 2, so they add up over the terms (`e` is exact for `n >= |v|`)
+        // with the rounding errors `e` of the `v + n` to first order: they can repeat across many
+        // successive terms, so they add up (`e` is exact for `n >= |v|`)
         let (p, dp) = params.iter().fold((init, 0.0), |(p, dp), &v| {
             let s = v + n;
             let e = v - (s - n);

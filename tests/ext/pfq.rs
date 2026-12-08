@@ -1105,7 +1105,7 @@ fn test_hyp1f2_polynomial() {
             ((-3.0, [-5.0, 2.5], -40.0), -8.261_375_661_375_661),
         ],
     );
-    // its estimated absolute error is exactly the tolerance
+    // a regression case for the tolerance boundary (#1680)
     let input = (-2.0, [6.160_584_865_114_734, 7.458_449_265_939_545], 30.228_957_868_979_32);
     xsref::assert_cases(hyp1f2_at, 0.0, &[(input, 0.012_571_498_510_638_435)]);
 }
@@ -2064,8 +2064,8 @@ fn test_hyppfq_series() {
             ((&[2.8909e-296, 45.0, 45.0, 45.0], &[1.0; 3], 0.98), 1.000_000_000_000_1),
         ],
     );
-    // the roundings of the `a_i + n` and `b_j + n`, which are alike for all `n` between two powers
-    // of 2 (#3440)
+    // the roundings of the `a_i + n` and `b_j + n`, which can repeat across many successive terms
+    // (#3440)
     xsref::assert_cases(
         hyppfq_at,
         2e-15,
