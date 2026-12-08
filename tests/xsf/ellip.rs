@@ -563,6 +563,11 @@ fn test_ellipj_complex_signed_zero() {
             xsref::assert_close(ellipj_complex((z, 1.0)).map(|w| w.im), want, 0.0, z);
         }
     }
+    for (x, m) in [(f64::NAN, 1.0), (f64::NAN, 0.0), (f64::INFINITY, 0.0)] {
+        let z = Complex64::new(x, -0.0);
+        let want = [f64::NAN, f64::NAN, f64::NAN, -0.0];
+        xsref::assert_close(ellipj_complex((z, m)).map(|w| w.im), want, 0.0, (z, m));
+    }
 }
 
 #[test]
