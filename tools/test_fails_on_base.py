@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import fails_on_base as f
-from test_check_loosened_tests import Files, Repo
+from test_check_loosened_tests import DIFF_CONFIG, Files, Repo
 
 TEST = "tests/xsf/f.rs"
 SRC = "src/f.rs"
@@ -65,6 +65,16 @@ class FailsOnBase(unittest.TestCase):
                 contextlib.chdir(self.repo(BEFORE, {SRC: after})),
             ):
                 self.assertEqual(f.src_changed("HEAD~", "HEAD"), expected)
+
+    def test_src_changed_diff_config(self) -> None:
+        for key, value in DIFF_CONFIG:
+            with self.subTest(key):
+                repo = Repo(BEFORE)
+                self.addCleanup(repo.cleanup)
+                repo.git("config", key, value)
+                repo.commit(AFTER)
+                with contextlib.chdir(repo.root):
+                    self.assertTrue(f.src_changed("HEAD~", "HEAD"))
 
     def test_runs(self) -> None:
         for runs, status, expected in [

@@ -20,14 +20,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-from git_helpers import git, hunks, worktree
+from git_helpers import DIFF, git, hunks, worktree
 
 FAILED = re.compile(r"^test (\S+) \.\.\. FAILED$", re.MULTILINE)
 
 
 def src_changed(merge_base: str, head: str) -> bool:
     """Whether a line of `src/` changes, other than a blank line or one that starts with `//`"""
-    diff = git("diff", "--text", "--no-renames", "-U0", merge_base, head, "--", "src/")
+    diff = git(*DIFF, "--text", "--no-renames", merge_base, head, "--", "src/")
     return any(
         (text := ln.text.strip()) and not text.startswith("//")
         for h in hunks(diff.decode(errors="replace"))

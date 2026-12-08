@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 import diff_coverage as d
+from test_check_loosened_tests import DIFF_CONFIG, Repo
 
 DIFF = """\
 diff --git a/src/a.rs b/src/a.rs
@@ -101,6 +102,19 @@ class TestDiffCoverage(unittest.TestCase):
                 Path(path).write_text("A\nb\nC\n")
             added = d.added_lines(d.src_diff(tree))
         self.assertEqual(added, {path: {1: "A", 3: "C"} for path in paths})
+
+    def test_src_diff_config(self) -> None:
+        # a bare CR, which is not a line break in a diff, and a CRLF
+        after = "// a\r+b\nfn f() {}\nfn g() {}\r\n"
+        for key, value in DIFF_CONFIG:
+            with self.subTest(key):
+                repo = Repo({"src/a.rs": "fn f() {}\n"})
+                self.addCleanup(repo.cleanup)
+                repo.git("config", key, value)
+                repo.stage({"src/a.rs": after})
+                with contextlib.chdir(repo.root):
+                    added = d.added_lines(d.src_diff("HEAD"))
+                self.assertEqual(added, {"src/a.rs": {1: "// a\r+b", 3: "fn g() {}"}})
 
     def test_escape(self) -> None:
         self.assertEqual(d.escape("src/a%b,c:d\r\n.rs"), "src/a%25b%2Cc%3Ad%0D%0A.rs")

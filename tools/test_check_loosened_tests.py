@@ -41,6 +41,9 @@ ROWS: list[tuple[float, ...]] = [(1.0, 2.0, 1e-15, 0.0), (2.0, 3.0, 1e-15, 0.0)]
 # a line over 120 characters, with U+2028 (which is not a line break) above `#[cfg(test)]`
 LONG_LINE = 'const S: &str = "\u2028\u2028";' + " " * 100 + "\n"
 
+# user config that changes the output of `git diff`
+DIFF_CONFIG = [("color.diff", "always"), ("diff.noprefix", "true")]
+
 # file contents by path, where `None` deletes the file
 type Files = dict[str, str | bytes | None]
 
@@ -163,6 +166,17 @@ class Synthetic(unittest.TestCase):
             [f"{path}: tolerance 1e-13 > 1e-14"],
             path,
         )
+
+    def test_diff_config(self) -> None:
+        for key, value in DIFF_CONFIG:
+            with self.subTest(key):
+                repo = Repo({F: "let rtol = 1e-14;\n"})
+                self.addCleanup(repo.cleanup)
+                repo.git("config", key, value)
+                repo.commit({F: "let rtol = 1e-13;\n"})
+                with contextlib.chdir(repo.root):
+                    (found,) = c.find("HEAD~", "HEAD")
+                self.assertEqual(found.message, "tolerance 1e-13 > 1e-14")
 
     def test_removed_tests(self) -> None:
         no_g = BEFORE.replace("\n#[test]\nfn test_g() {}\n", "")

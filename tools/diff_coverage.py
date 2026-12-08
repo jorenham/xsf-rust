@@ -19,7 +19,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from git_helpers import hunks
+from git_helpers import DIFF, hunks, run_git
 
 TEST = ["cargo", "test", "--all-features", "--tests"]
 # the property tests have their own job
@@ -32,13 +32,14 @@ PROPERTY_ESCAPES = {"%": "%25", "\r": "%0D", "\n": "%0A", ":": "%3A", ",": "%2C"
 
 
 def git(*args: str) -> str:
-    cmd = ["git", "-c", "core.quotePath=false", *args]
-    return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    # decoded without universal newlines: git numbers lines by `\n` alone
+    return run_git("-c", "core.quotePath=false", *args).decode(errors="replace")
 
 
 def src_diff(base: str) -> str:
     """The `git diff -U0` of `src/` in the working tree against `base`, with renames"""
-    return git("diff", "--find-renames", "--no-ext-diff", "-U0", base, "--", "src")
+    diff = git(*DIFF, "--find-renames", base, "--", "src")
+    return diff.replace("\r\n", "\n")
 
 
 def escape(value: str) -> str:

@@ -29,7 +29,7 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-from git_helpers import hunks, run_git
+from git_helpers import DIFF, hunks, run_git
 
 MAX_COLUMNS = 100
 MAX_REST = 20
@@ -46,8 +46,6 @@ NOT_ONLY_NAN = re.compile(r"!|&&|\|\||==|\s[<>]")
 LITERAL_OR_COMMENT = re.compile(
     r'b?r(#*)".*?"\1|b?"(?:\\.|[^"\\])*"|b?\'(?:\\[^\']+|[^\'\\])\'|(//.*)'
 )
-# a diff of `+` lines alone, whatever the diff config
-DIFF = ("diff", "-U0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff")
 
 
 def git(*args: str, check: bool = True) -> str:

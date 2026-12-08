@@ -7,6 +7,16 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
+# a diff that `hunks` parses, whatever the diff config
+DIFF = (
+    "diff",
+    "-U0",
+    "--no-color",
+    "--no-ext-diff",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+)
+
 
 def run_git(*args: str, check: bool = True) -> bytes:
     """The output of a Git command in the working directory"""
