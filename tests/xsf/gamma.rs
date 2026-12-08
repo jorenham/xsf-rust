@@ -128,16 +128,18 @@ fn gammaincc((a, x): (f64, f64)) -> f64 {
 #[test]
 fn test_gammainc_large_a() {
     // unlike in xsf (scipy/xsf#339): accurate near x ~ a for large `a`, where the power series
-    // needs more terms than its iteration limit (mpmath)
+    // needs more terms than its iteration limit (mpmath, Arb)
     xsref::assert_cases(
         gammainc,
-        1e-13,
+        1e-15,
         &[
             ((300_000.0, 297_500.0), 2.364_252_205_564_727e-6),
             ((1e6, 995_000.0), 2.749_580_359_270_071e-7),
             ((1e8, 99_950_000.0), 2.854_642_139_958_626e-7),
             ((1e10, 9_999_500_000.0), 2.865_326_545_108_891e-7),
             ((1e12, 999_970_000_000.0), 4.862_750_805_536_816e-198),
+            ((2.67e7, 2.6515e7), 2.553_956_096_395_208e-282),
+            ((1e10, 9.9963e9), 4.835_828_116_214_582e-300),
         ],
     );
     xsref::assert_cases(gammaincc, 9e-16, &[((1e8, 99_950_000.0), 0.999_999_714_535_786)]);

@@ -473,14 +473,20 @@ fn igam_series_capped(a: f64, x: f64) -> bool {
     a >= IGAM_SERIES_CAP_MIN_A && x >= a * IGAM_SERIES_CAP_MIN_RATIO
 }
 
-/// The asymptotic series for `igam`, rescaled if `LOWER` and the result is subnormal or zero
+/// The asymptotic series for `igam`, scaled in double-double if `LOWER`
 fn igam_asymptotic<const LOWER: bool>(a: f64, x: f64, dx: f64) -> f64 {
-    let res = asymptotic_series(a, x, dx, IGAM);
-    if !LOWER || res >= f64::MIN_POSITIVE {
-        return res;
+    // Outside the window `igam < erfc(4.5 / √2) / 2 < 4e-6`, so `1 - igam` needs no such care.
+    if !LOWER {
+        return asymptotic_series(a, x, dx, IGAM);
     }
-    let (m, e) = asymptotic_series_scaled(a, x, dx, IGAM);
-    mul_exp(m, e)
+    // Unlike in xsf, scale by `e^(-a η² / 2) = (x / a)^a e^(a - x)` in double-double, since the
+    // rounding error of `a η² / 2` grows with it outside the window of the asymptotic series.
+    // Where it is unavailable, `igam < e^MINLOG / (|x / a - 1| √(2π a))` rounds to 0.
+    igam_stirling_exponent(a, x).map_or(0.0, |e| {
+        let (m, _) = asymptotic_series_scaled(a, x, dx, IGAM);
+        // `dx (a / x - 1)` is the change of the exponent to first order in `dx`
+        mul_exp(m + m * (e.lo + dx * (a / x - 1.0)), e.hi)
+    })
 }
 
 #[cold]
