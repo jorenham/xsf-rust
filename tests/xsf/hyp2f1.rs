@@ -6495,13 +6495,14 @@ fn test_hyp2f1_c64_inverse_exhausted_overflow() {
                 (-280.25, 645.2, -80.9, c64(1.156, 1e-4)),
                 [-1.525_234_311_257_859_8e308, 1.430_076_221_520_412_7e308],
             ),
+            ((15.65, 478.4, -24.9, c64(1.343, -0.0)), [f64::INFINITY, f64::INFINITY]),
         ],
     );
 }
 
 #[test]
 fn test_hyp2f1_c64_inverse_lossy() {
-    // Arb at the binary64 inputs, where the kept 1/z sum cancels (#3372).
+    // Arb at the binary64 inputs, where the kept 1/z sum cancels (#3372), on the cut in one part.
     xsref::assert_cases(
         hyp2f1_parts,
         5e-13,
@@ -6525,6 +6526,10 @@ fn test_hyp2f1_c64_inverse_lossy() {
             (
                 (-22.2, 34.8001, -40.1, c64(0.8, 0.9)),
                 [-1.234_068_188_479_420_5e8, -5.387_376_848_265_437e7],
+            ),
+            (
+                (-6.114, -5.101, -3.499, c64(1.869, 0.0)),
+                [11_205.648_650_948_826, -0.012_954_600_516_104_416],
             ),
         ],
     );
