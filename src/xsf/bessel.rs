@@ -1065,22 +1065,33 @@ fn scaled_bessel(
     }
 }
 
-// Unlike in xsf, recur from lower orders where AMOS overflows (DLMF 10.6.1). Scale the
-// seeds by epsilon so that each component overflows separately.
+/// The norm-wise error of AMOS in units of `eps max(10, |v|, |z|)`, its nominal error (see
+/// `besh`), with a margin over the measured 7.3.
+const AMOS_ERROR_UNITS: f64 = 16.0;
+
+// Unlike in xsf, recur from lower orders where AMOS fails (DLMF 10.6.1), in units of a power of
+// two so that each component overflows separately. Keep only components above the propagated
+// error of normal seeds.
 #[cold]
 fn scaled_bessel_from_lower_orders(v: f64, z: C64, f: impl Fn(f64) -> C64) -> Option<C64> {
     let d = v.signum();
-    let h = |k: u8| f(v - f64::from(k) * d) * f64::EPSILON;
+    let h = |k: u8| f(v - f64::from(k) * d);
     let (k, mut f1) = OVERFLOW_SEEDS
         .into_iter()
         .take_while(|&k| f64::from(k) < v.abs())
         .map(|k| (k, h(k)))
         .find(|(_, f1)| f1.is_finite())?;
     let mut f0 = h(k + 1);
+    if !(f0.linf_norm() >= f64::MIN_POSITIVE && f1.linf_norm() >= f64::MIN_POSITIVE) {
+        return None;
+    }
+    let e = frexp_f64(f1.linf_norm()).1;
+    (f0, f1) = (f0.ldexp(-e), f1.ldexp(-e));
     for j in (1..=k).rev() {
         (f0, f1) = (f1, 2.0 * (v - f64::from(j) * d) / z * f1 - f0);
     }
-    f1.is_finite().then(|| f1 / f64::EPSILON)
+    let units = AMOS_ERROR_UNITS * v.abs().max(z.norm()).max(10.0) + f64::from(k);
+    (f1.re.abs().min(f1.im.abs()) > f64::EPSILON * units * f1.linf_norm()).then(|| f1.ldexp(e))
 }
 
 #[cold]
