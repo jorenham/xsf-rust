@@ -2999,21 +2999,38 @@ fn offset_series_or_pfaff<const DD: bool>(
         .min_by(|x, y| relative(x).total_cmp(&relative(y)))
 }
 
+/// Whether z = 1 - w is on a lip of the cut x > 1, with w negative to working precision
+fn on_cut_lip(w: C64) -> bool {
+    w.re < 0.0 && w.im.abs() <= f64::EPSILON * -w.re
+}
+
+/// The 1 - z connection
 fn hyp2f1_transform1_offset<const DD: bool>(
     [a, b, c]: [f64; 3],
     w: C64,
     pfaff: bool,
 ) -> Option<Estimate> {
+    hyp2f1_transform1_offset_parts::<DD>([a, b, c], w, pfaff).map(|(sum, _)| sum)
+}
+
+/// The 1 - z connection, and the estimated errors of its real and imaginary parts
+fn hyp2f1_transform1_offset_parts<const DD: bool>(
+    [a, b, c]: [f64; 3],
+    w: C64,
+    pfaff: bool,
+) -> Option<(Estimate, [f64; 2])> {
     let [a, b, c] = [a.min(b), a.max(b), c].map(Dd::new);
     let d = c - a - b;
     let m = d.hi.round();
-    let delta = (d - m).hi;
+    let Dd { hi: delta, lo } = d - m;
     // Keep the phase of the integer power near the cut.
     let (log_power, integer) = (w.ln() * delta, w.powi(m as i32));
-    // Unlike in xsf, split off the half turn of w < 0 so that neither component leaks.
+    // Unlike in xsf, split off the half turn of w < 0 so that neither component leaks, with the
+    // cosine to first order in the low part of the fraction.
     let times_fraction = |integer: C64| {
         if w.re < 0.0 {
-            let turn = c64(cospi(delta), w.im.signum() * sinpi(delta));
+            let sin = sinpi(delta);
+            let turn = c64(cospi(delta) - PI * lo * sin, w.im.signum() * sin);
             integer * ((-w).ln() * delta).exp() * turn
         } else {
             integer * log_power.exp()
@@ -3022,14 +3039,16 @@ fn hyp2f1_transform1_offset<const DD: bool>(
     let [first, second] = offset_gammas([a, b, c], d, 1.0 + m.abs() + log_power.norm())?;
     let power = times_fraction(integer);
     let unscaled = second.to_f64();
+    let lip = on_cut_lip(w);
     // (unscaled where the power is normal and the coefficient times it leaves half the exponent
     // range for the sum)
     let unscaled_range = power.norm().is_normal()
         && HALF_EXPONENT_RANGE.contains(&(power.norm() * unscaled.0.abs()));
-    let (second, power, exponent) = if unscaled_range {
+    let (second, power, exponent) = if !lip && unscaled_range {
         (unscaled, power, 0.0)
     } else {
-        // Unlike in xsf, carry the power's scale through the series product.
+        // Unlike in xsf, carry the power's scale through the series product, also if it overflows
+        // with the coefficient, or on the cut lips, where w^m can lose its imaginary part.
         let ScaledC64 { mantissa, exponent } = power::scaled_pow(Dd::new(w.re), w.im, m);
         let Scaled { m: g, e, err, .. } = fold_exp(second);
         let power = times_fraction(mantissa);
@@ -3047,19 +3066,26 @@ fn hyp2f1_transform1_offset<const DD: bool>(
     };
     let first = offset_series_or_pfaff::<DD>([a, b, d], w, first.to_f64(), 1.0, pfaff)?;
     let sum = first + second;
-    if sum.value.is_finite() {
-        return Some(sum).filter(Estimate::accurate);
+    if sum.value.is_finite() && !sum.accurate() {
+        return None;
     }
-    // Unlike in xsf, keep an overflowing sum whose components are accurate, summed at a safe scale.
-    let scale = exponent.max(0.0) + 1.0;
-    let error = ldexp_sat(series.error, exponent - scale) + ldexp_sat(first.error, -scale);
-    let part = |s: f64, f: f64| {
-        let y = ldexp_sat(s, exponent - scale) + ldexp_sat(f, -scale);
-        (error <= pow2(-26) * y.abs()).then(|| ldexp_sat(y, scale))
+    // Unlike in xsf, keep an overflowing sum whose parts are accurate, summing each one that
+    // overflows at a safe scale. On the cut lips, where the series are (nearly) real and the power
+    // has the phase of its turn, bound each part by the relative errors of the terms.
+    let share = |x: f64, e: Estimate| e.error * if lip { x.abs() / e.value.norm() } else { 1.0 };
+    let safe = exponent.max(0.0) + 1.0;
+    let part = |s: f64, f: f64, total: f64| {
+        let scale = if total.is_finite() { 0.0 } else { safe };
+        let scaled_sum = |s: f64, f: f64| ldexp_sat(s, exponent - scale) + ldexp_sat(f, -scale);
+        let y = scaled_sum(s, f);
+        let error = scaled_sum(share(s, series), share(f, first));
+        (sum.value.is_finite() || error <= pow2(-26) * y.abs())
+            .then(|| [ldexp_sat(y, scale), ldexp_sat(error, scale)])
     };
-    let re = part(series.value.re, first.value.re)?;
-    let value = c64(re, part(series.value.im, first.value.im)?);
-    Some(Estimate { value, ..sum })
+    let [re, re_error] = part(series.value.re, first.value.re, sum.value.re)?;
+    let [im, im_error] = part(series.value.im, first.value.im, sum.value.im)?;
+    let value = c64(re, im);
+    Some((Estimate { value, ..sum }, [re_error, im_error]))
 }
 
 fn near_integer_connection(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C64> {
@@ -3685,16 +3711,24 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // Unlike in xsf, check an exhausted unpaired sum (even if retried) or a lossy kept sum with the
     // 1 - z connection (DLMF 15.8.4) where |1 - z| < 1, and its Pfaff forms if the unpaired sum is
     // exhausted or continued. Keep an overflow.
+    // On the cut lips, also check any sum, retrying the Pfaff forms as needed, part by part.
     let exhausted = matches!(end, SumEnd::Exhausted);
-    let pfaff = exhausted || unpaired.is_continued();
-    if (exhausted || (kept.is_lossy() && value == kept.value))
+    let lip = on_cut_lip(w);
+    let pfaff = exhausted || lip || unpaired.is_continued();
+    if (exhausted || lip || (kept.is_lossy() && value == kept.value))
         && w.norm() < 1.0
-        && let Some(check) = hyp2f1_transform1_offset::<false>([a, b, c], w, pfaff)
+        && let Some((check, [re, im])) =
+            hyp2f1_transform1_offset_parts::<false>([a, b, c], w, pfaff)
     {
-        return if check.value.is_finite() {
-            check.keep_if_close(value)
-        } else {
+        return if !check.value.is_finite() {
             check.value
+        } else if lip {
+            c64(
+                keep_close_component(value.re, check.value.re, re),
+                keep_close_component(value.im, check.value.im, im),
+            )
+        } else {
+            check.keep_if_close(value)
         };
     }
     value
