@@ -1343,6 +1343,43 @@ fn hankel_small_real_part(value: C64) -> bool {
 /// Empirical break-even component ratio of the AMOS error, a few eps |H|, and J's, a few eps |J|
 const HANKEL_SMALL_PART_MAX: f64 = 1.0 / 16.0;
 
+/// H1 or H2 at real z from J and Y at |x|, of order -v if `reflected`, on the upper lip if `cut`
+pub(crate) fn hankel_from_jy(
+    v: f64,
+    m: i32,
+    cut: bool,
+    reflected: bool,
+    (j, y): (f64, f64),
+) -> C64 {
+    match (m, cut, reflected) {
+        // H2_(-v)(x e^(pi i)) = e^(-2 pi i v) H2_v(x) + 2 J_v(x), without cancellation
+        (2, true, true) => rotate(c64(j, -y), -2.0 * v) + 2.0 * j,
+        (2, true, false) => {
+            let (s, c) = (cephes_sinpi(v), cephes_cospi(v));
+            c64((3.0 * c) * j - s * y, s * j - c * y)
+        },
+        (2, false, true) => rotate(c64(j, -y), -v),
+        (2, false, false) => c64(j, -y),
+        // H1_v(x e^(pi i)) = -e^(-pi i v) H2_v(x) (DLMF 10.11.5)
+        (_, true, true) => c64(-j, y),
+        (_, true, false) => -rotate(c64(j, -y), -v),
+        (_, false, true) => rotate(c64(j, y), v),
+        (_, false, false) => c64(j, y),
+    }
+}
+
+/// Recompute the J part of `value = h(j, y)` from `j`, with Y from the component with the larger
+/// Y coefficient.
+pub(crate) fn hankel_with_j(value: C64, j: f64, h: impl Fn(f64, f64) -> C64) -> C64 {
+    let (a, b) = (h(1.0, 0.0), h(0.0, 1.0));
+    let y = if b.re.abs() > b.im.abs() {
+        (value.re - j * a.re) / b.re
+    } else {
+        (value.im - j * a.im) / b.im
+    };
+    h(j, y)
+}
+
 /// Unlike in xsf, the four Hankel functions share this implementation, with `kode = 2` for the
 /// exponentially scaled ones and `m` the kind.
 fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 {
@@ -1366,29 +1403,14 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
     let x = z.re.abs();
     let cut = z.re < 0.0;
     // H2 at real z from J and Y at |x| (DLMF 10.4.3, 10.4.6, 10.11.1-2)
-    let h2_from_jy = |(j, y): (f64, f64)| {
-        let mut value = if cut {
-            let (s, c) = (cephes_sinpi(v), cephes_cospi(v));
-            c64((3.0 * c) * j - s * y, s * j - c * y)
-        } else {
-            c64(j, -y)
-        };
+    let h2_from_jy = |jy| {
+        let mut value = hankel_from_jy(v, 2, cut, false, jy);
         if kode == 2 {
             value *= C64::cis(-x);
         }
         if sign < 0 { rotate(value, -v) } else { value }
     };
-    // H1 or H2 at real z from J and Y at |x|
-    let h = |j: f64, y: f64| match (m, cut, sign < 0) {
-        // H2_(-v)(x e^(pi i)) = e^(-2 pi i v) H2_v(x) + 2 J_v(x), without cancellation
-        (2, true, true) => rotate(c64(j, -y), -2.0 * v) + 2.0 * j,
-        (2, ..) => h2_from_jy((j, y)),
-        // H1_v(x e^(pi i)) = -e^(-pi i v) H2_v(x) (DLMF 10.11.5)
-        (_, true, true) => c64(-j, y),
-        (_, true, false) => -rotate(c64(j, -y), -v),
-        (_, false, true) => rotate(c64(j, y), v),
-        (_, false, false) => c64(j, y),
-    };
+    let h = |j, y| hankel_from_jy(v, m, cut, sign < 0, (j, y));
     // Unlike in xsf, continue H2 to the upper lip from J and Y at |x| (DLMF 10.11.1-2).
     if m == 2 && cut && z.is_real() && x <= AMOS_MAX_ORDER && x > 2.0 * max_order.max(1.0) {
         return h2_from_jy(bessel_jy_large_order(v, x).unwrap_or_else(|| {
@@ -1480,21 +1502,14 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
         cy = rotate(cy, if m == 1 { v } else { -v });
     }
     let Some((a, _)) = axis else {
-        // Unlike in xsf, recompute a small component from J up to the turning point, with Y from
-        // the component with the larger Y coefficient.
+        // Unlike in xsf, recompute a small component from J up to the turning point.
         if kode == 1
             && z.is_real()
             && x <= v
             && cy.is_finite()
             && cy.re.abs().min(cy.im.abs()) < HANKEL_SMALL_PART_MAX * cy.linf_norm()
         {
-            let (j, a, b) = (cyl_bessel_j_f64(v, x), h(1.0, 0.0), h(0.0, 1.0));
-            let y = if b.re.abs() > b.im.abs() {
-                (cy.re - j * a.re) / b.re
-            } else {
-                (cy.im - j * a.im) / b.im
-            };
-            return h(j, y);
+            return hankel_with_j(cy, cyl_bessel_j_f64(v, x), h);
         }
         return cy;
     };
