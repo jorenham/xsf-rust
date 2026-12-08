@@ -127,6 +127,33 @@ fn bessel_sequence_real_arguments() {
 }
 
 #[test]
+fn bessel_sequence_hankel_real_small_part() {
+    // Arb at the binary64 inputs and orders.
+    assert_cases(
+        |(v, x, i)| {
+            let h = hankel_1_seq::<4, _>(v, x)[i];
+            [h.re, h.im]
+        },
+        1e-14,
+        &[
+            ((30.5, 0.1, 0), [1.415_666_170_541_475_3e-73, -7.372_109_388_130_082e70]),
+            ((4.5, -1.0, 3), [112_065.162_424_278_78, -3.821_974_121_348_042_4e-7]),
+        ],
+    );
+    assert_cases(
+        |(v, x, i)| {
+            let h = hankel_2_seq::<4, _>(v, x)[i];
+            [h.re, h.im]
+        },
+        1e-14,
+        &[
+            ((15.3, 2.0, 3), [6.164_672_608_986_066e-17, 283_861_419_156_056.56]),
+            ((8.5, -0.5, 2), [761_508_842_905.837_8, 3.985_505_157_188_120_6e-14]),
+        ],
+    );
+}
+
+#[test]
 fn bessel_sequence_large_argument_dispatch() {
     assert_cases(
         |(v, z)| bessel_j_seq::<50, _>(v, z)[0],

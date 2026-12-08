@@ -1380,6 +1380,26 @@ pub(crate) fn hankel_with_j(value: C64, j: f64, h: impl Fn(f64, f64) -> C64) -> 
     h(j, y)
 }
 
+/// Unlike in xsf, recompute a small component from J up to the turning point.
+pub(crate) fn hankel_small_part_from_j(
+    v: f64,
+    z: C64,
+    kode: i32,
+    value: C64,
+    h: impl Fn(f64, f64) -> C64,
+) -> C64 {
+    let x = z.re.abs();
+    if kode == 1
+        && z.is_real()
+        && x <= v
+        && value.is_finite()
+        && value.re.abs().min(value.im.abs()) < HANKEL_SMALL_PART_MAX * value.linf_norm()
+    {
+        return hankel_with_j(value, cyl_bessel_j_f64(v, x), h);
+    }
+    value
+}
+
 /// Unlike in xsf, the four Hankel functions share this implementation, with `kode = 2` for the
 /// exponentially scaled ones and `m` the kind.
 fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 {
@@ -1502,16 +1522,7 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
         cy = rotate(cy, if m == 1 { v } else { -v });
     }
     let Some((a, _)) = axis else {
-        // Unlike in xsf, recompute a small component from J up to the turning point.
-        if kode == 1
-            && z.is_real()
-            && x <= v
-            && cy.is_finite()
-            && cy.re.abs().min(cy.im.abs()) < HANKEL_SMALL_PART_MAX * cy.linf_norm()
-        {
-            return hankel_with_j(cy, cyl_bessel_j_f64(v, x), h);
-        }
-        return cy;
+        return hankel_small_part_from_j(v, z, kode, cy, h);
     };
 
     if hankel_small_real_part(cy) {
