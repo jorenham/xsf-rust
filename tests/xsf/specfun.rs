@@ -292,6 +292,16 @@ fn test_hypu_large_neg_a_large_b() {
             ((-2.4, 98.3, 29.8), -3.999_673_741_113_012e20),
         ],
     );
+
+    // Arb; NaN in xsf, where U (nearly) overflows
+    xsref::assert_cases(
+        hypu,
+        1e-13,
+        &[
+            ((-157.7, 38.37, 4.55), -1.608_451_175_890_801_4e308),
+            ((-300.5, 20.5, 4.0), f64::NEG_INFINITY),
+        ],
+    );
 }
 
 #[test]
@@ -1266,6 +1276,21 @@ fn test_hypu_int_b() {
     assert_eq!(xsf::hypu(-1e10, 10.0, 1e-300), f64::INFINITY);
     assert_eq!(xsf::hypu(-169.0 - 3e-14, 14.0, 4.0), f64::INFINITY);
     assert_eq!(xsf::hypu(-167.0 - 3e-14, -16.0, 385.0), f64::NEG_INFINITY);
+
+    // Arb; NaN in xsf, where U (nearly) overflows
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        hypu,
+        1e-13,
+        &[
+            ((-167.9, 8.0, 3.43), 8.545_376_627_119_828e307),
+            ((-169.5, 14.0, 4.0), -inf),
+            ((-170.3, 14.0, 4.0), inf),
+            ((-200.5, 14.0, 4.0), inf),
+            ((-164.9, 42.0, 33.3), inf),
+            ((-165.8, 47.0, 24.5), -inf),
+        ],
+    );
 
     // Arb; still from `chgubi` (11 digits) if `chguit` overflows
     xsref::assert_cases(hypu, 1e-12, &[((150.0, 9.0, 0.1), 2.229_672_231_677_937e-250)]);

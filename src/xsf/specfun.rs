@@ -361,20 +361,28 @@ pub fn hypu(a: f64, b: f64, x: f64) -> f64 {
 }
 
 /// `U(a, b, x)` for `a < 1` and `b > a` by the backward recurrence in `a` (DLMF 13.3.7), from
-/// `a + m` in `[1, 2)` (or `a + j` nearest 0, see below), with its estimated (fractional) number of
-/// digits as `chgu` compares it and for the result; NaN if a (heuristic) check finds that the
-/// recurrence is ill-conditioned; for small `a` by `hypu_sum_b`, unless that cancels
+/// `a + m` in `[1, 2)` (or `a + j` nearest 0, see below), as `(u, e)` for `u 2^e`, with its
+/// estimated (fractional) number of digits as `chgu` compares it and for the result; NaN if a
+/// (heuristic) check finds that the recurrence is ill-conditioned; for small `a` by `hypu_sum_b`,
+/// unless that cancels
 ///
 /// `chgu` calls this only for `a < 1`, and the starting values have `a >= 1`, so their `xsf_hypu`
 /// (i.e. `chgu`) calls don't come back here (or only once, if `a + m` rounds to just below 1). A
 /// start `a + j` in `(-0.5, 0.5]` comes back here, but doesn't start near 0 again.
 ///
 /// Unlike in xsf, `a + a_lo` (for `b < 1`, `a - b + 1 + a_lo`) is the value before rounding.
-fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> (f64, f64, f64) {
+fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> ((f64, i32), f64, f64) {
     if b < 1.0 {
         // DLMF 13.2.40; the recurrence is better behaved for b >= 1
-        let (u, id, id_result) = hypu_rec(a - b + 1.0, a_lo, 2.0 - b, x);
-        return (x.powf(1.0 - b) * u, id, id_result);
+        let ((u, e), id, id_result) = hypu_rec(a - b + 1.0, a_lo, 2.0 - b, x);
+        // (NaN if U(a - b + 1, 2 - b, x) overflows, as x^(1 - b) can scale it back)
+        let u = ldexp_f64(u, e);
+        let u = if u.is_infinite() && e != 0 {
+            f64::NAN
+        } else {
+            u
+        };
+        return ((x.powf(1.0 - b) * u, 0), id, id_result);
     }
     // the digits for the result, at most `ID_MIN`, as these estimates are not bounds
     let capped = |id: f64| id.min(f64::from(hyperg::ID_MIN));
@@ -386,7 +394,7 @@ fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> (f64, f64, f64) {
         if u.is_infinite() || u0.abs() + s.abs() < REC_MAX_CANCEL * u.abs() {
             // the terms are taken to have 15 digits, but for the result have `id_terms`
             let id = digits_left(15.0, u0, s);
-            return (u, id, digits_lacking(id, id_terms));
+            return ((u, 0), id, digits_lacking(id, id_terms));
         }
     }
     // U(c - 1, b, x) = s U(c, b, x) - t U(c + 1, b, x), with (s, t) = `coef(c)`
@@ -400,6 +408,7 @@ fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> (f64, f64, f64) {
         let (mut q0, mut q1) = (0.0, u1);
         let (mut e0, mut e1) = (0.0, 0.0);
         let (mut f0, mut f1) = (0.0, 0.0);
+        let mut exp = 0;
         // with the sign of the error so far, which it could cancel otherwise (e.g. after a step
         // that cancels)
         let add =
@@ -419,11 +428,16 @@ fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> (f64, f64, f64) {
             (e0, e1) = (add(s * e0 - t * e1, rounding, p0 + q0), e0);
             let coefs = ds * v0.abs() + dt * v1.abs();
             (f0, f1) = (add(s * f0 - t * f1, rounding + coefs, p0 + q0), f0);
+            // scaled down (exactly) above SCALE, as U can overflow
+            if p0.abs().max(q0.abs()) > SCALE {
+                let w = [p0, p1, q0, q1, e0, e1, f0, f1].map(|v| v / SCALE);
+                ([p0, p1, q0, q1, e0, e1, f0, f1], exp) = (w, exp + LOG2_SCALE);
+            }
         }
         let u = p0 + q0;
         let id = digits_left(id, p0, q0).min(error_digits(e0, u));
         (p0.abs() + q0.abs() < REC_MAX_CANCEL * u.abs())
-            .then(|| (u, id, id.min(error_digits(f0, u))))
+            .then(|| ((u, exp), id, id.min(error_digits(f0, u))))
     };
     let m = (1.0 - a).ceil();
     let ((u0, id0, _), (u1, id1, _)) =
@@ -458,7 +472,7 @@ fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> (f64, f64, f64) {
             }
         }
     }
-    let (u, id, id_coefs) = best.unwrap_or((f64::NAN, 0.0, 0.0));
+    let (u, id, id_coefs) = best.unwrap_or(((f64::NAN, 0), 0.0, 0.0));
     if from_start {
         return (u, id, digits_lacking(id_coefs, f64::from(id0.min(id1))));
     }
@@ -468,7 +482,8 @@ fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> (f64, f64, f64) {
 /// The largest cancellation `(|p| + |q|) / |p + q|` of a sum that `hypu_rec` accepts (empirical)
 const REC_MAX_CANCEL: f64 = 1e4;
 
-/// The power of 2 by which the recurrences in `b` scale down (exactly) values that can overflow
+/// The power of 2 by which the recurrences in `a` and `b` scale down (exactly) values that can
+/// overflow
 const LOG2_SCALE: i32 = 512;
 const SCALE: f64 = pow2(LOG2_SCALE);
 
@@ -521,26 +536,31 @@ fn digits_lacking(id: f64, id_values: f64) -> f64 {
 }
 
 /// `U(a, b, x)` for `a < 1` and `3 <= b < 1000` by the forward recurrence in `b` (DLMF 13.3.8),
-/// from `hypu_rec` at `b - n` and `b - n + 1` in `[1, 3)`, with its estimated number of digits
-fn hypu_rec_b(a: f64, b: f64, x: f64) -> (f64, f64) {
+/// from `hypu_rec` at `b - n` and `b - n + 1` in `[1, 3)`, as `(u, e)` for `u 2^e`, with its
+/// estimated number of digits
+fn hypu_rec_b(a: f64, b: f64, x: f64) -> ((f64, i32), f64) {
     hypu_fwd_b(a, b, x, (b - 1.0).floor(), |c| {
         let (u, id, _) = hypu_rec(a, 0.0, c, x);
         (u, id)
     })
 }
 
-/// `U(a, b, x)` by the forward recurrence in `b` (DLMF 13.3.8) from `U(a, c, x)` and its
-/// estimated number of digits by `start(c)` at `c = b - n` and `b - n + 1`
+/// `U(a, b, x)` as `(u, e)` for `u 2^e`, with its estimated number of digits, by the forward
+/// recurrence in `b` (DLMF 13.3.8) from `U(a, c, x)` (likewise) and its estimated number of digits
+/// by `start(c)` at `c = b - n` and `b - n + 1`
 pub(super) fn hypu_fwd_b(
     a: f64,
     b: f64,
     x: f64,
     n: f64,
-    start: impl Fn(f64) -> (f64, f64),
-) -> (f64, f64) {
-    let ((mut u0, id0), (mut u1, id1)) = (start(b - n), start(b - n + 1.0));
+    start: impl Fn(f64) -> ((f64, i32), f64),
+) -> ((f64, i32), f64) {
+    let (((m0, k0), id0), ((m1, k1), id1)) = (start(b - n), start(b - n + 1.0));
     // (fewer for a subnormal start, as in `chgu`)
-    let id_start = subnormal_digits(u0, id0).min(subnormal_digits(u1, id1));
+    let id_start = subnormal_digits(m0, id0).min(subnormal_digits(m1, id1));
+    // (with the larger exponent)
+    let k = k0.max(k1);
+    let (mut u0, mut u1) = (ldexp_f64(m0, k0 - k), ldexp_f64(m1, k1 - k));
     // To estimate how much the starting values cancel, the recurrence also runs from (1, 0), and
     // its result is scaled by the first starting value at the end, as the part of U from that can
     // overflow where U doesn't, e.g. for U(-164, 9 - 0.016, 0.014) = 3.9e306, where they cancel by
@@ -551,9 +571,13 @@ pub(super) fn hypu_fwd_b(
     // don't cancel, e.g. past b = x for a near a negative integer, where U is nearly the minimal
     // solution. This is an estimate, not a bound, as the propagated errors can cancel; a bound by
     // their absolute values is far too pessimistic where U is dominant.
-    let (mut e0, mut e1) = (0.0, 0.0);
+    let (mut e0, mut e1, mut u_exp) = (0.0, 0.0, 0);
     let mut c = b - n + 1.0;
     while c < b {
+        // U and its error are scaled down by `SCALE` as well, before each step, as U can overflow
+        if u0.abs().max(u1.abs()) > SCALE {
+            ([u0, u1, e0, e1], u_exp) = ([u0, u1, e0, e1].map(|v| v / SCALE), u_exp + LOG2_SCALE);
+        }
         // U(a, c + 1, x) = ((c + x - 1) U(a, c, x) - (c - a - 1) U(a, c - 1, x)) / x
         let next = |u0: f64, u1: f64| ((c + x - 1.0) * u1 - (c - a - 1.0) * u0) / x;
         let rounding =
@@ -569,14 +593,14 @@ pub(super) fn hypu_fwd_b(
     // (the fraction of U from the first starting value, p1 2^p_exp u_start / u1, where u_start and
     // u1 can be subnormal or large; no digits if it isn't finite)
     let ((m_start, e_start), (m_u, e_u)) = (frexp_f64(u_start), frexp_f64(u1));
-    let w = ldexp_f64(p1 * m_start / m_u, p_exp + e_start - e_u);
+    let w = ldexp_f64(p1 * m_start / m_u, p_exp + e_start - e_u - u_exp);
     let id = if w.is_finite() {
         digits_left(id_start, w, 1.0 - w)
     } else {
         0.0
     };
     let id = id.min(error_digits(e1, u1));
-    (if u1.is_finite() { u1 } else { f64::NAN }, id)
+    ((if u1.is_finite() { u1 } else { f64::NAN }, k + u_exp), id)
 }
 
 /// `id`, but at most the digits of a subnormal `u`, whose rounding error can be a few spacings

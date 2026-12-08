@@ -3012,11 +3012,11 @@ pub(crate) fn chgu(
             && x < 1.0
             && (LOG_MAP_B..1000.0).contains(&b)
         {
-            let (u, id_b) = super::hypu_fwd_b(a, b, x, (b - 1.0).round(), |c| {
+            let ((u, e), id_b) = super::hypu_fwd_b(a, b, x, (b - 1.0).round(), |c| {
                 let (u, id) = chguit_id(a, c, false);
-                (u, f64::from(id))
+                ((u, 0), f64::from(id))
             });
-            let id_b = id_b as i32;
+            let (u, id_b) = (ldexp_f64(u, e), id_b as i32);
             if !u.is_nan() && (hu.is_nan() || id_b > id) {
                 (hu, id) = (u, id_b);
             }
@@ -3056,8 +3056,8 @@ pub(crate) fn chgu(
         let failed = id < ID_MIN || !hu.is_finite();
         let near_1 = (b - 1.0).abs() < NEAR_1_DD && id0 == id1 && hu0.is_finite();
         if (!bn || failed && id0 < ID_MIN) && a > -1000.0 {
-            let (u, id_rec, id_result) = super::hypu_rec(a, d, b, x);
-            let id_rec = id_rec as i32;
+            let ((u, e), id_rec, id_result) = super::hypu_rec(a, d, b, x);
+            let (u, id_rec) = (ldexp_f64(u, e), id_rec as i32);
             if !u.is_nan() && (!bn || !hu.is_finite() || id_rec > id) && (!near_1 || id_rec > id0) {
                 // (at most `ID_MIN`, as the estimate of the recurrence in a is not a bound)
                 (hu, id, id_rec_result) = (u, id_rec.min(ID_MIN), Some(id_result as i32));
