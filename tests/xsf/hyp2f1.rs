@@ -4829,6 +4829,16 @@ fn test_hyp2f1_f64_c_near_pole() {
             ((3.000_000_000_4, -3.52, -0.999_999_999_999_7, -2e-7), -6.096_745_333_551_82),
             // where a caller relies on the loss estimate of the series
             ((3.2, -3.72, -0.999_999_999_999_88, -8.987_629_16e-7), -456.653_361_147_505_87),
+            // where a starting value of the recurrence in a is near zero only in a narrow interval
+            // of x, so its loss estimate trips the gate for the less accurate recurrence in c
+            (
+                (2.999_999_999_999_998_7, -3.72, -0.999_999_999_999_88, -3.113_232_394e-7),
+                -48.028_733_004_788_63,
+            ),
+            (
+                (3.000_000_000_01, -3.2, -0.999_999_999_999_88, -2.132_022_299e-7),
+                -14.998_221_738_981_226,
+            ),
             // the fallback where the trial overflows or loses precision
             ((1.126e15, -1e-30, -300.000_000_000_1, -8e-13), 1.0),
             ((1.126e15, -1e-30, -300.000_000_000_1, -1e-13), 1.0),
