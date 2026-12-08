@@ -594,9 +594,10 @@ def fuzz(
 
     new = samples()
     seen: set[str] = set()
-    # the inputs with their base and head results
-    results: list[tuple[Line, Value, Value]] = []
+    # the inputs with their base and head results that differ by more than `RTOL`
     flagged: list[tuple[Line, Value, Value]] = []
+    # the inputs that differ at all, to mutate while none are flagged
+    fallback_seeds: list[Line] = []
     for _ in range(NEAR_ROUNDS + 1):
         fresh = {repr(c): c for c in ((c, mutate[c](rng, a)) for c, a in new)}
         fresh = [c for k, c in fresh.items() if k not in seen]
@@ -608,11 +609,13 @@ def fuzz(
             accuracy.log(f"{spec.name}: skipped, base {status[0]}, head {status[1]}")
             hung = [(math.inf, f"{spec.name}\t\t\t{status[1]}")]
             return [], hung if status[0] == "ok" and status[1] != "unsupported" else []
-        results += zip(fresh, b, h, strict=True)
-        flagged = [c for c in results if differ(c[1], c[2], RTOL)]
+        batch = list(zip(fresh, b, h, strict=True))
+        flagged += [c for c in batch if differ(c[1], c[2], RTOL)]
+        if not flagged:
+            fallback_seeds += [c[0] for c in batch if differ(c[1], c[2], 0.0)]
         # then mutants of the flagged inputs, else of those with any difference, if any
-        seeds = flagged or [c for c in results if differ(c[1], c[2], 0.0)]
-        new = rng.choices([c[0] for c in seeds], k=opts.cases) if seeds else samples()
+        seeds = [c[0] for c in flagged] or fallback_seeds
+        new = rng.choices(seeds, k=opts.cases) if seeds else samples()
     # those with a panic first: it is a regression only where the function has a value (not
     # where it rejects the input)
     todo = sorted(
@@ -634,7 +637,7 @@ def fuzz(
             show = [show_value(u) for u in (x, y)]
             cols = [spec.name, " ".join(map(repr, args)), *show, v]
             worse.append((eh, "\t".join([*cols, f"{eb:.1e}", f"{eh:.1e}"])))
-    return [len(results), len(flagged), *(count[k] for k in KINDS)], worse
+    return [len(seen), len(flagged), *(count[k] for k in KINDS)], worse
 
 
 def report(regressions: list[str]) -> Path | None:
