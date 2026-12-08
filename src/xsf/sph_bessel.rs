@@ -886,8 +886,11 @@ fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
         sph_bessel_i_c64(1, z)
     } else if z.is_finite() && z.norm() > AMOS_MAX_ORDER {
         // Unlike in xsf, recur upward beyond the AMOS argument limit.
-        let out = sph_bessel_i_overflow(n, z).map_or(C64::NAN, |f| f.1);
-        if z.is_real() { c64(out.re, 0.0) } else { out }
+        match sph_bessel_i_overflow(n, z) {
+            Some((_, df)) if z.is_real() => c64(df.re, 0.0),
+            Some((_, df)) => df,
+            None => C64::NAN,
+        }
     } else if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
         res
     } else {

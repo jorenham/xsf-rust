@@ -346,6 +346,9 @@ fn test_sph_bessel_i_complex_overflow() {
     let z = c(0.0, 2.0_f64.powi(52));
     assert_eq!([xsf::sph_bessel_i(0, z).im, xsf::sph_bessel_i_prime(0, z).re], [0.0; 2]);
     assert_eq!(xsf::sph_bessel_i_prime(1, c(1e17, 0.0)), c(inf, 0.0));
+    // NaN in both parts past the largest order
+    let di = xsf::sph_bessel_i_prime(1 << 20 | 1, c(1e17, 0.0));
+    assert!(di.re.is_nan() && di.im.is_nan(), "{di}");
 }
 
 #[test]
