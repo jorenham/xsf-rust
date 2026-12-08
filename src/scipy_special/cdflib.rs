@@ -1181,12 +1181,15 @@ fn ncf_moment_expansion(dfn: f64, dfd: f64, nc: f64, f: f64) -> Option<f64> {
     if !(q >= f64::MIN_POSITIVE) {
         return None;
     }
+    // `Q(b, z (1 + d)) = Q(b, z) - fac sum_k L_k^(b - 1 - k)(z) d^(k + 1) / (k + 1)` by Taylor
+    // and the Rodrigues formula DLMF 18.5.5, and `coef` follows `L_k^(b - 1 - k)(z)`
     let fac = igam_fac(b, z);
     let (mut prev_coef, mut coef) = (0.0, 1.0);
     let (mut prev2, mut prev, mut moment) = (0.0, 1.0, 0.0);
     for k in 1..16 {
         let n = f64::from(k);
-        // `(1 - inv t)^2 M'(t) = (variance t - inv^2 t^2) M(t)` for the centered MGF `M`
+        // `(1 - inv t)^2 M'(t) = (variance t - inv^2 t^2) M(t)` for the centered MGF
+        // `M(t) = exp(-t + nc inv t / (2 - 2 inv t)) / (1 - inv t)^(dfn / 2)` of `D`
         let next =
             n * (2.0 * inv * moment + variance * prev - (n - 1.0) * inv * inv * (prev + prev2));
         (prev2, prev, moment) = (prev, moment, next);
