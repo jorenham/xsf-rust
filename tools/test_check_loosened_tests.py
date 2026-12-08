@@ -38,6 +38,7 @@ fn test_g() {{}}
 F = "tests/x.rs"
 BEFORE = TEST.format(rtol="1e-14", tol="1e-13")
 BIN = "tests/data/xsref/f/d-d.bin"
+WORSE = f"{BIN}: larger tolerance or scale, or weaker status in 1 xsref row"
 ROWS: list[tuple[float, ...]] = [(1.0, 2.0, 1e-15, 0.0), (2.0, 3.0, 1e-15, 0.0)]
 # a line over 120 characters, with U+2028 (which is not a line break) above `#[cfg(test)]`
 LONG_LINE = 'const S: &str = "\u2028\u2028";' + " " * 100 + "\n"
@@ -299,11 +300,10 @@ class Synthetic(unittest.TestCase):
     def test_xsref(self) -> None:
         loose = [(1.0, 2.0, 1e-14, 0.0), ROWS[1]]
         scaled = [(1.0, 2.0, 1e-15, 1.0), ROWS[1]]
-        row = f"{BIN}: larger tolerance or scale, or weaker status in 1 xsref row"
         cases: list[tuple[list[tuple[float, ...]], list[str]]] = [
             (ROWS[::-1], []),
-            (loose, [row]),
-            (scaled, [row]),
+            (loose, [WORSE]),
+            (scaled, [WORSE]),
             (ROWS[:1], [f"{BIN}: removed 1 row of an xsref table"]),
         ]
         for rows, expected in cases:
@@ -320,56 +320,12 @@ class Synthetic(unittest.TestCase):
         plain = table([r[:3] for r in ROWS], scaled=False)
         self.assertEqual(
             self.check({BIN: plain}, {BIN: table([(1.0, 2.0, 1e-15, 1e3), ROWS[1]])}),
-            [row],
+            [WORSE],
         )
         self.assertEqual(self.check({BIN: plain}, {BIN: table(ROWS)}), [])
 
     def test_xsref_gap(self) -> None:
-        nan = math.nan
-        convention = statuses([(1.0, nan, 0.0, 0.0)], 2, ruled=False)
-        computed = statuses([(1.0, 2.0, 1e-15, 0.0)], 1, ruled=False)
-        found = f"{BIN}: larger tolerance or scale, or weaker status in 1 xsref row"
-
-        def gap(rule: float, tol: float = 1e-8) -> bytes:
-            return statuses([(1.0, 2.0, tol, 1.0, rule)], 3, ruled=True)
-
-        # a convention that becomes a gap with the same rule value, whatever its tolerance
-        self.assertEqual(self.check({BIN: convention}, {BIN: gap(nan)}), [])
-        self.assertEqual(self.check({BIN: gap(nan, 1e-12)}, {BIN: gap(nan, 1e-6)}), [])
-        # another rule value, a computed output, or a gap that is a convention for another value
-        self.assertEqual(self.check({BIN: gap(nan)}, {BIN: gap(0.0)}), [found])
-        self.assertEqual(self.check({BIN: computed}, {BIN: gap(nan)}), [found])
-        self.assertEqual(self.check({BIN: convention}, {BIN: gap(0.0)}), [found])
-        self.assertEqual(
-            self.check(
-                {BIN: gap(nan)}, {BIN: statuses([(1.0, 0.0, 0.0, 0.0)], 2, ruled=False)}
-            ),
-            [found],
-        )
-        # a computed output that becomes a convention for another reference
-        self.assertEqual(
-            self.check(
-                {BIN: computed}, {BIN: statuses([(1.0, 3.0, 0.0, 0.0)], 2, ruled=False)}
-            ),
-            [found],
-        )
-        # a gap without a rule value accepts any wrong output, so a rule value is stricter
-        old = statuses([(1.0, 2.0, 1e-8, 1.0)], 3, ruled=False)
-        self.assertEqual(self.check({BIN: old}, {BIN: gap(nan)}), [])
-        # a gap that closes, or becomes a convention for its rule value
-        self.assertEqual(self.check({BIN: gap(nan)}, {BIN: computed}), [])
-        loose = statuses([(1.0, 2.0, 1e-7, 0.0)], 1, ruled=False)
-        self.assertEqual(self.check({BIN: gap(nan)}, {BIN: loose}), [found])
-        self.assertEqual(
-            self.check(
-                {BIN: gap(nan)}, {BIN: statuses([(1.0, nan, 0.0, 0.0)], 2, ruled=False)}
-            ),
-            [],
-        )
-
-    def test_xsref_gap_subsets(self) -> None:
         nan, zero = math.nan, 0.0
-        found = f"{BIN}: larger tolerance or scale, or weaker status in 1 xsref row"
         convention, computed, legacy = 2, 1, 0
 
         def one(row: tuple[float, ...], status: int, *, ruled: bool = False) -> bytes:
@@ -381,28 +337,49 @@ class Synthetic(unittest.TestCase):
             return one((1.0, ref, tol, scale, rule), 3, ruled=True)
 
         cases: list[tuple[bytes, bytes, list[str]]] = [
+            # a convention that becomes a gap with the same rule value, whatever its tolerance
+            (one((1.0, nan, 0.0, 0.0), convention), gap(2.0, nan, scale=1.0), []),
+            (gap(2.0, nan, 1e-12, 1.0), gap(2.0, nan, 1e-6, 1.0), []),
+            # another rule value, a computed output, or a gap that is a convention for
+            # another value
+            (gap(2.0, nan, scale=1.0), gap(2.0, zero, scale=1.0), [WORSE]),
+            (one((1.0, 2.0, 1e-15, 0.0), computed), gap(2.0, nan, scale=1.0), [WORSE]),
+            (one((1.0, nan, 0.0, 0.0), convention), gap(2.0, zero, scale=1.0), [WORSE]),
+            (gap(2.0, nan, scale=1.0), one((1.0, zero, 0.0, 0.0), convention), [WORSE]),
+            # a computed output that becomes a convention for another reference
+            (
+                one((1.0, 2.0, 1e-15, 0.0), computed),
+                one((1.0, 3.0, 0.0, 0.0), convention),
+                [WORSE],
+            ),
+            # a gap without a rule value accepts any wrong output, so a rule value is stricter
+            (one((1.0, 2.0, 1e-8, 1.0), 3), gap(2.0, nan, scale=1.0), []),
+            # a gap that closes, or becomes a convention for its rule value
+            (gap(2.0, nan, scale=1.0), one((1.0, 2.0, 1e-15, 0.0), computed), []),
+            (gap(2.0, nan, scale=1.0), one((1.0, 2.0, 1e-7, 0.0), computed), [WORSE]),
+            (gap(2.0, nan, scale=1.0), one((1.0, nan, 0.0, 0.0), convention), []),
             # a gap that loses its assertion, or closes at another reference
-            (gap(2.0, nan), one((1.0, 2.0, 1e-8, 0.0), legacy), [found]),
-            (gap(3.0, nan), one((1.0, 42.0, 1e-8, 0.0), computed), [found]),
+            (gap(2.0, nan), one((1.0, 2.0, 1e-8, 0.0), legacy), [WORSE]),
+            (gap(3.0, nan), one((1.0, 42.0, 1e-8, 0.0), computed), [WORSE]),
             (gap(3.0, nan), one((1.0, 3.0, 1e-8, 0.0), computed), []),
             # a smaller tolerance shrinks what the gap excludes
-            (gap(2.0, 1.0, 0.125), gap(2.0, 1.0, 0.0625), [found]),
+            (gap(2.0, 1.0, 0.125), gap(2.0, 1.0, 0.0625), [WORSE]),
             (gap(2.0, 1.0, 0.0625), gap(2.0, 1.0, 0.125), []),
-            (gap(2.0, 1.0, 0.0625, 4.0), gap(2.0, 1.0, 0.0625, 2.0), [found]),
+            (gap(2.0, 1.0, 0.0625, 4.0), gap(2.0, 1.0, 0.0625, 2.0), [WORSE]),
             # but not where the rule check stays outside what the reference excludes (the rule
             # value 1 + 2^-24 + 2^-52 does, but its check reaches 1 + 2^-24)
             (gap(2.0, 1.0, scale=1.0), gap(2.0, 1.0, scale=0.5), []),
             (
                 gap(1.0, 1 + 2.0**-24 + 2.0**-52, 2.0**-26),
                 gap(1.0, 1 + 2.0**-24 + 2.0**-52, 2.0**-27),
-                [found],
+                [WORSE],
             ),
             # a rule-less gap has no rule to lose, but its reference must stay
-            (one((1.0, 2.0, 0.125, 0.0), 3), gap(2.0, 1.0, 0.0625), [found]),
-            (one((1.0, 2.0, 0.125, 0.0), 3), gap(3.0, 1.0, 0.125), [found]),
+            (one((1.0, 2.0, 0.125, 0.0), 3), gap(2.0, 1.0, 0.0625), [WORSE]),
+            (one((1.0, 2.0, 0.125, 0.0), 3), gap(3.0, 1.0, 0.125), [WORSE]),
             # a wider convention than the rule check of a gap
-            (gap(3.0, 2.0), one((1.0, 2.0, 0.01, 0.0), convention), [found]),
-            (gap(3.0, 2.0), one((1.0, 2.0, 0.0, 1.0), convention), [found]),
+            (gap(3.0, 2.0), one((1.0, 2.0, 0.01, 0.0), convention), [WORSE]),
+            (gap(3.0, 2.0), one((1.0, 2.0, 0.0, 1.0), convention), [WORSE]),
             (gap(3.0, 2.0), one((1.0, 2.0, 0.0, 0.0), convention), []),
             # an output that is checked for more, on the same reference
             (
@@ -416,7 +393,7 @@ class Synthetic(unittest.TestCase):
                 [],
             ),
             (one((1.0, zero, 0.0, 0.0), legacy), gap(1.0, zero), []),
-            (one((1.0, zero, 0.0, 0.0), legacy), gap(1.0, -zero), [found]),
+            (one((1.0, zero, 0.0, 0.0), legacy), gap(1.0, -zero), [WORSE]),
         ]
         for old, new, expected in cases:
             with self.subTest(old=old[20:], new=new[20:]):
@@ -512,7 +489,6 @@ class Synthetic(unittest.TestCase):
 
     def test_xsref_complex(self) -> None:
         nan, inf, eps = math.nan, math.inf, 2.0**-52
-        found = f"{BIN}: larger tolerance or scale, or weaker status in 1 xsref row"
         computed, convention, gap = 1, 2, 3
 
         def one(row: tuple[float, ...], status: int) -> bytes:
@@ -523,7 +499,7 @@ class Synthetic(unittest.TestCase):
             (
                 one((1.0, nan, eps, 0.0, 1.0), convention),
                 one((1.0, nan, eps, 0.0, 1.0), computed),
-                [found],
+                [WORSE],
             ),
             # but not without a scale, where a zero part has the error 1 (`log1p` at (inf, inf))
             (
