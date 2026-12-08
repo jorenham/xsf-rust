@@ -7952,45 +7952,19 @@ add(
     D(LU(1e-300, 171)),
     gamma_real_poles,
 )
-add(
-    "gammaln",
-    "x",
-    r_gammaln,
-    D(U(-30, 30)),
-    D(LU(1e-300, 1e300)),
-    gamma_real_poles,
-    note="zeros",
-)
+GAMMA_LOG_DOMAINS = (D(U(-30, 30)), D(LU(1e-300, 1e300)), gamma_real_poles)
+add("gammaln", "x", r_gammaln, *GAMMA_LOG_DOMAINS, note="zeros")
 add("rgamma", "x", r_rgamma, D(U(-30, 30)), D(U(-200, 200)), gamma_real_poles)
-add(
-    "digamma",
-    "x",
-    r_digamma,
-    D(U(-30, 30)),
-    D(LU(1e-300, 1e300)),
-    gamma_real_poles,
-    note="zeros",
-)
+add("digamma", "x", r_digamma, *GAMMA_LOG_DOMAINS, note="zeros")
 add("digammainv", "y", r_digammainv, D(U(-10, 10)), D(U(-1000, 700)))
-add("trigamma", "x", r_trigamma, D(U(-30, 30)), D(LU(1e-300, 1e300)), gamma_real_poles)
-add(
-    "beta",
-    "a b",
-    r_beta,
+add("trigamma", "x", r_trigamma, *GAMMA_LOG_DOMAINS)
+BETA_DOMAINS = (
     D(U(0, 20), U(0, 20)),
     D(LU(1e-300, 170), LU(1e-300, 170)),
     D(LU(1e-3, 1e6, 0), LU(1e-3, 1e6)),
-    note="neg",
 )
-add(
-    "betaln",
-    "a b",
-    r_betaln,
-    D(U(0, 20), U(0, 20)),
-    D(LU(1e-300, 170), LU(1e-300, 170)),
-    D(LU(1e-3, 1e6, 0), LU(1e-3, 1e6)),
-    note="zeros neg",
-)
+add("beta", "a b", r_beta, *BETA_DOMAINS, note="neg")
+add("betaln", "a b", r_betaln, *BETA_DOMAINS, note="zeros neg")
 add(
     "pow_rising",
     "a m",
@@ -9468,7 +9442,8 @@ for f, kd in SW_KD:
                 )
 
 section("Kelvin functions")
-for i, f in enumerate(["ber", "bei", "ker", "kei", "berp", "beip", "kerp", "keip"]):
+KELVIN = ("ber", "bei", "ker", "kei", "berp", "beip", "kerp", "keip")
+for i, f in enumerate(KELVIN):
     pos = f.startswith("k")
     add(
         f,
@@ -9479,7 +9454,7 @@ for i, f in enumerate(["ber", "bei", "ker", "kei", "berp", "beip", "kerp", "keip
         note="kelvin",
     )
 
-for i, f in enumerate(["ber", "bei", "ker", "kei", "berp", "beip", "kerp", "keip"]):
+for i, f in enumerate(KELVIN):
     add(
         f"{f}_zeros",
         "k",

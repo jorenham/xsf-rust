@@ -49,16 +49,18 @@ CAPPED: Final = "cyl_bessel_i"
 CAP_NAN: Final = 2_000
 CAP_INF: Final = 2_000
 CAP: Final = 20_000
-# the orders of the complex `cyl_bessel_i` rows where xsf overflows and the reference is not
-# finite
-BESSEL_I_OVERFLOWS: Final = {
-    -3_924.611_809_854_627_6,
-    -3_335.494_571_461_091,
-    -2_788.048_924_847_581_5,
-    -2_668.868_419_500_347_5,
-    -1_132.109_773_438_097_1,
-    1_490.491_370_199_187_7,
-}
+# the v and x of the complex `cyl_bessel_i` rows where xsf overflows and the reference is not
+# finite, whose orders keep all their rows
+BESSEL_I_OVERFLOWS: Final = frozenset(
+    {
+        (-3924.6118098546276, -3014.674352211202),
+        (-3335.494571461091, -2625.4322978503146),
+        (-2788.0489248475815, 2263.1571134109936),
+        (-2668.8684195003475, -2184.1218292765852),
+        (-1132.1097734380971, -1206.4331179722487),
+        (1490.4913701991877, -1431.4438898359167),
+    }
+)
 
 # of the real `airy` rows with x inside of `THIN_RANGE` (near the zeros of Ai, Ai', Bi, and Bi'),
 # every `THIN_STEP`th is kept
@@ -97,7 +99,7 @@ def cap_rows(inputs: list[pl.Series], outputs: list[pl.Series]) -> pl.Series:
 
     The rows of each reference class are drawn uniformly without replacement with
     `random.Random(0)` (finite, then NaN, then infinite), plus every row with a half-integer
-    order `v` or one in `BESSEL_I_OVERFLOWS`.
+    order `v` or one of `BESSEL_I_OVERFLOWS`.
     """
     frame = pl.DataFrame({f"c{i}": col for i, col in enumerate(outputs)})
     nan = frame.select(pl.any_horizontal(pl.all().is_nan())).to_series().to_list()
@@ -117,10 +119,9 @@ def cap_rows(inputs: list[pl.Series], outputs: list[pl.Series]) -> pl.Series:
         *rng.sample(with_nan, n_nan),
         *rng.sample(with_inf, n_inf),
     }
+    overflows = {v for v, _ in BESSEL_I_OVERFLOWS}
     orders = inputs[0].to_list()
-    keep.update(
-        i for i, v in enumerate(orders) if v % 1 == 0.5 or v in BESSEL_I_OVERFLOWS
-    )
+    keep.update(i for i, v in enumerate(orders) if v % 1 == 0.5 or v in overflows)
     return pl.Series([i in keep for i in range(len(nan))])
 
 

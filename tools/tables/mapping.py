@@ -11,12 +11,14 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Final, Protocol
 
+import convert
 import flint
 import hankel
 import mathieu
 import mpmath as mp
 import specs
 import spheroidal
+from binary32 import F32_MAX
 from mpmath.libmp import NoConvergence
 
 import accuracy
@@ -250,20 +252,15 @@ LANCZOS_NUM: Final = (
     103794043.11634454,
     56906521.913471565,
 )
-LANCZOS_DENOM: Final = (
-    1.0,
-    66.0,
-    1925.0,
-    32670.0,
-    357423.0,
-    2637558.0,
-    13339535.0,
-    45995730.0,
-    105258076.0,
-    150917976.0,
-    120543840.0,
-    39916800.0,
-    0.0,
+# x (x + 1) ... (x + 11), of the degree of the numerator
+LANCZOS_DENOM: Final = tuple(
+    int(c)
+    for c in reversed(
+        math.prod(
+            (flint.fmpz_poly([k, 1]) for k in range(len(LANCZOS_NUM) - 1)),
+            start=flint.fmpz_poly([1]),
+        ).coeffs()
+    )
 )
 
 
@@ -779,9 +776,6 @@ def _it2struve0_residual(x: mp.mpf) -> mp.mpf:
     return abs(specs.r_it2struve0(x) - mp.pi / 2 + integral)
 
 
-KELVIN: Final = ("ber", "bei", "ker", "kei", "berp", "beip", "kerp", "keip")
-
-
 def _kelvin(kind: int) -> Callable[[mp.mpf], Value]:
     """`specs._kelvin`, and the limits for x -> 0+ (where it raises)."""
 
@@ -825,7 +819,7 @@ def _kelvin_out(kind: int) -> Out:
     if kind % 4 >= 2:
         rules += (Rule(lambda a: a[0] < 0, math.nan, KE_NEGATIVE),)
     return Out(
-        KELVIN[kind],
+        specs.KELVIN[kind],
         (_kelvin(kind),),
         (_kelvin_arb(kind),),
         rules,
@@ -1154,8 +1148,8 @@ def _owens_t_arb(h: flint.arb, a: flint.arb) -> flint.arb:
 
 # the largest f64 and f32 whose exp is finite: ln of the largest one, rounded down (to the
 # multiples of 2^-17, the ulp of the f32s in [64, 128))
-LN_MAX: Final = math.log(sys.float_info.max)
-LN_MAX_F32: Final = math.floor(math.log((2 - 2.0**-23) * 2.0**127) * 2**17) / 2**17
+LOG_MAX: Final = math.log(sys.float_info.max)
+LOG_MAX_F32: Final = math.floor(math.log(F32_MAX) * 2**17) / 2**17
 
 
 def _logistic(sig: str, suffix: str, ln_max: float) -> dict[tuple[str, str], Entry]:
@@ -1442,7 +1436,6 @@ def _iv(v: mp.mpf, x: mp.mpf) -> mp.mpf:
 
 # the orders above which AMOS returns NaN
 AMOS_ORDERS: Final = 2.0**51
-LOG_MAX: Final = math.log(sys.float_info.max)
 CEPHES_MACHEP: Final = 2.0**-53
 
 
@@ -2167,13 +2160,8 @@ I_PART_OVERRIDES: Final = (
 )
 
 # the v, x where xsf's I_v(x) is inf or NaN by AMOS's overflow estimates, but finite
-I_XSF_OVERFLOWS: Final = frozenset(
+I_XSF_OVERFLOWS: Final = convert.BESSEL_I_OVERFLOWS | frozenset(
     {
-        (-3924.6118098546276, -3014.674352211202),
-        (-3335.494571461091, -2625.4322978503146),
-        (-2788.0489248475815, 2263.1571134109936),
-        (-2668.8684195003475, -2184.1218292765852),
-        (-1132.1097734380971, -1206.4331179722487),
         (-769.2450846741729, -222.1367844710475),
         (-6.503008119422979, -702.9162243698082),
         (-4.459833059957743, -701.2833420596811),
@@ -2197,7 +2185,6 @@ I_XSF_OVERFLOWS: Final = frozenset(
         (4.78641566018431, -705.1803580260265),
         (8.0, -707.0853938534622),
         (54.0994671244485, 711.8546736182462),
-        (1490.4913701991877, -1431.4438898359167),
     }
 )
 I_OVERRIDE: Final = Override(
@@ -2809,7 +2796,7 @@ E1_FLOORS: Final = (
 def _e1_overflow(re_w: Callable[[tuple[float, ...]], float]) -> Override:
     """Where xsf's E1(w) overflows, with Re w = `re_w` of the inputs."""
     return Override(
-        lambda a: re_w(a) < -LN_MAX,
+        lambda a: re_w(a) < -LOG_MAX,
         "xsf multiplies the continued fraction of E1(w) by exp(-w) first, which overflows for "
         "Re w < -709.78, and so has NaN parts where xsf-rust has the infinities (#1671)",
     )
@@ -2829,7 +2816,7 @@ def _off_axis(f: Callable[[mp.mpc], mp.mpc]) -> Callable[[mp.mpf, mp.mpf], mp.mp
 
 SICI_OVERFLOW: Final = (
     Override(
-        lambda a: abs(a[1]) >= 2 * LN_MAX,
+        lambda a: abs(a[1]) >= 2 * LOG_MAX,
         "xsf uses the unsplit exponential for complex E1(w) when Re w <= -2 log(f64::MAX), "
         "which can produce NaN parts where xsf-rust returns the expected infinities (#1851)",
     ),
@@ -5431,7 +5418,10 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
         (Out("it2struve0", (specs.r_it2struve0,)),),
         Identity(lambda a: math.isfinite(a[0]), _it2struve0_residual),
     ),
-    **{(name, "d-d"): Entry((_kelvin_out(kind),)) for kind, name in enumerate(KELVIN)},
+    **{
+        (name, "d-d"): Entry((_kelvin_out(kind),))
+        for kind, name in enumerate(specs.KELVIN)
+    },
     ("kelvin", "d-cd_cd_cd_cd"): Entry(tuple(_kelvin_complex_out(j) for j in range(4))),
     **{
         (f"modified_fresnel_{name}", "d-cd_cd"): Entry(
@@ -5461,9 +5451,9 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
         EXPM1_AT_INF,
         (
             Override(
-                lambda a: LN_MAX < a[0] < math.inf,
+                lambda a: LOG_MAX < a[0] < math.inf,
                 "xsf has inf * 0 = NaN in Im(e^z - 1) where e^x overflows, for a finite"
-                f" Re z > {LN_MAX} (#1724)",
+                f" Re z > {LOG_MAX} (#1724)",
             ),
         ),
     ),
@@ -5505,8 +5495,8 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
     ),
     ("exp2", "d-d"): _real("exp2", specs.r_exp2, lambda x: flint.arb(2) ** x),
     ("exp10", "d-d"): _real("exp10", specs.r_exp10, lambda x: flint.arb(10) ** x),
-    **_logistic("d-d", "", LN_MAX),
-    **_logistic("f-f", "_f32", LN_MAX_F32),
+    **_logistic("d-d", "", LOG_MAX),
+    **_logistic("f-f", "_f32", LOG_MAX_F32),
     ("cbrt", "d-d"): _real("cbrt", specs.r_cbrt, lambda x: x.sgn() * abs(x).root(3)),
     ("cosm1", "d-d"): _real("cosm1", specs.r_cosm1, lambda x: x.cos() - 1),
     ("xlogy", "d_d-d"): _real(

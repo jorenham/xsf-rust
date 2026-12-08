@@ -48,7 +48,7 @@ import flint
 import mapping
 import mpmath as mp
 import specs
-from binary32 import F32_EPS, F32_MIN, nearest_f32
+from binary32 import F32_EPS, F32_MIN, as_f32, nearest_f32
 from xsft import (
     COMPUTED,
     CONVENTION,
@@ -240,14 +240,6 @@ def computed_inputs(
 
 def f64s(data: bytes) -> tuple[float, ...]:
     return struct.unpack(f"<{len(data) // 8}d", data)
-
-
-def to_f32(x: float) -> float:
-    """`x` rounded to an f32 (ties to even, infinite past the f32 range), as an f64."""
-    try:
-        return struct.unpack("<f", struct.pack("<f", x))[0]
-    except OverflowError:
-        return math.copysign(math.inf, x)
 
 
 def value(x: tuple[float, ...]) -> complex:
@@ -618,7 +610,7 @@ def generate(
                     # xsf-rust must still follow the rule, like the reader's check of a gap,
                     # which reads the rule of an f32 output as an f32
                     want = (
-                        value(tuple(map(to_f32, parts(rule.value))))
+                        value(tuple(map(as_f32, parts(rule.value))))
                         if f32[i]
                         else rule.value
                     )
