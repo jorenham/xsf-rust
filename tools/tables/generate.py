@@ -747,6 +747,14 @@ def encode_table(old: Baseline, new: dict[tuple[int, int], Cell]) -> bytes:
     return b"".join([*chunks, old.flags, bytes(statuses)])
 
 
+def update_manifest(line: list[str], data: bytes) -> None:
+    """Set the rows, the dimensions, and the digest of the manifest line of the table `data`,
+    which keeps the rows of its source."""
+    _, _, n_rows, n_in, n_out, n_tol, _ = HEADER.unpack_from(data)
+    line[2] = str(n_rows)
+    line[4:] = [*map(str, (n_in, n_out, n_tol)), hashlib.sha256(data).hexdigest()]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("baseline", type=Path, help="the tables that `convert.py` writes")
@@ -777,7 +785,7 @@ def main() -> None:
             except Problem as e:
                 sys.exit(f"no table written: {e}")
             results.append(res)
-            index[table, sig][-1] = hashlib.sha256(res.data).hexdigest()
+            update_manifest(index[table, sig], res.data)
             (CACHE / "reports").mkdir(parents=True, exist_ok=True)
             text = "\n".join([*res.report, "", *res.problems])
             (CACHE / "reports" / f"{table}-{sig}.txt").write_text(text + "\n")

@@ -5,6 +5,7 @@ Usage (from tools/):
     uv run pytest tables/test_generate.py
 """
 
+import hashlib
 import math
 import signal
 from multiprocessing.pool import ThreadPool
@@ -54,3 +55,12 @@ def test_timeout_alarms(monkeypatch: pytest.MonkeyPatch) -> None:
             assert signal.getsignal(signal.SIGALRM) == signal.SIG_IGN
         finally:
             signal.signal(signal.SIGALRM, previous)
+
+
+def test_update_manifest() -> None:
+    # a manifest line of 1 row, for a regenerated table of 2 rows (like an uncapped table)
+    data = generate.HEADER.pack(generate.MAGIC, generate.VERSION, 2, 3, 4, 2, 0)
+    line = ["t", "d-d", "1", "5", "1", "1", "1", "digest"]
+    generate.update_manifest(line, data)
+    digest = hashlib.sha256(data).hexdigest()
+    assert line == ["t", "d-d", "2", "5", "3", "4", "2", digest]
