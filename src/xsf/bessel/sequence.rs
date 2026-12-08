@@ -1,10 +1,10 @@
 use super::{
     AMOS_MAX_ORDER, AmosBessel, BesselArg, C64, Complex, amos, amos_hankel, bessel_i, bessel_ie,
     bessel_j, bessel_je, bessel_jy_large_order, bessel_k, bessel_ke, bessel_y, bessel_ye, c64,
-    cyl_bessel_k_overflows, hankel_1, hankel_1e, hankel_2, hankel_2e, hankel_axis_coefficients,
-    hankel_corrects_real_part, hankel_from_axis_jy, hankel_from_jy, hankel_small_part_from_j,
-    hankel_small_real_part, j_uses_hankel, jy_beyond_amos_range, real_bessel_j_override,
-    real_bessel_y_override, real_k_underflows, scaled_hankel_axis,
+    cyl_bessel_j_f64, cyl_bessel_k_overflows, hankel_1, hankel_1e, hankel_2, hankel_2e,
+    hankel_axis_coefficients, hankel_corrects_real_part, hankel_from_axis_jy, hankel_from_jy,
+    hankel_small_part_from_j, hankel_small_real_part, j_uses_hankel, jy_beyond_amos_range,
+    real_bessel_j_override, real_bessel_y_override, real_k_underflows, scaled_hankel_axis,
 };
 use crate::utils::mul_exp;
 
@@ -254,7 +254,11 @@ fn fill_batch<T: BesselArg>(
 
     let nz = kernel(z, first, kode, n as i32, values, &mut ierr);
     let real_hankel = kode == 1 && z.is_real() && kind.hankel_kind().is_some();
-    for (i, (out, &value)) in out.iter_mut().zip(values.iter()).enumerate() {
+    let x = z.re.abs();
+    // J at the next two higher orders, where computed
+    let mut j_above = [f64::NAN; 2];
+    for (i, (out, &value)) in out.iter_mut().zip(values.iter()).enumerate().rev() {
+        let [j1, j2] = core::mem::replace(&mut j_above, [f64::NAN; 2]);
         let value = if from_hankel {
             c64(value.re, 0.0)
         } else {
@@ -275,7 +279,18 @@ fn fill_batch<T: BesselArg>(
             scalar(start + i)
         } else if let Some(m) = kind.hankel_kind() {
             let h = |j, y| hankel_from_jy(v, m, z.re < 0.0, false, (j, y));
-            T::from_amos(hankel_small_part_from_j(v, z, kode, value, h).into())
+            // Recur J down (DLMF 10.6.1), stable up to the turning point, if the two orders above
+            // are exactly v + 1 and v + 2.
+            let j = || {
+                let j = if j1.is_normal() && j2.is_normal() && v + 2.0 - v == 2.0 {
+                    2.0 * (v + 1.0) / x * j1 - j2
+                } else {
+                    cyl_bessel_j_f64(v, x)
+                };
+                j_above = [j, j1];
+                j
+            };
+            T::from_amos(hankel_small_part_from_j(v, z, kode, value, h, j).into())
         } else {
             T::from_amos(value.into())
         };

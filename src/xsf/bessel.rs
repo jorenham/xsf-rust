@@ -1387,6 +1387,7 @@ pub(crate) fn hankel_small_part_from_j(
     kode: i32,
     value: C64,
     h: impl Fn(f64, f64) -> C64,
+    j: impl FnOnce() -> f64,
 ) -> C64 {
     let x = z.re.abs();
     if kode == 1
@@ -1395,7 +1396,7 @@ pub(crate) fn hankel_small_part_from_j(
         && value.is_finite()
         && value.re.abs().min(value.im.abs()) < HANKEL_SMALL_PART_MAX * value.linf_norm()
     {
-        return hankel_with_j(value, cyl_bessel_j_f64(v, x), h);
+        return hankel_with_j(value, j(), h);
     }
     value
 }
@@ -1522,7 +1523,7 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
         cy = rotate(cy, if m == 1 { v } else { -v });
     }
     let Some((a, _)) = axis else {
-        return hankel_small_part_from_j(v, z, kode, cy, h);
+        return hankel_small_part_from_j(v, z, kode, cy, h, || cyl_bessel_j_f64(v, x));
     };
 
     if hankel_small_real_part(cy) {
