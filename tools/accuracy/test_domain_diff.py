@@ -196,7 +196,7 @@ class TestDomainDiff(unittest.TestCase):
             mock.patch.object(fuzz_diff, "evaluate", side_effect=evaluate),
             mock.patch.object(domain_diff, "references", side_effect=references),
             # (no alarm outside the main thread)
-            mock.patch.object(domain_diff, "signal"),
+            mock.patch.object(accuracy, "signal"),
         ):
             for name, x, b, h, (flags, note) in cases:
                 with self.subTest(name=name, x=x, head=h):
@@ -217,39 +217,46 @@ class TestDomainDiff(unittest.TestCase):
                 task = ("chndtrinc", 1, (69.62, 2.0, 0.9999), 0.0, deadline)
                 self.assertTrue(math.isnan(domain_diff.backward(task)))
 
-        # an alarm right after arming or while disarming the timer, for the waived root
-        setitimer = signal.setitimer
+        # an alarm right after arming or while disarming the timer, for the waived root and a
+        # reference, which then times out or not, and keeps the previous handler
         task = ("ncfdtrinc", 1, x1, 1.8115756217198578, time.monotonic() + 10)
+        root = domain_diff.backward(task)
+        cbrt = ("cbrt", (8.0,))
         for arming in (True, False):
-
-            def alarm(which: int, seconds: float, *, arming: bool = arming) -> None:
-                setitimer(which, seconds)
-                if (seconds > 0) == arming:
+            # (`signal.alarm(seconds)` or `signal.setitimer(which, seconds)`)
+            def alarm(*args: float, arming: bool = arming) -> None:
+                if (args[-1] > 0) == arming:
                     signal.raise_signal(signal.SIGALRM)
 
             with (
                 self.subTest(arming=arming),
+                mock.patch.object(signal, "alarm", side_effect=alarm),
                 mock.patch.object(signal, "setitimer", side_effect=alarm),
             ):
                 previous = signal.signal(signal.SIGALRM, signal.SIG_IGN)
                 try:
                     r = domain_diff.backward(task)
-                    self.assertTrue(math.isnan(r) or r == domain_diff.backward(task))
+                    self.assertTrue(math.isnan(r) if arming else r == root)
+                    ref = "timeout" if arming else ["2.0", None]
+                    self.assertEqual(accuracy.ref_task(cbrt), ref)
                     self.assertEqual(signal.getsignal(signal.SIGALRM), signal.SIG_IGN)
                 finally:
                     signal.signal(signal.SIGALRM, previous)
 
-        # an alarm just before the previous handler is restored
+        # an alarm just before a previous handler that raises is restored
         install = signal.signal
+
+        def timeout(*_: object) -> None:
+            raise accuracy.Timeout
 
         def restore(
             signum: int, handler: Callable[[int, FrameType | None], object]
         ) -> object:
-            if handler is accuracy._alarm:
+            if handler is timeout:
                 signal.raise_signal(signal.SIGALRM)
             return install(signum, handler)
 
-        previous = install(signal.SIGALRM, accuracy._alarm)
+        previous = install(signal.SIGALRM, timeout)
         try:
             with (
                 self.subTest(restoring=True),
@@ -257,7 +264,7 @@ class TestDomainDiff(unittest.TestCase):
             ):
                 r = domain_diff.backward(task)
                 self.assertTrue(math.isnan(r) or math.isfinite(r))
-            self.assertIs(signal.getsignal(signal.SIGALRM), accuracy._alarm)
+            self.assertIs(signal.getsignal(signal.SIGALRM), timeout)
         finally:
             install(signal.SIGALRM, previous)
 
