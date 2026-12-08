@@ -943,18 +943,24 @@ fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
         let (f_m, f_n) = (sph_bessel_i_c64(m, z), sph_bessel_i_c64(n, z));
         let out = f_m - c64(np1(n), 0.0) * f_n / z;
         // Unlike in xsf, unscale e^-|Re z| i_n'(z) where this overflows, or else use the real i_n'
-        // on the real axis, or else the finite parts of i_{n+1} + n i_n / z (DLMF 10.51.5).
+        // on the real axis, or else the normal parts of i_{n+1} + n i_n / z (DLMF 10.51.5).
         finite_or(out, || {
             let ie = |k| sph_bessel_ie(k, z);
-            let part = |p: f64, q: f64| if p.is_finite() { p } else { q };
+            let part = |p: f64, q: f64| if p.is_normal() { p } else { q };
             sph_bessel_i_unscale(z, || Some(ie(m)? - ie(n)? / z * c64(np1(n), 0.0)))
                 .or_else(|| (z.im == 0.0).then(|| c64(sph_bessel_i_jac_f64(n, z.re), 0.0)))
                 .or_else(|| {
-                    // Off the real axis, a non-finite part of i_n spreads to both parts.
-                    let f_p = f_n
-                        .is_finite()
-                        .then(|| sph_bessel_i_c64(n.saturating_add(1), z))?;
-                    let d = f_p + f_n / z * c64(n as f64, 0.0);
+                    // Avoid cancellation in i_n(z) for Re z < 0 with i_n'(-z) = (-1)^(n+1) i_n'(z)
+                    // from DLMF 10.47.16.
+                    let d = if z.re < 0.0 {
+                        -neg_if_odd(n, sph_bessel_i_jac_c64(n, -z))
+                    } else {
+                        // Off the real axis, a non-finite part of i_n spreads to both parts.
+                        let f_p = f_n
+                            .is_finite()
+                            .then(|| sph_bessel_i_c64(n.saturating_add(1), z))?;
+                        f_p + f_n / z * c64(n as f64, 0.0)
+                    };
                     Some(c64(part(d.re, out.re), part(d.im, out.im)))
                 })
         })
