@@ -30,11 +30,11 @@ use core::f64::consts::{E, LN_2, TAU};
 
 use crate::ext::{ln_dd, ln_gamma_stirling};
 use crate::utils::{DENORM_MIN, LN_SQRT_TAU, SQRT_EPSILON, mul_exp, pow2};
-use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
+use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::gamma::GAMMA_STIRLING_CUTOFF;
 use crate::xsf::cephes::lanczos::{LANCZOS_G, lanczos_sum_expg_scaled};
-use crate::xsf::cephes::{erfc, gamma, lgam, lgam1p, rgamma};
+use crate::xsf::cephes::{erfc, gamma, lgam, lgam_stirling_corr, lgam1p, rgamma};
 use crate::xsf::expint::exp1;
 use crate::xsf::faddeeva::erfcx;
 use crate::xsf::log::log1pmx;
@@ -47,6 +47,8 @@ const IGAM_LARGE: f64 = 200.0;
 const IGAM_SMALLRATIO: f64 = 0.3;
 const IGAM_LARGERATIO: f64 = 4.5;
 const IGAM_FAC_NEAR_RATIO: f64 = 0.4;
+/// Up to here, `a` times the double-double rounding of `ln(x / a)` in Stirling's form is below eps.
+const IGAM_STIRLING_MAX_A: f64 = pow2(53);
 /// `igam` rounds to one for x > 40 + 3a: there `igamc` <= 16^a e^(-15x/16) < 2^-54 (Chernoff).
 const IGAM_SATURATION_OFFSET: f64 = 40.0;
 const IGAM_SATURATION_SLOPE: f64 = 3.0;
@@ -130,6 +132,21 @@ impl IgamFac {
 
     pub(super) fn evaluate(&mut self, x: f64) -> f64 {
         let a = self.a;
+        // Unlike in xsf, use Stirling's form with a double-double exponent where Gamma(a)
+        // overflows. Its exponent exceeds MINLOG wherever the result is normal.
+        if (MAXGAM..=IGAM_STIRLING_MAX_A).contains(&a) && igam_chernoff_exponent(a, x) > MINLOG {
+            let q = x / a;
+            let ln_r = ln_dd(Dd {
+                hi: q,
+                lo: (-q).mul_add(a, x) / a,
+            });
+            let (d, d_err) = two_sum(x, -a);
+            let e = ln_r * a - Dd { hi: d, lo: d_err };
+            let t = mul_exp((a / TAU).sqrt() * (e.lo - lgam_stirling_corr(a)).exp(), e.hi);
+            if t.is_normal() {
+                return t;
+            }
+        }
         // Unlike in xsf (scipy/scipy#26535), the Lanczos form is also used for a > IGAM_LARGE,
         // where `a ln(x)` and `lgam(a)` cancel, losing ~a ln(a) ε.
         if (a - x).abs() > IGAM_FAC_NEAR_RATIO * a.abs() && a <= IGAM_LARGE {
@@ -171,6 +188,12 @@ impl IgamFac {
             .get_or_insert_with(|| (fac / E).sqrt() / lanczos_sum_expg_scaled(a));
         norm * scale
     }
+}
+
+/// `a ln(x / a) + a - x`, the exponent of `x^a e^-x / (a^a e^-a)`
+#[inline]
+fn igam_chernoff_exponent(a: f64, x: f64) -> f64 {
+    a * ((x / a).ln() + 1.0) - x
 }
 
 /// Prefactor for the forward integrals.
@@ -329,19 +352,15 @@ fn igamc_cf(a: f64, x: f64) -> f64 {
 pub(crate) fn igamc_exp_scaled(a: f64, x: f64) -> (f64, f64) {
     if x <= IGAMC_CF_MIN_X {
         // `igamc` underflows here only for `a < 2e-307`, so that `igamc(a, x) = a E1(x)`
-        return (exp1(x), a.ln());
-    }
-    if x >= IGAMC_CF_MAX_X && x < 2.0 * a {
+        (exp1(x), a.ln())
+    } else if x >= IGAMC_CF_MAX_X && x < 2.0 * a {
         // `a` is then so large that the asymptotic series is accurate
-        return asymptotic_series_scaled(a, x, IGAMC);
-    }
-    let ln_fac = igamc_ln_fac(a, x);
-    let m = if x < IGAMC_CF_MAX_X {
-        igamc_cf(a, x)
+        asymptotic_series_scaled(a, x, 0.0, IGAMC)
+    } else if x < IGAMC_CF_MAX_X {
+        (igamc_cf(a, x), igamc_ln_fac(a, x))
     } else {
-        igamc_large_x_sum(a, x) / x
-    };
-    (m, ln_fac)
+        (igamc_large_x_sum(a, x) / x, igamc_ln_fac(a, x))
+    }
 }
 
 fn igamc_ln_fac(a: f64, x: f64) -> f64 {
@@ -406,15 +425,12 @@ fn igam_series<const LOWER: bool>(
     }
 
     // Unlike in xsf, skip the lower series where it must hit the iteration cap.
-    if a >= IGAM_SERIES_CAP_MIN_A && x >= a * IGAM_SERIES_CAP_MIN_RATIO && x <= a {
-        let res = asymptotic_series(a, x, dx().unwrap_or(0.0), IGAM);
-        if res >= f64::MIN_POSITIVE {
-            return res;
-        }
-        if LOWER {
-            let (m, e) = asymptotic_series_scaled(a, x, IGAM);
-            return mul_exp(m, e);
-        }
+    if a >= IGAM_SERIES_CAP_MIN_A
+        && x >= a * IGAM_SERIES_CAP_MIN_RATIO
+        && x <= a
+        && let Some(res) = igam_asymptotic::<LOWER>(a, x, &dx)
+    {
+        return res;
     }
 
     /* power series */
@@ -422,10 +438,8 @@ fn igam_series<const LOWER: bool>(
     if !converged {
         // Unlike in xsf (scipy/xsf#339), the asymptotic series is used if the power series did not
         // converge within IGAM_MAXITER terms (only near the asymptotic window for a > 1.8e5, where
-        // it needs ~5 √a terms). The asymptotic series is accurate there, unless the result
-        // is subnormal, where `erfc` flushes to 0.
-        let res = asymptotic_series(a, x, dx().unwrap_or(0.0), IGAM);
-        if res >= f64::MIN_POSITIVE {
+        // it needs ~5 √a terms). The asymptotic series is accurate there.
+        if let Some(res) = igam_asymptotic::<LOWER>(a, x, &dx) {
             return res;
         }
     }
@@ -434,12 +448,29 @@ fn igam_series<const LOWER: bool>(
     correct_rate_product(a, x, ans * ax / a, ax, dx)
 }
 
+/// The asymptotic series for `igam`, rescaled if `LOWER` and the result is subnormal or zero
+fn igam_asymptotic<const LOWER: bool>(
+    a: f64,
+    x: f64,
+    dx: &impl Fn() -> Option<f64>,
+) -> Option<f64> {
+    let dx = dx().unwrap_or(0.0);
+    let res = asymptotic_series(a, x, dx, IGAM);
+    if res >= f64::MIN_POSITIVE {
+        return Some(res);
+    }
+    LOWER.then(|| {
+        let (m, e) = asymptotic_series_scaled(a, x, dx, IGAM);
+        mul_exp(m, e)
+    })
+}
+
 #[cold]
 #[inline(never)]
 fn igam_series_underflow(a: f64, x: f64) -> f64 {
     let far = x < 0.5 * a;
     // Chernoff bound with margin below half the smallest subnormal.
-    if far && a * ((x / a).ln() + 1.0) - x < MINLOG - 1.0 {
+    if far && igam_chernoff_exponent(a, x) < MINLOG - 1.0 {
         return 0.0;
     }
     if a <= GAMMA_STIRLING_CUTOFF {
@@ -490,10 +521,10 @@ fn asymptotic_series(a: f64, x: f64, dx: f64, func: i32) -> f64 {
     res + sgn * (-0.5 * a * eta * eta).exp() * sum / (TAU * a).sqrt()
 }
 
-/// `(m, ln_f)` with `asymptotic_series(a, x, 0.0, func) = m exp(ln_f)` for `x < a` if `func` is
+/// `(m, ln_f)` with `asymptotic_series(a, x, dx, func) = m exp(ln_f)` for `x < a` if `func` is
 /// `IGAM`, else `x > a`, also where it underflows
-fn asymptotic_series_scaled(a: f64, x: f64, func: i32) -> (f64, f64) {
-    let (eta, sum) = asymptotic_sum(a, (x - a) / a);
+fn asymptotic_series_scaled(a: f64, x: f64, dx: f64, func: i32) -> (f64, f64) {
+    let (eta, sum) = asymptotic_sum(a, ((x - a) + dx) / a);
     let sgn = if func == IGAM { -1.0 } else { 1.0 };
     // erfc(z) = exp(-z^2) erfcx(z)
     let m = 0.5 * erfcx(sgn * eta * (a / 2.0).sqrt()) + sgn * sum / (TAU * a).sqrt();
@@ -519,7 +550,7 @@ pub(crate) fn igam_exp_scaled(a: f64, x: f64) -> Option<(f64, f64)> {
         return Some((w, ln_term));
     }
     // the asymptotic series, where the power series converges too slowly, near `x = a`
-    let (m, ln_f) = asymptotic_series_scaled(a, x, IGAM);
+    let (m, ln_f) = asymptotic_series_scaled(a, x, 0.0, IGAM);
     (m > 0.0 && ln_f.is_finite()).then_some((m, ln_f))
 }
 
