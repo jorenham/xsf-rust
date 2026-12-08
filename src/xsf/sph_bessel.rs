@@ -269,9 +269,10 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
     f_m - np1(n) * f_n / x
 }
 
-/// `i^p z`, for `p` modulo 2^64
-fn mul_i_pow(p: u64, z: C64) -> C64 {
-    let (re, im) = Quadrant::from_index(p).rotate(z.im, z.re);
+/// `i^p z`
+fn mul_i_pow(p: i64, z: C64) -> C64 {
+    // (two's complement keeps `p mod 4` in the low bits)
+    let (re, im) = Quadrant::from_index(p as u64).rotate(z.im, z.re);
     c64(re, im)
 }
 
@@ -331,14 +332,7 @@ fn sph_bessel_tiny_overflow(n: i64, z: C64, m: i32, s: f64) -> Option<(C64, C64)
     // For an imaginary dominant component, rotate back by (-i)^p.
     let signs = |p, weight| {
         let re = neg_if_odd(if a < 0.0 { p } else { 0 }, f64::INFINITY.copysign(weight));
-        mul_i_pow(
-            if imaginary {
-                (p as u64).wrapping_neg()
-            } else {
-                0
-            },
-            c64(re, re * t.signum()),
-        )
+        mul_i_pow(if imaginary { -p } else { 0 }, c64(re, re * t.signum()))
     };
     Some((signs(p, s), signs(p + 1, -s)))
 }
@@ -861,7 +855,7 @@ fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
         neg_if_odd(n, sph_bessel_i_c64(n, c64(-z.re, 0.0)))
     } else if n <= N_MAX && z.norm() > AMOS_MAX_ORDER {
         // Unlike in xsf, use i_n(z) = i^-n j_n(iz) (DLMF 10.47.12) beyond the AMOS argument limit.
-        mul_i_pow((n as u64).wrapping_neg(), sph_bessel_j_c64(n, mul_i_pow(1, z)))
+        mul_i_pow(-(n % 4), sph_bessel_j_c64(n, mul_i_pow(1, z)))
     } else {
         sqrt_pi_2_div(z) * cyl_bessel_i_c64(half(n), z)
     }
@@ -880,7 +874,7 @@ fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
         sph_bessel_i_c64(1, z)
     } else if z.is_finite() && z.norm() > AMOS_MAX_ORDER {
         // Unlike in xsf, use i_n'(z) = i^(1-n) j_n'(iz) beyond the AMOS argument limit.
-        mul_i_pow(1_u64.wrapping_sub(n as u64), sph_bessel_j_jac_c64(n, mul_i_pow(1, z)))
+        mul_i_pow(1 - n % 4, sph_bessel_j_jac_c64(n, mul_i_pow(1, z)))
     } else if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
         res
     } else {
