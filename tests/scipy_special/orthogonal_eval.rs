@@ -226,26 +226,29 @@ fn test_jacobi_negative_hyp2f1_lower_parameter() {
 fn test_jacobi_real_polynomial_negative_alpha() {
     // Arb, through binom(n + alpha, n) 2F1(-n, n + alpha + beta + 1; alpha + 1; 1/2). The error is
     // that of `eval_jacobi`, not of `hyp2f1`: the binomial factor and `n + alpha + beta + 1`.
-    let actual = eval_jacobi(6.0, -1.015_333_058_407_334_6, -2.25, 0.0);
-    np_assert_allclose!([actual], [-0.036_192_835_872_582_27], rtol = 1e-14);
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-14,
+        &[((6.0, -1.015_333_058_407_334_6, -2.25, 0.0), -0.036_192_835_872_582_27)],
+    );
 }
 
 #[test]
 fn test_jacobi_integer_degree_near_negative_integer_alpha() {
     let ulp = 2.0_f64.powi(-50);
-    let offsets = [(8.0, 2.0), (8.0, 11.0), (8.0, 113.0), (7.0, 2.0), (6.0, 2.0)];
-    let alphas = offsets.map(|(k, offset)| -k + offset * ulp);
-    // Arb, using the exact binary64 inputs.
-    let expected = [
-        3.700_810_803_933_901e-9,
-        3.700_810_803_914_124_4e-9,
-        3.700_810_803_689_987_8e-9,
-        -8.778_265_934_137_324e-8,
-        1.614_830_260_535_902_6e-6,
-    ];
     let (n, b, x) = (20, 1.0, 0.9585);
-    np_assert_allclose!(alphas.map(|a| eval_jacobi(n, a, b, x)), expected, rtol = 1e-14);
-    np_assert_allclose!(alphas.map(|a| eval_jacobi(f64::from(n), a, b, x)), expected, rtol = 1e-14);
+    // Arb, using the exact binary64 inputs.
+    xsref::assert_cases(
+        |a| [eval_jacobi(n, a, b, x), eval_jacobi(f64::from(n), a, b, x)],
+        1e-14,
+        &[
+            (-8.0 + 2.0 * ulp, [3.700_810_803_933_901e-9; 2]),
+            (-8.0 + 11.0 * ulp, [3.700_810_803_914_124_4e-9; 2]),
+            (-8.0 + 113.0 * ulp, [3.700_810_803_689_987_8e-9; 2]),
+            (-7.0 + 2.0 * ulp, [-8.778_265_934_137_324e-8; 2]),
+            (-6.0 + 2.0 * ulp, [1.614_830_260_535_902_6e-6; 2]),
+        ],
+    );
 }
 
 #[test]
@@ -253,10 +256,11 @@ fn test_jacobi_left_endpoint_zero() {
     let x = -1.0 - f64::EPSILON;
     // Arb, using the exact binary64 inputs.
     let actual = eval_jacobi(284.0, 43.9, -2.0, x);
-    np_assert_allclose!([actual], [6.606_125_214_843_137_5e-28], rtol = 2e-14);
-    let actual = eval_jacobi(284.0, 43.9, -2.0, c64(x, f64::EPSILON / 8.0));
+    xsref::assert_close(actual, 6.606_125_214_843_137_5e-28, 2e-14, x);
+    let z = c64(x, f64::EPSILON / 8.0);
+    let actual = eval_jacobi(284.0, 43.9, -2.0, z);
     let expected = [6.502_904_508_360_504e-28, -1.651_531_303_713_574_4e-28];
-    np_assert_allclose!([actual.re, actual.im], expected, rtol = 2e-14);
+    xsref::assert_close([actual.re, actual.im], expected, 2e-14, z);
     assert_eq!(eval_jacobi(284.0, 43.9, -2.0, -1.0), 0.0);
 }
 
@@ -315,89 +319,124 @@ fn test_jacobi_degree_two_large_parameters() {
 #[test]
 fn test_eval_real_degree_large() {
     // the hypergeometric series cancels catastrophically for large non-integer degrees (mpmath)
-    let actual = [
-        xsf::eval_legendre(100.5, 0.3),
-        xsf::eval_chebyshev_t(-90.7, -0.88),
-        xsf::eval_gegenbauer(40.5, 2.5, -0.3),
-        xsf::eval_jacobi(49.5, -0.16, -0.98, -0.97),
-    ];
-    let desired = [
-        0.011_650_211_398_786_529,
-        0.276_268_747_018_169_5,
-        21.990_470_696_631_68,
-        -0.010_204_813_296_612_693,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 2e-12);
+    xsref::assert_cases(
+        |(n, x)| eval_legendre(n, x),
+        2e-12,
+        &[((100.5, 0.3), 0.011_650_211_398_786_529)],
+    );
+    xsref::assert_cases(
+        |(n, x)| eval_chebyshev_t(n, x),
+        2e-12,
+        &[((-90.7, -0.88), 0.276_268_747_018_169_5)],
+    );
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        2e-12,
+        &[((40.5, 2.5, -0.3), 21.990_470_696_631_68)],
+    );
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        2e-12,
+        &[((49.5, -0.16, -0.98, -0.97), -0.010_204_813_296_612_693)],
+    );
     // also for complex z (Arb)
     let z = c64(0.3, 0.2);
-    let actual = [
-        xsf::eval_legendre(50.5, z),
-        xsf::eval_chebyshev_t(50.5, z),
-        xsf::eval_gegenbauer(50.5, 0.3, z),
-        xsf::eval_jacobi(50.5, 0.25, 1.5, z),
-    ];
-    let desired = [
-        c64(550.051_775_457_943_8, 2_186.084_077_764_542_6),
-        c64(2_298.274_313_068_606, 17_832.861_537_143_56),
-        c64(132.530_922_975_592_74, 656.007_814_100_209_7),
-        c64(-1_564.599_837_723_061, 3_835.876_170_509_127),
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-13);
+    xsref::assert_cases(
+        |(n, z)| eval_legendre(n, z),
+        1e-13,
+        &[((50.5, z), c64(550.051_775_457_943_8, 2_186.084_077_764_542_6))],
+    );
+    xsref::assert_cases(
+        |(n, z)| eval_chebyshev_t(n, z),
+        1e-13,
+        &[((50.5, z), c64(2_298.274_313_068_606, 17_832.861_537_143_56))],
+    );
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        1e-13,
+        &[((50.5, 0.3, z), c64(132.530_922_975_592_74, 656.007_814_100_209_7))],
+    );
+    xsref::assert_cases(
+        |(n, a, b, z)| eval_jacobi(n, a, b, z),
+        1e-13,
+        &[((50.5, 0.25, 1.5, z), c64(-1_564.599_837_723_061, 3_835.876_170_509_127))],
+    );
 
     // but not if the starting values change `c - a - b = 0`, or the recurrence is unstable (Arb,
     // mpmath)
-    let actual = [
-        xsf::eval_legendre(7.345, -0.9965),
-        xsf::eval_jacobi(10.3, 0.0, 30.0, -0.9),
-        xsf::eval_jacobi(10.000_001, 0.0, 30.0, -0.5),
-        xsf::eval_jacobi(10.000_000_01, -0.99, 40.0, -0.3),
-    ];
-    let desired = [
-        -0.207_297_681_643_331_4,
-        -1.648_343_464_373_981_2e28,
-        13_912_033.739_818_575,
-        34_691_102.898_867_61,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-11);
+    xsref::assert_cases(
+        |(n, x)| eval_legendre(n, x),
+        1e-11,
+        &[((7.345, -0.9965), -0.207_297_681_643_331_4)],
+    );
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-11,
+        &[
+            ((10.3, 0.0, 30.0, -0.9), -1.648_343_464_373_981_2e28),
+            ((10.000_001, 0.0, 30.0, -0.5), 13_912_033.739_818_575),
+            ((10.000_000_01, -0.99, 40.0, -0.3), 34_691_102.898_867_61),
+        ],
+    );
 
     // or near x = -1, where `hyp2f1` was inaccurate (mpmath)
-    let actual = [xsf::eval_jacobi(15.8, -0.5, 8.7, -0.96), xsf::eval_gegenbauer(40.7, 9.3, -0.99)];
-    let desired = [37_787_979.694_627_58, -1.002_223_611_030_761_3e15];
-    np_assert_allclose!(actual, desired, rtol = 1e-12);
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-12,
+        &[((15.8, -0.5, 8.7, -0.96), 37_787_979.694_627_58)],
+    );
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        1e-12,
+        &[((40.7, 9.3, -0.99), -1.002_223_611_030_761_3e15)],
+    );
 
     // and where `hyp2f1` was inaccurate for c - a - b <= -1 (mpmath)
-    let actual = [
-        xsf::eval_jacobi(26.39, 1.9, 3.0, -0.99),
-        xsf::eval_jacobi(32.06, 3.2, 3.0, -0.88),
-        xsf::eval_jacobi(17.32, 0.1, 3.0, -0.99),
-    ];
-    let desired = [64.703_859_369_457_89, 11.922_922_622_177_607, 1_132.803_574_409_967_7];
-    np_assert_allclose!(actual, desired, rtol = 1e-12);
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-12,
+        &[
+            ((26.39, 1.9, 3.0, -0.99), 64.703_859_369_457_89),
+            ((32.06, 3.2, 3.0, -0.88), 11.922_922_622_177_607),
+            ((17.32, 0.1, 3.0, -0.99), 1_132.803_574_409_967_7),
+        ],
+    );
 }
 
 #[test]
 fn test_eval_real_degree_complex_recurrence() {
     // Arb. The recurrence in the degree is more accurate than `hyp2f1`, also where they agree to
     // about 1e-12.
-    let actual = eval_chebyshev_t(
-        31.720_084_492_569_413,
-        c64(0.917_289_702_568_674_4, 0.009_920_414_125_759_391),
+    xsref::assert_cases(
+        |(n, z)| eval_chebyshev_t(n, z),
+        9e-16,
+        &[(
+            (31.720_084_492_569_413, c64(0.917_289_702_568_674_4, 0.009_920_414_125_759_391)),
+            c64(1.196_592_962_926_711_8, 0.378_239_870_700_044_55),
+        )],
     );
-    let expected = c64(1.196_592_962_926_711_8, 0.378_239_870_700_044_55);
-    assert!((actual - expected).norm() <= 1e-15 * expected.norm());
-    let z = c64(-0.923_689_350_508_349_7, 0.099_545_953_948_538_82);
-    let actual = eval_gegenbauer(48.667_347_090_349_05, 8.732_038_334_824_946, z);
-    let expected = c64(-299_902_782_426_589.1, -406_539_069_152_327.44);
-    assert!((actual - expected).norm() <= 3e-13 * expected.norm());
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        2.7e-13,
+        &[(
+            (
+                48.667_347_090_349_05,
+                8.732_038_334_824_946,
+                c64(-0.923_689_350_508_349_7, 0.099_545_953_948_538_82),
+            ),
+            c64(-299_902_782_426_589.1, -406_539_069_152_327.44),
+        )],
+    );
     // (where the analytic continuation of `hyp2f1` is estimated to be less accurate)
-    for (n, z, expected) in [
-        (49.75, c64(-0.88, 1e-5), c64(13.104_388_245_584_778, -0.048_773_730_146_430_13)),
-        (49.75, c64(-0.877, 1e-6), c64(-1.113_842_157_112_287_4, -0.004_523_610_141_019_966)),
-        (85.25, c64(-0.88, 1e-12), c64(4.422_461_265_284_219, -6.428_446_324_290_854e-9)),
-    ] {
-        let actual = eval_jacobi(n, 1.0, 4.0, z);
-        assert!((actual - expected).norm() <= 1e-13 * expected.norm());
-    }
+    xsref::assert_cases(
+        |(n, z)| eval_jacobi(n, 1.0, 4.0, z),
+        9e-14,
+        &[
+            ((49.75, c64(-0.88, 1e-5)), c64(13.104_388_245_584_778, -0.048_773_730_146_430_13)),
+            ((49.75, c64(-0.877, 1e-6)), c64(-1.113_842_157_112_287_4, -0.004_523_610_141_019_966)),
+            ((85.25, c64(-0.88, 1e-12)), c64(4.422_461_265_284_219, -6.428_446_324_290_854e-9)),
+        ],
+    );
 }
 
 #[test]
@@ -405,125 +444,172 @@ fn test_eval_real_degree_recurrence_rounding() {
     // Arb. `hyp2f1` is kept where the rounding in the steps of the recurrence can exceed their
     // difference, near x = -1, or where errors of the starting values that their residual
     // doesn't show can: shared ones near integer degrees, or ones the recurrence amplifies by 2e4.
-    let actual = eval_chebyshev_u(35.000_000_01, c64(-0.9961, 1e-10));
-    let expected = c64(0.440_496_638_670_150_8, 4.564_544_621_096_426_7e-7);
-    assert!((actual - expected).norm() <= 2e-15 * expected.norm());
+    xsref::assert_cases(
+        |(n, z)| eval_chebyshev_u(n, z),
+        1.8e-15,
+        &[(
+            (35.000_000_01, c64(-0.9961, 1e-10)),
+            c64(0.440_496_638_670_150_8, 4.564_544_621_096_426_7e-7),
+        )],
+    );
     // (the real part)
-    let actual = eval_jacobi(119.999_999_999_999_99, -0.99, -0.01, -1.000_000_000_000_000_2);
-    np_assert_allclose!([actual], [0.947_649_170_967_141], rtol = 1e-13);
-    let actual = eval_jacobi(9.999_999_999_999_998, 9.5, 9.5, c64(-0.95, 0.55));
-    let expected = c64(1_098_810.208_151_795_2, 60_928.450_498_109_64);
-    assert!((actual - expected).norm() <= 4e-15 * expected.norm());
-    let actual = eval_jacobi(37.999_999_999_999_99, 9.99, 9.99, c64(-1.1, 0.4));
-    let expected = c64(1.977_056_492_742_335_6e16, 1.250_121_959_495_729_4e16);
-    assert!((actual - expected).norm() <= 3e-14 * expected.norm());
-    let actual = eval_jacobi(8.999_999_999_999_979, 9.5, 9.5, c64(-1.0, 0.6));
-    let expected = c64(-571_675.373_155_559_3, -475_247.527_280_716_9);
-    assert!((actual - expected).norm() <= 3.5e-16 * expected.norm());
-    let z = c64(-0.948_812_747_375_217_9, 0.047_480_210_807_144_36);
-    let actual = eval_jacobi(5.364_764_422_583_145, 48.351_394_010_299_245, 25.0, z);
-    let expected = c64(-249_015_323_724_302.7, 773_690_601_962_958.2);
-    assert!((actual - expected).norm() <= 4.7e-14 * expected.norm());
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-13,
+        &[(
+            (119.999_999_999_999_99, -0.99, -0.01, -1.000_000_000_000_000_2),
+            0.947_649_170_967_141,
+        )],
+    );
+    let jacobi = |(n, a, b, z)| eval_jacobi(n, a, b, z);
+    xsref::assert_cases(
+        jacobi,
+        3.6e-15,
+        &[(
+            (9.999_999_999_999_998, 9.5, 9.5, c64(-0.95, 0.55)),
+            c64(1_098_810.208_151_795_2, 60_928.450_498_109_64),
+        )],
+    );
+    xsref::assert_cases(
+        jacobi,
+        2.7e-14,
+        &[(
+            (37.999_999_999_999_99, 9.99, 9.99, c64(-1.1, 0.4)),
+            c64(1.977_056_492_742_335_6e16, 1.250_121_959_495_729_4e16),
+        )],
+    );
+    xsref::assert_cases(
+        jacobi,
+        3.15e-16,
+        &[(
+            (8.999_999_999_999_979, 9.5, 9.5, c64(-1.0, 0.6)),
+            c64(-571_675.373_155_559_3, -475_247.527_280_716_9),
+        )],
+    );
+    xsref::assert_cases(
+        jacobi,
+        4.23e-14,
+        &[(
+            (
+                5.364_764_422_583_145,
+                48.351_394_010_299_245,
+                25.0,
+                c64(-0.948_812_747_375_217_9, 0.047_480_210_807_144_36),
+            ),
+            c64(-249_015_323_724_302.7, 773_690_601_962_958.2),
+        )],
+    );
     // Arb at the exact binary64 inputs.
-    let actual = eval_jacobi(10.24, 57.0, 20.0, c64(-0.9958, 0.0061));
-    let expected = c64(-2.266_580_739_418_609_6e27, 3.955_023_101_961_653_5e26);
-    assert!((actual - expected).norm() <= 5e-14 * expected.norm());
+    xsref::assert_cases(
+        jacobi,
+        4.5e-14,
+        &[(
+            (10.24, 57.0, 20.0, c64(-0.9958, 0.0061)),
+            c64(-2.266_580_739_418_609_6e27, 3.955_023_101_961_653_5e26),
+        )],
+    );
 }
 
 #[test]
 fn test_eval_integer_degree_reflection() {
     // the integer degrees use the symmetry for x < 0 (Arb)
-    let actual = [
-        xsf::eval_legendre(742_i32, -1.0),
-        xsf::eval_jacobi(3_i32, 1.0, -0.999_999_999_999_999_8, -0.999_999_999_999_99),
-    ];
-    np_assert_allclose!(actual, [1.0, 1.990_999_957_494_398_3e-14], rtol = 1e-14);
+    xsref::assert_cases(|(n, x)| eval_legendre(n, x), 1e-14, &[((742, -1.0), 1.0)]);
+    let jacobi = |(n, a, b, x)| eval_jacobi(n, a, b, x);
+    xsref::assert_cases(
+        jacobi,
+        1e-14,
+        &[((3, 1.0, -0.999_999_999_999_999_8, -0.999_999_999_999_99), 1.990_999_957_494_398_3e-14)],
+    );
 
     // only for alpha, beta > -1: the recurrence cancels near their negative integers (Arb)
-    let actual = xsf::eval_jacobi(3_i32, 1.0, -1.999_999_999_999_999_8, -0.5);
-    np_assert_allclose!([actual], [-0.218_749_999_999_999_97], rtol = 1e-14);
+    xsref::assert_cases(
+        jacobi,
+        1e-14,
+        &[((3, 1.0, -1.999_999_999_999_999_8, -0.5), -0.218_749_999_999_999_97)],
+    );
 
     // and unless the reflected recurrence is nonfinite (Arb)
-    let actual = xsf::eval_jacobi(2_i32, 1e100, 0.5, -0.5);
-    np_assert_allclose!([actual], [3.125e198], rtol = 1e-14);
+    xsref::assert_cases(jacobi, 1e-14, &[((2, 1e100, 0.5, -0.5), 3.125e198)]);
 }
 
 #[test]
 fn test_eval_jacobi_near_roots() {
     // Arb at the exact binary64 inputs.
-    let p = eval_jacobi(37_i32, -0.3, 6.1, -0.115);
-    let q = xsf::eval_sh_jacobi(29_i32, 0.0, 6.5, 0.4286);
-    np_assert_allclose!(
-        [p, q],
-        [-1.025_892_776_798_645_4e-8, 2.077_363_800_083_366e-8],
-        rtol = 1e-14
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-14,
+        &[((37, -0.3, 6.1, -0.115), -1.025_892_776_798_645_4e-8)],
+    );
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_sh_jacobi(n, a, b, x),
+        1e-14,
+        &[((29, 0.0, 6.5, 0.4286), 2.077_363_800_083_366e-8)],
     );
 }
 
 #[test]
 fn test_eval_integer_degree_below_minus_one() {
     // the recurrence lost all digits or was NaN for alpha or beta below -1 (Arb, or exact)
-    let cases: [(i32, f64, f64, f64, f64); 12] = [
-        // beta < -1 near x = -1
-        (
-            85,
-            0.923_528_596_985_787_5,
-            -20.066_479_948_825_68,
-            -0.999_999_549_074_469_4,
-            -2.169_024_416_715_375e-22,
-        ),
-        // beta < -1 at x = -1
-        (91, 14.9, -13.004_252_634_573_632, -1.0, 1.692_867_567_181_582e-19),
-        // alpha < -1 near x = 1
-        (50, -7.6, 3.3, 0.95, -2.415_984_839_942_639_5e-7),
-        // alpha + beta = -2, where the recurrence divides by 2k + alpha + beta = 0 at k = 1
-        (40, -0.3, -1.7, -1.0, -4.489_754_303_000_653e-4),
-        // alpha + beta = -3, where it divides by k + alpha + beta + 1 = 0 at k = 2
-        (200, 0.5, -3.5, 0.3, 0.020_564_176_834_305_885),
-        // integer beta = -7, where the 2F1 cancels: 16467 / 2^55
-        (8, -2.5, -7.0, -0.9375, 16_467.0 * 2.0_f64.powi(-55)),
-        // integer beta = -2, at the root x = 0
-        (3, 2.0, -2.0, 0.0, 0.0),
-        // integer alpha = -3, where both were NaN: -45 / 256
-        (4, -3.0, 2.0, 0.5, -45.0 / 256.0),
-        // the recurrence away from an endpoint whose exponent is below -1 (exact)
-        (7, 2.0, -2.0, 2.0_f64.powi(-53), 3.122_502_256_758_253_3e-16),
-        (5, -1.0, -1.0, 2.0_f64.powi(-50), 6.661_338_147_750_939e-16),
-        (2, 2.5, -1.5, -0.5, 0.0),
-        (1, 2.0_f64.powi(53), -2.5, -1.0 + 2.0_f64.powi(-53), 2.0),
-    ];
-    np_assert_allclose!(
-        cases.map(|(n, a, b, x, _)| xsf::eval_jacobi(n, a, b, x)),
-        cases.map(|(.., p)| p),
-        rtol = 1e-12
+    xsref::assert_cases(
+        // the sign of a zero is ignored: `-0.0 + 0.0` is `+0.0`
+        |(n, a, b, x)| eval_jacobi(n, a, b, x) + 0.0,
+        1e-12,
+        &[
+            // beta < -1 near x = -1
+            (
+                (85, 0.923_528_596_985_787_5, -20.066_479_948_825_68, -0.999_999_549_074_469_4),
+                -2.169_024_416_715_375e-22,
+            ),
+            // beta < -1 at x = -1
+            ((91, 14.9, -13.004_252_634_573_632, -1.0), 1.692_867_567_181_582e-19),
+            // alpha < -1 near x = 1
+            ((50, -7.6, 3.3, 0.95), -2.415_984_839_942_639_5e-7),
+            // alpha + beta = -2, where the recurrence divides by 2k + alpha + beta = 0 at k = 1
+            ((40, -0.3, -1.7, -1.0), -4.489_754_303_000_653e-4),
+            // alpha + beta = -3, where it divides by k + alpha + beta + 1 = 0 at k = 2
+            ((200, 0.5, -3.5, 0.3), 0.020_564_176_834_305_885),
+            // integer beta = -7, where the 2F1 cancels: 16467 / 2^55
+            ((8, -2.5, -7.0, -0.9375), 16_467.0 * 2.0_f64.powi(-55)),
+            // integer beta = -2, at the root x = 0
+            ((3, 2.0, -2.0, 0.0), 0.0),
+            // integer alpha = -3, where both were NaN: -45 / 256
+            ((4, -3.0, 2.0, 0.5), -45.0 / 256.0),
+            // the recurrence away from an endpoint whose exponent is below -1 (exact)
+            ((7, 2.0, -2.0, 2.0_f64.powi(-53)), 3.122_502_256_758_253_3e-16),
+            ((5, -1.0, -1.0, 2.0_f64.powi(-50)), 6.661_338_147_750_939e-16),
+            ((2, 2.5, -1.5, -0.5), 0.0),
+            ((1, 2.0_f64.powi(53), -2.5, -1.0 + 2.0_f64.powi(-53)), 2.0),
+        ],
     );
 
     // near an endpoint whose exponent is below -1, where the recurrence was already accurate
     // (exact fmpq)
-    let cases: [(i32, f64, f64, f64, f64); 6] = [
-        (10, -2.999_999_988_749_566_5, -7.0, 0.999_999_993_232_022_6, 3.125_120_500_667_126e-11),
-        (18, -15.961_638_268_161_28, -10.0, 0.999_999_997_573_687_2, -1.458_441_313_669_469e-5),
-        (
-            69,
-            -1.000_973_909_359_745_4,
-            -64.0,
-            0.999_999_999_999_978_7,
-            -1.404_873_347_783_695_6e-5,
-        ),
-        (
-            8,
-            -10.725_628_301_220_318,
-            -5.131_978_098_266_71,
-            -0.999_999_999_999_696_9,
-            -4.754_161_641_195_356e-4,
-        ),
-        (26, -24.632_818_425_881_993, -18.0, 2.852_865_821_119_017_7, 11.578_077_486_328_505),
-        (10, -1.0, -10.168_444_857_822_982, -0.005_812_199_767_006_993, 0.023_268_633_162_342_966),
-    ];
-    np_assert_allclose!(
-        cases.map(|(n, a, b, x, _)| xsf::eval_jacobi(n, a, b, x)),
-        cases.map(|(.., p)| p),
-        rtol = 1e-14
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-14,
+        &[
+            (
+                (10, -2.999_999_988_749_566_5, -7.0, 0.999_999_993_232_022_6),
+                3.125_120_500_667_126e-11,
+            ),
+            (
+                (18, -15.961_638_268_161_28, -10.0, 0.999_999_997_573_687_2),
+                -1.458_441_313_669_469e-5,
+            ),
+            (
+                (69, -1.000_973_909_359_745_4, -64.0, 0.999_999_999_999_978_7),
+                -1.404_873_347_783_695_6e-5,
+            ),
+            (
+                (8, -10.725_628_301_220_318, -5.131_978_098_266_71, -0.999_999_999_999_696_9),
+                -4.754_161_641_195_356e-4,
+            ),
+            ((26, -24.632_818_425_881_993, -18.0, 2.852_865_821_119_017_7), 11.578_077_486_328_505),
+            (
+                (10, -1.0, -10.168_444_857_822_982, -0.005_812_199_767_006_993),
+                0.023_268_633_162_342_966,
+            ),
+        ],
     );
 
     // roots of P_2 there, where the 2F1 was NaN or noise (exact fmpq: 0)
@@ -555,47 +641,64 @@ fn test_eval_integer_degree_below_minus_one() {
 fn test_eval_integer_degree_f64() {
     // integer degrees use the integer-degree recurrence, where `hyp2f1` was NaN or cancelled (Arb)
     let x = 1.0 - f64::EPSILON / 2.0; // the largest f64 below 1
-    let actual = [
-        xsf::eval_legendre(1843.0, -0.93),
-        xsf::eval_legendre(10_000.0, x),
-        xsf::eval_jacobi(3569.0, 2.6, 7.6, -0.86),
-        xsf::eval_jacobi(4.0, 1.0, -0.999_999_999_999_999_1, -1.0),
-        xsf::eval_jacobi(3.0, 1.0, -0.999_999_999_999_999_8, -0.999_999_999_999_99),
-        xsf::eval_jacobi(3.0, 1.0, 1e30, 1.0),
-        xsf::eval_jacobi(3.0, 1.0, 1e15, x),
-    ];
-    let desired = [
-        0.010_688_711_712_761_17,
-        0.999_999_994_448_329_8,
-        303.059_497_866_840_5,
-        2.220_446_049_250_316_5e-16,
-        1.990_999_957_494_398_3e-14,
-        4.0,
-        3.673_067_558_944_249_6,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-12);
+    xsref::assert_cases(
+        |(n, x)| eval_legendre(n, x),
+        1e-12,
+        &[((1843.0, -0.93), 0.010_688_711_712_761_17), ((10_000.0, x), 0.999_999_994_448_329_8)],
+    );
+    let jacobi = |(n, a, b, x)| eval_jacobi(n, a, b, x);
+    xsref::assert_cases(
+        jacobi,
+        1e-12,
+        &[
+            ((3569.0, 2.6, 7.6, -0.86), 303.059_497_866_840_5),
+            ((4.0, 1.0, -0.999_999_999_999_999_1, -1.0), 2.220_446_049_250_316_5e-16),
+            (
+                (3.0, 1.0, -0.999_999_999_999_999_8, -0.999_999_999_999_99),
+                1.990_999_957_494_398_3e-14,
+            ),
+            ((3.0, 1.0, 1e30, 1.0), 4.0),
+            ((3.0, 1.0, 1e15, x), 3.673_067_558_944_249_6),
+        ],
+    );
 
     // also for complex z (Arb)
-    let actual = xsf::eval_jacobi(296.0, 7.0, 6.9, c64(0.23, 0.11));
-    let desired = c64(1_666_010_717_672_526.0, -1_439_182_896_291_838.2);
-    np_assert_allclose!([actual], [desired], rtol = 1e-12);
+    let jacobi_complex = |(n, a, b, z)| eval_jacobi(n, a, b, z);
+    xsref::assert_cases(
+        jacobi_complex,
+        1e-12,
+        &[(
+            (296.0, 7.0, 6.9, c64(0.23, 0.11)),
+            c64(1_666_010_717_672_526.0, -1_439_182_896_291_838.2),
+        )],
+    );
 
     // only for alpha, beta > -1: the recurrence cancels near their negative integers (Arb)
-    let actual = [
-        xsf::eval_jacobi(2.0, 1.0, -2.999_999_999_999_999_6, 0.25),
-        xsf::eval_jacobi(3.0, -1.0, -1.999_999_999_999_999_8, -0.5),
-    ];
-    let desired = [2.015_624_999_999_999_6, -0.046_874_999_999_999_965];
-    np_assert_allclose!(actual, desired, rtol = 1e-14);
+    xsref::assert_cases(
+        jacobi,
+        1e-14,
+        &[
+            ((2.0, 1.0, -2.999_999_999_999_999_6, 0.25), 2.015_624_999_999_999_6),
+            ((3.0, -1.0, -1.999_999_999_999_999_8, -0.5), -0.046_874_999_999_999_965),
+        ],
+    );
 
     // the series is used where the reflected recurrence is nonfinite (Arb)
-    let actual = xsf::eval_jacobi(2.0, 1e100, 0.5, -0.999_999_999_999_973_4);
-    np_assert_allclose!([actual], [8.874_685_183_736_382e171], rtol = 1e-14);
+    xsref::assert_cases(
+        jacobi,
+        1e-14,
+        &[((2.0, 1e100, 0.5, -0.999_999_999_999_973_4), 8.874_685_183_736_382e171)],
+    );
 
     // complex z with Re z < 0 is reflected too (Arb)
-    let actual = xsf::eval_jacobi(1.0, 1e100, 0.0, c64(-0.999_999_999_999_999_1, 1e-20));
-    let desired = c64(4.440_892_098_500_626e84, 5e79);
-    np_assert_allclose!([actual], [desired], rtol = 1e-14);
+    xsref::assert_cases(
+        jacobi_complex,
+        1e-14,
+        &[(
+            (1.0, 1e100, 0.0, c64(-0.999_999_999_999_999_1, 1e-20)),
+            c64(4.440_892_098_500_626e84, 5e79),
+        )],
+    );
 }
 
 #[test]
