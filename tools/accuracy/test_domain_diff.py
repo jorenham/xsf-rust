@@ -1,5 +1,6 @@
 import math
 import signal
+import subprocess
 import time
 import unittest
 from argparse import Namespace
@@ -45,6 +46,16 @@ class TestDomainDiff(unittest.TestCase):
                 mock.call.set_affinity(0, {2, 3}),
             ],
         )
+
+    def test_round_seconds_timeout(self) -> None:
+        # a faster time in an incomplete round after `REPEATS` complete ones is dropped
+        complete = [1.0] * domain_diff.REPEATS
+        times = [*complete, *complete, 0.5, subprocess.TimeoutExpired("", 0)]
+        with mock.patch.object(domain_diff, "timed_seconds", side_effect=times):
+            runs = domain_diff.round_seconds(
+                [["base"], ["head"]], "", enough=lambda _: False
+            )
+        self.assertEqual(runs, [complete, complete])
 
     def test_build_inputs_affect_all_specs(self) -> None:
         expected = {s.func for s in specs.SPECS}
