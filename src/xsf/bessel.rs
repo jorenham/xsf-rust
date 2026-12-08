@@ -613,8 +613,9 @@ pub(crate) fn cyl_bessel_ke_f64(v: f64, x: f64) -> f64 {
     }
 }
 
-/// The most orders below `v` at which `cyl_bessel_overflow` starts its recurrence.
+/// The most orders below `v` at which an overflow recurrence starts.
 const MAX_OVERFLOW_RETRY: u8 = 16;
+const OVERFLOW_SEEDS: [u8; 5] = [1, 2, 4, 8, MAX_OVERFLOW_RETRY];
 
 // AMOS overflows above about 1e304; recur from lower orders (DLMF 10.29.1).
 // Unlike in xsf, retry on an infinite wrapper result, try starting more than one order lower,
@@ -624,7 +625,7 @@ fn cyl_bessel_overflow(f: fn(f64, C64) -> C64, c: f64, v: f64, x: f64, res: f64)
         return res;
     }
     let (d, z) = (v.signum(), c64(x, 0.0));
-    for m in [1, 2, 4, 8, MAX_OVERFLOW_RETRY] {
+    for m in OVERFLOW_SEEDS {
         if f64::from(m) >= v.abs() {
             break;
         }
@@ -993,9 +994,10 @@ fn cyl_bessel_je_f64(v: f64, x: f64) -> f64 {
 
 fn cyl_bessel_ye_c64(v: f64, z: C64) -> C64 {
     scaled_bessel(
+        v,
         z,
         c64(-z.im.abs(), 0.0),
-        |kode| cyl_bessel_y_kode(v, z, kode),
+        |order, kode| cyl_bessel_y_kode(order, z, kode),
         || scaled_bessel_y_on_imaginary_axis(v, z).or_else(|| scaled_bessel_from_k(v, z, 0)),
     )
 }
@@ -1045,20 +1047,40 @@ fn cyl_bessel_ye_f64(v: f64, x: f64) -> f64 {
 }
 
 fn scaled_bessel(
+    v: f64,
     z: C64,
     exponent: C64,
-    evaluate: impl Fn(i32) -> C64,
+    evaluate: impl Fn(f64, i32) -> C64,
     recover: impl FnOnce() -> Option<C64>,
 ) -> C64 {
-    let value = evaluate(2);
+    let value = evaluate(v, 2);
     // Unlike in xsf, recover a failed scaled result from the unscaled kernel.
     if value.re.is_nan() && value.im.is_nan() && z.is_finite() && !z.is_real() {
-        rescale_bessel(evaluate(1), exponent)
+        rescale_bessel(evaluate(v, 1), exponent)
             .or_else(recover)
+            .or_else(|| scaled_bessel_from_lower_orders(v, z, |order| evaluate(order, 2)))
             .unwrap_or(value)
     } else {
         value
     }
+}
+
+// Unlike in xsf, recur from lower orders where AMOS overflows (DLMF 10.6.1). Scale the
+// seeds by epsilon so that each component overflows separately.
+#[cold]
+fn scaled_bessel_from_lower_orders(v: f64, z: C64, f: impl Fn(f64) -> C64) -> Option<C64> {
+    let d = v.signum();
+    let h = |k: u8| f(v - f64::from(k) * d) * f64::EPSILON;
+    let (k, mut f1) = OVERFLOW_SEEDS
+        .into_iter()
+        .take_while(|&k| f64::from(k) < v.abs())
+        .map(|k| (k, h(k)))
+        .find(|(_, f1)| f1.is_finite())?;
+    let mut f0 = h(k + 1);
+    for j in (1..=k).rev() {
+        (f0, f1) = (f1, 2.0 * (v - f64::from(j) * d) / z * f1 - f0);
+    }
+    f1.is_finite().then(|| f1 / f64::EPSILON)
 }
 
 #[cold]
@@ -1089,9 +1111,10 @@ fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
         return value;
     }
     scaled_bessel(
+        v,
         z,
         c64(sign * z.im, -sign * z.re),
-        |kode| cyl_hankel_c64(v, z, kode, m, v.abs()),
+        |order, kode| cyl_hankel_c64(order, z, kode, m, v.abs()),
         || {
             if sign * z.im < 0.0 {
                 // Unlike in xsf, recover a failed damped Hankel value on the imaginary axis.
@@ -2848,7 +2871,7 @@ pub fn hankel_1<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 ///
 /// Corresponds to [`scipy.special.hankel1e`][h1ve].
 ///
-/// For nonreal arguments, both overflowing components may be returned as signed infinities.
+/// For nonreal arguments, each overflowing component may be returned as a signed infinity.
 ///
 /// [h1ve]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.hankel1e.html
 ///
@@ -2892,7 +2915,7 @@ pub(crate) fn hankel_2_with_max_order(v: f64, z: Complex<f64>, max_order: f64) -
 ///
 /// Corresponds to [`scipy.special.hankel2e`][h2ve].
 ///
-/// For nonreal arguments, both overflowing components may be returned as signed infinities.
+/// For nonreal arguments, each overflowing component may be returned as a signed infinity.
 ///
 /// [h2ve]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.hankel2e.html
 ///
