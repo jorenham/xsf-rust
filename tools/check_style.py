@@ -29,7 +29,7 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-from git_helpers import DIFF, RAW, hunks, raw_changes, run_git
+from git_helpers import DIFF, RAW, git_text, hunks, raw_changes
 
 MAX_COLUMNS = 100
 MAX_REST = 20
@@ -46,11 +46,6 @@ NOT_ONLY_NAN = re.compile(r"!|&&|\|\||==|\s[<>]")
 LITERAL_OR_COMMENT = re.compile(
     r'b?r(#*)".*?"\1|b?"(?:\\.|[^"\\])*"|b?\'(?:\\[^\']+|[^\'\\])\'|(//.*)'
 )
-
-
-def git(*args: str, check: bool = True) -> str:
-    # decoded without universal newlines: git numbers lines by `\n` alone
-    return run_git(*args, check=check).decode(errors="replace")
 
 
 def code(line: str) -> str:
@@ -193,25 +188,25 @@ def findings(path: str, lines: list[str], added: set[int]) -> Iterator[tuple[int
 def changed_files(args: list[str]) -> Iterator[tuple[str, list[str], set[int]]]:
     """`(path, lines, added line indices)` of the `.rs` files to check."""
     if args == ["--all"]:
-        for path in git("ls-files", "-z", "*.rs").split("\0")[:-1]:
+        for path in git_text("ls-files", "-z", "*.rs").split("\0")[:-1]:
             lines = Path(path).read_text(newline="").split("\n")
             yield path, lines, set(range(len(lines)))
         return
-    if not args and git("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False):
+    if not args and git_text("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False):
         return  # we rebase instead of merging
     revision = f"{args[0]}...HEAD" if args else "--cached"
-    raw = git(*RAW, "-M", "--diff-filter=AMR", revision)
+    raw = git_text(*RAW, "-M", "--diff-filter=AMR", revision)
     for old, new, status, path in raw_changes(raw):
         if not path.endswith(".rs"):
             continue
-        text = git("cat-file", "blob", new)
+        text = git_text("cat-file", "blob", new)
         if "\0" in text:
             continue  # binary
         lines = text.split("\n")
         if status == "A":
             added = set(range(len(lines)))
         else:
-            diff = hunks(git(*DIFF, old, new))
+            diff = hunks(git_text(*DIFF, old, new))
             added = {line.no - 1 for hunk in diff for line in hunk.added}
         if added:
             yield path, lines, added

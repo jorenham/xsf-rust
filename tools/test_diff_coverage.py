@@ -72,7 +72,7 @@ class TestDiffCoverage(unittest.TestCase):
         self.assertIn("no files in src/", stderr.getvalue())
 
     def test_src_diff_renames(self) -> None:
-        git = d.git
+        git = d.git_text
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
             git("init", "-q")
             Path("src").mkdir()
@@ -87,7 +87,7 @@ class TestDiffCoverage(unittest.TestCase):
         self.assertEqual(added, {"src/b.rs": {10: "fn g() {}"}})
 
     def test_src_diff_paths(self) -> None:
-        git = d.git
+        git = d.git_text
         # a space before `b/`, a quoted path, and a context line between merged hunks
         paths = ["src/a b/c.rs", 'src/"d".rs']
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
