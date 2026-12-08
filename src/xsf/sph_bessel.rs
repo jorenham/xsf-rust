@@ -268,6 +268,16 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
     f_m - np1(n) * f_n / x
 }
 
+/// `i^p z`
+fn mul_i_pow(p: i64, z: C64) -> C64 {
+    match p.rem_euclid(4) {
+        1 => c64(-z.im, z.re),
+        2 => -z,
+        3 => c64(z.im, -z.re),
+        _ => z,
+    }
+}
+
 /// `std::sqrt(M_PI_2 / z)` for complex `z`
 fn sqrt_pi_2_div(z: C64) -> C64 {
     (FRAC_PI_2 / z).sqrt()
@@ -324,13 +334,7 @@ fn sph_bessel_tiny_overflow(n: i64, z: C64, m: i32, s: f64) -> Option<(C64, C64)
     // For an imaginary dominant component, rotate back by (-i)^p.
     let signs = |p, weight| {
         let re = neg_if_odd(if a < 0.0 { p } else { 0 }, f64::INFINITY.copysign(weight));
-        let im = re * t.signum();
-        match if imaginary { p % 4 } else { 0 } {
-            1 => c64(im, -re),
-            2 => c64(-re, -im),
-            3 => c64(-im, re),
-            _ => c64(re, im),
-        }
+        mul_i_pow(if imaginary { -p } else { 0 }, c64(re, re * t.signum()))
     };
     Some((signs(p, s), signs(p + 1, -s)))
 }
@@ -338,8 +342,7 @@ fn sph_bessel_tiny_overflow(n: i64, z: C64, m: i32, s: f64) -> Option<(C64, C64)
 /// `(f_n(z), f_n'(z))` for complex `z` where AMOS overflows or fails, by the upward recurrence
 /// `f_(k+1) = (2k + 1) f_k / z + s f_(k-1)` from `g_k = z exp(x) f_k` at `k = -1, 0`, and
 /// `f_n' = -s f_(n-1) - (n + 1) f_n / z`, for `j_n` and `y_n` (`s = -1`, `x = -|Im z|`, DLMF
-/// 10.51.1 and 10.51.2), and `k_n` (`s = 1`, `x = Re z`) and `(-1)^n i_n` (`s = 1`,
-/// `x = -|Re z|`, DLMF 10.51.4 and 10.51.5).
+/// 10.51.1 and 10.51.2) and `k_n` (`s = 1`, `x = Re z`, DLMF 10.51.4 and 10.51.5).
 ///
 /// `None` unless `0 <= n <= N_MAX`, `z` is finite and nonzero, and the rounding errors grow by at
 /// most `GROWTH_MAX`, about `exp(min(-2x, n (n + 1) / |z|))` (a measured heuristic), as the other
@@ -757,29 +760,16 @@ fn sph_bessel_y_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
     }
 }
 
-/// `sin z` and `cos z` times `exp(-|Im z|)`, as they overflow for `|Im z| > 710`
-fn sin_cos_scaled(z: C64) -> (C64, C64) {
-    let (y, (sin_x, cos_x)) = (z.im.abs(), z.re.sin_cos());
-    // `cosh(y) exp(-|y|)` and `sinh(y) exp(-|y|)`
-    let (ch, sh) = ((1.0 + (-2.0 * y).exp()) / 2.0, (-(-2.0 * y).exp_m1() / 2.0).copysign(z.im));
-    (c64(sin_x * ch, cos_x * sh), c64(cos_x * ch, -sin_x * sh))
-}
-
 /// [`sph_bessel_overflow`] of `j_n` from `j_(-1) = -y_0` and `j_0`, or of `y_n` from
 /// `y_(-1) = j_0` and `y_0`
 fn sph_bessel_jy_overflow<const J: bool>(n: i64, z: C64) -> Option<(C64, C64)> {
-    let (sin_z, cos_z) = sin_cos_scaled(z);
+    // `sin z` and `cos z` times `exp(-|y|)`, as they overflow for `|y| > 710`
+    let (y, (sin_x, cos_x)) = (z.im.abs(), z.re.sin_cos());
+    // `cosh(y) exp(-|y|)` and `sinh(y) exp(-|y|)`
+    let (ch, sh) = ((1.0 + (-2.0 * y).exp()) / 2.0, (-(-2.0 * y).exp_m1() / 2.0).copysign(z.im));
+    let (sin_z, cos_z) = (c64(sin_x * ch, cos_x * sh), c64(cos_x * ch, -sin_x * sh));
     let (g_m1, g_0) = if J { (cos_z, sin_z) } else { (sin_z, -cos_z) };
-    sph_bessel_overflow(n, z, z.norm(), -1.0, g_m1, g_0, -z.im.abs())
-}
-
-/// [`sph_bessel_overflow`] of `i_n = (-1)^n u_n`, from `u_(-1) = -i_(-1)` and `u_0 = i_0`
-fn sph_bessel_i_overflow(n: i64, z: C64) -> Option<(C64, C64)> {
-    // `sin(i z) = i sinh z` and `cos(i z) = cosh z`
-    let (sin_iz, cosh_z) = sin_cos_scaled(c64(-z.im, z.re));
-    let sinh_z = c64(sin_iz.im, -sin_iz.re);
-    let (f, df) = sph_bessel_overflow(n, z, z.norm(), 1.0, -cosh_z, sinh_z, -z.re.abs())?;
-    Some((neg_if_odd(n, f), neg_if_odd(n, df)))
+    sph_bessel_overflow(n, z, z.norm(), -1.0, g_m1, g_0, -y)
 }
 
 fn sph_bessel_y_jac_f64(n: i64, x: f64) -> f64 {
@@ -865,9 +855,9 @@ fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
     } else if z.is_real() && z.re < 0.0 {
         // i_n(-z) = (-1)^n * i_n(z); see sph_bessel_j note above.
         neg_if_odd(n, sph_bessel_i_c64(n, c64(-z.re, 0.0)))
-    } else if z.is_finite() && z.norm() > AMOS_MAX_ORDER {
-        // Unlike in xsf, recur upward beyond the AMOS argument limit.
-        sph_bessel_i_overflow(n, z).map_or(C64::NAN, |f| f.0)
+    } else if z.norm() > AMOS_MAX_ORDER {
+        // Unlike in xsf, use i_n(z) = i^-n j_n(iz) (DLMF 10.47.12) beyond the AMOS argument limit.
+        mul_i_pow(-n, sph_bessel_j_c64(n, mul_i_pow(1, z)))
     } else {
         sqrt_pi_2_div(z) * cyl_bessel_i_c64(half(n), z)
     }
@@ -885,12 +875,8 @@ fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
     if n == 0 {
         sph_bessel_i_c64(1, z)
     } else if z.is_finite() && z.norm() > AMOS_MAX_ORDER {
-        // Unlike in xsf, recur upward beyond the AMOS argument limit.
-        match sph_bessel_i_overflow(n, z) {
-            Some((_, df)) if z.is_real() => c64(df.re, 0.0),
-            Some((_, df)) => df,
-            None => C64::NAN,
-        }
+        // Unlike in xsf, use i_n'(z) = i^(1-n) j_n'(iz) beyond the AMOS argument limit.
+        mul_i_pow(1 - n, sph_bessel_j_jac_c64(n, mul_i_pow(1, z)))
     } else if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
         res
     } else {
