@@ -326,13 +326,19 @@ fn pfq_normal_next(a: &[f64], b: &[f64], n: f64, z: f64, term: f64, checked: boo
 /// `pfq_next` from the mantissas and exponents of its factors, as an intermediate product or
 /// quotient can over- or underflow where `t_{n+1}` is normal; `None` if `t_{n+1}` is not normal
 /// either
+#[inline]
+fn pfq_rescaled_next<T: SeriesReal>(a: &[f64], b: &[f64], n: f64, z: f64, term: T) -> Option<T> {
+    let rescaled = pfq_scaled_term(a, b, n, z, term);
+    is_normal(rescaled).then_some(rescaled)
+}
+
+/// The rescaled term before testing normality, also used to recognize underflow at unity.
 #[cold]
 #[inline(never)]
-fn pfq_rescaled_next<T: SeriesReal>(a: &[f64], b: &[f64], n: f64, z: f64, term: T) -> Option<T> {
+fn pfq_scaled_term<T: SeriesReal>(a: &[f64], b: &[f64], n: f64, z: f64, term: T) -> T {
     let (ratio, e) = pfq_frexp_ratio::<T>(a, b, n);
     let ((zm, ze), (tm, te)) = (frexp_f64(z), term.frexp());
-    let rescaled = ldexp_i64(tm * (ratio * T::from_f64(zm)), e + i64::from(ze + te));
-    is_normal(rescaled).then_some(rescaled)
+    ldexp_i64(tm * (ratio * T::from_f64(zm)), e + i64::from(ze + te))
 }
 
 /// The terms `t_1, t_2, ...` of the series after `t_0 = 1`, in the arithmetic of `T`
@@ -505,12 +511,14 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
 
     let (s, c) = endpoint_coefficients(a, b);
     // Two dyadic prefixes must reach the quadratic scale of the gamma-ratio corrections.
-    let start = a.iter().chain(b).fold(s * s + 1.0, |v, x| v + x * x);
+    // At 1, the exact Gauss kernels and the tail error check allow earlier prefixes.
+    let start = if z == 1.0 { 1.0 } else { s * s + 1.0 };
+    let start = a.iter().chain(b).fold(start, |v, x| v + x * x);
     let exponent = super::sum_dd(b) - super::sum_dd(a) + 1.0;
-    let gap = (exponent - 1.0).hi;
-    let size = a.iter().chain(b).map(|v| v.abs()).sum::<f64>();
-    let drift = (a.len() + b.len() + 2) as f64 * Dd::EPSILON * (size + 1.0);
-    (2.0 * start <= f64::from(LAST_PREFIX) && (z != 1.0 || gap > drift)).then_some(())?;
+    if z == 1.0 {
+        return pfq_endpoint_at_one(a, b, s, &c, start, (exponent - 1.0).hi);
+    }
+    (2.0 * start <= f64::from(LAST_PREFIX)).then_some(())?;
 
     let checked = pfq_extreme(a, b);
     let (mut sum, mut term, mut abs_sum) = (Dd::ZERO, Dd::ONE, 0.0);
@@ -526,12 +534,7 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
 
         let n = f64::from(n);
         let (correction, tail_error) = endpoint_tail(n, s, &c, term.hi, |j| {
-            let (g, err) = if z == 1.0 {
-                let gap = gap + j as f64;
-                (1.0 + n / gap, drift / (gap - drift))
-            } else {
-                crate::ext::hyp2f1_recur(1.0, n, exponent + n + j as f64, z)?.to_f64()
-            };
+            let (g, err) = crate::ext::hyp2f1_recur(1.0, n, exponent + n + j as f64, z)?.to_f64();
             (g >= 1.0).then_some((g, err))
         })?;
         let y = (sum + correction).hi;
@@ -539,6 +542,78 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         let err = rounding + tail_error + (y - previous).abs();
         let estimate = Estimate::absolute((y, err + f64::EPSILON * y.abs()));
 
+        if estimate.is_accurate() {
+            return Some(estimate);
+        }
+        previous = y;
+    }
+    None
+}
+
+#[cold]
+#[inline(never)]
+fn pfq_endpoint_at_one(
+    a: &[f64],
+    b: &[f64],
+    s: f64,
+    c: &[f64; ENDPOINT_ORDER + 1],
+    start: f64,
+    gap: f64,
+) -> Option<Estimate> {
+    // Empirical work cap for the longer dyadic prefixes at unity.
+    const LAST_PREFIX: u32 = 1 << 16;
+
+    let size = a.iter().chain(b).map(|v| v.abs()).sum::<f64>();
+    let drift = (a.len() + b.len() + 2) as f64 * Dd::EPSILON * (size + 1.0);
+    (2.0 * start <= f64::from(LAST_PREFIX) && gap > drift).then_some(())?;
+
+    let checked = pfq_extreme(a, b);
+    let ratio_eps = pfq_ratio_roundings(a, b) * Dd::EPSILON;
+    let (mut sum, mut term) = (Dd::ZERO, Dd::ONE);
+    let mut prefix_rounding = 0.0;
+    let mut previous = f64::INFINITY;
+    for n in 1..=LAST_PREFIX {
+        let k = f64::from(n - 1);
+        sum = sum + term;
+        // The k ratios in t_k add k * roundings * eps |t_k|, and each addition 4 eps |s_k|.
+        prefix_rounding += (k * ratio_eps) * term.hi.abs() + (4.0 * Dd::EPSILON) * sum.hi.abs();
+        let ratio = pfq_ratio::<Dd>(a, b, k, checked);
+        // A nonnormal ratio can yield infinity even when the rescaled term underflows.
+        let next = if is_normal(ratio) {
+            term * ratio
+        } else {
+            pfq_scaled_term(a, b, k, 1.0, term)
+        };
+        if !is_normal(next) {
+            let n = f64::from(n);
+            (next.hi.abs() < Dd::MIN_POSITIVE && n > pfq_settled(a, b)).then_some(())?;
+            return with_sorted_parameters(a, b, |up, low| {
+                zip(up, with_one(low))
+                    .all(|(&ai, bj)| ai <= bj)
+                    .then_some(())?;
+                // With a_i <= b_i (including 1), the inverse ratio at k >= n is at least
+                // 1 + (gap + 1) / (k + max(a)). Sum the resulting Gauss majorant from n.
+                let tail = pfq_underflow_bound(term, 1.0).hi * (1.0 + (n + up[0]) / (gap - drift));
+                let y = sum.hi;
+                let err = prefix_rounding + tail + f64::EPSILON * y.abs();
+                let estimate = Estimate::absolute((y, err));
+                estimate.is_accurate().then_some(estimate)
+            });
+        }
+        term = next;
+        if n < N || !n.is_power_of_two() || f64::from(n) < start {
+            continue;
+        }
+
+        let n = f64::from(n);
+        let (correction, tail_error) = endpoint_tail(n, s, c, term.hi, |j| {
+            let gap = gap + j as f64;
+            Some((1.0 + n / gap, drift / (gap - drift)))
+        })?;
+        let y = (sum + correction).hi;
+        let rounding = prefix_rounding + (n * ratio_eps) * correction.abs();
+        let err = rounding + tail_error + (y - previous).abs();
+        let estimate = Estimate::absolute((y, err + f64::EPSILON * y.abs()));
         if estimate.is_accurate() {
             return Some(estimate);
         }
@@ -876,11 +951,16 @@ pub(super) fn pfq_overflow(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
 
 /// `pfq_series` after sorting the parameters, which tightens `pfq_ratio_bound`
 pub(super) fn pfq_series_sorted(a: &[f64], b: &[f64], z: f64) -> Estimate {
+    with_sorted_parameters(a, b, |a, b| pfq_series(a, b, z))
+}
+
+#[inline]
+fn with_sorted_parameters<R>(a: &[f64], b: &[f64], f: impl FnOnce(&[f64], &[f64]) -> R) -> R {
     let (mut a_s, mut b_s) = (Scratch::new(a.len(), 0.0), Scratch::new(b.len(), 0.0));
     let (a, b) = (a_s.fill(a.len(), a.iter().copied()), b_s.fill(b.len(), b.iter().copied()));
     sort_descending(a);
     sort_descending(b);
-    pfq_series(a, b, z)
+    f(a, b)
 }
 
 #[cfg(test)]

@@ -513,10 +513,12 @@ fn test_hyp3f2_positive_integer_shift_at_one() {
     xsref::assert_cases(hyp3f2_and_hyppfq, 1e-13, &[((a, b, 1.0), 3.410_937_780_168_550_5)]);
     // A difference that rounds to 4 but is not integral.
     let (a, b) = ([1.0, 0.75, 4.0], [2.0_f64.powi(-55), 10.0]);
-    assert!(hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0).is_nan());
+    xsref::assert_nan(hyp3f2_at, &[(a, b, 1.0)]);
     xsref::assert_cases(hyppfq_at, 1e-13, &[((&a, &b, 1.0), 3.918_615_005_147_226e16)]);
+    let (a, b) = ([1.0, 3.25, 58.0], [2.0, 100.0]);
+    xsref::assert_nan(hyp3f2_at, &[(a, b, 1.0)]);
+    xsref::assert_cases(hyppfq_at, 1e-13, &[((&a, &b, 1.0), 4.824_556_671_331_086)]);
     for (a, b, z) in [
-        ([1.0, 3.25, 58.0], [2.0, 100.0], 1.0),
         ([1.0, 2.0_f64.powi(1022), 5.0], [4.0, 2.0_f64.powi(1023)], 1.0),
         ([1.0, 14.0, 14.0], [12.0, 20.0], 1.0_f64.next_down()),
     ] {
@@ -2474,8 +2476,40 @@ fn test_hyppfq_at_one() {
             ((&[1.0, 0.25, 0.25], &[1.25; 2], 1.0), 1.074_833_072_156_694_4),
             ((&a, &[1.25, 2.25, 4.501], 1.0), 1_722.752_462_321_898_4),
             ((&[1.0, 3.5, 6.5, 0.75], &[2.5, 5.5, 3.751], 1.0), 264.251_066_774_334_07),
+            // Large excess (#3526) and cancellation (#3527), from r_hyppfq's Arb tail.
+            ((&[-30.05, -28.05, 0.5708], &[2.681, 23.77], 1.0), 162_418.025_673_686_5),
+            (
+                (&[-14.87, -13.87, -9.102, -12.61], &[22.14, 24.35, -9.744], 1.0),
+                0.007_448_935_299_077_74,
+            ),
+            (
+                (&[-32.51, -30.51, -5.211, 11.61, 14.44], &[12.4, 6.88, 3.474, 24.13], 1.0),
+                -33_282.204_436_795_7,
+            ),
+            ((&[-34.89, -1.276, 0.6528], &[0.006_919, -10.48], 1.0), -281.936_843_829_949),
+            // The terms underflow after settlement, with a_i <= b_i for the sorted pairs.
+            ((&[-72.5, -74.5, -11.5], &[4.0, 1.125], 1.0), 3.286_446_952_758_461_4e28),
+            // Each partial sum is finite, but summing their unscaled magnitudes overflows.
+            ((&[0.375, -2.14, -3.15, -7.12], &[2.0, 2.1, 1e-306], 1.0), 3.715_054_504_387_745e305),
         ],
     );
+    // Rescaled ratios can underflow on the first step, too. The paired bound includes n!.
+    let tiny = DENORM_MIN;
+    let b = [2.0, 4.0];
+    let a = [tiny, 0.25, 1.0_f64.next_down()];
+    xsref::assert_cases(hyppfq_at, 0.0, &[((&a, &b, 1.0), 1.0)]);
+    let a = [tiny, 1.0_f64.next_up(), 1.25];
+    let b = [0.125, 5.0];
+    assert_eq!(hyppfq(a, b, 1.0), None);
+    let a = [tiny, 0.25, (-1.0_f64).next_down()];
+    assert_eq!(hyppfq(a, [2.0, 4.0], 1.0), None);
+    // A rescaled term can also overflow.
+    let a = [0.375, -2.14, -3.15, -7.12];
+    assert_eq!(hyppfq(a, [2.0, 2.1, 3.125e-309], 1.0), None);
+    // Cancellation still prevents an accurate estimate at the last dyadic prefix.
+    let a = [1.514, 0.066, 0.319, -53.28, 0.496, 16.216, -0.967, -13.875];
+    let b = [-1.099, 0.664, -0.003, -15.843, -0.037, -24.889, -0.015];
+    assert_eq!(hyppfq(a, b, 1.0), None);
     // sum(b) - sum(a) = 2^-99 - 254 2^-200 > 0 is within the rounding errors of the sums
     let pow2 = |n| 2.0_f64.powi(n);
     let mut a = vec![0.5, 0.5, pow2(-54), pow2(-54), pow2(-99)];
