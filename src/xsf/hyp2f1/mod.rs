@@ -758,15 +758,33 @@ fn cancellation_norm(term: C64) -> f64 {
     }
 }
 
+/// The first index past which the terms of the Maclaurin series of F(α, β; γ; w) decrease for
+/// each `[α, β, γ]`, capped at `HYP2F1_MAXITER`
+//
+// Past the zeros of all factors of the term ratio |w| |(k + α)(k + β) / ((k + 1)(k + γ))|, it is
+// at least 1 only up to the larger root of |w| (k + α)(k + β) - (k + 1)(k + γ), as |w| < 1.
+fn growth_end(params: [[f64; 3]; 2], w: C64) -> u64 {
+    let w_abs = w.norm();
+    let ends = params.into_iter().flat_map(|[alpha, beta, gamma]| {
+        let p1 = w_abs * (alpha + beta) - 1.0 - gamma;
+        let p0 = w_abs * alpha * beta - gamma;
+        let root = (p1 + (p1 * p1 + 4.0 * (1.0 - w_abs) * p0).sqrt()) / (2.0 * (1.0 - w_abs));
+        [-alpha, -beta, -gamma, root]
+    });
+    // (f64::max skips a NaN root of a negative discriminant)
+    (ends.fold(0.0, f64::max).floor() + 1.0).min(HYP2F1_MAXITER as f64) as u64
+}
+
 /// `series_eval_cancellation` of the sums of the pairs of terms, but with both their norms in the
-/// cancellation if `pairs`, and where only a small term k >= `head` ends the sum. On exhaustion of
-/// the term limit, flagged, return the sum at the first small term, or NaN if there is none.
+/// cancellation if `pairs`, and where only a small term k >= `head` ends the sum. Flagged, return
+/// the sum at the first small term instead if the later terms change it by at most twice their
+/// estimated roundoff, or on exhaustion of the term limit (NaN if there is no small term).
 fn series_eval_pairs(
     mut g: impl FnMut() -> (C64, C64),
     pairs: bool,
     head: u64,
 ) -> (Cancelled, bool) {
-    let (mut sum, mut abs_sum, mut early) = (C64::ZERO, 0.0, None);
+    let (mut sum, mut abs_sum, mut early) = (C64::ZERO, 0.0, None::<Cancelled>);
     for k in 0..HYP2F1_MAXITER {
         let (first, second) = g();
         let term = first + second;
@@ -787,7 +805,11 @@ fn series_eval_pairs(
                 cancellation: cancellation(abs_sum, sum),
             };
             if k >= head {
-                return (result, false);
+                let error = f64::EPSILON * abs_sum;
+                return match early {
+                    Some(early) if (sum - early.value).norm() <= 2.0 * error => (early, true),
+                    _ => (result, false),
+                };
             }
             early.get_or_insert(result);
         }
@@ -3387,17 +3409,11 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     }
     // Unlike in xsf, count both term norms when a is near b.
     let near = (a - b).abs() < TRANSFORM2_POLE_OFFSET;
-    let m = (a - b).abs().round();
-    let near_integer = ((a - b).abs() - m).abs() < TRANSFORM2_POLE_OFFSET;
-    // Unlike in xsf, prefer convergence at or after m, where the poles first align, and keep
-    // the first earlier sum that passed as a fallback.
-    let head = if near_integer && m < HYP2F1_MAXITER as f64 {
-        m as u64
-    } else {
-        0
-    };
     let pow = prepare_cpow(-z, Some(z_abs));
     let w = 1.0 / z;
+    // Unlike in xsf, sum past the last growing term, unless no later sum passes or the later terms
+    // change the first one that passed by at most their roundoff.
+    let head = growth_end([[a, a - c + 1.0, a - b + 1.0], [b, b - c + 1.0, b - a + 1.0]], w);
     let (ca, cb) = (c - a, c - b);
     let ga = four_gammas(c, b - a, b, ca);
     let gb = four_gammas(c, a - b, a, cb);
@@ -3422,6 +3438,7 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         let eb = euler_gamma(b - a, ca, b, ga);
         let factors = [pow(a - c) * ea, pow(b - c) * eb];
         let g = hyp2f1_transform2_euler_generator(a, b, c, w, factors);
+        let head = growth_end([[ca, 1.0 - a, b - a + 1.0], [cb, 1.0 - b, a - b + 1.0]], w);
         let euler_series = hyp2f1_transform2_pick(series_eval_pairs(g, near, head).0, euler_paired);
         if euler_series.cancellation < series.cancellation {
             series = times_euler_power(a, b, c, z, euler_series).unwrap_or(series);
@@ -3470,8 +3487,9 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // Unlike in xsf, also try the paired 1 - z series if the 1/z series cancel.
     let w = 1.0 - z;
     let value = hyp2f1_near_balance_retry(a, b, c, w, value, series.cancellation, z.re > 1.0);
-    // Unlike in xsf, check a surviving early partial sum with the convergent 1 - z connection.
-    if exhausted
+    // Unlike in xsf, check a surviving early or lossy partial sum with the convergent 1 - z
+    // connection.
+    if (exhausted || unpaired.is_lossy())
         && value == unpaired.value
         && w.norm() < 1.0
         && let Some(check) = hyp2f1_transform1_offset::<false>([a, b, c], w)
