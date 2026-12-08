@@ -97,3 +97,12 @@ def test_section_group(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(sys, "argv", ["accuracy.py", "--section", title])
         with pytest.raises(SystemExit):
             accuracy.main()
+
+
+def test_domain_pretty_indexed_runs() -> None:
+    names = ["a1", "a2", "a3", "a4", "b1", "b2", "b3", "z"]
+    domain = specs.Domain(*[specs.U(-10, 10)] * 7, specs.U(-1, 1))
+    assert domain.pretty(names) == (
+        "a\u2081,\u00a0\u2026,\u00a0a\u2084,\u00a0b\u2081,\u00a0b\u2082,\u00a0b\u2083"
+        "\u00a0\u2208\u00a0[\u221210, 10]<br>z\u00a0\u2208\u00a0[\u22121, 1]"
+    )

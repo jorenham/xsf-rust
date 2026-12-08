@@ -2,7 +2,7 @@
 
 Where [`hyppfq`](https://docs.rs/xsf/latest/xsf/fn.hyppfq.html) returns `None`, and its relative
 error versus the references of [`docs/accuracy.md`](accuracy.md) elsewhere, for $`p \le 4`$ and
-$`q \le 3`$.
+$`q \le 3`$, and in the last row for $`p = q + 1`$ with $`4 \le q \le 7`$.
 
 | axis | values                                                                                                                               |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------ |

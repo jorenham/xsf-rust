@@ -22,8 +22,9 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import cache
-from itertools import accumulate, islice, product
+from itertools import accumulate, groupby, islice, product
 from random import Random
+from string import digits
 from types import FunctionType, SimpleNamespace
 from typing import Any, ClassVar, Final, Protocol, override
 
@@ -70,15 +71,8 @@ GREEK = {
     "nu": "\u03bd",
     "alpha": "\u03b1",
     "beta": "\u03b2",
-    "a1": "a\u2081",
-    "a2": "a\u2082",
-    "a3": "a\u2083",
-    "a4": "a\u2084",
-    "a5": "a\u2085",
-    "b1": "b\u2081",
-    "b2": "b\u2082",
-    "b3": "b\u2083",
-    "b4": "b\u2084",
+    # (a_1, ..., a_9 and b_1, ..., b_9, with subscript digits)
+    **{f"{v}{k}": f"{v}{chr(0x2080 + k)}" for v in "ab" for k in range(1, 10)},
     **{
         arg: f"{part}\u00a0{var}"
         for (real, imag), var in COMPLEX_ARG_PAIRS.items()
@@ -100,6 +94,16 @@ def _var(argname: str) -> str:
     """The argument of a real or imaginary part, e.g. "z" for "re" (Re z), or "" if real."""
     name = GREEK.get(argname, argname)
     return name[3:] if name.startswith(("Re\u00a0", "Im\u00a0")) else ""
+
+
+def _pretty_names(names: list[str]) -> str:
+    """The names, with each run of four or more indexed arguments (a1, a2, ...) shortened to its
+    first and last name around an ellipsis."""
+    labels: list[str] = []
+    for _, group in groupby(names, key=lambda a: a.rstrip(digits)):
+        run = [GREEK.get(a, a) for a in group]
+        labels += [run[0], ELLIPSIS, run[-1]] if len(run) > 3 else run
+    return ", ".join(labels)
 
 
 def wrap(s: str) -> str:
@@ -398,7 +402,7 @@ class Domain:
                 groups.append(([a], d))
         return wrap(
             ", ".join(
-                nobreak(", ".join(GREEK.get(a, a) for a in names), IN, d.pretty())
+                nobreak(_pretty_names(names), IN, d.pretty())
                 + (" (log)" if _is_log(d) else "")
                 for names, d in groups
             )
@@ -9107,6 +9111,8 @@ add(
 for name, args in [
     ("hyppfq#4f3", "a1 a2 a3 a4 b1 b2 b3 z"),
     ("hyppfq#5f4", "a1 a2 a3 a4 a5 b1 b2 b3 b4 z"),
+    ("hyppfq#6f5", "a1 a2 a3 a4 a5 a6 b1 b2 b3 b4 b5 z"),
+    ("hyppfq#8f7", "a1 a2 a3 a4 a5 a6 a7 a8 b1 b2 b3 b4 b5 b6 b7 z"),
 ]:
     params = len(args.split()) - 1
     add(
