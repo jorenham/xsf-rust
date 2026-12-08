@@ -3858,7 +3858,7 @@ def r_stdtr(v, t):
 
 
 def _arb_2f1_beta(a, b, x):
-    """2F1(a + b, 1; a + 1; x) for 0 <= x <= 1/2, whose positive term ratios
+    """2F1(a + b, 1; a + 1; x) for 0 <= x < 1, whose positive term ratios
     x (a + b + n) / (a + 1 + n) tend monotonically to x, so the larger of the next ratio and x
     bounds them all."""
     s = term = flint.arb(1)
@@ -3873,6 +3873,13 @@ def _arb_2f1_beta(a, b, x):
             return s + flint.arb(0, rest.upper())
 
 
+def _arb_2f1_beta_terms(a, b, x, x1):
+    """About how many terms `_arb_2f1_beta(a, b, x)` sums, with x1 = 1 - x: up to the largest,
+    where the ratios fall to 1, and then at most those of a geometric tail with ratio
+    x <= e^-x1."""
+    return ((x * b - x1 * a - 1).max(0) + flint.ctx.prec * flint.arb(2).log()) / x1
+
+
 def _arb_ncfdtr_series(a, b, nc, x, k=0):
     """`_ncfdtr_series` in Arb, summed down to j = 0, with a bound of the rest of the upward sum:
     past term j > lam - k - 1, the Poisson weights shrink by factors of at most
@@ -3885,13 +3892,16 @@ def _arb_ncfdtr_series(a, b, nc, x, k=0):
     w0 = ((j0 + k) * lam.log() - lam - (j0 + k + 1).lgamma()).exp() if lam != 0 else 1
     lbeta = c0.lgamma() + d.lgamma() - (c0 + d).lgamma()
     t0 = (c0 * y.log() + d * z.log() - c0.log() - lbeta).exp()
-    # I_y(c, d) = t0 2F1(c + d, 1; c + 1; y) (DLMF 8.17.8) and 1 - I_z(d, c), in the smaller of
-    # y and z
-    if y < z:
+    # I_y(c, d) = t0 2F1(c + d, 1; c + 1; y) (DLMF 8.17.8) and 1 - I_z(d, c), whichever series
+    # is shorter
+    if _arb_2f1_beta_terms(c0, d, y, z) < _arb_2f1_beta_terms(d, c0, z, y):
         i0 = t0 * _arb_2f1_beta(c0, d, y)
     else:
         i0 = 1 - t0 * c0 / d * _arb_2f1_beta(d, c0, z)
     s = w0 * i0
+    if not s.is_finite():
+        # (fails `_arb_ball`, which retries at a higher precision)
+        return s
     w, i, c, t, j = w0, i0, c0, t0, j0
     while j > 0:
         t *= c / (y * (c + d - 1))
