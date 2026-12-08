@@ -742,11 +742,14 @@ def compare(
             "NaN -> None": nan_to_none,
             "no ref": noref,
         }
-        for i in sorted({i for v in labels.values() for i in v}):
+        notes: dict[int, list[str]] = {}
+        for label, ids in labels.items():
+            for i in ids:
+                notes.setdefault(i, []).append(label)
+        for i, note in sorted(notes.items()):
             show = [fuzz_diff.show_value(y) for y in (b[i], h[i])]
             eb, eh = errs.get(i, (math.nan, math.inf))
             ref = json.dumps(known[i][0]) if i in known else "-"
-            note = ", ".join(k for k, v in labels.items() if i in v)
             cols = [
                 spec.name,
                 desc,
@@ -755,7 +758,7 @@ def compare(
                 ref,
                 fmt(eb),
                 fmt(eh),
-                note,
+                ", ".join(note),
             ]
             flagged.append((eh, "\t".join(cols)))
     return Comparison(rows, flagged, failed, inconclusive, slow)
