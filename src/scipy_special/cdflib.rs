@@ -9,7 +9,7 @@
 
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 
-use crate::ext::quadpack::{quad, quad_unimodal};
+use crate::ext::quadpack::quad_unimodal;
 use crate::ext::{exp_rounded, ln_abs_gamma_ratio_dd, ln_dd};
 use crate::utils::{DENORM_MIN, EPSILON_SQ, SQRT_FRAC_2_PI, SQRT_PI, exp_remainder_coeffs, pow2};
 use crate::xsf::cephes::dd_real::{
@@ -1851,8 +1851,6 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
 // Gil, Segura and Temme (arXiv:2306.06681), Eq. 3.11, with u = √(y * τ). The lower tail is
 // exp(-λ)/π times the integral of exp(-λ*u^2) / ((1+r+r/u^2)^a * (1+u^2)).
 fn nct_mixed_quad(df: f64, nc: f64, t: f64) -> Option<f64> {
-    const EPSREL: f64 = 2e-14; // above quad's 50 eps floor
-
     let n = nc.abs();
     // log(1+r) >= log(2)*min(r,1), so the lower tail is at most exp(-bound/2)/2.
     let bound = n * n + LN_2 * df.min(t * t);
@@ -1878,75 +1876,143 @@ fn nct_mixed_quad(df: f64, nc: f64, t: f64) -> Option<f64> {
     let den = r + (r + 1.0) * h;
     let shift = lambda + beta + a * ln_dd(den / h);
     let k = (r / den).hi;
-    let integrand = |w: f64| {
-        let d = w - h;
-        (-a).mul_add((-k * (d / w)).ln_1p(), -beta.hi * d / h).exp()
-    };
-    let s = h.sqrt().max(1.0 / (1.0 + n));
-    let integral = nct_mixed_trapezoid(df, s, h, integrand).unwrap_or_else(|| {
-        // Split at s and map each side to [0, 1] with u = s*z^4 and u = s/z.
-        let below = |z: f64| {
-            let z2 = z * z;
-            let w = (s * z2 * z2).powi(2);
-            integrand(w) * (4.0 * s * z2 * z / (1.0 + w))
-        };
-        let above = |z: f64| integrand((s / z).powi(2)) * (s / (s * s + z * z));
-        let lo = quad(below, 0.0, 1.0, 0.0, EPSREL).0;
-        let hi = quad(above, 0.0, 1.0, EPSREL * lo, EPSREL).0;
-        Dd::new(lo) + hi
-    });
+    let integral = nct_mixed_trapezoid(a, y, lambda.hi, h, k, beta.hi);
     let p = (-shift).exp() * (integral * FRAC_2_PI_DD.mul_pwr2(0.5));
     p.hi.is_normal()
         .then(|| if nc < 0.0 { (1.0 - p).hi } else { p.hi })
 }
 
-// On log(u) = x ± i*π/6, put v = |u|/√2. The Gaussian has the
-// same modulus as at v. The denominator factors have moduli at least
-// 1+v^2 and (1+r+r/v^2)/4 before exponentiation. Thus each strip edge
-// has L1 norm at most √2*2^df times the real integral.
-fn nct_mixed_trapezoid(df: f64, s: f64, h: f64, f: impl Fn(f64) -> f64) -> Option<Dd> {
-    const PANELS: f64 = 16.0;
-    const STEP: f64 = LN_2 / PANELS;
-    // Skip slow left tails, which decay as u^(df+1).
-    const MIN_DF: f64 = 5.0;
-    // Require 2^(df+2) / expm1(π^2/(3*step)) < 2^-53.
-    const MAX_DF: f64 = PI * PI / (3.0 * STEP * LN_2) - f64::MANTISSA_DIGITS as f64 - 2.0;
-    if !(MIN_DF..=MAX_DF).contains(&df) {
-        return None;
-    }
-    let nodes: [_; PANELS as usize - 1] =
-        core::array::from_fn(|i| ((i + 1) as f64 / PANELS).exp2());
-    let mut sum = Dd::new(f(s * s) * (s / (1.0 + s * s)));
-    for right in [true, false] {
-        let mut edge = s;
-        loop {
-            let next = if right { edge * 2.0 } else { edge * 0.5 };
-            let base = edge.min(next);
-            for &v in &nodes {
-                let u = base * v;
-                let w = u * u;
-                sum = sum + f(w) * (u / (1.0 + w));
-            }
-            edge = next;
-            let w = edge * edge;
-            let value = f(w);
-            sum = sum + value * (edge / (1.0 + w));
-            // Outside the mode the omitted geometric sums, times STEP, are
-            // bounded by u*f on the left and f/u on the right. Across the
-            // mode f <= 1 still gives the left bound u.
-            let bound = if right {
-                value / edge
-            } else if w < h {
-                edge * value
-            } else {
-                edge
-            };
-            if bound <= f64::EPSILON * STEP * sum.hi {
+// The trapezoidal rule in x = ln(u/√h). With v = u^2 = h*e^(2x), ρ = r/(1+r) and ζ = ρ/v, the
+// integrand is proportional to F(x) = u * (1+ζ)^-a * exp(-λ*v) / (1+v), which is log-concave.
+fn nct_mixed_trapezoid(a: f64, rho: f64, lambda: f64, h: f64, k: f64, beta: f64) -> Dd {
+    // the error budget of each truncated side, relative to the integral
+    const TRUNCATION: f64 = f64::EPSILON / 8.0;
+    let step = nct_mixed_step(a, rho, lambda, h, beta);
+    // Sum the left side from a Taylor series once its radius R = v/NCT_TAYLOR_RATIO is at most
+    // half of min(ρ, 1, 1/λ).
+    let v_tail = 0.5 * NCT_TAYLOR_RATIO * rho.min(1.0).min(1.0 / lambda);
+    let s = h.sqrt();
+    // F scaled by its exponential factor at x = 0, and v
+    let node = |x: f64| {
+        // e = w - 1 and m = 1/w - 1 with w = e^(2x), without cancellation
+        let g = (2.0 * x.abs()).exp_m1();
+        let (e, m, v) = if x < 0.0 {
+            (-g / (1.0 + g), g, h / (1.0 + g))
+        } else {
+            (g, -g / (1.0 + g), h * (1.0 + g))
+        };
+        ((x + (-a).mul_add((k * m).ln_1p(), -beta * e)).exp() * (s / (1.0 + v)), v)
+    };
+    let f0 = node(0.0).0;
+    let mut sum = Dd::new(f0);
+    for dir in [1.0, -1.0] {
+        let mut prev = f0;
+        for j in 1_u32.. {
+            let (f, v) = node(dir * f64::from(j) * step);
+            sum = sum + f;
+            // As F is log-concave, the remaining nodes decrease at least as fast as f / prev.
+            if !(f >= prev || f * f > TRUNCATION * sum.hi * (prev - f)) {
                 break;
             }
+            if dir < 0.0 && v <= v_tail {
+                sum =
+                    sum + f * nct_mixed_left_tail(a, rho, lambda, step, v, TRUNCATION * sum.hi / f);
+                break;
+            }
+            prev = f;
         }
     }
-    Some(sum * STEP)
+    sum * step
+}
+
+// A step with a trapezoidal error of at most ε/4 of the integral: for d < π/4, the error is at
+// most 2/expm1(2πd/step) times the largest L1 norm of F on x + iy, |y| < d (Trefethen and
+// Weideman 2014, Theorem 5.1). Both bounds of that norm, relative to the integral, use
+// |1+v*e^(2iy)| >= (1+v)*cos(y), |exp(-λ*u^2)| = exp(-λ*v) * exp(λ*(1 - cos(2y))*v), and
+// 2(λ-c) E[v] <= 1 + 2a E[ζ/(1+ζ)] under F*exp(c*v), from integrating by parts.
+fn nct_mixed_step(a: f64, rho: f64, lambda: f64, h: f64, beta: f64) -> f64 {
+    const TOLERANCE: f64 = f64::EPSILON / 4.0;
+    // ln(2/TOLERANCE)
+    const LN_RATIO: f64 = (f64::MANTISSA_DIGITS + 2) as f64 * LN_2;
+    // Split where aζ = K = 2λh + 4, as aζ/(1+ζ) = λh at x = 0. K >= 4 keeps the decay rates
+    // left of the split positive.
+    const SPLIT_OFFSET: f64 = 4.0;
+    // For a norm bound exp(c*d^2), the step 2πd / (c*d^2 + LN_RATIO) is largest at
+    // tan(2d) ~ 2d = 2*sqrt(LN_RATIO/c), and d stays below π/4.
+    let strip = |c: f64| {
+        let tan_2d_sq = 4.0 * LN_RATIO / c;
+        let cos_2d = (1.0 + tan_2d_sq).sqrt().recip();
+        (0.5 * tan_2d_sq.sqrt().atan(), cos_2d, (0.5 + 0.5 * cos_2d).sqrt())
+    };
+    let step = |d: f64, ln_norm: f64| 2.0 * PI * d / (2.0 * ln_norm.exp() / TOLERANCE).ln_1p();
+    // With |1+ζ*e^(-2iy)| >= (1+ζ)*cos(y) and a E[ζ/(1+ζ)] <= a, the norm is at most
+    // cos(d)^-(a+1) * cos(2d)^-(a+1/2), about exp((5a+3)/2 * d^2).
+    let (d, cos_2d, cos_d) = strip(2.5 * a + 1.5);
+    let global = step(d, -(a + 1.0) * cos_d.ln() - (a + 0.5) * cos_2d.ln());
+
+    // Split at x0 < 0, where ζ0 = K/a <= 1. Right of x0, |1+ζ*e^(-2iy)|^-a <= (1+ζ)^-a *
+    // exp(2Kτ), τ = tan(d)^2, and a E[ζ/(1+ζ)] <= K + left_mean. Left of x0, the bounds decay
+    // geometrically from F(x0), which log-concavity bounds by the integral (see `left_peak`).
+    let zeta_h = rho / h;
+    let big_k = 2.0 * beta + SPLIT_OFFSET;
+    let zeta0 = big_k / a;
+    if !(zeta_h < zeta0 && zeta0 <= 1.0) {
+        return global;
+    }
+    // about exp((4K+3/2) * d^2)
+    let (d, cos_2d, cos_d) = strip(4.0 * big_k + 1.5);
+    let tau = (1.0 - cos_2d) / (1.0 + cos_2d);
+    let x0 = 0.5 * (zeta_h / zeta0).ln();
+    let v0 = rho / zeta0;
+    // ln(F(0)/F(x0))
+    let ln_r = -x0 + a * (zeta0.ln_1p() - zeta_h.ln_1p())
+        - lambda * (h - v0)
+        - ((1.0 + h) / (1.0 + v0)).ln();
+    // F(x0) * exp(λ*v0) relative to the integral, which is at least |x0| times the logarithmic
+    // mean of F(x0) and F(0)
+    let left_peak = (lambda * v0).exp() * ln_r / (-x0 * ln_r.exp_m1());
+    // |F| left of x0, with |1+ζ*e^(-2iy)| >= 1 + ζ*cos(2d), at rate 2k_c - 1 in x
+    let k_c = big_k * cos_2d / (1.0 + zeta0 * cos_2d);
+    let left = left_peak * (a * (zeta0.ln_1p() - (zeta0 * cos_2d).ln_1p())).exp()
+        / (cos_d * (2.0 * k_c - 1.0));
+    // a E[ζ/(1+ζ)] left of x0, bounding F*ζ*exp(c*v) by F*ζ*exp(λ*v), which decays at rate
+    // 2K/(1+ζ0) - 3 in x
+    let left_mean = left_peak * big_k / (2.0 * big_k / (1.0 + zeta0) - 3.0);
+    let right = (2.0 * tau * big_k - (0.5 + big_k + left_mean) * cos_2d.ln()).exp() / cos_d;
+    global.max(step(d, (right + left).ln()))
+}
+
+// The ratio v/R of the Taylor remainder bound in `nct_mixed_left_tail`, 3 bits per term.
+const NCT_TAYLOR_RATIO: f64 = 0.125;
+
+// The sum of F(x - j*step) / F(x) over j >= 1, where F is proportional to u^(2a+1) * K(v) with
+// K(v) = (1+v/ρ)^-a * exp(-λv) / (1+v).
+fn nct_mixed_left_tail(a: f64, rho: f64, lambda: f64, step: f64, v: f64, tol: f64) -> f64 {
+    // (ρ+v)(1+v) K' = q(v) K gives a recurrence for the Taylor terms t_n = c_n v^n.
+    let q = [-(a + rho + lambda * rho), -(a + 1.0 + lambda * (1.0 + rho)), -lambda];
+    // K(-v) has the coefficients |c_n|, so the remainder after t_n is at most
+    // K(-R) * NCT_TAYLOR_RATIO^(n+1) / (1 - NCT_TAYLOR_RATIO) times the largest geometric sum.
+    let radius = v / NCT_TAYLOR_RATIO;
+    let ratio = (-(2.0 * a + 1.0) * step).exp();
+    let mut bound = (1.0 - radius / rho).powf(-a) * (lambda * radius).exp()
+        / ((1.0 - radius) * (1.0 - NCT_TAYLOR_RATIO))
+        * (ratio / (1.0 - ratio));
+    let decay = (-2.0 * step).exp();
+    let k_v = (-a * (v / rho).ln_1p() - lambda * v).exp() / (1.0 + v);
+    let (mut geometric, mut terms, mut tail) = (ratio, [0.0, 0.0, 1.0], 0.0);
+    for n in 0_u32.. {
+        let [t2, t1, t0] = terms;
+        tail += t0 * geometric / (1.0 - geometric);
+        bound *= NCT_TAYLOR_RATIO;
+        if bound <= tol * k_v {
+            break;
+        }
+        let n = f64::from(n);
+        let next = (q[0] - (1.0 + rho) * n) * t0 + (q[1] - (n - 1.0)) * v * t1 + q[2] * v * v * t2;
+        terms = [t1, t0, next * v / (rho * (n + 1.0))];
+        geometric *= decay;
+    }
+    tail / k_v
 }
 
 // Keep the normal tail and both integrals above underflow until the final sum.
