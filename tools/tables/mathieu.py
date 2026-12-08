@@ -183,14 +183,12 @@ def radial2_residual(odd: int) -> Callable[[mp.mpf, mp.mpf, mp.mpf], mp.mpf]:
     `specs._mathieu_radial`, relative to the reference or its scale."""
 
     def residual(m: mp.mpf, q: mp.mpf, x: mp.mpf) -> mp.mpf:
-        y1, y2 = (
-            [value(radial(odd, kind, d)(m, q, x)) for d in (False, True)]
-            for kind in (1, 2)
-        )
+        y1 = [value(radial(odd, 1, d)(m, q, x)) for d in (False, True)]
+        refs = [radial(odd, 2, d)(m, q, x) for d in (False, True)]
+        y2 = [value(ref) for ref in refs]
         errors = [abs((y1[0] * y2[1] - y1[1] * y2[0]) * mp.pi / 2 - 1)]
         if x < 0:
-            for d in (False, True):
-                ref = radial(odd, 2, d)(m, q, x)
+            for d, ref in zip((False, True), refs, strict=True):
                 y, scale = ref if isinstance(ref, tuple) else (ref, abs(ref))
                 direct = specs._mathieu_radial(odd, 2, m, q, x, d)
                 errors.append(abs(value(direct) - y) / scale)
