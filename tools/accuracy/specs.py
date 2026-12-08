@@ -1199,7 +1199,8 @@ def _arb_ball(f, args, bits, guard=0):
     while prec <= 2**14:
         with flint.ctx.workprec(prec):
             y = f(*map(flint.arb, args))
-        if y.rel_accuracy_bits() >= bits:
+        # (Arb reports the most accurate bits for exact infinities)
+        if y.is_finite() and y.rel_accuracy_bits() >= bits:
             return y
         prec *= 2
     raise NoConvergence
@@ -3857,20 +3858,28 @@ def r_stdtr(v, t):
         return tail if t < 0 else 1 - tail
 
 
+# more terms than the reference domains need by far, so a too slow series fails instead
+_ARB_2F1_BETA_MAX_TERMS = 10**5
+
+
 def _arb_2f1_beta(a, b, x):
     """2F1(a + b, 1; a + 1; x) for 0 <= x < 1, whose positive term ratios
     x (a + b + n) / (a + 1 + n) tend monotonically to x, so the larger of the next ratio and x
-    bounds them all."""
+    bounds them all. NaN if x is not certainly below 1 or the series needs too many terms, which
+    fails `_arb_ball`, so that it retries at a higher precision."""
+    if not x < 1:
+        return flint.arb("nan")
     s = term = flint.arb(1)
     tol = flint.arb(2) ** -flint.ctx.prec
     n = 0
-    while True:
+    while n < _ARB_2F1_BETA_MAX_TERMS:
         term *= x * (a + b + n) / (a + 1 + n)
         s += term
         n += 1
         r = (x * (a + b + n) / (a + 1 + n)).max(x)
         if r < 1 and (rest := term * r / (1 - r)) < tol * s:
             return s + flint.arb(0, rest.upper())
+    return flint.arb("nan")
 
 
 def _arb_2f1_beta_terms(a, b, x, x1):
