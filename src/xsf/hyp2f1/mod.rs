@@ -2924,17 +2924,13 @@ fn offset_series<const DD: bool>(
     })
 }
 
-// Keep the phase of the integer power near the cut.
-fn offset_power(w: C64, m: f64, delta: f64) -> (C64, C64) {
-    (w.ln() * delta, w.powi(m as i32))
-}
-
 fn hyp2f1_transform1_offset<const DD: bool>([a, b, c]: [f64; 3], w: C64) -> Option<Estimate> {
     let [a, b, c] = [a.min(b), a.max(b), c].map(Dd::new);
     let d = c - a - b;
     let m = d.hi.round();
     let delta = (d - m).hi;
-    let (log_power, integer) = offset_power(w, m, delta);
+    // Keep the phase of the integer power near the cut.
+    let (log_power, integer) = (w.ln() * delta, w.powi(m as i32));
     // Unlike in xsf, split off the half turn of w < 0 so that neither component leaks.
     let times_fraction = |integer: C64| {
         if DD {
@@ -2995,7 +2991,7 @@ fn near_integer_connection(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C
     let limit = (SERIES_RETRY_MAXITER as f64 - m - shifts(lo) - shifts(hi)) as u64;
     let remaining = limit.saturating_sub(k.ceil() as u64);
     (cap.powi(remaining as i32) < f64::EPSILON * limit as f64).then_some(())?;
-    let (log_power, integer) = offset_power(w, m, t);
+    let (log_power, integer) = (w.ln() * t, w.powi(m as i32));
     let power = integer * log_power.exp();
     let real_phase = w.is_real()
         || (w.re == 0.0 && m % 2.0 == 0.0)
