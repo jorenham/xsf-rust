@@ -2226,12 +2226,26 @@ fn hyp2f1_negative_excess(
     let mut d2 = hyp2f1_impl(a, b, e, x, call.child());
     let mut d1 = hyp2f1_impl(a, b, e + 1.0, x, call.child());
     let q = a + b + 1.0;
-    for _ in 0..aid {
-        let r = e - 1.0;
-        let y = (e * (r - (2.0 * e - q) * x) * d2 + (e - a) * (e - b) * x * d1) / (e * r * s);
+    // Unlike in xsf, propagate an estimate of the seeds' rounding and return the finite trial if
+    // its error estimate is smaller.
+    let (mut err2, mut err1) = (MACHEP * d2.abs(), MACHEP * d1.abs());
+    let ab1 = a.abs() + b.abs() + 1.0;
+    // Unlike in xsf, `r` is `c` plus its offset, not `e - 1`, as the rounding of `c + aid` is
+    // amplified where `r` is near zero.
+    for i in (0..aid).rev() {
+        let r = c + f64::from(i);
+        let den = e * r * s;
+        let next = (e * (r - (2.0 * e - q) * x) * d2 + (e - a) * (e - b) * x * d1) / den;
+        let w2 = e.abs() * (r.abs() + (2.0 * e.abs() + ab1) * x.abs());
+        let w1 = (e.abs() + a.abs()) * (e.abs() + b.abs()) * x.abs();
+        let err = (w2 * err2 + w1 * err1) / den.abs();
         e = r;
         d1 = d2;
-        d2 = y;
+        d2 = next;
+        (err1, err2) = (err2, err);
+    }
+    if y.is_finite() && err_full < err2 / d2.abs() {
+        return y;
     }
     d2 // goto hypdon
 }
