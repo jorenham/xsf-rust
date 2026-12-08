@@ -3722,26 +3722,24 @@ fn test_hyp2f1_f64_large_parameters() {
 fn test_hyp2f1_f64_large_parameters_symmetric() {
     // unlike in xsf: the backward recurrence in c, for b near a negative integer. With a and b
     // swapped, these were 7.3575092e-14, NaN and -6.95925e-24 (Arb)
-    let args = [
-        (36.0, -104.0 - 9e-7, 0.0074, 0.66),
-        (61.0, -193.0 - 2.8e-7, 0.000_107, 0.64),
-        (59.0, -173.0 - 7.6e-9, 0.0274, 0.64),
-    ];
-    let desired =
-        [7.357_509_219_073_461e-14, -1.626_123_558_941_129_7e-26, -6.960_243_881_349_578e-24];
-    for ((a, b, c, x), y) in args.into_iter().zip(desired) {
-        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
-        np_assert_allclose!(actual, [y, y], rtol = 1e-12);
-        assert_eq!(actual[0].to_bits(), actual[1].to_bits());
+    for (input, expected) in [
+        ((36.0, -104.0 - 9e-7, 0.0074, 0.66), 7.357_509_219_073_461e-14),
+        ((61.0, -193.0 - 2.8e-7, 0.000_107, 0.64), -1.626_123_558_941_129_7e-26),
+        ((59.0, -173.0 - 7.6e-9, 0.0274, 0.64), -6.960_243_881_349_578e-24),
+    ] {
+        let actual = both_orders(hyp2f1)(input);
+        xsref::assert_close(actual, [expected; 2], 1e-12, input);
+        assert_eq!(actual[0].to_bits(), actual[1].to_bits(), "{input:?}");
     }
 
     // and in both orders, but less accurate, where xsf gives -3.75e-33 and 2.99e12 (Arb)
-    let args = [(-206.0 + 5.2e-7, 47.0, 3.6e-7, 0.72), (142.0, -372.0 + 9.1e-5, 2.1e-6, 0.86)];
-    let desired = [-6.514_961_820_519_327e-38, 7.812_813_451_522_689e-90];
-    for ((a, b, c, x), y) in args.into_iter().zip(desired) {
-        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
-        np_assert_allclose!(actual, [y, y], rtol = 1e-10);
-        assert_eq!(actual[0].to_bits(), actual[1].to_bits());
+    for (input, expected) in [
+        ((-206.0 + 5.2e-7, 47.0, 3.6e-7, 0.72), -6.514_961_820_519_327e-38),
+        ((142.0, -372.0 + 9.1e-5, 2.1e-6, 0.86), 7.812_813_451_522_689e-90),
+    ] {
+        let actual = both_orders(hyp2f1)(input);
+        xsref::assert_close(actual, [expected; 2], 1e-10, input);
+        assert_eq!(actual[0].to_bits(), actual[1].to_bits(), "{input:?}");
     }
 }
 
@@ -3750,31 +3748,22 @@ fn test_hyp2f1_f64_large_integer_a_near_integer_b() {
     // unlike in xsf: the 1 - x transformation, for an integer a > 0, where one of its terms is a
     // polynomial. These were 1.7143275e-23, NaN, -1.87323e-22, NaN and NaN, where xsf gives
     // 3.28e21, 7.58e22, 8.07e91, -2.43e20 and 1.04e33 (Arb).
-    let args = [
-        (94.0, -172.000_005_2, 0.000_69, 0.796),
-        (144.0, -307.0 - 3.2e-8, 1.07, 0.83),
-        (107.0, -144.0 - 7.3e-6, 0.145, 0.945),
-        (85.0, -171.999_998, 0.0369, 0.8847),
-        (100.0, -185.000_000_01, 0.0018, 0.866),
-    ];
-    let desired = [
-        1.714_327_734_183_920_2e-23,
-        -2.798_543_910_807_295e-65,
-        -1.871_761_033_753_452_6e-22,
-        -4.884_956_947_532_335e-39,
-        1.330_815_061_015_127_8e-34,
-    ];
-    for ((a, b, c, x), y) in args.into_iter().zip(desired) {
-        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
-        np_assert_allclose!(actual, [y, y], rtol = 1e-13);
-        assert_eq!(actual[0].to_bits(), actual[1].to_bits());
+    for (input, expected) in [
+        ((94.0, -172.000_005_2, 0.000_69, 0.796), 1.714_327_734_183_920_2e-23),
+        ((144.0, -307.0 - 3.2e-8, 1.07, 0.83), -2.798_543_910_807_295e-65),
+        ((107.0, -144.0 - 7.3e-6, 0.145, 0.945), -1.871_761_033_753_452_6e-22),
+        ((85.0, -171.999_998, 0.0369, 0.8847), -4.884_956_947_532_335e-39),
+        ((100.0, -185.000_000_01, 0.0018, 0.866), 1.330_815_061_015_127_8e-34),
+    ] {
+        let actual = both_orders(hyp2f1)(input);
+        xsref::assert_close(actual, [expected; 2], 1e-13, input);
+        assert_eq!(actual[0].to_bits(), actual[1].to_bits(), "{input:?}");
     }
 
     // but not at the cost of the other forms, whose bounds can be smaller where the two terms of
     // the transformation cancel, e.g. for x < -1 (Arb; xsf gives NaN)
-    let (a, b, c, x) = (194.001, 350.0, 55.065, -5.0);
-    let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
-    np_assert_allclose!(actual, [-9.278_721_967_709_765e-268; 2], rtol = 1e-12);
+    let input = (194.001, 350.0, 55.065, -5.0);
+    xsref::assert_close(both_orders(hyp2f1)(input), [-9.278_721_967_709_765e-268; 2], 1e-12, input);
 }
 
 #[test]
@@ -3783,30 +3772,19 @@ fn test_hyp2f1_f64_large_parameters_near_log_case() {
     // integer, where their two terms cancel. These were NaN, NaN, NaN, 4688.54, 2.89638e-42,
     // -2.16715878e-48, -1.88005587e-30 and NaN, where xsf gives NaN, NaN, NaN, 4.84e3, 1.03e-31,
     // 5.88e-38, -1.88005587e-30 and NaN (Arb).
-    let args = [
-        (1.07, 3.07 + 2.5e-13, 251.94, -524_766.9),
-        (79.25, 85.25 + 4e-12, -27.19, -411.2),
-        (-312.005, 9.5, -302.505 - 6e-14, 0.999_97),
-        (47.25, 1.5, 48.75 - 2.5e-11, 0.999_999_98),
-        (53.75, 27.75 - 3.5e-11, 0.22, -10.4),
-        (-68.75, 107.26, 50.51 + 3.6e-11, 0.9976),
-        (115.25, -73.5, 40.75 + 1.8e-6, 0.9998),
-        (46.25, 76.25 + 5e-5, -300.6, -145.7),
-    ];
-    let desired = [
-        0.000_131_036_002_073_166_09,
-        3.918_853_590_964_261e-188,
-        -1.038_538_785_178_233_9e19,
-        4_688.172_838_647_12,
-        2.896_395_178_110_93e-42,
-        -2.167_158_642_601_661_3e-48,
-        -1.880_055_697_263_691_3e-30,
-        5.591_540_566_735_008e-62,
-    ];
-    for ((a, b, c, x), y) in args.into_iter().zip(desired) {
-        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
-        np_assert_allclose!(actual, [y, y], rtol = 1e-13);
-        assert_eq!(actual[0].to_bits(), actual[1].to_bits());
+    for (input, expected) in [
+        ((1.07, 3.07 + 2.5e-13, 251.94, -524_766.9), 0.000_131_036_002_073_166_09),
+        ((79.25, 85.25 + 4e-12, -27.19, -411.2), 3.918_853_590_964_261e-188),
+        ((-312.005, 9.5, -302.505 - 6e-14, 0.999_97), -1.038_538_785_178_233_9e19),
+        ((47.25, 1.5, 48.75 - 2.5e-11, 0.999_999_98), 4_688.172_838_647_12),
+        ((53.75, 27.75 - 3.5e-11, 0.22, -10.4), 2.896_395_178_110_93e-42),
+        ((-68.75, 107.26, 50.51 + 3.6e-11, 0.9976), -2.167_158_642_601_661_3e-48),
+        ((115.25, -73.5, 40.75 + 1.8e-6, 0.9998), -1.880_055_697_263_691_3e-30),
+        ((46.25, 76.25 + 5e-5, -300.6, -145.7), 5.591_540_566_735_008e-62),
+    ] {
+        let actual = both_orders(hyp2f1)(input);
+        xsref::assert_close(actual, [expected; 2], 1e-13, input);
+        assert_eq!(actual[0].to_bits(), actual[1].to_bits(), "{input:?}");
     }
 }
 
@@ -3816,51 +3794,37 @@ fn test_hyp2f1_f64_small_parameters_near_log_case() {
     // x < -2) within 1e-3 of an integer. The first four were NaN, where xsf gives 2.27784513,
     // 4247.41591, -1673017043.2 and 12.27095. The others were -9.186935e-4, 1.31533e19, -883812,
     // 1.3971776e-3 and -64173143.8372, as in xsf except for its 1.31530e19 and -64179200 (Arb).
-    let args = [
-        (0.5, 0.25, 0.750_000_001, 0.999),
-        (0.5, 2.5, 1.999_999_999_99, 0.9999),
-        (0.5, -1.5, -0.999_999_999, 0.999),
-        (0.5, 7.5, 7.999_999_999_99, 0.9999),
-        (-8.75, 8.875, 2.125_000_01, 0.985),
-        (-7.5, -7.500_000_000_01, 5.5, -1000.0),
-        (-2.5, -2.500_000_000_01, 5.5, -1000.0),
-        (1.5, 1.499_999_999_99, 5.5, -1000.0),
-        (-9.25, -9.249_999_999_99, 0.75, -6.5),
-    ];
-    let desired = [
-        2.277_844_918_975_149_3,
-        4_247.415_771_798_882,
-        -1_673_017_343.073_581,
-        12.271_558_655_659_248,
-        -9.192_870_681_661_742e-4,
-        1.314_998_615_206_617_7e19,
-        -883_900.539_293_860_8,
-        1.397_157_529_639_970_1e-3,
-        -64_173_143.838_225_69,
-    ];
-    for ((a, b, c, x), y) in args.into_iter().zip(desired) {
-        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
-        np_assert_allclose!(actual, [y, y], rtol = 1e-14);
-    }
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        1e-14,
+        &[
+            ((0.5, 0.25, 0.750_000_001, 0.999), [2.277_844_918_975_149_3; 2]),
+            ((0.5, 2.5, 1.999_999_999_99, 0.9999), [4_247.415_771_798_882; 2]),
+            ((0.5, -1.5, -0.999_999_999, 0.999), [-1_673_017_343.073_581; 2]),
+            ((0.5, 7.5, 7.999_999_999_99, 0.9999), [12.271_558_655_659_248; 2]),
+            ((-8.75, 8.875, 2.125_000_01, 0.985), [-9.192_870_681_661_742e-4; 2]),
+            ((-7.5, -7.500_000_000_01, 5.5, -1000.0), [1.314_998_615_206_617_7e19; 2]),
+            ((-2.5, -2.500_000_000_01, 5.5, -1000.0), [-883_900.539_293_860_8; 2]),
+            ((1.5, 1.499_999_999_99, 5.5, -1000.0), [1.397_157_529_639_970_1e-3; 2]),
+            ((-9.25, -9.249_999_999_99, 0.75, -6.5), [-64_173_143.838_225_69; 2]),
+        ],
+    );
 }
 
 #[test]
 fn test_hyp2f1_f64_near_log_case_subnormal() {
     // b - a or c - a - b within a subnormal of an integer, where that distance underflows in the
     // combined form of `hyp2f1_recur`. Unlike in xsf, the first two aren't NaN (Arb).
-    let args = [
-        (5.4e-323, 7.0, -210.3, -12_265.5),
-        (2.0, 3.5e-323, 275.9, -114_255.8),
-        (4.535e-320, 155.75, 158.75, 0.999_987_6),
-        (1.859_931_117e-315, -79.875, -78.875, 0.999_998_1),
-    ];
-    for (a, b, c, x) in args {
-        np_assert_allclose!(
-            [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)],
-            [1.0; 2],
-            rtol = 1e-12
-        );
-    }
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        1e-12,
+        &[
+            ((5.4e-323, 7.0, -210.3, -12_265.5), [1.0; 2]),
+            ((2.0, 3.5e-323, 275.9, -114_255.8), [1.0; 2]),
+            ((4.535e-320, 155.75, 158.75, 0.999_987_6), [1.0; 2]),
+            ((1.859_931_117e-315, -79.875, -78.875, 0.999_998_1), [1.0; 2]),
+        ],
+    );
 }
 
 #[test]
@@ -3869,30 +3833,28 @@ fn test_hyp2f1_f64_euler_less_accurate() {
     // `hyp2f1_recur` shows its result to be less accurate, or it is NaN. These were -1.74008243e44,
     // 9.2789205253e35, 1.41743332e52, 1.02457247e39, NaN and NaN, where xsf gives 2.11e75,
     // 9.27905840e35, 1.60e95, -3.41e97, NaN and NaN (Arb; the last is -2.8e-380).
-    let actual = [
-        xsf::hyp2f1(149.0, -58.0 - 1.1e-7, 7.3e-7, 0.87),
-        xsf::hyp2f1(189.0, -34.0 - 1.1e-8, 1.4e-7, 0.603),
-        xsf::hyp2f1(185.0, -72.0 - 1.8e-9, 7.1e-7, 0.862),
-        xsf::hyp2f1(136.0, -67.0 - 4.1e-7, 9.55e-5, 0.925),
-        xsf::hyp2f1(9.25, 18.25 - 7.5e-8, -200.97, -90.43),
-        xsf::hyp2f1(241.75, 220.75 + 2.65e-9, -3.67, -46.87),
-    ];
-    let desired = [
-        -1.740_082_505_618_863_8e44,
-        9.278_920_509_129_896e35,
-        1.417_433_100_506_847_6e52,
-        1.024_572_396_591_105_2e39,
-        -3.130_221_533_372_943e-5,
-        -0.0,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-12);
+    xsref::assert_cases(
+        hyp2f1,
+        1e-12,
+        &[
+            ((149.0, -58.0 - 1.1e-7, 7.3e-7, 0.87), -1.740_082_505_618_863_8e44),
+            ((189.0, -34.0 - 1.1e-8, 1.4e-7, 0.603), 9.278_920_509_129_896e35),
+            ((185.0, -72.0 - 1.8e-9, 7.1e-7, 0.862), 1.417_433_100_506_847_6e52),
+            ((136.0, -67.0 - 4.1e-7, 9.55e-5, 0.925), 1.024_572_396_591_105_2e39),
+            ((9.25, 18.25 - 7.5e-8, -200.97, -90.43), -3.130_221_533_372_943e-5),
+            ((241.75, 220.75 + 2.65e-9, -3.67, -46.87), -0.0),
+        ],
+    );
     // with its power factor split in two, and for a subnormal `a`. These were -1.7311832e-211 and
     // NaN, where xsf gives 0.0 and NaN (Arb).
-    let actual = [
-        xsf::hyp2f1(98.0, 124.0 - 1.1e-13, 3.06, -71.03),
-        xsf::hyp2f1(1e-323, 1.0, -159.8, -104_073.0),
-    ];
-    np_assert_allclose!(actual, [-1.725_017_797_892_166_1e-211, 1.0], rtol = 1e-11);
+    xsref::assert_cases(
+        hyp2f1,
+        1e-11,
+        &[
+            ((98.0, 124.0 - 1.1e-13, 3.06, -71.03), -1.725_017_797_892_166_1e-211),
+            ((1e-323, 1.0, -159.8, -104_073.0), 1.0),
+        ],
+    );
 }
 
 #[test]
@@ -3901,14 +3863,15 @@ fn test_hyp2f1_f64_pfaff_recip_less_accurate() {
     // and b of the same sign, where the error bound of `hyp2f1_recur` shows their result to be
     // less accurate, or it is not finite. These were -9.13e168, 1.16e146 and -inf, as in xsf
     // (Arb).
-    let actual = [
-        xsf::hyp2f1(-129.666, -113.666, 56.25, -52.03),
-        xsf::hyp2f1(-122.125, -86.125 + 6.9e-5, 78.26, -76.27),
-        xsf::hyp2f1(-176.9375, -130.9375 + 3.3e-6, -21.0 + 5.2e-8, -35.47),
-    ];
-    let desired =
-        [4.791_283_530_597_28e162, -1.531_524_570_886_761_4e144, 2.979_197_152_672_975e274];
-    np_assert_allclose!(actual, desired, rtol = 1e-9);
+    xsref::assert_cases(
+        hyp2f1,
+        1e-9,
+        &[
+            ((-129.666, -113.666, 56.25, -52.03), 4.791_283_530_597_28e162),
+            ((-122.125, -86.125 + 6.9e-5, 78.26, -76.27), -1.531_524_570_886_761_4e144),
+            ((-176.9375, -130.9375 + 3.3e-6, -21.0 + 5.2e-8, -35.47), 2.979_197_152_672_975e274),
+        ],
+    );
 }
 
 #[test]
@@ -3916,32 +3879,41 @@ fn test_hyp2f1_f64_psi_expansion_error() {
     // unlike in xsf: the psi function expansion for x > 0.9 and an integer c - a - b has an error
     // estimate, so this is replaced by the result of `hyp2f1_recur`. These were 1.36200088831e-8
     // and 4.8456802331e-31, as in xsf (Arb).
-    let actual = [
-        xsf::hyp2f1(
-            -61.245_538_520_640_43,
-            52.213_688_621_304_07,
-            0.968_150_100_663_642_4,
-            0.957_677_717_016_758_5,
-        ),
-        xsf::hyp2f1(
-            -29.096_463_013_348_03,
-            81.222_637_166_243_06,
-            71.126_174_152_895_03,
-            0.912_150_259_055_036_1,
-        ),
-    ];
-    let desired = [1.362_000_886_533_284_2e-8, 4.845_680_233_889_792e-31];
-    np_assert_allclose!(actual, desired, rtol = 1e-11);
+    xsref::assert_cases(
+        hyp2f1,
+        1e-11,
+        &[
+            (
+                (
+                    -61.245_538_520_640_43,
+                    52.213_688_621_304_07,
+                    0.968_150_100_663_642_4,
+                    0.957_677_717_016_758_5,
+                ),
+                1.362_000_886_533_284_2e-8,
+            ),
+            (
+                (
+                    -29.096_463_013_348_03,
+                    81.222_637_166_243_06,
+                    71.126_174_152_895_03,
+                    0.912_150_259_055_036_1,
+                ),
+                4.845_680_233_889_792e-31,
+            ),
+        ],
+    );
     // and for the Pfaff transformation for x < -1, where these were -1.94e102, -1.95e210 and 0 (as
     // its factors underflow), while xsf gives -1.96e102, inf and 0 (Arb)
-    let actual = [
-        xsf::hyp2f1(-138.75, -85.75, 31.625, -13.86),
-        xsf::hyp2f1(-127.75, -164.75 - 2.8e-14, 1.0 + 8.9e-9, -25.89),
-        xsf::hyp2f1(-161.75, -108.75, 63.125, -14.8),
-    ];
-    let desired =
-        [1.476_521_363_124_945_4e100, 3.311_772_741_737_614_5e207, 5.121_708_481_485_257e107];
-    np_assert_allclose!(actual, desired, rtol = 1e-9);
+    xsref::assert_cases(
+        hyp2f1,
+        1e-9,
+        &[
+            ((-138.75, -85.75, 31.625, -13.86), 1.476_521_363_124_945_4e100),
+            ((-127.75, -164.75 - 2.8e-14, 1.0 + 8.9e-9, -25.89), 3.311_772_741_737_614_5e207),
+            ((-161.75, -108.75, 63.125, -14.8), 5.121_708_481_485_257e107),
+        ],
+    );
 }
 
 #[test]
