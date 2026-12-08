@@ -61,6 +61,24 @@ def test_rejected_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     assert (tmp_path / "reports/t-d-d.txt").read_text() == "t d-d\n1 row\n\na problem\n"
 
 
+def test_unknown_table(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def started() -> None:
+        raise AssertionError
+
+    monkeypatch.setattr(generate, "check_metric", started)
+    for only, unknown in [
+        ("nosuch", "'nosuch'"),
+        ("erf,nosuch", "'nosuch'"),
+        ("", "''"),
+    ]:
+        monkeypatch.setattr(sys, "argv", ["generate.py", "baseline", "--only", only])
+        with pytest.raises(SystemExit):
+            generate.main()
+        assert f"unknown table: {unknown}\n" in capsys.readouterr().err
+
+
 def test_update_manifest() -> None:
     # a manifest line of 1 row, for a regenerated table of 2 rows (like an uncapped table)
     data = generate.HEADER.pack(generate.MAGIC, generate.VERSION, 2, 3, 4, 2, 0)

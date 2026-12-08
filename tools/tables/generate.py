@@ -754,9 +754,10 @@ def main() -> None:
     ap.add_argument("--jobs", type=int, default=2, help="reference worker processes")
     opts = ap.parse_args()
     baseline: Path = opts.baseline
-    only = (
-        opts.only.split(",") if opts.only else [table for table, _ in mapping.ENTRIES]
-    )
+    known = {table for table, _ in mapping.ENTRIES}
+    only = set(opts.only.split(",")) if opts.only is not None else known
+    if unknown := only - known:
+        ap.error(f"unknown table: {', '.join(map(repr, sorted(unknown)))}")
 
     check_metric()
     lines = (TABLES / "MANIFEST.tsv").read_text().splitlines()
