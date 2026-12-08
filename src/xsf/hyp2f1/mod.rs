@@ -2514,21 +2514,35 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
 fn pfaff_b_form(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<Cancelled> {
     let w_abs = w.norm();
     let first = (-b).max(-2.0 * a * w_abs / (1.0 - w_abs) - c);
-    let mut generator = hypergeometric_series_generator(b, c - a, c, w);
+    let series = gauss_series_conditioned(b, c - a, c, w, HYP2F1_EPS * (1.0 - w_abs) / 2.0, first)?;
+    series.is_accurate().then(|| Cancelled {
+        value: (1.0 - z).powf(-b) * series.value,
+        ..series
+    })
+}
+
+/// `series_eval_conditioned` of the Gauss series F(p, q; c; x), unless a product that gives one
+/// of its terms before `first` underflows
+fn gauss_series_conditioned(
+    p: f64,
+    q: f64,
+    c: f64,
+    x: C64,
+    tol: f64,
+    first: f64,
+) -> Option<Cancelled> {
+    let mut generator = hypergeometric_series_generator(p, q, c, x);
     let (mut k, mut underflow) = (0.0, false);
     let terms = || {
         let term = generator();
         // (a lower bound of the partial products that give the next term)
-        let smallest = term.norm() * (b + k).abs().min(1.0) * (c - a + k).abs().min(1.0);
+        let smallest = term.norm() * (p + k).abs().min(1.0) * (q + k).abs().min(1.0);
         underflow |= k < first && !(smallest >= f64::MIN_POSITIVE);
         k += 1.0;
         term
     };
-    let (series, _) = series_eval_conditioned(terms, HYP2F1_EPS * (1.0 - w_abs) / 2.0, first);
-    (!underflow && series.is_accurate()).then(|| Cancelled {
-        value: (1.0 - z).powf(-b) * series.value,
-        ..series
-    })
+    let (series, _) = series_eval_conditioned(terms, tol, first);
+    (!underflow).then_some(series)
 }
 
 /// (1 - z)^(-a), from ln |1 - z| without rounding |1 - z| first
