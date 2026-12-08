@@ -1194,8 +1194,8 @@ def _arb(name, *args):
     return mp.mpf(_arb_ball(ARB[name], args, mp.mp.prec))
 
 
-def _arb_ball(f, args, bits):
-    prec = bits
+def _arb_ball(f, args, bits, guard=0):
+    prec = bits + guard
     while prec <= 2**14:
         with flint.ctx.workprec(prec):
             y = f(*map(flint.arb, args))
@@ -3857,22 +3857,77 @@ def r_stdtr(v, t):
         return tail if t < 0 else 1 - tail
 
 
-def _nctdtr_sum(v, nc, t):
+def _arb_2f1_beta(a, b, x):
+    """2F1(a + b, 1; a + 1; x) for 0 <= x <= 1/2, whose positive term ratios
+    x (a + b + n) / (a + 1 + n) tend monotonically to x, so the larger of the next ratio and x
+    bounds them all."""
+    s = term = flint.arb(1)
+    tol = flint.arb(2) ** -flint.ctx.prec
+    n = 0
+    while True:
+        term *= x * (a + b + n) / (a + 1 + n)
+        s += term
+        n += 1
+        r = (x * (a + b + n) / (a + 1 + n)).max(x)
+        if r < 1 and (rest := term * r / (1 - r)) < tol * s:
+            return s + flint.arb(0, rest.upper())
+
+
+def _arb_ncfdtr_series(a, b, nc, x, k=0):
+    """`_ncfdtr_series` in Arb, summed down to j = 0, with a bound of the rest of the upward sum:
+    past term j > lam - k - 1, the Poisson weights shrink by factors of at most
+    r = lam / (j + k + 1) < 1, and I_y decreases."""
+    a, k = flint.arb(a), flint.arb(k)
+    lam, y, z, d = nc / 2, a * x / (b + a * x), b / (b + a * x), b / 2
+    j0 = int(float(lam))
+    c0 = a / 2 + j0
+    w0 = ((j0 + k) * lam.log() - lam - (j0 + k + 1).lgamma()).exp() if lam != 0 else 1
+    lbeta = c0.lgamma() + d.lgamma() - (c0 + d).lgamma()
+    t0 = (c0 * y.log() + d * z.log() - c0.log() - lbeta).exp()
+    # I_y(c, d) = t0 2F1(c + d, 1; c + 1; y) (DLMF 8.17.8) and 1 - I_z(d, c), in the smaller of
+    # y and z
+    if y < z:
+        i0 = t0 * _arb_2f1_beta(c0, d, y)
+    else:
+        i0 = 1 - t0 * c0 / d * _arb_2f1_beta(d, c0, z)
+    s = w0 * i0
+    w, i, c, t, j = w0, i0, c0, t0, j0
+    while j > 0:
+        t *= c / (y * (c + d - 1))
+        w, j, c = w * (j + k) / lam, j - 1, c - 1
+        i += t
+        s += w * i
+    w, i, c, t, j = w0, i0, c0, t0, j0
+    tol = flint.arb(2) ** -flint.ctx.prec
+    while True:
+        i -= t
+        t *= y * (c + d) / (c + 1)
+        w, c, j = w * lam / (j + k + 1), c + 1, j + 1
+        s += w * i
+        r = lam / (j + k + 1)
+        # (relative to the upper bound of |s|, as s can be a ball that contains 0 when the
+        # working precision does not suffice)
+        if r < 1 and (rest := w * i * r / (1 - r)) < tol * s.abs_upper():
+            return s + flint.arb(0, rest.upper())
+
+
+def _arb_nctdtr(v, nc, t):
     """P(T <= t) = Phi(-nc) + (sgn(t) S_0 + sgn(nc) S_1/2) / 2, with
     S_k = sum_j Pois(j + k; nc^2/2) I_x(j + k + 1/2, v/2) and x = t^2 / (v + t^2), where S_0 is
     the noncentral F CDF of T^2."""
+    phi = (nc / flint.arb(2).sqrt()).erfc() / 2
     if t == 0:
-        return mp.ncdf(-nc)
-    v, nc, t = mp.mpf(v), mp.mpf(nc), mp.mpf(t)
-    s = mp.sign(t) * _ncfdtr_series(1, v, nc * nc, t * t)
+        return phi
+    s = t.sgn() * _arb_ncfdtr_series(1, v, nc * nc, t * t)
     if nc != 0:
-        s += mp.sign(nc) * _ncfdtr_series(2, v, nc * nc, t * t / 2, mp.mpf(1) / 2)
-    return mp.ncdf(-nc) + s / 2
+        s += nc.sgn() * _arb_ncfdtr_series(2, v, nc * nc, t * t / 2, 0.5)
+    return phi + s / 2
 
 
 def r_nctdtr(v, nc, t):
-    # cancels if t < 0 < nc
-    return _converged(_nctdtr_sum, v, nc, t)
+    # cancels if t < 0 < nc; the sums lose too many bits for the first level of `_arb_ball`, so
+    # it starts at the second
+    return mp.mpf(_arb_ball(_arb_nctdtr, (v, nc, t), mp.mp.prec, guard=mp.mp.prec))
 
 
 def r_nctdtrit(v, nc, p):
