@@ -175,7 +175,24 @@ fn hyp0f1_real(v: f64, z: f64) -> f64 {
         let arg = z.sqrt();
         let arg_exp = crate::xlogy(1.0 - v, arg) + crate::gammaln(v);
         let x = 2.0 * arg;
-        let bess_val = bessel_below(v, x, 1.0, || iv(v, x), |n| iv(n, x));
+        let mut bess_val = bessel_below(v, x, 1.0, || iv(v, x), |n| iv(n, x));
+        // Unlike in xsf, the rounding error `d` of `arg` is corrected for, as for `z < 0`: by
+        // DLMF 10.29.4, `a^(1-v) I_{v-1}(2 a)` at `a = arg + d` is about
+        // `arg^(1-v) (I_{v-1}(x) + 2 d I_v(x))`.
+        if bess_val.is_normal() {
+            let (sq, sq_err) = two_prod(arg, arg);
+            let d = (z - sq - sq_err) / (2.0 * arg);
+            let i_v = if x > 1.0 - v {
+                // `I_{v-1}` times the root `r` of `r^2 + (2v - 1) r / x = 1`, i.e. where `r' = 0`
+                // in the Riccati equation of `r = I_v / I_{v-1}` (DLMF 10.29.2). Past the turning
+                // point `x = 1 - v`, it is within `0.5 / arg` of `r` (measured), so within 0.5 eps
+                // in `2 d r`.
+                x / (v - 0.5 + x.hypot(v - 0.5)) * bess_val
+            } else {
+                iv(v, x)
+            };
+            bess_val += 2.0 * d * i_v;
+        }
 
         // Unlike in xsf (scipy/xsf#366), v = 1 doesn't fall back to `hyp0f1_asy`, which divides
         // by |v - 1|.
