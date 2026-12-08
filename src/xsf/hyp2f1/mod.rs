@@ -2839,14 +2839,14 @@ fn hyp2f1_paired<T: Copy + Into<f64> + Add<f64, Output = T> + Add<Output = T>>(
 }
 
 /// The gamma coefficients of the 1 - z connection (DLMF 15.8.4), retaining pole offsets.
-fn offset_gammas([a, b, c]: [Dd; 3], d: Dd, roundoff: f64) -> Option<[(f64, f64); 2]> {
+fn offset_gammas([a, b, c]: [Dd; 3], d: Dd, roundoff: f64) -> Option<[Scaled; 2]> {
     // Reflect Γ(-d) at its unrounded distance to the pole.
     let reflection = -PI / crate::xsf::trig::sinpi_sub(d.hi, -d.lo);
     let second = mul_gamma_ratio([c], [d + 1.0, a, b], || {
         Scaled::new(reflection, 0, f64::EPSILON * roundoff)
     })?;
     let first = mul_gamma_ratio([c, d], [c - a, c - b], || Scaled::new(1.0, 0, 0.0))?;
-    Some([first.to_f64(), second.to_f64()])
+    Some([first, second])
 }
 
 // Unlike in xsf, sum a cancelled connection series in double-double past both upper zeros.
@@ -2924,30 +2924,44 @@ fn offset_series<const DD: bool>(
     })
 }
 
-// Keep the phase of the integer power near the cut.
-fn offset_power(w: C64, m: f64, delta: f64) -> (C64, C64, C64) {
-    let log_power = w.ln() * delta;
-    let integer = w.powi(m as i32);
-    (log_power, integer, integer * log_power.exp())
-}
-
 fn hyp2f1_transform1_offset<const DD: bool>([a, b, c]: [f64; 3], w: C64) -> Option<Estimate> {
     let [a, b, c] = [a.min(b), a.max(b), c].map(Dd::new);
     let d = c - a - b;
     let m = d.hi.round();
     let delta = (d - m).hi;
-    let (log_power, integer, power) = offset_power(w, m, delta);
+    // Keep the phase of the integer power near the cut.
+    let (log_power, integer) = (w.ln() * delta, w.powi(m as i32));
     // Unlike in xsf, split off the half turn of w < 0 so that neither component leaks.
-    let power = if DD {
-        let turn = c64(cospi(delta), w.im.signum() * sinpi(delta));
-        integer * ((-w).ln() * delta).exp() * turn
-    } else {
-        power
+    let times_fraction = |integer: C64| {
+        if DD {
+            let turn = c64(cospi(delta), w.im.signum() * sinpi(delta));
+            integer * ((-w).ln() * delta).exp() * turn
+        } else {
+            integer * log_power.exp()
+        }
     };
     let [first, second] = offset_gammas([a, b, c], d, 1.0 + m.abs() + log_power.norm())?;
-    power.norm().is_normal().then_some(())?;
+    let power = times_fraction(integer);
+    let (second, power, exponent) = if power.norm().is_normal() {
+        (second.to_f64(), power, 0.0)
+    } else {
+        // Unlike in xsf, carry the power's scale through the series product.
+        let ScaledC64 { mantissa, exponent } = power::scaled_pow(Dd::new(w.re), w.im, m);
+        let Scaled { m: g, e, err, .. } = fold_exp(second);
+        let power = times_fraction(mantissa);
+        power.norm().is_normal().then_some(())?;
+        ((g, err), power, exponent + f64::from(e))
+    };
     let second = offset_series::<DD>([c - a, c - b, -d], w, second, power, false)?;
-    let first = offset_series::<DD>([a, b, d], w, first, 1.0, false)?;
+    let second = Estimate {
+        value: ScaledC64 {
+            mantissa: second.value,
+            exponent,
+        }
+        .to_c64(),
+        error: ldexp_sat(second.error, exponent),
+    };
+    let first = offset_series::<DD>([a, b, d], w, first.to_f64(), 1.0, false)?;
     Some(first + second).filter(Estimate::accurate)
 }
 
@@ -2977,7 +2991,8 @@ fn near_integer_connection(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C
     let limit = (SERIES_RETRY_MAXITER as f64 - m - shifts(lo) - shifts(hi)) as u64;
     let remaining = limit.saturating_sub(k.ceil() as u64);
     (cap.powi(remaining as i32) < f64::EPSILON * limit as f64).then_some(())?;
-    let (log_power, integer, power) = offset_power(w, m, t);
+    let (log_power, integer) = (w.ln() * t, w.powi(m as i32));
+    let power = integer * log_power.exp();
     let real_phase = w.is_real()
         || (w.re == 0.0 && m % 2.0 == 0.0)
         || (w.re.abs() == w.im.abs() && m % 4.0 == 0.0);
@@ -2985,7 +3000,8 @@ fn near_integer_connection(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C
     // Euler moves the power roundoff from the tail coefficient to the head.
     let power_error = 1.0 + m + log_power.norm();
     let reflection = if euler { 1.0 } else { power_error };
-    let [(g, head_error), (h, tail_error)] = offset_gammas([a, b, c], d, reflection)?;
+    let [(g, head_error), (h, tail_error)] =
+        offset_gammas([a, b, c], d, reflection)?.map(Scaled::to_f64);
     let head_factor = if euler { g / power } else { c64(g, 0.0) };
     let prefactor = (if euler { c64(-h, 0.0) } else { -h * power }, tail_error);
     (g.is_normal() && head_factor.norm().is_normal()).then_some(())?;
@@ -3041,7 +3057,8 @@ fn hyp2f1_lower_pole(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C64> {
     let log_power = w.ln() * delta;
     let power = w * log_power.exp();
     (power.norm().is_normal() && (w.re > 0.0 || power.im.is_normal())).then_some(())?;
-    let [first, second @ (g, error)] = offset_gammas([a, b, c], d, 2.0 + log_power.norm())?;
+    let [first, second @ (g, error)] =
+        offset_gammas([a, b, c], d, 2.0 + log_power.norm())?.map(Scaled::to_f64);
     let paired = if cap <= 0.5 && first.0.is_normal() {
         let (p, q) = (a.hi + 1.0, b.hi + 1.0);
         let ratio = || paired_log_ratio(1.0, delta, p, q);

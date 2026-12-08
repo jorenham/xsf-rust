@@ -157,14 +157,18 @@ pub(super) fn one_minus_z_pow_sqrt(z: C64, p: f64) -> ScaledC64 {
 
 // (1-z)^p, for finite z != 1, or NaN for a nonfinite p.
 pub(super) fn one_minus_z_pow(z: C64, p: f64) -> ScaledC64 {
+    scaled_pow(Dd::ONE - z.re, -z.im, p)
+}
+
+// (real + i im)^p, for finite nonzero real + i im, or NaN for a nonfinite p.
+pub(super) fn scaled_pow(real: Dd, im: f64, p: f64) -> ScaledC64 {
     // (halving a nonfinite degree never reaches zero)
     if !p.is_finite() {
         return C64::NAN.into();
     }
     // Exponentiation by squaring with double-double components and a separate scale.
     let n = p.round();
-    let real = Dd::ONE - z.re;
-    let w = c64(real.hi, -z.im);
+    let w = c64(real.hi, im);
     let normalize = |re: Dd, im: Dd, exponent: f64| {
         let (_, shift) = frexp_f64(re.hi.abs().max(im.hi.abs()));
         (re.ldexp(-shift), im.ldexp(-shift), exponent + f64::from(shift))
