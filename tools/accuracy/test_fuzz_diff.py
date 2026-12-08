@@ -10,6 +10,7 @@ import argparse
 import cmath
 import contextlib
 import io
+import json
 import math
 import tempfile
 from dataclasses import replace
@@ -27,7 +28,8 @@ import specs
 from binary32 import F32_EPS, F32_MAX, F32_MIN, F32_TINY, nearest_f32
 from fuzz_diff import Line, Value
 
-from accuracy import Ref, error, ref_task
+import accuracy
+from accuracy import Job, Ref, compute_refs, error, ref_task
 
 # a dump program that echoes the argument of each line, writes them as it ends or panics on
 # `panic` (as a buffer that is flushed as it unwinds), fails on `unknown`, dies by a signal on
@@ -295,6 +297,32 @@ def test_lambertw_cut() -> None:
     ]:
         with ctx:
             assert kind(("lambertw#c", (-2.5, -0.0)), W, conj(W)) == "regressed"
+
+
+def test_jacobi_theta_cut() -> None:
+    # the sign of a zero imaginary part of a negative nome selects the side of the cut
+    zeros = [
+        fd.ref(("jacobi_theta#c", (1.0, 0.5, 0.25, -0.5, qi))) for qi in [0.0, -0.0]
+    ]
+    sides = [
+        fd.ref(("jacobi_theta#c", (1.0, 0.5, 0.25, -0.5, qi)))
+        for qi in [1e-300, -1e-300]
+    ]
+    assert all(isinstance(r, list) for r in zeros)
+    assert zeros == sides and zeros[0] != zeros[1]
+
+
+def test_truncated_reference_cache(tmp_path: Path) -> None:
+    job = Job(specs.BY_NAME["cbrt"], 0, [(8.0,)])
+    with mock.patch.object(accuracy, "CACHE", tmp_path):
+        [refs] = compute_refs([job], use_cache=True, nproc=1)
+        [path] = (tmp_path / "refs").iterdir()
+        entry = json.loads(path.read_text())
+        path.write_text("{")
+        assert compute_refs([job], use_cache=True, nproc=1) == [refs]
+        assert json.loads(path.read_text()) == entry
+        path.write_text(json.dumps(entry | {"refs": ["cached"]}))
+        assert compute_refs([job], use_cache=True, nproc=1) == [["cached"]]
 
 
 def test_references() -> None:

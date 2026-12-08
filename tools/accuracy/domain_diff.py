@@ -237,7 +237,7 @@ def sample(name: str, i: int, n: int, seed: int) -> list[accuracy.Args]:
         x = dom.sample(rng)
         xs[key(x)] = x
     inputs = list(xs.values())
-    write(path, inputs)
+    accuracy.write(path, inputs)
     return inputs
 
 
@@ -263,14 +263,6 @@ def load(path: Path) -> dict[str, accuracy.Ref]:
         return json.loads(path.read_text())
     except OSError, json.JSONDecodeError:
         return {}
-
-
-def write(path: Path, data: object) -> None:
-    """Write `data` as JSON to a file of the process and rename it into place, so that a
-    concurrent reader sees the old or new contents in full."""
-    part = path.with_suffix(f".{os.getpid()}")
-    part.write_text(json.dumps(data))
-    part.replace(path)
 
 
 def references(
@@ -311,7 +303,7 @@ def references(
         with path.with_suffix(".lock").open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             merged = load(path) | {k: r for k, r in new.items() if isinstance(r, list)}
-            write(path, merged)
+            accuracy.write(path, merged)
     return [cache[k] if k in cache else new[k] for k in keys]
 
 
