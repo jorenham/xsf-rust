@@ -18,29 +18,26 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
-import check_loosened_tests as loose
+from git_helpers import git, hunks, worktree
 
 FAILED = re.compile(r"^test (\S+) \.\.\. FAILED$", re.MULTILINE)
 
 
 def src_changed(merge_base: str, head: str) -> bool:
     """Whether a line of `src/` changes, other than a blank line or one that starts with `//`"""
-    diff = loose.git(
-        "diff", "--text", "--no-renames", "-U0", merge_base, head, "--", "src/"
-    )
+    diff = git("diff", "--text", "--no-renames", "-U0", merge_base, head, "--", "src/")
     return any(
         (text := ln.text.strip()) and not text.startswith("//")
-        for h in loose.hunks(diff.decode(errors="replace"))
+        for h in hunks(diff.decode(errors="replace"))
         for ln in h.removed + h.added
     )
 
 
 def target_dir() -> str:
     """The absolute target directory of Cargo, which is `target` of the checkout by default"""
-    top = loose.git("rev-parse", "--show-toplevel").decode().strip()
+    top = git("rev-parse", "--show-toplevel").decode().strip()
     return os.path.abspath(os.environ.get("CARGO_TARGET_DIR", f"{top}/target"))
 
 
@@ -60,20 +57,15 @@ def cargo(work: str, *args: str) -> subprocess.CompletedProcess[str]:
 
 def run_on_base(merge_base: str, head: str) -> subprocess.CompletedProcess[str] | None:
     """The run of the tests of `head` with `src/` of the base, or `None` if they do not compile"""
-    with tempfile.TemporaryDirectory() as tmp:
-        work = f"{tmp}/head"
-        loose.git("worktree", "add", "--quiet", "--detach", work, head)
-        try:
-            subprocess.run(
-                ["git", "restore", f"--source={merge_base}", "--worktree", "--", "src"],
-                cwd=work,
-                check=True,
-            )
-            if cargo(work, "--no-run").returncode:
-                return None
-            return cargo(work)
-        finally:
-            loose.git("worktree", "remove", "--force", work)
+    with worktree(head) as work:
+        subprocess.run(
+            ["git", "restore", f"--source={merge_base}", "--worktree", "--", "src"],
+            cwd=work,
+            check=True,
+        )
+        if cargo(work, "--no-run").returncode:
+            return None
+        return cargo(work)
 
 
 def summarize(summary: str, title: str = "Tests on the base") -> None:
@@ -86,8 +78,8 @@ def summarize(summary: str, title: str = "Tests on the base") -> None:
 def main(argv: list[str]) -> int:
     base = argv[1] if len(argv) > 1 else "origin/master"
     head = argv[2] if len(argv) > 2 else "HEAD"
-    merge_base = loose.git("merge-base", base, head).decode().strip()
-    tests = loose.git("diff", "--name-only", merge_base, head, "--", "tests/")
+    merge_base = git("merge-base", base, head).decode().strip()
+    tests = git("diff", "--name-only", merge_base, head, "--", "tests/")
     if not (tests and src_changed(merge_base, head)):
         summarize("No changed tests, or no changed code in `src/`: nothing to run.\n")
         return 0

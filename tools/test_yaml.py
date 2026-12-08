@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-from check_loosened_tests import git
+from git_helpers import git
 
 
 class TestYaml(unittest.TestCase):

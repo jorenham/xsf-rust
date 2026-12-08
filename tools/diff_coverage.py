@@ -19,7 +19,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-import check_loosened_tests as loose
+from git_helpers import hunks
 
 TEST = ["cargo", "test", "--all-features", "--tests"]
 # the property tests have their own job
@@ -56,7 +56,7 @@ def warn(message: str, on_github: bool) -> None:
 def added_lines(diff: str) -> dict[str, dict[int, str]]:
     """The added lines of the `.rs` files of a `git diff -U0`, by path and line number"""
     out: dict[str, dict[int, str]] = {}
-    for hunk in loose.hunks(diff):
+    for hunk in hunks(diff):
         if hunk.path.endswith(".rs") and hunk.added:
             out.setdefault(hunk.path, {}).update((ln.no, ln.text) for ln in hunk.added)
     return out

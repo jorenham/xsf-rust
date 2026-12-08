@@ -25,12 +25,11 @@ The exit status is 1 if there are findings.
 """
 
 import re
-import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-import check_loosened_tests as loose
+from git_helpers import hunks, run_git
 
 MAX_COLUMNS = 100
 MAX_REST = 20
@@ -53,9 +52,7 @@ DIFF = ("diff", "-U0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff")
 
 def git(*args: str, check: bool = True) -> str:
     # decoded without universal newlines: git numbers lines by `\n` alone
-    return subprocess.run(
-        ["git", *args], capture_output=True, check=check
-    ).stdout.decode(errors="replace")
+    return run_git(*args, check=check).decode(errors="replace")
 
 
 def code(line: str) -> str:
@@ -218,8 +215,8 @@ def changed_files(args: list[str]) -> Iterator[tuple[str, list[str], set[int]]]:
         if status == "A":
             added = set(range(len(lines)))
         else:
-            hunks = loose.hunks(git(*DIFF, old, new))
-            added = {line.no - 1 for hunk in hunks for line in hunk.added}
+            diff = hunks(git(*DIFF, old, new))
+            added = {line.no - 1 for hunk in diff for line in hunk.added}
         if added:
             yield path, lines, added
 
