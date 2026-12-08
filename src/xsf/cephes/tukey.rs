@@ -18,6 +18,13 @@ pub(crate) fn tukeylambdacdf(x: f64, lmbda: f64) -> f64 {
     if x.is_nan() || lmbda.is_nan() {
         return f64::NAN;
     }
+    // Unlike in xsf, return the limits for infinite x or λ = -∞ directly.
+    if x.is_infinite() {
+        return f64::from(x > 0.0);
+    }
+    if lmbda == f64::NEG_INFINITY {
+        return 0.5;
+    }
 
     let bound = 1.0 / lmbda;
     let delta = x.mul_add(lmbda, 1.0);
@@ -52,6 +59,7 @@ pub(crate) fn tukeylambdacdf(x: f64, lmbda: f64) -> f64 {
     let mut plow = pmin;
     let mut phigh = pmax;
     let mut count = 0;
+    let mut scaled_x = None;
 
     // Unlike in xsf, the tolerance is relative (with more iterations for small p), so that a
     // tiny CDF is accurate too, e.g. for `tukeylambdacdf(-9.9, 0.1)`.
@@ -104,7 +112,13 @@ pub(crate) fn tukeylambdacdf(x: f64, lmbda: f64) -> f64 {
             } else {
                 // Unlike in xsf, preserve small p when evaluating (1 - p)^λ.
                 let numerator = power - log_power.exp();
-                if x.is_subnormal() && (x * lmbda).is_normal() {
+                if !numerator.is_finite() {
+                    // Unlike in xsf, scale both sides by 2^λ when the numerator overflows.
+                    let target = *scaled_x.get_or_insert_with(|| scale_by_exp2(x, lmbda));
+                    let scaled =
+                        (2.0 * pmid).powf(lmbda) - (lmbda * (1.0 - 2.0 * pmid).ln_1p()).exp();
+                    (scaled / lmbda, target)
+                } else if x.is_subnormal() && (x * lmbda).is_normal() {
                     // Unlike in xsf, compare without dividing by λ, as x is subnormal.
                     (numerator * lmbda.signum(), x * lmbda.abs())
                 } else {
@@ -125,4 +139,16 @@ pub(crate) fn tukeylambdacdf(x: f64, lmbda: f64) -> f64 {
         count += 1;
     }
     pmid
+}
+
+/// `x 2^λ`, in two steps where 2^λ is below the normal range
+#[cold]
+#[inline(never)]
+fn scale_by_exp2(x: f64, lmbda: f64) -> f64 {
+    let scale = lmbda.exp2();
+    if scale.is_normal() {
+        return x * scale;
+    }
+    let half = (lmbda / 2.0).exp2();
+    x * half * half
 }
