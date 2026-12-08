@@ -176,22 +176,22 @@ fn hyp0f1_real(v: f64, z: f64) -> f64 {
         let arg_exp = crate::xlogy(1.0 - v, arg) + crate::gammaln(v);
         let x = 2.0 * arg;
         let mut bess_val = bessel_below(v, x, 1.0, || iv(v, x), |n| iv(n, x));
-        // Unlike in xsf, the rounding error `d` of `arg` is corrected for, as for `z < 0`: by
-        // DLMF 10.29.4, `a^(1-v) I_{v-1}(2 a)` at `a = arg + d` is about
-        // `arg^(1-v) (I_{v-1}(x) + 2 d I_v(x))`.
+        // Unlike in xsf, the rounding error `d` of `x` is corrected for, as for `z < 0`: by
+        // DLMF 10.29.4, `a^(1-v) I_{v-1}(2 a)` at `2 a = x + d` is about
+        // `arg^(1-v) (I_{v-1}(x) + d I_v(x))`.
         let (sq, sq_err) = two_prod(arg, arg);
-        let d = (z - sq - sq_err) / (2.0 * arg);
+        let d = (z - sq - sq_err) / arg;
         if bess_val.is_normal() && d != 0.0 {
             bess_val += if x > 1.0 - v {
                 // `I_{v-1}` times the root `r` of `r^2 + (2v - 1) r / x = 1`, i.e. where `r' = 0`
                 // in the Riccati equation of `r = I_v / I_{v-1}` (DLMF 10.29.2). Past the turning
                 // point `x = 1 - v`, it is within `0.5 / arg` of `r` (measured), so within 0.5 eps
-                // in `2 d r`.
-                // Multiplying `2 d r` first avoids overflow when `bess_val` is near the maximum.
+                // in `d r`.
+                // Multiplying `d r` first avoids overflow when `bess_val` is near the maximum.
                 let r = x / (v - 0.5 + x.hypot(v - 0.5));
-                2.0 * d * r * bess_val
+                d * r * bess_val
             } else {
-                2.0 * d * iv(v, x)
+                d * iv(v, x)
             };
         }
 
@@ -215,13 +215,13 @@ fn hyp0f1_real(v: f64, z: f64) -> f64 {
         // AMOS, as in xsf (SciPy uses Cephes `jv`)
         let j_v = crate::bessel_j(v, x);
         let mut bess_val = bessel_below(v, x, -1.0, || j_v, |n| crate::bessel_j(n, x));
-        // Unlike in xsf, the rounding error `d` of `arg` is corrected for, as it shifts the phase
-        // of `J` by `2 d`, up to `arg eps`. By DLMF 10.6.6 and 10.17.3, `a^(1-v) J_{v-1}(2 a)` at
-        // `a = arg + d` is about `arg^(1-v) (J_{v-1}(x) cos 2d - J_v(x) sin 2d)` for `x = 2 arg`,
-        // exactly so to first order in `d`.
+        // Unlike in xsf, the rounding error `d` of `x` is corrected for, as it shifts the phase
+        // of `J` by `d`, up to `arg eps`. By DLMF 10.6.6 and 10.17.3, `a^(1-v) J_{v-1}(2 a)` at
+        // `2 a = x + d` is about `arg^(1-v) (J_{v-1}(x) cos d - J_v(x) sin d)`, exactly so to
+        // first order in `d`.
         let (sq, sq_err) = two_prod(arg, arg);
-        let d = (-z - sq - sq_err) / (2.0 * arg);
-        let (sin, cos) = (2.0 * d).sin_cos();
+        let d = (-z - sq - sq_err) / arg;
+        let (sin, cos) = d.sin_cos();
         let shift = -sin * j_v;
         if shift.is_finite() {
             bess_val = bess_val * cos + shift;
@@ -478,11 +478,10 @@ fn hyp0f1_cmplx(v: f64, z: C64) -> C64 {
         let r_v = bessel(v, x);
         let mut r = bessel_below(v, x, s, || r_v, |n| bessel(n, x));
 
-        // Unlike in xsf, the rounding error `d` of `arg` is corrected for (as for real `z`): it
-        // shifts the argument of the Bessel function by `2 d`, up to `|arg| eps`. By DLMF 10.29.4
-        // (10.6.6), `a^(1-v) I_{v-1}(2 a)` has the derivative `2 a^(1-v) I_v(2 a)` (with `J`:
-        // `-2 a^(1-v) J_v(2 a)`), and `d = (w - arg^2) / (2 arg)`, with the residual exact up to
-        // `O(eps^2 |w|)`.
+        // Unlike in xsf, the rounding error of `x`, about `res / arg` for the residual
+        // `res = w - arg^2`, is corrected for (as for real `z`), up to `|arg| eps`. By DLMF 10.29.4
+        // (10.6.6), `a^(1-v) I_{v-1}(2 a)` has the derivative `a^(1-v) I_v(2 a)` in `2 a` (with
+        // `J`: `-a^(1-v) J_v(2 a)`), and `res` is exact up to `O(eps^2 |w|)`.
         let (re2, re2_err) = two_prod(arg.re, arg.re);
         let (im2, im2_err) = two_prod(arg.im, arg.im);
         let (diff, diff_err) = two_sum(re2, -im2);
