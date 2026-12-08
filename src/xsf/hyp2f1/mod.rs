@@ -2899,14 +2899,18 @@ fn offset_series<const DD: bool>(
         let terms = || hypergeometric_series_generator(p, q, 1.0 - d, w);
         let mut rest = terms();
         let (sum, stop) = series_eval_conditioned(&mut rest, f64::EPSILON, k);
-        // Unlike in xsf, sum past the growth of the terms if one up to there does not end the sum.
+        // Unlike in xsf, sum past the growth of the terms if one up to there does not end the sum,
+        // and fail if they grow past the iteration limit, unless `bound_tail` bounds the tail.
         let [zero, root] = growth_bounds(([[p.hi, q.hi, (1.0 - d).hi]], w.norm()));
         let growth = k.max(zero).max(root + 1.0);
-        let pending = (growth.ceil().min(HYP2F1_MAXITER as f64) - stop).max(0.0) as usize;
+        let pending = (growth.ceil() - stop).max(0.0);
         let tol = f64::EPSILON * sum.value.norm();
-        let regrows = iter::repeat_with(rest)
-            .take(pending)
-            .any(|t| t.norm() >= tol);
+        let regrows = !bound_tail
+            && pending > 0.0
+            && (growth.ceil() > HYP2F1_MAXITER as f64
+                || iter::repeat_with(rest)
+                    .take(pending as usize)
+                    .any(|t| t.norm() >= tol));
         let sum = if regrows {
             series_eval_conditioned(terms(), f64::EPSILON, growth).0
         } else {
