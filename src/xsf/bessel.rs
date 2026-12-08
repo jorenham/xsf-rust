@@ -1068,13 +1068,13 @@ fn scaled_bessel(
     }
 }
 
-/// The norm-wise error of AMOS in units of `eps max(10, |v|, |z|)`, its nominal error (see
-/// `besh`), with an empirical margin over the measured 7.3
+/// An empirical estimate of the norm-wise error of AMOS in units of `eps max(10, |v|, |z|)`, its
+/// nominal error (see `besh`), with a margin over the measured 7.3
 const AMOS_ERROR_UNITS: f64 = 16.0;
 
 // Unlike in xsf, recur from lower orders where AMOS fails (DLMF 10.6.1), in units of a power of
 // two so that each component overflows separately. Keep a component only if the estimated seed
-// error, carried through the recurrence, leaves half of its digits or decides its overflow.
+// error, carried through the recurrence, leaves about eight digits or decides its overflow.
 #[cold]
 fn scaled_bessel_from_lower_orders(v: f64, z: C64, f: impl Fn(f64) -> C64) -> Option<C64> {
     let d = v.signum();
