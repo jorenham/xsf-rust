@@ -137,7 +137,7 @@ impl BesselArg for Complex<f64> {
     }
     #[inline]
     fn bessel_ye(self, v: f64) -> Self {
-        self.via(|z| cyl_bessel_ye_c64(v, z))
+        self.via(|z| bessel_y_positive_axis_overflow(v, z, cyl_bessel_ye_c64(v, z)))
     }
     #[inline]
     fn bessel_i(self, v: f64) -> Self {
@@ -2009,23 +2009,20 @@ fn bessel_j_cephes_or(v: f64, x: f64, res: f64) -> f64 {
 }
 
 pub(crate) fn cyl_bessel_y_c64(v: f64, z: C64) -> C64 {
-    let mut y = cyl_bessel_y_kode(v, z, 1);
-    // Unlike in xsf, use the real overflow recurrence on the positive real axis.
+    let y = bessel_y_positive_axis_overflow(v, z, cyl_bessel_y_kode(v, z, 1));
     let order = v.abs();
-    if y.re.is_infinite()
-        && z.is_real()
-        && z.re > 0.0
-        && z.re <= 1.0
-        && order >= 1.0
-        && (v > 0.0 || order == order.trunc())
-        && bessel_y_axis_log_leading(order, z.re) + 0.5 * z.re
-            < MAXLOG - BESSEL_Y_OVERFLOW_LOG_MARGIN
-    {
-        y.re = cyl_bessel_y_overflow(v, z.re, y.re);
-    }
     // Unlike in xsf, recover finite integer-order values on the other axes by continuation.
     if y.re.is_nan() && y.im.is_nan() && order >= 1.0 && order == order.trunc() {
         return bessel_y_axis_continuation(v, z).unwrap_or(y);
+    }
+    y
+}
+
+/// Unlike in xsf, use the real overflow recurrence on the positive real axis, where `Y_v` and
+/// `e^-|Im z| Y_v` equal the real `Y_v`.
+fn bessel_y_positive_axis_overflow(v: f64, z: C64, mut y: C64) -> C64 {
+    if y.re.is_infinite() && z.is_real() && z.re > 0.0 {
+        y.re = cyl_bessel_y_f64(v, z.re);
     }
     y
 }
@@ -2208,6 +2205,12 @@ fn cyl_bessel_y_kode(mut v: f64, z: C64, kode: i32) -> C64 {
             cy_y.re = f64::NEG_INFINITY;
             cy_y.im = 0.0;
         }
+        let failed = !(cy_y.is_finite() || jy_beyond_amos_range(v, z.re));
+        if (failed || z.re < f64::MIN_POSITIVE)
+            && let Some(y) = bessel_y_leading(v, z)
+        {
+            cy_y = y;
+        }
     }
 
     if sign == -1 && !reflect_jy(&mut cy_y, v) {
@@ -2215,6 +2218,21 @@ fn cyl_bessel_y_kode(mut v: f64, z: C64, kode: i32) -> C64 {
         cy_y = rotate_jy(cy_y, cy_j, -v);
     }
     cy_y
+}
+
+/// Unlike in xsf, `Y_v(x) ~ -Γ(v) (2/x)^v / π` (DLMF 10.7.4) for `v >= 1/2` where AMOS runs
+/// but is not finite, or loses precision at a subnormal `x`. Its first relative correction is
+/// `x^2 / (4 (v - 1))` (DLMF 10.2.2-3), or below `x / 4` if `v < 1 + x`, so about ε/4 here.
+fn bessel_y_leading(v: f64, z: C64) -> Option<C64> {
+    let x = z.re;
+    let small = x <= 1.0 && x * x <= f64::EPSILON * (v - 1.0).max(x);
+    if !(z.is_real() && x > 0.0 && small && v >= 0.5 && v.is_finite()) {
+        return None;
+    }
+    // (x/2)^-v = 2^v t^2 with t >= 1: x/2 can round, and x^-v can overflow before the result.
+    let t = x.powf(-0.5 * v);
+    let y = -(crate::xsf::cephes::gamma(v) * v.exp2() / PI * t) * t;
+    Some(c64(y, 0.0))
 }
 
 /// The real Y domain check and asymptotic expansion.
