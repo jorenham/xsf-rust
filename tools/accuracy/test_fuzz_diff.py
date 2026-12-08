@@ -133,6 +133,12 @@ def test_zero_subnormal_rounding() -> None:
     assert error(0.0, ref) == 0.0
 
 
+def test_log1pmx_zero() -> None:
+    # the terms of the series of the reference are all zero
+    for x in (0.0, -0.0):
+        assert ref_task(("log1pmx", (x,))) == ["0.0", None]
+
+
 def domain_row(line: Line, base: complex, head: complex, ref: Ref | str) -> list[str]:
     name, args = line
     spec = specs.BY_NAME[name]

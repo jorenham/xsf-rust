@@ -328,28 +328,31 @@ def stamp() -> dict[str, str]:
     }
 
 
-def references(tasks: list[Task], use_cache: bool, pool: Pool) -> dict[Task, Ref]:
-    """The references of the tasks of one table, without those that timed out."""
+def task_key(task: Task) -> str:
+    """The key of a reference, with the bytes of its inputs, which distinguish signed zeros."""
+    _, _, i, part, args, dps = task
+    return f"{i}.{part}/{dps}/{struct.pack(f'<{len(args)}d', *args).hex()}"
+
+
+def references(tasks: list[Task], use_cache: bool, pool: Pool) -> dict[str, Ref]:
+    """The cached references of one table by `task_key`: all of `tasks` but those that timed
+    out."""
     table, sig = tasks[0][:2]
     path = CACHE / "refs" / f"{table}-{sig}.json"
-
-    def key(task: Task) -> str:
-        _, _, i, part, args, dps = task
-        return f"{i}.{part}/{dps}/{struct.pack(f'<{len(args)}d', *args).hex()}"
 
     cached: dict[str, Ref] = {}
     if use_cache and path.exists():
         data = json.loads(path.read_text())
         cached = data["refs"] if data["stamp"] == stamp() else {}
 
-    todo = [t for t in tasks if key(t) not in cached]
+    todo = [t for t in tasks if task_key(t) not in cached]
     if todo:
         log(f"{table} {sig}: computing {len(todo)} references")
     new = zip(todo, pool.imap(evaluate, todo, chunksize=4), strict=True)
-    cached |= {key(t): ref for t, ref in new if ref is not None}
+    cached |= {task_key(t): ref for t, ref in new if ref is not None}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"stamp": stamp(), "refs": cached}))
-    return {t: cached[key(t)] for t in tasks if key(t) in cached}
+    return cached
 
 
 class Problem(Exception):
@@ -541,7 +544,7 @@ def generate(
     timed_out = {
         cell
         for cell, ts in tasks.items()
-        if any(t not in refs for lo_hi in ts for t in lo_hi)
+        if any(task_key(t) not in refs for lo_hi in ts for t in lo_hi)
     }
     previous = (
         computed_inputs(
@@ -605,7 +608,9 @@ def generate(
             else:
                 arbs = out.arbs or (None,) * widths[i]
                 checked = [
-                    validated(refs[lo], refs[hi], arb, inputs[r], f32[i])
+                    validated(
+                        refs[task_key(lo)], refs[task_key(hi)], arb, inputs[r], f32[i]
+                    )
                     for (lo, hi), arb in zip(tasks[r, i], arbs, strict=True)
                 ]
                 f = value(tuple(f for f, _, _ in checked))
