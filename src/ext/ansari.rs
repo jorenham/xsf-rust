@@ -1,8 +1,15 @@
-use num_bigint::BigUint;
+use std::collections::BTreeMap;
+
+use num_bigint::{BigInt, BigUint};
 use num_traits::NumAssignRef;
 
 use super::rank_distribution::{EXACT_WORK_LIMIT, binomial_bit_bound, exact_ratio, rounded_div};
+use crate::utils::gcd;
 use crate::{comb, ndtr};
+
+/// Largest sample size whose partition table, m + 1 periods for each of m parts, fits the exact
+/// work budget (checked in the tests).
+const MAX_PARTS: u64 = 10;
 
 /// Prefix lengths of the rows without and with the odd singleton, on the shorter side of the
 /// support, and whether that side is the complement of the requested tail.
@@ -73,18 +80,23 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
     let words = if fixed { 1 } else { bits.div_ceil(64) };
     // Size-only dispatch keeps one distribution across the support.
     let slots = (hi - lo).div_ceil(2);
-    if slots <= EXACT_WORK_LIMIT / words / m {
-        let (without, with, complement) = subset_lengths(h, m, odd, left, right, upper);
+    let dp = slots <= EXACT_WORK_LIMIT / words / m;
+    let (without, with, complement) = subset_lengths(h, m, odd, left, right, upper);
+    if dp && fixed {
         let (without, with) = (without as usize, with as usize);
-        if fixed {
-            let (count, denom) = if bits + 2 <= u64::from(u64::BITS) {
-                (u128::from(exact_count::<u64>(h, m, without, with)), u128::from(comb(s, m)))
-            } else {
-                (exact_count::<u128>(h, m, without, with), comb(u128::from(s), u128::from(m)))
-            };
-            return exact_ratio(if complement { denom - count } else { count }, denom);
-        }
-        let count = exact_count::<BigUint>(h, m, without, with);
+        let (count, denom) = if bits + 2 <= u64::from(u64::BITS) {
+            (u128::from(exact_count::<u64>(h, m, without, with)), u128::from(comb(s, m)))
+        } else {
+            (exact_count::<u128>(h, m, without, with), comb(u128::from(s), u128::from(m)))
+        };
+        return exact_ratio(if complement { denom - count } else { count }, denom);
+    }
+    if dp || m <= MAX_PARTS {
+        let count = if dp {
+            exact_count::<BigUint>(h, m, without as usize, with as usize)
+        } else {
+            partition_count(h, m, without, with)
+        };
         let denom = comb(BigUint::from(s), BigUint::from(m));
         return rounded_div(if complement { &denom - count } else { count }, &denom);
     }
@@ -186,6 +198,71 @@ fn exact_count<T: Clone + NumAssignRef>(h: u64, m: u64, without: usize, with: us
         })
 }
 
+/// Least common multiple of 1 through m, the period of partition counts into parts at most m.
+fn partition_period(m: u64) -> u64 {
+    (2..=m).fold(1, |period, j| period / gcd(period, j) * j)
+}
+
+/// Count as `exact_count` does, from the row numerators over (q;q)_m.
+fn partition_count(h: u64, m: u64, without: u64, with: u64) -> BigUint {
+    type Poly = BTreeMap<u64, i64>;
+    let add_product = |mut out: Poly, p: &Poly, factor: [(u64, i64); 2]| {
+        for (&e, &c) in p {
+            for (f, d) in factor {
+                *out.entry(e + f).or_default() += c * d;
+            }
+        }
+        out
+    };
+    // N_j = (q;q)_j F_j = 2(q^a-q^c) N_(j-1) + (1-q^d)(1-q^(j-1)) N_(j-2), where F_j is the
+    // generating function of row j shifted to its minimum score.
+    let (mut prev2, mut prev) = (Poly::new(), Poly::from([(0, 1)]));
+    for j in 1..=m {
+        let (a, c, d) = (j / 2, j / 2 + h + 1 - j, 2 + 2 * h - j);
+        let row = add_product(Poly::new(), &prev, [(a, 2), (c, -2)]);
+        let older = add_product(Poly::new(), &prev2, [(0, 1), (d, -1)]);
+        prev2 = core::mem::replace(&mut prev, add_product(row, &older, [(0, 1), (j - 1, -1)]));
+    }
+    let singleton = add_product(Poly::new(), &prev2, [(0, 1), (m, -1)]);
+
+    // The table holds the coefficients of 1 / ((1-q)(q;q)_m), the cumulative counts of partitions
+    // into parts at most m (DLMF 26.9.5), built from those of 1 / (1-q) by DLMF 26.9.8.
+    // Partitions of integers up to y into parts at most m are counted by a polynomial of degree
+    // m in y on each residue class mod period, as no pole has order above m + 1, so forward
+    // differences extend the table past (m + 1) periods.
+    let period = partition_period(m);
+    let mut table = vec![1_i128; without.max(with).min((m + 1) * period) as usize];
+    for j in 1..=m as usize {
+        for y in j..table.len() {
+            table[y] += table[y - j];
+        }
+    }
+    let partitions = |y: u64| {
+        if y < table.len() as u64 {
+            return BigInt::from(table[y as usize]);
+        }
+        let (r, t) = (y % period, y / period);
+        let mut diff: Vec<_> = (0..=m).map(|i| table[(r + i * period) as usize]).collect();
+        let (mut sum, mut binom) = (BigInt::ZERO, BigInt::from(1));
+        for k in 0..=m.min(t) as usize {
+            sum += &binom * diff[0];
+            for i in 0..m as usize - k {
+                diff[i] = diff[i + 1] - diff[i];
+            }
+            binom = binom * (t - k as u64) / (k + 1);
+        }
+        sum
+    };
+    let count = |numer: &Poly, len: u64| -> BigInt {
+        numer
+            .iter()
+            .filter_map(|(&e, &c)| Some(partitions(len.checked_sub(e + 1)?) * c))
+            .sum()
+    };
+    let total = count(&prev, without) + count(&singleton, with);
+    BigUint::try_from(total).expect("subset counts are nonnegative")
+}
+
 /// Cumulative distribution function of the Ansari-Bradley $W$ null distribution
 ///
 /// # Definition
@@ -228,4 +305,15 @@ pub fn ansari(m: i32, n: i32, w: f64) -> f64 {
 #[must_use]
 pub fn ansaric(m: i32, n: i32, w: f64) -> f64 {
     tail(m, n, w, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn max_parts_fits_work_limit() {
+        let fits = |m: u64| m * (m + 1) * partition_period(m) <= EXACT_WORK_LIMIT;
+        assert!(fits(MAX_PARTS) && !fits(MAX_PARTS + 1));
+    }
 }
