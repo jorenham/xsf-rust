@@ -119,5 +119,29 @@ fn test_bessel_prime_large_n() {
             ((0.0, 50.0, 32), 2.283_520_782_378_117_5e20),
         ],
     );
-    xsref::assert_close(xsf::bessel_j_prime(0.0, 10.0, 31), -0.057_250_936_023_276_89, 1e-13, 31);
+    // Arb
+    xsref::assert_cases(
+        |(v, x, n)| xsf::bessel_j_prime(v, x, n),
+        1e-13,
+        &[
+            ((0.0, 10.0, 31), -0.057_250_936_023_276_89),
+            ((0.0, 0.0, 1024), 0.024_927_805_892_979_545),
+            ((0.0, 10.0, 1024), -0.020_981_599_175_626_32),
+            ((800.0, 55.32, 517), 5e-324),
+        ],
+    );
+    // Arb
+    let (x, n) = (400.0, 1024);
+    xsref::assert_close(xsf::bessel_i_prime(0.0, x, n), 5.519_550_156_901_217e171, 1e-13, (x, n));
+    let (x, n) = (800.0, 1600);
+    xsref::assert_close(xsf::bessel_k_prime(0.0, x, n), 4.330_376_304_759_045e-215, 1e-13, (x, n));
+    // NaN where the terms underflow
+    xsref::assert_nan(|(v, x, n)| xsf::bessel_i_prime(v, x, n), &[(1044.0, 2.5, 1024)]);
+    xsref::assert_nan(|(v, x, n)| xsf::bessel_k_prime(v, x, n), &[(0.0, 776.0, 1024)]);
+    // NaN where the sum cancels to below single precision
+    xsref::assert_nan(|(v, x, n)| xsf::bessel_j_prime(v, x, n), &[(300.25, 400.0, 1024)]);
+    // NaN where the shifted orders round to integers
+    let (v, x, n) = (1.000_000_000_000_01, 200.0, 1024);
+    xsref::assert_nan(|v| xsf::bessel_j_prime(v, x, n), &[v, 1.0_f64.next_up()]);
+    xsref::assert_nan(|v| xsf::bessel_i_prime(v, x, n), &[v]);
 }

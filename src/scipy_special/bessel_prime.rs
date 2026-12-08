@@ -2,7 +2,9 @@
 use crate::utils::{neg_if_odd, neg_one_pow};
 use crate::xsf::bessel::{BesselArg, hankel_2_with_max_order};
 use crate::xsf::c64::C64;
+use crate::xsf::cephes::dd_real::{frexp_f64, ldexp_f64};
 use crate::{cospi, sinpi};
+use num_complex::Complex;
 
 /// Translated from <https://github.com/scipy/scipy/blob/9531cc5/scipy/special/_basic.py#L803-L814>
 #[inline]
@@ -15,20 +17,74 @@ where
         return bessel_fn(v);
     }
 
-    // p = 1.0
-    let mut p = 1.0;
-    // s = L(v-n, z)
-    let mut s = bessel_fn(v - f64::from(n));
-    // for i in range(1, n+1):
-    for i in 1..=n {
-        let (i, n) = (f64::from(i), f64::from(n));
-        // p = phase * (p * (n-i+1)) / i   # = choose(k, i)
-        p = phase * (p * (n - i + 1.0)) / i;
-        // s += p*L(v-n + i*2, z)
-        s = s + bessel_fn(v - (n - i * 2.0)) * p.into();
+    // Unlike in scipy, retry with the exponent of 2^-n kept apart if 2^n or the sum overflows.
+    let unscaled = (n < f64::MAX_EXP.cast_unsigned()).then(|| {
+        // p = 1.0
+        let mut p = 1.0;
+        // s = L(v-n, z)
+        let mut s = bessel_fn(v - f64::from(n));
+        // for i in range(1, n+1):
+        for i in 1..=n {
+            let (i, n) = (f64::from(i), f64::from(n));
+            // p = phase * (p * (n-i+1)) / i   # = choose(k, i)
+            p = phase * (p * (n - i + 1.0)) / i;
+            // s += p*L(v-n + i*2, z)
+            s = s + bessel_fn(v - (n - i * 2.0)) * p.into();
+        }
+        // return s / (2.**n)
+        s * (1.0 / f64::from(n).exp2()).into()
+    });
+    if let Some(res) = unscaled
+        && res.into().is_finite()
+    {
+        return res;
     }
-    // return s / (2.**n)
-    s * (1.0 / f64::from(n).exp2()).into()
+
+    // The shifted orders v - n + 2i are exact if v is a multiple of 1/2 and |v| + n < 2^52, and
+    // else off by at most (|v| + n) eps / 2. Over the distance d from v to the zeros of sin(vπ) and
+    // cos(vπ) in the order reflections (DLMF 10.4.7, 10.4.8, 10.27.2), this estimates the relative
+    // error of the reflection coefficients.
+    let (nf, d) = (f64::from(n), (v - (2.0 * v).round() / 2.0).abs());
+    let max_order = v.abs() + nf;
+    let order_err = if d == 0.0 && max_order < 1.0 / f64::EPSILON {
+        0.0
+    } else {
+        max_order * f64::EPSILON / (2.0 * d)
+    };
+    // p 2^e = phase^i choose(n, i) / 2^n, and a = sum |term| for each part, plus 2^-1075 / eps for
+    // each nonzero term that may have underflowed
+    let tiny = f64::from_bits(1) / (2.0 * f64::EPSILON);
+    let bound = |l: f64, t: f64| if l == 0.0 { 0.0 } else { t.abs() + tiny };
+    let (mut p, mut e) = (1.0, -i64::from(n));
+    let (mut s, mut a) = (T::from(0.0), Complex::new(0.0, 0.0));
+    for i in 0..=n {
+        let i = f64::from(i);
+        let l = bessel_fn(v - (nf - i * 2.0)) * p.into();
+        let term = ldexp(l, e);
+        s = s + term;
+        let (l, term) = (l.into(), term.into());
+        a += Complex::new(bound(l.re, term.re), bound(l.im, term.im));
+        let (m, de) = frexp_f64(phase * (p * (nf - i)) / (i + 1.0));
+        (p, e) = (m, e + i64::from(de));
+    }
+    // Keep the sum only if the rounding error bound (n+1) eps a of each part, plus that of the
+    // shifted orders, is within single precision of it.
+    let tol = (nf + 1.0) * f64::EPSILON + order_err;
+    let accurate = |a: f64, s: f64| tol * a <= f64::from(f32::EPSILON) * s.abs();
+    let sc = s.into();
+    if sc.is_finite() && accurate(a.re, sc.re) && accurate(a.im, sc.im) {
+        s
+    } else {
+        unscaled.unwrap_or(T::from_amos(Complex::new(f64::NAN, f64::NAN)))
+    }
+}
+
+/// `x 2^e`, for each part if complex
+fn ldexp<T: BesselArg>(x: T, e: i64) -> T {
+    // e <= 1 since the weights are at most 1
+    let e = i32::try_from(e).unwrap_or(i32::MIN);
+    let x = x.into();
+    T::from_amos(Complex::new(ldexp_f64(x.re, e), ldexp_f64(x.im, e)))
 }
 
 /// Compute the $n$th derivative of [`bessel_j(v, z)`](crate::bessel_j) w.r.t. `z`
