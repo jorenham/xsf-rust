@@ -8,12 +8,15 @@ Usage (from tools/):
 import hashlib
 import math
 import signal
+import struct
 from multiprocessing.pool import ThreadPool
 from pathlib import Path
 
 import generate
+import mapping
+import mpmath as mp
 import pytest
-from generate import Ref, Task
+from generate import Args, Baseline, Ref, Task
 
 
 def test_signed_zero_references(
@@ -64,3 +67,20 @@ def test_update_manifest() -> None:
     generate.update_manifest(line, data)
     digest = hashlib.sha256(data).hexdigest()
     assert line == ["t", "d-d", "2", "5", "3", "4", "2", digest]
+
+
+def test_convention_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    # a convention of 1 where xsf-rust returns 2, which the reader fails, so the table must
+    # not be written
+    def run(_: list[str], lines: list[tuple[str, Args]]) -> list[complex]:
+        return [2.0] * len(lines)
+
+    rule = mapping.Rule(lambda _: True, 1.0, "a stub convention")
+    identity = mapping.Identity(lambda _: False, mp.mpf)
+    entry = mapping.Entry((mapping.Out("f", (), rules=(rule,)),), identity)
+    monkeypatch.setitem(mapping.ENTRIES, ("t", "d-d"), entry)
+    monkeypatch.setattr(generate.accuracy, "run", run)
+    old = Baseline(1, 1, 1, [struct.pack("<3d", 0.5, 1.0, 0.0)], b"\0")
+    with ThreadPool(1) as pool:
+        res = generate.generate("t", "d-d", old, ([], []), False, pool)
+    assert res.problems and not res.data
