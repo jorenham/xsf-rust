@@ -1521,7 +1521,8 @@ fn hyp2f1_transform2_limiting_case(a: f64, b: f64, c: f64, m: f64, z: C64) -> (S
     // (1 - x)_m / Γ(x) = (-1)^m / Γ(x - m) for x = c - b, so it is 0 at a pole of
     // Γ(x - m), not 0 times infinity.
     //
-    // (x is c - b rounded as in xsf, which in the Euler transform is exactly the original a.)
+    // (x is c - b rounded as in xsf, which in the Euler transform is the original a up to
+    // rounding.)
     let (a_dd, b_dd, c_dd, cb) = (Dd::new(a), Dd::new(b), Dd::new(c), Dd::new(c - b));
     let series_generator1 = hyp2f1_transform2_limit_finite_part_generator(b, c, m, z);
     // Unlike in xsf, also return the estimated cancellation, with the norm of the k-th term of
@@ -3429,12 +3430,20 @@ fn hyp2f1_transform2_pick(
 }
 
 /// `hyp2f1_transform2_limiting_case` of the Euler transform (DLMF 15.8.1), times its power.
-/// None unless c - a and c - b are exact and both the result before the power and the product
-/// are nonzero and finite
-fn hyp2f1_inverse_euler_limit(a: f64, b: f64, c: f64, m: f64, z: C64) -> Option<Cancelled> {
-    // (only if c - (c - a) and c - (c - b) are exact, and b is an integer or not near one)
+/// None unless (if `exact`) c - (c - a) and c - (c - b) round-trip to a and b, and both the result
+/// before the power and the product are nonzero and finite
+fn hyp2f1_inverse_euler_limit(
+    a: f64,
+    b: f64,
+    c: f64,
+    m: f64,
+    z: C64,
+    exact: bool,
+) -> Option<Cancelled> {
+    // (only if c - (c - a) and c - (c - b) are exact when `exact`, and b is an integer or not
+    // near one)
     let b_near_int = b != b.round() && (b - b.round()).abs() < HYP2F1_EPS;
-    if c - (c - a) != a || c - (c - b) != b || b_near_int {
+    if exact && (c - (c - a) != a || c - (c - b) != b) || b_near_int {
         return None;
     }
     let (result, lost) = hyp2f1_transform2_limiting_case(c - b, c - a, c, m, z);
@@ -3458,7 +3467,7 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
     let (a, b) = if b > a { (b, a) } else { (a, b) };
     let m = (a - b).round();
     let euler_limit = if euler {
-        hyp2f1_inverse_euler_limit(a, b, c, m, z)
+        hyp2f1_inverse_euler_limit(a, b, c, m, z, true)
     } else {
         None
     };
@@ -3505,7 +3514,7 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
         if unscaled && !result.is_nan() && best.cancellation <= 1.0 + power_loss {
             return estimate;
         }
-        hyp2f1_inverse_euler_limit(a, b, c, m, z)
+        hyp2f1_inverse_euler_limit(a, b, c, m, z, true)
             .filter(|l| {
                 l.is_usable()
                     && (result.is_nan()
@@ -3514,15 +3523,13 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
             })
             .map_or(estimate, Estimate::from)
     });
-    let value = selected.value;
-    // Unlike in xsf, recover an unusable 1/z limit, or one on the cut whose imaginary part (which
-    // can cancel there) is unresolved, with the convergent 1 - z connection, or its logarithmic
-    // limit at an exact nonzero integer balance.
+    let (value, accurate) = (selected.value, selected.accurate());
+    // Unlike in xsf, recover an unusable or inaccurate 1/z limit, or one on the cut whose imaginary
+    // part (which can cancel there) is unresolved, with the convergent 1 - z connection, or its
+    // logarithmic limit at an exact nonzero integer balance.
     let w = 1.0 - z;
-    if (value.is_nan() || z.im == 0.0 && !(value.im.abs() > selected.error))
-        && a < 0.0
-        && c < 0.0
-        && z.re > 1.0
+    let unresolved = z.im == 0.0 && !(value.im.abs() > selected.error);
+    if (!accurate || unresolved && a < 0.0 && c < 0.0 && z.re > 1.0)
         && w.norm() < 1.0
         && let Some(check) = hyp2f1_transform1_offset::<true>([a, b, c], w, false).or_else(|| {
             let d = Dd::new(c) - a - b;
@@ -3535,11 +3542,20 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
         let re = if keep { value.re } else { check.value.re };
         return c64(re, check.value.im);
     }
+    // Unlike in xsf, retry an inaccurate limit with the Euler limit even if c - a or c - b rounds.
+    let (value, cancellation) = if !accurate
+        && let Some(retry) = hyp2f1_inverse_euler_limit(a, b, c, m, z, false)
+        && retry.is_accurate()
+    {
+        (retry.value, retry.cancellation)
+    } else {
+        (value, best.cancellation)
+    };
     // Unlike in xsf, retry the logarithmic series at exact balance to the right of one.
     let try_limit = z.re > 1.0;
     if try_limit && c == a + b && small_balance(a, b, c) == Some(0.0) {
         let cancellation = if value.is_finite() {
-            best.cancellation
+            cancellation
         } else {
             f64::INFINITY
         };
