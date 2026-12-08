@@ -60,16 +60,22 @@ pub fn gdtrix(a: f64, b: f64, p: f64) -> f64 {
     gammaincinv_div(b, p, a)
 }
 
-/// `gammaincinv(b, p) / s`
+/// `gammaincinv(b, p) / s`, with a subnormal root scaled before rounding
 fn gammaincinv_div(b: f64, p: f64, s: f64) -> f64 {
-    let y = gammaincinv(b, p);
-    // Unlike in xsf, solve P(b, y) = y^b / Γ(b + 1) for ln(y) where y underflows (DLMF 8.7.1).
-    if y < f64::MIN_POSITIVE && p > 0.0 && s > 0.0 {
-        let ln_r = (ln_dd(p) + lgam1p(b)) / b - ln_dd(s);
-        // `max` replaces the NaN where ln(y) overflows, and the root underflows.
-        exp_rounded(ln_r).max(0.0)
+    // Unlike in xsf, the root y <= p^(1/b) underflows for subnormal b, where Γ(b) overflows.
+    if 0.0 < b && b < f64::MIN_POSITIVE && 0.0 < p && p < 1.0 && s > 0.0 {
+        0.0
     } else {
-        y / s
+        let y = gammaincinv(b, p);
+        // Unlike in xsf, solve the leading term P(b, y) ≈ y^b / Γ(b + 1) for ln(y) where y
+        // underflows (DLMF 8.7.1), except for b = 1, where p / s can be an exact rounding midpoint.
+        if y < f64::MIN_POSITIVE && p > 0.0 && s > 0.0 && b != 1.0 {
+            let ln_r = (ln_dd(p) + lgam1p(b)) / b - ln_dd(s);
+            // `max` replaces the NaN where ln(y) overflows, and the root underflows.
+            exp_rounded(ln_r).max(0.0)
+        } else {
+            y / s
+        }
     }
 }
 
