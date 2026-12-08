@@ -2048,20 +2048,29 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
         chgm_series(ak.hi, b, xk, x0).map(|(hg, err)| (hg, err + r / (4.0 * f64::EPSILON) * err))
     };
     let small_rounding = r <= f64::EPSILON;
-    // an estimate of `ln max_n |t_n|` for the terms `t_n` of `e^min(x, 0) M(ak, b, xk)`, summing
-    // the logarithms of their factors until they shrink (as in `term_ratio`)
+    // an estimate of `ln max_n |t_n|` for the terms `t_n` of `e^min(x, 0) M(ak, b, xk)`,
+    // multiplying their factors until they shrink (as in `term_ratio`), as `|t_n| = e^ln_t t` with
+    // `t` kept in `[1/SCALE, SCALE]`, and `t_max` the largest `t` since `ln_t` last changed
     let ln_max = LazyCell::new(|| {
         let (mut ln_t, mut ln_max) = (x.min(0.0), x.min(0.0));
+        let (mut t, mut t_max) = (1.0, 1.0_f64);
         let ln_xk = xk.ln();
         for n in (0..MAX_TERMS).map(f64::from) {
-            let ln_q = (ak + n).hi.abs().ln() - (n + 1.0).ln() + ln_xk - (b + n).abs().ln();
-            if ln_q < 0.0 && b + n >= xk {
+            let (ak_n, b_n) = ((ak + n).hi.abs(), (b + n).abs());
+            let q = ak_n / (n + 1.0) * (xk / b_n);
+            if q < 1.0 && b + n >= xk {
                 break;
             }
-            ln_t += ln_q;
-            ln_max = ln_max.max(ln_t);
+            if (1.0 / SCALE..=SCALE).contains(&(t * q)) {
+                t *= q;
+                t_max = t_max.max(t);
+            } else {
+                ln_max = ln_max.max(ln_t + t_max.ln());
+                ln_t += t.ln() + ak_n.ln() - (n + 1.0).ln() + ln_xk - b_n.ln();
+                (t, t_max) = (1.0, 1.0);
+            }
         }
-        ln_max
+        ln_max.max(ln_t + t_max.ln())
     });
     let neg_b = || hyp1f1_neg_b(a, b, x, |b| chgm(x, a, b));
     checked(x, ends, SQRT_EPSILON, || *ln_max, series)
