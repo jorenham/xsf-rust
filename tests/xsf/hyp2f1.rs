@@ -4905,6 +4905,8 @@ fn test_hyp2f1_f64_c_near_pole() {
     assert_eq!(xsf::hyp2f1(1.25, 2.0, -45.0, -0.4), f64::INFINITY);
     let actual = [xsf::hyp2f1(-3.0, 2.0, -45.0 - 4e-14, 0.5)];
     np_assert_allclose!(actual, [1.068_974_630_021_141_6], rtol = 1e-15);
+    // NaN where the connection's gamma functions are near poles
+    xsref::assert_nan(hyp2f1, &[(3.0, 4.0, -5.0 - 4.0 * f64::EPSILON, -0.5)]);
 }
 
 #[test]
