@@ -1,4 +1,5 @@
 import math
+import signal
 import time
 import unittest
 from argparse import Namespace
@@ -213,10 +214,31 @@ class TestDomainDiff(unittest.TestCase):
                     self.assertTrue(result.flagged[0][1].endswith(f"\t{note}"))
 
         # a zero chndtrinc root makes its series loop on NaN, until the deadline
-        for deadline in (0.0, time.time() + 0.1):
+        for deadline in (0.0, time.monotonic() + 0.1):
             with self.subTest(deadline=deadline):
                 task = ("chndtrinc", 1, (69.62, 2.0, 0.9999), 0.0, deadline)
                 self.assertTrue(math.isnan(domain_diff.backward(task)))
+
+        # an alarm right after arming or while disarming the timer, for the waived root
+        setitimer = signal.setitimer
+        task = ("ncfdtrinc", 1, x1, 1.8115756217198578, time.monotonic() + 10)
+        for arming in (True, False):
+
+            def alarm(which: int, seconds: float, *, arming: bool = arming) -> None:
+                setitimer(which, seconds)
+                if (seconds > 0) == arming:
+                    signal.raise_signal(signal.SIGALRM)
+
+            with (
+                self.subTest(arming=arming),
+                mock.patch.object(signal, "setitimer", side_effect=alarm),
+            ):
+                previous = signal.signal(signal.SIGALRM, signal.SIG_IGN)
+                try:
+                    self.assertTrue(math.isnan(domain_diff.backward(task)))
+                    self.assertEqual(signal.getsignal(signal.SIGALRM), signal.SIG_IGN)
+                finally:
+                    signal.signal(signal.SIGALRM, previous)
 
     def test_unsupported_call_skips_only_its_domain(self) -> None:
         base, head = Path("base"), Path("head")

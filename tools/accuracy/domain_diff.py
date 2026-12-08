@@ -116,8 +116,8 @@ SIGMAS: Final = 3
 ACCURATE: Final = 1e-13
 LARGE_ERROR: Final = 4e-13
 LARGE_FACTOR: Final = 10
-# (e) for the backward error, against the half ulp of a correctly rounded ill-conditioned root
-BACKWARD_ULPS: Final = LARGE_FACTOR / 2
+# (e) for the backward error: a correctly rounded root may shift p by an ulp or so, no further
+BACKWARD_ULPS: Final = 2
 # (e) waives no larger head error: however ill-conditioned, a root keeps half its digits
 CONDITIONED_ERROR: Final = math.sqrt(sys.float_info.epsilon)
 # (e) a backward error takes milliseconds; this bounds those that hang
@@ -317,21 +317,25 @@ def references(
 
 def backward(task: tuple[str, int, accuracy.Args, float, float]) -> float:
     """The `Domain.backward` of a root of domain `d` of a spec, or NaN if it failed or did not
-    finish by the `time.time()` deadline."""
+    finish by the `time.monotonic()` deadline."""
     name, d, args, root, deadline = task
     f = specs.BY_NAME[name].domains[d].backward
     assert f is not None
-    if (left := deadline - time.time()) <= 0:
-        return math.nan
-    signal.signal(signal.SIGALRM, accuracy._alarm)
-    signal.setitimer(signal.ITIMER_REAL, left)
+    previous = signal.signal(signal.SIGALRM, accuracy._alarm)
+    # (the outer `try` also catches an alarm while the timer is armed or disarmed)
     try:
-        mp.mp.dps = specs.DPS
-        return f(args, root)
+        try:
+            if (left := deadline - time.monotonic()) <= 0:
+                return math.nan
+            signal.setitimer(signal.ITIMER_REAL, left)
+            mp.mp.dps = specs.DPS
+            return f(args, root)
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
     except Exception:  # noqa: BLE001
         return math.nan
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 def net_loss(worse: int, better: int) -> bool:
@@ -673,7 +677,7 @@ def compare(
             and isinstance(y := h[i], float)
             and 0 < y < math.inf
         }
-        deadline = time.time() + BACKWARD_BUDGET
+        deadline = time.monotonic() + BACKWARD_BUDGET
         tasks = [(spec.name, d, lines[i][1], y, deadline) for i, y in roots.items()]
         ulps = pool.map(backward, tasks, chunksize=1) if tasks else []
         conditioned = [
