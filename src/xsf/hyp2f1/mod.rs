@@ -3617,7 +3617,7 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         return value;
     }
     // Unlike in xsf, continue the Maclaurin series analytically if the 1/z series cancel.
-    let value = if series.is_lossy() {
+    let (value, kept) = if series.is_lossy() {
         let continued = series
             .worth_continuing(z)
             .then(|| hyp2f1_continuation_estimate(a, b, c, z, estimate))
@@ -3627,33 +3627,35 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
                 SumEnd::Early(early) if !early.is_lossy() => f.keep_if_close(early.value),
                 _ => f.value,
             });
-        continued.unwrap_or_else(|| {
-            if euler {
-                return series.value;
-            }
-            // Unlike in xsf, compare with paired Euler including rounding of its power.
-            hyp2f1_transform2_pick(series, || {
-                let (paired, full) = euler_paired()?;
-                let cancellation = full + ((1.0 - z).ln() * (c - a - b)).norm();
-                let paired = Cancelled {
-                    cancellation,
-                    ..paired
-                };
-                Some((times_euler_power(a, b, c, z, paired)?, cancellation))
-            })
-            .value
-        })
+        match continued {
+            Some(value) => (value, series),
+            None if euler => (series.value, series),
+            None => {
+                // Unlike in xsf, compare with paired Euler including rounding of its power.
+                let kept = hyp2f1_transform2_pick(series, || {
+                    let (paired, full) = euler_paired()?;
+                    let cancellation = full + ((1.0 - z).ln() * (c - a - b)).norm();
+                    let paired = Cancelled {
+                        cancellation,
+                        ..paired
+                    };
+                    Some((times_euler_power(a, b, c, z, paired)?, cancellation))
+                });
+                (kept.value, kept)
+            },
+        }
     } else {
-        series.value
+        (series.value, series)
     };
     // Unlike in xsf, also try the paired 1 - z series if the 1/z series cancel.
     let w = 1.0 - z;
     let value = hyp2f1_near_balance_retry(a, b, c, w, value, series.cancellation, z.re > 1.0);
-    // Unlike in xsf, check an exhausted (even if retried) or lossy sum with the 1 - z connection
-    // (DLMF 15.8.4), and its Pfaff forms if the sum is exhausted or continued. Keep an overflow.
+    // Unlike in xsf, check an exhausted unpaired sum (even if retried) or a lossy kept sum with the
+    // 1 - z connection (DLMF 15.8.4) where |1 - z| < 1, and its Pfaff forms if the unpaired sum is
+    // exhausted or continued. Keep an overflow.
     let exhausted = matches!(end, SumEnd::Exhausted);
     let pfaff = exhausted || unpaired.is_continued();
-    if (exhausted || (unpaired.is_lossy() && value == unpaired.value))
+    if (exhausted || (kept.is_lossy() && value == kept.value))
         && w.norm() < 1.0
         && let Some(check) = hyp2f1_transform1_offset::<false>([a, b, c], w, pfaff)
     {
