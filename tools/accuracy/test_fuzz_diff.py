@@ -93,6 +93,12 @@ def test_bdtrc_subnormal_tie() -> None:
     assert error(0.0, ref) == 1.0
 
 
+def test_componentwise_error() -> None:
+    ref: Ref = [["1", "1e-20"], None]
+    assert error(complex(1, 0), ref) < 1e-19
+    assert error(complex(1, 0), ref, componentwise=True) == 1.0
+
+
 def test_zero_subnormal_rounding() -> None:
     step = math.ulp(0.0)
     # The true result is below -2^-1075, but the cached decimal rounds to -0.0.

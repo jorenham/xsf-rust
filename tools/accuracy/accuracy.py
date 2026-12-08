@@ -460,8 +460,10 @@ def _subnormal_error(
     return float(distance / max(magnitude, step))
 
 
-def error(y: complex, ref: Ref, *, f32: bool = False) -> float:
-    """Relative error (see Method in docs/accuracy.md)."""
+def error(
+    y: complex, ref: Ref, *, f32: bool = False, componentwise: bool = False
+) -> float:
+    """Relative error (see Method in docs/accuracy.md), of each part if `componentwise`."""
     value, scale = ref
     assert not isinstance(scale, list)
     normal, step = (F32_MIN, F32_TINY) if f32 else (DBL_MIN, SUBNORMAL_STEP)
@@ -470,7 +472,7 @@ def error(y: complex, ref: Ref, *, f32: bool = False) -> float:
         y, r, f = complex(y), mp.mpc(*value), complex(*map(float, value))
         if cmath.isnan(y) or cmath.isnan(f):
             return math.inf
-        if cmath.isinf(f):
+        if componentwise or cmath.isinf(f):
             re, im = value
             return max(error(y.real, [re, scale]), error(y.imag, [im, scale]))
         if cmath.isinf(y):
@@ -848,7 +850,10 @@ def main() -> None:
             )
         st: dict[str, Stats | None] = {}
         for impl, y in ys.items():
-            errs = [(error(y[i], r, f32=spec.f32), i) for i, r in ok.items()]
+            errs = [
+                (error(y[i], r, f32=spec.f32, componentwise=spec.componentwise), i)
+                for i, r in ok.items()
+            ]
             st[impl] = stats(
                 [e for e, _ in errs], F32_EPS / 2 if spec.f32 else GMEAN_FLOOR
             )
