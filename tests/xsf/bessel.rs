@@ -926,15 +926,20 @@ fn test_scaled_hankel_large_order_overflow() {
     let parts = |h: Complex64| [h.re, h.im];
     xsref::assert_cases(|(v, z)| parts(xsf::hankel_2e(v, z)), 1e-12, &cases);
     xsref::assert_cases(|(v, z)| parts(xsf::hankel_1e(v, z.conj()).conj()), 1e-12, &cases);
-    // Arb: 0 - 1.03e309i, 5.38e297 + inf i, inf + 1.27e154i and -inf + 1.7977e308i, with a
-    // finite part below the cutoff or next to the overflow threshold
+    // Arb: 0 - 1.03e309i, 5.38e297 + inf i, inf + 1.27e154i, -inf + 1.7977e308i and
+    // 6.41e-312 - 6.28e-312i, with a finite part below the cutoff or next to the overflow
+    // threshold, or lower orders that underflow to zero
     xsref::assert_nan(
         |(v, z)| xsf::hankel_1e(v, z),
         &[(244.0, c64(0.0, 10.0)), (189.0, c64(core::f64::consts::PI, 1.2e-14))],
     );
     xsref::assert_nan(
         |(v, z)| xsf::hankel_2e(v, z),
-        &[(2.0, c64(5e-155, 5e-155)), (-500.125, c64(89.018_803_020_545_08, -0.07))],
+        &[
+            (2.0, c64(5e-155, 5e-155)),
+            (-500.125, c64(89.018_803_020_545_08, -0.07)),
+            (1100.0, c64(1.0, 750.0)),
+        ],
     );
 }
 
