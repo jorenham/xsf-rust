@@ -22,7 +22,6 @@ import subprocess
 import sys
 import time
 import warnings
-import zlib
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -43,6 +42,7 @@ from domain_diff import (
     MIN_SECONDS,
     REPEATS,
     best_seconds,
+    domain_seed,
     parse_seconds,
     positive,
     sample,
@@ -911,8 +911,8 @@ def measure(
             started.add(spec.section)
         for i, dom in enumerate(spec.domains):
             desc = dom.desc(spec.args)
-            domain_seed = zlib.crc32(f"{seed}:{spec.name}: {desc}".encode())
-            xs = sample(spec.name, i, min(points, dom.bench_n or points), domain_seed)
+            seed_i = domain_seed(seed, spec.name, desc)
+            xs = sample(spec.name, i, min(points, dom.bench_n or points), seed_i)
             inp = accuracy.dump_input([(dom.call or spec.func, x) for x in xs])
             has_cpp = spec.cpp and dom.cpp
             cmds = [rust, cpp] if has_cpp else [rust]
@@ -964,9 +964,7 @@ def main() -> None:
     # when the rounded point counts also match.
     ap.add_argument("--seed", default="0", help="the seed of the inputs")
     opts = ap.parse_intermixed_args()
-    only = set(opts.functions)
-    if unknown := only - {n for s in specs.SPECS for n in (s.name, s.func)}:
-        ap.error(f"unknown spec or function: {', '.join(sorted(unknown))}")
+    selected = fuzz_diff.select(ap, opts.functions)
     titles: set[str] = set()
     if opts.section is not None:
         if opts.section not in specs.SECTIONS:
@@ -979,10 +977,8 @@ def main() -> None:
                 titles.add(title)
     chosen = [
         s
-        for s in specs.SPECS
-        if s.domains
-        and (not only or only & {s.name, s.func})
-        and (opts.section is None or s.section in titles)
+        for s in selected
+        if s.domains and (opts.section is None or s.section in titles)
     ]
     if not chosen:
         ap.error("no domains match the selection")
@@ -1008,7 +1004,7 @@ def main() -> None:
     md = render(
         results, points, cpu_model(), f"{affinity}. Turbo {turbo}", rustc_version, gxx
     )
-    if only or opts.section is not None:
+    if opts.functions or opts.section is not None:
         print(md, end="")
     else:
         REPORT.write_text(md, encoding="utf-8")

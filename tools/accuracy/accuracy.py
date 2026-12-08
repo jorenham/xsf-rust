@@ -47,7 +47,7 @@ import tomllib
 import urllib.request
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from decimal import Decimal
 from operator import itemgetter
@@ -592,27 +592,24 @@ def _err_key(cell: str) -> tuple[float, int] | None:
     return (float(s), 0)
 
 
-def mark_bad(cell: str) -> str:
-    """Mark an error of at least `BAD`, or infinite errors, with a red `BAD_MARK` (GitHub drops
-    CSS colors, and its math can be neither bold nor monospace)."""
-    k = _err_key(cell.removeprefix("<b>").removesuffix("</b>"))
-    return cell if k is None or k[0] < BAD else BAD_MARK + cell
-
-
-def mark_best(errs: Iterable[str]) -> list[str]:
+def mark(errs: list[str]) -> list[str]:
     """Make the smallest peaks and the smallest gmean bold, unless all are equal at the displayed
-    precision; `errs` alternates peak and gmean per implementation."""
-    errs = list(errs)
+    precision, and mark errors of at least `BAD`, or infinite errors, with a red `BAD_MARK`
+    (GitHub drops CSS colors, and its math can be neither bold nor monospace); `errs` alternates
+    peak and gmean per implementation."""
+    keys = [_err_key(c) for c in errs]
+    out = list(errs)
     for j in range(2):
-        keys = {
-            c: k for c in range(j, len(errs), 2) if (k := _err_key(errs[c])) is not None
-        }
-        best = min(keys.values(), default=None)
-        if any(k != best for k in keys.values()):
-            for c, k in keys.items():
-                if k == best:
-                    errs[c] = f"<b>{errs[c]}</b>"
-    return errs
+        shown = [k for k in keys[j::2] if k is not None]
+        best = min(shown, default=None)
+        if any(k != best for k in shown):
+            for c in range(j, len(errs), 2):
+                if keys[c] == best:
+                    out[c] = f"<b>{out[c]}</b>"
+    return [
+        c if k is None or k[0] < BAD else BAD_MARK + c
+        for c, k in zip(out, keys, strict=True)
+    ]
 
 
 def table(names: list[str], rows: list[list[str]]) -> str:
@@ -630,10 +627,7 @@ def table(names: list[str], rows: list[list[str]]) -> str:
     lines += ["</thead>", "<tbody>"]
     for name, domain, n, *errs, same in rows:
         cells = [f"<td>{name}</td>", f"<td>{domain}</td>"]
-        cells += [
-            f'<td align="right" nowrap>{x}</td>'
-            for x in [n, *map(mark_bad, mark_best(errs)), same]
-        ]
+        cells += [f'<td align="right" nowrap>{x}</td>' for x in [n, *mark(errs), same]]
         lines.append(f"<tr>{''.join(cells)}</tr>")
     lines += ["</tbody>", "</table>"]
     return "\n".join(lines)

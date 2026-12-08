@@ -270,6 +270,8 @@ def references(
 ) -> list[accuracy.Ref | str]:
     """The references of `args`, cached by input, in a file of the spec keyed by the sources
     of the references and the versions."""
+    if not args:
+        return []
     arb = fuzz_diff.ARB.get(spec.name)
     # (the name of a method of flint, whose repr has its address)
     arb_src = (
@@ -516,12 +518,9 @@ def evaluate(
         return values
 
 
-def seeds(spec: specs.Spec, seed: str) -> list[int]:
-    """The seeds of the domains of `spec`."""
-    return [
-        zlib.crc32(f"{seed}:{spec.name}: {d.desc(spec.args)}".encode())
-        for d in spec.domains
-    ]
+def domain_seed(seed: str, name: str, desc: str) -> int:
+    """The seed of the domain `desc` of the spec `name`."""
+    return zlib.crc32(f"{seed}:{name}: {desc}".encode())
 
 
 def shards(chosen: list[specs.Spec], n: int) -> dict[str, int]:
@@ -594,9 +593,8 @@ def compare(
     rows: list[list[str]] = []
     flagged: list[tuple[float, str]] = []
     failed = inconclusive = slow = False
-    for d, (dom, desc, span, seed) in enumerate(
-        zip(spec.domains, descs, spans, seeds(spec, opts.seed), strict=True)
-    ):
+    for d, (dom, desc, span) in enumerate(zip(spec.domains, descs, spans, strict=True)):
+        seed = domain_seed(opts.seed, spec.name, desc)
         if status := skipped.get(span):
             inconclusive = True
             note = f"skipped: base {status[0]}, head {status[1]}"
@@ -807,9 +805,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__.splitlines()[0] if __doc__ else None
     )
-    ap.add_argument("--base", default="origin/master", help="(default: %(default)s)")
-    ap.add_argument("--head", help="the revision to check (default: the working tree)")
-    ap.add_argument("--only", nargs="+", default=[], help="spec or function names")
+    fuzz_diff.add_comparison_args(ap)
     ap.add_argument(
         "--affected",
         action="store_true",
@@ -854,10 +850,7 @@ def main() -> None:
         help="worker processes for sampling and references, and runs for the values",
     )
     opts = ap.parse_args()
-    only = set(opts.only)
-    if unknown := only - {n for s in specs.SPECS for n in (s.name, s.func)}:
-        ap.error(f"unknown spec or function: {', '.join(sorted(unknown))}")
-    chosen = [s for s in specs.SPECS if not only or only & {s.name, s.func}]
+    chosen = fuzz_diff.select(ap, opts.only)
     if opts.affected:
         names = affected_names(opts.base, opts.head)
         chosen = [s for s in chosen if s.func in names]
@@ -884,9 +877,9 @@ def main() -> None:
         # (in the worker processes, as some samplers compute their inputs, e.g. by mpmath; all
         # domains at once, during the builds)
         tasks = [
-            (s.name, i, opts.points, seed)
+            (s.name, i, opts.points, domain_seed(opts.seed, s.name, d.desc(s.args)))
             for s in chosen
-            for i, seed in enumerate(seeds(s, opts.seed))
+            for i, d in enumerate(s.domains)
         ]
         # (without a chunksize, `Pool` divides by its size, which is briefly 0 while recycling
         # workers)

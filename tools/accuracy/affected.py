@@ -60,7 +60,7 @@ def bindings(text: str) -> list[str]:
 def graph(
     texts: dict[Path, str],
 ) -> tuple[dict[str, set[Path]], dict[Path, set[Path]]]:
-    """The files that define or re-export each name, and the files that each file depends on."""
+    """The files that define or re-export each name, and the files that depend on each file."""
     defs: dict[str, set[Path]] = {}
     exports: dict[str, set[Path]] = {}
     for p, t in texts.items():
@@ -72,13 +72,14 @@ def graph(
                 defs.setdefault(name, set()).add(p)
         for m in re.finditer(rf"^{PUB}{ITEM}", t, re.MULTILINE):
             exports.setdefault(m[1], set()).add(p)
-    deps = {}
+    users: dict[Path, set[Path]] = {p: set() for p in texts}
     for p, t in texts.items():
         # (a module or its re-exports don't use what they name, or a module would depend on all
         # its items)
         used = set(USE.findall(MOD.sub("", REEXPORT.sub("", t))))
-        deps[p] = {q for n in used for q in exports.get(n, ())} - {p}
-    return defs, deps
+        for q in {q for n in used for q in exports.get(n, ())} - {p}:
+            users[q].add(p)
+    return defs, users
 
 
 def affected(changed: list[Path], base: str, head: str | None = None) -> list[str]:
@@ -92,15 +93,10 @@ def affected(changed: list[Path], base: str, head: str | None = None) -> list[st
     old = sources(base)
     if any(bindings(old.get(p, "")) != bindings(texts[p]) for p in changed_set):
         return funcs
-    defs, deps = graph(texts)
-    names: list[str] = []
-    for name in funcs:
-        roots = defs.get(re.split(r"[.\[]", name)[0], set(deps))
-        seen, todo = set(roots), list(roots)
-        while todo:
-            for q in deps[todo.pop()] - seen:
-                seen.add(q)
-                todo.append(q)
-        if seen & changed_set:
-            names.append(name)
-    return names
+    defs, users = graph(texts)
+    seen, todo = set(changed_set), list(changed_set)
+    while todo:
+        for q in users[todo.pop()] - seen:
+            seen.add(q)
+            todo.append(q)
+    return [n for n in funcs if defs.get(re.split(r"[.\[]", n)[0], texts.keys()) & seen]
