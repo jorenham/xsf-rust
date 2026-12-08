@@ -164,6 +164,13 @@ def same_class(y: complex, f: complex, zeros: bool = True) -> bool:
     return all(map(same, parts(y), parts(f), strict=True))
 
 
+def follows(y: complex, rule: complex, f32: bool, rtol: float = 0.0) -> bool:
+    """Whether `y` passes the reader's check of the rule value `rule` (with the smallest
+    relative tolerance `rtol`), which it reads as an f32 for an f32 output."""
+    want = value(tuple(map(as_f32, parts(rule)))) if f32 else rule
+    return same_class(y, want) and table_error(y, want, f32=f32) <= max(4 * EPS, rtol)
+
+
 def number(s: str) -> complex:
     """A value of `testing/metric_vectors.tsv`: an f64, or `re,im`."""
     return complex(*map(float, s.split(","))) if "," in s else float(s)
@@ -570,7 +577,8 @@ def generate(
                 )
                 if over:
                     notes[i][f"override: {over.why}"] += 1
-                ok = same_class(rust[r, i], rule.value)
+                rtol = rtol_ill_conditioned(table, inputs[r])
+                ok = follows(rust[r, i], rule.value, f32[i], rtol)
                 require(
                     ok, f"xsf-rust has {rust[r, i]}, the rule {rule.value} ({rule.why})"
                 )
@@ -603,16 +611,9 @@ def generate(
                 ]
                 f = value(tuple(f for f, _, _ in checked))
                 if rule:
-                    # xsf-rust must still follow the rule, like the reader's check of a gap,
-                    # which reads the rule of an f32 output as an f32
-                    want = (
-                        value(tuple(map(as_f32, parts(rule.value))))
-                        if f32[i]
-                        else rule.value
-                    )
+                    # xsf-rust must still follow the rule, like the reader's check of a gap
                     require(
-                        same_class(rust[r, i], want)
-                        and table_error(rust[r, i], want, f32=f32[i]) <= 4 * EPS,
+                        follows(rust[r, i], rule.value, f32[i]),
                         f"xsf-rust has {rust[r, i]}, the gap rule {rule.value} "
                         f"({rule.why}): replace the rule by a computed reference",
                     )
