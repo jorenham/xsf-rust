@@ -100,7 +100,8 @@ class Result:
     def notes(self) -> list[str]:
         """The spec and domain footnotes, followed by SciPy's if it supplies the comparison."""
         scipy = [scipy_funcs.FUNCS[self.spec.name][1]] if "scipy" in self.stats else []
-        return self.spec.note.split() + self.domain.note.split() + scipy
+        parts = ["componentwise"] if self.spec.componentwise else []
+        return self.spec.note.split() + parts + self.domain.note.split() + scipy
 
     @property
     def second(self) -> str | None:

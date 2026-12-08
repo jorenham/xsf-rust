@@ -376,7 +376,12 @@ def _value(name: str, args: accuracy.Args) -> accuracy.Ref | str:
     r = accuracy.ref_task((name, args))
     if isinstance(r, list) and any(mp.isnan(p) for p in _mpfs(r)):
         return "NaN reference"
-    if spec.complex and isinstance(r, list) and isinstance(r[0], list):
+    if (
+        spec.complex
+        and not spec.componentwise
+        and isinstance(r, list)
+        and isinstance(r[0], list)
+    ):
         tol = abs(mp.mpc(*r[0])) * MP_TOL
         r[0] = ["0" if abs(mp.mpf(p)) < tol else p for p in r[0]]
     return r
@@ -502,13 +507,13 @@ def verdict(eb: float, eh: float, *, f32: bool = False) -> str:
     return "both wrong" if min(eb, eh) > floor else "both right"
 
 
-def _error(y: complex, r: accuracy.Ref) -> float:
+def _error(y: complex, r: accuracy.Ref, *, componentwise: bool = False) -> float:
     """`accuracy.error`, but per part where the reference (rounded to f64) has an infinite one:
     infinite where the infinite parts of `y` differ from those (in place or sign), else that of
     its finite parts."""
     fs = [float(p) for p in _values(r)]
     if not any(map(math.isinf, fs)):
-        return accuracy.error(y, r)
+        return accuracy.error(y, r, componentwise=componentwise)
     z = complex(y)
     parts = list(zip((z.real, z.imag), _values(r), fs))
     if any(u != f if math.isinf(f) else math.isinf(u) for u, _, f in parts):
@@ -556,7 +561,12 @@ def zero_verdict(x: complex, y: complex, r: accuracy.Ref, *, f32: bool = False) 
 
 
 def judge(
-    x: Value, y: Value, r: accuracy.Ref | str | None, *, f32: bool = False
+    x: Value,
+    y: Value,
+    r: accuracy.Ref | str | None,
+    *,
+    f32: bool = False,
+    componentwise: bool = False,
 ) -> tuple[str, float, float]:
     """The kind (see `KINDS`) of the results of the base and the head, with their errors; a
     panic counts as a NaN, which is right only for `REJECTED`. If both are right, but only one
@@ -571,7 +581,12 @@ def judge(
         return verdict(eb, eh, f32=f32), eb, eh
     if not isinstance(r, list):
         return "unchecked" if r is None else "no ref", math.nan, math.nan
-    eb, eh = (accuracy.error(v, r, f32=True) if f32 else _error(v, r) for v in (x, y))
+    eb, eh = (
+        accuracy.error(v, r, f32=True)
+        if f32
+        else _error(v, r, componentwise=componentwise)
+        for v in (x, y)
+    )
     kind = verdict(eb, eh, f32=f32)
     if nan == [True, False] and eh > NAN_ERR and cmath.isfinite(y):
         kind = "regressed"
@@ -637,7 +652,7 @@ def fuzz(
     worse: list[tuple[float, str]] = []
     for i in flagged:
         x, y, r = base[i], head[i], refs.get(i)
-        kind, eb, eh = judge(x, y, r, f32=spec.f32)
+        kind, eb, eh = judge(x, y, r, f32=spec.f32, componentwise=spec.componentwise)
         count[kind] += 1
         if kind == "regressed":
             v = r[0] if isinstance(r, list) else r

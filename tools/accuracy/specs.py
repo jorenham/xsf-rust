@@ -443,6 +443,7 @@ class Spec:
     std: bool = False  # has a Rust std equivalent
     cpp: bool = True  # has an xsf (C++) equivalent
     complex: bool = False  # complex-valued
+    componentwise: bool = False  # scores the real and imaginary parts separately
     timeout: int = 30
     note: str = ""  # space-separated keys into NOTES
     rust: ClassVar[bool] = True
@@ -455,11 +456,6 @@ class Spec:
     @property
     def f32(self) -> bool:
         return self.name.endswith("#f32")
-
-    @property
-    def componentwise(self) -> bool:
-        """Whether a complex error is the larger of those of the real and imaginary parts."""
-        return "componentwise" in self.note.split()
 
 
 def wdps(extra):
@@ -5607,7 +5603,7 @@ for f, r, note in [
             D(U(0.5, 50), LU(0.01, 50), n=2000),
             cpp=False,
             complex=True,
-            note="componentwise",
+            componentwise=True,
         )
 add(
     "wright_bessel",
