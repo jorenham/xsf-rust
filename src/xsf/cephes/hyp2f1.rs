@@ -2226,19 +2226,20 @@ fn hyp2f1_negative_excess(
     let mut d2 = hyp2f1_impl(a, b, e, x, call.child());
     let mut d1 = hyp2f1_impl(a, b, e + 1.0, x, call.child());
     let q = a + b + 1.0;
-    // Unlike in xsf, propagate an estimate of the seeds' rounding and return the finite trial if
-    // its error estimate is smaller.
+    // Unlike in xsf, propagate an estimate of the seeds' rounding, plus a local roundoff estimate
+    // of each step, and return the finite trial if its error estimate is smaller.
     let (mut err2, mut err1) = (MACHEP * d2.abs(), MACHEP * d1.abs());
-    let ab1 = a.abs() + b.abs() + 1.0;
     // Unlike in xsf, `r` is `c` plus its offset, not `e - 1`, as the rounding of `c + aid` is
     // amplified where `r` is near zero.
     for i in (0..aid).rev() {
         let r = c + f64::from(i);
         let den = e * r * s;
-        let next = (e * (r - (2.0 * e - q) * x) * d2 + (e - a) * (e - b) * x * d1) / den;
-        let w2 = e.abs() * (r.abs() + (2.0 * e.abs() + ab1) * x.abs());
-        let w1 = (e.abs() + a.abs()) * (e.abs() + b.abs()) * x.abs();
-        let err = (w2 * err2 + w1 * err1) / den.abs();
+        let k2 = e * (r - (2.0 * e - q) * x);
+        let k1 = (e - a) * (e - b) * x;
+        let (t2, t1) = (k2 * d2, k1 * d1);
+        let next = (t2 + t1) / den;
+        let roundoff = MACHEP * t2.abs() + MACHEP * t1.abs();
+        let err = (k2.abs() * err2 + k1.abs() * err1 + roundoff) / den.abs();
         e = r;
         d1 = d2;
         d2 = next;
