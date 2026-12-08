@@ -3675,19 +3675,9 @@ def _bdtr_args[T: (mp.mpf, flint.arb)](a: tuple[T, ...], /) -> tuple[T, T, T, T]
     return n - k, k + 1, 1 - p, p
 
 
-def _bdtrc_args[T: (mp.mpf, flint.arb)](a: tuple[T, ...], /) -> tuple[T, T, T, T]:
-    k, n, p = _floor(a[0]), a[1], a[2]
-    return k + 1, n - k, p, 1 - p
-
-
 def _nbdtr_args[T: (mp.mpf, flint.arb)](a: tuple[T, ...], /) -> tuple[T, T, T, T]:
     k, n, p = a
     return n, k + 1, p, 1 - p
-
-
-def _nbdtrc_args[T: (mp.mpf, flint.arb)](a: tuple[T, ...], /) -> tuple[T, T, T, T]:
-    k, n, p = a
-    return k + 1, n, 1 - p, p
 
 
 def _fdtr_args[T: (mp.mpf, flint.arb)](a: tuple[T, ...], /) -> tuple[T, T, T, T]:
@@ -3697,10 +3687,14 @@ def _fdtr_args[T: (mp.mpf, flint.arb)](a: tuple[T, ...], /) -> tuple[T, T, T, T]
     return d1 / 2, d2 / 2, d1 * x / s, d2 / s
 
 
-def _fdtrc_args[T: (mp.mpf, flint.arb)](a: tuple[T, ...], /) -> tuple[T, T, T, T]:
-    d1, d2, x = a
-    s = d2 + d1 * x
-    return d2 / 2, d1 / 2, d2 / s, d1 * x / s
+def _complement(to_args: BetaArgs) -> BetaArgs:
+    """The arguments of 1 - I_x(a, b) = I_{1-x}(b, a) (DLMF 8.17.4)."""
+
+    def args[T: (mp.mpf, flint.arb)](a: tuple[T, ...], /) -> tuple[T, T, T, T]:
+        p, q, x, y = to_args(a)
+        return q, p, y, x
+
+    return args
 
 
 def _beta_dist(func: str, to_args: BetaArgs, rules: tuple[Rule, ...]) -> Out:
@@ -6059,13 +6053,19 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
     ),
     ("pdtri", "p_d-d"): Entry((_pdtri(),)),
     ("bdtr", "d_p_d-d"): Entry((_beta_dist("bdtr", _bdtr_args, BDTR_RULES),)),
-    ("bdtrc", "d_p_d-d"): Entry((_beta_dist("bdtrc", _bdtrc_args, BDTRC_RULES),)),
+    ("bdtrc", "d_p_d-d"): Entry(
+        (_beta_dist("bdtrc", _complement(_bdtr_args), BDTRC_RULES),)
+    ),
     ("bdtri", "d_p_d-d"): Entry((_bdtri(),)),
     ("fdtr", "d_d_d-d"): Entry((_beta_dist("fdtr", _fdtr_args, (FDTR_DOMAIN,)),)),
-    ("fdtrc", "d_d_d-d"): Entry((_beta_dist("fdtrc", _fdtrc_args, (FDTR_DOMAIN,)),)),
+    ("fdtrc", "d_d_d-d"): Entry(
+        (_beta_dist("fdtrc", _complement(_fdtr_args), (FDTR_DOMAIN,)),)
+    ),
     ("fdtri", "d_d_d-d"): Entry((_fdtri(),)),
     ("nbdtr", "p_p_d-d"): Entry((_beta_dist("nbdtr", _nbdtr_args, NBDTR_RULES),)),
-    ("nbdtrc", "p_p_d-d"): Entry((_beta_dist("nbdtrc", _nbdtrc_args, NBDTR_RULES),)),
+    ("nbdtrc", "p_p_d-d"): Entry(
+        (_beta_dist("nbdtrc", _complement(_nbdtr_args), NBDTR_RULES),)
+    ),
     ("besselpoly", "d_d_d-d"): Entry(
         (
             Out(
