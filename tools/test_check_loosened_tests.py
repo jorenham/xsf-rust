@@ -3,6 +3,7 @@
 python3 -m unittest discover -s tools -p 'test_check*.py'
 """
 
+import contextlib
 import math
 import os
 import struct
@@ -76,14 +77,14 @@ class Repo:
         self.git("init", "-q")
         self.commit(files)
 
-    def git(self, *args: str) -> None:
+    def git(self, *args: str) -> str:
         env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t"}
         env |= {"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
-        subprocess.run(
+        return subprocess.run(
             ["git", *args], cwd=self.root, check=True, capture_output=True, env=env
-        )
+        ).stdout.decode()
 
-    def commit(self, files: Files) -> None:
+    def stage(self, files: Files) -> None:
         for name, content in files.items():
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -94,7 +95,10 @@ class Repo:
             else:
                 path.write_bytes(content)
         self.git("add", "-A")
-        self.git("commit", "-q", "--no-gpg-sign", "-m", "c")
+
+    def commit(self, files: Files) -> None:
+        self.stage(files)
+        self.git("commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "c")
 
 
 class Synthetic(unittest.TestCase):
@@ -102,12 +106,8 @@ class Synthetic(unittest.TestCase):
         repo = Repo(before)
         self.addCleanup(repo.cleanup)
         repo.commit(after)
-        cwd = Path.cwd()
-        os.chdir(repo.root)
-        try:
+        with contextlib.chdir(repo.root):
             return [f"{f.path}: {f.message}" for f in c.find("HEAD~", "HEAD")]
-        finally:
-            os.chdir(cwd)
 
     def one(self, before: str, after: str, expected: list[str], path: str = F) -> None:
         self.assertEqual(self.check({path: before}, {path: after}), expected)
@@ -540,9 +540,10 @@ class Synthetic(unittest.TestCase):
         repo = Repo({BIN: table(ROWS)})
         self.addCleanup(repo.cleanup)
         repo.commit({BIN: table(ROWS[:1])})
-        self.addCleanup(os.chdir, Path.cwd())
-        os.chdir(repo.root)
-        with self.assertRaises(subprocess.CalledProcessError):
+        with (
+            contextlib.chdir(repo.root),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
             c.check_tables("HEAD~", "no-such-rev", [("M", BIN)])
 
 
