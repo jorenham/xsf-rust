@@ -177,7 +177,7 @@ def kolmogn2(
     )
 
 
-def kendalltau(n: np.ndarray, d: np.ndarray, *, upper: bool = False) -> object:
+def kendalltau(n: np.ndarray, d: np.ndarray, *, upper: bool = False) -> np.ndarray:
     def tail(n: int, d: float) -> float:
         degree = n * (n - 1) // 2
         k = degree - math.ceil(d) if upper else math.floor(d)
@@ -204,7 +204,7 @@ def kendalltau_normal(n: np.ndarray, d: np.ndarray, *, upper: bool) -> np.ndarra
 
 def ansari(
     m: np.ndarray, n: np.ndarray, w: np.ndarray, *, upper: bool = False
-) -> object:
+) -> np.ndarray:
     def exact(a: np.ndarray, b: np.ndarray, k: np.ndarray) -> np.ndarray:
         # Build a fresh distribution for each input, as in the Rust calls.
         tail = _ABW.sf if upper else _ABW.cdf
@@ -248,7 +248,7 @@ def ansari(
 
 def cvm_2samp(
     m: np.ndarray, n: np.ndarray, u: np.ndarray, *, sf: bool = False
-) -> object:
+) -> np.ndarray:
     if np.all((np.minimum(m, n) >= 64) | (np.maximum(m, n) > 200)):
         # On the large-size and unbalanced domains SciPy's exact table exceeds the timing budget.
         a, b = m.astype(float), n.astype(float)
@@ -269,7 +269,7 @@ def cvm_2samp(
 
 def mannwhitneyu(
     m: np.ndarray, n: np.ndarray, u: np.ndarray, *, upper: bool = False
-) -> object:
+) -> np.ndarray:
     # Each input builds its own distribution, as in the Rust calls.
     return np.fromiter(
         (
@@ -313,12 +313,12 @@ def von_mises_cdf(k: np.ndarray, x: np.ndarray) -> object:
 
 
 SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
-    "ansari": ansari,
-    "ansaric": partial(ansari, upper=True),
+    "ansari": scipy_funcs.cols(ansari, (0, 1)),
+    "ansaric": scipy_funcs.cols(partial(ansari, upper=True), (0, 1)),
     "assoc_legendre_p": sp.assoc_legendre_p,
     "assoc_legendre_p_norm": partial(sp.assoc_legendre_p, norm=True),
     "bivariate_t_cdf": np.vectorize(bivariate_t_cdf, otypes=[float]),
-    "cdf_cvm_2samp": cvm_2samp,
+    "cdf_cvm_2samp": scipy_funcs.cols(cvm_2samp, (0, 1)),
     "cosine_cdf": st.cosine.cdf,
     "cosine_invcdf": st.cosine.ppf,
     "genhyperbolic_logpdf": st.genhyperbolic.logpdf,
@@ -326,8 +326,8 @@ SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
     "geninvgauss_logpdf": st.geninvgauss.logpdf,
     "geninvgauss_pdf": st.geninvgauss.pdf,
     "hyp0f0": np.exp,
-    "kendalltau": kendalltau,
-    "kendalltauc": partial(kendalltau, upper=True),
+    "kendalltau": scipy_funcs.cols(kendalltau, (0,)),
+    "kendalltauc": scipy_funcs.cols(partial(kendalltau, upper=True), (0,)),
     "kolmogc": st.kstwobign.cdf,
     "kolmogci": st.kstwobign.ppf,
     "kolmogp": kolmogp,
@@ -335,9 +335,9 @@ SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
     "kolmogn2c": partial(kolmogn2, sf=True),
     "lambertw": sp.lambertw,
     "legendre_p": sp.legendre_p,
-    "mannwhitneyu": mannwhitneyu,
-    "mannwhitneyuc": partial(mannwhitneyu, upper=True),
-    "sf_cvm_2samp": partial(cvm_2samp, sf=True),
+    "mannwhitneyu": scipy_funcs.cols(mannwhitneyu, (0, 1)),
+    "mannwhitneyuc": scipy_funcs.cols(partial(mannwhitneyu, upper=True), (0, 1)),
+    "sf_cvm_2samp": scipy_funcs.cols(partial(cvm_2samp, sf=True), (0, 1)),
     "smirnovc": smirnovc,
     "smirnovci": smirnovci,
     "smirnovp": smirnovp,
@@ -360,26 +360,6 @@ SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
 # SciPy returns NaN for pbwa outside its supported argument range.
 SCIPY_UNIFORM_LIMITS: Final = {"pbwa": 5}
 SCIPY_OUTPUT_SUFFIX: Final = re.compile(r"(?:\[([0-9]+)\]|\.([0-9]+))$")
-SCIPY_INT_ARGS: Final = {
-    # The custom binomial samplers leave dom.dists empty.
-    "bdtr": (1,),
-    "bdtrc": (1,),
-    "bdtri": (1,),
-    # These custom samplers also leave dom.dists empty.
-    "assoc_legendre_p": (0, 1),
-    "assoc_legendre_p_norm": (0, 1),
-    "kendalltau": (0,),
-    "kendalltauc": (0,),
-    "ansari": (0, 1),
-    "ansaric": (0, 1),
-    "cdf_cvm_2samp": (0, 1),
-    "sf_cvm_2samp": (0, 1),
-    "mannwhitneyu": (0, 1),
-    "mannwhitneyuc": (0, 1),
-    "sph_harm_y": (0, 1),
-    "sph_legendre_p": (0, 1),
-    "stirling2": (0, 1),
-}
 NS_PER_SECOND: Final = 10**9  # nanoseconds in one second
 SLOW_RATIO: Final = 2.0
 FAST_MARK: Final = "\u26a1"  # high voltage, a yellow emoji
@@ -740,7 +720,9 @@ def scipy_call(
     ):
         return None
     if dom.note == "kt_arb":
-        return partial(kendalltau_normal, upper=name == "kendalltauc")
+        return scipy_funcs.cols(
+            partial(kendalltau_normal, upper=name == "kendalltauc"), (0,)
+        )
     if entry := scipy_funcs.FUNCS.get(spec.name):
         # The remaining accuracy adapters call SciPy separately for each input.
         adapter, _ = entry
@@ -869,7 +851,6 @@ def scipy_timing(
         for i, dist in enumerate(dom.dists)
         if isinstance(dist, (specs.Int, specs.ILU))
     }
-    ints.update(SCIPY_INT_ARGS.get(spec.func, ()))
     if dom.call.endswith("_l"):
         ints.add(0)
     if isinstance(f, scipy_funcs.ColumnCall):
