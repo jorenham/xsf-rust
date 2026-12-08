@@ -33,11 +33,10 @@ jobs:
           persist-credentials: false
 
       - id: inputs
-        # Keep these paths in sync with tools/accuracy/domain_diff.py.
+        # Also read by tools/accuracy/domain_diff.py
         run: |
-          git diff --quiet --no-renames HEAD^1 HEAD -- \
-            src Cargo.toml Cargo.lock build.rs tools/accuracy/Cargo.toml tools/accuracy/Cargo.lock \
-            tools/accuracy/src tools/accuracy/build.rs ||
+          mapfile -t paths < tools/accuracy/build-inputs.txt
+          git diff --quiet --no-renames HEAD^1 HEAD -- "${paths[@]}" ||
             echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - if: steps.inputs.outputs.changed

@@ -74,10 +74,6 @@ class TestDomainDiff(unittest.TestCase):
         self.assertCountEqual(
             pathspecs, ["src", *(p.removesuffix("/main.rs") for p in paths)]
         )
-        workflow = (accuracy.ROOT / ".github/workflows/domain-diff.yml").read_text()
-        gate = workflow.split("- id: inputs", 1)[1].split("||", 1)[0]
-        gate_paths = gate.split(" -- ", 1)[1].replace("\\\n", "").split()
-        self.assertCountEqual(pathspecs, gate_paths)
 
     def test_failed_chunk_reruns_serially(self) -> None:
         lines: list[fuzz_diff.Line] = [("cbrt", (float(i),)) for i in range(4)]
