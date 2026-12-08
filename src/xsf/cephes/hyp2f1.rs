@@ -66,7 +66,7 @@ fn hys2f1_series_checked(
 ) -> Option<(f64, f64, f64)> {
     if loss < HYP2F1_ETHRESH && err >= HYP2F1_ETHRESH && !(near_neg_int(a) || near_neg_int(b)) {
         let series = hys2f1_series(a, b, c, x);
-        if series.1 < HYP2F1_ETHRESH && less_accurate(y, series.0, series.1) {
+        if series.1 < HYP2F1_ETHRESH && (y - series.0).abs() > 2.0 * series.1 * series.0.abs() {
             return Some(series);
         }
     }
