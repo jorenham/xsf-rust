@@ -3876,7 +3876,8 @@ def _arb_2f1_beta(a, b, x):
 def _arb_ncfdtr_series(a, b, nc, x, k=0):
     """`_ncfdtr_series` in Arb, summed down to j = 0, with a bound of the rest of the upward sum:
     past term j > lam - k - 1, the Poisson weights shrink by factors of at most
-    r = lam / (j + k + 1) < 1, and I_y decreases."""
+    r = lam / (j + k + 1) < 1, and I_y decreases. The ncfdtr references keep the mpmath series:
+    at b >> a x, the terms of `_arb_2f1_beta` grow for about min(a x, b) / 2 steps."""
     a, k = flint.arb(a), flint.arb(k)
     lam, y, z, d = nc / 2, a * x / (b + a * x), b / (b + a * x), b / 2
     j0 = int(float(lam))
