@@ -4,17 +4,12 @@ use num_bigint::{BigInt, BigUint};
 use num_traits::NumAssignRef;
 
 use super::rank_distribution::{EXACT_WORK_LIMIT, binomial_bit_bound, exact_ratio, rounded_div};
+use crate::utils::gcd;
 use crate::{comb, ndtr};
 
 /// Largest sample size whose partition table, m + 1 periods for each of m parts, fits the exact
-/// work budget.
-const MAX_PARTS: u64 = {
-    let mut m = 1;
-    while (m + 1) * (m + 2) * partition_period(m + 1) <= EXACT_WORK_LIMIT {
-        m += 1;
-    }
-    m
-};
+/// work budget (checked in the tests).
+const MAX_PARTS: u64 = 10;
 
 /// Prefix lengths of the rows without and with the odd singleton, on the shorter side of the
 /// support, and whether that side is the complement of the requested tail.
@@ -204,17 +199,8 @@ fn exact_count<T: Clone + NumAssignRef>(h: u64, m: u64, without: usize, with: us
 }
 
 /// Least common multiple of 1 through m, the period of partition counts into parts at most m.
-const fn partition_period(m: u64) -> u64 {
-    let (mut period, mut j) = (1, 2);
-    while j <= m {
-        let (mut a, mut b) = (period, j);
-        while b > 0 {
-            (a, b) = (b, a % b);
-        }
-        period = period / a * j;
-        j += 1;
-    }
-    period
+fn partition_period(m: u64) -> u64 {
+    (2..=m).fold(1, |period, j| period / gcd(period, j) * j)
 }
 
 /// Count as `exact_count` does, from the row numerators over (q;q)_m.
@@ -239,7 +225,8 @@ fn partition_count(h: u64, m: u64, without: u64, with: u64) -> BigUint {
     }
     let singleton = add_product(Poly::new(), &prev2, [(0, 1), (m, -1)]);
 
-    // The table holds the coefficients of 1 / ((1-q)(q;q)_m), starting from those of 1 / (1-q).
+    // The table holds the coefficients of 1 / ((1-q)(q;q)_m), the cumulative counts of partitions
+    // into parts at most m (DLMF 26.9.5), built from those of 1 / (1-q) by DLMF 26.9.8.
     // Partitions of integers up to y into parts at most m are counted by a polynomial of degree
     // m in y on each residue class mod period, as no pole has order above m + 1, so forward
     // differences extend the table past (m + 1) periods.
@@ -318,4 +305,15 @@ pub fn ansari(m: i32, n: i32, w: f64) -> f64 {
 #[must_use]
 pub fn ansaric(m: i32, n: i32, w: f64) -> f64 {
     tail(m, n, w, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn max_parts_fits_work_limit() {
+        let fits = |m: u64| m * (m + 1) * partition_period(m) <= EXACT_WORK_LIMIT;
+        assert!(fits(MAX_PARTS) && !fits(MAX_PARTS + 1));
+    }
 }
