@@ -1910,7 +1910,8 @@ fn nct_mixed_trapezoid(a: f64, rho: f64, lambda: f64, h: f64, k: f64, beta: f64)
         for j in 1_u32.. {
             let (f, v) = node(dir * f64::from(j) * step);
             sum = sum + f;
-            // As F is log-concave, the remaining nodes decrease at least as fast as f / prev.
+            // As F is log-concave, the remaining nodes decrease at least as fast as f / prev
+            // (negated, so that NaN also stops).
             if !(f >= prev || f * f > TRUNCATION * sum.hi * (prev - f)) {
                 break;
             }
