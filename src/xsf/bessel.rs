@@ -1419,15 +1419,55 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
                 }
             }
         }
-        // Unlike in xsf, recover H2 from J and Y where only AMOS overflows.
-        if m == 2 && x <= 1.0 && log_leading + 0.5 * x < MAXLOG - BESSEL_Y_OVERFLOW_LOG_MARGIN {
-            let (j, y) = (cyl_bessel_j_f64(v, x), cyl_bessel_y_f64(v, x));
-            // H2_(-v)(x e^(pi i)) = e^(-2 pi i v) H2_v(x) + 2 J_v(x), without cancellation
-            return if cut && sign < 0 {
-                rotate(c64(j, -y), -2.0 * v) + 2.0 * j
-            } else {
-                h2_from_jy((j, y))
+        // Unlike in xsf, recover H1 and H2 from J and Y after AMOS overflow, scaling Y where it
+        // may overflow.
+        if x <= 1.0 {
+            let h = |j: f64, y: f64| match (m, cut, sign < 0) {
+                // H2_(-v)(x e^(pi i)) = e^(-2 pi i v) H2_v(x) + 2 J_v(x), without cancellation
+                (2, true, true) => rotate(c64(j, -y), -2.0 * v) + 2.0 * j,
+                (2, ..) => h2_from_jy((j, y)),
+                // H1_v(x e^(pi i)) = -e^(-pi i v) H2_v(x) (DLMF 10.11.5)
+                (_, true, true) => c64(-j, y),
+                (_, true, false) => -rotate(c64(j, -y), -v),
+                (_, false, true) => rotate(c64(j, y), v),
+                (_, false, false) => c64(j, y),
             };
+            // The Y bound needs an order of at least 1.
+            let y_is_finite = |order: f64| {
+                order < 1.0
+                    || bessel_y_axis_log_leading(order, x) + 0.5 * x
+                        < MAXLOG - BESSEL_Y_OVERFLOW_LOG_MARGIN
+            };
+            let j = cyl_bessel_j_f64(v, x);
+            if y_is_finite(v) {
+                return h(j, cyl_bessel_y_f64(v, x));
+            }
+            // Scale Y by 2^-k below the overflow and keep J where Y drops out.
+            let k = ((log_leading + 0.5 * x - MAXLOG) / LN_2).ceil() as i32 + 1;
+            let y = |v, z: C64| c64(cyl_bessel_y_f64(v, z.re).ldexp(-k), 0.0);
+            // Start from the highest order whose Y bound is finite.
+            let seeds = (1..=u8::MAX).skip_while(|&m| !y_is_finite(v - f64::from(m)));
+            if let Some(y) = bessel_from_lower_orders(y, -1.0, v, x, seeds) {
+                // Keep about eight digits of a subnormal J, and leave components within the
+                // error estimate of the overflow threshold unresolved.
+                let (a, big) = (h(1.0, 0.0), h(0.0, y));
+                let max = f64::MAX.ldexp(-k);
+                let error = f64::EPSILON * AMOS_ERROR_UNITS * v.max(10.0) * max;
+                let part = |a: f64, big: f64| {
+                    if big != 0.0 {
+                        ((big.abs() - max).abs() > error).then(|| big.ldexp(k))
+                    } else if j.abs() >= f64::MIN_POSITIVE * f64::EPSILON.sqrt() {
+                        Some(a * j)
+                    } else if m == 2 && cut && v == v.trunc() {
+                        hankel_cut_triple_j(v, x, log_leading, j).map(|j3| a.signum() * j3)
+                    } else {
+                        bessel_j_axis_rounding_is_clear(v, x, log_leading, j).then_some(a * j)
+                    }
+                };
+                if let (Some(re), Some(im)) = (part(a.re, big.re), part(a.im, big.im)) {
+                    return c64(re, im);
+                }
+            }
         }
     }
     set_error_and_nan(ierr_to_sferr(nz, ierr), &mut cy);
