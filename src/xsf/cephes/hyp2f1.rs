@@ -1868,6 +1868,18 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     if let Some((y, _)) = saved.filter(is_accurate) {
         return y;
     }
+    // Unlike in xsf, the Pfaff series if accurate, for large parameters with a or b in [c/2, 2c]:
+    // then c - a or c - b is exact, while the paths below can lose it.
+    if outer
+        && x < 1.0
+        && is_large(a, b, c)
+        && [a, b].into_iter().any(|u| c / 2.0 <= u && u <= 2.0 * c)
+    {
+        let (y, err) = hys2f1_pfaff(a, b, c, x);
+        if err < HYP2F1_ETHRESH && y.is_normal() {
+            return y;
+        }
+    }
     if outer
         && (neg_int_a || neg_int_b)
         && let Some(y) = terminating_euler(a, b, c, x)
