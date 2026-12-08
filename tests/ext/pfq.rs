@@ -101,19 +101,17 @@ fn test_hyp3f2_polynomial() {
 #[test]
 fn test_hyp3f2_legendre_square() {
     // Exact binary64 arguments evaluated with high-precision Legendre polynomials.
-    for (n, z, expected) in [
-        (64.0, 0.8, 4.115_612_815_518_15e-5),
-        (64.0, 0.760_484_561_072_041_1, 6.462_907_492_322_526e-19),
-        (64.0, 1.0, 0.009_869_777_480_259_175),
-        (65.0, 1.0 - f64::EPSILON / 2.0, 4.629_608_902_249_992e-15),
-        (65.0, 1.0, 0.0),
-    ] {
-        let a = [-n, n + 1.0, 0.5];
-        let b = [1.0; 2];
-        for actual in [hyp3f2_at((a, b, z)), hyppfq(a, b, z).unwrap()] {
-            assert!((actual - expected).abs() <= 1e-13 * expected.abs(), "{n}, {z}: {actual}");
-        }
-    }
+    let cases = [
+        (([-64.0, 65.0, 0.5], [1.0; 2], 0.8), 4.115_612_815_518_15e-5),
+        (([-64.0, 65.0, 0.5], [1.0; 2], 0.760_484_561_072_041_1), 6.462_907_492_322_526e-19),
+        (([-64.0, 65.0, 0.5], [1.0; 2], 1.0), 0.009_869_777_480_259_175),
+        (([-65.0, 66.0, 0.5], [1.0; 2], 1.0 - f64::EPSILON / 2.0), 4.629_608_902_249_992e-15),
+    ];
+    xsref::assert_cases(hyp3f2_at, 9e-14, &cases);
+    xsref::assert_cases(|(a, b, z)| hyppfq(a, b, z).unwrap(), 9e-14, &cases);
+    let (a, b) = ([-65.0, 66.0, 0.5], [1.0; 2]);
+    assert_eq!(hyp3f2_at((a, b, 1.0)), 0.0);
+    assert_eq!(hyppfq(a, b, 1.0), Some(0.0));
 }
 
 #[test]
@@ -1294,13 +1292,12 @@ fn test_pfq_extreme_products() {
     a.extend([-1.0, 16.0]);
     assert_eq!(hyppfq(&a, [], 2.0), None);
     // subnormal parameters (Arb)
-    for (actual, expected) in [
-        (hyp1f2(1.5e-309, 1.5e-319, -2.102, -4.284), 188_562_247_355.745_18),
-        (hyp2f2(-3.0, -1.3e-315, -1.5e-45, 8e-317, 0.829), -7.693_166_057_368_33e45),
-        (hyp3f2(-2.534, -1.4e-312, -3.0, -1.1e-249, -5e-147, 0.019), -3.783_943_130_613_643e82),
-    ] {
-        assert!((actual - expected).abs() <= 1e-15 * expected.abs(), "{actual} != {expected}");
-    }
+    let input = (1.5e-309, [1.5e-319, -2.102], -4.284);
+    xsref::assert_cases(hyp1f2_at, 9e-16, &[(input, 188_562_247_355.745_18)]);
+    let input = ([-3.0, -1.3e-315], [-1.5e-45, 8e-317], 0.829);
+    xsref::assert_cases(hyp2f2_at, 9e-16, &[(input, -7.693_166_057_368_33e45)]);
+    let input = ([-2.534, -1.4e-312, -3.0], [-1.1e-249, -5e-147], 0.019);
+    xsref::assert_cases(hyp3f2_at, 9e-16, &[(input, -3.783_943_130_613_643e82)]);
 }
 
 #[test]
@@ -1773,10 +1770,11 @@ fn test_hyppfq_1f1_subnormal() {
     let (a, b, z) = (103.625, 270.125, -202_500.0);
     // Arb at the exact binary64 inputs.
     let expected = 8.649_129_932_114_355e-309;
-    for actual in [hyppfq([a], [b], z), hyppfq([a, -2.0], [-2.0, b], z)] {
-        let actual = actual.unwrap();
-        assert!((actual / expected - 1.0).abs() <= 1e-13, "{actual}");
-    }
+    xsref::assert_cases(
+        hyppfq_at,
+        1e-13,
+        &[((&[a], &[b], z), expected), ((&[a, -2.0], &[-2.0, b], z), expected)],
+    );
     // A neighboring upper parameter does not cancel the lower pole.
     assert_eq!(hyppfq([a, -1.999_999_999_999_999_8], [-2.0, b], z), Some(f64::INFINITY));
 }
