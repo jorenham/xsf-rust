@@ -162,9 +162,11 @@ fn test_bessel_signed_zero() {
     // Noninteger orders at ±0: the sign of (x/2)^v / Γ(v + 1) (DLMF 10.2.2, 10.25.2)
     let inf = f64::INFINITY;
     xsref::assert_cases(
-        |(v, x)| [xsf::bessel_j(v, x), xsf::bessel_je(v, x), xsf::bessel_i(v, x)],
+        |(v, x)| {
+            [xsf::bessel_j(v, x), xsf::bessel_je(v, x), xsf::bessel_i(v, x), xsf::bessel_ie(v, x)]
+        },
         0.0,
-        &[((1.25, 0.0), [0.0; 3]), ((-1.25, -0.0), [-inf; 3]), ((-0.5, 0.0), [inf; 3])],
+        &[((1.25, 0.0), [0.0; 4]), ((-1.25, -0.0), [-inf; 4]), ((-0.5, 0.0), [inf; 4])],
     );
 }
 

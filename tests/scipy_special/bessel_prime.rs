@@ -20,6 +20,8 @@ fn test_bessel_j_prime() {
             ((-0.5, 0.0, 2), f64::INFINITY),
             ((-1.25, 0.0, 1), f64::INFINITY),
             ((-1.5, -0.0, 2), f64::NEG_INFINITY),
+            ((1e-20, 0.0, 1), f64::INFINITY),
+            ((-1e-20, 0.0, 1), f64::NEG_INFINITY),
         ],
     );
 }
@@ -29,6 +31,17 @@ fn test_bessel_j_prime() {
 fn test_bessel_y_prime() {
     let yvpr = (xsf::bessel_y(1.0, 0.2) - xsf::bessel_y(3.0, 0.2)) * 0.5;
     xsref::np_assert_allclose!(&[xsf::bessel_y_prime(2.0, 0.2, 1)], &[yvpr], atol = ATOL);
+    // zeros and infinities at x = 0 have the sign of the dominant term (DLMF 10.2.3)
+    xsref::assert_cases(
+        |(v, x, n)| xsf::bessel_y_prime(v, x, n),
+        0.0,
+        &[
+            ((0.5, 0.0, 2), f64::NEG_INFINITY),
+            ((-1.25, 0.0, 1), f64::NEG_INFINITY),
+            ((-0.5, 0.0, 3), f64::INFINITY),
+            ((-1.5, 0.0, 1), -0.0),
+        ],
+    );
 }
 
 /// Translated from `scipy.special.tests.test_basic.TestBessel.test_ivp0`
@@ -51,7 +64,12 @@ fn test_bessel_i_prime() {
     xsref::assert_cases(
         |(v, x, n)| xsf::bessel_i_prime(v, x, n),
         0.0,
-        &[((-0.5, 0.0, 1), f64::NEG_INFINITY), ((-1.25, 0.0, 2), f64::NEG_INFINITY)],
+        &[
+            ((-0.5, 0.0, 1), f64::NEG_INFINITY),
+            ((-1.25, 0.0, 2), f64::NEG_INFINITY),
+            ((1.0_f64.next_down(), 0.0, 2), f64::NEG_INFINITY),
+            ((0.5, 0.0, 1024), f64::NEG_INFINITY),
+        ],
     );
 }
 

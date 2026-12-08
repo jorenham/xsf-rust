@@ -368,8 +368,9 @@ fn cyl_bessel_ie_amos(mut v: f64, z: C64, recover_reflection: bool) -> C64 {
 }
 
 fn cyl_bessel_ie_f64(v: f64, x: f64) -> f64 {
-    if v != v.floor() && x < 0.0 {
-        return f64::NAN;
+    if v != v.floor() && x <= 0.0 {
+        // Unlike in xsf, take the limit I_v(±0), 0 or ±inf (NaN for x < 0).
+        return crate::xsf::cephes::iv(v, x);
     }
 
     // Unlike in xsf, return zero before calling AMOS on deep underflow.
