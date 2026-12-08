@@ -54,7 +54,9 @@ use crate::ext::{HYP2F1_RECUR_TOL, Scaled, fold_exp, hyp2f1_poly_dd, ln_dd, mul_
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON, is_neg_int, is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
-use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, hyp2f1_at_1, ln_max_growth, max_term_index};
+use crate::xsf::cephes::hyp2f1::{
+    HYP2F1_ETHRESH, hyp2f1_at_1, ln_max_growth, max_term_index, max_term_root,
+};
 use crate::xsf::cephes::lanczos::LANCZOS_G;
 use crate::xsf::cephes::{gamma, gammasgn, lanczos_sum_expg_scaled, lgam, poch, rgamma};
 use crate::xsf::complex::{cpow_integral, prepare_cpow};
@@ -761,16 +763,19 @@ fn cancellation_norm(term: C64) -> f64 {
 /// The parameters `[α, β, γ]` of the two Maclaurin series of F(α, β; γ; w), and |w| < 1
 type Regrowth = ([[f64; 3]; 2], f64);
 
-/// The first index past which the terms of both series decrease, capped at `HYP2F1_MAXITER`
+/// The bounds `[zero, root]` past which the terms of both series decrease: the indices k > zero
+/// with k - 1 >= root, or any k > zero if root is NaN
 //
 // Past the zeros of all factors of the term ratio, it is at least 1 only up to the larger root
 // of the quadratic in `max_term_index`.
-fn growth_end((params, w_abs): Regrowth) -> u64 {
-    let ends = params.into_iter().flat_map(|[alpha, beta, gamma]| {
-        [-alpha, -beta, -gamma, max_term_index(alpha, beta, gamma, w_abs)]
-    });
+fn growth_bounds((params, w_abs): Regrowth) -> [f64; 2] {
     // (f64::max skips a NaN root of a negative discriminant)
-    (ends.fold(0.0, f64::max).floor() + 1.0).min(HYP2F1_MAXITER as f64) as u64
+    params
+        .into_iter()
+        .fold([0.0, f64::NAN], |[zero, root], [alpha, beta, gamma]| {
+            let zero = zero.max(-alpha).max(-beta).max(-gamma);
+            [zero, root.max(max_term_root(alpha, beta, gamma, w_abs))]
+        })
 }
 
 /// A bound on the sum of the norms of the terms after the terms k of both series
@@ -810,7 +815,7 @@ fn series_eval_pairs(
     pairs: bool,
     regrowth: Option<Regrowth>,
 ) -> (Cancelled, f64, SumEnd) {
-    let head = regrowth.map_or(0, growth_end);
+    let [zero, root] = regrowth.map_or([f64::NEG_INFINITY, f64::NAN], growth_bounds);
     let (mut sum, mut abs_sum, mut early) = (C64::ZERO, 0.0, None::<Cancelled>);
     for k in 0..HYP2F1_MAXITER {
         let (first, second) = g();
@@ -834,7 +839,8 @@ fn series_eval_pairs(
             // Unlike in xsf, sum past a small term while later ones can grow again, but keep it if
             // they only add roundoff.
             let bounded = |r| series_term_small(tail_bound(r, k, [first, second]), sum, HYP2F1_EPS);
-            if k >= head || (early.is_none() && regrowth.is_some_and(bounded)) {
+            let past_growth = k as f64 > zero && (root.is_nan() || k as f64 - 1.0 >= root);
+            if past_growth || (early.is_none() && regrowth.is_some_and(bounded)) {
                 let Some(early) = early else {
                     return (result, 0.0, SumEnd::Converged);
                 };

@@ -308,9 +308,14 @@ pub(crate) fn ln_max_growth(a: f64, b: f64, c: f64, x: f64, n: f64) -> f64 {
 
 /// The index of the largest term in `ln_max_growth`
 pub(crate) fn max_term_index(a: f64, b: f64, c: f64, x: f64) -> f64 {
+    max_term_root(a, b, c, x).ceil()
+}
+
+/// `max_term_index` before rounding up
+pub(crate) fn max_term_root(a: f64, b: f64, c: f64, x: f64) -> f64 {
     // x (a + m) (b + m) - (c + m) (m + 1) = p m^2 + q m + r, with p < 0
     let (p, q, r) = (x - 1.0, x * (a + b) - c - 1.0, x * a * b - c);
-    ((-q - (q * q - 4.0 * p * r).sqrt()) / (2.0 * p)).ceil()
+    (-q - (q * q - 4.0 * p * r).sqrt()) / (2.0 * p)
 }
 
 /// Apply transformations for |x| near 1 then call the power series. Unlike in xsf, the third
