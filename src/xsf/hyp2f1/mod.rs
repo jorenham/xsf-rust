@@ -2888,11 +2888,20 @@ fn scaled_series_generator(p: Dd, q: Dd, r: Dd, w: C64) -> impl FnMut() -> C64 {
         } else {
             term.to_c64()
         };
-        term.mantissa = next_term(term.mantissa, [p, q, r], k, w);
-        // (rescaled only past half the exponent range, which keeps the plain terms otherwise)
-        if !(pow2(f64::MIN_EXP / 2)..pow2(f64::MAX_EXP / 2)).contains(&term.mantissa.linf_norm()) {
-            term = term.normalized();
-        }
+        let next = |term: ScaledC64| ScaledC64 {
+            mantissa: next_term(term.mantissa, [p, q, r], k, w),
+            ..term
+        };
+        // (rescaled only past half the exponent range, which keeps the plain terms otherwise, and
+        // then updated again from the rescaled term, as the update may have left the range)
+        let plain = next(term);
+        term = if (pow2(f64::MIN_EXP / 2)..pow2(f64::MAX_EXP / 2))
+            .contains(&plain.mantissa.linf_norm())
+        {
+            plain
+        } else {
+            next(term.normalized()).normalized()
+        };
         k += 1.0;
         output
     }
@@ -4009,6 +4018,20 @@ mod tests {
         let z = c64(0.999_999_99, 0.0);
         let min = gauss_pole_min_sum(a, b, c, z).unwrap();
         assert_eq!(centered_series(a, b, c, z, 0.0, Some(min)).unwrap().value, C64::ONE);
+    }
+
+    #[test]
+    fn scaled_series_generator_range() {
+        for ([p, q, r], term) in [([300, 300, 99], 999), ([350, 350, 240], 917)] {
+            let mut terms = scaled_series_generator(
+                Dd::new(pow2(p)),
+                Dd::new(pow2(q)),
+                Dd::new(pow2(r)),
+                c64(0.5, 0.0),
+            );
+            let [_, _, last] = [(); 3].map(|()| terms());
+            assert_eq!(last, c64(pow2(term), 0.0));
+        }
     }
 
     #[test]
