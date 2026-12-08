@@ -3004,16 +3004,8 @@ fn on_cut_lip(w: C64) -> bool {
     w.re < 0.0 && w.im.abs() <= f64::EPSILON * -w.re
 }
 
+/// The 1 - z connection, and the estimated errors of its real and imaginary parts
 fn hyp2f1_transform1_offset<const DD: bool>(
-    abc: [f64; 3],
-    w: C64,
-    pfaff: bool,
-) -> Option<Estimate> {
-    hyp2f1_transform1_offset_parts::<DD>(abc, w, pfaff).map(|(sum, _)| sum)
-}
-
-/// `hyp2f1_transform1_offset`, and the estimated errors of its real and imaginary parts
-fn hyp2f1_transform1_offset_parts<const DD: bool>(
     [a, b, c]: [f64; 3],
     w: C64,
     pfaff: bool,
@@ -3021,13 +3013,15 @@ fn hyp2f1_transform1_offset_parts<const DD: bool>(
     let [a, b, c] = [a.min(b), a.max(b), c].map(Dd::new);
     let d = c - a - b;
     let m = d.hi.round();
-    let delta = (d - m).hi;
+    let Dd { hi: delta, lo } = d - m;
     // Keep the phase of the integer power near the cut.
     let (log_power, integer) = (w.ln() * delta, w.powi(m as i32));
-    // Unlike in xsf, split off the half turn of w < 0 so that neither component leaks.
+    // Unlike in xsf, split off the half turn of w < 0 so that neither component leaks, with the
+    // cosine to first order in the low part of the fraction.
     let times_fraction = |integer: C64| {
         if w.re < 0.0 {
-            let turn = c64(cospi(delta), w.im.signum() * sinpi(delta));
+            let sin = sinpi(delta);
+            let turn = c64(cospi(delta) - PI * lo * sin, w.im.signum() * sin);
             integer * ((-w).ln() * delta).exp() * turn
         } else {
             integer * log_power.exp()
@@ -3036,15 +3030,16 @@ fn hyp2f1_transform1_offset_parts<const DD: bool>(
     let [first, second] = offset_gammas([a, b, c], d, 1.0 + m.abs() + log_power.norm())?;
     let power = times_fraction(integer);
     let unscaled = second.to_f64();
+    let lip = on_cut_lip(w);
     // (unscaled where the power is normal and the coefficient times it leaves half the exponent
     // range for the sum)
     let unscaled_range = power.norm().is_normal()
         && HALF_EXPONENT_RANGE.contains(&(power.norm() * unscaled.0.abs()));
-    let (second, power, exponent) = if unscaled_range {
+    let (second, power, exponent) = if !lip && unscaled_range {
         (unscaled, power, 0.0)
     } else {
         // Unlike in xsf, carry the power's scale through the series product, also if it overflows
-        // with the coefficient.
+        // with the coefficient, or on the cut lips, where w^m can lose its imaginary part.
         let ScaledC64 { mantissa, exponent } = power::scaled_pow(Dd::new(w.re), w.im, m);
         let Scaled { m: g, e, err, .. } = fold_exp(second);
         let power = times_fraction(mantissa);
@@ -3061,13 +3056,14 @@ fn hyp2f1_transform1_offset_parts<const DD: bool>(
         error: ldexp_sat(series.error, exponent),
     };
     let first = offset_series_or_pfaff::<DD>([a, b, d], w, first.to_f64(), 1.0, pfaff)?;
-    // Unlike in xsf, on the cut lips, where the series are real and the power has the phase of its
-    // turn, bound each part by the relative errors of the terms.
-    let lip = on_cut_lip(w);
-    let share = |x: f64, e: Estimate| e.error * if lip { x.abs() / e.value.norm() } else { 1.0 };
-    // The error of the part s of 2^(exponent - scale) series plus the part f of 2^-scale first
-    let part_error = |s: f64, f: f64, scale: f64| {
-        ldexp_sat(share(s, series), exponent - scale) + ldexp_sat(share(f, first), -scale)
+    // Unlike in xsf, on the cut lips, where the series are real (exactly on the axis, approximately
+    // off it) and the power has the phase of its turn, bound each part by the relative errors of
+    // the terms.
+    let component_error =
+        |x: f64, e: Estimate| e.error * if lip { x.abs() / e.value.norm() } else { 1.0 };
+    let part_error = |second_part: f64, first_part: f64, scale: f64| {
+        ldexp_sat(component_error(second_part, series), exponent - scale)
+            + ldexp_sat(component_error(first_part, first), -scale)
     };
     let errors = [(series.value.re, first.value.re), (series.value.im, first.value.im)]
         .map(|(s, f)| part_error(s, f, 0.0));
@@ -3075,14 +3071,16 @@ fn hyp2f1_transform1_offset_parts<const DD: bool>(
     if sum.value.is_finite() {
         return sum.accurate().then_some((sum, errors));
     }
-    // Unlike in xsf, keep an overflowing sum whose components are accurate, summed at a safe scale.
-    let scale = exponent.max(0.0) + 1.0;
-    let part = |s: f64, f: f64| {
+    // Unlike in xsf, keep an overflowing sum whose components are accurate, summing each one that
+    // overflows at a safe scale.
+    let safe = exponent.max(0.0) + 1.0;
+    let part = |s: f64, f: f64, total: f64| {
+        let scale = if total.is_finite() { 0.0 } else { safe };
         let y = ldexp_sat(s, exponent - scale) + ldexp_sat(f, -scale);
         (part_error(s, f, scale) <= pow2(-26) * y.abs()).then(|| ldexp_sat(y, scale))
     };
-    let re = part(series.value.re, first.value.re)?;
-    let value = c64(re, part(series.value.im, first.value.im)?);
+    let re = part(series.value.re, first.value.re, sum.value.re)?;
+    let value = c64(re, part(series.value.im, first.value.im, sum.value.im)?);
     Some((Estimate { value, ..sum }, errors))
 }
 
@@ -3323,7 +3321,7 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> (C64, bool, bo
     if near
         && balance.round() > 0.0
         && [a, b].into_iter().any(pole)
-        && let Some(check) = hyp2f1_transform1_offset::<false>([a, b, c], w, false)
+        && let Some((check, _)) = hyp2f1_transform1_offset::<false>([a, b, c], w, false)
     {
         if !result.is_finite() {
             result = hyp2f1_transform1_limiting_case([a, b, c], z, true, None, c64)
@@ -3571,11 +3569,13 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
     let unresolved = z.im == 0.0 && !(value.im.abs() > selected.error);
     if (!accurate || unresolved && a < 0.0 && c < 0.0 && z.re > 1.0)
         && w.norm() < 1.0
-        && let Some(check) = hyp2f1_transform1_offset::<true>([a, b, c], w, false).or_else(|| {
-            let d = Dd::new(c) - a - b;
-            let m = d.hi.round();
-            (m != 0.0 && d == m).then(|| hyp2f1_transform1_limit_dd([a, b, c], m, z))?
-        })
+        && let Some(check) = hyp2f1_transform1_offset::<true>([a, b, c], w, false)
+            .map(|(sum, _)| sum)
+            .or_else(|| {
+                let d = Dd::new(c) - a - b;
+                let m = d.hi.round();
+                (m != 0.0 && d == m).then(|| hyp2f1_transform1_limit_dd([a, b, c], m, z))?
+            })
     {
         // Keep the real part of the limit where its estimate is more accurate.
         let keep = !value.re.is_nan() && check.value.re.is_finite() && selected.error < check.error;
@@ -3709,14 +3709,13 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // Unlike in xsf, check an exhausted unpaired sum (even if retried) or a lossy kept sum with the
     // 1 - z connection (DLMF 15.8.4) where |1 - z| < 1, and its Pfaff forms if the unpaired sum is
     // exhausted or continued. Keep an overflow.
-    // On the cut lips, also check any sum with all forms, part by part.
+    // On the cut lips, also check any sum, retrying the Pfaff forms as needed, part by part.
     let exhausted = matches!(end, SumEnd::Exhausted);
     let lip = on_cut_lip(w);
     let pfaff = exhausted || lip || unpaired.is_continued();
     if (exhausted || lip || (kept.is_lossy() && value == kept.value))
         && w.norm() < 1.0
-        && let Some((check, [re, im])) =
-            hyp2f1_transform1_offset_parts::<false>([a, b, c], w, pfaff)
+        && let Some((check, [re, im])) = hyp2f1_transform1_offset::<false>([a, b, c], w, pfaff)
     {
         return if !check.value.is_finite() {
             check.value
@@ -3984,7 +3983,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
         // the scaled 1 - z connection in the Pfaff and Euler forms of its series.
         let check =
             check_offset.then(|| hyp2f1_transform1_offset::<false>([a, b, c], 1.0 - z, true));
-        return check.flatten().map_or(value, |check| {
+        return check.flatten().map_or(value, |(check, _)| {
             let keep = |old, new| keep_close_component(old, new, check.error);
             c64(keep(value.re, check.value.re), keep(value.im, check.value.im))
         });
