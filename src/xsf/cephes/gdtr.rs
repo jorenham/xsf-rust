@@ -5,11 +5,17 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use super::dd_real::{frexp_f64, two_prod_split};
+use super::dd_real::{DoubleDouble, frexp_f64, two_prod_split};
 use super::igam::{igam_value_fac, igam_with_fac, igamc_with_fac};
 use super::lgam1p;
 use crate::ext::{exp_rounded, ln_dd};
 use crate::utils::{EGAMMA, pow2};
+
+/// The Euler-Mascheroni constant γ in double-double
+const EGAMMA_DD: DoubleDouble = DoubleDouble {
+    hi: EGAMMA,
+    lo: -4.942_915_152_430_645e-18,
+};
 
 // Unlike in xsf, correct for rounding of the rate product.
 #[inline]
@@ -25,7 +31,7 @@ fn gamma_dist<const UPPER: bool>(a: f64, b: f64, x: f64) -> f64 {
         return if UPPER && b < f64::MIN_POSITIVE {
             // For subnormal b, ln Γ(1 + b) ≈ -γ b, and 1 - P ≈ -b (ln(t) + γ) is rounded once.
             let (m, e) = frexp_f64(b);
-            ((ln_t + EGAMMA) * -m).ldexp_rounded(e)
+            ((ln_t + EGAMMA_DD) * -m).ldexp_rounded(e)
         } else {
             let ln_p = ln_t * b - lgam1p(b);
             if UPPER {
