@@ -1340,8 +1340,7 @@ fn hankel_small_real_part(value: C64) -> bool {
     value.is_finite() && value.re.abs() < 0.5 * value.im.abs()
 }
 
-/// The component ratio below which J gives the smaller Hankel component more accurately than
-/// AMOS: the measured break-even of the AMOS error, a few eps |H|, and that of J, a few eps |J|
+/// Empirical break-even component ratio of the AMOS error, a few eps |H|, and J's, a few eps |J|
 const HANKEL_SMALL_PART_MAX: f64 = 1.0 / 16.0;
 
 /// Unlike in xsf, the four Hankel functions share this implementation, with `kode = 2` for the
@@ -1483,8 +1482,12 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
     let Some((a, _)) = axis else {
         // Unlike in xsf, recompute a small component from J up to the turning point, with Y from
         // the component with the larger Y coefficient.
-        let small = cy.re.abs().min(cy.im.abs()) < HANKEL_SMALL_PART_MAX * cy.linf_norm();
-        if kode == 1 && z.is_real() && x <= v && cy.is_finite() && small {
+        if kode == 1
+            && z.is_real()
+            && x <= v
+            && cy.is_finite()
+            && cy.re.abs().min(cy.im.abs()) < HANKEL_SMALL_PART_MAX * cy.linf_norm()
+        {
             let (j, a, b) = (cyl_bessel_j_f64(v, x), h(1.0, 0.0), h(0.0, 1.0));
             let y = if b.re.abs() > b.im.abs() {
                 (cy.re - j * a.re) / b.re
