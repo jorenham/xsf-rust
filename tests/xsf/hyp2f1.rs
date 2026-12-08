@@ -3398,6 +3398,8 @@ fn test_hyp2f1_f64_recurrence_in_a() {
             // in AMS55 #15.3.6, shouldn't stop before the near pole of c (Arb)
             ((-12.5, 8.999_999_999_999_99, 5.5, 0.998), 2.259_678_955_985_816e-8),
             ((-11.5, 8.999_999_999_999_99, 6.5, 0.998), -3.542_896_384_613_633e-8),
+            // and the power series replaces it even where they differ by less than 1e-12 (Arb)
+            ((6.954, -7.28, 2.239, 0.9745), -0.000_671_413_008_830_197_7),
         ],
     );
 }
@@ -4871,6 +4873,8 @@ fn test_hyp2f1_f64_c_near_pole() {
             ((1.126e15, -1e-30, -300.000_000_000_1, -8e-13), 1.0),
             ((1.126e15, -1e-30, -300.000_000_000_1, -1e-13), 1.0),
             ((1.126e15, -1e-30, -300.000_000_000_1, -8.7265e-14), 1.0),
+            // where the series checks the recurrence in `a` (Arb)
+            ((-5.1, -9.9, -1.999_999_999_999_6, -1.7e-9), 1.000_000_042_870_308),
         ],
     );
     // where the terms keep growing after the jump (Arb)
