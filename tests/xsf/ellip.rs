@@ -546,6 +546,18 @@ fn test_ellipj_complex_real_axis() {
 }
 
 #[test]
+fn test_ellipj_complex_signed_zero() {
+    for m in [-1e12, -1e-20, 1.0] {
+        for (x, y) in [(-0.0, -0.0), (-0.0, 0.0), (0.0, -0.0), (0.0_f64, 0.0_f64)] {
+            let z = Complex64::new(x, y);
+            // sn(z) ~ z, cn(z) ~ 1 - z^2 / 2, dn(z) ~ 1 - m z^2 / 2 and am(z) ~ z
+            let want = [z, Complex64::new(1.0, -x * y), Complex64::new(1.0, -m * x * y), z];
+            xsref::assert_close(ellipj_complex((z, m)), want, 0.0, (z, m));
+        }
+    }
+}
+
+#[test]
 fn test_ellipj_complex_am_cut() {
     let (_, _, _, right) = xsf::ellipj(Complex64::new(0.0, 2.0), 1.0);
     let (_, _, _, left) = xsf::ellipj(Complex64::new(-0.0, 2.0), 1.0);
