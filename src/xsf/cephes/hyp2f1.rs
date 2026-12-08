@@ -17,8 +17,9 @@ use core::{f64::consts::LN_2, iter};
 
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp, exp_rounded,
-    fold_exp, hyp2f1_poly_dd, hyp2f1_poly_dd_with_tail, hyp2f1_recur, hyp2f1_recur_impl, ln_dd,
-    ln_gamma_stirling, mul_gamma_ratio, mul_gamma_ratio_subnormal_den, poly_dd,
+    exp_rounded_times, fold_exp, hyp2f1_poly_dd, hyp2f1_poly_dd_with_tail, hyp2f1_recur,
+    hyp2f1_recur_impl, ln_dd, ln_gamma_stirling, mul_gamma_ratio, mul_gamma_ratio_subnormal_den,
+    poly_dd,
 };
 use crate::utils::{is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
@@ -564,16 +565,20 @@ fn hyp2f1_neg_c_equal_bc(a: f64, b: f64, x: f64) -> f64 {
     sum
 }
 
-/// `(1 - x)^m`, by `ln(1 - x)` in double-double for x < 1, where it's finite, as `1 - x` can round
-fn pow_1mx(x: f64, m: f64) -> f64 {
+/// `ln(1 - x)` in double-double, for x < 1
+fn ln_1mx(x: f64) -> Dd {
     // (for a tiny x by its series, as `ln_dd` is accurate only to about 2^-106 absolute)
-    let ln_1mx = if x.abs() < pow2(-27) {
+    if x.abs() < pow2(-27) {
         let x = Dd::new(x);
         -(x + x * x * (x / 3.0 + 0.5))
     } else {
         ln_dd(Dd::ONE - x)
-    };
-    let l = ln_1mx * m;
+    }
+}
+
+/// `(1 - x)^m`, by `ln(1 - x)` in double-double for x < 1, where it's finite, as `1 - x` can round
+fn pow_1mx(x: f64, m: f64) -> f64 {
+    let l = ln_1mx(x) * m;
     if l.is_finite() {
         exp_rounded(l)
     } else {
@@ -1868,16 +1873,26 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     if let Some((y, _)) = saved.filter(is_accurate) {
         return y;
     }
-    // Unlike in xsf, the Pfaff series if accurate, for large parameters with a or b in [c/2, 2c]:
-    // then c - a or c - b is exact, while the paths below can lose it.
+    // Unlike in xsf, try the Pfaff series (DLMF 15.8.1) if c minus the upper parameter `u`
+    // nearest to c is exact, the other isn't a polynomial degree, and the first 53 term ratios are
+    // at most 1/4 (so it is about 1)
+    let (u, v) = if (c - a).abs() <= (c - b).abs() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let (p, w) = (c - u, x / (x - 1.0));
     if outer
         && x < 1.0
-        && is_large(a, b, c)
-        && [a, b].into_iter().any(|u| c / 2.0 <= u && u <= 2.0 * c)
+        // (so that `(c + k) (k + 1)` stays finite)
+        && (HYP2F1_RECUR_MIN..=f64::MAX / (2 * (HYP2F1_MAXITER + 1)) as f64).contains(&c)
+        && (c / 2.0..=2.0 * c).contains(&u)
+        && !near_neg_int(v)
+        && 4.0 * v.abs().max(1.0) * (p.abs() + f64::from(f64::MANTISSA_DIGITS)) * w.abs() <= c
     {
-        let (y, err) = hys2f1_pfaff(a, b, c, x);
-        if err < HYP2F1_ETHRESH && y.is_normal() {
-            return y;
+        let (y, _, err) = hys2f1(v, p, c, w);
+        if err < HYP2F1_ETHRESH {
+            return exp_rounded_times(ln_1mx(x) * -v, Dd::new(y));
         }
     }
     if outer
