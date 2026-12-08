@@ -266,7 +266,8 @@ fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
     // Bound the phase and leave margin beyond MAXLOG - MINLOG for the estimate.
     const MAX_COORDINATE: f64 = pow2(20);
     const LOG_MAGNITUDE_CUTOFF: f64 = 1500.0;
-    // Unlike in xsf, reflect near the negative real axis (DLMF 5.5.3).
+    // Unlike in xsf, which exponentiates the branch-adjusted loggamma (reflected only for
+    // |Im z| <= 7), reflect near the negative real axis directly (DLMF 5.5.3).
     let reflect = z.re < 0.0 && z.im.abs() < MIN_HEIGHT;
     let w = if reflect { -z } else { z };
     if !w.is_finite() || w.linf_norm() > MAX_COORDINATE {
@@ -314,7 +315,7 @@ fn stirling_dd(z: C64, plus_one: bool) -> (Dd, Dd) {
     let arg = y.atan2_stirling(x);
     let rz = 1.0 / z;
     // At |z| >= 32 the two omitted stored terms total less than 2e-22 in magnitude,
-    // and at |z| >= MIN_REAL less than 1e-19.
+    // and at |z| >= MIN_REAL = 20 less than |B14|/(14*13*20^13) + |B16|/(16*15*20^15) < 7.9e-20.
     let tail = rz * (rz * rz).evalpoly(&STIRLING_COEFFS[2..]);
     let xm = x + if plus_one { 0.5 } else { -0.5 };
     let log_abs = Dd::dot([(xm, log_r), (-y, arg), (-x, Dd::ONE)]) + LN_SQRT_2PI_DD + tail.re;
