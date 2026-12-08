@@ -1988,7 +1988,11 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         }
         let normal = |y: f64| if y.is_normal() { y } else { f64::NAN };
         if x > HYP2F1_RECUR_NEAR1 {
-            return normal(hypok(a, b, c, x, false, saved, neg));
+            let (y, _, err) = hyt2f1(a, b, c, x);
+            // (and unless its error estimate leaves at least half of the digits)
+            if err <= f64::EPSILON.sqrt() {
+                return normal(y);
+            }
         }
         if x < -1.0 {
             let e = b - a;
