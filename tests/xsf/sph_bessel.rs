@@ -304,18 +304,54 @@ fn test_sph_bessel_k_complex_overflow_subnormal_term() {
     assert!(k.im.to_bits() == tiny.to_bits() || k.im.is_nan());
 }
 
-/// As in xsf where the cylindrical `I` overflows in a part (`ierr = 2`): the exact `Im i_0` and
+/// Unlike in xsf where the cylindrical `I` overflows in a part (`ierr = 2`): the exact `Im i_0` and
 /// `Im i_0'` are about 6.27e306, but `sqrt(pi / (2 z))` would mix the finite part of `I` with the
 /// overflowing one
 #[test]
 fn test_sph_bessel_i_complex_overflow() {
+    // Arb
     let z = num_complex::c64(716.0, 0.1);
     let (i, di) = (xsf::sph_bessel_i(0, z), xsf::sph_bessel_i_prime(0, z));
-    let (inf, nan) = (f64::INFINITY, f64::NAN);
-    xsref::assert_close([i.re, i.im, di.re, di.im], [inf, nan, inf, nan], 0.0, z);
+    let exact = [
+        6.262_345_160_919_616e307,
+        6.274_469_264_410_606e306,
+        6.253_598_746_574_623e307,
+        6.265_718_254_843_475e306,
+    ];
+    xsref::assert_close([i.re, i.im, di.re, di.im], exact, 1e-15, z);
+    // Arb, where i_{n-1}(z) overflows, and where AMOS flushes e^-z i_n(z) to zero
+    let c = num_complex::c64;
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        |(n, z)| xsf::sph_bessel_i_prime(n, z),
+        1e-12,
+        &[
+            ((600, c(909.0, 0.1)), c(1.567_478_533_065_784_2e308, 1.885_662_930_713_225_3e307)),
+            ((1452, c(1410.0, 0.0)), c(2.829_994_860_912_357e306, 0.0)),
+            ((1452, c(1_410.938_034_595_939_1, 0.0)), c(1.086_917_413_018_195_5e307, 0.0)),
+            ((1452, c(1_410.938_034_595_939_3, 0.0)), c(1.086_917_413_018_55e307, 0.0)),
+            ((1455, c(1_417.166_554_834_418_8, 0.0)), c(inf, 0.0)),
+            ((1455, c(1_417.166_554_834_419, 0.0)), c(inf, 0.0)),
+            (
+                (1452, c(1_410.146_579_274_941_1, 1e-300)),
+                c(3.492_368_896_169_999e306, 5_010_560.476_793_483),
+            ),
+            (
+                (1452, c(1_410.146_579_274_941_4, 1e-300)),
+                c(3.492_368_896_171_138_7e306, 5_010_560.476_795_117),
+            ),
+            (
+                (1452, c(-1_410.146_579_274_941_1, 1e-300)),
+                c(-3.492_368_896_169_999e306, 5_010_560.476_793_483),
+            ),
+            (
+                (1452, c(-1_410.146_579_274_941_4, 1e-300)),
+                c(-3.492_368_896_171_138_7e306, 5_010_560.476_795_117),
+            ),
+        ],
+    );
 
     // Arb, past the AMOS argument limit
-    let c = num_complex::c64;
     xsref::assert_cases(
         |(n, z)| [xsf::sph_bessel_i(n, z), xsf::sph_bessel_i_prime(n, z)],
         1e-14,
@@ -420,6 +456,10 @@ fn test_sph_bessel_i_exact() {
         assert!(expected.is_finite());
         xsref::assert_close(xsf::sph_bessel_i(2, x), expected, 1e-7, x);
     }
+
+    // Arb, near x = n
+    let i = xsf::sph_bessel_i(1273, 1300.0);
+    xsref::assert_close(i, 2.538_725_097_693_781_4e307, 1e-13, 1300.0);
 }
 
 /// From `scipy.special.tests.test_spherical_bessel.TestSphericalKn.test_spherical_kn_exact`
@@ -551,6 +591,13 @@ fn test_sph_bessel_in_prime() {
     );
     // assert_allclose(i1n[1], [inp0, inp1], atol=1.5e-12, rtol=0)
     xsref::np_assert_allclose!(&i1n[1], &[inp0, inp1], atol = 1.5e-12);
+
+    // Arb, near x = n, and where i_n(x) overflows but i_n'(x) does not
+    xsref::assert_cases(
+        |(n, x)| xsf::sph_bessel_i_prime(n, x),
+        1e-13,
+        &[((1254, 1285.0), 3.861_787_908_442_586e305), ((3, 717.06), 1.796_297_273_648_350_3e308)],
+    );
 }
 
 /// From `scipy.special.tests.test_spherical_bessel.TestSphericalOld.test_sph_kn`
