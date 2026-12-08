@@ -1351,7 +1351,11 @@ fn hyp1f1_sum<T: Term, const NEG_B_TRIAL: bool>(
     degree: Option<i32>,
 ) -> Option<(T, f64)> {
     hyp1f1_sum_impl::<T, NEG_B_TRIAL, false>(a, b, abs_z, next_term, scale, log_scale, degree)
+        .and_then(Result::ok)
 }
+
+/// The full double-double sum would fail its `eps` test too.
+struct FullSumFails;
 
 fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
     a: f64,
@@ -1361,7 +1365,7 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
     scale: T,
     mut log_scale: f64,
     degree: Option<i32>,
-) -> Option<(T, f64)> {
+) -> Option<Result<(T, f64), FullSumFails>> {
     const SCALE_THRESHOLD: f64 = 1e250;
     const MARGIN: f64 = pow2(-30);
     let scale_trigger = SCALE_THRESHOLD * if CERTIFY { 1.0 - MARGIN } else { 1.0 };
@@ -1373,7 +1377,7 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
     // Include the roundoff factor early for the unscaled pole polynomial to keep err finite.
     let err_scale = if degree.is_some() { roundoff } else { 1.0 };
     let mut err = err_scale * t.norm();
-    let mut lost = false;
+    let mut undecided = false;
     for n in 0..degree.unwrap_or(MAX_TERMS) {
         let last = degree == Some(n + 1);
         let n = f64::from(n);
@@ -1409,18 +1413,11 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
         } else {
             0.0
         };
-        let rounding_error = (roundoff / err_scale) * err;
-        if CERTIFY
-            && !lost
-            && (norm - cutoff).abs() <= 8.0 * f64::EPSILON * cutoff + T::EPS * difference
-        {
-            // Over twice the full trial's tolerance `eps`, finish to see whether it fails too.
-            lost = rounding_error > 2.0 * f64::EPSILON * sum_norm;
-            if !lost {
-                return None;
-            }
-        }
+        // Finish a sum whose stop check is too close to call, to see whether the full sum fails.
+        undecided |=
+            CERTIFY && (norm - cutoff).abs() <= 8.0 * f64::EPSILON * cutoff + T::EPS * difference;
         let converged = last || norm <= cutoff;
+        let rounding_error = (roundoff / err_scale) * err;
         if NEG_B_TRIAL && !rounding_error.is_finite() {
             return None;
         }
@@ -1455,7 +1452,7 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
             {
                 continue;
             }
-            let error = if lost { rounding_error } else { bound };
+            let error = if undecided { rounding_error } else { bound };
             let (sum, error) = if log_scale == 0.0 {
                 (sum, error)
             } else if sum.norm().is_finite() {
@@ -1464,14 +1461,14 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
             } else {
                 return None;
             };
-            if lost {
-                // The full trial's sum and roundoff estimate differ from these by about
-                // `EPSILON * difference` at most, so its `eps` test fails too while this stays
-                // over 2 eps in the normal range (as an infinite bound).
-                let fails = error >= f64::MIN_POSITIVE && error > 2.0 * f64::EPSILON * sum.norm();
-                return fails.then_some((sum, f64::INFINITY));
+            if undecided {
+                // The full sum is within `2 difference` of this one and its estimate within
+                // `EPSILON * difference`, also after scaling if `error` stays normal.
+                let fails = error.is_normal()
+                    && rounding_error > f64::EPSILON * (sum_norm + 3.0 * difference);
+                return fails.then_some(Err(FullSumFails));
             }
-            return Some((sum, error));
+            return Some(Ok((sum, error)));
         }
     }
     None
@@ -1650,7 +1647,9 @@ fn chgm_real_sum(a: f64, b: f64, x: f64, scale: f64, log_scale: f64) -> Option<(
 
 /// `chgm_series` in double-double, with `log_scale = min(x0, 0)`.
 fn chgm_series_dd(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(f64, f64)> {
-    chgm_sum_dd::<false>(a, b, x, x0).map(|(hg, err)| (hg.hi, err))
+    chgm_sum_dd::<false>(a, b, x, x0)
+        .and_then(Result::ok)
+        .map(|(hg, err)| (hg.hi, err))
 }
 
 fn div_dd_one_correction<const RECIPROCAL: bool>(num: Dd, den: Dd) -> Dd {
@@ -1685,7 +1684,12 @@ fn dd_quotient_product(a: Dd, b: f64) -> Dd {
     }
 }
 
-fn chgm_sum_dd<const CERTIFY: bool>(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(Dd, f64)> {
+fn chgm_sum_dd<const CERTIFY: bool>(
+    a: Dd,
+    b: Dd,
+    x: f64,
+    x0: f64,
+) -> Option<Result<(Dd, f64), FullSumFails>> {
     debug_assert!(!CERTIFY || b.lo == 0.0);
     let next_term = |t: Dd, n: f64| {
         let num = t * (a + n);
@@ -1875,12 +1879,9 @@ fn chgm_neg_x_series(x: f64, a: f64, b: f64) -> Option<f64> {
 fn chgm_neg_x_checked_series(x: f64, ak: Dd, b: f64) -> Option<f64> {
     let b = Dd::new(b);
     if (f64::EPSILON..=-4.0 * GRADUAL_EXP_X0).contains(&-x)
-        && let Some((sum, err)) = chgm_sum_dd::<true>(ak, b, -x, x)
+        && let Some(certified) = chgm_sum_dd::<true>(ak, b, -x, x)
     {
-        // (an infinite bound of a finite sum: the full sum would lose its digits too)
-        if err == f64::INFINITY && sum.is_finite() {
-            return None;
-        }
+        let (sum, err) = certified.ok()?;
         let value = sum.hi.abs();
         if value.is_normal()
             && sum.lo.abs() + err + 64.0 * DENORM_MIN < 0.5 * (value - value.next_down())
