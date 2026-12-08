@@ -192,6 +192,7 @@ impl IgamFac {
 }
 
 /// `a ln(x / a) + a - x`, the exponent of `x^a e^-x / (a^a e^-a)`
+#[inline]
 fn igam_chernoff_exponent(a: f64, x: f64) -> f64 {
     a * ((x / a).ln() + 1.0) - x
 }
@@ -396,6 +397,7 @@ fn igamc_large_x_sum(a: f64, x: f64) -> f64 {
 /// `igam(a, x) a / igam_fac(a, x)`, and whether it converged within `IGAM_MAXITER` terms
 ///
 /// Unlike in xsf, split out of `igam_series` for a scaled `igam`, where it underflows
+#[inline]
 fn igam_series_sum(a: f64, x: f64) -> (f64, bool) {
     igam_series_sum_to::<false>(a, x, MACHEP, IGAM_MAXITER)
 }
