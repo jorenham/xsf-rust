@@ -4,6 +4,28 @@ use num_traits::NumAssignRef;
 use super::rank_distribution::{EXACT_WORK_LIMIT, binomial_bit_bound, exact_ratio, rounded_div};
 use crate::{comb, ndtr};
 
+/// Prefix lengths of the rows without and with the odd singleton, on the shorter side of the
+/// support, and whether that side is the complement of the requested tail.
+fn subset_lengths(
+    h: u64,
+    m: u64,
+    odd: u64,
+    left: u64,
+    right: u64,
+    upper: bool,
+) -> (u64, u64, bool) {
+    let reflect = left > right;
+    let len = left.min(right) + 1;
+    let r = m.div_ceil(2);
+    // The odd singleton replaces the last score in a minimum subset.
+    let (without, with) = match (odd, reflect) {
+        (0, _) => (len, 0),
+        (_, false) => (len, len.saturating_sub(h + 1 - r)),
+        (_, true) => (len.saturating_sub(r), len),
+    };
+    (without, with, upper ^ reflect)
+}
+
 /// Sum the k smallest scores in the paired rank sequence.
 fn min_score(k: u64) -> u64 {
     k.div_ceil(2) * (k / 2 + 1)
@@ -45,7 +67,6 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
     }
 
     let (left, right) = (w - lo, hi - w - 1);
-    let reflect = left > right;
     let bits = binomial_bit_bound(s, m);
     // The numerator sums at most four coefficient terms before subtraction.
     let fixed = bits + 2 <= u64::from(u128::BITS);
@@ -53,16 +74,8 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
     // Size-only dispatch keeps one distribution across the support.
     let slots = (hi - lo).div_ceil(2);
     if slots <= EXACT_WORK_LIMIT / words / m {
-        let len = left.min(right) + 1;
-        let r = m.div_ceil(2);
-        // The odd singleton replaces the last score in a minimum subset.
-        let (without, with) = match (odd, reflect) {
-            (0, _) => (len, 0),
-            (_, false) => (len, len.saturating_sub(h + 1 - r)),
-            (_, true) => (len.saturating_sub(r), len),
-        };
+        let (without, with, complement) = subset_lengths(h, m, odd, left, right, upper);
         let (without, with) = (without as usize, with as usize);
-        let complement = upper ^ reflect;
         if fixed {
             let (count, denom) = if bits + 2 <= u64::from(u64::BITS) {
                 (u128::from(exact_count::<u64>(h, m, without, with)), u128::from(comb(s, m)))
