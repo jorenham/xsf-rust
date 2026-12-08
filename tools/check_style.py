@@ -83,12 +83,12 @@ def comment_findings(text: str) -> Iterator[str]:
             yield f"both {symbol} and {word.pattern[2:-2]!r}"
 
 
-def arguments(lines: list[str], i: int, start: int) -> tuple[list[str], int]:
-    """The top-level arguments of the macro call whose `(` is at column `start` of `lines[i]`,
+def arguments(masked: list[str], i: int, start: int) -> tuple[list[str], int]:
+    """The top-level arguments of the macro call whose `(` is at column `start` of `masked[i]`,
     and the index of its last line."""
     args, depth = [""], 0
-    for k in range(i, len(lines)):
-        for char in code(lines[k])[start:]:
+    for k in range(i, len(masked)):
+        for char in masked[k][start:]:
             depth += (char in "([{") - (char in ")]}")
             if depth == 0:
                 return args, k
@@ -98,13 +98,13 @@ def arguments(lines: list[str], i: int, start: int) -> tuple[list[str], int]:
                 args[-1] += char
         args[-1] += " "
         start = 0
-    return args, len(lines) - 1
+    return args, len(masked) - 1
 
 
-def assert_finding(lines: list[str], i: int, added: set[int]) -> str | None:
-    if not (match := ASSERT.search(code(lines[i]))):
+def assert_finding(masked: list[str], i: int, added: set[int]) -> str | None:
+    if not (match := ASSERT.search(masked[i])):
         return None
-    args, last = arguments(lines, i, match.end() - 1)
+    args, last = arguments(masked, i, match.end() - 1)
     if added.isdisjoint(range(i, last + 1)):
         return None
     if match[0].startswith("np_"):
@@ -115,17 +115,17 @@ def assert_finding(lines: list[str], i: int, added: set[int]) -> str | None:
     return None
 
 
-def guard(lines: list[str], i: int, indent: str) -> tuple[int, int] | None:
-    """`(return line, closing line)` if `lines[i]` opens a guard `if c { return x; }`."""
-    text = code(lines[i])
+def guard(masked: list[str], i: int, indent: str) -> tuple[int, int] | None:
+    """`(return line, closing line)` if `masked[i]` opens a guard `if c { return x; }`."""
+    text = masked[i]
     if not (text.startswith(f"{indent}if ") and text.endswith("{")):
         return None
     inner = f"{indent}    "
-    first = next((j for j in range(i + 1, len(lines)) if code(lines[j]).strip()), None)
-    if first is None or not code(lines[first]).startswith(f"{inner}return"):
+    first = next((j for j in range(i + 1, len(masked)) if masked[j].strip()), None)
+    if first is None or not masked[first].startswith(f"{inner}return"):
         return None
-    for k in range(first + 1, len(lines)):
-        text = code(lines[k])
+    for k in range(first + 1, len(masked)):
+        text = masked[k]
         if text == f"{indent}}}":
             return first, k
         if text.strip() and not text.startswith(
@@ -135,11 +135,11 @@ def guard(lines: list[str], i: int, indent: str) -> tuple[int, int] | None:
     return None
 
 
-def body_end(lines: list[str], start: int) -> int | None:
+def body_end(masked: list[str], start: int) -> int | None:
     """The index of the closing brace of the item whose `{` opens at or after `start`."""
     depth, opened = 0, False
-    for i in range(start, len(lines)):
-        text = code(lines[i])
+    for i in range(start, len(masked)):
+        text = masked[i]
         if not opened and text.endswith(";"):
             return None  # a declaration without a body
         depth += text.count("{") - text.count("}")
@@ -149,22 +149,24 @@ def body_end(lines: list[str], start: int) -> int | None:
     return None
 
 
-def guarded_functions(lines: list[str]) -> Iterator[tuple[int, str, list[int]]]:
+def guarded_functions(
+    lines: list[str], masked: list[str]
+) -> Iterator[tuple[int, str, list[int]]]:
     """`(fn line, name, guard return lines)` for the functions that open with a guard chain."""
     for start, line in enumerate(lines):
-        if not (match := FN.match(line)) or (end := body_end(lines, start)) is None:
+        if not (match := FN.match(line)) or (end := body_end(masked, start)) is None:
             continue
-        i = next((i for i in range(start, end) if code(lines[i]).endswith("{")), end)
+        i = next((i for i in range(start, end) if masked[i].endswith("{")), end)
         i, indent, returns = i + 1, f"{match[1]}    ", list[int]()
         while i < end:
-            if not code(lines[i]).strip():
+            if not masked[i].strip():
                 i += 1
-            elif found := guard(lines, i, indent):
+            elif found := guard(masked, i, indent):
                 returns.append(found[0])
                 i = found[1] + 1
             else:
                 break
-        rest = [text for k in range(i, end) if (text := code(lines[k])).strip()]
+        rest = [text for text in masked[i:end] if text.strip()]
         if returns and 0 < len(rest) <= MAX_REST and not any(map(RETURN.search, rest)):
             yield start, match[2], returns
 
@@ -174,11 +176,13 @@ def findings(path: str, lines: list[str], added: set[int]) -> Iterator[tuple[int
     for i in sorted(added):
         for message in comment_findings(lines[i]):
             yield i, message
+    # the lines as `code`
+    masked = list(map(code, lines))
     if path.startswith("tests/"):
         for i in range(len(lines)):
-            if message := assert_finding(lines, i, added):
+            if message := assert_finding(masked, i, added):
                 yield i, message
-    for start, name, returns in guarded_functions(lines):
+    for start, name, returns in guarded_functions(lines, masked):
         if added.intersection(returns):
             yield (
                 start,
