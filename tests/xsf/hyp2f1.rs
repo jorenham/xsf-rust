@@ -5872,84 +5872,81 @@ fn test_hyp2f1_c64_negative_lower_parameter_c_down() {
 #[test]
 fn test_hyp2f1_c64_negative_lower_parameter_connection() {
     // Arb at the exact binary64 inputs. The power z^(1-c) amplifies rounding for large -c.
-    for (a, b, c, z, expected, rtol) in [
+    for (input, expected, rtol) in [
         (
-            48.182_200_865_203_15,
-            36.346_344_282_079_976,
-            -462.5,
-            c64(0.367_892_340_752_568_55, 0.0),
-            c64(-5.961_484_280_097_055_4e32, 0.0),
+            (
+                48.182_200_865_203_15,
+                36.346_344_282_079_976,
+                -462.5,
+                c64(0.367_892_340_752_568_55, 0.0),
+            ),
+            [-5.961_484_280_097_055_4e32, 0.0],
             1e-13,
         ),
         (
-            0.218_038_636_317_081_54,
-            17.265_619_719_555_445,
-            -499.003_703_751_683_4,
-            c64(0.212_418_840_135_297_27, 0.737_066_445_331_071_8),
-            c64(0.998_315_176_639_864_1, -0.005_506_388_833_780_157),
+            (
+                0.218_038_636_317_081_54,
+                17.265_619_719_555_445,
+                -499.003_703_751_683_4,
+                c64(0.212_418_840_135_297_27, 0.737_066_445_331_071_8),
+            ),
+            [0.998_315_176_639_864_1, -0.005_506_388_833_780_157],
             1e-15,
         ),
         (
-            37.017_066_355_571_25,
-            18.820_456_630_672_53,
-            -455.5,
-            c64(0.066_319_771_490_485_67, 0.696_745_444_703_667_1),
-            c64(0.426_933_370_197_611_1, -0.749_970_908_904_107_3),
+            (
+                37.017_066_355_571_25,
+                18.820_456_630_672_53,
+                -455.5,
+                c64(0.066_319_771_490_485_67, 0.696_745_444_703_667_1),
+            ),
+            [0.426_933_370_197_611_1, -0.749_970_908_904_107_3],
             1e-15,
         ),
         (
-            35.814_904_418_297_68,
-            5.870_706_585_831_542,
-            -13_409.206_097_240_702,
-            c64(0.321_249_329_126_809, 0.030_792_978_506_227_82),
-            c64(0.994_977_840_225_617, -0.000_479_923_719_001_871_2),
+            (
+                35.814_904_418_297_68,
+                5.870_706_585_831_542,
+                -13_409.206_097_240_702,
+                c64(0.321_249_329_126_809, 0.030_792_978_506_227_82),
+            ),
+            [0.994_977_840_225_617, -0.000_479_923_719_001_871_2],
             1e-15,
         ),
         // The gamma ratios overflow or underflow.
-        (1e-310, 1.0, -600.5, c64(0.82, 0.0), c64(-4.071_648_340_424_102_6e86, 0.0), 2e-13),
-        (10.0, 400.0, -3000.5, c64(0.351_562_5, 0.0), c64(0.632_731_795_534_758_4, 0.0), 1e-15),
+        ((1e-310, 1.0, -600.5, c64(0.82, 0.0)), [-4.071_648_340_424_102_6e86, 0.0], 2e-13),
+        ((10.0, 400.0, -3000.5, c64(0.351_562_5, 0.0)), [0.632_731_795_534_758_4, 0.0], 1e-15),
         (
-            10.0,
-            250.0,
-            -3200.25,
-            c64(0.25, 0.125),
-            c64(0.820_048_634_846_336_2, -0.078_710_402_110_502_63),
+            (10.0, 250.0, -3200.25, c64(0.25, 0.125)),
+            [0.820_048_634_846_336_2, -0.078_710_402_110_502_63],
             1e-15,
         ),
         (
-            1_625.795_720_232_304_8,
-            1_464.348_873_264_744_5,
-            -1_804.840_375_426_593_3,
-            c64(0.043_341_339_953_302_65, 0.000_380_527_842_563_327_6),
-            c64(2.103_216_361_252_056_2e-24, -1.030_477_013_920_713_7e-24),
+            (
+                1_625.795_720_232_304_8,
+                1_464.348_873_264_744_5,
+                -1_804.840_375_426_593_3,
+                c64(0.043_341_339_953_302_65, 0.000_380_527_842_563_327_6),
+            ),
+            [2.103_216_361_252_056_2e-24, -1.030_477_013_920_713_7e-24],
             2e-13,
         ),
     ] {
-        let actual = xsf::hyp2f1(a, b, c, z);
-        np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = rtol);
+        xsref::assert_close(unsigned_zeros(hyp2f1_parts)(input), expected, rtol, input);
     }
 }
 
 #[test]
 fn test_hyp2f1_c64_negative_lower_parameter_componentwise() {
     // Arb at the exact binary64 inputs, componentwise.
-    for im in [1.0, -1.0] {
-        let z = c64(0.078_125, im * 2.0_f64.powi(-540));
-        let actual = xsf::hyp2f1(2.0_f64.powi(-46), 16.0, -300.25, z);
-        np_assert_allclose!(
-            [actual.re, actual.im],
-            [0.999_999_999_999_999_9, im * -2.094_772_308_230_493_7e-178],
-            rtol = 1e-14,
-            atol = 0.0
-        );
+    let input = (2.0_f64.powi(-46), 16.0, -300.25, c64(0.078_125, 2.0_f64.powi(-540)));
+    let expected = [0.999_999_999_999_999_9, -2.094_772_308_230_493_7e-178];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_close(f(input), expected, 1e-14, input);
     }
-    let actual = xsf::hyp2f1(4.0, 1.125, -300.5, c64(0.078_125, 0.0));
-    np_assert_allclose!(
-        [actual.re, actual.im],
-        [0.998_831_693_479_051_2, 0.0],
-        rtol = f64::EPSILON,
-        atol = 0.0
-    );
+    let input = (4.0, 1.125, -300.5, c64(0.078_125, 0.0));
+    let expected = [0.998_831_693_479_051_2, 0.0];
+    xsref::assert_close(unsigned_zeros(hyp2f1_parts)(input), expected, f64::EPSILON, input);
 }
 
 #[test]
@@ -5959,29 +5956,33 @@ fn test_hyp2f1_c64_negative_lower_parameter_slow_tail() {
     let (a, b, c) = (73.680_102_833_806_94, 117.940_314_118_962_05, -40.141_963_360_724_26);
     let (x, y) = (0.008_982_543_883_583_44, 0.006_264_459_310_953_478);
     let (re, im) = (0.048_352_207_278_304_735, 0.142_312_799_167_885_72);
-    for (a, b, c, z, expected, rtol) in [
+    for (input, expected, rtol) in [
         (
-            73.741_988_378_154_32,
-            77.312_817_555_681_2,
-            -27.195_599_170_424_025,
-            c64(0.010_675_248_312_002_528, 0.0),
-            c64(0.160_856_938_961_155_2, 0.0),
+            (
+                73.741_988_378_154_32,
+                77.312_817_555_681_2,
+                -27.195_599_170_424_025,
+                c64(0.010_675_248_312_002_528, 0.0),
+            ),
+            [0.160_856_938_961_155_2, 0.0],
             [1e-14, 0.0],
         ),
         (
-            158.287_121_924_868_96,
-            144.693_188_697_127_54,
-            -39.322_275_314_486_54,
-            c64(0.004_380_685_242_286_605, 0.0),
-            c64(0.087_574_706_153_352_65, 0.0),
+            (
+                158.287_121_924_868_96,
+                144.693_188_697_127_54,
+                -39.322_275_314_486_54,
+                c64(0.004_380_685_242_286_605, 0.0),
+            ),
+            [0.087_574_706_153_352_65, 0.0],
             [5e-14, 0.0],
         ),
-        (a, b, c, c64(x, -y), c64(re, im), [2e-13, 1e-14]),
-        (a, b, c, c64(x, y), c64(re, -im), [2e-13, 1e-14]),
+        ((a, b, c, c64(x, -y)), [re, im], [2e-13, 1e-14]),
+        ((a, b, c, c64(x, y)), [re, -im], [2e-13, 1e-14]),
     ] {
-        let actual = xsf::hyp2f1(a, b, c, z);
-        np_assert_allclose!([actual.re], [expected.re], rtol = rtol[0], atol = 0.0);
-        np_assert_allclose!([actual.im], [expected.im], rtol = rtol[1], atol = 0.0);
+        let actual = unsigned_zeros(hyp2f1_parts)(input);
+        xsref::assert_close(actual[0], expected[0], rtol[0], input);
+        xsref::assert_close(actual[1], expected[1], rtol[1], input);
     }
 }
 
@@ -5989,39 +5990,39 @@ fn test_hyp2f1_c64_negative_lower_parameter_slow_tail() {
 fn test_hyp2f1_c64_maclaurin_tiny_a_growth() {
     // Arb at the exact binary64 inputs, componentwise. An early term is negligible, but later
     // ones grow back.
-    for (a, b, c, x, expected, rtol) in [
-        (1e-20, 700.0, 240.125, 0.5, 1.000_007_275_456_677, 2e-16),
-        (1e-20, 700.0, 240.125, 0.45, 1.000_000_000_000_087_5, 2e-16),
-        (-1e-20, 700.0, 240.125, 0.5, 0.999_992_724_543_323_1, 2e-16),
-        (6e-29, 700.0, 240.125, 0.5, 1.000_000_000_000_043_7, 2e-16),
-        (1e-300, 1600.0, 10.125, 0.5, 8.067_451_349_912_805e154, 1e-14),
-        (-1.000_000_000_000_003_8, 0.0534, -1.63, 0.8914, 1.029_202_920_245_400_3, 2e-16),
+    for (input, expected, rtol) in [
+        ((1e-20, 700.0, 240.125, c64(0.5, 0.0)), [1.000_007_275_456_677, 0.0], 2e-16),
+        ((1e-20, 700.0, 240.125, c64(0.45, 0.0)), [1.000_000_000_000_087_5, 0.0], 2e-16),
+        ((-1e-20, 700.0, 240.125, c64(0.5, 0.0)), [0.999_992_724_543_323_1, 0.0], 2e-16),
+        ((6e-29, 700.0, 240.125, c64(0.5, 0.0)), [1.000_000_000_000_043_7, 0.0], 2e-16),
+        ((1e-300, 1600.0, 10.125, c64(0.5, 0.0)), [8.067_451_349_912_805e154, 0.0], 1e-14),
+        (
+            (-1.000_000_000_000_003_8, 0.0534, -1.63, c64(0.8914, 0.0)),
+            [1.029_202_920_245_400_3, 0.0],
+            2e-16,
+        ),
     ] {
-        let actual = xsf::hyp2f1(a, b, c, c64(x, 0.0));
-        np_assert_allclose!([actual.re], [expected], rtol = rtol, atol = 0.0);
-        assert_eq!(actual.im.to_bits(), 0.0_f64.to_bits());
+        xsref::assert_close(hyp2f1_parts(input), expected, rtol, input);
     }
     // For a complex z, the terms cancel strongly.
-    for (a, b, c, z, expected, rtol) in [
+    for (input, expected, rtol) in [
         (
-            1e-20,
-            700.0,
-            240.125,
-            c64(0.5, 0.1),
-            c64(1.000_000_000_003_764_8, -5.632_690_310_646_517e-12),
+            (1e-20, 700.0, 240.125, c64(0.5, 0.1)),
+            [1.000_000_000_003_764_8, -5.632_690_310_646_517e-12],
             [2e-16, 1e-8],
         ),
-        (1e-16, 100.0, 50.125, c64(0.5, 0.5), c64(1.0, 1.578_452_919_583_920_6e-16), [0.0, 1e-12]),
+        ((1e-16, 100.0, 50.125, c64(0.5, 0.5)), [1.0, 1.578_452_919_583_920_6e-16], [0.0, 1e-12]),
     ] {
-        let actual = xsf::hyp2f1(a, b, c, z);
-        np_assert_allclose!([actual.re], [expected.re], rtol = rtol[0], atol = 0.0);
-        np_assert_allclose!([actual.im], [expected.im], rtol = rtol[1], atol = 0.0);
+        let actual = hyp2f1_parts(input);
+        xsref::assert_close(actual[0], expected[0], rtol[0], input);
+        xsref::assert_close(actual[1], expected[1], rtol[1], input);
     }
     // Arb: 1.119560506102335e168 and 1.2112660936866382e213, but the later terms take too many
     // steps to sum.
-    for x in [0.84, 0.875] {
-        assert!(xsf::hyp2f1(1e-20, 700.0, 240.125, c64(x, 0.0)).is_nan());
-    }
+    xsref::assert_nan(
+        hyp2f1_complex,
+        &[(1e-20, 700.0, 240.125, c64(0.84, 0.0)), (1e-20, 700.0, 240.125, c64(0.875, 0.0))],
+    );
     // Here the later terms cancel to below their rounding errors.
     let (a, b, c) = (6.077_191_929_165_988e-17, 1_109.068_702_298_363_9, 50.284_871_626_278_594);
     let actual = xsf::hyp2f1(a, b, c, c64(0.332_873_860_275_033_1, -0.666_992_080_834_871_5));
@@ -6033,11 +6034,15 @@ fn test_hyp2f1_c64_maclaurin_tiny_a_growth() {
 fn test_hyp2f1_c64_maclaurin_tail_below_head_rounding() {
     // Arb at the exact binary64 inputs, componentwise. The later terms after a small one are
     // below the rounding of the earlier ones.
-    let (a, b, c) = (-1.000_001_899_260_690_3, -1.001_935_782_943_842_2, -16.999_997_374_621_41);
-    let actual = xsf::hyp2f1(a, b, c, c64(0.122_588_934_300_364_26, 0.301_389_961_311_846_87));
-    let expected = c64(0.992_774_912_227_954_1, -0.017_763_176_883_007_648);
-    np_assert_allclose!([actual.re], [expected.re], rtol = 2e-16, atol = 0.0);
-    np_assert_allclose!([actual.im], [expected.im], rtol = 2e-13, atol = 0.0);
+    let input = (
+        -1.000_001_899_260_690_3,
+        -1.001_935_782_943_842_2,
+        -16.999_997_374_621_41,
+        c64(0.122_588_934_300_364_26, 0.301_389_961_311_846_87),
+    );
+    let [re, im] = hyp2f1_parts(input);
+    xsref::assert_close(re, 0.992_774_912_227_954_1, 2e-16, input);
+    xsref::assert_close(im, -0.017_763_176_883_007_648, 2e-13, input);
 }
 
 #[test]
@@ -6047,96 +6052,76 @@ fn test_hyp2f1_c64_maclaurin_tail_below_head_rounding() {
 )]
 fn test_hyp2f1_c64_near_integer_balance() {
     // Arb at the exact binary64 inputs. Swapping a and b changes whether c - a - b rounds to -1.
-    for (a, b, c, z, expected, rtol) in [
+    for (input, expected, rtol) in [
         (
-            87.0,
-            14.128_213_467_658_496,
-            100.128_213_467_658_5,
-            c64(0.900_000_000_000_522_8, -1.102_182_119_233_258_1e-16),
-            c64(15_177_735_042.591_150, -0.000_129_792_268_759_835_37),
+            (
+                87.0,
+                14.128_213_467_658_496,
+                100.128_213_467_658_5,
+                c64(0.900_000_000_000_522_8, -1.102_182_119_233_258_1e-16),
+            ),
+            [15_177_735_042.591_150, -0.000_129_792_268_759_835_37],
             1e-13,
         ),
         (
-            98.892_847_372_234_46,
-            11.083_148_115_601_771,
-            108.975_995_487_836_23,
-            c64(0.908_519_192_611_298_7, 0.0),
-            c64(812_270_098.874_600_64, 0.0),
+            (
+                98.892_847_372_234_46,
+                11.083_148_115_601_771,
+                108.975_995_487_836_23,
+                c64(0.908_519_192_611_298_7, 0.0),
+            ),
+            [812_270_098.874_600_64, 0.0],
             1e-13,
         ),
         (
-            106.084_570_371_679_9,
-            15.460_410_628_027_416,
-            120.544_980_999_707_32,
-            c64(0.920_908_283_034_062_1, 5.757e-8),
-            c64(1_735_826_476_396.611_8, 10_326_804.787_820_954),
+            (
+                106.084_570_371_679_9,
+                15.460_410_628_027_416,
+                120.544_980_999_707_32,
+                c64(0.920_908_283_034_062_1, 5.757e-8),
+            ),
+            [1_735_826_476_396.611_8, 10_326_804.787_820_954],
             1e-13,
         ),
         // Just above the cut, with balance close to -2 (#3145).
         (
-            -0.7428,
-            -1.364,
-            -4.1068 - 1.42e-10,
-            c64(1.031, 8.21e-11),
-            c64(35.695_857_876_208_414, 1.482_750_478_379_100_3),
+            (-0.7428, -1.364, -4.1068 - 1.42e-10, c64(1.031, 8.21e-11)),
+            [35.695_857_876_208_414, 1.482_750_478_379_100_3],
             5e-16,
         ),
     ] {
-        let actual = xsf::hyp2f1(a, b, c, z);
-        assert_eq!(actual, xsf::hyp2f1(b, a, c, z));
-        np_assert_allclose!(
-            [actual.re, actual.im],
-            [expected.re, expected.im],
-            rtol = rtol,
-            atol = 0.0
-        );
+        let [actual, reversed] = both_orders(unsigned_zeros(hyp2f1_parts))(input);
+        assert_eq!(actual, reversed, "{input:?}");
+        xsref::assert_close(actual, expected, rtol, input);
     }
 
     // Arb at the exact binary64 inputs on both sides of the real axis.
-    for (a, b, c, z, expected, rtol) in [
+    for (input, expected, rtol) in [
         (
-            1.3e-7,
-            -21.0 - 1.01e-7,
-            -25.0 - 1e-9,
-            c64(1.03, 0.0),
-            c64(1.000_917_305_866_375_2, 4.124_920_507_328_567e-5),
+            (1.3e-7, -21.0 - 1.01e-7, -25.0 - 1e-9, c64(1.03, 0.0)),
+            [1.000_917_305_866_375_2, 4.124_920_507_328_567e-5],
             5e-14,
         ),
         // Closer to the lower pole, the absolute bound still masks the imaginary correction.
         (
-            1.27e-7,
-            -21.0 - 2.27e-7,
-            -25.0 - 7e-15,
-            c64(1.07, 0.0),
-            c64(35.588_906_572_117_985, 12.746_442_544_526_214),
+            (1.27e-7, -21.0 - 2.27e-7, -25.0 - 7e-15, c64(1.07, 0.0)),
+            [35.588_906_572_117_985, 12.746_442_544_526_214],
             1.5e-10,
         ),
         (
-            74.7,
-            -7.3e-11,
-            -9.3 - 6.3e-11,
-            c64(0.61, -0.755),
-            c64(-113_470_814.611_124_84, -29_535_805.901_896_32),
+            (74.7, -7.3e-11, -9.3 - 6.3e-11, c64(0.61, -0.755)),
+            [-113_470_814.611_124_84, -29_535_805.901_896_32],
             7e-15,
         ),
         // (1-z)^2 has exactly zero imaginary part.
         (
-            -0.7,
-            -1.4,
-            -4.1 - 1e-10,
-            c64(1.0, 0.125),
-            c64(-0.316_418_952_999_688_8, -1.564_156_395_795_625),
+            (-0.7, -1.4, -4.1 - 1e-10, c64(1.0, 0.125)),
+            [-0.316_418_952_999_688_8, -1.564_156_395_795_625],
             1e-15,
         ),
     ] {
-        for sign in [-1.0, 1.0] {
-            let actual = xsf::hyp2f1(a, b, c, c64(z.re, sign * z.im));
-            np_assert_allclose!(
-                [actual.re, actual.im],
-                [expected.re, sign * expected.im],
-                rtol = rtol,
-                atol = 0.0
-            );
+        for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+            xsref::assert_close(f(input), expected, rtol, input);
         }
     }
 }
@@ -6145,97 +6130,85 @@ fn test_hyp2f1_c64_near_integer_balance() {
 fn test_hyp2f1_c64_near_integer_balance_mixed_sign_maclaurin() {
     // Arb at the binary64 inputs. Swapping the mixed-sign upper parameters before
     // summing the Maclaurin series raises the relative error to 1.2e-14.
-    let actual = xsf::hyp2f1(10.63, -4.1, 3.53, c64(0.901, 0.00013));
+    let input = (10.63, -4.1, 3.53, c64(0.901, 0.00013));
     let expected = c64(0.360_029_764_022_936_8, 0.000_583_110_770_898_608_3);
-    assert!((actual - expected).norm() <= 6e-15 * expected.norm(), "{actual}");
+    xsref::assert_close(hyp2f1_complex(input), expected, 5.4e-15, input);
 }
 
 #[test]
 fn test_hyp2f1_c64_mixed_sign_negative_c_near_balance() {
     // Arb at the exact binary64 inputs, in the inverse and Maclaurin regions.
     // The last case exercises the direct Pfaff series.
-    for (a, b, c, z, expected) in [
-        (
-            313.366_245_277_410_5,
-            -327.431_794_056_947_35,
-            -18.985_446_493_584_558,
-            c64(0.908_288_730_951_033_2, 1.225_971_957_839_730_6),
-            c64(-1.052_632_788_595_928_2e266, 1.290_959_035_331_306_5e267),
-        ),
-        (
-            242.25,
-            -343.5,
-            -103.375,
-            c64(0.8, 0.85),
-            c64(-5.197_294_548_512_191e261, 1.216_954_673_312_898_1e262),
-        ),
-        (
-            266.5,
-            -350.25,
-            -82.25,
-            c64(0.46, -0.58),
-            c64(-1.412_834_571_430_058e208, 3.565_913_795_130_545_6e207),
-        ),
-        (
-            27.875,
-            -187.875,
-            -157.5,
-            c64(-0.78, 0.63),
-            c64(1.833_319_250_314_022_3e78, 2.619_641_169_801_212_7e78),
-        ),
-    ] {
-        let actual = xsf::hyp2f1(a, b, c, z);
-        np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 5e-12);
-    }
-}
-
-fn check_lower_pole([a, b, c]: [f64; 3], z: num_complex::Complex64, expected: [f64; 2]) {
-    for (a, b) in [(a, b), (b, a)] {
-        let y = xsf::hyp2f1(a, b, c, z);
-        np_assert_allclose!([y.re, y.im], expected, rtol = 1e-14);
-    }
+    xsref::assert_cases(
+        hyp2f1_parts,
+        5e-12,
+        &[
+            (
+                (
+                    313.366_245_277_410_5,
+                    -327.431_794_056_947_35,
+                    -18.985_446_493_584_558,
+                    c64(0.908_288_730_951_033_2, 1.225_971_957_839_730_6),
+                ),
+                [-1.052_632_788_595_928_2e266, 1.290_959_035_331_306_5e267],
+            ),
+            (
+                (242.25, -343.5, -103.375, c64(0.8, 0.85)),
+                [-5.197_294_548_512_191e261, 1.216_954_673_312_898_1e262],
+            ),
+            (
+                (266.5, -350.25, -82.25, c64(0.46, -0.58)),
+                [-1.412_834_571_430_058e208, 3.565_913_795_130_545_6e207],
+            ),
+            (
+                (27.875, -187.875, -157.5, c64(-0.78, 0.63)),
+                [1.833_319_250_314_022_3e78, 2.619_641_169_801_212_7e78],
+            ),
+        ],
+    );
 }
 
 #[test]
 fn test_hyp2f1_c64_near_one_paired_lower_pole() {
-    // Arb at the binary64 inputs, for cancelling tails and a rounded gamma argument.
-    check_lower_pole([-15.99, 0.01, -14.98], c64(0.9999, 0.0), [0.517_960_039_256_273_3, 0.0]);
     let z = c64(0.9999, -0.0001);
-    check_lower_pole(
-        [-10.01, -1e-14, -9.001],
-        z,
-        [0.999_999_999_989_981_1, 9.392_223_713_546_635e-15],
-    );
-    // The numerator of y cancels in the first paired-series step.
     let h = 2.0_f64.powi(-16);
     let (a, b, c) = (-1.0 + h - h * h, -1.0 - h - h * h - 0.5 * h * h * h, -1.0 - 1.5 * h * h);
-    for (a, b) in [(a, b), (b, a)] {
-        let y = xsf::hyp2f1(a, b, c, c64(0.96, 0.0));
-        np_assert_allclose!([y.re, y.im], [-0.514_163_310_976_401_6, 0.0], rtol = 1e-12);
+    for (input, expected, rtol) in [
+        // Arb at the binary64 inputs, for cancelling tails and a rounded gamma argument.
+        ((-15.99, 0.01, -14.98, c64(0.9999, 0.0)), [0.517_960_039_256_273_3, 0.0], 1e-14),
+        ((-10.01, -1e-14, -9.001, z), [0.999_999_999_989_981_1, 9.392_223_713_546_635e-15], 1e-14),
+        // The numerator of y cancels in the first paired-series step.
+        ((a, b, c, c64(0.96, 0.0)), [-0.514_163_310_976_401_6, 0.0], 1e-12),
+        // The excess rounds to 1.5, with a negative low word.
+        (
+            (-101.625, 0.25 * (1.0 + f64::EPSILON), -99.875, z),
+            [-3.065_312_116_795_370_3, -0.007_301_524_373_866_052],
+            1e-14,
+        ),
+    ] {
+        for actual in both_orders(unsigned_zeros(hyp2f1_parts))(input) {
+            xsref::assert_close(actual, expected, rtol, input);
+        }
     }
-    // The excess rounds to 1.5, with a negative low word.
-    check_lower_pole(
-        [-101.625, 0.25 * (1.0 + f64::EPSILON), -99.875],
-        z,
-        [-3.065_312_116_795_370_3, -0.007_301_524_373_866_052],
-    );
 }
 
 #[test]
 fn test_hyp2f1_c64_near_one_paired_lower_pole_cut() {
     let h = 2.0_f64.powi(-44);
     // Arb on the upper lip where the real terms of the two series cancel.
-    for lip in [0.0, -0.0] {
-        check_lower_pole(
-            [-25.624_999_046_325_68, -0.375, -24.999_999_046_325_684],
-            c64(1.00001, lip),
-            [64_055.163_243_818_21, 19.318_720_215_569_698_f64.copysign(lip)],
-        );
-        check_lower_pole(
-            [-257.0 + 2.0 * h, -h + 2.0_f64.powi(-66), -256.0 + h],
-            c64(1.0008, lip),
-            [2.228_160_553_923_215, 8.148_939_162_540_813e-14_f64.copysign(lip)],
-        );
+    let cases = [
+        (
+            (-25.624_999_046_325_68, -0.375, -24.999_999_046_325_684, c64(1.00001, 0.0)),
+            [64_055.163_243_818_21, 19.318_720_215_569_698],
+        ),
+        (
+            (-257.0 + 2.0 * h, -h + 2.0_f64.powi(-66), -256.0 + h, c64(1.0008, 0.0)),
+            [2.228_160_553_923_215, 8.148_939_162_540_813e-14],
+        ),
+    ];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_cases(f, 1e-14, &cases);
+        xsref::assert_cases(swapped(f), 1e-14, &cases);
     }
 }
 
