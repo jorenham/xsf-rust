@@ -2,9 +2,9 @@ use super::{
     AMOS_MAX_ORDER, AmosBessel, BesselArg, C64, Complex, amos, amos_hankel, bessel_i, bessel_ie,
     bessel_j, bessel_je, bessel_jy_large_order, bessel_k, bessel_ke, bessel_y, bessel_ye, c64,
     cyl_bessel_k_overflows, hankel_1, hankel_1e, hankel_2, hankel_2e, hankel_axis_coefficients,
-    hankel_corrects_real_part, hankel_from_axis_jy, hankel_small_real_part, j_uses_hankel,
-    jy_beyond_amos_range, real_bessel_j_override, real_bessel_y_override, real_k_underflows,
-    scaled_hankel_axis,
+    hankel_corrects_real_part, hankel_from_axis_jy, hankel_from_jy, hankel_small_part_from_j,
+    hankel_small_real_part, j_uses_hankel, jy_beyond_amos_range, real_bessel_j_override,
+    real_bessel_y_override, real_k_underflows, scaled_hankel_axis,
 };
 use crate::utils::mul_exp;
 
@@ -262,9 +262,9 @@ fn fill_batch<T: BesselArg>(
         };
         let real_underflow =
             T::REAL && matches!(kind, Kind::J | Kind::JViaHankel | Kind::I) && value.re == 0.0;
-        let hankel_correction = real_hankel
-            && hankel_small_real_part(value)
-            && hankel_corrects_real_part(order(v, start + i), z, kode);
+        let v = order(v, start + i);
+        let hankel_correction =
+            real_hankel && hankel_small_real_part(value) && hankel_corrects_real_part(v, z, kode);
         *out = if !matches!(ierr, 0 | 3)
             || nz != 0
             || !value.is_finite()
@@ -273,6 +273,9 @@ fn fill_batch<T: BesselArg>(
             || hankel_correction
         {
             scalar(start + i)
+        } else if let Some(m) = kind.hankel_kind() {
+            let h = |j, y| hankel_from_jy(v, m, z.re < 0.0, false, (j, y));
+            T::from_amos(hankel_small_part_from_j(v, z, kode, value, h).into())
         } else {
             T::from_amos(value.into())
         };
