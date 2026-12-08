@@ -942,15 +942,10 @@ def main() -> None:
     opts = ap.parse_intermixed_args()
     selected = fuzz_diff.select(ap, opts.functions)
     titles: set[str] = set()
-    if opts.section is not None:
-        if opts.section not in specs.SECTIONS:
-            ap.error(f"unknown section: {opts.section}")
-        group = None
-        for title, level in specs.SECTIONS.items():
-            if level == accuracy.GROUP_LEVEL:
-                group = title
-            if opts.section in (title, group):
-                titles.add(title)
+    if opts.section is not None and not (
+        titles := accuracy.section_titles(opts.section)
+    ):
+        ap.error(f"unknown section: {opts.section}")
     chosen = [
         s
         for s in selected

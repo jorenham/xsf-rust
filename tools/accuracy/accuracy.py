@@ -729,6 +729,18 @@ def sections[T](
         group = None
 
 
+def section_titles(title: str) -> set[str]:
+    """`title` and, for a group, the titles of its subsections; empty for an unknown title"""
+    titles: set[str] = set()
+    group = None
+    for t, level in specs.SECTIONS.items():
+        if level == GROUP_LEVEL:
+            group = t
+        if title in (t, group):
+            titles.add(t)
+    return titles
+
+
 def render(results: list[Result], ver: dict[str, str]) -> str:
     out = [
         HEADER.format(
@@ -802,8 +814,10 @@ def main() -> None:
     chosen = specs.SPECS
     if opts.only:
         chosen = [specs.BY_NAME[n] for n in opts.only.split(",")]
-    elif opts.section:
-        chosen = [s for s in chosen if s.section == opts.section]
+    elif opts.section is not None:
+        if not (titles := section_titles(opts.section)):
+            ap.error(f"unknown section: {opts.section}")
+        chosen = [s for s in chosen if s.section in titles]
 
     jobs: list[Job] = []
     for spec in chosen:
