@@ -49,7 +49,7 @@ mod power;
 
 use core::f64::consts::{FRAC_1_PI, PI, TAU};
 use core::iter;
-use core::ops::{Add, Mul, Range, Sub};
+use core::ops::{Add, Div, Mul, Range, Sub};
 
 use crate::ext::{HYP2F1_RECUR_TOL, Scaled, fold_exp, hyp2f1_poly_dd, ln_dd, mul_gamma_ratio};
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON, is_neg_int, is_nonpos_int, neg_one_pow, pow2};
@@ -264,9 +264,10 @@ where
 }
 
 /// The term k + 1 of the Maclaurin series (DLMF 15.2.1) from its term k
-fn next_term<T>(term: C64, [a, b, c]: [T; 3], k: f64, z: C64) -> C64
+fn next_term<T, M>(term: M, [a, b, c]: [T; 3], k: f64, z: C64) -> M
 where
     T: Copy + Add<f64, Output: Into<f64>>,
+    M: Mul<f64, Output = M> + Div<f64, Output = M> + Mul<C64, Output = M>,
 {
     term * (a + k).into() * (b + k).into() / ((k + 1.0) * (c + k).into()) * z
 }
@@ -2953,18 +2954,23 @@ fn offset_sum_dd(p: Dd, q: Dd, c: Dd, w: C64) -> Option<(Cancelled, f64)> {
 /// The magnitudes that leave half the exponent range for another factor
 const HALF_EXPONENT_RANGE: Range<f64> = pow2(f64::MIN_EXP / 2)..pow2(f64::MAX_EXP / 2);
 
-/// `hypergeometric_series_generator`, but with a separate scale, so that the terms can underflow
-/// and grow again
-fn scaled_series_generator(p: Dd, q: Dd, r: Dd, w: C64) -> impl FnMut() -> C64 {
+/// `factor` times the terms of `hypergeometric_series_generator`, but with a separate scale, so
+/// that the terms can underflow and grow again
+fn scaled_series_generator<T, F>(params: [T; 3], w: C64, factor: F) -> impl FnMut() -> C64
+where
+    T: Copy + Add<f64, Output: Into<f64>>,
+    F: Copy + Mul<C64, Output = C64>,
+    ScaledC64: Mul<F, Output = ScaledC64>,
+{
     let (mut term, mut k) = (ScaledC64::ONE, 0.0);
     move || {
         let output = if term.exponent == 0.0 {
-            term.mantissa
+            factor * term.mantissa
         } else {
-            term.to_c64()
+            (term * factor).to_c64()
         };
         let next = |term: ScaledC64| ScaledC64 {
-            mantissa: next_term(term.mantissa, [p, q, r], k, w),
+            mantissa: next_term(term.mantissa, params, k, w),
             ..term
         };
         // Rescale past half the exponent range, and redo the update that left it.
@@ -2972,7 +2978,7 @@ fn scaled_series_generator(p: Dd, q: Dd, r: Dd, w: C64) -> impl FnMut() -> C64 {
         term = if HALF_EXPONENT_RANGE.contains(&plain.mantissa.linf_norm()) {
             plain
         } else {
-            next(term.normalized()).normalized()
+            next_term(term, params, k, w).normalized()
         };
         k += 1.0;
         output
@@ -3003,7 +3009,7 @@ fn offset_series<const DD: bool>(
     let (sum, rounding) = if DD {
         offset_sum_dd(p, q, 1.0 - d, w)?
     } else {
-        let terms = || scaled_series_generator(p, q, 1.0 - d, w);
+        let terms = || scaled_series_generator([p, q, 1.0 - d], w, 1.0);
         let mut rest = terms();
         let (sum, stop) = series_eval_conditioned(&mut rest, f64::EPSILON, k);
         // Unlike in xsf, sum past regrowing terms unless negligible or `bound_tail` holds.
@@ -4171,6 +4177,7 @@ pub fn hyp2f1<T: Hyp2F1Arg>(a: f64, b: f64, c: f64, z: T) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::DENORM_MIN;
 
     #[test]
     fn gauss_pole_converged_at_crossing() {
@@ -4183,16 +4190,18 @@ mod tests {
 
     #[test]
     fn scaled_series_generator_range() {
-        for ([p, q, r], term) in [([300, 300, 99], 999), ([350, 350, 240], 917)] {
-            let mut terms = scaled_series_generator(
-                Dd::new(pow2(p)),
-                Dd::new(pow2(q)),
-                Dd::new(pow2(r)),
-                c64(0.5, 0.0),
-            );
+        for ([p, q, r], term) in
+            [([300, 300, 99], 999), ([350, 350, 240], 917), ([-1074, 600, 60], 3)]
+        {
+            let params = [p, q, r].map(|n| Dd::new(ldexp_sat(1.0, n.into())));
+            let mut terms = scaled_series_generator(params, c64(0.5, 0.0), 1.0);
             let [_, _, last] = [(); 3].map(|()| terms());
             assert_eq!(last, c64(pow2(term), 0.0));
         }
+        let params = [300, 300, 80].map(|n| Dd::new(pow2(n)));
+        let mut terms = scaled_series_generator(params, c64(0.5, DENORM_MIN), 1.0);
+        let [_, term] = [(); 2].map(|()| terms());
+        assert_eq!(term, c64(pow2(519), pow2(-554)));
     }
 
     #[test]

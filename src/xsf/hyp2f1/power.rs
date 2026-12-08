@@ -1,4 +1,4 @@
-use core::ops::Mul;
+use core::ops::{Div, Mul};
 
 use crate::ext::HYP2F1_RECUR_TOL;
 use crate::utils::pow2;
@@ -124,6 +124,32 @@ impl Mul<C64> for ScaledC64 {
     // scaling.
     fn mul(self, rhs: C64) -> Self {
         self * Self::from(rhs).normalized()
+    }
+}
+
+// As for `Mul<C64>`, scale a real factor or divisor by its exponent, but so that the mantissa
+// does not shrink and round off its smaller component.
+impl Mul<f64> for ScaledC64 {
+    type Output = Self;
+
+    fn mul(self, rhs: f64) -> Self {
+        let (m, e) = frexp_f64(rhs);
+        Self {
+            mantissa: self.mantissa * (2.0 * m),
+            exponent: self.exponent + f64::from(e - 1),
+        }
+    }
+}
+
+impl Div<f64> for ScaledC64 {
+    type Output = Self;
+
+    fn div(self, rhs: f64) -> Self {
+        let (m, e) = frexp_f64(rhs);
+        Self {
+            mantissa: self.mantissa / m,
+            exponent: self.exponent - f64::from(e),
+        }
     }
 }
 
