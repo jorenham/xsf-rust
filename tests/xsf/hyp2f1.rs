@@ -1196,9 +1196,34 @@ fn test_hyp2f1_c64_inverse_regrowing_terms() {
             (-747.6, 374.7, -796.5, c64(1.194, 1e-8)),
             c64(4.186_973_583_277_293_4e303, 1.288_643_379_527_026_3e304),
         ),
+        // The 1/z terms underflow before they grow again (#3372).
+        (
+            (5.991, 699.6, 333.5, c64(1.22, 0.01401)),
+            c64(-1.906_375_276_488_594e18, -4.521_402_514_053_305_3e18),
+        ),
+        (
+            (-9.799, 584.2, 187.8, c64(1.27, -0.001_499)),
+            c64(1.078_174_722_907_673_2e19, 5.835_086_244_835_116e18),
+        ),
+        (
+            (-8.567, 966.1, -8.926, c64(1.956, -0.003_701)),
+            c64(-2.688_905_330_362_768_6e22, 1.360_733_977_930_066_3e23),
+        ),
+        (
+            (-5.819, 798.1, -22.25, c64(1.978, -0.02394)),
+            c64(-2.931_597_719_634_001e41, 2.917_027_546_504_545e41),
+        ),
+        (
+            (4.744, 826.4, -20.61, c64(2.173, -0.05141)),
+            c64(-2_359.301_568_447_124_7, 523.000_437_434_914_7),
+        ),
     ];
     xsref::assert_cases(hyp2f1_complex, 2e-13, &cases);
     xsref::assert_cases(hyp2f1_conj, 2e-13, &cases);
+    // The first 1/z term of a subnormal a must not underflow, compared componentwise (#3372).
+    let subnormal = [((DENORM_MIN, 1.0001, 2.0, c64(1.5, 0.5)), [1.0, 4.999e-324])];
+    xsref::assert_cases(hyp2f1_parts, 2e-13, &subnormal);
+    xsref::assert_cases(hyp2f1_conj_parts, 2e-13, &subnormal);
     // The continuation is more accurate than the sum past the regrowth.
     let continued = [(
         (-18.78, 52.43, 74.64, c64(-0.5701, -1.085)),

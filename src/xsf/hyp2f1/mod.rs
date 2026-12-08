@@ -409,12 +409,19 @@ fn hyp2f1_transform2_generator(
     c: f64,
     w: C64,
     [factor1, factor2]: [C64; 2],
+    underflow: &mut bool,
 ) -> impl FnMut() -> (C64, C64) {
     /* 1/z transformation of standard series.*/
     let mut generator1 = hypergeometric_series_generator(a, a - c + 1.0, a - b + 1.0, w);
     let mut generator2 = hypergeometric_series_generator(b, b - c + 1.0, b - a + 1.0, w);
-    // Unlike in xsf, the terms of both series are returned apart, for `series_eval_pairs`.
-    move || (factor1 * generator1(), factor2 * generator2())
+    // Unlike in xsf, the terms of both series are returned apart, for `series_eval_pairs`, and
+    // whether the max norm of either fell below half the exponent range, or is NaN, is kept.
+    move || {
+        let (term1, term2) = (generator1(), generator2());
+        let in_range = |term: C64| term.linf_norm() >= HALF_EXPONENT_RANGE.start;
+        *underflow |= !(in_range(term1) && in_range(term2));
+        (factor1 * term1, factor2 * term2)
+    }
 }
 
 /// `hyp2f1_transform2_generator` for `(c - a, c - b, c)`, but without `c - (c - a)` losing `a` if tiny
@@ -2955,8 +2962,13 @@ fn offset_sum_dd(p: Dd, q: Dd, c: Dd, w: C64) -> Option<(Cancelled, f64)> {
 const HALF_EXPONENT_RANGE: Range<f64> = pow2(f64::MIN_EXP / 2)..pow2(f64::MAX_EXP / 2);
 
 /// `factor` times the terms of `hypergeometric_series_generator`, but with a separate scale, so
-/// that the terms can underflow and grow again
-fn scaled_series_generator<T, F>(params: [T; 3], w: C64, factor: F) -> impl FnMut() -> C64
+/// that the terms can underflow and grow again, or with `UNDERFLOW_ONLY`, only until a rescaling
+/// gives the scale a positive exponent
+fn scaled_series_generator<const UNDERFLOW_ONLY: bool, T, F>(
+    params: [T; 3],
+    w: C64,
+    factor: F,
+) -> impl FnMut() -> C64
 where
     T: Copy + Add<f64, Output: Into<f64>>,
     F: Copy + Mul<C64, Output = C64>,
@@ -2973,12 +2985,20 @@ where
             mantissa: next_term(term.mantissa, params, k, w),
             ..term
         };
-        // Rescale past half the exponent range, and redo the update that left it.
+        // Unlike in xsf, rescale past half the exponent range, and redo the update that left it,
+        // or with `UNDERFLOW_ONLY`, only below it or while rescaled.
         let plain = next(term);
-        term = if HALF_EXPONENT_RANGE.contains(&plain.mantissa.linf_norm()) {
+        let norm = plain.mantissa.linf_norm();
+        let Range { start, end } = HALF_EXPONENT_RANGE;
+        term = if norm >= start && (norm < end || UNDERFLOW_ONLY && term.exponent == 0.0) {
             plain
         } else {
-            next_term(term, params, k, w).normalized()
+            let scaled = next_term(term, params, k, w).normalized();
+            if UNDERFLOW_ONLY && scaled.exponent > 0.0 {
+                scaled.to_c64().into()
+            } else {
+                scaled
+            }
         };
         k += 1.0;
         output
@@ -3009,7 +3029,7 @@ fn offset_series<const DD: bool>(
     let (sum, rounding) = if DD {
         offset_sum_dd(p, q, 1.0 - d, w)?
     } else {
-        let terms = || scaled_series_generator([p, q, 1.0 - d], w, 1.0);
+        let terms = || scaled_series_generator::<false, _, _>([p, q, 1.0 - d], w, 1.0);
         let mut rest = terms();
         let (sum, stop) = series_eval_conditioned(&mut rest, f64::EPSILON, k);
         // Unlike in xsf, sum past regrowing terms unless negligible or `bound_tail` holds.
@@ -3699,8 +3719,17 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let (ca, cb) = (c - a, c - b);
     let ga = four_gammas(c, b - a, b, ca);
     let gb = four_gammas(c, a - b, a, cb);
-    let g = hyp2f1_transform2_generator(a, b, c, w, [pow(-a) * ga, pow(-b) * gb]);
-    let (unpaired, regrowth_error, end) = series_eval_pairs(g, near, Some(regrowth));
+    let factors = [pow(-a) * ga, pow(-b) * gb];
+    let mut underflow = false;
+    let g = hyp2f1_transform2_generator(a, b, c, w, factors, &mut underflow);
+    let mut sum = series_eval_pairs(g, near, Some(regrowth));
+    // Unlike in xsf, resum with a separate scale for terms that underflow, as they can grow again.
+    if underflow {
+        let [mut first, mut second] =
+            [0, 1].map(|i| scaled_series_generator::<true, _, _>(regrowth.0[i], w, factors[i]));
+        sum = series_eval_pairs(|| (first(), second()), near, Some(regrowth));
+    }
+    let (unpaired, regrowth_error, end) = sum;
     // Unlike in xsf, try pole pairing when the unpaired sum is lossy.
     let mut series = hyp2f1_transform2_pick(unpaired, || {
         hyp2f1_transform2_near_integer((a, c - a), (b, c - b), Dd::new(a) - b, c, z)
@@ -4205,12 +4234,12 @@ mod tests {
             [([300, 300, 99], 999), ([350, 350, 240], 917), ([-1074, 600, 60], 3)]
         {
             let params = [p, q, r].map(|n| Dd::new(ldexp_sat(1.0, n.into())));
-            let mut terms = scaled_series_generator(params, c64(0.5, 0.0), 1.0);
+            let mut terms = scaled_series_generator::<false, _, _>(params, c64(0.5, 0.0), 1.0);
             let [_, _, last] = [(); 3].map(|()| terms());
             assert_eq!(last, c64(pow2(term), 0.0));
         }
         let params = [300, 300, 80].map(|n| Dd::new(pow2(n)));
-        let mut terms = scaled_series_generator(params, c64(0.5, DENORM_MIN), 1.0);
+        let mut terms = scaled_series_generator::<false, _, _>(params, c64(0.5, DENORM_MIN), 1.0);
         let [_, term] = [(); 2].map(|()| terms());
         assert_eq!(term, c64(pow2(519), pow2(-554)));
     }
