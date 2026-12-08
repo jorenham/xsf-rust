@@ -2348,25 +2348,12 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
     let series_generator = hypergeometric_series_generator(a, c - b, c, z_pfaff);
     let positive_parameters = a > 0.0 && a.is_finite() && b > 0.0 && b < c && c.is_finite();
     if z.is_real() || !positive_parameters {
-        let sum = series_eval_conditioned(series_generator, HYP2F1_EPS, 0.0);
-        // Unlike in xsf, for a, b < 0, transform in b instead if this series would be continued
-        // and that one is accurate and cancels less.
-        let swapped = (a < 0.0 && b < 0.0 && sum.0.is_continued())
-            .then(|| {
-                // From k >= -b with c + k >= 2 |a w| / (1 - |w|) on, its term ratios are at most
-                // (1 + |w|) / 2, so the tail after a term is below 2 / (1 - |w|) times it.
-                let w_abs = z_pfaff.norm();
-                let first = (-b).max(-2.0 * a * w_abs / (1.0 - w_abs) - c);
-                let generator = hypergeometric_series_generator(b, c - a, c, z_pfaff);
-                series_eval_conditioned(generator, HYP2F1_EPS * (1.0 - w_abs) / 2.0, first)
-            })
-            .filter(|(s, _)| s.is_accurate() && s.cancellation < sum.0.cancellation);
-        let ((series, last), p) = swapped.map_or((sum, a), |sum| (sum, b));
         // Unlike in xsf, for b < 0 < a and c < a, or a and b swapped, use the transform in the
         // negative upper parameter if it cancels less or this one is not finite, and try analytic
         // continuation if the selected series cancels.
+        let (series, last) = series_eval_conditioned(series_generator, HYP2F1_EPS, 0.0);
         let pfaff = Cancelled {
-            value: (1.0 - z).powf(-p) * series.value,
+            value: (1.0 - z).powf(-a) * series.value,
             ..series
         };
         // (as the other sums at least max(-b, a - c) terms for c < 0, there only if this one would
@@ -2419,12 +2406,19 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
                         tiny_pole_rounding(subtrahend, c, m)
                     }
             });
-        if pole_retry || lossy_negative {
+        let retried = if pole_retry || lossy_negative {
             let direct_stop =
                 (before_pole && !used_negative && continued.is_none()).then_some(last);
-            return hyp2f1_pfaff_pole_retry((a, b), c, z, z_pfaff, value, direct_stop, !pole_retry);
+            hyp2f1_pfaff_pole_retry((a, b), c, z, z_pfaff, value, direct_stop, !pole_retry)
+        } else {
+            value
+        };
+        // Unlike in xsf, for a, b < 0, replace an unresolved a-form result that no retry replaced
+        // by an accurate b-form.
+        if unresolved && a < 0.0 && b < 0.0 && (retried == value || retried.is_nan()) {
+            return pfaff_b_form(a, b, c, z, z_pfaff).unwrap_or(retried);
         }
-        return value;
+        return retried;
     }
     // Unlike in xsf, evaluate the Pfaff prefactor without rounding |1-z| first.
     let power = pfaff_power(a, z);
@@ -2438,6 +2432,27 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
         series.value
     };
     power * sum
+}
+
+/// The b-form of the Pfaff transform, (1 - z)^(-b) F(b, c - a; c; w) for w = z / (z - 1), if its
+/// series is accurate
+//
+// From k >= -b with c + k >= 2 |a w| / (1 - |w|) on, its term ratios are at most (1 + |w|) / 2,
+// so the tail after a term is below 2 / (1 - |w|) times it. A term that underflows before then
+// can regrow with a corrupted magnitude.
+fn pfaff_b_form(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<C64> {
+    let w_abs = w.norm();
+    let first = (-b).max(-2.0 * a * w_abs / (1.0 - w_abs) - c);
+    let mut generator = hypergeometric_series_generator(b, c - a, c, w);
+    let (mut k, mut underflow) = (0.0, false);
+    let terms = || {
+        let term = generator();
+        underflow |= k < first && !term.norm().is_normal();
+        k += 1.0;
+        term
+    };
+    let (series, _) = series_eval_conditioned(terms, HYP2F1_EPS * (1.0 - w_abs) / 2.0, first);
+    (!underflow && series.is_accurate()).then(|| (1.0 - z).powf(-b) * series.value)
 }
 
 /// (1 - z)^(-a), from ln |1 - z| without rounding |1 - z| first
