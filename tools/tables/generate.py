@@ -64,6 +64,7 @@ from xsft import (
 )
 
 import accuracy
+from accuracy import DBL_MAX, DBL_MIN, SUBNORMAL_STEP, log
 
 ROOT: Final = HERE.parent.parent
 TABLES: Final = ROOT / "tests/data/xsref"
@@ -80,19 +81,12 @@ XSF_WRONG: Final = 2.0**-26
 XSF_WRONG_F32: Final = 2.0**-12
 
 EPS: Final = sys.float_info.epsilon
-DBL_MIN: Final = sys.float_info.min
-DBL_MAX: Final = sys.float_info.max
-DENORM_MIN: Final = 5e-324
 ULP_AT_MAX: Final = EPS * DBL_MAX / 2
 
 type Args = tuple[float, ...]
 type Ref = list[str | None]  # [value, scale or None]
 # table, sig, output, part, inputs, digits
 type Task = tuple[str, str, int, int, Args, int]
-
-
-def log(*a: object) -> None:
-    print(*a, file=sys.stderr, flush=True)
 
 
 def parts(z: complex) -> tuple[float, ...]:
@@ -114,7 +108,7 @@ def abs_error(y: float, f: float) -> float:
 def magnitude(f: float) -> float:
     """What xsf's `extended_relative_error` is relative to, with the sign of `f`."""
     if f == 0:
-        return math.copysign(DENORM_MIN, f)
+        return math.copysign(SUBNORMAL_STEP, f)
     if math.isinf(f):
         return math.copysign(DBL_MAX, f)
     return 1.0 if math.isnan(f) else f
