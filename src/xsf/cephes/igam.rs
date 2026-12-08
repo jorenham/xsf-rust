@@ -429,15 +429,12 @@ fn igam_series<const LOWER: bool>(
     }
 
     // Unlike in xsf, skip the lower series where it must hit the iteration cap.
-    if a >= IGAM_SERIES_CAP_MIN_A && x >= a * IGAM_SERIES_CAP_MIN_RATIO && x <= a {
-        let res = asymptotic_series(a, x, dx().unwrap_or(0.0), IGAM);
-        if res >= f64::MIN_POSITIVE {
-            return res;
-        }
-        if LOWER {
-            let (m, e) = asymptotic_series_scaled(a, x, IGAM);
-            return mul_exp(m, e);
-        }
+    if a >= IGAM_SERIES_CAP_MIN_A
+        && x >= a * IGAM_SERIES_CAP_MIN_RATIO
+        && x <= a
+        && let Some(res) = igam_asymptotic::<LOWER>(a, x, &dx)
+    {
+        return res;
     }
 
     /* power series */
@@ -445,16 +442,30 @@ fn igam_series<const LOWER: bool>(
     if !converged {
         // Unlike in xsf (scipy/xsf#339), the asymptotic series is used if the power series did not
         // converge within IGAM_MAXITER terms (only near the asymptotic window for a > 1.8e5, where
-        // it needs ~5 √a terms). The asymptotic series is accurate there, unless the result
-        // is subnormal, where `erfc` flushes to 0.
-        let res = asymptotic_series(a, x, dx().unwrap_or(0.0), IGAM);
-        if res >= f64::MIN_POSITIVE {
+        // it needs ~5 √a terms). The asymptotic series is accurate there.
+        if let Some(res) = igam_asymptotic::<LOWER>(a, x, &dx) {
             return res;
         }
     }
 
     // Unlike in xsf, add the density times the rate product residual.
     correct_rate_product(a, x, ans * ax / a, ax, dx)
+}
+
+/// The asymptotic series for `igam`, rescaled if `LOWER` where `erfc` flushes it to a subnormal
+fn igam_asymptotic<const LOWER: bool>(
+    a: f64,
+    x: f64,
+    dx: &impl Fn() -> Option<f64>,
+) -> Option<f64> {
+    let res = asymptotic_series(a, x, dx().unwrap_or(0.0), IGAM);
+    if res >= f64::MIN_POSITIVE {
+        return Some(res);
+    }
+    LOWER.then(|| {
+        let (m, e) = asymptotic_series_scaled(a, x, IGAM);
+        mul_exp(m, e)
+    })
 }
 
 #[cold]
