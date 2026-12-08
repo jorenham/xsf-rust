@@ -481,12 +481,25 @@ fn igam_asymptotic<const LOWER: bool>(a: f64, x: f64, dx: f64) -> f64 {
     }
     // Unlike in xsf, scale by `e^(-a η² / 2) = (x / a)^a e^(a - x)` in double-double, since the
     // rounding error of `a η² / 2` grows with it outside the window of the asymptotic series.
-    // Where it is unavailable, `igam < e^MINLOG / (|x / a - 1| √(2π a))` rounds to 0.
-    igam_stirling_exponent(a, x).map_or(0.0, |e| {
-        let (m, _) = asymptotic_series_scaled(a, x, dx, IGAM);
-        // `dx (a / x - 1)` is the change of the exponent to first order in `dx`
-        mul_exp(m + m * (e.lo + dx * (a / x - 1.0)), e.hi)
-    })
+    // `a η² / 2 = d u (1/2 + u/3 + u²/4 + ...)` with `d = a - x - dx` and `u = d / a`
+    let d = Dd::new(a - x) - dx;
+    let u = d.hi / a;
+    let u = Dd {
+        hi: u,
+        lo: ((-u).mul_add(a, d.hi) + d.lo) / a,
+    };
+    let du = d * u;
+    // Below MINLOG, `igam < e^MINLOG / (u √(2π a))` rounds to 0.
+    if du.hi > -2.0 * MINLOG {
+        return 0.0;
+    }
+    // For `u <= 1/128`, the omitted terms are below `2^-61 / 11` of the sum.
+    let tail = (3..=10)
+        .rev()
+        .fold(0.0, |s, k| 1.0 / f64::from(k) + u.hi * s);
+    let e = -du * (u * tail + 0.5);
+    let (m, _) = asymptotic_series_scaled(a, x, dx, IGAM);
+    mul_exp(m + m * e.lo, e.hi)
 }
 
 #[cold]
