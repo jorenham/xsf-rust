@@ -3934,6 +3934,38 @@ fn test_hyp2f1_f64_huge_c() {
     let actual = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
     let desired = [1.0, 1.0, 1.0, 1.0, 1.0, 2.585_709_685_660_995_7];
     np_assert_allclose!(actual, desired, rtol = 1e-15);
+
+    // Arb Pfaff sums with Euler-integral remainder bounds, at the exact f64 inputs (#2513); the
+    // last overflows (9.999_999_998_651_816e361).
+    xsref::assert_cases(
+        hyp2f1,
+        2e-15,
+        &[
+            ((1e17 - 16.0, 16.5, 1e17, 0.9999), 9.999_999_999_754_198e65),
+            ((1e15 - 30.0, 2.5, 1e15, 0.99999), 3_162_277_636_487.513),
+            ((1e12 - 24.0, 30.0, 1e12, 0.99999), 9.999_280_036_463_874e149),
+            ((1e10 - 16.0, 16.5, 1e10, 0.9999), 9.997_360_656_596_058e65),
+            ((25.07, 1e17 - 16.0, 1e17, -0.75), 8.073_021_692_215_634e-7),
+            ((1e17 - 16.0, 0.5, 1e17, 0.9999), 99.999_999_999_925_52),
+            ((1e17 - 16.0, 90.5, 1e17, 0.9999), f64::INFINITY),
+        ],
+    );
+
+    // Arb at the exact f64 inputs: 2F1, or the defining series for the second (with a geometric
+    // tail bound) and the third (a quadratic).
+    xsref::assert_cases(
+        hyp2f1,
+        2e-15,
+        &[
+            ((1.5e16, 5e15, 2e16, -1e-16), 0.687_289_278_790_972_2),
+            ((1e17 - 16.0, -1e17, 1e17, -1e-17), core::f64::consts::E),
+            ((1.000_01e308, -2.0, 1e308, 0.9999), 8.100_180_001_006_076e-9),
+            ((2.0 * DENORM_MIN, 10.0, DENORM_MIN, -0.1), -0.228_913_421_140_936_54),
+        ],
+    );
+    // correctly rounded (Arb, the degree-one Pfaff reduction)
+    let c = 2.0_f64.powi(50);
+    assert_eq!(xsf::hyp2f1(c + 1.0, -2.5, c, -0.5), 2.755_675_960_631_077_4);
 }
 
 #[test]

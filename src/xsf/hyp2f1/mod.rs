@@ -3814,8 +3814,8 @@ impl Hyp2F1Arg for num_complex::Complex<f64> {
 ///   $b - a_2$ is a non-positive integer, so that it is a polynomial, or a polynomial times a power
 ///   of $1 - z$, if that is real; if $a_1$ or $a_2$ is only near a non-positive integer, it can be
 ///   the real part of the principal value;
-/// - $\pm\infty$ at $z = 1$ where it diverges, and $+\infty$ e.g. at a pole of $b$, or where
-///   $b - a_1$ or $b - a_2$ rounds to $b$.
+/// - $\pm\infty$ at $z = 1$ where it diverges, and $+\infty$ e.g. at a pole of $b$; it may also
+///   be $+\infty$ where $b - a_1$ or $b - a_2$ rounds to $b$.
 ///
 /// Here, a parameter within about $10^{-13}$ of an integer can count as one.
 ///
