@@ -482,7 +482,8 @@ fn ellipj_c64(u: C64, m: f64) -> [C64; 4] {
     }
     if u.is_real() && (m == 1.0 || (m == 0.0 && !u.re.is_finite())) {
         let (s, c, d, a) = ellpj(u.re, m);
-        return [s.into(), c.into(), d.into(), c64(a, u.im)];
+        let y = u.im;
+        return [c64(s, c * d * y), c64(c, -s * d * y), c64(d, -m * s * c * y), c64(a, y)];
     }
     if m == 0.0 {
         return [u.sin(), u.cos(), C64::ONE, u];
