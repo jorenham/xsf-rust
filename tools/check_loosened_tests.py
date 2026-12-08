@@ -40,6 +40,18 @@ from pathlib import Path
 from typing import NamedTuple
 
 from git_helpers import Line, git, hunks
+from tables.xsft import (
+    COMPUTED,
+    CONVENTION,
+    GAP,
+    HEADER,
+    LEGACY,
+    MAGIC,
+    RULES,
+    SCALES,
+    STATUS,
+    row_width,
+)
 
 EPSILON = 2.0**-52
 MAX = sys.float_info.max
@@ -234,9 +246,6 @@ def check_code(diff: str, base: str, head: str) -> list[Finding]:
     return out
 
 
-LEGACY, COMPUTED, CONVENTION, GAP = range(4)
-
-
 class Output(NamedTuple):
     """A logical output of a row of an xsref table"""
 
@@ -254,21 +263,23 @@ def parse_table(data: bytes) -> dict[bytes, list[Output]]:
 
     The format is described in `tests/data/xsref/README.md`.
     """
-    if data[:4] != b"XSFT":
+    if data[:4] != MAGIC:
         msg = "not an xsref table"
         raise ValueError(msg)
-    n_rows, n_in, n_out, n_tol, flags = struct.unpack_from("<IHHHH", data, 8)
-    has_status, scaled, ruled = (bool(flags & bit) for bit in (1, 2, 4))
-    width = n_in + n_out + n_tol * (1 + scaled) + n_out * ruled
+    _, _, n_rows, n_in, n_out, n_tol, flags = HEADER.unpack_from(data)
+    has_status, scaled, ruled = (bool(flags & bit) for bit in (STATUS, SCALES, RULES))
+    width = row_width(n_in, n_out, n_tol, flags)
     # like the reader of the tables, which rejects other lengths and rules without statuses
-    if (ruled and not has_status) or len(data) != 20 + n_rows * (
+    if (ruled and not has_status) or len(data) != HEADER.size + n_rows * (
         8 * width + 1 + n_tol * has_status
     ):
         msg = "invalid xsref table"
         raise ValueError(msg)
-    values = struct.unpack_from(f"<{n_rows * width}d", data, 20)
+    values = struct.unpack_from(f"<{n_rows * width}d", data, HEADER.size)
     # without statuses, the outputs are legacy ones
-    statuses = data[20 + 8 * n_rows * width + n_rows :] or bytes(n_rows * n_tol)
+    statuses = data[HEADER.size + 8 * n_rows * width + n_rows :] or bytes(
+        n_rows * n_tol
+    )
     size = n_out // n_tol
 
     rows: dict[bytes, list[Output]] = {}

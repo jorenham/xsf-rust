@@ -26,7 +26,6 @@ import hashlib
 import random
 import re
 import shutil
-import struct
 import sys
 from pathlib import Path
 from typing import Final
@@ -36,13 +35,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "accuracy"))
 import mpmath as mp
 import polars as pl
 import spheroidal
+from xsft import HEADER, MAGIC, VERSION
 
 ROOT: Final = Path(__file__).resolve().parents[2]
 TABLES: Final = Path("src/xsref/tables/scipy_special_tests")
 
-MAGIC: Final = b"XSFT"
-VERSION: Final = 1
-HEADER: Final = struct.Struct("<4sIIHHHH")
 FALLBACK: Final = 1  # row flag: the reference is xsf's own value
 COLUMNS: Final = "table\tsig\trows\tsource_rows\tn_in\tn_out\tn_tol\tsha256"
 

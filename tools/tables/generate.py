@@ -49,20 +49,25 @@ import mapping
 import mpmath as mp
 import specs
 from binary32 import F32_EPS, F32_MIN, nearest_f32
+from xsft import (
+    COMPUTED,
+    CONVENTION,
+    GAP,
+    HEADER,
+    LEGACY,
+    MAGIC,
+    RULES,
+    SCALES,
+    STATUS,
+    VERSION,
+    row_width,
+)
 
 import accuracy
 
 ROOT: Final = HERE.parent.parent
 TABLES: Final = ROOT / "tests/data/xsref"
 CACHE: Final = HERE / ".cache"
-
-MAGIC: Final = b"XSFT"
-VERSION: Final = 1
-HEADER: Final = struct.Struct("<4sIIHHHH")
-STATUS: Final = 1  # header flag: a status byte per logical output
-SCALES: Final = 2  # header flag: an error scale per logical output
-RULES: Final = 4  # header flag: the rule value of each output f64 (needs STATUS)
-LEGACY, COMPUTED, CONVENTION, GAP = range(4)
 
 DPS: Final = (50, 100)  # the digits of the two evaluations of a reference
 AGREE: Final = 1e-30  # their largest difference, relative to max(|f|, scale)
@@ -213,13 +218,7 @@ def computed_inputs(
         and (n_in, n_out, n_tol) == (baseline.n_in, baseline.n_out, baseline.n_tol),
         invalid,
     )
-    width = 8 * (
-        n_in
-        + n_out
-        + n_tol
-        + (n_tol if flags & SCALES else 0)
-        + (n_out if flags & RULES else 0)
-    )
+    width = 8 * row_width(n_in, n_out, n_tol, flags)
     statuses = data[HEADER.size + n_rows * (width + 1) :]
     require(
         len(data)
