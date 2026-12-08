@@ -48,6 +48,7 @@ mod polynomial;
 mod power;
 
 use core::f64::consts::{FRAC_1_PI, PI, TAU};
+use core::iter;
 use core::ops::{Add, Mul, Sub};
 
 use crate::ext::{HYP2F1_RECUR_TOL, Scaled, fold_exp, hyp2f1_poly_dd, ln_dd, mul_gamma_ratio};
@@ -763,12 +764,12 @@ fn cancellation_norm(term: C64) -> f64 {
 /// The parameters `[α, β, γ]` of the two Maclaurin series of F(α, β; γ; w), and |w| < 1
 type Regrowth = ([[f64; 3]; 2], f64);
 
-/// The bounds `[zero, root]` past which the terms of both series decrease: the indices k > zero
+/// The bounds `[zero, root]` past which the terms of all series decrease: the indices k > zero
 /// with k - 1 >= root, or any k > zero if root is NaN
 //
 // Past the zeros of all factors of the term ratio, it is at least 1 only up to the larger root
 // of the quadratic in `max_term_index`.
-fn growth_bounds((params, w_abs): Regrowth) -> [f64; 2] {
+fn growth_bounds<const N: usize>((params, w_abs): ([[f64; 3]; N], f64)) -> [f64; 2] {
     // (f64::max skips a NaN root of a negative discriminant)
     params
         .into_iter()
@@ -2895,8 +2896,22 @@ fn offset_series<const DD: bool>(
     let (sum, rounding) = if DD {
         offset_sum_dd(p, q, 1.0 - d, w)?
     } else {
-        let terms = hypergeometric_series_generator(p, q, 1.0 - d, w);
-        let (sum, _) = series_eval_conditioned(terms, f64::EPSILON, k);
+        let terms = || hypergeometric_series_generator(p, q, 1.0 - d, w);
+        let mut rest = terms();
+        let (sum, stop) = series_eval_conditioned(&mut rest, f64::EPSILON, k);
+        // Unlike in xsf, sum past the growth of the terms if one up to there does not end the sum.
+        let [zero, root] = growth_bounds(([[p.hi, q.hi, (1.0 - d).hi]], w.norm()));
+        let growth = k.max(zero).max(root + 1.0);
+        let pending = (growth.ceil().min(HYP2F1_MAXITER as f64) - stop).max(0.0) as usize;
+        let tol = f64::EPSILON * sum.value.norm();
+        let regrows = iter::repeat_with(rest)
+            .take(pending)
+            .any(|t| t.norm() >= tol);
+        let sum = if regrows {
+            series_eval_conditioned(terms(), f64::EPSILON, growth).0
+        } else {
+            sum
+        };
         let bound = if bound_tail {
             SERIES_ROUNDOFF * sum.cancellation + 1.0
         } else {

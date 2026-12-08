@@ -1180,6 +1180,11 @@ fn test_hyp2f1_c64_inverse_regrowing_terms() {
             (-5.408, 87.7, 1.65, c64(-0.041_44, 1.206)),
             c64(-18_865_567.490_356_36, -115_111_507.030_978_64),
         ),
+        // The terms of the 1 - z check also grow again (#3372).
+        (
+            (-747.6, 374.7, -796.5, c64(1.194, 1e-8)),
+            c64(4.186_973_583_277_293_4e303, 1.288_643_379_527_026_3e304),
+        ),
     ];
     xsref::assert_cases(hyp2f1_complex, 2e-13, &cases);
     xsref::assert_cases(hyp2f1_conj, 2e-13, &cases);
