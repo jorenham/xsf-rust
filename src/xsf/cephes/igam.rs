@@ -145,9 +145,14 @@ impl IgamFac {
                 return t;
             }
         }
-        // Unlike in xsf (scipy/scipy#26535), the Lanczos form is also used for a > IGAM_LARGE,
-        // where `a ln(x)` and `lgam(a)` cancel, losing ~a ln(a) ε.
-        if (a - x).abs() > IGAM_FAC_NEAR_RATIO * a.abs() && a <= IGAM_LARGE {
+        // Unlike in xsf, use Gamma directly in this region, where all intermediates are normal.
+        if (1.0..=GAMMA_STIRLING_CUTOFF).contains(&a) && (a - x).abs() <= IGAM_FAC_NEAR_RATIO * a {
+            return x.powf(a) * (-x).exp() / gamma(a);
+        }
+        // Unlike in xsf, the rgamma product is also used for |a - x| <= 0.4 a if
+        // 1 <= a <= IGAM_LARGE and the branches above do not return, where the Lanczos form loses
+        // ~a ε.
+        if a <= IGAM_LARGE && (a >= 1.0 || (a - x).abs() > IGAM_FAC_NEAR_RATIO * a.abs()) {
             // Unlike in xsf, rgamma is used for all a < 1, not only below MACHEP (scipy/xsf#456).
             // `e^-x` is split, since it is subnormal for x > 708 where the result can still be
             // normal.
@@ -171,6 +176,8 @@ impl IgamFac {
             return ax.exp();
         }
 
+        // Unlike in xsf (scipy/scipy#26535), the Lanczos form is also used for a > IGAM_LARGE,
+        // where `a ln(x)` and `lgam(a)` cancel, losing ~a ln(a) ε.
         let fac = a + LANCZOS_G - 0.5;
         let scale = if (a < 200.0) && (x < 200.0) {
             (a - x).exp() * (x / fac).powf(a)
@@ -215,16 +222,6 @@ fn igam_stirling_exponent(a: f64, x: f64) -> Option<Dd> {
 #[inline]
 fn igam_chernoff_exponent(a: f64, x: f64) -> f64 {
     a * ((x / a).ln() + 1.0) - x
-}
-
-/// Prefactor for the forward integrals.
-pub(super) fn igam_value_fac(a: f64, x: f64) -> f64 {
-    // Unlike in xsf, use Gamma directly in this region, where all intermediates are normal.
-    if (1.0..=GAMMA_STIRLING_CUTOFF).contains(&a) && (a - x).abs() <= IGAM_FAC_NEAR_RATIO * a {
-        x.powf(a) * (-x).exp() / gamma(a)
-    } else {
-        igam_fac(a, x)
-    }
 }
 
 /// `ln(igam_fac(a, x))` for `a >= 1`, from its Lanczos form, also where `igam_fac` underflows
@@ -653,7 +650,7 @@ fn asymptotic_sum(a: f64, sigma: f64) -> (f64, f64) {
 /// Outputs smaller than the IEEE gradual underflow threshold
 /// were excluded from these statistics.
 pub(crate) fn igam(a: f64, x: f64) -> f64 {
-    igam_with_fac(a, x, || None, igam_value_fac)
+    igam_with_fac(a, x, || None, igam_fac)
 }
 
 // `igam` with its prefactor `igam_fac(a, x)` from `fac`
@@ -741,7 +738,7 @@ pub(crate) fn igam_with_fac(
 ///    IEEE     0.01,0.5  0,100       20000       1.5e-14     3.9e-15
 /// ```
 pub(crate) fn igamc(a: f64, x: f64) -> f64 {
-    igamc_with_fac(a, x, || None, igam_value_fac)
+    igamc_with_fac(a, x, || None, igam_fac)
 }
 
 // `igamc` with its prefactor `igam_fac(a, x)` from `fac`
