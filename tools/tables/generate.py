@@ -726,23 +726,29 @@ def generate(
         report += [f"{k:6} {name}" for name, k in sorted(notes[i].items()) if k]
         report += describe(described[i], f32[i])
 
-    data = b""
-    if not problems:
-        scaled = any(cell.scale for cell in new.values())
-        ruled = any(cell.rule for cell in new.values())
-        flags = STATUS | (SCALES if scaled else 0) | (RULES if ruled else 0)
-        chunks = [HEADER.pack(MAGIC, VERSION, len(rows), old.n_in, old.n_out, n, flags)]
-        for r, row in enumerate(old.rows):
-            outs = [new[r, i] for i in range(n)]
-            chunks.append(row[: 8 * old.n_in])
-            chunks += [c.ref for c in outs] + [c.tol for c in outs]
-            if scaled:
-                chunks.append(struct.pack(f"<{n}d", *(c.scale for c in outs)))
-            if ruled:
-                # elsewhere than on a gap, the rule value is the reference
-                chunks += [c.rule or c.ref for c in outs]
-        data = b"".join([*chunks, old.flags, bytes(new[c].status for c in cells)])
+    data = b"" if problems else encode_table(old, new)
     return Result(table, sig, data, report, problems)
+
+
+def encode_table(old: Baseline, new: dict[tuple[int, int], Cell]) -> bytes:
+    """Encode the baseline inputs and flags of `old` with the replacement cells `new`."""
+    n = old.n_tol
+    scaled = any(cell.scale for cell in new.values())
+    ruled = any(cell.rule for cell in new.values())
+    flags = STATUS | (SCALES if scaled else 0) | (RULES if ruled else 0)
+    chunks = [HEADER.pack(MAGIC, VERSION, len(old.rows), old.n_in, old.n_out, n, flags)]
+    statuses: list[int] = []
+    for r, row in enumerate(old.rows):
+        outs = [new[r, i] for i in range(n)]
+        statuses += [c.status for c in outs]
+        chunks.append(row[: 8 * old.n_in])
+        chunks += [c.ref for c in outs] + [c.tol for c in outs]
+        if scaled:
+            chunks.append(struct.pack(f"<{n}d", *(c.scale for c in outs)))
+        if ruled:
+            # elsewhere than on a gap, the rule value is the reference
+            chunks += [c.rule or c.ref for c in outs]
+    return b"".join([*chunks, old.flags, bytes(statuses)])
 
 
 def main() -> None:

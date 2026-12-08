@@ -184,13 +184,7 @@ def radial2_residual(odd: int) -> Callable[[mp.mpf, mp.mpf, mp.mpf], mp.mpf]:
 
     def residual(m: mp.mpf, q: mp.mpf, x: mp.mpf) -> mp.mpf:
         y1, y2 = (
-            [
-                # the first kind has definite parity, so its value or derivative is 0 at x = 0
-                mp.mpf(0)
-                if x == 0 and kind == 1 and d == (not odd)
-                else value(radial(odd, kind, d)(m, q, x))
-                for d in (False, True)
-            ]
+            [value(radial(odd, kind, d)(m, q, x)) for d in (False, True)]
             for kind in (1, 2)
         )
         errors = [abs((y1[0] * y2[1] - y1[1] * y2[0]) * mp.pi / 2 - 1)]

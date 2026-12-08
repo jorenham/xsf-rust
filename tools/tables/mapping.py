@@ -4857,10 +4857,17 @@ def _mathieu_m(lo: int, name: str) -> Rule:
     return Rule(lambda a: a[0] < lo, math.nan, f"{name} is undefined for m < {lo}")
 
 
+MATHIEU_COEFFICIENTS: Final = 251  # the Fourier coefficients that xsf has room for
 MATHIEU_KM: Final = Override(
-    lambda a: mathieu.km(a) >= 252,
-    "xsf is NaN where specfun predicts more than the 251 Fourier coefficients that it has "
-    "room for (scipy/xsf#312)",
+    # (xsf truncates km to an integer)
+    lambda a: mathieu.km(a) >= MATHIEU_COEFFICIENTS + 1,
+    f"xsf is NaN where specfun predicts more than the {MATHIEU_COEFFICIENTS} Fourier "
+    "coefficients that it has room for (scipy/xsf#312)",
+)
+MATHIEU_RADIAL_KM: Final = Rule(
+    lambda a: mathieu.km(a) >= MATHIEU_COEFFICIENTS,
+    math.nan,
+    f"mtu12 cannot safely index {MATHIEU_COEFFICIENTS} Fourier coefficients",
 )
 
 
@@ -4870,6 +4877,23 @@ def _mathieu_floor(tol: float, why: str) -> Floor:
         lambda a: True,
         tol,
         f"unlike xsf, the f64 pi / 180 (xsf has 15 digits){why}, and so rounds differently",
+    )
+
+
+def _mathieu_angular(odd: int, rules: tuple[Rule, ...], floor: Floor) -> Entry:
+    family = "s" if odd else "c"
+    return Entry(
+        tuple(
+            Out(
+                f"mathieu_{family}em.{int(derivative)}",
+                (mathieu.angular(odd, derivative),),
+                rules=rules,
+                overrides=(MATHIEU_KM,),
+                floors=(floor,),
+            )
+            for derivative in (False, True)
+        ),
+        Identity(lambda a: odd <= a[0] <= 30, mathieu.angular_residual(odd)),
     )
 
 
@@ -4937,11 +4961,7 @@ def _mathieu_radial1(odd: int) -> Entry:
                     _mathieu_m(odd, f"M{family}1"),
                     _mathieu_negative_q_gap(odd, derivative),
                     MATHIEU_NEGATIVE_Q,
-                    Rule(
-                        lambda a: mathieu.km(a) >= 251,
-                        math.nan,
-                        "mtu12 cannot safely index 251 Fourier coefficients",
-                    ),
+                    MATHIEU_RADIAL_KM,
                     Rule(lambda a: a[1] == 0 and a[0] == 1, 0.0, "zero at q = 0"),
                     *(
                         (Rule(lambda a: a[2] == 0, 0.0, "odd in x"),)
@@ -4992,11 +5012,7 @@ def _mathieu_radial2(odd: int) -> Entry:
                 rules=(
                     _mathieu_m(odd, f"M{family}2"),
                     MATHIEU_NEGATIVE_Q,
-                    Rule(
-                        lambda a: mathieu.km(a) >= 251,
-                        math.nan,
-                        "mtu12 cannot safely index 251 Fourier coefficients",
-                    ),
+                    MATHIEU_RADIAL_KM,
                 ),
                 overrides=(
                     Override(
@@ -6381,47 +6397,23 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
             lambda a: 1 <= a[0] <= 30 and abs(a[1]) <= 100, mathieu.cv_residual(1)
         ),
     ),
-    ("cem", "d_d_d-d_d"): Entry(
-        tuple(
-            Out(
-                f"mathieu_cem.{i}",
-                (ref,),
-                rules=(_mathieu_m(0, "ce_m"),),
-                overrides=(MATHIEU_KM,),
-                floors=(_mathieu_floor(7e-14, ""),),
-            )
-            for i, ref in enumerate(
-                (mathieu.angular(0, False), mathieu.angular(0, True))
-            )
-        ),
-        Identity(lambda a: 0 <= a[0] <= 30, mathieu.angular_residual(0)),
+    ("cem", "d_d_d-d_d"): _mathieu_angular(
+        0, (_mathieu_m(0, "ce_m"),), _mathieu_floor(7e-14, "")
     ),
-    ("sem", "d_d_d-d_d"): Entry(
-        tuple(
-            Out(
-                f"mathieu_sem.{i}",
-                (ref,),
-                rules=(
-                    _mathieu_m(0, "se_m"),
-                    Rule(
-                        lambda a: a[0] == 0,
-                        0.0,
-                        "xsf returns 0 for m = 0, where se_m is undefined",
-                    ),
-                ),
-                overrides=(MATHIEU_KM,),
-                floors=(
-                    _mathieu_floor(
-                        1.4e-13,
-                        "; for an even m, `fcoef` compares against fc[k - 1] in its "
-                        "backward recurrence (scipy/xsf#343)",
-                    ),
-                ),
-            )
-            for i, ref in enumerate(
-                (mathieu.angular(1, False), mathieu.angular(1, True))
-            )
+    ("sem", "d_d_d-d_d"): _mathieu_angular(
+        1,
+        (
+            _mathieu_m(0, "se_m"),
+            Rule(
+                lambda a: a[0] == 0,
+                0.0,
+                "xsf returns 0 for m = 0, where se_m is undefined",
+            ),
         ),
-        Identity(lambda a: 1 <= a[0] <= 30, mathieu.angular_residual(1)),
+        _mathieu_floor(
+            1.4e-13,
+            "; for an even m, `fcoef` compares against fc[k - 1] in its backward "
+            "recurrence (scipy/xsf#343)",
+        ),
     ),
 }
