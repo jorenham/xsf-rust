@@ -13,6 +13,15 @@ fn hyp0f1_c64((b, z): (f64, Complex64)) -> Complex64 {
     hyp0f1(b, z)
 }
 
+fn hyp0f1_both((b, z): (f64, f64)) -> [Complex64; 2] {
+    [c64(hyp0f1(b, z), 0.0), hyp0f1(b, c64(z, 0.0))]
+}
+
+fn hyp0f1_parts((b, z): (f64, Complex64)) -> (f64, f64) {
+    let y = hyp0f1(b, z);
+    (y.re, y.im)
+}
+
 #[test]
 fn test_hyp0f0_f64() {
     np_assert_allclose!([xsf::hyp0f0(0.0)], [1.0], atol = 1e-15);
@@ -154,15 +163,20 @@ fn test_hyp1f0_c64_inexact_1mz() {
 
     // special values and signed zeros as for `(1 - z)^-a`
     let t = 2f64.powi(-60);
+    let hyp1f0 = |(a, z)| xsf::hyp1f0(a, z);
     assert_eq!(xsf::hyp1f0(0.0, c64(f64::NAN, 0.0)), c64(1.0, 0.0));
-    let y = xsf::hyp1f0(f64::MAX, c64(t, f64::INFINITY));
-    assert!(y.re.is_nan() && y.im.is_nan());
-    let y = xsf::hyp1f0(f64::INFINITY, c64(0.125, 0.125));
-    assert!(y.re.is_nan() && y.im.is_nan());
-    let y = xsf::hyp1f0(0.0, c64(0.125, -0.125));
-    assert_eq!((y.re, y.im.to_bits()), (1.0, 0f64.to_bits()));
-    let y = xsf::hyp1f0(-0.25, c64(-t, DENORM_MIN));
-    assert_eq!((y.re, y.im.to_bits()), (1.0, (-0.0f64).to_bits()));
+    xsref::assert_nan(
+        hyp1f0,
+        &[(f64::MAX, c64(t, f64::INFINITY)), (f64::INFINITY, c64(0.125, 0.125))],
+    );
+    xsref::assert_cases(
+        hyp1f0,
+        0.0,
+        &[
+            ((0.0, c64(0.125, -0.125)), c64(1.0, 0.0)),
+            ((-0.25, c64(-t, DENORM_MIN)), c64(1.0, -0.0)),
+        ],
+    );
 }
 
 /// Corresponds to `scipy.special.tests.test_basic.TestHyper.test_hyp0f1`
@@ -614,23 +628,15 @@ fn test_hyp0f1_nan() {
 
 #[test]
 fn test_hyp0f1_small_z() {
-    // the terms after a near-zero `v + n` matter
-    let v = -1.999_999_999_999_999_8;
-    let z = 2f64.powi(-19);
-    np_assert_allclose!([hyp0f1(v, z)], [1.002_603_214_235_023_4], rtol = 1e-14);
-    np_assert_allclose!(
-        [hyp0f1(v, c64(z, 0.0))],
-        [c64(1.002_603_214_235_023_4, 0.0)],
-        rtol = 1e-14
-    );
-
-    // `z * z` underflows
-    let v = 2f64.powi(-600);
-    np_assert_allclose!([hyp0f1(v, -v)], [1.204_959_932_551_442e-181], rtol = 1e-14);
-    np_assert_allclose!(
-        [hyp0f1(v, c64(-v, 0.0))],
-        [c64(1.204_959_932_551_442e-181, 0.0)],
-        rtol = 1e-14
+    xsref::assert_cases(
+        hyp0f1_both,
+        1e-14,
+        &[
+            // the terms after a near-zero `v + n` matter
+            ((-1.999_999_999_999_999_8, 2f64.powi(-19)), [c64(1.002_603_214_235_023_4, 0.0); 2]),
+            // `z * z` underflows
+            ((2f64.powi(-600), -2f64.powi(-600)), [c64(1.204_959_932_551_442e-181, 0.0); 2]),
+        ],
     );
 }
 
@@ -639,9 +645,13 @@ fn test_hyp0f1_tiny_v_overflow() {
     let v = DENORM_MIN;
 
     // only the real part overflows
-    let res = hyp0f1(v, c64(-1e-8, 1e-100));
-    assert_eq!(res.re, f64::NEG_INFINITY);
-    np_assert_allclose!([res.im], [2.024_022_512_832_881e223], rtol = 1e-14);
+    let z = c64(-1e-8, 1e-100);
+    xsref::assert_close(
+        hyp0f1_parts((v, z)),
+        (f64::NEG_INFINITY, 2.024_022_512_832_881e223),
+        1e-14,
+        (v, z),
+    );
 
     // `1 / v` overflows
     assert_eq!(hyp0f1(v, 1e-8), f64::INFINITY);
@@ -653,14 +663,17 @@ fn test_hyp0f1_tiny_v_cancelling_real_part() {
     // Arb at the exact binary64 inputs.
     let v = DENORM_MIN;
     let z = c64(0.004_999_306_433_889_944, 0.1);
-    let expected = 1.259_823_081_651_658e304;
-    for sign in [-1.0, 1.0] {
-        for w in [z, z.conj()] {
-            let result = hyp0f1(sign * v, w);
-            np_assert_allclose!([result.re], [sign * expected], rtol = 1e-14);
-            assert_eq!(result.im, f64::INFINITY.copysign(sign * w.im));
-        }
-    }
+    let (expected, inf) = (1.259_823_081_651_658e304, f64::INFINITY);
+    xsref::assert_cases(
+        hyp0f1_parts,
+        1e-14,
+        &[
+            ((-v, z), (-expected, -inf)),
+            ((-v, z.conj()), (-expected, inf)),
+            ((v, z), (expected, inf)),
+            ((v, z.conj()), (expected, -inf)),
+        ],
+    );
 
     let both = hyp0f1(v, c64(0.400_861_737_122_235_2, 0.9));
     assert_eq!(both, c64(f64::INFINITY, f64::INFINITY));
@@ -694,11 +707,10 @@ fn test_hyp0f1_near_imaginary_axis_overflow() {
 fn test_hyp0f1_tiny_v_unscaled() {
     // `z / v` is exact, unlike `1 / v * z`
     let v = 49.0 * 2f64.powi(-600);
-    np_assert_allclose!([hyp0f1(v, -v)], [5.904_303_669_502_066e-180], rtol = 1e-14);
-    np_assert_allclose!(
-        [hyp0f1(v, c64(-v, 0.0))],
-        [c64(5.904_303_669_502_066e-180, 0.0)],
-        rtol = 1e-14
+    xsref::assert_cases(
+        hyp0f1_both,
+        1e-14,
+        &[((v, -v), [c64(5.904_303_669_502_066e-180, 0.0); 2])],
     );
 
     // `1 / v` overflows
@@ -709,19 +721,19 @@ fn test_hyp0f1_tiny_v_unscaled() {
 
     // the first three terms cancel, to about 1e-9 of their size (Arb)
     let (v, z) = (2.828_005_925_933_391_5e-8, -2.828_005_965_921_478_8e-8);
-    np_assert_allclose!([hyp0f1(v, z)], [3.842_043_098_418_636e-17], rtol = 1e-7);
+    xsref::assert_cases(hyp0f1_f64, 1e-7, &[((v, z), 3.842_043_098_418_636e-17)]);
 }
 
 #[test]
 fn test_hyp0f1_scaled_retry() {
     // `v + z` overflows
-    np_assert_allclose!([hyp0f1(1e308, 1e308)], [std::f64::consts::E], rtol = 1e-14);
+    xsref::assert_cases(hyp0f1_f64, 1e-14, &[((1e308, 1e308), E)]);
     assert_eq!(hyp0f1(f64::INFINITY, 1.0), 1.0);
 
     // the scaled `z.im` underflows
     let v = DENORM_MIN;
-    let res = hyp0f1(v, c64(-1e-8, v));
-    np_assert_allclose!([res.im], [0.999_999_99], rtol = 1e-14);
+    let z = c64(-1e-8, v);
+    xsref::assert_close(hyp0f1(v, z).im, 0.999_999_99, 1e-14, (v, z));
 
     // overflows, although the Bessel result is 2.4e-14 below the maximum
     assert_eq!(hyp0f1(v, c64(2f64.powi(-50), 0.0)).re, f64::INFINITY);
