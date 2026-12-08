@@ -147,16 +147,6 @@ SCIPY_EXCLUDED_SPECS: Final = {
     # SciPy's two-argument zeta returns NaN for nonreal z.
     "zeta#c",
 }
-# These APIs require a scalar last argument.
-SCIPY_GROUPED: Final[dict[str, Callable[..., object]]] = {
-    "bessel_i_prime": sp.ivp,
-    "bessel_j_prime": sp.jvp,
-    "bessel_k_prime": sp.kvp,
-    "bessel_y_prime": sp.yvp,
-    "hankel_1_prime": sp.h1vp,
-    "hankel_2_prime": sp.h2vp,
-    "multigammaln": sp.multigammaln,
-}
 
 
 def kolmogp(x: np.ndarray) -> object:
@@ -749,14 +739,13 @@ def scipy_call(
         and spec.name not in scipy_funcs.FUNCS
     ):
         return None
-    if f := SCIPY_GROUPED.get(name):
-        return f
     if dom.note == "kt_arb":
         return partial(kendalltau_normal, upper=name == "kendalltauc")
     if entry := scipy_funcs.FUNCS.get(spec.name):
         # The remaining accuracy adapters call SciPy separately for each input.
         adapter, _ = entry
-        return adapter if isinstance(adapter, scipy_funcs.ColumnCall) else None
+        calls = (scipy_funcs.ColumnCall, scipy_funcs.ScalarLastCall)
+        return adapter if isinstance(adapter, calls) else None
     output = None
     if match := SCIPY_OUTPUT_SUFFIX.search(name):
         output = int(match[1] or match[2])
@@ -885,6 +874,9 @@ def scipy_timing(
         ints.add(0)
     if isinstance(f, scipy_funcs.ColumnCall):
         ints.update(f.ints)
+    # grouped by the scalar last argument
+    grouped = isinstance(f, scipy_funcs.ScalarLastCall)
+    if isinstance(f, (scipy_funcs.ColumnCall, scipy_funcs.ScalarLastCall)):
         f = f.f
     cols = scipy_funcs.columns(xs, ints, pairs, f32=spec.f32)
     batch_points = (
@@ -895,7 +887,7 @@ def scipy_timing(
     with np.errstate(all="ignore"), warnings.catch_warnings(action="ignore"):
         try:
             # Time the full call regardless of the requested output.
-            return time_scipy(f, cols, spec.func in SCIPY_GROUPED, batch_points)
+            return time_scipy(f, cols, grouped, batch_points)
         except (ScipyCallError, TimeoutError) as error:
             accuracy.log(f"{spec.name} [{desc}]: SciPy timing unavailable ({error})")
             return None

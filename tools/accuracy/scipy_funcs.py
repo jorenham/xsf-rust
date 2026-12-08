@@ -86,14 +86,16 @@ def each(f: Callable[..., object]) -> Callable[[list[Args]], Values]:
     return lambda args: [f(*a) for a in args]
 
 
-def deriv(f: Callable[..., object]) -> Callable[[list[Args]], Values]:
-    """A derivative `f(v, z, n)` of a Bessel function of real `z`, with a scalar `n`."""
-    return each(lambda v, x, n: f(v, x, int(n)))
+@dataclass(frozen=True)
+class ScalarLastCall:
+    """`f` of each input, for an `f` whose last argument must be a scalar integer, with complex
+    pairs at `pairs` (see `columns`)."""
 
+    f: Callable[..., object]
+    pairs: Collection[int] = ()
 
-def deriv_c(f: Callable[..., object]) -> Callable[[list[Args]], Values]:
-    """The same, of complex `z` = `re` + i `im`."""
-    return each(lambda v, re, im, n: f(v, complex(re, im), int(n)))
+    def __call__(self, args: list[Args]) -> list[object]:
+        return [self.f(*x, int(n)) for *x, n in zip(*columns(args, pairs=self.pairs))]
 
 
 def multivariate_cdf(
@@ -136,16 +138,16 @@ FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
     "ellip_harm": (cols(sp.ellip_harm, ints=(2, 3)), OWN),
     "ellip_harm_2": (cols(sp.ellip_harm_2, ints=(2, 3)), OWN),
     "ellip_normal": (cols(sp.ellip_normal, ints=(2, 3)), OWN),
-    "bessel_j_prime": (deriv(sp.jvp), OWN),
-    "bessel_y_prime": (deriv(sp.yvp), OWN),
-    "bessel_i_prime": (deriv(sp.ivp), OWN),
-    "bessel_k_prime": (deriv(sp.kvp), OWN),
-    "bessel_j_prime#c": (deriv_c(sp.jvp), OWN),
-    "bessel_y_prime#c": (deriv_c(sp.yvp), OWN),
-    "bessel_i_prime#c": (deriv_c(sp.ivp), OWN),
-    "bessel_k_prime#c": (deriv_c(sp.kvp), OWN),
-    "hankel_1_prime": (deriv_c(sp.h1vp), OWN),
-    "hankel_2_prime": (deriv_c(sp.h2vp), OWN),
+    "bessel_j_prime": (ScalarLastCall(sp.jvp), OWN),
+    "bessel_y_prime": (ScalarLastCall(sp.yvp), OWN),
+    "bessel_i_prime": (ScalarLastCall(sp.ivp), OWN),
+    "bessel_k_prime": (ScalarLastCall(sp.kvp), OWN),
+    "bessel_j_prime#c": (ScalarLastCall(sp.jvp, pairs={1}), OWN),
+    "bessel_y_prime#c": (ScalarLastCall(sp.yvp, pairs={1}), OWN),
+    "bessel_i_prime#c": (ScalarLastCall(sp.ivp, pairs={1}), OWN),
+    "bessel_k_prime#c": (ScalarLastCall(sp.kvp, pairs={1}), OWN),
+    "hankel_1_prime": (ScalarLastCall(sp.h1vp, pairs={1}), OWN),
+    "hankel_2_prime": (ScalarLastCall(sp.h2vp, pairs={1}), OWN),
     "bdtrik": (cols(sp.bdtrik), BOOST),
     "bdtrin": (cols(sp.bdtrin), BOOST),
     "btdtria": (cols(sp.btdtria), BOOST),
@@ -172,8 +174,7 @@ FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
     "chndtridf": (cols(sp.chndtridf), BOOST),
     "chndtrinc": (cols(sp.chndtrinc), BOOST),
     "polygamma": (cols(sp.polygamma), OWN),
-    # `d` must be a scalar
-    "multigammaln": (each(lambda a, d: sp.multigammaln(a, int(d))), OWN),
+    "multigammaln": (ScalarLastCall(sp.multigammaln), OWN),
     "multivariate_normal_cdf": (cols(multivariate_cdf, ints=(0,)), OWN),
     "multivariate_t_cdf": (cols(multivariate_cdf, ints=(0,)), OWN),
     "multivariate_t_cdf#ar1": (
