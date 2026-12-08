@@ -4468,20 +4468,19 @@ fn test_hyp2f1_gauss_sum_at_1() {
     // The excess c - a - b is positive in every case. The fourth c - a rounds to -1.
     // References: Arb on the exact binary64 arguments.
     let tiny = f64::from_bits(1 << 44); // 2^-1030
-    let args = [
-        (0.1, 1.0, 1.1, 1.200_959_900_632_133_2e15),
-        (0.1, 1.0, 1.100_000_000_000_000_3, 3.275_345_183_542_189_4e14),
-        (-1.0 + f64::EPSILON / 2.0, 1.0 + f64::EPSILON, 1.0, -2.220_446_049_250_313_6e-16),
-        (1.75, -1.25, 0.75 - f64::EPSILON / 2.0, 4.932_590_933_657_687e-16),
-        (1.750_000_000_002, -1.25, 0.75 - f64::EPSILON / 2.0, 8.886_062_567_066_966e-12),
-        (171.125, -170.999_999_999_999_97, 0.125_000_000_000_031_97, -6_099.234_743_153_951),
-        (2.0_f64.powi(-600), -2.0_f64.powi(-600), 2.0_f64.powi(-1000), -2.0_f64.powi(800)),
-        (tiny, tiny, 3.0 * tiny, 4.0 / 3.0),
-    ];
-    for (a, b, c, expected) in args {
+    for ((a, b, c), expected) in [
+        ((0.1, 1.0, 1.1), 1.200_959_900_632_133_2e15),
+        ((0.1, 1.0, 1.100_000_000_000_000_3), 3.275_345_183_542_189_4e14),
+        ((-1.0 + f64::EPSILON / 2.0, 1.0 + f64::EPSILON, 1.0), -2.220_446_049_250_313_6e-16),
+        ((1.75, -1.25, 0.75 - f64::EPSILON / 2.0), 4.932_590_933_657_687e-16),
+        ((1.750_000_000_002, -1.25, 0.75 - f64::EPSILON / 2.0), 8.886_062_567_066_966e-12),
+        ((171.125, -170.999_999_999_999_97, 0.125_000_000_000_031_97), -6_099.234_743_153_951),
+        ((2.0_f64.powi(-600), -2.0_f64.powi(-600), 2.0_f64.powi(-1000)), -2.0_f64.powi(800)),
+        ((tiny, tiny, 3.0 * tiny), 4.0 / 3.0),
+    ] {
         for (a, b) in [(a, b), (b, a)] {
             let real = xsf::hyp2f1(a, b, c, 1.0);
-            np_assert_allclose!([real], [expected], rtol = 5e-15);
+            xsref::assert_close(real, expected, 5e-15, (a, b, c));
             for im in [0.0, -0.0] {
                 let complex = xsf::hyp2f1(a, b, c, c64(1.0, im));
                 assert_eq!(complex.re, real);
@@ -4535,37 +4534,33 @@ fn test_hyp2f1_f64_near_polynomial() {
     // unlike in xsf: not the polynomial if a, b, c - a or c - b is only near a negative integer,
     // e.g. c - a = -58 - 5e-15 for the first. These are 3.35e11, NaN, NaN, 4.6e49, -inf and
     // -3.95e-6 in xsf (Arb)
-    let actual = [
-        xsf::hyp2f1(65.9, -57.6, 7.9, 0.861),
-        xsf::hyp2f1(8.8, 5.6, 2.8, -233.9),
-        xsf::hyp2f1(-3.000_000_000_000_001, 9.8, 7.0, -1.45),
-        xsf::hyp2f1(97.7, -11.000_000_000_000_002, -27.3, -0.649),
-        xsf::hyp2f1(-6.2, 3.4, -8.2, -4.4),
-        xsf::hyp2f1(-49.6, -83.999_999_999_999_94, -91.2, 0.773),
-    ];
-    let desired = [
-        -5.460_690_518_245_093e-10,
-        -7.659_905_486_275_666e-18,
-        26.565_667_750_000_028,
-        -11_568.209_528_386_858,
-        0.005_964_933_841_297_133,
-        1.981_179_670_464_318_1e-29,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-13);
+    xsref::assert_cases(
+        hyp2f1,
+        1e-13,
+        &[
+            ((65.9, -57.6, 7.9, 0.861), -5.460_690_518_245_093e-10),
+            ((8.8, 5.6, 2.8, -233.9), -7.659_905_486_275_666e-18),
+            ((-3.000_000_000_000_001, 9.8, 7.0, -1.45), 26.565_667_750_000_028),
+            ((97.7, -11.000_000_000_000_002, -27.3, -0.649), -11_568.209_528_386_858),
+            ((-6.2, 3.4, -8.2, -4.4), 0.005_964_933_841_297_133),
+            ((-49.6, -83.999_999_999_999_94, -91.2, 0.773), 1.981_179_670_464_318_1e-29),
+        ],
+    );
 }
 
 #[test]
 fn test_hyp2f1_f64_tiny_c_integer_b() {
     // unlike in xsf: c - b = -n + c is only near a negative integer, where the polynomial misses
     // the tail of the series. These are inf in xsf (Arb).
-    let actual = [
-        xsf::hyp2f1(41.5, 4.0, -1.6e-154, -35_557.0),
-        xsf::hyp2f1(-42.25, 9.0, -1.5e-14, 0.9998),
-        xsf::hyp2f1(15.0, -34.25, -1e-15, 0.97),
-    ];
-    let desired =
-        [6.500_894_648_275_649_5e-24, -2.692_035_181_549_083_2e-9, 7.064_137_056_127_026e-5];
-    np_assert_allclose!(actual, desired, rtol = 1e-12);
+    xsref::assert_cases(
+        hyp2f1,
+        1e-12,
+        &[
+            ((41.5, 4.0, -1.6e-154, -35_557.0), 6.500_894_648_275_649_5e-24),
+            ((-42.25, 9.0, -1.5e-14, 0.9998), -2.692_035_181_549_083_2e-9),
+            ((15.0, -34.25, -1e-15, 0.97), 7.064_137_056_127_026e-5),
+        ],
+    );
 }
 
 #[test]
@@ -4573,28 +4568,22 @@ fn test_hyp2f1_f64_just_below_1() {
     // unlike in xsf: x within 1e-13 below 1 is not x = 1, where xsf gives inf for c - a - b <= 0
     // (the first three and the last) and the value at 1 else, here 32.27, 440.5 and -7.106 (Arb)
     let x = 0.999_999_999_999_99;
-    let actual = [
-        xsf::hyp2f1(0.5, 0.7, 1.0, x),
-        xsf::hyp2f1(0.5, 0.7, 1.0, 0.999_999_999_999_999_9),
-        xsf::hyp2f1(-2.109, 0.891, -1.723, x),
-        xsf::hyp2f1(0.5, 0.49, 1.0, x),
-        xsf::hyp2f1(1.5, 2.25, 3.76, x),
-        xsf::hyp2f1(0.81, -0.04, 0.775, 0.999_999_999_999_997_6),
-        xsf::hyp2f1(-3.5, 1.25, -2.5, x),
-    ];
-    let desired = [
-        1_258.099_570_916_464,
-        3_095.910_120_747_267_7,
-        -11_864_866.701_448_103,
-        9.532_032_686_970_835,
-        115.683_428_221_038_92,
-        -0.256_813_810_821_179_77,
-        -44_263.439_899_139_13,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-13);
+    xsref::assert_cases(
+        hyp2f1,
+        1e-13,
+        &[
+            ((0.5, 0.7, 1.0, x), 1_258.099_570_916_464),
+            ((0.5, 0.7, 1.0, 0.999_999_999_999_999_9), 3_095.910_120_747_267_7),
+            ((-2.109, 0.891, -1.723, x), -11_864_866.701_448_103),
+            ((0.5, 0.49, 1.0, x), 9.532_032_686_970_835),
+            ((1.5, 2.25, 3.76, x), 115.683_428_221_038_92),
+            ((0.81, -0.04, 0.775, 0.999_999_999_999_997_6), -0.256_813_810_821_179_77),
+            ((-3.5, 1.25, -2.5, x), -44_263.439_899_139_13),
+        ],
+    );
     // but x = 1 is: Gauss's sum (DLMF 15.4.20) for c - a - b > 0, and the limit else
-    let actual = [xsf::hyp2f1(0.5, 0.2, 1.0, 1.0)];
-    np_assert_allclose!(actual, [1.449_724_260_959_791_1], rtol = 1e-15);
+    let input = (0.5, 0.2, 1.0, 1.0);
+    xsref::assert_close(hyp2f1(input), 1.449_724_260_959_791_1, 1e-15, input);
     assert_eq!(xsf::hyp2f1(0.5, 0.7, 1.0, 1.0), f64::INFINITY);
 }
 
@@ -4602,8 +4591,8 @@ fn test_hyp2f1_f64_just_below_1() {
 fn test_hyp2f1_f64_psi_expansion_underflow() {
     // unlike in xsf: a gamma factor of the larger sum of the psi function expansion (AMS55
     // 15.3.10-12) underflows to 0, where xsf returns the other sum alone, here 0 (Arb)
-    let actual = xsf::hyp2f1(-57.593_75, 251.375, 134.781_25, 0.962);
-    np_assert_allclose!([actual], [1.447_158_991_775_232_9e-19], rtol = 1e-8);
+    let input = (-57.593_75, 251.375, 134.781_25, 0.962);
+    xsref::assert_close(hyp2f1(input), 1.447_158_991_775_232_9e-19, 1e-8, input);
 }
 
 #[test]
@@ -4611,75 +4600,63 @@ fn test_hyp2f1_f64_log_case_cancels() {
     // unlike in xsf: an integer b - a for x < 0, or c - a - b for 0 < x < 1 (the last two), where
     // the limit of the 1/x or 1 - x transformation cancels: xsf gives 0, NaN, NaN, 1.732e114,
     // 3.148e12 and -6.611e-36 (Arb)
-    let actual = [
-        xsf::hyp2f1(-130.25, -106.25, 88.5, -56.5),
-        xsf::hyp2f1(105.25, 137.25, -182.8, -19.875),
-        // (b - a is 8.5e-14 from an integer)
-        xsf::hyp2f1(239.1, 215.1 - 8.5e-14, -205.6, -74.1),
-        xsf::hyp2f1(-90.75, -126.75, 74.95, -27.75),
-        xsf::hyp2f1(-96.25, 186.5, 31.25, 0.93),
-        // (a polynomial of degree 446, and c - a - b is 4.3e-14 from an integer)
-        xsf::hyp2f1(-446.0, 51.25, -35.75 + 4e-14, 0.565),
-    ];
-    let desired = [
-        -9.451_533_499_353_577e147,
-        -8.900_607_975_593_249e-76,
-        -2.530_210_061_769_191_5e-297,
-        1.678_815_006_969_739_4e106,
-        26.381_995_650_576_812,
-        -7.385_094_653_794_124e-36,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-11);
+    xsref::assert_cases(
+        hyp2f1,
+        1e-11,
+        &[
+            ((-130.25, -106.25, 88.5, -56.5), -9.451_533_499_353_577e147),
+            ((105.25, 137.25, -182.8, -19.875), -8.900_607_975_593_249e-76),
+            // (b - a is 8.5e-14 from an integer)
+            ((239.1, 215.1 - 8.5e-14, -205.6, -74.1), -2.530_210_061_769_191_5e-297),
+            ((-90.75, -126.75, 74.95, -27.75), 1.678_815_006_969_739_4e106),
+            ((-96.25, 186.5, 31.25, 0.93), 26.381_995_650_576_812),
+            // (a polynomial of degree 446, and c - a - b is 4.3e-14 from an integer)
+            ((-446.0, 51.25, -35.75 + 4e-14, 0.565), -7.385_094_653_794_124e-36),
+        ],
+    );
 }
 
 #[test]
 fn test_hyp2f1_f64_excess_near_minus_one() {
     // Arb at the exact binary64 inputs. Only the normal dispatch allows asymmetric rounding.
     let ulp = 4.0 * f64::EPSILON;
-    for (a, b, c, x, expected, asymmetric_rtol) in [
-        (-1.0 + 1e-10, -0.084, -2.084 + 1e-10, 1.0 - 1e-6, 0.959_648_673_614_837_9, None),
-        (-4.0 - ulp, 2.0, -3.0 - ulp, 1.0 - 1e-9, 2.251_799_404_678_001_2e16, None),
+    for (input, expected, asymmetric_rtol) in [
+        ((-1.0 + 1e-10, -0.084, -2.084 + 1e-10, 1.0 - 1e-6), 0.959_648_673_614_837_9, None),
+        ((-4.0 - ulp, 2.0, -3.0 - ulp, 1.0 - 1e-9), 2.251_799_404_678_001_2e16, None),
         (
-            -6.000_000_000_000_001,
-            0.999_999_999_999_899_2,
-            -6.000_000_000_000_002,
-            0.999_999,
+            (-6.000_000_000_000_001, 0.999_999_999_999_899_2, -6.000_000_000_000_002, 0.999_999),
             500_003.499_974_430_9,
             None,
         ),
         (
-            -1.000_000_000_000_000_2,
-            1.000_000_000_000_099_7,
-            -1.000_000_000_000_000_4,
-            0.999_999_999,
+            (
+                -1.000_000_000_000_000_2,
+                1.000_000_000_000_099_7,
+                -1.000_000_000_000_000_4,
+                0.999_999_999,
+            ),
             500_000_015.142_001_33,
             None,
         ),
-        (-2.0 - 1e-10, 0.003, -2.997 - 1e-10, -2e3, 2_008.020_609_079_703_3, None),
-        (-7.0 - ulp, 5.0, -3.0 - ulp, -1e15, 5.201_657_569_613_098e124, None),
+        ((-2.0 - 1e-10, 0.003, -2.997 - 1e-10, -2e3), 2_008.020_609_079_703_3, None),
+        ((-7.0 - ulp, 5.0, -3.0 - ulp, -1e15), 5.201_657_569_613_098e124, None),
         // A rejected scaled connection at a rounded Pfaff endpoint resumes normal dispatch.
-        (-5.7828, -2.6724, -9.4552, -21.375, 95.317_917_676_028_56, Some(2e-13)),
+        ((-5.7828, -2.6724, -9.4552, -21.375), 95.317_917_676_028_56, Some(2e-13)),
     ] {
-        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+        let actual = both_orders(hyp2f1)(input);
         if asymmetric_rtol.is_none() {
-            assert_eq!(actual[0], actual[1]);
+            assert_eq!(actual[0], actual[1], "{input:?}");
         }
-        np_assert_allclose!(
-            actual,
-            [expected; 2],
-            rtol = asymmetric_rtol.unwrap_or(1e-14),
-            atol = 0.0
-        );
+        xsref::assert_close(actual, [expected; 2], asymmetric_rtol.unwrap_or(1e-14), input);
     }
 }
 
 #[test]
 fn test_hyp2f1_f64_near_pole_rounded_pfaff_endpoint() {
     let delta = 4.0 * f64::EPSILON;
-    let (a, b, c, x) = (-7.0 - delta, 5.0, -3.0 - delta, -1e16);
-    let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
+    let input = (-7.0 - delta, 5.0, -3.0 - delta, -1e16);
     // Arb at the binary64 inputs.
-    np_assert_allclose!(actual, [5.201_657_569_613_1e131; 2], rtol = 1e-14);
+    xsref::assert_close(both_orders(hyp2f1)(input), [5.201_657_569_613_1e131; 2], 1e-14, input);
 }
 
 #[test]
@@ -4768,28 +4745,31 @@ fn test_hyp2f1_f64_c_near_pole() {
 fn test_hyp2f1_f64_polynomial_neg_int_c() {
     // unlike in xsf: the polynomial for a negative integer c below the integer a (or b), whose
     // terms can cancel completely; xsf gives NaN or no correct digit (Arb, Wolfram)
-    let actual = [
-        xsf::hyp2f1(-186.0, -26.75, -333.0, -9.0),
-        xsf::hyp2f1(-2.5, -123.0, -618.0, -12.181_556_567_107_146),
-        xsf::hyp2f1(-282.0, 497.137_097_191_493_7, -301.0, -0.029_204_871_958_424_083),
-        // (by its Pfaff transformation)
-        xsf::hyp2f1(-192.346_044_530_068_72, -303.0, -310.0, 0.290_678_693_500_093),
-        // (b is an integer below c, so the polynomial is that of a)
-        xsf::hyp2f1(-359.0, -401.0, -400.0, 0.012_918_049_583_765_393),
-        // (by its reversal about 1, for x > 1)
-        xsf::hyp2f1(-43.0, -22.5, -47.0, 1.023_180_005_600_207_6),
-        xsf::hyp2f1(-45.0, -35.157_074_913_997_75, -53.0, 1.000_000_000_003_527),
-    ];
-    let desired = [
-        -5.330_688_234_478_712e36,
-        21.568_509_940_337_676,
-        1.457_505_009_443_554_2e-6,
-        9.959_364_424_242_371e-29,
-        0.009_283_916_262_782_09,
-        4.883_556_412_840_876e-19,
-        -3.889_513_609_716_145e-24,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-15);
+    xsref::assert_cases(
+        hyp2f1,
+        1e-15,
+        &[
+            ((-186.0, -26.75, -333.0, -9.0), -5.330_688_234_478_712e36),
+            ((-2.5, -123.0, -618.0, -12.181_556_567_107_146), 21.568_509_940_337_676),
+            (
+                (-282.0, 497.137_097_191_493_7, -301.0, -0.029_204_871_958_424_083),
+                1.457_505_009_443_554_2e-6,
+            ),
+            // (by its Pfaff transformation)
+            (
+                (-192.346_044_530_068_72, -303.0, -310.0, 0.290_678_693_500_093),
+                9.959_364_424_242_371e-29,
+            ),
+            // (b is an integer below c, so the polynomial is that of a)
+            ((-359.0, -401.0, -400.0, 0.012_918_049_583_765_393), 0.009_283_916_262_782_09),
+            // (by its reversal about 1, for x > 1)
+            ((-43.0, -22.5, -47.0, 1.023_180_005_600_207_6), 4.883_556_412_840_876e-19),
+            (
+                (-45.0, -35.157_074_913_997_75, -53.0, 1.000_000_000_003_527),
+                -3.889_513_609_716_145e-24,
+            ),
+        ],
+    );
     // the sign of an overflow, also for x > 1 (about 1.8e623 and -3.1e379)
     assert_eq!(
         xsf::hyp2f1(-150.0, 39.883_200_484_784_936, -155.0, -8_782.652_226_040_95),
@@ -4798,19 +4778,16 @@ fn test_hyp2f1_f64_polynomial_neg_int_c() {
     assert_eq!(xsf::hyp2f1(-227.0, -223.0, -400.0, 163.795_069_436_680_82), f64::NEG_INFINITY);
     // a subnormal b, both a and b polynomial (of degree 2, not 1e6), a degree of 1e6 whose terms
     // vanish after about 60, and x = 1 (DLMF 15.4.24)
-    let actual = [
-        xsf::hyp2f1(-1100.0, DENORM_MIN, -1101.0, 2.0),
-        xsf::hyp2f1(-1e6, -2.0, -1_000_001.0, 0.25),
-        xsf::hyp2f1(-1e6, 2.0, -1_000_001.0, 0.25),
-        xsf::hyp2f1(-29.0, -27.0, -57.0, 1.0),
-    ];
-    let desired = [
-        223.050_453_452_347_38,
-        0.562_500_374_999_625,
-        1.777_776_592_593_777_8,
-        1.995_525_599_273_078_8e-15,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-15);
+    xsref::assert_cases(
+        hyp2f1,
+        1e-15,
+        &[
+            ((-1100.0, DENORM_MIN, -1101.0, 2.0), 223.050_453_452_347_38),
+            ((-1e6, -2.0, -1_000_001.0, 0.25), 0.562_500_374_999_625),
+            ((-1e6, 2.0, -1_000_001.0, 0.25), 1.777_776_592_593_777_8),
+            ((-29.0, -27.0, -57.0, 1.0), 1.995_525_599_273_078_8e-15),
+        ],
+    );
     assert_eq!(xsf::hyp2f1(-20.0, -20.0, -30.0, 1.0), 0.0);
     // its terms cancel by 1e80, so NaN (or the exact sum), not that of the terms up to where the
     // rest is negligible
@@ -4919,31 +4896,38 @@ fn test_hyp2f1_f64_polynomial_cancellation() {
     // unlike in xsf: polynomials whose recurrence in a or power series loses digits, where xsf has
     // relative errors of 2e-15 to 8e-10, and 8e6 for n = 35 (references: Arb, and the exact sum
     // for n = 10^6). The last row is where xsf is already accurate.
-    let actual = [
-        xsf::hyp2f1(-9.0, 2.875, -4.5, 1.110_223_024_625_156_5e-16), // tiny x, n = 9
-        xsf::hyp2f1(-9.0, 2.875, -4.5, -0.1),                        // negative c, n = 9
-        xsf::hyp2f1(-3.0, 8.75, -0.5, 8.037_062_314_695_019e-16),    // tiny x, n = 3
-        xsf::hyp2f1(-9.0, 7.625, 0.125, 1e-4),                       // small x, n = 9
-        xsf::hyp2f1(-9.0, 7.25, 6.25, 0.967_752_084_398_092_9),      // x near 1, n = 9
-        xsf::hyp2f1(-7.0, -6.285_307_557_516_495, -8.25, 0.669_881_340_187_126_6), // negative b and c, n = 7
-        xsf::hyp2f1(-35.0, -34.375, -40.75, 1.010_183_901_888_319_4), // x just above 1, n = 35
-        xsf::hyp2f1(-6.0, 0.750_000_000_000_000_3, 0.75, 1.000_000_000_000_000_4), // a few ulps from 1 and c, n = 6
-        xsf::hyp2f1(-16.0, 19.75, -0.75, 2.5),                                     // x > 1, n = 16
-        xsf::hyp2f1(-1e6, 1.0, 1e12, 1.0001), // n = 10^6, c = 10^12
-    ];
-    let desired = [
-        1.000_000_000_000_000_6,
-        0.412_513_971_131_882_4,
-        1.000_000_000_000_042_2,
-        0.945_268_182_157_308_7,
-        -1.592_105_510_684_856_5e-12,
-        0.003_026_232_355_947_998_8,
-        2.007_357_123_532_648_7e-15,
-        -1.081_155_103_299_268_5e-16,
-        -2.233_655_766_298_936e17,
-        0.999_998_999_901_000_2,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-15);
+    xsref::assert_cases(
+        hyp2f1,
+        1e-15,
+        &[
+            // tiny x, n = 9
+            ((-9.0, 2.875, -4.5, 1.110_223_024_625_156_5e-16), 1.000_000_000_000_000_6),
+            // negative c, n = 9
+            ((-9.0, 2.875, -4.5, -0.1), 0.412_513_971_131_882_4),
+            // tiny x, n = 3
+            ((-3.0, 8.75, -0.5, 8.037_062_314_695_019e-16), 1.000_000_000_000_042_2),
+            // small x, n = 9
+            ((-9.0, 7.625, 0.125, 1e-4), 0.945_268_182_157_308_7),
+            // x near 1, n = 9
+            ((-9.0, 7.25, 6.25, 0.967_752_084_398_092_9), -1.592_105_510_684_856_5e-12),
+            // negative b and c, n = 7
+            (
+                (-7.0, -6.285_307_557_516_495, -8.25, 0.669_881_340_187_126_6),
+                0.003_026_232_355_947_998_8,
+            ),
+            // x just above 1, n = 35
+            ((-35.0, -34.375, -40.75, 1.010_183_901_888_319_4), 2.007_357_123_532_648_7e-15),
+            // a few ulps from 1 and c, n = 6
+            (
+                (-6.0, 0.750_000_000_000_000_3, 0.75, 1.000_000_000_000_000_4),
+                -1.081_155_103_299_268_5e-16,
+            ),
+            // x > 1, n = 16
+            ((-16.0, 19.75, -0.75, 2.5), -2.233_655_766_298_936e17),
+            // n = 10^6, c = 10^12
+            ((-1e6, 1.0, 1e12, 1.0001), 0.999_998_999_901_000_2),
+        ],
+    );
 }
 
 #[test]
@@ -4956,14 +4940,16 @@ fn test_hyp2f1_f64_degree_1() {
     // (where `b x` is subnormal)
     let t = DENORM_MIN;
     assert_eq!([xsf::hyp2f1(-1.0, t, t, 0.5), xsf::hyp2f1(t, -1.0, t, 0.5)], [0.5; 2]);
-    let actual = [
-        xsf::hyp2f1(-1.0, -18.0, -6.361_004_257_813_726, 0.353_389_125_434_095_84),
-        xsf::hyp2f1(-8.0, -1.0, 7.0, -0.874_999_999_999_999_8),
-    ];
-    np_assert_allclose!(
-        actual,
-        [1.745_358_090_684_158e-16, 2.537_652_627_714_643_4e-16],
-        rtol = 1e-15
+    xsref::assert_cases(
+        hyp2f1,
+        1e-15,
+        &[
+            (
+                (-1.0, -18.0, -6.361_004_257_813_726, 0.353_389_125_434_095_84),
+                1.745_358_090_684_158e-16,
+            ),
+            ((-8.0, -1.0, 7.0, -0.874_999_999_999_999_8), 2.537_652_627_714_643_4e-16),
+        ],
     );
 }
 
@@ -4971,22 +4957,26 @@ fn test_hyp2f1_f64_degree_1() {
 fn test_hyp2f1_f64_c_eq_a_or_b_neg_int() {
     // unlike in xsf: for c = a = -m or c = b = -m, the polynomial of degree m of DLMF 15.2.5, also
     // for x > 1 and m = 0; xsf gives inf, (1 - x)^20 and inf (references: exact)
-    let actual = [
-        xsf::hyp2f1(2.5, -3.0, -3.0, 3.0),
-        xsf::hyp2f1(-10.0, -20.0, -10.0, 1.0 / 3.0),
-        xsf::hyp2f1(0.0, 2.5, 0.0, 3.0),
-    ];
-    let desired = [225.0625, 44_458.0 / 59_049.0, 1.0];
-    np_assert_allclose!(actual, desired, rtol = 1e-15);
+    xsref::assert_cases(
+        hyp2f1,
+        1e-15,
+        &[
+            ((2.5, -3.0, -3.0, 3.0), 225.0625),
+            ((-10.0, -20.0, -10.0, 1.0 / 3.0), 44_458.0 / 59_049.0),
+            ((0.0, 2.5, 0.0, 3.0), 1.0),
+        ],
+    );
     // (whose terms cancel by 1e18 and 3e20; xsf gives inf and NaN)
-    let actual = [
-        xsf::hyp2f1(-50.0, -17.704_152_726_819_963, -50.0, 1.124_144_544_693_068),
-        xsf::hyp2f1(-51.0, -50.0, -50.0, 0.656_800_541_976_558_8),
-    ];
-    np_assert_allclose!(
-        actual,
-        [-4.974_610_285_018_047e-13, 4.887_745_972_669_103e-10],
-        rtol = 1e-14
+    xsref::assert_cases(
+        hyp2f1,
+        1e-14,
+        &[
+            (
+                (-50.0, -17.704_152_726_819_963, -50.0, 1.124_144_544_693_068),
+                -4.974_610_285_018_047e-13,
+            ),
+            ((-51.0, -50.0, -50.0, 0.656_800_541_976_558_8), 4.887_745_972_669_103e-10),
+        ],
     );
     // (exactly 0; xsf gives 0.5, 2^-10 and NaN)
     let actual = [
@@ -5000,21 +4990,21 @@ fn test_hyp2f1_f64_c_eq_a_or_b_neg_int() {
     // (the sum of (-1)^k for k <= 10001)
     assert_eq!(xsf::hyp2f1(-10_001.0, 1.0, -10_001.0, -1.0), 0.0);
     // ((1 - x)^m, where 1 - x rounds to 1; reference: Arb)
-    let actual = [xsf::hyp2f1(-1e20, -1e20, -1e20, 1e-20)];
-    np_assert_allclose!(actual, [0.367_879_441_171_442_33], rtol = 1e-15);
+    let input = (-1e20, -1e20, -1e20, 1e-20);
+    xsref::assert_close(hyp2f1(input), 0.367_879_441_171_442_33, 1e-15, input);
     // (3^m and 2^-m, which overflow and underflow)
     let actual = [-2.0, 0.5].map(|x| xsf::hyp2f1(-1e20, -1e20, -1e20, x));
     assert_eq!(actual, [f64::INFINITY, 0.0]);
     // (a subnormal (1 - x)^m; reference: mpmath)
-    let actual = [xsf::hyp2f1(-1_000_001.0, -1_000_001.0, -1_000_001.0, 0.000_708_5)];
-    np_assert_allclose!(actual, [1.559_546_624_838_864e-308], rtol = 1e-15);
+    let input = (-1_000_001.0, -1_000_001.0, -1_000_001.0, 0.000_708_5);
+    xsref::assert_close(hyp2f1(input), 1.559_546_624_838_864e-308, 1e-15, input);
     // (the smallest subnormal, which exp(ln((1 - x)^m)) rounds up to)
     let actual = xsf::hyp2f1(-1e7, -1e7, -1e7, 7.451_054_586_157_437e-5);
     assert_eq!(actual, DENORM_MIN);
     // (a tiny x and a huge m, where `ln(1 - x)` must be accurate relative to x; reference: mpmath)
     let a = -12_772_208_543_222_726_656.0;
-    let actual = [xsf::hyp2f1(a, a, a, 2.0_f64.powi(-54))];
-    np_assert_allclose!(actual, [1.216_780_750_623_399e-308], rtol = 1e-15);
+    let input = (a, a, a, 2.0_f64.powi(-54));
+    xsref::assert_close(hyp2f1(input), 1.216_780_750_623_399e-308, 1e-15, input);
     // (NaN for c = -inf)
     assert!(xsf::hyp2f1(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, 0.5).is_nan());
 }
@@ -5056,20 +5046,18 @@ fn test_hyp2f1_f64_neg_int_c_x_1() {
 #[test]
 fn test_hyp2f1_f64_polynomial_zero_near_1() {
     // Arb at the exact f64 inputs. In the last row c - a only rounds to -2.
-    for (a, b, c, x, expected) in [
-        (
-            0.886_787_948_638_072_8,
-            -5.0,
-            -0.113_212_051_361_927_25,
-            1.000_000_541_629_928,
-            3.800_915_270_384_028_5e-24,
-        ),
-        (0.75, -11.0, -1.25, 1.000_001, -3.520_006_861_397_141e-52),
-        (0.749_999_999_999_999_9, -11.0, -1.25, 1.000_001, 1.693_058_728_342_312_8e-16),
-    ] {
-        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
-        np_assert_allclose!(actual, [expected; 2], rtol = 1e-15);
-    }
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        1e-15,
+        &[
+            (
+                (0.886_787_948_638_072_8, -5.0, -0.113_212_051_361_927_25, 1.000_000_541_629_928),
+                [3.800_915_270_384_028_5e-24; 2],
+            ),
+            ((0.75, -11.0, -1.25, 1.000_001), [-3.520_006_861_397_141e-52; 2]),
+            ((0.749_999_999_999_999_9, -11.0, -1.25, 1.000_001), [1.693_058_728_342_312_8e-16; 2]),
+        ],
+    );
 }
 
 #[test]
@@ -5077,22 +5065,19 @@ fn test_hyp2f1_f64_polynomial_x_1() {
     // unlike in xsf: the Chu-Vandermonde product (DLMF 15.4.24) at x = 1 for a non-integer c,
     // where xsf loses most digits, and gives 1.3365133773992304e17 for the fifth (references:
     // Arb)
-    let args = [
-        (-35.0, -30.83, -37.75, 1.015_046_708_249_615_6e-13),
-        (-35.0, -30.5, -37.75, -1.889_066_610_240_864e-13),
-        (-35.0, -28.3, -37.75, -2.423_744_082_535_354_7e-14),
-        (-34.0, -30.83, -36.25, 1.605_183_033_836_263_2e-11),
-        (-151.0, 102.4, 163.4, 3.857_040_397_885_821e-40),
-        (-64.0, 44.8, 145.4, 5.748_680_614_749_967e-9),
-        (-141.0, -48.1, -194.9, 1.296_718_313_473_943e-39),
+    let cases = [
+        ((-35.0, -30.83, -37.75, 1.0), [1.015_046_708_249_615_6e-13; 2]),
+        ((-35.0, -30.5, -37.75, 1.0), [-1.889_066_610_240_864e-13; 2]),
+        ((-35.0, -28.3, -37.75, 1.0), [-2.423_744_082_535_354_7e-14; 2]),
+        ((-34.0, -30.83, -36.25, 1.0), [1.605_183_033_836_263_2e-11; 2]),
+        ((-151.0, 102.4, 163.4, 1.0), [3.857_040_397_885_821e-40; 2]),
+        ((-64.0, 44.8, 145.4, 1.0), [5.748_680_614_749_967e-9; 2]),
+        ((-141.0, -48.1, -194.9, 1.0), [1.296_718_313_473_943e-39; 2]),
     ];
-    for (a, b, c, expected) in args {
-        let actual = [xsf::hyp2f1(a, b, c, 1.0), xsf::hyp2f1(b, a, c, 1.0)];
-        np_assert_allclose!(actual, [expected; 2], rtol = 1e-15);
-    }
+    xsref::assert_cases(both_orders(hyp2f1), 1e-15, &cases);
     // (also after a common parameter cancels)
-    let actual = xsf::hyppfq([-62.0, -35.0, -30.83], [-37.75, -62.0], 1.0);
-    np_assert_allclose!([actual.unwrap()], [args[0].3], rtol = 1e-15);
+    let (a, b, x) = ([-62.0, -35.0, -30.83], [-37.75, -62.0], 1.0);
+    xsref::assert_close(xsf::hyppfq(a, b, x).unwrap(), cases[0].1[0], 1e-15, (a, b, x));
     // (correctly rounded to a subnormal; reference: exact rational)
     let actual = xsf::hyp2f1(-20.0, 29_389_293_564_442_344.0, 29_389_293_564_442_348.0, 1.0);
     assert_eq!(actual, 1.864_490_772_489_121e-308);
@@ -5126,8 +5111,8 @@ fn test_hyp2f1_f64_x_gt_1() {
     assert_eq!(xsf::hyp2f1(c + 1.0, 24.0, c, 1.0 + f64::EPSILON), f64::INFINITY);
     assert_eq!(xsf::hyp2f1(24.0, c + 1.0, c, 1.0 + f64::EPSILON), f64::INFINITY);
     // (but an exponent within `HYP2F1_EPS` of an integer counts as one: (-1/4)^2 and 1)
-    let actual = [xsf::hyp2f1(2.5, -1.999_999_999_999_999_8, 2.5, 1.25)];
-    np_assert_allclose!(actual, [0.0625], rtol = 1e-14);
+    let input = (2.5, -1.999_999_999_999_999_8, 2.5, 1.25);
+    xsref::assert_close(hyp2f1(input), 0.0625, 1e-14, input);
     assert_eq!(xsf::hyp2f1(-2.0_f64.powi(-55), 2.5, 2.5, 1.25), 1.0);
     // inf as in xsf where c - a rounds to c, as the skipped Euler transformation overflows (its
     // polynomial of degree 128 is about 2^1223)
@@ -5141,29 +5126,31 @@ fn test_hyp2f1_f64_x_gt_1_near_neg_int() {
     // unlike in xsf: the polynomial for b within `HYP2F1_EPS` of -1, in either order of a and b;
     // xsf gives -inf, -1.7e23 and inf (#2404). The last case guards against excessive error from
     // rounding. References: Re(Arb)
-    let args = [
-        (0.5, -0.999_999_999_999_99, 1.5, 1.5, 0.500_000_000_000_001, 1e-13),
-        (1.0, -0.999_999_999_999_99, 1.0, 1.01, -0.010_000_000_000_000_469, 1e-13),
+    for (input, expected, rtol) in [
+        ((0.5, -0.999_999_999_999_99, 1.5, 1.5), 0.500_000_000_000_001, 1e-13),
+        ((1.0, -0.999_999_999_999_99, 1.0, 1.01), -0.010_000_000_000_000_469, 1e-13),
         (
-            2.664_535_205_830_433e-14,
-            -0.999_999_999_999_973_4,
-            2.664_535_259_100_375_7e-14,
-            1.037_289_193_389_011_8,
+            (
+                2.664_535_205_830_433e-14,
+                -0.999_999_999_999_973_4,
+                2.664_535_259_100_375_7e-14,
+                1.037_289_193_389_011_8,
+            ),
             -0.037_289_172_651_313_957,
             1e-13,
         ),
         (
-            -1.999_999_999_999_98,
-            -0.999_999_999_999_99,
-            -2.000_000_000_000_02,
-            1.000_000_000_000_02,
+            (
+                -1.999_999_999_999_98,
+                -0.999_999_999_999_99,
+                -2.000_000_000_000_02,
+                1.000_000_000_000_02,
+            ),
             9.992_007_221_633_106e-15,
             1e-4,
         ),
-    ];
-    for (a, b, c, x, expected, rtol) in args {
-        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
-        np_assert_allclose!(actual, [expected; 2], rtol = rtol);
+    ] {
+        xsref::assert_close(both_orders(hyp2f1)(input), [expected; 2], rtol, input);
     }
 }
 
@@ -5172,18 +5159,18 @@ fn test_hyp2f1_f64_x_gt_1_near_neg_int_euler() {
     // unlike in xsf: for x > 1 with b near a negative integer and c - a a non-positive integer,
     // (1 - x)^(c - a - b) times the polynomial 2F1(c - a, c - b; c; x) (DLMF 15.8.1), in either
     // order of a and b; references: Re(Arb)
-    let args = [
-        (5.5, -0.999_999_999_999_98, 0.5, 1.000_159_5, -16.272_746_765_329_217),
-        (2.5, -2.000_000_000_000_01, 0.5, 1.001, 2.680_011_666_666_517),
-        (-0.75, -3.000_000_000_000_02, -0.75, 1.000_01, -1.000_000_000_019_423_6e-15),
-        (3.75, -0.999_999_999_999_99, -2.25, 1.01, 2.682_370_649_614_782_6),
-        (1.5, -1.999_999_999_999_97, -0.5, 25.0, -9_223.999_999_998_825),
-        (0.3, -4.999_999_999_999_99, 0.3, 1.000_001, -9.999_999_995_888_018e-31),
-    ];
-    for (a, b, c, x, expected) in args {
-        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
-        np_assert_allclose!(actual, [expected; 2], rtol = 1e-14);
-    }
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        1e-14,
+        &[
+            ((5.5, -0.999_999_999_999_98, 0.5, 1.000_159_5), [-16.272_746_765_329_217; 2]),
+            ((2.5, -2.000_000_000_000_01, 0.5, 1.001), [2.680_011_666_666_517; 2]),
+            ((-0.75, -3.000_000_000_000_02, -0.75, 1.000_01), [-1.000_000_000_019_423_6e-15; 2]),
+            ((3.75, -0.999_999_999_999_99, -2.25, 1.01), [2.682_370_649_614_782_6; 2]),
+            ((1.5, -1.999_999_999_999_97, -0.5, 25.0), [-9_223.999_999_998_825; 2]),
+            ((0.3, -4.999_999_999_999_99, 0.3, 1.000_001), [-9.999_999_995_888_018e-31; 2]),
+        ],
+    );
 }
 
 #[test]
@@ -5191,62 +5178,70 @@ fn test_hyp2f1_f64_x_gt_1_near_neg_int_principal() {
     // unlike in xsf: for x > 1 with b near a negative integer, where the rounded polynomial differs
     // from 2F1, the real part of the complex principal value, in either order of a and b; xsf gives
     // a partial sum of the diverging series (-5.2e45 for the first, #2419). References: Re(Arb)
-    let args = [
-        (
-            7.842_304_986_253_621,
-            -0.999_999_999_999_999_6,
-            -1.639_915_185_018_953,
-            1.007_450_945_706_36,
-            -235.985_550_604_958_7,
-        ),
-        (
-            -8.058_433_294_790_19,
-            -3.000_000_000_000_022,
-            -8.927_402_261_485_85,
-            331_474.542_274_269_2,
-            5.746_788_154_918_454e27,
-        ),
-        (
-            4.596_629_420_347_643,
-            -10.999_999_999_999_973,
-            -14.286_225_097_570_325,
-            1.001_000_574_002_516,
-            2_834_398_890.943_625,
-        ),
-        (
-            -1.999_999_999_999_998,
-            -8.999_999_999_999_975,
-            7.445_597_991_396_426,
-            124_439.194_534_226_47,
-            -7.764_468_032_721_78e24,
-        ),
-        (
-            10.210_970_698_475_201,
-            -0.999_999_999_999_999_2,
-            2.779_366_158_836_762,
-            1.000_006_709_290_152,
-            -222_869_112_499_984.06,
-        ),
-    ];
-    for (a, b, c, x, expected) in args {
-        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
-        np_assert_allclose!(actual, [expected; 2], rtol = 1e-13);
-    }
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        1e-13,
+        &[
+            (
+                (
+                    7.842_304_986_253_621,
+                    -0.999_999_999_999_999_6,
+                    -1.639_915_185_018_953,
+                    1.007_450_945_706_36,
+                ),
+                [-235.985_550_604_958_7; 2],
+            ),
+            (
+                (
+                    -8.058_433_294_790_19,
+                    -3.000_000_000_000_022,
+                    -8.927_402_261_485_85,
+                    331_474.542_274_269_2,
+                ),
+                [5.746_788_154_918_454e27; 2],
+            ),
+            (
+                (
+                    4.596_629_420_347_643,
+                    -10.999_999_999_999_973,
+                    -14.286_225_097_570_325,
+                    1.001_000_574_002_516,
+                ),
+                [2_834_398_890.943_625; 2],
+            ),
+            (
+                (
+                    -1.999_999_999_999_998,
+                    -8.999_999_999_999_975,
+                    7.445_597_991_396_426,
+                    124_439.194_534_226_47,
+                ),
+                [-7.764_468_032_721_78e24; 2],
+            ),
+            (
+                (
+                    10.210_970_698_475_201,
+                    -0.999_999_999_999_999_2,
+                    2.779_366_158_836_762,
+                    1.000_006_709_290_152,
+                ),
+                [-222_869_112_499_984.06; 2],
+            ),
+        ],
+    );
 
     // near x = 1, where the complex `hyp2f1` returns inf, the series
-    let (a, b, c, x) = (3.25, -0.999_999_999_999_91, 1.75, 1.000_000_000_000_000_4);
-    let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
-    np_assert_allclose!(actual, [-0.857_142_857_142_918_4; 2], rtol = 1e-10);
+    let input = (3.25, -0.999_999_999_999_91, 1.75, 1.000_000_000_000_000_4);
+    xsref::assert_close(both_orders(hyp2f1)(input), [-0.857_142_857_142_918_4; 2], 1e-10, input);
 
     // near a pole of c, the series, as the rounding of c - b makes the principal value inaccurate
-    let (a, b, c, x) = (
+    let input = (
         -14.123_838_229_358_9,
         -3.000_000_000_000_017_3,
         -11.000_000_000_000_009,
         1.000_000_000_000_001_6,
     );
-    let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
-    np_assert_allclose!(actual, [0.063_339_404_539_645_7; 2], rtol = 5e-13);
+    xsref::assert_close(both_orders(hyp2f1)(input), [0.063_339_404_539_645_7; 2], 5e-13, input);
 }
 
 #[test]
