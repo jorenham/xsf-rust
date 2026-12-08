@@ -939,13 +939,24 @@ fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
     } else if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
         res
     } else {
-        let (f_m, f_n) = (sph_bessel_i_c64(n.wrapping_sub(1), z), sph_bessel_i_c64(n, z));
-        let jac = |f_m: C64, f_n: C64| f_m - f_n / z * c64(np1(n), 0.0);
-        // Unlike in xsf, unscale e^-|Re z| i_n'(z) where this overflows, or else divide first.
-        finite_or(f_m - c64(np1(n), 0.0) * f_n / z, || {
+        let m = n.wrapping_sub(1);
+        let (f_m, f_n) = (sph_bessel_i_c64(m, z), sph_bessel_i_c64(n, z));
+        let out = f_m - c64(np1(n), 0.0) * f_n / z;
+        // Unlike in xsf, unscale e^-|Re z| i_n'(z) where this overflows, or else use the real i_n'
+        // on the real axis, or else the finite parts of i_{n+1} + n i_n / z (DLMF 10.51.5).
+        finite_or(out, || {
             let ie = |k| sph_bessel_ie(k, z);
-            sph_bessel_i_unscale(z, || Some(jac(ie(n.wrapping_sub(1))?, ie(n)?)))
-                .or_else(|| Some(jac(f_m, f_n)).filter(|d| d.is_finite()))
+            let part = |p: f64, q: f64| if p.is_finite() { p } else { q };
+            sph_bessel_i_unscale(z, || Some(ie(m)? - ie(n)? / z * c64(np1(n), 0.0)))
+                .or_else(|| (z.im == 0.0).then(|| c64(sph_bessel_i_jac_f64(n, z.re), 0.0)))
+                .or_else(|| {
+                    // Off the real axis, a non-finite part of i_n spreads to both parts.
+                    let f_p = f_n
+                        .is_finite()
+                        .then(|| sph_bessel_i_c64(n.saturating_add(1), z))?;
+                    let d = f_p + f_n / z * c64(n as f64, 0.0);
+                    Some(c64(part(d.re, out.re), part(d.im, out.im)))
+                })
         })
     }
 }
