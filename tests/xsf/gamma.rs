@@ -342,7 +342,14 @@ fn test_gammainc_far_from_a() {
 fn test_gammainc_near_a() {
     // Gamma(a) overflows (Arb)
     xsref::assert_cases(gammainc, 1e-15, &[((8500.0, 5700.0), 1.042_548_211_016_812_4e-261)]);
-    xsref::assert_cases(gammaincc, 1e-15, &[((14_500.0, 18_900.0), 1.004_901_706_803_761_2e-244)]);
+    xsref::assert_cases(
+        gammaincc,
+        1e-15,
+        &[
+            ((14_500.0, 18_900.0), 1.004_901_706_803_761_2e-244),
+            ((1e17, 1.000_000_1e17), 8.979_463_233_539_416e-220), // a > 2^53
+        ],
+    );
 }
 
 #[test]
@@ -360,7 +367,7 @@ fn test_gammaincc_continued_fraction() {
         ],
     );
 
-    xsref::assert_cases(gammaincc, 1e-13, &[((1e16, 1.000_000_06e16), 9.865_883_538_909_2e-10)]);
+    xsref::assert_cases(gammaincc, 1e-15, &[((1e16, 1.000_000_06e16), 9.865_883_538_909_2e-10)]);
 }
 
 xsref::tests! {
