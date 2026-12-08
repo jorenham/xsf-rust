@@ -555,6 +555,9 @@ class Synthetic(unittest.TestCase):
             gap + bytes(1),
             table(ROWS)[:-1],
             table(ROWS) + bytes(1),
+            # a short header, and an unknown flag
+            table(ROWS)[:19],
+            b"XSFT" + struct.pack("<IIHHHH", 1, 0, 1, 1, 1, 8),
         ]
         for data in invalid:
             with self.subTest(data=data[8:]), self.assertRaises(ValueError):
