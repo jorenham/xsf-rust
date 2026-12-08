@@ -45,7 +45,7 @@ where
 pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     // Unlike in scipy, check the order before shifting: tiny noninteger orders round to integers.
     let x = z.into().re;
-    if T::REAL && x <= 0.0 && v.is_finite() && v != v.trunc() {
+    if T::REAL && x <= 0.0 && v != v.trunc() {
         // Unlike in scipy, take the limit of the leading term at x = ±0.
         return bessel_prime_zero(v, x, n).into();
     }
@@ -57,11 +57,12 @@ pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     res
 }
 
-/// The limit of `J_v^(n)(x)` and `I_v^(n)(x)` at `x = ±0` for noninteger `v`, from the leading
-/// term `x^(v-n) / (2^v Γ(v-n+1))` (DLMF 10.2.2, 10.25.2), and NaN for `x < 0`
+/// The right-hand limit of `J_v^(n)(x)` and `I_v^(n)(x)` at zero, for `x = ±0` and noninteger
+/// `v`, from the leading term `x^(v-n) / (2^v Γ(v-n+1))` (DLMF 10.2.2, 10.25.2), and NaN for
+/// `x < 0` or NaN `v`
 fn bessel_prime_zero(v: f64, x: f64, n: u32) -> f64 {
     let k = v.floor() - f64::from(n);
-    if x < 0.0 {
+    if x < 0.0 || v.is_nan() {
         f64::NAN
     } else if k >= 0.0 {
         0.0
@@ -98,7 +99,7 @@ fn bessel_j_prime_zero(v: f64, x: f64, n: u32) -> f64 {
 #[inline]
 pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     let x = z.into().re;
-    if T::REAL && x == 0.0 && v.is_finite() && v != v.trunc() {
+    if T::REAL && x == 0.0 && v != v.trunc() {
         // Unlike in scipy, take the limit of the dominant term of
         // (cos(vπ) J_v - J_-v) / sin(vπ) at x = ±0 (DLMF 10.2.3).
         let (c, s) = (cospi(v), sinpi(v));
@@ -125,7 +126,7 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
 #[inline]
 pub fn bessel_i_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     let x = z.into().re;
-    if T::REAL && x <= 0.0 && v.is_finite() && v != v.trunc() {
+    if T::REAL && x <= 0.0 && v != v.trunc() {
         // Unlike in scipy, take the limit of the leading term at x = ±0.
         return bessel_prime_zero(v, x, n).into();
     }
