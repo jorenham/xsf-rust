@@ -1293,6 +1293,15 @@ fn test_hypu_int_b() {
             ((-169.000_000_01, 14.0, 0.01), inf),
         ],
     );
+    // Arb; finite, where the recurrence in a overflows
+    xsref::assert_cases(
+        hypu,
+        1e-12,
+        &[
+            ((-168.104, 5.524, 0.492), -1.862_189_314_610_711_7e307),
+            ((-167.385, 4.531, 0.3), -1.253_675_434_922_292_5e305),
+        ],
+    );
 
     // Arb; still from `chgubi` (11 digits) if `chguit` overflows
     xsref::assert_cases(hypu, 1e-12, &[((150.0, 9.0, 0.1), 2.229_672_231_677_937e-250)]);

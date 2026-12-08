@@ -399,12 +399,13 @@ fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> ((f64, i32), f64, f64) {
     // cancel. They are recurred separately, to detect that, and so is a rounding error of each step
     // (as in `hypu_fwd_b`), and for the digits of the result also with an estimate of the rounding
     // of `coef(c)`.
-    let rec = |m: f64, u0: f64, u1: f64, id: f64| {
+    // (scaled down if `scaled`, and with whether |p| + |q| overflows)
+    let rec_scaled = |m: f64, u0: f64, u1: f64, id: f64, scaled: bool| {
         let (mut p0, mut p1) = (u0, 0.0);
         let (mut q0, mut q1) = (0.0, u1);
         let (mut e0, mut e1) = (0.0, 0.0);
         let (mut f0, mut f1) = (0.0, 0.0);
-        let (mut exp, mut overflows) = (0, false);
+        let mut exp = 0;
         // with the sign of the error so far, which it could cancel otherwise (e.g. after a step
         // that cancels)
         let add =
@@ -425,18 +426,24 @@ fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> ((f64, i32), f64, f64) {
             let coefs = ds * v0.abs() + dt * v1.abs();
             (f0, f1) = (add(s * f0 - t * f1, rounding + coefs, p0 + q0), f0);
             // scaled down (exactly) above SCALE, as U can overflow
-            if p0.abs().max(q0.abs()) > SCALE {
+            if scaled && p0.abs().max(q0.abs()) > SCALE {
                 let w = [p0, p1, q0, q1, e0, e1, f0, f1].map(|v| v / SCALE);
                 ([p0, p1, q0, q1, e0, e1, f0, f1], exp) = (w, exp + LOG2_SCALE);
             }
-            overflows |= exp > 0 && ldexp_f64(p0.abs().max(q0.abs()), exp).is_infinite();
         }
         let u = p0 + q0;
         let id = digits_left(id, p0, q0).min(error_digits(e0, u));
-        // (only an overflowing U if the terms overflow, as other methods do better for a finite U)
-        let kept = !overflows || ldexp_f64(u, exp).is_infinite();
-        (kept && p0.abs() + q0.abs() < REC_MAX_CANCEL * u.abs())
-            .then(|| ((u, exp), id, id.min(error_digits(f0, u))))
+        let result = (p0.abs() + q0.abs() < REC_MAX_CANCEL * u.abs())
+            .then(|| ((u, exp), id, id.min(error_digits(f0, u))));
+        (result, !(p0.abs() + q0.abs()).is_finite())
+    };
+    // Scaled down only if the terms overflow, and then only for an overflowing U, as other methods
+    // do better for a finite U
+    let rec = |m: f64, u0: f64, u1: f64, id: f64| match rec_scaled(m, u0, u1, id, false) {
+        (_, true) => rec_scaled(m, u0, u1, id, true)
+            .0
+            .filter(|&((u, e), _, _)| ldexp_f64(u, e).is_infinite()),
+        (result, false) => result,
     };
     let m = (1.0 - a).ceil();
     // (`chgu` calls this only for `a < 1`, and these start at `a >= 1`, so their `xsf_hypu` calls
