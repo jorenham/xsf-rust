@@ -5,12 +5,11 @@ python3 -m unittest discover -s tools -p 'test_diff*.py'
 
 import contextlib
 import io
-import tempfile
 import unittest
 from pathlib import Path
 
 import diff_coverage as d
-from test_check_loosened_tests import DIFF_CONFIG, Repo
+from test_check_loosened_tests import DIFF_CONFIG, Files, Repo
 
 DIFF = """\
 diff --git a/src/a.rs b/src/a.rs
@@ -71,49 +70,44 @@ class TestDiffCoverage(unittest.TestCase):
             d.src_hits(LCOV, Path("/other"), on_github=False)
         self.assertIn("no files in src/", stderr.getvalue())
 
+    def added(
+        self, before: Files, after: Files, *config: tuple[str, str], staged: bool = True
+    ) -> dict[str, dict[int, str]]:
+        repo = Repo(before)
+        self.addCleanup(repo.cleanup)
+        for key, value in config:
+            repo.git("config", key, value)
+        repo.stage(after)
+        if not staged:
+            repo.git("reset", "-q")
+        with contextlib.chdir(repo.root):
+            return d.added_lines(d.src_diff("HEAD"))
+
     def test_src_diff_renames(self) -> None:
-        git = d.git_text
-        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
-            git("init", "-q")
-            Path("src").mkdir()
-            Path("src/a.rs").write_text("".join(f"fn f{i}() {{}}\n" for i in range(9)))
-            git("add", "src")
-            tree = git("write-tree").strip()
-            git("mv", "src/a.rs", "src/b.rs")
-            with Path("src/b.rs").open("a") as fh:
-                fh.write("fn g() {}\n")
-            added = d.added_lines(d.src_diff(tree))
+        code = "".join(f"fn f{i}() {{}}\n" for i in range(9))
+        after: Files = {"src/a.rs": None, "src/b.rs": code + "fn g() {}\n"}
         # only the line added to the moved file
-        self.assertEqual(added, {"src/b.rs": {10: "fn g() {}"}})
+        self.assertEqual(
+            self.added({"src/a.rs": code}, after), {"src/b.rs": {10: "fn g() {}"}}
+        )
 
     def test_src_diff_paths(self) -> None:
-        git = d.git_text
         # a space before `b/`, a quoted path, and a context line between merged hunks
         paths = ["src/a b/c.rs", 'src/"d".rs']
-        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
-            git("init", "-q")
-            git("config", "diff.interHunkContext", "1")
-            Path("src/a b").mkdir(parents=True)
-            for path in paths:
-                Path(path).write_text("a\nb\nc\n")
-            git("add", "src")
-            tree = git("write-tree").strip()
-            for path in paths:
-                Path(path).write_text("A\nb\nC\n")
-            added = d.added_lines(d.src_diff(tree))
+        before: Files = dict.fromkeys(paths, "a\nb\nc\n")
+        after: Files = dict.fromkeys(paths, "A\nb\nC\n")
+        config = ("diff.interHunkContext", "1")
+        added = self.added(before, after, config, staged=False)
         self.assertEqual(added, {path: {1: "A", 3: "C"} for path in paths})
 
     def test_src_diff_config(self) -> None:
         # a bare CR, which is not a line break in a diff, and a CRLF
         after = "// a\r+b\nfn f() {}\nfn g() {}\r\n"
-        for key, value in DIFF_CONFIG:
-            with self.subTest(key):
-                repo = Repo({"src/a.rs": "fn f() {}\n"})
-                self.addCleanup(repo.cleanup)
-                repo.git("config", key, value)
-                repo.stage({"src/a.rs": after})
-                with contextlib.chdir(repo.root):
-                    added = d.added_lines(d.src_diff("HEAD"))
+        for config in DIFF_CONFIG:
+            with self.subTest(config[0]):
+                added = self.added(
+                    {"src/a.rs": "fn f() {}\n"}, {"src/a.rs": after}, config
+                )
                 self.assertEqual(added, {"src/a.rs": {1: "// a\r+b", 3: "fn g() {}"}})
 
     def test_escape(self) -> None:

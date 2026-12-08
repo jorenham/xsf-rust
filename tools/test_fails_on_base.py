@@ -26,9 +26,11 @@ def run(code: int, out: str = "") -> subprocess.CompletedProcess[str]:
 
 
 class FailsOnBase(unittest.TestCase):
-    def repo(self, before: Files, after: Files) -> Path:
+    def repo(self, before: Files, after: Files, *config: tuple[str, str]) -> Path:
         repo = Repo(before)
         self.addCleanup(repo.cleanup)
+        for key, value in config:
+            repo.git("config", key, value)
         repo.commit(after)
         return repo.root
 
@@ -67,14 +69,12 @@ class FailsOnBase(unittest.TestCase):
                 self.assertEqual(f.src_changed("HEAD~", "HEAD"), expected)
 
     def test_src_changed_diff_config(self) -> None:
-        for key, value in DIFF_CONFIG:
-            with self.subTest(key):
-                repo = Repo(BEFORE)
-                self.addCleanup(repo.cleanup)
-                repo.git("config", key, value)
-                repo.commit(AFTER)
-                with contextlib.chdir(repo.root):
-                    self.assertTrue(f.src_changed("HEAD~", "HEAD"))
+        for config in DIFF_CONFIG:
+            with (
+                self.subTest(config[0]),
+                contextlib.chdir(self.repo(BEFORE, AFTER, config)),
+            ):
+                self.assertTrue(f.src_changed("HEAD~", "HEAD"))
 
     def test_runs(self) -> None:
         for runs, status, expected in [
