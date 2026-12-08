@@ -1828,7 +1828,7 @@ fn real_bessel_j_override(v: f64, x: f64) -> Option<f64> {
     if v != v.floor() && x < 0.0 {
         Some(f64::NAN)
     } else if v != v.floor() && x == 0.0 {
-        // Unlike in xsf, the limit at x = ±0 of (x/2)^v / Γ(v + 1) (DLMF 10.2.2).
+        // Unlike in xsf, the right-hand limit of (x/2)^v / Γ(v + 1) at 0 (DLMF 10.2.2).
         Some(0.0_f64.powf(v) * gammasgn(v + 1.0))
     } else {
         let ax = x.abs();

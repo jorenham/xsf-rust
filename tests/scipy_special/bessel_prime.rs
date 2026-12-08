@@ -19,6 +19,7 @@ fn test_bessel_j_prime() {
             ((2.25, 0.0, 1), 0.0),
             ((-0.5, 0.0, 2), f64::INFINITY),
             ((-1.25, 0.0, 1), f64::INFINITY),
+            ((-1.5, -0.0, 2), f64::NEG_INFINITY),
         ],
     );
 }
