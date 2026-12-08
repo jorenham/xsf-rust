@@ -2332,6 +2332,8 @@ fn test_hyppfq_continuation() {
                 (&[0.9028, 3.911, 3.101, 8.233], &[-6.279, -1.681, -4.717], -1.0),
                 10_352_174.103_335_371,
             ),
+            // The geometric tail needs more terms than the first omitted state alone (Arb).
+            ((&[31.04, 7.25, 4.0, 3.0], &[4.25, 2.0, -1e-13], -0.8368), 311_371_588.714_895_07),
             // by `pfq_weniger`
             ((&[0.5, 1.25, 2.75, 3.5], &[3.25, 4.75, 1.75], -1.0), 0.839_958_420_055_184_8),
             (
@@ -2390,6 +2392,12 @@ fn test_hyppfq_continuation() {
             ),
         ],
     );
+    // The tiny lower parameter is outside the Euler recurrence's safe range.
+    assert_eq!(hyppfq([8.219, 8.2, 8.834], [1e-150, -6.885], -1.0), None);
+    // The geometric tail still exceeds the stopping threshold at the Euler work limit.
+    let a = [2.9, 0.0013, 0.0527, 97.8, -0.452, -2.35];
+    let b = [-0.284, -0.0504, -0.049, -6.23, 2.06];
+    assert_eq!(hyppfq(a, b, -1.0), None);
 }
 
 #[test]

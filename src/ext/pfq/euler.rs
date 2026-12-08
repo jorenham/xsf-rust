@@ -1,13 +1,11 @@
-//! Euler's expansion in w = z/(z-1), with the coefficient recurrence of DLMF 16.8.3.
-//! Write H(n) = prod (u)_n/(b)_n for the parameters other than a1. Successively multiply
-//! H(n) by (n+u_i)/(n+b_i), ending at H(n+1). Under the signed binomial transform,
-//! n becomes k(1-E⁻), and H(n+1) becomes f_k-f_{k+1}. Thus for each intermediate x
-//! and its increment d, (k+b_i)d = k d_old + (u_i-b_i)x, and f_{k+1} = -sum d.
-//! We include the weight (a1)_k w^k/k! in the states.
+//! Euler's expansion in w = z/(z-1), derived from the hypergeometric ODE (DLMF 16.8.3).
 
 use super::{Dd, Estimate, PFQ_DD_MAXITER, SeriesReal, ln_dd, pfq_settled, sort_descending};
 
+// Cover up to 8 operations per bound update, with a factor of two for outward rounding.
 const PAD: f64 = 1.0 + 16.0 * f64::EPSILON;
+// Five coefficient operations, one multiply, one add, and one allowance for higher orders.
+const STEP_ROUNDINGS: f64 = 5.0 + 1.0 + 1.0 + 1.0;
 
 #[derive(Clone, Copy, Default)]
 struct Ball<T>(T, f64);
@@ -21,11 +19,12 @@ impl<T: SeriesReal> Ball<T> {
     // an absolute allowance where the low word underflows.
     fn add_scaled(self, c: T, b: Self) -> Self {
         let term = c * b.0;
-        let noise = 8.0 * T::EPSILON * (self.0.abs_up() + term.abs_up());
+        let noise = STEP_ROUNDINGS * T::EPSILON * (self.0.abs_up() + term.abs_up());
         Self(self.0 + term, (self.1 + c.abs_up() * b.1 + noise + T::MIN_POSITIVE) * PAD)
     }
 }
 
+#[cold]
 pub(super) fn estimate(a: &mut [f64], b: &mut [f64], z: f64) -> Option<Estimate> {
     // The padded geometric tail ratio is at least w * PAD.
     if !(1.0 / (1.0 - PAD)..=-0.5).contains(&z) || b.is_empty() || a.len() != b.len() + 1 {
@@ -43,15 +42,20 @@ pub(super) fn estimate(a: &mut [f64], b: &mut [f64], z: f64) -> Option<Estimate>
     sort_descending(b);
     // The absolute majorant of the first two scaled terms is (1-z)^(-a1) times
     // 1+w(|a1|+|prod a/prod b|). It decreases with a1 since -ln(1-w) > w.
-    sum::<f64>(a, b, z, limit).or_else(|| sum::<Dd>(a, b, z, limit))
+    sum::<f64>(a, b, z, settled, limit).or_else(|| sum::<Dd>(a, b, z, settled, limit))
 }
 
 #[cold]
-fn sum<T: SeriesReal + Default>(a: &[f64], b: &[f64], z: f64, limit: usize) -> Option<Estimate> {
+fn sum<T: SeriesReal + Default>(
+    a: &[f64],
+    b: &[f64],
+    z: f64,
+    settled: f64,
+    limit: usize,
+) -> Option<Estimate> {
     let (&a1, u) = a.split_first()?;
     let real = T::from_f64;
     let w = real(-z) / (real(1.0) + -z);
-    let settled = pfq_settled(a, b);
     let pairs = || u.iter().zip(b).rev();
     let ratio = |k: f64| w * (real(a1) + k) / real(k + 1.0);
     let factors = |k: f64, u: f64, b: f64| {
@@ -61,6 +65,11 @@ fn sum<T: SeriesReal + Default>(a: &[f64], b: &[f64], z: f64, limit: usize) -> O
     let zero = Ball::<T>::default();
     let mut state = vec![zero; b.len()];
     let (mut history, mut sum) = (Vec::new(), 0.0);
+    // Write H(n) = prod (u)_n/(b)_n for the parameters other than a1. Successively multiply
+    // H(n) by (n+u_i)/(n+b_i), ending at H(n+1). Under the signed binomial transform,
+    // n becomes k(1-E⁻), and H(n+1) becomes f_k-f_{k+1}. Thus for each intermediate x
+    // and its increment d, (k+b_i)d = k d_old + (u_i-b_i)x, and f_{k+1} = -sum d.
+    // We include the weight (a1)_k w^k/k! in the states.
     for k in 0..limit {
         let k = k as f64;
         let mut x = state.iter().fold(zero, |s, &d| s.add_scaled(real(1.0), d));
@@ -81,7 +90,9 @@ fn sum<T: SeriesReal + Default>(a: &[f64], b: &[f64], z: f64, limit: usize) -> O
         let norm =
             state.iter().map(|d| d.size()).sum::<f64>() * (1.0 + b.len() as f64 * f64::EPSILON);
         norm.is_finite().then_some(())?;
-        if k <= settled || norm > f64::EPSILON * sum.abs() {
+        let tail_tol = f64::EPSILON * sum.abs();
+        // The undivided norm is a cheap lower bound on the geometric tail.
+        if k <= settled || norm > tail_tol {
             continue;
         }
         // In the unscaled step, |x| <= ||d_old||_1 + sum of the increments |d-d_old|
@@ -94,6 +105,9 @@ fn sum<T: SeriesReal + Default>(a: &[f64], b: &[f64], z: f64, limit: usize) -> O
             continue;
         }
         let mut error = norm / (1.0 - rho);
+        if error > tail_tol {
+            continue;
+        }
         // Sum the finite prefix backwards. A local adjoint residual contributes at most
         // its size times the enclosed magnitude of the corresponding forward state.
         let mut g = vec![real(0.0); b.len()];
@@ -117,12 +131,15 @@ fn sum<T: SeriesReal + Default>(a: &[f64], b: &[f64], z: f64, limit: usize) -> O
                 noise += g.abs_up() + value.abs_up();
                 *g = *g - value;
             }
-            error =
-                (error + mag * (8.0 * T::EPSILON * noise + T::MIN_POSITIVE * b.len() as f64)) * PAD;
+            // Each adjoint residual has the same coefficient, multiply, and add budget.
+            error = (error
+                + mag * (STEP_ROUNDINGS * T::EPSILON * noise + T::MIN_POSITIVE * b.len() as f64))
+                * PAD;
         }
         let m = value.to_f64();
         m.is_normal().then_some(())?;
         let y = crate::ext::exp_rounded_times(-a1 * ln_dd(Dd::ONE - z), Dd::new(m));
+        // Allow one epsilon each for rounding the sum and applying the prefactor.
         let y = Estimate::rounded(y, error / m.abs() + 2.0 * f64::EPSILON);
         return (y.is_accurate() && y.y.mul_add(y.err, y.y).is_finite()).then_some(y);
     }

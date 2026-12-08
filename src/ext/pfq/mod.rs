@@ -929,10 +929,10 @@ fn pfq_limit(a: &[f64], b: &[f64], z: f64, degree: f64) -> Option<f64> {
 /// - for $p > q + 1$ and $z < 0$ where its Borel sum can't be computed accurately, e.g. for some
 ///   $\abs z \lesssim 1$ and $\abs{a_i} \gtrsim 10$, or $a_i$ that are nearly equal or differ
 ///   by integers, and where it underflows;
-/// - for the other $p \le q + 1$ where it can't be computed accurately, as for [`hyp3f2`](crate::hyp3f2) if
-///   $p = q + 1$ (except that convergent series at and near $z = 1$, and values at $z \le -1/2$,
-///   can be finite here where `hyp3f2` is NaN), for [`hyp2f2`] if $p = q$, and for [`hyp1f2`] if
-///   $p < q$;
+/// - for the other $p \le q + 1$ where it can't be computed accurately, as for
+///   [`hyp3f2`](crate::hyp3f2) if $p = q + 1$ (though `hyppfq` can be finite on the negative
+///   real axis and at or near $z = 1$ where `hyp3f2` is NaN), for [`hyp2f2`] if $p = q$, and
+///   for [`hyp1f2`] if $p < q$;
 /// - for the other infinite arguments, unless $p \le 2$ and $q \le 1$ where the function in the
 ///   table has a limit there.
 ///
