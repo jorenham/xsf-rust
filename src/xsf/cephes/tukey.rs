@@ -76,7 +76,7 @@ pub(crate) fn tukeylambdacdf(x: f64, lmbda: f64) -> f64 {
             } else {
                 // Unlike in xsf, preserve small p when evaluating (1 - p)^λ.
                 let numerator = power - log_power.exp();
-                if x.is_subnormal() {
+                if x.is_subnormal() && (x * lmbda).is_normal() {
                     // Unlike in xsf, compare without dividing by λ, as x is subnormal.
                     (numerator * lmbda.signum(), x * lmbda.abs())
                 } else {

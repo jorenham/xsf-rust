@@ -912,6 +912,7 @@ fn test_tukeylambdacdf_small_p_or_lambda() {
         (-5e-324, 1e308, 3.524_386_327_921_519e-307, 1e-14),
         (-1e-323, 1e300, 5.297_139_684_260_761e-299, 1e-14),
         (-1e-315, 1e308, 1.611_809_565_247_663_6e-307, 1e-14),
+        (-5e-324, 1_064.064_150_998_135_6, 0.499_755_859_375, 1e-14),
     ] {
         xsref::assert_close(xsf::tukeylambdacdf(x, lambda), expected, tol, (x, lambda));
     }
