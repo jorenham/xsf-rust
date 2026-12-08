@@ -59,6 +59,7 @@ from xsft import (
     SCALES,
     STATUS,
     VERSION,
+    layout,
     row_width,
 )
 
@@ -196,10 +197,12 @@ class Baseline(NamedTuple):
 
 def read_baseline(path: Path) -> Baseline:
     data = path.read_bytes()
-    magic, version, n_rows, n_in, n_out, n_tol, flags = HEADER.unpack_from(data)
-    assert (magic, version, flags) == (MAGIC, VERSION, 0), (
-        f"{path} is not xsref's table"
-    )
+    try:
+        n_rows, n_in, n_out, n_tol, flags = layout(data)
+    except ValueError as e:
+        msg = f"{path}: {e}"
+        raise ValueError(msg) from e
+    assert flags == 0, f"{path} is not xsref's table"
     width = 8 * (n_in + n_out + n_tol)
     body = data[HEADER.size :]
     rows = [body[r * width : (r + 1) * width] for r in range(n_rows)]
@@ -214,24 +217,17 @@ def computed_inputs(
         return set()
     data = path.read_bytes()
     invalid = f"{path}: invalid existing table"
-    require(len(data) >= HEADER.size, invalid)
-    magic, version, n_rows, n_in, n_out, n_tol, flags = HEADER.unpack_from(data)
+    try:
+        n_rows, n_in, n_out, n_tol, flags = layout(data)
+    except ValueError as e:
+        raise Problem(invalid) from e
     require(
-        (magic, version) == (MAGIC, VERSION)
-        and flags & ~(STATUS | SCALES | RULES) == 0
-        and (not flags & RULES or flags & STATUS)
-        and n_rows > 0
+        n_rows > 0
         and (n_in, n_out, n_tol) == (baseline.n_in, baseline.n_out, baseline.n_tol),
         invalid,
     )
     width = 8 * row_width(n_in, n_out, n_tol, flags)
     statuses = data[HEADER.size + n_rows * (width + 1) :]
-    require(
-        len(data)
-        == HEADER.size + n_rows * (width + 1 + (n_tol if flags & STATUS else 0))
-        and set(statuses) <= {LEGACY, COMPUTED, CONVENTION, GAP},
-        invalid,
-    )
     if not flags & STATUS:
         return set()
     computed = set()

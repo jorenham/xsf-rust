@@ -46,10 +46,8 @@ from tables.xsft import (
     GAP,
     HEADER,
     LEGACY,
-    MAGIC,
-    RULES,
     SCALES,
-    STATUS,
+    layout,
     row_width,
 )
 
@@ -266,18 +264,9 @@ def parse_table(data: bytes) -> dict[bytes, list[Output]]:
 
     The format is described in `tests/data/xsref/README.md`.
     """
-    if data[:4] != MAGIC:
-        msg = "not an xsref table"
-        raise ValueError(msg)
-    _, _, n_rows, n_in, n_out, n_tol, flags = HEADER.unpack_from(data)
-    has_status, scaled, ruled = (bool(flags & bit) for bit in (STATUS, SCALES, RULES))
+    n_rows, n_in, n_out, n_tol, flags = layout(data)
+    scaled = flags & SCALES != 0
     width = row_width(n_in, n_out, n_tol, flags)
-    # like the reader of the tables, which rejects other lengths and rules without statuses
-    if (ruled and not has_status) or len(data) != HEADER.size + n_rows * (
-        8 * width + 1 + n_tol * has_status
-    ):
-        msg = "invalid xsref table"
-        raise ValueError(msg)
     values = struct.unpack_from(f"<{n_rows * width}d", data, HEADER.size)
     # without statuses, the outputs are legacy ones
     statuses = data[HEADER.size + 8 * n_rows * width + n_rows :] or bytes(
