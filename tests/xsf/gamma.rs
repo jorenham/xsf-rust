@@ -219,6 +219,15 @@ fn test_gammainc_tiny_a() {
 }
 
 #[test]
+fn test_gdtr_rate_product_underflow() {
+    // Arb
+    let cases = [((1e-100, 0.02, 1e-240), 1.602_773_406_801_394_7e-7)];
+    xsref::assert_cases(|(a, b, x)| xsf::gdtr(a, b, x), 1e-15, &cases);
+    let cases = [((1e-100, 0.02, 1e-240), 0.999_999_839_722_659_3)];
+    xsref::assert_cases(|(a, b, x)| xsf::gdtrc(a, b, x), 1e-15, &cases);
+}
+
+#[test]
 fn test_gdtrc_rate_product() {
     // 256-bit Arb
     xsref::assert_cases(

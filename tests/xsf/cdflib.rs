@@ -20,6 +20,9 @@ fn test_gdtria_gdtrix() {
     xsref::assert_cases(gdtria, 1e-7, &[((0.5, 2.0, 3.0), 0.559_448_996_672_220_4)]);
     xsref::assert_cases(gdtrix, 1e-7, &[((1.5, 2.5, 0.25), 0.891_534_269_810_721_3)]);
     xsref::assert_cases(gdtria, 0.0, &[((0.0, 0.0, 1.0), 0.0)]);
+    // Arb, where the root of `gammaincinv` underflows
+    xsref::assert_cases(gdtria, 1e-15, &[((1e-7, 0.02, 1e-100), 5.706_812_442_247_335e-251)]);
+    xsref::assert_cases(gdtrix, 1e-15, &[((1e-100, 0.02, 1e-7), 5.706_812_442_247_335e-251)]);
     xsref::assert_nan(gdtria, &[(0.0, 0.0, f64::INFINITY), (0.5, 1.0, 0.0)]);
     xsref::assert_nan(gdtrix, &[(0.0, 0.0, 0.5), (f64::INFINITY, 1.0, 0.5)]);
 }

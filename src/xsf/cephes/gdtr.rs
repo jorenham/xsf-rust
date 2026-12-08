@@ -7,6 +7,8 @@
 
 use super::dd_real::two_prod_split;
 use super::igam::{igam_value_fac, igam_with_fac, igamc_with_fac};
+use super::lgam1p;
+use crate::ext::{exp_rounded, ln_dd};
 use crate::utils::pow2;
 
 // Unlike in xsf, correct for rounding of the rate product.
@@ -16,6 +18,16 @@ fn gamma_dist<const UPPER: bool>(a: f64, b: f64, x: f64) -> f64 {
         return f64::NAN;
     }
     let t = a * x;
+    // Unlike in xsf, use P(b, t) = t^b / Γ(b + 1) where t underflows (DLMF 8.7.1). For b >= 1,
+    // P(b, t) <= t underflows too.
+    if t < f64::MIN_POSITIVE && a > 0.0 && x > 0.0 && b > 0.0 && b < 1.0 {
+        let ln_p = (ln_dd(a) + ln_dd(x)) * b - lgam1p(b);
+        return if UPPER {
+            -ln_p.hi.exp_m1()
+        } else {
+            exp_rounded(ln_p)
+        };
+    }
     let dx = move || {
         // The lowest product bit is 2^(-2*(484+52)), and high products are at most 2^1022.
         let split_range = pow2(-484).to_bits()..pow2(511).to_bits();
