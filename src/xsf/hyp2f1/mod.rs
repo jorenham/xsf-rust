@@ -790,6 +790,14 @@ fn tail_bound((params, w_abs): Regrowth, k: u64, terms: [C64; 2]) -> f64 {
     tail(params[0], terms[0]) + tail(params[1], terms[1])
 }
 
+/// How `series_eval_pairs` ended: at its last small term, at an earlier one (with its own sum and
+/// cancellation), or at the term limit
+enum SumEnd {
+    Converged,
+    Early(Cancelled),
+    Exhausted,
+}
+
 /// `series_eval_cancellation` of the sums of the pairs of terms, but with both their norms in the
 /// cancellation if `pairs`, where a small term k ends the sum only past the growth of the series
 /// in `regrowth`, or if it is the first and bounds a negligible tail. Return the sum at an earlier
@@ -801,7 +809,7 @@ fn series_eval_pairs(
     mut g: impl FnMut() -> (C64, C64),
     pairs: bool,
     regrowth: Option<Regrowth>,
-) -> (Cancelled, f64, bool) {
+) -> (Cancelled, f64, SumEnd) {
     let head = regrowth.map_or(0, growth_end);
     let (mut sum, mut abs_sum, mut early) = (C64::ZERO, 0.0, None::<Cancelled>);
     for k in 0..HYP2F1_MAXITER {
@@ -828,14 +836,14 @@ fn series_eval_pairs(
             let bounded = |r| series_term_small(tail_bound(r, k, [first, second]), sum, HYP2F1_EPS);
             if k >= head || (early.is_none() && regrowth.is_some_and(bounded)) {
                 let Some(early) = early else {
-                    return (result, 0.0, false);
+                    return (result, 0.0, SumEnd::Converged);
                 };
                 let roundoff = f64::EPSILON * abs_sum;
                 if (sum - early.value).norm() > 2.0 * roundoff {
-                    return (result, (k + 1) as f64 * roundoff, false);
+                    return (result, (k + 1) as f64 * roundoff, SumEnd::Converged);
                 }
                 result.value = early.value;
-                return (result, 0.0, false);
+                return (result, 0.0, SumEnd::Early(early));
             }
             early.get_or_insert(result);
         }
@@ -844,7 +852,7 @@ fn series_eval_pairs(
         value: C64::NAN,
         cancellation: f64::INFINITY,
     });
-    (result, 0.0, true)
+    (result, 0.0, SumEnd::Exhausted)
 }
 
 /// `series_eval_cancellation`, and the estimated relative size of the omitted tail, a geometric
@@ -3442,7 +3450,7 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let ga = four_gammas(c, b - a, b, ca);
     let gb = four_gammas(c, a - b, a, cb);
     let g = hyp2f1_transform2_generator(a, b, c, w, [pow(-a) * ga, pow(-b) * gb]);
-    let (unpaired, regrowth_error, exhausted) = series_eval_pairs(g, near, Some(regrowth));
+    let (unpaired, regrowth_error, end) = series_eval_pairs(g, near, Some(regrowth));
     // Unlike in xsf, try pole pairing when the unpaired sum is lossy.
     let mut series = hyp2f1_transform2_pick(unpaired, || {
         hyp2f1_transform2_near_integer((a, c - a), (b, c - b), Dd::new(a) - b, c, z)
@@ -3498,8 +3506,13 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let value = if series.is_lossy() {
         let continued = series
             .worth_continuing(z)
-            .then(|| hyp2f1_continuation(a, b, c, z, estimate))
-            .flatten();
+            .then(|| hyp2f1_continuation_estimate(a, b, c, z, estimate))
+            .flatten()
+            .map(|f| match end {
+                // Keep a well-conditioned earlier sum unless the continuation resolves the change.
+                SumEnd::Early(early) if !early.is_lossy() => f.keep_if_close(early.value),
+                _ => f.value,
+            });
         continued.unwrap_or_else(|| {
             if euler {
                 return series.value;
@@ -3523,7 +3536,7 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let w = 1.0 - z;
     let value = hyp2f1_near_balance_retry(a, b, c, w, value, series.cancellation, z.re > 1.0);
     // Unlike in xsf, check an exhausted or lossy partial sum with the convergent 1 - z connection.
-    if (exhausted || unpaired.is_lossy())
+    if (matches!(end, SumEnd::Exhausted) || unpaired.is_lossy())
         && value == unpaired.value
         && w.norm() < 1.0
         && let Some(check) = hyp2f1_transform1_offset::<false>([a, b, c], w)
