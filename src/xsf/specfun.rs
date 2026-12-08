@@ -361,28 +361,24 @@ pub fn hypu(a: f64, b: f64, x: f64) -> f64 {
 }
 
 /// `U(a, b, x)` for `a < 1` and `b > a` by the backward recurrence in `a` (DLMF 13.3.7), from
-/// `a + m` in `[1, 2)` (or `a + j` nearest 0, see below), as `(u, e)` for `u 2^e`, with its
-/// estimated (fractional) number of digits as `chgu` compares it and for the result; NaN if a
-/// (heuristic) check finds that the recurrence is ill-conditioned; for small `a` by `hypu_sum_b`,
-/// unless that cancels
-///
-/// `chgu` calls this only for `a < 1`, and the starting values have `a >= 1`, so their `xsf_hypu`
-/// (i.e. `chgu`) calls don't come back here (or only once, if `a + m` rounds to just below 1). A
-/// start `a + j` in `(-0.5, 0.5]` comes back here, but doesn't start near 0 again.
+/// `a + m` in `[1, 2)` (or `a + j` nearest 0, see below), as `((u, e), id, id_result)` for the
+/// value `u 2^e` and its estimated (fractional) number of digits, `id` as `chgu` compares it and
+/// `id_result` for the result; NaN if a (heuristic) check finds that the recurrence is
+/// ill-conditioned; for small `a` by `hypu_sum_b`, unless that cancels
 ///
 /// Unlike in xsf, `a + a_lo` (for `b < 1`, `a - b + 1 + a_lo`) is the value before rounding.
 fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> ((f64, i32), f64, f64) {
     if b < 1.0 {
         // DLMF 13.2.40; the recurrence is better behaved for b >= 1
         let ((u, e), id, id_result) = hypu_rec(a - b + 1.0, a_lo, 2.0 - b, x);
-        // (NaN if U(a - b + 1, 2 - b, x) overflows, as x^(1 - b) can scale it back)
+        // (NaN if `ldexp` overflows for `e != 0`, as x^(1 - b) can bring U back into range)
         let u = ldexp_f64(u, e);
         let u = if u.is_infinite() && e != 0 {
             f64::NAN
         } else {
-            u
+            x.powf(1.0 - b) * u
         };
-        return ((x.powf(1.0 - b) * u, 0), id, id_result);
+        return ((u, 0), id, id_result);
     }
     // the digits for the result, at most `ID_MIN`, as these estimates are not bounds
     let capped = |id: f64| id.min(f64::from(hyperg::ID_MIN));
@@ -408,7 +404,7 @@ fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> ((f64, i32), f64, f64) {
         let (mut q0, mut q1) = (0.0, u1);
         let (mut e0, mut e1) = (0.0, 0.0);
         let (mut f0, mut f1) = (0.0, 0.0);
-        let mut exp = 0;
+        let (mut exp, mut overflows) = (0, false);
         // with the sign of the error so far, which it could cancel otherwise (e.g. after a step
         // that cancels)
         let add =
@@ -433,13 +429,18 @@ fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> ((f64, i32), f64, f64) {
                 let w = [p0, p1, q0, q1, e0, e1, f0, f1].map(|v| v / SCALE);
                 ([p0, p1, q0, q1, e0, e1, f0, f1], exp) = (w, exp + LOG2_SCALE);
             }
+            overflows |= exp > 0 && ldexp_f64(p0.abs().max(q0.abs()), exp).is_infinite();
         }
         let u = p0 + q0;
         let id = digits_left(id, p0, q0).min(error_digits(e0, u));
-        (p0.abs() + q0.abs() < REC_MAX_CANCEL * u.abs())
+        // (only an overflowing U if the terms overflow, as other methods do better for a finite U)
+        let kept = !overflows || ldexp_f64(u, exp).is_infinite();
+        (kept && p0.abs() + q0.abs() < REC_MAX_CANCEL * u.abs())
             .then(|| ((u, exp), id, id.min(error_digits(f0, u))))
     };
     let m = (1.0 - a).ceil();
+    // (`chgu` calls this only for `a < 1`, and these start at `a >= 1`, so their `xsf_hypu` calls
+    // don't come back here, or only once, if `a + m` rounds to just below 1)
     let ((u0, id0, _), (u1, id1, _)) =
         (xsf_hypu_digits(a + m + a_lo, b, x), xsf_hypu_digits(a + m + 1.0 + a_lo, b, x));
     // the starting values are taken to have 15 digits, but for the result have `id0` and `id1`
@@ -465,6 +466,7 @@ fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> ((f64, i32), f64, f64) {
             cancel = f.abs().max(g.abs()) / v0.abs();
         }
         if cancel > REC_MAX_CANCEL {
+            // (this comes back here, but doesn't start near 0 again)
             let (v, id, _) = xsf_hypu_digits(a + j + a_lo, b, x);
             let near_0 = rec(j, v, v1, f64::from(id.min(15)));
             if near_0.is_some_and(|(_, id, _)| best.is_none_or(|(_, id_best, _)| id > id_best)) {

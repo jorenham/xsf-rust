@@ -3056,8 +3056,14 @@ pub(crate) fn chgu(
         let failed = id < ID_MIN || !hu.is_finite();
         let near_1 = (b - 1.0).abs() < NEAR_1_DD && id0 == id1 && hu0.is_finite();
         if (!bn || failed && id0 < ID_MIN) && a > -1000.0 {
-            let ((u, e), id_rec, id_result) = super::hypu_rec(a, d, b, x);
-            let (u, id_rec) = (ldexp_f64(u, e), id_rec as i32);
+            let ((m, e), id_rec, id_result) = super::hypu_rec(a, d, b, x);
+            let (mut u, mut id_rec) = (ldexp_f64(m, e), id_rec as i32);
+            // (an overflow only if it stays one with an error of 10^(1 - id_rec), as in step 3)
+            if u.is_infinite() && m.is_finite() {
+                let bound = m.abs() * (1.0 - 10f64.powi(1 - id_rec));
+                let certain = ldexp_f64(bound, e) == f64::INFINITY;
+                (u, id_rec) = (if certain { u } else { f64::NAN }, id_rec.max(ID_ACCEPT));
+            }
             if !u.is_nan() && (!bn || !hu.is_finite() || id_rec > id) && (!near_1 || id_rec > id0) {
                 // (at most `ID_MIN`, as the estimate of the recurrence in a is not a bound)
                 (hu, id, id_rec_result) = (u, id_rec.min(ID_MIN), Some(id_result as i32));
