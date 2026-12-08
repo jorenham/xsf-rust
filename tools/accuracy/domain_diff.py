@@ -778,17 +778,8 @@ def shard(s: str) -> tuple[int, int]:
 
 
 def affected_names(base: str, head: str | None) -> set[str]:
-    # Keep these paths in sync with .github/workflows/domain-diff.yml.
-    paths = (
-        "src",
-        "Cargo.toml",
-        "Cargo.lock",
-        "build.rs",
-        "tools/accuracy/Cargo.toml",
-        "tools/accuracy/Cargo.lock",
-        "tools/accuracy/src",
-        "tools/accuracy/build.rs",
-    )
+    # Also read by .github/workflows/domain-diff.yml
+    paths = (accuracy.HERE / "build-inputs.txt").read_text().splitlines()
     # Include both sides of renames and untracked files in the working tree.
     git = ["git", "-C", str(accuracy.ROOT)]
     revs = [base, head] if head else [base]
