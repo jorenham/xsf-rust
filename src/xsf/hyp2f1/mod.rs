@@ -3022,17 +3022,30 @@ fn hyp2f1_transform1_offset<const DD: bool>(
         power.norm().is_normal().then_some(())?;
         ((g, err), power, exponent + f64::from(e))
     };
-    let second = offset_series_or_pfaff::<DD>([c - a, c - b, -d], w, second, power, pfaff)?;
+    let series = offset_series_or_pfaff::<DD>([c - a, c - b, -d], w, second, power, pfaff)?;
     let second = Estimate {
         value: ScaledC64 {
-            mantissa: second.value,
+            mantissa: series.value,
             exponent,
         }
         .to_c64(),
-        error: ldexp_sat(second.error, exponent),
+        error: ldexp_sat(series.error, exponent),
     };
     let first = offset_series_or_pfaff::<DD>([a, b, d], w, first.to_f64(), 1.0, pfaff)?;
-    Some(first + second).filter(Estimate::accurate)
+    let sum = first + second;
+    if sum.value.is_finite() {
+        return Some(sum).filter(Estimate::accurate);
+    }
+    // Unlike in xsf, keep an overflowing sum whose components are accurate, summed at a safe scale.
+    let scale = exponent.max(0.0) + 1.0;
+    let error = ldexp_sat(series.error, exponent - scale) + ldexp_sat(first.error, -scale);
+    let part = |s: f64, f: f64| {
+        let y = ldexp_sat(s, exponent - scale) + ldexp_sat(f, -scale);
+        (error <= pow2(-26) * y.abs()).then(|| ldexp_sat(y, scale))
+    };
+    let re = part(series.value.re, first.value.re)?;
+    let value = c64(re, part(series.value.im, first.value.im)?);
+    Some(Estimate { value, ..sum })
 }
 
 fn near_integer_connection(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C64> {
@@ -3518,11 +3531,8 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
         })
     {
         // Keep the real part of the limit where its estimate is more accurate.
-        let re = if !value.re.is_nan() && selected.error < check.error {
-            value.re
-        } else {
-            check.value.re
-        };
+        let keep = !value.re.is_nan() && check.value.re.is_finite() && selected.error < check.error;
+        let re = if keep { value.re } else { check.value.re };
         return c64(re, check.value.im);
     }
     // Unlike in xsf, retry the logarithmic series at exact balance to the right of one.
@@ -3639,16 +3649,19 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // Unlike in xsf, also try the paired 1 - z series if the 1/z series cancel.
     let w = 1.0 - z;
     let value = hyp2f1_near_balance_retry(a, b, c, w, value, series.cancellation, z.re > 1.0);
-    // Unlike in xsf, check an exhausted or lossy sum with the 1 - z connection (DLMF 15.8.4),
-    // and its Pfaff forms if the sum is exhausted or continued.
+    // Unlike in xsf, check an exhausted (even if retried) or lossy sum with the 1 - z connection
+    // (DLMF 15.8.4), and its Pfaff forms if the sum is exhausted or continued. Keep an overflow.
     let exhausted = matches!(end, SumEnd::Exhausted);
     let pfaff = exhausted || unpaired.is_continued();
-    if (exhausted || unpaired.is_lossy())
-        && value == unpaired.value
+    if (exhausted || (unpaired.is_lossy() && value == unpaired.value))
         && w.norm() < 1.0
         && let Some(check) = hyp2f1_transform1_offset::<false>([a, b, c], w, pfaff)
     {
-        return check.keep_if_close(value);
+        return if check.value.is_finite() {
+            check.keep_if_close(value)
+        } else {
+            check.value
+        };
     }
     value
 }

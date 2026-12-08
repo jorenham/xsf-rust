@@ -6400,3 +6400,24 @@ fn test_hyp2f1_c64_inverse_exhausted_sum() {
         ],
     );
 }
+
+#[test]
+fn test_hyp2f1_c64_inverse_exhausted_overflow() {
+    // Arb at the binary64 inputs, where the 1/z sum runs out of terms (#3372).
+    xsref::assert_cases(
+        hyp2f1_parts,
+        1e-13,
+        &[
+            (
+                (-7.319, 112.0, -37.56, c64(1.102, 0.1218)),
+                [2.736_518_837_377_557e138, -1.959_578_339_475_359e138],
+            ),
+            ((0.5162, 816.7, 84.93, c64(1.236, -0.08868)), [f64::NEG_INFINITY, f64::NEG_INFINITY]),
+            ((0.1418, 963.2, 29.79, c64(1.251, 0.08716)), [f64::INFINITY, f64::NEG_INFINITY]),
+            (
+                (-280.25, 645.2, -80.9, c64(1.156, 1e-4)),
+                [-1.525_234_311_257_859_8e308, 1.430_076_221_520_412_7e308],
+            ),
+        ],
+    );
+}
