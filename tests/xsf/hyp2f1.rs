@@ -5248,23 +5248,28 @@ fn test_hyp2f1_f64_x_gt_1_near_neg_int_principal() {
 fn test_hyp2f1_f64_cut_excess_sign() {
     let a = -1.0 + f64::EPSILON / 2.0;
     let c = 2.0 / f64::EPSILON;
-    let b = c + 2.0;
-    let actual = [xsf::hyp2f1(a, b, c, 3.0), xsf::hyp2f1(b, a, c, 3.0)];
-    np_assert_allclose!(actual, [-2.000_000_000_000_000_4; 2], rtol = f64::EPSILON); // Re(Arb)
+    let input = (a, c + 2.0, c, 3.0);
+    // Re(Arb)
+    let expected = [-2.000_000_000_000_000_4; 2];
+    xsref::assert_close(both_orders(hyp2f1)(input), expected, f64::EPSILON, input);
 }
 
 #[test]
 fn test_hyp2f1_f64_x_gt_1_rounded_euler_near_pole() {
     // c - a rounds to an integer. References: Re(Arb).
     let c = -2.0 - 2.0 * f64::EPSILON;
-    for (a, b, x, expected) in [
-        (8.0, -1.0 - 2.0_f64.powi(-45), 1.001, 2.563_200_000_001_921e29),
-        (2.0, -1.0 - 4.0 * f64::EPSILON, 1.0 + 8.0 * f64::EPSILON, 3.568_119_231_764_857e44),
-        (2.0, -6.0 + 2.0_f64.powi(-47), 2.0, -1.080_863_910_568_913e19),
-    ] {
-        let actual = [xsf::hyp2f1(a, b, c, x), xsf::hyp2f1(b, a, c, x)];
-        np_assert_allclose!(actual, [expected; 2], rtol = 5e-14);
-    }
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        5e-14,
+        &[
+            ((8.0, -1.0 - 2.0_f64.powi(-45), c, 1.001), [2.563_200_000_001_921e29; 2]),
+            (
+                (2.0, -1.0 - 4.0 * f64::EPSILON, c, 1.0 + 8.0 * f64::EPSILON),
+                [3.568_119_231_764_857e44; 2],
+            ),
+            ((2.0, -6.0 + 2.0_f64.powi(-47), c, 2.0), [-1.080_863_910_568_913e19; 2]),
+        ],
+    );
 }
 
 #[test]
@@ -5281,11 +5286,15 @@ fn test_hyp2f1_f64_cut_near_pole_subnormal_upper() {
 fn test_hyp2f1_f64_cut_near_pole_huge_x() {
     let b = -1.0 - f64::EPSILON;
     let c = -1.0 + f64::EPSILON / 2.0;
-    let expected = 1.500_000_000_000_236_5e308; // Re(Arb)
-    for (a, b) in [(1.0, b), (b, 1.0)] {
-        assert!((xsf::hyp2f1(a, b, c, 5e307) / expected - 1.0).abs() < 5e-14);
-        assert_eq!(xsf::hyp2f1(a, b, c, 1e308), f64::INFINITY);
-    }
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        5e-14,
+        &[
+            // Re(Arb)
+            ((1.0, b, c, 5e307), [1.500_000_000_000_236_5e308; 2]),
+            ((1.0, b, c, 1e308), [f64::INFINITY; 2]),
+        ],
+    );
 }
 
 #[test]
@@ -5311,51 +5320,59 @@ fn test_hyp2f1_f64_c_eq_b_large_exponent() {
 #[test]
 fn test_hyp2f1_f64_c_eq_b_x_lt_minus_1() {
     // for c = b, (1 - x)^-a (DLMF 15.4.6), in either order of a and b; references: Arb
-    let args = [
-        (-20.0, -15.5, -2.0, 3_486_784_401.0),
-        (-20.0, -11.5, -1.796_264_745_767_867, 854_212_153.609_603_8),
-        (-40.0, -0.5, -3.5, 1.344_313_472_276_061_7e26),
-        // (not inf for a tiny `a`)
-        (-1e-15, 5.0, -1.5, 1.000_000_000_000_000_9),
-        (-1e-14, 5.0, -10.0, 1.000_000_000_000_024),
-        (-1e-15, 2.5, -1e5, 1.000_000_000_000_011_5),
-    ];
-    for (a, b, x, expected) in args {
-        let actual = [xsf::hyp2f1(a, b, b, x), xsf::hyp2f1(b, a, b, x)];
-        np_assert_allclose!(actual, [expected; 2], rtol = 1e-15);
-    }
-    // correctly rounded, also if `1 - x` rounds, or near a halfway point (Arb:
-    // 2.068_550_481_565_191_884_6e-17, 3.162_277_660_168_390_719_0e-25 and
-    // 1.216_544_397_990_848_077_5e26, 0.4986 ulp from the result)
-    let args = [
-        (34.968_75, 5.0, -2.0, 2.068_550_481_565_192e-17),
-        (0.7, 5.0, -1e35, 3.162_277_660_168_390_6e-25),
-        (-4.997_835_996_417_962, -15.960_328_640_065_548, -165_684.5, 1.216_544_397_990_848_2e26),
-    ];
-    for (a, b, x, expected) in args {
-        let actual = [xsf::hyp2f1(a, b, b, x), xsf::hyp2f1(b, a, b, x)];
-        assert_eq!(actual, [expected; 2]);
-    }
-    // the smallest subnormal (Arb: 2.470_328_229_206_232_833_8e-324, just above half of it)
-    let (a, b, x) = (302.149_535_879_118_96, 5.0, -10.776_516_745_244_6);
-    for actual in [xsf::hyp2f1(a, b, b, x), xsf::hyp2f1(b, a, b, x)] {
-        assert_eq!(actual.to_bits(), 1);
-    }
+    let c_eq_b = |(a, b, x): (f64, f64, f64)| both_orders(hyp2f1)((a, b, b, x));
+    xsref::assert_cases(
+        c_eq_b,
+        1e-15,
+        &[
+            ((-20.0, -15.5, -2.0), [3_486_784_401.0; 2]),
+            ((-20.0, -11.5, -1.796_264_745_767_867), [854_212_153.609_603_8; 2]),
+            ((-40.0, -0.5, -3.5), [1.344_313_472_276_061_7e26; 2]),
+            // (not inf for a tiny `a`)
+            ((-1e-15, 5.0, -1.5), [1.000_000_000_000_000_9; 2]),
+            ((-1e-14, 5.0, -10.0), [1.000_000_000_000_024; 2]),
+            ((-1e-15, 2.5, -1e5), [1.000_000_000_000_011_5; 2]),
+        ],
+    );
+    xsref::assert_cases(
+        c_eq_b,
+        0.0,
+        &[
+            // correctly rounded, also if `1 - x` rounds, or near a halfway point (Arb:
+            // 2.068_550_481_565_191_884_6e-17, 3.162_277_660_168_390_719_0e-25 and
+            // 1.216_544_397_990_848_077_5e26, 0.4986 ulp from the result)
+            ((34.968_75, 5.0, -2.0), [2.068_550_481_565_192e-17; 2]),
+            ((0.7, 5.0, -1e35), [3.162_277_660_168_390_6e-25; 2]),
+            (
+                (-4.997_835_996_417_962, -15.960_328_640_065_548, -165_684.5),
+                [1.216_544_397_990_848_2e26; 2],
+            ),
+            // the smallest subnormal (Arb: 2.470_328_229_206_232_833_8e-324, just above half of
+            // it)
+            ((302.149_535_879_118_96, 5.0, -10.776_516_745_244_6), [DENORM_MIN; 2]),
+        ],
+    );
 }
 
 #[test]
 fn test_hyp2f1_f64_c_eq_b_tiny() {
     // for a tiny c = b < 0, (1 - x)^-a (DLMF 15.4.6), in either order of a and b; references: Arb
-    let args = [
-        (2.0, -3.730_349_362_740_526e-14, 0.999_999_999_999_545_3, 4.835_703_278_458_517e24),
-        (-3.0, -1.243_449_787_580_175_3e-14, -0.499_999_999_999_944_43, 3.374_999_999_999_624_7),
-        (0.5, -1e-310, -1.0, core::f64::consts::FRAC_1_SQRT_2),
-        (2.5, -5e-324, 0.5, 5.656_854_249_492_381),
-    ];
-    for (a, b, x, expected) in args {
-        let actual = [xsf::hyp2f1(a, b, b, x), xsf::hyp2f1(b, a, b, x)];
-        np_assert_allclose!(actual, [expected; 2], rtol = 1e-15);
-    }
+    xsref::assert_cases(
+        |(a, b, x): (f64, f64, f64)| both_orders(hyp2f1)((a, b, b, x)),
+        1e-15,
+        &[
+            (
+                (2.0, -3.730_349_362_740_526e-14, 0.999_999_999_999_545_3),
+                [4.835_703_278_458_517e24; 2],
+            ),
+            (
+                (-3.0, -1.243_449_787_580_175_3e-14, -0.499_999_999_999_944_43),
+                [3.374_999_999_999_624_7; 2],
+            ),
+            ((0.5, -1e-310, -1.0), [core::f64::consts::FRAC_1_SQRT_2; 2]),
+            ((2.5, -5e-324, 0.5), [5.656_854_249_492_381; 2]),
+        ],
+    );
 }
 
 #[test]
@@ -5374,25 +5391,20 @@ fn test_hyp2f1_f64_underflow_rounding() {
 
 #[test]
 fn test_hyp2f1_f64_rounded_euler_exponent_on_cut() {
-    let a = 32.000_000_000_000_01;
-    for (a, b) in [(a, 106.0), (106.0, a)] {
-        assert!(xsf::hyp2f1(a, b, 97.0, 2.0).is_nan());
-    }
-    for (a, b) in [(32.0, 106.0), (106.0, 32.0)] {
-        let y = xsf::hyp2f1(a, b, 97.0, 2.0);
-        np_assert_allclose!([y], [3.705_699_243_281_37e-4], rtol = 1e-13);
-    }
+    xsref::assert_nan(both_orders(hyp2f1), &[(32.000_000_000_000_01, 106.0, 97.0, 2.0)]);
+    let input = (32.0, 106.0, 97.0, 2.0);
+    xsref::assert_close(both_orders(hyp2f1)(input), [3.705_699_243_281_37e-4; 2], 1e-13, input);
 
     // The Euler polynomial is exactly 1 - x/2, so a nonintegral power still gives zero at x=2.
     let a = f64::EPSILON / 2.0;
     let b = 1.0 + f64::EPSILON;
     let c = f64::EPSILON;
-    for (p, q) in [(a, b), (b, a)] {
-        assert_eq!(xsf::hyp2f1(p, q, c, 2.0).to_bits(), (-0.0_f64).to_bits());
-        for x in [2.0 - f64::EPSILON, 2.0 + 2.0 * f64::EPSILON] {
-            assert!(xsf::hyp2f1(p, q, c, x).is_nan());
-        }
-    }
+    let input = (a, b, c, 2.0);
+    xsref::assert_close(both_orders(hyp2f1)(input), [-0.0; 2], 0.0, input);
+    xsref::assert_nan(
+        both_orders(hyp2f1),
+        &[(a, b, c, 2.0 - f64::EPSILON), (a, b, c, 2.0 + 2.0 * f64::EPSILON)],
+    );
 }
 
 #[test]
@@ -5441,28 +5453,32 @@ fn test_hyp2f1_f64_x_gt_1_near_integer_exponent_symmetric() {
 fn test_hyp2f1_f64_x_gt_1_integer_exponent_symmetric() {
     // c - a - b is exactly -4 and -2, but rounds to a non-integer in one order of a and b, and
     // c - a or c - b is a negative integer, so that the Euler transformation is real (Arb)
-    let cases = [
-        ((-5.125_000_000_000_001, 2.0, -7.125_000_000_000_001), 2.672_753_311_851_056),
-        ((1.0, -14.499_999_999_999_998, -15.499_999_999_999_998), -1.129_032_258_064_516_2),
-    ];
-    for ((a, b, c), expected) in cases {
-        let actual = [xsf::hyp2f1(a, b, c, 2.0), xsf::hyp2f1(b, a, c, 2.0)];
-        np_assert_allclose!(actual, [expected; 2], rtol = 1e-13);
-    }
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        1e-13,
+        &[
+            (
+                (-5.125_000_000_000_001, 2.0, -7.125_000_000_000_001, 2.0),
+                [2.672_753_311_851_056; 2],
+            ),
+            (
+                (1.0, -14.499_999_999_999_998, -15.499_999_999_999_998, 2.0),
+                [-1.129_032_258_064_516_2; 2],
+            ),
+        ],
+    );
 }
 
 #[test]
 fn test_hyp2f1_c64_centered_population_polynomial() {
     // Pearson, Olver and Porter, Table A.2 case 16, with an off-axis ordinate.
     let z = c64(core::f64::consts::FRAC_1_SQRT_2, 0.01);
-    for (a, b) in [(-100.0, -200.0), (-200.0, -100.0)] {
-        let y = xsf::hyp2f1(a, b, -299.999_999_999, z);
-        np_assert_allclose!(
-            [y.re, y.im],
-            [-1.832_446_212_804_294_4e-32, -2.699_124_054_158_986e-31],
-            rtol = 1e-13
-        );
-    }
+    let cases = [(
+        (-100.0, -200.0, -299.999_999_999, z),
+        [-1.832_446_212_804_294_4e-32, -2.699_124_054_158_986e-31],
+    )];
+    xsref::assert_cases(hyp2f1_parts, 1e-13, &cases);
+    xsref::assert_cases(swapped(hyp2f1_parts), 1e-13, &cases);
 
     // Arb at both binary64 inputs around a near-integer population root.
     for (x, expected) in [
@@ -5486,13 +5502,18 @@ fn test_hyp2f1_c64_unresolved_population_polynomial() {
 
 #[test]
 fn test_hyp2f1_c64_nonnegative_population_polynomial() {
+    // Pearson, Olver and Porter, Table A.2 case 16.
+    let x = core::f64::consts::FRAC_1_SQRT_2;
+    let expected = [2.653_635_302_903_685_6e-31, 0.0];
+    xsref::assert_cases(
+        hyp2f1_parts,
+        1e-13,
+        &[
+            ((-100.0, -200.0, -299.999_999_999, c64(x, 0.0)), expected),
+            ((-100.0, -200.0, -299.999_999_999, c64(x, -0.0)), expected),
+        ],
+    );
     for imag in [0.0, -0.0] {
-        // Pearson, Olver and Porter, Table A.2 case 16.
-        let z = c64(core::f64::consts::FRAC_1_SQRT_2, imag);
-        let y = xsf::hyp2f1(-100.0, -200.0, -299.999_999_999, z);
-        np_assert_allclose!([y.re], [2.653_635_302_903_685_6e-31], rtol = 1e-13);
-        assert_eq!(y.im.to_bits(), 0.0_f64.to_bits());
-
         // N = K + n - 1 gives a zero constant coefficient in 1 - z.
         let y = xsf::hyp2f1(-100.0, -200.0, -299.0, c64(1.0, imag));
         assert_eq!(y.re, 0.0);
@@ -5503,29 +5524,20 @@ fn test_hyp2f1_c64_nonnegative_population_polynomial() {
 #[test]
 fn test_hyp2f1_c64_real_polynomial_near_one() {
     // Arb; the terms of the series cancel near z = 1 (jorenham/xsf-rust#2211).
-    for (a, b, c, x, expected) in [
-        (-44.0, 1.06, -1.856_984_912_833_326, 1.0, -0.035_524_249_588_294_71),
-        (-30.0, 20.25, -9.75, 1.0, 2_276_618_356.587_293_6),
+    let cases = [
+        ((-44.0, 1.06, -1.856_984_912_833_326, 1.0), [-0.035_524_249_588_294_71, 0.0]),
+        ((-30.0, 20.25, -9.75, 1.0), [2_276_618_356.587_293_6, 0.0]),
         (
-            -70.0,
-            34.547_259_441_692_82,
-            -23.998_630_037_442_19,
-            1.000_000_000_011_891_6,
-            -716_883_681.526_757_1,
+            (-70.0, 34.547_259_441_692_82, -23.998_630_037_442_19, 1.000_000_000_011_891_6),
+            [-716_883_681.526_757_1, 0.0],
         ),
         (
-            0.914_864_001_003_731_6,
-            -75.0,
-            -24.971_086_673_375_95,
-            0.999_999_999_013_385,
-            -2.156_742_200_728_316_6,
+            (0.914_864_001_003_731_6, -75.0, -24.971_086_673_375_95, 0.999_999_999_013_385),
+            [-2.156_742_200_728_316_6, 0.0],
         ),
-    ] {
-        for imag in [0.0, -0.0] {
-            let y = xsf::hyp2f1(a, b, c, c64(x, imag));
-            np_assert_allclose!([y.re], [expected], rtol = 4e-16);
-            assert_eq!(y.im.to_bits(), 0.0_f64.to_bits());
-        }
+    ];
+    for imag in [0.0, -0.0] {
+        xsref::assert_cases(|(a, b, c, x)| hyp2f1_parts((a, b, c, c64(x, imag))), 4e-16, &cases);
     }
 
     // Arb: 0.5000000000000000001 and -0.5000000000000000004 times the smallest subnormal, just
@@ -5572,19 +5584,18 @@ fn test_hyp2f1_c64_real_polynomial_near_one() {
 #[test]
 fn test_hyp2f1_c64_beta_binomial_polynomial() {
     // Pearson, Olver and Porter, Table A.2 case 18, and its off-axis continuation.
-    for (a, b) in [(-300.0, 5.0), (5.0, -300.0)] {
-        for y in [0.0, -0.0, DENORM_MIN] {
-            let value = xsf::hyp2f1(a, b, 10.0, c64(0.5, y));
-            np_assert_allclose!([value.re], [1.661_006_238_211_309e-7], rtol = 1e-14);
-            assert_eq!(value.im.to_bits(), if y == 0.0 { 0 } else { (-0.0_f64).to_bits() });
-        }
-        let value = xsf::hyp2f1(a, b, 10.0, c64(0.5, 0.01));
-        np_assert_allclose!(
-            [value.re, value.im],
+    let on_axis = 1.661_006_238_211_309e-7;
+    let cases = [
+        ((-300.0, 5.0, 10.0, c64(0.5, 0.0)), [on_axis, 0.0]),
+        ((-300.0, 5.0, 10.0, c64(0.5, -0.0)), [on_axis, 0.0]),
+        ((-300.0, 5.0, 10.0, c64(0.5, DENORM_MIN)), [on_axis, -0.0]),
+        (
+            (-300.0, 5.0, 10.0, c64(0.5, 0.01)),
             [1.651_579_371_189_262_2e-7, -1.612_740_700_807_058e-8],
-            rtol = 1e-14
-        );
-    }
+        ),
+    ];
+    xsref::assert_cases(hyp2f1_parts, 1e-14, &cases);
+    xsref::assert_cases(swapped(hyp2f1_parts), 1e-14, &cases);
 
     let y = DENORM_MIN;
     let value = xsf::hyp2f1(-3.0, 0.125, 0.25, c64(2.0, y));
@@ -5614,38 +5625,33 @@ fn test_hyp2f1_c64_uniform_beta_binomial_polynomial() {
 fn test_hyp2f1_c64_nonterminating_beta_endpoints() {
     // Neighbors of the degree-300 beta-binomial polynomial, checked with Arb.
     let degree = -300.0_f64;
-    for ([a, b, c], [x, y], [re, im]) in [
+    let cases = [
         (
-            [5.0, degree.next_down(), 10.0],
-            [0.5, 0.875],
+            (5.0, degree.next_down(), 10.0, c64(0.5, 0.875)),
             [-4.379_935_823_703_022e-8, -3.095_636_837_235_489e-8],
         ),
         (
-            [5.0, degree.next_up(), 10.0],
-            [0.5, 0.875],
+            (5.0, degree.next_up(), 10.0, c64(0.5, 0.875)),
             [-4.379_935_823_702_598e-8, -3.095_636_837_236_046e-8],
         ),
         (
-            [4.96, -300.01, 10.26],
-            [0.5, 0.875],
+            (4.96, -300.01, 10.26, c64(0.5, 0.875)),
             [-8.234_050_476_240_338e-9, -9.331_698_463_661_137e-9],
         ),
         (
-            [5.0, -300.01, 10.0],
-            [0.3, 0.35],
+            (5.0, -300.01, 10.0, c64(0.3, 0.35)),
             [-1.266_497_033_807_951_7e-7, 2.263_173_931_583_558_2e-7],
         ),
         (
-            [5.0, -300.01, 10.0],
-            [0.1, 0.1],
+            (5.0, -300.01, 10.0, c64(0.1, 0.1)),
             [-6.794_542_122_765_471e-5, 3.268_748_884_411_728_4e-5],
         ),
-    ] {
-        for sign in [1.0, -1.0] {
-            let z = c64(x, sign * y);
-            let value = xsf::hyp2f1(a, b, c, z);
-            np_assert_allclose!([value.re, value.im], [re, sign * im], rtol = 1e-13);
-            assert_eq!(value, xsf::hyp2f1(b, a, c, z));
+    ];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        for (input, expected) in cases {
+            let [value, reversed] = both_orders(f)(input);
+            xsref::assert_close(value, expected, 1e-13, input);
+            assert_eq!(value, reversed, "{input:?}");
         }
     }
 }
@@ -5653,106 +5659,94 @@ fn test_hyp2f1_c64_nonterminating_beta_endpoints() {
 #[test]
 fn test_hyp2f1_c64_continued_beta_endpoints() {
     // Upper parameters outside (0, c), Arb at the exact binary64 inputs, also at conj(z).
-    for ([a, b, c], z, expected) in [
+    let cases = [
         (
-            [-1.111, -186.000_000_01, 6.684],
-            c64(0.3024, -0.9576),
-            c64(8.200_280_364_814_066, -39.759_998_653_624_79),
+            (-1.111, -186.000_000_01, 6.684, c64(0.3024, -0.9576)),
+            [8.200_280_364_814_066, -39.759_998_653_624_79],
         ),
         (
-            [9.376, -220.01, 4.227],
-            c64(0.641, 0.8724),
-            c64(345.211_447_704_520_9, -468.688_508_593_692_35),
+            (9.376, -220.01, 4.227, c64(0.641, 0.8724)),
+            [345.211_447_704_520_9, -468.688_508_593_692_35],
         ),
         (
-            [-8.919, -290.1, -14.603],
-            c64(0.5083, -0.8412),
-            c64(4_977_639_494_430.354, 394_482_200_962.892_1),
+            (-8.919, -290.1, -14.603, c64(0.5083, -0.8412)),
+            [4_977_639_494_430.354, 394_482_200_962.892_1],
         ),
         // Beta weights that become positive only after some terms (#2196).
         (
-            [15.721, -195.000_000_01, 10.485],
-            c64(0.4629, -0.82),
-            c64(-26_174.548_093_036_19, -21_145.469_873_452_86),
+            (15.721, -195.000_000_01, 10.485, c64(0.4629, -0.82)),
+            [-26_174.548_093_036_19, -21_145.469_873_452_86],
         ),
         (
-            [-10.942, -237.7, 2.665],
-            c64(0.191, -0.9311),
-            c64(-7_999_836_103_064_486.0, -3.448_356_132_091_734_4e16),
+            (-10.942, -237.7, 2.665, c64(0.191, -0.9311)),
+            [-7_999_836_103_064_486.0, -3.448_356_132_091_734_4e16],
         ),
         (
-            [6.947, -112.1, -6.673],
-            c64(0.0614, -1.0782),
-            c64(-3.957_013_494_587_168_3e37, 8.340_986_540_764_63e37),
+            (6.947, -112.1, -6.673, c64(0.0614, -1.0782)),
+            [-3.957_013_494_587_168_3e37, 8.340_986_540_764_63e37],
         ),
-    ] {
-        for (z, expected) in [(z, expected), (z.conj(), expected.conj())] {
-            for actual in [xsf::hyp2f1(a, b, c, z), xsf::hyp2f1(b, a, c, z)] {
-                np_assert_allclose!(
-                    [actual.re, actual.im],
-                    [expected.re, expected.im],
-                    rtol = 1e-13
-                );
-            }
-        }
-    }
+    ];
+    xsref::assert_cases(hyp2f1_parts, 1e-13, &cases);
+    xsref::assert_cases(swapped(hyp2f1_parts), 1e-13, &cases);
+    xsref::assert_cases(hyp2f1_conj_parts, 1e-13, &cases);
+    xsref::assert_cases(swapped(hyp2f1_conj_parts), 1e-13, &cases);
 }
 
 #[test]
 fn test_hyp2f1_c64_bounded_beta_endpoints() {
     // Arb at the exact binary64 inputs, for the 1-z and Lopez-Temme branches.
-    for ([a, b, c], z, expected) in [
-        (
-            [17.436_526_379_426_883, -262.607_783_337_137_56, -4.107_616_462_053_837],
-            c64(0.692_319_341_845_220_6, 0.771_824_920_500_580_2),
-            c64(3.788_486_882_792_124_4e18, 1.294_448_414_931_332_6e18),
-        ),
-        (
-            [17.5, -112.25, -4.25],
-            c64(0.69, 0.77),
-            c64(1.033_660_244_712_832e22, -3.088_906_435_499_98e22),
-        ),
-        (
-            [17.5, -160.25, -8.25],
-            c64(0.5, 0.875),
-            c64(2.423_205_835_774_955_5e38, -1.034_238_544_106_626_8e39),
-        ),
-        (
-            [19.75, -140.5, -19.75],
-            c64(0.5, 0.875),
-            c64(-7.256_005_258_380_462e49, -1.742_596_665_142_389_3e50),
-        ),
-    ] {
-        let actual = xsf::hyp2f1(a, b, c, z);
-        np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 1e-13);
-    }
+    xsref::assert_cases(
+        hyp2f1_parts,
+        1e-13,
+        &[
+            (
+                (
+                    17.436_526_379_426_883,
+                    -262.607_783_337_137_56,
+                    -4.107_616_462_053_837,
+                    c64(0.692_319_341_845_220_6, 0.771_824_920_500_580_2),
+                ),
+                [3.788_486_882_792_124_4e18, 1.294_448_414_931_332_6e18],
+            ),
+            (
+                (17.5, -112.25, -4.25, c64(0.69, 0.77)),
+                [1.033_660_244_712_832e22, -3.088_906_435_499_98e22],
+            ),
+            (
+                (17.5, -160.25, -8.25, c64(0.5, 0.875)),
+                [2.423_205_835_774_955_5e38, -1.034_238_544_106_626_8e39],
+            ),
+            (
+                (19.75, -140.5, -19.75, c64(0.5, 0.875)),
+                [-7.256_005_258_380_462e49, -1.742_596_665_142_389_3e50],
+            ),
+        ],
+    );
 }
 
 #[test]
 fn test_hyp2f1_c64_keeps_continuation() {
-    for ([a, b, c], z, expected, rtol, overlap) in [
+    for (input, expected, rtol, overlap) in [
         // Arb at the exact binary64 inputs. The bounded endpoint is 6.8e-12 away in relative norm.
         (
-            [19.75, -33.13, -20.75],
-            c64(0.1, -0.9),
+            (19.75, -33.13, -20.75, c64(0.1, -0.9)),
             c64(6.356_880_644_111_257e22, 3.537_475_363_802_102_5e23),
-            1e-13,
+            9e-14,
             None,
         ),
         // The second solution agrees with Arb to 7.8e-15 and differs from the endpoint by 7e-15.
         (
-            [22.625, -51.1875, -16.3125],
-            c64(0.75, 0.625),
+            (22.625, -51.1875, -16.3125, c64(0.75, 0.625)),
             c64(5.418_190_619_225_868e27, 1.191_138_096_612_474_5e27),
-            1e-14,
+            9e-15,
             Some((
                 c64(5.418_190_619_225_911e27, 1.191_138_096_612_468e27),
                 c64(5.418_190_619_225_872e27, 1.191_138_096_612_481_8e27),
             )),
         ),
     ] {
-        let actual = xsf::hyp2f1(a, b, c, z);
-        assert!((actual - expected).norm() <= rtol * expected.norm(), "{actual}");
+        let actual = hyp2f1_complex(input);
+        xsref::assert_close(actual, expected, rtol, input);
         if let Some((continuation, endpoint)) = overlap {
             assert!((actual - continuation).norm() < (actual - endpoint).norm(), "{actual}");
         }
@@ -5762,12 +5756,9 @@ fn test_hyp2f1_c64_keeps_continuation() {
 #[test]
 fn test_hyp2f1_c64_beta_endpoints_tiny_imaginary_part() {
     // The series retains a small imaginary part that is poorly resolved by the contour.
-    let value = xsf::hyp2f1(1.0, -48.125, 2.0, c64(0.01, 1e-24));
-    np_assert_allclose!(
-        [value.re, value.im],
-        [0.793_180_702_499_857_2, -1.766_655_712_908_216_4e-23],
-        rtol = 1e-13
-    );
+    let input = (1.0, -48.125, 2.0, c64(0.01, 1e-24));
+    let expected = [0.793_180_702_499_857_2, -1.766_655_712_908_216_4e-23];
+    xsref::assert_close(hyp2f1_parts(input), expected, 1e-13, input);
 }
 
 #[test]
@@ -5777,9 +5768,8 @@ fn test_hyp2f1_c64_real_beta_binomial_projection() {
     assert_eq!(midpoint.re, 0.012_615_460_793_392_621);
 
     // At z = 1 the polynomial equals the ratio (c-b)_n / (c)_n.
-    let endpoint = xsf::hyp2f1(-1000.0, 49.99, 50.0, c64(1.0, 0.0));
-    np_assert_allclose!([endpoint.re], [1.963_950_023_010_045e-90], rtol = 1e-14);
-    assert_eq!(endpoint.im.to_bits(), 0);
+    let input = (-1000.0, 49.99, 50.0, c64(1.0, 0.0));
+    xsref::assert_close(hyp2f1_parts(input), [1.963_950_023_010_045e-90, 0.0], 1e-14, input);
 
     // Adjacent lower parameters straddle 1.5 times the smallest subnormal.
     let c = 1_188.019_841_343_689_2_f64;
@@ -5795,18 +5785,24 @@ fn test_hyp2f1_c64_real_beta_binomial_projection() {
 fn test_hyp2f1_c64_ferrers_half_integer_order() {
     // Hypergeometric factors of the half-integer order Ferrers modes at degree -1/2.
     // Arb references at the exact binary64 inputs.
-    for (n, x, y, re, im) in [
-        (64, 0.5, 0.0, 1.996_097_839_737_260_4, 0.0),
-        (63, 0.5, 1e-9, 3.219_506_205_712_21e-14, -2.535_044_256_466_293_4e-7),
-        (63, 0.5, 2.0_f64.powi(-515), 2.798_296_521_731_244e-306, -2.363_402_979_174_737_7e-153),
-        (256, 0.1, 0.001, 0.999_902_195_854_822_2, -9.776_095_906_174_828e-7),
-        (32, 1.25, 0.0, 0.0, 5.216_678_312_147_949e22),
-    ] {
-        for sign in [-1.0, 1.0] {
-            let actual = xsf::hyp2f1(0.5, 0.5, 0.5 - f64::from(n), c64(x, sign * y));
-            np_assert_allclose!([actual.re, actual.im], [re, sign * im], rtol = 2e-13, atol = 0.0);
-        }
-    }
+    let cases = [
+        ((0.5, 0.5, 0.5 - 64.0, c64(0.5, 0.0)), [1.996_097_839_737_260_4, 0.0]),
+        (
+            (0.5, 0.5, 0.5 - 63.0, c64(0.5, 1e-9)),
+            [3.219_506_205_712_21e-14, -2.535_044_256_466_293_4e-7],
+        ),
+        (
+            (0.5, 0.5, 0.5 - 63.0, c64(0.5, 2.0_f64.powi(-515))),
+            [2.798_296_521_731_244e-306, -2.363_402_979_174_737_7e-153],
+        ),
+        (
+            (0.5, 0.5, 0.5 - 256.0, c64(0.1, 0.001)),
+            [0.999_902_195_854_822_2, -9.776_095_906_174_828e-7],
+        ),
+        ((0.5, 0.5, 0.5 - 32.0, c64(1.25, 0.0)), [0.0, 5.216_678_312_147_949e22]),
+    ];
+    xsref::assert_cases(unsigned_zeros(hyp2f1_parts), 2e-13, &cases);
+    xsref::assert_cases(unsigned_zeros(hyp2f1_conj_parts), 2e-13, &cases);
     assert_eq!(xsf::hyp2f1(0.5, 0.5, -62.5, c64(0.5, 0.0)), c64(0.0, 0.0));
     // The large-order differences are individually smaller than an ulp of the sum.
     assert_eq!(
@@ -5824,67 +5820,53 @@ fn test_hyp2f1_c64_ferrers_half_integer_order() {
 fn test_hyp2f1_c64_negative_lower_parameter() {
     // Pearson et al., Table A.2, case 19, and nearby complex arguments (Arb).
     let expected_re = -3.852_027_081_523_918_5e32;
-    for y in [0.0, -0.0] {
-        let actual = xsf::hyp2f1(10.0, 5.0, -300.5, c64(0.5, y));
-        np_assert_allclose!([actual.re], [expected_re], rtol = 4e-14);
-        assert_eq!(actual.im.to_bits(), 0);
-    }
-    let y = DENORM_MIN;
-    for sign in [1.0, -1.0] {
-        let actual = xsf::hyp2f1(10.0, 5.0, -300.5, c64(0.5, sign * y));
-        np_assert_allclose!(
-            [actual.re, actual.im],
-            [expected_re, -sign * 2.348_714_413_894_915_6e-288],
-            rtol = 4e-14,
-            atol = 0.0
-        );
-    }
-    for (z, expected) in [
-        (c64(0.5, 0.125), c64(-2.349_497_872_024_921e32, -9.112_118_651_455_808e31)),
-        (
-            c64(0.8, 0.380_580_885_090_989_36),
-            c64(-1.208_133_589_671_797_6e128, 9.531_361_570_497_277e127),
-        ),
-        (
-            c64(0.8, 0.380_580_885_090_989_4),
-            c64(-1.208_133_589_671_798_1e128, 9.531_361_570_496_575e127),
-        ),
-    ] {
-        let actual = xsf::hyp2f1(10.0, 5.0, -300.5, z);
-        np_assert_allclose!([actual.re, actual.im], [expected.re, expected.im], rtol = 4e-14);
-    }
+    let im = 2.348_714_413_894_915_6e-288;
+    xsref::assert_cases(
+        hyp2f1_parts,
+        4e-14,
+        &[
+            ((10.0, 5.0, -300.5, c64(0.5, 0.0)), [expected_re, 0.0]),
+            ((10.0, 5.0, -300.5, c64(0.5, -0.0)), [expected_re, 0.0]),
+            ((10.0, 5.0, -300.5, c64(0.5, DENORM_MIN)), [expected_re, -im]),
+            ((10.0, 5.0, -300.5, c64(0.5, -DENORM_MIN)), [expected_re, im]),
+            (
+                (10.0, 5.0, -300.5, c64(0.5, 0.125)),
+                [-2.349_497_872_024_921e32, -9.112_118_651_455_808e31],
+            ),
+            (
+                (10.0, 5.0, -300.5, c64(0.8, 0.380_580_885_090_989_36)),
+                [-1.208_133_589_671_797_6e128, 9.531_361_570_497_277e127],
+            ),
+            (
+                (10.0, 5.0, -300.5, c64(0.8, 0.380_580_885_090_989_4)),
+                [-1.208_133_589_671_798_1e128, 9.531_361_570_496_575e127],
+            ),
+        ],
+    );
 }
 
 #[test]
 fn test_hyp2f1_c64_negative_lower_parameter_legacy_accurate() {
     // Arb at the exact binary64 inputs. The c-down value is less accurate.
-    let actual = xsf::hyp2f1(
+    let input = (
         19.714_877_719_930_925,
         1.135_255_778_495_805_7,
         -20.875,
         c64(0.01, 0.250_827_529_860_137_1),
     );
-    np_assert_allclose!(
-        [actual.re, actual.im],
-        [-0.708_328_569_167_549_8, -0.060_416_415_146_359_134],
-        rtol = 5e-13,
-        atol = 0.0
-    );
+    let expected = [-0.708_328_569_167_549_8, -0.060_416_415_146_359_134];
+    xsref::assert_close(hyp2f1_parts(input), expected, 5e-13, input);
 }
 
 #[test]
 fn test_hyp2f1_c64_negative_lower_parameter_c_down() {
     // Arb at the exact binary64 inputs. The connection cancels completely, or its gamma ratios
     // overflow.
-    let actual = xsf::hyp2f1(0.125, 250.0, -2.75, c64(0.8125, DENORM_MIN));
-    np_assert_allclose!(
-        [actual.re, actual.im],
-        [-4.010_669_060_041_866e189, -2.679_470_116_244_821e-131],
-        rtol = 5e-14,
-        atol = 0.0
-    );
-    let actual = xsf::hyp2f1(10.0, 400.0, -600.5, c64(0.351_562_5, 0.0));
-    np_assert_allclose!([actual.re], [-1.718_794_060_874_630_4e231], rtol = 1e-14);
+    let input = (0.125, 250.0, -2.75, c64(0.8125, DENORM_MIN));
+    let expected = [-4.010_669_060_041_866e189, -2.679_470_116_244_821e-131];
+    xsref::assert_close(hyp2f1_parts(input), expected, 5e-14, input);
+    let input = (10.0, 400.0, -600.5, c64(0.351_562_5, 0.0));
+    xsref::assert_close(hyp2f1_complex(input).re, -1.718_794_060_874_630_4e231, 1e-14, input);
 }
 
 #[test]
