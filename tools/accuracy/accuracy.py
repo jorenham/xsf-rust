@@ -100,8 +100,7 @@ class Result:
     def notes(self) -> list[str]:
         """The spec and domain footnotes, followed by SciPy's if it supplies the comparison."""
         scipy = [scipy_funcs.FUNCS[self.spec.name][1]] if "scipy" in self.stats else []
-        parts = ["componentwise"] if self.spec.componentwise else []
-        return self.spec.note.split() + parts + self.domain.note.split() + scipy
+        return self.spec.notes + self.domain.note.split() + scipy
 
     @property
     def second(self) -> str | None:
@@ -730,7 +729,7 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
     for headings, sec in sections(results, lambda r: r.spec):
         impls = ["rust", "cpp"] + (["std"] if any(r.spec.std for r in sec) else [])
         # the notes of this section, as footnote marks in order of first use, SciPy's last
-        notes = dict.fromkeys(note for r in sec for note in r.spec.note.split())
+        notes = dict.fromkeys(note for r in sec for note in r.spec.notes)
         notes |= dict.fromkeys(note for r in sec for note in r.notes)
         marks = dict(zip(notes, FOOTNOTES[: len(notes)], strict=True))
         rows: list[list[str]] = []

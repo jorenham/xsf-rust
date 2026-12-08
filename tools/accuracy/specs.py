@@ -457,6 +457,11 @@ class Spec:
     def f32(self) -> bool:
         return self.name.endswith("#f32")
 
+    @property
+    def notes(self) -> list[str]:
+        """The keys into NOTES, with that of the componentwise error."""
+        return self.note.split() + (["componentwise"] if self.componentwise else [])
+
 
 def wdps(extra):
     return mp.workdps(mp.mp.dps + extra)
