@@ -245,6 +245,20 @@ fn test_hyp0f1_large_negative_z() {
 }
 
 #[test]
+fn test_hyp0f1_large_positive_z() {
+    // where `sqrt(z)` is not exact, which shifts the argument of `I`; Arb references
+    xsref::assert_cases(
+        hyp0f1_f64,
+        2e-15,
+        &[
+            ((1.5, 1.2e5), 5.576_897_043_451_142e297),
+            ((-20.5, 52.2), -2.688_688_593_930_493e-3),
+            ((0.2, 127_444.467_813_730_24), f64::INFINITY),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp0f1_complex_large_z() {
     // where `sqrt(-z)` is not exact, which shifts the argument of `J`; Arb references
     xsref::assert_cases(
