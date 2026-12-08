@@ -196,14 +196,17 @@ fn hys2f1_series(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
     if c == 0.0 {
         return (f64::INFINITY, 1.0, 1.0);
     }
-    // Unlike in xsf, if x > 0 and c < 0 is not an integer (even if near one), don't stop before
-    // the terms have passed k = -c and stopped growing, since they can be tiny before and huge
-    // after it.
-    if x > 0.0 && c < 0.0 && c.fract() != 0.0 {
-        hys2f1_series_impl::<true>(a, b, c, x)
-    } else {
-        hys2f1_series_impl::<false>(a, b, c, x)
+    // Unlike in xsf, if c < 0 is not an integer (even if near one), don't stop before the terms
+    // have passed k = -c and stopped growing, since they can be tiny before and huge after it.
+    // If x < 0, continue through the jump only within the iteration limit, and retry the plain
+    // series if the loss estimate is too large.
+    if c < 0.0 && c.fract() != 0.0 && (x > 0.0 || -c < HYP2F1_MAXITER as f64) {
+        let series = hys2f1_series_impl::<true>(a, b, c, x);
+        if x > 0.0 || series.1 <= HYP2F1_ETHRESH {
+            return series;
+        }
     }
+    hys2f1_series_impl::<false>(a, b, c, x)
 }
 
 fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
@@ -215,8 +218,10 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
     let (mut n_scaled, mut skipped) = (0, 0);
     // Unlike in xsf, for c `near_pole`, `loss` weighs each term by its index instead of counting
     // the largest one once, as its rounding accumulates over the term ratios, and a term after
-    // the pole can be the largest (times MACHEP before summing, so that it doesn't overflow)
-    let (weigh, mut weighted) = (near_pole(c), 0.0);
+    // the pole can be the largest (times MACHEP before summing, so that it doesn't overflow).
+    // Otherwise, for x < 0, it adds the weighted terms past where the plain series stops to the
+    // largest one.
+    let (weigh, mut weighted, mut continued) = (near_pole(c), 0.0, false);
     // The series index stays exact at the iteration limit.
     let mut k = 0.0;
     for i in 0..=maxiter {
@@ -250,7 +255,7 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
             term
         };
         sum += summand;
-        if weigh {
+        if weigh || continued {
             weighted += MACHEP * m * summand.abs();
         }
         let magnitude = summand.abs();
@@ -264,18 +269,16 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
         // Unlike in xsf (scipy/xsf#470), a negligible term doesn't end the sum if a later one
         // isn't, e.g. a tiny first term from a tiny `a`, after which the terms can grow again.
         let grows_back = || relative() * ln_max_growth(a, b, c, x, m).exp() > MACHEP;
-        if !(large
-            || sum == 0.0
-            || POLE_AHEAD && (m < 1.0 - c || ratio.abs() > 1.0) && term != 0.0
-            || grows_back())
-        {
+        let ahead = || POLE_AHEAD && (m < 1.0 - c || ratio.abs() > 1.0) && term != 0.0;
+        if !(large || sum == 0.0 || ahead() || grows_back()) {
             if i == maxiter {
                 break;
             }
-            let lost = if weigh { weighted } else { MACHEP * max_term };
+            let lost = weighted + if weigh { 0.0 } else { MACHEP * max_term };
             let loss = lost / sum.abs() + MACHEP * f64::from(i + 1 - skipped);
             return (sum, loss, loss);
         }
+        continued |= x < 0.0 && !large && sum != 0.0 && ahead();
         k = m;
     }
     (sum, 1.0, 1.0)
