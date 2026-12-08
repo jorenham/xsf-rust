@@ -3,13 +3,11 @@
 python3 -m unittest discover -s tools -p 'test_check*.py'
 """
 
-import os
-import subprocess
-import tempfile
+import contextlib
 import unittest
-from pathlib import Path
 
 import check_style as c
+from test_check_loosened_tests import Files, Repo
 
 GUARDED = (
     "fn f(x: f64) -> f64 {\n    if x < 0.0 {\n        return 0.0;\n    }\n    x\n}\n"
@@ -18,57 +16,35 @@ GUARD = "`f`: use an if/else expression instead of its guard `return`s"
 HELPERS = "use `xsref::assert_close` or `assert_cases` (or an `atol` mirror)"
 LONG = f"{c.MAX_COLUMNS + 1} columns (at most {c.MAX_COLUMNS})"
 ALLCLOSE = "np_assert_allclose!(\n    &[f(1.0)],\n    &[1.0],\n    atol = 1e-15\n);\n"
+TEST = "tests/a.rs"
 
-# file contents by path, where `None` deletes the file
-type Files = dict[str, str | bytes | None]
+
+def findings(content: str) -> list[str]:
+    """The findings of a new test file of the lines of `content`"""
+    lines = (content + "\n").split("\n")
+    found = c.findings(TEST, lines, set(range(len(lines))))
+    return [f"{TEST}:{i + 1}: {message}" for i, message in found]
 
 
 class Style(unittest.TestCase):
     def staged(self, before: Files, after: Files, merging: bool = False) -> list[str]:
         """The findings of `after`, staged on a commit of `before`."""
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
-
-        def git(*args: str) -> None:
-            subprocess.run(["git", "-C", root, *args], check=True)
-
-        git("init", "-q")
-        git("config", "user.name", "t")
-        git("config", "user.email", "t")
-        git("config", "diff.interHunkContext", "1")
-        git("config", "diff.suppressBlankEmpty", "true")
-        for files in [before, after]:
-            for name, content in files.items():
-                path = root / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                if content is None:
-                    path.unlink()
-                elif isinstance(content, bytes):
-                    path.write_bytes(content)
-                else:
-                    path.write_text(content)
-            git("add", "-A")
-            if files is before:
-                git("commit", "-qm", "c", "--allow-empty", "--no-gpg-sign")
+        repo = Repo(before)
+        self.addCleanup(repo.cleanup)
+        repo.git("config", "diff.interHunkContext", "1")
+        repo.git("config", "diff.suppressBlankEmpty", "true")
+        repo.stage(after)
         if merging:
             # as `git merge` leaves it on a conflict (`update-ref` refuses pseudorefs since Git 2.56)
-            head = subprocess.run(
-                ["git", "-C", root, "rev-parse", "HEAD"],
-                capture_output=True,
-                check=True,
-            ).stdout
-            (root / ".git" / "MERGE_HEAD").write_bytes(head)
-        cwd = Path.cwd()
-        os.chdir(root)
-        try:
+            (repo.root / ".git" / "MERGE_HEAD").write_text(
+                repo.git("rev-parse", "HEAD")
+            )
+        with contextlib.chdir(repo.root):
             return [
                 f"{path}:{i + 1}: {message}"
                 for path, lines, added in c.changed_files([])
                 for i, message in c.findings(path, lines, added)
             ]
-        finally:
-            os.chdir(cwd)
 
     def test_files(self) -> None:
         before: Files = {"a.rs": "// a\n", "b.rs": "", "c d.rs": "", "old.rs": GUARDED}
@@ -121,8 +97,7 @@ class Style(unittest.TestCase):
         ]
         for content, message in cases:
             with self.subTest(content):
-                found = self.staged({}, {"tests/a.rs": content + "\n"})
-                self.assertEqual(found, [f"tests/a.rs:1: {message}"])
+                self.assertEqual(findings(content), [f"{TEST}:1: {message}"])
 
     def test_no_findings(self) -> None:
         cases = [
@@ -139,7 +114,7 @@ class Style(unittest.TestCase):
         ]
         for content in cases:
             with self.subTest(content):
-                self.assertEqual(self.staged({}, {"tests/a.rs": content + "\n"}), [])
+                self.assertEqual(findings(content), [])
 
     def test_changed_call_line(self) -> None:
         after: Files = {"tests/a.rs": ALLCLOSE.replace("atol", "rtol")}
