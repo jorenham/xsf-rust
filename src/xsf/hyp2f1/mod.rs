@@ -3752,19 +3752,25 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         return value;
     }
     // Unlike in xsf, continue the Maclaurin series analytically if the 1/z series cancel.
-    let (value, kept) = if series.is_lossy() {
+    let (sum, kept) = if series.is_lossy() {
         let continued = series
             .worth_continuing(z)
             .then(|| hyp2f1_continuation_estimate(a, b, c, z, estimate))
             .flatten()
             .map(|f| match end {
                 // Keep a well-conditioned earlier sum unless the continuation resolves the change.
-                SumEnd::Early(early) if !early.is_lossy() => f.keep_if_close(early.value),
-                _ => f.value,
+                SumEnd::Early(early) if !early.is_lossy() => {
+                    let value = f.keep_if_close(early.value);
+                    Estimate {
+                        value,
+                        error: f.error + (f.value - value).norm(),
+                    }
+                },
+                _ => f,
             });
         match continued {
-            Some(value) => (value, series),
-            None if euler => (series.value, series),
+            Some(sum) => (sum, series),
+            None if euler => (series.into(), series),
             None => {
                 // Unlike in xsf, compare with paired Euler including rounding of its power.
                 let kept = hyp2f1_transform2_pick(series, || {
@@ -3776,19 +3782,20 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
                     };
                     Some((times_euler_power(a, b, c, z, paired)?, cancellation))
                 });
-                (kept.value, kept)
+                (kept.into(), kept)
             },
         }
     } else {
-        (series.value, series)
+        (series.into(), series)
     };
     // Unlike in xsf, also try the paired 1 - z series if the 1/z series cancel.
     let w = 1.0 - z;
-    let value = hyp2f1_near_balance_retry(a, b, c, w, value, series.cancellation, z.re > 1.0);
+    let value = hyp2f1_near_balance_retry(a, b, c, w, sum.value, series.cancellation, z.re > 1.0);
     // Unlike in xsf, check an exhausted unpaired sum (even if retried) or a lossy kept sum with the
     // 1 - z connection (DLMF 15.8.4) where |1 - z| < 1, and its Pfaff forms if the unpaired sum is
     // exhausted or continued. Keep an overflow.
-    // On the cut lips, also check any sum, retrying the Pfaff forms as needed, part by part.
+    // On the cut lips, also check any sum, retrying the Pfaff forms as needed, part by part, and
+    // take each part of the check with a smaller estimated error than an unretried sum's.
     let exhausted = matches!(end, SumEnd::Exhausted);
     let lip = on_cut_lip(w);
     let pfaff = exhausted || lip || unpaired.is_continued();
@@ -3800,10 +3807,14 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         return if !check.value.is_finite() {
             check.value
         } else if lip {
-            c64(
-                keep_close_component(value.re, check.value.re, re),
-                keep_close_component(value.im, check.value.im, im),
-            )
+            let pick = |old, new, error| {
+                if value == sum.value && error < sum.error + regrowth_error {
+                    new
+                } else {
+                    keep_close_component(old, new, error)
+                }
+            };
+            c64(pick(value.re, check.value.re, re), pick(value.im, check.value.im, im))
         } else {
             check.keep_if_close(value)
         };
