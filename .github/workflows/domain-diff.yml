@@ -157,7 +157,7 @@ jobs:
   timing:
     name: Timing over whole domains
     needs: [timing-1, timing-2, timing-3, timing-4, timing-5, timing-6]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
