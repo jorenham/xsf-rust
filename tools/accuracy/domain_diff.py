@@ -345,7 +345,7 @@ def parse_seconds(out: str) -> float | None:
 def has_time(exe: Path) -> bool:
     """Whether `exe` validates the count in `time N`. Older runners ignore it."""
     try:
-        accuracy.dump([str(exe), "xsf", "time", "0"], [], fuzz_diff.RUN_TIMEOUT)
+        accuracy.feed([str(exe), "xsf", "time", "0"], "", fuzz_diff.RUN_TIMEOUT)
     except subprocess.CalledProcessError as e:
         return "N must be a positive integer" in (e.stderr or "")
     except subprocess.SubprocessError:

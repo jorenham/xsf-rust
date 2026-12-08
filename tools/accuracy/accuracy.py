@@ -184,13 +184,6 @@ def build_rust() -> list[str]:
     return ["cargo", "run", *opts, "--"]
 
 
-def dump(
-    cmd: list[str], lines: list[tuple[str, Args]], timeout: float | None = None
-) -> str:
-    """Feed `<name> <args>...` lines to a dump program; return its output."""
-    return feed(cmd, dump_input(lines), timeout)
-
-
 def dump_input(lines: list[tuple[str, Args]]) -> str:
     """The input of a dump program: a line `<name> <args>...` per call."""
     return "".join(f"{name} {' '.join(map(repr, args))}\n" for name, args in lines)
@@ -214,7 +207,7 @@ def run_dump(
     cmd: list[str], lines: list[tuple[str, Args]], timeout: float | None = None
 ) -> list[DumpValue]:
     """Feed lines to a dump program; return its per-input results."""
-    res = parse(dump(cmd, lines, timeout))
+    res = parse(feed(cmd, dump_input(lines), timeout))
     assert len(res) == len(lines), (cmd, len(res), len(lines))
     return res
 
