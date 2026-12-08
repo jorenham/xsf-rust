@@ -1354,7 +1354,7 @@ fn hyp1f1_sum<T: Term, const NEG_B_TRIAL: bool>(
         .and_then(Result::ok)
 }
 
-/// The full double-double sum would fail its `eps` test too.
+/// The full double-double sum would fail too.
 struct FullSumFails;
 
 fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
@@ -1413,7 +1413,7 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
         } else {
             0.0
         };
-        // Finish a sum whose stop check is too close to call, to see whether the full sum fails.
+        // Finish a too-close stop check to see whether the full sum fails.
         undecided |=
             CERTIFY && (norm - cutoff).abs() <= 8.0 * f64::EPSILON * cutoff + T::EPS * difference;
         let converged = last || norm <= cutoff;
@@ -1462,9 +1462,7 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
                 return None;
             };
             if undecided {
-                // The full sum is within `2 difference` of this one and its estimate within
-                // `EPSILON * difference`, so its `eps` test fails too (also after scaling if
-                // `error` stays normal).
+                // The full sum is within `2 difference` and its estimate within `eps difference`.
                 let fails = error.is_normal()
                     && rounding_error > f64::EPSILON * (sum_norm + 3.0 * difference);
                 return fails.then_some(Err(FullSumFails));
