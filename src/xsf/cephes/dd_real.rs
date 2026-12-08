@@ -542,7 +542,7 @@ impl DoubleDouble {
         Self::new(q) + ((self.hi - p) + (self.lo - err - q * rhs.lo)) / rhs.hi
     }
 
-    /// `atan2(self, x)` for bounded finite inputs with `|self| >= 32`.
+    /// `atan2(self, x)` for bounded finite inputs whose larger magnitude is normal.
     pub(crate) fn atan2_stirling(self, x: Self) -> Self {
         self.atan2_with(x, |n, d| n.div_corrected(d).atan_reduced())
     }
