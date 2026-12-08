@@ -1927,10 +1927,10 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     }
 
     // Unlike in xsf, for c `near_pole`, sum the power series (or for x < 0 that of the Pfaff
-    // transformations, as it can stop early), or NaN if inaccurate: at c = -n + e its terms can
-    // jump by about `1 / e` at the term n + 1, which the paths below miss. Not if a or b is an
-    // integer that terminates it before that term, nor if x / (x - 1) rounds to 1 or exceeds it
-    // (x >= 1).
+    // transformations, as it can stop early), or if inaccurate the retries in this branch, else
+    // NaN: at c = -n + e its terms can jump by about `1 / e` at the term n + 1, which the paths
+    // below miss. Not if a or b is an integer that terminates it before that term, nor if
+    // x / (x - 1) rounds to 1 or exceeds it (x >= 1).
     let ic = c.round(); /* nearest integer to c */
     // (whether a or b is an exact nonpositive integer above `ic`)
     let terminates_before_pole = || is_nonpos_int(a) && ia > ic || is_nonpos_int(b) && ib > ic;
@@ -1979,7 +1979,29 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         if outer && (short(a, ia) || short(b, ib)) {
             return hypok_polynomial(a, b, c, x, f64::NAN, neg).unwrap_or(f64::NAN);
         }
-        return f64::NAN;
+        // Unlike in xsf, retry a failed near-pole series with the 1 - x or 1/x connection.
+        // Their series (DLMF 15.8.4, 15.8.2) don't have the lower parameter c. Only if a, b,
+        // c - a and c - b aren't near non-positive integers, and NaN unless the result is normal,
+        // as their gamma functions can over- or underflow.
+        if [a, b, c - a, c - b].into_iter().any(near_neg_int) {
+            return f64::NAN;
+        }
+        let normal = |y: f64| if y.is_normal() { y } else { f64::NAN };
+        if x > HYP2F1_RECUR_NEAR1 {
+            let (y, _, err) = hyt2f1(a, b, c, x);
+            // (and unless its error estimate leaves at least half of the digits)
+            if err <= f64::EPSILON.sqrt() {
+                return normal(y);
+            }
+        }
+        if x < -1.0 {
+            let e = b - a;
+            if (e - e.round()).abs() > HYP2F1_EPS {
+                return normal(hyp2f1_reciprocal(a, b, c, x, call, saved));
+            }
+        }
+        // Else NaN unless the checked `hyp2f1_recur` solver succeeds.
+        return try_reciprocal_recur(a, b, c, x).map_or(f64::NAN, normal);
     }
 
     if outer

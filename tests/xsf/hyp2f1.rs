@@ -4783,6 +4783,7 @@ fn test_hyp2f1_f64_near_pole_rounded_pfaff_endpoint() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one row per reference")]
 fn test_hyp2f1_f64_c_near_pole() {
     // unlike in xsf: c near (not at) a non-positive integer -n, where 2F1 is finite, and its power
     // series can jump by about 1 / (c + n) at the term n + 1; xsf gives inf (Arb)
@@ -4794,6 +4795,12 @@ fn test_hyp2f1_f64_c_near_pole() {
         // (where the Pfaff transformation rounds c - b near -n)
         xsf::hyp2f1(7.25, 1e-13, -2.0 + f64::EPSILON, -0.7),
         xsf::hyp2f1(-2.75, 1e-13, -1.0 - f64::EPSILON, -0.3),
+        // (where the power series is inaccurate)
+        xsf::hyp2f1(2.25, -6.5, -2.0 - 4.0 * f64::EPSILON, 0.99),
+        xsf::hyp2f1(10.5, 8.25, -1.0 - 4.0 * f64::EPSILON, -25.0),
+        xsf::hyp2f1(10.5, 8.25, -1.0 - 4.0 * f64::EPSILON, -0.9),
+        xsf::hyp2f1(10.5, 8.5, -1.0 - 4.0 * f64::EPSILON, -25.0),
+        xsf::hyp2f1(-68.75, -63.875, -170.0 + 128.0 * f64::EPSILON, -0.9),
     ];
     let desired = [
         1.022_933_013_832_101_3,
@@ -4802,6 +4809,11 @@ fn test_hyp2f1_f64_c_near_pole() {
         2.052_009_450_569_774_3e63,
         -362.316_350_911_936_1,
         112.785_458_910_322_3,
+        486_736_559_672_239.5,
+        -2_051.977_809_012_604,
+        1_713_376_070_747.565_7,
+        -754.416_714_625_207_2,
+        117_280_753.270_641_95,
     ];
     np_assert_allclose!(actual, desired, rtol = 1e-13);
     // within 1e-9 of -n for x < 0, where c - a is not exact in f64
@@ -4855,9 +4867,15 @@ fn test_hyp2f1_f64_c_near_pole() {
     let c = -300.0 + 2f64.powi(-44);
     let actual = [xsf::hyp2f1(c, 300.0, c, 0.904)];
     np_assert_allclose!(actual, [2.082_716_166_487_401_1e305], rtol = 1e-13);
-    // NaN if the series cancels more than its rounding estimate allows
-    let y = xsf::hyp2f1(0.1234, 7.1, -8.000_000_000_000_002, 0.010_557_580_327_416_858);
-    assert!(y.is_nan());
+    // where the series cancels more than its rounding estimate allows (Arb)
+    xsref::assert_cases(
+        hyp2f1,
+        1e-11,
+        &[(
+            (0.1234, 7.1, -8.000_000_000_000_002, 0.010_557_580_327_416_858),
+            2.032_579_875_472_198_4e-4,
+        )],
+    );
     // where the series reaches a negligible term before the jump, for x < 0 (Arb)
     xsref::assert_cases(
         hyp2f1,
@@ -4898,6 +4916,8 @@ fn test_hyp2f1_f64_c_near_pole() {
     assert_eq!(xsf::hyp2f1(1.25, 2.0, -45.0, -0.4), f64::INFINITY);
     let actual = [xsf::hyp2f1(-3.0, 2.0, -45.0 - 4e-14, 0.5)];
     np_assert_allclose!(actual, [1.068_974_630_021_141_6], rtol = 1e-15);
+    // NaN where the connection's gamma functions are near poles
+    xsref::assert_nan(hyp2f1, &[(3.0, 4.0, -5.0 - 4.0 * f64::EPSILON, -0.5)]);
 }
 
 #[test]
