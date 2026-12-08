@@ -577,12 +577,23 @@ class Synthetic(unittest.TestCase):
             self.assertEqual(self.check({BIN: table(ROWS)}, after), expected)
 
         # an exact move reads no blobs
-        with mock.patch.object(c, "git", side_effect=c.git) as git:
+        with mock.patch.object(c, "run_git", side_effect=c.run_git) as read:
             self.assertEqual(
                 self.check({BIN: table(ROWS)}, {BIN: None, new: table(ROWS)}), []
             )
-        reads = [a for a, *_ in git.call_args_list if a[0] in ("show", "cat-file")]
-        self.assertEqual(reads, [])
+        read.assert_not_called()
+
+    def test_blob_reads_without_root_lookup(self) -> None:
+        reads = ("show", "cat-file")
+        with (
+            mock.patch.object(c, "git", side_effect=c.git) as git,
+            mock.patch.object(c, "run_git", side_effect=c.run_git) as run_git,
+        ):
+            self.check(
+                {F: BEFORE, BIN: table(ROWS)}, {F: BEFORE + "\n", BIN: table(ROWS[:1])}
+            )
+        self.assertEqual({a[0] for a, *_ in run_git.call_args_list}, set(reads))
+        self.assertFalse([a for a, *_ in git.call_args_list if a[0] in reads])
 
     def test_unreadable_head_table(self) -> None:
         # a changed table whose blob can't be read is an error, not a removal

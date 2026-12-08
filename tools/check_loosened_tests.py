@@ -39,7 +39,7 @@ from functools import cache
 from pathlib import Path
 from typing import NamedTuple
 
-from git_helpers import DIFF, RAW, Line, git, hunks, raw_changes
+from git_helpers import DIFF, RAW, Line, git, hunks, raw_changes, run_git
 from tables.xsft import (
     COMPUTED,
     CONVENTION,
@@ -98,7 +98,7 @@ class Finding:
 def blob(rev: str, path: str) -> str:
     """The text of a file at a commit hash, which is empty if there is none"""
     try:
-        return git("show", f"{rev}:{path}").decode(errors="replace")
+        return run_git("show", f"{rev}:{path}").decode(errors="replace")
     except subprocess.CalledProcessError:
         return ""
 
@@ -464,7 +464,7 @@ def check_tables(changed: list[tuple[str, str, str, str]]) -> list[Finding]:
                 out.append(Finding(name, 1, "removed xsref table"))
             continue
         old, new = (
-            parse_table(git("cat-file", "blob", b)) for b in (old_blob, new_blob)
+            parse_table(run_git("cat-file", "blob", b)) for b in (old_blob, new_blob)
         )
         if missing := sum(k not in new for k in old):
             out.append(
