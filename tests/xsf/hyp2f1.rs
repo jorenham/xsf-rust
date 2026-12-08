@@ -4783,6 +4783,9 @@ fn test_hyp2f1_f64_c_near_pole() {
         // (where the Pfaff transformation rounds c - b near -n)
         xsf::hyp2f1(7.25, 1e-13, -2.0 + f64::EPSILON, -0.7),
         xsf::hyp2f1(-2.75, 1e-13, -1.0 - f64::EPSILON, -0.3),
+        // (where the power series is inaccurate, for x near 1 or below -1)
+        xsf::hyp2f1(2.25, -6.5, -2.0 - 4.0 * f64::EPSILON, 0.99),
+        xsf::hyp2f1(10.5, 8.25, -1.0 - 4.0 * f64::EPSILON, -25.0),
     ];
     let desired = [
         1.022_933_013_832_101_3,
@@ -4791,6 +4794,8 @@ fn test_hyp2f1_f64_c_near_pole() {
         2.052_009_450_569_774_3e63,
         -362.316_350_911_936_1,
         112.785_458_910_322_3,
+        486_736_559_672_239.5,
+        -2_051.977_809_012_604,
     ];
     np_assert_allclose!(actual, desired, rtol = 1e-13);
     // within 1e-9 of -n for x < 0, where c - a is not exact in f64
