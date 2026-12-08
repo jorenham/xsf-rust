@@ -6,6 +6,18 @@ fn test_bessel_j_prime() {
     let jv0 = (xsf::bessel_j(1.0, 2.0) - xsf::bessel_j(3.0, 2.0)) * 0.5;
     xsref::np_assert_allclose!(&[xsf::bessel_j_prime(2.0, 2.0, 1)], &[jv0], atol = ATOL);
     assert!(xsf::bessel_j_prime(1e-20, -2.0, 1).is_nan());
+    // zeros at x = ±0 have the sign of the leading term (DLMF 10.2.2)
+    xsref::assert_cases(
+        |(v, x, n)| xsf::bessel_j_prime(v, x, n),
+        0.0,
+        &[
+            ((0.0, -0.0, 1), 0.0),
+            ((2.0, -0.0, 1), -0.0),
+            ((1.0, -0.0, 2), 0.0),
+            ((1.0, 0.0, 2), -0.0),
+            ((-3.0, 0.0, 1), -0.0),
+        ],
+    );
 }
 
 /// Translated from `scipy.special.tests.test_basic.TestBessel.test_yvp`

@@ -1,5 +1,5 @@
 //! Derivatives of Bessel functions
-use crate::utils::neg_one_pow;
+use crate::utils::{neg_if_odd, neg_one_pow};
 use crate::xsf::bessel::{BesselArg, hankel_2_with_max_order};
 use crate::xsf::c64::C64;
 
@@ -43,10 +43,31 @@ where
 #[inline]
 pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     // Unlike in scipy, check the order before shifting: tiny noninteger orders round to integers.
-    if T::REAL && z.into().re < 0.0 && v.is_finite() && v != v.trunc() {
+    let x = z.into().re;
+    if T::REAL && x < 0.0 && v.is_finite() && v != v.trunc() {
         return f64::NAN.into();
     }
-    bessel_diff_formula(v, n, |v| z.bessel_j(v), -1.0)
+    let res = bessel_diff_formula(v, n, |v| z.bessel_j(v), -1.0);
+    // Unlike in scipy, sign a zero at x = ±0 as the series, since the sum of zeros loses it.
+    if T::REAL && x == 0.0 && res.into().re == 0.0 && v.fract() == 0.0 {
+        return bessel_j_prime_zero(v, x, n).into();
+    }
+    res
+}
+
+/// The zero `J_v^(n)(x)` at `x = ±0` for integer `v`, signed as the first term that survives
+/// differentiation, from `(-1)^j (x/2)^(|v|+2j)` with `|v| + 2j > n` of `J_|v|(x)`
+/// (DLMF 10.2.2), and `J_-v = (-1)^v J_v` (DLMF 10.4.1)
+fn bessel_j_prime_zero(v: f64, x: f64, n: u32) -> f64 {
+    let m = v.abs();
+    let j = ((f64::from(n) - m) / 2.0).ceil().max(0.0);
+    let zero = neg_if_odd(j, 0.0);
+    let zero = if v < 0.0 { neg_if_odd(m, zero) } else { zero };
+    if x.is_sign_negative() {
+        neg_if_odd(n, neg_if_odd(m, zero))
+    } else {
+        zero
+    }
 }
 
 /// Compute the $n$th derivative of [`bessel_y(v, z)`](crate::bessel_y) w.r.t. `z`

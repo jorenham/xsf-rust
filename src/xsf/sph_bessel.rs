@@ -223,10 +223,13 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
     let abs_x = x.abs();
 
     // Unlike in xsf, the sign is from f_n'(-x) = (-1)^(n+1) f_n'(x), so that it's also right if
-    // the product underflows.
+    // the product underflows or x = -0.
     if let Some(res) = sph_bessel_jac_tiny::<_, J>(n, abs_x) {
-        let sign = if x < 0.0 && n % 2 == 0 { -1.0 } else { 1.0 };
-        return sign * res;
+        return if x.is_sign_negative() {
+            neg_if_odd(n - 1, res)
+        } else {
+            res
+        };
     }
 
     // Unlike in xsf, differentiate the series directly near cylindrical underflow.
@@ -594,11 +597,12 @@ fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
         x
     } else if n < 0 {
         f64::NAN
-    } else if x < 0.0 {
+    } else if x.is_sign_negative() {
         // For real negative x, the principal-branch product
         // sqrt(M_PI_2/x) * J_{n+1/2}(x) introduces a spurious sign relative
         // to the (entire) function j_n. Use the reflection identity
         // j_n(-x) = (-1)^n * j_n(x) explicitly (DLMF 10.47.14).
+        // Unlike in xsf, also at x = -0.
         neg_if_odd(n, sph_bessel_j_f64(n, -x))
     } else if x.is_infinite() {
         0.0
@@ -785,7 +789,8 @@ fn sph_bessel_i_f64(n: i64, x: f64) -> f64 {
         x
     } else if n < 0 {
         f64::NAN
-    } else if x < 0.0 {
+    } else if x.is_sign_negative() {
+        // Unlike in xsf, also at x = -0.
         neg_if_odd(n, sph_bessel_i_f64(n, -x))
     } else if x == 0.0 {
         // https://dlmf.nist.gov/10.52.E1
