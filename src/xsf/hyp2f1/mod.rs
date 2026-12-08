@@ -49,7 +49,7 @@ mod power;
 
 use core::f64::consts::{FRAC_1_PI, PI, TAU};
 use core::iter;
-use core::ops::{Add, Mul, Sub};
+use core::ops::{Add, Mul, Range, Sub};
 
 use crate::ext::{HYP2F1_RECUR_TOL, Scaled, fold_exp, hyp2f1_poly_dd, ln_dd, mul_gamma_ratio};
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON, is_neg_int, is_nonpos_int, neg_one_pow, pow2};
@@ -2879,6 +2879,9 @@ fn offset_sum_dd(p: Dd, q: Dd, c: Dd, w: C64) -> Option<(Cancelled, f64)> {
     Some((sum, error))
 }
 
+/// The magnitudes that leave half the exponent range for another factor
+const HALF_EXPONENT_RANGE: Range<f64> = pow2(f64::MIN_EXP / 2)..pow2(f64::MAX_EXP / 2);
+
 /// `hypergeometric_series_generator`, but with a separate scale, so that the terms can underflow
 /// and grow again
 fn scaled_series_generator(p: Dd, q: Dd, r: Dd, w: C64) -> impl FnMut() -> C64 {
@@ -2895,9 +2898,7 @@ fn scaled_series_generator(p: Dd, q: Dd, r: Dd, w: C64) -> impl FnMut() -> C64 {
         };
         // Rescale past half the exponent range, and redo the update that left it.
         let plain = next(term);
-        term = if (pow2(f64::MIN_EXP / 2)..pow2(f64::MAX_EXP / 2))
-            .contains(&plain.mantissa.linf_norm())
-        {
+        term = if HALF_EXPONENT_RANGE.contains(&plain.mantissa.linf_norm()) {
             plain
         } else {
             next(term.normalized()).normalized()
@@ -2969,8 +2970,8 @@ fn offset_series<const DD: bool>(
     })
 }
 
-/// `offset_series`, or with `pfaff`, if that fails or is inaccurate, whichever of it and its Pfaff
-/// forms in either upper parameter has the smallest estimated relative error
+/// `offset_series`, or with `pfaff`, if that fails or is inaccurate, whichever of it, its Pfaff
+/// forms in either upper parameter and its Euler form has the smallest estimated relative error
 fn offset_series_or_pfaff<const DD: bool>(
     [p, q, d]: [Dd; 3],
     w: C64,
@@ -2985,8 +2986,15 @@ fn offset_series_or_pfaff<const DD: bool>(
     let relative = |e: &Estimate| e.error / e.value.norm();
     let forms =
         [[p, q, d], [q, p, d]].map(|form| offset_series::<DD>(form, w, g, power, false, true));
+    // Unlike in xsf, also try the Euler form (DLMF 15.8.1), with the rounding of its power:
+    // (1 - w)^(1 - d - p - q) F(1 - d - p, 1 - d - q; 1 - d; w)
+    let log_factor = (1.0 - w).ln() * (1.0 - d - p - q).hi;
+    let g_euler = (g.0, g.1 + f64::EPSILON * log_factor.norm());
+    let euler = [1.0 - d - p, 1.0 - d - q, d];
+    let euler = offset_series::<DD>(euler, w, g_euler, power * log_factor.exp(), false, false);
     iter::once(plain)
         .chain(forms)
+        .chain([euler])
         .flatten()
         .min_by(|x, y| relative(x).total_cmp(&relative(y)))
 }
@@ -3013,8 +3021,13 @@ fn hyp2f1_transform1_offset<const DD: bool>(
     };
     let [first, second] = offset_gammas([a, b, c], d, 1.0 + m.abs() + log_power.norm())?;
     let power = times_fraction(integer);
-    let (second, power, exponent) = if power.norm().is_normal() {
-        (second.to_f64(), power, 0.0)
+    let unscaled = second.to_f64();
+    // (unscaled where the power is normal and the coefficient times it leaves half the exponent
+    // range for the sum)
+    let unscaled_range = power.norm().is_normal()
+        && HALF_EXPONENT_RANGE.contains(&(power.norm() * unscaled.0.abs()));
+    let (second, power, exponent) = if unscaled_range {
+        (unscaled, power, 0.0)
     } else {
         // Unlike in xsf, carry the power's scale through the series product.
         let ScaledC64 { mantissa, exponent } = power::scaled_pow(Dd::new(w.re), w.im, m);
@@ -3213,15 +3226,16 @@ pub(crate) fn hyp2f1_cut_limit(a: f64, b: f64, c: f64, x: f64) -> bool {
 }
 
 /// The selected connection value and whether to check it with the Gauss and paired series.
-fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> (C64, bool, bool) {
+/// Also whether to check it last with `hyp2f1_transform1_offset` in its Pfaff and Euler forms.
+fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> (C64, bool, bool, bool) {
     // Unlike in xsf, retry with bounded endpoints when the selected result loses precision.
     let retry = |value: C64, error: f64, scale: f64| {
         let failed = !value.is_finite();
         let pair = failed || error > HYP2F1_EPS * scale;
         if (failed || error > HYP2F1_ETHRESH * scale) && a.max(b) > 0.0 {
-            (beta_endpoints::retry(a, b, c, z, z_abs, value), c < 0.0, pair)
+            (beta_endpoints::retry(a, b, c, z, z_abs, value), c < 0.0, pair, false)
         } else {
-            (value, false, pair)
+            (value, false, pair, false)
         }
     };
     if let Some(value) = hyp2f1_incomplete_beta(a, b, c, z) {
@@ -3272,9 +3286,11 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> (C64, bool, bo
         selected = (limit, error, 1.0);
     }
     // Unlike in xsf, try continuation if the best series sum before the limit check is lossy.
-    if estimate.is_lossy()
-        && let Some(continued) = hyp2f1_continuation_estimate(a, b, c, z, selected.0.into())
-    {
+    let continued = estimate
+        .is_lossy()
+        .then(|| hyp2f1_continuation_estimate(a, b, c, z, selected.0.into()))
+        .flatten();
+    if let Some(continued) = continued {
         selected = (continued.value, continued.error, continued.value.linf_norm());
     }
     let (mut result, error, scale) = selected;
@@ -3306,11 +3322,11 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> (C64, bool, bo
     } else {
         value
     };
-    let (mut value, try_gauss, pair) = retry(value, error, scale);
+    let (mut value, try_gauss, pair, _) = retry(value, error, scale);
     if offset < HYP2F1_EPS && balance < 0.0 && c > 0.0 && value == initial {
         value = retry_rounded_limit(a, b, c, z, balance.round(), value);
     }
-    (value, try_gauss, pair)
+    (value, try_gauss, pair, estimate.is_lossy() && continued.is_none())
 }
 
 // Unlike in xsf, check a surviving integer limit if rounding x + m loses its pole distance.
@@ -3903,7 +3919,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     }
     /* 1 - z transformation (DLMF 15.8.4). */
     if in_annulus {
-        let (value, try_gauss, pair) = hyp2f1_near_one(a, b, c, z, z_abs);
+        let (value, try_gauss, pair, check_offset) = hyp2f1_near_one(a, b, c, z, z_abs);
         // Unlike in xsf, retain lower pole offsets and pair cancelling tails near unit balance.
         if let Some(check) = hyp2f1_lower_pole(a, b, c, 1.0 - z, value) {
             return check;
@@ -3927,10 +3943,19 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
             value
         };
         // Unlike in xsf, pair the cancelling connection tails near a nonzero integer balance.
-        if pair {
-            return near_integer_connection(a, b, c, 1.0 - z, value).unwrap_or(value);
-        }
-        return value;
+        let value = if pair {
+            near_integer_connection(a, b, c, 1.0 - z, value).unwrap_or(value)
+        } else {
+            value
+        };
+        // Unlike in xsf, check a lossy sum that continuation did not replace componentwise with
+        // the scaled 1 - z connection in the Pfaff and Euler forms of its series.
+        let check =
+            check_offset.then(|| hyp2f1_transform1_offset::<false>([a, b, c], 1.0 - z, true));
+        return check.flatten().map_or(value, |check| {
+            let keep = |old, new| keep_close_component(old, new, check.error);
+            c64(keep(value.re, check.value.re), keep(value.im, check.value.im))
+        });
     }
     /* 1/z transformation (DLMF 15.8.2). */
     let value = hyp2f1_inverse(a, b, c, z, z_abs);
