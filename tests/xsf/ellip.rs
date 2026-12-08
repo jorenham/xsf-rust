@@ -547,14 +547,12 @@ fn test_ellipj_complex_real_axis() {
 
 #[test]
 fn test_ellipj_complex_signed_zero() {
-    let bits = |z: Complex64| [z.re, z.im].map(f64::to_bits);
     for m in [-1e12, -1e-20, 1.0] {
         for (x, y) in [(-0.0, -0.0), (-0.0, 0.0), (0.0, -0.0), (0.0_f64, 0.0_f64)] {
             let z = Complex64::new(x, y);
             // sn(z) ~ z, cn(z) ~ 1 - z^2 / 2, dn(z) ~ 1 - m z^2 / 2 and am(z) ~ z
             let want = [z, Complex64::new(1.0, -x * y), Complex64::new(1.0, -m * x * y), z];
-            let (sn, cn, dn, am) = xsf::ellipj(z, m);
-            assert_eq!([sn, cn, dn, am].map(bits), want.map(bits), "{z:?}, {m:?}");
+            xsref::assert_close(ellipj_complex((z, m)), want, 0.0, (z, m));
         }
     }
 }
