@@ -50,7 +50,7 @@ class Style(unittest.TestCase):
                     path.write_text(content)
             git("add", "-A")
             if files is before:
-                git("commit", "-qm", "c", "--allow-empty")
+                git("commit", "-qm", "c", "--allow-empty", "--no-gpg-sign")
         if merging:
             # as `git merge` leaves it on a conflict (`update-ref` refuses pseudorefs since Git 2.56)
             head = subprocess.run(

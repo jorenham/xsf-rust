@@ -94,7 +94,7 @@ class Repo:
             else:
                 path.write_bytes(content)
         self.git("add", "-A")
-        self.git("commit", "-q", "-m", "c")
+        self.git("commit", "-q", "--no-gpg-sign", "-m", "c")
 
 
 class Synthetic(unittest.TestCase):

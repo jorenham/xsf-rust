@@ -103,6 +103,15 @@ def git(*args: str) -> bytes:
     return subprocess.run(cmd, check=True, capture_output=True).stdout
 
 
+def diff_path(name: str) -> str:
+    """The path of a `---` or `+++` line of a diff, without its `a/` or `b/` prefix"""
+    # Git ends a path with a space with a tab, and quotes one with special characters C-style
+    name = name.removesuffix("\t")
+    if name.startswith('"'):
+        name = name[1:-1].encode().decode("unicode_escape").encode("latin-1").decode()
+    return name[2:]
+
+
 def hunks(diff: str) -> list[Hunk]:
     """The hunks of a `git diff -U0`"""
     out: list[Hunk] = []
@@ -111,9 +120,12 @@ def hunks(diff: str) -> list[Hunk]:
     # not `splitlines`, which also splits at U+2028 and others
     for text in diff.split("\n"):
         if text.startswith("diff --git "):
-            path, is_new, hunk = text.rsplit(" b/", 1)[-1], False, None
-        elif text.startswith("new file mode"):
-            is_new = True
+            is_new, hunk = False, None
+        elif not hunk and text.startswith(("--- ", "+++ ")):
+            if text == "--- /dev/null":
+                is_new = True
+            elif text != "+++ /dev/null":
+                path = diff_path(text[4:])
         elif m := re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)", text):
             old, new = int(m[1]), int(m[2])
             hunk = Hunk(path, is_new)
@@ -123,6 +135,11 @@ def hunks(diff: str) -> list[Hunk]:
             old += 1
         elif hunk and text.startswith("+"):
             hunk.added.append(Line(new, text[1:]))
+            new += 1
+        elif hunk and text[:1] in " ":
+            # a context line between merged hunks (`diff.interHunkContext`), which is empty with
+            # `diff.suppressBlankEmpty`
+            old += 1
             new += 1
     return out
 
