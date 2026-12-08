@@ -3036,8 +3036,7 @@ fn hyp2f1_transform1_offset<const DD: bool>(
     if sum.value.is_finite() {
         return Some(sum).filter(Estimate::accurate);
     }
-    // Unlike in xsf, keep an overflowing sum if each component is accurate, summed at half the
-    // larger of the scales of its parts so that it cannot overflow.
+    // Unlike in xsf, keep an overflowing sum whose components are accurate, summed at a safe scale.
     let scale = exponent.max(0.0) + 1.0;
     let error = ldexp_sat(series.error, exponent - scale) + ldexp_sat(first.error, -scale);
     let part = |s: f64, f: f64| {
@@ -3650,10 +3649,8 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // Unlike in xsf, also try the paired 1 - z series if the 1/z series cancel.
     let w = 1.0 - z;
     let value = hyp2f1_near_balance_retry(a, b, c, w, value, series.cancellation, z.re > 1.0);
-    // Unlike in xsf, check an exhausted or lossy partial sum with the convergent 1 - z connection
-    // (an exhausted one also after the retry changed it), and if the sum is exhausted or
-    // continued, retry each of its series that fails or is inaccurate in Pfaff form, keeping the
-    // smaller estimated relative error. Keep an overflow of the check.
+    // Unlike in xsf, check an exhausted (even if retried) or lossy sum with the 1 - z connection
+    // (DLMF 15.8.4), and its Pfaff forms if the sum is exhausted or continued. Keep an overflow.
     let exhausted = matches!(end, SumEnd::Exhausted);
     let pfaff = exhausted || unpaired.is_continued();
     if (exhausted || (unpaired.is_lossy() && value == unpaired.value))
