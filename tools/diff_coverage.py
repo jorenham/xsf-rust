@@ -8,8 +8,9 @@ Runs the tests (without the property tests and doctests) with `-C instrument-cov
 temporary target directory, and reports the lines with zero hits in the diff of the working tree
 against its merge base with `BASE` (default: `origin/master`), where renamed files only count their
 changed lines. Only lines with coverage records count, so comments, braces and blank lines never
-do. The tests are skipped if `src/` is unchanged. The exit status is 1 if there are lines with zero hits. On GitHub Actions, each run of
-them is a warning annotation, the code is in the job summary, and the exit status is 0.
+do. The tests are skipped if there are no added lines in `src/`. The exit status is 1 if there are
+lines with zero hits. On GitHub Actions, each run of them is a warning annotation, the code is in
+the job summary, and the exit status is 0.
 """
 
 import json
@@ -19,7 +20,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from git_helpers import DIFF, hunks, run_git
+from git_helpers import DIFF, git_text, hunks
 
 TEST = ["cargo", "test", "--all-features", "--tests"]
 # the property tests have their own job
@@ -31,14 +32,9 @@ ZERO_HITS = "zero hits in this run of the tests (without property tests and doct
 PROPERTY_ESCAPES = {"%": "%25", "\r": "%0D", "\n": "%0A", ":": "%3A", ",": "%2C"}
 
 
-def git(*args: str) -> str:
-    # decoded without universal newlines: git numbers lines by `\n` alone
-    return run_git("-c", "core.quotePath=false", *args).decode(errors="replace")
-
-
 def src_diff(base: str) -> str:
     """The `git diff -U0` of `src/` in the working tree against `base`, with renames"""
-    diff = git(*DIFF, "--find-renames", base, "--", "src")
+    diff = git_text(*DIFF, "--find-renames", base, "--", "src")
     return diff.replace("\r\n", "\n")
 
 
@@ -177,9 +173,9 @@ def coverage_lcov(tmp: Path) -> str:
 
 def main(argv: list[str]) -> int:
     base = argv[1] if len(argv) > 1 else "origin/master"
-    root = Path(git("rev-parse", "--show-toplevel").strip())
+    root = Path(git_text("rev-parse", "--show-toplevel").strip())
     os.chdir(root)
-    merge_base = git("merge-base", base, "HEAD").strip()
+    merge_base = git_text("merge-base", base, "HEAD").strip()
     # the working tree, which is what the tests run
     added = added_lines(src_diff(merge_base))
     if not any(added.values()):

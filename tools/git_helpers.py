@@ -26,6 +26,14 @@ def run_git(*args: str, check: bool = True) -> bytes:
     return subprocess.run(["git", *args], capture_output=True, check=check).stdout
 
 
+def git_text(*args: str, check: bool = True) -> str:
+    """The decoded output of a Git command in the working directory, with unquoted paths"""
+    # decoded without universal newlines: git numbers lines by `\n` alone
+    return run_git("-c", "core.quotePath=false", *args, check=check).decode(
+        errors="replace"
+    )
+
+
 def git(*args: str) -> bytes:
     """The output of a Git command from the repository root, with unquoted paths"""
     top = run_git("rev-parse", "--show-toplevel").decode().strip()
