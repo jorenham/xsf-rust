@@ -83,7 +83,7 @@ fn test_legendre_p_all_f64() {
 #[test]
 fn test_legendre_p_finite_recurrence() {
     let p = xsf::legendre_p_all(5, -0.0_f64);
-    assert_eq!(p[5].to_bits(), 0.0_f64.to_bits());
+    xsref::assert_close(p[5], 0.0, 0.0, (5, -0.0));
     assert_eq!(xsf::legendre_p(3, f64::MAX), f64::INFINITY);
 }
 
@@ -328,7 +328,7 @@ fn test_assoc_legendre_p_diagonal_underflow() {
     }
 
     // The cancelled last step rounds to negative zero.
-    assert_eq!(xsf::assoc_legendre_p(161, -153, 0.0863).to_bits(), (-0.0_f64).to_bits());
+    xsref::assert_cases(assoc_legendre_p, 0.0, &[((161, -153, 0.0863), -0.0)]);
 
     xsref::assert_cases(
         assoc_legendre_p_and_all,
@@ -349,11 +349,8 @@ fn test_assoc_legendre_p_complex_diagonal_underflow() {
     let actual = [xsf::assoc_legendre_p(101, 57, z), values[(101, 57)]];
     xsref::assert_close(actual, [expected; 2], 3e-14, (101, 57, z));
     for (n, expected) in [(73, -0.0), (74, -DENORM_MIN)] {
-        let scalar = xsf::assoc_legendre_p(n, 60, z);
-        for value in [scalar, values[(n as usize, 60)]] {
-            assert_eq!(value.re.to_bits(), expected.to_bits());
-            assert_eq!(value.im.to_bits(), (-0.0f64).to_bits());
-        }
+        let actual = [xsf::assoc_legendre_p(n, 60, z), values[(n as usize, 60)]];
+        xsref::assert_close(actual, [c64(expected, -0.0); 2], 0.0, (n, 60, z));
     }
 
     let z = c64(-1.0, 1e-218);
@@ -727,7 +724,7 @@ fn test_legendre_q_all_n0() {
     xsref::assert_close([q[0], d[0]], expected, 5e-16, z);
 
     let (_, d) = xsf::legendre_q_all(0, I);
-    assert_eq!(d[0].im.to_bits(), (-0.0_f64).to_bits());
+    xsref::assert_close(d[0].im, -0.0, 0.0, I);
     let (_, d) = xsf::legendre_q_all(0, c64(f64::INFINITY, f64::NAN));
     assert!(d[0].re.is_nan() && d[0].im.is_nan());
 }
@@ -806,46 +803,42 @@ fn test_legendre_q_all_extreme_complex() {
 
             let z = c64(sx * 1e160, sy * 0.0);
             let (q, dq) = xsf::legendre_q_all(1, z);
-            assert_eq!(q[1].re.to_bits(), 0x2a3);
-            assert_eq!(q[1].im.to_bits(), (-sx * sy * 0.0).to_bits());
-            assert_eq!(dq[0].re.to_bits(), 0x8000_0000_0000_07e8);
-            assert_eq!(dq[0].im.to_bits(), (sx * sy * 0.0).to_bits());
+            let expected = [
+                c64(f64::from_bits(0x2a3), -sx * sy * 0.0),
+                c64(f64::from_bits(0x8000_0000_0000_07e8), sx * sy * 0.0),
+            ];
+            xsref::assert_close([q[1], dq[0]], expected, 0.0, z);
 
             let z = c64(sx * 2.0_f64.powi(511), sy * 0.0);
             let (q, dq) = xsf::assoc_legendre_q_all(1, 0, z);
-            assert_eq!(q[(1, 0)].re.to_bits(), 0x0005_5555_5555_5555);
-            assert_eq!(q[(1, 0)].im.to_bits(), (-sx * sy * 0.0).to_bits());
-            assert_eq!(dq[(0, 0)].re.to_bits(), (-f64::MIN_POSITIVE).to_bits());
-            assert_eq!(dq[(0, 0)].im.to_bits(), (sx * sy * 0.0).to_bits());
+            let expected = [
+                c64(f64::from_bits(0x0005_5555_5555_5555), -sx * sy * 0.0),
+                c64(-f64::MIN_POSITIVE, sx * sy * 0.0),
+            ];
+            xsref::assert_close([q[(1, 0)], dq[(0, 0)]], expected, 0.0, z);
 
             let z = c64(sx * 0.0, sy * 1e160);
             let (q, dq) = xsf::legendre_q_all(1, z);
             let (qm, dqm) = xsf::assoc_legendre_q_all(1, 0, z);
-            for (q, dq) in [(q[0], dq[0]), (qm[(0, 0)], dqm[(0, 0)])] {
-                assert_eq!(q.re.to_bits(), (sy * 0.0).to_bits());
-                assert_eq!(q.im, -sy * 1e-160);
-                assert_eq!(dq.re, 1e-320);
-                assert_eq!(dq.im.to_bits(), (sx * sy * 0.0).to_bits());
-            }
-            for q in [q[1], qm[(1, 0)]] {
-                assert_eq!(q.re, -f64::from_bits(0x2a3));
-                assert_eq!(q.im.to_bits(), (-sx * sy * 0.0).to_bits());
-            }
+            let expected = [
+                c64(sy * 0.0, -sy * 1e-160),
+                c64(1e-320, sx * sy * 0.0),
+                c64(-f64::from_bits(0x2a3), -sx * sy * 0.0),
+            ];
+            xsref::assert_close([q[0], dq[0], q[1]], expected, 0.0, z);
+            xsref::assert_close([qm[(0, 0)], dqm[(0, 0)], qm[(1, 0)]], expected, 0.0, z);
         }
     }
 
     // The small imaginary-coordinate correction rounds the derivative down to max subnormal.
     let z = c64(2.0_f64.powi(511), 5.048_054_719_547_867e145);
     let (_, dq) = xsf::legendre_q_all(0, z);
-    assert_eq!(dq[0].re.to_bits(), 0x800f_ffff_ffff_ffff);
+    xsref::assert_close(dq[0].re, f64::from_bits(0x800f_ffff_ffff_ffff), 0.0, z);
 
-    let x = 2.0_f64.powi(537);
-    let (q, dq) = xsf::legendre_q_all(1, c64(x, x));
+    let z = c64(2.0_f64.powi(537), 2.0_f64.powi(537));
+    let (q, dq) = xsf::legendre_q_all(1, z);
     // Here the leading imaginary derivative is the half-minsub midpoint.
-    assert_eq!(dq[0].re.to_bits(), 0);
-    assert_eq!(dq[0].im.to_bits(), 0);
-    assert_eq!(q[1].re.to_bits(), (-0.0_f64).to_bits());
-    assert_eq!(q[1].im.to_bits(), (-0.0_f64).to_bits());
+    xsref::assert_close([dq[0], q[1]], [c64(0.0, 0.0), c64(-0.0, -0.0)], 0.0, z);
 
     // Arb: the real part cancels to about 2^-51 of the imaginary one.
     let x = 1.25 * 2.0_f64.powi(479);
@@ -858,16 +851,13 @@ fn test_legendre_q_all_extreme_complex() {
 fn test_legendre_q_all_extreme_degree_two() {
     let check = |z: num_complex::Complex64, expected: [f64; 4], order_one: [f64; 4]| {
         let (q, d) = xsf::legendre_q_all(2, z);
-        assert_eq!(
-            [q[2].re, q[2].im, d[2].re, d[2].im].map(f64::to_bits),
-            expected.map(f64::to_bits)
-        );
+        xsref::assert_close(parts([q[2], d[2]]), expected, 0.0, z);
         let m = 73_isize;
         let (q, d) = xsf::assoc_legendre_q_all(2, m.unsigned_abs(), z);
         for order in 0..=m {
             let (q, d) = (q[(2, order)], d[(2, order)]);
             let expected = if order % 2 == 0 { expected } else { order_one };
-            assert_eq!([q.re, q.im, d.re, d.im].map(f64::to_bits), expected.map(f64::to_bits));
+            xsref::assert_close(parts([q, d]), expected, 0.0, (z, order));
         }
     };
     let scale = 2.0_f64.powi(479);
@@ -905,24 +895,30 @@ fn test_assoc_legendre_q_all_extreme_order_one() {
             let slope = c64(sx * f64::from_bits(0x7ac), -sy * f64::from_bits(0x18d));
             assert_eq!((q[(0, 1)], dq[(0, 1)]), (value, slope));
 
-            let (q, dq) = xsf::assoc_legendre_q_all(0, 1, c64(sx * 0.0, sy * 1e160));
-            assert_eq!(q[(0, 1)].re.to_bits(), 0);
-            assert_eq!(q[(0, 1)].im, sx * sy * 1e-160);
-            assert_eq!(dq[(0, 1)].re, -sx * f64::from_bits(0x7e8));
-            assert_eq!(dq[(0, 1)].im.to_bits(), 0);
+            let z = c64(sx * 0.0, sy * 1e160);
+            let (q, dq) = xsf::assoc_legendre_q_all(0, 1, z);
+            let expected = [c64(0.0, sx * sy * 1e-160), c64(-sx * f64::from_bits(0x7e8), 0.0)];
+            xsref::assert_close([q[(0, 1)], dq[(0, 1)]], expected, 0.0, z);
         }
     }
 
+    let projection = |z: Complex64| {
+        let q = xsf::assoc_legendre_q_all(0, 1, z).0[(0, 1)];
+        if z.re < z.im { q.re } else { q.im }
+    };
     // Round tiny projections, including ties where the first tail correction matters.
-    for (x, y, bits) in [
-        (1.207_381_461_363_012_6e208, 2.0_f64.powi(308), 1),
-        (3.375, 3.0 * 2.0_f64.powi(536), (-DENORM_MIN).to_bits()),
-        (1.0 - f64::EPSILON / 2.0, 2.0_f64.powi(511), 0x800f_ffff_ffff_ffff),
-    ] {
-        let (q, _) = xsf::assoc_legendre_q_all(0, 1, c64(x, y));
-        let projection = if x < y { q[(0, 1)].re } else { q[(0, 1)].im };
-        assert_eq!(projection.to_bits(), bits);
-    }
+    xsref::assert_cases(
+        projection,
+        0.0,
+        &[
+            (c64(1.207_381_461_363_012_6e208, 2.0_f64.powi(308)), DENORM_MIN),
+            (c64(3.375, 3.0 * 2.0_f64.powi(536)), -DENORM_MIN),
+            (
+                c64(1.0 - f64::EPSILON / 2.0, 2.0_f64.powi(511)),
+                f64::from_bits(0x800f_ffff_ffff_ffff),
+            ),
+        ],
+    );
     let (q, _) = xsf::assoc_legendre_q_all(0, 1, c64(3.0 * 2.0_f64.powi(536), 1.125));
     assert_near_subnormal(q[(0, 1)].im, DENORM_MIN);
 }
@@ -951,33 +947,40 @@ fn test_assoc_legendre_q_all_extreme_order_two() {
     for sx in [-1.0, 1.0] {
         for sy in [-1.0, 1.0] {
             // Exact rational order-two values and derivatives at binary64 inputs.
-            let (q, dq) = xsf::assoc_legendre_q_all(1, 2, c64(sx * 1e160, sy * 1e159));
+            let z = c64(sx * 1e160, sy * 1e159);
+            let (q, dq) = xsf::assoc_legendre_q_all(1, 2, z);
             let value = c64(sx * 1.980_198_019_801_980_3e-160, -sy * 1.980_198_019_801_98e-161);
             let slope = c64(-f64::from_bits(0xf59), sx * sy * f64::from_bits(0x31a));
-            assert_eq!((q[(0, 2)], dq[(0, 2)]), (value, slope));
-            assert_eq!(q[(1, 2)], -slope);
-            assert_eq!(dq[(1, 2)].re.to_bits(), (-sx * 0.0).to_bits());
-            assert_eq!(dq[(1, 2)].im.to_bits(), (sy * 0.0).to_bits());
+            xsref::assert_close(
+                [q[(0, 2)], dq[(0, 2)], q[(1, 2)], dq[(1, 2)]],
+                [value, slope, -slope, c64(-sx * 0.0, sy * 0.0)],
+                0.0,
+                z,
+            );
 
-            let (q, dq) = xsf::assoc_legendre_q_all(1, 2, c64(sx * 0.0, sy * 1e160));
-            assert_eq!(q[(0, 2)].re.to_bits(), (sx * 0.0).to_bits());
-            assert_eq!(q[(0, 2)].im, -sy * 2e-160);
-            assert_eq!(dq[(0, 2)].re.to_bits(), 0xfd0);
-            assert_eq!(dq[(0, 2)].im.to_bits(), 0);
-            assert_eq!(q[(1, 2)].re, -f64::from_bits(0xfd0));
-            assert_eq!(q[(1, 2)].im.to_bits(), 0);
-            assert_eq!(dq[(1, 2)].re.to_bits(), 0);
-            assert_eq!(dq[(1, 2)].im.to_bits(), (-sy * 0.0).to_bits());
+            let z = c64(sx * 0.0, sy * 1e160);
+            let (q, dq) = xsf::assoc_legendre_q_all(1, 2, z);
+            xsref::assert_close(
+                [q[(0, 2)], dq[(0, 2)], q[(1, 2)], dq[(1, 2)]],
+                [
+                    c64(sx * 0.0, -sy * 2e-160),
+                    c64(f64::from_bits(0xfd0), 0.0),
+                    c64(-f64::from_bits(0xfd0), 0.0),
+                    c64(0.0, -sy * 0.0),
+                ],
+                0.0,
+                z,
+            );
         }
     }
 
     // The omitted terms resolve the half-minsubnormal derivative in opposite directions.
     let x = 2.0_f64.powi(538);
     let (_, dq) = xsf::assoc_legendre_q_all(0, 2, c64(x, 0.5));
-    assert_eq!(dq[(0, 2)].re.to_bits(), (-DENORM_MIN).to_bits());
+    xsref::assert_close(dq[(0, 2)].re, -DENORM_MIN, 0.0, c64(x, 0.5));
     let (q, dq) = xsf::assoc_legendre_q_all(0, 2, c64(x, 1.0));
     assert_near_subnormal(dq[(0, 2)].re, -0.0);
-    assert_eq!(q[(0, 2)].im.to_bits(), (-DENORM_MIN).to_bits());
+    xsref::assert_close(q[(0, 2)].im, -DENORM_MIN, 0.0, c64(x, 1.0));
 
     // The real Q_1^2 midpoint changes direction at 1/sqrt(3).
     let cases = [(0.577_350_269_189_625_7, DENORM_MIN), (0.577_350_269_189_625_8, 0.0)];
@@ -1001,16 +1004,17 @@ fn test_assoc_legendre_q_all_extreme_degree_one_order_one() {
     for sx in [-1.0, 1.0] {
         for sy in [-1.0, 1.0] {
             // Arb at the exact binary64 arguments and at both imaginary-axis lips.
-            let (q, dq) = xsf::assoc_legendre_q_all(1, 1, c64(sx * 1e160, sy * 1e159));
-            assert_eq!(q[(1, 1)], c64(-sx * f64::from_bits(0x51e), sy * f64::from_bits(0x109)));
-            assert_eq!(dq[(1, 1)].re.to_bits(), 0);
-            assert_eq!(dq[(1, 1)].im.to_bits(), (-sx * sy * 0.0).to_bits());
+            let z = c64(sx * 1e160, sy * 1e159);
+            let (q, dq) = xsf::assoc_legendre_q_all(1, 1, z);
+            let value = c64(-sx * f64::from_bits(0x51e), sy * f64::from_bits(0x109));
+            let slope = c64(0.0, -sx * sy * 0.0);
+            xsref::assert_close([q[(1, 1)], dq[(1, 1)]], [value, slope], 0.0, z);
 
-            let (q, dq) = xsf::assoc_legendre_q_all(1, 1, c64(sx * 0.0, sy * 1e160));
-            assert_eq!(q[(1, 1)].re, sx * f64::from_bits(0x545));
-            assert_eq!(q[(1, 1)].im.to_bits(), (sy * 0.0).to_bits());
-            assert_eq!(dq[(1, 1)].re.to_bits(), 0);
-            assert_eq!(dq[(1, 1)].im.to_bits(), (sx * sy * 0.0).to_bits());
+            let z = c64(sx * 0.0, sy * 1e160);
+            let (q, dq) = xsf::assoc_legendre_q_all(1, 1, z);
+            let value = c64(sx * f64::from_bits(0x545), sy * 0.0);
+            let slope = c64(0.0, sx * sy * 0.0);
+            xsref::assert_close([q[(1, 1)], dq[(1, 1)]], [value, slope], 0.0, z);
         }
     }
 
@@ -1104,7 +1108,7 @@ fn test_assoc_legendre_q_all_extreme_cancelled_leading_part() {
     // Re z^-28 cancels beyond double-double precision. Arb: +3.5e-4090, which underflows to +0.
     let z = c64(4.271_237_208_723_019e144, 7.257_123_905_997_274e143);
     let (q, _) = xsf::assoc_legendre_q_all(27, 1, z);
-    assert_eq!(q[(27, 1)].re.to_bits(), 0);
+    xsref::assert_close(q[(27, 1)].re, 0.0, 0.0, z);
 }
 
 #[test]
@@ -1360,7 +1364,7 @@ fn test_assoc_legendre_q_all_interior_imaginary_axis_zero() {
     // Arb type 2. The real part of Q_0^2 = 2z / (1 - z^2) approaches zero from above.
     for (n, m) in [(0, 2), (60, 58)] {
         let (q, _) = xsf::assoc_legendre_q_all(n, m, c64(0.0, 0.95));
-        assert_eq!(q[(0, 2)].re.to_bits(), 0);
+        xsref::assert_close(q[(0, 2)].re, 0.0, 0.0, (n, m));
         xsref::assert_close(q[(0, 2)].im, 0.998_685_939_553_219_45, 5e-16, (n, m));
     }
 }
@@ -1380,7 +1384,7 @@ fn test_assoc_legendre_q_all_repaired_imaginary_axis_zero() {
     // Arb type 2 gives a negative real part at Re z = 2^-80 on approach to the axis.
     let z = c64(0.0, -0.95);
     let (q, _) = xsf::assoc_legendre_q_all(18, 12, z);
-    assert_eq!(q[(18, 12)].re.to_bits(), (-0.0_f64).to_bits());
+    xsref::assert_close(q[(18, 12)].re, -0.0, 0.0, z);
     xsref::assert_close(q[(18, 12)].im, 2.567_494_919_832_237_5e19, 2e-14, z);
 }
 
@@ -1389,7 +1393,7 @@ fn test_assoc_legendre_q_all_repaired_derivative_imaginary_axis_zero() {
     // Arb type 2 gives a positive real derivative at Re z = 2^-80 on approach to the axis.
     let z = c64(0.0, 0.95);
     let (_, d) = xsf::assoc_legendre_q_all(48, 49, z);
-    assert_eq!(d[(48, 49)].re.to_bits(), 0);
+    xsref::assert_close(d[(48, 49)].re, 0.0, 0.0, z);
     xsref::assert_close(d[(48, 49)].im, -1.225_996_686_761_601e70, 2e-14, z);
 }
 
@@ -1721,9 +1725,10 @@ fn test_legendre_q_all_c64_tiny_re_subnormal() {
     );
 
     // At this degree, rounding the small parts of Q before differentiating loses digits.
-    let (q, dq) = xsf::legendre_q_all(750, c64(5.9e-15, 1.125));
-    assert_eq!(q[739].im.to_bits(), 1);
-    assert_eq!(dq[739].re.to_bits(), (-(f64::from_bits(284))).to_bits());
+    let z = c64(5.9e-15, 1.125);
+    let (q, dq) = xsf::legendre_q_all(750, z);
+    let expected = [DENORM_MIN, -f64::from_bits(284)];
+    xsref::assert_close([q[739].im, dq[739].re], expected, 0.0, z);
 }
 
 #[test]
@@ -1732,8 +1737,9 @@ fn test_legendre_q_all_c64_tiny_relative_re() {
     let (q, _) = xsf::legendre_q_all(3, z);
     xsref::assert_close(q[0].re, 1.044_048_714_879_764e-53, 1e-15, z);
 
-    let (_, dq) = xsf::legendre_q_all(1, c64(-1e-250, 1e155));
-    assert_eq!(dq[0].im.to_bits(), (-0.0_f64).to_bits());
+    let z = c64(-1e-250, 1e155);
+    let (_, dq) = xsf::legendre_q_all(1, z);
+    xsref::assert_close(dq[0].im, -0.0, 0.0, z);
 }
 
 #[test]
@@ -1780,19 +1786,17 @@ fn test_assoc_legendre_q_all_derivative_underflow_sign() {
     let (_, positive) = xsf::assoc_legendre_q_all(11, 1, x);
     let (_, negative) = xsf::assoc_legendre_q_all(11, 1, -x);
     for n in [4, 5, 6, 10, 11] {
-        let expected = if n % 2 == 0 { -0.0_f64 } else { 0.0 };
-        assert_eq!(negative[(n, 0)].to_bits(), expected.to_bits());
-        assert_eq!(negative[(n, 1)].to_bits(), expected.to_bits());
-        assert_eq!(positive[(n, 0)].to_bits(), (-0.0_f64).to_bits());
-        assert_eq!(positive[(n, 1)].to_bits(), 0.0_f64.to_bits());
+        let expected = if n % 2 == 0 { -0.0 } else { 0.0 };
+        let actual = [negative[(n, 0)], negative[(n, 1)], positive[(n, 0)], positive[(n, 1)]];
+        xsref::assert_close(actual, [expected, expected, -0.0, 0.0], 0.0, (n, x));
     }
 }
 
 #[test]
 fn test_assoc_legendre_q_all_int_zero() {
     // `static_cast<T>(ls * (j + i - 1) * (j - i + 2))` with `ls = -1, i = 2, j = 0` is `+0.0`
-    let q = xsf::assoc_legendre_q_all(2, 2, c64(1.00005, 0.0)).0[(0, 2)];
-    assert_eq!(q.im.to_bits(), 0.0_f64.to_bits());
+    let z = c64(1.00005, 0.0);
+    xsref::assert_close(xsf::assoc_legendre_q_all(2, 2, z).0[(0, 2)].im, 0.0, 0.0, z);
 }
 
 // deviations from xsf
@@ -1861,16 +1865,16 @@ fn test_assoc_legendre_q_all_extreme_complex_axis() {
             let expected = (1.0 / below) / (3.0 * below);
             assert!((q[(1, 0)].re - expected).abs() <= DENORM_MIN);
             for x in [square_overflow, above, 1e160] {
-                let (q, d) = xsf::assoc_legendre_q_all(2, 0, c64(sign * x, lip));
+                let z = c64(sign * x, lip);
+                let (q, d) = xsf::assoc_legendre_q_all(2, 0, z);
                 let inverse = 1.0 / x;
-                assert_eq!(q[(1, 0)].re, inverse / (3.0 * x));
-                assert_eq!(q[(1, 0)].im.to_bits(), (-sign * lip).to_bits());
-                assert_eq!(d[(0, 0)].re, -inverse / x);
-                assert_eq!(d[(0, 0)].im.to_bits(), (sign * lip).to_bits());
+                let expected =
+                    [c64(inverse / (3.0 * x), -sign * lip), c64(-inverse / x, sign * lip)];
+                assert!(expected.iter().all(|e| e.is_finite()));
+                xsref::assert_close([q[(1, 0)], d[(0, 0)]], expected, 0.0, z);
                 // The leading Q_2 and Q_1' terms scale as x^-3.
-                assert_eq!(q[(2, 0)].re.to_bits(), (sign * 0.0).to_bits());
-                assert_eq!(d[(1, 0)].re.to_bits(), (-sign * 0.0).to_bits());
-                assert_eq!(d[(1, 0)].im.to_bits(), lip.to_bits());
+                let expected = [sign * 0.0, -sign * 0.0, lip];
+                xsref::assert_close([q[(2, 0)].re, d[(1, 0)].re, d[(1, 0)].im], expected, 0.0, z);
             }
         }
     }
