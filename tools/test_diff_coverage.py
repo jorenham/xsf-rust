@@ -85,6 +85,23 @@ class TestDiffCoverage(unittest.TestCase):
         # only the line added to the moved file
         self.assertEqual(added, {"src/b.rs": {10: "fn g() {}"}})
 
+    def test_src_diff_paths(self) -> None:
+        git = d.git
+        # a space before `b/`, a quoted path, and a context line between merged hunks
+        paths = ["src/a b/c.rs", 'src/"d".rs']
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
+            git("init", "-q")
+            git("config", "diff.interHunkContext", "1")
+            Path("src/a b").mkdir(parents=True)
+            for path in paths:
+                Path(path).write_text("a\nb\nc\n")
+            git("add", "src")
+            tree = git("write-tree").strip()
+            for path in paths:
+                Path(path).write_text("A\nb\nC\n")
+            added = d.added_lines(d.src_diff(tree))
+        self.assertEqual(added, {path: {1: "A", 3: "C"} for path in paths})
+
     def test_escape(self) -> None:
         self.assertEqual(d.escape("src/a%b,c:d\r\n.rs"), "src/a%25b%2Cc%3Ad%0D%0A.rs")
 
