@@ -1148,6 +1148,56 @@ fn test_hyp2f1_c64_inverse_tiny_imag() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_regrowing_terms() {
+    // The 1/z terms fall below the sum and grow again, near k = b - a for a < 0 (#3284). Arb at
+    // the binary64 inputs, the lip of the cut at Im z = 1e-300.
+    let cases = [
+        (
+            (-2.382, 100.5, 55.53, c64(1.123, -0.0075)),
+            c64(-8.228_473_452_980_365, -18.704_849_978_117_142),
+        ),
+        (
+            (-2.382, 100.5, 55.53, c64(1.123, 0.0)),
+            c64(6.720_421_943_879_972, -23.332_891_889_588_815),
+        ),
+        (
+            (-13.93, 93.14, 21.06, c64(1.13, -0.0746)),
+            c64(67_693_829.248_572_35, 164_585_445.360_985_46),
+        ),
+        (
+            (-10.06, 66.77, 2.821, c64(1.099, -0.11)),
+            c64(6.209_578_534_081_448e26, -6.324_450_479_857_801e25),
+        ),
+        (
+            (-6.981, 63.68, 97.39, c64(-1.007, 0.4985)),
+            c64(8.104_749_214_426_883, -38.889_268_573_106_23),
+        ),
+        (
+            (147.5, 78.48, 180.1, c64(-1.072, -1.565)),
+            c64(6.867_367_376_728_497e-29, -4.090_775_678_969_236e-28),
+        ),
+        (
+            (-5.408, 87.7, 1.65, c64(-0.041_44, 1.206)),
+            c64(-18_865_567.490_356_36, -115_111_507.030_978_64),
+        ),
+        // The terms of the 1 - z check also grow again (#3372).
+        (
+            (-747.6, 374.7, -796.5, c64(1.194, 1e-8)),
+            c64(4.186_973_583_277_293_4e303, 1.288_643_379_527_026_3e304),
+        ),
+    ];
+    xsref::assert_cases(hyp2f1_complex, 2e-13, &cases);
+    xsref::assert_cases(hyp2f1_conj, 2e-13, &cases);
+    // The continuation is more accurate than the sum past the regrowth.
+    let continued = [(
+        (-18.78, 52.43, 74.64, c64(-0.5701, -1.085)),
+        c64(-7_028.796_202_782_664, -1_200.619_785_398_197_8),
+    )];
+    xsref::assert_cases(hyp2f1_complex, 5e-15, &continued);
+    xsref::assert_cases(hyp2f1_conj, 5e-15, &continued);
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_near_equal() {
     // a - b is near an integer, so the poles of the 1/z terms nearly cancel (the last two after
     // the Euler transform). Arb at the binary64 inputs, compared componentwise.

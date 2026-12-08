@@ -216,6 +216,19 @@ fn test_hyp2f1_inverse_near_integer_difference() {
 }
 
 #[test]
+fn test_hyp2f1_inverse_regrowing_terms() {
+    // Arb, through 2F1(-2.382, 100.522; 55.53; 1.1225 - 0.0075i) (#3284).
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        2e-13,
+        &[(
+            (2.382, 54.53, 42.61, c64(-1.245, 0.015)),
+            c64(-59_544.162_683_223_5, -116_189.463_960_894_41),
+        )],
+    );
+}
+
+#[test]
 fn test_jacobi_negative_hyp2f1_lower_parameter() {
     // Arb, through 2F1(0.125, 250; -2.75; 0.8125).
     let actual = eval_jacobi(-0.125, -3.75, 252.875, c64(-0.625, 0.0));

@@ -48,13 +48,16 @@ mod polynomial;
 mod power;
 
 use core::f64::consts::{FRAC_1_PI, PI, TAU};
+use core::iter;
 use core::ops::{Add, Mul, Sub};
 
 use crate::ext::{HYP2F1_RECUR_TOL, Scaled, fold_exp, hyp2f1_poly_dd, ln_dd, mul_gamma_ratio};
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON, is_neg_int, is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
-use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, hyp2f1_at_1, ln_max_growth, max_term_index};
+use crate::xsf::cephes::hyp2f1::{
+    HYP2F1_ETHRESH, hyp2f1_at_1, ln_max_growth, max_term_index, max_term_root,
+};
 use crate::xsf::cephes::lanczos::LANCZOS_G;
 use crate::xsf::cephes::{gamma, gammasgn, lanczos_sum_expg_scaled, lgam, poch, rgamma};
 use crate::xsf::complex::{cpow_integral, prepare_cpow};
@@ -758,15 +761,56 @@ fn cancellation_norm(term: C64) -> f64 {
     }
 }
 
-/// `series_eval_cancellation` of the sums of the pairs of terms, but with both their norms in the
-/// cancellation if `pairs`, and where only a small term k >= `head` ends the sum. On exhaustion of
-/// the term limit, flagged, return the sum at the first small term, or NaN if there is none.
+/// The parameters `[α, β, γ]` of two Gauss series F(α, β; γ; w) (DLMF 15.2.1), and |w| < 1
+type Regrowth = ([[f64; 3]; 2], f64);
+
+/// The bounds `[zero, root]` past which the terms of all series decrease: k > zero and
+/// k - 1 >= root, unless root is NaN
+fn growth_bounds<const N: usize>((params, w_abs): ([[f64; 3]; N], f64)) -> [f64; 2] {
+    // f64::max skips the NaN root of a negative discriminant.
+    params
+        .into_iter()
+        .fold([0.0, f64::NAN], |[zero, root], [alpha, beta, gamma]| {
+            let zero = zero.max(-alpha).max(-beta).max(-gamma);
+            [zero, root.max(max_term_root(alpha, beta, gamma, w_abs))]
+        })
+}
+
+/// A bound on the sum of the norms of the terms after the terms k of both series
+//
+// 1 + |x - y| / |k + y| bounds each factor |k + x| / |k + y| of the later term ratios.
+fn tail_bound((params, w_abs): Regrowth, k: u64, terms: [C64; 2]) -> f64 {
+    let k = k as f64;
+    let factor = |x: f64, y: f64| 1.0 + (x - y).abs() / (k + y).max((y - y.round()).abs());
+    let tail = |[alpha, beta, gamma]: [f64; 3], term: C64| {
+        let paired = factor(alpha, 1.0) * factor(beta, gamma);
+        let ratio = w_abs * paired.min(factor(alpha, gamma) * factor(beta, 1.0));
+        // (infinite or NaN unless the ratio is below 1)
+        term.norm() * ratio / (1.0 - ratio).max(0.0)
+    };
+    tail(params[0], terms[0]) + tail(params[1], terms[1])
+}
+
+/// How `series_eval_pairs` ended: at its last small term, at an earlier one (with its own sum and
+/// cancellation), or at the term limit
+enum SumEnd {
+    Converged,
+    Early(Cancelled),
+    Exhausted,
+}
+
+/// `series_eval_cancellation` of the sums of the pairs of terms, with both norms in the
+/// cancellation if `pairs`, ended by a small term past the growth in `regrowth` or by a first one
+/// that bounds a negligible tail. Keep an earlier small sum if the later terms change it by at
+/// most twice their roundoff, else also return the recurrence roundoff (k + 1) eps sum(|term|).
+/// On exhaustion, flagged, return the earlier sum or NaN.
 fn series_eval_pairs(
     mut g: impl FnMut() -> (C64, C64),
     pairs: bool,
-    head: u64,
-) -> (Cancelled, bool) {
-    let (mut sum, mut abs_sum, mut early) = (C64::ZERO, 0.0, None);
+    regrowth: Option<Regrowth>,
+) -> (Cancelled, f64, SumEnd) {
+    let [zero, root] = regrowth.map_or([f64::NEG_INFINITY, f64::NAN], growth_bounds);
+    let (mut sum, mut abs_sum, mut early) = (C64::ZERO, 0.0, None::<Cancelled>);
     for k in 0..HYP2F1_MAXITER {
         let (first, second) = g();
         let term = first + second;
@@ -782,12 +826,23 @@ fn series_eval_pairs(
         if 0.5 * norm_estimate < series_stop_bound(sum, HYP2F1_EPS)
             && series_term_small(term.norm(), sum, HYP2F1_EPS)
         {
-            let result = Cancelled {
+            let mut result = Cancelled {
                 value: sum,
                 cancellation: cancellation(abs_sum, sum),
             };
-            if k >= head {
-                return (result, false);
+            // Unlike in xsf, sum past a small term while later terms can grow again.
+            let bounded = |r| series_term_small(tail_bound(r, k, [first, second]), sum, HYP2F1_EPS);
+            let past_growth = k as f64 > zero && (root.is_nan() || k as f64 - 1.0 >= root);
+            if past_growth || (early.is_none() && regrowth.is_some_and(bounded)) {
+                let Some(early) = early else {
+                    return (result, 0.0, SumEnd::Converged);
+                };
+                let roundoff = f64::EPSILON * abs_sum;
+                if (sum - early.value).norm() > 2.0 * roundoff {
+                    return (result, (k + 1) as f64 * roundoff, SumEnd::Converged);
+                }
+                result.value = early.value;
+                return (result, 0.0, SumEnd::Early(early));
             }
             early.get_or_insert(result);
         }
@@ -796,7 +851,7 @@ fn series_eval_pairs(
         value: C64::NAN,
         cancellation: f64::INFINITY,
     });
-    (result, true)
+    (result, 0.0, SumEnd::Exhausted)
 }
 
 /// `series_eval_cancellation`, and the estimated relative size of the omitted tail, a geometric
@@ -2833,8 +2888,25 @@ fn offset_series<const DD: bool>(
     let (sum, rounding) = if DD {
         offset_sum_dd(p, q, 1.0 - d, w)?
     } else {
-        let terms = hypergeometric_series_generator(p, q, 1.0 - d, w);
-        let (sum, _) = series_eval_conditioned(terms, f64::EPSILON, k);
+        let terms = || hypergeometric_series_generator(p, q, 1.0 - d, w);
+        let mut rest = terms();
+        let (sum, stop) = series_eval_conditioned(&mut rest, f64::EPSILON, k);
+        // Unlike in xsf, sum past regrowing terms unless negligible or `bound_tail` holds.
+        let [zero, root] = growth_bounds(([[p.hi, q.hi, (1.0 - d).hi]], w.norm()));
+        let growth = k.max(zero).max(root + 1.0);
+        let pending = (growth.ceil() - stop).max(0.0);
+        let tol = f64::EPSILON * sum.value.norm();
+        let regrows = !bound_tail
+            && pending > 0.0
+            && (growth.ceil() > HYP2F1_MAXITER as f64
+                || iter::repeat_with(rest)
+                    .take(pending as usize)
+                    .any(|t| t.norm() >= tol));
+        let sum = if regrows {
+            series_eval_conditioned(terms(), f64::EPSILON, growth).0
+        } else {
+            sum
+        };
         let bound = if bound_tail {
             SERIES_ROUNDOFF * sum.cancellation + 1.0
         } else {
@@ -3068,7 +3140,7 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> (C64, bool, bo
         // Unlike in xsf, pair the series near zero balance and count both unpaired term norms
         // near an integer balance.
         let unpaired =
-            || series_eval_pairs(hyp2f1_transform1_generator(a, b, c, z), near_integer, 0).0;
+            || series_eval_pairs(hyp2f1_transform1_generator(a, b, c, z), near_integer, None).0;
         hyp2f1_transform1_near_balance(a, b, c, w)
             .map_or_else(|| (unpaired(), 1.0 / balance.abs()), |paired| (paired, 0.0))
     };
@@ -3387,22 +3459,14 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     }
     // Unlike in xsf, count both term norms when a is near b.
     let near = (a - b).abs() < TRANSFORM2_POLE_OFFSET;
-    let m = (a - b).abs().round();
-    let near_integer = ((a - b).abs() - m).abs() < TRANSFORM2_POLE_OFFSET;
-    // Unlike in xsf, prefer convergence at or after m, where the poles first align, and keep
-    // the first earlier sum that passed as a fallback.
-    let head = if near_integer && m < HYP2F1_MAXITER as f64 {
-        m as u64
-    } else {
-        0
-    };
     let pow = prepare_cpow(-z, Some(z_abs));
     let w = 1.0 / z;
+    let regrowth = ([[a, a - c + 1.0, a - b + 1.0], [b, b - c + 1.0, b - a + 1.0]], w.norm());
     let (ca, cb) = (c - a, c - b);
     let ga = four_gammas(c, b - a, b, ca);
     let gb = four_gammas(c, a - b, a, cb);
     let g = hyp2f1_transform2_generator(a, b, c, w, [pow(-a) * ga, pow(-b) * gb]);
-    let (unpaired, exhausted) = series_eval_pairs(g, near, head);
+    let (unpaired, regrowth_error, end) = series_eval_pairs(g, near, Some(regrowth));
     // Unlike in xsf, try pole pairing when the unpaired sum is lossy.
     let mut series = hyp2f1_transform2_pick(unpaired, || {
         hyp2f1_transform2_near_integer((a, c - a), (b, c - b), Dd::new(a) - b, c, z)
@@ -3422,7 +3486,9 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         let eb = euler_gamma(b - a, ca, b, ga);
         let factors = [pow(a - c) * ea, pow(b - c) * eb];
         let g = hyp2f1_transform2_euler_generator(a, b, c, w, factors);
-        let euler_series = hyp2f1_transform2_pick(series_eval_pairs(g, near, head).0, euler_paired);
+        let regrowth = ([[ca, 1.0 - a, b - a + 1.0], [cb, 1.0 - b, a - b + 1.0]], w.norm());
+        let euler_series = series_eval_pairs(g, near, Some(regrowth)).0;
+        let euler_series = hyp2f1_transform2_pick(euler_series, euler_paired);
         if euler_series.cancellation < series.cancellation {
             series = times_euler_power(a, b, c, z, euler_series).unwrap_or(series);
         }
@@ -3433,11 +3499,20 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         Some(p) => (p, p.into()),
         // For c < 0, allow a skip only within the existing continuation roundoff budget.
         None if c < 0.0 && !series.is_continued() => (series, series.into()),
+        // Unlike in xsf, keep the error of a sum past regrowing terms where no 1 - z check follows.
+        None if c > 0.0 && regrowth_error > 0.0 && (1.0 - z).norm() >= 1.0 => (
+            series,
+            Estimate {
+                value: series.value,
+                error: regrowth_error,
+            },
+        ),
         None => (series, series.value.into()),
     };
-    // Unlike in xsf, retry with Lopez-Temme where its tail is bounded.
+    // Unlike in xsf, retry with Lopez-Temme where its tail is bounded, but not after regrowth.
     if z.re < 1.0
         && series.is_lossy()
+        && regrowth_error == 0.0
         && let Some(value) = hyp2f1_lopez_temme_retry(a, b, c, z, series.cancellation)
     {
         return value;
@@ -3446,8 +3521,13 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let value = if series.is_lossy() {
         let continued = series
             .worth_continuing(z)
-            .then(|| hyp2f1_continuation(a, b, c, z, estimate))
-            .flatten();
+            .then(|| hyp2f1_continuation_estimate(a, b, c, z, estimate))
+            .flatten()
+            .map(|f| match end {
+                // Keep a well-conditioned earlier sum unless the continuation resolves the change.
+                SumEnd::Early(early) if !early.is_lossy() => f.keep_if_close(early.value),
+                _ => f.value,
+            });
         continued.unwrap_or_else(|| {
             if euler {
                 return series.value;
@@ -3470,8 +3550,8 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // Unlike in xsf, also try the paired 1 - z series if the 1/z series cancel.
     let w = 1.0 - z;
     let value = hyp2f1_near_balance_retry(a, b, c, w, value, series.cancellation, z.re > 1.0);
-    // Unlike in xsf, check a surviving early partial sum with the convergent 1 - z connection.
-    if exhausted
+    // Unlike in xsf, check an exhausted or lossy sum with the 1 - z connection (DLMF 15.8.4).
+    if (matches!(end, SumEnd::Exhausted) || unpaired.is_lossy())
         && value == unpaired.value
         && w.norm() < 1.0
         && let Some(check) = hyp2f1_transform1_offset::<false>([a, b, c], w)
