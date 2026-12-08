@@ -152,6 +152,41 @@ class TestDomainDiff(unittest.TestCase):
                     )
                     self.assertEqual(result.rows[0][-1], flags)
 
+    def test_conditioned_root(self) -> None:
+        base, head = Path("base"), Path("head")
+        opts = Namespace(phase="accuracy", points=1, seed="0", max_refs=1, jobs=1)
+        # an ill-conditioned input of the second domain, with a head 10x worse
+        x = (2.0, 2.0, 0.9994684220363321, 3583.4614311213218)
+        root = 1.8115756217198578
+        outputs: dict[Path, list[fuzz_diff.Value]] = {base: [1.8115756217188062]}
+
+        def evaluate(exe: Path, _: list[fuzz_diff.Line]) -> list[fuzz_diff.Value]:
+            return outputs[exe]
+
+        def references(
+            _spec: specs.Spec, args: list[accuracy.Args], _pool: ThreadPool
+        ) -> list[accuracy.Ref]:
+            return [["1.81157562171889655080802085418", None]] * len(args)
+
+        with (
+            ThreadPool(1) as pool,
+            mock.patch.object(fuzz_diff, "evaluate", side_effect=evaluate),
+            mock.patch.object(domain_diff, "references", side_effect=references),
+            # (no alarm outside the main thread)
+            mock.patch.object(domain_diff, "signal"),
+        ):
+            for h, flags, note in (
+                (root, "", "worse, conditioned"),
+                (root * (1 + 1e-9), "e", "worse, large regression"),
+            ):
+                with self.subTest(head=h):
+                    outputs[head] = [h]
+                    result = domain_diff.compare(
+                        specs.BY_NAME["ncfdtrinc"], [[], [x]], [base, head], pool, opts
+                    )
+                    self.assertEqual(result.rows[1][-1], flags)
+                    self.assertTrue(result.flagged[0][1].endswith(f"\t{note}"))
+
     def test_unsupported_call_skips_only_its_domain(self) -> None:
         base, head = Path("base"), Path("head")
         opts = Namespace(phase="accuracy", points=1, seed="0", max_refs=1, jobs=1)

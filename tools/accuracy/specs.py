@@ -351,7 +351,7 @@ class Domain:
     `call` overrides the function name passed to the dump programs (e.g. for an integer-degree
     variant), and `cpp=False` marks a variant that xsf does not have. `bench_n` caps the
     Sobol net for comparisons whose reference implementation is slow. `edges` gives fixed inputs
-    to include alongside the samples.
+    to include alongside the samples. `backward(args, root)` is set by `root_domain`.
     """
 
     def __init__(
@@ -366,8 +366,10 @@ class Domain:
         cpp: bool = True,
         note: str = "",
         edges: tuple[tuple[float, ...], ...] = (),
+        backward: Callable[[tuple[float, ...], float], float] | None = None,
     ) -> None:
         self.bench_n = bench_n
+        self.backward = backward
         self.note = note
         self.dists, self.n, self.sampler = dists, n, sampler
         self.label, self.pretty_label = label, pretty
@@ -5107,8 +5109,11 @@ def root_domain(
     are sampled from `dists` (in order, and if given, until `where` holds for them), and in
     `args`, p = F(...) at 20 digits, rounded to f64 (and resampled if 0 or 1), replaces the
     argument, so that the root is near its sample. If given, p_max supplies a label for
-    the ceiling condition and a callable returning the ceiling, which p must be below."""
+    the ceiling condition and a callable returning the ceiling, which p must be below. Its
+    `backward(args, root)` is |F(...) - p| in ulps of p, with `root` in place of the argument."""
     names = list(dists)
+    params = args.split()
+    (root_name,) = set(names) - set(params)
     call = f"p = {fwd}({', '.join(names)})"
     cond = f"{where[0]}, " if where else ""
     pretty_cond = cond.replace(">=", "\u2265")
@@ -5125,7 +5130,11 @@ def root_domain(
                 p = float(F(*values))
                 if 0 < p < 1 and (p_max is None or p < p_max[1](*values)):
                     v["p"] = p
-                    return [v[a] for a in args.split()]
+                    return [v[a] for a in params]
+
+    def backward(inputs: tuple[float, ...], root: float) -> float:
+        v = dict(zip(params, inputs, strict=True)) | {root_name: root}
+        return float(abs(F(*(mp.mpf(v[a]) for a in names)) - v["p"]) / math.ulp(v["p"]))
 
     dom = D(*dists.values())
     return D(
@@ -5133,6 +5142,7 @@ def root_domain(
         label=f"{dom.desc(names)}, {cond}{call}{ceiling}",
         pretty=f"{dom.pretty(names)}<br>{pretty_cond}{pretty_call}{ceiling.replace('<', '&lt;')}",
         n=n,
+        backward=backward,
     )
 
 
