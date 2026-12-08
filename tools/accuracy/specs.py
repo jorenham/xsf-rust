@@ -1483,7 +1483,7 @@ def r_voigt_profile(x, sigma, gamma):
     # Re w(z) / (sigma sqrt(2 pi)), with z = (x + i gamma) / (sigma sqrt(2)) and the Faddeeva
     # function w(z) = exp(-z^2) erfc(-iz)
     with wdps(20):
-        if gamma > 10**40 * sigma and abs(x) <= 2 * gamma:
+        if sigma >= 0 and gamma > 10**40 * sigma and abs(x) <= 2 * gamma:
             # The Lorentzian limit here has a relative correction of order (sigma/gamma)^2.
             return gamma / (mp.pi * (x * x + gamma * gamma))
         z = mp.mpc(x, gamma) / (sigma * mp.sqrt(2))

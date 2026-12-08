@@ -3135,12 +3135,8 @@ def _struve(sign: int) -> Entry:
     name = "LH"[sign < 0]
 
     def ref(v: mp.mpf, x: mp.mpf) -> Value:
-        """`specs.r_struve_h` or `specs.r_struve_l`, and for H_v at x < 0 the scale at |x|
-        (H_n is even or odd)."""
-        if sign > 0:
-            return specs.r_struve_l(v, x)
-        h = specs.r_struve_h(v, x)
-        return h if x >= 0 else specs._osc(h, v, -x)
+        """`specs.r_struve_h` or `specs.r_struve_l`."""
+        return specs.r_struve_l(v, x) if sign > 0 else specs.r_struve_h(v, x)
 
     def arb(v: flint.arb, x: flint.arb) -> flint.arb:
         # the terms of H_v cancel up to about e^|x|, and for v << 0 Arb needs about |v| / 10
