@@ -1,7 +1,7 @@
 //! Derivatives of Bessel functions
 use crate::utils::{neg_if_odd, neg_one_pow};
-use crate::xsf::bessel::{BesselArg, hankel_2_with_max_order};
-use crate::xsf::c64::C64;
+use crate::xsf::bessel::{BesselArg, hankel_2_with_max_order, hankel_from_jy, hankel_with_j};
+use crate::xsf::c64::{C64, c64};
 use crate::{cospi, sinpi};
 
 /// Translated from <https://github.com/scipy/scipy/blob/9531cc5/scipy/special/_basic.py#L803-L814>
@@ -161,7 +161,7 @@ pub fn bessel_k_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
 #[doc(alias = "h1vp")]
 #[inline]
 pub fn hankel_1_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Complex<f64> {
-    bessel_diff_formula(v, n, |v| crate::hankel_1(v, z), -1.0)
+    hankel_prime(v, z.into(), n, 1, |v| crate::hankel_1(v, z))
 }
 
 /// Compute the $n$th derivative of [`hankel_2(v, z)`](crate::hankel_2) w.r.t. `z`
@@ -178,13 +178,48 @@ pub fn hankel_2_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Comple
     let z = z.into();
     // Continue only if all shifted orders satisfy the cutoff.
     let max_order = v.abs() + f64::from(n);
-    let h = |v| hankel_2_with_max_order(v, z, max_order);
-    let derivative = bessel_diff_formula(v, n, h, -1.0);
-    if n == 1 && !derivative.is_finite() {
-        // Unlike in scipy, recur from the neighbour with the smaller absolute order (DLMF 10.6.2).
-        let s = v.signum();
-        s * (h(v - s) - h(v) * num_complex::Complex::from(v / C64::from(z)))
-    } else {
-        derivative
+    hankel_prime(v, z, n, 2, |v| hankel_2_with_max_order(v, z, max_order))
+}
+
+fn hankel_prime(
+    v: f64,
+    z: num_complex::Complex<f64>,
+    n: u32,
+    m: i32,
+    h: impl Fn(f64) -> num_complex::Complex<f64>,
+) -> num_complex::Complex<f64> {
+    let derivative = bessel_diff_formula(v, n, &h, -1.0);
+    // Off the real axis, recur only for the first derivative of H2.
+    if n == 0 || derivative.is_finite() || z.im != 0.0 && (m, n) != (2, 1) {
+        return derivative;
     }
+    // Unlike in scipy, recur from the neighbour with the smaller absolute order (DLMF 10.6.2), and
+    // differentiate Bessel's equation (DLMF 10.2.1) for n > 1.
+    let (z, h) = (C64::from(z), |v| C64::from(h(v)));
+    let s = v.signum();
+    let over = |a: f64, d: C64| d * (a / z);
+    let h0 = h(v);
+    // H^(k-2), H^(k-1), H^(k), H^(k+1)
+    let mut d = [C64::ZERO, C64::ZERO, h0, s * (h(v - s) - over(v, h0))];
+    for k in (0..n - 1).map(f64::from) {
+        // z² H^(k+2) = -(2k+1) z H^(k+1) - (z² + k² - v²) H^(k) - 2k z H^(k-1) - k(k-1) H^(k-2)
+        let [d0, d1, d2, d3] = d;
+        let rhs = over(2.0 * k + 1.0, d3) + d2 + over(k - v, over(k + v, d2));
+        d = [d1, d2, d3, -(rhs + over(2.0 * k, d1) + over(k, over(k - 1.0, d0)))];
+    }
+    if n > 1 {
+        // Unlike in scipy, take the J part on the real axis from the derivative of J at |x|.
+        let (cut, x) = (z.re < 0.0, z.re.abs());
+        let j = neg_if_odd(if cut { n } else { 0 }, bessel_j_prime(v.abs(), x, n));
+        let h = |j, y| hankel_from_jy(v.abs(), m, cut, v < 0.0, (j, y));
+        let value = hankel_with_j(d[3], j, h);
+        if value.is_finite() {
+            return value.into();
+        }
+        // Where Y overflows, take the components without Y from J, and the others from d.
+        let (a, b) = (h(j, 0.0), h(0.0, 1.0));
+        let pick = |a, b, d| if b == 0.0 { a } else { d };
+        return c64(pick(a.re, b.re, d[3].re), pick(a.im, b.im, d[3].im)).into();
+    }
+    d[3].into()
 }

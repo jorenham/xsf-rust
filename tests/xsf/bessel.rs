@@ -148,6 +148,20 @@ fn test_hankel_2e_real_cut() {
 #[test]
 fn test_hankel_1_prime_real_cut() {
     check_hankel_cut(|v, x| xsf::hankel_1_prime(v, x, 1), |v, z| xsf::hankel_1_prime(v, z, 1));
+
+    // Arb
+    xsref::assert_cases(
+        |(v, x, n)| {
+            let h = xsf::hankel_1_prime(v, x, n);
+            assert_eq!(h, xsf::hankel_1_prime(v, c64(x, 0.0), n));
+            [h.re, h.im]
+        },
+        1e-13,
+        &[
+            ((40.0, 0.00587, 40), [9.093_301_780_011_6e-13, -1.010_740_370_984_857_2e307]),
+            ((-33.5, -5.073e-8, 2), [-2.920_370_441_917_166e-275, -6.181_587_157_586_284e307]),
+        ],
+    );
 }
 
 #[test]
@@ -178,6 +192,22 @@ fn test_hankel_2_prime_real_cut() {
             (0.92, c64(1.4e-161, 1.9e-161)),
             [-1.441_532_596_385_681_6e308, 3.312_685_320_124_485_5e307],
         )],
+    );
+    xsref::assert_cases(
+        |(v, x, n)| {
+            let h = xsf::hankel_2_prime(v, x, n);
+            assert_eq!(h, xsf::hankel_2_prime(v, c64(x, 0.0), n));
+            [h.re, h.im]
+        },
+        1e-13,
+        &[
+            ((33.5, 5.073e-8, 2), [2.920_370_441_917_166e-275, 6.181_587_157_586_284e307]),
+            (
+                (1.0_f64.next_up(), 2e-103, 2),
+                [5.551_115_123_125_491e86, 1.591_549_430_919_037_7e308],
+            ),
+            ((1.0, 7.496e-78, 3), [-0.375, f64::NEG_INFINITY]),
+        ],
     );
 }
 
