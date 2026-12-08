@@ -23,6 +23,7 @@ use crate::xsf::cospi;
 mod asymptotic;
 mod borel;
 mod conformal;
+mod euler;
 mod gamma;
 pub(crate) use gamma::{abs_gamma_ratio_dd, ln_abs_gamma_ratio_dd};
 mod hyp3f2;
@@ -929,8 +930,9 @@ fn pfq_limit(a: &[f64], b: &[f64], z: f64, degree: f64) -> Option<f64> {
 ///   $\abs z \lesssim 1$ and $\abs{a_i} \gtrsim 10$, or $a_i$ that are nearly equal or differ
 ///   by integers, and where it underflows;
 /// - for the other $p \le q + 1$ where it can't be computed accurately, as for [`hyp3f2`](crate::hyp3f2) if
-///   $p = q + 1$ (except that convergent series at and near $z = 1$ can be finite here where
-///   `hyp3f2` is NaN), for [`hyp2f2`] if $p = q$, and for [`hyp1f2`] if $p < q$;
+///   $p = q + 1$ (except that convergent series at and near $z = 1$, and values at $z \le -1/2$,
+///   can be finite here where `hyp3f2` is NaN), for [`hyp2f2`] if $p = q$, and for [`hyp1f2`] if
+///   $p < q$;
 /// - for the other infinite arguments, unless $p \le 2$ and $q \le 1$ where the function in the
 ///   table has a limit there.
 ///
@@ -1054,8 +1056,10 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     if degree.is_finite() {
         polynomial.or_better(|| y)
     } else {
-        y.or_better(|| series::pfq_endpoint(&a, &b, z))
-            .or_better(|| hyp3f2::thomae_twice_at_one(&a, &b, z))
+        y.or_better(|| {
+            series::pfq_endpoint(&a, &b, z).or_else(|| euler::estimate(&mut a, &mut b, z))
+        })
+        .or_better(|| hyp3f2::thomae_twice_at_one(&a, &b, z))
     }
 }
 
