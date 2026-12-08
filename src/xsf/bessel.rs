@@ -625,8 +625,19 @@ fn cyl_bessel_overflow(f: fn(f64, C64) -> C64, c: f64, v: f64, x: f64, res: f64)
     if !res.is_infinite() {
         return res;
     }
+    bessel_from_lower_orders(f, c, v, x, OVERFLOW_SEEDS).unwrap_or(res)
+}
+
+/// The finite result of the `cyl_bessel_overflow` recurrence from the first finite seed.
+fn bessel_from_lower_orders(
+    f: impl Fn(f64, C64) -> C64,
+    c: f64,
+    v: f64,
+    x: f64,
+    seeds: impl IntoIterator<Item = u8>,
+) -> Option<f64> {
     let (d, z) = (v.signum(), c64(x, 0.0));
-    for m in OVERFLOW_SEEDS {
+    for m in seeds {
         if f64::from(m) >= v.abs() {
             break;
         }
@@ -634,13 +645,13 @@ fn cyl_bessel_overflow(f: fn(f64, C64) -> C64, c: f64, v: f64, x: f64, res: f64)
         if !f1.is_finite() {
             continue;
         }
-        let mut f0 = f(v - f64::from(m + 1) * d, z).re;
+        let mut f0 = f(v - (f64::from(m) + 1.0) * d, z).re;
         for k in (1..=m).rev() {
             (f0, f1) = (f1, 2.0 * (v - f64::from(k) * d) / x * f1 + c * f0);
         }
-        return if f1.is_finite() { f1 } else { res };
+        return f1.is_finite().then_some(f1);
     }
-    res
+    None
 }
 
 /// `cyl_bessel_overflow` for the reflected `e^-x I_v`. Unlike in xsf, skip the retries if even the
