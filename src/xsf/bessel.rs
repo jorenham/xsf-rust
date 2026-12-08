@@ -613,8 +613,9 @@ pub(crate) fn cyl_bessel_ke_f64(v: f64, x: f64) -> f64 {
     }
 }
 
-/// The most orders below `v` at which `cyl_bessel_overflow` starts its recurrence.
+/// The most orders below `v` at which an overflow recurrence starts.
 const MAX_OVERFLOW_RETRY: u8 = 16;
+const OVERFLOW_SEEDS: [u8; 5] = [1, 2, 4, 8, MAX_OVERFLOW_RETRY];
 
 // AMOS overflows above about 1e304; recur from lower orders (DLMF 10.29.1).
 // Unlike in xsf, retry on an infinite wrapper result, try starting more than one order lower,
@@ -624,7 +625,7 @@ fn cyl_bessel_overflow(f: fn(f64, C64) -> C64, c: f64, v: f64, x: f64, res: f64)
         return res;
     }
     let (d, z) = (v.signum(), c64(x, 0.0));
-    for m in [1, 2, 4, 8, MAX_OVERFLOW_RETRY] {
+    for m in OVERFLOW_SEEDS {
         if f64::from(m) >= v.abs() {
             break;
         }
@@ -996,7 +997,13 @@ fn cyl_bessel_ye_c64(v: f64, z: C64) -> C64 {
         z,
         c64(-z.im.abs(), 0.0),
         |kode| cyl_bessel_y_kode(v, z, kode),
-        || scaled_bessel_y_on_imaginary_axis(v, z).or_else(|| scaled_bessel_from_k(v, z, 0)),
+        || {
+            // From the AMOS cutoff of e^-2|Im z| on, a seed can lack its damped Hankel term.
+            let lower = || scaled_bessel_from_lower_orders(v, z, |nu| cyl_bessel_y_kode(nu, z, 2));
+            scaled_bessel_y_on_imaginary_axis(v, z)
+                .or_else(|| scaled_bessel_from_k(v, z, 0))
+                .or_else(|| (2.0 * z.im.abs() < amos::MACH.1).then(lower).flatten())
+        },
     )
 }
 
@@ -1061,6 +1068,42 @@ fn scaled_bessel(
     }
 }
 
+/// An empirical estimate of the norm-wise error of AMOS in units of `eps max(10, |v|, |z|)`, its
+/// nominal error (see `besh`), with a margin over the measured 7.3
+const AMOS_ERROR_UNITS: f64 = 16.0;
+
+// Unlike in xsf, recur from lower orders where AMOS fails (DLMF 10.6.1), in units of a power of
+// two so that each component overflows separately. Keep a component only if the estimated seed
+// error, carried through the recurrence, leaves about eight digits or decides its overflow.
+#[cold]
+fn scaled_bessel_from_lower_orders(v: f64, z: C64, f: impl Fn(f64) -> C64) -> Option<C64> {
+    let d = v.signum();
+    let h = |k: u8| f(v - f64::from(k) * d);
+    let (k, mut f1) = OVERFLOW_SEEDS
+        .into_iter()
+        .take_while(|&k| f64::from(k) < v.abs())
+        .map(|k| (k, h(k)))
+        .find(|(_, f1)| f1.is_finite())?;
+    let mut f0 = h(k + 1);
+    if !(f0.is_finite() && f0.linf_norm().min(f1.linf_norm()) >= f64::MIN_POSITIVE) {
+        return None;
+    }
+    let e = frexp_f64(f1.linf_norm()).1;
+    (f0, f1) = (f0.ldexp(-e), f1.ldexp(-e));
+    let error = f64::EPSILON * AMOS_ERROR_UNITS * v.abs().max(z.norm()).max(10.0);
+    let (mut e0, mut e1) = (error * f0.norm(), error * f1.norm());
+    for j in (1..=k).rev() {
+        let c = 2.0 * (v - f64::from(j) * d) / z;
+        (f0, f1) = (f1, c * f1 - f0);
+        (e0, e1) = (e1, c.norm() * e1 + e0);
+    }
+    let resolved = |x: f64| {
+        let (lo, hi) = (ldexp_f64(x.abs() - e1, e), ldexp_f64(x.abs() + e1, e));
+        lo > f64::MAX || hi <= f64::MAX && e1 <= f64::EPSILON.sqrt() * x.abs()
+    };
+    (f1.is_finite() && resolved(f1.re) && resolved(f1.im)).then(|| f1.ldexp(e))
+}
+
 #[cold]
 fn rescale_bessel(raw: C64, exponent: C64) -> Option<C64> {
     // Halve before rotating so the sum of two components cannot overflow.
@@ -1093,11 +1136,15 @@ fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
         c64(sign * z.im, -sign * z.re),
         |kode| cyl_hankel_c64(v, z, kode, m, v.abs()),
         || {
+            let lower =
+                || scaled_bessel_from_lower_orders(v, z, |nu| cyl_hankel_c64(nu, z, 2, m, v.abs()));
             if sign * z.im < 0.0 {
                 // Unlike in xsf, recover a failed damped Hankel value on the imaginary axis.
-                damped_hankel_on_imaginary_axis(v, z).or_else(|| scaled_bessel_from_k(v, z, m))
+                damped_hankel_on_imaginary_axis(v, z)
+                    .or_else(|| scaled_bessel_from_k(v, z, m))
+                    .or_else(lower)
             } else {
-                scaled_bessel_from_k(v, z, m)
+                scaled_bessel_from_k(v, z, m).or_else(lower)
             }
         },
     )
@@ -2848,7 +2895,7 @@ pub fn hankel_1<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 ///
 /// Corresponds to [`scipy.special.hankel1e`][h1ve].
 ///
-/// For nonreal arguments, both overflowing components may be returned as signed infinities.
+/// For nonreal arguments, each overflowing component may be returned as a signed infinity.
 ///
 /// [h1ve]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.hankel1e.html
 ///
@@ -2892,7 +2939,7 @@ pub(crate) fn hankel_2_with_max_order(v: f64, z: Complex<f64>, max_order: f64) -
 ///
 /// Corresponds to [`scipy.special.hankel2e`][h2ve].
 ///
-/// For nonreal arguments, both overflowing components may be returned as signed infinities.
+/// For nonreal arguments, each overflowing component may be returned as a signed infinity.
 ///
 /// [h2ve]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.hankel2e.html
 ///

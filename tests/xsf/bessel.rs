@@ -913,9 +913,34 @@ fn test_scaled_hankel_large_order_overflow() {
     assert_eq!(xsf::hankel_1e(5000.0, z), c64(-inf, -inf));
     assert_eq!(xsf::hankel_2e(5000.0, z.conj()), c64(-inf, inf));
 
-    // Arb gives -3.10454e308 + 1.78214e308i, so only the real part overflows.
-    let mixed = xsf::hankel_2e(-500.125, c64(89.02, -0.07));
-    assert!(!mixed.im.is_infinite());
+    // Arb, where one or no part overflows
+    let cases = [
+        ((-500.125, c64(89.02, -0.07)), [-inf, 1.782_138_572_191_881_5e308]),
+        ((-500.125, c64(-89.02, 0.07)), [inf, 3.631_786_701_141_869_6e307]),
+        (
+            (-499.125, c64(89.02, -0.07)),
+            [2.789_647_511_887_102_8e307, -1.604_341_318_669_555_7e307],
+        ),
+        ((500.0, c64(89.02, -0.07)), [-inf, 3.394_488_430_250_250_5e307]),
+    ];
+    let parts = |h: Complex64| [h.re, h.im];
+    xsref::assert_cases(|(v, z)| parts(xsf::hankel_2e(v, z)), 1e-12, &cases);
+    xsref::assert_cases(|(v, z)| parts(xsf::hankel_1e(v, z.conj()).conj()), 1e-12, &cases);
+    // Arb: 0 - 1.03e309i, 5.38e297 + inf i, inf + 1.27e154i, -inf + 1.7977e308i and
+    // 6.41e-312 - 6.28e-312i, with a finite part below the cutoff or next to the overflow
+    // threshold, or lower orders that underflow to zero
+    xsref::assert_nan(
+        |(v, z)| xsf::hankel_1e(v, z),
+        &[(244.0, c64(0.0, 10.0)), (189.0, c64(core::f64::consts::PI, 1.2e-14))],
+    );
+    xsref::assert_nan(
+        |(v, z)| xsf::hankel_2e(v, z),
+        &[
+            (2.0, c64(5e-155, 5e-155)),
+            (-500.125, c64(89.018_803_020_545_08, -0.07)),
+            (1100.0, c64(1.0, 750.0)),
+        ],
+    );
 }
 
 #[test]
@@ -965,6 +990,21 @@ fn test_bessel_jyi_near_overflow() {
         |(v, x)| xsf::bessel_ye(v, x),
         1e-12,
         &[((-61.5625, 4.6e-4), -4.986_124_250_198_734e305)],
+    );
+    // Arb: -2.66254e308 - 1.08505e308i
+    xsref::assert_cases(
+        |(v, z)| {
+            let y = xsf::bessel_ye(v, z);
+            [y.re, y.im]
+        },
+        1e-12,
+        &[((-500.125, c64(89.02, -0.07)), [f64::NEG_INFINITY, -1.085_048_905_430_394_3e308])],
+    );
+    // Arb: -inf + 1.37e293i with Im below the cutoff, -3.73e-302 + 2.92e-315i where AMOS supplies
+    // subnormal seeds, and 3.38e-293 + 6.18e-295i where e^-2|Im z| is past the AMOS cutoff
+    xsref::assert_nan(
+        |(v, z)| xsf::bessel_ye(v, z),
+        &[(500.0, c64(89.02, 1e-16)), (1076.0, c64(0.0, 705.0)), (1058.0, c64(0.01, 690.0))],
     );
     xsref::assert_cases(
         |(v, x)| xsf::bessel_je(v, x),
