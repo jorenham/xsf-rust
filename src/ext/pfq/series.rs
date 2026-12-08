@@ -224,9 +224,8 @@ impl BoundScratch {
 /// They and their quotient are normal for up to `PFQ_MAX_UNCHECKED` factors with sizes in
 /// `PFQ_MODERATE`, as each nonzero `|a_i + n|` is then in `[2^-100, 2^101]`.
 fn pfq_products<T: SeriesReal>(a: &[f64], b: &[f64], n: f64) -> [T; 2] {
-    let shifted = |p: T, &v: &f64| p * (T::from_f64(v) + n);
     let one = T::from_f64(1.0);
-    [a.iter().fold(one, shifted), b.iter().fold(one + n, shifted)]
+    [T::shifted_product(one, a, n), T::shifted_product(one + n, b, n)]
 }
 
 /// `t_{n+1} / (z t_n)` for any parameters and `n`, as a mantissa and an `i64` exponent, so that

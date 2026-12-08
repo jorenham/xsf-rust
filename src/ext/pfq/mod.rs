@@ -199,6 +199,8 @@ trait SeriesReal: Real + Add<f64, Output = Self> {
     fn sum_and_delta(sum: Self, comp: Self) -> (f64, f64);
     /// Upper bound on `|self|` as `f64`
     fn abs_up(self) -> f64;
+    /// `init` times the `v + n` for the `v` in `params`
+    fn shifted_product(init: Self, params: &[f64], n: f64) -> Self;
 }
 
 /// `comp` with the rounding error of `next = sum + term` where `two_sum` overflows: for a `term`
@@ -247,6 +249,18 @@ impl SeriesReal for f64 {
     fn abs_up(self) -> f64 {
         self.abs()
     }
+
+    #[inline]
+    fn shifted_product(init: Self, params: &[f64], n: f64) -> Self {
+        // with the rounding errors `e` of the `v + n` to first order: they are alike for all `n`
+        // between two powers of 2, so they add up over the terms (`e` is exact for `n >= |v|`)
+        let (p, dp) = params.iter().fold((init, 0.0), |(p, dp), &v| {
+            let s = v + n;
+            let e = v - (s - n);
+            (p * s, dp * s + p * e)
+        });
+        p + dp
+    }
 }
 
 impl SeriesReal for Dd {
@@ -276,6 +290,11 @@ impl SeriesReal for Dd {
     #[inline]
     fn abs_up(self) -> f64 {
         dd_hi_up(self.abs())
+    }
+
+    #[inline]
+    fn shifted_product(init: Self, params: &[f64], n: f64) -> Self {
+        params.iter().fold(init, |p, &v| p * (Self::new(v) + n))
     }
 }
 
