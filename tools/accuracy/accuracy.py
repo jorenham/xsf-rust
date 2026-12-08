@@ -100,7 +100,7 @@ class Result:
     def notes(self) -> list[str]:
         """The spec and domain footnotes, followed by SciPy's if it supplies the comparison."""
         scipy = [scipy_funcs.FUNCS[self.spec.name][1]] if "scipy" in self.stats else []
-        return self.spec.note.split() + self.domain.note.split() + scipy
+        return self.spec.notes + self.domain.note.split() + scipy
 
     @property
     def second(self) -> str | None:
@@ -460,8 +460,10 @@ def _subnormal_error(
     return float(distance / max(magnitude, step))
 
 
-def error(y: complex, ref: Ref, *, f32: bool = False) -> float:
-    """Relative error (see Method in docs/accuracy.md)."""
+def error(
+    y: complex, ref: Ref, *, f32: bool = False, componentwise: bool = False
+) -> float:
+    """Relative error (see Method in docs/accuracy.md), of each part if `componentwise`."""
     value, scale = ref
     assert not isinstance(scale, list)
     normal, step = (F32_MIN, F32_TINY) if f32 else (DBL_MIN, SUBNORMAL_STEP)
@@ -470,7 +472,7 @@ def error(y: complex, ref: Ref, *, f32: bool = False) -> float:
         y, r, f = complex(y), mp.mpc(*value), complex(*map(float, value))
         if cmath.isnan(y) or cmath.isnan(f):
             return math.inf
-        if cmath.isinf(f):
+        if componentwise or cmath.isinf(f):
             re, im = value
             return max(error(y.real, [re, scale]), error(y.imag, [im, scale]))
         if cmath.isinf(y):
@@ -727,7 +729,7 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
     for headings, sec in sections(results, lambda r: r.spec):
         impls = ["rust", "cpp"] + (["std"] if any(r.spec.std for r in sec) else [])
         # the notes of this section, as footnote marks in order of first use, SciPy's last
-        notes = dict.fromkeys(note for r in sec for note in r.spec.note.split())
+        notes = dict.fromkeys(note for r in sec for note in r.spec.notes)
         notes |= dict.fromkeys(note for r in sec for note in r.notes)
         marks = dict(zip(notes, FOOTNOTES[: len(notes)], strict=True))
         rows: list[list[str]] = []
@@ -848,7 +850,10 @@ def main() -> None:
             )
         st: dict[str, Stats | None] = {}
         for impl, y in ys.items():
-            errs = [(error(y[i], r, f32=spec.f32), i) for i, r in ok.items()]
+            errs = [
+                (error(y[i], r, f32=spec.f32, componentwise=spec.componentwise), i)
+                for i, r in ok.items()
+            ]
             st[impl] = stats(
                 [e for e, _ in errs], F32_EPS / 2 if spec.f32 else GMEAN_FLOOR
             )

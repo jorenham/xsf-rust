@@ -239,11 +239,11 @@ def bad(y: Value) -> bool:
     return y is None or missing(y)
 
 
-def error(y: Value, r: accuracy.Ref, *, f32: bool = False) -> float:
+def error(y: Value, r: accuracy.Ref, spec: specs.Spec) -> float:
     return (
         math.inf
         if y is None or y == accuracy.UNSUPPORTED
-        else accuracy.error(y, r, f32=f32)
+        else accuracy.error(y, r, f32=spec.f32, componentwise=spec.componentwise)
     )
 
 
@@ -604,8 +604,7 @@ def compare(
             refs = references(spec, [lines[i][1] for i in ids], pool)
         known = {i: r for i, r in zip(ids, refs, strict=True) if isinstance(r, list)}
         errs = {
-            i: (error(b[i], r, f32=spec.f32), error(h[i], r, f32=spec.f32))
-            for i, r in known.items()
+            i: (error(b[i], r, spec), error(h[i], r, spec)) for i, r in known.items()
         }
         noref = set(ids) - known.keys()
 

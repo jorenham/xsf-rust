@@ -93,6 +93,25 @@ def test_bdtrc_subnormal_tie() -> None:
     assert error(0.0, ref) == 1.0
 
 
+def test_componentwise_error() -> None:
+    ref: Ref = [["1", "1e-20"], None]
+    assert error(complex(1, 0), ref) < 1e-19
+    assert error(complex(1, 0), ref, componentwise=True) == 1.0
+
+    # the real part, J_v(x), is about 1e-170 of the imaginary part
+    line: Line = ("hankel_1#parts", (48.2, 0.0117))
+    r = fd.ref(line)
+    assert isinstance(r, list) and isinstance(r[0], list)
+    re, im = map(float, r[0])
+    assert 0 < re < abs(im) * 1e-160
+    y = complex(re, im)
+    assert fd.judge(y, complex(2 * re, im), r)[0] == "both right"
+    assert fd.judge(y, complex(2 * re, im), r, componentwise=True)[0] == "regressed"
+    spec = specs.BY_NAME[line[0]]
+    assert dd.error(y, r, spec) < 1e-15
+    assert dd.error(complex(2 * re, im), r, spec) > 0.5
+
+
 def test_zero_subnormal_rounding() -> None:
     step = math.ulp(0.0)
     # The true result is below -2^-1075, but the cached decimal rounds to -0.0.

@@ -443,6 +443,7 @@ class Spec:
     std: bool = False  # has a Rust std equivalent
     cpp: bool = True  # has an xsf (C++) equivalent
     complex: bool = False  # complex-valued
+    componentwise: bool = False  # scores the real and imaginary parts separately
     timeout: int = 30
     note: str = ""  # space-separated keys into NOTES
     rust: ClassVar[bool] = True
@@ -455,6 +456,11 @@ class Spec:
     @property
     def f32(self) -> bool:
         return self.name.endswith("#f32")
+
+    @property
+    def notes(self) -> list[str]:
+        """The keys into NOTES, with that of the componentwise error."""
+        return self.note.split() + (["componentwise"] if self.componentwise else [])
 
 
 def wdps(extra):
@@ -5594,6 +5600,16 @@ for f, r, note in [
             cpp=False,
             complex=True,
         )
+    if f in ("hankel_1#c", "hankel_2#c"):
+        add(
+            f"{f.removesuffix('#c')}#parts",
+            "v x",
+            lambda v, x, r=r: r(v, x, 0),
+            D(U(0.5, 50), LU(0.01, 50), n=2000),
+            cpp=False,
+            complex=True,
+            componentwise=True,
+        )
 add(
     "wright_bessel",
     "a b x",
@@ -9110,6 +9126,18 @@ add(
         lambda _r, a, b, j, d, re, im: (a, b, a + b + j + d, re, im),
         "c - a - b = j + d",
     ),
+    correlated(
+        D(U(-5, 5), U(1, 40), U(-30, -0.5), U(0, 1), U(-math.pi, math.pi), n=2000),
+        "a b c ρ θ",
+        lambda _r, a, b, c, rho, theta: (
+            a,
+            b,
+            c,
+            rho * math.cos(theta),
+            rho * math.sin(theta),
+        ),
+        "z = ρ exp(iθ)",
+    ),
     complex=True,
     timeout=60,
 )
@@ -10049,6 +10077,7 @@ NOTES = {
         r"set to one and the other to zero."
     ),
     "zeros_c": "Ill-conditioned near the zeros.",
+    "componentwise": "The error is the larger of the errors of the real and imaginary parts.",
     "zeros": "Ill-conditioned near the zeros, where the largest errors are.",
     "harmonic_large": "Arb reference. The C++ loop can take linear time in the sampled range.",
     "osc": (
