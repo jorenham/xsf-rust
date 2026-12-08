@@ -1531,20 +1531,28 @@ fn test_eval_hermite_negative_degree_large_neg_x() {
 #[test]
 fn test_eval_hermite_negative_degree_near_underflow() {
     // Arb at the exact binary64 arguments.
-    np_assert_allclose!(
-        [eval_hermite_h(-342.0, -7.87), eval_hermite_h(-338.2, -7.5)],
-        [2.605_547_441_335_245e-307, 5.221_773_884_611_021e-308],
-        rtol = 1e-14
+    xsref::assert_cases(
+        |(n, x)| eval_hermite_h(n, x),
+        1e-14,
+        &[
+            ((-342.0, -7.87), 2.605_547_441_335_245e-307),
+            ((-338.2, -7.5), 5.221_773_884_611_021e-308),
+        ],
     );
 }
 
 #[test]
 fn test_eval_hermite_negative_integer_kummer_overflow() {
     // Arb at the exact binary64 arguments.
-    np_assert_allclose!(
-        [eval_hermite_h(-600.0, -31.0), eval_hermite_he(-600.0, -45.0)],
-        [3.404_066_397_481_739_5e-63, 4.639_117_125_357_654e55],
-        rtol = 5e-14
+    xsref::assert_cases(
+        |(n, x)| eval_hermite_h(n, x),
+        5e-14,
+        &[((-600.0, -31.0), 3.404_066_397_481_739_5e-63)],
+    );
+    xsref::assert_cases(
+        |(n, x)| eval_hermite_he(n, x),
+        5e-14,
+        &[((-600.0, -45.0), 4.639_117_125_357_654e55)],
     );
     assert_eq!(eval_hermite_h(-5.0, -1e100), f64::INFINITY);
     assert_eq!(eval_hermite_he(-5.0, -1e100), f64::INFINITY);
@@ -1553,14 +1561,18 @@ fn test_eval_hermite_negative_integer_kummer_overflow() {
 #[test]
 fn test_eval_hermite_negative_degree_kummer_overflow() {
     // Arb at the exact binary64 arguments.
-    np_assert_allclose!(
-        [
-            eval_hermite_h(-600.2, -31.0),
-            eval_hermite_h(-1025.0, -50.0),
-            eval_hermite_he(-600.2, -45.0),
+    xsref::assert_cases(
+        |(n, x)| eval_hermite_h(n, x),
+        5e-14,
+        &[
+            ((-600.2, -31.0), 1.968_045_812_158_294_2e-63),
+            ((-1025.0, -50.0), 2.720_722_326_816_707_3e224),
         ],
-        [1.968_045_812_158_294_2e-63, 2.720_722_326_816_707_3e224, 2.884_689_470_192_723e55],
-        rtol = 5e-14
+    );
+    xsref::assert_cases(
+        |(n, x)| eval_hermite_he(n, x),
+        5e-14,
+        &[((-600.2, -45.0), 2.884_689_470_192_723e55)],
     );
     assert_eq!(eval_hermite_h(-5.25, -1e100), f64::INFINITY);
 }
@@ -1569,14 +1581,18 @@ fn test_eval_hermite_negative_degree_kummer_overflow() {
 fn test_eval_hermite_negative_fractional_kummer_overflow() {
     // Arb at the exact binary64 arguments.
     let tiny_degree = -DENORM_MIN;
-    np_assert_allclose!(
-        [
-            eval_hermite_h(-1e-20, -27.0),
-            eval_hermite_he(-1e-20, -38.183_766_184_073_56),
-            eval_hermite_h(tiny_degree, -27.0),
+    xsref::assert_cases(
+        |(n, x)| eval_hermite_h(n, x),
+        5e-14,
+        &[
+            ((-1e-20, -27.0), 2.619_309_765_806_416_7e295),
+            ((tiny_degree, -27.0), 1.000_000_012_941_109_7),
         ],
-        [2.619_309_765_806_416_7e295, 2.619_309_765_805_989_6e295, 1.000_000_012_941_109_7],
-        rtol = 5e-14
+    );
+    xsref::assert_cases(
+        |(n, x)| eval_hermite_he(n, x),
+        5e-14,
+        &[((-1e-20, -38.183_766_184_073_56), 2.619_309_765_805_989_6e295)],
     );
     assert_eq!(eval_hermite_h(tiny_degree, -40.0), f64::INFINITY);
 }
@@ -1599,23 +1615,24 @@ fn test_eval_hermite_neg_x_overflow() {
 #[test]
 fn test_eval_hermite_real_degree_pos_x() {
     // Arb, mpmath; with `hypu` these were NaN or had relative errors of up to 7e-7
-    let h = [
-        eval_hermite_h(41.75, 7.375),
-        eval_hermite_h(41.375, 6.0),
-        eval_hermite_he(38.5625, 8.6875),
-        eval_hermite_he(24.5, 3.0),
-        eval_hermite_h(46.8125, 3.65625),
-        eval_hermite_he(44.8125, 5.9375),
-    ];
-    let h_expected = [
-        1.268_756_886_333_502_9e43,
-        -9.263_448_559_927_809e37,
-        1.533_866_777_770_011_2e29,
-        1_012_043_943_914.947,
-        4.828_573_730_463_694e38,
-        1.760_567_875_576_497e31,
-    ];
-    np_assert_allclose!(h, h_expected, rtol = 1e-12);
+    xsref::assert_cases(
+        |(n, x)| eval_hermite_h(n, x),
+        1e-12,
+        &[
+            ((41.75, 7.375), 1.268_756_886_333_502_9e43),
+            ((41.375, 6.0), -9.263_448_559_927_809e37),
+            ((46.8125, 3.65625), 4.828_573_730_463_694e38),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, x)| eval_hermite_he(n, x),
+        1e-12,
+        &[
+            ((38.5625, 8.6875), 1.533_866_777_770_011_2e29),
+            ((24.5, 3.0), 1_012_043_943_914.947),
+            ((44.8125, 5.9375), 1.760_567_875_576_497e31),
+        ],
+    );
 }
 
 #[test]
@@ -1795,32 +1812,33 @@ fn test_eval_laguerre_batch_matches_scalar_bits() {
 #[test]
 fn test_chebyshev_fractional_real() {
     // Arb, using the exact binary64 inputs.
-    let actual = [
-        eval_chebyshev_t(87.73, 0.5827),
-        eval_chebyshev_u(70.99, -0.3424),
-        xsf::eval_sh_chebyshev_t(0.5, 1e-30),
-        xsf::eval_sh_chebyshev_u(0.5, 1e-30),
-    ];
-    let expected = [0.018_431_099_785_475_4, 0.010_541_421_842_499_258, 1e-15, -5e14];
-    np_assert_allclose!(actual, expected, rtol = 1e-15);
-
-    assert_eq!(eval_chebyshev_t(3.75, -0.5_f64).to_bits(), 0.0_f64.to_bits());
-    assert_eq!(eval_chebyshev_u(3.5, -0.5_f64).to_bits(), 0.0_f64.to_bits());
-    assert_eq!(eval_chebyshev_u(-2.5, -0.5_f64).to_bits(), (-0.0_f64).to_bits());
+    xsref::assert_cases(
+        |(n, x)| eval_chebyshev_t(n, x),
+        1e-15,
+        &[((87.73, 0.5827), 0.018_431_099_785_475_4), ((3.75, -0.5), 0.0)],
+    );
+    xsref::assert_cases(
+        |(n, x)| eval_chebyshev_u(n, x),
+        1e-15,
+        &[((70.99, -0.3424), 0.010_541_421_842_499_258), ((3.5, -0.5), 0.0), ((-2.5, -0.5), -0.0)],
+    );
+    xsref::assert_cases(|(n, x)| eval_sh_chebyshev_t(n, x), 1e-15, &[((0.5, 1e-30), 1e-15)]);
+    xsref::assert_cases(|(n, x)| eval_sh_chebyshev_u(n, x), 1e-15, &[((0.5, 1e-30), -5e14)]);
 }
 
 #[test]
 fn test_chebyshev_fractional_complex() {
     // Arb at the exact binary64 inputs.
-    let actual = [
-        eval_chebyshev_t(11.61, c64(0.777, 0.01)),
-        eval_sh_chebyshev_u(26.52, c64(0.9575, -0.3795)),
-    ];
-    let expected = [
-        c64(-0.054_075_339_807_410_89, 0.185_173_072_203_338_84),
-        c64(-8_861_797_734.192_387, 9_190_962_983.413_105),
-    ];
-    np_assert_allclose!(actual, expected, rtol = 2e-15);
+    xsref::assert_cases(
+        |(n, z)| eval_chebyshev_t(n, z),
+        2e-15,
+        &[((11.61, c64(0.777, 0.01)), c64(-0.054_075_339_807_410_89, 0.185_173_072_203_338_84))],
+    );
+    xsref::assert_cases(
+        |(n, z)| eval_sh_chebyshev_u(n, z),
+        2e-15,
+        &[((26.52, c64(0.9575, -0.3795)), c64(-8_861_797_734.192_387, 9_190_962_983.413_105))],
+    );
 }
 
 #[test]
@@ -1865,176 +1883,246 @@ fn test_eval_gegenbauer_batch_matches_scalar_bits() {
 #[test]
 fn test_eval_gegenbauer_negative_alpha() {
     // mpmath: gegenbauer(n, alpha, x)
-    let c = xsf::eval_gegenbauer(3_i32, -0.3, 0.5);
-    np_assert_allclose!([c], [0.1505], rtol = 1e-14);
-    let c = xsf::eval_gegenbauer(4_i32, -0.25, 2.0);
-    np_assert_allclose!([c], [-7.093_75], rtol = 1e-14);
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        1e-14,
+        &[((3, -0.3, 0.5), 0.1505), ((4, -0.25, 2.0), -7.093_75)],
+    );
     // C_1^alpha(x) = 2 alpha x, also where binom(2 alpha, 1) = 0
     assert_eq!(xsf::eval_gegenbauer(1_i32, -0.5, -0.3), 0.3);
 }
 
 #[test]
 fn test_eval_gegenbauer_large_degree_prefactor() {
-    let actual = [
-        eval_gegenbauer(500.0, 0.75, c64(1.5, 0.2)),
-        eval_gegenbauer(200.0, -0.25, c64(1.5, 0.2)),
-        c64(eval_gegenbauer(300.5, 2.5, 1.5), 0.0),
-        eval_gegenbauer(300.5, 1e-20, c64(1.0, 0.0)),
-        eval_gegenbauer(300.5, 1e-20, c64(0.999_999_999_999_999_9, 0.0)),
-        eval_gegenbauer(300.5, 1e-20, c64(1.0, 1e-30)),
-        c64(eval_gegenbauer(169.5, -84.749_999_999_999_99, 1.0), 0.0),
-        c64(eval_gegenbauer(1028.5, -255.125, 0.98), 0.0),
-        eval_gegenbauer(200.5, 1e-20, c64(1.5, 0.2)),
-        eval_gegenbauer(171.5, 1e-15, c64(0.5, 0.5)),
-        eval_gegenbauer(200.5, -0.499_999_999_999_999_94, c64(0.0, 0.01)),
-    ];
-    let expected = [
-        c64(4.570_588_854_908_153e212, -2.686_746_914_026_384_5e212),
-        c64(5.630_275_347_012_046e81, 2.693_588_249_802_822e81),
-        c64(2.331_901_081_932_635_2e129, 0.0),
-        c64(6.655_574_043_261_23e-23, 0.0),
-        c64(6.655_574_043_194_507e-23, 0.0),
-        c64(6.655_574_043_261_23e-23, 6.01e-48),
-        c64(11_199_533_475_042.438, 0.0),
-        c64(-1.866_722_552_602_418e-302, 0.0),
-        c64(-1.685_123_473_219_177_2e63, -9.643_855_446_004_103e62),
-        c64(-1.908_277_711_514_167_5e22, -3.643_575_503_507_152e21),
-        c64(-7.504_364_091_482_06e-4, -7.234_386_341_065_666e-4),
-    ];
-    np_assert_allclose!(actual, expected, rtol = 1e-11);
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        1e-11,
+        &[
+            (
+                (500.0, 0.75, c64(1.5, 0.2)),
+                c64(4.570_588_854_908_153e212, -2.686_746_914_026_384_5e212),
+            ),
+            (
+                (200.0, -0.25, c64(1.5, 0.2)),
+                c64(5.630_275_347_012_046e81, 2.693_588_249_802_822e81),
+            ),
+            ((300.5, 1e-20, c64(1.0, 0.0)), c64(6.655_574_043_261_23e-23, 0.0)),
+            (
+                (300.5, 1e-20, c64(0.999_999_999_999_999_9, 0.0)),
+                c64(6.655_574_043_194_507e-23, 0.0),
+            ),
+            ((300.5, 1e-20, c64(1.0, 1e-30)), c64(6.655_574_043_261_23e-23, 6.01e-48)),
+            (
+                (200.5, 1e-20, c64(1.5, 0.2)),
+                c64(-1.685_123_473_219_177_2e63, -9.643_855_446_004_103e62),
+            ),
+            (
+                (171.5, 1e-15, c64(0.5, 0.5)),
+                c64(-1.908_277_711_514_167_5e22, -3.643_575_503_507_152e21),
+            ),
+            (
+                (200.5, -0.499_999_999_999_999_94, c64(0.0, 0.01)),
+                c64(-7.504_364_091_482_06e-4, -7.234_386_341_065_666e-4),
+            ),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        1e-11,
+        &[
+            ((300.5, 2.5, 1.5), 2.331_901_081_932_635_2e129),
+            ((169.5, -84.749_999_999_999_99, 1.0), 11_199_533_475_042.438),
+            ((1028.5, -255.125, 0.98), -1.866_722_552_602_418e-302),
+        ],
+    );
 
-    let near_pole = eval_gegenbauer(45.124_999_999_999_964, -150.0625, 1.0);
-    assert!(near_pole.is_nan() || (near_pole / -3.314_213_978_469_249e66 - 1.0).abs() < 1e-11);
+    let (n, a, x) = (45.124_999_999_999_964, -150.0625, 1.0);
+    let near_pole = eval_gegenbauer(n, a, x);
+    if !near_pole.is_nan() {
+        xsref::assert_close(near_pole, -3.314_213_978_469_249e66, 9e-12, (n, a, x));
+    }
 }
 
 #[test]
 fn test_eval_gegenbauer_half_integer_degree_tiny_alpha() {
     // Arb at the exact binary64 inputs
-    let actual = [
-        eval_gegenbauer(
-            28.5,
-            3.953_574_776_672_447e-15,
-            c64(1.844_541_722_177_252_9, 3.290_867_804_413_006_4),
-        ),
-        eval_gegenbauer(6.5, 2.152_107_484_123_784_7e-14, c64(4.567_469_368_404_611, -0.0)),
-        c64(eval_gegenbauer(6.5, 2.152_107_484_123_784_7e-14, 4.567_469_368_404_611), 0.0),
-        eval_gegenbauer(3.5, 3.228_128_641_071_311_5e-15, c64(-2.652_613_532_567_407, 0.0)),
-    ];
-    let expected = [
-        c64(1_311_443_533.492_234_7, -1_330_749_354.686_459_8),
-        c64(5.371_352_596_079_037e-9, 0.0),
-        c64(5.371_352_596_079_037e-9, 0.0),
-        c64(6.204_188_651_495_294e-32, -2.781_035_336_194_326_3e-13),
-    ];
-    np_assert_allclose!(actual, expected, rtol = 1e-13);
+    let gegenbauer = |(n, a, z)| eval_gegenbauer(n, a, z);
+    xsref::assert_cases(
+        gegenbauer,
+        1e-13,
+        &[
+            (
+                (
+                    28.5,
+                    3.953_574_776_672_447e-15,
+                    c64(1.844_541_722_177_252_9, 3.290_867_804_413_006_4),
+                ),
+                c64(1_311_443_533.492_234_7, -1_330_749_354.686_459_8),
+            ),
+            (
+                (6.5, 2.152_107_484_123_784_7e-14, c64(4.567_469_368_404_611, -0.0)),
+                c64(5.371_352_596_079_037e-9, 0.0),
+            ),
+            (
+                (3.5, 3.228_128_641_071_311_5e-15, c64(-2.652_613_532_567_407, 0.0)),
+                c64(6.204_188_651_495_294e-32, -2.781_035_336_194_326_3e-13),
+            ),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        1e-13,
+        &[((6.5, 2.152_107_484_123_784_7e-14, 4.567_469_368_404_611), 5.371_352_596_079_037e-9)],
+    );
 
     // `hyp2f1` with `b - a` near an integer is off by about 1e-7, depending on the platform
     let z = c64(-1.163_354_742_242_470_2, -0.421_997_928_241_190_87);
-    let actual = eval_gegenbauer(20.5, 3.737_515_729_697_872e-15, z);
-    let expected = c64(-1.532_492_659_017_981e-9, 1.214_073_328_126_497_4e-9);
-    np_assert_allclose!([actual], [expected], rtol = 1e-6);
+    xsref::assert_cases(
+        gegenbauer,
+        1e-6,
+        &[(
+            (20.5, 3.737_515_729_697_872e-15, z),
+            c64(-1.532_492_659_017_981e-9, 1.214_073_328_126_497_4e-9),
+        )],
+    );
 }
 
 #[test]
 fn test_eval_real_degree_complex_far() {
     // Arb at the exact binary64 inputs: (near-)integer degrees and values near overflow
-    let actual = [
-        eval_chebyshev_u(
-            110.000_000_000_000_01,
-            c64(110.395_851_246_461_49, -93.619_263_249_809_53),
-        ),
-        eval_chebyshev_u(
-            133.999_999_999_999_86,
-            c64(-29.514_775_527_348_483, -2.093_091_029_918_290_3e-15),
-        ),
-        eval_chebyshev_t(
-            49.999_999_999_057_36,
-            c64(-127.583_556_352_952_04, -59.242_895_885_893_88),
-        ),
-        eval_legendre(
-            337.954_089_363_107_47,
-            c64(3.777_241_426_537_581_8, 1.195_857_734_146_253_7),
-        ),
-        eval_gegenbauer(
-            126.781_197_186_081_44,
-            0.5,
-            c64(-92.269_847_891_519_03, 80.139_289_837_013_59),
-        ),
-        eval_jacobi(
-            164.812_827_677_618_5,
-            0.0,
-            0.0,
-            c64(-26.326_820_233_234_177, 23.961_913_639_808_216),
-        ),
-    ];
-    let expected = [
-        c64(-2.353_258_116_766_187e270, -5.552_992_349_497_835e270),
-        c64(2.026_406_586_740_218_3e237, 9.239_510_791_962_757e224),
-        c64(-1.398_646_826_352_088_6e122, 3.641_160_306_552_269e121),
-        c64(2.304_404_353_982_515_4e300, 5.685_152_419_318_602e298),
-        c64(2.868_615_133_767_861_6e301, -7.369_867_401_616_242e300),
-        c64(8.756_513_500_020_92e303, 1.802_444_071_507_219e303),
-    ];
-    np_assert_allclose!(actual, expected, rtol = 1e-12);
+    xsref::assert_cases(
+        |(n, z)| eval_chebyshev_u(n, z),
+        1e-12,
+        &[
+            (
+                (110.000_000_000_000_01, c64(110.395_851_246_461_49, -93.619_263_249_809_53)),
+                c64(-2.353_258_116_766_187e270, -5.552_992_349_497_835e270),
+            ),
+            (
+                (
+                    133.999_999_999_999_86,
+                    c64(-29.514_775_527_348_483, -2.093_091_029_918_290_3e-15),
+                ),
+                c64(2.026_406_586_740_218_3e237, 9.239_510_791_962_757e224),
+            ),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, z)| eval_chebyshev_t(n, z),
+        1e-12,
+        &[(
+            (49.999_999_999_057_36, c64(-127.583_556_352_952_04, -59.242_895_885_893_88)),
+            c64(-1.398_646_826_352_088_6e122, 3.641_160_306_552_269e121),
+        )],
+    );
+    xsref::assert_cases(
+        |(n, z)| eval_legendre(n, z),
+        1e-12,
+        &[(
+            (337.954_089_363_107_47, c64(3.777_241_426_537_581_8, 1.195_857_734_146_253_7)),
+            c64(2.304_404_353_982_515_4e300, 5.685_152_419_318_602e298),
+        )],
+    );
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        1e-12,
+        &[(
+            (126.781_197_186_081_44, 0.5, c64(-92.269_847_891_519_03, 80.139_289_837_013_59)),
+            c64(2.868_615_133_767_861_6e301, -7.369_867_401_616_242e300),
+        )],
+    );
+    xsref::assert_cases(
+        |(n, a, b, z)| eval_jacobi(n, a, b, z),
+        1e-12,
+        &[(
+            (164.812_827_677_618_5, 0.0, 0.0, c64(-26.326_820_233_234_177, 23.961_913_639_808_216)),
+            c64(8.756_513_500_020_92e303, 1.802_444_071_507_219e303),
+        )],
+    );
 }
 
 #[test]
 fn test_eval_real_degree_edge_cases() {
     // Arb at the exact binary64 inputs, at endpoints and near degenerate parameters, for real x
     // and the same x as complex
-    let expected = [0.014_866_840_119_749_19, 0.051_003_083_013_708_025];
-    let actual = [eval_gegenbauer(1020.5, -235.625, 1.213), eval_jacobi(65535.5, 0.5, -0.25, -1.0)];
-    np_assert_allclose!(actual, expected, rtol = 1e-12);
-    let actual = [
-        eval_gegenbauer(1020.5, -235.625, c64(1.213, 0.0)),
-        eval_jacobi(65535.5, 0.5, -0.25, c64(-1.0, 0.0)),
-    ];
-    np_assert_allclose!(actual, expected.map(|y| c64(y, 0.0)), rtol = 1e-12);
+    let gegenbauer = |(n, a, x)| eval_gegenbauer(n, a, x);
+    let gegenbauer_z = |(n, a, z)| eval_gegenbauer(n, a, z);
+    let jacobi_z = |(n, a, b, z)| eval_jacobi(n, a, b, z);
+    let (g, j) = (0.014_866_840_119_749_19, 0.051_003_083_013_708_025);
+    xsref::assert_cases(gegenbauer, 1e-12, &[((1020.5, -235.625, 1.213), g)]);
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-12,
+        &[((65535.5, 0.5, -0.25, -1.0), j)],
+    );
+    xsref::assert_cases(gegenbauer_z, 1e-12, &[((1020.5, -235.625, c64(1.213, 0.0)), c64(g, 0.0))]);
+    xsref::assert_cases(jacobi_z, 1e-12, &[((65535.5, 0.5, -0.25, c64(-1.0, 0.0)), c64(j, 0.0))]);
 
     let y = -1.997_449_814_066_256e-25;
-    let actual = eval_gegenbauer(100_000.5, 1e-20, 0.999_999);
-    np_assert_allclose!([actual], [y], rtol = 1e-11);
-    let actual = [
-        eval_gegenbauer(100_000.5, 1e-20, c64(0.999_999, 0.0)),
-        eval_gegenbauer(100_000.5, 1e-20, c64(0.999_999, 1e-12)),
-        eval_chebyshev_t(99_999.125, c64(-0.999_999_999_999_999_8, 0.0)),
-    ];
-    let expected = [
-        c64(y, 0.0),
-        c64(-1.997_449_819_058_151_7e-25, -7.125_428_839_815_872e-31),
-        c64(-0.924_683_918_502_596_3, 0.0),
-    ];
-    np_assert_allclose!(actual, expected, rtol = 1e-11);
+    xsref::assert_cases(gegenbauer, 1e-11, &[((100_000.5, 1e-20, 0.999_999), y)]);
+    xsref::assert_cases(
+        gegenbauer_z,
+        1e-11,
+        &[
+            ((100_000.5, 1e-20, c64(0.999_999, 0.0)), c64(y, 0.0)),
+            (
+                (100_000.5, 1e-20, c64(0.999_999, 1e-12)),
+                c64(-1.997_449_819_058_151_7e-25, -7.125_428_839_815_872e-31),
+            ),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, z)| eval_chebyshev_t(n, z),
+        1e-11,
+        &[((99_999.125, c64(-0.999_999_999_999_999_8, 0.0)), c64(-0.924_683_918_502_596_3, 0.0))],
+    );
 
-    let alphas = [
-        -0.500_000_000_000_000_1,
-        -0.500_000_000_000_000_2,
-        -0.500_000_000_000_000_3,
-        -0.500_000_000_000_000_4,
-        -0.500_000_000_000_000_6,
-    ];
-    let actual = alphas.map(|alpha| eval_gegenbauer(200.5, alpha, c64(0.0, 0.01)));
-    let expected = [
-        c64(-0.000_750_436_409_148_205_5, -0.000_723_438_634_106_565_9),
-        c64(-0.000_750_436_409_148_205_1, -0.000_723_438_634_106_565_6),
-        c64(-0.000_750_436_409_148_204_7, -0.000_723_438_634_106_565_3),
-        c64(-0.000_750_436_409_148_204_3, -0.000_723_438_634_106_564_9),
-        c64(-0.000_750_436_409_148_204, -0.000_723_438_634_106_564_5),
-    ];
-    np_assert_allclose!(actual, expected, rtol = 1e-14);
-    let actual = [
-        eval_jacobi(80.25, 160.0, -50.5, c64(-0.99, 0.0)),
-        eval_gegenbauer(100.5, -0.500_000_000_000_000_1, c64(1.0, 0.0)),
-        eval_gegenbauer(2.5, -0.500_000_000_000_000_1, c64(-1.0, 0.0)),
-        eval_gegenbauer(2.5, -0.999_999_999_999_999_9, c64(-1.25, 0.005)),
-    ];
-    let expected = [
-        c64(2.427_175_418_570_017_2e-24, 0.0),
-        c64(2.220_501_561_789_355_7e-20, 0.0),
-        c64(-0.169_765_272_631_355_05, 0.0),
-        c64(-1.831_787_617_468_887e-18, -5.755_828_128_849_5e-17),
-    ];
-    np_assert_allclose!(actual, expected, rtol = 1e-13);
+    xsref::assert_cases(
+        |alpha| eval_gegenbauer(200.5, alpha, c64(0.0, 0.01)),
+        1e-14,
+        &[
+            (
+                -0.500_000_000_000_000_1,
+                c64(-0.000_750_436_409_148_205_5, -0.000_723_438_634_106_565_9),
+            ),
+            (
+                -0.500_000_000_000_000_2,
+                c64(-0.000_750_436_409_148_205_1, -0.000_723_438_634_106_565_6),
+            ),
+            (
+                -0.500_000_000_000_000_3,
+                c64(-0.000_750_436_409_148_204_7, -0.000_723_438_634_106_565_3),
+            ),
+            (
+                -0.500_000_000_000_000_4,
+                c64(-0.000_750_436_409_148_204_3, -0.000_723_438_634_106_564_9),
+            ),
+            (
+                -0.500_000_000_000_000_6,
+                c64(-0.000_750_436_409_148_204, -0.000_723_438_634_106_564_5),
+            ),
+        ],
+    );
+    xsref::assert_cases(
+        jacobi_z,
+        1e-13,
+        &[((80.25, 160.0, -50.5, c64(-0.99, 0.0)), c64(2.427_175_418_570_017_2e-24, 0.0))],
+    );
+    xsref::assert_cases(
+        gegenbauer_z,
+        1e-13,
+        &[
+            (
+                (100.5, -0.500_000_000_000_000_1, c64(1.0, 0.0)),
+                c64(2.220_501_561_789_355_7e-20, 0.0),
+            ),
+            ((2.5, -0.500_000_000_000_000_1, c64(-1.0, 0.0)), c64(-0.169_765_272_631_355_05, 0.0)),
+            (
+                (2.5, -0.999_999_999_999_999_9, c64(-1.25, 0.005)),
+                c64(-1.831_787_617_468_887e-18, -5.755_828_128_849_5e-17),
+            ),
+        ],
+    );
     // `cos(pi n) = 0` for half-integer `n`
     let actual = [
         eval_chebyshev_t(100_000.5, c64(-1.0, 0.0)),
