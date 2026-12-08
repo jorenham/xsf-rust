@@ -15,6 +15,31 @@ fn test_sph_bessel_j_exact() {
     let z = num_complex::c64(1e17, 0.0);
     let expected = num_complex::c64(-4.645_301_048_353_727e-18, 0.0);
     xsref::assert_close(xsf::sph_bessel_j(0, z), expected, 1e-13, z);
+
+    // Arb, past the AMOS argument limit
+    let c = num_complex::c64;
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        |(n, z)| [xsf::sph_bessel_j(n, z), xsf::sph_bessel_j_prime(n, z)],
+        1e-14,
+        &[
+            (
+                (2, c(-1e17, 1.0)),
+                [
+                    c(7.168_074_090_601_587e-18, -1.040_708_029_255_391_4e-17),
+                    c(-1.366_486_364_314_799_1e-17, -5.459_163_336_860_103e-18),
+                ],
+            ),
+            (
+                (1, c(1e20, 740.0)),
+                [
+                    c(-9.119_334_529_230_361e300, -7.702_212_404_490_24e300),
+                    c(-7.702_212_404_490_24e300, 9.119_334_529_230_361e300),
+                ],
+            ),
+            ((0, c(0.0, 2.0_f64.powi(52))), [c(inf, 0.0), c(0.0, -inf)]),
+        ],
+    );
 }
 
 #[test]
@@ -231,9 +256,8 @@ fn test_sph_bessel_complex_overflow() {
     ];
     xsref::assert_close([k.re, k.im, dk.re, dk.im], expected, 1e-12, z);
 
-    // NaN past that cutoff (`k_300(-800 + i) = -inf + inf i`), past the range of AMOS, and for an
-    // infinite `z`
-    let cases = [(70, c(-717.01, 1e-8)), (300, c(-800.0, 1.0)), (0, c(0.0, 2.0_f64.powi(52)))];
+    // NaN past that cutoff (`k_300(-800 + i) = -inf + inf i`), and for an infinite `z`
+    let cases = [(70, c(-717.01, 1e-8)), (300, c(-800.0, 1.0))];
     for (n, z) in cases.into_iter().chain([(1, c(inf, 1.0))]) {
         assert!(xsf::sph_bessel_k(n, z).re.is_nan());
         assert!(xsf::sph_bessel_k_prime(n, z).re.is_nan());
@@ -296,6 +320,21 @@ fn test_sph_bessel_i_complex_overflow() {
     let (i, di) = (xsf::sph_bessel_i(0, z), xsf::sph_bessel_i_prime(0, z));
     let (inf, nan) = (f64::INFINITY, f64::NAN);
     xsref::assert_close([i.re, i.im, di.re, di.im], [inf, nan, inf, nan], 0.0, z);
+
+    // Arb, past the AMOS argument limit
+    let c = num_complex::c64;
+    xsref::assert_cases(
+        |(n, z)| [xsf::sph_bessel_i(n, z), xsf::sph_bessel_i_prime(n, z)],
+        1e-14,
+        &[
+            ((2, c(-1e17, 1.0)), [c(inf, -inf), c(-inf, inf)]),
+            ((3, c(1e300, -1e-300)), [c(inf, -inf), c(inf, -inf)]),
+            (
+                (0, c(0.0, 2.0_f64.powi(52))),
+                [c(1.941_152_355_796_915_8e-16, 0.0), c(0.0, 1.078_103_978_851_487_5e-16)],
+            ),
+        ],
+    );
 }
 
 #[test]
@@ -335,6 +374,24 @@ fn test_sph_bessel_y_exact() {
         assert!(expected.is_finite());
         xsref::assert_close(xsf::sph_bessel_y(2, x), expected, 1e-7, x);
     }
+
+    // Arb, past the AMOS argument limit
+    let c = num_complex::c64;
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        |(n, z)| [xsf::sph_bessel_y(n, z), xsf::sph_bessel_y_prime(n, z)],
+        1e-14,
+        &[
+            (
+                (2, c(-1e17, 1.0)),
+                [
+                    c(1.366_486_364_314_799_1e-17, 5.459_163_336_860_102e-18),
+                    c(7.168_074_090_601_587e-18, -1.040_708_029_255_391_4e-17),
+                ],
+            ),
+            ((0, c(0.0, 2.0_f64.powi(52))), [c(0.0, inf), c(inf, 0.0)]),
+        ],
+    );
 }
 
 #[test]
@@ -375,6 +432,24 @@ fn test_sph_bessel_k_exact() {
         assert!(expected.is_finite());
         xsref::assert_close(xsf::sph_bessel_k(2, x), expected, 1e-7, x);
     }
+
+    // Arb, past the AMOS argument limit
+    let c = num_complex::c64;
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        |(n, z)| [xsf::sph_bessel_k(n, z), xsf::sph_bessel_k_prime(n, z)],
+        1e-14,
+        &[
+            ((2, c(-1e17, 1.0)), [c(-inf, inf), c(inf, -inf)]),
+            (
+                (0, c(0.0, 2.0_f64.powi(52))),
+                [
+                    c(-3.049_154_990_235_055_7e-16, 1.693_481_769_882_878_6e-16),
+                    c(3.049_154_990_235_055_3e-16, -1.693_481_769_882_879_3e-16),
+                ],
+            ),
+        ],
+    );
 }
 
 /// From `scipy.special.tests.test_spherical_bessel.TestSphericalOld.test_sph_jn`

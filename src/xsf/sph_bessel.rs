@@ -335,12 +335,13 @@ fn sph_bessel_tiny_overflow(n: i64, z: C64, m: i32, s: f64) -> Option<(C64, C64)
     Some((signs(p, s), signs(p + 1, -s)))
 }
 
-/// `(f_n(z), f_n'(z))` for complex `z` where they overflow, by the upward recurrence
+/// `(f_n(z), f_n'(z))` for complex `z` where AMOS overflows or fails, by the upward recurrence
 /// `f_(k+1) = (2k + 1) f_k / z + s f_(k-1)` from `g_k = z exp(x) f_k` at `k = -1, 0`, and
-/// `f_n' = -s f_(n-1) - (n + 1) f_n / z`, for `y_n` (`s = -1`, `x = -|Im z|`, DLMF 10.51.1 and
-/// 10.51.2) and `k_n` (`s = 1`, `x = Re z`, DLMF 10.51.4 and 10.51.5).
+/// `f_n' = -s f_(n-1) - (n + 1) f_n / z`, for `j_n` and `y_n` (`s = -1`, `x = -|Im z|`, DLMF
+/// 10.51.1 and 10.51.2), and `k_n` (`s = 1`, `x = Re z`) and `(-1)^n i_n` (`s = 1`,
+/// `x = -|Re z|`, DLMF 10.51.4 and 10.51.5).
 ///
-/// `None` for `n > N_MAX`, as AMOS for `z = 0` and past its range, and where the rounding errors
+/// `None` for `n > N_MAX`, as AMOS for `z = 0` and infinite `z`, and where the rounding errors
 /// grow by more than `GROWTH_MAX`, about `exp(min(-2x, n (n + 1) / |z|))` (a measured heuristic),
 /// as the other solution grows faster for `x < 0`. A part is NaN unless its error interval
 /// overflows, or is finite with at least half of its digits correct, as an overflowing part can
@@ -385,7 +386,7 @@ fn sph_bessel_overflow(
     }
 
     let growth = (-2.0 * x).min(n as f64 * np1(n) / r);
-    if !((0..=N_MAX).contains(&n) && r > 0.0 && r <= AMOS_MAX_ORDER && growth <= GROWTH_MAX.ln()) {
+    if !((0..=N_MAX).contains(&n) && r > 0.0 && z.is_finite() && growth <= GROWTH_MAX.ln()) {
         return None;
     }
 
@@ -415,6 +416,8 @@ fn sph_bessel_overflow(
     };
     let rescale = |f_0, f_1, e| rescale(f_0, f_1, e, m);
 
+    // Past `|x| = E_MAX`, any nonzero part over- or underflows, as `|x| <= |z|`
+    let x = x.clamp(-E_MAX as f64, E_MAX as f64);
     // `exp(-x) = 2^q exp(t)` for `|t| <= ln(2) / 2` (reduced in double-double), so that only the
     // final `ldexp` can overflow
     let q = (-x * LOG2_E).round();
@@ -423,8 +426,9 @@ fn sph_bessel_overflow(
     let [tol, tol_a] = [GROWTH_MAX, OVERFLOW_ROUNDINGS].map(|c| c * np1(n) * f64::EPSILON);
     // `p 2^e exp(t)` for a part, with its own scale so that a subnormal one rounds only once
     let part = |p: f64, err: f64, e: i64| {
-        // Unlike in xsf, preserve the exact axial zero of the singular solution.
-        if p == 0.0 && z.re == 0.0 && g_m1.re == 0.0 && g_0.im == 0.0 {
+        // Unlike in xsf, preserve the exact axial zeros of `f_n(iy)`.
+        let axial = |a: C64, b: C64| a.re == 0.0 && b.im == 0.0;
+        if p == 0.0 && z.re == 0.0 && (axial(g_m1, g_0) || axial(g_0, g_m1)) {
             return p;
         }
         let (p, ep) = frexp_f64(p);
@@ -475,15 +479,18 @@ fn sph_bessel_overflow(
             )
         });
 
+    // `1 / z = 2^-m_z r_z` with `|r_z|` near 1, as `g / z` can underflow partwise for huge `z`
+    let m_z = exp2(z);
+    let r_z = C64::ONE / z.ldexp(-m_z);
     // `f = g 2^e exp(-x) / z`, with the error from `a 2^e_a`
     let d_a = e_a - e;
     let scale = |g: C64, a: C64, e: i64| {
         let de = exp2(g);
         let a =
-            (abs_mul(a, rw) + tiny(-d_a)).ldexp((d_a - i64::from(de)).clamp(-E_MAX, E_MAX) as i32);
-        let g = g.ldexp(-de) * rw;
+            (abs_mul(a, r_z) + tiny(-d_a)).ldexp((d_a - i64::from(de)).clamp(-E_MAX, E_MAX) as i32);
+        let g = g.ldexp(-de) * r_z;
         let min = tol * g.linf_norm();
-        let e = e + i64::from(de - m) + q as i64;
+        let e = e + i64::from(de - m_z) + q as i64;
         c64(part(g.re, min.min(tol_a * a.re), e), part(g.im, min.min(tol_a * a.im), e))
     };
     let dg = -s * g_m1.ldexp(m) - np1(n) * g_0 * rw;
@@ -663,6 +670,9 @@ fn sph_bessel_j_c64(n: i64, z: C64) -> C64 {
         // For real negative z, the principal-branch product introduces a spurious sign.
         // Use j_n(-z) = (-1)^n * j_n(z) (DLMF 10.47.14).
         neg_if_odd(n, sph_bessel_j_c64(n, c64(-z.re, 0.0)))
+    } else if z.norm() > AMOS_MAX_ORDER {
+        // Unlike in xsf, recur upward beyond the AMOS argument limit.
+        sph_bessel_jy_overflow::<true>(n, z).map_or(C64::NAN, |f| f.0)
     } else {
         let out = sqrt_pi_2_div(z) * cyl_bessel_j_c64(half(n), z);
         if z.is_real() {
@@ -691,6 +701,9 @@ fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
     {
         // Unlike in xsf, use real j' beyond the AMOS argument limit.
         c64(sph_bessel_j_jac_f64(n, z.re), 0.0)
+    } else if z.norm() > AMOS_MAX_ORDER {
+        // Unlike in xsf, recur upward beyond the AMOS argument limit.
+        sph_bessel_jy_overflow::<true>(n, z).map_or(C64::NAN, |f| f.1)
     } else if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
         res
     } else {
@@ -736,21 +749,36 @@ fn sph_bessel_y_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
     } else {
         let out = sqrt_pi_2_div(z) * cyl_bessel_y_c64(half(n), z);
         if RECOVER {
-            finite_or(out, || sph_bessel_y_overflow(n, z).map(|f| f.0))
+            finite_or(out, || sph_bessel_jy_overflow::<false>(n, z).map(|f| f.0))
         } else {
             out
         }
     }
 }
 
-/// [`sph_bessel_overflow`] of `y_n`, from `y_(-1) = j_0` and `y_0`
-fn sph_bessel_y_overflow(n: i64, z: C64) -> Option<(C64, C64)> {
-    // `sin z` and `cos z` times `exp(-|y|)`, as they overflow for `|y| > 710`
+/// `sin z` and `cos z` times `exp(-|Im z|)`, as they overflow for `|Im z| > 710`
+fn sin_cos_scaled(z: C64) -> (C64, C64) {
     let (y, (sin_x, cos_x)) = (z.im.abs(), z.re.sin_cos());
     // `cosh(y) exp(-|y|)` and `sinh(y) exp(-|y|)`
     let (ch, sh) = ((1.0 + (-2.0 * y).exp()) / 2.0, (-(-2.0 * y).exp_m1() / 2.0).copysign(z.im));
-    let (sin_z, cos_z) = (c64(sin_x * ch, cos_x * sh), c64(cos_x * ch, -sin_x * sh));
-    sph_bessel_overflow(n, z, z.norm(), -1.0, sin_z, -cos_z, -y)
+    (c64(sin_x * ch, cos_x * sh), c64(cos_x * ch, -sin_x * sh))
+}
+
+/// [`sph_bessel_overflow`] of `j_n` from `j_(-1) = -y_0` and `j_0`, or of `y_n` from
+/// `y_(-1) = j_0` and `y_0`
+fn sph_bessel_jy_overflow<const J: bool>(n: i64, z: C64) -> Option<(C64, C64)> {
+    let (sin_z, cos_z) = sin_cos_scaled(z);
+    let (g_m1, g_0) = if J { (cos_z, sin_z) } else { (sin_z, -cos_z) };
+    sph_bessel_overflow(n, z, z.norm(), -1.0, g_m1, g_0, -z.im.abs())
+}
+
+/// [`sph_bessel_overflow`] of `i_n = (-1)^n u_n`, from `u_(-1) = -i_(-1)` and `u_0 = i_0`
+fn sph_bessel_i_overflow(n: i64, z: C64) -> Option<(C64, C64)> {
+    // `sin(i z) = i sinh z` and `cos(i z) = cosh z`
+    let (sin_iz, cosh_z) = sin_cos_scaled(c64(-z.im, z.re));
+    let sinh_z = c64(sin_iz.im, -sin_iz.re);
+    let (f, df) = sph_bessel_overflow(n, z, z.norm(), 1.0, -cosh_z, sinh_z, -z.re.abs())?;
+    Some((neg_if_odd(n, f), neg_if_odd(n, df)))
 }
 
 fn sph_bessel_y_jac_f64(n: i64, x: f64) -> f64 {
@@ -779,7 +807,7 @@ fn sph_bessel_y_jac_c64(n: i64, x: C64) -> C64 {
             x,
             sph_bessel_y_c64::<false>(n, x),
             || sph_bessel_y_c64::<true>(n.wrapping_sub(1), x),
-            || sph_bessel_y_overflow(n, x),
+            || sph_bessel_jy_overflow::<false>(n, x),
         )
     }
 }
@@ -836,6 +864,9 @@ fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
     } else if z.is_real() && z.re < 0.0 {
         // i_n(-z) = (-1)^n * i_n(z); see sph_bessel_j note above.
         neg_if_odd(n, sph_bessel_i_c64(n, c64(-z.re, 0.0)))
+    } else if z.norm() > AMOS_MAX_ORDER {
+        // Unlike in xsf, recur upward beyond the AMOS argument limit.
+        sph_bessel_i_overflow(n, z).map_or(C64::NAN, |f| f.0)
     } else {
         sqrt_pi_2_div(z) * cyl_bessel_i_c64(half(n), z)
     }
@@ -852,6 +883,9 @@ fn sph_bessel_i_jac_f64(n: i64, z: f64) -> f64 {
 fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
     if n == 0 {
         sph_bessel_i_c64(1, z)
+    } else if z.norm() > AMOS_MAX_ORDER {
+        // Unlike in xsf, recur upward beyond the AMOS argument limit.
+        sph_bessel_i_overflow(n, z).map_or(C64::NAN, |f| f.1)
     } else if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
         res
     } else {
