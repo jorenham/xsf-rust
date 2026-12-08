@@ -40,6 +40,13 @@ fn test_sph_bessel_j_exact() {
             ((0, c(0.0, 2.0_f64.powi(52))), [c(inf, 0.0), c(0.0, -inf)]),
         ],
     );
+    // The exact zero parts on the imaginary axis, on the real axis past the order limit, and at
+    // infinity
+    let z = c(0.0, 2.0_f64.powi(52));
+    assert_eq!([xsf::sph_bessel_j(0, z).im, xsf::sph_bessel_j_prime(0, z).re], [0.0; 2]);
+    let j = xsf::sph_bessel_j((1 << 20) + 1, c(1e17, 0.0));
+    assert!(j.re.is_nan() && j.im == 0.0);
+    assert_eq!(xsf::sph_bessel_j_prime(1, c(inf, 0.0)), c(0.0, 0.0));
 }
 
 #[test]
@@ -335,6 +342,10 @@ fn test_sph_bessel_i_complex_overflow() {
             ),
         ],
     );
+    // The exact zero parts on the imaginary and real axes
+    let z = c(0.0, 2.0_f64.powi(52));
+    assert_eq!([xsf::sph_bessel_i(0, z).im, xsf::sph_bessel_i_prime(0, z).re], [0.0; 2]);
+    assert_eq!(xsf::sph_bessel_i_prime(1, c(1e17, 0.0)), c(inf, 0.0));
 }
 
 #[test]
@@ -392,6 +403,9 @@ fn test_sph_bessel_y_exact() {
             ((0, c(0.0, 2.0_f64.powi(52))), [c(0.0, inf), c(inf, 0.0)]),
         ],
     );
+    // The exact zero parts on the imaginary axis
+    let z = c(0.0, 2.0_f64.powi(52));
+    assert_eq!([xsf::sph_bessel_y(0, z).re, xsf::sph_bessel_y_prime(0, z).im], [0.0; 2]);
 }
 
 #[test]
@@ -450,6 +464,20 @@ fn test_sph_bessel_k_exact() {
             ),
         ],
     );
+    // Arb: `k_1'(750 - 1e17 i) = -1.3876e-343 + 2.6453e-343 i` underflows
+    let z = c(750.0, -1e17);
+    xsref::assert_close(xsf::sph_bessel_k_prime(1, z), c(-0.0, 0.0), 0.0, z);
+
+    // Arb, where the recurrence growth offsets the underflow of `exp(-x)`
+    let z = c(9000.0, 1.0);
+    let (k, dk) = (xsf::sph_bessel_k(14_165, z), xsf::sph_bessel_k_prime(14_165, z));
+    let expected = [
+        -1.553_916_547_470_592_4e305,
+        -5.131_753_106_139_921e305,
+        2.898_538_096_602_416e305,
+        9.569_585_982_390_512e305,
+    ];
+    xsref::assert_close([k.re, k.im, dk.re, dk.im], expected, 1e-12, z);
 }
 
 /// From `scipy.special.tests.test_spherical_bessel.TestSphericalOld.test_sph_jn`
