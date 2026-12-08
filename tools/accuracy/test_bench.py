@@ -1,0 +1,75 @@
+"""Checks of the benchmark runner.
+
+Usage (from tools/):
+
+    uv run pytest accuracy/test_bench.py
+"""
+
+import signal
+import sys
+from collections.abc import Generator
+from pathlib import Path
+
+import bench
+import pytest
+
+SIGNALS = signal.SIGTERM, signal.SIGINT
+
+
+@pytest.fixture
+def no_turbo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "no_turbo"
+    path.write_text("0\n")
+    monkeypatch.setattr(bench, "NO_TURBO", path)
+    return path
+
+
+def current_handlers() -> tuple[object, ...]:
+    return tuple(signal.getsignal(s) for s in SIGNALS)
+
+
+@pytest.fixture
+def handlers() -> Generator[tuple[object, ...]]:
+    """The signal handlers `turbo_off` must restore, reset to the originals afterwards."""
+    originals = [signal.getsignal(s) for s in SIGNALS]
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("not restored"))
+    try:
+        yield current_handlers()
+    finally:
+        for s, handler in zip(SIGNALS, originals, strict=True):
+            signal.signal(s, handler)
+
+
+def test_turbo_off_sigterm(
+    no_turbo: Path, handlers: tuple[object, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a SIGTERM right after turning turbo off
+    write_text = Path.write_text
+
+    def terminate(path: Path, text: str) -> int:
+        n = write_text(path, text)
+        signal.raise_signal(signal.SIGTERM)
+        return n
+
+    monkeypatch.setattr(Path, "write_text", terminate)
+    with pytest.raises(SystemExit, match="by SIGTERM"), bench.turbo_off():
+        pass
+    assert no_turbo.read_text() == "0\n"
+    assert current_handlers() == handlers
+
+
+def test_turbo_off_restore_fails(
+    no_turbo: Path, handlers: tuple[object, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a failure to turn turbo back on
+    write_text = Path.write_text
+
+    def fail(path: Path, text: str) -> int:
+        if text == "0\n":
+            raise OSError("read-only")
+        return write_text(path, text)
+
+    monkeypatch.setattr(Path, "write_text", fail)
+    with pytest.raises(OSError, match="read-only"), bench.turbo_off():
+        pass
+    assert current_handlers() == handlers

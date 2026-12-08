@@ -533,32 +533,38 @@ def turbo_off() -> Generator[str]:
         original_min = min_perf.read_text()
     except FileNotFoundError:
         original_min = None
-    try:
-        NO_TURBO.write_text("1\n")
-    except OSError as error:
-        yield f"left unchanged ({error})"
-        return
     # SIGTERM exits through the finally below, like SIGINT.
     previous = signal.signal(
         signal.SIGTERM, lambda *_: sys.exit("terminated by SIGTERM")
     )
     try:
-        yield "off for this run"
+        try:
+            NO_TURBO.write_text("1\n")
+        except OSError as error:
+            denied = error
+        else:
+            denied = None
+            yield "off for this run"
     finally:
         # Ignore SIGTERM and SIGINT until both settings are restored.
         previous_int = signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        NO_TURBO.write_text(original)
-        if original_min is not None:
-            try:
-                if min_perf.read_text() != original_min:
-                    min_perf.write_text(original_min)
-            except OSError as error:
-                accuracy.log(
-                    f"warning: could not restore min_perf_pct to {original_min.strip()} ({error})"
-                )
-        signal.signal(signal.SIGTERM, previous)
-        signal.signal(signal.SIGINT, previous_int)
+        try:
+            if NO_TURBO.read_text() != original:
+                NO_TURBO.write_text(original)
+            if original_min is not None:
+                try:
+                    if min_perf.read_text() != original_min:
+                        min_perf.write_text(original_min)
+                except OSError as error:
+                    accuracy.log(
+                        f"warning: could not restore min_perf_pct to {original_min.strip()} ({error})"
+                    )
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+            signal.signal(signal.SIGINT, previous_int)
+    if denied:
+        yield f"left unchanged ({denied})"
 
 
 def significant(ns: float) -> str:
