@@ -1463,7 +1463,8 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
             };
             if undecided {
                 // The full sum is within `2 difference` of this one and its estimate within
-                // `EPSILON * difference`, also after scaling if `error` stays normal.
+                // `EPSILON * difference`, so its `eps` test fails too (also after scaling if
+                // `error` stays normal).
                 let fails = error.is_normal()
                     && rounding_error > f64::EPSILON * (sum_norm + 3.0 * difference);
                 return fails.then_some(Err(FullSumFails));
