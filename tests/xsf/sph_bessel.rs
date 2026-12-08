@@ -304,15 +304,27 @@ fn test_sph_bessel_k_complex_overflow_subnormal_term() {
     assert!(k.im.to_bits() == tiny.to_bits() || k.im.is_nan());
 }
 
-/// As in xsf where the cylindrical `I` overflows in a part (`ierr = 2`): the exact `Im i_0` and
+/// Unlike in xsf where the cylindrical `I` overflows in a part (`ierr = 2`): the exact `Im i_0` and
 /// `Im i_0'` are about 6.27e306, but `sqrt(pi / (2 z))` would mix the finite part of `I` with the
 /// overflowing one
 #[test]
 fn test_sph_bessel_i_complex_overflow() {
+    // Arb
     let z = num_complex::c64(716.0, 0.1);
     let (i, di) = (xsf::sph_bessel_i(0, z), xsf::sph_bessel_i_prime(0, z));
-    let (inf, nan) = (f64::INFINITY, f64::NAN);
-    xsref::assert_close([i.re, i.im, di.re, di.im], [inf, nan, inf, nan], 0.0, z);
+    let exact = [
+        6.262_345_160_919_616e307,
+        6.274_469_264_410_606e306,
+        6.253_598_746_574_623e307,
+        6.265_718_254_843_475e306,
+    ];
+    xsref::assert_close([i.re, i.im, di.re, di.im], exact, 1e-15, z);
+    // Arb, near x = n
+    let i = xsf::sph_bessel_i(1273, 1300.0);
+    xsref::assert_close(i, 2.538_725_097_693_781_4e307, 1e-13, 1300.0);
+    let di = xsf::sph_bessel_i_prime(1254, 1285.0);
+    xsref::assert_close(di, 3.861_787_908_442_586e305, 1e-13, 1285.0);
+    let inf = f64::INFINITY;
 
     // Arb, past the AMOS argument limit
     let c = num_complex::c64;

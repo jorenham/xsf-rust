@@ -316,7 +316,7 @@ fn amos_y(z: C64, v: f64, kode: i32) -> (C64, i32) {
     amos1(amos::besy, z, v, kode)
 }
 
-fn cyl_bessel_ie_c64(v: f64, z: C64) -> C64 {
+pub(crate) fn cyl_bessel_ie_c64(v: f64, z: C64) -> C64 {
     cyl_bessel_ie_amos(v, z, false)
 }
 

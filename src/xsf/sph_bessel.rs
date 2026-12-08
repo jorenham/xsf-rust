@@ -8,12 +8,13 @@ use core::f64::consts::{FRAC_PI_2, LN_2, LOG2_E, PI};
 
 use num_complex::Complex64;
 
-use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_EPSILON, neg_if_odd, neg_one_pow, pow2};
+use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_EPSILON, mul_exp, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::bessel::{
-    AMOS_MAX_ORDER, cyl_bessel_i_c64, cyl_bessel_j_c64, cyl_bessel_j_f64, cyl_bessel_k_c64,
-    cyl_bessel_k_f64, cyl_bessel_y_c64,
+    AMOS_MAX_ORDER, cyl_bessel_i_c64, cyl_bessel_ie_c64, cyl_bessel_j_c64, cyl_bessel_j_f64,
+    cyl_bessel_k_c64, cyl_bessel_k_f64, cyl_bessel_y_c64,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
+use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, LOG2, frexp_f64, quick_two_sum, two_prod, two_prod_split, two_sum,
 };
@@ -266,7 +267,15 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
         return (nf * f_m + c * np1(n) * f_p) / (2.0 * nf + 1.0);
     }
 
-    f_m - np1(n) * f_n / x
+    let out = f_m - np1(n) * f_n / x;
+    // Unlike in xsf, use f_n' = c f_{n+1} + n f_n / x (DLMF 10.51.2, 10.51.5) if this overflows.
+    if out.is_finite() {
+        out
+    } else if f_n.is_infinite() {
+        nf / x * f_n
+    } else {
+        c * f(n.saturating_add(1), x) + nf / x * f_n
+    }
 }
 
 /// `i^p z`
@@ -826,8 +835,22 @@ fn sph_bessel_i_f64(n: i64, x: f64) -> f64 {
         // The cutoff bounds the omitted first correction by roughly eps / 4.
         sph_bessel_tiny(n, x, 1.0)
     } else {
-        (FRAC_PI_2 / x).sqrt() * crate::bessel_i(half(n), x)
+        let (v, c) = (half(n), (FRAC_PI_2 / x).sqrt());
+        let out = c * crate::bessel_i(v, x);
+        // Unlike in xsf, use ln(I_(n+1/2)(x)) where AMOS overflows before i_n(x) does.
+        if out.is_finite() || sph_bessel_i_ln_lead(v, x) > MAXLOG + 1.0 {
+            out
+        } else {
+            mul_exp(c, crate::bessel_i_ln(v, x))
+        }
     }
+}
+
+/// The leading Debye term (DLMF 10.41.3) of `ln i_n(x)` for `v = n + 1/2` and `x > 0`, whose
+/// corrections (DLMF 10.41.10) stay far below 1
+fn sph_bessel_i_ln_lead(v: f64, x: f64) -> f64 {
+    let p = v.hypot(x);
+    p + v * (x / (v + p)).ln() - 0.5 * (4.0 * p * x).ln()
 }
 
 fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
@@ -857,8 +880,36 @@ fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
         // Unlike in xsf, use i_n(z) = i^-n j_n(iz) (DLMF 10.47.12) beyond the AMOS argument limit.
         mul_i_pow(-(n % 4), sph_bessel_j_c64(n, mul_i_pow(1, z)))
     } else {
-        sqrt_pi_2_div(z) * cyl_bessel_i_c64(half(n), z)
+        let out = sqrt_pi_2_div(z) * cyl_bessel_i_c64(half(n), z);
+        // Unlike in xsf, unscale e^-|Re z| i_n(z) where AMOS overflows.
+        finite_or(out, || sph_bessel_i_unscale(z, || sph_bessel_ie(n, z)))
     }
+}
+
+/// `e^-|Re z| i_n(z)`, with `i_n(-z) = (-1)^n i_n(z)` for `Re z < 0`
+fn sph_bessel_ie(n: i64, z: C64) -> C64 {
+    if z.re < 0.0 {
+        neg_if_odd(n, sph_bessel_ie(n, -z))
+    } else {
+        sqrt_pi_2_div(z) * cyl_bessel_ie_c64(half(n), z)
+    }
+}
+
+/// `e^|Re z| w()`, with NaN for an underflowed part off the real axis, or `None` if both
+/// underflowed or `|Re z|` is too large for a finite result
+fn sph_bessel_i_unscale(z: C64, w: impl FnOnce() -> C64) -> Option<C64> {
+    let x = z.re.abs();
+    let part = |p: f64| {
+        if p.is_normal() || z.im == 0.0 {
+            p
+        } else {
+            f64::NAN
+        }
+    };
+    (x <= MAXLOG - f64::MIN_POSITIVE.ln())
+        .then(w)
+        .filter(|w| w.linf_norm() >= f64::MIN_POSITIVE)
+        .map(|w| c64(part(w.re), part(w.im)).mul_exp(x))
 }
 
 fn sph_bessel_i_jac_f64(n: i64, z: f64) -> f64 {
@@ -878,7 +929,9 @@ fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
     } else if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
         res
     } else {
-        sph_bessel_i_c64(n.wrapping_sub(1), z) - c64(np1(n), 0.0) * sph_bessel_i_c64(n, z) / z
+        let jac = |f: fn(i64, C64) -> C64| f(n.wrapping_sub(1), z) - c64(np1(n), 0.0) * f(n, z) / z;
+        // Unlike in xsf, unscale e^-|Re z| i_n'(z) where this overflows.
+        finite_or(jac(sph_bessel_i_c64), || sph_bessel_i_unscale(z, || jac(sph_bessel_ie)))
     }
 }
 
