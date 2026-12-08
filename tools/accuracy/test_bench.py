@@ -9,9 +9,13 @@ import signal
 import sys
 from collections.abc import Generator
 from pathlib import Path
+from unittest.mock import Mock
 
 import bench
 import pytest
+import specs
+
+import accuracy
 
 SIGNALS = signal.SIGTERM, signal.SIGINT
 
@@ -73,3 +77,23 @@ def test_turbo_off_restore_fails(
     with pytest.raises(OSError, match="read-only"), bench.turbo_off():
         pass
     assert current_handlers() == handlers
+
+
+def test_section_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    # a group without specs of its own selects those of its subsections
+    group = next(
+        t
+        for t, level in specs.SECTIONS.items()
+        if level == accuracy.GROUP_LEVEL and all(s.section != t for s in specs.SPECS)
+    )
+    logs: list[str] = []
+    monkeypatch.setattr(accuracy, "log", logs.append)
+    monkeypatch.setattr(accuracy, "build_rust", Mock(side_effect=StopIteration))
+    monkeypatch.setattr(sys, "argv", ["accuracy.py", "--section", group, "--n", "1"])
+    with pytest.raises(StopIteration):
+        accuracy.main()
+    assert not logs[-1].startswith("0 inputs")
+    for title in ("", "no such section"):
+        monkeypatch.setattr(sys, "argv", ["accuracy.py", "--section", title])
+        with pytest.raises(SystemExit):
+            accuracy.main()
