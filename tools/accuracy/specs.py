@@ -22,8 +22,9 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import cache
-from itertools import accumulate, islice, product
+from itertools import accumulate, groupby, islice, product
 from random import Random
+from string import digits
 from types import FunctionType, SimpleNamespace
 from typing import Any, ClassVar, Final, Protocol, override
 
@@ -93,6 +94,16 @@ def _var(argname: str) -> str:
     """The argument of a real or imaginary part, e.g. "z" for "re" (Re z), or "" if real."""
     name = GREEK.get(argname, argname)
     return name[3:] if name.startswith(("Re\u00a0", "Im\u00a0")) else ""
+
+
+def _pretty_names(names: list[str]) -> str:
+    """The names, with each run of four or more indexed arguments (a1, a2, ...) shortened to its
+    first and last name around an ellipsis."""
+    labels: list[str] = []
+    for _, group in groupby(names, key=lambda a: a.rstrip(digits)):
+        run = [GREEK.get(a, a) for a in group]
+        labels += [run[0], ELLIPSIS, run[-1]] if len(run) > 3 else run
+    return ", ".join(labels)
 
 
 def wrap(s: str) -> str:
@@ -391,7 +402,7 @@ class Domain:
                 groups.append(([a], d))
         return wrap(
             ", ".join(
-                nobreak(", ".join(GREEK.get(a, a) for a in names), IN, d.pretty())
+                nobreak(_pretty_names(names), IN, d.pretty())
                 + (" (log)" if _is_log(d) else "")
                 for names, d in groups
             )
