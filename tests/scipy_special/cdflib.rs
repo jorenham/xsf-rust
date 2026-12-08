@@ -284,7 +284,7 @@ fn test_chndtr() {
     assert_eq!(xsf::chndtr(1.0, 0.0, 0.0), 1.0);
     assert_eq!(xsf::chndtr(1.0, f64::INFINITY, f64::INFINITY), 0.0);
     assert_eq!(xsf::chndtr(f64::INFINITY, 1.0, 1.0), 1.0);
-    assert_eq!(xsf::chndtr(1e3, 10.0, 10.0), 1.0);
+    xsref::assert_close(xsf::chndtr(1e3, 10.0, 10.0), 1.0, 1e-15, (1e3, 10.0, 10.0));
     // subnormal `x`, whose half can round; from mpmath
     np_assert_allclose!(
         [

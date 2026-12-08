@@ -164,6 +164,17 @@ fn test_gammainc_large_a_tails() {
     );
     // was 4.5e-12 off
     xsref::assert_cases(gammaincc, 3e-13, &[((4_757.0, 7_144.0), 3.356_618_642_771_360_5e-199)]);
+    // monotone across |x - a| = 0.4 a, where these were ~1e-14 off
+    let x = 77.1_f64;
+    xsref::assert_cases(
+        gammainc,
+        1e-15,
+        &[
+            ((128.5, x.next_down()), 5.592_709_869_096_576_3e-8),
+            ((128.5, x), 5.592_709_869_096_630_6e-8),
+        ],
+    );
+    assert!(gammainc((128.5, x.next_down())) < gammainc((128.5, x)));
 }
 
 #[test]

@@ -6,7 +6,7 @@
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use super::dd_real::{DoubleDouble, frexp_f64, two_prod_split};
-use super::igam::{igam_value_fac, igam_with_fac, igamc_with_fac};
+use super::igam::{igam_fac, igam_with_fac, igamc_with_fac};
 use super::lgam1p;
 use crate::ext::{exp_rounded, ln_dd};
 use crate::utils::{EGAMMA, pow2};
@@ -51,9 +51,9 @@ fn gamma_dist<const UPPER: bool>(a: f64, b: f64, x: f64) -> f64 {
         }
     };
     if UPPER {
-        igamc_with_fac(b, t, dx, igam_value_fac)
+        igamc_with_fac(b, t, dx, igam_fac)
     } else {
-        igam_with_fac(b, t, dx, igam_value_fac)
+        igam_with_fac(b, t, dx, igam_fac)
     }
 }
 
