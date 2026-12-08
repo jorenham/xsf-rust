@@ -268,13 +268,21 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
     }
 
     let out = f_m - np1(n) * f_n / x;
-    // Unlike in xsf, use f_n' = c f_{n+1} + n f_n / x (DLMF 10.51.2, 10.51.5) if this overflows.
-    if out.is_finite() {
-        out
-    } else if f_n.is_infinite() {
-        nf / x * f_n
+    if J || out.is_finite() {
+        return out;
+    }
+    // Unlike in xsf, use i_n' = i_{n+1} + n i_n / x (DLMF 10.51.5) if this overflows, with
+    // ln(I_(n+1/2)(|x|)) for n i_n / x if only i_n(x) overflows. As i_n' / i_n > 1 - 3 / (2|x|)
+    // (from Amos 1974), i_n' overflows where the Debye estimate of i_n does.
+    if f_n.is_infinite() && sph_bessel_i_ln_lead(half(n), abs_x) > MAXLOG + 1.0 {
+        return nf / x * f_n;
+    }
+    let f_p = f(n.saturating_add(1), x);
+    if f_n.is_infinite() && f_p.is_finite() {
+        let m = nf / x * f_n.signum() * (FRAC_PI_2 / abs_x).sqrt();
+        f_p + mul_exp(m, crate::bessel_i_ln(half(n), abs_x))
     } else {
-        c * f(n.saturating_add(1), x) + nf / x * f_n
+        f_p + nf / x * f_n
     }
 }
 
@@ -838,6 +846,7 @@ fn sph_bessel_i_f64(n: i64, x: f64) -> f64 {
         let (v, c) = (half(n), (FRAC_PI_2 / x).sqrt());
         let out = c * crate::bessel_i(v, x);
         // Unlike in xsf, use ln(I_(n+1/2)(x)) where AMOS overflows before i_n(x) does.
+        // The leading Debye term skips the true overflow of i_n(x).
         if out.is_finite() || sph_bessel_i_ln_lead(v, x) > MAXLOG + 1.0 {
             out
         } else {
@@ -886,18 +895,19 @@ fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
     }
 }
 
-/// `e^-|Re z| i_n(z)`, with `i_n(-z) = (-1)^n i_n(z)` for `Re z < 0`
-fn sph_bessel_ie(n: i64, z: C64) -> C64 {
+/// `e^-|Re z| i_n(z)`, with `i_n(-z) = (-1)^n i_n(z)` for `Re z < 0`, or `None` if it underflowed
+fn sph_bessel_ie(n: i64, z: C64) -> Option<C64> {
     if z.re < 0.0 {
-        neg_if_odd(n, sph_bessel_ie(n, -z))
+        sph_bessel_ie(n, -z).map(|w| neg_if_odd(n, w))
     } else {
-        sqrt_pi_2_div(z) * cyl_bessel_ie_c64(half(n), z)
+        Some(sqrt_pi_2_div(z) * cyl_bessel_ie_c64(half(n), z))
+            .filter(|w| w.linf_norm() >= f64::MIN_POSITIVE)
     }
 }
 
-/// `e^|Re z| w()`, with NaN for an underflowed part off the real axis, or `None` if both
-/// underflowed or `|Re z|` is too large for a finite result
-fn sph_bessel_i_unscale(z: C64, w: impl FnOnce() -> C64) -> Option<C64> {
+/// `e^|Re z| w()`, with NaN for an underflowed part off the real axis, or `None` if `w()` is
+/// `None` or `|Re z|` is too large to recover a finite part from a normal one
+fn sph_bessel_i_unscale(z: C64, w: impl FnOnce() -> Option<C64>) -> Option<C64> {
     let x = z.re.abs();
     let part = |p: f64| {
         if p.is_normal() || z.im == 0.0 {
@@ -908,7 +918,7 @@ fn sph_bessel_i_unscale(z: C64, w: impl FnOnce() -> C64) -> Option<C64> {
     };
     (x <= MAXLOG - f64::MIN_POSITIVE.ln())
         .then(w)
-        .filter(|w| w.linf_norm() >= f64::MIN_POSITIVE)
+        .flatten()
         .map(|w| c64(part(w.re), part(w.im)).mul_exp(x))
 }
 
@@ -929,9 +939,14 @@ fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
     } else if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
         res
     } else {
-        let jac = |f: fn(i64, C64) -> C64| f(n.wrapping_sub(1), z) - c64(np1(n), 0.0) * f(n, z) / z;
-        // Unlike in xsf, unscale e^-|Re z| i_n'(z) where this overflows.
-        finite_or(jac(sph_bessel_i_c64), || sph_bessel_i_unscale(z, || jac(sph_bessel_ie)))
+        let (f_m, f_n) = (sph_bessel_i_c64(n.wrapping_sub(1), z), sph_bessel_i_c64(n, z));
+        let jac = |f_m: C64, f_n: C64| f_m - f_n / z * c64(np1(n), 0.0);
+        // Unlike in xsf, unscale e^-|Re z| i_n'(z) where this overflows, or else divide first.
+        finite_or(f_m - c64(np1(n), 0.0) * f_n / z, || {
+            let ie = |k| sph_bessel_ie(k, z);
+            sph_bessel_i_unscale(z, || Some(jac(ie(n.wrapping_sub(1))?, ie(n)?)))
+                .or_else(|| Some(jac(f_m, f_n)).filter(|d| d.is_finite()))
+        })
     }
 }
 
