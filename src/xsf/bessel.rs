@@ -1340,6 +1340,9 @@ fn hankel_small_real_part(value: C64) -> bool {
     value.is_finite() && value.re.abs() < 0.5 * value.im.abs()
 }
 
+/// Empirical break-even component ratio of the AMOS error, a few eps |H|, and J's, a few eps |J|
+const HANKEL_SMALL_PART_MAX: f64 = 1.0 / 16.0;
+
 /// Unlike in xsf, the four Hankel functions share this implementation, with `kode = 2` for the
 /// exponentially scaled ones and `m` the kind.
 fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 {
@@ -1374,6 +1377,17 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
             value *= C64::cis(-x);
         }
         if sign < 0 { rotate(value, -v) } else { value }
+    };
+    // H1 or H2 at real z from J and Y at |x|
+    let h = |j: f64, y: f64| match (m, cut, sign < 0) {
+        // H2_(-v)(x e^(pi i)) = e^(-2 pi i v) H2_v(x) + 2 J_v(x), without cancellation
+        (2, true, true) => rotate(c64(j, -y), -2.0 * v) + 2.0 * j,
+        (2, ..) => h2_from_jy((j, y)),
+        // H1_v(x e^(pi i)) = -e^(-pi i v) H2_v(x) (DLMF 10.11.5)
+        (_, true, true) => c64(-j, y),
+        (_, true, false) => -rotate(c64(j, -y), -v),
+        (_, false, true) => rotate(c64(j, y), v),
+        (_, false, false) => c64(j, y),
     };
     // Unlike in xsf, continue H2 to the upper lip from J and Y at |x| (DLMF 10.11.1-2).
     if m == 2 && cut && z.is_real() && x <= AMOS_MAX_ORDER && x > 2.0 * max_order.max(1.0) {
@@ -1422,16 +1436,6 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
         // Unlike in xsf, recover H1 and H2 from J and Y after AMOS overflow, scaling Y where it
         // may overflow.
         if x <= 1.0 {
-            let h = |j: f64, y: f64| match (m, cut, sign < 0) {
-                // H2_(-v)(x e^(pi i)) = e^(-2 pi i v) H2_v(x) + 2 J_v(x), without cancellation
-                (2, true, true) => rotate(c64(j, -y), -2.0 * v) + 2.0 * j,
-                (2, ..) => h2_from_jy((j, y)),
-                // H1_v(x e^(pi i)) = -e^(-pi i v) H2_v(x) (DLMF 10.11.5)
-                (_, true, true) => c64(-j, y),
-                (_, true, false) => -rotate(c64(j, -y), -v),
-                (_, false, true) => rotate(c64(j, y), v),
-                (_, false, false) => c64(j, y),
-            };
             // The Y bound needs an order of at least 1.
             let y_is_finite = |order: f64| {
                 order < 1.0
@@ -1476,6 +1480,22 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
         cy = rotate(cy, if m == 1 { v } else { -v });
     }
     let Some((a, _)) = axis else {
+        // Unlike in xsf, recompute a small component from J up to the turning point, with Y from
+        // the component with the larger Y coefficient.
+        if kode == 1
+            && z.is_real()
+            && x <= v
+            && cy.is_finite()
+            && cy.re.abs().min(cy.im.abs()) < HANKEL_SMALL_PART_MAX * cy.linf_norm()
+        {
+            let (j, a, b) = (cyl_bessel_j_f64(v, x), h(1.0, 0.0), h(0.0, 1.0));
+            let y = if b.re.abs() > b.im.abs() {
+                (cy.re - j * a.re) / b.re
+            } else {
+                (cy.im - j * a.im) / b.im
+            };
+            return h(j, y);
+        }
         return cy;
     };
 
