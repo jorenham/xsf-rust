@@ -84,6 +84,7 @@ ROW_WORD = re.compile(r"f64::[A-Z_]+|_f64|inf|nan|NAN|INFINITY")
 FN = re.compile(r"\s*(?:(?:pub(?:\([^)]*\))?|async|unsafe|const)\s+)*fn\s+(\w+)")
 ROW = re.compile(r"\s*[(\[][\d\s.,_+\-eE()\[\]]*\d[\d\s.,_+\-eE()\[\]]*[)\]],?\s*")
 TOKEN = re.compile(NUM)
+SIGNED_TOKEN = re.compile(rf"-?{NUM}")
 
 
 @dataclass(frozen=True)
@@ -157,9 +158,10 @@ def numbers(text: str) -> tuple[float, ...]:
     return tuple(float(t.replace("_", "")) for t in TOKEN.findall(text))
 
 
-def inputs(text: str) -> tuple[float, ...]:
-    """The inputs of a table row: all its numbers but the last"""
-    return numbers(text)[:-1]
+def inputs(text: str) -> tuple[str, ...]:
+    """The inputs of a table row: all its signed numbers but the last, keeping -0.0"""
+    tokens = SIGNED_TOKEN.findall(text.split("//")[0])[:-1]
+    return tuple(float(t.replace("_", "")).hex() for t in tokens)
 
 
 def plural(n: int, noun: str) -> str:
@@ -193,7 +195,7 @@ def check_code(diff: str, base: str, head: str) -> list[Finding]:
     out: list[Finding] = []
     gone_rows: list[tuple[str, Line]] = []
     # a row with the same inputs as a removed one only gets other outputs
-    added_rows: set[tuple[float, ...]] = set()
+    added_rows: set[tuple[str, ...]] = set()
     all_hunks = hunks(diff)
     paths = dict.fromkeys(h.path for h in all_hunks)
     for h in all_hunks:

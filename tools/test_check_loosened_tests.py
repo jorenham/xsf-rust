@@ -268,8 +268,16 @@ class Synthetic(unittest.TestCase):
         self.one(
             row, row.replace("0.6", "0.65"), [f"{F}: removed 1 row of a test table"]
         )
-        # a new output for the same input
-        self.one(BEFORE, BEFORE.replace("(3.0, 4.0)", "(3.0, 5.0)"), [])
+        # an input that changes its sign
+        for old, new in [("(-1.0, 2.0)", "(1.0, 2.0)"), ("(-0.0, 2.0)", "(0.0, 2.0)")]:
+            self.one(
+                BEFORE.replace("(1.0, 2.0)", old),
+                BEFORE.replace("(1.0, 2.0)", new),
+                [f"{F}: removed 1 row of a test table"],
+            )
+        # a new output for the same input, also in another spelling
+        for new in ["(3.0, 5.0)", "(3e0, 5.0)", "(3_0.0e-1, 5.0)"]:
+            self.one(BEFORE, BEFORE.replace("(3.0, 4.0)", new), [])
 
     def test_exclusions(self) -> None:
         f = "tests/properties/x.rs"
