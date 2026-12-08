@@ -32,6 +32,7 @@ import itertools
 import json
 import math
 import multiprocessing
+import os
 import platform
 import random
 import shutil
@@ -345,6 +346,14 @@ def ref_key(spec: specs.Spec, args: list[Args]) -> str:
     return hashlib.sha256(json.dumps(key).encode()).hexdigest()
 
 
+def write(path: Path, data: object) -> None:
+    """Write `data` as JSON to a file of the process and rename it into place, so that a
+    concurrent reader sees the old or new contents in full."""
+    part = path.with_suffix(f".{os.getpid()}")
+    part.write_text(json.dumps(data))
+    part.replace(path)
+
+
 def compute_refs(jobs: list[Job], use_cache: bool, nproc: int) -> list[list[Ref | str]]:
     """The references of each job: cached, or computed with `nproc` worker processes."""
     (CACHE / "refs").mkdir(parents=True, exist_ok=True)
@@ -356,10 +365,11 @@ def compute_refs(jobs: list[Job], use_cache: bool, nproc: int) -> list[list[Ref 
     out: dict[int, list[Ref | str]] = {}
     if use_cache:
         for j, path in enumerate(paths):
-            if (
-                path.exists()
-                and (data := json.loads(path.read_text()))["key"] == keys[j]
-            ):
+            try:
+                data = json.loads(path.read_text())
+            except OSError, ValueError:
+                continue
+            if data["key"] == keys[j]:
                 out[j] = data["refs"]
     todo = [j for j in range(len(jobs)) if j not in out]
     tasks = [(jobs[j].spec.name, a) for j in todo for a in jobs[j].args]
@@ -381,7 +391,7 @@ def compute_refs(jobs: list[Job], use_cache: bool, nproc: int) -> list[list[Ref 
         it = iter(res)
         for j in todo:
             out[j] = list(itertools.islice(it, len(jobs[j].args)))
-            paths[j].write_text(json.dumps({"key": keys[j], "refs": out[j]}))
+            write(paths[j], {"key": keys[j], "refs": out[j]})
     return [out[j] for j in range(len(jobs))]
 
 
