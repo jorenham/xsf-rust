@@ -37,7 +37,6 @@ use crate::xsf::cephes::lanczos::{LANCZOS_G, lanczos_sum_expg_scaled};
 use crate::xsf::cephes::{erfc, gamma, lgam, lgam_stirling_corr, lgam1p, rgamma};
 use crate::xsf::expint::exp1;
 use crate::xsf::faddeeva::erfcx;
-use crate::xsf::kahan_step;
 use crate::xsf::log::log1pmx;
 
 const IGAM_MAXITER: i32 = 2000;
@@ -397,37 +396,20 @@ fn igamc_large_x_sum(a: f64, x: f64) -> f64 {
 /// `igam(a, x) a / igam_fac(a, x)`, and whether it converged within `IGAM_MAXITER` terms
 ///
 /// Unlike in xsf, split out of `igam_series` for a scaled `igam`, where it underflows
-#[inline]
 fn igam_series_sum(a: f64, x: f64) -> (f64, bool) {
-    igam_series_sum_to::<false>(a, x, MACHEP, IGAM_MAXITER)
-}
-
-/// `igam_series_sum` until a term falls below `rtol` times the sum within `maxiter` terms, with
-/// Kahan summation if `COMPENSATED`
-fn igam_series_sum_to<const COMPENSATED: bool>(
-    a: f64,
-    x: f64,
-    rtol: f64,
-    maxiter: i32,
-) -> (f64, bool) {
     let mut r = a;
     let mut c = 1.0;
     let mut ans = 1.0;
-    let mut comp = 0.0;
 
-    for _ in 0..maxiter {
+    for _ in 0..IGAM_MAXITER {
         r += 1.0;
         c *= x / r;
-        if COMPENSATED {
-            kahan_step(&mut ans, &mut comp, c);
-        } else {
-            ans += c;
-        }
-        if c <= rtol * ans {
+        ans += c;
+        if c <= MACHEP * ans {
             break;
         }
     }
-    (ans, !(c > rtol * ans))
+    (ans, !(c > MACHEP * ans))
 }
 
 /// Compute igam using DLMF 8.11.4.
@@ -468,15 +450,6 @@ fn igam_series<const LOWER: bool>(
         let res = asymptotic_series(a, x, dx().unwrap_or(0.0), IGAM);
         if res >= f64::MIN_POSITIVE {
             return res;
-        }
-        if LOWER {
-            // Unlike in xsf, re-sum subnormal results with compensation until the tail bound
-            // `c q / (1 - q)` with q = x / (a + 1) < 1 drops below MACHEP times the sum, and add
-            // the rate product residual before the subnormal division.
-            let q = x / (a + 1.0);
-            let rtol = MACHEP * (1.0 - q);
-            let (sum, _) = igam_series_sum_to::<true>(a, x, rtol, (rtol.ln() / q.ln()) as i32);
-            return correct_rate_product(a, x, sum, a, dx) * ax / a;
         }
     }
 

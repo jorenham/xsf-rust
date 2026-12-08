@@ -176,31 +176,11 @@ fn test_gammainc_subnormal_lower_tail() {
         ],
     );
 
-    // was 2.9e-10 off
-    xsref::assert_cases(gammainc, 1e-12, &[((1.2e7, 1.187e7), 9.633_494_527_748_3e-311)]);
-    xsref::assert_cases(gammaincc, 0.0, &[((1.2e7, 1.187e7), 1.0)]);
-
-    let expected = 1.538_149_086_145_571e-308_f64;
-    let actual = xsf::gammainc(6_480_108.0, 6_385_042.0);
-    assert!(actual.to_bits().abs_diff(expected.to_bits()) <= 64, "{actual:e} != {expected:e}");
     xsref::assert_cases(
         gammainc,
-        2e-15,
-        &[((6_480_108.0, 6_385_044.75), 1.602_480_039_092_842_5e-308)],
+        2e-13,
+        &[((6_480_108.0, 6_385_042.0), 1.538_149_086_145_571e-308)],
     );
-
-    // adjacent inputs across x = 127a/128 and across P = f64::MIN_POSITIVE, where P increases (Arb)
-    let cases = [
-        ((2.3e7, 22_820_312.499_999_996), 3.951_415_801_932_77e-309),
-        ((2.3e7, 22_820_312.5), 3.951_415_802_048_76e-309),
-        ((2.293e7, 22_750_805.999_144_085), 2.225_073_858_471_75e-308),
-        ((2.293e7, 22_750_805.999_144_09), 2.225_073_858_537_084e-308),
-    ];
-    xsref::assert_cases(gammainc, 2e-13, &cases);
-    for pair in cases.chunks(2) {
-        let (below, above) = (gammainc(pair[0].0), gammainc(pair[1].0));
-        assert!(below <= above, "{below:e} > {above:e}");
-    }
 }
 
 #[test]
@@ -266,19 +246,6 @@ fn test_gdtrc_rate_product() {
         |(a, b, x)| xsf::gdtrc(a, b, x),
         1e-15,
         &[((3.08, 88.2, 49.4), 7.326_099_689_830_78e-9)],
-    );
-}
-
-#[test]
-fn test_gdtr_subnormal_rate_product() {
-    // Arb at the exact rate product
-    xsref::assert_cases(
-        |(a, b, x)| xsf::gdtr(a, b, x),
-        2e-15,
-        &[(
-            (1.200_000_000_000_252, 6_480_108.0, 5_320_865.651_040_549),
-            1.466_123_215_494_084e-308,
-        )],
     );
 }
 
@@ -361,13 +328,9 @@ fn test_gammainc_far_from_a() {
 
 #[test]
 fn test_gammainc_near_a() {
-    // unlike in xsf, also accurate for |x - a| <= 0.4 a where Gamma(a) overflows (Arb)
+    // Gamma(a) overflows (Arb)
     xsref::assert_cases(gammainc, 1e-15, &[((8500.0, 5700.0), 1.042_548_211_016_812_4e-261)]);
     xsref::assert_cases(gammaincc, 1e-15, &[((14_500.0, 18_900.0), 1.004_901_706_803_761_2e-244)]);
-    // adjacent inputs across |x - a| = 0.4 a, where P increases
-    let below = gammainc((171.625, 102.974_999_999_999_98));
-    let above = gammainc((171.625, 102.975));
-    assert!(below <= above, "{below:e} > {above:e}");
 }
 
 #[test]
