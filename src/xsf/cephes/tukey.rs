@@ -73,6 +73,34 @@ pub(crate) fn tukeylambdacdf(x: f64, lmbda: f64) -> f64 {
             };
             if shifted <= 1.0 - TUKEY_SHIFT {
                 (shifted, delta)
+            } else if x.is_subnormal() && !(x * lmbda).is_normal() && lmbda > 1022.0 {
+                // Unlike in xsf, compare scaled products using the difference of squares, as x λ
+                // and both powers can be subnormal. Correct for the rounding error of 1 - p.
+                let (half, scale) = (lmbda / 2.0, f64::MIN_POSITIVE.sqrt().recip());
+                let (q, target) = (1.0 - pmid, x * scale * scale * lmbda);
+                let (a, b, error) =
+                    (pmid.powf(half) * scale, q.powf(half) * scale, (1.0 - q) - pmid);
+                // Unlike in xsf, evaluate at the midpoints p + h to the neighbouring floats and
+                // stop at p once they bracket the root. An underflowed power stays negligible.
+                let quantile = |h: f64| {
+                    let da = a * (half * h / pmid).exp_m1();
+                    let db = if b == 0.0 {
+                        0.0
+                    } else {
+                        b * (half * (error - h) / q).exp_m1()
+                    };
+                    ((a - b) + (da - db)) * ((a + b) + (da + db))
+                };
+                let lower = quantile((pmid.next_down() - pmid) / 2.0);
+                let upper = quantile((pmid.next_up() - pmid) / 2.0);
+                let xeval = if target < lower {
+                    lower
+                } else if target > upper {
+                    upper
+                } else {
+                    target
+                };
+                (xeval, target)
             } else {
                 // Unlike in xsf, preserve small p when evaluating (1 - p)^λ.
                 let numerator = power - log_power.exp();
