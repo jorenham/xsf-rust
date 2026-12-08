@@ -198,14 +198,24 @@ fn hys2f1_series(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
     // Unlike in xsf, if x > 0 and c < 0 is not an integer (even if near one), don't stop before
     // the terms have passed k = -c and stopped growing, since they can be tiny before and huge
     // after it.
-    if x > 0.0 && c < 0.0 && c.fract() != 0.0 {
-        hys2f1_series_impl::<true>(a, b, c, x)
+    let between_poles = c < 0.0 && c.fract() != 0.0;
+    // a non-positive integer a or b >= round(c) ends the series before the jump at that pole
+    let ends = |p: f64| is_nonpos_int(p) && p >= c.round();
+    if x > 0.0 && between_poles {
+        hys2f1_series_impl::<true, false>(a, b, c, x)
+    } else if x < 0.0 && between_poles && -c < HYP2F1_MAXITER as f64 && !ends(a) && !ends(b) {
+        hys2f1_series_impl::<false, true>(a, b, c, x)
     } else {
-        hys2f1_series_impl::<false>(a, b, c, x)
+        hys2f1_series_impl::<false, false>(a, b, c, x)
     }
 }
 
-fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
+fn hys2f1_series_impl<const POLE_AHEAD: bool, const JUMP_AHEAD: bool>(
+    a: f64,
+    b: f64,
+    c: f64,
+    x: f64,
+) -> (f64, f64, f64) {
     let (mut sum, mut term, mut max_term) = (1.0, 1.0, 0.0);
     // up to `HYP2F1_MAXITER` terms before and after k = -c
     let maxiter = HYP2F1_MAXITER as i32 * if POLE_AHEAD { 2 } else { 1 };
@@ -214,13 +224,19 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
     let (mut n_scaled, mut skipped) = (0, 0);
     // Unlike in xsf, for c `near_pole`, `loss` weighs each term by its index instead of counting
     // the largest one once, as its rounding accumulates over the term ratios, and a term after
-    // the pole can be the largest (times MACHEP before summing, so that it doesn't overflow)
+    // the pole can be the largest (times MACHEP before summing, so that it doesn't overflow), and
+    // otherwise it weighs the terms added after the saved prefix for `JUMP_AHEAD`, on top of the
+    // largest one
     let (weigh, mut weighted) = (near_pole(c), 0.0);
+    let ratio_at = |k: f64| (a + k) * (b + k) * x / ((c + k) * (k + 1.0));
+    // for `JUMP_AHEAD`, if it continues where it would stop before the pole at k = `pole_index`:
+    // the sum and loss there and the index to sum up to, and the sum of the later terms
+    let (pole_index, mut keep_through_pole, mut tail) = ((-c).round(), None, 0.0);
     // The series index stays exact at the iteration limit.
     let mut k = 0.0;
     for i in 0..=maxiter {
         let m = k + 1.0;
-        let ratio = (a + k) * (b + k) * x / ((c + k) * m);
+        let ratio = ratio_at(k);
         term *= ratio;
         // Unlike in xsf, fail if the term ratio underflows, e.g. for tiny a and b or a subnormal
         // c, but not if only by a tiny x, as the later ratios then are tiny too
@@ -249,7 +265,11 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
             term
         };
         sum += summand;
-        if weigh {
+        let continued = JUMP_AHEAD && keep_through_pole.is_some();
+        if continued {
+            tail += summand;
+        }
+        if weigh || continued {
             weighted += MACHEP * m * summand.abs();
         }
         let magnitude = summand.abs();
@@ -263,21 +283,51 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
         // Unlike in xsf (scipy/xsf#470), a negligible term doesn't end the sum if a later one
         // isn't, e.g. a tiny first term from a tiny `a`, after which the terms can grow again.
         let grows_back = || relative() * ln_max_growth(a, b, c, x, m).exp() > MACHEP;
+        let loss = |sum: f64| {
+            let lost = weighted + if weigh { 0.0 } else { MACHEP * max_term };
+            lost / sum.abs() + MACHEP * f64::from(i + 1 - skipped)
+        };
+        // Unlike in xsf, if x < 0, don't stop before the terms after the pole stop growing unless
+        // they stay negligible, as a small c + k can make the ratio large there.
+        if JUMP_AHEAD && keep_through_pole.is_none() && !large && term != 0.0 && m <= pole_index {
+            // `|t_n / sum|` for the first n past the pole with `|ratio_at(n)| <= 1`, with the
+            // exponents split off, as the product of the ratios can underflow before the terms
+            // grow back
+            let (mut n, (mut p, mut e)) = (m, frexp_f64(relative()));
+            while n < f64::from(maxiter) && (n <= pole_index || ratio_at(n).abs() > 1.0) {
+                let (q, de) = frexp_f64(p * ratio_at(n));
+                (n, p, e) = (n + 1.0, q, e + de);
+            }
+            if n < f64::from(maxiter) && ldexp_f64(p, e).abs() > MACHEP {
+                keep_through_pole = Some((sum, loss(sum), n));
+            }
+        }
         if !(large
             || sum == 0.0
             || POLE_AHEAD && (m < 1.0 - c || ratio.abs() > 1.0) && term != 0.0
+            || keep_through_pole.is_some_and(|(.., n)| m < n && sum.is_finite())
             || grows_back())
         {
             if i == maxiter {
                 break;
             }
-            let lost = if weigh { weighted } else { MACHEP * max_term };
-            let loss = lost / sum.abs() + MACHEP * f64::from(i + 1 - skipped);
-            return (sum, loss, loss);
+            let Some((prefix, ..)) = keep_through_pole else {
+                let loss = loss(sum);
+                return (sum, loss, loss);
+            };
+            // the later terms are summed separately, so that their rounding doesn't add up, and
+            // if they cancel, the sum where it would have stopped before the pole
+            let sum = prefix + tail;
+            let loss = loss(sum);
+            if sum.is_finite() && loss <= HYP2F1_ETHRESH {
+                return (sum, loss, loss);
+            }
+            break;
         }
         k = m;
     }
-    (sum, 1.0, 1.0)
+    // if it doesn't converge past the pole, the sum where it would have stopped before it
+    keep_through_pole.map_or((sum, 1.0, 1.0), |(prefix, loss, _)| (prefix, loss, loss))
 }
 
 /// The largest `ln(t_m / t_n)` (`m >= n`) of the terms `t_m` of the power series, if their ratios

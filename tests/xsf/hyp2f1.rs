@@ -4817,6 +4817,33 @@ fn test_hyp2f1_f64_c_near_pole() {
     // NaN if the series cancels more than its rounding estimate allows
     let y = xsf::hyp2f1(0.1234, 7.1, -8.000_000_000_000_002, 0.010_557_580_327_416_858);
     assert!(y.is_nan());
+    // where the series reaches a negligible term before the jump, for x < 0 (Arb)
+    xsref::assert_cases(
+        hyp2f1,
+        1e-15,
+        &[
+            ((-4.1, -4.85, -8.000_000_000_5, -0.05), 1.129_667_258_511_786_8),
+            ((-3.75, -1.1, -5.000_000_000_2, -0.002), 1.001_650_113_430_967_7),
+            ((-3.75, -1.1, -4.999_999_999_8, -0.002), 1.001_650_113_364_654_5),
+            ((1.126e15, -1e-30, -300.000_000_000_1, -8e-13), 1.0),
+            ((1.126e15, -1e-30, -300.000_000_000_1, -1e-13), 1.0),
+            ((1.126e15, -1e-30, -300.000_000_000_1, -8.7265e-14), 1.0),
+        ],
+    );
+    xsref::assert_cases(
+        hyp2f1,
+        f64::EPSILON,
+        &[((-3.5, -2.000_000_000_01, -5.9998, -0.41), 1.527_382_040_649_630_6)],
+    );
+    // where the terms keep growing after the jump (Arb)
+    xsref::assert_cases(
+        hyp2f1,
+        2e-14,
+        &[
+            ((-1e-310, -1600.125, -200.000_000_000_2, -0.5), 1.516_675_485_014_252_8e146),
+            ((-1.126e15, -4e-33, -4.000_000_000_1, -4.4e-14), 30_490.586_323_045_63),
+        ],
+    );
     // at c = -n it is a pole, unless the series terminates before the term n + 1
     assert_eq!(xsf::hyp2f1(1.25, 2.0, -45.0, -0.4), f64::INFINITY);
     let actual = [xsf::hyp2f1(-3.0, 2.0, -45.0 - 4e-14, 0.5)];
