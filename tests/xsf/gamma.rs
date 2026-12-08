@@ -178,6 +178,7 @@ fn test_gammainc_subnormal_lower_tail() {
 
     // was 2.9e-10 off
     xsref::assert_cases(gammainc, 1e-12, &[((1.2e7, 1.187e7), 9.633_494_527_748_3e-311)]);
+    xsref::assert_cases(gammaincc, 0.0, &[((1.2e7, 1.187e7), 1.0)]);
 
     let expected = 1.538_149_086_145_571e-308_f64;
     let actual = xsf::gammainc(6_480_108.0, 6_385_042.0);
