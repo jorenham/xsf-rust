@@ -2146,103 +2146,119 @@ fn test_eval_gegenbauer_near_minus_half() {
         let integer = eval_gegenbauer(1000, alpha, x);
         let real = eval_gegenbauer(1000.0, alpha, x);
         assert_eq!(integer, real);
-        np_assert_allclose!([real], [expected], rtol = 2e-13);
+        xsref::assert_close(real, expected, 2e-13, (alpha, x));
     }
 
     let alpha = -0.500_000_000_000_000_1;
-    let endpoint = eval_gegenbauer(100_000, alpha, 1.0);
-    np_assert_allclose!([endpoint], [2.220_468_253_932_847e-26], rtol = 2e-14);
+    xsref::assert_close(
+        eval_gegenbauer(100_000, alpha, 1.0),
+        2.220_468_253_932_847e-26,
+        2e-14,
+        (100_000, alpha, 1.0),
+    );
     assert_eq!(eval_gegenbauer(1000, -0.5, 1.0), 0.0);
 
-    let fractional =
-        eval_gegenbauer(964.596_671_315_672_9, -0.499_999_999_999_999_94, 0.999_997_086_812_469_2);
-    np_assert_allclose!([fractional], [1.339_167_976_758_087_8e-6], rtol = 1e-14);
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        1e-14,
+        &[(
+            (964.596_671_315_672_9, -0.499_999_999_999_999_94, 0.999_997_086_812_469_2),
+            1.339_167_976_758_087_8e-6,
+        )],
+    );
 }
 
 #[test]
 fn test_eval_gegenbauer_large_alpha() {
     // mpmath: gegenbauer(n, alpha, x)
-    let c = [
-        eval_gegenbauer(0.5, 100.0, 1.0),
-        eval_gegenbauer(2.5, 90.0, -0.7),
-        eval_gegenbauer(0.5, 100.0, c64(1.0, 0.0)).re,
-        eval_gegenbauer(171.5, 0.01, 1.0),
-        eval_gegenbauer(170.624_376_956_302_7, 0.01, 1.0),
-    ];
-    let expected = [
-        15.947_720_785_517_17,
-        -3.247_107_273_325_162e25,
-        15.947_720_785_517_17,
-        1.307_068_781_116_506e-4,
-        1.313_641_618_259_32e-4,
-    ];
-    np_assert_allclose!(c, expected, rtol = 1e-12);
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        1e-12,
+        &[
+            ((0.5, 100.0, 1.0), 15.947_720_785_517_17),
+            ((2.5, 90.0, -0.7), -3.247_107_273_325_162e25),
+            ((171.5, 0.01, 1.0), 1.307_068_781_116_506e-4),
+            ((170.624_376_956_302_7, 0.01, 1.0), 1.313_641_618_259_32e-4),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z).re,
+        1e-12,
+        &[((0.5, 100.0, c64(1.0, 0.0)), 15.947_720_785_517_17)],
+    );
 }
 
 #[test]
 fn test_eval_jacobi_alpha_m1() {
     // mpmath: jacobi(n, -1 + 1e-35, beta, x)
-    np_assert_allclose!([eval_jacobi(3_i32, -1.0, 1.0, 0.3)], [0.1925], rtol = 1e-14);
-    np_assert_allclose!([eval_jacobi(3.0, -1.0, 1.0, 0.3)], [0.1925], rtol = 1e-14);
-    let p = eval_jacobi(2.5, -1.0, -1.0, 0.3);
-    np_assert_allclose!([p], [-0.218_362_414_580_039_7], rtol = 1e-14);
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-14,
+        &[((3, -1.0, 1.0, 0.3), 0.1925)],
+    );
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-14,
+        &[((3.0, -1.0, 1.0, 0.3), 0.1925), ((2.5, -1.0, -1.0, 0.3), -0.218_362_414_580_039_7)],
+    );
 }
 
 #[test]
 fn test_eval_jacobi_alpha_lt_minus_one_int_n_plus_beta() {
     // for a non-integer degree with an integer `n + beta`, alpha < -1 and 0 < beta < 1, these were
     // -2.77e8, -3.43e-3, 1.25e6 and 59.7 (Arb, Wolfram)
-    let actual = [
-        eval_jacobi(40.5, -1.1, 0.5, -0.6),
-        eval_jacobi(35.5, -3.3, 0.5, -0.5),
-        eval_jacobi(43.3, -3.2, 0.7, -0.6),
-        eval_jacobi(30.5, -1.01, 0.5, -0.6),
-    ];
-    let desired = [
-        -0.186_065_602_211_981_8,
-        0.007_921_956_643_473_752,
-        -0.078_826_187_314_334_7,
-        0.210_905_458_121_855_35,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-12);
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-12,
+        &[
+            ((40.5, -1.1, 0.5, -0.6), -0.186_065_602_211_981_8),
+            ((35.5, -3.3, 0.5, -0.5), 0.007_921_956_643_473_752),
+            ((43.3, -3.2, 0.7, -0.6), -0.078_826_187_314_334_7),
+            ((30.5, -1.01, 0.5, -0.6), 0.210_905_458_121_855_35),
+        ],
+    );
 }
 
 #[test]
 fn test_eval_jacobi_alpha_lt_minus_one() {
     // Arb at the binary64 inputs.
-    for (n, a, b, x, expected) in [
-        (
-            24.445_335_888_413_27,
-            -1.161_162_694_355_080_6,
-            2.285_495_589_620_469,
-            -0.295_343_040_857_555_7,
-            1.326_943_780_835_686_8e-4,
-        ),
-        (
-            47.743_147_644_039_865,
-            -1.792_148_792_742_589_4,
-            3.642_566_215_580_538,
-            -0.752_167_001_210_858_3,
-            -0.003_454_508_238_536_124_4,
-        ),
-        (
-            27.237_831_793_384_256,
-            -2.588_791_137_572_238,
-            1.204_770_221_612_834_6,
-            -0.541_727_570_598_916_4,
-            -2.685_625_233_703_272_5e-4,
-        ),
-        (8.27, -1.68, -0.48, -0.74, 0.008_570_686_669_363_586),
-        (100.25, -1.75, 100.0, -0.85, -8.262_710_445_207_507e58),
-        (46.25, -1.25, 275.0, -0.5, -1.630_673_474_942_489e114),
-        (199.25, -2.0 + f64::EPSILON, 50.0, -0.9, 1.004_323_627_289_928_4e31),
-    ] {
-        let actual = eval_jacobi(n, a, b, x);
-        assert!(
-            xsref::extended_relative_error(actual, expected) <= 1e-11,
-            "{actual:e} vs {expected:e}"
-        );
-    }
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-11,
+        &[
+            (
+                (
+                    24.445_335_888_413_27,
+                    -1.161_162_694_355_080_6,
+                    2.285_495_589_620_469,
+                    -0.295_343_040_857_555_7,
+                ),
+                1.326_943_780_835_686_8e-4,
+            ),
+            (
+                (
+                    47.743_147_644_039_865,
+                    -1.792_148_792_742_589_4,
+                    3.642_566_215_580_538,
+                    -0.752_167_001_210_858_3,
+                ),
+                -0.003_454_508_238_536_124_4,
+            ),
+            (
+                (
+                    27.237_831_793_384_256,
+                    -2.588_791_137_572_238,
+                    1.204_770_221_612_834_6,
+                    -0.541_727_570_598_916_4,
+                ),
+                -2.685_625_233_703_272_5e-4,
+            ),
+            ((8.27, -1.68, -0.48, -0.74), 0.008_570_686_669_363_586),
+            ((100.25, -1.75, 100.0, -0.85), -8.262_710_445_207_507e58),
+            ((46.25, -1.25, 275.0, -0.5), -1.630_673_474_942_489e114),
+            ((199.25, -2.0 + f64::EPSILON, 50.0, -0.9), 1.004_323_627_289_928_4e31),
+        ],
+    );
 }
 
 #[test]
@@ -2279,39 +2295,41 @@ fn test_eval_jacobi_endpoints() {
 #[test]
 fn test_eval_jacobi_fractional_endpoint() {
     // Arb gamma ratios at the exact binary64 parameters.
-    for (n, a, expected) in [
-        (-4.25, -3.0 + 4e-16, -6.369_010_516_617_156e-18),
-        (16.25, -6.0 + 9e-16, -1.652_870_772_205_075e-20),
-        (-4.25, -0.75 + 1e-16, 193_032_110_366_782.47),
-        (-4.25, 0.25 + 5e-17, -6_177_027_531_737_036.0),
-        (-3.25, 1.25 + 7e-16, 760_249_542_367_635.0),
-        (5.25, -2.0 + 7e-16, -2.985_473_679_664_288e-17),
-        (5.25, -2.0 + 1.3e-15, -5.970_947_359_328_58e-17),
-        (3.25, -2.0 + 7e-16, -9.109_522_253_334_619e-17),
-    ] {
-        np_assert_allclose!([eval_jacobi(n, a, -0.375, 1.0)], [expected], rtol = 1e-15);
-    }
+    xsref::assert_cases(
+        |(n, a)| eval_jacobi(n, a, -0.375, 1.0),
+        1e-15,
+        &[
+            ((-4.25, -3.0 + 4e-16), -6.369_010_516_617_156e-18),
+            ((16.25, -6.0 + 9e-16), -1.652_870_772_205_075e-20),
+            ((-4.25, -0.75 + 1e-16), 193_032_110_366_782.47),
+            ((-4.25, 0.25 + 5e-17), -6_177_027_531_737_036.0),
+            ((-3.25, 1.25 + 7e-16), 760_249_542_367_635.0),
+            ((5.25, -2.0 + 7e-16), -2.985_473_679_664_288e-17),
+            ((5.25, -2.0 + 1.3e-15), -5.970_947_359_328_58e-17),
+            ((3.25, -2.0 + 7e-16), -9.109_522_253_334_619e-17),
+        ],
+    );
     assert_eq!(eval_jacobi(1.2, -4.0, -0.375, 1.0).to_bits(), (-0.0_f64).to_bits());
 }
 
 #[test]
 fn test_eval_jacobi_minus_one() {
     // P_n(-1) = (-1)^n (beta + 1)_n / n! (Arb)
-    let actual = [
-        eval_jacobi(91.0, 14.9, -13.004_252_634_573_632, -1.0),
-        eval_jacobi(35.0, -46.922, -1.7, -1.0),
-        eval_jacobi(20.0, 19.9, -21.2, -1.0),
-        eval_jacobi(38.0, -39.4, -19.653_415_738_132_338, -1.0),
-        xsf::eval_sh_jacobi(17.0, -3.0, 37.86, 0.0),
-    ];
-    let desired = [
-        1.692_867_567_181_582e-19,
-        5.646_143_852_553_384e-4,
-        1.994_615_199_834_204_5,
-        -4.150_153_191_184_249e-13,
-        -6.483_688_927_341_96e13,
-    ];
-    np_assert_allclose!(actual, desired, rtol = 1e-15);
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-15,
+        &[
+            ((91.0, 14.9, -13.004_252_634_573_632, -1.0), 1.692_867_567_181_582e-19),
+            ((35.0, -46.922, -1.7, -1.0), 5.646_143_852_553_384e-4),
+            ((20.0, 19.9, -21.2, -1.0), 1.994_615_199_834_204_5),
+            ((38.0, -39.4, -19.653_415_738_132_338, -1.0), -4.150_153_191_184_249e-13),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_sh_jacobi(n, a, b, x),
+        1e-15,
+        &[((17.0, -3.0, 37.86, 0.0), -6.483_688_927_341_96e13)],
+    );
     // a zero factor `beta + 1 + k` for some `k < n`
     assert_eq!(eval_jacobi(284.0, 43.971_282_060_204_07, -2.0, -1.0), 0.0);
     assert_eq!(eval_jacobi(5.0, -3.0, -2.0, -1.0).to_bits(), 0.0_f64.to_bits());
@@ -2338,67 +2356,104 @@ fn test_eval_jacobi_minus_one_underflow_sign() {
 #[test]
 fn test_shifted_and_scaled() {
     // reference values from scipy.special
-    let r = [
-        xsf::eval_gengegenbauer(3_i32, 2.5, 1.5, 0.3),
-        xsf::eval_gengegenbauer(2.5, 2.5, 1.5, 0.3),
-        xsf::eval_sh_legendre(4_i32, 0.3),
-        xsf::eval_sh_legendre(2.5, 0.7),
-        xsf::eval_chebyshev_c(5_i32, 1.3),
-        xsf::eval_chebyshev_s(5_i32, 1.3),
-        xsf::eval_chebyshev_c(2.5, 1.3),
-        xsf::eval_chebyshev_s(2.5, 1.3),
-        xsf::eval_sh_chebyshev_t(4_i32, 0.3),
-        xsf::eval_sh_chebyshev_u(4_i32, 0.3),
-        xsf::eval_sh_chebyshev_t(1.5, 0.3),
-    ];
-    let expected = [
-        0.013_587_412_587_412_59,
-        0.010_779_963_000_470_787,
-        -0.113,
-        -0.426_559_547_478_622_85,
-        -0.772_07,
-        -1.175_07,
-        -1.108_120_029_599_681_6,
-        0.157_988_300_295_633_32,
-        -0.0752,
-        -0.5104,
-        -0.985_900_603_509_299_1,
-    ];
-    np_assert_allclose!(r, expected, rtol = 1e-13);
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_gengegenbauer(n, a, b, x),
+        1e-13,
+        &[((3, 2.5, 1.5, 0.3), 0.013_587_412_587_412_59)],
+    );
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_gengegenbauer(n, a, b, x),
+        1e-13,
+        &[((2.5, 2.5, 1.5, 0.3), 0.010_779_963_000_470_787)],
+    );
+    xsref::assert_cases(|(n, x)| eval_sh_legendre(n, x), 1e-13, &[((4, 0.3), -0.113)]);
+    xsref::assert_cases(
+        |(n, x)| eval_sh_legendre(n, x),
+        1e-13,
+        &[((2.5, 0.7), -0.426_559_547_478_622_85)],
+    );
+    xsref::assert_cases(|(n, x)| eval_chebyshev_c(n, x), 1e-13, &[((5, 1.3), -0.772_07)]);
+    xsref::assert_cases(|(n, x)| eval_chebyshev_s(n, x), 1e-13, &[((5, 1.3), -1.175_07)]);
+    xsref::assert_cases(
+        |(n, x)| eval_chebyshev_c(n, x),
+        1e-13,
+        &[((2.5, 1.3), -1.108_120_029_599_681_6)],
+    );
+    xsref::assert_cases(
+        |(n, x)| eval_chebyshev_s(n, x),
+        1e-13,
+        &[((2.5, 1.3), 0.157_988_300_295_633_32)],
+    );
+    xsref::assert_cases(|(n, x)| eval_sh_chebyshev_t(n, x), 1e-13, &[((4, 0.3), -0.0752)]);
+    xsref::assert_cases(|(n, x)| eval_sh_chebyshev_u(n, x), 1e-13, &[((4, 0.3), -0.5104)]);
+    xsref::assert_cases(
+        |(n, x)| eval_sh_chebyshev_t(n, x),
+        1e-13,
+        &[((1.5, 0.3), -0.985_900_603_509_299_1)],
+    );
 
-    let c =
-        [xsf::eval_sh_legendre(3.0, c64(0.2, 0.1)), xsf::eval_sh_chebyshev_u(1.5, c64(0.3, 0.2))];
-    let expected = [c64(0.54, 0.22), c64(-1.550_356_818_307_985, 0.051_799_489_871_846_57)];
-    np_assert_allclose!(c, expected, rtol = 1e-13);
+    xsref::assert_cases(
+        |(n, z)| eval_sh_legendre(n, z),
+        1e-13,
+        &[((3.0, c64(0.2, 0.1)), c64(0.54, 0.22))],
+    );
+    xsref::assert_cases(
+        |(n, z)| eval_sh_chebyshev_u(n, z),
+        1e-13,
+        &[((1.5, c64(0.3, 0.2)), c64(-1.550_356_818_307_985, 0.051_799_489_871_846_57))],
+    );
 }
 
 #[test]
 fn test_eval_sh_jacobi() {
+    let sh_jacobi = |(n, a, b, x)| eval_sh_jacobi(n, a, b, x);
     // P_n^(alpha, beta)(2x - 1), see scipy/scipy#18988
-    let xs = [0.25, 0.5, 0.75];
-    let p = xs.map(|x| xsf::eval_sh_jacobi(4_i32, 1.0, 2.0, x));
-    np_assert_allclose!(p, [-1.210_937_5, 0.625, -0.585_937_5], rtol = 1e-14);
-    let p = xsf::eval_sh_jacobi(2.5, 1.0, 2.0, 0.3);
-    np_assert_allclose!([p], [1.303_920_745_846_762_5], rtol = 1e-14);
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_sh_jacobi(n, a, b, x),
+        1e-14,
+        &[
+            ((4, 1.0, 2.0, 0.25), -1.210_937_5),
+            ((4, 1.0, 2.0, 0.5), 0.625),
+            ((4, 1.0, 2.0, 0.75), -0.585_937_5),
+        ],
+    );
+    xsref::assert_cases(sh_jacobi, 1e-14, &[((2.5, 1.0, 2.0, 0.3), 1.303_920_745_846_762_5)]);
 
     // Arb at the binary64 inputs.
-    let actual =
-        [eval_sh_jacobi(8.27, -1.68, -0.48, 0.13), eval_sh_jacobi(50.25, -1.8, 200.0, 0.25)];
-    let desired = [0.008_570_686_669_363_586, -4.555_914_547_465_947e73];
-    np_assert_allclose!(actual, desired, rtol = 1e-13);
+    xsref::assert_cases(
+        sh_jacobi,
+        1e-13,
+        &[
+            ((8.27, -1.68, -0.48, 0.13), 0.008_570_686_669_363_586),
+            ((50.25, -1.8, 200.0, 0.25), -4.555_914_547_465_947e73),
+        ],
+    );
 }
 
 #[test]
 fn test_eval_sh_jacobi_near_root_small_x() {
     // Arb with the exact shifted arguments, near the smallest roots.
-    let actual = [
-        xsf::eval_sh_jacobi(7_i32, 2.4, 2.8, 0.09123),
-        xsf::eval_sh_jacobi(7.0, 2.4, 2.8, 0.09123),
-        xsf::eval_gengegenbauer(7_i32, 3.5, 0.75, 0.0134),
-        xsf::eval_gengegenbauer(7.0, 3.5, 0.75, 0.0134),
-    ];
     let (p, g) = (3.896_807_322_900_173e-5, -4.985_151_401_190_752e-9);
-    np_assert_allclose!(actual, [p, p, g, g], rtol = 1e-13);
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_sh_jacobi(n, a, b, x),
+        1e-13,
+        &[((7, 2.4, 2.8, 0.09123), p)],
+    );
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_sh_jacobi(n, a, b, x),
+        1e-13,
+        &[((7.0, 2.4, 2.8, 0.09123), p)],
+    );
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_gengegenbauer(n, a, b, x),
+        1e-13,
+        &[((7, 3.5, 0.75, 0.0134), g)],
+    );
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_gengegenbauer(n, a, b, x),
+        1e-13,
+        &[((7.0, 3.5, 0.75, 0.0134), g)],
+    );
 }
 
 #[test]
