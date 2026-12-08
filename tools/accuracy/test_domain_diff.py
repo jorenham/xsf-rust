@@ -234,14 +234,13 @@ class TestDomainDiff(unittest.TestCase):
         root = domain_diff.backward(task)
         cbrt = ("cbrt", (8.0,))
         for arming in (True, False):
-            # (`signal.alarm(seconds)` or `signal.setitimer(which, seconds)`)
-            def alarm(*args: float, arming: bool = arming) -> None:
-                if (args[-1] > 0) == arming:
+            # (`signal.setitimer(which, seconds)`)
+            def alarm(_: int, seconds: float, arming: bool = arming) -> None:
+                if (seconds > 0) == arming:
                     signal.raise_signal(signal.SIGALRM)
 
             with (
                 self.subTest(arming=arming),
-                mock.patch.object(signal, "alarm", side_effect=alarm),
                 mock.patch.object(signal, "setitimer", side_effect=alarm),
             ):
                 previous = signal.signal(signal.SIGALRM, signal.SIG_IGN)
