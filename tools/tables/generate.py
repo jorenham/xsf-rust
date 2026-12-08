@@ -32,7 +32,6 @@ import hashlib
 import json
 import math
 import multiprocessing
-import signal
 import struct
 import sys
 from collections import Counter
@@ -249,14 +248,11 @@ def value(x: tuple[float, ...]) -> complex:
 
 def with_timeout[T](f: Callable[[], T]) -> T | None:
     """`f()`, or None if it takes longer than `TIMEOUT`."""
-    signal.signal(signal.SIGALRM, accuracy._alarm)
-    signal.alarm(TIMEOUT)
     try:
-        return f()
+        with accuracy.time_limit(TIMEOUT):
+            return f()
     except accuracy.Timeout:
         return None
-    finally:
-        signal.alarm(0)
 
 
 def digits(v: mp.mpf, dps: int) -> str:

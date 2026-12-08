@@ -24,6 +24,7 @@ Steps:
 import argparse
 import ast
 import cmath
+import contextlib
 import functools
 import hashlib
 import inspect
@@ -47,13 +48,13 @@ import tomllib
 import urllib.request
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass
 from decimal import Decimal
 from operator import itemgetter
 from pathlib import Path
-from types import CodeType, FrameType
-from typing import Final, Literal, NamedTuple, Never
+from types import CodeType
+from typing import Final, Literal, NamedTuple
 
 import flint
 import mpmath as mp
@@ -234,8 +235,26 @@ class Timeout(Exception):
     pass
 
 
-def _alarm(signum: int, frame: FrameType | None) -> Never:
-    raise Timeout
+@contextlib.contextmanager
+def time_limit(seconds: float) -> Generator[None]:
+    """Raise `Timeout` in the body after `seconds`, also while arming the timer; then restore
+    the previous `SIGALRM` handler."""
+    armed = False
+
+    def alarm(*_: object) -> None:
+        if armed:
+            raise Timeout
+
+    # (`armed` ignores an expiry still pending while disarming or restoring the handler)
+    previous = signal.signal(signal.SIGALRM, alarm)
+    try:
+        armed = True
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+        yield
+    finally:
+        armed = False
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 def ref_task(task: tuple[str, Args]) -> Ref | str:
@@ -243,30 +262,27 @@ def ref_task(task: tuple[str, Args]) -> Ref | str:
     is a string, or a [real, imaginary] pair of strings for a complex function."""
     name, args = task
     spec = specs.BY_NAME[name]
-    signal.signal(signal.SIGALRM, _alarm)
-    signal.alarm(spec.timeout)
     try:
-        mp.mp.dps = specs.DPS
-        v = spec.ref(*map(mp.mpf, map(as_f32, args) if spec.f32 else args))
-        scale = None
-        if isinstance(v, tuple):
-            v, scale = v
-        sc = None if scale is None else mp.nstr(scale, 10)
-        if spec.complex:
-            v = mp.mpc(v)
-            return [[mp.nstr(v.real, 30), mp.nstr(v.imag, 30)], sc]
-        if isinstance(v, mp.mpc):
-            if abs(v.imag) > abs(v.real) * mp.mpf(10) ** -40:
-                return f"complex result {v}"
-            v = v.real
-        # Keep enough decimal digits to represent even the smallest f32 rounding midpoint.
-        return [mp.nstr(v, 120 if spec.f32 else 30), sc]
+        with time_limit(spec.timeout):
+            mp.mp.dps = specs.DPS
+            v = spec.ref(*map(mp.mpf, map(as_f32, args) if spec.f32 else args))
+            scale = None
+            if isinstance(v, tuple):
+                v, scale = v
+            sc = None if scale is None else mp.nstr(scale, 10)
+            if spec.complex:
+                v = mp.mpc(v)
+                return [[mp.nstr(v.real, 30), mp.nstr(v.imag, 30)], sc]
+            if isinstance(v, mp.mpc):
+                if abs(v.imag) > abs(v.real) * mp.mpf(10) ** -40:
+                    return f"complex result {v}"
+                v = v.real
+            # Keep enough decimal digits to represent even the smallest f32 rounding midpoint.
+            return [mp.nstr(v, 120 if spec.f32 else 30), sc]
     except Timeout:
         return "timeout"
     except Exception as e:  # noqa: BLE001
         return f"{type(e).__name__}: {e}"
-    finally:
-        signal.alarm(0)
 
 
 def timed_ref_task(task: tuple[str, Args]) -> tuple[Ref | str, float]:
