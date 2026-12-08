@@ -12,7 +12,6 @@ import contextlib
 import io
 import json
 import math
-import tempfile
 from dataclasses import replace
 from decimal import Decimal
 from multiprocessing.pool import ThreadPool
@@ -415,40 +414,39 @@ def test_f32_normal_boundary_verdicts() -> None:
         assert fd.judge(sign * 0.0, sign * F32_TINY, tie, f32=True)[0] == "both right"
 
 
-def test_panics_and_unknown() -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        exe = Path(tmp) / "fake"
-        exe.write_text(FAKE)
-        exe.chmod(0o755)
-        lines: list[Line] = [
-            (f, (float(i),)) for i, f in enumerate(["a", "panic", "b", "panic"])
-        ]
-        runs = Path(f"{exe}.runs")
-        assert fd.evaluate(exe, lines) == [0.0, None, 2.0, None]
-        # one run per panic
-        assert len(runs.read_text().splitlines()) == 2
-        # a death without unwinding
-        died: list[Line] = [("a", (0.25,)), ("abort", (1.0,)), ("b", (2.0,))]
-        assert fd.evaluate(exe, died) == "exit -9"
-        # a variant of the function that the program lacks, after others
-        assert fd.evaluate(exe, [*lines, ("unknown", (4.0,))]) == "unsupported"
-        # the time of one run for all lines, also after panics
-        slow: list[Line] = [(f, (0.0,)) for f in ["slow", "panic"] * 3]
-        with (
-            mock.patch.object(fd, "RUN_TIMEOUT", 0),
-            mock.patch.object(fd, "LINE_TIMEOUT", 0.05),
-        ):
-            assert fd.evaluate(exe, slow) == "timeout"
+def test_panics_and_unknown(tmp_path: Path) -> None:
+    exe = tmp_path / "fake"
+    exe.write_text(FAKE)
+    exe.chmod(0o755)
+    lines: list[Line] = [
+        (f, (float(i),)) for i, f in enumerate(["a", "panic", "b", "panic"])
+    ]
+    runs = Path(f"{exe}.runs")
+    assert fd.evaluate(exe, lines) == [0.0, None, 2.0, None]
+    # one run per panic
+    assert len(runs.read_text().splitlines()) == 2
+    # a death without unwinding
+    died: list[Line] = [("a", (0.25,)), ("abort", (1.0,)), ("b", (2.0,))]
+    assert fd.evaluate(exe, died) == "exit -9"
+    # a variant of the function that the program lacks, after others
+    assert fd.evaluate(exe, [*lines, ("unknown", (4.0,))]) == "unsupported"
+    # the time of one run for all lines, also after panics
+    slow: list[Line] = [(f, (0.0,)) for f in ["slow", "panic"] * 3]
+    with (
+        mock.patch.object(fd, "RUN_TIMEOUT", 0),
+        mock.patch.object(fd, "LINE_TIMEOUT", 0.05),
+    ):
+        assert fd.evaluate(exe, slow) == "timeout"
 
 
-def test_report() -> None:
-    with contextlib.redirect_stdout(io.StringIO()):
+def test_report(tmp_path: Path) -> None:
+    with (
+        contextlib.redirect_stdout(io.StringIO()),
+        mock.patch.object(accuracy, "CACHE", tmp_path),
+    ):
         assert fd.report([]) is None
         paths = [fd.report(["x"]) for _ in range(2)]
     assert None not in paths and paths[0] != paths[1]
-    for p in paths:
-        if p is not None:
-            p.unlink()
 
 
 def test_side_timeout() -> None:
@@ -469,44 +467,40 @@ def test_side_timeout() -> None:
                 assert fd._ref(line) == "timeout", (line, p)
 
 
-def test_none_nan_change() -> None:
+def test_none_nan_change(tmp_path: Path) -> None:
     spec = specs.BY_NAME["hyppfq#2f0"]
     lines: list[Line] = [("hyppfq2", PFQ_ARGS)]
-    with tempfile.TemporaryDirectory() as tmp:
-        exes = [pfq_dump(Path(tmp) / s, s) for s in ("None", "NaN")]
-        b, h = [fd.evaluate(exe, lines) for exe in exes]
-        assert isinstance(b, list) and isinstance(h, list)
-        assert fd.differ(b[0], h[0], fd.RTOL)
-        assert fd.judge(b[0], h[0], fd.REJECTED)[0] == "regressed"
-        assert fd.judge(h[0], b[0], fd.REJECTED)[0] == "improved"
+    exes = [pfq_dump(tmp_path / s, s) for s in ("None", "NaN")]
+    b, h = [fd.evaluate(exe, lines) for exe in exes]
+    assert isinstance(b, list) and isinstance(h, list)
+    assert fd.differ(b[0], h[0], fd.RTOL)
+    assert fd.judge(b[0], h[0], fd.REJECTED)[0] == "regressed"
+    assert fd.judge(h[0], b[0], fd.REJECTED)[0] == "improved"
 
-        pool = mock.Mock()
-        opts = argparse.Namespace(
-            seed=0, points=1, phase="accuracy", max_refs=0, jobs=1
-        )
-        forward = dd.compare(spec, [[PFQ_ARGS]], exes, pool, opts)
-        reverse = dd.compare(spec, [[PFQ_ARGS]], exes[::-1], pool, opts)
-        assert forward.failed and forward.rows[0][-1] == "f"
-        assert forward.rows[0][3:5] == ["0", "0"]
-        assert [line.split("\t")[-1] for _, line in forward.flagged] == ["None -> NaN"]
-        assert not reverse.failed and reverse.rows[0][-1] == ""
-        assert reverse.rows[0][3:5] == ["1", "0"]
-        assert [line.split("\t")[-1] for _, line in reverse.flagged] == ["NaN -> None"]
+    pool = mock.Mock()
+    opts = argparse.Namespace(seed=0, points=1, phase="accuracy", max_refs=0, jobs=1)
+    forward = dd.compare(spec, [[PFQ_ARGS]], exes, pool, opts)
+    reverse = dd.compare(spec, [[PFQ_ARGS]], exes[::-1], pool, opts)
+    assert forward.failed and forward.rows[0][-1] == "f"
+    assert forward.rows[0][3:5] == ["0", "0"]
+    assert [line.split("\t")[-1] for _, line in forward.flagged] == ["None -> NaN"]
+    assert not reverse.failed and reverse.rows[0][-1] == ""
+    assert reverse.rows[0][3:5] == ["1", "0"]
+    assert [line.split("\t")[-1] for _, line in reverse.flagged] == ["NaN -> None"]
 
 
-def test_reference_budget() -> None:
+def test_reference_budget(tmp_path: Path) -> None:
     spec = specs.BY_NAME["hyppfq#2f0"]
     numeric = (0.5, 0.5, -2.0)
     pool = mock.Mock(**{"map.return_value": [["1", None]]})
     # This seed puts the None/NaN pair first in the unfiltered reference order.
     opts = argparse.Namespace(seed=1, cases=2, max_refs=1)
+    base = pfq_dump(tmp_path / "base", "None")
+    head = pfq_dump(tmp_path / "head", "NaN", other="0")
     with (
-        tempfile.TemporaryDirectory() as tmp,
         mock.patch.object(fd, "NEAR_ROUNDS", 0),
         mock.patch.object(fd.Mutator, "__call__", side_effect=[PFQ_ARGS, numeric]),
     ):
-        base = pfq_dump(Path(tmp) / "base", "None")
-        head = pfq_dump(Path(tmp) / "head", "NaN", other="0")
         row, worse = fd.fuzz(spec, [base, head], pool, opts)
         pool.map.assert_called_once_with(fd.ref, [(spec.name, numeric)], chunksize=1)
         assert row[:3] == [2, 2, 2] and len(worse) == 2
@@ -514,4 +508,3 @@ def test_reference_budget() -> None:
 
 def setup_module() -> None:
     mp.mp.dps = specs.DPS
-    fd.CACHE.mkdir(parents=True, exist_ok=True)
