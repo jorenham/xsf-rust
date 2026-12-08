@@ -507,23 +507,6 @@ def verdict(eb: float, eh: float, *, f32: bool = False) -> str:
     return "both wrong" if min(eb, eh) > floor else "both right"
 
 
-def _error(y: complex, r: accuracy.Ref, *, componentwise: bool = False) -> float:
-    """`accuracy.error`, but per part where the reference (rounded to f64) has an infinite one:
-    infinite where the infinite parts of `y` differ from those (in place or sign), else that of
-    its finite parts."""
-    fs = [float(p) for p in _values(r)]
-    if not any(map(math.isinf, fs)):
-        return accuracy.error(y, r, componentwise=componentwise)
-    z = complex(y)
-    parts = list(zip((z.real, z.imag), _values(r), fs))
-    if any(u != f if math.isinf(f) else math.isinf(u) for u, _, f in parts):
-        return math.inf
-    return max(
-        (accuracy.error(u, [p, r[1]]) for u, p, f in parts if not math.isinf(f)),
-        default=0.0,
-    )
-
-
 def _zeros(z: complex, r: accuracy.Ref, *, f32: bool) -> bool:
     """Whether `z` and the rounded reference have the same parts below the smallest normal,
     with matching signs there. A reference part that is exactly 0 has an unknown sign."""
@@ -582,10 +565,7 @@ def judge(
     if not isinstance(r, list):
         return "unchecked" if r is None else "no ref", math.nan, math.nan
     eb, eh = (
-        accuracy.error(v, r, f32=True)
-        if f32
-        else _error(v, r, componentwise=componentwise)
-        for v in (x, y)
+        accuracy.error(v, r, f32=f32, componentwise=componentwise) for v in (x, y)
     )
     kind = verdict(eb, eh, f32=f32)
     if nan == [True, False] and eh > NAN_ERR and cmath.isfinite(y):
