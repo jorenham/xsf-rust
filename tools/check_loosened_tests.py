@@ -39,7 +39,7 @@ from functools import cache
 from pathlib import Path
 from typing import NamedTuple
 
-from git_helpers import Line, git, hunks
+from git_helpers import DIFF, Line, git, hunks
 from tables.xsft import (
     COMPUTED,
     CONVENTION,
@@ -484,7 +484,7 @@ def check_tables(base: str, head: str, changed: list[tuple[str, str]]) -> list[F
 
 def find(base: str, head: str) -> list[Finding]:
     merge_base = git("merge-base", base, head).decode().strip()
-    diff = git("diff", "--text", "--no-renames", "-U0", merge_base, head, "--", "*.rs")
+    diff = git(*DIFF, "--text", "--no-renames", merge_base, head, "--", "*.rs")
     changed = [
         (status, path)
         for line in git(
