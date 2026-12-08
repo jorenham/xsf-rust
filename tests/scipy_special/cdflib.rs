@@ -968,6 +968,9 @@ fn test_nctdtridf() {
             ((1e-30, 7.5, -6.5), 30.295_461_303_955_605),
         ],
     );
+    // the CDF is above p for all df, but within its rounding
+    let (p, nc, t) = (0.158_655_253_931_457_02, 1.0, -1e-20);
+    xsref::assert_close(xsf::nctdtridf(p, nc, t), f64::INFINITY, 0.0, (p, nc, t));
     assert!(xsf::nctdtridf(0.5, 1.0, 0.0).is_nan());
 }
 
