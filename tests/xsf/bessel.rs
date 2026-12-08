@@ -926,9 +926,16 @@ fn test_scaled_hankel_large_order_overflow() {
     let parts = |h: Complex64| [h.re, h.im];
     xsref::assert_cases(|(v, z)| parts(xsf::hankel_2e(v, z)), 1e-12, &cases);
     xsref::assert_cases(|(v, z)| parts(xsf::hankel_1e(v, z.conj()).conj()), 1e-12, &cases);
-    // Arb: 0 - 1.03e309i and inf + 1.27e154i, with the finite parts below the seed error
-    xsref::assert_nan(|(v, z)| xsf::hankel_1e(v, z), &[(244.0, c64(0.0, 10.0))]);
-    xsref::assert_nan(|(v, z)| xsf::hankel_2e(v, z), &[(2.0, c64(5e-155, 5e-155))]);
+    // Arb: 0 - 1.03e309i, 5.38e297 + inf i, inf + 1.27e154i and -inf + 1.7977e308i, with a
+    // finite part below the cutoff or next to the overflow threshold
+    xsref::assert_nan(
+        |(v, z)| xsf::hankel_1e(v, z),
+        &[(244.0, c64(0.0, 10.0)), (189.0, c64(core::f64::consts::PI, 1.2e-14))],
+    );
+    xsref::assert_nan(
+        |(v, z)| xsf::hankel_2e(v, z),
+        &[(2.0, c64(5e-155, 5e-155)), (-500.125, c64(89.018_803_020_545_08, -0.07))],
+    );
 }
 
 #[test]
@@ -988,10 +995,11 @@ fn test_bessel_jyi_near_overflow() {
         1e-12,
         &[((-500.125, c64(89.02, -0.07)), [f64::NEG_INFINITY, -1.085_048_905_430_394_3e308])],
     );
-    // Arb: -inf + 1.37e293i below the seed error, and -3.73e-302 + 2.92e-315i from subnormal seeds
+    // Arb: -inf + 1.37e293i with Im below the cutoff, -3.73e-302 + 2.92e-315i where AMOS supplies
+    // subnormal seeds, and 3.38e-293 + 6.18e-295i where e^-2|Im z| is past the AMOS cutoff
     xsref::assert_nan(
         |(v, z)| xsf::bessel_ye(v, z),
-        &[(500.0, c64(89.02, 1e-16)), (1076.0, c64(0.0, 705.0))],
+        &[(500.0, c64(89.02, 1e-16)), (1076.0, c64(0.0, 705.0)), (1058.0, c64(0.01, 690.0))],
     );
     xsref::assert_cases(
         |(v, x)| xsf::bessel_je(v, x),
