@@ -1152,11 +1152,6 @@ def _owens_t_arb(h: flint.arb, a: flint.arb) -> flint.arb:
     )
 
 
-def _log1pmx(x: mp.mpf) -> mp.mpf:
-    """`specs.r_log1pmx`, whose series does not end at x = 0."""
-    return x if x == 0 else specs.r_log1pmx(x)
-
-
 # the largest f64 and f32 whose exp is finite: ln of the largest one, rounded down (to the
 # multiples of 2^-17, the ulp of the f32s in [64, 128))
 LN_MAX: Final = math.log(sys.float_info.max)
@@ -5506,7 +5501,7 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
         ),
     ),
     ("log1pmx", "d-d"): _real(
-        "log1pmx", _log1pmx, lambda x: x.log1p() - x, (LOG1P_DOMAIN,)
+        "log1pmx", specs.r_log1pmx, lambda x: x.log1p() - x, (LOG1P_DOMAIN,)
     ),
     ("exp2", "d-d"): _real("exp2", specs.r_exp2, lambda x: flint.arb(2) ** x),
     ("exp10", "d-d"): _real("exp10", specs.r_exp10, lambda x: flint.arb(10) ** x),

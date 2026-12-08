@@ -1708,6 +1708,8 @@ def r_log1mexp(x):
 
 
 def r_log1pmx(x):
+    if not x:
+        return x
     if abs(x) < 1e-3:
         # the series -x^2/2 + x^3/3 - ..., since log1p(x) - x cancels
         s, k, xk = mp.mpf(0), 2, x * x

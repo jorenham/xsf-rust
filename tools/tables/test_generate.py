@@ -1,0 +1,36 @@
+"""Checks of the reference table generator.
+
+Usage (from tools/):
+
+    uv run pytest tables/test_generate.py
+"""
+
+import math
+from multiprocessing.pool import ThreadPool
+from pathlib import Path
+
+import generate
+import pytest
+from generate import Ref, Task
+
+
+def test_signed_zero_references(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a stub reference with the sign of its input, which only a cache key of the input bytes
+    # keeps apart for the two zeros
+    def evaluate(task: Task) -> Ref:
+        return [str(math.copysign(1, task[4][0])), None]
+
+    monkeypatch.setattr(generate, "CACHE", tmp_path)
+    monkeypatch.setattr(generate, "evaluate", evaluate)
+    tasks: list[Task] = [
+        ("log1pmx", "d-d", 0, 0, (0.0,), 50),
+        ("log1pmx", "d-d", 0, 0, (-0.0,), 50),
+    ]
+    with ThreadPool(1) as pool:
+        refs = generate.references(tasks, False, pool)
+        assert [refs[generate.task_key(t)][0] for t in tasks] == ["1.0", "-1.0"]
+        # and from the cache
+        monkeypatch.setattr(generate, "evaluate", None)
+        assert generate.references(tasks, True, pool) == refs

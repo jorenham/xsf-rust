@@ -203,17 +203,18 @@ def main() -> None:
     # a generated table has header flags
     path = out / "MANIFEST.tsv"
     old = path.read_text().splitlines()[1:] if path.exists() else []
+    used = consumers()
     generated = {
         (table, sig): line
         for line in old
         for table, sig in [line.split("\t")[:2]]
-        if (file := out / table / f"{sig}.bin").exists()
+        if (table, sig) in used
+        and (file := out / table / f"{sig}.bin").exists()
         and HEADER.unpack_from(file.read_bytes())[6]
     }
 
     manifest = [COLUMNS]
     total = total_source = 0
-    used = consumers()
     for table, sig in sorted(set(used)):
         if line := generated.get((table, sig)):
             manifest.append(line)
