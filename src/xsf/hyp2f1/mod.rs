@@ -2883,9 +2883,16 @@ fn offset_sum_dd(p: Dd, q: Dd, c: Dd, w: C64) -> Option<(Cancelled, f64)> {
 fn scaled_series_generator(p: Dd, q: Dd, r: Dd, w: C64) -> impl FnMut() -> C64 {
     let (mut term, mut k) = (ScaledC64::ONE, 0.0);
     move || {
-        let output = term.to_c64();
+        let output = if term.exponent == 0.0 {
+            term.mantissa
+        } else {
+            term.to_c64()
+        };
         term.mantissa = next_term(term.mantissa, [p, q, r], k, w);
-        term = term.normalized();
+        // (rescaled only past half the exponent range, which keeps the plain terms otherwise)
+        if !(pow2(f64::MIN_EXP / 2)..pow2(f64::MAX_EXP / 2)).contains(&term.mantissa.linf_norm()) {
+            term = term.normalized();
+        }
         k += 1.0;
         output
     }
@@ -2902,14 +2909,11 @@ fn offset_series<const DD: bool>(
 ) -> Option<Estimate> {
     g.is_normal().then_some(())?;
     let k = d.hi.round().max(0.0);
-    // Unlike in xsf, `pfaff` sums (1 - w)^(-p) F(p, 1 - d - q; 1 - d; w / (w - 1)) (DLMF 15.8.1)
-    // past the growth of its terms.
-    let (q, w, k, log_factor) = if pfaff {
-        let (q, u) = (1.0 - d - q, w / (w - 1.0));
-        let [zero, root] = growth_bounds(([[p.hi, q.hi, (1.0 - d).hi]], u.norm()));
-        (q, u, k.max(zero).max(root + 1.0), Some((1.0 - w).ln() * -p.hi))
+    // Unlike in xsf, `pfaff` sums (1 - w)^(-p) F(p, 1 - d - q; 1 - d; w / (w - 1)) (DLMF 15.8.1).
+    let (q, w, log_factor) = if pfaff {
+        (1.0 - d - q, w / (w - 1.0), Some((1.0 - w).ln() * -p.hi))
     } else {
-        (q, w, k, None)
+        (q, w, None)
     };
     // A ratio <= 1/2 past the pole bounds the tail by the last term.
     let r = ((p + k).hi.abs() / (k + 1.0)).max(1.0);
@@ -2918,29 +2922,24 @@ fn offset_series<const DD: bool>(
     let (sum, rounding) = if DD {
         offset_sum_dd(p, q, 1.0 - d, w)?
     } else {
-        let sum = if pfaff {
-            let terms = scaled_series_generator(p, q, 1.0 - d, w);
-            series_eval_conditioned(terms, f64::EPSILON, k).0
+        let terms = || scaled_series_generator(p, q, 1.0 - d, w);
+        let mut rest = terms();
+        let (sum, stop) = series_eval_conditioned(&mut rest, f64::EPSILON, k);
+        // Unlike in xsf, sum past regrowing terms unless negligible or `bound_tail` holds.
+        let [zero, root] = growth_bounds(([[p.hi, q.hi, (1.0 - d).hi]], w.norm()));
+        let growth = k.max(zero).max(root + 1.0);
+        let pending = (growth.ceil() - stop).max(0.0);
+        let tol = f64::EPSILON * sum.value.norm();
+        let regrows = !bound_tail
+            && pending > 0.0
+            && (growth.ceil() > HYP2F1_MAXITER as f64
+                || iter::repeat_with(rest)
+                    .take(pending as usize)
+                    .any(|t| t.norm() >= tol));
+        let sum = if regrows {
+            series_eval_conditioned(terms(), f64::EPSILON, growth).0
         } else {
-            let terms = || hypergeometric_series_generator(p, q, 1.0 - d, w);
-            let mut rest = terms();
-            let (sum, stop) = series_eval_conditioned(&mut rest, f64::EPSILON, k);
-            // Unlike in xsf, sum past regrowing terms unless negligible or `bound_tail` holds.
-            let [zero, root] = growth_bounds(([[p.hi, q.hi, (1.0 - d).hi]], w.norm()));
-            let growth = k.max(zero).max(root + 1.0);
-            let pending = (growth.ceil() - stop).max(0.0);
-            let tol = f64::EPSILON * sum.value.norm();
-            let regrows = !bound_tail
-                && pending > 0.0
-                && (growth.ceil() > HYP2F1_MAXITER as f64
-                    || iter::repeat_with(rest)
-                        .take(pending as usize)
-                        .any(|t| t.norm() >= tol));
-            if regrows {
-                series_eval_conditioned(terms(), f64::EPSILON, growth).0
-            } else {
-                sum
-            }
+            sum
         };
         let bound = if bound_tail {
             SERIES_ROUNDOFF * sum.cancellation + 1.0
@@ -2962,23 +2961,25 @@ fn offset_series<const DD: bool>(
 }
 
 /// `offset_series`, or with `pfaff`, if that fails or is inaccurate, whichever of it and its Pfaff
-/// form has the smaller estimated relative error
+/// forms in either upper parameter has the smallest estimated relative error
 fn offset_series_or_pfaff<const DD: bool>(
-    params: [Dd; 3],
+    [p, q, d]: [Dd; 3],
     w: C64,
     g: (f64, f64),
     power: impl Mul<C64, Output = C64> + Copy,
     pfaff: bool,
 ) -> Option<Estimate> {
-    let plain = offset_series::<DD>(params, w, g, power, false, false);
+    let plain = offset_series::<DD>([p, q, d], w, g, power, false, false);
     if !pfaff || plain.is_some_and(|e| e.accurate()) {
         return plain;
     }
-    let relative = |e: Estimate| e.error / e.value.norm();
-    match (plain, offset_series::<DD>(params, w, g, power, false, true)) {
-        (Some(p), Some(f)) if relative(p) <= relative(f) => Some(p),
-        (p, f) => f.or(p),
-    }
+    let relative = |e: &Estimate| e.error / e.value.norm();
+    let forms =
+        [[p, q, d], [q, p, d]].map(|form| offset_series::<DD>(form, w, g, power, false, true));
+    iter::once(plain)
+        .chain(forms)
+        .flatten()
+        .min_by(|x, y| relative(x).total_cmp(&relative(y)))
 }
 
 fn hyp2f1_transform1_offset<const DD: bool>(
