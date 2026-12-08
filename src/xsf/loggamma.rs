@@ -25,14 +25,14 @@ use crate::utils::{LN_PI, LN_SQRT_TAU, is_nonpos_int, neg_if_odd, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64,
+    DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64,
 };
 use crate::xsf::complex::Num;
 use crate::xsf::digamma::negative_real_psi_sign;
 use crate::xsf::gamma::cgamma;
 use crate::xsf::phase::{Quadrant, reduce_radians_dd};
 
-use core::f64::consts::TAU;
+use core::f64::consts::{PI, TAU};
 use num_complex::Complex;
 
 const LOGGAMMA_SMALLX: f64 = 7.0;
@@ -246,11 +246,14 @@ fn rgamma_magnitude_overflows(z: C64, log_magnitude: f64) -> bool {
     y * arg - x * log_r_minus_one > limit
 }
 
+const MIN_HEIGHT: f64 = 32.0;
+const MIN_REAL: f64 = 20.0;
+
 #[inline]
 pub(super) fn gamma_complex<const RECIPROCAL: bool>(z: C64) -> C64 {
-    const MIN_HEIGHT: f64 = 32.0;
     let ordinary: fn(C64) -> C64 = if RECIPROCAL { crgamma } else { cgamma };
-    if z.im.abs() >= MIN_HEIGHT {
+    let height = z.im.abs();
+    if height >= MIN_HEIGHT || (z.re.abs() >= MIN_REAL && height >= f64::MIN_POSITIVE) {
         gamma_stirling(z, RECIPROCAL, ordinary)
     } else {
         ordinary(z)
@@ -263,29 +266,58 @@ fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
     // Bound the phase and leave margin beyond MAXLOG - MINLOG for the estimate.
     const MAX_COORDINATE: f64 = pow2(20);
     const LOG_MAGNITUDE_CUTOFF: f64 = 1500.0;
-    if !z.is_finite() || z.linf_norm() > MAX_COORDINATE {
+    // Unlike in xsf, which exponentiates the branch-adjusted loggamma (reflected only for
+    // |Im z| <= 7), reflect near the negative real axis directly (DLMF 5.5.3).
+    let reflect = z.re < 0.0 && z.im.abs() < MIN_HEIGHT;
+    let w = if reflect { -z } else { z };
+    if !w.is_finite() || w.linf_norm() > MAX_COORDINATE {
         return ordinary(z);
     }
-    let logz = z.ln();
-    if ((z.re - 0.5) * logz.re - z.im * logz.im - z.re).abs() > LOG_MAGNITUDE_CUTOFF {
+    let logw = w.ln();
+    if ((w.re - 0.5) * logw.re - w.im * logw.im - w.re).abs() > LOG_MAGNITUDE_CUTOFF {
         return ordinary(z);
     }
-    let (log_abs, phase) = stirling_dd(z);
-    if reciprocal {
-        exp_stirling(-log_abs, -phase)
+    let (log_abs, phase) = stirling_dd(w, reflect);
+    let (log_abs, phase, turns) = if reflect {
+        // Γ(z) = π / (i^k g Γ(1 - z)) with i^k g = sin(πz) and |arg g| ≤ π/4
+        let sin = z.sinpi();
+        let turns = match (sin.im.abs() <= sin.re.abs(), sin.re < 0.0, sin.im < 0.0) {
+            (true, false, _) => 0,
+            (false, _, false) => 1,
+            (true, true, _) => 2,
+            (false, _, true) => 3,
+        };
+        let (re, im) = Quadrant::from_index(4 - turns).rotate(sin.im, sin.re);
+        // sin(πz) rounds π y; add the first-order change i δ cot(πz) of its logarithm.
+        let delta = (FRAC_PI_2_DD.mul_pwr2(2.0) * z.im - PI * z.im).hi;
+        let cot = z.cospi() / sin;
+        (
+            LN_PI_DD - ln_dd(sin.norm()) + delta * cot.im - log_abs,
+            -(Dd::new(im).atan2_stirling(Dd::new(re)) + delta * cot.re + phase),
+            turns,
+        )
     } else {
-        exp_stirling(log_abs, phase)
-    }
+        (log_abs, phase, 0)
+    };
+    let (w, turns) = if reciprocal {
+        (exp_stirling(-log_abs, -phase), turns)
+    } else {
+        (exp_stirling(log_abs, phase), 4 - turns)
+    };
+    let (re, im) = Quadrant::from_index(turns).rotate(w.im, w.re);
+    c64(re, im)
 }
 
-fn stirling_dd(z: C64) -> (Dd, Dd) {
+// log Γ(z), or log Γ(z + 1) if `plus_one`
+fn stirling_dd(z: C64, plus_one: bool) -> (Dd, Dd) {
     let (x, y) = (Dd::new(z.re), Dd::new(z.im));
     let log_r = ln_dd(x * x + y * y).mul_pwr2(0.5);
     let arg = y.atan2_stirling(x);
     let rz = 1.0 / z;
-    // At |z| >= 32 the two omitted stored terms total less than 2e-22 in magnitude.
+    // At |z| >= 32 the two omitted stored terms total less than 2e-22 in magnitude,
+    // and at |z| >= MIN_REAL = 20 less than |B14|/(14*13*20^13) + |B16|/(16*15*20^15) < 7.9e-20.
     let tail = rz * (rz * rz).evalpoly(&STIRLING_COEFFS[2..]);
-    let xm = x - 0.5;
+    let xm = x + if plus_one { 0.5 } else { -0.5 };
     let log_abs = Dd::dot([(xm, log_r), (-y, arg), (-x, Dd::ONE)]) + LN_SQRT_2PI_DD + tail.re;
     let phase = Dd::dot([(y, log_r - 1.0), (xm, arg)]) + tail.im;
     (log_abs, phase)
