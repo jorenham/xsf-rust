@@ -29,7 +29,7 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-from git_helpers import DIFF, hunks, run_git
+from git_helpers import DIFF, RAW, hunks, raw_changes, run_git
 
 MAX_COLUMNS = 100
 MAX_REST = 20
@@ -200,14 +200,8 @@ def changed_files(args: list[str]) -> Iterator[tuple[str, list[str], set[int]]]:
     if not args and git("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False):
         return  # we rebase instead of merging
     revision = f"{args[0]}...HEAD" if args else "--cached"
-    # `:mode mode old new status`, then the path, or the old and the new path of a rename
-    raw = git("diff", "--raw", "-z", "--no-abbrev", "-M", "--diff-filter=AMR", revision)
-    fields = iter(raw.split("\0")[:-1])
-    for info in fields:
-        *_, old, new, status = info.split()
-        path = next(fields)
-        if status[0] == "R":
-            path = next(fields)
+    raw = git(*RAW, "-M", "--diff-filter=AMR", revision)
+    for old, new, status, path in raw_changes(raw):
         if not path.endswith(".rs"):
             continue
         text = git("cat-file", "blob", new)

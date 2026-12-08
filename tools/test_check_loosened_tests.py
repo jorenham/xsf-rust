@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from collections.abc import Sequence
 from pathlib import Path
+from unittest import mock
 
 import check_loosened_tests as c
 
@@ -568,20 +569,29 @@ class Synthetic(unittest.TestCase):
             ({BIN: None, "tests/data/xsref/f/README.md": "x"}, removed),
             ({BIN: None, new: table(ROWS[:1])}, removed),
             ({BIN: None, new: table(ROWS)}, []),
+            # to a path that git quotes
+            ({BIN: None, 'tests/data/xsref/f/"d".bin': table(ROWS)}, []),
+            ({BIN: None, 'tests/data/xsref/f/"d".bin': table(ROWS[:1])}, removed),
         ]
         for after, expected in cases:
             self.assertEqual(self.check({BIN: table(ROWS)}, after), expected)
+
+        # an exact move reads no blobs
+        with mock.patch.object(c, "git", side_effect=c.git) as git:
+            self.assertEqual(
+                self.check({BIN: table(ROWS)}, {BIN: None, new: table(ROWS)}), []
+            )
+        reads = [a for a, *_ in git.call_args_list if a[0] in ("show", "cat-file")]
+        self.assertEqual(reads, [])
 
     def test_unreadable_head_table(self) -> None:
         # a changed table whose blob can't be read is an error, not a removal
         repo = Repo({BIN: table(ROWS)})
         self.addCleanup(repo.cleanup)
-        repo.commit({BIN: table(ROWS[:1])})
-        with (
-            contextlib.chdir(repo.root),
-            self.assertRaises(subprocess.CalledProcessError),
-        ):
-            c.check_tables("HEAD~", "no-such-rev", [("M", BIN)])
+        with contextlib.chdir(repo.root):
+            old = c.git("rev-parse", f"HEAD:{BIN}").decode().strip()
+            with self.assertRaises(subprocess.CalledProcessError):
+                c.check_tables([(old, "0" * len(old), "M", BIN)])
 
 
 class History(unittest.TestCase):
