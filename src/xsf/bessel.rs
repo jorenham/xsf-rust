@@ -1059,7 +1059,7 @@ fn cyl_bessel_ye_f64(v: f64, x: f64) -> f64 {
         y
     } else {
         let ye = cyl_bessel_ye_c64(v, c64(x, 0.0)).re;
-        cyl_bessel_jy_overflow(cyl_bessel_ye_c64, v, x, ye)
+        cyl_bessel_y_overflow(cyl_bessel_ye_c64, v, x, ye)
     }
 }
 
@@ -2018,7 +2018,7 @@ pub(crate) fn cyl_bessel_y_c64(v: f64, z: C64) -> C64 {
     y
 }
 
-/// Unlike in xsf, use the real overflow recurrence on the positive real axis, where `Y_v` and
+/// Unlike in xsf, retry with the real `bessel_y` on the positive real axis, where `Y_v` and
 /// `e^-|Im z| Y_v` equal the real `Y_v`.
 fn bessel_y_positive_axis_overflow(v: f64, z: C64, mut y: C64) -> C64 {
     if y.re.is_infinite() && z.is_real() && z.re > 0.0 {
@@ -2175,8 +2175,16 @@ fn bessel_j_axis_rounding_is_clear(v: f64, x: f64, log_y_leading: f64, j: f64) -
     lo > magnitude - 0.5 * f64::EPSILON && hi < magnitude + 0.5 * f64::EPSILON
 }
 
-fn cyl_bessel_y_overflow(v: f64, x: f64, y: f64) -> f64 {
-    cyl_bessel_jy_overflow(|v, z| cyl_bessel_y_kode(v, z, 1), v, x, y)
+/// `cyl_bessel_jy_overflow` for Y. Unlike in xsf, keep an overflow of `bessel_y_leading` at
+/// positive or integer orders.
+fn cyl_bessel_y_overflow(f: fn(f64, C64) -> C64, v: f64, x: f64, y: f64) -> f64 {
+    if y.is_infinite()
+        && (v > 0.0 || v == v.trunc())
+        && bessel_y_leading(v.abs(), c64(x, 0.0)).is_some()
+    {
+        return y;
+    }
+    cyl_bessel_jy_overflow(f, v, x, y)
 }
 
 /// Unlike in xsf, `Y_v` and `e^-|Im z| Y_v` share this implementation (xsf duplicates it), with
@@ -2254,7 +2262,7 @@ pub(crate) fn cyl_bessel_y_f64(v: f64, x: f64) -> f64 {
     if res.re.is_nan() {
         crate::xsf::cephes::yv(v, x)
     } else {
-        cyl_bessel_y_overflow(v, x, res.re)
+        cyl_bessel_y_overflow(|v, z| cyl_bessel_y_kode(v, z, 1), v, x, res.re)
     }
 }
 

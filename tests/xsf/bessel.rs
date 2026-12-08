@@ -405,8 +405,9 @@ fn test_bessel_y_tiny_x() {
     xsref::assert_cases(
         |(v, x)| {
             let y = bessel_y_ye((v, x));
-            let z = c64(x, 0.0);
-            assert_eq!([xsf::bessel_y(v, z), xsf::bessel_ye(v, z)], [c64(y, 0.0); 2]);
+            for z in [c64(x, 0.0), c64(x, -0.0)] {
+                assert_eq!([xsf::bessel_y(v, z), xsf::bessel_ye(v, z)], [c64(y, 0.0); 2]);
+            }
             y
         },
         1e-15,
@@ -422,6 +423,7 @@ fn test_bessel_y_tiny_x() {
             ((-1.002, min.next_up()), 1.180_142_781_268_714_6e308),
             ((2.0, 1.129e-154), -9.989_005_098_181_863e307),
             ((2.0_f64.next_up(), 8.42e-155), -1.795_915_652_607_697_5e308),
+            ((2.0_f64.next_up(), 8.415_836_302_186_886e-155), f64::NEG_INFINITY),
             ((36.44, 9e-8), -8.266_179_719_735_385e307),
             ((-36.44, 9e-8), -1.548_927_622_485_931_2e307),
         ],
