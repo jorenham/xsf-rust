@@ -1067,8 +1067,6 @@ pub fn ncfdtr(dfn: f64, dfd: f64, nc: f64, f: f64) -> f64 {
     if !(is_pos_finite(dfn) && is_pos_finite(dfd) && (0.0..=NC_MAX).contains(&nc) && f >= 0.0) {
         return f64::NAN;
     }
-    // Unlike in SciPy, cdflib's series (A&S 26.6.20), as Boost's is inaccurate where its central
-    // term underflows, e.g. `ncfdtr(5, 50, 1500, 5) = 1.7e-188`, not `8.2e-161`.
     let p = cumfnc(f, &Ncf::new(dfn, dfd, nc));
     // the rounding of the sum can exceed 1, but keep NaN
     if p > 1.0 { 1.0 } else { p }
@@ -1152,12 +1150,65 @@ impl Ncf {
     }
 }
 
+/// CDF of the noncentral F distribution as `E[Q(b, z (1 + D))]`, expanded to degree 16 in the
+/// centered moments of `D = U / E[U] - 1`, where `U` is the noncentral chi-square numerator,
+/// `b = dfd / 2` and `z = b E[U] / (dfn f)`.
+///
+/// `None` unless `r = 64 sd(D) <= 1/2`, `(1 + b + z) r <= 12` and
+/// `(1 + b + z) |z.lo / z.hi| <= sqrt(EPSILON)`, which keep each truncation below `EPSILON / 2`.
+fn ncf_moment_expansion(dfn: f64, dfd: f64, nc: f64, f: f64) -> Option<f64> {
+    // Below it, the Poisson sum is short, while `igamc` can lose hundreds of ulps at a large `b`.
+    const NC_MIN: f64 = 1e4;
+    let sum = dfn + nc;
+    let inv = 2.0 / sum;
+    let variance = (1.0 + nc / sum) * inv;
+    let r = 64.0 * variance.sqrt();
+    let b = dfd / 2.0;
+    if !(nc >= NC_MIN && r <= 0.5 && b.is_normal()) {
+        return None;
+    }
+    // in double-double, as rounding `z` would cost up to `z + 1` ulps
+    let z = (Dd::new(nc) / dfn + 1.0) / f * b;
+    // first order in `z.lo`, then the moment terms
+    let mut correction = z.lo / z.hi;
+    let span = 1.0 + b + z.hi;
+    if !(z.hi.is_normal() && span * r <= 12.0 && span * correction.abs() <= f64::EPSILON.sqrt()) {
+        return None;
+    }
+    let z = z.hi;
+    let q = if b == 1.0 { (-z).exp() } else { igamc(b, z) };
+    // the terms lose relative accuracy where `Q` is subnormal
+    if !(q >= f64::MIN_POSITIVE) {
+        return None;
+    }
+    // `Q(b, z (1 + d)) = Q(b, z) - fac sum_k L_k^(b - 1 - k)(z) d^(k + 1) / (k + 1)` by Taylor
+    // and the Rodrigues formula DLMF 18.5.5, and `coef` follows `L_k^(b - 1 - k)(z)`
+    let fac = igam_fac(b, z);
+    let (mut prev_coef, mut coef) = (0.0, 1.0);
+    let (mut prev2, mut prev, mut moment) = (0.0, 1.0, 0.0);
+    for k in 1..16 {
+        let n = f64::from(k);
+        // `(1 - inv t)^2 M'(t) = (variance t - inv^2 t^2) M(t)` for the centered MGF
+        // `M(t) = exp(-t + nc inv t / (2 - 2 inv t)) / (1 - inv t)^(dfn / 2)` of `D`
+        let next =
+            n * (2.0 * inv * moment + variance * prev - (n - 1.0) * inv * inv * (prev + prev2));
+        (prev2, prev, moment) = (prev, moment, next);
+        (prev_coef, coef) = (coef, ((b - n - z) * coef - z * prev_coef) / n);
+        correction += coef * moment / (n + 1.0);
+    }
+    let p = q - fac * correction;
+    p.is_finite().then_some(p)
+}
+
 /// CDF of the noncentral F distribution, from cdflib's `cumfnc`.
 ///
-/// It sums the series A&S 26.6.20 forward and backward from the term with the largest Poisson
-/// weight, with the incomplete beta functions from the recurrences A&S 26.5.16.
+/// Where [`ncf_moment_expansion`] does not apply, it sums the series A&S 26.6.20 forward and
+/// backward from the term with the largest Poisson weight, with the incomplete beta functions from
+/// the recurrences A&S 26.5.16.
 ///
 /// Unlike in SciPy,
+/// - cdflib's series is used, as Boost's is inaccurate where its central term underflows, e.g.
+///   `ncfdtr(5, 50, 1500, 5) = 1.7e-188`, not `8.2e-161`,
 /// - the series is summed to machine precision, instead of to a relative tolerance of `1e-4` or
 ///   until the sum is below `1e-300`,
 /// - `nc` is treated as 0 below `2 MIN_POSITIVE` instead of `1e-10`,
@@ -1194,6 +1245,10 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
     }
     if !(pnonc <= NC_MAX) {
         return f64::NAN;
+    }
+    // Unlike in cdflib, expand in centered moments when the numerator is concentrated.
+    if let Some(p) = ncf_moment_expansion(dfn, dfd, pnonc, f) {
+        return p;
     }
 
     let xnonc = pnonc / 2.0;

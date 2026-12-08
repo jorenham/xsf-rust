@@ -405,12 +405,16 @@ fn test_ncfdtr_ncfdtri() {
         (0.1, 0.1, 1.0, 1.0, 0.313_633_581_342_323_9),
         (1.0, 0.1, 100.0, 10.0, 0.029_260_642_796_808_97),
         (1e-100, 3.0, 1.5, 1e100, 0.611_815_287_345_399),
+        // Large noncentrality, from Arb.
+        (2.0, 2.0, 1e9, 1e9, 0.606_530_659_409_368_1),
+        (2.0, 1.5, 1e9, 2e9, 0.713_461_072_392_155_1),
     ];
     for (dfn, dfd, nc, f, p) in cases {
         np_assert_allclose!([xsf::ncfdtr(dfn, dfd, nc, f)], [p], rtol = 1e-13);
         np_assert_allclose!([xsf::ncfdtri(dfn, dfd, nc, p)], [f], rtol = 5e-11);
     }
     assert_eq!(xsf::ncfdtr(100.0, 100.0, 0.1, 10.0), 1.0);
+    xsref::assert_close(xsf::ncfdtr(1e60, 2e25, 1e4, 2.0), 1.0, 3e-15, (1e60, 2e25, 1e4, 2.0));
     // the term j = 1 of the series, where it starts, underflows, while the term j = 0, i.e.
     // `(2 / pi) atan(sqrt(f))`, does not; SciPy returns NaN
     np_assert_allclose!(
