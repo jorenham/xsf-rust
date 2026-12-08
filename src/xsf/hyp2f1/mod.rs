@@ -3004,8 +3004,17 @@ fn on_cut_lip(w: C64) -> bool {
     w.re < 0.0 && w.im.abs() <= f64::EPSILON * -w.re
 }
 
-/// The 1 - z connection, and the estimated errors of its real and imaginary parts
+/// The 1 - z connection
 fn hyp2f1_transform1_offset<const DD: bool>(
+    [a, b, c]: [f64; 3],
+    w: C64,
+    pfaff: bool,
+) -> Option<Estimate> {
+    hyp2f1_transform1_offset_parts::<DD>([a, b, c], w, pfaff).map(|(sum, _)| sum)
+}
+
+/// The 1 - z connection, and the estimated errors of its real and imaginary parts
+fn hyp2f1_transform1_offset_parts<const DD: bool>(
     [a, b, c]: [f64; 3],
     w: C64,
     pfaff: bool,
@@ -3056,32 +3065,27 @@ fn hyp2f1_transform1_offset<const DD: bool>(
         error: ldexp_sat(series.error, exponent),
     };
     let first = offset_series_or_pfaff::<DD>([a, b, d], w, first.to_f64(), 1.0, pfaff)?;
-    // Unlike in xsf, on the cut lips, where the series are real (exactly on the axis, approximately
-    // off it) and the power has the phase of its turn, bound each part by the relative errors of
-    // the terms.
-    let component_error =
-        |x: f64, e: Estimate| e.error * if lip { x.abs() / e.value.norm() } else { 1.0 };
-    let part_error = |second_part: f64, first_part: f64, scale: f64| {
-        ldexp_sat(component_error(second_part, series), exponent - scale)
-            + ldexp_sat(component_error(first_part, first), -scale)
-    };
-    let errors = [(series.value.re, first.value.re), (series.value.im, first.value.im)]
-        .map(|(s, f)| part_error(s, f, 0.0));
     let sum = first + second;
-    if sum.value.is_finite() {
-        return sum.accurate().then_some((sum, errors));
+    if sum.value.is_finite() && !sum.accurate() {
+        return None;
     }
-    // Unlike in xsf, keep an overflowing sum whose components are accurate, summing each one that
-    // overflows at a safe scale.
+    // Unlike in xsf, keep an overflowing sum whose parts are accurate, summing each one that
+    // overflows at a safe scale. On the cut lips, where the series are (nearly) real and the power
+    // has the phase of its turn, bound each part by the relative errors of the terms.
+    let share = |x: f64, e: Estimate| e.error * if lip { x.abs() / e.value.norm() } else { 1.0 };
     let safe = exponent.max(0.0) + 1.0;
     let part = |s: f64, f: f64, total: f64| {
         let scale = if total.is_finite() { 0.0 } else { safe };
-        let y = ldexp_sat(s, exponent - scale) + ldexp_sat(f, -scale);
-        (part_error(s, f, scale) <= pow2(-26) * y.abs()).then(|| ldexp_sat(y, scale))
+        let scaled_sum = |s: f64, f: f64| ldexp_sat(s, exponent - scale) + ldexp_sat(f, -scale);
+        let y = scaled_sum(s, f);
+        let error = scaled_sum(share(s, series), share(f, first));
+        (sum.value.is_finite() || error <= pow2(-26) * y.abs())
+            .then(|| [ldexp_sat(y, scale), ldexp_sat(error, scale)])
     };
-    let re = part(series.value.re, first.value.re, sum.value.re)?;
-    let value = c64(re, part(series.value.im, first.value.im, sum.value.im)?);
-    Some((Estimate { value, ..sum }, errors))
+    let [re, re_error] = part(series.value.re, first.value.re, sum.value.re)?;
+    let [im, im_error] = part(series.value.im, first.value.im, sum.value.im)?;
+    let value = c64(re, im);
+    Some((Estimate { value, ..sum }, [re_error, im_error]))
 }
 
 fn near_integer_connection(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C64> {
@@ -3321,7 +3325,7 @@ fn hyp2f1_near_one(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> (C64, bool, bo
     if near
         && balance.round() > 0.0
         && [a, b].into_iter().any(pole)
-        && let Some((check, _)) = hyp2f1_transform1_offset::<false>([a, b, c], w, false)
+        && let Some(check) = hyp2f1_transform1_offset::<false>([a, b, c], w, false)
     {
         if !result.is_finite() {
             result = hyp2f1_transform1_limiting_case([a, b, c], z, true, None, c64)
@@ -3569,13 +3573,11 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
     let unresolved = z.im == 0.0 && !(value.im.abs() > selected.error);
     if (!accurate || unresolved && a < 0.0 && c < 0.0 && z.re > 1.0)
         && w.norm() < 1.0
-        && let Some(check) = hyp2f1_transform1_offset::<true>([a, b, c], w, false)
-            .map(|(sum, _)| sum)
-            .or_else(|| {
-                let d = Dd::new(c) - a - b;
-                let m = d.hi.round();
-                (m != 0.0 && d == m).then(|| hyp2f1_transform1_limit_dd([a, b, c], m, z))?
-            })
+        && let Some(check) = hyp2f1_transform1_offset::<true>([a, b, c], w, false).or_else(|| {
+            let d = Dd::new(c) - a - b;
+            let m = d.hi.round();
+            (m != 0.0 && d == m).then(|| hyp2f1_transform1_limit_dd([a, b, c], m, z))?
+        })
     {
         // Keep the real part of the limit where its estimate is more accurate.
         let keep = !value.re.is_nan() && check.value.re.is_finite() && selected.error < check.error;
@@ -3715,7 +3717,8 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let pfaff = exhausted || lip || unpaired.is_continued();
     if (exhausted || lip || (kept.is_lossy() && value == kept.value))
         && w.norm() < 1.0
-        && let Some((check, [re, im])) = hyp2f1_transform1_offset::<false>([a, b, c], w, pfaff)
+        && let Some((check, [re, im])) =
+            hyp2f1_transform1_offset_parts::<false>([a, b, c], w, pfaff)
     {
         return if !check.value.is_finite() {
             check.value
@@ -3983,7 +3986,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
         // the scaled 1 - z connection in the Pfaff and Euler forms of its series.
         let check =
             check_offset.then(|| hyp2f1_transform1_offset::<false>([a, b, c], 1.0 - z, true));
-        return check.flatten().map_or(value, |(check, _)| {
+        return check.flatten().map_or(value, |check| {
             let keep = |old, new| keep_close_component(old, new, check.error);
             c64(keep(value.re, check.value.re), keep(value.im, check.value.im))
         });
