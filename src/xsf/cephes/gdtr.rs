@@ -5,7 +5,7 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use super::dd_real::two_prod_split;
+use super::dd_real::{frexp_f64, two_prod_split};
 use super::igam::{igam_value_fac, igam_with_fac, igamc_with_fac};
 use super::lgam1p;
 use crate::ext::{exp_rounded, ln_dd};
@@ -22,16 +22,17 @@ fn gamma_dist<const UPPER: bool>(a: f64, b: f64, x: f64) -> f64 {
     // For b >= 1, P(b, t) <= t rounds to zero where t does.
     if t < f64::MIN_POSITIVE && a > 0.0 && x > 0.0 && b > 0.0 && b < 1.0 {
         let ln_t = ln_dd(a) + ln_dd(x);
-        // For subnormal b, ln Γ(1 + b) ≈ -γ b, and 1 - P ≈ -b (ln(t) + γ) is rounded once.
-        let ln_p = if b < f64::MIN_POSITIVE {
-            (ln_t + EGAMMA) * b
+        return if UPPER && b < f64::MIN_POSITIVE {
+            // For subnormal b, ln Γ(1 + b) ≈ -γ b, and 1 - P ≈ -b (ln(t) + γ) is rounded once.
+            let (m, e) = frexp_f64(b);
+            ((ln_t + EGAMMA) * -m).ldexp_rounded(e)
         } else {
-            ln_t * b - lgam1p(b)
-        };
-        return if UPPER {
-            -ln_p.hi.exp_m1()
-        } else {
-            exp_rounded(ln_p)
+            let ln_p = ln_t * b - lgam1p(b);
+            if UPPER {
+                -ln_p.hi.exp_m1()
+            } else {
+                exp_rounded(ln_p)
+            }
         };
     }
     let dx = move || {

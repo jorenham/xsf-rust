@@ -226,7 +226,12 @@ fn test_gdtr_rate_product_underflow() {
     let cases = [((1e-100, 0.02, 1e-240), 0.999_999_839_722_659_3)];
     xsref::assert_cases(|(a, b, x)| xsf::gdtrc(a, b, x), 1e-15, &cases);
     let u = f64::from_bits(1);
-    let cases = [((0.5, u, u), 745.0 * u), ((1e-160, u, 1e-165), 748.0 * u)];
+    let cases = [
+        ((0.5, u, u), 745.0 * u),
+        ((1e-160, u, 1e-165), 748.0 * u),
+        ((1.0, 4_398_046_511_100.0 * u, f64::MIN_POSITIVE / 2.0), 3_116_070_269_199_528.0 * u),
+        ((1.0, u, 4.143_654_261_032_524e-309), 709.0 * u),
+    ];
     xsref::assert_cases(|(a, b, x)| xsf::gdtrc(a, b, x), 0.0, &cases);
 }
 

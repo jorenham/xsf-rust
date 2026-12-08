@@ -62,7 +62,7 @@ pub fn gdtrix(a: f64, b: f64, p: f64) -> f64 {
 
 /// `gammaincinv(b, p) / s`, with a subnormal root scaled before rounding
 fn gammaincinv_div(b: f64, p: f64, s: f64) -> f64 {
-    // Unlike in xsf, the root y <= p^(1/b) underflows for subnormal b, where Γ(b) overflows.
+    // Unlike in xsf, the root y <= p^(1/b) underflows for subnormal b.
     if 0.0 < b && b < f64::MIN_POSITIVE && 0.0 < p && p < 1.0 && s > 0.0 {
         0.0
     } else {
