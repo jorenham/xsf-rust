@@ -2986,8 +2986,8 @@ fn offset_series_or_pfaff<const DD: bool>(
     let relative = |e: &Estimate| e.error / e.value.norm();
     let forms =
         [[p, q, d], [q, p, d]].map(|form| offset_series::<DD>(form, w, g, power, false, true));
-    // The Euler form (1 - w)^(1 - d - p - q) F(1 - d - p, 1 - d - q; 1 - d; w) (DLMF 15.8.1),
-    // with the rounding of its power
+    // Unlike in xsf, also try the Euler form (DLMF 15.8.1), with the rounding of its power:
+    // (1 - w)^(1 - d - p - q) F(1 - d - p, 1 - d - q; 1 - d; w)
     let log_factor = (1.0 - w).ln() * (1.0 - d - p - q).hi;
     let g_euler = (g.0, g.1 + f64::EPSILON * log_factor.norm());
     let euler = [1.0 - d - p, 1.0 - d - q, d];
@@ -3022,8 +3022,10 @@ fn hyp2f1_transform1_offset<const DD: bool>(
     let [first, second] = offset_gammas([a, b, c], d, 1.0 + m.abs() + log_power.norm())?;
     let power = times_fraction(integer);
     let unscaled = second.to_f64();
-    // (unscaled where the coefficient times the power leaves half the exponent range for the sum)
-    let unscaled_range = HALF_EXPONENT_RANGE.contains(&(power.norm() * unscaled.0.abs()));
+    // (unscaled where the power is normal and the coefficient times it leaves half the exponent
+    // range for the sum)
+    let unscaled_range = power.norm().is_normal()
+        && HALF_EXPONENT_RANGE.contains(&(power.norm() * unscaled.0.abs()));
     let (second, power, exponent) = if unscaled_range {
         (unscaled, power, 0.0)
     } else {
@@ -3917,7 +3919,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     }
     /* 1 - z transformation (DLMF 15.8.4). */
     if in_annulus {
-        let (value, try_gauss, pair, check) = hyp2f1_near_one(a, b, c, z, z_abs);
+        let (value, try_gauss, pair, check_offset) = hyp2f1_near_one(a, b, c, z, z_abs);
         // Unlike in xsf, retain lower pole offsets and pair cancelling tails near unit balance.
         if let Some(check) = hyp2f1_lower_pole(a, b, c, 1.0 - z, value) {
             return check;
@@ -3948,7 +3950,8 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
         };
         // Unlike in xsf, check a lossy sum that continuation did not replace componentwise with
         // the scaled 1 - z connection in the Pfaff and Euler forms of its series.
-        let check = check.then(|| hyp2f1_transform1_offset::<false>([a, b, c], 1.0 - z, true));
+        let check =
+            check_offset.then(|| hyp2f1_transform1_offset::<false>([a, b, c], 1.0 - z, true));
         return check.flatten().map_or(value, |check| {
             let keep = |old, new| keep_close_component(old, new, check.error);
             c64(keep(value.re, check.value.re), keep(value.im, check.value.im))

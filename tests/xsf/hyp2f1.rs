@@ -6425,6 +6425,11 @@ fn test_hyp2f1_c64_one_minus_z_power_overflow() {
                 c64(6.477_676_936_532_822e37, 3.700_544_785_446_456e37),
             ),
             ((-3.353, 327.1, -196.6, c64(1.006, 0.4137)), c64(f64::INFINITY, f64::NEG_INFINITY)),
+            // A subnormal 1 - z power
+            (
+                (-640.1, 320.2, 0.3, c64(1.1, 0.001)),
+                c64(-4.372_787_649_717_332e-103, -1.106_610_364_728_315_4e-103),
+            ),
         ],
     );
     // Arb at the binary64 inputs, where (1 - z)^(c - a - b) underflows.
