@@ -3,8 +3,10 @@ import signal
 import time
 import unittest
 from argparse import Namespace
+from collections.abc import Callable
 from multiprocessing.pool import ThreadPool
 from pathlib import Path
+from types import FrameType
 from typing import Final
 from unittest import mock
 
@@ -235,10 +237,33 @@ class TestDomainDiff(unittest.TestCase):
             ):
                 previous = signal.signal(signal.SIGALRM, signal.SIG_IGN)
                 try:
-                    self.assertTrue(math.isnan(domain_diff.backward(task)))
+                    r = domain_diff.backward(task)
+                    self.assertTrue(math.isnan(r) or r == domain_diff.backward(task))
                     self.assertEqual(signal.getsignal(signal.SIGALRM), signal.SIG_IGN)
                 finally:
                     signal.signal(signal.SIGALRM, previous)
+
+        # an alarm just before the previous handler is restored
+        install = signal.signal
+
+        def restore(
+            signum: int, handler: Callable[[int, FrameType | None], object]
+        ) -> object:
+            if handler is accuracy._alarm:
+                signal.raise_signal(signal.SIGALRM)
+            return install(signum, handler)
+
+        previous = install(signal.SIGALRM, accuracy._alarm)
+        try:
+            with (
+                self.subTest(restoring=True),
+                mock.patch.object(signal, "signal", side_effect=restore),
+            ):
+                r = domain_diff.backward(task)
+                self.assertTrue(math.isnan(r) or math.isfinite(r))
+            self.assertIs(signal.getsignal(signal.SIGALRM), accuracy._alarm)
+        finally:
+            install(signal.SIGALRM, previous)
 
     def test_unsupported_call_skips_only_its_domain(self) -> None:
         base, head = Path("base"), Path("head")

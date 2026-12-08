@@ -321,16 +321,24 @@ def backward(task: tuple[str, int, accuracy.Args, float, float]) -> float:
     name, d, args, root, deadline = task
     f = specs.BY_NAME[name].domains[d].backward
     assert f is not None
-    previous = signal.signal(signal.SIGALRM, accuracy._alarm)
-    # (the outer `try` also catches an alarm while the timer is armed or disarmed)
+    armed = False
+
+    def alarm(*_: object) -> None:
+        if armed:
+            raise accuracy.Timeout
+
+    # (`armed` ignores an expiry still pending while disarming or restoring the handler)
+    previous = signal.signal(signal.SIGALRM, alarm)
     try:
         try:
             if (left := deadline - time.monotonic()) <= 0:
                 return math.nan
+            armed = True
             signal.setitimer(signal.ITIMER_REAL, left)
             mp.mp.dps = specs.DPS
             return f(args, root)
         finally:
+            armed = False
             signal.setitimer(signal.ITIMER_REAL, 0)
     except Exception:  # noqa: BLE001
         return math.nan
