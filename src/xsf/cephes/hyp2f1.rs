@@ -218,7 +218,8 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
     // Unlike in xsf, for c `near_pole`, `loss` weighs each term by its index instead of counting
     // the largest one once, as its rounding accumulates over the term ratios, and a term after
     // the pole can be the largest (times MACHEP before summing, so that it doesn't overflow).
-    // For x < 0 it also weighs each term past where the plain series stops, on top of the largest.
+    // Otherwise, for x < 0, it adds the weighted terms past where the plain series stops to the
+    // largest one.
     let (weigh, mut weighted, mut continued) = (near_pole(c), 0.0, false);
     // The series index stays exact at the iteration limit.
     let mut k = 0.0;
@@ -276,7 +277,7 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
             let loss = lost / sum.abs() + MACHEP * f64::from(i + 1 - skipped);
             return (sum, loss, loss);
         }
-        continued |= x < 0.0 && !large && ahead();
+        continued |= x < 0.0 && !large && sum != 0.0 && ahead();
         k = m;
     }
     (sum, 1.0, 1.0)
