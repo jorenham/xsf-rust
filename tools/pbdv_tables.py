@@ -84,24 +84,21 @@ def solve_u(s: int, r: Poly) -> Poly:
 def uv_polys(smax: int) -> tuple[list[Poly], list[Poly]]:
     """u_s and v_s (DLMF 12.10.10, 12.10.11, 12.10.13) for s <= smax."""
     us: list[Poly] = [[Fr(1)]]
-    rs: list[Poly] = []
-    for s in range(smax + 1):
-        if s > 0:
-            us.append(solve_u(s, rs[s - 1]))
-        rp = rs[s - 1] if s > 0 else [Fr(0)]
-        # 8 r_s = (3 t^2 + 2) u_s - 12 (s + 1) t r_{s-1} + 4 (t^2 - 1) r_{s-1}'
-        r = padd(
-            pmul([Fr(2), Fr(0), Fr(3)], us[s]),
-            pscale(pmul(T, rp), -12 * (s + 1)),
-            pscale(pmul(T2M1, pder(rp)), 4),
-        )
-        rs.append(trim(pscale(r, Fr(1, 8))))
-    vs = [[Fr(1)]]
+    vs: list[Poly] = [[Fr(1)]]
+    r2: Poly = [Fr(0)]  # r_{s-2}, where r_{-1} = 0
     for s in range(1, smax + 1):
-        rm2 = rs[s - 2] if s >= 2 else [Fr(0)]
-        vs.append(
-            trim(padd(us[s], pscale(pmul(T, us[s - 1]), Fr(1, 2)), pscale(rm2, -1)))
+        # 8 r_{s-1} = (3 t^2 + 2) u_{s-1} - 12 s t r_{s-2} + 4 (t^2 - 1) r_{s-2}'
+        r1 = padd(
+            pmul([Fr(2), Fr(0), Fr(3)], us[s - 1]),
+            pscale(pmul(T, r2), -12 * s),
+            pscale(pmul(T2M1, pder(r2)), 4),
         )
+        r1 = trim(pscale(r1, Fr(1, 8)))
+        us.append(solve_u(s, r1))
+        vs.append(
+            trim(padd(us[s], pscale(pmul(T, us[s - 1]), Fr(1, 2)), pscale(r2, -1)))
+        )
+        r2 = r1
     return [trim(p) for p in us], vs
 
 
