@@ -54,7 +54,7 @@ use crate::ext::ln_dd;
 use crate::utils::{EGAMMA, mul_exp, neg_if_odd};
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
-use crate::xsf::cephes::{gamma, rgamma};
+use crate::xsf::cephes::{gamma, gammasgn, rgamma};
 use crate::xsf::complex::Num;
 use crate::xsf::trig::cephes_sinpi as sinpi;
 
@@ -625,7 +625,8 @@ pub(crate) fn iv(mut v: f64, x: f64) -> f64 {
             return 1.0;
         }
         if v < 0.0 {
-            return f64::INFINITY;
+            // Unlike in xsf, with the sign of Γ(v + 1) (DLMF 10.25.2).
+            return gammasgn(v + 1.0) * f64::INFINITY;
         }
         return 0.0;
     }

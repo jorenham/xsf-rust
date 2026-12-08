@@ -20,7 +20,7 @@ use crate::xsf::cephes::dd_real::{
     two_prod, two_sum,
 };
 use crate::xsf::cephes::{
-    LGAM_STIRLING_MIN, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
+    LGAM_STIRLING_MIN, gammasgn, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
     ikv_asymptotic_uniform_sums_from, lgam, lgam_stirling_corr, lgam1p,
 };
 use crate::xsf::complex::Num as _;
@@ -1826,14 +1826,19 @@ fn bessel_j_small_x(v: f64, x: f64) -> Option<f64> {
 /// The real J domain check and overrides, with parity from DLMF 10.11.1.
 fn real_bessel_j_override(v: f64, x: f64) -> Option<f64> {
     if v != v.floor() && x < 0.0 {
-        return Some(f64::NAN);
+        Some(f64::NAN)
+    } else if v != v.floor() && x == 0.0 {
+        // Unlike in xsf, the limit at x = ±0 of (x/2)^v / Γ(v + 1) (DLMF 10.2.2).
+        Some(0.0_f64.powf(v) * gammasgn(v + 1.0))
+    } else {
+        let ax = x.abs();
+        let j = bessel_j_small_x(v, ax).or_else(|| {
+            // Unlike in xsf, use an asymptotic expansion where AMOS loses phase and exponent
+            // accuracy.
+            real_bessel_jy(v, ax).map(|(j, _)| j)
+        })?;
+        Some(if x < 0.0 && v % 2.0 != 0.0 { -j } else { j })
     }
-    let ax = x.abs();
-    let j = bessel_j_small_x(v, ax).or_else(|| {
-        // Unlike in xsf, use an asymptotic expansion where AMOS loses phase and exponent accuracy.
-        real_bessel_jy(v, ax).map(|(j, _)| j)
-    })?;
-    Some(if x < 0.0 && v % 2.0 != 0.0 { -j } else { j })
 }
 
 pub(crate) fn cyl_bessel_j_f64(v: f64, x: f64) -> f64 {

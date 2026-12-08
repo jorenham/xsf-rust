@@ -47,6 +47,11 @@ pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     if T::REAL && x < 0.0 && v.is_finite() && v != v.trunc() {
         return f64::NAN.into();
     }
+    // Unlike in scipy, at x = ±0 for noninteger v - n, take the leading term J_(v-n)(0), 0 or ±inf.
+    let leading = v - f64::from(n);
+    if T::REAL && x == 0.0 && leading != leading.floor() {
+        return z.bessel_j(leading);
+    }
     let res = bessel_diff_formula(v, n, |v| z.bessel_j(v), -1.0);
     // Unlike in scipy, sign a zero at x = ±0 as the series, since the sum of zeros loses it.
     if T::REAL && x == 0.0 && res.into().re == 0.0 && v.fract() == 0.0 {

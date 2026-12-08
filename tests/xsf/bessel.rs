@@ -159,6 +159,13 @@ fn test_bessel_signed_zero() {
         assert_eq!(xsf::bessel_i(v, x).to_bits(), f64::to_bits(i), "bessel_i({v}, -0)");
         assert_eq!(xsf::bessel_ie(v, x).to_bits(), f64::to_bits(i), "bessel_ie({v}, -0)");
     }
+    // Noninteger orders at ±0: the sign of (x/2)^v / Γ(v + 1) (DLMF 10.2.2, 10.25.2)
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        |(v, x)| [xsf::bessel_j(v, x), xsf::bessel_je(v, x), xsf::bessel_i(v, x)],
+        0.0,
+        &[((1.25, 0.0), [0.0; 3]), ((-1.25, -0.0), [-inf; 3]), ((-0.5, 0.0), [inf; 3])],
+    );
 }
 
 #[test]
