@@ -1580,6 +1580,15 @@ fn test_hyp1f1_complex_negative_b_recurrence() {
             ((b - 100_001.0, b, c64(-d, 0.0)), c64(0.999_999_999_941_792, 0.0)),
         ],
     );
+    // The series error bound overflows.
+    xsref::assert_cases(
+        hyp1f1_complex,
+        5e-15,
+        &[(
+            (2.5, -0.5, c64(685.0, 1.0)),
+            c64(-1.436_396_991_582_903e306, -2.258_705_509_280_734_5e306),
+        )],
+    );
 }
 
 #[test]
@@ -2419,7 +2428,15 @@ fn test_hyp1f1_large_positive_x_roundoff() {
 #[test]
 fn test_hyp1f1_neg_x_cancellation() {
     // Arb at 256 bits.
-    xsref::assert_cases(hyp1f1, 1e-15, &[((9.2, 1.5, -11.3), -8.666_806_374_880_301e-5)]);
+    xsref::assert_cases(
+        hyp1f1,
+        1e-15,
+        &[
+            ((9.2, 1.5, -11.3), -8.666_806_374_880_301e-5),
+            // The series error bound lands within 2^-30 of its rescaling threshold.
+            ((3.3, 1.5, -650.692_564_955), 1.465_803_332_224_085_5e-10),
+        ],
+    );
 }
 
 #[test]
