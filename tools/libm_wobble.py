@@ -27,10 +27,9 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 
-import check_loosened_tests as loose
 from fails_on_base import FAILED, summarize, target_dir
+from git_helpers import git, worktree
 
 MODES = ("up", "down", "1")
 # (followed by the target)
@@ -94,23 +93,19 @@ def fail_on_base(
 ) -> dict[str, set[str]] | None:
     """The `failing` tests of each mode that fail at the base too, with `testing/` of `HEAD`, or
     `None` if the tests do not compile there"""
-    head = loose.git("rev-parse", "HEAD").decode().strip()
+    head = git("rev-parse", "HEAD").decode().strip()
     target = f"{target_dir()}/libm-wobble-base"
-    with tempfile.TemporaryDirectory() as work:
-        loose.git("worktree", "add", "--quiet", "--detach", work, merge_base)
-        try:
-            restore = ["git", "restore", f"--source={head}", "--", "testing"]
-            subprocess.run(restore, cwd=work, check=True)
-            env = {**os.environ, "CARGO_TARGET_DIR": target}
-            build = [*TEST, host(), "--no-run", "--quiet"]
-            if subprocess.run(build, check=False, cwd=work, env=env).returncode:
-                return None
-            return {
-                mode: run_tests(work, target, shim, mode, sorted(failed))[0]
-                for mode, failed in failing.items()
-            }
-        finally:
-            loose.git("worktree", "remove", "--force", work)
+    with worktree(merge_base) as work:
+        restore = ["git", "restore", f"--source={head}", "--", "testing"]
+        subprocess.run(restore, cwd=work, check=True)
+        env = {**os.environ, "CARGO_TARGET_DIR": target}
+        build = [*TEST, host(), "--no-run", "--quiet"]
+        if subprocess.run(build, check=False, cwd=work, env=env).returncode:
+            return None
+        return {
+            mode: run_tests(work, target, shim, mode, sorted(failed))[0]
+            for mode, failed in failing.items()
+        }
 
 
 def report(name: str, modes: list[str], panic: Panic | None) -> tuple[str, str]:
@@ -125,7 +120,7 @@ def report(name: str, modes: list[str], panic: Panic | None) -> tuple[str, str]:
 
 def main(argv: list[str]) -> int:
     base = argv[1] if len(argv) > 1 else "origin/master"
-    merge_base = loose.git("merge-base", base, "HEAD").decode().strip()
+    merge_base = git("merge-base", base, "HEAD").decode().strip()
     ci = bool(os.environ.get("GITHUB_ACTIONS"))
     target = target_dir()
     shim = f"{target}/libm_wobble.so"
