@@ -30,13 +30,14 @@ use core::f64::consts::{E, LN_2, TAU};
 
 use crate::ext::{ln_dd, ln_gamma_stirling};
 use crate::utils::{DENORM_MIN, LN_SQRT_TAU, SQRT_EPSILON, mul_exp, pow2};
-use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
+use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::gamma::GAMMA_STIRLING_CUTOFF;
 use crate::xsf::cephes::lanczos::{LANCZOS_G, lanczos_sum_expg_scaled};
-use crate::xsf::cephes::{erfc, gamma, lgam, lgam1p, rgamma};
+use crate::xsf::cephes::{erfc, gamma, lgam, lgam_stirling_corr, lgam1p, rgamma};
 use crate::xsf::expint::exp1;
 use crate::xsf::faddeeva::erfcx;
+use crate::xsf::kahan_step;
 use crate::xsf::log::log1pmx;
 
 const IGAM_MAXITER: i32 = 2000;
@@ -47,6 +48,8 @@ const IGAM_LARGE: f64 = 200.0;
 const IGAM_SMALLRATIO: f64 = 0.3;
 const IGAM_LARGERATIO: f64 = 4.5;
 const IGAM_FAC_NEAR_RATIO: f64 = 0.4;
+/// Up to here, `a` times the double-double rounding of `ln(x / a)` in Stirling's form is below eps.
+const IGAM_STIRLING_MAX_A: f64 = pow2(53);
 /// `igam` rounds to one for x > 40 + 3a: there `igamc` <= 16^a e^(-15x/16) < 2^-54 (Chernoff).
 const IGAM_SATURATION_OFFSET: f64 = 40.0;
 const IGAM_SATURATION_SLOPE: f64 = 3.0;
@@ -130,6 +133,21 @@ impl IgamFac {
 
     pub(super) fn evaluate(&mut self, x: f64) -> f64 {
         let a = self.a;
+        // Unlike in xsf, use Stirling's form with a double-double exponent where Gamma(a)
+        // overflows. Its exponent exceeds MINLOG wherever the result is normal.
+        if (MAXGAM..=IGAM_STIRLING_MAX_A).contains(&a) && igam_chernoff_exponent(a, x) > MINLOG {
+            let q = x / a;
+            let ln_r = ln_dd(Dd {
+                hi: q,
+                lo: (-q).mul_add(a, x) / a,
+            });
+            let (d, d_err) = two_sum(x, -a);
+            let e = ln_r * a - Dd { hi: d, lo: d_err };
+            let t = mul_exp((a / TAU).sqrt() * (e.lo - lgam_stirling_corr(a)).exp(), e.hi);
+            if t.is_normal() {
+                return t;
+            }
+        }
         // Unlike in xsf (scipy/scipy#26535), the Lanczos form is also used for a > IGAM_LARGE,
         // where `a ln(x)` and `lgam(a)` cancel, losing ~a ln(a) ε.
         if (a - x).abs() > IGAM_FAC_NEAR_RATIO * a.abs() && a <= IGAM_LARGE {
@@ -171,6 +189,11 @@ impl IgamFac {
             .get_or_insert_with(|| (fac / E).sqrt() / lanczos_sum_expg_scaled(a));
         norm * scale
     }
+}
+
+/// `a ln(x / a) + a - x`, the exponent of `x^a e^-x / (a^a e^-a)`
+fn igam_chernoff_exponent(a: f64, x: f64) -> f64 {
+    a * ((x / a).ln() + 1.0) - x
 }
 
 /// Prefactor for the forward integrals.
@@ -374,19 +397,35 @@ fn igamc_large_x_sum(a: f64, x: f64) -> f64 {
 ///
 /// Unlike in xsf, split out of `igam_series` for a scaled `igam`, where it underflows
 fn igam_series_sum(a: f64, x: f64) -> (f64, bool) {
+    igam_series_sum_to::<false>(a, x, MACHEP, IGAM_MAXITER)
+}
+
+/// `igam_series_sum` until a term falls below `rtol` times the sum within `maxiter` terms, with
+/// Kahan summation if `COMPENSATED`
+fn igam_series_sum_to<const COMPENSATED: bool>(
+    a: f64,
+    x: f64,
+    rtol: f64,
+    maxiter: i32,
+) -> (f64, bool) {
     let mut r = a;
     let mut c = 1.0;
     let mut ans = 1.0;
+    let mut comp = 0.0;
 
-    for _ in 0..IGAM_MAXITER {
+    for _ in 0..maxiter {
         r += 1.0;
         c *= x / r;
-        ans += c;
-        if c <= MACHEP * ans {
+        if COMPENSATED {
+            kahan_step(&mut ans, &mut comp, c);
+        } else {
+            ans += c;
+        }
+        if c <= rtol * ans {
             break;
         }
     }
-    (ans, !(c > MACHEP * ans))
+    (ans, !(c > rtol * ans))
 }
 
 /// Compute igam using DLMF 8.11.4.
@@ -428,6 +467,15 @@ fn igam_series<const LOWER: bool>(
         if res >= f64::MIN_POSITIVE {
             return res;
         }
+        if LOWER {
+            // Unlike in xsf, re-sum subnormal results with compensation until the tail bound
+            // `c q / (1 - q)` with q = x / (a + 1) < 1 drops below MACHEP times the sum, and add
+            // the rate product residual before the subnormal division.
+            let q = x / (a + 1.0);
+            let rtol = MACHEP * (1.0 - q);
+            let (sum, _) = igam_series_sum_to::<true>(a, x, rtol, (rtol.ln() / q.ln()) as i32);
+            return correct_rate_product(a, x, sum, a, dx) * ax / a;
+        }
     }
 
     // Unlike in xsf, add the density times the rate product residual.
@@ -439,7 +487,7 @@ fn igam_series<const LOWER: bool>(
 fn igam_series_underflow(a: f64, x: f64) -> f64 {
     let far = x < 0.5 * a;
     // Chernoff bound with margin below half the smallest subnormal.
-    if far && a * ((x / a).ln() + 1.0) - x < MINLOG - 1.0 {
+    if far && igam_chernoff_exponent(a, x) < MINLOG - 1.0 {
         return 0.0;
     }
     if a <= GAMMA_STIRLING_CUTOFF {
