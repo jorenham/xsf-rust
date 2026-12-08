@@ -4295,6 +4295,8 @@ mod tests {
         for (a, b, x, bits) in [
             // Residual underflow.
             (1.0, 1.25 * tiny, -tiny, 0x3fc9_9999_9999_999a),
+            // At n = 1, the scaled numerator is still below the exact-product cutoff.
+            (1.0, 4e-162, -1e-162, 0x3fe8_0000_0000_0000),
             // Both paths use the same rounded exponential factor.
             (1e-17, -0.5, -51.0, 0x3ff0_0000_0000_0001),
             // Reject the fast sum near the convergence cutoff.
