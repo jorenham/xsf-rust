@@ -3950,6 +3950,9 @@ fn test_hyp2f1_f64_huge_c() {
             ((2.0 * DENORM_MIN, 10.0, DENORM_MIN, -0.1), -0.228_913_421_140_936_54),
         ],
     );
+    // correctly rounded (Arb, the degree-one Pfaff reduction)
+    let c = 2.0_f64.powi(50);
+    assert_eq!(xsf::hyp2f1(c + 1.0, -2.5, c, -0.5), 2.755_675_960_631_077_4);
 }
 
 #[test]

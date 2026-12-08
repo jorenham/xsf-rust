@@ -1890,10 +1890,16 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         && !near_neg_int(v)
         && 4.0 * v.abs().max(1.0) * (p.abs() + f64::from(f64::MANTISSA_DIGITS)) * w.abs() <= c
     {
-        let (y, _, err) = hys2f1(v, p, c, w);
-        if err < HYP2F1_ETHRESH {
-            return exp_rounded_times(ln_1mx(x) * -v, Dd::new(y));
+        // (in double-double, as rounding the sum costs an ulp of the result; by the term ratios,
+        // a term below 2^-106 bounds the rest)
+        let w = Dd::new(x) / (Dd::new(x) - 1.0);
+        let (mut t, mut sum, mut k) = (Dd::ONE, Dd::ONE, 0.0);
+        while t.hi.abs() > MACHEP * MACHEP {
+            t = t * w * ((Dd::new(v) + k) * (Dd::new(p) + k)) / ((Dd::new(c) + k) * (k + 1.0));
+            sum = sum + t;
+            k += 1.0;
         }
+        return exp_rounded_times(ln_1mx(x) * -v, sum);
     }
     if outer
         && (neg_int_a || neg_int_b)
