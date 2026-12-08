@@ -128,16 +128,18 @@ fn gammaincc((a, x): (f64, f64)) -> f64 {
 #[test]
 fn test_gammainc_large_a() {
     // unlike in xsf (scipy/xsf#339): accurate near x ~ a for large `a`, where the power series
-    // needs more terms than its iteration limit (mpmath)
+    // needs more terms than its iteration limit (mpmath, Arb)
     xsref::assert_cases(
         gammainc,
-        1e-13,
+        1e-15,
         &[
             ((300_000.0, 297_500.0), 2.364_252_205_564_727e-6),
             ((1e6, 995_000.0), 2.749_580_359_270_071e-7),
             ((1e8, 99_950_000.0), 2.854_642_139_958_626e-7),
             ((1e10, 9_999_500_000.0), 2.865_326_545_108_891e-7),
             ((1e12, 999_970_000_000.0), 4.862_750_805_536_816e-198),
+            ((2.67e7, 2.6515e7), 2.553_956_096_395_208e-282),
+            ((1e10, 9.9963e9), 4.835_828_116_214_582e-300),
         ],
     );
     xsref::assert_cases(gammaincc, 9e-16, &[((1e8, 99_950_000.0), 0.999_999_714_535_786)]);
@@ -245,7 +247,10 @@ fn test_gammainc_tiny_a() {
 #[test]
 fn test_gdtr_rate_product_underflow() {
     // Arb
-    let cases = [((1e-100, 0.02, 1e-240), 1.602_773_406_801_394_7e-7)];
+    let cases = [
+        ((1e-100, 0.02, 1e-240), 1.602_773_406_801_394_7e-7),
+        ((1.1, 1e32, 9.090_909_090_909_08e31), 2.832_080_613_554_918_3e-37),
+    ];
     xsref::assert_cases(|(a, b, x)| xsf::gdtr(a, b, x), 1e-15, &cases);
     let cases = [((1e-100, 0.02, 1e-240), 0.999_999_839_722_659_3)];
     xsref::assert_cases(|(a, b, x)| xsf::gdtrc(a, b, x), 1e-15, &cases);

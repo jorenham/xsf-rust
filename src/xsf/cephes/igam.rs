@@ -473,14 +473,33 @@ fn igam_series_capped(a: f64, x: f64) -> bool {
     a >= IGAM_SERIES_CAP_MIN_A && x >= a * IGAM_SERIES_CAP_MIN_RATIO
 }
 
-/// The asymptotic series for `igam`, rescaled if `LOWER` and the result is subnormal or zero
+/// The asymptotic series for `igam`, scaled in double-double if `LOWER`
 fn igam_asymptotic<const LOWER: bool>(a: f64, x: f64, dx: f64) -> f64 {
-    let res = asymptotic_series(a, x, dx, IGAM);
-    if !LOWER || res >= f64::MIN_POSITIVE {
-        return res;
+    // Outside the window `igam < erfc(4.5 / √2) / 2 < 4e-6`, so `1 - igam` needs no such care.
+    if !LOWER {
+        return asymptotic_series(a, x, dx, IGAM);
     }
-    let (m, e) = asymptotic_series_scaled(a, x, dx, IGAM);
-    mul_exp(m, e)
+    // Unlike in xsf, scale by `e^(-a η² / 2) = (x / a)^a e^(a - x)` in double-double, since the
+    // rounding error of `a η² / 2` grows with it outside the window of the asymptotic series.
+    // `a η² / 2 = d u (1/2 + u/3 + u²/4 + ...)` with `d = a - x - dx` and `u = d / a`
+    let d = Dd::new(a - x) - dx;
+    let u = d.hi / a;
+    let u = Dd {
+        hi: u,
+        lo: ((-u).mul_add(a, d.hi) + d.lo) / a,
+    };
+    let du = d * u;
+    // Below MINLOG, `igam < e^MINLOG / (u √(2π a))` rounds to 0.
+    if du.hi > -2.0 * MINLOG {
+        return 0.0;
+    }
+    // For `u <= 1/128`, the omitted terms are below `2^-61 / 11` of the sum.
+    let tail = (3..=10)
+        .rev()
+        .fold(0.0, |s, k| 1.0 / f64::from(k) + u.hi * s);
+    let e = -du * (u * tail + 0.5);
+    let (m, _) = asymptotic_series_scaled(a, x, dx, IGAM);
+    mul_exp(m + m * e.lo, e.hi)
 }
 
 #[cold]
