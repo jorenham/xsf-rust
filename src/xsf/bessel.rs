@@ -1447,7 +1447,7 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
             let y = |v, z: C64| c64(cyl_bessel_y_f64(v, z.re).ldexp(-k), 0.0);
             // Start from the highest order whose Y bound is finite.
             let seeds = (1..=u8::MAX).skip_while(|&m| !y_is_finite(v - f64::from(m)));
-            if let Some(y) = bessel_from_lower_orders(y, -1.0, v, x, seeds) {
+            let resolved = bessel_from_lower_orders(y, -1.0, v, x, seeds).and_then(|y| {
                 // Keep about eight digits of a subnormal J, and leave components within the
                 // error estimate of the overflow threshold unresolved.
                 let (a, big) = (h(1.0, 0.0), h(0.0, y));
@@ -1464,9 +1464,10 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
                         bessel_j_axis_rounding_is_clear(v, x, log_leading, j).then_some(a * j)
                     }
                 };
-                if let (Some(re), Some(im)) = (part(a.re, big.re), part(a.im, big.im)) {
-                    return c64(re, im);
-                }
+                Some(c64(part(a.re, big.re)?, part(a.im, big.im)?))
+            });
+            if let Some(value) = resolved {
+                return value;
             }
         }
     }
