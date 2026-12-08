@@ -5,8 +5,9 @@
 //! Note that our `igam` and `igamc` can differ from those in xsf in the last bits (e.g. because
 //! `f64::exp_m1` is used instead of the Cephes `expm1`), so the roots found by `gdtrib` can as well.
 
+use crate::ext::{exp_rounded, ln_dd};
 use crate::xsf::cephes::dd_real::ldexp_f64;
-use crate::xsf::cephes::{igam, igamc};
+use crate::xsf::cephes::{igam, igamc, lgam1p};
 use crate::xsf::gamma::gammaincinv;
 use crate::xsf::tools::{bracket_root_for_cdf_inversion, find_root_chandrupatla};
 
@@ -32,7 +33,7 @@ pub fn gdtria(p: f64, b: f64, x: f64) -> f64 {
             0.0
         }
     } else {
-        gammaincinv(b, p) / x
+        gammaincinv_div(b, p, x)
     }
 }
 
@@ -56,7 +57,26 @@ pub fn gdtrix(a: f64, b: f64, p: f64) -> f64 {
     if (a.is_infinite() || b.is_infinite()) && (a >= 0.0 && b >= 0.0) {
         return f64::NAN;
     }
-    gammaincinv(b, p) / a
+    gammaincinv_div(b, p, a)
+}
+
+/// `gammaincinv(b, p) / s`, with a subnormal root scaled before rounding
+fn gammaincinv_div(b: f64, p: f64, s: f64) -> f64 {
+    // Unlike in xsf, the root y <= p^(1/b) underflows for subnormal b.
+    if 0.0 < b && b < f64::MIN_POSITIVE && 0.0 < p && p < 1.0 && s > 0.0 {
+        0.0
+    } else {
+        let y = gammaincinv(b, p);
+        // Unlike in xsf, solve the leading term P(b, y) ≈ y^b / Γ(b + 1) for ln(y) where y
+        // underflows (DLMF 8.7.1), except for b = 1, where p / s can be an exact rounding midpoint.
+        if y < f64::MIN_POSITIVE && p > 0.0 && s > 0.0 && b != 1.0 {
+            let ln_r = (ln_dd(p) + lgam1p(b)) / b - ln_dd(s);
+            // `max` replaces the NaN where ln(y) overflows, and the root underflows.
+            exp_rounded(ln_r).max(0.0)
+        } else {
+            y / s
+        }
+    }
 }
 
 /// Inverse of [`gdtr`](crate::gdtr) with respect to `b`

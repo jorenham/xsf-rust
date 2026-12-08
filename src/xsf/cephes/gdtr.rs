@@ -5,9 +5,17 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use super::dd_real::two_prod_split;
+use super::dd_real::{DoubleDouble, frexp_f64, two_prod_split};
 use super::igam::{igam_value_fac, igam_with_fac, igamc_with_fac};
-use crate::utils::pow2;
+use super::lgam1p;
+use crate::ext::{exp_rounded, ln_dd};
+use crate::utils::{EGAMMA, pow2};
+
+/// The Euler-Mascheroni constant γ in double-double
+const EGAMMA_DD: DoubleDouble = DoubleDouble {
+    hi: EGAMMA,
+    lo: -4.942_915_152_430_645e-18,
+};
 
 // Unlike in xsf, correct for rounding of the rate product.
 #[inline]
@@ -16,6 +24,23 @@ fn gamma_dist<const UPPER: bool>(a: f64, b: f64, x: f64) -> f64 {
         return f64::NAN;
     }
     let t = a * x;
+    // Unlike in xsf, use the leading term P(b, t) ≈ t^b / Γ(b + 1) where t underflows (DLMF 8.7.1).
+    // For b >= 1, P(b, t) <= t rounds to zero where t does.
+    if t < f64::MIN_POSITIVE && a > 0.0 && x > 0.0 && b > 0.0 && b < 1.0 {
+        let ln_t = ln_dd(a) + ln_dd(x);
+        return if UPPER && b < f64::MIN_POSITIVE {
+            // For subnormal b, ln Γ(1 + b) ≈ -γ b, and 1 - P ≈ -b (ln(t) + γ) is rounded once.
+            let (m, e) = frexp_f64(b);
+            ((ln_t + EGAMMA_DD) * -m).ldexp_rounded(e)
+        } else {
+            let ln_p = ln_t * b - lgam1p(b);
+            if UPPER {
+                -ln_p.hi.exp_m1()
+            } else {
+                exp_rounded(ln_p)
+            }
+        };
+    }
     let dx = move || {
         // The lowest product bit is 2^(-2*(484+52)), and high products are at most 2^1022.
         let split_range = pow2(-484).to_bits()..pow2(511).to_bits();
