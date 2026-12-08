@@ -31,7 +31,7 @@ use core::f64::consts::{E, LN_2, TAU};
 use crate::ext::{ln_dd, ln_gamma_stirling};
 use crate::utils::{DENORM_MIN, LN_SQRT_TAU, SQRT_EPSILON, mul_exp, pow2};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, quick_two_sum, two_sum};
 use crate::xsf::cephes::gamma::GAMMA_STIRLING_CUTOFF;
 use crate::xsf::cephes::lanczos::{LANCZOS_G, lanczos_sum_expg_scaled};
 use crate::xsf::cephes::{erfc, gamma, lgam, lgam_stirling_corr, lgam1p, rgamma};
@@ -55,9 +55,17 @@ const IGAM_STIRLING_SERIES_MAX_T: f64 = pow2(-21);
 /// `igam` rounds to one for x > 40 + 3a: there `igamc` <= 16^a e^(-15x/16) < 2^-54 (Chernoff).
 const IGAM_SATURATION_OFFSET: f64 = 40.0;
 const IGAM_SATURATION_SLOPE: f64 = 3.0;
-/// For a >= 1e6 and x in [127a/128, a], the power series cannot converge within IGAM_MAXITER terms.
-const IGAM_SERIES_CAP_MIN_A: f64 = 1e6;
+/// Below `x = 127a/128`, the power series term ratio is at most `127/128`, so the tail is below
+/// `2^7` times the last term, and the series converges within `128 (53 + 7) ln(2)` steps, rounded
+/// up to 5324.
+/// Above it, the series can need many more terms.
 const IGAM_SERIES_CAP_MIN_RATIO: f64 = 127.0 / 128.0;
+const IGAM_SERIES_MAXITER: i32 = (128.0 * (53.0 + 7.0) * LN_2) as i32 + 1;
+/// Below this, the asymptotic window `|x - a| < 4.5 √a` covers `x` in `[127a/128, a)`.
+const IGAM_SERIES_CAP_MIN_A: f64 = {
+    let w = IGAM_LARGERATIO / (1.0 - IGAM_SERIES_CAP_MIN_RATIO);
+    w * w
+};
 // `igamc` uses `igamc_cf` only above this
 const IGAMC_CF_MIN_X: f64 = 1.1;
 // where `igamc_exp_scaled` switches from `igamc_cf` to the asymptotic series or `igamc_large_x_sum`
@@ -262,8 +270,7 @@ fn igam_fac_exponent(a: f64, x: f64) -> f64 {
 #[inline]
 fn correct_rate_product(a: f64, x: f64, p: f64, ax: f64, dx: impl Fn() -> Option<f64>) -> f64 {
     // In (a-1)*log(1+dx/x)-dx, bound the linear term by ~2^-27 and the quadratic by ~2^-55.
-    if p >= f64::MIN_POSITIVE
-        && x <= pow2(52)
+    if x <= pow2(52)
         && (a - x).abs() <= pow2(26)
         && let Some(dx) = dx()
     {
@@ -407,23 +414,28 @@ fn igamc_large_x_sum(a: f64, x: f64) -> f64 {
 }
 
 /// The power series `sum_k x^k / ((a + 1) ... (a + k))` of DLMF 8.11.4, i.e.
-/// `igam(a, x) a / igam_fac(a, x)`, and whether it converged within `IGAM_MAXITER` terms
+/// `igam(a, x) a / igam_fac(a, x)`, and whether it converged within `IGAM_SERIES_MAXITER` terms
 ///
 /// Unlike in xsf, split out of `igam_series` for a scaled `igam`, where it underflows
 fn igam_series_sum(a: f64, x: f64) -> (f64, bool) {
     let mut r = a;
     let mut c = 1.0;
     let mut ans = 1.0;
-
-    for _ in 0..IGAM_MAXITER {
+    let mut err = 0.0;
+    // Unlike in xsf, sum with compensation until also the tail bound `c q / (1 - q)` is at most eps
+    // times the partial sum, with `q = x / (a + 1)` the largest term ratio, within the cap.
+    let tol = MACHEP * ((a + 1.0 - x) / x).min(1.0);
+    for _ in 0..IGAM_SERIES_MAXITER {
         r += 1.0;
         c *= x / r;
-        ans += c;
-        if c <= MACHEP * ans {
-            break;
+        let (s, e) = quick_two_sum(ans, c);
+        ans = s;
+        err += e;
+        if c <= tol * ans {
+            return (ans + err, true);
         }
     }
-    (ans, !(c > MACHEP * ans))
+    (ans + err, false)
 }
 
 /// Compute igam using DLMF 8.11.4.
@@ -433,6 +445,11 @@ fn igam_series<const LOWER: bool>(
     dx: impl Fn() -> Option<f64>,
     fac: impl FnOnce(f64, f64) -> f64,
 ) -> f64 {
+    // Unlike in xsf (scipy/xsf#339), skip the lower series where it can hit the iteration cap.
+    if igam_series_capped(a, x) {
+        return igam_asymptotic::<LOWER>(a, x, dx().unwrap_or(0.0));
+    }
+
     let ax = fac(a, x);
     if LOWER && ax < f64::MIN_POSITIVE {
         // Unlike in xsf, recover lower tails when the prefactor is subnormal or zero.
@@ -442,69 +459,46 @@ fn igam_series<const LOWER: bool>(
         return 0.0;
     }
 
-    // Unlike in xsf, skip the lower series where it must hit the iteration cap.
-    if a >= IGAM_SERIES_CAP_MIN_A
-        && x >= a * IGAM_SERIES_CAP_MIN_RATIO
-        && x <= a
-        && let Some(res) = igam_asymptotic::<LOWER>(a, x, &dx)
-    {
-        return res;
-    }
-
     /* power series */
-    let (ans, converged) = igam_series_sum(a, x);
-    if !converged {
-        // Unlike in xsf (scipy/xsf#339), the asymptotic series is used if the power series did not
-        // converge within IGAM_MAXITER terms (only near the asymptotic window for a > 1.8e5, where
-        // it needs ~5 √a terms). The asymptotic series is accurate there.
-        if let Some(res) = igam_asymptotic::<LOWER>(a, x, &dx) {
-            return res;
-        }
-    }
+    let (ans, _) = igam_series_sum(a, x);
 
     // Unlike in xsf, add the density times the rate product residual.
     correct_rate_product(a, x, ans * ax / a, ax, dx)
 }
 
+/// Whether, outside the asymptotic window, the power series for `x < a` can need more than
+/// `IGAM_SERIES_MAXITER` terms
+#[inline]
+fn igam_series_capped(a: f64, x: f64) -> bool {
+    a >= IGAM_SERIES_CAP_MIN_A && x >= a * IGAM_SERIES_CAP_MIN_RATIO
+}
+
 /// The asymptotic series for `igam`, rescaled if `LOWER` and the result is subnormal or zero
-fn igam_asymptotic<const LOWER: bool>(
-    a: f64,
-    x: f64,
-    dx: &impl Fn() -> Option<f64>,
-) -> Option<f64> {
-    let dx = dx().unwrap_or(0.0);
+fn igam_asymptotic<const LOWER: bool>(a: f64, x: f64, dx: f64) -> f64 {
     let res = asymptotic_series(a, x, dx, IGAM);
-    if res >= f64::MIN_POSITIVE {
-        return Some(res);
+    if !LOWER || res >= f64::MIN_POSITIVE {
+        return res;
     }
-    LOWER.then(|| {
-        let (m, e) = asymptotic_series_scaled(a, x, dx, IGAM);
-        mul_exp(m, e)
-    })
+    let (m, e) = asymptotic_series_scaled(a, x, dx, IGAM);
+    mul_exp(m, e)
 }
 
 #[cold]
 #[inline(never)]
 fn igam_series_underflow(a: f64, x: f64) -> f64 {
-    let far = x < 0.5 * a;
     // Chernoff bound with margin below half the smallest subnormal.
-    if far && igam_chernoff_exponent(a, x) < MINLOG - 1.0 {
+    if igam_chernoff_exponent(a, x) < MINLOG - 1.0 {
         return 0.0;
     }
+    let (sum, _) = igam_series_sum(a, x);
     if a <= GAMMA_STIRLING_CUTOFF {
         // Split x^a exp(-x) and apply the series and normalization before the final product.
         let p = x.powf(a / 2.0) * (-x / 2.0).exp();
-        let (sum, _) = igam_series_sum(a, x);
         return (sum * (rgamma(a) / a) * p) * p;
     }
-    if far {
-        // Keep the low word of the log prefactor through the final rounding.
-        let e = ln_dd(x) * a - x - ln_gamma_stirling(Dd::new(a) + 1.0);
-        let (sum, _) = igam_series_sum(a, x);
-        return mul_exp(sum * e.lo.exp(), e.hi);
-    }
-
-    igam_exp_scaled(a, x).map_or(0.0, |(m, e)| mul_exp(m, e))
+    // Keep the low word of the log prefactor through the final rounding.
+    let e = ln_dd(x) * a - x - ln_gamma_stirling(Dd::new(a) + 1.0);
+    mul_exp(sum * e.lo.exp(), e.hi)
 }
 
 /// Compute igamc using DLMF 8.7.3. This is related to the series in
@@ -563,8 +557,10 @@ pub(crate) fn ln_gamma_term_with_norm(a: f64, x: f64, ln_norm: f64) -> f64 {
 pub(crate) fn igam_exp_scaled(a: f64, x: f64) -> Option<(f64, f64)> {
     // P(a, x) = x^a e^-x / Gamma(a + 1) w (DLMF 8.11.4)
     let ln_term = ln_gamma_term(a, x);
-    let (w, converged) = igam_series_sum(a, x);
-    if ln_term.is_finite() && converged {
+    if ln_term.is_finite()
+        && !igam_series_capped(a, x)
+        && let (w, true) = igam_series_sum(a, x)
+    {
         return Some((w, ln_term));
     }
     // the asymptotic series, where the power series converges too slowly, near `x = a`

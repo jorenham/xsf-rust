@@ -193,15 +193,14 @@ fn test_gammainc_subnormal_lower_tail() {
         ],
     );
 
-    // the asymptotic series loses ~2.5e-13 here (#3410)
     xsref::assert_cases(
         gammainc,
-        3e-13,
+        2e-14,
         &[((6_480_108.0, 6_385_042.0), 1.538_149_086_145_571e-308)],
     );
     xsref::assert_cases(
         |(a, b, x)| xsf::gdtr(a, b, x),
-        3e-13,
+        2e-14,
         &[((1.1, 6_480_415.0, 5_804_880.0), 2.111_378_544_604_395_6e-308)],
     );
 }
@@ -352,7 +351,14 @@ fn test_gammainc_far_from_a() {
 #[test]
 fn test_gammainc_near_a() {
     // Gamma(a) overflows (Arb)
-    xsref::assert_cases(gammainc, 1e-15, &[((8500.0, 5700.0), 1.042_548_211_016_812_4e-261)]);
+    xsref::assert_cases(
+        gammainc,
+        1e-15,
+        &[
+            ((8500.0, 5700.0), 1.042_548_211_016_812_4e-261),
+            ((10_617_984.0, 10_498_297.0), 7.189_623_434_722_247e-298),
+        ],
+    );
     xsref::assert_cases(
         gammaincc,
         1e-15,
