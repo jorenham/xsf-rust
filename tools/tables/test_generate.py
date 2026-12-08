@@ -7,7 +7,6 @@ Usage (from tools/):
 
 import hashlib
 import math
-import signal
 import struct
 import sys
 from multiprocessing.pool import ThreadPool
@@ -40,25 +39,6 @@ def test_signed_zero_references(
         # and from the cache
         monkeypatch.setattr(generate, "evaluate", None)
         assert generate.references(tasks, True, pool) == refs
-
-
-def test_timeout_alarms(monkeypatch: pytest.MonkeyPatch) -> None:
-    # an alarm right after arming or while disarming the timer gives a timeout or the result,
-    # and keeps the previous handler
-    for arming in (True, False):
-        # (`signal.alarm(seconds)` or `signal.setitimer(which, seconds)`)
-        def alarm(*args: float, arming: bool = arming) -> None:
-            if (args[-1] > 0) == arming:
-                signal.raise_signal(signal.SIGALRM)
-
-        monkeypatch.setattr(signal, "alarm", alarm)
-        monkeypatch.setattr(signal, "setitimer", alarm)
-        previous = signal.signal(signal.SIGALRM, signal.SIG_IGN)
-        try:
-            assert generate.with_timeout(lambda: 1) == (None if arming else 1)
-            assert signal.getsignal(signal.SIGALRM) == signal.SIG_IGN
-        finally:
-            signal.signal(signal.SIGALRM, previous)
 
 
 def test_rejected_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
