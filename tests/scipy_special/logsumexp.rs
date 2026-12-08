@@ -2,7 +2,6 @@
 //! <https://github.com/scipy/scipy/blob/5a7df53/scipy/special/tests/test_logsumexp.py>
 
 use core::f64::consts::{E, LN_2};
-use xsref::np_assert_allclose;
 
 /// Corresponds to `TestLogSumExp.test_logsumexp`.
 #[test]
@@ -55,12 +54,26 @@ fn test_logsumexp_nan() {
     );
 }
 
+// (`-0.0 + 0.0` is `+0.0`: the sign of a zero is ignored)
+fn softmax<const N: usize>(xs: [f64; N]) -> [f64; N] {
+    let ys: [f64; N] = xsf::softmax(xs).try_into().unwrap();
+    ys.map(|y| y + 0.0)
+}
+
+fn log_softmax<const N: usize>(xs: [f64; N]) -> [f64; N] {
+    let ys: [f64; N] = xsf::log_softmax(xs).try_into().unwrap();
+    ys.map(|y| y + 0.0)
+}
+
 /// Corresponds to `TestSoftmax.test_softmax_fixtures`.
 #[test]
 fn test_softmax() {
-    np_assert_allclose!(xsf::softmax([1000.0, 0.0, 0.0, 0.0]), [1.0, 0.0, 0.0, 0.0], rtol = 1e-13);
-    np_assert_allclose!(xsf::softmax([1.0, 1.0]), [0.5, 0.5], rtol = 1e-13);
-    np_assert_allclose!(xsf::softmax([0.0, 1.0]), [1.0 / (1.0 + E), E / (1.0 + E)], rtol = 1e-13);
+    xsref::assert_cases(softmax, 1e-13, &[([1000.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0])]);
+    xsref::assert_cases(
+        softmax,
+        1e-13,
+        &[([1.0, 1.0], [0.5, 0.5]), ([0.0, 1.0], [1.0 / (1.0 + E), E / (1.0 + E)])],
+    );
 
     // Expected value computed using mpmath (with mpmath.mp.dps = 200) and then
     // converted to float.
@@ -71,36 +84,37 @@ fn test_softmax() {
         0.236_882_818_089_910_13,
         0.643_914_259_887_972_2,
     ];
-    np_assert_allclose!(xsf::softmax(x), expected, rtol = 1e-13);
-
-    // Translation property.  If all the values are changed by the same amount,
-    // the softmax result does not change.
-    np_assert_allclose!(xsf::softmax(x.map(|x| x + 100.0)), expected, rtol = 1e-13);
+    xsref::assert_cases(
+        softmax,
+        1e-13,
+        &[
+            (x, expected),
+            // Translation property.  If all the values are changed by the same amount,
+            // the softmax result does not change.
+            (x.map(|x| x + 100.0), expected),
+        ],
+    );
 }
 
 /// Corresponds to `TestLogSoftmax.*`
 #[test]
 fn test_log_softmax() {
     // test_log_softmax_basic
-    np_assert_allclose!(xsf::log_softmax([1000.0, 1.0]), [0., -999.], rtol = 1e-13);
+    xsref::assert_cases(log_softmax, 1e-13, &[([1000.0, 1.0], [0.0, -999.0])]);
 
     // test_log_softmax_scalar
-    np_assert_allclose!(xsf::log_softmax([1.0]), [0.], rtol = 1e-13);
+    xsref::assert_cases(log_softmax, 1e-13, &[([1.0], [0.0])]);
 
     // near 0: -ln(1 + e^-40), which `ln` of the sum rounds to 0
     let expect = [-4.248_354_255_291_589e-18, -40.0];
-    np_assert_allclose!(xsf::log_softmax([0.0, -40.0]), expect, rtol = 1e-15);
+    xsref::assert_cases(log_softmax, 1e-15, &[([0.0, -40.0], expect)]);
 
     // a repeated maximum: -ln(2 + 1/e) and -1 - ln(2 + 1/e)
     let expect = [-0.861_994_804_058_251_1, -0.861_994_804_058_251_1, -1.861_994_804_058_251];
-    np_assert_allclose!(xsf::log_softmax([0.0, 0.0, -1.0]), expect, rtol = 1e-15);
+    xsref::assert_cases(log_softmax, 1e-15, &[([0.0, 0.0, -1.0], expect)]);
 
     // NaN propagates past a larger element
-    assert!(
-        xsf::log_softmax([f64::NAN, f64::INFINITY, 0.0])
-            .iter()
-            .all(|y| y.is_nan())
-    );
+    xsref::assert_nan(log_softmax, &[[f64::NAN, f64::INFINITY, 0.0]]);
 
     // test_log_softmax_translation
     let x = [0.0, 1.0, 2.0, 3.0];
@@ -111,9 +125,14 @@ fn test_log_softmax() {
         -1.440_189_698_561_195_3,
         -0.440_189_698_561_195_33,
     ];
-    np_assert_allclose!(xsf::log_softmax(x), expect, rtol = 1e-13);
-
-    // Translation property.  If all the values are changed by the same amount,
-    // the softmax result does not change.
-    np_assert_allclose!(xsf::log_softmax(x.map(|x| x + 100.0)), expect, rtol = 1e-13);
+    xsref::assert_cases(
+        log_softmax,
+        1e-13,
+        &[
+            (x, expect),
+            // Translation property.  If all the values are changed by the same amount,
+            // the softmax result does not change.
+            (x.map(|x| x + 100.0), expect),
+        ],
+    );
 }
