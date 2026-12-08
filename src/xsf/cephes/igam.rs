@@ -352,19 +352,15 @@ fn igamc_cf(a: f64, x: f64) -> f64 {
 pub(crate) fn igamc_exp_scaled(a: f64, x: f64) -> (f64, f64) {
     if x <= IGAMC_CF_MIN_X {
         // `igamc` underflows here only for `a < 2e-307`, so that `igamc(a, x) = a E1(x)`
-        return (exp1(x), a.ln());
-    }
-    if x >= IGAMC_CF_MAX_X && x < 2.0 * a {
+        (exp1(x), a.ln())
+    } else if x >= IGAMC_CF_MAX_X && x < 2.0 * a {
         // `a` is then so large that the asymptotic series is accurate
-        return asymptotic_series_scaled(a, x, IGAMC);
-    }
-    let ln_fac = igamc_ln_fac(a, x);
-    let m = if x < IGAMC_CF_MAX_X {
-        igamc_cf(a, x)
+        asymptotic_series_scaled(a, x, 0.0, IGAMC)
+    } else if x < IGAMC_CF_MAX_X {
+        (igamc_cf(a, x), igamc_ln_fac(a, x))
     } else {
-        igamc_large_x_sum(a, x) / x
-    };
-    (m, ln_fac)
+        (igamc_large_x_sum(a, x) / x, igamc_ln_fac(a, x))
+    }
 }
 
 fn igamc_ln_fac(a: f64, x: f64) -> f64 {
@@ -452,18 +448,19 @@ fn igam_series<const LOWER: bool>(
     correct_rate_product(a, x, ans * ax / a, ax, dx)
 }
 
-/// The asymptotic series for `igam`, rescaled if `LOWER` where `erfc` flushes it to a subnormal
+/// The asymptotic series for `igam`, rescaled if `LOWER` and the result is subnormal or zero
 fn igam_asymptotic<const LOWER: bool>(
     a: f64,
     x: f64,
     dx: &impl Fn() -> Option<f64>,
 ) -> Option<f64> {
-    let res = asymptotic_series(a, x, dx().unwrap_or(0.0), IGAM);
+    let dx = dx().unwrap_or(0.0);
+    let res = asymptotic_series(a, x, dx, IGAM);
     if res >= f64::MIN_POSITIVE {
         return Some(res);
     }
     LOWER.then(|| {
-        let (m, e) = asymptotic_series_scaled(a, x, IGAM);
+        let (m, e) = asymptotic_series_scaled(a, x, dx, IGAM);
         mul_exp(m, e)
     })
 }
@@ -524,10 +521,10 @@ fn asymptotic_series(a: f64, x: f64, dx: f64, func: i32) -> f64 {
     res + sgn * (-0.5 * a * eta * eta).exp() * sum / (TAU * a).sqrt()
 }
 
-/// `(m, ln_f)` with `asymptotic_series(a, x, 0.0, func) = m exp(ln_f)` for `x < a` if `func` is
+/// `(m, ln_f)` with `asymptotic_series(a, x, dx, func) = m exp(ln_f)` for `x < a` if `func` is
 /// `IGAM`, else `x > a`, also where it underflows
-fn asymptotic_series_scaled(a: f64, x: f64, func: i32) -> (f64, f64) {
-    let (eta, sum) = asymptotic_sum(a, (x - a) / a);
+fn asymptotic_series_scaled(a: f64, x: f64, dx: f64, func: i32) -> (f64, f64) {
+    let (eta, sum) = asymptotic_sum(a, ((x - a) + dx) / a);
     let sgn = if func == IGAM { -1.0 } else { 1.0 };
     // erfc(z) = exp(-z^2) erfcx(z)
     let m = 0.5 * erfcx(sgn * eta * (a / 2.0).sqrt()) + sgn * sum / (TAU * a).sqrt();
@@ -553,7 +550,7 @@ pub(crate) fn igam_exp_scaled(a: f64, x: f64) -> Option<(f64, f64)> {
         return Some((w, ln_term));
     }
     // the asymptotic series, where the power series converges too slowly, near `x = a`
-    let (m, ln_f) = asymptotic_series_scaled(a, x, IGAM);
+    let (m, ln_f) = asymptotic_series_scaled(a, x, 0.0, IGAM);
     (m > 0.0 && ln_f.is_finite()).then_some((m, ln_f))
 }
 
