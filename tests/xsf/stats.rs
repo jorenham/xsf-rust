@@ -913,9 +913,17 @@ fn test_tukeylambdacdf_small_p_or_lambda() {
         (-1e-323, 1e300, 5.297_139_684_260_761e-299, 1e-14),
         (-1e-315, 1e308, 1.611_809_565_247_663_6e-307, 1e-14),
         (-5e-324, 1_064.064_150_998_135_6, 0.499_755_859_375, 1e-14),
+        (-5e-324, 1064.0, 0.499_765_664_304_078_15, 1e-14),
+        (-5e-324, 1066.0, 0.499_305_508_216_176_75, 1e-14),
+        (-1.5e-323, 1070.0, 0.497_516_534_197_701_03, 1e-14),
+        (5e-324, 2000.0, 0.691_826_840_802_847_5, 1e-14),
     ] {
         xsref::assert_close(xsf::tukeylambdacdf(x, lambda), expected, tol, (x, lambda));
     }
+    // The root lies just below 1/2 + 2^-53.
+    assert_eq!(xsf::tukeylambdacdf(5e-324, 1023.0), 0.5_f64.next_up());
+    // 600-bit mpmath; the root lies 0.45 ulp above this float.
+    assert_eq!(xsf::tukeylambdacdf(5e-324, 4_494_864_696_481_276.5), 0.999_999_999_999_842_3);
 }
 
 xsref::tests! {
