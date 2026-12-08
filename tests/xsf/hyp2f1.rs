@@ -874,13 +874,26 @@ fn test_hyp2f1_c64_pfaff_accuracy() {
             ),
         ],
     );
+    xsref::assert_cases(
+        hyp2f1_complex,
+        3e-11,
+        &[
+            (
+                (-30.147, -28.852, -62.25, c64(-0.9, 0.449)),
+                c64(-18_906.225_615_650_02, 16_129.716_132_315_025),
+            ),
+            ((-43.25, -1.5e-323, 5e-324, c64(-0.9, 0.0)), c64(-3_413_614_667_597.588, 0.0)),
+        ],
+    );
     // Arb: -5.152e9 and -1.113e24. A finite result must match.
     for ((a, b, c, x), expected) in [
         ((-46_403.625, -1.25, -1600.125, -0.01), -5_151_669_985.871_384),
         ((-2950.5, -1.125, -1400.25, -0.2), -1.113_123_958_956_824e24),
     ] {
         let y = xsf::hyp2f1(a, b, c, c64(x, 0.0));
-        assert!(!y.is_finite() || (y.re / expected - 1.0).abs() < 4e-15, "{y}");
+        let expected = c64(expected, 0.0);
+        let error = (y - expected).norm() / expected.norm();
+        assert!(!y.is_finite() || error < 4e-15, "{y}");
     }
 }
 

@@ -565,6 +565,10 @@ impl Cancelled {
 /// it the continuation gains little accuracy at much more cost
 const CONTINUED_ROUNDOFF: f64 = 100.0 * HYP2F1_EPS;
 
+/// The factor by which a replacement sum must cancel less, as the estimates can overstate the
+/// roundoff of two sums by factors that differ by about 30
+const LOSS_MARGIN: f64 = 100.0;
+
 /// The largest estimated relative error of a usable sum
 const USABLE_ERROR: f64 = 0.125;
 
@@ -2414,9 +2418,13 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
             value
         };
         // Unlike in xsf, for a, b < 0, replace an unresolved a-form result that no retry replaced
-        // by an accurate b-form.
+        // by an accurate b-form that is far less lossy.
         if unresolved && a < 0.0 && b < 0.0 && (retried == value || retried.is_nan()) {
-            return pfaff_b_form(a, b, c, z, z_pfaff).unwrap_or(retried);
+            return pfaff_b_form(a, b, c, z, z_pfaff)
+                .filter(|f| {
+                    !retried.is_finite() || f.cancellation * LOSS_MARGIN <= pfaff.cancellation
+                })
+                .map_or(retried, |f| f.value);
         }
         return retried;
     }
@@ -2438,21 +2446,26 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
 /// series is accurate
 //
 // From k >= -b with c + k >= 2 |a w| / (1 - |w|) on, its term ratios are at most (1 + |w|) / 2,
-// so the tail after a term is below 2 / (1 - |w|) times it. A term that underflows before then
+// so the tail after a term is below 2 / (1 - |w|) times it. Before then, a product that underflows
 // can regrow with a corrupted magnitude.
-fn pfaff_b_form(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<C64> {
+fn pfaff_b_form(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<Cancelled> {
     let w_abs = w.norm();
     let first = (-b).max(-2.0 * a * w_abs / (1.0 - w_abs) - c);
     let mut generator = hypergeometric_series_generator(b, c - a, c, w);
     let (mut k, mut underflow) = (0.0, false);
     let terms = || {
         let term = generator();
-        underflow |= k < first && !term.norm().is_normal();
+        // (a lower bound of the partial products that give the next term)
+        let smallest = term.norm() * (b + k).abs().min(1.0) * (c - a + k).abs().min(1.0);
+        underflow |= k < first && !(smallest >= f64::MIN_POSITIVE);
         k += 1.0;
         term
     };
     let (series, _) = series_eval_conditioned(terms, HYP2F1_EPS * (1.0 - w_abs) / 2.0, first);
-    (!underflow && series.is_accurate()).then(|| (1.0 - z).powf(-b) * series.value)
+    (!underflow && series.is_accurate()).then(|| Cancelled {
+        value: (1.0 - z).powf(-b) * series.value,
+        ..series
+    })
 }
 
 /// (1 - z)^(-a), from ln |1 - z| without rounding |1 - z| first
