@@ -49,6 +49,9 @@ const IGAM_LARGERATIO: f64 = 4.5;
 const IGAM_FAC_NEAR_RATIO: f64 = 0.4;
 /// Up to here, `a` times the double-double rounding of `ln(x / a)` in Stirling's form is below eps.
 const IGAM_STIRLING_MAX_A: f64 = pow2(53);
+/// Above IGAM_STIRLING_MAX_A, `igam_fac` underflows for `|t| = |x / a - 1|` beyond this: there
+/// `a (t - ln(1 + t)) >= a t^2 / (2 (1 + t))`, which exceeds `-MINLOG + ln(sqrt(a))`.
+const IGAM_STIRLING_SERIES_MAX_T: f64 = pow2(-21);
 /// `igam` rounds to one for x > 40 + 3a: there `igamc` <= 16^a e^(-15x/16) < 2^-54 (Chernoff).
 const IGAM_SATURATION_OFFSET: f64 = 40.0;
 const IGAM_SATURATION_SLOPE: f64 = 3.0;
@@ -134,14 +137,9 @@ impl IgamFac {
         let a = self.a;
         // Unlike in xsf, use Stirling's form with a double-double exponent where Gamma(a)
         // overflows. Its exponent exceeds MINLOG wherever the result is normal.
-        if (MAXGAM..=IGAM_STIRLING_MAX_A).contains(&a) && igam_chernoff_exponent(a, x) > MINLOG {
-            let q = x / a;
-            let ln_r = ln_dd(Dd {
-                hi: q,
-                lo: (-q).mul_add(a, x) / a,
-            });
-            let (d, d_err) = two_sum(x, -a);
-            let e = ln_r * a - Dd { hi: d, lo: d_err };
+        if a >= MAXGAM
+            && let Some(e) = igam_stirling_exponent(a, x)
+        {
             let t = mul_exp((a / TAU).sqrt() * (e.lo - lgam_stirling_corr(a)).exp(), e.hi);
             if t.is_normal() {
                 return t;
@@ -187,6 +185,29 @@ impl IgamFac {
             .lanczos_norm
             .get_or_insert_with(|| (fac / E).sqrt() / lanczos_sum_expg_scaled(a));
         norm * scale
+    }
+}
+
+/// `a ln(x / a) + a - x` in double-double for `a >= MAXGAM`, where `igam_fac` can be nonzero
+fn igam_stirling_exponent(a: f64, x: f64) -> Option<Dd> {
+    if a <= IGAM_STIRLING_MAX_A {
+        (igam_chernoff_exponent(a, x) > MINLOG).then(|| {
+            let q = x / a;
+            let ln_r = ln_dd(Dd {
+                hi: q,
+                lo: (-q).mul_add(a, x) / a,
+            });
+            let (d, d_err) = two_sum(x, -a);
+            ln_r * a - Dd { hi: d, lo: d_err }
+        })
+    } else {
+        // `-d t (1/2 - t/3 + t^2/4 - t^3/5 + ...)` with `d = x - a`, exact here, and `t = d / a`
+        let d = x - a;
+        let t = d / a;
+        (t.abs() <= IGAM_STIRLING_SERIES_MAX_T).then(|| {
+            let dt = Dd::new(d) / a * d;
+            dt * -0.5 + dt.hi * t * (1.0 / 3.0 - t * (0.25 - t / 5.0))
+        })
     }
 }
 
