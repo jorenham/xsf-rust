@@ -1880,9 +1880,9 @@ fn chgm_neg_x_series(x: f64, a: f64, b: f64) -> Option<f64> {
 fn chgm_neg_x_checked_series(x: f64, ak: Dd, b: f64) -> Option<f64> {
     let b = Dd::new(b);
     if (f64::EPSILON..=-4.0 * GRADUAL_EXP_X0).contains(&-x)
-        && let Some(certified) = chgm_sum_dd::<true>(ak, b, -x, x)
+        && let Some(outcome) = chgm_sum_dd::<true>(ak, b, -x, x)
     {
-        let (sum, err) = certified.ok()?;
+        let (sum, err) = outcome.ok()?;
         let value = sum.hi.abs();
         if value.is_normal()
             && sum.lo.abs() + err + 64.0 * DENORM_MIN < 0.5 * (value - value.next_down())
