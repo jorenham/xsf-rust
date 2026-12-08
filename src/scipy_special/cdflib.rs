@@ -1150,15 +1150,14 @@ impl Ncf {
     }
 }
 
-// With U the noncentral chi-square numerator and D = U/E[U]-1, the CDF is E[Q(b,z*(1+D))].
-// If r = 64 sd(D) <= 1/2 and (1+b+z) r <= 12, the derivative factor (1+t)^(b-1) exp(-zt) is at
-// most 2 exp(12) on |t| = r, so that the MGF bounds the degree-16 remainder on |D| <= 3r/4 and
-// both tails outside it below EPSILON/2 relative. If (1+b+z) |z.lo/z.hi| <= sqrt(EPSILON), the
-// quadratic remainder of Q at the mean in the low part of z is below EPSILON/2 relative; the
-// mixed terms, linear in z.lo times the centered moments, are omitted.
+/// CDF of the noncentral F distribution as `E[Q(b, z (1 + D))]`, expanded to degree 16 in the
+/// centered moments of `D = U / E[U] - 1`, where `U` is the noncentral chi-square numerator,
+/// `b = dfd / 2` and `z = b E[U] / (dfn f)`.
+///
+/// `None` unless `r = 64 sd(D) <= 1/2`, `(1 + b + z) r <= 12` and
+/// `(1 + b + z) |z.lo / z.hi| <= sqrt(EPSILON)`, which keep each truncation below `EPSILON / 2`.
 fn ncf_moment_expansion(dfn: f64, dfd: f64, nc: f64, f: f64) -> Option<f64> {
-    // Below it, keep the Poisson sum, which is short there, while the `igamc` of the expansion
-    // can lose hundreds of ulps at a large `b`.
+    // Below it, the Poisson sum is short, while `igamc` can lose hundreds of ulps at a large `b`.
     const NC_MIN: f64 = 1e4;
     let sum = dfn + nc;
     let inv = 2.0 / sum;
@@ -1168,9 +1167,9 @@ fn ncf_moment_expansion(dfn: f64, dfd: f64, nc: f64, f: f64) -> Option<f64> {
     if !(nc >= NC_MIN && r <= 0.5 && b.is_normal()) {
         return None;
     }
-    // z = b (dfn + nc) / (dfn f), whose rounding would cost up to z + 1 ulps.
+    // in double-double, as rounding `z` would cost up to `z + 1` ulps
     let z = (Dd::new(nc) / dfn + 1.0) / f * b;
-    // The low part of z to first order, then the moment terms.
+    // first order in `z.lo`, then the moment terms
     let mut correction = z.lo / z.hi;
     let span = 1.0 + b + z.hi;
     if !(z.hi.is_normal() && span * r <= 12.0 && span * correction.abs() <= f64::EPSILON.sqrt()) {
@@ -1178,7 +1177,7 @@ fn ncf_moment_expansion(dfn: f64, dfd: f64, nc: f64, f: f64) -> Option<f64> {
     }
     let z = z.hi;
     let q = if b == 1.0 { (-z).exp() } else { igamc(b, z) };
-    // The terms lose their relative accuracy where Q is subnormal.
+    // the terms lose relative accuracy where `Q` is subnormal
     if !(q >= f64::MIN_POSITIVE) {
         return None;
     }
@@ -1187,7 +1186,7 @@ fn ncf_moment_expansion(dfn: f64, dfd: f64, nc: f64, f: f64) -> Option<f64> {
     let (mut prev2, mut prev, mut moment) = (0.0, 1.0, 0.0);
     for k in 1..16 {
         let n = f64::from(k);
-        // (1-inv*t)^2 M'(t) = (variance*t - inv^2*t^2) M(t) for the centered MGF.
+        // `(1 - inv t)^2 M'(t) = (variance t - inv^2 t^2) M(t)` for the centered MGF `M`
         let next =
             n * (2.0 * inv * moment + variance * prev - (n - 1.0) * inv * inv * (prev + prev2));
         (prev2, prev, moment) = (prev, moment, next);
