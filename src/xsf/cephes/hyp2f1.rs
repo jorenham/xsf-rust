@@ -2000,7 +2000,8 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
                 return normal(hyp2f1_reciprocal(a, b, c, x, call, saved));
             }
         }
-        return f64::NAN;
+        // Else NaN unless the checked `hyp2f1_recur` solver succeeds.
+        return try_reciprocal_recur(a, b, c, x).map_or(f64::NAN, normal);
     }
 
     if outer
