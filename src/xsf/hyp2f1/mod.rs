@@ -2092,9 +2092,61 @@ fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     None
 }
 
+/// Check a `lossy` value for c < 0 and |z| < 1 with the Gauss series and its Euler and Pfaff
+/// transforms (DLMF 15.8.1)
+fn hyp2f1_negative_c_forms(a: f64, b: f64, c: f64, z: C64, value: C64, lossy: bool) -> C64 {
+    if !(lossy && c < 0.0 && z.norm_sqr() < 1.0) {
+        return value;
+    }
+    // (1 - z)^(-e) F(p, q; c; x) if resolved, with the relative error `rounding` of later terms
+    let form = |p: f64, q: f64, x: C64, e: f64, rounding: f64| {
+        let x_abs = x.norm();
+        let [zero, root] = growth_bounds(([[p, q, c]], x_abs));
+        let first = zero.max(root) + 1.0;
+        if !(x_abs < 1.0 && first < HYP2F1_MAXITER as f64) {
+            return None;
+        }
+        let series = gauss_series_conditioned(p, q, c, x, HYP2F1_EPS, first)?;
+        let value = power::pow_1mz(z, -e) * series.value;
+        let error = (f64::EPSILON * series.cancellation + rounding) * value.norm();
+        let estimate = Estimate { value, error };
+        estimate.resolved().then_some(estimate)
+    };
+    // The `pole_rounding` of c - p, if inexact
+    let rounding = |p: f64| match two_sum(c, -p) {
+        (_, 0.0) => 0.0,
+        (difference, _) => pole_rounding(difference),
+    };
+    let (ra, rb) = (rounding(a), rounding(b));
+    let w = z / (z - 1.0);
+    let gauss = || form(a, b, z, 0.0, 0.0);
+    let euler = || form(c - a, c - b, z, a + b - c, ra.max(rb));
+    let pfaff_a = || form(a, c - b, w, a, rb);
+    let pfaff_b = || form(b, c - a, w, b, ra);
+    // (the faster converging first)
+    let forms: [&dyn Fn() -> Option<Estimate>; 4] = if w.norm_sqr() < z.norm_sqr() {
+        [&pfaff_a, &pfaff_b, &gauss, &euler]
+    } else {
+        [&gauss, &euler, &pfaff_a, &pfaff_b]
+    };
+    // The first form within `CONTINUED_ROUNDOFF`, else the least lossy one
+    let relative = |form: &Estimate| form.error / form.value.norm();
+    let mut best: Option<Estimate> = None;
+    for form in forms.into_iter().filter_map(|form| form()) {
+        if relative(&form) <= CONTINUED_ROUNDOFF {
+            return form.keep_if_close(value);
+        }
+        if best.is_none_or(|least| relative(&form) < relative(&least)) {
+            best = Some(form);
+        }
+    }
+    best.map_or(value, |form| form.keep_if_close(value))
+}
+
 /// F(a, b; c; z) in the Maclaurin region: the Gauss series (DLMF 15.2.1), after the Euler
 /// transformation (DLMF 15.8.1) where it applies.
-fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
+/// Also report whether it is lossy.
+fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> (C64, bool) {
     /* Apply Euler Hypergeometric Transformation (DLMF 15.8.1) to reduce
      * size of a and b if possible. We follow Zhang and Jin's
      * implementation [1] although there is very likely a better heuristic
@@ -2109,14 +2161,14 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
             && b < 0.0
             && let Some(value) = hyp2f1_pfaff_small_negative(a, b, c, z)
         {
-            return value;
+            return (value, false);
         }
         let prefactor = (1.0 - z).powf(c - a - b);
         // Unlike in xsf, check Euler roundoff and try a recurrence and connection if needed.
         if a > 0.0 && b > 0.0 && c < 0.0 {
             let value = maclaurin_euler_negative_c(a, b, c, z, prefactor);
             // Unlike in xsf, check the result with the centered Pfaff series.
-            return hyp2f1_rounded_pole_retry(a, b, c, z, value);
+            return (hyp2f1_rounded_pole_retry(a, b, c, z, value), false);
         }
         // Unlike in xsf, account for the rounding of `c - a` or `c - b` near a nonpositive
         // integer, as the later terms are proportional to their distance to it.
@@ -2130,14 +2182,15 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
                 if value == check.value
                     && check.error <= CONTINUED_ROUNDOFF * check.value.linf_norm()
                 {
-                    return value;
+                    return (value, false);
                 }
             }
             // Unlike in xsf, retry a cancelled Euler series with centered beta moments.
             value = hyp2f1_centered_retry(a, b, c, z, value);
         }
         // Unlike in xsf, check the result with the centered Pfaff series.
-        return hyp2f1_rounded_pole_retry(a, b, c, z, value);
+        let value = hyp2f1_rounded_pole_retry(a, b, c, z, value);
+        return (value, series.is_continued());
     }
     let series = hypergeometric_series(a, b, c, z, 0.0);
     // Unlike in xsf, retry a lossy negative-c result with Pfaff in a negative upper parameter.
@@ -2147,7 +2200,9 @@ fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         series
     };
     // Unlike in xsf, also try the paired 1 - z series if the Maclaurin series cancels.
-    hyp2f1_near_balance_retry(a, b, c, 1.0 - z, series.value, series.cancellation, true)
+    let value =
+        hyp2f1_near_balance_retry(a, b, c, 1.0 - z, series.value, series.cancellation, true);
+    (value, series.is_continued())
 }
 
 fn maclaurin_euler_negative_c(a: f64, b: f64, c: f64, z: C64, prefactor: C64) -> C64 {
@@ -2405,7 +2460,8 @@ fn hyp2f1_pfaff_pole_retry(
     retry(small, other, c, z, value, componentwise)
 }
 
-fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
+/// F(a, b; c; z) by the Pfaff transform (DLMF 15.8.1), and whether it is lossy
+fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> (C64, bool) {
     let (a, b) = if 0.0 < b && b < a && a < c {
         (b, a)
     } else {
@@ -2483,13 +2539,14 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
         // Unlike in xsf, for a, b < 0, replace an unresolved a-form result that no retry replaced
         // by an accurate b-form that is far less lossy.
         if unresolved && a < 0.0 && b < 0.0 && (retried == value || retried.is_nan()) {
-            return pfaff_b_form(a, b, c, z, z_pfaff)
+            let value = pfaff_b_form(a, b, c, z, z_pfaff)
                 .filter(|f| {
                     !retried.is_finite() || f.cancellation * LOSS_MARGIN <= pfaff.cancellation
                 })
                 .map_or(retried, |f| f.value);
+            return (value, needs_continuation);
         }
-        return retried;
+        return (retried, needs_continuation);
     }
     // Unlike in xsf, evaluate the Pfaff prefactor without rounding |1-z| first.
     let power = pfaff_power(a, z);
@@ -2502,7 +2559,7 @@ fn hyp2f1_pfaff(a: f64, b: f64, c: f64, z: C64) -> C64 {
     } else {
         series.value
     };
-    power * sum
+    (power * sum, false)
 }
 
 /// The b-form of the Pfaff transform, (1 - z)^(-b) F(b, c - a; c; w) for w = z / (z - 1), if its
@@ -3947,23 +4004,25 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     if z.re == 1.0 && z.is_real() && c - a - b > 0.0 && !c_non_pos_int {
         return c64(four_gammas(c, c - a - b, c - a, c - b), 0.0);
     }
+    // Unlike in xsf, check a lossy result against other series forms for c < 0.
+    let checked = |(value, lossy)| hyp2f1_negative_c_forms(a, b, c, z, value, lossy);
     /* |z| < 0.9, z.real() >= 0. Use the Maclaurin Series. */
     if z_abs < 0.9 && z.re >= 0.0 {
-        return hyp2f1_maclaurin(a, b, c, z, z_abs);
+        return checked(hyp2f1_maclaurin(a, b, c, z, z_abs));
     }
     /* Points near exp(iπ/3), exp(-iπ/3) not handled by any of the standard
      * transformations. Use series of López and Temme [5]. These regions
      * were not correctly handled by Zhang and Jin's implementation.
      * -------------------------------------------------------------------------*/
     if continuation.is_some() || lopez_temme() {
-        let (value, _) = continuation.unwrap_or_else(|| hyp2f1_lopez_temme(a, b, c, z, z_abs));
-        return endpoint.map_or(value, |estimate| estimate.keep_if_close(value));
+        let (value, lossy) = continuation.unwrap_or_else(|| hyp2f1_lopez_temme(a, b, c, z, z_abs));
+        return checked((endpoint.map_or(value, |estimate| estimate.keep_if_close(value)), lossy));
     }
     /* z/(z - 1) transformation (DLMF 15.8.1). Avoids cancellation issues that
      * occur with Maclaurin series for real(z) < 0.
      * -------------------------------------------------------------------------*/
     if z_abs < 1.1 && z.re < 0.0 {
-        return hyp2f1_pfaff(a, b, c, z);
+        return checked(hyp2f1_pfaff(a, b, c, z));
     }
     /* 1 - z transformation (DLMF 15.8.4). */
     if in_annulus {
