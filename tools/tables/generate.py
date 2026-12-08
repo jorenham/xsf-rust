@@ -786,7 +786,8 @@ def main() -> None:
             except Problem as e:
                 sys.exit(f"no table written: {e}")
             results.append(res)
-            update_manifest(index[table, sig], res.data)
+            if not res.problems:
+                update_manifest(index[table, sig], res.data)
             (CACHE / "reports").mkdir(parents=True, exist_ok=True)
             text = "\n".join([*res.report, "", *res.problems])
             (CACHE / "reports" / f"{table}-{sig}.txt").write_text(text + "\n")

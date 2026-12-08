@@ -9,6 +9,7 @@ import hashlib
 import math
 import signal
 import struct
+import sys
 from multiprocessing.pool import ThreadPool
 from pathlib import Path
 
@@ -58,6 +59,26 @@ def test_timeout_alarms(monkeypatch: pytest.MonkeyPatch) -> None:
             assert signal.getsignal(signal.SIGALRM) == signal.SIG_IGN
         finally:
             signal.signal(signal.SIGALRM, previous)
+
+
+def test_rejected_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # a table with problems still gets its report and the verdict
+    def rejected(*_: object) -> generate.Result:
+        return generate.Result("t", "d-d", b"", ["t d-d", "1 row"], ["a problem"])
+
+    (tmp_path / "MANIFEST.tsv").write_text("t\td-d\t1\t5\t1\t1\t1\tdigest\n")
+    monkeypatch.setattr(sys, "argv", ["generate.py", "baseline", "--only", "t"])
+    monkeypatch.setitem(mapping.ENTRIES, ("t", "d-d"), mapping.ENTRIES["erf", "d-d"])
+    monkeypatch.setattr(generate, "TABLES", tmp_path)
+    monkeypatch.setattr(generate, "CACHE", tmp_path)
+    monkeypatch.setattr(generate, "check_metric", lambda: None)
+    monkeypatch.setattr(generate, "read_baseline", str)
+    monkeypatch.setattr(generate, "generate", rejected)
+    monkeypatch.setattr(generate.accuracy, "build_rust", list)
+    monkeypatch.setattr(generate.accuracy, "build_cpp", list)
+    with pytest.raises(SystemExit, match="no table written:\nt d-d a problem"):
+        generate.main()
+    assert (tmp_path / "reports/t-d-d.txt").read_text() == "t d-d\n1 row\n\na problem\n"
 
 
 def test_update_manifest() -> None:
