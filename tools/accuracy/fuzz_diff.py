@@ -680,13 +680,26 @@ def report(regressions: list[str]) -> Path | None:
     return Path(f.name)
 
 
+def add_comparison_args(ap: argparse.ArgumentParser) -> None:
+    """Add the `--base`, `--head`, and `--only` options of a comparison."""
+    ap.add_argument("--base", default="origin/master", help="(default: %(default)s)")
+    ap.add_argument("--head", help="the revision to check (default: the working tree)")
+    ap.add_argument("--only", nargs="+", default=[], help="spec or function names")
+
+
+def select(ap: argparse.ArgumentParser, names: list[str]) -> list[specs.Spec]:
+    """The specs, in order, with a spec or function name in `names` (all if empty)."""
+    only = set(names)
+    if unknown := only - {n for s in specs.SPECS for n in (s.name, s.func)}:
+        ap.error(f"unknown spec or function: {', '.join(sorted(unknown))}")
+    return [s for s in specs.SPECS if not only or only & {s.name, s.func}]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__.splitlines()[0] if __doc__ else None
     )
-    ap.add_argument("--base", default="origin/master", help="(default: %(default)s)")
-    ap.add_argument("--head", help="the revision to check (default: the working tree)")
-    ap.add_argument("--only", nargs="+", default=[], help="spec or function names")
+    add_comparison_args(ap)
     ap.add_argument(
         "--cases", type=int, default=20000, help="inputs per spec and round"
     )
@@ -694,10 +707,7 @@ def main() -> None:
     ap.add_argument("--max-refs", type=int, default=2000, help="references per spec")
     ap.add_argument("--jobs", type=int, default=8, help="reference worker processes")
     opts = ap.parse_args()
-    only = set(opts.only)
-    chosen = [s for s in specs.SPECS if not only or only & {s.name, s.func}]
-    if unknown := only - {n for s in chosen for n in (s.name, s.func)}:
-        ap.error(f"unknown spec or function: {', '.join(sorted(unknown))}")
+    chosen = select(ap, opts.only)
     CACHE.mkdir(parents=True, exist_ok=True)
     exes = [program(opts.base), program(opts.head)]
     mp.mp.dps = specs.DPS
