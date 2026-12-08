@@ -37,7 +37,11 @@ Exit with 1 if a domain has
 - (d) a new panic,
 - (e) a sampled pair with a finite head error above `LARGE_ERROR` (for f32, as many f32
   epsilons) and at least `LARGE_FACTOR` times the base error, or with base error below 1 and
-  head error at least 1,
+  head error at least 1. A head error of at most `CONDITIONED_ERROR` is waived (marked
+  "conditioned") in a domain of `specs.root_domain` with `unique=True` if the head is positive,
+  finite, and solves the equation for a p within `BACKWARD_ULPS` ulps of the input p, as checked
+  within `BACKWARD_BUDGET` seconds for the domain. Only such domains qualify, as elsewhere the
+  head could solve it on a branch other than the reference's,
 - (f) a base `None` and a head NaN.
 
 Otherwise exit with 2 if a comparison could not be made: a spec was skipped (a revision that
@@ -81,6 +85,7 @@ import math
 import multiprocessing
 import os
 import random
+import signal
 import subprocess
 import sys
 import time
@@ -111,6 +116,12 @@ SIGMAS: Final = 3
 ACCURATE: Final = 1e-13
 LARGE_ERROR: Final = 4e-13
 LARGE_FACTOR: Final = 10
+# (e) for the backward error: a correctly rounded root may shift p by an ulp or so, no further
+BACKWARD_ULPS: Final = 2
+# (e) waives no larger head error: however ill-conditioned, a root keeps half its digits
+CONDITIONED_ERROR: Final = math.sqrt(sys.float_info.epsilon)
+# (e) a backward error takes milliseconds; this bounds those that hang
+BACKWARD_BUDGET: Final = 10
 MIN_POINTS: Final = 2**10
 # In a master/self run with 16384 inputs per domain, ratios for runs of at least 30 ms
 # stayed in 0.9 to 1.15. Shorter runs reached 1.6, so batch their calls before comparing.
@@ -302,6 +313,37 @@ def references(
             merged = load(path) | {k: r for k, r in new.items() if isinstance(r, list)}
             write(path, merged)
     return [cache[k] if k in cache else new[k] for k in keys]
+
+
+def backward(task: tuple[str, int, accuracy.Args, float, float]) -> float:
+    """The `Domain.backward` of a root of domain `d` of a spec, or NaN if it failed or did not
+    finish by the `time.monotonic()` deadline."""
+    name, d, args, root, deadline = task
+    f = specs.BY_NAME[name].domains[d].backward
+    assert f is not None
+    armed = False
+
+    def alarm(*_: object) -> None:
+        if armed:
+            raise accuracy.Timeout
+
+    # (`armed` ignores an expiry still pending while disarming or restoring the handler)
+    previous = signal.signal(signal.SIGALRM, alarm)
+    try:
+        try:
+            if (left := deadline - time.monotonic()) <= 0:
+                return math.nan
+            armed = True
+            signal.setitimer(signal.ITIMER_REAL, left)
+            mp.mp.dps = specs.DPS
+            return f(args, root)
+        finally:
+            armed = False
+            signal.setitimer(signal.ITIMER_REAL, 0)
+    except Exception:  # noqa: BLE001
+        return math.nan
+    finally:
+        signal.signal(signal.SIGALRM, previous)
 
 
 def net_loss(worse: int, better: int) -> bool:
@@ -560,7 +602,9 @@ def compare(
     rows: list[list[str]] = []
     flagged: list[tuple[float, str]] = []
     failed = inconclusive = slow = False
-    for desc, span, seed in zip(descs, spans, seeds(spec, opts.seed), strict=True):
+    for d, (dom, desc, span, seed) in enumerate(
+        zip(spec.domains, descs, spans, seeds(spec, opts.seed), strict=True)
+    ):
         if status := skipped.get(span):
             inconclusive = True
             note = f"skipped: base {status[0]}, head {status[1]}"
@@ -633,6 +677,21 @@ def compare(
             for i, (eb, eh) in sampled.items()
             if large_error < eh < math.inf and eh >= LARGE_FACTOR * eb or eh >= 1 > eb
         ]
+        roots = {
+            i: y
+            for i in large
+            if dom.backward
+            and sampled[i][1] <= CONDITIONED_ERROR
+            and isinstance(y := h[i], float)
+            and 0 < y < math.inf
+        }
+        deadline = time.monotonic() + BACKWARD_BUDGET
+        tasks = [(spec.name, d, lines[i][1], y, deadline) for i, y in roots.items()]
+        ulps = pool.map(backward, tasks, chunksize=1) if tasks else []
+        conditioned = [
+            i for i, u in zip(roots, ulps, strict=True) if u <= BACKWARD_ULPS
+        ]
+        large = [i for i in large if i not in conditioned]
         # inputs without a reference could vote for either side, except a side that is NaN or a
         # panic, whose error is infinite: a loss must hold if they all got better, and the domain
         # is inconclusive if they could still make one
@@ -685,6 +744,7 @@ def compare(
         labels = {
             "worse": worse_ids,
             "large regression": large,
+            "conditioned": conditioned,
             "a": fail_a,
             "b": fail_b,
             "panic": panics,

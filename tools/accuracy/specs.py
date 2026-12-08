@@ -351,7 +351,8 @@ class Domain:
     `call` overrides the function name passed to the dump programs (e.g. for an integer-degree
     variant), and `cpp=False` marks a variant that xsf does not have. `bench_n` caps the
     Sobol net for comparisons whose reference implementation is slow. `edges` gives fixed inputs
-    to include alongside the samples.
+    to include alongside the samples. `backward(args, root)` is set by `root_domain` with
+    `unique=True`.
     """
 
     def __init__(
@@ -366,8 +367,10 @@ class Domain:
         cpp: bool = True,
         note: str = "",
         edges: tuple[tuple[float, ...], ...] = (),
+        backward: Callable[[tuple[float, ...], float], float] | None = None,
     ) -> None:
         self.bench_n = bench_n
+        self.backward = backward
         self.note = note
         self.dists, self.n, self.sampler = dists, n, sampler
         self.label, self.pretty_label = label, pretty
@@ -5102,13 +5105,18 @@ def root_domain(
     n: int = 500,
     *,
     p_max: tuple[str, Callable[..., Any]] | None = None,
+    unique: bool = False,
 ) -> Domain:
     """Domain of the inverse of `fwd` with respect to one of its arguments: the arguments of `fwd`
     are sampled from `dists` (in order, and if given, until `where` holds for them), and in
     `args`, p = F(...) at 20 digits, rounded to f64 (and resampled if 0 or 1), replaces the
     argument, so that the root is near its sample. If given, p_max supplies a label for
-    the ceiling condition and a callable returning the ceiling, which p must be below."""
+    the ceiling condition and a callable returning the ceiling, which p must be below. With
+    `unique`, for an F that is monotone in the argument over the whole sampled box, the domain
+    has `backward(args, root)`, |F(...) - p| in ulps of p with `root` in place of the argument."""
     names = list(dists)
+    params = args.split()
+    (root_name,) = set(names) - set(params)
     call = f"p = {fwd}({', '.join(names)})"
     cond = f"{where[0]}, " if where else ""
     pretty_cond = cond.replace(">=", "\u2265")
@@ -5125,7 +5133,11 @@ def root_domain(
                 p = float(F(*values))
                 if 0 < p < 1 and (p_max is None or p < p_max[1](*values)):
                     v["p"] = p
-                    return [v[a] for a in args.split()]
+                    return [v[a] for a in params]
+
+    def backward(inputs: tuple[float, ...], root: float) -> float:
+        v = dict(zip(params, inputs, strict=True)) | {root_name: root}
+        return float(abs(F(*(mp.mpf(v[a]) for a in names)) - v["p"]) / math.ulp(v["p"]))
 
     dom = D(*dists.values())
     return D(
@@ -5133,6 +5145,7 @@ def root_domain(
         label=f"{dom.desc(names)}, {cond}{call}{ceiling}",
         pretty=f"{dom.pretty(names)}<br>{pretty_cond}{pretty_call}{ceiling.replace('<', '&lt;')}",
         n=n,
+        backward=backward if unique else None,
     )
 
 
@@ -6163,13 +6176,15 @@ add(
     "ncfdtrinc",
     "a b p x",
     r_ncfdtrinc,
-    root_domain("ncfdtr", _ncfdtr_series, "a b p x", NCF),
+    # (ncfdtr decreases in nc, a Poisson mixture of I_y(a/2 + j, b/2), which decrease in j)
+    root_domain("ncfdtr", _ncfdtr_series, "a b p x", NCF, unique=True),
     root_domain(
         "ncfdtr",
         _ncfdtr_series,
         "a b p x",
         {"a": U(2, 2), "b": U(2, 2), "nc": LU(0.01, 10**1.2), "x": LU(10**2.4, 1e14)},
         p_max=("p < x/(1 + x)", lambda a, b, nc, x: x / (1 + x)),
+        unique=True,
     ),
     cpp=False,
     timeout=120,
@@ -6514,6 +6529,8 @@ add(
         "x v p",
         {"x": U(35, 76), "v": U(2, 2), "nc": U(0.01, 2)},
         p_max=("p < 1 - exp(-x/2)", lambda x, v, nc: -mp.expm1(-x / 2)),
+        # (chndtr decreases in nc, a Poisson mixture of P(v/2 + j, x/2), which decrease in j)
+        unique=True,
     ),
     cpp=False,
     timeout=120,

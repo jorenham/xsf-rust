@@ -1,8 +1,12 @@
 import math
+import signal
+import time
 import unittest
 from argparse import Namespace
+from collections.abc import Callable
 from multiprocessing.pool import ThreadPool
 from pathlib import Path
+from types import FrameType
 from typing import Final
 from unittest import mock
 
@@ -151,6 +155,115 @@ class TestDomainDiff(unittest.TestCase):
                         spec, [[(1.0,)] for _ in range(n)], [base, head], pool, opts
                     )
                     self.assertEqual(result.rows[0][-1], flags)
+
+    def test_conditioned_root(self) -> None:
+        base, head = Path("base"), Path("head")
+        opts = Namespace(phase="accuracy", points=1, seed="0", max_refs=1, jobs=1)
+        # ill-conditioned inputs of the ncfdtrinc a = b = 2 domain, and of ncfdtridfn, which
+        # is not `unique`, with their references and f64 roots
+        x1 = (2.0, 2.0, 0.9994684220363321, 3583.4614311213218)
+        x2 = (2.0, 2.0, 0.9999999999999898, 9.92e13)
+        x3 = (0.9999999999999996, 218.9, 0.413, 9.226)
+        refs: dict[accuracy.Args, str] = {
+            x1: "1.81157562171889655080802085418",
+            x2: "0.0264678823878264267869259993973",
+            x3: "14.907539205162868839675159294",
+        }
+        root1, root2, root3 = (
+            1.8115756217188062,
+            0.026467882387826425,
+            14.90753920516287,
+        )
+        waived, large = ("", "worse, conditioned"), ("e", "worse, large regression")
+        cases = [
+            ("ncfdtrinc", x1, root1, 1.8115756217198578, waived),
+            # a backward error of 2e3 ulps
+            ("ncfdtrinc", x1, root1, root1 * (1 + 1e-9), large),
+            # backward errors of at most 1.2 ulps, but a zero root, a forward error above
+            # `CONDITIONED_ERROR`, and a domain that is not `unique`
+            ("ncfdtrinc", x2, root2, 0.0, large),
+            ("ncfdtrinc", x2, root2, root2 * (1 + 1e-6), large),
+            ("ncfdtridfn", x3, root3, root3 * (1 + 1e-9), large),
+        ]
+        outputs: dict[Path, list[fuzz_diff.Value]] = {}
+
+        def evaluate(exe: Path, _: list[fuzz_diff.Line]) -> list[fuzz_diff.Value]:
+            return outputs[exe]
+
+        def references(
+            _spec: specs.Spec, args: list[accuracy.Args], _pool: ThreadPool
+        ) -> list[accuracy.Ref]:
+            return [[refs[a], None] for a in args]
+
+        with (
+            ThreadPool(1) as pool,
+            mock.patch.object(fuzz_diff, "evaluate", side_effect=evaluate),
+            mock.patch.object(domain_diff, "references", side_effect=references),
+            # (no alarm outside the main thread)
+            mock.patch.object(domain_diff, "signal"),
+        ):
+            for name, x, b, h, (flags, note) in cases:
+                with self.subTest(name=name, x=x, head=h):
+                    spec = specs.BY_NAME[name]
+                    outputs.update({base: [b], head: [h]})
+                    domains: list[list[accuracy.Args]] = [
+                        [] for _ in spec.domains[1:]
+                    ] + [[x]]
+                    result = domain_diff.compare(
+                        spec, domains, [base, head], pool, opts
+                    )
+                    self.assertEqual(result.rows[-1][-1], flags)
+                    self.assertTrue(result.flagged[0][1].endswith(f"\t{note}"))
+
+        # a zero chndtrinc root makes its series loop on NaN, until the deadline
+        for deadline in (0.0, time.monotonic() + 0.1):
+            with self.subTest(deadline=deadline):
+                task = ("chndtrinc", 1, (69.62, 2.0, 0.9999), 0.0, deadline)
+                self.assertTrue(math.isnan(domain_diff.backward(task)))
+
+        # an alarm right after arming or while disarming the timer, for the waived root
+        setitimer = signal.setitimer
+        task = ("ncfdtrinc", 1, x1, 1.8115756217198578, time.monotonic() + 10)
+        for arming in (True, False):
+
+            def alarm(which: int, seconds: float, *, arming: bool = arming) -> None:
+                setitimer(which, seconds)
+                if (seconds > 0) == arming:
+                    signal.raise_signal(signal.SIGALRM)
+
+            with (
+                self.subTest(arming=arming),
+                mock.patch.object(signal, "setitimer", side_effect=alarm),
+            ):
+                previous = signal.signal(signal.SIGALRM, signal.SIG_IGN)
+                try:
+                    r = domain_diff.backward(task)
+                    self.assertTrue(math.isnan(r) or r == domain_diff.backward(task))
+                    self.assertEqual(signal.getsignal(signal.SIGALRM), signal.SIG_IGN)
+                finally:
+                    signal.signal(signal.SIGALRM, previous)
+
+        # an alarm just before the previous handler is restored
+        install = signal.signal
+
+        def restore(
+            signum: int, handler: Callable[[int, FrameType | None], object]
+        ) -> object:
+            if handler is accuracy._alarm:
+                signal.raise_signal(signal.SIGALRM)
+            return install(signum, handler)
+
+        previous = install(signal.SIGALRM, accuracy._alarm)
+        try:
+            with (
+                self.subTest(restoring=True),
+                mock.patch.object(signal, "signal", side_effect=restore),
+            ):
+                r = domain_diff.backward(task)
+                self.assertTrue(math.isnan(r) or math.isfinite(r))
+            self.assertIs(signal.getsignal(signal.SIGALRM), accuracy._alarm)
+        finally:
+            install(signal.SIGALRM, previous)
 
     def test_unsupported_call_skips_only_its_domain(self) -> None:
         base, head = Path("base"), Path("head")
