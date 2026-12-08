@@ -2169,6 +2169,9 @@ fn nct_residual(t: f64, df: f64, nc: f64, p: f64) -> f64 {
     // Unlike in xsf, reflect the upper tail near p = 1.
     if 1.0 - p < SF_SWITCH {
         (1.0 - p) - nctdtr(df, -nc, -t)
+    } else if t < 0.0 && nc > 0.0 {
+        // Unlike in xsf, use `nctdtr` where the series of `cumtnc` cancels.
+        nctdtr(df, nc, t) - p
     } else {
         cumtnc(t, df, nc) - p
     }

@@ -959,6 +959,15 @@ fn test_nctdtridf() {
         [5000.0],
         rtol = 1e-12
     );
+    // the roots are from Arb
+    xsref::assert_cases(
+        |(p, nc, t)| xsf::nctdtridf(p, nc, t),
+        1e-12,
+        &[
+            ((1e-10, 6.0, -5.0), 0.557_081_392_262_103_4),
+            ((1e-30, 7.5, -6.5), 30.295_461_303_955_605),
+        ],
+    );
     assert!(xsf::nctdtridf(0.5, 1.0, 0.0).is_nan());
 }
 
