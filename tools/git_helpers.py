@@ -3,7 +3,7 @@
 import re
 import subprocess
 import tempfile
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
@@ -16,6 +16,9 @@ DIFF = (
     "--src-prefix=a/",
     "--dst-prefix=b/",
 )
+
+# the changes that `raw_changes` parses, with full blob IDs
+RAW = ("diff", "--raw", "-z", "--no-abbrev")
 
 
 def run_git(*args: str, check: bool = True) -> bytes:
@@ -38,6 +41,18 @@ def worktree(rev: str) -> Generator[str]:
             yield work
         finally:
             git("worktree", "remove", "--force", work)
+
+
+def raw_changes(raw: str) -> Iterator[tuple[str, str, str, str]]:
+    """`(old blob, new blob, status, path)` of the changes of a `git diff` with `RAW`"""
+    # `:mode mode old new status`, then the path, or the old and the new path of a rename
+    fields = iter(raw.split("\0")[:-1])
+    for info in fields:
+        *_, old, new, status = info.split()
+        path = next(fields)
+        if status[0] == "R":
+            path = next(fields)
+        yield old, new, status, path
 
 
 @dataclass(frozen=True)

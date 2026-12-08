@@ -39,7 +39,7 @@ from functools import cache
 from pathlib import Path
 from typing import NamedTuple
 
-from git_helpers import DIFF, Line, git, hunks
+from git_helpers import DIFF, RAW, Line, git, hunks, raw_changes
 from tables.xsft import (
     COMPUTED,
     CONVENTION,
@@ -447,24 +447,25 @@ def output_loosened(old: Output, new: Output) -> bool:
     return not (closes or (subset(n, o.rule) and disjoint(n, o.ref)))
 
 
-def check_tables(base: str, head: str, changed: list[tuple[str, str]]) -> list[Finding]:
-    """The findings of the changed xsref tables, as `(git status, path)`"""
+def check_tables(changed: list[tuple[str, str, str, str]]) -> list[Finding]:
+    """The findings of the changed xsref tables, as `(old blob, new blob, status, path)`"""
     out: list[Finding] = []
-    # a table whose bytes reappear in an added `.bin` was moved, not removed
+    # a table whose blob reappears as an added `.bin` was moved, not removed
     added = {
-        git("show", f"{head}:{name}")
-        for status, name in changed
+        new
+        for _, new, status, name in changed
         if status == "A" and name.endswith(".bin")
     }
-    for status, name in changed:
+    for old_blob, new_blob, status, name in changed:
         if status == "A" or not name.endswith(".bin"):
             continue
-        old_data = git("show", f"{base}:{name}")
         if status == "D":
-            if old_data not in added:
+            if old_blob not in added:
                 out.append(Finding(name, 1, "removed xsref table"))
             continue
-        old, new = parse_table(old_data), parse_table(git("show", f"{head}:{name}"))
+        old, new = (
+            parse_table(git("cat-file", "blob", b)) for b in (old_blob, new_blob)
+        )
         if missing := sum(k not in new for k in old):
             out.append(
                 Finding(name, 1, f"removed {plural(missing, 'row')} of an xsref table")
@@ -490,17 +491,10 @@ def find(base: str, head: str) -> list[Finding]:
     merge_base = git("merge-base", base, head).decode().strip()
     head = git("rev-parse", head).decode().strip()
     diff = git(*DIFF, "--text", "--no-renames", merge_base, head, "--", "*.rs")
-    # the status and the path of each change
-    fields = (
-        git(
-            "diff", "--name-status", "-z", "--no-renames", merge_base, head, "--", XSREF
-        )
-        .decode()
-        .split("\0")[:-1]
-    )
-    changed = list(zip(fields[::2], fields[1::2], strict=True))
+    raw = git(*RAW, "--no-renames", merge_base, head, "--", XSREF)
+    changed = list(raw_changes(raw.decode()))
     return check_code(diff.decode(errors="replace"), merge_base, head) + check_tables(
-        merge_base, head, changed
+        changed
     )
 
 
