@@ -2323,8 +2323,17 @@ fn test_hyp1f1_tricomi_bessel_tail() {
 
 #[test]
 fn test_hyp1f1_double_double_before_tricomi() {
-    // Arb. The plain series loses over half its digits and Tricomi errs by about 2e-13.
-    xsref::assert_cases(hyp1f1, f64::EPSILON, &[((-38.75, 7.5, 4.5), 1.545_243_543_761_355e-6)]);
+    // Arb. The plain series loses over half its digits and Tricomi errs by about 2e-13. In the
+    // others it cancels by 7e2 and 8e4, where Tricomi doesn't apply (in xsf: 115 and 6.7e3 eps).
+    xsref::assert_cases(
+        hyp1f1,
+        f64::EPSILON,
+        &[
+            ((-38.75, 7.5, 4.5), 1.545_243_543_761_355e-6),
+            ((-3.934, 16.45, 11.71), -0.011_656_329_865_903_165),
+            ((-10.32, 9.858, 5.121), 6.052_072_737_197_477e-4),
+        ],
+    );
 }
 
 #[test]
@@ -2532,7 +2541,8 @@ fn test_hyp1f1_positive_linear_kummer_overflow() {
 
 #[test]
 fn test_hyp1f1_neg_b_cancellation() {
-    // mpmath; in xsf these are 4.6e169, -0.0, and NaN
+    // mpmath (Arb for the last four); in xsf these are 4.6e169, -0.0, NaN, and the series errs by
+    // 3.8e-14, 1.2e-11, 3.4e-15 and 1.1e-12
     xsref::assert_cases(
         hyp1f1,
         1e-13,
@@ -2540,6 +2550,10 @@ fn test_hyp1f1_neg_b_cancellation() {
             ((500.5, -200.25, 5.5), 1.952_103_586_824_771_7e-6),
             ((99.7, -0.3, -800.0), 9.487_619_910_475_397e-140),
             ((340.5, -90.25, 140.5), -6.941_454_309_937_287e307),
+            ((-15.32, -6.937, 15.04), -911_218_394.050_303_9),
+            ((-47.9, -4.501, 1.166), 123.943_196_991_178_1),
+            ((7.1e-161, -5.06e-321, 7.1e-161), 0.003_603_751_052_585_134_7),
+            ((1e-160, -1e-320, 1e-160), -1.113_294_125_797_308_6e-5),
         ],
     );
 }

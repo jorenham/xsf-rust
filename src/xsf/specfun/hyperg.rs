@@ -58,6 +58,9 @@ const CCHG_BAND: core::ops::RangeInclusive<f64> = 2.0 * CENTERED_MIN_CANCELLATIO
 /// be slow there (e.g. a polynomial of degree `-a`)
 const NEG_B_MAX_A: f64 = 1e5;
 
+/// The relative error above which a series is replayed in double-double
+const REPLAY_TOL: f64 = 1e-13;
+
 /// The largest relative error bound that `chgm_neg_x_asymptotic` accepts (its bounds are at least
 /// 3x the actual errors, and up to about 100 eps for `|a|, |b| <= 100`)
 const NEG_X_ASYMPTOTIC_TOL: f64 = 128.0 * f64::EPSILON;
@@ -1675,11 +1678,30 @@ fn div_dd_one_correction<const RECIPROCAL: bool>(num: Dd, den: Dd) -> Dd {
     {
         return Dd::NAN;
     }
-    let (p, e) = two_prod(den.hi, q);
-    let r = (num.hi - p) + (num.lo - (e + den.lo * q));
+    let r = quotient_residual(num, den, q);
     let correction = if RECIPROCAL { r * inv } else { r / den.hi };
     let (hi, lo) = quick_two_sum(q, correction);
     Dd { hi, lo }
+}
+
+/// `num - den q`, to first order in the low parts
+fn quotient_residual(num: Dd, den: Dd, q: f64) -> f64 {
+    let (p, e) = two_prod(den.hi, q);
+    (num.hi - p) + (num.lo - (e + den.lo * q))
+}
+
+/// `|fl(uv)|` from which the residual of `two_prod(u, v)` is exact, as a multiple of
+/// `ulp(u) ulp(v) >= 2^-1074`
+const MIN_EXACT_PRODUCT: f64 = 4.0 * f64::MIN_POSITIVE / f64::EPSILON;
+
+/// `(a x, b n)` scaled by `2^106 = MIN_EXACT_PRODUCT / 2^-1074`, which takes nonzero products to
+/// at least `MIN_EXACT_PRODUCT`, if both are in `[MIN_EXACT_PRODUCT, MAX]`
+#[cold]
+fn scaled_ratio_parts(a: Dd, b: Dd, x: f64, n: f64) -> Option<(Dd, Dd)> {
+    let s = MIN_EXACT_PRODUCT / DENORM_MIN;
+    let (num, den) = (dd_quotient_product(a, x * s), dd_quotient_product(b, n * s));
+    let exact = |p: Dd| (MIN_EXACT_PRODUCT..=f64::MAX).contains(&p.hi.abs());
+    (exact(num) && exact(den)).then_some((num, den))
 }
 
 fn dd_quotient_product(a: Dd, b: f64) -> Dd {
@@ -1699,15 +1721,28 @@ fn chgm_sum_dd<const CERTIFY: bool>(
 ) -> Result<(Dd, f64), SumFailure> {
     debug_assert!(!CERTIFY || b.lo == 0.0);
     let next_term = |t: Dd, n: f64| {
-        let num = t * (a + n);
         if CERTIFY {
             let (hi, lo) = two_sum(b.hi, n);
             div_dd_one_correction::<true>(
-                dd_quotient_product(num, x),
+                dd_quotient_product(t * (a + n), x),
                 dd_quotient_product(Dd { hi, lo }, n + 1.0),
             )
         } else {
-            (num * x) / ((b + n) * (n + 1.0))
+            // The term ratio is off the dependency chain of the terms, with one quotient correction
+            // that the product can take unnormalized.
+            let (mut num, mut den) =
+                (dd_quotient_product(a + n, x), dd_quotient_product(b + n, n + 1.0));
+            // The product residual of `den` is exact (`b` for `n = 0`, and at least `2^-52` after
+            // for non-integer `b`), and so is that of `den q ~ num` if that of `num` is.
+            if num.hi.abs() < MIN_EXACT_PRODUCT && num.hi != 0.0 {
+                let Some(parts) = scaled_ratio_parts(a + n, b + n, x, n + 1.0) else {
+                    return Dd::NAN;
+                };
+                (num, den) = parts;
+            }
+            let q = num.hi / den.hi;
+            let lo = quotient_residual(num, den, q) / den.hi;
+            t * Dd { hi: q, lo }
         }
     };
     hyp1f1_sum_impl::<_, false, CERTIFY>(a.hi, b.hi, x, next_term, Dd::ONE, x0.min(0.0), None)
@@ -2008,18 +2043,20 @@ fn remainder_factor(s: f64, rho_0: f64, c_1: f64, z: f64) -> Option<f64> {
 /// `M(a, b, x)` for non-integer `b < 0` from the series, or else from `hyp1f1_neg_b`, or else from
 /// the series in double-double, if any loses at most half of its digits. If rounding `b - a` (for
 /// `x < 0`) errs by more than a rounding (see `rounding_ratio`), the series in double-double comes
-/// before `hyp1f1_neg_b`, which rounds it too, if its error bound is below `eps`. `hyp1f1_neg_b`
-/// is skipped for `|a| > NEG_B_MAX_A`, where `chgm` is often accurate (see
+/// before `hyp1f1_neg_b`, which rounds it too, if its error bound is below `eps`. So it does, and
+/// before the series, if the error bound of the series is over `REPLAY_TOL` (and at most 1), unless
+/// that bound is at most `sqrt(eps)` and the largest term, off by `4 eps` plus the error of
+/// rounding `b - a`, errs by at most `REPLAY_TOL` relative to the series.
+/// `hyp1f1_neg_b` is skipped for `|a| > NEG_B_MAX_A`, where `chgm` is often accurate (see
 /// `hyp1f1_neg_b_fallback`).
 fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
-    /// The series if it ends, with an error bound below `tol` relative to its value
+    /// The series if it ends and is finite, with its error bound relative to its value
     fn checked(
         x: f64,
         ends: bool,
-        tol: f64,
         ln_max: impl Fn() -> f64,
         series: impl Fn(f64) -> Option<(f64, f64)>,
-    ) -> Option<f64> {
+    ) -> Option<(f64, f64)> {
         let mut hg = if ends { series(x) } else { None };
         // if the partial sums overflow, `e^-s M` with `s = ceil(ln_max)` is summed instead (an
         // integer, as `exp` amplifies the rounding of a large argument), with the rounding error
@@ -2034,8 +2071,8 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
         // (with the error of an underflow in the last 4 steps of `hyp1f1_sum`, each by up to half
         // the smallest subnormal `MIN_POSITIVE eps`, as `err` underflows too)
         let underflow = 2.0 * f64::MIN_POSITIVE * f64::EPSILON;
-        hg.filter(|&(hg, err)| hg.is_finite() && err + underflow <= tol * hg.abs())
-            .map(|(hg, _)| mul_exp(hg, ln_scale) * d.exp())
+        hg.filter(|&(hg, _)| hg.is_finite())
+            .map(|(hg, err)| (mul_exp(hg, ln_scale) * d.exp(), (err + underflow) / hg.abs()))
     }
     let (ak, xk) = kummer_args(x, a, b);
     // whether the series can end with a finite sum, i.e. within `MAX_TERMS` (see `term_ratio`)
@@ -2047,7 +2084,6 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
     let series = |x0| {
         chgm_series(ak.hi, b, xk, x0).map(|(hg, err)| (hg, err + r / (4.0 * f64::EPSILON) * err))
     };
-    let small_rounding = r <= f64::EPSILON;
     // an estimate of `ln max_n |t_n|` for the terms `t_n` of `e^min(x, 0) M(ak, b, xk)`,
     // multiplying their factors until they shrink (as in `term_ratio`), as `|t_n| = e^ln_t t` with
     // `t` kept in `[1/SCALE, SCALE]`, and `t_max` the largest `t` since `ln_t` last changed
@@ -2073,10 +2109,18 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
         ln_max.max(ln_t + t_max.ln())
     });
     let neg_b = || hyp1f1_neg_b(a, b, x, |b| chgm(x, a, b));
-    checked(x, ends, SQRT_EPSILON, || *ln_max, series)
-        .or_else(|| checked(x, ends && !small_rounding, f64::EPSILON, || *ln_max, series_dd))
+    let sum = checked(x, ends, || *ln_max, series);
+    let dd = LazyCell::new(|| checked(x, ends, || *ln_max, series_dd));
+    let within = |hg: Option<(f64, f64)>, tol| hg.filter(|&(_, err)| err <= tol).map(|(hg, _)| hg);
+    let cancels = |hg: f64| (*ln_max - hg.abs().ln()).exp() * (4.0 * f64::EPSILON + r) > REPLAY_TOL;
+    let replay = r > f64::EPSILON || within(sum, 1.0).is_some();
+    let half_digits = within(sum, SQRT_EPSILON);
+    within(sum, REPLAY_TOL)
+        .or_else(|| half_digits.filter(|&hg| !cancels(hg)))
+        .or_else(|| replay.then(|| within(*dd, f64::EPSILON)).flatten())
+        .or(half_digits)
         .or_else(|| (a.abs() <= NEG_B_MAX_A).then(neg_b).flatten())
-        .or_else(|| checked(x, ends, SQRT_EPSILON, || *ln_max, series_dd))
+        .or_else(|| within(*dd, SQRT_EPSILON))
 }
 
 // Bessel batch length; fractional Laguerre traces consume terms up to its last slot.
@@ -2101,32 +2145,13 @@ fn tricomi_bessel_batch(b: f64, t: f64) -> Option<[C64; TRICOMI_BESSEL_BATCH as 
 /// 10.14.4), the rest after `B_n` is at most `3 p_n` times that maximum, and `sum |B_n| < 5`.
 /// `None` if `q > 1/2`, after 500 terms, if underflowing terms aren't negligible, or if the result
 /// isn't finite.
-/// For `x0 > 0`, a converged `series` is first retried in double-double.
-fn chgm_tricomi(
-    a: f64,
-    b: f64,
-    x: f64,
-    x0: f64,
-    correct_phase: bool,
-    series: Option<&KummerSum>,
-) -> Option<f64> {
+fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, correct_phase: bool) -> Option<f64> {
     let c = b - 2.0 * a;
     let w2 = x / (2.0 * c);
     let cw3 = c * w2 * w2.sqrt();
     let q = ((b + 3.0) * w2 + cw3) / 3.0;
     if !(q <= 0.5) {
         return None;
-    }
-    // Unlike in xsf, retry the power series in double-double before Tricomi for positive x.
-    // Estimate the hyp1f1_sum roundoff with its largest term weight n + 1 = terms + 1.
-    if x0 > 0.0
-        && series.is_some_and(|s| {
-            s.converged && 4.0 * f64::EPSILON * f64::from(s.terms + 1) * s.rs <= s.hg.abs()
-        })
-        && let Some((hg, _)) = chgm_series_dd(Dd::new(a), Dd::new(b), x, x0)
-            .filter(|&(hg, err)| hg.is_normal() && err <= f64::EPSILON * hg.abs())
-    {
-        return Some(hg);
     }
     let t = (2.0 * c * x).sqrt();
     let (t, dt) = if correct_phase {
@@ -2457,7 +2482,7 @@ fn chgm_fallback(
     sum: &KummerSum,
 ) -> Option<f64> {
     // Term roundoff scale of 4 eps and a 1e-13 relative error target.
-    const REPLAY_CANCELLATION: f64 = 1e-13 / (4.0 * f64::EPSILON);
+    const REPLAY_CANCELLATION: f64 = REPLAY_TOL / (4.0 * f64::EPSILON);
     const RECURRENCE_CANCELLATION: f64 = 1e5;
 
     // Unlike in xsf, finish a positive terminating series when the first
@@ -2496,9 +2521,20 @@ fn chgm_fallback(
     {
         return Some(hg);
     }
+    // Unlike in xsf, retry the power series in double-double before Tricomi for positive x.
+    // Estimate the hyp1f1_sum roundoff with its largest term weight n + 1 = terms + 1.
+    if cancellation > REPLAY_CANCELLATION
+        && x0 > 0.0
+        && sum.converged
+        && 4.0 * f64::EPSILON * f64::from(sum.terms + 1) * sum.rs <= sum.hg.abs()
+        && let Some((hg, _)) = chgm_series_dd(Dd::new(a), Dd::new(b), x, x0)
+            .filter(|&(hg, err)| hg.is_normal() && err <= f64::EPSILON * hg.abs())
+    {
+        return Some(hg);
+    }
     // Tricomi's expansion if the series cancels by over 1e3 or doesn't converge.
     if cancellation > 1e3
-        && let Some(hg) = chgm_tricomi(a, b, x, x0, false, Some(sum))
+        && let Some(hg) = chgm_tricomi(a, b, x, x0, false)
     {
         return Some(hg);
     }
@@ -2556,7 +2592,7 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
         && (0.5..=8.0).contains(&b)
         && -a * x > b
     {
-        chgm_tricomi(a, b, x, x, true, None)
+        chgm_tricomi(a, b, x, x, true)
     } else {
         None
     }
@@ -4258,7 +4294,9 @@ mod tests {
         let tiny = f64::MIN_POSITIVE;
         for (a, b, x, bits) in [
             // Residual underflow.
-            (1.0, 1.25 * tiny, -tiny, 0x3fc9_9999_9999_9998),
+            (1.0, 1.25 * tiny, -tiny, 0x3fc9_9999_9999_999a),
+            // At n = 1, the scaled numerator is still below the exact-product cutoff.
+            (1.0, 4e-162, -1e-162, 0x3fe8_0000_0000_0000),
             // Both paths use the same rounded exponential factor.
             (1e-17, -0.5, -51.0, 0x3ff0_0000_0000_0001),
             // Reject the fast sum near the convergence cutoff.
