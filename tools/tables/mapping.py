@@ -1547,19 +1547,20 @@ def _amos_not_j(a: tuple[float, ...]) -> bool:
     return nan or abs(v) <= AMOS_FNUL < x or max(abs(v), abs(x)) > 2**51
 
 
-# `ZUNHJ_GAMA` of `amos.rs`: the power series of `zeta / w2` in `w2 = 1 - (x / n)^2` of `unhj`
-AMOS_GAMA: Final = (
-    6.29960524947436582e-01, 2.51984209978974633e-01, 1.54790300415655846e-01,
-    1.10713062416159013e-01, 8.57309395527394825e-02, 6.97161316958684292e-02,
-    5.86085671893713576e-02, 5.04698873536310685e-02, 4.42600580689154809e-02,
-    3.93720661543509966e-02, 3.54283195924455368e-02, 3.21818857502098231e-02,
-    2.94646240791157679e-02, 2.71581677112934479e-02, 2.51768272973861779e-02,
-    2.34570755306078891e-02, 2.19508390134907203e-02, 2.06210828235646240e-02,
-    1.94388240897880846e-02, 1.83810633800683158e-02, 1.74293213231963172e-02,
-    1.65685837786612353e-02, 1.57865285987918445e-02, 1.50729501494095594e-02,
-    1.44193250839954639e-02, 1.38184805735341786e-02, 1.32643378994276568e-02,
-    1.27517121970498651e-02, 1.22761545318762767e-02, 1.18338262398482403e-02,
-)  # fmt: skip
+def _amos_gama() -> tuple[float, ...]:
+    """The 30 terms of `ZUNHJ_GAMA` in `amos.rs`: the power series of `zeta / w2` in
+    `w2 = 1 - (x / n)^2` of `unhj`, (sum_k 3 w2^k / (2 (2k + 3)))^(2/3)."""
+    cap, flint.ctx.cap = flint.ctx.cap, 30
+    try:
+        with flint.ctx.workprec(128):
+            terms = [flint.arb(3) / (4 * k + 6) for k in range(flint.ctx.cap)]
+            series = flint.arb_series(terms) ** (flint.arb(2) / 3)
+    finally:
+        flint.ctx.cap = cap
+    return tuple(map(float, series.coeffs()))
+
+
+AMOS_GAMA: Final = _amos_gama()
 
 
 def _amos_airy_arg(x: float, n: float) -> tuple[float, float]:
