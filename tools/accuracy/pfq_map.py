@@ -1,10 +1,12 @@
-"""Plot where `hyppfq` returns `None`, and its accuracy elsewhere, for p <= 4 and q <= 3.
+"""Plot where `hyppfq` returns `None`, and its accuracy elsewhere, for p <= 4 and q <= 3, and for
+p = q + 1 with 4 <= q <= 7.
 
 Usage (from the repository root; or `just pfq-map`):
 
     uv run --project tools tools/accuracy/pfq_map.py [--no-cache] [--jobs N] [--per-bin N]
 
-Writes `docs/img/hyppfq-error.svg` and `docs/img/hyppfq-none.svg`, with a panel per p and q.
+Writes `docs/img/hyppfq-error.svg` and `docs/img/hyppfq-none.svg`, with a panel per p and q, and a
+last row of panels for the larger p = q + 1.
 Each panel bins random inputs by z (on a signed log scale) and by the scale s of the parameters,
 which are uniform in [-s, s]. Their `-int` variants are the same for p >= 2, but with
 a_2 = a_1 + k, for a random integer k in [-3, 3]. The references are those of `specs.py`, cached
@@ -28,6 +30,11 @@ from matplotlib.patches import Patch
 
 import accuracy
 
+P_MAX: Final = 4
+Q_MAX: Final = 3
+# the q of the last row, of p = q + 1, as many as the columns of the grid above it
+DIAGONAL_QS: Final = range(Q_MAX + 1, 2 * (Q_MAX + 1))
+
 # the spec (and so the reference) of each p and q
 SPECS: Final = {
     (0, 0): "hyp0f0",
@@ -41,10 +48,10 @@ SPECS: Final = {
     (1, 2): "hyp1f2",
     (2, 2): "hyp2f2",
     (3, 2): "hyp3f2",
-    **{(p, 3): f"hyppfq#{p}f3" for p in range(5)},
+    **{(p, Q_MAX): f"hyppfq#{p}f{Q_MAX}" for p in range(P_MAX + 1)},
+    # (`specs.r_hyppfq` takes any p = q + 1, but not every such p has its own spec)
+    **{(q + 1, q): "hyppfq#8f7" for q in DIAGONAL_QS},
 }
-P_MAX: Final = 4
-Q_MAX: Final = 3
 
 # |z| in [10^Z_MIN, 10^Z_MAX], in Z_BINS bins on each side of 0; x = sign(z) (log10|z| - Z_MIN)
 Z_MIN: Final = -3
@@ -142,19 +149,19 @@ def grids(
 
 def plot(
     panels: dict[tuple[int, int], Panel],
-    ps: range,
+    rows: list[list[tuple[int, int]]],
     none: bool,
     title: str,
     path: Path,
     levels: list[float],
 ) -> None:
-    """A panel per p in `ps` (rows) and q (columns): the share of `None`, or the gmean of the error.
+    """A panel per p and q in `rows`: the share of `None`, or the gmean of the error.
     A bin without inputs is blank: there it is complex. The narrow columns at the right are the
     single points z = -1 and z = 1, for p = q + 1; the rest of that space is hatched."""
     fig, axes = plt.subplots(
-        len(ps),
+        len(rows),
         Q_MAX + 1,
-        figsize=(12, 2.4 * len(ps)),
+        figsize=(12, 2.4 * len(rows)),
         sharex=True,
         sharey=True,
         layout="constrained",
@@ -178,8 +185,8 @@ def plot(
         ),
     ]
     im = None
-    for (row, q), ax in np.ndenumerate(axes):
-        p = ps[row]
+    for (row, col), ax in np.ndenumerate(axes):
+        p, q = rows[row][col]
         ax.set_title(f"{p}F{q}")
         if (p, q) not in panels:
             # (unless it is a polynomial)
@@ -265,16 +272,13 @@ def main() -> None:
     ap.add_argument("--per-bin", type=int, default=4, help="random inputs per bin")
     opts = ap.parse_args()
     mp.mp.dps = 30
-    # the figure pairs: with a_2 = a_1 + k or not, the file and title suffixes, and the rows p
-    figures = [
-        (False, "", "", range(P_MAX + 1)),
-        (True, "-int", ", $a_2 = a_1 + k$", range(2, P_MAX + 1)),
-    ]
+    # the figure pairs: with a_2 = a_1 + k or not, the file and title suffixes, and the least p
+    figures = [(False, "", "", 0), (True, "-int", ", $a_2 = a_1 + k$", 2)]
     pts = {
         (pq, int_diff): inputs(*pq, opts.per_bin, int_diff)
-        for int_diff, *_, ps in figures
+        for int_diff, *_, p_min in figures
         for pq in SPECS
-        if pq[0] in ps
+        if pq[0] >= p_min
     }
     lines = [(f"hyppfq{p}", args) for ((p, _), _), xs in pts.items() for *_, args in xs]
     ys = iter(accuracy.run_dump([*accuracy.build_rust(), "xsf"], lines))
@@ -298,11 +302,13 @@ def main() -> None:
     while levels[-1] < top:
         levels.append(4 * levels[-1])
     plt.rcParams["svg.hashsalt"] = "hyppfq"
-    for int_diff, suffix, title, ps in figures:
+    for int_diff, suffix, title, p_min in figures:
         sub = {pq: v for (pq, i), v in panels.items() if i == int_diff}
+        rows = [[(p, q) for q in range(Q_MAX + 1)] for p in range(p_min, P_MAX + 1)]
+        rows.append([(q + 1, q) for q in DIAGONAL_QS])
         for none, name in [(False, "error"), (True, "none")]:
             path = accuracy.ROOT / "docs" / "img" / f"hyppfq-{name}{suffix}.svg"
-            plot(sub, ps, none, title, path, levels)
+            plot(sub, rows, none, title, path, levels)
 
 
 if __name__ == "__main__":
