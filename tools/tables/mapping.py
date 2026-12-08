@@ -636,19 +636,27 @@ def _ndtr_arb(x: flint.arb) -> flint.arb:
     return q if x <= 0 else 1 - q
 
 
-def _complex_erf(x: mp.mpf, y: mp.mpf) -> mp.mpc:
-    if y == 0:
-        return mp.mpc(mp.erf(x), 0)
+def _complex_erf(x: mp.mpf, y: mp.mpf, complement: bool = False) -> mp.mpc:
+    """erf(x + iy), or with `complement`, erfc(x + iy)."""
     extra = 2 * specs.xd(x, y)
-    if x == 0:
-        with specs.wdps(extra):
-            return mp.mpc(0, mp.erfi(y))
-    # Reflected erfc can lose digits in the smaller component near either axis.
-    extra += max(0, -math.floor(math.log10(min(abs(float(x)), abs(float(y))))))
+    if x != 0 and y != 0:
+        # Reflected erfc can lose digits in the smaller component near either axis.
+        extra += max(0, -math.floor(math.log10(min(abs(float(x)), abs(float(y))))))
     with specs.wdps(extra):
+        if y == 0:
+            return mp.mpc((mp.erfc if complement else mp.erf)(x), 0)
+        if x == 0:
+            w = mp.mpc(0, mp.erfi(y))
+            return 1 - w if complement else w
         sign = mp.sign(x)
         tail = mp.erfc(mp.mpc(abs(x), sign * y))
+        if complement:
+            return tail if x > 0 else 2 - tail
         return mp.mpc(sign * (1 - tail.real), -sign * tail.imag)
+
+
+def _complex_erfc(x: mp.mpf, y: mp.mpf) -> mp.mpc:
+    return _complex_erf(x, y, complement=True)
 
 
 def _complex_erfi(x: mp.mpf, y: mp.mpf) -> mp.mpc:
@@ -656,17 +664,24 @@ def _complex_erfi(x: mp.mpf, y: mp.mpf) -> mp.mpc:
     return mp.mpc(w.imag, -w.real)
 
 
-def _complex_erf_arb(z: flint.acb) -> flint.acb:
+def _complex_erf_arb(z: flint.acb, complement: bool = False) -> flint.acb:
+    """erf(z), or with `complement`, erfc(z)."""
     x, y = z.real, z.imag
     ex, ey = (math.frexp(float(t))[1] for t in (x, y))
     with flint.ctx.extraprec(2 * max(ex, ey, 0) + max(-ex, -ey, 0)):
         if y.is_zero():
-            return flint.acb(x.erf(), 0)
+            return flint.acb(x.erfc() if complement else x.erf(), 0)
         if x.is_zero():
-            return flint.acb(0, y.erfi())
-        if x > 0:
-            return 1 - z.erfc()
-        return (-z).erfc() - 1
+            w = flint.acb(0, y.erfi())
+            return 1 - w if complement else w
+        tail = z.erfc() if x > 0 else (-z).erfc()
+        if complement:
+            return tail if x > 0 else 2 - tail
+        return 1 - tail if x > 0 else tail - 1
+
+
+def _complex_erfc_arb(z: flint.acb) -> flint.acb:
+    return _complex_erf_arb(z, complement=True)
 
 
 def _complex_erfi_arb(z: flint.acb) -> flint.acb:
@@ -683,37 +698,8 @@ def _erfcx_arb[B: (flint.arb, flint.acb)](x: B) -> B:
     return x.erfc() * (x * x).exp()
 
 
-def _complex_erfc(x: mp.mpf, y: mp.mpf) -> mp.mpc:
-    extra = 2 * specs.xd(x, y)
-    if x != 0 and y != 0:
-        extra += max(0, -math.floor(math.log10(min(abs(float(x)), abs(float(y))))))
-    with specs.wdps(extra):
-        if y == 0:
-            return mp.mpc(mp.erfc(x), 0)
-        if x == 0:
-            return mp.mpc(1, -mp.erfi(y))
-        if x > 0:
-            return mp.erfc(mp.mpc(x, y))
-        tail = mp.erfc(mp.mpc(-x, -y))
-        return mp.mpc(2 - tail.real, -tail.imag)
-
-
-def _complex_erfc_arb(z: flint.acb) -> flint.acb:
-    x, y = z.real, z.imag
-    ex, ey = (math.frexp(float(t))[1] for t in (x, y))
-    with flint.ctx.extraprec(2 * max(ex, ey, 0) + max(-ex, -ey, 0)):
-        if y.is_zero():
-            return flint.acb(x.erfc(), 0)
-        if x.is_zero():
-            return flint.acb(1, -y.erfi())
-        return z.erfc() if x > 0 else 2 - (-z).erfc()
-
-
 def _complex_erfc_overflow(a: tuple[float, ...]) -> bool:
-    x, y = a
-    return x != 0 and (
-        (y - x) * (x + y) > LOG_MAX or abs(x) == abs(y) and math.isinf((-2 * x) * y)
-    )
+    return a[0] != 0 and _complex_erf_overflow(a)
 
 
 def _dawsn_arb[B: (flint.arb, flint.acb)](x: B) -> B:
