@@ -1494,10 +1494,7 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
             } else {
                 (cy.im - j * a.im) / b.im
             };
-            let value = h(j, y);
-            if value.is_finite() {
-                return value;
-            }
+            return h(j, y);
         }
         return cy;
     };
