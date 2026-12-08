@@ -535,7 +535,7 @@ fn test_ellipj_complex_real_axis() {
             let (sn, cn, dn, am) = xsf::ellipj(Complex64::new(x, 0.0), m);
             let got = [sn, cn, dn, am];
             assert!(got.iter().all(|z| z.re.is_finite()));
-            xsref::np_assert_allclose!(got.map(|z| z.re), [s, c, d, a], rtol = 5e-14);
+            xsref::assert_close(got.map(|z| z.re), [s, c, d, a], 5e-14, (x, m));
             assert_eq!(got.map(|z| z.im), [0.0; 4]);
         }
     }

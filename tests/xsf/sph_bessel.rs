@@ -102,6 +102,12 @@ fn test_sph_bessel_complex_real_overflow() {
     assert_eq!(xsf::sph_bessel_k_prime(1, c(1e-300, 0.0)), c(-inf, 0.0));
 }
 
+/// The real and imaginary parts, where the sign of a zero part is ignored
+fn parts([a, b, c, d]: [num_complex::Complex64; 4]) -> [f64; 8] {
+    // `-0.0 + 0.0` is `+0.0`
+    [a.re, a.im, b.re, b.im, c.re, c.im, d.re, d.im].map(|x| x + 0.0)
+}
+
 /// Where AMOS overflows (#1652): each part is infinite with the sign of the exact one, or close to
 /// it (exact: the upward recurrence in mpmath), or NaN as from AMOS where that doesn't apply
 #[test]
@@ -178,7 +184,6 @@ fn test_sph_bessel_complex_overflow() {
             ],
         ),
     ];
-    let parts = |w: [num_complex::Complex64; 4]| w.map(|w| [w.re, w.im]);
     for (n, z, expected) in cases {
         let actual = [
             xsf::sph_bessel_y(n, z),
@@ -186,8 +191,7 @@ fn test_sph_bessel_complex_overflow() {
             xsf::sph_bessel_k(n, z),
             xsf::sph_bessel_k_prime(n, z),
         ];
-        let (actual, expected) = (parts(actual), parts(expected));
-        xsref::np_assert_allclose!(actual.as_flattened(), expected.as_flattened(), rtol = 1e-13);
+        xsref::assert_close(parts(actual), parts(expected), 1e-13, (n, z));
     }
 
     // `exp(-x)` overflows, and `Re y_0` (`8.6761e289`, `3.4704e294` and `1.7493e308`, just below

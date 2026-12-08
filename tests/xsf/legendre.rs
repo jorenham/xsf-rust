@@ -763,24 +763,23 @@ fn test_assoc_legendre_q_all_negative_order() {
 
 #[test]
 fn test_assoc_legendre_q_all_zero_bounds() {
-    macro_rules! check {
-        ($z:expr) => {
-            let (qm, qd) = xsf::assoc_legendre_q_all(1, 1, $z);
-            for (n, m) in [(0, 0), (0, 1), (1, 0)] {
-                let (q, dq) = xsf::assoc_legendre_q_all(n, m, $z);
-                for (table, full) in [(q, &qm), (dq, &qd)] {
-                    assert_eq!(table.shape(), (n + 1, m + 1));
-                    let full_rows = full.as_ref().chunks_exact(full.shape().1);
-                    let expected = full_rows.take(n + 1).flat_map(|row| &row[..=m]);
-                    assert!(table.as_ref().iter().eq(expected), "n = {n}, m = {m}");
-                }
+    type Tables<T> = (xsf::LegendreTable<T>, xsf::LegendreTable<T>);
+    fn check<T: PartialEq>(q_all: impl Fn(usize, usize) -> Tables<T>) {
+        let (qm, qd) = q_all(1, 1);
+        for (n, m) in [(0, 0), (0, 1), (1, 0)] {
+            let (q, dq) = q_all(n, m);
+            for (table, full) in [(q, &qm), (dq, &qd)] {
+                assert_eq!(table.shape(), (n + 1, m + 1));
+                let full_rows = full.as_ref().chunks_exact(full.shape().1);
+                let expected = full_rows.take(n + 1).flat_map(|row| &row[..=m]);
+                assert!(table.as_ref().iter().eq(expected), "n = {n}, m = {m}");
             }
-        };
+        }
     }
-    check!(1.5);
-    check!(0.5);
-    check!(c64(1.5, 0.0));
-    check!(c64(0.3, 0.4));
+    check(|n, m| xsf::assoc_legendre_q_all(n, m, 1.5));
+    check(|n, m| xsf::assoc_legendre_q_all(n, m, 0.5));
+    check(|n, m| xsf::assoc_legendre_q_all(n, m, c64(1.5, 0.0)));
+    check(|n, m| xsf::assoc_legendre_q_all(n, m, c64(0.3, 0.4)));
 }
 
 #[test]
@@ -1823,7 +1822,8 @@ fn test_assoc_legendre_q_all_near_minus_one() {
             .zip(cqm.as_ref().iter().chain(cqd.as_ref()))
         {
             // not bit-identical, since only the real `Q_0` uses `ln_1p`
-            assert!((q - cq.re).abs() <= 1e-15 * q.abs(), "{q} != {}", cq.re);
+            assert!(q.is_finite(), "{x}: {q}");
+            xsref::assert_close(cq.re, q, 9e-16, x);
         }
     }
     // mpmath: legenq(2, 1, -1.05, type=3) = 2.211389887900321167... (with the opposite sign)
