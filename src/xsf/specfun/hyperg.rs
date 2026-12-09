@@ -793,26 +793,23 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 let p2 = (cg2 - cg1 + z).exp() * z.powf(a - b);
                 chg = p1 * cs1 + p2 * cs2;
                 if original_a > 0.0 && original_a < b && b >= f64::MIN_POSITIVE / EPSILON_SQ {
-                    let last = f64::from(ASYMPTOTIC_TERMS);
-                    let next = last + 1.0;
-                    let denominator = next * r;
-                    let omitted = || {
-                        (p1 * cr1).norm() * ((a + last) * (a - b + next)).abs()
-                            + (p2 * cr2).norm() * ((b - a + last) * (next - a)).abs()
-                    };
-                    // Unlike in xsf, retry the defining series near the asymptotic cutoff
-                    // when the first omitted terms are appreciable.
+                    let (last, next) =
+                        (f64::from(ASYMPTOTIC_TERMS), f64::from(ASYMPTOTIC_TERMS + 1));
+                    // the first omitted terms, times `next r`
+                    let omitted = (p1 * cr1).norm() * ((a + last) * (a - b + next)).abs()
+                        + (p2 * cr2).norm() * ((b - a + last) * (next - a)).abs();
                     if r < CCHG_ASYMPTOTIC_MIN_RADIUS {
+                        // Unlike in xsf, retry the defining series when the first omitted terms
+                        // are appreciable.
                         let scale = if y == 0.0 {
                             chg.re.abs()
                         } else {
                             chg.re.abs().min(chg.im.abs())
                         };
-                        retry_series |= !(omitted() <= denominator * f64::EPSILON * scale);
-                    } else if reflected && nl == 0 && !band {
-                        // The asymptotic branch rules out b > r, so band implies laguerre here.
-                        // Unlike in xsf, try Taylor expansion about Re z past the cutoff.
-                        let error = omitted() / denominator;
+                        retry_series |= !(omitted <= next * r * f64::EPSILON * scale);
+                    } else if reflected && nl == 0 && !(band && laguerre) {
+                        // Unlike in xsf, try Taylor expansion about Re z.
+                        let error = omitted / (next * r);
                         if let Some(s) = cchg_im_taylor(original_a, b, original_z, error, chg) {
                             return s;
                         }
@@ -1490,8 +1487,9 @@ impl Term for Dd {
     }
 }
 
-/// `M(a, b, z)` from `asymptotic e^z`, with each component replaced by the Taylor expansion about
-/// `Re z` where the two differ by more than twice its error bound. `None` if the expansion does not
+/// `M(a, b, z)` for `0 < a < b` and `Re z < 0` from `asymptotic ≈ M(b - a, b, -z)` with an error
+/// estimate, replacing each component of `asymptotic e^z` by the Taylor expansion about `Re z`
+/// where the two differ by more than twice its error estimate. `None` if the expansion does not
 /// apply or the result is not finite.
 fn cchg_im_taylor(a: f64, b: f64, z: C64, asymptotic_error: f64, asymptotic: C64) -> Option<C64> {
     // DLMF 13.3.16 and 13.2.39 give e^-x Σ_k (i y)^k (a)_k / (k! (b)_k) F_k,
@@ -1523,9 +1521,10 @@ fn cchg_im_taylor(a: f64, b: f64, z: C64, asymptotic_error: f64, asymptotic: C64
 
     // Seed F_{K+1} and F_K - F_{K+1} = Σ n t_n / (b + K) from the terms t_n of F_{K+1}.
     // Beyond 2x both term ratios are below 1/2, bounding the tails by t_n and n t_n.
+    let b_next = b + (last + 1.0);
     let (mut t, mut f_next, mut sum_nt, mut n) = (1.0, 1.0, 0.0, 0.0);
     while n < min_terms || n * t > MACHEP * sum_nt {
-        t *= (c + n) * x / ((b + (last + 1.0) + n) * (n + 1.0));
+        t *= (c + n) * x / ((b_next + n) * (n + 1.0));
         n += 1.0;
         f_next += t;
         sum_nt += n * t;
@@ -1547,22 +1546,18 @@ fn cchg_im_taylor(a: f64, b: f64, z: C64, asymptotic_error: f64, asymptotic: C64
         mass = c64(f + w * (y2 * mass.im), w * mass.re);
         tail *= abs_y * w;
     }
-    let (scale, reflected) = (z.re.exp(), asymptotic * z.exp());
+    let (scale, old) = (z.re.exp(), asymptotic * z.exp());
     let rel_roundoff = roundoff(n, last);
     let refine = |value: f64, mass: f64, old: f64| {
         let value = value * scale;
         let error = (rel_roundoff * mass + tail) * scale;
-        // A difference above twice the Taylor error puts the old value farther from the truth.
         if (value - old).abs() > 2.0 * error {
             value
         } else {
             old
         }
     };
-    let result = c64(
-        refine(sum.re, mass.re, reflected.re),
-        refine(y * sum.im, abs_y * mass.im, reflected.im),
-    );
+    let result = c64(refine(sum.re, mass.re, old.re), refine(y * sum.im, abs_y * mass.im, old.im));
     result.is_finite().then_some(result)
 }
 

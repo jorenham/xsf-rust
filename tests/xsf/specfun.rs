@@ -1541,15 +1541,7 @@ fn test_hyp1f1_complex_asymptotic_transition() {
         )],
     );
     assert_eq!(near_axis_value.re, xsf::hyp1f1(0.1, 1.0, c64(25.0, 0.0)).re);
-    assert_eq!(
-        xsf::hyp1f1(1.0, 4.0 + 1e-6, c64(0.2, 31.9)),
-        c64(0.005_200_563_837_676_319, 0.094_127_154_061_982_56)
-    );
-}
-
-#[test]
-fn test_hyp1f1_complex_asymptotic_retry_guards() {
-    // Neither parameter pair qualifies for a retry near the cutoff.
+    // a <= 0 and tiny b skip the series retry near the cutoff.
     xsref::assert_cases(
         |input| hyp1f1_complex(input).re,
         2e-11,
@@ -1558,14 +1550,9 @@ fn test_hyp1f1_complex_asymptotic_retry_guards() {
             ((5e-281, 1e-280, c64(-25.0, 0.0)), 0.500_000_000_006_944),
         ],
     );
-    // An unsuccessful Laguerre trial in the band leaves the band fallback in charge.
-    xsref::assert_cases(
-        hyp1f1_parts,
-        2e-15,
-        &[(
-            (1.5, 2.0, c64(-0.001, 200.0)),
-            [-0.021_808_093_423_126_257, -0.076_567_239_926_318_92],
-        )],
+    assert_eq!(
+        xsf::hyp1f1(1.0, 4.0 + 1e-6, c64(0.2, 31.9)),
+        c64(0.005_200_563_837_676_319, 0.094_127_154_061_982_56)
     );
 }
 
@@ -1772,6 +1759,11 @@ fn test_hyp1f1_complex_imaginary_band() {
             (
                 (2.0, 5000.0, c64(2e4, 1.2e5)),
                 c64(-0.001_655_781_427_166_333_2, -0.000_420_603_136_810_576_9),
+            ),
+            // a failed Laguerre trial
+            (
+                (1.5, 2.0, c64(-0.001, 200.0)),
+                c64(-0.021_808_093_423_126_257, -0.076_567_239_926_318_92),
             ),
         ],
     );
