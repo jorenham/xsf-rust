@@ -1913,6 +1913,29 @@ fn test_eval_gegenbauer_negative_alpha() {
         1e-14,
         &[((3, -0.3, 0.5), 0.1505), ((4, -0.25, 2.0), -7.093_75)],
     );
+    // Arb, also below alpha = -1/2
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        2e-14,
+        &[
+            ((87, -14.6, 0.9675), 1.260_224_868_526_758_4e-22),
+            ((87, -14.6, -0.9675), -1.260_224_868_526_758_4e-22),
+            ((50, -17.12, 1.753), 325_704_806.705_173_2),
+            ((80, -14.6, -0.999), 7.306_368_417_955_701e-25),
+            ((120, -50.7, 0.25), -1.366_880_798_905_315_4e-13),
+            ((50, (-0.5_f64).next_down(), 1.5), -5.869_305_332_220_072e17),
+            ((2, -88.75, 1.0), 15_664.375),
+        ],
+    );
+    // Arb, at a fractional degree where n + 2 alpha - 1 rounds to a negative integer
+    let args = (43.75_f64.next_up().next_up(), -85.875, 1.0);
+    let actual = eval_gegenbauer(args.0, args.1, args.2);
+    assert_close(actual, 2.349_254_534_905_225_4e54, 5e-14, args);
+    // mpmath recurrence at 30 and 45 digits, beyond the degrees of the 2F1
+    let args = (1_048_576, -0.75, 0.5);
+    assert_close(eval_gegenbauer(args.0, args.1, args.2), 2.372_891_205_036_283e-12, 1e-12, args);
+    // C_n^(-m)(x) = 0 for integer m and n > 2m (exact)
+    assert_eq!(eval_gegenbauer(6, -2.0, 0.3), 0.0);
     // C_1^alpha(x) = 2 alpha x, also where binom(2 alpha, 1) = 0
     assert_close(eval_gegenbauer(1_i32, -0.5, -0.3), 0.3, 0.0, (1_i32, -0.5, -0.3));
 }

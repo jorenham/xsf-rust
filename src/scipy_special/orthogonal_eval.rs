@@ -2111,7 +2111,11 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     {
         return Z::from(eval_gegenbauer_l(n as i64, alpha, x));
     }
+    gegenbauer_from_hyp2f1(n, alpha, z)
+}
 
+/// `gegenbauer` without the recurrence for integer degrees and real x
+fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     // Unlike in xsf, complex x with n = α = 0 gives 0, like `eval_gegenbauer_l`, instead
     // of the NaN of the Gamma ratio below (inf / inf).
     if n == 0.0 && alpha == 0.0 && !z.is_nan() {
@@ -2138,9 +2142,14 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
             1.0 / n / beta
         }
     } else {
-        let d = crate::gamma(b) / crate::gamma(1.0 + n) / crate::gamma(alpha2);
-        // Unlike in xsf, fall back to the equivalent binomial if a Gamma function overflows.
-        if !d.is_finite() || (1.0 + n).max(alpha2) >= MAXGAM {
+        let gamma_alpha2 = crate::gamma(alpha2);
+        let d = crate::gamma(b) / crate::gamma(1.0 + n) / gamma_alpha2;
+        // Unlike in xsf, fall back to the equivalent binomial if a Gamma function overflows,
+        // or if Gamma(2 α), the least of them for integer n >= 0, underflows.
+        if !d.is_finite()
+            || (1.0 + n).max(alpha2) >= MAXGAM
+            || (n >= 0.0 && n.fract() == 0.0 && gamma_alpha2.abs() < f64::MIN_POSITIVE)
+        {
             xsf_binom(b - 1.0, n)
         } else {
             d
@@ -2167,6 +2176,7 @@ fn gegenbauer_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
         || !alpha.is_finite()
         || (alpha / degree).abs() < GEGENBAUER_LINEAR_SCALE_RATIO
         || gegenbauer_rounds_to_pole(degree, alpha)
+        || alpha < -0.5
     {
         map_points(points.as_mut(), scalar);
         return;
@@ -2246,8 +2256,18 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
     }
 
     // Unlike in xsf, cancel the common zero in the recurrence and normalization on |x| <= 1.
-    if x <= 1.0 && gegenbauer_rounds_to_pole(n as f64, alpha) {
+    // Also for -3/4 < α < -1/2, where the next denominator 2 + 2α exceeds |1 + 2α|, twice the
+    // c = α + 1/2 that the 2F1 below divides by.
+    if x <= 1.0 && (gegenbauer_rounds_to_pole(n as f64, alpha) || (-0.75 < alpha && alpha < -0.5)) {
         return sign * gegenbauer_near_minus_half(n, alpha, x);
+    }
+    // Unlike in xsf, use the 2F1 for α < -1/2 unless it is NaN, as the recurrence denominators
+    // k + 2α start negative there and can amplify rounding errors.
+    if alpha < -0.5 {
+        let y = gegenbauer_from_hyp2f1(n as f64, alpha, x);
+        if !y.is_nan() {
+            return sign * y;
+        }
     }
     let p = gegenbauer_hyp2f1_l(n, alpha, x);
     let n = n as f64;
