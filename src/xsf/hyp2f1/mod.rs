@@ -3552,21 +3552,21 @@ fn hyp2f1_transform2_near_integer(
 /// as their estimates are rough: an empirical choice
 const TRANSFORM2_PAIRED_MARGIN: f64 = 1.25;
 
-/// The `unpaired` sum and its cancellation, or, if that loses more than HYP2F1_EPS, the `paired`
-/// sum and its full cancellation if its comparable one is clearly less and keeps some digits
+/// If the `unpaired` sum loses more than HYP2F1_EPS, the `paired` sum and its full cancellation
+/// if its comparable one is clearly less and keeps some digits
 fn hyp2f1_transform2_pick(
     unpaired: Cancelled,
     paired: impl FnOnce() -> Option<(Cancelled, f64)>,
-) -> Cancelled {
-    if !unpaired.is_lossy() {
-        return unpaired;
-    }
-    paired()
+) -> Option<Cancelled> {
+    unpaired
+        .is_lossy()
+        .then(paired)
+        .flatten()
         .filter(|(paired, _)| {
             let lost = paired.cancellation;
             TRANSFORM2_PAIRED_MARGIN * lost < unpaired.cancellation && lost * f64::EPSILON < 1.0
         })
-        .map_or(unpaired, |(paired, full)| Cancelled {
+        .map(|(paired, full)| Cancelled {
             cancellation: full,
             ..paired
         })
@@ -3816,8 +3816,14 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     }
     let (unpaired, regrowth_error, end) = sum;
     // Unlike in xsf, try pole pairing when the unpaired sum is lossy.
-    let mut series = hyp2f1_transform2_pick(unpaired, || {
+    let paired = hyp2f1_transform2_pick(unpaired, || {
         hyp2f1_transform2_near_integer((a, c - a), (b, c - b), Dd::new(a) - b, c, z)
+    });
+    let mut series = paired.unwrap_or(unpaired);
+    // The estimated error of the unpaired sum, or of the earlier one it kept, while it is retained
+    let mut unpaired_error = paired.is_none().then(|| match end {
+        SumEnd::Early(early) => Estimate::from(early).error,
+        _ => Estimate::from(unpaired).error + regrowth_error,
     });
     let euler_paired = || hyp2f1_transform2_near_integer((ca, a), (cb, b), Dd::new(b) - a, c, z);
     if euler {
@@ -3836,13 +3842,18 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         let g = hyp2f1_transform2_euler_generator(a, b, c, w, factors);
         let regrowth = ([[ca, 1.0 - a, b - a + 1.0], [cb, 1.0 - b, a - b + 1.0]], w.norm());
         let euler_series = series_eval_pairs(g, near, Some(regrowth)).0;
-        let euler_series = hyp2f1_transform2_pick(euler_series, euler_paired);
-        if euler_series.cancellation < series.cancellation {
-            series = times_euler_power(a, b, c, z, euler_series).unwrap_or(series);
+        let euler_series =
+            hyp2f1_transform2_pick(euler_series, euler_paired).unwrap_or(euler_series);
+        if euler_series.cancellation < series.cancellation
+            && let Some(euler_series) = times_euler_power(a, b, c, z, euler_series)
+        {
+            series = euler_series;
+            unpaired_error = None;
         }
     }
     // Unlike in xsf, compare with a Pfaff transform in a negative upper parameter.
     let pfaff = hyp2f1_pfaff_negative_retry(a, b, c, z, series);
+    unpaired_error = unpaired_error.filter(|_| pfaff.is_none());
     let (series, estimate) = match pfaff {
         Some(p) => (p, p.into()),
         // For c < 0, allow a skip only within the existing continuation roundoff budget.
@@ -3883,11 +3894,14 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
                 _ => f,
             });
         match continued {
-            Some(sum) => (sum, series),
+            Some(sum) => {
+                unpaired_error = None;
+                (sum, series)
+            },
             None if euler => (series.into(), series),
             None => {
                 // Unlike in xsf, compare with paired Euler including rounding of its power.
-                let kept = hyp2f1_transform2_pick(series, || {
+                let paired = hyp2f1_transform2_pick(series, || {
                     let (paired, full) = euler_paired()?;
                     let cancellation = full + ((1.0 - z).ln() * (c - a - b)).norm();
                     let paired = Cancelled {
@@ -3896,6 +3910,8 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
                     };
                     Some((times_euler_power(a, b, c, z, paired)?, cancellation))
                 });
+                unpaired_error = unpaired_error.filter(|_| paired.is_none());
+                let kept = paired.unwrap_or(series);
                 (kept.into(), kept)
             },
         }
@@ -3937,11 +3953,14 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         return retry;
     }
     if let Some((check, [re, im])) = check {
-        return if !check.value.is_finite() {
+        // Unlike in xsf, prefer the 1 - z check when it has the smaller estimated error.
+        let retained = unpaired_error.unwrap_or(sum.error);
+        let smaller = |error| value == sum.value && error < retained;
+        return if !check.value.is_finite() || (!lip && smaller(check.error)) {
             check.value
         } else if lip {
             let pick = |old, new, error| {
-                if value == sum.value && error < sum.error + regrowth_error {
+                if smaller(error) {
                     new
                 } else {
                     keep_close_component(old, new, error)
