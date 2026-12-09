@@ -806,7 +806,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                         retry_series |= !(omitted <= 9.0 * r * f64::EPSILON * scale);
                     } else if reflected && nl == 0 && !(band && laguerre) {
                         // Unlike in xsf, beyond it (and outside the band, retried below) use the
-                        // Taylor series about Re z where it is provably more accurate.
+                        // Taylor series about Re z where its error bound shows it more accurate.
                         let tol = omitted / (9.0 * r);
                         if let Some(s) = cchg_im_taylor(original_a, b, original_z, tol, chg)
                             && s.is_finite()
@@ -1487,8 +1487,8 @@ impl Term for Dd {
     }
 }
 
-/// `M(a, b, z)` by Taylor expansion about `Re z`, in each component where it is provably closer
-/// than `chg e^z`.
+/// `M(a, b, z)` by Taylor expansion about `Re z`, in each component where its first-order error
+/// bound shows it closer than `chg e^z`.
 fn cchg_im_taylor(a: f64, b: f64, z: C64, tol: f64, chg: C64) -> Option<C64> {
     const U: f64 = MACHEP;
     // `e^-x Σ_k (i Im z)^k (a)_k / (k! (b)_k) F_k` with `x = -Re z` and `F_k = M(b - a, b + k, x)`
