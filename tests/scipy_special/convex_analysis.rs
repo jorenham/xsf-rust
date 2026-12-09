@@ -1,5 +1,3 @@
-use xsref::np_assert_allclose;
-
 use crate::DENORM_MIN;
 
 fn get_test_xy() -> [(f64, f64); 25] {
@@ -28,14 +26,13 @@ fn test_entr() {
     }
 
     let z = [f64::NEG_INFINITY, -1.0, -0.5, 0.0, 0.5, 1.0, f64::INFINITY];
-    let w = z.map(xfunc);
-    np_assert_allclose!(z.map(xsf::entr), w, rtol = 1e-13, atol = 1e-13);
+    xsref::assert_close_atol(z.map(xsf::entr), z.map(xfunc), 1e-13, 1e-13, z);
 }
 
 /// translated from `scipy.special.tests.test_basic.test_kl_div`
 #[test]
 fn test_kl_div() {
-    fn xfunc(x: f64, y: f64) -> f64 {
+    fn xfunc((x, y): (f64, f64)) -> f64 {
         if x < 0.0 || y < 0.0 || (y == 0.0 && x != 0.0) {
             // extension of natural domain to preserve convexity
             f64::INFINITY
@@ -50,8 +47,7 @@ fn test_kl_div() {
     }
 
     let z = get_test_xy();
-    let w = z.map(|(x, y)| xfunc(x, y));
-    np_assert_allclose!(z.map(kl_div), w, rtol = 1e-13, atol = 1e-13);
+    xsref::assert_close_atol(z.map(kl_div), z.map(xfunc), 1e-13, 1e-13, z);
 }
 
 #[test]
@@ -73,7 +69,7 @@ fn test_kl_div_ratio_overflow() {
 /// translated from `scipy.special.tests.test_basic.test_rel_entr`
 #[test]
 fn test_rel_entr() {
-    fn xfunc(x: f64, y: f64) -> f64 {
+    fn xfunc((x, y): (f64, f64)) -> f64 {
         if x > 0.0 && y > 0.0 {
             xsf::xlogy(x, x / y)
         } else if x == 0.0 && y >= 0.0 {
@@ -84,8 +80,7 @@ fn test_rel_entr() {
     }
 
     let z = get_test_xy();
-    let w = z.map(|(x, y)| xfunc(x, y));
-    np_assert_allclose!(z.map(rel_entr), w, rtol = 1e-13, atol = 1e-13);
+    xsref::assert_close_atol(z.map(rel_entr), z.map(xfunc), 1e-13, 1e-13, z);
 }
 
 /// translated from `scipy.special.tests.test_basic.test_rel_entr_gh_20710_near_zero`
