@@ -124,7 +124,7 @@ fn test_airy_f64_negative_phase() {
     // The error is measured relative to the amplitude, as the outputs have zeros.
     let error = ((out_ai - ai).abs() + (out_bi - bi).abs()) / ai.hypot(bi)
         + ((out_aip - aip).abs() + (out_bip - bip).abs()) / aip.hypot(bip);
-    xsref::np_assert_allclose!([error], [0.0], rtol = 0.0, atol = 2e-15);
+    xsref::assert_close_atol(error, 0.0, 0.0, 2e-15, -1e3);
 }
 
 #[test]
@@ -571,7 +571,7 @@ fn test_airy_c64_subnormal() {
     // Arb: acb(z).airy(); Ai'(z) = (3 + 3i) 2^-1074, with e^-zeta below it
     let z = c64(500_000.645_361_992_06, 866_025.031_184_198_1);
     let aip = xsf::airy(z)[1];
-    assert_eq!((aip.re, aip.im), (1.5e-323, 1.5e-323));
+    xsref::assert_close(aip, c64(1.5e-323, 1.5e-323), 0.0, z);
 }
 
 #[test]
@@ -665,8 +665,8 @@ fn test_itairy_inf() {
     // the limits as x -> inf
     let [a, b, c, d] = [1.0 / 3.0, f64::INFINITY, 2.0 / 3.0, 0.0];
     for x in [1e205, 1e300, f64::INFINITY] {
-        assert_eq!(xsf::airy_integrals(x), [a, b, c, d]);
-        assert_eq!(xsf::airy_integrals(-x), [-c, -d, -a, -b]);
+        xsref::assert_close(xsf::airy_integrals(x), [a, b, c, d], 0.0, x);
+        xsref::assert_close(xsf::airy_integrals(-x), [-c, -d, -a, -b], 0.0, -x);
     }
     xsref::assert_nan(xsf::airy_integrals, &[f64::NAN]);
 }

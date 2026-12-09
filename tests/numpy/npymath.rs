@@ -1,5 +1,3 @@
-use xsref::np_assert_allclose;
-
 /// NumPy's `TestLogAddExp(2).test_logaddexp(2)_values`: the log of 1 + 5, 2 + 4, ... = 6
 #[track_caller]
 fn check_logaddexp_values(
@@ -11,15 +9,10 @@ fn check_logaddexp_values(
     let y = [5.0, 4.0, 3.0, 2.0, 1.0].map(log);
     let z = [log(6.0); 5];
 
-    let z64: Vec<f64> = x.iter().zip(&y).map(|(&a, &b)| f_f64(a, b)).collect();
-    np_assert_allclose!(z64, z, atol = 1e-15);
-
-    let z32: Vec<f64> = x
-        .iter()
-        .zip(&y)
-        .map(|(&a, &b)| f64::from(f_f32(a as f32, b as f32)))
-        .collect();
-    np_assert_allclose!(z32, z, atol = 1.5e-7);
+    let z64 = core::array::from_fn(|i| f_f64(x[i], y[i]));
+    let z32 = core::array::from_fn(|i| f64::from(f_f32(x[i] as f32, y[i] as f32)));
+    xsref::assert_close_atol(z64, z, 0.0, 1e-15, (x, y));
+    xsref::assert_close_atol(z32, z, 0.0, 1.5e-7, (x, y));
 }
 
 #[test]

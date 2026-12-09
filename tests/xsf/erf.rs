@@ -120,8 +120,8 @@ fn test_erfc_f64_subnormal() {
     // mpmath
     let x = [26.65, 26.7, 27.0, 27.2, 27.3];
     let desired = [7.580_711_477_038_6e-311, 5.253_110_413_596e-312, 5.237_05e-319, 1e-323, 0.0];
-    xsref::np_assert_allclose!(x.map(xsf::erfc), desired, rtol = 1e-12, atol = 5e-324);
-    assert_eq!(x.map(|x| xsf::erfc(-x)), [2.0; 5]);
+    xsref::assert_close_atol(x.map(xsf::erfc), desired, 1e-12, 5e-324, x);
+    xsref::assert_close(x.map(|x| xsf::erfc(-x)), [2.0; 5], 0.0, x.map(|x| -x));
 }
 
 #[test]
@@ -585,8 +585,8 @@ fn test_complex_erf_diagonal_phase() {
                 let erfi = xsf::erfi(z);
                 assert_eq!(erf.re, sx);
                 assert_eq!(erfi.im, sy);
-                assert!((erf.im - sy * tail).abs() <= atol, "erf({z}) = {erf}");
-                assert!((erfi.re - sx * tail).abs() <= atol, "erfi({z}) = {erfi}");
+                xsref::assert_close_atol(erf.im, sy * tail, 0.0, atol, z);
+                xsref::assert_close_atol(erfi.re, sx * tail, 0.0, atol, z);
             }
         }
     }
@@ -601,8 +601,7 @@ fn test_complex_erfc_overrange_diagonal() {
     for sy in [-1.0, 1.0] {
         let right = xsf::erfc(c64(x, sy * x));
         assert!(right.re.is_subnormal() && right.im.is_subnormal());
-        assert!((right.re - r).abs() <= tol);
-        assert!((right.im - sy * i).abs() <= tol);
+        xsref::assert_close_atol([right.re, right.im], [r, sy * i], 0.0, tol, c64(x, sy * x));
         let left = xsf::erfc(c64(-x, sy * x));
         assert_eq!(left, c64(2.0, right.im));
     }
@@ -625,7 +624,7 @@ fn test_erf_zeros() {
         c64(3.335_460_74, 3.646_174_38),
         c64(3.769_005_57, 4.060_697_23),
     ];
-    xsref::np_assert_allclose!(&erz, &erzr, atol = 1.5e-4);
+    xsref::assert_close_atol(erz, erzr, 0.0, 1.5e-4, 5);
 }
 
 #[test]

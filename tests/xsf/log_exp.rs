@@ -1,5 +1,4 @@
 use xsf::{expit, exprel, log_expit, log1mexp, logaddexp, logaddexp2, logit, softplus};
-use xsref::np_assert_allclose;
 
 xsref::tests! {
     test_expit_f32: "expit", "f-f", |x| xsf::expit(x[0] as f32);
@@ -19,7 +18,7 @@ fn test_expit_subnormal() {
         [1.216_780_750_623_423e-308, 4.476_286_225_675_13e-309, 9.226_315e-318, 5e-324, 0.0];
     let actual = x.map(xsf::expit);
     assert!(actual[..4].iter().all(|&y| y > 0.0), "{actual:?}");
-    np_assert_allclose!(actual, desired, rtol = 1e-15, atol = 5e-324);
+    xsref::assert_close_atol(actual, desired, 1e-15, 5e-324, x);
     assert_eq!(xsf::expit(f64::NEG_INFINITY), 0.0);
     xsref::assert_close(xsf::expit(-89.0_f32), 2.227_364e-39, 1e-6, -89.0_f32);
 }
@@ -62,7 +61,7 @@ fn test_exprel_near_overflow() {
 fn test_log1mexp() {
     let xs: [f64; 5] = [-20.0, -5.0, -1.5, -1.0, -0.75];
     let expected = xs.map(|x| (-x.exp_m1()).ln());
-    np_assert_allclose!(xs.map(xsf::log1mexp), expected, atol = 1e-15);
+    xsref::assert_close_atol(xs.map(xsf::log1mexp), expected, 0.0, 1e-15, xs);
 
     xsref::assert_nan(xsf::log1mexp, &[0.5_f64]);
     xsref::assert_close(xsf::log1mexp(0.0_f64), f64::NEG_INFINITY, 0.0, 0.0);

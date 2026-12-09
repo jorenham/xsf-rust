@@ -45,7 +45,7 @@ fn test_multibetaln_arb() {
     ];
     let actual = cases.map(|(alpha, _)| xsf::multibetaln(alpha));
     let expected = cases.map(|(_, y)| y);
-    xsref::np_assert_allclose!(&actual, &expected, rtol = 2e-15, atol = 5e-16);
+    xsref::assert_close_atol(actual, expected, 2e-15, 5e-16, cases.map(|(alpha, _)| alpha));
 }
 
 #[test]

@@ -1,5 +1,4 @@
 use xsf::eval_hahn;
-use xsref::np_assert_allclose;
 
 use crate::DENORM_MIN;
 
@@ -56,9 +55,7 @@ fn test_eval_hahn_near_roots() {
             ((2, 8, 2.0, 2.0_f64.next_down(), 2.0), 2.709_472_857_716_155_8e-17),
         ],
     );
-    for input in [(2, 18, 7.0, 7.0, 6.0), (2, 13, 5.0, 5.0, 4.0)] {
-        assert_eq!(hahn(input), 0.0, "{input:?}");
-    }
+    xsref::assert_cases(hahn, 0.0, &[((2, 18, 7.0, 7.0, 6.0), 0.0), ((2, 13, 5.0, 5.0, 4.0), 0.0)]);
 
     // Arb: +5.8e-319.
     let tiny = eval_hahn(1331, 2218, 1450.17, 75.85, 800.330_008_289_485_9);
@@ -129,20 +126,17 @@ fn test_eval_hahn_orthogonality() {
             / ((2.0 * f64::from(n) + alpha + beta + 1.0)
                 * poch(alpha + 1.0, n)
                 * fact(big_n).powi(2));
-        let dots: Vec<f64> = (0..=big_n)
-            .map(|m| {
-                (0..=big_n)
-                    .map(|x| {
-                        let x_f = f64::from(x);
-                        w(x) * eval_hahn(n, big_n, alpha, beta, x_f)
-                            * eval_hahn(m, big_n, alpha, beta, x_f)
-                    })
-                    .sum::<f64>()
-                    / h
-            })
-            .collect();
-        let delta: Vec<f64> = (0..=big_n).map(|m| f64::from(u8::from(m == n))).collect();
-        np_assert_allclose!(&dots, &delta, atol = 1e-13);
+        for m in 0..=big_n {
+            let dot = (0..=big_n)
+                .map(|x| {
+                    let x_f = f64::from(x);
+                    w(x) * eval_hahn(n, big_n, alpha, beta, x_f)
+                        * eval_hahn(m, big_n, alpha, beta, x_f)
+                })
+                .sum::<f64>()
+                / h;
+            xsref::assert_close_atol(dot, f64::from(u8::from(m == n)), 0.0, 1e-13, (n, m));
+        }
     }
 }
 
@@ -179,7 +173,9 @@ fn test_eval_hahn_tl_moments() {
                 w / (binom(i - 1, s) * binom(n - i, t) * q)
             })
             .collect();
-        np_assert_allclose!(&ratios, &vec![ratios[0]; ratios.len()], rtol = 1e-14);
+        for &ratio in &ratios {
+            xsref::assert_close(ratio, ratios[0], 1e-14, (r, s, t, n));
+        }
     }
 }
 
