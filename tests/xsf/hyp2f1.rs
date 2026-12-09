@@ -6604,3 +6604,46 @@ fn test_hyp2f1_c64_inverse_lossy() {
         ],
     );
 }
+
+#[test]
+fn test_hyp2f1_c64_inverse_large_upper() {
+    // Arb at the binary64 inputs (#3525). Euler removes cancellation past the lower pole.
+    let cancelled = (
+        (-4.835, 978.1, 1188.0, c64(1.51, 0.1746)),
+        [0.002_261_360_433_047_071_7, -0.000_149_572_590_509_992],
+    );
+    // The power in the other solution rounds to a subnormal or zero before scaling.
+    let cases = [
+        (
+            (9.431, 965.1, -9.52, c64(2.169, 0.000_547_3)),
+            [4.279_126_036_100_925e-15, -1.303_680_180_377_784_8e-15],
+        ),
+        (
+            (4.945, 983.8, -8.428, c64(2.136, 0.000_390_6)),
+            [5.510_901_685_322_825_5e-12, -9.668_980_722_744_572e-13],
+        ),
+        (
+            (6.205, 996.6, -6.877, c64(2.105, 0.0366)),
+            [3.294_122_506_470_003e-6, 1.220_126_409_975_371_5e-6],
+        ),
+        (
+            (4.49, 984.8, -7.937, c64(2.12, 0.025_63)),
+            [-2.030_765_594_014_894_3e-11, -2.428_980_654_333_130_6e-10],
+        ),
+        (
+            (9.431, 965.1, -9.52, c64(2.169, 0.0)),
+            [4.416_489_650_399_263e-15, 7.137_338_306_459_543e-16],
+        ),
+        // A lost power whose whole contribution already fits the error estimate.
+        (
+            (9.431, 965.1, -9.52, c64(3.0, 0.01)),
+            [7.423_248_731_045_261e-24, 2.931_752_944_301_911e-23],
+        ),
+    ];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_cases(f, 2e-12, &[cancelled]);
+        xsref::assert_cases(swapped(f), 2e-12, &[cancelled]);
+        xsref::assert_cases(f, 2e-13, &cases);
+        xsref::assert_cases(swapped(f), 2e-13, &cases);
+    }
+}

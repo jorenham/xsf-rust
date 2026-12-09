@@ -3704,6 +3704,45 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
     }
 }
 
+// Unlike in xsf, check a lost 1/z power with its gamma coefficient at a common scale,
+// or a cancelled connection with Euler's form of both inner series (DLMF 15.8.1).
+#[cold]
+fn scaled_inverse([a, b, c]: [f64; 3], z: C64, loss: f64, old: C64) -> Option<Estimate> {
+    let [a, b, c] = [a, b, c].map(Dd::new);
+    let w = 1.0 / z;
+    let part = |p: Dd, q: Dd, euler| {
+        let d = if euler { c - a - b } else { Dd::ZERO };
+        let common = power::one_minus_z_pow(w, d.hi) * ((1.0 - w).ln() * d.lo).exp();
+        // Relative argument error in (1-w)^d is amplified by |d w/(1-w)|.
+        let amplification = d.hi.abs() * w.norm() / (1.0 - w).norm();
+        let gamma = fold_exp(mul_gamma_ratio([c, q - p], [q, c - p], || Scaled::new(1.0, 0, 0.0))?);
+        let power = power::scaled_pow(Dd::new(-z.re), -z.im, -p.hi) * common;
+        let params = if euler {
+            [1.0 - q, c - q, q - p]
+        } else {
+            [p, p - c + 1.0, q - p]
+        };
+        let rounding = gamma.err + f64::EPSILON * (1.0 + p.hi.abs() + amplification);
+        let s =
+            offset_series::<false>(params, w, (gamma.m, rounding), power.mantissa, false, false)?;
+        let exponent = power.exponent + f64::from(gamma.e);
+        Some(Estimate {
+            value: c64(ldexp_sat(s.value.re, exponent), ldexp_sat(s.value.im, exponent)),
+            error: SERIES_ROUNDOFF * ldexp_sat(s.error, exponent) + f64::MIN_POSITIVE,
+        })
+    };
+    let large = part(b, a, true)?;
+    let component = |z: C64| z.re.abs().min(z.im.abs());
+    // Rounding the subnormal power perturbs this solution by at most loss times its norm.
+    // The other series can take MAXITER updates at SERIES_ROUNDOFF eps each.
+    let budget = (HYP2F1_MAXITER as f64 * SERIES_ROUNDOFF * f64::EPSILON) * component(old);
+    if loss > 0.0 && loss * large.value.norm() <= large.error + budget {
+        return None;
+    }
+    let sum = large + part(a, b, loss == 0.0)?;
+    (sum.value.is_finite() && sum.error <= pow2(-26) * component(sum.value)).then_some(sum)
+}
+
 fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // Unlike in xsf (scipy/xsf#387), also try the 1/z series of Euler if it reduces both upper
     // parameters.
@@ -3719,7 +3758,8 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let (ca, cb) = (c - a, c - b);
     let ga = four_gammas(c, b - a, b, ca);
     let gb = four_gammas(c, a - b, a, cb);
-    let factors = [pow(-a) * ga, pow(-b) * gb];
+    let powers = [pow(-a), pow(-b)];
+    let factors = [powers[0] * ga, powers[1] * gb];
     let mut underflow = false;
     let g = hyp2f1_transform2_generator(a, b, c, w, factors, &mut underflow);
     let mut sum = series_eval_pairs(g, near, Some(regrowth));
@@ -3847,6 +3887,24 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         } else {
             check.keep_if_close(value)
         };
+    }
+    // Unlike in xsf, compare the checked sum componentwise after the preceding retries.
+    let (small, large) = (a.min(b), a.max(b));
+    let norm = powers[usize::from(b > a)].linf_norm();
+    // In the small-parameter solution the alternating interval past its lower pole has
+    // length c-large if c>large; in Euler's form its upper zero is only |small| from the pole.
+    let cancels = !unpaired.is_usable() && small < 0.0 && c - large > -small;
+    // The Euler power amplifies the large solution for Re z > 1/2 and negative balance.
+    let lost = norm < f64::MIN_POSITIVE && z.re > 0.5 && c - large < small;
+    if value == unpaired.value && (lost || cancels) {
+        let relative_ulp = f64::from_bits(1) / norm;
+        let loss = if lost { relative_ulp.min(1.0) } else { 0.0 };
+        if let Some(check) = scaled_inverse([small, large, c], z, loss, value) {
+            return c64(
+                keep_close_component(value.re, check.value.re, check.error),
+                keep_close_component(value.im, check.value.im, check.error),
+            );
+        }
     }
     value
 }
