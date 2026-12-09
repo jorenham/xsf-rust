@@ -4,7 +4,9 @@ use core::ops::AddAssign;
 use num_complex::Complex64;
 
 use super::power::pow_1mz;
-use super::{Estimate, HYP2F1_MAXITER, hypergeometric_series_generator, pfaff_power};
+use super::{
+    Estimate, HYP2F1_MAXITER, hypergeometric_series_generator, keep_close_component, pfaff_power,
+};
 use crate::ext::{Scaled, ln_dd, mul_gamma_ratio};
 use crate::xsf::c64::{C64, DIV_SCALE_BELOW, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
@@ -24,6 +26,8 @@ const TAYLOR_STEP_PHASE: f64 = 8.0;
 const TAYLOR_MAX_TERMS: u64 = 20 * HYP2F1_MAXITER;
 // Unit perturbations of F and F' give the columns of the transfer matrix.
 const BASIS: [[C64; 2]; 2] = [[C64::ONE, C64::ZERO], [C64::ZERO, C64::ONE]];
+// Triple the shared term budget: the ordinary one for F and each error-transfer column.
+const INVERSE_TAYLOR_MAX_TERMS: u64 = (1 + BASIS.len() as u64) * TAYLOR_MAX_TERMS;
 
 /// F(p + h) and F'(p + h) from F(p) and F'(p), for each solution in `x`, by the Taylor series
 /// at p of the hypergeometric equation (DLMF 15.10.1), and the sums of the absolute values of
@@ -148,6 +152,17 @@ fn hyp2f1_continued(
     z: C64,
     reference: Option<C64>,
 ) -> Option<(Estimate, bool)> {
+    hyp2f1_continued_with_budget(a, b, c, z, reference, TAYLOR_MAX_TERMS)
+}
+
+fn hyp2f1_continued_with_budget(
+    a: f64,
+    b: f64,
+    c: f64,
+    z: C64,
+    reference: Option<C64>,
+    budget: u64,
+) -> Option<(Estimate, bool)> {
     let (power, a, b, z) = if (1.0 - z).norm() > 1.0 {
         // Keep at least one upper parameter positive after the transform.
         let (a, b) = if a < 0.0 && 0.0 < b && c <= b {
@@ -207,7 +222,7 @@ fn hyp2f1_continued(
         (TAYLOR_STEP_RATIO * distance).min(TAYLOR_STEP_PHASE / kappa)
     };
     let mut steps = Vec::new();
-    let (mut turned, mut terms, mut scale) = (0.0, TAYLOR_MAX_TERMS, 0);
+    let (mut turned, mut terms, mut scale) = (0.0, budget, 0);
     let transfer_columns = |step: &TaylorStep, terms: &mut u64| -> Option<[[C64; 2]; 2]> {
         if let Some(columns) = step.columns {
             return Some(columns);
@@ -471,6 +486,20 @@ pub(super) fn hyp2f1_continuation_estimate(
             c64(f.re, result.im)
         },
         error: error + result_error,
+    })
+}
+
+#[cold]
+pub(super) fn hyp2f1_inverse_continuation(a: f64, b: f64, c: f64, z: C64, old: C64) -> Option<C64> {
+    let (Estimate { value, error }, _) =
+        hyp2f1_continued_with_budget(a, b, c, z, Some(old), INVERSE_TAYLOR_MAX_TERMS)?;
+    let component = value.re.abs().min(value.im.abs());
+    let error = error + 2.0 * f64::EPSILON * value.norm();
+    (component.is_normal() && error <= f64::EPSILON.sqrt() * component).then(|| {
+        c64(
+            keep_close_component(old.re, value.re, error),
+            keep_close_component(old.im, value.im, error),
+        )
     })
 }
 
