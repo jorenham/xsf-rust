@@ -3109,19 +3109,15 @@ fn hyp2f1_transform1_offset<const DD: bool>(
     w: C64,
     pfaff: bool,
 ) -> Option<Estimate> {
-    hyp2f1_transform1_offset_parts::<DD>([a, b, c], w, pfaff)
-        .ok()
-        .map(|(sum, _)| sum)
+    hyp2f1_transform1_offset_parts::<DD>([a, b, c], w, pfaff).map(|(sum, _)| sum)
 }
 
-/// The 1 - z connection, and the estimated errors of its real and imaginary parts.
-/// On failure, the error indicates whether retrying the inner sums in double-double can help:
-/// after a failed series, an overflowing part or a cancelled sum, but not a non-normal factor.
+/// The 1 - z connection, and the estimated errors of its real and imaginary parts
 fn hyp2f1_transform1_offset_parts<const DD: bool>(
     [a, b, c]: [f64; 3],
     w: C64,
     pfaff: bool,
-) -> Result<(Estimate, [f64; 2]), bool> {
+) -> Option<(Estimate, [f64; 2])> {
     let [a, b, c] = [a.min(b), a.max(b), c].map(Dd::new);
     let d = c - a - b;
     let m = d.hi.round();
@@ -3139,8 +3135,7 @@ fn hyp2f1_transform1_offset_parts<const DD: bool>(
             integer * log_power.exp()
         }
     };
-    let [first, second] =
-        offset_gammas([a, b, c], d, 1.0 + m.abs() + log_power.norm()).ok_or(false)?;
+    let [first, second] = offset_gammas([a, b, c], d, 1.0 + m.abs() + log_power.norm())?;
     let power = times_fraction(integer);
     let unscaled = second.to_f64();
     let lip = on_cut_lip(w);
@@ -3156,13 +3151,10 @@ fn hyp2f1_transform1_offset_parts<const DD: bool>(
         let ScaledC64 { mantissa, exponent } = power::scaled_pow(Dd::new(w.re), w.im, m);
         let Scaled { m: g, e, err, .. } = fold_exp(second);
         let power = times_fraction(mantissa);
-        power.norm().is_normal().then_some(()).ok_or(false)?;
+        power.norm().is_normal().then_some(())?;
         ((g, err), power, exponent + f64::from(e))
     };
-    // Both summations in offset_series require a normal coefficient.
-    let coefficient_error = second.1;
-    let series = offset_series_or_pfaff::<DD>([c - a, c - b, -d], w, second, power, pfaff)
-        .ok_or(second.0.is_normal())?;
+    let series = offset_series_or_pfaff::<DD>([c - a, c - b, -d], w, second, power, pfaff)?;
     let second = Estimate {
         value: ScaledC64 {
             mantissa: series.value,
@@ -3171,17 +3163,10 @@ fn hyp2f1_transform1_offset_parts<const DD: bool>(
         .to_c64(),
         error: ldexp_sat(series.error, exponent),
     };
-    let first = first.to_f64();
-    let first =
-        offset_series_or_pfaff::<DD>([a, b, d], w, first, 1.0, pfaff).ok_or(first.0.is_normal())?;
+    let first = offset_series_or_pfaff::<DD>([a, b, d], w, first.to_f64(), 1.0, pfaff)?;
     let sum = first + second;
     if sum.value.is_finite() && !sum.accurate() {
-        // With t = sqrt(eps) and U = |sum| + error, an accurate retry has error <= t U/(1-t)
-        // <= 2t U. Subtract both error estimates to bound the magnitude of its second term
-        // from below. The coefficient's estimated error alone can then exceed that budget.
-        let budget = (2.0 * SQRT_EPSILON) * (sum.value.linf_norm() + sum.error);
-        let lower = second.value.linf_norm() - second.error - budget;
-        return Err(!(coefficient_error * lower > budget));
+        return None;
     }
     // Unlike in xsf, keep an overflowing sum whose parts are accurate, summing each one that
     // overflows at a safe scale. On the cut lips, where the series are (nearly) real and the power
@@ -3196,10 +3181,10 @@ fn hyp2f1_transform1_offset_parts<const DD: bool>(
         (sum.value.is_finite() || error <= pow2(-26) * y.abs())
             .then(|| [ldexp_sat(y, scale), ldexp_sat(error, scale)])
     };
-    let [re, re_error] = part(series.value.re, first.value.re, sum.value.re).ok_or(true)?;
-    let [im, im_error] = part(series.value.im, first.value.im, sum.value.im).ok_or(true)?;
+    let [re, re_error] = part(series.value.re, first.value.re, sum.value.re)?;
+    let [im, im_error] = part(series.value.im, first.value.im, sum.value.im)?;
     let value = c64(re, im);
-    Ok((Estimate { value, ..sum }, [re_error, im_error]))
+    Some((Estimate { value, ..sum }, [re_error, im_error]))
 }
 
 fn near_integer_connection(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C64> {
@@ -3888,15 +3873,20 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let exhausted = matches!(end, SumEnd::Exhausted);
     let lip = on_cut_lip(w);
     let pfaff = exhausted || lip || unpaired.is_continued();
-    let connection =
-        if (exhausted || lip || (kept.is_lossy() && value == kept.value)) && w.norm() < 1.0 {
-            hyp2f1_transform1_offset_parts::<false>([a, b, c], w, pfaff)
-        } else {
-            Err(false)
-        };
+    let (small, large) = (a.min(b), a.max(b));
+    let check = ((exhausted || lip || (kept.is_lossy() && value == kept.value)) && w.norm() < 1.0)
+        .then(|| {
+            hyp2f1_transform1_offset_parts::<false>([a, b, c], w, pfaff).or_else(|| {
+                // Unlike in xsf, retry a failed 1 - z check in double-double for a lossy 1/z sum.
+                (large < 0.0 && c < small && value == kept.value && !kept.is_accurate())
+                    .then_some(())?;
+                hyp2f1_transform1_offset_parts::<true>([a, b, c], w, false)
+            })
+        })
+        .flatten();
     // Unlike in xsf, retry Taylor continuation (DLMF 15.10.1) with more terms when the retained
     // finite 1/z sum has lost half the significand and the preceding checks leave it unresolved.
-    if connection.is_err()
+    if check.is_none()
         && euler
         && c > 0.0
         && value.is_finite()
@@ -3906,7 +3896,7 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     {
         return retry;
     }
-    if let Ok((check, [re, im])) = connection {
+    if let Some((check, [re, im])) = check {
         return if !check.value.is_finite() {
             check.value
         } else if lip {
@@ -3923,7 +3913,6 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         };
     }
     // Unlike in xsf, compare the checked sum componentwise after the preceding retries.
-    let (small, large) = (a.min(b), a.max(b));
     let norm = powers[usize::from(b > a)].linf_norm();
     // In the small-parameter solution the alternating interval past its lower pole has
     // length c-large if c>large; in Euler's form its upper zero is only |small| from the pole.
@@ -3938,23 +3927,6 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         return c64(
             keep_close_component(value.re, check.value.re, check.error),
             keep_close_component(value.im, check.value.im, check.error),
-        );
-    }
-    // Unlike in xsf, retry the 1 - z connection in double-double when both series cross
-    // two negative upper parameters and the retained 1/z sum has lost half its digits.
-    if matches!(connection, Err(true))
-        && large < 0.0
-        && c < small
-        && value == kept.value
-        && !kept.is_accurate()
-        && let Ok((check, [re, im])) = hyp2f1_transform1_offset_parts::<true>([a, b, c], w, false)
-        && check.value.is_finite()
-        && re <= SQRT_EPSILON * check.value.re.abs()
-        && im <= SQRT_EPSILON * check.value.im.abs()
-    {
-        return c64(
-            keep_close_component(value.re, check.value.re, re),
-            keep_close_component(value.im, check.value.im, im),
         );
     }
     value
@@ -4335,17 +4307,6 @@ mod tests {
         let z = c64(0.999_999_99, 0.0);
         let min = gauss_pole_min_sum(a, b, c, z).unwrap();
         assert_eq!(centered_series(a, b, c, z, 0.0, Some(min)).unwrap().value, C64::ONE);
-    }
-
-    #[test]
-    fn inverse_connection_retry_near_integer_balance() {
-        let w = c64(-0.5, -0.01);
-        // At the pole the common coefficients fail. Near it their roundoff dominates.
-        for (offset, expected) in [(0.0, false), (pow2(-45), false), (pow2(-18), true)] {
-            let params = [-13.75, -11.125, -21.875 + offset];
-            let connection = hyp2f1_transform1_offset_parts::<false>(params, w, true);
-            assert_eq!(connection.err(), Some(expected));
-        }
     }
 
     #[test]
