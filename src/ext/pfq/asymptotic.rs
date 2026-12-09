@@ -550,8 +550,8 @@ fn pfq_alg_series_dd(a: &[f64], b: &[f64], m: usize, z: f64) -> (Dd, f64) {
 /// of its factor, and leaves `terms` unchanged for the other `a_i` or if the class has no
 /// residues.
 ///
-/// The residues are complex for `z > 0`, where it is the sum of the bounds on their sizes, as
-/// with `sizes`.
+/// The residues are complex for `z > 0`, where it pushes the sum of the bounds on their sizes
+/// with `sizes`, and skips the class for a value.
 ///
 /// For a polynomial, returns `None` for the class of its non-positive integer `a_i`, which the
 /// `Residues` exclude, and leaves `terms` unchanged (returning `Some(())`) for the other classes,
@@ -574,6 +574,8 @@ fn pfq_class_term(
     }
     if first_zero(a).is_finite() {
         return (!is_nonpos_int(am)).then_some(());
+    } else if z > 0.0 && !sizes {
+        return Some(());
     }
     let residues = Residues::of_class(a, b, m, z);
     let [up, low] = residues.params();
@@ -587,7 +589,6 @@ fn pfq_class_term(
     let mut scratch = BoundScratch::new(up.len(), low.len());
     let bound =
         |n| scratch.ratio_bound(&up, &low, recip_up(z), n) * Residues::growth_bound(&up, &low, n);
-    let sizes = sizes || z > 0.0;
     let series = residues.map(|(t, size)| (if sizes { size } else { t }, size));
     let kappa = (b.len() + 1).saturating_sub(a.len());
     let (sum, err) = pfq_alg_sum(series, settled, kappa, z, 0.0, 0.0, bound);
@@ -628,7 +629,9 @@ pub(super) enum Alg {
 /// The term of `a_m` is `|z|^-a_m` times a `_{q+1}F_{p-1}` series in `(-1)^(p+q+1) / z`, with the
 /// parameters `a_m` and `1 + a_m - b_j`, and `1 + a_m - a_i` (`i != m`). It is omitted if it
 /// vanishes, where `1 / Gamma(b_j - a_m)` does. The `a_i` that differ by integers have one term,
-/// by `pfq_class_term`, which for `z > 0` is a bound on its size.
+/// by `pfq_class_term`. For `z > 0`, `Alg::Sizes` bounds the term of such a class, and
+/// `Alg::Value` skips it and takes the other terms with `cospi(a_m)`, the mean over both signs of
+/// `(-z)^-a_m = |z|^-a_m e^(+-pi i a_m)`.
 ///
 /// With `Alg::Sizes`, each term is the sum of the sizes of the terms of its series, times the
 /// size of its factor. Their sum bounds the algebraic part at any phase of `z` and of its terms.
@@ -664,7 +667,12 @@ fn pfq_alg_with_cache(
                     pfq_alg_series_dd(a, b, m, z)
                 } else {
                     let (sum, err) = pfq_alg_series(a, b, m, z, sizes);
-                    (Dd::new(sum), err)
+                    if z > 0.0 && mode == Alg::Value {
+                        let c = cospi(am);
+                        (Dd::new(sum * c), err * c.abs() + f64::EPSILON * sum.abs())
+                    } else {
+                        (Dd::new(sum), err)
+                    }
                 };
                 gamma_alg_term(num, den, (sum, err), l, mode, &mut terms, cache)?;
             }
@@ -956,10 +964,11 @@ fn pfq_exp(a: &[f64], b: &[f64], z: f64, cache: LogGammaCache<'_>) -> Option<Sca
 
 /// pFq for `p <= q` by its asymptotic expansion (DLMF 16.11.7 to 16.11.9)
 ///
-/// Only the exponentially large part is used for `z > 0`, and only the algebraic part for
-/// `z < 0` and `p = q`. The size of the other part is added to the error, for `z > 0` as the
-/// sizes of the terms of the algebraic part. For `z < 0` and `p < q`, it is the sum of both
-/// parts.
+/// The main contribution is the exponentially large part for `z > 0`, and the algebraic part
+/// for `z < 0` and `p = q`. The size of the other part is added to the error, for `z > 0` as the
+/// sizes of the terms of the algebraic part. For `p = q`, the value of the other part is also
+/// added where it is not negligible, as `pfq_alg` gives it for `z > 0`. For `z < 0` and `p < q`,
+/// it is the sum of both parts.
 pub(super) fn pfq_asymptotic(
     a: &[f64],
     b: &[f64],
@@ -982,21 +991,38 @@ pub(super) fn pfq_asymptotic(
         Some(cell) => *cell.get_or_init(exponential),
         None => exponential(),
     }?;
-    if z > 0.0 {
+    let (larger, smaller) = match (z > 0.0, kappa == 1) {
         // distinguish an empty algebraic part (zero error) from a failed `add_exp`
-        let other = if alg.is_empty() {
-            None
-        } else {
-            Some(add_exp(alg)?)
-        };
-        Some(Estimate::scaled(exp, other))
-    } else if kappa == 1 {
-        Some(Estimate::scaled(add_exp(alg)?, Some(exp)))
-    } else {
+        (true, _) if alg.is_empty() => (exp, None),
+        (true, _) => (exp, Some(add_exp(alg)?)),
+        (false, true) => (add_exp(alg)?, Some(exp)),
         // (DLMF 16.11.9 for p <= q - 2 has the exponential part only; with the algebraic part,
         // it is theorem 3 of Paris, https://arxiv.org/abs/1708.04824)
-        Some(Estimate::scaled(add_exp(alg.into_iter().chain([exp]))?, None))
+        (false, false) => (add_exp(alg.into_iter().chain([exp]))?, None),
+    };
+    let mut y = Estimate::scaled(larger, smaller);
+    // For p = q, also add the value of the smaller part where the bound on its size exceeds eps
+    // relative to the result and the estimated relative error of the value is below 1. This is
+    // DLMF 16.11.7 averaged over both signs: for z > 0, the real part of the algebraic part, and
+    // for z < 0 of the exponential part, with z^nu = |z|^nu e^(+-pi i nu).
+    if kappa == 1
+        && y.is_accurate()
+        && y.y.is_finite()
+        && y.err > Estimate::scaled(larger, None).err + f64::EPSILON
+    {
+        let value = if z > 0.0 {
+            pfq_alg_with_cache(a, b, z, Alg::Value, cache)
+                .and_then(add_exp)
+                .map(Scaled::to_f64)
+        } else {
+            let (v, err) = exp.to_f64();
+            Some((v * cospi((sum_dd(a) - sum_dd(b)).hi), err))
+        };
+        if let Some((v, _)) = value.filter(|&(v, err)| v.is_finite() && err < 1.0) {
+            y.y += v;
+        }
     }
+    Some(y)
 }
 
 /// The sum of the terms of `pfq_alg` in double-double, for `p >= q`
