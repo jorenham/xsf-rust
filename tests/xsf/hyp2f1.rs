@@ -6559,6 +6559,33 @@ fn test_hyp2f1_c64_inverse_exhausted_overflow() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_continuation_budget() {
+    // Both inverse forms lose precision (#3520). Arb at the binary64 inputs.
+    let cases = [
+        (
+            (594.7, 792.6, 798.8, c64(1.708, -0.7288)),
+            [-0.001_204_210_119_934_849_6, 0.001_768_856_059_414_476_7],
+        ),
+        (
+            (833.7, 892.1, 875.3, c64(1.553, 0.9818)),
+            [2.016_904_995_997_853_5e-45, -9.605_738_259_418_815e-46],
+        ),
+    ];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_cases(f, 2e-12, &cases);
+        xsref::assert_cases(swapped(f), 2e-12, &cases);
+        xsref::assert_cases(
+            f,
+            2e-10,
+            &[(
+                (594.7, 792.6, 798.8, c64(1.32, -0.955_353_638_868_115)),
+                [-9.522_400_256_599_917e-6, 0.103_831_201_742_672_9],
+            )],
+        );
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_lossy() {
     // Arb at the binary64 inputs, where the kept 1/z sum cancels (#3372), on the cut in one part.
     xsref::assert_cases(

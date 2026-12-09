@@ -66,7 +66,9 @@ use crate::xsf::tools::{self, Real, series_eval_fixed_length};
 use crate::{cospi, digamma, sinpi};
 
 pub(crate) use continuation::hyp2f1_continued_c64;
-use continuation::{hyp2f1_continuation, hyp2f1_continuation_estimate};
+use continuation::{
+    hyp2f1_continuation, hyp2f1_continuation_estimate, hyp2f1_inverse_continuation,
+};
 use power::{ScaledC64, ldexp_sat};
 
 const HYP2F1_EPS: f64 = 1e-15;
@@ -3871,11 +3873,22 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let exhausted = matches!(end, SumEnd::Exhausted);
     let lip = on_cut_lip(w);
     let pfaff = exhausted || lip || unpaired.is_continued();
-    if (exhausted || lip || (kept.is_lossy() && value == kept.value))
-        && w.norm() < 1.0
-        && let Some((check, [re, im])) =
-            hyp2f1_transform1_offset_parts::<false>([a, b, c], w, pfaff)
+    let check = ((exhausted || lip || (kept.is_lossy() && value == kept.value)) && w.norm() < 1.0)
+        .then(|| hyp2f1_transform1_offset_parts::<false>([a, b, c], w, pfaff))
+        .flatten();
+    // Unlike in xsf, retry Taylor continuation (DLMF 15.10.1) with more terms when the retained
+    // finite 1/z sum has lost half the significand and the preceding checks leave it unresolved.
+    if check.is_none()
+        && euler
+        && c > 0.0
+        && value.is_finite()
+        && value == kept.value
+        && !kept.is_accurate()
+        && let Some(retry) = hyp2f1_inverse_continuation(a, b, c, z, value)
     {
+        return retry;
+    }
+    if let Some((check, [re, im])) = check {
         return if !check.value.is_finite() {
             check.value
         } else if lip {
