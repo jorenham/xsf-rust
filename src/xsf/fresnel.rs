@@ -53,6 +53,18 @@ fn fresnel_scaled(z: C64, zp_im: f64, cos_coeff: C64, sin_coeff: C64, term: C64)
     c64(pick(scaled.re, factor.re, term.re), pick(scaled.im, factor.im, term.im))
 }
 
+// The normalization 2 / (π z) * sin(zp) / cf of the backward recurrence for C(z) and S(z).
+// Unlike in xsf, normalize with j_1(zp) where |cf1| >= |cf|, because j_0(zp) vanishes on the axes.
+fn miller_scale(z: C64, zp: C64, cf: C64, cf1: C64) -> C64 {
+    let sin = zp.sin();
+    if cf.norm() > cf1.norm() {
+        2.0 / (PI * z) * sin / cf
+    } else {
+        // zp j_1(zp)
+        2.0 / (PI * z) * (sin / zp - zp.cos()) / cf1
+    }
+}
+
 fn cfc(z: C64) -> (C64, C64) {
     // =========================================================
     // Purpose: Compute complex Fresnel integral C(z) and C'(z)
@@ -99,7 +111,7 @@ fn cfc(z: C64) -> (C64, C64) {
             cf1 = cf0;
             cf0 = cf;
         }
-        c *= 2.0 / (PI * z) * zp.sin() / cf;
+        c *= miller_scale(z, zp, cf, cf1);
         c
     } else {
         // See comment at CFS(), use C(z) = iC(-iz)
@@ -185,7 +197,7 @@ fn cfs(z: C64) -> (C64, C64) {
             cf1 = cf0;
             cf0 = cf;
         }
-        2.0 / (PI * z) * zp.sin() / cf * s
+        miller_scale(z, zp, cf, cf1) * s
     } else {
         // Auxiliary functions f(z) and g(z) can be computed using an
         // asymptotic expansion in the right quadrant |arg(z)| <= pi/4, not pi/2
