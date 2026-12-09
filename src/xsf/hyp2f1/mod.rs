@@ -3968,7 +3968,8 @@ fn scaled_inverse_sum(a: f64, b: f64, c: f64, z: C64, loss: [f64; 2]) -> Option<
     }
     let (a, b, c) = (Dd::new(a), Dd::new(b), Dd::new(c));
     let w = inverse_argument(Dd::new(z.re), z.im);
-    let wh = C64::from(w.0.ldexp(w.1));
+    let unscaled = w.0.ldexp(w.1);
+    let wh = C64::from(unscaled);
     let part = |p: Dd, q: Dd| {
         let gamma = fold_exp(mul_gamma_ratio([c, q - p], [q, c - p], || Scaled::new(1.0, 0, 0.0))?);
         // Unlike in xsf, exact half-integral phases have a zero component on the cut.
@@ -3984,8 +3985,18 @@ fn scaled_inverse_sum(a: f64, b: f64, c: f64, z: C64, loss: [f64; 2]) -> Option<
         }
         .normalized();
         let error = gamma.err + SERIES_ROUNDOFF * f64::EPSILON;
-        let upper = p - c + 1.0;
-        let direct = inverse_series([p, upper, p - q + 1.0], w, seed, error);
+        // Unlike in xsf, keep the low parts of 1/z and of d in the power (1 - 1/z)^d.
+        let transformed = |d: Dd| {
+            let low =
+                (1.0 - wh).ln() * d.lo - c64(unscaled.0.lo, unscaled.1.lo) / (1.0 - wh) * d.hi;
+            (seed * power::one_minus_z_pow(wh, d.hi) * low.exp()).normalized()
+        };
+        let (upper, lower) = (p - c + 1.0, p - q + 1.0);
+        let direct = inverse_series([p, upper, lower], w, seed, error);
+        // Unlike in xsf, also take Euler's transformation (DLMF 15.8.1), with the rounding of
+        // its power.
+        let power_error = error + SERIES_ROUNDOFF * f64::EPSILON;
+        let euler = inverse_series([1.0 - q, c - q, lower], w, transformed(c - p - q), power_error);
         let forms = offset_series_or_pfaff::<false>(
             [p, upper, q - p],
             wh,
@@ -3994,7 +4005,12 @@ fn scaled_inverse_sum(a: f64, b: f64, c: f64, z: C64, loss: [f64; 2]) -> Option<
             true,
         )
         .map(|s| (s.value, s.error, seed.exponent));
-        Some([direct, forms])
+        // Take the double-double form with the smallest absolute error.
+        let dd = [direct, euler]
+            .into_iter()
+            .flatten()
+            .min_by(|x, y| x.1.total_cmp(&ldexp_sat(y.1, y.2 - x.2)));
+        Some([dd, forms])
     };
     // Unlike in xsf, sum the series of both solutions in double-double, or both in binary64 at
     // the same rounded 1/z, add them in binary64 at a common scale, and take the sum with the

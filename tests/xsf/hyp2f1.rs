@@ -6858,6 +6858,8 @@ fn test_hyp2f1_c64_inverse_large_upper() {
             (821.2, -213.5, -0.4875, c64(1.572, -1.43)),
             [-1.681_707_923_188_665_4e294, -2.221_856_469_549_381e294],
         ),
+        // Euler's transformation of a 1/z series.
+        ((-4.835, -978.1, 1188.0, c64(2.5, 0.1)), [219.269_508_409_699_3, 28.650_208_612_900_332]),
     ];
     // Normwise, where one part is small next to the other
     let normwise = [
