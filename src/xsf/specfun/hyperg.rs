@@ -544,7 +544,8 @@ fn cchg_asymptotic(a: f64, b: f64, z: C64, abs_w: f64) -> Option<C64> {
     if !(err_y <= HYP1F1_ASYMPTOTIC_TOL * abs_y) {
         return None;
     }
-    // When Im(z)/|z| becomes subnormal, the power phase loses bits before its final scaling.
+    // Unlike in xsf, rebuild a subnormal Im from Im(z) M′(Re z): when Im(z)/|z| is subnormal,
+    // the power phase loses bits before its final scaling.
     let im = z.im.abs();
     if im > 0.0
         && im < f64::MIN_POSITIVE * abs_w
@@ -571,7 +572,7 @@ fn cchg_imag_derivative(a: f64, b: f64, z: C64, abs_m: f64, l_max: Dd) -> Option
             return Some((s.re, l, err));
         }
         // The shifted expansion can exhaust its terms first. The real positive-term series
-        // has a tail bound here, and convergence requires x <= MAX_TERMS + b+n.
+        // has a tail bound here within the term budget x <= MAX_TERMS + b+n.
         let (an, bn) = (Dd::new(a) + n, Dd::new(b) + n);
         if !(an >= 1.0 && bn > 0.0 && x > 0.0 && x <= f64::from(MAX_TERMS) + bn.hi) {
             return None;
