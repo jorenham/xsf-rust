@@ -3707,21 +3707,20 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
 // Unlike in xsf, check a lost 1/z power with its gamma coefficient at a common scale,
 // or a cancelled connection with Euler's form of both inner series (DLMF 15.8.1).
 #[cold]
-fn scaled_inverse([a, b, c]: [f64; 3], z: C64, loss: f64, old: C64) -> Option<Estimate> {
+fn scaled_inverse([a, b, c]: [f64; 3], z: C64, loss: Option<f64>, old: C64) -> Option<Estimate> {
     let [a, b, c] = [a, b, c].map(Dd::new);
     let w = 1.0 / z;
     let part = |p: Dd, q: Dd, euler| {
-        let d = if euler { c - a - b } else { Dd::ZERO };
+        let (params, d) = if euler {
+            ([1.0 - q, c - q, q - p], c - a - b)
+        } else {
+            ([p, p - c + 1.0, q - p], Dd::ZERO)
+        };
         let common = power::one_minus_z_pow(w, d.hi) * ((1.0 - w).ln() * d.lo).exp();
         // Relative argument error in (1-w)^d is amplified by |d w/(1-w)|.
         let amplification = d.hi.abs() * w.norm() / (1.0 - w).norm();
         let gamma = fold_exp(mul_gamma_ratio([c, q - p], [q, c - p], || Scaled::new(1.0, 0, 0.0))?);
         let power = power::scaled_pow(Dd::new(-z.re), -z.im, -p.hi) * common;
-        let params = if euler {
-            [1.0 - q, c - q, q - p]
-        } else {
-            [p, p - c + 1.0, q - p]
-        };
         let rounding = gamma.err + f64::EPSILON * (1.0 + p.hi.abs() + amplification);
         let s =
             offset_series::<false>(params, w, (gamma.m, rounding), power.mantissa, false, false)?;
@@ -3735,12 +3734,15 @@ fn scaled_inverse([a, b, c]: [f64; 3], z: C64, loss: f64, old: C64) -> Option<Es
     let component = |z: C64| z.re.abs().min(z.im.abs());
     // Rounding the subnormal power perturbs this solution by at most loss times its norm.
     // The other series can take MAXITER updates at SERIES_ROUNDOFF eps each.
+    // The budget is a near-agreement heuristic that omits cancellation in that series.
     let budget = (HYP2F1_MAXITER as f64 * SERIES_ROUNDOFF * f64::EPSILON) * component(old);
-    if loss > 0.0 && loss * large.value.norm() <= large.error + budget {
+    if loss.is_some_and(|loss| loss * large.value.norm() <= large.error + budget) {
         return None;
     }
-    let sum = large + part(a, b, loss == 0.0)?;
-    (sum.value.is_finite() && sum.error <= pow2(-26) * component(sum.value)).then_some(sum)
+    let sum = large + part(a, b, loss.is_none())?;
+    // Keep half the significand in the norm after cancellation, and resolve both component signs.
+    let limit = component(sum.value) * if loss.is_some() { SQRT_EPSILON } else { 1.0 };
+    (sum.accurate() && sum.error <= limit).then_some(sum)
 }
 
 fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
@@ -3896,15 +3898,15 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let cancels = !unpaired.is_usable() && small < 0.0 && c - large > -small;
     // The Euler power amplifies the large solution for Re z > 1/2 and negative balance.
     let lost = norm < f64::MIN_POSITIVE && z.re > 0.5 && c - large < small;
-    if value == unpaired.value && (lost || cancels) {
-        let relative_ulp = f64::from_bits(1) / norm;
-        let loss = if lost { relative_ulp.min(1.0) } else { 0.0 };
-        if let Some(check) = scaled_inverse([small, large, c], z, loss, value) {
-            return c64(
-                keep_close_component(value.re, check.value.re, check.error),
-                keep_close_component(value.im, check.value.im, check.error),
-            );
-        }
+    let loss = lost.then(|| (f64::from_bits(1) / norm).min(1.0));
+    if (lost || cancels)
+        && (value == unpaired.value || (lost && value.is_nan() && unpaired.value.is_nan()))
+        && let Some(check) = scaled_inverse([small, large, c], z, loss, value)
+    {
+        return c64(
+            keep_close_component(value.re, check.value.re, check.error),
+            keep_close_component(value.im, check.value.im, check.error),
+        );
     }
     value
 }

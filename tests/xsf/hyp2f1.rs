@@ -6608,10 +6608,25 @@ fn test_hyp2f1_c64_inverse_lossy() {
 #[test]
 fn test_hyp2f1_c64_inverse_large_upper() {
     // Arb at the binary64 inputs (#3525). Euler removes cancellation past the lower pole.
-    let cancelled = (
-        (-4.835, 978.1, 1188.0, c64(1.51, 0.1746)),
-        [0.002_261_360_433_047_071_7, -0.000_149_572_590_509_992],
-    );
+    let retries = [
+        (
+            (-4.835, 978.1, 1188.0, c64(1.51, 0.1746)),
+            [0.002_261_360_433_047_071_7, -0.000_149_572_590_509_992],
+        ),
+        (
+            (-4.835, 978.1, 1188.0, c64(1.51, 0.174_828_893_737_284_44)),
+            [0.002_265_405_278_895_821, -0.000_143_534_136_674_295_05],
+        ),
+        // The unscaled coefficient overflows while its power rounds to zero.
+        (
+            (9.431, 965.1, -282.3, c64(2.24, 0.1)),
+            [2.023_533_340_942_828_2e295, -1.827_713_609_820_46e295],
+        ),
+        (
+            (0.5, 1000.0, -340.25, c64(2.4, 0.1)),
+            [1.807_121_740_385_371e262, -1.027_925_998_999_610_1e262],
+        ),
+    ];
     // The power in the other solution rounds to a subnormal or zero before scaling.
     let cases = [
         (
@@ -6640,10 +6655,15 @@ fn test_hyp2f1_c64_inverse_large_upper() {
             [7.423_248_731_045_261e-24, 2.931_752_944_301_911e-23],
         ),
     ];
+    let repeat = |(input, [re, im]): (_, [f64; 2])| (input, [re, im, re, im]);
+    let (retries, cases) = (retries.map(repeat), cases.map(repeat));
     for f in [hyp2f1_parts, hyp2f1_conj_parts] {
-        xsref::assert_cases(f, 2e-12, &[cancelled]);
-        xsref::assert_cases(swapped(f), 2e-12, &[cancelled]);
-        xsref::assert_cases(f, 2e-13, &cases);
-        xsref::assert_cases(swapped(f), 2e-13, &cases);
+        let both = both_orders(f);
+        let parts = |input| {
+            let [[re, im], [swapped_re, swapped_im]] = both(input);
+            [re, im, swapped_re, swapped_im]
+        };
+        xsref::assert_cases(parts, 2e-12, &retries);
+        xsref::assert_cases(parts, 2e-13, &cases);
     }
 }
