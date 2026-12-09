@@ -76,7 +76,7 @@ const HYP1F1_ASYMPTOTIC_MAX_TERMS: u32 = 64;
 /// of `exp` are at most `MAX_BOUND_EXP`, so it adds at most `2^13 u`, and `powf(nu, n)`
 /// (`n <= 64`) at most `2^13 u` as well; all well below `2^-30`.
 const BOUND_SLACK: f64 = 1.0 + 1.0 / pow2(30);
-/// The largest argument of `exp` in the error bound of `chgm_neg_x_asymptotic`
+/// The largest exponent used to evaluate a DLMF 13.7.5 remainder bound.
 const MAX_BOUND_EXP: f64 = 64.0;
 
 /// The (exact) factor that keeps polynomial recurrences and series terms in range.
@@ -447,7 +447,6 @@ struct CchgAsymptoticConnection {
 }
 
 impl CchgAsymptoticConnection {
-    /// The shared logarithmic magnitude, phase and Gamma factor for the argument.
     fn new(b: Dd, w: C64) -> Option<Self> {
         let k = frexp_f64(w.linf_norm()).1;
         let (x, y) = (Dd::new(ldexp_f64(w.re, -k)), Dd::new(ldexp_f64(w.im, -k)));
@@ -481,7 +480,8 @@ impl CchgAsymptoticConnection {
         if s == C64::ZERO {
             return Some((Dd::new(f64::NEG_INFINITY), s, 0.0));
         }
-        let (ln_rg, err_rg) = match (!dd).then(|| ln_gamma(g)).flatten() {
+        let approx = if dd { None } else { ln_gamma(g) };
+        let (ln_rg, err_rg) = match approx {
             Some((v, _, err)) if err.is_finite() => (-v, err),
             _ => (ln_abs_gamma_ratio_dd([], [g])?, MACHEP),
         };
@@ -2213,29 +2213,31 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
     // `|t_k| <= |t^_k| / (1 - gamma_7k)`, and the error bound `err_s` of their sum `s`.
     let gamma_7 = |k: u32| 7.0 * f64::from(k) * U / (1.0 - 7.0 * f64::from(k) * U);
     let (mut t, mut tail, mut err_s) = (1.0_f64, 0.0_f64, 0.0);
-    let (s, err_r) = (1..=HYP1F1_ASYMPTOTIC_MAX_TERMS).find_map(|n| {
-        let k = f64::from(n - 1);
-        let (fa, fc) = (a + k, (-q + (k + 1.0)).hi);
-        let t_n = t * (fa * fc / ((k + 1.0) * z));
-        // the series ends at an exact zero, but an underflow loses the relative error bound
-        let underflow = t_n.abs() < f64::MIN_POSITIVE && (t_n != 0.0 || fa != 0.0 && fc != 0.0);
-        if (underflow && n != 1) || t_n.abs() > t.abs() {
-            return Some(None);
+    let (s, err_r) = 'series: {
+        for n in 1..=HYP1F1_ASYMPTOTIC_MAX_TERMS {
+            let k = f64::from(n - 1);
+            let (fa, fc) = (a + k, (-q + (k + 1.0)).hi);
+            let t_n = t * (fa * fc / ((k + 1.0) * z));
+            // the series ends at an exact zero, but an underflow loses the relative error bound
+            let underflow = t_n.abs() < f64::MIN_POSITIVE && (t_n != 0.0 || fa != 0.0 && fc != 0.0);
+            if (underflow && n != 1) || t_n.abs() > t.abs() {
+                return None;
+            }
+            let g = gamma_7(n);
+            let s = 1.0 + tail;
+            // floor an underflowed first correction at `MIN_POSITIVE` (`1 - g` covers its rounding)
+            let omitted = t_n.abs().max(f64::MIN_POSITIVE);
+            let err_r = remainder(f64::from(n)) * omitted / (1.0 - g);
+            // (leaving most of the tolerance to the roundings)
+            if err_r <= HYP1F1_ASYMPTOTIC_TOL * s.abs() / 8.0 {
+                break 'series (s, err_r);
+            }
+            tail += t_n;
+            err_s += g / (1.0 - g) * t_n.abs() + U * tail.abs();
+            t = t_n;
         }
-        let g = gamma_7(n);
-        let s = 1.0 + tail;
-        // floor an underflowed first correction at `MIN_POSITIVE` (`1 - g` covers its rounding)
-        let omitted = t_n.abs().max(f64::MIN_POSITIVE);
-        let err_r = remainder(f64::from(n)) * omitted / (1.0 - g);
-        // (leaving most of the tolerance to the roundings)
-        if err_r <= HYP1F1_ASYMPTOTIC_TOL * s.abs() / 8.0 {
-            return Some(Some((s, err_r)));
-        }
-        tail += t_n;
-        err_s += g / (1.0 - g) * t_n.abs() + U * tail.abs();
-        t = t_n;
-        None
-    })??;
+        return None;
+    };
     let err_s = err_s + U * s.abs();
 
     // `P S^`, with the errors of `l` (and `fold_exp`'s), and the bound `e_p` of `exp(err) - 1`,
