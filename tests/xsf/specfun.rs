@@ -2617,6 +2617,17 @@ fn test_hyp1f1_neg_b() {
             ((737.5, -61.75, 518.0), f64::INFINITY),
         ],
     );
+    // Arb; the terms up to the pole of b are negligible
+    xsref::assert_cases(
+        hyp1f1,
+        2e-16,
+        &[
+            ((302.8, -856.6, -0.0141), 1.004_996_714_406_316_8),
+            ((4.144, -376.5, 0.1344), 0.998_522_068_372_587),
+        ],
+    );
+    // Arb; the terms after the first negligible one round the Kahan sum down from 1
+    assert_eq!(xsf::hyp1f1(3.338_786_541_450_965_6e-16, -500.25, 90.5), 1.0 - f64::EPSILON / 2.0);
 }
 
 #[test]

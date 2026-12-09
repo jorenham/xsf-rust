@@ -173,14 +173,17 @@ fn series_ended(a: f64, n: f64) -> bool {
 /// for all `j >= m`. That is at most 1/2 if `|b + m| >= 2h`, and the (at most `4h + 1`) other
 /// terms grow by at most `e^(2h) (1 + 2h / e)^2` in all. So it also suffices that the `k` terms
 /// before those shrink by `(4h + 4) e^(2h) (1 + 2h / e)^2`, e.g. for `|z|` far below `-b`.
-fn rest_is_negligible(a: f64, b: f64, abs_z: f64, n: f64) -> bool {
-    let d = (a - b).abs();
+///
+/// `a_err` widens `d` and `c` to cover any `a` within `a_err` of the given one; `series_ended` and
+/// `term_ratio` still use the given `a`.
+fn rest_is_negligible(a: f64, a_err: f64, b: f64, abs_z: f64, n: f64) -> bool {
+    let d = (a - b).abs() + a_err;
     let s = 2.0 * abs_z / (n + 1.0);
     let k = (-b - d).ceil() - n;
     let e = (b - b.round()).abs();
     let growth = (2.0 * d + 4.0).ln() + d * 16_f64.ln() + 2.0 * (d / e).ln_1p();
     // c(j) bounds |a + m| / (m + 1) for m >= j; the h from c(n) gives a later j, for a smaller h
-    let c = |j: f64| ((a + j).abs() / (j + 1.0)).max(1.0);
+    let c = |j: f64| (((a + j).abs() + a_err) / (j + 1.0)).max(1.0);
     let h = c(n.max(-b - 2.0 * c(n) * abs_z)) * abs_z;
     let k_h = (-b - 2.0 * h).ceil() - n;
     let growth_h = (4.0 * h + 4.0).ln() + 2.0 * h + 2.0 * (2.0 * h / e).ln_1p();
@@ -1446,6 +1449,12 @@ trait Term: Copy + Default + Mul<f64, Output = Self> {
     }
     /// `sum += self`, with the Kahan compensation `comp` for `f64` and `C64`
     fn add_to(self, sum: &mut Self, comp: &mut Self);
+    /// Whether terms with absolute values summing to at most `rest`, added starting with
+    /// compensation `comp`, leave the returned sum `self` unchanged (the compensation may change);
+    /// `false` for `C64`, whose sums seldom need it.
+    fn keeps_sum(self, _comp: Self, _rest: f64) -> bool {
+        false
+    }
 }
 
 impl Term for f64 {
@@ -1455,6 +1464,12 @@ impl Term for f64 {
     }
     fn add_to(self, sum: &mut Self, comp: &mut Self) {
         kahan_step(sum, comp, self);
+    }
+    fn keeps_sum(self, comp: Self, rest: f64) -> bool {
+        // While the sum stays put, the next addend is `-comp` plus the terms so far, rounded
+        // each time by at most the term added. By monotonic rounding, the extremes decide.
+        let r = 2.0 * rest;
+        self + (-comp - r) == self && self + (r - comp) == self
     }
 }
 
@@ -1484,6 +1499,10 @@ impl Term for Dd {
     }
     fn add_to(self, sum: &mut Self, _: &mut Self) {
         *sum = *sum + self;
+    }
+    fn keeps_sum(self, _: Self, rest: f64) -> bool {
+        // Each term leaves the sum unchanged, and by monotonic rounding the extremes decide.
+        self + Dd::new(rest) == self && self + Dd::new(-rest) == self
     }
 }
 
@@ -1656,7 +1675,9 @@ fn hyp1f1_series<const NEG_B_TRIAL: bool>(
 ///   step of `C64`).
 ///
 /// A negligible `t_N` is skipped if the terms can grow again (see `term_ratio`), unless the sum
-/// overflowed. Until then `rescale_term` keeps them from underflowing.
+/// overflowed, or for real and double-double terms below `T::EPS^2 |sum|` if the rest is
+/// negligible (see `rest_is_negligible`, checked once) and can't change the sum. Until then
+/// `rescale_term` keeps them from underflowing.
 ///
 /// For `a >= 0`, `b > 0` and `z >= 0` there is no cancellation, and the partial sums only
 /// overflow if the result does. For `-1 < a < 0` only the leading 1 cancels.
@@ -1709,6 +1730,7 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
     let err_scale = if degree.is_some() { roundoff } else { 1.0 };
     let mut err = err_scale * t.norm();
     let mut undecided = false;
+    let mut check_rest = !is_nonpos_int(a);
     for n in 0..degree.unwrap_or(MAX_TERMS) {
         let last = degree == Some(n + 1);
         let n = f64::from(n);
@@ -1753,24 +1775,31 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
             return Err(SumFailure::Retry);
         }
         if converged || NEG_B_TRIAL && rounding_error > SKIP_RECURRENCE_TOL * sum_norm {
-            let q = if last {
+            let geometric = |q: f64| norm * q / (1.0 - q);
+            let tail = if last {
                 Some(0.0)
             } else if degree.is_some() {
                 let q = abs_z / (n + 2.0);
-                (q < 1.0).then_some(q)
+                (q < 1.0).then(|| geometric(q))
             } else if NEG_B_TRIAL {
-                term_ratio_bound(a, b, abs_z, n + 1.0)
+                term_ratio_bound(a, b, abs_z, n + 1.0).map(geometric)
             } else {
-                term_ratio(a, b, abs_z, n + 1.0)
+                // or, if the rest is negligible, at most 2 |t_n+1| (`a` may be a rounded `a.hi` of
+                // `Dd` terms, which also makes an integer `a <= 0` unreliable)
+                term_ratio(a, b, abs_z, n + 1.0).map(geometric).or_else(|| {
+                    if check_rest && norm <= T::EPS * cutoff && sum.keeps_sum(comp, 2.0 * norm) {
+                        check_rest = false;
+                        let a_err = f64::EPSILON / 2.0 * a.abs();
+                        rest_is_negligible(a, a_err, b, abs_z, n + 1.0).then_some(2.0 * norm)
+                    } else {
+                        None
+                    }
+                })
             };
-            if q.is_none() && sum_norm.is_finite() {
+            if tail.is_none() && sum_norm.is_finite() {
                 continue;
             }
-            let tail = if last {
-                0.0
-            } else {
-                q.map_or(f64::INFINITY, |q| norm * q / (1.0 - q))
-            };
+            let tail = tail.unwrap_or(f64::INFINITY);
             let bound = if CERTIFY {
                 2.0 * (difference + tail.abs())
             } else {
@@ -2424,18 +2453,24 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
     let series = |x0| {
         chgm_series(ak.hi, b, xk, x0).map(|(hg, err)| (hg, err + r / (4.0 * f64::EPSILON) * err))
     };
-    // an estimate of `ln max_n |t_n|` for the terms `t_n` of `e^min(x, 0) M(ak, b, xk)`,
-    // multiplying their factors until they shrink (as in `term_ratio`), as `|t_n| = e^ln_t t` with
-    // `t` kept in `[1/SCALE, SCALE]`, and `t_max` the largest `t` since `ln_t` last changed
+    // Estimate the log of the largest term of `e^min(x, 0) M(ak, b, xk)`, tracking the peak `t_max`
+    // at the current scale `ln_t`; check once whether the remaining terms can exceed that peak.
     let ln_max = LazyCell::new(|| {
         let (mut ln_t, mut ln_max) = (x.min(0.0), x.min(0.0));
         let (mut t, mut t_max) = (1.0, 1.0_f64);
         let ln_xk = xk.ln();
+        let mut check_rest = !is_nonpos_int(ak.hi);
         for n in (0..MAX_TERMS).map(f64::from) {
             let (ak_n, b_n) = ((ak + n).hi.abs(), (b + n).abs());
             let q = ak_n / (n + 1.0) * (xk / b_n);
             if q < 1.0 && b + n >= xk {
                 break;
+            }
+            if check_rest && t * q < EPSILON_SQ * t_max {
+                check_rest = false;
+                if rest_is_negligible(ak.hi, ak.lo.abs(), b, xk, n + 1.0) {
+                    break;
+                }
             }
             if (1.0 / SCALE..=SCALE).contains(&(t * q)) {
                 t *= q;
@@ -2660,7 +2695,7 @@ impl KummerSum {
     fn wrong(&self, a: f64, b: f64, x: f64, neg_b: bool) -> bool {
         let (hg, terms) = (self.hg, self.terms);
         if hg.is_finite() {
-            let rest_negligible = || rest_is_negligible(a, b, x, f64::from(terms));
+            let rest_negligible = || rest_is_negligible(a, 0.0, b, x, f64::from(terms));
             let truncated = !Self::negligible(self.rg, hg) || terms > 500 && !rest_negligible();
             truncated || b < 0.0 && self.rs * SQRT_EPSILON > hg.abs()
         } else {
@@ -2781,7 +2816,7 @@ fn chgm_sum(a: f64, b: f64, x: f64, x0: f64, max_terms: i32) -> ControlFlow<f64,
         }
         (t, rg, hg) = (next, term, total);
         rs += rg.abs();
-        let rest_negligible = || rest_is_negligible(a, b, x, f64::from(j));
+        let rest_negligible = || rest_is_negligible(a, 0.0, b, x, f64::from(j));
         let ended = || series_ended(a, f64::from(j));
         // Unlike in xsf (scipy/xsf#454), not if the terms can grow again (see `term_ratio`),
         // unless they are 0: all that follow (see `series_ended`), or within 500 terms exactly
