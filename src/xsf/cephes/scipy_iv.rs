@@ -334,7 +334,8 @@ fn temme_ik_series(v: f64, x: f64) -> (f64, f64) {
         coef *= x * x / (4 * k) as f64;
         sum += coef * f;
         sum1 += coef * h;
-        if (coef * f).abs() < sum.abs() * tolerance {
+        // Unlike in xsf, also check p + q for the next f update, as f can cancel early.
+        if coef * f.abs().max(p + q) < sum.abs() * tolerance {
             break;
         }
     }
