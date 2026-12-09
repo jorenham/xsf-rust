@@ -648,6 +648,10 @@ fn pbwa_impl(a: f64, x: f64) -> [f64; 4] {
 /// Half-width of the original Zhang and Jin box in both a and x.
 const PBWA_BOX: f64 = 5.0;
 
+/// `|a|` from which `pbwa` uses its large-order expansions at `|x| < ceil(|a|)`, where their
+/// sampled local errors stay below 1e-14.
+const PBWA_UNIFORM: f64 = 26.0;
+
 /// Real solution on the positive side, or imaginary solution with reflected derivative.
 fn pbwa_components(reflect: bool, w: C64, dw: C64) -> (f64, f64) {
     if reflect {
@@ -787,20 +791,17 @@ fn pbwa_phase(y: f64, delta: Dd) -> C64 {
 
 /// Large-order expansions (DLMF 12.14.25-36), using the same coefficients as `pbdv`.
 fn pbwa_uniform(a: f64, x: f64) -> (f64, f64) {
-    /// l_0, the constant term (DLMF 12.14.30).
-    const L0: f64 = 1.0;
-    /// l_1, the coefficient of mu^(-4) (DLMF 12.14.30).
-    const L1: f64 = -1.0 / 1_152.0;
-    /// l_2, the coefficient of mu^(-8) (DLMF 12.14.30).
-    const L2: f64 = -16_123.0 / 39_813_120.0;
-
     let b = a.abs();
     let root = Dd::new(b).sqrt();
     let t = Dd::new(0.5 * x.abs()) / root;
     let inv = 0.5 / b; // 1 / mu^2
     let inv4 = inv * inv;
-    // l(μ) times |a|^(1/4), 12.14.29-30
-    let l = L0 + inv4 * (L1 + inv4 * L2);
+    // l(μ) times |a|^(1/4) (12.14.29-30) is 1 / |Σ_s u_s(t) (i / μ^2)^s / t^(3 s)| as t -> ∞.
+    // The even u_s have lower degrees, so the sum tends to 1 + i im.
+    let odd = U_POLY.iter().skip(1).step_by(2).rev();
+    let im = inv * odd.fold(0.0, |s, p| p[0] - s * inv4);
+    let h = im.hypot(1.0);
+    let l = 1.0 - im * im / (h * (h + 1.0)); // 1 / h as one minus a small correction
     // Use the Airy form through the turning point t = 1, where the elementary coefficients diverge.
     // At a (t-1)^(3/2) >= 64 the elementary expansion needs no Airy phase correction.
     let dt = t - 1.0;
@@ -828,9 +829,10 @@ fn pbwa_airy(b: f64, x: f64, root: Dd, t: Dd, dt: Dd, inv: f64, l: f64) -> (f64,
     let z = -mu43 * zeta;
     // Combine the Airy exponential with exp(-π a / 2) before either rounds.
     let ([ai, aip, bi, bip], e) = if z > 1.0 {
-        let t = t.hi;
-        let y = 0.5 * x.abs();
-        (airy_scaled(z), Dd::new(-(y * root.hi * ((1.0 - t) * (1.0 + t)).sqrt() + b * t.asin())))
+        let q = (-dt * (t + 1.0)).sqrt();
+        let s = t * q + t.atan2_stirling(q);
+        // Cap the exponent like `pbwa_osc_exp`, as s <= π/2.
+        (airy_scaled(z), s * -b.min(f64::from(f64::MAX_EXP) * FRAC_PI_2 / s.hi))
     } else {
         (airy(z), pbwa_osc_exp(b))
     };
@@ -1638,9 +1640,8 @@ pub fn pbwa(a: f64, mut x: f64) -> (f64, f64) {
         return (f64::NAN, f64::NAN);
     }
     // Unlike in xsf, which returns NaN outside [-5, 5]^2, use large-x or large-order expansions.
-    // The first omitted term of l(μ) in 12.14.29 is below 1.3e-16 at |a| ≥ 64.
-    // At a <= -48 the uniform expansion avoids accumulated roundoff in the oscillatory march.
-    if a.abs() >= 64.0 || (a <= -48.0 && x.abs() < a.abs().ceil()) {
+    // Below |a| = 64 keep `pbwa_ode` at |x| >= ceil(|a|), where it needs no Taylor steps.
+    if a.abs() >= 64.0 || (a.abs() >= PBWA_UNIFORM && x.abs() < a.abs().ceil()) {
         return pbwa_uniform(a, x);
     }
     if x.abs() > 0.5 || a.abs() > PBWA_BOX {
