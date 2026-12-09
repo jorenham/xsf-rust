@@ -107,6 +107,55 @@ fn test_eval_jacobi_fractional_real_near_minus_one() {
 }
 
 #[test]
+fn test_eval_fractional_complex_near_minus_one() {
+    // Arb at the exact binary64 inputs, where (1 - z) / 2 rounds (#3620).
+    let (x, y) = (-1.0 + 1e-12, -1.0 - 1e-7);
+    xsref::assert_cases(
+        |(n, z)| eval_legendre(n, z),
+        1e-14,
+        &[
+            ((0.5, c64(x, 0.0)), c64(-8.625_172_684_217_697, 0.0)),
+            ((0.5, c64(x, 1e-12)), c64(-8.514_851_363_282_325, 0.250_003_520_823_547_4)),
+            ((0.5, c64(y, -0.0)), c64(-4.960_487_873_805_258, -1.000_000_037_499_999_3)),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, a, b, z)| eval_jacobi(n, a, b, z),
+        1e-14,
+        &[
+            ((0.5, 0.3, 0.7, c64(x, 0.0)), c64(-118_130_903.426_160_62, 0.0)),
+            ((0.5, 0.3, 0.7, c64(x, 1e-12)), c64(-79_024_797.562_692_15, 48_427_299.258_766_524)),
+        ],
+    );
+    // not zero where `t^n` underflows, though the rounded (1 - z) / 2 costs digits
+    let z = c64(-0.999, 1e-6);
+    let expected = c64(3.263_012_679_411_650_7e-286, 2.960_931_416_717_357e-287);
+    assert_close(eval_jacobi(100.5, 0.0, -90.5, z), expected, 1e-10, z);
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        1e-14,
+        &[((0.5, 1.5, c64(x, 1e-12)), c64(-159_154_943_068.877_17, 159_158_463_912.414))],
+    );
+    xsref::assert_cases(
+        |(n, z)| eval_chebyshev_u(n, z),
+        1e-14,
+        &[
+            ((0.5, c64(x, 0.0)), c64(-707_114.602_524_054_4, 0.0)),
+            ((0.5, c64(x, 1e-12)), c64(-549_343.836_387_963_6, 227_549.226_851_286_7)),
+        ],
+    );
+    // and near z = 0 for the shifted Legendre function, where 2z - 1 rounds
+    xsref::assert_cases(
+        |(n, z)| eval_sh_legendre(n, z),
+        1e-14,
+        &[
+            ((0.5, c64(1e-12, 0.0)), c64(-8.404_530_042_421_477, 0.0)),
+            ((-1.000_000_4, c64(7e-17, 0.0)), c64(0.999_985_120_785_163_7, 0.0)),
+        ],
+    );
+}
+
+#[test]
 fn test_eval_jacobi_left_connection() {
     // Arb at the exact binary64 inputs. The first pair straddles the cancellation guard.
     let inputs = [
@@ -458,8 +507,12 @@ fn test_eval_real_degree_complex_recurrence() {
         &[
             ((49.75, c64(-0.88, 1e-5)), c64(13.104_388_245_584_778, -0.048_773_730_146_430_13)),
             ((49.75, c64(-0.877, 1e-6)), c64(-1.113_842_157_112_287_4, -0.004_523_610_141_019_966)),
-            ((85.25, c64(-0.88, 1e-12)), c64(4.422_461_265_284_219, -6.428_446_324_290_854e-9)),
         ],
+    );
+    xsref::assert_cases(
+        |(n, z)| eval_jacobi(n, 1.0, 4.0, z),
+        2e-13,
+        &[((85.25, c64(-0.88, 1e-12)), c64(4.422_461_265_284_219, -6.428_446_324_290_854e-9))],
     );
 }
 

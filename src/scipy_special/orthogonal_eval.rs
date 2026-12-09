@@ -153,6 +153,9 @@ mod sealed {
         /// `Some(x)` if `Self` is `f64`
         fn as_f64(&self) -> Option<f64>;
 
+        /// `Some(x)` if `x` is real
+        fn as_real(&self) -> Option<f64>;
+
         /// The real part
         fn re(&self) -> f64;
 
@@ -188,6 +191,13 @@ mod sealed {
 
         /// `hyp2f1_sh` without `hyp2f1_sh_recurrence`
         fn hyp2f1_sh_series(self, n: f64, b: f64, c: f64, lam: f64) -> Self;
+
+        /// `2F1(a, b; c; (1 - x) / 2)` by Pfaff's transformation (DLMF 15.8.1) in the exact
+        /// `t = (1 + x) / 2`, for complex x near -1 where that is more accurate
+        #[inline]
+        fn hyp2f1_left_pfaff(&self, _a: f64, _b: f64, _c: f64) -> Option<Self> {
+            None
+        }
     }
 
     impl OrthoPolyArg for f64 {
@@ -210,6 +220,11 @@ mod sealed {
 
         #[inline]
         fn as_f64(&self) -> Option<f64> {
+            Some(*self)
+        }
+
+        #[inline]
+        fn as_real(&self) -> Option<f64> {
             Some(*self)
         }
 
@@ -291,6 +306,11 @@ mod sealed {
         }
 
         #[inline]
+        fn as_real(&self) -> Option<f64> {
+            (self.im == 0.0).then_some(self.re)
+        }
+
+        #[inline]
         fn re(&self) -> f64 {
             self.re
         }
@@ -325,6 +345,21 @@ mod sealed {
                 return (w.ln() * (-2.0 * i) * n).cos();
             }
             super::hyp2f1_sh_series(self, n, b, c, lam)
+        }
+
+        #[inline]
+        fn hyp2f1_left_pfaff(&self, a: f64, b: f64, c: f64) -> Option<Self> {
+            // `1 + Re x` is exact by Sterbenz's lemma, and `|1 - 1/t| > 3` for `|t| < 1/4`
+            let t = (self + 1.0) * 0.5;
+            let r = t.norm();
+            // heuristically, where rounding `w` costs more, about `ε / |t|`, than the `|a ln t| ε`
+            // of the power
+            (r < 0.25 && a.abs() * r * -r.ln() < 1.0)
+                .then(|| t.powf(-a))
+                .filter(|p| p.norm().is_normal())
+                // (negated, so a zero `Im t` keeps its side of the cut)
+                .map(|p| p * crate::hyp2f1(a, c - b, c, -(t.inv() - 1.0)))
+                .filter(OrthoPolyArg::is_finite)
         }
 
         #[inline]
@@ -407,16 +442,23 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg + Copy>(a: f64, b: f64, c: f64, x: Z, 
     // Unlike in xsf, when `(1 - x) / 2` rounds, use Pfaff (DLMF 15.8.1) in the exact
     // `t = (1 + x) / 2`, as the 2F1's part `t^(c - a - b)` (DLMF 15.8.4) amplifies that rounding
     // for non-integer `a`.
-    x.as_f64()
-        .filter(|&x| -1.0 < x && x < -0.5 && two_sum(0.5, -0.5 * x).1 != 0.0 && a.fract() != 0.0)
-        .and_then(|x| {
-            let t = x.midpoint(1.0);
-            let y = hyp2f1_recur(a, Dd::new(c) - b, c, 1.0 - 1.0 / t)?;
-            let (y, err) = y.mul_exp(ln_dd(t) * -a).to_f64();
-            // the 2F1 can overflow where the Jacobi function doesn't
-            (y.is_finite() && err <= HYP2F1_RECUR_TOL).then(|| Z::from(y))
-        })
-        .unwrap_or_else(|| crate::hyp2f1(a, b, c, w))
+    if two_sum(0.5, -0.5 * x.re()).1 != 0.0
+        && a.fract() != 0.0
+        && let Some(y) = x
+            .as_real()
+            .filter(|&x| -1.0 < x && x < -0.5)
+            .and_then(|x| {
+                let t = x.midpoint(1.0);
+                let y = hyp2f1_recur(a, Dd::new(c) - b, c, 1.0 - 1.0 / t)?;
+                let (y, err) = y.mul_exp(ln_dd(t) * -a).to_f64();
+                // the 2F1 can overflow where the Jacobi function doesn't
+                (y.is_finite() && err <= HYP2F1_RECUR_TOL).then(|| Z::from(y))
+            })
+            .or_else(|| x.hyp2f1_left_pfaff(a, b, c))
+    {
+        return y;
+    }
+    crate::hyp2f1(a, b, c, w)
 }
 
 /// A large-degree estimate of the cancellation `ln(sum |terms| / |G_n|)` in the series of
@@ -983,8 +1025,9 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         let p = int_degree(n, 0.0, 0.0)
             .zip(self.as_f64())
             .map(|(n, x)| Self::ZERO + x.eval_legendre(n));
+        // Unlike in xsf, also for complex z on the real axis, use the real fractional degrees.
         p.filter(sealed::OrthoPolyArg::is_finite)
-            .or_else(|| legendre_fractional(n, Dd::new(self.as_f64()?)).map(Self::from))
+            .or_else(|| legendre_fractional(n, Dd::new(self.as_real()?)).map(Self::from))
             .unwrap_or_else(|| self.hyp2f1_sh(n, n + 1.0, 1.0, 1.0, true))
     }
 
@@ -1025,7 +1068,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         // Unlike in xsf, keep the complementary argument when the shift rounds near -1.
         // For 1/4 <= t <= 1, Sterbenz's lemma makes 2*t - 1 exact.
         if let Some(p) = self
-            .as_f64()
+            .as_real()
             .filter(|&t| 0.0 < t && t < 0.25)
             .and_then(|t| legendre_fractional(n, Dd::new(2.0 * t) - 1.0))
         {
