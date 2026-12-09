@@ -595,6 +595,7 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
         ("eval_hermite_he", &[n, x]) => xsf::eval_hermite_he(n, x),
         ("eval_hermite_he_l", &[n, x]) => xsf::eval_hermite_he(n as u32, x),
         ("eval_hahn", &[n, big_n, a, b, x]) => xsf::eval_hahn(n as u32, big_n as u32, a, b, x),
+        ("eval_assoc_jacobi", &[n, a, b, c, x]) => xsf::eval_assoc_jacobi(n as i32, a, b, c, x),
         ("eval_hahn_batch", &[slice, j, n, big_n, a, b, ref xs @ ..]) => {
             batch_lane!(xsf::eval_hahn, slice, j, xs, n as u32, big_n as u32, a, b)
         },

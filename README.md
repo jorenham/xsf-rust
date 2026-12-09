@@ -117,6 +117,7 @@ lists the functions that SciPy computes with another library than xsf.
 | [`erfi`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfi.html)                                 | `erfi`                                              |
 | [`erfinv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfinv.html)                             | `erfinv`                                            |
 | [`euler`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.euler.html)                               | `euler`                                             |
+|                                                                                                                        | `eval_assoc_jacobi`                                 |
 | [`eval_chebyc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_chebyc.html)                   | `eval_chebyshev_c`                                  |
 | [`eval_chebys`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_chebys.html)                   | `eval_chebyshev_s`                                  |
 | [`eval_chebyt`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_chebyt.html)                   | `eval_chebyshev_t`                                  |

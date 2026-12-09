@@ -2,6 +2,7 @@
 //! algorithms that the translations use.
 
 mod ansari;
+mod assoc_jacobi;
 mod cvm_2samp;
 pub(crate) mod fixed;
 mod hahn;
@@ -27,6 +28,7 @@ mod stirling;
 pub(crate) mod tridiag;
 
 pub use ansari::{ansari, ansaric};
+pub use assoc_jacobi::eval_assoc_jacobi;
 pub use cvm_2samp::{cdf_cvm_2samp, sf_cvm_2samp};
 pub use hahn::eval_hahn;
 pub use jacobi_theta::jacobi_theta;

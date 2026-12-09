@@ -3487,6 +3487,26 @@ def r_hahn_q(n, big_n, a, b, x):
     return mp.mpf(int(s.p)) / int(s.q)
 
 
+def r_assoc_jacobi(n, a, b, c, x):
+    """The terminating 4F3 sums of DLMF 18.30.5, in exact rational arithmetic."""
+    a, b, c, x = (flint.fmpq(*float(v).as_integer_ratio()) for v in (a, b, c, x))
+    n = int(n)
+    s = a + b + 2 * c
+    total = flint.fmpq(1)
+    for ell in reversed(range(n)):
+        f = flint.fmpq(1)
+        for j in reversed(range(n - ell)):
+            num = (ell - n + j) * (n + ell + s + 1 + j) * (b + c + j) * (c + j)
+            den = (b + ell + c + 1 + j) * (ell + c + 1 + j) * (s + j) * (j + 1)
+            f = 1 + f * num / den
+        total = f + total * (ell - n) * (n + ell + s + 1) * (1 + x) / (
+            2 * (c + 1 + ell) * (b + c + 1 + ell)
+        )
+    for j in range(n):
+        total *= (s + 1 + j) * (b + c + 1 + j) / (-(a + b + c + 1 + j) * (j + 1))
+    return mp.mpf(int(total.p)) / int(total.q)
+
+
 def _legenp(n, m, x):
     """The Ferrers function P_n^m(x), with the Condon-Shortley phase, for integer m. For integer n
     and x < 0, use P_n^m(x) = (-1)^(n+m) P_n^m(-x), since mpmath may not converge near x = -1."""
@@ -8625,6 +8645,17 @@ poly(
     r_sh_jacobi,
     [U(-1, 10), U(-1, 10), U(0, 1)],
     cpp=False,
+)
+ASSOC_JACOBI_N = Int(0, 50)
+add(
+    "eval_assoc_jacobi",
+    "n alpha beta c x",
+    r_assoc_jacobi,
+    D(ASSOC_JACOBI_N, U(-1, 10), U(-1, 10), U(0, 10), U(-1, 1), n=3000),
+    D(ASSOC_JACOBI_N, U(-1, 10), U(-1, 10), U(-1, 0), U(-1, 1), n=3000),
+    D(ASSOC_JACOBI_N, U(-0.9, 5), U(-0.9, 5), U(0, 10), EXTERIOR, n=3000),
+    cpp=False,
+    note="zeros_c",
 )
 poly("eval_gengegenbauer", "n p q x", r_gengegenbauer, [U(1, 10), U(0.5, 1), U(0, 1)])
 poly(
