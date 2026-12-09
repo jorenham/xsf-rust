@@ -464,6 +464,53 @@ fn test_eval_real_degree_complex_recurrence() {
 }
 
 #[test]
+fn test_eval_complex_high_degree_negative_alpha() {
+    // Arb, for alpha < -1 (alpha < -1/2 for Gegenbauer) (#3594)
+    xsref::assert_cases(
+        |(n, a, b, z)| eval_jacobi(n, a, b, z),
+        2e-14,
+        &[
+            ((80.0, -1.3, 0.7, c64(-0.5, 0.0)), c64(0.118_591_824_621_992_53, 0.0)),
+            (
+                (120.0, -3.5, 1.25, c64(0.25, 0.125)),
+                c64(9_380.175_306_910_714, -42_182.849_897_962_28),
+            ),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, a, b, z)| eval_sh_jacobi(n, a, b, z),
+        2e-14,
+        &[
+            ((80.0, -1.3, 0.7, c64(0.25, 0.0)), c64(0.118_591_824_621_992_53, 0.0)),
+            (
+                (120.0, -3.5, 1.25, c64(0.625, 0.0625)),
+                c64(9_380.175_306_910_714, -42_182.849_897_962_28),
+            ),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, p, q, z)| eval_gengegenbauer(n, p, q, z),
+        2e-15,
+        &[
+            ((100.0, -1.25, 1.5, c64(0.375, 0.0)), c64(-2.399_268_463_259_831_2e-60, 0.0)),
+            (
+                (100.0, -1.25, 1.5, c64(0.375, 0.0625)),
+                c64(-2.780_544_508_282_287_5e-55, 4.360_075_657_495_353e-55),
+            ),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        5e-14,
+        &[
+            ((80.0, -0.7, c64(0.25, 0.0)), c64(-1.647_476_003_576_735_1e-4, 0.0)),
+            ((120.0, -5.3, c64(0.5, 0.0)), c64(-1.948_890_087_121_150_7e-10, 0.0)),
+            ((150.0, -2.75, c64(-0.5, 0.125)), c64(25.917_380_671_409_415, 44.157_185_955_065_96)),
+        ],
+    );
+}
+
+#[test]
 fn test_eval_real_degree_recurrence_rounding() {
     // Arb. `hyp2f1` is kept where the rounding in the steps of the recurrence can exceed their
     // difference, near x = -1, or where errors of the starting values that their residual

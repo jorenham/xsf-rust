@@ -3110,6 +3110,29 @@ fn test_hyp2f1_c64_terminating_degree_recurrence() {
             ),
         ],
     );
+    // Arb at the exact inputs, for c < 0 (#3594).
+    let cases = [
+        ((-80.0, 80.4, -0.3, c64(0.75, 0.0)), [-152.469_000_351_586_83, 0.0]),
+        (
+            (-150.0, 151.5, -2.25, c64(0.8, 0.1)),
+            [-5.928_642_595_994_595e22, 4.771_334_014_281_492e22],
+        ),
+        (
+            (-200.0, 201.5, -12.5, c64(0.625, 0.001)),
+            [5.517_982_722_897_125e22, 3.202_994_820_782_151_4e21],
+        ),
+    ];
+    xsref::assert_cases(hyp2f1_parts, 1e-14, &cases);
+    xsref::assert_cases(swapped(hyp2f1_parts), 1e-14, &cases);
+    // Arb. The error bound rejects the recurrence where it grows past c + k = 0.
+    xsref::assert_cases(
+        hyp2f1_complex,
+        2e-12,
+        &[(
+            (-70.0, 2.13, -19.4, c64(0.0394, 0.26)),
+            c64(76_139_126.890_455_56, 678_535_008.127_915_4),
+        )],
+    );
 }
 
 #[test]
