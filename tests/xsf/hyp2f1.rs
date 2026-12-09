@@ -6655,15 +6655,16 @@ fn test_hyp2f1_c64_inverse_large_upper() {
             [7.423_248_731_045_261e-24, 2.931_752_944_301_911e-23],
         ),
     ];
-    let repeat = |(input, [re, im]): (_, [f64; 2])| (input, [re, im, re, im]);
-    let (retries, cases) = (retries.map(repeat), cases.map(repeat));
+    // The cancellation retry also recovers the small imaginary part near a zero.
+    let near_zero = (-4.922, 978.9, 1199.0, c64(1.519, 0.1986));
+    let expected = [0.002_296_281_326_847_903, -1.345_056_867_768_382_2e-11];
     for f in [hyp2f1_parts, hyp2f1_conj_parts] {
-        let both = both_orders(f);
-        let parts = |input| {
-            let [[re, im], [swapped_re, swapped_im]] = both(input);
-            [re, im, swapped_re, swapped_im]
-        };
-        xsref::assert_cases(parts, 2e-12, &retries);
-        xsref::assert_cases(parts, 2e-13, &cases);
+        for (tolerance, cases) in [(2e-12, retries.as_slice()), (2e-13, cases.as_slice())] {
+            xsref::assert_cases(f, tolerance, cases);
+            xsref::assert_cases(swapped(f), tolerance, cases);
+        }
+        for parts in [f(near_zero), swapped(f)(near_zero)] {
+            np_assert_allclose!(parts, expected, rtol = 2e-12, atol = 2e-15);
+        }
     }
 }

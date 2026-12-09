@@ -3740,9 +3740,10 @@ fn scaled_inverse([a, b, c]: [f64; 3], z: C64, loss: Option<f64>, old: C64) -> O
         return None;
     }
     let sum = large + part(a, b, loss.is_none())?;
-    // Keep half the significand in the norm after cancellation, and resolve both component signs.
-    let limit = component(sum.value) * if loss.is_some() { SQRT_EPSILON } else { 1.0 };
-    (sum.accurate() && sum.error <= limit).then_some(sum)
+    // Keep half the significand in the norm after cancellation. For a lost power, cap each
+    // component's estimated error at its magnitude times SQRT_EPSILON.
+    (sum.accurate() && (loss.is_none() || sum.error <= SQRT_EPSILON * component(sum.value)))
+        .then_some(sum)
 }
 
 fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
