@@ -6896,6 +6896,12 @@ fn test_hyp2f1_c64_inverse_large_upper() {
             (4.49, -749.8, -7.937, c64(1.85, -0.0004)),
             [-1.597_006_792_510_876_8e-9, -1.565_497_185_517_160_4e-12],
         ),
+        // A double-double 1/z series truncated at its own precision.
+        (
+            (-4.835, -978.1, 1188.0, c64(1.0, -0.8)),
+            [-2.493_355_157_236_266, -24.323_083_110_877_707],
+        ),
+        ((1201.0, -279.6, -999.5, c64(2.35, -0.27)), [f64::INFINITY, f64::NEG_INFINITY]),
     ];
     // Normwise, where one part is small next to the other
     let normwise = [
