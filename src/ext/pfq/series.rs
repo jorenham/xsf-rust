@@ -526,7 +526,9 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             } else {
                 pfq_scaled_term(a, b, k, 1.0, term)
             })
-        });
+        })
+        .or_else(|| super::hyp3f2::thomae_twice_at_one(a, b, z))
+        .or_else(|| super::fixed_endpoint::estimate(a, b));
     }
     // Two dyadic prefixes must reach the quadratic scale of the gamma-ratio corrections.
     let start = a.iter().chain(b).fold(s * s + 1.0, |v, x| v + x * x);
@@ -573,6 +575,9 @@ pub(super) fn pfq_endpoint_at_one_dd(a: [Dd; 3], b: [Dd; 2], gap: f64) -> Option
     })
 }
 
+// Empirical work cap for the longer dyadic prefixes at unity.
+pub(super) const UNITY_LAST_PREFIX: u32 = 1 << 16;
+
 #[cold]
 #[inline(never)]
 fn pfq_endpoint_at_one(
@@ -583,20 +588,17 @@ fn pfq_endpoint_at_one(
     gap: f64,
     next_term: impl Fn(f64, Dd) -> Option<Dd>,
 ) -> Option<Estimate> {
-    // Empirical work cap for the longer dyadic prefixes at unity.
-    const LAST_PREFIX: u32 = 1 << 16;
-
     // At unity, the exact Gauss kernels and the tail error check allow shorter prefixes.
     let start = a.iter().chain(b).fold(1.0, |v, x| v + x * x);
     let size = a.iter().chain(b).map(|v| v.abs()).sum::<f64>();
     let drift = (a.len() + b.len() + 2) as f64 * Dd::EPSILON * (size + 1.0);
-    (2.0 * start <= f64::from(LAST_PREFIX) && gap > drift).then_some(())?;
+    (2.0 * start <= f64::from(UNITY_LAST_PREFIX) && gap > drift).then_some(())?;
 
     let ratio_eps = pfq_ratio_roundings(a, b) * Dd::EPSILON;
     let (mut sum, mut term) = (Dd::ZERO, Dd::ONE);
     let mut prefix_rounding = 0.0;
     let mut previous = f64::INFINITY;
-    for n in 1..=LAST_PREFIX {
+    for n in 1..=UNITY_LAST_PREFIX {
         let k = f64::from(n - 1);
         sum = sum + term;
         // The k ratios in t_k add k * roundings * eps |t_k|, and each addition 4 eps |s_k|.

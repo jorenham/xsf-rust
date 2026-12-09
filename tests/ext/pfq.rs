@@ -456,14 +456,14 @@ fn test_hyp3f2_thomae_at_one() {
     ];
     xsref::assert_cases(hyp3f2_at, 1e-13, &cases);
     xsref::assert_cases(|(a, b, z)| hyppfq(a, b, z).unwrap(), 0.0, &cases);
-    for (a, b) in [
+    for (a, b, expected) in [
         // This excess requires more than two words.
-        ([1.0, u, 6.25], [2.0, large]),
-        ([1.0, 401.25, 402.25], [2.0, 1000.25]),
-        ([1.0, 1001.5, 1002.5], [2.0, 2100.25]),
+        ([1.0, u, 6.25], [2.0, large], Some(1.0)),
+        ([1.0, 401.25, 402.25], [2.0, 1000.25], Some(1.814_085_481_913_264e125)),
+        ([1.0, 1001.5, 1002.5], [2.0, 2100.25], None),
     ] {
         assert!(hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0).is_nan());
-        assert_eq!(hyppfq(a, b, 1.0), None);
+        assert_eq!(hyppfq(a, b, 1.0), expected);
     }
     let (a, b) = ([1.0, 2.25, 2.75], [2.0, 6.5]);
     let above = 1.0_f64.next_up();
@@ -2545,16 +2545,17 @@ fn test_hyppfq_at_one() {
     xsref::assert_cases(hyppfq_at, 0.0, &[((&a, &b, 1.0), 1.0)]);
     let a = [tiny, 1.0_f64.next_up(), 1.25];
     let b = [0.125, 5.0];
-    assert_eq!(hyppfq(a, b, 1.0), None);
+    assert_eq!(hyppfq(a, b, 1.0), Some(1.0));
     let a = [tiny, 0.25, (-1.0_f64).next_down()];
-    assert_eq!(hyppfq(a, [2.0, 4.0], 1.0), None);
+    assert_eq!(hyppfq(a, [2.0, 4.0], 1.0), Some(1.0));
     // A rescaled term can also overflow.
     let a = [0.375, -2.14, -3.15, -7.12];
-    assert_eq!(hyppfq(a, [2.0, 2.1, 3.125e-309], 1.0), None);
+    assert_eq!(hyppfq(a, [2.0, 2.1, 3.125e-309], 1.0), Some(1.188_817_441_404_078e308));
     // Cancellation still prevents an accurate estimate at the last dyadic prefix.
+    // The fixed-point retry resolves it, as well as the nonnormal terms above.
     let a = [1.514, 0.066, 0.319, -53.28, 0.496, 16.216, -0.967, -13.875];
     let b = [-1.099, 0.664, -0.003, -15.843, -0.037, -24.889, -0.015];
-    assert_eq!(hyppfq(a, b, 1.0), None);
+    assert_eq!(hyppfq(a, b, 1.0), Some(-10_369_438_568_842_918.0));
     // sum(b) - sum(a) = 2^-99 - 254 2^-200 > 0 is within the rounding errors of the sums
     let pow2 = |n| 2.0_f64.powi(n);
     let mut a = vec![0.5, 0.5, pow2(-54), pow2(-54), pow2(-99)];
@@ -2675,4 +2676,21 @@ fn test_hyppfq_hyper_bcc() {
             ((&a, &b, 0.999_999_999_995_261_2), 1.118_636_387_151_514),
         ],
     );
+}
+
+#[test]
+fn test_hyppfq_unity_fixed() {
+    // The absolute term mass exceeds the result by a factor of 2.5e18.
+    let y = xsf::hyppfq([-48.4, -0.00408, -0.597], [0.0197, -4.88], 1.0);
+    assert_eq!(y, Some(-0.356_737_034_180_966_75)); // Arb at the exact binary64 inputs
+
+    // A term underflows before the sorted Gauss majorant applies.
+    let y = xsf::hyppfq([-0.004, 0.24, 0.005, -65.1], [-0.02, -2.16, 84.5], 1.0);
+    assert_eq!(y, Some(1.000_163_564_862_016_6));
+
+    // The inverse-factorial tail still fails its estimate at the last prefix.
+    let y = xsf::hyppfq([0.003, -0.18, -0.03, -2.2], [-59.4, -19.7, 77.1], 1.0);
+    assert_eq!(y, Some(-23_062_046.535_407_256));
+    // At huge excess even the leading tail coefficient rounds to zero on the fitting grid.
+    assert_eq!(xsf::hyppfq([-100.5, 70.5, 5e40], [2.0, 1e41], 1.0), None);
 }
