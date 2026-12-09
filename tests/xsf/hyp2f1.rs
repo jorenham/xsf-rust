@@ -6586,6 +6586,33 @@ fn test_hyp2f1_c64_inverse_continuation_budget() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_cancelled_near_cut() {
+    // Arb at the binary64 inputs. Both 1/z series cancel for negative parameters (#3225).
+    xsref::assert_cases(
+        hyp2f1_parts,
+        2e-14,
+        &[
+            (
+                (-29.5, -25.1, -51.4, c64(1.9, 0.05)),
+                [7.287_658_530_369_631e-9, 5.769_658_514_592_239e-9],
+            ),
+            (
+                (-30.2, -26.4, -59.1, c64(1.3, -0.05)),
+                [1.096_779_818_629_894_4e-13, -5.336_816_591_216_71e-14],
+            ),
+            (
+                (-30.2, -26.4, -59.1, c64(1.3, 0.0)),
+                [-2.400_809_873_531_722e-14, -1.643_749_675_944_618e-14],
+            ),
+            (
+                (-26.4, -30.2, -59.1, c64(1.3, -0.0)),
+                [-2.400_809_873_531_722e-14, 1.643_749_675_944_618e-14],
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_lossy() {
     // Arb at the binary64 inputs, where the kept 1/z sum cancels (#3372), on the cut in one part.
     xsref::assert_cases(
