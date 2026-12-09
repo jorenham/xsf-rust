@@ -166,13 +166,20 @@ pub(crate) fn abs_gamma_ratio_dd(
     ln_abs_gamma_ratio_dd(num, den).map(exp_rounded)
 }
 
+/// The signed Gamma ratio in double-double, at a separate scale and with its error estimate
+pub(crate) fn scaled_gamma_ratio_dd(
+    numerator: impl IntoIterator<Item = Dd>,
+    denominator: impl IntoIterator<Item = Dd>,
+) -> Option<Scaled> {
+    mul_gammas_in(numerator, denominator, Scaled::new(1.0, 0, 0.0)?, true, &mut [])
+}
+
 /// Logarithm of the absolute Gamma ratio before rounding.
 pub(crate) fn ln_abs_gamma_ratio_dd(
     numerator: impl IntoIterator<Item = Dd>,
     denominator: impl IntoIterator<Item = Dd>,
 ) -> Option<Dd> {
-    let scaled_ratio =
-        mul_gammas_in(numerator, denominator, Scaled::new(1.0, 0, 0.0)?, true, &mut [])?;
+    let scaled_ratio = scaled_gamma_ratio_dd(numerator, denominator)?;
     (scaled_ratio.err <= 0.5 * f64::EPSILON)
         .then(|| scaled_ratio.l + ln_dd(scaled_ratio.m.abs()) + LOG2 * f64::from(scaled_ratio.e))
 }

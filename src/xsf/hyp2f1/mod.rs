@@ -51,7 +51,10 @@ use core::f64::consts::{FRAC_1_PI, PI, TAU};
 use core::iter;
 use core::ops::{Add, Div, Mul, Range, Sub};
 
-use crate::ext::{HYP2F1_RECUR_TOL, Scaled, fold_exp, hyp2f1_poly_dd, ln_dd, mul_gamma_ratio};
+use crate::ext::{
+    HYP2F1_RECUR_TOL, Scaled, fold_exp, hyp2f1_poly_dd, ln_dd, mul_gamma_ratio,
+    scaled_gamma_ratio_dd,
+};
 use crate::utils::{
     DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, is_neg_int, is_nonpos_int, neg_one_pow, pow2,
 };
@@ -3960,11 +3963,16 @@ impl From<Estimate> for InverseEstimate {
 
 // Unlike in xsf, evaluate both connection coefficients before rounding into binary64.
 #[cold]
-fn scaled_inverse_sum(a: f64, b: f64, c: f64, z: C64, loss: [f64; 2]) -> Option<InverseEstimate> {
+fn scaled_inverse_sum(
+    [a, b, c]: [f64; 3],
+    z: C64,
+    loss: [f64; 2],
+    signed_dd: bool,
+) -> Option<InverseEstimate> {
     // Unlike in xsf, take the upper lip of the cut as the conjugate of the lower one, also where a
     // component cancels to zero.
     if z.is_real() && z.re > 1.0 && z.im.is_sign_positive() {
-        let lower = scaled_inverse_sum(a, b, c, z.conj(), loss)?;
+        let lower = scaled_inverse_sum([a, b, c], z.conj(), loss, signed_dd)?;
         let mantissa = lower.value.mantissa.conj();
         let value = ScaledC64 {
             mantissa,
@@ -3980,7 +3988,13 @@ fn scaled_inverse_sum(a: f64, b: f64, c: f64, z: C64, loss: [f64; 2]) -> Option<
     // w / (w - 1) = 1 / (1 - z), where they converge.
     let u = ((1.0 - z).norm() > 1.0).then(|| inverse_argument(Dd::ONE - z.re, -z.im));
     let part = |p: Dd, q: Dd| {
-        let gamma = fold_exp(mul_gamma_ratio([c, q - p], [q, c - p], || Scaled::new(1.0, 0, 0.0))?);
+        // Unlike in xsf, take the signed double-double Gamma ratio if `signed_dd`.
+        let gamma = if signed_dd {
+            scaled_gamma_ratio_dd([c, q - p], [q, c - p])
+        } else {
+            mul_gamma_ratio([c, q - p], [q, c - p], || Scaled::new(1.0, 0, 0.0))
+        };
+        let gamma = fold_exp(gamma?);
         // Unlike in xsf, exact half-integral phases have a zero component on the cut.
         let power = if z.is_real() && z.re > 0.0 {
             power::scaled_pow(Dd::new(z.re), 0.0, -p.hi)
@@ -4097,7 +4111,7 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     } else {
         (
             scaled_inverse([a.min(b), a.max(b), c], z, None, sum.0.value),
-            scaled_inverse_sum(a, b, c, z, loss),
+            scaled_inverse_sum([a, b, c], z, loss, true),
         )
     };
     let select_parts = |old: Estimate, errors: C64, unscaled: bool| {
@@ -4108,7 +4122,17 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
             let errors = c64(error(taken[0], errors.re), error(taken[1], errors.im));
             (value, errors, taken.map(|taken| unscaled && !taken))
         });
-        scaled.map_or(old, |s| s.select(old, errors, unscaled).0)
+        let pick =
+            |s: Option<InverseEstimate>| s.map_or(old, |s| s.select(old, errors, unscaled).0);
+        let value = pick(scaled);
+        // Unlike in xsf, keep a component that the binary64 Gamma ratio resolves.
+        if value.is_nan() && loss != [0.0; 2] {
+            let other = pick(scaled_inverse_sum([a, b, c], z, loss, false));
+            let fill = |v: f64, o: f64| if v.is_nan() { o } else { v };
+            c64(fill(value.re, other.re), fill(value.im, other.im))
+        } else {
+            value
+        }
     };
     let select = |old: Estimate| select_parts(old, c64(old.error, old.error), false);
     let (unpaired, regrowth_error, end) = sum;
