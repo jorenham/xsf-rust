@@ -1024,6 +1024,29 @@ fn test_hyp2f2_asymptotic() {
 }
 
 #[test]
+fn test_hyp2f2_asymptotic_smaller_part() {
+    // the smaller part of the expansion is above the rounding, with its correction or, where
+    // a_1 - a_2 is an integer and z > 0, without it (Arb references)
+    xsref::assert_cases(
+        hyp2f2_at,
+        1e-14,
+        &[
+            (([-0.1692, 0.1072], [-0.09063, 0.01877], 30.69), 229_982_047_872_624.3),
+            (([0.02473, 0.01624], [0.01582, -0.01937], 30.61), -30_748_022_896_366.69),
+            (([0.896, 0.01405], [0.02098, 0.01279], -39.21), -0.263_549_168_910_028_44),
+            (([0.4965, -0.06828], [-3.336, -0.09605], -44.62), 0.399_557_894_621_118_57),
+            // a_1 - a_2 is an integer
+            (([0.25, 1.25], [0.5, 0.75], 31.0), 45_582_434_474_806.56),
+            // a common parameter cancels
+            (([-0.04857, 0.05626], [0.2181, 0.05626], 33.25), -21_561_457_812_232.77),
+            (([-0.0453, -2.383], [-4.163, -2.383], -42.22), 0.810_253_621_716_812),
+            // the larger part overflows
+            (([-0.2, 0.125], [1e-307, 0.001], 34.0), f64::NEG_INFINITY),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f2_asymptotic_double_double() {
     // Arb references
     xsref::assert_cases(
