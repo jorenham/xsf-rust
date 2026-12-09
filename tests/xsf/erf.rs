@@ -654,6 +654,26 @@ xsref::tests! {
 }
 
 #[test]
+fn test_dawsn_c64_near_axes() {
+    // near the real axis, and on the imaginary axis (Arb `sqrt(pi) / 2 exp(-z^2) erfi(z)`)
+    let parts = |z| {
+        let w: num_complex::Complex64 = xsf::dawsn(z);
+        [w.re, w.im]
+    };
+    xsref::assert_cases(
+        parts,
+        2e-15,
+        &[
+            (c64(1.0, 1e-4), [0.538_079_511_531_973_3, -7.615_901_741_273_357_5e-6]),
+            (c64(50.0, 1e-5), [0.010_002_001_201_201_283, -2.001_201_201_682_950_7e-9]),
+            (c64(1e8, 1e-12), [5e-9, -5.000_000_000_000_000_4e-29]),
+            (c64(0.0, 1.0), [0.0, 2.030_078_469_278_705]),
+            (c64(0.0, -2.0), [0.0, -48.160_012_114_291_23]),
+        ],
+    );
+}
+
+#[test]
 fn test_voigt_profile() {
     xsref::test("voigt_profile", "d_d_d-d", |x| xsf::voigt_profile(x[0], x[1], x[2]));
 

@@ -1705,6 +1705,17 @@ fn test_eval_hermite_real_degree_pos_x() {
             ((44.8125, 5.9375), 1.760_567_875_576_497e31),
         ],
     );
+    // large x^2, and a degree above the gamma overflow (Arb)
+    xsref::assert_cases(
+        |(n, x)| eval_hermite_h(n, x),
+        5e-15,
+        &[((2.5, 20.0), 10_095.569_578_634_513), ((200.5, 1.5), -6.425_966_913_427_323e217)],
+    );
+    xsref::assert_cases(
+        |(n, x)| eval_hermite_he(n, x),
+        5e-15,
+        &[((2.5, 30.0), 4_919.232_506_907_045)],
+    );
 }
 
 #[test]

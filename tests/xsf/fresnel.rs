@@ -79,6 +79,34 @@ fn test_modified_fresnel_negative_x() {
 }
 
 #[test]
+fn test_modified_fresnel_mid_x() {
+    // F+(x) = sqrt(pi)/2 e^(i pi/4) erfc(w) and K+(x) = e^(-i x^2) erfc(w) / 2, w = e^(-i pi/4) x
+    // (Arb), and F-, K- their conjugates
+    xsref::assert_cases(
+        xsf::modified_fresnel_plus,
+        5e-15,
+        &[(
+            3.0,
+            (
+                c64(-0.076_206_489_072_518_6, -0.146_905_458_236_018_9),
+                c64(0.069_474_878_530_462_93, 0.062_380_421_395_377_48),
+            ),
+        )],
+    );
+    xsref::assert_cases(
+        xsf::modified_fresnel_minus,
+        5e-15,
+        &[(
+            4.0,
+            (
+                c64(0.032_196_741_159_927_14, 0.120_476_775_990_364_53),
+                c64(0.051_263_055_449_277_86, -0.048_189_485_251_092_19),
+            ),
+        )],
+    );
+}
+
+#[test]
 fn test_modified_fresnel_k_large_x() {
     // K+(x) = erfcx(e^(-i pi/4) x) / 2 (Arb), and K-(x) its conjugate
     let k = [
