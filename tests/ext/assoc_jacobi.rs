@@ -75,6 +75,7 @@ fn test_eval_assoc_jacobi() {
     }
     assert_eq!(eval_assoc_jacobi(0, 1.0, 2.0, -1.0, f64::NAN), 1.0);
     assert_eq!(eval_assoc_jacobi(400, 0.0, 0.0, 0.5, 4.0), f64::INFINITY);
+    assert_eq!(eval_assoc_jacobi(3, 0.0, 0.0, 0.5, 1e300), f64::INFINITY);
 
     // n < 0, poles of the coefficients at k + c = -1 and 2(k + c) + α + β = 0 (with α ≠ β), and
     // a pole past an overflow
@@ -83,6 +84,7 @@ fn test_eval_assoc_jacobi() {
         &[
             (-1, 1.0, 2.0, 0.5, 0.5),
             (2, 0.0, 0.0, -2.0, 1e308),
+            (5, 0.0, 0.0, -4.0, 1e308),
             (1, 1.0, 2.0, -1.0, 0.5),
             (5, 1.0, 2.0, -3.0, 0.5),
             (3, 1.0, 0.0, -0.5, 0.5),
