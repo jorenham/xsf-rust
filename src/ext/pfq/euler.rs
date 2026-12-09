@@ -58,10 +58,10 @@ fn sum<T: SeriesReal + Default>(
     let w = real(-z) / (real(1.0) + -z);
     let euler = Euler { a1, u, b, w };
     let mut state = vec![Ball::default(); b.len()];
-    let (mut history, mut sum) = (Vec::new(), 0.0);
+    let (mut history, mut partial_sum) = (Vec::new(), 0.0);
     for k in 0..limit {
         let k = k as f64;
-        let mag = euler.forward_step(k, &mut state, &mut sum);
+        let mag = euler.forward_step(k, &mut state, &mut partial_sum);
         history.push(mag);
         let norm =
             state.iter().map(|d| d.size()).sum::<f64>() * (1.0 + b.len() as f64 * f64::EPSILON);
@@ -69,7 +69,7 @@ fn sum<T: SeriesReal + Default>(
         // Sum until the tail is below rounding, but at the work limit let the final error
         // check decide.
         let tail_tol = if k + 1.0 < limit as f64 {
-            f64::EPSILON * sum.abs()
+            f64::EPSILON * partial_sum.abs()
         } else {
             f64::INFINITY
         };
@@ -122,12 +122,12 @@ impl<T: SeriesReal + Default> Euler<'_, T> {
     // and its increment d, (k+b_i)d = k d_old + (u_i-b_i)x, and f_{k+1} = -sum d.
     // We include the weight (a1)_k w^k/k! in the states.
     #[inline]
-    fn forward_step(&self, k: f64, state: &mut [Ball<T>], sum: &mut f64) -> f64 {
+    fn forward_step(&self, k: f64, state: &mut [Ball<T>], partial_sum: &mut f64) -> f64 {
         let real = T::from_f64;
         let zero = Ball::default();
         let mut x = state.iter().fold(zero, |s, &d| s.add_scaled(real(1.0), d));
         x.0 = if k == 0.0 { real(1.0) } else { -x.0 };
-        *sum += x.0.to_f64();
+        *partial_sum += x.0.to_f64();
         let mut mag = x.size();
         let r = self.ratio(k);
         for ((&u, &b), d) in self.pairs().zip(state) {
