@@ -2,7 +2,6 @@
 
 use core::f64::consts::{PI, SQRT_2};
 use core::fmt::Debug;
-use xsref::np_assert_allclose;
 
 type Rule = (Vec<f64>, Vec<f64>);
 
@@ -25,9 +24,7 @@ fn test_roots_legendre() {
     // A&S Table 25.4
     let (x, w) = xsf::roots_legendre(3);
     let r = (3.0_f64 / 5.0).sqrt();
-    assert_eq!(x.len(), 3);
-    assert_eq!(x[1], 0.0);
-    xsref::assert_close([x[0], x[2]], [-r, r], 1e-15, 3);
+    xsref::assert_close(x.try_into().unwrap(), [-r, 0.0, r], 1e-15, 3);
     assert_rule_close(w, [5.0 / 9.0, 8.0 / 9.0, 5.0 / 9.0], 1e-15, 3);
 
     for n in [5, 50, 150] {
@@ -126,7 +123,8 @@ fn test_roots_legendre_endpoint_weights() {
 fn test_roots_jacobi() {
     // the example in the SciPy docs
     let (x, w) = xsf::roots_jacobi(3, 0.5, 0.5);
-    np_assert_allclose!(x, [-0.5_f64.sqrt(), 0.0, 0.5_f64.sqrt()], atol = 1e-15);
+    let r = 0.5_f64.sqrt();
+    xsref::assert_close_atol(x.try_into().unwrap(), [-r, 0.0, r], 0.0, 1e-15, (3, 0.5, 0.5));
     assert_rule_close(w, [PI / 8.0, PI / 4.0, PI / 8.0], 1e-15, (3, 0.5, 0.5));
 
     for (a, b) in [(-0.5, -0.75), (0.9, 2.0), (18.24, 27.3), (1.0, 658.0)] {
@@ -171,7 +169,7 @@ fn test_roots_jacobi_extreme() {
     let (n, a, b) = (3, -0.999_999_999_999, -0.999_999_999_9);
     let (x, w) = xsf::roots_jacobi(n, a, b);
     let desired = [-0.999_999_999_966_666_7, 4.125_001_266_302_403e-11, 0.999_999_999_999_666_7];
-    np_assert_allclose!(x, desired, atol = 1e-15);
+    xsref::assert_close_atol(x.try_into().unwrap(), desired, 0.0, 1e-15, (n, a, b));
     let desired = [4_999_999_585.981_552, 1.333_333_333_292_010_5, 500_011_061_139.089_5];
     assert_rule_close(w, desired, 1e-14, (n, a, b));
 
@@ -247,7 +245,7 @@ fn test_roots_gegenbauer() {
     // the exact second moment and the zeros of C_3 at this alpha.
     let alpha = -0.499_999_999_999_999_94;
     let (x, w) = xsf::roots_gegenbauer(3, alpha);
-    np_assert_allclose!(x, [-1.0, 0.0, 1.0], atol = 1e-15);
+    xsref::assert_close_atol(x.try_into().unwrap(), [-1.0, 0.0, 1.0], 0.0, 1e-15, (3, alpha));
     assert_rule_close(w, [2f64.powi(53), 4.0 / 3.0, 2f64.powi(53)], 1e-15, (3, alpha));
 }
 
@@ -350,9 +348,7 @@ fn test_roots_chebyshev() {
     // U_3 = 8x^3 - 4x has the roots 0 and +-1/sqrt(2)
     let (x, w) = xsf::roots_chebyshev_u(3);
     let r = 0.5_f64.sqrt();
-    assert_eq!(x.len(), 3);
-    assert_eq!(x[1], 0.0);
-    xsref::assert_close([x[0], x[2]], [-r, r], 1e-15, 3);
+    xsref::assert_close(x.try_into().unwrap(), [-r, 0.0, r], 1e-15, 3);
     assert_rule_close(w, [PI / 8.0, PI / 4.0, PI / 8.0], 1e-15, 3);
 }
 
@@ -410,7 +406,7 @@ fn test_roots_hermite_asy() {
                 let k = k as f64;
                 (p0, p1) = (p1, (2.0 / k).sqrt() * xi * p1 - ((k - 1.0) / k).sqrt() * p0);
             }
-            assert!(p1.abs() <= 1e-12, "n = {n}, x = {xi}: {p1:e}");
+            xsref::assert_close_atol(p1, 0.0, 0.0, 1e-12, (n, xi));
         }
     }
 
