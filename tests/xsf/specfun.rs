@@ -2808,6 +2808,20 @@ fn test_hyp1f1_large_b_or_neg_x() {
 }
 
 #[test]
+fn test_hyp1f1_near_most_negative_x() {
+    // Arb
+    xsref::assert_cases(
+        hyp1f1,
+        1e-14,
+        &[
+            ((0.25, 2.5, -1e308), 1.173_289_280_936_308_6e-77),
+            ((-0.25, 1.5, -f64::MAX), 1.116_551_532_009_215_4e77),
+            ((0.25, -0.5, -f64::MAX), 6.332_952_496_282_2e-78),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_tiny_a_or_b() {
     // Arb (scipy/xsf#454)
     xsref::assert_cases(
