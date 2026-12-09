@@ -176,6 +176,16 @@ fn bessel_sequence_hankel_uniform_dispatch() {
 }
 
 #[test]
+fn bessel_sequence_k_large_argument_dispatch() {
+    assert_cases(
+        |(v, z)| bessel_k_seq::<8, _>(v, z)[7],
+        5e-15,
+        // Arb at order 107 and the binary64 argument.
+        &[((100.0, c64(10.0, 1e6)), c64(5.163_588_135_004_966_5e-8, -2.390_373_789_457_413e-8))],
+    );
+}
+
+#[test]
 fn bessel_sequence_scaled_j_turning_point() {
     assert_cases(
         |(v, z)| bessel_je_seq::<50, _>(v, z)[37],
