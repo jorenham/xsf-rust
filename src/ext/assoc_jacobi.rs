@@ -1,8 +1,8 @@
 //! Associated Jacobi polynomials (DLMF 18.30(i))
 
-use crate::utils::neg_one_pow;
+use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::Real;
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 
 // Replay in double-double if a sum cancels to below this fraction of the magnitudes of its terms:
 // a coefficient denominator with α + β, both values of the state relative to either step that gave
@@ -10,20 +10,24 @@ use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 // lowers the peak error about 100x.
 const REPLAY_TOL: f64 = 1.0 / 16.0;
 
+// Past 2^SCALE_EXP, the state is scaled by 2^-SCALE_EXP, so that it overflows only in a step that
+// grows it by about 2^SCALE_EXP, and later zero coefficients can still give a finite result.
+const SCALE_EXP: i32 = f64::MAX_EXP / 2;
+
 /// `P_n^{(α,β)}(x; c)` by DLMF 18.30.3, and whether a sum cancels as in `REPLAY_TOL`
 ///
 /// The recurrence is on the differences `d_k = p_k - p_{k-1}`, which stay small near `x = 1`:
 /// `d_{k+1} = (A (x - 1) + E) p_k + C d_k`, with `t = 2m + α + β` and
 /// `E = A + B - C - 1 = α (α + (α - β) / t) / ((m + 1) (m + α + β + 1))`. The first step omits
 /// `C p_{-1} = 0`: `d_0 = 0` and `E = A + B - 1`.
-fn recurrence<T: Real>(n: u32, alpha: T, beta: T, c: T, x: T) -> (T, bool) {
+fn recurrence<T: Real>(n: u32, alpha: T, beta: T, c: T, x: T) -> (f64, bool) {
     let [zero, half, one, two] = [0.0, 0.5, 1.0, 2.0].map(T::from_f64);
     let (s, xm1) = (alpha + beta, x - one);
     // (the replay checks are in f64)
     let size = |y: T| y.to_f64().abs();
     let ab = size(alpha) + size(beta);
     let (mut p, mut d, mut cancels, mut last, mut overflow) = (one, zero, false, false, false);
-    let mut tol_prev = 0.0;
+    let (mut tol_prev, mut scale, mut p_prev) = (0.0, 0, zero);
     for k in 0..n {
         let kf = f64::from(k);
         let m = c + T::from_f64(kf);
@@ -49,7 +53,7 @@ fn recurrence<T: Real>(n: u32, alpha: T, beta: T, c: T, x: T) -> (T, bool) {
         };
         // A pole, or a denominator rounded to 0
         if !(a + cc + e).to_f64().is_finite() {
-            return (T::from_f64(f64::NAN), true);
+            return (f64::NAN, true);
         }
         // Past an overflow, only the poles remain to check
         if overflow {
@@ -59,9 +63,9 @@ fn recurrence<T: Real>(n: u32, alpha: T, beta: T, c: T, x: T) -> (T, bool) {
         let prev = size(p);
         let tol_mass = REPLAY_TOL * (prev + size(u) + size(ep) + size(v));
         d = u + ep + v;
+        let p_old = p;
         p = p + d;
         let now = size(p);
-        overflow = now == f64::INFINITY;
         last = now < tol_mass;
         // (faster than `f64::max`, which handles NaN)
         let lim = if tol_mass > tol_prev {
@@ -71,17 +75,33 @@ fn recurrence<T: Real>(n: u32, alpha: T, beta: T, c: T, x: T) -> (T, bool) {
         };
         cancels |= now.max(prev) < lim;
         tol_prev = tol_mass;
-        if k == 0 && last {
-            // p_1 = A x + B keeps the factor t + 1 explicit
-            p = (t + one) * r * ((t + two) * x + s * bt);
-            d = p - one;
+        if last && (cc * p_prev == zero || now < f64::EPSILON * tol_mass) {
+            // Where the step cancels below its rounding error, or C p_{k-1} = 0, the direct form
+            // p_{k+1} = (A x + B) p_k - C p_{k-1}, with A x + B = (t + 1) r ((t + 2) x + sbt),
+            // keeps the exact zeros of t + 1, of C p_{k-1}, and of (t + 2) x + sbt if its terms are
+            // exact
+            let sbt = if alpha == beta {
+                zero
+            } else {
+                s * (alpha - beta) / t
+            };
+            p = (t + one) * r * ((t + two) * x + sbt) * p_old - cc * p_prev;
+            d = p - p_old;
+        }
+        p_prev = p_old;
+        if now > pow2(SCALE_EXP) {
+            overflow = now == f64::INFINITY;
+            let down = T::from_f64(pow2(-SCALE_EXP));
+            (p, d, p_prev) = (p * down, d * down, p_prev * down);
+            (tol_prev, scale) = (tol_prev * pow2(-SCALE_EXP), scale + 1);
         }
     }
+    let p = ldexp_f64(p.to_f64(), SCALE_EXP.saturating_mul(scale));
     (p, (cancels || last) && !overflow)
 }
 
 /// `recurrence` at `|x|`, by `P_n^{(α,β)}(-x; c) = (-1)^n P_n^{(β,α)}(x; c)`
-fn reflected<T: Real>(n: u32, alpha: f64, beta: f64, c: f64, x: f64) -> (T, bool) {
+fn reflected<T: Real>(n: u32, alpha: f64, beta: f64, c: f64, x: f64) -> (f64, bool) {
     let (alpha, beta, x, sign) = if x < 0.0 {
         (beta, alpha, -x, neg_one_pow(n))
     } else {
@@ -89,7 +109,7 @@ fn reflected<T: Real>(n: u32, alpha: f64, beta: f64, c: f64, x: f64) -> (T, bool
     };
     let [alpha, beta, c, x] = [alpha, beta, c, x].map(T::from_f64);
     let (p, cancels) = recurrence(n, alpha, beta, c, x);
-    (p * T::from_f64(sign), cancels)
+    (p * sign, cancels)
 }
 
 /// Evaluate associated Jacobi polynomial $P_n^{(\alpha,\beta)}(x; c)$ at a point.
@@ -128,7 +148,7 @@ pub fn eval_assoc_jacobi(n: i32, alpha: f64, beta: f64, c: f64, x: f64) -> f64 {
     }
     let (p, cancels) = reflected::<f64>(n, alpha, beta, c, x);
     if cancels {
-        f64::from(reflected::<Dd>(n, alpha, beta, c, x).0)
+        reflected::<Dd>(n, alpha, beta, c, x).0
     } else {
         p
     }

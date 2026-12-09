@@ -41,7 +41,8 @@ fn test_eval_assoc_jacobi() {
     );
     // The exact rational recurrence: 2c + α + β = -2k for some k, where the 4F3 is singular, or
     // close to 0, coefficient denominators that cancel in f64 (exact binary inputs), and
-    // C_{c+1} = 0, where p_n is a multiple of a small or zero p_1
+    // C_{c+1} = 0, where p_n is a multiple of a small or zero p_1; exact zeros of A x + B and C
+    // (the last past an intermediate overflow), and odd n with α = β at small x
     let h = 2.0_f64.powi(-30);
     xsref::assert_cases(
         assoc_jacobi,
@@ -56,6 +57,11 @@ fn test_eval_assoc_jacobi() {
             ((3, 0.0, 0.0, (-1.0_f64).next_up(), 3.0 * 2.0_f64.powi(-54)), 0.75_f64.next_down()),
             ((30, -0.75, 0.25_f64.next_up(), -0.25, 4.0), 9_380_522_630.630_346),
             ((40, -h, 1.0 - h, h - 1.0, 4.0), 0.0),
+            ((60, 3.5, 8.5, -6.5, 4.0), 0.0),
+            ((400, 0.25, -0.75, -399.25, 4.0), 0.0),
+            ((3, 0.0, 0.0, 0.5, 0.0), 0.0),
+            ((3, 0.0, 0.0, 0.5, 1e-100), -1.980_952_380_952_381e-100),
+            ((21, 1.5, 1.5, 2.25, -1e-20), -1.112_355_731_840_216_7e-19),
         ],
     );
 
