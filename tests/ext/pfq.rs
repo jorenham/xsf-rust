@@ -2504,10 +2504,10 @@ fn test_hyppfq_at_one() {
             ((&[0.375, -2.14, -3.15, -7.12], &[2.0, 2.1, 1e-306], 1.0), 3.715_054_504_387_745e305),
         ],
     );
-    // Arb references for the two 3F2 cancellation cases in #3527.
+    // Arb references at the exact binary64 inputs for the two 3F2 cancellation cases in #3527.
     xsref::assert_cases(
         hyp3f2_and_hyppfq,
-        5e-5,
+        1e-13,
         &[
             (([-37.61, 23.01, -1.464], [0.06525, -9.23], 1.0), 13_518.023_231_573_253),
             (([2.524, 0.6235, -41.79], [-0.06596, 2.65], 1.0), 0.391_807_082_610_467_2),

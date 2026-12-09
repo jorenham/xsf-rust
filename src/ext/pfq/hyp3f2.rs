@@ -175,18 +175,19 @@ pub(super) fn thomae(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let [hi, mid, lo] = super::descending([hi, mid, lo]);
     let [d, e] = super::descending([d, e]);
     // Keep both words of each parameter, declining a sum that needs more.
-    let exact = |terms: &[f64]| {
-        terms.iter().try_fold(Dd::ZERO, |s, &x| {
-            let (hi, mid) = two_sum(s.hi, x);
-            let (lo, rest) = two_sum(s.lo, mid);
-            let (hi, lo) = two_sum(hi, lo);
-            (rest == 0.0 && hi.is_finite()).then_some(Dd { hi, lo })
-        })
+    let add_exact = |s: Dd, x| {
+        let (hi, mid) = two_sum(s.hi, x);
+        let (lo, rest) = two_sum(s.lo, mid);
+        let (hi, lo) = two_sum(hi, lo);
+        (rest == 0.0 && hi.is_finite()).then_some(Dd { hi, lo })
     };
-    let s = exact(&[d, e, -hi, -mid, -lo])?;
-    (hi > 0.0 && s.hi > 0.0).then_some(())?;
+    let common = add_exact(add_exact(Dd::new(d), e)?, -hi)?;
+    let b = [add_exact(common, -lo)?, add_exact(common, -mid)?];
+    let s = add_exact(b[1], -lo)?;
+    if hi <= 0.0 || s.hi <= 0.0 {
+        return None;
+    }
     let a = [Dd::new(d) - hi, Dd::new(e) - hi, s];
-    let b = [exact(&[d, e, -hi, -lo])?, exact(&[d, e, -hi, -mid])?];
     let y = mul_gamma_ratio([Dd::new(d), Dd::new(e), s], [Dd::new(hi), b[0], b[1]], || {
         let value = series::pfq_endpoint_at_one_dd(a, b, hi)?;
         let (m, e) = frexp_f64(value.y);
