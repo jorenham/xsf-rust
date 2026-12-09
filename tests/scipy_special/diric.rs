@@ -7,9 +7,10 @@ const ATOL: f64 = 1.5e-15;
 fn test_diric() {
     // Test behavior near multiples of tau. Regression test for scipy/scipy#4001.
     let (n_odd, n_even) = ([1, 5, 25], [2, 4, 24]);
-    xsref::np_assert_allclose!(n_odd.map(|n| xsf::diric(n, TAU + 1e-9)), [1.0; 3], atol = ATOL);
-    xsref::np_assert_allclose!(n_odd.map(|n| xsf::diric(n, TAU + 1e-15)), [1.0; 3], atol = ATOL);
-    xsref::np_assert_allclose!(n_even.map(|n| xsf::diric(n, TAU + 1e-9)), [-1.0; 3], atol = ATOL);
+    for (ns, dx, expected) in [(n_odd, 1e-9, 1.0), (n_odd, 1e-15, 1.0), (n_even, 1e-9, -1.0)] {
+        let x = TAU + dx;
+        xsref::assert_close_atol(ns.map(|n| xsf::diric(n, x)), [expected; 3], 0.0, ATOL, (ns, x));
+    }
 
     // Test at some values not near a multiple of pi
     let x = [0.1 * TAU, 0.2 * TAU, 0.3 * TAU, 0.4 * TAU];
@@ -19,7 +20,7 @@ fn test_diric() {
         0.127_322_003_750_035,
         -0.206_011_329_583_298,
     ];
-    xsref::np_assert_allclose!(x.map(|x| xsf::diric(3, x)), &octave_result, atol = ATOL);
+    xsref::assert_close_atol(x.map(|x| xsf::diric(3, x)), octave_result, 0.0, ATOL, (3, x));
 }
 
 #[test]
