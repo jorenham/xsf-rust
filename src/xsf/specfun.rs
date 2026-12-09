@@ -20,7 +20,8 @@ pub(crate) use bessel::{SPHJ_TINY, cyzo, jdzo, jynb, jyzo, lamn, lamv, msta2, sp
 pub(crate) use erf::cerzo;
 pub(crate) use gamma::{cgama, gamma2, gamma2_memo, psi_spec};
 pub(crate) use hyperg::{
-    ComplexDd, cchg, chgm, chgm_neg_x_asymptotic, chgu, hyp1f1_neg_b_fallback, hyp1f1_small_b,
+    ComplexDd, cchg, chgm, chgm_neg_x_asymptotic, chgu, hyp1f1_near_axis_im, hyp1f1_neg_b_fallback,
+    hyp1f1_small_b,
 };
 pub(crate) use legendre::{lpmns, lpmv, lpmv_degree_step_ratio, lqmns};
 pub(crate) use mathieu::{cva2, fcoef, mtu0, mtu12};
@@ -104,8 +105,9 @@ impl Hyp1F1Arg for Complex<f64> {
             if let Some(out) = hyperg::hyp1f1_pole_poly(a, b, z) {
                 return out;
             }
-            // Unlike in xsf, preserve a finite real part of 1e300.
-            hyp1f1_small_b(a, b, z, cchg(a, b, z))
+            // Unlike in xsf, preserve a finite real part of 1e300, and take a tiny Im from the
+            // derivative on the real axis.
+            hyp1f1_near_axis_im(a, b, z, hyp1f1_small_b(a, b, z, cchg(a, b, z)))
         })
     }
 }
