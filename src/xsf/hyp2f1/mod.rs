@@ -52,7 +52,9 @@ use core::iter;
 use core::ops::{Add, Div, Mul, Range, Sub};
 
 use crate::ext::{HYP2F1_RECUR_TOL, Scaled, fold_exp, hyp2f1_poly_dd, ln_dd, mul_gamma_ratio};
-use crate::utils::{EPSILON_SQ, SQRT_EPSILON, is_neg_int, is_nonpos_int, neg_one_pow, pow2};
+use crate::utils::{
+    DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, is_neg_int, is_nonpos_int, neg_one_pow, pow2,
+};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::hyp2f1::{
@@ -3708,36 +3710,34 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
     }
 }
 
-// Unlike in xsf, check a lossy 1/z sum with the Pfaff series (DLMF 15.8.1), keeping the
-// subnormal power scaled through the sum. Re z < 1/2 gives |z/(z-1)| < 1.
+// Unlike in xsf, retry a lossy 1/z sum with a scaled Pfaff series (DLMF 15.8.1).
 #[cold]
 fn hyp2f1_inverse_pfaff(a: f64, b: f64, c: f64, z: C64, old: C64) -> Option<C64> {
+    // Re z < 1/2 gives |z/(z-1)| < 1.
     (z.re < 0.5 && a > 0.0 && c > 0.0).then_some(())?;
-    let w = z / (z - 1.0);
     let power = power::one_minus_z_pow_sqrt(z, -a);
-    // The existing Taylor retry requires a normal Pfaff power.
-    (power.to_c64().norm() < f64::MIN_POSITIVE).then_some(())?;
+    // The Taylor retry requires a normal power. Also try this series if no finite result survived.
+    (!old.is_finite() || power.to_c64().norm() < f64::MIN_POSITIVE).then_some(())?;
     let sum = offset_series::<false>(
         [Dd::new(a), Dd::new(c) - b, 1.0 - Dd::new(c)],
-        w,
+        z / (z - 1.0),
         (1.0, power::error(z, a) + SERIES_ROUNDOFF * f64::EPSILON),
         power.mantissa,
         false,
         false,
     )?;
-    let component = if z.is_real() {
-        sum.value.re.abs()
-    } else {
-        sum.value.re.abs().min(sum.value.im.abs())
-    };
-    let error = ldexp_sat(sum.error, power.exponent);
-    // Below half a subnormal ulp, the error is smaller than the final rounding step.
-    (sum.error > 0.0 && (error == 0.0 || sum.error <= SQRT_EPSILON * component)).then_some(())?;
-    let value = (ScaledC64 {
-        mantissa: sum.value,
-        ..power
-    })
-    .to_c64();
+    let (re, im) = (sum.value.re.abs(), sum.value.im.abs());
+    let component = if z.is_real() { re } else { re.min(im) };
+    // Allow one subnormal ulp, compared before the scaled error is rounded.
+    let tolerance = (SQRT_EPSILON * component).max(ldexp_sat(DENORM_MIN, -power.exponent));
+    (sum.error.is_finite() && sum.error > 0.0 && sum.error <= tolerance).then_some(())?;
+    let scale = |x| ldexp_sat(x, power.exponent);
+    let mut value = c64(scale(sum.value.re), scale(sum.value.im));
+    // With 0 < a < c and a tiny tilt, the beta integrand fixes the lost imaginary sign.
+    if im == 0.0 && a < c && !z.is_real() && power::below_tilt(b, z.im, 1.0 - z.re) {
+        value.im = value.im.copysign(z.im);
+    }
+    let error = scale(sum.error);
     value.is_finite().then(|| {
         c64(
             keep_close_component(old.re, value.re, error),
