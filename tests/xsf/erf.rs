@@ -599,9 +599,10 @@ fn test_complex_erfc_overrange_diagonal() {
     let i = f64::from_bits(0x0001_06b8_2891_590f);
     let tol = 2.0 * DENORM_MIN;
     for sy in [-1.0, 1.0] {
-        let right = xsf::erfc(c64(x, sy * x));
+        let z = c64(x, sy * x);
+        let right = xsf::erfc(z);
         assert!(right.re.is_subnormal() && right.im.is_subnormal());
-        xsref::assert_close_atol([right.re, right.im], [r, sy * i], 0.0, tol, c64(x, sy * x));
+        xsref::assert_close_atol([right.re, right.im], [r, sy * i], 0.0, tol, z);
         let left = xsf::erfc(c64(-x, sy * x));
         assert_eq!(left, c64(2.0, right.im));
     }

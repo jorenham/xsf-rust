@@ -2,6 +2,7 @@
 fn test_sinc() {
     // based on `numpy.lib.tests.test_function_base.TestSinc.test_simple`
     xsref::assert_close_atol(xsf::sinc(-0.01), xsf::sinc(0.01), 0.0, 1e-15, 0.01);
+    assert_eq!(xsf::sinc(0.0), 1.0);
 }
 
 #[test]

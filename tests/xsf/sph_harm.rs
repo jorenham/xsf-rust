@@ -127,6 +127,6 @@ fn test_scipy_compatibility() {
 
     for (n, row_expected) in expected.into_iter().enumerate() {
         let row_actual = [0, 1, -1].map(|m| y_all[(n, m)]);
-        xsref::assert_close_atol(row_actual, row_expected, 0.0, ATOL, (n, PI / 4.0, PI / 6.0));
+        xsref::assert_close_atol(row_actual, row_expected, 0.0, ATOL, n);
     }
 }
