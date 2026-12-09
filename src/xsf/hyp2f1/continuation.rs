@@ -511,11 +511,13 @@ mod tests {
     fn test_hyp2f1_continuation_maclaurin_growth() {
         // The Maclaurin terms at 1/2 first decay below eps and then grow.
         let half = c64(0.5, 0.0);
-        let value = hyp2f1_continuation(1e-20, 700.0, 240.125, half, C64::NAN.into()).unwrap();
-        xsref::np_assert_allclose!(
+        let (a, b, c) = (1e-20, 700.0, 240.125);
+        let value = hyp2f1_continuation(a, b, c, half, C64::NAN.into()).unwrap();
+        xsref::assert_close(
             [value.re, value.im],
             [1.000_007_275_456_677, 0.0],
-            rtol = 1e-14
+            1e-14,
+            (a, b, c, half),
         );
         // Its terms stay below eps, so the sum rounds to 1, which the error estimate covers.
         let exact = c64(1.000_000_000_000_007_3, 0.0);

@@ -13,9 +13,7 @@ GUARDED = (
     "fn f(x: f64) -> f64 {\n    if x < 0.0 {\n        return 0.0;\n    }\n    x\n}\n"
 )
 GUARD = "`f`: use an if/else expression instead of its guard `return`s"
-HELPERS = "use `xsref::assert_close` or `assert_cases` (or an `atol` mirror)"
 LONG = f"{c.MAX_COLUMNS + 1} columns (at most {c.MAX_COLUMNS})"
-ALLCLOSE = "np_assert_allclose!(\n    &[f(1.0)],\n    &[1.0],\n    atol = 1e-15\n);\n"
 TEST = "tests/a.rs"
 
 
@@ -92,7 +90,6 @@ class Style(unittest.TestCase):
             ("// eps = ε", "both ε and 'eps'"),
             # a brace in a char literal
             (GUARDED.replace("    x\n", "    g(x, '{')\n"), GUARD),
-            (ALLCLOSE.replace("atol", "rtol"), HELPERS),
             ("assert!(f::<1>(x).is_nan());", "use `xsref::assert_nan`"),
         ]
         for content, message in cases:
@@ -102,7 +99,6 @@ class Style(unittest.TestCase):
     def test_no_findings(self) -> None:
         cases = [
             "// ἀ ḗ ≤ x² − 1",
-            ALLCLOSE,
             "assert!(f(x).is_nan() || x < 0.0);",
             'assert!(f(x) > 0.0, "{} is NaN: {}", x, y.is_nan());',
             "assert!(!f(x).is_nan());",
@@ -117,9 +113,11 @@ class Style(unittest.TestCase):
                 self.assertEqual(findings(content), [])
 
     def test_changed_call_line(self) -> None:
-        after: Files = {"tests/a.rs": ALLCLOSE.replace("atol", "rtol")}
+        before = 'assert!(\n    f(1.0).is_finite(),\n    "1.0"\n);\n'
+        after = before.replace("is_finite", "is_nan")
         self.assertEqual(
-            self.staged({"tests/a.rs": ALLCLOSE}, after), [f"tests/a.rs:1: {HELPERS}"]
+            self.staged({TEST: before}, {TEST: after}),
+            [f"{TEST}:1: use `xsref::assert_nan`"],
         )
 
 

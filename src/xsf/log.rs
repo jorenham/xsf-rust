@@ -248,12 +248,12 @@ mod tests {
         use super::clog;
 
         // near the unit circle: |z|^2 = 1 + 2^-40 exactly, so ln|z| = 2^-41 - 2^-82 + ...
-        let w = clog(c64(1.0, 2f64.powi(-20)));
-        xsref::np_assert_allclose!([w.re], [2f64.powi(-41) - 2f64.powi(-82)], rtol = 1e-15);
+        let z = c64(1.0, 2f64.powi(-20));
+        xsref::assert_close(clog(z).re, 2f64.powi(-41) - 2f64.powi(-82), 1e-15, z);
         // extreme magnitudes
-        let w = clog(c64(f64::MAX, f64::MAX));
-        xsref::np_assert_allclose!([w.re], [710.129_286_483_663_9], rtol = 1e-15);
-        let w = clog(c64(DENORM_MIN, DENORM_MIN));
-        xsref::np_assert_allclose!([w.re], [-744.093_498_331_101_4], rtol = 1e-15);
+        let z = c64(f64::MAX, f64::MAX);
+        xsref::assert_close(clog(z).re, 710.129_286_483_663_9, 1e-15, z);
+        let z = c64(DENORM_MIN, DENORM_MIN);
+        xsref::assert_close(clog(z).re, -744.093_498_331_101_4, 1e-15, z);
     }
 }

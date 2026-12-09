@@ -672,9 +672,11 @@ mod tests {
     #[test]
     fn test_atanh() {
         // mpmath
-        let actual = [0.5, 1e-10, -0.9].map(super::atanh);
-        let expected = [0.549_306_144_334_054_9, 1e-10, -1.472_219_489_583_220_4];
-        xsref::np_assert_allclose!(&actual, &expected, rtol = 4e-16);
+        xsref::assert_cases(
+            super::atanh,
+            4e-16,
+            &[(0.5, 0.549_306_144_334_054_9), (1e-10, 1e-10), (-0.9, -1.472_219_489_583_220_4)],
+        );
 
         assert_eq!(super::atanh(-0.0).to_bits(), (-0.0_f64).to_bits());
         assert_eq!(super::atanh(-1.0), f64::NEG_INFINITY);
@@ -684,8 +686,7 @@ mod tests {
     #[test]
     fn test_catan() {
         // mpmath
-        let actual = [c64(0.5, 0.5), c64(1e-5, 1.0), c64(2.0, -3.0), c64(1e300, 1.0)]
-            .map(|z| Complex::from(super::catan(z)));
+        let zs = [c64(0.5, 0.5), c64(1e-5, 1.0), c64(2.0, -3.0), c64(1e300, 1.0)];
         let expected = [
             c64(0.553_574_358_897_045_2, 0.402_359_478_108_525_07),
             c64(0.785_400_663_397_448_3, 6.103_036_322_771_337),
@@ -693,7 +694,7 @@ mod tests {
             c64(core::f64::consts::FRAC_PI_2, 0.0),
         ]
         .map(Complex::from);
-        xsref::np_assert_allclose!(&actual, &expected, rtol = 4e-16);
+        xsref::assert_close(zs.map(|z| Complex::from(super::catan(z))), expected, 4e-16, zs);
 
         // signed zeros and the branch points
         let r = super::catan(c64(-0.0, 0.0));
