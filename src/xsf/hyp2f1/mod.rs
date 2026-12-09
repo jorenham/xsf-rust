@@ -3829,6 +3829,20 @@ fn inverse_argument(re: Dd, im: f64) -> (ComplexDd, i32) {
     (ComplexDd(x / norm, -y / norm), -n)
 }
 
+// Unlike in xsf, bound the tail of a double-double Gauss series. Past the lower pole, each ratio
+// (k + x) / (k + y) varies monotonically from its value to one.
+fn inverse_tail_bound([a, b, c]: [f64; 3], radius: f64, k: u64, term: C64) -> f64 {
+    let n = k as f64;
+    if n + c <= 0.0 {
+        term_tail_bound([a, b, c], radius, k, term)
+    } else {
+        let factor = |x: f64, y: f64| ((n + x) / (n + y)).abs().max(1.0);
+        let ratio = (factor(a, c) * factor(b, 1.0)).min(factor(b, c) * factor(a, 1.0));
+        let ratio = OUTWARD * radius * ratio;
+        term.norm() * ratio / (1.0 - ratio).max(0.0)
+    }
+}
+
 // Unlike in xsf, sum a Gauss series (DLMF 15.2.1) of the 1/z connection in double-double with
 // one binary exponent for the term and another for the partial sum, so that neither under- nor
 // overflows. Returns the sum rounded to binary64, its absolute error estimate and its exponent.
@@ -3858,11 +3872,17 @@ fn inverse_series(
         let last = C64::from(t);
         mass += (k + 1) as f64 * cancellation_norm(last) + cancellation_norm(v);
         let tail = if series_term_small(last.linf_norm(), v, f64::EPSILON) {
-            term_tail_bound(args, radius, k, last)
+            inverse_tail_bound(args, radius, k, last)
         } else {
             f64::INFINITY
         };
-        if tail <= f64::EPSILON * v.linf_norm() {
+        // Truncate at double-double precision, or at output precision at the iteration limit.
+        let tolerance = if k + 1 == HYP2F1_MAXITER {
+            f64::EPSILON
+        } else {
+            EPSILON_SQ
+        };
+        if tail <= tolerance * v.linf_norm() {
             let error = seed_error * v.norm() + SERIES_ROUNDOFF * EPSILON_SQ * mass + tail;
             return Some((v, error, exponent));
         }
