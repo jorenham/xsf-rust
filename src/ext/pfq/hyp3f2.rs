@@ -61,7 +61,10 @@ use crate::xsf::cephes::dd_real::{frexp_f64, two_sum};
 /// - [`hyp1f1`](crate::hyp1f1): Kummer's confluent hypergeometric function, $\hyp 1 1 a b z$
 #[must_use]
 pub fn hyp3f2(a1: f64, a2: f64, a3: f64, b1: f64, b2: f64, z: f64) -> f64 {
-    Estimate::or_nan(estimate(a1, a2, a3, b1, b2, z))
+    Estimate::or_nan(
+        estimate(a1, a2, a3, b1, b2, z)
+            .or_else(|| thomae_twice_at_one(&[a1, a2, a3], &[b1, b2], z)),
+    )
 }
 
 /// `hyp3f2` and an estimate of its relative error
@@ -159,6 +162,39 @@ fn gauss_sum(a: f64, b: f64, c: f64) -> Option<Estimate> {
     let y = mul_gamma_ratio([c, excess], [c - a, c - b], || Scaled::new(1.0, 0, 0.0))?;
     // its error bound can't tell if it overflows
     Some(Estimate::scaled(y, None)).filter(|sum| sum.y.is_finite())
+}
+
+// Compose DLMF 16.4.11 twice. The largest upper parameter gives the new excess.
+#[cold]
+pub(super) fn thomae_twice_at_one(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    let (&[hi, mid, lo], &[d, e]) = (a, b) else {
+        return None;
+    };
+    if z != 1.0 || !first_zero(a).is_infinite() || a.iter().any(|v| b.contains(v)) {
+        return None;
+    }
+    let [hi, mid, lo] = super::descending([hi, mid, lo]);
+    let [d, e] = super::descending([d, e]);
+    // Keep both words of each parameter, declining a sum that needs more.
+    let add_exact = |s: Dd, x| {
+        let (hi, mid) = two_sum(s.hi, x);
+        let (lo, rest) = two_sum(s.lo, mid);
+        let (hi, lo) = two_sum(hi, lo);
+        (rest == 0.0 && hi.is_finite()).then_some(Dd { hi, lo })
+    };
+    let common = add_exact(Dd::new(d) + e, -hi)?;
+    let b = [add_exact(common, -lo)?, add_exact(common, -mid)?];
+    let s = add_exact(b[1], -lo)?;
+    if hi <= 0.0 || s.hi <= 0.0 {
+        return None;
+    }
+    let a = [Dd::new(d) - hi, Dd::new(e) - hi, s];
+    let y = mul_gamma_ratio([Dd::new(d), Dd::new(e), s], [Dd::new(hi), b[0], b[1]], || {
+        let value = series::pfq_endpoint_at_one_dd(a, b, hi)?;
+        let (m, e) = frexp_f64(value.y);
+        Scaled::new(m, e, value.err)
+    })?;
+    Estimate::scaled_certain(y).filter(|v| v.y.is_finite() && v.is_accurate())
 }
 
 pub(super) fn unit_upper_at_one(a: &[f64], b: &[f64]) -> Option<Estimate> {

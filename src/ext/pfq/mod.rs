@@ -1055,6 +1055,7 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         polynomial.or_better(|| y)
     } else {
         y.or_better(|| series::pfq_endpoint(&a, &b, z))
+            .or_better(|| hyp3f2::thomae_twice_at_one(&a, &b, z))
     }
 }
 
