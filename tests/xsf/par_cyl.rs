@@ -70,27 +70,25 @@ fn test_pbwa_extended_range() {
             ((0.0, 1e250), (4.792_013_922_507_948_6e-126, -3.869_086_295_274_020_8e124)),
         ],
     );
-    assert_eq!(xsf::pbwa(1e30, 3e15), (0.0, 0.0));
+    xsref::assert_close(xsf::pbwa(1e30, 3e15), (0.0, 0.0), 0.0, (1e30, 3e15));
     // Near a zero of W', scale the absolute tolerance by |W| + |W'|.
-    for (a, x, w, wp) in [
+    for (input, (w, wp)) in [
         (
-            -63.999_999_999_999_99,
-            31.511_402_996_430_323,
-            0.237_890_378_188_167_50,
-            -5.078_892_690_062_269_1e-13,
+            (-63.999_999_999_999_99, 31.511_402_996_430_323),
+            (0.237_890_378_188_167_50, -5.078_892_690_062_269_1e-13),
         ),
-        (-63.99, 6.773_628_039_564_617, 0.339_290_095_782_451_30, 2.133_930_040_755_626_2e-13),
-        (100.0, 39.525_383_892_598_72, 1.034_799_632_563_394_0e-69, 5.883_936_700_818_365_2e-81),
+        ((-63.99, 6.773_628_039_564_617), (0.339_290_095_782_451_30, 2.133_930_040_755_626_2e-13)),
         (
-            140.0,
-            44.959_811_676_695_71,
-            -5.040_384_925_091_536_7e-97,
-            -1.429_417_671_243_126_3e-108,
+            (100.0, 39.525_383_892_598_72),
+            (1.034_799_632_563_394_0e-69, 5.883_936_700_818_365_2e-81),
+        ),
+        (
+            (140.0, 44.959_811_676_695_71),
+            (-5.040_384_925_091_536_7e-97, -1.429_417_671_243_126_3e-108),
         ),
     ] {
-        let (y, yp) = xsf::pbwa(a, x);
         let atol = 1e-14 * (f64::abs(w) + f64::abs(wp));
-        xsref::np_assert_allclose!(&[y, yp], &[w, wp], rtol = 0.0, atol = atol);
+        xsref::assert_close_atol(pbwa(input), (w, wp), 0.0, atol, input);
     }
 }
 
@@ -229,8 +227,8 @@ fn test_pbdv_large_v() {
     );
 
     // at and near x = 0, where D_v(0) = 0 for odd v, and D_v'(0) = 0 for even v
-    assert_eq!(xsf::pbdv(300.0, 0.0).1, 0.0);
-    assert_eq!(xsf::pbdv(301.0, 0.0).0, 0.0);
+    xsref::assert_close(xsf::pbdv(300.0, 0.0).1, 0.0, 0.0, (300.0, 0.0));
+    xsref::assert_close(xsf::pbdv(301.0, 0.0).0, 0.0, 0.0, (301.0, 0.0));
     xsref::assert_cases(
         |(v, x)| xsf::pbdv(v, x).0,
         4.5e-13,
@@ -300,11 +298,10 @@ fn test_pbvv_parity_at_zero() {
             (0.999_999_999_999_999_9, 1.743_934_249_004_316e-16),
         ],
     );
-    assert_eq!(xsf::pbvv(DENORM_MIN, 0.0).0, -f64::from_bits(2));
+    xsref::assert_close(xsf::pbvv(DENORM_MIN, 0.0).0, -f64::from_bits(2), 0.0, (DENORM_MIN, 0.0));
 
     let (w, wp) = xsf::pbvv_seq(19.0, 0.0);
-    assert_eq!(w[0], 0.0);
-    assert_eq!(wp[1], 0.0);
+    xsref::assert_close([w[0], wp[1]], [0.0; 2], 0.0, (19.0, 0.0));
 }
 
 #[test]
@@ -353,7 +350,7 @@ fn test_pbvv_negative_x() {
 
     // v = 0, where V_v(-x) is NaN
     for v in [0.0, -0.0] {
-        assert_eq!(xsf::pbvv(v, -5000.0).0, f64::NEG_INFINITY);
+        xsref::assert_close(xsf::pbvv(v, -5000.0).0, f64::NEG_INFINITY, 0.0, (v, -5000.0));
     }
 }
 
@@ -437,8 +434,8 @@ fn test_pbvv_large_v_small_x() {
     );
 
     // V_v(0) = 0 for even v, and V_v'(0) = 0 for odd v
-    assert_eq!(xsf::pbvv(20.0, 0.0).0, 0.0);
-    assert_eq!(xsf::pbvv(21.0, 0.0).1, 0.0);
+    xsref::assert_close(xsf::pbvv(20.0, 0.0).0, 0.0, 0.0, (20.0, 0.0));
+    xsref::assert_close(xsf::pbvv(21.0, 0.0).1, 0.0, 0.0, (21.0, 0.0));
 }
 
 #[test]
@@ -904,17 +901,18 @@ fn test_pbdv_pbvv_seq_rounded_top() {
 fn test_pbdv_seq_near_int_small_x() {
     // v near an integer, where D_2(x) is near its zero at x = -1, and a downward recurrence from
     // the top orders would be off by 1e-13 (reference values from mpmath)
-    let (dv, _) = xsf::pbdv_seq(300.000_000_000_000_06, -1.0);
-    xsref::np_assert_allclose!(
-        &dv[..4],
-        &[
+    let (v, x) = (300.000_000_000_000_06, -1.0);
+    xsref::assert_close_atol(
+        xsf::pbdv_seq(v, x).0[..4].try_into().unwrap(),
+        [
             0.778_800_783_071_284_1,
             -0.778_800_783_071_438,
             1.096_583_384_118_796_8e-13,
             1.557_601_566_142_810_6,
         ],
-        rtol = 1e-14,
-        atol = 1e-15
+        1e-14,
+        1e-15,
+        (v, x),
     );
 }
 
@@ -1186,9 +1184,9 @@ fn test_pbdn_seq_scipy() {
     // pb = special.pbdn_seq(1, .1)
     let pb = xsf::pbdn_seq(1, c64(0.1, 0.0));
     // assert_allclose(pb, (array([0.9975, 0.0998]), array([-0.0499, 0.9925])), atol=1.5e-4)
-    let re = |w: &[Complex64]| w.iter().map(|w| w.re).collect::<Vec<_>>();
-    xsref::np_assert_allclose!(&re(&pb.0), &[0.9975, 0.0998], atol = 1.5e-4);
-    xsref::np_assert_allclose!(&re(&pb.1), &[-0.0499, 0.9925], atol = 1.5e-4);
+    let re = |w: &[Complex64]| <[_; 2]>::try_from(w).unwrap().map(|w| w.re);
+    xsref::assert_close_atol(re(&pb.0), [0.9975, 0.0998], 0.0, 1.5e-4, (1, 0.1));
+    xsref::assert_close_atol(re(&pb.1), [-0.0499, 0.9925], 0.0, 1.5e-4, (1, 0.1));
 }
 
 /// Based on `scipy.special.tests.test_basic.TestParabolicCylinder.test_pbdv_seq`
@@ -1199,9 +1197,9 @@ fn test_pbdv_seq_pbdn_seq() {
     // pbv = special.pbdv_seq(1,.1)
     let pbv = xsf::pbdv_seq(1.0, 0.1);
     // assert_allclose(pbv, (real(pbn[0]), real(pbn[1])), atol=1.5e-4, rtol=0)
-    let re = |w: &[Complex64]| w.iter().map(|w| w.re).collect::<Vec<_>>();
-    xsref::np_assert_allclose!(&pbv.0, &re(&pbn.0), atol = 1.5e-4);
-    xsref::np_assert_allclose!(&pbv.1, &re(&pbn.1), atol = 1.5e-4);
+    let re = |w: &[Complex64]| <[_; 2]>::try_from(w).unwrap().map(|w| w.re);
+    xsref::assert_close_atol(pbv.0.try_into().unwrap(), re(&pbn.0), 0.0, 1.5e-4, (1.0, 0.1));
+    xsref::assert_close_atol(pbv.1.try_into().unwrap(), re(&pbn.1), 0.0, 1.5e-4, (1.0, 0.1));
 }
 
 #[test]
