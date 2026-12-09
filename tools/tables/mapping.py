@@ -1494,6 +1494,10 @@ J_OVERRIDES: Final = (
         "xsf returns 0 where AMOS underflows, which J_10(1e-30) = 2.7e-310 does"
         " (scipy/xsf#402)",
     ),
+    Override(
+        _inputs((63.88676452636719,), (0.00044800015166401863, 0.0005502865533344448)),
+        "xsf returns 0 where AMOS underflows for subnormal J_v(x)",
+    ),
 )
 Y_OVERRIDES: Final = (
     Override(
