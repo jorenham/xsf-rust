@@ -259,6 +259,19 @@ fn test_hyp0f1_large_positive_z() {
 }
 
 #[test]
+fn test_hyp0f1_large_order_prefactor() {
+    // Arb references for the power and Gamma prefactor of the real Bessel I branch.
+    xsref::assert_cases(
+        hyp0f1_f64,
+        2e-15,
+        &[
+            ((-28.34, 7222.0), -2.408_813_122_165_884_7e98),
+            ((28.34, 7222.0), 1.331_939_537_601_194_2e47),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp0f1_complex_large_z() {
     // where `sqrt(-z)` is not exact, which shifts the argument of `J`; Arb references
     xsref::assert_cases(
