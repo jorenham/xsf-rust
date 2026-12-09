@@ -1548,6 +1548,28 @@ fn test_hyp1f1_complex_asymptotic_transition() {
 }
 
 #[test]
+fn test_hyp1f1_complex_asymptotic_retry_guards() {
+    // Neither parameter pair qualifies for a retry near the cutoff.
+    xsref::assert_cases(
+        |input| hyp1f1_complex(input).re,
+        2e-11,
+        &[
+            ((-0.5, 1.0, c64(-25.0, 0.0)), 5.698_605_940_785_784),
+            ((5e-281, 1e-280, c64(-25.0, 0.0)), 0.500_000_000_006_944),
+        ],
+    );
+    // An unsuccessful Laguerre trial in the band leaves the band fallback in charge.
+    xsref::assert_cases(
+        hyp1f1_parts,
+        2e-15,
+        &[(
+            (1.5, 2.0, c64(-0.001, 200.0)),
+            [-0.021_808_093_423_126_257, -0.076_567_239_926_318_92],
+        )],
+    );
+}
+
+#[test]
 fn test_hyp1f1_complex_taylor_about_real_axis() {
     // Arb, where the eight-term asymptotic expansion loses digits (jorenham/xsf-rust#3545).
     xsref::assert_cases(
@@ -1563,11 +1585,15 @@ fn test_hyp1f1_complex_taylor_about_real_axis() {
             ((0.25, 0.75, -36.1, 3.0), [0.282_744_111_115_111_05, 0.005_946_624_978_053_119]),
             ((5.0, 5.5, -40.0, 10.0), [8.518_609_332_602_433e-8, 2.499_798_728_652_850_6e-7]),
             ((5.0, 5.5, -55.0, 0.0), [6.158_903_822_225_447e-8, 0.0]),
-            // The Taylor error bound exceeds the estimated asymptotic error.
+            // The estimated asymptotic error is already smaller than the Taylor estimate.
             ((0.1, 1.1, -20.0, 36.0), [0.652_240_579_672_730_7, 0.069_641_540_545_380_38]),
         ],
     );
-    // Arb, with cancellation in one component, and with b - a tiny
+}
+
+#[test]
+fn test_hyp1f1_complex_taylor_cancellation() {
+    // Arb, with cancellation in one component or tiny b - a.
     xsref::assert_cases(
         |(a, b, x, y)| hyp1f1_parts((a, b, c64(x, y))),
         2e-12,
