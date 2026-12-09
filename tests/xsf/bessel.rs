@@ -1,7 +1,6 @@
 #![allow(clippy::needless_range_loop)]
 
 use num_complex::{Complex64, c64};
-use xsref::np_assert_allclose;
 
 use crate::DENORM_MIN;
 
@@ -218,10 +217,8 @@ fn test_bessel_signed_zero() {
         [(-2.0, 0.0, 0.0), (-1.0, 0.0, -0.0), (0.0, 1.0, 1.0), (1.0, -0.0, -0.0), (2.0, 0.0, 0.0)]
     {
         let x = -0.0;
-        assert_eq!(xsf::bessel_j(v, x).to_bits(), f64::to_bits(j), "bessel_j({v}, -0)");
-        assert_eq!(xsf::bessel_je(v, x).to_bits(), f64::to_bits(j), "bessel_je({v}, -0)");
-        assert_eq!(xsf::bessel_i(v, x).to_bits(), f64::to_bits(i), "bessel_i({v}, -0)");
-        assert_eq!(xsf::bessel_ie(v, x).to_bits(), f64::to_bits(i), "bessel_ie({v}, -0)");
+        xsref::assert_close([xsf::bessel_j(v, x), xsf::bessel_je(v, x)], [j; 2], 0.0, (v, x));
+        xsref::assert_close([xsf::bessel_i(v, x), xsf::bessel_ie(v, x)], [i; 2], 0.0, (v, x));
     }
     // Noninteger orders at ±0: the sign of (x/2)^v / Γ(v + 1) (DLMF 10.2.2, 10.25.2)
     let inf = f64::INFINITY;
@@ -248,8 +245,8 @@ fn test_bessel_j0_rounds_to_one() {
     let x = 2.0_f64.powi(-26);
     let above = x.next_up();
     for sign in [1.0, -1.0] {
-        assert_eq!(xsf::bessel_j0(sign * x).to_bits(), 1.0_f64.to_bits());
-        assert_eq!(xsf::bessel_j0(sign * above).to_bits(), 1.0_f64.next_down().to_bits());
+        xsref::assert_close(xsf::bessel_j0(sign * x), 1.0, 0.0, sign * x);
+        xsref::assert_close(xsf::bessel_j0(sign * above), 1.0_f64.next_down(), 0.0, sign * above);
     }
 }
 
@@ -282,9 +279,8 @@ fn test_bessel_j1_subnormal_midpoints() {
         (2 * min_normal + 1, min_normal + 1),
     ] {
         for sign in [0, (-0.0_f64).to_bits()] {
-            let x = f64::from_bits(input | sign);
-            assert_eq!(xsf::bessel_j1(x).to_bits(), expected | sign);
-            assert_eq!(xsf::bessel_j(1.0, x).to_bits(), expected | sign);
+            let (x, expected) = (f64::from_bits(input | sign), f64::from_bits(expected | sign));
+            xsref::assert_close([xsf::bessel_j1(x), xsf::bessel_j(1.0, x)], [expected; 2], 0.0, x);
         }
     }
 }
@@ -298,9 +294,9 @@ fn test_bessel_y_and_k_signed_half_order_overflow() {
             for im in [-x, x] {
                 let z = c64(re, im);
                 let k = c64(-inf, -inf.copysign(im));
-                assert_eq!(xsf::bessel_k(3.5, z), k);
-                assert_eq!(xsf::bessel_k(-3.5, z), k);
-                assert_eq!(xsf::bessel_y(3.5, z), -k);
+                xsref::assert_close(xsf::bessel_k(3.5, z), k, 0.0, (3.5, z));
+                xsref::assert_close(xsf::bessel_k(-3.5, z), k, 0.0, (-3.5, z));
+                xsref::assert_close(xsf::bessel_y(3.5, z), -k, 0.0, (3.5, z));
             }
         }
     }
@@ -318,17 +314,17 @@ fn test_bessel_y_and_k_signed_small_argument_overflow() {
         (c64(1e-110, 1e-110), c64(inf, inf), c64(-inf, -inf)),
         (c64(1e-110, -1e-110), c64(inf, -inf), c64(-inf, inf)),
     ] {
-        assert_eq!(xsf::bessel_y(3.01, z), y);
-        assert_eq!(xsf::bessel_k(3.01, z), k);
+        xsref::assert_close(xsf::bessel_y(3.01, z), y, 0.0, (3.01, z));
+        xsref::assert_close(xsf::bessel_k(3.01, z), k, 0.0, (3.01, z));
     }
     for re_sign in [-1.0, 1.0] {
         for im_sign in [-1.0, 1.0] {
             let z = c64(re_sign * 1e-100, im_sign * 3e-101);
             let k = c64(inf, -re_sign * im_sign * inf);
             for v in [4.0, 4.25] {
-                assert_eq!(xsf::bessel_k(v, z), k);
-                assert_eq!(xsf::bessel_k(-v, z), k);
-                assert_eq!(xsf::bessel_y(v, z), -k);
+                xsref::assert_close(xsf::bessel_k(v, z), k, 0.0, (v, z));
+                xsref::assert_close(xsf::bessel_k(-v, z), k, 0.0, (-v, z));
+                xsref::assert_close(xsf::bessel_y(v, z), -k, 0.0, (v, z));
             }
         }
     }
@@ -511,14 +507,14 @@ fn test_bessel_i_ln_special_values() {
     let inf = f64::INFINITY;
     for x in [0.0, -0.0] {
         assert_eq!(f(0.0, x), 0.0);
-        assert_eq!(f(2.0, x), -inf);
-        assert_eq!(f(-1.0, x), -inf);
-        assert_eq!(f(-0.5, x), inf);
+        xsref::assert_close(f(2.0, x), -inf, 0.0, (2.0, x));
+        xsref::assert_close(f(-1.0, x), -inf, 0.0, (-1.0, x));
+        xsref::assert_close(f(-0.5, x), inf, 0.0, (-0.5, x));
         assert!(f(-1.5, x).is_nan());
     }
-    assert_eq!(f(-2.0, -inf), inf);
-    assert_eq!(f(-3.5, inf), inf);
-    assert_eq!(f(f64::MAX, 1.0), -inf);
+    xsref::assert_close(f(-2.0, -inf), inf, 0.0, (-2.0, -inf));
+    xsref::assert_close(f(-3.5, inf), inf, 0.0, (-3.5, inf));
+    xsref::assert_close(f(f64::MAX, 1.0), -inf, 0.0, (f64::MAX, 1.0));
     xsref::assert_nan(
         |(v, x)| f(v, x),
         &[
@@ -604,7 +600,7 @@ fn test_bessel_i_complex_reflection_mixed_overflow() {
     let (v, z) = (-151.5, c64(1.0, 0.093));
     let i = xsf::bessel_i(v, z);
     let ie = xsf::bessel_ie(v, z);
-    assert_eq!(i.im, f64::INFINITY);
+    xsref::assert_close(i.im, f64::INFINITY, 0.0, (v, z));
     xsref::assert_close(
         [i.re, ie.re, ie.im],
         [-4.108_401_784_055_813e307, -1.511_396_552_426_209_1e307, 1.717_602_088_105_484_9e308],
@@ -643,8 +639,8 @@ fn test_bessel_i_complex_reflection_overflow_signs() {
         (-4.25, c64(1e-100, 3e-101), c64(inf, -inf)),
         (-2.000_000_000_000_000_4, c64(1e-170, 2e-171), c64(inf, -inf)),
     ] {
-        assert_eq!(xsf::bessel_i(v, z), expected);
-        assert_eq!(xsf::bessel_i(v, z.conj()), expected.conj());
+        xsref::assert_close(xsf::bessel_i(v, z), expected, 0.0, (v, z));
+        xsref::assert_close(xsf::bessel_i(v, z.conj()), expected.conj(), 0.0, (v, z.conj()));
     }
     // The near-axis imaginary component is finite.
     let z = c64(1e-100, DENORM_MIN);
@@ -740,7 +736,7 @@ fn test_bessel_i_large_v_near_overflow() {
         ],
     );
     // mpmath: 1.1e310
-    assert_eq!(xsf::bessel_i(100.0, 725.0), f64::INFINITY);
+    xsref::assert_close(xsf::bessel_i(100.0, 725.0), f64::INFINITY, 0.0, (100.0, 725.0));
 }
 
 #[test]
@@ -749,14 +745,14 @@ fn test_bessel_i_huge_x() {
     let inf = f64::INFINITY;
     let x = 2f64.powi(1023);
     for v in [-49.5, -1e-30, 0.0, 0.5, 3.0, 50.0] {
-        assert_eq!(xsf::bessel_i(v, x), inf);
+        xsref::assert_close(xsf::bessel_i(v, x), inf, 0.0, (v, x));
     }
     for (v, x) in [(100.0, 1e200), (-100.5, 1e200), (1e5, 1e300)] {
-        assert_eq!(xsf::bessel_i(v, x), inf);
+        xsref::assert_close(xsf::bessel_i(v, x), inf, 0.0, (v, x));
     }
     // odd orders
-    assert_eq!(xsf::bessel_i(3.0, -x), -inf);
-    assert_eq!(xsf::bessel_i(51.0, -1e200), -inf);
+    xsref::assert_close(xsf::bessel_i(3.0, -x), -inf, 0.0, (3.0, -x));
+    xsref::assert_close(xsf::bessel_i(51.0, -1e200), -inf, 0.0, (51.0, -1e200));
 }
 
 #[test]
@@ -820,10 +816,10 @@ fn test_bessel_jy_negative_order_overflow() {
     // bessely(-200.5, 1) = 3.9e-437, besselj(-1611.5, 200) = -3.9e1246, and
     // besselj(-10.001, 1e-30) = 3.993385638016181e305
     let inf = f64::INFINITY;
-    assert_eq!(xsf::bessel_ye(10.25, 1e-100), -inf);
-    assert_eq!(xsf::bessel_je(-10.25, 1e-100), inf);
+    xsref::assert_close(xsf::bessel_ye(10.25, 1e-100), -inf, 0.0, (10.25, 1e-100));
+    xsref::assert_close(xsf::bessel_je(-10.25, 1e-100), inf, 0.0, (-10.25, 1e-100));
     assert_eq!(xsf::bessel_y(-200.5, 1.0), 0.0);
-    assert_eq!(xsf::bessel_j(-1611.5, 200.0), -inf);
+    xsref::assert_close(xsf::bessel_j(-1611.5, 200.0), -inf, 0.0, (-1611.5, 200.0));
     xsref::assert_cases(
         |(v, x)| xsf::bessel_j(v, x),
         1e-13,
@@ -1005,11 +1001,11 @@ fn test_scaled_hankel_large_order_overflow() {
     let z = c64(1.0, -1.0);
     // Arb, scaled before rounding.
     for (v, z, h2e) in [(1000.0, c64(400.0, -185.0), c64(inf, -inf)), (5000.0, z, c64(-inf, inf))] {
-        assert_eq!(xsf::hankel_2e(v, z), h2e);
-        assert_eq!(xsf::hankel_1e(v, z.conj()), h2e.conj());
+        xsref::assert_close(xsf::hankel_2e(v, z), h2e, 0.0, (v, z));
+        xsref::assert_close(xsf::hankel_1e(v, z.conj()), h2e.conj(), 0.0, (v, z.conj()));
     }
-    assert_eq!(xsf::hankel_1e(5000.0, z), c64(-inf, -inf));
-    assert_eq!(xsf::hankel_2e(5000.0, z.conj()), c64(-inf, inf));
+    xsref::assert_close(xsf::hankel_1e(5000.0, z), c64(-inf, -inf), 0.0, (5000.0, z));
+    xsref::assert_close(xsf::hankel_2e(5000.0, z.conj()), c64(-inf, inf), 0.0, (5000.0, z.conj()));
 
     // Arb, where one or no part overflows
     let cases = [
@@ -1521,22 +1517,20 @@ fn test_bessel_jy_above_turning_point_recurrence_edges() {
     // Arb: besselj(v, x) and bessely(v, x); the lowest order of the recurrence is 10 (the least of
     // the expansion), 9 (so AMOS), and both reflection terms of a negative order are nonzero
     let vx = [(15.0, 18.0), (16.0, 18.4), (16.0, 17.92), (-30.3, 36.0)];
-    let expected = [
+    let j = [
         0.235_592_357_774_215_22,
         0.257_888_878_317_665_5,
         0.260_626_196_074_620_45,
         -0.117_522_568_584_565_39,
     ];
-    let actual = vx.map(|(v, x)| xsf::bessel_j(v, x));
-    np_assert_allclose!(actual, expected, atol = 1e-15);
-    let expected = [
+    xsref::assert_close_atol(vx.map(|(v, x)| xsf::bessel_j(v, x)), j, 0.0, 1e-15, vx);
+    let y = [
         0.080_480_924_919_380_9,
         -0.006_919_837_599_588_943_5,
         -0.071_686_960_171_829_57,
         0.136_178_378_274_856_35,
     ];
-    let actual = vx.map(|(v, x)| xsf::bessel_y(v, x));
-    np_assert_allclose!(actual, expected, atol = 1e-15);
+    xsref::assert_close_atol(vx.map(|(v, x)| xsf::bessel_y(v, x)), y, 0.0, 1e-15, vx);
 }
 
 xsref::tests! {
@@ -1591,11 +1585,7 @@ fn test_bessel_k_ln() {
         ((31.99, 20.33), 0.009_053_226_447_636_564),
         ((32.0, 20.34), 0.002_575_652_833_993_500_5),
     ] {
-        let actual = k_ln(vx);
-        assert!(
-            (actual - expected).abs() <= 4.0 * f64::EPSILON,
-            "bessel_k_ln{vx:?} = {actual}, expected {expected}"
-        );
+        xsref::assert_close_atol(k_ln(vx), expected, 0.0, 4.0 * f64::EPSILON, vx);
     }
 }
 
@@ -1907,15 +1897,7 @@ fn test_bessel_amos_i_overflow_by_part_lost() {
         (56.670_551_070_453_31, c64(-720.438_283_905_823_5, 0.534_519_658_542_622_4), -inf, inf),
     ] {
         let i = xsf::bessel_i(v, z);
-        // NaN, or an inf of the same sign
-        let same = |x: f64, y: f64| {
-            if y.is_nan() {
-                x.is_nan()
-            } else {
-                x.is_infinite() && x.is_sign_negative() == y.is_sign_negative()
-            }
-        };
-        assert!(same(i.re, re) && same(i.im, im), "I_{v}({z}) = {i}");
+        xsref::assert_close(i, c64(re, im), 0.0, (v, z));
     }
 }
 
@@ -2306,7 +2288,7 @@ fn test_hankel_finite_real_axis_small_components() {
                 [(h2, v, cut, parity * triple_j, -parity * y), (h2, -v, cut, triple_j, -y)]
             {
                 let h = h(v, z);
-                assert!((h.re - re).abs() <= DENORM_MIN, "{v}, {z}: {h}");
+                xsref::assert_close_atol(h.re, re, 0.0, DENORM_MIN, (v, z));
                 xsref::assert_close(h.im, im, 7.2 * f64::EPSILON, (v, z));
             }
         }
@@ -2419,27 +2401,16 @@ fn test_unscaled_hankel_large_order_overflow() {
 /// Based on `scipy.special.tests.test_basic.TestBessel.test_jnyn_zeros`
 #[test]
 fn test_bessel_zeros() {
-    let jnz = xsf::bessel_zeros::<5>(1);
-    xsref::np_assert_allclose!(
-        jnz[0].as_ref(),
-        &[3.83171, 7.01559, 10.17347, 13.32369, 16.47063],
-        atol = 1.5e-5
-    );
-    xsref::np_assert_allclose!(
-        jnz[1].as_ref(),
-        &[1.84118, 5.33144, 8.53632, 11.70600, 14.86359],
-        atol = 1.5e-5
-    );
-    xsref::np_assert_allclose!(
-        jnz[2].as_ref(),
-        &[2.19714, 5.42968, 8.59601, 11.74915, 14.89744],
-        atol = 1.5e-5
-    );
-    xsref::np_assert_allclose!(
-        jnz[3].as_ref(),
-        &[3.68302, 6.94150, 10.12340, 13.28576, 16.44006],
-        atol = 1.5e-5
-    );
+    let zeros = xsf::bessel_zeros::<5>(1);
+    let expected = [
+        [3.83171, 7.01559, 10.17347, 13.32369, 16.47063],
+        [1.84118, 5.33144, 8.53632, 11.70600, 14.86359],
+        [2.19714, 5.42968, 8.59601, 11.74915, 14.89744],
+        [3.68302, 6.94150, 10.12340, 13.28576, 16.44006],
+    ];
+    for (i, (actual, expected)) in zeros.into_iter().zip(expected).enumerate() {
+        xsref::assert_close_atol(actual, expected, 0.0, 1.5e-5, (5, 1, i));
+    }
 }
 
 #[test]
@@ -2800,8 +2771,8 @@ fn test_riccati_j() {
 
     // assert_allclose(S, special.riccati_jn(n, x), atol=1.5e-8, rtol=0)
     let (jn, jnp) = xsf::riccati_j::<N>(x);
-    xsref::np_assert_allclose!(&s[0], &jn, atol = 1.5e-8);
-    xsref::np_assert_allclose!(&s[1], &jnp, atol = 1.5e-8);
+    xsref::assert_close_atol(s[0], jn, 0.0, 1.5e-8, (N, x));
+    xsref::assert_close_atol(s[1], jnp, 0.0, 1.5e-8, (N, x));
 }
 
 /// Based on `scipy.special.tests.test_basic.TestRiccati.test_riccati_yn`
@@ -2826,8 +2797,8 @@ fn test_riccati_y() {
 
     // assert_allclose(S, special.riccati_jn(n, x), atol=1.5e-8, rtol=0)
     let (yn, ynp) = xsf::riccati_y::<N>(x);
-    xsref::np_assert_allclose!(&c[0], &yn, atol = 1.5e-8);
-    xsref::np_assert_allclose!(&c[1], &ynp, atol = 1.5e-8);
+    xsref::assert_close_atol(c[0], yn, 0.0, 1.5e-8, (N, x));
+    xsref::assert_close_atol(c[1], ynp, 0.0, 1.5e-8, (N, x));
 }
 
 #[test]
@@ -2909,7 +2880,7 @@ fn test_riccati_y_near_max() {
     check::<11768>(9976.0, 11767, [-1.742_111_939_068_904_2e308, 1.089_604_757_174_725_4e308]);
 
     let (ry, dy) = xsf::riccati_y::<201>(0.5);
-    assert_eq!((ry[200], dy[200]), (f64::NEG_INFINITY, f64::INFINITY));
+    xsref::assert_close([ry[200], dy[200]], [f64::NEG_INFINITY, f64::INFINITY], 0.0, (201, 0.5));
 }
 
 #[test]
@@ -2977,8 +2948,8 @@ fn test_jahnke_emden_lambda() {
         ],
     );
     // assert_allclose(lam, lamr, atol=1.5e-8, rtol=0)
-    xsref::np_assert_allclose!(&lam.0, &lamr.0, atol = 1.5e-8);
-    xsref::np_assert_allclose!(&lam.1, &lamr.1, atol = 1.5e-8);
+    xsref::assert_close_atol(lam.0.try_into().unwrap(), lamr.0, 0.0, 1.5e-8, (1, 0.1));
+    xsref::assert_close_atol(lam.1.try_into().unwrap(), lamr.1, 0.0, 1.5e-8, (1, 0.1));
 }
 
 #[test]
@@ -3009,12 +2980,12 @@ fn test_bessel_j_jprime_zeros() {
         assert!(y.abs() < 1e-13, "l = {l}: {y:e}");
     }
     // mpmath.besseljzero(32, 9, derivative=1)
-    np_assert_allclose!(&[z[1199]], &[68.563_138_567_071_27], rtol = 1e-15);
+    xsref::assert_close(z[1199], 68.563_138_567_071_27, 1e-15, (1200, 1199));
 
     // the 210th zero, which SciPy 1.18.1 misses: mpmath.besseljzero(26, 1, derivative=1)
     let (z, n, m, t) = xsf::bessel_j_jprime_zeros::<210>();
     assert_eq!((n[209], m[209], t[209]), (26, 1, true));
-    np_assert_allclose!(&[z[209]], &[28.418_074_834_560_365], rtol = 1e-15);
+    xsref::assert_close(z[209], 28.418_074_834_560_365, 1e-15, (210, 209));
 
     // in SciPy 1.18.1, `jdzo` writes past the end of `zo` for these
     let _ = xsf::bessel_j_jprime_zeros::<569>();
@@ -3036,8 +3007,8 @@ fn check_y_zeros(
 ) {
     for complex in [false, true] {
         let [z, v] = zeros(complex);
-        np_assert_allclose!(&z.map(&f), &[c64(0.0, 0.0); 20], atol = 5e-12);
-        np_assert_allclose!(&z.map(&g), &v, rtol = 1e-11);
+        xsref::assert_close_atol(z.map(&f), [c64(0.0, 0.0); 20], 0.0, 5e-12, (complex, z));
+        xsref::assert_close(z.map(&g), v, 1e-11, (complex, z));
     }
 }
 
