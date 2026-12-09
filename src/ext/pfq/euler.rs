@@ -56,36 +56,12 @@ fn sum<T: SeriesReal + Default>(
     let (&a1, u) = a.split_first()?;
     let real = T::from_f64;
     let w = real(-z) / (real(1.0) + -z);
-    let pairs = || u.iter().zip(b).rev();
-    let ratio = |k: f64| w * (real(a1) + k) / real(k + 1.0);
-    let factors = |k: f64, u: f64, b: f64| {
-        let inv = real(1.0) / (real(b) + k);
-        (inv * real(k), inv * (real(u) + -b), inv * (real(u) + k))
-    };
-    let zero = Ball::<T>::default();
-    let mut state = vec![zero; b.len()];
+    let euler = Euler { a1, u, b, w };
+    let mut state = vec![Ball::default(); b.len()];
     let (mut history, mut sum) = (Vec::new(), 0.0);
-    // Write H(n) = prod (u)_n/(b)_n for the parameters other than a1. Successively multiply
-    // H(n) by (n+u_i)/(n+b_i), ending at H(n+1). Under the signed binomial transform,
-    // n becomes k(1-E⁻), and H(n+1) becomes f_k-f_{k+1}. Thus for each intermediate x
-    // and its increment d, (k+b_i)d = k d_old + (u_i-b_i)x, and f_{k+1} = -sum d.
-    // We include the weight (a1)_k w^k/k! in the states.
     for k in 0..limit {
         let k = k as f64;
-        let mut x = state.iter().fold(zero, |s, &d| s.add_scaled(real(1.0), d));
-        x.0 = if k == 0.0 { real(1.0) } else { -x.0 };
-        sum += x.0.to_f64();
-        let mut mag = x.size();
-        let r = ratio(k);
-        for ((&u, &b), d) in pairs().zip(&mut state) {
-            let (beta, h, alpha) = factors(k, u, b);
-            let old = zero.add_scaled(beta, *d);
-            let y = old.add_scaled(h, x);
-            mag = mag.max(d.size()).max(y.size());
-            *d = zero.add_scaled(r, y);
-            x = old.add_scaled(alpha, x);
-            mag = mag.max(x.size());
-        }
+        let mag = euler.forward_step(k, &mut state, &mut sum);
         history.push(mag);
         let norm =
             state.iter().map(|d| d.size()).sum::<f64>() * (1.0 + b.len() as f64 * f64::EPSILON);
@@ -101,29 +77,97 @@ fn sum<T: SeriesReal + Default>(
         if k <= settled || norm > tail_tol {
             continue;
         }
-        // In the unscaled step, |x| <= ||d_old||_1 + sum of the increments |d-d_old|
-        // already made. Each factor grows that bound by at most 1+(|u-b|+|b|)/(k+b).
-        let n = k + 1.0;
-        let max_ratio = w.to_f64() * (1.0_f64.max(((a1 + n) / (n + 1.0)).abs())) * PAD;
-        let rho = pairs()
+        let Some(tail) = euler.tail_bound(k + 1.0, norm) else {
+            continue;
+        };
+        if tail > tail_tol {
+            continue;
+        }
+        let (value, error) = euler.backward_sum(&history, tail);
+        let m = value.to_f64();
+        m.is_normal().then_some(())?;
+        let y = crate::ext::exp_rounded_times(-a1 * ln_dd(Dd::ONE - z), Dd::new(m));
+        // Allow one epsilon each for rounding the sum and applying the prefactor.
+        let y = Estimate::rounded(y, error / m.abs() + 2.0 * f64::EPSILON);
+        return (y.is_accurate() && y.y.mul_add(y.err, y.y).is_finite()).then_some(y);
+    }
+    None
+}
+
+struct Euler<'a, T> {
+    a1: f64,
+    u: &'a [f64],
+    b: &'a [f64],
+    w: T,
+}
+
+impl<T: SeriesReal + Default> Euler<'_, T> {
+    fn pairs(&self) -> impl DoubleEndedIterator<Item = (&f64, &f64)> + ExactSizeIterator {
+        self.u.iter().zip(self.b).rev()
+    }
+
+    fn ratio(&self, k: f64) -> T {
+        self.w * (T::from_f64(self.a1) + k) / T::from_f64(k + 1.0)
+    }
+
+    fn factors(k: f64, u: f64, b: f64) -> (T, T, T) {
+        let real = T::from_f64;
+        let inv = real(1.0) / (real(b) + k);
+        (inv * real(k), inv * (real(u) + -b), inv * (real(u) + k))
+    }
+
+    // Write H(n) = prod (u)_n/(b)_n for the parameters other than a1. Successively multiply
+    // H(n) by (n+u_i)/(n+b_i), ending at H(n+1). Under the signed binomial transform,
+    // n becomes k(1-E⁻), and H(n+1) becomes f_k-f_{k+1}. Thus for each intermediate x
+    // and its increment d, (k+b_i)d = k d_old + (u_i-b_i)x, and f_{k+1} = -sum d.
+    // We include the weight (a1)_k w^k/k! in the states.
+    #[inline]
+    fn forward_step(&self, k: f64, state: &mut [Ball<T>], sum: &mut f64) -> f64 {
+        let real = T::from_f64;
+        let zero = Ball::default();
+        let mut x = state.iter().fold(zero, |s, &d| s.add_scaled(real(1.0), d));
+        x.0 = if k == 0.0 { real(1.0) } else { -x.0 };
+        *sum += x.0.to_f64();
+        let mut mag = x.size();
+        let r = self.ratio(k);
+        for ((&u, &b), d) in self.pairs().zip(state) {
+            let (beta, h, alpha) = Self::factors(k, u, b);
+            let old = zero.add_scaled(beta, *d);
+            let y = old.add_scaled(h, x);
+            mag = mag.max(d.size()).max(y.size());
+            *d = zero.add_scaled(r, y);
+            x = old.add_scaled(alpha, x);
+            mag = mag.max(x.size());
+        }
+        mag
+    }
+
+    // In the unscaled step, |x| <= ||d_old||_1 + sum of the increments |d-d_old|
+    // already made. Each factor grows that bound by at most 1+(|u-b|+|b|)/(k+b).
+    fn tail_bound(&self, n: f64, norm: f64) -> Option<f64> {
+        let max_ratio = self.w.to_f64() * 1.0_f64.max(((self.a1 + n) / (n + 1.0)).abs()) * PAD;
+        let rho = self
+            .pairs()
             .fold(max_ratio, |t, (&u, &b)| t * (1.0 + ((u - b).abs() + b.abs()) / (n + b)) * PAD);
         if rho >= 1.0 {
-            continue;
+            return None;
         }
-        let mut error = norm / (1.0 - rho);
-        if error > tail_tol {
-            continue;
-        }
-        // Sum the finite prefix backwards. A local adjoint residual contributes at most
-        // its size times the enclosed magnitude of the corresponding forward state.
-        let mut g = vec![real(0.0); b.len()];
+        Some(norm / (1.0 - rho))
+    }
+
+    // Sum the finite prefix backwards. A local adjoint residual contributes at most
+    // its size times the enclosed magnitude of the corresponding forward state.
+    fn backward_sum(&self, history: &[f64], mut error: f64) -> (T, f64) {
+        let real = T::from_f64;
+        let mut g = vec![real(0.0); self.b.len()];
+        let min_noise = T::MIN_POSITIVE * self.b.len() as f64;
         let mut value = real(0.0);
         for (k, mag) in history.iter().enumerate().rev() {
             let k = k as f64;
-            let r = ratio(k);
+            let r = self.ratio(k);
             let (mut h, mut noise) = (real(0.0), 0.0);
-            for ((&u, &b), g) in pairs().zip(&mut g).rev() {
-                let (beta, c, _) = factors(k, u, b);
+            for ((&u, &b), g) in self.pairs().zip(&mut g).rev() {
+                let (beta, c, _) = Self::factors(k, u, b);
                 let p = r * *g;
                 let v = p + h;
                 *g = beta * v;
@@ -138,16 +182,8 @@ fn sum<T: SeriesReal + Default>(
                 *g = *g - value;
             }
             // Each adjoint residual has the same coefficient, multiply, and add budget.
-            error = (error
-                + mag * (STEP_ROUNDINGS * T::EPSILON * noise + T::MIN_POSITIVE * b.len() as f64))
-                * PAD;
+            error = (error + mag * (STEP_ROUNDINGS * T::EPSILON * noise + min_noise)) * PAD;
         }
-        let m = value.to_f64();
-        m.is_normal().then_some(())?;
-        let y = crate::ext::exp_rounded_times(-a1 * ln_dd(Dd::ONE - z), Dd::new(m));
-        // Allow one epsilon each for rounding the sum and applying the prefactor.
-        let y = Estimate::rounded(y, error / m.abs() + 2.0 * f64::EPSILON);
-        return (y.is_accurate() && y.y.mul_add(y.err, y.y).is_finite()).then_some(y);
+        (value, error)
     }
-    None
 }
