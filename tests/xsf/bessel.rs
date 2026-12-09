@@ -2528,6 +2528,21 @@ fn test_itj0y0_mid_x() {
     xsref::assert_close(xsf::it2j0y0(21.28).1, 9.723_256_856_027_431e-6, 1e-10, 21.28);
 }
 
+#[test]
+fn test_itj0y0_large_x() {
+    // the asymptotic expansions (Arb `hypgeom` for the J0 integrals, mpmath for the Y0 integrals)
+    xsref::assert_cases(
+        xsf::it1j0y0,
+        1e-14,
+        &[(50.0, (0.901_412_122_581_834_6, -0.054_814_071_000_063_49))],
+    );
+    xsref::assert_cases(
+        xsf::it2j0y0,
+        2e-15,
+        &[(50.0, (3.798_083_133_972_358, 0.001_055_904_063_053_412_8))],
+    );
+}
+
 xsref::tests! {
     test_it1i0k0: "it1i0k0", "d-d_d", |x| xsf::it1i0k0(x[0]);
     test_it2i0k0: "it2i0k0", "d-d_d", |x| xsf::it2i0k0(x[0]);
@@ -2601,6 +2616,16 @@ fn test_iti0k0_large_x() {
 }
 
 #[test]
+fn test_iti0k0_small_x() {
+    // the power series (Arb `hypgeom` for the I0 integral, mpmath for the K0 integral)
+    xsref::assert_cases(
+        xsf::it1i0k0,
+        1e-15,
+        &[(0.25, (0.251_305_138_878_443_63, 0.629_258_389_175_005_4))],
+    );
+}
+
+#[test]
 fn test_itk0_mid_x() {
     // unlike in xsf: pi/2 minus the trapezoidal rule on int_x^inf K0 (mpmath)
     xsref::assert_cases(
@@ -2652,6 +2677,7 @@ fn test_besselpoly_large_a() {
             ((10.0, 2.0, -3.0), -0.008_181_711_690_050_824),
             ((30.0, 1.0, 0.5), 0.001_769_720_528_262_000_3),
             ((200.0, 0.5, 5.0), 0.000_376_502_079_621_611_3),
+            ((10.25, 0.0, 19.5), 0.025_066_068_951_650_52),
         ],
     );
 }

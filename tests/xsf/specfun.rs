@@ -3144,6 +3144,20 @@ fn test_bernoulli_table_and_overflow() {
 }
 
 #[test]
+fn test_euler() {
+    assert_eq!(xsf::euler::<0>(), []);
+    assert_eq!(xsf::euler::<1>(), [1.0]);
+    assert_eq!(xsf::euler::<2>(), [1.0, 0.0]);
+    // E_4, E_10, E_19, E_20 (mpmath `eulernum`)
+    let e = xsf::euler::<21>();
+    xsref::assert_cases(
+        |n: usize| e[n],
+        5e-15,
+        &[(4, 5.0), (10, -50_521.0), (19, 0.0), (20, 370_371_188_237_525.0)],
+    );
+}
+
+#[test]
 fn test_hypu_tiny_a_integer_b() {
     xsref::assert_cases(
         hypu,

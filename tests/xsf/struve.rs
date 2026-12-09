@@ -13,6 +13,18 @@ fn test_itstruve0_it2struve0_large_x() {
         1e-15,
         &[(43.25, 0.014_760_727_000_063_827), (1000.0, 0.000_661_413_224_079_251_6)],
     );
+    // from x = 40 (Arb `hypgeom`)
+    xsref::assert_cases(
+        xsf::itstruve0,
+        2e-15,
+        &[(40.0, 3.148_417_627_447_186), (50.0, 3.244_522_325_991_606_5)],
+    );
+}
+
+#[test]
+fn test_it2struve0_small_x() {
+    // the power series (Arb `hypgeom`)
+    xsref::assert_cases(xsf::it2struve0, 1e-15, &[(0.25, 1.412_009_245_804_970_7)]);
 }
 
 xsref::tests! {
