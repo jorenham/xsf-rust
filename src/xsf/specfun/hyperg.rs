@@ -1986,12 +1986,14 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
         let t_n = t * (fa * fc / ((k + 1.0) * z));
         // the series ends at an exact zero, but an underflow loses the relative error bound
         let underflow = t_n.abs() < f64::MIN_POSITIVE && (t_n != 0.0 || fa != 0.0 && fc != 0.0);
-        if underflow || t_n.abs() > t.abs() {
+        if (underflow && n != 1) || t_n.abs() > t.abs() {
             return Some(None);
         }
         let g = gamma_7(n);
         let s = 1.0 + tail;
-        let err_r = remainder * c_n(f64::from(n)) * t_n.abs() / (1.0 - g);
+        // floor an underflowed first correction at `MIN_POSITIVE` (`1 - g` covers its rounding)
+        let omitted = t_n.abs().max(f64::MIN_POSITIVE);
+        let err_r = remainder * c_n(f64::from(n)) * omitted / (1.0 - g);
         // (leaving most of the tolerance to the roundings)
         if err_r <= NEG_X_ASYMPTOTIC_TOL * s.abs() / 8.0 {
             return Some(Some((s, err_r)));
