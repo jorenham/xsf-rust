@@ -58,11 +58,11 @@ const MAXSTIR: f64 = 143.016_08;
  * The polynomial STIR is valid for 33 <= x <= 172.
  */
 fn stirf(x: f64) -> f64 {
-    if x >= MAXGAM {
+    // Unlike in xsf, which returns inf at `MAXGAM` itself, where Gamma is finite
+    if x > MAXGAM {
         return f64::INFINITY;
     }
-    let mut w = 1.0 / x;
-    w = 1.0 + w * polevl(w, &GAMMA_STIR);
+    let w = stirf_series(x);
     let mut y = x.exp();
     if x > MAXSTIR {
         /* Avoid overflow in pow() */
@@ -72,6 +72,28 @@ fn stirf(x: f64) -> f64 {
         y = x.powf(x - 0.5) / y;
     }
     SQRT_TAU * y * w
+}
+
+/// The series factor `1 + O(1/x)` of `stirf`
+fn stirf_series(x: f64) -> f64 {
+    let w = 1.0 / x;
+    1.0 + w * polevl(w, &GAMMA_STIR)
+}
+
+/// From here on, `Gamma(-q)` rounds to zero even next to a pole, as `sin(pi d) >= 2 d` for the
+/// distance `d >= ulp(q)` to it: `pi / (2 ulp(q) Gamma(q + 1)) < 2^-1078`
+const MAX_REFLECT: f64 = 184.0;
+
+/// `pi / (z Gamma(q))` for `q > MAXSTIR`, dividing by the halves of Stirling's power, as
+/// `z Gamma(q)` overflows before the reflected Gamma underflows
+#[cold]
+fn reflect_stirf_halves(z: f64, q: f64) -> f64 {
+    if q >= MAX_REFLECT {
+        0.0
+    } else {
+        let v = q.powf(0.5 * q - 0.25);
+        PI / (z * SQRT_TAU * stirf_series(q)) / v / (v / q.exp())
+    }
 }
 
 /// Gamma function
@@ -140,7 +162,13 @@ pub(crate) fn gamma(mut x: f64) -> f64 {
                 return f64::from(sgngam) * f64::INFINITY;
             }
             z = z.abs();
-            z = PI / (z * stirf(q));
+            let d = z * stirf(q);
+            // Unlike in xsf, which returns a signed zero when `d` is infinite
+            z = if d.is_finite() {
+                PI / d
+            } else {
+                reflect_stirf_halves(z, q)
+            };
         } else {
             z = stirf(x);
         }
