@@ -4,7 +4,7 @@ const ATOL: f64 = 1.5e-10;
 #[test]
 fn test_bessel_j_prime() {
     let jv0 = (xsf::bessel_j(1.0, 2.0) - xsf::bessel_j(3.0, 2.0)) * 0.5;
-    xsref::np_assert_allclose!(&[xsf::bessel_j_prime(2.0, 2.0, 1)], &[jv0], atol = ATOL);
+    xsref::assert_close_atol(xsf::bessel_j_prime(2.0, 2.0, 1), jv0, 0.0, ATOL, (2.0, 2.0, 1));
     assert!(xsf::bessel_j_prime(1e-20, -2.0, 1).is_nan());
     // zeros and infinities at x = ±0 have the sign of the leading term (DLMF 10.2.2)
     xsref::assert_cases(
@@ -30,7 +30,7 @@ fn test_bessel_j_prime() {
 #[test]
 fn test_bessel_y_prime() {
     let yvpr = (xsf::bessel_y(1.0, 0.2) - xsf::bessel_y(3.0, 0.2)) * 0.5;
-    xsref::np_assert_allclose!(&[xsf::bessel_y_prime(2.0, 0.2, 1)], &[yvpr], atol = ATOL);
+    xsref::assert_close_atol(xsf::bessel_y_prime(2.0, 0.2, 1), yvpr, 0.0, ATOL, (2.0, 0.2, 1));
     // zeros and infinities at x = 0 have the sign of the dominant term (DLMF 10.2.3)
     xsref::assert_cases(
         |(v, x, n)| xsf::bessel_y_prime(v, x, n),
@@ -47,18 +47,15 @@ fn test_bessel_y_prime() {
 /// Translated from `scipy.special.tests.test_basic.TestBessel.test_ivp0`
 #[test]
 fn test_bessel_i_prime_0() {
-    xsref::np_assert_allclose!(
-        &[xsf::bessel_i(1.0, 2.0)],
-        &[xsf::bessel_i_prime(0.0, 2.0, 1)],
-        atol = ATOL
-    );
+    let i1 = xsf::bessel_i(1.0, 2.0);
+    xsref::assert_close_atol(xsf::bessel_i_prime(0.0, 2.0, 1), i1, 0.0, ATOL, (0.0, 2.0, 1));
 }
 
 /// Translated from `scipy.special.tests.test_basic.TestBessel.test_ivp`
 #[test]
 fn test_bessel_i_prime() {
     let y = f64::midpoint(xsf::bessel_i(0.0, 2.0), xsf::bessel_i(2.0, 2.0));
-    xsref::np_assert_allclose!(&[xsf::bessel_i_prime(1.0, 2.0, 1)], &[y], atol = ATOL);
+    xsref::assert_close_atol(xsf::bessel_i_prime(1.0, 2.0, 1), y, 0.0, ATOL, (1.0, 2.0, 1));
     assert!(xsf::bessel_i_prime(1e-20, -2.0, 1).is_nan());
     // infinities at x = 0 have the sign of the leading term (DLMF 10.25.2)
     xsref::assert_cases(
@@ -77,19 +74,15 @@ fn test_bessel_i_prime() {
 /// the sum would mix the finite part of `I_249` with the overflowing one
 #[test]
 fn test_bessel_i_prime_overflow() {
-    let di = xsf::bessel_i_prime(250.0, num_complex::c64(754.9, 0.001), 1);
-    assert!(di.re.is_nan() && di.im.is_nan(), "{di}");
+    xsref::assert_nan(|z| xsf::bessel_i_prime(250.0, z, 1), &[num_complex::c64(754.9, 0.001)]);
 }
 
 /// Translated from `scipy.special.tests.test_basic.TestBessel.test_kvp_v0n1`
 #[test]
 fn test_bessel_k_prime_v0n1() {
     let z = 2.2;
-    xsref::np_assert_allclose!(
-        &[-xsf::bessel_k(1.0, z)],
-        &[xsf::bessel_k_prime(0.0, z, 1)],
-        atol = ATOL
-    );
+    let k1 = xsf::bessel_k(1.0, z);
+    xsref::assert_close_atol(xsf::bessel_k_prime(0.0, z, 1), -k1, 0.0, ATOL, (0.0, z, 1));
 }
 
 /// Translated from `scipy.special.tests.test_basic.TestBessel.test_kvp_n1`
@@ -97,7 +90,7 @@ fn test_bessel_k_prime_v0n1() {
 fn test_bessel_k_prime_n1() {
     let (v, z) = (3.0, 2.2);
     let xc = -xsf::bessel_k(v + 1.0, z) + v / z * xsf::bessel_k(v, z);
-    xsref::np_assert_allclose!(&[xsf::bessel_k_prime(v, z, 1)], &[xc], atol = ATOL);
+    xsref::assert_close_atol(xsf::bessel_k_prime(v, z, 1), xc, 0.0, ATOL, (v, z, 1));
 }
 
 /// Translated from `scipy.special.tests.test_basic.TestBessel.test_kvp_n2`
@@ -105,7 +98,7 @@ fn test_bessel_k_prime_n1() {
 fn test_bessel_k_prime_n2() {
     let (v, z) = (3.0, 2.2);
     let xc = (z * z + v * v - v) / (z * z) * xsf::bessel_k(v, z) + xsf::bessel_k(v + 1.0, z) / z;
-    xsref::np_assert_allclose!(&[xsf::bessel_k_prime(v, z, 2)], &[xc], atol = ATOL);
+    xsref::assert_close_atol(xsf::bessel_k_prime(v, z, 2), xc, 0.0, ATOL, (v, z, 2));
 }
 
 #[test]
