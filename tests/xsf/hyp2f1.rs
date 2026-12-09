@@ -6613,6 +6613,30 @@ fn test_hyp2f1_c64_inverse_cancelled_near_cut() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_scaled_pfaff() {
+    // Both 1/z forms lose precision and the Pfaff power is subnormal (#3520).
+    // Arb at the binary64 inputs, including the integer-difference limit.
+    xsref::assert_cases(
+        hyp2f1_parts,
+        1e-13,
+        &[
+            (
+                (752.5, 814.7, 812.4, c64(-0.9277, -1.738)),
+                [2.164_447_574e-313, -1.471_847_731_3e-313],
+            ),
+            (
+                (752.5, 814.5, 812.4, c64(-0.928, 1.738)),
+                [2.676_341_655_9e-313, 1.182_413_127_96e-313],
+            ),
+            ((729.8, 790.3, 793.4, c64(-1.7, -0.0)), [2.272_613_875e-314, 0.0]),
+            ((752.5, 814.7, 812.4, c64(-1.6, f64::from_bits(1))), [7.755_668_93e-314, 0.0]),
+            ((809.6, 843.7, 853.4, c64(-1.767, -0.5156)), [-0.0, -0.0]),
+            ((752.5, 814.7, 812.4, c64(0.5_f64.next_down(), 3.0)), [0.0, -0.0]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_lossy() {
     // Arb at the binary64 inputs, where the kept 1/z sum cancels (#3372), on the cut in one part.
     xsref::assert_cases(

@@ -3701,9 +3701,49 @@ fn hyp2f1_inverse_limit(a: f64, b: f64, c: f64, z: C64, euler: bool) -> C64 {
             f64::INFINITY
         };
         hyp2f1_near_balance_retry(a, b, c, w, value, cancellation, try_limit)
+    } else if !accurate && (value == result || value.is_nan()) {
+        hyp2f1_inverse_pfaff(b, a, c, z, value).unwrap_or(value)
     } else {
         value
     }
+}
+
+// Unlike in xsf, check a lossy 1/z sum with the Pfaff series (DLMF 15.8.1), keeping the
+// subnormal power scaled through the sum. Re z < 1/2 gives |z/(z-1)| < 1.
+#[cold]
+fn hyp2f1_inverse_pfaff(a: f64, b: f64, c: f64, z: C64, old: C64) -> Option<C64> {
+    (z.re < 0.5 && a > 0.0 && c > 0.0).then_some(())?;
+    let w = z / (z - 1.0);
+    let power = power::one_minus_z_pow_sqrt(z, -a);
+    // The existing Taylor retry requires a normal Pfaff power.
+    (power.to_c64().norm() < f64::MIN_POSITIVE).then_some(())?;
+    let sum = offset_series::<false>(
+        [Dd::new(a), Dd::new(c) - b, 1.0 - Dd::new(c)],
+        w,
+        (1.0, power::error(z, a) + SERIES_ROUNDOFF * f64::EPSILON),
+        power.mantissa,
+        false,
+        false,
+    )?;
+    let component = if z.is_real() {
+        sum.value.re.abs()
+    } else {
+        sum.value.re.abs().min(sum.value.im.abs())
+    };
+    let error = ldexp_sat(sum.error, power.exponent);
+    // Below half a subnormal ulp, the error is smaller than the final rounding step.
+    (sum.error > 0.0 && (error == 0.0 || sum.error <= SQRT_EPSILON * component)).then_some(())?;
+    let value = (ScaledC64 {
+        mantissa: sum.value,
+        ..power
+    })
+    .to_c64();
+    value.is_finite().then(|| {
+        c64(
+            keep_close_component(old.re, value.re, error),
+            keep_close_component(old.im, value.im, error),
+        )
+    })
 }
 
 // Unlike in xsf, check a lost 1/z power with its gamma coefficient at a common scale,
@@ -3928,6 +3968,9 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
             keep_close_component(value.re, check.value.re, check.error),
             keep_close_component(value.im, check.value.im, check.error),
         );
+    }
+    if !kept.is_accurate() && (value == kept.value || value.is_nan()) {
+        return hyp2f1_inverse_pfaff(small, large, c, z, value).unwrap_or(value);
     }
     value
 }
