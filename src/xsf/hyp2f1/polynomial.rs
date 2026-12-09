@@ -42,7 +42,7 @@ pub(super) fn terminating(a: f64, b: f64, c: f64, z: C64) -> Estimate {
 pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64) -> C64 {
     let sum = terminating(a, b, c, z);
     // Unlike in xsf, recur in the degree when the polynomial estimate is inaccurate.
-    if c > 0.0 && !sum.accurate() {
+    if !sum.accurate() {
         degree_recurrence(a, b, c, z, sum.value)
     } else {
         sum.value
@@ -79,8 +79,9 @@ fn degree_recurrence(a: f64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
         let d = c + k;
         // Allow three epsilons for coefficients, three for complex products, two for sum/division.
         let round = 8.0 * f64::EPSILON;
-        let local = (round * (c + 2.0 * k + (b.abs() + k) * radius) / d) * value.norm()
-            + (round * k * (1.0 + radius) / d) * prev.norm()
+        let local = (round * ((c + 2.0 * k).abs() + (b.abs() + k) * radius) / d.abs())
+            * value.norm()
+            + (round * k * (1.0 + radius) / d.abs()) * prev.norm()
             + DENORM_MIN;
         (prev, value) = (value, (head * value + tail * prev) / d);
         if !value.is_finite() || !local.is_finite() {
