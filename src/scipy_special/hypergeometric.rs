@@ -195,10 +195,10 @@ fn hyp0f1_real(v: f64, z: f64) -> f64 {
         }
 
         // Unlike in xsf, form the prefactor directly to avoid rounding (1 - v) ln(arg) and
-        // ln|Gamma(v)|. Select it for |v - 1| >= 1 and |v| >= 1, and for negative orders past
-        // the turning point where I dominates K. The Debye gate above bounds |v - 1| <= 50, so
-        // with normal I both factors are normal. Keep -v exact in powf.
-        if bess_val.is_normal() && (v >= 2.0 || v <= -1.0 && x > 1.0 - v) {
+        // ln|Gamma(v)|. Select it for |v - 1| >= 1 and |v| >= 1. The Debye gate above bounds
+        // |v - 1| <= 50, and the turning point bounds arg <= (1 - v) / 2 below it, so with normal
+        // I both factors are normal. Keep -v exact in powf.
+        if bess_val.is_normal() && (v >= 2.0 || v <= -1.0) {
             return (arg.powf(-v) * arg) * crate::gamma(v) * bess_val;
         }
 
