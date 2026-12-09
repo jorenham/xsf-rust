@@ -370,19 +370,7 @@ fn cchg_asymptotic(a: Dd, b: Dd, z: C64, abs_w: f64) -> Option<C64> {
     let sum = |g, h, v| cchg_partial_sum(g, h, v, abs_w, r, b.hi, aq);
     let (sum_u, sum_e) = (sum(p, q, -w)?, sum(q, p, w)?);
     let connection = CchgAsymptoticConnection::new(b, w)?;
-    let e = if reflected { -1.0 } else { 0.0 };
-    let axis = connection.axis;
-    let algebraic_axis = if connection.near_cut {
-        axis
-    } else {
-        axis + 2.0
-    };
-    // (`1 / Gamma(p)` in double-double only where the first term can exceed `eps` times the second)
-    let precise = gammaln(q.hi) - gammaln(p.hi) + (p.hi - q.hi) * connection.ln_w.hi - w.re
-        > f64::EPSILON.ln();
-    let algebraic = connection.term(p, q, e, sum_u, precise, algebraic_axis)?;
-    let exponential = connection.term(q, p, e + 1.0, sum_e, true, axis)?;
-    let (y, err_y) = connection.combine(q.hi, algebraic, exponential)?;
+    let (y, err_y) = connection.evaluate(p, q, reflected, sum_u, sum_e)?;
     let im = w.im.abs();
     // Unlike in xsf, take Im from Im(z) M′(Re z) (DLMF 13.3.15) if Im(z)/|z| is subnormal, as
     // the power phase then loses bits before its final scaling.
@@ -459,6 +447,7 @@ struct CchgAsymptoticConnection {
 }
 
 impl CchgAsymptoticConnection {
+    /// The shared logarithmic magnitude, phase and Gamma factor for the argument.
     fn new(b: Dd, w: C64) -> Option<Self> {
         let k = frexp_f64(w.linf_norm()).1;
         let (x, y) = (Dd::new(ldexp_f64(w.re, -k)), Dd::new(ldexp_f64(w.im, -k)));
@@ -523,8 +512,24 @@ impl CchgAsymptoticConnection {
     }
 
     /// The combined value and its absolute error bound, if the bound meets the tolerance.
-    fn combine(&self, q: f64, algebraic: CchgTerm, exponential: CchgTerm) -> Option<(C64, f64)> {
-        let ((l_u, m_u, err_u), (l_e, m_e, err_e)) = (algebraic, exponential);
+    fn evaluate(
+        &self,
+        p: Dd,
+        q: Dd,
+        reflected: bool,
+        sum_u: CchgSum,
+        sum_e: CchgSum,
+    ) -> Option<(C64, f64)> {
+        let e = if reflected { -1.0 } else { 0.0 };
+        let axis = self.axis;
+        let algebraic_axis = if self.near_cut { axis } else { axis + 2.0 };
+        // (`1 / Gamma(p)` in double-double only where the first term can exceed `eps` times
+        // the second)
+        let precise = gammaln(q.hi) - gammaln(p.hi) + (p.hi - q.hi) * self.ln_w.hi - self.w.re
+            > f64::EPSILON.ln();
+        let (l_u, m_u, err_u) = self.term(p, q, e, sum_u, precise, algebraic_axis)?;
+        let (l_e, m_e, err_e) = self.term(q, p, e + 1.0, sum_e, true, axis)?;
+        let q = q.hi;
         let l_max = if l_u.hi >= l_e.hi { l_u } else { l_e };
         // (leaving out `exp(d.lo)` for `d = l - l_max <= 0` errs by at most `u |d| e^d <= u / e`;
         // keep the linear correction for relative accuracy when this term supplies a small
