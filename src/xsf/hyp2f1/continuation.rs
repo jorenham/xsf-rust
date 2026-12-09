@@ -490,16 +490,23 @@ pub(super) fn hyp2f1_continuation_estimate(
 }
 
 #[cold]
-pub(super) fn hyp2f1_inverse_continuation(a: f64, b: f64, c: f64, z: C64, old: C64) -> Option<C64> {
+pub(super) fn hyp2f1_inverse_continuation(
+    a: f64,
+    b: f64,
+    c: f64,
+    z: C64,
+    old: C64,
+) -> Option<Estimate> {
     let (Estimate { value, error }, _) =
         hyp2f1_continued_with_budget(a, b, c, z, Some(old), INVERSE_TAYLOR_MAX_TERMS)?;
     let component = value.re.abs().min(value.im.abs());
     let error = error + 2.0 * f64::EPSILON * value.norm();
     (component.is_normal() && error <= f64::EPSILON.sqrt() * component).then(|| {
-        c64(
+        let chosen = c64(
             keep_close_component(old.re, value.re, error),
             keep_close_component(old.im, value.im, error),
-        )
+        );
+        Estimate { value, error }.with_value(chosen)
     })
 }
 
