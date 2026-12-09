@@ -1413,7 +1413,15 @@ fn test_hyp2f1_c64_inverse_integer_large_a() {
         )],
     );
     // Both 1/z forms lose all digits of -1.4e-238 to cancellation, and return NaN.
-    assert!(xsf::hyp2f1(316.5, 235.5, 449.5, c64(-15.0, 4.0)).is_nan());
+    // The Pfaff retry recovers both components (Arb).
+    xsref::assert_cases(
+        hyp2f1_parts,
+        2e-14,
+        &[(
+            (316.5, 235.5, 449.5, c64(-15.0, 4.0)),
+            [-1.427_707_471_963_563e-238, -5.231_425_044_271_624e-239],
+        )],
+    );
     // The finite part underflows alone, and the results are subnormal.
     xsref::assert_cases(
         hyp2f1_parts,
@@ -6608,6 +6616,44 @@ fn test_hyp2f1_c64_inverse_cancelled_near_cut() {
                 (-26.4, -30.2, -59.1, c64(1.3, -0.0)),
                 [-2.400_809_873_531_722e-14, 1.643_749_675_944_618e-14],
             ),
+        ],
+    );
+}
+
+#[test]
+fn test_hyp2f1_c64_inverse_scaled_pfaff() {
+    // Arb at the binary64 inputs, including the integer-difference limit. Both 1/z forms lose
+    // precision, and the Pfaff power is subnormal or no finite value is left (#3520).
+    xsref::assert_cases(
+        hyp2f1_parts,
+        1e-13,
+        &[
+            (
+                (752.5, 814.7, 812.4, c64(-0.9277, -1.738)),
+                [2.164_447_574e-313, -1.471_847_731_3e-313],
+            ),
+            (
+                (752.5, 814.5, 812.4, c64(-0.928, 1.738)),
+                [2.676_341_655_9e-313, 1.182_413_127_96e-313],
+            ),
+            ((729.8, 790.3, 793.4, c64(-1.7, -0.0)), [2.272_613_875e-314, 0.0]),
+            ((752.5, 814.7, 812.4, c64(-1.6, DENORM_MIN)), [7.755_668_93e-314, 0.0]),
+            ((752.5, 814.7, 812.4, c64(-1.6, -DENORM_MIN)), [7.755_668_93e-314, -0.0]),
+            (
+                (729.8, 790.3, 793.4, c64(-1.668_089_048_014_687_7, 1e-10)),
+                [1.293_647_592_155_4e-310, 3.526_29e-318],
+            ),
+            (
+                (729.8, 790.3, 793.4, c64(-1.668_089_048_014_688, 1e-10)),
+                [1.293_647_592_155_35e-310, 3.526_29e-318],
+            ),
+            // A normal power with nonzero error, accepted by the relative check.
+            (
+                (752.5, 814.5, 812.4, c64(-0.9, 1.7)),
+                [-1.636_218_633_441_804_4e-307, -1.547_567_108_298_551_8e-307],
+            ),
+            ((809.6, 843.7, 853.4, c64(-1.767, -0.5156)), [-0.0, -0.0]),
+            ((752.5, 814.7, 812.4, c64(0.5_f64.next_down(), 3.0)), [0.0, -0.0]),
         ],
     );
 }
