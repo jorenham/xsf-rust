@@ -462,6 +462,31 @@ fn test_gamma_special_values() {
 }
 
 #[test]
+fn test_gamma_range_edges() {
+    // Arb; MAXGAM is the largest input with a finite Gamma
+    xsref::assert_cases(
+        xsf::gamma,
+        4e-16,
+        &[
+            (171.624_376_956_302_7, 1.797_693_134_862_229_9e308),
+            (-172.0001, -4.682_413_637_825_398e-308),
+        ],
+    );
+    // subnormal and underflowing results are correctly rounded
+    xsref::assert_cases(
+        xsf::gamma,
+        0.0,
+        &[
+            (-171.7, 8.527_254_572_777_3e-311),
+            (-172.5, -1.119_783_503_29e-312),
+            (-177.5, DENORM_MIN),
+            (-1000.5, -0.0),
+            (171.624_376_956_302_74, f64::INFINITY),
+        ],
+    );
+}
+
+#[test]
 fn test_gammaln_special_values() {
     xsref::assert_cases(
         xsf::gammaln,

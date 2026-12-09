@@ -44,11 +44,7 @@ pub(crate) fn cgamma(z: C64) -> C64 {
         && z.re < 0.0
         && let Some(psi_negative) = negative_real_psi_sign(z.re)
     {
-        let mut re = crate::xsf::cephes::gamma(z.re);
-        // The real kernel's reflection denominator can overflow before Gamma underflows.
-        if re == 0.0 {
-            re = cloggamma(z).re.exp().copysign(re);
-        }
+        let re = crate::xsf::cephes::gamma(z.re);
         let derivative_negative = re.is_sign_negative() ^ psi_negative;
         return c64(re, if derivative_negative { -z.im } else { z.im });
     }
