@@ -414,13 +414,16 @@ fn hyp2f1_transform2_generator(
     w: C64,
     [factor1, factor2]: [C64; 2],
     underflow: &mut bool,
+    visited: &mut u32,
 ) -> impl FnMut() -> (C64, C64) {
     /* 1/z transformation of standard series.*/
     let mut generator1 = hypergeometric_series_generator(a, a - c + 1.0, a - b + 1.0, w);
     let mut generator2 = hypergeometric_series_generator(b, b - c + 1.0, b - a + 1.0, w);
     // Unlike in xsf, the terms of both series are returned apart, for `series_eval_pairs`, and
-    // whether the max norm of either fell below half the exponent range, or is NaN, is kept.
+    // whether the max norm of either fell below half the exponent range, or is NaN, is kept,
+    // as is the number of terms.
     move || {
+        *visited += 1;
         let (term1, term2) = (generator1(), generator2());
         let in_range = |term: C64| term.linf_norm() >= HALF_EXPONENT_RANGE.start;
         *underflow |= !(in_range(term1) && in_range(term2));
@@ -3101,9 +3104,12 @@ fn offset_series_or_pfaff<const DD: bool>(
     // Unlike in xsf, also try the Euler form (DLMF 15.8.1), with the rounding of its power:
     // (1 - w)^(1 - d - p - q) F(1 - d - p, 1 - d - q; 1 - d; w)
     let log_factor = (1.0 - w).ln() * (1.0 - d - p - q).hi;
-    let g_euler = (g.0, g.1 + f64::EPSILON * log_factor.norm());
+    let factor = log_factor.exp();
+    let power = power * factor;
+    let subnormal = [factor, power].map(|v| inverse_rounding_loss(v.linf_norm()));
+    let g_euler = (g.0, g.1 + f64::EPSILON * log_factor.norm() + subnormal.iter().sum::<f64>());
     let euler = [1.0 - d - p, 1.0 - d - q, d];
-    let euler = offset_series::<DD>(euler, w, g_euler, power * log_factor.exp(), false, false);
+    let euler = offset_series::<DD>(euler, w, g_euler, power, false, false);
     iter::once(plain)
         .chain(forms)
         .chain([euler])
@@ -4043,7 +4049,8 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let powers = [pow(-a), pow(-b)];
     let factors = [powers[0] * ga, powers[1] * gb];
     let mut underflow = false;
-    let g = hyp2f1_transform2_generator(a, b, c, w, factors, &mut underflow);
+    let mut visited = 0;
+    let g = hyp2f1_transform2_generator(a, b, c, w, factors, &mut underflow, &mut visited);
     let mut sum = series_eval_pairs(g, near, Some(regrowth));
     // Unlike in xsf, resum with a separate scale for terms that underflow, as they can grow again.
     if underflow {
@@ -4051,15 +4058,29 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
             [0, 1].map(|i| scaled_series_generator::<true, _, _>(regrowth.0[i], w, factors[i]));
         sum = series_eval_pairs(|| (first(), second()), near, Some(regrowth));
     }
+    // Unlike in xsf, where the recurrence may have left the exponent range, also count the
+    // rounding of its visited terms and their products with the seed.
+    let in_range = |f: &C64| HALF_EXPONENT_RANGE.contains(&f.linf_norm());
+    let suspect = underflow
+        || !sum.0.value.is_finite()
+        || matches!(sum.2, SumEnd::Exhausted)
+        || !factors.iter().all(in_range);
+    let checked = if suspect { visited } else { 0 };
     // The relative rounding loss of each solution from its coefficient, power and seed
     // (c - a and c - b are not nonpositive integers here)
     let loss = [0, 1].map(|i| {
         let sizes = [[ga, gb][i].abs(), powers[i].linf_norm(), factors[i].linf_norm()];
-        sizes
-            .map(inverse_rounding_loss)
-            .iter()
-            .sum::<f64>()
-            .min(1.0)
+        let seed: f64 = sizes.map(inverse_rounding_loss).iter().sum();
+        let [p, q, r] = regrowth.0[i];
+        let terms = iter::repeat_with(hypergeometric_series_generator(p, q, r, w));
+        let recurrence: f64 = terms
+            .take(checked as usize)
+            .map(|t| {
+                inverse_rounding_loss(t.linf_norm())
+                    + inverse_rounding_loss((factors[i] * t).linf_norm())
+            })
+            .sum();
+        (seed + recurrence).min(1.0)
     });
     // Unlike in xsf, if a seed loses precision out of range, prefer a more accurate scaled sum
     // componentwise: first the whole checked sum, then both solutions at a common scale.

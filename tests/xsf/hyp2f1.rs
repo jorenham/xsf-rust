@@ -6821,6 +6821,24 @@ fn test_hyp2f1_c64_inverse_large_upper() {
         // Both solutions at a common scale, also where the sum overflows.
         ((9.431, 1000.0, -9.52, c64(2.05, 0.4)), [6.070_255_025_705, 1.060_515_340_093_077]),
         ((9.431, -965.1, -9.52, c64(3.0, -0.0)), [f64::NEG_INFINITY, f64::NEG_INFINITY]),
+        // The recurrence leaves the exponent range.
+        (
+            (9.431, -751.2, -9.52, c64(2.0, -0.0)),
+            [-2.963_134_814_372_075_6e49, -2.152_843_458_855_230_2e49],
+        ),
+        (
+            (9.431, -500.5, -9.52, c64(1.6, -0.0)),
+            [-6.461_850_315_558_832e-18, 3.238_635_976_249_028_7e-63],
+        ),
+        (
+            (9.431, 965.1, -9.52, c64(1.7, 0.8)),
+            [1.048_656_022_621_409_5e25, -6.279_251_316_725_485e24],
+        ),
+        // A subnormal Euler power in the scaled check.
+        (
+            (-4.835, 978.1, 1188.0, c64(1.8, 0.4)),
+            [0.072_030_663_287_082_64, 0.019_722_747_600_668_653],
+        ),
     ];
     // The power in the other solution rounds to a subnormal or zero before scaling.
     let cases = [
@@ -6859,6 +6877,10 @@ fn test_hyp2f1_c64_inverse_large_upper() {
             [-1.681_707_923_188_665_4e294, -2.221_856_469_549_381e294],
         ),
         // Euler's transformation of a 1/z series.
+        (
+            (-4.835, 978.1, 1188.0, c64(1.5, 0.3)),
+            [0.001_623_948_469_667_560_3, 0.005_299_710_642_214_379],
+        ),
         ((-4.835, -978.1, 1188.0, c64(2.5, 0.1)), [219.269_508_409_699_3, 28.650_208_612_900_332]),
     ];
     // Normwise, where one part is small next to the other
