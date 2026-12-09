@@ -3800,6 +3800,18 @@ fn scaled_inverse([a, b, c]: [f64; 3], z: C64, loss: Option<f64>, old: C64) -> O
         .then_some(sum)
 }
 
+// A subnormal has an absolute rounding error of at most one unit in its last place; a zero or
+// nonfinite value may have lost all.
+fn inverse_rounding_loss(size: f64) -> f64 {
+    if size.is_normal() {
+        0.0
+    } else if size.is_subnormal() {
+        DENORM_MIN / size
+    } else {
+        1.0
+    }
+}
+
 fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // Unlike in xsf (scipy/xsf#387), also try the 1/z series of Euler if it reduces both upper
     // parameters.
@@ -3826,8 +3838,18 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
             [0, 1].map(|i| scaled_series_generator::<true, _, _>(regrowth.0[i], w, factors[i]));
         sum = series_eval_pairs(|| (first(), second()), near, Some(regrowth));
     }
-    // Unlike in xsf, if a gamma coefficient is out of range, prefer a more accurate scaled sum.
-    let scaled = (!ga.is_normal() || !gb.is_normal())
+    // The relative rounding loss of each solution from its coefficient, power and seed
+    // (c - a and c - b are not nonpositive integers here)
+    let loss = [0, 1].map(|i| {
+        let sizes = [[ga, gb][i].abs(), powers[i].linf_norm(), factors[i].linf_norm()];
+        sizes
+            .map(inverse_rounding_loss)
+            .iter()
+            .sum::<f64>()
+            .min(1.0)
+    });
+    // Unlike in xsf, if a seed loses precision out of range, prefer a more accurate scaled sum.
+    let scaled = (loss != [0.0; 2])
         .then(|| scaled_inverse([a.min(b), a.max(b), c], z, None, sum.0.value))
         .flatten();
     let select = |estimate: Estimate| {

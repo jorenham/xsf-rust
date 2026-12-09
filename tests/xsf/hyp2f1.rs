@@ -6804,6 +6804,19 @@ fn test_hyp2f1_c64_inverse_large_upper() {
             (-27.23, 748.5, -983.7, c64(-4.845, 0.5)),
             [2_979_304_341_198.759_3, -1_960_063_815_908.404_3],
         ),
+        // A power or seed is out of range.
+        (
+            (9.431, -965.1, -9.52, c64(2.0, -0.0)),
+            [-4.128_448_073_540_280_5e51, -1.341_414_093_968_361_3e51],
+        ),
+        (
+            (4.945, -983.8, -8.428, c64(2.0, -0.0)),
+            [-1.226_856_111_754_650_4e38, 8.913_631_409_333_19e37],
+        ),
+        (
+            (307.8, 799.0, -0.3, c64(2.87, -0.37)),
+            [7.988_152_365_267_588e88, -5.129_519_343_235_168e87],
+        ),
     ];
     // The power in the other solution rounds to a subnormal or zero before scaling.
     let cases = [
@@ -6833,6 +6846,14 @@ fn test_hyp2f1_c64_inverse_large_upper() {
             [7.423_248_731_045_261e-24, 2.931_752_944_301_911e-23],
         ),
     ];
+    // Normwise, where one part is small next to the other
+    let normwise = [
+        // A power is out of range.
+        (
+            (9.431, -995.5, 25.5, c64(2.1, 0.3)),
+            c64(3.085_679_312_552_843e21, -3.936_238_049_422_98e23),
+        ),
+    ];
     // The cancellation retry also recovers the small imaginary part near a zero.
     let near_zero = (-4.922, 978.9, 1199.0, c64(1.519, 0.1986));
     let expected = [0.002_296_281_326_847_903, -1.345_056_867_768_382_2e-11];
@@ -6844,5 +6865,9 @@ fn test_hyp2f1_c64_inverse_large_upper() {
         for parts in [f(near_zero), swapped(f)(near_zero)] {
             xsref::assert_close_atol(parts, expected, 2e-12, 2e-15, near_zero);
         }
+    }
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 2e-12, &normwise);
+        xsref::assert_cases(swapped(f), 2e-12, &normwise);
     }
 }
