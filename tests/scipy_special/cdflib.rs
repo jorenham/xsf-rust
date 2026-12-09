@@ -1,12 +1,5 @@
 use crate::DENORM_MIN;
 
-// The xsref assertions take relative tolerances. An absolute bound also covers zero.
-#[track_caller]
-fn assert_absolute_close(actual: f64, expected: f64, atol: f64, input: impl core::fmt::Debug) {
-    let error = xsref::extended_absolute_error(actual, expected);
-    assert!(error <= atol, "{input:?}: got {actual:?}, expected {expected:?}, error {error:e}");
-}
-
 fn stdtridf((p, t): (f64, f64)) -> f64 {
     xsf::stdtridf(p, t)
 }
@@ -319,12 +312,7 @@ fn test_nbdtrik_nbdtrin() {
         ((0.999_999_999_860_317_8, 15.0, 0.1), 500.0),
         ((1.000_000_000_000_000_6e-10, 10.0, 0.1), 0.0),
     ] {
-        assert_absolute_close(
-            xsf::nbdtrik(y, n, p),
-            expected,
-            1e-15 + xsref::wobble_rtol(1e-8) * expected.abs(),
-            (y, n, p),
-        );
+        xsref::assert_close_atol(xsf::nbdtrik(y, n, p), expected, 1e-8, 1e-15, (y, n, p));
     }
     // y lies below nbdtr(0, 10, 0.5) = 2^-10
     assert_eq!(xsf::nbdtrik(1e-4, 10.0, 0.5), 0.0);
@@ -698,7 +686,7 @@ fn test_ncfdtrinc() {
     // `test_ncfdtrinc_zero_nc`
     for (dfn, dfd, f) in [(1.0, 10.0, 2.0), (3.0, 5.0, 1.0), (10.0, 10.0, 4.0)] {
         let p = xsf::fdtr(dfn, dfd, f);
-        assert_absolute_close(xsf::ncfdtrinc(dfn, dfd, p, f), 0.0, 1e-15, (dfn, dfd, p, f));
+        xsref::assert_close_atol(xsf::ncfdtrinc(dfn, dfd, p, f), 0.0, 0.0, 1e-15, (dfn, dfd, p, f));
     }
     // ncfdtr(2, 2, nc, 1) = exp(-nc / 4) / 2, so that d ln(p) / d ln(nc) ~ 1e-11 here
     xsref::assert_cases(
@@ -816,10 +804,11 @@ fn test_nctdtr() {
         ((980.0, 38.0, 0.15), 8.619_164_631_3e-314),
         ((980.0, 38.0, 15.0), 5.407_535_300_713_606e-105),
     ] {
-        assert_absolute_close(
+        xsref::assert_close_atol(
             xsf::nctdtr(df, nc, t),
             expected,
-            2.0 * DENORM_MIN + xsref::wobble_rtol(1e-13) * expected.abs(),
+            1e-13,
+            2.0 * DENORM_MIN,
             (df, nc, t),
         );
     }
@@ -935,9 +924,10 @@ fn test_nctdtr_edge_cases() {
     xsref::assert_close(xsf::nctdtr(1.0, 35.9, -6e39), f64::from_bits(1), 0.0, (1.0, 35.9, -6e39));
     xsref::assert_close(xsf::nctdtr(1.0, 35.0, -4e53), f64::from_bits(1), 0.0, (1.0, 35.0, -4e53));
     assert_eq!(xsf::nctdtr(9.0, 65536.0, 45.0), 0.0);
-    assert_absolute_close(
+    xsref::assert_close_atol(
         xsf::nctdtr(f64::INFINITY, 1.0, 1.0),
         0.5,
+        0.0,
         1e-4,
         (f64::INFINITY, 1.0, 1.0),
     );
@@ -1062,12 +1052,13 @@ fn test_nctdtrinc() {
     // `test_nctdtrinc_zero_nc`
     for (df, t) in [(10.0, 2.0), (100.0, -3.0)] {
         let p = xsf::stdtr(df, t);
-        assert_absolute_close(xsf::nctdtrinc(df, p, t), 0.0, 1e-15, (df, p, t));
+        xsref::assert_close_atol(xsf::nctdtrinc(df, p, t), 0.0, 0.0, 1e-15, (df, p, t));
     }
     // Arb inverse at the rounded stdtr(1000, 4).
-    assert_absolute_close(
+    xsref::assert_close_atol(
         xsf::nctdtrinc(1000.0, xsf::stdtr(1000.0, 4.0), 4.0),
         -1.294_548_927_695_131e-13,
+        0.0,
         1e-15,
         (1000.0, xsf::stdtr(1000.0, 4.0), 4.0),
     );
