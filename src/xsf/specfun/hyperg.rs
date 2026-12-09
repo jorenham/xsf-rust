@@ -791,10 +791,15 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 let p1 = (cg2 - cg3).exp() * z.powf(-a) * cfac;
                 let p2 = (cg2 - cg1 + z).exp() * z.powf(a - b);
                 chg = p1 * cs1 + p2 * cs2;
-                if original_a > 0.0 && original_a < b && b >= f64::MIN_POSITIVE / EPSILON_SQ {
+                let near_cutoff = r < CCHG_ASYMPTOTIC_MIN_RADIUS;
+                if (near_cutoff || reflected && nl == 0 && !(band && laguerre))
+                    && original_a > 0.0
+                    && original_a < b
+                    && b >= f64::MIN_POSITIVE / EPSILON_SQ
+                {
                     let omitted = (p1 * cr1).norm() * ((a + 8.0) * (a - b + 9.0)).abs()
                         + (p2 * cr2).norm() * ((b - a + 8.0) * (9.0 - a)).abs();
-                    if r < CCHG_ASYMPTOTIC_MIN_RADIUS {
+                    if near_cutoff {
                         // Unlike in xsf, near the lower limit of the asymptotic expansion retry
                         // the defining series when the weighted first omitted terms are
                         // appreciable.
@@ -804,7 +809,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                             chg.re.abs().min(chg.im.abs())
                         };
                         retry_series |= !(omitted <= 9.0 * r * f64::EPSILON * scale);
-                    } else if reflected && nl == 0 && !(band && laguerre) {
+                    } else {
                         // Unlike in xsf, beyond it (and outside the band, retried below) use the
                         // Taylor series about Re z where its error bound shows it more accurate.
                         let tol = omitted / (9.0 * r);
@@ -1535,8 +1540,7 @@ fn cchg_im_taylor(a: f64, b: f64, z: C64, tol: f64, chg: C64) -> Option<C64> {
         let k = f64::from(k);
         // DLMF 13.3.2 for `E_k = F_k - F_k+1`
         e = x / (b + k) * (e + c / (b + (k + 1.0)) * f_next);
-        f_next = f;
-        f += e;
+        (f, f_next) = (f + e, f);
         (re, im) = (f - w * (y2 * im), w * re);
         (mass_re, mass_im) = (f + w * (y2 * mass_im), w * mass_re);
         tail *= y.abs() * w;
