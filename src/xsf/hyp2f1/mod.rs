@@ -2129,7 +2129,9 @@ fn gauss_form([p, q, c]: [f64; 3], z: C64, x: C64, e: f64, rounding: f64) -> Opt
     }
     let series = gauss_series_conditioned(p, q, c, x, HYP2F1_EPS, first)?;
     let value = power::pow_1mz(z, -e) * series.value;
-    let error = (f64::EPSILON * series.cancellation + rounding) * value.norm();
+    // A subnormal power or product has an absolute rounding error up to DENORM_MIN.
+    let error = (f64::EPSILON * series.cancellation + rounding) * value.norm()
+        + DENORM_MIN * (series.value.norm() + 1.0);
     let estimate = Estimate { value, error };
     estimate.resolved().then_some(estimate)
 }
@@ -4501,6 +4503,54 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     if a_neg_int || b_neg_int {
         return polynomial::terminating_direct(a, b, c, z);
     }
+    let value = hyp2f1_nonterminating(a, b, c, z, z_abs);
+    hyp2f1_upper_recurrence(a, b, c, z, z_abs, value)
+}
+
+// Unlike in xsf, check a large upper parameter by its recurrence (DLMF 15.5.11), as Cephes
+// `hyp2f1ra` does for real z. Its seeds use the Gauss series in z, or in z / (z - 1) if that is
+// smaller, as Cephes `hyp2f1` does for z < -0.5.
+fn hyp2f1_upper_recurrence(a: f64, b: f64, c: f64, z: C64, z_abs: f64, value: C64) -> C64 {
+    let (a, b) = if b.abs() > a.abs() { (b, a) } else { (a, b) };
+    // As a heuristic, the terms grow like |a x|^k / k!, so they may cancel beyond
+    // `HYP2F1_ETHRESH` when e^|a x| does, and the series is practical for |x| < 0.9.
+    // Sampled cases with c > 0 and a b < 0 showed no improvements.
+    let cancels = |x_abs: f64| a.abs() * x_abs > (HYP2F1_ETHRESH / f64::EPSILON).ln();
+    let large = a.abs() > c.abs() + 1.0 && a.abs() < HYP2F1_MAX_FIXED_TERMS as f64;
+    if !(large && cancels(0.9) && (c < 0.0 || a * b > 0.0)) {
+        return value;
+    }
+    let w = z / (z - 1.0);
+    let w_abs = w.norm();
+    let pfaff = w_abs < z_abs;
+    let x_abs = if pfaff { w_abs } else { z_abs };
+    if !(x_abs < 0.9 && cancels(x_abs)) {
+        return value;
+    }
+    let rounding = difference_rounding(c, b);
+    let seed = |t| {
+        // F(0, b; c; z) = 1 exactly; the conditioned series rejects its zero terms.
+        if t == 0.0 {
+            Some(C64::ONE.into())
+        } else if pfaff {
+            gauss_form([t, c - b, c], z, w, t, rounding)
+        } else {
+            gauss_form([t, b, c], z, z, 0.0, 0.0)
+        }
+    };
+    // As in Cephes, start next to c if a is beyond it, else next to zero, so that no step crosses
+    // either.
+    let beyond = if c < 0.0 { a <= c } else { a >= c };
+    let n = if beyond { (a - c).round() } else { a.round() };
+    let t = a - n;
+    seed(t)
+        .and_then(|first| Some([first, seed(t + n.signum())?]))
+        .and_then(|seeds| polynomial::degree_recurrence(b, c, z, t, n, seeds))
+        .filter(Estimate::resolved)
+        .map_or(value, |estimate| estimate.keep_if_close(value))
+}
+
+fn hyp2f1_nonterminating(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let in_annulus = (0.9..1.1).contains(&z_abs);
     let lopez_temme = || in_annulus && z.re >= 0.0 && (1.0 - z).norm() >= 0.9;
     let euler = || is_neg_int(c - a) || is_neg_int(c - b);
@@ -4520,7 +4570,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
         None => None,
     };
     // Kummer's Theorem for z = -1; c = 1 + a - b (DLMF 15.4.26)
-    if (z + 1.0).norm() < HYP2F1_EPS && (1.0 + a - b - c).abs() < HYP2F1_EPS && !c_non_pos_int {
+    if (z + 1.0).norm() < HYP2F1_EPS && (1.0 + a - b - c).abs() < HYP2F1_EPS {
         return c64(four_gammas(a - b + 1.0, 0.5 * a + 1.0, a + 1.0, 0.5 * a - b + 1.0), 0.0);
     }
     // Unlike in xsf, use Gauss summation before checking for a rounded Euler polynomial.
@@ -4545,11 +4595,11 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     /* Diverges as real(z) -> 1 when c <= a + b.
      * Todo: Actually check for overflow instead of using a fixed tolerance for
      * all parameter combinations like in the Fortran original. */
-    if (1.0 - z.re).abs() < HYP2F1_EPS && z.is_real() && c - a - b <= 0.0 && !c_non_pos_int {
+    if (1.0 - z.re).abs() < HYP2F1_EPS && z.is_real() && c - a - b <= 0.0 {
         return C64::INFINITY;
     }
     // Gauss's Summation Theorem for z = 1; c - a - b > 0 (DLMF 15.4.20).
-    if z.re == 1.0 && z.is_real() && c - a - b > 0.0 && !c_non_pos_int {
+    if z.re == 1.0 && z.is_real() && c - a - b > 0.0 {
         return c64(four_gammas(c, c - a - b, c - a, c - b), 0.0);
     }
     // Unlike in xsf, check a lossy result against other series forms for c < 0.
