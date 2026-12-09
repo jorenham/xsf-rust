@@ -3115,7 +3115,8 @@ fn hyp2f1_transform1_offset<const DD: bool>(
 }
 
 /// The 1 - z connection, and the estimated errors of its real and imaginary parts.
-/// On failure, the error indicates whether retrying the inner sums in double-double can help.
+/// On failure, the error indicates whether retrying the inner sums in double-double can help:
+/// after a failed series, an overflowing part or a cancelled sum, but not a non-normal factor.
 fn hyp2f1_transform1_offset_parts<const DD: bool>(
     [a, b, c]: [f64; 3],
     w: C64,
@@ -3170,13 +3171,14 @@ fn hyp2f1_transform1_offset_parts<const DD: bool>(
         .to_c64(),
         error: ldexp_sat(series.error, exponent),
     };
+    let first = first.to_f64();
     let first =
-        offset_series_or_pfaff::<DD>([a, b, d], w, first.to_f64(), 1.0, pfaff).ok_or(true)?;
+        offset_series_or_pfaff::<DD>([a, b, d], w, first, 1.0, pfaff).ok_or(first.0.is_normal())?;
     let sum = first + second;
     if sum.value.is_finite() && !sum.accurate() {
         // With t = sqrt(eps) and U = |sum| + error, an accurate retry has error <= t U/(1-t)
-        // <= 2t U. Subtract both error budgets to bound the magnitude of its second term
-        // from below. The same coefficient's roundoff alone can then rule out the retry.
+        // <= 2t U. Subtract both error estimates to bound the magnitude of its second term
+        // from below. The coefficient's estimated error alone can then exceed that budget.
         let budget = (2.0 * SQRT_EPSILON) * (sum.value.linf_norm() + sum.error);
         let lower = second.value.linf_norm() - second.error - budget;
         return Err(!(coefficient_error * lower > budget));
