@@ -542,6 +542,22 @@ fn test_bessel_i_near_negative_integer() {
 }
 
 #[test]
+fn test_bessel_i_next_to_integer_order() {
+    // Issue #3573. Arb at the exact binary64 inputs.
+    let eps = f64::EPSILON;
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_i(v, x),
+        1e-14,
+        &[
+            ((eps, 2.0), 2.279_585_302_336_067_3),
+            ((-eps, 2.0_f64.next_down()), 2.279_585_302_336_067),
+            ((1.0_f64.next_up(), 2.0), 1.590_636_854_637_328_8),
+            ((-2.0_f64.next_down(), 2.0), 0.688_948_447_698_738_2),
+        ],
+    );
+}
+
+#[test]
 fn test_bessel_i_complex_reflection_near_integer() {
     let i_ie = |(v, z): (f64, Complex64)| {
         let (i, ie) = (xsf::bessel_i(v, z), xsf::bessel_ie(v, z));
