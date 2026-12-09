@@ -6891,6 +6891,11 @@ fn test_hyp2f1_c64_inverse_large_upper() {
             (-4.835, -978.1, 1188.0, c64(2.5, -0.8)),
             [128.033_918_730_761_46, -210.353_075_265_197_36],
         ),
+        // A Gamma ratio in double-double.
+        (
+            (4.49, -749.8, -7.937, c64(1.85, -0.0004)),
+            [-1.597_006_792_510_876_8e-9, -1.565_497_185_517_160_4e-12],
+        ),
     ];
     // Normwise, where one part is small next to the other
     let normwise = [
