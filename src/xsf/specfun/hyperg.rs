@@ -30,7 +30,7 @@ use crate::xsf::phase::{Quadrant, reduce_radians_dd};
 use crate::xsf::tools::{int_x86, kahan_step};
 use crate::xsf::trig::cephes_sinpi;
 use crate::xsf::{cospi, sinpi};
-use crate::{digamma, exprel, gamma, gammaln, gammasgn, hyp0f1};
+use crate::{digamma, exprel, gamma, gammaln, gammasgn, hyp0f1, hyp1f1};
 
 /// The cost bound of `hyp1f1_sum`, of the sum in `chgm` for non-integer `b < 0`, of an
 /// overflowing sum in `chgul`, and of `hypu_neg_x`
@@ -353,15 +353,17 @@ fn cchg_exprel(z: C64) -> C64 {
     rounded / z
 }
 
-/// Scaled M(a+shift,b+shift,z), its log scale and relative error before the final rounding.
-/// Both shifted parameters have the same b-a.
-fn cchg_asymptotic_sum(a: f64, b: f64, z: C64, abs_w: f64, shift: f64) -> Option<(C64, Dd, f64)> {
+/// `M(a, b, z)` for `abs_w = |z|` by DLMF 13.7.2, after DLMF 13.2.39 for `Re z < 0` (with
+/// `w = -z` and `q = b - a` for `z` and `a`), if its error bound is at most
+/// `HYP1F1_ASYMPTOTIC_TOL` relative to `|M|`. Its sums are those of `U(q, b, w)` and
+/// `U(b - q, b, w e^(-+pi i))` in DLMF 13.2.41, with the remainder bounds of `remainder_bound`.
+/// Both terms are scaled in log space, so that neither overflows or underflows first.
+fn cchg_asymptotic(a: f64, b: f64, z: C64, abs_w: f64) -> Option<C64> {
     const U: f64 = MACHEP;
     let reflected = z.re < 0.0;
-    let (a, b_a) = (Dd::new(a) + shift, Dd::new(b) - a);
-    // `|b - 2q| = |b - 2a|`, rounded up, with the parameter shift included.
+    let (a, b_a) = (Dd::new(a), Dd::new(b) - a);
+    // `|b - 2q| = |b - 2a|`, rounded up
     let r = (b_a - a).hi.abs() * BOUND_SLACK;
-    let b = Dd::new(b) + shift;
     let (q, p, w) = if reflected { (b_a, a, -z) } else { (a, b_a, z) };
     // For `h >= 1` and `g <= 0`, the term ratios `(j + h - 1) (j - g) / (j |w|)` (`j >= 1`) of
     // `U(h, b, -v)` are at least `x = (sqrt(h - 1) + sqrt(-g))^2 / |w|` and `(j + c) / |w|` with
@@ -387,11 +389,11 @@ fn cchg_asymptotic_sum(a: f64, b: f64, z: C64, abs_w: f64, shift: f64) -> Option
         if is_nonpos_int(g.hi) {
             return (g.lo == 0.0).then_some((C64::ZERO, 0.0));
         }
-        let bound = remainder_bound(r, b.hi, q.hi * p.hi, -v, abs_w);
+        let bound = remainder_bound(r, b, q.hi * p.hi, -v, abs_w);
         let (mut t, mut tail, mut abs_t, mut err) = (C64::ONE, C64::ZERO, 1.0, 0.0);
         let inv = 1.0 / v;
         for n in 1..=HYP1F1_ASYMPTOTIC_MAX_TERMS {
-            let k = f64::from(n - 1);
+            let (n, k) = (f64::from(n), f64::from(n - 1));
             let ratio = (h + k).hi * (-g + (k + 1.0)).hi / (k + 1.0);
             t = t * ratio * inv;
             abs_t *= ratio.abs() / abs_w;
@@ -399,19 +401,15 @@ fn cchg_asymptotic_sum(a: f64, b: f64, z: C64, abs_w: f64, shift: f64) -> Option
             let s = 1.0 + tail;
             let abs_s = s.norm_sqr().sqrt();
             // (8 roundings per term and step, and 2 per sum)
-            err += 8.0 * f64::from(n) * U * abs_t + 2.0 * U * tail.norm_sqr().sqrt();
+            err += 8.0 * n * U * abs_t + 2.0 * U * tail.norm_sqr().sqrt();
             // (the remainder bound is at least `2 |t_n|`)
-            let remainder = if ratio == 0.0 {
-                Some(0.0)
-            } else if 16.0 * abs_t <= f64::EPSILON * abs_s {
-                bound.as_ref().map(|c_n| c_n(f64::from(n)) * abs_t)
-            } else {
-                None
+            let remainder = match &bound {
+                _ if ratio == 0.0 => Some(0.0),
+                Some(c_n) if 16.0 * abs_t <= f64::EPSILON * abs_s => Some(c_n(n) * abs_t),
+                _ => None,
             };
-            if let Some(remainder) = remainder
-                && remainder <= f64::EPSILON / 8.0 * abs_s
-            {
-                return Some((s, err + remainder + abs_t + U * abs_s));
+            if let Some(rem) = remainder.filter(|&rem| rem <= f64::EPSILON / 8.0 * abs_s) {
+                return Some((s, err + rem + abs_t + U * abs_s));
             }
             if !(err <= HYP1F1_ASYMPTOTIC_TOL * abs_s) {
                 return None;
@@ -435,7 +433,7 @@ fn cchg_asymptotic_sum(a: f64, b: f64, z: C64, abs_w: f64, shift: f64) -> Option
     // The unit coefficient in this near-cut heuristic is a choice.
     let near_cut = im <= w.re.sqrt();
     let algebraic_axis = if near_cut { axis } else { axis + 2.0 };
-    let ln_gb = ln_abs_gamma_ratio_dd([b], [])?;
+    let ln_gb = ln_abs_gamma_ratio_dd([Dd::new(b)], [])?;
     // `Gamma(b) / Gamma(g) w^-h e^(e w)` times the sum `s` as `exp(l) m`, with the relative error
     // bound of `m`
     let term = |g: Dd, h: Dd, e: f64, (s, err_s): (C64, f64), precise: bool, axis: f64| {
@@ -460,18 +458,12 @@ fn cchg_asymptotic_sum(a: f64, b: f64, z: C64, abs_w: f64, shift: f64) -> Option
         } else {
             (angle, C64::cis(e * w.im))
         };
-        // |sin(t) - t| <= |t|³/6 and 1 - cos(t) <= t²/2. Keep the linear term for tiny t.
-        let (sin, cos) = if angle.hi.abs() <= 0.5 * SQRT_EPSILON {
-            (angle.hi, 1.0)
-        } else {
-            angle.sin_cos()
-        };
+        let (sin, cos) = angle.sin_cos();
         let quadrant = Quadrant::from_index(((anchor * axis) % 4.0) as i64 as u64);
         let (cos, sin) = quadrant.rotate(sin, cos);
         let rotation = c64(cos, sin * w.im.signum());
-        let m = s * rotation * exponential * (gammasgn(b.hi) * gammasgn(g.hi));
-        // (the roundings of the Gamma ratio and `l`, of `phase` and of `q` in `e^(+-pi i q)`, and
-        // of `cis` and the products)
+        let m = s * rotation * exponential * (gammasgn(b) * gammasgn(g.hi));
+        // (the roundings of the Gamma ratio, `l`, the angle, `cis` and the products)
         let err_l = U + err_rg + 8.0 * U * U * (h_ln_w.hi.abs() + l.hi.abs());
         let err_phase = 4.0 * U * (h.hi * arg_w).abs() + 16.0 * U;
         Some((l, m, err_s / s.norm() + err_l + err_phase))
@@ -507,16 +499,6 @@ fn cchg_asymptotic_sum(a: f64, b: f64, z: C64, abs_w: f64, shift: f64) -> Option
     } else {
         (m_e + m_u, err)
     };
-    Some((m, l_max, err / m.norm()))
-}
-
-/// `M(a, b, z)` for `abs_w = |z|` by DLMF 13.7.2, after DLMF 13.2.39 for `Re z < 0` (with
-/// `w = -z` and `q = b - a` for `z` and `a`), if its error bound is at most
-/// `HYP1F1_ASYMPTOTIC_TOL` relative to `|M|`. Its sums are those of `U(q, b, w)` and
-/// `U(b - q, b, w e^(-+pi i))` in DLMF 13.2.41, with the remainder bounds of `remainder_bound`.
-/// Both terms are scaled in log space, so that neither overflows or underflows first.
-fn cchg_asymptotic(a: f64, b: f64, z: C64, abs_w: f64) -> Option<C64> {
-    let (m, l_max, rel) = cchg_asymptotic_sum(a, b, z, abs_w, 0.0)?;
     let scale = |c: f64| {
         if c == 0.0 {
             c
@@ -527,73 +509,23 @@ fn cchg_asymptotic(a: f64, b: f64, z: C64, abs_w: f64) -> Option<C64> {
     let y = c64(scale(m.re), scale(m.im));
     // (with the rounding of `y`, and an absolute one if subnormal)
     let magnitude = |v: C64| v.norm().clamp(f64::MIN_POSITIVE, f64::MAX);
-    let abs_y = magnitude(y);
-    let err_y = (rel + MACHEP) * abs_y + DENORM_MIN;
-    if !(err_y <= HYP1F1_ASYMPTOTIC_TOL * abs_y) {
+    let err_y = (err / m.norm() + U) * magnitude(y) + DENORM_MIN;
+    if !(err_y <= HYP1F1_ASYMPTOTIC_TOL * magnitude(y)) {
         return None;
     }
-    // Unlike in xsf, rebuild a subnormal Im from Im(z) M′(Re z): when Im(z)/|z| is subnormal,
-    // the power phase loses bits before its final scaling.
-    let im = z.im.abs();
-    if im > 0.0
-        && im < f64::MIN_POSITIVE * abs_w
-        && let Some((im, err_im)) = cchg_imag_derivative(a, b, z, m.norm(), l_max)
-    {
-        let repaired = c64(y.re, im);
-        if err_y.hypot(err_im) <= HYP1F1_ASYMPTOTIC_TOL * magnitude(repaired) {
+    // Unlike in xsf, take Im from Im(z) M′(Re z) (DLMF 13.3.15) if Im(z)/|z| is subnormal, as
+    // the power phase then loses bits before its final scaling.
+    if im > 0.0 && im < f64::MIN_POSITIVE * abs_w {
+        let a = a.hi;
+        let m1 = cchg_asymptotic(a + 1.0, b + 1.0, c64(z.re, 0.0), abs_w)
+            .map_or_else(|| hyp1f1(a + 1.0, b + 1.0, z.re), |m| m.re);
+        let repaired = c64(y.re, z.im * (a / b * m1));
+        // (as `|repaired - M| <= |repaired - y| + err_y`)
+        if (repaired.im - y.im).abs() + err_y <= HYP1F1_ASYMPTOTIC_TOL * magnitude(repaired) {
             return Some(repaired);
         }
     }
     Some(y)
-}
-
-/// Im(z) M′(Re z) with its absolute error, if the cubic remainder is below rounding.
-/// abs_m exp(l_max) is the accepted norm of M(a,b,z).
-fn cchg_imag_derivative(a: f64, b: f64, z: C64, abs_m: f64, l_max: Dd) -> Option<(f64, f64)> {
-    let im = z.im.abs();
-    let x = z.re;
-    let shifted = |n| {
-        const TOL: f64 = HYP1F1_ASYMPTOTIC_TOL - 4.0 * MACHEP;
-        if let Some((s, l, err)) = cchg_asymptotic_sum(a, b, c64(x, 0.0), x.abs(), n)
-            && err <= TOL
-        {
-            return Some((s.re, l, err));
-        }
-        // The shifted expansion can exhaust its terms first. The real positive-term series
-        // has a tail bound here within the term budget x <= MAX_TERMS + b+n.
-        let (an, bn) = (Dd::new(a) + n, Dd::new(b) + n);
-        if !(an >= 1.0 && bn > 0.0 && x > 0.0 && x <= f64::from(MAX_TERMS) + bn.hi) {
-            return None;
-        }
-        let (s, err) = chgm_series_dd(an, bn, x, 0.0)?;
-        let rel = err / s + MACHEP;
-        (s.is_normal() && rel <= TOL).then_some((s, Dd::ZERO, rel))
-    };
-    let (s1, l1, err1) = shifted(1.0)?;
-    // M'''=(a+1)M′/z+(1-(b+1)/z)M″. Since |z| >= |x|, V=max(|(a+1)/x| |M′|, |M″|) grows
-    // at most as exp(K|y|) V(x). The imaginary Taylor remainder is <= |y|³ K exp(K|y|) V(x)/6.
-    let k = 2.0 + (a.abs() + b.abs() + 2.0) / x.abs();
-    let log_x = x.abs().ln();
-    let budget = MACHEP.ln() - 2.0 * im.ln() - k.ln() - k * im;
-    // First bound V(x)/|M′(x)| by 4 max(K,R), R=|b M(z)/(x M(a+1,b+1,x))|. Indeed
-    // x M″=a M+(x-b)M′, and |M(x)-Re M(z)| <= y² exp(K|y|) V(x)/2. The test on K
-    // keeps the latter's coefficient below 1/2. If inconclusive, use M″ itself (DLMF 13.3.15).
-    let log_r = (l_max - l1).hi + abs_m.ln() - s1.abs().ln() + b.abs().ln() - log_x;
-    let coarse = budget - 2.0 * LN_2;
-    if k.ln() <= coarse && log_r <= coarse
-        || shifted(2.0).is_some_and(|(s2, l2, _)| {
-            let ratio = (l2 - l1).hi + s2.abs().ln() - s1.abs().ln() - (b + 1.0).abs().ln();
-            let limit = budget - (a + 1.0).abs().ln();
-            -log_x <= limit && ratio <= limit
-        })
-    {
-        let weight = ln_dd(im) + ln_dd(a.abs()) - ln_dd(b.abs());
-        let sign = z.im.signum() * a.signum() * b.signum();
-        let im = sign * exp_rounded_times(l1 + weight, Dd::new(s1));
-        Some((im, (err1 + 4.0 * MACHEP) * im.abs() + DENORM_MIN))
-    } else {
-        None
-    }
 }
 
 pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
@@ -2297,8 +2229,7 @@ fn remainder_bound(r: f64, b: f64, aq: f64, z: C64, abs_z: f64) -> Option<impl F
         if z.re >= r {
             return 1.0;
         }
-        let chi = (PI * (n + 2.0) / 2.0).sqrt();
-        (chi + sigma3 * nu * nu * n) * nu.powf(n)
+        ((PI * (n + 2.0) / 2.0).sqrt() + sigma3 * nu * nu * n) * nu.powf(n)
     };
     let alpha = 1.0 / (1.0 - s);
     let rho_0 = (b.abs() + 2.0 * aq.abs()) / 2.0;
@@ -4534,14 +4465,6 @@ mod tests {
     /// Whether the relative error is within the estimated digits
     fn digits_ok(u: f64, expected: f64, id: i32) -> bool {
         (u / expected - 1.0).abs() < 10f64.powi(-id)
-    }
-
-    #[test]
-    fn test_hyp1f1_imag_derivative_remainder() {
-        // M(1,1,x+i) = exp(x)(cos(1)+i sin(1)); its imaginary part cannot round to exp(x).
-        assert!(
-            super::cchg_imag_derivative(1.0, 1.0, c64(100.0, 1.0), 1.0, Dd::new(100.0)).is_none()
-        );
     }
 
     #[test]
