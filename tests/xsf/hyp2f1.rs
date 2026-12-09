@@ -6622,8 +6622,8 @@ fn test_hyp2f1_c64_inverse_cancelled_near_cut() {
 
 #[test]
 fn test_hyp2f1_c64_inverse_scaled_pfaff() {
-    // Both 1/z forms lose precision and the Pfaff power is subnormal (#3520).
-    // Arb at the binary64 inputs, including the integer-difference limit.
+    // Arb at the binary64 inputs, including the integer-difference limit. Both 1/z forms lose
+    // precision, and the Pfaff power is subnormal or no finite value is left (#3520).
     xsref::assert_cases(
         hyp2f1_parts,
         1e-13,
