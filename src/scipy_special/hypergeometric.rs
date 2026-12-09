@@ -173,7 +173,6 @@ fn hyp0f1_real(v: f64, z: f64) -> f64 {
         hyp0f1_asy(v, z)
     } else if z > 0.0 {
         let arg = z.sqrt();
-        let arg_exp = crate::xlogy(1.0 - v, arg) + crate::gammaln(v);
         let x = 2.0 * arg;
         let mut bess_val = bessel_below(v, x, 1.0, || iv(v, x), |n| iv(n, x));
         // Unlike in xsf, the rounding error `d` of `x` is corrected for, as for `z < 0`: by
@@ -195,6 +194,15 @@ fn hyp0f1_real(v: f64, z: f64) -> f64 {
             };
         }
 
+        // Unlike in xsf, form the prefactor directly to avoid rounding (1 - v) ln(arg) and
+        // ln|Gamma(v)|. Select it for |v - 1| >= 1 and |v| >= 1, and for negative orders past
+        // the turning point where I dominates K. The Debye gate above bounds |v - 1| <= 50, so
+        // with normal I both factors are normal. Keep -v exact in powf.
+        if bess_val.is_normal() && (v >= 2.0 || v <= -1.0 && x > 1.0 - v) {
+            return (arg.powf(-v) * arg) * crate::gamma(v) * bess_val;
+        }
+
+        let arg_exp = crate::xlogy(1.0 - v, arg) + crate::gammaln(v);
         // Unlike in xsf (scipy/xsf#366), v = 1 doesn't fall back to `hyp0f1_asy`, which divides
         // by |v - 1|.
         if v != 1.0
