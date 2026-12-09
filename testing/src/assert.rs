@@ -57,7 +57,9 @@ pub fn assert_close_atol<T: TestOutput>(
     let rtol = wobble_rtol(rtol);
     let close = |(a, e): (T::Value, T::Value)| {
         // (scaling the parts first keeps the norm finite near `f64::MAX`)
-        let [re, im] = e.parts().map(|p| if p.is_finite() { rtol * p } else { 0.0 });
+        let [re, im] = e
+            .parts()
+            .map(|p| if p.is_finite() { rtol * p } else { 0.0 });
         same_class(a, e, false) && extended_absolute_error(a, e) <= atol + re.hypot(im)
     };
     let (a, e) = (actual.values(), expected.values());
