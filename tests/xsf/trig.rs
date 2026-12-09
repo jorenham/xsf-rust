@@ -20,15 +20,6 @@ xsref::tests! {
 // Edge cases that the xsref tables don't cover (they skip large inputs and outputs, and most
 // NaNs, and the complex ones don't distinguish signed zeros).
 
-fn assert_close(actual: f64, expected: f64) {
-    let ok = if expected.is_finite() {
-        (actual - expected).abs() <= 1e-14 * expected.abs()
-    } else {
-        actual.to_bits() == expected.to_bits() || (actual.is_nan() && expected.is_nan())
-    };
-    assert!(ok, "actual: {actual:e}, expected: {expected:e}");
-}
-
 #[test]
 fn test_nan() {
     let (nan, inf) = (f64::NAN, f64::INFINITY);
@@ -83,10 +74,8 @@ fn test_sindg_cosdg_exact() {
         assert_eq!(xsf::sindg(x), s, "sindg({x})");
         assert_eq!(xsf::cosdg(x), c, "cosdg({x})");
     }
-    assert_close(xsf::sindg(30.0), 0.5);
-    assert_close(xsf::cosdg(60.0), 0.5);
-    assert_close(xsf::sindg(-45.0), -FRAC_PI_4.sin());
-    assert_close(xsf::cosdg(135.0), -FRAC_PI_4.cos());
+    xsref::assert_cases(xsf::sindg, 1e-14, &[(30.0, 0.5), (-45.0, -FRAC_PI_4.sin())]);
+    xsref::assert_cases(xsf::cosdg, 1e-14, &[(60.0, 0.5), (135.0, -FRAC_PI_4.cos())]);
 }
 
 #[test]
@@ -105,8 +94,8 @@ fn test_tandg_cotdg_exact() {
     for x in [0.0, 180.0, -180.0] {
         assert!(xsf::cotdg(x).is_infinite(), "cotdg({x})");
     }
-    assert_close(xsf::tandg(30.0), (PI / 6.0).tan());
-    assert_close(xsf::cotdg(60.0), 1.0 / (PI / 3.0).tan());
+    xsref::assert_close(xsf::tandg(30.0), (PI / 6.0).tan(), 1e-14, 30.0);
+    xsref::assert_close(xsf::cotdg(60.0), 1.0 / (PI / 3.0).tan(), 1e-14, 60.0);
 }
 
 #[test]
@@ -151,13 +140,15 @@ fn test_cosm1_edges() {
     assert_eq!(xsf::cosm1(0.0).to_bits(), 0.0_f64.to_bits());
     assert_eq!(xsf::cosm1(-0.0).to_bits(), 0.0_f64.to_bits());
     for x in [FRAC_PI_4, FRAC_PI_4.next_up(), -FRAC_PI_4, -FRAC_PI_4.next_up()] {
-        assert_close(xsf::cosm1(x), x.cos() - 1.0);
+        xsref::assert_close(xsf::cosm1(x), x.cos() - 1.0, 1e-14, x);
     }
-    assert_close(xsf::cosm1(1e-5), -5e-11 + 1e-20 / 24.0);
+    xsref::assert_close(xsf::cosm1(1e-5), -5e-11 + 1e-20 / 24.0, 1e-14, 1e-5);
     // Arb reference values near nonzero multiples of 2 pi.
-    for (x, y) in [(TAU, -2.999_519_565_323_715e-32), (-6.29, -2.321_992_925_688_918_3e-5)] {
-        assert_close(xsf::cosm1(x), y);
-    }
+    xsref::assert_cases(
+        xsf::cosm1,
+        1e-14,
+        &[(TAU, -2.999_519_565_323_715e-32), (-6.29, -2.321_992_925_688_918_3e-5)],
+    );
 }
 
 #[test]
@@ -166,10 +157,16 @@ fn test_radian_edges() {
     assert_eq!(xsf::radian(-0.0, -0.0, -0.0).to_bits(), (-0.0_f64).to_bits());
     assert_eq!(xsf::radian(1.0, -60.0, 0.0), 0.0);
     assert_eq!(xsf::radian(-1.0, 59.0, 60.0), 0.0);
-    assert_close(xsf::radian(180.0, 0.0, 0.0), PI);
-    assert_close(xsf::radian(-90.0, 0.0, 0.0), -PI / 2.0);
-    assert_close(xsf::radian(0.0, 0.0, 3600.0), PI / 180.0);
-    assert_close(xsf::radian(0.0, -30.0, 0.0), -PI / 360.0);
+    xsref::assert_cases(
+        |(d, m, s)| xsf::radian(d, m, s),
+        1e-14,
+        &[
+            ((180.0, 0.0, 0.0), PI),
+            ((-90.0, 0.0, 0.0), -PI / 2.0),
+            ((0.0, 0.0, 3600.0), PI / 180.0),
+            ((0.0, -30.0, 0.0), -PI / 360.0),
+        ],
+    );
 }
 
 #[test]
@@ -179,10 +176,8 @@ fn test_sinpi_cospi_complex_small_imag() {
         let (s, c) = (xsf::sinpi(c64(x, y)), xsf::cospi(c64(x, y)));
         let (sx, cx) = ((PI * x).sin(), (PI * x).cos());
         let (chy, shy) = ((PI * y).cosh(), (PI * y).sinh());
-        assert_close(s.re, sx * chy);
-        assert_close(s.im, cx * shy);
-        assert_close(c.re, cx * chy);
-        assert_close(c.im, -sx * shy);
+        xsref::assert_close([s.re, s.im], [sx * chy, cx * shy], 1e-14, ("sinpi", x, y));
+        xsref::assert_close([c.re, c.im], [cx * chy, -sx * shy], 1e-14, ("cospi", x, y));
     }
 }
 

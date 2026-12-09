@@ -1397,10 +1397,15 @@ mod tests {
     fn refine_large_q() {
         // m + 10 terms of `cvf` lead to other characteristic values here; the expected values are
         // from Sturm counts of the Fourier matrix (DLMF 28.4.5-28.4.8) in Arb
-        let cases = [(2, 1, 4000.0), (4, 2, 8000.0), (1, 6, 18_874.530_216_113_384)];
-        let actual = cases.map(|(kd, m, q)| refine(kd, m, q, cvql(kd, m, q)));
-        let expected = [-7_621.781_172_301_028, -15_464.596_852_062_434, -34_198.439_765_966_476];
-        xsref::np_assert_allclose!(actual, expected, rtol = f64::EPSILON);
+        xsref::assert_cases(
+            |(kd, m, q)| refine(kd, m, q, cvql(kd, m, q)),
+            f64::EPSILON,
+            &[
+                ((2, 1, 4000.0), -7_621.781_172_301_028),
+                ((4, 2, 8000.0), -15_464.596_852_062_434),
+                ((1, 6, 18_874.530_216_113_384), -34_198.439_765_966_476),
+            ],
+        );
     }
 
     #[test]

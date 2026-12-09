@@ -23,7 +23,7 @@ ORDINARY = ["5850f5158", "e5b1564bc", "ffc0c30b9", "60641a787", "93eb196b7"]
 TEST = """\
 #[test]
 fn test_f() {{
-    xsref::np_assert_allclose!(&[f(1.0)], &[1.0], rtol = {rtol});
+    xsref::assert_close(f(1.0), 1.0, {rtol}, 1.0);
     for (x, y) in [
         (1.0, 2.0),
         (3.0, 4.0),

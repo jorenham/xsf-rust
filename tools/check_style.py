@@ -17,9 +17,7 @@ Reports with file and line:
 - a function whose body starts with guards `if c { return x; }` (or `if let`), followed by at most
   `MAX_REST` lines without a `return`, if a guard `return` is added: an if/else expression nests
   no long computation there
-- in `tests/`, a changed check that the `xsref` helpers express with its input in the failure
-  message: `np_assert_allclose!` without `atol` (`assert_close`, `assert_cases`), and an `assert!`
-  of `x.is_nan()` alone (`assert_nan`)
+- in `tests/`, a changed `assert!` of `x.is_nan()` alone (`xsref::assert_nan`)
 
 The exit status is 1 if there are findings.
 """
@@ -39,7 +37,7 @@ CODE_SPAN = re.compile(r"`[^`]*`")
 TABLE_ROW = re.compile(r"\s*//[/!]? \|")
 FN = re.compile(r"^(\s*)(?:pub(?:\([^)]*\))? )?(?:const )?(?:unsafe )?fn (\w+)")
 RETURN = re.compile(r"\breturn\b")
-ASSERT = re.compile(r"\b(?:np_assert_allclose|assert)!\(")
+ASSERT = re.compile(r"\bassert!\(")
 # a negation, conjunction, disjunction or comparison, besides the `is_nan()`
 NOT_ONLY_NAN = re.compile(r"!|&&|\|\||==|\s[<>]")
 # string and char literals (single-line), and a `//` comment
@@ -102,10 +100,7 @@ def assert_finding(masked: list[str], i: int, added: set[int]) -> str | None:
     args, last = arguments(masked, i, match.end() - 1)
     if added.isdisjoint(range(i, last + 1)):
         return None
-    if match[0].startswith("np_"):
-        if not any(arg.split("=")[0].strip() == "atol" for arg in args):
-            return "use `xsref::assert_close` or `assert_cases` (or an `atol` mirror)"
-    elif args[0].strip().endswith(".is_nan()") and not NOT_ONLY_NAN.search(args[0]):
+    if args[0].strip().endswith(".is_nan()") and not NOT_ONLY_NAN.search(args[0]):
         return "use `xsref::assert_nan`"
     return None
 
