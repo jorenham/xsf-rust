@@ -593,7 +593,9 @@ fn pfq_endpoint_at_one(
                     .then_some(())?;
                 // With a_i <= b_i (including 1), the inverse ratio at k >= n is at least
                 // 1 + (gap + 1) / (k + max(a)). Sum the resulting Gauss majorant from n.
-                let tail = pfq_underflow_bound(term, 1.0).hi * (1.0 + (n + up[0]) / (gap - drift));
+                // Round the denominator down to preserve the lower bound on the excess.
+                let gap_lower = (gap - drift).next_down();
+                let tail = pfq_underflow_bound(term, 1.0).hi * (1.0 + (n + up[0]) / gap_lower);
                 let y = sum.hi;
                 let err = prefix_rounding + tail + f64::EPSILON * y.abs();
                 let estimate = Estimate::absolute((y, err));
@@ -968,6 +970,17 @@ mod tests {
     use super::super::recip_up;
     use super::*;
     use crate::utils::DENORM_MIN;
+
+    #[test]
+    fn test_pfq_endpoint_underflow_estimate() {
+        let a = [-72.5, -74.5, -11.5];
+        let b = [4.0, 1.125];
+        let Estimate { y, err } = pfq_endpoint(&a, &b, 1.0).unwrap();
+        // Arb at the exact inputs, split into a binary64 value and its residual.
+        let (hi, lo) = (3.286_446_952_758_461_4e28, -1.292_769_625_118_631_1e12);
+        let actual = ((y - hi) - lo).abs() / y.abs();
+        assert!((actual..=1e3 * actual).contains(&err), "{err} vs {actual}");
+    }
 
     #[test]
     fn test_pfq_sum_rescales_repeatedly() {
