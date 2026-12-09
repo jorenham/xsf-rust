@@ -1563,6 +1563,8 @@ fn test_hyp1f1_complex_taylor_about_real_axis() {
             ((0.25, 0.75, -36.1, 3.0), [0.282_744_111_115_111_05, 0.005_946_624_978_053_119]),
             ((5.0, 5.5, -40.0, 10.0), [8.518_609_332_602_433e-8, 2.499_798_728_652_850_6e-7]),
             ((5.0, 5.5, -55.0, 0.0), [6.158_903_822_225_447e-8, 0.0]),
+            // The Taylor error bound exceeds the estimated asymptotic error.
+            ((0.1, 1.1, -20.0, 36.0), [0.652_240_579_672_730_7, 0.069_641_540_545_380_38]),
         ],
     );
     // Arb, with cancellation in one component, and with b - a tiny
@@ -1586,6 +1588,8 @@ fn test_hyp1f1_complex_taylor_about_real_axis() {
                 (35.5, 35.500_000_000_001, -114.0, 10.0),
                 [-2.113_365_385_606_502_5e-46, -1.121_099_725_731_829_9e-48],
             ),
+            // Cancellation makes Taylor worth trying, but the order exceeds the work cap.
+            ((0.35, 0.7, -0.001, 192.7), [-0.001_530_283_253_528_825_2, 0.002_762_720_664_362_817]),
         ],
     );
 }
