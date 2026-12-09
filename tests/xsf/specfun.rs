@@ -2488,8 +2488,8 @@ fn test_hyp1f1_neg_x_cancellation() {
 
 #[test]
 fn test_hyp1f1_large_neg_x() {
-    // Arb; by the asymptotic expansion (DLMF 13.7.2), and these were off by 1.5e-12, 2.2e-10, 9.4e-9,
-    // NaN, NaN, and 2.9e-9 (`b < 0` with `b - a > 0`)
+    // Arb; the first six use the asymptotic expansion (DLMF 13.7.2) and were off by 1.5e-12,
+    // 2.2e-10, 9.4e-9, NaN, NaN, and 2.9e-9 (`b < 0` with `b - a > 0`).
     xsref::assert_cases(
         hyp1f1,
         1e-15,
@@ -2500,6 +2500,9 @@ fn test_hyp1f1_large_neg_x() {
             ((1.5, 1.0, -100_000.0), -8.920_821_300_999_49e-9),
             ((0.7, 0.2, -500_000.0), -1.327_423_448_749_78e-4),
             ((-0.031_25, -0.015_625, -220_344.75), -1.495_570_968_154_628),
+            // Fall back when the asymptotic terms start growing or reach the 64-term limit.
+            ((0.5, 1.0, -31.0), 0.102_180_506_523_292_1),
+            ((0.5, 100.0, -199.0), 0.577_351_897_250_361_1),
         ],
     );
 }
