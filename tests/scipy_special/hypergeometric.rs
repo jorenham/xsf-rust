@@ -1,7 +1,7 @@
 use core::f64::consts::{E, PI};
 use num_complex::{Complex64, c64};
 use xsf::hyp0f1;
-use xsref::np_assert_allclose;
+use xsref::{assert_close, assert_close_atol, assert_nan};
 
 use crate::DENORM_MIN;
 
@@ -24,49 +24,54 @@ fn hyp0f1_parts((b, z): (f64, Complex64)) -> (f64, f64) {
 
 #[test]
 fn test_hyp0f0_f64() {
-    np_assert_allclose!([xsf::hyp0f0(0.0)], [1.0], atol = 1e-15);
-    np_assert_allclose!([xsf::hyp0f0(1.0)], [E], atol = 1e-15);
-    np_assert_allclose!([xsf::hyp0f0(-1.0)], [1.0 / E], atol = 1e-15);
+    for (z, expected) in [(0.0, 1.0), (1.0, E), (-1.0, 1.0 / E)] {
+        assert_close_atol(xsf::hyp0f0(z), expected, 0.0, 1e-15, z);
+    }
 }
 
 #[test]
 fn test_hyp0f0_c64() {
-    np_assert_allclose!([xsf::hyp0f0(c64(0.0, 0.0))], [c64(1.0, 0.0)], atol = 1e-15);
-    np_assert_allclose!([xsf::hyp0f0(c64(1.0, 0.0))], [c64(E, 0.0)], atol = 1e-15);
-    np_assert_allclose!([xsf::hyp0f0(c64(0.0, PI))], [c64(-1.0, 0.0)], atol = 1e-15);
+    for (z, expected) in [(c64(0.0, 0.0), 1.0), (c64(1.0, 0.0), E), (c64(0.0, PI), -1.0)] {
+        assert_close_atol(xsf::hyp0f0(z), c64(expected, 0.0), 0.0, 1e-15, z);
+    }
 }
 
 #[test]
 fn test_hyp1f0_f64() {
-    assert_eq!(xsf::hyp1f0(-1.0, -1.0), 2.0);
-    assert_eq!(xsf::hyp1f0(0.0, -1.0), 1.0);
-    assert_eq!(xsf::hyp1f0(1.0, -1.0), 0.5);
-    assert_eq!(xsf::hyp1f0(2.0, -1.0), 0.25);
-
-    assert_eq!(xsf::hyp1f0(-1.0, 0.0), 1.0);
-    assert_eq!(xsf::hyp1f0(0.0, 0.0), 1.0);
-    assert_eq!(xsf::hyp1f0(1.0, 0.0), 1.0);
-    assert_eq!(xsf::hyp1f0(2.0, 0.0), 1.0);
-
+    let hyp1f0 = |(a, z)| xsf::hyp1f0(a, z);
+    xsref::assert_cases(
+        hyp1f0,
+        0.0,
+        &[
+            ((-1.0, -1.0), 2.0),
+            ((0.0, -1.0), 1.0),
+            ((1.0, -1.0), 0.5),
+            ((2.0, -1.0), 0.25),
+            ((-1.0, 0.0), 1.0),
+            ((0.0, 0.0), 1.0),
+            ((1.0, 0.0), 1.0),
+            ((2.0, 0.0), 1.0),
+            ((0.0, 1.0), 1.0),
+            ((-1.0, 2.0), -1.0),
+            ((0.0, 2.0), 1.0),
+            ((1.0, 2.0), -1.0),
+            ((2.0, 2.0), 1.0),
+            // correctly rounded, where `1 - z` rounds up
+            ((-1.0, -0.1), 1.1),
+            // mpmath: (1 - z)^-a, near `f64::MAX`
+            (
+                (-3.040_181_842_519_321_2e16, -2.334_671_903_392_507e-14),
+                f64::from_bits(0x7fef_ffff_ffff_fffe),
+            ),
+            ((1.311_547_269_609_478_6e16, 5.411_796_656_819_75e-14), f64::MAX),
+            (
+                (-4.230_104_975_855_333e16, 1.218_017_089_888_251_6e-16),
+                f64::from_bits(0x3f77_b2e7_0ac3_9ce7),
+            ),
+        ],
+    );
     assert_eq!(xsf::hyp1f0(-1.0, 1.0), 0.0);
-    assert_eq!(xsf::hyp1f0(0.0, 1.0), 1.0);
-    assert!(xsf::hyp1f0(1.0, 1.0).is_nan());
-    assert!(xsf::hyp1f0(2.0, 1.0).is_nan());
-
-    assert_eq!(xsf::hyp1f0(-1.0, 2.0), -1.0);
-    assert_eq!(xsf::hyp1f0(0.0, 2.0), 1.0);
-    assert_eq!(xsf::hyp1f0(1.0, 2.0), -1.0);
-    assert_eq!(xsf::hyp1f0(2.0, 2.0), 1.0);
-
-    // correctly rounded, where `1 - z` rounds up
-    assert_eq!(xsf::hyp1f0(-1.0, -0.1), 1.1);
-    // mpmath: (1 - z)^-a, near `f64::MAX`
-    let (a, z) = (-3.040_181_842_519_321_2e16, -2.334_671_903_392_507e-14);
-    assert_eq!(xsf::hyp1f0(a, z), f64::from_bits(0x7fef_ffff_ffff_fffe));
-    let (a, z) = (1.311_547_269_609_478_6e16, 5.411_796_656_819_75e-14);
-    assert_eq!(xsf::hyp1f0(a, z), f64::MAX);
-    let (a, z) = (-4.230_104_975_855_333e16, 1.218_017_089_888_251_6e-16);
-    assert_eq!(xsf::hyp1f0(a, z), f64::from_bits(0x3f77_b2e7_0ac3_9ce7));
+    assert_nan(hyp1f0, &[(1.0, 1.0), (2.0, 1.0)]);
 }
 
 #[test]
@@ -126,10 +131,10 @@ fn test_hyp1f0_c64() {
     assert!(xsf::hyp1f0(1.0, c64(1.0, 0.0)).is_nan());
     assert!(xsf::hyp1f0(2.0, c64(1.0, 0.0)).is_nan());
 
-    np_assert_allclose!([xsf::hyp1f0(-1.0, c64(2.0, 0.0))], [c64(-1.0, 0.0)], atol = 1e-15);
-    np_assert_allclose!([xsf::hyp1f0(0.0, c64(2.0, 0.0))], [c64(1.0, 0.0)], atol = 1e-15);
-    np_assert_allclose!([xsf::hyp1f0(1.0, c64(2.0, 0.0))], [c64(-1.0, 0.0)], atol = 1e-15);
-    np_assert_allclose!([xsf::hyp1f0(2.0, c64(2.0, 0.0))], [c64(1.0, 0.0)], atol = 1e-15);
+    let z = c64(2.0, 0.0);
+    for (a, expected) in [(-1.0, -1.0), (0.0, 1.0), (1.0, -1.0), (2.0, 1.0)] {
+        assert_close_atol(xsf::hyp1f0(a, z), c64(expected, 0.0), 0.0, 1e-15, (a, z));
+    }
 }
 
 #[test]
@@ -207,28 +212,25 @@ fn test_hyp0f1() {
 #[test]
 fn test_hyp0f1_gh5764() {
     // Just checks the point that failed; there's a more systematic test in test_mpmath
-    let res = hyp0f1(0.8, c64(0.5, 0.5));
     // The expected value was generated using mpmath
-    np_assert_allclose!(
-        [res],
-        [c64(1.613_971_977_644_111_5, 0.808_930_540_617_906_7)],
-        atol = 1.5e-7
-    );
+    let input = (0.8, c64(0.5, 0.5));
+    let expected = c64(1.613_971_977_644_111_5, 0.808_930_540_617_906_7);
+    assert_close_atol(hyp0f1_c64(input), expected, 0.0, 1.5e-7, input);
 }
 
 #[test]
 fn test_hyp0f1_b_one() {
     // hyp0f1(1, z) = I_0(2 sqrt(z)), which overflows for z above about 1.2744e5
     xsref::assert_cases(hyp0f1_f64, 1e-13, &[((1.0, 1.2e5), 1.171_443_671_889_55e299)]);
-    assert_eq!(hyp0f1(1.0, 2e5), f64::INFINITY);
-    assert_eq!(hyp0f1(1.0, 1e300), f64::INFINITY);
+    assert_close(hyp0f1(1.0, 2e5), f64::INFINITY, 0.0, (1.0, 2e5));
+    assert_close(hyp0f1(1.0, 1e300), f64::INFINITY, 0.0, (1.0, 1e300));
 }
 
 #[test]
 fn test_hyp0f1_b_below_one_large_positive_z() {
-    assert_eq!(hyp0f1(-0.5, 1.3e5), f64::NEG_INFINITY);
-    assert_eq!(hyp0f1(0.5, 1.28e5), f64::INFINITY);
-    assert_eq!(hyp0f1(-2.5, 1.3e5), f64::NEG_INFINITY);
+    assert_close(hyp0f1(-0.5, 1.3e5), f64::NEG_INFINITY, 0.0, (-0.5, 1.3e5));
+    assert_close(hyp0f1(0.5, 1.28e5), f64::INFINITY, 0.0, (0.5, 1.28e5));
+    assert_close(hyp0f1(-2.5, 1.3e5), f64::NEG_INFINITY, 0.0, (-2.5, 1.3e5));
 }
 
 #[test]
@@ -299,7 +301,7 @@ fn test_hyp0f1_asymptotic_exponent() {
     // where `v1 (z / v1)` overflows in the double-double division
     xsref::assert_cases(hyp0f1_f64, 1e-15, &[((4.2e307, f64::MAX), 72.256_461_077_483_01)]);
     // ... without changing the rounding where it doesn't (Arb: 7.7303732707275472)
-    assert_eq!(hyp0f1(8.79e307, f64::MAX), 7.730_373_270_727_547);
+    assert_close(hyp0f1(8.79e307, f64::MAX), 7.730_373_270_727_547, 0.0, (8.79e307, f64::MAX));
 }
 
 #[test]
@@ -474,8 +476,8 @@ fn test_hyp0f1_large_b() {
             ((-30_123.5, 1.1e8), 2.616_354_312_299_041e60),
         ],
     );
-    assert_eq!(hyp0f1(-85.5, 5.5e5), f64::INFINITY);
-    assert_eq!(hyp0f1(-300.5, 2e5), f64::NEG_INFINITY);
+    assert_close(hyp0f1(-85.5, 5.5e5), f64::INFINITY, 0.0, (-85.5, 5.5e5));
+    assert_close(hyp0f1(-300.5, 2e5), f64::NEG_INFINITY, 0.0, (-300.5, 2e5));
 
     // |z| > |b| >> 1, where the asymptotic expansion lost ~eps |b| ln|b| in its exponent
     // computed with mpmath from the Maclaurin series
@@ -496,7 +498,7 @@ fn test_hyp0f1_large_b() {
         1e-11,
         &[((-10_001.5, 12_872_883.657_095_07), 1.116_996_244_411_357_3e308)],
     );
-    assert_eq!(hyp0f1(1e-20, 2e5), f64::INFINITY);
+    assert_close(hyp0f1(1e-20, 2e5), f64::INFINITY, 0.0, (1e-20, 2e5));
 
     // near zeros of J_{b-1}(2 sqrt(-z)), where it rounds to 0 (instead of 5.2e-17 and 6.1e-15)
     assert!(hyp0f1(1.674_445_551_227_833_6, -2.866_969_344_179_029).abs() < 1e-14);
@@ -627,11 +629,8 @@ fn test_hyp0f1_c64_large_b() {
     );
 
     // Arb; on the branch cut, where `J_{b-1}` rounds to 0 near a zero
-    np_assert_allclose!(
-        [hyp0f1(1.400_800_854_970_417_8, c64(-2.25, 0.0))],
-        [c64(5.471_961_797_816_518e-17, 0.0)],
-        atol = 1e-16
-    );
+    let input = (1.400_800_854_970_417_8, c64(-2.25, 0.0));
+    assert_close_atol(hyp0f1_c64(input), c64(5.471_961_797_816_518e-17, 0.0), 0.0, 1e-16, input);
 
     // Arb; the norm of the partial sums overflows, or the partial sums themselves
     xsref::assert_cases(
@@ -646,10 +645,9 @@ fn test_hyp0f1_c64_large_b() {
 
 #[test]
 fn test_hyp0f1_nan() {
-    assert!(hyp0f1(f64::NAN, 0.0).is_nan());
+    // NaN input and pole at v = -inf
+    assert_nan(hyp0f1_f64, &[(f64::NAN, 0.0), (f64::NEG_INFINITY, 0.0)]);
     assert!(hyp0f1(1.0, c64(f64::NAN, 0.0)).is_nan());
-    // pole at v = -inf
-    assert!(hyp0f1(f64::NEG_INFINITY, 0.0).is_nan());
     assert!(hyp0f1(f64::NEG_INFINITY, c64(0.0, 0.0)).is_nan());
 }
 
@@ -681,8 +679,8 @@ fn test_hyp0f1_tiny_v_overflow() {
     );
 
     // `1 / v` overflows
-    assert_eq!(hyp0f1(v, 1e-8), f64::INFINITY);
-    assert_eq!(hyp0f1(v, -1e-8), f64::NEG_INFINITY);
+    assert_close(hyp0f1(v, 1e-8), f64::INFINITY, 0.0, (v, 1e-8));
+    assert_close(hyp0f1(v, -1e-8), f64::NEG_INFINITY, 0.0, (v, -1e-8));
 }
 
 #[test]
@@ -712,19 +710,13 @@ fn test_hyp0f1_near_imaginary_axis_overflow() {
     for x in [-DENORM_MIN, 0.0, DENORM_MIN] {
         for sign_v in [-1.0, 1.0] {
             for sign_y in [-1.0, 1.0] {
-                let at = |v, y| xsf::hyp0f1(sign_v * v, c64(x, sign_y * y));
-                assert_eq!(
-                    at(4.323_145_233_125_194e-309, 0.823_590_971_967_126_9).im,
-                    sign_v * sign_y * f64::INFINITY,
-                );
-                assert_eq!(
-                    at(2.545_804_768_984_307e-309, 0.962_931_959_008_188_4).re,
-                    -sign_v * f64::INFINITY,
-                );
-                assert_eq!(
-                    at(2.334_621_786_009_635e-309, 0.921_625_154_151_644_8).re,
-                    -sign_v * f64::MAX.next_down(),
-                );
+                let signed = |v, y| (sign_v * v, c64(x, sign_y * y));
+                let input = signed(4.323_145_233_125_194e-309, 0.823_590_971_967_126_9);
+                assert_close(hyp0f1_c64(input).im, sign_v * sign_y * f64::INFINITY, 0.0, input);
+                let input = signed(2.545_804_768_984_307e-309, 0.962_931_959_008_188_4);
+                assert_close(hyp0f1_c64(input).re, -sign_v * f64::INFINITY, 0.0, input);
+                let input = signed(2.334_621_786_009_635e-309, 0.921_625_154_151_644_8);
+                assert_close(hyp0f1_c64(input).re, -sign_v * f64::MAX.next_down(), 0.0, input);
             }
         }
     }
@@ -743,7 +735,7 @@ fn test_hyp0f1_tiny_v_unscaled() {
     // `1 / v` overflows
     // (`2^-1024` and `2^-1025` are subnormal)
     let (v, expected) = (f64::from_bits(1 << 51), f64::from_bits(1 << 50));
-    assert_eq!(hyp0f1(v, -v), expected);
+    assert_close(hyp0f1(v, -v), expected, 0.0, (v, -v));
     assert_eq!(hyp0f1(v, c64(-v, 0.0)), c64(expected, 0.0));
 
     // the first three terms cancel, to about 1e-9 of their size (Arb)
