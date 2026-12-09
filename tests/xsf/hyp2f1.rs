@@ -1028,9 +1028,9 @@ fn test_hyp2f1_c64_lopez_temme_near_c() {
         (-56.874_999_9, c64(-0.039_422_448_799_181_074, 0.885_589_619_897_664_7)),
     ] {
         for (z, expected) in [(z, expected), (z.conj(), expected.conj())] {
+            let parts = [expected.re, expected.im];
             for (a, b) in [(-1.5, -56.875), (-56.875, -1.5)] {
                 let input = (a, b, c, z);
-                let parts = [expected.re, expected.im];
                 xsref::assert_close_atol(hyp2f1_parts(input), parts, 1e-10, 1e-10, input);
             }
         }
