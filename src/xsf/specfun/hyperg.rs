@@ -2,7 +2,7 @@
 //! (scipy/xsf@da3630b).
 
 use core::cell::LazyCell;
-use core::f64::consts::{FRAC_PI_2, LN_2, PI};
+use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2, PI};
 use core::ops::{Add, ControlFlow, Div, Mul};
 
 use super::hyp1f1_recurrence::{
@@ -765,6 +765,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                     chg = s;
                 }
             } else {
+                const ASYMPTOTIC_TERMS: i32 = 8;
                 // y = 0.0;  (dead store)
                 let cg1 = cgama(c64(a, 0.0), 0);
                 let cg2 = cgama(c64(b, 0.0), 0);
@@ -773,7 +774,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 let mut cs2 = C64::ONE;
                 let mut cr1 = C64::ONE;
                 let mut cr2 = C64::ONE;
-                for i in 1..=8 {
+                for i in 1..=ASYMPTOTIC_TERMS {
                     cr1 = -cr1 * (a + f64::from(i) - 1.0) * (a - b + f64::from(i))
                         / (z * f64::from(i));
                     cr2 = cr2 * (b - a + f64::from(i) - 1.0) * (f64::from(i) - a)
@@ -791,21 +792,28 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 let p1 = (cg2 - cg3).exp() * z.powf(-a) * cfac;
                 let p2 = (cg2 - cg1 + z).exp() * z.powf(a - b);
                 chg = p1 * cs1 + p2 * cs2;
-                // Unlike in xsf, near the lower limit of the asymptotic expansion retry the
-                // defining series when the weighted first omitted terms are appreciable.
-                if original_a > 0.0
-                    && original_a < b
-                    && r < CCHG_ASYMPTOTIC_MIN_RADIUS
-                    && b >= f64::MIN_POSITIVE / EPSILON_SQ
-                {
-                    let omitted1 = (p1 * cr1).norm() * ((a + 8.0) * (a - b + 9.0)).abs();
-                    let omitted2 = (p2 * cr2).norm() * ((b - a + 8.0) * (9.0 - a)).abs();
-                    let scale = if y == 0.0 {
-                        chg.re.abs()
-                    } else {
-                        chg.re.abs().min(chg.im.abs())
-                    };
-                    retry_series |= !(omitted1 + omitted2 <= 9.0 * r * f64::EPSILON * scale);
+                if original_a > 0.0 && original_a < b && b >= f64::MIN_POSITIVE / EPSILON_SQ {
+                    let (last, next) =
+                        (f64::from(ASYMPTOTIC_TERMS), f64::from(ASYMPTOTIC_TERMS + 1));
+                    // the first omitted terms, times `next r`
+                    let omitted = (p1 * cr1).norm() * ((a + last) * (a - b + next)).abs()
+                        + (p2 * cr2).norm() * ((b - a + last) * (next - a)).abs();
+                    if r < CCHG_ASYMPTOTIC_MIN_RADIUS {
+                        // Unlike in xsf, retry the defining series when the first omitted terms
+                        // are appreciable.
+                        let scale = if y == 0.0 {
+                            chg.re.abs()
+                        } else {
+                            chg.re.abs().min(chg.im.abs())
+                        };
+                        retry_series |= !(omitted <= next * r * f64::EPSILON * scale);
+                    } else if reflected && nl == 0 && !(band && laguerre) {
+                        // Unlike in xsf, try Taylor expansion about Re z.
+                        let error = omitted / (next * r);
+                        if let Some(s) = cchg_im_taylor(original_a, b, original_z, error, chg) {
+                            return s;
+                        }
+                    }
                 }
             }
             if n == 0 {
@@ -1477,6 +1485,80 @@ impl Term for Dd {
     fn add_to(self, sum: &mut Self, _: &mut Self) {
         *sum = *sum + self;
     }
+}
+
+/// `M(a, b, z)` for `0 < a < b` and `Re z < 0` from `asymptotic ≈ M(b - a, b, -z)` with an error
+/// estimate, replacing each component of `asymptotic e^z` by the Taylor expansion about `Re z`
+/// where the two differ by more than twice its error estimate. `None` if the expansion does not
+/// apply or the result is not finite.
+fn cchg_im_taylor(a: f64, b: f64, z: C64, asymptotic_error: f64, asymptotic: C64) -> Option<C64> {
+    // DLMF 13.3.16 and 13.2.39 give e^-x Σ_k (i y)^k (a)_k / (k! (b)_k) F_k,
+    // where F_k = M(b - a, b + k, x) is positive and decreases with k.
+    let (x, y, c) = (-z.re, z.im, b - a);
+    let (min_terms, abs_y) = (2.0 * x, y.abs());
+    // Allow 8 roundings per series term, 9 per recurrence step, and 7 for final operations.
+    let roundoff = |n: f64, k: f64| (8.0 * n + 9.0 * k + 7.0) * MACHEP;
+    // Skip unless the roundoff of the shortest sum can be below `asymptotic_error` for the larger
+    // component, of at least `|asymptotic| / sqrt(2)` (both before scaling by `e^z`).
+    if !(x <= MAXLOG
+        && asymptotic_error >= roundoff(min_terms, 1.0) * asymptotic.norm() * FRAC_1_SQRT_2)
+    {
+        return None;
+    }
+
+    // Use the first odd term to gauge the Taylor order; bound the actual tail below.
+    let mut weight = 1.0;
+    let order = (1..=CCHG_TRIAL_TERMS).find(|&k| {
+        weight *= y * kummer_term(1.0, a, b, k + 1);
+        !(weight.abs() > MACHEP)
+    })?;
+    let last = f64::from(order);
+    // The ratios of the omitted terms are below this.
+    let tail_ratio = abs_y / (last + 2.0);
+    if !(tail_ratio < 1.0) {
+        return None;
+    }
+
+    // Seed F_{K+1} and F_K - F_{K+1} = Σ n t_n / (b + K) from the terms t_n of F_{K+1}.
+    // Beyond 2x both term ratios are below 1/2, bounding the tails by t_n and n t_n.
+    let b_next = b + (last + 1.0);
+    let (mut t, mut f_next, mut sum_nt, mut n) = (1.0, 1.0, 0.0, 0.0);
+    while n < min_terms || n * t > MACHEP * sum_nt {
+        t *= (c + n) * x / ((b_next + n) * (n + 1.0));
+        n += 1.0;
+        f_next += t;
+        sum_nt += n * t;
+    }
+    let mut diff = sum_nt / (b + last);
+    let mut f = f_next + diff;
+    let mut tail = abs_y * kummer_term(f_next, a, b, order + 1) / (1.0 - tail_ratio);
+    // Factor y out of the odd terms so they underflow only with the result.
+    let y2 = y * y;
+    let mut sum = c64(f, 0.0);
+    let mut mass = sum;
+    for k in (0..order).rev() {
+        let w = kummer_term(1.0, a, b, k + 1);
+        let k = f64::from(k);
+        // DLMF 13.3.2 gives the recurrence for F_k - F_{k+1}.
+        diff = x / (b + k) * (diff + c / (b + (k + 1.0)) * f_next);
+        (f, f_next) = (f + diff, f);
+        sum = c64(f - w * (y2 * sum.im), w * sum.re);
+        mass = c64(f + w * (y2 * mass.im), w * mass.re);
+        tail *= abs_y * w;
+    }
+    let (scale, old) = (z.re.exp(), asymptotic * z.exp());
+    let rel_roundoff = roundoff(n, last);
+    let refine = |value: f64, mass: f64, old: f64| {
+        let value = value * scale;
+        let error = (rel_roundoff * mass + tail) * scale;
+        if (value - old).abs() > 2.0 * error {
+            value
+        } else {
+            old
+        }
+    };
+    let result = c64(refine(sum.re, mass.re, old.re), refine(y * sum.im, abs_y * mass.im, old.im));
+    result.is_finite().then_some(result)
 }
 
 /// DLMF 13.2.2 for 0 < a < b. Factor a/b out of the nonconstant terms, and Im z out
@@ -4515,13 +4597,23 @@ fn chgus_near_1(x: f64, a: f64, e: f64, id: &mut i32) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::{
-        C64, Dd, c64, cchg_series_dd, chgm_large_x_asymptotic, chgm_neg_x_asymptotic, chgu, chguit,
-        chgus,
+        C64, Dd, MAXLOG, c64, cchg_im_taylor, cchg_series_dd, chgm_large_x_asymptotic,
+        chgm_neg_x_asymptotic, chgu, chguit, chgus,
     };
 
     /// Whether the relative error is within the estimated digits
     fn digits_ok(u: f64, expected: f64, id: i32) -> bool {
         (u / expected - 1.0).abs() < 10f64.powi(-id)
+    }
+
+    #[test]
+    fn test_cchg_im_taylor_guards() {
+        // The unscaled Taylor series can overflow.
+        assert!(cchg_im_taylor(1.0, 3.0, c64(-MAXLOG.next_up(), 0.0), 1.0, C64::ZERO).is_none());
+        // The order estimate can stop before the geometric tail can be bounded.
+        assert!(cchg_im_taylor(1.0, 1e18, c64(-42.0, 3.0), 1.0, C64::ZERO).is_none());
+        // A NaN component of the reflected result can survive the Taylor comparison.
+        assert!(cchg_im_taylor(2.0, 2.5, c64(-42.0, 0.0), f64::INFINITY, C64::INFINITY).is_none());
     }
 
     #[test]
