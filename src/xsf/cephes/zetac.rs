@@ -216,7 +216,10 @@ fn zeta_reflection(x: f64) -> f64 {
 
     // Unlike in xsf, sinpi keeps the phase exact near the zeros.
     let mut small_term = -SQRT_FRAC_2_PI * cephes_sinpi(hx);
-    small_term *= lanczos_sum_expg_scaled(x + 1.0) * zeta(x + 1.0, 1.0);
+    // Unlike in xsf, correct zeta(x + 1) for the rounding of x + 1 by its pole term 1/(t - 1).
+    let x1 = x + 1.0;
+    let pole_correction = ((x1 - 1.0) - x) / (x * (x1 - 1.0));
+    small_term *= lanczos_sum_expg_scaled(x1) * (zeta(x1, 1.0) + pole_correction);
 
     /* Group large terms together to prevent overflow */
     let base = (x + LANCZOS_G + 0.5) / (TAU * E);
