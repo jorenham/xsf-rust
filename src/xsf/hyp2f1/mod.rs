@@ -3812,6 +3812,121 @@ fn inverse_rounding_loss(size: f64) -> f64 {
     }
 }
 
+/// The 1/z connection at the binary exponent of its larger solution, its absolute error estimate,
+/// the rounding loss of an unscaled sum at that exponent, and whether it replaces only a finite
+/// component outside its interval
+#[derive(Clone, Copy)]
+struct InverseEstimate {
+    value: ScaledC64,
+    error: f64,
+    lost: f64,
+    exclusive: bool,
+}
+
+impl InverseEstimate {
+    /// The sum of both solutions, each as its value, absolute error estimate and exponent, and the
+    /// relative rounding `loss` of each in an unscaled sum
+    fn sum(parts: [(C64, f64, f64); 2], loss: [f64; 2], exclusive: bool) -> Option<Self> {
+        let (value, _) = sum_scaled_parts(parts.map(|(v, _, e)| (v, 0.0, e)));
+        let total = |bounds: [f64; 2]| {
+            (0..2)
+                .map(|i| ldexp_sat(bounds[i], parts[i].2 - value.exponent))
+                .sum::<f64>()
+        };
+        let error = total(parts.map(|(_, n, _)| n)) + f64::EPSILON * value.mantissa.norm();
+        let lost = total([0, 1].map(|i| parts[i].0.norm() * loss[i]));
+        let sum = Self {
+            value,
+            error,
+            lost,
+            exclusive,
+        };
+        (value.mantissa.is_finite() && error.is_finite()).then_some(sum)
+    }
+
+    /// Componentwise, the sum where it resolves the component with an error estimate at most
+    /// that of `old`, plus the rounding loss where `old` is the `unscaled` sum, and whether it
+    /// replaced each component
+    fn select(self, old: C64, errors: C64, unscaled: [bool; 2]) -> (C64, [bool; 2]) {
+        let e = self.value.exponent;
+        let accurate = self.error <= SQRT_EPSILON * self.value.mantissa.norm();
+        let replaces = |m: f64, fallback: f64, err: f64, unscaled: bool| {
+            let err = ldexp_sat(err, -e) + if unscaled { self.lost } else { 0.0 };
+            let v = ldexp_sat(m, e);
+            // The endpoints of the interval, rounded outward
+            let upper = ldexp_sat((m.abs() + self.error).next_up(), e);
+            // Unlike in xsf, compare absolute errors even when a finite result crosses zero.
+            let resolved = if v.is_finite() {
+                let separated = if fallback.is_finite() && err.is_finite() {
+                    let excludes = |x: f64| (m - x).abs() > self.error;
+                    // When the interval covers both zero and the finite fallback, it
+                    // cannot resolve the smaller component, including subnormal ulps.
+                    excludes(ldexp_sat(fallback, -e)) || (!self.exclusive && excludes(0.0))
+                } else {
+                    // Replace an infinity only if the entire interval rounds to finite values.
+                    fallback.is_nan() || upper.is_finite()
+                };
+                // Keep half the significand normwise, unless the entire interval rounds to zero.
+                (accurate && separated) || upper == 0.0
+            } else {
+                m.abs() > self.error
+                    && ldexp_sat((m.abs() - self.error).next_down(), e).is_infinite()
+            };
+            resolved && (!fallback.is_finite() || self.error <= err)
+        };
+        let m = self.value.mantissa;
+        let taken = [
+            replaces(m.re, old.re, errors.re, unscaled[0]),
+            replaces(m.im, old.im, errors.im, unscaled[1]),
+        ];
+        let pick = |taken, m, fallback| if taken { ldexp_sat(m, e) } else { fallback };
+        (c64(pick(taken[0], m.re, old.re), pick(taken[1], m.im, old.im)), taken)
+    }
+}
+
+impl From<Estimate> for InverseEstimate {
+    fn from(estimate: Estimate) -> Self {
+        Self {
+            value: ScaledC64 {
+                mantissa: estimate.value,
+                exponent: 0.0,
+            },
+            error: estimate.error,
+            lost: 0.0,
+            exclusive: false,
+        }
+    }
+}
+
+// Unlike in xsf, evaluate both connection coefficients before rounding into binary64.
+#[cold]
+fn scaled_inverse_sum(a: f64, b: f64, c: f64, z: C64, loss: [f64; 2]) -> Option<InverseEstimate> {
+    let (a, b, c) = (Dd::new(a), Dd::new(b), Dd::new(c));
+    let w = 1.0 / z;
+    let part = |p: Dd, q: Dd| {
+        let gamma = fold_exp(mul_gamma_ratio([c, q - p], [q, c - p], || Scaled::new(1.0, 0, 0.0))?);
+        // Unlike in xsf, exact half-integral phases have a zero component on the cut.
+        let power = if z.is_real() && z.re > 0.0 {
+            power::scaled_pow(Dd::new(z.re), 0.0, -p.hi)
+                * c64(cospi(p.hi), sinpi(p.hi) * z.im.signum())
+        } else {
+            power::scaled_pow(Dd::new(-z.re), -z.im, -p.hi)
+        };
+        let seed = ScaledC64 {
+            mantissa: power.mantissa * gamma.m,
+            exponent: power.exponent + f64::from(gamma.e),
+        }
+        .normalized();
+        let error = gamma.err + SERIES_ROUNDOFF * f64::EPSILON;
+        let params = [p, p - c + 1.0, q - p];
+        let s = offset_series_or_pfaff::<false>(params, w, (1.0, error), seed.mantissa, true)?;
+        Some((s.value, s.error, seed.exponent))
+    };
+    // The binary64 series estimate one rounding per term update, so their sum replaces only a
+    // finite component outside its interval.
+    InverseEstimate::sum([part(a, b)?, part(b, a)?], loss, true)
+}
+
 fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     // Unlike in xsf (scipy/xsf#387), also try the 1/z series of Euler if it reduces both upper
     // parameters.
@@ -3848,15 +3963,27 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
             .sum::<f64>()
             .min(1.0)
     });
-    // Unlike in xsf, if a seed loses precision out of range, prefer a more accurate scaled sum.
-    let scaled = (loss != [0.0; 2])
-        .then(|| scaled_inverse([a.min(b), a.max(b), c], z, None, sum.0.value))
-        .flatten();
-    let select = |estimate: Estimate| {
-        scaled
-            .filter(|s| s.error <= estimate.error || !estimate.value.is_finite())
-            .map_or(estimate.value, |s| s.value)
+    // Unlike in xsf, if a seed loses precision out of range, prefer a more accurate scaled sum
+    // componentwise: first the whole checked sum, then both solutions at a common scale.
+    let (whole, scaled) = if loss == [0.0; 2] {
+        (None, None)
+    } else {
+        (
+            scaled_inverse([a.min(b), a.max(b), c], z, None, sum.0.value),
+            scaled_inverse_sum(a, b, c, z, loss),
+        )
     };
+    let select_parts = |old: Estimate, errors: C64, unscaled: bool| {
+        let (old, errors, unscaled) = whole.map_or((old.value, errors, [unscaled; 2]), |s| {
+            let whole = InverseEstimate::from(s);
+            let (value, taken) = whole.select(old.value, errors, [unscaled; 2]);
+            let error = |taken, error| if taken { s.error } else { error };
+            let errors = c64(error(taken[0], errors.re), error(taken[1], errors.im));
+            (value, errors, taken.map(|taken| unscaled && !taken))
+        });
+        scaled.map_or(old, |s| s.select(old, errors, unscaled).0)
+    };
+    let select = |old: Estimate| select_parts(old, c64(old.error, old.error), false);
     let (unpaired, regrowth_error, end) = sum;
     // Unlike in xsf, try pole pairing when the unpaired sum is lossy.
     let paired = hyp2f1_transform2_pick(unpaired, || {
@@ -4014,7 +4141,9 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         } else {
             check.keep_if_close(value)
         };
-        return select(check.with_value(chosen));
+        let distance = chosen - check.value;
+        let errors = c64(re + distance.re.abs(), im + distance.im.abs());
+        return select_parts(check.with_value(chosen), errors, false);
     }
     // Unlike in xsf, compare the checked sum componentwise after the preceding retries.
     let norm = powers[usize::from(b > a)].linf_norm();
@@ -4039,10 +4168,13 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     {
         return retry.value;
     }
-    select(Estimate {
+    let unscaled = value == unpaired.value;
+    let error = retried.error + if unscaled { regrowth_error } else { 0.0 };
+    let old = Estimate {
         value,
         error: retried.error + regrowth_error,
-    })
+    };
+    select_parts(old, c64(error, error), unscaled)
 }
 
 /// `series` times the power (1 - z)^(c - a - b) of the Euler transform, if both are normal
@@ -4448,5 +4580,46 @@ mod tests {
         ] {
             assert_eq!(gauss_pole_min_sum(a, b, c, z).is_some(), fits);
         }
+    }
+
+    #[test]
+    fn inverse_estimate_select() {
+        let sum = |mantissa: C64, exponent: f64, error: f64| InverseEstimate {
+            value: ScaledC64 { mantissa, exponent },
+            error,
+            lost: 0.0,
+            exclusive: false,
+        };
+        let select =
+            |sum: InverseEstimate, old: C64, errors: C64| sum.select(old, errors, [false; 2]).0;
+        let (nan, inf) = (c64(f64::NAN, f64::NAN), c64(f64::INFINITY, f64::INFINITY));
+        let value = c64(1.0, 0.5);
+        // NaN stays unless the sum keeps half the significand.
+        assert!(select(sum(value, 0.0, 2.0 * SQRT_EPSILON), nan, inf).is_nan());
+        assert_eq!(select(sum(value, 0.0, f64::EPSILON), nan, inf), value);
+        // A finite value with a smaller error estimate stays.
+        let old = c64(1.0 + f64::EPSILON, 0.5);
+        assert_eq!(select(sum(value, 0.0, f64::EPSILON), old, C64::ZERO), old);
+        // An `exclusive` sum keeps a finite value in its interval.
+        let wide = sum(value, 0.0, 2.0 * f64::EPSILON);
+        let exclusive = InverseEstimate {
+            exclusive: true,
+            ..wide
+        };
+        assert_eq!(select(exclusive, old, C64::ONE), old);
+        assert_eq!(select(wide, old, C64::ONE), value);
+        // A component whose interval covers both zero and the finite value stays.
+        let old = c64(1.5, f64::EPSILON / 2.0);
+        let crossing = sum(c64(1.0, -f64::EPSILON / 4.0), 0.0, f64::EPSILON);
+        assert_eq!(select(crossing, old, C64::ONE), c64(1.0, old.im));
+        // An infinite component stays unless its entire interval is finite.
+        let large = sum(c64(2.0 - f64::EPSILON, 1.5), 1023.0, f64::EPSILON);
+        assert_eq!(select(large, inf, inf), c64(f64::INFINITY, 1.5 * pow2(1023)));
+        // An interval that rounds to zero or overflows entirely resolves its component.
+        assert_eq!(select(sum(value, -1200.0, 1.0), nan, inf), C64::ZERO);
+        assert_eq!(select(sum(value, 1100.0, 0.25), nan, inf), inf);
+        // The upper endpoint 2^-1075 (1 + 2^-53) rounds up to the least subnormal.
+        let tie = sum(c64(0.25, 0.25), -1075.0, 0.75_f64.next_up());
+        assert!(select(tie, nan, inf).is_nan());
     }
 }

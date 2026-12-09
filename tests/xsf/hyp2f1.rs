@@ -6817,6 +6817,9 @@ fn test_hyp2f1_c64_inverse_large_upper() {
             (307.8, 799.0, -0.3, c64(2.87, -0.37)),
             [7.988_152_365_267_588e88, -5.129_519_343_235_168e87],
         ),
+        // Both solutions at a common scale, also where the sum overflows.
+        ((9.431, 1000.0, -9.52, c64(2.05, 0.4)), [6.070_255_025_705, 1.060_515_340_093_077]),
+        ((9.431, -965.1, -9.52, c64(3.0, -0.0)), [f64::NEG_INFINITY, f64::NEG_INFINITY]),
     ];
     // The power in the other solution rounds to a subnormal or zero before scaling.
     let cases = [
