@@ -108,38 +108,47 @@ fn near_pole(c: f64) -> bool {
 }
 
 /// The series of the Pfaff transformations (DLMF 15.8.1) in `x / (x - 1)`, by `hys2f1_min`, with
-/// the smaller error estimate. Unlike in xsf, for c `near_pole`, that includes the rounding of
-/// `c - b` (or `c - a`) relative to its distance to an integer, which the pole of `1 / (c)_k`
-/// near it amplifies (e.g. for a tiny `b`).
+/// the smaller error estimate, times its power of `1 - x`
 fn hys2f1_pfaff(a: f64, b: f64, c: f64, x: f64) -> (f64, f64) {
-    let rounding = |t: f64| {
-        let (d, e) = two_sum(c, -t);
-        if e == 0.0 {
-            0.0
-        } else {
-            (e / (d - d.round())).abs()
-        }
-    };
     let w = x / (x - 1.0);
-    let (ya, mut ea) = hys2f1_min(a, c - b, c, w);
-    let (yb, mut eb) = hys2f1_min(b, c - a, c, w);
-    if near_pole(c) {
-        (ea, eb) = (ea + rounding(b), eb + rounding(a));
-    }
+    let near_pole = near_pole(c);
+    let pfaff = |u: f64, v: f64| {
+        let d = c - v;
+        let e = if near_pole { two_sum(c, -v).1 } else { 0.0 };
+        let (y, err) = hys2f1_min(u, d, c, w);
+        if e == 0.0 {
+            return (y, err);
+        }
+        // Unlike in xsf, interpolate linearly between the series at the floats around `c - v`,
+        // as the pole of `1 / (c)_k` near it amplifies its rounding (e.g. for a tiny `v`).
+        let next = if e > 0.0 { d.next_up() } else { d.next_down() };
+        let (y_next, err_next) = hys2f1_min(u, next, c, w);
+        let t = e / (next - d);
+        let yt = (1.0 - t) * y + t * y_next;
+        if !yt.is_finite() {
+            return (yt, f64::NAN);
+        }
+        let abs_err = (1.0 - t) * err * y.abs() + t * err_next * y_next.abs();
+        (yt, abs_err / yt.abs())
+    };
+    let (ya, ea) = pfaff(a, b);
+    let (yb, eb) = pfaff(b, a);
     // if one of these overflows, its error estimate is NaN, so use the other
     let (y, err, p) = if ea <= eb || eb.is_nan() {
         (ya, ea, a)
     } else {
         (yb, eb, b)
     };
-    // Unlike in xsf, for c `near_pole`, split the power factor if it isn't normal, as the product
-    // can still be (as in `hyp2f1_euler`)
-    let s = 1.0 - x;
-    let f = s.powf(-p);
-    if f.is_normal() || !near_pole(c) {
+    if !near_pole {
+        return ((1.0 - x).powf(-p) * y, err);
+    }
+    // Unlike in xsf, for c `near_pole`, take the power factor by `pow_1mx`, as `1 - x` can round,
+    // and split it if it isn't normal, as the product can still be (as in `hyp2f1_euler`)
+    let f = pow_1mx(x, -p);
+    if f.is_normal() {
         (f * y, err)
     } else {
-        let h = s.powf(-p / 2.0);
+        let h = pow_1mx(x, -p / 2.0);
         (h * y * h, err)
     }
 }
@@ -1963,6 +1972,14 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         };
         if err < HYP2F1_ETHRESH {
             return y;
+        }
+        // Unlike in xsf, also try the power series if `hys2f1_min` skips it, as a or b is near a
+        // non-positive integer.
+        if x > 0.0 && (neg_int_a || neg_int_b) {
+            let (y, loss, _) = hys2f1_series(a, b, c, x);
+            if loss < HYP2F1_ETHRESH {
+                return y;
+            }
         }
         // Unlike in xsf, retry the connection when a near-pole series fails near d = -1.
         let rounded_upper = neg_int_a && a != ia || neg_int_b && b != ib;
