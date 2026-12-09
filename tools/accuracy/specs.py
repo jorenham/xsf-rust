@@ -8658,6 +8658,7 @@ add(
     note="zeros_c",
 )
 poly("eval_gengegenbauer", "n p q x", r_gengegenbauer, [U(1, 10), U(0.5, 1), U(0, 1)])
+GEGENBAUER_NEG_ALPHA = U(-10, -0.5)
 poly(
     "eval_gegenbauer",
     "n alpha x",
@@ -8666,6 +8667,9 @@ poly(
     extra=(
         D(U(1, 50), U(-0.49, 5), RIGHT_EXTERIOR, n=3000),
         D(Int(1, 50), U(-0.49, 5), EXTERIOR, n=3000, call="eval_gegenbauer_l"),
+        D(Int(1, 50), GEGENBAUER_NEG_ALPHA, U(-1, 1), n=3000, call="eval_gegenbauer_l"),
+        D(Int(1, 50), GEGENBAUER_NEG_ALPHA, EXTERIOR, n=3000, call="eval_gegenbauer_l"),
+        D(U(1, 50), GEGENBAUER_NEG_ALPHA, U(-1, 1), n=3000),
     ),
 )
 poly(
