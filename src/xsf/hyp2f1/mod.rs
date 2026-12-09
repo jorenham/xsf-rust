@@ -3826,6 +3826,15 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
             [0, 1].map(|i| scaled_series_generator::<true, _, _>(regrowth.0[i], w, factors[i]));
         sum = series_eval_pairs(|| (first(), second()), near, Some(regrowth));
     }
+    // Unlike in xsf, if a gamma coefficient is out of range, prefer a more accurate scaled sum.
+    let scaled = (!ga.is_normal() || !gb.is_normal())
+        .then(|| scaled_inverse([a.min(b), a.max(b), c], z, None, sum.0.value))
+        .flatten();
+    let select = |estimate: Estimate| {
+        scaled
+            .filter(|s| s.error <= estimate.error || !estimate.value.is_finite())
+            .map_or(estimate.value, |s| s.value)
+    };
     let (unpaired, regrowth_error, end) = sum;
     // Unlike in xsf, try pole pairing when the unpaired sum is lossy.
     let paired = hyp2f1_transform2_pick(unpaired, || {
@@ -3932,7 +3941,8 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     };
     // Unlike in xsf, also try the paired 1 - z series if the 1/z series cancel.
     let w = 1.0 - z;
-    let value = hyp2f1_near_balance_retry(a, b, c, w, sum, series.cancellation, z.re > 1.0).value;
+    let retried = hyp2f1_near_balance_retry(a, b, c, w, sum, series.cancellation, z.re > 1.0);
+    let value = retried.value;
     // Unlike in xsf, check an exhausted unpaired sum (even if retried) or a lossy kept sum with the
     // 1 - z connection (DLMF 15.8.4) where |1 - z| < 1, and its Pfaff forms if the unpaired sum is
     // exhausted or continued. Keep an overflow.
@@ -3962,13 +3972,13 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         && !kept.is_accurate()
         && let Some(retry) = hyp2f1_inverse_continuation(a, b, c, z, value)
     {
-        return retry.value;
+        return select(retry);
     }
     if let Some((check, [re, im])) = check {
         // Unlike in xsf, prefer the 1 - z check when it has the smaller estimated error.
         let retained = unpaired_error.unwrap_or(sum.error);
         let smaller = |error| value == sum.value && error < retained;
-        return if !check.value.is_finite() || (!lip && smaller(check.error)) {
+        let chosen = if !check.value.is_finite() || (!lip && smaller(check.error)) {
             check.value
         } else if lip {
             let pick = |old, new, error| {
@@ -3982,6 +3992,7 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         } else {
             check.keep_if_close(value)
         };
+        return select(check.with_value(chosen));
     }
     // Unlike in xsf, compare the checked sum componentwise after the preceding retries.
     let norm = powers[usize::from(b > a)].linf_norm();
@@ -3995,15 +4006,21 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         && (value == unpaired.value || (lost && value.is_nan() && unpaired.value.is_nan()))
         && let Some(check) = scaled_inverse([small, large, c], z, loss, value)
     {
-        return c64(
+        return select(check.with_value(c64(
             keep_close_component(value.re, check.value.re, check.error),
             keep_close_component(value.im, check.value.im, check.error),
-        );
+        )));
     }
-    if !kept.is_accurate() && (value == kept.value || value.is_nan()) {
-        return hyp2f1_inverse_pfaff(small, large, c, z, value).map_or(value, |v| v.value);
+    if !kept.is_accurate()
+        && (value == kept.value || value.is_nan())
+        && let Some(retry) = hyp2f1_inverse_pfaff(small, large, c, z, value)
+    {
+        return retry.value;
     }
-    value
+    select(Estimate {
+        value,
+        error: retried.error + regrowth_error,
+    })
 }
 
 /// `series` times the power (1 - z)^(c - a - b) of the Euler transform, if both are normal
