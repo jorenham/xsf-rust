@@ -11,6 +11,7 @@ mod continuity;
 mod exact;
 mod no_panic;
 mod ranges;
+mod real_axis;
 mod symmetry;
 
 use proptest::test_runner::{Config, RngSeed};
