@@ -981,6 +981,10 @@ fn cchg_forward_a(mut a: f64, b: f64, z: C64, mut y0: C64, mut y1: C64, n: i32) 
 pub(crate) struct ComplexDd(pub(crate) Dd, pub(crate) Dd);
 
 impl ComplexDd {
+    pub(crate) fn ldexp(self, exponent: i32) -> Self {
+        Self(self.0.ldexp(exponent), self.1.ldexp(exponent))
+    }
+
     fn scale<T: Copy>(self, x: T) -> Self
     where
         Dd: Mul<T, Output = Dd>,

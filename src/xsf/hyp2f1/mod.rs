@@ -3812,6 +3812,60 @@ fn inverse_rounding_loss(size: f64) -> f64 {
     }
 }
 
+// Unlike in xsf, keep the low part of 1/z: (re + i im)^-1 at the binary exponent it returns.
+fn inverse_argument(re: Dd, im: f64) -> (ComplexDd, i32) {
+    let n = Dd::new(re.hi.abs().max(im.abs())).frexp().1;
+    let (x, y) = (re.ldexp(-n), Dd::new(im).ldexp(-n));
+    let norm = x * x + y * y;
+    (ComplexDd(x / norm, -y / norm), -n)
+}
+
+// Unlike in xsf, sum a Gauss series (DLMF 15.2.1) of the 1/z connection in double-double with
+// one binary exponent for the term and another for the partial sum, so that neither under- nor
+// overflows. Returns the sum rounded to binary64, its absolute error estimate and its exponent.
+fn inverse_series(
+    params: [Dd; 3],
+    (w, we): (ComplexDd, i32),
+    seed: ScaledC64,
+    seed_error: f64,
+) -> Option<(C64, f64, f64)> {
+    let radius = ldexp_sat(C64::from(w).norm(), f64::from(we));
+    let args = params.map(f64::from);
+    let mut term = ComplexDd(Dd::new(seed.mantissa.re), Dd::new(seed.mantissa.im));
+    let (mut value, mut mass) = (ComplexDd::default(), 0.0);
+    let (mut exponent, mut term_e) = (seed.exponent, seed.exponent);
+    for k in 0..HYP2F1_MAXITER {
+        let shift = Dd::new(C64::from(term).linf_norm()).frexp().1;
+        term = term.ldexp(-shift);
+        term_e += f64::from(shift);
+        if term_e > exponent {
+            value = value.ldexp((exponent - term_e) as i32);
+            mass = ldexp_sat(mass, exponent - term_e);
+            exponent = term_e;
+        }
+        let t = term.ldexp((term_e - exponent) as i32);
+        value = value + t;
+        let v = C64::from(value);
+        let last = C64::from(t);
+        mass += (k + 1) as f64 * cancellation_norm(last) + cancellation_norm(v);
+        let tail = if series_term_small(last.linf_norm(), v, f64::EPSILON) {
+            term_tail_bound(args, radius, k, last)
+        } else {
+            f64::INFINITY
+        };
+        if tail <= f64::EPSILON * v.linf_norm() {
+            let error = seed_error * v.norm() + SERIES_ROUNDOFF * EPSILON_SQ * mass + tail;
+            return Some((v, error, exponent));
+        }
+        let k = k as f64;
+        let [(a, i), (b, j), (c, l)] = params.map(|v| (v + k).frexp());
+        let ratio = (a * b) / (c * (k + 1.0));
+        term = term * ComplexDd(ratio * w.0, ratio * w.1);
+        term_e += f64::from(i + j - l + we);
+    }
+    None
+}
+
 /// The 1/z connection at the binary exponent of its larger solution, its absolute error estimate,
 /// the rounding loss of an unscaled sum at that exponent, and whether it replaces only a finite
 /// component outside its interval
@@ -3901,8 +3955,20 @@ impl From<Estimate> for InverseEstimate {
 // Unlike in xsf, evaluate both connection coefficients before rounding into binary64.
 #[cold]
 fn scaled_inverse_sum(a: f64, b: f64, c: f64, z: C64, loss: [f64; 2]) -> Option<InverseEstimate> {
+    // Unlike in xsf, take the upper lip of the cut as the conjugate of the lower one, also where a
+    // component cancels to zero.
+    if z.is_real() && z.re > 1.0 && z.im.is_sign_positive() {
+        let lower = scaled_inverse_sum(a, b, c, z.conj(), loss)?;
+        let mantissa = lower.value.mantissa.conj();
+        let value = ScaledC64 {
+            mantissa,
+            ..lower.value
+        };
+        return Some(InverseEstimate { value, ..lower });
+    }
     let (a, b, c) = (Dd::new(a), Dd::new(b), Dd::new(c));
-    let w = 1.0 / z;
+    let w = inverse_argument(Dd::new(z.re), z.im);
+    let wh = C64::from(w.0.ldexp(w.1));
     let part = |p: Dd, q: Dd| {
         let gamma = fold_exp(mul_gamma_ratio([c, q - p], [q, c - p], || Scaled::new(1.0, 0, 0.0))?);
         // Unlike in xsf, exact half-integral phases have a zero component on the cut.
@@ -3918,13 +3984,29 @@ fn scaled_inverse_sum(a: f64, b: f64, c: f64, z: C64, loss: [f64; 2]) -> Option<
         }
         .normalized();
         let error = gamma.err + SERIES_ROUNDOFF * f64::EPSILON;
-        let params = [p, p - c + 1.0, q - p];
-        let s = offset_series_or_pfaff::<false>(params, w, (1.0, error), seed.mantissa, true)?;
-        Some((s.value, s.error, seed.exponent))
+        let upper = p - c + 1.0;
+        let direct = inverse_series([p, upper, p - q + 1.0], w, seed, error);
+        let forms = offset_series_or_pfaff::<false>(
+            [p, upper, q - p],
+            wh,
+            (1.0, error),
+            seed.mantissa,
+            true,
+        )
+        .map(|s| (s.value, s.error, seed.exponent));
+        Some([direct, forms])
     };
-    // The binary64 series estimate one rounding per term update, so their sum replaces only a
-    // finite component outside its interval.
-    InverseEstimate::sum([part(a, b)?, part(b, a)?], loss, true)
+    // Unlike in xsf, sum the series of both solutions in double-double, or both in binary64 at
+    // the same rounded 1/z, add them in binary64 at a common scale, and take the sum with the
+    // smaller error estimate. The binary64 series estimate one rounding per term update, so their
+    // sum replaces only a finite component outside its interval.
+    let [first, second] = [part(a, b)?, part(b, a)?];
+    (0..2)
+        .filter_map(|k| InverseEstimate::sum([first[k]?, second[k]?], loss, k == 1))
+        .min_by(|x, y| {
+            let shift = y.value.exponent - x.value.exponent;
+            x.error.total_cmp(&ldexp_sat(y.error, shift))
+        })
 }
 
 fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
