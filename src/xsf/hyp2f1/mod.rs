@@ -3873,8 +3873,16 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let exhausted = matches!(end, SumEnd::Exhausted);
     let lip = on_cut_lip(w);
     let pfaff = exhausted || lip || unpaired.is_continued();
+    let (small, large) = (a.min(b), a.max(b));
     let check = ((exhausted || lip || (kept.is_lossy() && value == kept.value)) && w.norm() < 1.0)
-        .then(|| hyp2f1_transform1_offset_parts::<false>([a, b, c], w, pfaff))
+        .then(|| {
+            hyp2f1_transform1_offset_parts::<false>([a, b, c], w, pfaff).or_else(|| {
+                // Unlike in xsf, retry a failed 1 - z check in double-double for a lossy 1/z sum.
+                (large < 0.0 && c < small && value == kept.value && !kept.is_accurate())
+                    .then_some(())?;
+                hyp2f1_transform1_offset_parts::<true>([a, b, c], w, false)
+            })
+        })
         .flatten();
     // Unlike in xsf, retry Taylor continuation (DLMF 15.10.1) with more terms when the retained
     // finite 1/z sum has lost half the significand and the preceding checks leave it unresolved.
@@ -3905,7 +3913,6 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         };
     }
     // Unlike in xsf, compare the checked sum componentwise after the preceding retries.
-    let (small, large) = (a.min(b), a.max(b));
     let norm = powers[usize::from(b > a)].linf_norm();
     // In the small-parameter solution the alternating interval past its lower pole has
     // length c-large if c>large; in Euler's form its upper zero is only |small| from the pole.
