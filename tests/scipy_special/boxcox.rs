@@ -1,6 +1,6 @@
 // Ported from `scipy.special.tests.test_boxcox`
 
-use xsref::np_assert_allclose;
+use xsref::assert_close_atol;
 
 fn boxcox((x, lmbda): (f64, f64)) -> f64 {
     xsf::boxcox(x, lmbda)
@@ -23,18 +23,19 @@ fn test_boxcox_basic() {
     let x = [0.5, 1.0, 2.0, 4.0];
 
     // lambda = 0  =>  y = x.ln()
-    np_assert_allclose!(x.map(|x| xsf::boxcox(x, 0.0)), x.map(f64::ln), atol = 1.5e-7);
+    assert_close_atol(x.map(|x| xsf::boxcox(x, 0.0)), x.map(f64::ln), 0.0, 1.5e-7, (x, 0.0));
 
     // lambda = 1  =>  y = x - 1
-    np_assert_allclose!(x.map(|x| xsf::boxcox(x, 1.0)), x.map(|x| x - 1.0), atol = 1.5e-7);
+    assert_close_atol(x.map(|x| xsf::boxcox(x, 1.0)), x.map(|x| x - 1.0), 0.0, 1.5e-7, (x, 1.0));
 
     // lambda = 2  =>  y = 0.5*(x**2 - 1)
     let expected = x.map(|x| 0.5 * (x * x - 1.0));
-    np_assert_allclose!(x.map(|x| xsf::boxcox(x, 2.0)), expected, atol = 1.5e-7);
+    assert_close_atol(x.map(|x| xsf::boxcox(x, 2.0)), expected, 0.0, 1.5e-7, (x, 2.0));
 
     // x = 0 and lambda > 0  =>  y = -1 / lambda
     let lam = [0.5, 1.0, 2.0];
-    np_assert_allclose!(lam.map(|l| xsf::boxcox(0.0, l)), lam.map(|l| -1.0 / l), atol = 1.5e-7);
+    let expected = lam.map(|l| -1.0 / l);
+    assert_close_atol(lam.map(|l| xsf::boxcox(0.0, l)), expected, 0.0, 1.5e-7, (0.0, lam));
 
     xsref::assert_cases(
         boxcox,
@@ -68,18 +69,19 @@ fn test_boxcox1p_basic() {
 
     // lambda = 0  =>  y = log(1+x)
     let expected = x.map(|x| f64::ln(1.0 + x));
-    np_assert_allclose!(x.map(|x| xsf::boxcox1p(x, 0.0)), expected, atol = 1.5e-7);
+    assert_close_atol(x.map(|x| xsf::boxcox1p(x, 0.0)), expected, 0.0, 1.5e-7, (x, 0.0));
 
     // lambda = 1  =>  y = x
-    np_assert_allclose!(x.map(|x| xsf::boxcox1p(x, 1.0)), x, atol = 1.5e-7);
+    assert_close_atol(x.map(|x| xsf::boxcox1p(x, 1.0)), x, 0.0, 1.5e-7, (x, 1.0));
 
     // lambda = 2  =>  y = 0.5*((1+x)**2 - 1) = 0.5*x*(2 + x)
     let expected = x.map(|x| f64::midpoint(x * x, 2.0 * x));
-    np_assert_allclose!(x.map(|x| xsf::boxcox1p(x, 2.0)), expected, atol = 1.5e-7);
+    assert_close_atol(x.map(|x| xsf::boxcox1p(x, 2.0)), expected, 0.0, 1.5e-7, (x, 2.0));
 
     // x = -1 and lambda > 0  =>  y = -1 / lambda
     let lam = [0.5, 1.0, 2.0];
-    np_assert_allclose!(lam.map(|l| xsf::boxcox1p(-1.0, l)), lam.map(|l| -1.0 / l), atol = 1.5e-7);
+    let expected = lam.map(|l| -1.0 / l);
+    assert_close_atol(lam.map(|l| xsf::boxcox1p(-1.0, l)), expected, 0.0, 1.5e-7, (-1.0, lam));
 
     xsref::assert_cases(
         boxcox1p,
@@ -110,10 +112,8 @@ fn test_boxcox1p_nonfinite() {
 fn test_inv_boxcox() {
     // x = lambda
     let x = [0.0, 1.0, 2.0];
-    let x2 = x.map(|x| xsf::inv_boxcox(xsf::boxcox(x, x), x));
-    np_assert_allclose!(&x, &x2, atol = 1.5e-7);
-    let x2 = x.map(|x| xsf::inv_boxcox1p(xsf::boxcox1p(x, x), x));
-    np_assert_allclose!(&x, &x2, atol = 1.5e-7);
+    assert_close_atol(x.map(|x| xsf::inv_boxcox(xsf::boxcox(x, x), x)), x, 0.0, 1.5e-7, x);
+    assert_close_atol(x.map(|x| xsf::inv_boxcox1p(xsf::boxcox1p(x, x), x)), x, 0.0, 1.5e-7, x);
 
     // Arb references at the exact binary64 inputs.
     xsref::assert_cases(
