@@ -2119,32 +2119,37 @@ fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     None
 }
 
+/// (1 - z)^(-e) F(p, q; c; x) if resolved, with the relative error `rounding` of later terms
+fn gauss_form([p, q, c]: [f64; 3], z: C64, x: C64, e: f64, rounding: f64) -> Option<Estimate> {
+    let x_abs = x.norm();
+    let [zero, root] = growth_bounds(([[p, q, c]], x_abs));
+    let first = zero.max(root) + 1.0;
+    if !(x_abs < 1.0 && first < HYP2F1_MAXITER as f64) {
+        return None;
+    }
+    let series = gauss_series_conditioned(p, q, c, x, HYP2F1_EPS, first)?;
+    let value = power::pow_1mz(z, -e) * series.value;
+    let error = (f64::EPSILON * series.cancellation + rounding) * value.norm();
+    let estimate = Estimate { value, error };
+    estimate.resolved().then_some(estimate)
+}
+
+/// The `pole_rounding` of c - p, if inexact
+fn difference_rounding(c: f64, p: f64) -> f64 {
+    match two_sum(c, -p) {
+        (_, 0.0) => 0.0,
+        (difference, _) => pole_rounding(difference),
+    }
+}
+
 /// Check a `lossy` value for c < 0 and |z| < 1 with the Gauss series and its Euler and Pfaff
 /// transforms (DLMF 15.8.1)
 fn hyp2f1_negative_c_forms(a: f64, b: f64, c: f64, z: C64, value: C64, lossy: bool) -> C64 {
     if !(lossy && c < 0.0 && z.norm_sqr() < 1.0) {
         return value;
     }
-    // (1 - z)^(-e) F(p, q; c; x) if resolved, with the relative error `rounding` of later terms
-    let form = |p: f64, q: f64, x: C64, e: f64, rounding: f64| {
-        let x_abs = x.norm();
-        let [zero, root] = growth_bounds(([[p, q, c]], x_abs));
-        let first = zero.max(root) + 1.0;
-        if !(x_abs < 1.0 && first < HYP2F1_MAXITER as f64) {
-            return None;
-        }
-        let series = gauss_series_conditioned(p, q, c, x, HYP2F1_EPS, first)?;
-        let value = power::pow_1mz(z, -e) * series.value;
-        let error = (f64::EPSILON * series.cancellation + rounding) * value.norm();
-        let estimate = Estimate { value, error };
-        estimate.resolved().then_some(estimate)
-    };
-    // The `pole_rounding` of c - p, if inexact
-    let rounding = |p: f64| match two_sum(c, -p) {
-        (_, 0.0) => 0.0,
-        (difference, _) => pole_rounding(difference),
-    };
-    let (ra, rb) = (rounding(a), rounding(b));
+    let form = |p, q, x, e, rounding| gauss_form([p, q, c], z, x, e, rounding);
+    let (ra, rb) = (difference_rounding(c, a), difference_rounding(c, b));
     let w = z / (z - 1.0);
     let gauss = || form(a, b, z, 0.0, 0.0);
     let euler = || form(c - a, c - b, z, a + b - c, ra.max(rb));

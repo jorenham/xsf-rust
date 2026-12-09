@@ -43,7 +43,7 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64) -> C64 {
     let sum = terminating(a, b, c, z);
     // Unlike in xsf, recur in the degree when the polynomial estimate is inaccurate.
     if !sum.accurate() {
-        degree_recurrence(a, b, c, z, sum.value)
+        polynomial_recurrence(a, b, c, z, sum.value)
     } else {
         sum.value
     }
@@ -52,7 +52,7 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64) -> C64 {
 // F(-k,b;c;z) from degrees zero and one by DLMF 15.5.11.
 #[cold]
 #[inline(never)]
-fn degree_recurrence(a: f64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
+fn polynomial_recurrence(a: f64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
     let (a, b) = if is_neg_int(b) && (!is_neg_int(a) || b > a) {
         (b, a)
     } else {
@@ -61,19 +61,37 @@ fn degree_recurrence(a: f64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
     if -a >= HYP2F1_MAX_FIXED_TERMS as f64 {
         return sum;
     }
-    let n = -a as usize;
     let slope = b / c;
-    let mut prev = C64::ONE;
-    let mut value = 1.0 - z * slope;
-    let radius = z.norm();
     // Four epsilons allow one each for division, scaling and subtraction, plus rounding the bound.
-    let seed = (4.0 * f64::EPSILON) * (1.0 + radius * slope.abs());
-    if !seed.is_finite() {
-        return sum;
+    let seed = (4.0 * f64::EPSILON) * (1.0 + z.norm() * slope.abs());
+    let linear = Estimate {
+        value: 1.0 - z * slope,
+        error: seed,
+    };
+    degree_recurrence(b, c, z, 0.0, a, [C64::ONE.into(), linear])
+        .filter(Estimate::accurate)
+        .map_or(sum, |estimate| estimate.keep_if_close(sum))
+}
+
+/// F(t + n, b; c; z) for an integer n <= -1 from F(t) and F(t - 1) by DLMF 15.5.11, with an
+/// estimate of its absolute error that includes those of the seeds
+pub(super) fn degree_recurrence(
+    b: f64,
+    c: f64,
+    z: C64,
+    t: f64,
+    n: f64,
+    [first, second]: [Estimate; 2],
+) -> Option<Estimate> {
+    if !(first.error + second.error).is_finite() {
+        return None;
     }
-    let mut steps = Vec::with_capacity(n);
-    for k in 1..n {
-        let k = k as f64;
+    let (mut prev, mut value) = (first.value, second.value);
+    let radius = z.norm();
+    let count = n.abs() as usize;
+    let mut steps = Vec::with_capacity(count);
+    for k in 1..count {
+        let k = -(t + n.signum() * k as f64);
         let head = c + 2.0 * k - (b + k) * z;
         let tail = k * (z - 1.0);
         let d = c + k;
@@ -85,26 +103,23 @@ fn degree_recurrence(a: f64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
             + DENORM_MIN;
         (prev, value) = (value, (head * value + tail * prev) / d);
         if !value.is_finite() || !local.is_finite() {
-            return sum;
+            return None;
         }
         steps.push((head / d, tail / d, local));
     }
     // Weight each absolute rounding error by its complex sensitivity at the final degree.
     // Unlike relative errors in `recur_down`, these stay defined at intermediate zeros.
-    let (u, _, error) = steps
+    let (u, v, error) = steps
         .into_iter()
         .rfold((C64::ONE, C64::ZERO, 0.0), |(u, v, error), (head, tail, local)| {
             (u * head + v, u * tail, error + u.norm() * local)
         });
-    let estimate = Estimate {
+    // A seed without error adds none, even where its sensitivity overflows.
+    let propagated = |norm: f64, seed: f64| if seed == 0.0 { 0.0 } else { norm * seed };
+    Some(Estimate {
         value,
-        error: error + u.norm() * seed,
-    };
-    if estimate.accurate() {
-        estimate.keep_if_close(sum)
-    } else {
-        sum
-    }
+        error: error + propagated(u.norm(), second.error) + propagated(v.norm(), first.error),
+    })
 }
 
 // The polynomial and the estimated absolute error of an origin or Pfaff sum (zero for other
