@@ -62,7 +62,8 @@ use crate::xsf::cephes::dd_real::{frexp_f64, two_sum};
 #[must_use]
 pub fn hyp3f2(a1: f64, a2: f64, a3: f64, b1: f64, b2: f64, z: f64) -> f64 {
     Estimate::or_nan(
-        estimate(a1, a2, a3, b1, b2, z).or_else(|| thomae(&[a1, a2, a3], &[b1, b2], z)),
+        estimate(a1, a2, a3, b1, b2, z)
+            .or_else(|| thomae_twice_at_one(&[a1, a2, a3], &[b1, b2], z)),
     )
 }
 
@@ -165,7 +166,7 @@ fn gauss_sum(a: f64, b: f64, c: f64) -> Option<Estimate> {
 
 // Compose DLMF 16.4.11 twice. The largest upper parameter gives the new excess.
 #[cold]
-pub(super) fn thomae(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+pub(super) fn thomae_twice_at_one(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let (&[hi, mid, lo], &[d, e]) = (a, b) else {
         return None;
     };
@@ -181,7 +182,7 @@ pub(super) fn thomae(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         let (hi, lo) = two_sum(hi, lo);
         (rest == 0.0 && hi.is_finite()).then_some(Dd { hi, lo })
     };
-    let common = add_exact(add_exact(Dd::new(d), e)?, -hi)?;
+    let common = add_exact(Dd::new(d) + e, -hi)?;
     let b = [add_exact(common, -lo)?, add_exact(common, -mid)?];
     let s = add_exact(b[1], -lo)?;
     if hi <= 0.0 || s.hi <= 0.0 {

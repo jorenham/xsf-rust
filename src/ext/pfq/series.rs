@@ -515,14 +515,10 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     }
 
     let (s, c) = endpoint_coefficients(a, b);
-    // Two dyadic prefixes must reach the quadratic scale of the gamma-ratio corrections.
-    // At 1, the exact Gauss kernels and the tail error check allow earlier prefixes.
-    let start = if z == 1.0 { 1.0 } else { s * s + 1.0 };
-    let start = a.iter().chain(b).fold(start, |v, x| v + x * x);
     let exponent = super::sum_dd(b) - super::sum_dd(a) + 1.0;
     if z == 1.0 {
         let checked = pfq_extreme(a, b);
-        return pfq_endpoint_at_one(a, b, s, &c, start, (exponent - 1.0).hi, |k, term| {
+        return pfq_endpoint_at_one(a, b, s, &c, (exponent - 1.0).hi, |k, term| {
             let ratio = pfq_ratio::<Dd>(a, b, k, checked);
             // A nonnormal ratio can yield infinity even when the rescaled term underflows.
             Some(if is_normal(ratio) {
@@ -532,6 +528,8 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             })
         });
     }
+    // Two dyadic prefixes must reach the quadratic scale of the gamma-ratio corrections.
+    let start = a.iter().chain(b).fold(s * s + 1.0, |v, x| v + x * x);
     (2.0 * start <= f64::from(LAST_PREFIX)).then_some(())?;
 
     let checked = pfq_extreme(a, b);
@@ -566,9 +564,8 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
 
 pub(super) fn pfq_endpoint_at_one_dd(a: [Dd; 3], b: [Dd; 2], gap: f64) -> Option<Estimate> {
     let (ah, bh) = (a.map(f64::from), b.map(f64::from));
-    let start = ah.iter().chain(&bh).fold(1.0, |v, x| v + x * x);
     let (s, c) = endpoint_coefficients(&a, &b);
-    pfq_endpoint_at_one(&ah, &bh, s, &c, start, gap, |k, term| {
+    pfq_endpoint_at_one(&ah, &bh, s, &c, gap, |k, term| {
         let (ratio, e) = pfq_frexp_ratio_of(a, b, k);
         let next = ldexp_i64(term * ratio, e);
         // The underflow bound for binary64 parameters uses their exact sorted order.
@@ -583,13 +580,14 @@ fn pfq_endpoint_at_one(
     b: &[f64],
     s: f64,
     c: &[f64; ENDPOINT_ORDER + 1],
-    start: f64,
     gap: f64,
     next_term: impl Fn(f64, Dd) -> Option<Dd>,
 ) -> Option<Estimate> {
     // Empirical work cap for the longer dyadic prefixes at unity.
     const LAST_PREFIX: u32 = 1 << 16;
 
+    // At unity, the exact Gauss kernels and the tail error check allow shorter prefixes.
+    let start = a.iter().chain(b).fold(1.0, |v, x| v + x * x);
     let size = a.iter().chain(b).map(|v| v.abs()).sum::<f64>();
     let drift = (a.len() + b.len() + 2) as f64 * Dd::EPSILON * (size + 1.0);
     (2.0 * start <= f64::from(LAST_PREFIX) && gap > drift).then_some(())?;
