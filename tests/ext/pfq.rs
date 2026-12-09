@@ -2693,4 +2693,7 @@ fn test_hyppfq_unity_fixed() {
     assert_eq!(y, Some(-23_062_046.535_407_256));
     // At huge excess even the leading tail coefficient rounds to zero on the fitting grid.
     assert_eq!(xsf::hyppfq([-100.5, 70.5, 5e40], [2.0, 1e41], 1.0), None);
+
+    // The fixed-point tail remains uncertified through the last prefix.
+    assert_eq!(xsf::hyppfq([2.0, 200.0, 200.0], [402.0, 0.125], 1.0), None);
 }
