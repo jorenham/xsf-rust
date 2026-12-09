@@ -3296,18 +3296,39 @@ fn test_amos_large_z() {
 fn test_amos_uniform_expansions_large_z() {
     // Regression test for scipy/xsf#502: these returned 0.
     xsref::assert_close(xsf::bessel_y(86.0, 2e15), 5.142_851_446_965_517e-9, 5e-15, (86.0, 2e15));
-    for value in [
-        xsf::hankel_1(86.0, c64(2e15, 0.0)),
-        xsf::bessel_ke(86.0, c64(0.0, 2e15)),
-        xsf::bessel_j(1e8, c64(2e15, 0.0)),
-    ] {
-        assert!(value.re.is_nan(), "{value}");
-    }
+    // Unlike in xsf, H and K are finite here (Arb).
+    let actual = [xsf::hankel_1(86.0, c64(2e15, 0.0)), xsf::bessel_ke(86.0, c64(0.0, 2e15))];
+    let expected = [
+        c64(1.708_393_880_749_505e-8, 5.142_851_446_965_517e-9),
+        c64(1.981_663_648_799_341_7e-8, -1.981_663_648_806_669_5e-8),
+    ];
+    xsref::assert_close(actual, expected, 5e-15, (86.0, 2e15));
+    xsref::assert_nan(|v| xsf::bessel_j(v, c64(2e15, 0.0)), &[1e8]);
 
     // Only the airy argument of the analytic continuation in unk2 is past the cutoff
-    // (up to rounding).
-    let ke = xsf::bessel_ke(86.0, c64(-400.0, 1_501_199_875_790_300.8));
+    // (up to rounding). Unlike in xsf, order 86 no longer reaches unk2 here.
+    let ke = xsf::bessel_ke(6e7, c64(-400.0, 1_501_199_970_037_942.2));
     assert_ne!(ke, c64(0.0, 0.0));
+}
+
+#[test]
+fn test_amos_large_order_large_z() {
+    // Arb at the binary64 inputs.
+    let actual = [
+        xsf::hankel_1(90.0, c64(1e8, 0.0)),
+        xsf::bessel_y(95.5, c64(2e7, 1.0)),
+        xsf::bessel_k(100.0, c64(10.0, 1e6)),
+        xsf::bessel_k(100.0, c64(-50.0, 1e4)),
+        c64(xsf::bessel_ke(90.0, 1e6), 0.0),
+    ];
+    let expected = [
+        c64(-3.205_733_622_570_389e-5, -7.306_521_003_727_126e-5),
+        c64(-2.100_447_772_827_025e-4, 1.355_421_317_276_01e-4),
+        c64(5.165_318_566_188_659_5e-8, -2.386_632_124_665_023_7e-8),
+        c64(1.792_996_508_072_692_7e18, 6.479_481_490_428_262e19),
+        c64(1.258_400_192_352_907e-3, 0.0),
+    ];
+    xsref::assert_close(actual, expected, 5e-15, "large order and argument");
 }
 
 #[test]

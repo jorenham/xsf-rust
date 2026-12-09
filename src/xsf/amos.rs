@@ -1478,7 +1478,7 @@ pub(crate) fn besh(
         *ierr = 2;
         return 0;
     } /* GO TO 230 */
-    if fnu <= fnul {
+    if !k_uses_uniform(az, fnu, fn_) {
         //
         // Untangling GOTOs with explicit conditions
         //
@@ -2294,7 +2294,7 @@ pub(crate) fn besk(z: C64, fnu: f64, kode: i32, n: i32, cy: &mut [C64], ierr: &m
         *ierr = 2;
         return 0;
     }
-    if fnu <= fnul {
+    if !k_uses_uniform(az, fnu, fn_) {
         if fn_ > 0.5 {
             if fn_ <= 2.0 {
                 if az <= tol && small_z_k_overflows(z, fn_) {
@@ -2692,6 +2692,14 @@ fn binu_uses_large_argument(az: f64, dfnu: f64, rl: f64) -> bool {
     dfnu <= 1.0 || az + az >= dfnu * dfnu
 }
 
+/// Whether `besh` and `besk` use the uniform expansions for the orders `fnu` to `fn_`.
+fn k_uses_uniform(az: f64, fnu: f64, fn_: f64) -> bool {
+    let (.., rl, fnul) = MACH;
+    // Unlike in xsf, use bknu where binu uses its large-argument expansion, as the uniform
+    // expansions lose about eps |z| there.
+    fnu > fnul && !binu_uses_large_argument(az, fn_, rl)
+}
+
 /// The increment `binu` uses to raise the top order before calling `buni`.
 fn uniform_order_increment(v: f64, fnul: f64) -> i32 {
     (fnul - v).max(-1.0) as i32 + 1
@@ -2708,8 +2716,8 @@ pub(super) enum KMethod {
 /// The `besk`/`besh` method for one order, including the I dispatch in `acon`.
 #[inline]
 pub(super) fn k_sequence_method(az: f64, v: f64, continues: bool) -> KMethod {
-    let (tol, .., fnul) = MACH;
-    if v > fnul {
+    let (tol, ..) = MACH;
+    if k_uses_uniform(az, v, v) {
         return KMethod::Uniform;
     }
     let i = continues.then(|| i_sequence_method(az, v));
