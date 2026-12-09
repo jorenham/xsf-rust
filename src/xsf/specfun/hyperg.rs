@@ -363,26 +363,22 @@ fn cchg_asymptotic_sum(a: f64, b: f64, z: C64, abs_w: f64, shift: f64) -> Option
     let r = (b_a - a).hi.abs() * BOUND_SLACK;
     let b = Dd::new(b) + shift;
     let (q, p, w) = if reflected { (b_a, a, -z) } else { (a, b_a, z) };
-    let rho_0 = (b.hi.abs() + 2.0 * (q.hi * p.hi).abs()) / 2.0;
     // For `h >= 1` and `g <= 0`, the term ratios `(j + h - 1) (j - g) / (j |w|)` (`j >= 1`) of
     // `U(h, b, -v)` are at least `x = (sqrt(h - 1) + sqrt(-g))^2 / |w|` and `(j + c) / |w|` with
     // `c = h - 1 - g`. So for `m < n`, `|t_n / t_m|` is at least `x^(n - m)`, and `e^-d` with
     // `d = |w| - c - c ln(|w| / c)`, the largest `-int_m^n ln((y + c) / |w|) dy`. The remainder
     // test below needs `|t_n| <= eps / 16 |S_n| <= eps / 16 (n + 1) max |t_m|`.
-    let slow = |g: Dd, h: Dd| {
-        let (h1, g1) = (h.hi - 1.0, -g.hi);
-        h1 >= 0.0 && g1 >= 0.0 && !is_nonpos_int(g.hi) && {
-            let min_rel = f64::from(HYP1F1_ASYMPTOTIC_MAX_TERMS + 1) * f64::EPSILON / 16.0;
-            // (`x^64 > min_rel`)
-            let x_min = min_rel.powf(1.0 / f64::from(HYP1F1_ASYMPTOTIC_MAX_TERMS));
-            (h1.sqrt() + g1.sqrt()).powi(2) > x_min * abs_w || {
-                let c = (h1 + g1).min(abs_w);
-                c + c * (abs_w / c).ln() - abs_w > min_rel.ln()
-            }
+    let h1 = p.hi.max(q.hi) - 1.0;
+    let g = p.hi.min(q.hi);
+    if h1 >= 0.0 && g < 0.0 && !is_nonpos_int(g) {
+        let n = f64::from(HYP1F1_ASYMPTOTIC_MAX_TERMS);
+        let min_rel = (n + 1.0) * f64::EPSILON / 16.0;
+        let c = (h1 - g).min(abs_w);
+        if (h1.sqrt() + (-g).sqrt()).powi(2) > min_rel.powf(1.0 / n) * abs_w
+            || c + c * (abs_w / c).ln() - abs_w > min_rel.ln()
+        {
+            return None;
         }
-    };
-    if slow(p, q) || slow(q, p) {
-        return None;
     }
     // DLMF 13.7.3 for `U(h, b, -v)` up to the first term `t_n` that is zero or whose remainder
     // bound is below `eps / 8`, and the sum's error bound, or zero at a pole of `Gamma(g)`. That
@@ -391,7 +387,7 @@ fn cchg_asymptotic_sum(a: f64, b: f64, z: C64, abs_w: f64, shift: f64) -> Option
         if is_nonpos_int(g.hi) {
             return (g.lo == 0.0).then_some((C64::ZERO, 0.0));
         }
-        let bound = remainder_bound(r, rho_0, -v, abs_w);
+        let bound = remainder_bound(r, b.hi, q.hi * p.hi, -v, abs_w);
         let (mut t, mut tail, mut abs_t, mut err) = (C64::ONE, C64::ZERO, 1.0, 0.0);
         let inv = 1.0 / v;
         for n in 1..=HYP1F1_ASYMPTOTIC_MAX_TERMS {
@@ -484,8 +480,8 @@ fn cchg_asymptotic_sum(a: f64, b: f64, z: C64, abs_w: f64, shift: f64) -> Option
     // (`1 / Gamma(p)` in double-double only where the first term can exceed `eps` times the second)
     let precise =
         gammaln(q.hi) - gammaln(p.hi) + (p.hi - q.hi) * ln_w.hi - w.re > f64::EPSILON.ln();
-    let [(l_u, m_u, err_u), (l_e, m_e, err_e)] =
-        [term(p, q, e, sum_u, precise, algebraic_axis)?, term(q, p, e + 1.0, sum_e, true, axis)?];
+    let (l_u, m_u, err_u) = term(p, q, e, sum_u, precise, algebraic_axis)?;
+    let (l_e, m_e, err_e) = term(q, p, e + 1.0, sum_e, true, axis)?;
     let l_max = if l_u.hi >= l_e.hi { l_u } else { l_e };
     // (leaving out `exp(d.lo)` for `d = l - l_max <= 0` errs by at most `u |d| e^d <= u / e`;
     // keep the linear correction for relative accuracy when this term supplies a small component)
@@ -503,19 +499,11 @@ fn cchg_asymptotic_sum(a: f64, b: f64, z: C64, abs_w: f64, shift: f64) -> Option
     // for `m_u` and `u` for the sum)
     // Only the algebraic term carries the connection phase exp(±i pi q).
     let err = (err_u + PI * U * q.hi.abs() + 9.0 * U) * m_u.norm() + (err_e + 4.0 * U) * m_e.norm();
-    // DLMF 13.2.41 with the lower signs for `Im w > 0` and the upper ones for `Im w < 0`. Their
-    // average, with `cos(pi q)` for `e^(+-pi i q)`, is used where the difference is below a
-    // rounding in norm near the real axis, and for real `w`, so that a small imaginary part
-    // stays accurate.
+    // DLMF 13.2.41 with the lower signs for `Im w > 0` and the upper ones for `Im w < 0`.
+    // Near the cut use their average and charge the omitted lateral phase to its error.
     let (m, err) = if near_cut {
-        let (cos, sin) = (cospi(q.hi), sinpi(q.hi));
-        let jump = if w.im == 0.0 { 0.0 } else { (sin * m_u).norm() };
-        let m = m_e + cos * m_u;
-        if jump <= U * m.norm() {
-            (m, err + jump)
-        } else {
-            (m_e + c64(cos, sin * w.im.signum()) * m_u, err)
-        }
+        let sin = if im == 0.0 { 0.0 } else { sinpi(q.hi) };
+        (m_e + cospi(q.hi) * m_u, err + (sin * m_u).norm())
     } else {
         (m_e + m_u, err)
     };
@@ -705,20 +693,17 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             return s;
         }
         // Unlike in xsf, try double-double Taylor and Laguerre series in the band.
-        if band
-            && laguerre
-            && let Some(s) = cchg_band_taylor(original_a, b, original_z, r)
+        let trial = if band && laguerre {
+            cchg_band_taylor(original_a, b, original_z, r)
                 .or_else(|| cchg_laguerre(original_a, b, original_z))
-        {
+        } else if (-f64::EPSILON.ln()..=f64::MAX).contains(&r) {
+            // Unlike in xsf, try an adaptively truncated expansion before the recurrence.
+            cchg_asymptotic(original_a, b, original_z, r)
+        } else {
+            None
+        };
+        if let Some(s) = trial {
             return s;
-        }
-        // Unlike in xsf, try an adaptively truncated expansion before the recurrence.
-        if r >= -f64::EPSILON.ln()
-            && r.is_finite()
-            && !(band && laguerre)
-            && let Some(m) = cchg_asymptotic(original_a, b, original_z, r)
-        {
-            return m;
         }
         let mut nl = 0;
         let mut la = 0;
@@ -2232,8 +2217,8 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
     // DLMF 13.7.6, 13.7.8 and 13.7.9 (in R3 with `nu sigma` for `sigma`), bounded from above
     // without cancellation (see `BOUND_SLACK` and `remainder_bound`):
     // `|2a^2 - 2ab + b| = |2q^2 - 2qb + b| = |b - 2aq| <= |b| + 2 |a q|`.
-    let rho_0 = (b.abs() + 2.0 * (a * q.hi).abs()) / 2.0;
-    let remainder = remainder_bound(r, rho_0, c64(x, 0.0), z)?;
+    let bound = |v| remainder_bound(r, b, a * q.hi, c64(v, 0.0), z);
+    let remainder = bound(x)?;
 
     // The terms, each with at most 7 roundings per step (`fc` is within `u (1 + 3u)`, as the
     // double-double plus binary64 sum errs by at most `2u^2` relative to its result), so that
@@ -2280,8 +2265,7 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
 
     // the bound of the second term relative to `hg`, with `|q (q - b + 1)| = |q (1 - a)|`
     let q1 = q.hi;
-    let ln_u1 =
-        (remainder_bound(r, rho_0, c64(z, 0.0), z)?(1.0) * (q1 * (1.0 - a)).abs() / z).ln_1p();
+    let ln_u1 = (bound(z)?(1.0) * (q1 * (1.0 - a)).abs() / z).ln_1p();
     let ln_e = [ln_gb.hi, -ln_ga.hi, -z, -q1 * ln_z.hi, ln_u1, -hg.abs().ln()];
     let err_ln_e = err_gb
         + err_ga
@@ -2295,37 +2279,29 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
 
 /// `n -> 2 alpha exp(2 alpha rho C_1 / |z|) C_n`, the factor of `|t_n|` in the remainder bound of
 /// DLMF 13.7.5 of `U(a, b, z)`, with `C_n`, `alpha` and `rho` of DLMF 13.7.6 and 13.7.9 for
-/// `s = sigma = r / |z|` (or `nu sigma` in R3), `r >= |b - 2a|` and `rho_0 = |2a^2 - 2ab + b| / 2`,
+/// `s = sigma = r / |z|` (or `nu sigma` in R3), `r >= |b - 2a|` and `aq = a (b - a)`,
 /// in the region of `z` in DLMF Fig. 13.7.1 (as in FLINT's `acb_hypgeom_u_asymp`), or `None`
 /// outside the regions or if the argument of `exp` exceeds `MAX_BOUND_EXP`
-fn remainder_bound(r: f64, rho_0: f64, z: C64, abs_z: f64) -> Option<impl Fn(f64) -> f64> {
-    enum Region {
-        R1,
-        R2,
-        R3(f64),
-    }
+fn remainder_bound(r: f64, b: f64, aq: f64, z: C64, abs_z: f64) -> Option<impl Fn(f64) -> f64> {
     let sigma = r / abs_z;
+    let r3 = z.re < 0.0 && z.im.abs() < r;
+    let sigma3 = if r3 { sigma } else { 0.0 };
+    if !(sigma <= 1.0 && sigma3 <= 0.5) {
+        return None;
+    }
     // `nu <= (1 - 2 sigma^2)^(-1/2)` as `sqrt(y) >= y` for `0 <= y <= 1`, and Gautschi's
     // inequality `chi(n) < sqrt(pi (n + 2) / 2)` (DLMF 5.6.4)
-    let chi = |n: f64| (PI * (n + 2.0) / 2.0).sqrt();
-    let (region, s) = if !(sigma <= 1.0) {
-        return None;
-    } else if z.re >= r {
-        (Region::R1, sigma)
-    } else if z.re >= 0.0 || z.im.abs() >= r {
-        (Region::R2, sigma)
-    } else if sigma <= 0.5 {
-        let nu = 1.0 / (1.0 - 2.0 * sigma * sigma).sqrt();
-        (Region::R3(nu), nu * sigma)
-    } else {
-        return None;
-    };
-    let c_n = move |n: f64| match region {
-        Region::R1 => 1.0,
-        Region::R2 => chi(n),
-        Region::R3(nu) => (chi(n) + sigma * nu * nu * n) * nu.powf(n),
+    let nu = 1.0 / (1.0 - 2.0 * sigma3 * sigma3).sqrt();
+    let s = nu * sigma;
+    let c_n = move |n: f64| {
+        if z.re >= r {
+            return 1.0;
+        }
+        let chi = (PI * (n + 2.0) / 2.0).sqrt();
+        (chi + sigma3 * nu * nu * n) * nu.powf(n)
     };
     let alpha = 1.0 / (1.0 - s);
+    let rho_0 = (b.abs() + 2.0 * aq.abs()) / 2.0;
     let rho = rho_0 + s * (1.0 + s / 4.0) * alpha * alpha;
     let w = 2.0 * alpha * rho * c_n(1.0) / abs_z;
     (w <= MAX_BOUND_EXP).then(|| {
