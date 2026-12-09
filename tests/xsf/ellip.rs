@@ -60,7 +60,7 @@ fn test_cel_carlson() {
         assert_cel([kc, p, a, b], expected);
     }
     assert_cel([1.0, -3.0, 0.5, 1.5], -FRAC_PI_2 / 4.0);
-    assert_eq!(xsf::ellipcel(1.0, -3.0, 1.0, 1.0), 0.0);
+    assert_cel([1.0, -3.0, 1.0, 1.0], 0.0);
 }
 
 #[test]
@@ -74,9 +74,9 @@ fn test_cel_endpoints() {
             ([-0.0, -2.0, 1.0, 1.0], -inf),
             ([0.5, -0.0, 1.0, -1.0], -inf),
             ([0.0, 0.0, -1.0, 0.0], -inf),
+            ([0.0, 0.0, 0.0, 0.0], 0.0),
         ],
     );
-    assert_eq!(xsf::ellipcel(0.0, 0.0, 0.0, 0.0), 0.0);
     assert_cel([0.0, 1.0, 1.0, 0.0], 1.0);
     assert_cel([0.0, -2.0, 1.0, 0.0], xsf::elliprc(1.0, -2.0));
     assert_cel([0.5, 0.0, -1.0, 0.0], -xsf::ellipk(0.75));
@@ -271,7 +271,7 @@ fn test_ellippi_special_values() {
     for m in [-2.0, 0.0, 0.75, 1.0] {
         assert_eq!(xsf::ellippi(0.0, m), xsf::ellipk(m));
     }
-    assert_eq!(xsf::ellippi(2.0, 0.0), 0.0);
+    xsref::assert_close(xsf::ellippi(2.0, 0.0), 0.0, 0.0, (2.0, 0.0));
     xsref::assert_cases(ellippi, 0.0, &[((1.0, 0.5), inf), ((0.5, 1.0), inf), ((2.0, 1.0), -inf)]);
     xsref::assert_cases(
         ellippiinc,
@@ -354,7 +354,7 @@ fn test_ellipj_near_1() {
     );
     // the smallest subnormal sech(u)
     let (_, cn, dn, _) = xsf::ellipj(-745.5, 1.0);
-    assert_eq!((cn, dn), (DENORM_MIN, DENORM_MIN));
+    xsref::assert_close([cn, dn], [DENORM_MIN; 2], 0.0, (-745.5, 1.0));
 
     // dn near the quarter period, where 1 - m sn^2 cancels (reference value from mpmath)
     let input = (12.706_487_231_104_472, 0.999_999_999_85);
@@ -464,8 +464,7 @@ fn test_ellipj_am_small_u() {
 fn test_ellipj_signed_zero() {
     for m in [-1e12, -2.0, -1e-20, -0.0, 0.5, 1.0 - 1e-12] {
         for u in [-0.0, 0.0_f64] {
-            let want = [u, 1.0, 1.0, u].map(f64::to_bits);
-            assert_eq!(ellipj((u, m)).map(f64::to_bits), want, "{u:?}, {m:?}");
+            xsref::assert_close(ellipj((u, m)), [u, 1.0, 1.0, u], 0.0, (u, m));
         }
     }
 }
@@ -531,18 +530,18 @@ fn test_ellipj_complex_arb() {
 fn test_ellipj_complex_real_axis() {
     for m in [-2.0, 0.0, 0.5, 1.0] {
         for x in [-9.0, -0.0, 0.0, 0.25, 30.0] {
-            let (s, c, d, a) = xsf::ellipj(x, m);
-            let (sn, cn, dn, am) = xsf::ellipj(Complex64::new(x, 0.0), m);
-            let got = [sn, cn, dn, am];
+            let got = ellipj_complex((c64(x, 0.0), m));
             assert!(got.iter().all(|z| z.re.is_finite()));
-            xsref::assert_close(got.map(|z| z.re), [s, c, d, a], 5e-14, (x, m));
+            xsref::assert_close(got.map(|z| z.re), ellipj((x, m)), 5e-14, (x, m));
             assert_eq!(got.map(|z| z.im), [0.0; 4]);
         }
     }
-    let (sn, _, _, _) = xsf::ellipj(Complex64::new(1e16, 0.0), 0.5);
-    xsref::np_assert_allclose!([sn.re], [0.693_080_917_047_629_1], atol = 1e-15);
-    let (_, cn, _, _) = xsf::ellipj(Complex64::new(1.854_074_677_301_371_9, 0.0), 0.5);
-    xsref::np_assert_allclose!([cn.re], [2.984_563_820_671_77e-17], atol = 1e-30);
+    let input = (c64(1e16, 0.0), 0.5);
+    let [sn, ..] = ellipj_complex(input);
+    xsref::assert_close_atol(sn.re, 0.693_080_917_047_629_1, 0.0, 1e-15, input);
+    let input = (c64(1.854_074_677_301_371_9, 0.0), 0.5);
+    let [_, cn, ..] = ellipj_complex(input);
+    xsref::assert_close_atol(cn.re, 2.984_563_820_671_77e-17, 0.0, 1e-30, input);
 }
 
 #[test]
@@ -596,17 +595,14 @@ fn test_ellipj_complex_reduction_limits() {
     );
 
     // Near the boundary between two quarter counts.
-    let (sn, _, _, _) = xsf::ellipj(Complex64::new(0.0, pole / 2.0), 0.3);
-    xsref::np_assert_allclose!([sn], [Complex64::new(0.0, 1.351_131_068_962_999_2)], atol = 2e-12);
+    let input = (c64(0.0, pole / 2.0), 0.3);
+    let expected = c64(0.0, 1.351_131_068_962_999_2);
+    xsref::assert_close_atol(ellipj_complex(input)[0], expected, 0.0, 2e-12, input);
 
     // Just inside K'/2, although the high words put the residual on the boundary.
-    let u = Complex64::new(0.490_873_852_123_405_2, 10.050_634_118_119_207);
-    let (sn, _, _, _) = xsf::ellipj(u, f64::EPSILON / 4.0);
-    xsref::np_assert_allclose!(
-        [sn],
-        [Complex64::new(5_461.243_185_897_335, 10_217.267_289_470_8)],
-        atol = 1e-10
-    );
+    let input = (c64(0.490_873_852_123_405_2, 10.050_634_118_119_207), f64::EPSILON / 4.0);
+    let expected = c64(5_461.243_185_897_335, 10_217.267_289_470_8);
+    xsref::assert_close_atol(ellipj_complex(input)[0], expected, 0.0, 1e-10, input);
 
     let y = 1.598_693_750_386_681_9e18;
     let input = (c64(1.4e-6, y), 0.5);
@@ -619,8 +615,8 @@ fn test_ellipj_complex_reduction_limits() {
         (0.125, 8.318_700_333_945_978e23, 0.610_994_375_228_141, -2.271_960_192_394_487_4),
         (0.25, 1.126_035_409_533_194_4e24, 0.598_418_898_547_294_1, -1.327_504_960_548_195),
     ] {
-        let (sn, _, _, _) = xsf::ellipj(Complex64::new(x, y), 0.5);
-        xsref::np_assert_allclose!([sn], [Complex64::new(re, im)], atol = 1e-15);
+        let input = (c64(x, y), 0.5);
+        xsref::assert_close_atol(ellipj_complex(input)[0], c64(re, im), 0.0, 1e-15, input);
     }
 }
 
