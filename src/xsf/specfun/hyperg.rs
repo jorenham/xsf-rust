@@ -375,9 +375,10 @@ fn cchg_asymptotic(a: Dd, b: Dd, z: C64, abs_w: f64) -> Option<C64> {
     // Unlike in xsf, take Im from Im(z) M′(Re z) (DLMF 13.3.15) if Im(z)/|z| is subnormal, as
     // the power phase then loses bits before its final scaling.
     if im > 0.0 && im < f64::MIN_POSITIVE * abs_w {
-        return Some(cchg_asymptotic_repair_im(a, b, z, abs_w, y, err_y).unwrap_or(y));
+        Some(cchg_asymptotic_repair_im(a, b, z, abs_w, y, err_y).unwrap_or(y))
+    } else {
+        Some(y)
     }
-    Some(y)
 }
 
 /// Lower-bound term ratios (by AM-GM and integration) to reject sums that cannot converge
@@ -427,7 +428,7 @@ fn cchg_partial_sum(g: Dd, h: Dd, v: C64, abs_w: f64, r: f64, b: f64, aq: f64) -
             return Some((s, err + rem + abs_t + MACHEP * abs_s));
         }
         if !(err <= HYP1F1_ASYMPTOTIC_TOL * abs_s) {
-            return None;
+            break;
         }
     }
     None
@@ -536,11 +537,12 @@ impl CchgAsymptoticConnection {
         // component)
         let scaled = |l: Dd, m: C64| {
             if m == C64::ZERO {
-                return m;
+                m
+            } else {
+                let d = l - l_max;
+                let scale = d.hi.exp();
+                m * d.lo.mul_add(scale, scale)
             }
-            let d = l - l_max;
-            let scale = d.hi.exp();
-            m * d.lo.mul_add(scale, scale)
         };
         let (m_u, m_e) = (scaled(l_u, m_u), scaled(l_e, m_e));
         // (with the roundings of `scaled`, at most `3u`, and of the combination below, at most `5u`
@@ -2221,7 +2223,7 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
             // the series ends at an exact zero, but an underflow loses the relative error bound
             let underflow = t_n.abs() < f64::MIN_POSITIVE && (t_n != 0.0 || fa != 0.0 && fc != 0.0);
             if (underflow && n != 1) || t_n.abs() > t.abs() {
-                return None;
+                break 'series None;
             }
             let g = gamma_7(n);
             let s = 1.0 + tail;
@@ -2230,14 +2232,14 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
             let err_r = remainder(f64::from(n)) * omitted / (1.0 - g);
             // (leaving most of the tolerance to the roundings)
             if err_r <= HYP1F1_ASYMPTOTIC_TOL * s.abs() / 8.0 {
-                break 'series (s, err_r);
+                break 'series Some((s, err_r));
             }
             tail += t_n;
             err_s += g / (1.0 - g) * t_n.abs() + U * tail.abs();
             t = t_n;
         }
-        return None;
-    };
+        None
+    }?;
     let err_s = err_s + U * s.abs();
 
     // `P S^`, with the errors of `l` (and `fold_exp`'s), and the bound `e_p` of `exp(err) - 1`,
@@ -2273,18 +2275,16 @@ fn remainder_bound(r: f64, b: f64, aq: f64, z: C64, abs_z: f64) -> Option<impl F
     let sigma = r / abs_z;
     let r3 = z.re < 0.0 && z.im.abs() < r;
     let sigma3 = if r3 { sigma } else { 0.0 };
-    if !(sigma <= 1.0 && sigma3 <= 0.5) {
-        return None;
-    }
     // `nu <= (1 - 2 sigma^2)^(-1/2)` as `sqrt(y) >= y` for `0 <= y <= 1`, and Gautschi's
     // inequality `chi(n) < sqrt(pi (n + 2) / 2)` (DLMF 5.6.4)
     let nu = 1.0 / (1.0 - 2.0 * sigma3 * sigma3).sqrt();
     let s = nu * sigma;
     let c_n = move |n: f64| {
         if z.re >= r {
-            return 1.0;
+            1.0
+        } else {
+            ((PI * (n + 2.0) / 2.0).sqrt() + sigma3 * nu * nu * n) * nu.powf(n)
         }
-        ((PI * (n + 2.0) / 2.0).sqrt() + sigma3 * nu * nu * n) * nu.powf(n)
     };
     let alpha = 1.0 / (1.0 - s);
     // Bound `rho_0` without cancellation (DLMF 13.7.6, 13.7.8 and 13.7.9):
@@ -2292,7 +2292,7 @@ fn remainder_bound(r: f64, b: f64, aq: f64, z: C64, abs_z: f64) -> Option<impl F
     let rho_0 = (b.abs() + 2.0 * aq.abs()) / 2.0;
     let rho = rho_0 + s * (1.0 + s / 4.0) * alpha * alpha;
     let w = 2.0 * alpha * rho * c_n(1.0) / abs_z;
-    (w <= MAX_BOUND_EXP).then(|| {
+    (sigma <= 1.0 && sigma3 <= 0.5 && w <= MAX_BOUND_EXP).then(|| {
         let factor = 2.0 * alpha * w.exp();
         move |n| factor * c_n(n)
     })
