@@ -3,7 +3,7 @@ use std::env;
 use std::sync::LazyLock;
 
 use crate::xsref::same_class;
-use crate::{TestOutput, TestOutputValue, extended_relative_error};
+use crate::{TestOutput, TestOutputValue, extended_absolute_error, extended_relative_error};
 
 /// `rtol`, but at least `sqrt(EPSILON)` if it is positive and `LIBM_WOBBLE` is set
 ///
@@ -39,6 +39,34 @@ pub fn assert_close<T: TestOutput>(actual: T, expected: T, rtol: f64, input: imp
     assert!(close, "{input:?}: got {actual:?}, expected {expected:?}");
 }
 
+/// Asserts that `actual` is within an absolute and relative tolerance of `expected`
+///
+/// NaN parts must be NaN and infinite parts must be the same infinity. For each value, the
+/// absolute error of the finite parts must be at most `atol + rtol * |expected|`, with
+/// `|expected|` taken over the finite parts and `rtol` widened like in [`assert_close`]. Both
+/// magnitudes are norm-wise for complex values. Either sign of zero is accepted. For a purely
+/// relative tolerance, use [`assert_close`].
+#[track_caller]
+pub fn assert_close_atol<T: TestOutput>(
+    actual: T,
+    expected: T,
+    rtol: f64,
+    atol: f64,
+    input: impl Debug,
+) {
+    let rtol = wobble_rtol(rtol);
+    let close = |(a, e): (T::Value, T::Value)| {
+        // (scaling the parts first keeps the norm finite near `f64::MAX`)
+        let [re, im] = e
+            .parts()
+            .map(|p| if p.is_finite() { rtol * p } else { 0.0 });
+        same_class(a, e, false) && extended_absolute_error(a, e) <= atol + re.hypot(im)
+    };
+    let (a, e) = (actual.values(), expected.values());
+    let close = a.len() == e.len() && a.into_iter().zip(e).all(close);
+    assert!(close, "{input:?}: got {actual:?}, expected {expected:?}");
+}
+
 /// Asserts that `f(input)` is `expected` for each `(input, expected)`, like [`assert_close`]
 #[track_caller]
 pub fn assert_cases<I: Copy + Debug, T: TestOutput>(
@@ -65,7 +93,7 @@ mod tests {
 
     use num_complex::{Complex, c64};
 
-    use super::{TestOutput, assert_close};
+    use super::{TestOutput, assert_close, assert_close_atol};
 
     fn close<T: TestOutput + UnwindSafe>(actual: T, expected: T, rtol: f64) -> bool {
         catch_unwind(move || assert_close(actual, expected, rtol, ())).is_ok()
@@ -99,6 +127,37 @@ mod tests {
         let (one, two) = (f64::from_bits(1), f64::from_bits(2));
         assert!(!close(c64(two, 1e308), c64(one, 1e308), 0.0));
         assert!(!close(c64(1e300, one), c64(1e300, two), 0.0));
+    }
+
+    #[test]
+    fn test_close_atol() {
+        fn passes<T: TestOutput + UnwindSafe>(
+            actual: T,
+            expected: T,
+            rtol: f64,
+            atol: f64,
+        ) -> bool {
+            catch_unwind(move || assert_close_atol(actual, expected, rtol, atol, ())).is_ok()
+        }
+
+        assert!(passes(11.5, 10.0, 0.1, 0.5));
+        assert!(!passes(11.6, 10.0, 0.1, 0.5));
+        assert!(passes(-0.0, 0.0, 0.0, 0.0));
+        assert!(passes([0.25, 100.0], [0.0, 100.0], 0.1, 0.25));
+        assert!(!passes([0.5, 100.0], [0.0, 100.0], 0.1, 0.25));
+        assert!(passes(c64(0.0, 5.0), c64(3.0, 4.0), 0.5, 0.75));
+        assert!(!passes(c64(0.0, 5.0), c64(3.0, 4.0), 0.5, 0.5));
+        assert!(!passes(c64(0.0, f64::MAX), c64(f64::MAX, f64::MAX), 0.1, 0.0));
+
+        let (nan, inf) = (f64::NAN, f64::INFINITY);
+        assert!(passes([nan, inf, -inf], [-nan, inf, -inf], 0.0, 0.0));
+        assert!(!passes(nan, 1.0, 0.1, 1.0));
+        assert!(!passes(1.0, nan, 0.1, 1.0));
+        assert!(!passes(inf, -inf, 0.1, 1.0));
+        assert!(!passes(f64::MAX, inf, 0.1, 1.0));
+        assert!(passes(c64(nan, 11.5), c64(nan, 10.0), 0.1, 0.5));
+        assert!(!passes(c64(inf, 11.6), c64(inf, 10.0), 0.1, 0.5));
+        assert!(!passes(c64(nan, 10.0), c64(10.0, nan), 0.1, 1.0));
     }
 
     #[test]
