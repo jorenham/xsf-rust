@@ -56,13 +56,13 @@ fn fresnel_scaled(z: C64, zp_im: f64, cos_coeff: C64, sin_coeff: C64, term: C64)
 // The normalization 2 / (π z) * sin(zp) / cf of the backward recurrence for C(z) and S(z).
 // Unlike in xsf, normalize with j_1(zp) where |cf1| >= |cf|, because j_0(zp) vanishes on the axes.
 fn miller_scale(z: C64, zp: C64, cf: C64, cf1: C64) -> C64 {
-    let sin = zp.sin();
-    if cf.norm() > cf1.norm() {
-        2.0 / (PI * z) * sin / cf
+    // zp j_0(zp) or zp j_1(zp)
+    let (j, cf) = if cf.norm() > cf1.norm() {
+        (zp.sin(), cf)
     } else {
-        // zp j_1(zp)
-        2.0 / (PI * z) * (sin / zp - zp.cos()) / cf1
-    }
+        (zp.sin() / zp - zp.cos(), cf1)
+    };
+    2.0 / (PI * z) * j / cf
 }
 
 fn cfc(z: C64) -> (C64, C64) {
