@@ -48,12 +48,8 @@ fn test_sph_harm_y_vs_all_single(n_max: usize, m_max: usize, theta: f64, phi: f6
     let m_max = m_max.to_isize().unwrap();
     for n in 0..=n_max {
         for m in -m_max..=m_max {
-            xsref::np_assert_allclose!(
-                [y_all[(n, m)]],
-                [xsf::sph_harm_y(n, m, theta, phi)],
-                rtol = RTOL,
-                atol = ATOL
-            );
+            let expected = xsf::sph_harm_y(n, m, theta, phi);
+            xsref::assert_close_atol(y_all[(n, m)], expected, RTOL, ATOL, (n, m, theta, phi));
         }
     }
 }
@@ -131,6 +127,6 @@ fn test_scipy_compatibility() {
 
     for (n, row_expected) in expected.into_iter().enumerate() {
         let row_actual = [0, 1, -1].map(|m| y_all[(n, m)]);
-        xsref::np_assert_allclose!(row_actual, row_expected, atol = ATOL);
+        xsref::assert_close_atol(row_actual, row_expected, 0.0, ATOL, n);
     }
 }

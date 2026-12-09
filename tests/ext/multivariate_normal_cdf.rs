@@ -178,13 +178,11 @@ fn test_multivariate_normal_cdf_ep_refinement() {
         cov[i * 5 + j] = r;
         cov[j * 5 + i] = r;
     }
-    let p = multivariate_normal_cdf(
-        &[-2.49, -0.45, -12.0, -12.0, -12.0],
-        &[-0.5, 10.0, 12.0, 12.0, 12.0],
-        &cov,
-    );
+    let lower = [-2.49, -0.45, -12.0, -12.0, -12.0];
+    let upper = [-0.5, 10.0, 12.0, 12.0, 12.0];
+    let p = multivariate_normal_cdf(&lower, &upper, &cov);
     // Quadrature of the correlated pair; the remaining block omits at most 6 * Phi(-12).
-    xsref::np_assert_allclose!([p], [0.026_703_540_478_567_5], rtol = 0.0, atol = 1e-6);
+    xsref::assert_close_atol(p, 0.026_703_540_478_567_5, 0.0, 1e-6, (lower, upper));
 }
 
 #[test]
@@ -226,10 +224,13 @@ fn test_multivariate_normal_cdf_trivariate_tails() {
 fn test_multivariate_normal_cdf_definiteness() {
     let inf = f64::INFINITY;
     let x = 3.0_f64.next_down();
-    let p = multivariate_normal_cdf(&[-inf; 2], &[0.0; 2], &[3.0, x, x, 3.0]);
-    assert!((p - 0.499_999_997_261_519_7).abs() <= f64::EPSILON);
-    let p = multivariate_normal_cdf(&[-inf; 2], &[0.0; 2], &[1.0, 1.0, 1.0, 1.0 + f64::EPSILON]);
-    assert!((p - 0.499_999_997_628_406_5).abs() <= f64::EPSILON);
+    for (cov, expected) in [
+        ([3.0, x, x, 3.0], 0.499_999_997_261_519_7),
+        ([1.0, 1.0, 1.0, 1.0 + f64::EPSILON], 0.499_999_997_628_406_5),
+    ] {
+        let p = multivariate_normal_cdf(&[-inf; 2], &[0.0; 2], &cov);
+        xsref::assert_close_atol(p, expected, 0.0, f64::EPSILON, cov);
+    }
     assert!(multivariate_normal_cdf(&[-inf; 2], &[0.0; 2], &[2.0; 4]).is_nan());
 
     let x = -2.0_f64.next_down();
@@ -341,7 +342,7 @@ fn test_multivariate_normal_cdf_unbounded_dimensions() {
     assert_eq!(multivariate_normal_cdf(&lower, &upper, &cov), 1.0);
     upper[..2].fill(0.0);
     let p = multivariate_normal_cdf(&lower, &upper, &cov);
-    assert!((p - 1.0 / 3.0).abs() <= f64::EPSILON);
+    xsref::assert_close_atol(p, 1.0 / 3.0, 0.0, f64::EPSILON, (n, &upper[..2]));
     upper[..210].fill(0.0);
     assert!(multivariate_normal_cdf(&lower, &upper, &cov).is_nan());
 }

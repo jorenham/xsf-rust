@@ -82,11 +82,9 @@ fn test_fermi_dirac_identities() {
         xsref::assert_close(actual, expected, 5e-16, x);
     }
     // F_{-3} vanishes at zero and has derivative -1/8 there.
-    xsref::np_assert_allclose!(
-        [-1e-12, 0.0, 1e-12].map(|x| xsf::fermi_dirac(-3.0, x)),
-        [1.25e-13, 0.0, -1.25e-13],
-        atol = 2e-16
-    );
+    let x = [-1e-12, 0.0, 1e-12];
+    let actual = x.map(|x| xsf::fermi_dirac(-3.0, x));
+    xsref::assert_close_atol(actual, [1.25e-13, 0.0, -1.25e-13], 0.0, 2e-16, (-3.0, x));
 }
 
 #[test]

@@ -4,7 +4,6 @@ use crate::ONE_BELOW;
 #[test]
 fn test_erfinv_literal_values() {
     let y = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
-    let actual = y.map(xsf::erfinv);
     let expected = [
         0.088_855_990_494_257_69,
         0.179_143_454_621_291_7,
@@ -16,7 +15,7 @@ fn test_erfinv_literal_values() {
         0.906_193_802_436_823_3,
         1.163_087_153_676_674_3,
     ];
-    xsref::np_assert_allclose!(&actual, &expected, atol = 1e-15);
+    xsref::assert_close_atol(y.map(xsf::erfinv), expected, 0.0, 1e-15, y);
 }
 
 xsref::tests! {

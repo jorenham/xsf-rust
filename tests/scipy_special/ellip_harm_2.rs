@@ -1,7 +1,6 @@
 //! Translated from `scipy/special/tests/test_ellip_harm.py`
 
 use core::f64::consts::PI;
-use xsref::np_assert_allclose;
 
 fn ellip_harm_2((h2, k2, n, p, s): (f64, f64, u32, u32, f64)) -> f64 {
     xsf::ellip_harm_2(h2, k2, n, p, s)
@@ -104,8 +103,9 @@ fn test_ellip_harm_2() {
         0.001_067_744_923_06,
         0.001_079_763_564_54,
     ];
-    let actual = [1, 2, 3, 4, 5].map(|p| xsf::ellip_harm_2(5.0, 8.0, 2, p, 10.0));
-    np_assert_allclose!(actual, expected, atol = 1.5e-14, rtol = 0.0);
+    let p = [1, 2, 3, 4, 5];
+    let actual = p.map(|p| xsf::ellip_harm_2(5.0, 8.0, 2, p, 10.0));
+    xsref::assert_close_atol(actual, expected, 0.0, 1.5e-14, (5.0, 8.0, 2, p, 10.0));
 }
 
 #[test]

@@ -43,7 +43,7 @@ fn test_bivariate_normal_cdf() {
     // orthant probability
     for r in [-1.0, -0.8, -0.5, 0.0, 0.5, 0.95, 1.0] {
         let p = xsf::bivariate_normal_cdf(0.0, 0.0, r);
-        xsref::np_assert_allclose!([p], [0.25 + r.asin() / (2.0 * PI)], atol = 1e-15);
+        xsref::assert_close_atol(p, 0.25 + r.asin() / (2.0 * PI), 0.0, 1e-15, (0.0, 0.0, r));
     }
 
     let inf = f64::INFINITY;
@@ -68,8 +68,8 @@ fn test_trivariate_normal_cdf() {
         xsf::trivariate_normal_cdf(h1, h2, h3, r12, r13, r23, eps)
     };
     // P(X < 0, Y < 0, Z < 0) = 1 / 4 for the equicorrelation matrix with rho = 1/2
-    let p = tvn([0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 1e-7]);
-    xsref::np_assert_allclose!([p], [0.25], atol = 1e-15);
+    let input = [0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 1e-7];
+    xsref::assert_close_atol(tvn(input), 0.25, 0.0, 1e-15, input);
 
     // mpmath: the integral of npdf(x) * bivariate_normal_cdf(...) over x <= h1
     xsref::assert_cases(

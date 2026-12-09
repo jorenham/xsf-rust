@@ -117,27 +117,33 @@ fn test_fresnel_zeros_by_kind() {
 fn test_fresnel_zeros() {
     // szo, czo = special.fresnel_zeros(5)
     let (szo, czo) = xsf::fresnel_zeros(5);
-    xsref::np_assert_allclose!(
-        &szo,
-        &[
+    let szo: [_; 5] = szo.try_into().unwrap();
+    let czo: [_; 5] = czo.try_into().unwrap();
+    xsref::assert_close_atol(
+        szo,
+        [
             c64(2.0093, 0.2885),
             c64(2.8335, 0.2443),
             c64(3.4675, 0.2185),
             c64(4.0026, 0.2009),
             c64(4.4742, 0.1877),
         ],
-        atol = 1.5e-3
+        0.0,
+        1.5e-3,
+        ("S", 5),
     );
-    xsref::np_assert_allclose!(
-        &czo,
-        &[
+    xsref::assert_close_atol(
+        czo,
+        [
             c64(1.7437, 0.3057),
             c64(2.6515, 0.2529),
             c64(3.3204, 0.2240),
             c64(3.8757, 0.2047),
             c64(4.3611, 0.1907),
         ],
-        atol = 1.5e-3
+        0.0,
+        1.5e-3,
+        ("C", 5),
     );
 
     // vals1 = special.fresnel(szo)[0]

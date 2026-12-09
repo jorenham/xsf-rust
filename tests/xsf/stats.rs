@@ -129,7 +129,7 @@ fn test_stdtr() {
     ];
     for (i, &nu) in NU.iter().enumerate() {
         let p = X.map(|x| xsf::stdtr(nu, x));
-        xsref::np_assert_allclose!(p, P_REF[i], atol = 1e-15);
+        xsref::assert_close_atol(p, P_REF[i], 0.0, 1e-15, (nu, X));
     }
 }
 
@@ -580,11 +580,10 @@ fn test_ndtr_tails() {
         &[(-20.0, 2.753_624_118_606_233_7e-89), (-30.0, 4.906_713_927_148_187e-198)],
     );
     // subnormal, to a multiple of 2^-1074
-    let y = [-38.0, -38.4].map(xsf::ndtr);
-    xsref::np_assert_allclose!(&y, &[2.885_428_35e-316, 6.4e-323], atol = 5e-324);
+    let x = [-38.0, -38.4];
+    xsref::assert_close_atol(x.map(xsf::ndtr), [2.885_428_35e-316, 6.4e-323], 0.0, 5e-324, x);
     // ~0.50016 and ~0.419 times 2^-1074
-    assert_eq!(xsf::ndtr(-38.4854), DENORM_MIN);
-    assert_eq!(xsf::ndtr(-38.49), 0.0);
+    xsref::assert_cases(xsf::ndtr, 0.0, &[(-38.4854, DENORM_MIN), (-38.49, 0.0)]);
     xsref::assert_cases(xsf::log_ndtr, 1e-15, &[(30.0, -4.906_713_927_148_187e-198)]);
     xsref::assert_cases(owens_t, 1e-15, &[((30.0, 2.0), 2.453_356_963_574_093_6e-198)]);
 }
@@ -726,9 +725,7 @@ fn test_von_mises_cdf() {
         assert_eq!(xsf::von_mises_cdf(k, x), 0.0, "{k:?}, {x:?}");
     }
 
-    assert!(xsf::von_mises_cdf(-1.0, 0.5).is_nan());
-    assert!(xsf::von_mises_cdf(f64::NAN, -2.0).is_nan());
-    assert!(xsf::von_mises_cdf(f64::NAN, 2.0).is_nan());
+    xsref::assert_nan(von_mises_cdf, &[(-1.0, 0.5), (f64::NAN, -2.0), (f64::NAN, 2.0)]);
     assert_eq!(xsf::von_mises_cdf(1.0, f64::INFINITY), f64::INFINITY);
     // The reduced angle is 8, outside the upper-tail shortcut's domain.
     let x = f64::from_bits(0x4369_21fb_5444_2d2d);
@@ -766,8 +763,7 @@ fn test_geninvgauss() {
     assert_eq!(xsf::geninvgauss_logpdf(0.0, 0.5, 0.5), f64::NEG_INFINITY);
     assert_eq!(xsf::geninvgauss_pdf(0.0, 0.5, 0.5), 0.0);
     assert_eq!(xsf::geninvgauss_pdf(2e6, 50.0, 2.0), 0.0);
-    assert!(xsf::geninvgauss_logpdf(1.0, 0.5, 0.0).is_nan());
-    assert!(xsf::geninvgauss_logpdf(1.0, 0.5, -1.0).is_nan());
+    xsref::assert_nan(|b| xsf::geninvgauss_logpdf(1.0, 0.5, b), &[0.0, -1.0]);
     assert_eq!(xsf::geninvgauss_logpdf(f64::MIN_POSITIVE / 4.0, 0.5, 1.0), -(2.0_f64.powi(1023)));
 }
 
@@ -1507,7 +1503,7 @@ fn test_poisson_binom_smoke() {
         ],
     );
 
-    xsref::np_assert_allclose!([cdf[25], cdf[51]], [0.5, 1.0], atol = 1e-15);
+    xsref::assert_close_atol([cdf[25], cdf[51]], [0.5, 1.0], 0.0, 1e-15, [25, 51]);
 }
 
 #[test]
@@ -1565,7 +1561,7 @@ xsref::tests! {
 #[test]
 fn test_cdf_cvm_inf_smoke() {
     assert!(xsf::cdf_cvm_inf(f64::NAN).is_nan());
-    assert!(xsf::cdf_cvm_inf(-1.0).abs() <= f64::EPSILON);
+    xsref::assert_close_atol(xsf::cdf_cvm_inf(-1.0), 0.0, 0.0, f64::EPSILON, -1.0);
 
     // reference value from Arb (python-flint) and mpmath
     xsref::assert_cases(xsf::cdf_cvm_inf, 4e-15, &[(0.5, 0.960_166_782_434_392_4)]);
@@ -1593,8 +1589,8 @@ fn test_cdf_cvm_smoke() {
     let lower = 1.0 / (12.0 * f64::from(N));
     let upper = f64::from(N) / 3.0;
 
-    assert!(xsf::cdf_cvm(lower, N).abs() <= f64::EPSILON);
-    assert!((xsf::cdf_cvm(upper, N) - 1.0).abs() <= f64::EPSILON);
+    let x = [lower, upper];
+    xsref::assert_close_atol(x.map(|x| xsf::cdf_cvm(x, N)), [0.0, 1.0], 0.0, f64::EPSILON, (x, N));
 
     // reference value from mpmath (the series of Csorgo and Faraway (1996) summed to convergence)
     xsref::assert_cases(cdf_cvm, 4e-15, &[((0.5, N), 0.962_304_211_246_718_8)]);
@@ -1617,8 +1613,7 @@ fn test_cdf_cvm_finite_n() {
 
 #[test]
 fn test_cdf_cvm_nonfinite() {
-    assert_eq!(xsf::cdf_cvm_inf(f64::INFINITY), 1.0);
-    assert_eq!(xsf::cdf_cvm_inf(1e308), 1.0);
+    xsref::assert_cases(xsf::cdf_cvm_inf, 0.0, &[(f64::INFINITY, 1.0), (1e308, 1.0)]);
     for n in [-1, 10] {
         assert_eq!(xsf::cdf_cvm(f64::INFINITY, n), 1.0);
         assert!(xsf::cdf_cvm(f64::NAN, n).is_nan());
@@ -1626,8 +1621,7 @@ fn test_cdf_cvm_nonfinite() {
     assert_eq!(xsf::cdf_cvm(1e4, 1_000_000), 1.0);
     // around where `cdf_cvm_inf` reaches 1; mpmath gives 1 - 3e-18 and 1 - 9e-19
     xsref::assert_cases(cdf_cvm, 4e-15, &[((7.75, 10_000), 1.0)]);
-    assert_eq!(xsf::cdf_cvm(8.0, 10_000), 1.0);
-    assert_eq!(xsf::cdf_cvm(1e8, 1_000_000_000), 1.0);
+    xsref::assert_cases(cdf_cvm, 0.0, &[((8.0, 10_000), 1.0), ((1e8, 1_000_000_000), 1.0)]);
 }
 
 #[test]

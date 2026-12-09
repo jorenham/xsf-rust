@@ -2,7 +2,6 @@
 //! <https://github.com/scipy/scipy/blob/5a7df53/scipy/special/tests/test_spfun_stats.py>
 
 use core::f64::consts::PI;
-use xsref::np_assert_allclose;
 
 /// TestMultiGammaLn.test1
 #[test]
@@ -22,7 +21,6 @@ fn test_multigammaln_2() {
     // A test of the identity
     //     Gamma_2(a) = sqrt(pi) * Gamma(a) * Gamma(a - 0.5)
     let a = [2.5, 10.0];
-    let result = a.map(|a| xsf::multigammaln(a, 2));
     let expected = a.map(|a| PI.sqrt().ln() + xsf::gammaln(a) + xsf::gammaln(a - 0.5));
-    np_assert_allclose!(result, expected, atol = 1.5e-7, rtol = 0.0);
+    xsref::assert_close_atol(a.map(|a| xsf::multigammaln(a, 2)), expected, 0.0, 1.5e-7, (a, 2));
 }

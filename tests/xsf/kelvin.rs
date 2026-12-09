@@ -120,9 +120,10 @@ fn test_kelvin_zeros() {
         [2.66584, 7.17212, 11.63218, 16.08312, 20.53068],
         [4.93181, 9.40405, 13.85827, 18.30717, 22.75379],
     ];
-    for ((f, expected), all) in funcs.iter().zip(&zeros).zip(xsf::kelvin_zeros(5)) {
-        xsref::np_assert_allclose!(&f(5), expected, atol = 1.5e-4);
-        xsref::np_assert_allclose!(&all, expected, atol = 1.5e-4);
+    for (i, (f, all)) in funcs.into_iter().zip(xsf::kelvin_zeros(5)).enumerate() {
+        let expected = zeros[i];
+        xsref::assert_close_atol(f(5).try_into().unwrap(), expected, 0.0, 1.5e-4, (5, i));
+        xsref::assert_close_atol(all.try_into().unwrap(), expected, 0.0, 1.5e-4, (5, i));
     }
-    xsref::np_assert_allclose!(&xsf::beip_zeros(5), &zeros[5], atol = 1.5e-8);
+    xsref::assert_close_atol(xsf::beip_zeros(5).try_into().unwrap(), zeros[5], 0.0, 1.5e-8, 5);
 }
