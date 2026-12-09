@@ -2394,10 +2394,10 @@ fn test_hyppfq_continuation() {
     );
     // The tiny lower parameter is outside the Euler recurrence's safe range.
     assert_eq!(hyppfq([8.219, 8.2, 8.834], [1e-150, -6.885], -1.0), None);
-    // The geometric tail still exceeds the stopping threshold at the Euler work limit.
+    // At the Euler work limit, the final error check accepts the tail (Arb).
     let a = [2.9, 0.0013, 0.0527, 97.8, -0.452, -2.35];
     let b = [-0.284, -0.0504, -0.049, -6.23, 2.06];
-    assert_eq!(hyppfq(a, b, -1.0), None);
+    xsref::assert_cases(hyppfq_at, 1e-13, &[((&a[..], &b[..], -1.0), -32.128_086_374_212_98)]);
 }
 
 #[test]

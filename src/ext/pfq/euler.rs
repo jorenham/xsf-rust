@@ -90,8 +90,14 @@ fn sum<T: SeriesReal + Default>(
         let norm =
             state.iter().map(|d| d.size()).sum::<f64>() * (1.0 + b.len() as f64 * f64::EPSILON);
         norm.is_finite().then_some(())?;
-        let tail_tol = f64::EPSILON * sum.abs();
-        // The undivided norm is a cheap lower bound on the geometric tail.
+        // Sum until the tail is below rounding, but at the work limit let the final error
+        // check decide.
+        let tail_tol = if k + 1.0 < limit as f64 {
+            f64::EPSILON * sum.abs()
+        } else {
+            f64::INFINITY
+        };
+        // The undivided norm is a cheap lower bound on the geometric tail bound below.
         if k <= settled || norm > tail_tol {
             continue;
         }
