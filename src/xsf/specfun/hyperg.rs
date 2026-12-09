@@ -591,6 +591,60 @@ fn cchg_asymptotic_repair_im(a: Dd, b: Dd, z: C64, abs_w: f64, y: C64, err_y: f6
     (err_repaired <= HYP1F1_ASYMPTOTIC_TOL * magnitude).then_some(repaired)
 }
 
+/// `m ≈ M(a, b, z)`, with `Im` replaced by `Im z (a / b) F_1` (DLMF 13.3.15) for
+/// `F_k = M(a + k, b + k, Re z)` if the estimated relative error of `F_1` is within
+/// `HYP1F1_ASYMPTOTIC_TOL`, the omitted odd terms of the Taylor expansion about `Re z < 0` are
+/// below `eps / 5` of it, and `m.im` differs from it by more than twice `HYP1F1_ASYMPTOTIC_TOL`
+/// and one subnormal.
+pub(crate) fn hyp1f1_near_axis_im(a: f64, b: f64, z: C64, m: C64) -> C64 {
+    let (x, y) = (z.re, z.im);
+    // `cchg` evaluates the closed forms for a = 0, b and -1 directly.
+    if !(x < 0.0 && b > -1.0 && y != 0.0 && y.abs() <= SQRT_EPSILON && ![0.0, b, -1.0].contains(&a))
+    {
+        return m;
+    }
+    // |a + 1 + i| / (b + 1 + i) <= r for all i >= 0, as b + 1 > 0
+    let r = ((a.abs() + 1.0) / (b + 1.0)).max(1.0);
+    let ry2 = (r * y) * (r * y);
+    // (the bound on |F_k / F_1| below is at least 1, as |F_1| <= e^(x + ρ |x|) termwise)
+    if ry2 > f64::EPSILON {
+        return m;
+    }
+    // F_1 = M(a + 1, b + 1, x) = e^x M(c, b + 1, -x) (DLMF 13.2.39), with an error estimate
+    let (b1, c) = (Dd::new(b) + 1.0, Dd::new(b) - a);
+    let asymptotic = if -x < CCHG_ASYMPTOTIC_MIN_RADIUS {
+        None
+    } else {
+        cchg_asymptotic(Dd::new(a) + 1.0, b1, c64(x, 0.0), -x)
+    };
+    // (the series takes about -x terms)
+    let Some(f1) = asymptotic.map(|m1| m1.re).or_else(|| {
+        (x > GRADUAL_EXP_X0)
+            .then(|| chgm_series_dd(c, b1, -x, x))
+            .flatten()
+            .filter(|&(f1, err)| err <= HYP1F1_ASYMPTOTIC_TOL * f1.abs())
+            .map(|(f1, _)| f1)
+    }) else {
+        return m;
+    };
+    let c = c.hi;
+    // Bound |F_k / F_1| for k >= 1: by 1 if c > 0 (M(c, b + k, -x) has positive terms that
+    // decrease with k), else termwise by e^(x + ρ |x|) / |F_1| with ρ = max(1, |c| / (b + 1)).
+    let ratio = if c > 0.0 {
+        1.0
+    } else {
+        (x * (1.0 - (-c / (b + 1.0)).max(1.0))).exp() / f1.abs()
+    };
+    let im = y * (a / b * f1);
+    if ry2 * ratio <= f64::EPSILON
+        && (m.im - im).abs() > (2.0 * HYP1F1_ASYMPTOTIC_TOL * im.abs()).max(DENORM_MIN)
+    {
+        c64(m.re, im)
+    } else {
+        m
+    }
+}
+
 pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
     // ===================================================
     // Purpose: Compute confluent hypergeometric function
