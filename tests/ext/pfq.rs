@@ -402,9 +402,10 @@ fn test_hyp3f2_positive_at_one() {
         &[(([1.5, 2.5, 3.5], [0.5, 8.5], 1.0), 855_855.0 * PI / 32_768.0)],
     );
     // A tiny positive excess makes the tail bound too wide to certify.
+    // Thomae increases the excess for hyp3f2.
     let a = [3.224_388_537_437_811, 10.385_285_271_587_83, 6.986_213_275_602_182];
     let b = [2.652_215_882_748_146, 17.943_671_203_742_323];
-    assert!(hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0).is_nan());
+    xsref::assert_cases(hyp3f2_at, 1e-13, &[((a, b, 1.0), 159_337_211_800_435.78)]);
     xsref::assert_cases(hyppfq_at, 1e-13, &[((&a, &b, 1.0), 159_337_211_800_435.78)]);
 }
 
@@ -470,6 +471,16 @@ fn test_hyp3f2_thomae_at_one() {
     assert!(hyp3f2(a[0], a[1], a[2], b[0], b[1], above).is_nan());
     assert!(hyppfq(a, b, above).is_some_and(f64::is_nan));
     assert_eq!(hyppfq(a, b, below), None);
+
+    xsref::assert_nan(
+        hyp3f2_at,
+        &[
+            // Nonpositive new excess, a transformed Gamma pole, and a subnormal first term.
+            ([-0.125, -3.125, -5.875], [0.375, -0.75], 1.0),
+            ([3.5, 0.125, -11.25], [-1.25, 4.875], 1.0),
+            ([1.25, 1.125, -0.75], [1.625, DENORM_MIN], 1.0),
+        ],
+    );
 }
 
 #[test]
@@ -513,7 +524,7 @@ fn test_hyp3f2_positive_integer_shift_at_one() {
     xsref::assert_cases(hyp3f2_and_hyppfq, 1e-13, &[((a, b, 1.0), 3.410_937_780_168_550_5)]);
     // A difference that rounds to 4 but is not integral.
     let (a, b) = ([1.0, 0.75, 4.0], [2.0_f64.powi(-55), 10.0]);
-    xsref::assert_nan(hyp3f2_at, &[(a, b, 1.0)]);
+    xsref::assert_cases(hyp3f2_at, 1e-13, &[((a, b, 1.0), 3.918_615_005_147_226e16)]);
     xsref::assert_cases(hyppfq_at, 1e-13, &[((&a, &b, 1.0), 3.918_615_005_147_226e16)]);
     let (a, b) = ([1.0, 3.25, 58.0], [2.0, 100.0]);
     xsref::assert_nan(hyp3f2_at, &[(a, b, 1.0)]);
@@ -2491,6 +2502,15 @@ fn test_hyppfq_at_one() {
             ((&[-72.5, -74.5, -11.5], &[4.0, 1.125], 1.0), 3.286_446_952_758_461_4e28),
             // Each partial sum is finite, but summing their unscaled magnitudes overflows.
             ((&[0.375, -2.14, -3.15, -7.12], &[2.0, 2.1, 1e-306], 1.0), 3.715_054_504_387_745e305),
+        ],
+    );
+    // Arb references for the two 3F2 cancellation cases in #3527.
+    xsref::assert_cases(
+        hyp3f2_and_hyppfq,
+        5e-5,
+        &[
+            (([-37.61, 23.01, -1.464], [0.06525, -9.23], 1.0), 13_518.023_231_573_253),
+            (([2.524, 0.6235, -41.79], [-0.06596, 2.65], 1.0), 0.391_807_082_610_467_2),
         ],
     );
     // Rescaled ratios can underflow on the first step, too. The paired bound includes n!.

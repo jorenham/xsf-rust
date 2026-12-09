@@ -231,17 +231,22 @@ fn pfq_products<T: SeriesReal>(a: &[f64], b: &[f64], n: f64) -> [T; 2] {
 /// `t_{n+1} / (z t_n)` for any parameters and `n`, as a mantissa and an `i64` exponent, so that
 /// no partial product over- or underflows
 pub(super) fn pfq_frexp_ratio<T: SeriesReal>(a: &[f64], b: &[f64], n: f64) -> (T, i64) {
-    let product = |params: &[f64], init: (T, i64)| {
-        let times = |(m, e): (T, i64), &v: &f64| {
-            let (vm, ve) = (T::from_f64(v) + n).frexp();
-            let (m, me) = (m * vm).frexp();
-            (m, e + i64::from(ve) + i64::from(me))
-        };
-        params.iter().fold(init, times)
+    pfq_frexp_ratio_of(a.iter().copied().map(T::from_f64), b.iter().copied().map(T::from_f64), n)
+}
+
+fn pfq_frexp_ratio_of<T: SeriesReal>(
+    a: impl IntoIterator<Item = T>,
+    b: impl IntoIterator<Item = T>,
+    n: f64,
+) -> (T, i64) {
+    let times = |(m, e): (T, i64), v: T| {
+        let (vm, ve) = (v + n).frexp();
+        let (m, me) = (m * vm).frexp();
+        (m, e + i64::from(ve) + i64::from(me))
     };
     let (fm, fe) = (T::from_f64(1.0) + n).frexp();
-    let ((num, ne), (den, de)) =
-        (product(a, (T::from_f64(1.0), 0)), product(b, (fm, i64::from(fe))));
+    let (num, ne) = a.into_iter().fold((T::from_f64(1.0), 0), times);
+    let (den, de) = b.into_iter().fold((fm, i64::from(fe)), times);
     (num / den, ne - de)
 }
 
@@ -446,24 +451,24 @@ pub(super) fn pfq_series_long(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> 
 const ENDPOINT_ORDER: usize = f64::MANTISSA_DIGITS.div_ceil(N.ilog2()) as usize;
 
 #[inline]
-fn endpoint_coefficients(a: &[f64], b: &[f64]) -> (f64, [f64; ENDPOINT_ORDER + 1]) {
+fn endpoint_coefficients<T: SeriesReal>(a: &[T], b: &[T]) -> (f64, [f64; ENDPOINT_ORDER + 1]) {
     // Build Norlund's coefficients and their total shift.
-    let mut s = 0.0;
-    let mut c = [0.0; ENDPOINT_ORDER + 1];
-    c[0] = 1.0;
-    for (&x, y) in zip(a, b.iter().copied().chain(once(1.0))) {
+    let mut s = T::from_f64(0.0);
+    let mut c = [s; ENDPOINT_ORDER + 1];
+    c[0] = T::from_f64(1.0);
+    for (&x, y) in zip(a, b.iter().copied().chain(once(c[0]))) {
         let shift = y - x;
         for i in (0..ENDPOINT_ORDER).rev() {
             let mut v = c[i];
             for (j, u) in c.iter_mut().enumerate().skip(i + 1) {
                 let k = (j - i) as f64;
-                v *= (shift + (k - 1.0)) * (s - x + (j - 1) as f64) / k;
-                *u += v;
+                v = v * ((shift + (k - 1.0)) * (s - x + (j - 1) as f64) / T::from_f64(k));
+                *u = *u + v;
             }
         }
-        s += shift;
+        s = s + shift;
     }
-    (s, c)
+    (s.to_f64(), c.map(T::to_f64))
 }
 
 #[inline]
@@ -516,7 +521,16 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let start = a.iter().chain(b).fold(start, |v, x| v + x * x);
     let exponent = super::sum_dd(b) - super::sum_dd(a) + 1.0;
     if z == 1.0 {
-        return pfq_endpoint_at_one(a, b, s, &c, start, (exponent - 1.0).hi);
+        let checked = pfq_extreme(a, b);
+        return pfq_endpoint_at_one(a, b, s, &c, start, (exponent - 1.0).hi, |k, term| {
+            let ratio = pfq_ratio::<Dd>(a, b, k, checked);
+            // A nonnormal ratio can yield infinity even when the rescaled term underflows.
+            Some(if is_normal(ratio) {
+                term * ratio
+            } else {
+                pfq_scaled_term(a, b, k, 1.0, term)
+            })
+        });
     }
     (2.0 * start <= f64::from(LAST_PREFIX)).then_some(())?;
 
@@ -550,6 +564,18 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     None
 }
 
+pub(super) fn pfq_endpoint_at_one_dd(a: [Dd; 3], b: [Dd; 2], gap: f64) -> Option<Estimate> {
+    let (ah, bh) = (a.map(f64::from), b.map(f64::from));
+    let start = ah.iter().chain(&bh).fold(1.0, |v, x| v + x * x);
+    let (s, c) = endpoint_coefficients(&a, &b);
+    pfq_endpoint_at_one(&ah, &bh, s, &c, start, gap, |k, term| {
+        let (ratio, e) = pfq_frexp_ratio_of(a, b, k);
+        let next = ldexp_i64(term * ratio, e);
+        // The underflow bound for binary64 parameters uses their exact sorted order.
+        is_normal(next).then_some(next)
+    })
+}
+
 #[cold]
 #[inline(never)]
 fn pfq_endpoint_at_one(
@@ -559,6 +585,7 @@ fn pfq_endpoint_at_one(
     c: &[f64; ENDPOINT_ORDER + 1],
     start: f64,
     gap: f64,
+    next_term: impl Fn(f64, Dd) -> Option<Dd>,
 ) -> Option<Estimate> {
     // Empirical work cap for the longer dyadic prefixes at unity.
     const LAST_PREFIX: u32 = 1 << 16;
@@ -567,7 +594,6 @@ fn pfq_endpoint_at_one(
     let drift = (a.len() + b.len() + 2) as f64 * Dd::EPSILON * (size + 1.0);
     (2.0 * start <= f64::from(LAST_PREFIX) && gap > drift).then_some(())?;
 
-    let checked = pfq_extreme(a, b);
     let ratio_eps = pfq_ratio_roundings(a, b) * Dd::EPSILON;
     let (mut sum, mut term) = (Dd::ZERO, Dd::ONE);
     let mut prefix_rounding = 0.0;
@@ -577,13 +603,7 @@ fn pfq_endpoint_at_one(
         sum = sum + term;
         // The k ratios in t_k add k * roundings * eps |t_k|, and each addition 4 eps |s_k|.
         prefix_rounding += (k * ratio_eps) * term.hi.abs() + (4.0 * Dd::EPSILON) * sum.hi.abs();
-        let ratio = pfq_ratio::<Dd>(a, b, k, checked);
-        // A nonnormal ratio can yield infinity even when the rescaled term underflows.
-        let next = if is_normal(ratio) {
-            term * ratio
-        } else {
-            pfq_scaled_term(a, b, k, 1.0, term)
-        };
+        let next = next_term(k, term)?;
         if !is_normal(next) {
             let n = f64::from(n);
             (next.hi.abs() < Dd::MIN_POSITIVE && n > pfq_settled(a, b)).then_some(())?;
