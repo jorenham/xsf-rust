@@ -3976,6 +3976,9 @@ fn scaled_inverse_sum(a: f64, b: f64, c: f64, z: C64, loss: [f64; 2]) -> Option<
     let w = inverse_argument(Dd::new(z.re), z.im);
     let unscaled = w.0.ldexp(w.1);
     let wh = C64::from(unscaled);
+    // Unlike in xsf, also take Pfaff's transformations (DLMF 15.8.1) in
+    // w / (w - 1) = 1 / (1 - z), where they converge.
+    let u = ((1.0 - z).norm() > 1.0).then(|| inverse_argument(Dd::ONE - z.re, -z.im));
     let part = |p: Dd, q: Dd| {
         let gamma = fold_exp(mul_gamma_ratio([c, q - p], [q, c - p], || Scaled::new(1.0, 0, 0.0))?);
         // Unlike in xsf, exact half-integral phases have a zero component on the cut.
@@ -4011,9 +4014,14 @@ fn scaled_inverse_sum(a: f64, b: f64, c: f64, z: C64, loss: [f64; 2]) -> Option<
             true,
         )
         .map(|s| (s.value, s.error, seed.exponent));
+        let pfaff = u.map(|u| {
+            [([p, c - q, lower], -p), ([1.0 - q, upper, lower], -upper)]
+                .map(|(params, d)| inverse_series(params, u, transformed(d), power_error))
+        });
         // Take the double-double form with the smallest absolute error.
         let dd = [direct, euler]
             .into_iter()
+            .chain(pfaff.into_iter().flatten())
             .flatten()
             .min_by(|x, y| x.1.total_cmp(&ldexp_sat(y.1, y.2 - x.2)));
         Some([dd, forms])
