@@ -979,6 +979,7 @@ mod tests {
         // Arb at the exact inputs, split into a binary64 value and its residual.
         let (hi, lo) = (3.286_446_952_758_461_4e28, -1.292_769_625_118_631_1e12);
         let actual = ((y - hi) - lo).abs() / y.abs();
+        // The estimate bounds the error without being more than 1e3 times too loose.
         assert!((actual..=1e3 * actual).contains(&err), "{err} vs {actual}");
     }
 
