@@ -2,7 +2,7 @@
 //! (scipy/xsf@da3630b).
 
 use core::cell::LazyCell;
-use core::f64::consts::{FRAC_PI_2, LN_2, PI};
+use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2, PI};
 use core::ops::{Add, ControlFlow, Div, Mul};
 
 use super::hyp1f1_recurrence::{
@@ -791,21 +791,29 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 let p1 = (cg2 - cg3).exp() * z.powf(-a) * cfac;
                 let p2 = (cg2 - cg1 + z).exp() * z.powf(a - b);
                 chg = p1 * cs1 + p2 * cs2;
-                // Unlike in xsf, near the lower limit of the asymptotic expansion retry the
-                // defining series when the weighted first omitted terms are appreciable.
-                if original_a > 0.0
-                    && original_a < b
-                    && r < CCHG_ASYMPTOTIC_MIN_RADIUS
-                    && b >= f64::MIN_POSITIVE / EPSILON_SQ
-                {
-                    let omitted1 = (p1 * cr1).norm() * ((a + 8.0) * (a - b + 9.0)).abs();
-                    let omitted2 = (p2 * cr2).norm() * ((b - a + 8.0) * (9.0 - a)).abs();
-                    let scale = if y == 0.0 {
-                        chg.re.abs()
-                    } else {
-                        chg.re.abs().min(chg.im.abs())
-                    };
-                    retry_series |= !(omitted1 + omitted2 <= 9.0 * r * f64::EPSILON * scale);
+                if original_a > 0.0 && original_a < b && b >= f64::MIN_POSITIVE / EPSILON_SQ {
+                    let omitted = (p1 * cr1).norm() * ((a + 8.0) * (a - b + 9.0)).abs()
+                        + (p2 * cr2).norm() * ((b - a + 8.0) * (9.0 - a)).abs();
+                    if r < CCHG_ASYMPTOTIC_MIN_RADIUS {
+                        // Unlike in xsf, near the lower limit of the asymptotic expansion retry
+                        // the defining series when the weighted first omitted terms are
+                        // appreciable.
+                        let scale = if y == 0.0 {
+                            chg.re.abs()
+                        } else {
+                            chg.re.abs().min(chg.im.abs())
+                        };
+                        retry_series |= !(omitted <= 9.0 * r * f64::EPSILON * scale);
+                    } else if reflected && nl == 0 && !(band && laguerre) {
+                        // Unlike in xsf, beyond it (and outside the band, retried below) use the
+                        // Taylor series about Re z where it is provably more accurate.
+                        let tol = omitted / (9.0 * r);
+                        if let Some(s) = cchg_im_taylor(original_a, b, original_z, tol, chg)
+                            && s.is_finite()
+                        {
+                            return s;
+                        }
+                    }
                 }
             }
             if n == 0 {
@@ -1477,6 +1485,73 @@ impl Term for Dd {
     fn add_to(self, sum: &mut Self, _: &mut Self) {
         *sum = *sum + self;
     }
+}
+
+/// `M(a, b, z)` by Taylor expansion about `Re z`, in each component where it is provably closer
+/// than `chg e^z`.
+fn cchg_im_taylor(a: f64, b: f64, z: C64, tol: f64, chg: C64) -> Option<C64> {
+    const U: f64 = MACHEP;
+    // `e^-x Σ_k (i Im z)^k (a)_k / (k! (b)_k) F_k` with `x = -Re z` and `F_k = M(b - a, b + k, x)`
+    // (DLMF 13.3.16, 13.2.39). The terms of `F_k`, decreasing in `k`, and of their recurrence
+    // are positive.
+    let (x, y, c) = (-z.re, z.im, b - a);
+    // (8 roundings per series term, 9 per recurrence step, and 7 for the sums, tails and scaling)
+    let delta = |n: f64, k: f64| (8.0 * n + 9.0 * k + 7.0) * U;
+    // Skip unless the bound with 2x series terms can be below the estimated error `tol` of `chg`
+    // for a component of at least `|chg| / sqrt(2)` (both before scaling by `e^z`).
+    if !(x <= MAXLOG && tol >= delta(2.0 * x, 1.0) * chg.norm() * FRAC_1_SQRT_2) {
+        return None;
+    }
+    // Stop where the next term is below about `U` times the first odd one (a heuristic, as the
+    // error bound below includes the tail).
+    let (mut order, mut next) = (0, 1.0_f64);
+    while next.abs() > U {
+        order += 1;
+        if order > CCHG_TRIAL_TERMS {
+            return None;
+        }
+        next *= y * kummer_term(1.0, a, b, order + 1);
+    }
+    let last = f64::from(order);
+    // `F_K+1` and `F_K - F_K+1 = Σ n t_n / (b + K)` from its terms `t_n`. From `n = 2x` on the
+    // term ratios are below 1/2, so the tails are at most `t_n` and `n t_n`.
+    let (mut t, mut f_next, mut sum_nt, mut n) = (1.0, 1.0, 0.0, 0.0);
+    while n < 2.0 * x || n * t > U * sum_nt {
+        t *= (c + n) * x / ((b + (last + 1.0) + n) * (n + 1.0));
+        n += 1.0;
+        f_next += t;
+        sum_nt += n * t;
+    }
+    let mut e = sum_nt / (b + last);
+    let mut f = f_next + e;
+    // the omitted terms, with ratios below `|Im z| / (K + 2)`
+    let q = y.abs() / (last + 2.0);
+    let mut tail = y.abs() * kummer_term(f_next, a, b, order + 1) / (1.0 - q);
+    // (with `Im z` factored out of the odd terms so that they underflow only with the result)
+    let y2 = y * y;
+    let (mut re, mut im, mut mass_re, mut mass_im) = (f, 0.0, f, 0.0);
+    for k in (0..order).rev() {
+        let w = kummer_term(1.0, a, b, k + 1);
+        let k = f64::from(k);
+        // DLMF 13.3.2 for `E_k = F_k - F_k+1`
+        e = x / (b + k) * (e + c / (b + (k + 1.0)) * f_next);
+        f_next = f;
+        f += e;
+        (re, im) = (f - w * (y2 * im), w * re);
+        (mass_re, mass_im) = (f + w * (y2 * mass_im), w * mass_re);
+        tail *= y.abs() * w;
+    }
+    // Take a component only if its error bound is below half its distance from `legacy`.
+    let (scale, legacy) = (z.re.exp(), chg * z.exp());
+    let pick = |sum: f64, mass: f64, legacy: f64| {
+        let (sum, error) = (sum * scale, (delta(n, last) * mass + tail) * scale);
+        if q < 1.0 && 2.0 * error < (sum - legacy).abs() {
+            sum
+        } else {
+            legacy
+        }
+    };
+    Some(c64(pick(re, mass_re, legacy.re), pick(y * im, y.abs() * mass_im, legacy.im)))
 }
 
 /// DLMF 13.2.2 for 0 < a < b. Factor a/b out of the nonconstant terms, and Im z out
