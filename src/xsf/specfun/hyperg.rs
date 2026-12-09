@@ -780,6 +780,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             a -= f64::from(la.wrapping_add(1));
         }
         // ns = 0;  (dead store)
+        // the sum of |crg|
+        let mut rs = 1.0;
         for n in 0..=nl {
             if a0 >= 2.0 {
                 a += 1.0;
@@ -795,8 +797,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 // if the sum doesn't end, or if the later terms are below its rounding error.
                 let mut early = None;
                 let mut ended = false;
-                // the sum of |crg|
-                let mut rs = 1.0;
+                rs = 1.0;
                 for j in 1..=CCHG_SEED_TERMS {
                     crg = kummer_term(crg, a, b, j) * z;
                     chg += crg;
@@ -892,12 +893,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                     chg = s;
                 },
                 _ => {
-                    for _i in 1..la {
-                        chg = ((2.0 * a - b + z) * cy1 + (b - a) * cy0) / a;
-                        cy0 = cy1;
-                        cy1 = chg;
-                        a += 1.0;
-                    }
+                    chg = cchg_forward_a(a, b, z, cy0, cy1, la);
                     // Unlike in xsf (scipy/scipy#5349), the series (DLMF 13.2.2) replaces the
                     // forward recurrence in a above if they differ by more than twice the
                     // series' error bound.
@@ -910,7 +906,29 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             }
         }
         if reflected {
-            chg *= (-z).exp();
+            let scale = (-z).exp();
+            let error = f64::EPSILON * rs * scale.norm();
+            let cancellation = rs / chg.l1_norm();
+            chg *= scale;
+            // Unlike in xsf, if the series cancels by more than `CCHG_CANCELLATION_LIMIT` per
+            // step, retry with the forward recurrence in a (DLMF 13.3.1) from just below `a_c`,
+            // and use it if it is finite and within twice the series' rounding error estimate,
+            // or if the series is NaN.
+            if a < 0.0 {
+                // the smallest a from which M(a, b, -r) is not a recessive solution of DLMF 13.3.1
+                let a_c = (b + r) / 2.0 * ((b + r) / (2.0 * r)).min(1.0);
+                let steps = ((original_a - a_c).ceil() + 1.0).min(original_a.floor());
+                if (2.0..=f64::from(MAX_TERMS)).contains(&steps)
+                    && !(cancellation <= CCHG_CANCELLATION_LIMIT * steps)
+                {
+                    let a = original_a - steps;
+                    let [y0, y1] = [a, a + 1.0].map(|a| cchg(a, b, original_z));
+                    let s = cchg_forward_a(a + 1.0, b, original_z, y0, y1, steps as i32);
+                    if s.is_finite() && !((s - chg).norm() > 2.0 * error) {
+                        chg = s;
+                    }
+                }
+            }
         }
         // Unlike in xsf, use the negative-b series if the recurrence disagrees or is nonfinite.
         if let Some((sum, _)) = neg_b_series.filter(|&(sum, err)| {
@@ -948,6 +966,15 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
     // a = a1;
     // z = z0;
     chg
+}
+
+/// `M(a + n - 1, b, z)` from `y0 = M(a - 1, b, z)` and `y1 = M(a, b, z)` by DLMF 13.3.1
+fn cchg_forward_a(mut a: f64, b: f64, z: C64, mut y0: C64, mut y1: C64, n: i32) -> C64 {
+    for _ in 1..n {
+        (y0, y1) = (y1, ((2.0 * a - b + z) * y1 + (b - a) * y0) / a);
+        a += 1.0;
+    }
+    y1
 }
 
 #[derive(Clone, Copy, Default)]
