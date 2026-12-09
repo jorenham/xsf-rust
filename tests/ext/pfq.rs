@@ -2398,6 +2398,8 @@ fn test_hyppfq_continuation() {
     let a = [2.9, 0.0013, 0.0527, 97.8, -0.452, -2.35];
     let b = [-0.284, -0.0504, -0.049, -6.23, 2.06];
     xsref::assert_cases(hyppfq_at, 1e-13, &[((&a[..], &b[..], -1.0), -32.128_086_374_212_98)]);
+    // At the Euler work limit, the geometric tail ratio is still above one.
+    assert_eq!(hyppfq([1.0; 3], [-10.5; 2], -100.0), None);
 }
 
 #[test]
