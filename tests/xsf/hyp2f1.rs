@@ -6775,6 +6775,7 @@ fn test_hyp2f1_c64_inverse_lossy() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one row per reference")]
 fn test_hyp2f1_c64_inverse_large_upper() {
     // Arb at the binary64 inputs (#3525). Euler removes cancellation past the lower pole.
     let retries = [
@@ -6848,6 +6849,15 @@ fn test_hyp2f1_c64_inverse_large_upper() {
             (9.431, 965.1, -9.52, c64(3.0, 0.01)),
             [7.423_248_731_045_261e-24, 2.931_752_944_301_911e-23],
         ),
+        // The double-double 1/z series.
+        (
+            (-4.835, -978.1, 1188.0, c64(2.0, 0.1)),
+            [108.874_299_678_286_92, 16.466_608_858_147_836],
+        ),
+        (
+            (821.2, -213.5, -0.4875, c64(1.572, -1.43)),
+            [-1.681_707_923_188_665_4e294, -2.221_856_469_549_381e294],
+        ),
     ];
     // Normwise, where one part is small next to the other
     let normwise = [
@@ -6872,5 +6882,14 @@ fn test_hyp2f1_c64_inverse_large_upper() {
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 2e-12, &normwise);
         xsref::assert_cases(swapped(f), 2e-12, &normwise);
+    }
+    // The imaginary part underflows to zeros of opposite signs on the lips of the cut.
+    let lips = [
+        ((-710.6, -535.5, 262.9, c64(2.885, 0.0)), [f64::INFINITY, -0.0]),
+        ((-710.6, -535.5, 262.9, c64(2.885, -0.0)), [f64::INFINITY, 0.0]),
+    ];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_cases(f, 0.0, &lips);
+        xsref::assert_cases(swapped(f), 0.0, &lips);
     }
 }
