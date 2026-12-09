@@ -107,11 +107,31 @@ fn near_pole(c: f64) -> bool {
     c < 0.0 && c != c.round() && near(c, c.round())
 }
 
+/// Whether the potential roundoff in `c` exceeds `HYP2F1_ETHRESH` times its distance to an integer
+fn roundoff_near_int(c: f64) -> bool {
+    (c - c.round()).abs() * HYP2F1_ETHRESH < c.abs() * f64::EPSILON
+}
+
+/// A routing heuristic for the near-pole series: `near_pole`, or a non-integer `c` in
+/// [-`HYP2F1_RECUR_MIN`, 0) with `roundoff_near_int`, where `c - a` or `c - b` rounds by more than
+/// `HYP2F1_ETHRESH` times its own distance to an integer.
+fn near_pole_below_cut(a: f64, b: f64, c: f64) -> bool {
+    let rounds = |t: f64| {
+        let (d, e) = two_sum(c, -t);
+        e.abs() > HYP2F1_ETHRESH * (d - d.round()).abs()
+    };
+    near_pole(c)
+        || (-HYP2F1_RECUR_MIN..0.0).contains(&c)
+            && c != c.round()
+            && roundoff_near_int(c)
+            && (rounds(a) || rounds(b))
+}
+
 /// The series of the Pfaff transformations (DLMF 15.8.1) in `x / (x - 1)`, by `hys2f1_min`, with
 /// the smaller error estimate, times its power of `1 - x`
 fn hys2f1_pfaff(a: f64, b: f64, c: f64, x: f64) -> (f64, f64) {
     let w = x / (x - 1.0);
-    let near_pole = near_pole(c);
+    let near_pole = near_pole_below_cut(a, b, c);
     let pfaff = |u: f64, v: f64| {
         let d = c - v;
         let e = if near_pole { two_sum(c, -v).1 } else { 0.0 };
@@ -142,8 +162,8 @@ fn hys2f1_pfaff(a: f64, b: f64, c: f64, x: f64) -> (f64, f64) {
     if !near_pole {
         return ((1.0 - x).powf(-p) * y, err);
     }
-    // Unlike in xsf, for c `near_pole`, take the power factor by `pow_1mx`, as `1 - x` can round,
-    // and split it if it isn't normal, as the product can still be (as in `hyp2f1_euler`)
+    // Unlike in xsf, if `near_pole_below_cut`, take the power factor by `pow_1mx`, as `1 - x` can
+    // round, and split it if it isn't normal, as the product can still be (as in `hyp2f1_euler`)
     let f = pow_1mx(x, -p);
     if f.is_normal() {
         (f * y, err)
@@ -1521,9 +1541,8 @@ fn hyp2f1_euler(
     // if either rounds, which can then dominate the error of `y`, or if `y` isn't finite (as
     // above for a tiny `c`). Its steps aren't symmetric under this transformation, so they
     // can be accurate where those for `F(a, b; c; x)` aren't.
-    let dist = (c - c.round()).abs();
     let sensitive =
-        c < 0.0 && dist <= HYP2F1_EULER_NEAR_POLE && dist * HYP2F1_ETHRESH < c.abs() * f64::EPSILON;
+        c < 0.0 && (c - c.round()).abs() <= HYP2F1_EULER_NEAR_POLE && roundoff_near_int(c);
     let rounds = || [a, b].into_iter().any(|t| two_sum(c, -t).1 != 0.0);
     if saved.is_some()
         && x < -1.0
@@ -1935,11 +1954,6 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         return f64::INFINITY * if pole { 1.0 } else { sign }; // goto hypdiv
     }
 
-    // Unlike in xsf, for c `near_pole`, sum the power series (or for x < 0 that of the Pfaff
-    // transformations, as it can stop early), or if inaccurate the retries in this branch, else
-    // NaN: at c = -n + e its terms can jump by about `1 / e` at the term n + 1, which the paths
-    // below miss. Not if a or b is an integer that terminates it before that term, nor if
-    // x / (x - 1) rounds to 1 or exceeds it (x >= 1).
     let ic = c.round(); /* nearest integer to c */
     // (whether a or b is an exact nonpositive integer above `ic`)
     let terminates_before_pole = || is_nonpos_int(a) && ia > ic || is_nonpos_int(b) && ib > ic;
@@ -1964,7 +1978,12 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
             .or_else(|| accurate(hyp2f1_recur_impl(a, b, c, x, outer)))
             .map_or_else(|| hypok(a, b, c, x, false, saved, neg), |(y, _)| y);
     }
-    if c_near_pole && !terminates_before_pole() && x / (x - 1.0) < 1.0 {
+    // Unlike in xsf, if `near_pole_below_cut`, sum the power series (or for x < 0 that of the
+    // Pfaff transformations, as it can stop early), or if inaccurate the retries in this branch,
+    // else NaN for c `near_pole`: at c = -n + e its terms can jump by about `1 / e` at the term
+    // n + 1, which the paths below miss. Not if a or b is an integer that terminates it before
+    // that term, nor if x / (x - 1) rounds to 1 or exceeds it (x >= 1).
+    if near_pole_below_cut(a, b, c) && !terminates_before_pole() && x / (x - 1.0) < 1.0 {
         let (y, err) = if x > 0.0 {
             hys2f1_min(a, b, c, x)
         } else {
@@ -1973,52 +1992,58 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         if err < HYP2F1_ETHRESH {
             return y;
         }
-        // Unlike in xsf, also try the power series if `hys2f1_min` skips it, as a or b is near a
-        // non-positive integer.
-        if x > 0.0 && (neg_int_a || neg_int_b) {
-            let (y, loss, _) = hys2f1_series(a, b, c, x);
-            if loss < HYP2F1_ETHRESH {
-                return y;
+        let retry = || {
+            // Unlike in xsf, also try the power series if `hys2f1_min` skips it, as a or b is near
+            // a non-positive integer.
+            if x > 0.0 && (neg_int_a || neg_int_b) {
+                let (y, loss, _) = hys2f1_series(a, b, c, x);
+                if loss < HYP2F1_ETHRESH {
+                    return y;
+                }
             }
-        }
-        // Unlike in xsf, retry the connection when a near-pole series fails near d = -1.
-        let rounded_upper = neg_int_a && a != ia || neg_int_b && b != ib;
-        if outer
-            && rounded_upper
-            && (x > HYP2F1_RECUR_NEAR1 || x < -2.0)
-            && ((Dd::new(c) - a - b) + 1.0).hi.abs() <= HYP2F1_EPS
-        {
-            return try_reciprocal_recur(a, b, c, x).unwrap_or(f64::NAN);
-        }
-        // Unlike in xsf, retry the exact terminating polynomial in double-double.
-        // Bound each sum by the power-series term limit.
-        let short = |p, ip| p == ip && (-(HYP2F1_MAXITER as f64)..0.0).contains(&p);
-        if outer && (short(a, ia) || short(b, ib)) {
-            return hypok_polynomial(a, b, c, x, f64::NAN, neg).unwrap_or(f64::NAN);
-        }
-        // Unlike in xsf, retry a failed near-pole series with the 1 - x or 1/x connection.
-        // Their series (DLMF 15.8.4, 15.8.2) don't have the lower parameter c. Only if a, b,
-        // c - a and c - b aren't near non-positive integers, and NaN unless the result is normal,
-        // as their gamma functions can over- or underflow.
-        if [a, b, c - a, c - b].into_iter().any(near_neg_int) {
-            return f64::NAN;
-        }
-        let normal = |y: f64| if y.is_normal() { y } else { f64::NAN };
-        if x > HYP2F1_RECUR_NEAR1 {
-            let (y, _, err) = hyt2f1(a, b, c, x);
-            // (and unless its error estimate leaves at least half of the digits)
-            if err <= f64::EPSILON.sqrt() {
-                return normal(y);
+            // Unlike in xsf, retry the connection when a near-pole series fails near d = -1.
+            let rounded_upper = neg_int_a && a != ia || neg_int_b && b != ib;
+            if outer
+                && rounded_upper
+                && (x > HYP2F1_RECUR_NEAR1 || x < -2.0)
+                && ((Dd::new(c) - a - b) + 1.0).hi.abs() <= HYP2F1_EPS
+            {
+                return try_reciprocal_recur(a, b, c, x).unwrap_or(f64::NAN);
             }
-        }
-        if x < -1.0 {
-            let e = b - a;
-            if (e - e.round()).abs() > HYP2F1_EPS {
-                return normal(hyp2f1_reciprocal(a, b, c, x, call, saved));
+            // Unlike in xsf, retry the exact terminating polynomial in double-double.
+            // Bound each sum by the power-series term limit.
+            let short = |p, ip| p == ip && (-(HYP2F1_MAXITER as f64)..0.0).contains(&p);
+            if outer && (short(a, ia) || short(b, ib)) {
+                return hypok_polynomial(a, b, c, x, f64::NAN, neg).unwrap_or(f64::NAN);
             }
+            // Unlike in xsf, retry a failed near-pole series with the 1 - x or 1/x connection.
+            // Their series (DLMF 15.8.4, 15.8.2) don't have the lower parameter c. Only if a, b,
+            // c - a and c - b aren't near non-positive integers, and NaN unless the result is
+            // normal, as their gamma functions can over- or underflow.
+            if [a, b, c - a, c - b].into_iter().any(near_neg_int) {
+                return f64::NAN;
+            }
+            let normal = |y: f64| if y.is_normal() { y } else { f64::NAN };
+            if x > HYP2F1_RECUR_NEAR1 {
+                let (y, _, err) = hyt2f1(a, b, c, x);
+                // (and unless its error estimate leaves at least half of the digits)
+                if err <= f64::EPSILON.sqrt() {
+                    return normal(y);
+                }
+            }
+            if x < -1.0 {
+                let e = b - a;
+                if (e - e.round()).abs() > HYP2F1_EPS {
+                    return normal(hyp2f1_reciprocal(a, b, c, x, call, saved));
+                }
+            }
+            // Else NaN unless the checked `hyp2f1_recur` solver succeeds.
+            try_reciprocal_recur(a, b, c, x).map_or(f64::NAN, normal)
+        };
+        let y = retry();
+        if c_near_pole || !y.is_nan() {
+            return y;
         }
-        // Else NaN unless the checked `hyp2f1_recur` solver succeeds.
-        return try_reciprocal_recur(a, b, c, x).map_or(f64::NAN, normal);
     }
 
     if outer
