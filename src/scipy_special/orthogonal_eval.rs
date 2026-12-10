@@ -1554,14 +1554,15 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
         // `alpha > -1`, without the rounding of `n + alpha` in `jacobi_binom`, which costs up to
         // about `ln(n) ulp(n)` (relative), e.g. for the weights of `roots_jacobi`.
         let mut binom = alpha + 1.0;
-        // Unlike in xsf, take the first step from the terms of DLMF 18.5.7 where the recurrence
-        // cancels it.
+        // Unlike in xsf, take p_2 from DLMF 18.5.7 where the first step of the recurrence cancels.
         let first = if first_step_cancels(alpha, beta) {
             let h = xm1.clone() * 0.5;
-            d = h.clone()
-                * ((ab2 + 2.0) / (alpha + 1.0))
-                * (h * ((ab2 + 1.0) / (alpha + 2.0)) + 1.0);
-            p = p + d.clone();
+            let p2 = h.clone()
+                * ((ab2 + 1.0) / (alpha + 1.0))
+                * (h * ((ab2 + 2.0) / (alpha + 2.0)) + 2.0)
+                + 1.0;
+            d = p2.clone() - p;
+            p = p2;
             binom *= 0.5 * (alpha + 2.0);
             1
         } else {
@@ -1592,7 +1593,7 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
 }
 
 /// Whether the first step of the recurrence of `eval_jacobi_l` cancels, by a factor of about
-/// 1 / |α + β + 2| where α + 1 and β + 1 have opposite signs
+/// 1 / |α + β + 2| where α + 1 and β + 1 have opposite signs (at most 3 for |α + β + 2| ≥ 1)
 #[inline]
 fn first_step_cancels(alpha: f64, beta: f64) -> bool {
     (alpha < -1.0) != (beta < -1.0) && ((alpha + 1.0) + (beta + 1.0)).abs() < 1.0
@@ -1687,11 +1688,12 @@ fn eval_jacobi_l_dd(n: i32, alpha: f64, beta: f64, x: f64, lo: f64) -> f64 {
     let (ab2, xm1) = (a1 + (b + 1.0), Dd::new(x) - 1.0 + lo);
     let mut d = xm1 * ab2 / (a1 * 2.0);
     let (mut p, mut binom) = (d + 1.0, a1);
-    // the first step as in `eval_jacobi_l`
+    // Unlike in xsf, take p_2 as in `eval_jacobi_l`.
     let first = if n > 1 && first_step_cancels(alpha, beta) {
         let h = xm1 * 0.5;
-        d = h * (ab2 + 2.0) / a1 * (h * (ab2 + 1.0) / (a1 + 1.0) + 1.0);
-        p = p + d;
+        let p2 = h * (ab2 + 1.0) / a1 * (h * (ab2 + 2.0) / (a1 + 1.0) + 2.0) + 1.0;
+        d = p2 - p;
+        p = p2;
         binom = binom * (a1 + 1.0) * 0.5;
         1
     } else {
