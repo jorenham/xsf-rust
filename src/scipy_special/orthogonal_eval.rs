@@ -1561,7 +1561,7 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
                 * ((ab2 + 1.0) / (alpha + 1.0))
                 * (h * ((ab2 + 2.0) / (alpha + 2.0)) + 2.0)
                 + 1.0;
-            // p2 - p ~ p2 ~ h² at infinite p ~ h
+            // p2 - p ~ p2 ~ h² at nonfinite p ~ h
             d = p2.clone() - if p.norm().is_finite() { p } else { Z::ZERO };
             p = p2;
             binom *= 0.5 * (alpha + 2.0);

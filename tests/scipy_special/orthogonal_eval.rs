@@ -404,7 +404,7 @@ fn test_jacobi_integer_degree_negative_beta() {
         1e-12,
         &[((17, -0.0678, -1.9322, -0.9672), -0.006_304_172_809_431_780_5)],
     );
-    // x^3 times the leading coefficient (n + α + β + 1)_n / (2^n n!) > 0 (DLMF 18.3)
+    // leading coefficient (n + α + β + 1)_n / (2^n n!) > 0 times x^3 (DLMF 18.3)
     let input @ (n, a, b, x) = (3, 0.5, -1.75, f64::NEG_INFINITY);
     assert_close(eval_jacobi(n, a, b, x), f64::NEG_INFINITY, 0.0, input);
 }
