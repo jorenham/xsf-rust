@@ -1676,9 +1676,10 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     // the growth of P_k there, binom(k + e, k), beyond the error threshold of the 2F1. Repeat
     // it in double-double, whose error is then about EPSILON times that of `p`, and use it
     // while that stays below the threshold. An exact zero of either gives no estimate. For
-    // α = -1, `p` is already the 2F1 of P_{n-1}^{(1, β)}. For α < -1, repeat it for every x.
+    // α = -1, `p` is already the 2F1 of P_{n-1}^{(1, β)}. For α < -1, repeat it for every x,
+    // and for β < -2, where the factor k + β of the recurrence is negative beyond its first step.
     let near = alpha != -1.0
-        && ((n > 0 && alpha < -1.0)
+        && ((n > 0 && (alpha < -1.0 || beta < -2.0))
             || (x < 0.0
                 && beta < -1.0
                 && !(endpoint_growth(n, beta) <= HYP2F1_ETHRESH / f64::EPSILON)));
@@ -1699,7 +1700,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     // Unlike in xsf, use the 2F1 where those are nonfinite or cancel. For an integer
     // α = -l with 1 ≤ l ≤ n, the terms below l of DLMF 18.5.7 vanish, so it is
     // binom(n + β, l) / binom(n, l) ((x - 1) / 2)^l P_m^{(l, β)} with m = n - l. For
-    // such a beta, reflect (DLMF Table 18.6.1).
+    // such a beta, or a non-integer β < -1 < α, reflect (DLMF Table 18.6.1).
     let int_in_range = |t: f64| t.fract() == 0.0 && (-f64::from(n)..=-1.0).contains(&t);
     let f = if int_in_range(alpha) {
         let (l, m) = (-alpha as i32, n + alpha as i32);
@@ -1711,7 +1712,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
             x.eval_jacobi(m, -alpha, beta)
         };
         c * (0.5 * (x - 1.0)).powi(l) * p_m
-    } else if int_in_range(beta) {
+    } else if int_in_range(beta) || (alpha > -1.0 && beta.fract() != 0.0) {
         neg_one_pow(n) * (-x).eval_jacobi(n, beta, alpha)
     } else if is_int_alpha_below_n(f64::from(n), alpha) {
         // Unlike in xsf, where the binomial is NaN for an integer α < -n, use the checked product
