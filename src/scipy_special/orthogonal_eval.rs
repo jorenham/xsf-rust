@@ -2260,7 +2260,56 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     {
         return Z::from(eval_gegenbauer_l(n as i64, alpha, x));
     }
-    gegenbauer_from_hyp2f1(n, alpha, z)
+    let y = gegenbauer_from_hyp2f1(n, alpha, z.clone());
+    // Unlike in xsf, recur in the degree for complex z and α < -1/2, where c = α + 1/2 < 0 rules
+    // out the Jacobi recurrence of `hyp2f1_sh` and the 2F1 can cancel.
+    gegenbauer_degree_recurrence(n, alpha, z, &y).unwrap_or(y)
+}
+
+/// `C_n^(alpha)(z)` for complex z, `alpha < -1/2` with non-integer `2 alpha`, and non-integer
+/// `n`, by forward recurrence in the degree (DLMF 18.9.1) from `n - floor(n)`,
+///   (k + 1) C_{k+1} = 2 (k + alpha) z C_k - (k + 2 alpha - 1) C_{k-1},
+/// if the 2F1 series in `(1 - z) / 2` and `(1 + z) / 2` are estimated to cancel by more than
+/// `HYP2F1_ETHRESH / EPSILON`, and the recurrence differs from `series` by more than twice its
+/// estimated error
+fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
+    n: f64,
+    alpha: f64,
+    z: Z,
+    series: &Z,
+) -> Option<Z> {
+    let eligible = z.as_f64().is_none()
+        && alpha < -0.5
+        && 2.0 * alpha != (2.0 * alpha).floor()
+        && n > 2.0
+        && n < MAX_RECURRENCE_DEGREE
+        && n.fract() != 0.0;
+    let x: num_complex::Complex64 = z.clone().into();
+    let ln_tol = (HYP2F1_ETHRESH / f64::EPSILON).ln();
+    if !(eligible && series_loss(x, n).min(series_loss(-x, n)) > ln_tol) {
+        return None;
+    }
+    let m = n.floor();
+    let v = n - m;
+    let g0 = gegenbauer_from_hyp2f1(v, alpha, z.clone());
+    let g1 = gegenbauer_from_hyp2f1(v + 1.0, alpha, z.clone());
+    let z2 = z * 2.0;
+    let (one, zero) = (Z::one(), Z::ZERO);
+    // the solution from (g0, g1), and those with starting values (1, 0) and (0, 1)
+    let start = [(g0.clone(), g1.clone()), (one.clone(), zero.clone()), (zero, one)];
+    // `n - j` is exact for integer `0 <= j <= n`
+    let [(_, y), (_, y10), (_, y01)] = (1..m as u32).rev().fold(start, |sols, j| {
+        let k = n - f64::from(j);
+        sols.map(|(c0, c1)| {
+            let c2 =
+                (z2.clone() * (k + alpha) * c1.clone() - c0 * (k + 2.0 * alpha - 1.0)) / (k + 1.0);
+            (c1, c2)
+        })
+    });
+    // relative errors of about eight roundings, those of a step, in the seeds and in each step,
+    // amplified as those of the seeds
+    let error = 8.0 * n * f64::EPSILON * ((y10 * g0).norm() + (y01 * g1).norm());
+    (y.is_finite() && !((y.clone() - series.clone()).norm() <= 2.0 * error)).then_some(y)
 }
 
 /// `gegenbauer` without the `eval_gegenbauer_l` dispatch for integer degrees and real x
