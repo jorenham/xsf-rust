@@ -694,8 +694,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         // for m = INT_MAX (a = -(2^31 - 1)) `m + 1` overflows (UB), and g++ -O2 then also runs
         // ~2^31 iterations (i.e. treats it as `k <= m`), giving NaN.
         let m = int_x86(-a);
-        // Unlike in xsf, for b < 0 check the sum for real z of any degree.
-        if b < 0.0 && m >= 2 && (m <= CCHG_TRIAL_TERMS || z.is_real()) {
+        // Unlike in xsf, for b < 0 check the sum of any degree for real z and |z| >= -b.
+        if b < 0.0 && m >= 2 && (m <= CCHG_TRIAL_TERMS || z.is_real() || z.norm() >= -b) {
             let well_conditioned = b <= a && {
                 let y = z.im.abs();
                 // The sector width is at most 8/3, including the same-quadrant quadratics.
@@ -729,6 +729,10 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             Some((p, e)) if p.is_finite() => c64(ldexp_f64(p.re, -e), ldexp_f64(p.im, -e)),
             _ => cchg_terminating::<false>(a, b, z, m).0,
         };
+        // Unlike in xsf, retry an overflowing sum with the recurrence.
+        if !chg.is_finite() {
+            chg = cchg_laguerre_poly(m, b, z).unwrap_or(chg);
+        }
     } else {
         let (original_a, original_z) = (a, z);
         let mut neg_b_series = None;
@@ -1148,8 +1152,22 @@ fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
         // Unlike in xsf, evaluate real z with the real `hyp1f1` unless the double-double sum is
         // accurate.
         _ if z.is_real() && !accurate => c64(hyp1f1(a, b, z.re), 0.0),
+        // Unlike in xsf, fall back to the Laguerre recurrence.
+        _ if !accurate => cchg_laguerre_poly(degree, b, z).unwrap_or(sum),
         _ => sum,
     }
+}
+
+/// `M(-n, b, z)` by `laguerre_poly` for `|z| >= -b`, if finite
+fn cchg_laguerre_poly(n: i32, b: f64, z: C64) -> Option<C64> {
+    // The non-real zeros of M(-n, b, z) lie in |z| < -b, where the recurrence can lose all digits.
+    let usable = z.norm() >= -b
+        // keeps the scale exponent of `laguerre_poly`, at most 512 n, in range
+        && f64::from(n) <= MAX_SERIES_ITERATIONS;
+    usable
+        .then(|| laguerre_poly(n, b, z))
+        .filter(|(p, _)| p.is_finite())
+        .map(|(p, e)| c64(ldexp_f64(p.re, -e), ldexp_f64(p.im, -e)))
 }
 
 #[cold]
@@ -2062,9 +2080,9 @@ fn chgm_poly_rescale<T: Term>(p: &mut T, d: &mut T, e: &mut i32) -> f64 {
     scale
 }
 
-/// The polynomial `M(-n, b, x)` for `n >= 0` and `b > 0`, using the recurrence of
-/// `xsf::detail::eval_genlaguerre_l`, since `M(-n, b, x) = L_n^(b-1)(x) / binom(n+b-1, n)` (DLMF
-/// 13.6.19).
+/// The polynomial `M(-n, b, x)` for `n >= 0` and `b` not in `{0, -1, ..., 1 - n}`, using the
+/// recurrence of `xsf::detail::eval_genlaguerre_l`, since
+/// `M(-n, b, x) = L_n^(b-1)(x) / binom(n+b-1, n)` (DLMF 13.6.19).
 ///
 /// The recurrence is linear in `(d, p)`, so they are scaled up by `2^512` (exactly) whenever both
 /// are below `2^-512`, far from the subnormals, where the arithmetic is inexact and slow, and down
