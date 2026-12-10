@@ -944,6 +944,14 @@ fn test_pbdv_seq_scaled_seed() {
         1e-14,
         (20.0, 54.0),
     );
+    // Arb: D_7(x) = e^(-x^2/4) He_7(x) (DLMF 12.7.2) is 2^-1075 (1 + 1.0e-13) and
+    // 2^-1075 (1 - 9.3e-14) at these adjacent binary64 x, within the error of the scaled values.
+    let (x0, x1) = (55.614_946_965_282_79, 55.614_946_965_282_8);
+    xsref::assert_cases(
+        |x| xsf::pbdv_seq(20.0, x).0[7],
+        0.0,
+        &[(x0, DENORM_MIN), (x1, 0.0), (-x0, -DENORM_MIN), (-x1, -0.0)],
+    );
 }
 
 #[test]

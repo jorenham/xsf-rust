@@ -5839,6 +5839,11 @@ fn test_hyp2f1_c64_beta_binomial_polynomial() {
             (-300.0, 5.0, 10.0, c64(0.5, 0.01)),
             [1.651_579_371_189_262_2e-7, -1.612_740_700_807_058e-8],
         ),
+        // Degrees above the 1e6 limit of the double-double polynomial, with Arb references from
+        // F(-n, b; b + 1; x) = b x^-b B_x(b, n + 1) (DLMF 8.17.7).
+        ((-1.04e6, 0.5, 1.5, c64(0.5, 0.0)), [0.001_228_975_180_481_789, 0.0]),
+        ((-1.04e6, 2.0, 3.0, c64(0.9, 0.0)), [2.282_848_261_813_972_7e-12, 0.0]),
+        ((-1.04e6, 68.0, 69.0, c64(1.0, 0.0)), [1.718_743_964e-313, 0.0]),
     ];
     xsref::assert_cases(hyp2f1_parts, 1e-14, &cases);
     xsref::assert_cases(swapped(hyp2f1_parts), 1e-14, &cases);
