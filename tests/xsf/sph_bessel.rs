@@ -54,6 +54,23 @@ fn test_sph_bessel_j_tiny_x() {
         0.0,
         &[((1, -0.0), [-0.0; 2])],
     );
+
+    // Arb: complex j_n and i_n at tiny |z| (#3622)
+    let c = num_complex::c64;
+    xsref::assert_cases(
+        |(n, z)| [xsf::sph_bessel_j(n, z), xsf::sph_bessel_i(n, z)],
+        1e-15,
+        &[
+            ((0, c(1e-309, 0.0)), [c(1.0, 0.0); 2]),
+            ((1, c(1e-220, 0.0)), [c(3.333_333_333_333_333_5e-221, 0.0); 2]),
+            (
+                (1, c(1e-220, -2e-220)),
+                [c(3.333_333_333_333_333_5e-221, -6.666_666_666_666_667e-221); 2],
+            ),
+            ((2, c(-1e-150, 2e-150)), [c(-2e-301, -2.666_666_666_666_666_6e-301); 2]),
+            ((10, c(1e-220, 0.0)), [c(0.0, 0.0); 2]),
+        ],
+    );
 }
 
 #[test]
@@ -101,6 +118,20 @@ fn test_sph_bessel_prime_tiny_x() {
         [expected; 2],
         1e-15,
         z,
+    );
+    // Arb: complex j_0' = -j_1 and i_0' = i_1 at tiny |z| (#3622)
+    let c = num_complex::c64;
+    let w = c(3.333_333_333_333_333_5e-221, 6.666_666_666_666_667e-221);
+    xsref::assert_cases(
+        |(n, z)| [xsf::sph_bessel_j_prime(n, z), xsf::sph_bessel_i_prime(n, z)],
+        1e-15,
+        &[
+            ((0, c(1e-220, 2e-220)), [-w, w]),
+            (
+                (0, c(1e-309, 0.0)),
+                [c(-3.333_333_333_333_36e-310, 0.0), c(3.333_333_333_333_36e-310, 0.0)],
+            ),
+        ],
     );
 
     // underflow to +0, since j_7' and i_7' are even
@@ -396,6 +427,51 @@ fn test_sph_bessel_small_x_underflow() {
 
     // the product for x^n / (2n + 1)!! overflows, but the result underflows
     assert_eq!(xsf::sph_bessel_j(1_200_000, 1500.0), 0.0);
+    let c = num_complex::c64;
+    assert_eq!(xsf::sph_bessel_j(1_200_000, c(1500.0, 1.0)), c(0.0, 0.0));
+
+    // Arb: complex j_n, i_n and derivatives where AMOS underflows the cylindrical kernel (#3622)
+    xsref::assert_cases(
+        |(n, z)| [xsf::sph_bessel_j(n, z), xsf::sph_bessel_i(n, z)],
+        1e-15,
+        &[(
+            (41, c(1e-6, 1e-6)),
+            [
+                c(1.955_032_467_765_258_5e-303, 1.955_032_467_765_212_5e-303),
+                c(1.955_032_467_765_212_5e-303, 1.955_032_467_765_258_5e-303),
+            ],
+        )],
+    );
+    xsref::assert_cases(
+        |(n, z)| [xsf::sph_bessel_j_prime(n, z), xsf::sph_bessel_i_prime(n, z)],
+        1e-15,
+        &[(
+            (42, c(1e-6, 1e-6)),
+            [
+                c(9.660_160_428_957_75e-304, 9.660_160_428_957_517e-304),
+                c(9.660_160_428_957_517e-304, 9.660_160_428_957_75e-304),
+            ],
+        )],
+    );
+    // Arb: f_n' where AMOS flushes f_(n-1) to 0 (#3622); the series takes about n roundings
+    let rtol = 5e-15;
+    xsref::assert_cases(
+        |(n, z)| [xsf::sph_bessel_j_prime(n, z), xsf::sph_bessel_i_prime(n, z)],
+        rtol,
+        &[
+            (
+                (315, c(25.14, 0.0)),
+                [c(1.134_084_786_916_067_2e-306, 0.0), c(3.097_570_989_381_328e-306, 0.0)],
+            ),
+            (
+                (316, c(-25.19, 0.0)),
+                [c(-8.445_417_032_707_478e-308, 0.0), c(-2.308_584_335_734_537e-307, 0.0)],
+            ),
+        ],
+    );
+    let z = c(1e-12, 25.14);
+    let expected = c(-3.097_570_989_381_328e-306, 3.881_244e-317);
+    xsref::assert_close(xsf::sph_bessel_j_prime(315, z), expected, rtol, z);
 }
 
 /// From `scipy.special.tests.test_spherical_bessel.TestSphericalYn.test_spherical_yn_exact`
