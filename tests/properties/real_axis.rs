@@ -298,52 +298,12 @@ real_axis!(
 real_axis!(bessel_k_seq(v in moderate(), x) => |z| xsf::bessel_k_seq::<8, _>(v, z(x)));
 real_axis!(bessel_ke_seq(v in moderate(), x) => |z| xsf::bessel_ke_seq::<8, _>(v, z(x)));
 
-/// A zero or non-finite `c` from the complex `j_n(x)` or `i_n(x)` whose real `value` is
-/// `sqrt(pi / 2x)` times `J_(n + 1/2)(x)` or `I_(n + 1/2)(x)`, where that factor overflows, or AMOS
-/// flushes the cylindrical function to 0 (#3622)
-fn known_sph_bessel(c: Complex64, x: f64, value: f64) -> bool {
-    let factor = FRAC_PI_2 / x.abs();
-    x != 0.0
-        && (c == c64(0.0, 0.0) || !c.is_finite())
-        && (factor.is_infinite() || value.abs() / factor.sqrt() < AMOS_TINY)
-}
-
-real_axis!(
-    sph_bessel_j(n in 0..200_i64, x)
-        unless known_sph_bessel(xsf::sph_bessel_j(n, c64(x, 0.0)), x, xsf::sph_bessel_j(n, x))
-        => |z| [xsf::sph_bessel_j(n, z(x))]
-);
-/// `known_sph_bessel` for `f_n'` from `f_(n - 1)` and `f_n`, which AMOS flushes first
-/// (DLMF 10.51.2, 10.51.5), or `f_1` for `n = 0`, except for the series of `f_n'` at tiny `x`,
-/// which bypasses AMOS
-fn known_sph_bessel_prime(c: Complex64, n: i64, x: f64, value: f64) -> bool {
-    let series = n >= 1 && x.abs() < 1.0 && x * x < (n as f64 + 0.5) * f64::EPSILON;
-    !series && known_sph_bessel(c, x, value)
-}
-
-real_axis!(
-    sph_bessel_j_prime(n in 0..200_i64, x)
-        unless {
-            let c = xsf::sph_bessel_j_prime(n, c64(x, 0.0));
-            known_sph_bessel_prime(c, n, x, xsf::sph_bessel_j(n.max(1), x))
-        }
-        => |z| [xsf::sph_bessel_j_prime(n, z(x))]
-);
+real_axis!(sph_bessel_j(n in 0..200_i64, x) => |z| [xsf::sph_bessel_j(n, z(x))]);
+real_axis!(sph_bessel_j_prime(n in 0..200_i64, x) => |z| [xsf::sph_bessel_j_prime(n, z(x))]);
 real_axis!(sph_bessel_y(n in 0..200_i64, x) => |z| [xsf::sph_bessel_y(n, z(x))]);
 real_axis!(sph_bessel_y_prime(n in 0..200_i64, x) => |z| [xsf::sph_bessel_y_prime(n, z(x))]);
-real_axis!(
-    sph_bessel_i(n in 0..200_i64, x)
-        unless known_sph_bessel(xsf::sph_bessel_i(n, c64(x, 0.0)), x, xsf::sph_bessel_i(n, x))
-        => |z| [xsf::sph_bessel_i(n, z(x))]
-);
-real_axis!(
-    sph_bessel_i_prime(n in 0..200_i64, x)
-        unless {
-            let c = xsf::sph_bessel_i_prime(n, c64(x, 0.0));
-            known_sph_bessel_prime(c, n, x, xsf::sph_bessel_i(n.max(1), x))
-        }
-        => |z| [xsf::sph_bessel_i_prime(n, z(x))]
-);
+real_axis!(sph_bessel_i(n in 0..200_i64, x) => |z| [xsf::sph_bessel_i(n, z(x))]);
+real_axis!(sph_bessel_i_prime(n in 0..200_i64, x) => |z| [xsf::sph_bessel_i_prime(n, z(x))]);
 real_axis!(sph_bessel_k(n in 0..200_i64, x) => |z| [xsf::sph_bessel_k(n, z(x))]);
 real_axis!(sph_bessel_k_prime(n in 0..200_i64, x) => |z| [xsf::sph_bessel_k_prime(n, z(x))]);
 
