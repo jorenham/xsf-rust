@@ -388,10 +388,13 @@ fn assoc_legendre_p_recurrence_m_abs_m<const NORM: bool, T: Num>(
     res[1] = T::from(0.0);
 }
 
-// Downscale growing pairs by half of SPECFUN_BIG_LOG2 so a subnormal z or imaginary part stays
-// normal in the recurrence.
-const ASSOC_LEGENDRE_DOWNSCALE_LOG2: i32 = SPECFUN_BIG_LOG2 / 2;
-const ASSOC_LEGENDRE_DOWNSCALE: f64 = utils::pow2(ASSOC_LEGENDRE_DOWNSCALE_LOG2);
+// Downscale a growing pair only where its next step could overflow, so products with subnormal
+// coordinates keep their bits. With degrees and orders up to k, a step multiplies the pair by less
+// than ((2k + 1)(1 + |z|))^2 <= 2^bits.
+fn assoc_legendre_headroom<T: Num>(k: i32, z: T) -> (i32, f64) {
+    let bits = 2 * frexp_f64((2.0 * f64::from(k) + 1.0) * (1.0 + z.abs())).1;
+    (bits, utils::pow2(f64::MAX_EXP - 1 - bits))
+}
 
 fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
     m: i32,
@@ -415,7 +418,7 @@ fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
     if T::COMPLEX && scaled {
         let size = one_minus_z2.real().abs().max(one_minus_z2.imag().abs());
         // Leave headroom for the negative-order divisor and both parities.
-        if size > 0.0 && size < 1.0 / ASSOC_LEGENDRE_DOWNSCALE {
+        if size > 0.0 && size < const { utils::pow2(-SPECFUN_BIG_LOG2 / 2) } {
             // Keep the scaled factor's magnitude below one.
             shift = frexp_f64(size).1.div_euclid(2) + 1;
             diagonal[1] = diagonal[1].ldexp(-shift);
@@ -428,15 +431,16 @@ fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
     if scaled {
         // Unlike in xsf, lift the pair before normalized or unnormalized diagonal seeds underflow.
         let mut exponent = 0;
+        let (bits, limit) = assoc_legendre_headroom(m.wrapping_abs(), z);
         legendre_recur_pair(0, m, diagonal, recurrence, |j, pair| {
             let size = pair[0].abs().max(pair[1].abs());
             if size < 1.0 / SPECFUN_BIG {
                 *pair = pair.map(|v| v * SPECFUN_BIG);
                 exponent -= i64::from(SPECFUN_BIG_LOG2);
-            } else if !NORM && size > SPECFUN_BIG {
+            } else if !NORM && size > limit {
                 // Unlike in xsf, downscale growing unnormalized diagonal pairs.
-                *pair = pair.map(|v| v / ASSOC_LEGENDRE_DOWNSCALE);
-                exponent += i64::from(ASSOC_LEGENDRE_DOWNSCALE_LOG2);
+                *pair = pair.map(|v| v.ldexp(-bits));
+                exponent += i64::from(bits);
             }
             f(j, pair[1], exponent + i64::from(shift) * i64::from(j.wrapping_abs()));
         });
@@ -554,6 +558,7 @@ fn assoc_legendre_p_for_each_n_from<
     const MAX_SCALE: i64 = 3 * (f64::MAX_EXP as i64 - 1);
     let m_abs = m.wrapping_abs();
     let mut p = [T::from(0.0); 2];
+    // Unlike in xsf, scalar calls skip the zero degrees below |m|.
     if ALL {
         for j in 0..m_abs.min(n.saturating_add(1)) {
             f(j, p[1]);
@@ -609,10 +614,11 @@ fn assoc_legendre_p_for_each_n_from<
         }
     } else {
         // Unlike in xsf, retain the scale as the degree recurrence grows (DLMF 14.10.3).
+        let (bits, limit) = assoc_legendre_headroom(n, z);
         let (p, coefficient) = legendre_recur_pair(m_abs, n, p, recurrence, |j, pair| {
-            if (!NORM || exponent < 0) && pair[0].abs().max(pair[1].abs()) > SPECFUN_BIG {
-                *pair = pair.map(|v| v / ASSOC_LEGENDRE_DOWNSCALE);
-                exponent += i64::from(ASSOC_LEGENDRE_DOWNSCALE_LOG2);
+            if (!NORM || exponent < 0) && pair[0].abs().max(pair[1].abs()) > limit {
+                *pair = pair.map(|v| v.ldexp(-bits));
+                exponent += i64::from(bits);
             }
             if ALL {
                 f(j, pair[1].ldexp(exponent.clamp(-MAX_SCALE, MAX_SCALE) as i32));
@@ -731,8 +737,8 @@ fn assoc_legendre_p_t<const NORM: bool, T: Num, const WRAPPED: bool>(
 ) -> T {
     let scale = assoc_legendre_scale_diagonal::<NORM, T>(n, m, z, branch_cut, m >= 0);
     let mut diagonal = (T::from(0.0), 0);
-    // Unlike in xsf, use the order-zero seed directly for real arguments.
-    if !T::COMPLEX && m == 0 {
+    // Unlike in xsf, use the order-zero seed directly.
+    if m == 0 {
         diagonal.0 = assoc_legendre_p_seed_00::<NORM, T>();
     } else {
         assoc_legendre_p_for_each_m_abs_m::<NORM, T>(m, z, branch_cut, scale, |_, v, e| {
