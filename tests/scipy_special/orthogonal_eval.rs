@@ -2174,6 +2174,7 @@ fn test_eval_gegenbauer_batch_matches_scalar_bits() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one row per reference")]
 fn test_eval_gegenbauer_negative_alpha() {
     // mpmath: gegenbauer(n, alpha, x)
     xsref::assert_cases(
@@ -2204,6 +2205,38 @@ fn test_eval_gegenbauer_negative_alpha() {
     assert_close(eval_gegenbauer(args.0, args.1, args.2), 2.372_891_205_036_283e-12, 1e-12, args);
     // C_n^(-m)(x) = 0 for integer m and n > 2m (exact)
     assert_eq!(eval_gegenbauer(6, -2.0, 0.3), 0.0);
+    // exact (DLMF 18.5.10), at alpha = -h for integers h >= 1
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        1e-14,
+        &[
+            ((2, -2.0, 0.3), 2.36),
+            ((4, -2.0, 0.3), 1.0),
+            ((3, -2.0, -2.3), 9.2),
+            ((40, -20.0, 1e-6), 1.0),
+            ((520, -520.0, 0.0), 1.200_403_739_424_084_7e155),
+            ((i32::MAX, -1_073_741_824.0, 0.0), 0.0),
+        ],
+    );
+    xsref::assert_cases(|(n, a, x)| eval_gegenbauer(n, a, x), 1e-14, &[((2.0, -2.0, 0.3), 2.36)]);
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        1e-14,
+        &[
+            ((-3.0, -2.0, c64(0.3, 0.1)), c64(0.0, 0.0)),
+            ((1.0, -4.0, c64(0.5, 0.0)), c64(-4.0, 0.0)),
+            ((0.0, -2.0, c64(0.3, 0.1)), c64(1.0, 0.0)),
+            ((2.0, -2.0, c64(0.3, 0.1)), c64(2.32, 0.24)),
+            ((5.0, -3.0, c64(-0.4, 0.7)), c64(2.400_000_000_000_000_4, -4.199_999_999_999_999)),
+            ((3.0, -5.0, c64(2e-6, 1e-6)), c64(-8.000_000_000_016e-5, -4.000_000_000_087_999_6e-5)),
+            (
+                (300.0, -200.0, c64(0.5, 0.5)),
+                c64(1.234_437_908_862_232_4e81, 2.031_088_351_038_406_5e81),
+            ),
+            ((600.0, -600.0, c64(0.0, 1.125)), c64(-2.609_703_568_234_762e285, 0.0)),
+            ((519.0, -520.0, c64(0.0, 0.0)), c64(0.0, 0.0)),
+        ],
+    );
     // C_1^alpha(x) = 2 alpha x, also where binom(2 alpha, 1) = 0
     assert_close(eval_gegenbauer(1_i32, -0.5, -0.3), 0.3, 0.0, (1_i32, -0.5, -0.3));
 
@@ -2257,7 +2290,11 @@ fn test_eval_gegenbauer_negative_alpha() {
     );
     xsref::assert_nan(
         |(n, a, z)| eval_gegenbauer(n, a, z),
-        &[(0.0, -1.5, c64(f64::NAN, 0.0)), (200_000.0, -100_001.5, c64(1e-6, 1e-7))],
+        &[
+            (0.0, -1.5, c64(f64::NAN, 0.0)),
+            (200_000.0, -100_001.5, c64(1e-6, 1e-7)),
+            (150_000.0, -150_000.0, c64(0.3, 0.1)),
+        ],
     );
 }
 
