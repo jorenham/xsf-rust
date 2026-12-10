@@ -1999,9 +1999,15 @@ fn chgm_neg_b_poly(a: f64, b: f64, x: f64) -> Option<f64> {
             return Some(0.0);
         }
     }
+    // For x > 0 and b < a the terms are positive, and the last one is x^n / |(b)_n| >= (x/|b|)^n.
+    // The margin of a factor e covers the rounding of this bound.
+    if x > 0.0 && b < a && -a * (x / -b).ln() > MAXLOG + 1.0 {
+        return Some(f64::INFINITY);
+    }
     // The absolute terms are bounded by the series for exp(|a*x/b|).
     if x > b
-        && radius <= MAXLOG / 2.0
+        && b < a
+        && radius.abs() <= MAXLOG / 2.0
         && let Some((p, _)) =
             terminating_poly_sum(a, b, x, 0.0).filter(|&(p, err)| err <= f64::EPSILON * p.abs())
     {
@@ -2012,28 +2018,30 @@ fn chgm_neg_b_poly(a: f64, b: f64, x: f64) -> Option<f64> {
     // the p_k coefficient before multiplying for accuracy near x = b.
     let delta = Dd::new(b) - x;
     // Leave room for the product with the scaled iterate, at most SCALE.
-    let shift = if delta.hi > SCALE / 2.0 {
+    let shift = if delta.hi.abs() > SCALE / 2.0 {
         LOG2_SCALE + 1
     } else {
         0
     };
     let unit = pow2(-shift);
     let delta = delta * unit;
-    // The coefficient b + 2k - x changes sign only for b < x < b + 2(n - 1).
-    let check = b < x && x < b + 2.0 * f64::from(n - 1);
+    // The coefficient b + 2k - x changes sign only for b < x < b + 2(n - 1), and b + k for b > a.
+    let check = b > a || b < x && x < b + 2.0 * f64::from(n - 1);
     let (mut prev_bound, mut bound) = (0.0, 1.0);
     let mut below_cutoff = false;
     let (mut prev, mut p, mut e) = (Dd::ZERO, Dd::ONE, 0);
     for k in (0..n).map(f64::from) {
         let q = k * unit;
         let c = delta + 2.0 * q;
-        (prev, p) = (p * unit, (c * p - prev * q) / (b + k));
+        (prev, p) = (p * unit, (c * p - prev * q) / (Dd::new(b) + k));
         e -= shift;
         let scale = chgm_poly_rescale(&mut p, &mut prev, &mut e);
         if check {
-            // Absolute majorant in the same units as p (unit = 1 in this interval).
-            (prev_bound, bound) =
-                (bound * scale, (c.hi.abs() * bound + k * prev_bound) / -(b + k) * scale);
+            // Absolute majorant in the same units as p.
+            (prev_bound, bound) = (
+                bound * unit * scale,
+                (c.hi.abs() * bound + q * prev_bound) / (b + k).abs() * scale,
+            );
             // Each ratio |p|/bound is bounded by the larger of the preceding two.
             // A factor of two covers the O(n eps) rounding in the majorant.
             let below = p.hi.abs() < (SQRT_EPSILON / 2.0) * bound;
@@ -2502,7 +2510,9 @@ fn remainder_bound(r: f64, b: f64, aq: f64, z: C64, abs_z: f64) -> Option<impl F
 /// that bound is at most `sqrt(eps)` and the largest term, off by `4 eps` plus the error of
 /// rounding `b - a`, errs by at most `REPLAY_TOL` relative to the series.
 /// `hyp1f1_neg_b` is skipped for `|a| > NEG_B_MAX_A`, where `chgm` is often accurate (see
-/// `hyp1f1_neg_b_fallback`).
+/// `hyp1f1_neg_b_fallback`). For `-10^6 <= a = -n` past the Laguerre root bound
+/// `x > max(4n + 2b, 0)`, `chgm_neg_b_poly` comes right after the series if that errs by over
+/// `REPLAY_TOL`, unless the series overflows with an error of at most `sqrt(eps)`.
 fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
     /// The series if it ends and is finite, with its error bound relative to its value
     fn checked(
@@ -2575,7 +2585,13 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
     let cancels = |hg: f64| (*ln_max - hg.abs().ln()).exp() * (4.0 * f64::EPSILON + r) > REPLAY_TOL;
     let replay = r > f64::EPSILON || within(sum, 1.0).is_some();
     let half_digits = within(sum, SQRT_EPSILON);
+    let poly = is_neg_int(a)
+        && a >= -MAX_SERIES_ITERATIONS
+        && x > (2.0 * b - 4.0 * a).max(0.0)
+        && !half_digits.is_some_and(f64::is_infinite);
     within(sum, REPLAY_TOL)
+        // Unlike in xsf, fall back to the Laguerre recurrence where the series cancels.
+        .or_else(|| poly.then(|| chgm_neg_b_poly(a, b, x)).flatten())
         .or_else(|| half_digits.filter(|&hg| !cancels(hg)))
         .or_else(|| replay.then(|| within(*dd, f64::EPSILON)).flatten())
         .or(half_digits)
