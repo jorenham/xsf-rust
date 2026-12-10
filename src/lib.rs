@@ -514,14 +514,11 @@
 //!
 //! # Parabolic cylinder functions
 //!
-//! | Function     | Description                                                        |
-//! | ------------ | ------------------------------------------------------------------ |
-//! | [`pbdn_seq`] | [`pbdv`] for the integer orders $0, \ldots, n$ and complex $z$     |
-//! | [`pbdv`]     | Parabolic cylinder function $D_v(x)$ and its derivative $D_v\'(x)$ |
-//! | [`pbdv_seq`] | [`pbdv`] for the orders $v - \lfloor v\rfloor, \ldots, v$          |
-//! | [`pbvv`]     | Parabolic cylinder function $V_v(x)$ and its derivative $V_v\'(x)$ |
-//! | [`pbvv_seq`] | [`pbvv`] for the orders $v - \lfloor v\rfloor, \ldots, v$          |
-//! | [`pbwa`]     | Parabolic cylinder function $W_a(x)$ and its derivative $W_a\'(x)$ |
+//! | Parabolic cylinder function | With derivative | Sequence of orders                                                                              |
+//! | --------------------------- | --------------- | ----------------------------------------------------------------------------------------------- |
+//! | $D_v(x)$                    | [`pbdv`]        | [`pbdv_seq`], values and derivatives by order<br>[`pbdn_seq`], integer orders, complex argument |
+//! | $V_v(x)$                    | [`pbvv`]        | [`pbvv_seq`], values and derivatives by order                                                   |
+//! | $W_a(x)$                    | [`pbwa`]        |                                                                                                 |
 //!
 //! # Mathieu and related functions
 //!
