@@ -109,8 +109,8 @@
 //!   compute K and I for any tiny z.
 //! - Underflow check: `uchk` tests the modulus against `D1MACH[0] / tol` instead of rejecting a
 //!   tiny component below `ascle`, `s1s2` tests against `D1MACH[0]` instead of `ascle` and
-//!   `exp(-alim)`, `unk1` and `unk2` leave the underflow of the I term of the continuation to
-//!   `uchk` instead of `exp(-elim)`, and `uoik` uses `cis(ay)` as in the Fortran.
+//!   `exp(-alim)`, `unk1` and `unk2` lower the I-term exponent-estimate bound from `-elim` to
+//!   `-ilim` so `uchk` checks the evaluated term, and `uoik` uses `cis(ay)` as in the Fortran.
 
 // The C++ literals and the control flow of the line-by-line Fortran translation are kept verbatim.
 // E.g. `t1.max(12.0).min(60.0)` maps NaN to 12, `t1.clamp(12.0, 60.0)` would not.
@@ -200,7 +200,7 @@ fn small_z_k_overflows(z: C64, fnu: f64) -> bool {
     fnu * (LN_2 - z.ln().re) + gamln(fnu) - LN_2 > MAXLOG
 }
 
-/// The log of `DBL_MIN`.
+/// The natural log of `f64::MIN_POSITIVE`.
 const MIN_NORMAL_LOG: f64 = (f64::MIN_EXP - 1) as f64 * LN_2;
 
 /// Whether `exp(e)` is on scale, i.e. neither underflows past `exp(-elim)` nor overflows.
@@ -232,8 +232,8 @@ pub(super) fn i_loses_significance(az: f64, v: f64, tol: f64) -> bool {
     az.max(v) > (0.5 / tol).min(I1MACH[8] * 0.5).sqrt()
 }
 
-/// Whether `exp(e)` is on scale for I, i.e. neither underflows past `exp(-elim)` nor exceeds
-/// `exp(emax)`, from `i_max_log`.
+/// Whether `exp(e)` is on scale for I, i.e. within `[exp(-elim), exp(emax)]`, where `elim` is
+/// the underflow-bound magnitude and `emax` is from `i_max_log`.
 fn i_on_scale(e: f64, elim: f64, emax: f64) -> bool {
     (-elim..=emax).contains(&e)
 }
@@ -6191,8 +6191,8 @@ fn unk1(
     kdflg = 1;
     ib -= 1;
     let ic: i32 = ib - 1;
-    // Unlike in xsf, leave the underflow of the I term to `uchk`: cut its exponent where
-    // `exp(rs1) / tol` underflows instead of at `exp(-elim)`.
+    // Unlike in xsf, lower the exponent-estimate underflow bound from `-elim` to `-ilim`
+    // (`exp(rs1) / tol >= f64::MIN_POSITIVE`) and let `uchk` check the evaluated I term.
     let ilim = -(MIN_NORMAL_LOG + tol.ln());
     // k = 1;  (redundant: the loop below sets `k = 1`)
     'l130: {
@@ -6763,8 +6763,8 @@ fn unk2(
     kdflg = 1;
     ib -= 1;
     let ic: i32 = ib - 1;
-    // Unlike in xsf, leave the underflow of the I term to `uchk`: cut its exponent where
-    // `exp(rs1) / tol` underflows instead of at `exp(-elim)`.
+    // Unlike in xsf, lower the exponent-estimate underflow bound from `-elim` to `-ilim`
+    // (`exp(rs1) / tol >= f64::MIN_POSITIVE`) and let `uchk` check the evaluated I term.
     let ilim = -(MIN_NORMAL_LOG + tol.ln());
     k = 1;
     'for_k: while k < (n + 1) {
@@ -6871,9 +6871,9 @@ fn unk2(
         }
         cy[(kdflg - 1) as usize] = s2;
         c2 = s2;
-        // NOTE: `iflag` is still 0 here if all terms so far went to L250 via the first `|rs1| >
-        // elim` branch (so `s2 == 0`), in which case the C++ reads `csr[-1]` (UB); that factor is
-        // replaced by 1 here (equivalent for any positive real factor).
+        // NOTE: `iflag` is still 0 here if all terms so far went to L250 via the first
+        // `rs1 < -ilim` branch (so `s2 == 0`), in which case the C++ reads `csr[-1]` (UB); that
+        // factor is replaced by 1 here (equivalent for any positive real factor).
         s2 *= if iflag == 0 {
             C64::ONE
         } else {
