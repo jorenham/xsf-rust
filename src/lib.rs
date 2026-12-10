@@ -504,21 +504,18 @@
 //!
 //! # Hypergeometric functions
 //!
-//! | Function   | Description                             | Notation                                                     |
-//! | ---------- | --------------------------------------- | ------------------------------------------------------------ |
-//! | [`hyp0f0`] | Generalized hypergeometric function     | $_0F_0\left[ \middle\| z\right]$                             |
-//! | [`hyp1f0`] | Generalized hypergeometric function     | $_1F_0\left[a\middle\| z\right]$                             |
-//! | [`hyp0f1`] | Confluent hypergeometric limit function | $_0F_1\left[b\middle\| z\right]$                             |
-//! | [`hyp1f1`] | Confluent hypergeometric function       | $\hyp 1 1 a b z$                                             |
-//! | [`hyp0f2`] | Generalized hypergeometric function     | $_0F_2\left[b_1\enspace b_2\middle\| z\right]$               |
-//! | [`hyp1f2`] | Generalized hypergeometric function     | $\hyp 1 2 a {b_1\enspace b_2} z$                             |
-//! | [`hyp2f0`] | Generalized hypergeometric function     | $_2F_0\left[a_1\enspace a_2\middle\| z\right]$               |
-//! | [`hyp2f1`] | Gauss' hypergeometric function          | $\hyp 2 1 {a_1\enspace a_2} b z$                             |
-//! | [`hyp2f2`] | Generalized hypergeometric function     | $\hyp 2 2 {a_1\enspace a_2} {b_1\enspace b_2} z$             |
-//! | [`hyp3f2`] | Generalized hypergeometric function     | $\hyp 3 2 {a_1\enspace a_2\enspace a_3} {b_1\enspace b_2} z$ |
-//! | [`hyppfq`] | Generalized hypergeometric function     | $\hyp p q {a_1\enspace \cdots} {b_1\enspace \cdots} z$       |
-//! | [`hyp!`]   | Shorthand for [`hyppfq`]                | $\hyp p q {a_1\enspace \cdots} {b_1\enspace \cdots} z$       |
-//! | [`hypu`]   | Confluent hypergeometric function       | $U(a_1,a_2,x)$                                               |
+//! | $_pF_q$ | $q = 0$    | $q = 1$                     | $q = 2$    |
+//! | ------- | ---------- | --------------------------- | ---------- |
+//! | $p = 0$ | [`hyp0f0`] | [`hyp0f1`], confluent limit | [`hyp0f2`] |
+//! | $p = 1$ | [`hyp1f0`] | [`hyp1f1`], confluent       | [`hyp1f2`] |
+//! | $p = 2$ | [`hyp2f0`] | [`hyp2f1`], Gauss'          | [`hyp2f2`] |
+//! | $p = 3$ |            |                             | [`hyp3f2`] |
+//!
+//! | Function   | Description                                                                                |
+//! | ---------- | ------------------------------------------------------------------------------------------ |
+//! | [`hyppfq`] | Generalized hypergeometric function $\hyp p q {a_1\enspace \cdots} {b_1\enspace \cdots} z$ |
+//! | [`hyp!`]   | Shorthand for [`hyppfq`]                                                                   |
+//! | [`hypu`]   | Confluent hypergeometric function $U(a_1,a_2,x)$                                           |
 //!
 //! # Parabolic cylinder functions
 //!
