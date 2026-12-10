@@ -141,9 +141,10 @@ impl BesselArg for Complex<f64> {
                 let y = cyl_bessel_y_c64(v, z);
                 // Unlike in xsf, recover signed overflow at small complex arguments.
                 if y.re.is_nan() && y.im.is_nan() {
-                    return bessel_small_argument_overflow(v, z, 1.0).map_or(y, |k| -k);
+                    bessel_small_argument_overflow(v, z, 1.0).map_or(y, |k| -k)
+                } else {
+                    y
                 }
-                y
             })
         }
     }
