@@ -286,6 +286,16 @@ fn test_hyp0f1_complex_large_z() {
             ((2.3, c64(-1e6, 0.5)), c64(1.669_670_181_234_794_6e-6, -1.009_120_641_436_902_8e-9)),
         ],
     );
+    // Arb; on the axis, for large `b`
+    xsref::assert_cases(
+        hyp0f1_both,
+        2e-15,
+        &[
+            ((120.0, -1e6), [c64(9.954_127_356_827_383e-163, 0.0); 2]),
+            ((120.0, -1.138e7), [c64(6.686_724_356_476_736e-226, 0.0); 2]),
+            ((184.9, -5e6), [c64(-1.527_832_818_896_444_9e-281, 0.0); 2]),
+        ],
+    );
 }
 
 #[test]
@@ -413,6 +423,10 @@ fn test_hyp0f1_complex_huge_b() {
             assert_eq!(hyp0f1(b, c64(z, im)), c64(0.0, 0.0));
         }
     }
+    // below it, where `4 z` and `(b-1)^2` overflow and the result, about `e^(z/b)`, underflows
+    let (b, z) = (1.8e163, -5.4e307);
+    assert_eq!(hyp0f1(b, z), 0.0);
+    assert_eq!(hyp0f1(b, c64(z, 0.0)), c64(0.0, 0.0));
     // off the axis, where AMOS fails too, but the result need not underflow (mpmath contour
     // quadrature: 1.45 + 0.198i, 1.18e26 + 1.02e26i, about -5.2e-318 + 3.1e-317i), no wrong 0
     for (b, z) in [
