@@ -2249,7 +2249,11 @@ fn test_eval_gegenbauer_negative_alpha() {
             ((3.5, -2.5, c64(0.2, 0.3)), c64(0.725_185_804_241_898_6, -1.241_461_271_282_277_7)),
         ],
     );
-    xsref::assert_nan(|(n, a, z)| eval_gegenbauer(n, a, z), &[(0.0, -1.5, c64(f64::NAN, 0.0))]);
+    xsref::assert_nan(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        &[(0.0, -1.5, c64(f64::NAN, 0.0)), (1e12, -1e12 - 0.5, c64(0.3, 0.1))],
+    );
+    xsref::assert_nan(|(n, a, x)| eval_gegenbauer(n, a, x), &[(1e12, -1e12 - 0.5, 0.3)]);
 }
 
 #[test]

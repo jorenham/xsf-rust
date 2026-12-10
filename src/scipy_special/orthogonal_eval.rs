@@ -2283,6 +2283,7 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
         let low = |k: i64, z: Z| match k {
             ..0 => Z::ZERO,
             0 => Z::one(),
+            _ if k as f64 > MAX_RECURRENCE_DEGREE => Z::ZERO * f64::NAN,
             _ => {
                 let p = if origin {
                     gegenbauer_hyp2f1_origin(k, alpha, z)
