@@ -2306,6 +2306,10 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
         if int_n && (n < h || (n < 2.0 * h && origin)) {
             return low(n as i64, z);
         }
+        // C_n(z) = (-1)^n C_n(-z) (DLMF 18.6.1), as the 2F1 in w loses accuracy for Re z < 0
+        if int_n && z.re() < 0.0 {
+            return crate::utils::neg_if_odd(n, gegenbauer_from_hyp2f1(n, alpha, -z));
+        }
         // binom(2h, h) = binom(h - 1/2, h) 4^h (DLMF 5.5.5), and the power of u = 4w (or
         // 4w (1 - w)) in two halves, as g can be large where the power underflows; the binomial,
         // of magnitude below 1, goes first only if g times the first half is non-finite
