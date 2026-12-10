@@ -1638,10 +1638,13 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     // the growth of P_k there, binom(k + e, k), beyond the error threshold of the 2F1. Repeat
     // it in double-double, whose error is then about EPSILON times that of `p`, and use it
     // while that stays below the threshold. An exact zero of either gives no estimate. For
-    // α = -1, `p` is already the 2F1 of P_{n-1}^{(1, β)}.
-    let amplifies = |e: f64| e < -1.0 && !(endpoint_growth(n, e) <= HYP2F1_ETHRESH / f64::EPSILON);
-    let near = (x < 0.0 && amplifies(beta)) || (x > 0.0 && amplifies(alpha));
-    if p.is_finite() && (!near || alpha == -1.0) {
+    // α = -1, `p` is already the 2F1 of P_{n-1}^{(1, β)}. For α < -1, repeat it for every x.
+    let near = alpha != -1.0
+        && ((n > 0 && alpha < -1.0)
+            || (x < 0.0
+                && beta < -1.0
+                && !(endpoint_growth(n, beta) <= HYP2F1_ETHRESH / f64::EPSILON)));
+    if p.is_finite() && !near {
         return p;
     }
     let p_dd = if alpha == -1.0 {
@@ -1663,7 +1666,13 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     let f = if int_in_range(alpha) {
         let (l, m) = (-alpha as i32, n + alpha as i32);
         let c = jacobi_endpoint_ratio(n, l, beta);
-        c * (0.5 * (x - 1.0)).powi(l) * x.eval_jacobi(m, -alpha, beta)
+        // the real degree is more accurate, but its recurrence stops at MAX_RECURRENCE_DEGREE
+        let p_m = if f64::from(m) <= MAX_RECURRENCE_DEGREE {
+            x.eval_jacobi(f64::from(m), -alpha, beta)
+        } else {
+            x.eval_jacobi(m, -alpha, beta)
+        };
+        c * (0.5 * (x - 1.0)).powi(l) * p_m
     } else if int_in_range(beta) {
         neg_one_pow(n) * (-x).eval_jacobi(n, beta, alpha)
     } else {
