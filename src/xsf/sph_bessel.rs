@@ -301,8 +301,9 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
         return if x < 0.0 { neg_if_odd(n - 1, res) } else { res };
     }
 
-    // Unlike in xsf, share the upward recurrence when both orders of j_n use it (or for
-    // n = MILLER_MAX_N + 1, as above).
+    // Unlike in xsf, share the upward recurrence when both orders of j_n use it, and at
+    // n = MILLER_MAX_N + 1, where mixing it with the cylindrical kernel of j_n amplifies their
+    // rounding mismatch through cancellation in j_{n-1} - (n + 1) j_n / x near x = n.
     let (f_m, f_n) = if J && (1..=MILLER_MAX_N + 1).contains(&n) && abs_x > nf && abs_x.is_finite()
     {
         let (j_m, j_n) = sph_bessel_j_recur(n, abs_x);
