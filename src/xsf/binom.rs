@@ -350,20 +350,26 @@ pub(crate) fn xsf_binom(n: f64, k: f64) -> f64 {
         };
     }
     let b = beta(a, 1.0 + k);
-    if b.is_subnormal() && k >= 2.0 {
-        // Unlike in xsf, B(a, 1 + k) is split if it loses precision to underflow
-        return binom_split(n, k, a);
+    if b.abs() < f64::MIN_POSITIVE && k >= 2.0 && n - k >= 2.0 {
+        // Unlike in xsf, B(a, 1 + k) is split if it underflows
+        if let Some(r) = binom_split(n, k, a) {
+            return r;
+        }
     }
     1.0 / (n + 1.0) / b
 }
 
-/// `binom(n, k)` by `B(a, 1 + k) = B(a, y) B(a + y, j) / B(y, j)`, where `a = 1 + n - k`,
-/// `j = floor(k / 2) >= 1` and `y = 1 + k - j`
+/// `binom(n, k)` by `B(v, 1 + s) = B(v, y) B(v + y, j) / B(y, j)`, splitting `s = min(k, n - k)`
+/// (`>= 2`) with `j = floor(s / 2) >= 1` and `y = 1 + (s - j)`
 #[cold]
-fn binom_split(n: f64, k: f64, a: f64) -> f64 {
-    let j = (0.5 * k).floor();
-    let y = 1.0 + (k - j);
-    beta(y, j) / (n + 1.0) / beta(a, y) / beta(n - j + 2.0, j)
+fn binom_split(n: f64, k: f64, a: f64) -> Option<f64> {
+    let d = n - k;
+    let (s, v) = if k <= d { (k, a) } else { (d, 1.0 + k) };
+    let j = (0.5 * s).floor();
+    let y = 1.0 + (s - j);
+    let (b0, b1, b2) = (beta(y, j), beta(v, y), beta(n - j + 2.0, j));
+    let r = b0 / (n + 1.0) / b1 / b2;
+    (b0.is_normal() && b1.is_normal() && b2.is_normal() && r.is_finite()).then_some(r)
 }
 
 /// `Gamma(1 + n) sin(pi (n - k + 1)) / (pi poch(k - n, n + 1))`, the reflection formula of
