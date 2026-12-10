@@ -3,7 +3,7 @@
 
 use core::cell::LazyCell;
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2, PI};
-use core::ops::{Add, ControlFlow, Div, Mul};
+use core::ops::{Add, ControlFlow, Div, Mul, Sub};
 
 use super::hyp1f1_recurrence::{
     MAX_SERIES_ITERATIONS, hyp1f1_b_recurrence, hyp1f1_neg_a, hyp1f1_neg_b,
@@ -2032,17 +2032,31 @@ fn chgm_poly_rescale<T: Term>(p: &mut T, d: &mut T, e: &mut i32) -> f64 {
 ///
 /// The recurrence is linear in `(d, p)`, so they are scaled up by `2^512` (exactly) whenever both
 /// are below `2^-512`, far from the subnormals, where the arithmetic is inexact and slow, and down
-/// whenever one is above `2^512` (e.g. `~ 1/b` for tiny `b`). Returns `exp(log_scale) M`.
-fn chgm_poly(n: i32, b: f64, x: f64, log_scale: f64) -> f64 {
-    let (mut d, mut p) = (0.0, 1.0);
+/// whenever one is above `2^512` (e.g. `~ 1/b` for tiny `b`). Returns `(p, e)`.
+fn laguerre_poly<T>(n: i32, b: f64, x: T) -> (T, i32)
+where
+    T: Term
+        + From<f64>
+        + Add<Output = T>
+        + Sub<Output = T>
+        + Mul<Output = T>
+        + Div<f64, Output = T>,
+{
+    let (mut d, mut p) = (T::default(), T::from(1.0));
     // `M = p 2^-e`
     let mut e = 0_i32;
     for k in 0..n {
         let k = f64::from(k);
         d = (d * k - p * x) / (k + b);
-        p += d;
+        p = p + d;
         chgm_poly_rescale(&mut p, &mut d, &mut e);
     }
+    (p, e)
+}
+
+/// `exp(log_scale) M(-n, b, x)` by `laguerre_poly`
+fn chgm_poly(n: i32, b: f64, x: f64, log_scale: f64) -> f64 {
+    let (p, e) = laguerre_poly(n, b, x);
     if log_scale > GRADUAL_EXP_X0 {
         ldexp_f64(p * log_scale.exp(), -e)
     } else {
