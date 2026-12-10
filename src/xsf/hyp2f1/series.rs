@@ -282,6 +282,7 @@ pub(super) enum SumEnd {
 /// that bounds a negligible tail. Keep an earlier small sum if the later terms change it by at
 /// most twice their roundoff, else also return the recurrence roundoff (k + 1) eps sum(|term|).
 /// On exhaustion, flagged, return the earlier sum or NaN.
+#[inline]
 pub(super) fn series_eval_pairs(
     mut g: impl FnMut() -> (C64, C64),
     pairs: bool,
