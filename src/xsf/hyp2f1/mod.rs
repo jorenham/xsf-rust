@@ -42,11 +42,9 @@
 //! The C++ generator classes are functions that return `FnMut` closures here. `set_error` is a
 //! no-op in our build of xsf, so the calls to it are omitted.
 //!
-//! Maclaurin, López–Temme, Pfaff, near-one and inverse evaluations each have a regional module.
-//! The inverse connection uses `inverse::limit` for integer differences and paired series for
-//! nearly integral a − b, and `inverse::scaled` for scaled sums. The regions share Taylor
-//! continuation, negative-c and centered retries, polynomial and beta-endpoint evaluations, and
-//! the series, paired, gamma, power and error helpers.
+//! The dispatcher calls one evaluator per region. The inverse connection uses `inverse::limit`
+//! near integer differences, including paired series for nearly integral a − b, and
+//! `inverse::scaled` when either solution loses scale.
 
 mod beta_endpoints;
 mod centered;
@@ -66,43 +64,39 @@ mod series;
 
 use crate::utils::{is_neg_int, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, hyp2f1_at_1};
-use centered::{centered_series, gauss_pole_retry, hyp2f1_rounded_pole_retry};
+use crate::xsf::cephes::hyp2f1::hyp2f1_at_1;
 pub(crate) use continuation::hyp2f1_continued_c64;
-use estimate::{Estimate, keep_close_component};
-use gamma_ratio::{difference_rounding, four_gammas};
-use inverse::hyp2f1_inverse;
-use lopez_temme::hyp2f1_lopez_temme;
-use maclaurin::hyp2f1_maclaurin;
-use near_one::{
-    hyp2f1_lower_pole, hyp2f1_near_one, hyp2f1_transform1_offset, near_integer_connection,
-};
-use negative_c::hyp2f1_negative_c_forms;
-use pfaff::hyp2f1_pfaff;
-use series::{HYP2F1_MAX_FIXED_TERMS, gauss_form};
+use estimate::{Cancelled, Estimate};
+use gamma_ratio::four_gammas;
 
 const HYP2F1_EPS: f64 = 1e-15;
 const SERIES_ROUNDOFF: f64 = 8.0; // 8 eps = 16 unit roundoffs per term update and addition.
-/* The original implementation in SciPy from Zhang and Jin used 1500 for the
- * maximum number of series iterations in some cases and 500 in others.
- * Through the empirical results on the test cases in
- * scipy/special/_precompute/hyp2f1_data.py, it was determined that these values
- * can lead to early termination of series which would have eventually converged
- * at a reasonable level of accuracy. We've bumped the iteration limit to 3000,
- * and may adjust it again based on further analysis. */
+// Zhang and Jin used limits of 500 and 1500. Both cut off convergent sums in
+// scipy/special/_precompute/hyp2f1_data.py, which motivated xsf's larger limit.
 const HYP2F1_MAXITER: u64 = 3000;
 // Unlike in xsf, use the smaller Zhang and Jin iteration limit for optional series retries.
 const SERIES_RETRY_MAXITER: u64 = 500;
-
 /// The factor by which a replacement sum must cancel less, as the estimates can overstate the
 /// roundoff of two sums by factors that differ by about 30
 const LOSS_MARGIN: f64 = 100.0;
 
-const CERT_U: f64 = f64::EPSILON / 2.0;
-const OUTWARD: f64 = 1.0 + 32.0 * CERT_U;
+fn min_component_abs(z: C64) -> f64 {
+    z.re.abs().min(z.im.abs())
+}
+
+fn integer_distance(x: f64) -> f64 {
+    (x - x.round()).abs()
+}
+
+// F(a,b;c;z) has a positive beta weight and a finite positive power.
+fn positive_beta_parameters(a: f64, b: f64, c: f64) -> bool {
+    a > 0.0 && a.is_finite() && b > 0.0 && b < c && c.is_finite()
+}
+
+const UNIT_ROUNDOFF: f64 = f64::EPSILON / 2.0;
+const OUTWARD: f64 = 1.0 + 32.0 * UNIT_ROUNDOFF;
 // Floors keep the products of nonnegative enclosure factors normal.
 const CERT_FLOOR: f64 = pow2(-400);
-
 // Only used for bounded inputs. The normal floor also covers a subnormal squared modulus.
 fn mod_upper(z: C64) -> f64 {
     (z.re.mul_add(z.re, z.im * z.im).max(f64::MIN_POSITIVE)).sqrt() * OUTWARD
@@ -112,19 +106,17 @@ fn mod_upper(z: C64) -> f64 {
 /// c - a or c - b, or the limit for an integer c - a - b (`hyp2f1_near_one`) or a - b
 /// (`hyp2f1_inverse`), each up to rounding
 pub(crate) fn hyp2f1_cut_limit(a: f64, b: f64, c: f64, x: f64) -> bool {
-    let near_int = |t: f64| (t - t.round()).abs() < HYP2F1_EPS;
-    is_neg_int(c - a) || is_neg_int(c - b) || near_int(if x < 1.1 { c - a - b } else { a - b })
+    is_neg_int(c - a)
+        || is_neg_int(c - b)
+        || integer_distance(if x < 1.1 { c - a - b } else { a - b }) < HYP2F1_EPS
 }
 
 fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
-    /* Special Cases
-     * nan input */
     if a.is_nan() || b.is_nan() || c.is_nan() || z.is_nan() {
         return C64::NAN;
     }
 
-    /* Takes constant value 1 when a = 0 or b = 0, even if c is a non-positive
-     * integer. This follows mpmath. */
+    // As in mpmath, an upper zero takes precedence over a pole of c.
     if a == 0.0 || b == 0.0 {
         return C64::ONE;
     }
@@ -133,22 +125,14 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
         return C64::ONE;
     }
     let z_abs = z.norm();
-    // Equals 1 when z i 0, unless c is 0.
     if z_abs == 0.0 {
-        if c != 0.0 {
-            return C64::ONE;
-        }
-        // Returning real part NAN and imaginary part 0 follows mpmath.
-        return C64::NAN_RE;
+        // At c = 0 mpmath returns NaN with zero imaginary part.
+        return if c == 0.0 { C64::NAN_RE } else { C64::ONE };
     }
     let a_neg_int = is_neg_int(a);
     let b_neg_int = is_neg_int(b);
     let c_non_pos_int = is_nonpos_int(c);
-    /* Diverges when c is a non-positive integer unless a is an integer with
-     * c <= a <= 0 or b is an integer with c <= b <= 0, (or z equals 0 with
-     * c != 0) Cases z = 0, a = 0, or b = 0 have already been handled. We follow
-     * mpmath in handling the degenerate cases where any of a, b, c are
-     * non-positive integers. See [3] for a treatment of degenerate cases. */
+    // As in mpmath, accept a lower pole only if an upper parameter terminates at or before it [4].
     if c_non_pos_int && !((a_neg_int && c <= a) || (b_neg_int && c <= b)) {
         return C64::INFINITY;
     }
@@ -161,75 +145,27 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
             return power::pow_1mz(z, -other);
         }
     }
-    /* Reduces to a polynomial when a or b is a negative integer.
-     * If a and b are both negative integers, we take care to terminate
-     * the series at a or b of smaller magnitude. This is to ensure proper
-     * handling of situations like a < c < b <= 0, a, b, c all non-positive
-     * integers, where terminating at a would lead to a term of the form 0 / 0. */
     if a_neg_int || b_neg_int {
         return polynomial::terminating_direct(a, b, c, z);
     }
-    let value = hyp2f1_nonterminating(a, b, c, z, z_abs);
-    hyp2f1_upper_recurrence(a, b, c, z, z_abs, value)
+    let params = [a, b, c];
+    let value = hyp2f1_nonterminating(params, z, z_abs);
+    polynomial::upper_recurrence(params, z, z_abs).map_or(value, |check| check.keep_if_close(value))
 }
 
-// Unlike in xsf, check a large upper parameter by its recurrence (DLMF 15.5.11), as Cephes
-// `hyp2f1ra` does for real z. Its seeds use the Gauss series in z, or in z / (z - 1) if that is
-// smaller, as Cephes `hyp2f1` does for z < -0.5.
-fn hyp2f1_upper_recurrence(a: f64, b: f64, c: f64, z: C64, z_abs: f64, value: C64) -> C64 {
-    let (a, b) = if b.abs() > a.abs() { (b, a) } else { (a, b) };
-    // As a heuristic, the terms grow like |a x|^k / k!, so they may cancel beyond
-    // `HYP2F1_ETHRESH` when e^|a x| does, and the series is practical for |x| < 0.9.
-    // Sampled cases with c > 0 and a b < 0 showed no improvements.
-    let cancels = |x_abs: f64| a.abs() * x_abs > (HYP2F1_ETHRESH / f64::EPSILON).ln();
-    let large = a.abs() > c.abs() + 1.0 && a.abs() < HYP2F1_MAX_FIXED_TERMS as f64;
-    if !(large && cancels(0.9) && (c < 0.0 || a * b > 0.0)) {
-        return value;
-    }
-    let w = z / (z - 1.0);
-    let w_abs = w.norm();
-    let pfaff = w_abs < z_abs;
-    let x_abs = if pfaff { w_abs } else { z_abs };
-    if !(x_abs < 0.9 && cancels(x_abs)) {
-        return value;
-    }
-    let rounding = difference_rounding(c, b);
-    let seed = |t| {
-        // F(0, b; c; z) = 1 exactly; the conditioned series rejects its zero terms.
-        if t == 0.0 {
-            Some(C64::ONE.into())
-        } else if pfaff {
-            gauss_form([t, c - b, c], z, w, t, rounding)
-        } else {
-            gauss_form([t, b, c], z, z, 0.0, 0.0)
-        }
-    };
-    // As in Cephes, start next to c if a is beyond it, else next to zero, so that no step crosses
-    // either.
-    let beyond = if c < 0.0 { a <= c } else { a >= c };
-    let n = if beyond { (a - c).round() } else { a.round() };
-    let t = a - n;
-    seed(t)
-        .and_then(|first| Some([first, seed(t + n.signum())?]))
-        .and_then(|seeds| polynomial::degree_recurrence(b, c, z, t, n, seeds))
-        .filter(Estimate::resolved)
-        .map_or(value, |estimate| estimate.keep_if_close(value))
-}
-
-fn hyp2f1_nonterminating(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
+fn hyp2f1_nonterminating(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {
     let in_annulus = (0.9..1.1).contains(&z_abs);
     let lopez_temme = || in_annulus && z.re >= 0.0 && (1.0 - z).norm() >= 0.9;
     let euler = || is_neg_int(c - a) || is_neg_int(c - b);
-    let mut continuation = None;
+    let evaluate_lopez = || lopez_temme::hyp2f1_lopez_temme(params, z, z_abs);
+    let mut lopez_sum = None;
     // Unlike in xsf, try a beta contour for a large negative nonintegral upper parameter.
     // Reuse the strict pass only when Lopez-Temme loses precision and Euler cannot return.
     let endpoint = match beta_endpoints::evaluate(a, b, c, z, z_abs, || {
         a.max(b) > 0.0
             && lopez_temme()
             && !euler()
-            && continuation
-                .get_or_insert_with(|| hyp2f1_lopez_temme(a, b, c, z, z_abs))
-                .1
+            && lopez_sum.get_or_insert_with(evaluate_lopez).1
     }) {
         Some(beta_endpoints::Endpoint::Accepted(value)) => return value,
         Some(beta_endpoints::Endpoint::Bounded(estimate)) => Some(estimate),
@@ -247,20 +183,11 @@ fn hyp2f1_nonterminating(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
             return c64(y, 0.0);
         }
     }
-    /* If one of c - a or c - b is a negative integer, reduces to evaluating
-     * a polynomial through an Euler hypergeometric transformation.
-     * (DLMF 15.8.1) */
+    // Terminating Euler transform (DLMF 15.8.1).
     if euler() {
-        let value = polynomial::euler(a, b, c, z, z_abs);
-        if !value.is_finite() && z.is_finite() && z != C64::ONE {
-            // Unlike in xsf, retry with the reversed polynomial.
-            return polynomial::euler_reversed(a, b, c, z).unwrap_or(value);
-        }
-        return value;
+        return polynomial::euler(a, b, c, z, z_abs);
     }
-    /* Diverges as real(z) -> 1 when c <= a + b.
-     * Todo: Actually check for overflow instead of using a fixed tolerance for
-     * all parameter combinations like in the Fortran original. */
+    // TODO: Check for overflow near one. The Fortran test uses a fixed tolerance.
     if (1.0 - z.re).abs() < HYP2F1_EPS && z.is_real() && c - a - b <= 0.0 {
         return C64::INFINITY;
     }
@@ -269,69 +196,26 @@ fn hyp2f1_nonterminating(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         return c64(four_gammas(c, c - a - b, c - a, c - b), 0.0);
     }
     // Unlike in xsf, check a lossy result against other series forms for c < 0.
-    let checked = |(value, lossy)| hyp2f1_negative_c_forms(a, b, c, z, value, lossy);
-    /* |z| < 0.9, z.real() >= 0. Use the Maclaurin Series. */
+    let check_forms = |series| negative_c::check_forms(params, z, series);
     if z_abs < 0.9 && z.re >= 0.0 {
-        return checked(hyp2f1_maclaurin(a, b, c, z, z_abs));
+        return check_forms(maclaurin::hyp2f1_maclaurin(params, z, z_abs));
     }
-    /* Points near exp(iπ/3), exp(-iπ/3) not handled by any of the standard
-     * transformations. Use series of López and Temme [5]. These regions
-     * were not correctly handled by Zhang and Jin's implementation.
-     * -------------------------------------------------------------------------*/
-    if continuation.is_some() || lopez_temme() {
-        let (value, lossy) = continuation.unwrap_or_else(|| hyp2f1_lopez_temme(a, b, c, z, z_abs));
-        return checked((endpoint.map_or(value, |estimate| estimate.keep_if_close(value)), lossy));
+    if lopez_sum.is_some() || lopez_temme() {
+        // López-Temme covers the points near exp(±iπ/3) missed by the standard transforms [5].
+        let (value, lossy) = lopez_sum.unwrap_or_else(evaluate_lopez);
+        let value = endpoint.map_or(value, |estimate| estimate.keep_if_close(value));
+        return check_forms((value, lossy));
     }
-    /* z/(z - 1) transformation (DLMF 15.8.1). Avoids cancellation issues that
-     * occur with Maclaurin series for real(z) < 0.
-     * -------------------------------------------------------------------------*/
     if z_abs < 1.1 && z.re < 0.0 {
-        return checked(hyp2f1_pfaff(a, b, c, z));
+        // The Pfaff transform avoids cancellation in the left half-plane (DLMF 15.8.1).
+        return check_forms(pfaff::hyp2f1_pfaff(params, z));
     }
-    /* 1 - z transformation (DLMF 15.8.4). */
     if in_annulus {
-        let (value, try_gauss, pair, check_offset) = hyp2f1_near_one(a, b, c, z, z_abs);
-        // Unlike in xsf, retain lower pole offsets and pair cancelling tails near unit balance.
-        if let Some(check) = hyp2f1_lower_pole(a, b, c, 1.0 - z, value) {
-            return check;
-        }
-        // Unlike in xsf, retry a NaN with a and b swapped if the Gauss series confirms it.
-        let d = c - b - a;
-        let limit = d != c - a - b && (d - d.round()).abs() < HYP2F1_EPS;
-        if value.is_nan() && limit && b.abs() <= 1.0 && z_abs < 1.0 {
-            let (retry, ..) = hyp2f1_near_one(b, a, c, z, z_abs);
-            let tol = HYP2F1_ETHRESH * retry.linf_norm();
-            if centered_series(b, a, c, z, 0.0, None)
-                .is_some_and(|s| s.error + (s.value - retry).norm() < tol)
-            {
-                return retry;
-            }
-        }
-        // Unlike in xsf, check a lossy connection against the Gauss series past the pole.
-        let value = if try_gauss {
-            gauss_pole_retry(a.max(b), a.min(b), c, z, value)
-        } else {
-            value
-        };
-        // Unlike in xsf, pair the cancelling connection tails near a nonzero integer balance.
-        let value = if pair {
-            near_integer_connection(a, b, c, 1.0 - z, value).unwrap_or(value)
-        } else {
-            value
-        };
-        // Unlike in xsf, check a lossy sum that continuation did not replace componentwise with
-        // the scaled 1 - z connection in the Pfaff and Euler forms of its series.
-        let check =
-            check_offset.then(|| hyp2f1_transform1_offset::<false>([a, b, c], 1.0 - z, true));
-        return check.flatten().map_or(value, |check| {
-            let keep = |old, new| keep_close_component(old, new, check.error);
-            c64(keep(value.re, check.value.re), keep(value.im, check.value.im))
-        });
+        return near_one::hyp2f1_near_one_checked(params, z, z_abs);
     }
-    /* 1/z transformation (DLMF 15.8.2). */
-    let value = hyp2f1_inverse(a, b, c, z, z_abs);
+    let value = inverse::hyp2f1_inverse(params, z, z_abs);
     // Unlike in xsf, check the result with the centered Pfaff series.
-    hyp2f1_rounded_pole_retry(a, b, c, z, value)
+    centered::retry_rounded_pole(params, z, value)
 }
 
 pub trait Hyp2F1Arg: crate::sealed::Sealed {

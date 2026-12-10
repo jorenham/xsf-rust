@@ -1,27 +1,30 @@
 //! The connection at 1 − z (DLMF 15.8.4), including its logarithmic limit.
 
-use super::continuation::hyp2f1_continuation_estimate;
+use core::f64::consts::PI;
+use core::iter;
+use core::ops::{Add, Mul};
+
+use super::centered::{centered_series, gauss_pole_retry};
 use super::estimate::{
-    Bounded, CONTINUED_ROUNDOFF, Cancelled, Estimate, USABLE_ERROR, cancellation,
-    keep_close_component, separated,
+    Bounded, CONTINUED_ROUNDOFF, USABLE_ERROR, cancellation, keep_close_component, separated,
 };
-use super::gamma_ratio::{four_gammas, four_gammas_estimate, in_direct_gamma_range, pole_rounding};
-use super::negative_c::hyp2f1_negative_c_retry;
+use super::gamma_ratio::{
+    four_gammas, four_gammas_estimate, in_direct_gamma_range, pole_rounding, scaled_gamma_ratio,
+};
 use super::paired::{TailBound, digamma_integral, hyp2f1_paired, paired_log_ratio};
-use super::power::{ScaledC64, inverse_rounding_loss, ldexp_sat};
+use super::power::{self, ScaledC64, ldexp_sat, rounding_loss};
 use super::series::{
-    HALF_EXPONENT_RANGE, geometric_tail, growth_bounds, hypergeometric_series_generator,
-    scaled_series_generator, series_eval, series_eval_cancellation, series_eval_conditioned,
-    series_eval_finite, series_eval_maclaurin_retry, series_eval_pairs, series_eval_settled,
-    weighted,
+    HALF_EXPONENT_RANGE, connection_terms, geometric_tail, growth_bounds,
+    hypergeometric_series_generator, scaled_series_generator, series_eval,
+    series_eval_cancellation, series_eval_conditioned, series_eval_finite,
+    series_eval_maclaurin_retry, series_eval_pairs, series_eval_settled, weighted,
 };
 use super::{
-    HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, SERIES_RETRY_MAXITER, SERIES_ROUNDOFF, beta_endpoints,
-    power,
+    C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, SERIES_RETRY_MAXITER,
+    SERIES_ROUNDOFF, beta_endpoints, c64, continuation, negative_c,
 };
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio};
-use crate::utils::{EPSILON_SQ, neg_one_pow, pow2};
-use crate::xsf::c64::{C64, c64};
+use crate::utils::{EPSILON_SQ, SQRT_EPSILON, neg_one_pow};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::cephes::{gamma, poch, rgamma};
@@ -29,17 +32,19 @@ use crate::xsf::complex::cpow_integral;
 use crate::xsf::specfun::ComplexDd;
 use crate::xsf::tools::Real;
 use crate::{cospi, digamma, sinpi};
-use core::f64::consts::PI;
-use core::iter;
-use core::ops::{Add, Mul};
 
 fn hyp2f1_transform1_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> (C64, C64) {
-    /* 1 -z transformation of standard series.*/
-    let factor1 = c64(four_gammas(c, c - a - b, c - a, c - b), 0.0);
-    let factor2 = (1.0 - z).powf(c - a - b) * four_gammas(c, a + b - c, a, b);
-    let mut generator1 = hypergeometric_series_generator(a, b, a + b - c + 1.0, 1.0 - z);
-    let mut generator2 = hypergeometric_series_generator(c - a, c - b, c - a - b + 1.0, 1.0 - z);
-    move || (factor1 * generator1(), factor2 * generator2())
+    let w = 1.0 - z;
+    let factors = [
+        c64(four_gammas(c, c - a - b, c - a, c - b), 0.0),
+        w.powf(c - a - b) * four_gammas(c, a + b - c, a, b),
+    ];
+    connection_terms(
+        [[a, b, a + b - c + 1.0], [c - a, c - b, c - a - b + 1.0]],
+        w,
+        factors,
+        |_, _| {},
+    )
 }
 
 // Unlike in xsf, each term comes with its factor and digammas, for the roundoff bound.
@@ -74,6 +79,35 @@ fn hyp2f1_transform1_limit_series_generator<T: Real, Z: Copy + Mul<Output = Z>>(
 // Term roundoff and, for the double-double retry, the scaled gamma ratio and its relative error.
 type LimitBound = (f64, Option<(f64, f64)>);
 
+// Γ(c) / (Γ(a) Γ(b)), with the upper parameters shifted by m for a negative balance.
+fn limit_gamma_ratio(
+    [a, b, c]: [f64; 3],
+    m: f64,
+    scaled: Option<(f64, f64)>,
+) -> (f64, Option<f64>) {
+    if let Some((ratio, error)) = scaled {
+        return (ratio, Some(error));
+    }
+    let (a, b, m, ratio) = if m >= 0.0 {
+        (a, b, m, gamma(c) / (gamma(a) * gamma(b)))
+    } else {
+        (a + m, b + m, -m, gamma(c) * (rgamma(a + m) * rgamma(b + m)))
+    };
+    if ratio.is_finite() && ratio != 0.0 {
+        return (ratio, None);
+    }
+    // Unlike in xsf, cancel it as four gammas if the ratio over- or underflows.
+    // Try both rising factorials, since only one may be representable.
+    for (a, b) in [(a, b), (b, a)] {
+        let (ratio, error) = four_gammas_estimate(c, 1.0, a, b + m + 1.0);
+        let value = ratio * poch(b, m + 1.0);
+        if value.is_finite() && value != 0.0 {
+            return (value, Some(error));
+        }
+    }
+    (ratio, None)
+}
+
 // Unlike in xsf, `settled` or a recovered gamma ratio sums the series with `series_eval_settled`.
 fn hyp2f1_transform1_limiting_case<
     T: Real,
@@ -86,25 +120,9 @@ fn hyp2f1_transform1_limiting_case<
     complex: impl Fn(T, T) -> Z,
 ) -> Bounded {
     let (eps, scaled_ratio) = bound.unwrap_or((f64::EPSILON, None));
-    /* 1 - z transform in limiting case where c - a - b approaches an integer m. */
     let m = (c - a - b).round();
-    // Γ(c) / (Γ(a) Γ(b)) for c near a + b + m and m ≥ 0.
-    // Unlike in xsf, cancel it as four gammas if the ratio over- or underflows.
-    // (in the order of a and b whose rising factorial is representable, if any)
-    let recover = |ratio: f64, a: f64, b: f64, m: f64| {
-        if ratio.is_finite() && ratio != 0.0 {
-            return (ratio, None);
-        }
-        [(a, b), (b, a)]
-            .into_iter()
-            .map(|(a, b)| {
-                let gammas = four_gammas_estimate(c, 1.0, a, b + m + 1.0);
-                (gammas.value * poch(b, m + 1.0), gammas.error)
-            })
-            .find(|(value, _)| value.is_finite() && *value != 0.0)
-            .map_or((ratio, None), |(value, error)| (value, Some(error)))
-    };
-    let mut result = C64::ZERO;
+    let (ratio, prefactor_error) = limit_gamma_ratio([a, b, c], m, scaled_ratio);
+    let coefficient = neg_one_pow(m + 1.0) * ratio;
     let w = 1.0 - z;
     // Unlike in xsf, a bounded sum takes w^m with `cpow_integral` and bounds the rounding of the
     // finite sum and its gammas, which must be normal.
@@ -113,48 +131,39 @@ fn hyp2f1_transform1_limiting_case<
     } else {
         w.powf(m)
     };
-    let finite_sum = |terms, gammas: Estimate<f64>, scale: f64| {
+    let finite_sum = |terms, (gamma, rel_error): (f64, f64), scale: f64| {
         let n = m.abs();
         if bound.is_none() {
             return (series_eval_finite(terms, n as u64), 0.0);
         }
         let mut weight = 0.0;
         let sum = series_eval_finite(weighted(terms, &mut weight), n as u64);
-        let rounding = gammas.error + f64::EPSILON * SERIES_ROUNDOFF * n;
-        let error = if gammas.value.is_normal() {
+        let rounding = rel_error + f64::EPSILON * SERIES_ROUNDOFF * n;
+        let error = if gamma.is_normal() {
             scale * weight * rounding
         } else {
             f64::INFINITY
         };
         (sum, error)
     };
-    let (prefactor, parameters, prefactor_error, finite_error) = if m >= 0.0 {
-        let finite_error = if m != 0.0 {
-            let series_generator = hypergeometric_series_generator(a, b, 1.0 - m, w);
-            let gammas = four_gammas_estimate(m, c, a + m, b + m);
-            let (sum, error) = finite_sum(series_generator, gammas, gammas.value.abs());
-            result += sum * gammas.value;
-            error
+    let (mut result, finite_error, prefactor, parameters) = if m >= 0.0 {
+        let (finite, error) = if m == 0.0 {
+            (C64::ZERO, 0.0)
         } else {
-            0.0
+            let terms = hypergeometric_series_generator([a, b, 1.0 - m], w);
+            let gammas @ (gamma, _) = four_gammas_estimate(m, c, a + m, b + m);
+            let (sum, error) = finite_sum(terms, gammas, gamma.abs());
+            (C64::ZERO + sum * gamma, error)
         };
-        let direct = || recover(gamma(c) / (gamma(a) * gamma(b)), a, b, m);
-        let (gammas, error) = scaled_ratio.map_or_else(direct, |(ratio, err)| (ratio, Some(err)));
-        let prefactor = power * (neg_one_pow(m + 1.0) * gammas);
-        (prefactor, [a + m, b + m, m], error, finite_error)
+        (finite, error, power * coefficient, [a + m, b + m, m])
     } else {
-        let gammas = four_gammas_estimate(-m, c, a, b);
-        result = power * gammas.value;
-        let series_generator1 = hypergeometric_series_generator(a + m, b + m, 1.0 + m, w);
-        let (sum, finite_error) = finite_sum(series_generator1, gammas, result.norm());
-        result *= sum;
-        let direct = || recover(gamma(c) * (rgamma(a + m) * rgamma(b + m)), a + m, b + m, -m);
-        let (gammas, error) = scaled_ratio.map_or_else(direct, |(ratio, err)| (ratio, Some(err)));
-        let prefactor = neg_one_pow(m + 1.0) * gammas;
-        (c64(prefactor, 0.0), [a, b, -m], error, finite_error)
+        let gammas @ (gamma, _) = four_gammas_estimate(-m, c, a, b);
+        let scale = power * gamma;
+        let terms = hypergeometric_series_generator([a + m, b + m, 1.0 + m], w);
+        let (sum, error) = finite_sum(terms, gammas, scale.norm());
+        (scale * sum, error, c64(coefficient, 0.0), [a, b, -m])
     };
-    let (mut series_generator, psi, log) =
-        hyp2f1_transform1_limit_series_generator(parameters, w, complex);
+    let (mut terms, psi, log) = hyp2f1_transform1_limit_series_generator(parameters, w, complex);
     let mut roundoff_terms = HYP2F1_MAXITER as f64;
     let (series, series_error) = if bound.is_some() {
         let (radius, log_norm) = (w.norm(), log.norm());
@@ -166,7 +175,7 @@ fn hyp2f1_transform1_limiting_case<
         let (mut digamma_roundoff, mut error, mut tail) = (0.0, 0.0, f64::INFINITY);
         let mut factors = Z::default();
         let series = series_eval_settled(HYP2F1_MAXITER, |k| {
-            let (term, factor, d) = series_generator();
+            let (term, factor, d) = terms();
             digamma_roundoff += eps * d.into_iter().map(f64::abs).sum::<f64>();
             let factor_norm = factor.into().norm();
             let roundoff = (digamma_roundoff + eps * log_norm) * factor_norm;
@@ -186,9 +195,9 @@ fn hyp2f1_transform1_limiting_case<
         });
         (series, prefactor.norm() * with_seed(error + tail, factors.into().norm()))
     } else if settled || prefactor_error.is_some() {
-        (series_eval_settled(HYP2F1_MAXITER, |_| (series_generator().0, true)), 0.0)
+        (series_eval_settled(HYP2F1_MAXITER, |_| (terms().0, true)), 0.0)
     } else {
-        (series_eval_cancellation(|| series_generator().0.into()), 0.0)
+        (series_eval_cancellation(|| terms().0.into(), HYP2F1_EPS).sum, 0.0)
     };
     let abs_sum = result.norm() + prefactor.norm() * series.value.norm() * series.cancellation;
     result += prefactor * series.value;
@@ -211,7 +220,7 @@ fn hyp2f1_transform1_limiting_case<
 // Unlike in xsf, use the complementary incomplete beta integral (DLMF 8.17.4, 8.17.7)
 // when c = a + 1 and d = 1 - b is small. The constant terms of the two series
 // then combine as [d B(d,a) - 1] - [w^d - 1], for w = 1 - z.
-fn hyp2f1_incomplete_beta(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
+fn incomplete_beta(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     // c - 1 is exact here, so the numerator comparison tests the identity exactly.
     if !(1.0 < c && c < 2.0) {
         return None;
@@ -240,14 +249,10 @@ fn hyp2f1_incomplete_beta(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
 
     // Factor the first nonconstant term out of F(1-a,d;1+d;w) - 1. The normalized
     // series starts at one even for a subnormal w, and its term ratios are at most |w|.
-    let mut term = C64::ONE;
-    let mut n = 1.0;
-    let tail = series_eval(|| {
-        let value = term;
-        term *= w * ((1.0 - shape + n) * (d + n) / ((n + 1.0) * (d + n + 1.0)));
-        n += 1.0;
-        value
+    let terms = super::series::recurrence(C64::ONE, 1, |term, n| {
+        term * (w * ((1.0 - shape + n) * (d + n) / ((n + 1.0) * (d + n + 1.0))))
     });
+    let tail = series_eval(terms);
     let value = z.powf(-shape)
         * shape
         * (constant / d - (log_power.exp() * w) * ((1.0 - shape) / (1.0 + d)) * tail);
@@ -261,18 +266,18 @@ fn hyp2f1_incomplete_beta(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
 /// The 1 - z series (DLMF 15.8.4) for a balance c - a - b near zero, uniformly in the balance,
 /// and its estimated cancellation as in `series_eval_cancellation`, where it is safe and more
 /// accurate than the two separate series
-fn hyp2f1_transform1_near_balance(a: f64, b: f64, c: f64, w: C64) -> Option<Cancelled> {
+fn near_balance_series(a: f64, b: f64, c: f64, w: C64) -> Option<Cancelled> {
     let d = small_balance(a, b, c)?;
     // Beyond its direct ratio, `four_gammas` reflects x < 1/2 with a relative error near
     // ε |x| / dist(x, Z), worth it only where both the unpaired series, which lose ε / |d|
     // to their cancelling poles, and the limit for an integer balance, which is off by about
     // |d|, lose more.
     let tolerance = d.abs().max(f64::EPSILON / d.abs());
-    let reflected = |x: f64| x < 0.5 && (x - x.round()).abs() <= (tolerance * x).abs();
+    let reflected = |x: f64| x < 0.5 && super::integer_distance(x) <= (tolerance * x).abs();
     if !in_direct_gamma_range([c, -d, a, b]) && [a, b, c].into_iter().any(reflected) {
         return None;
     }
-    hyp2f1_transform1_paired(a, b, c, d, w).map(|paired| paired.series)
+    paired_connection(a, b, c, d, w).map(|paired| paired.series)
 }
 
 /// The balance c - a - b, if the unpaired 1 - z series lose more than HYP2F1_EPS to their
@@ -282,14 +287,14 @@ pub(super) fn small_balance(a: f64, b: f64, c: f64) -> Option<f64> {
     (f64::EPSILON / d.abs() > HYP2F1_EPS).then_some(d)
 }
 
-/// The 1 - z series for the balance `d`, as in `hyp2f1_transform1_near_balance`, and an
+/// The 1 - z series for the balance `d`, as in `near_balance_series`, and an
 /// estimated bound of its absolute error
 //
 // The k-th terms of the two series, whose poles in the balance d cancel, are paired: with
 // A_k = Γ(a+k) Γ(b+k) / (Γ(a+d) Γ(b+d) k! Γ(1-d+k)) and
 // B_k = (a+d)_k (b+d)_k / (k! Γ(1+d+k)), it is -Γ(c) Γ(-d) / (Γ(a) Γ(b))
 // w^d / B_0 times the sum of B_k w^k expm1(log(A_k / B_k) - d log(w)), w = 1 - z.
-fn hyp2f1_transform1_paired(a: f64, b: f64, c: f64, d: f64, w: C64) -> Option<Bounded> {
+fn paired_connection(a: f64, b: f64, c: f64, d: f64, w: C64) -> Option<Bounded> {
     let log_power = w.ln() * d;
     // log(A_0 / B_0)
     let log_ratio = || {
@@ -298,24 +303,17 @@ fn hyp2f1_transform1_paired(a: f64, b: f64, c: f64, d: f64, w: C64) -> Option<Bo
             [d, -d].map(|x| Estimate::from_relative(crate::lgam1p(x), f64::EPSILON));
         plus - minus - ln_a - ln_b
     };
-    let gammas = four_gammas_estimate(c, -d, a, b);
-    let prefactor = log_power.exp() * -gammas.value;
+    let (gamma, gamma_error) = four_gammas_estimate(c, -d, a, b);
+    let prefactor = log_power.exp() * -gamma;
     // (with the rounding of the exponent of the power)
-    let error = gammas.error + f64::EPSILON * (log_power.norm() + 1.0);
+    let error = gamma_error + f64::EPSILON * (log_power.norm() + 1.0);
     hyp2f1_paired((a, b), 0.0, d, w, log_ratio, log_power, (prefactor, error), None)
 }
 
-/// `old`, or, for negative a and b where it loses more than HYP2F1_ETHRESH to its estimated
-/// `cancellation`, the 1 - z series, w = 1 - z, for a balance near zero, if their error bound
-/// makes them usable and, by the triangle inequality, closer (or accurate, if `old` is not
-/// finite)
-///
-/// Also try the logarithmic limit at exact balance where `try_limit` is set.
-/// `hyp2f1_near_one` already evaluates the limit.
-pub(super) fn hyp2f1_near_balance_retry(
-    a: f64,
-    b: f64,
-    c: f64,
+/// Check a lossy negative-upper sum by pairing the series at w = 1 - z near zero balance.
+/// At exact balance the near-one caller has already tried the logarithmic limit.
+pub(super) fn retry_near_balance(
+    params @ [a, b, c]: [f64; 3],
     w: C64,
     old: Estimate,
     cancellation: f64,
@@ -324,24 +322,24 @@ pub(super) fn hyp2f1_near_balance_retry(
     let value = old.value;
     let lossy = cancellation * f64::EPSILON > HYP2F1_ETHRESH;
     // The bound also covers `four_gammas` reflecting near a pole, as it includes its error.
-    let eligible = a < 0.0 && b < 0.0 && lossy && w.norm() < 1.0;
-    let d = eligible.then(|| small_balance(a, b, c)).flatten();
-    let estimate = d
-        .and_then(|d| {
-            if d == 0.0 {
-                // Unlike in xsf, retry with the convergent 1 - z logarithmic series at zero balance.
-                try_limit.then(|| {
-                    let bound = Some((f64::EPSILON, None));
-                    hyp2f1_transform1_limiting_case([a, b, c], 1.0 - w, true, bound, c64)
-                })
-            } else {
-                hyp2f1_transform1_paired(a, b, c, d, w)
-            }
-        })
-        .map(|paired| Estimate {
-            value: paired.series.value,
-            error: paired.error,
-        })
+    if !(a < 0.0 && b < 0.0 && lossy && w.norm() < 1.0) {
+        return old;
+    }
+    let Some(d) = small_balance(a, b, c) else {
+        return old;
+    };
+    let paired = if d == 0.0 {
+        // Unlike in xsf, retry with the convergent 1 - z logarithmic series at zero balance.
+        if !try_limit {
+            return old;
+        }
+        let bound = Some((f64::EPSILON, None));
+        Some(hyp2f1_transform1_limiting_case(params, 1.0 - w, true, bound, c64))
+    } else {
+        paired_connection(a, b, c, d, w)
+    };
+    let estimate = paired
+        .map(Estimate::from)
         .filter(|paired| {
             if value.is_finite() {
                 paired.error <= USABLE_ERROR * paired.value.norm()
@@ -349,15 +347,14 @@ pub(super) fn hyp2f1_near_balance_retry(
                 paired.accurate()
             }
         })
-        .map_or(old, |paired| paired.with_value(paired.keep_if_close(value)));
+        .map_or(old, |paired| paired.with_close_value(value));
     // Unlike in xsf, check the zero-balance limit with a double-double sum.
     // With |w| < 1 and Re w < 1/2, 1/2 < Re z < 2, so 1 - z is exact by Sterbenz's lemma.
-    if try_limit
-        && d == Some(0.0)
+    if d == 0.0
         && w.re < 0.5
-        && let Some(check) = hyp2f1_transform1_limit_dd([a, b, c], 0.0, 1.0 - w)
+        && let Some(check) = hyp2f1_transform1_limit_dd(params, 0.0, 1.0 - w)
     {
-        return check.with_value(check.keep_if_close(estimate.value));
+        return check.with_close_value(estimate.value);
     }
     estimate
 }
@@ -367,17 +364,12 @@ pub(super) fn hyp2f1_near_balance_retry(
 pub(super) fn hyp2f1_transform1_limit_dd([a, b, c]: [f64; 3], m: f64, z: C64) -> Option<Estimate> {
     // Gamma(c) / (Gamma(a) Gamma(b)), with a + m and b + m for m < 0
     let [p, q] = [a, b].map(|x| Dd::new(x) + m.min(0.0));
-    let (ratio, error) = mul_gamma_ratio([c.into()], [p, q], || Scaled::new(1.0, 0, 0.0))
+    let (ratio, error) = scaled_gamma_ratio([c.into()], [p, q])
         .map(Scaled::to_f64)
         .filter(|(ratio, _)| ratio.is_normal())?;
     let bound = Some((64.0 * EPSILON_SQ, Some((ratio, error + 2.0 * f64::EPSILON))));
-    let Bounded { series, error } =
-        hyp2f1_transform1_limiting_case([a, b, c], z, true, bound, ComplexDd);
-    Some(Estimate {
-        value: series.value,
-        error,
-    })
-    .filter(Estimate::accurate)
+    let limit = hyp2f1_transform1_limiting_case([a, b, c], z, true, bound, ComplexDd);
+    Some(Estimate::from(limit)).filter(Estimate::accurate)
 }
 
 /// The gamma coefficients of the 1 - z connection (DLMF 15.8.4), retaining pole offsets.
@@ -387,7 +379,7 @@ fn offset_gammas([a, b, c]: [Dd; 3], d: Dd, roundoff: f64) -> Option<[Scaled; 2]
     let second = mul_gamma_ratio([c], [d + 1.0, a, b], || {
         Scaled::new(reflection, 0, f64::EPSILON * roundoff)
     })?;
-    let first = mul_gamma_ratio([c, d], [c - a, c - b], || Scaled::new(1.0, 0, 0.0))?;
+    let first = scaled_gamma_ratio([c, d], [c - a, c - b])?;
     Some([first, second])
 }
 
@@ -413,19 +405,26 @@ fn offset_sum_dd(p: Dd, q: Dd, c: Dd, w: C64) -> Option<(Cancelled, f64)> {
     Some((sum, error))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SeriesForm {
+    Direct,
+    BoundedTail,
+    Pfaff,
+}
+
 /// One series of the offset-preserving connection, including its coefficient and power of w.
 pub(super) fn offset_series<const DD: bool>(
     [p, q, d]: [Dd; 3],
     w: C64,
     (g, error): (f64, f64),
     power: impl Mul<C64, Output = C64>,
-    bound_tail: bool,
-    pfaff: bool,
+    form: SeriesForm,
 ) -> Option<Estimate> {
     g.is_normal().then_some(())?;
     let k = d.hi.round().max(0.0);
+    let bound_tail = form == SeriesForm::BoundedTail;
     // Unlike in xsf, `pfaff` sums (1 - w)^(-p) F(p, 1 - d - q; 1 - d; w / (w - 1)) (DLMF 15.8.1).
-    let (q, w, log_factor) = if pfaff {
+    let (q, w, log_factor) = if form == SeriesForm::Pfaff {
         (1.0 - d - q, w / (w - 1.0), Some((1.0 - w).ln() * -p.hi))
     } else {
         (q, w, None)
@@ -484,27 +483,25 @@ pub(super) fn offset_series_or_pfaff<const DD: bool>(
     power: impl Mul<C64, Output = C64> + Copy,
     pfaff: bool,
 ) -> Option<Estimate> {
-    let plain = offset_series::<DD>([p, q, d], w, g, power, false, false);
+    let plain = offset_series::<DD>([p, q, d], w, g, power, SeriesForm::Direct);
     if !pfaff || plain.is_some_and(|e| e.accurate()) {
         return plain;
     }
-    let relative = |e: &Estimate| e.error / e.value.norm();
-    let forms =
-        [[p, q, d], [q, p, d]].map(|form| offset_series::<DD>(form, w, g, power, false, true));
+    let [pfaff_p, pfaff_q] = [[p, q, d], [q, p, d]]
+        .map(|form| offset_series::<DD>(form, w, g, power, SeriesForm::Pfaff));
     // Unlike in xsf, also try the Euler form (DLMF 15.8.1), with the rounding of its power:
     // (1 - w)^(1 - d - p - q) F(1 - d - p, 1 - d - q; 1 - d; w)
     let log_factor = (1.0 - w).ln() * (1.0 - d - p - q).hi;
     let factor = log_factor.exp();
     let power = power * factor;
-    let subnormal = [factor, power].map(|v| inverse_rounding_loss(v.linf_norm()));
+    let subnormal = [factor, power].map(|v| rounding_loss(v.linf_norm()));
     let g_euler = (g.0, g.1 + f64::EPSILON * log_factor.norm() + subnormal.iter().sum::<f64>());
     let euler = [1.0 - d - p, 1.0 - d - q, d];
-    let euler = offset_series::<DD>(euler, w, g_euler, power, false, false);
-    iter::once(plain)
-        .chain(forms)
-        .chain([euler])
+    let euler = offset_series::<DD>(euler, w, g_euler, power, SeriesForm::Direct);
+    [plain, pfaff_p, pfaff_q, euler]
+        .into_iter()
         .flatten()
-        .min_by(|x, y| relative(x).total_cmp(&relative(y)))
+        .min_by(|x, y| x.relative_error().total_cmp(&y.relative_error()))
 }
 
 /// Whether z = 1 - w is on a lip of the cut x > 1, with w negative to working precision
@@ -512,17 +509,8 @@ pub(super) fn on_cut_lip(w: C64) -> bool {
     w.re < 0.0 && w.im.abs() <= f64::EPSILON * -w.re
 }
 
-/// The 1 - z connection
-pub(super) fn hyp2f1_transform1_offset<const DD: bool>(
-    [a, b, c]: [f64; 3],
-    w: C64,
-    pfaff: bool,
-) -> Option<Estimate> {
-    hyp2f1_transform1_offset_parts::<DD>([a, b, c], w, pfaff).map(|(sum, _)| sum)
-}
-
 /// The 1 - z connection, and the estimated errors of its real and imaginary parts
-pub(super) fn hyp2f1_transform1_offset_parts<const DD: bool>(
+pub(super) fn offset_connection<const DD: bool>(
     [a, b, c]: [f64; 3],
     w: C64,
     pfaff: bool,
@@ -564,14 +552,7 @@ pub(super) fn hyp2f1_transform1_offset_parts<const DD: bool>(
         ((g, err), power, exponent + f64::from(e))
     };
     let series = offset_series_or_pfaff::<DD>([c - a, c - b, -d], w, second, power, pfaff)?;
-    let second = Estimate {
-        value: ScaledC64 {
-            mantissa: series.value,
-            exponent,
-        }
-        .to_c64(),
-        error: ldexp_sat(series.error, exponent),
-    };
+    let second = series.ldexp(exponent);
     let first = offset_series_or_pfaff::<DD>([a, b, d], w, first.to_f64(), 1.0, pfaff)?;
     let sum = first + second;
     if sum.value.is_finite() && !sum.accurate() {
@@ -587,7 +568,7 @@ pub(super) fn hyp2f1_transform1_offset_parts<const DD: bool>(
         let scaled_sum = |s: f64, f: f64| ldexp_sat(s, exponent - scale) + ldexp_sat(f, -scale);
         let y = scaled_sum(s, f);
         let error = scaled_sum(share(s, series), share(f, first));
-        (sum.value.is_finite() || error <= pow2(-26) * y.abs())
+        (sum.value.is_finite() || error <= SQRT_EPSILON * y.abs())
             .then(|| [ldexp_sat(y, scale), ldexp_sat(error, scale)])
     };
     let [re, re_error] = part(series.value.re, first.value.re, sum.value.re)?;
@@ -596,7 +577,7 @@ pub(super) fn hyp2f1_transform1_offset_parts<const DD: bool>(
     Some((Estimate { value, ..sum }, [re_error, im_error]))
 }
 
-pub(super) fn near_integer_connection(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C64> {
+fn near_integer_connection(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C64> {
     let [a, b, c] = [a, b, c].map(Dd::new);
     let balance = c - a - b;
     let euler = balance < 0.0;
@@ -637,19 +618,18 @@ pub(super) fn near_integer_connection(a: f64, b: f64, c: f64, w: C64, old: C64) 
     let prefactor = (if euler { c64(-h, 0.0) } else { -h * power }, tail_error);
     (g.is_normal() && head_factor.norm().is_normal()).then_some(())?;
     let ratio = || paired_log_ratio(m, t, p, q);
-    let settle = Some((k, limit));
-    let bound = TailBound { cap, settle };
+    let bound = TailBound {
+        cap,
+        settle: Some((k, limit)),
+    };
     let tail = hyp2f1_paired((p, q), m, delta, w, ratio, log_power, prefactor, Some(&bound))?;
     let mut weight = 0.0;
-    let terms = hypergeometric_series_generator(a, b, 1.0 - d, w);
+    let terms = hypergeometric_series_generator([a, b, 1.0 - d], w);
     let head = head_factor * series_eval_finite(weighted(terms, &mut weight), m as u64);
     let rounding = SERIES_ROUNDOFF * m + if euler { power_error } else { 0.0 };
-    let head_error = head_factor.norm() * weight * (head_error + f64::EPSILON * rounding);
-    let value = head + tail.series.value;
-    let error = head_error + tail.error;
-    (Estimate { value, error }).accurate().then_some(())?;
-    let keep = |old, new| keep_close_component(old, new, error);
-    Some(c64(keep(old.re, value.re), keep(old.im, value.im)))
+    let error = head_factor.norm() * weight * (head_error + f64::EPSILON * rounding);
+    let sum = Estimate { value: head, error } + Estimate::from(tail);
+    sum.accurate().then(|| sum.keep_close_components(old))
 }
 
 /// The real head adds no imaginary error.
@@ -669,7 +649,7 @@ fn offset_imaginary(
     let sum = direct.or((w.is_real() && w.re < 0.0).then_some(second_series))?;
     let value = sum.value.im;
     let error = if w.is_real() {
-        (second_series.error / second_series.value.norm()) * second_series.value.im.abs()
+        second_series.relative_error() * second_series.value.im.abs()
     } else {
         sum.error
     };
@@ -677,7 +657,7 @@ fn offset_imaginary(
 }
 
 /// Check the unit-balance connection near a lower pole, including the jump across the cut.
-pub(super) fn hyp2f1_lower_pole(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C64> {
+fn lower_pole(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C64> {
     (pole_rounding(c) > CONTINUED_ROUNDOFF).then_some(())?;
     let [a, b, c] = [a.min(b), a.max(b), c].map(Dd::new);
     let d = c - a - b;
@@ -700,15 +680,14 @@ pub(super) fn hyp2f1_lower_pole(a: f64, b: f64, c: f64, w: C64, old: C64) -> Opt
     } else {
         None
     };
+    let form = SeriesForm::BoundedTail;
     let second_series = if w.is_real() || paired.is_none() {
-        offset_series::<false>([c - a, c - b, -d], w, second, power, true, false)
+        offset_series::<false>([c - a, c - b, -d], w, second, power, form)
     } else {
         None
     };
     let direct = second_series
-        .and_then(|second| {
-            Some(offset_series::<false>([a, b, d], w, first, 1.0, true, false)? + second)
-        })
+        .and_then(|second| Some(offset_series::<false>([a, b, d], w, first, 1.0, form)? + second))
         .filter(Estimate::accurate);
     let direct_im = second_series.and_then(|series| offset_imaginary(w, series, direct));
 
@@ -730,10 +709,8 @@ pub(super) fn hyp2f1_lower_pole(a: f64, b: f64, c: f64, w: C64, old: C64) -> Opt
 /// The limit of the 1 - z series for an integer balance, if it is closer than `result`.
 /// Returns the limit with its estimated relative error.
 #[cold]
-fn hyp2f1_transform1_near_limit(
-    a: f64,
-    b: f64,
-    c: f64,
+fn near_logarithmic_limit(
+    [a, b, c]: [f64; 3],
     z: C64,
     offset: f64,
     result: C64,
@@ -751,58 +728,62 @@ fn hyp2f1_transform1_near_limit(
     (error < f64::EPSILON.cbrt() && !agree).then_some((limit.value, error))
 }
 
-/// The selected connection value and whether to check it with the Gauss and paired series.
-/// Also whether to check it last with `hyp2f1_transform1_offset` in its Pfaff and Euler forms.
-pub(super) fn hyp2f1_near_one(
-    a: f64,
-    b: f64,
-    c: f64,
-    z: C64,
-    z_abs: f64,
-) -> (C64, bool, bool, bool) {
+/// Value of the 1 − z connection and the independent checks its error warrants.
+struct NearOne {
+    value: C64,
+    try_gauss: bool,
+    pair: bool,
+    check_offset: bool,
+}
+
+fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> NearOne {
     // Unlike in xsf, retry with bounded endpoints when the selected result loses precision.
     let retry = |value: C64, error: f64, scale: f64| {
         let failed = !value.is_finite();
         let pair = failed || error > HYP2F1_EPS * scale;
-        if (failed || error > HYP2F1_ETHRESH * scale) && a.max(b) > 0.0 {
-            (beta_endpoints::retry(a, b, c, z, z_abs, value), c < 0.0, pair, false)
-        } else {
-            (value, false, pair, false)
+        let endpoints = (failed || error > HYP2F1_ETHRESH * scale) && a.max(b) > 0.0;
+        NearOne {
+            value: if endpoints {
+                beta_endpoints::retry(a, b, c, z, z_abs, value)
+            } else {
+                value
+            },
+            try_gauss: endpoints && c < 0.0,
+            pair,
+            check_offset: false,
         }
     };
-    if let Some(value) = hyp2f1_incomplete_beta(a, b, c, z) {
+    if let Some(value) = incomplete_beta(a, b, c, z) {
         return retry(value, 0.0, 1.0);
     }
     let balance = c - a - b;
-    let offset = (balance - balance.round()).abs();
+    let offset = super::integer_distance(balance);
     let near_integer = offset.powi(3) < f64::EPSILON;
     let w = 1.0 - z;
     let (mut estimate, poles) = if offset < HYP2F1_EPS {
-        // Removable singularity when c - a - b is an integer. Need to use limiting formula.
         // Unlike in xsf (scipy/xsf#388), use Maclaurin when large c makes its terms decay fast.
         if c > HYP2F1_MAXITER as f64 * (1.0 + a.abs()) * (1.0 + b.abs()) {
-            let series_generator = hypergeometric_series_generator(a, b, c, z);
-            return retry(series_eval(series_generator), 0.0, 1.0);
+            return retry(series_eval(hypergeometric_series_generator(params, z)), 0.0, 1.0);
         }
-        (hyp2f1_transform1_limiting_case([a, b, c], z, false, None, c64).series, 0.0)
+        (hyp2f1_transform1_limiting_case(params, z, false, None, c64).series, 0.0)
     } else {
         // Unlike in xsf, pair the series near zero balance and count both unpaired term norms
         // near an integer balance.
         let unpaired =
             || series_eval_pairs(hyp2f1_transform1_generator(a, b, c, z), near_integer, None).0;
-        hyp2f1_transform1_near_balance(a, b, c, w)
+        near_balance_series(a, b, c, w)
             .map_or_else(|| (unpaired(), 1.0 / balance.abs()), |paired| (paired, 0.0))
     };
     let initial = estimate.value;
     // Unlike in xsf, retry a lossy sum with Maclaurin, stopping when it cannot win.
     if c > 0.0 && estimate.is_lossy() {
         // Put the smaller positive upper parameter first near a negative integer balance.
-        let (a, b) = if near_integer && balance.round() < 0.0 && 0.0 < b && b < a {
-            (b, a)
+        let ordered = if near_integer && balance.round() < 0.0 && 0.0 < b && b < a {
+            [b, a, c]
         } else {
-            (a, b)
+            params
         };
-        let maclaurin = series_eval_maclaurin_retry(a, b, c, z, estimate.cancellation);
+        let maclaurin = series_eval_maclaurin_retry(ordered, z, estimate.cancellation);
         if maclaurin.cancellation < estimate.cancellation {
             estimate = maclaurin;
         }
@@ -813,28 +794,28 @@ pub(super) fn hyp2f1_near_one(
     let near = near_integer && balance.abs() <= HYP2F1_MAXITER as f64;
     if near
         && offset >= HYP2F1_EPS
-        && let Some((limit, error)) = hyp2f1_transform1_near_limit(a, b, c, z, offset, selected.0)
+        && let Some((limit, error)) = near_logarithmic_limit(params, z, offset, selected.0)
     {
         selected = (limit, error, 1.0);
     }
     // Unlike in xsf, try continuation if the best series sum before the limit check is lossy.
     let continued = estimate
         .is_lossy()
-        .then(|| hyp2f1_continuation_estimate(a, b, c, z, selected.0.into()))
+        .then(|| continuation::check(params, z, selected.0.into()))
         .flatten();
     if let Some(continued) = continued {
         selected = (continued.value, continued.error, continued.value.linf_norm());
     }
     let (mut result, error, scale) = selected;
     // Unlike in xsf, check with the pole offsets retained near an upper pole.
-    let pole = |p| pole_rounding(p) > f64::EPSILON.sqrt();
+    let pole = |p| pole_rounding(p) > SQRT_EPSILON;
     if near
         && balance.round() > 0.0
         && [a, b].into_iter().any(pole)
-        && let Some(check) = hyp2f1_transform1_offset::<false>([a, b, c], w, false)
+        && let Some((check, _)) = offset_connection::<false>(params, w, false)
     {
         if !result.is_finite() {
-            result = hyp2f1_transform1_limiting_case([a, b, c], z, true, None, c64)
+            result = hyp2f1_transform1_limiting_case(params, z, true, None, c64)
                 .series
                 .value;
         }
@@ -847,29 +828,68 @@ pub(super) fn hyp2f1_near_one(
     }
     // Unlike in xsf, retry with paired 1 - z for cancellation or pole loss.
     let cancellation = estimate.cancellation.max(poles);
-    let value = hyp2f1_near_balance_retry(a, b, c, w, result.into(), cancellation, false).value;
+    let value = retry_near_balance(params, w, result.into(), cancellation, false).value;
     // Unlike in xsf, retry nonfinite results or severe cancellation for negative c.
     let value = if estimate.is_continued() || !value.is_finite() {
-        hyp2f1_negative_c_retry(a, b, c, z, z_abs, value)
+        negative_c::retry_connection(params, z, z_abs, value)
     } else {
         value
     };
-    let (mut value, try_gauss, pair, _) = retry(value, error, scale);
-    if offset < HYP2F1_EPS && balance < 0.0 && c > 0.0 && value == initial {
-        value = retry_rounded_limit(a, b, c, z, balance.round(), value);
+    let mut result = retry(value, error, scale);
+    if offset < HYP2F1_EPS && balance < 0.0 && c > 0.0 && result.value == initial {
+        result.value = retry_rounded_limit(params, z, balance.round(), result.value);
     }
-    (value, try_gauss, pair, estimate.is_lossy() && continued.is_none())
+    result.check_offset = estimate.is_lossy() && continued.is_none();
+    result
+}
+
+pub(super) fn hyp2f1_near_one_checked(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {
+    let selected = hyp2f1_near_one(params, z, z_abs);
+    let mut value = selected.value;
+    let w = 1.0 - z;
+    // Unlike in xsf, retain lower pole offsets and pair cancelling tails near unit balance.
+    if let Some(check) = lower_pole(a, b, c, w, value) {
+        return check;
+    }
+    // Unlike in xsf, retry a NaN with a and b swapped if the Gauss series confirms it.
+    let d = c - b - a;
+    let limit = d != c - a - b && super::integer_distance(d) < HYP2F1_EPS;
+    if value.is_nan() && limit && b.abs() <= 1.0 && z_abs < 1.0 {
+        let retry = hyp2f1_near_one([b, a, c], z, z_abs).value;
+        let tol = HYP2F1_ETHRESH * retry.linf_norm();
+        if centered_series([b, a, c], z, 0.0, None)
+            .is_some_and(|s| s.error + (s.value - retry).norm() < tol)
+        {
+            return retry;
+        }
+    }
+    // Unlike in xsf, check a lossy connection against the Gauss series past the pole.
+    if selected.try_gauss {
+        value = gauss_pole_retry(a.max(b), a.min(b), c, z, value);
+    }
+    // Unlike in xsf, pair the cancelling connection tails near a nonzero integer balance.
+    if selected.pair {
+        value = near_integer_connection(a, b, c, w, value).unwrap_or(value);
+    }
+    // Unlike in xsf, check a lossy sum that continuation did not replace componentwise with
+    // the scaled 1 - z connection in the Pfaff and Euler forms of its series.
+    if selected.check_offset
+        && let Some((check, _)) = offset_connection::<false>(params, w, true)
+    {
+        return check.keep_close_components(value);
+    }
+    value
 }
 
 // Unlike in xsf, check a surviving integer limit if rounding x + m loses its pole distance.
 #[cold]
-fn retry_rounded_limit(a: f64, b: f64, c: f64, z: C64, m: f64, value: C64) -> C64 {
+fn retry_rounded_limit([a, b, c]: [f64; 3], z: C64, m: f64, value: C64) -> C64 {
     let lost = |x: f64| (x + m) - m != x && pole_rounding(x + m) > HYP2F1_ETHRESH;
     if !lost(a) && !lost(b) {
         return value;
     }
     // Even allowing for continuation error, the limit must miss the target tolerance.
-    hyp2f1_continuation_estimate(a, b, c, z, value.into())
+    continuation::check([a, b, c], z, value.into())
         .filter(|f| (f.value - value).norm() > f.error + HYP2F1_ETHRESH * value.norm())
         .map_or(value, |f| f.value)
 }

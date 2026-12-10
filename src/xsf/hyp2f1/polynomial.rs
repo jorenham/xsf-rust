@@ -1,15 +1,17 @@
-//! Terminating Gauss series and Euler polynomials.
+//! Terminating Gauss series, Euler polynomials, and the recurrence in an upper parameter.
 
-use super::estimate::Estimate;
-use super::power;
-use super::power::{ScaledC64, below_tilt, ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt};
-use super::series::{HYP2F1_MAX_FIXED_TERMS, hypergeometric_series_generator, series_eval_settled};
+use super::gamma_ratio::difference_rounding;
+use super::power::{self, ScaledC64, below_tilt, ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt};
+use super::series::{
+    HYP2F1_MAX_FIXED_TERMS, TermMass, gauss_form, hypergeometric_series_generator,
+    series_eval_settled,
+};
+use super::{C64, Estimate, c64, min_component_abs};
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, chu_vandermonde, fold_exp, hyp2f1_poly_dd,
     ln_dd,
 };
-use crate::utils::{DENORM_MIN, MIN_SUBNORMAL_EXP, is_neg_int, neg_one_pow, pow2};
-use crate::xsf::c64::{C64, c64};
+use crate::utils::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP, is_neg_int, neg_one_pow, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::complex::cpow_integral;
@@ -25,45 +27,37 @@ fn dd_candidate(y: Scaled) -> Option<(f64, Option<[f64; 2]>)> {
     (v.is_finite() && y.err <= HYP2F1_ETHRESH).then_some((v, open.then_some([lo, hi])))
 }
 
-/// The series terminated by the negative integer `a` or `b`, or NaN if it is too long.
-pub(super) fn terminating(a: f64, b: f64, c: f64, z: C64) -> Estimate {
-    let degree = match (is_neg_int(a), is_neg_int(b)) {
-        (true, true) => -a.max(b),
-        (true, false) => -a,
-        _ => -b,
+// Use the smaller degree when both upper parameters terminate the series, so that
+// a denominator pole between them is never crossed.
+fn degree_and_other(a: f64, b: f64) -> Option<(u64, f64)> {
+    let (degree, other) = if is_neg_int(b) && (!is_neg_int(a) || b > a) {
+        (-b, a)
+    } else {
+        (-a, b)
     };
     // Unlike in xsf, cap the number of terms in the finite series.
-    if degree < HYP2F1_MAX_FIXED_TERMS as f64 {
-        evaluate(a, b, c, z, degree as u64)
-    } else {
-        Estimate::from(C64::NAN)
-    }
+    (degree < HYP2F1_MAX_FIXED_TERMS as f64).then_some((degree as u64, other))
 }
 
 #[allow(clippy::inline_always)]
 #[inline(always)] // Avoid an extra call on short terminating polynomials.
 pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64) -> C64 {
-    let sum = terminating(a, b, c, z);
+    let Some((n, other)) = degree_and_other(a, b) else {
+        return C64::NAN;
+    };
+    let sum = evaluate(a, b, c, z, n, other);
     // Unlike in xsf, recur in the degree when the polynomial estimate is inaccurate.
-    if !sum.accurate() {
-        polynomial_recurrence(a, b, c, z, sum.value)
-    } else {
+    if sum.accurate() {
         sum.value
+    } else {
+        polynomial_recurrence(n, other, c, z, sum.value)
     }
 }
 
 // F(-k,b;c;z) from degrees zero and one by DLMF 15.5.11.
 #[cold]
 #[inline(never)]
-fn polynomial_recurrence(a: f64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
-    let (a, b) = if is_neg_int(b) && (!is_neg_int(a) || b > a) {
-        (b, a)
-    } else {
-        (a, b)
-    };
-    if -a >= HYP2F1_MAX_FIXED_TERMS as f64 {
-        return sum;
-    }
+fn polynomial_recurrence(n: u64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
     let slope = b / c;
     // Four epsilons allow one each for division, scaling and subtraction, plus rounding the bound.
     let seed = (4.0 * f64::EPSILON) * (1.0 + z.norm() * slope.abs());
@@ -71,14 +65,54 @@ fn polynomial_recurrence(a: f64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
         value: 1.0 - z * slope,
         error: seed,
     };
-    degree_recurrence(b, c, z, 0.0, a, [C64::ONE.into(), linear])
+    degree_recurrence(b, c, z, 0.0, -(n as f64), [C64::ONE.into(), linear])
         .filter(Estimate::accurate)
         .map_or(sum, |estimate| estimate.keep_if_close(sum))
 }
 
+// Unlike in xsf, check a large upper parameter by its recurrence (DLMF 15.5.11), as Cephes
+// `hyp2f1ra` does for real z. Its seeds use the Gauss series in z, or in z / (z - 1) if that is
+// smaller, as Cephes `hyp2f1` does for z < -0.5.
+pub(super) fn upper_recurrence([a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option<Estimate> {
+    let (a, b) = if b.abs() > a.abs() { (b, a) } else { (a, b) };
+    // As a heuristic, the terms grow like |a x|^k / k!, so they may cancel beyond
+    // `HYP2F1_ETHRESH` when e^|a x| does, and the series is practical for |x| < 0.9.
+    // Sampled cases with c > 0 and a b < 0 showed no improvements.
+    let cancels = |x_abs: f64| a.abs() * x_abs > (HYP2F1_ETHRESH / f64::EPSILON).ln();
+    let large = a.abs() > c.abs() + 1.0 && a.abs() < HYP2F1_MAX_FIXED_TERMS as f64;
+    if !(large && cancels(0.9) && (c < 0.0 || a * b > 0.0)) {
+        return None;
+    }
+    let w = z / (z - 1.0);
+    let w_abs = w.norm();
+    let pfaff = w_abs < z_abs;
+    let x_abs = if pfaff { w_abs } else { z_abs };
+    if !(x_abs < 0.9 && cancels(x_abs)) {
+        return None;
+    }
+    let rounding = difference_rounding(c, b);
+    let seed = |t| {
+        // F(0, b; c; z) = 1 exactly; the conditioned series rejects its zero terms.
+        if t == 0.0 {
+            Some(C64::ONE.into())
+        } else if pfaff {
+            gauss_form([t, c - b, c], z, w, t, rounding)
+        } else {
+            gauss_form([t, b, c], z, z, 0.0, 0.0)
+        }
+    };
+    // As in Cephes, start next to c if a is beyond it, else next to zero, so that no step crosses
+    // either.
+    let beyond = if c < 0.0 { a <= c } else { a >= c };
+    let n = if beyond { (a - c).round() } else { a.round() };
+    let t = a - n;
+    let seeds = [seed(t)?, seed(t + n.signum())?];
+    degree_recurrence(b, c, z, t, n, seeds).filter(Estimate::resolved)
+}
+
 /// F(t + n, b; c; z) for an integer n != 0 from F(t) and F(t + sign(n)) by DLMF 15.5.11, with an
 /// estimate of its absolute error that includes those of the seeds
-pub(super) fn degree_recurrence(
+fn degree_recurrence(
     b: f64,
     c: f64,
     z: C64,
@@ -133,8 +167,7 @@ pub(super) fn degree_recurrence(
 
 // The polynomial and the estimated absolute error of an origin or Pfaff sum (zero for other
 // forms).
-fn evaluate(a: f64, b: f64, c: f64, z: C64, n: u64) -> Estimate {
-    let other = if a == -(n as f64) { b } else { a };
+fn evaluate(a: f64, b: f64, c: f64, z: C64, n: u64, other: f64) -> Estimate {
     // Unlike in xsf, evaluate the uniform beta-binomial polynomial as a geometric sum.
     if other == 1.0 && c == 2.0 && z.is_finite() {
         let mean = uniform_beta_binomial(n + 1, z);
@@ -145,16 +178,16 @@ fn evaluate(a: f64, b: f64, c: f64, z: C64, n: u64) -> Estimate {
     // Unlike in xsf, use the double-double polynomial on the real axis (at z = 1 the
     // Chu-Vandermonde product, DLMF 15.4.24), as the terms of the series can cancel, or the
     // series if it lies within an open subnormal rounding of it.
-    if z.is_real() {
-        match hyp2f1_poly_dd(a, b, c, z.re).and_then(dd_candidate) {
-            Some((y, None)) => return Estimate::from(c64(y, 0.0)),
-            Some((y, Some([lo, hi]))) => {
-                let value = series(a, b, c, z, n, other).value;
-                let inside = (lo.min(hi)..=lo.max(hi)).contains(&value.re) && value.im == 0.0;
-                return Estimate::from(if inside { value } else { c64(y, 0.0) });
-            },
-            None => {},
+    if z.is_real()
+        && let Some((y, interval)) = hyp2f1_poly_dd(a, b, c, z.re).and_then(dd_candidate)
+    {
+        if let Some([lo, hi]) = interval {
+            let sum = series(a, b, c, z, n, other).value;
+            if sum.is_real() && (lo.min(hi)..=lo.max(hi)).contains(&sum.re) {
+                return Estimate::from(sum);
+            }
         }
+        return Estimate::from(c64(y, 0.0));
     }
     series(a, b, c, z, n, other)
 }
@@ -170,24 +203,21 @@ fn series(a: f64, b: f64, c: f64, z: C64, n: u64, other: f64) -> Estimate {
     let centerable = (z.re > 0.0 || z.im != 0.0)
         // Headroom for the squared ordinate in the centered recurrence.
         && z.linf_norm() <= pow2(256);
+    let origin = estimated_sum(a, b, c, n, z, 0.0);
     let estimate = if (finite_population || positive_beta) && centerable {
-        Estimate::from(population(a, b, c, n, z))
+        Estimate::from(population(origin, other, c, n, z))
+    } else if n == 1 || one_sign(other, c, n, z) || origin.accurate() {
+        // A linear sum preserves exact roots. Terms of one sign cannot cancel.
+        origin
     } else {
-        // Keep a linear sum, which keeps exact roots, and real terms of one sign, which cannot
-        // cancel.
-        let origin = estimated_sum(a, b, c, n, z, 0.0);
-        if n == 1 || one_sign(other, c, n, z) || origin.accurate() {
-            origin
-        } else {
-            let [re, im] = pfaff(two_sum(c, -other), c, n, z, origin);
-            let pfaff = join([re, im]);
-            (centerable && !pfaff.accurate())
-                .then(|| centered(n, other, c, z))
-                .filter(Estimate::resolved)
-                .map_or(pfaff, |Estimate { value, error }| {
-                    join([refine(re, value.re, error), refine(im, value.im, error)])
-                })
-        }
+        let [re, im] = pfaff(two_sum(c, -other), c, n, z, origin);
+        let pfaff = join([re, im]);
+        (centerable && !pfaff.accurate())
+            .then(|| centered(n, other, c, z))
+            .filter(Estimate::resolved)
+            .map_or(pfaff, |Estimate { value, error }| {
+                join([refine(re, value.re, error), refine(im, value.im, error)])
+            })
     };
     // Unlike in xsf, recover a finite linear result when forming its
     // coefficient overflows for a subnormal denominator.
@@ -240,7 +270,7 @@ fn uniform_beta_binomial(count: u64, z: C64) -> C64 {
         |(a, b): (Dd, Dd), (c, d): (Dd, Dd)| (a * c - (b * z.im) * (d * z.im), a * d + b * c);
     let w = (Dd::ONE - z.re, -Dd::ONE);
     let mut power = w;
-    let mut sum = (Dd::ONE, Dd::new(0.0));
+    let mut sum = (Dd::ONE, Dd::ZERO);
     for bit in (0..count.ilog2()).rev() {
         // S(2k) = S(k) (1 + w^k), and S(2k+1) = S(2k) + w^(2k).
         sum = multiply(sum, (power.0 + 1.0, power.1));
@@ -300,15 +330,7 @@ fn positive_beta_real(n: u64, b: f64, c: f64, x: f64) -> Option<Estimate> {
     let relative = (64.0 * n as f64 + 32.0) * pow2(-100);
     // Widen the estimate before projecting its endpoints to allow for DD rounding.
     let radius = 2.0 * quotient.hi * relative;
-    let [lower, upper] = [quotient - radius, quotient + radius].map(|v| {
-        let value = ldexp_f64(v.hi, exponent);
-        if value <= f64::MIN_POSITIVE {
-            v.ldexp(exponent - MIN_SUBNORMAL_EXP)
-                .round_subnormal_units()
-        } else {
-            value
-        }
-    });
+    let [lower, upper] = [quotient - radius, quotient + radius].map(|v| v.ldexp_rounded(exponent));
     (lower == upper && lower.is_finite()).then_some(Estimate {
         value: c64(lower, 0.0),
         error: lower * relative,
@@ -320,27 +342,19 @@ fn positive_beta_real(n: u64, b: f64, c: f64, x: f64) -> Option<Estimate> {
 fn one_sign(b: f64, c: f64, n: u64, z: C64) -> bool {
     let last = (n - 1) as f64;
     let fixed = |p: f64| p >= 0.0 || p + last <= 0.0;
-    z.im == 0.0 && fixed(b) && fixed(c) && ((b < 0.0) == (c < 0.0)) == (z.re < 0.0)
+    z.is_real() && fixed(b) && fixed(c) && ((b < 0.0) == (c < 0.0)) == (z.re < 0.0)
 }
 
 // The sum of the terms up to z^n, and its estimated absolute error, for terms with an extra
 // relative uncertainty. The estimate is infinite where a coefficient denominator can overflow
 // and silently drop a term.
 fn estimated_sum(a: f64, b: f64, c: f64, n: u64, z: C64, relative: f64) -> Estimate {
-    let mut terms = hypergeometric_series_generator(a, b, c, z);
-    let mut mass = 0.0;
-    let value = series_eval_fixed_length(
-        || {
-            let term = terms();
-            mass += term.l1_norm();
-            term
-        },
-        C64::ZERO,
-        n + 1,
-    );
+    let mut stats = TermMass::default();
+    let terms = stats.measure(hypergeometric_series_generator([a, b, c], z));
+    let value = series_eval_fixed_length(terms, C64::ZERO, n + 1);
     let n = n as f64;
     let error = if (n * (c.abs() + n)).is_finite() {
-        ((6.0 * n + 8.0) * f64::EPSILON + relative) * mass
+        ((6.0 * n + 8.0) * f64::EPSILON + relative) * stats.mass
     } else {
         f64::INFINITY
     };
@@ -349,6 +363,15 @@ fn estimated_sum(a: f64, b: f64, c: f64, n: u64, z: C64, relative: f64) -> Estim
 
 /// `(1-z)^(c-a-b) F(c-a, c-b; c; z)` when the rounded `c - a` or `c - b` is a negative integer.
 pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
+    let value = euler_polynomial(a, b, c, z, z_abs);
+    if !value.is_finite() && z.is_finite() && z != C64::ONE {
+        // Unlike in xsf, retry with the reversed polynomial.
+        return euler_reversed(a, b, c, z).unwrap_or(value);
+    }
+    value
+}
+
+fn euler_polynomial(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let (upper, other) = if is_neg_int(c - b) { (b, a) } else { (a, b) };
     let max_degree = (c - upper).abs();
 
@@ -378,85 +401,85 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         && (2.0..=(HYP2F1_MAX_FIXED_TERMS - 2) as f64).contains(&max_degree)
         && z.is_finite()
     {
-        let value = hyp2f1_ferrers(max_degree as u64, z);
+        let value = ferrers(max_degree as u64, z);
         if value.is_finite() {
             return value;
         }
     }
 
-    if max_degree <= degree_limit {
-        // Unlike in xsf, retain the exact cut phase for certified tiny ordinates.
-        // The power term alone limits |Im z| to about ε^2 (Re z - 1).
-        if z.re > 1.0
-            && z.re.is_finite()
-            && z.im.abs() <= f64::EPSILON.powi(2) * (z.re - 1.0).min(1.0)
-            && let Some(value) = hyp2f1_euler_cut_lip(a, b, c, z)
-        {
-            return value;
-        }
-
-        let w = 1.0 - z;
-        let regular = w.is_finite() && w != C64::ZERO;
-        // Unlike in xsf, retain the phase of exactly integral Euler powers across the cut.
-        let integral = other.fract() == 0.0 && regular && two_sum(c, -upper).1 == 0.0;
-        let prefactor = integral
-            .then(|| cpow_integral(w, Dd::new(-max_degree) - other))
-            .filter(|power| power.is_finite())
-            .unwrap_or_else(|| w.powf(c - a - b));
-
-        // Unlike in xsf, sum the polynomial like a directly terminating one.
-        let estimate = terminating(c - a, c - b, c, z);
-        // Unlike in xsf, keep a small other parameter that c - other loses.
-        let estimate = complement(other, c, max_degree as u64, z, estimate);
-        let polynomial = estimate.value;
-        let value = prefactor * polynomial;
-
-        // Unlike in xsf, carry the scale of a prefactor or product that under- or overflows.
-        let peak = prefactor.linf_norm();
-        let in_range = peak.is_normal();
-        // (a prefactor below the range needs a resolved polynomial, as the error of a
-        // cancelled sum would surface instead of underflowing; otherwise a finite nonzero
-        // one is rescaled when the prefactor overflows or the product is not finite)
-        let scale = if peak < f64::MIN_POSITIVE {
-            estimate.resolved()
-        } else {
-            !(value.is_finite() && in_range) && polynomial.is_finite() && polynomial != C64::ZERO
-        };
-
-        if regular && scale {
-            // (with the exponent as the sum of two words, which keeps an integral one exact)
-            let Dd { hi, lo } = Dd::new(c) - a - b;
-            let power = one_minus_z_pow_sqrt(z, hi) * one_minus_z_pow_sqrt(z, lo);
-            let scaled = (power * polynomial).to_c64();
-
-            // Keep a finite component of a product with the prefactor in range, and an
-            // infinite one where the scaled power loses a component far below the other.
-            let pick = |scaled: f64, value: f64| {
-                if (in_range && value.is_finite()) || (scaled == 0.0 && value.is_infinite()) {
-                    value
-                } else {
-                    scaled
-                }
-            };
-            return c64(pick(scaled.re, value.re), pick(scaled.im, value.im));
-        }
-
-        value
-    } else {
-        C64::NAN
+    if !(max_degree <= degree_limit) {
+        return C64::NAN;
     }
+    // Unlike in xsf, retain the exact cut phase for certified tiny ordinates.
+    // The power term alone limits |Im z| to about ε^2 (Re z - 1).
+    if z.re > 1.0
+        && z.re.is_finite()
+        && z.im.abs() <= EPSILON_SQ * (z.re - 1.0).min(1.0)
+        && let Some(value) = euler_cut_lip(a, b, c, z)
+    {
+        return value;
+    }
+
+    let w = 1.0 - z;
+    let regular = w.is_finite() && w != C64::ZERO;
+    // Unlike in xsf, retain the phase of exactly integral Euler powers across the cut.
+    let integral = other.fract() == 0.0 && regular && two_sum(c, -upper).1 == 0.0;
+    let prefactor = integral
+        .then(|| cpow_integral(w, Dd::new(-max_degree) - other))
+        .filter(|power| power.is_finite())
+        .unwrap_or_else(|| w.powf(c - a - b));
+
+    // Unlike in xsf, sum the polynomial like a directly terminating one.
+    let estimate = degree_and_other(c - a, c - b)
+        .map_or(Estimate::from(C64::NAN), |(n, other)| evaluate(c - a, c - b, c, z, n, other));
+    // Unlike in xsf, keep a small other parameter that c - other loses.
+    let estimate = complement(other, c, max_degree as u64, z, estimate);
+    let polynomial = estimate.value;
+    let value = prefactor * polynomial;
+
+    // Unlike in xsf, carry the scale of a prefactor or product that under- or overflows.
+    let peak = prefactor.linf_norm();
+    let in_range = peak.is_normal();
+    // (a prefactor below the range needs a resolved polynomial, as the error of a
+    // cancelled sum would surface instead of underflowing; otherwise a finite nonzero
+    // one is rescaled when the prefactor overflows or the product is not finite)
+    let scale = if peak < f64::MIN_POSITIVE {
+        estimate.resolved()
+    } else {
+        !(value.is_finite() && in_range) && polynomial.is_finite() && polynomial != C64::ZERO
+    };
+
+    if regular && scale {
+        // (with the exponent as the sum of two words, which keeps an integral one exact)
+        let Dd { hi, lo } = Dd::new(c) - a - b;
+        let power = one_minus_z_pow_sqrt(z, hi) * one_minus_z_pow_sqrt(z, lo);
+        let scaled = (power * polynomial).to_c64();
+
+        // Keep a finite component of a product with the prefactor in range, and an
+        // infinite one where the scaled power loses a component far below the other.
+        let pick = |scaled: f64, value: f64| {
+            if (in_range && value.is_finite()) || (scaled == 0.0 && value.is_infinite()) {
+                value
+            } else {
+                scaled
+            }
+        };
+        return c64(pick(scaled.re, value.re), pick(scaled.im, value.im));
+    }
+
+    value
 }
 
 // Pfaff and reversal about 1 give (1-z)^(-b) F(-n,b;c;1) F(-n,b;1+b-a;1/(1-z)).
 #[cold]
-pub(super) fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
+fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     let (a, b) = (a.min(b), a.max(b)); // Avoid a zero Chu-Vandermonde factor.
     let (n, a, b) = [(a, b), (b, a)].into_iter().find_map(|(a, b)| {
         let (p, tail) = two_sum(c, -a);
         (is_neg_int(p) && tail == 0.0 && -p <= HYP2F1_RECUR_MAXITER).then_some((-p, a, b))
     })?;
     let w = 1.0 - z;
-    let small = w.re.abs().min(w.im.abs());
+    let small = min_component_abs(w);
     if power::error(z, b) > HYP2F1_RECUR_TOL || small != 0.0 && below_tilt(b, small, w.linf_norm())
     {
         return None;
@@ -493,11 +516,10 @@ fn complement(a: f64, c: f64, n: u64, z: C64, estimate: Estimate) -> Estimate {
         return estimate;
     }
     let degree = n as f64;
-    let dd = z
-        .is_real()
-        .then(|| hyp2f1_poly_dd(-degree, Dd::new(c) - a, c, z.re).and_then(dd_candidate))
-        .flatten();
-    if let Some((y, _)) = dd {
+    if z.is_real()
+        && let Some((y, _)) =
+            hyp2f1_poly_dd(-degree, Dd::new(c) - a, c, z.re).and_then(dd_candidate)
+    {
         // (keeping an estimate that agrees within the accepted double-double error)
         return if (y - estimate.value.re).abs() <= HYP2F1_ETHRESH * y.abs() {
             estimate
@@ -574,12 +596,10 @@ fn rounding_change(p: f64, rounding: f64, n: u64) -> f64 {
 
 /// Compare the origin and centered sums by their estimated absolute rounding errors.
 #[cold]
-fn population(a: f64, b: f64, c: f64, n: u64, z: C64) -> C64 {
-    let origin = estimated_sum(a, b, c, n, z, 0.0);
+fn population(origin: Estimate, other: f64, c: f64, n: u64, z: C64) -> C64 {
     if origin.accurate() {
         return origin.value;
     }
-    let other = if a == -(n as f64) { b } else { a };
     let estimate = centered(n, other, c, z);
     let centered = estimate.value;
     if !centered.is_finite() {
@@ -665,10 +685,9 @@ fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
     // A lower floor shrinks Im(P) / Im(t) relative to Re(P).
     const MIN_EXPONENT: i32 = MIN_SUBNORMAL_EXP - (f64::MIN_EXP - 1) / 2;
     // Estimate double-double roundoff with ε^2 and charge one subnormal per Horner step.
-    const ROUNDING: f64 = f64::EPSILON * f64::EPSILON;
-    const UNDERFLOW: f64 = DENORM_MIN / ROUNDING;
+    const UNDERFLOW: f64 = DENORM_MIN / EPSILON_SQ;
     const SCALE_LIMIT: i32 = 384;
-    const SIGNIFICAND_BITS: i32 = f64::MIN_EXP - MIN_SUBNORMAL_EXP;
+    const SIGNIFICAND_BITS: i32 = f64::MANTISSA_DIGITS.cast_signed();
     // Leave two binary64 significands of exponent headroom for the quotient correction.
     const MIN_QUOTIENT: f64 = pow2(f64::MIN_EXP - 1 + 2 * SIGNIFICAND_BITS);
     if c > 0.0
@@ -755,7 +774,7 @@ fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
         round(im * u, scale + e - exponent)
     };
     let rounding =
-        ldexp_f64(mass * leading.hi.abs() * ((40.0 * n as f64 + 64.0) * ROUNDING), scale);
+        ldexp_f64(mass * leading.hi.abs() * ((40.0 * n as f64 + 64.0) * EPSILON_SQ), scale);
     Estimate {
         value: c64(round(re, scale), imag),
         error: rounding,
@@ -763,7 +782,7 @@ fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
 }
 
 #[cold]
-fn hyp2f1_euler_cut_lip(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
+fn euler_cut_lip(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     // Bound the cost of the extra compensated polynomial evaluation.
     const MAX_DEGREE: f64 = 32.0;
     let terminating = |a: f64, b: f64| {
@@ -788,7 +807,7 @@ fn hyp2f1_euler_cut_lip(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
         // The normalized power contributes |d P|/(x-1).
         let (p, _) = polynomial.to_f64();
         let shift = z.im.abs() * (n * z.re.powf(n - 1.0) + d.hi.abs() * p.abs() / r.hi);
-        let limit = f64::EPSILON / 4.0 * p.abs() * phase.re.abs().min(phase.im.abs());
+        let limit = f64::EPSILON / 4.0 * p.abs() * min_component_abs(phase);
         p.is_normal() && limit.is_normal() && shift <= limit
     };
     let polynomial = certified_lip.then_some(polynomial)?;
@@ -803,7 +822,7 @@ fn hyp2f1_euler_cut_lip(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
 
 // Unlike in xsf, raise the Ferrers order for F(1/2,1/2;1/2-n;z) (DLMF 14.3.1,
 // 14.10.1). This avoids cancellation in the Euler-transformed polynomial.
-fn hyp2f1_ferrers(n: u64, z: C64) -> C64 {
+fn ferrers(n: u64, z: C64) -> C64 {
     let y = z.im;
     let tiny = f64::MIN_POSITIVE.sqrt() * (1.0 - z.re).abs().min(1.0);
     let tiny_phase = y != 0.0 && y.abs() < tiny;

@@ -1,19 +1,21 @@
 //! Recurrence and connection checks for negative lower parameters.
 
-use super::estimate::{CONTINUED_ROUNDOFF, Cancelled, Estimate};
-use super::gamma_ratio::difference_rounding;
-use super::lopez_temme::lopez_temme_series_generator;
+use core::f64::consts::PI;
+
+use super::estimate::CONTINUED_ROUNDOFF;
+use super::gamma_ratio::{difference_rounding, scaled_gamma_ratio};
 use super::power::pfaff_power;
 use super::series::{
-    gauss_form, hypergeometric_series_generator, series_eval, series_eval_bounded, series_eval_tail,
+    TermMass, gauss_form, hypergeometric_series_generator, series_eval, series_eval_cancellation,
 };
-use super::{CERT_FLOOR, CERT_U, HYP2F1_MAXITER, OUTWARD, mod_upper};
-use crate::ext::{HYP2F1_RECUR_TOL, Scaled, mul_gamma_ratio};
+use super::{
+    C64, CERT_FLOOR, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, UNIT_ROUNDOFF, c64,
+    lopez_temme, mod_upper,
+};
+use crate::ext::HYP2F1_RECUR_TOL;
 use crate::sinpi;
-use crate::utils::pow2;
-use crate::xsf::c64::{C64, c64};
+use crate::utils::{SQRT_EPSILON, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
-use core::f64::consts::PI;
 
 fn seed_series(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     let (mut sum, mut term) = (C64::ONE, C64::ONE);
@@ -23,7 +25,7 @@ fn seed_series(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
         let p = (a + j) / (1.0 + j);
         let q = (b + j) / (c + j);
         let rho = radius * p.max(1.0) * q.max(1.0);
-        if rho < 1.0 && term.l1_norm() * rho <= CERT_U * sum.l1_norm() * (1.0 - rho) {
+        if rho < 1.0 && term.l1_norm() * rho <= UNIT_ROUNDOFF * sum.l1_norm() * (1.0 - rho) {
             return Some(sum);
         }
         term = term * (p * q) * z;
@@ -62,7 +64,8 @@ fn c_down(a: f64, b: f64, c: f64, z: C64, vertical: f64) -> Option<(C64, f64)> {
     if e > 1023.0 {
         return None;
     }
-    let (mut u, mut v) = (pow2(e as i32), pow2(e as i32));
+    let mut u = pow2(e as i32);
+    let mut v = u;
     let t0 = c + n as f64;
     let (mut f, mut fp) = (seed_series(a, b, t0, z)?, seed_series(a, b, t0 + 1.0, z)?);
     let w = 1.0 - z;
@@ -78,8 +81,8 @@ fn c_down(a: f64, b: f64, c: f64, z: C64, vertical: f64) -> Option<(C64, f64)> {
         let next = (p * f + (beta * z) * fp) * inv;
         // t and d are exact, and nonzero beta factors stay normal under the
         // shift cap. The coefficient 1-l*z needs an additive allowance for cancellation.
-        let l_error = 16.0 * CERT_U * ((2.0 * t).abs() + 1.0 + a + b) / d.abs();
-        let p_error = l_error * r + 8.0 * CERT_U * (1.0 + l.abs() * r);
+        let l_error = 16.0 * UNIT_ROUNDOFF * ((2.0 * t).abs() + 1.0 + a + b) / d.abs();
+        let p_error = l_error * r + 8.0 * UNIT_ROUNDOFF * (1.0 + l.abs() * r);
         let pa =
             ((mod_upper(p) + p_error + l.abs() * vertical) * inv_bound * OUTWARD).max(CERT_FLOOR);
         let qa = (beta.abs() * OUTWARD * r * inv_bound * OUTWARD).max(CERT_FLOOR);
@@ -111,8 +114,8 @@ fn certified_c_down(a: f64, b: f64, c: f64, z: C64, current: C64) -> Option<C64>
         return None;
     }
     let tiny = z.im.abs();
-    let scaled = tiny != 0.0 && tiny < f64::MIN_POSITIVE.sqrt() * f64::EPSILON.sqrt();
-    let (value, re_bound, im_bound) = if scaled {
+    let scaled = tiny != 0.0 && tiny < f64::MIN_POSITIVE.sqrt() * SQRT_EPSILON;
+    let (re, imag, im_bound) = if scaled {
         let real_z = c64(z.re, 0.0);
         // Enlarge the segment to keep the coefficient bounds in normal range.
         let vertical = tiny.max(CERT_FLOOR);
@@ -123,24 +126,26 @@ fn certified_c_down(a: f64, b: f64, c: f64, z: C64, current: C64) -> Option<C64>
             return None;
         }
         let (f, u) = c_down(a, b, c, real_z, vertical)?;
-        closer_component(f.re, current.re, u)?;
+        let re = closer_component(f.re, current.re, u)?;
         let (shifted, shifted_u) = c_down(ap, bp, cp, real_z, vertical)?;
         let scale = (a * b).max(CERT_FLOOR) / c.abs() * OUTWARD;
         let im_bound = ((scale * shifted_u * OUTWARD) * tiny).next_up();
-        (c64(f.re, ((a * b) / c) * shifted.re * z.im), u, im_bound)
+        (re, ((a * b) / c) * shifted.re * z.im, im_bound)
     } else {
         let (f, u) = c_down(a, b, c, z, 0.0)?;
-        (f, u, if tiny == 0.0 { 0.0 } else { u })
+        (closer_component(f.re, current.re, u)?, f.im, if tiny == 0.0 { 0.0 } else { u })
     };
-    Some(c64(
-        closer_component(value.re, current.re, re_bound)?,
-        closer_component(value.im, current.im, im_bound)?,
-    ))
+    Some(c64(re, closer_component(imag, current.im, im_bound)?))
 }
 
-// Requires c > 0 so the ratio bound can divide by c + k directly.
-fn gauss_series_bounded(a: f64, b: f64, c: f64, z: C64) -> (Cancelled, f64) {
-    let ratio_bound = |k: f64| {
+// Both denominators in the connection are positive. Negative upper parameters warrant
+// a bound on all ratios after the stop. Otherwise estimate the tail from the last two terms.
+fn connection_gauss([a, b, c]: [f64; 3], z: C64, bounded: bool) -> (Cancelled, f64) {
+    let stop = series_eval_cancellation(hypergeometric_series_generator([a, b, c], z), HYP2F1_EPS);
+    if !bounded {
+        return stop.estimated_tail();
+    }
+    stop.bounded_tail(|k| {
         let (p, q) = ((a + k).abs() / (k + 1.0), (b + k).abs() / (c + k));
         let ratio = if a > 0.0 && c > a + b {
             // For f2 with c > a + b, the product's positive excess over 1 decreases.
@@ -151,38 +156,6 @@ fn gauss_series_bounded(a: f64, b: f64, c: f64, z: C64) -> (Cancelled, f64) {
             p.max(1.0) * q.max(1.0)
         };
         z.norm() * OUTWARD * ratio
-    };
-    series_eval_bounded(hypergeometric_series_generator(a, b, c, z), ratio_bound)
-}
-
-fn hyp2f1_negative_c_positive_ab(a: f64, b: f64, c: f64, z: C64) -> Option<(C64, f64)> {
-    let w = 1.0 - z;
-    // For |1 - z| > 1, this is NaN unless the terms first decrease below the tolerance.
-    let w3 = series_eval_tail(hypergeometric_series_generator(a, b, a + b + 1.0 - c, w));
-    hyp2f1_negative_c_connection(a, b, c, z, w, w3, || {
-        series_eval_tail(hypergeometric_series_generator(1.0 - a, 1.0 - b, 2.0 - c, z))
-    })
-}
-
-fn hyp2f1_negative_c_bounded(a: f64, b: f64, c: f64, z: C64) -> Option<(C64, f64)> {
-    let w = 1.0 - z;
-    let d = f64::from(Dd::new(a) + b - c + 1.0);
-    let w3 = if w.norm_sqr() >= 1.0 {
-        // Unlike in xsf, use the convergent Lopez-Temme series and bound its beta moments.
-        let r = (w / (w - 2.0)).norm() * OUTWARD;
-        if r >= 1.0 {
-            return None;
-        }
-        let bound = |k: f64| r * ((a + k).abs() / (k + 1.0)).max(1.0) * (1.0 - 2.0 * b / (d + k));
-        let (mut s, tail) = series_eval_bounded(lopez_temme_series_generator(a, b, d, w), bound);
-        s.value *= (1.0 - w * 0.5).powf(-a);
-        s.cancellation += 2.0 * (1.0 - a);
-        (s, tail)
-    } else {
-        gauss_series_bounded(a, b, d, w)
-    };
-    hyp2f1_negative_c_connection(a, b, c, z, w, w3, || {
-        gauss_series_bounded(1.0 - a, 1.0 - b, 2.0 - c, z)
     })
 }
 
@@ -191,27 +164,43 @@ fn hyp2f1_negative_c_bounded(a: f64, b: f64, c: f64, z: C64) -> Option<(C64, f64
 // and an estimated bound of its absolute error. For a, b > 0 > c, the gamma ratios are positive
 // except for the sine.
 // For a, b < 0, also include the signs of Gamma(a + 1) and Gamma(b + 1).
-fn hyp2f1_negative_c_connection(
-    a: f64,
-    b: f64,
-    c: f64,
-    z: C64,
-    w: C64,
-    (w3, w3_tail): (Cancelled, f64),
-    eval_f2: impl FnOnce() -> (Cancelled, f64),
-) -> Option<(C64, f64)> {
+fn negative_c_connection([a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
+    let w = 1.0 - z;
+    let bounded = a < 0.0;
+    let d = if bounded {
+        f64::from(Dd::new(a) + b - c + 1.0)
+    } else {
+        a + b + 1.0 - c
+    };
+    let (w3, w3_tail) = if bounded && w.norm_sqr() >= 1.0 {
+        // Unlike in xsf, use the convergent Lopez-Temme series and bound its beta moments.
+        let r = (w / (w - 2.0)).norm() * OUTWARD;
+        if r >= 1.0 {
+            return None;
+        }
+        let bound = |k: f64| r * ((a + k).abs() / (k + 1.0)).max(1.0) * (1.0 - 2.0 * b / (d + k));
+        let (mut s, tail) = series_eval_cancellation(
+            lopez_temme::lopez_temme_series_generator(a, b, d, w),
+            HYP2F1_EPS,
+        )
+        .bounded_tail(bound);
+        s.value *= (1.0 - w * 0.5).powf(-a);
+        s.cancellation += 2.0 * (1.0 - a);
+        (s, tail)
+    } else {
+        connection_gauss([a, b, d], w, bounded)
+    };
     if !(w3.value.is_finite() && w3_tail.is_finite()) {
         return None;
     }
-    let (f2, f2_tail) = eval_f2();
+    let (f2, f2_tail) = connection_gauss([1.0 - a, 1.0 - b, 2.0 - c], z, bounded);
     // The gamma ratios can over- or underflow where the terms do not, so keep their logs.
     let one_c = -Dd::new(c) + 1.0;
     let (a1, b1) = (one_c + a, one_c + b);
-    let one = || Scaled::new(1.0, 0, 0.0);
-    let g1 = mul_gamma_ratio([a1, b1], [a1 + b, one_c], one)?;
+    let g1 = scaled_gamma_ratio([a1, b1], [a1 + b, one_c])?;
     // (with Γ(a) = Γ(a + 1) / a, as `ln_gamma` fails at a subnormal a)
     let (a_1, b_1) = (Dd::new(a) + 1.0, Dd::new(b) + 1.0);
-    let g2 = mul_gamma_ratio([a1, b1], [a_1, b_1, one_c, one_c + 1.0], one)?;
+    let g2 = scaled_gamma_ratio([a1, b1], [a_1, b_1, one_c, one_c + 1.0])?;
     let sin = sinpi(c);
     let ln_g2 = g2.l.hi + a.abs().ln() + b.abs().ln() + (PI / sin.abs()).ln();
     let g = g1.l.exp().hi;
@@ -226,34 +215,29 @@ fn hyp2f1_negative_c_connection(
     let exponent_cancellation = ln_z.norm() + ln_w.norm() + ln_g2.abs();
     let t1_error = f64::EPSILON * w3.cancellation + w3_tail + g1.err;
     let t2_error = f64::EPSILON * (f2.cancellation + exponent_cancellation) + f2_tail + g2.err;
-    Some((t1 + t2, t1.norm() * t1_error + t2.norm() * t2_error))
+    Some(Estimate {
+        value: t1 + t2,
+        error: t1.norm() * t1_error + t2.norm() * t2_error,
+    })
 }
 
 // Unlike in xsf, retry with the negative-c connection when its series have positive denominators.
 #[inline]
-pub(super) fn hyp2f1_negative_c_estimate(
-    a: f64,
-    b: f64,
-    c: f64,
-    z: C64,
-    r: f64,
-) -> Option<Estimate> {
+pub(super) fn connection_estimate([a, b, c]: [f64; 3], z: C64, r: f64) -> Option<Estimate> {
     if !(c < 0.0 && a < 0.0 && b < 0.0 && c < a + b && r < 1.0) {
         return None;
     }
-    hyp2f1_negative_c_bounded(a, b, c, z)
-        .map(|(alt, error)| Estimate { value: alt, error })
-        .filter(Estimate::resolved)
+    negative_c_connection([a, b, c], z).filter(Estimate::resolved)
 }
 
 #[inline]
-pub(super) fn hyp2f1_negative_c_retry(a: f64, b: f64, c: f64, z: C64, r: f64, value: C64) -> C64 {
-    hyp2f1_negative_c_estimate(a, b, c, z, r).map_or(value, |check| check.keep_if_close(value))
+pub(super) fn retry_connection(params: [f64; 3], z: C64, r: f64, value: C64) -> C64 {
+    connection_estimate(params, z, r).map_or(value, |check| check.keep_if_close(value))
 }
 
 // The Pfaff series (DLMF 15.8.1) minus its b = 0 terms, so the small correction to 1 survives.
 #[cold]
-pub(super) fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
+pub(super) fn bounded_pfaff([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     let (a, b) = (a.min(b), a.max(b));
     let n = (-c).ceil();
     let end = ((n - 1.0) as u64).min(HYP2F1_MAXITER);
@@ -311,61 +295,51 @@ pub(super) fn hyp2f1_pfaff_small_negative(a: f64, b: f64, c: f64, z: C64) -> Opt
 
 /// Check a `lossy` value for c < 0 and |z| < 1 with the Gauss series and its Euler and Pfaff
 /// transforms (DLMF 15.8.1)
-pub(super) fn hyp2f1_negative_c_forms(
-    a: f64,
-    b: f64,
-    c: f64,
-    z: C64,
-    value: C64,
-    lossy: bool,
-) -> C64 {
+pub(super) fn check_forms([a, b, c]: [f64; 3], z: C64, (value, lossy): (C64, bool)) -> C64 {
     if !(lossy && c < 0.0 && z.norm_sqr() < 1.0) {
         return value;
     }
-    let form = |p, q, x, e, rounding| gauss_form([p, q, c], z, x, e, rounding);
     let (ra, rb) = (difference_rounding(c, a), difference_rounding(c, b));
     let w = z / (z - 1.0);
-    let gauss = || form(a, b, z, 0.0, 0.0);
-    let euler = || form(c - a, c - b, z, a + b - c, ra.max(rb));
-    let pfaff_a = || form(a, c - b, w, a, rb);
-    let pfaff_b = || form(b, c - a, w, b, ra);
-    // (the faster converging first)
-    let forms: [&dyn Fn() -> Option<Estimate>; 4] = if w.norm_sqr() < z.norm_sqr() {
+    let gauss = || (a, b, z, 0.0, 0.0);
+    let euler = || (c - a, c - b, z, a + b - c, ra.max(rb));
+    let pfaff_a = || (a, c - b, w, a, rb);
+    let pfaff_b = || (b, c - a, w, b, ra);
+    // Try the faster converging argument first.
+    let forms: [&dyn Fn() -> (f64, f64, C64, f64, f64); 4] = if w.norm_sqr() < z.norm_sqr() {
         [&pfaff_a, &pfaff_b, &gauss, &euler]
     } else {
         [&gauss, &euler, &pfaff_a, &pfaff_b]
     };
     // The first form within `CONTINUED_ROUNDOFF`, else the least lossy one
-    let relative = |form: &Estimate| form.error / form.value.norm();
     let mut best: Option<Estimate> = None;
-    for form in forms.into_iter().filter_map(|form| form()) {
-        if relative(&form) <= CONTINUED_ROUNDOFF {
+    for args in forms {
+        let (p, q, x, e, rounding) = args();
+        let Some(form) = gauss_form([p, q, c], z, x, e, rounding) else {
+            continue;
+        };
+        let relative = form.relative_error();
+        if relative <= CONTINUED_ROUNDOFF {
             return form.keep_if_close(value);
         }
-        if best.is_none_or(|least| relative(&form) < relative(&least)) {
+        if best.is_none_or(|least| relative < least.relative_error()) {
             best = Some(form);
         }
     }
     best.map_or(value, |form| form.keep_if_close(value))
 }
 
-pub(super) fn maclaurin_euler_negative_c(a: f64, b: f64, c: f64, z: C64, prefactor: C64) -> C64 {
-    let mut series_generator = hypergeometric_series_generator(c - a, c - b, c, z);
-    let (mut mass, mut terms) = (0.0, 0.0);
-    let sum = series_eval(|| {
-        let term = series_generator();
-        mass += term.l1_norm();
-        terms += 1.0;
-        term
-    });
+pub(super) fn euler_series([a, b, c]: [f64; 3], z: C64, prefactor: C64) -> C64 {
+    let mut stats = TermMass::default();
+    let sum = series_eval(stats.measure(hypergeometric_series_generator([c - a, c - b, c], z)));
     let value = prefactor * sum;
-    if 8.0 * CERT_U * terms * mass <= HYP2F1_RECUR_TOL * sum.l1_norm() {
+    if 8.0 * UNIT_ROUNDOFF * stats.count * stats.mass <= HYP2F1_RECUR_TOL * sum.l1_norm() {
         return value;
     }
     let current = certified_c_down(a, b, c, z, value).unwrap_or(value);
     // Keep a current component if it agrees with the connection within twice the estimated error.
-    match hyp2f1_negative_c_positive_ab(a, b, c, z) {
-        Some((alt, error)) if error < alt.norm() => {
+    match negative_c_connection([a, b, c], z) {
+        Some(Estimate { value: alt, error }) if error < alt.norm() => {
             let pick = |alt: f64, current: f64| {
                 if (alt - current).abs() <= 2.0 * error {
                     current

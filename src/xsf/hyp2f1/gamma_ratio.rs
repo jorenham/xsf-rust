@@ -1,56 +1,26 @@
 //! Gamma ratios and their roundoff estimates for the connection coefficients.
 
-use super::estimate::Estimate;
+use core::f64::consts::{FRAC_1_PI, PI};
+
 use super::power::ScaledC64;
+use super::{C64, c64};
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio};
 use crate::utils::is_nonpos_int;
-use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::lanczos::LANCZOS_G;
 use crate::xsf::cephes::{gamma, gammasgn, lanczos_sum_expg_scaled, lgam, rgamma};
-use core::f64::consts::{FRAC_1_PI, PI};
 
 fn four_gammas_lanczos(u: f64, v: f64, w: f64, x: f64) -> f64 {
-    /* Compute ratio of gamma functions using lanczos approximation.
-     *
-     * Computes gamma(u)*gamma(v)/(gamma(w)*gamma(x))
-     *
-     * It is assumed that x = u + v - w, but it is left to the user to
-     * ensure this.
-     *
-     * The lanczos approximation takes the form
-     *
-     * gamma(x) = factor(x) * lanczos_sum_expg_scaled(x)
-     *
-     * where factor(x) = ((x + lanczos_g - 0.5)/e)**(x - 0.5).
-     *
-     * The formula above is only valid for x >= 0.5, but can be extended to
-     * x < 0.5 with the reflection principle.
-     *
-     * Using the lanczos approximation when computing this ratio of gamma functions
-     * allows factors to be combined analytically to avoid underflow and overflow
-     * and produce a more accurate result. The condition x = u + v - w makes it
-     * possible to cancel the factors in the expression
-     *
-     * factor(u) * factor(v) / (factor(w) * factor(x))
-     *
-     * by taking one factor and absorbing it into the others. Currently, this
-     * implementation takes the factor corresponding to the argument with largest
-     * absolute value and absorbs it into the others.
-     *
-     * Since this is only called internally by four_gammas. It is assumed that
-     * |u| >= |v| and |w| >= |x|.
-     */
-
-    /* The below implementation may incorrectly return finite results
-     * at poles of the gamma function. Handle these cases explicitly. */
+    // Γ(t) = L(t) ((t + g - 1/2) / e)^(t - 1/2), after reflecting t < 1/2.
+    // Since u + v = w + x, we can absorb the largest power into the other three,
+    // avoiding intermediate overflow and underflow. The caller orders |u| ≥ |v|
+    // and |w| ≥ |x|, so only u and w can have the largest magnitude.
+    // At a pole the Lanczos expression can spuriously give a finite value.
     if is_nonpos_int(u) || is_nonpos_int(v) {
-        /* Return nan if numerator has pole. Diverges to +- infinity
-         * depending on direction so value is undefined. */
+        // The sign of the divergence depends on the direction of approach.
         return f64::NAN;
     }
     if is_nonpos_int(w) || is_nonpos_int(x) {
-        // Return 0 if denominator has pole but not numerator.
         return 0.0;
     }
 
@@ -71,8 +41,6 @@ fn four_gammas_lanczos(u: f64, v: f64, w: f64, x: f64) -> f64 {
         result *= pow_ratio(vgh, wgh, v_prime - w_prime, v, v > 100.0);
         result *= pow_ratio(wgh, xgh, w_prime - x_prime, x, x > 100.0);
     }
-    // This exhausts all cases because we assume |u| >= |v| and |w| >= |x|.
-
     result
 }
 
@@ -94,24 +62,20 @@ fn lanczos_parts(t: f64) -> (f64, f64, f64, f64) {
 /// to 1
 fn pow_ratio(num_gh: f64, den_gh: f64, d: f64, e: f64, big: bool) -> f64 {
     if (d * (e - 0.5)).abs() < 100.0 * den_gh && big {
-        /* Special case where base is close to 1. Condition taken from
-         * Boost's beta function implementation. */
+        // Boost's beta-function criterion for a base close to one.
         ((e - 0.5) * (d / den_gh).ln_1p()).exp()
     } else {
         (num_gh / den_gh).powf(e - 0.5)
     }
 }
 
-/// Whether `four_gammas` tries the direct ratio of gamma functions at these arguments
+/// Range where the direct ratio was more accurate in scipy/special/_precompute/hyp2f1_data.py.
 pub(super) fn in_direct_gamma_range(args: impl IntoIterator<Item = f64>) -> bool {
-    /* Direct ratio tends to be more accurate for arguments in this range. Range
-     * chosen empirically based on the relevant benchmarks in
-     * scipy/special/_precompute/hyp2f1_data.py */
     args.into_iter().all(|x| x.abs() <= 100.0)
 }
 
 pub(super) fn four_gammas(u: f64, v: f64, w: f64, x: f64) -> f64 {
-    four_gammas_estimate(u, v, w, x).value
+    four_gammas_estimate(u, v, w, x).0
 }
 
 /// The `pole_rounding` of c - p, if inexact
@@ -128,7 +92,7 @@ pub(super) fn pole_rounding(p: f64) -> f64 {
     if p.round() > 0.0 {
         0.0
     } else {
-        f64::EPSILON * p.abs() / (p - p.round()).abs()
+        f64::EPSILON * p.abs() / super::integer_distance(p)
     }
 }
 
@@ -137,46 +101,36 @@ pub(super) fn pole_rounding(p: f64) -> f64 {
 /// of each argument t < 1/2 that the Lanczos approximation reflects, or that of the logarithms
 //
 // Unlike in xsf, also estimate the error.
-pub(super) fn four_gammas_estimate(
-    mut u: f64,
-    mut v: f64,
-    mut w: f64,
-    mut x: f64,
-) -> Estimate<f64> {
-    // Without loss of generality, ensure |u| >= |v| and |w| >= |x|.
-    if v.abs() > u.abs() {
-        core::mem::swap(&mut u, &mut v);
-    }
-    if x.abs() > w.abs() {
-        core::mem::swap(&mut x, &mut w);
-    }
+pub(super) fn four_gammas_estimate(u: f64, v: f64, w: f64, x: f64) -> (f64, f64) {
+    // The Lanczos formula absorbs the largest magnitude. Preserve the order of ties.
+    let order = |a: f64, b: f64| if b.abs() > a.abs() { (b, a) } else { (a, b) };
+    let (u, v) = order(u, v);
+    let (w, x) = order(w, x);
     let args = [u, v, w, x];
     let powers = f64::EPSILON * args.map(|t| t.abs() + 1.0).iter().sum::<f64>();
     if in_direct_gamma_range(args) {
         let result = gamma(u) * gamma(v) * (rgamma(w) * rgamma(x));
         if result.is_finite() && result != 0.0 {
-            return Estimate {
-                value: result,
-                error: powers,
-            };
+            return (result, powers);
         }
     }
-    let mut result = four_gammas_lanczos(u, v, w, x);
+    let result = four_gammas_lanczos(u, v, w, x);
     if result.is_finite() && result != 0.0 {
-        return Estimate {
-            value: result,
-            error: powers + args.map(pole_rounding).iter().sum::<f64>(),
-        };
+        return (result, powers + args.map(pole_rounding).iter().sum::<f64>());
     }
     // If overflow or underflow, try again with logs.
     let logs = [lgam(v), lgam(x), lgam(u), lgam(w)];
-    result = (logs[0] - logs[1] + logs[2] - logs[3]).exp();
-    result *= gammasgn(u) * gammasgn(w) * gammasgn(v) * gammasgn(x);
+    let magnitude = (logs[0] - logs[1] + logs[2] - logs[3]).exp();
+    let result = magnitude * (gammasgn(u) * gammasgn(w) * gammasgn(v) * gammasgn(x));
     let rounding = f64::EPSILON * logs.map(f64::abs).iter().sum::<f64>();
-    Estimate {
-        value: result,
-        error: powers + rounding,
-    }
+    (result, powers + rounding)
+}
+
+pub(super) fn scaled_gamma_ratio(
+    num: impl IntoIterator<Item = Dd>,
+    den: impl IntoIterator<Item = Dd>,
+) -> Option<Scaled> {
+    mul_gamma_ratio(num, den, || Scaled::new(1.0, 0, 0.0))
 }
 
 /// The product of the gamma functions at `num` divided by that at `den`, or 0 at a pole
@@ -190,7 +144,7 @@ pub(super) fn gamma_ratio<const N: usize, const M: usize>(num: [Dd; N], den: [Dd
             return ScaledC64::from(c64(direct, 0.0)).normalized();
         }
     }
-    mul_gamma_ratio(num, den, || Scaled::new(1.0, 0, 0.0)).map_or(ScaledC64::from(C64::ZERO), |y| {
+    scaled_gamma_ratio(num, den).map_or(ScaledC64::from(C64::ZERO), |y| {
         let Scaled { m, e, .. } = fold_exp(y);
         ScaledC64 {
             mantissa: c64(m, 0.0),

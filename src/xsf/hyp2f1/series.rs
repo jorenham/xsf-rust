@@ -1,37 +1,39 @@
 //! Gauss series terms, stopping rules, and estimates of the omitted tail.
 
-use super::estimate::{Cancelled, Estimate, cancellation};
+use core::ops::{Add, Div, Mul, Range};
+
 use super::power::{self, ScaledC64};
-use super::{HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF};
+use super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF};
 use crate::utils::{DENORM_MIN, pow2};
-use crate::xsf::c64::C64;
 use crate::xsf::cephes::hyp2f1::max_term_root;
 use crate::xsf::tools::{self, series_eval_fixed_length};
-use core::ops::{Add, Div, Mul, Range};
 
 /// `tools::series_eval` with the tolerance and term limit of hyp2f1
 pub(super) fn series_eval(g: impl FnMut() -> C64) -> C64 {
     tools::series_eval(g, C64::ZERO, HYP2F1_EPS, HYP2F1_MAXITER)
 }
 
-// Unlike in xsf, also accept double-double parameters to retain pole offsets in the term ratios.
-pub(super) fn hypergeometric_series_generator<T>(a: T, b: T, c: T, z: C64) -> impl FnMut() -> C64
-where
-    T: Copy + core::ops::Add<f64, Output: Into<f64>>,
-{
-    /* Maclaurin series for hyp2f1.
-     *
-     * Series is convergent for |z| < 1 but is only practical for numerical
-     * computation when |z| < 0.9.
-     */
-    let mut term = C64::ONE;
-    let mut k: u64 = 0;
+// Yield the current term and advance by one recurrence step. All series budgets fit
+// in the exact integer range of binary64.
+pub(super) fn recurrence(
+    mut term: C64,
+    mut k: u64,
+    step: impl Fn(C64, f64) -> C64,
+) -> impl FnMut() -> C64 {
     move || {
-        let output = term;
-        term = next_term(term, [a, b, c], k as f64, z);
+        let current = term;
+        term = step(term, k as f64);
         k += 1;
-        output
+        current
     }
+}
+
+// Unlike in xsf, also accept double-double parameters to retain pole offsets in the term ratios.
+pub(super) fn hypergeometric_series_generator<T>(params: [T; 3], z: C64) -> impl FnMut() -> C64
+where
+    T: Copy + Add<f64, Output: Into<f64>>,
+{
+    recurrence(C64::ONE, 0, move |term, k| next_term(term, params, k, z))
 }
 
 /// The term k + 1 of the Maclaurin series (DLMF 15.2.1) from its term k
@@ -43,9 +45,20 @@ where
     term * (a + k).into() * (b + k).into() / ((k + 1.0) * (c + k).into()) * z
 }
 
-/// `series_eval` of the generator, and its estimated cancellation sum(|term|) / |sum|
-pub(super) fn series_eval_cancellation(g: impl FnMut() -> C64) -> Cancelled {
-    series_eval_cancellation_to(g, HYP2F1_EPS)
+// Weight the two Gauss series separately. The inverse connection also inspects the
+// unweighted terms for underflow.
+pub(super) fn connection_terms(
+    params: [[f64; 3]; 2],
+    w: C64,
+    [f, g]: [C64; 2],
+    mut observe: impl FnMut(C64, C64),
+) -> impl FnMut() -> (C64, C64) {
+    let [mut left, mut right] = params.map(|p| hypergeometric_series_generator(p, w));
+    move || {
+        let (x, y) = (left(), right());
+        observe(x, y);
+        (f * x, g * y)
+    }
 }
 
 // Unlike in xsf, bound the sum norm before evaluating it.
@@ -61,30 +74,67 @@ fn series_stop_bound(sum: C64, tol: f64) -> f64 {
     (4.0 * sum.linf_norm()) * tol
 }
 
-/// `series_eval_cancellation` to the relative tolerance `tol`
-pub(super) fn series_eval_cancellation_to(mut g: impl FnMut() -> C64, tol: f64) -> Cancelled {
-    let (mut value, mut abs_sum) = (C64::ZERO, 0.0);
-    for _ in 0..HYP2F1_MAXITER {
-        let term = g();
-        let term_norm = term.norm();
-        abs_sum += term_norm;
-        value += term;
-        if series_term_small(term_norm, value, tol) {
-            return Cancelled {
-                value,
-                cancellation: cancellation(abs_sum, value),
-            };
-        }
+// Keep the term count and last two magnitudes for estimates of the omitted terms.
+pub(super) struct SeriesStop {
+    pub(super) sum: Cancelled,
+    pub(super) terms: u64,
+    pub(super) last: f64,
+    previous: f64,
+}
+
+impl SeriesStop {
+    fn with_tail(&self, ratio: f64) -> (Cancelled, f64) {
+        (self.sum, geometric_tail(self.last, ratio) / self.sum.value.norm())
     }
-    Cancelled {
-        value: C64::NAN,
-        cancellation: f64::INFINITY,
+
+    pub(super) fn estimated_tail(&self) -> (Cancelled, f64) {
+        self.with_tail(self.last / self.previous)
+    }
+
+    pub(super) fn bounded_tail(mut self, ratio_bound: impl FnOnce(f64) -> f64) -> (Cancelled, f64) {
+        self.sum.cancellation *= SERIES_ROUNDOFF * self.terms as f64;
+        self.with_tail(ratio_bound((self.terms - 1) as f64))
     }
 }
 
+/// Sum to relative tolerance `tol`, estimating cancellation as sum(|term|) / |sum|.
+pub(super) fn series_eval_cancellation(g: impl FnMut() -> C64, tol: f64) -> SeriesStop {
+    series_eval_until(g, tol, |_, _, _, _| false)
+}
+
+// The rejection check sees the accumulated mass after each unsuccessful convergence test.
+fn series_eval_until(
+    mut g: impl FnMut() -> C64,
+    tol: f64,
+    mut reject: impl FnMut(u64, C64, C64, f64) -> bool,
+) -> SeriesStop {
+    let (mut value, mut abs_sum) = (C64::ZERO, 0.0);
+    let mut stop = SeriesStop {
+        sum: Cancelled::FAILED,
+        terms: 0,
+        last: 0.0,
+        previous: 0.0,
+    };
+    for n in 1..=HYP2F1_MAXITER {
+        let term = g();
+        (stop.terms, stop.previous, stop.last) = (n, stop.last, term.norm());
+        abs_sum += stop.last;
+        value += term;
+        if series_term_small(stop.last, value, tol) {
+            stop.sum = Cancelled::from_sum(value, abs_sum);
+            break;
+        }
+        if reject(n, term, value, abs_sum) {
+            break;
+        }
+    }
+    stop
+}
+
 /// Maclaurin comparison for the near-one expansion, with an early rejection bound.
-pub(super) fn series_eval_maclaurin_retry(a: f64, b: f64, c: f64, z: C64, limit: f64) -> Cancelled {
-    let mut g = hypergeometric_series_generator(a, b, c, z);
+pub(super) fn series_eval_maclaurin_retry(params: [f64; 3], z: C64, limit: f64) -> Cancelled {
+    let [_, _, c] = params;
+    let g = hypergeometric_series_generator(params, z);
     let cap = HYP2F1_MAXITER as f64;
     let radius = z.norm_sqr().sqrt();
     // Assume repeatable hypot results with 0 <= hypot(v) <= 2 * |v| for the vectors bounded here.
@@ -92,33 +142,16 @@ pub(super) fn series_eval_maclaurin_retry(a: f64, b: f64, c: f64, z: C64, limit:
     // The radius check keeps the exact norm strictly between one half and two.
     // The [0.75, 1.25] window leaves rounding slack and ensures upper >= 0.75.
     let can_bound =
-        [a, b, c].iter().all(|x| x.abs() <= cap) && c > 0.0 && (0.75..=1.25).contains(&radius);
+        params.iter().all(|x| x.abs() <= cap) && c > 0.0 && (0.75..=1.25).contains(&radius);
     if !can_bound {
-        return series_eval_cancellation(g);
+        return series_eval_cancellation(g, HYP2F1_EPS).sum;
     }
 
-    let (mut sum, mut abs_sum) = (C64::ZERO, 0.0);
-    for n in 1..=HYP2F1_MAXITER {
-        let term = g();
-        let term_norm = term.norm();
-        abs_sum += term_norm;
-        sum += term;
-        if series_term_small(term_norm, sum, HYP2F1_EPS) {
-            return Cancelled {
-                value: sum,
-                cancellation: cancellation(abs_sum, sum),
-            };
-        }
-        if (n.is_power_of_two() || n % 32 == 0)
-            && maclaurin_retry_cannot_win([a, b, c], radius, n, term, sum, abs_sum, limit)
-        {
-            break;
-        }
-    }
-    Cancelled {
-        value: C64::NAN,
-        cancellation: f64::INFINITY,
-    }
+    series_eval_until(g, HYP2F1_EPS, |n, term, sum, abs_sum| {
+        (n.is_power_of_two() || n % 32 == 0)
+            && maclaurin_retry_cannot_win(params, radius, n, term, sum, abs_sum, limit)
+    })
+    .sum
 }
 
 /// Whether all remaining Maclaurin terms either lose the cancellation comparison or fail to stop.
@@ -187,10 +220,8 @@ fn maclaurin_retry_cannot_win(
     (8.0 * HYP2F1_EPS) * relative_sum < 1.0
 }
 
-/// `series_eval_cancellation_to`, but with sum((k + 1) |term k| + |partial sum k|) for the terms
-/// k = 0, 1, ... in the cancellation, which also counts the roundings of the term ratios, of the
-/// series argument in them, and of the partial sums, and where only a small term k >= `first` ends
-/// the sum. Also returns that index.
+/// Stop at a small term k >= `first`, returning its index. Weight each |term k| by k + 1 and
+/// count |partial sum k| to include rounding in the term ratios, argument and additions.
 pub(super) fn series_eval_conditioned(
     mut g: impl FnMut() -> C64,
     tol: f64,
@@ -203,22 +234,55 @@ pub(super) fn series_eval_conditioned(
         let (term_norm, sum_norm) = (term.norm(), sum.norm());
         bound += n as f64 * term_norm + sum_norm;
         if term_norm < sum_norm * tol && (n - 1) as f64 >= first {
-            return (
-                Cancelled {
-                    value: sum,
-                    cancellation: cancellation(bound, sum),
-                },
-                (n - 1) as f64,
-            );
+            return (Cancelled::from_sum(sum, bound), (n - 1) as f64);
         }
     }
-    (
-        Cancelled {
-            value: C64::NAN,
-            cancellation: f64::INFINITY,
-        },
-        f64::INFINITY,
-    )
+    (Cancelled::FAILED, f64::INFINITY)
+}
+
+/// (1 - z)^(-e) F(p, q; c; x) if resolved, with the relative error `rounding` of later terms
+pub(super) fn gauss_form(
+    params: [f64; 3],
+    z: C64,
+    x: C64,
+    e: f64,
+    rounding: f64,
+) -> Option<Estimate> {
+    let x_abs = x.norm();
+    let [zero, root] = growth_bounds(([params], x_abs));
+    let first = zero.max(root) + 1.0;
+    if !(x_abs < 1.0 && first < HYP2F1_MAXITER as f64) {
+        return None;
+    }
+    let series = gauss_series_conditioned(params, x, HYP2F1_EPS, first)?;
+    let value = power::pow_1mz(z, -e) * series.value;
+    // A subnormal power or product has an absolute rounding error up to DENORM_MIN.
+    let error = (f64::EPSILON * series.cancellation + rounding) * value.norm()
+        + DENORM_MIN * (series.value.norm() + 1.0);
+    let estimate = Estimate { value, error };
+    estimate.resolved().then_some(estimate)
+}
+
+/// `series_eval_conditioned` of the Gauss series F(p, q; c; x), unless a product that gives one
+/// of its terms before `first` underflows
+pub(super) fn gauss_series_conditioned(
+    params @ [p, q, _]: [f64; 3],
+    x: C64,
+    tol: f64,
+    first: f64,
+) -> Option<Cancelled> {
+    let mut generator = hypergeometric_series_generator(params, x);
+    let (mut k, mut underflow) = (0.0, false);
+    let terms = || {
+        let term = generator();
+        // (a lower bound of the partial products that give the next term)
+        let smallest = term.norm() * (p + k).abs().min(1.0) * (q + k).abs().min(1.0);
+        underflow |= k < first && !(smallest >= f64::MIN_POSITIVE);
+        k += 1.0;
+        term
+    };
+    let (series, _) = series_eval_conditioned(terms, tol, first);
+    (!underflow).then_some(series)
 }
 
 /// |term|, by its cheaper squared norm where that is accurate
@@ -262,7 +326,7 @@ pub(super) fn term_tail_bound(
     term: C64,
 ) -> f64 {
     let k = k as f64;
-    let factor = |x: f64, y: f64| 1.0 + (x - y).abs() / (k + y).max((y - y.round()).abs());
+    let factor = |x: f64, y: f64| 1.0 + (x - y).abs() / (k + y).max(super::integer_distance(y));
     let paired = factor(alpha, 1.0) * factor(beta, gamma);
     let ratio = w_abs * paired.min(factor(alpha, gamma) * factor(beta, 1.0));
     // (infinite or NaN unless the ratio is below 1)
@@ -272,7 +336,7 @@ pub(super) fn term_tail_bound(
 /// How `series_eval_pairs` ended: at its last small term, at an earlier one (with its own sum and
 /// cancellation), or at the term limit
 pub(super) enum SumEnd {
-    Converged,
+    Converged { regrowth_error: f64 },
     Early(Cancelled),
     Exhausted,
 }
@@ -287,7 +351,7 @@ pub(super) fn series_eval_pairs(
     mut g: impl FnMut() -> (C64, C64),
     pairs: bool,
     regrowth: Option<Regrowth>,
-) -> (Cancelled, f64, SumEnd) {
+) -> (Cancelled, SumEnd) {
     let [zero, root] = regrowth.map_or([f64::NEG_INFINITY, f64::NAN], growth_bounds);
     let (mut sum, mut abs_sum, mut early) = (C64::ZERO, 0.0, None::<Cancelled>);
     for k in 0..HYP2F1_MAXITER {
@@ -305,60 +369,27 @@ pub(super) fn series_eval_pairs(
         if 0.5 * norm_estimate < series_stop_bound(sum, HYP2F1_EPS)
             && series_term_small(term.norm(), sum, HYP2F1_EPS)
         {
-            let mut result = Cancelled {
-                value: sum,
-                cancellation: cancellation(abs_sum, sum),
-            };
+            let mut result = Cancelled::from_sum(sum, abs_sum);
             // Unlike in xsf, sum past a small term while later terms can grow again.
             let bounded = |r| series_term_small(tail_bound(r, k, [first, second]), sum, HYP2F1_EPS);
             let past_growth = k as f64 > zero && (root.is_nan() || k as f64 - 1.0 >= root);
             if past_growth || (early.is_none() && regrowth.is_some_and(bounded)) {
-                let Some(early) = early else {
-                    return (result, 0.0, SumEnd::Converged);
-                };
-                let roundoff = f64::EPSILON * abs_sum;
-                if (sum - early.value).norm() > 2.0 * roundoff {
-                    return (result, (k + 1) as f64 * roundoff, SumEnd::Converged);
+                let mut regrowth_error = 0.0;
+                if let Some(early) = early {
+                    let roundoff = f64::EPSILON * abs_sum;
+                    if (sum - early.value).norm() > 2.0 * roundoff {
+                        regrowth_error = (k + 1) as f64 * roundoff;
+                    } else {
+                        result.value = early.value;
+                        return (result, SumEnd::Early(early));
+                    }
                 }
-                result.value = early.value;
-                return (result, 0.0, SumEnd::Early(early));
+                return (result, SumEnd::Converged { regrowth_error });
             }
             early.get_or_insert(result);
         }
     }
-    let result = early.unwrap_or(Cancelled {
-        value: C64::NAN,
-        cancellation: f64::INFINITY,
-    });
-    (result, 0.0, SumEnd::Exhausted)
-}
-
-/// `series_eval_cancellation`, and the estimated relative size of the omitted tail, a geometric
-/// series in the ratio of the last two terms
-pub(super) fn series_eval_tail(mut g: impl FnMut() -> C64) -> (Cancelled, f64) {
-    let (mut previous, mut last) = (0.0, 0.0);
-    let series = series_eval_cancellation(|| {
-        let term = g();
-        (previous, last) = (last, term.norm());
-        term
-    });
-    (series, geometric_tail(last, last / previous) / series.value.norm())
-}
-
-// Bound the omitted tail using a bound on every ratio past the last term k.
-pub(super) fn series_eval_bounded(
-    mut g: impl FnMut() -> C64,
-    ratio_bound: impl FnOnce(f64) -> f64,
-) -> (Cancelled, f64) {
-    let (mut last, mut k) = (0.0, -1.0);
-    let mut series = series_eval_cancellation(|| {
-        let term = g();
-        last = term.norm();
-        k += 1.0;
-        term
-    });
-    series.cancellation *= SERIES_ROUNDOFF * (k + 1.0);
-    (series, geometric_tail(last, ratio_bound(k)) / series.value.norm())
+    (early.unwrap_or(Cancelled::FAILED), SumEnd::Exhausted)
 }
 
 /// The sum of the terms after `last` of a geometric series in `ratio`, or infinity unless that is
@@ -389,27 +420,21 @@ pub(super) fn series_eval_settled<T: Copy + Default + Into<C64> + Add<Output = T
         let (term, can_stop) = g(k as f64);
         sum = sum + term;
         let (sum, term) = (sum.into(), term.into());
-        abs_sum += term.norm();
-        // (a NaN sum never settles)
-        if sum.norm().is_nan() {
+        let (term_norm, sum_norm) = (term.norm(), sum.norm());
+        abs_sum += term_norm;
+        if sum_norm.is_nan() {
             break;
         }
-        small = if term.norm() < sum.norm() * HYP2F1_EPS {
+        small = if term_norm < sum_norm * HYP2F1_EPS {
             small + 1
         } else {
             0
         };
         if small >= 3 && can_stop {
-            return Cancelled {
-                value: sum,
-                cancellation: cancellation(abs_sum, sum),
-            };
+            return Cancelled::from_sum(sum, abs_sum);
         }
     }
-    Cancelled {
-        value: C64::NAN,
-        cancellation: f64::INFINITY,
-    }
+    Cancelled::FAILED
 }
 
 pub(super) const HYP2F1_MAX_FIXED_TERMS: u64 = 1 << 20;
@@ -424,6 +449,24 @@ pub(super) fn series_eval_finite(g: impl FnMut() -> C64, num_terms: u64) -> C64 
     series_eval_fixed_length(g, C64::ZERO, num_terms)
 }
 
+// Accumulate the term count and L1 mass used in the roundoff estimates of Gauss sums.
+#[derive(Default)]
+pub(super) struct TermMass {
+    pub(super) count: f64,
+    pub(super) mass: f64,
+}
+
+impl TermMass {
+    pub(super) fn measure(&mut self, mut terms: impl FnMut() -> C64) -> impl FnMut() -> C64 {
+        move || {
+            let term = terms();
+            self.count += 1.0;
+            self.mass += term.l1_norm();
+            term
+        }
+    }
+}
+
 /// The generator, adding the norm of its k-th term (from 1) times k to `abs_sum`
 pub(super) fn weighted<'s>(
     mut g: impl FnMut() -> C64 + 's,
@@ -436,53 +479,6 @@ pub(super) fn weighted<'s>(
         *abs_sum += k * term.norm();
         term
     }
-}
-
-/// (1 - z)^(-e) F(p, q; c; x) if resolved, with the relative error `rounding` of later terms
-pub(super) fn gauss_form(
-    [p, q, c]: [f64; 3],
-    z: C64,
-    x: C64,
-    e: f64,
-    rounding: f64,
-) -> Option<Estimate> {
-    let x_abs = x.norm();
-    let [zero, root] = growth_bounds(([[p, q, c]], x_abs));
-    let first = zero.max(root) + 1.0;
-    if !(x_abs < 1.0 && first < HYP2F1_MAXITER as f64) {
-        return None;
-    }
-    let series = gauss_series_conditioned(p, q, c, x, HYP2F1_EPS, first)?;
-    let value = power::pow_1mz(z, -e) * series.value;
-    // A subnormal power or product has an absolute rounding error up to DENORM_MIN.
-    let error = (f64::EPSILON * series.cancellation + rounding) * value.norm()
-        + DENORM_MIN * (series.value.norm() + 1.0);
-    let estimate = Estimate { value, error };
-    estimate.resolved().then_some(estimate)
-}
-
-/// `series_eval_conditioned` of the Gauss series F(p, q; c; x), unless a product that gives one
-/// of its terms before `first` underflows
-pub(super) fn gauss_series_conditioned(
-    p: f64,
-    q: f64,
-    c: f64,
-    x: C64,
-    tol: f64,
-    first: f64,
-) -> Option<Cancelled> {
-    let mut generator = hypergeometric_series_generator(p, q, c, x);
-    let (mut k, mut underflow) = (0.0, false);
-    let terms = || {
-        let term = generator();
-        // (a lower bound of the partial products that give the next term)
-        let smallest = term.norm() * (p + k).abs().min(1.0) * (q + k).abs().min(1.0);
-        underflow |= k < first && !(smallest >= f64::MIN_POSITIVE);
-        k += 1.0;
-        term
-    };
-    let (series, _) = series_eval_conditioned(terms, tol, first);
-    (!underflow).then_some(series)
 }
 
 /// The magnitudes that leave half the exponent range for another factor
@@ -508,25 +504,21 @@ where
         } else {
             (term * factor).to_c64()
         };
-        let next = |term: ScaledC64| ScaledC64 {
-            mantissa: next_term(term.mantissa, params, k, w),
-            ..term
-        };
         // Unlike in xsf, rescale past half the exponent range, and redo the update that left it,
         // or with `UNDERFLOW_ONLY`, only below it or while rescaled.
-        let plain = next(term);
-        let norm = plain.mantissa.linf_norm();
+        let plain = next_term(term.mantissa, params, k, w);
+        let norm = plain.linf_norm();
         let Range { start, end } = HALF_EXPONENT_RANGE;
-        term = if norm >= start && (norm < end || UNDERFLOW_ONLY && term.exponent == 0.0) {
-            plain
+        if norm >= start && (norm < end || UNDERFLOW_ONLY && term.exponent == 0.0) {
+            term.mantissa = plain;
         } else {
             let scaled = next_term(term, params, k, w).normalized();
-            if UNDERFLOW_ONLY && scaled.exponent > 0.0 {
+            term = if UNDERFLOW_ONLY && scaled.exponent > 0.0 {
                 scaled.to_c64().into()
             } else {
                 scaled
-            }
-        };
+            };
+        }
         k += 1.0;
         output
     }

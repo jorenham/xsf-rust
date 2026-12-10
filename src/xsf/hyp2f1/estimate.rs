@@ -1,10 +1,11 @@
 //! Cancellation and absolute error estimates for competing evaluations.
 
-use super::HYP2F1_EPS;
-use crate::utils::pow2;
-use crate::xsf::c64::C64;
-use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use core::ops::{Add, Sub};
+
+use super::{C64, HYP2F1_EPS, c64, power};
+use crate::utils::SQRT_EPSILON;
+use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
+use crate::xsf::complex::Num;
 
 /// The estimated cancellation `abs_sum / |sum|`, or infinity if NaN (e.g. if `sum` is NaN)
 pub(super) fn cancellation(abs_sum: f64, sum: C64) -> f64 {
@@ -26,7 +27,6 @@ impl From<C64> for Estimate<C64> {
     }
 }
 
-/// The value with the error of its estimated roundoff
 impl From<Cancelled> for Estimate<C64> {
     fn from(series: Cancelled) -> Self {
         Self {
@@ -59,7 +59,6 @@ impl<T: Sub<Output = T>> Sub for Estimate<T> {
 }
 
 impl Estimate<f64> {
-    // The value with an estimated absolute error of rel_error |value|
     pub(super) fn from_relative(value: f64, rel_error: f64) -> Self {
         Self {
             value,
@@ -78,6 +77,17 @@ pub(super) fn keep_close_component(old: f64, new: f64, error: f64) -> f64 {
 }
 
 impl Estimate<C64> {
+    pub(super) fn ldexp(self, exponent: f64) -> Self {
+        Self {
+            value: self.value.ldexp(exponent as i32),
+            error: power::ldexp_sat(self.error, exponent),
+        }
+    }
+
+    pub(super) fn relative_error(self) -> f64 {
+        self.error / self.value.norm()
+    }
+
     pub(super) fn exceeds_endpoint_tolerance(self) -> bool {
         self.error > HYP2F1_ETHRESH * self.value.linf_norm()
     }
@@ -91,8 +101,23 @@ impl Estimate<C64> {
         }
     }
 
+    pub(super) fn keep_close_components(self, old: C64) -> C64 {
+        c64(
+            keep_close_component(old.re, self.value.re, self.error),
+            keep_close_component(old.im, self.value.im, self.error),
+        )
+    }
+
+    pub(super) fn with_close_components(self, old: C64) -> Self {
+        self.with_value(self.keep_close_components(old))
+    }
+
+    pub(super) fn with_close_value(self, old: C64) -> Self {
+        self.with_value(self.keep_if_close(old))
+    }
+
     // Transfer the bound to the returned value when a comparison keeps an earlier sum.
-    pub(super) fn with_value(self, value: C64) -> Self {
+    fn with_value(self, value: C64) -> Self {
         Self {
             value,
             error: self.error + (value - self.value).norm(),
@@ -106,7 +131,7 @@ impl Estimate<C64> {
 
     // Whether the estimate leaves at least half the significand.
     pub(super) fn accurate(&self) -> bool {
-        self.value.is_finite() && self.error <= pow2(-26) * self.value.linf_norm()
+        self.value.is_finite() && self.error <= SQRT_EPSILON * self.value.linf_norm()
     }
 }
 
@@ -114,6 +139,15 @@ impl Estimate<C64> {
 pub(super) struct Bounded {
     pub(super) series: Cancelled,
     pub(super) error: f64,
+}
+
+impl From<Bounded> for Estimate {
+    fn from(bounded: Bounded) -> Self {
+        Self {
+            value: bounded.series.value,
+            error: bounded.error,
+        }
+    }
 }
 
 /// A value with its estimated cancellation
@@ -124,39 +158,58 @@ pub(super) struct Cancelled {
 }
 
 impl Cancelled {
+    pub(super) const FAILED: Self = Self {
+        value: C64::NAN,
+        cancellation: f64::INFINITY,
+    };
+
+    pub(super) fn from_sum(value: C64, abs_sum: f64) -> Self {
+        Self {
+            value,
+            cancellation: cancellation(abs_sum, value),
+        }
+    }
+
+    // A connection prefactor scales the value while preserving its series cancellation.
+    pub(super) fn times(self, prefactor: C64) -> Self {
+        Self {
+            value: prefactor * self.value,
+            ..self
+        }
+    }
+
+    pub(super) fn relative_roundoff(self) -> f64 {
+        self.cancellation * f64::EPSILON
+    }
+
     pub(super) fn exceeds_endpoint_tolerance(self) -> bool {
-        self.cancellation * f64::EPSILON > HYP2F1_ETHRESH
+        self.relative_roundoff() > HYP2F1_ETHRESH
     }
 
-    /// Whether the estimated relative roundoff exceeds `HYP2F1_EPS`
     pub(super) fn is_lossy(self) -> bool {
-        self.cancellation * f64::EPSILON > HYP2F1_EPS
+        self.relative_roundoff() > HYP2F1_EPS
     }
 
-    /// Whether the estimated relative roundoff exceeds `CONTINUED_ROUNDOFF`
     pub(super) fn is_continued(self) -> bool {
-        self.cancellation * f64::EPSILON > CONTINUED_ROUNDOFF
+        self.relative_roundoff() > CONTINUED_ROUNDOFF
     }
 
-    /// Whether to try `hyp2f1_continuation` for a 1/z sum: if lossy, but for the Pfaff transform
-    /// (|1 - z| > 1) with Re z >= 1 only if `is_continued`
+    /// Try continuation for a lossy 1/z sum. On the Pfaff path (|1 - z| > 1) with
+    /// Re z >= 1, require the higher continuation threshold.
     pub(super) fn worth_continuing(self, z: C64) -> bool {
         self.is_lossy() && (self.is_continued() || z.re < 1.0 || (1.0 - z).norm() <= 1.0)
     }
 
-    /// Whether the estimated relative roundoff is below sqrt(EPSILON)
     pub(super) fn is_accurate(self) -> bool {
-        self.cancellation * f64::EPSILON < f64::EPSILON.sqrt()
+        self.relative_roundoff() < SQRT_EPSILON
     }
 
-    /// Whether the estimated relative roundoff is at most `USABLE_ERROR`
     pub(super) fn is_usable(self) -> bool {
-        self.cancellation * f64::EPSILON <= USABLE_ERROR
+        self.relative_roundoff() <= USABLE_ERROR
     }
 }
 
-/// The estimated relative roundoff of a series above which to try `hyp2f1_continuation`; below
-/// it the continuation gains little accuracy at much more cost
+/// Relative roundoff above which continuation can justify its cost.
 pub(super) const CONTINUED_ROUNDOFF: f64 = 100.0 * HYP2F1_EPS;
 
 /// The largest estimated relative error of a usable sum
