@@ -2283,7 +2283,15 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
         let low = |k: i64, z: Z| match k {
             ..0 => Z::ZERO,
             0 => Z::one(),
-            _ if k as f64 > MAX_RECURRENCE_DEGREE => Z::ZERO * f64::NAN,
+            // Unlike in xsf, bound the cost, keeping the zeros of odd degrees at the origin
+            // (DLMF 18.6.1).
+            _ if k as f64 > MAX_RECURRENCE_DEGREE => {
+                if k % 2 == 1 && z.norm() == 0.0 {
+                    Z::ZERO
+                } else {
+                    Z::ZERO * f64::NAN
+                }
+            },
             _ => {
                 let p = if origin {
                     gegenbauer_hyp2f1_origin(k, alpha, z)
