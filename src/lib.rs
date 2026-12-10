@@ -165,34 +165,13 @@
 //!
 //! # Discrete distributions
 //!
-//! ## Binomial
+//! The inverse functions solve for the random variable, or for the parameter in parentheses.
 //!
-//! | Function   | Description                                            |
-//! | ---------- | ------------------------------------------------------ |
-//! | [`bdtr`]   | Cumulative distribution function                       |
-//! | [`bdtrc`]  | Complement of [`bdtr`]                                 |
-//! | [`bdtri`]  | Inverse of [`bdtr`]                                    |
-//! | [`bdtrik`] | Inverse of [`bdtr(k, n, p)`](bdtr) with respect to `k` |
-//! | [`bdtrin`] | Inverse of [`bdtr(k, n, p)`](bdtr) with respect to `n` |
-//!
-//! ## Negative binomial
-//!
-//! | Function    | Description                                              |
-//! | ----------- | -------------------------------------------------------- |
-//! | [`nbdtr`]   | Cumulative distribution function                         |
-//! | [`nbdtrc`]  | Complement of [`nbdtr`]                                  |
-//! | [`nbdtri`]  | Inverse of [`nbdtr`]                                     |
-//! | [`nbdtrik`] | Inverse of [`nbdtr(k, n, p)`](nbdtr) with respect to `k` |
-//! | [`nbdtrin`] | Inverse of [`nbdtr(k, n, p)`](nbdtr) with respect to `n` |
-//!
-//! ## Poisson
-//!
-//! | Function   | Description                                         |
-//! | ---------- | --------------------------------------------------- |
-//! | [`pdtr`]   | Cumulative distribution function                    |
-//! | [`pdtrc`]  | Complement of [`pdtr`]                              |
-//! | [`pdtri`]  | Inverse of [`pdtr`]                                 |
-//! | [`pdtrik`] | Inverse of [`pdtr(k, m)`](pdtr) with respect to `k` |
+//! | Distribution      | CDF       | SF         | Inverse in real `k` | Inverse w.r.t. a parameter            |
+//! | ----------------- | --------- | ---------- | ------------------- | ------------------------------------- |
+//! | Binomial          | [`bdtr`]  | [`bdtrc`]  | [`bdtrik`]          | [`bdtri`] (`p`)<br>[`bdtrin`] (`n`)   |
+//! | Negative binomial | [`nbdtr`] | [`nbdtrc`] | [`nbdtrik`]         | [`nbdtri`] (`p`)<br>[`nbdtrin`] (`n`) |
+//! | Poisson           | [`pdtr`]  | [`pdtrc`]  | [`pdtrik`]          | [`pdtri`] (`m`)                       |
 //!
 //! ## Poisson binomial
 //!
