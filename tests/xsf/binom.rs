@@ -47,7 +47,8 @@ fn test_binom_large_n() {
             ((1e13, 0.059), 6.033_665_105_512_786),
         ],
     );
-    // Arb: 1.797_693_134_862_315_99e308, which rounds to inf; (1030, 515) overflows via binom_split
+    // both round to inf against Arb; for (1030, 515) binom_split rejects the overflow and
+    // the original quotient returns inf
     xsref::assert_cases(
         binom,
         0.0,
