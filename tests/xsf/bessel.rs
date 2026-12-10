@@ -1228,19 +1228,30 @@ fn test_scaled_hankel_order_above_4096() {
 fn test_bessel_ye_large_order_small_arg() {
     let inf = f64::INFINITY;
     let parts = |y: Complex64| [y.re, y.im];
-    // Arb, scaled before rounding; the last overflows as 9.28e396 - 1.73e396i
+    // Arb, scaled before rounding; the last two overflow as 9.28e396 - 1.73e396i and
+    // 1.17e1194 - 8.40e1193i
     let cases = [
         ((1424.0, c64(534.0, 227.0)), [-6.965_396_266_140_244e282, 6.142_073_053_349_07e282]),
         ((-1424.25, c64(534.0, 227.0)), [-6.539_489_405_105_784e282, 7.169_516_180_159_76e282]),
         ((2000.0, c64(750.0, 320.0)), [inf, -inf]),
+        ((6000.0, c64(2250.0, 960.0)), [inf, -inf]),
     ];
     xsref::assert_cases(|(v, z)| parts(xsf::bessel_ye(v, z)), 1e-14, &cases);
     xsref::assert_cases(|(v, z)| parts(xsf::bessel_ye(v, z.conj()).conj()), 1e-14, &cases);
-    // Arb, scaled before rounding; the second overflows as 8.07e396 + 4.90e396i
+}
+
+#[test]
+fn test_hankel_2e_large_order_small_arg() {
+    let inf = f64::INFINITY;
+    let parts = |h: Complex64| [h.re, h.im];
+    // Arb, scaled before rounding; 8.07e396 + 4.90e396i and, for both signs of Im z,
+    // 1.40e436 + 1.97e437i overflow
     let cases = [
         ((1424.0, c64(534.0, 227.0)), [6.619_105_194_949_516e282, 6.513_774_094_580_618e282]),
         ((2000.0, c64(750.0, 320.0)), [inf, inf]),
         ((500.0, c64(89.02, 1e-200)), [-inf, 1.217_364_050_138_788e308]),
+        ((1424.0, c64(534.0, 1e-307)), [inf, inf]),
+        ((1424.0, c64(534.0, -1e-307)), [inf, inf]),
     ];
     xsref::assert_cases(|(v, z)| parts(xsf::hankel_2e(v, z)), 1e-14, &cases);
     xsref::assert_cases(|(v, z)| parts(xsf::hankel_1e(v, z.conj()).conj()), 1e-14, &cases);
