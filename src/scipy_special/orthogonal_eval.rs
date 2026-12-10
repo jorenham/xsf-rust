@@ -1717,14 +1717,14 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
         reflect()
     } else if alpha > -1.0 && beta.fract() != 0.0 {
         // Unlike in xsf, reflect a noninteger β < -1 < α unless the term-ratio bound of the
-        // 2F1 of DLMF 18.5.7 is at most 1/4, which limits the cancellation of its sum to a
-        // factor 2.
+        // 2F1 of DLMF 18.5.7, with the binary64 sum n + α + β + 1, is at most 1/4, which limits
+        // the cancellation of its sum to a factor 2.
         let n = f64::from(n);
         let w = 0.5 * (1.0 - x);
         let c = alpha + 1.0;
         if n * w.abs() * ((n + alpha + beta + 1.0).abs() / c).max(1.0) <= 0.25 {
-            // Unlike in xsf, form n + α + β + 1 without cancellation, and use the endpoint
-            // binomial.
+            // Unlike in xsf, form n + α + β + 1 in double-double before rounding it, and use the
+            // endpoint binomial.
             let b = (Dd::new(n + 1.0) + beta + alpha).hi;
             jacobi_endpoint_binom(n, alpha) * crate::hyp2f1(-n, b, c, w)
         } else {
