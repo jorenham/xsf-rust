@@ -2410,6 +2410,21 @@ fn test_hyp1f1_complex_neg_int_a() {
     // Arb; the sum overflows midway, and the degree-365 recurrence errs by 1.1e-14
     let large = (-365.0, 56.82, c64(-1101.0, 0.0));
     xsref::assert_close(hyp1f1_complex(large), c64(1.248_403_435_172_514e308, 0.0), 2e-14, large);
+    // Arb; the sums overflow midway near real zeros, where |z M'(z) / M(z)| is about 1e8
+    xsref::assert_cases(
+        hyp1f1_complex,
+        4e-9,
+        &[
+            (
+                (-600.0, -10.5, c64(401.143_32, 4e-6)),
+                c64(3.156_942_249_289_894_8e104, -3.347_120_226_637_283e104),
+            ),
+            (
+                (-1000.0, -10.5, c64(999.074_27, 5e-6)),
+                c64(-1.777_707_468_890_667_5e237, 5.903_394_009_271_655_3e237),
+            ),
+        ],
+    );
     // b = 2^-20 and z = 2^-22 + 3 * 2^-45, near the first zero
     let near_zero = (-4.0, 9.536_743_164_062_5e-7, c64(2.384_186_643_666_908e-7, 0.0));
     xsref::assert_close(

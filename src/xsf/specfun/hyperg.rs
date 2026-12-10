@@ -1159,7 +1159,7 @@ fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
 }
 
 /// `M(-n, b, z)` by `laguerre_poly` for `|z| >= -b`, if its scaled value is finite and it
-/// improves on a `sum` with `mass`
+/// likely improves on a `sum` with `mass`
 fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
     // As `hyp1f1` would; a nonfinite sum has a nonfinite `mass`.
     let sum = hyp1f1_small_b(-f64::from(n), b, z, sum);
@@ -1172,13 +1172,14 @@ fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
     let Some((p, d, e)) = usable.then(|| laguerre_poly(n, b, z)) else {
         return sum;
     };
-    // Rounding z alone costs eps |z M'(z)| = eps |n d| 2^-e, the sum up to eps `mass`.
+    // Heuristic: weigh the sensitivity |z M'(z)| = |n d| 2^-e to perturbing z against the term
+    // mass of the sum.
     let cond = f64::from(n) * d.norm();
     let better = if mass.is_finite() {
         CCHG_CANCELLATION_LIMIT * cond <= ldexp_f64(mass, e)
     } else {
-        // Without a finite sum, require half the digits.
-        cond * SQRT_EPSILON <= p.norm()
+        // Without a finite sum, reject only |z M'(z) / M(z)| >= 1/eps.
+        cond * f64::EPSILON <= p.norm()
     };
     if p.is_finite() && better {
         c64(ldexp_f64(p.re, -e), ldexp_f64(p.im, -e))
