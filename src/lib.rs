@@ -173,24 +173,11 @@
 //! | Negative binomial | [`nbdtr`] | [`nbdtrc`] | [`nbdtrik`]         | [`nbdtri`] (`p`)<br>[`nbdtrin`] (`n`) |
 //! | Poisson           | [`pdtr`]  | [`pdtrc`]  | [`pdtrik`]          | [`pdtri`] (`m`)                       |
 //!
-//! ## Poisson binomial
-//!
-//! | Function                  | Description                           |
-//! | ------------------------- | ------------------------------------- |
-//! | [`poisson_binom_cdf`]     | Cumulative distribution function      |
-//! | [`poisson_binom_pmf_all`] | Full probability mass function        |
-//! | [`poisson_binom_cdf_all`] | Full cumulative distribution function |
-//!
-//! ## Noncentral hypergeometric
-//!
-//! | Function                      | Description                                |
-//! | ----------------------------- | ------------------------------------------ |
-//! | [`nchypergeom_fisher_pmf`]    | Fisher probability mass function           |
-//! | [`nchypergeom_fisher_cdf`]    | Fisher cumulative distribution function    |
-//! | [`nchypergeom_fisher_sf`]     | Fisher survival function                   |
-//! | [`nchypergeom_wallenius_pmf`] | Wallenius probability mass function        |
-//! | [`nchypergeom_wallenius_cdf`] | Wallenius cumulative distribution function |
-//! | [`nchypergeom_wallenius_sf`]  | Wallenius survival function                |
+//! | Distribution                        | PMF                                   | CDF                                                                          | SF                           |
+//! | ----------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------- |
+//! | Poisson binomial                    | [`poisson_binom_pmf_all`], all values | [`poisson_binom_cdf`], at one value<br>[`poisson_binom_cdf_all`], all values |                              |
+//! | Fisher noncentral hypergeometric    | [`nchypergeom_fisher_pmf`]            | [`nchypergeom_fisher_cdf`]                                                   | [`nchypergeom_fisher_sf`]    |
+//! | Wallenius noncentral hypergeometric | [`nchypergeom_wallenius_pmf`]         | [`nchypergeom_wallenius_cdf`]                                                | [`nchypergeom_wallenius_sf`] |
 //!
 //! # Null distributions
 //!
