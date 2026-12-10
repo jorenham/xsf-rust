@@ -3717,7 +3717,6 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
             //
             Goto::L160 => {
                 elm = (-elim).exp();
-                ascle = bry[0];
                 zd = z;
                 xd = xx;
                 yd = yy;
@@ -3739,7 +3738,7 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                             p2i = p2.im;
                             p2m = p2r.exp() / tol;
                             p1 = p2m * C64::cis(p2i);
-                            if uchk(p1, ascle, tol) == 0 {
+                            if uchk(p1, tol) == 0 {
                                 j = 3 - j;
                                 cy[(j - 1) as usize] = p1;
                                 if ic == i - 1 {
@@ -3784,8 +3783,7 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                 if n != 1 {
                     y[1] = s2;
                 }
-                ascle = bry[0];
-                nz = kscl(zd, fnu, n, y, rz, ascle, tol, elim);
+                nz = kscl(zd, fnu, n, y, rz, tol, elim);
                 inu = n - nz;
                 if inu <= 0 {
                     return nz;
@@ -4336,7 +4334,7 @@ fn mlri(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64) -> i32 {
     nz
 }
 
-fn kscl(zr: C64, fnu: f64, n: i32, y: &mut [C64], rz: C64, ascle: f64, tol: f64, elim: f64) -> i32 {
+fn kscl(zr: C64, fnu: f64, n: i32, y: &mut [C64], rz: C64, tol: f64, elim: f64) -> i32 {
     //***BEGIN PROLOGUE  ZKSCL
     //***REFER TO  ZBESK
     //
@@ -4377,7 +4375,7 @@ fn kscl(zr: C64, fnu: f64, n: i32, y: &mut [C64], rz: C64, ascle: f64, tol: f64,
         }
         cs = -zr + s1.ln();
         cs = (cs.re.exp() / tol) * C64::cis(cs.im);
-        if uchk(cs, ascle, tol) == 0 {
+        if uchk(cs, tol) == 0 {
             y[(i - 1) as usize] = cs;
             nz -= 1;
             ic = i;
@@ -4419,7 +4417,7 @@ fn kscl(zr: C64, fnu: f64, n: i32, y: &mut [C64], rz: C64, ascle: f64, tol: f64,
             cs = s2.ln();
             cs -= zd;
             cs = (cs.re.exp() / tol) * C64::cis(cs.im);
-            if uchk(cs, ascle, tol) == 0 {
+            if uchk(cs, tol) == 0 {
                 y[(i - 1) as usize] = cs;
                 nz -= 1;
                 if ic == kk - 1 {
@@ -4712,7 +4710,7 @@ fn seri(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                     }
                     s2 = s1 * coef;
                     w[(i - 1) as usize] = s2;
-                    if iflag != 0 && uchk(s2, ascle, tol) != 0 {
+                    if iflag != 0 && uchk(s2, tol) != 0 {
                         break 'l20; // goto L20;
                     }
                     m = nn - i + 1;
@@ -4858,17 +4856,11 @@ fn s1s2(zr: C64, s1: &mut C64, s2: &mut C64, ascle: f64, alim: f64, iuf: &mut i3
     1
 }
 
-fn uchk(y: C64, _ascle: f64, tol: f64) -> i32 {
+fn uchk(y: C64, tol: f64) -> i32 {
     //***BEGIN PROLOGUE  ZUCHK
     //***REFER TO ZSERI,ZUOIK,ZUNK1,ZUNK2,ZUNI1,ZUNI2,ZKSCL
     //
-    //      Y ENTERS AS A SCALED QUANTITY WHOSE MAGNITUDE IS GREATER THAN
-    //      EXP(-ALIM)=ASCLE=1.0E+3*D1MACH(1)/TOL. THE TEST IS MADE TO SEE
-    //      IF THE MAGNITUDE OF THE REAL OR IMAGINARY PART WOULD UNDERFLOW
-    //      WHEN Y IS SCALED (BY TOL) TO ITS PROPER VALUE. Y IS ACCEPTED
-    //      IF THE UNDERFLOW IS AT LEAST ONE PRECISION BELOW THE MAGNITUDE
-    //      OF THE LARGEST COMPONENT; OTHERWISE THE PHASE ANGLE DOES NOT HAVE
-    //      ABSOLUTE ACCURACY AND AN UNDERFLOW IS ASSUMED.
+    //      Y enters scaled by 1/tol; flags underflow when |y * tol| < DBL_MIN.
     //
     //***ROUTINES CALLED  (NONE)
     //***END PROLOGUE  ZUCHK
@@ -5392,7 +5384,7 @@ fn uni1(
                 s2 = phi * sum;
                 s1 = scaled_exp(s1.re, css[(iflag - 1) as usize]) * C64::cis(s1.im);
                 s2 *= s1;
-                if iflag == 1 && uchk(s2, bry[0], tol) != 0 {
+                if iflag == 1 && uchk(s2, tol) != 0 {
                     break 'l110; // goto L110;
                 }
                 /* 70 */
@@ -5659,7 +5651,7 @@ fn uni2(
                 c2i = s1.im;
                 s1 = c2r * C64::cis(c2i);
                 s2 *= s1;
-                if iflag == 1 && uchk(s2, bry[0], tol) != 0 {
+                if iflag == 1 && uchk(s2, tol) != 0 {
                     break 'l50; // goto L50;
                 }
                 if yy <= 0.0 {
@@ -6058,7 +6050,7 @@ fn unk1(
                 c2m = c2r.exp() * css[(kflag - 1) as usize].re;
                 s1 = c2m * C64::cis(c2i);
                 s2 *= s1;
-                if !((kflag == 1) && (uchk(s2, bry[0], tol) != 0)) {
+                if !((kflag == 1) && (uchk(s2, tol) != 0)) {
                     cy[(kdflg - 1) as usize] = s2;
                     y[(i - 1) as usize] = s2 * csr[(kflag - 1) as usize];
                     if kdflg == 2 {
@@ -6295,7 +6287,7 @@ fn unk1(
                     c2m = scaled_exp(c2r, css[(iflag - 1) as usize].re);
                     s1 = c2m * C64::cis(c2i);
                     s2 *= s1;
-                    if iflag == 1 && uchk(s2, bry[0], tol) != 0 {
+                    if iflag == 1 && uchk(s2, tol) != 0 {
                         s2 = C64::ZERO;
                     }
                     break 'l100; // (fall through to L100)
@@ -6603,7 +6595,7 @@ fn unk2(
             c2m = c2r.exp() * css[(kflag - 1) as usize].re;
             s1 = c2m * C64::cis(c2i);
             s2 *= s1;
-            if kflag == 1 && uchk(s2, bry[0], tol) != 0 {
+            if kflag == 1 && uchk(s2, tol) != 0 {
                 /* GO TO 70 */
                 if rs1 > 0.0 {
                     return -1;
@@ -6871,7 +6863,7 @@ fn unk2(
             c2m = scaled_exp(c2r, css[(iflag - 1) as usize].re);
             s1 = c2m * C64::cis(c2i);
             s2 *= s1;
-            if iflag == 1 && uchk(s2, bry[0], tol) != 0 {
+            if iflag == 1 && uchk(s2, tol) != 0 {
                 s2 = C64::ZERO;
             }
         }
@@ -7022,7 +7014,6 @@ fn uoik(
     // (uninitialized in the C++; only read if `iform == 2`, in which case it has been set)
     let mut aarg: f64 = 0.0;
     let mut aphi: f64;
-    let mut ascle: f64;
     let mut ax: f64;
     let mut ay: f64;
     let fnn: f64;
@@ -7112,7 +7103,6 @@ fn uoik(
                 }
                 if rcz > -elim {
                     /* goto 30 */
-                    ascle = 1e3 * D1MACH[0] / tol;
                     cz += phi.ln();
                     if iform != 1 {
                         cz -= 0.25 * arg.ln() + aic;
@@ -7121,7 +7111,7 @@ fn uoik(
                     ay = cz.im;
                     // Unlike in xsf (real `exp(ay)`), use `cis(ay)` as in the Fortran
                     cz = ax * C64::cis(ay);
-                    if uchk(cz, ascle, tol) != 0 {
+                    if uchk(cz, tol) != 0 {
                         for i in 0..nn {
                             y[i as usize] = C64::ZERO;
                         }
@@ -7177,7 +7167,6 @@ fn uoik(
                 rcz -= 0.25 * aarg.ln() + aic;
             }
             if rcz > -elim {
-                ascle = 1e3 * D1MACH[0] / tol;
                 cz += phi.ln();
                 if iform != 1 {
                     cz -= 0.25 * arg.ln() + aic;
@@ -7185,7 +7174,7 @@ fn uoik(
                 ax = rcz.exp() / tol;
                 ay = cz.im;
                 cz = ax * (ay.cos() + ay.sin() * C64::I);
-                if uchk(cz, ascle, tol) == 0 {
+                if uchk(cz, tol) == 0 {
                     return nuf;
                 }
             }
