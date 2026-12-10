@@ -2417,14 +2417,13 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     // the complex 2F1 with c = alpha + 1/2 < 0 can lose all digits. Not if the real 2F1 is a
     // polynomial only up to `HYP2F1_EPS`, as it doesn't reject that result when inaccurate.
     if alpha < -0.5
-        && n.abs() <= GEGENBAUER_REAL_AXIS_MAX_DEGREE
         && z.as_f64().is_none()
+        && let Some(x) = z.as_real()
+        && x.abs() < 1.0
+        && n.abs() <= GEGENBAUER_REAL_AXIS_MAX_DEGREE
         && !near_poly(-n, n + 2.0 * alpha, alpha + 0.5)
-        && let Some(y) = z
-            .as_real()
-            .filter(|x| x.abs() < 1.0)
-            .map(|x| gegenbauer(n, alpha, x))
-            .filter(|y| y.is_finite())
+        && let y = gegenbauer(n, alpha, x)
+        && y.is_finite()
     {
         return Z::from(y);
     }
