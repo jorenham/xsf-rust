@@ -110,8 +110,8 @@ impl BesselArg for f64 {
 impl BesselArg for Complex<f64> {
     #[inline]
     fn bessel_j(self, v: f64) -> Self {
-        if let Some(x) = real_axis(v, self) {
-            x.bessel_j(v).into()
+        if let Some(x) = positive_real_axis(v, self) {
+            Complex::new(x.bessel_j(v), self.im)
         } else {
             self.via(|z| {
                 let j = cyl_bessel_j_c64(v, z);
@@ -126,16 +126,16 @@ impl BesselArg for Complex<f64> {
     }
     #[inline]
     fn bessel_je(self, v: f64) -> Self {
-        if let Some(x) = real_axis(v, self) {
-            x.bessel_je(v).into()
+        if let Some(x) = positive_real_axis(v, self) {
+            Complex::new(x.bessel_je(v), self.im)
         } else {
             self.via(|z| cyl_bessel_je_c64(v, z))
         }
     }
     #[inline]
     fn bessel_y(self, v: f64) -> Self {
-        if let Some(x) = real_axis(v, self) {
-            x.bessel_y(v).into()
+        if let Some(x) = positive_real_axis(v, self) {
+            Complex::new(x.bessel_y(v), self.im)
         } else {
             self.via(|z| {
                 let y = cyl_bessel_y_c64(v, z);
@@ -149,8 +149,8 @@ impl BesselArg for Complex<f64> {
     }
     #[inline]
     fn bessel_ye(self, v: f64) -> Self {
-        if let Some(x) = real_axis(v, self) {
-            x.bessel_ye(v).into()
+        if let Some(x) = positive_real_axis(v, self) {
+            Complex::new(x.bessel_ye(v), self.im)
         } else {
             self.via(|z| cyl_bessel_ye_c64(v, z))
         }
@@ -185,9 +185,10 @@ impl BesselArg for Complex<f64> {
 }
 
 // Unlike in xsf, use the real overload on the positive axis within AMOS's range.
-fn real_axis(v: f64, z: Complex<f64>) -> Option<f64> {
+fn positive_real_axis(v: f64, z: Complex<f64>) -> Option<f64> {
     let x = z.re;
-    (z.im == 0.0 && x > 0.0 && x <= AMOS_MAX_ORDER && v.abs() <= AMOS_MAX_ORDER).then_some(x)
+    let in_range = (f64::MIN_POSITIVE..=AMOS_MAX_ORDER).contains(&x);
+    (z.im == 0.0 && in_range && v.abs() <= AMOS_MAX_ORDER).then_some(x)
 }
 
 // Translated from `xsf/cpu/bessel.h` (scipy/xsf@088d793)
