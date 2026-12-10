@@ -370,6 +370,8 @@ fn test_gengegenbauer_integer_degree_negative_alpha() {
         &[
             ((143, -98.9, 40.5, 0.45), -3.193_971_837_557_195e-36),
             ((50, -50.5, -29.5, 0.65), -1.622_419_940_810_979_4e-14),
+            ((2, -6.0, 1.5, 0.3), 0.9025),
+            ((150, -320.0, 7.5, 0.3), 1.627_056_160_230_485_2e36),
         ],
     );
 }
@@ -455,6 +457,22 @@ fn test_gengegenbauer_negative_integer_alpha() {
             ((40.0, -50.5, 9.5, 0.3), -1.529_098_634_584_944e23),
         ],
     );
+}
+
+#[test]
+fn test_gengegenbauer_negative_integer_binom_top() {
+    // Arb, through DLMF 18.5.8, at a negative integer 2n + p - 1.
+    xsref::assert_cases(
+        |(n, p, q, x)| eval_gengegenbauer(n, p, q, x),
+        1e-14,
+        &[
+            ((0.0, -3.0, 1.5, 0.3), 1.0),
+            ((2.0, -6.0, 1.5, 0.3), 0.9025),
+            ((150.0, -320.0, 7.5, 0.8), 2.498_687_133_734_175_2e63),
+        ],
+    );
+    // where the binomial overflows
+    assert_nan(|(n, p, q, x)| eval_gengegenbauer(n, p, q, x), &[(350.0, -1750.0, 50.0, 0.0)]);
 }
 
 #[test]
