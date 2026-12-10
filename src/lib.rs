@@ -215,25 +215,12 @@
 //! | [`kendalltau`]  | Cumulative distribution function |
 //! | [`kendalltauc`] | Inclusive survival function      |
 //!
-//! ## Kolmogorov
+//! ## Kolmogorov and Kolmogorov-Smirnov
 //!
-//! | Function       | Description                      |
-//! | -------------- | -------------------------------- |
-//! | [`kolmogorov`] | Survival function                |
-//! | [`kolmogp`]    | Derivative of [`kolmogorov`]     |
-//! | [`kolmogi`]    | Inverse of [`kolmogorov`]        |
-//! | [`kolmogc`]    | Complement of [`kolmogorov`]     |
-//! | [`kolmogci`]   | Inverse of [`kolmogc`]           |
-//!
-//! ## Kolmogorov-Smirnov
-//!
-//! | Function      | Description                      |
-//! | ------------- | -------------------------------- |
-//! | [`smirnov`]   | Survival function                |
-//! | [`smirnovp`]  | Derivative of [`smirnov`]        |
-//! | [`smirnovi`]  | Inverse of [`smirnov`]           |
-//! | [`smirnovc`]  | Complement of [`smirnov`]        |
-//! | [`smirnovci`] | Inverse of [`smirnovc`]          |
+//! | Distribution              | Survival function (SF) | CDF          | Inverse of SF | Inverse of CDF | Derivative of SF |
+//! | ------------------------- | ---------------------- | ------------ | ------------- | -------------- | ---------------- |
+//! | Two-sided KS limit        | [`kolmogorov`]         | [`kolmogc`]  | [`kolmogi`]   | [`kolmogci`]   | [`kolmogp`]      |
+//! | One-sample KS (one-sided) | [`smirnov`]            | [`smirnovc`] | [`smirnovi`]  | [`smirnovci`]  | [`smirnovp`]     |
 //!
 //! ## One-sample Kolmogorov-Smirnov
 //!
