@@ -42,7 +42,8 @@ const CCHG_ROTATION_ROUNDOFF: f64 = 8.0 * f64::EPSILON;
 const CCHG_SEED_TERMS: i32 = 500;
 /// Below this radius, division by b + n can make the series ratio subnormal.
 const CCHG_TINY_Z: f64 = f64::MIN_POSITIVE * MAX_TERMS as f64;
-// Cap work on the Taylor, Laguerre, and pole-polynomial trials.
+// Cap work on the Taylor, Laguerre and pole-polynomial trials, and the entry to the double-double
+// series trial.
 const CCHG_TRIAL_TERMS: i32 = 500;
 const CCHG_CANCELLATION_BITS: i32 = 7;
 const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
@@ -716,6 +717,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         let (original_a, original_z) = (a, z);
         let mut neg_b_series = None;
         let mut retry_series = false;
+        let mut retry_half_plane = false;
         let r = z.norm();
         let mut reflected = z.re < 0.0;
         if reflected {
@@ -866,28 +868,36 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 if y == 0.0 {
                     chg.im = 0.0;
                 }
-                if original_a > 0.0 && original_a < b && b >= f64::MIN_POSITIVE / EPSILON_SQ {
-                    let (last, next) =
-                        (f64::from(ASYMPTOTIC_TERMS), f64::from(ASYMPTOTIC_TERMS + 1));
-                    // the first omitted terms, times `next r`
-                    let omitted = (p1 * cr1).norm() * ((a + last) * (a - b + next)).abs()
-                        + (p2 * cr2).norm() * ((b - a + last) * (next - a)).abs();
-                    if r < CCHG_ASYMPTOTIC_MIN_RADIUS {
-                        // Unlike in xsf, retry the defining series when the first omitted terms
-                        // are appreciable.
-                        let scale = if y == 0.0 {
-                            chg.re.abs()
-                        } else {
-                            chg.re.abs().min(chg.im.abs())
-                        };
-                        retry_series |= !(omitted <= next * r * f64::EPSILON * scale);
-                    } else if reflected && nl == 0 && !(band && laguerre) {
-                        // Unlike in xsf, try Taylor expansion about Re z.
-                        let error = omitted / (next * r);
-                        if let Some(s) = cchg_im_taylor(original_a, b, original_z, error, chg) {
-                            return s;
-                        }
+                let (last, next) = (f64::from(ASYMPTOTIC_TERMS), f64::from(ASYMPTOTIC_TERMS + 1));
+                // the first omitted terms, times `next r`
+                let omitted = (p1 * cr1).norm() * ((a + last) * (a - b + next)).abs()
+                    + (p2 * cr2).norm() * ((b - a + last) * (next - a)).abs();
+                let exceeds = |bound: f64| !(omitted <= next * r * bound);
+                let dd_series =
+                    original_a > 0.0 && original_a < b && b >= f64::MIN_POSITIVE / EPSILON_SQ;
+                // (`cchg_series_dd` takes at least 2r terms)
+                if dd_series
+                    && (r < CCHG_ASYMPTOTIC_MIN_RADIUS
+                        || !reflected && 2.0 * r <= f64::from(CCHG_TRIAL_TERMS))
+                {
+                    // Unlike in xsf, retry the defining series when the first omitted terms
+                    // are appreciable.
+                    let scale = if y == 0.0 {
+                        chg.re.abs()
+                    } else {
+                        chg.re.abs().min(chg.im.abs())
+                    };
+                    retry_series |= exceeds(f64::EPSILON * scale);
+                } else if dd_series && reflected && nl == 0 && !(band && laguerre) {
+                    // Unlike in xsf, try Taylor expansion about Re z.
+                    let error = omitted / (next * r);
+                    if let Some(s) = cchg_im_taylor(original_a, b, original_z, error, chg) {
+                        return s;
                     }
+                } else if nl == 0 || b < 0.0 {
+                    // Unlike in xsf, retry the series in Re z >= 0 below (for a >= 2 and b > 0,
+                    // the series in a replaces the forward recurrence).
+                    retry_half_plane |= exceeds(HYP1F1_ASYMPTOTIC_TOL * chg.norm());
                 }
             }
             if n == 0 {
@@ -927,11 +937,9 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             let scale = (-z).exp();
             error *= scale.norm();
             chg *= scale;
-            // Unlike in xsf, retry a nonfinite result for a < 0 < b with the series of
-            // e^z M(b - a, b, -z).
-            if !chg.is_finite()
-                && original_a < 0.0
-                && b > 0.0
+            // Unlike in xsf, retry a nonfinite result for a < 0 < b, or an inaccurate asymptotic
+            // expansion, with the series of e^z M(b - a, b, -z).
+            if (retry_half_plane || !chg.is_finite() && original_a < 0.0 && b > 0.0)
                 && let Some((s, _)) = hyp1f1_series::<false>(a0, b, z, C64::cis(-z.im), -z.re, None)
                     .filter(|&series| cchg_series_replaces(chg, series))
             {
@@ -943,6 +951,11 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 (a, z, reflected, chg, error) = (original_a, original_z, false, s, err);
                 cancellation = err / (f64::EPSILON * s.l1_norm());
             }
+        } else if retry_half_plane
+            && let Some((s, _)) = hyp1f1_series::<false>(a0, b, z, C64::ONE, 0.0, None)
+                .filter(|&series| cchg_series_replaces(chg, series))
+        {
+            chg = s;
         }
         // Unlike in xsf, if the series cancels by more than `CCHG_CANCELLATION_LIMIT` per
         // step, retry with the forward recurrence in a (DLMF 13.3.1) from just below `a_c`,

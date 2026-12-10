@@ -1541,7 +1541,7 @@ fn test_hyp1f1_complex_asymptotic_transition() {
         )],
     );
     assert_eq!(near_axis_value.re, xsf::hyp1f1(0.1, 1.0, c64(25.0, 0.0)).re);
-    // a <= 0 and tiny b skip the series retry near the cutoff.
+    // a <= 0 and tiny b skip the double-double series retry near the cutoff.
     xsref::assert_cases(
         |input| hyp1f1_complex(input).re,
         2e-11,
@@ -1553,6 +1553,23 @@ fn test_hyp1f1_complex_asymptotic_transition() {
     assert_eq!(
         xsf::hyp1f1(1.0, 4.0 + 1e-6, c64(0.2, 31.9)),
         c64(0.005_200_563_837_676_319, 0.094_127_154_061_982_56)
+    );
+}
+
+#[test]
+fn test_hyp1f1_complex_asymptotic_truncated() {
+    // Arb, where the eight-term asymptotic expansion loses digits (jorenham/xsf-rust#3593).
+    xsref::assert_cases(
+        |(a, b, x, y)| hyp1f1_parts((a, b, c64(x, y))),
+        2e-15,
+        &[
+            ((0.003, 10.5, 40.0, 0.0), [16_781.148_846_479_104, 0.0]),
+            ((0.003, 10.5, 40.0, 0.04), [16_773.943_790_773_96, 488.375_063_608_789_5]),
+            ((-0.09, 0.11, -23.0, 0.0), [2.479_631_192_844_292, 0.0]),
+            ((0.003, -10.5, 30.5, 0.0), [-4.019_320_794_608_463e19, 0.0]),
+            // NaN in xsf
+            ((0.5, 250.0, 300.0, 0.0), [330.400_747_247_404, 0.0]),
+        ],
     );
 }
 
