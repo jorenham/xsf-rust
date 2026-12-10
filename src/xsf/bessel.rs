@@ -1238,24 +1238,16 @@ fn damped_hankel_axis_projection(v: f64, y: f64, i: f64, k: f64) -> C64 {
 #[cold]
 fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     let order = v.abs();
+    // Use the Debye expansion from fnul up to sqrt(AMOS_MAX_ORDER), where besh flags a loss of
+    // precision.
+    if !(amos::MACH.4..=AMOS_MAX_ORDER.sqrt()).contains(&order) {
+        return None;
+    }
     let w = c64(z.im.abs(), z.re);
-    let parts = if order > amos::K_DEBYE_MAX_ORDER {
-        None
-    } else {
-        amos::k_debye_parts(order, w)
-    };
-    let (factor, exponent) = match parts {
+    let (factor, exponent) = match amos::k_debye_parts(order, w) {
         Some(parts) => parts,
-        None if m != 0 => {
-            // On |w| <= v/2, |phase'| <= 2v/Re(w) bounds this integer-order shift by 1/v.
-            return if !(amos::MACH.4..=AMOS_MAX_ORDER.sqrt()).contains(&order)
-                || (w.im.abs() * (2.0 * order * order) <= w.re && order == f64::from(order as u32))
-                || 4.0 * w.norm_sqr() > order * order
-            {
-                None
-            } else {
-                scaled_hankel_overflow(v, z, m)
-            };
+        None if m != 0 && 4.0 * w.norm_sqr() <= order * order => {
+            return scaled_hankel_overflow(v, z, m);
         },
         None => return None,
     };
@@ -1278,7 +1270,9 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     let sr = (((a * a + b * b).sqrt() + a) * 0.5).sqrt();
     let si = x * y / sr;
     let u = sr + order;
-    let (r, t) = (si / u, y / x);
+    // Normalize y / x by a power of two so its low word does not underflow.
+    let e = -frexp_f64(w.re).1;
+    let (r, t) = (si / u, y.ldexp(e) / x.ldexp(e));
     let log_ratio = ln_dd(u) - ln_dd(x) + 0.5 * ln_dd((r * r + 1.0) / (t * t + 1.0));
     let arg_ratio = (r - t).atan2(r * t + 1.0);
     let (sin, cos) = (order * arg_ratio - si + shift.im).sin_cos();

@@ -5881,14 +5881,12 @@ fn unik(
     }
 }
 
-pub(super) const K_DEBYE_MAX_ORDER: f64 = 4096.0;
-
 // Unlike in xsf, expose the Debye K prefactor and exponent (DLMF 10.41.4)
 // before applying the scaling.
 pub(super) fn k_debye_parts(v: f64, w: C64) -> Option<(C64, C64)> {
-    let (tol, _, _, _, fnul) = MACH;
-    // Use the same sector as unk1 and limit rounding in the exponent and phase.
-    if !(fnul..=K_DEBYE_MAX_ORDER).contains(&v) || w.re <= 0.0 || w.im.abs() > w.re * 1.7321 {
+    let tol = MACH.0;
+    // Use the same sector as unk1.
+    if w.re <= 0.0 || w.im.abs() > w.re * 1.7321 {
         return None;
     }
     let (mut phi, mut zeta1, mut zeta2, mut sum) = (C64::ZERO, C64::ZERO, C64::ZERO, C64::ZERO);
