@@ -11,7 +11,7 @@ use num_traits::Zero;
 use self::sealed::{PointBuffer, PointValues};
 
 use crate::ext::{
-    HYP2F1_RECUR_TOL, abs_gamma_ratio_dd, hyp2f1_poly_dd, hyp2f1_recur, jacobi_seed,
+    HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, hyp2f1_poly_dd, hyp2f1_recur, jacobi_seed,
     jacobi_tail_ratio, legendre_seed, legendre_seeds_dd, legendre_series, ln_abs_gamma_ratio_dd,
     ln_dd,
 };
@@ -956,6 +956,14 @@ trait Jacobi: sealed::OrthoPolyArg {
             );
             return p.ldexp(e);
         }
+        // Unlike in xsf, where the binomial is NaN for an integer α < -n, use the checked product
+        // of `jacobi_alpha_below_n` for real x (NaN, as in xsf, for complex x).
+        if is_int_alpha_below_n(n, a) {
+            // (`w` is exact but for a subnormal low word)
+            let w = self.as_f64().map(|x| (Dd::ONE - x) * 0.5);
+            let y = w.and_then(|w| jacobi_alpha_below_n(n, a, b, w));
+            return y.map_or_else(|| self * f64::NAN, |(y, _)| Self::from(y));
+        }
         let d = jacobi_binom(n, a);
         // Unlike in xsf, use the real endpoint binomial directly and recover its pole offsets.
         if endpoint && z.re == 1.0 && self.as_f64().is_some() {
@@ -1094,7 +1102,14 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             return Self::from(p);
         }
         // After an inexact shift, use the fallback without a connection at the rounded point.
-        if t.is_some() && lo != 0.0 {
+        if let Some(t) = t
+            && lo != 0.0
+        {
+            // Unlike in xsf, keep the exact w = 1 - t in the checked product for an integer α < -n.
+            if is_int_alpha_below_n(n, a) {
+                let y = jacobi_alpha_below_n(n, a, b, Dd::ONE - t);
+                return Self::from(y.map_or(f64::NAN, |(y, _)| y));
+            }
             z.jacobi::<false>(n, a, b)
         } else if CHECKED {
             z.eval_jacobi(n, a, b)
@@ -1350,6 +1365,29 @@ fn jacobi_fractional_endpoint(n: f64, a: f64) -> Option<f64> {
         neg_one_pow(k.hi) * neg_one_pow(k.lo)
     };
     Some(p.copysign(sign(top) * sign(den[0]) * sign(den[1])))
+}
+
+/// Whether `n >= 1` and `α < -n` are integers
+fn is_int_alpha_below_n(n: f64, a: f64) -> bool {
+    n >= 1.0 && n.fract() == 0.0 && a.fract() == 0.0 && a < -n
+}
+
+/// `P_n^(α, β)(x)` and its error bound for an integer `α < -n`, as `binom(n + α, n)` times the
+/// terminating 2F1 (DLMF 15.2.5) at the double-double `w = (1 - x)/2` in scaled double-double, if
+/// that bound is at most `HYP2F1_RECUR_TOL`
+fn jacobi_alpha_below_n(n: f64, a: f64, b: f64, w: Dd) -> Option<(f64, f64)> {
+    let binom = hyp2f1_poly_dd(-n, -a, 1.0, 1.0)?;
+    let c = Dd::new(a) + 1.0;
+    let q = c + n + b;
+    let p = hyp2f1_poly_dd(-n, q, c, w)?;
+    let (y, err) = Scaled {
+        m: binom.m * p.m,
+        e: binom.e + p.e,
+        l: binom.l + p.l,
+        err: binom.err + p.err + MACHEP,
+    }
+    .to_f64();
+    (err <= HYP2F1_RECUR_TOL).then_some((y, err))
 }
 
 /// `binom(k + b, k)` at a Jacobi endpoint, including the polynomial at a negative integer top.
@@ -1675,6 +1713,14 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
         c * (0.5 * (x - 1.0)).powi(l) * p_m
     } else if int_in_range(beta) {
         neg_one_pow(n) * (-x).eval_jacobi(n, beta, alpha)
+    } else if is_int_alpha_below_n(f64::from(n), alpha) {
+        // Unlike in xsf, where the binomial is NaN for an integer α < -n, use the checked product
+        // of `jacobi_alpha_below_n`, unless a recurrence is within its error bound.
+        let w = ((Dd::ONE - x) - lo) * 0.5;
+        jacobi_alpha_below_n(f64::from(n), alpha, beta, w).map_or(f64::NAN, |(y, err)| {
+            let within = |v: f64| (v - y).abs() <= err * y.abs();
+            [p_dd, p].into_iter().find(|&v| within(v)).unwrap_or(y)
+        })
     } else {
         x.eval_jacobi(f64::from(n), alpha, beta)
     };
@@ -2855,6 +2901,9 @@ fn jacobi_binom(n: f64, alpha: f64) -> f64 {
         } else {
             xsf_binom(n + alpha, n - 1.0) * (alpha + 1.0) / n
         }
+    } else if n == 0.0 && alpha.fract() == 0.0 {
+        // Unlike in xsf, where it is NaN for an integer α <= -1
+        1.0
     } else {
         binom_alpha(n, alpha)
     }
