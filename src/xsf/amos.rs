@@ -109,7 +109,8 @@
 //!   compute K and I for any tiny z.
 //! - Underflow check: `uchk` tests the modulus against `D1MACH[0] / tol` instead of rejecting a
 //!   tiny component below `ascle`, `s1s2` tests against `D1MACH[0]` instead of `ascle` and
-//!   `exp(-alim)`, and `uoik` uses `cis(ay)` as in the Fortran.
+//!   `exp(-alim)`, `unk1` and `unk2` leave the underflow of the I term of the continuation to
+//!   `uchk` instead of `exp(-elim)`, and `uoik` uses `cis(ay)` as in the Fortran.
 
 // The C++ literals and the control flow of the line-by-line Fortran translation are kept verbatim.
 // E.g. `t1.max(12.0).min(60.0)` maps NaN to 12, `t1.clamp(12.0, 60.0)` would not.
@@ -198,6 +199,9 @@ pub(crate) const MACH: (f64, f64, f64, f64, f64) = {
 fn small_z_k_overflows(z: C64, fnu: f64) -> bool {
     fnu * (LN_2 - z.ln().re) + gamln(fnu) - LN_2 > MAXLOG
 }
+
+/// The log of `DBL_MIN`.
+const MIN_NORMAL_LOG: f64 = (f64::MIN_EXP - 1) as f64 * LN_2;
 
 /// Whether `exp(e)` is on scale, i.e. neither underflows past `exp(-elim)` nor overflows.
 ///
@@ -4841,7 +4845,7 @@ fn s1s2(zr: C64, s1: &mut C64, s2: &mut C64, iuf: &mut i32) -> i32 {
         *s1 = C64::ZERO;
         as1 = 0.;
         // Unlike in xsf, keep normal values down to `DBL_MIN` instead of `exp(-alim)`.
-        if aln >= f64::from(f64::MIN_EXP - 1) * LN_2 {
+        if aln >= MIN_NORMAL_LOG {
             c1 = s1d.ln() - xx - xx;
             *s1 = c1.exp() * C64::cis(-2.0 * zr.im);
             as1 = s1.norm();
@@ -6187,6 +6191,9 @@ fn unk1(
     kdflg = 1;
     ib -= 1;
     let ic: i32 = ib - 1;
+    // Unlike in xsf, leave the underflow of the I term to `uchk`: cut its exponent where
+    // `exp(rs1) / tol` underflows instead of at `exp(-elim)`.
+    let ilim = -(MIN_NORMAL_LOG + tol.ln());
     // k = 1;  (redundant: the loop below sets `k = 1`)
     'l130: {
         k = 1;
@@ -6247,7 +6254,7 @@ fn unk1(
             rs1 = s1.re;
             'l100: {
                 'l110: {
-                    if !i_on_scale(rs1, elim, emax) {
+                    if !i_on_scale(rs1, ilim, emax) {
                         break 'l110; // goto L110;
                     }
                     if kdflg == 1 {
@@ -6259,7 +6266,7 @@ fn unk1(
                         //
                         aphi = phid.norm();
                         rs1 += aphi.ln();
-                        if !i_on_scale(rs1, elim, emax) {
+                        if !i_on_scale(rs1, ilim, emax) {
                             break 'l110; // goto L110;
                         }
                         if kdflg == 1 {
@@ -6756,6 +6763,9 @@ fn unk2(
     kdflg = 1;
     ib -= 1;
     let ic: i32 = ib - 1;
+    // Unlike in xsf, leave the underflow of the I term to `uchk`: cut its exponent where
+    // `exp(rs1) / tol` underflows instead of at `exp(-elim)`.
+    let ilim = -(MIN_NORMAL_LOG + tol.ln());
     k = 1;
     'for_k: while k < (n + 1) {
         fn_ = fnu + f64::from(kk - 1);
@@ -6806,7 +6816,7 @@ fn unk2(
         //
         rs1 = s1.re;
         'l250: {
-            if !i_on_scale(rs1, elim, emax) {
+            if !i_on_scale(rs1, ilim, emax) {
                 if rs1 > 0.0 {
                     return -1;
                 }
@@ -6824,7 +6834,7 @@ fn unk2(
                 aarg = argd.norm();
                 // NOTE: the C++ has `0.25f` here, which is exact, so it's the same as `0.25`
                 rs1 += aphi.ln() - 0.25 * aarg.ln() - aic;
-                if !i_on_scale(rs1, elim, emax) {
+                if !i_on_scale(rs1, ilim, emax) {
                     if rs1 > 0.0 {
                         return -1;
                     }
