@@ -2284,7 +2284,7 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
             ..0 => Z::ZERO,
             0 => Z::one(),
             // Unlike in xsf, bound the cost, keeping the zeros of odd degrees at the origin
-            // (DLMF 18.6.1).
+            // (DLMF Table 18.6.1).
             _ if k as f64 > MAX_RECURRENCE_DEGREE => {
                 if k % 2 == 1 && z.norm() == 0.0 {
                     Z::ZERO
@@ -2306,7 +2306,8 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
         if int_n && (n < h || (n < 2.0 * h && origin)) {
             return low(n as i64, z);
         }
-        // C_n(z) = (-1)^n C_n(-z) (DLMF 18.6.1), as the 2F1 in w loses accuracy for Re z < 0
+        // Unlike in xsf, use C_n(z) = (-1)^n C_n(-z) (DLMF Table 18.6.1) for Re z < 0, where the
+        // 2F1 in w loses accuracy
         if int_n && z.re() < 0.0 {
             return crate::utils::neg_if_odd(n, gegenbauer_from_hyp2f1(n, alpha, -z));
         }
