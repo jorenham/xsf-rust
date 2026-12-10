@@ -319,6 +319,58 @@ fn test_jacobi_integer_degree_near_negative_integer_alpha() {
 }
 
 #[test]
+fn test_jacobi_integer_degree_negative_alpha() {
+    // Arb, through DLMF 18.5.8.
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-13,
+        &[
+            ((11, -5.0, -7.999_999_999, -0.9144), 7.066_234_347_764_425e-13),
+            ((50, -20.0, -30.5, 0.3), 4.225_092_107_956_511e-16),
+            ((25, (-20.0_f64).next_up(), -1.1087, 0.0), 7.826_166_076_126_141e-5),
+            ((143, -139.4, 39.5, -0.1), -12_164_260.661_558_023),
+            ((11, -11.32, 2.2, 0.6), -0.138_761_298_471_415_16),
+            ((0, -3.0, 5.0, 0.3), 1.0),
+        ],
+    );
+    // above the degree limit of the real-degree recurrence
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-12,
+        &[
+            ((100_001, -2.0, 0.0, 1.000_000_000_001), 1.252_319_997_266_373_1e-15),
+            ((100_003, -2.0, 0.0, -0.999_999_999_999), -0.995_006_107_488_180_5),
+        ],
+    );
+}
+
+#[test]
+fn test_sh_jacobi_integer_degree_negative_alpha() {
+    // Arb, through DLMF 18.5.8.
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_sh_jacobi(n, a, b, x),
+        1e-13,
+        &[
+            ((143, -139.4, 39.5, 0.45), -12_164_260.661_558_004),
+            ((50, -20.0, -30.5, 0.65), 4.225_092_107_956_509_6e-16),
+        ],
+    );
+}
+
+#[test]
+fn test_gengegenbauer_integer_degree_negative_alpha() {
+    // Arb, through DLMF 18.5.8, at α = p - q.
+    xsref::assert_cases(
+        |(n, p, q, x)| eval_gengegenbauer(n, p, q, x),
+        1e-13,
+        &[
+            ((143, -98.9, 40.5, 0.45), -3.193_971_837_557_195e-36),
+            ((50, -50.5, -29.5, 0.65), -1.622_419_940_810_979_4e-14),
+        ],
+    );
+}
+
+#[test]
 fn test_jacobi_negative_integer_alpha() {
     // Arb, through DLMF 18.5.8.
     xsref::assert_cases(
