@@ -1470,7 +1470,7 @@ pub(crate) fn hyp2f1_poly_dd(
     a: impl Into<Dd>,
     b: impl Into<Dd>,
     c: impl Into<Dd>,
-    x: f64,
+    x: impl Into<Dd>,
 ) -> Option<Scaled> {
     hyp2f1_poly_dd_with_tail::<false>(a, b, c, x)
 }
@@ -1479,9 +1479,10 @@ pub(crate) fn hyp2f1_poly_dd_with_tail<const NEAR_EQUAL: bool>(
     a: impl Into<Dd>,
     b: impl Into<Dd>,
     c: impl Into<Dd>,
-    x: f64,
+    x: impl Into<Dd>,
 ) -> Option<Scaled> {
-    if x == 0.0 || !x.is_finite() {
+    let x = x.into();
+    if x.hi == 0.0 || !x.hi.is_finite() {
         return None;
     }
     let (a, b, c) = (a.into(), b.into(), c.into());
@@ -1502,12 +1503,12 @@ pub(crate) fn hyp2f1_poly_dd_with_tail<const NEAR_EQUAL: bool>(
     let y = if x == 1.0 {
         chu_vandermonde(n, q, c, true)
     } else {
-        let direct = || poly_dd_impl::<NEAR_EQUAL>(n, q, c, Dd::new(x), true);
+        let direct = || poly_dd_impl::<NEAR_EQUAL>(n, q, c, x, true);
         let pfaff = || {
             if !(x < 1.0) {
                 return None;
             }
-            let w = Dd::new(x) / (Dd::new(x) - Dd::ONE);
+            let w = x / (x - Dd::ONE);
             let y = poly_dd(n, c - q, c, w, true)?;
             Some(y.with_l(ln_dd(Dd::ONE - x) * n))
         };
