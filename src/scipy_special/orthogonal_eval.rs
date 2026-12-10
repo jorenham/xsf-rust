@@ -1554,7 +1554,20 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
         // `alpha > -1`, without the rounding of `n + alpha` in `jacobi_binom`, which costs up to
         // about `ln(n) ulp(n)` (relative), e.g. for the weights of `roots_jacobi`.
         let mut binom = alpha + 1.0;
-        for kk in 0..n - 1 {
+        // Unlike in xsf, take p_2 from DLMF 18.5.7 where the first step of the recurrence cancels.
+        let first = i32::from(first_step_cancels(alpha, beta));
+        if first == 1 {
+            let h = xm1.clone() * 0.5;
+            let p2 = h.clone()
+                * ((ab2 + 1.0) / (alpha + 1.0))
+                * (h * ((ab2 + 2.0) / (alpha + 2.0)) + 2.0)
+                + 1.0;
+            // p2 - p ~ p2 ~ h² at nonfinite p ~ h
+            d = p2.clone() - if p.norm().is_finite() { p } else { Z::ZERO };
+            p = p2;
+            binom *= 0.5 * (alpha + 2.0);
+        }
+        for kk in first..n - 1 {
             let k = f64::from(kk) + 1.0;
             let (a, b, denom) = jacobi_coefficients(k, alpha, beta, ab2);
             d = (xm1.clone() * a * p.clone() + d * b) / denom;
@@ -1576,6 +1589,13 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
             p * jacobi_binom(f64::from(n), alpha)
         }
     }
+}
+
+/// Whether the first step of the recurrence of `eval_jacobi_l` cancels, by a factor of about
+/// 1 / |α + β + 2| where α + 1 and β + 1 have opposite signs (at most 3 for |α + β + 2| ≥ 1)
+#[inline]
+fn first_step_cancels(alpha: f64, beta: f64) -> bool {
+    (alpha < -1.0) != (beta < -1.0) && ((alpha + 1.0) + (beta + 1.0)).abs() < 1.0
 }
 
 #[inline]
@@ -1667,7 +1687,16 @@ fn eval_jacobi_l_dd(n: i32, alpha: f64, beta: f64, x: f64, lo: f64) -> f64 {
     let (ab2, xm1) = (a1 + (b + 1.0), Dd::new(x) - 1.0 + lo);
     let mut d = xm1 * ab2 / (a1 * 2.0);
     let (mut p, mut binom) = (d + 1.0, a1);
-    for kk in 0..n - 1 {
+    // Unlike in xsf, take p_2 as in `eval_jacobi_l`.
+    let first = i32::from(n > 1 && first_step_cancels(alpha, beta));
+    if first == 1 {
+        let h = xm1 * 0.5;
+        let p2 = h * (ab2 + 1.0) / a1 * (h * (ab2 + 2.0) / (a1 + 1.0) + 2.0) + 1.0;
+        d = p2 - p;
+        p = p2;
+        binom = binom * (a1 + 1.0) * 0.5;
+    }
+    for kk in first..n - 1 {
         let k = f64::from(kk) + 1.0;
         let t = ab2 + 2.0 * (k - 1.0);
         d = (xm1 * (t * (t + 1.0) * (t + 2.0)) * p + d * ((b + k) * (t + 2.0) * (2.0 * k)))
