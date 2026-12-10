@@ -9,6 +9,7 @@ use crate::utils::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, SQRT_TAU_DOWN, neg_one_pow, p
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, two_prod_split};
+use crate::xsf::complex::mul_cosh_sinh;
 use crate::xsf::specfun::deflated_newton_step;
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
@@ -19,18 +20,9 @@ fn fresnel_scaled(z: C64, zp_im: f64, cos_coeff: C64, sin_coeff: C64, term: C64)
     if !(exponent > MAXLOG - 1.0 && exponent.is_finite()) {
         return term;
     }
-    // Reduce the squared components modulo 4 before rounding their difference.
-    let square_mod_4 = |x: f64| {
-        // Multiples of 2^53 do not contribute to x^2 mod 4.
-        let x = x % pow2(53);
-        let (hi, lo) = two_prod_split(x, x);
-        Dd::new(hi % 4.0) + lo % 4.0
-    };
-    let phase = (square_mod_4(z.re) - square_mod_4(z.im)).ldexp(-1);
-    let (sin, cos) = (cephes_sinpi(phase.hi), cephes_cospi(phase.hi));
-    let correction = PI * phase.lo;
+    let (sin, cos) = sin_cos_re_zp(z);
     let sign = 1.0_f64.copysign(zp_im);
-    let cis = c64(cos - sin * correction, -sign * (sin + cos * correction));
+    let cis = c64(cos, -sign * sin);
     // At this magnitude, sin(zp) is i * sign * cos(zp) to working precision.
     let factor = (cos_coeff + c64(0.0, sign) * sin_coeff) * cis * 0.5 / (PI * z);
 
@@ -53,6 +45,28 @@ fn fresnel_scaled(z: C64, zp_im: f64, cos_coeff: C64, sin_coeff: C64, term: C64)
     c64(pick(scaled.re, factor.re, term.re), pick(scaled.im, factor.im, term.im))
 }
 
+// sin and cos of Re(zp) = π (Re(z)^2 - Im(z)^2) / 2
+fn sin_cos_re_zp(z: C64) -> (f64, f64) {
+    // Reduce the squared components modulo 4 before rounding their difference.
+    let square_mod_4 = |x: f64| {
+        // Multiples of 2^53 do not contribute to x^2 mod 4.
+        let x = x % pow2(53);
+        let (hi, lo) = two_prod_split(x, x);
+        Dd::new(hi % 4.0) + lo % 4.0
+    };
+    let phase = (square_mod_4(z.re) - square_mod_4(z.im)).ldexp(-1);
+    let (sin, cos) = (cephes_sinpi(phase.hi), cephes_cospi(phase.hi));
+    let correction = PI * phase.lo;
+    (sin + cos * correction, cos - sin * correction)
+}
+
+// sin(zp) and cos(zp), as `csin` and `ccos` but with the phase of `sin_cos_re_zp`
+fn sin_cos_zp(z: C64) -> (C64, C64) {
+    let zp_im = (FRAC_PI_2 * z * z).im;
+    let (sin, cos) = sin_cos_re_zp(z);
+    (mul_cosh_sinh(zp_im, sin, cos), mul_cosh_sinh(-zp_im, cos, sin))
+}
+
 // The normalization 2 / (π z) * sin(zp) / cf of the backward recurrence for C(z) and S(z).
 // Unlike in xsf, normalize with j_1(zp) where |cf1| >= |cf|, because j_0(zp) vanishes on the axes.
 fn miller_scale(z: C64, zp: C64, cf: C64, cf1: C64) -> C64 {
@@ -65,7 +79,7 @@ fn miller_scale(z: C64, zp: C64, cf: C64, cf1: C64) -> C64 {
     2.0 / (PI * z) * j / cf
 }
 
-fn cfc(z: C64) -> (C64, C64) {
+fn cfc(z: C64, sin_cos: Option<(C64, C64)>) -> (C64, C64) {
     // =========================================================
     // Purpose: Compute complex Fresnel integral C(z) and C'(z)
     // Input :  z --- Argument of C(z)
@@ -141,7 +155,9 @@ fn cfc(z: C64) -> (C64, C64) {
             cr = -0.25 * cr * (4.0 * k + 1.0) * (4.0 * k - 1.0) / zp2;
             cg += cr;
         }
-        let term = (cf * zp.sin() - cg * zp.cos()) / (PI * z);
+        // Unlike in xsf, reduce Re(zp) modulo 2π before rounding it.
+        let (sin, cos) = sin_cos.unwrap_or_else(|| sin_cos_zp(z));
+        let term = (cf * sin - cg * cos) / (PI * z);
         if term.is_finite() {
             d + term
         } else {
@@ -151,7 +167,7 @@ fn cfc(z: C64) -> (C64, C64) {
     (c, (FRAC_PI_2 * z * z).cos())
 }
 
-fn cfs(z: C64) -> (C64, C64) {
+fn cfs(z: C64, sin_cos: Option<(C64, C64)>) -> (C64, C64) {
     // =========================================================
     // Purpose: Compute complex Fresnel Integral S(z) and S'(z)
     // Input :  z  --- Argument of S(z)
@@ -232,7 +248,9 @@ fn cfs(z: C64) -> (C64, C64) {
             cg += cr;
         }
         cg /= PI * z * z;
-        let term = (cf * zp.cos() + cg * zp.sin()) / (PI * z);
+        // Unlike in xsf, reduce Re(zp) modulo 2π before rounding it.
+        let (sin, cos) = sin_cos.unwrap_or_else(|| sin_cos_zp(z));
+        let term = (cf * cos + cg * sin) / (PI * z);
         if term.is_finite() {
             d - term
         } else {
@@ -422,7 +440,7 @@ fn fcszo(kf: i32, nt: usize, zo: &mut [C64]) {
         let mut it = 0;
         loop {
             it += 1;
-            let (zf, zd) = if kf == 1 { cfc(z) } else { cfs(z) };
+            let (zf, zd) = if kf == 1 { cfc(z, None) } else { cfs(z, None) };
 
             z -= deflated_newton_step(z, zf, zd, &zo[..nr - 1]);
             let w0 = w;
@@ -459,7 +477,9 @@ impl FresnelArg for Complex<f64> {
     #[inline]
     fn fresnel(self) -> (Self, Self) {
         let z = C64::from(self);
-        (cfs(z).0.into(), cfc(z).0.into())
+        // Unlike in xsf, share sin(zp) and cos(zp) of the asymptotic branch of `cfs` and `cfc`.
+        let sin_cos = (z.norm() >= 4.5).then(|| sin_cos_zp(z));
+        (cfs(z, sin_cos).0.into(), cfc(z, sin_cos).0.into())
     }
 }
 
