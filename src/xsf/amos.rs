@@ -7337,6 +7337,8 @@ pub(crate) fn set_error_and_nan(code: SfError, value: &mut C64) {
 
 #[cfg(test)]
 mod tests {
+    use num_complex::Complex;
+
     use super::*;
 
     #[test]
@@ -7367,8 +7369,6 @@ mod tests {
             [c64(0.0, 4.135_044_141_427_837e-295), c64(-1.299_662_530_724_682e-295, 0.0)];
         let (nz, ierr, cy) = besy2(1060.0);
         assert_eq!((nz, ierr), (0, 0));
-        for (y, e) in cy.into_iter().zip(expected) {
-            assert!((y - e).norm() <= 5e-13 * e.norm());
-        }
+        xsref::assert_close(cy.map(Complex::from), expected.map(Complex::from), 5e-13, 1060.0);
     }
 }

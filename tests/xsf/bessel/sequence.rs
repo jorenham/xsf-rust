@@ -239,6 +239,15 @@ fn bessel_sequence_amos_paths() {
             ((55.0, c64(700.0, 0.0), 0), c64(4.041_413_842_919_201_4e-305, 0.0)),
         ],
     );
+    // unk1, scaled and continued to Re z < 0, recurring down to tiny normal values
+    assert_cases(
+        |i| bessel_ke_seq::<4, _>(1040.0, c64(-675.0, 170.0))[i],
+        5e-13,
+        &[
+            (0, c64(5.724_092_309_812_147e-295, -2.522_441_155_038_303e-295)),
+            (1, c64(-2.943_682_653_930_945e-295, -2.664_881_402_607_783e-296)),
+        ],
+    );
     // bknu, recurring on rescaled values within the requested orders
     assert_cases(
         |(v, x)| bessel_k_seq::<5, _>(v, c64(x, 0.0))[4],
