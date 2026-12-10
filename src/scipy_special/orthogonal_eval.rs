@@ -22,7 +22,9 @@ use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_sum,
 };
-use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1};
+use crate::xsf::cephes::hyp2f1::{
+    HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1, near_pole,
+};
 use crate::xsf::{hyp2f1_continued_c64, kahan_step, sinpi, sinpi_sub, xsf_binom};
 
 /// The degrees `n` with an exact `n - 1`
@@ -957,12 +959,11 @@ trait Jacobi: sealed::OrthoPolyArg {
             return p.ldexp(e);
         }
         // Unlike in xsf, where the binomial is NaN for an integer α < -n, use the checked product
-        // of `jacobi_alpha_below_n` for real x (NaN, as in xsf, for complex x).
-        if is_int_alpha_below_n(n, a) {
-            // (`w` is exact but for a subnormal low word)
-            let w = self.as_f64().map(|x| (Dd::ONE - x) * 0.5);
-            let y = w.and_then(|w| jacobi_alpha_below_n(n, a, b, w));
-            return y.map_or_else(|| self * f64::NAN, |(y, _)| Self::from(y));
+        // of `jacobi_near_int_alpha` for real x (NaN, as in xsf, for complex x), and also near
+        // an integer α < -1, unless it is inaccurate.
+        // (`w` is exact but for a subnormal low word)
+        if let Some(y) = self.near_int_alpha(n, a, b, |x| (Dd::ONE - x) * 0.5) {
+            return y;
         }
         let d = jacobi_binom(n, a);
         // Unlike in xsf, use the real endpoint binomial directly and recover its pole offsets.
@@ -1016,6 +1017,16 @@ trait Jacobi: sealed::OrthoPolyArg {
             .clone()
             .hyp2f1_sh(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym)
             * d;
+        // Unlike in xsf, retry a non-finite result by reflection (DLMF Table 18.6.1) when c = α + 1
+        // is near a pole, unless c = β + 1 is too.
+        if !p.is_finite()
+            && n >= 1.0
+            && n.fract() == 0.0
+            && near_pole(a + 1.0)
+            && !near_pole(b + 1.0)
+        {
+            return (self * -1.0).jacobi::<CONNECT>(n, b, a) * neg_one_pow(n);
+        }
         // Unlike in xsf, factor the left endpoint zero if the original evaluation loses digits.
         if b <= -1.0
             && a + 1.0 >= HYP2F1_EPS
@@ -1024,6 +1035,18 @@ trait Jacobi: sealed::OrthoPolyArg {
             return p;
         }
         p
+    }
+
+    #[inline]
+    fn near_int_alpha(&self, n: f64, a: f64, b: f64, w: impl FnOnce(f64) -> Dd) -> Option<Self> {
+        if is_near_int_alpha(n, a) {
+            self.as_f64()
+                .and_then(|x| jacobi_near_int_alpha(n, a, b, w(x)))
+                .map(|(y, _)| Self::from(y))
+                .or_else(|| is_int_alpha_below_n(n, a).then(|| self.clone() * f64::NAN))
+        } else {
+            None
+        }
     }
 }
 
@@ -1105,10 +1128,9 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         if let Some(t) = t
             && lo != 0.0
         {
-            // Unlike in xsf, keep the exact w = 1 - t in the checked product for an integer α < -n.
-            if is_int_alpha_below_n(n, a) {
-                let y = jacobi_alpha_below_n(n, a, b, Dd::ONE - t);
-                return Self::from(y.map_or(f64::NAN, |(y, _)| y));
+            // Unlike in xsf, use the exact w = 1 - t in the checked product near an integer α < -1.
+            if let Some(y) = z.near_int_alpha(n, a, b, |_| Dd::ONE - t) {
+                return y;
             }
             z.jacobi::<false>(n, a, b)
         } else if CHECKED {
@@ -1372,10 +1394,19 @@ fn is_int_alpha_below_n(n: f64, a: f64) -> bool {
     n >= 1.0 && n.fract() == 0.0 && a.fract() == 0.0 && a < -n
 }
 
-/// `P_n^(α, β)(x)` and its error bound for an integer `α < -n`, as `binom(n + α, n)` times the
-/// terminating 2F1 (DLMF 15.2.5) at the double-double `w = (1 - x)/2` in scaled double-double, if
-/// that bound is at most `HYP2F1_RECUR_TOL`
-fn jacobi_alpha_below_n(n: f64, a: f64, b: f64, w: Dd) -> Option<(f64, f64)> {
+/// Whether [`is_int_alpha_below_n`], or `n >= 1` is an integer and `α < -1` is near an integer
+fn is_near_int_alpha(n: f64, a: f64) -> bool {
+    // (where a pole of c = α + 1 can amplify the rounding in the 2F1 by 1 / distance beyond
+    // `HYP2F1_ETHRESH`)
+    let near = (a - a.round()).abs() < f64::EPSILON / HYP2F1_ETHRESH;
+    is_int_alpha_below_n(n, a)
+        || n >= 1.0 && n.fract() == 0.0 && a < -1.0 && a.fract() != 0.0 && near
+}
+
+/// `P_n^(α, β)(x)` and its error bound for [`is_near_int_alpha`], as `binom(n + α, n)` times the
+/// terminating 2F1 (DLMF 15.2.4, or 15.2.5 for an integer `α < -n`) at the double-double
+/// `w = (1 - x)/2` in scaled double-double, if that bound is at most `HYP2F1_RECUR_TOL`
+fn jacobi_near_int_alpha(n: f64, a: f64, b: f64, w: Dd) -> Option<(f64, f64)> {
     let binom = hyp2f1_poly_dd(-n, -a, 1.0, 1.0)?;
     let c = Dd::new(a) + 1.0;
     let q = c + n + b;
@@ -1732,9 +1763,9 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
         }
     } else if is_int_alpha_below_n(f64::from(n), alpha) {
         // Unlike in xsf, where the binomial is NaN for an integer α < -n, use the checked product
-        // of `jacobi_alpha_below_n`, unless a recurrence is within its error bound.
+        // of `jacobi_near_int_alpha`, unless a recurrence is within its error bound.
         let w = ((Dd::ONE - x) - lo) * 0.5;
-        jacobi_alpha_below_n(f64::from(n), alpha, beta, w).map_or(f64::NAN, |(y, err)| {
+        jacobi_near_int_alpha(f64::from(n), alpha, beta, w).map_or(f64::NAN, |(y, err)| {
             let within = |v: f64| (v - y).abs() <= err * y.abs();
             [p_dd, p].into_iter().find(|&v| within(v)).unwrap_or(y)
         })
