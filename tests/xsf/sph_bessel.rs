@@ -104,9 +104,10 @@ fn test_sph_bessel_j_large_order() {
         1e-15,
         &[((300, 480.7), 1.637_783_039_374_674_8e-4), ((400, 559.2), -4.058_147_453_805_72e-6)],
     );
+    // (libm rounding differs by about 12 ulp here, #3269)
     xsref::assert_cases(
         |(n, x)| xsf::sph_bessel_j_prime(n, x),
-        1e-15,
+        4e-15,
         &[((500, 800.5), 1.134_423_816_465_471_6e-4), ((3000, 7095.0), 2.082_130_776_641_701_6e-5)],
     );
     // next to a zero (#3626)
