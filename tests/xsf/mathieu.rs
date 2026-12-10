@@ -319,12 +319,18 @@ fn test_mathieu_mod_second_kind_negative_x() {
     // where the reflection is not finite
     let (_, dy) = xsf::mathieu_modcem2(1, 1e-40, -47.643_326);
     xsref::assert_close(dy, -8.857_097_072_760_86e39, 1e-5, (1, 1e-40, -47.643_326));
-    // either side of `u = sqrt(q) e^|x| = 2^26`, past which the series is kept
+    // near and past `u = sqrt(q) e^|x| = 2^26` (#3693)
     xsref::assert_cases(
         mathieu_modcem2,
         1e-8,
         &[((0, 1.0, -18.0), (4.346_370_755_358_008e-5, -6_076.754_062_981_643))],
     );
+    xsref::assert_cases(
+        mathieu_modcem2,
+        1e-6,
+        &[((1, 1.0, -20.0), (5.977_901_728_792_128e-5, 25_874.944_095_068_52))],
+    );
+    // reflection overflows, so the series is kept
     let (m, q, x) = (1, 1.175_269_074_738_025_8e-300, -364.021_989_263_647);
     let (y, _) = xsf::mathieu_modcem2(m, q, x);
     xsref::assert_close(y, 7.435_397_957_285_476e295, 1e-7, (m, q, x));
