@@ -1302,9 +1302,11 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     let u = sr + order;
     let r = si / u;
     // |w| = x √(1 + t^2) = |y| √(1 + q^2) with t = y / x = 1 / q. Where the low word of
-    // 1 / (1 + t^2) would be subnormal, use |y| and scale the atan2 arguments by x > 0.
+    // 1 / (1 + t^2) would be subnormal, use |y| and divide the atan2 arguments by |y|.
     let (d, q, arg_ratio) = if w.im.abs() > w.re * (f64::EPSILON / f64::MIN_POSITIVE).sqrt() {
-        (y.abs(), x / y, (r * x - y).atan2(r * y + x))
+        let q = x / y;
+        let sign = w.im.signum();
+        (y.abs(), q, ((r * q - 1.0) * sign).atan2((r + q) * sign))
     } else {
         // Normalize y / x by a power of two so its low word does not underflow.
         let e = -frexp_f64(w.re).1;
