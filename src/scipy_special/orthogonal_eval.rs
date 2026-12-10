@@ -2378,6 +2378,10 @@ pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
 
 const GEGENBAUER_LINEAR_SCALE_RATIO: f64 = 1e-8;
 
+/// The degree that bounds the cost of the real path for complex z in `gegenbauer`, which can grow
+/// linearly in the degree where that of the complex 2F1 doesn't
+const GEGENBAUER_REAL_AXIS_MAX_DEGREE: f64 = 64.0;
+
 /// Corresponds to `xsf::detail::eval_gegenbauer`
 #[inline]
 fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
@@ -2388,13 +2392,18 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     {
         return Z::from(eval_gegenbauer_l(n as i64, alpha, x));
     }
-    // Unlike in xsf, use the real path for complex z in [-1, 1] if alpha < -1/2, where the complex
-    // 2F1 with c = alpha + 1/2 < 0 can lose all digits.
+    // Unlike in xsf, use the real path, if finite, for complex z in (-1, 1) and alpha < -1/2, where
+    // the complex 2F1 with c = alpha + 1/2 < 0 can lose all digits.
     if alpha < -0.5
+        && n.abs() <= GEGENBAUER_REAL_AXIS_MAX_DEGREE
         && z.as_f64().is_none()
-        && let Some(x) = z.as_real().filter(|x| (-1.0..=1.0).contains(x))
+        && let Some(y) = z
+            .as_real()
+            .filter(|x| x.abs() < 1.0)
+            .map(|x| gegenbauer(n, alpha, x))
+            .filter(|y| y.is_finite())
     {
-        return Z::from(gegenbauer(n, alpha, x));
+        return Z::from(y);
     }
     let y = gegenbauer_from_hyp2f1(n, alpha, z.clone());
     // Unlike in xsf, recur in the degree for complex z and alpha < -1/2, where c = alpha + 1/2 < 0
