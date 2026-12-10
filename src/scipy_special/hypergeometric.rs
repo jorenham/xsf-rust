@@ -295,7 +295,7 @@ fn debye_is_accurate(v: f64, z: f64) -> bool {
     let v1 = (v - 1.0).abs();
     let z = z.min(0.0);
     let q = 4.0 * z / (v1 * v1);
-    // (where `4 z` and `v1^2` overflow)
+    // (where both `4 z` and `v1^2` overflow, at large orders)
     let p2 = 1.0 + if q.is_nan() { 4.0 * (z / v1) / v1 } else { q };
     v1 > DEBYE_MIN_V1 && v1 * p2 * p2.sqrt() > 9.0 * (1.0 + v1.ln())
 }
@@ -516,7 +516,7 @@ fn hyp0f1_cmplx(v: f64, z: C64) -> C64 {
         if !r.is_finite() || r == C64::ZERO {
             // the Bessel function over- or underflows, or rounds to 0 near a zero
             let asy = if v == 1.0 { None } else { hyp0f1_asy_c64(v, z) };
-            // if the expansion fails, the Bessel-based result (NaN or 0) is kept
+            // if the expansion fails, the Bessel-based result is kept
             asy.unwrap_or(out)
         } else if normal {
             out
