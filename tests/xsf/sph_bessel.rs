@@ -97,6 +97,24 @@ fn test_sph_bessel_j_backward() {
 }
 
 #[test]
+fn test_sph_bessel_j_large_order() {
+    // Arb, x > n > 96
+    xsref::assert_cases(
+        |(n, x)| xsf::sph_bessel_j(n, x),
+        1e-15,
+        &[((300, 480.7), 1.637_783_039_374_674_8e-4), ((400, 559.2), -4.058_147_453_805_72e-6)],
+    );
+    xsref::assert_cases(
+        |(n, x)| xsf::sph_bessel_j_prime(n, x),
+        1e-15,
+        &[((500, 800.5), 1.134_423_816_465_471_6e-4), ((3000, 7095.0), 2.082_130_776_641_701_6e-5)],
+    );
+    // next to a zero (#3626)
+    let j = xsf::sph_bessel_j(144, 185.0);
+    xsref::assert_close(j, 3.205_311_830_450_040_4e-6, 1e-13, (144, 185.0));
+}
+
+#[test]
 fn test_sph_bessel_prime_tiny_x() {
     // mpmath: (n f_{n-1}(x) -/+ (n + 1) f_{n+1}(x)) / (2n + 1), DLMF 10.51.2 and 10.51.4
     xsref::assert_cases(

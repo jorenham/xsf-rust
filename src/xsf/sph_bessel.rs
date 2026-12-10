@@ -301,8 +301,10 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
         return if x < 0.0 { neg_if_odd(n - 1, res) } else { res };
     }
 
-    // Unlike in xsf, share the upward recurrence when both orders of j_n use it.
-    let (f_m, f_n) = if J && n > 0 && abs_x > nf && abs_x.is_finite() {
+    // Unlike in xsf, share the upward recurrence when both orders of j_n use it (or for
+    // n = MILLER_MAX_N + 1, as above).
+    let (f_m, f_n) = if J && (1..=MILLER_MAX_N + 1).contains(&n) && abs_x > nf && abs_x.is_finite()
+    {
         let (j_m, j_n) = sph_bessel_j_recur(n, abs_x);
         if x < 0.0 {
             (neg_if_odd(n - 1, j_m), neg_if_odd(n, j_n))
@@ -696,7 +698,9 @@ fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
         } else {
             sph_bessel_tiny(n, x, 1.0)
         }
-    } else if n > 0 && n as f64 >= x {
+    } else if n > MILLER_MAX_N || n > 0 && n as f64 >= x {
+        // Unlike in xsf, also for x > n > MILLER_MAX_N, where the upward recurrence is less
+        // accurate and takes O(n) steps.
         if n <= MILLER_MAX_N && x >= MILLER_MIN_X {
             sph_bessel_j_backward::<false>(n, x)
         } else {
