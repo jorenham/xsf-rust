@@ -7353,10 +7353,22 @@ mod tests {
 
     #[test]
     fn besy_counts_terms_that_underflow_past_the_cutoff() {
-        let mut cy = [C64::ONE; 2];
-        let mut ierr = 0;
-        let nz = besy(c64(0.0, 740.0), 1060.0, 2, 2, &mut cy, &mut ierr);
-        assert_eq!((nz, ierr), (2, 0));
-        assert_eq!(cy, [C64::ZERO; 2]);
+        let besy2 = |fnu| {
+            let mut cy = [C64::ONE; 2];
+            let mut ierr = 0;
+            let nz = besy(c64(0.0, 740.0), fnu, 2, 2, &mut cy, &mut ierr);
+            (nz, ierr, cy)
+        };
+        // `|e^-740 Y_v(740i)| < DBL_MIN` for v = 1088, 1089 by Arb
+        assert_eq!(besy2(1088.0), (2, 0, [C64::ZERO; 2]));
+
+        // `e^-740 Y_v(740i)` for v = 1060, 1061 by Arb
+        let expected =
+            [c64(0.0, 4.135_044_141_427_837e-295), c64(-1.299_662_530_724_682e-295, 0.0)];
+        let (nz, ierr, cy) = besy2(1060.0);
+        assert_eq!((nz, ierr), (0, 0));
+        for (y, e) in cy.into_iter().zip(expected) {
+            assert!((y - e).norm() <= 5e-13 * e.norm());
+        }
     }
 }
