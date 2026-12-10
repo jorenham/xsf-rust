@@ -1239,12 +1239,7 @@ fn damped_hankel_axis_projection(v: f64, y: f64, i: f64, k: f64) -> C64 {
 fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     let order = v.abs();
     let w = c64(z.im.abs(), z.re);
-    let parts = if order > amos::K_DEBYE_MAX_ORDER {
-        None
-    } else {
-        amos::k_debye_parts(order, w)
-    };
-    let (factor, exponent) = match parts {
+    let (factor, exponent) = match amos::k_debye_parts(order, w) {
         Some(parts) => parts,
         None if m != 0 => {
             // On |w| <= v/2, |phase'| <= 2v/Re(w) bounds this integer-order shift by 1/v.

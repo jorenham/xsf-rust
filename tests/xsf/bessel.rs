@@ -1157,6 +1157,42 @@ fn test_bessel_ye_large_order_large_imag() {
 }
 
 #[test]
+fn test_scaled_bessel_order_above_4096() {
+    let inf = f64::INFINITY;
+    // Arb, scaled before rounding
+    let ye = [
+        (
+            (4200.0, c64(1500.0, 1500.0)),
+            c64(1.432_808_010_113_440_2e29, 2.459_467_454_269_711_7e28),
+        ),
+        (
+            (1e4, c64(2025.0, 4050.0)),
+            c64(-2.246_974_554_901_927_4e211, -2.627_012_889_384_890_3e212),
+        ),
+        ((4500.0, c64(1945.0, 1125.0)), c64(inf, -inf)),
+        ((1e4, c64(4000.0, 4000.0)), c64(0.0, 0.0)),
+    ];
+    xsref::assert_cases(|(v, z)| xsf::bessel_ye(v, z), 1e-14, &ye);
+    xsref::assert_cases(|(v, z): (f64, Complex64)| xsf::bessel_ye(v, z.conj()).conj(), 1e-14, &ye);
+    let h2e = [
+        (
+            (4200.0, c64(1500.0, 1500.0)),
+            c64(-1.451_190_593_898_213_8e29, -8.645_493_399_861_516e27),
+        ),
+        (
+            (-6000.5, c64(1200.0, 2400.0)),
+            c64(-2.832_396_503_839_306_4e173, -2.798_478_277_298_137_8e174),
+        ),
+        (
+            (-10000.5, c64(2125.0, 4250.0)),
+            c64(-5.923_987_208_952_637e-98, -1.818_794_867_239_327_6e-98),
+        ),
+    ];
+    xsref::assert_cases(|(v, z)| xsf::hankel_2e(v, z), 1e-14, &h2e);
+    xsref::assert_cases(|(v, z): (f64, Complex64)| xsf::hankel_1e(v, z.conj()).conj(), 1e-14, &h2e);
+}
+
+#[test]
 fn test_bessel_k_huge_order_overflow() {
     // K_v(x) and e^x K_v(x) overflow (DLMF 10.41.2, 10.41.4); for the last, ln(e^x K_v(x)) = 3.5e8
     let inf = f64::INFINITY;
