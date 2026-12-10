@@ -388,6 +388,11 @@ fn assoc_legendre_p_recurrence_m_abs_m<const NORM: bool, T: Num>(
     res[1] = T::from(0.0);
 }
 
+// Downscale growing pairs by half of SPECFUN_BIG_LOG2 so a subnormal z or imaginary part stays
+// normal in the recurrence.
+const ASSOC_LEGENDRE_DOWNSCALE_LOG2: i32 = SPECFUN_BIG_LOG2 / 2;
+const ASSOC_LEGENDRE_DOWNSCALE: f64 = utils::pow2(ASSOC_LEGENDRE_DOWNSCALE_LOG2);
+
 fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
     m: i32,
     z: T,
@@ -410,7 +415,7 @@ fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
     if T::COMPLEX && scaled {
         let size = one_minus_z2.real().abs().max(one_minus_z2.imag().abs());
         // Leave headroom for the negative-order divisor and both parities.
-        if size > 0.0 && size < const { utils::pow2(-SPECFUN_BIG_LOG2 / 2) } {
+        if size > 0.0 && size < 1.0 / ASSOC_LEGENDRE_DOWNSCALE {
             // Keep the scaled factor's magnitude below one.
             shift = frexp_f64(size).1.div_euclid(2) + 1;
             diagonal[1] = diagonal[1].ldexp(-shift);
@@ -428,10 +433,10 @@ fn assoc_legendre_p_for_each_m_abs_m<const NORM: bool, T: Num>(
             if size < 1.0 / SPECFUN_BIG {
                 *pair = pair.map(|v| v * SPECFUN_BIG);
                 exponent -= i64::from(SPECFUN_BIG_LOG2);
-            } else if !NORM && (!T::COMPLEX || exponent < 0 || shift != 0) && size > SPECFUN_BIG {
+            } else if !NORM && size > SPECFUN_BIG {
                 // Unlike in xsf, downscale growing unnormalized diagonal pairs.
-                *pair = pair.map(|v| v / SPECFUN_BIG);
-                exponent += i64::from(SPECFUN_BIG_LOG2);
+                *pair = pair.map(|v| v / ASSOC_LEGENDRE_DOWNSCALE);
+                exponent += i64::from(ASSOC_LEGENDRE_DOWNSCALE_LOG2);
             }
             f(j, pair[1], exponent + i64::from(shift) * i64::from(j.wrapping_abs()));
         });
@@ -571,8 +576,9 @@ fn assoc_legendre_p_for_each_n_from<
     }
 
     let (mut diagonal, mut exponent) = diagonal;
-    // Unlike in xsf, fold a complex exponent back into the diagonal where its parts stay normal.
-    if T::COMPLEX && exponent != 0 {
+    // Unlike in xsf, fold a negative complex exponent back into the diagonal where its parts stay
+    // normal.
+    if T::COMPLEX && exponent < 0 {
         let value = diagonal.ldexp(exponent.clamp(-MAX_SCALE, MAX_SCALE) as i32);
         let normal = |v: f64, d: f64| v.is_normal() || d == 0.0;
         if normal(value.real(), diagonal.real()) && normal(value.imag(), diagonal.imag()) {
@@ -581,7 +587,7 @@ fn assoc_legendre_p_for_each_n_from<
     }
     assoc_legendre_p_initializer_n::<NORM, T>(m, z, diagonal, &mut p);
     let recurrence = |j, c: &mut _| assoc_legendre_p_recurrence_n::<NORM, T, WRAPPED>(m, z, j, c);
-    if exponent == 0 && (NORM || !scaled || T::COMPLEX) {
+    if exponent == 0 && (NORM || !scaled) {
         let last = n.wrapping_add(1);
         let emit = |j, p: &[T; 2]| f(j, p[1]);
         // Unlike in xsf, specialize the degree loop for small real interior inputs.
@@ -605,8 +611,8 @@ fn assoc_legendre_p_for_each_n_from<
         // Unlike in xsf, retain the scale as the degree recurrence grows (DLMF 14.10.3).
         let (p, coefficient) = legendre_recur_pair(m_abs, n, p, recurrence, |j, pair| {
             if (!NORM || exponent < 0) && pair[0].abs().max(pair[1].abs()) > SPECFUN_BIG {
-                *pair = pair.map(|v| v / SPECFUN_BIG);
-                exponent += i64::from(SPECFUN_BIG_LOG2);
+                *pair = pair.map(|v| v / ASSOC_LEGENDRE_DOWNSCALE);
+                exponent += i64::from(ASSOC_LEGENDRE_DOWNSCALE_LOG2);
             }
             if ALL {
                 f(j, pair[1].ldexp(exponent.clamp(-MAX_SCALE, MAX_SCALE) as i32));
@@ -649,11 +655,25 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
     #[expect(clippy::cast_possible_wrap, reason = "logarithm fits i32")]
     const FAR_DISTANCE: f64 =
         utils::pow2(2 * (MIN_NORMAL_EXP / SMALL_ORDER + 1 + SMALL_ORDER.ilog2() as i32));
+    // Below this degree, the overflow bound is safe for orders up to SMALL_ORDER.
+    const SMALL_DEGREE: i32 =
+        (1 << ((f64::MAX_EXP - 1) / (SMALL_ORDER + RECURRENCE_OVERFLOW_MARGIN))) - 1;
     let order = m.wrapping_abs();
     if T::COMPLEX {
         let x = z.real().abs();
-        if (order <= SMALL_ORDER && x <= 1.0 - FAR_DISTANCE) || order < 2 || order > n {
+        if (order <= SMALL_ORDER && (NORM || n < SMALL_DEGREE) && x <= 1.0 - FAR_DISTANCE)
+            || order < 2
+            || order > n
+        {
             return false;
+        }
+        if !NORM
+            && check_overflow
+            && x < 1.0
+            && z.imag().abs() < 1.0
+            && assoc_legendre_may_overflow(n, order)
+        {
+            return true;
         }
         // Off Re z = +-1, the endpoint distance is at least 2^-53.
         if order < SMALL_ORDER / 2 && x != 1.0 {
@@ -676,9 +696,6 @@ fn assoc_legendre_scale_diagonal<const NORM: bool, T: Num>(
         return false;
     }
     if !NORM {
-        // Below this degree, the overflow bound is safe for orders up to SMALL_ORDER.
-        const SMALL_DEGREE: i32 =
-            (1 << ((f64::MAX_EXP - 1) / (SMALL_ORDER + RECURRENCE_OVERFLOW_MARGIN))) - 1;
         if order <= SMALL_ORDER && n < SMALL_DEGREE && z.real().abs() <= 1.0 - FAR_DISTANCE {
             return false;
         }
@@ -722,29 +739,7 @@ fn assoc_legendre_p_t<const NORM: bool, T: Num, const WRAPPED: bool>(
             diagonal = (v, e);
         });
     }
-    if T::COMPLEX {
-        let mut value = T::from(0.0);
-        assoc_legendre_p_for_each_n_from::<NORM, T, true, WRAPPED>(
-            n,
-            m,
-            z,
-            diagonal,
-            scale,
-            |_, v| {
-                value = v;
-            },
-        );
-        value
-    } else {
-        assoc_legendre_p_for_each_n_from::<NORM, T, false, false>(
-            n,
-            m,
-            z,
-            diagonal,
-            scale,
-            |_, _| {},
-        )
-    }
+    assoc_legendre_p_for_each_n_from::<NORM, T, false, WRAPPED>(n, m, z, diagonal, scale, |_, _| {})
 }
 
 /// Compute all associated Legendre polynomials of degree j and order i, where 0 <= j <= n and

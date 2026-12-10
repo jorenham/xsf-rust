@@ -407,6 +407,37 @@ fn test_assoc_legendre_p_overflow() {
 }
 
 #[test]
+fn test_assoc_legendre_p_complex_overflow() {
+    // Arb type 2 at the exact binary64 inputs.
+    xsref::assert_cases(
+        |(n, m, z)| xsf::assoc_legendre_p(n, m, z),
+        1e-13,
+        &[
+            ((193, 142, c64(6e-310, 0.0)), c64(-4_739_020_723.221_899, 0.0)),
+            ((179, 164, c64(1e-66, 0.0)), c64(-8.514_722_917_333_269e289, 0.0)),
+            (
+                (193, 142, c64(6e-310, 1e-300)),
+                c64(-4_739_020_723.221_899, -7.898_367_872_036_522e18),
+            ),
+            ((152, 151, c64(0.0, 5e-4)), c64(0.0, -1.711_581_599_782_242_6e308)),
+            ((75_001, 64, c64(1e-100, 0.0)), c64(2.207_742_065_196_235_6e214, 0.0)),
+        ],
+    );
+
+    let z = c64(0.05723, 1e-5);
+    let expected = c64(1.391_840_715_593_478_6e308, -4.665_362_588_904_255e307);
+    let actual =
+        [xsf::assoc_legendre_p(153, 151, z), xsf::assoc_legendre_p_all(153, 151, z)[(153, 151)]];
+    xsref::assert_close(actual, [expected; 2], 3e-13, (153, 151, z));
+
+    // Subnormal imaginary part stays normal in the rescaled recurrence (checked componentwise).
+    let z = c64(1e-310, DENORM_MIN);
+    let actual = xsf::assoc_legendre_p(152, 151, z);
+    let expected = c64(-34.230_985_879_769_335, -1.691_235_414_647_087_8e-12);
+    xsref::assert_close([actual.re, actual.im], [expected.re, expected.im], 1e-14, (152, 151, z));
+}
+
+#[test]
 fn test_assoc_legendre_p_complex_diagonal() {
     let value = xsf::assoc_legendre_p(1, 1, c64(f64::INFINITY, f64::NAN));
     assert!(value.re.is_nan());
