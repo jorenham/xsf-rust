@@ -191,10 +191,10 @@
 //!
 //! ## Kolmogorov and Kolmogorov-Smirnov
 //!
-//! | Distribution              | Survival function (SF) | CDF          | Inverse of SF | Inverse of CDF | Derivative of SF |
-//! | ------------------------- | ---------------------- | ------------ | ------------- | -------------- | ---------------- |
-//! | Two-sided KS limit        | [`kolmogorov`]         | [`kolmogc`]  | [`kolmogi`]   | [`kolmogci`]   | [`kolmogp`]      |
-//! | One-sample KS (one-sided) | [`smirnov`]            | [`smirnovc`] | [`smirnovi`]  | [`smirnovci`]  | [`smirnovp`]     |
+//! | Distribution              | CDF          | SF             | Inverse of CDF | Inverse of SF | Derivative of SF |
+//! | ------------------------- | ------------ | -------------- | -------------- | ------------- | ---------------- |
+//! | Two-sided KS limit        | [`kolmogc`]  | [`kolmogorov`] | [`kolmogci`]   | [`kolmogi`]   | [`kolmogp`]      |
+//! | One-sample KS (one-sided) | [`smirnovc`] | [`smirnov`]    | [`smirnovci`]  | [`smirnovi`]  | [`smirnovp`]     |
 //!
 //! ## Cramér-von Mises
 //!
