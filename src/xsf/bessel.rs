@@ -152,7 +152,7 @@ impl BesselArg for Complex<f64> {
         if let Some(x) = positive_real_axis(v, self) {
             Complex::new(x.bessel_ye(v), self.im)
         } else {
-            self.via(|z| cyl_bessel_ye_c64(v, z))
+            self.via(|z| bessel_y_positive_axis_overflow(v, z, cyl_bessel_ye_c64(v, z)))
         }
     }
     #[inline]
