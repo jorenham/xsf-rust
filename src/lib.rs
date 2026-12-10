@@ -181,26 +181,13 @@
 //!
 //! # Null distributions
 //!
-//! ## Ansari-Bradley
-//!
-//! | Function    | Description                      |
-//! | ----------- | -------------------------------- |
-//! | [`ansari`]  | Cumulative distribution function |
-//! | [`ansaric`] | Survival function                |
-//!
-//! ## Mann-Whitney `U`
-//!
-//! | Function          | Description                      |
-//! | ----------------- | -------------------------------- |
-//! | [`mannwhitneyu`]  | Cumulative distribution function |
-//! | [`mannwhitneyuc`] | Inclusive survival function      |
-//!
-//! ## Kendall's tau
-//!
-//! | Function        | Description                      |
-//! | --------------- | -------------------------------- |
-//! | [`kendalltau`]  | Cumulative distribution function |
-//! | [`kendalltauc`] | Inclusive survival function      |
+//! | Statistic                                | CDF              | SF                           |
+//! | ---------------------------------------- | ---------------- | ---------------------------- |
+//! | Ansari-Bradley                           | [`ansari`]       | [`ansaric`]                  |
+//! | Mann-Whitney `U`                         | [`mannwhitneyu`] | [`mannwhitneyuc`], inclusive |
+//! | Kendall's tau                            | [`kendalltau`]   | [`kendalltauc`], inclusive   |
+//! | One-sample Kolmogorov-Smirnov, two-sided | [`kolmogn1`]     | [`kolmogn1c`]                |
+//! | Two-sample Kolmogorov-Smirnov, two-sided | [`kolmogn2`]     | [`kolmogn2c`]                |
 //!
 //! ## Kolmogorov and Kolmogorov-Smirnov
 //!
@@ -208,22 +195,6 @@
 //! | ------------------------- | ---------------------- | ------------ | ------------- | -------------- | ---------------- |
 //! | Two-sided KS limit        | [`kolmogorov`]         | [`kolmogc`]  | [`kolmogi`]   | [`kolmogci`]   | [`kolmogp`]      |
 //! | One-sample KS (one-sided) | [`smirnov`]            | [`smirnovc`] | [`smirnovi`]  | [`smirnovci`]  | [`smirnovp`]     |
-//!
-//! ## One-sample Kolmogorov-Smirnov
-//!
-//! Distribution of the two-sided statistic.
-//!
-//! | Function      | Description                      |
-//! | ------------- | -------------------------------- |
-//! | [`kolmogn1`]  | Cumulative distribution function |
-//! | [`kolmogn1c`] | Survival function                |
-//!
-//! ## Two-sample Kolmogorov-Smirnov
-//!
-//! | Function      | Description                      |
-//! | ------------- | -------------------------------- |
-//! | [`kolmogn2`]  | Cumulative distribution function |
-//! | [`kolmogn2c`] | Survival function                |
 //!
 //! ## Cramér-von Mises
 //!
