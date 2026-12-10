@@ -241,6 +241,20 @@ fn test_bessel_j_small_x() {
 }
 
 #[test]
+fn test_bessel_j_c64_real_axis() {
+    xsref::assert_cases(
+        |(v, x)| [xsf::bessel_j(v, c64(x, 0.0)), xsf::bessel_je(v, c64(x, 0.0))],
+        1e-15,
+        &[
+            // Arb
+            ((1000.0, 9e4), [c64(-7.567_629_866_817_295e-4, 0.0); 2]),
+            ((700.5, 9e4), [c64(1.835_775_845_278_689e-3, 0.0); 2]),
+            ((3000.0, 9e4), [c64(4.715_843_518_325_123e-4, 0.0); 2]),
+        ],
+    );
+}
+
+#[test]
 fn test_bessel_j0_rounds_to_one() {
     let x = 2.0_f64.powi(-26);
     let above = x.next_up();
@@ -349,8 +363,8 @@ fn test_bessel_y_c64_positive_axis_overflow_recovery() {
             ((10.0, c64(1e-30, -0.0)), [-large, 0.0]),
             ((-10.0, c64(1e-30, 0.0)), [-large, 0.0]),
             ((-10.0, c64(1e-30, -0.0)), [-large, 0.0]),
-            ((-9.0, c64(3.4e-34, 0.0)), [1.082_256_887_469_868_4e308, -0.0]),
-            ((-9.0, c64(3.4e-34, -0.0)), [1.082_256_887_469_868_4e308, -0.0]),
+            ((-9.0, c64(3.4e-34, 0.0)), [1.082_256_887_469_868_4e308, 0.0]),
+            ((-9.0, c64(3.4e-34, -0.0)), [1.082_256_887_469_868_4e308, 0.0]),
         ],
     );
     let overflow = xsf::bessel_y(10.0, c64(9e-31, 0.0));
@@ -364,6 +378,20 @@ fn test_bessel_y_c64_positive_axis_overflow_recovery() {
             assert_eq!(y, c64(f64::NEG_INFINITY, 0.0));
         }
     }
+}
+
+#[test]
+fn test_bessel_y_c64_real_axis() {
+    xsref::assert_cases(
+        |(v, x)| [xsf::bessel_y(v, c64(x, 0.0)), xsf::bessel_ye(v, c64(x, 0.0))],
+        1e-15,
+        &[
+            // Arb
+            ((1000.0, 9e4), [c64(-2.549_764_594_564_594e-3, 0.0); 2]),
+            ((700.5, 9e4), [c64(1.924_498_464_724_656_3e-3, 0.0); 2]),
+            ((3000.0, 9e4), [c64(-2.618_223_492_143_597e-3, 0.0); 2]),
+        ],
+    );
 }
 
 #[test]
@@ -3379,7 +3407,8 @@ fn test_amos_uniform_expansions_large_z() {
         c64(1.981_663_648_799_341_7e-8, -1.981_663_648_806_669_5e-8),
     ];
     xsref::assert_close(actual, expected, 5e-15, (86.0, 2e15));
-    xsref::assert_nan(|v| xsf::bessel_j(v, c64(2e15, 0.0)), &[1e8]);
+    let j = c64(1.676_454_183_628_147e-8, 0.0); // Arb
+    xsref::assert_close(xsf::bessel_j(1e8, c64(2e15, 0.0)), j, 5e-15, (1e8, 2e15));
 
     // Only the airy argument of the analytic continuation in unk2 is past the cutoff
     // (up to rounding). Unlike in xsf, order 86 no longer reaches unk2 here.
