@@ -271,6 +271,23 @@ fn test_hyp2f1_tiny_upper_near_negative_c_pole() {
 }
 
 #[test]
+fn test_hyp2f1_c64_pfaff_tail_past_pole() {
+    // Arb at the exact binary64 inputs (jorenham/xsf-rust#3701).
+    xsref::assert_cases(
+        hyp2f1_complex,
+        3e-15,
+        &[
+            // A pole beyond 128 terms
+            ((0.11, -0.3, -134.1, c64(-0.375, 0.0)), c64(0.999_907_616_766_744_2, 0.0)),
+            // Within EPSILON of 1
+            ((1e-17, 1.0, -69.001, c64(-0.8, 0.0)), c64(1.0, 0.0)),
+            // The direct sum stops before the pole
+            ((-0.31, 1.5, -45.1, c64(-0.05, 0.0)), c64(0.999_483_973_654_953_9, 0.0)),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_rounded_complement_near_pole() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
@@ -798,18 +815,33 @@ fn test_hyp2f1_c64_negative_c_retries() {
     xsref::assert_cases(
         hyp2f1_complex,
         4e-15,
-        &[(
-            (-1.741, -1.994, -319.8, c64(0.2426, -0.9674)),
-            c64(0.997_355_484_401_739_6, 0.010_495_618_998_555_919),
-        )],
+        &[
+            (
+                (-1.741, -1.994, -319.8, c64(0.2426, -0.9674)),
+                c64(0.997_355_484_401_739_6, 0.010_495_618_998_555_919),
+            ),
+            // Bounded Pfaff guards: -b > 2(2 - d), subnormal tol, and late-check doubling
+            // (jorenham/xsf-rust#3701).
+            ((-4.5, -4.5, -10.25, c64(0.25, 0.0)), c64(0.582_796_684_976_359_1, 0.0)),
+            ((-1e-150, -1e-150, -5.5, c64(0.25, 0.0)), c64(1.0, 0.0)),
+            ((-0.5, -0.5, -25.0 + 1e-8, c64(0.1, 0.0)), c64(0.999_000_519_146_488, 0.0)),
+        ],
     );
     xsref::assert_cases(
         hyp2f1_complex,
         8e-14,
-        &[(
-            (-0.3847, -0.9426, -308.9, c64(0.6158, 0.6614)),
-            c64(2_435_920_105_637_012.5, 2_627_472_522_091_448.0),
-        )],
+        &[
+            (
+                (-0.3847, -0.9426, -308.9, c64(0.6158, 0.6614)),
+                c64(2_435_920_105_637_012.5, 2_627_472_522_091_448.0),
+            ),
+            // Purely imaginary z makes the bounded connection's Lopez-Temme ratio >= 1
+            // (jorenham/xsf-rust#3701).
+            (
+                (-15.25, -15.25, -40.5, c64(0.0, 0.8)),
+                c64(-1.151_380_017_175_661_4, 2.346_620_532_995_777),
+            ),
+        ],
     );
     xsref::assert_cases(
         hyp2f1_complex,
@@ -830,6 +862,11 @@ fn test_hyp2f1_c64_negative_c_retries() {
             ),
         ],
     );
+    // Bounded Pfaff declines a lossy Lopez-Temme sum with |z/(z - 1)| > 1
+    // (jorenham/xsf-rust#3701).
+    let input = (-150.25, -10.25, -170.5, c64(0.58, 0.8));
+    let expected = c64(-0.194_241_577_577_807_22, 0.090_887_655_754_770_41);
+    xsref::assert_close(hyp2f1_complex(input), expected, 4e-13, input);
 }
 
 #[test]
@@ -1115,6 +1152,10 @@ fn test_hyp2f1_c64_transform2_euler() {
             ),
         ],
     );
+    // c - b = -a, a tie in the gamma ratio's argument order (Arb, jorenham/xsf-rust#3701)
+    let input = (1.5, 4.0, 2.5, c64(-2.4, 0.5));
+    let expected = c64(0.068_067_708_802_584_48, 0.019_398_584_563_313_424);
+    xsref::assert_close(hyp2f1_complex(input), expected, 1e-15, input);
 }
 
 #[test]
@@ -1138,6 +1179,14 @@ fn test_hyp2f1_c64_inverse_lopez_temme() {
             (-10.5, -32.75, -60.25, c64(0.0, 12.0)),
             c64(-74_172_362.262_856_14, 60_548_017.841_367_66),
         ),
+        // Its tail bound fails within the retry's terms (jorenham/xsf-rust#3701).
+        (
+            (18.0, 31.75, 80.0, c64(-80.0, -60.0)),
+            c64(9.306_558_585_441_735e-29, 8.363_117_150_855_194e-28),
+        ),
+        // The paired Lopez-Temme retry exhausts its term limit without converging
+        // (jorenham/xsf-rust#3701).
+        ((43.0, 1.5, 96.0, c64(0.8, 1.2)), c64(0.648_866_608_323_537_4, 1.112_865_364_377_821)),
     ];
     xsref::assert_cases(hyp2f1_complex, 1.9e-14, &cases);
     xsref::assert_cases(hyp2f1_conj, 1.9e-14, &cases);
@@ -2026,6 +2075,9 @@ fn test_hyp2f1_c64_triangle_map() {
             (0.125, 1.0 - 1.0 / 64.0, 1.125, c64(0.9001, 0.001)),
             [1.262_194_663_684_517_4, 0.001_165_653_720_072_697_2],
         ),
+        // c = a + 1 with 1 - b > 1/64 falls back to the general 1 - z series
+        // (jorenham/xsf-rust#3701).
+        ((0.5, 0.5, 1.5, c64(0.95, 0.1)), [1.324_992_232_205_948_4, 0.117_021_816_529_269_98]),
     ];
     xsref::assert_cases(hyp2f1_parts, 3e-15, &cases);
     xsref::assert_cases(swapped(hyp2f1_parts), 3e-15, &cases);
@@ -2096,6 +2148,11 @@ fn test_hyp2f1_c64_upper_pole_and_integer_balance() {
     let value = xsf::hyp2f1(a, 0.1, a + 1.1, c64(0.63, 0.77));
     let expected = c64(-0.363_664_704_591_868_3, 0.850_344_211_755_653_3);
     assert!(value.is_nan() || (value - expected).norm() < 1e-10 * expected.norm());
+
+    // The Gauss check of the swapped retry overflows (Arb, jorenham/xsf-rust#3701).
+    let input = (700.0, 0.68, 100.68, c64(0.9, 0.2));
+    let expected = c64(3.110_599_388_698_017_4e268, 6.749_879_700_139_924e269);
+    xsref::assert_close(hyp2f1_complex(input), expected, 4e-15, input);
 }
 
 #[test]
@@ -2173,6 +2230,10 @@ fn test_hyp2f1_c64_rounded_integer_balance() {
             ((2.0, 170.0, 172.0, c64(0.989_486_905_267_847_8, 0.0)), 2_842.713_082_597_145_3),
         ],
     );
+    // A pole in the denominator of a limit gamma ratio (Arb, jorenham/xsf-rust#3701).
+    let input = (4.0, -15.1, -19.1, c64(1.08, -0.2));
+    let expected = c64(3_568.434_653_275_777_2, 7_171.286_110_607_168);
+    xsref::assert_close(hyp2f1_complex(input), expected, 3e-15, input);
 }
 
 #[test]
@@ -2366,6 +2427,12 @@ fn test_hyp2f1_c64_near_zero_balance_edges() {
             (-0.0625, 1.5, 1.5625, c64(0.99, 0.001)),
             [0.778_651_057_800_017_5, -0.003_664_795_346_346_866_8],
             1e-14,
+        ),
+        // An exact zero balance, without the logarithmic retry (jorenham/xsf-rust#3701).
+        (
+            (-72.5, -72.25, -144.75, c64(0.9375, 0.375)),
+            [6.560_731_682_670_571e-18, -3.799_943_834_168_397e-18],
+            2e-13,
         ),
     ] {
         xsref::assert_close(hyp2f1_parts(input), expected, rtol, input);
@@ -3073,6 +3140,27 @@ fn test_hyp2f1_c64_high_terminating_upper() {
     ];
     xsref::assert_cases(unsigned_zeros(hyp2f1_parts), 4e-14, &cases);
     xsref::assert_cases(unsigned_zeros(swapped(hyp2f1_parts)), 4e-14, &cases);
+}
+
+#[test]
+fn test_hyp2f1_c64_gauss_series_past_pole() {
+    // Arb at the exact binary64 inputs (jorenham/xsf-rust#3701).
+    for (input, expected, rtol) in [
+        // An unresolved component
+        (
+            (0.08, -82.8, -28.5, c64(0.57, -0.76)),
+            c64(-4.778_470_348_797_818e16, -5.566_488_056_913_417_6e17),
+            3e-15,
+        ),
+        // A tail that cannot meet the series budget
+        (
+            (0.74, -76.6, -72.5, c64(0.97, -0.24)),
+            c64(50_122.929_634_554_304, 46_669.459_290_372_2),
+            1e-13,
+        ),
+    ] {
+        xsref::assert_close(hyp2f1_complex(input), expected, rtol, input);
+    }
 }
 
 #[test]
@@ -5870,6 +5958,10 @@ fn test_hyp2f1_c64_real_polynomial_near_one() {
         let y = xsf::hyp2f1(-1028.0, 2.0_f64.powi(41), 2.0_f64.powi(42), c64(1.0, imag));
         assert_eq!(y.re.to_bits(), 0x0000_4000_0080_e061);
     }
+
+    // Arb; the series lies outside the open subnormal rounding (jorenham/xsf-rust#3701).
+    let input = (-604.0, 67.5, 31.5, c64(0.75, 0.0));
+    xsref::assert_close(hyp2f1_parts(input), [1.196_399_179_411_951e-308, 0.0], 1e-15, input);
 }
 
 #[test]
@@ -6096,6 +6188,11 @@ fn test_hyp2f1_c64_ferrers_half_integer_order() {
             [0.999_902_195_854_822_2, -9.776_095_906_174_828e-7],
         ),
         ((0.5, 0.5, 0.5 - 32.0, c64(1.25, 0.0)), [0.0, 5.216_678_312_147_949e22]),
+        // Tiny ordinate above the cut whose unscaled derivative overflows (jorenham/xsf-rust#3701).
+        (
+            (0.5, 0.5, 0.5 - 1015.0, c64(2.0, 1e-200)),
+            [2.521_839_514_034_386_6e108, 4.966_697_666_932_327e305],
+        ),
     ];
     xsref::assert_cases(unsigned_zeros(hyp2f1_parts), 2e-13, &cases);
     xsref::assert_cases(unsigned_zeros(hyp2f1_conj_parts), 2e-13, &cases);
@@ -6227,6 +6324,29 @@ fn test_hyp2f1_c64_negative_lower_parameter_connection() {
             [2.103_216_361_252_056_2e-24, -1.030_477_013_920_713_7e-24],
             2e-13,
         ),
+        // Certified c-down guards: subnormal seed term, exhausted seed series, exponent > 1023,
+        // overflowing enclosure bound, and inexact +1 shift (jorenham/xsf-rust#3701).
+        ((20.0, 1e-307, -10.5, c64(0.5, 0.0)), [1.0, 0.0], 1e-15),
+        (
+            (255.0, 255.0, -0.5, c64(0.7, 0.53)),
+            [9.053_874_370_755_002e255, 3.545_788_871_757_223_8e255],
+            3e-13,
+        ),
+        (
+            (257.0, 257.0, -0.5, c64(0.7, 0.53)),
+            [4.649_277_472_805_171_3e257, -8.300_656_869_595_853e257],
+            5e-13,
+        ),
+        (
+            (200.0, 200.0, -50.5, c64(0.5, 0.5)),
+            [5.098_424_766_807_127e232, 1.991_207_127_995_326e232],
+            6e-13,
+        ),
+        (
+            (0.1, 30.0, -30.5, c64(0.5, 1e-200)),
+            [-3.026_738_500_317_729_3e25, -5.557_988_214_703_144e-173],
+            1e-13,
+        ),
     ] {
         xsref::assert_close(unsigned_zeros(hyp2f1_parts)(input), expected, rtol, input);
     }
@@ -6297,6 +6417,10 @@ fn test_hyp2f1_c64_maclaurin_tiny_a_growth() {
             [1.029_202_920_245_400_3, 0.0],
             2e-16,
         ),
+        // Growing tail with negligible mass, and one that exhausts the tail sum
+        // (jorenham/xsf-rust#3701).
+        ((1e-22, 15.0, 1.5, c64(0.5, 0.0)), [1.0, 0.0], 2e-16),
+        ((1e-234, 230.0, 0.5, c64(0.89, 0.0)), [1.000_000_000_000_001_3, 0.0], 4e-15),
     ] {
         xsref::assert_close(hyp2f1_parts(input), expected, rtol, input);
     }
@@ -6481,6 +6605,14 @@ fn test_hyp2f1_c64_near_one_paired_lower_pole() {
             [-3.065_312_116_795_370_3, -0.007_301_524_373_866_052],
             1e-14,
         ),
+        // Unpaired fallbacks: non-real w where pairing fails, and real w with cap > 0.5
+        // (jorenham/xsf-rust#3701).
+        (
+            (-5.15, -1.1, -5.0 + 1e-6, c64(0.995, 0.005)),
+            [-2_274.988_594_198_652_7, -152.033_058_505_495_4],
+            1e-14,
+        ),
+        ((-5.25, -5.5, -10.0 + 1e-6, c64(0.95, 0.0)), [9.897_498_169_573_74, 0.0], 2e-14),
     ] {
         for actual in both_orders(unsigned_zeros(hyp2f1_parts))(input) {
             xsref::assert_close(actual, expected, rtol, input);
