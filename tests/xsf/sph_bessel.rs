@@ -181,6 +181,20 @@ fn test_sph_bessel_complex_real_overflow() {
     assert_eq!(xsf::sph_bessel_k_prime(1, c(1e-300, 0.0)), c(-inf, 0.0));
 }
 
+#[test]
+fn test_sph_bessel_complex_real_axis() {
+    // Arb: j_n and j_n' near the turning point (#3626)
+    let c = |re| num_complex::c64(re, 0.0);
+    xsref::assert_cases(
+        |(n, x)| [xsf::sph_bessel_j(n, c(x)), xsf::sph_bessel_j_prime(n, c(x))],
+        1e-15,
+        &[
+            ((300, 350.6), [c(-0.000_324_802_692_975_710_2), c(0.002_042_741_588_531_655_5)]),
+            ((500, 473.0), [c(3.490_551_333_565_646_5e-6), c(1.232_714_576_018_711_4e-6)]),
+        ],
+    );
+}
+
 /// The real and imaginary parts, where the sign of a zero part is ignored
 fn parts([a, b, c, d]: [num_complex::Complex64; 4]) -> [f64; 8] {
     // `-0.0 + 0.0` is `+0.0`

@@ -740,13 +740,13 @@ fn sph_bessel_j_c64(n: i64, z: C64) -> C64 {
         }
     } else if z == C64::ZERO {
         if n == 0 { C64::ONE } else { C64::ZERO }
-    } else if z.is_real() && n <= N_MAX && z.re.abs() > AMOS_MAX_ORDER {
-        // Unlike in xsf, use real j beyond the AMOS argument limit.
-        c64(sph_bessel_j_f64(n, z.re), 0.0)
     } else if z.is_real() && z.re < 0.0 {
         // For real negative z, the principal-branch product introduces a spurious sign.
         // Use j_n(-z) = (-1)^n * j_n(z) (DLMF 10.47.14).
         neg_if_odd(n, sph_bessel_j_c64(n, c64(-z.re, 0.0)))
+    } else if z.is_real() && n <= N_MAX {
+        // Unlike in xsf, use real j on the real axis.
+        c64(sph_bessel_j_f64(n, z.re), 0.0)
     } else if !z.is_real() && z.is_finite() && z.norm() > AMOS_MAX_ORDER {
         // Unlike in xsf, recur upward beyond the AMOS argument limit.
         sph_bessel_jy_overflow::<true>(n, z).map_or(C64::NAN, |f| f.0)
@@ -771,12 +771,8 @@ fn sph_bessel_j_jac_f64(n: i64, z: f64) -> f64 {
 fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
     if n == 0 {
         -sph_bessel_j_c64(1, z)
-    } else if (1..=N_MAX).contains(&n)
-        && z.is_real()
-        && z.re.is_finite()
-        && z.re.abs() > AMOS_MAX_ORDER
-    {
-        // Unlike in xsf, use real j' beyond the AMOS argument limit.
+    } else if (1..=N_MAX).contains(&n) && z.is_real() && z.re.is_finite() {
+        // Unlike in xsf, use real j' on the real axis.
         c64(sph_bessel_j_jac_f64(n, z.re), 0.0)
     } else if z.is_finite() && z.norm() > AMOS_MAX_ORDER {
         // Unlike in xsf, recur upward beyond the AMOS argument limit.
