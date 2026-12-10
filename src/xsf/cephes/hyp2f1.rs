@@ -2353,8 +2353,9 @@ fn hypok(
     neg @ [neg_int_a, neg_int_b]: [bool; 2],
 ) -> f64 {
     let (y, err, err_full) = hyt2f1(a, b, c, x);
+    let polynomial = neg_int_a || neg_int_b;
 
-    if retry_polynomial && saved.is_none() && (neg_int_a || neg_int_b) {
+    if retry_polynomial && saved.is_none() && polynomial {
         let degree = |p: f64| if is_nonpos_int(p) { -p } else { f64::INFINITY };
         let (na, nb) = (degree(a), degree(b));
         let (n, other) = if na <= nb { (na, b) } else { (nb, a) };
@@ -2370,21 +2371,28 @@ fn hypok(
 
     // The estimate can be inf if it overflows or `y` is 0.
     let beyond_one = err_full > 1.0 && err_full.is_finite();
-    let polynomial = neg_int_a || neg_int_b;
-    // (a `y` that is kept below although its estimate shows no correct digit)
-    let kept = polynomial && beyond_one;
+    // Near a root of a polynomial its estimate also exceeds 1, while `y` is accurate in absolute
+    // terms.
+    let compare_absolute = polynomial && beyond_one;
+    let abs_err = |(alt, bound): (f64, f64)| bound * alt.abs();
     // Unlike in xsf, the result of `hyp2f1_recur` instead if its error bound is below the
-    // estimate of `y`, or shows `y` to be less accurate. For a `kept` y whatever the bound, with
-    // both errors in absolute terms, as near a root neither value need be accurate relatively.
-    if let Some((alt, bound)) = saved
-        && (bound < HYP2F1_LOST || kept)
-        && (if kept {
-            bound * alt.abs() < err_full * y.abs()
+    // estimate of `y`, or shows `y` to be less accurate. If `compare_absolute`, for any bound,
+    // with the errors in absolute terms, and then the polynomial in double-double instead if its
+    // absolute error bound is smaller still.
+    if let Some(best @ (alt, bound)) = saved
+        && (bound < HYP2F1_LOST || compare_absolute)
+        && (if compare_absolute {
+            abs_err(best) < abs_err((y, err_full))
         } else {
             !(err_full <= bound)
         } || less_accurate(y, alt, bound))
     {
-        return alt;
+        let poly = (retry_polynomial && compare_absolute)
+            .then(|| hyp2f1_poly_dd(a, b, c, x))
+            .flatten()
+            .map(Scaled::to_f64)
+            .filter(|&p| abs_err(p) < abs_err(best));
+        return poly.map_or(alt, |(p, _)| p);
     }
 
     // hypdon:
@@ -2394,9 +2402,7 @@ fn hypok(
     // Not 1 itself: a series that fails to converge is estimated as 1, while its value can
     // be accurate.
     let no_digit = |e| (HYP2F1_LOST..1.0).contains(&e);
-    // Not for a polynomial: near a root its estimate also exceeds 1, while `y` is accurate in
-    // absolute terms.
-    let wrong = beyond_one && !polynomial;
+    let wrong = beyond_one && !compare_absolute;
     if y.is_finite() && (no_digit(err) && no_digit(err_full) || wrong) {
         f64::NAN
     } else {
