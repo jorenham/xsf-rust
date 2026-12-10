@@ -511,8 +511,9 @@ impl CchgAsymptoticConnection {
         let m = s * rotation * exponential * (gammasgn(self.b) * gammasgn(g.hi));
         // (the roundings of the Gamma ratio, `l`, the angle, `cis` and the products)
         let err_l = MACHEP + err_rg + 8.0 * MACHEP * MACHEP * (h_ln_w.hi.abs() + l.hi.abs());
-        let arg_w = self.axis * FRAC_PI_2 + self.delta.hi;
-        let err_phase = 4.0 * MACHEP * (h.hi * arg_w).abs() + 16.0 * MACHEP;
+        // (`angle` errs by `h` times the error of `delta`, below 2^-72: 8 roundings of the f64
+        // tail of `atan_reduced`, at most 2^-20 / 5, and its 2^-80 remainder)
+        let err_phase = pow2(-72) * h.hi.abs() + 16.0 * MACHEP;
         Some((l, m, err_s / s.norm() + err_l + err_phase))
     }
 
@@ -534,7 +535,6 @@ impl CchgAsymptoticConnection {
             > f64::EPSILON.ln();
         let (l_u, m_u, err_u) = self.term(p, q, e, sum_u, precise, algebraic_axis)?;
         let (l_e, m_e, err_e) = self.term(q, p, e + 1.0, sum_e, true, axis)?;
-        let q = q.hi;
         let l_max = if l_u.hi >= l_e.hi { l_u } else { l_e };
         // (leaving out `exp(d.lo)` for `d = l - l_max <= 0` errs by at most `u |d| e^d <= u / e`;
         // keep the linear correction for relative accuracy when this term supplies a small
@@ -551,14 +551,14 @@ impl CchgAsymptoticConnection {
         let (m_u, m_e) = (scaled(l_u, m_u), scaled(l_e, m_e));
         // (with the roundings of `scaled`, at most `3u`, and of the combination below, at most `5u`
         // for `m_u` and `u` for the sum)
-        // Only the algebraic term carries the connection phase exp(±i pi q).
-        let err = (err_u + PI * MACHEP * q.abs() + 9.0 * MACHEP) * m_u.norm()
-            + (err_e + 4.0 * MACHEP) * m_e.norm();
+        let err = (err_u + 9.0 * MACHEP) * m_u.norm() + (err_e + 4.0 * MACHEP) * m_e.norm();
         // DLMF 13.2.41 with the lower signs for `Im w > 0` and the upper ones for `Im w < 0`.
         // Near the cut use their average and charge the omitted lateral phase to its error.
         let (m, err) = if self.near_cut {
-            let sin = if self.w.im == 0.0 { 0.0 } else { sinpi(q) };
-            (m_e + cospi(q) * m_u, err + (sin * m_u).norm())
+            let sin = if self.w.im == 0.0 { 0.0 } else { sinpi(q.hi) };
+            // (rounding `q` moves the connection phase by at most `pi |q.lo|`)
+            let err_q = sin.abs() + PI * q.lo.abs();
+            (m_e + cospi(q.hi) * m_u, err + err_q * m_u.norm())
         } else {
             (m_e + m_u, err)
         };
@@ -973,11 +973,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         {
             chg = s;
         }
-        if a < 0.0 && y == 0.0 && !(ended && cancellation <= CCHG_CANCELLATION_LIMIT) {
-            // Unlike in xsf, evaluate real z with the real `hyp1f1` if the series cancels or
-            // doesn't end.
-            chg = c64(hyp1f1(original_a, b, original_z.re), 0.0);
-        } else if a < 0.0 {
+        let cancels = a < 0.0 && !(ended && cancellation <= CCHG_CANCELLATION_LIMIT);
+        if a < 0.0 && !(cancels && y == 0.0) {
             // Unlike in xsf, if the series cancels by more than `CCHG_CANCELLATION_LIMIT` per
             // step, retry with the forward recurrence in a (DLMF 13.3.1) from just below `a_c`,
             // and use it if it is finite and within twice the series' rounding error estimate,
@@ -1006,6 +1003,11 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         // Unlike in xsf, use the negative-b series if the recurrence disagrees or is nonfinite.
         if let Some((sum, _)) = neg_b_series.filter(|&series| cchg_series_replaces(chg, series)) {
             return sum;
+        }
+        if y == 0.0 && (cancels || original_a < 0.0 && !chg.is_finite()) {
+            // Unlike in xsf, evaluate real z with the real `hyp1f1` if the series cancels or
+            // doesn't end, or if the result is nonfinite for a < 0.
+            return c64(hyp1f1(original_a, b, original_z.re), 0.0);
         }
         if retry_series {
             let (sum, error) = cchg_series_dd(original_a, b, original_z, r, chg);
