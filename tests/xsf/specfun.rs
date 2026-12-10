@@ -1796,6 +1796,17 @@ fn test_hyp1f1_complex_oscillatory() {
             ((-80.25, 10.0, c64(50.0, 20.0)), c64(501_616_778.983_791_1, -176_382_454.187_434_08)),
         ],
     );
+    // and on the real axis at larger |z| (Arb, jorenham/xsf-rust#3660)
+    xsref::assert_cases(
+        hyp1f1_complex,
+        2e-13,
+        &[
+            ((-150.5, 1.0, c64(200.0, 0.0)), c64(1.242_293_783_852_308_3e42, 0.0)),
+            ((-556.5, 4.1, c64(1366.0, 0.0)), c64(-3.695_861_677_917_323_6e286, 0.0)),
+            ((151.5, 1.0, c64(-200.0, 0.0)), c64(1.719_206_052_659_848_8e-45, 0.0)),
+            ((-30.5, 92.7, c64(778.3, 0.0)), c64(-2.641_586_473_859_674_9e158, 0.0)),
+        ],
+    );
 }
 
 #[test]
@@ -3164,7 +3175,13 @@ fn test_hyp1f1_tiny_b_overflow() {
     // Arb: 3.6808580837139879e-19; the series with the exact `b - a`, not rounded to -8
     xsref::assert_cases(hyp1f1, 1e-15, &[((8.0, 1e-300, -780.0), 3.680_858_083_713_988e-19)]);
     // NaN instead of the series with `b - a` rounded to -50, or with `|b| M` underflowing
-    assert!(xsf::hyp1f1(50.0, 1e-300, c64(-1000.0, 0.0)).is_nan());
+    xsref::assert_nan(hyp1f1_complex, &[(50.0, 1e-300, c64(-1000.0, 1e-9))]);
+    // Arb: 6.3171821753579785e-49
+    xsref::assert_cases(
+        hyp1f1_complex,
+        1e-15,
+        &[((50.0, 1e-300, c64(-1000.0, 0.0)), c64(6.317_182_175_357_978_5e-49, 0.0))],
+    );
 }
 
 #[test]
