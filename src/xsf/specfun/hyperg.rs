@@ -796,6 +796,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         // ns = 0;  (dead store)
         // the sum of |crg|
         let mut rs = 1.0;
+        let mut ended = false;
         for n in 0..=nl {
             if a0 >= 2.0 {
                 a += 1.0;
@@ -810,7 +811,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 // can't grow again (see `term_ratio`). Otherwise the sum up to the first one is used
                 // if the sum doesn't end, or if the later terms are below its rounding error.
                 let mut early = None;
-                let mut ended = false;
+                ended = false;
                 rs = 1.0;
                 for j in 1..=CCHG_SEED_TERMS {
                     crg = kummer_term(crg, a, b, j) * z;
@@ -957,11 +958,15 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         {
             chg = s;
         }
-        // Unlike in xsf, if the series cancels by more than `CCHG_CANCELLATION_LIMIT` per
-        // step, retry with the forward recurrence in a (DLMF 13.3.1) from just below `a_c`,
-        // and use it if it is finite and within twice the series' rounding error estimate,
-        // or if the series is NaN.
-        if a < 0.0 {
+        if a < 0.0 && y == 0.0 && !(ended && cancellation <= CCHG_CANCELLATION_LIMIT) {
+            // Unlike in xsf, evaluate real z with the real `hyp1f1` if the series cancels or
+            // doesn't end.
+            chg = c64(hyp1f1(original_a, b, original_z.re), 0.0);
+        } else if a < 0.0 {
+            // Unlike in xsf, if the series cancels by more than `CCHG_CANCELLATION_LIMIT` per
+            // step, retry with the forward recurrence in a (DLMF 13.3.1) from just below `a_c`,
+            // and use it if it is finite and within twice the series' rounding error estimate,
+            // or if the series is NaN.
             // Recur on M(c, b, -z) with c = b - a, the original a if reflected. Otherwise, the
             // seeds M(a + k, b, z) = e^z M(c - k, b, -z) (DLMF 13.2.39) give M(a, b, z).
             let (c, sign) = if reflected {
