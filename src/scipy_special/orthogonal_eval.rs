@@ -2134,9 +2134,17 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: PolyArg<N>>(
     z: Z,
 ) -> Z::Output {
     let nf: f64 = n.into();
+    let top = 2.0 * nf + p - 1.0;
+    // Unlike in xsf, use the polynomial binomial for a negative integer top and integer n >= 0,
+    // unless it overflows.
+    let norm = crate::binom(top, nf);
+    let norm = if norm.is_finite() {
+        norm
+    } else {
+        xsf_binom(top, nf)
+    };
     // The Jacobi error comparison precedes the rounding of this independent normalization.
-    z.shifted_jacobi::<false>(n, p - q, q - 1.0)
-        .div_by(xsf_binom(2.0 * nf + p - 1.0, nf))
+    z.shifted_jacobi::<false>(n, p - q, q - 1.0).div_by(norm)
 }
 
 /// Evaluate shifted Legendre polynomial $P_n^*$ at a point.
