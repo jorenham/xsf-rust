@@ -108,7 +108,8 @@
 //! - Tiny z: `besh` and `besk` only reject `z = 0` for its magnitude alone, as `bknu` and `seri`
 //!   compute K and I for any tiny z.
 //! - Underflow check: `uchk` tests the modulus against `D1MACH[0] / tol` instead of rejecting a
-//!   tiny component below `ascle`, and `uoik` uses `cis(ay)` as in the Fortran.
+//!   tiny component below `ascle`, `s1s2` tests against `D1MACH[0]` instead of `ascle` and
+//!   `exp(-alim)`, and `uoik` uses `cis(ay)` as in the Fortran.
 
 // The C++ literals and the control flow of the line-by-line Fortran translation are kept verbatim.
 // E.g. `t1.max(12.0).min(60.0)` maps NaN to 12, `t1.clamp(12.0, 60.0)` would not.
@@ -556,8 +557,7 @@ fn acai(
     let mut c2 = y[0];
     if kode != 1 {
         let mut iuf = 0;
-        let ascle = 1e3 * D1MACH[0] / tol;
-        nw = s1s2(zn, &mut c1, &mut c2, ascle, alim, &mut iuf);
+        nw = s1s2(zn, &mut c1, &mut c2, &mut iuf);
         nz += nw;
     }
     // Unlike in xsf: pi I overflow (see the module docs).
@@ -637,7 +637,7 @@ fn acon(
             let mut c2 = y[0];
             let ascle = 1e3 * D1MACH[0] / tol;
             if kode != 1 {
-                nw = s1s2(zn, &mut c1, &mut c2, ascle, alim, &mut iuf);
+                nw = s1s2(zn, &mut c1, &mut c2, &mut iuf);
                 nz += nw;
                 sc1 = c1;
             }
@@ -655,7 +655,7 @@ fn acon(
             c1 = s2;
             c2 = y[1];
             if kode != 1 {
-                nw = s1s2(zn, &mut c1, &mut c2, ascle, alim, &mut iuf);
+                nw = s1s2(zn, &mut c1, &mut c2, &mut iuf);
                 nz += nw;
                 sc2 = c1;
             }
@@ -703,7 +703,7 @@ fn acon(
                 st = c1;
                 c2 = y[(i - 1) as usize];
                 if kode != 1 && iuf >= 0 {
-                    nw = s1s2(zn, &mut c1, &mut c2, ascle, alim, &mut iuf);
+                    nw = s1s2(zn, &mut c1, &mut c2, &mut iuf);
                     nz += nw;
                     sc1 = sc2;
                     sc2 = c1;
@@ -4806,7 +4806,8 @@ fn seri(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
     nz
 }
 
-fn s1s2(zr: C64, s1: &mut C64, s2: &mut C64, ascle: f64, alim: f64, iuf: &mut i32) -> i32 {
+fn s1s2(zr: C64, s1: &mut C64, s2: &mut C64, iuf: &mut i32) -> i32 {
+    // Original AMOS prologue:
     //***BEGIN PROLOGUE  ZS1S2
     //***REFER TO  ZBESK,ZAIRY
     //
@@ -4839,7 +4840,8 @@ fn s1s2(zr: C64, s1: &mut C64, s2: &mut C64, ascle: f64, alim: f64, iuf: &mut i3
         s1d = *s1;
         *s1 = C64::ZERO;
         as1 = 0.;
-        if aln >= -alim {
+        // Unlike in xsf, keep normal values down to `DBL_MIN` instead of `exp(-alim)`.
+        if aln >= f64::from(f64::MIN_EXP - 1) * LN_2 {
             c1 = s1d.ln() - xx - xx;
             *s1 = c1.exp() * C64::cis(-2.0 * zr.im);
             as1 = s1.norm();
@@ -4847,7 +4849,8 @@ fn s1s2(zr: C64, s1: &mut C64, s2: &mut C64, ascle: f64, alim: f64, iuf: &mut i3
         }
     }
     aa = as1.max(as2);
-    if aa > ascle {
+    // Unlike in xsf, test against `DBL_MIN` instead of `ascle` (matching `uchk`).
+    if aa >= D1MACH[0] {
         return nz;
     }
     *s1 = C64::ZERO;
@@ -6192,7 +6195,6 @@ fn unk1(
     let ang: f64 = fnf * sgn;
     cspn = C64::cis(ang);
     cspn = neg_if_odd(ifn, cspn);
-    let asc: f64 = bry[0];
     kk = n;
     iuf = 0;
     kdflg = 1;
@@ -6319,7 +6321,7 @@ fn unk1(
             //
             s1 = y[(kk - 1) as usize];
             if kode != 1 {
-                nw = s1s2(zr, &mut s1, &mut s2, asc, alim, &mut iuf);
+                nw = s1s2(zr, &mut s1, &mut s2, &mut iuf);
                 nz += nw;
             }
             y[(kk - 1) as usize] = s1 * cspn + s2;
@@ -6366,7 +6368,7 @@ fn unk1(
         ck = c2;
         c1 = y[(kk - 1) as usize];
         if kode != 1 {
-            nw = s1s2(zr, &mut c1, &mut c2, asc, alim, &mut iuf);
+            nw = s1s2(zr, &mut c1, &mut c2, &mut iuf);
             nz += nw;
         }
         y[(kk - 1) as usize] = c1 * cspn + c2;
@@ -6762,7 +6764,6 @@ fn unk2(
     let in_: i32 = (ifn % 4) as i32 + 1;
     c2 = cip[(in_ - 1) as usize];
     cs *= c2.conj();
-    let asc: f64 = bry[0];
     iuf = 0;
     kk = n;
     kdflg = 1;
@@ -6890,7 +6891,7 @@ fn unk2(
         //
         s1 = y[(kk - 1) as usize];
         if kode != 1 {
-            nw = s1s2(zr, &mut s1, &mut s2, asc, alim, &mut iuf);
+            nw = s1s2(zr, &mut s1, &mut s2, &mut iuf);
             nz += nw;
         }
         y[(kk - 1) as usize] = s1 * cspn + s2;
@@ -6942,7 +6943,7 @@ fn unk2(
         ck = c2;
         c1 = y[(kk - 1) as usize];
         if kode != 1 {
-            nw = s1s2(zr, &mut c1, &mut c2, asc, alim, &mut iuf);
+            nw = s1s2(zr, &mut c1, &mut c2, &mut iuf);
             nz += nw;
         }
         y[(kk - 1) as usize] = c1 * cspn + c2;
@@ -7336,6 +7337,8 @@ pub(crate) fn set_error_and_nan(code: SfError, value: &mut C64) {
 
 #[cfg(test)]
 mod tests {
+    use num_complex::Complex;
+
     use super::*;
 
     #[test]
@@ -7352,10 +7355,20 @@ mod tests {
 
     #[test]
     fn besy_counts_terms_that_underflow_past_the_cutoff() {
-        let mut cy = [C64::ONE; 2];
-        let mut ierr = 0;
-        let nz = besy(c64(0.0, 740.0), 1060.0, 2, 2, &mut cy, &mut ierr);
-        assert_eq!((nz, ierr), (2, 0));
-        assert_eq!(cy, [C64::ZERO; 2]);
+        let besy2 = |fnu| {
+            let mut cy = [C64::ONE; 2];
+            let mut ierr = 0;
+            let nz = besy(c64(0.0, 740.0), fnu, 2, 2, &mut cy, &mut ierr);
+            (nz, ierr, cy)
+        };
+        // `|e^-740 Y_v(740i)| < DBL_MIN` for v = 1088, 1089 by Arb
+        assert_eq!(besy2(1088.0), (2, 0, [C64::ZERO; 2]));
+
+        // `e^-740 Y_v(740i)` for v = 1060, 1061 by Arb
+        let expected =
+            [c64(0.0, 4.135_044_141_427_837e-295), c64(-1.299_662_530_724_682e-295, 0.0)];
+        let (nz, ierr, cy) = besy2(1060.0);
+        assert_eq!((nz, ierr), (0, 0));
+        xsref::assert_close(cy.map(Complex::from), expected.map(Complex::from), 5e-13, 1060.0);
     }
 }
