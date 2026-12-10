@@ -511,8 +511,9 @@ impl CchgAsymptoticConnection {
         let m = s * rotation * exponential * (gammasgn(self.b) * gammasgn(g.hi));
         // (the roundings of the Gamma ratio, `l`, the angle, `cis` and the products)
         let err_l = MACHEP + err_rg + 8.0 * MACHEP * MACHEP * (h_ln_w.hi.abs() + l.hi.abs());
-        // (`angle` errs by `h` times the error of `delta`, below 2^-72: 8 roundings of the f64
-        // tail of `atan_reduced`, at most 2^-20 / 5, and its 2^-80 remainder)
+        // (`angle` errs by `h` times the error of `delta`, below 2^-72: the roundings of the f64
+        // tail of `atan_reduced`, weighted by powers of r^2 <= 1/256, total at most 9u 2^-20 / 5,
+        // and its remainder and double-double operations fit in the rest)
         let err_phase = pow2(-72) * h.hi.abs() + 16.0 * MACHEP;
         Some((l, m, err_s / s.norm() + err_l + err_phase))
     }
@@ -1006,8 +1007,11 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         }
         if y == 0.0 && (cancels || original_a < 0.0 && !chg.is_finite()) {
             // Unlike in xsf, evaluate real z with the real `hyp1f1` if the series cancels or
-            // doesn't end, or if the result is nonfinite for a < 0.
-            return c64(hyp1f1(original_a, b, original_z.re), 0.0);
+            // doesn't end, or if the result and the small-b series are nonfinite for a < 0.
+            return (!cancels)
+                .then(|| hyp1f1_small_b(original_a, b, original_z, chg))
+                .filter(|m| m.is_finite())
+                .unwrap_or_else(|| c64(hyp1f1(original_a, b, original_z.re), 0.0));
         }
         if retry_series {
             let (sum, error) = cchg_series_dd(original_a, b, original_z, r, chg);
