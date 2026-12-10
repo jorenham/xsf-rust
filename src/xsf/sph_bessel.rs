@@ -244,7 +244,7 @@ fn sph_bessel_ji_c64<const J: bool>(n: i64, z: C64, cyl: impl FnOnce() -> C64) -
 }
 
 /// `f_n'(z)` for `f = j` (`J`) or `f = i` if `f_{n-1}(z) = 0` or `f_n(z)` underflows, or `None`
-/// otherwise or if both are 0
+/// otherwise or if `f_n(z)` is 0 or not finite there
 fn sph_bessel_ji_jac_underflow<const J: bool>(n: i64, z: C64, f_m: C64, f_n: C64) -> Option<C64> {
     let (f, c) = if J {
         (sph_bessel_j_c64 as fn(i64, C64) -> C64, -1.0)
@@ -257,7 +257,7 @@ fn sph_bessel_ji_jac_underflow<const J: bool>(n: i64, z: C64, f_m: C64, f_n: C64
     // as (n + 1) f_n(z) / z then loses precision.
     if f_m == C64::ZERO {
         // DLMF 10.51.2, 10.51.5
-        (f_n != C64::ZERO).then(|| nf * f_n / z + c * f_p())
+        (f_n != C64::ZERO && f_n.is_finite()).then(|| nf * f_n / z + c * f_p())
     } else if f_n.l1_norm() < f64::MIN_POSITIVE {
         // DLMF 10.51.1, 10.51.4
         Some((nf * f_m + c * np1(n) * f_p()) / (2.0 * nf + 1.0))
