@@ -1,4 +1,6 @@
-use super::Estimate;
+//! Endpoint expansions of the beta integral.
+
+use super::estimate::Estimate;
 use super::power::{ScaledC64, ldexp_sat, one_minus_z_pow};
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio};
 use crate::utils::pow2;

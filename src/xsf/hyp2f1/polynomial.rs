@@ -1,17 +1,20 @@
-use super::power::{self, ScaledC64, below_tilt, ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt};
-use super::{
-    Estimate, HYP2F1_MAX_FIXED_TERMS, hyp2f1_euler_cut_lip, hyp2f1_ferrers,
-    hypergeometric_series_generator, series_eval_settled,
-};
+//! Terminating Gauss series and Euler polynomials.
+
+use super::estimate::Estimate;
+use super::power;
+use super::power::{ScaledC64, below_tilt, ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt};
+use super::series::{HYP2F1_MAX_FIXED_TERMS, hypergeometric_series_generator, series_eval_settled};
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, chu_vandermonde, fold_exp, hyp2f1_poly_dd,
+    ln_dd,
 };
-use crate::utils::{DENORM_MIN, MIN_SUBNORMAL_EXP, is_neg_int, pow2};
+use crate::utils::{DENORM_MIN, MIN_SUBNORMAL_EXP, is_neg_int, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::complex::cpow_integral;
-use crate::xsf::tools::series_eval_fixed_length;
+use crate::xsf::tools::{self, series_eval_fixed_length};
+use crate::{cospi, sinpi};
 
 /// The double-double polynomial as an `f64` if `err` is small, and the interval of its error
 /// bound if that holds more than one rounding of a (nearly) subnormal value
@@ -757,4 +760,111 @@ fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
         value: c64(round(re, scale), imag),
         error: rounding,
     }
+}
+
+#[cold]
+fn hyp2f1_euler_cut_lip(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
+    // Bound the cost of the extra compensated polynomial evaluation.
+    const MAX_DEGREE: f64 = 32.0;
+    let terminating = |a: f64, b: f64| {
+        let (p, low) = two_sum(c, -b);
+        let n = -p;
+        ((1.0..=MAX_DEGREE).contains(&n) && n.fract() == 0.0 && low == 0.0 && 0.0 < a && a < c)
+            .then_some((n, a))
+    };
+    let (n, a) = terminating(a, b).or_else(|| terminating(b, a))?;
+    let d = Dd::new(-n) - a;
+    let nearest = d.hi.round();
+    let delta = (d - nearest).hi;
+    if !(delta != 0.0 && delta.abs() < 0.5 && delta.abs() <= f64::EPSILON * d.hi.abs()) {
+        return None;
+    }
+    let phase = c64(cospi(delta), -z.im.signum() * sinpi(delta));
+    let polynomial = hyp2f1_poly_dd(-n, Dd::new(c) - a, c, z.re)?;
+    let r = Dd::new(z.re) - 1.0;
+    let certified_lip = z.im == 0.0 || {
+        // For these ordinates, |1 - z*t| <= x on the vertical segment for 0 <= t <= 1.
+        // The beta integral (DLMF 15.6.1) then bounds |P'| by n*x^(n-1).
+        // The normalized power contributes |d P|/(x-1).
+        let (p, _) = polynomial.to_f64();
+        let shift = z.im.abs() * (n * z.re.powf(n - 1.0) + d.hi.abs() * p.abs() / r.hi);
+        let limit = f64::EPSILON / 4.0 * p.abs() * phase.re.abs().min(phase.im.abs());
+        p.is_normal() && limit.is_normal() && shift <= limit
+    };
+    let polynomial = certified_lip.then_some(polynomial)?;
+    let (v, err) = polynomial.with_l(d * ln_dd(r)).to_f64();
+    let value = phase * (neg_one_pow(nearest) * v);
+    ([value.re.abs(), value.im.abs()]
+        .into_iter()
+        .all(|a| (2.0 * f64::MIN_POSITIVE..=0.5 * f64::MAX).contains(&a))
+        && err <= 8.0 * f64::EPSILON)
+        .then_some(value)
+}
+
+// Unlike in xsf, raise the Ferrers order for F(1/2,1/2;1/2-n;z) (DLMF 14.3.1,
+// 14.10.1). This avoids cancellation in the Euler-transformed polynomial.
+fn hyp2f1_ferrers(n: u64, z: C64) -> C64 {
+    let y = z.im;
+    let tiny = f64::MIN_POSITIVE.sqrt() * (1.0 - z.re).abs().min(1.0);
+    let tiny_phase = y != 0.0 && y.abs() < tiny;
+    let z = if tiny_phase {
+        c64(z.re, 0.0_f64.copysign(y))
+    } else {
+        z
+    };
+    let w = 1.0 - z;
+    let ratio = z / w;
+    let mut previous = 1.0 / w.sqrt();
+    let n_f = n as f64;
+    // Sum the differences when successive values can be nearly equal. On the real
+    // axis below the equator this also preserves the difference needed for F'_n.
+    let (mut value, diff) =
+        if (1.0 - ratio).norm_sqr() >= 0.25 || (tiny_phase && (1.0 - 2.0 * z.re) * n_f > 1.0) {
+            let mut diff = -ratio * previous;
+            let mut value = previous;
+            let mut comp = C64::ZERO;
+            tools::kahan_step(&mut value, &mut comp, diff);
+            for j in 1..n {
+                let k = (2.0 * j as f64).powi(2);
+                diff = ratio * (previous / (k - 1.0) - diff);
+                previous = value;
+                tools::kahan_step(&mut value, &mut comp, diff);
+            }
+            (value, diff)
+        } else {
+            // At the equator F_n vanishes for odd n. Form 1-r from 1-2z to retain
+            // the distance to the root.
+            let linear = (1.0 - 2.0 * z) / w;
+            let mut value = linear * previous;
+            for j in 1..n {
+                let k = (2.0 * j as f64).powi(2);
+                let next = linear * value + ratio * (previous + previous / (k - 1.0));
+                (previous, value) = (value, next);
+            }
+            (value, value - previous)
+        };
+    if tiny_phase {
+        // z F'_n = -(n+1/2)(F_(n+1)-F_n). Use the next difference divided by z
+        // before scaling by Im(z), so even a subnormal ordinate retains its phase.
+        let h = diff - previous / ((2.0 * n_f).powi(2) - 1.0);
+        let factor = (n_f + 0.5) / w.re;
+        let component = if z.re > 1.0 { -h.im } else { h.re };
+        let derivative = factor * component;
+        let offset = if derivative.is_infinite() {
+            (y * component) * factor
+        } else {
+            y * derivative
+        };
+        if z.re > 1.0 {
+            value.re = offset;
+        } else {
+            value.im = offset;
+            // At the odd equatorial root the leading real part is quadratic.
+            // The hypergeometric ODE gives F''(1/2) = (4n+2) F'(1/2).
+            if z.re == 0.5 && n % 2 == 1 {
+                value.re = -((2.0 * n_f + 1.0) * y) * offset;
+            }
+        }
+    }
+    value
 }

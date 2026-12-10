@@ -1,18 +1,17 @@
 //! Rust-only analytic continuation of the Gauss hypergeometric function by Taylor series.
 
-use core::ops::AddAssign;
-use num_complex::Complex64;
-
-use super::power::pow_1mz;
-use super::{
-    Estimate, HYP2F1_MAXITER, hypergeometric_series_generator, keep_close_component, pfaff_power,
-};
+use super::HYP2F1_MAXITER;
+use super::estimate::{Estimate, keep_close_component};
+use super::power::{pfaff_power, pow_1mz};
+use super::series::hypergeometric_series_generator;
 use crate::ext::{Scaled, ln_dd, mul_gamma_ratio};
 use crate::xsf::c64::{C64, DIV_SCALE_BELOW, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::hyp2f1::max_term_index;
 use crate::xsf::complex::Num;
 use crate::xsf::tools::{self, series_eval_fixed_length};
+use core::ops::AddAssign;
+use num_complex::Complex64;
 
 // A step is at most this fraction of the distance to the nearest singular point, 0 or 1, for
 // Taylor terms that decay asymptotically as 4^-k.

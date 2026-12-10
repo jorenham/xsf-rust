@@ -1,9 +1,10 @@
-use core::ops::{Div, Mul};
+//! Scaled complex powers for the connection and transformation formulas.
 
 use crate::ext::HYP2F1_RECUR_TOL;
-use crate::utils::pow2;
+use crate::utils::{DENORM_MIN, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
+use core::ops::{Div, Mul};
 
 // (1-z)^p, on the lip of the cut that the sign of a zero Im z selects.
 pub(super) fn pow_1mz(z: C64, p: f64) -> C64 {
@@ -226,4 +227,23 @@ pub(super) fn scaled_pow(real: Dd, im: f64, p: f64) -> ScaledC64 {
     // The remaining exponent is small and barely amplifies rounding in 1-z.
     let mantissa = c64(real.hi, imag.hi) * w.powf(p - n);
     ScaledC64 { mantissa, exponent }
+}
+
+/// (1 - z)^(-a), from ln |1 - z| without rounding |1 - z| first
+pub(super) fn pfaff_power(a: f64, z: C64) -> C64 {
+    let log_modulus = 0.5 * z.re.mul_add(z.re - 2.0, z.im * z.im).ln_1p();
+    let (sin, cos) = (a * z.im.atan2(1.0 - z.re)).sin_cos();
+    c64(cos, sin) * (-a * log_modulus).exp()
+}
+
+// A subnormal has an absolute rounding error of at most one unit in its last place; a zero or
+// nonfinite value may have lost all.
+pub(super) fn inverse_rounding_loss(size: f64) -> f64 {
+    if size.is_normal() {
+        0.0
+    } else if size.is_subnormal() {
+        DENORM_MIN / size
+    } else {
+        1.0
+    }
 }
