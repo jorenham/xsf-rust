@@ -740,8 +740,8 @@ fn sph_bessel_j_c64(n: i64, z: C64) -> C64 {
         }
     } else if z == C64::ZERO {
         if n == 0 { C64::ONE } else { C64::ZERO }
-    } else if z.is_real() && n <= N_MAX && z.re.abs() > AMOS_MAX_ORDER {
-        // Unlike in xsf, use real j beyond the AMOS argument limit.
+    } else if z.is_real() && n <= N_MAX {
+        // Unlike in xsf, use real j on the real axis.
         c64(sph_bessel_j_f64(n, z.re), 0.0)
     } else if z.is_real() && z.re < 0.0 {
         // For real negative z, the principal-branch product introduces a spurious sign.
@@ -771,12 +771,8 @@ fn sph_bessel_j_jac_f64(n: i64, z: f64) -> f64 {
 fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
     if n == 0 {
         -sph_bessel_j_c64(1, z)
-    } else if (1..=N_MAX).contains(&n)
-        && z.is_real()
-        && z.re.is_finite()
-        && z.re.abs() > AMOS_MAX_ORDER
-    {
-        // Unlike in xsf, use real j' beyond the AMOS argument limit.
+    } else if (1..=N_MAX).contains(&n) && z.is_real() && z.re.is_finite() {
+        // Unlike in xsf, use real j' on the real axis.
         c64(sph_bessel_j_jac_f64(n, z.re), 0.0)
     } else if z.is_finite() && z.norm() > AMOS_MAX_ORDER {
         // Unlike in xsf, recur upward beyond the AMOS argument limit.
@@ -939,8 +935,8 @@ fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
         } else {
             C64::INFINITY
         }
-    } else if z.is_real() && n <= N_MAX && z.re.abs() > AMOS_MAX_ORDER {
-        // Unlike in xsf, use real i beyond the AMOS argument limit.
+    } else if z.is_real() && n <= N_MAX {
+        // Unlike in xsf, use real i on the real axis.
         c64(sph_bessel_i_f64(n, z.re), 0.0)
     } else if z.is_real() && z.re < 0.0 {
         // i_n(-z) = (-1)^n * i_n(z); see sph_bessel_j note above.
@@ -993,6 +989,9 @@ fn sph_bessel_i_jac_f64(n: i64, z: f64) -> f64 {
 fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
     if n == 0 {
         sph_bessel_i_c64(1, z)
+    } else if (1..=N_MAX).contains(&n) && z.is_real() && z.re.is_finite() {
+        // Unlike in xsf, use real i' on the real axis.
+        c64(sph_bessel_i_jac_f64(n, z.re), 0.0)
     } else if z.is_finite() && z.norm() > AMOS_MAX_ORDER {
         // Unlike in xsf, use i_n'(z) = i^(1-n) j_n'(iz) beyond the AMOS argument limit.
         mul_i_pow(1 - n % 4, sph_bessel_j_jac_c64(n, mul_i_pow(1, z)))
