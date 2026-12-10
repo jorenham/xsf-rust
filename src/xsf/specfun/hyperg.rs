@@ -693,8 +693,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         // for m = INT_MAX (a = -(2^31 - 1)) `m + 1` overflows (UB), and g++ -O2 then also runs
         // ~2^31 iterations (i.e. treats it as `k <= m`), giving NaN.
         let m = int_x86(-a);
-        // Unlike in xsf, check the sum for real z of any degree.
-        if b < 0.0 && m >= 2 && (m <= CCHG_TRIAL_TERMS || z.im == 0.0) {
+        // Unlike in xsf, for b < 0 check the sum for real z of any degree.
+        if b < 0.0 && m >= 2 && (m <= CCHG_TRIAL_TERMS || z.is_real()) {
             let well_conditioned = b <= a && {
                 let y = z.im.abs();
                 // The sector width is at most 8/3, including the same-quadrant quadratics.
@@ -713,19 +713,20 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 _ => {},
             }
         }
-        // Unlike in xsf, for b > 0, m > 3 and m |z|_inf > b (n x > b in the real `hyp1f1`) use
-        // the Laguerre recurrence of `chgm_poly`, unless the terms c_j (-z)^j, c_j > 0, have
-        // phases within m |ph(-z)| <= m |Im z| / -Re z <= 1, where their sum doesn't cancel. Up
-        // to cubics, the sum is accurate away from the roots. The scaled recurrence overflows
-        // only for |z| above about 2^512.
+        // Unlike in xsf, for b > 0 and m > 3 (up to cubics, the sum is accurate away from the
+        // roots) use the Laguerre recurrence of `chgm_poly` where the second term outgrows the
+        // first, (m - 1) |z|_inf > 2 (b + 1), unless the terms c_j (-z)^j, c_j > 0, have phases
+        // within m |ph(-z)| <= m |Im z| / -Re z <= 1, where their sum doesn't cancel.
         let m_f = f64::from(m);
-        let recurrence =
-            (b > 0.0 && m > 3 && m_f * z.linf_norm() > b && !(m_f * z.im.abs() <= -z.re))
-                .then(|| laguerre_poly(m, b, z))
-                .filter(|(p, _)| p.is_finite());
-        chg = match recurrence {
-            Some((p, e)) => c64(ldexp_f64(p.re, -e), ldexp_f64(p.im, -e)),
-            None => cchg_terminating::<false>(a, b, z, m).0,
+        let recurrence = b > 0.0
+            && m > 3
+            // keeps the scale exponent of `laguerre_poly`, at most 512 m, in range
+            && m_f <= MAX_SERIES_ITERATIONS
+            && z.linf_norm() > (b + 1.0) / (m_f - 1.0) * 2.0
+            && !(m_f * z.im.abs() <= -z.re);
+        chg = match recurrence.then(|| laguerre_poly(m, b, z)) {
+            Some((p, e)) if p.is_finite() => c64(ldexp_f64(p.re, -e), ldexp_f64(p.im, -e)),
+            _ => cchg_terminating::<false>(a, b, z, m).0,
         };
     } else {
         let (original_a, original_z) = (a, z);
@@ -1129,19 +1130,20 @@ fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
         return sum;
     }
     let checked = cchg_pole_poly_dd(a, b, z, degree);
-    let accurate = |err| err < (8.0 * f64::from(degree) + 4.0) * MACHEP * mass;
-    // A gap above 4 * err exceeds twice the Euclidean error bound.
-    if let Some((checked, err)) = checked
-        && (!sum.is_finite() || (accurate(err) && (checked - sum).linf_norm() > 4.0 * err))
-    {
-        return checked;
+    let accurate =
+        checked.is_some_and(|(_, err)| err < (8.0 * f64::from(degree) + 4.0) * MACHEP * mass);
+    match checked {
+        // A gap above 4 * err exceeds twice the Euclidean error bound.
+        Some((checked, err))
+            if !sum.is_finite() || accurate && (checked - sum).linf_norm() > 4.0 * err =>
+        {
+            checked
+        },
+        // Unlike in xsf, evaluate real z with the real `hyp1f1` unless the double-double sum is
+        // accurate.
+        _ if z.is_real() && !accurate => c64(hyp1f1(a, b, z.re), 0.0),
+        _ => sum,
     }
-    // Unlike in xsf, evaluate real z with the real `hyp1f1` unless the double-double sum is
-    // accurate.
-    if z.im == 0.0 && !checked.is_some_and(|(_, err)| accurate(err)) {
-        return c64(hyp1f1(a, b, z.re), 0.0);
-    }
-    sum
 }
 
 #[cold]
