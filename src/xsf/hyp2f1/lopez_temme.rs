@@ -1,4 +1,4 @@
-//! López–Temme expansions around the points exp(±iπ/3).
+//! López-Temme series for evaluating 2F1 near exp(±iπ/3).
 
 use super::continuation::hyp2f1_continuation_estimate;
 use super::estimate::{Cancelled, Estimate, USABLE_ERROR, cancellation};
