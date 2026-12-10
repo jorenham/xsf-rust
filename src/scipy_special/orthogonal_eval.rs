@@ -69,17 +69,11 @@ mod sealed {
     }
 
     pub trait PointValues: Sized {
-        fn div_by(self, rhs: f64) -> Self;
         fn scale(self, factor: f64) -> Self;
         fn shift(self) -> Self;
     }
 
     impl<Z: OrthoPolyArg> PointValues for Z {
-        #[inline]
-        fn div_by(self, rhs: f64) -> Self {
-            self / rhs
-        }
-
         #[inline]
         fn scale(self, factor: f64) -> Self {
             self * factor
@@ -93,11 +87,6 @@ mod sealed {
 
     impl<const L: usize> PointValues for [f64; L] {
         #[inline]
-        fn div_by(self, rhs: f64) -> Self {
-            self.map(|x| x / rhs)
-        }
-
-        #[inline]
         fn scale(self, factor: f64) -> Self {
             self.map(|x| x * factor)
         }
@@ -109,12 +98,6 @@ mod sealed {
     }
 
     impl PointValues for Vec<f64> {
-        #[inline]
-        fn div_by(mut self, rhs: f64) -> Self {
-            map_points(&mut self, |x| x / rhs);
-            self
-        }
-
         #[inline]
         fn scale(mut self, factor: f64) -> Self {
             map_points(&mut self, |x| x * factor);
@@ -839,6 +822,9 @@ pub trait PolyArg<N>: sealed::PointInput {
     }
 
     #[doc(hidden)]
+    fn gengegenbauer(self, n: N, p: f64, q: f64, norm: f64) -> Self::Output;
+
+    #[doc(hidden)]
     fn eval_sh_legendre(self, n: N) -> Self::Output;
 
     fn eval_gegenbauer(self, n: N, alpha: f64) -> Self::Output;
@@ -1105,6 +1091,11 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     #[inline]
     fn eval_sh_jacobi(self, n: f64, a: f64, b: f64) -> Self {
         self.shifted_jacobi::<true>(n, a, b)
+    }
+
+    #[inline]
+    fn gengegenbauer(self, n: f64, p: f64, q: f64, norm: f64) -> Self {
+        gengegenbauer_point(self, n, p, q, norm)
     }
 
     #[inline]
@@ -1829,6 +1820,11 @@ impl PolyArg<i32> for f64 {
         eval_jacobi_l_real::<true>(n, alpha, beta, y, lo)
     }
 
+    #[inline]
+    fn gengegenbauer(self, n: i32, p: f64, q: f64, norm: f64) -> Self {
+        gengegenbauer_point(self, n, p, q, norm)
+    }
+
     /// Corresponds to `xsf::detail::eval_legendre_l`
     // Integer-degree P_n(x) by forward recurrence on the values p_k = P_k(x) and their
     // differences d_k = p_k - p_{k-1}:
@@ -2065,6 +2061,11 @@ impl<Z: sealed::RealPointInput> PolyArg<i32> for Z {
     }
 
     #[inline]
+    fn gengegenbauer(self, n: i32, p: f64, q: f64, norm: f64) -> Self::Output {
+        self.with_buffer(|points| map_points(points.as_mut(), |x| x.gengegenbauer(n, p, q, norm)))
+    }
+
+    #[inline]
     fn eval_sh_legendre(self, n: i32) -> Self::Output {
         self.with_buffer(|points| {
             map_points(points.as_mut(), |x| x * 2.0 - 1.0);
@@ -2220,8 +2221,16 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: PolyArg<N>>(
     } else {
         xsf_binom(top, nf)
     };
+    z.gengegenbauer(n, p, q, norm)
+}
+
+/// G_n^{(p,q)}(z) at a single point, given the normalization `norm`
+fn gengegenbauer_point<N, Z>(z: Z, n: N, p: f64, q: f64, norm: f64) -> Z
+where
+    Z: sealed::OrthoPolyArg + PolyArg<N, Output = Z>,
+{
     // The Jacobi error comparison precedes the rounding of this independent normalization.
-    z.shifted_jacobi::<false>(n, p - q, q - 1.0).div_by(norm)
+    z.shifted_jacobi::<false>(n, p - q, q - 1.0) / norm
 }
 
 /// Evaluate shifted Legendre polynomial $P_n^*$ at a point.
