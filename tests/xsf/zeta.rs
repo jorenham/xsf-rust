@@ -138,11 +138,17 @@ fn test_riemann_zeta_c64_moderate_imag() {
             (c64(3.0, 47.0), c64(1.045_054_169_248_156, -0.166_468_454_920_766_37)),
         ],
     );
-    // |zeta| is small here, so the condition number |z zeta'(z) / zeta(z)| is ~1e4
+    // |zeta| is small here, so the condition number |z zeta'(z) / zeta(z)| is ~1e4. At
+    // 0.5113 + 205.399i and its reflection, zeta nearly equals the pole term
+    // 51^(1 - z) / (z - 1) of the Euler-Maclaurin sum.
     xsref::assert_cases(
         xsf::riemann_zeta,
         1e-11,
-        &[(c64(0.5, 48.0), c64(-0.006_058_168_095_158_761, -0.005_369_758_200_077_69))],
+        &[
+            (c64(0.5, 48.0), c64(-0.006_058_168_095_158_761, -0.005_369_758_200_077_69)),
+            (c64(0.5113, 205.399), c64(0.006_752_103_844_721_618, 0.032_611_663_255_744_515)),
+            (c64(0.4887, 205.399), c64(-0.027_473_464_617_302_98, -0.021_101_266_906_732_72)),
+        ],
     );
 }
 
