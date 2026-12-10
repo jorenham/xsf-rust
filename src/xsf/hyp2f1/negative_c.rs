@@ -301,17 +301,20 @@ pub(super) fn check_forms([a, b, c]: [f64; 3], z: C64, (value, lossy): (C64, boo
     }
     let (ra, rb) = (difference_rounding(c, a), difference_rounding(c, b));
     let w = z / (z - 1.0);
-    let gauss_euler = [(a, b, z, 0.0, 0.0), (c - a, c - b, z, a + b - c, ra.max(rb))];
-    let pfaff = [(a, c - b, w, a, rb), (b, c - a, w, b, ra)];
+    let gauss = || (a, b, z, 0.0, 0.0);
+    let euler = || (c - a, c - b, z, a + b - c, ra.max(rb));
+    let pfaff_a = || (a, c - b, w, a, rb);
+    let pfaff_b = || (b, c - a, w, b, ra);
     // Try the faster converging argument first.
-    let forms = if w.norm_sqr() < z.norm_sqr() {
-        [pfaff, gauss_euler]
+    let forms: [&dyn Fn() -> (f64, f64, C64, f64, f64); 4] = if w.norm_sqr() < z.norm_sqr() {
+        [&pfaff_a, &pfaff_b, &gauss, &euler]
     } else {
-        [gauss_euler, pfaff]
+        [&gauss, &euler, &pfaff_a, &pfaff_b]
     };
     // The first form within `CONTINUED_ROUNDOFF`, else the least lossy one
     let mut best: Option<Estimate> = None;
-    for (p, q, x, e, rounding) in forms.into_iter().flatten() {
+    for args in forms {
+        let (p, q, x, e, rounding) = args();
         let Some(form) = gauss_form([p, q, c], z, x, e, rounding) else {
             continue;
         };

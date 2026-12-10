@@ -132,7 +132,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     let a_neg_int = is_neg_int(a);
     let b_neg_int = is_neg_int(b);
     let c_non_pos_int = is_nonpos_int(c);
-    // As in mpmath, accept a lower pole only if an upper parameter terminates first [4].
+    // As in mpmath, accept a lower pole only if an upper parameter terminates at or before it [4].
     if c_non_pos_int && !((a_neg_int && c <= a) || (b_neg_int && c <= b)) {
         return C64::INFINITY;
     }

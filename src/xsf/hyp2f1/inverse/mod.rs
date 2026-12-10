@@ -227,8 +227,8 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     let w = 1.0 - z;
     let retried = near_one::retry_near_balance(params, w, sum, series.cancellation, z.re > 1.0);
     let value = retried.value;
-    if let Some(check) = inverse_offset_check(params, w, value, kept, unpaired, &end) {
-        // Unlike in xsf, prefer the 1 - z check when it has the smaller estimated error.
+    let lip = on_cut_lip(w);
+    if let Some(check) = inverse_offset_check(params, w, lip, value, kept, unpaired, &end) {
         let retained = if kept_unpaired {
             match end {
                 SumEnd::Early(early) => Estimate::from(early).error,
@@ -238,7 +238,7 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
             sum.error
         };
         let retained = (value == sum.value).then_some(retained);
-        let (chosen, errors) = select_connection(check, value, on_cut_lip(w), retained);
+        let (chosen, errors) = select_connection(check, value, lip, retained);
         return checks.select_parts(chosen, errors, false);
     }
     // Unlike in xsf, retry Taylor continuation (DLMF 15.10.1) with more terms when the retained
@@ -287,13 +287,13 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
 fn inverse_offset_check(
     params @ [a, b, c]: [f64; 3],
     w: C64,
+    lip: bool,
     value: C64,
     kept: Cancelled,
     unpaired: Cancelled,
     end: &SumEnd,
 ) -> Option<(Estimate, [f64; 2])> {
     let exhausted = matches!(end, SumEnd::Exhausted);
-    let lip = on_cut_lip(w);
     let kept_value = value == kept.value;
     if !((exhausted || lip || (kept.is_lossy() && kept_value)) && w.norm() < 1.0) {
         return None;
@@ -313,6 +313,7 @@ fn select_connection(
     lip: bool,
     retained: Option<f64>,
 ) -> (C64, C64) {
+    // Unlike in xsf, prefer the 1 - z check when it has the smaller estimated error.
     let smaller = |error| retained.is_some_and(|bound| error < bound);
     let chosen = if !check.value.is_finite() || (!lip && smaller(check.error)) {
         check.value

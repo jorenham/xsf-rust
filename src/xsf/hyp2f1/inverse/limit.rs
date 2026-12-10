@@ -63,23 +63,6 @@ fn hyp2f1_transform2_limit_series_cminus_a_int_generator(
     let mut factor = scaled_factor.map_or(C64::ONE, |scale| scale.mantissa);
     let mut k = 0.0;
     move || {
-        if k == n {
-            // The Pochhammer zero cancels the digamma pole:
-            // ψ(-j+ε)/Γ(-j+ε) tends to (-1)^(j+1) j!. Only the differences
-            // a-b and c-a must be integral.
-            let f = if let Some(scale) = scaled_factor {
-                // Unlike in xsf, include the gamma prefactor relative to the scale.
-                let gammas = gamma_ratio([c.into()], [a.into(), (c - b).into()]);
-                (-1.0_f64).powf(m + n)
-                    * crate::binom(c - 1.0, b - 1.0)
-                    * poch(c - a + 1.0, m - 1.0)
-                    * ldexp_sat(gammas.mantissa.re, gammas.exponent - scale.exponent)
-            } else {
-                // (-1)^n (a)_n / (n n!) = (-1)^n binom(c-1, n) / n, since m = 0 and c = a + n.
-                neg_one_pow(n) * crate::binom(c - 1.0, n) / n
-            };
-            factor = f / z.powf(k);
-        }
         let (term, upper) = if k < n {
             let term = (d1 + d2 - d3 - d4 + log_neg_z) * factor;
             d1 += 1.0 / (1.0 + k); // d1 = digamma(1 + k)
@@ -88,6 +71,23 @@ fn hyp2f1_transform2_limit_series_cminus_a_int_generator(
             d4 -= 1.0 / (n - k - 1.0); // d4 = digamma(c - a - k)
             (term, 1.0 - c + b + m + k)
         } else {
+            if k == n {
+                // The Pochhammer zero cancels the digamma pole:
+                // ψ(-j+ε)/Γ(-j+ε) tends to (-1)^(j+1) j!. Only the differences
+                // a-b and c-a must be integral.
+                let f = if let Some(scale) = scaled_factor {
+                    // Unlike in xsf, include the gamma prefactor relative to the scale.
+                    let gammas = gamma_ratio([c.into()], [a.into(), (c - b).into()]);
+                    (-1.0_f64).powf(m + n)
+                        * crate::binom(c - 1.0, b - 1.0)
+                        * poch(c - a + 1.0, m - 1.0)
+                        * ldexp_sat(gammas.mantissa.re, gammas.exponent - scale.exponent)
+                } else {
+                    // (-1)^n (a)_n / (n n!) = (-1)^n binom(c-1, n) / n, since m = 0 and c = a + n.
+                    neg_one_pow(n) * crate::binom(c - 1.0, n) / n
+                };
+                factor = f / z.powf(k);
+            }
             (factor, k + a - c + 1.0)
         };
         let f = (b + m + k) * upper / ((k + 1.0) * (m + k + 1.0));
