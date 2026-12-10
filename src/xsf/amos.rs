@@ -4807,6 +4807,7 @@ fn seri(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
 }
 
 fn s1s2(zr: C64, s1: &mut C64, s2: &mut C64, iuf: &mut i32) -> i32 {
+    // Original AMOS prologue:
     //***BEGIN PROLOGUE  ZS1S2
     //***REFER TO  ZBESK,ZAIRY
     //
