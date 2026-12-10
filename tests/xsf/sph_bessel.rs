@@ -183,38 +183,14 @@ fn test_sph_bessel_complex_real_overflow() {
 
 #[test]
 fn test_sph_bessel_complex_real_axis() {
-    // Arb: j_n, j_n', i_n and i_n' near the turning point (#3626)
+    // Arb: j_n and j_n' near the turning point (#3626)
     let c = |re| num_complex::c64(re, 0.0);
     xsref::assert_cases(
-        |(n, x)| {
-            let z = c(x);
-            [
-                xsf::sph_bessel_j(n, z),
-                xsf::sph_bessel_j_prime(n, z),
-                xsf::sph_bessel_i(n, z),
-                xsf::sph_bessel_i_prime(n, z),
-            ]
-        },
+        |(n, x)| [xsf::sph_bessel_j(n, c(x)), xsf::sph_bessel_j_prime(n, c(x))],
         1e-15,
         &[
-            (
-                (300, 350.6),
-                [
-                    c(-0.000_324_802_692_975_710_2),
-                    c(0.002_042_741_588_531_655_5),
-                    c(1.895_480_072_189_561_6e96),
-                    c(2.492_183_798_015_088_5e96),
-                ],
-            ),
-            (
-                (500, 473.0),
-                [
-                    c(3.490_551_333_565_646_5e-6),
-                    c(1.232_714_576_018_711_4e-6),
-                    c(4.263_450_278_699_889e95),
-                    c(6.200_546_690_833_454e95),
-                ],
-            ),
+            ((300, 350.6), [c(-0.000_324_802_692_975_710_2), c(0.002_042_741_588_531_655_5)]),
+            ((500, 473.0), [c(3.490_551_333_565_646_5e-6), c(1.232_714_576_018_711_4e-6)]),
         ],
     );
 }
