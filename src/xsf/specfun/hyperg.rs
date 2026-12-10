@@ -693,7 +693,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         // for m = INT_MAX (a = -(2^31 - 1)) `m + 1` overflows (UB), and g++ -O2 then also runs
         // ~2^31 iterations (i.e. treats it as `k <= m`), giving NaN.
         let m = int_x86(-a);
-        if b < 0.0 && (2..=CCHG_TRIAL_TERMS).contains(&m) {
+        // Unlike in xsf, check the sum for real z of any degree.
+        if b < 0.0 && m >= 2 && (m <= CCHG_TRIAL_TERMS || z.im == 0.0) {
             let well_conditioned = b <= a && {
                 let y = z.im.abs();
                 // The sector width is at most 8/3, including the same-quadrant quadratics.
@@ -712,7 +713,20 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 _ => {},
             }
         }
-        chg = cchg_terminating::<false>(a, b, z, m).0;
+        // Unlike in xsf, for b > 0, m > 3 and m |z|_inf > b (n x > b in the real `hyp1f1`) use
+        // the Laguerre recurrence of `chgm_poly`, unless the terms c_j (-z)^j, c_j > 0, have
+        // phases within m |ph(-z)| <= m |Im z| / -Re z <= 1, where their sum doesn't cancel. Up
+        // to cubics, the sum is accurate away from the roots. The scaled recurrence overflows
+        // only for |z| above about 2^512.
+        let m_f = f64::from(m);
+        let recurrence =
+            (b > 0.0 && m > 3 && m_f * z.linf_norm() > b && !(m_f * z.im.abs() <= -z.re))
+                .then(|| laguerre_poly(m, b, z))
+                .filter(|(p, _)| p.is_finite());
+        chg = match recurrence {
+            Some((p, e)) => c64(ldexp_f64(p.re, -e), ldexp_f64(p.im, -e)),
+            None => cchg_terminating::<false>(a, b, z, m).0,
+        };
     } else {
         let (original_a, original_z) = (a, z);
         let mut neg_b_series = None;
@@ -1111,14 +1125,21 @@ fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
     let (sum, mass) = cchg_terminating::<true>(a, b, z, degree);
     // Cancel (8m + 4)u from the mass-based estimate and the budget 2^7 * (8m + 4)u * |sum|_inf.
     // Unlike in xsf, retry sums that exceed the roundoff budget.
-    if (!mass.is_finite() || mass > CCHG_CANCELLATION_LIMIT * sum.linf_norm())
-        && let Some((checked, err)) = cchg_pole_poly_dd(a, b, z, degree)
-        // A gap above 4 * err exceeds twice the Euclidean error bound.
-        && (!sum.is_finite()
-            || (err < (8.0 * f64::from(degree) + 4.0) * MACHEP * mass
-                && (checked - sum).linf_norm() > 4.0 * err))
+    if mass.is_finite() && mass <= CCHG_CANCELLATION_LIMIT * sum.linf_norm() {
+        return sum;
+    }
+    let checked = cchg_pole_poly_dd(a, b, z, degree);
+    let accurate = |err| err < (8.0 * f64::from(degree) + 4.0) * MACHEP * mass;
+    // A gap above 4 * err exceeds twice the Euclidean error bound.
+    if let Some((checked, err)) = checked
+        && (!sum.is_finite() || (accurate(err) && (checked - sum).linf_norm() > 4.0 * err))
     {
         return checked;
+    }
+    // Unlike in xsf, evaluate real z with the real `hyp1f1` unless the double-double sum is
+    // accurate.
+    if z.im == 0.0 && !checked.is_some_and(|(_, err)| accurate(err)) {
+        return c64(hyp1f1(a, b, z.re), 0.0);
     }
     sum
 }
@@ -1590,6 +1611,10 @@ trait Term: Copy + Default + Mul<f64, Output = Self> {
     /// the relative precision `2 u` of the error bound
     const EPS: f64;
     fn norm(self) -> f64;
+    /// `norm` within a factor of 2, possibly cheaper
+    fn rough_norm(self) -> f64 {
+        self.norm()
+    }
     /// Whether `term_norm > EPS * self.norm()` surely holds, by a test cheaper than the norm.
     fn surely_unconverged(self, _term_norm: f64) -> bool {
         false
@@ -1624,6 +1649,9 @@ impl Term for C64 {
     const EPS: f64 = f64::EPSILON;
     fn norm(self) -> f64 {
         C64::norm(self)
+    }
+    fn rough_norm(self) -> f64 {
+        self.linf_norm()
     }
     fn surely_unconverged(self, term_norm: f64) -> bool {
         // The Euclidean norm is at most √2 times the largest component.
@@ -2014,7 +2042,7 @@ pub(crate) fn hyp1f1_small_b(a: f64, b: f64, z: C64, hg: C64) -> C64 {
 
 #[inline]
 fn chgm_poly_rescale<T: Term>(p: &mut T, d: &mut T, e: &mut i32) -> f64 {
-    let max = p.norm().max(d.norm());
+    let max = p.rough_norm().max(d.rough_norm());
     let (shift, scale) = if max < 1.0 / SCALE {
         (LOG2_SCALE, SCALE)
     } else if max > SCALE {
