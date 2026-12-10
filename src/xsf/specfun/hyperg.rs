@@ -1178,7 +1178,7 @@ fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
     let better = if mass.is_finite() {
         CCHG_CANCELLATION_LIMIT * cond <= ldexp_f64(mass, e)
     } else {
-        // Without a finite sum, reject only |z M'(z) / M(z)| >= 1/eps.
+        // Without a finite sum, reject only |z M'(z) / M(z)| > 1/eps.
         cond * f64::EPSILON <= p.norm()
     };
     if p.is_finite() && better {
