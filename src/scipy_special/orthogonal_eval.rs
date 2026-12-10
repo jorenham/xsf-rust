@@ -1702,13 +1702,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     // binom(n + β, l) / binom(n, l) ((x - 1) / 2)^l P_m^{(l, β)} with m = n - l. For
     // such a beta, reflect (DLMF Table 18.6.1).
     let int_in_range = |t: f64| t.fract() == 0.0 && (-f64::from(n)..=-1.0).contains(&t);
-    // For α > -1, `ratio` bounds the term ratios of the 2F1 of DLMF 18.5.7; at most 1/4, they
-    // limit the cancellation of its sum to a factor 2.
-    let ratio = f64::from(n)
-        * (0.5 * (1.0 - x)).abs()
-        * ((f64::from(n) + alpha + beta + 1.0) / (alpha + 1.0))
-            .abs()
-            .max(1.0);
+    let reflect = || neg_one_pow(n) * (-x).eval_jacobi(n, beta, alpha);
     let f = if int_in_range(alpha) {
         let (l, m) = (-alpha as i32, n + alpha as i32);
         let c = jacobi_endpoint_ratio(n, l, beta);
@@ -1719,9 +1713,23 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
             x.eval_jacobi(m, -alpha, beta)
         };
         c * (0.5 * (x - 1.0)).powi(l) * p_m
-    } else if int_in_range(beta) || (alpha > -1.0 && beta.fract() != 0.0 && ratio > 0.25) {
-        // Unlike in xsf, also reflect a non-integer β < -1 < α unless the 2F1 is well conditioned.
-        neg_one_pow(n) * (-x).eval_jacobi(n, beta, alpha)
+    } else if int_in_range(beta) {
+        reflect()
+    } else if alpha > -1.0 && beta.fract() != 0.0 {
+        // Unlike in xsf, reflect a noninteger β < -1 < α unless the term-ratio bound of the
+        // 2F1 of DLMF 18.5.7 is at most 1/4, which limits the cancellation of its sum to a
+        // factor 2.
+        let n = f64::from(n);
+        let w = 0.5 * (1.0 - x);
+        let c = alpha + 1.0;
+        if n * w.abs() * ((n + alpha + beta + 1.0).abs() / c).max(1.0) <= 0.25 {
+            // Unlike in xsf, form n + α + β + 1 without cancellation, and use the endpoint
+            // binomial.
+            let b = (Dd::new(n + 1.0) + beta + alpha).hi;
+            jacobi_endpoint_binom(n, alpha) * crate::hyp2f1(-n, b, c, w)
+        } else {
+            reflect()
+        }
     } else if is_int_alpha_below_n(f64::from(n), alpha) {
         // Unlike in xsf, where the binomial is NaN for an integer α < -n, use the checked product
         // of `jacobi_alpha_below_n`, unless a recurrence is within its error bound.
