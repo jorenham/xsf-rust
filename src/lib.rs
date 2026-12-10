@@ -111,41 +111,27 @@
 //!
 //! # Continuous distributions
 //!
-//! ## Beta
+//! The inverse functions solve for the random variable, or for the parameter in parentheses.
 //!
-//! | Function    | Description                                                  |
-//! | ----------- | ------------------------------------------------------------ |
-//! | [`btdtria`] | Inverse of [`betainc(a, b, x)`](betainc) with respect to `a` |
-//! | [`btdtrib`] | Inverse of [`betainc(a, b, x)`](betainc) with respect to `b` |
+//! | Distribution          | CDF                   | SF         | Inverse               | Inverse w.r.t. a parameter                                               |
+//! | --------------------- | --------------------- | ---------- | --------------------- | ------------------------------------------------------------------------ |
+//! | Beta                  | see [`betainc`]       |            |                       | [`btdtria`] (`a`)<br>[`btdtrib`] (`b`)                                   |
+//! | F                     | [`fdtr`]              | [`fdtrc`]  | [`fdtri`]             | [`fdtridfd`] (`dfd`)                                                     |
+//! | Noncentral F          | [`ncfdtr`]            |            | [`ncfdtri`]           | [`ncfdtridfd`] (`dfd`)<br>[`ncfdtridfn`] (`dfn`)<br>[`ncfdtrinc`] (`nc`) |
+//! | Gamma                 | [`gdtr`]              | [`gdtrc`]  | [`gdtrix`]            | [`gdtria`] (`a`)<br>[`gdtrib`] (`b`)                                     |
+//! | Noncentral t          | [`nctdtr`]            |            | [`nctdtrit`]          | [`nctdtridf`] (`df`)<br>[`nctdtrinc`] (`nc`)                             |
+//! | Normal                | [`ndtr`]              |            | [`ndtri`]             | [`nrdtrimn`] (`mean`)<br>[`nrdtrisd`] (`std`)                            |
+//! | Normal, logarithm     | [`log_ndtr`], log CDF |            | [`ndtri_exp`]         |                                                                          |
+//! | Student's t           | [`stdtr`]             |            | [`stdtri`]            | [`stdtridf`] (`nu`)                                                      |
+//! | Chi square            | [`chdtr`]             | [`chdtrc`] | [`chdtri`], of the SF | [`chdtriv`] (`v`)                                                        |
+//! | Noncentral chi square | [`chndtr`]            |            | [`chndtri`]           | [`chndtridf`] (`df`)<br>[`chndtrinc`] (`nc`)                             |
+//! | Tukey-Lambda          | [`tukeylambdacdf`]    |            |                       |                                                                          |
+//! | Von Mises             | [`von_mises_cdf`]     |            |                       |                                                                          |
+//! | Raised cosine         | [`cosine_cdf`]        |            | [`cosine_invcdf`]     |                                                                          |
 //!
-//! ## F
-//!
-//! | Function     | Description                                            |
-//! | ------------ | ------------------------------------------------------ |
-//! | [`fdtr`]     | Cumulative distribution function                       |
-//! | [`fdtrc`]    | Complement of [`fdtr`]                                 |
-//! | [`fdtri`]    | Inverse of [`fdtr`]                                    |
-//! | [`fdtridfd`] | Inverse of [`fdtr`] with respect to `dfd`              |
-//!
-//! ## Noncentral F
-//!
-//! | Function       | Description                              |
-//! | -------------- | ---------------------------------------- |
-//! | [`ncfdtr`]     | Cumulative distribution function         |
-//! | [`ncfdtri`]    | Inverse of the CDF with respect to `f`   |
-//! | [`ncfdtridfd`] | Inverse of the CDF with respect to `dfd` |
-//! | [`ncfdtridfn`] | Inverse of the CDF with respect to `dfn` |
-//! | [`ncfdtrinc`]  | Inverse of the CDF with respect to `nc`  |
-//!
-//! ## Gamma
-//!
-//! | Function   | Description                                            |
-//! | ---------- | ------------------------------------------------------ |
-//! | [`gdtr`]   | Cumulative distribution function                       |
-//! | [`gdtrc`]  | Complement of [`gdtr`]                                 |
-//! | [`gdtria`] | Inverse of [`gdtr(a, b, x)`](gdtr) with respect to `a` |
-//! | [`gdtrib`] | Inverse of [`gdtr(a, b, x)`](gdtr) with respect to `b` |
-//! | [`gdtrix`] | Inverse of [`gdtr(a, b, x)`](gdtr) with respect to `x` |
+//! | Function    | Description       |
+//! | ----------- | ----------------- |
+//! | [`owens_t`] | Owen's T function |
 //!
 //! ## Generalized hyperbolic
 //!
@@ -160,53 +146,6 @@
 //! | ---------------------- | -------------------------------- |
 //! | [`geninvgauss_pdf`]    | Probability density function     |
 //! | [`geninvgauss_logpdf`] | Logarithm of [`geninvgauss_pdf`] |
-//!
-//! ## Noncentral t
-//!
-//! | Function      | Description                             |
-//! | ------------- | --------------------------------------- |
-//! | [`nctdtr`]    | Cumulative distribution function        |
-//! | [`nctdtridf`] | Inverse of the CDF with respect to `df` |
-//! | [`nctdtrinc`] | Inverse of the CDF with respect to `nc` |
-//! | [`nctdtrit`]  | Inverse of the CDF with respect to `t`  |
-//!
-//! ## Normal
-//!
-//! | Function      | Description                      |
-//! | ------------- | -------------------------------- |
-//! | [`ndtr`]      | Cumulative distribution function |
-//! | [`ndtri`]     | Inverse of [`ndtr`]              |
-//! | [`log_ndtr`]  | Logarithm of [`ndtr`]            |
-//! | [`ndtri_exp`] | Inverse of [`log_ndtr`]          |
-//! | [`nrdtrimn`]  | Mean, given `p`, `std`, and `x`  |
-//! | [`nrdtrisd`]  | Std, given `mean`, `p`, and `x`  |
-//! | [`owens_t`]   | Owen's T function                |
-//!
-//! ## Student's t
-//!
-//! | Function     | Description                                             |
-//! | ------------ | ------------------------------------------------------- |
-//! | [`stdtr`]    | Cumulative distribution function                        |
-//! | [`stdtri`]   | Inverse of [`stdtr`]                                    |
-//! | [`stdtridf`] | Inverse of [`stdtr(nu, x)`](stdtr) with respect to `nu` |
-//!
-//! ## Chi square
-//!
-//! | Function    | Description                                           |
-//! | ----------- | ----------------------------------------------------- |
-//! | [`chdtr`]   | Cumulative distribution function                      |
-//! | [`chdtrc`]  | Complement of [`chdtr`]                               |
-//! | [`chdtri`]  | Inverse of [`chdtrc`]                                 |
-//! | [`chdtriv`] | Inverse of [`chdtr(v, x)`](chdtr) with respect to `v` |
-//!
-//! ## Noncentral chi square
-//!
-//! | Function      | Description                                |
-//! | ------------- | ------------------------------------------ |
-//! | [`chndtr`]    | Cumulative distribution function           |
-//! | [`chndtri`]   | Inverse of [`chndtr`] with respect to `x`  |
-//! | [`chndtridf`] | Inverse of [`chndtr`] with respect to `df` |
-//! | [`chndtrinc`] | Inverse of [`chndtr`] with respect to `nc` |
 //!
 //! ## Multivariate normal
 //!
@@ -223,25 +162,6 @@
 //! | [`bivariate_t_cdf`]    | CDF of the standard bivariate Student t distribution   |
 //! | [`trivariate_t_cdf`]   | CDF of the standard trivariate Student t distribution  |
 //! | [`multivariate_t_cdf`] | Rectangular probability of a centered Student t vector |
-//!
-//! ## Tukey-Lambda
-//!
-//! | Function           | Description                                   |
-//! | ------------------ | --------------------------------------------- |
-//! | [`tukeylambdacdf`] | Tukey-Lambda cumulative distribution function |
-//!
-//! ## Von Mises
-//!
-//! | Function          | Description                                |
-//! | ----------------- | ------------------------------------------ |
-//! | [`von_mises_cdf`] | Von Mises cumulative distribution function |
-//!
-//! ## Raised cosine
-//!
-//! | Function          | Description                                    |
-//! | ----------------- | ---------------------------------------------- |
-//! | [`cosine_cdf`]    | Raised cosine cumulative distribution function |
-//! | [`cosine_invcdf`] | Inverse of [`cosine_cdf`]                      |
 //!
 //! # Discrete distributions
 //!
