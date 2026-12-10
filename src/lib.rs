@@ -22,23 +22,18 @@
 //!
 //! # Elliptic functions and integrals
 //!
-//! | Function         | Description                                                 |
-//! | ---------------- | ----------------------------------------------------------- |
-//! | [`jacobi_theta`] | Jacobi theta functions of the nome $q$                      |
-//! | [`ellipj`]       | Jacobian elliptic functions                                 |
-//! | [`ellipk`]       | Complete elliptic integral of the first kind                |
-//! | [`ellipkm1`]     | Complete elliptic integral of the first kind around $m = 1$ |
-//! | [`ellipkinc`]    | Incomplete elliptic integral of the first kind              |
-//! | [`ellipe`]       | Complete elliptic integral of the second kind               |
-//! | [`ellipeinc`]    | Incomplete elliptic integral of the second kind             |
-//! | [`ellippi`]      | Complete elliptic integral of the third kind                |
-//! | [`ellippiinc`]   | Incomplete elliptic integral of the third kind              |
-//! | [`ellipcel`]     | Bulirsch's general complete elliptic integral               |
-//! | [`elliprc`]      | Degenerate symmetric elliptic integral                      |
-//! | [`elliprd`]      | Symmetric elliptic integral of the second kind              |
-//! | [`elliprf`]      | Completely-symmetric elliptic integral of the first kind    |
-//! | [`elliprg`]      | Completely-symmetric elliptic integral of the second kind   |
-//! | [`elliprj`]      | Symmetric elliptic integral of the third kind               |
+//! | Elliptic integral | 1st kind                                   | 2nd kind                                   | 3rd kind       |
+//! | ----------------- | ------------------------------------------ | ------------------------------------------ | -------------- |
+//! | Complete          | [`ellipk`]<br>[`ellipkm1`], around $m = 1$ | [`ellipe`]                                 | [`ellippi`]    |
+//! | Incomplete        | [`ellipkinc`]                              | [`ellipeinc`]                              | [`ellippiinc`] |
+//! | Carlson symmetric | [`elliprf`]                                | [`elliprg`]<br>[`elliprd`], $R_J(x,y,z,z)$ | [`elliprj`]    |
+//!
+//! | Function         | Description                                           |
+//! | ---------------- | ----------------------------------------------------- |
+//! | [`ellipj`]       | Jacobian elliptic functions                           |
+//! | [`jacobi_theta`] | Jacobi theta functions of the nome $q$                |
+//! | [`ellipcel`]     | Bulirsch's general complete elliptic integral         |
+//! | [`elliprc`]      | Carlson's degenerate integral $R_C(x,y) = R_F(x,y,y)$ |
 //!
 //! # Ellipsoidal harmonics
 //!
