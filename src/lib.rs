@@ -596,17 +596,13 @@
 //!
 //! # Kelvin functions
 //!
-//! | Function   | Zeros            | Description                         |
-//! | ---------- | ---------------- | ----------------------------------- |
-//! | [`kelvin`] | [`kelvin_zeros`] | Kelvin functions as complex numbers |
-//! | [`ber`]    | [`ber_zeros`]    | Kelvin function $\ber(x)$           |
-//! | [`berp`]   | [`berp_zeros`]   | Derivative of [`ber`], $\ber\'(x)$  |
-//! | [`bei`]    | [`bei_zeros`]    | Kelvin function $\bei(x)$           |
-//! | [`beip`]   | [`beip_zeros`]   | Derivative of [`bei`], $\bei\'(x)$  |
-//! | [`ker`]    | [`ker_zeros`]    | Kelvin function $\ker(x)$           |
-//! | [`kerp`]   | [`kerp_zeros`]   | Derivative of [`ker`], $\ker\'(x)$  |
-//! | [`kei`]    | [`kei_zeros`]    | Kelvin function $\kei(x)$           |
-//! | [`keip`]   | [`keip_zeros`]   | Derivative of [`kei`], $\kei\'(x)$  |
+//! | Kelvin function | Function                                         | Derivative | Zeros                                                          | Zeros of derivative |
+//! | --------------- | ------------------------------------------------ | ---------- | -------------------------------------------------------------- | ------------------- |
+//! | All             | [`kelvin`], as complex numbers, with derivatives |            | [`kelvin_zeros`], zeros of all functions and their derivatives |                     |
+//! | $\ber(x)$       | [`ber`]                                          | [`berp`]   | [`ber_zeros`]                                                  | [`berp_zeros`]      |
+//! | $\bei(x)$       | [`bei`]                                          | [`beip`]   | [`bei_zeros`]                                                  | [`beip_zeros`]      |
+//! | $\ker(x)$       | [`ker`]                                          | [`kerp`]   | [`ker_zeros`]                                                  | [`kerp_zeros`]      |
+//! | $\kei(x)$       | [`kei`]                                          | [`keip`]   | [`kei_zeros`]                                                  | [`keip_zeros`]      |
 //!
 //! # Combinatorics
 //!
