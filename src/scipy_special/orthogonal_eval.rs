@@ -2271,6 +2271,57 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
         return Z::ZERO;
     }
 
+    // Unlike in xsf, take the limit at c = α + 1/2 = 1 - h for integers h >= 1, where the 2F1 has
+    // poles. The regularized 2F1 (DLMF 15.2.2) contributes F_n = binom(2h, h) w^h 2F1(h - n,
+    // n - h + 1; h + 1; w) with w = (1 - z) / 2, which is C_n unless n is an integer in [0, 2h),
+    // where it is C_n + C_{2h-1-n}. Euler's form (DLMF 15.8.1) is the polynomial for n >= 2h. The
+    // recurrences give C_k for integers 1 <= k < 2h, where they divide by k + 2α != 0.
+    if alpha.fract() == -0.5 && !z.is_nan() {
+        let h = 0.5 - alpha;
+        let int_n = n.fract() == 0.0;
+        // Unlike in xsf, use C_n(z) = (-1)^n C_n(-z) (DLMF Table 18.6.1) for Re z < 0, where the
+        // 2F1 in w loses accuracy
+        if int_n && n >= 0.0 && z.re() < 0.0 {
+            return crate::utils::neg_if_odd(n, gegenbauer_from_hyp2f1(n, alpha, -z));
+        }
+        let origin = z.norm() < ORIGIN_RADIUS;
+        let low = |k: i64| match k {
+            ..0 => Z::ZERO,
+            0 => Z::one(),
+            // Unlike in xsf, bound the cost, keeping the zeros of odd degrees at the origin
+            // (DLMF Table 18.6.1).
+            _ if k % 2 == 1 && z.norm() == 0.0 => Z::ZERO,
+            _ if k as f64 > MAX_RECURRENCE_DEGREE => Z::ZERO * f64::NAN,
+            _ => {
+                let p = if origin {
+                    gegenbauer_hyp2f1_origin(k as i32, alpha, z.clone())
+                } else {
+                    gegenbauer_hyp2f1_l(k, alpha, z.clone())
+                };
+                p * crate::binom(k as f64 + 2.0 * alpha - 1.0, k as f64)
+            },
+        };
+        if int_n && (n < h || (n < 2.0 * h && origin)) {
+            return low(n as i64);
+        }
+        // binom(2h, h) = binom(h - 1/2, h) 4^h (DLMF 5.5.5), and the power of u = 4w (or
+        // 4w (1 - w)) in two halves, the first times the binomial, as g can be large where the
+        // power underflows
+        let (u, g) = if int_n && n >= 2.0 * h {
+            let g = z
+                .clone()
+                .hyp2f1_sh(n - 2.0 * h, n + 1.0, h + 1.0, 2.0 * h + 1.0, true);
+            ((Z::one() - z.clone()) * (z.clone() + 1.0), g)
+        } else {
+            let g = z.clone().hyp2f1_sh(n - h, n - h + 1.0, h + 1.0, 1.0, false);
+            ((Z::one() - z.clone()) * 2.0, g)
+        };
+        let half = num_traits::pow(u.clone(), h as usize / 2) * crate::binom(h - 0.5, h);
+        let f = g * half * num_traits::pow(u, h as usize - h as usize / 2);
+        let reflected = (2.0 * h - 1.0 - n) as i64;
+        return if int_n { f - low(reflected) } else { f };
+    }
+
     let alpha2 = 2.0 * alpha;
     let b = n + alpha2;
     let c = alpha + 0.5;
@@ -2411,8 +2462,9 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
         return sign * gegenbauer_near_minus_half(n, alpha, x);
     }
     // Unlike in xsf, use the 2F1 for α < -1/2 unless it is NaN, as the recurrence denominators
-    // k + 2α start negative there and can amplify rounding errors.
-    if alpha < -0.5 {
+    // k + 2α start negative there and can amplify rounding errors, and for α = -1/2, where the
+    // first is zero.
+    if alpha <= -0.5 {
         let y = gegenbauer_from_hyp2f1(n as f64, alpha, x);
         if !y.is_nan() {
             return sign * y;
@@ -2479,7 +2531,8 @@ fn gegenbauer_coefficients(k: f64, alpha: f64) -> (f64, f64) {
 }
 
 /// `gegenbauer_hyp2f1_l` by the three-term recurrence (DLMF 18.9.1) of the normalized values
-/// `g_k = C_k^(alpha)(x) / binom(k + 2 alpha - 1, k)`, for `n >= 1` and `alpha > -1/2`:
+/// `g_k = C_k^(alpha)(x) / binom(k + 2 alpha - 1, k)`, for `n >= 1` and `k + 2 alpha != 0` at
+/// `1 <= k < n`:
 ///   (k + 2 alpha) g_{k+1} = 2 (k + alpha) x g_k - k g_{k-1},  g_0 = 1,  g_1 = x
 fn gegenbauer_hyp2f1_origin<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> Z {
     let (mut g0, mut g1) = (Z::ZERO + 1.0, x.clone());
@@ -2512,7 +2565,8 @@ fn gegenbauer_hyp2f1_origin<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -
 /// $$
 ///
 /// When $n$ is an integer the result is a polynomial of degree $n$.
-/// See [DLMF 18.5.9](https://dlmf.nist.gov/18.5.E9).
+/// See [DLMF 18.5.9](https://dlmf.nist.gov/18.5.E9). At $\alpha = -{1 \over 2}, -{3 \over 2},
+/// \ldots$, it is the limit in $\alpha$.
 ///
 /// # See also
 /// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha, \beta)}$
