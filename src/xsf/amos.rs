@@ -5881,9 +5881,9 @@ fn unik(
     }
 }
 
-// Unlike in xsf, expose the Debye K prefactor and exponent (DLMF 10.41.4)
+// Unlike in xsf, expose the Debye I or K prefactor and the K exponent (DLMF 10.41.3-4)
 // before applying the scaling.
-pub(super) fn k_debye_parts(v: f64, w: C64) -> Option<(C64, C64)> {
+pub(super) fn debye_parts(v: f64, w: C64, ikflg: i32) -> Option<(C64, C64)> {
     let tol = MACH.0;
     // Use the same sector as unk1.
     if w.re <= 0.0 || w.im.abs() > w.re * 1.7321 {
@@ -5893,7 +5893,7 @@ pub(super) fn k_debye_parts(v: f64, w: C64) -> Option<(C64, C64)> {
     unik(
         w,
         v,
-        2,
+        ikflg,
         0,
         tol,
         &mut 0,
