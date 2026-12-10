@@ -293,8 +293,10 @@ fn gamma_pow(v: f64, arg: f64, j: f64) -> f64 {
 /// the error of its 11 terms (measured: up to ~1000 eps) is about that of the Bessel functions.
 fn debye_is_accurate(v: f64, z: f64) -> bool {
     let v1 = (v - 1.0).abs();
-    // (`z / v1` first, as `4 z` or `v1^2` can overflow)
-    let p2 = 1.0 + 4.0 * (z.min(0.0) / v1) / v1;
+    let z = z.min(0.0);
+    let q = 4.0 * z / (v1 * v1);
+    // (where `4 z` and `v1^2` overflow)
+    let p2 = 1.0 + if q.is_nan() { 4.0 * (z / v1) / v1 } else { q };
     v1 > DEBYE_MIN_V1 && v1 * p2 * p2.sqrt() > 9.0 * (1.0 + v1.ln())
 }
 
@@ -482,7 +484,10 @@ fn hyp0f1_cmplx(v: f64, z: C64) -> C64 {
         let x = 2.0 * arg;
         // Unlike in xsf, use the real path on the negative real axis for the reduced-phase
         // expansion, and for large `v`, where the complex AMOS `J` loses ~|x| eps in its phase.
-        if z.is_real() && (use_hankel(v, z.re, x.re) || (z.re < 0.0 && v - 1.0 > DEBYE_MIN_V1)) {
+        if z.is_real()
+            && (use_hankel(v, z.re, x.re)
+                || ((f64::MIN..0.0).contains(&z.re) && v - 1.0 > DEBYE_MIN_V1))
+        {
             return hyp0f1_real(v, z.re).into();
         }
         let r_v = bessel(v, x);
@@ -511,8 +516,7 @@ fn hyp0f1_cmplx(v: f64, z: C64) -> C64 {
         if !r.is_finite() || r == C64::ZERO {
             // the Bessel function over- or underflows, or rounds to 0 near a zero
             let asy = if v == 1.0 { None } else { hyp0f1_asy_c64(v, z) };
-            // AMOS fails (NaN) for huge `v` or `|z|`, where the phase can be lost, so this keeps
-            // the NaN.
+            // if the expansion fails, the Bessel-based result (NaN or 0) is kept
             asy.unwrap_or(out)
         } else if normal {
             out
