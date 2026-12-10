@@ -2368,11 +2368,21 @@ fn hypok(
         }
     }
 
+    // The estimate can be inf if it overflows or `y` is 0.
+    let beyond_one = err_full > 1.0 && err_full.is_finite();
+    let polynomial = neg_int_a || neg_int_b;
+    // (a `y` that is kept below although its estimate shows no correct digit)
+    let kept = polynomial && beyond_one;
     // Unlike in xsf, the result of `hyp2f1_recur` instead if its error bound is below the
-    // estimate of `y`, or shows `y` to be less accurate.
+    // estimate of `y`, or shows `y` to be less accurate. For a `kept` y whatever the bound, with
+    // both errors in absolute terms, as near a root neither value need be accurate relatively.
     if let Some((alt, bound)) = saved
-        && bound < HYP2F1_LOST
-        && (!(err_full <= bound) || less_accurate(y, alt, bound))
+        && (bound < HYP2F1_LOST || kept)
+        && (if kept {
+            bound * alt.abs() < err_full * y.abs()
+        } else {
+            !(err_full <= bound)
+        } || less_accurate(y, alt, bound))
     {
         return alt;
     }
@@ -2384,9 +2394,9 @@ fn hypok(
     // Not 1 itself: a series that fails to converge is estimated as 1, while its value can
     // be accurate.
     let no_digit = |e| (HYP2F1_LOST..1.0).contains(&e);
-    // The estimate can be inf if it overflows or `y` is 0. Not for a polynomial: near a root its
-    // estimate also exceeds 1, while `y` is accurate in absolute terms.
-    let wrong = err_full > 1.0 && err_full.is_finite() && !(neg_int_a || neg_int_b);
+    // Not for a polynomial: near a root its estimate also exceeds 1, while `y` is accurate in
+    // absolute terms.
+    let wrong = beyond_one && !polynomial;
     if y.is_finite() && (no_digit(err) && no_digit(err_full) || wrong) {
         f64::NAN
     } else {
