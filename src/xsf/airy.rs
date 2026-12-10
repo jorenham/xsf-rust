@@ -50,10 +50,11 @@ impl AiryArg for Complex64 {
 fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
     // as AMOS, with -0 as +0 for real `z`
     let z = c64(z.re, z.im + 0.0);
-    // Unlike in xsf, reuse the real Airy limits where Ai and Ai' underflow
-    // and Bi and Bi' overflow on the positive real axis.
-    if kode == 1 && z.is_real() && z.re >= AIRY_REAL_UNDERFLOW_BOUND && z.re.is_finite() {
-        let [ai, aip, bi, bip] = airy_f64(z.re);
+    // Unlike in xsf, use `airy_f64` and `airye_f64` on the positive real axis where Ai and Ai'
+    // underflow and Bi and Bi' overflow.
+    if z.is_real() && z.re >= AIRY_REAL_UNDERFLOW_BOUND && z.re.is_finite() {
+        let real = if kode == 1 { airy_f64 } else { airye_f64 };
+        let [ai, aip, bi, bip] = real(z.re);
         return [c64(ai, 0.0), c64(-aip.abs(), -0.0), c64(bi, 0.0), c64(bip, 0.0)];
     }
     // Unlike in xsf, use the real Airy functions on the negative real axis beyond the power
@@ -126,30 +127,40 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
         }
         return [ai, aip, bi, bip];
     };
-    // Unlike in xsf, the rounding error d of ζ = zta + d is undone. AMOS evaluates
+    // Unlike in xsf, correct w and w' for the rounding error d of ζ = zta + d. AMOS evaluates
     // w = √z F(zta) and w' = z G(zta) for w = Ai and w = Bi. With d ζ / dz = √z and
-    // w'' = z w, to first order in d, w += d (w' - w / (2 z)) / √z and
-    // w' += d (z w - w' / z) / √z. These are applied as factors of q = w' / w, as `z w` can
-    // overflow. If w' does, q ~ ±√z, as w ~ e^(±ζ) there (+ where Ai decays).
+    // w'' = z w, F'' - F = -F' / ζ + ν^2 F / ζ^2 and likewise G (DLMF 10.25.1), so transporting
+    // along d multiplies w by cosh d + r sinh d, up to O(d^2 / |ζ|) away from zeros of w, with
+    // r = (w' - w / (2 z)) / (√z w), and w' with r = (z w - w' / z) / (√z w'). These are
+    // applied as factors of q = w' / w, as `z w` can overflow. If w' does, q ~ ±√z, as
+    // w ~ e^(±ζ) there (+ where Ai decays).
     //
-    // A w that AMOS scaled by e^zta is also off by e^d, which adds c = √z to q.
+    // A w that AMOS scaled by e^zta is also off by e^d, and e^d (cosh d + r sinh d) is
+    // 1 + e^d sinh d (r + 1), where r + 1 adds c = √z to q.
     let s = z.sqrt();
     let q_inf = if decays { s } else { -s };
-    let undo = |w: C64, wp: C64, c: C64| {
+    // cosh d and sinh d, from the same real functions
+    let ((sb, cb), (cha, sha)) = (d.im.sin_cos(), (d.re.cosh(), d.re.sinh()));
+    let (ch, sh) = (c64(cha * cb, sha * sb), c64(sha * cb, cha * sb));
+    let undo = |w: C64, wp: C64, (a, b, c): (C64, C64, C64)| {
         let q = Some(wp / w)
             .filter(|q| q.is_finite() && *q != C64::ZERO)
             .unwrap_or(q_inf);
-        (w * (1.0 + d * (q - 0.5 / z + c) / s), wp * (1.0 + d * (z / q - 1.0 / z + c) / s))
+        (w * (a + b * (q - 0.5 / z + c) / s), wp * (a + b * (z / q - 1.0 / z + c) / s))
     };
-    let (mut bi, mut bip) = undo(bi, bip, C64::ZERO);
+    let transport = (ch, sh, C64::ZERO);
+    let (mut bi, mut bip) = undo(bi, bip, transport);
     // (a decaying Ai is its `airye` here, which varies slowly)
-    let c = if kode == 2 { s } else { C64::ZERO };
-    let (ai, aip) = if decays { (ai, aip) } else { undo(ai, aip, c) };
+    let (ai, aip) = match (decays, kode) {
+        (true, _) => (ai, aip),
+        (false, 2) => undo(ai, aip, (C64::ONE, d.exp() * sh, s)),
+        _ => undo(ai, aip, transport),
+    };
     if kode == 2 {
-        // The scaling of Bi by AMOS is off as well, by e^-(|Re ζ| - |Re zta|), where Re ζ
-        // can be just across 0 from Re zta.
+        // Unlike in xsf, correct the scaling of Bi by AMOS, which is off by
+        // e^-(|Re ζ| - |Re zta|), where Re ζ can be just across 0 from Re zta.
         let (a, e) = (zta.re.abs(), d.re * zta.re.signum());
-        let fb = 1.0 - if e < -a { -2.0 * a - e } else { e };
+        let fb = (-if e < -a { -2.0 * a - e } else { e }).exp();
         return [ai, aip, bi * fb, bip * fb];
     }
     // Unlike in xsf, recover the positive real Bi components that AMOS loses to overflow.
@@ -178,8 +189,9 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
         };
         return [ai, aip, bi, bip];
     }
-    // Ai is unscaled from its `airye` by e^-ζ = e^-zta (1 - d).
-    let (fa, ez) = ((C64::ONE - d) * C64::cis(-zta.im), (-zta.re).exp());
+    // Ai is unscaled from its `airye` by e^-ζ = e^-zta e^-d (with 0 - d, as -d would flip the
+    // sign of Im Ai' = 0 for real z).
+    let (fa, ez) = ((C64::ZERO - d).exp() * C64::cis(-zta.im), (-zta.re).exp());
     // by component if `e^-zta.re` underflows, as `w fa e^-zta.re` may not
     let unscale = |w: C64| {
         let w = w * fa;
