@@ -1,10 +1,10 @@
 //! Scaled 1/z solutions and componentwise error comparisons.
 
-use super::estimate::{Estimate, cancellation};
-use super::near_one::{offset_series, offset_series_or_pfaff};
-use super::power::{ScaledC64, ldexp_sat};
-use super::series::{cancellation_norm, series_term_small, term_tail_bound};
-use super::{HYP2F1_MAXITER, OUTWARD, SERIES_ROUNDOFF, power};
+use super::super::estimate::{Estimate, cancellation};
+use super::super::near_one::{offset_series, offset_series_or_pfaff};
+use super::super::power::{ScaledC64, ldexp_sat};
+use super::super::series::{cancellation_norm, series_term_small, term_tail_bound};
+use super::super::{HYP2F1_MAXITER, OUTWARD, SERIES_ROUNDOFF, power};
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio, scaled_gamma_ratio_dd};
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON};
 use crate::xsf::c64::{C64, c64};

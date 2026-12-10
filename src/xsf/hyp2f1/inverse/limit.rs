@@ -1,17 +1,19 @@
 //! The logarithmic 1/z limit and paired series for nearly integral a − b.
 
-use super::continuation::hyp2f1_continuation_estimate;
-use super::estimate::{Cancelled, Estimate, cancellation};
-use super::gamma_ratio::{four_gammas, gamma_ratio};
-use super::inverse::hyp2f1_inverse_pfaff;
-use super::inverse_scaled::sum_scaled_parts;
-use super::near_one::{
+use super::super::continuation::hyp2f1_continuation_estimate;
+use super::super::estimate::{Cancelled, Estimate, cancellation};
+use super::super::gamma_ratio::{four_gammas, gamma_ratio};
+use super::super::near_one::{
     hyp2f1_near_balance_retry, hyp2f1_transform1_limit_dd, hyp2f1_transform1_offset, small_balance,
 };
-use super::paired::{hyp2f1_paired, paired_log_ratio};
-use super::power::{ScaledC64, ldexp_sat};
-use super::series::{hypergeometric_series_generator, series_eval, series_eval_finite, weighted};
-use super::{HYP2F1_EPS, HYP2F1_MAXITER, power};
+use super::super::paired::{hyp2f1_paired, paired_log_ratio};
+use super::super::power::{ScaledC64, ldexp_sat};
+use super::super::series::{
+    hypergeometric_series_generator, series_eval, series_eval_finite, weighted,
+};
+use super::super::{HYP2F1_EPS, HYP2F1_MAXITER, power};
+use super::hyp2f1_inverse_pfaff;
+use super::scaled::sum_scaled_parts;
 use crate::digamma;
 use crate::utils::neg_one_pow;
 use crate::xsf::c64::{C64, c64};

@@ -1,13 +1,11 @@
 //! The connection at 1/z (DLMF 15.8.2).
 
+mod limit;
+mod scaled;
+
 use super::continuation::{hyp2f1_continuation_estimate, hyp2f1_inverse_continuation};
 use super::estimate::{Cancelled, Estimate, keep_close_component};
 use super::gamma_ratio::four_gammas;
-use super::inverse_limit::{
-    TRANSFORM2_POLE_OFFSET, hyp2f1_inverse_limit, hyp2f1_transform2_near_integer,
-    hyp2f1_transform2_pick,
-};
-use super::inverse_scaled::{InverseEstimate, scaled_inverse, scaled_inverse_sum};
 use super::lopez_temme::hyp2f1_lopez_temme_retry;
 use super::near_one::{
     hyp2f1_near_balance_retry, hyp2f1_transform1_offset_parts, offset_series, on_cut_lip,
@@ -24,6 +22,11 @@ use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::complex::prepare_cpow;
 use core::iter;
+use limit::{
+    TRANSFORM2_POLE_OFFSET, hyp2f1_inverse_limit, hyp2f1_transform2_near_integer,
+    hyp2f1_transform2_pick,
+};
+use scaled::{InverseEstimate, scaled_inverse, scaled_inverse_sum};
 
 fn hyp2f1_transform2_generator(
     a: f64,
@@ -65,7 +68,7 @@ fn hyp2f1_transform2_euler_generator(
 
 // Unlike in xsf, retry a lossy 1/z sum with a scaled Pfaff series (DLMF 15.8.1).
 #[cold]
-pub(super) fn hyp2f1_inverse_pfaff(a: f64, b: f64, c: f64, z: C64, old: C64) -> Option<Estimate> {
+fn hyp2f1_inverse_pfaff(a: f64, b: f64, c: f64, z: C64, old: C64) -> Option<Estimate> {
     // Re z < 1/2 gives |z/(z-1)| < 1.
     (z.re < 0.5 && a > 0.0 && c > 0.0).then_some(())?;
     let power = power::one_minus_z_pow_sqrt(z, -a);

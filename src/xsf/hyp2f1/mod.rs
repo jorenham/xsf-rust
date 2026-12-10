@@ -43,8 +43,8 @@
 //! no-op in our build of xsf, so the calls to it are omitted.
 //!
 //! Maclaurin, López–Temme, Pfaff, near-one and inverse evaluations each have a regional module.
-//! The inverse connection uses `inverse_limit` for integer differences and paired series for
-//! nearly integral a − b, and `inverse_scaled` for scaled sums. The regions share Taylor
+//! The inverse connection uses `inverse::limit` for integer differences and paired series for
+//! nearly integral a − b, and `inverse::scaled` for scaled sums. The regions share Taylor
 //! continuation, negative-c and centered retries, polynomial and beta-endpoint evaluations, and
 //! the series, paired, gamma, power and error helpers.
 
@@ -54,8 +54,6 @@ mod continuation;
 mod estimate;
 mod gamma_ratio;
 mod inverse;
-mod inverse_limit;
-mod inverse_scaled;
 mod lopez_temme;
 mod maclaurin;
 mod near_one;
