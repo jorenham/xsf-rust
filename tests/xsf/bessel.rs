@@ -803,6 +803,56 @@ fn test_bessel_amos_underflow() {
     // an AMOS 0 from cancellation (not underflow), where cephes is NaN
     assert!(xsf::bessel_j(-782.299_556_217_053_6, 794.671_828_363_666_9).is_finite());
     assert!(xsf::bessel_je(-1_744.559_130_346_428, 1_754.183_596_660_477_4).is_finite());
+
+    // Complex values whose modulus is above the AMOS underflow limit while one component is small
+    // (Arb at the exact binary64 inputs; covers uni1, uni2, seri, bknu, unk1, unk2, and uoik).
+    let (bi_re, bi_im) = (-2.745_508_332_952_739_6e-303, -9.863_034_297_188_041e-306);
+    let bj_358 = c64(1.699_038_079_037_379_6e-304, 1.593_950_282_797_200_8e-306);
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_i(v, z),
+        5e-13,
+        &[
+            ((2006.0, c64(900.0, 450.0)), c64(bi_re, bi_im)),
+            ((2006.0, c64(900.0, -450.0)), c64(bi_re, -bi_im)),
+            (
+                (358.5, c64(0.001, 38.0)),
+                c64(-1.212_672_277_719_897_6e-304, -1.190_130_416_643_095_2e-304),
+            ),
+            (
+                (200.0, c64(3.83, 2.38)),
+                c64(-1.566_671_172_175_482_2e-305, -5.043_864_705_692_873e-305),
+            ),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_j(v, z),
+        5e-13,
+        &[((2006.0, c64(450.0, 900.0)), c64(-bi_re, bi_im)), ((358.5, c64(38.0, 0.001)), bj_358)],
+    );
+    xsref::assert_close(
+        xsf::bessel_y(-358.5, c64(38.0, 0.001)),
+        bj_358,
+        5e-13,
+        (-358.5, c64(38.0, 0.001)),
+    );
+    xsref::assert_cases(
+        |(v, z)| [xsf::hankel_1(v, z), xsf::hankel_2(v, z.conj()).conj()],
+        5e-13,
+        &[
+            (
+                (5.5, c64(1.55, 695.4)),
+                [c64(-2.185_984_727_875_592_6e-304, -2.101_788_400_040_154_5e-304); 2],
+            ),
+            (
+                (120.0, c64(100.6, 705.3)),
+                [c64(3.164_458_763_205_980_5e-304, -4.923_011_588_057_677e-306); 2],
+            ),
+            (
+                (120.0, c64(1291.0, 698.0)),
+                [c64(1.567_893_064_238_278_5e-304, -8.647_718_583_175_921e-306); 2],
+            ),
+        ],
+    );
 }
 
 #[test]
