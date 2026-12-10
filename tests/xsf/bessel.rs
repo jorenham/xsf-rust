@@ -1104,7 +1104,7 @@ fn test_scaled_hankel_large_order_overflow() {
     xsref::assert_close(xsf::hankel_1e(5000.0, z), c64(-inf, -inf), 0.0, (5000.0, z));
     xsref::assert_close(xsf::hankel_2e(5000.0, z.conj()), c64(-inf, inf), 0.0, (5000.0, z.conj()));
 
-    // Arb, where one or no part overflows
+    // Arb, near the overflow threshold
     let cases = [
         ((-500.125, c64(89.02, -0.07)), [-inf, 1.782_138_572_191_881_5e308]),
         ((-500.125, c64(-89.02, 0.07)), [inf, 3.631_786_701_141_869_6e307]),
