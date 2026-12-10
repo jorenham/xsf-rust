@@ -507,7 +507,7 @@ fn test_gengegenbauer_negative_integer_alpha() {
 }
 
 #[test]
-fn test_gengegenbauer_negative_integer_binom_top() {
+fn test_gengegenbauer() {
     // Arb, through DLMF 18.5.8, at a negative integer 2n + p - 1, and where a factor overflows or
     // underflows.
     xsref::assert_cases(
@@ -522,6 +522,9 @@ fn test_gengegenbauer_negative_integer_binom_top() {
             ((100.0, 1e5, 50.0, 0.0), 5.392_877_400_261_969_5e-303),
             // where the binomial underflows
             ((1100.0, -1648.5, -809.5, 0.1), -1.820_608_641_759_072_2e21),
+            // where 2n + p - 1 rounds to an integer that makes the binomial 0
+            ((2.0, -2.0 + f64::EPSILON, -0.25, 0.5), -8.444_249_301_319_683e14),
+            ((1.0, -1.0 + f64::EPSILON / 2.0, 1.0, 0.0), -9.007_199_254_740_992e15),
             // where P_n^{(p-q, q-1)} overflows
             ((500.0, -1200.5, 1.0, 1.0), 5.981_977_514_718_75e171),
             ((2.0, 0.0, 0.5, 1e154), 1e308),

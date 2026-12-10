@@ -2203,12 +2203,12 @@ where
     let t = z.as_f64();
     // The Jacobi error comparison precedes the rounding of this independent normalization.
     let g = z.shifted_jacobi::<false>(n, p - q, q - 1.0) / norm;
-    let (n, top) = (n.into(), 2.0 * n.into() + p - 1.0);
+    let n = n.into();
     // Unlike in xsf, retry a nonfinite quotient or normalization with a scaled recurrence.
     let t = t.filter(|_| {
         !(g.is_finite() && norm.is_finite())
-            // (an integer 0 <= 2n + p - 1 < n makes the normalization exactly 0)
-            && (top.fract() != 0.0 || !(0.0..n).contains(&top))
+            // (an integer 1 - 2n <= p <= -n makes the normalization exactly 0)
+            && (p.fract() != 0.0 || !(1.0 - 2.0 * n..=-n).contains(&p))
             && n.fract() == 0.0
             && (1.0..=MAX_RECURRENCE_DEGREE).contains(&n)
     });
