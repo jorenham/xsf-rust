@@ -26,6 +26,7 @@ use crate::xsf::cephes::dd_real::{
 };
 use crate::xsf::cephes::rgamma;
 use crate::xsf::cexpm1;
+use crate::xsf::complex::Num;
 use crate::xsf::phase::{Quadrant, reduce_radians_dd};
 use crate::xsf::tools::{int_x86, kahan_step};
 use crate::xsf::trig::cephes_sinpi;
@@ -726,7 +727,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             && z.linf_norm() > (b + 1.0) / (m_f - 1.0) * 2.0
             && !(m_f * z.im.abs() <= -z.re);
         chg = match recurrence.then(|| laguerre_poly(m, b, z)) {
-            Some((p, _, e)) if p.is_finite() => c64(ldexp_f64(p.re, -e), ldexp_f64(p.im, -e)),
+            Some((p, _, e)) if p.is_finite() => p.ldexp(-e),
             _ => cchg_terminating::<false>(a, b, z, m).0,
         };
         // Unlike in xsf, retry an overflowing sum with the recurrence.
@@ -1169,23 +1170,21 @@ fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
         && z.norm() >= -b
         // keeps the scale exponent of `laguerre_poly`, at most 512 n, in range
         && f64::from(n) <= MAX_SERIES_ITERATIONS;
-    let Some((p, d, e)) = usable.then(|| laguerre_poly(n, b, z)) else {
-        return sum;
-    };
-    // Heuristic: weigh the sensitivity |z M'(z)| = |n d| 2^-e to perturbing z against the term
-    // mass of the sum.
-    let cond = f64::from(n) * d.norm();
-    let better = if mass.is_finite() {
-        CCHG_CANCELLATION_LIMIT * cond <= ldexp_f64(mass, e)
-    } else {
-        // Without a finite sum, reject only |z M'(z) / M(z)| > 1/eps.
-        cond * f64::EPSILON <= p.norm()
-    };
-    if p.is_finite() && better {
-        c64(ldexp_f64(p.re, -e), ldexp_f64(p.im, -e))
-    } else {
-        sum
-    }
+    usable
+        .then(|| laguerre_poly(n, b, z))
+        .filter(|(p, _, _)| p.is_finite())
+        .filter(|&(p, d, e)| {
+            // Heuristic: weigh the sensitivity |z M'(z)| = |n d| 2^-e to perturbing z against
+            // the term mass of the sum.
+            let cond = f64::from(n) * d.norm();
+            if mass.is_finite() {
+                CCHG_CANCELLATION_LIMIT * cond <= ldexp_f64(mass, e)
+            } else {
+                // Without a finite sum, reject only |z M'(z) / M(z)| > 1/eps.
+                cond * f64::EPSILON <= p.norm()
+            }
+        })
+        .map_or(sum, |(p, _, e)| p.ldexp(-e))
 }
 
 #[cold]
