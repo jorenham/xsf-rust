@@ -955,7 +955,7 @@ trait Jacobi: sealed::OrthoPolyArg {
         // Unlike in xsf, use the recurrence where the 2F1 in (1 - x)/2 > 1 cancels.
         if let Some(p) = self
             .as_f64()
-            .and_then(|x| jacobi_cancelling(n, a, b, x, 0.0))
+            .and_then(|x| try_jacobi_recurrence(n, a, b, x, 0.0))
         {
             return Self::from(p);
         }
@@ -1131,8 +1131,11 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             if let Some(y) = z.near_int_alpha(n, a, b, |_| Dd::ONE - t) {
                 return y;
             }
-            // Unlike in xsf, as in `jacobi`, at the unrounded 2t - 1.
-            if let Some(p) = z.as_f64().and_then(|x| jacobi_cancelling(n, a, b, x, lo)) {
+            // Unlike in xsf, try the recurrence as in `jacobi`, keeping the low word of 2t - 1.
+            if let Some(p) = z
+                .as_f64()
+                .and_then(|x| try_jacobi_recurrence(n, a, b, x, lo))
+            {
                 return Self::from(p);
             }
             z.jacobi::<false>(n, a, b)
@@ -1713,7 +1716,7 @@ fn eval_jacobi_l_dd(n: i32, alpha: f64, beta: f64, x: f64, lo: f64) -> f64 {
 /// `P_n^(α, β)(x + lo)` by the recurrence of `eval_jacobi_l_real`, if its double-double repeat
 /// agrees, for an integer `n`, `x < -1`, `α < -1` and `-n <= n + α + β + 1 < 0`, where the 2F1
 /// in (1 - x)/2 > 1 can cancel
-fn jacobi_cancelling(n: f64, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
+fn try_jacobi_recurrence(n: f64, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
     let k = n as i32;
     let p_dd = (x < -1.0
         && a < -1.0
