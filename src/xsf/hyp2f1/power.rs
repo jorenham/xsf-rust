@@ -1,10 +1,13 @@
 //! Scaled complex powers for the connection and transformation formulas.
 
-use crate::ext::HYP2F1_RECUR_TOL;
-use crate::utils::{DENORM_MIN, pow2};
-use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 use core::ops::{Div, Mul};
+
+use super::{C64, c64};
+use crate::ext::HYP2F1_RECUR_TOL;
+use crate::utils::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
+use crate::xsf::complex::Num;
+use crate::xsf::specfun::ComplexDd;
 
 // (1-z)^p, on the lip of the cut that the sign of a zero Im z selects.
 pub(super) fn pow_1mz(z: C64, p: f64) -> C64 {
@@ -31,7 +34,9 @@ pub(super) fn pow_1mz(z: C64, p: f64) -> C64 {
     // Unlike in xsf, beyond the accepted error only a real or imaginary power, or an
     // underflow, is certain: the rest is NaN.
     let error = error(axis, p);
-    let certain = mantissa.re == 0.0 || mantissa.im == 0.0 || exponent + 2.0 * error < -1075.0;
+    let certain = mantissa.re == 0.0
+        || mantissa.im == 0.0
+        || exponent + 2.0 * error < f64::from(MIN_SUBNORMAL_EXP - 1);
     if error > HYP2F1_RECUR_TOL && !certain {
         return C64::NAN;
     }
@@ -53,7 +58,7 @@ pub(super) fn pow_1mz(z: C64, p: f64) -> C64 {
 }
 
 pub(super) fn error(z: C64, p: f64) -> f64 {
-    p.abs() * pow2(-104).min(z.l1_norm() * pow2(-53))
+    p.abs() * EPSILON_SQ.min(z.l1_norm() * super::UNIT_ROUNDOFF)
 }
 
 // Compare mantissas and exponents since the bound itself can underflow.
@@ -63,9 +68,9 @@ pub(super) fn below_tilt(p: f64, small: f64, large: f64) -> bool {
     pm * sm < ldexp_f64(lm, le - se - pe + (f64::MIN_EXP - 1) / 2)
 }
 
-// m 2^e, where any |e| > 4096 under- or overflows.
+// The saturating cast covers the full range of binary64 scale factors.
 pub(super) fn ldexp_sat(m: f64, e: f64) -> f64 {
-    ldexp_f64(m, e.clamp(-4096.0, 4096.0) as i32)
+    ldexp_f64(m, e as i32)
 }
 
 // mantissa 2^exponent, where the exponent can exceed i32.
@@ -82,8 +87,7 @@ impl ScaledC64 {
     };
 
     pub(super) fn to_c64(self) -> C64 {
-        let Self { mantissa, exponent } = self;
-        c64(ldexp_sat(mantissa.re, exponent), ldexp_sat(mantissa.im, exponent))
+        self.mantissa.ldexp(self.exponent as i32)
     }
 
     // The same value, exactly, with the larger component of a finite mantissa in [0.5, 1).
@@ -91,13 +95,12 @@ impl ScaledC64 {
         let Self { mantissa, exponent } = self;
         let (_, shift) = frexp_f64(mantissa.linf_norm());
         Self {
-            mantissa: c64(ldexp_f64(mantissa.re, -shift), ldexp_f64(mantissa.im, -shift)),
+            mantissa: mantissa.ldexp(-shift),
             exponent: exponent + f64::from(shift),
         }
     }
 }
 
-// The value, unscaled.
 impl From<C64> for ScaledC64 {
     fn from(mantissa: C64) -> Self {
         Self {
@@ -174,7 +177,7 @@ pub(super) fn one_minus_z_pow_sqrt(z: C64, p: f64) -> ScaledC64 {
     let half = p - p.round();
     if half.abs() == 0.5 {
         let power = one_minus_z_pow(z, p.round());
-        let root = c64(1.0 - z.re, -z.im).sqrt();
+        let root = (1.0 - z).sqrt();
         let mantissa = power.mantissa * if half > 0.0 { root } else { 1.0 / root };
         ScaledC64 { mantissa, ..power }
     } else {
@@ -187,6 +190,12 @@ pub(super) fn one_minus_z_pow(z: C64, p: f64) -> ScaledC64 {
     scaled_pow(Dd::ONE - z.re, -z.im, p)
 }
 
+/// Double-double mantissa and its binary exponent, chosen from the larger component.
+pub(super) fn frexp_dd(z: ComplexDd) -> (ComplexDd, i32) {
+    let e = frexp_f64(C64::from(z).linf_norm()).1;
+    (z.ldexp(-e), e)
+}
+
 // (real + i im)^p, for finite nonzero real + i im, or NaN for a nonfinite p.
 pub(super) fn scaled_pow(real: Dd, im: f64, p: f64) -> ScaledC64 {
     // (halving a nonfinite degree never reaches zero)
@@ -196,14 +205,12 @@ pub(super) fn scaled_pow(real: Dd, im: f64, p: f64) -> ScaledC64 {
     // Exponentiation by squaring with double-double components and a separate scale.
     let n = p.round();
     let w = c64(real.hi, im);
-    let normalize = |re: Dd, im: Dd, exponent: f64| {
-        let (_, shift) = frexp_f64(re.hi.abs().max(im.hi.abs()));
-        (re.ldexp(-shift), im.ldexp(-shift), exponent + f64::from(shift))
+    let multiply = |(z, i): (ComplexDd, f64), (w, j): (ComplexDd, f64)| {
+        let (product, shift) = frexp_dd(z * w);
+        (product, i + j + f64::from(shift))
     };
-    let multiply = |(a, b, i): (Dd, Dd, f64), (c, d, j): (Dd, Dd, f64)| {
-        normalize(a * c - b * d, a * d + b * c, i + j)
-    };
-    let mut base = normalize(real, Dd::new(w.im), 0.0);
+    let (mantissa, shift) = frexp_dd(ComplexDd(real, Dd::new(im)));
+    let mut base = (mantissa, f64::from(shift));
     let mut value = None;
     let mut degree = n.abs();
     while degree != 0.0 {
@@ -216,29 +223,21 @@ pub(super) fn scaled_pow(real: Dd, im: f64, p: f64) -> ScaledC64 {
             base = multiply(base, base);
         }
     }
-    let power = value.unwrap_or((Dd::ONE, Dd::ZERO, 0.0));
-    let (real, imag, exponent) = if n < 0.0 {
-        let (re, im, exponent) = power;
+    let (mut value, mut exponent) = value.unwrap_or((ComplexDd(Dd::ONE, Dd::ZERO), 0.0));
+    if n < 0.0 {
+        let ComplexDd(re, im) = value;
         let norm = re * re + im * im;
-        (re / norm, -im / norm, -exponent)
-    } else {
-        power
-    };
+        value = ComplexDd(re / norm, -im / norm);
+        exponent = -exponent;
+    }
     // The remaining exponent is small and barely amplifies rounding in 1-z.
-    let mantissa = c64(real.hi, imag.hi) * w.powf(p - n);
+    let mantissa = C64::from(value) * w.powf(p - n);
     ScaledC64 { mantissa, exponent }
-}
-
-/// (1 - z)^(-a), from ln |1 - z| without rounding |1 - z| first
-pub(super) fn pfaff_power(a: f64, z: C64) -> C64 {
-    let log_modulus = 0.5 * z.re.mul_add(z.re - 2.0, z.im * z.im).ln_1p();
-    let (sin, cos) = (a * z.im.atan2(1.0 - z.re)).sin_cos();
-    c64(cos, sin) * (-a * log_modulus).exp()
 }
 
 // A subnormal has an absolute rounding error of at most one unit in its last place; a zero or
 // nonfinite value may have lost all.
-pub(super) fn inverse_rounding_loss(size: f64) -> f64 {
+pub(super) fn rounding_loss(size: f64) -> f64 {
     if size.is_normal() {
         0.0
     } else if size.is_subnormal() {
@@ -246,4 +245,11 @@ pub(super) fn inverse_rounding_loss(size: f64) -> f64 {
     } else {
         1.0
     }
+}
+
+/// (1 - z)^(-a), from ln |1 - z| without rounding |1 - z| first
+pub(super) fn pfaff_power(a: f64, z: C64) -> C64 {
+    let log_modulus = 0.5 * z.re.mul_add(z.re - 2.0, z.im * z.im).ln_1p();
+    let (sin, cos) = (a * z.im.atan2(1.0 - z.re)).sin_cos();
+    c64(cos, sin) * (-a * log_modulus).exp()
 }

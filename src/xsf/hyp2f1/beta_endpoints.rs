@@ -1,13 +1,11 @@
 //! Endpoint expansions of the beta integral.
 
-use super::estimate::Estimate;
-use super::power::{ScaledC64, ldexp_sat, one_minus_z_pow};
+use super::power::{ScaledC64, one_minus_z_pow};
+use super::{C64, Estimate, UNIT_ROUNDOFF, c64, min_component_abs};
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio};
-use crate::utils::pow2;
-use crate::xsf::c64::{C64, c64};
+use crate::utils::{SQRT_EPSILON, pow2};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 
-const U: f64 = f64::EPSILON / 2.0;
 const TOL: f64 = 1e-13;
 const MAX_TERMS: i32 = 48;
 
@@ -67,7 +65,7 @@ fn contour(a: f64, p: f64, c: f64, z: C64, check: &mut dyn FnMut() -> bool) -> O
         return None;
     }
     // The first shape can reject the strict contour before either series is formed.
-    if endpoint_roundoff(a).is_none() && !check() {
+    if !shape_within_tolerance(a) && !check() {
         return None;
     }
     let a = Dd::new(a);
@@ -88,20 +86,21 @@ fn contour(a: f64, p: f64, c: f64, z: C64, check: &mut dyn FnMut() -> bool) -> O
     let (left_mean, left_accept) = endpoint_mean(left, p1, check)?;
     let (right_mean, right_accept) = endpoint_mean(right, p1, check)?;
     let accept = left_accept && right_accept;
-    let numerator = mul_gamma_ratio([c, p1], [], || Scaled::new(1.0, 0, 0.0))?;
+    let numerator = super::gamma_ratio::scaled_gamma_ratio([c, p1], [])?;
     let shared = (p1, numerator);
     let left = scale_endpoint(left, left_mean, shared, ScaledC64::ONE)?;
     let right = scale_endpoint(right, right_mean, shared, one_minus_z_pow(z, p))?;
     let value = left.value + right.value;
-    let error = left.error + right.error + 4.0 * U * (left.value.norm() + right.value.norm());
+    let error =
+        left.error + right.error + 4.0 * UNIT_ROUNDOFF * (left.value.norm() + right.value.norm());
     let magnitude = value.norm();
     // The modulus estimate alone does not protect a tiny real or imaginary part.
-    let component = value.re.abs().min(value.im.abs());
+    let component = min_component_abs(value);
     if !magnitude.is_finite() {
         None
     } else if accept && error <= TOL * magnitude && error <= 1e-12 * component {
         Some(Endpoint::Accepted(value))
-    } else if error <= f64::EPSILON.sqrt() * component && check() {
+    } else if error <= SQRT_EPSILON * component && check() {
         // Keep the bound to check the selected result.
         Some(Endpoint::Bounded(Estimate { value, error }))
     } else {
@@ -110,12 +109,11 @@ fn contour(a: f64, p: f64, c: f64, z: C64, check: &mut dyn FnMut() -> bool) -> O
 }
 
 fn shape_roundoff(shape: f64) -> f64 {
-    (128.0 + 20.0 * shape.abs()) * U
+    (128.0 + 20.0 * shape.abs()) * UNIT_ROUNDOFF
 }
 
-pub(super) fn endpoint_roundoff(shape: f64) -> Option<f64> {
-    let roundoff = shape_roundoff(shape);
-    (roundoff < TOL).then_some(roundoff)
+pub(super) fn shape_within_tolerance(shape: f64) -> bool {
+    shape_roundoff(shape) < TOL
 }
 
 fn endpoint_mean(
@@ -126,12 +124,12 @@ fn endpoint_mean(
     // The beta mean is F(1-d, a; a+p+1; q). The power q^a amplifies argument error.
     let roundoff = shape_roundoff(a.hi);
     let exceeds_tol = roundoff >= TOL;
-    if exceeds_tol && (roundoff >= f64::EPSILON.sqrt() || !check()) {
+    if exceeds_tol && (roundoff >= SQRT_EPSILON || !check()) {
         return None;
     }
     let estimate = |value, error, converged| (Estimate { value, error }, converged && !exceeds_tol);
     let radius = q.norm();
-    let min_distance = q.im.abs() / radius * (1.0 - 64.0 * U);
+    let min_distance = q.im.abs() / radius * (1.0 - 64.0 * UNIT_ROUNDOFF);
     let beta_sum = p1 + a;
     let alpha = Dd::ONE - d;
     let shapes = [(a, alpha), (alpha, a)];
@@ -146,12 +144,14 @@ fn endpoint_mean(
         let [alpha_n, a_n, gamma_n] = [alpha, a, beta_sum].map(|x| (x + n).hi);
         // For positive shifted parameters, both ratio factors tend monotonically to 1.
         // Pad ρ upward for roundoff before testing ρ < 1 and dividing by 1 - ρ.
-        let rho =
-            radius * (alpha_n / gamma_n).max(1.0) * (a_n / (n + 1.0)).max(1.0) * (1.0 + 16.0 * U);
+        let rho = radius
+            * (alpha_n / gamma_n).max(1.0)
+            * (a_n / (n + 1.0)).max(1.0)
+            * (1.0 + 16.0 * UNIT_ROUNDOFF);
         let positive = alpha_n > 0.0 && a_n > 0.0 && gamma_n > 0.0;
         let ratio_bound = (positive && rho < 1.0).then(|| 1.0 / (1.0 - rho));
         let bound = beta_bounds.chain(ratio_bound).fold(f64::INFINITY, f64::min);
-        abs_term * bound * (1.0 + 4096.0 * U)
+        abs_term * bound * (1.0 + 4096.0 * UNIT_ROUNDOFF)
     };
     let mut term = C64::ONE;
     let (mut sum, mut abs_term, mut roundoff_sum) = (term, 1.0, roundoff);
@@ -178,7 +178,7 @@ fn endpoint_mean(
             }
         }
         sum += term;
-        roundoff_sum += (roundoff + 40.0 * U * n) * abs_term;
+        roundoff_sum += (roundoff + 40.0 * UNIT_ROUNDOFF * n) * abs_term;
     }
     None
 }
@@ -195,14 +195,12 @@ fn scale_endpoint(
     if !scale_abs.is_normal() {
         return None;
     }
-    let mantissa = scale * mean.value;
+    let value = scale * mean.value;
     let error = scale_abs * (mean.error + beta.err * mean.value.norm());
-    if !(mantissa.is_finite() && error.is_finite()) {
+    if !(value.is_finite() && error.is_finite()) {
         return None;
     }
-    let exponent = power.exponent + f64::from(beta.e);
-    Some(Estimate {
-        value: ScaledC64 { mantissa, exponent }.to_c64(),
-        error: ldexp_sat(error, exponent).max(f64::MIN_POSITIVE),
-    })
+    let mut estimate = Estimate { value, error }.ldexp(power.exponent + f64::from(beta.e));
+    estimate.error = estimate.error.max(f64::MIN_POSITIVE);
+    Some(estimate)
 }

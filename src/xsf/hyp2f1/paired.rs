@@ -1,11 +1,11 @@
 //! Paired terms of connection series whose coefficients have cancelling poles.
 
-use super::estimate::{Bounded, Cancelled, Estimate};
-use super::series::{geometric_tail, series_eval_settled};
-use super::{HYP2F1_MAXITER, SERIES_ROUNDOFF};
-use crate::digamma;
-use crate::xsf::c64::C64;
 use core::ops::Add;
+
+use super::estimate::Bounded;
+use super::series::{geometric_tail, series_eval_settled};
+use super::{C64, Cancelled, Estimate, HYP2F1_MAXITER, SERIES_ROUNDOFF};
+use crate::digamma;
 
 /// `ln |Gamma(x + h)| - ln |Gamma(x)|` on a pole-free interval, and an estimated
 /// bound of its absolute error, or NaN if `x < -HYP2F1_MAXITER`

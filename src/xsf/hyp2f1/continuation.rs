@@ -1,17 +1,18 @@
 //! Rust-only analytic continuation of the Gauss hypergeometric function by Taylor series.
 
-use super::HYP2F1_MAXITER;
-use super::estimate::{Estimate, keep_close_component};
+use core::ops::AddAssign;
+use num_complex::Complex64;
+
 use super::power::{pfaff_power, pow_1mz};
-use super::series::hypergeometric_series_generator;
-use crate::ext::{Scaled, ln_dd, mul_gamma_ratio};
-use crate::xsf::c64::{C64, DIV_SCALE_BELOW, c64};
+use super::series::{TermMass, hypergeometric_series_generator};
+use super::{C64, Estimate, HYP2F1_MAXITER, c64, min_component_abs};
+use crate::ext::{ln_dd, mul_gamma_ratio};
+use crate::utils::SQRT_EPSILON;
+use crate::xsf::c64::DIV_SCALE_BELOW;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::hyp2f1::max_term_index;
 use crate::xsf::complex::Num;
 use crate::xsf::tools::{self, series_eval_fixed_length};
-use core::ops::AddAssign;
-use num_complex::Complex64;
 
 // A step is at most this fraction of the distance to the nearest singular point, 0 or 1, for
 // Taylor terms that decay asymptotically as 4^-k.
@@ -36,10 +37,8 @@ const INVERSE_TAYLOR_MAX_TERMS: u64 = (1 + BASIS.len() as u64) * TAYLOR_MAX_TERM
 // With e_k = F^(k)(p) h^k / k!, the equation gives p (1 - p) (k + 2) (k + 1) e_(k+2) =
 // (k + a) (k + b) h^2 e_k - ((1 - 2p) k + c - (a + b + 1) p) (k + 1) h e_(k+1).
 #[inline(never)]
-fn hyp2f1_taylor_step<T: Num + AddAssign, const N: usize>(
-    a: f64,
-    b: f64,
-    c: f64,
+fn taylor_step<T: Num + AddAssign, const N: usize>(
+    [a, b, c]: [f64; 3],
     p: T,
     h: T,
     x: [[T; 2]; N],
@@ -73,10 +72,11 @@ fn hyp2f1_taylor_step<T: Num + AddAssign, const N: usize>(
             let e2 = (u * *e0 * ab - vs * *e1 * (k + 1.0)) / w;
             *sum += e2;
             *derivative += e2 * (k + 2.0);
-            *abs_sum += l1(e2);
-            *abs_derivative += l1(e2) * (k + 2.0);
+            let magnitude = l1(e2);
+            *abs_sum += magnitude;
+            *abs_derivative += magnitude * (k + 2.0);
             // (also for the derivative, whose terms have an extra factor k + 2)
-            let tail = (k + 2.0) * (l1(*e1) + l1(e2));
+            let tail = (k + 2.0) * (l1(*e1) + magnitude);
             // (stop at a non-finite sum, which no later term repairs)
             if !(sum.is_finite() && derivative.is_finite()) {
                 return None;
@@ -92,16 +92,14 @@ fn hyp2f1_taylor_step<T: Num + AddAssign, const N: usize>(
 }
 
 fn real_taylor_step<const N: usize>(
-    a: f64,
-    b: f64,
-    c: f64,
+    params: [f64; 3],
     p: C64,
     h: C64,
     initial: [[C64; 2]; N],
     terms: u64,
 ) -> Option<([[C64; 2]; N], [f64; 2], u64)> {
     let real = initial.map(|v| v.map(|v| v.re));
-    hyp2f1_taylor_step(a, b, c, p.re, h.re, real, terms)
+    taylor_step(params, p.re, h.re, real, terms)
         .filter(|(next, abs, _)| {
             next.iter().flatten().all(|v| v.is_normal()) && abs.iter().all(|v| v.is_finite())
         })
@@ -120,78 +118,76 @@ struct TaylorStep {
     columns: Option<[[C64; 2]; 2]>,
 }
 
+impl TaylorStep {
+    fn transfer_columns(
+        &self,
+        params: [f64; 3],
+        end: f64,
+        terms: &mut u64,
+    ) -> Option<[[C64; 2]; 2]> {
+        if let Some(columns) = self.columns {
+            return Some(columns);
+        }
+        // A normal real solve matches the complex fallback in values and term count.
+        let (columns, _, remaining) = if self.center.re < end {
+            real_taylor_step(params, self.center, self.increment, BASIS, *terms)
+        } else {
+            taylor_step(params, self.center, self.increment, BASIS, *terms)
+        }?;
+        *terms = remaining;
+        Some(columns)
+    }
+}
+
 // Sum past the largest Maclaurin term. Return the sum and its error in units of epsilon.
-fn maclaurin(a: f64, b: f64, c: f64, start: C64) -> Option<(C64, f64)> {
+fn maclaurin([a, b, c]: [f64; 3], start: C64) -> Option<(C64, f64)> {
     let head = (max_term_index(a, b, c, start.re) + 1.0).max(2.0);
     if !(head <= HYP2F1_MAXITER as f64) {
         return None;
     }
-    let mut series_generator = hypergeometric_series_generator(a, b, c, start);
-    let (mut n, mut abs_sum) = (0.0, 0.0);
-    let mut terms = || {
-        let term = series_generator();
-        (n, abs_sum) = (n + 1.0, abs_sum + term.l1_norm());
-        term
-    };
+    let mut stats = TermMass::default();
+    let mut terms = stats.measure(hypergeometric_series_generator([a, b, c], start));
     let head = series_eval_fixed_length(&mut terms, C64::ZERO, head as u64);
     let sum = tools::series_eval(terms, head, f64::EPSILON, HYP2F1_MAXITER);
     // Allow for recurrence roundoff and truncation in the seed estimate.
-    Some((sum, n * abs_sum))
+    Some((sum, stats.count * stats.mass))
 }
 
-// Unlike in xsf, use Taylor steps from a Maclaurin seed.
-// After any Pfaff transform, require c > 0, a positive upper parameter, and r = |1 - z| < 1.
-// Seed at min(1/2, 1 - r), capping the first term ratio at TAYLOR_STEP_RATIO for a b < 0.
-// Halve the seed point while F or F' is nonfinite. Continue on the real axis, then around 1.
-// The result flags overflow recovery.
-fn hyp2f1_continued(
-    a: f64,
-    b: f64,
-    c: f64,
-    z: C64,
-    reference: Option<C64>,
-) -> Option<(Estimate, bool)> {
-    hyp2f1_continued_with_budget(a, b, c, z, reference, TAYLOR_MAX_TERMS)
-}
-
-fn hyp2f1_continued_with_budget(
-    a: f64,
-    b: f64,
-    c: f64,
-    z: C64,
-    reference: Option<C64>,
-    budget: u64,
-) -> Option<(Estimate, bool)> {
-    let (power, a, b, z) = if (1.0 - z).norm() > 1.0 {
-        // Keep at least one upper parameter positive after the transform.
-        let (a, b) = if a < 0.0 && 0.0 < b && c <= b {
-            (b, a)
-        } else {
-            (a, b)
-        };
-        let w = z / (z - 1.0);
-        // For Re z >= 1, Im w = -Im z / |z - 1|^2 keeps its sign if it underflows, so that w
-        // stays on the opposite lip of the cut, which the transform maps onto itself.
-        // There, the prefactor has an unwrapped phase of at least |a| π/2, so take the slower
-        // power that rounds less.
-        let (power, im) = if z.re < 1.0 {
-            (pfaff_power(a, z), w.im)
-        } else {
-            (pow_1mz(z, -a), -z.im / (z - 1.0).norm_sqr())
-        };
-        // The error estimate assumes normal rounding of the prefactor.
-        let power = Some(power).filter(|p| p.norm().is_normal())?;
-        (Some(power), a, c - b, c64(w.re, im))
-    } else {
-        (None, a, b, z)
-    };
-    let w = 1.0 - z;
-    let r = w.norm();
-    let (end, angle) = (1.0 - r, w.im.atan2(w.re));
-    let ab = a * b;
-    if !(a.max(b) > 0.0 && c > 0.0 && r < 1.0 && end < 1.0 && ab.is_normal()) {
-        return None;
+// Map the target into the disk about one, retaining the power needed to undo Pfaff.
+fn pfaff_transform(params @ [a, b, c]: [f64; 3], z: C64) -> Option<(Option<C64>, [f64; 3], C64)> {
+    if !((1.0 - z).norm() > 1.0) {
+        return Some((None, params, z));
     }
+    // Keep at least one upper parameter positive after the transform.
+    let (a, b) = if a < 0.0 && 0.0 < b && c <= b {
+        (b, a)
+    } else {
+        (a, b)
+    };
+    let w = z / (z - 1.0);
+    // For Re z >= 1, Im w = -Im z / |z - 1|^2 keeps its sign if it underflows, so that w
+    // stays on the opposite lip of the cut, which the transform maps onto itself.
+    // There, the prefactor has an unwrapped phase of at least |a| π/2, so take the slower
+    // power that rounds less.
+    let (power, im) = if z.re < 1.0 {
+        (pfaff_power(a, z), w.im)
+    } else {
+        (pow_1mz(z, -a), -z.im / (z - 1.0).norm_sqr())
+    };
+    // The error estimate assumes normal rounding of the prefactor.
+    power
+        .norm()
+        .is_normal()
+        .then_some((Some(power), [a, c - b, c], c64(w.re, im)))
+}
+
+// Seed at min(1/2, 1 − r), capping the first term ratio for a b < 0.
+// Halve the radius until both F and F′ are finite.
+fn maclaurin_seed(
+    params @ [a, b, c]: [f64; 3],
+    end: f64,
+    ab: f64,
+) -> Option<(C64, [C64; 2], [f64; 2], bool)> {
     let mut x0 = end.min(if ab < 0.0 {
         (TAYLOR_STEP_RATIO * c / -ab).min(0.5)
     } else {
@@ -200,20 +196,39 @@ fn hyp2f1_continued_with_budget(
     // F' = (a b / c) F(a + 1, b + 1; c + 1) (DLMF 15.5.1)
     let ab_c = Some(ab / c).filter(|ab_c| ab_c.is_finite())?;
     let mut recovered = false;
-    let (mut p, mut x, errors) = loop {
+    loop {
         let start = c64(x0, 0.0);
-        let [f, g] =
-            [(a, b, c), (a + 1.0, b + 1.0, c + 1.0)].map(|(a, b, c)| maclaurin(a, b, c, start));
-        let ((f, f_error), (g, g_error)) = (f?, g?);
+        let (f, f_error) = maclaurin(params, start)?;
+        let (g, g_error) = maclaurin([a + 1.0, b + 1.0, c + 1.0], start)?;
         let x = [f, g * ab_c];
         if x[0].is_finite() && x[1].is_finite() {
-            break (start, x, [f_error, g_error * ab_c.abs()]);
+            return Some((start, x, [f_error, g_error * ab_c.abs()], recovered));
         }
         (x0, recovered) = (x0 / 2.0, true);
         if x0 == 0.0 {
             return None;
         }
-    };
+    }
+}
+
+// Unlike in xsf, use Taylor steps from a Maclaurin seed.
+// After any Pfaff transform, require c > 0, a positive upper parameter, and r = |1 - z| < 1.
+// Continue along the real axis, then around 1. The result flags overflow recovery.
+fn hyp2f1_continued(
+    params: [f64; 3],
+    z: C64,
+    reference: Option<C64>,
+    mut terms: u64,
+) -> Option<(Estimate, bool)> {
+    let (power, params @ [a, b, c], z) = pfaff_transform(params, z)?;
+    let w = 1.0 - z;
+    let r = w.norm();
+    let (end, angle) = (1.0 - r, w.im.atan2(w.re));
+    let ab = a * b;
+    if !(a.max(b) > 0.0 && c > 0.0 && r < 1.0 && end < 1.0 && ab.is_normal()) {
+        return None;
+    }
+    let (mut p, mut x, errors, mut recovered) = maclaurin_seed(params, end, ab)?;
     // The local exponents are the roots of p (1 - p) κ^2 + (c - (a + b + 1) p) κ = a b.
     let step = |p: C64, distance: f64| {
         let (s, t) = ((p * (1.0 - p)).norm(), (c - (a + b + 1.0) * p).norm());
@@ -221,20 +236,7 @@ fn hyp2f1_continued_with_budget(
         (TAYLOR_STEP_RATIO * distance).min(TAYLOR_STEP_PHASE / kappa)
     };
     let mut steps = Vec::new();
-    let (mut turned, mut terms, mut scale) = (0.0, budget, 0);
-    let transfer_columns = |step: &TaylorStep, terms: &mut u64| -> Option<[[C64; 2]; 2]> {
-        if let Some(columns) = step.columns {
-            return Some(columns);
-        }
-        // A normal real solve matches the complex fallback in values and term count.
-        let (columns, _, remaining) = if step.center.re < end {
-            real_taylor_step(a, b, c, step.center, step.increment, BASIS, *terms)
-        } else {
-            hyp2f1_taylor_step(a, b, c, step.center, step.increment, BASIS, *terms)
-        }?;
-        *terms = remaining;
-        Some(columns)
-    };
+    let (mut turned, mut scale) = (0.0, 0);
     let radial_columns_pending = |step: &TaylorStep| step.center.re < end && step.columns.is_none();
     while p != z {
         let radial = p.re < end;
@@ -261,10 +263,10 @@ fn hyp2f1_continued_with_budget(
         let deferred = if reference.is_none() {
             None
         } else if !radial {
-            Some(hyp2f1_taylor_step(a, b, c, p, h, [x], terms)?)
+            Some(taylor_step(params, p, h, [x], terms)?)
         } else if real && p.is_real() && x[1].im.is_sign_positive() {
             // Unscaled division and a +0 imaginary derivative preserve +0 imaginary sums.
-            real_taylor_step(a, b, c, p, h, [x], terms)
+            real_taylor_step(params, p, h, [x], terms)
         } else {
             None
         };
@@ -278,9 +280,9 @@ fn hyp2f1_continued_with_budget(
             }
             let initial = [x, BASIS[0], BASIS[1]];
             let ([next, t0, t1], abs, left) = real
-                .then(|| real_taylor_step(a, b, c, p, h, initial, terms))
+                .then(|| real_taylor_step(params, p, h, initial, terms))
                 .flatten()
-                .or_else(|| hyp2f1_taylor_step(a, b, c, p, h, initial, terms))?;
+                .or_else(|| taylor_step(params, p, h, initial, terms))?;
             (next, abs, left, Some([t0, t1]))
         };
         terms = remaining;
@@ -297,7 +299,7 @@ fn hyp2f1_continued_with_budget(
                 if radial_columns_pending(step) {
                     return None;
                 }
-                step.columns = Some(transfer_columns(step, &mut terms)?);
+                step.columns = Some(step.transfer_columns(params, end, &mut terms)?);
             }
         }
         // Keep [F, F'] scaled to avoid intermediate overflow.
@@ -305,14 +307,8 @@ fn hyp2f1_continued_with_budget(
         (x, p, scale) = (next, q, scale + shift);
         recovered |= scale > f64::MAX_EXP;
     }
-    let (value, pfaff_error) = match power {
-        Some(power) => {
-            let argument = x[1].norm() * z.norm() * f64::EPSILON;
-            (power * x[0], Some((power.norm(), argument)))
-        },
-        None => (x[0], None),
-    };
-    let value = value.ldexp(scale);
+    let value = power.map_or(x[0], |power| power * x[0]).ldexp(scale);
+    let pfaff_error = power.map(|power| (power.norm(), x[1].norm() * z.norm() * f64::EPSILON));
     let absolute_error = |error| {
         let error = pfaff_error.map_or(error, |(norm, argument)| norm * (error + argument));
         ldexp_f64(error, scale)
@@ -323,7 +319,7 @@ fn hyp2f1_continued_with_budget(
         &steps,
         errors,
         scale,
-        |step| transfer_columns(step, &mut terms),
+        |step| step.transfer_columns(params, end, &mut terms),
         |error| distance.is_some_and(|distance| distance <= 2.0 * absolute_error(error)),
     )?;
     Some((
@@ -375,7 +371,8 @@ pub(crate) fn hyp2f1_continued_c64(
     c: f64,
     z: Complex64,
 ) -> Option<(Complex64, f64)> {
-    hyp2f1_continued(a, b, c, z.into(), None).map(|(f, _)| (f.value.into(), f.error))
+    hyp2f1_continued([a, b, c], z.into(), None, TAYLOR_MAX_TERMS)
+        .map(|(f, _)| (f.value.into(), f.error))
 }
 
 // Unlike in xsf, continue the second solution at zero if it dominates in DLMF 15.10.19.
@@ -383,30 +380,26 @@ pub(crate) fn hyp2f1_continued_c64(
 #[inline(never)]
 fn mixed_second_solution(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     // Retry only where the larger endpoint shape already exceeds its roundoff budget.
-    if super::beta_endpoints::endpoint_roundoff(c - a).is_some() {
+    if super::beta_endpoints::shape_within_tolerance(c - a) {
         return None;
     }
-    let (a, b, c) = (Dd::new(a), Dd::new(b), Dd::new(c));
+    let [a, b, c] = [a, b, c].map(Dd::new);
     let balance = c - a - b;
     let (p, q, r) = (1.0 - b, 1.0 - a, 2.0 - c);
-    // Near balance use the Euler form of w2 (DLMF 15.10.12), with exact shifted parameters.
-    // Restrict the retry to near balance, where w2 can dominate the omitted solution.
-    if balance.hi.abs() >= a.hi.min((c - b).hi) {
-        return None;
-    }
-    // Require exact shifts so the continuation uses the intended parameters.
-    if [p, q, r].iter().any(|s| s.lo != 0.0) {
+    // Near balance w2 can dominate the omitted solution. Its Euler form (DLMF 15.10.12)
+    // requires exact shifts so the continuation uses the intended parameters.
+    if balance.hi.abs() >= a.hi.min((c - b).hi) || [p, q, r].iter().any(|s| s.lo != 0.0) {
         return None;
     }
     let one_c = 1.0 - c;
-    let shared = mul_gamma_ratio([one_c + a, p], [one_c], || Scaled::new(1.0, 0, 0.0))?;
+    let shared = super::gamma_ratio::scaled_gamma_ratio([one_c + a, p], [one_c])?;
     // The Euler integral for w5 is a beta mean of (t-z)^(-a), bounded by |Im z|^(-a).
     let (omitted, omitted_error) = mul_gamma_ratio([], [a + p], || Some(shared))?
         .mul_exp(-a * ln_dd(z.im.abs()))
         .to_f64();
     // Reject an omission bound that the final check below cannot accept before continuing.
     let omitted = omitted * (1.0 + omitted_error);
-    if !(omitted < f64::EPSILON.sqrt() * f64::MAX) {
+    if !(omitted < SQRT_EPSILON * f64::MAX) {
         return None;
     }
     let g = mul_gamma_ratio([c - 1.0], [a, c - b], || Some(shared))?;
@@ -416,7 +409,7 @@ fn mixed_second_solution(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     if !scale.is_normal() {
         return None;
     }
-    let (f, _) = hyp2f1_continued(p.hi, q.hi, r.hi, z, None)?;
+    let (f, _) = hyp2f1_continued([p.hi, q.hi, r.hi], z, None, TAYLOR_MAX_TERMS)?;
     let value = -scale * (C64::cis(left.im + right.im) * f.value);
     let rounding = f64::EPSILON * (one_c.hi + balance.hi.abs() + left.norm() + right.norm());
     // Cover underflow in the unscaled continuation before applying the prefactor.
@@ -424,46 +417,29 @@ fn mixed_second_solution(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
         + scale.abs() * (f.error + f64::MIN_POSITIVE)
         + (gamma_error + rounding) * value.norm();
 
-    (value.norm().is_normal() && error < f64::EPSILON.sqrt() * value.re.abs().min(value.im.abs()))
+    (value.norm().is_normal() && error < SQRT_EPSILON * min_component_abs(value))
         .then_some(Estimate { value, error })
 }
 
-/// `hyp2f1_continued` if its error estimate is below half its distance from `result`, which is
-/// then less accurate, or below the estimated error of `result` if `hyp2f1_continued` did not
-/// recover from overflow. For Re z > 1, where a small component may stem from the cut, if the
-/// continuation's error estimate exceeds that component and both the distance and the error of
-/// `result` are below sqrt(eps) times the modulus of the continuation, `result` is kept: only in
-/// that component if its error exceeds the continuation's, else entirely.
-/// For mixed-sign parameters with negative `c`, also try the second solution at zero.
-pub(super) fn hyp2f1_continuation(a: f64, b: f64, c: f64, z: C64, result: Estimate) -> Option<C64> {
-    hyp2f1_continuation_estimate(a, b, c, z, result).map(|f| f.value)
-}
-
-// Retain the continuation's error estimate when deciding whether to retry with beta endpoints.
-pub(super) fn hyp2f1_continuation_estimate(
-    a: f64,
-    b: f64,
-    c: f64,
-    z: C64,
-    Estimate {
-        value: result,
-        error: result_error,
-    }: Estimate,
-) -> Option<Estimate> {
+/// Compare with Taylor continuation, or the second solution at zero for mixed signs and c < 0.
+/// Beyond the cut, preserve a close component when the continuation cannot resolve it.
+pub(super) fn check(params @ [a, b, c]: [f64; 3], z: C64, old: Estimate) -> Option<Estimate> {
+    let result = old.value;
     if c < 0.0 && a.min(b) < c && a.max(b) > 0.0 && !z.is_real() {
-        let tolerance = f64::EPSILON.sqrt() * result.re.abs().min(result.im.abs());
-        if result.is_finite() && 0.0 < result_error && result_error <= tolerance {
+        let tolerance = SQRT_EPSILON * min_component_abs(result);
+        if result.is_finite() && 0.0 < old.error && old.error <= tolerance {
             return None;
         }
         let f = mixed_second_solution(a.max(b), a.min(b), c, z)?;
         // Replace a failed sum only when the two values disagree beyond twice the estimated error.
         return (!result.is_finite() || (f.value - result).norm() > 2.0 * f.error).then_some(f);
     }
-    let reference = (result_error == 0.0 && result.is_finite()).then_some(result);
-    let (Estimate { value: f, error }, recovered) = hyp2f1_continued(a, b, c, z, reference)?;
+    let reference = (old.error == 0.0 && result.is_finite()).then_some(result);
+    let (Estimate { value: f, error }, recovered) =
+        hyp2f1_continued(params, z, reference, TAYLOR_MAX_TERMS)?;
     // (a first-order estimate, so only if well below one; NaN `result` is less accurate)
-    let (tolerance, distance) = (f64::EPSILON.sqrt() * f.norm(), (result - f).norm());
-    let less_accurate = result_error > error;
+    let (tolerance, distance) = (SQRT_EPSILON * f.norm(), (result - f).norm());
+    let less_accurate = old.error > error;
     // (unless it recovered from overflow: for such large parameters, both estimates exceed the
     // errors by different factors, so the smaller one need not be the more accurate)
     let preferred = less_accurate && !recovered;
@@ -472,8 +448,8 @@ pub(super) fn hyp2f1_continuation_estimate(
         return None;
     }
     // (keep a close `result` if the estimate does not resolve a component)
-    let close = distance < tolerance && result_error < tolerance;
-    let unresolved = z.re > 1.0 && error >= f.re.abs().min(f.im.abs()) && close;
+    let close = distance < tolerance && old.error < tolerance;
+    let unresolved = z.re > 1.0 && error >= min_component_abs(f) && close;
     if !unresolved {
         return Some(Estimate { value: f, error });
     }
@@ -484,29 +460,18 @@ pub(super) fn hyp2f1_continuation_estimate(
         } else {
             c64(f.re, result.im)
         },
-        error: error + result_error,
+        error: error + old.error,
     })
 }
 
 #[cold]
-pub(super) fn hyp2f1_inverse_continuation(
-    a: f64,
-    b: f64,
-    c: f64,
-    z: C64,
-    old: C64,
-) -> Option<Estimate> {
+pub(super) fn retry_inverse(params: [f64; 3], z: C64, old: C64) -> Option<Estimate> {
     let (Estimate { value, error }, _) =
-        hyp2f1_continued_with_budget(a, b, c, z, Some(old), INVERSE_TAYLOR_MAX_TERMS)?;
-    let component = value.re.abs().min(value.im.abs());
+        hyp2f1_continued(params, z, Some(old), INVERSE_TAYLOR_MAX_TERMS)?;
+    let component = min_component_abs(value);
     let error = error + 2.0 * f64::EPSILON * value.norm();
-    (component.is_normal() && error <= f64::EPSILON.sqrt() * component).then(|| {
-        let chosen = c64(
-            keep_close_component(old.re, value.re, error),
-            keep_close_component(old.im, value.im, error),
-        );
-        Estimate { value, error }.with_value(chosen)
-    })
+    (component.is_normal() && error <= SQRT_EPSILON * component)
+        .then(|| Estimate { value, error }.with_close_components(old))
 }
 
 #[cfg(test)]
@@ -518,7 +483,7 @@ mod tests {
         // The Maclaurin terms at 1/2 first decay below eps and then grow.
         let half = c64(0.5, 0.0);
         let (a, b, c) = (1e-20, 700.0, 240.125);
-        let value = hyp2f1_continuation(a, b, c, half, C64::NAN.into()).unwrap();
+        let value = check([a, b, c], half, C64::NAN.into()).unwrap().value;
         xsref::assert_close(
             [value.re, value.im],
             [1.000_007_275_456_677, 0.0],
@@ -527,12 +492,15 @@ mod tests {
         );
         // Its terms stay below eps, so the sum rounds to 1, which the error estimate covers.
         let exact = c64(1.000_000_000_000_007_3, 0.0);
-        assert_eq!(hyp2f1_continuation(1e-29, 700.0, 240.125, half, exact.into()), None);
+        assert!(check([1e-29, 700.0, 240.125], half, exact.into()).is_none());
     }
 
     #[test]
     fn test_hyp2f1_continued_maclaurin_overflow_at_0() {
         // The Maclaurin term recurrence overflows for any x0.
-        assert!(hyp2f1_continued(0.5, -1.3e308, 1.0, c64(0.25, 0.25), None).is_none());
+        assert!(
+            hyp2f1_continued([0.5, -1.3e308, 1.0], c64(0.25, 0.25), None, TAYLOR_MAX_TERMS)
+                .is_none()
+        );
     }
 }

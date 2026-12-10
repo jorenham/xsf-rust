@@ -1,11 +1,11 @@
 //! Centered beta-moment series and retries near a lower-parameter pole.
 
-use super::estimate::{Estimate, keep_close_component};
 use super::power::pfaff_power;
 use super::series::geometric_tail;
-use super::{CERT_FLOOR, CERT_U, HYP2F1_MAXITER, OUTWARD, mod_upper};
+use super::{
+    C64, CERT_FLOOR, Estimate, HYP2F1_MAXITER, OUTWARD, UNIT_ROUNDOFF, min_component_abs, mod_upper,
+};
 use crate::utils::SQRT_EPSILON;
-use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::lgam;
 
@@ -20,9 +20,7 @@ fn centered_tail_ratio(r: f64, slope: f64, excess: f64, spread: f64, k: f64, d: 
 /// (c+k) mu_(k+1) = (b-c*s+k*(1-2*s)) mu_k + k*s*(1-s) mu_(k-1).
 // Unlike in xsf, sum weighted beta moments with a roundoff and tail estimate.
 pub(super) fn centered_series(
-    a: f64,
-    b: f64,
-    c: f64,
+    [a, b, c]: [f64; 3],
     z: C64,
     s: f64,
     gauss_min_sum: Option<f64>,
@@ -40,7 +38,7 @@ pub(super) fn centered_series(
     // Unlike in xsf, bound Gauss addition errors on the scale of the imaginary sum.
     let mut im_error = 0.0;
     // Estimate 64u for the w factors, coefficients, complex products and adds.
-    let roundoff = 64.0 * CERT_U;
+    let roundoff = 64.0 * UNIT_ROUNDOFF;
     for k in 0..CENTERED_MAXITER {
         let k = k as f64;
         let d = c + k;
@@ -70,7 +68,8 @@ pub(super) fn centered_series(
                 let power = pfaff_power(a, pz);
                 let (scale, value) = (power.norm(), power * sum.value);
                 // Estimate 8u for log, exp, sin_cos and products, scaled by log and phase sizes.
-                let rounding = 8.0 * CERT_U * (1.0 + a.abs() * (1.0 + (1.0 - pz).ln().norm()));
+                let rounding =
+                    8.0 * UNIT_ROUNDOFF * (1.0 + a.abs() * (1.0 + (1.0 - pz).ln().norm()));
                 return (scale.is_normal() && value.linf_norm().is_normal()).then_some(Estimate {
                     value,
                     error: (sum.error + tail) * scale + rounding * value.norm(),
@@ -102,7 +101,7 @@ pub(super) fn centered_series(
 }
 
 #[cold]
-pub(super) fn hyp2f1_centered_retry(a: f64, b: f64, c: f64, z: C64, value: C64) -> C64 {
+pub(super) fn retry_centered([a, b, c]: [f64; 3], z: C64, value: C64) -> C64 {
     if !(a < 0.0 && b < 0.0 && c < a + b) {
         return value;
     }
@@ -116,7 +115,7 @@ pub(super) fn hyp2f1_centered_retry(a: f64, b: f64, c: f64, z: C64, value: C64) 
                 .into_iter()
                 .take(order_count)
                 .zip(centers)
-                .filter_map(|((a, b), s)| centered_series(a, b, c, z, s, None))
+                .filter_map(|((a, b), s)| centered_series([a, b, c], z, s, None))
                 .filter(Estimate::accurate)
                 .min_by(|x, y| x.error.total_cmp(&y.error))
         })
@@ -166,67 +165,31 @@ pub(super) fn gauss_pole_retry(a: f64, b: f64, c: f64, z: C64, value: C64) -> C6
     let Some(min_sum) = gauss_pole_min_sum(a, b, c, z) else {
         return value;
     };
-    centered_series(a, b, c, z, 0.0, Some(min_sum))
+    centered_series([a, b, c], z, 0.0, Some(min_sum))
         .filter(Estimate::accurate)
         .map_or(value, |check| check.keep_if_close(value))
 }
 
 #[inline]
-pub(super) fn hyp2f1_rounded_pole_retry(a: f64, b: f64, c: f64, z: C64, value: C64) -> C64 {
-    if c < -0.5 && z.re < 0.5 && a.abs().min(b.abs()) <= SQRT_EPSILON {
+pub(super) fn retry_rounded_pole([a, b, c]: [f64; 3], z: C64, value: C64) -> C64 {
+    if c < -0.5 && z.re < 0.5 {
         let small = if a.abs() <= b.abs() { a } else { b };
         if tiny_pole_rounding(small, c, -c.round()) {
-            return hyp2f1_pfaff_pole_retry((a, b), c, z, z / (z - 1.0), value, None, false);
+            return retry_pfaff_pole([a, b, c], z, z / (z - 1.0), value, None, false);
         }
     }
     value
 }
 
 #[inline]
-pub(super) fn hyp2f1_pfaff_pole_retry(
-    (a, b): (f64, f64),
-    c: f64,
+pub(super) fn retry_pfaff_pole(
+    [a, b, c]: [f64; 3],
     z: C64,
     w: C64,
     value: C64,
     direct_stop: Option<f64>,
     componentwise: bool,
 ) -> C64 {
-    #[cold]
-    fn retry(a: f64, b: f64, c: f64, z: C64, mut value: C64, componentwise: bool) -> C64 {
-        if let Some(pfaff) = centered_series(a, b, c, z, 1.0, None)
-            && pfaff.resolved()
-        {
-            // Unlike in xsf, check components separately when the smaller one is unresolved.
-            let unresolved = pfaff.value.re.abs().min(pfaff.value.im.abs()) <= pfaff.error;
-            value = if componentwise && unresolved {
-                c64(
-                    keep_close_component(value.re, pfaff.value.re, pfaff.error),
-                    keep_close_component(value.im, pfaff.value.im, pfaff.error),
-                )
-            } else {
-                pfaff.keep_if_close(value)
-            };
-            if pfaff.accurate() {
-                return value;
-            }
-        }
-        // Unlike in xsf, check a cancelling tail near the smallest convergent center.
-        if c < b && a.abs() < -b {
-            // For s <= 1/2, convergence needs 2s (|z|^2 - Re z) > |z|^2 - 1.
-            let r2 = z.norm_sqr();
-            let center = ((r2 - 1.0) / (2.0 * (r2 - z.re)) + 1.0 / 16.0).max(0.0);
-            if let Some(check) = centered_series(a, b, c, z, center, None)
-                && (check.accurate()
-                    || value.is_finite() && (check.value - value).norm() > 2.0 * check.error)
-            {
-                return check.keep_if_close(value);
-            }
-        }
-        // Unlike in xsf, check a lossy Pfaff transform with the Gauss series past the pole.
-        gauss_pole_retry(a, b, c, z, value)
-    }
-
     let m = -c.round();
     let (small, other) = if a.abs() <= b.abs() { (a, b) } else { (b, a) };
     // The centered tail bound uses |a + k| <= k + 1.
@@ -234,6 +197,53 @@ pub(super) fn hyp2f1_pfaff_pole_retry(
         return value;
     }
 
+    if pole_tail_negligible([a, b, c], (small, other), m, w, value, direct_stop) {
+        return value;
+    }
+    retry_centered_pole(small, other, c, z, value, componentwise)
+}
+
+#[cold]
+fn retry_centered_pole(a: f64, b: f64, c: f64, z: C64, mut value: C64, componentwise: bool) -> C64 {
+    if let Some(pfaff) = centered_series([a, b, c], z, 1.0, None)
+        && pfaff.resolved()
+    {
+        // Unlike in xsf, check components separately when the smaller one is unresolved.
+        let unresolved = min_component_abs(pfaff.value) <= pfaff.error;
+        value = if componentwise && unresolved {
+            pfaff.keep_close_components(value)
+        } else {
+            pfaff.keep_if_close(value)
+        };
+        if pfaff.accurate() {
+            return value;
+        }
+    }
+    // Unlike in xsf, check a cancelling tail near the smallest convergent center.
+    if c < b && a.abs() < -b {
+        // For s <= 1/2, convergence needs 2s (|z|^2 - Re z) > |z|^2 - 1.
+        let r2 = z.norm_sqr();
+        let center = ((r2 - 1.0) / (2.0 * (r2 - z.re)) + 1.0 / 16.0).max(0.0);
+        if let Some(check) = centered_series([a, b, c], z, center, None)
+            && (check.accurate()
+                || value.is_finite() && (check.value - value).norm() > 2.0 * check.error)
+        {
+            return check.keep_if_close(value);
+        }
+    }
+    // Unlike in xsf, check a lossy Pfaff transform with the Gauss series past the pole.
+    gauss_pole_retry(a, b, c, z, value)
+}
+
+// Can both the growth up to the lower pole and the subsequent tail be discarded?
+fn pole_tail_negligible(
+    [a, b, c]: [f64; 3],
+    (small, other): (f64, f64),
+    m: f64,
+    w: C64,
+    value: C64,
+    direct_stop: Option<f64>,
+) -> bool {
     let r = w.l1_norm().max(CERT_FLOOR) * OUTWARD;
     let d = (c + m).abs();
     let q = r * (1.0 + other.abs() / (1.0 - d)) * OUTWARD;
@@ -254,12 +264,12 @@ pub(super) fn hyp2f1_pfaff_pole_retry(
         let early = m - h - 1.0;
         let near = 2.0 * h + 1.0;
         if !(far < 1.0 && early > 0.0) {
-            return retry(small, other, c, z, value, componentwise);
+            return false;
         }
         let peak = far.powi(early as i32).max(f64::MIN_POSITIVE) * growth(q, near);
         // Charge the near block and the following geometric tail to a second far tail.
         if !((near + 1.0) * peak * OUTWARD <= 1.0) {
-            return retry(small, other, c, z, value, componentwise);
+            return false;
         }
         (far, 1.0)
     };
@@ -270,7 +280,7 @@ pub(super) fn hyp2f1_pfaff_pole_retry(
     let power = ar / (1.0 - r) * OUTWARD;
     let dist = (value - C64::ONE).l1_norm() * OUTWARD;
     if power < 1.0 && dist + (tail + power) / (1.0 - power) <= f64::EPSILON {
-        return value;
+        return true;
     }
 
     if let Some(last) = direct_stop
@@ -286,15 +296,16 @@ pub(super) fn hyp2f1_pfaff_pole_retry(
         let tail = geometric_tail(term * (1.0 + growth) * OUTWARD, q).max(f64::MIN_POSITIVE);
         // The Pfaff power has magnitude at most 1/(1-r) for |a| <= 1.
         if tail <= (f64::EPSILON * value.linf_norm() * (1.0 - r)) / OUTWARD {
-            return value;
+            return true;
         }
     }
-    retry(small, other, c, z, value, componentwise)
+    false
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::xsf::c64::c64;
 
     #[test]
     fn gauss_pole_converged_at_crossing() {
@@ -302,7 +313,7 @@ mod tests {
             (1.332_267_636_244_512e-21, -4_000.000_000_000_002_3, -4_000.000_000_000_000_5);
         let z = c64(0.999_999_99, 0.0);
         let min = gauss_pole_min_sum(a, b, c, z).unwrap();
-        assert_eq!(centered_series(a, b, c, z, 0.0, Some(min)).unwrap().value, C64::ONE);
+        assert_eq!(centered_series([a, b, c], z, 0.0, Some(min)).unwrap().value, C64::ONE);
     }
 
     #[test]

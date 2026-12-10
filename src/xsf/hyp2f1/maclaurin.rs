@@ -1,25 +1,18 @@
 //! Direct and Euler-transformed Gauss series in the Maclaurin region.
 
-use super::centered::{hyp2f1_centered_retry, hyp2f1_rounded_pole_retry};
-use super::continuation::hyp2f1_continuation;
-use super::estimate::{CONTINUED_ROUNDOFF, Cancelled, cancellation};
-use super::gamma_ratio::pole_rounding;
-use super::near_one::hyp2f1_near_balance_retry;
-use super::negative_c::{
-    hyp2f1_negative_c_estimate, hyp2f1_pfaff_small_negative, maclaurin_euler_negative_c,
-};
-use super::pfaff::hyp2f1_pfaff_negative_retry;
-use super::series::{hypergeometric_series_generator, series_eval_cancellation};
-use super::{HYP2F1_EPS, HYP2F1_MAXITER};
-use crate::ext::HYP2F1_RECUR_TOL;
-use crate::xsf::c64::C64;
-use crate::xsf::cephes::hyp2f1::{ln_max_growth, max_term_index};
-use crate::xsf::tools::series_eval_fixed_length;
 use core::f64::consts::TAU;
 
-/// `series_eval` of the Maclaurin series for |z| < 1, where `rounding` is the relative error of
-/// the later terms from rounding `a` and `b`, and its estimated cancellation as in
-/// `series_eval_cancellation`
+use super::estimate::CONTINUED_ROUNDOFF;
+use super::gamma_ratio::pole_rounding;
+use super::series::{hypergeometric_series_generator, series_eval_cancellation};
+use super::{
+    C64, Cancelled, HYP2F1_EPS, HYP2F1_MAXITER, centered, continuation, near_one, negative_c, pfaff,
+};
+use crate::ext::HYP2F1_RECUR_TOL;
+use crate::xsf::cephes::hyp2f1::{ln_max_growth, max_term_index};
+use crate::xsf::tools::series_eval_fixed_length;
+
+/// Maclaurin series for |z| < 1. `rounding` bounds the relative error of later terms from a and b.
 //
 // Unlike in xsf, a small term only ends the sum if the later ones can add up to the tolerance,
 // e.g. after a tiny first term from a tiny `a`. They are then summed as a series of their own, as
@@ -29,12 +22,9 @@ use core::f64::consts::TAU;
 //
 // Unlike in xsf, also return the estimated cancellation.
 fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cancelled {
-    let mut series_generator = hypergeometric_series_generator(a, b, c, z);
-    let (mut n, mut last) = (0.0, C64::ZERO);
-    let head = series_eval_cancellation(|| {
-        (n, last) = (n + 1.0, series_generator());
-        last
-    });
+    let mut terms = hypergeometric_series_generator([a, b, c], z);
+    let stop = series_eval_cancellation(&mut terms, HYP2F1_EPS);
+    let head = stop.sum;
     // Unlike in xsf, continue the series analytically if it cancels.
     if head.is_continued() {
         let estimate = if c < 0.0 {
@@ -42,17 +32,21 @@ fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cance
         } else {
             head.value.into()
         };
-        if let Some(value) = hyp2f1_continuation(a, b, c, z, estimate) {
-            return Cancelled { value, ..head };
+        if let Some(check) = continuation::check([a, b, c], z, estimate) {
+            return Cancelled {
+                value: check.value,
+                ..head
+            };
         }
     }
     let x = z.norm();
+    let n = stop.terms as f64;
     let growth = ln_max_growth(a, b, c, x, n - 1.0);
     // A subnormal term would pass its rounding on to the larger later ones.
-    if !(growth > 0.0 && last.norm() >= f64::MIN_POSITIVE) {
+    if !(growth > 0.0 && stop.last >= f64::MIN_POSITIVE) {
         return head;
     }
-    let peak = (last.norm().ln() + growth).exp();
+    let peak = (stop.last.ln() + growth).exp();
     // As a heuristic, the later terms have the magnitudes of the real ones at |z|, which grow up to
     // the largest one, at m, and then fall like a Gaussian, from the slope of the logarithm of the
     // term ratio there, but no faster than a geometric series in the limit |z| of that ratio (also
@@ -73,10 +67,7 @@ fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cance
     // Unlike in xsf, NaN if z is real, as then (with z.re >= 0) the later terms have the same
     // sign, so that `head` is wrong.
     let fallback = if z.is_real() && peak > head.value.norm() {
-        Cancelled {
-            value: C64::NAN,
-            cancellation: f64::INFINITY,
-        }
+        Cancelled::FAILED
     } else {
         head
     };
@@ -84,27 +75,22 @@ fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cance
     if !(length <= HYP2F1_MAXITER as f64 && mass * f64::EPSILON <= sum) {
         return fallback;
     }
-    let n_head = n as u64;
-    let tail = series_eval_cancellation(|| {
-        n += 1.0;
-        series_generator()
-    });
+    let tail = series_eval_cancellation(terms, HYP2F1_EPS);
+    let n = (stop.terms + tail.terms) as f64;
+    let tail = tail.sum;
     if tail.value.is_nan() {
         return fallback;
     }
     // Add the first term 1 last, so that the rounding of the rest of `head` isn't lost.
-    let mut head_terms = hypergeometric_series_generator(a, b, c, z);
-    let value = head_terms() + series_eval_fixed_length(head_terms, tail.value, n_head - 1);
+    let mut head_terms = hypergeometric_series_generator([a, b, c], z);
+    let value = head_terms() + series_eval_fixed_length(head_terms, tail.value, stop.terms - 1);
     let error = (n * f64::EPSILON + rounding) * tail.cancellation * tail.value.norm();
     // The first term 1 is exact.
     let head_abs = head.cancellation * head.value.norm();
     let head_rounding = f64::EPSILON * (head_abs - 1.0);
     if error <= HYP2F1_RECUR_TOL * value.norm() && error + head_rounding <= tail.value.norm() {
         let abs_sum = head_abs + tail.cancellation * tail.value.norm();
-        Cancelled {
-            value,
-            cancellation: cancellation(abs_sum, value),
-        }
+        Cancelled::from_sum(value, abs_sum)
     } else {
         head
     }
@@ -113,62 +99,62 @@ fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cance
 /// F(a, b; c; z) in the Maclaurin region: the Gauss series (DLMF 15.2.1), after the Euler
 /// transformation (DLMF 15.8.1) where it applies.
 /// Also report whether it is lossy.
-pub(super) fn hyp2f1_maclaurin(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> (C64, bool) {
-    /* Apply Euler Hypergeometric Transformation (DLMF 15.8.1) to reduce
-     * size of a and b if possible. We follow Zhang and Jin's
-     * implementation [1] although there is very likely a better heuristic
-     * to determine when this transformation should be applied. As it
-     * stands, this hurts precision in some cases. */
-    // The guard compares signed values, so both magnitudes can grow (a = 0.375, b = 0.25,
-    // c = -0.6875 gives c - a = -1.0625, c - b = -0.9375).
+pub(super) fn hyp2f1_maclaurin(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> (C64, bool) {
+    // Zhang and Jin's Euler heuristic [1] compares signed values, so both magnitudes
+    // can grow and cost precision (for example a = 0.375, b = 0.25, c = -0.6875).
     if c - a < a && c - b < b {
-        // Unlike in xsf, for a, b < 0 and c < -2, first try a tail-bounded Pfaff series.
-        if c < -2.0
-            && a < 0.0
-            && b < 0.0
-            && let Some(value) = hyp2f1_pfaff_small_negative(a, b, c, z)
-        {
-            return (value, false);
-        }
-        let prefactor = (1.0 - z).powf(c - a - b);
-        // Unlike in xsf, check Euler roundoff and try a recurrence and connection if needed.
-        if a > 0.0 && b > 0.0 && c < 0.0 {
-            let value = maclaurin_euler_negative_c(a, b, c, z, prefactor);
-            // Unlike in xsf, check the result with the centered Pfaff series.
-            return (hyp2f1_rounded_pole_retry(a, b, c, z, value), false);
-        }
-        // Unlike in xsf, account for the rounding of `c - a` or `c - b` near a nonpositive
-        // integer, as the later terms are proportional to their distance to it.
-        let rounding = pole_rounding(c - a).max(pole_rounding(c - b));
-        let series = hypergeometric_series(c - a, c - b, c, z, rounding);
-        let mut value = prefactor * series.value;
-        // Unlike in xsf, retry a nonfinite Euler result, or one past the continuation threshold.
-        if series.is_continued() || !value.is_finite() {
-            if let Some(check) = hyp2f1_negative_c_estimate(a, b, c, z, z_abs) {
-                value = check.keep_if_close(value);
-                if value == check.value
-                    && check.error <= CONTINUED_ROUNDOFF * check.value.linf_norm()
-                {
-                    return (value, false);
-                }
-            }
-            // Unlike in xsf, retry a cancelled Euler series with centered beta moments.
-            value = hyp2f1_centered_retry(a, b, c, z, value);
-        }
-        // Unlike in xsf, check the result with the centered Pfaff series.
-        let value = hyp2f1_rounded_pole_retry(a, b, c, z, value);
-        return (value, series.is_continued());
+        return euler_maclaurin(params, z, z_abs);
     }
-    let series = hypergeometric_series(a, b, c, z, 0.0);
+    let mut series = hypergeometric_series(a, b, c, z, 0.0);
     // Unlike in xsf, retry a lossy negative-c result with Pfaff in a negative upper parameter.
-    let series = if c < 0.0 {
-        hyp2f1_pfaff_negative_retry(a, b, c, z, series).unwrap_or(series)
-    } else {
-        series
-    };
+    if c < 0.0 {
+        series = pfaff::retry_negative_upper(params, z, series).unwrap_or(series);
+    }
     // Unlike in xsf, also try the paired 1 - z series if the Maclaurin series cancels.
-    let value =
-        hyp2f1_near_balance_retry(a, b, c, 1.0 - z, series.value.into(), series.cancellation, true)
-            .value;
+    let value = near_one::retry_near_balance(
+        params,
+        1.0 - z,
+        series.value.into(),
+        series.cancellation,
+        true,
+    )
+    .value;
     (value, series.is_continued())
+}
+
+fn euler_maclaurin(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> (C64, bool) {
+    // Unlike in xsf, for a, b < 0 and c < -2, first try a tail-bounded Pfaff series.
+    if c < -2.0
+        && a < 0.0
+        && b < 0.0
+        && let Some(value) = negative_c::bounded_pfaff(params, z)
+    {
+        return (value, false);
+    }
+    let prefactor = (1.0 - z).powf(c - a - b);
+    // Unlike in xsf, check Euler roundoff and try a recurrence and connection if needed.
+    if a > 0.0 && b > 0.0 && c < 0.0 {
+        let value = negative_c::euler_series(params, z, prefactor);
+        // Unlike in xsf, check the result with the centered Pfaff series.
+        return (centered::retry_rounded_pole(params, z, value), false);
+    }
+    // Unlike in xsf, account for the rounding of `c - a` or `c - b` near a nonpositive
+    // integer, as the later terms are proportional to their distance to it.
+    let rounding = pole_rounding(c - a).max(pole_rounding(c - b));
+    let series = hypergeometric_series(c - a, c - b, c, z, rounding);
+    let mut value = prefactor * series.value;
+    // Unlike in xsf, retry a nonfinite Euler result, or one past the continuation threshold.
+    let lossy = series.is_continued();
+    if lossy || !value.is_finite() {
+        if let Some(check) = negative_c::connection_estimate(params, z, z_abs) {
+            value = check.keep_if_close(value);
+            if value == check.value && check.error <= CONTINUED_ROUNDOFF * check.value.linf_norm() {
+                return (value, false);
+            }
+        }
+        // Unlike in xsf, retry a cancelled Euler series with centered beta moments.
+        value = centered::retry_centered(params, z, value);
+    }
+    // Unlike in xsf, check the result with the centered Pfaff series.
+    (centered::retry_rounded_pole(params, z, value), lossy)
 }
