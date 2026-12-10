@@ -102,8 +102,8 @@ fn hys2f1_min(a: f64, b: f64, c: f64, x: f64) -> (f64, f64) {
     if loss < err { (series, loss) } else { (y, err) }
 }
 
-/// Whether `c` is near, but not at, a non-positive integer: unlike in xsf, 2F1 has no pole there
-fn near_pole(c: f64) -> bool {
+/// Whether `c` is near, but not at, a negative integer: unlike in xsf, 2F1 has no pole there
+pub(crate) fn near_pole(c: f64) -> bool {
     c < 0.0 && c != c.round() && near(c, c.round())
 }
 
