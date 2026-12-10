@@ -469,9 +469,9 @@ fn test_sph_bessel_small_x_underflow() {
             ),
         ],
     );
-    let z = c(1e-12, 25.02);
-    let expected = c(-1.353_138_745_5e-313, -1.085_102_107_584_109_2e-302);
-    xsref::assert_close(xsf::sph_bessel_j_prime(312, z), expected, rtol, z);
+    let z = c(1e-12, 25.14);
+    let expected = c(-3.097_570_989_381_328e-306, 3.881_244e-317);
+    xsref::assert_close(xsf::sph_bessel_j_prime(315, z), expected, rtol, z);
 }
 
 /// From `scipy.special.tests.test_spherical_bessel.TestSphericalYn.test_spherical_yn_exact`
