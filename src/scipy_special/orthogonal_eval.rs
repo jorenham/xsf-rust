@@ -15,7 +15,9 @@ use crate::ext::{
     jacobi_tail_ratio, legendre_seed, legendre_seeds_dd, legendre_series, ln_abs_gamma_ratio_dd,
     ln_dd,
 };
-use crate::utils::{EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, is_nonpos_int, neg_one_pow, pow2};
+use crate::utils::{
+    EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, is_neg_int, is_nonpos_int, neg_one_pow, pow2,
+};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_sum,
@@ -162,6 +164,9 @@ mod sealed {
         /// Multiply by the positive coefficient `1 + a` without rounding the coefficient.
         fn scale_by_one_plus(self, a: f64) -> Self;
 
+        /// `self` times `2^e` (each part, if complex)
+        fn ldexp(self, e: i32) -> Self;
+
         fn chebyshev_fractional<const SECOND: bool, const SHIFTED: bool>(
             &self,
             n: f64,
@@ -236,6 +241,11 @@ mod sealed {
         #[inline]
         fn scale_by_one_plus(self, a: f64) -> Self {
             a.mul_add(self, self).copysign(self)
+        }
+
+        #[inline]
+        fn ldexp(self, e: i32) -> Self {
+            super::ldexp_f64(self, e)
         }
 
         #[inline]
@@ -318,6 +328,11 @@ mod sealed {
         #[inline]
         fn scale_by_one_plus(self, a: f64) -> Self {
             Self::new(self.re.scale_by_one_plus(a), self.im.scale_by_one_plus(a))
+        }
+
+        #[inline]
+        fn ldexp(self, e: i32) -> Self {
+            Self::new(self.re.ldexp(e), self.im.ldexp(e))
         }
 
         #[inline]
@@ -916,6 +931,31 @@ trait Jacobi: sealed::OrthoPolyArg {
                 (p * c + q * x * e) / d
             };
         }
+        // Unlike in xsf, for an integer α = -l with 2 <= l <= n, where the binomial vanishes at a
+        // pole of the 2F1, use the factorization of `eval_jacobi_l_real`:
+        // binom(n + β, l) / binom(n, l) ((x - 1) / 2)^l P_{n-l}^{(l, β)}.
+        if n.fract() == 0.0 && n <= MAX_RECURRENCE_DEGREE && is_neg_int(a) && -a <= n {
+            // (the polynomial vanishes identically where binom(n + β, l) has a zero factor)
+            if b.fract() == 0.0 && (n + a + 1.0..=n).contains(&-b) {
+                return if self.is_nan() { self } else { Self::ZERO };
+            }
+            let w = (self.clone() - 1.0) * 0.5;
+            // (one factor of the ratio and the power at a time, with the binary exponent split
+            // off, so the magnitude stays in range until the final scaling; P_{n-l}^{(l, β)}
+            // itself can still overflow for huge parameters)
+            let split = |p: Self| {
+                let e = frexp_f64(p.norm()).1;
+                (p.ldexp(-e), e)
+            };
+            let (p, e) = jacobi_endpoint_factors(n as i32, -a as i32, b).fold(
+                split(self.jacobi::<CONNECT>(n + a, -a, b)),
+                |(p, e), r| {
+                    let (p, k) = split(p * (w.clone() * r));
+                    (p, e + k)
+                },
+            );
+            return p.ldexp(e);
+        }
         let d = jacobi_binom(n, a);
         // Unlike in xsf, use the real endpoint binomial directly and recover its pole offsets.
         if endpoint && z.re == 1.0 && self.as_f64().is_some() {
@@ -1227,9 +1267,12 @@ fn jacobi_left_zero<Z: sealed::OrthoPolyArg>(
 
 /// The binomial ratio in the factorization of P_n^(-l,beta)(x). See DLMF 18.5.8.
 fn jacobi_endpoint_ratio(n: i32, l: i32, beta: f64) -> f64 {
-    (n - l + 1..=n)
-        .map(|k| (f64::from(k) + beta) / f64::from(k))
-        .product()
+    jacobi_endpoint_factors(n, l, beta).product()
+}
+
+/// The factors of [`jacobi_endpoint_ratio`].
+fn jacobi_endpoint_factors(n: i32, l: i32, beta: f64) -> impl Iterator<Item = f64> {
+    (n - l + 1..=n).map(move |k| (f64::from(k) + beta) / f64::from(k))
 }
 
 /// DLMF 15.8.4 with Jacobi normalization in the two Gamma ratios, and its estimated absolute error.

@@ -319,6 +319,65 @@ fn test_jacobi_integer_degree_near_negative_integer_alpha() {
 }
 
 #[test]
+fn test_jacobi_negative_integer_alpha() {
+    // Arb, through DLMF 18.5.8.
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-13,
+        &[
+            ((110.0, -4.0, -3.916, 0.5), -0.001_765_388_449_655_787),
+            ((7.0, -3.0, 0.5, 0.25), 0.098_305_674_036_964_77),
+            ((12.0, -5.0, 2.5, -1.5), 56_466.300_363_268_61),
+            ((600.0, -400.0, 0.0, 0.75), 5.188_214_730_716_603e-216),
+            ((670.0, -670.0, -670.5, -3.0), 1.067_588_119_324_261_2e200),
+            ((260.0, -259.0, -2.0, 33.0), 0.0),
+            ((520.0, -520.0, -1.0, -7.0), 0.0),
+        ],
+    );
+    assert_nan(|(n, a, b, x)| eval_jacobi(n, a, b, x), &[(260.0, -259.0, -2.0, f64::NAN)]);
+    xsref::assert_cases(
+        |(n, a, b, z)| eval_jacobi(n, a, b, z),
+        1e-13,
+        &[
+            (
+                (110.0, -4.0, -3.916, c64(0.5, 0.1)),
+                c64(-148.083_583_196_119_2, -254.613_424_617_611_6),
+            ),
+            (
+                (9.0, -2.0, -6.5, c64(0.75, -0.25)),
+                c64(0.020_681_851_628_978_62, 0.007_463_897_518_391_604_5),
+            ),
+        ],
+    );
+}
+
+#[test]
+fn test_sh_jacobi_negative_integer_alpha() {
+    // Arb, through DLMF 18.5.8.
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_sh_jacobi(n, a, b, x),
+        1e-14,
+        &[
+            ((9.0, -4.0, 1.5, 0.3), -0.521_302_132_488_632_2),
+            ((12.0, -5.0, 2.5, 0.8), 0.011_454_720_308_452_139),
+        ],
+    );
+}
+
+#[test]
+fn test_gengegenbauer_negative_integer_alpha() {
+    // Arb, through DLMF 18.5.8, at α = p - q.
+    xsref::assert_cases(
+        |(n, p, q, x)| eval_gengegenbauer(n, p, q, x),
+        1e-14,
+        &[
+            ((8.0, 1.5, 4.5, 0.3), -6.836_001_831_440_1e-5),
+            ((10.0, -0.5, 3.5, 0.7), 5.120_277_157_529_751_4e-8),
+        ],
+    );
+}
+
+#[test]
 fn test_jacobi_left_endpoint_zero() {
     let x = -1.0 - f64::EPSILON;
     // Arb, using the exact binary64 inputs.
