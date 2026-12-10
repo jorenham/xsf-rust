@@ -717,7 +717,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         let mut neg_b_series = None;
         let mut retry_series = false;
         let r = z.norm();
-        let reflected = z.re < 0.0;
+        let mut reflected = z.re < 0.0;
         if reflected {
             a = b - a;
             a0 = a;
@@ -753,6 +753,18 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             None
         };
         if let Some(s) = trial {
+            return s;
+        }
+        // Unlike in xsf, away from the negative real axis (|Re z| <= |Im z|), first try the series
+        // (DLMF 13.2.2) at the original arguments if its terms are at most those of the reflected
+        // one (2a <= b, b > 0).
+        let unreflected = (reflected && b > 0.0 && 2.0 * original_a <= b && z.re.abs() <= y)
+            .then(|| hyp1f1_series::<false>(original_a, b, original_z, C64::ONE, 0.0, None))
+            .flatten()
+            .filter(|&(sum, err)| sum.is_finite() && err.is_finite());
+        if let Some((s, err)) = unreflected
+            && err <= SKIP_RECURRENCE_TOL * s.norm()
+        {
             return s;
         }
         let mut nl = 0;
@@ -906,11 +918,17 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             }
         }
         let mut error = f64::EPSILON * rs;
-        let cancellation = rs / chg.l1_norm();
+        let mut cancellation = rs / chg.l1_norm();
         if reflected {
             let scale = (-z).exp();
             error *= scale.norm();
             chg *= scale;
+            // Unlike in xsf, use that series if the result disagrees with it or is nonfinite.
+            if let Some((s, err)) = unreflected.filter(|&series| cchg_series_replaces(chg, series))
+            {
+                (a, z, reflected, chg, error) = (original_a, original_z, false, s, err);
+                cancellation = err / (f64::EPSILON * s.l1_norm());
+            }
         }
         // Unlike in xsf, if the series cancels by more than `CCHG_CANCELLATION_LIMIT` per
         // step, retry with the forward recurrence in a (DLMF 13.3.1) from just below `a_c`,
@@ -939,14 +957,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             }
         }
         // Unlike in xsf, use the negative-b series if the recurrence disagrees or is nonfinite.
-        if let Some((sum, _)) = neg_b_series.filter(|&(sum, err)| {
-            if chg.is_finite() {
-                (chg - sum).norm() > 2.0 * err
-            } else {
-                let mag = sum.linf_norm();
-                err < mag.min(f64::MAX - mag)
-            }
-        }) {
+        if let Some((sum, _)) = neg_b_series.filter(|&series| cchg_series_replaces(chg, series)) {
             return sum;
         }
         if retry_series {
@@ -974,6 +985,17 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
     // a = a1;
     // z = z0;
     chg
+}
+
+/// Whether a series `(sum, err)` replaces `chg`: if they differ by more than twice its error
+/// bound, or if `chg` is nonfinite and the bound is below `|sum|` and its distance to overflow.
+fn cchg_series_replaces(chg: C64, (sum, err): (C64, f64)) -> bool {
+    if chg.is_finite() {
+        (chg - sum).norm() > 2.0 * err
+    } else {
+        let mag = sum.linf_norm();
+        err < mag.min(f64::MAX - mag)
+    }
 }
 
 /// `M(a + n - 1, b, z)` from `y0 = M(a - 1, b, z)` and `y1 = M(a, b, z)` by DLMF 13.3.1
