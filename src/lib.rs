@@ -536,29 +536,12 @@
 //!
 //! # Spheroidal wave functions
 //!
-//! | Function                 | Description                                           |
-//! | ------------------------ | ----------------------------------------------------- |
-//! | [`prolate_aswfa_nocv`]   | Prolate spheroidal angular function of the first kind |
-//! | [`prolate_radial1_nocv`] | Prolate spheroidal radial function of the first kind  |
-//! | [`prolate_radial2_nocv`] | Prolate spheroidal radial function of the second kind |
-//! | [`oblate_aswfa_nocv`]    | Oblate spheroidal angular function of the first kind  |
-//! | [`oblate_radial1_nocv`]  | Oblate spheroidal radial function of the first kind   |
-//! | [`oblate_radial2_nocv`]  | Oblate spheroidal radial function of the second kind  |
-//! | [`prolate_segv`]         | Characteristic value of prolate spheroidal function   |
-//! | [`oblate_segv`]          | Characteristic value of oblate spheroidal function    |
-//! | [`prolate_segv_seq`]     | Characteristic values of prolate spheroidal functions |
-//! | [`oblate_segv_seq`]      | Characteristic values of oblate spheroidal functions  |
-//!
-//! The following functions require pre-computed characteristic value:
-//!
-//! | Function            | Description                                           |
-//! | ------------------- | ----------------------------------------------------- |
-//! | [`prolate_aswfa`]   | Prolate spheroidal angular function of the first kind |
-//! | [`prolate_radial1`] | Prolate spheroidal radial function of the first kind  |
-//! | [`prolate_radial2`] | Prolate spheroidal radial function of the second kind |
-//! | [`oblate_aswfa`]    | Oblate spheroidal angular function of the first kind  |
-//! | [`oblate_radial1`]  | Oblate spheroidal radial function of the first kind   |
-//! | [`oblate_radial2`]  | Oblate spheroidal radial function of the second kind  |
+//! | Spheroidal function                 | Angular, 1st kind      | Radial, 1st kind         | Radial, 2nd kind         | Characteristic value                               |
+//! | ----------------------------------- | ---------------------- | ------------------------ | ------------------------ | -------------------------------------------------- |
+//! | Prolate                             | [`prolate_aswfa_nocv`] | [`prolate_radial1_nocv`] | [`prolate_radial2_nocv`] | [`prolate_segv`]<br>[`prolate_segv_seq`], sequence |
+//! | Oblate                              | [`oblate_aswfa_nocv`]  | [`oblate_radial1_nocv`]  | [`oblate_radial2_nocv`]  | [`oblate_segv`]<br>[`oblate_segv_seq`], sequence   |
+//! | Prolate, given characteristic value | [`prolate_aswfa`]      | [`prolate_radial1`]      | [`prolate_radial2`]      |                                                    |
+//! | Oblate, given characteristic value  | [`oblate_aswfa`]       | [`oblate_radial1`]       | [`oblate_radial2`]       |                                                    |
 //!
 //! # Kelvin functions
 //!
