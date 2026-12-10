@@ -349,16 +349,8 @@ real_axis!(
         => |z| xsf::assoc_legendre_p_all(n, m, z(x))
 );
 
-/// Large `n` and `m` near `x = 0`, where the real recurrence in the degree passes an overflowing
-/// degree, and the complex one gives NaN (#3624)
-fn known_assoc_legendre_p(n: i32, m: i32, x: f64) -> bool {
-    xsf::assoc_legendre_p(n, m, c64(x, 0.0)).is_nan()
-        && (m.abs()..=n).any(|k| xsf::assoc_legendre_p(k, m, x).is_infinite())
-}
-
 real_axis!(
     assoc_legendre_p(n in 0..200_i32, m in -200..200_i32, x)
-        unless known_assoc_legendre_p(n, m, x)
         => |z| [xsf::assoc_legendre_p(n, m, z(x))]
 );
 real_axis!(
