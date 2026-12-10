@@ -22,23 +22,18 @@
 //!
 //! # Elliptic functions and integrals
 //!
-//! | Function         | Description                                                 |
-//! | ---------------- | ----------------------------------------------------------- |
-//! | [`jacobi_theta`] | Jacobi theta functions of the nome $q$                      |
-//! | [`ellipj`]       | Jacobian elliptic functions                                 |
-//! | [`ellipk`]       | Complete elliptic integral of the first kind                |
-//! | [`ellipkm1`]     | Complete elliptic integral of the first kind around $m = 1$ |
-//! | [`ellipkinc`]    | Incomplete elliptic integral of the first kind              |
-//! | [`ellipe`]       | Complete elliptic integral of the second kind               |
-//! | [`ellipeinc`]    | Incomplete elliptic integral of the second kind             |
-//! | [`ellippi`]      | Complete elliptic integral of the third kind                |
-//! | [`ellippiinc`]   | Incomplete elliptic integral of the third kind              |
-//! | [`ellipcel`]     | Bulirsch's general complete elliptic integral               |
-//! | [`elliprc`]      | Degenerate symmetric elliptic integral                      |
-//! | [`elliprd`]      | Symmetric elliptic integral of the second kind              |
-//! | [`elliprf`]      | Completely-symmetric elliptic integral of the first kind    |
-//! | [`elliprg`]      | Completely-symmetric elliptic integral of the second kind   |
-//! | [`elliprj`]      | Symmetric elliptic integral of the third kind               |
+//! | Elliptic integral | 1st kind                                   | 2nd kind                                   | 3rd kind       |
+//! | ----------------- | ------------------------------------------ | ------------------------------------------ | -------------- |
+//! | Complete          | [`ellipk`]<br>[`ellipkm1`], around $m = 1$ | [`ellipe`]                                 | [`ellippi`]    |
+//! | Incomplete        | [`ellipkinc`]                              | [`ellipeinc`]                              | [`ellippiinc`] |
+//! | Carlson symmetric | [`elliprf`]                                | [`elliprg`]<br>[`elliprd`], $R_J(x,y,z,z)$ | [`elliprj`]    |
+//!
+//! | Function         | Description                                           |
+//! | ---------------- | ----------------------------------------------------- |
+//! | [`ellipj`]       | Jacobian elliptic functions                           |
+//! | [`jacobi_theta`] | Jacobi theta functions of the nome $q$                |
+//! | [`ellipcel`]     | Bulirsch's general complete elliptic integral         |
+//! | [`elliprc`]      | Carlson's degenerate integral $R_C(x,y) = R_F(x,y,y)$ |
 //!
 //! # Ellipsoidal harmonics
 //!
@@ -50,28 +45,23 @@
 //!
 //! # Bessel functions
 //!
-//! | Function                | Description                                                       |
-//! | ----------------------- | ----------------------------------------------------------------- |
-//! | [`bessel_j`]            | Bessel function of the first kind, $J_v(z)$                       |
-//! | [`bessel_je`]           | Exponentially scaled Bessel function of the first kind            |
-//! | [`bessel_y`]            | Bessel function of the second kind, $Y_v(z)$                      |
-//! | [`bessel_ye`]           | Exponentially scaled Bessel function of the second kind           |
-//! | [`bessel_i`]            | Modified Bessel function of the first kind, $I_v(z)$              |
-//! | [`bessel_i_ln`]         | Natural logarithm of $I_v(x)$                                     |
-//! | [`bessel_ie`]           | Exponentially scaled modified Bessel function of the first kind   |
-//! | [`bessel_k`]            | Modified Bessel function of the second kind, $K_v(z)$             |
-//! | [`bessel_k_ln`]         | Natural logarithm of $K_v(x)$                                     |
-//! | [`bessel_ke`]           | Exponentially scaled modified Bessel function of the second kind  |
-//! | [`hankel_1`]            | Hankel function of the first kind, $H_v^{(1)}(z)$                 |
-//! | [`hankel_1e`]           | Exponentially scaled Hankel function of the first kind            |
-//! | [`hankel_2`]            | Hankel function of the second kind, $H_v^{(2)}(z)$                |
-//! | [`hankel_2e`]           | Exponentially scaled Hankel function of the second kind           |
-//! | [`wright_bessel`]       | Wright's generalized Bessel function                              |
-//! | [`log_wright_bessel`]   | Natural logarithm of Wright's generalized Bessel function         |
-//! | [`jahnke_emden_lambda`] | Jahnke-Emden Lambda function $\Lambda_{\nu}(x)$ and derivatives   |
-//! | [`iv_ratio`]            | Ratio $I_v(x) / I_{v-1}(x)$ of modified Bessel functions          |
-//! | [`iv_ratio_c`]          | Complement of [`iv_ratio`], $1 - I_v(x) / I_{v-1}(x)$             |
-//! | [`iv_ratioinv`]         | Inverse of [`iv_ratio`] with respect to $x$                       |
+//! | Kind                            | Function     | Exponentially scaled | Logarithm, real $x$ | $n$-th derivative  | Order 0, real $x$                       | Order 1, real $x$                       |
+//! | ------------------------------- | ------------ | -------------------- | ------------------- | ------------------ | --------------------------------------- | --------------------------------------- |
+//! | 1st kind, $J_v(z)$              | [`bessel_j`] | [`bessel_je`]        |                     | [`bessel_j_prime`] | [`bessel_j0`]                           | [`bessel_j1`]                           |
+//! | 2nd kind, $Y_v(z)$              | [`bessel_y`] | [`bessel_ye`]        |                     | [`bessel_y_prime`] | [`bessel_y0`]                           | [`bessel_y1`]                           |
+//! | Modified 1st kind, $I_v(z)$     | [`bessel_i`] | [`bessel_ie`]        | [`bessel_i_ln`]     | [`bessel_i_prime`] | [`bessel_i0`]<br>[`bessel_i0e`], scaled | [`bessel_i1`]<br>[`bessel_i1e`], scaled |
+//! | Modified 2nd kind, $K_v(z)$     | [`bessel_k`] | [`bessel_ke`]        | [`bessel_k_ln`]     | [`bessel_k_prime`] | [`bessel_k0`]<br>[`bessel_k0e`], scaled | [`bessel_k1`]<br>[`bessel_k1e`], scaled |
+//! | Hankel 1st kind, $H_v^{(1)}(z)$ | [`hankel_1`] | [`hankel_1e`]        |                     | [`hankel_1_prime`] |                                         |                                         |
+//! | Hankel 2nd kind, $H_v^{(2)}(z)$ | [`hankel_2`] | [`hankel_2e`]        |                     | [`hankel_2_prime`] |                                         |                                         |
+//!
+//! | Function                | Description                                                     |
+//! | ----------------------- | --------------------------------------------------------------- |
+//! | [`wright_bessel`]       | Wright's generalized Bessel function                            |
+//! | [`log_wright_bessel`]   | Natural logarithm of Wright's generalized Bessel function       |
+//! | [`jahnke_emden_lambda`] | Jahnke-Emden Lambda function $\Lambda_{\nu}(x)$ and derivatives |
+//! | [`iv_ratio`]            | Ratio $I_v(x) / I_{v-1}(x)$ of modified Bessel functions        |
+//! | [`iv_ratio_c`]          | Complement of [`iv_ratio`], $1 - I_v(x) / I_{v-1}(x)$           |
+//! | [`iv_ratioinv`]         | Inverse of [`iv_ratio`] with respect to $x$                     |
 //!
 //! ## Zeros of Bessel functions
 //!
@@ -83,23 +73,6 @@
 //! | [`bessel_y1_zeros`]       | Real or complex zeros of $Y_1(z)$                                        |
 //! | [`bessel_y1_prime_zeros`] | Real or complex zeros of $Y_1\'(z)$                                      |
 //!
-//! ## Faster versions of common Bessel functions
-//!
-//! | Function       | Description                                                                 |
-//! | -------------- | --------------------------------------------------------------------------- |
-//! | [`bessel_j0`]  | Bessel function of the first kind of order 0, $J_0(x)$                      |
-//! | [`bessel_j1`]  | Bessel function of the first kind of order 1, $J_1(x)$                      |
-//! | [`bessel_y0`]  | Bessel function of the second kind of order 0, $Y_0(x)$                     |
-//! | [`bessel_y1`]  | Bessel function of the second kind of order 1, $Y_1(x)$                     |
-//! | [`bessel_i0`]  | Modified Bessel function of the first kind of order 0, $I_0(x)$             |
-//! | [`bessel_i0e`] | Exponentially scaled modified Bessel function of the first kind of order 0  |
-//! | [`bessel_i1`]  | Modified Bessel function of the first kind of order 1, $I_1(x)$             |
-//! | [`bessel_i1e`] | Exponentially scaled modified Bessel function of the first kind of order 1  |
-//! | [`bessel_k0`]  | Modified Bessel function of the second kind of order 0, $K_0(x)$            |
-//! | [`bessel_k0e`] | Exponentially scaled modified Bessel function of the second kind of order 0 |
-//! | [`bessel_k1`]  | Modified Bessel function of the second kind of order 1, $K_1(x)$            |
-//! | [`bessel_k1e`] | Exponentially scaled modified Bessel function of the second kind of order 1 |
-//!
 //! ## Integrals of Bessel functions
 //!
 //! | Function       | Description                                                                 |
@@ -110,29 +83,14 @@
 //! | [`it2i0k0`]    | Integrals related to modified Bessel functions of order 0                   |
 //! | [`besselpoly`] | Weighted integral of the Bessel function of the first kind                  |
 //!
-//! ## Derivatives of Bessel functions
-//!
-//! | Function           | Description                       |
-//! | ------------------ | --------------------------------- |
-//! | [`bessel_j_prime`] | $n$-th derivative of [`bessel_j`] |
-//! | [`bessel_y_prime`] | $n$-th derivative of [`bessel_y`] |
-//! | [`bessel_i_prime`] | $n$-th derivative of [`bessel_i`] |
-//! | [`bessel_k_prime`] | $n$-th derivative of [`bessel_k`] |
-//! | [`hankel_1_prime`] | $n$-th derivative of [`hankel_1`] |
-//! | [`hankel_2_prime`] | $n$-th derivative of [`hankel_2`] |
-//!
 //! ## Spherical Bessel functions
 //!
-//! | Function               | Description                                                     |
-//! | ---------------------- | --------------------------------------------------------------- |
-//! | [`sph_bessel_j`]       | Spherical Bessel function of the first kind, $j_n(z)$           |
-//! | [`sph_bessel_j_prime`] | Derivative of [`sph_bessel_j`], $j_n\'(z)$                      |
-//! | [`sph_bessel_y`]       | Spherical Bessel function of the second kind, $y_n(z)$          |
-//! | [`sph_bessel_y_prime`] | Derivative of [`sph_bessel_y`], $y_n\'(z)$                      |
-//! | [`sph_bessel_i`]       | Modified Spherical Bessel function of the first kind, $i_n(z)$  |
-//! | [`sph_bessel_i_prime`] | Derivative of [`sph_bessel_i`], $i_n\'(z)$                      |
-//! | [`sph_bessel_k`]       | Modified Spherical Bessel function of the second kind, $k_n(z)$ |
-//! | [`sph_bessel_k_prime`] | Derivative of [`sph_bessel_k`], $k_n\'(z)$                      |
+//! | Kind                        | Function         | Derivative             |
+//! | --------------------------- | ---------------- | ---------------------- |
+//! | 1st kind, $j_n(z)$          | [`sph_bessel_j`] | [`sph_bessel_j_prime`] |
+//! | 2nd kind, $y_n(z)$          | [`sph_bessel_y`] | [`sph_bessel_y_prime`] |
+//! | Modified 1st kind, $i_n(z)$ | [`sph_bessel_i`] | [`sph_bessel_i_prime`] |
+//! | Modified 2nd kind, $k_n(z)$ | [`sph_bessel_k`] | [`sph_bessel_k_prime`] |
 //!
 //! ## Riccati-Bessel functions
 //!
@@ -153,41 +111,27 @@
 //!
 //! # Continuous distributions
 //!
-//! ## Beta
+//! The inverse functions solve for the random variable, or for the parameter in parentheses.
 //!
-//! | Function    | Description                                                  |
-//! | ----------- | ------------------------------------------------------------ |
-//! | [`btdtria`] | Inverse of [`betainc(a, b, x)`](betainc) with respect to `a` |
-//! | [`btdtrib`] | Inverse of [`betainc(a, b, x)`](betainc) with respect to `b` |
+//! | Distribution          | CDF                   | SF         | Inverse               | Inverse w.r.t. a parameter                                               |
+//! | --------------------- | --------------------- | ---------- | --------------------- | ------------------------------------------------------------------------ |
+//! | Beta                  | see [`betainc`]       |            |                       | [`btdtria`] (`a`)<br>[`btdtrib`] (`b`)                                   |
+//! | F                     | [`fdtr`]              | [`fdtrc`]  | [`fdtri`]             | [`fdtridfd`] (`dfd`)                                                     |
+//! | Noncentral F          | [`ncfdtr`]            |            | [`ncfdtri`]           | [`ncfdtridfd`] (`dfd`)<br>[`ncfdtridfn`] (`dfn`)<br>[`ncfdtrinc`] (`nc`) |
+//! | Gamma                 | [`gdtr`]              | [`gdtrc`]  | [`gdtrix`]            | [`gdtria`] (`a`)<br>[`gdtrib`] (`b`)                                     |
+//! | Noncentral t          | [`nctdtr`]            |            | [`nctdtrit`]          | [`nctdtridf`] (`df`)<br>[`nctdtrinc`] (`nc`)                             |
+//! | Normal                | [`ndtr`]              |            | [`ndtri`]             | [`nrdtrimn`] (`mean`)<br>[`nrdtrisd`] (`std`)                            |
+//! | Normal, logarithm     | [`log_ndtr`], log CDF |            | [`ndtri_exp`]         |                                                                          |
+//! | Student's t           | [`stdtr`]             |            | [`stdtri`]            | [`stdtridf`] (`nu`)                                                      |
+//! | Chi square            | [`chdtr`]             | [`chdtrc`] | [`chdtri`], of the SF | [`chdtriv`] (`v`)                                                        |
+//! | Noncentral chi square | [`chndtr`]            |            | [`chndtri`]           | [`chndtridf`] (`df`)<br>[`chndtrinc`] (`nc`)                             |
+//! | Tukey-Lambda          | [`tukeylambdacdf`]    |            |                       |                                                                          |
+//! | Von Mises             | [`von_mises_cdf`]     |            |                       |                                                                          |
+//! | Raised cosine         | [`cosine_cdf`]        |            | [`cosine_invcdf`]     |                                                                          |
 //!
-//! ## F
-//!
-//! | Function     | Description                                            |
-//! | ------------ | ------------------------------------------------------ |
-//! | [`fdtr`]     | Cumulative distribution function                       |
-//! | [`fdtrc`]    | Complement of [`fdtr`]                                 |
-//! | [`fdtri`]    | Inverse of [`fdtr`]                                    |
-//! | [`fdtridfd`] | Inverse of [`fdtr`] with respect to `dfd`              |
-//!
-//! ## Noncentral F
-//!
-//! | Function       | Description                              |
-//! | -------------- | ---------------------------------------- |
-//! | [`ncfdtr`]     | Cumulative distribution function         |
-//! | [`ncfdtri`]    | Inverse of the CDF with respect to `f`   |
-//! | [`ncfdtridfd`] | Inverse of the CDF with respect to `dfd` |
-//! | [`ncfdtridfn`] | Inverse of the CDF with respect to `dfn` |
-//! | [`ncfdtrinc`]  | Inverse of the CDF with respect to `nc`  |
-//!
-//! ## Gamma
-//!
-//! | Function   | Description                                            |
-//! | ---------- | ------------------------------------------------------ |
-//! | [`gdtr`]   | Cumulative distribution function                       |
-//! | [`gdtrc`]  | Complement of [`gdtr`]                                 |
-//! | [`gdtria`] | Inverse of [`gdtr(a, b, x)`](gdtr) with respect to `a` |
-//! | [`gdtrib`] | Inverse of [`gdtr(a, b, x)`](gdtr) with respect to `b` |
-//! | [`gdtrix`] | Inverse of [`gdtr(a, b, x)`](gdtr) with respect to `x` |
+//! | Function    | Description       |
+//! | ----------- | ----------------- |
+//! | [`owens_t`] | Owen's T function |
 //!
 //! ## Generalized hyperbolic
 //!
@@ -202,53 +146,6 @@
 //! | ---------------------- | -------------------------------- |
 //! | [`geninvgauss_pdf`]    | Probability density function     |
 //! | [`geninvgauss_logpdf`] | Logarithm of [`geninvgauss_pdf`] |
-//!
-//! ## Noncentral t
-//!
-//! | Function      | Description                             |
-//! | ------------- | --------------------------------------- |
-//! | [`nctdtr`]    | Cumulative distribution function        |
-//! | [`nctdtridf`] | Inverse of the CDF with respect to `df` |
-//! | [`nctdtrinc`] | Inverse of the CDF with respect to `nc` |
-//! | [`nctdtrit`]  | Inverse of the CDF with respect to `t`  |
-//!
-//! ## Normal
-//!
-//! | Function      | Description                      |
-//! | ------------- | -------------------------------- |
-//! | [`ndtr`]      | Cumulative distribution function |
-//! | [`ndtri`]     | Inverse of [`ndtr`]              |
-//! | [`log_ndtr`]  | Logarithm of [`ndtr`]            |
-//! | [`ndtri_exp`] | Inverse of [`log_ndtr`]          |
-//! | [`nrdtrimn`]  | Mean, given `p`, `std`, and `x`  |
-//! | [`nrdtrisd`]  | Std, given `mean`, `p`, and `x`  |
-//! | [`owens_t`]   | Owen's T function                |
-//!
-//! ## Student's t
-//!
-//! | Function     | Description                                             |
-//! | ------------ | ------------------------------------------------------- |
-//! | [`stdtr`]    | Cumulative distribution function                        |
-//! | [`stdtri`]   | Inverse of [`stdtr`]                                    |
-//! | [`stdtridf`] | Inverse of [`stdtr(nu, x)`](stdtr) with respect to `nu` |
-//!
-//! ## Chi square
-//!
-//! | Function    | Description                                           |
-//! | ----------- | ----------------------------------------------------- |
-//! | [`chdtr`]   | Cumulative distribution function                      |
-//! | [`chdtrc`]  | Complement of [`chdtr`]                               |
-//! | [`chdtri`]  | Inverse of [`chdtrc`]                                 |
-//! | [`chdtriv`] | Inverse of [`chdtr(v, x)`](chdtr) with respect to `v` |
-//!
-//! ## Noncentral chi square
-//!
-//! | Function      | Description                                |
-//! | ------------- | ------------------------------------------ |
-//! | [`chndtr`]    | Cumulative distribution function           |
-//! | [`chndtri`]   | Inverse of [`chndtr`] with respect to `x`  |
-//! | [`chndtridf`] | Inverse of [`chndtr`] with respect to `df` |
-//! | [`chndtrinc`] | Inverse of [`chndtr`] with respect to `nc` |
 //!
 //! ## Multivariate normal
 //!
@@ -266,133 +163,38 @@
 //! | [`trivariate_t_cdf`]   | CDF of the standard trivariate Student t distribution  |
 //! | [`multivariate_t_cdf`] | Rectangular probability of a centered Student t vector |
 //!
-//! ## Tukey-Lambda
-//!
-//! | Function           | Description                                   |
-//! | ------------------ | --------------------------------------------- |
-//! | [`tukeylambdacdf`] | Tukey-Lambda cumulative distribution function |
-//!
-//! ## Von Mises
-//!
-//! | Function          | Description                                |
-//! | ----------------- | ------------------------------------------ |
-//! | [`von_mises_cdf`] | Von Mises cumulative distribution function |
-//!
-//! ## Raised cosine
-//!
-//! | Function          | Description                                    |
-//! | ----------------- | ---------------------------------------------- |
-//! | [`cosine_cdf`]    | Raised cosine cumulative distribution function |
-//! | [`cosine_invcdf`] | Inverse of [`cosine_cdf`]                      |
-//!
 //! # Discrete distributions
 //!
-//! ## Binomial
+//! The inverse functions solve for the random variable, or for the parameter in parentheses.
 //!
-//! | Function   | Description                                            |
-//! | ---------- | ------------------------------------------------------ |
-//! | [`bdtr`]   | Cumulative distribution function                       |
-//! | [`bdtrc`]  | Complement of [`bdtr`]                                 |
-//! | [`bdtri`]  | Inverse of [`bdtr`]                                    |
-//! | [`bdtrik`] | Inverse of [`bdtr(k, n, p)`](bdtr) with respect to `k` |
-//! | [`bdtrin`] | Inverse of [`bdtr(k, n, p)`](bdtr) with respect to `n` |
+//! | Distribution      | CDF       | SF         | Inverse in real `k` | Inverse w.r.t. a parameter            |
+//! | ----------------- | --------- | ---------- | ------------------- | ------------------------------------- |
+//! | Binomial          | [`bdtr`]  | [`bdtrc`]  | [`bdtrik`]          | [`bdtri`] (`p`)<br>[`bdtrin`] (`n`)   |
+//! | Negative binomial | [`nbdtr`] | [`nbdtrc`] | [`nbdtrik`]         | [`nbdtri`] (`p`)<br>[`nbdtrin`] (`n`) |
+//! | Poisson           | [`pdtr`]  | [`pdtrc`]  | [`pdtrik`]          | [`pdtri`] (`m`)                       |
 //!
-//! ## Negative binomial
-//!
-//! | Function    | Description                                              |
-//! | ----------- | -------------------------------------------------------- |
-//! | [`nbdtr`]   | Cumulative distribution function                         |
-//! | [`nbdtrc`]  | Complement of [`nbdtr`]                                  |
-//! | [`nbdtri`]  | Inverse of [`nbdtr`]                                     |
-//! | [`nbdtrik`] | Inverse of [`nbdtr(k, n, p)`](nbdtr) with respect to `k` |
-//! | [`nbdtrin`] | Inverse of [`nbdtr(k, n, p)`](nbdtr) with respect to `n` |
-//!
-//! ## Poisson
-//!
-//! | Function   | Description                                         |
-//! | ---------- | --------------------------------------------------- |
-//! | [`pdtr`]   | Cumulative distribution function                    |
-//! | [`pdtrc`]  | Complement of [`pdtr`]                              |
-//! | [`pdtri`]  | Inverse of [`pdtr`]                                 |
-//! | [`pdtrik`] | Inverse of [`pdtr(k, m)`](pdtr) with respect to `k` |
-//!
-//! ## Poisson binomial
-//!
-//! | Function                  | Description                           |
-//! | ------------------------- | ------------------------------------- |
-//! | [`poisson_binom_cdf`]     | Cumulative distribution function      |
-//! | [`poisson_binom_pmf_all`] | Full probability mass function        |
-//! | [`poisson_binom_cdf_all`] | Full cumulative distribution function |
-//!
-//! ## Noncentral hypergeometric
-//!
-//! | Function                      | Description                                |
-//! | ----------------------------- | ------------------------------------------ |
-//! | [`nchypergeom_fisher_pmf`]    | Fisher probability mass function           |
-//! | [`nchypergeom_fisher_cdf`]    | Fisher cumulative distribution function    |
-//! | [`nchypergeom_fisher_sf`]     | Fisher survival function                   |
-//! | [`nchypergeom_wallenius_pmf`] | Wallenius probability mass function        |
-//! | [`nchypergeom_wallenius_cdf`] | Wallenius cumulative distribution function |
-//! | [`nchypergeom_wallenius_sf`]  | Wallenius survival function                |
+//! | Distribution                        | PMF                                   | CDF                                                                          | SF                           |
+//! | ----------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------- |
+//! | Poisson binomial                    | [`poisson_binom_pmf_all`], all values | [`poisson_binom_cdf`], at one value<br>[`poisson_binom_cdf_all`], all values |                              |
+//! | Fisher noncentral hypergeometric    | [`nchypergeom_fisher_pmf`]            | [`nchypergeom_fisher_cdf`]                                                   | [`nchypergeom_fisher_sf`]    |
+//! | Wallenius noncentral hypergeometric | [`nchypergeom_wallenius_pmf`]         | [`nchypergeom_wallenius_cdf`]                                                | [`nchypergeom_wallenius_sf`] |
 //!
 //! # Null distributions
 //!
-//! ## Ansari-Bradley
+//! | Statistic                                | CDF              | SF                           |
+//! | ---------------------------------------- | ---------------- | ---------------------------- |
+//! | Ansari-Bradley                           | [`ansari`]       | [`ansaric`]                  |
+//! | Mann-Whitney `U`                         | [`mannwhitneyu`] | [`mannwhitneyuc`], inclusive |
+//! | Kendall's tau                            | [`kendalltau`]   | [`kendalltauc`], inclusive   |
+//! | One-sample Kolmogorov-Smirnov, two-sided | [`kolmogn1`]     | [`kolmogn1c`]                |
+//! | Two-sample Kolmogorov-Smirnov, two-sided | [`kolmogn2`]     | [`kolmogn2c`]                |
 //!
-//! | Function    | Description                      |
-//! | ----------- | -------------------------------- |
-//! | [`ansari`]  | Cumulative distribution function |
-//! | [`ansaric`] | Survival function                |
+//! ## Kolmogorov and Kolmogorov-Smirnov
 //!
-//! ## Mann-Whitney `U`
-//!
-//! | Function          | Description                      |
-//! | ----------------- | -------------------------------- |
-//! | [`mannwhitneyu`]  | Cumulative distribution function |
-//! | [`mannwhitneyuc`] | Inclusive survival function      |
-//!
-//! ## Kendall's tau
-//!
-//! | Function        | Description                      |
-//! | --------------- | -------------------------------- |
-//! | [`kendalltau`]  | Cumulative distribution function |
-//! | [`kendalltauc`] | Inclusive survival function      |
-//!
-//! ## Kolmogorov
-//!
-//! | Function       | Description                      |
-//! | -------------- | -------------------------------- |
-//! | [`kolmogorov`] | Survival function                |
-//! | [`kolmogp`]    | Derivative of [`kolmogorov`]     |
-//! | [`kolmogi`]    | Inverse of [`kolmogorov`]        |
-//! | [`kolmogc`]    | Complement of [`kolmogorov`]     |
-//! | [`kolmogci`]   | Inverse of [`kolmogc`]           |
-//!
-//! ## Kolmogorov-Smirnov
-//!
-//! | Function      | Description                      |
-//! | ------------- | -------------------------------- |
-//! | [`smirnov`]   | Survival function                |
-//! | [`smirnovp`]  | Derivative of [`smirnov`]        |
-//! | [`smirnovi`]  | Inverse of [`smirnov`]           |
-//! | [`smirnovc`]  | Complement of [`smirnov`]        |
-//! | [`smirnovci`] | Inverse of [`smirnovc`]          |
-//!
-//! ## One-sample Kolmogorov-Smirnov
-//!
-//! Distribution of the two-sided statistic.
-//!
-//! | Function      | Description                      |
-//! | ------------- | -------------------------------- |
-//! | [`kolmogn1`]  | Cumulative distribution function |
-//! | [`kolmogn1c`] | Survival function                |
-//!
-//! ## Two-sample Kolmogorov-Smirnov
-//!
-//! | Function      | Description                      |
-//! | ------------- | -------------------------------- |
-//! | [`kolmogn2`]  | Cumulative distribution function |
-//! | [`kolmogn2c`] | Survival function                |
+//! | Distribution              | CDF          | SF             | Inverse of CDF | Inverse of SF | Derivative of SF |
+//! | ------------------------- | ------------ | -------------- | -------------- | ------------- | ---------------- |
+//! | Two-sided KS limit        | [`kolmogc`]  | [`kolmogorov`] | [`kolmogci`]   | [`kolmogi`]   | [`kolmogp`]      |
+//! | One-sample KS (one-sided) | [`smirnovc`] | [`smirnov`]    | [`smirnovci`]  | [`smirnovi`]  | [`smirnovp`]     |
 //!
 //! ## Cramér-von Mises
 //!
@@ -444,38 +246,33 @@
 //!
 //! # Gamma and related functions
 //!
-//! | Function             | Description                                                       |
-//! | -------------------- | ----------------------------------------------------------------- |
-//! | [`gamma`]            | Gamma function, $\Gamma(z)$                                       |
-//! | [`gammaln`]          | Log-gamma function, $\ln\abs{\Gamma(z)}$                          |
-//! | [`loggamma`]         | Principal branch of $\ln \Gamma(z)$                               |
-//! | [`gammasgn`]         | Sign of [`gamma`], $\sgn(\Gamma(z))$                              |
-//! | [`gammainc`]         | Regularized lower incomplete gamma function $P(a,x) = 1 - Q(a,x)$ |
-//! | [`gammaincinv`]      | Inverse of [`gammainc`], $P^{-1}(a,y)$                            |
-//! | [`gammaincc`]        | Regularized upper incomplete gamma function $Q(a,x) = 1 - P(a,x)$ |
-//! | [`gammainccinv`]     | Inverse of [`gammaincc`], $Q^{-1}(a,y)$                           |
-//! | [`log_gammainc`]     | Log of [`gammainc`], $\ln P(a,x)$                                 |
-//! | [`log_gammaincc`]    | Log of [`gammaincc`], $\ln Q(a,x)$                                |
-//! | [`beta`]             | Beta function, $\B(a,b) = {\Gamma(a)\Gamma(b) \over \Gamma(a+b)}$ |
-//! | [`betaln`]           | Log-Beta function, $\ln\abs{\B(a,b)}$                             |
-//! | [`multibetaln`]      | Log of the multivariate Beta function                             |
-//! | [`betainc`]          | Regularized incomplete beta function, $\I_x(a,b)$                 |
-//! | [`betaincinv`]       | Inverse of [`betainc`], $\I_y^{-1}(a,b)$                          |
-//! | [`betaincc`]         | Complement of [`betainc`], $1 - \I_x(a,b)$                        |
-//! | [`betainccinv`]      | Inverse of [`betaincc`]                                           |
-//! | [`log_betainc`]      | Log of [`betainc`], $\ln \I_x(a,b)$                               |
-//! | [`log_betaincc`]     | Log of [`betaincc`], $\ln(1 - \I_x(a,b))$                         |
-//! | [`digamma`]          | The digamma function, $\psi(z)$                                   |
-//! | [`digammainv`]       | Inverse of [`digamma`], $\psi^{-1}(y)$                            |
-//! | [`ln_sub_digamma`]   | Difference $\ln x - \psi(x)$ for positive real input              |
-//! | [`trigamma`]         | The trigamma function, $\psi\'(z)$                                |
-//! | [`polygamma`]        | The polygamma function, $\psi^{(n)}(x)$                           |
-//! | [`multigammaln`]     | Log of multivariate gamma, sometimes called the generalized gamma |
-//! | [`rgamma`]           | Reciprocal of the gamma function, $\frac{1}{\Gamma(z)}$           |
-//! | [`pow_rising`]       | Rising factorial $\rpow x m = {\Gamma(x+m) \over \Gamma(x)}$      |
-//! | [`pow_rising_ln`]    | Natural logarithm of the absolute rising factorial                |
-//! | [`pow_falling`]      | Falling factorial $\fpow x m = {\Gamma(x+1) \over \Gamma(x+1-m)}$ |
-//! | [`pow_falling_ln`]   | Natural logarithm of the absolute falling factorial               |
+//! | Function           | Description                                                       |
+//! | ------------------ | ----------------------------------------------------------------- |
+//! | [`gamma`]          | Gamma function, $\Gamma(z)$                                       |
+//! | [`gammaln`]        | Log-gamma function, $\ln\abs{\Gamma(z)}$                          |
+//! | [`loggamma`]       | Principal branch of $\ln \Gamma(z)$                               |
+//! | [`gammasgn`]       | Sign of [`gamma`], $\sgn(\Gamma(z))$                              |
+//! | [`beta`]           | Beta function, $\B(a,b) = {\Gamma(a)\Gamma(b) \over \Gamma(a+b)}$ |
+//! | [`betaln`]         | Log-Beta function, $\ln\abs{\B(a,b)}$                             |
+//! | [`multibetaln`]    | Log of the multivariate Beta function                             |
+//! | [`digamma`]        | The digamma function, $\psi(z)$                                   |
+//! | [`digammainv`]     | Inverse of [`digamma`], $\psi^{-1}(y)$                            |
+//! | [`ln_sub_digamma`] | Difference $\ln x - \psi(x)$ for positive real input              |
+//! | [`trigamma`]       | The trigamma function, $\psi\'(z)$                                |
+//! | [`polygamma`]      | The polygamma function, $\psi^{(n)}(x)$                           |
+//! | [`multigammaln`]   | Log of multivariate gamma, sometimes called the generalized gamma |
+//! | [`rgamma`]         | Reciprocal of the gamma function, $\frac{1}{\Gamma(z)}$           |
+//! | [`pow_rising`]     | Rising factorial $\rpow x m = {\Gamma(x+m) \over \Gamma(x)}$      |
+//! | [`pow_rising_ln`]  | Natural logarithm of the absolute rising factorial                |
+//! | [`pow_falling`]    | Falling factorial $\fpow x m = {\Gamma(x+1) \over \Gamma(x+1-m)}$ |
+//! | [`pow_falling_ln`] | Natural logarithm of the absolute falling factorial               |
+//!
+//! ## Incomplete gamma and beta functions
+//!
+//! | Regularized incomplete function | Function     | Complement    | Inverse         | Inverse of complement | Logarithm        | Logarithm of complement |
+//! | ------------------------------- | ------------ | ------------- | --------------- | --------------------- | ---------------- | ----------------------- |
+//! | Gamma, $P(a,x) = 1 - Q(a,x)$    | [`gammainc`] | [`gammaincc`] | [`gammaincinv`] | [`gammainccinv`]      | [`log_gammainc`] | [`log_gammaincc`]       |
+//! | Beta, $\I_x(a,b)$               | [`betainc`]  | [`betaincc`]  | [`betaincinv`]  | [`betainccinv`]       | [`log_betainc`]  | [`log_betaincc`]        |
 //!
 //! # Error function and Fresnel integrals
 //!
@@ -502,102 +299,70 @@
 //!
 //! # Legendre functions
 //!
-//! | Function                      | Description                                                       |
-//! | ----------------------------- | ----------------------------------------------------------------- |
-//! | [`legendre_p`]                | Legendre polynomial of the first kind, $P_n(z)$                   |
-//! | [`legendre_p_all`]            | All Legendre polynomials of the first kind                        |
-//! | [`assoc_legendre_p`]          | Associated Legendre function of the 1st kind, $P_n^m(z)$          |
-//! | [`assoc_legendre_p_all`]      | All associated Legendre polynomials of the 1st kind               |
-//! | [`assoc_legendre_p_norm`]     | Normalized associated Legendre polynomial                         |
-//! | [`assoc_legendre_p_norm_all`] | All normalized associated Legendre polynomials                    |
-//! | [`sph_legendre_p`]            | Spherical Legendre polynomial of the first kind                   |
-//! | [`sph_legendre_p_all`]        | All spherical Legendre polynomials of the first kind              |
-//! | [`sph_harm_y`]                | Spherical harmonics, $Y_n^m(\theta,\phi)$                         |
-//! | [`sph_harm_y_all`]            | All spherical harmonics                                           |
-//! | [`legendre_q_all`]            | All Legendre functions of the 2nd kind and derivatives            |
-//! | [`assoc_legendre_q_all`]      | All associated Legendre functions of the 2nd kind and derivatives |
+//! | Function                                                 | One degree                | Through degree $n$                         |
+//! | -------------------------------------------------------- | ------------------------- | ------------------------------------------ |
+//! | Legendre polynomial of the 1st kind, $P_n(z)$            | [`legendre_p`]            | [`legendre_p_all`]                         |
+//! | Associated Legendre function of the 1st kind, $P_n^m(z)$ | [`assoc_legendre_p`]      | [`assoc_legendre_p_all`]                   |
+//! | Normalized associated Legendre polynomial                | [`assoc_legendre_p_norm`] | [`assoc_legendre_p_norm_all`]              |
+//! | Spherical Legendre polynomial of the 1st kind            | [`sph_legendre_p`]        | [`sph_legendre_p_all`]                     |
+//! | Spherical harmonic, $Y_n^m(\theta,\phi)$                 | [`sph_harm_y`]            | [`sph_harm_y_all`]                         |
+//! | Legendre function of the 2nd kind, $Q_n(z)$              |                           | [`legendre_q_all`], with derivatives       |
+//! | Associated Legendre function of the 2nd kind, $Q_n^m(z)$ |                           | [`assoc_legendre_q_all`], with derivatives |
 //!
 //! # Orthogonal polynomials
 //!
-//! The following functions evaluate values of orthogonal polynomials:
+//! The roots functions compute the nodes and weights of Gauss quadrature, i.e. the roots of these
+//! polynomials.
 //!
-//! | Function                | Name                                 | Notation                    |
-//! | ----------------------- | ------------------------------------ | --------------------------- |
-//! | [`eval_jacobi`]         | Jacobi                               | $P_n^{(\alpha,\beta)}(z)$   |
-//! | [`eval_sh_jacobi`]      | Shifted Jacobi                       | $P_n^{*(\alpha,\beta)}(z)$  |
-//! | [`eval_assoc_jacobi`]   | Associated Jacobi                    | $P_n^{(\alpha,\beta)}(x;c)$ |
-//! | [`eval_gengegenbauer`]  | Generalized Gegenbauer               | $G_n^{(p,q)}(z)$            |
-//! | [`eval_legendre`]       | Legendre                             | $P_n(z)$                    |
-//! | [`eval_sh_legendre`]    | Shifted Legendre                     | $P_n^*(z)$                  |
-//! | [`eval_zernike_radial`] | Radial Zernike                       | $R_n^m(\rho)$               |
-//! | [`eval_chebyshev_t`]    | Chebyshev (first kind)               | $T_n(z)$                    |
-//! | [`eval_chebyshev_u`]    | Chebyshev (second kind)              | $U_n(z)$                    |
-//! | [`eval_chebyshev_c`]    | Chebyshev (first kind) on $[-2, 2]$  | $C_n(z)$                    |
-//! | [`eval_chebyshev_s`]    | Chebyshev (second kind) on $[-2, 2]$ | $S_n(z)$                    |
-//! | [`eval_sh_chebyshev_t`] | Shifted Chebyshev (first kind)       | $T_n^*(z)$                  |
-//! | [`eval_sh_chebyshev_u`] | Shifted Chebyshev (second kind)      | $U_n^*(z)$                  |
-//! | [`eval_gegenbauer`]     | Gegenbauer / Ultraspherical          | $C_n^{(\alpha)}(z)$         |
-//! | [`eval_genlaguerre`]    | Generalized Laguerre                 | $L_n^{(\alpha)}(z)$         |
-//! | [`eval_laguerre`]       | Laguerre                             | $L_n(z)$                    |
-//! | [`eval_hermite_h`]      | Hermite (physicist's)                | $H_n(x)$                    |
-//! | [`eval_hermite_he`]     | Hermite (probabilist's)              | $He_n(x)$                   |
-//! | [`eval_hahn`]           | Hahn                                 | $Q_n(x;\alpha,\beta,N)$     |
+//! | Name                                 | Notation                     | Value                   | Roots                      |
+//! | ------------------------------------ | ---------------------------- | ----------------------- | -------------------------- |
+//! | Jacobi                               | $P_n^{(\alpha,\beta)}(z)$    | [`eval_jacobi`]         | [`roots_jacobi`]           |
+//! | Shifted Jacobi                       | $P_n^{*(\alpha,\beta)}(z)$   | [`eval_sh_jacobi`]      | [`roots_sh_jacobi`]        |
+//! | Associated Jacobi                    | $P_n^{(\alpha,\beta)}(x;c)$  | [`eval_assoc_jacobi`]   |                            |
+//! | Generalized Gegenbauer               | $G_n^{(p,q)}(z)$             | [`eval_gengegenbauer`]  | [`roots_gengegenbauer`]    |
+//! | Legendre                             | $P_n(z)$                     | [`eval_legendre`]       | [`roots_legendre`]         |
+//! | Legendre-Lobatto                     | $(1 - x^2) P\'_{n-1}(x)$     |                         | [`roots_legendre_lobatto`] |
+//! | Legendre-Radau                       | $(1 + x) P_{n-1}^{(0,1)}(x)$ |                         | [`roots_legendre_radau`]   |
+//! | Shifted Legendre                     | $P_n^*(z)$                   | [`eval_sh_legendre`]    | [`roots_sh_legendre`]      |
+//! | Radial Zernike                       | $R_n^m(\rho)$                | [`eval_zernike_radial`] |                            |
+//! | Chebyshev (first kind)               | $T_n(z)$                     | [`eval_chebyshev_t`]    | [`roots_chebyshev_t`]      |
+//! | Chebyshev (second kind)              | $U_n(z)$                     | [`eval_chebyshev_u`]    | [`roots_chebyshev_u`]      |
+//! | Chebyshev (first kind) on $[-2, 2]$  | $C_n(z)$                     | [`eval_chebyshev_c`]    | [`roots_chebyshev_c`]      |
+//! | Chebyshev (second kind) on $[-2, 2]$ | $S_n(z)$                     | [`eval_chebyshev_s`]    | [`roots_chebyshev_s`]      |
+//! | Shifted Chebyshev (first kind)       | $T_n^*(z)$                   | [`eval_sh_chebyshev_t`] | [`roots_sh_chebyshev_t`]   |
+//! | Shifted Chebyshev (second kind)      | $U_n^*(z)$                   | [`eval_sh_chebyshev_u`] | [`roots_sh_chebyshev_u`]   |
+//! | Gegenbauer / Ultraspherical          | $C_n^{(\alpha)}(z)$          | [`eval_gegenbauer`]     | [`roots_gegenbauer`]       |
+//! | Generalized Laguerre                 | $L_n^{(\alpha)}(z)$          | [`eval_genlaguerre`]    | [`roots_genlaguerre`]      |
+//! | Laguerre                             | $L_n(z)$                     | [`eval_laguerre`]       | [`roots_laguerre`]         |
+//! | Hermite (physicist's)                | $H_n(x)$                     | [`eval_hermite_h`]      | [`roots_hermite_h`]        |
+//! | Hermite (probabilist's)              | $He_n(x)$                    | [`eval_hermite_he`]     | [`roots_hermite_he`]       |
+//! | Hahn                                 | $Q_n(x;\alpha,\beta,N)$      | [`eval_hahn`]           |                            |
 //!
 //! Note that [`eval_sh_jacobi`] differs from `scipy.special.eval_sh_jacobi`, which is
 //! [`eval_gengegenbauer`] here (scipy/scipy#18988).
 //!
-//! The following functions compute the nodes and weights of Gauss quadrature, i.e. the roots of
-//! these polynomials:
-//!
-//! | Function                   | Roots of                     |
-//! | -------------------------- | ---------------------------- |
-//! | [`roots_jacobi`]           | $P_n^{(\alpha,\beta)}$       |
-//! | [`roots_sh_jacobi`]        | $P_n^{*(\alpha,\beta)}$      |
-//! | [`roots_gengegenbauer`]    | $G_n^{(p,q)}$                |
-//! | [`roots_legendre`]         | $P_n$                        |
-//! | [`roots_legendre_lobatto`] | $(1 - x^2) P\'_{n-1}(x)$     |
-//! | [`roots_legendre_radau`]   | $(1 + x) P_{n-1}^{(0,1)}(x)$ |
-//! | [`roots_sh_legendre`]      | $P_n^*$                      |
-//! | [`roots_chebyshev_t`]      | $T_n$                        |
-//! | [`roots_chebyshev_u`]      | $U_n$                        |
-//! | [`roots_chebyshev_c`]      | $C_n$                        |
-//! | [`roots_chebyshev_s`]      | $S_n$                        |
-//! | [`roots_sh_chebyshev_t`]   | $T_n^*$                      |
-//! | [`roots_sh_chebyshev_u`]   | $U_n^*$                      |
-//! | [`roots_gegenbauer`]       | $C_n^{(\alpha)}$             |
-//! | [`roots_genlaguerre`]      | $L_n^{(\alpha)}$             |
-//! | [`roots_laguerre`]         | $L_n$                        |
-//! | [`roots_hermite_h`]        | $H_n$                        |
-//! | [`roots_hermite_he`]       | $He_n$                       |
-//!
 //! # Hypergeometric functions
 //!
-//! | Function   | Description                             | Notation                                                     |
-//! | ---------- | --------------------------------------- | ------------------------------------------------------------ |
-//! | [`hyp0f0`] | Generalized hypergeometric function     | $_0F_0\left[ \middle\| z\right]$                             |
-//! | [`hyp1f0`] | Generalized hypergeometric function     | $_1F_0\left[a\middle\| z\right]$                             |
-//! | [`hyp0f1`] | Confluent hypergeometric limit function | $_0F_1\left[b\middle\| z\right]$                             |
-//! | [`hyp1f1`] | Confluent hypergeometric function       | $\hyp 1 1 a b z$                                             |
-//! | [`hyp0f2`] | Generalized hypergeometric function     | $_0F_2\left[b_1\enspace b_2\middle\| z\right]$               |
-//! | [`hyp1f2`] | Generalized hypergeometric function     | $\hyp 1 2 a {b_1\enspace b_2} z$                             |
-//! | [`hyp2f0`] | Generalized hypergeometric function     | $_2F_0\left[a_1\enspace a_2\middle\| z\right]$               |
-//! | [`hyp2f1`] | Gauss' hypergeometric function          | $\hyp 2 1 {a_1\enspace a_2} b z$                             |
-//! | [`hyp2f2`] | Generalized hypergeometric function     | $\hyp 2 2 {a_1\enspace a_2} {b_1\enspace b_2} z$             |
-//! | [`hyp3f2`] | Generalized hypergeometric function     | $\hyp 3 2 {a_1\enspace a_2\enspace a_3} {b_1\enspace b_2} z$ |
-//! | [`hyppfq`] | Generalized hypergeometric function     | $\hyp p q {a_1\enspace \cdots} {b_1\enspace \cdots} z$       |
-//! | [`hyp!`]   | Shorthand for [`hyppfq`]                | $\hyp p q {a_1\enspace \cdots} {b_1\enspace \cdots} z$       |
-//! | [`hypu`]   | Confluent hypergeometric function       | $U(a_1,a_2,x)$                                               |
+//! | $_pF_q$ | $q = 0$    | $q = 1$                     | $q = 2$    |
+//! | ------- | ---------- | --------------------------- | ---------- |
+//! | $p = 0$ | [`hyp0f0`] | [`hyp0f1`], confluent limit | [`hyp0f2`] |
+//! | $p = 1$ | [`hyp1f0`] | [`hyp1f1`], confluent       | [`hyp1f2`] |
+//! | $p = 2$ | [`hyp2f0`] | [`hyp2f1`], Gauss'          | [`hyp2f2`] |
+//! | $p = 3$ |            |                             | [`hyp3f2`] |
+//!
+//! | Function   | Description                                                                                |
+//! | ---------- | ------------------------------------------------------------------------------------------ |
+//! | [`hyppfq`] | Generalized hypergeometric function $\hyp p q {a_1\enspace \cdots} {b_1\enspace \cdots} z$ |
+//! | [`hyp!`]   | Shorthand for [`hyppfq`]                                                                   |
+//! | [`hypu`]   | Confluent hypergeometric function $U(a_1,a_2,x)$                                           |
 //!
 //! # Parabolic cylinder functions
 //!
-//! | Function     | Description                                                        |
-//! | ------------ | ------------------------------------------------------------------ |
-//! | [`pbdn_seq`] | [`pbdv`] for the integer orders $0, \ldots, n$ and complex $z$     |
-//! | [`pbdv`]     | Parabolic cylinder function $D_v(x)$ and its derivative $D_v\'(x)$ |
-//! | [`pbdv_seq`] | [`pbdv`] for the orders $v - \lfloor v\rfloor, \ldots, v$          |
-//! | [`pbvv`]     | Parabolic cylinder function $V_v(x)$ and its derivative $V_v\'(x)$ |
-//! | [`pbvv_seq`] | [`pbvv`] for the orders $v - \lfloor v\rfloor, \ldots, v$          |
-//! | [`pbwa`]     | Parabolic cylinder function $W_a(x)$ and its derivative $W_a\'(x)$ |
+//! | Parabolic cylinder function | With derivative | Sequence of orders                                                                              |
+//! | --------------------------- | --------------- | ----------------------------------------------------------------------------------------------- |
+//! | $D_v(x)$                    | [`pbdv`]        | [`pbdv_seq`], values and derivatives by order<br>[`pbdn_seq`], integer orders, complex argument |
+//! | $V_v(x)$                    | [`pbvv`]        | [`pbvv_seq`], values and derivatives by order                                                   |
+//! | $W_a(x)$                    | [`pbwa`]        |                                                                                                 |
 //!
 //! # Mathieu and related functions
 //!
@@ -612,43 +377,22 @@
 //!
 //! # Spheroidal wave functions
 //!
-//! | Function                 | Description                                           |
-//! | ------------------------ | ----------------------------------------------------- |
-//! | [`prolate_aswfa_nocv`]   | Prolate spheroidal angular function of the first kind |
-//! | [`prolate_radial1_nocv`] | Prolate spheroidal radial function of the first kind  |
-//! | [`prolate_radial2_nocv`] | Prolate spheroidal radial function of the second kind |
-//! | [`oblate_aswfa_nocv`]    | Oblate spheroidal angular function of the first kind  |
-//! | [`oblate_radial1_nocv`]  | Oblate spheroidal radial function of the first kind   |
-//! | [`oblate_radial2_nocv`]  | Oblate spheroidal radial function of the second kind  |
-//! | [`prolate_segv`]         | Characteristic value of prolate spheroidal function   |
-//! | [`oblate_segv`]          | Characteristic value of oblate spheroidal function    |
-//! | [`prolate_segv_seq`]     | Characteristic values of prolate spheroidal functions |
-//! | [`oblate_segv_seq`]      | Characteristic values of oblate spheroidal functions  |
-//!
-//! The following functions require pre-computed characteristic value:
-//!
-//! | Function            | Description                                           |
-//! | ------------------- | ----------------------------------------------------- |
-//! | [`prolate_aswfa`]   | Prolate spheroidal angular function of the first kind |
-//! | [`prolate_radial1`] | Prolate spheroidal radial function of the first kind  |
-//! | [`prolate_radial2`] | Prolate spheroidal radial function of the second kind |
-//! | [`oblate_aswfa`]    | Oblate spheroidal angular function of the first kind  |
-//! | [`oblate_radial1`]  | Oblate spheroidal radial function of the first kind   |
-//! | [`oblate_radial2`]  | Oblate spheroidal radial function of the second kind  |
+//! | Spheroidal function                 | Angular, 1st kind      | Radial, 1st kind         | Radial, 2nd kind         | Characteristic value                               |
+//! | ----------------------------------- | ---------------------- | ------------------------ | ------------------------ | -------------------------------------------------- |
+//! | Prolate                             | [`prolate_aswfa_nocv`] | [`prolate_radial1_nocv`] | [`prolate_radial2_nocv`] | [`prolate_segv`]<br>[`prolate_segv_seq`], sequence |
+//! | Oblate                              | [`oblate_aswfa_nocv`]  | [`oblate_radial1_nocv`]  | [`oblate_radial2_nocv`]  | [`oblate_segv`]<br>[`oblate_segv_seq`], sequence   |
+//! | Prolate, given characteristic value | [`prolate_aswfa`]      | [`prolate_radial1`]      | [`prolate_radial2`]      |                                                    |
+//! | Oblate, given characteristic value  | [`oblate_aswfa`]       | [`oblate_radial1`]       | [`oblate_radial2`]       |                                                    |
 //!
 //! # Kelvin functions
 //!
-//! | Function   | Zeros            | Description                         |
-//! | ---------- | ---------------- | ----------------------------------- |
-//! | [`kelvin`] | [`kelvin_zeros`] | Kelvin functions as complex numbers |
-//! | [`ber`]    | [`ber_zeros`]    | Kelvin function $\ber(x)$           |
-//! | [`berp`]   | [`berp_zeros`]   | Derivative of [`ber`], $\ber\'(x)$  |
-//! | [`bei`]    | [`bei_zeros`]    | Kelvin function $\bei(x)$           |
-//! | [`beip`]   | [`beip_zeros`]   | Derivative of [`bei`], $\bei\'(x)$  |
-//! | [`ker`]    | [`ker_zeros`]    | Kelvin function $\ker(x)$           |
-//! | [`kerp`]   | [`kerp_zeros`]   | Derivative of [`ker`], $\ker\'(x)$  |
-//! | [`kei`]    | [`kei_zeros`]    | Kelvin function $\kei(x)$           |
-//! | [`keip`]   | [`keip_zeros`]   | Derivative of [`kei`], $\kei\'(x)$  |
+//! | Kelvin function | Function                                         | Derivative | Zeros                                                          | Zeros of derivative |
+//! | --------------- | ------------------------------------------------ | ---------- | -------------------------------------------------------------- | ------------------- |
+//! | All             | [`kelvin`], as complex numbers, with derivatives |            | [`kelvin_zeros`], zeros of all functions and their derivatives |                     |
+//! | $\ber(x)$       | [`ber`]                                          | [`berp`]   | [`ber_zeros`]                                                  | [`berp_zeros`]      |
+//! | $\bei(x)$       | [`bei`]                                          | [`beip`]   | [`bei_zeros`]                                                  | [`beip_zeros`]      |
+//! | $\ker(x)$       | [`ker`]                                          | [`kerp`]   | [`ker_zeros`]                                                  | [`kerp_zeros`]      |
+//! | $\kei(x)$       | [`kei`]                                          | [`keip`]   | [`kei_zeros`]                                                  | [`keip_zeros`]      |
 //!
 //! # Combinatorics
 //!
