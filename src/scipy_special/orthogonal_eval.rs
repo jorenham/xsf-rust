@@ -2676,11 +2676,20 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
         let a = n / 2;
 
         let mut d = neg_one_pow(a);
-        d /= crate::beta(alpha, 1.0 + a as f64);
+        let b = crate::beta(alpha, 1.0 + a as f64);
+        d /= b;
         if n == 2 * a {
             d /= a as f64 + alpha;
         } else {
             d *= 2.0 * x;
+        }
+        // Unlike in xsf, if B(α, 1 + a) isn't normal, as it can underflow for large |α| or a, take
+        // (-1)^a / B(α, 1 + a) = binom(-α, a) (α + a) from `binom`.
+        if !b.is_normal() {
+            d = crate::binom(-alpha, a as f64);
+            if n != 2 * a {
+                d *= 2.0 * x * (a as f64 + alpha);
+            }
         }
 
         let mut p = 0.0;
