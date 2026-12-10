@@ -472,56 +472,35 @@
 //!
 //! # Orthogonal polynomials
 //!
-//! The following functions evaluate values of orthogonal polynomials:
+//! The roots functions compute the nodes and weights of Gauss quadrature, i.e. the roots of these
+//! polynomials.
 //!
-//! | Function                | Name                                 | Notation                    |
-//! | ----------------------- | ------------------------------------ | --------------------------- |
-//! | [`eval_jacobi`]         | Jacobi                               | $P_n^{(\alpha,\beta)}(z)$   |
-//! | [`eval_sh_jacobi`]      | Shifted Jacobi                       | $P_n^{*(\alpha,\beta)}(z)$  |
-//! | [`eval_assoc_jacobi`]   | Associated Jacobi                    | $P_n^{(\alpha,\beta)}(x;c)$ |
-//! | [`eval_gengegenbauer`]  | Generalized Gegenbauer               | $G_n^{(p,q)}(z)$            |
-//! | [`eval_legendre`]       | Legendre                             | $P_n(z)$                    |
-//! | [`eval_sh_legendre`]    | Shifted Legendre                     | $P_n^*(z)$                  |
-//! | [`eval_zernike_radial`] | Radial Zernike                       | $R_n^m(\rho)$               |
-//! | [`eval_chebyshev_t`]    | Chebyshev (first kind)               | $T_n(z)$                    |
-//! | [`eval_chebyshev_u`]    | Chebyshev (second kind)              | $U_n(z)$                    |
-//! | [`eval_chebyshev_c`]    | Chebyshev (first kind) on $[-2, 2]$  | $C_n(z)$                    |
-//! | [`eval_chebyshev_s`]    | Chebyshev (second kind) on $[-2, 2]$ | $S_n(z)$                    |
-//! | [`eval_sh_chebyshev_t`] | Shifted Chebyshev (first kind)       | $T_n^*(z)$                  |
-//! | [`eval_sh_chebyshev_u`] | Shifted Chebyshev (second kind)      | $U_n^*(z)$                  |
-//! | [`eval_gegenbauer`]     | Gegenbauer / Ultraspherical          | $C_n^{(\alpha)}(z)$         |
-//! | [`eval_genlaguerre`]    | Generalized Laguerre                 | $L_n^{(\alpha)}(z)$         |
-//! | [`eval_laguerre`]       | Laguerre                             | $L_n(z)$                    |
-//! | [`eval_hermite_h`]      | Hermite (physicist's)                | $H_n(x)$                    |
-//! | [`eval_hermite_he`]     | Hermite (probabilist's)              | $He_n(x)$                   |
-//! | [`eval_hahn`]           | Hahn                                 | $Q_n(x;\alpha,\beta,N)$     |
+//! | Name                                 | Notation                     | Value                   | Roots                      |
+//! | ------------------------------------ | ---------------------------- | ----------------------- | -------------------------- |
+//! | Jacobi                               | $P_n^{(\alpha,\beta)}(z)$    | [`eval_jacobi`]         | [`roots_jacobi`]           |
+//! | Shifted Jacobi                       | $P_n^{*(\alpha,\beta)}(z)$   | [`eval_sh_jacobi`]      | [`roots_sh_jacobi`]        |
+//! | Associated Jacobi                    | $P_n^{(\alpha,\beta)}(x;c)$  | [`eval_assoc_jacobi`]   |                            |
+//! | Generalized Gegenbauer               | $G_n^{(p,q)}(z)$             | [`eval_gengegenbauer`]  | [`roots_gengegenbauer`]    |
+//! | Legendre                             | $P_n(z)$                     | [`eval_legendre`]       | [`roots_legendre`]         |
+//! | Legendre-Lobatto                     | $(1 - x^2) P\'_{n-1}(x)$     |                         | [`roots_legendre_lobatto`] |
+//! | Legendre-Radau                       | $(1 + x) P_{n-1}^{(0,1)}(x)$ |                         | [`roots_legendre_radau`]   |
+//! | Shifted Legendre                     | $P_n^*(z)$                   | [`eval_sh_legendre`]    | [`roots_sh_legendre`]      |
+//! | Radial Zernike                       | $R_n^m(\rho)$                | [`eval_zernike_radial`] |                            |
+//! | Chebyshev (first kind)               | $T_n(z)$                     | [`eval_chebyshev_t`]    | [`roots_chebyshev_t`]      |
+//! | Chebyshev (second kind)              | $U_n(z)$                     | [`eval_chebyshev_u`]    | [`roots_chebyshev_u`]      |
+//! | Chebyshev (first kind) on $[-2, 2]$  | $C_n(z)$                     | [`eval_chebyshev_c`]    | [`roots_chebyshev_c`]      |
+//! | Chebyshev (second kind) on $[-2, 2]$ | $S_n(z)$                     | [`eval_chebyshev_s`]    | [`roots_chebyshev_s`]      |
+//! | Shifted Chebyshev (first kind)       | $T_n^*(z)$                   | [`eval_sh_chebyshev_t`] | [`roots_sh_chebyshev_t`]   |
+//! | Shifted Chebyshev (second kind)      | $U_n^*(z)$                   | [`eval_sh_chebyshev_u`] | [`roots_sh_chebyshev_u`]   |
+//! | Gegenbauer / Ultraspherical          | $C_n^{(\alpha)}(z)$          | [`eval_gegenbauer`]     | [`roots_gegenbauer`]       |
+//! | Generalized Laguerre                 | $L_n^{(\alpha)}(z)$          | [`eval_genlaguerre`]    | [`roots_genlaguerre`]      |
+//! | Laguerre                             | $L_n(z)$                     | [`eval_laguerre`]       | [`roots_laguerre`]         |
+//! | Hermite (physicist's)                | $H_n(x)$                     | [`eval_hermite_h`]      | [`roots_hermite_h`]        |
+//! | Hermite (probabilist's)              | $He_n(x)$                    | [`eval_hermite_he`]     | [`roots_hermite_he`]       |
+//! | Hahn                                 | $Q_n(x;\alpha,\beta,N)$      | [`eval_hahn`]           |                            |
 //!
 //! Note that [`eval_sh_jacobi`] differs from `scipy.special.eval_sh_jacobi`, which is
 //! [`eval_gengegenbauer`] here (scipy/scipy#18988).
-//!
-//! The following functions compute the nodes and weights of Gauss quadrature, i.e. the roots of
-//! these polynomials:
-//!
-//! | Function                   | Roots of                     |
-//! | -------------------------- | ---------------------------- |
-//! | [`roots_jacobi`]           | $P_n^{(\alpha,\beta)}$       |
-//! | [`roots_sh_jacobi`]        | $P_n^{*(\alpha,\beta)}$      |
-//! | [`roots_gengegenbauer`]    | $G_n^{(p,q)}$                |
-//! | [`roots_legendre`]         | $P_n$                        |
-//! | [`roots_legendre_lobatto`] | $(1 - x^2) P\'_{n-1}(x)$     |
-//! | [`roots_legendre_radau`]   | $(1 + x) P_{n-1}^{(0,1)}(x)$ |
-//! | [`roots_sh_legendre`]      | $P_n^*$                      |
-//! | [`roots_chebyshev_t`]      | $T_n$                        |
-//! | [`roots_chebyshev_u`]      | $U_n$                        |
-//! | [`roots_chebyshev_c`]      | $C_n$                        |
-//! | [`roots_chebyshev_s`]      | $S_n$                        |
-//! | [`roots_sh_chebyshev_t`]   | $T_n^*$                      |
-//! | [`roots_sh_chebyshev_u`]   | $U_n^*$                      |
-//! | [`roots_gegenbauer`]       | $C_n^{(\alpha)}$             |
-//! | [`roots_genlaguerre`]      | $L_n^{(\alpha)}$             |
-//! | [`roots_laguerre`]         | $L_n$                        |
-//! | [`roots_hermite_h`]        | $H_n$                        |
-//! | [`roots_hermite_he`]       | $He_n$                       |
 //!
 //! # Hypergeometric functions
 //!
