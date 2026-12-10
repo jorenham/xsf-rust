@@ -129,14 +129,8 @@ real_axis!(dawsn(x) => |z| [xsf::dawsn(z(x))]);
 real_axis!(ndtr(x) => |z| [xsf::ndtr(z(x))]);
 real_axis!(log_ndtr(x) => |z| [xsf::log_ndtr(z(x))]);
 
-/// The inaccurate series of the complex `exp1` on the real axis (#3598)
-fn known_exp1(x: f64) -> bool {
-    (2.97..5.0).contains(&x)
-}
-
-real_axis!(exp1(x) unless known_exp1(x) => |z| [xsf::exp1(z(x))]);
-// expi(x) = -exp1(-x)
-real_axis!(expi(x) unless known_exp1(-x) => |z| [xsf::expi(z(x))]);
+real_axis!(exp1(x) => |z| [xsf::exp1(z(x))]);
+real_axis!(expi(x) => |z| [xsf::expi(z(x))]);
 real_axis!(expm1(x) => |z| [xsf::expm1(z(x))]);
 real_axis!(log1p(x) => |z| [xsf::log1p(z(x))]);
 real_axis!(xlogy(x, y) => |z| [xsf::xlogy(z(x), z(y))]);
