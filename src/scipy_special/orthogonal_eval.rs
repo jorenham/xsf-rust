@@ -1676,9 +1676,10 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     // the growth of P_k there, binom(k + e, k), beyond the error threshold of the 2F1. Repeat
     // it in double-double, whose error is then about EPSILON times that of `p`, and use it
     // while that stays below the threshold. An exact zero of either gives no estimate. For
-    // α = -1, `p` is already the 2F1 of P_{n-1}^{(1, β)}. For α < -1, repeat it for every x.
+    // α = -1, `p` is already the 2F1 of P_{n-1}^{(1, β)}. For α < -1, repeat it for every x,
+    // and for β < -2, where the factor k + β of the recurrence is negative at k = 2.
     let near = alpha != -1.0
-        && ((n > 0 && alpha < -1.0)
+        && ((n > 0 && (alpha < -1.0 || beta < -2.0))
             || (x < 0.0
                 && beta < -1.0
                 && !(endpoint_growth(n, beta) <= HYP2F1_ETHRESH / f64::EPSILON)));
@@ -1701,6 +1702,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     // binom(n + β, l) / binom(n, l) ((x - 1) / 2)^l P_m^{(l, β)} with m = n - l. For
     // such a beta, reflect (DLMF Table 18.6.1).
     let int_in_range = |t: f64| t.fract() == 0.0 && (-f64::from(n)..=-1.0).contains(&t);
+    let reflect = || neg_one_pow(n) * (-x).eval_jacobi(n, beta, alpha);
     let f = if int_in_range(alpha) {
         let (l, m) = (-alpha as i32, n + alpha as i32);
         let c = jacobi_endpoint_ratio(n, l, beta);
@@ -1712,7 +1714,22 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
         };
         c * (0.5 * (x - 1.0)).powi(l) * p_m
     } else if int_in_range(beta) {
-        neg_one_pow(n) * (-x).eval_jacobi(n, beta, alpha)
+        reflect()
+    } else if alpha > -1.0 && beta.fract() != 0.0 {
+        // Unlike in xsf, reflect a noninteger β < -1 < α unless the term-ratio bound of the
+        // 2F1 of DLMF 18.5.7, with the binary64 sum n + α + β + 1, is at most 1/4, which limits
+        // the cancellation of its sum to a factor 2.
+        let n = f64::from(n);
+        let w = 0.5 * (1.0 - x);
+        let c = alpha + 1.0;
+        if n * w.abs() * ((n + alpha + beta + 1.0).abs() / c).max(1.0) <= 0.25 {
+            // Unlike in xsf, form n + α + β + 1 in double-double before rounding it, and use the
+            // endpoint binomial.
+            let b = (Dd::new(n + 1.0) + beta + alpha).hi;
+            jacobi_endpoint_binom(n, alpha) * crate::hyp2f1(-n, b, c, w)
+        } else {
+            reflect()
+        }
     } else if is_int_alpha_below_n(f64::from(n), alpha) {
         // Unlike in xsf, where the binomial is NaN for an integer α < -n, use the checked product
         // of `jacobi_alpha_below_n`, unless a recurrence is within its error bound.
