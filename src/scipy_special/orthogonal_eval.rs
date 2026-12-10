@@ -2263,12 +2263,18 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     gegenbauer_from_hyp2f1(n, alpha, z)
 }
 
-/// `gegenbauer` without the recurrence for integer degrees and real x
+/// `gegenbauer` without the `eval_gegenbauer_l` dispatch for integer degrees and real x
 fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     // Unlike in xsf, complex x with n = α = 0 gives 0, like `eval_gegenbauer_l`, instead
     // of the NaN of the Gamma ratio below (inf / inf).
     if n == 0.0 && alpha == 0.0 && !z.is_nan() {
         return Z::ZERO;
+    }
+
+    // Unlike in xsf, at α = -h for integers h >= 1 and n, recur to the lower degree of
+    // C_n = C_{2h-n} (0 for n < 0 or n > 2h, DLMF 18.12.4), as the prefactor has poles there.
+    if alpha < 0.0 && alpha.fract() == 0.0 && n.fract() == 0.0 && !z.is_nan() {
+        return gegenbauer_three_term(n.min(-2.0 * alpha - n) as i64, alpha, z);
     }
 
     // Unlike in xsf, take the limit at c = α + 1/2 = 1 - h for integers h >= 1, where the 2F1 has
@@ -2423,12 +2429,22 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
     } else if n == 1 {
         return 2.0 * alpha * x;
     }
+    // Unlike in xsf, α = -1, -2, ... take the reflected recurrence of `gegenbauer_from_hyp2f1`,
+    // except in the power series below at n < -2α, short of its pole.
+    if alpha < 0.0 && alpha.fract() == 0.0 && (x.abs() >= ORIGIN_RADIUS || n as f64 >= -2.0 * alpha)
+    {
+        return gegenbauer_from_hyp2f1(n as f64, alpha, x);
+    }
 
     // Symmetry property: C_n^alpha(-x) = (-1)^n C_n^alpha(x) for integer n
     let sign = if x < 0.0 && n % 2 != 0 { -1.0 } else { 1.0 };
     let x = x.abs();
 
     if x < ORIGIN_RADIUS {
+        // Unlike in xsf, return the zero of odd degrees at the origin without summing.
+        if x == 0.0 && n % 2 != 0 && alpha.is_finite() {
+            return 0.0;
+        }
         // Power series rather than recurrence due to loss of precision
         // http://functions.wolfram.com/Polynomials/GegenbauerC3/02/
         let a = n / 2;
@@ -2528,6 +2544,28 @@ fn gegenbauer_difference<Z: sealed::OrthoPolyArg>(
 fn gegenbauer_coefficients(k: f64, alpha: f64) -> (f64, f64) {
     let denom = k + 2.0 * alpha;
     (2.0 * (k + alpha) / denom, k / denom)
+}
+
+/// `C_k^(alpha)(z)` by the three-term recurrence (DLMF 18.9.1), 0 for `k < 0`, or NaN if
+/// `k > MAX_RECURRENCE_DEGREE`:
+///   (j + 1) C_{j+1} = 2 (j + alpha) z C_j - (j + 2 alpha - 1) C_{j-1}
+fn gegenbauer_three_term<Z: sealed::OrthoPolyArg>(k: i64, alpha: f64, z: Z) -> Z {
+    match k {
+        ..0 => Z::ZERO,
+        0 => Z::one(),
+        _ if k as f64 > MAX_RECURRENCE_DEGREE => Z::ZERO * f64::NAN,
+        _ => {
+            let z2 = z * 2.0;
+            let (mut c0, mut c1) = (Z::one(), z2.clone() * alpha);
+            for j in 1..k {
+                let j = j as f64;
+                let c2 = z2.clone() * ((j + alpha) / (j + 1.0)) * c1.clone()
+                    - c0 * ((j + 2.0 * alpha - 1.0) / (j + 1.0));
+                (c0, c1) = (c1, c2);
+            }
+            c1
+        },
+    }
 }
 
 /// `gegenbauer_hyp2f1_l` by the three-term recurrence (DLMF 18.9.1) of the normalized values
