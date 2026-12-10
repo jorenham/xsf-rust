@@ -219,6 +219,94 @@ fn bessel_sequence_scaled_j_uni1_seeds() {
 }
 
 #[test]
+fn bessel_sequence_amos_paths() {
+    // Arb at the binary64 inputs and orders.
+    assert_cases(
+        |(v, z, i)| bessel_k_seq::<4, _>(v, z)[i],
+        5e-14,
+        &[
+            // unk1, continued to Re z < 0
+            (
+                (160.0, c64(-2.0, 0.02), 3),
+                c64(3.590_445_854_016_036e287, -6.050_398_212_318_747e288),
+            ),
+            ((100.0, c64(-50.0, 10.0), 3), c64(165_029_557_786_445.7, 128_831_483_890_089.11)),
+            // kscl, with only the last order on scale
+            ((52.0, c64(700.0, 0.0), 3), c64(4.041_413_842_919_201_4e-305, 0.0)),
+            // kscl, then the bknu recurrence
+            ((54.0, c64(700.0, 0.0), 3), c64(4.741_298_179_554_263e-305, 0.0)),
+            // bknu, on scale from the first order
+            ((55.0, c64(700.0, 0.0), 0), c64(4.041_413_842_919_201_4e-305, 0.0)),
+        ],
+    );
+    // bknu, recurring on rescaled values within the requested orders
+    assert_cases(
+        |(v, x)| bessel_k_seq::<5, _>(v, c64(x, 0.0))[4],
+        2e-15,
+        &[
+            ((67.0, 666.0), c64(1.221_638_027_012_251_8e-289, 0.0)),
+            ((75.0, 0.01), c64(3.422_552_879_255_136e296, 0.0)),
+        ],
+    );
+    assert_cases(
+        |(v, z, i)| bessel_i_seq::<4, _>(v, z)[i],
+        2e-13,
+        &[
+            // seri, recurring down on scaled values
+            (
+                (96.0, c64(0.04, -0.06), 0),
+                c64(2.956_066_055_516_01e-289, -2.978_804_613_655_468_4e-290),
+            ),
+            (
+                (97.0, c64(0.04, -0.06), 0),
+                c64(5.173_703_284_116_283e-293, -9.756_658_715_003_049e-293),
+            ),
+            // buni, rescaling above and within the requested orders
+            ((40.0, c64(672.0, 0.0), 3), c64(2.725_707_934_467_176e289, 0.0)),
+            ((55.0, c64(672.0, 0.0), 0), c64(1.136_399_190_539_923_3e289, 0.0)),
+            // uni1 and uni2, restarting below an underflowing top order
+            (
+                (516.0, c64(1.0, -100.0), 1),
+                c64(-1.393_185_545_841_552_9e-304, -5.243_974_807_006_156e-305),
+            ),
+        ],
+    );
+    // uni1 and uni2, restarting below an underflowing top order (4.1e-13 with glibc's libm)
+    assert_close(
+        bessel_i_seq::<4, _>(2004.0, c64(900.0, 450.0))[0],
+        c64(-3.168_221_157_288_662_7e-302, 3.490_491_298_370_535_6e-302),
+        5e-13,
+        (2004.0, c64(900.0, 450.0)),
+    );
+    // uni1 and uni2, recurring down on rescaled values
+    assert_cases(
+        |(v, z)| bessel_i_seq::<5, _>(v, z)[0],
+        2e-13,
+        &[
+            ((459.0, c64(80.0, 0.0)), c64(4.892_745_391_307_481e-288, 0.0)),
+            (
+                (501.0, c64(1.0, 100.0)),
+                c64(-1.685_340_124_974_886_5e-288, 3.360_881_141_455_824e-289),
+            ),
+        ],
+    );
+    // uoik, refining the underflow test of the top order
+    assert_close(
+        bessel_ie_seq::<4, _>(670.0, c64(-33.0, 190.0))[0],
+        c64(9.821_083_579_286_633e-296, 5.326_279_874_633_621e-296),
+        1e-13,
+        (670.0, c64(-33.0, 190.0)),
+    );
+    // unk2, refining the overflow test of the top order
+    assert_close(
+        hankel_2_seq::<4, _>(88.5, c64(-0.033, 0.0004))[3],
+        c64(-2.511_208_946_988_868e301, -5.046_211_131_336_695e301),
+        1e-13,
+        (88.5, c64(-0.033, 0.0004), 3),
+    );
+}
+
+#[test]
 fn bessel_sequence_real_scalar_paths() {
     let (v, x) = (7.25, 100.0);
     for (i, value) in bessel_j_seq::<10, _>(v, x).into_iter().enumerate().skip(3) {
