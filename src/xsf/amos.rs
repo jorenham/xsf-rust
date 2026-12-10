@@ -5885,25 +5885,14 @@ fn unik(
 // before applying the scaling.
 pub(super) fn debye_parts(v: f64, w: C64, ikflg: i32) -> Option<(C64, C64)> {
     let tol = MACH.0;
-    // Use the same sector as unk1.
-    if w.re <= 0.0 || w.im.abs() > w.re * 1.7321 {
+    if w.re <= 0.0 {
         return None;
     }
     let (mut phi, mut zeta1, mut zeta2, mut sum) = (C64::ZERO, C64::ZERO, C64::ZERO, C64::ZERO);
-    unik(
-        w,
-        v,
-        ikflg,
-        0,
-        tol,
-        &mut 0,
-        &mut phi,
-        &mut zeta1,
-        &mut zeta2,
-        &mut sum,
-        &mut [C64::ZERO; 16],
-    );
-    Some((phi * sum, zeta1 - zeta2))
+    let (mut init, mut cwrk) = (0, [C64::ZERO; 16]);
+    unik(w, v, ikflg, 0, tol, &mut init, &mut phi, &mut zeta1, &mut zeta2, &mut sum, &mut cwrk);
+    // Unlike in xsf, use the expansion beyond the unk1 sector wherever its last term is below tol.
+    (cwrk[init as usize - 1].l1_norm() < tol).then_some((phi * sum, zeta1 - zeta2))
 }
 
 fn unk1(

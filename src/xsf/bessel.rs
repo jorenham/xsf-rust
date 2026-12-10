@@ -1303,7 +1303,14 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     // Normalize y / x by a power of two so its low word does not underflow.
     let e = -frexp_f64(w.re).1;
     let (r, t) = (si / u, y.ldexp(e) / x.ldexp(e));
-    let log_ratio = ln_dd(u) - ln_dd(x) + 0.5 * ln_dd((r * r + 1.0) / (t * t + 1.0));
+    // |w| = |x| √(1 + t^2) = |y| √(1 + 1/t^2): divide by y where the low word of 1/(1 + t^2)
+    // would be subnormal.
+    let (d, q) = if t.hi.abs() > (f64::EPSILON / f64::MIN_POSITIVE).sqrt() {
+        (y.abs(), x / y)
+    } else {
+        (x, t)
+    };
+    let log_ratio = ln_dd(u) - ln_dd(d) + 0.5 * ln_dd((r * r + 1.0) / (q * q + 1.0));
     let arg_ratio = (r - t).atan2(r * t + 1.0);
     let sign = if use_i { -1.0 } else { 1.0 };
     let (sin, cos) = (sign * (order * arg_ratio - si) + shift.im).sin_cos();
