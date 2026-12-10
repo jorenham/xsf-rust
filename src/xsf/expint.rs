@@ -82,7 +82,9 @@ fn exp1_c64_scaled<const HALF: bool>(z: C64) -> C64 {
         return C64::INFINITY;
     }
     let mut ce1;
-    if (a0 < 5.0) || ((x < xt) && (a0 < 40.0)) {
+    // Unlike in xsf, for |z| < 5 the series cancels by about exp(|z| + Re z), so use the
+    // fraction above the measured error crossover at |z| + Re z = 2 (x = 1 in `exp1_f64`)
+    if (a0 < 5.0 && a0 + x <= 2.0) || ((x < xt) && (a0 < 40.0)) {
         // Power series
         ce1 = C64::ONE;
         let mut cr = C64::ONE;
@@ -101,6 +103,9 @@ fn exp1_c64_scaled<const HALF: bool>(z: C64) -> C64 {
             ce1 = -EL - z.ln() + z * ce1;
         }
         ce1 *= scale;
+    } else if a0 < 5.0 && z.is_real() {
+        // Unlike in xsf, the real E1, which is more accurate than the continued fraction
+        ce1 = c64(exp1_f64(x) * scale, 0.0);
     } else if (x < xt) && (z.im.abs() < 1.0) {
         // Unlike in xsf, as so close to the cut the fraction can miss part of the jump of `2 pi i`
         // across it, E1 on the cut on the side of `z` (the principal value, approximated by the
