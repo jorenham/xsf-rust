@@ -25,7 +25,7 @@ use crate::xsf::cephes::dd_real::{
 use crate::xsf::cephes::hyp2f1::{
     HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1, near_pole,
 };
-use crate::xsf::{hyp2f1_continued_c64, kahan_step, sinpi, sinpi_sub, xsf_binom};
+use crate::xsf::{Real, hyp2f1_continued_c64, kahan_step, sinpi, sinpi_sub, xsf_binom};
 
 /// The degrees `n` with an exact `n - 1`
 const EXACT_N_MINUS_1: core::ops::RangeInclusive<f64> = 1.0..=2.0 / f64::EPSILON;
@@ -470,7 +470,7 @@ fn series_loss<Z: sealed::OrthoPolyArg + Copy>(x: Z, n: f64) -> f64 {
     n * ((1.0 + xm1).acosh() - (0.5 * (xp1 + xm1)).acosh())
 }
 
-/// The degree that bounds the cost of `jacobi_hyp2f1_recurrence`
+/// The degree that bounds the cost of `jacobi_hyp2f1_recurrence` and `gengegenbauer_monic`
 const MAX_RECURRENCE_DEGREE: f64 = 1e5;
 
 /// A relative error of the starting values of `jacobi_hyp2f1_recurrence` that nearly solves the
@@ -2225,12 +2225,54 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: PolyArg<N>>(
 }
 
 /// G_n^{(p,q)}(z) at a single point, given the normalization `norm`
-fn gengegenbauer_point<N, Z>(z: Z, n: N, p: f64, q: f64, norm: f64) -> Z
+fn gengegenbauer_point<N: Into<f64> + Copy, Z>(z: Z, n: N, p: f64, q: f64, norm: f64) -> Z
 where
     Z: sealed::OrthoPolyArg + PolyArg<N, Output = Z>,
 {
+    let t = z.as_f64();
     // The Jacobi error comparison precedes the rounding of this independent normalization.
-    z.shifted_jacobi::<false>(n, p - q, q - 1.0) / norm
+    let g = z.shifted_jacobi::<false>(n, p - q, q - 1.0) / norm;
+    let n = n.into();
+    // Unlike in xsf, retry a nonfinite quotient or normalization with a scaled recurrence.
+    let t = t.filter(|_| {
+        !(g.is_finite() && norm.is_finite())
+            // (an integer 1 - 2n <= p <= -n makes the normalization exactly 0)
+            && (p.fract() != 0.0 || !(1.0 - 2.0 * n..=-n).contains(&p))
+            && n.fract() == 0.0
+            && (1.0..=MAX_RECURRENCE_DEGREE).contains(&n)
+    });
+    let Some(t) = t else { return g };
+    let ((u, eu), (v, ev)) =
+        (gengegenbauer_monic::<f64>(n, p, q, t), gengegenbauer_monic::<Dd>(n, p, q, t));
+    // The error of `v` is about `EPSILON |u - v|`, as in `eval_jacobi_l_real`.
+    let u = ldexp_f64(u, eu - ev);
+    if (u - v.hi).abs() * f64::EPSILON < HYP2F1_ETHRESH * u.abs().min(v.hi.abs()) {
+        Z::from(v.ldexp_rounded(ev))
+    } else {
+        g
+    }
+}
+
+/// G_n^{(p,q)}(t) for an integer `n >= 1` by the monic form of the Jacobi recurrence
+/// (DLMF 18.9.2), in `T`, as a value and a binary exponent
+fn gengegenbauer_monic<T: Real>(n: f64, p: f64, q: f64, t: f64) -> (T, i32) {
+    let [one, two, p, q, t] = [1.0, 2.0, p, q, t].map(T::from_f64);
+    let (a, b) = (p - q, q - one);
+    let (mut prev, mut next, mut exponent) = (one, t - q / (p + one), 0);
+    for i in 1..n as u32 {
+        let k = T::from_f64(f64::from(i));
+        let s = k + k + a + b;
+        let center = (one + (b - a) / s * ((a + b) / (s + two))) / two;
+        // (the last ratio is 1 at k = 1, also as a + b -> -1)
+        let last = if i == 1 { one } else { (k + a + b) / (s - one) };
+        let c = k / s * ((k + a) / (s + one)) * ((k + b) / s) * last;
+        (prev, next) = (next, (t - center) * next - c * prev);
+        // (the values can pass far below the result, and the low words of `Dd` need normal ones)
+        let e = frexp_f64(next.to_f64()).1;
+        let scale = T::from_f64(ldexp_f64(1.0, -e));
+        (prev, next, exponent) = (prev * scale, next * scale, exponent + e);
+    }
+    (next, exponent)
 }
 
 /// Evaluate shifted Legendre polynomial $P_n^*$ at a point.

@@ -523,8 +523,9 @@ fn test_gengegenbauer_negative_integer_alpha() {
 }
 
 #[test]
-fn test_gengegenbauer_negative_integer_binom_top() {
-    // Arb, through DLMF 18.5.8, at a negative integer 2n + p - 1.
+fn test_gengegenbauer() {
+    // Arb, through DLMF 18.5.8, at a negative integer 2n + p - 1, and where a factor overflows or
+    // underflows.
     xsref::assert_cases(
         |(n, p, q, x)| eval_gengegenbauer(n, p, q, x),
         1e-14,
@@ -532,10 +533,33 @@ fn test_gengegenbauer_negative_integer_binom_top() {
             ((0.0, -3.0, 1.5, 0.3), 1.0),
             ((2.0, -6.0, 1.5, 0.3), 0.9025),
             ((150.0, -320.0, 7.5, 0.8), 2.498_687_133_734_175_2e63),
+            // where the binomial overflows
+            ((350.0, -1750.0, 50.0, 0.0), 1.072_435_809_384_656_6e-277),
+            ((100.0, 1e5, 50.0, 0.0), 5.392_877_400_261_969_5e-303),
+            // where the binomial underflows
+            ((1100.0, -1648.5, -809.5, 0.1), -1.820_608_641_759_072_2e21),
+            // where 2n + p - 1 rounds to an integer that makes the binomial 0
+            ((2.0, -2.0 + f64::EPSILON, -0.25, 0.5), -8.444_249_301_319_683e14),
+            ((1.0, -1.0 + f64::EPSILON / 2.0, 1.0, 0.0), -9.007_199_254_740_992e15),
+            // where P_n^{(p-q, q-1)} overflows
+            ((500.0, -1200.5, 1.0, 1.0), 5.981_977_514_718_75e171),
+            ((2.0, 0.0, 0.5, 1e154), 1e308),
+            ((300.0, 1.0, 1.0, 1e3), f64::INFINITY),
+            // where both overflow
+            ((100.0, 9e4, 1.0, 0.7), 2.760_017_509_797_780_4e-16),
+            // just above half the smallest subnormal
+            ((5.0, -(2.0_f64.powi(500)), 0.0, 2.0_f64.powi(-215)), 5e-324),
         ],
     );
-    // where the binomial overflows
-    assert_nan(|(n, p, q, x)| eval_gengegenbauer(n, p, q, x), &[(350.0, -1750.0, 50.0, 0.0)]);
+    xsref::assert_cases(
+        |(n, p, q, x)| eval_gengegenbauer(n, p, q, x),
+        1e-14,
+        &[
+            ((500, -1200.5, 1.0, 0.9), 3.964_076_715_906_439_7e158),
+            ((200, 5e4, 1.0, 0.5), 1.256_351_573_549_650_6e-61),
+        ],
+    );
+    assert_nan(|(n, p, q, x)| eval_gengegenbauer(n, p, q, x), &[(500.0, -1200.5, 1.0, f64::NAN)]);
 }
 
 #[test]
