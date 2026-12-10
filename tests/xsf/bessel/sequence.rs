@@ -272,11 +272,18 @@ fn bessel_sequence_amos_paths() {
         ],
     );
     // uni1 and uni2, restarting below an underflowing top order (4.1e-13 with glibc's libm)
+    let seq = bessel_i_seq::<4, _>(2004.0, c64(900.0, 450.0));
     assert_close(
-        bessel_i_seq::<4, _>(2004.0, c64(900.0, 450.0))[0],
+        seq[0],
         c64(-3.168_221_157_288_662_7e-302, 3.490_491_298_370_535_6e-302),
         5e-13,
         (2004.0, c64(900.0, 450.0)),
+    );
+    assert_close(
+        seq[2],
+        c64(-2.745_508_332_952_739_6e-303, -9.863_034_297_188_041e-306),
+        5e-13,
+        (2006.0, c64(900.0, 450.0)),
     );
     // uni1 and uni2, recurring down on rescaled values
     assert_cases(

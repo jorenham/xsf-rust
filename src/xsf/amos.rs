@@ -107,6 +107,8 @@
 //!   computed up to `f64::MAX`.
 //! - Tiny z: `besh` and `besk` only reject `z = 0` for its magnitude alone, as `bknu` and `seri`
 //!   compute K and I for any tiny z.
+//! - Underflow check: `uchk` tests the modulus against `D1MACH[0] / tol` instead of rejecting a
+//!   tiny component below `ascle`, and `uoik` uses `cis(ay)` as in the Fortran.
 
 // The C++ literals and the control flow of the line-by-line Fortran translation are kept verbatim.
 // E.g. `t1.max(12.0).min(60.0)` maps NaN to 12, `t1.clamp(12.0, 60.0)` would not.
@@ -4856,7 +4858,7 @@ fn s1s2(zr: C64, s1: &mut C64, s2: &mut C64, ascle: f64, alim: f64, iuf: &mut i3
     1
 }
 
-fn uchk(y: C64, ascle: f64, tol: f64) -> i32 {
+fn uchk(y: C64, _ascle: f64, tol: f64) -> i32 {
     //***BEGIN PROLOGUE  ZUCHK
     //***REFER TO ZSERI,ZUOIK,ZUNK1,ZUNK2,ZUNI1,ZUNI2,ZKSCL
     //
@@ -4871,16 +4873,8 @@ fn uchk(y: C64, ascle: f64, tol: f64) -> i32 {
     //***ROUTINES CALLED  (NONE)
     //***END PROLOGUE  ZUCHK
 
-    let yr = y.re.abs();
-    let yi = y.im.abs();
-    let ss = yr.max(yi);
-    let mut st = yr.min(yi);
-    if st > ascle {
-        0
-    } else {
-        st /= tol;
-        i32::from(ss < st)
-    }
+    // Unlike in xsf, test the modulus `|y tol| < DBL_MIN` instead of each component against `ascle`
+    i32::from(y.norm() < D1MACH[0] / tol)
 }
 
 pub(crate) fn unhj(
@@ -7125,9 +7119,8 @@ fn uoik(
                     }
                     ax = rcz.exp() / tol;
                     ay = cz.im;
-                    // NOTE: `std::exp(ay)` is the real exp here, so this is real-valued in the C++
-                    // (the Fortran has `CZ = AX*EXP(i*AY)`); kept as in the C++
-                    cz = c64(ax * ay.exp(), 0.0);
+                    // Unlike in xsf (real `exp(ay)`), use `cis(ay)` as in the Fortran
+                    cz = ax * C64::cis(ay);
                     if uchk(cz, ascle, tol) != 0 {
                         for i in 0..nn {
                             y[i as usize] = C64::ZERO;
