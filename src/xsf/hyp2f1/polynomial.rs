@@ -73,7 +73,7 @@ fn polynomial_recurrence(a: f64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
         .map_or(sum, |estimate| estimate.keep_if_close(sum))
 }
 
-/// F(t + n, b; c; z) for an integer n <= -1 from F(t) and F(t - 1) by DLMF 15.5.11, with an
+/// F(t + n, b; c; z) for an integer n != 0 from F(t) and F(t + sign(n)) by DLMF 15.5.11, with an
 /// estimate of its absolute error that includes those of the seeds
 pub(super) fn degree_recurrence(
     b: f64,
@@ -97,22 +97,28 @@ pub(super) fn degree_recurrence(
         let d = c + k;
         // Allow three epsilons for coefficients, three for complex products, two for sum/division.
         let round = 8.0 * f64::EPSILON;
-        let local = (round * ((c + 2.0 * k).abs() + (b.abs() + k) * radius) / d.abs())
-            * value.norm()
-            + (round * k * (1.0 + radius) / d.abs()) * prev.norm()
-            + DENORM_MIN;
-        (prev, value) = (value, (head * value + tail * prev) / d);
+        let near = round * ((c + 2.0 * k).abs() + (b.abs() + k.abs()) * radius);
+        // (from d F(-k - 1) = head F(-k) + tail F(-k + 1))
+        let (next, step, far, den) = if n > 0.0 {
+            let step = (-head / tail, d / tail);
+            ((d * prev - head * value) / tail, step, round * d.abs(), tail.norm())
+        } else {
+            let step = (head / d, tail / d);
+            ((head * value + tail * prev) / d, step, round * k * (1.0 + radius), d.abs())
+        };
+        let local = (near / den) * value.norm() + (far / den) * prev.norm() + DENORM_MIN;
+        (prev, value) = (value, next);
         if !value.is_finite() || !local.is_finite() {
             return None;
         }
-        steps.push((head / d, tail / d, local));
+        steps.push((step, local));
     }
     // Weight each absolute rounding error by its complex sensitivity at the final degree.
     // Unlike relative errors in `recur_down`, these stay defined at intermediate zeros.
     let (u, v, error) = steps
         .into_iter()
-        .rfold((C64::ONE, C64::ZERO, 0.0), |(u, v, error), (head, tail, local)| {
-            (u * head + v, u * tail, error + u.norm() * local)
+        .rfold((C64::ONE, C64::ZERO, 0.0), |(u, v, error), ((p, q), local)| {
+            (u * p + v, u * q, error + u.norm() * local)
         });
     // A seed without error adds none, even where its sensitivity overflows.
     let propagated = |norm: f64, seed: f64| if seed == 0.0 { 0.0 } else { norm * seed };
