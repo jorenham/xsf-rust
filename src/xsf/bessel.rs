@@ -1094,10 +1094,13 @@ fn scaled_bessel(
     recover: impl FnOnce() -> Option<C64>,
 ) -> C64 {
     let value = evaluate(2);
-    // Unlike in xsf, recover a failed scaled result from the unscaled kernel.
+    // Unlike in xsf, recover a failed scaled result from the unscaled kernel, and return zero if
+    // the unscaled value rounds to zero after scaling.
     if value.re.is_nan() && value.im.is_nan() && z.is_finite() && !z.is_real() {
-        rescale_bessel(evaluate(1), exponent)
+        let raw = evaluate(1);
+        rescale_bessel(raw, exponent)
             .or_else(recover)
+            .or_else(|| rescaled_bessel_rounds_to_zero(raw, exponent).then_some(C64::ZERO))
             .unwrap_or(value)
     } else {
         value
@@ -1160,6 +1163,13 @@ fn rescale_bessel(raw: C64, exponent: C64) -> Option<C64> {
     // Leave headroom from the overflow and subnormal thresholds.
     let range = 2.0 * f64::MIN_POSITIVE..=0.5 * f64::MAX;
     (range.contains(&value.re.abs()) && range.contains(&value.im.abs())).then_some(value)
+}
+
+// Values below e^MINLOG = 2^-1075 round to zero. Leave a factor of two for the error of the
+// normal raw value.
+fn rescaled_bessel_rounds_to_zero(raw: C64, exponent: C64) -> bool {
+    let norm = raw.norm();
+    norm.is_normal() && norm.ln() + exponent.re < MINLOG - LN_2
 }
 
 fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
@@ -1233,8 +1243,9 @@ fn damped_hankel_axis_projection(v: f64, y: f64, i: f64, k: f64) -> C64 {
     if y < 0.0 { value.conj() } else { value }
 }
 
-// Unlike in xsf, apply the Y or Hankel scale to the dominant K term before exponentiation.
-// Use the K continuations (DLMF 10.27.8 and 10.27.11) and H1 = 2J - H2 (DLMF 10.4.4).
+// Unlike in xsf, evaluate a failed scaled Y or Hankel value from the single dominant Debye I or K
+// term. Use the I and K continuations (DLMF 10.27.6, 10.27.8 and 10.27.11) and
+// H1 = 2J - H2 (DLMF 10.4.4).
 #[cold]
 fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     let order = v.abs();
@@ -1244,25 +1255,44 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
         return None;
     }
     let w = c64(z.im.abs(), z.re);
-    let (factor, exponent) = match amos::k_debye_parts(order, w) {
+    let direct = m != 0 && (m == 2) == (z.im < 0.0);
+    let (factor, exponent) = match amos::debye_parts(order, w, 2) {
         Some(parts) => parts,
         None if m != 0 && 4.0 * w.norm_sqr() <= order * order => {
             return scaled_hankel_overflow(v, z, m);
         },
         None => return None,
     };
-    // Work in the lower half-plane, where H2(z) is proportional to K(i*z).
-    // Reflect the order before applying the real exponential.
-    let k = FRAC_2_PI * factor;
-    let (shift, prefactor) = if m == 0 {
-        (c64(-w.re, 0.0), -cephes_cospi(v.min(0.0)) * rotate(k, 0.5 * order))
-    } else {
-        scaled_hankel_k(v, w, k, (m == 2) == (z.im < 0.0))
-    };
-    // Omit I for Y and continued H when I/K is of order epsilon squared or less.
-    if !(exponent.re > 0.0) || (shift.re < 0.0 && exponent.re < -f64::EPSILON.ln()) {
+    // For large |z| the I exponent nearly cancels the scale, so use I only up to the |z| where
+    // besh flags a loss of precision.
+    let use_i = !direct && exponent.re < 0.0 && z.norm() <= AMOS_MAX_ORDER.sqrt();
+    // Omit I for Y and continued H when I/K is of order epsilon squared or less, and K when K/I is.
+    if !(exponent.re > 0.0 || use_i) || (!direct && exponent.re.abs() < -f64::EPSILON.ln()) {
         return None;
     }
+    let factor = if use_i {
+        amos::debye_parts(order, w, 1)?.0
+    } else {
+        factor
+    };
+    // Work in the lower half-plane, where H2(z) is proportional to K(i*z) and J(z) to I(i*z).
+    // Reflect the order before applying the real exponential.
+    let (shift, prefactor) = if use_i {
+        // Y and continued H tend to -iJ and 2J.
+        let j = rotate(factor, -0.5 * v);
+        if m == 0 {
+            (c64(-w.re, 0.0), -C64::I * j)
+        } else {
+            (-w, 2.0 * j)
+        }
+    } else {
+        let k = FRAC_2_PI * factor;
+        if m == 0 {
+            (c64(-w.re, 0.0), -cephes_cospi(v.min(0.0)) * rotate(k, 0.5 * order))
+        } else {
+            scaled_hankel_k(v, w, k, direct)
+        }
+    };
     // Keep the low words of v * log((v + s) / w) - s, s = √(v^2 + w^2).
     let (x, y) = (Dd::new(w.re), Dd::new(w.im));
     let a = (x - y) * (x + y) + Dd::new(order) * order;
@@ -1275,13 +1305,14 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     let (r, t) = (si / u, y.ldexp(e) / x.ldexp(e));
     let log_ratio = ln_dd(u) - ln_dd(x) + 0.5 * ln_dd((r * r + 1.0) / (t * t + 1.0));
     let arg_ratio = (r - t).atan2(r * t + 1.0);
-    let (sin, cos) = (order * arg_ratio - si + shift.im).sin_cos();
+    let sign = if use_i { -1.0 } else { 1.0 };
+    let (sin, cos) = (sign * (order * arg_ratio - si) + shift.im).sin_cos();
     let value = prefactor * c64(cos, sin);
     // A component below the roundoff of the projection has an unresolved sign.
     if !(value.re.abs().min(value.im.abs()) > f64::EPSILON * factor.norm()) {
         return None;
     }
-    let exponent = order * log_ratio - sr + shift.re;
+    let exponent = (order * log_ratio - sr) * sign + shift.re;
     // Split a subnormal exponential so only the final product rounds to subnormal.
     let scale = exponent.hi.max(f64::MIN_POSITIVE.ln());
     let value = value.mul_exp((exponent - scale).hi).mul_exp(scale);

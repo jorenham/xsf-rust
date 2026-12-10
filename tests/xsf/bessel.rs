@@ -1117,20 +1117,33 @@ fn test_scaled_hankel_large_order_overflow() {
     let parts = |h: Complex64| [h.re, h.im];
     xsref::assert_cases(|(v, z)| parts(xsf::hankel_2e(v, z)), 1e-12, &cases);
     xsref::assert_cases(|(v, z)| parts(xsf::hankel_1e(v, z.conj()).conj()), 1e-12, &cases);
-    // Arb: 0 - 1.03e309i, 5.38e297 + inf i, inf + 1.27e154i, -inf + 1.7977e308i and
-    // 6.41e-312 - 6.28e-312i, with a finite part below the cutoff or next to the overflow
-    // threshold, or lower orders that underflow to zero
+    // Arb: 0 - 1.03e309i, 5.38e297 + inf i, inf + 1.27e154i and -inf + 1.7977e308i, with a
+    // finite part below the cutoff or next to the overflow threshold
     xsref::assert_nan(
         |(v, z)| xsf::hankel_1e(v, z),
         &[(244.0, c64(0.0, 10.0)), (189.0, c64(core::f64::consts::PI, 1.2e-14))],
     );
     xsref::assert_nan(
         |(v, z)| xsf::hankel_2e(v, z),
-        &[
-            (2.0, c64(5e-155, 5e-155)),
-            (-500.125, c64(89.018_803_020_545_08, -0.07)),
-            (1100.0, c64(1.0, 750.0)),
-        ],
+        &[(2.0, c64(5e-155, 5e-155)), (-500.125, c64(89.018_803_020_545_08, -0.07))],
+    );
+}
+
+#[test]
+fn test_scaled_hankel_large_order_underflow() {
+    // Arb, scaled before rounding
+    let cases = [
+        ((1100.0, c64(1.0, 750.0)), c64(6.412_441_387_2e-312, -6.279_506_926_073e-312)),
+        ((1500.0, c64(825.0, 825.0)), c64(3.547_006e-318, 1.913_374_4e-317)),
+        ((-1500.25, c64(825.0, 825.0)), c64(1.024_928e-317, 1.129_153_4e-317)),
+        ((1900.0, c64(1303.0, 752.0)), c64(0.0, 0.0)),
+        ((2000.0, c64(1414.0, 1414.0)), c64(0.0, 0.0)),
+    ];
+    xsref::assert_cases(|(v, z)| xsf::hankel_2e(v, z), 1e-14, &cases);
+    xsref::assert_cases(
+        |(v, z): (f64, Complex64)| xsf::hankel_1e(v, z.conj()).conj(),
+        1e-14,
+        &cases,
     );
 }
 
@@ -1168,6 +1181,10 @@ fn test_bessel_ye_large_order() {
         ),
         ((4500.0, c64(1945.0, 1125.0)), c64(inf, -inf)),
         ((1e4, c64(4000.0, 4000.0)), c64(0.0, 0.0)),
+        ((1500.0, c64(825.0, 825.0)), c64(4.794_225e-318, 8.466_75e-318)),
+        ((-1500.25, c64(825.0, 825.0)), c64(6.684_683e-318, 3.667_647e-318)),
+        ((1900.0, c64(1303.0, 752.0)), c64(0.0, 0.0)),
+        ((2000.0, c64(1414.0, 1414.0)), c64(0.0, 0.0)),
         (
             (47_000_020.047_178_21, c64(f64::MIN_POSITIVE, 6.675_221_575_521_604e-308)),
             c64(-inf, -inf),
