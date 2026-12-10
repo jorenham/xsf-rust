@@ -1934,6 +1934,24 @@ fn test_hyp1f1_complex_large_finite_result() {
 }
 
 #[test]
+fn test_hyp1f1_complex_kummer_overflow() {
+    // Arb; in xsf these are NaN, inf - inf i, Im -291 and -inf - inf i (jorenham/xsf-rust#3597)
+    xsref::assert_cases(
+        |(a, b, x, y)| hyp1f1_parts((a, b, c64(x, y))),
+        3e-14,
+        &[
+            ((-100.5, 1.04, -500.0, 0.0), [4.198_506_139_470_732e119, 0.0]),
+            (
+                (-100.5, 1.04, -500.0, 1.0),
+                [4.137_516_390_138_453_6e119, -7.167_184_725_036_299e118],
+            ),
+            ((-100.5, 1.04, -100.0, 0.0), [2.511_093_039_916_600_6e67, 0.0]),
+            ((-34.5, 19.3, -669.7, 0.001), [3.216_059_548_855_696e45, -1.540_707_039_558_968_3e41]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_complex_pole_polynomial() {
     xsref::assert_cases(
         hyp1f1_complex,

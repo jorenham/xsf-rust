@@ -862,6 +862,10 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 let p1 = (cg2 - cg3).exp() * z.powf(-a) * cfac;
                 let p2 = (cg2 - cg1 + z).exp() * z.powf(a - b);
                 chg = p1 * cs1 + p2 * cs2;
+                // Unlike in xsf, drop the log-gamma phase roundoff on the real axis.
+                if y == 0.0 {
+                    chg.im = 0.0;
+                }
                 if original_a > 0.0 && original_a < b && b >= f64::MIN_POSITIVE / EPSILON_SQ {
                     let (last, next) =
                         (f64::from(ASYMPTOTIC_TERMS), f64::from(ASYMPTOTIC_TERMS + 1));
@@ -923,6 +927,16 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             let scale = (-z).exp();
             error *= scale.norm();
             chg *= scale;
+            // Unlike in xsf, retry a nonfinite result for a < 0 < b with the series of
+            // e^z M(b - a, b, -z).
+            if !chg.is_finite()
+                && original_a < 0.0
+                && b > 0.0
+                && let Some((s, _)) = hyp1f1_series::<false>(a0, b, z, C64::cis(-z.im), -z.re, None)
+                    .filter(|&series| cchg_series_replaces(chg, series))
+            {
+                chg = s;
+            }
             // Unlike in xsf, use that series if the result disagrees with it or is nonfinite.
             if let Some((s, err)) = unreflected.filter(|&series| cchg_series_replaces(chg, series))
             {
