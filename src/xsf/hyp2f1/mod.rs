@@ -201,7 +201,7 @@ fn hyp2f1_nonterminating(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C6
         return check_forms(maclaurin::hyp2f1_maclaurin(params, z, z_abs));
     }
     if lopez_sum.is_some() || lopez_temme() {
-        // López–Temme covers the points near exp(±iπ/3) missed by the standard transforms [5].
+        // López-Temme covers the points near exp(±iπ/3) missed by the standard transforms [5].
         let (value, lossy) = lopez_sum.unwrap_or_else(evaluate_lopez);
         let value = endpoint.map_or(value, |estimate| estimate.keep_if_close(value));
         return check_forms((value, lossy));

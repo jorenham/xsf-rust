@@ -68,8 +68,8 @@ pub(super) fn hyp2f1_pfaff([a, b, c]: [f64; 3], z: C64) -> (C64, bool) {
     if !z.is_real() && super::positive_beta_parameters(a, b, c) {
         // Unlike in xsf, evaluate the Pfaff prefactor without rounding |1-z| first.
         let power = pfaff_power(a, z);
-        // Unlike in xsf, sum this positive-parameter Pfaff series to machine epsilon, and continue it
-        // analytically if it cancels.
+        // Unlike in xsf, sum this positive-parameter Pfaff series to machine epsilon, and continue
+        // it analytically if it cancels.
         let series = series_eval_cancellation(series_generator, f64::EPSILON).sum;
         // (only for a normal power, as the continuation's error is then relative to its value)
         let sum = if series.is_continued() && power.norm().is_normal() {

@@ -8,7 +8,7 @@ use super::{
 };
 
 pub(super) fn lopez_temme_series_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> C64 {
-    // The López–Temme series [5] converges throughout Re z < 1.
+    // The López-Temme series [5] converges throughout Re z < 1.
     let mut n: u64 = 0;
     let mut phi_previous = 1.0;
     let mut phi = 1.0 - 2.0 * b / c;
@@ -206,7 +206,7 @@ fn lopez_temme_form(a: f64, b: f64, c: f64, z: C64) -> (f64, f64, C64, Option<C6
     (a, b, (1.0 - z * 0.5).powf(-a), None)
 }
 
-/// López–Temme's series in z / (z - 2) \[5\], and whether it warrants a bounded endpoint check.
+/// López-Temme's series in z / (z - 2) \[5\], and whether it warrants a bounded endpoint check.
 pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> (C64, bool) {
     let (p, q, prefactor, euler) = lopez_temme_form(a, b, c, z);
     let series = lopez_temme_series(p, q, c, z, None);
