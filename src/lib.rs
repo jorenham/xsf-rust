@@ -45,28 +45,23 @@
 //!
 //! # Bessel functions
 //!
-//! | Function                | Description                                                       |
-//! | ----------------------- | ----------------------------------------------------------------- |
-//! | [`bessel_j`]            | Bessel function of the first kind, $J_v(z)$                       |
-//! | [`bessel_je`]           | Exponentially scaled Bessel function of the first kind            |
-//! | [`bessel_y`]            | Bessel function of the second kind, $Y_v(z)$                      |
-//! | [`bessel_ye`]           | Exponentially scaled Bessel function of the second kind           |
-//! | [`bessel_i`]            | Modified Bessel function of the first kind, $I_v(z)$              |
-//! | [`bessel_i_ln`]         | Natural logarithm of $I_v(x)$                                     |
-//! | [`bessel_ie`]           | Exponentially scaled modified Bessel function of the first kind   |
-//! | [`bessel_k`]            | Modified Bessel function of the second kind, $K_v(z)$             |
-//! | [`bessel_k_ln`]         | Natural logarithm of $K_v(x)$                                     |
-//! | [`bessel_ke`]           | Exponentially scaled modified Bessel function of the second kind  |
-//! | [`hankel_1`]            | Hankel function of the first kind, $H_v^{(1)}(z)$                 |
-//! | [`hankel_1e`]           | Exponentially scaled Hankel function of the first kind            |
-//! | [`hankel_2`]            | Hankel function of the second kind, $H_v^{(2)}(z)$                |
-//! | [`hankel_2e`]           | Exponentially scaled Hankel function of the second kind           |
-//! | [`wright_bessel`]       | Wright's generalized Bessel function                              |
-//! | [`log_wright_bessel`]   | Natural logarithm of Wright's generalized Bessel function         |
-//! | [`jahnke_emden_lambda`] | Jahnke-Emden Lambda function $\Lambda_{\nu}(x)$ and derivatives   |
-//! | [`iv_ratio`]            | Ratio $I_v(x) / I_{v-1}(x)$ of modified Bessel functions          |
-//! | [`iv_ratio_c`]          | Complement of [`iv_ratio`], $1 - I_v(x) / I_{v-1}(x)$             |
-//! | [`iv_ratioinv`]         | Inverse of [`iv_ratio`] with respect to $x$                       |
+//! | Kind                            | Function     | Exponentially scaled | Logarithm, real $x$ | $n$-th derivative  | Order 0, real $x$                       | Order 1, real $x$                       |
+//! | ------------------------------- | ------------ | -------------------- | ------------------- | ------------------ | --------------------------------------- | --------------------------------------- |
+//! | 1st kind, $J_v(z)$              | [`bessel_j`] | [`bessel_je`]        |                     | [`bessel_j_prime`] | [`bessel_j0`]                           | [`bessel_j1`]                           |
+//! | 2nd kind, $Y_v(z)$              | [`bessel_y`] | [`bessel_ye`]        |                     | [`bessel_y_prime`] | [`bessel_y0`]                           | [`bessel_y1`]                           |
+//! | Modified 1st kind, $I_v(z)$     | [`bessel_i`] | [`bessel_ie`]        | [`bessel_i_ln`]     | [`bessel_i_prime`] | [`bessel_i0`]<br>[`bessel_i0e`], scaled | [`bessel_i1`]<br>[`bessel_i1e`], scaled |
+//! | Modified 2nd kind, $K_v(z)$     | [`bessel_k`] | [`bessel_ke`]        | [`bessel_k_ln`]     | [`bessel_k_prime`] | [`bessel_k0`]<br>[`bessel_k0e`], scaled | [`bessel_k1`]<br>[`bessel_k1e`], scaled |
+//! | Hankel 1st kind, $H_v^{(1)}(z)$ | [`hankel_1`] | [`hankel_1e`]        |                     | [`hankel_1_prime`] |                                         |                                         |
+//! | Hankel 2nd kind, $H_v^{(2)}(z)$ | [`hankel_2`] | [`hankel_2e`]        |                     | [`hankel_2_prime`] |                                         |                                         |
+//!
+//! | Function                | Description                                                     |
+//! | ----------------------- | --------------------------------------------------------------- |
+//! | [`wright_bessel`]       | Wright's generalized Bessel function                            |
+//! | [`log_wright_bessel`]   | Natural logarithm of Wright's generalized Bessel function       |
+//! | [`jahnke_emden_lambda`] | Jahnke-Emden Lambda function $\Lambda_{\nu}(x)$ and derivatives |
+//! | [`iv_ratio`]            | Ratio $I_v(x) / I_{v-1}(x)$ of modified Bessel functions        |
+//! | [`iv_ratio_c`]          | Complement of [`iv_ratio`], $1 - I_v(x) / I_{v-1}(x)$           |
+//! | [`iv_ratioinv`]         | Inverse of [`iv_ratio`] with respect to $x$                     |
 //!
 //! ## Zeros of Bessel functions
 //!
@@ -78,23 +73,6 @@
 //! | [`bessel_y1_zeros`]       | Real or complex zeros of $Y_1(z)$                                        |
 //! | [`bessel_y1_prime_zeros`] | Real or complex zeros of $Y_1\'(z)$                                      |
 //!
-//! ## Faster versions of common Bessel functions
-//!
-//! | Function       | Description                                                                 |
-//! | -------------- | --------------------------------------------------------------------------- |
-//! | [`bessel_j0`]  | Bessel function of the first kind of order 0, $J_0(x)$                      |
-//! | [`bessel_j1`]  | Bessel function of the first kind of order 1, $J_1(x)$                      |
-//! | [`bessel_y0`]  | Bessel function of the second kind of order 0, $Y_0(x)$                     |
-//! | [`bessel_y1`]  | Bessel function of the second kind of order 1, $Y_1(x)$                     |
-//! | [`bessel_i0`]  | Modified Bessel function of the first kind of order 0, $I_0(x)$             |
-//! | [`bessel_i0e`] | Exponentially scaled modified Bessel function of the first kind of order 0  |
-//! | [`bessel_i1`]  | Modified Bessel function of the first kind of order 1, $I_1(x)$             |
-//! | [`bessel_i1e`] | Exponentially scaled modified Bessel function of the first kind of order 1  |
-//! | [`bessel_k0`]  | Modified Bessel function of the second kind of order 0, $K_0(x)$            |
-//! | [`bessel_k0e`] | Exponentially scaled modified Bessel function of the second kind of order 0 |
-//! | [`bessel_k1`]  | Modified Bessel function of the second kind of order 1, $K_1(x)$            |
-//! | [`bessel_k1e`] | Exponentially scaled modified Bessel function of the second kind of order 1 |
-//!
 //! ## Integrals of Bessel functions
 //!
 //! | Function       | Description                                                                 |
@@ -105,29 +83,14 @@
 //! | [`it2i0k0`]    | Integrals related to modified Bessel functions of order 0                   |
 //! | [`besselpoly`] | Weighted integral of the Bessel function of the first kind                  |
 //!
-//! ## Derivatives of Bessel functions
-//!
-//! | Function           | Description                       |
-//! | ------------------ | --------------------------------- |
-//! | [`bessel_j_prime`] | $n$-th derivative of [`bessel_j`] |
-//! | [`bessel_y_prime`] | $n$-th derivative of [`bessel_y`] |
-//! | [`bessel_i_prime`] | $n$-th derivative of [`bessel_i`] |
-//! | [`bessel_k_prime`] | $n$-th derivative of [`bessel_k`] |
-//! | [`hankel_1_prime`] | $n$-th derivative of [`hankel_1`] |
-//! | [`hankel_2_prime`] | $n$-th derivative of [`hankel_2`] |
-//!
 //! ## Spherical Bessel functions
 //!
-//! | Function               | Description                                                     |
-//! | ---------------------- | --------------------------------------------------------------- |
-//! | [`sph_bessel_j`]       | Spherical Bessel function of the first kind, $j_n(z)$           |
-//! | [`sph_bessel_j_prime`] | Derivative of [`sph_bessel_j`], $j_n\'(z)$                      |
-//! | [`sph_bessel_y`]       | Spherical Bessel function of the second kind, $y_n(z)$          |
-//! | [`sph_bessel_y_prime`] | Derivative of [`sph_bessel_y`], $y_n\'(z)$                      |
-//! | [`sph_bessel_i`]       | Modified Spherical Bessel function of the first kind, $i_n(z)$  |
-//! | [`sph_bessel_i_prime`] | Derivative of [`sph_bessel_i`], $i_n\'(z)$                      |
-//! | [`sph_bessel_k`]       | Modified Spherical Bessel function of the second kind, $k_n(z)$ |
-//! | [`sph_bessel_k_prime`] | Derivative of [`sph_bessel_k`], $k_n\'(z)$                      |
+//! | Kind                        | Function         | Derivative             |
+//! | --------------------------- | ---------------- | ---------------------- |
+//! | 1st kind, $j_n(z)$          | [`sph_bessel_j`] | [`sph_bessel_j_prime`] |
+//! | 2nd kind, $y_n(z)$          | [`sph_bessel_y`] | [`sph_bessel_y_prime`] |
+//! | Modified 1st kind, $i_n(z)$ | [`sph_bessel_i`] | [`sph_bessel_i_prime`] |
+//! | Modified 2nd kind, $k_n(z)$ | [`sph_bessel_k`] | [`sph_bessel_k_prime`] |
 //!
 //! ## Riccati-Bessel functions
 //!
