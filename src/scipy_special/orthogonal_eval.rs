@@ -1555,7 +1555,8 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
         // about `ln(n) ulp(n)` (relative), e.g. for the weights of `roots_jacobi`.
         let mut binom = alpha + 1.0;
         // Unlike in xsf, take p_2 from DLMF 18.5.7 where the first step of the recurrence cancels.
-        let first = if first_step_cancels(alpha, beta) {
+        let first = i32::from(first_step_cancels(alpha, beta));
+        if first == 1 {
             let h = xm1.clone() * 0.5;
             let p2 = h.clone()
                 * ((ab2 + 1.0) / (alpha + 1.0))
@@ -1565,10 +1566,7 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
             d = p2.clone() - if p.norm().is_finite() { p } else { Z::ZERO };
             p = p2;
             binom *= 0.5 * (alpha + 2.0);
-            1
-        } else {
-            0
-        };
+        }
         for kk in first..n - 1 {
             let k = f64::from(kk) + 1.0;
             let (a, b, denom) = jacobi_coefficients(k, alpha, beta, ab2);
@@ -1690,16 +1688,14 @@ fn eval_jacobi_l_dd(n: i32, alpha: f64, beta: f64, x: f64, lo: f64) -> f64 {
     let mut d = xm1 * ab2 / (a1 * 2.0);
     let (mut p, mut binom) = (d + 1.0, a1);
     // Unlike in xsf, take p_2 as in `eval_jacobi_l`.
-    let first = if n > 1 && first_step_cancels(alpha, beta) {
+    let first = i32::from(n > 1 && first_step_cancels(alpha, beta));
+    if first == 1 {
         let h = xm1 * 0.5;
         let p2 = h * (ab2 + 1.0) / a1 * (h * (ab2 + 2.0) / (a1 + 1.0) + 2.0) + 1.0;
         d = p2 - p;
         p = p2;
         binom = binom * (a1 + 1.0) * 0.5;
-        1
-    } else {
-        0
-    };
+    }
     for kk in first..n - 1 {
         let k = f64::from(kk) + 1.0;
         let t = ab2 + 2.0 * (k - 1.0);
