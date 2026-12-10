@@ -1161,7 +1161,8 @@ fn lqn(x: f64, mut qn: Mdspan<'_, f64, 1>, mut qd: Mdspan<'_, f64, 1>) {
 
     qn[0] = lq0(x);
     if ax <= 1.0 {
-        let denom = 1.0 - x * x;
+        // Unlike in xsf, factor 1 - x^2 to avoid cancellation near ±1.
+        let denom = (1.0 - x) * (1.0 + x);
         qd[0] = 1.0 / denom;
         let mut q0 = qn[0];
         let mut q1 = x * q0 - 1.0;
@@ -1242,36 +1243,46 @@ fn lqn(x: f64, mut qn: Mdspan<'_, f64, 1>, mut qd: Mdspan<'_, f64, 1>) {
 #[expect(clippy::cast_possible_wrap, reason = "the i32 bit width fits i32")]
 const LQ_LARGE_X: f64 = utils::pow2(f64::MAX_EXP - (i32::BITS as i32 + 1) - SPECFUN_BIG_LOG2);
 
-#[derive(Clone, Copy)]
-struct LqNearExterior {
-    square: C64,
-    root: C64,
-    backward_start: Option<i32>,
-}
-
-fn lq_near_exterior(z: C64, radius: f64, side: Option<Ordering>, n: i32) -> Option<LqNearExterior> {
-    if z.is_real() || !(radius < 1.1 && side == Some(Ordering::Greater)) {
-        return None;
-    }
-
+/// `z² − 1`
+fn lq_square_minus_one(z: C64) -> C64 {
     // Unlike in xsf, factor the real part of z² − 1 to avoid cancellation near ±1.
     let xy = z.re * z.im;
-    let square = c64((z.re - 1.0).mul_add(z.re + 1.0, -(z.im * z.im)), xy + xy);
-    let root = square.sqrt();
-    Some(LqNearExterior {
-        square,
-        root,
-        backward_start: lq_backward_start(z, root, n),
-    })
+    c64((z.re - 1.0).mul_add(z.re + 1.0, -(z.im * z.im)), xy + xy)
 }
 
-fn lq_backward_start(z: C64, root: C64, n: i32) -> Option<i32> {
-    // Unlike in xsf, select the recurrence direction using the large-degree roots.
+/// Whether `z` lies just outside the unit circle, with `radius = |z|`.
+fn lq_near_exterior(radius: f64, side: Option<Ordering>) -> bool {
+    radius <= 1.1 && side == Some(Ordering::Greater)
+}
+
+/// The start degree of the backward recurrence for `Q_n^m(z)`, or `None` for the forward one;
+/// `root` gives `√(z² − 1)`, which is needed only just outside the unit circle.
+fn lq_recurrence_start(
+    z: C64,
+    root: impl FnOnce() -> C64,
+    radius: f64,
+    side: Option<Ordering>,
+    n: i32,
+    m: i32,
+) -> Option<i32> {
+    let forward_band = radius < 1.0001;
+    if lq_near_exterior(radius, side) {
+        // Unlike in xsf, which recurs forward below |z| = 1.0001 and otherwise backward from a
+        // logarithmic multiple of 40 + m + n, start backward where the large-degree roots damp
+        // the error, and recur forward only below |z| = 1.0001 when that start is too far.
+        lq_backward_start(z, root(), n, forward_band)
+    } else {
+        (!forward_band).then(|| 40_i32.wrapping_add(m).wrapping_add(n))
+    }
+}
+
+fn lq_backward_start(z: C64, root: C64, n: i32, allow_forward: bool) -> Option<i32> {
     // An extra k steps dampen contamination by about ρ^(-2k), with ρ the larger modulus.
     let log_rho = (z + root).norm().max((z - root).norm()).max(1.0).ln();
     let extra = (18.0 / log_rho).ceil(); // exp(-2 * 18) is about f64::EPSILON
     // If backward iteration would take too long, n * log(ρ) < 1.5 limits forward growth.
-    (extra <= (18.0 / 1.5) * (f64::from(n) + 1.0)).then(|| n.saturating_add(extra as i32))
+    let forward = allow_forward && extra > (18.0 / 1.5) * (f64::from(n) + 1.0);
+    (!forward).then(|| n.saturating_add(extra as i32))
 }
 
 // ==================================================
@@ -1308,8 +1319,7 @@ fn lqn_c64(z: C64, mut cqn: Mdspan<'_, C64, 1>, mut cqd: Mdspan<'_, C64, 1>) {
     cqn[0] = cq0;
 
     let radius = z.norm();
-    let near = lq_near_exterior(z, radius, side, n);
-    let zz = near.map_or_else(|| z * z - 1.0, |near| near.square);
+    let zz = lq_square_minus_one(z);
     if n == 0 {
         cqd[0] = q0_derivative_near_pole(z).unwrap_or_else(|| {
             // Unlike in xsf, propagate NaNs even when the other coordinate is infinite.
@@ -1331,29 +1341,7 @@ fn lqn_c64(z: C64, mut cqn: Mdspan<'_, C64, 1>, mut cqd: Mdspan<'_, C64, 1>) {
 
         let mut cqf0 = C64::ZERO;
         let (mut cqf1, mut cqf2);
-        if near.map_or(radius < 1.0001, |near| near.backward_start.is_none()) {
-            cqf0 = cq0;
-            cqf1 = cq1;
-            for k in 2..=n {
-                let k_ = f64::from(k);
-                cqf2 = (z * (2.0 * k_ - 1.0) * cqf1 - cqf0 * (k_ - 1.0)) / k_;
-                cqn[k] = cqf2;
-                cqf0 = cqf1;
-                cqf1 = cqf2;
-            }
-        } else {
-            let km = near
-                .and_then(|near| near.backward_start)
-                .unwrap_or_else(|| {
-                    let base = 40_i32.wrapping_add(n);
-                    if radius > 1.1 {
-                        base
-                    } else {
-                        // Unlike in xsf, use `|z| - 1` instead of `|z - 1|`.
-                        (f64::from(base) * (-1.0 - 1.8 * (radius - 1.0).ln()).floor()) as i32
-                    }
-                });
-
+        if let Some(km) = lq_recurrence_start(z, || zz.sqrt(), radius, side, n, 0) {
             cqf2 = C64::ZERO;
             cqf1 = C64::ONE;
             for k in (0..=km).rev() {
@@ -1377,9 +1365,19 @@ fn lqn_c64(z: C64, mut cqn: Mdspan<'_, C64, 1>, mut cqd: Mdspan<'_, C64, 1>) {
                 cqn[k] *= cq0 / cqf0;
             }
             cqn[0] = cq0;
+        } else {
+            cqf0 = cq0;
+            cqf1 = cq1;
+            for k in 2..=n {
+                let k_ = f64::from(k);
+                cqf2 = (z * (2.0 * k_ - 1.0) * cqf1 - cqf0 * (k_ - 1.0)) / k_;
+                cqn[k] = cqf2;
+                cqf0 = cqf1;
+                cqf1 = cqf2;
+            }
         }
         cqd[0] = q0_derivative_near_pole(z).unwrap_or_else(|| {
-            if near.is_some() {
+            if lq_near_exterior(radius, side) {
                 // Unlike in xsf, use the exact numerator -1 for Q_0' here.
                 -1.0 / zz
             } else {
@@ -1423,16 +1421,6 @@ fn lqn_c64(z: C64, mut cqn: Mdspan<'_, C64, 1>, mut cqd: Mdspan<'_, C64, 1>) {
                 *small_dq = dq_linear;
             }
         }
-    }
-}
-
-fn lqmn_start(radius: f64, n: i32, m: i32) -> i32 {
-    let base = 40_i32.wrapping_add(m).wrapping_add(n);
-    if radius > 1.1 {
-        base
-    } else {
-        // Unlike in xsf (scipy/xsf#368), use `log(|x| - 1)` for real x.
-        base.wrapping_mul((-1.0 - 1.8 * (radius - 1.0).ln()) as i32)
     }
 }
 
@@ -1792,14 +1780,19 @@ fn lqmn(x: f64, mut qm: Mdspan<'_, f64, 2>, mut qd: Mdspan<'_, f64, 2>) {
     if x.abs() > 1.0 {
         ls = -1.0;
     }
-    let xs = ls * (1.0 - x * x);
+    // Unlike in xsf, factor 1 - x^2 to avoid cancellation near ±1.
+    let denominator = (1.0 - x) * (1.0 + x);
+    let xs = ls * denominator;
     let xq = xs.sqrt();
     let q0 = lq0(x);
-    if x.abs() < 1.0001 {
+    let side = x.abs().partial_cmp(&1.0);
+    if let Some(km) = lq_recurrence_start(c64(x, 0.0), || c64(xq, 0.0), x.abs(), side, n, m) {
+        lqmn_large(x, xq, q0, Mdspan::new(qm.data, qm.extents), km);
+    } else {
         qm[(0, 0)] = q0;
         qm[(0, 1)] = x * q0 - 1.0;
         qm[(1, 0)] = -1.0 / xq;
-        qm[(1, 1)] = -ls * xq * (q0 + x / (1. - x * x));
+        qm[(1, 1)] = -ls * xq * (q0 + x / denominator);
         for i in 0..=1 {
             for j in 2..=n {
                 let (i_, j_) = (f64::from(i), f64::from(j));
@@ -1816,8 +1809,6 @@ fn lqmn(x: f64, mut qm: Mdspan<'_, f64, 2>, mut qd: Mdspan<'_, f64, 2>) {
                     - ls * (j_ + i_ - 1.0) * (j_ - i_ + 2.0) * qm[(i - 2, j)];
             }
         }
-    } else {
-        lqmn_large(x, xq, q0, Mdspan::new(qm.data, qm.extents), lqmn_start(x.abs(), n, m));
     }
 
     let exterior = ls < 0.0 && x.is_finite();
@@ -1961,14 +1952,15 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
     if side == Some(Ordering::Greater) {
         ls = -1;
     }
-    let near = lq_near_exterior(z, xc, side, n);
-    let denominator = near.map_or_else(|| 1.0 - z * z, |near| -near.square);
+    let denominator = -lq_square_minus_one(z);
     let zs = denominator * f64::from(ls);
-    let zq = near.map_or_else(|| zs.sqrt(), |near| near.root);
+    let zq = zs.sqrt();
     let cq0 = q0_c64(z, side);
     let complex_interior = side.is_some_and(Ordering::is_le) && !z.is_real();
     let mut first = Vec::new();
-    if near.map_or(xc < 1.0001, |near| near.backward_start.is_none()) {
+    if let Some(km) = lq_recurrence_start(z, || zq, xc, side, n, m) {
+        lqmn_large(z, zq, cq0, Mdspan::new(cqm.data, cqm.extents), km);
+    } else {
         cqm[(0, 0)] = cq0;
         cqm[(1, 0)] = -1.0 / zq;
         cqm[(0, 1)] = z * cq0 - 1.0;
@@ -1986,7 +1978,7 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
 
         let exterior_root = c64(-zq.im, zq.re);
         let km = (complex_interior && m >= LQ_INTERIOR_CHECK_ORDER)
-            .then(|| lq_backward_start(z, exterior_root, n))
+            .then(|| lq_backward_start(z, exterior_root, n, true))
             .flatten();
         for i in 2..=m {
             let factor = z * (-2.0 * f64::from(i - 1)) / zq;
@@ -2017,11 +2009,6 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
         {
             lqmn_interior(z, exterior_root, cq0, km, &first, &cqm, &mut cqd);
         }
-    } else {
-        let km = near
-            .and_then(|near| near.backward_start)
-            .unwrap_or_else(|| lqmn_start(xc, n, m));
-        lqmn_large(z, zq, cq0, Mdspan::new(cqm.data, cqm.extents), km);
     }
 
     // Unlike in xsf, prepare the division by zq once.

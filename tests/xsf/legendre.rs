@@ -576,6 +576,11 @@ fn test_legendre_q_all_f64() {
     xsref::assert_close([qn[0], qn[1]], expected, f64::EPSILON, (4, 0.5));
     let expected = [4.0 / 3.0, 2.0 / 3.0 + 0.5 * LN_3];
     xsref::assert_close([qd[0], qd[1]], expected, f64::EPSILON, (4, 0.5));
+
+    // Arb at the exact binary64 input
+    let (qn, qd) = xsf::legendre_q_all(1, 0.999_999_9);
+    let expected = [7.405_620_550_460_171_5, 5_000_008.158_253_157_5];
+    xsref::assert_close([qn[1], qd[1]], expected, 2e-15, (1, 0.999_999_9));
 }
 
 #[test]
@@ -598,6 +603,33 @@ fn test_legendre_q_all_c64() {
     assert_eq!(qd.len(), 5);
 
     assert_eq!(qn[..2], [c64(0.0, consts::FRAC_PI_4), c64(-1.0 - consts::FRAC_PI_4, 0.0),]);
+
+    // Arb at the exact binary64 inputs, near z = ±1
+    let q1 = |z| {
+        let (q, d) = xsf::legendre_q_all(1, z);
+        [q[1], d[1]]
+    };
+    xsref::assert_cases(
+        q1,
+        2e-15,
+        &[
+            (
+                c64(-1.0002, 0.0),
+                [c64(3.606_141_227_525_010_4, 0.0), c64(2_495.644_754_819_287, 0.0)],
+            ),
+            (
+                c64(0.999_999_9, 0.0),
+                [c64(7.405_620_550_460_171_5, 0.0), c64(5_000_008.158_253_157_5, 0.0)],
+            ),
+            (
+                c64(0.999_999_9, 1e-8),
+                [
+                    c64(7.403_132_967_494_688, 0.049_834_407_819_543_57),
+                    c64(4_950_503.205_192_869_5, 495_049.555_300_809_6),
+                ],
+            ),
+        ],
+    );
 }
 
 #[test]
@@ -1183,11 +1215,10 @@ fn test_assoc_legendre_q_all_exterior_forward_seed() {
         ],
     );
 
-    // Cancellation in 1 - z*z near z = 1 warrants a looser tolerance.
     let q = |input| assoc_legendre_q(input)[0];
     xsref::assert_cases(
         q,
-        1e-11,
+        2e-14,
         &[
             ((3, 1, c64(1.00005, 0.0)), c64(-99.760_811_143_703_26, 0.0)),
             (
@@ -1376,7 +1407,9 @@ fn test_assoc_legendre_q_all_first_repaired_derivative() {
     let z = c64(0.99995, 2.2e-5);
     let (_, d) = xsf::assoc_legendre_q_all(800, 8, z);
     let expected = c64(2.167_277_622_038_701_7e27, -1.267_218_627_317_067_9e27);
-    xsref::assert_close(d[(800, 8)], expected, 1e-12, z);
+    // Arb error 1.6e-12 (8.3e-13 with an unfactored 1 - z²); half an ulp in `Re z` moves the
+    // Arb value by 1.1e-11.
+    xsref::assert_close(d[(800, 8)], expected, 2e-12, z);
 }
 
 #[test]
@@ -1831,6 +1864,17 @@ fn test_assoc_legendre_q_all_near_minus_one() {
             xsref::assert_close(cq.re, q, 9e-16, x);
         }
     }
+    // Arb at the exact binary64 inputs
+    xsref::assert_cases(
+        assoc_legendre_q_real,
+        2e-15,
+        &[
+            ((1, 1, -0.999_999_9), [2_236.071_569_491_241_5, -11_180_324_175.380_363]),
+            ((30, 1, -1.0005), [-19.511_736_301_335_817, -32_543.791_457_975_97]),
+        ],
+    );
+    let expected = [3.952_263_952_520_704_4, 4_995.298_218_725_533];
+    xsref::assert_close(assoc_legendre_q_real((1, 0, -1.0001)), expected, 2e-14, -1.0001);
     // mpmath: legenq(2, 1, -1.05, type=3) = 2.211389887900321167... (with the opposite sign)
     let q = xsf::assoc_legendre_q_all(2, 1, -1.05).0[(2, 1)];
     assert!((q + 2.211_389_887_900_321_2).abs() < 1e-15, "{q}");
