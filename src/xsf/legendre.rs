@@ -616,7 +616,7 @@ fn assoc_legendre_p_for_each_n_from<
         // Unlike in xsf, retain the scale as the degree recurrence grows (DLMF 14.10.3).
         let (bits, limit) = assoc_legendre_headroom(n, z);
         let (p, coefficient) = legendre_recur_pair(m_abs, n, p, recurrence, |j, pair| {
-            if (!NORM || exponent < 0) && pair[0].abs().max(pair[1].abs()) > limit {
+            if (!NORM || exponent < 0) && j != n && pair[0].abs().max(pair[1].abs()) > limit {
                 *pair = pair.map(|v| v.ldexp(-bits));
                 exponent += i64::from(bits);
             }

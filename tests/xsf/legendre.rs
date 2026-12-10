@@ -436,6 +436,11 @@ fn test_assoc_legendre_p_complex_overflow() {
     let actual = xsf::assoc_legendre_p(152, 151, z);
     let expected = c64(-34.230_985_879_769_335, -1.691_235_414_647_087_8e-12);
     xsref::assert_close([actual.re, actual.im], [expected.re, expected.im], 1e-14, (152, 151, z));
+
+    // Im(1 - z^2) underflows, so the subnormal imaginary part keeps only its leading bits.
+    let z = c64(1e-314, 1e-314);
+    let actual = xsf::assoc_legendre_p(150, 148, z).im;
+    xsref::assert_close(actual, 4.68e-322, 0.25, (150, 148, z));
 }
 
 #[test]
