@@ -453,6 +453,25 @@ fn test_sph_bessel_small_x_underflow() {
             ],
         )],
     );
+    // Arb: f_n' where AMOS flushes f_(n-1) to 0 (#3622); the series takes about n roundings
+    let rtol = 5e-15;
+    xsref::assert_cases(
+        |(n, z)| [xsf::sph_bessel_j_prime(n, z), xsf::sph_bessel_i_prime(n, z)],
+        rtol,
+        &[
+            (
+                (315, c(25.14, 0.0)),
+                [c(1.134_084_786_916_067_2e-306, 0.0), c(3.097_570_989_381_328e-306, 0.0)],
+            ),
+            (
+                (316, c(-25.19, 0.0)),
+                [c(-8.445_417_032_707_478e-308, 0.0), c(-2.308_584_335_734_537e-307, 0.0)],
+            ),
+        ],
+    );
+    let z = c(1e-12, 25.02);
+    let expected = c(-1.353_138_745_5e-313, -1.085_102_107_584_109_2e-302);
+    xsref::assert_close(xsf::sph_bessel_j_prime(312, z), expected, rtol, z);
 }
 
 /// From `scipy.special.tests.test_spherical_bessel.TestSphericalYn.test_spherical_yn_exact`

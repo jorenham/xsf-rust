@@ -230,17 +230,40 @@ fn sph_bessel_ji_c64<const J: bool>(n: i64, z: C64, cyl: impl FnOnce() -> C64) -
     }
     let out = sqrt_pi_2_div(z) * cyl();
     // Unlike in xsf, use the series if the cylindrical function underflows.
-    if !(out.l1_norm() < f64::MIN_POSITIVE && r2 < 2.0 * nf + 3.0) || underflows() {
-        return out;
+    if out.l1_norm() < f64::MIN_POSITIVE && r2 < 2.0 * nf + 3.0 && !underflows() {
+        let z2 = if J { -(z * z) } else { z * z };
+        let (mut term, mut sum, mut k) = (C64::ONE, C64::ONE, 1.0);
+        while term.linf_norm() > f64::EPSILON * sum.linf_norm() {
+            term = term * z2 / (2.0 * k * (2.0 * (nf + k) + 1.0));
+            sum += term;
+            k += 1.0;
+        }
+        return sph_bessel_tiny(n, z, C64::ONE) * sum;
     }
-    let z2 = if J { -(z * z) } else { z * z };
-    let (mut term, mut sum, mut k) = (C64::ONE, C64::ONE, 1.0);
-    while term.linf_norm() > f64::EPSILON * sum.linf_norm() {
-        term = term * z2 / (2.0 * k * (2.0 * (nf + k) + 1.0));
-        sum += term;
-        k += 1.0;
+    out
+}
+
+/// `f_n'(z)` for `f = j` (`J`) or `f = i` if `f_{n-1}(z) = 0` or `f_n(z)` underflows, or `None`
+/// otherwise or if both are 0
+fn sph_bessel_ji_jac_underflow<const J: bool>(n: i64, z: C64, f_m: C64, f_n: C64) -> Option<C64> {
+    let (f, c) = if J {
+        (sph_bessel_j_c64 as fn(i64, C64) -> C64, -1.0)
+    } else {
+        (sph_bessel_i_c64 as fn(i64, C64) -> C64, 1.0)
+    };
+    let f_p = || f(n.saturating_add(1), z);
+    let nf = n as f64;
+    // Unlike in xsf, avoid f_{n-1}(z) where AMOS flushes it to 0, and an f_n(z) that underflows,
+    // as (n + 1) f_n(z) / z then loses precision.
+    if f_m == C64::ZERO {
+        // DLMF 10.51.2, 10.51.5
+        (f_n != C64::ZERO).then(|| nf * f_n / z + c * f_p())
+    } else if f_n.l1_norm() < f64::MIN_POSITIVE {
+        // DLMF 10.51.1, 10.51.4
+        Some((nf * f_m + c * np1(n) * f_p()) / (2.0 * nf + 1.0))
+    } else {
+        None
     }
-    sph_bessel_tiny(n, z, C64::ONE) * sum
 }
 
 /// `f_n'(x) = f_{n-1}(x) - (n + 1) f_n(x) / x` (DLMF 10.51.2, 10.51.5) for `f = j` (`c = -1`)
@@ -757,15 +780,9 @@ fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
         res
     } else {
         let (f_m, f_n) = (sph_bessel_j_c64(n.wrapping_sub(1), z), sph_bessel_j_c64(n, z));
-        // Unlike in xsf, use (2n + 1) j_n' = n j_{n-1} - (n + 1) j_{n+1} (DLMF 10.51.1)
-        // if j_n(z) underflows, since (n + 1) j_n(z) / z then loses precision.
-        if f_n.l1_norm() < f64::MIN_POSITIVE {
-            let f_p = sph_bessel_j_c64(n.saturating_add(1), z);
-            (n as f64 * f_m - np1(n) * f_p) / (2.0 * n as f64 + 1.0)
-        } else {
-            // DLMF 10.51.2
-            f_m - c64(np1(n), 0.0) * f_n / z
-        }
+        // DLMF 10.51.2
+        sph_bessel_ji_jac_underflow::<true>(n, z, f_m, f_n)
+            .unwrap_or_else(|| f_m - c64(np1(n), 0.0) * f_n / z)
     }
 }
 
@@ -979,11 +996,8 @@ fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
     } else {
         let m = n.wrapping_sub(1);
         let (f_m, f_n) = (sph_bessel_i_c64(m, z), sph_bessel_i_c64(n, z));
-        // Unlike in xsf, use (2n + 1) i_n' = n i_{n-1} + (n + 1) i_{n+1} (DLMF 10.51.4)
-        // if i_n(z) underflows, since (n + 1) i_n(z) / z then loses precision.
-        if f_n.l1_norm() < f64::MIN_POSITIVE {
-            let f_p = sph_bessel_i_c64(n.saturating_add(1), z);
-            return (n as f64 * f_m + np1(n) * f_p) / (2.0 * n as f64 + 1.0);
+        if let Some(res) = sph_bessel_ji_jac_underflow::<false>(n, z, f_m, f_n) {
+            return res;
         }
         let out = f_m - c64(np1(n), 0.0) * f_n / z;
         // Unlike in xsf, unscale e^-|Re z| i_n'(z) where this overflows, or else use the real i_n'
