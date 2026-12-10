@@ -1094,7 +1094,8 @@ fn scaled_bessel(
     recover: impl FnOnce() -> Option<C64>,
 ) -> C64 {
     let value = evaluate(2);
-    // Unlike in xsf, recover a failed scaled result from the unscaled kernel.
+    // Unlike in xsf, recover a failed scaled result from the unscaled kernel, and return zero if
+    // the unscaled value rounds to zero after scaling.
     if value.re.is_nan() && value.im.is_nan() && z.is_finite() && !z.is_real() {
         let raw = evaluate(1);
         rescale_bessel(raw, exponent)
@@ -1168,7 +1169,7 @@ fn rescale_bessel(raw: C64, exponent: C64) -> Option<C64> {
 // normal raw value.
 fn rescaled_bessel_rounds_to_zero(raw: C64, exponent: C64) -> bool {
     let norm = raw.norm();
-    norm >= f64::MIN_POSITIVE && norm.ln() + exponent.re < MINLOG - LN_2
+    norm.is_normal() && norm.ln() + exponent.re < MINLOG - LN_2
 }
 
 fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
@@ -1242,8 +1243,8 @@ fn damped_hankel_axis_projection(v: f64, y: f64, i: f64, k: f64) -> C64 {
     if y < 0.0 { value.conj() } else { value }
 }
 
-// Unlike in xsf, apply the Y or Hankel scale to the dominant Debye K or I term before
-// exponentiation. Use the I and K continuations (DLMF 10.27.6, 10.27.8 and 10.27.11) and
+// Unlike in xsf, evaluate a failed scaled Y or Hankel value from the single dominant Debye I or K
+// term. Use the I and K continuations (DLMF 10.27.6, 10.27.8 and 10.27.11) and
 // H1 = 2J - H2 (DLMF 10.4.4).
 #[cold]
 fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
@@ -1276,7 +1277,6 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     };
     // Work in the lower half-plane, where H2(z) is proportional to K(i*z) and J(z) to I(i*z).
     // Reflect the order before applying the real exponential.
-    let k = FRAC_2_PI * factor;
     let (shift, prefactor) = if use_i {
         // Y and continued H tend to -iJ and 2J.
         let j = rotate(factor, -0.5 * v);
@@ -1285,10 +1285,13 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
         } else {
             (-w, 2.0 * j)
         }
-    } else if m == 0 {
-        (c64(-w.re, 0.0), -cephes_cospi(v.min(0.0)) * rotate(k, 0.5 * order))
     } else {
-        scaled_hankel_k(v, w, k, direct)
+        let k = FRAC_2_PI * factor;
+        if m == 0 {
+            (c64(-w.re, 0.0), -cephes_cospi(v.min(0.0)) * rotate(k, 0.5 * order))
+        } else {
+            scaled_hankel_k(v, w, k, direct)
+        }
     };
     // Keep the low words of v * log((v + s) / w) - s, s = √(v^2 + w^2).
     let (x, y) = (Dd::new(w.re), Dd::new(w.im));
