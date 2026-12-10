@@ -930,7 +930,7 @@ fn poly_params(a: f64, b: f64, c: f64) -> [Dd; 4] {
 }
 
 /// Whether one of `poly_params` is a negative integer up to `HYP2F1_EPS`, but not exactly
-fn near_poly(a: f64, b: f64, c: f64) -> bool {
+pub(crate) fn near_poly(a: f64, b: f64, c: f64) -> bool {
     let near = |t: Dd| t.hi < -0.5 && near_neg_int(t.hi) && !t.is_integer();
     poly_params(a, b, c).into_iter().any(near)
 }

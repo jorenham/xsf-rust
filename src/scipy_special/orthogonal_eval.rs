@@ -23,8 +23,9 @@ use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_sum,
 };
 use crate::xsf::cephes::hyp2f1::{
-    HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1, near_pole,
+    HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1, near_pole, near_poly,
 };
+use crate::xsf::cephes::poch;
 use crate::xsf::{Real, hyp2f1_continued_c64, kahan_step, sinpi, sinpi_sub, xsf_binom};
 
 /// The degrees `n` with an exact `n - 1`
@@ -2378,6 +2379,10 @@ pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
 
 const GEGENBAUER_LINEAR_SCALE_RATIO: f64 = 1e-8;
 
+/// The degree that bounds the cost of the real path for complex z in `gegenbauer`, which can grow
+/// linearly in the degree where that of the complex 2F1 doesn't
+const GEGENBAUER_REAL_AXIS_MAX_DEGREE: f64 = 64.0;
+
 /// Corresponds to `xsf::detail::eval_gegenbauer`
 #[inline]
 fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
@@ -2387,6 +2392,40 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
         && n.fract() == 0.0
     {
         return Z::from(eval_gegenbauer_l(n as i64, alpha, x));
+    }
+    // Unlike in xsf, near the origin for alpha < -1/2, where the 2F1 below can cancel to the small
+    // values near the zero of odd degrees, sum the even and odd solutions in x^2 of the Gegenbauer
+    // equation, from C_n(0) = cos(πn/2) (α)_{n/2} / (n/2)! (DLMF 15.4.28) and
+    // C'_n(0) = 2α C_{n-1}^(α+1)(0) (DLMF 18.9.19), if their first terms are below 1/2.
+    if let Some(x) = z.as_real()
+        && alpha < -0.5
+        && x.abs() < ORIGIN_RADIUS
+        && (n.abs() + 1.0) * (n.abs() + 1.0 - 2.0 * alpha) * x * x < 1.0
+    {
+        let (h, x2) = (0.5 * n, x * x);
+        let p @ [p0, q0, p1, q1] =
+            [(alpha, h), (1.0, h), (alpha + 1.0, h - 0.5), (1.0, h - 0.5)].map(|(a, m)| poch(a, m));
+        let y = crate::cospi(h) * p0 / q0 * crate::hyp2f1(-h, h + alpha, 0.5, x2)
+            + 2.0 * alpha * x * sinpi(h) * p1 / q1
+                * crate::hyp2f1(0.5 - h, h + alpha + 0.5, 1.5, x2);
+        // (not if a Pochhammer symbol isn't normal, as an underflow can lose all digits)
+        if p.into_iter().chain([y]).all(f64::is_normal) {
+            return Z::from(y);
+        }
+    }
+    // Unlike in xsf, use the real path, if finite, for complex z in (-1, 1) and alpha < -1/2, where
+    // the complex 2F1 with c = alpha + 1/2 < 0 can lose all digits. Not if the real 2F1 is a
+    // polynomial only up to `HYP2F1_EPS`, as it doesn't reject that result when inaccurate.
+    if alpha < -0.5
+        && z.as_f64().is_none()
+        && let Some(x) = z.as_real()
+        && x.abs() < 1.0
+        && n.abs() <= GEGENBAUER_REAL_AXIS_MAX_DEGREE
+        && !near_poly(-n, n + 2.0 * alpha, alpha + 0.5)
+        && let y = gegenbauer(n, alpha, x)
+        && y.is_finite()
+    {
+        return Z::from(y);
     }
     let y = gegenbauer_from_hyp2f1(n, alpha, z.clone());
     // Unlike in xsf, recur in the degree for complex z and alpha < -1/2, where c = alpha + 1/2 < 0
