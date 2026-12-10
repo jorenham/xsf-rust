@@ -965,7 +965,7 @@ pub(crate) fn pole_distance(g: Dd) -> Option<f64> {
 /// The relative rounding error of a few `f64` operations, in the error bounds of `ln_gamma`
 const F64_ROUNDING: f64 = 4.0 * MACHEP;
 /// The relative rounding error of a few double-double operations, in the same
-const DD_ROUNDING: f64 = 4.0 * MACHEP * MACHEP;
+pub(crate) const DD_ROUNDING: f64 = 4.0 * MACHEP * MACHEP;
 
 /// `ln|Gamma(g)|`, the sign of `Gamma(g)`, and a bound of the absolute error of the former, or
 /// `None` at a pole or for a non-finite `g`:
