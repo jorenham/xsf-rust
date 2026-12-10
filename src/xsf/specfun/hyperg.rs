@@ -905,28 +905,36 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 },
             }
         }
+        let mut error = f64::EPSILON * rs;
+        let cancellation = rs / chg.l1_norm();
         if reflected {
             let scale = (-z).exp();
-            let error = f64::EPSILON * rs * scale.norm();
-            let cancellation = rs / chg.l1_norm();
+            error *= scale.norm();
             chg *= scale;
-            // Unlike in xsf, if the series cancels by more than `CCHG_CANCELLATION_LIMIT` per
-            // step, retry with the forward recurrence in a (DLMF 13.3.1) from just below `a_c`,
-            // and use it if it is finite and within twice the series' rounding error estimate,
-            // or if the series is NaN.
-            if a < 0.0 {
-                // the smallest a from which M(a, b, -r) is not a recessive solution of DLMF 13.3.1
-                let a_c = (b + r) / 2.0 * ((b + r) / (2.0 * r)).min(1.0);
-                let steps = ((original_a - a_c).ceil() + 1.0).min(original_a.floor());
-                if (2.0..=f64::from(MAX_TERMS)).contains(&steps)
-                    && !(cancellation <= CCHG_CANCELLATION_LIMIT * steps)
-                {
-                    let a = original_a - steps;
-                    let [y0, y1] = [a, a + 1.0].map(|a| cchg(a, b, original_z));
-                    let s = cchg_forward_a(a + 1.0, b, original_z, y0, y1, steps as i32);
-                    if s.is_finite() && !((s - chg).norm() > 2.0 * error) {
-                        chg = s;
-                    }
+        }
+        // Unlike in xsf, if the series cancels by more than `CCHG_CANCELLATION_LIMIT` per
+        // step, retry with the forward recurrence in a (DLMF 13.3.1) from just below `a_c`,
+        // and use it if it is finite and within twice the series' rounding error estimate,
+        // or if the series is NaN.
+        if a < 0.0 {
+            // Recur on M(c, b, -z) with c = b - a, the original a if reflected. Otherwise, the
+            // seeds M(a + k, b, z) = e^z M(c - k, b, -z) (DLMF 13.2.39) give M(a, b, z).
+            let (c, sign) = if reflected {
+                (original_a, -1.0)
+            } else {
+                (b - a, 1.0)
+            };
+            // the smallest a from which M(a, b, -r) is not a recessive solution of DLMF 13.3.1
+            let a_c = (b + r) / 2.0 * ((b + r) / (2.0 * r)).min(1.0);
+            let steps = ((c - a_c).ceil() + 1.0).min(c.floor());
+            if (2.0..=f64::from(MAX_TERMS)).contains(&steps)
+                && !(cancellation <= CCHG_CANCELLATION_LIMIT * steps)
+            {
+                let [y0, y1] =
+                    [steps, steps - 1.0].map(|k| cchg(original_a + sign * k, b, original_z));
+                let s = cchg_forward_a(c - steps + 1.0, b, -z, y0, y1, steps as i32);
+                if s.is_finite() && !((s - chg).norm() > 2.0 * error) {
+                    chg = s;
                 }
             }
         }
