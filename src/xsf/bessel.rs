@@ -110,34 +110,51 @@ impl BesselArg for f64 {
 impl BesselArg for Complex<f64> {
     #[inline]
     fn bessel_j(self, v: f64) -> Self {
-        self.via(|z| {
-            let j = cyl_bessel_j_c64(v, z);
-            // Unlike in xsf, recover a result that AMOS underflows to 0.
-            if j == C64::ZERO && z != C64::ZERO {
-                bessel_j_series_underflow(v, z).unwrap_or(j)
-            } else {
-                j
-            }
-        })
+        if let Some(x) = positive_real_axis(v, self) {
+            Complex::new(x.bessel_j(v), self.im)
+        } else {
+            self.via(|z| {
+                let j = cyl_bessel_j_c64(v, z);
+                // Unlike in xsf, recover a result that AMOS underflows to 0.
+                if j == C64::ZERO && z != C64::ZERO {
+                    bessel_j_series_underflow(v, z).unwrap_or(j)
+                } else {
+                    j
+                }
+            })
+        }
     }
     #[inline]
     fn bessel_je(self, v: f64) -> Self {
-        self.via(|z| cyl_bessel_je_c64(v, z))
+        if let Some(x) = positive_real_axis(v, self) {
+            Complex::new(x.bessel_je(v), self.im)
+        } else {
+            self.via(|z| cyl_bessel_je_c64(v, z))
+        }
     }
     #[inline]
     fn bessel_y(self, v: f64) -> Self {
-        self.via(|z| {
-            let y = cyl_bessel_y_c64(v, z);
-            // Unlike in xsf, recover signed overflow at small complex arguments.
-            if y.re.is_nan() && y.im.is_nan() {
-                return bessel_small_argument_overflow(v, z, 1.0).map_or(y, |k| -k);
-            }
-            y
-        })
+        if let Some(x) = positive_real_axis(v, self) {
+            Complex::new(x.bessel_y(v), self.im)
+        } else {
+            self.via(|z| {
+                let y = cyl_bessel_y_c64(v, z);
+                // Unlike in xsf, recover signed overflow at small complex arguments.
+                if y.re.is_nan() && y.im.is_nan() {
+                    bessel_small_argument_overflow(v, z, 1.0).map_or(y, |k| -k)
+                } else {
+                    y
+                }
+            })
+        }
     }
     #[inline]
     fn bessel_ye(self, v: f64) -> Self {
-        self.via(|z| bessel_y_positive_axis_overflow(v, z, cyl_bessel_ye_c64(v, z)))
+        if let Some(x) = positive_real_axis(v, self) {
+            Complex::new(x.bessel_ye(v), self.im)
+        } else {
+            self.via(|z| bessel_y_positive_axis_overflow(v, z, cyl_bessel_ye_c64(v, z)))
+        }
     }
     #[inline]
     fn bessel_i(self, v: f64) -> Self {
@@ -166,6 +183,13 @@ impl BesselArg for Complex<f64> {
     fn bessel_ke(self, v: f64) -> Self {
         self.via(|z| cyl_bessel_ke_c64(v, z))
     }
+}
+
+// Unlike in xsf, use the real overload on the positive axis within AMOS's range.
+fn positive_real_axis(v: f64, z: Complex<f64>) -> Option<f64> {
+    let x = z.re;
+    let in_range = (f64::MIN_POSITIVE..=AMOS_MAX_ORDER).contains(&x);
+    (z.im == 0.0 && in_range && v.abs() <= AMOS_MAX_ORDER).then_some(x)
 }
 
 // Translated from `xsf/cpu/bessel.h` (scipy/xsf@088d793)
