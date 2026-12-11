@@ -468,6 +468,11 @@ fn test_bessel_y_negative_half_integer_tiny_x() {
     }
 }
 
+#[test]
+fn test_bessel_y_integer_order_nan() {
+    xsref::assert_nan(|(v, x)| xsf::bessel_y(v, x), &[(-2.0, f64::NAN)]);
+}
+
 xsref::tests! {
     // Bessel I
     test_bessel_i0: "cyl_bessel_i0", "d-d", |x| xsf::bessel_i0(x[0]);
