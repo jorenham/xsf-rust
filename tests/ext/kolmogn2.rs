@@ -194,7 +194,8 @@ fn large_tail_and_size_transitions() {
     );
     xsref::assert_cases(two_sample_sf, 5e-4, &[((20_011, 1024, 0.25), 4.259_693_018_894_027e-54)]);
 
-    // Path counts where the approximate tails overlap the central estimate.
+    // Path counts where the approximate tails are blended with the central estimate, which
+    // alone is off by 5.2e-4 (SF) and 2.1e-3 (CDF).
     xsref::assert_cases(
         two_sample_sf,
         5e-4,
@@ -202,7 +203,7 @@ fn large_tail_and_size_transitions() {
     );
     xsref::assert_cases(
         two_sample_cdf,
-        2e-3,
-        &[((106_426, 234_151, 0.001_847), 0.036_298_679_635_983_9)],
+        2e-4,
+        &[((106_426, 234_151, 0.0016), 0.008_161_988_957_341_194)],
     );
 }

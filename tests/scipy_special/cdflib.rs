@@ -428,8 +428,9 @@ fn test_chndtri_chndtridf_chndtrinc() {
     );
     let df = 2.0_f64.powi(89);
     assert!(xsf::chndtrinc(df + 2.0_f64.powi(47), df, 0.999_968_328_758_166_7).is_finite());
-    // Arb, by Newton steps on the Poisson mixture of gamma CDFs. These reach each exit of the
-    // Newton refinement and the downward part of the upper-tail Poisson sum.
+    // Arb, by Newton steps on the Poisson mixture of gamma CDFs. These reach the nonpositive
+    // seed, the exact root, the missing bracket and the bracketed fallback of the Newton
+    // refinement, and the downward part of the upper-tail Poisson sum.
     xsref::assert_cases(
         chndtri,
         1e-13,
