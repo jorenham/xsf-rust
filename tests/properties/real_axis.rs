@@ -428,11 +428,9 @@ real_axis!(
         unless (n.fract() != 0.0 && x < -1.0) || known_legendre(n, x)
         => |z| [xsf::eval_legendre(n, z(x))]
 );
-// On `x < 0` for non-integer `n`, the cut of `P_n(2x - 1)`, the complex overload is non-real; near
-// `x = 0` for negative integer degrees, the real overload loses digits (#3759).
+// On `x < 0` for non-integer `n`, the cut of `P_n(2x - 1)`, the complex overload is non-real.
 real_axis!(
     eval_sh_legendre(n in moderate(), x)
-        unless (n.fract() != 0.0 && x < 0.0)
-            || (n < 0.0 && n.fract() == 0.0 && x.abs() < f64::EPSILON / TOL)
+        unless n.fract() != 0.0 && x < 0.0
         => |z| [xsf::eval_sh_legendre(n, z(x))]
 );
