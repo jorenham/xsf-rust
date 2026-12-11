@@ -2,7 +2,7 @@
 
 use super::super::estimate::cancellation;
 use super::super::gamma_ratio::{four_gammas, gamma_ratio};
-use super::super::near_one::{self, hyp2f1_transform1_limit_dd, offset_connection, small_balance};
+use super::super::near_one::{self, offset_connection, small_balance};
 use super::super::paired::{hyp2f1_paired, paired_log_ratio};
 use super::super::power::{self, ScaledC64, ldexp_sat};
 use super::super::series::{
@@ -361,8 +361,8 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> C64 {
     });
     let (value, accurate) = (selected.value, selected.accurate());
     // Unlike in xsf, recover an unusable or inaccurate 1/z limit, or one on the cut whose imaginary
-    // part (which can cancel there) is unresolved, with the convergent 1 - z connection, or its
-    // logarithmic limit at an exact nonzero integer balance.
+    // part (which can cancel there) is unresolved, with the convergent 1 - z connection, or at or
+    // near a nonzero integer balance, its paired tails or logarithmic limit.
     let w = 1.0 - z;
     let unresolved = z.im == 0.0 && !(value.im.abs() > selected.error);
     if (!accurate || unresolved && a < 0.0 && c < 0.0 && z.re > 1.0)
@@ -370,9 +370,8 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> C64 {
         && let Some(check) = offset_connection::<true>(params, w, false)
             .map(|(sum, _)| sum)
             .or_else(|| {
-                let d = Dd::new(c) - a - b;
-                let m = d.hi.round();
-                (m != 0.0 && d == m).then(|| hyp2f1_transform1_limit_dd(params, m, z))?
+                let m = (Dd::new(c) - a - b).hi.round();
+                (m != 0.0).then(|| near_one::near_integer_check(params, m, z))?
             })
     {
         // Keep the real part of the limit where its estimate is more accurate.

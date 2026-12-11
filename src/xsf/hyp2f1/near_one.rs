@@ -367,9 +367,18 @@ pub(super) fn retry_near_balance(
     estimate
 }
 
-/// The logarithmic 1 - z limit at the exact integer balance `m`, summed in double-double, if
+/// The logarithmic 1 - z limit at or near the integer balance `m`, summed in double-double, if
 /// accurate
 pub(super) fn hyp2f1_transform1_limit_dd([a, b, c]: [f64; 3], m: f64, z: C64) -> Option<Estimate> {
+    // Unlike in xsf, screen the logarithmic fallback by its estimated offset error. The limit is
+    // Γ(c) times the regularized F(a, b; a + b + m; z), so the sum does not amplify it.
+    let offset = f64::from(Dd::new(c) - a - b - m).abs();
+    let relative_offset_error = if offset == 0.0 {
+        0.0
+    } else {
+        offset * limit_sensitivity([a, b, c], z)
+    };
+    (relative_offset_error < SQRT_EPSILON).then_some(())?;
     // Gamma(c) / (Gamma(a) Gamma(b)), with a + m and b + m for m < 0
     let [p, q] = [a, b].map(|x| Dd::new(x) + m.min(0.0));
     let (ratio, error) = scaled_gamma_ratio([c.into()], [p, q])
@@ -377,7 +386,21 @@ pub(super) fn hyp2f1_transform1_limit_dd([a, b, c]: [f64; 3], m: f64, z: C64) ->
         .filter(|(ratio, _)| ratio.is_normal())?;
     let bound = Some((64.0 * EPSILON_SQ, Some((ratio, error + 2.0 * f64::EPSILON))));
     let limit = hyp2f1_transform1_limiting_case([a, b, c], z, true, bound, ComplexDd);
-    Some(Estimate::from(limit)).filter(Estimate::accurate)
+    let limit = Estimate::from(limit);
+    let error = limit.error + relative_offset_error * limit.value.norm();
+    Some(Estimate { error, ..limit }).filter(Estimate::accurate)
+}
+
+/// The 1 - z connection at or near the integer balance `m`, with paired tails or as its
+/// logarithmic limit, if accurate
+pub(super) fn near_integer_check(params @ [a, b, c]: [f64; 3], m: f64, z: C64) -> Option<Estimate> {
+    near_integer_connection(a, b, c, 1.0 - z).or_else(|| hyp2f1_transform1_limit_dd(params, m, z))
+}
+
+// A heuristic for the relative derivative of the terms of the limit in the balance, from their
+// logarithm and digammas (DLMF 15.8.10)
+fn limit_sensitivity([a, b, c]: [f64; 3], z: C64) -> f64 {
+    (1.0 - z).ln().norm() + [a, b, c].map(|x| digamma(x).abs()).iter().sum::<f64>()
 }
 
 /// The gamma coefficients of the 1 - z connection (DLMF 15.8.4), retaining pole offsets.
@@ -585,7 +608,7 @@ pub(super) fn offset_connection<const DD: bool>(
     Some((Estimate { value, ..sum }, [re_error, im_error]))
 }
 
-fn near_integer_connection(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C64> {
+fn near_integer_connection(a: f64, b: f64, c: f64, w: C64) -> Option<Estimate> {
     let [a, b, c] = [a, b, c].map(Dd::new);
     let balance = c - a - b;
     let euler = balance < 0.0;
@@ -637,7 +660,7 @@ fn near_integer_connection(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C
     let rounding = SERIES_ROUNDOFF * m + if euler { power_error } else { 0.0 };
     let error = head_factor.norm() * weight * (head_error + f64::EPSILON * rounding);
     let sum = Estimate { value: head, error } + Estimate::from(tail);
-    sum.accurate().then(|| sum.keep_close_components(old))
+    Some(sum).filter(Estimate::accurate)
 }
 
 /// The real head adds no imaginary error.
@@ -726,11 +749,8 @@ fn near_logarithmic_limit(
     // At the integer balance, which its gamma ratios assume.
     let Bounded { series: limit, .. } =
         hyp2f1_transform1_limiting_case([a, b, a + b + (c - a - b).round()], z, true, None, c64);
-    // A heuristic for the relative derivative of the terms of the limit in the balance, from
-    // their logarithm and digammas (DLMF 15.8.10). The sum amplifies it by its cancellation.
-    let sensitivity =
-        (1.0 - z).ln().norm() + [a, b, c].map(|x| digamma(x).abs()).iter().sum::<f64>();
-    let error = (offset * sensitivity + f64::EPSILON) * limit.cancellation;
+    // The sum amplifies the heuristic by its cancellation.
+    let error = (offset * limit_sensitivity([a, b, c], z) + f64::EPSILON) * limit.cancellation;
     // The margin covers the heuristic estimate.
     let agree = (result - limit.value).norm() <= 32.0 * error * limit.value.norm();
     (error < f64::EPSILON.cbrt() && !agree).then_some((limit.value, error))
@@ -877,7 +897,8 @@ pub(super) fn hyp2f1_near_one_checked(params @ [a, b, c]: [f64; 3], z: C64, z_ab
     }
     // Unlike in xsf, pair the cancelling connection tails near a nonzero integer balance.
     if selected.pair {
-        value = near_integer_connection(a, b, c, w, value).unwrap_or(value);
+        value =
+            near_integer_connection(a, b, c, w).map_or(value, |s| s.keep_close_components(value));
     }
     // Unlike in xsf, check a lossy sum that continuation did not replace componentwise with
     // the scaled 1 - z connection in the Pfaff and Euler forms of its series.
