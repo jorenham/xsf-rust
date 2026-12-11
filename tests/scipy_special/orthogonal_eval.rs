@@ -465,6 +465,8 @@ fn test_jacobi_integer_degree_negative_alpha() {
             ((0, -3.0, 5.0, 0.3), 1.0),
             ((200, -201.0, 3.0, 0.5), 2.370_370_370_370_370_2),
             ((150, -170.0, -20.5, 0.75), 5.850_264_252_315_372e22),
+            // where the recurrence underflows
+            ((1500, -1501.75, 0.5, -0.99), 71.526_848_863_883_67),
         ],
     );
     // above the degree limit of the real-degree recurrence
@@ -570,6 +572,8 @@ fn test_gengegenbauer_integer_degree_negative_alpha() {
         &[
             ((80, -151.7, 1.0, -0.25), [2.864_501_104_021_070_3e18; 2]),
             ((200, -379.7, 1.0, -0.25), [3.509_019_926_210_542_7e46; 2]),
+            ((934, -1020.75, 1.5, -0.3), [-8.355_610_063_820_335e184; 2]),
+            ((1166, -1223.25, 0.5, -0.05), [-5.807_594_323_376_463e112; 2]),
         ],
     );
 }
@@ -735,6 +739,8 @@ fn test_gengegenbauer() {
             ((2000, -3000.3, 1.5, 0.3), [f64::NEG_INFINITY; 2]),
             // where a partial product overflows
             ((1100, -2199.5, 1.0, 0.0), [58.792_324_382_879_02; 2]),
+            // where the recurrence of the integer degrees underflows
+            ((1500, -1500.25, 1.5, 0.005), [-3_272_515.457_421_011; 2]),
         ],
     );
     xsref::assert_cases(

@@ -1938,7 +1938,9 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     // At a root, the 2F1 can be NaN or noise where `p` is an exact zero, so keep that zero
     // unless the 2F1 is close to `p_dd`. Where the 2F1 is nonfinite, use a finite `p_dd` or
     // `p`, and else `p` where the 2F1 is NaN.
-    if p == 0.0 && !agrees_with_dd(f, p_dd) {
+    // Unlike in xsf, where `p_dd` is nonfinite, that zero can be an underflow, so use the 2F1
+    // for x >= -1 (below, it can cancel, see `try_jacobi_recurrence`).
+    if p == 0.0 && (p_dd.is_finite() || x < -1.0) && !agrees_with_dd(f, p_dd) {
         return p;
     }
     [f, p_dd, p]
@@ -2384,10 +2386,7 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: PolyArg<N>>(
     let s = nf + p;
     // Unlike in xsf, the product (s)_n / n! starts from s = n + p near its zeros, where rounding
     // 2n + p - 1, or (i + top) - n in the small-degree loop of `binom`, loses a small factor.
-    let product = ((-nf..1.0).contains(&s)
-        && s.fract() != 0.0
-        && nf.fract() == 0.0
-        && nf <= MAX_RECURRENCE_DEGREE)
+    let product = (near_binom_zeros(nf, s) && nf.fract() == 0.0 && nf <= MAX_RECURRENCE_DEGREE)
         .then(|| {
             (0..nf as u32)
                 .map(f64::from)
@@ -2407,6 +2406,11 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: PolyArg<N>>(
     z.gengegenbauer(n, p, q, norm)
 }
 
+/// Whether s = n + p is a noninteger in (-n, 1), where (s)_n has a factor in (-1, 1)
+fn near_binom_zeros(n: f64, s: f64) -> bool {
+    (-n..1.0).contains(&s) && s.fract() != 0.0
+}
+
 /// G_n^{(p,q)}(z) at a single point, given the normalization `norm`
 fn gengegenbauer_point<N: Into<f64> + Copy, Z>(z: Z, n: N, p: f64, q: f64, norm: f64) -> Z
 where
@@ -2416,9 +2420,11 @@ where
     // The Jacobi error comparison precedes the rounding of this independent normalization.
     let g = z.shifted_jacobi::<false>(n, p - q, q - 1.0) / norm;
     let n = n.into();
-    // Unlike in xsf, retry a nonfinite quotient or normalization with a scaled recurrence.
+    let settled = g.is_finite() && norm.is_finite();
+    // Unlike in xsf, retry a nonfinite quotient or normalization with a scaled recurrence, and
+    // try it near the zeros of the normalization, where the Jacobi evaluations can fail.
     let t = t.filter(|_| {
-        !(g.is_finite() && norm.is_finite())
+        (!settled || near_binom_zeros(n, n + p))
             // (an integer 1 - 2n <= p <= -n makes the normalization exactly 0)
             && (p.fract() != 0.0 || !(1.0 - 2.0 * n..=-n).contains(&p))
             && n.fract() == 0.0
@@ -2427,9 +2433,15 @@ where
     let Some(t) = t else { return g };
     let ((u, eu), (v, ev)) =
         (gengegenbauer_monic::<f64>(n, p, q, t), gengegenbauer_monic::<Dd>(n, p, q, t));
-    // The error of `v` is about `EPSILON |u - v|`, as in `eval_jacobi_l_real`.
+    // The error of `v` is about `EPSILON |u - v|`, as in `eval_jacobi_l_real`. To replace a
+    // finite `g`, it must stay below `EPSILON |v|`.
+    let tolerance = if settled {
+        f64::EPSILON
+    } else {
+        HYP2F1_ETHRESH
+    };
     let u = ldexp_f64(u, eu - ev);
-    if (u - v.hi).abs() * f64::EPSILON < HYP2F1_ETHRESH * u.abs().min(v.hi.abs()) {
+    if (u - v.hi).abs() * f64::EPSILON < tolerance * u.abs().min(v.hi.abs()) {
         Z::from(v.ldexp_rounded(ev))
     } else {
         g
