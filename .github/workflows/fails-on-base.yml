@@ -1,8 +1,10 @@
 name: fails-on-base
 permissions: {}
 
+# labeled and edited: a new `topic:accuracy` label or closing keyword can bring a PR into scope
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, edited]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
