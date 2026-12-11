@@ -36,6 +36,10 @@ domain-diff *args:
     uv run --project tools tools/accuracy/domain_diff.py "$@"
 
 [positional-arguments]
+stale-rows *args:
+    uv run --project tools tools/accuracy/stale_rows.py "$@"
+
+[positional-arguments]
 bench *args:
     uv run --project tools tools/accuracy/bench.py "$@"
 

@@ -363,8 +363,11 @@ def write(path: Path, data: object) -> None:
     part.replace(path)
 
 
-def compute_refs(jobs: list[Job], use_cache: bool, nproc: int) -> list[list[Ref | str]]:
-    """The references of each job: cached, or computed with `nproc` worker processes."""
+def compute_refs(
+    jobs: list[Job], use_cache: bool, nproc: int, deadline: float = math.inf
+) -> list[list[Ref | str]]:
+    """The references of each job: cached, or computed with `nproc` worker processes; raises
+    `TimeoutError` once computing passes the `time.monotonic()` `deadline`."""
     (CACHE / "refs").mkdir(parents=True, exist_ok=True)
     keys = [ref_key(job.spec, job.args) for job in jobs]
     paths = [
@@ -391,6 +394,8 @@ def compute_refs(jobs: list[Job], use_cache: bool, nproc: int) -> list[list[Ref 
         with multiprocessing.Pool(nproc, maxtasksperchild=500) as pool:
             timed = pool.imap(timed_ref_task, tasks, chunksize=4)
             for i, ((name, _), (r, dt)) in enumerate(zip(tasks, timed, strict=True), 1):
+                if time.monotonic() > deadline:
+                    raise TimeoutError
                 res.append(r)
                 cost[name] += dt
                 if i % 20000 == 0:
@@ -402,6 +407,40 @@ def compute_refs(jobs: list[Job], use_cache: bool, nproc: int) -> list[list[Ref 
             out[j] = list(itertools.islice(it, len(jobs[j].args)))
             write(paths[j], {"key": keys[j], "refs": out[j]})
     return [out[j] for j in range(len(jobs))]
+
+
+def make_job(spec: specs.Spec, di: int, n: int | None = None) -> Job:
+    """The job of domain `di` of `spec`, with at most `n` inputs."""
+    dom = spec.domains[di]
+    rng = random.Random(zlib.crc32(f"{spec.name}: {dom.desc(spec.args)}".encode()))
+    n = min(dom.n, n) if n else dom.n
+    args = list(dom.edges[:n])
+    args.extend(dom.samples(rng, n - len(args)))
+    return Job(spec, di, args)
+
+
+def has(job: Job, impl: str) -> bool:
+    return getattr(job.spec, impl) and (impl != "cpp" or job.spec.domains[job.di].cpp)
+
+
+def calls(jobs: list[Job]) -> list[tuple[str, Args]]:
+    """The lines of a dump program for the inputs of the jobs."""
+    return [
+        (job.spec.domains[job.di].call or job.spec.func, a)
+        for job in jobs
+        for a in job.args
+    ]
+
+
+def outputs(
+    jobs: list[Job], cmds: dict[str, list[str]]
+) -> dict[str, Iterator[complex]]:
+    """The results of the dump programs `cmds` (by implementation) on the inputs of the jobs
+    that have the implementation, in order."""
+    return {
+        impl: iter(run(cmd, calls([job for job in jobs if has(job, impl)])))
+        for impl, cmd in cmds.items()
+    }
 
 
 def arb_task(task: tuple[str, Args, Ref]) -> str:
@@ -741,6 +780,11 @@ def section_titles(title: str) -> set[str]:
     return titles
 
 
+def label(spec: specs.Spec) -> str:
+    """The function cell of a row, without footnote marks."""
+    return f"<code>{spec.func}</code>" + (" (f32)" if spec.f32 else "")
+
+
 def render(results: list[Result], ver: dict[str, str]) -> str:
     out = [
         HEADER.format(
@@ -760,7 +804,7 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
         rows: list[list[str]] = []
         for r in sec:
             sup = "".join(marks[note] for note in r.notes)
-            name = f"<code>{r.spec.func}</code>" + (" (f32)" if r.spec.f32 else "")
+            name = label(r.spec)
             if sup:
                 name += f"<sup>{sup}</sup>"
             row = [name, r.domain.pretty(r.spec.args), f"{r.n:,}"]
@@ -791,72 +835,11 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
     return "\n\n".join(out) + "\n"
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(
-        description=__doc__.splitlines()[0] if __doc__ else None
-    )
-    ap.add_argument("--only", help="comma-separated function names; print to stdout")
-    ap.add_argument(
-        "--section", help="only the functions of this section; print to stdout"
-    )
-    ap.add_argument("--no-cache", action="store_true", help="recompute all references")
-    ap.add_argument("--jobs", type=int, default=8, help="reference worker processes")
-    ap.add_argument(
-        "--n", type=int, help="at most N inputs per domain, for quick checks"
-    )
-    ap.add_argument(
-        "--arb-check", action="store_true", help="check the references with Arb"
-    )
-    opts = ap.parse_args()
-    t0 = time.time()
-    mp.mp.dps = 30
-
-    chosen = specs.SPECS
-    if opts.only:
-        chosen = [specs.BY_NAME[n] for n in opts.only.split(",")]
-    elif opts.section is not None:
-        if not (titles := section_titles(opts.section)):
-            ap.error(f"unknown section: {opts.section}")
-        chosen = [s for s in chosen if s.section in titles]
-
-    jobs: list[Job] = []
-    for spec in chosen:
-        for di, dom in enumerate(spec.domains):
-            desc = dom.desc(spec.args)
-            rng = random.Random(zlib.crc32(f"{spec.name}: {desc}".encode()))
-            n = min(dom.n, opts.n) if opts.n else dom.n
-            args = list(dom.edges[:n])
-            args.extend(dom.samples(rng, n - len(args)))
-            jobs.append(Job(spec, di, args))
-
-    def has(job: Job, impl: str) -> bool:
-        return getattr(job.spec, impl) and (
-            impl != "cpp" or job.spec.domains[job.di].cpp
-        )
-
-    def lines(impl: str) -> list[tuple[str, Args]]:
-        return [
-            (job.spec.domains[job.di].call or job.spec.func, a)
-            for job in jobs
-            if has(job, impl)
-            for a in job.args
-        ]
-
-    log(
-        f"{sum(len(job.args) for job in jobs)} inputs, {len(jobs)} domains, {len(chosen)} functions"
-    )
-    rust = build_rust()
-    compiler = cpp_compiler()
-    outs: dict[str, Iterator[complex]] = {
-        "rust": iter(run([*rust, "xsf"], lines("rust"))),
-        "cpp": iter(run(build_cpp(compiler), lines("cpp"))),
-        "std": iter(run([*rust, "std"], lines("std"))),
-    }
-
-    refs = compute_refs(jobs, not opts.no_cache, opts.jobs)
-    if opts.arb_check:
-        arb_check(jobs, refs, opts.jobs)
-
+def results(
+    jobs: list[Job], outs: dict[str, Iterator[complex]], refs: list[list[Ref | str]]
+) -> tuple[list[Result], list[str]]:
+    """The results of the jobs from the `outputs` and references, and the inputs with the
+    largest errors."""
     results: list[Result] = []
     worst: list[str] = []
     for job, rr in zip(jobs, refs, strict=True):
@@ -893,9 +876,55 @@ def main() -> None:
             pairs = zip(ys["rust"], other, strict=True)
             same = sum(bits(y) == bits(z) for y, z in pairs) / len(args)
         results.append(Result(spec, dom, len(ok), st, same))
+    return results, worst
 
+
+def main() -> None:
+    ap = argparse.ArgumentParser(
+        description=__doc__.splitlines()[0] if __doc__ else None
+    )
+    ap.add_argument("--only", help="comma-separated function names; print to stdout")
+    ap.add_argument(
+        "--section", help="only the functions of this section; print to stdout"
+    )
+    ap.add_argument("--no-cache", action="store_true", help="recompute all references")
+    ap.add_argument("--jobs", type=int, default=8, help="reference worker processes")
+    ap.add_argument(
+        "--n", type=int, help="at most N inputs per domain, for quick checks"
+    )
+    ap.add_argument(
+        "--arb-check", action="store_true", help="check the references with Arb"
+    )
+    opts = ap.parse_args()
+    t0 = time.time()
+    mp.mp.dps = 30
+
+    chosen = specs.SPECS
+    if opts.only:
+        chosen = [specs.BY_NAME[n] for n in opts.only.split(",")]
+    elif opts.section is not None:
+        if not (titles := section_titles(opts.section)):
+            ap.error(f"unknown section: {opts.section}")
+        chosen = [s for s in chosen if s.section in titles]
+
+    jobs = [
+        make_job(spec, di, opts.n) for spec in chosen for di in range(len(spec.domains))
+    ]
+    log(
+        f"{sum(len(job.args) for job in jobs)} inputs, {len(jobs)} domains, {len(chosen)} functions"
+    )
+    rust = build_rust()
+    compiler = cpp_compiler()
+    cmds = {"rust": [*rust, "xsf"], "cpp": build_cpp(compiler), "std": [*rust, "std"]}
+    outs = outputs(jobs, cmds)
+
+    refs = compute_refs(jobs, not opts.no_cache, opts.jobs)
+    if opts.arb_check:
+        arb_check(jobs, refs, opts.jobs)
+
+    res, worst = results(jobs, outs, refs)
     (CACHE / "worst.txt").write_text("\n".join(worst) + "\n")
-    md = render(results, versions(compiler))
+    md = render(res, versions(compiler))
     if opts.only or opts.section or opts.n:
         print(md)
     else:
