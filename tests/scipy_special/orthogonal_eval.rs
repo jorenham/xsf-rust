@@ -1920,6 +1920,17 @@ fn test_eval_laguerre_scipy() {
         let p_f64 = xs.map(|x| eval_laguerre(f64::from(n), x));
         assert_close_atol(p_f64, expect[i], 2e-14, f64::EPSILON, (n, xs));
     }
+
+    // also next to integer degrees, for x past ln(f64::MAX) (Arb)
+    xsref::assert_cases(
+        |(n, x)| eval_laguerre(n, x),
+        1e-14,
+        &[
+            ((3.999, 731.5), 5.790_448_774_634_848e301),
+            ((4.001, 731.5), -5.731_971_187_185_913e301),
+            ((1.001, 720.0), 9.486_615_237_278_928e303),
+        ],
+    );
 }
 
 fn test_orthogonal_poly<N, F, G>(eval_int: F, eval_f64: G, expected: &[&dyn Fn(f64) -> f64])

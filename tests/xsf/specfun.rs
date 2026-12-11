@@ -2918,6 +2918,8 @@ fn test_hyp1f1_large_positive_x_roundoff() {
             ((-7.85, 0.121, 578.0), 3.794_012_921_209_702_5e233),
         ],
     );
+    // overflows (Arb: 8.9e334)
+    assert_eq!(xsf::hyp1f1(-3.5, 1.0, 800.0), f64::INFINITY);
 }
 
 #[test]
