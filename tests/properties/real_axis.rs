@@ -371,12 +371,12 @@ real_axis!(legendre_q_all(n in 0..200_usize, x) unless x == -1.0 => |z| {
     [q, dq].concat()
 });
 // When `|sin x|^|m|` underflows to subnormals, the unscaled complex diagonal seed loses digits or
-// flushes to zero (#3631). The neighbours, where `z` scales its argument, scale the angle reduced
-// to [-pi, pi], as scaling a large angle moves it past the oscillations.
+// flushes to zero (#3631).
 real_axis!(
     sph_legendre_p(n in 0..200_i32, m in -200..200_i32, x)
         unless x.sin().abs().log2() * f64::from(m.unsigned_abs()) < f64::from(f64::MIN_EXP)
         => |z| {
+            // Use phase-local neighbours (where `z` scales) to estimate the slope at large angles.
             let theta = if z(1.0) - 1.0 == z(0.0) { x } else { x.sin().atan2(x.cos()) };
             [xsf::sph_legendre_p(n, m, z(theta))]
         }
