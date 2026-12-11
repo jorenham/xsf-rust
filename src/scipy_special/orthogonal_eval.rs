@@ -2527,8 +2527,8 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     {
         return Z::from(eval_gegenbauer_l(n as i64, alpha, x));
     }
-    // Unlike in xsf, recur directly on C_n near the complex origin, where the normalized 2F1
-    // underflows for odd n. Below α = -1/2, the recurrence cancels near integer α.
+    // Unlike in xsf, recur directly on C_n near the complex origin, where the normalized 2F1 can
+    // underflow for odd n. Below α = -1/2, the recurrence cancels near integer α.
     if z.re().abs() < ORIGIN_RADIUS
         && z.norm() < ORIGIN_RADIUS
         && (1.0..=MAX_RECURRENCE_DEGREE).contains(&n)
