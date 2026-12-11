@@ -337,7 +337,11 @@ mod sealed {
             &self,
             n: f64,
         ) -> Option<Self> {
-            super::chebyshev_fractional_complex::<SECOND, SHIFTED>(n, *self)
+            // Unlike in xsf, use the real forms on the interior real axis.
+            self.as_real()
+                .and_then(|x| x.chebyshev_fractional::<SECOND, SHIFTED>(n))
+                .map(Self::from)
+                .or_else(|| super::chebyshev_fractional_complex::<SECOND, SHIFTED>(n, *self))
         }
 
         #[inline]
@@ -460,17 +464,23 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg + Copy>(a: f64, b: f64, c: f64, x: Z, 
             .as_real()
             .filter(|&x| -1.0 < x && x < -0.5)
             .and_then(|x| {
-                let t = x.midpoint(1.0);
-                let y = hyp2f1_recur(a, Dd::new(c) - b, c, 1.0 - 1.0 / t)?;
-                let (y, err) = y.mul_exp(ln_dd(t) * -a).to_f64();
-                // the 2F1 can overflow where the Jacobi function doesn't
-                (y.is_finite() && err <= HYP2F1_RECUR_TOL).then(|| Z::from(y))
+                hyp2f1_left_pfaff_real(a, Dd::new(c) - b, c.into(), x.midpoint(1.0)).map(Z::from)
             })
             .or_else(|| x.hyp2f1_left_pfaff(a, b, c))
     {
         return y;
     }
     crate::hyp2f1(a, b, c, w)
+}
+
+/// `2F1(a, b; c; 1 - t)` by Pfaff's transformation (DLMF 15.8.1) in `t`, given `c - b`
+fn hyp2f1_left_pfaff_real(a: f64, c_minus_b: Dd, c: Dd, t: f64) -> Option<f64> {
+    let z = 1.0 - 1.0 / t;
+    let y = hyp2f1_recur(a, c_minus_b, c, z)?;
+    // Use the same rounded Pfaff argument for the recurrence and its scale.
+    let (y, err) = y.mul_exp(ln_dd(Dd::ONE - z) * a).to_f64();
+    // the 2F1 can overflow where the Jacobi function doesn't
+    (y.is_finite() && err <= HYP2F1_RECUR_TOL).then_some(y)
 }
 
 /// A large-degree estimate of the cancellation `ln(sum |terms| / |G_n|)` in the series of
@@ -1152,7 +1162,11 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn shifted_jacobi<const CHECKED: bool>(self, n: f64, a: f64, b: f64) -> Self {
-        let t = self.as_f64();
+        // (complex z on the real axis only for fractional degrees: integer ones keep the complex
+        // path, whose near-pole checks come after the endpoint)
+        let t = self
+            .as_f64()
+            .or_else(|| self.as_real().filter(|_| n.fract() != 0.0));
         // Unlike in xsf, integer degrees keep the rounding error of Re(2z - 1) in the recurrence.
         let lo = two_sum(2.0 * self.re(), -1.0).1;
         let z = self.clone() * 2.0 - 1.0;
@@ -1163,7 +1177,8 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         {
             return p;
         }
-        // Unlike in xsf, use the unrounded complement for the fractional left connection.
+        // Unlike in xsf, use the unrounded complement for the fractional left connection, also for
+        // complex z on the real axis.
         if let Some((p, _)) = t.and_then(|t| jacobi_left_connection::<false>(n, a, b, t)) {
             return Self::from(p);
         }
@@ -1186,6 +1201,17 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
                 })
             {
                 return p;
+            }
+            // Unlike in xsf, use Pfaff's transformation in the exact `t` for fractional degrees
+            // where `2t - 1` rounds near -1 (see `hyp2f1_shifted`).
+            if let Some(t) = t
+                && (0.0..0.25).contains(&t)
+                && n.fract() != 0.0
+                && a > -1.0
+                // (with the exact `c - b = -n - b`, which can vanish)
+                && let Some(y) = hyp2f1_left_pfaff_real(-n, Dd::new(-n) - b, Dd::ONE + a, t)
+            {
+                return Self::from(y * jacobi_binom(n, a));
             }
             // After an inexact shift, use the fallback without a connection at the rounded point.
             if let Some(x) = z.as_f64() {
