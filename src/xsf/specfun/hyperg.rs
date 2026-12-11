@@ -3302,7 +3302,7 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
 /// 5. `a = -n >= -10^6`, `b > 0`, `n x > b`: `chgm_poly`, if finite (scipy/xsf#365). For
 ///    `x0 <= -700`, a rounded `b - a` needs an estimated relative error of at most `sqrt(eps)`,
 ///    and beyond the Laguerre root bound, `4n + 2b < -x0 < inf`, an exact one: a signed zero if a
-///    bound on `|e^x0 M|` underflows, else a result of magnitude at least `2 MIN_POSITIVE`.
+///    bound on `|e^x0 M|` underflows, else the scaled polynomial.
 /// 6. For `MAXLOG/2 < x0` and `0 < b < x0`, try the scaled double-double series if
 ///    `2 <= a <= b` and `x0 <= MAXLOG` (after the bounded endpoint expansion) or if `a < -1` is
 ///    non-integer and `x0 > 2(b - 2a)`, past `MAXLOG` only if the log of the leading term of DLMF
@@ -3441,9 +3441,8 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
             if x.mul_add(-0.75, (-a).mul_add(1.39, 50.0)) <= -750.0 {
                 return neg_if_odd(a, 0.0);
             }
-            // The later steps handle values near the normal/subnormal boundary and below.
             let (value, _) = chgm_poly(n, b, x, x0);
-            if value.is_finite() && value.abs() >= 2.0 * f64::MIN_POSITIVE {
+            if value.is_finite() {
                 return value;
             }
         }

@@ -2770,14 +2770,19 @@ fn test_hyp1f1_kummer_polynomial_deep_tail() {
             ((20.0, -750.0), -4.034_504_366_728_602e-289),
             ((20.0, -745.0), -5.255_218_942_910_365e-287),
             ((10.0, -750.0), -3.527_617_500_936_624e-306),
+            ((111.0, -1050.0), 2.998_630_907_862_006_3e-308),
+            ((21.0, -800.0), 1.040_938_820_468_023_4e-308),
             // within the Laguerre root bound 4n + 2b
             ((300.0, -1000.0), 1.938_459_348_954_332_4e-219),
         ],
     );
     // Arb, rounded to the nearest subnormal
     assert_eq!(xsf::hyp1f1(400.0, 200.0, -745.0), f64::from_bits(8));
-    let below_half_min_subnormal = xsf::hyp1f1(67.0, 10.0, -929.640_411_636_305_1);
+    // -0.519 and -0.473 times the smallest subnormal, on either side of the midpoint
+    assert_eq!(xsf::hyp1f1(67.0, 10.0, -929.6), -f64::from_bits(1));
+    let below_half_min_subnormal = xsf::hyp1f1(67.0, 10.0, -929.7);
     assert_eq!(below_half_min_subnormal.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(xsf::hyp1f1(100.0, 1.0, -1100.0).to_bits(), (-0.0_f64).to_bits());
     assert_eq!(xsf::hyp1f1(999_998.0, 1.0, -4_000_003.0).to_bits(), (-0.0_f64).to_bits());
     assert_eq!(xsf::hyp1f1(1_000_001.0, 1.0, -4_000_003.0).to_bits(), 0.0_f64.to_bits());
 }
