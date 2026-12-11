@@ -409,17 +409,12 @@ real_axis!(
     eval_laguerre(n in moderate(), x) unless n < 0.0 && x == f64::NEG_INFINITY
         => |z| [xsf::eval_laguerre(n, z(x))]
 );
-/// The power-series radius about `x = 0` of the integer-degree `eval_legendre`
-const LEGENDRE_SERIES_RADIUS: f64 = 1e-5;
-
-/// Near the zero `x = 0` of the odd degrees `max(n, -n - 1)`, the overloads lose digits past `TOL`
-/// outside the power series of the integer degrees (#3759), and at non-integer degrees within
-/// 1000 ulp of 1 (#3619)
+/// Near the zero `x = 0` of the degrees `max(n, -n - 1)` within 1000 ulp of 1, the overloads lose
+/// digits past `TOL` at non-integer degrees (#3619)
 fn known_legendre(n: f64, x: f64) -> bool {
-    let (degree, x) = (n.max(-n - 1.0), x.abs());
-    let odd = degree.rem_euclid(2.0) == 1.0 && x >= LEGENDRE_SERIES_RADIUS;
+    let degree = n.max(-n - 1.0);
     let near_one = degree.fract() != 0.0 && (degree - 1.0).abs() < 1e3 * f64::EPSILON;
-    x < f64::EPSILON / TOL && (odd || near_one)
+    x.abs() < f64::EPSILON / TOL && near_one
 }
 
 // On `x < -1` for non-integer `n`, the cut of `P_n`, the complex overload is non-real.

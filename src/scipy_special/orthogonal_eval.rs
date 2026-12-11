@@ -36,6 +36,17 @@ const EXACT_N_MINUS_1: core::ops::RangeInclusive<f64> = 1.0..=2.0 / f64::EPSILON
 /// and Gegenbauer evaluators also use their origin series below this cutoff.
 const ORIGIN_RADIUS: f64 = 1e-5;
 
+/// Whether the integer degree `n` uses the origin methods at `|x|`: below `ORIGIN_RADIUS`, and for
+/// odd `n` also where `n |x| < 1`, a heuristic for the region near the zero at the origin
+#[inline]
+#[expect(
+    clippy::needless_bitwise_bool,
+    reason = "a branch on the parity mispredicts"
+)]
+fn near_origin(n: i64, x: f64) -> bool {
+    x < ORIGIN_RADIUS || (n % 2 == 1) & (n as f64 * x < 1.0)
+}
+
 // The cubic recurrence coefficient overflows if comparable parameters reach this size.
 const JACOBI_QUADRATIC_MIN_PARAM: f64 = pow2(342);
 
@@ -272,7 +283,7 @@ mod sealed {
             let nu = super::symmetric_degree(n, b, lam, 0.0);
             super::int_degree(nu, 0.0, 0.0)
                 .filter(|&nu| nu % 2 == 1 && sym && c > 0.0 && lam.is_finite())
-                .filter(|_| self.abs() < super::ORIGIN_RADIUS)
+                .filter(|&n| super::near_origin(n.into(), self.abs()))
                 .map(|n| super::gegenbauer_hyp2f1_origin(n, 0.5 * lam, *self))
                 .filter(OrthoPolyArg::is_finite)
         }
@@ -387,7 +398,7 @@ mod sealed {
                 .filter(|_| sym && c > 0.0)
                 .map(|n| {
                     let z = if self.re < 0.0 { -*self } else { *self };
-                    let mut p = if z.norm() < super::ORIGIN_RADIUS {
+                    let mut p = if super::near_origin(n.into(), z.norm()) {
                         super::gegenbauer_hyp2f1_origin(n, 0.5 * lam, z)
                     } else if c == 1.0 {
                         super::eval_jacobi_l::<_, false>(n, 0.0, 0.0, z, 0.0)
@@ -1970,6 +1981,9 @@ impl PolyArg<i32> for f64 {
                 }
             }
             p
+        } else if near_origin(n.into(), x) {
+            // Unlike in xsf, use the origin recurrence for odd degrees here.
+            gegenbauer_hyp2f1_origin(n, 0.5, x)
         } else {
             legendre_recurrence(n, [x], [0.0])[0]
         }
@@ -2076,7 +2090,7 @@ fn legendre_batch<const SHIFTED: bool>(n: i32, points: &mut [f64]) {
     let block = |t: [f64; POINT_BLOCK_LEN]| {
         let x = if SHIFTED { t.map(|t| t * 2.0 - 1.0) } else { t };
         let abs = x.map(f64::abs);
-        let eligible = abs.iter().all(|x| (ORIGIN_RADIUS..=1.0).contains(x));
+        let eligible = abs.iter().all(|&x| x <= 1.0 && !near_origin(n.into(), x));
         // A residual lane has 2t - 1 < -1/2, so it is reflected.
         let lo = t.map(|t| -shifted_residual(t).filter(|_| SHIFTED).unwrap_or(0.0));
         eligible.then(|| {
@@ -2747,7 +2761,9 @@ fn gegenbauer_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
     let reflected_scale = neg_one_pow(n) * scale;
     let block = |x: [f64; POINT_BLOCK_LEN]| {
         let abs = x.map(f64::abs);
-        let eligible = abs.iter().all(|x| (ORIGIN_RADIUS..=f64::MAX).contains(x));
+        let eligible = abs
+            .iter()
+            .all(|&x| x <= f64::MAX && !near_origin(n.into(), x));
         eligible.then(|| {
             let xm1 = abs.map(|x| x - 1.0);
             let (mut d, mut p) = (xm1, abs);
@@ -2852,6 +2868,13 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
             return sign * y;
         }
     }
+    if near_origin(n, x) {
+        // Unlike in xsf, use a normal result from the unnormalized recurrence near x = 0.
+        let y = gegenbauer_three_term(n, alpha, x);
+        if y.is_normal() {
+            return sign * y;
+        }
+    }
     let p = gegenbauer_hyp2f1_l(n, alpha, x);
     let n = n as f64;
     if (alpha / n).abs() < GEGENBAUER_LINEAR_SCALE_RATIO {
@@ -2926,7 +2949,7 @@ fn gegenbauer_three_term<Z: sealed::OrthoPolyArg>(k: i64, alpha: f64, z: Z) -> Z
             for j in 1..k {
                 let j = j as f64;
                 let c2 = z2.clone() * ((j + alpha) / (j + 1.0)) * c1.clone()
-                    - c0 * ((j + 2.0 * alpha - 1.0) / (j + 1.0));
+                    - c0 * (((j - 1.0) + 2.0 * alpha) / (j + 1.0));
                 (c0, c1) = (c1, c2);
             }
             c1
@@ -2938,6 +2961,8 @@ fn gegenbauer_three_term<Z: sealed::OrthoPolyArg>(k: i64, alpha: f64, z: Z) -> Z
 /// `g_k = C_k^(alpha)(x) / binom(k + 2 alpha - 1, k)`, for `n >= 1` and `k + 2 alpha != 0` at
 /// `1 <= k < n`:
 ///   (k + 2 alpha) g_{k+1} = 2 (k + alpha) x g_k - k g_{k-1},  g_0 = 1,  g_1 = x
+// cold: used only near the origin, so it stays out of the callers' common paths
+#[cold]
 fn gegenbauer_hyp2f1_origin<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> Z {
     let (mut g0, mut g1) = (Z::ZERO + 1.0, x.clone());
     let x2 = x * 2.0;
