@@ -1779,6 +1779,8 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
 </thead>
 <tbody>
+<tr><td><code>appell_f1</code></td><td>a, b₁, b₂, c ∈ [−5, 5]<br>x ∈ [−0.5, 0.5]<br>y ∈ [−10, 1]</td><td align="right" nowrap>500</td><td align="right" nowrap><samp>2.3e-15</samp></td><td align="right" nowrap><samp>2.3e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>appell_f1</code></td><td>a ∈ [0.5, 2]<br>b₁, b₂ ∈ [−5, 5]<br>c ∈ [3, 5]<br>x ∈ [−0.5, 0.5]<br>y ∈ −⁠[10, 10⁸] (log)</td><td align="right" nowrap>500</td><td align="right" nowrap><samp>8.0e-15</samp></td><td align="right" nowrap><samp>5.3e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>hyp0f0</code></td><td>z ∈ [−700, 700]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>hyp0f0</code></td><td>Re z, Im z ∈ [−700, 700]</td><td align="right" nowrap>5,000</td><td align="right" nowrap><samp>2.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>hyp1f0</code></td><td>a ∈ [−10, 10]<br>z ∈ [−10, 1]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>

@@ -9014,6 +9014,14 @@ def hyp1f1_terminating(args: str, dist: U, n: int, *, adjacent: bool) -> Domain:
 
 
 section("Hypergeometric functions")
+add(
+    "appell_f1",
+    "a b1 b2 c x y",
+    lambda a, b1, b2, c, x, y: mp.appellf1(a, b1, b2, c, x, y),
+    D(*[U(-5, 5)] * 4, U(-0.5, 0.5), U(-10, 1), n=500),
+    D(U(0.5, 2), U(-5, 5), U(-5, 5), U(3, 5), U(-0.5, 0.5), HYP2F1_FAR_NEG_X, n=500),
+    cpp=False,
+)
 add("hyp0f0", "z", r_hyp0f0, D(U(-700, 700)), cpp=False)
 add("hyp1f0", "a z", r_hyp1f0, D(U(-10, 10), U(-10, 1)), cpp=False)
 add("hyp0f1", "b z", r_hyp0f1, D(LU(1e-3, 1e6, 0), LU(1e-3, 1e6, 0)), note="osc_hyp0f1")

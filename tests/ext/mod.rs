@@ -1,4 +1,5 @@
 mod ansari;
+mod appell;
 mod assoc_jacobi;
 mod cvm_2samp;
 mod hahn;
