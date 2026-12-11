@@ -2031,6 +2031,9 @@ fn test_hyp1f1_complex_large_imaginary() {
 
 #[test]
 fn test_hyp1f1_complex_band_range() {
+    // The Kummer factor exceeds the fixed-point scale for this terminating reflection.
+    xsref::assert_nan(hyp1f1_complex, &[(4.0, 2.0, c64(1e200, 1.0))]);
+
     // Arb at the binary64 inputs, rounded componentwise.
     xsref::assert_cases(
         hyp1f1_parts,
@@ -3448,7 +3451,7 @@ fn test_hyp1f1_tiny_b_overflow() {
         ],
     );
 
-    // Arb; in xsf these are NaN, inf - inf i, and NaN
+    // Arb at the binary64 inputs. In xsf these are NaN, inf - inf i, NaN and NaN.
     xsref::assert_cases(
         hyp1f1_complex,
         5e-15,
@@ -3464,6 +3467,10 @@ fn test_hyp1f1_tiny_b_overflow() {
             (
                 (0.5, 1e-300, c64(-50.0, 1.0)),
                 c64(-4.051_003_078_579_772e298, -4.180_074_037_583_19e296),
+            ),
+            (
+                (2.5, 1e-307, c64(-36.0, 2.5)),
+                c64(-1.738_536_295_411_503_4e303, -3.426_486_715_973_96e302),
             ),
         ],
     );

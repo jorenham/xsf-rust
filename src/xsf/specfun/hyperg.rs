@@ -747,8 +747,6 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         let mut neg_b_series = None;
         let mut retry_series = false;
         let mut retry_half_plane = false;
-        // whether an error estimate of `chg` is within `SKIP_RECURRENCE_TOL`
-        let mut tight = false;
         let r = z.norm();
         let mut reflected = z.re < 0.0;
         if reflected {
@@ -940,16 +938,15 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 cy1 = chg;
             }
         }
-        if a0 >= 2.0 {
+        let recurrence_tight = if a0 >= 2.0 {
             let series = (b > 0.0)
                 .then(|| hyp1f1_series::<false>(a0, b, z, C64::ONE, 0.0, None))
                 .flatten()
                 .filter(|&(_, err)| err.is_finite());
-            tight = series.is_some_and(|(s, err)| err <= SKIP_RECURRENCE_TOL * s.norm());
             match series {
                 // Unlike in xsf, skip the recurrence if it takes at least as many steps as the
                 // series can take terms and the series' error bound is tight.
-                Some((s, _)) if la > MAX_TERMS && tight => {
+                Some((s, err)) if la > MAX_TERMS && err <= SKIP_RECURRENCE_TOL * s.norm() => {
                     chg = s;
                 },
                 _ => {
@@ -964,7 +961,15 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                     }
                 },
             }
-        }
+            // Include any discrepancy with the retained recurrence. The bound doesn't cover
+            // rounding b - a or applying the Kummer factor.
+            !reflected
+                && series.is_some_and(|(s, err)| {
+                    err + (chg - s).norm() <= SKIP_RECURRENCE_TOL * chg.linf_norm()
+                })
+        } else {
+            false
+        };
         let mut error = f64::EPSILON * rs;
         let mut cancellation = rs / chg.l1_norm();
         if reflected {
@@ -1086,16 +1091,17 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 .filter(|m| m.is_finite())
                 .unwrap_or_else(|| c64(hyp1f1(original_a, b, original_z.re), 0.0));
         }
-        if retry_series {
+        let tight = if retry_series {
             let (sum, error) = cchg_series_dd(original_a, b, original_z, r, chg);
             // Unlike in xsf, return the DD series when its rounded result meets tolerance.
             if error <= f64::EPSILON * sum.linf_norm() {
                 return sum;
             }
-            tight = error <= SKIP_RECURRENCE_TOL * sum.linf_norm();
             chg = sum;
-        }
-        let tight = tight || nl == 0 && ended && cancellation <= CCHG_CANCELLATION_LIMIT;
+            error <= SKIP_RECURRENCE_TOL * sum.linf_norm()
+        } else {
+            recurrence_tight
+        };
         let uncertain = original_a.min(b) > 0.0 && r >= CCHG_ASYMPTOTIC_MIN_RADIUS && !tight;
         if band && laguerre || uncertain {
             // Unlike in xsf, retry the centered series without the cancellation threshold,
@@ -1554,13 +1560,18 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
     };
     let r = r * BOUND_SLACK;
     // max(1, |a|) gives a decreasing upper bound on the term ratios.
-    let ratio = |j| kummer_term(r, a.abs().max(1.0), b, j);
+    let a_bound = a.abs().max(1.0);
+    let ratio = |j| kummer_term(r, a_bound, b, j);
     let terminates = is_nonpos_int(a) && -a < f64::from(MAX_TERMS);
     if !terminates && ratio(MAX_TERMS + 1) >= 1.0 {
         return None;
     }
     // Move the binary exponent of the Kummer factor into the fixed-point scale.
     let exponent = (lift.re / LN_2).round() as i32;
+    // A terminating polynomial can bypass the radius check. Leave room for the bit budget.
+    if !(-MAX_BIT_STEPS..=MAX_BIT_STEPS).contains(&exponent) {
+        return None;
+    }
     // At a known magnitude, resolve a rounding unit to another significand. Otherwise
     // use a subnormal unit, allowing for tail, grid and the residual exponential.
     let (budget, target_bits, keep_zero) = match target {
@@ -1585,7 +1596,15 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
             return Some(None);
         }
         let q = ratio(n);
-        let log_ratio = q.log2();
+        // For tiny b, take logs before dividing if the first ratio overflows.
+        let log_ratio = if n == 1 && q.is_infinite() {
+            (r * a_bound).log2() - b.log2()
+        } else {
+            q.log2()
+        };
+        if !log_ratio.is_finite() && q != 0.0 {
+            return Some(None);
+        }
         if q > 1.0 {
             // Each new peak adds log2(q) bits to all n earlier widths. Round each width up.
             prefix_work += f64::from(n) * log_ratio + 1.0;
