@@ -2187,14 +2187,15 @@ where
     (p, d, e)
 }
 
-/// `exp(log_scale) M(-n, b, x)` by `laguerre_poly`
-fn chgm_poly(n: i32, b: f64, x: f64, log_scale: f64) -> f64 {
-    let (p, _, e) = laguerre_poly(n, b, x);
-    if log_scale > GRADUAL_EXP_X0 {
+/// `exp(log_scale) M(-n, b, x)` by `laguerre_poly`, and `x M'/M = n (M(-n) - M(1-n))/M(-n)`
+fn chgm_poly(n: i32, b: f64, x: f64, log_scale: f64) -> (f64, f64) {
+    let (p, d, e) = laguerre_poly(n, b, x);
+    let value = if log_scale > GRADUAL_EXP_X0 {
         ldexp_f64(p * log_scale.exp(), -e)
     } else {
         Scaled::new(p, -e, 0.0).map_or(p, |y| y.with_l(log_scale.into()).to_f64().0)
-    }
+    };
+    (value, f64::from(n) * d / p)
 }
 
 fn chgm_neg_b_poly(a: f64, b: f64, x: f64) -> Option<f64> {
@@ -3298,7 +3299,10 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
 ///    exact `b - a`, if its error bound is below `eps` (no issue).
 /// 3. Non-integer `b < 0`: `chgm_neg_b`, if that is accurate (scipy/xsf#365).
 /// 4. `a = -n >= -10^6`, `b > 0`, `x0 < -n`: `chgm_poly` (#2251).
-/// 5. `a = -n >= -10^6`, `b > 0`, `n x > b`, `x0 > -700`: `chgm_poly`, if finite (scipy/xsf#365).
+/// 5. `a = -n >= -10^6`, `b > 0`, `n x > b`: `chgm_poly`, if finite (scipy/xsf#365). For
+///    `x0 <= -700`, a rounded `b - a` needs an estimated relative error of at most `sqrt(eps)`,
+///    and beyond the Laguerre root bound, `4n + 2b < -x0 < inf`, an exact one: a signed zero if a
+///    bound on `|e^x0 M|` underflows, else a result of magnitude at least `2 MIN_POSITIVE`.
 /// 6. For `MAXLOG/2 < x0` and `0 < b < x0`, try the scaled double-double series if
 ///    `2 <= a <= b` and `x0 <= MAXLOG` (after the bounded endpoint expansion) or if `a < -1` is
 ///    non-integer and `x0 > 2(b - 2a)`, past `MAXLOG` only if the log of the leading term of DLMF
@@ -3398,7 +3402,7 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
     // Unlike in xsf, sum the polynomial M(-n, b, x) directly for x < -n, where its terms have one
     // sign and are fewer than those of the series of DLMF 13.2.39 (over -x)
     if x < a && b > 0.0 && is_nonpos_int(a) && a >= -MAX_SERIES_ITERATIONS {
-        return chgm_poly(-a as i32, b, x, 0.0);
+        return chgm_poly(-a as i32, b, x, 0.0).0;
     }
 
     //  DLMF 13.2.39
@@ -3407,26 +3411,40 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
         a0 = a;
         x = x.abs();
     }
-    // Unlike in xsf (scipy/xsf#365), the polynomial M(-n, b, x) from `chgm_poly` if finite, up to
-    // n = 10^6 (the cost bound of `hyp1f1_neg_a`)
-    let poly = is_neg_int(a) && a >= -MAX_SERIES_ITERATIONS && b > 0.0 && -a * x > b;
-    if poly {
-        let ordinary = x0 > GRADUAL_EXP_X0;
-        // Unlike in xsf, keep the exponential separate for an exactly terminating Kummer
-        // transform beyond the Laguerre root bound 4n + 2b.
-        if ordinary || (x.is_finite() && x > (-4.0 * a + 2.0 * b) && two_sum(b, -a1).1 == 0.0) {
-            if !ordinary {
-                // Beyond the last root, |M| <= x^n/(b)_n. Here b >= 2^-52 and n <= 10^6,
-                // so log(exp(-x) |M|) <= n (1 + log(x/n)) + 50 - x.
-                // The tangent at x/n = 4 bounds this by 1.39*n + 50 - 0.75*x.
-                if x.mul_add(-0.75, (-a).mul_add(1.39, 50.0)) <= -750.0 {
-                    return neg_if_odd(a, 0.0);
-                }
+    // Unlike in xsf (scipy/xsf#365), use a scaled Laguerre recurrence (`chgm_poly`) for the
+    // terminating polynomial M(-n, b, x), up to n = 10^6 (the cost bound of `hyp1f1_neg_a`), with
+    // the Kummer exponential carried in the scale for `x0 <= -700`.
+    if is_neg_int(a) && a >= -MAX_SERIES_ITERATIONS && b > 0.0 && -a * x > b {
+        let n = -a as i32;
+        // the Laguerre root bound
+        let kappa = 2.0 * b - 4.0 * a;
+        let rounding = two_sum(b, -a1).1;
+        if x0 > GRADUAL_EXP_X0 || x <= kappa {
+            let (value, log_derivative) = chgm_poly(n, b, x, x0.min(0.0));
+            // Unlike in xsf, reject a rounded Kummer transform for x0 <= -700 whose estimated
+            // relative error exceeds `SQRT_EPSILON`, as `KummerSum::accurate`. Rounding b - a
+            // shifts the roots by about |rounding dx/dn|, and so M by |rounding M'(x) dx/dn|.
+            // The Liouville-Green phase int_0^x sqrt((kappa - t)/(4t)) dt gives
+            // |dx/dn| = 4 asin(sqrt(x/kappa)) sqrt(x/(kappa - x)).
+            let accurate = x0 > GRADUAL_EXP_X0
+                || rounding == 0.0
+                || (rounding * log_derivative).abs() * 4.0 * (x / kappa).sqrt().asin()
+                    / (x * (kappa - x)).sqrt()
+                    <= SQRT_EPSILON;
+            if value.is_finite() && accurate {
+                return value;
             }
-            let p = chgm_poly(-a as i32, b, x, x0.min(0.0));
-            // The old path still handles values near the normal/subnormal boundary and below.
-            if p.is_finite() && (ordinary || p.abs() >= 2.0 * f64::MIN_POSITIVE) {
-                return p;
+        } else if rounding == 0.0 && x.is_finite() {
+            // Beyond the last root, |M| <= x^n/(b)_n. Here b >= 2^-52 and n <= 10^6,
+            // so log(exp(-x) |M|) <= n (1 + log(x/n)) + 50 - x.
+            // The tangent at x/n = 4 bounds this by 1.39*n + 50 - 0.75*x.
+            if x.mul_add(-0.75, (-a).mul_add(1.39, 50.0)) <= -750.0 {
+                return neg_if_odd(a, 0.0);
+            }
+            // The later steps handle values near the normal/subnormal boundary and below.
+            let (value, _) = chgm_poly(n, b, x, x0);
+            if value.is_finite() && value.abs() >= 2.0 * f64::MIN_POSITIVE {
+                return value;
             }
         }
     }
