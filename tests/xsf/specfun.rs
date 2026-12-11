@@ -2011,7 +2011,31 @@ fn test_hyp1f1_complex_imaginary_band() {
 }
 
 #[test]
+fn test_hyp1f1_complex_large_imaginary() {
+    // Arb at the binary64 inputs.
+    xsref::assert_cases(
+        hyp1f1_complex,
+        2e-15,
+        &[
+            (
+                (65.7, 98.78, c64(13.53, 231.3)),
+                c64(-7.910_885_404_568_141e-11, 1.792_483_893_158_406e-10),
+            ),
+            (
+                (52.46, 0.6266, c64(-96.38, 995.4)),
+                c64(9.559_979_520_793_876e44, -5.864_543_902_869_403e46),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_complex_band_range() {
+    // The Kummer factor exceeds the fixed-point scale for this terminating reflection.
+    core::hint::black_box(hyp1f1_complex((4.0, 2.0, c64(1e200, 1.0))));
+    // The numerator of the first term ratio overflows before division by b.
+    core::hint::black_box(hyp1f1_complex((2.0, 1e308, c64(1.5e308, 1.0))));
+
     // Arb at the binary64 inputs, rounded componentwise.
     xsref::assert_cases(
         hyp1f1_parts,
@@ -3429,7 +3453,7 @@ fn test_hyp1f1_tiny_b_overflow() {
         ],
     );
 
-    // Arb; in xsf these are NaN, inf - inf i, and NaN
+    // Arb at the binary64 inputs. In xsf these are NaN, inf - inf i, NaN and NaN.
     xsref::assert_cases(
         hyp1f1_complex,
         5e-15,
@@ -3446,18 +3470,26 @@ fn test_hyp1f1_tiny_b_overflow() {
                 (0.5, 1e-300, c64(-50.0, 1.0)),
                 c64(-4.051_003_078_579_772e298, -4.180_074_037_583_19e296),
             ),
+            (
+                (2.5, 1e-307, c64(-36.0, 2.5)),
+                c64(-1.738_536_295_411_503_4e303, -3.426_486_715_973_96e302),
+            ),
         ],
     );
 
     // Arb: 3.6808580837139879e-19; the series with the exact `b - a`, not rounded to -8
     xsref::assert_cases(hyp1f1, 1e-15, &[((8.0, 1e-300, -780.0), 3.680_858_083_713_988e-19)]);
-    // NaN instead of the series with `b - a` rounded to -50, or with `|b| M` underflowing
-    xsref::assert_nan(hyp1f1_complex, &[(50.0, 1e-300, c64(-1000.0, 1e-9))]);
-    // Arb: 6.3171821753579785e-49
+    // Arb: 6.3171821753579785e-49 and 6.3171821753579785e-49 + 5.9841146489999508e-58i
     xsref::assert_cases(
         hyp1f1_complex,
         1e-15,
-        &[((50.0, 1e-300, c64(-1000.0, 0.0)), c64(6.317_182_175_357_978_5e-49, 0.0))],
+        &[
+            ((50.0, 1e-300, c64(-1000.0, 0.0)), c64(6.317_182_175_357_978_5e-49, 0.0)),
+            (
+                (50.0, 1e-300, c64(-1000.0, 1e-9)),
+                c64(6.317_182_175_357_978_5e-49, 5.984_114_648_999_951e-58),
+            ),
+        ],
     );
 }
 
