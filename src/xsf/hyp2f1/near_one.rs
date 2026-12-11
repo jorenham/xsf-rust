@@ -310,6 +310,14 @@ fn paired_connection(a: f64, b: f64, c: f64, d: f64, w: C64) -> Option<Bounded> 
     hyp2f1_paired((a, b), 0.0, d, w, log_ratio, log_power, (prefactor, error), None)
 }
 
+/// The paired 1 - z series near zero balance, if accurate
+pub(super) fn paired_near_balance(a: f64, b: f64, c: f64, w: C64) -> Option<Estimate> {
+    let d = small_balance(a, b, c)?;
+    paired_connection(a, b, c, d, w)
+        .map(Estimate::from)
+        .filter(Estimate::accurate)
+}
+
 /// Check a lossy negative-upper sum by pairing the series at w = 1 - z near zero balance.
 /// At exact balance the near-one caller has already tried the logarithmic limit.
 pub(super) fn retry_near_balance(
