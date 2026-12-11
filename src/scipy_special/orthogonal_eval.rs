@@ -1032,10 +1032,10 @@ trait Jacobi: sealed::OrthoPolyArg {
             self.as_f64().filter(|_| is_near_int_alpha(n, a))
         }?;
         // Past the product's degree cap, a complex input continues to the other evaluators.
-        let nan = int_below && (self.as_f64().is_some() || n <= HYP2F1_RECUR_MAXITER);
+        let return_nan = int_below && (self.as_f64().is_some() || n <= HYP2F1_RECUR_MAXITER);
         jacobi_near_int_alpha(n, a, b, w(x))
             .map(|(y, _)| Self::from(y))
-            .or_else(|| nan.then(|| self.clone() * f64::NAN))
+            .or_else(|| return_nan.then(|| self.clone() * f64::NAN))
     }
 
     /// `P_n^(α, -l)` for an integer `α < -n` and `1 <= l <= n` as `binom(n + α, l) / binom(n, l)
@@ -1151,14 +1151,16 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         }
         if lo != 0.0 {
             // Unlike in xsf, use the exact w = 1 - t in the checked product near an integer α < -1,
-            // and the exact (x + 1) / 2 = t near its zero at t = 0 (see `jacobi`).
-            if let Some(y) = self
+            // and where it fails, the exact (x + 1) / 2 = t near its zero at t = 0 (see `jacobi`).
+            let near = self
                 .as_real()
-                .and_then(|t| z.near_int_alpha(n, a, b, |_| Dd::ONE - t))
+                .and_then(|t| z.near_int_alpha(n, a, b, |_| Dd::ONE - t));
+            if let Some(p) = near
+                .clone()
+                .filter(|y| !y.is_nan())
+                .or_else(|| z.int_alpha_left_zero(n, a, b, || self.clone()))
+                .or(near)
             {
-                return y;
-            }
-            if let Some(p) = z.int_alpha_left_zero(n, a, b, || self.clone()) {
                 return p;
             }
             // After an inexact shift, use the fallback without a connection at the rounded point.
