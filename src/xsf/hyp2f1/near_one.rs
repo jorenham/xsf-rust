@@ -244,7 +244,7 @@ fn incomplete_beta(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     let w = 1.0 - z;
     let log_power = w.ln() * d;
     // log(d B(d,a)) = log Γ(1+d) - integral of ψ from a to a+d.
-    let log_beta = crate::lgam1p(d) - digamma_integral(shape, d).value;
+    let log_beta = crate::lgam1p(d) - digamma_integral(shape, d).0.value;
     let constant = log_beta.exp_m1() - crate::xsf::cexpm1(log_power);
 
     // Factor the first nonconstant term out of F(1-a,d;1+d;w) - 1. The normalized
@@ -298,10 +298,10 @@ fn paired_connection(a: f64, b: f64, c: f64, d: f64, w: C64) -> Option<Bounded> 
     let log_power = w.ln() * d;
     // log(A_0 / B_0)
     let log_ratio = || {
-        let [ln_a, ln_b] = [a, b].map(|x| digamma_integral(x, d));
+        let [(ln_a, a_negative), (ln_b, b_negative)] = [a, b].map(|x| digamma_integral(x, d));
         let [plus, minus] =
             [d, -d].map(|x| Estimate::from_relative(crate::lgam1p(x), f64::EPSILON));
-        plus - minus - ln_a - ln_b
+        (plus - minus - ln_a - ln_b, a_negative != b_negative)
     };
     let (gamma, gamma_error) = four_gammas_estimate(c, -d, a, b);
     let prefactor = log_power.exp() * -gamma;
