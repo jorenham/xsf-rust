@@ -773,13 +773,14 @@ fn test_jacobi_symmetric_degree_one() {
 
 #[test]
 fn test_eval_jacobi_tiny_x() {
-    // the polynomials that vanish at the origin don't lose x (Arb)
+    // the roots at or near the origin don't lose x (Arb)
     let cases = [
         ((5, 1.0, 1.0, 1e-20), 3.75e-20),
         ((3, 0.5, 0.5, 1e-30), -2.187_500_000_000_000_2e-30),
         ((135, 189.0, 189.0, 1e-280), -3.359_555_796_132_309_4e-248),
         ((2, 4.0, 1.0, 1e-14), 6.000_000_000_000_09e-14),
         ((2, 4.0, 1.0, 2f64.powi(-50)), 5.329_070_518_200_758_5e-15),
+        ((100_000, -0.5, 0.5, -7.854e-6), -1.454_239_234_557_132e-8),
     ];
     xsref::assert_cases(|(n, a, b, x)| eval_jacobi(n, a, b, x), 1e-14, &cases);
     xsref::assert_cases(|(n, a, b, x)| eval_jacobi(f64::from(n), a, b, x), 1e-14, &cases);

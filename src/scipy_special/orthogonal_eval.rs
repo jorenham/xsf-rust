@@ -1638,12 +1638,24 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
         && x.norm() < ORIGIN_RADIUS
     {
         // Unlike in xsf, recur in x itself near the origin, where x - 1 rounds x away.
-        let (y, terms) = jacobi_three_term(n, alpha, beta, &(x.clone() + lo));
-        // Its last step can cancel to a rounding residual, zero included.
+        let (y, prev) = jacobi_three_term(n, alpha, beta, &(x.clone() + lo));
+        // Replay, reflected as below, at least where `eval_jacobi_l` would by its last increment
+        // (bounded here up to its binomial factor), but not for odd symmetric polynomials below
+        // EPSILON, where the replay loses more of x than this recurrence.
+        let n_f = f64::from(n);
+        let increment = y.norm() + prev.norm() * ((n_f + alpha.max(beta)) / n_f);
         let replay = x
             .as_f64()
-            .filter(|_| REPLAY && jacobi_needs_replay(y.norm(), terms))
-            .and_then(|x| replay_jacobi_l(n, alpha, beta, x, lo, terms));
+            .filter(|_| REPLAY && jacobi_needs_replay(y.norm(), increment))
+            .filter(|x| alpha != beta || n % 2 == 0 || x.abs() >= f64::EPSILON)
+            .and_then(|x| {
+                let (a, b, r) = if x < 0.0 {
+                    (beta, alpha, -1.0)
+                } else {
+                    (alpha, beta, 1.0)
+                };
+                Some(replay_jacobi_l(n, a, b, r * x, r * lo, increment)? * r.powi(n))
+            });
         replay.map_or(y, Z::from)
     } else if is_classical(alpha, beta) && x.re() < 0.0 {
         let sign = neg_one_pow(n);
@@ -1655,13 +1667,11 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
 }
 
 /// `P_n^(alpha, beta)(z)` by the three-term recurrence (DLMF 18.9.2), for `n >= 1` and
-/// `alpha, beta > -1`, and the sum of the magnitudes of the terms of its last step
-fn jacobi_three_term<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, beta: f64, z: &Z) -> (Z, f64) {
+/// `alpha, beta > -1`, and `P_{n-1}^(alpha, beta)(z)`
+fn jacobi_three_term<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, beta: f64, z: &Z) -> (Z, Z) {
     let ab2 = (alpha + 1.0) + (beta + 1.0);
     let (mut p0, mut p1) = (Z::one(), (z.clone() * ab2 + (alpha - beta)) * 0.5);
-    let mut terms = 0.0;
     for k in 1..n {
-        let last = k == n - 1;
         let k = f64::from(k);
         // 2k + α + β, and the coefficients divided early, so that they don't overflow
         let s = 2.0 * (k - 1.0) + ab2;
@@ -1669,13 +1679,10 @@ fn jacobi_three_term<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, beta: f64, z: 
         let a = (s + 1.0) / r2 * ((s + 2.0) / r1);
         let b = (alpha - beta) / r1 * ((alpha + beta) / r2) * ((s + 1.0) / s);
         let c = (k + alpha) / r2 * ((k + beta) / r1) * ((s + 2.0) / s * 2.0);
-        if last {
-            terms = (z.norm() * a + b.abs()) * p1.norm() + c * p0.norm();
-        }
         let p2 = (z.clone() * a + b) * p1.clone() - p0 * c;
         (p0, p1) = (p1, p2);
     }
-    (p1, terms)
+    (p1, p0)
 }
 
 /// Corresponds to `xsf::detail::eval_jacobi_l`, for `n >= 0`, at `x + lo` for a small real `lo`
