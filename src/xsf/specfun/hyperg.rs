@@ -688,8 +688,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         // for m = INT_MAX (a = -(2^31 - 1)) `m + 1` overflows (UB), and g++ -O2 then also runs
         // ~2^31 iterations (i.e. treats it as `k <= m`), giving NaN.
         let m = int_x86(-a);
-        // Unlike in xsf, for b < 0 check the sum of any degree for real z or |z| >= -b.
-        if b < 0.0 && m >= 2 && (m <= CCHG_TRIAL_TERMS || z.is_real() || z.norm() >= -b) {
+        // Unlike in xsf, for b < 0 check the sum of any degree.
+        if b < 0.0 && m >= 2 {
             let well_conditioned = b <= a && {
                 let y = z.im.abs();
                 // The sector width is at most 8/3, including the same-quadrant quadratics.
@@ -1190,19 +1190,32 @@ fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
     }
 }
 
-/// `M(-n, b, z)` by `laguerre_poly` for `|z| >= -b`, if its scaled value is finite and it
-/// likely improves on a `sum` with `mass`
+/// `M(-n, b, z)` by `laguerre_poly`, if its scaled value is finite and it likely improves on a
+/// `sum` with `mass`
 fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
     // As `hyp1f1` would; a nonfinite sum has a nonfinite `mass`.
     let sum = hyp1f1_small_b(-f64::from(n), b, z, sum);
     // Empirically, the non-real zeros of M(-n, b, z) lie in |z| < -b, where the recurrence can
-    // lose all digits.
+    // lose all digits. There M(-k, b, z) is recessive up to the degree k at which |z| is the
+    // smaller turning point (√k - √(k - 1 + b))^2 of the Laguerre equation of L_k^(b-1), so start
+    // the recurrence at that degree from double-double sums.
+    let start = || {
+        let r = z.norm();
+        if r >= -b {
+            return Some((0, C64::ZERO, C64::ONE));
+        }
+        let k = ((1.0 - b + r).powi(2) / (4.0 * r)).ceil();
+        let seed = |k: f64| cchg_pole_poly_dd(-k, b, z, k as i32).map(|(s, _)| s);
+        let (p, p1) = (k < f64::from(n)).then(|| seed(k).zip(seed(k - 1.0)))??;
+        Some((k as i32, p - p1, p))
+    };
     let usable = (mass.is_finite() || !sum.is_finite())
-        && z.norm() >= -b
         // keeps the scale exponent of `laguerre_poly`, at most 512 n, in range
         && f64::from(n) <= MAX_SERIES_ITERATIONS;
     usable
-        .then(|| laguerre_poly(n, b, z))
+        .then(start)
+        .flatten()
+        .map(|(k, d, p)| laguerre_poly_from(k, n, b, z, d, p))
         .filter(|(p, _, _)| p.is_finite())
         .filter(|&(p, d, e)| {
             // Heuristic: weigh the sensitivity |z M'(z)| = |n d| 2^-e to perturbing z against
@@ -2145,10 +2158,18 @@ where
         + Mul<Output = T>
         + Div<f64, Output = T>,
 {
-    let (mut d, mut p) = (T::default(), T::from(1.0));
+    laguerre_poly_from(0, n, b, x, T::default(), T::from(1.0))
+}
+
+/// `laguerre_poly` continued from degree `k0`, `p = M(-k0, b, x)` and
+/// `d = M(-k0, b, x) - M(1 - k0, b, x)`
+fn laguerre_poly_from<T>(k0: i32, n: i32, b: f64, x: T, mut d: T, mut p: T) -> (T, T, i32)
+where
+    T: Term + Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<f64, Output = T>,
+{
     // `M = p 2^-e`
     let mut e = 0_i32;
-    for k in 0..n {
+    for k in k0..n {
         let k = f64::from(k);
         d = (d * k - p * x) / (k + b);
         p = p + d;
