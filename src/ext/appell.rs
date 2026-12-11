@@ -2,7 +2,9 @@ use num_bigint::BigInt;
 
 use super::fixed;
 use super::quadpack::{REL_ROUNDOFF_FLOOR, quad};
-use super::{HYP2F1_RECUR_TOL, Scaled, hyp2f1_poly_dd, hyp2f1_recur, ln_dd, ln_gamma};
+use super::{
+    HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, hyp2f1_poly_dd, hyp2f1_recur, ln_dd, ln_gamma,
+};
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON, is_neg_int, is_nonpos_int, mul_exp};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::hyp2f1::HYP2F1_MAXITER;
@@ -69,12 +71,12 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> f64 {
         let z = (Dd::new(x) - y) / (Dd::ONE - y);
         // A rounded argument can move a polynomial zero. Keep both words of z
         // and the scale, also for the Euler transform with uppers c-a and c-b.
-        let direct = is_neg_int(a) || is_neg_int(b);
-        let euler = (terminates && d < 0.0) || is_neg_int(c - b);
-        let poly = if direct {
-            polynomial(Dd::new(a), b, cd, z)
-        } else if euler {
-            polynomial(d, c - b, cd, z).map(|p| p.mul_exp((d - b) * ln_dd(Dd::ONE - z)))
+        let direct = terminating(Dd::new(a), b);
+        let euler = terminating(d, c - b);
+        let poly = if let Some((n, q)) = direct {
+            polynomial(n, q, cd, z, (x, y))
+        } else if let Some((n, q)) = euler {
+            polynomial(n, q, cd, z, (x, y)).map(|p| p.mul_exp((d - b) * ln_dd(Dd::ONE - z)))
         } else {
             None
         };
@@ -82,15 +84,24 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> f64 {
         if let Some((value, _)) = poly.and_then(scaled) {
             return value;
         }
+        let params = direct.or(euler);
+        // Guard rejected polynomials within the helper's degree cap.
+        let exact = || {
+            let (num, den) = quotient(x, y);
+            let (v, _, shift) = fixed::pair(z.hi, 0.0);
+            num << shift == v * den
+        };
         // Positive b1,b2 give a positive beta integral.
-        if z.is_finite() && ((b1 > 0.0 && b2 > 0.0) || (!direct && !euler && z.lo == 0.0)) {
+        if z.is_finite()
+            && ((b1 > 0.0 && b2 > 0.0)
+                || (z.lo == 0.0 && params.is_none_or(|(n, _)| n > HYP2F1_RECUR_MAXITER && exact())))
+        {
             let value = hyp2f1(a, b, c, z.hi);
             if value.is_normal() {
                 return mul_exp(value, -a * (-y).ln_1p());
             }
         }
-        if !direct
-            && !euler
+        if params.is_none()
             && let Some((value, _)) = hyp2f1_recur(a, b, c, z.hi).and_then(scaled)
         {
             return value;
@@ -167,31 +178,43 @@ fn checked(s: Scaled) -> Option<(f64, f64)> {
     (err <= HYP2F1_RECUR_TOL).then_some((value, err))
 }
 
-// Near a zero, retry F(-n,b;c;x) at an exact argument by Horner's rule
+// A zero low word of (x-y)/(1-y) can result from underflow.
+fn quotient(x: f64, y: f64) -> (BigInt, BigInt) {
+    let (x, y, shift) = fixed::pair(x, y);
+    (x - &y, (BigInt::from(1) << shift) - y)
+}
+
+fn terminating(a: Dd, b: f64) -> Option<(f64, Dd)> {
+    let a_terminates = a < 0.0 && a.is_integer();
+    let b_terminates = is_neg_int(b);
+    if b_terminates && (!a_terminates || a <= b) {
+        Some((-b, a))
+    } else {
+        a_terminates.then_some((-a.hi, Dd::new(b)))
+    }
+}
+
+// Near a zero, retry F(-n,b;c;z) at the exact quotient by Horner's rule
 // with denominators cleared. Rounding a small factor to zero can lose
 // a large contribution to the outer sum.
-fn polynomial(a: Dd, b: f64, c: Dd, x: Dd) -> Option<Scaled> {
-    let p = hyp2f1_poly_dd(a, b, c, x);
-    if p.is_some_and(|s| s.err <= HYP2F1_RECUR_TOL) || !x.is_finite() || x.lo != 0.0 {
-        return p;
-    }
-    let (n, b) = if is_neg_int(b) && !(a < 0.0 && a.is_integer() && a > b) {
-        (-b, a)
-    } else {
-        (-a.hi, Dd::new(b))
-    };
-    if n > HYP2F1_MAXITER as f64 {
+fn polynomial(n: f64, b: Dd, c: Dd, z: Dd, (x, y): (f64, f64)) -> Option<Scaled> {
+    let p = hyp2f1_poly_dd(-n, b, c, z);
+    if p.is_some_and(|s| s.err <= HYP2F1_RECUR_TOL)
+        || !z.is_finite()
+        || z.lo != 0.0
+        || n > HYP2F1_MAXITER as f64
+    {
         return p;
     }
     let (bh, bl, bs) = fixed::pair(b.hi, b.lo);
     let (ch, cl, cs) = fixed::pair(c.hi, c.lo);
-    let (x, _, xs) = fixed::pair(x.hi, 0.0);
+    let (num, divisor) = quotient(x, y);
     let (b, c, n) = (bh + bl, ch + cl, n as i32);
     let mut den = BigInt::from(1);
     let mut sum = den.clone();
     for k in (0..n).rev() {
-        den *= ((&c + (BigInt::from(k) << cs)) * (k + 1)) << (bs + xs);
-        sum = &den + ((sum * (&b + (BigInt::from(k) << bs)) * &x * (k - n)) << cs);
+        den *= ((&c + (BigInt::from(k) << cs)) * (k + 1) * &divisor) << bs;
+        sum = &den + ((sum * (&b + (BigInt::from(k) << bs)) * &num * (k - n)) << cs);
     }
     if sum == BigInt::ZERO {
         return Some(Scaled::ZERO);
@@ -210,9 +233,12 @@ fn series<const N: usize>(a: Dd, b: [Dd; N], c: Dd, z: [Dd; N], gauss: Option<(f
             return (1.0, EPSILON_SQ);
         };
         let (a, c) = (a + n, c + n);
-        if n > 0.0 && ((a < 0.0 && a.is_integer()) || is_neg_int(b)) {
+        if n > 0.0
+            && let Some((degree, q)) = terminating(a, b)
+            && let Some(p) = polynomial(degree, q, c, Dd::new(y), (y, 0.0))
+        {
             // Weight the polynomial's absolute error in the outer sum.
-            polynomial(a, b, c, Dd::new(y)).map_or((f64::NAN, f64::INFINITY), Scaled::to_f64)
+            p.to_f64()
         } else if a.lo == 0.0 && c.lo == 0.0 {
             (hyp2f1(a.hi, b, c.hi, y), f64::EPSILON)
         } else {
