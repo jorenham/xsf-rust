@@ -176,3 +176,27 @@ fn fibonacci_pair<N: Unsigned + Clone>(n: N) -> (N, N) {
         (even.clone() + before_even, even)
     }
 }
+
+/// Busy beaver function $\mathrm{BB}(n)$
+///
+/// # Definition
+///
+/// $$ \mathrm{BB}(n) = \max \lbrace s(M) : M \in \mathcal{T}_n \text{ halts} \rbrace $$
+///
+/// where $\mathcal{T}_n$ is the set of 2-symbol Turing machines with $n$ non-halting states, and
+/// $s(M)$ is the number of steps $M$ takes on a blank tape.
+///
+/// - $\mathrm{BB}(0) = 0$: with no states, the machine starts in the halt state.
+/// - Saturates at [`u64::MAX`] for $n \ge 6$.
+///
+/// See [bbchallenge](https://bbchallenge.org) and [OEIS A060843](https://oeis.org/A060843).
+#[must_use]
+#[inline]
+pub const fn busy_beaver(n: u32) -> u64 {
+    const BB: [u64; 6] = [0, 1, 6, 21, 107, 47_176_870];
+    if n < BB.len() as u32 {
+        BB[n as usize]
+    } else {
+        u64::MAX
+    }
+}
