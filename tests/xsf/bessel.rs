@@ -1104,7 +1104,7 @@ fn test_scaled_hankel_large_order_overflow() {
     xsref::assert_close(xsf::hankel_1e(5000.0, z), c64(-inf, -inf), 0.0, (5000.0, z));
     xsref::assert_close(xsf::hankel_2e(5000.0, z.conj()), c64(-inf, inf), 0.0, (5000.0, z.conj()));
 
-    // Arb, where one or no part overflows
+    // Arb, near the overflow threshold
     let cases = [
         ((-500.125, c64(89.02, -0.07)), [-inf, 1.782_138_572_191_881_5e308]),
         ((-500.125, c64(-89.02, 0.07)), [inf, 3.631_786_701_141_869_6e307]),
@@ -1113,20 +1113,21 @@ fn test_scaled_hankel_large_order_overflow() {
             [2.789_647_511_887_102_8e307, -1.604_341_318_669_555_7e307],
         ),
         ((500.0, c64(89.02, -0.07)), [-inf, 3.394_488_430_250_250_5e307]),
+        // Arb: -3.12e308 + 1.79769313486246e308i, just past the overflow threshold
+        ((-500.125, c64(89.018_803_020_545_08, -0.07)), [-inf, inf]),
     ];
     let parts = |h: Complex64| [h.re, h.im];
     xsref::assert_cases(|(v, z)| parts(xsf::hankel_2e(v, z)), 1e-12, &cases);
     xsref::assert_cases(|(v, z)| parts(xsf::hankel_1e(v, z.conj()).conj()), 1e-12, &cases);
-    // Arb: 0 - 1.03e309i, 5.38e297 + inf i, inf + 1.27e154i and -inf + 1.7977e308i, with a
-    // finite part below the cutoff or next to the overflow threshold
-    xsref::assert_nan(
-        |(v, z)| xsf::hankel_1e(v, z),
-        &[(244.0, c64(0.0, 10.0)), (189.0, c64(core::f64::consts::PI, 1.2e-14))],
+    // Arb: 5.38e297 + 7.46e309i
+    xsref::assert_cases(
+        |(v, z)| parts(xsf::hankel_1e(v, z)),
+        1e-12,
+        &[((189.0, c64(core::f64::consts::PI, 1.2e-14)), [5.381_793_731_516_882e297, inf])],
     );
-    xsref::assert_nan(
-        |(v, z)| xsf::hankel_2e(v, z),
-        &[(2.0, c64(5e-155, 5e-155)), (-500.125, c64(89.018_803_020_545_08, -0.07))],
-    );
+    // Arb: 0 - 1.03e309i and inf + 1.27e154i, with a finite part below the cutoff
+    xsref::assert_nan(|(v, z)| xsf::hankel_1e(v, z), &[(244.0, c64(0.0, 10.0))]);
+    xsref::assert_nan(|(v, z)| xsf::hankel_2e(v, z), &[(2.0, c64(5e-155, 5e-155))]);
 }
 
 #[test]
@@ -1138,6 +1139,7 @@ fn test_scaled_hankel_large_order_underflow() {
         ((-1500.25, c64(825.0, 825.0)), c64(1.024_928e-317, 1.129_153_4e-317)),
         ((1900.0, c64(1303.0, 752.0)), c64(0.0, 0.0)),
         ((2000.0, c64(1414.0, 1414.0)), c64(0.0, 0.0)),
+        ((2200.0, c64(1695.0, 790.3)), c64(5.706_458_788_19e-312, 1.289_377_647_478e-311)),
     ];
     xsref::assert_cases(|(v, z)| xsf::hankel_2e(v, z), 1e-14, &cases);
     xsref::assert_cases(
@@ -1185,6 +1187,7 @@ fn test_bessel_ye_large_order() {
         ((-1500.25, c64(825.0, 825.0)), c64(6.684_683e-318, 3.667_647e-318)),
         ((1900.0, c64(1303.0, 752.0)), c64(0.0, 0.0)),
         ((2000.0, c64(1414.0, 1414.0)), c64(0.0, 0.0)),
+        ((2200.0, c64(1695.0, 790.3)), c64(-3.548_364_782_123e-312, -6.091_994_196_79e-312)),
         (
             (47_000_020.047_178_21, c64(f64::MIN_POSITIVE, 6.675_221_575_521_604e-308)),
             c64(-inf, -inf),
@@ -1224,6 +1227,39 @@ fn test_scaled_hankel_order_above_4096() {
 }
 
 #[test]
+fn test_bessel_ye_large_order_small_arg() {
+    let inf = f64::INFINITY;
+    let parts = |y: Complex64| [y.re, y.im];
+    // Arb, scaled before rounding; the last two overflow as 9.28e396 - 1.73e396i and
+    // 1.17e1194 - 8.40e1193i
+    let cases = [
+        ((1424.0, c64(534.0, 227.0)), [-6.965_396_266_140_244e282, 6.142_073_053_349_07e282]),
+        ((-1424.25, c64(534.0, 227.0)), [-6.539_489_405_105_784e282, 7.169_516_180_159_76e282]),
+        ((2000.0, c64(750.0, 320.0)), [inf, -inf]),
+        ((6000.0, c64(2250.0, 960.0)), [inf, -inf]),
+    ];
+    xsref::assert_cases(|(v, z)| parts(xsf::bessel_ye(v, z)), 1e-14, &cases);
+    xsref::assert_cases(|(v, z)| parts(xsf::bessel_ye(v, z.conj()).conj()), 1e-14, &cases);
+}
+
+#[test]
+fn test_hankel_2e_large_order_small_arg() {
+    let inf = f64::INFINITY;
+    let parts = |h: Complex64| [h.re, h.im];
+    // Arb, scaled before rounding; 8.07e396 + 4.90e396i and, for both signs of Im z,
+    // 1.40e436 + 1.97e437i overflow
+    let cases = [
+        ((1424.0, c64(534.0, 227.0)), [6.619_105_194_949_516e282, 6.513_774_094_580_618e282]),
+        ((2000.0, c64(750.0, 320.0)), [inf, inf]),
+        ((500.0, c64(89.02, 1e-200)), [-inf, 1.217_364_050_138_788e308]),
+        ((1424.0, c64(534.0, 1e-307)), [inf, inf]),
+        ((1424.0, c64(534.0, -1e-307)), [inf, inf]),
+    ];
+    xsref::assert_cases(|(v, z)| parts(xsf::hankel_2e(v, z)), 1e-14, &cases);
+    xsref::assert_cases(|(v, z)| parts(xsf::hankel_1e(v, z.conj()).conj()), 1e-14, &cases);
+}
+
+#[test]
 fn test_bessel_k_huge_order_overflow() {
     // K_v(x) and e^x K_v(x) overflow (DLMF 10.41.2, 10.41.4); for the last, ln(e^x K_v(x)) = 3.5e8
     let inf = f64::INFINITY;
@@ -1256,13 +1292,17 @@ fn test_bessel_jyi_near_overflow() {
             [y.re, y.im]
         },
         1e-12,
-        &[((-500.125, c64(89.02, -0.07)), [f64::NEG_INFINITY, -1.085_048_905_430_394_3e308])],
+        &[
+            ((-500.125, c64(89.02, -0.07)), [f64::NEG_INFINITY, -1.085_048_905_430_394_3e308]),
+            // Arb: -2.47e308 + 1.365077095166594e293i
+            ((500.0, c64(89.02, 1e-16)), [f64::NEG_INFINITY, 1.365_077_095_166_594e293]),
+        ],
     );
-    // Arb: -inf + 1.37e293i with Im below the cutoff, -3.73e-302 + 2.92e-315i where AMOS supplies
-    // subnormal seeds, and 3.38e-293 + 6.18e-295i where e^-2|Im z| is past the AMOS cutoff
+    // Arb: -3.73e-302 + 2.92e-315i where AMOS supplies subnormal seeds, and
+    // 3.38e-293 + 6.18e-295i where e^-2|Im z| is past the AMOS cutoff
     xsref::assert_nan(
         |(v, z)| xsf::bessel_ye(v, z),
-        &[(500.0, c64(89.02, 1e-16)), (1076.0, c64(0.0, 705.0)), (1058.0, c64(0.01, 690.0))],
+        &[(1076.0, c64(0.0, 705.0)), (1058.0, c64(0.01, 690.0))],
     );
     xsref::assert_cases(
         |(v, x)| xsf::bessel_je(v, x),

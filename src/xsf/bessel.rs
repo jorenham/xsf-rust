@@ -1300,11 +1300,20 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     let sr = (((a * a + b * b).sqrt() + a) * 0.5).sqrt();
     let si = x * y / sr;
     let u = sr + order;
-    // Normalize y / x by a power of two so its low word does not underflow.
-    let e = -frexp_f64(w.re).1;
-    let (r, t) = (si / u, y.ldexp(e) / x.ldexp(e));
-    let log_ratio = ln_dd(u) - ln_dd(x) + 0.5 * ln_dd((r * r + 1.0) / (t * t + 1.0));
-    let arg_ratio = (r - t).atan2(r * t + 1.0);
+    let r = si / u;
+    // |w| = x √(1 + t^2) = |y| √(1 + q^2) with t = y / x = 1 / q. Where the low word of
+    // 1 / (1 + t^2) would be subnormal, use |y| and divide the atan2 arguments by |y|.
+    let (d, q, arg_ratio) = if w.im.abs() > w.re * (f64::EPSILON / f64::MIN_POSITIVE).sqrt() {
+        let q = x / y;
+        let sign = w.im.signum();
+        (y.abs(), q, ((r * q - 1.0) * sign).atan2((r + q) * sign))
+    } else {
+        // Normalize y / x by a power of two so its low word does not underflow.
+        let e = -frexp_f64(w.re).1;
+        let t = y.ldexp(e) / x.ldexp(e);
+        (x, t, (r - t).atan2(r * t + 1.0))
+    };
+    let log_ratio = ln_dd(u) - ln_dd(d) + 0.5 * ln_dd((r * r + 1.0) / (q * q + 1.0));
     let sign = if use_i { -1.0 } else { 1.0 };
     let (sin, cos) = (sign * (order * arg_ratio - si) + shift.im).sin_cos();
     let value = prefactor * c64(cos, sin);
