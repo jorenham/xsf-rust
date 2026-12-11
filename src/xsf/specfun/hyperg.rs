@@ -3238,10 +3238,11 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
 /// 3. Non-integer `b < 0`: `chgm_neg_b`, if that is accurate (scipy/xsf#365).
 /// 4. `a = -n >= -10^6`, `b > 0`, `x0 < -n`: `chgm_poly` (#2251).
 /// 5. `a = -n >= -10^6`, `b > 0`, `n x > b`, `x0 > -700`: `chgm_poly`, if finite (scipy/xsf#365).
-/// 6. For `MAXLOG/2 < x0 <= MAXLOG` and `0 < b < x0`, try the scaled double-double series if
-///    `2 <= a <= b` (after the bounded endpoint expansion) or if `a < -1` is non-integer and
-///    `x0 > 2(b - 2a)`. Accept a normal result with estimated relative error at most `eps`;
-///    otherwise try the ordinary series for `a >= 2`, `b > 0`, or `a > -1`, `x > 30 + |b|`
+/// 6. For `MAXLOG/2 < x0` and `0 < b < x0`, try the scaled double-double series if
+///    `2 <= a <= b` and `x0 <= MAXLOG` (after the bounded endpoint expansion) or if `a < -1` is
+///    non-integer and `x0 > 2(b - 2a)`, past `MAXLOG` only if the log of the leading term of DLMF
+///    13.7.2 is at most `MAXLOG`. Accept a normal result with estimated relative error at most
+///    `eps`; otherwise try the ordinary series for `a >= 2`, `b > 0`, or `a > -1`, `x > 30 + |b|`
 ///    (scipy/xsf#365).
 /// 7. No recurrence in `a` over 10^6 steps, nor for the series with non-integer `b < 0`, but that
 ///    series at `a` itself, or the one at `x0 < 0`, if accurate, or else an overflow (see below), 0
@@ -3371,10 +3372,13 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
     // Unlike in xsf, try the bounded dominant expansion, then a scaled double-double series,
     // for large positive x.
     if x0 > MAXLOG / 2.0
-        && x0 <= MAXLOG
         && 0.0 < b
         && b < x0
-        && ((2.0..=b).contains(&a) || a < -1.0 && x0 > 2.0 * (b - 2.0 * a) && !is_neg_int(a))
+        && ((2.0..=b).contains(&a) && x0 <= MAXLOG
+            || a < -1.0
+                && x0 > 2.0 * (b - 2.0 * a)
+                && !is_neg_int(a)
+                && (x0 <= MAXLOG || gammaln(b) - gammaln(a) + (a - b) * x0.ln() + x0 <= MAXLOG))
         && let Some(hg) = chgm_large_x_series(a, b, x0)
     {
         return hg;
