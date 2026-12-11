@@ -943,7 +943,13 @@ trait Jacobi: sealed::OrthoPolyArg {
         }
         // Unlike in xsf, for an integer α < -n off the real axis, factor the zero at x = -1 of an
         // integer β in the exact (x + 1) / 2.
-        if let Some(p) = self.int_alpha_left_zero(n, a, b, || (self.clone() + 1.0) * 0.5) {
+        if let Some(p) = Self::int_alpha_left_zero(
+            n,
+            a,
+            b,
+            || (self.clone() + 1.0) * 0.5,
+            |n, a, b| self.clone().jacobi::<true>(n, a, b),
+        ) {
             return p;
         }
         // Unlike in xsf, use the binomial at the negative integer top.
@@ -1039,18 +1045,19 @@ trait Jacobi: sealed::OrthoPolyArg {
     }
 
     /// `P_n^(α, -l)` for an integer `α < -n` and `1 <= l <= n` as `binom(n + α, l) / binom(n, l)
-    /// w^l P_{n-l}^(α, l)`, given `w = (x + 1) / 2` (DLMF 18.5.8 and Table 18.6.1)
+    /// w^l P_{n-l}^(α, l)`, given `w = (x + 1) / 2` and `p(n - l, α, l)` at the same `x` (DLMF
+    /// 18.5.8 and Table 18.6.1), if finite
     fn int_alpha_left_zero(
-        &self,
         n: f64,
         a: f64,
         b: f64,
         w: impl FnOnce() -> Self,
+        p: impl FnOnce(f64, f64, f64) -> Self,
     ) -> Option<Self> {
         let zero =
             is_int_alpha_below_n(n, a) && n <= MAX_RECURRENCE_DEGREE && is_neg_int(b) && -b <= n;
         let w = zero.then(w).filter(|w| w.norm() < LEFT_ZERO_RADIUS)?;
-        Some(Self::endpoint_power(self.clone().jacobi::<true>(n + b, a, -b), w, n, -b, a))
+        Some(Self::endpoint_power(p(n + b, a, -b), w, n, -b, a)).filter(Self::is_finite)
     }
 
     /// `p w^l` times [`jacobi_endpoint_ratio`]`(n, l, c)`
@@ -1151,15 +1158,21 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         }
         if lo != 0.0 {
             // Unlike in xsf, use the exact w = 1 - t in the checked product near an integer α < -1,
-            // and where it fails, the exact (x + 1) / 2 = t near its zero at t = 0 (see `jacobi`).
-            let near = self
+            // and for complex t where it fails, factor the zero at t = 0 in the exact t (see
+            // `jacobi`).
+            if let Some(p) = self
                 .as_real()
-                .and_then(|t| z.near_int_alpha(n, a, b, |_| Dd::ONE - t));
-            if let Some(p) = near
-                .clone()
-                .filter(|y| !y.is_nan())
-                .or_else(|| z.int_alpha_left_zero(n, a, b, || self.clone()))
-                .or(near)
+                .and_then(|t| z.near_int_alpha(n, a, b, |_| Dd::ONE - t))
+                .filter(|y| t.is_some() || !y.is_nan())
+                .or_else(|| {
+                    Self::int_alpha_left_zero(
+                        n,
+                        a,
+                        b,
+                        || self.clone(),
+                        |n, a, b| self.clone().shifted_jacobi::<true>(n, a, b),
+                    )
+                })
             {
                 return p;
             }
