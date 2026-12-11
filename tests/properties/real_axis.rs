@@ -62,10 +62,23 @@ fn close<R: AsRef<[f64]>, C: AsRef<[Complex64]>>(
     Ok(())
 }
 
-/// Whether any real value lies in `SIZES`
-fn in_sizes(values: impl AsRef<[f64]>) -> bool {
-    values.as_ref().iter().any(|r| SIZES.contains(&r.abs()))
+/// Real values that `close` would not compare, so that the complex ones can be skipped, which
+/// takes a length fixed by their type and none of them in `SIZES`
+trait Unchecked {
+    fn unchecked(&self) -> bool {
+        false
+    }
 }
+
+impl<const N: usize> Unchecked for [f64; N] {
+    fn unchecked(&self) -> bool {
+        !self.iter().any(|r| SIZES.contains(&r.abs()))
+    }
+}
+
+impl Unchecked for Vec<f64> {}
+
+impl Unchecked for xsf::LegendreTable<f64> {}
 
 /// `property!(close, ...)` that evaluates `$call` with `$z(t)` as `t`, as `t + 0i`, and as `t`
 /// scaled by `1 -+ STEP`, skips (rather than rejects) the inputs where `$skip` holds, and allows
@@ -84,7 +97,7 @@ macro_rules! real_axis {
                 $call
             };
             let values = real(1.0);
-            if !in_sizes(&values) {
+            if values.unchecked() {
                 return Ok(());
             }
             let complex = {
@@ -346,13 +359,14 @@ real_axis!(
 real_axis!(legendre_p(n in 0..200_i32, x) => |z| [xsf::legendre_p(n, z(x))]);
 real_axis!(legendre_p_all(n in 0..200_usize, x) => |z| xsf::legendre_p_all(n, z(x)));
 // At x = -1, the real overload returns the 1e300 sentinel while the complex one is infinite or NaN,
-// as in SciPy; within a few ulp outside +-1, an ulp of x moves the derivatives by far more than
-// `TOL`.
+// as in SciPy; within 4 ulp outside +-1, the complex derivatives Q'_k lose about k^2 EPSILON
+// relative, which exceeds `TOL` from k = sqrt(TOL / EPSILON).
 real_axis!(legendre_q_all(n in 0..200_usize, x) unless x == -1.0 => |z| {
     let (q, mut dq) = xsf::legendre_q_all(n, z(x));
     let ax = x.abs();
-    if ax > 1.0 && ax - 1.0 <= 8.0 * f64::EPSILON {
-        dq.fill(z(f64::NAN));
+    if ax > 1.0 && ax - 1.0 <= 4.0 * f64::EPSILON {
+        let k = (TOL / f64::EPSILON).sqrt() as usize;
+        dq.iter_mut().skip(k).for_each(|d| *d = z(f64::NAN));
     }
     [q, dq].concat()
 });
@@ -395,11 +409,23 @@ real_axis!(
     eval_laguerre(n in moderate(), x) unless n < 0.0 && x == f64::NEG_INFINITY
         => |z| [xsf::eval_laguerre(n, z(x))]
 );
-// On `x < -1` for non-integer `n`, the cut of `P_n`, the complex overload is non-real; near the
-// zero `x = 0` of odd integer degrees, both overloads lose digits past `TOL` (#3759).
+/// The power-series radius about `x = 0` of the integer-degree `eval_legendre`
+const LEGENDRE_SERIES_RADIUS: f64 = 1e-5;
+
+/// Near the zero `x = 0` of the odd degrees `max(n, -n - 1)`, the overloads lose digits past `TOL`
+/// outside the power series of the integer degrees (#3759), and at non-integer degrees within
+/// `TOL` of 1 (#3619)
+fn known_legendre(n: f64, x: f64) -> bool {
+    let (degree, x) = (n.max(-n - 1.0), x.abs());
+    let odd = degree.rem_euclid(2.0) == 1.0 && x >= LEGENDRE_SERIES_RADIUS;
+    let near_one = degree.fract() != 0.0 && (degree - 1.0).abs() < TOL;
+    x < f64::EPSILON / TOL && (odd || near_one)
+}
+
+// On `x < -1` for non-integer `n`, the cut of `P_n`, the complex overload is non-real.
 real_axis!(
     eval_legendre(n in moderate(), x)
-        unless (n.fract() != 0.0 && x < -1.0) || x.abs() < f64::EPSILON / TOL
+        unless (n.fract() != 0.0 && x < -1.0) || known_legendre(n, x)
         => |z| [xsf::eval_legendre(n, z(x))]
 );
 // On `x < 0` for non-integer `n`, the cut of `P_n(2x - 1)`, the complex overload is non-real; near
