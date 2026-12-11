@@ -308,7 +308,9 @@ fn paired_connection(a: f64, b: f64, c: f64, d: f64, w: C64) -> Option<Bounded> 
     let prefactor = log_power.exp() * -gamma;
     // (with the rounding of the exponent of the power)
     let error = gamma_error + f64::EPSILON * (log_power.norm() + 1.0);
-    hyp2f1_paired((a, b), 0.0, d, w, log_ratio, log_power, (prefactor, error), None, true)
+    // Pair across poles only for |z| <= 1; beyond, the 1 - z checks of 1/z sums are more accurate.
+    let signed = (1.0 - w).norm() <= 1.0;
+    hyp2f1_paired((a, b), 0.0, d, w, log_ratio, log_power, (prefactor, error), None, signed)
 }
 
 /// The paired 1 - z series near zero balance, if accurate
