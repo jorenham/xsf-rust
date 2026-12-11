@@ -1219,6 +1219,36 @@ fn test_hyp2f1_c64_inverse_right_of_one() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_negative_c_right_of_one() {
+    // The 1/z terms cancel for c < 0 right of 1 with |1 - z| >= 1 (#3791). Arb at the binary64
+    // inputs.
+    let cases = [
+        (
+            (-36.7, -47.5, -81.3, c64(2.5, 0.5)),
+            c64(1.542_351_074_916_841e-5, 1.053_809_851_603_630_3e-5),
+        ),
+        (
+            (-56.7, -47.5, -101.3, c64(2.5, 0.5)),
+            c64(-7.729_012_195_652_341e-7, 6.950_899_820_730_592e-8),
+        ),
+        (
+            (-26.7, -37.5, -61.3, c64(2.2, 0.3)),
+            c64(1.478_138_114_904_466_3e-6, -4.008_378_391_259_123e-7),
+        ),
+        (
+            (-26.7, -37.5, -61.3, c64(2.0, 0.0)),
+            c64(-2.197_574_727_311_46e-9, -6.903_612_211_061_689e-10),
+        ),
+        (
+            (41.3, -63.4, -22.3, c64(1.75, 0.87)),
+            c64(3.753_807_432_970_063e60, -9.838_533_291_706_199e60),
+        ),
+    ];
+    xsref::assert_cases(hyp2f1_complex, 2e-14, &cases);
+    xsref::assert_cases(hyp2f1_conj, 2e-14, &cases);
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_tiny_imag() {
     // The imaginary part of the Lopez-Temme prefactor underflows, so keep the 1/z sum.
     // Arb at the binary64 inputs, compared componentwise.
