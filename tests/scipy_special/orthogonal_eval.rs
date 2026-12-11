@@ -615,6 +615,20 @@ fn test_gengegenbauer() {
             ((200, 5e4, 1.0, 0.5), 1.256_351_573_549_650_6e-61),
         ],
     );
+    // Arb, where 2n + p - 1 rounds near a zero of the binomial
+    xsref::assert_cases(
+        |(n, p, q, t)| [eval_gengegenbauer(n, p, q, t), eval_gengegenbauer(f64::from(n), p, q, t)],
+        1e-13,
+        &[
+            ((2, -2.0 + f64::EPSILON, 0.5, 0.5), [3_377_699_720_527_870.0; 2]),
+            ((4, -4.0 + 2.0 * f64::EPSILON, 0.5, 1.0), [2_462_906_046_218_234.5; 2]),
+            ((64, -64.0 + 32.0 * f64::EPSILON, 0.75, 0.5), [2_594_929_963_395_785.0; 2]),
+            ((1, -1.0 + 1e-12, 0.5, 0.0), [-500_011_061_104.751_4; 2]),
+            ((3, -5.0 - 1e-9, 0.5, 0.25), [4_218_749_646.735_964; 2]),
+            // where the binomial underflows and G overflows
+            ((2000, -3000.3, 1.5, 0.3), [f64::NEG_INFINITY; 2]),
+        ],
+    );
     assert_nan(|(n, p, q, x)| eval_gengegenbauer(n, p, q, x), &[(500.0, -1200.5, 1.0, f64::NAN)]);
 }
 

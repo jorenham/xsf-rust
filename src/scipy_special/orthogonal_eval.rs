@@ -482,7 +482,8 @@ fn series_loss<Z: sealed::OrthoPolyArg + Copy>(x: Z, n: f64) -> f64 {
     n * ((1.0 + xm1).acosh() - (0.5 * (xp1 + xm1)).acosh())
 }
 
-/// The degree that bounds the cost of `jacobi_hyp2f1_recurrence` and `gengegenbauer_monic`
+/// The degree that bounds the cost of `jacobi_hyp2f1_recurrence`, `gengegenbauer_monic` and the
+/// product for the normalization in `eval_gengegenbauer`
 const MAX_RECURRENCE_DEGREE: f64 = 1e5;
 
 /// A relative error of the starting values of `jacobi_hyp2f1_recurrence` that nearly solves the
@@ -2348,10 +2349,19 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: PolyArg<N>>(
 ) -> Z::Output {
     let nf: f64 = n.into();
     let top = 2.0 * nf + p - 1.0;
-    // Unlike in xsf, use the polynomial binomial for a negative integer top and integer n >= 0,
-    // unless it overflows.
-    let norm = crate::binom(top, nf);
-    let norm = if norm.is_finite() {
+    let s = nf + p;
+    let norm = if (-nf..1.0).contains(&s) && nf.fract() == 0.0 && nf <= MAX_RECURRENCE_DEGREE {
+        // Unlike in xsf, the product (s)_n / n!, as rounding 2n + p - 1 loses the digits of a
+        // factor s + k near 0, unless the product isn't normal.
+        (0..nf as u32)
+            .map(f64::from)
+            .fold(1.0, |r, k| r * (s + k) / (k + 1.0))
+    } else {
+        // Unlike in xsf, use the polynomial binomial for a negative integer top and integer n >= 0,
+        // unless it overflows.
+        crate::binom(top, nf)
+    };
+    let norm = if norm.is_normal() {
         norm
     } else {
         xsf_binom(top, nf)
