@@ -1959,7 +1959,10 @@ fn cchg_series_dd(a: f64, b: f64, z: C64, r: f64, previous: C64) -> (C64, f64) {
     let re = (sum_re / b) * a + 1.0;
     let im = ((sum_im * z.im) / b) * a;
     let err_re = (CCHG_DD_ROUNDOFF * err_re + majorant) / b * a;
-    let err_im = ((CCHG_DD_ROUNDOFF * err_im + (n + 2.0) * majorant) / r) / b * a * z.im.abs();
+    // B_n also bounds |c_n z^n|, and multiplying by z amplifies a propagated error by r, so err_re
+    // also estimates the normwise error, which caps the imaginary one.
+    let err_im =
+        (((CCHG_DD_ROUNDOFF * err_im + (n + 2.0) * majorant) / r) / b * a * z.im.abs()).min(err_re);
     // In a cancelling component accept the series if its estimated error is less than half
     // the difference from the asymptotic expansion (as in the recurrence check in cchg).
     let best = |value: Dd, err: f64, old: f64| {
