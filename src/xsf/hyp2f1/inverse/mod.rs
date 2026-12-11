@@ -296,7 +296,7 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
 // 1 - z connection (DLMF 15.8.4) where |1 - z| < 1, and its Pfaff forms if the unpaired sum is
 // exhausted or continued. Keep an overflow.
 // On the cut lips, also check any sum, retrying the Pfaff forms as needed, part by part, and
-// take each part of the check with a smaller estimated error than an unretried sum's.
+// take each part of the check with a smaller estimated error than the sum's or its retry's.
 fn inverse_offset_check(
     params @ [a, b, c]: [f64; 3],
     z: C64,
