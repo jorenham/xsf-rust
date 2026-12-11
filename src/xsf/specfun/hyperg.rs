@@ -962,11 +962,9 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             error *= scale_norm;
             chg *= scale;
             // Unlike in xsf, retry failed or subnormally scaled reflections with Laguerre or,
-            // unless rounding b - a moves its factors, the scaled Kummer series.
+            // when `b - a` rounding is small enough, the scaled Kummer series.
             let lost = b > 0.0
-                && !(chg.is_finite()
-                    && scale_norm.is_normal()
-                    && chg.re.abs().max(chg.im.abs()).is_normal());
+                && !(chg.is_finite() && scale_norm.is_normal() && chg.linf_norm().is_normal());
             if lost
                 && laguerre_params
                 && !band
