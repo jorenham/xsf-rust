@@ -404,8 +404,8 @@ type CchgSum = (C64, f64);
 
 /// DLMF 13.7.3 for `U(h, b, -v)` up to the first term `t_n` that is zero or whose remainder
 /// bound is below `eps / 8`, and the sum's error bound, or zero at a pole of `Gamma(g)`. That
-/// `t_n` is added as well, for the smaller of the components. Without such a term, the sum up to
-/// the smallest term, as its error bound can still be negligible next to the other connection term.
+/// `t_n` is added as well, for the smaller of the components. Otherwise, if a remainder bound is
+/// available, the sum through the smallest term visited, with its error bound.
 fn cchg_partial_sum(g: Dd, h: Dd, v: C64, abs_w: f64, r: f64, b: f64, aq: f64) -> Option<CchgSum> {
     if is_nonpos_int(g.hi) {
         return (g.lo == 0.0).then_some((C64::ZERO, 0.0));
