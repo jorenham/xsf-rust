@@ -2007,7 +2007,7 @@ fn test_hyp1f1_complex_kummer_overflow() {
 
 #[test]
 fn test_hyp1f1_complex_large_b() {
-    // Arb; in xsf these are inf, inf - inf i, inf and NaN (jorenham/xsf-rust#3757)
+    // Arb references for jorenham/xsf-rust#3757
     xsref::assert_cases(
         hyp1f1_complex,
         1e-14,

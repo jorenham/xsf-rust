@@ -893,9 +893,9 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 // the first omitted terms, times `next r`
                 let omitted = (p1 * cr1).norm() * ((a + last) * (a - b + next)).abs()
                     + (p2 * cr2).norm() * ((b - a + last) * (next - a)).abs();
-                // Unlike in xsf, a nonfinite result (where p2 overflows) exceeds for b > 0.
-                let overflow = b > 0.0 && !chg.is_finite();
-                let exceeds = |bound: f64| overflow || !(omitted <= next * r * bound);
+                // Unlike in xsf, a nonfinite result exceeds every tolerance for b > 0.
+                let nonfinite = b > 0.0 && !chg.is_finite();
+                let exceeds = |bound: f64| nonfinite || !(omitted <= next * r * bound);
                 let dd_series =
                     original_a > 0.0 && original_a < b && b >= f64::MIN_POSITIVE / EPSILON_SQ;
                 // (`cchg_series_dd` takes at least 2r terms)
@@ -961,12 +961,12 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             let scale_norm = scale.norm();
             error *= scale_norm;
             chg *= scale;
-            // Unlike in xsf, for b > 0 retry a result that is not normal or that lost bits to a
-            // subnormal scale, with the Laguerre series, and like an inaccurate asymptotic
-            // expansion, with the series of e^z M(b - a, b, -z), unless b - a rounds to an
-            // integer <= 0 that it isn't, where that series ends early.
-            let lost = b > 0.0 && !(scale_norm.is_normal() && chg.l1_norm().is_normal());
-            let ends_early = is_nonpos_int(a0) && two_sum(b, -original_a).1 != 0.0;
+            // Unlike in xsf, retry failed or subnormally scaled reflections with Laguerre or,
+            // unless rounding b - a moves its factors, the scaled Kummer series.
+            let lost = b > 0.0
+                && !(chg.is_finite()
+                    && scale_norm.is_normal()
+                    && chg.re.abs().max(chg.im.abs()).is_normal());
             if lost
                 && laguerre_params
                 && !band
@@ -974,7 +974,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             {
                 return s;
             }
-            if (retry_half_plane || lost && !ends_early)
+            if (retry_half_plane || lost && rounding_ratio(Dd::new(b) - original_a) <= SQRT_EPSILON)
                 && let Some((s, _)) = hyp1f1_series::<false>(a0, b, z, C64::cis(-z.im), -z.re, None)
                     .filter(|&series| cchg_series_replaces(chg, series))
             {
