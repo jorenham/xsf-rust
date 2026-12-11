@@ -193,4 +193,17 @@ fn large_tail_and_size_transitions() {
         &[((20_011, 1024, 0.005), 3.843_716_214_717_694e-20)],
     );
     xsref::assert_cases(two_sample_sf, 5e-4, &[((20_011, 1024, 0.25), 4.259_693_018_894_027e-54)]);
+
+    // Path counts where the approximate tails are blended with the central estimate, which
+    // alone is off by 5.2e-4 (SF) and 2.1e-3 (CDF).
+    xsref::assert_cases(
+        two_sample_sf,
+        5e-4,
+        &[((151_202, 270_658, 0.007_594), 2.747_834_352_910_163_3e-5)],
+    );
+    xsref::assert_cases(
+        two_sample_cdf,
+        2e-4,
+        &[((106_426, 234_151, 0.0016), 0.008_161_988_957_341_194)],
+    );
 }

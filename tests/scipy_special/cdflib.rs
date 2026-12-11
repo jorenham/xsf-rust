@@ -428,6 +428,20 @@ fn test_chndtri_chndtridf_chndtrinc() {
     );
     let df = 2.0_f64.powi(89);
     assert!(xsf::chndtrinc(df + 2.0_f64.powi(47), df, 0.999_968_328_758_166_7).is_finite());
+    // Arb, by Newton steps on the Poisson mixture of gamma CDFs. These reach the nonpositive
+    // seed, the rounded CDF tie, the missing bracket and the bracketed fallback of the Newton
+    // refinement, and the downward part of the upper-tail Poisson sum.
+    xsref::assert_cases(
+        chndtri,
+        1e-13,
+        &[
+            ((0.15, 1.5, 1.5), 0.388_596_396_184_094_6),
+            ((0.7, 0.7, 0.03), 0.682_129_707_398_527_6),
+            ((0.35, 1.5, 0.1), 0.542_501_667_760_357_1),
+            ((0.65, 0.7, 0.001), 0.503_314_371_706_498_6),
+            ((0.9999, 500.0, 10.0), 638.737_343_747_103_1),
+        ],
+    );
     // `test_chndtrix_gh2158`, from R
     xsref::assert_cases(chndtri, 1e-10, &[((0.999_999, 2.0, 1.0 + 1e-6), 35.257_285_899_505_4)]);
     // a root far below 1e-100, with `d ln(x) / d ln(p) = 2 / df ~ 500`; from Arb
