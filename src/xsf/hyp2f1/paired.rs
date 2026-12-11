@@ -8,27 +8,28 @@ use super::{C64, Cancelled, Estimate, HYP2F1_MAXITER, SERIES_ROUNDOFF};
 use crate::digamma;
 
 /// `ln |Gamma(x + h)| - ln |Gamma(x)|` and an estimated bound of its absolute error, or NaN if
-/// `x < -HYP2F1_MAXITER`, and whether `Gamma(x + h) / Gamma(x)` is negative
+/// `x < -HYP2F1_MAXITER`, and the number of poles between x and x + h
 //
-// Unlike in xsf, only the integer shifts retain the precision of x.
+// Unlike in xsf, only the integer shifts retain the precision of x, and they count the poles
+// they cross, whose parity is the sign of the ratio.
 // Gamma(x + 1) = x Gamma(x) (DLMF 5.5.1) moves x to at least max(1, 128 |h|), where
 // three-point Gauss quadrature errs by less than 4.2e-4 (h/x)^6 |h| < 1e-16 |h|.
 pub(super) fn digamma_integral<T: Copy + Into<f64> + Add<f64, Output = T>>(
     mut x: T,
     h: f64,
-) -> (Estimate<f64>, bool) {
+) -> (Estimate<f64>, u32) {
     if x.into() < -(HYP2F1_MAXITER as f64) {
         let nan = Estimate {
             value: f64::NAN,
             error: f64::NAN,
         };
-        return (nan, false);
+        return (nan, 0);
     }
-    let (mut integral, mut error, mut negative) = (0.0, 0.0, false);
+    let (mut integral, mut error, mut poles) = (0.0, 0.0, 0);
     while x.into() < (128.0 * h.abs()).max(1.0) {
         let y = h / x.into();
         let (term, crossed) = ln_abs_1p(y);
-        negative ^= crossed;
+        poles += u32::from(crossed);
         integral -= term;
         // (with the rounding of y, which ln_1p amplifies near -1)
         error += term.abs() + (y / (1.0 + y)).abs();
@@ -44,7 +45,7 @@ pub(super) fn digamma_integral<T: Copy + Into<f64> + Add<f64, Output = T>>(
         value: integral + quadrature,
         error,
     };
-    (value, negative)
+    (value, poles)
 }
 
 // ln |1 + y|, and whether y < -1 crosses a pole
@@ -56,17 +57,18 @@ fn ln_abs_1p(y: f64) -> (f64, bool) {
     }
 }
 
-// log |Γ(1+m+d) Γ(p) Γ(q) / (m! Γ(1-d) Γ(p+d) Γ(q+d))|, and whether the ratio is negative.
+// log |Γ(1+m+d) Γ(p) Γ(q) / (m! Γ(1-d) Γ(p+d) Γ(q+d))|, and the number of poles crossed by
+// p + d and q + d.
 pub(super) fn paired_log_ratio<T: Copy + Into<f64> + Add<f64, Output = T>>(
     m: f64,
     d: f64,
     p: T,
     q: T,
-) -> (Estimate<f64>, bool) {
+) -> (Estimate<f64>, u32) {
     let (ln_m, _) = digamma_integral(m + 1.0, d);
-    let [(ln_p, p_negative), (ln_q, q_negative)] = [p, q].map(|x| digamma_integral(x, d));
+    let [(ln_p, p_poles), (ln_q, q_poles)] = [p, q].map(|x| digamma_integral(x, d));
     let ratio = ln_m - Estimate::from_relative(crate::lgam1p(-d), f64::EPSILON) - ln_p - ln_q;
-    (ratio, p_negative != q_negative)
+    (ratio, p_poles + q_poles)
 }
 
 pub(super) struct TailBound {
@@ -75,19 +77,19 @@ pub(super) struct TailBound {
 }
 
 /// `prefactor` times the sum of w^k B_k (s e^x - 1) over k, with
-/// x = log_ratio() + log |A_k / B_k| - log_power, s the sign of A_k / B_k times that of the
-/// ratio from `log_ratio()`, A_k = (a)_k (b)_k / ((1-offset)_k (1+m)_k) and
+/// x = log_ratio() + log |A_k / B_k| - log_power, s the sign of A_k / B_k times (-1)^n for the
+/// n poles counted by `log_ratio()`, A_k = (a)_k (b)_k / ((1-offset)_k (1+m)_k) and
 /// B_k = (a+offset)_k (b+offset)_k / (k! (1+m+offset)_k),
 /// its estimated cancellation as in `series_eval_cancellation`, and an estimated bound of its
 /// absolute error given the relative error of the prefactor and the error of `log_ratio()`.
-/// The cap bounds both omitted tails from the specified index. Unless `signed`, a negative
-/// ratio A_k / B_k gives None.
+/// The cap bounds both omitted tails from the specified index. Unless `signed`, a pole crossed
+/// in `log_ratio()` or in A_k / B_k gives None, and otherwise a nonfinite bound does.
 pub(super) fn hyp2f1_paired<T: Copy + Into<f64> + Add<f64, Output = T> + Add<Output = T>>(
     (a, b): (T, T),
     m: f64,
     offset: T,
     w: C64,
-    log_ratio: impl FnOnce() -> (Estimate<f64>, bool),
+    log_ratio: impl FnOnce() -> (Estimate<f64>, u32),
     log_power: C64,
     (prefactor, prefactor_error): (C64, f64),
     bound: Option<&TailBound>,
@@ -101,8 +103,9 @@ pub(super) fn hyp2f1_paired<T: Copy + Into<f64> + Add<f64, Output = T> + Add<Out
         return None;
     }
     // (only then, as its digamma integrals can be slow)
-    let (initial, mut negative) =
-        Some(log_ratio()).filter(|(x, negative)| x.value.is_finite() && (signed || !negative))?;
+    let (initial, poles) =
+        Some(log_ratio()).filter(|&(x, poles)| x.value.is_finite() && (signed || poles == 0))?;
+    let mut negative = poles % 2 == 1;
     let mut log_ratio = initial.value;
     // The error of the exponents, the sum of those of the terms, and the last term and ratio
     let mut log_error = initial.error + f64::EPSILON * log_power.norm();
@@ -159,8 +162,9 @@ pub(super) fn hyp2f1_paired<T: Copy + Into<f64> + Add<f64, Output = T> + Add<Out
     let abs_sum = series.cancellation * series.value.norm();
     let error = f64::EPSILON * abs_sum + error + geometric_tail(last, ratio);
     let error = prefactor.norm() * error + prefactor_error * value.norm();
-    // (a y rounded to -1 leaves a nonfinite bound)
-    (accurate && value.is_finite() && error.is_finite()).then_some(Bounded {
+    // Unlike in xsf, reject a nonfinite bound, as left by a y rounded to -1.
+    let bounded = error.is_finite() || !signed;
+    (accurate && value.is_finite() && bounded).then_some(Bounded {
         series: Cancelled { value, ..series },
         error,
     })

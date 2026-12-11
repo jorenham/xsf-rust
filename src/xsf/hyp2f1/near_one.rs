@@ -293,15 +293,16 @@ pub(super) fn small_balance(a: f64, b: f64, c: f64) -> Option<f64> {
 // The k-th terms of the two series, whose poles in the balance d cancel, are paired: with
 // A_k = Γ(a+k) Γ(b+k) / (Γ(a+d) Γ(b+d) k! Γ(1-d+k)) and
 // B_k = (a+d)_k (b+d)_k / (k! Γ(1+d+k)), it is -Γ(c) Γ(-d) / (Γ(a) Γ(b))
-// w^d / B_0 times the sum of B_k w^k expm1(log(A_k / B_k) - d log(w)), w = 1 - z.
+// w^d / B_0 times the sum of B_k w^k (s e^x - 1), with x = log |A_k / B_k| - d log(w), s the
+// sign of A_k / B_k and w = 1 - z.
 fn paired_connection(a: f64, b: f64, c: f64, d: f64, w: C64) -> Option<Bounded> {
     let log_power = w.ln() * d;
-    // log(A_0 / B_0)
+    // log |A_0 / B_0|, and the poles crossed by a + d and b + d
     let log_ratio = || {
-        let [(ln_a, a_negative), (ln_b, b_negative)] = [a, b].map(|x| digamma_integral(x, d));
+        let [(ln_a, a_poles), (ln_b, b_poles)] = [a, b].map(|x| digamma_integral(x, d));
         let [plus, minus] =
             [d, -d].map(|x| Estimate::from_relative(crate::lgam1p(x), f64::EPSILON));
-        (plus - minus - ln_a - ln_b, a_negative != b_negative)
+        (plus - minus - ln_a - ln_b, a_poles + b_poles)
     };
     let (gamma, gamma_error) = four_gammas_estimate(c, -d, a, b);
     let prefactor = log_power.exp() * -gamma;
