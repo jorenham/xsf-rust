@@ -46,6 +46,8 @@ const CCHG_TINY_Z: f64 = f64::MIN_POSITIVE * MAX_TERMS as f64;
 // Cap work on the Taylor, Laguerre and pole-polynomial trials, and the entry to the double-double
 // series trial.
 const CCHG_TRIAL_TERMS: i32 = 500;
+// Cap the terms of the double-double series in `cchg`; the cap keeps every sampled fix.
+const CCHG_DD_SERIES_TERMS: i32 = 4096;
 const CCHG_CANCELLATION_BITS: i32 = 7;
 const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
 
@@ -1002,7 +1004,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             // Unlike in xsf, use that series if the result disagrees with it or is nonfinite.
             if let Some((s, err)) = unreflected.filter(|&series| cchg_series_replaces(chg, series))
             {
-                (a, z, reflected, chg, error) = (original_a, original_z, false, s, err);
+                (a, z, reflected, chg, error, ended) =
+                    (original_a, original_z, false, s, err, true);
                 cancellation = err / (f64::EPSILON * s.l1_norm());
             }
         } else if retry_half_plane
@@ -1034,6 +1037,36 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                     [steps, steps - 1.0].map(|k| cchg(original_a + sign * k, b, original_z));
                 let s = cchg_forward_a(c - steps + 1.0, b, -z, y0, y1, steps as i32);
                 if s.is_finite() && !((s - chg).norm() > 2.0 * error) {
+                    chg = s;
+                }
+            } else if !reflected
+                && cancellation.is_finite()
+                && (!ended || cancellation * f64::EPSILON.cbrt() > 1.0)
+                // It can only stop before the pole of `b < 0` or where `b + n >= |z|`.
+                && (b < 0.0 || b + f64::from(CCHG_DD_SERIES_TERMS) >= r)
+            {
+                // Unlike in xsf, otherwise sum the unreflected series in double-double if the
+                // selected series doesn't end or loses over a third of the digits, unless its
+                // term mass overflows or its sum is 0 or NaN, and use it as for
+                // `cchg_series_replaces`.
+                let next_term =
+                    |t: ComplexDd, n| t.scale(kummer_ratio_dd(a, b, n)).mul_components(z.re, z.im);
+                let one = ComplexDd(Dd::ONE, Dd::ZERO);
+                let sum = hyp1f1_sum_impl::<_, false, false>(
+                    a,
+                    b,
+                    r,
+                    next_term,
+                    one,
+                    0.0,
+                    None,
+                    CCHG_DD_SERIES_TERMS,
+                );
+                if let Some((s, _)) = sum
+                    .ok()
+                    .map(|(s, err)| (s.to_c64(), err + s.0.lo.hypot(s.1.lo)))
+                    .filter(|&series| series.0.is_finite() && cchg_series_replaces(chg, series))
+                {
                     chg = s;
                 }
             }
@@ -1104,6 +1137,12 @@ fn cchg_series_replaces(chg: C64, (sum, err): (C64, f64)) -> bool {
         let mag = sum.linf_norm();
         err < mag.min(f64::MAX - mag)
     }
+}
+
+/// The ratio `(a + n) / ((b + n) (n + 1))` of the coefficients of `z^(n + 1)` and `z^n` in DLMF
+/// 13.2.2
+fn kummer_ratio_dd(a: f64, b: f64, n: f64) -> Dd {
+    (Dd::new(a) + n) / ((Dd::new(b) + n) * (n + 1.0))
 }
 
 /// `M(a + n - 1, b, z)` from `y0 = M(a - 1, b, z)` and `y1 = M(a, b, z)` by DLMF 13.3.1
@@ -1789,6 +1828,32 @@ impl Term for Dd {
     }
 }
 
+impl Mul<f64> for ComplexDd {
+    type Output = Self;
+
+    fn mul(self, rhs: f64) -> Self {
+        self.scale(rhs)
+    }
+}
+
+impl Term for ComplexDd {
+    const EPS: f64 = EPSILON_SQ;
+    fn norm(self) -> f64 {
+        Term::norm(self.0).hypot(Term::norm(self.1))
+    }
+    fn surely_unconverged(self, term_norm: f64) -> bool {
+        // as for `C64`
+        term_norm > Self::EPS * (2.0 * self.to_c64().linf_norm())
+    }
+    fn add_to(self, sum: &mut Self, _: &mut Self) {
+        *sum = *sum + self;
+    }
+    fn keeps_sum(self, _: Self, rest: f64) -> bool {
+        // as for `Dd`, per component
+        self.0.keeps_sum(Dd::ZERO, rest) && self.1.keeps_sum(Dd::ZERO, rest)
+    }
+}
+
 /// `M(a, b, z)` for `0 < a < b` and `Re z < 0` from `asymptotic ≈ M(b - a, b, -z)` with an error
 /// estimate, replacing each component of `asymptotic e^z` by the Taylor expansion about `Re z`
 /// where the two differ by more than twice its error estimate. `None` if the expansion does not
@@ -1880,7 +1945,7 @@ fn cchg_series_dd(a: f64, b: f64, z: C64, r: f64, previous: C64) -> (C64, f64) {
     let (mut err_re, mut err_im) = (r, r);
     let mut n = 1.0;
     while n <= 2.0 * r || majorant > EPSILON_SQ {
-        let ratio = (Dd::new(a) + n) / ((Dd::new(b) + n) * (n + 1.0));
+        let ratio = kummer_ratio_dd(a, b, n);
         (re, im) = ((re * z.re - im * y2) * ratio, (re + im * z.re) * ratio);
         sum_re = sum_re + re;
         sum_im = sum_im + im;
@@ -1981,7 +2046,10 @@ fn hyp1f1_sum<T: Term, const NEG_B_TRIAL: bool>(
     log_scale: f64,
     degree: Option<i32>,
 ) -> Option<(T, f64)> {
-    hyp1f1_sum_impl::<T, NEG_B_TRIAL, false>(a, b, abs_z, next_term, scale, log_scale, degree).ok()
+    hyp1f1_sum_impl::<T, NEG_B_TRIAL, false>(
+        a, b, abs_z, next_term, scale, log_scale, degree, MAX_TERMS,
+    )
+    .ok()
 }
 
 /// Why a series sum has no result
@@ -2000,6 +2068,7 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
     scale: T,
     mut log_scale: f64,
     degree: Option<i32>,
+    max_terms: i32,
 ) -> Result<(T, f64), SumFailure> {
     const SCALE_THRESHOLD: f64 = 1e250;
     const MARGIN: f64 = pow2(-30);
@@ -2014,7 +2083,7 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
     let mut err = err_scale * t.norm();
     let mut undecided = false;
     let mut check_rest = !is_nonpos_int(a);
-    for n in 0..degree.unwrap_or(MAX_TERMS) {
+    for n in 0..degree.unwrap_or(max_terms) {
         let last = degree == Some(n + 1);
         let n = f64::from(n);
         let (mut tn, mut norm);
@@ -2413,7 +2482,16 @@ fn chgm_sum_dd<const CERTIFY: bool>(
             t * Dd { hi: q, lo }
         }
     };
-    hyp1f1_sum_impl::<_, false, CERTIFY>(a.hi, b.hi, x, next_term, Dd::ONE, x0.min(0.0), None)
+    hyp1f1_sum_impl::<_, false, CERTIFY>(
+        a.hi,
+        b.hi,
+        x,
+        next_term,
+        Dd::ONE,
+        x0.min(0.0),
+        None,
+        MAX_TERMS,
+    )
 }
 
 /// Dominant endpoint of M(a, b, x) for a < b and MAXLOG/2 < x <= MAXLOG.
@@ -4975,8 +5053,8 @@ fn chgus_near_1(x: f64, a: f64, e: f64, id: &mut i32) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::{
-        C64, Dd, MAXLOG, c64, cchg_im_taylor, cchg_series_dd, chgm_large_x_asymptotic,
-        chgm_neg_x_asymptotic, chgu, chguit, chgus,
+        C64, ComplexDd, Dd, MAXLOG, c64, cchg_im_taylor, cchg_series_dd, chgm_large_x_asymptotic,
+        chgm_neg_x_asymptotic, chgu, chguit, chgus, hyp1f1_sum, kummer_ratio_dd, pow2,
     };
 
     /// Whether the relative error is within the estimated digits
@@ -5001,6 +5079,22 @@ mod tests {
         // Arb at the binary64 inputs gives the rounded pair and its absolute error.
         assert_eq!(sum, c64(46.656_325_171_487_985, -63.180_244_119_473_22));
         assert!(error >= 3.273_943_587_982_61e-15, "{error:e}");
+    }
+
+    #[test]
+    fn test_hyp1f1_sum_complex_dd_rescaled() {
+        // Terms below 2^-900 are scaled up and back.
+        let (a, b, z) = (-2.5, 1.5, c64(3.0, 4.0));
+        let next_term =
+            |t: ComplexDd, n| t.scale(kummer_ratio_dd(a, b, n)).mul_components(z.re, z.im);
+        let sum = |scale| {
+            let scale = ComplexDd(Dd::new(scale), Dd::ZERO);
+            let (s, _) =
+                hyp1f1_sum::<_, false>(a, b, z.norm(), next_term, scale, 0.0, None).unwrap();
+            s.to_c64()
+        };
+        let tiny = pow2(-950);
+        assert_eq!(sum(tiny), sum(1.0) * tiny);
     }
 
     #[test]
