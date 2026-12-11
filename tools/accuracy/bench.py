@@ -40,6 +40,7 @@ from domain_diff import (
     BUDGET,
     CACHE,
     MIN_SECONDS,
+    PERFORMANCE,
     REPEATS,
     domain_seed,
     parse_seconds,
@@ -368,7 +369,6 @@ CPU_CORE_LIST: Final = Path("/sys/devices/cpu_core/cpus")
 # Fixed rather than in the temp directory, which can differ between sessions.
 BENCH_LOCK: Final = Path("/tmp/xsf-rust-bench.lock")
 NO_TURBO: Final = Path("/sys/devices/system/cpu/intel_pstate/no_turbo")
-REPORT: Final = accuracy.ROOT / "docs" / "performance.md"
 
 HEADER: Final = """\
 # Performance
@@ -978,8 +978,8 @@ def main() -> None:
     if opts.functions or opts.section is not None:
         print(md, end="")
     else:
-        REPORT.write_text(md, encoding="utf-8")
-        accuracy.log(f"wrote {REPORT}")
+        PERFORMANCE.write_text(md, encoding="utf-8")
+        accuracy.log(f"wrote {PERFORMANCE}")
 
 
 if __name__ == "__main__":

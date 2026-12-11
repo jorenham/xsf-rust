@@ -9,8 +9,8 @@ the sampling depends on, as some samplers are slow (e.g. those that compute by m
 `--affected`, changes to the root manifest, lockfile or build script, or to the dump's manifest,
 Rust sources or build script (or its own lockfile, in older revisions), select all specs. Changes
 under `src/` select the specs that depend on the changed files (see `affected.py`). `--shard K/N`
-takes the K-th of N parts of the selected specs with about as many domains each, with the same
-inputs per domain as the full selection.
+takes the K-th of N parts of the selected specs with about as much timing each, as estimated from
+the times per call in `docs/performance.md`, with the same inputs per domain as the full selection.
 
 Both revisions are evaluated with the dump programs of `fuzz_diff.py`. The references (as
 `fuzz_diff.ref`) of all inputs whose results differ and are of (a) or (b), and of a sample of at
@@ -85,6 +85,7 @@ import math
 import multiprocessing
 import os
 import random
+import re
 import subprocess
 import sys
 import time
@@ -133,6 +134,8 @@ SLOWDOWN: Final = 1.25
 PROGRESS_SECONDS: Final = 60.0
 CACHE: Final = accuracy.CACHE / "domain-diff"
 TSV: Final = accuracy.CACHE / "domain-diff.tsv"
+# the times per call that weigh the shards
+PERFORMANCE: Final = accuracy.ROOT / "docs" / "performance.md"
 COLUMNS: Final = (
     "function",
     "domain",
@@ -499,13 +502,44 @@ def domain_seed(seed: str, name: str, desc: str) -> int:
     return zlib.crc32(f"{seed}:{name}: {desc}".encode())
 
 
-def shards(chosen: list[specs.Spec], n: int) -> dict[str, int]:
-    """The shard of each spec, the one with the fewest domains so far, the largest first."""
-    loads = [0] * n
+def call_seconds(report: str) -> dict[str, list[float]]:
+    """The seconds per call of xsf-rust in each domain of each spec of a `performance.md`, with 0
+    where it has no time."""
+    out: dict[str, list[float]] = {}
+    col = 0
+    for line in report.splitlines():
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip("|"))]
+        if "xsf-rust (ns)" in cells:
+            col = cells.index("xsf-rust (ns)")
+        elif line.startswith("| `"):
+            ns = cells[col].strip("*").replace(",", "")
+            secs = float(ns) * 1e-9 if ns.replace(".", "").isdigit() else 0.0
+            out.setdefault(cells[0].strip("`"), []).append(secs)
+    return out
+
+
+def shards(
+    chosen: list[specs.Spec], n: int, points: int, report: str
+) -> dict[str, int]:
+    """The shard of each spec, the one with the least estimated timing so far, the slowest first.
+
+    A domain takes about a calibration run and `REPEATS` pairs of runs of its `points` calls, each
+    of at least `MIN_SECONDS`, within `BUDGET`.
+    """
+    calls = call_seconds(report)
+    cost = {
+        s.name: sum(
+            min(BUDGET, (1 + 2 * REPEATS) * max(MIN_SECONDS, points * t))
+            # (with the minimum runs for a domain without a time)
+            for t in (calls.get(s.name, []) + [0.0] * len(s.domains))[: len(s.domains)]
+        )
+        for s in chosen
+    }
+    loads = [0.0] * n
     owner: dict[str, int] = {}
-    for s in sorted(chosen, key=lambda s: (-len(s.domains), s.name)):
+    for s in sorted(chosen, key=lambda s: (-cost[s.name], s.name)):
         owner[s.name] = loads.index(min(loads))
-        loads[owner[s.name]] += len(s.domains)
+        loads[owner[s.name]] += cost[s.name]
     return owner
 
 
@@ -810,7 +844,7 @@ def main() -> None:
         type=shard,
         default=(1, 1),
         metavar="K/N",
-        help="take the K-th of N parts with about as many domains each",
+        help="take the K-th of N parts with about as much timing each",
     )
     ap.add_argument("--seed", default="0", help="the seed of the inputs")
     ap.add_argument(
@@ -833,11 +867,12 @@ def main() -> None:
             ap.error(f"--max-inputs is below {MIN_POINTS} inputs per domain")
         opts.points = min(opts.points, 1 << (each.bit_length() - 1))
     k, n = opts.shard
-    owner = shards(chosen, n)
-    chosen = [s for s in chosen if owner[s.name] == k - 1]
-    if not chosen:
-        print("no spec is in this shard")
-        sys.exit(0)
+    if n > 1:
+        owner = shards(chosen, n, opts.points, PERFORMANCE.read_text(encoding="utf-8"))
+        chosen = [s for s in chosen if owner[s.name] == k - 1]
+        if not chosen:
+            print("no spec is in this shard")
+            sys.exit(0)
     fuzz_diff.CACHE.mkdir(parents=True, exist_ok=True)
     CACHE.mkdir(parents=True, exist_ok=True)
     mp.mp.dps = specs.DPS

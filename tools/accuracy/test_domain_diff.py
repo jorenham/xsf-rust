@@ -110,9 +110,27 @@ class TestDomainDiff(unittest.TestCase):
 
     def test_shards_ignore_order(self) -> None:
         chosen = list(specs.BY_NAME.values())
+        report = domain_diff.PERFORMANCE.read_text(encoding="utf-8")
         self.assertEqual(
-            domain_diff.shards(chosen, 6), domain_diff.shards(chosen[::-1], 6)
+            domain_diff.shards(chosen, 6, domain_diff.MIN_POINTS, report),
+            domain_diff.shards(chosen[::-1], 6, domain_diff.MIN_POINTS, report),
         )
+
+    def test_shards_weigh_call_times(self) -> None:
+        # one domain at the budget outweighs the other specs, which take the minimum runs
+        slow, *rest = [s for s in specs.SPECS if len(s.domains) == 1][:4]
+        ns = domain_diff.BUDGET / domain_diff.MIN_POINTS * 1e9
+        report = "\n".join(
+            [
+                "| function | domain | inputs | xsf-rust (ns) | xsf (ns) |",
+                "| --- | --- | ---: | ---: | ---: |",
+                rf"| `{slow.name}` | \|q\| < 1 | 1 | **{ns:,.0f}** | 1 |",
+                *(f"| `{s.name}` | x | 1 | — | 1 |" for s in rest),
+            ]
+        )
+        self.assertEqual(domain_diff.call_seconds(report)[slow.name], [ns * 1e-9])
+        owner = domain_diff.shards([slow, *rest], 2, domain_diff.MIN_POINTS, report)
+        self.assertEqual([owner[s.name] for s in [slow, *rest]], [0, 1, 1, 1])
 
     def test_isolated_large_regression(self) -> None:
         outputs: dict[Path, list[fuzz_diff.Value]] = {}
