@@ -47,8 +47,31 @@ fn test_binom_large_n() {
             ((1e13, 0.059), 6.033_665_105_512_786),
         ],
     );
-    // Arb: 1.797_693_134_862_315_99e308, which rounds to inf
-    xsref::assert_cases(binom, 0.0, &[((1.776_229_249_145_602e280, 1.1), f64::INFINITY)]);
+    // both round to inf against Arb; for (1030, 515) binom_split rejects the overflow and
+    // the original quotient returns inf
+    xsref::assert_cases(
+        binom,
+        0.0,
+        &[((1.776_229_249_145_602e280, 1.1), f64::INFINITY), ((1030.0, 515.0), f64::INFINITY)],
+    );
+    // unlike in xsf, without the overflow of the integer k product or the underflow of
+    // B(1 + n - k, 1 + k) (Arb)
+    xsref::assert_cases(
+        binom,
+        1e-15,
+        &[
+            ((1.5e154, 2.0), 1.125_000_000_000_000_2e308),
+            ((1e18, 18.0), 1.561_920_696_858_622_4e308),
+            ((-1e103, 3.0), -1.666_666_666_666_666_8e308),
+            ((1e11, 31.0), 1.216_125_035_898_536_5e307),
+            ((1.5e11, 30.5), 5.048_863_037_486_241e307),
+            ((1e6, 67.0), 2.735_840_418_446_315e307),
+            ((1025.0, 512.0), 8.953_773_715_207_495e306),
+            ((1390.0, 1100.0), 3.833_449_543_679_743e307),
+            ((5e14, 5e14 - 22.0), 2.121_160_362_350_097_4e302),
+            ((4.1e15, 4.1e15 - 21.0), 1.445_829_492_904_363e308),
+        ],
+    );
 }
 
 #[test]
