@@ -885,13 +885,9 @@ trait Jacobi: sealed::OrthoPolyArg {
             if neg_int && shape >= -n {
                 return Self::ZERO;
             }
-            // (for an integer `beta < -n`, it is `binom(-beta - 1, n)`, which is symmetric in `n`
-            // and `m = -beta - 1 - n`, so with the shorter product)
-            let m = -(n + shape) - 1.0;
-            let k = if neg_int && m < n { m } else { n };
-            let sign = neg_one_pow(if z.re < 0.0 { k } else { n - k });
+            let sign = neg_one_pow(if z.re < 0.0 { n } else { 0.0 });
             // From<f64> keeps the real component's signed zero.
-            return Self::from(sign * jacobi_endpoint_binom(k, shape));
+            return Self::from(sign * jacobi_int_binom(n, shape));
         }
         // Unlike in xsf, use both local solutions near the left endpoint for fractional degrees.
         let t = self.as_f64().filter(|_| CONNECT).map(|x| x.midpoint(1.0));
@@ -929,21 +925,7 @@ trait Jacobi: sealed::OrthoPolyArg {
                 return if self.is_nan() { self } else { Self::ZERO };
             }
             let w = (self.clone() - 1.0) * 0.5;
-            // (one factor of the ratio and the power at a time, with the binary exponent split
-            // off, so the magnitude stays in range until the final scaling; P_{n-l}^{(l, β)}
-            // itself can still overflow for huge parameters)
-            let split = |p: Self| {
-                let e = frexp_f64(p.norm()).1;
-                (p.ldexp(-e), e)
-            };
-            let (p, e) = jacobi_endpoint_factors(n as i32, -a as i32, b).fold(
-                split(self.jacobi::<CONNECT>(n + a, -a, b)),
-                |(p, e), r| {
-                    let (p, k) = split(p * (w.clone() * r));
-                    (p, e + k)
-                },
-            );
-            return p.ldexp(e);
+            return Self::endpoint_power(self.jacobi::<CONNECT>(n + a, -a, b), w, n, -a, b);
         }
         // Unlike in xsf, where the binomial is NaN for an integer α < -n, use the checked product
         // of `jacobi_near_int_alpha` for real x (NaN, as in xsf, for complex x), and also near
@@ -1041,6 +1023,22 @@ trait Jacobi: sealed::OrthoPolyArg {
         } else {
             None
         }
+    }
+
+    /// `p w^l` times [`jacobi_endpoint_ratio`]`(n, l, c)`
+    fn endpoint_power(p: Self, w: Self, n: f64, l: f64, c: f64) -> Self {
+        // (one factor of the ratio and the power at a time, with the binary exponent split
+        // off, so the magnitude stays in range until the final scaling; `p` itself can still
+        // overflow for huge parameters)
+        let split = |p: Self| {
+            let e = frexp_f64(p.norm()).1;
+            (p.ldexp(-e), e)
+        };
+        let (p, e) = jacobi_endpoint_factors(n as i32, l as i32, c).fold(split(p), |(p, e), r| {
+            let (p, k) = split(p * (w.clone() * r));
+            (p, e + k)
+        });
+        p.ldexp(e)
     }
 }
 
@@ -1472,6 +1470,18 @@ fn jacobi_endpoint_binom(k: f64, b: f64) -> f64 {
             }
         }
         crate::binom(top, k).copysign(sign)
+    }
+}
+
+/// `binom(n + b, n)` by [`jacobi_endpoint_binom`]
+fn jacobi_int_binom(n: f64, b: f64) -> f64 {
+    // (for an integer `b < -n`, it is `binom(-b - 1, n)` up to sign, which is symmetric in `n`
+    // and `m = -b - 1 - n`, so with the shorter product)
+    let m = -(n + b) - 1.0;
+    if is_neg_int(b) && (0.0..n).contains(&m) {
+        neg_one_pow(n - m) * jacobi_endpoint_binom(m, b)
+    } else {
+        jacobi_endpoint_binom(n, b)
     }
 }
 
