@@ -46,9 +46,8 @@ const CCHG_TINY_Z: f64 = f64::MIN_POSITIVE * MAX_TERMS as f64;
 // Cap work on the Taylor, Laguerre and pole-polynomial trials, and the entry to the double-double
 // series trial.
 const CCHG_TRIAL_TERMS: i32 = 500;
-// Bound the work of the double-double series in `cchg`: its term ratio must be at most 1/2 by this
-// index (the sampled sums it fixes get there within about 3100 terms).
-const CCHG_DD_SERIES_TERMS: f64 = 4096.0;
+// Cap the terms of the double-double series in `cchg` (the sampled sums it fixes end within 3100).
+const CCHG_DD_SERIES_TERMS: i32 = 4096;
 const CCHG_CANCELLATION_BITS: i32 = 7;
 const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
 
@@ -1043,7 +1042,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             } else if !reflected
                 && cancellation.is_finite()
                 && (!ended || cancellation * f64::EPSILON.cbrt() > 1.0)
-                && term_ratio(a, b, r, CCHG_DD_SERIES_TERMS).is_some_and(|q| q.abs() <= 0.5)
+                // It can only stop before the pole of `b < 0` or where `b + n >= |z|`.
+                && (b < 0.0 || b + f64::from(CCHG_DD_SERIES_TERMS) >= r)
             {
                 // Unlike in xsf, otherwise sum the unreflected series in double-double if the
                 // selected series doesn't end or loses over a third of the digits, unless its
@@ -1052,7 +1052,18 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 let next_term =
                     |t: ComplexDd, n| t.scale(kummer_ratio_dd(a, b, n)).mul_components(z.re, z.im);
                 let one = ComplexDd(Dd::ONE, Dd::ZERO);
-                if let Some((s, _)) = hyp1f1_sum::<_, false>(a, b, r, next_term, one, 0.0, None)
+                let sum = hyp1f1_sum_impl::<_, false, false>(
+                    a,
+                    b,
+                    r,
+                    next_term,
+                    one,
+                    0.0,
+                    None,
+                    CCHG_DD_SERIES_TERMS,
+                );
+                if let Some((s, _)) = sum
+                    .ok()
                     .map(|(s, err)| (s.to_c64(), err + s.0.lo.hypot(s.1.lo)))
                     .filter(|&series| series.0.is_finite() && cchg_series_replaces(chg, series))
                 {
@@ -2035,7 +2046,10 @@ fn hyp1f1_sum<T: Term, const NEG_B_TRIAL: bool>(
     log_scale: f64,
     degree: Option<i32>,
 ) -> Option<(T, f64)> {
-    hyp1f1_sum_impl::<T, NEG_B_TRIAL, false>(a, b, abs_z, next_term, scale, log_scale, degree).ok()
+    hyp1f1_sum_impl::<T, NEG_B_TRIAL, false>(
+        a, b, abs_z, next_term, scale, log_scale, degree, MAX_TERMS,
+    )
+    .ok()
 }
 
 /// Why a series sum has no result
@@ -2054,6 +2068,7 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
     scale: T,
     mut log_scale: f64,
     degree: Option<i32>,
+    max_terms: i32,
 ) -> Result<(T, f64), SumFailure> {
     const SCALE_THRESHOLD: f64 = 1e250;
     const MARGIN: f64 = pow2(-30);
@@ -2068,7 +2083,7 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool, const CERTIFY: bool>(
     let mut err = err_scale * t.norm();
     let mut undecided = false;
     let mut check_rest = !is_nonpos_int(a);
-    for n in 0..degree.unwrap_or(MAX_TERMS) {
+    for n in 0..degree.unwrap_or(max_terms) {
         let last = degree == Some(n + 1);
         let n = f64::from(n);
         let (mut tn, mut norm);
@@ -2467,7 +2482,16 @@ fn chgm_sum_dd<const CERTIFY: bool>(
             t * Dd { hi: q, lo }
         }
     };
-    hyp1f1_sum_impl::<_, false, CERTIFY>(a.hi, b.hi, x, next_term, Dd::ONE, x0.min(0.0), None)
+    hyp1f1_sum_impl::<_, false, CERTIFY>(
+        a.hi,
+        b.hi,
+        x,
+        next_term,
+        Dd::ONE,
+        x0.min(0.0),
+        None,
+        MAX_TERMS,
+    )
 }
 
 /// Dominant endpoint of M(a, b, x) for a < b and MAXLOG/2 < x <= MAXLOG.
@@ -5065,11 +5089,12 @@ mod tests {
             |t: ComplexDd, n| t.scale(kummer_ratio_dd(a, b, n)).mul_components(z.re, z.im);
         let sum = |scale| {
             let scale = ComplexDd(Dd::new(scale), Dd::ZERO);
-            hyp1f1_sum::<_, false>(a, b, z.norm(), next_term, scale, 0.0, None)
-                .map(|s| s.0.to_c64())
+            let (s, _) =
+                hyp1f1_sum::<_, false>(a, b, z.norm(), next_term, scale, 0.0, None).unwrap();
+            s.to_c64()
         };
         let tiny = pow2(-950);
-        assert_eq!(sum(tiny), sum(1.0).map(|s| s * tiny));
+        assert_eq!(sum(tiny), sum(1.0) * tiny);
     }
 
     #[test]
