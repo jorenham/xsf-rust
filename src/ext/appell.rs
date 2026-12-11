@@ -32,7 +32,7 @@ const TAIL_FACTOR: f64 = HYP2F1_MAXITER as f64 / (f64::MANTISSA_DIGITS as f64 * 
 ///
 /// - Returns the real principal value for finite arguments with $x < 1$ and $y < 1$,
 ///   by analytic continuation outside the domain of convergence.
-/// - Returns NaN for nonpositive integer $c$, nonfinite inputs, or $x \ge 1$ or $y \ge 1$,
+/// - Returns `Some(NaN)` for nonpositive integer $c$, nonfinite inputs, or $x \ge 1$ or $y \ge 1$,
 ///   where the principal value can be complex or undefined.
 /// - Returns `None` if the evaluation fails numerically.
 ///
@@ -42,13 +42,20 @@ const TAIL_FACTOR: f64 = HYP2F1_MAXITER as f64 / (f64::MANTISSA_DIGITS as f64 * 
 /// - [`hyp2f1`]: Gauss' hypergeometric function
 #[must_use]
 pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> Option<f64> {
-    if ![a, b1, b2, c, x, y].into_iter().all(f64::is_finite)
-        || is_nonpos_int(c)
-        || x >= 1.0
-        || y >= 1.0
-    {
-        return Some(f64::NAN);
+    let defined = [a, b1, b2, c, x, y].into_iter().all(f64::is_finite)
+        && !is_nonpos_int(c)
+        && x < 1.0
+        && y < 1.0;
+    if defined {
+        // The principal value is real here, so NaN means failure.
+        appell_f1_defined(a, b1, b2, c, x, y).filter(|v| !v.is_nan())
+    } else {
+        Some(f64::NAN)
     }
+}
+
+/// F1 where its principal value is real.
+fn appell_f1_defined(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> Option<f64> {
     let orders = [(b1, x, b2, y), (b2, y, b1, x)];
     // Only one sum of DLMF 16.13.1 remains.
     // https://functions.wolfram.com/HypergeometricFunctions/AppellF1/03/03/0001/
@@ -114,8 +121,9 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> Option<f64
         } else {
             (Dd::new(a), [x, y].map(|v| Dd::ONE - v), 0.0)
         };
-        // F1 = exp(scale) R_{-p}(c-b1-b2,b1,b2; 1,u_1,u_2) (DLMF 19.16.9). Expand R about m by
-        // homogeneity (DLMF 19.16.11) and DLMF 19.19.2. The midpoint minimizes max |1-u_i/m|.
+        // F1 = exp(scale) R_{-p}(c-b1-b2,b1,b2; 1,u_1,u_2), continuing DLMF 19.16.9 analytically.
+        // Expand R about m by homogeneity (DLMF 19.16.11) and DLMF 19.19.2. The midpoint minimizes
+        // max |1-u_i/m|.
         let lo = u[0].hi.min(u[1].hi).min(1.0);
         let hi = u[0].hi.max(u[1].hi).max(1.0);
         let m = 0.5 * (hi + lo);
@@ -156,19 +164,19 @@ fn gauss_reduction(a: f64, b1: f64, b2: f64, c: f64, d: Dd, x: f64, y: f64) -> O
             None => p.mul_exp((d - b1) * ln_dd(Dd::ONE - z)),
         });
 
-    // Positive beta weights tolerate rounding z. Keep rejected polynomials out of the ordinary
-    // Gauss path unless they exceeded the degree cap.
+    // Positive beta weights tolerate rounding z. Otherwise keep rejected polynomials out of the
+    // ordinary Gauss path unless they exceed the recurrence cap at an exact quotient.
     let positive = b1 > 0.0 && b2 > 0.0;
     let quotient_is_exact = || {
         let (num, den) = exact_quotient(x, y);
         let (v, _, shift) = fixed::pair(z.hi, 0.0);
         num << shift == v * den
     };
-    let past_cap = |(n, _): (f64, Dd)| n > HYP2F1_RECUR_MAXITER && quotient_is_exact();
+    let exact_past_cap = |(n, _): (f64, Dd)| n > HYP2F1_RECUR_MAXITER && quotient_is_exact();
     if let Some(value) = poly.and_then(scaled) {
         Some(value)
     } else if z.is_finite()
-        && (positive || (z.lo == 0.0 && params.is_none_or(past_cap)))
+        && (positive || (z.lo == 0.0 && params.is_none_or(exact_past_cap)))
         && let Some(value) = Some(hyp2f1(a, b1, c, z.hi)).filter(|v| v.is_normal())
     {
         Some(mul_exp(value, -a * (-y).ln_1p()))
@@ -179,6 +187,7 @@ fn gauss_reduction(a: f64, b1: f64, b2: f64, c: f64, d: Dd, x: f64, y: f64) -> O
     }
 }
 
+/// The value and error of a Gauss sum within the recurrence tolerance.
 fn checked_gauss(s: Scaled) -> Option<(f64, f64)> {
     let (value, err) = s.to_f64();
     (err <= HYP2F1_RECUR_TOL).then_some((value, err))
@@ -247,7 +256,7 @@ fn log_gauss_bound(b: f64, d: f64, y: f64) -> f64 {
     }
 }
 
-/// Sum (a)_N/(c)_N T_N(b,z) (DLMF 19.19.1) by total degree N, where T_N = [t^N]P for
+/// Sum (a)_N/(c)_N T_N(b,z) (DLMF 19.19.2) by total degree N, where T_N = [t^N]P (DLMF 19.19.1) for
 /// P(t) = product (1-z_i t)^(-b_i). Logarithmic differentiation gives
 /// N T_N = sum_i [t^N] b_i z_i t P/(1-z_i t). Scale each summand h_i by (a)_N/(c)_N. Only the
 /// single-variable expansion has an extra Gauss factor.

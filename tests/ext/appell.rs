@@ -1,6 +1,7 @@
 #[test]
 fn appell_f1() {
     let f = |(a, b1, b2, c, x, y)| xsf::appell_f1(a, b1, b2, c, x, y).unwrap();
+    assert_eq!(xsf::appell_f1(1.0, 1e308, -1e308, 1.0, -9.0, -8.0), None);
     let y = -2.0_f64.powi(-20);
     let x = y - (1.0 - y) * 2.0_f64.powi(-22);
     let huge = -2.0_f64.powi(1023);
