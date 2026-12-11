@@ -1,10 +1,15 @@
+import contextlib
+import io
 import math
 import signal
 import subprocess
+import sys
+import tempfile
 import time
 import unittest
 from argparse import Namespace
 from collections.abc import Callable
+from itertools import chain, repeat
 from multiprocessing.pool import ThreadPool
 from pathlib import Path
 from types import FrameType
@@ -131,6 +136,78 @@ class TestDomainDiff(unittest.TestCase):
         self.assertEqual(domain_diff.call_seconds(report)[slow.name], [ns * 1e-9])
         owner = domain_diff.shards([slow, *rest], 2, domain_diff.MIN_POINTS, report)
         self.assertEqual([owner[s.name] for s in [slow, *rest]], [0, 1, 1, 1])
+
+    def test_slowdown_needs_rerun(self) -> None:
+        # (slower, unconfirmed) for a rerun below the threshold, above it, and without a ratio
+        for rerun, cell, expected in [
+            ([1.0, 1.02], "1.02x", (False, False)),
+            ([1.0, 1.4], "1.40x SLOW", (True, False)),
+            (None, "-", (False, True)),
+        ]:
+            out = io.StringIO()
+            with (
+                mock.patch.object(
+                    domain_diff, "seconds", return_value=rerun
+                ) as seconds,
+                contextlib.redirect_stdout(out),
+            ):
+                result = domain_diff.rerun_slow([("f", "x", [])], [], 4)
+            self.assertEqual(result, expected)
+            self.assertEqual(out.getvalue(), f"| f | x (rerun) | - | {cell} |\n")
+            # the timing ends with the budget of the reruns
+            until = seconds.call_args.args[2]
+            self.assertLessEqual(until, time.monotonic() + domain_diff.RERUN_BUDGET)
+        # no rerun starts after the budget
+        with (
+            mock.patch.object(domain_diff, "RERUN_BUDGET", 0),
+            mock.patch.object(domain_diff, "seconds") as seconds,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            result = domain_diff.rerun_slow([("f", "x", [])], [], 4)
+        self.assertEqual(result, (False, True))
+        seconds.assert_not_called()
+
+    def test_unconfirmed_slowdown_precedes_slow(self) -> None:
+        # in the first spec, one rerun is slower and the other has no ratio
+        spec = specs.SPECS[0]
+        slow = domain_diff.Comparison([], [], False, False, [("a", []), ("b", [])])
+        fast = domain_diff.Comparison([], [], False, False, [])
+
+        def pool(n: int, **_: object) -> ThreadPool:
+            return ThreadPool(n)
+
+        out = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(
+                sys,
+                "argv",
+                ["domain_diff.py", "--only", spec.name, "--phase", "timing"],
+            ),
+            mock.patch.object(domain_diff.multiprocessing, "Pool", pool),
+            mock.patch.object(domain_diff, "sample", return_value=[]),
+            mock.patch.object(domain_diff.fuzz_diff, "program", return_value=BASE),
+            mock.patch.object(domain_diff.fuzz_diff, "CACHE", Path(tmp)),
+            mock.patch.object(domain_diff, "CACHE", Path(tmp)),
+            mock.patch.object(domain_diff, "TSV", Path(tmp, "tsv")),
+            mock.patch.object(
+                domain_diff, "compare", side_effect=chain([slow], repeat(fast))
+            ),
+            mock.patch.object(domain_diff, "seconds", side_effect=[[1.0, 1.4], None]),
+            contextlib.redirect_stdout(out),
+            self.assertRaises(SystemExit) as exit,
+        ):
+            domain_diff.main()
+        self.assertEqual(exit.exception.code, 4)
+        self.assertEqual(out.getvalue().splitlines()[-1], "UNCONFIRMED")
+
+    def test_round_seconds_until(self) -> None:
+        # a deadline before the budget ends the timing
+        with mock.patch.object(
+            domain_diff, "timed_seconds", side_effect=subprocess.TimeoutExpired("", 0)
+        ) as timed:
+            domain_diff.round_seconds([["a"]], "", until=time.monotonic() + 1)
+        self.assertLess(timed.call_args.args[2], time.monotonic() + 1)
 
     def test_isolated_large_regression(self) -> None:
         outputs: dict[Path, list[fuzz_diff.Value]] = {}
