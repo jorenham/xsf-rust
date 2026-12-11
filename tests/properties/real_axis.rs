@@ -1,5 +1,8 @@
 //! Complex overloads on the real axis, e.g. Re gamma(x + 0i) = gamma(x) and Im gamma(x + 0i) = 0
 
+// exact inputs, e.g. x = -1
+#![allow(clippy::float_cmp)]
+
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use num_complex::{Complex64, c64};
@@ -59,6 +62,24 @@ fn close<R: AsRef<[f64]>, C: AsRef<[Complex64]>>(
     Ok(())
 }
 
+/// Allows an early return for fixed-size arrays when no real magnitude lies in `SIZES`.
+/// Variable-length outputs still reach `close` so it can check their lengths.
+trait Unchecked {
+    fn unchecked(&self) -> bool {
+        false
+    }
+}
+
+impl<const N: usize> Unchecked for [f64; N] {
+    fn unchecked(&self) -> bool {
+        !self.iter().any(|r| SIZES.contains(&r.abs()))
+    }
+}
+
+impl Unchecked for Vec<f64> {}
+
+impl Unchecked for xsf::LegendreTable<f64> {}
+
 /// `property!(close, ...)` that evaluates `$call` with `$z(t)` as `t`, as `t + 0i`, and as `t`
 /// scaled by `1 -+ STEP`, skips (rather than rejects) the inputs where `$skip` holds, and allows
 /// the imaginary parts `Im::$im` where `$allowed` holds, or else none
@@ -75,13 +96,17 @@ macro_rules! real_axis {
                 let $z = |t: f64| t * scale;
                 $call
             };
+            let values = real(1.0);
+            if values.unchecked() {
+                return Ok(());
+            }
             let complex = {
                 let $z = |t: f64| c64(t, 0.0);
                 $call
             };
             let im = Im::Zero;
             $(let im = if $allowed { Im::$im } else { im };)?
-            (real(1.0), complex, real(1.0 - STEP), real(1.0 + STEP), im)
+            (values, complex, real(1.0 - STEP), real(1.0 + STEP), im)
         });
     };
 }
@@ -106,14 +131,7 @@ const AMOS_TINY: f64 = 1e3 * f64::MIN_POSITIVE / f64::EPSILON;
 const AMOS_HUGE: f64 = 1e-3 / (2.0 * f64::MIN_POSITIVE);
 
 real_axis!(airy(x) => |z| xsf::airy(z(x)));
-
-// Past the limit `x = AMOS_MAX^(2/3)` of AMOS, all values are NaN, and past the loss of
-// significance flagged by AMOS at `x = (i32::MAX / 2)^(1/3)`, the complex Bi and Bi' lose digits
-// (#3617). The negative axis does not use AMOS.
-real_axis!(airy_scaled(x) unless x > AMOS_MAX.powf(2.0 / 3.0) => |z| {
-    let bi_loses_digits = x > f64::from(i32::MAX / 2).cbrt();
-    hide(xsf::airy_scaled(z(x)), |i| i >= 2 && bi_loses_digits)
-});
+real_axis!(airy_scaled(x) => |z| xsf::airy_scaled(z(x)));
 
 real_axis!(gamma(x) => |z| [xsf::gamma(z(x))]);
 real_axis!(loggamma(x) => |z| [xsf::loggamma(z(x))]);
@@ -138,14 +156,14 @@ real_axis!(xlog1py(x, y) => |z| [xsf::xlog1py(z(x), z(y))]);
 real_axis!(sinpi(x) => |z| [xsf::sinpi(z(x))]);
 real_axis!(cospi(x) => |z| [xsf::cospi(z(x))]);
 
-/// The complex `fresnel` rounds the phase `pi x^2 / 2` three times by `EPSILON / 2`, which moves
-/// `C` and `S` near 1/2 by up to `1.5 |x| EPSILON` relative, so the error can exceed `TOL` from
-/// `|x| = TOL / EPSILON` until even an arbitrary phase changes the asymptotic correction, below
-/// `1 / (pi |x|)`, by at most `TOL / 2`, and is NaN once the phase overflows (#3616)
+/// Within an ulp of `x`, `C` and `S` near 1/2 change by up to `1.5 |x| EPSILON` relative
+/// (exceeding `TOL` from `|x| = TOL / EPSILON` until an arbitrary phase changes the asymptotic
+/// correction by at most `TOL / 2`), and the complex `fresnel` is NaN
+/// once `pi x / 2` overflows (#3756)
 fn known_fresnel(x: f64) -> bool {
     let (real, complex) = (xsf::fresnel(x), xsf::fresnel(c64(x, 0.0)));
     let x = x.abs();
-    if x > (f64::MAX / FRAC_PI_2).sqrt() {
+    if x > f64::MAX / FRAC_PI_2 {
         return complex.0.is_nan() && complex.1.is_nan();
     }
     // An arbitrary phase moves the asymptotic correction by at most `2 / (pi |x|)`.
@@ -340,6 +358,25 @@ real_axis!(
 
 real_axis!(legendre_p(n in 0..200_i32, x) => |z| [xsf::legendre_p(n, z(x))]);
 real_axis!(legendre_p_all(n in 0..200_usize, x) => |z| xsf::legendre_p_all(n, z(x)));
+// At x = -1, the real overload returns the 1e300 sentinel while the complex one is infinite or NaN,
+// as in SciPy; within 4 ulp outside +-1, the complex derivatives Q'_k lose about k^2 EPSILON
+// relative, which exceeds `TOL` from about k = sqrt(TOL / EPSILON), a conservative cutoff.
+real_axis!(legendre_q_all(n in 0..200_usize, x) unless x == -1.0 => |z| {
+    let (q, mut dq) = xsf::legendre_q_all(n, z(x));
+    let ax = x.abs();
+    if ax > 1.0 && ax - 1.0 <= 4.0 * f64::EPSILON {
+        let k = (TOL / f64::EPSILON).sqrt() as usize;
+        dq.iter_mut().skip(k).for_each(|d| *d = z(f64::NAN));
+    }
+    [q, dq].concat()
+});
+// When `|sin x|^|m|` underflows to subnormals, the unscaled complex diagonal seed loses digits or
+// flushes to zero (#3631).
+real_axis!(
+    sph_legendre_p(n in 0..200_i32, m in -200..200_i32, x)
+        unless x.sin().abs().log2() * f64::from(m.unsigned_abs()) < f64::from(f64::MIN_EXP)
+        => |z| [xsf::sph_legendre_p(n, m, z(x))]
+);
 real_axis!(
     sph_legendre_p_all(n in 0..50_usize, m in 0..50_usize, x)
         => |z| xsf::sph_legendre_p_all(n, m, z(x))
@@ -365,3 +402,37 @@ real_axis!(assoc_legendre_q_all(n in 0..50_usize, m in 0..50_usize, x) => |z| {
     let (q, dq) = xsf::assoc_legendre_q_all(n, m, z(x));
     [q.as_ref(), dq.as_ref()].concat()
 });
+
+// For tiny negative `n` at `x = -inf`, the real overload returns 1 while the complex one returns
+// NaN, as in SciPy.
+real_axis!(
+    eval_laguerre(n in moderate(), x) unless n < 0.0 && x == f64::NEG_INFINITY
+        => |z| [xsf::eval_laguerre(n, z(x))]
+);
+/// The power-series radius about `x = 0` of the integer-degree `eval_legendre`
+const LEGENDRE_SERIES_RADIUS: f64 = 1e-5;
+
+/// Near the zero `x = 0` of the odd degrees `max(n, -n - 1)`, the overloads lose digits past `TOL`
+/// outside the power series of the integer degrees (#3759), and at non-integer degrees within
+/// 1000 ulp of 1 (#3619)
+fn known_legendre(n: f64, x: f64) -> bool {
+    let (degree, x) = (n.max(-n - 1.0), x.abs());
+    let odd = degree.rem_euclid(2.0) == 1.0 && x >= LEGENDRE_SERIES_RADIUS;
+    let near_one = degree.fract() != 0.0 && (degree - 1.0).abs() < 1e3 * f64::EPSILON;
+    x < f64::EPSILON / TOL && (odd || near_one)
+}
+
+// On `x < -1` for non-integer `n`, the cut of `P_n`, the complex overload is non-real.
+real_axis!(
+    eval_legendre(n in moderate(), x)
+        unless (n.fract() != 0.0 && x < -1.0) || known_legendre(n, x)
+        => |z| [xsf::eval_legendre(n, z(x))]
+);
+// On `x < 0` for non-integer `n`, the cut of `P_n(2x - 1)`, the complex overload is non-real; near
+// `x = 0` for negative integer degrees, the real overload loses digits (#3759).
+real_axis!(
+    eval_sh_legendre(n in moderate(), x)
+        unless (n.fract() != 0.0 && x < 0.0)
+            || (n < 0.0 && n.fract() == 0.0 && x.abs() < f64::EPSILON / TOL)
+        => |z| [xsf::eval_sh_legendre(n, z(x))]
+);
