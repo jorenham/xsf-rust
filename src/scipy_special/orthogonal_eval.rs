@@ -952,6 +952,13 @@ trait Jacobi: sealed::OrthoPolyArg {
         if let Some(y) = self.near_int_alpha(n, a, b, |x| (Dd::ONE - x) * 0.5) {
             return y;
         }
+        // Unlike in xsf, use the recurrence where the 2F1 in (1 - x)/2 > 1 cancels.
+        if let Some(p) = self
+            .as_f64()
+            .and_then(|x| try_jacobi_recurrence(n, a, b, x, 0.0))
+        {
+            return Self::from(p);
+        }
         let d = jacobi_binom(n, a);
         // Unlike in xsf, use the real endpoint binomial directly and recover its pole offsets.
         if endpoint && z.re == 1.0 && self.as_f64().is_some() {
@@ -1123,6 +1130,13 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             // Unlike in xsf, use the exact w = 1 - t in the checked product near an integer α < -1.
             if let Some(y) = z.near_int_alpha(n, a, b, |_| Dd::ONE - t) {
                 return y;
+            }
+            // Unlike in xsf, try the recurrence as in `jacobi`, keeping the low word of 2t - 1.
+            if let Some(p) = z
+                .as_f64()
+                .and_then(|x| try_jacobi_recurrence(n, a, b, x, lo))
+            {
+                return Self::from(p);
             }
             z.jacobi::<false>(n, a, b)
         } else if CHECKED {
@@ -1699,6 +1713,26 @@ fn eval_jacobi_l_dd(n: i32, alpha: f64, beta: f64, x: f64, lo: f64) -> f64 {
     f64::from(p * binom)
 }
 
+/// `P_n^(α, β)(x + lo)` by the recurrence of `eval_jacobi_l_real`, if its double-double repeat
+/// agrees, for an integer `n`, `x < -1`, `α < -1` and `-n <= n + α + β + 1 < 0`, where the 2F1
+/// in (1 - x)/2 > 1 can cancel
+fn try_jacobi_recurrence(n: f64, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
+    let k = n as i32;
+    let p_dd = (x < -1.0
+        && a < -1.0
+        && n.fract() == 0.0
+        && (1.0..=MAX_RECURRENCE_DEGREE).contains(&n)
+        && (-n..0.0).contains(&(n + a + b + 1.0)))
+    .then(|| eval_jacobi_l_dd(k, a, b, x, lo))?;
+    agrees_with_dd(eval_jacobi_l::<_, false>(k, a, b, x, lo), p_dd).then_some(p_dd)
+}
+
+/// Whether the error of the double-double repeat `v` of `u`, about `EPSILON |u - v|`, is below
+/// the error threshold of the 2F1, relative to both
+fn agrees_with_dd(u: f64, v: f64) -> bool {
+    (u - v).abs() * f64::EPSILON < HYP2F1_ETHRESH * u.abs().min(v.abs())
+}
+
 /// Evaluate the real Jacobi function at integer degree, with optional near-root replay, at
 /// `x + lo` for a small `lo` (see `eval_jacobi_l`).
 pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
@@ -1744,9 +1778,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     } else {
         eval_jacobi_l_dd(n, alpha, beta, x, lo)
     };
-    let close =
-        |u: f64, v: f64| (u - v).abs() * f64::EPSILON < HYP2F1_ETHRESH * u.abs().min(v.abs());
-    if close(p, p_dd) {
+    if agrees_with_dd(p, p_dd) {
         return p_dd;
     }
     // Unlike in xsf, use the 2F1 where those are nonfinite or cancel. For an integer
@@ -1796,7 +1828,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     // At a root, the 2F1 can be NaN or noise where `p` is an exact zero, so keep that zero
     // unless the 2F1 is close to `p_dd`. Where the 2F1 is nonfinite, use a finite `p_dd` or
     // `p`, and else `p` where the 2F1 is NaN.
-    if p == 0.0 && !close(f, p_dd) {
+    if p == 0.0 && !agrees_with_dd(f, p_dd) {
         return p;
     }
     [f, p_dd, p]

@@ -370,6 +370,16 @@ fn test_jacobi_integer_degree_negative_alpha() {
             ((100_003, -2.0, 0.0, -0.999_999_999_999), -0.995_006_107_488_180_5),
         ],
     );
+    // Arb at x < -1 with -n <= n + α + β + 1 < 0, also for real degrees
+    xsref::assert_cases(
+        |(n, a, b, x)| [eval_jacobi(n, a, b, x), eval_jacobi(f64::from(n), a, b, x)],
+        1e-13,
+        &[
+            ((80, -152.7, 0.0, -1.5), [1_621_457.462_914_411; 2]),
+            ((100, -189.7, -2.5, -1.2), [-1.435_360_933_715_000_6; 2]),
+            ((200, -379.7, 2.5, -1.5), [2.278_304_483_898_417e17; 2]),
+        ],
+    );
 }
 
 #[test]
@@ -422,6 +432,16 @@ fn test_sh_jacobi_integer_degree_negative_alpha() {
             ((200, -241.0, 39.0, -0.2), -5.848_762_430_451_228e28),
         ],
     );
+    // Arb at t < 0, with an exact and a rounded 2t - 1, and -n <= n + α + β + 1 < 0, also for
+    // real degrees
+    xsref::assert_cases(
+        |(n, a, b, t)| [eval_sh_jacobi(n, a, b, t), eval_sh_jacobi(f64::from(n), a, b, t)],
+        1e-13,
+        &[
+            ((80, -152.7, 0.0, -0.25), [1_621_457.462_914_411; 2]),
+            ((100, -189.7, -2.5, -0.1), [-1.435_360_933_714_675_8; 2]),
+        ],
+    );
 }
 
 #[test]
@@ -435,6 +455,15 @@ fn test_gengegenbauer_integer_degree_negative_alpha() {
             ((50, -50.5, -29.5, 0.65), -1.622_419_940_810_979_4e-14),
             ((2, -6.0, 1.5, 0.3), 0.9025),
             ((150, -320.0, 7.5, 0.3), 1.627_056_160_230_485_2e36),
+        ],
+    );
+    // Arb at t < 0 with -n <= n + α + β + 1 = n + p < 0, also for real degrees
+    xsref::assert_cases(
+        |(n, p, q, t)| [eval_gengegenbauer(n, p, q, t), eval_gengegenbauer(f64::from(n), p, q, t)],
+        1e-13,
+        &[
+            ((80, -151.7, 1.0, -0.25), [2.864_501_104_021_070_3e18; 2]),
+            ((200, -379.7, 1.0, -0.25), [3.509_019_926_210_542_7e46; 2]),
         ],
     );
 }
