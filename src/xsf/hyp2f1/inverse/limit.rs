@@ -1,6 +1,6 @@
 //! The logarithmic 1/z limit and paired series for nearly integral a − b.
 
-use super::super::estimate::cancellation;
+use super::super::estimate::{CONTINUED_ROUNDOFF, cancellation};
 use super::super::gamma_ratio::{four_gammas, gamma_ratio};
 use super::super::near_one::{self, offset_connection, small_balance};
 use super::super::paired::{hyp2f1_paired, paired_log_ratio};
@@ -300,6 +300,20 @@ fn hyp2f1_inverse_euler_limit(
     (in_range(result.to_c64()) && in_range(value)).then_some(cancelled)
 }
 
+// The 1 - z connection with its Pfaff forms where |1 - z| < 1, or else for c < 0 the Taylor
+// continuation from near 1, as in `hyp2f1_inverse`
+fn near_one_check(params @ [_, _, c]: [f64; 3], z: C64) -> Option<Estimate> {
+    let w = 1.0 - z;
+    if w.norm() < 1.0 {
+        offset_connection::<false>(params, w, true).map(|(sum, _)| sum)
+    } else if c < 0.0 && z.re > 0.5 {
+        // (Re z > 1/2 keeps the ray from 1 at least sqrt(3)/2 from 0.)
+        continuation::from_one(params, z)
+    } else {
+        None
+    }
+}
+
 /// `hyp2f1_inverse` for a - b near an integer, from the limit of the 1/z transform, also on the
 /// Euler transform if `euler`
 pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> C64 {
@@ -388,6 +402,13 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> C64 {
         && retry.is_accurate()
     {
         (retry.value, retry.cancellation)
+    } else if !(selected.relative_error() <= CONTINUED_ROUNDOFF)
+        // Unlike in xsf, retry a lossy or unusable 1/z limit from near 1.
+        && let Some(check) = near_one_check(params, z)
+        && check.accurate()
+        && (check.error < selected.error || selected.error.is_nan())
+    {
+        return check.value;
     } else {
         (value, best.cancellation)
     };
