@@ -2707,13 +2707,23 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
         // http://functions.wolfram.com/Polynomials/GegenbauerC3/02/
         let a = n / 2;
 
-        let mut d = neg_one_pow(a);
-        d /= crate::beta(alpha, 1.0 + a as f64);
-        if n == 2 * a {
-            d /= a as f64 + alpha;
+        let b = crate::beta(alpha, 1.0 + a as f64);
+        // Unlike in xsf, use binom for the seed when B(α, 1 + a) is non-normal.
+        let mut d = if b.is_normal() {
+            let d = neg_one_pow(a) / b;
+            if n == 2 * a {
+                d / (a as f64 + alpha)
+            } else {
+                d * (2.0 * x)
+            }
         } else {
-            d *= 2.0 * x;
-        }
+            let d = crate::binom(-alpha, a as f64);
+            if n == 2 * a {
+                d
+            } else {
+                d * (2.0 * x * (a as f64 + alpha))
+            }
+        };
 
         let mut p = 0.0;
         for kk in 0..=a {
