@@ -65,7 +65,7 @@ fn appell_f1_defined(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> Option
         }
     }
     let total = Dd::new(b1) + b2;
-    // F1(a;b1,b2;c;x,x) = F(a,b1+b2;c;x)
+    // F1(a; b1, b2; c; x, x) = F(a, b1+b2; c; x)
     // https://functions.wolfram.com/HypergeometricFunctions/AppellF1/03/05/0001/
     if x == y && total.is_finite() {
         if total.lo == 0.0 {
@@ -121,9 +121,9 @@ fn appell_f1_defined(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> Option
         } else {
             (Dd::new(a), [x, y].map(|v| Dd::ONE - v), 0.0)
         };
-        // F1 = exp(scale) R_{-p}(c-b1-b2,b1,b2; 1,u_1,u_2), continuing DLMF 19.16.9 analytically.
-        // Expand R about m by homogeneity (DLMF 19.16.11) and DLMF 19.19.2. The midpoint minimizes
-        // max |1-u_i/m|.
+        // F1 = exp(scale) R_{-p}(c-b1-b2, b1, b2; 1, u_1, u_2), continuing DLMF 19.16.9
+        // analytically. Expand R about m by homogeneity (DLMF 19.16.11) and DLMF 19.19.2. The
+        // midpoint minimizes max |1-u_i/m|.
         let lo = u[0].hi.min(u[1].hi).min(1.0);
         let hi = u[0].hi.max(u[1].hi).max(1.0);
         let m = 0.5 * (hi + lo);
@@ -211,7 +211,7 @@ fn gauss_degree(a: Dd, b: f64) -> Option<(f64, Dd)> {
     }
 }
 
-/// F(-n,b;c;z), retried near a zero at the exact quotient by Horner's rule with denominators
+/// F(-n, b; c; z), retried near a zero at the exact quotient by Horner's rule with denominators
 /// cleared. Rounding a small factor to zero can lose a large contribution to the outer sum.
 fn gauss_polynomial(n: f64, b: Dd, c: Dd, z: Dd, (x, y): (f64, f64)) -> Option<Scaled> {
     let p = hyp2f1_poly_dd(-n, b, c, z);
@@ -241,23 +241,23 @@ fn gauss_polynomial(n: f64, b: Dd, c: Dd, z: Dd, (x, y): (f64, f64)) -> Option<S
     }
 }
 
-/// Log of a uniform bound on |F(C-d,b;C;y)| for C > max(|b|,|d|).
+/// Log of a uniform bound on |F(C-d, b; C; y)| for C > max(|b|, |d|).
 fn log_gauss_bound(b: f64, d: f64, y: f64) -> f64 {
     if y < 0.0 {
         // For d >= 0 bound the beta average by its endpoint maximum. For d < 0 use Pfaff at
         // w = y/(y-1) and |(d)_j/(C)_j| <= 1. Positive b cancels the prefactor. For b = -m < 0
-        // split (1-w)^m into ceil(m) powers with exponents in (0,1], each with absolute sum <= 2.
+        // split (1-w)^m into ceil(m) powers with exponents in (0, 1], each with absolute sum <= 2.
         let m = (-b).max(0.0);
         let extra = if d < 0.0 { m.ceil() } else { 0.0 };
         m * (-y).ln_1p() + extra * LN_2
     } else {
-        // Majorize by the binomial series with exponent |b| + max(0,-d).
+        // Majorize by the binomial series with exponent |b| + max(0, -d).
         (-b.abs() + d.min(0.0)) * (-y).ln_1p()
     }
 }
 
-/// Sum (a)_N/(c)_N T_N(b,z) (DLMF 19.19.2) by total degree N, where T_N = [t^N]P (DLMF 19.19.1) for
-/// P(t) = product (1-z_i t)^(-b_i). Logarithmic differentiation gives
+/// Sum (a)_N/(c)_N T_N(b, z) (DLMF 19.19.2) by total degree N, where T_N = [t^N]P
+/// (DLMF 19.19.1) for P(t) = product (1-z_i t)^(-b_i). Logarithmic differentiation gives
 /// N T_N = sum_i [t^N] b_i z_i t P/(1-z_i t). Scale each summand h_i by (a)_N/(c)_N. Only the
 /// single-variable expansion has an extra Gauss factor.
 fn series<const N: usize>(
@@ -311,7 +311,7 @@ fn series<const N: usize>(
             return Some(0.0);
         }
         let ratio = (a + k) / (c + k);
-        // For all j >= k > start, |(a+j)/(c+j)| <= max(1,ratio). Since k*term = sum h_i, each step
+        // For all j >= k > start, |(a+j)/(c+j)| <= max(1, ratio). Since k*term = sum h_i, each step
         // multiplies ||h||_1 by at most q = kq/k. The tail is at most
         // exp(log_bound) * ||h||_1 * q / ((k+1)*(1-q)).
         let kq = ratio.hi.max(1.0) * (radius * k + growth);
@@ -340,7 +340,7 @@ fn series<const N: usize>(
 }
 
 /// DLMF 16.15.1 with s = log(t/(1-t)). The integrand including dt/ds is
-/// exp(a s) product (1 + exp(s + l_i))^(-b_i) / B(a,d).
+/// exp(a s) product (1 + exp(s + l_i))^(-b_i) / B(a, d).
 fn euler_integral(a: f64, b1: f64, b2: f64, c: f64, d: Dd, x: f64, y: f64) -> Option<f64> {
     let (lc, sc, _) = ln_gamma(c)?;
     let (la, sa, _) = ln_gamma(a)?;
