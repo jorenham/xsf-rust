@@ -11,9 +11,9 @@ use num_traits::Zero;
 use self::sealed::{PointBuffer, PointValues};
 
 use crate::ext::{
-    HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, hyp2f1_poly_dd, hyp2f1_recur, jacobi_seed,
-    jacobi_tail_ratio, legendre_seed, legendre_seeds_dd, legendre_series, ln_abs_gamma_ratio_dd,
-    ln_dd,
+    HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, hyp2f1_poly_dd,
+    hyp2f1_recur, jacobi_seed, jacobi_tail_ratio, legendre_seed, legendre_seeds_dd,
+    legendre_series, ln_abs_gamma_ratio_dd, ln_dd,
 };
 use crate::utils::{
     EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, is_neg_int, is_nonpos_int, neg_one_pow, pow2,
@@ -928,8 +928,8 @@ trait Jacobi: sealed::OrthoPolyArg {
             return Self::endpoint_power(self.jacobi::<CONNECT>(n + a, -a, b), w, n, -a, b);
         }
         // Unlike in xsf, where the binomial is NaN for an integer α < -n, use the checked product
-        // of `jacobi_near_int_alpha` for real x (NaN, as in xsf, for complex x), and also near
-        // an integer α < -1, unless it is inaccurate.
+        // of `jacobi_near_int_alpha` there on the real axis, and near an integer α < -1 for real
+        // x, unless it is inaccurate.
         // (`w` is exact but for a subnormal low word)
         if let Some(y) = self.near_int_alpha(n, a, b, |x| (Dd::ONE - x) * 0.5) {
             return y;
@@ -941,7 +941,23 @@ trait Jacobi: sealed::OrthoPolyArg {
         {
             return Self::from(p);
         }
-        let d = jacobi_binom(n, a);
+        // Unlike in xsf, for an integer α < -n off the real axis, factor the zero at x = -1 of an
+        // integer β in the exact (x + 1) / 2.
+        if let Some(p) = Self::int_alpha_left_zero(
+            n,
+            a,
+            b,
+            || (self.clone() + 1.0) * 0.5,
+            |n, a, b| self.clone().jacobi::<true>(n, a, b),
+        ) {
+            return p;
+        }
+        // Unlike in xsf, use the binomial at the negative integer top.
+        let d = if is_int_alpha_below_n(n, a) {
+            jacobi_int_binom(n, a)
+        } else {
+            jacobi_binom(n, a)
+        };
         // Unlike in xsf, use the real endpoint binomial directly and recover its pole offsets.
         if endpoint && z.re == 1.0 && self.as_f64().is_some() {
             if !n.is_finite() || n.fract() == 0.0 {
@@ -1015,14 +1031,33 @@ trait Jacobi: sealed::OrthoPolyArg {
 
     #[inline]
     fn near_int_alpha(&self, n: f64, a: f64, b: f64, w: impl FnOnce(f64) -> Dd) -> Option<Self> {
-        if is_near_int_alpha(n, a) {
-            self.as_f64()
-                .and_then(|x| jacobi_near_int_alpha(n, a, b, w(x)))
-                .map(|(y, _)| Self::from(y))
-                .or_else(|| is_int_alpha_below_n(n, a).then(|| self.clone() * f64::NAN))
+        let int_below = is_int_alpha_below_n(n, a);
+        let x = if int_below {
+            self.as_real()
         } else {
-            None
-        }
+            self.as_f64().filter(|_| is_near_int_alpha(n, a))
+        }?;
+        // Past the product's degree cap, a complex input continues to the other evaluators.
+        let return_nan = int_below && (self.as_f64().is_some() || n <= HYP2F1_RECUR_MAXITER);
+        jacobi_near_int_alpha(n, a, b, w(x))
+            .map(|(y, _)| Self::from(y))
+            .or_else(|| return_nan.then(|| self.clone() * f64::NAN))
+    }
+
+    /// `P_n^(α, -l)` for an integer `α < -n` and `1 <= l <= n` as `binom(n + α, l) / binom(n, l)
+    /// w^l P_{n-l}^(α, l)`, given `w = (x + 1) / 2` and `p(n - l, α, l)` at the same `x` (DLMF
+    /// 18.5.8 and Table 18.6.1), if finite
+    fn int_alpha_left_zero(
+        n: f64,
+        a: f64,
+        b: f64,
+        w: impl FnOnce() -> Self,
+        p: impl FnOnce(f64, f64, f64) -> Self,
+    ) -> Option<Self> {
+        let zero =
+            is_int_alpha_below_n(n, a) && n <= MAX_RECURRENCE_DEGREE && is_neg_int(b) && -b <= n;
+        let w = zero.then(w).filter(|w| w.norm() < LEFT_ZERO_RADIUS)?;
+        Some(Self::endpoint_power(p(n + b, a, -b), w, n, -b, a)).filter(Self::is_finite)
     }
 
     /// `p w^l` times [`jacobi_endpoint_ratio`]`(n, l, c)`
@@ -1109,7 +1144,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         let t = self.as_f64();
         // Unlike in xsf, integer degrees keep the rounding error of Re(2z - 1) in the recurrence.
         let lo = two_sum(2.0 * self.re(), -1.0).1;
-        let z = self * 2.0 - 1.0;
+        let z = self.clone() * 2.0 - 1.0;
         if lo != 0.0
             && lo.is_finite()
             && let Some(p) = int_degree(n, a, b)
@@ -1121,23 +1156,34 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         if let Some((p, _)) = t.and_then(|t| jacobi_left_connection::<false>(n, a, b, t)) {
             return Self::from(p);
         }
-        // After an inexact shift, use the fallback without a connection at the rounded point.
-        if let Some(t) = t
-            && lo != 0.0
-        {
-            // Unlike in xsf, use the exact w = 1 - t in the checked product near an integer α < -1.
-            if let Some(y) = z.near_int_alpha(n, a, b, |_| Dd::ONE - t) {
-                return y;
-            }
-            // Unlike in xsf, try the recurrence as in `jacobi`, keeping the low word of 2t - 1.
-            if let Some(p) = z
-                .as_f64()
-                .and_then(|x| try_jacobi_recurrence(n, a, b, x, lo))
+        if lo != 0.0 {
+            // Unlike in xsf, use the exact w = 1 - t in the checked product near an integer α < -1,
+            // and for complex t where it fails, factor the zero at t = 0 in the exact t (see
+            // `jacobi`).
+            if let Some(p) = self
+                .as_real()
+                .and_then(|t| z.near_int_alpha(n, a, b, |_| Dd::ONE - t))
+                .filter(|y| t.is_some() || !y.is_nan())
+                .or_else(|| {
+                    Self::int_alpha_left_zero(
+                        n,
+                        a,
+                        b,
+                        || self.clone(),
+                        |n, a, b| self.clone().shifted_jacobi::<true>(n, a, b),
+                    )
+                })
             {
-                return Self::from(p);
+                return p;
             }
-            z.jacobi::<false>(n, a, b)
-        } else if CHECKED {
+            // After an inexact shift, use the fallback without a connection at the rounded point.
+            if let Some(x) = z.as_f64() {
+                // Unlike in xsf, try the recurrence as in `jacobi`, keeping the low word of 2t - 1.
+                return try_jacobi_recurrence(n, a, b, x, lo)
+                    .map_or_else(|| z.jacobi::<false>(n, a, b), Self::from);
+            }
+        }
+        if CHECKED {
             z.eval_jacobi(n, a, b)
         } else {
             z.jacobi::<true>(n, a, b)
@@ -1472,6 +1518,10 @@ fn jacobi_endpoint_binom(k: f64, b: f64) -> f64 {
         crate::binom(top, k).copysign(sign)
     }
 }
+
+/// The radius in w = `(x + 1) / 2` for [`Jacobi::int_alpha_left_zero`]: the largest disk around
+/// x = -1 within Sterbenz's interval [-2, -1/2], where `x + 1` is exact
+const LEFT_ZERO_RADIUS: f64 = 0.25;
 
 /// `binom(n + b, n)` by [`jacobi_endpoint_binom`]
 fn jacobi_int_binom(n: f64, b: f64) -> f64 {
@@ -2152,7 +2202,7 @@ impl<Z: sealed::RealPointInput> PolyArg<i32> for Z {
 ///   \hyp{2}{1}{-n,\enspace n+1+\alpha+\beta}{1+\alpha}{-{z-1 \over 2}}
 /// $$
 ///
-/// When $n$ is an integer the result is a polynomial of degree $n$.
+/// When $n$ is a nonnegative integer the result is a polynomial of degree at most $n$.
 /// See [DLMF 18.5.7](https://dlmf.nist.gov/18.5.E7).
 ///
 /// # See also
