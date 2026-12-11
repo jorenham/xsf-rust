@@ -32,9 +32,8 @@ use crate::xsf::{Real, hyp2f1_continued_c64, kahan_step, sinpi, sinpi_sub, xsf_b
 const EXACT_N_MINUS_1: core::ops::RangeInclusive<f64> = 1.0..=2.0 / f64::EPSILON;
 
 /// The `|x|` below which `hyp2f1_sh` uses `gegenbauer_hyp2f1_origin` for odd integer degrees
-/// with real `x` and all integer degrees with complex `x`. The real integer-degree Legendre
-/// and Gegenbauer evaluators also use their origin series below this cutoff, and the complex
-/// integer-degree Gegenbauer evaluator its three-term recurrence.
+/// with real `x` and all integer degrees with complex `x`, and the shared cutoff of the other
+/// near-origin series and recurrences of integer degrees
 const ORIGIN_RADIUS: f64 = 1e-5;
 
 /// Whether the integer degree `n` uses the origin methods at `|x|`: below `ORIGIN_RADIUS`, and for
@@ -2528,14 +2527,14 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     {
         return Z::from(eval_gegenbauer_l(n as i64, alpha, x));
     }
-    // Unlike in xsf, recur on C_n itself for integer n, α >= -1/2 and complex z near the origin,
-    // where C_n / binom(n + 2α - 1, n) of the 2F1 below can underflow for odd n. Below α = -1/2,
-    // the recurrence cancels near integer α. (|Re z| first, as it is cheaper than |z|)
+    // Unlike in xsf, recur directly on C_n near the complex origin, where the normalized 2F1
+    // underflows for odd n. Below α = -1/2, the recurrence cancels near integer α.
     if z.re().abs() < ORIGIN_RADIUS
         && z.norm() < ORIGIN_RADIUS
-        && (0.0..=MAX_RECURRENCE_DEGREE).contains(&n)
+        && (1.0..=MAX_RECURRENCE_DEGREE).contains(&n)
         && n.fract() == 0.0
-        && (-0.5..=f64::MAX).contains(&alpha)
+        && alpha >= -0.5
+        && alpha.is_finite()
     {
         return gegenbauer_three_term(n as i64, alpha, z);
     }

@@ -1377,6 +1377,9 @@ fn test_eval_integer_degree_complex() {
             ((2.0, 1e-300, c64(1e-200, 0.0)), c64(-1e-300, 0.0)),
         ],
     );
+    // but n = alpha = 0 stays 0 there, as for real x
+    assert_eq!(gegenbauer((0.0, 0.0, c64(1e-6, 0.0))), zero);
+    assert_eq!(gegenbauer((0.0, 0.0, c64(0.0, 1e-6))), zero);
 }
 
 #[test]
