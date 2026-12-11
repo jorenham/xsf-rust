@@ -66,21 +66,30 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> f64 {
         let z = (Dd::new(x) - y) / (Dd::ONE - y);
         // A rounded argument can move a polynomial zero. Keep both words of z
         // and the scale, also for the Euler transform with uppers c-a and c-b.
-        let g = if is_neg_int(a) || is_neg_int(b) {
+        let direct = is_neg_int(a) || is_neg_int(b);
+        let euler = (terminates && d < 0.0) || is_neg_int(c - b);
+        let poly = if direct {
             hyp2f1_poly_dd(a, b, c, z)
-        } else if (terminates && d < 0.0) || is_neg_int(c - b) {
+        } else if euler {
             hyp2f1_poly_dd(d, c - b, c, z).map(|p| p.mul_exp((d - b) * ln_dd(Dd::ONE - z)))
         } else {
-            // Positive b1,b2 give a positive beta integral.
-            if z.is_finite() && (z.lo == 0.0 || (b1 > 0.0 && b2 > 0.0)) {
-                let value = hyp2f1(a, b, c, z.hi);
-                if value.is_normal() {
-                    return mul_exp(value, -a * (-y).ln_1p());
-                }
-            }
-            hyp2f1_recur(a, b, c, z.hi)
+            None
         };
-        if let Some((value, _)) = g.and_then(|p| checked(p.mul_exp(-a * ln_dd(Dd::ONE - y)))) {
+        let scaled = |p: Scaled| checked(p.mul_exp(-a * ln_dd(Dd::ONE - y)));
+        if let Some((value, _)) = poly.and_then(scaled) {
+            return value;
+        }
+        // Positive b1,b2 give a positive beta integral.
+        if z.is_finite() && (z.lo == 0.0 || (b1 > 0.0 && b2 > 0.0)) {
+            let value = hyp2f1(a, b, c, z.hi);
+            if value.is_normal() {
+                return mul_exp(value, -a * (-y).ln_1p());
+            }
+        }
+        if !direct
+            && !euler
+            && let Some((value, _)) = hyp2f1_recur(a, b, c, z.hi).and_then(scaled)
+        {
             return value;
         }
     }
@@ -91,11 +100,14 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> f64 {
     // series. Large arguments amplify roundoff past its last coefficient.
     let degree = if terminates { -d.hi } else { -a };
     if terminates || is_neg_int(a) {
-        if is_neg_int(b1) && -b1 < degree {
-            return gauss(b1, x, b2, y);
-        }
-        if is_neg_int(b2) && -b2 < degree {
-            return gauss(b2, y, b1, x);
+        for (outer, u, inner, v) in [(b1, x, b2, y), (b2, y, b1, x)] {
+            if is_neg_int(outer) && -outer < degree {
+                // A nearly zero Gauss factor can fail the relative error check.
+                let s = gauss(outer, u, inner, v);
+                if !s.is_nan() {
+                    return s;
+                }
+            }
         }
     }
     let euler = a > 0.0 && a < c;
@@ -164,6 +176,9 @@ fn series<const N: usize>(a: Dd, b: [Dd; N], c: Dd, z: [Dd; N], gauss: Option<(f
         let (a, c) = (a + n, c + n);
         if a.lo == 0.0 && c.lo == 0.0 {
             (hyp2f1(a.hi, b, c.hi, y), f64::EPSILON)
+        } else if a == -1.0 && Dd::new(b) * y == c {
+            // F(-1,b;c;y) = 1 - b*y/c vanishes exactly.
+            (0.0, 0.0)
         } else {
             hyp2f1_recur(a, b, c, y)
                 .and_then(checked)
@@ -176,22 +191,25 @@ fn series<const N: usize>(a: Dd, b: [Dd; N], c: Dd, z: [Dd; N], gauss: Option<(f
     // Bound F(C-d,b;C;y) for C = c+k >= max(|b|,|d|). For y >= 0 its
     // coefficients are bounded by those of (1-y)^(-|b|-max(0,-d)).
     // For y < 0 apply Pfaff, then use |(d)_j/(C)_j| <= 1.
-    let (start, bound) = if let Some((inner, y)) = gauss {
+    let (start, log_bound) = if let Some((inner, y)) = gauss {
         let d = (c - a).hi;
         let start = start.max(-b[0].hi).max(inner.abs().max(d.abs()) - c.hi);
-        let bound = if y < 0.0 {
+        let log_bound = if y < 0.0 {
             // For b = -m < 0 the absolute binomial sum at w = y/(y-1)
             // is at most 2^ceil(m). Each factor (1-w)^p, 0 < p <= 1,
             // has absolute sum 2-(1-w)^p. Positive b cancels the prefactor.
             let m = (-inner).max(0.0);
-            (1.0 - y).powf(m) * m.ceil().exp2()
+            // For d >= 0 the beta average is bounded by the endpoint maximum.
+            let extra = if d < 0.0 { m.ceil() } else { 0.0 };
+            m * (-y).ln_1p() + extra * std::f64::consts::LN_2
         } else {
-            (1.0 - y).powf(-inner.abs() + d.min(0.0))
+            (-inner.abs() + d.min(0.0)) * (-y).ln_1p()
         };
-        (start, bound)
+        (start, log_bound)
     } else {
-        (start, 1.0)
+        (start, 0.0)
     };
+    let scaled = |t| if N == 1 { mul_exp(t, log_bound) } else { t };
     let mut h = [Dd::ZERO; N];
     let (first, err) = factor(0.0);
     let (mut term, mut sum) = (Dd::ONE, Dd::new(first));
@@ -213,12 +231,12 @@ fn series<const N: usize>(a: Dd, b: [Dd; N], c: Dd, z: [Dd; N], gauss: Option<(f
         let ratio = (a + k) / (c + k);
         // For all j >= k > start, |(a+j)/(c+j)| <= max(1,ratio).
         // Since k*term = sum h_i, each step multiplies ||h||_1 by at most q = kq/k.
-        // The omitted tail is bounded by bound * ||h||_1 * q / ((k+1)*(1-q)).
+        // The tail is at most exp(log_bound) * ||h||_1 * q / ((k+1)*(1-q)).
         let kq = ratio.hi.max(1.0) * (radius * k + growth);
         if last
             || (k > start
                 && kq < k
-                && h.iter().map(|v| v.hi.abs()).sum::<f64>() * kq * bound
+                && scaled(h.iter().map(|v| v.hi.abs()).sum::<f64>() * kq)
                     <= 0.5 * f64::EPSILON * sum.hi.abs() * (k + 1.0) * (k - kq))
         {
             // Reject cancellation costing more than half the output precision.
