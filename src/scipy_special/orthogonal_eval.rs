@@ -1157,7 +1157,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         {
             return Self::from(p);
         }
-        // Unlike in xsf, keep the rounding error of the shift for integer degrees.
+        // Unlike in xsf, keep the rounding error of the shift for integer degrees on the real axis.
         if let Some(t) = self.as_real().filter(|&t| shifted_residual(t).is_some())
             && let Some(n) = int_degree(n.max(-1.0 - n), 0.0, 0.0)
         {
@@ -1911,17 +1911,19 @@ impl PolyArg<i32> for f64 {
             }
             p
         } else {
-            legendre_recurrence(n, [x])[0]
+            legendre_recurrence(n, [x], [0.0])[0]
         }
     }
 
     #[inline]
     fn eval_sh_legendre(self, n: i32) -> Self {
         let x = self * 2.0 - 1.0;
-        // Unlike in xsf, keep the rounding error of 2t - 1 in the reflected recurrence.
-        shifted_residual(self)
-            .and_then(|lo| eval_jacobi_l_reflected::<_, false>(legendre_degree(n), 0.0, 0.0, x, lo))
-            .unwrap_or_else(|| x.eval_legendre(n))
+        let n = legendre_degree(n);
+        match shifted_residual(self) {
+            // Unlike in xsf, keep the rounding error of 2t - 1 (here < -1/2) in the recurrence.
+            Some(lo) if n >= 2 => neg_one_pow(n) * legendre_recurrence(n, [-x], [-lo])[0],
+            _ => x.eval_legendre(n),
+        }
     }
 
     #[inline]
@@ -1944,13 +1946,12 @@ impl PolyArg<i32> for f64 {
     }
 }
 
-/// The rounding error of `2t - 1`, if nonzero and `|t| < 1/2`, where it can exceed the rounding
-/// of `2t`
+/// The rounding error of `2t - 1`, if nonzero and `|t| < 1/2`. The cutoff only routes inputs:
+/// further out, `2t - 1` is far from -1, so its rounding error is small relative to `2t`.
 #[inline]
 fn shifted_residual(t: f64) -> Option<f64> {
-    (t.abs() < 0.5)
-        .then(|| two_sum(2.0 * t, -1.0).1)
-        .filter(|&lo| lo != 0.0)
+    let lo = two_sum(2.0 * t, -1.0).1;
+    (t.abs() < 0.5 && lo != 0.0).then_some(lo)
 }
 
 #[inline]
@@ -1959,9 +1960,10 @@ fn legendre_degree(n: i32) -> i32 {
     if n < 0 { -(n + 1) } else { n }
 }
 
+/// `P_n(x + lo)` for `n >= 1`, where `lo` is the rounding error of `x`
 #[inline]
-fn legendre_recurrence<const L: usize>(n: i32, x: [f64; L]) -> [f64; L] {
-    let delta = x.map(|x| x - 1.0);
+fn legendre_recurrence<const L: usize>(n: i32, x: [f64; L], lo: [f64; L]) -> [f64; L] {
+    let delta: [f64; L] = core::array::from_fn(|i| x[i] - 1.0 + lo[i]);
     let (mut p, mut d) = (x, delta);
     for kk in 0..n - 1 {
         let k = f64::from(kk) + 1.0;
@@ -2015,18 +2017,12 @@ fn legendre_batch<const SHIFTED: bool>(n: i32, points: &mut [f64]) {
         let x = if SHIFTED { t.map(|t| t * 2.0 - 1.0) } else { t };
         let abs = x.map(f64::abs);
         let eligible = abs.iter().all(|x| (ORIGIN_RADIUS..=1.0).contains(x));
+        // A residual lane has 2t - 1 < -1/2, so it is reflected.
+        let lo = t.map(|t| -shifted_residual(t).filter(|_| SHIFTED).unwrap_or(0.0));
         eligible.then(|| {
-            let p = legendre_recurrence(n, abs);
+            let p = legendre_recurrence(n, abs, lo);
             let sign = neg_one_pow(n);
-            core::array::from_fn(|i| {
-                if SHIFTED && shifted_residual(t[i]).is_some() {
-                    scalar(t[i])
-                } else if x[i] < 0.0 {
-                    sign * p[i]
-                } else {
-                    p[i]
-                }
-            })
+            core::array::from_fn(|i| if x[i] < 0.0 { sign * p[i] } else { p[i] })
         })
     };
     eval_point_blocks(points, block, scalar);
