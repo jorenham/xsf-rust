@@ -368,15 +368,14 @@ fn cchg_asymptotic(a: Dd, b: Dd, z: C64, abs_w: f64) -> Option<C64> {
     // `|b - 2q| = |b - 2a|`, rounded up
     let r = (b_a - a).hi.abs() * BOUND_SLACK;
     let (q, p, w) = if reflected { (b_a, a, -z) } else { (a, b_a, z) };
-    // `ln |Gamma(q) / Gamma(p) w^(p - q) e^-w|`, the log ratio of the first term to the second.
-    // Each sum needs `eps / 8` relative to the larger term only.
+    // `ln |Gamma(q) / Gamma(p) w^(p - q) e^-w|`, the log ratio of the leading prefactors. Each sum
+    // needs `eps / 8` relative to the larger prefactor only.
     let ln_ratio = gammaln(q.hi) - gammaln(p.hi) + (p.hi - q.hi) * abs_w.ln() - w.re;
     let [slack_u, slack_e] = [-ln_ratio, ln_ratio].map(|l| l.exp().max(1.0));
     if cchg_asymptotic_rejects(p, q, abs_w, if p.hi < q.hi { slack_u } else { slack_e }) {
         return None;
     }
-    let aq = q.hi * p.hi;
-    let sum = |g, h, v, slack| cchg_partial_sum(g, h, v, abs_w, r, b.hi, aq, slack);
+    let sum = |g, h, v, slack| cchg_partial_sum(g, h, v, abs_w, r, b.hi, slack);
     let (sum_u, sum_e) = (sum(p, q, -w, slack_u)?, sum(q, p, w, slack_e)?);
     let connection = CchgAsymptoticConnection::new(b, w)?;
     let (y, err_y) = connection.evaluate(p, q, reflected, ln_ratio, sum_u, sum_e)?;
@@ -418,13 +417,12 @@ fn cchg_partial_sum(
     abs_w: f64,
     r: f64,
     b: f64,
-    aq: f64,
     slack: f64,
 ) -> Option<CchgSum> {
     if is_nonpos_int(g.hi) {
         return (g.lo == 0.0).then_some((C64::ZERO, 0.0));
     }
-    let bound = remainder_bound(r, b, aq, -v, abs_w);
+    let bound = remainder_bound(r, b, g.hi * h.hi, -v, abs_w);
     let (mut t, mut tail, mut abs_t, mut err) = (C64::ONE, C64::ZERO, 1.0, 0.0);
     let mut smallest = (f64::INFINITY, 0.0, C64::ZERO, 0.0);
     let inv = 1.0 / v;
@@ -777,7 +775,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 .or_else(|| cchg_laguerre(original_a, b, original_z))
         } else if (CCHG_ASYMPTOTIC_MIN_RADIUS..=f64::MAX).contains(&r) {
             // Unlike in xsf, try a bounded expansion at the original parameters before forming
-            // recurrence seeds.
+            // recurrence seeds, with truncation targets weighted by the leading prefactors.
             cchg_asymptotic(Dd::new(original_a), Dd::new(b), original_z, r)
         } else {
             None
