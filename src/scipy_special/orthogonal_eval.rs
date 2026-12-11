@@ -466,16 +466,13 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg + Copy>(a: f64, b: f64, c: f64, x: Z, 
     // Unlike in xsf, when `(1 - x) / 2` rounds, use Pfaff (DLMF 15.8.1) in the exact
     // `t = (1 + x) / 2`, as the 2F1's part `t^(c - a - b)` (DLMF 15.8.4) amplifies that rounding
     // for non-integer `a`.
-    if two_sum(0.5, -0.5 * x.re()).1 != 0.0
-        && a.fract() != 0.0
-        && let Some(y) = pfaff()
-    {
+    let pfaff_first = two_sum(0.5, -0.5 * x.re()).1 != 0.0 && a.fract() != 0.0;
+    if pfaff_first && let Some(y) = pfaff() {
         return y;
     }
     let y = crate::hyp2f1(a, b, c, w);
-    // Unlike in xsf, retry a nonfinite 2F1 by Pfaff, as the complex `hyp2f1` returns infinity
-    // within 1e-15 of `w = 1` where `c <= a + b`.
-    if y.is_finite() {
+    // Unlike in xsf, retry a nonfinite 2F1 with Pfaff.
+    if y.is_finite() || pfaff_first {
         y
     } else {
         pfaff().unwrap_or(y)

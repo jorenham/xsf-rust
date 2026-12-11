@@ -157,20 +157,15 @@ fn test_eval_fractional_complex_near_minus_one() {
 
 #[test]
 fn test_eval_legendre_complex_ulps_from_minus_one() {
-    // Arb at the exact binary64 inputs, where (1 - z) / 2 is exact but within 1e-15 of 1 (#3754).
-    xsref::assert_cases(
-        |(n, z)| eval_legendre(n, z),
-        1e-15,
-        &[(
-            (2.5, c64(-1.000_000_000_000_000_4, 0.0)),
-            c64(-10.403_292_973_287_927, 1.000_000_000_000_002),
-        )],
-    );
+    // Arb at the exact binary64 inputs, where (1 - z) / 2 is within 1e-15 of 1 (#3754).
+    let expected = c64(-10.403_292_973_287_927, 1.000_000_000_000_002);
+    let z = c64(-1.000_000_000_000_000_4, 0.0);
+    assert_close(eval_legendre(2.5, z), expected, 1e-15, z);
 }
 
 #[test]
 fn test_eval_jacobi_complex_ulps_from_minus_one() {
-    // Arb at the exact binary64 inputs, where (1 - z) / 2 is exact but within 1e-15 of 1 (#3754).
+    // Arb at the exact binary64 inputs, where (1 - z) / 2 is within 1e-15 of 1 (#3754).
     xsref::assert_cases(
         |(n, a, b, z)| eval_jacobi(n, a, b, z),
         1e-15,
@@ -189,7 +184,7 @@ fn test_eval_jacobi_complex_ulps_from_minus_one() {
 
 #[test]
 fn test_eval_gegenbauer_complex_ulps_from_minus_one() {
-    // Arb at the exact binary64 inputs, where (1 - z) / 2 is exact but within 1e-15 of 1 (#3754).
+    // Arb at the exact binary64 inputs, where (1 - z) / 2 is within 1e-15 of 1 (#3754).
     xsref::assert_cases(
         |(n, a, z)| eval_gegenbauer(n, a, z),
         1e-15,
@@ -202,7 +197,7 @@ fn test_eval_gegenbauer_complex_ulps_from_minus_one() {
 
 #[test]
 fn test_eval_chebyshev_u_complex_ulps_from_minus_one() {
-    // Arb at the exact binary64 input, where (1 - z) / 2 is exact but within 1e-15 of 1 (#3754).
+    // Arb at the exact binary64 input, where (1 - z) / 2 is within 1e-15 of 1 (#3754).
     let expected = c64(0.883_883_476_483_184_4, 23_726_566.406_062_9);
     let z = c64(-1.000_000_000_000_000_4, 0.0);
     assert_close(eval_chebyshev_u(0.25, z), expected, 1e-15, z);
@@ -210,8 +205,7 @@ fn test_eval_chebyshev_u_complex_ulps_from_minus_one() {
 
 #[test]
 fn test_eval_chebyshev_s_complex_ulps_from_minus_two() {
-    // Arb at the exact binary64 input, where (1 - z / 2) / 2 is exact but within 1e-15 of 1
-    // (#3754).
+    // Arb at the exact binary64 input, where (1 - z / 2) / 2 is within 1e-15 of 1 (#3754).
     let expected = c64(0.883_883_476_483_184_4, 23_726_566.406_062_9);
     let z = c64(-2.000_000_000_000_001, 0.0);
     assert_close(eval_chebyshev_s(0.25, z), expected, 1e-15, z);
