@@ -759,9 +759,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         let centered =
             original_a > 0.0 && b > r && recurrence_a * y >= CENTERED_MIN_CANCELLATION * b;
         // The Laguerre bound requires positive parameters.
-        let laguerre = y > f64::EPSILON * r
-            && original_a.min(b) >= 1.0
-            && original_a.max(b) <= f64::from(MAX_TERMS);
+        let laguerre_params = original_a.min(b) >= 1.0 && original_a.max(b) <= f64::from(MAX_TERMS);
+        let laguerre = y > f64::EPSILON * r && laguerre_params;
         let band = (centered || laguerre) && CCHG_BAND.contains(&(recurrence_a * (r / b)));
         // Factor r - |Re z| to avoid subtracting nearly equal radii.
         let try_centered = centered
@@ -901,7 +900,9 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 // the first omitted terms, times `next r`
                 let omitted = (p1 * cr1).norm() * ((a + last) * (a - b + next)).abs()
                     + (p2 * cr2).norm() * ((b - a + last) * (next - a)).abs();
-                let exceeds = |bound: f64| !(omitted <= next * r * bound);
+                // Unlike in xsf, a nonfinite result exceeds every tolerance for b > 0.
+                let nonfinite = b > 0.0 && !chg.is_finite();
+                let exceeds = |bound: f64| nonfinite || !(omitted <= next * r * bound);
                 let dd_series =
                     original_a > 0.0 && original_a < b && b >= f64::MIN_POSITIVE / EPSILON_SQ;
                 // (`cchg_series_dd` takes at least 2r terms)
@@ -964,11 +965,21 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         let mut cancellation = rs / chg.l1_norm();
         if reflected {
             let scale = (-z).exp();
-            error *= scale.norm();
+            let scale_norm = scale.norm();
+            error *= scale_norm;
             chg *= scale;
-            // Unlike in xsf, retry a nonfinite result for a < 0 < b, or an inaccurate asymptotic
-            // expansion, with the series of e^z M(b - a, b, -z).
-            if (retry_half_plane || !chg.is_finite() && original_a < 0.0 && b > 0.0)
+            // Unlike in xsf, retry failed or subnormally scaled reflections with Laguerre or,
+            // when `b - a` rounding is small enough, the scaled Kummer series.
+            let lost = b > 0.0
+                && !(chg.is_finite() && scale_norm.is_normal() && chg.linf_norm().is_normal());
+            if lost
+                && laguerre_params
+                && !band
+                && let Some(s) = cchg_laguerre(original_a, b, original_z)
+            {
+                return s;
+            }
+            if (retry_half_plane || lost && rounding_ratio(Dd::new(b) - original_a) <= SQRT_EPSILON)
                 && let Some((s, _)) = hyp1f1_series::<false>(a0, b, z, C64::cis(-z.im), -z.re, None)
                     .filter(|&series| cchg_series_replaces(chg, series))
             {
@@ -1032,10 +1043,6 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 return sum;
             }
             chg = sum;
-        }
-        // Unlike in xsf, retry nonfinite reflected results with the Laguerre series.
-        if reflected && !chg.is_finite() && a0 >= original_a && laguerre && !band {
-            return cchg_laguerre(original_a, b, original_z).unwrap_or(chg);
         }
         if band && laguerre {
             // Unlike in xsf, retry the centered series without the cancellation threshold,
