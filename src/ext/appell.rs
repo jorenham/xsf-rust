@@ -16,7 +16,7 @@ use crate::{hyp2f1, log_expit};
 /// r^n <= exp(-n(1-r)) <= 2^-53 when 1/(1-r) <= TAIL_FACTOR.
 const TAIL_FACTOR: f64 = HYP2F1_MAXITER as f64 / (f64::MANTISSA_DIGITS as f64 * LN_2);
 
-/// First Appell hypergeometric function $F_1(a;b_1,b_2;c;x,y)$
+/// Appell hypergeometric function $F_1(a;b_1,b_2;c;x,y)$
 ///
 /// # Definition
 ///
