@@ -206,4 +206,10 @@ fn large_tail_and_size_transitions() {
         2e-4,
         &[((106_426, 234_151, 0.0016), 0.008_161_988_957_341_194)],
     );
+    // Path count past the blend with the strip estimate, so the central one is returned alone.
+    xsref::assert_cases(
+        two_sample_cdf,
+        2e-3,
+        &[((106_426, 234_151, 0.001_847), 0.036_298_679_635_983_9)],
+    );
 }
