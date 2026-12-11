@@ -16,6 +16,7 @@
 | `pfq-map`     | regenerates the maps of [`hyppfq.md`](hyppfq.md)                                                     |
 | `fuzz-diff`   | finds random inputs where the working tree (or `--head`) is less accurate than `--base` (Arb checks) |
 | `domain-diff` | counts per domain the better and worse inputs, and the time ratio, of the working tree vs `--base`   |
+| `stale-rows`  | lists the rows of [`accuracy.md`](accuracy.md) that the working tree (or `--head`) leaves stale      |
 
 Usage: `just fuzz-diff [--base REV] [--head REV] [--only NAME ...] [--cases N]` and
 `just domain-diff [--base REV] [--head REV] [--only NAME ...] [--points N] [--phase PHASE]`; see
@@ -35,6 +36,11 @@ titles that contain spaces, as in `just bench --section "Airy functions"`.
 the calls but discards their values, and looks up or computes no references. CI runs the two
 phases in separate jobs, and fails on `SLOW` unless the PR has the label `allow-slowdown`; re-run
 the timing job after adding or removing it.
+
+`just stale-rows [--base REV] [--head REV] [--only NAME ...] [--budget SECONDS]` checks the rows
+that the changes since `--base` leave unchanged; see
+[`stale_rows.py`](../tools/accuracy/stale_rows.py). CI fails on a stale row, and warns about a row
+whose references are not computed within the budget.
 
 CI runs [`check_loosened_tests.py`](../tools/check_loosened_tests.py), which warns about loosened
 tolerances, new property-test exclusions, and removed or ignored tests. It fails the PR unless it has

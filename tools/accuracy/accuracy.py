@@ -69,6 +69,7 @@ HERE: Final = Path(__file__).resolve().parent
 ROOT: Final = HERE.parent.parent
 CACHE: Final = HERE / ".cache"
 
+REPORT_DPS: Final = 30
 DBL_MIN: Final = 2.2250738585072014e-308
 DBL_MAX: Final = sys.float_info.max
 SUBNORMAL_STEP: Final = math.ulp(0.0)
@@ -363,8 +364,11 @@ def write(path: Path, data: object) -> None:
     part.replace(path)
 
 
-def compute_refs(jobs: list[Job], use_cache: bool, nproc: int) -> list[list[Ref | str]]:
-    """The references of each job: cached, or computed with `nproc` worker processes."""
+def compute_refs(
+    jobs: list[Job], use_cache: bool, nproc: int, deadline: float = math.inf
+) -> list[list[Ref | str]]:
+    """The references of each job: cached, or computed with `nproc` worker processes; raises
+    `TimeoutError` once computing passes the `time.monotonic()` `deadline`."""
     (CACHE / "refs").mkdir(parents=True, exist_ok=True)
     keys = [ref_key(job.spec, job.args) for job in jobs]
     paths = [
@@ -381,6 +385,8 @@ def compute_refs(jobs: list[Job], use_cache: bool, nproc: int) -> list[list[Ref 
             if data["key"] == keys[j]:
                 out[j] = data["refs"]
     todo = [j for j in range(len(jobs)) if j not in out]
+    if todo and time.monotonic() >= deadline:
+        raise TimeoutError
     tasks = [(jobs[j].spec.name, a) for j in todo for a in jobs[j].args]
     if tasks:
         log(f"computing {len(tasks)} references ({len(todo)} domains)")
@@ -389,7 +395,14 @@ def compute_refs(jobs: list[Job], use_cache: bool, nproc: int) -> list[list[Ref 
         cost: defaultdict[str, float] = defaultdict(float)
         # recycle the workers, since mpmath caches grow at high precision
         with multiprocessing.Pool(nproc, maxtasksperchild=500) as pool:
-            timed = pool.imap(timed_ref_task, tasks, chunksize=4)
+            if math.isinf(deadline):
+                timed = pool.imap(timed_ref_task, tasks, chunksize=4)
+            else:
+                pending = pool.map_async(timed_ref_task, tasks, chunksize=4)
+                try:
+                    timed = iter(pending.get(deadline - time.monotonic()))
+                except multiprocessing.TimeoutError as exc:
+                    raise TimeoutError from exc
             for i, ((name, _), (r, dt)) in enumerate(zip(tasks, timed, strict=True), 1):
                 res.append(r)
                 cost[name] += dt
@@ -402,6 +415,49 @@ def compute_refs(jobs: list[Job], use_cache: bool, nproc: int) -> list[list[Ref 
             out[j] = list(itertools.islice(it, len(jobs[j].args)))
             write(paths[j], {"key": keys[j], "refs": out[j]})
     return [out[j] for j in range(len(jobs))]
+
+
+def make_job(spec: specs.Spec, di: int, n: int | None = None) -> Job:
+    """The job of domain `di` of `spec`, with at most `n` inputs."""
+    mp.mp.dps = REPORT_DPS
+    dom = spec.domains[di]
+    rng = random.Random(zlib.crc32(f"{spec.name}: {dom.desc(spec.args)}".encode()))
+    n = min(dom.n, n) if n else dom.n
+    args = list(dom.edges[:n])
+    args.extend(dom.samples(rng, n - len(args)))
+    return Job(spec, di, args)
+
+
+def has(job: Job, impl: str) -> bool:
+    if impl == "scipy":
+        return not has(job, "cpp") and job.spec.name in scipy_funcs.FUNCS
+    return getattr(job.spec, impl) and (impl != "cpp" or job.spec.domains[job.di].cpp)
+
+
+def calls(jobs: list[Job]) -> list[tuple[str, Args]]:
+    """The lines of a dump program for the inputs of the jobs."""
+    return [
+        (job.spec.domains[job.di].call or job.spec.func, a)
+        for job in jobs
+        for a in job.args
+    ]
+
+
+def outputs(jobs: list[Job], cmds: dict[str, list[str]]) -> dict[str, list[complex]]:
+    """The results of the dump programs `cmds` (by implementation) on the inputs of the jobs
+    that have the implementation, in order."""
+    out = {
+        impl: run(cmd, calls([job for job in jobs if has(job, impl)]))
+        for impl, cmd in cmds.items()
+    }
+    if "cpp" in cmds:
+        out["scipy"] = [
+            y
+            for job in jobs
+            if has(job, "scipy")
+            for y in scipy_funcs.evaluate(job.spec.name, job.args)
+        ]
+    return out
 
 
 def arb_task(task: tuple[str, Args, Ref]) -> str:
@@ -741,6 +797,11 @@ def section_titles(title: str) -> set[str]:
     return titles
 
 
+def label(spec: specs.Spec) -> str:
+    """The function cell of a row, without footnote marks."""
+    return f"<code>{spec.func}</code>" + (" (f32)" if spec.f32 else "")
+
+
 def render(results: list[Result], ver: dict[str, str]) -> str:
     out = [
         HEADER.format(
@@ -760,7 +821,7 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
         rows: list[list[str]] = []
         for r in sec:
             sup = "".join(marks[note] for note in r.notes)
-            name = f"<code>{r.spec.func}</code>" + (" (f32)" if r.spec.f32 else "")
+            name = label(r.spec)
             if sup:
                 name += f"<sup>{sup}</sup>"
             row = [name, r.domain.pretty(r.spec.args), f"{r.n:,}"]
@@ -791,6 +852,52 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
     return "\n\n".join(out) + "\n"
 
 
+def results(
+    jobs: list[Job],
+    outputs: dict[str, list[complex]],
+    refs: list[list[Ref | str]],
+    worst: list[str] | None = None,
+) -> list[Result]:
+    """Score the jobs, optionally recording the inputs with the largest errors."""
+    mp.mp.dps = REPORT_DPS
+    outs = {impl: iter(values) for impl, values in outputs.items()}
+    results: list[Result] = []
+    for job, rr in zip(jobs, refs, strict=True):
+        spec, args = job.spec, job.args
+        dom = spec.domains[job.di]
+        ys = {
+            impl: [next(it) for _ in args]
+            for impl, it in outs.items()
+            if has(job, impl)
+        }
+        ok = {i: r for i, r in enumerate(rr) if isinstance(r, list)}
+        bad = [r for r in rr if isinstance(r, str)]
+        if bad:
+            log(
+                f"{spec.name} [{dom.desc(spec.args)}]: {len(bad)} references failed, e.g. {bad[0]}"
+            )
+        st: dict[str, Stats | None] = {}
+        for impl, y in ys.items():
+            errs = [
+                (error(y[i], r, f32=spec.f32, componentwise=spec.componentwise), i)
+                for i, r in ok.items()
+            ]
+            st[impl] = stats(
+                [e for e, _ in errs], F32_EPS / 2 if spec.f32 else GMEAN_FLOOR
+            )
+            if worst is not None:
+                for e, i in sorted(errs, reverse=True)[:3]:
+                    worst.append(
+                        f"{spec.name}{args[i]} {impl}: {y[i]!r} ref={ok[i][0]} err={e:.2e}"
+                    )
+        same = None
+        if (other := ys.get("cpp", ys.get("scipy"))) is not None:
+            pairs = zip(ys["rust"], other, strict=True)
+            same = sum(bits(y) == bits(z) for y, z in pairs) / len(args)
+        results.append(Result(spec, dom, len(ok), st, same))
+    return results
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__.splitlines()[0] if __doc__ else None
@@ -809,7 +916,6 @@ def main() -> None:
     )
     opts = ap.parse_args()
     t0 = time.time()
-    mp.mp.dps = 30
 
     chosen = specs.SPECS
     if opts.only:
@@ -819,83 +925,25 @@ def main() -> None:
             ap.error(f"unknown section: {opts.section}")
         chosen = [s for s in chosen if s.section in titles]
 
-    jobs: list[Job] = []
-    for spec in chosen:
-        for di, dom in enumerate(spec.domains):
-            desc = dom.desc(spec.args)
-            rng = random.Random(zlib.crc32(f"{spec.name}: {desc}".encode()))
-            n = min(dom.n, opts.n) if opts.n else dom.n
-            args = list(dom.edges[:n])
-            args.extend(dom.samples(rng, n - len(args)))
-            jobs.append(Job(spec, di, args))
-
-    def has(job: Job, impl: str) -> bool:
-        return getattr(job.spec, impl) and (
-            impl != "cpp" or job.spec.domains[job.di].cpp
-        )
-
-    def lines(impl: str) -> list[tuple[str, Args]]:
-        return [
-            (job.spec.domains[job.di].call or job.spec.func, a)
-            for job in jobs
-            if has(job, impl)
-            for a in job.args
-        ]
-
+    jobs = [
+        make_job(spec, di, opts.n) for spec in chosen for di in range(len(spec.domains))
+    ]
     log(
         f"{sum(len(job.args) for job in jobs)} inputs, {len(jobs)} domains, {len(chosen)} functions"
     )
     rust = build_rust()
     compiler = cpp_compiler()
-    outs: dict[str, Iterator[complex]] = {
-        "rust": iter(run([*rust, "xsf"], lines("rust"))),
-        "cpp": iter(run(build_cpp(compiler), lines("cpp"))),
-        "std": iter(run([*rust, "std"], lines("std"))),
-    }
+    cmds = {"rust": [*rust, "xsf"], "cpp": build_cpp(compiler), "std": [*rust, "std"]}
+    outs = outputs(jobs, cmds)
 
     refs = compute_refs(jobs, not opts.no_cache, opts.jobs)
     if opts.arb_check:
         arb_check(jobs, refs, opts.jobs)
 
-    results: list[Result] = []
     worst: list[str] = []
-    for job, rr in zip(jobs, refs, strict=True):
-        spec, args = job.spec, job.args
-        dom = spec.domains[job.di]
-        ys = {
-            impl: [next(it) for _ in args]
-            for impl, it in outs.items()
-            if has(job, impl)
-        }
-        if "cpp" not in ys and spec.name in scipy_funcs.FUNCS:
-            ys["scipy"] = scipy_funcs.evaluate(spec.name, args)
-        ok = {i: r for i, r in enumerate(rr) if isinstance(r, list)}
-        bad = [r for r in rr if isinstance(r, str)]
-        if bad:
-            log(
-                f"{spec.name} [{dom.desc(spec.args)}]: {len(bad)} references failed, e.g. {bad[0]}"
-            )
-        st: dict[str, Stats | None] = {}
-        for impl, y in ys.items():
-            errs = [
-                (error(y[i], r, f32=spec.f32, componentwise=spec.componentwise), i)
-                for i, r in ok.items()
-            ]
-            st[impl] = stats(
-                [e for e, _ in errs], F32_EPS / 2 if spec.f32 else GMEAN_FLOOR
-            )
-            for e, i in sorted(errs, reverse=True)[:3]:
-                worst.append(
-                    f"{spec.name}{args[i]} {impl}: {y[i]!r} ref={ok[i][0]} err={e:.2e}"
-                )
-        same = None
-        if (other := ys.get("cpp", ys.get("scipy"))) is not None:
-            pairs = zip(ys["rust"], other, strict=True)
-            same = sum(bits(y) == bits(z) for y, z in pairs) / len(args)
-        results.append(Result(spec, dom, len(ok), st, same))
-
+    res = results(jobs, outs, refs, worst)
     (CACHE / "worst.txt").write_text("\n".join(worst) + "\n")
-    md = render(results, versions(compiler))
+    md = render(res, versions(compiler))
     if opts.only or opts.section or opts.n:
         print(md)
     else:

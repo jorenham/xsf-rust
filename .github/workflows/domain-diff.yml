@@ -26,7 +26,8 @@ jobs:
       PHASE: accuracy
       TITLE: *accuracy-title
     steps: &diff-steps
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # the merge commit and its first parent, the base tip
           fetch-depth: 2
@@ -48,7 +49,8 @@ jobs:
           # (only accuracy saves the Rust cache)
           cache-save-if: ${{ env.PHASE == 'accuracy' }}
 
-      - if: steps.inputs.outputs.changed
+      - &setup-uv
+        if: steps.inputs.outputs.changed
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: false
@@ -103,6 +105,49 @@ jobs:
           name: domain-diff
           path: tools/accuracy/.cache/domain-diff.tsv
           if-no-files-found: ignore
+
+  stale-rows:
+    name: Stale rows of docs/accuracy.md
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - *checkout
+      - id: inputs
+        run: |
+          mapfile -t paths < tools/accuracy/build-inputs.txt
+          git diff --quiet --no-renames HEAD^1 HEAD -- "${paths[@]}" tools/accuracy/specs.py docs/accuracy.md ||
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - *setup-uv
+
+      # (the references of `accuracy.py`, keyed as those of domain-diff)
+      - if: steps.inputs.outputs.changed
+        id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/accuracy/.cache/refs
+          key: stale-rows-${{ github.run_id }}
+          restore-keys: stale-rows-
+
+      # (the exit codes are described in the script)
+      - if: steps.inputs.outputs.changed
+        name: stale rows
+        run: .github/scripts/stale-rows.sh
+
+      - if: always() && steps.inputs.outputs.changed
+        id: key
+        env:
+          HASH: ${{ hashFiles('tools/accuracy/.cache/refs/*.json') }}
+        run: |
+          if [ -n "$HASH" ]; then echo "key=stale-rows-$HASH" >> "$GITHUB_OUTPUT"; fi
+
+      - if: always() && steps.key.outputs.key && steps.key.outputs.key != steps.restore.outputs.cache-matched-key
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/accuracy/.cache/refs
+          key: ${{ steps.key.outputs.key }}
 
   # (separate jobs: a matrix reports success to `needs` if a leg never gets a runner)
   timing-1:
