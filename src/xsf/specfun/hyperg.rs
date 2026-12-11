@@ -953,8 +953,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 && cchg_laguerre_recurrence(m, b, z)
                 && let (p, d, e) = laguerre_poly(m as i32, b, z)
                 && p.is_finite()
-                // Skip zeros of M, where |z M'(z) / M(z)| = |m d / p| > eps^(-1/3) costs over a
-                // third of the digits.
+                // Near zeros of M, cap the roundoff proxy eps |z M'(z) / M(z)| = eps |m d / p| at
+                // eps^(2/3).
                 && m * d.norm() * f64::EPSILON.cbrt() <= p.norm()
             {
                 let s = exp_rounded_times_parts(LOG2 * f64::from(-e) - z.re, p * C64::cis(-z.im));
