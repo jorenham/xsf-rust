@@ -49,7 +49,8 @@ pub(crate) fn cexpm1(z: C64) -> C64 {
         -1.0
     } else if z.re > MAXLOG {
         // e^zr overflows: the -1 terms are negligible.
-        // Unlike in xsf, e^z is scaled like `cexp`, not as four factors e^(z.re / 4).
+        // Unlike in xsf, e^z is scaled like `cexp`, also for Im z = 0, not as four factors
+        // e^(z.re / 4).
         return cexp(z);
     } else {
         ezr = z.re.exp_m1();
