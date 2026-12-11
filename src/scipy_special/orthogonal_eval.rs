@@ -37,9 +37,7 @@ const EXACT_N_MINUS_1: core::ops::RangeInclusive<f64> = 1.0..=2.0 / f64::EPSILON
 const ORIGIN_RADIUS: f64 = 1e-5;
 
 /// Whether the integer degree `n` uses the origin methods at `|x|`: below `ORIGIN_RADIUS`, and for
-/// odd `n` also where `n |x| < 1`, short of the zeros next to the one at the origin, where the
-/// values, about `n |x|` times their envelope, drown in the rounding errors of the recurrences from
-/// x = 1
+/// odd `n` also where `n |x| < 1`, a heuristic for the region near the zero at the origin
 #[inline]
 #[expect(
     clippy::needless_bitwise_bool,
@@ -1924,7 +1922,7 @@ impl PolyArg<i32> for f64 {
             }
             p
         } else if near_origin(n.into(), x) {
-            // Unlike in xsf, see `near_origin`.
+            // Unlike in xsf, use the origin recurrence for odd degrees here.
             gegenbauer_hyp2f1_origin(n, 0.5, x)
         } else {
             legendre_recurrence(n, [x], [0.0])[0]
@@ -2602,7 +2600,7 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
             _ if k as f64 > MAX_RECURRENCE_DEGREE => Z::ZERO * f64::NAN,
             _ => {
                 let p = if origin {
-                    gegenbauer_hyp2f1_origin(k, alpha, z.clone())
+                    gegenbauer_hyp2f1_origin(k as i32, alpha, z.clone())
                 } else {
                     gegenbauer_hyp2f1_l(k, alpha, z.clone())
                 };
@@ -2800,12 +2798,14 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
             return sign * y;
         }
     }
-    let p = if near_origin(n, x) {
-        // Unlike in xsf, see `near_origin`.
-        gegenbauer_hyp2f1_origin(n, alpha, x)
-    } else {
-        gegenbauer_hyp2f1_l(n, alpha, x)
-    };
+    if near_origin(n, x) {
+        // Unlike in xsf, use a normal result from the unnormalized recurrence near x = 0.
+        let y = gegenbauer_three_term(n, alpha, x);
+        if y.is_normal() {
+            return sign * y;
+        }
+    }
+    let p = gegenbauer_hyp2f1_l(n, alpha, x);
     let n = n as f64;
     if (alpha / n).abs() < GEGENBAUER_LINEAR_SCALE_RATIO {
         // avoid loss of precision
@@ -2879,7 +2879,7 @@ fn gegenbauer_three_term<Z: sealed::OrthoPolyArg>(k: i64, alpha: f64, z: Z) -> Z
             for j in 1..k {
                 let j = j as f64;
                 let c2 = z2.clone() * ((j + alpha) / (j + 1.0)) * c1.clone()
-                    - c0 * ((j + 2.0 * alpha - 1.0) / (j + 1.0));
+                    - c0 * (((j - 1.0) + 2.0 * alpha) / (j + 1.0));
                 (c0, c1) = (c1, c2);
             }
             c1
@@ -2893,11 +2893,11 @@ fn gegenbauer_three_term<Z: sealed::OrthoPolyArg>(k: i64, alpha: f64, z: Z) -> Z
 ///   (k + 2 alpha) g_{k+1} = 2 (k + alpha) x g_k - k g_{k-1},  g_0 = 1,  g_1 = x
 // cold: used only near the origin, so it stays out of the callers' common paths
 #[cold]
-fn gegenbauer_hyp2f1_origin<Z: sealed::OrthoPolyArg>(n: impl Into<i64>, alpha: f64, x: Z) -> Z {
+fn gegenbauer_hyp2f1_origin<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> Z {
     let (mut g0, mut g1) = (Z::ZERO + 1.0, x.clone());
     let x2 = x * 2.0;
-    for k in 1..n.into() {
-        let k = k as f64;
+    for k in 1..n {
+        let k = f64::from(k);
         let g2 = (x2.clone() * (k + alpha) * g1.clone() - g0 * k) / (k + 2.0 * alpha);
         (g0, g1) = (g1, g2);
     }

@@ -1324,18 +1324,23 @@ fn test_eval_legendre_odd_degree_origin() {
 }
 
 #[test]
-fn test_eval_chebyshev_odd_degree_origin() {
+fn test_eval_chebyshev_t_odd_degree_origin() {
     // the small values near the zero x = 0 of odd degrees keep their digits (Arb)
     xsref::assert_cases(|(n, x)| eval_chebyshev_t(n, x), 1e-15, &[((5.0, 1e-5), 4.999_999_998e-5)]);
-    xsref::assert_cases(
-        |(n, x)| eval_chebyshev_u(n, x),
-        1e-15,
-        &[((5.0, 1e-5), 5.999_999_996_800_000_5e-5)],
-    );
     xsref::assert_cases(
         |(n, z)| eval_chebyshev_t(n, z),
         1e-15,
         &[((5.0, c64(1e-3, 1e-3)), c64(0.005_000_039_999_936, 0.004_999_959_999_936))],
+    );
+}
+
+#[test]
+fn test_eval_chebyshev_u_odd_degree_origin() {
+    // the small values near the zero x = 0 of odd degrees keep their digits (Arb)
+    xsref::assert_cases(
+        |(n, x)| eval_chebyshev_u(n, x),
+        1e-15,
+        &[((5.0, 1e-5), 5.999_999_996_800_000_5e-5)],
     );
 }
 
@@ -1345,8 +1350,21 @@ fn test_eval_gegenbauer_odd_degree_origin() {
     xsref::assert_cases(
         |(n, a, x)| eval_gegenbauer(n, a, x),
         1e-15,
-        &[((5, 1.5, 1e-3), 0.013_124_921_250_086_625)],
+        &[
+            ((5, 1.5, 1e-3), 0.013_124_921_250_086_625),
+            ((5, 1e-12, 1e-3), 1.999_992_000_009_4e-15),
+            ((5, 1e-8, 1e-3), 1.999_992_030_006_253_4e-11),
+            ((125, 1e4, 1e-3), 4.883_049_488_698_197e163),
+        ],
     );
+    // also near alpha = -1/2
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        5e-14,
+        &[((1911, -0.49, 5e-5), 9.752_667_748_557_404e-7)],
+    );
+    // C_3 overflows for huge alpha
+    assert_eq!(eval_gegenbauer(3, 1e200, 3e-3), f64::INFINITY);
     xsref::assert_cases(
         |(n, a, z)| eval_gegenbauer(n, a, z),
         1e-15,
