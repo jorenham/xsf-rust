@@ -4863,8 +4863,8 @@ fn test_hyp2f1_f64_near_polynomial() {
             ((-49.6, -83.999_999_999_999_94, -91.2, 0.773), 1.981_179_670_464_318_1e-29),
         ],
     );
-    // Arb values near roots of polynomials with a within 1e-13 of -n, which counts as -n. xsf
-    // gives -4975, 1.67e-26, 6.23e-26 and -5.01e-17.
+    // Arb at the original f64 inputs near polynomial roots.
+    // xsf gives -4975, 1.67e-26, 6.23e-26 and -5.01e-17.
     let delta = 9.95e-14;
     xsref::assert_cases(
         hyp2f1,

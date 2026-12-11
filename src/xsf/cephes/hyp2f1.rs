@@ -2371,14 +2371,10 @@ fn hypok(
 
     // The estimate can be inf if it overflows or `y` is 0.
     let beyond_one = err_full > 1.0 && err_full.is_finite();
-    // Near a root of a polynomial its estimate also exceeds 1, while `y` is accurate in absolute
-    // terms.
+    // Near polynomial roots, a large relative error can still be small in absolute terms.
     let compare_absolute = polynomial && beyond_one;
     let abs_err = |(alt, bound): (f64, f64)| bound * alt.abs();
-    // Unlike in xsf, the result of `hyp2f1_recur` instead if its error bound is below the
-    // estimate of `y`, or shows `y` to be less accurate. If `compare_absolute`, for any bound,
-    // with the errors in absolute terms, and then the polynomial in double-double instead if its
-    // absolute error bound is smaller still.
+    // Unlike in xsf, consider a saved recurrence and a scaled double-double retry.
     if let Some(best @ (alt, bound)) = saved
         && (bound < HYP2F1_LOST || compare_absolute)
         && (if compare_absolute {
@@ -2387,12 +2383,15 @@ fn hypok(
             !(err_full <= bound)
         } || less_accurate(y, alt, bound))
     {
-        let poly = (retry_polynomial && compare_absolute)
-            .then(|| hyp2f1_poly_dd(a, b, c, x))
-            .flatten()
-            .map(Scaled::to_f64)
-            .filter(|&p| abs_err(p) < abs_err(best));
-        return poly.map_or(alt, |(p, _)| p);
+        if retry_polynomial
+            && compare_absolute
+            && let Some(poly @ (p, _)) = hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64)
+            && p.is_normal()
+            && abs_err(poly) < abs_err(best)
+        {
+            return p;
+        }
+        return alt;
     }
 
     // hypdon:
