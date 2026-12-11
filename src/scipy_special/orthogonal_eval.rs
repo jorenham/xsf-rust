@@ -11,9 +11,9 @@ use num_traits::Zero;
 use self::sealed::{PointBuffer, PointValues};
 
 use crate::ext::{
-    HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, hyp2f1_poly_dd, hyp2f1_recur, jacobi_seed,
-    jacobi_tail_ratio, legendre_seed, legendre_seeds_dd, legendre_series, ln_abs_gamma_ratio_dd,
-    ln_dd,
+    HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, hyp2f1_poly_dd,
+    hyp2f1_recur, jacobi_seed, jacobi_tail_ratio, legendre_seed, legendre_seeds_dd,
+    legendre_series, ln_abs_gamma_ratio_dd, ln_dd,
 };
 use crate::utils::{
     EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, is_neg_int, is_nonpos_int, neg_one_pow, pow2,
@@ -1031,9 +1031,11 @@ trait Jacobi: sealed::OrthoPolyArg {
         } else {
             self.as_f64().filter(|_| is_near_int_alpha(n, a))
         }?;
+        // Past the product's degree cap, a complex input continues to the other evaluators.
+        let nan = int_below && (self.as_f64().is_some() || n <= HYP2F1_RECUR_MAXITER);
         jacobi_near_int_alpha(n, a, b, w(x))
             .map(|(y, _)| Self::from(y))
-            .or_else(|| (int_below && self.as_f64().is_some()).then(|| self.clone() * f64::NAN))
+            .or_else(|| nan.then(|| self.clone() * f64::NAN))
     }
 
     /// `P_n^(α, -l)` for an integer `α < -n` and `1 <= l <= n` as `binom(n + α, l) / binom(n, l)
