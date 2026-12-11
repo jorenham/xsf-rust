@@ -1437,6 +1437,58 @@ fn test_hyp2f1_c64_inverse_near_equal_edges() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_near_two_poles() {
+    // a and b are near nonpositive integers, on opposite sides in the first and third, and in the
+    // last, `c - b` is also near a nonpositive integer. Arb at the binary64 inputs.
+    xsref::assert_cases(
+        hyp2f1_complex,
+        4e-15,
+        &[
+            (
+                (-2.000_000_000_000_01, -6.999_999_999_999_4, 4.0, c64(0.0, 1.5)),
+                c64(-3.724_999_999_999_198_5, 5.249_999_999_999_558),
+            ),
+            (
+                (-13.000_000_000_000_01, -5.000_000_000_000_004, 1.0, c64(2.0, 0.0)),
+                c64(124_515.000_000_001_38, 0.0),
+            ),
+            (
+                (-2.000_000_000_000_004, -10.999_999_999_999_998, 5.0, c64(0.5, 3.0)),
+                c64(-28.883_333_333_333_617, 24.200_000_000_000_017),
+            ),
+            (
+                (-16.999_999_999_93, -0.999_999_999_2, -17.000_000_000_75, c64(1.14, -0.23)),
+                c64(-0.139_999_999_610_685_52, 0.230_000_000_630_268_5),
+            ),
+        ],
+    );
+}
+
+#[test]
+fn test_hyp2f1_c64_inverse_near_three_poles() {
+    // a, b and c are near nonpositive integers, and c - a or c - b is rounded. Arb at the
+    // binary64 inputs.
+    xsref::assert_cases(
+        hyp2f1_complex,
+        4e-15,
+        &[
+            (
+                (-11.000_000_000_3, -10.999_999_995, -28.999_999_999_9, c64(10.81, 16.83)),
+                c64(23_609_110.345_077_094, 7_393_905.055_926_473),
+            ),
+            (
+                (-12.999_999_7, -12.000_000_000_1, -31.999_999_997, c64(0.81, 1.26)),
+                c64(0.138_820_424_156_397_3, -0.469_148_574_907_796_8),
+            ),
+            (
+                (-5.000_000_1, -5.000_000_000_3, -21.000_000_03, c64(2.7, 4.21)),
+                c64(0.383_414_176_861_039_6, 2.667_117_888_361_936),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_integer_c_minus_a() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
