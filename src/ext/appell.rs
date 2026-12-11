@@ -1,3 +1,6 @@
+use num_bigint::BigInt;
+
+use super::fixed;
 use super::quadpack::{REL_ROUNDOFF_FLOOR, quad};
 use super::{HYP2F1_RECUR_TOL, Scaled, hyp2f1_poly_dd, hyp2f1_recur, ln_dd, ln_gamma};
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON, is_neg_int, is_nonpos_int, mul_exp};
@@ -69,9 +72,9 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> f64 {
         let direct = is_neg_int(a) || is_neg_int(b);
         let euler = (terminates && d < 0.0) || is_neg_int(c - b);
         let poly = if direct {
-            hyp2f1_poly_dd(a, b, c, z)
+            polynomial(Dd::new(a), b, cd, z)
         } else if euler {
-            hyp2f1_poly_dd(d, c - b, c, z).map(|p| p.mul_exp((d - b) * ln_dd(Dd::ONE - z)))
+            polynomial(d, c - b, cd, z).map(|p| p.mul_exp((d - b) * ln_dd(Dd::ONE - z)))
         } else {
             None
         };
@@ -80,7 +83,7 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> f64 {
             return value;
         }
         // Positive b1,b2 give a positive beta integral.
-        if z.is_finite() && (z.lo == 0.0 || (b1 > 0.0 && b2 > 0.0)) {
+        if z.is_finite() && ((b1 > 0.0 && b2 > 0.0) || (!direct && !euler && z.lo == 0.0)) {
             let value = hyp2f1(a, b, c, z.hi);
             if value.is_normal() {
                 return mul_exp(value, -a * (-y).ln_1p());
@@ -102,7 +105,6 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> f64 {
     if terminates || is_neg_int(a) {
         for (outer, u, inner, v) in [(b1, x, b2, y), (b2, y, b1, x)] {
             if is_neg_int(outer) && -outer < degree {
-                // A nearly zero Gauss factor can fail the relative error check.
                 let s = gauss(outer, u, inner, v);
                 if !s.is_nan() {
                     return s;
@@ -165,6 +167,40 @@ fn checked(s: Scaled) -> Option<(f64, f64)> {
     (err <= HYP2F1_RECUR_TOL).then_some((value, err))
 }
 
+// Near a zero, retry F(-n,b;c;x) at an exact argument by Horner's rule
+// with denominators cleared. Rounding a small factor to zero can lose
+// a large contribution to the outer sum.
+fn polynomial(a: Dd, b: f64, c: Dd, x: Dd) -> Option<Scaled> {
+    let p = hyp2f1_poly_dd(a, b, c, x);
+    if p.is_some_and(|s| s.err <= HYP2F1_RECUR_TOL) || !x.is_finite() || x.lo != 0.0 {
+        return p;
+    }
+    let (n, b) = if is_neg_int(b) && !(a < 0.0 && a.is_integer() && a > b) {
+        (-b, a)
+    } else {
+        (-a.hi, Dd::new(b))
+    };
+    if n > HYP2F1_MAXITER as f64 {
+        return p;
+    }
+    let (bh, bl, bs) = fixed::pair(b.hi, b.lo);
+    let (ch, cl, cs) = fixed::pair(c.hi, c.lo);
+    let (x, _, xs) = fixed::pair(x.hi, 0.0);
+    let (b, c, n) = (bh + bl, ch + cl, n as i32);
+    let mut den = BigInt::from(1);
+    let mut sum = den.clone();
+    for k in (0..n).rev() {
+        den *= ((&c + (BigInt::from(k) << cs)) * (k + 1)) << (bs + xs);
+        sum = &den + ((sum * (&b + (BigInt::from(k) << bs)) * &x * (k - n)) << cs);
+    }
+    if sum == BigInt::ZERO {
+        return Some(Scaled::ZERO);
+    }
+    // Two rounded mantissas and one division.
+    let (s, d) = (sum.bits() as i32, den.bits() as i32);
+    Scaled::new(fixed::to_f64(&sum, s)? / fixed::to_f64(&den, d)?, s - d, 2.0 * f64::EPSILON)
+}
+
 // Sum by total degree. Logarithmically differentiating P(t) = product (1-z_i t)^(-b_i)
 // gives n [t^n]P = sum_i [t^n] b_i z_i t P/(1-z_i t). Scale each summand h_i
 // by (a)_n/(c)_n. Only the single-variable expansion has an extra Gauss factor.
@@ -174,11 +210,11 @@ fn series<const N: usize>(a: Dd, b: [Dd; N], c: Dd, z: [Dd; N], gauss: Option<(f
             return (1.0, EPSILON_SQ);
         };
         let (a, c) = (a + n, c + n);
-        if a.lo == 0.0 && c.lo == 0.0 {
+        if n > 0.0 && ((a < 0.0 && a.is_integer()) || is_neg_int(b)) {
+            // Weight the polynomial's absolute error in the outer sum.
+            polynomial(a, b, c, Dd::new(y)).map_or((f64::NAN, f64::INFINITY), Scaled::to_f64)
+        } else if a.lo == 0.0 && c.lo == 0.0 {
             (hyp2f1(a.hi, b, c.hi, y), f64::EPSILON)
-        } else if a == -1.0 && Dd::new(b) * y == c {
-            // F(-1,b;c;y) = 1 - b*y/c vanishes exactly.
-            (0.0, 0.0)
         } else {
             hyp2f1_recur(a, b, c, y)
                 .and_then(checked)
