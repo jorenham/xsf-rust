@@ -957,10 +957,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 // eps^(2/3).
                 && m * d.norm() * f64::EPSILON.cbrt() <= p.norm()
             {
-                let s = exp_rounded_times_parts(LOG2 * f64::from(-e) - z.re, p * C64::cis(-z.im));
-                if s.is_finite() {
-                    return s;
-                }
+                return exp_rounded_times_parts(LOG2 * f64::from(-e) - z.re, p * C64::cis(-z.im));
             }
             let scale = (-z).exp();
             let scale_norm = scale.norm();
