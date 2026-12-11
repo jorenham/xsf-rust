@@ -228,8 +228,11 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     let retried = near_one::retry_near_balance(params, w, sum, series.cancellation, z.re > 1.0);
     let value = retried.value;
     let lip = on_cut_lip(w);
-    if let Some(check) = inverse_offset_check(params, z, lip, value, kept, unpaired, &end) {
-        let retained = if kept_unpaired {
+    // Unlike in xsf, check the sum before that retry, and compare the check with the retry's bound.
+    if let Some(check) = inverse_offset_check(params, z, lip, sum.value, kept, unpaired, &end) {
+        let retained = if value != sum.value {
+            retried.error
+        } else if kept_unpaired {
             match end {
                 SumEnd::Early(early) => Estimate::from(early).error,
                 _ => Estimate::from(unpaired).error + regrowth_error,
@@ -237,7 +240,6 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
         } else {
             sum.error
         };
-        let retained = (value == sum.value).then_some(retained);
         let (chosen, errors) = select_connection(check, value, lip, retained);
         return checks.select_parts(chosen, errors, false);
     }
@@ -338,10 +340,10 @@ fn select_connection(
     (check, [re, im]): (Estimate, [f64; 2]),
     value: C64,
     lip: bool,
-    retained: Option<f64>,
+    retained: f64,
 ) -> (C64, C64) {
     // Unlike in xsf, prefer the 1 - z check when it has the smaller estimated error.
-    let smaller = |error| retained.is_some_and(|bound| error < bound);
+    let smaller = |error| error < retained;
     let chosen = if !check.value.is_finite() || (!lip && smaller(check.error)) {
         check.value
     } else if lip {

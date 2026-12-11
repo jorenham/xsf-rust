@@ -6743,6 +6743,25 @@ fn test_hyp2f1_c64_near_one_negative_lower_pole() {
 }
 
 #[test]
+fn test_hyp2f1_c64_near_balance_right_of_one() {
+    // Negative a and b, c - a - b near zero, and 1 < Re z. Arb at the binary64 inputs.
+    xsref::assert_cases(
+        hyp2f1_complex,
+        4e-15,
+        &[
+            (
+                (-77.1, -47.3, -124.35, c64(1.47, 0.18)),
+                c64(-1.215_424_991_562_373e-21, 3.274_359_649_204_895_7e-22),
+            ),
+            (
+                (-64.3, -64.9, -129.15, c64(1.61, 0.36)),
+                c64(3.042_639_915_504_593e-18, -1.113_762_872_621_384_3e-18),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_series_early_partial_sum() {
     // Arb at 1024 bits.
     xsref::assert_cases(
