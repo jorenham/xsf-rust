@@ -1311,7 +1311,10 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
         // Normalize y / x by a power of two so its low word does not underflow.
         let e = -frexp_f64(w.re).1;
         let t = y.ldexp(e) / x.ldexp(e);
-        (x, t, (r - t).atan2(r * t + 1.0))
+        // Scale the atan2 arguments by a power of two to magnitude at most 1.
+        let (num, den) = (r - t, r * t + 1.0);
+        let e = -frexp_f64(num.hi.abs().max(den.hi.abs())).1;
+        (x, t, num.ldexp(e).atan2(den.ldexp(e)))
     };
     let log_ratio = ln_dd(u) - ln_dd(d) + 0.5 * ln_dd((r * r + 1.0) / (q * q + 1.0));
     let sign = if use_i { -1.0 } else { 1.0 };
