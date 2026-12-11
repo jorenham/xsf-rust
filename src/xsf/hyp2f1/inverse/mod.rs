@@ -7,7 +7,9 @@ use core::iter;
 
 use super::estimate::keep_close_component;
 use super::gamma_ratio::four_gammas;
-use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut_lip};
+use super::near_one::{
+    self, SeriesForm, hyp2f1_transform1_limit_dd, offset_connection, offset_series, on_cut_lip,
+};
 use super::power::{self, ldexp_sat, rounding_loss};
 use super::series::{
     HALF_EXPONENT_RANGE, SumEnd, connection_terms, hypergeometric_series_generator,
@@ -228,7 +230,7 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     let retried = near_one::retry_near_balance(params, w, sum, series.cancellation, z.re > 1.0);
     let value = retried.value;
     let lip = on_cut_lip(w);
-    if let Some(check) = inverse_offset_check(params, w, lip, value, kept, unpaired, &end) {
+    if let Some(check) = inverse_offset_check(params, z, lip, value, kept, unpaired, &end) {
         let retained = if kept_unpaired {
             match end {
                 SumEnd::Early(early) => Estimate::from(early).error,
@@ -286,24 +288,40 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
 // take each part of the check with a smaller estimated error than an unretried sum's.
 fn inverse_offset_check(
     params @ [a, b, c]: [f64; 3],
-    w: C64,
+    z: C64,
     lip: bool,
     value: C64,
     kept: Cancelled,
     unpaired: Cancelled,
     end: &SumEnd,
 ) -> Option<(Estimate, [f64; 2])> {
+    let w = 1.0 - z;
     let exhausted = matches!(end, SumEnd::Exhausted);
     let kept_value = value == kept.value;
     if !((exhausted || lip || (kept.is_lossy() && kept_value)) && w.norm() < 1.0) {
         return None;
     }
     let pfaff = exhausted || lip || unpaired.is_continued();
-    offset_connection::<false>(params, w, pfaff).or_else(|| {
-        // Unlike in xsf, retry a failed 1 - z check in double-double for a lossy 1/z sum.
-        (a.max(b) < 0.0 && c < a.min(b) && kept_value && !kept.is_accurate()).then_some(())?;
-        offset_connection::<true>(params, w, false)
-    })
+    let inaccurate = kept_value && !kept.is_accurate();
+    offset_connection::<false>(params, w, pfaff)
+        .or_else(|| {
+            // Unlike in xsf, retry a failed 1 - z check in double-double for a lossy 1/z sum.
+            (a.max(b) < 0.0 && c < a.min(b) && inaccurate).then_some(())?;
+            offset_connection::<true>(params, w, false)
+        })
+        .or_else(|| {
+            // Unlike in xsf, retry an inaccurate 1/z sum with the 1 - z logarithmic limit
+            // (DLMF 15.8.10) at exact integer balance or the paired series near zero balance.
+            inaccurate.then_some(())?;
+            let d = Dd::new(c) - a - b;
+            let m = d.hi.round();
+            let check = if d == m {
+                hyp2f1_transform1_limit_dd(params, m, z)
+            } else {
+                near_one::paired_near_balance(a, b, c, w)
+            }?;
+            Some((check, [check.error; 2]))
+        })
 }
 
 // Choose the whole connection or, on a lip, compare each component with the retained sum.

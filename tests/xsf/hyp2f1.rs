@@ -2569,6 +2569,30 @@ fn test_hyp2f1_c64_large_near_zero_balance_inverse() {
 }
 
 #[test]
+fn test_hyp2f1_c64_integer_balance_right_of_one() {
+    // Arb at the exact binary64 inputs (#3782), where the 1/z series cancel: c - a - b is 3, and
+    // -3.6e-15 on the cut, whose `+0.0` takes the conjugate of Arb on the real axis.
+    let cases = [
+        (
+            (-36.7, -47.5, -81.2, c64(1.2, 0.1)),
+            [-1.086_758_441_757_971e-19, 1.417_385_575_902_758_7e-19],
+        ),
+        (
+            (-36.7, -47.5, -81.2, c64(1.5, 0.5)),
+            [-1.919_637_285_406_853e-10, -2.965_879_954_558_488_6e-10],
+        ),
+        (
+            (46.5, -75.3, -28.8, c64(1.17, 0.0)),
+            [1.878_255_977_003_032_7e43, -2.585_197_568_763_845_7e43],
+        ),
+    ];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_cases(f, 2e-15, &cases);
+        xsref::assert_cases(swapped(f), 2e-15, &cases);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_large_balanced_disk() {
     // Arb at the exact binary64 inputs. Large a and b with c near a + b, inside the unit circle,
     // where the Maclaurin, Pfaff and Lopez-Temme series cancel
