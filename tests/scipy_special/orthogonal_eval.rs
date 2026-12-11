@@ -926,6 +926,36 @@ fn test_eval_complex_high_degree_negative_alpha() {
 }
 
 #[test]
+fn test_eval_gegenbauer_integer_degree_off_axis() {
+    // Arb; large integer degrees off the real axis (#3773)
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        5e-14,
+        &[
+            (
+                (1756.0, -0.7, c64(-0.4, 1e-10)),
+                c64(-2.125_030_187_259_672_3e-6, 9.562_455_525_146_655e-14),
+            ),
+            ((1756.0, -0.7, c64(-0.4, 0.01)), c64(-218.239_133_676_104_16, 61.151_953_103_107_02)),
+            (
+                (2000.0, -19.1, c64(-0.2, 0.01)),
+                c64(-1.986_143_796_146_894_4e-36, 2.262_195_327_487_031e-37),
+            ),
+            (
+                (348.0, -47.04, c64(-6e-18, 8e-22)),
+                c64(3.662_881_592_626_029e-47, 1.553_603_784_536_934e-80),
+            ),
+        ],
+    );
+    // Arb: -8.79e-198i and 1.45e-364i, where the 2F1 and the odd seeds of the degree recurrence
+    // lose all digits
+    xsref::assert_nan(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        &[(585.0, -29.42, c64(0.0, -3e-157)), (585.0, -29.42, c64(0.0, 5e-324))],
+    );
+}
+
+#[test]
 fn test_eval_real_degree_recurrence_rounding() {
     // Arb. `hyp2f1` is kept where the rounding in the steps of the recurrence can exceed their
     // difference, near x = -1, or where errors of the starting values that their residual
