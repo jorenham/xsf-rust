@@ -41,6 +41,9 @@ class TestStaleRows(unittest.TestCase):
     def test_duplicate_key(self) -> None:
         with self.assertRaisesRegex(ValueError, "duplicate row .*lines 2 and 3"):
             stale_rows.rows(PAGE.replace(" (f32)", ""))
+        self.assertEqual(
+            len(stale_rows.rows(PAGE.replace(" (f32)", ""), unique=False)), 1
+        )
 
     def test_specs_mismatch(self) -> None:
         with (
@@ -77,13 +80,16 @@ class TestStaleRows(unittest.TestCase):
     def test_page_only(self) -> None:
         page = stale_rows.read_file(None, stale_rows.PAGE)
         renamed = page.replace("<code>logit</code>", "<code>removed</code>")
+        # (removing a duplicate row of the base passes)
+        row = next(line for line in page.splitlines() if stale_rows.ROW.match(line))
+        duplicated = page.replace(row, f"{row}\n{row}", 1)
         with (
             mock.patch.object(sys, "argv", ["stale_rows"]),
             mock.patch.object(
                 stale_rows.domain_diff, "affected_names", return_value=set()
             ),
             mock.patch.object(
-                stale_rows, "read_file", side_effect=[page, page, page, renamed]
+                stale_rows, "read_file", side_effect=[duplicated, page, page, renamed]
             ),
             mock.patch.object(stale_rows.fuzz_diff, "program") as build,
         ):

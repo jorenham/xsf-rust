@@ -48,13 +48,14 @@ FOOTNOTE: Final = re.compile(r"<sup>.*?</sup>")
 type Key = tuple[str, str]  # the function and domain cells, without footnote marks
 
 
-def rows(page: str) -> dict[Key, tuple[int, str]]:
-    """The line number and text of each row of a page, without footnote marks."""
+def rows(page: str, unique: bool = True) -> dict[Key, tuple[int, str]]:
+    """The line number and text of each row of a page, without footnote marks. A repeated
+    row raises if `unique`, else the last one is kept."""
     out: dict[Key, tuple[int, str]] = {}
     for no, line in enumerate(page.splitlines(), 1):
         if m := ROW.match(line):
             k = FOOTNOTE.sub("", m[1]), m[2]
-            if k in out:
+            if unique and k in out:
                 raise ValueError(
                     f"{PAGE}: duplicate row {k} on lines {out[k][0]} and {no}"
                 )
@@ -119,7 +120,8 @@ def main() -> None:
         sys.exit(
             f"{SPECS} at --head {opts.head} differs from the checkout. Run from that revision."
         )
-    old = rows(read_file(opts.base, PAGE))
+    # (a PR may remove a duplicate row of the base)
+    old = rows(read_file(opts.base, PAGE), unique=False)
     new = rows(read_file(opts.head, PAGE))
     expected = {key(s, di) for s in specs.SPECS for di in range(len(s.domains))}
     for func, domain in sorted(expected - new.keys()):
