@@ -1,10 +1,11 @@
 //! `expm1`, `exp2`, and `exp10`: these use the implementations from the Rust standard library,
 //! which (at least on Linux) are more accurate than the Cephes ones in xsf. Only the complex
-//! `expm1` is translated into pure Rust from `xsf/exp.h` (scipy/xsf@b1eb270).
+//! `expm1` is translated into pure Rust from `xsf/exp.h` (scipy/xsf@92888e6).
 
 use num_complex::Complex;
 
 use crate::xsf::c64::{C64, ViaC64, c64};
+use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::complex::{cmul_exp, sin_cos_glibc};
 use crate::xsf::trig::cosm1;
 
@@ -46,12 +47,13 @@ pub(crate) fn cexpm1(z: C64) -> C64 {
     let mut ezr = 0.0;
     let x = if z.re <= -40.0 {
         -1.0
+    } else if z.re > MAXLOG {
+        // e^zr overflows: the -1 terms are negligible.
+        // Unlike in xsf, e^z is scaled like `cexp`, also for Im z = 0, not as four factors
+        // e^(z.re / 4).
+        return cexp(z);
     } else {
         ezr = z.re.exp_m1();
-        if ezr.is_infinite() {
-            // Unlike in xsf, scaled where e^x overflows (the -1 is negligible then)
-            return cexp(z);
-        }
         ezr * z.im.cos() + cosm1(z.im)
     };
 
