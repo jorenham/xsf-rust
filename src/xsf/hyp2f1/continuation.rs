@@ -218,7 +218,7 @@ fn hyp2f1_continued(
     params: [f64; 3],
     z: C64,
     reference: Option<C64>,
-    mut terms: u64,
+    terms: u64,
 ) -> Option<(Estimate, bool)> {
     let (power, params @ [a, b, c], z) = pfaff_transform(params, z)?;
     let w = 1.0 - z;
@@ -228,27 +228,49 @@ fn hyp2f1_continued(
     if !(a.max(b) > 0.0 && c > 0.0 && r < 1.0 && end < 1.0 && ab.is_normal()) {
         return None;
     }
-    let (mut p, mut x, errors, mut recovered) = maclaurin_seed(params, end, ab)?;
-    // The local exponents are the roots of p (1 - p) κ^2 + (c - (a + b + 1) p) κ = a b.
-    let step = |p: C64, distance: f64| {
-        let (s, t) = ((p * (1.0 - p)).norm(), (c - (a + b + 1.0) * p).norm());
-        let kappa = (t + t.hypot(2.0 * (s * a * b).abs().sqrt())) / (2.0 * s);
-        (TAYLOR_STEP_RATIO * distance).min(TAYLOR_STEP_PHASE / kappa)
+    let start = maclaurin_seed(params, end, ab)?;
+    let mut turned = 0.0;
+    let arc = |p: C64| {
+        turned = (turned + step_length(params, p, r.min(p.norm())) / r).min(angle.abs());
+        if turned < angle.abs() {
+            1.0 - r * C64::cis(turned.copysign(angle))
+        } else {
+            z
+        }
     };
+    taylor_path(params, z, power, start, end, arc, reference, terms)
+}
+
+/// The Taylor step from p, given the distance to the nearest singular point
+fn step_length([a, b, c]: [f64; 3], p: C64, distance: f64) -> f64 {
+    // The local exponents are the roots of p (1 - p) κ^2 + (c - (a + b + 1) p) κ = a b.
+    let (s, t) = ((p * (1.0 - p)).norm(), (c - (a + b + 1.0) * p).norm());
+    let kappa = (t + t.hypot(2.0 * (s * a * b).abs().sqrt())) / (2.0 * s);
+    (TAYLOR_STEP_RATIO * distance).min(TAYLOR_STEP_PHASE / kappa)
+}
+
+/// F(z) times `power` (if any) and its error, by Taylor steps from `start` (point, [F, F'],
+/// their errors in units of epsilon, and whether it recovered from overflow), first along the
+/// real axis up to `end`, then to the points that `path` gives, until it reaches z
+fn taylor_path(
+    params: [f64; 3],
+    z: C64,
+    power: Option<C64>,
+    (mut p, mut x, errors, mut recovered): (C64, [C64; 2], [f64; 2], bool),
+    end: f64,
+    mut path: impl FnMut(C64) -> C64,
+    reference: Option<C64>,
+    mut terms: u64,
+) -> Option<(Estimate, bool)> {
     let mut steps = Vec::new();
-    let (mut turned, mut scale) = (0.0, 0);
+    let mut scale = 0;
     let radial_columns_pending = |step: &TaylorStep| step.center.re < end && step.columns.is_none();
     while p != z {
         let radial = p.re < end;
         let q = if radial {
-            c64((p.re + step(p, p.re.min(1.0 - p.re))).min(end), 0.0)
+            c64((p.re + step_length(params, p, p.re.min(1.0 - p.re))).min(end), 0.0)
         } else {
-            turned = (turned + step(p, r.min(p.norm())) / r).min(angle.abs());
-            if turned < angle.abs() {
-                1.0 - r * C64::cis(turned.copysign(angle))
-            } else {
-                z
-            }
+            path(p)
         };
         if q == p {
             return None;
