@@ -1157,6 +1157,12 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         {
             return Self::from(p);
         }
+        // Unlike in xsf, keep the rounding error of the shift for integer degrees.
+        if let Some(t) = self.as_real().filter(|&t| shifted_residual(t).is_some())
+            && let Some(n) = int_degree(n.max(-1.0 - n), 0.0, 0.0)
+        {
+            return Self::from(t.eval_sh_legendre(n));
+        }
         (self * 2.0 - 1.0).eval_legendre(n)
     }
 
@@ -1911,7 +1917,11 @@ impl PolyArg<i32> for f64 {
 
     #[inline]
     fn eval_sh_legendre(self, n: i32) -> Self {
-        (self * 2.0 - 1.0).eval_legendre(n)
+        let x = self * 2.0 - 1.0;
+        // Unlike in xsf, keep the rounding error of 2t - 1 in the reflected recurrence.
+        shifted_residual(self)
+            .and_then(|lo| eval_jacobi_l_reflected::<_, false>(legendre_degree(n), 0.0, 0.0, x, lo))
+            .unwrap_or_else(|| x.eval_legendre(n))
     }
 
     #[inline]
@@ -1932,6 +1942,15 @@ impl PolyArg<i32> for f64 {
     fn eval_genlaguerre(self, n: i32, alpha: f64) -> Self {
         genlaguerre_real(n, alpha, self)
     }
+}
+
+/// The rounding error of `2t - 1`, if nonzero and `|t| < 1/2`, where it can exceed the rounding
+/// of `2t`
+#[inline]
+fn shifted_residual(t: f64) -> Option<f64> {
+    (t.abs() < 0.5)
+        .then(|| two_sum(2.0 * t, -1.0).1)
+        .filter(|&lo| lo != 0.0)
 }
 
 #[inline]
@@ -1977,24 +1996,40 @@ pub(crate) fn eval_point_blocks(
     map_points(tail, scalar);
 }
 
+/// `eval_legendre` at `points`, or `eval_sh_legendre` if `SHIFTED`
 #[inline]
-fn legendre_batch<B: PointBuffer>(n: i32, points: &mut B) {
+fn legendre_batch<const SHIFTED: bool>(n: i32, points: &mut [f64]) {
     let n = legendre_degree(n);
-    let scalar = |x: f64| x.eval_legendre(n);
+    let scalar = |t: f64| {
+        if SHIFTED {
+            t.eval_sh_legendre(n)
+        } else {
+            t.eval_legendre(n)
+        }
+    };
     if n < 2 {
-        map_points(points.as_mut(), scalar);
+        map_points(points, scalar);
         return;
     }
-    let block = |x: [f64; POINT_BLOCK_LEN]| {
+    let block = |t: [f64; POINT_BLOCK_LEN]| {
+        let x = if SHIFTED { t.map(|t| t * 2.0 - 1.0) } else { t };
         let abs = x.map(f64::abs);
         let eligible = abs.iter().all(|x| (ORIGIN_RADIUS..=1.0).contains(x));
         eligible.then(|| {
             let p = legendre_recurrence(n, abs);
             let sign = neg_one_pow(n);
-            core::array::from_fn(|i| if x[i] < 0.0 { sign * p[i] } else { p[i] })
+            core::array::from_fn(|i| {
+                if SHIFTED && shifted_residual(t[i]).is_some() {
+                    scalar(t[i])
+                } else if x[i] < 0.0 {
+                    sign * p[i]
+                } else {
+                    p[i]
+                }
+            })
         })
     };
-    eval_point_blocks(points.as_mut(), block, scalar);
+    eval_point_blocks(points, block, scalar);
 }
 
 #[inline]
@@ -2085,7 +2120,7 @@ impl<Z: sealed::RealPointInput> PolyArg<i32> for Z {
 
     #[inline]
     fn eval_legendre(self, n: i32) -> Self::Output {
-        self.with_buffer(|points| legendre_batch(n, points))
+        self.with_buffer(|points| legendre_batch::<false>(n, points.as_mut()))
     }
 
     #[inline]
@@ -2100,10 +2135,7 @@ impl<Z: sealed::RealPointInput> PolyArg<i32> for Z {
 
     #[inline]
     fn eval_sh_legendre(self, n: i32) -> Self::Output {
-        self.with_buffer(|points| {
-            map_points(points.as_mut(), |x| x * 2.0 - 1.0);
-            legendre_batch(n, points);
-        })
+        self.with_buffer(|points| legendre_batch::<true>(n, points.as_mut()))
     }
 
     #[inline]

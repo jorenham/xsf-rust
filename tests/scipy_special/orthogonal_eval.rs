@@ -1304,6 +1304,19 @@ fn test_eval_integer_degree_complex() {
 }
 
 #[test]
+fn test_eval_sh_legendre_rounded_shift() {
+    // the rounding of 2t - 1 near -1 doesn't cost digits, also at negative degrees (Arb)
+    let p = -0.761_328_554_456_509_6;
+    xsref::assert_cases(|(n, t)| eval_sh_legendre(n, t), 1e-15, &[((159, 1e-5), p)]);
+    xsref::assert_cases(|(n, t)| eval_sh_legendre(n, t), 1e-15, &[((-160.0, 1e-5), p)]);
+    xsref::assert_cases(
+        |(n, t)| eval_sh_legendre(n, t),
+        1e-15,
+        &[((-160.0, c64(1e-5, 0.0)), c64(p, 0.0))],
+    );
+}
+
+#[test]
 fn test_eval_real_degree_origin() {
     // the small values near the origin don't drown in rounding errors of order 1 (exact:
     // T_3 = 4x^3 - 3x, U_3 = 8x^3 - 4x, U_{-n-2} = -U_n)
