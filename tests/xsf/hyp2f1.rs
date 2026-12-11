@@ -2586,7 +2586,8 @@ fn test_hyp2f1_c64_integer_balance_right_of_one() {
             [1.878_255_977_003_032_7e43, -2.585_197_568_763_845_7e43],
         ),
     ];
-    // c - a - b within 6e-15 of 3, -2, 3 and 2, with an integer a - b in the last two
+    // Arb at the exact binary64 inputs, with c - a - b within 6e-15 of 3, -2, 3 and 2, and an
+    // integer a - b in the last two
     let near = [
         (
             (-21.8, -23.9, -42.7, c64(1.8, 0.4)),

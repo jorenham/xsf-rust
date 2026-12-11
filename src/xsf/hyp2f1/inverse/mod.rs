@@ -308,9 +308,8 @@ fn inverse_offset_check(
             offset_connection::<true>(params, w, false)
         })
         .or_else(|| {
-            // Unlike in xsf, retry an inaccurate 1/z sum with the 1 - z logarithmic limit
-            // (DLMF 15.8.10) at or near an integer balance, or the paired series near zero or
-            // a nonzero integer balance.
+            // Unlike in xsf, retry an inaccurate 1/z sum with the paired 1 - z series or its
+            // logarithmic limit (DLMF 15.8.10).
             inaccurate.then_some(())?;
             let d = Dd::new(c) - a - b;
             let m = d.hi.round();

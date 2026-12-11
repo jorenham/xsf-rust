@@ -370,11 +370,15 @@ pub(super) fn retry_near_balance(
 /// The logarithmic 1 - z limit at or near the integer balance `m`, summed in double-double, if
 /// accurate
 pub(super) fn hyp2f1_transform1_limit_dd([a, b, c]: [f64; 3], m: f64, z: C64) -> Option<Estimate> {
-    // Unlike in xsf, which takes the limit within HYP2F1_EPS of an integer balance, accept a
-    // larger offset by its error. The limit is Γ(c) times the regularized F(a, b; a + b + m; z),
-    // so the offset errs by its relative derivative in c, which the sum does not amplify.
-    let sensitivity = f64::from(Dd::new(c) - a - b - m).abs() * limit_sensitivity([a, b, c], z);
-    (sensitivity < SQRT_EPSILON).then_some(())?;
+    // Unlike in xsf, screen the logarithmic fallback by its estimated offset error. The limit is
+    // Γ(c) times the regularized F(a, b; a + b + m; z), so the sum does not amplify it.
+    let offset = f64::from(Dd::new(c) - a - b - m).abs();
+    let relative_offset_error = if offset == 0.0 {
+        0.0
+    } else {
+        offset * limit_sensitivity([a, b, c], z)
+    };
+    (relative_offset_error < SQRT_EPSILON).then_some(())?;
     // Gamma(c) / (Gamma(a) Gamma(b)), with a + m and b + m for m < 0
     let [p, q] = [a, b].map(|x| Dd::new(x) + m.min(0.0));
     let (ratio, error) = scaled_gamma_ratio([c.into()], [p, q])
@@ -383,7 +387,7 @@ pub(super) fn hyp2f1_transform1_limit_dd([a, b, c]: [f64; 3], m: f64, z: C64) ->
     let bound = Some((64.0 * EPSILON_SQ, Some((ratio, error + 2.0 * f64::EPSILON))));
     let limit = hyp2f1_transform1_limiting_case([a, b, c], z, true, bound, ComplexDd);
     let limit = Estimate::from(limit);
-    let error = limit.error + sensitivity * limit.value.norm();
+    let error = limit.error + relative_offset_error * limit.value.norm();
     Some(Estimate { error, ..limit }).filter(Estimate::accurate)
 }
 
