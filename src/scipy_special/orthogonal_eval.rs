@@ -2448,7 +2448,7 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     // Unlike in xsf, use the real path, if finite, for complex z in (-1, 1) and alpha < -1/2, where
     // the complex 2F1 with c = alpha + 1/2 < 0 can lose all digits. Not if the real 2F1 is a
     // polynomial only up to `HYP2F1_EPS`, as it doesn't reject that result when inaccurate.
-    // Integer degrees, where the cost of the complex 2F1 also grows linearly, go up to
+    // Integer degrees, where the cost of the complex 2F1 can also grow linearly, go up to
     // `MAX_RECURRENCE_DEGREE`.
     if alpha < -0.5
         && z.as_f64().is_none()
