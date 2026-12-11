@@ -747,6 +747,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         let mut neg_b_series = None;
         let mut retry_series = false;
         let mut retry_half_plane = false;
+        // whether an error estimate of `chg` is within `SKIP_RECURRENCE_TOL`
+        let mut tight = false;
         let r = z.norm();
         let mut reflected = z.re < 0.0;
         if reflected {
@@ -943,10 +945,11 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 .then(|| hyp1f1_series::<false>(a0, b, z, C64::ONE, 0.0, None))
                 .flatten()
                 .filter(|&(_, err)| err.is_finite());
+            tight = series.is_some_and(|(s, err)| err <= SKIP_RECURRENCE_TOL * s.norm());
             match series {
                 // Unlike in xsf, skip the recurrence if it takes at least as many steps as the
                 // series can take terms and the series' error bound is tight.
-                Some((s, err)) if la > MAX_TERMS && err <= SKIP_RECURRENCE_TOL * s.norm() => {
+                Some((s, _)) if la > MAX_TERMS && tight => {
                     chg = s;
                 },
                 _ => {
@@ -1089,11 +1092,15 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             if error <= f64::EPSILON * sum.linf_norm() {
                 return sum;
             }
+            tight = error <= SKIP_RECURRENCE_TOL * sum.linf_norm();
             chg = sum;
         }
-        if band && laguerre {
+        let tight = tight || nl == 0 && ended && cancellation <= CCHG_CANCELLATION_LIMIT;
+        let uncertain = original_a.min(b) > 0.0 && r >= CCHG_ASYMPTOTIC_MIN_RADIUS && !tight;
+        if band && laguerre || uncertain {
             // Unlike in xsf, retry the centered series without the cancellation threshold,
-            // then the endpoints or fixed-point Taylor in the band.
+            // then the endpoints or fixed-point Taylor in the band, and for a, b > 0 where the
+            // bounded expansion failed and no error estimate of the result is tight.
             let centered = if try_centered { None } else { centered_sum() };
             return centered
                 .filter(|s| s.linf_norm().is_normal())
