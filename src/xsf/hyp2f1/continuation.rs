@@ -497,11 +497,12 @@ pub(super) fn retry_inverse(params: [f64; 3], z: C64, old: C64) -> Option<Estima
         .then(|| Estimate { value, error }.with_close_components(old))
 }
 
-/// F(z) by Taylor steps along the ray from 1 to z, starting at distance 1/2 from 1 with the 1 - z
-/// connection, whose series converge there as 2^-k
+/// F(z) by Taylor steps along the ray from 1 to z, with F and F' seeded by the 1 - z connection
+/// half a unit from 1
 #[cold]
 pub(super) fn from_one(params @ [a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
-    let u = (z - 1.0) / (z - 1.0).norm();
+    let d = z - 1.0;
+    let u = d / d.norm();
     let p = 1.0 + 0.5 * u;
     let w = 1.0 - p;
     let connection = |params| {
@@ -513,7 +514,12 @@ pub(super) fn from_one(params @ [a, b, c]: [f64; 3], z: C64) -> Option<Estimate>
     // F' = (a b / c) F(a + 1, b + 1; c + 1) (DLMF 15.5.1)
     let ab_c = a * b / c;
     let x = [f.value, g.value * ab_c];
-    let errors = [f.error, g.error * ab_c.abs()].map(|e| e / f64::EPSILON);
+    if !x.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    // Forming a b / c and scaling F' round three times.
+    let derivative_error = g.error * ab_c.abs() + 3.0 * f64::EPSILON * x[1].norm();
+    let errors = [f.error, derivative_error].map(|e| e / f64::EPSILON);
     let ray = |p: C64| {
         let h = step_length(params, p, p.norm().min((p - 1.0).norm()));
         if (z - p).norm() <= h { z } else { p + h * u }
