@@ -3,6 +3,7 @@
 use core::ops::AddAssign;
 use num_complex::Complex64;
 
+use super::near_one::offset_connection;
 use super::power::{pfaff_power, pow_1mz};
 use super::series::{TermMass, hypergeometric_series_generator};
 use super::{C64, Estimate, HYP2F1_MAXITER, c64, min_component_abs};
@@ -494,6 +495,32 @@ pub(super) fn retry_inverse(params: [f64; 3], z: C64, old: C64) -> Option<Estima
     let error = error + 2.0 * f64::EPSILON * value.norm();
     (component.is_normal() && error <= SQRT_EPSILON * component)
         .then(|| Estimate { value, error }.with_close_components(old))
+}
+
+/// F(z) by Taylor steps along the ray from 1 to z, starting at distance 1/2 from 1 with the 1 - z
+/// connection, whose series converge there as 2^-k
+#[cold]
+pub(super) fn from_one(params @ [a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
+    let u = (z - 1.0) / (z - 1.0).norm();
+    let p = 1.0 + 0.5 * u;
+    let w = 1.0 - p;
+    let connection = |params| {
+        let f = offset_connection::<false>(params, w, false);
+        f.or_else(|| offset_connection::<true>(params, w, false))
+            .map(|(f, _)| f)
+    };
+    let (f, g) = (connection(params)?, connection([a + 1.0, b + 1.0, c + 1.0])?);
+    // F' = (a b / c) F(a + 1, b + 1; c + 1) (DLMF 15.5.1)
+    let ab_c = a * b / c;
+    let x = [f.value, g.value * ab_c];
+    let errors = [f.error, g.error * ab_c.abs()].map(|e| e / f64::EPSILON);
+    let ray = |p: C64| {
+        let h = step_length(params, p, p.norm().min((p - 1.0).norm()));
+        if (z - p).norm() <= h { z } else { p + h * u }
+    };
+    let start = (p, x, errors, false);
+    taylor_path(params, z, None, start, f64::NEG_INFINITY, ray, None, TAYLOR_MAX_TERMS)
+        .map(|(f, _)| f)
 }
 
 #[cfg(test)]

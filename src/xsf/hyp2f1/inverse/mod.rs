@@ -276,6 +276,17 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     }
     let unscaled = value == unpaired.value;
     let error = retried.error + if unscaled { regrowth_error } else { 0.0 };
+    // Unlike in xsf, continue from 1 to z if c < 0 and the kept 1/z sum cancels. (Re z > 1/2 keeps
+    // the ray from 1 at least sqrt(3)/2 from 0.)
+    if c < 0.0
+        && z.re > 0.5
+        && w.norm() >= 1.0
+        && kept.is_continued()
+        && value == kept.value
+        && let Some(f) = continuation::from_one(params, z).filter(|f| f.error < error)
+    {
+        return checks.select(f);
+    }
     checks.select_parts(value, c64(error, error), unscaled)
 }
 
