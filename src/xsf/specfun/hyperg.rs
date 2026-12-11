@@ -368,14 +368,18 @@ fn cchg_asymptotic(a: Dd, b: Dd, z: C64, abs_w: f64) -> Option<C64> {
     // `|b - 2q| = |b - 2a|`, rounded up
     let r = (b_a - a).hi.abs() * BOUND_SLACK;
     let (q, p, w) = if reflected { (b_a, a, -z) } else { (a, b_a, z) };
-    if cchg_asymptotic_rejects(p, q, abs_w) {
+    // `ln |Gamma(q) / Gamma(p) w^(p - q) e^-w|`, the log ratio of the first term to the second.
+    // Each sum needs `eps / 8` relative to the larger term only.
+    let ln_ratio = gammaln(q.hi) - gammaln(p.hi) + (p.hi - q.hi) * abs_w.ln() - w.re;
+    let [slack_u, slack_e] = [-ln_ratio, ln_ratio].map(|l| l.exp().max(1.0));
+    if cchg_asymptotic_rejects(p, q, abs_w, if p.hi < q.hi { slack_u } else { slack_e }) {
         return None;
     }
     let aq = q.hi * p.hi;
-    let sum = |g, h, v| cchg_partial_sum(g, h, v, abs_w, r, b.hi, aq);
-    let (sum_u, sum_e) = (sum(p, q, -w)?, sum(q, p, w)?);
+    let sum = |g, h, v, slack| cchg_partial_sum(g, h, v, abs_w, r, b.hi, aq, slack);
+    let (sum_u, sum_e) = (sum(p, q, -w, slack_u)?, sum(q, p, w, slack_e)?);
     let connection = CchgAsymptoticConnection::new(b, w)?;
-    let (y, err_y) = connection.evaluate(p, q, reflected, sum_u, sum_e)?;
+    let (y, err_y) = connection.evaluate(p, q, reflected, ln_ratio, sum_u, sum_e)?;
     let im = w.im.abs();
     // Unlike in xsf, take Im from Im(z) M′(Re z) (DLMF 13.3.15) if Im(z)/|z| is subnormal, as
     // the power phase then loses bits before its final scaling.
@@ -387,13 +391,14 @@ fn cchg_asymptotic(a: Dd, b: Dd, z: C64, abs_w: f64) -> Option<C64> {
 }
 
 /// Lower-bound term ratios (by AM-GM and integration) to reject sums that cannot converge
-/// within the term cap. The remainder bound is at least twice the first omitted term.
-fn cchg_asymptotic_rejects(p: Dd, q: Dd, abs_w: f64) -> bool {
+/// within the term cap to `slack` times their tolerance. The remainder bound is at least twice
+/// the first omitted term.
+fn cchg_asymptotic_rejects(p: Dd, q: Dd, abs_w: f64, slack: f64) -> bool {
     let h1 = p.hi.max(q.hi) - 1.0;
     let g = p.hi.min(q.hi);
     h1 >= 0.0 && g < 0.0 && !is_nonpos_int(g) && {
         let n = f64::from(HYP1F1_ASYMPTOTIC_MAX_TERMS);
-        let min_rel = (n + 1.0) * (CCHG_ASYMPTOTIC_REMAINDER_TOL / 2.0);
+        let min_rel = (n + 1.0) * (CCHG_ASYMPTOTIC_REMAINDER_TOL / 2.0) * slack;
         let c = (h1 - g).min(abs_w);
         (h1.sqrt() + (-g).sqrt()).powi(2) > min_rel.powf(1.0 / n) * abs_w
             || c + c * (abs_w.ln() - c.ln()) - abs_w > min_rel.ln()
@@ -403,10 +408,19 @@ fn cchg_asymptotic_rejects(p: Dd, q: Dd, abs_w: f64) -> bool {
 type CchgSum = (C64, f64);
 
 /// DLMF 13.7.3 for `U(h, b, -v)` up to the first term `t_n` that is zero or whose remainder
-/// bound is below `eps / 8`, and the sum's error bound, or zero at a pole of `Gamma(g)`. That
-/// `t_n` is added as well, for the smaller of the components. Otherwise, if a remainder bound is
-/// available, the sum through the smallest term visited, with its error bound.
-fn cchg_partial_sum(g: Dd, h: Dd, v: C64, abs_w: f64, r: f64, b: f64, aq: f64) -> Option<CchgSum> {
+/// bound is below `slack eps / 8`, and the sum's error bound, or zero at a pole of `Gamma(g)`.
+/// That `t_n` is added as well, for the smaller of the components. Otherwise, if a remainder bound
+/// is available, the sum through the smallest term visited, with its error bound.
+fn cchg_partial_sum(
+    g: Dd,
+    h: Dd,
+    v: C64,
+    abs_w: f64,
+    r: f64,
+    b: f64,
+    aq: f64,
+    slack: f64,
+) -> Option<CchgSum> {
     if is_nonpos_int(g.hi) {
         return (g.lo == 0.0).then_some((C64::ZERO, 0.0));
     }
@@ -424,7 +438,7 @@ fn cchg_partial_sum(g: Dd, h: Dd, v: C64, abs_w: f64, r: f64, b: f64, aq: f64) -
         let abs_s = s.norm_sqr().sqrt();
         // (8 roundings per term and step, and 2 per sum)
         err += 8.0 * n * MACHEP * abs_t + 2.0 * MACHEP * tail.norm_sqr().sqrt();
-        let tol = CCHG_ASYMPTOTIC_REMAINDER_TOL * abs_s;
+        let tol = CCHG_ASYMPTOTIC_REMAINDER_TOL * slack * abs_s;
         // (the remainder bound is at least `2 |t_n|`)
         let remainder = match &bound {
             _ if ratio == 0.0 => Some(0.0),
@@ -437,7 +451,7 @@ fn cchg_partial_sum(g: Dd, h: Dd, v: C64, abs_w: f64, r: f64, b: f64, aq: f64) -
         if abs_t < smallest.0 {
             smallest = (abs_t, n, s, err);
         }
-        if !(err <= HYP1F1_ASYMPTOTIC_TOL * abs_s) {
+        if !(err <= HYP1F1_ASYMPTOTIC_TOL * slack * abs_s) {
             break;
         }
     }
@@ -532,6 +546,7 @@ impl CchgAsymptoticConnection {
         p: Dd,
         q: Dd,
         reflected: bool,
+        ln_ratio: f64,
         sum_u: CchgSum,
         sum_e: CchgSum,
     ) -> Option<(C64, f64)> {
@@ -540,8 +555,7 @@ impl CchgAsymptoticConnection {
         let algebraic_axis = if self.near_cut { axis } else { axis + 2.0 };
         // (`1 / Gamma(p)` in double-double only where the first term can exceed `eps` times
         // the second)
-        let precise = gammaln(q.hi) - gammaln(p.hi) + (p.hi - q.hi) * self.ln_w.hi - self.w.re
-            > f64::EPSILON.ln();
+        let precise = ln_ratio > f64::EPSILON.ln();
         let (l_u, m_u, err_u) = self.term(p, q, e, sum_u, precise, algebraic_axis)?;
         let (l_e, m_e, err_e) = self.term(q, p, e + 1.0, sum_e, true, axis)?;
         let l_max = if l_u.hi >= l_e.hi { l_u } else { l_e };

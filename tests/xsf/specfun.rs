@@ -1574,6 +1574,28 @@ fn test_hyp1f1_complex_asymptotic_truncated() {
 }
 
 #[test]
+fn test_hyp1f1_complex_asymptotic_negligible_term() {
+    // Arb, where one term of the asymptotic expansion is negligible (jorenham/xsf-rust#3660).
+    xsref::assert_cases(
+        |(a, b, x, y)| hyp1f1_parts((a, b, c64(x, y))),
+        3e-15,
+        &[
+            ((-12.77, 24.08, -91.24, 59.85), [317_406_295.386_030_7, 199_688_053.336_296_02]),
+            ((-3.691, 45.35, 23.83, 127.4), [17.030_278_390_125_396, 40.563_010_023_163_734]),
+            (
+                (-26.4, 0.0606, 207.8, 297.2),
+                [-6.934_843_281_359_493e50, 1.249_102_793_828_471_8e50],
+            ),
+            (
+                (24.98, -0.2496, -182.9, 220.6),
+                [-1.979_871_363_490_542_5e-36, 5.244_597_051_170_724_3e-36],
+            ),
+            ((1.0, -265.8, -253.9, 341.6), [4.718_240_986_987_523e60, 1.766_070_880_325_931_5e61]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_complex_taylor_about_real_axis() {
     // Arb, where the eight-term asymptotic expansion loses digits (jorenham/xsf-rust#3545).
     xsref::assert_cases(
