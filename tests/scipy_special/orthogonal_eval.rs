@@ -790,6 +790,7 @@ fn test_eval_real_degree_complex_recurrence() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one row per reference")]
 fn test_eval_complex_high_degree_negative_alpha() {
     // Arb, for alpha < -1 (alpha < -1/2 for Gegenbauer) (#3594)
     xsref::assert_cases(
@@ -859,6 +860,16 @@ fn test_eval_complex_high_degree_negative_alpha() {
             ((120.0, -31.4, c64(0.65, 0.0)), c64(9.323_355_219_592_33e-24, 0.0)),
             ((1756.0, -0.7, c64(-0.4, 0.0)), c64(-2.125_030_187_259_633_3e-6, 0.0)),
             ((2000.0, -19.1, c64(-0.2, 0.0)), c64(-6.574_298_346_321_741e-45, 0.0)),
+            // Arb; large integer degrees off the real axis (#3773)
+            (
+                (1756.0, -0.7, c64(-0.4, 1e-10)),
+                c64(-2.125_030_187_259_672_3e-6, 9.562_455_525_146_655e-14),
+            ),
+            ((1756.0, -0.7, c64(-0.4, 0.01)), c64(-218.239_133_676_104_16, 61.151_953_103_107_02)),
+            (
+                (2000.0, -19.1, c64(-0.2, 0.01)),
+                c64(-1.986_143_796_146_894_4e-36, 2.262_195_327_487_031e-37),
+            ),
         ],
     );
     // Arb; on the real axis (#3621)

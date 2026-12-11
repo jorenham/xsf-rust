@@ -2468,7 +2468,7 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     gegenbauer_degree_recurrence(n, alpha, z, &y).unwrap_or(y)
 }
 
-/// `C_n^(alpha)(z)` for complex `z`, `alpha < -1/2`, non-integer `2 alpha` and `n`, by the
+/// `C_n^(alpha)(z)` for complex `z`, `alpha < -1/2` and non-integer `2 alpha`, by the
 /// degree recurrence (DLMF 18.9.1) from the first `k0` on the `n - j` ladder with
 /// `k0 + 2 alpha > 1`, when the 2F1 cancels and the recurrence is well conditioned.
 fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
@@ -2482,8 +2482,7 @@ fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
     let eligible = z.as_f64().is_none()
         && alpha < -0.5
         && alpha2 != alpha2.floor()
-        && n < MAX_RECURRENCE_DEGREE
-        && n.fract() != 0.0
+        && n <= MAX_RECURRENCE_DEGREE
         && steps >= 3.0;
     let ln_tol = (HYP2F1_ETHRESH / f64::EPSILON).ln();
     if !(eligible && {
