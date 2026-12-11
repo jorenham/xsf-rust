@@ -156,6 +156,68 @@ fn test_eval_fractional_complex_near_minus_one() {
 }
 
 #[test]
+fn test_eval_legendre_complex_ulps_from_minus_one() {
+    // Arb at the exact binary64 inputs, where (1 - z) / 2 is exact but within 1e-15 of 1 (#3754).
+    xsref::assert_cases(
+        |(n, z)| eval_legendre(n, z),
+        1e-15,
+        &[(
+            (2.5, c64(-1.000_000_000_000_000_4, 0.0)),
+            c64(-10.403_292_973_287_927, 1.000_000_000_000_002),
+        )],
+    );
+}
+
+#[test]
+fn test_eval_jacobi_complex_ulps_from_minus_one() {
+    // Arb at the exact binary64 inputs, where (1 - z) / 2 is exact but within 1e-15 of 1 (#3754).
+    xsref::assert_cases(
+        |(n, a, b, z)| eval_jacobi(n, a, b, z),
+        1e-15,
+        &[
+            (
+                (2.5, 0.5, 0.25, c64(-0.999_999_999_999_999_6, 0.0)),
+                c64(-6_845.139_014_943_534, 0.0),
+            ),
+            (
+                (2.5, 0.5, 0.25, c64(-1.000_000_000_000_000_4, 0.0)),
+                c64(-4_839.814_156_843_755, 4_841.282_469_388_496),
+            ),
+        ],
+    );
+}
+
+#[test]
+fn test_eval_gegenbauer_complex_ulps_from_minus_one() {
+    // Arb at the exact binary64 inputs, where (1 - z) / 2 is exact but within 1e-15 of 1 (#3754).
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        1e-15,
+        &[
+            ((0.5, 1.5, c64(-0.999_999_999_999_999_6, 0.0)), c64(-716_770_142_402_853.1, 0.0)),
+            ((0.5, 1.5, c64(-1.000_000_000_000_000_4, 0.0)), c64(716_770_142_402_811.6, 1.875)),
+        ],
+    );
+}
+
+#[test]
+fn test_eval_chebyshev_u_complex_ulps_from_minus_one() {
+    // Arb at the exact binary64 input, where (1 - z) / 2 is exact but within 1e-15 of 1 (#3754).
+    let expected = c64(0.883_883_476_483_184_4, 23_726_566.406_062_9);
+    let z = c64(-1.000_000_000_000_000_4, 0.0);
+    assert_close(eval_chebyshev_u(0.25, z), expected, 1e-15, z);
+}
+
+#[test]
+fn test_eval_chebyshev_s_complex_ulps_from_minus_two() {
+    // Arb at the exact binary64 input, where (1 - z / 2) / 2 is exact but within 1e-15 of 1
+    // (#3754).
+    let expected = c64(0.883_883_476_483_184_4, 23_726_566.406_062_9);
+    let z = c64(-2.000_000_000_000_001, 0.0);
+    assert_close(eval_chebyshev_s(0.25, z), expected, 1e-15, z);
+}
+
+#[test]
 fn test_eval_jacobi_left_connection() {
     // Arb at the exact binary64 inputs. The first pair straddles the cancellation guard.
     let inputs = [

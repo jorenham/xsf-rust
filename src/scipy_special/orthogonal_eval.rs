@@ -455,22 +455,31 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg + Copy>(x: Z, n: f64, b: f64, c: f64
 
 /// `2F1(a, b; c; (1 - x) / 2)`, given its rounded argument `w`
 fn hyp2f1_shifted<Z: sealed::OrthoPolyArg + Copy>(a: f64, b: f64, c: f64, x: Z, w: Z) -> Z {
-    // Unlike in xsf, when `(1 - x) / 2` rounds, use Pfaff (DLMF 15.8.1) in the exact
-    // `t = (1 + x) / 2`, as the 2F1's part `t^(c - a - b)` (DLMF 15.8.4) amplifies that rounding
-    // for non-integer `a`.
-    if two_sum(0.5, -0.5 * x.re()).1 != 0.0
-        && a.fract() != 0.0
-        && let Some(y) = x
-            .as_real()
+    let pfaff = || {
+        x.as_real()
             .filter(|&x| -1.0 < x && x < -0.5)
             .and_then(|x| {
                 hyp2f1_left_pfaff_real(a, Dd::new(c) - b, c.into(), x.midpoint(1.0)).map(Z::from)
             })
             .or_else(|| x.hyp2f1_left_pfaff(a, b, c))
+    };
+    // Unlike in xsf, when `(1 - x) / 2` rounds, use Pfaff (DLMF 15.8.1) in the exact
+    // `t = (1 + x) / 2`, as the 2F1's part `t^(c - a - b)` (DLMF 15.8.4) amplifies that rounding
+    // for non-integer `a`.
+    if two_sum(0.5, -0.5 * x.re()).1 != 0.0
+        && a.fract() != 0.0
+        && let Some(y) = pfaff()
     {
         return y;
     }
-    crate::hyp2f1(a, b, c, w)
+    let y = crate::hyp2f1(a, b, c, w);
+    // Unlike in xsf, retry a nonfinite 2F1 by Pfaff, as the complex `hyp2f1` returns infinity
+    // within 1e-15 of `w = 1` where `c <= a + b`.
+    if y.is_finite() {
+        y
+    } else {
+        pfaff().unwrap_or(y)
+    }
 }
 
 /// `2F1(a, b; c; 1 - t)` by Pfaff's transformation (DLMF 15.8.1) in `t`, given `c - b`
