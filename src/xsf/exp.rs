@@ -38,9 +38,8 @@ pub(crate) fn cexp(z: C64) -> C64 {
 // precision.
 pub(crate) fn cexpm1(z: C64) -> C64 {
     if !z.re.is_finite() || !z.im.is_finite() {
-        // Unlike in xsf, `num_complex::Complex::exp` follows libc++, which differs from glibc's
-        // `cexp` (used by libstdc++) only in the sign of the zero imaginary part of
-        // exp(-inf + i(+-inf | NaN)).
+        // Unlike in xsf, the zero imaginary part of exp(-inf + iy) takes the sign of sin(y) for
+        // finite y, and NaN +- 0i stays NaN +- 0i, as in C99 `cexp`.
         return (Complex::from(z).exp() - 1.0).into();
     }
 
