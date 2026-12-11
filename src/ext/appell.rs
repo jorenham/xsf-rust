@@ -143,14 +143,14 @@ fn gauss_reduction(a: f64, b1: f64, b2: f64, c: f64, d: Dd, x: f64, y: f64) -> O
 
     // Keep both words of z near polynomial zeros, also after Euler's transformation.
     let direct = gauss_degree(Dd::new(a), b1);
-    let euler = gauss_degree(d, b2);
-    let poly = match (direct, euler) {
-        (Some((n, q)), _) => gauss_polynomial(n, q, Dd::new(c), z, (x, y)),
-        (None, Some((n, q))) => gauss_polynomial(n, q, Dd::new(c), z, (x, y))
-            .map(|p| p.mul_exp((d - b1) * ln_dd(Dd::ONE - z))),
-        (None, None) => None,
-    };
-    let params = direct.or(euler);
+    // Euler's transformation has upper parameters c - a and c - b1 = b2.
+    let params = direct.or_else(|| gauss_degree(d, b2));
+    let poly = params
+        .and_then(|(n, q)| gauss_polynomial(n, q, Dd::new(c), z, (x, y)))
+        .map(|p| match direct {
+            Some(_) => p,
+            None => p.mul_exp((d - b1) * ln_dd(Dd::ONE - z)),
+        });
     if let Some(value) = poly.and_then(scaled) {
         return Some(value);
     }
