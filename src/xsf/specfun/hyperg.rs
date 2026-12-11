@@ -46,7 +46,7 @@ const CCHG_TINY_Z: f64 = f64::MIN_POSITIVE * MAX_TERMS as f64;
 // Cap work on the Taylor, Laguerre and pole-polynomial trials, and the entry to the double-double
 // series trial.
 const CCHG_TRIAL_TERMS: i32 = 500;
-// Cap the terms of the double-double series in `cchg` (the sampled sums it fixes end within 3100).
+// Cap the terms of the double-double series in `cchg`; the cap keeps every sampled fix.
 const CCHG_DD_SERIES_TERMS: i32 = 4096;
 const CCHG_CANCELLATION_BITS: i32 = 7;
 const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
