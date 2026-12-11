@@ -946,13 +946,8 @@ trait Jacobi: sealed::OrthoPolyArg {
         if let Some(p) = self.int_alpha_left_zero(n, a, b, || (self.clone() + 1.0) * 0.5) {
             return p;
         }
+        // Unlike in xsf, use the binomial at the negative integer top.
         let d = if is_int_alpha_below_n(n, a) {
-            // Unlike in xsf, use the binomial at the negative integer top, but NaN where a
-            // non-integer β rounds `n + α + β + 1` to an integer above -n, ending the 2F1 early.
-            let top = n + a + b + 1.0;
-            if b.fract() != 0.0 && is_nonpos_int(top) && top > -n {
-                return self * f64::NAN;
-            }
             jacobi_int_binom(n, a)
         } else {
             jacobi_binom(n, a)
@@ -1038,7 +1033,7 @@ trait Jacobi: sealed::OrthoPolyArg {
         }?;
         jacobi_near_int_alpha(n, a, b, w(x))
             .map(|(y, _)| Self::from(y))
-            .or_else(|| int_below.then(|| self.clone() * f64::NAN))
+            .or_else(|| (int_below && self.as_f64().is_some()).then(|| self.clone() * f64::NAN))
     }
 
     /// `P_n^(α, -l)` for an integer `α < -n` and `1 <= l <= n` as `binom(n + α, l) / binom(n, l)
@@ -1164,18 +1159,14 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             if let Some(p) = z.int_alpha_left_zero(n, a, b, || self.clone()) {
                 return p;
             }
-        }
-        // After an inexact shift, use the fallback without a connection at the rounded point.
-        if t.is_some() && lo != 0.0 {
-            // Unlike in xsf, try the recurrence as in `jacobi`, keeping the low word of 2t - 1.
-            if let Some(p) = z
-                .as_f64()
-                .and_then(|x| try_jacobi_recurrence(n, a, b, x, lo))
-            {
-                return Self::from(p);
+            // After an inexact shift, use the fallback without a connection at the rounded point.
+            if let Some(x) = z.as_f64() {
+                // Unlike in xsf, try the recurrence as in `jacobi`, keeping the low word of 2t - 1.
+                return try_jacobi_recurrence(n, a, b, x, lo)
+                    .map_or_else(|| z.jacobi::<false>(n, a, b), Self::from);
             }
-            z.jacobi::<false>(n, a, b)
-        } else if CHECKED {
+        }
+        if CHECKED {
             z.eval_jacobi(n, a, b)
         } else {
             z.jacobi::<true>(n, a, b)
@@ -1511,7 +1502,7 @@ fn jacobi_endpoint_binom(k: f64, b: f64) -> f64 {
     }
 }
 
-/// The radius of `(x + 1) / 2` for [`Jacobi::int_alpha_left_zero`]: the largest disk around
+/// The radius in w = `(x + 1) / 2` for [`Jacobi::int_alpha_left_zero`]: the largest disk around
 /// x = -1 within Sterbenz's interval [-2, -1/2], where `x + 1` is exact
 const LEFT_ZERO_RADIUS: f64 = 0.25;
 
@@ -2194,7 +2185,7 @@ impl<Z: sealed::RealPointInput> PolyArg<i32> for Z {
 ///   \hyp{2}{1}{-n,\enspace n+1+\alpha+\beta}{1+\alpha}{-{z-1 \over 2}}
 /// $$
 ///
-/// When $n$ is an integer the result is a polynomial of degree at most $n$.
+/// When $n$ is a nonnegative integer the result is a polynomial of degree at most $n$.
 /// See [DLMF 18.5.7](https://dlmf.nist.gov/18.5.E7).
 ///
 /// # See also
