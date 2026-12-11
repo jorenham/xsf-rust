@@ -18,12 +18,37 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      issues: read # the types of the closing issues
+      pull-requests: read # the labels of the PR
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # only bug fixes and accuracy changes need a test that fails on the base
+      - name: scope
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          query='query($owner: String!, $repo: String!, $pr: Int!) {
+            repository(owner: $owner, name: $repo) { pullRequest(number: $pr) {
+              labels(first: 100) { nodes { name } }
+              closingIssuesReferences(first: 100) { nodes { issueType { name } } }
+            } }
+          }'
+          jq='.data.repository.pullRequest
+            | any(.labels.nodes[]; .name == "topic:accuracy")
+              or any(.closingIssuesReferences.nodes[]; .issueType.name == "Bug")'
+          fix=$(gh api graphql -F owner="$OWNER" -F repo="$REPO" -F pr="$PR" -f query="$query" --jq "$jq")
+          echo "fix=$fix" >> "$GITHUB_OUTPUT"
+
+      - if: steps.scope.outputs.fix == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # the merge commit and its first parent, the base tip
           fetch-depth: 2
           persist-credentials: false
 
       # runs the tests with src/ of the base, and warns if src/ changes but none of them fails there
-      - run: python3 tools/fails_on_base.py HEAD^1 HEAD
+      - if: steps.scope.outputs.fix == 'true'
+        run: python3 tools/fails_on_base.py HEAD^1 HEAD
