@@ -10,7 +10,7 @@ use super::hyp1f1_recurrence::{
 };
 use super::{SPECFUN_INF, cgama, gamma2, psi_spec};
 use crate::ext::{
-    Scaled, abs_gamma_ratio_dd, add_exp, exp_rounded, exp_rounded_times, fixed, gamma_quot,
+    Scaled, abs_gamma_ratio_dd, add_exp, exp_rounded_times, fixed, gamma_quot,
     ln_abs_gamma_ratio_dd, ln_dd, ln_gamma, mul_gamma_ratio, quadpack::quad_unimodal,
 };
 use crate::numpy::sinc;
@@ -564,14 +564,7 @@ impl CchgAsymptoticConnection {
         } else {
             (m_e + m_u, err)
         };
-        let scale = |c: f64| {
-            if c == 0.0 {
-                c
-            } else {
-                exp_rounded_times(l_max, Dd::new(c))
-            }
-        };
-        let y = c64(scale(m.re), scale(m.im));
+        let y = exp_rounded_times_parts(l_max, m);
         // (with the rounding of `y`, and an absolute one if subnormal)
         let rel_err = err / m.norm() + MACHEP;
         let magnitude = y.norm().clamp(f64::MIN_POSITIVE, f64::MAX);
@@ -950,23 +943,25 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         }
         let mut error = f64::EPSILON * rs;
         let mut cancellation = rs / chg.l1_norm();
-        // Unlike in xsf, if the sum of an exactly terminating M(b - a, b, -z) cancels, use the
-        // Laguerre recurrence, and apply e^z to its scaled value.
-        let m = -a0;
-        if reflected
-            && !(ended && cancellation <= CCHG_CANCELLATION_LIMIT)
-            && is_neg_int(a0)
-            && two_sum(b, -original_a).1 == 0.0
-            && cchg_laguerre_recurrence(m, b, z)
-        {
-            let (p, _, e) = laguerre_poly(m as i32, b, z);
-            let (_, k) = frexp_f64(p.linf_norm());
-            let s = p.ldexp(-k) * C64::cis(-z.im) * exp_rounded(LOG2 * f64::from(k - e) - z.re);
-            if s.is_finite() {
-                return s;
-            }
-        }
         if reflected {
+            // Unlike in xsf, retry an unsettled or cancelling reflected polynomial with the
+            // Laguerre recurrence and apply e^z to the scaled result.
+            let m = -a0;
+            if !(ended && cancellation <= CCHG_CANCELLATION_LIMIT)
+                && is_neg_int(a0)
+                && two_sum(b, -original_a).1 == 0.0
+                && cchg_laguerre_recurrence(m, b, z)
+                && let (p, d, e) = laguerre_poly(m as i32, b, z)
+                && p.is_finite()
+                // Skip zeros of M, where |z M'(z) / M(z)| = |m d / p| > eps^(-1/3) costs over a
+                // third of the digits.
+                && m * d.norm() * f64::EPSILON.cbrt() <= p.norm()
+            {
+                let s = exp_rounded_times_parts(LOG2 * f64::from(-e) - z.re, p * C64::cis(-z.im));
+                if s.is_finite() {
+                    return s;
+                }
+            }
             let scale = (-z).exp();
             let scale_norm = scale.norm();
             error *= scale_norm;
@@ -1060,6 +1055,18 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
     // a = a1;
     // z = z0;
     chg
+}
+
+/// `m exp(l)` with each nonzero part rounded once by `exp_rounded_times`
+fn exp_rounded_times_parts(l: Dd, m: C64) -> C64 {
+    let part = |c: f64| {
+        if c == 0.0 {
+            c
+        } else {
+            exp_rounded_times(l, Dd::new(c))
+        }
+    };
+    c64(part(m.re), part(m.im))
 }
 
 /// Whether `cchg` evaluates `M(-m, b, z)` by `laguerre_poly`
