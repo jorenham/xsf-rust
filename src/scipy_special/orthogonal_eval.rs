@@ -2513,7 +2513,7 @@ fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
         sols.map(|(c0, c1)| (c1.clone(), (p.clone() * c1 - c0 * q) / r))
     });
     // the residual weighs g1 by p1 = O(z), so for odd k1, where C_k1 vanishes at the origin, it
-    // bounds the error of g1 only by |residual / p1|, with the residual at least its rounding
+    // estimates the error of g1 only as |residual / p1|, with the residual at least its rounding
     let g1_error = if k1 % 2.0 == 1.0 {
         (residual + f64::EPSILON * denom) / p1.norm() * y01.norm()
     } else {
