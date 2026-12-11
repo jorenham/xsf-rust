@@ -6,7 +6,7 @@ mod scaled;
 use core::iter;
 
 use super::estimate::keep_close_component;
-use super::gamma_ratio::{difference_rounding, four_gammas};
+use super::gamma_ratio::{difference_rounding, four_gammas, pole_rounding};
 use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut_lip};
 use super::power::{self, ldexp_sat, rounding_loss};
 use super::series::{
@@ -17,7 +17,7 @@ use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, SERIES_ROUNDOFF, c64, continuation, lopez_temme, pfaff,
 };
 use crate::utils::{DENORM_MIN, SQRT_EPSILON};
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::complex::prepare_cpow;
 use limit::{TRANSFORM2_POLE_OFFSET, hyp2f1_transform2_near_integer, inverse_limit, prefer_paired};
 use scaled::{ScaledInverseSums, scaled_inverse};
@@ -153,7 +153,9 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
         _ => 0.0,
     };
     // Unlike in xsf, the unpaired sums also lose the relative rounding error of a - b, a - b + 1
-    // and b - a + 1 in their pole terms, near the offset d of a - b from an integer.
+    // and b - a + 1 in their pole terms, near the offset d of a - b from an integer, and the
+    // difference of the relative errors of 1/Γ(c - a) and 1/Γ(c - b) from rounding c - a and
+    // c - b near their poles.
     let a_minus_b = Dd::new(a) - b;
     let d = f64::from(a_minus_b - a_minus_b.hi.round()).abs();
     let rounding = if d < TRANSFORM2_POLE_OFFSET {
@@ -161,7 +163,11 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
             [(a_minus_b, a - b), (a_minus_b + 1.0, a - b + 1.0), (1.0 - a_minus_b, b - a + 1.0)]
                 .into_iter()
                 .map(|(exact, value)| f64::from(exact - value).abs());
-        1.0 + errors.sum::<f64>() / (f64::EPSILON * d)
+        let [ea, eb] = [a, b].map(|p| match two_sum(c, -p) {
+            (s, e) if e != 0.0 && s.round() <= 0.0 => e / (s - s.round() + e),
+            _ => 0.0,
+        });
+        1.0 + (errors.sum::<f64>() / d + (ea - eb).abs()) / f64::EPSILON
     } else {
         1.0
     };
@@ -174,26 +180,25 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
         SumEnd::Early(early) => SumEnd::Early(with_rounding(early)),
         other => other,
     };
-    // Unlike in xsf, try pole pairing when an unpaired sum is lossy, and compare both with the
-    // relative pole rounding of c - a and c - b that both take.
-    let complements = (difference_rounding(c, a) + difference_rounding(c, b)) / f64::EPSILON;
-    let with_complements = |x: Cancelled| Cancelled {
-        cancellation: x.cancellation + complements,
-        ..x
+    // Unlike in xsf, try pole pairing when an unpaired sum is lossy. Past its first m terms, the
+    // paired sum takes the pole rounding of c - large, also in c - small rebuilt from it.
+    let (large, small) = if a > b { (a, b) } else { (b, a) };
+    let [r_large, r_small] = [large, small].map(|p| difference_rounding(c, p));
+    let rebuilt = if r_large > 0.0 {
+        pole_rounding(c - small) * ((c - large) / (c - small)).abs()
+    } else {
+        0.0
     };
-    let pair = |x, y, a_minus_b| {
-        let (paired, full) = hyp2f1_transform2_near_integer(x, y, a_minus_b, c, z)?;
-        Some((with_complements(paired), full))
-    };
-    let paired = prefer_paired(with_complements(unpaired), || pair((a, ca), (b, cb), a_minus_b));
+    let complements = [r_large + rebuilt, r_small].map(|r| r / f64::EPSILON);
+    let pair = |x, y, a_minus_b| hyp2f1_transform2_near_integer(x, y, a_minus_b, c, z, complements);
+    let paired = prefer_paired(unpaired, || pair((a, ca), (b, cb), a_minus_b));
     let mut series = paired.unwrap_or(unpaired);
     // Only the original series carries the early-stop or regrowth error.
     let mut kept_unpaired = paired.is_none();
     if euler {
         let euler_series = with_rounding(euler_connection(params, w, pow, [ga, gb], near));
-        let euler_series =
-            prefer_paired(with_complements(euler_series), || pair((ca, a), (cb, b), -a_minus_b))
-                .unwrap_or(euler_series);
+        let euler_series = prefer_paired(euler_series, || pair((ca, a), (cb, b), -a_minus_b))
+            .unwrap_or(euler_series);
         if euler_series.cancellation < series.cancellation
             && let Some(euler_series) = times_euler_power(params, z, euler_series)
         {
@@ -239,15 +244,14 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
         (sum, series)
     } else if !euler
         // Unlike in xsf, compare with paired Euler including rounding of its power.
-        && let Some(paired) = prefer_paired(with_complements(series), || {
-            let (paired, full) =
-                hyp2f1_transform2_near_integer((ca, a), (cb, b), -a_minus_b, c, z)?;
+        && let Some(paired) = prefer_paired(series, || {
+            let (paired, full) = pair((ca, a), (cb, b), -a_minus_b)?;
             let cancellation = full + ((1.0 - z).ln() * (c - a - b)).norm();
             let paired = Cancelled {
                 cancellation,
                 ..paired
             };
-            Some((with_complements(times_euler_power(params, z, paired)?), cancellation))
+            Some((times_euler_power(params, z, paired)?, cancellation))
         })
     {
         kept_unpaired = false;

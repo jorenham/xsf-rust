@@ -188,13 +188,15 @@ pub(super) const TRANSFORM2_POLE_OFFSET: f64 = 1.0 / 1024.0;
 /// For a = b + m + d, pair term k of the first 1/z series with term k + m of the second
 /// to cancel their poles in d (DLMF 15.8.2). Their common factor is
 /// -Γ(c) Γ(-m-d) (-z)^(-a) / (Γ(b) Γ(c-a)). Return cancellation without and with power
-/// roundoff. Both complements and the exact difference preserve tiny Euler parameters.
+/// roundoff, counting the relative rounding errors in eps of the paired terms and of the first
+/// m terms. Both complements and the exact difference preserve tiny Euler parameters.
 pub(super) fn hyp2f1_transform2_near_integer(
     (a, ca): (f64, f64),
     (b, cb): (f64, f64),
     a_minus_b: Dd,
     c: f64,
     z: C64,
+    [tail_rounding, head_rounding]: [f64; 2],
 ) -> Option<(Cancelled, f64)> {
     let ((a, ca), (b, cb), a_minus_b) = if a_minus_b < 0.0 {
         ((b, cb), (a, ca), -a_minus_b)
@@ -228,7 +230,7 @@ pub(super) fn hyp2f1_transform2_near_integer(
     let tail = Cancelled {
         // (from zero like the unpaired series, so that a zero imaginary part is +0)
         value: C64::ZERO + tail.value,
-        cancellation: tail.cancellation.max(d.abs() / rebuilt),
+        cancellation: tail.cancellation.max(d.abs() / rebuilt) * (1.0 + tail_rounding),
     };
     if m == 0.0 {
         return Some((tail, tail.cancellation));
@@ -241,7 +243,8 @@ pub(super) fn hyp2f1_transform2_near_integer(
     let factor = (-z).powf(-b) * four_gammas(c, f64::from(a_minus_b), a, cb);
     let scaled_head = factor * head;
     let value = scaled_head + tail.value;
-    let abs_sum = factor.norm() * head_abs + tail.value.norm() * tail.cancellation;
+    let abs_sum =
+        factor.norm() * head_abs * (1.0 + head_rounding) + tail.value.norm() * tail.cancellation;
     // (-z)^(-b) and (-z)^(-a) lose about |b log(-z)| and |a log(-z)| to rounding.
     let powers = scaled_head.norm() * (b * log_z).norm() + tail.value.norm() * (a * log_z).norm();
     let series = Cancelled::from_sum(value, abs_sum);
