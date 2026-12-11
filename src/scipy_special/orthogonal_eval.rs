@@ -2497,9 +2497,10 @@ fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
     let z2 = z * 2.0;
     let pqr = |k: f64| (z2.clone() * (k + alpha), k + alpha2 - 1.0, k + 1.0);
     let (p1, q1, r1) = pqr(k1);
-    let (pg1, qg0) = (p1 * g1.clone(), g0.clone() * q1);
+    let (pg1, qg0) = (p1.clone() * g1.clone(), g0.clone() * q1);
     let denom = pg1.norm() + qg0.norm();
-    let seed_error = 2.0 * ((pg1 - qg0) / r1 - g2).norm() * r1 / denom;
+    let residual = 2.0 * ((pg1 - qg0) / r1 - g2).norm() * r1;
+    let seed_error = residual / denom;
     if !(denom.is_finite() && seed_error <= 2.0 * SQRT_EPSILON) {
         return None;
     }
@@ -2511,12 +2512,19 @@ fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
         let (p, q, r) = pqr(n - f64::from(j));
         sols.map(|(c0, c1)| (c1.clone(), (p.clone() * c1 - c0 * q) / r))
     });
+    // the residual weighs g1 by p1 = O(z), so for odd k1, where C_k1 vanishes at the origin, it
+    // bounds the error of g1 only by |residual / p1|, with the residual at least its rounding
+    let g1_error = if k1 % 2.0 == 1.0 {
+        (residual + f64::EPSILON * denom) / p1.norm() * y01.norm()
+    } else {
+        0.0
+    };
     let growth = (y10 * g0).norm() + (y01 * g1).norm();
     let c = alpha + 0.5;
     // relative seed error (residual plus 2F1 pole cancellation near integer c = alpha + 1/2) and
     // ~8 roundings per step, amplified as the seeds
     let pole_error = f64::EPSILON / (c - c.round()).abs();
-    let error = (seed_error + pole_error + 8.0 * steps * f64::EPSILON) * growth;
+    let error = (seed_error + pole_error + 8.0 * steps * f64::EPSILON) * growth + g1_error;
     (y.is_finite()
         && error < 0.5 * y.norm()
         && !((y.clone() - series.clone()).norm() <= 2.0 * error))
