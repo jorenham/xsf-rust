@@ -244,7 +244,7 @@ fn incomplete_beta(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     let w = 1.0 - z;
     let log_power = w.ln() * d;
     // log(d B(d,a)) = log Γ(1+d) - integral of ψ from a to a+d.
-    let log_beta = crate::lgam1p(d) - digamma_integral(shape, d).value;
+    let log_beta = crate::lgam1p(d) - digamma_integral(shape, d).0.value;
     let constant = log_beta.exp_m1() - crate::xsf::cexpm1(log_power);
 
     // Factor the first nonconstant term out of F(1-a,d;1+d;w) - 1. The normalized
@@ -293,21 +293,24 @@ pub(super) fn small_balance(a: f64, b: f64, c: f64) -> Option<f64> {
 // The k-th terms of the two series, whose poles in the balance d cancel, are paired: with
 // A_k = Γ(a+k) Γ(b+k) / (Γ(a+d) Γ(b+d) k! Γ(1-d+k)) and
 // B_k = (a+d)_k (b+d)_k / (k! Γ(1+d+k)), it is -Γ(c) Γ(-d) / (Γ(a) Γ(b))
-// w^d / B_0 times the sum of B_k w^k expm1(log(A_k / B_k) - d log(w)), w = 1 - z.
+// w^d / B_0 times the sum of B_k w^k (s e^x - 1), with x = log |A_k / B_k| - d log(w), s the
+// sign of A_k / B_k and w = 1 - z.
 fn paired_connection(a: f64, b: f64, c: f64, d: f64, w: C64) -> Option<Bounded> {
     let log_power = w.ln() * d;
-    // log(A_0 / B_0)
+    // log |A_0 / B_0|, and the poles crossed by a + d and b + d
     let log_ratio = || {
-        let [ln_a, ln_b] = [a, b].map(|x| digamma_integral(x, d));
+        let [(ln_a, a_poles), (ln_b, b_poles)] = [a, b].map(|x| digamma_integral(x, d));
         let [plus, minus] =
             [d, -d].map(|x| Estimate::from_relative(crate::lgam1p(x), f64::EPSILON));
-        plus - minus - ln_a - ln_b
+        (plus - minus - ln_a - ln_b, a_poles + b_poles)
     };
     let (gamma, gamma_error) = four_gammas_estimate(c, -d, a, b);
     let prefactor = log_power.exp() * -gamma;
     // (with the rounding of the exponent of the power)
     let error = gamma_error + f64::EPSILON * (log_power.norm() + 1.0);
-    hyp2f1_paired((a, b), 0.0, d, w, log_ratio, log_power, (prefactor, error), None)
+    // Beyond |z| = 1, pair only unsigned across poles so the retry cannot displace the 1 - z check.
+    let signed = (1.0 - w).norm() <= 1.0;
+    hyp2f1_paired((a, b), 0.0, d, w, log_ratio, log_power, (prefactor, error), None, signed)
 }
 
 /// The paired 1 - z series near zero balance, if accurate
@@ -653,7 +656,7 @@ fn near_integer_connection(a: f64, b: f64, c: f64, w: C64) -> Option<Estimate> {
         cap,
         settle: Some((k, limit)),
     };
-    let tail = hyp2f1_paired((p, q), m, delta, w, ratio, log_power, prefactor, Some(&bound))?;
+    let tail = hyp2f1_paired((p, q), m, delta, w, ratio, log_power, prefactor, Some(&bound), true)?;
     let mut weight = 0.0;
     let terms = hypergeometric_series_generator([a, b, 1.0 - d], w);
     let head = head_factor * series_eval_finite(weighted(terms, &mut weight), m as u64);
@@ -706,7 +709,7 @@ fn lower_pole(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C64> {
         let ratio = || paired_log_ratio(1.0, delta, p, q);
         let prefactor = (-g * power, error);
         let bound = TailBound { cap, settle: None };
-        hyp2f1_paired((p, q), 1.0, delta, w, ratio, log_power, prefactor, Some(&bound))
+        hyp2f1_paired((p, q), 1.0, delta, w, ratio, log_power, prefactor, Some(&bound), true)
             .and_then(|tail| paired_with_head(&tail, first))
     } else {
         None

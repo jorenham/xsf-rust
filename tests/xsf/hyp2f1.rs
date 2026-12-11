@@ -1757,7 +1757,8 @@ fn test_hyp2f1_c64_inverse_near_integer_cancelling() {
 
 #[test]
 fn test_hyp2f1_c64_inverse_near_integer_unpaired() {
-    // a - b is near an integer, but pairing the 1/z series gains little, or loses a tiny a or b.
+    // a - b is near an integer, but pairing the 1/z series gains little, loses a tiny a or b, or
+    // crosses a pole in each of its two Gamma ratios.
     // Arb at the binary64 inputs, relative to the norm.
     for (input, expected, rtol) in [
         (
@@ -1819,6 +1820,11 @@ fn test_hyp2f1_c64_inverse_near_integer_unpaired() {
             ),
             c64(-2_937.138_296_482_582, 0.0),
             9e-14,
+        ),
+        (
+            (-14.999_999_999, -15.000_000_001, -99.999_999_999_999_99, c64(65_536.0, 1.0)),
+            c64(-6.838_913_268_094_377e54, -5.579_585_599_101_494e49),
+            9e-10,
         ),
     ] {
         xsref::assert_close(hyp2f1_complex(input), expected, rtol, input);
@@ -6740,6 +6746,44 @@ fn test_hyp2f1_c64_near_one_negative_lower_pole() {
     let input = (-25.0 + 3e-6, 1e-11 - 3e-6, -24.0 + 1e-11, c64(1.0 + 1e-12, 0.0));
     let expected = [299_969.934_256_169_55, 7.068_478_988_199_449e-11];
     xsref::assert_close(hyp2f1_parts(input), expected, 1e-13, input);
+}
+
+#[test]
+fn test_hyp2f1_c64_near_one_paired_negative_ratio() {
+    // a and b are near nonpositive integers, and c - a - b near zero. Arb at the binary64 inputs.
+    xsref::assert_cases(
+        hyp2f1_complex,
+        4e-15,
+        &[
+            (
+                (
+                    -12.999_999_999_999_99,
+                    -2.000_000_000_000_001,
+                    -14.999_999_999_999_94,
+                    c64(0.9, -0.2),
+                ),
+                c64(0.011_999_999_999_998_711, 0.079_238_095_238_094_5),
+            ),
+            (
+                (
+                    -13.000_000_000_000_01,
+                    -2.000_000_000_000_01,
+                    -14.999_999_999_999_99,
+                    c64(0.88, 0.21),
+                ),
+                c64(0.017_175_238_095_236_59, -0.089_439_999_999_998_73),
+            ),
+            (
+                (
+                    -12.999_999_999_999_9,
+                    -1.999_999_999_999_999,
+                    -15.000_000_000_000_1,
+                    c64(0.9, -0.2),
+                ),
+                c64(0.012_000_000_000_005_38, 0.079_238_095_238_098_31),
+            ),
+        ],
+    );
 }
 
 #[test]
