@@ -187,7 +187,7 @@ fn fibonacci_pair<N: Unsigned + Clone>(n: N) -> (N, N) {
 /// $s(M)$ is the number of steps $M$ takes on a blank tape.
 ///
 /// - $\mathrm{BB}(0) = 0$: with no states, the machine starts in the halt state.
-/// - Saturates at [`u64::MAX`] for $n \ge 6$.
+/// - Saturates at [`u64::MAX`].
 ///
 /// See [bbchallenge](https://bbchallenge.org) and [OEIS A060843](https://oeis.org/A060843).
 #[must_use]
