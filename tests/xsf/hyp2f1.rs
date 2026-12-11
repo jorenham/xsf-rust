@@ -6743,6 +6743,44 @@ fn test_hyp2f1_c64_near_one_negative_lower_pole() {
 }
 
 #[test]
+fn test_hyp2f1_c64_near_one_paired_negative_ratio() {
+    // a and b are near nonpositive integers, and c - a - b near zero. Arb at the binary64 inputs.
+    xsref::assert_cases(
+        hyp2f1_complex,
+        4e-15,
+        &[
+            (
+                (
+                    -12.999_999_999_999_99,
+                    -2.000_000_000_000_001,
+                    -14.999_999_999_999_94,
+                    c64(0.9, -0.2),
+                ),
+                c64(0.011_999_999_999_998_711, 0.079_238_095_238_094_5),
+            ),
+            (
+                (
+                    -13.000_000_000_000_01,
+                    -2.000_000_000_000_01,
+                    -14.999_999_999_999_99,
+                    c64(0.88, 0.21),
+                ),
+                c64(0.017_175_238_095_236_59, -0.089_439_999_999_998_73),
+            ),
+            (
+                (
+                    -12.999_999_999_999_9,
+                    -1.999_999_999_999_999,
+                    -15.000_000_000_000_1,
+                    c64(0.9, -0.2),
+                ),
+                c64(0.012_000_000_000_005_38, 0.079_238_095_238_098_31),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_c64_near_balance_right_of_one() {
     // Negative a and b, c - a - b near zero, and 1 < Re z. Arb at the binary64 inputs.
     xsref::assert_cases(
