@@ -47,6 +47,11 @@ fn test_expm1_c64_overflow() {
             // e^(x / 2) overflows too (MPFR)
             (c64(1420.0, DENORM_MIN), [inf, 2.465_749_532_768_495e293]),
             (c64(1e300, 1.0), [inf, inf]),
+            // from the xsf tests (scipy/xsf#585)
+            (c64(709.9, 1e-300), [inf, 202_140_205.611_956_4]),
+            (c64(800.0, 1e-200), [inf, 2.726_374_572_112_566_6e147]),
+            (c64(709.9, FRAC_PI_2), [1.237_751_778_908_351_2e292, inf]),
+            (c64(1420.0, -DENORM_MIN), [inf, -2.465_749_532_768_495_2e293]),
         ],
     );
     xsref::assert_cases(
