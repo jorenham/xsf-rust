@@ -214,6 +214,56 @@ fn test_eval_sh_jacobi_left_connection_overflow() {
 }
 
 #[test]
+fn test_eval_sh_jacobi_near_zero() {
+    // Arb at the exact binary64 inputs, where 2x - 1 rounds to or near -1 (#3755).
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_sh_jacobi(n, a, b, x),
+        5e-15,
+        &[
+            ((0.5, 0.0, 0.0, 1e-17), -12.069_208_036_825_716),
+            ((0.5, 0.5, 0.5, 1e-20), -4_244_131_815.783_876),
+            ((1.5, 1.5, 0.25, 1e-100), 8.357_674_960_312_863e24),
+            ((9.9, 1.5, -0.0023, 1e-100), 18.063_710_921_452_515),
+            // (where the constant term of the endpoint expansion vanishes, as -n - b = -9)
+            ((9.25, 0.1, -0.25, 1e-100), -1.948_480_584_042_65e-25),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_sh_jacobi(n, a, b, x),
+        2e-15,
+        &[
+            ((0.5, 0.0, 0.0, c64(1e-17, 0.0)), c64(-12.069_208_036_825_716, 0.0)),
+            ((2.5, 0.5, 0.5, c64(1e-12, 0.0)), c64(-291_026.181_646_766_84, 0.0)),
+            // (an integer degree, which keeps the complex path)
+            ((1.0, -2.0, 0.0, c64(1e-17, 0.0)), c64(-1.0, 0.0)),
+        ],
+    );
+}
+
+#[test]
+fn test_eval_sh_chebyshev_t_complex_near_zero() {
+    // Arb at the exact binary64 inputs, where 2z - 1 rounds to -1 (#3755).
+    xsref::assert_cases(
+        |(n, z)| eval_sh_chebyshev_t(n, z),
+        1e-15,
+        &[((0.5, c64(1e-17, 0.0)), c64(3.162_277_660_168_379_5e-9, 0.0))],
+    );
+}
+
+#[test]
+fn test_eval_sh_chebyshev_u_complex_near_zero() {
+    // Arb at the exact binary64 inputs, where 2z - 1 rounds to or near -1 (#3755).
+    xsref::assert_cases(
+        |(n, z)| eval_sh_chebyshev_u(n, z),
+        1e-15,
+        &[
+            ((0.5, c64(1e-16, 0.0)), c64(-49_999_999.999_999_98, 0.0)),
+            ((0.5, c64(1e-17, 0.0)), c64(-158_113_883.008_418_95, 0.0)),
+        ],
+    );
+}
+
+#[test]
 fn test_eval_jacobi_fractional_real_interior() {
     // Arb at the exact binary64 inputs.
     let actual = [
