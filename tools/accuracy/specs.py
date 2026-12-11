@@ -9259,9 +9259,10 @@ add(
             n=2000,
         ),
         "a b j e d ρ θ",
+        # a and b on the grid of 2^-45, so that a + b + j (< 2^8 in magnitude) is exact
         lambda _r, a, b, j, e, d, rho, theta: (
-            a,
-            b,
+            a := math.ldexp(round(math.ldexp(a, 45)), -45),
+            b := math.ldexp(round(math.ldexp(b, 45)), -45),
             a + b + j + e * d,
             1 + rho * math.cos(theta),
             rho * math.sin(theta),
