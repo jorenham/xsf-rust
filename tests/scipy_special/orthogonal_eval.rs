@@ -1362,6 +1362,21 @@ fn test_eval_integer_degree_complex() {
     xsref::assert_close([u.re, u.im], [-4e-30, -4e-20], 1e-14, z);
     let p = xsf::eval_legendre(3.0, z);
     xsref::assert_close([p.re, p.im], [-1.5e-30, -1.5e-20], 1e-14, z);
+    // and the odd degrees don't underflow to 0 for large alpha, nor a tiny alpha to 0 (Arb)
+    xsref::assert_cases(
+        gegenbauer,
+        1e-14,
+        &[
+            ((51.0, 50.0, c64(1e-308, 0.0)), c64(-5.258_854_714_114_888e-287, 0.0)),
+            ((135.0, 189.0, c64(1e-280, 0.0)), c64(-1.745_024_849_980_607_3e-215, 0.0)),
+            ((135.0, 189.0, c64(0.0, 1e-280)), c64(0.0, -1.745_024_849_980_607_3e-215)),
+            (
+                (135.0, 189.0, c64(7e-281, 7e-281)),
+                c64(-1.221_517_394_986_425_2e-215, -1.221_517_394_986_425_2e-215),
+            ),
+            ((2.0, 1e-300, c64(1e-200, 0.0)), c64(-1e-300, 0.0)),
+        ],
+    );
 }
 
 #[test]
