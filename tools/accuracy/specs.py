@@ -9247,6 +9247,27 @@ add(
         ),
         "z = ρ exp(iθ)",
     ),
+    correlated(
+        D(
+            U(-100, 50),
+            U(-100, 0),
+            Int(-3, 3),
+            HYP_DELTA,
+            LU(0.2, 4),
+            U(-math.pi / 2, math.pi / 2),
+            n=2000,
+        ),
+        "a b j d ρ θ",
+        lambda _r, a, b, j, d, rho, theta: (
+            a,
+            b,
+            a + b + j + d,
+            1 + rho * math.cos(theta),
+            rho * math.sin(theta),
+        ),
+        "c - a - b = j + d",
+        "z = 1 + ρ exp(iθ)",
+    ),
     complex=True,
     timeout=60,
 )
