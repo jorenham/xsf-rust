@@ -124,7 +124,7 @@ class TestDomainDiff(unittest.TestCase):
             [
                 "| function | domain | inputs | xsf-rust (ns) | xsf (ns) |",
                 "| --- | --- | ---: | ---: | ---: |",
-                f"| `{slow.name}` | x | 1 | **{ns:,.0f}** | 1 |",
+                rf"| `{slow.name}` | \|q\| < 1 | 1 | **{ns:,.0f}** | 1 |",
                 *(f"| `{s.name}` | x | 1 | — | 1 |" for s in rest),
             ]
         )

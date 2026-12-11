@@ -85,6 +85,7 @@ import math
 import multiprocessing
 import os
 import random
+import re
 import subprocess
 import sys
 import time
@@ -507,7 +508,7 @@ def call_seconds(report: str) -> dict[str, list[float]]:
     out: dict[str, list[float]] = {}
     col = 0
     for line in report.splitlines():
-        cells = [c.strip() for c in line.strip("|").split("|")]
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip("|"))]
         if "xsf-rust (ns)" in cells:
             col = cells.index("xsf-rust (ns)")
         elif line.startswith("| `"):
@@ -843,7 +844,7 @@ def main() -> None:
         type=shard,
         default=(1, 1),
         metavar="K/N",
-        help="take the K-th of N parts with about as many domains each",
+        help="take the K-th of N parts with about as much timing each",
     )
     ap.add_argument("--seed", default="0", help="the seed of the inputs")
     ap.add_argument(
@@ -866,11 +867,12 @@ def main() -> None:
             ap.error(f"--max-inputs is below {MIN_POINTS} inputs per domain")
         opts.points = min(opts.points, 1 << (each.bit_length() - 1))
     k, n = opts.shard
-    owner = shards(chosen, n, opts.points, PERFORMANCE.read_text(encoding="utf-8"))
-    chosen = [s for s in chosen if owner[s.name] == k - 1]
-    if not chosen:
-        print("no spec is in this shard")
-        sys.exit(0)
+    if n > 1:
+        owner = shards(chosen, n, opts.points, PERFORMANCE.read_text(encoding="utf-8"))
+        chosen = [s for s in chosen if owner[s.name] == k - 1]
+        if not chosen:
+            print("no spec is in this shard")
+            sys.exit(0)
     fuzz_diff.CACHE.mkdir(parents=True, exist_ok=True)
     CACHE.mkdir(parents=True, exist_ok=True)
     mp.mp.dps = specs.DPS
