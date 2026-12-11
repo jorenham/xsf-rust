@@ -1639,9 +1639,9 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     {
         // Unlike in xsf, recur in x itself near the origin, where x - 1 rounds x away.
         let (y, prev) = jacobi_three_term(n, alpha, beta, &(x.clone() + lo));
-        // Replay, reflected as below, at least where `eval_jacobi_l` would by its last increment
-        // (bounded here up to its binomial factor), but not for odd symmetric polynomials below
-        // EPSILON, where the replay loses more of x than this recurrence.
+        // Replay, reflected as below, by a bound on the last increment of `eval_jacobi_l` (up to
+        // its binomial factor), but not for odd symmetric polynomials below EPSILON, where the
+        // replay loses more of x than this recurrence.
         let n_f = f64::from(n);
         let increment = y.norm() + prev.norm() * ((n_f + alpha.max(beta)) / n_f);
         let replay = x
@@ -1649,12 +1649,11 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
             .filter(|_| REPLAY && jacobi_needs_replay(y.norm(), increment))
             .filter(|x| alpha != beta || n % 2 == 0 || x.abs() >= f64::EPSILON)
             .and_then(|x| {
-                let (a, b, r) = if x < 0.0 {
-                    (beta, alpha, -1.0)
+                if x < 0.0 {
+                    Some(replay_jacobi_l(n, beta, alpha, -x, -lo, increment)? * neg_one_pow(n))
                 } else {
-                    (alpha, beta, 1.0)
-                };
-                Some(replay_jacobi_l(n, a, b, r * x, r * lo, increment)? * r.powi(n))
+                    replay_jacobi_l(n, alpha, beta, x, lo, increment)
+                }
             });
         replay.map_or(y, Z::from)
     } else if is_classical(alpha, beta) && x.re() < 0.0 {
