@@ -2571,7 +2571,7 @@ fn test_hyp2f1_c64_large_near_zero_balance_inverse() {
 #[test]
 fn test_hyp2f1_c64_integer_balance_right_of_one() {
     // Arb at the exact binary64 inputs (#3782), where the 1/z series cancel: c - a - b is 3, and
-    // -3.6e-15 on the cut.
+    // -3.6e-15 on the cut, whose `+0.0` takes the conjugate of Arb on the real axis.
     let cases = [
         (
             (-36.7, -47.5, -81.2, c64(1.2, 0.1)),

@@ -303,25 +303,25 @@ fn inverse_offset_check(
     }
     let pfaff = exhausted || lip || unpaired.is_continued();
     let inaccurate = kept_value && !kept.is_accurate();
-    let check = offset_connection::<false>(params, w, pfaff).or_else(|| {
-        // Unlike in xsf, retry a failed 1 - z check in double-double for a lossy 1/z sum.
-        (a.max(b) < 0.0 && c < a.min(b) && inaccurate).then_some(())?;
-        offset_connection::<true>(params, w, false)
-    });
-    check.or_else(|| {
-        // Unlike in xsf, check an inaccurate 1/z sum with the logarithmic limit (DLMF 15.8.10) at
-        // an integer c - a - b, or with the paired series near zero balance, where the 1 - z
-        // connection has poles.
-        inaccurate.then_some(())?;
-        let d = Dd::new(c) - a - b;
-        let m = d.hi.round();
-        let check = if d == m {
-            hyp2f1_transform1_limit_dd(params, m, z)
-        } else {
-            near_one::paired_near_balance(a, b, c, w)
-        }?;
-        Some((check, [check.error; 2]))
-    })
+    offset_connection::<false>(params, w, pfaff)
+        .or_else(|| {
+            // Unlike in xsf, retry a failed 1 - z check in double-double for a lossy 1/z sum.
+            (a.max(b) < 0.0 && c < a.min(b) && inaccurate).then_some(())?;
+            offset_connection::<true>(params, w, false)
+        })
+        .or_else(|| {
+            // Unlike in xsf, retry an inaccurate 1/z sum with the 1 - z logarithmic limit
+            // (DLMF 15.8.10) at exact integer balance or the paired series near zero balance.
+            inaccurate.then_some(())?;
+            let d = Dd::new(c) - a - b;
+            let m = d.hi.round();
+            let check = if d == m {
+                hyp2f1_transform1_limit_dd(params, m, z)
+            } else {
+                near_one::paired_near_balance(a, b, c, w)
+            }?;
+            Some((check, [check.error; 2]))
+        })
 }
 
 // Choose the whole connection or, on a lip, compare each component with the retained sum.
