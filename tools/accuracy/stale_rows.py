@@ -6,21 +6,18 @@ Usage (from the repository root; or `just stale-rows`):
     uv run --project tools tools/accuracy/stale_rows.py [--base REV] [--head REV]
         [--only NAME ...] [--budget SECONDS] [--jobs N]
 
-Of the specs affected by the changes since `--base` (see `affected.py`), it takes the domains
-whose rows are in the page of both revisions and equal apart from footnote marks. It evaluates
-their inputs of `accuracy.py` with the dump programs of both revisions (see `fuzz_diff.program`),
-and renders the domains with different results as `accuracy.py` does, for both revisions, with
-the same references and C++ results. A row is stale if the two renderings differ. As both
-renderings are made on the same machine, this does not depend on the machine that generated the
-page.
+Check the head page against the checked-out specs for missing or obsolete domain keys.
+Ignore footnote marks and text. For affected functions (see `affected.py`), compare the
+unchanged rows using both dump programs on the same inputs from `accuracy.py`. A row is
+stale if the renderings differ on this machine with the same references and comparisons.
 
 The references that are not cached in `.cache/refs/` are computed for at most `--budget` seconds;
 the domains left without them are reported as unchecked. (Those of some sections, e.g. the
 spheroidal wave functions, take far longer than the default.) `--jobs` worker processes sample
 and evaluate the inputs, a domain at a time, and compute the references.
 
-Prints a line `docs/accuracy.md:<line>: ...` per stale row, then a line per unchecked domain.
-Exits with 1 if a row is stale, else with 2 if a domain is unchecked.
+Prints a line `docs/accuracy.md:<line>: ...` per stale row and a line per unchecked domain.
+Exits with 1 if a row is stale, else with 3 if a domain is unchecked.
 """
 
 import argparse
@@ -43,6 +40,7 @@ import accuracy
 PAGE: Final = "docs/accuracy.md"
 # seconds for the references, so that the CI job stays within 5 min
 BUDGET: Final = 45.0
+UNCHECKED: Final = 3
 ROW: Final = re.compile(r"<tr><td>(.*?)</td><td>(.*?)</td>")
 FOOTNOTE: Final = re.compile(r"<sup>.*?</sup>")
 
@@ -71,28 +69,15 @@ def key(spec: specs.Spec, di: int) -> Key:
     return accuracy.label(spec), spec.domains[di].pretty(spec.args)
 
 
-def changed(name: str, di: int, exes: list[Path]) -> bool | str:
-    """Whether the xsf-rust results of domain `di` of the spec `name` differ between the dump
-    programs `exes` on the inputs of `accuracy.py`, or how a program failed."""
+def changed(name: str, di: int, exes: list[Path]) -> bool:
+    """Compare dump text first. Only differing outputs need parsing and scoring."""
     lines = accuracy.calls([accuracy.make_job(specs.BY_NAME[name], di)])
-    base, head = (fuzz_diff.evaluate(exe, lines) for exe in exes)
-    if isinstance(base, str) or isinstance(head, str):
-        return f"base {base}" if isinstance(base, str) else f"head {head}"
-    return any(fuzz_diff.differ(x, y, 0.0) for x, y in zip(base, head, strict=True))
-
-
-def rendered(
-    jobs: list[accuracy.Job],
-    refs: list[list[accuracy.Ref | str]],
-    exe: Path,
-    cpp: list[str],
-    ver: dict[str, str],
-) -> dict[Key, tuple[int, str]]:
-    """The rows of the jobs, rendered with the dump program `exe` and the C++ harness `cpp`."""
-    outs = accuracy.outputs(
-        jobs, {"rust": [str(exe), "xsf"], "cpp": cpp, "std": [str(exe), "std"]}
-    )
-    return rows(accuracy.render(accuracy.results(jobs, outs, refs)[0], ver))
+    inp = accuracy.dump_input(lines)
+    timeout = fuzz_diff.RUN_TIMEOUT + fuzz_diff.LINE_TIMEOUT * len(lines)
+    base, head = (accuracy.feed([str(exe), "xsf"], inp, timeout) for exe in exes)
+    if base.count("\n") != len(lines) or head.count("\n") != len(lines):
+        raise ValueError(f"{name}: wrong number of dump results")
+    return base != head
 
 
 def main() -> None:
@@ -115,6 +100,13 @@ def main() -> None:
     opts = ap.parse_args()
     names = domain_diff.affected_names(opts.base, opts.head)
     old, new = rows(page(opts.base)), rows(page(opts.head))
+    expected = {key(s, di) for s in specs.SPECS for di in range(len(s.domains))}
+    for func, domain in sorted(expected - new.keys()):
+        print(f"{PAGE}:1: missing row for {func} [{domain}]")
+    for k in sorted(new.keys() - expected):
+        print(f"{PAGE}:{new[k][0]}: row has no matching spec domain")
+    if expected != new.keys():
+        sys.exit(1)
     untouched = {k for k, (_, line) in old.items() if k in new and new[k][1] == line}
     tasks = [
         (s.name, di)
@@ -123,58 +115,67 @@ def main() -> None:
         for di in range(len(s.domains))
         if key(s, di) in untouched
     ]
+    if not tasks:
+        return
     fuzz_diff.CACHE.mkdir(parents=True, exist_ok=True)
     exes = [fuzz_diff.program(rev) for rev in (opts.base, opts.head)]
-    todo: list[accuracy.Job] = []
-    failed: list[str] = []
     # (a domain per task, which samples and evaluates its inputs; the inputs of all would take
     # gigabytes)
     with multiprocessing.Pool(opts.jobs) as pool:
         results = pool.starmap(
             functools.partial(changed, exes=exes), tasks, chunksize=1
         )
-        for (name, di), res in zip(tasks, results, strict=True):
-            if isinstance(res, str):
-                failed.append(f"{name}: {res}")
-            elif res:
-                todo.append(accuracy.make_job(specs.BY_NAME[name], di))
+    todo = [
+        accuracy.make_job(specs.BY_NAME[name], di)
+        for (name, di), different in zip(tasks, results, strict=True)
+        if different
+    ]
     accuracy.log(f"{len(todo)} rows left unchanged have changed results")
 
+    if not todo:
+        return
     checked: list[accuracy.Job] = []
     refs: list[list[accuracy.Ref | str]] = []
-    stale: list[tuple[int, str]] = []
-    if todo:
-        compiler = accuracy.cpp_compiler()
-        # (the C++ build overlaps the references)
-        with ThreadPoolExecutor(1) as thread:
-            cpp = thread.submit(accuracy.build_cpp, compiler)
-            deadline = time.monotonic() + opts.budget
-            for job in todo:
-                try:
-                    [r] = accuracy.compute_refs([job], True, opts.jobs, deadline)
-                except TimeoutError:
-                    continue
-                checked.append(job)
-                refs.append(r)
-            ver = accuracy.versions(compiler)
-            pair = [rendered(checked, refs, exe, cpp.result(), ver) for exe in exes]
-        stale = [
-            (new[k][0], job.spec.name)
-            for job in checked
-            if pair[0][k := key(job.spec, job.di)][1] != pair[1][k][1]
-        ]
+    compiler = accuracy.cpp_compiler()
+    with ThreadPoolExecutor(1) as thread:
+        cpp = thread.submit(accuracy.build_cpp, compiler)
+        deadline = time.monotonic() + opts.budget
+        for job in todo:
+            try:
+                [r] = accuracy.compute_refs([job], True, opts.jobs, deadline)
+            except TimeoutError:
+                desc = job.spec.domains[job.di].desc(job.spec.args)
+                print(
+                    f"unchecked: {job.spec.name} [{desc}], its references took too long"
+                )
+                continue
+            checked.append(job)
+            refs.append(r)
+        harness = cpp.result()
+        if not checked:
+            sys.exit(UNCHECKED)
+        shared = accuracy.outputs(
+            checked, {"cpp": harness, "std": [str(exes[1]), "std"]}
+        )
+    ver = accuracy.versions(compiler)
+    pair = []
+    for exe in exes:
+        outs = shared | accuracy.outputs(checked, {"rust": [str(exe), "xsf"]})
+        pair.append(rows(accuracy.render(accuracy.results(checked, outs, refs), ver)))
+    stale = [
+        (new[k][0], job.spec.name)
+        for job in checked
+        if pair[0][k := key(job.spec, job.di)][1] != pair[1][k][1]
+    ]
 
     for no, name in sorted(stale):
         print(
             f"{PAGE}:{no}: stale row, regenerate it with `just accuracy --only {name}`"
         )
-    for job in todo:
-        if job not in checked:
-            desc = job.spec.domains[job.di].desc(job.spec.args)
-            print(f"unchecked: {job.spec.name} [{desc}], its references took too long")
-    for failure in failed:
-        print(f"unchecked: {failure}")
-    sys.exit(1 if stale else 2 if failed or len(checked) < len(todo) else 0)
+    if stale:
+        sys.exit(1)
+    if len(checked) < len(todo):
+        sys.exit(UNCHECKED)
 
 
 if __name__ == "__main__":

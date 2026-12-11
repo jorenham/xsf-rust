@@ -1,11 +1,11 @@
-import math
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-import fuzz_diff
 import specs
 import stale_rows
 
@@ -39,17 +39,47 @@ class TestStaleRows(unittest.TestCase):
         )
 
     def test_changed(self) -> None:
-        # the last result differs in the sign of a zero
-        def evaluate(exe: Path, lines: list[fuzz_diff.Line]) -> list[fuzz_diff.Value]:
-            values: list[fuzz_diff.Value] = [0.0] * len(lines)
-            values[-1] = -0.0 if exe == HEAD else 0.0
-            return values
+        out = "0.0\n" * specs.BY_NAME["erf"].domains[0].n
+        with mock.patch.object(
+            accuracy, "feed", side_effect=[out, "-" + out, out, out]
+        ):
+            self.assertTrue(stale_rows.changed("erf", 0, [BASE, HEAD]))
+            self.assertFalse(stale_rows.changed("erf", 0, [BASE, BASE]))
+        error = subprocess.CalledProcessError(2, "dump")
+        with (
+            mock.patch.object(accuracy, "feed", side_effect=error),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            stale_rows.changed("erf", 0, [BASE, HEAD])
 
-        with mock.patch.object(fuzz_diff, "evaluate", evaluate):
-            self.assertIs(stale_rows.changed("erf", 0, [BASE, HEAD]), True)
-            self.assertIs(stale_rows.changed("erf", 0, [BASE, BASE]), False)
-        with mock.patch.object(fuzz_diff, "evaluate", return_value="timeout"):
-            self.assertEqual(stale_rows.changed("erf", 0, [BASE, HEAD]), "base timeout")
+    def test_page_only(self) -> None:
+        page = stale_rows.page(None)
+        renamed = page.replace("<code>logit</code>", "<code>removed</code>")
+        with (
+            mock.patch.object(sys, "argv", ["stale_rows"]),
+            mock.patch.object(
+                stale_rows.domain_diff, "affected_names", return_value=set()
+            ),
+            mock.patch.object(
+                stale_rows, "page", side_effect=[page, page, page, renamed]
+            ),
+            mock.patch.object(stale_rows.fuzz_diff, "program") as build,
+        ):
+            stale_rows.main()
+            with self.assertRaises(SystemExit) as failure:
+                stale_rows.main()
+            self.assertEqual(failure.exception.code, 1)
+            build.assert_not_called()
+
+    def test_precision(self) -> None:
+        job = accuracy.make_job(specs.BY_NAME["cbrt"], 0, 1)
+        with accuracy.mp.workdps(15):
+            [result] = accuracy.results(
+                [job], {"rust": [1.0]}, [[["1.0000000000000001", None]]]
+            )
+        stats = result.stats["rust"]
+        assert stats is not None
+        self.assertEqual(accuracy.fmt(stats[0]), accuracy.fmt(1e-16))
 
     def test_deadline(self) -> None:
         # a computation past the deadline stops, but cached references still count
@@ -58,9 +88,13 @@ class TestStaleRows(unittest.TestCase):
             tempfile.TemporaryDirectory() as tmp,
             mock.patch.object(accuracy, "CACHE", Path(tmp)),
         ):
-            with self.assertRaises(TimeoutError):
-                accuracy.compute_refs([job], True, 1, time.monotonic())
-            refs = accuracy.compute_refs([job], True, 1, math.inf)
+            with mock.patch.object(accuracy.multiprocessing, "Pool") as pool:
+                with self.assertRaises(TimeoutError):
+                    accuracy.compute_refs([job], True, 1, time.monotonic())
+                pool.assert_not_called()
+            refs = accuracy.compute_refs(
+                [job], True, 1, time.monotonic() + stale_rows.BUDGET
+            )
             self.assertEqual(
                 accuracy.compute_refs([job], True, 1, time.monotonic()), refs
             )

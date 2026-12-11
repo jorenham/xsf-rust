@@ -33,16 +33,14 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - &inputs
-        id: inputs
+      - id: inputs
         # Also read by tools/accuracy/domain_diff.py
         run: |
           mapfile -t paths < tools/accuracy/build-inputs.txt
           git diff --quiet --no-renames HEAD^1 HEAD -- "${paths[@]}" ||
             echo "changed=true" >> "$GITHUB_OUTPUT"
 
-      - &rust
-        if: steps.inputs.outputs.changed
+      - if: steps.inputs.outputs.changed
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           cache-workspaces: . -> tools/accuracy/target
@@ -51,14 +49,12 @@ jobs:
           # (only accuracy saves the Rust cache)
           cache-save-if: ${{ env.PHASE == 'accuracy' }}
 
-      - &uv
-        if: steps.inputs.outputs.changed
+      - if: steps.inputs.outputs.changed
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: false
 
-      - &uv-sync
-        if: steps.inputs.outputs.changed
+      - if: steps.inputs.outputs.changed
         run: uv sync --project tools
 
       # the references are keyed by their input and sources, so a stale file is only unused
@@ -112,15 +108,21 @@ jobs:
   stale-rows:
     name: Stale rows of docs/accuracy.md
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
       - *checkout
-      - *inputs
-      - *rust
-      - *uv
-      - *uv-sync
+      - id: inputs
+        run: |
+          mapfile -t paths < tools/accuracy/build-inputs.txt
+          git diff --quiet --no-renames HEAD^1 HEAD -- "${paths[@]}" tools/accuracy/specs.py docs/accuracy.md ||
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - if: steps.inputs.outputs.changed
+        run: |
+          pipx install uv
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       # (the references of `accuracy.py`, keyed as those of domain-diff)
       - if: steps.inputs.outputs.changed
@@ -136,17 +138,12 @@ jobs:
         name: stale rows
         run: .github/scripts/stale-rows.sh
 
-      - id: key
-        if: always() && steps.inputs.outputs.changed
+      - if: always() && steps.inputs.outputs.changed
+        id: key
+        env:
+          HASH: ${{ hashFiles('tools/accuracy/.cache/refs/*.json') }}
         run: |
-          set -o pipefail
-          if [ -d tools/accuracy/.cache/refs ]; then
-            sums=$(find tools/accuracy/.cache/refs -name "*.json" -print0 | sort -z |
-              xargs -0r sha256sum)
-            if [ -n "$sums" ]; then
-              echo "key=stale-rows-$(sha256sum <<< "$sums" | cut -c1-16)" >> "$GITHUB_OUTPUT"
-            fi
-          fi
+          if [ -n "$HASH" ]; then echo "key=stale-rows-$HASH" >> "$GITHUB_OUTPUT"; fi
 
       - if: always() && steps.key.outputs.key && steps.key.outputs.key != steps.restore.outputs.cache-matched-key
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
