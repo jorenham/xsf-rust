@@ -1606,7 +1606,8 @@ fn int_degree(n: f64, alpha: f64, beta: f64) -> Option<i32> {
     (int && is_classical(alpha, beta)).then_some(n as i32)
 }
 
-/// `eval_jacobi_l`, where `Re x < 0` is reflected (DLMF Table 18.6.1) if `alpha, beta > -1`
+/// `eval_jacobi_l`, where `Re x < 0` is reflected (DLMF Table 18.6.1) if `alpha, beta > -1`,
+/// or `jacobi_three_term` near the origin
 ///
 /// The argument is `x + lo` (see `eval_jacobi_l`).
 ///
@@ -1631,13 +1632,39 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     {
         return Some(Z::ZERO + v);
     }
-    let y = if is_classical(alpha, beta) && x.re() < 0.0 {
+    let y = if n > 0
+        && is_classical(alpha, beta)
+        && x.re().abs() < ORIGIN_RADIUS
+        && x.norm() < ORIGIN_RADIUS
+    {
+        // Unlike in xsf, recur in x itself near the origin, where x - 1 rounds x away.
+        jacobi_three_term(n, alpha, beta, &(x + lo))
+    } else if is_classical(alpha, beta) && x.re() < 0.0 {
         let sign = neg_one_pow(n);
         eval_jacobi_l::<_, REPLAY>(n, beta, alpha, x * -1.0, -lo) * sign
     } else {
         eval_jacobi_l::<_, REPLAY>(n, alpha, beta, x, lo)
     };
     y.is_finite().then_some(y)
+}
+
+/// `P_n^(alpha, beta)(z)` by the three-term recurrence (DLMF 18.9.2), for `n >= 1` and
+/// `alpha, beta > -1`
+fn jacobi_three_term<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, beta: f64, z: &Z) -> Z {
+    let ab2 = (alpha + 1.0) + (beta + 1.0);
+    let (mut p0, mut p1) = (Z::one(), (z.clone() * ab2 + (alpha - beta)) * 0.5);
+    for k in 1..n {
+        let k = f64::from(k);
+        // 2k + α + β, and the coefficients divided early, so that they don't overflow
+        let s = 2.0 * (k - 1.0) + ab2;
+        let r = 2.0 * (k + 1.0) * (k - 1.0 + ab2);
+        let a = (s + 1.0) / r * (s + 2.0);
+        let b = (alpha - beta) / r * (alpha + beta) * ((s + 1.0) / s);
+        let c = (k + alpha) / r * (k + beta) * (2.0 * (s + 2.0) / s);
+        let p2 = (z.clone() * a + b) * p1.clone() - p0 * c;
+        (p0, p1) = (p1, p2);
+    }
+    p1
 }
 
 /// Corresponds to `xsf::detail::eval_jacobi_l`, for `n >= 0`, at `x + lo` for a small real `lo`
@@ -2190,7 +2217,9 @@ fn jacobi_point_block<const EQUAL: bool>(
 fn jacobi_blocks<const EQUAL: bool>(n: i32, alpha: f64, beta: f64, points: &mut [f64]) {
     let scalar = |x: f64| x.eval_jacobi(n, alpha, beta);
     let block = |x: [f64; POINT_BLOCK_LEN]| {
-        let eligible = x.iter().all(|&x| x.is_finite() && !is_jacobi_endpoint(x));
+        let eligible = x
+            .iter()
+            .all(|&x| (ORIGIN_RADIUS..=f64::MAX).contains(&x.abs()) && !is_jacobi_endpoint(x));
         eligible.then(|| jacobi_point_block::<EQUAL>(n, alpha, beta, x, &scalar))
     };
     eval_point_blocks(points, block, scalar);
