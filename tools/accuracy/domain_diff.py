@@ -62,15 +62,17 @@ regardless of duration. It is "-" if calibration fails, a run panics, the least 
 is zero, fewer than `REPEATS` pairs fit in the budget, or a revision lacks `time N`.
 Both revisions run on the same CPU when affinity can be set.
 
-Exit with 3 if there is no failure, but a ratio above `SLOWDOWN` (marked "SLOW"), even if a
-comparison is inconclusive. The precedence is FAIL (1) over SLOW (3) over INCONCLUSIVE (2). CI
-fails on SLOW unless the PR has the label `allow-slowdown` (re-run the job after adding or
-removing it).
+A domain with a ratio above `SLOWDOWN` (marked "SLOW") is timed again after the other specs, in a
+row whose domain ends with "(rerun)", within `RERUN_BUDGET`. Exit with 4 if there is no failure,
+but a rerun has no ratio ("UNCONFIRMED"), and else with 3 if a rerun ratio is above `SLOWDOWN`, even
+if a comparison is inconclusive. The precedence is FAIL (1) over UNCONFIRMED (4) over SLOW (3) over
+INCONCLUSIVE (2). CI fails on SLOW unless the PR has the label `allow-slowdown` (re-run the job
+after adding or removing it), and on UNCONFIRMED.
 
 With `--phase accuracy` or `--phase timing`, only the accuracy (exit codes 1 and 2) or the timing
-(exit code 3) is compared, and without it both are; the timing samples the same inputs and runs
-the calls, but discards their values (and looks up or computes no references), and its table has
-only the counts of the inputs and the "time" column.
+(exit codes 3 and 4) is compared, and without it both are; the timing samples the same inputs and
+runs the calls, but discards their values (and looks up or computes no references), and its table
+has only the counts of the inputs and the "time" column.
 """
 
 import argparse
@@ -128,6 +130,8 @@ MIN_POINTS: Final = 2**10
 REPEATS: Final = 3
 BUDGET: Final = 10  # seconds of wall-clock per domain; REPEATS pairs of runs of 1 s fit
 ROUNDS: Final = 8
+# seconds of wall-clock for all reruns (the slowest CI shards take about 4 of their 5 min)
+RERUN_BUDGET: Final = 60
 MIN_SECONDS: Final = 0.03
 SLOWDOWN: Final = 1.25
 # seconds between the logged running totals, so that a cancelled run keeps them
@@ -372,8 +376,11 @@ def same_cpu() -> Generator[None]:
                 os.sched_setaffinity(0, cpus)
 
 
-def seconds(exes: list[Path], lines: list[fuzz_diff.Line]) -> list[float] | None:
-    """The least measured time for each revision, or None (see the module docstring)."""
+def seconds(
+    exes: list[Path], lines: list[fuzz_diff.Line], until: float = math.inf
+) -> list[float] | None:
+    """The least measured time for each revision, or None (see the module docstring), measured
+    before the `time.monotonic()` value `until`."""
     if not all(has_time(exe) for exe in exes):
         return None
     best = None
@@ -385,6 +392,7 @@ def seconds(exes: list[Path], lines: list[fuzz_diff.Line]) -> list[float] | None
                 accuracy.dump_input(lines),
                 enough=lambda best: best[1] <= SLOWDOWN * best[0],
                 min_first=MIN_SECONDS,
+                until=until,
             )
         if times is None or min(times[0]) == 0:
             break
@@ -426,6 +434,7 @@ def round_seconds(
     *,
     enough: Callable[[list[float]], bool] | None = None,
     min_first: float | None = None,
+    until: float = math.inf,
 ) -> list[list[float]] | None:
     """Time the commands in alternating order, returning the times of each over the complete
     rounds.
@@ -433,11 +442,12 @@ def round_seconds(
     `min_first` requires commands that honor a trailing `time N` count. Use the floor to
     calibrate a shared count on the first command and reuse its measurement in round one.
     After `REPEATS` rounds, stop if `enough` holds for the least times or is absent. A timeout
-    keeps the complete rounds if there are at least `REPEATS`.
+    keeps the complete rounds if there are at least `REPEATS`. The timing ends after `BUDGET`
+    seconds, or at the `time.monotonic()` value `until`.
     """
     times: list[list[float]] = [[] for _ in cmds]
     order = range(len(cmds))
-    deadline = time.monotonic() + BUDGET
+    deadline = min(time.monotonic() + BUDGET, until)
     first_order = order
     if min_first is not None and cmds:
         try:
@@ -475,7 +485,34 @@ class Comparison(NamedTuple):
     flagged: list[tuple[float, str]]
     failed: bool
     inconclusive: bool
-    slow: bool
+    # the domain and inputs of each domain that got slower
+    slow: list[tuple[str, list[fuzz_diff.Line]]]
+
+
+def print_rows(rows: list[list[str]]) -> None:
+    for row in rows:
+        cells = (cell.replace("|", r"\|") for cell in row)
+        print("|", " | ".join(cells), "|", flush=True)
+
+
+def ratio_cell(ratio: float | None) -> str:
+    return "-" if ratio is None else f"{ratio:.2f}x" + " SLOW" * (ratio > SLOWDOWN)
+
+
+def rerun_slow(
+    slow: list[tuple[str, str, list[fuzz_diff.Line]]], exes: list[Path], width: int
+) -> tuple[bool, bool]:
+    """Whether a rerun of a domain that got slower is slower too, and whether one has no ratio,
+    with the rows of the reruns, of `width` cells."""
+    deadline = time.monotonic() + RERUN_BUDGET
+    slower = unconfirmed = False
+    for name, desc, lines in slow:
+        times = seconds(exes, lines, deadline) if time.monotonic() < deadline else None
+        ratio = None if times is None else times[1] / times[0]
+        slower |= ratio is not None and ratio > SLOWDOWN
+        unconfirmed |= ratio is None
+        print_rows([[name, f"{desc} (rerun)", *["-"] * (width - 3), ratio_cell(ratio)]])
+    return slower, unconfirmed
 
 
 def evaluate(
@@ -551,8 +588,8 @@ def compare(
     opts: argparse.Namespace,
 ) -> Comparison:
     """The rows of the domains of `spec` with the inputs `samples`, its flagged inputs (as TSV
-    lines, with their head errors), whether it fails, whether it is inconclusive, and whether it
-    got slower."""
+    lines, with their head errors), whether it fails, whether it is inconclusive, and the domains
+    that got slower."""
     lines: list[fuzz_diff.Line] = []
     spans: list[range] = []
     descs = [d.desc(spec.args) for d in spec.domains]
@@ -598,11 +635,12 @@ def compare(
         note = f"skipped: base {status[0]}, head {status[1]}"
         # The reason takes the place of the counts.
         row = [spec.name, "-", note, *["-"] * (len(columns(opts.phase)) - 3)]
-        return Comparison([row], [], False, True, False)
+        return Comparison([row], [], False, True, [])
 
     rows: list[list[str]] = []
     flagged: list[tuple[float, str]] = []
-    failed = inconclusive = slow = False
+    failed = inconclusive = False
+    slow: list[tuple[str, list[fuzz_diff.Line]]] = []
     for d, (dom, desc, span) in enumerate(zip(spec.domains, descs, spans, strict=True)):
         seed = domain_seed(opts.seed, spec.name, desc)
         if status := skipped.get(span):
@@ -618,10 +656,9 @@ def compare(
                 times = seconds(exes, lines[span.start : span.stop])
             ratio = None if times is None else times[1] / times[0]
             COUNTS["timed"] += ratio is not None
-            slow |= ratio is not None and ratio > SLOWDOWN
-            time_cell.append(
-                "-" if ratio is None else f"{ratio:.2f}x" + " SLOW" * (ratio > SLOWDOWN)
-            )
+            if ratio is not None and ratio > SLOWDOWN:
+                slow.append((desc, lines[span.start : span.stop]))
+            time_cell.append(ratio_cell(ratio))
         if opts.phase == "timing":
             rows.append([spec.name, desc, str(len(span)), *time_cell])
             continue
@@ -877,7 +914,8 @@ def main() -> None:
     CACHE.mkdir(parents=True, exist_ok=True)
     mp.mp.dps = specs.DPS
     flagged: list[tuple[float, str]] = []
-    failed = inconclusive = slow = False
+    failed = inconclusive = False
+    slow: list[tuple[str, str, list[fuzz_diff.Line]]] = []
     with multiprocessing.Pool(opts.jobs, maxtasksperchild=500) as pool:
         # (in the worker processes, as some samplers compute their inputs, e.g. by mpmath; all
         # domains at once, during the builds)
@@ -909,13 +947,14 @@ def main() -> None:
             if time.monotonic() - last >= PROGRESS_SECONDS:
                 last = time.monotonic()
                 accuracy.log(f"{i}/{len(chosen)} specs: {times()}")
-            for row in res.rows:
-                cells = (cell.replace("|", r"\|") for cell in row)
-                print("|", " | ".join(cells), "|", flush=True)
+            print_rows(res.rows)
             flagged += res.flagged
             failed |= res.failed
             inconclusive |= res.inconclusive
-            slow |= res.slow
+            slow += [(spec.name, desc, lines) for desc, lines in res.slow]
+        # (after the other specs, so that a short slowdown of the machine can pass)
+        with timed("reruns"):
+            slower, unconfirmed = rerun_slow(slow, exes, len(cols))
 
     accuracy.log(times())
     flagged_line = ""
@@ -941,8 +980,11 @@ def main() -> None:
     accuracy.log(
         ", ".join([f"{len(chosen)} specs with {domains} domains selected", *counts])
     )
-    code = 1 if failed else 3 if slow else 2 if inconclusive else 0
-    print(f"\n{flagged_line}{('ok', 'FAIL', 'INCONCLUSIVE', 'SLOW')[code]}")
+    code = (
+        1 if failed else 4 if unconfirmed else 3 if slower else 2 if inconclusive else 0
+    )
+    status = ("ok", "FAIL", "INCONCLUSIVE", "SLOW", "UNCONFIRMED")[code]
+    print(f"\n{flagged_line}{status}")
     sys.exit(code)
 
 
