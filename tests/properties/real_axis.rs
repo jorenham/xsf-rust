@@ -62,8 +62,8 @@ fn close<R: AsRef<[f64]>, C: AsRef<[Complex64]>>(
     Ok(())
 }
 
-/// Real values that `close` would not compare, so that the complex ones can be skipped, which
-/// takes a length fixed by their type and none of them in `SIZES`
+/// Allows an early return for fixed-size arrays when no real magnitude lies in `SIZES`.
+/// Variable-length outputs still reach `close` so it can check their lengths.
 trait Unchecked {
     fn unchecked(&self) -> bool {
         false
@@ -360,7 +360,7 @@ real_axis!(legendre_p(n in 0..200_i32, x) => |z| [xsf::legendre_p(n, z(x))]);
 real_axis!(legendre_p_all(n in 0..200_usize, x) => |z| xsf::legendre_p_all(n, z(x)));
 // At x = -1, the real overload returns the 1e300 sentinel while the complex one is infinite or NaN,
 // as in SciPy; within 4 ulp outside +-1, the complex derivatives Q'_k lose about k^2 EPSILON
-// relative, which exceeds `TOL` from k = sqrt(TOL / EPSILON).
+// relative, which exceeds `TOL` from about k = sqrt(TOL / EPSILON), a conservative cutoff.
 real_axis!(legendre_q_all(n in 0..200_usize, x) unless x == -1.0 => |z| {
     let (q, mut dq) = xsf::legendre_q_all(n, z(x));
     let ax = x.abs();
@@ -414,11 +414,11 @@ const LEGENDRE_SERIES_RADIUS: f64 = 1e-5;
 
 /// Near the zero `x = 0` of the odd degrees `max(n, -n - 1)`, the overloads lose digits past `TOL`
 /// outside the power series of the integer degrees (#3759), and at non-integer degrees within
-/// `TOL` of 1 (#3619)
+/// 1000 ulp of 1 (#3619)
 fn known_legendre(n: f64, x: f64) -> bool {
     let (degree, x) = (n.max(-n - 1.0), x.abs());
     let odd = degree.rem_euclid(2.0) == 1.0 && x >= LEGENDRE_SERIES_RADIUS;
-    let near_one = degree.fract() != 0.0 && (degree - 1.0).abs() < TOL;
+    let near_one = degree.fract() != 0.0 && (degree - 1.0).abs() < 1e3 * f64::EPSILON;
     x < f64::EPSILON / TOL && (odd || near_one)
 }
 
