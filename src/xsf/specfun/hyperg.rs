@@ -3300,9 +3300,9 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
 /// 3. Non-integer `b < 0`: `chgm_neg_b`, if that is accurate (scipy/xsf#365).
 /// 4. `a = -n >= -10^6`, `b > 0`, `x0 < -n`: `chgm_poly` (#2251).
 /// 5. `a = -n >= -10^6`, `b > 0`, `n x > b`: `chgm_poly`, if finite (scipy/xsf#365). For
-///    `x0 <= -700`, a rounded `b - a` needs an estimated relative error of at most `sqrt(eps)`.
-///    Beyond the Laguerre root bound `-x0 > 4n + 2b`, only an exact `b - a` applies: a signed
-///    zero if a bound on `|e^x0 M|` underflows, else a result of at least `2 MIN_POSITIVE`.
+///    `x0 <= -700`, a rounded `b - a` needs an estimated relative error of at most `sqrt(eps)`,
+///    and beyond the Laguerre root bound, `4n + 2b < -x0 < inf`, an exact one: a signed zero if a
+///    bound on `|e^x0 M|` underflows, else a result of magnitude at least `2 MIN_POSITIVE`.
 /// 6. For `MAXLOG/2 < x0` and `0 < b < x0`, try the scaled double-double series if
 ///    `2 <= a <= b` and `x0 <= MAXLOG` (after the bounded endpoint expansion) or if `a < -1` is
 ///    non-integer and `x0 > 2(b - 2a)`, past `MAXLOG` only if the log of the leading term of DLMF
