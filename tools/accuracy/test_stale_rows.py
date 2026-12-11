@@ -38,6 +38,18 @@ class TestStaleRows(unittest.TestCase):
             },
         )
 
+    def test_duplicate_key(self) -> None:
+        with self.assertRaisesRegex(ValueError, "duplicate row .*lines 2 and 3"):
+            stale_rows.rows(PAGE.replace(" (f32)", ""))
+
+    def test_specs_mismatch(self) -> None:
+        with (
+            mock.patch.object(sys, "argv", ["stale_rows", "--head", "old"]),
+            mock.patch.object(subprocess, "check_output", return_value="old specs"),
+            self.assertRaisesRegex(SystemExit, "specs.py at --head old differs"),
+        ):
+            stale_rows.main()
+
     def test_changed(self) -> None:
         out = "0.0\n" * specs.BY_NAME["erf"].domains[0].n
         with mock.patch.object(
@@ -52,8 +64,18 @@ class TestStaleRows(unittest.TestCase):
         ):
             stale_rows.changed("erf", 0, [BASE, HEAD])
 
+    def test_wrong_count(self) -> None:
+        n = specs.BY_NAME["erf"].domains[0].n
+        with (
+            mock.patch.object(accuracy, "feed", side_effect=["0\n" * n, ""]),
+            self.assertRaisesRegex(
+                ValueError, rf"head .*erf .*expected {n} results, got 0"
+            ),
+        ):
+            stale_rows.changed("erf", 0, [BASE, HEAD])
+
     def test_page_only(self) -> None:
-        page = stale_rows.page(None)
+        page = stale_rows.read_file(None, stale_rows.PAGE)
         renamed = page.replace("<code>logit</code>", "<code>removed</code>")
         with (
             mock.patch.object(sys, "argv", ["stale_rows"]),
@@ -61,7 +83,7 @@ class TestStaleRows(unittest.TestCase):
                 stale_rows.domain_diff, "affected_names", return_value=set()
             ),
             mock.patch.object(
-                stale_rows, "page", side_effect=[page, page, page, renamed]
+                stale_rows, "read_file", side_effect=[page, page, page, renamed]
             ),
             mock.patch.object(stale_rows.fuzz_diff, "program") as build,
         ):

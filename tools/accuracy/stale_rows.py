@@ -38,6 +38,7 @@ import specs
 import accuracy
 
 PAGE: Final = "docs/accuracy.md"
+SPECS: Final = "tools/accuracy/specs.py"
 # seconds for the references, so that the CI job stays within 5 min
 BUDGET: Final = 45.0
 UNCHECKED: Final = 3
@@ -52,15 +53,20 @@ def rows(page: str) -> dict[Key, tuple[int, str]]:
     out: dict[Key, tuple[int, str]] = {}
     for no, line in enumerate(page.splitlines(), 1):
         if m := ROW.match(line):
-            out[FOOTNOTE.sub("", m[1]), m[2]] = (no, FOOTNOTE.sub("", line))
+            k = FOOTNOTE.sub("", m[1]), m[2]
+            if k in out:
+                raise ValueError(
+                    f"{PAGE}: duplicate row {k} on lines {out[k][0]} and {no}"
+                )
+            out[k] = (no, FOOTNOTE.sub("", line))
     return out
 
 
-def page(rev: str | None) -> str:
-    """The page of the working tree (`rev` None), or of a commit."""
+def read_file(rev: str | None, path: str) -> str:
+    """Read a file from the working tree (`rev` None) or a commit."""
     if rev is None:
-        return (accuracy.ROOT / PAGE).read_text(encoding="utf-8")
-    git = ["git", "-C", str(accuracy.ROOT), "show", f"{rev}:{PAGE}"]
+        return (accuracy.ROOT / path).read_text(encoding="utf-8")
+    git = ["git", "-C", str(accuracy.ROOT), "show", f"{rev}:{path}"]
     return subprocess.check_output(git, text=True, encoding="utf-8")
 
 
@@ -70,14 +76,25 @@ def key(spec: specs.Spec, di: int) -> Key:
 
 
 def changed(name: str, di: int, exes: list[Path]) -> bool:
-    """Compare dump text first. Only differing outputs need parsing and scoring."""
-    lines = accuracy.calls([accuracy.make_job(specs.BY_NAME[name], di)])
+    """Return whether the base and head Rust dumps differ on this domain's report inputs.
+    Raise if a dump fails or returns the wrong number of results."""
+    spec = specs.BY_NAME[name]
+    lines = accuracy.calls([accuracy.make_job(spec, di)])
     inp = accuracy.dump_input(lines)
     timeout = fuzz_diff.RUN_TIMEOUT + fuzz_diff.LINE_TIMEOUT * len(lines)
-    base, head = (accuracy.feed([str(exe), "xsf"], inp, timeout) for exe in exes)
-    if base.count("\n") != len(lines) or head.count("\n") != len(lines):
-        raise ValueError(f"{name}: wrong number of dump results")
-    return base != head
+
+    def dump(revision: str, exe: Path) -> str:
+        out = accuracy.feed([str(exe), "xsf"], inp, timeout)
+        actual = out.count("\n")
+        if actual != len(lines):
+            domain = spec.domains[di].desc(spec.args)
+            raise ValueError(
+                f"{revision} ({exe.name}) {name} [{domain}]: expected {len(lines)} results, got {actual}"
+            )
+        return out
+
+    base, head = exes
+    return dump("base", base) != dump("head", head)
 
 
 def main() -> None:
@@ -98,8 +115,12 @@ def main() -> None:
         help="worker processes and runs (default: %(default)s)",
     )
     opts = ap.parse_args()
-    names = domain_diff.affected_names(opts.base, opts.head)
-    old, new = rows(page(opts.base)), rows(page(opts.head))
+    if opts.head and read_file(opts.head, SPECS) != read_file(None, SPECS):
+        sys.exit(
+            f"{SPECS} at --head {opts.head} differs from the checkout. Run from that revision."
+        )
+    old = rows(read_file(opts.base, PAGE))
+    new = rows(read_file(opts.head, PAGE))
     expected = {key(s, di) for s in specs.SPECS for di in range(len(s.domains))}
     for func, domain in sorted(expected - new.keys()):
         print(f"{PAGE}:1: missing row for {func} [{domain}]")
@@ -107,6 +128,7 @@ def main() -> None:
         print(f"{PAGE}:{new[k][0]}: row has no matching spec domain")
     if expected != new.keys():
         sys.exit(1)
+    names = domain_diff.affected_names(opts.base, opts.head)
     untouched = {k for k, (_, line) in old.items() if k in new and new[k][1] == line}
     tasks = [
         (s.name, di)

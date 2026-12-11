@@ -49,7 +49,8 @@ jobs:
           # (only accuracy saves the Rust cache)
           cache-save-if: ${{ env.PHASE == 'accuracy' }}
 
-      - if: steps.inputs.outputs.changed
+      - &setup-uv
+        if: steps.inputs.outputs.changed
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: false
@@ -119,10 +120,7 @@ jobs:
           git diff --quiet --no-renames HEAD^1 HEAD -- "${paths[@]}" tools/accuracy/specs.py docs/accuracy.md ||
             echo "changed=true" >> "$GITHUB_OUTPUT"
 
-      - if: steps.inputs.outputs.changed
-        run: |
-          pipx install uv
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - *setup-uv
 
       # (the references of `accuracy.py`, keyed as those of domain-diff)
       - if: steps.inputs.outputs.changed
