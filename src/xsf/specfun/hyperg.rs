@@ -1036,6 +1036,24 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 if s.is_finite() && !((s - chg).norm() > 2.0 * error) {
                     chg = s;
                 }
+            } else if !reflected
+                && cancellation.is_finite()
+                && (!ended || cancellation * f64::EPSILON.cbrt() > 1.0)
+            {
+                // Unlike in xsf, otherwise sum the unreflected series in double-double if it
+                // doesn't end or loses over a third of the digits, unless its terms overflow, and
+                // use it as for `cchg_series_replaces`.
+                let next_term = |t: ComplexDd, n| {
+                    let ratio = (Dd::new(a) + n) / ((Dd::new(b) + n) * (n + 1.0));
+                    t.scale(ratio).mul_components(z.re, z.im)
+                };
+                let one = ComplexDd(Dd::ONE, Dd::ZERO);
+                if let Some((s, _)) = hyp1f1_sum::<_, false>(a, b, r, next_term, one, 0.0, None)
+                    .map(|(s, err)| (s.to_c64(), err))
+                    .filter(|&series| series.0.is_finite() && cchg_series_replaces(chg, series))
+                {
+                    chg = s;
+                }
             }
         }
         // Unlike in xsf, use the negative-b series if the recurrence disagrees or is nonfinite.
@@ -1786,6 +1804,32 @@ impl Term for Dd {
     fn keeps_sum(self, _: Self, rest: f64) -> bool {
         // Each term leaves the sum unchanged, and by monotonic rounding the extremes decide.
         self + Dd::new(rest) == self && self + Dd::new(-rest) == self
+    }
+}
+
+impl Mul<f64> for ComplexDd {
+    type Output = Self;
+
+    fn mul(self, rhs: f64) -> Self {
+        self.scale(rhs)
+    }
+}
+
+impl Term for ComplexDd {
+    const EPS: f64 = EPSILON_SQ;
+    fn norm(self) -> f64 {
+        Term::norm(self.0).hypot(Term::norm(self.1))
+    }
+    fn surely_unconverged(self, term_norm: f64) -> bool {
+        // as for `C64`
+        term_norm > Self::EPS * (2.0 * self.to_c64().linf_norm())
+    }
+    fn add_to(self, sum: &mut Self, _: &mut Self) {
+        *sum = *sum + self;
+    }
+    fn keeps_sum(self, _: Self, rest: f64) -> bool {
+        // as for `Dd`, per component
+        self.0.keeps_sum(Dd::ZERO, rest) && self.1.keeps_sum(Dd::ZERO, rest)
     }
 }
 

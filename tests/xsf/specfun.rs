@@ -1596,6 +1596,28 @@ fn test_hyp1f1_complex_asymptotic_negligible_term() {
 }
 
 #[test]
+fn test_hyp1f1_complex_cancelling_series() {
+    // Arb, where the series cancels or does not end for Re z >= 0 (jorenham/xsf-rust#3660).
+    xsref::assert_cases(
+        |(a, b, x, y)| hyp1f1_parts((a, b, c64(x, y))),
+        3e-15,
+        &[
+            ((-71.18, 1.369, 139.6, 148.1), [2.417_259_849_487_729_5e56, -5.229_608_357_441_85e56]),
+            (
+                (-46.33, 58.12, 567.2, 0.4365),
+                [-4.760_061_939_004_742e97, -1.719_490_170_013_765_4e97],
+            ),
+            ((-7.429, -450.4, 163.5, -88.36), [3.761_715_643_650_253e74, 8.061_340_098_945_301e73]),
+            ((-148.3, 46.31, 173.0, 63.44), [-31_665_913_577_760.33, 27_238_770_303_216.52]),
+            (
+                (-113.5, -38.24, 404.3, 217.8),
+                [5.784_003_123_688_515_6e141, -8.414_578_357_212_795e141],
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_complex_taylor_about_real_axis() {
     // Arb, where the eight-term asymptotic expansion loses digits (jorenham/xsf-rust#3545).
     xsref::assert_cases(
