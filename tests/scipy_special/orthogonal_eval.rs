@@ -1304,6 +1304,57 @@ fn test_eval_integer_degree_complex() {
 }
 
 #[test]
+fn test_eval_legendre_odd_degree_origin() {
+    // the small values near the zero x = 0 of odd degrees keep their digits (Arb)
+    xsref::assert_cases(
+        |(n, x)| eval_legendre(n, x),
+        1e-15,
+        &[((5, 1e-3), 0.001_874_991_250_007_875), ((101, 2e-4), 0.001_607_592_201_914_724_7)],
+    );
+    xsref::assert_cases(
+        |(n, x)| eval_legendre(n, x),
+        1e-15,
+        &[((-6.0, 1e-5), 1.874_999_999_125_000_2e-5)],
+    );
+    xsref::assert_cases(
+        |(n, z)| eval_legendre(n, z),
+        1e-15,
+        &[((5.0, c64(1e-3, 1e-3)), c64(0.001_875_017_499_968_5, 0.001_874_982_499_968_5))],
+    );
+}
+
+#[test]
+fn test_eval_chebyshev_odd_degree_origin() {
+    // the small values near the zero x = 0 of odd degrees keep their digits (Arb)
+    xsref::assert_cases(|(n, x)| eval_chebyshev_t(n, x), 1e-15, &[((5.0, 1e-5), 4.999_999_998e-5)]);
+    xsref::assert_cases(
+        |(n, x)| eval_chebyshev_u(n, x),
+        1e-15,
+        &[((5.0, 1e-5), 5.999_999_996_800_000_5e-5)],
+    );
+    xsref::assert_cases(
+        |(n, z)| eval_chebyshev_t(n, z),
+        1e-15,
+        &[((5.0, c64(1e-3, 1e-3)), c64(0.005_000_039_999_936, 0.004_999_959_999_936))],
+    );
+}
+
+#[test]
+fn test_eval_gegenbauer_odd_degree_origin() {
+    // the small values near the zero x = 0 of odd degrees keep their digits (Arb)
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        1e-15,
+        &[((5, 1.5, 1e-3), 0.013_124_921_250_086_625)],
+    );
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        1e-15,
+        &[((5.0, 1.5, c64(1e-3, 1e-3)), c64(0.013_125_157_499_653_5, 0.013_124_842_499_653_5))],
+    );
+}
+
+#[test]
 fn test_eval_sh_legendre_rounded_shift() {
     // the rounding of 2t - 1 near -1 doesn't cost digits, also at negative degrees (Arb)
     let p = -0.761_328_554_456_509_6;
