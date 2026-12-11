@@ -51,7 +51,7 @@ pub(crate) use pfq::{abs_gamma_ratio_dd, ln_abs_gamma_ratio_dd, scaled_gamma_rat
 pub use pfq::{hyp0f2, hyp1f2, hyp2f0, hyp2f2, hyp3f2, hyppfq};
 pub use polylog::polylog;
 pub(crate) use polylog::polylog_neg_exp;
-pub use sequences::{bell, fibonacci, lucas, partition};
+pub use sequences::{bell, busy_beaver, fibonacci, lucas, partition};
 pub use stirling::stirling1;
 
 pub(crate) use hyp2f1_recur::*;

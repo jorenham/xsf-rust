@@ -54,3 +54,11 @@ fn test_lucas() {
         "627376215338105766356982006981782561278127"
     );
 }
+
+#[test]
+fn test_busy_beaver() {
+    assert_eq!(
+        [0, 1, 2, 3, 4, 5, 6, 7, u32::MAX].map(xsf::busy_beaver),
+        [0, 1, 6, 21, 107, 47_176_870, u64::MAX, u64::MAX, u64::MAX]
+    );
+}
