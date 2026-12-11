@@ -279,6 +279,20 @@ fn test_prolate_radial2_odd_m() {
 }
 
 #[test]
+fn test_prolate_radial2_near_one() {
+    // (m, n, c, x) and the value and derivative, from the 50-digit reference of tools/accuracy
+    xsref::assert_cases(
+        prolate_radial2_nocv,
+        1e-12,
+        &[
+            ((0, 1, 1.0, 1.000_05), (-14.200_352_996_332_608, 31_827.897_989_514_153)),
+            ((1, 2, 1.0, 1.000_05), (-772.180_952_311_928_2, 7_738_014.208_253_196)),
+            ((2, 3, 1.0, 1.000_05), (-267_298.905_853_232_4, 5_347_356_229.206_717)),
+        ],
+    );
+}
+
+#[test]
 fn test_prolate_radial2_wronskian() {
     // `R1 R2' - R1' R2 = 1 / (c (x^2 - 1))`
     for (m, n, c, x) in [(1, 1, 1.0, 1.1), (1, 1, 10.0, 1.1), (1, 2, 5.0, 1.5)] {

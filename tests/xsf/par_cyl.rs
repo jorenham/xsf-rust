@@ -952,6 +952,14 @@ fn test_pbdv_seq_scaled_seed() {
         0.0,
         &[(x0, DENORM_MIN), (x1, 0.0), (-x0, -DENORM_MIN), (-x1, -0.0)],
     );
+    // Arb: D_7'(x) = e^(-x^2/4) (7 He_6(x) - x He_7(x) / 2) is -2^-1075 (1 + 1.2e-13) and
+    // -2^-1075 (1 - 7.5e-14) at these adjacent binary64 x.
+    let (x0, x1) = (55.734_858_753_038_56, 55.734_858_753_038_566);
+    xsref::assert_cases(
+        |x| xsf::pbdv_seq(20.0, x).1[7],
+        0.0,
+        &[(x0, -DENORM_MIN), (x1, -0.0), (-x0, -DENORM_MIN), (-x1, -0.0)],
+    );
 }
 
 #[test]
