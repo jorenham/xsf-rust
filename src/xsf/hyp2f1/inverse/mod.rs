@@ -276,8 +276,8 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     }
     let unscaled = value == unpaired.value;
     let error = retried.error + if unscaled { regrowth_error } else { 0.0 };
-    // Unlike in xsf, retry the kept 1/z sum by Taylor continuation seeded near 1. (Re z > 1/2 keeps
-    // the ray from 1 at least sqrt(3)/2 from 0.)
+    // Unlike in xsf, retry the kept 1/z sum by Taylor continuation seeded near 1.
+    // Re z > 1/2 keeps the ray from 1 at least sqrt(3)/2 from 0.
     if c < 0.0
         && z.re > 0.5
         && kept.is_continued()
