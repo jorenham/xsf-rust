@@ -228,11 +228,9 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     let retried = near_one::retry_near_balance(params, w, sum, series.cancellation, z.re > 1.0);
     let value = retried.value;
     let lip = on_cut_lip(w);
-    // Unlike in xsf, check the sum before that retry, and compare the check with the retry's bound.
+    // Unlike in xsf, let the sum before that retry gate the 1 - z check.
     if let Some(check) = inverse_offset_check(params, z, lip, sum.value, kept, unpaired, &end) {
-        let retained = if value != sum.value {
-            retried.error
-        } else if kept_unpaired {
+        let retained = if kept_unpaired {
             match end {
                 SumEnd::Early(early) => Estimate::from(early).error,
                 _ => Estimate::from(unpaired).error + regrowth_error,
@@ -240,6 +238,7 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
         } else {
             sum.error
         };
+        let retained = (value == sum.value).then_some(retained);
         let (chosen, errors) = select_connection(check, value, lip, retained);
         return checks.select_parts(chosen, errors, false);
     }
@@ -296,7 +295,7 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
 // 1 - z connection (DLMF 15.8.4) where |1 - z| < 1, and its Pfaff forms if the unpaired sum is
 // exhausted or continued. Keep an overflow.
 // On the cut lips, also check any sum, retrying the Pfaff forms as needed, part by part, and
-// take each part of the check with a smaller estimated error than the sum's or its retry's.
+// take each part of the check with a smaller estimated error than an unretried sum's.
 fn inverse_offset_check(
     params @ [a, b, c]: [f64; 3],
     z: C64,
@@ -340,10 +339,10 @@ fn select_connection(
     (check, [re, im]): (Estimate, [f64; 2]),
     value: C64,
     lip: bool,
-    retained: f64,
+    retained: Option<f64>,
 ) -> (C64, C64) {
     // Unlike in xsf, prefer the 1 - z check when it has the smaller estimated error.
-    let smaller = |error| error < retained;
+    let smaller = |error| retained.is_some_and(|bound| error < bound);
     let chosen = if !check.value.is_finite() || (!lip && smaller(check.error)) {
         check.value
     } else if lip {
