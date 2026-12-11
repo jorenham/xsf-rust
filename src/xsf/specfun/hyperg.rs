@@ -46,6 +46,9 @@ const CCHG_TINY_Z: f64 = f64::MIN_POSITIVE * MAX_TERMS as f64;
 // Cap work on the Taylor, Laguerre and pole-polynomial trials, and the entry to the double-double
 // series trial.
 const CCHG_TRIAL_TERMS: i32 = 500;
+// Bound the work of the double-double series in `cchg`: its term ratio must be at most 1/2 by this
+// index (the sampled sums it fixes get there within about 3100 terms).
+const CCHG_DD_SERIES_TERMS: f64 = 4096.0;
 const CCHG_CANCELLATION_BITS: i32 = 7;
 const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
 
@@ -1002,7 +1005,8 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             // Unlike in xsf, use that series if the result disagrees with it or is nonfinite.
             if let Some((s, err)) = unreflected.filter(|&series| cchg_series_replaces(chg, series))
             {
-                (a, z, reflected, chg, error) = (original_a, original_z, false, s, err);
+                (a, z, reflected, chg, error, ended) =
+                    (original_a, original_z, false, s, err, true);
                 cancellation = err / (f64::EPSILON * s.l1_norm());
             }
         } else if retry_half_plane
@@ -1039,17 +1043,17 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             } else if !reflected
                 && cancellation.is_finite()
                 && (!ended || cancellation * f64::EPSILON.cbrt() > 1.0)
+                && term_ratio(a, b, r, CCHG_DD_SERIES_TERMS).is_some_and(|q| q.abs() <= 0.5)
             {
-                // Unlike in xsf, otherwise sum the unreflected series in double-double if it
-                // doesn't end or loses over a third of the digits, unless its terms overflow, and
-                // use it as for `cchg_series_replaces`.
-                let next_term = |t: ComplexDd, n| {
-                    let ratio = (Dd::new(a) + n) / ((Dd::new(b) + n) * (n + 1.0));
-                    t.scale(ratio).mul_components(z.re, z.im)
-                };
+                // Unlike in xsf, otherwise sum the unreflected series in double-double if the
+                // selected series doesn't end or loses over a third of the digits, unless its
+                // term mass overflows or its sum is 0 or NaN, and use it as for
+                // `cchg_series_replaces`.
+                let next_term =
+                    |t: ComplexDd, n| t.scale(kummer_ratio_dd(a, b, n)).mul_components(z.re, z.im);
                 let one = ComplexDd(Dd::ONE, Dd::ZERO);
                 if let Some((s, _)) = hyp1f1_sum::<_, false>(a, b, r, next_term, one, 0.0, None)
-                    .map(|(s, err)| (s.to_c64(), err))
+                    .map(|(s, err)| (s.to_c64(), err + s.0.lo.hypot(s.1.lo)))
                     .filter(|&series| series.0.is_finite() && cchg_series_replaces(chg, series))
                 {
                     chg = s;
@@ -1122,6 +1126,12 @@ fn cchg_series_replaces(chg: C64, (sum, err): (C64, f64)) -> bool {
         let mag = sum.linf_norm();
         err < mag.min(f64::MAX - mag)
     }
+}
+
+/// The ratio `(a + n) / ((b + n) (n + 1))` of the coefficients of `z^(n + 1)` and `z^n` in DLMF
+/// 13.2.2
+fn kummer_ratio_dd(a: f64, b: f64, n: f64) -> Dd {
+    (Dd::new(a) + n) / ((Dd::new(b) + n) * (n + 1.0))
 }
 
 /// `M(a + n - 1, b, z)` from `y0 = M(a - 1, b, z)` and `y1 = M(a, b, z)` by DLMF 13.3.1
@@ -1924,7 +1934,7 @@ fn cchg_series_dd(a: f64, b: f64, z: C64, r: f64, previous: C64) -> (C64, f64) {
     let (mut err_re, mut err_im) = (r, r);
     let mut n = 1.0;
     while n <= 2.0 * r || majorant > EPSILON_SQ {
-        let ratio = (Dd::new(a) + n) / ((Dd::new(b) + n) * (n + 1.0));
+        let ratio = kummer_ratio_dd(a, b, n);
         (re, im) = ((re * z.re - im * y2) * ratio, (re + im * z.re) * ratio);
         sum_re = sum_re + re;
         sum_im = sum_im + im;
@@ -5019,8 +5029,8 @@ fn chgus_near_1(x: f64, a: f64, e: f64, id: &mut i32) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::{
-        C64, Dd, MAXLOG, c64, cchg_im_taylor, cchg_series_dd, chgm_large_x_asymptotic,
-        chgm_neg_x_asymptotic, chgu, chguit, chgus,
+        C64, ComplexDd, Dd, MAXLOG, c64, cchg_im_taylor, cchg_series_dd, chgm_large_x_asymptotic,
+        chgm_neg_x_asymptotic, chgu, chguit, chgus, hyp1f1_sum, kummer_ratio_dd, pow2,
     };
 
     /// Whether the relative error is within the estimated digits
@@ -5045,6 +5055,21 @@ mod tests {
         // Arb at the binary64 inputs gives the rounded pair and its absolute error.
         assert_eq!(sum, c64(46.656_325_171_487_985, -63.180_244_119_473_22));
         assert!(error >= 3.273_943_587_982_61e-15, "{error:e}");
+    }
+
+    #[test]
+    fn test_hyp1f1_sum_complex_dd_rescaled() {
+        // Terms below 2^-900 are scaled up and back.
+        let (a, b, z) = (-2.5, 1.5, c64(3.0, 4.0));
+        let next_term =
+            |t: ComplexDd, n| t.scale(kummer_ratio_dd(a, b, n)).mul_components(z.re, z.im);
+        let sum = |scale| {
+            let scale = ComplexDd(Dd::new(scale), Dd::ZERO);
+            hyp1f1_sum::<_, false>(a, b, z.norm(), next_term, scale, 0.0, None)
+                .map(|s| s.0.to_c64())
+        };
+        let tiny = pow2(-950);
+        assert_eq!(sum(tiny), sum(1.0).map(|s| s * tiny));
     }
 
     #[test]
