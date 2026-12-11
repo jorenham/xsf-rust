@@ -1682,7 +1682,7 @@ fn test_hyp2f1_c64_inverse_integer_fallback() {
 
 #[test]
 fn test_hyp2f1_c64_inverse_integer_inaccurate() {
-    // The 1/z limit loses all precision for a negative c (#3416), also right of 1 (#3782, #3791).
+    // The 1/z limit loses precision for a negative c (#3416), also right of 1 (#3782, #3791).
     // Arb at the binary64 inputs.
     xsref::assert_cases(
         hyp2f1_parts,

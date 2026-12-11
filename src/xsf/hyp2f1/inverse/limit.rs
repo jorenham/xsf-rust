@@ -300,8 +300,8 @@ fn hyp2f1_inverse_euler_limit(
     (in_range(result.to_c64()) && in_range(value)).then_some(cancelled)
 }
 
-/// The 1 - z connection with its Pfaff forms where |1 - z| < 1, or else for c < 0 the Taylor
-/// continuation from near 1, as in `hyp2f1_inverse`
+// The 1 - z connection with its Pfaff forms where |1 - z| < 1, or else for c < 0 the Taylor
+// continuation from near 1, as in `hyp2f1_inverse`
 fn near_one_check(params @ [_, _, c]: [f64; 3], z: C64) -> Option<Estimate> {
     let w = 1.0 - z;
     if w.norm() < 1.0 {
@@ -396,16 +396,18 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> C64 {
         let re = if keep { value.re } else { check.value.re };
         return c64(re, check.value.im);
     }
+    let relative_error = selected.relative_error();
     // Unlike in xsf, retry an inaccurate limit with the Euler limit even if c - a or c - b rounds.
     let (value, cancellation) = if !accurate
         && let Some(retry) = hyp2f1_inverse_euler_limit(params, m, z, false)
         && retry.is_accurate()
     {
         (retry.value, retry.cancellation)
-    } else if !(selected.relative_error() <= CONTINUED_ROUNDOFF)
-        // Unlike in xsf, else check a lossy limit from near 1, if more accurate by estimate.
+    } else if (relative_error > CONTINUED_ROUNDOFF || relative_error.is_nan())
+        // Unlike in xsf, retry a lossy or unusable 1/z limit from near 1.
         && let Some(check) = near_one_check(params, z)
-            .filter(|check| check.accurate() && !(check.error >= selected.error))
+        && check.accurate()
+        && (check.error < selected.error || selected.error.is_nan())
     {
         return check.value;
     } else {
