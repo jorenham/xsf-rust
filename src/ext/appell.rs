@@ -86,7 +86,7 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> f64 {
         }
         let params = direct.or(euler);
         // Guard rejected polynomials within the helper's degree cap.
-        let exact = || {
+        let quotient_is_exact = || {
             let (num, den) = quotient(x, y);
             let (v, _, shift) = fixed::pair(z.hi, 0.0);
             num << shift == v * den
@@ -94,7 +94,8 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> f64 {
         // Positive b1,b2 give a positive beta integral.
         if z.is_finite()
             && ((b1 > 0.0 && b2 > 0.0)
-                || (z.lo == 0.0 && params.is_none_or(|(n, _)| n > HYP2F1_RECUR_MAXITER && exact())))
+                || (z.lo == 0.0
+                    && params.is_none_or(|(n, _)| n > HYP2F1_RECUR_MAXITER && quotient_is_exact())))
         {
             let value = hyp2f1(a, b, c, z.hi);
             if value.is_normal() {
