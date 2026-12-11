@@ -404,13 +404,15 @@ type CchgSum = (C64, f64);
 
 /// DLMF 13.7.3 for `U(h, b, -v)` up to the first term `t_n` that is zero or whose remainder
 /// bound is below `eps / 8`, and the sum's error bound, or zero at a pole of `Gamma(g)`. That
-/// `t_n` is added as well, for the smaller of the components.
+/// `t_n` is added as well, for the smaller of the components. Without such a term, the sum up to
+/// the smallest term, as its error bound can still be negligible next to the other connection term.
 fn cchg_partial_sum(g: Dd, h: Dd, v: C64, abs_w: f64, r: f64, b: f64, aq: f64) -> Option<CchgSum> {
     if is_nonpos_int(g.hi) {
         return (g.lo == 0.0).then_some((C64::ZERO, 0.0));
     }
     let bound = remainder_bound(r, b, aq, -v, abs_w);
     let (mut t, mut tail, mut abs_t, mut err) = (C64::ONE, C64::ZERO, 1.0, 0.0);
+    let mut smallest = (f64::INFINITY, 0.0, C64::ZERO, 0.0);
     let inv = 1.0 / v;
     for n in 1..=HYP1F1_ASYMPTOTIC_MAX_TERMS {
         let (n, k) = (f64::from(n), f64::from(n - 1));
@@ -432,11 +434,16 @@ fn cchg_partial_sum(g: Dd, h: Dd, v: C64, abs_w: f64, r: f64, b: f64, aq: f64) -
         if let Some(rem) = remainder.filter(|&rem| rem <= tol) {
             return Some((s, err + rem + abs_t + MACHEP * abs_s));
         }
+        if abs_t < smallest.0 {
+            smallest = (abs_t, n, s, err);
+        }
         if !(err <= HYP1F1_ASYMPTOTIC_TOL * abs_s) {
             break;
         }
     }
-    None
+    let (abs_t, n, s, err) = smallest;
+    let c_n = bound.filter(|_| s != C64::ZERO)?;
+    Some((s, err + c_n(n) * abs_t + abs_t + MACHEP * s.norm()))
 }
 
 type CchgTerm = (Dd, C64, f64);
