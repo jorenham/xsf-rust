@@ -1,12 +1,14 @@
-use super::ln_gamma;
 use super::quadpack::{REL_ROUNDOFF_FLOOR, quad};
-use crate::utils::{is_neg_int, is_nonpos_int, mul_exp};
+use super::{hyp2f1_recur, ln_gamma};
+use crate::utils::{EPSILON_SQ, SQRT_EPSILON, is_neg_int, is_nonpos_int, mul_exp};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::hyp2f1::HYP2F1_MAXITER;
 use crate::{hyp2f1, log_expit};
 
-// For r <= 1 - 1/128, 1/(1-r) <= 128 and r^HYP2F1_MAXITER < EPSILON^2.
-const TAIL_FACTOR: f64 = 128.0;
+// Allow one Gauss series budget for growth and one for geometric decay.
+// r^n <= exp(-n(1-r)) <= 2^-53 when 1/(1-r) <= TAIL_FACTOR.
+const TAIL_FACTOR: f64 =
+    HYP2F1_MAXITER as f64 / (f64::MANTISSA_DIGITS as f64 * std::f64::consts::LN_2);
 
 /// First Appell hypergeometric function $F_1(a;b_1,b_2;c;x,y)$
 ///
@@ -25,7 +27,7 @@ const TAIL_FACTOR: f64 = 128.0;
 /// - Returns the real principal value for finite arguments with $x < 1$ and $y < 1$,
 ///   by analytic continuation outside the domain of convergence.
 /// - Returns NaN for nonpositive integer $c$, nonfinite inputs, or $x \ge 1$ or $y \ge 1$,
-///   where the principal value can be complex or undefined. Numerical failure also returns NaN.
+///   where the principal value can be complex or undefined.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/16.13.E1>.
 ///
@@ -46,15 +48,17 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> f64 {
     if y == 0.0 || b2 == 0.0 {
         return hyp2f1(a, b1, c, x);
     }
-    if x == y {
-        return hyp2f1(a, b1 + b2, c, x);
+    let (total, residual) = two_sum(b1, b2);
+    if x == y && total.is_finite() && residual == 0.0 {
+        return hyp2f1(a, total, c, x);
     }
     // DLMF 16.16.1. Keep the argument nonpositive, away from the cut.
-    if two_sum(b1, b2) == (c, 0.0) {
+    if total == c && residual == 0.0 {
         let (x, y, b) = if x < y { (x, y, b1) } else { (y, x, b2) };
-        let z = (x - y) / (1.0 - y);
-        if z.is_finite() {
-            let value = hyp2f1(a, b, c, z);
+        let z = (Dd::new(x) - y) / (Dd::ONE - y);
+        // A rounded argument can move a zero. Positive b1,b2 give a positive beta integral.
+        if z.is_finite() && (z.lo == 0.0 || (b1 > 0.0 && b2 > 0.0)) {
+            let value = hyp2f1(a, b, c, z.hi);
             if value.is_normal() {
                 return mul_exp(value, -a * (-y).ln_1p());
             }
@@ -64,9 +68,7 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> f64 {
     let cd = Dd::new(c);
     let d = cd - a;
     let b = [b1, b2].map(Dd::new);
-    let gauss = |b, x, h, y| {
-        series(Dd::new(a), [Dd::new(b)], cd, [Dd::new(x)], |n| hyp2f1(a + n, h, c + n, y))
-    };
+    let gauss = |b, x, h, y| series(Dd::new(a), [Dd::new(b)], cd, [Dd::new(x)], Some((h, y)));
     // Sum a terminating b_i polynomial explicitly if it ends before the diagonal
     // series. Large arguments amplify roundoff past its last coefficient.
     let terminates = d <= 0.0 && d.is_integer();
@@ -84,7 +86,7 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> f64 {
     if is_nonpos_int(a)
         || (euler && x.abs().max(y.abs()) <= 0.5 && (b1 * x).abs() + (b2 * y).abs() <= 0.5)
     {
-        return series(Dd::new(a), b, cd, [x, y].map(Dd::new), |_| 1.0);
+        return series(Dd::new(a), b, cd, [x, y].map(Dd::new), None);
     }
     if !euler {
         // DLMF 16.16.8. Use the smaller upper parameter to damp the coefficients,
@@ -93,7 +95,7 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> f64 {
             let scale = -b1 * (-x).ln_1p() - b2 * (-y).ln_1p();
             if terminates {
                 let z = [x, y].map(|v| v / (Dd::new(v) - 1.0));
-                return mul_exp(series(d, b, cd, z, |_| 1.0), scale);
+                return mul_exp(series(d, b, cd, z, None), scale);
             }
             (d, [x, y].map(|v| 1.0 / (Dd::ONE - v)), scale)
         } else {
@@ -108,14 +110,22 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> f64 {
         if m <= TAIL_FACTOR * lo {
             let z = [Dd::ONE, u[0], u[1]].map(|v| 1.0 - v / m);
             let b = [cd - b1 - b2, b[0], b[1]];
-            return mul_exp(series(p, b, cd, z, |_| 1.0), scale - p.hi * m.ln());
+            let s = series(p, b, cd, z, None);
+            if !s.is_nan() {
+                return mul_exp(s, scale - p.hi * m.ln());
+            }
         }
-        // Sum the larger argument first by analytic continuation of each Gauss series.
+        // A small outer argument can still give a fast series of Gauss functions.
+        let (x, y, b1, b2) = if x.abs() <= y.abs() {
+            (x, y, b1, b2)
+        } else {
+            (y, x, b2, b1)
+        };
         if x.abs() <= 0.5 {
-            return gauss(b1, x, b2, y);
-        }
-        if y.abs() <= 0.5 {
-            return gauss(b2, y, b1, x);
+            let s = gauss(b1, x, b2, y);
+            if !s.is_nan() {
+                return s;
+            }
         }
     }
     integral(a, b1, b2, c, d, x, y).unwrap_or(f64::NAN)
@@ -124,20 +134,43 @@ pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> f64 {
 // Sum by total degree. Logarithmically differentiating P(t) = product (1-z_i t)^(-b_i)
 // gives n [t^n]P = sum_i [t^n] b_i z_i t P/(1-z_i t). Scale each summand h_i
 // by (a)_n/(c)_n. Only the single-variable expansion has an extra Gauss factor.
-fn series<const N: usize>(
-    a: Dd,
-    b: [Dd; N],
-    c: Dd,
-    z: [Dd; N],
-    factor: impl Fn(f64) -> f64,
-) -> f64 {
+fn series<const N: usize>(a: Dd, b: [Dd; N], c: Dd, z: [Dd; N], gauss: Option<(f64, f64)>) -> f64 {
+    let factor = |n: f64| {
+        let Some((b, y)) = gauss else { return 1.0 };
+        let (a, c) = (a + n, c + n);
+        if a.lo == 0.0 && c.lo == 0.0 {
+            hyp2f1(a.hi, b, c.hi, y)
+        } else {
+            hyp2f1_recur(a, b, c, y).map_or(f64::NAN, |s| s.to_f64().0)
+        }
+    };
+    let radius = z.iter().map(|v| v.hi.abs()).fold(0.0, f64::max);
+    let growth = (0..N).map(|i| (z[i].hi * b[i].hi).abs()).sum::<f64>();
+    let start = (-c.hi).max(-a.hi).max(0.0);
+    // Bound F(C-d,b;C;y) for C = c+k >= max(|b|,|d|). For y >= 0 its
+    // coefficients are bounded by those of (1-y)^(-|b|-max(0,-d)).
+    // For y < 0 apply Pfaff, then use |(d)_j/(C)_j| <= 1.
+    let (start, bound) = if let Some((inner, y)) = gauss {
+        let d = (c - a).hi;
+        let start = start.max(-b[0].hi).max(inner.abs().max(d.abs()) - c.hi);
+        let power = if y < 0.0 {
+            inner.abs() - inner
+        } else {
+            -inner.abs() + d.min(0.0)
+        };
+        (start, (1.0 - y).powf(power))
+    } else {
+        (start, 1.0)
+    };
     let mut h = [Dd::ZERO; N];
     let (mut term, mut sum) = (Dd::ONE, Dd::new(factor(0.0)));
     let mut size = sum.hi.abs();
-    let mut small = 0;
-    let start = (-c.hi).max(-a.hi);
-    let start = if N == 1 { start.max(-b[0].hi) } else { start };
-    for k in 0..=HYP2F1_MAXITER {
+    let limit = if N == 3 {
+        2 * HYP2F1_MAXITER
+    } else {
+        HYP2F1_MAXITER
+    };
+    for k in 0..=limit {
         let k = k as f64;
         if !sum.is_finite() {
             return f64::NAN;
@@ -146,21 +179,26 @@ fn series<const N: usize>(
         if last && sum == Dd::ZERO {
             return 0.0;
         }
-        if last || small == N.max(2) {
+        let ratio = (a + k) / (c + k);
+        // For all j >= k > start, |(a+j)/(c+j)| <= max(1,ratio).
+        // Since k*term = sum h_i, each step multiplies ||h||_1 by at most q = kq/k.
+        // The omitted tail is bounded by bound * ||h||_1 * q / ((k+1)*(1-q)).
+        let kq = ratio.hi.max(1.0) * (radius * k + growth);
+        if last
+            || (k > start
+                && kq < k
+                && h.iter().map(|v| v.hi.abs()).sum::<f64>() * kq * bound
+                    <= 0.5 * f64::EPSILON * sum.hi.abs() * (k + 1.0) * (k - kq))
+        {
             // The Gauss factor has single-word precision. Reject cancellation
             // costing more than half the output precision.
-            let eps = if N == 1 {
-                f64::EPSILON
-            } else {
-                f64::EPSILON.powi(2)
-            };
-            return if size * eps > f64::EPSILON.sqrt() * sum.hi.abs() {
+            let eps = if N == 1 { f64::EPSILON } else { EPSILON_SQ };
+            return if size * eps > SQRT_EPSILON * sum.hi.abs() {
                 f64::NAN
             } else {
                 sum.hi
             };
         }
-        let ratio = (a + k) / (c + k);
         let mut next = Dd::ZERO;
         for i in 0..N {
             h[i] = z[i] * (h[i] + b[i] * term) * ratio;
@@ -170,12 +208,6 @@ fn series<const N: usize>(
         let value = term * factor(k + 1.0);
         size += value.hi.abs();
         sum = sum + value;
-        // A single coefficient can vanish by symmetry. Pass any small denominator first.
-        if k > start && value.hi.abs() <= f64::EPSILON / TAIL_FACTOR * sum.hi.abs() {
-            small += 1;
-        } else {
-            small = 0;
-        }
     }
     f64::NAN
 }
@@ -198,7 +230,7 @@ fn integral(a: f64, b1: f64, b2: f64, c: f64, d: Dd, x: f64, y: f64) -> Option<f
     // Integrating each tail termwise gives 1/(p+n) = (p)_n / (p+1)_n / p,
     // continuing the integral to negative p. Keep the low part of d near poles.
     let tail = |p: Dd, z: [f64; 3], scale: f64| {
-        let s = series(p, b.map(Dd::new), p + 1.0, z.map(Dd::new), |_| 1.0);
+        let s = series(p, b.map(Dd::new), p + 1.0, z.map(Dd::new), None);
         mul_exp(s * p.hi.signum(), norm + scale - p.hi.abs().ln())
     };
     let left = tail(Dd::new(a), l.map(|v| -(lo + v).exp()), a * lo);
@@ -209,5 +241,5 @@ fn integral(a: f64, b1: f64, b2: f64, c: f64, d: Dd, x: f64, y: f64) -> Option<f
     };
     let (middle, err) = quad(f, lo, hi, 0.0, 2.0 * REL_ROUNDOFF_FLOOR);
     let sum = left + middle + right;
-    (middle > 0.0 && err <= f64::EPSILON.sqrt() * sum.abs()).then_some(sc * sa * sd * sum)
+    (middle > 0.0 && err <= SQRT_EPSILON * sum.abs()).then_some(sc * sa * sd * sum)
 }
