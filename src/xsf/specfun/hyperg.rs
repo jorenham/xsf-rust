@@ -688,7 +688,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
         // for m = INT_MAX (a = -(2^31 - 1)) `m + 1` overflows (UB), and g++ -O2 then also runs
         // ~2^31 iterations (i.e. treats it as `k <= m`), giving NaN.
         let m = int_x86(-a);
-        // Unlike in xsf, for b < 0 check the sum of any degree.
+        // Unlike in xsf, check terminating sums for cancellation when b < 0.
         if b < 0.0 && m >= 2 {
             let well_conditioned = b <= a && {
                 let y = z.im.abs();
@@ -1184,7 +1184,8 @@ fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
         // Unlike in xsf, evaluate real z with the real `hyp1f1` unless the double-double sum is
         // accurate.
         _ if z.is_real() && !accurate => c64(hyp1f1(a, b, z.re), 0.0),
-        // Unlike in xsf, fall back to the Laguerre recurrence.
+        // Unlike in xsf, fall back to the Laguerre recurrence, seeded in double-double inside
+        // |z| < -b.
         _ if !accurate => cchg_laguerre_poly(degree, b, z, sum, mass),
         _ => sum,
     }
@@ -1195,27 +1196,28 @@ fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
 fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
     // As `hyp1f1` would; a nonfinite sum has a nonfinite `mass`.
     let sum = hyp1f1_small_b(-f64::from(n), b, z, sum);
-    // Empirically, the non-real zeros of M(-n, b, z) lie in |z| < -b, where the recurrence can
-    // lose all digits. There M(-k, b, z) is recessive up to the degree k at which |z| is the
-    // smaller turning point (√k - √(k - 1 + b))^2 of the Laguerre equation of L_k^(b-1), so start
-    // the recurrence at that degree from double-double sums.
-    let start = || {
+    // Empirically, the non-real zeros of M(-n, b, z) lie in |z| < -b, where the recurrence from
+    // degree 0 can lose all digits. There, start it from double-double sums at a conservative
+    // estimate of the degree k at which |z| is the smaller turning point of L_k^(b-1).
+    let recurrence = || {
         let r = z.norm();
         if r >= -b {
-            return Some((0, C64::ZERO, C64::ONE));
+            return Some(laguerre_poly(n, b, z));
         }
         let k = ((1.0 - b + r).powi(2) / (4.0 * r)).ceil();
+        if k >= f64::from(n) {
+            return None;
+        }
         let seed = |k: f64| cchg_pole_poly_dd(-k, b, z, k as i32).map(|(s, _)| s);
-        let (p, p1) = (k < f64::from(n)).then(|| seed(k).zip(seed(k - 1.0)))??;
-        Some((k as i32, p - p1, p))
+        let (p, p1) = seed(k).zip(seed(k - 1.0))?;
+        Some(laguerre_poly_from(k as i32, n, b, z, p - p1, p))
     };
     let usable = (mass.is_finite() || !sum.is_finite())
         // keeps the scale exponent of `laguerre_poly`, at most 512 n, in range
         && f64::from(n) <= MAX_SERIES_ITERATIONS;
     usable
-        .then(start)
+        .then(recurrence)
         .flatten()
-        .map(|(k, d, p)| laguerre_poly_from(k, n, b, z, d, p))
         .filter(|(p, _, _)| p.is_finite())
         .filter(|&(p, d, e)| {
             // Heuristic: weigh the sensitivity |z M'(z)| = |n d| 2^-e to perturbing z against
