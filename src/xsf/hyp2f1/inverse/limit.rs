@@ -221,7 +221,7 @@ pub(super) fn hyp2f1_transform2_near_integer(
     let log_power = log_z * -d;
     // (1 - (c - b) keeps the exact zero of the second series if c - b is an integer)
     let upper = (p, 1.0 - cb + m);
-    let tail = hyp2f1_paired(upper, m, d, w, log_ratio, log_power, (prefactor, 0.0), None, false)?;
+    let tail = hyp2f1_paired(upper, m, d, w, log_ratio, log_power, (prefactor, 0.0), None, true)?;
     let tail = tail.series;
     // The pairing rebuilds a, 1 - (c - a) and c - b - m from d, with its rounding error.
     let rebuilt = a.abs().min((1.0 - ca).abs()).min((cb - m).abs());

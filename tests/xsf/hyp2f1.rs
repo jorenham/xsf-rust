@@ -1437,6 +1437,34 @@ fn test_hyp2f1_c64_inverse_near_equal_edges() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_near_two_poles() {
+    // a and b are near nonpositive integers, on opposite sides in the first and third, and in the
+    // last, `c - b` is also near a nonpositive integer. Arb at the binary64 inputs.
+    xsref::assert_cases(
+        hyp2f1_complex,
+        4e-15,
+        &[
+            (
+                (-2.000_000_000_000_01, -6.999_999_999_999_4, 4.0, c64(0.0, 1.5)),
+                c64(-3.724_999_999_999_198_5, 5.249_999_999_999_558),
+            ),
+            (
+                (-13.000_000_000_000_01, -5.000_000_000_000_004, 1.0, c64(2.0, 0.0)),
+                c64(124_515.000_000_001_38, 0.0),
+            ),
+            (
+                (-2.000_000_000_000_004, -10.999_999_999_999_998, 5.0, c64(0.5, 3.0)),
+                c64(-28.883_333_333_333_617, 24.200_000_000_000_017),
+            ),
+            (
+                (-16.999_999_999_93, -0.999_999_999_2, -17.000_000_000_75, c64(1.14, -0.23)),
+                c64(-0.139_999_999_610_685_52, 0.230_000_000_630_268_5),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_integer_c_minus_a() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
