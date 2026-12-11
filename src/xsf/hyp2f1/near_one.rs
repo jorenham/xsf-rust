@@ -307,7 +307,7 @@ fn paired_connection(a: f64, b: f64, c: f64, d: f64, w: C64) -> Option<Bounded> 
     let prefactor = log_power.exp() * -gamma;
     // (with the rounding of the exponent of the power)
     let error = gamma_error + f64::EPSILON * (log_power.norm() + 1.0);
-    hyp2f1_paired((a, b), 0.0, d, w, log_ratio, log_power, (prefactor, error), None)
+    hyp2f1_paired((a, b), 0.0, d, w, log_ratio, log_power, (prefactor, error), None, true)
 }
 
 /// The paired 1 - z series near zero balance, if accurate
@@ -653,7 +653,7 @@ fn near_integer_connection(a: f64, b: f64, c: f64, w: C64) -> Option<Estimate> {
         cap,
         settle: Some((k, limit)),
     };
-    let tail = hyp2f1_paired((p, q), m, delta, w, ratio, log_power, prefactor, Some(&bound))?;
+    let tail = hyp2f1_paired((p, q), m, delta, w, ratio, log_power, prefactor, Some(&bound), true)?;
     let mut weight = 0.0;
     let terms = hypergeometric_series_generator([a, b, 1.0 - d], w);
     let head = head_factor * series_eval_finite(weighted(terms, &mut weight), m as u64);
@@ -706,7 +706,7 @@ fn lower_pole(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C64> {
         let ratio = || paired_log_ratio(1.0, delta, p, q);
         let prefactor = (-g * power, error);
         let bound = TailBound { cap, settle: None };
-        hyp2f1_paired((p, q), 1.0, delta, w, ratio, log_power, prefactor, Some(&bound))
+        hyp2f1_paired((p, q), 1.0, delta, w, ratio, log_power, prefactor, Some(&bound), true)
             .and_then(|tail| paired_with_head(&tail, first))
     } else {
         None

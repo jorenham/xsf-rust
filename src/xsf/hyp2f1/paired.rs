@@ -80,7 +80,8 @@ pub(super) struct TailBound {
 /// B_k = (a+offset)_k (b+offset)_k / (k! (1+m+offset)_k),
 /// its estimated cancellation as in `series_eval_cancellation`, and an estimated bound of its
 /// absolute error given the relative error of the prefactor and the error of `log_ratio()`.
-/// The cap bounds both omitted tails from the specified index.
+/// The cap bounds both omitted tails from the specified index. Unless `signed`, a negative
+/// ratio A_k / B_k gives None.
 pub(super) fn hyp2f1_paired<T: Copy + Into<f64> + Add<f64, Output = T> + Add<Output = T>>(
     (a, b): (T, T),
     m: f64,
@@ -90,6 +91,7 @@ pub(super) fn hyp2f1_paired<T: Copy + Into<f64> + Add<f64, Output = T> + Add<Out
     log_power: C64,
     (prefactor, prefactor_error): (C64, f64),
     bound: Option<&TailBound>,
+    signed: bool,
 ) -> Option<Bounded> {
     // The phase of exp(log_power) must not underflow before the prefactor restores its scale,
     // and an over- or underflowed prefactor loses the scale.
@@ -99,7 +101,8 @@ pub(super) fn hyp2f1_paired<T: Copy + Into<f64> + Add<f64, Output = T> + Add<Out
         return None;
     }
     // (only then, as its digamma integrals can be slow)
-    let (initial, mut negative) = Some(log_ratio()).filter(|(x, _)| x.value.is_finite())?;
+    let (initial, mut negative) =
+        Some(log_ratio()).filter(|(x, negative)| x.value.is_finite() && (signed || !negative))?;
     let mut log_ratio = initial.value;
     // The error of the exponents, the sum of those of the terms, and the last term and ratio
     let mut log_error = initial.error + f64::EPSILON * log_power.norm();
@@ -126,6 +129,7 @@ pub(super) fn hyp2f1_paired<T: Copy + Into<f64> + Add<f64, Output = T> + Add<Out
         let product = (1.0 + n / (n + m)) * p * q;
         let y = d * ((product - sum) / (nd * shifted));
         let (ln, crossed) = ln_abs_1p(y);
+        let ln = if crossed && !signed { f64::NAN } else { ln };
         negative ^= crossed;
         log_ratio += ln;
         // Bound roundoff in ln_1p even when the numerator of y cancels.
@@ -172,7 +176,8 @@ mod tests {
         let (p, q, d) = (2.0_f64.powi(-80), 0.5, 2.0_f64.powi(-12));
         let w = C64::from(0.25);
         let ratio = || paired_log_ratio(0.0, d, p, q);
-        let paired = hyp2f1_paired((p, q), 0.0, d, w, ratio, w.ln() * d, (C64::ONE, 0.0), None);
+        let paired =
+            hyp2f1_paired((p, q), 0.0, d, w, ratio, w.ln() * d, (C64::ONE, 0.0), None, true);
         assert!(paired.is_none());
     }
 }
