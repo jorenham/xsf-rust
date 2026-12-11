@@ -2350,22 +2350,28 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: PolyArg<N>>(
     let nf: f64 = n.into();
     let top = 2.0 * nf + p - 1.0;
     let s = nf + p;
-    let norm = if (-nf..1.0).contains(&s) && nf.fract() == 0.0 && nf <= MAX_RECURRENCE_DEGREE {
-        // Unlike in xsf, the product (s)_n / n!, as rounding 2n + p - 1 loses the digits of a
-        // factor s + k near 0, unless the product isn't normal.
-        (0..nf as u32)
-            .map(f64::from)
-            .fold(1.0, |r, k| r * (s + k) / (k + 1.0))
-    } else {
-        // Unlike in xsf, use the polynomial binomial for a negative integer top and integer n >= 0,
-        // unless it overflows.
-        crate::binom(top, nf)
-    };
-    let norm = if norm.is_normal() {
-        norm
-    } else {
-        xsf_binom(top, nf)
-    };
+    // Unlike in xsf, the product (s)_n / n! starts from s = n + p near its zeros, where rounding
+    // 2n + p - 1, or (i + top) - n in the small-degree loop of `binom`, loses a small factor.
+    let product = ((-nf..1.0).contains(&s)
+        && s.fract() != 0.0
+        && nf.fract() == 0.0
+        && nf <= MAX_RECURRENCE_DEGREE)
+        .then(|| {
+            (0..nf as u32)
+                .map(f64::from)
+                .fold(1.0, |r, k| r * (s + k) / (k + 1.0))
+        })
+        .filter(|r| r.is_normal());
+    let norm = product.unwrap_or_else(|| {
+        // Unlike in xsf, use the polynomial binomial for a negative integer top and integer
+        // n >= 0, unless it overflows.
+        let norm = crate::binom(top, nf);
+        if norm.is_finite() {
+            norm
+        } else {
+            xsf_binom(top, nf)
+        }
+    });
     z.gengegenbauer(n, p, q, norm)
 }
 
