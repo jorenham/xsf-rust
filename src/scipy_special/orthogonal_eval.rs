@@ -1905,8 +1905,9 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     };
     // At a root, the 2F1 can be NaN or noise where `p` is an exact zero, so keep that zero
     // unless the 2F1 is close to `p_dd`. Where the 2F1 is nonfinite, use a finite `p_dd` or
-    // `p`, and else `p` where the 2F1 is NaN. Where `p_dd` is nonfinite, that zero can be an
-    // underflow, so use the 2F1 for x >= -1 (below, it can cancel, see `try_jacobi_recurrence`).
+    // `p`, and else `p` where the 2F1 is NaN.
+    // Unlike in xsf, where `p_dd` is nonfinite, that zero can be an underflow, so use the 2F1
+    // for x >= -1 (below, it can cancel, see `try_jacobi_recurrence`).
     if p == 0.0 && (p_dd.is_finite() || x < -1.0) && !agrees_with_dd(f, p_dd) {
         return p;
     }
@@ -2353,7 +2354,7 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: PolyArg<N>>(
     let s = nf + p;
     // Unlike in xsf, the product (s)_n / n! starts from s = n + p near its zeros, where rounding
     // 2n + p - 1, or (i + top) - n in the small-degree loop of `binom`, loses a small factor.
-    let product = (near_binom_zeros(nf, p) && nf.fract() == 0.0 && nf <= MAX_RECURRENCE_DEGREE)
+    let product = (near_binom_zeros(nf, s) && nf.fract() == 0.0 && nf <= MAX_RECURRENCE_DEGREE)
         .then(|| {
             (0..nf as u32)
                 .map(f64::from)
@@ -2374,8 +2375,7 @@ pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: PolyArg<N>>(
 }
 
 /// Whether s = n + p is a noninteger in (-n, 1), where (s)_n has a factor in (-1, 1)
-fn near_binom_zeros(n: f64, p: f64) -> bool {
-    let s = n + p;
+fn near_binom_zeros(n: f64, s: f64) -> bool {
     (-n..1.0).contains(&s) && s.fract() != 0.0
 }
 
@@ -2392,7 +2392,7 @@ where
     // Unlike in xsf, retry a nonfinite quotient or normalization with a scaled recurrence, and
     // try it near the zeros of the normalization, where the Jacobi evaluations can fail.
     let t = t.filter(|_| {
-        (!settled || near_binom_zeros(n, p))
+        (!settled || near_binom_zeros(n, n + p))
             // (an integer 1 - 2n <= p <= -n makes the normalization exactly 0)
             && (p.fract() != 0.0 || !(1.0 - 2.0 * n..=-n).contains(&p))
             && n.fract() == 0.0
