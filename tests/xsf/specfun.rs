@@ -2033,6 +2033,8 @@ fn test_hyp1f1_complex_large_imaginary() {
 fn test_hyp1f1_complex_band_range() {
     // The Kummer factor exceeds the fixed-point scale for this terminating reflection.
     core::hint::black_box(hyp1f1_complex((4.0, 2.0, c64(1e200, 1.0))));
+    // The numerator of the first term ratio overflows before division by b.
+    core::hint::black_box(hyp1f1_complex((2.0, 1e308, c64(1.5e308, 1.0))));
 
     // Arb at the binary64 inputs, rounded componentwise.
     xsref::assert_cases(
