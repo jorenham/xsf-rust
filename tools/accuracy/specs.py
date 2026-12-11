@@ -9247,6 +9247,29 @@ add(
         ),
         "z = ρ exp(iθ)",
     ),
+    correlated(
+        D(
+            U(-100, 50),
+            U(-100, 0),
+            Int(-3, 3),
+            Int(0, 1),
+            HYP_DELTA,
+            LU(0.2, 4),
+            U(-math.pi / 2, math.pi / 2),
+            n=2000,
+        ),
+        "a b j e d ρ θ",
+        # a and b on the grid of 2^-45, so that a + b + j (< 2^8 in magnitude) is exact
+        lambda _r, a, b, j, e, d, rho, theta: (
+            a := math.ldexp(round(math.ldexp(a, 45)), -45),
+            b := math.ldexp(round(math.ldexp(b, 45)), -45),
+            a + b + j + e * d,
+            1 + rho * math.cos(theta),
+            rho * math.sin(theta),
+        ),
+        "c - a - b = j + e d",
+        "z = 1 + ρ exp(iθ)",
+    ),
     complex=True,
     timeout=60,
 )
