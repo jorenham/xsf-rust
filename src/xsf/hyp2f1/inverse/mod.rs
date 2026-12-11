@@ -6,7 +6,7 @@ mod scaled;
 use core::iter;
 
 use super::estimate::keep_close_component;
-use super::gamma_ratio::{difference_rounding, four_gammas, pole_rounding};
+use super::gamma_ratio::{four_gammas, pole_rounding};
 use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut_lip};
 use super::power::{self, ldexp_sat, rounding_loss};
 use super::series::{
@@ -152,24 +152,36 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
         SumEnd::Converged { regrowth_error } => regrowth_error,
         _ => 0.0,
     };
-    // Unlike in xsf, the unpaired sums also lose the relative rounding error of a - b, a - b + 1
-    // and b - a + 1 in their pole terms, near the offset d of a - b from an integer, and the
-    // difference of the relative errors of 1/Γ(c - a) and 1/Γ(c - b) from rounding c - a and
-    // c - b near their poles.
+    let (small, large) = (a.min(b), a.max(b));
+    // Unlike in xsf, the unpaired sums also lose the rounding of a - b and a - b ± 1 relative to
+    // d, and the difference of the rounding errors of 1/Γ(c - a) and 1/Γ(c - b).
     let a_minus_b = Dd::new(a) - b;
     let d = f64::from(a_minus_b - a_minus_b.hi.round()).abs();
-    let rounding = if d < TRANSFORM2_POLE_OFFSET {
+    let (rounding, complements) = if d < TRANSFORM2_POLE_OFFSET {
         let errors =
             [(a_minus_b, a - b), (a_minus_b + 1.0, a - b + 1.0), (1.0 - a_minus_b, b - a + 1.0)]
                 .into_iter()
                 .map(|(exact, value)| f64::from(exact - value).abs());
-        let [ea, eb] = [a, b].map(|p| match two_sum(c, -p) {
-            (s, e) if e != 0.0 && s.round() <= 0.0 => e / (s - s.round() + e),
-            _ => 0.0,
-        });
-        1.0 + (errors.sum::<f64>() / d + (ea - eb).abs()) / f64::EPSILON
+        // c - p, the relative error of its distance to a pole, and the pole rounding
+        let [(c_small, e_small, r_small), (c_large, e_large, r_large)] =
+            [small, large].map(|p| match two_sum(c, -p) {
+                (s, e) if e != 0.0 && s.round() <= 0.0 => {
+                    (s, e / (s - s.round() + e), pole_rounding(s))
+                },
+                (s, _) => (s, 0.0, 0.0),
+            });
+        let rounding = 1.0 + (errors.sum::<f64>() / d + (e_small - e_large).abs()) / f64::EPSILON;
+        // Unlike in xsf, the paired tail loses the pole rounding of c - large, also in c - small
+        // rebuilt from it, and its head of m terms that of c - small.
+        let rebuilt = if r_large > 0.0 {
+            pole_rounding(c_small) * (c_large / c_small).abs()
+        } else {
+            0.0
+        };
+        (rounding, [r_large + rebuilt, r_small].map(|r| r / f64::EPSILON))
     } else {
-        1.0
+        // (the pairing needs d < TRANSFORM2_POLE_OFFSET)
+        (1.0, [0.0; 2])
     };
     let with_rounding = |x: Cancelled| Cancelled {
         cancellation: x.cancellation * rounding,
@@ -180,16 +192,7 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
         SumEnd::Early(early) => SumEnd::Early(with_rounding(early)),
         other => other,
     };
-    // Unlike in xsf, try pole pairing when an unpaired sum is lossy. Past its first m terms, the
-    // paired sum takes the pole rounding of c - large, also in c - small rebuilt from it.
-    let (large, small) = if a > b { (a, b) } else { (b, a) };
-    let [r_large, r_small] = [large, small].map(|p| difference_rounding(c, p));
-    let rebuilt = if r_large > 0.0 {
-        pole_rounding(c - small) * ((c - large) / (c - small)).abs()
-    } else {
-        0.0
-    };
-    let complements = [r_large + rebuilt, r_small].map(|r| r / f64::EPSILON);
+    // Unlike in xsf, try pole pairing when an unpaired sum is lossy.
     let pair = |x, y, a_minus_b| hyp2f1_transform2_near_integer(x, y, a_minus_b, c, z, complements);
     let paired = prefer_paired(unpaired, || pair((a, ca), (b, cb), a_minus_b));
     let mut series = paired.unwrap_or(unpaired);
@@ -290,7 +293,6 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
         return checks.select(retry);
     }
     // Unlike in xsf, compare the checked sum componentwise after the preceding retries.
-    let (small, large) = (a.min(b), a.max(b));
     let smaller_power = if b > a { powers[1] } else { powers[0] };
     let norm = smaller_power.linf_norm();
     // In the small-parameter solution the alternating interval past its lower pole has
