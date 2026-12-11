@@ -1757,7 +1757,8 @@ fn test_hyp2f1_c64_inverse_near_integer_cancelling() {
 
 #[test]
 fn test_hyp2f1_c64_inverse_near_integer_unpaired() {
-    // a - b is near an integer, but pairing the 1/z series gains little, or loses a tiny a or b.
+    // a - b is near an integer, but pairing the 1/z series gains little, loses a tiny a or b, or
+    // crosses a pole in each of its two Gamma ratios.
     // Arb at the binary64 inputs, relative to the norm.
     for (input, expected, rtol) in [
         (
@@ -1819,6 +1820,11 @@ fn test_hyp2f1_c64_inverse_near_integer_unpaired() {
             ),
             c64(-2_937.138_296_482_582, 0.0),
             9e-14,
+        ),
+        (
+            (-14.999_999_999, -15.000_000_001, -99.999_999_999_999_99, c64(65_536.0, 1.0)),
+            c64(-6.838_913_268_094_377e54, -5.579_585_599_101_494e49),
+            9e-10,
         ),
     ] {
         xsref::assert_close(hyp2f1_complex(input), expected, rtol, input);
