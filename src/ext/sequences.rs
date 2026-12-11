@@ -181,11 +181,10 @@ fn fibonacci_pair<N: Unsigned + Clone>(n: N) -> (N, N) {
 ///
 /// # Definition
 ///
-/// $$ \mathrm{BB}(1) = 1, \quad \mathrm{BB}(2) = 6, \quad \mathrm{BB}(3) = 21, \quad
-///    \mathrm{BB}(4) = 107, \quad \mathrm{BB}(5) = 47\\,176\\,870 $$
+/// $$ \mathrm{BB}(n) = \max \lbrace s(M) : M \in \mathcal{T}_n \text{ halts} \rbrace $$
 ///
-/// where $\mathrm{BB}(n)$ is the maximum number of steps of a halting 2-symbol Turing machine with
-/// $n$ non-halting states, started on a blank tape.
+/// where $\mathcal{T}_n$ is the set of 2-symbol Turing machines with $n$ non-halting states, and
+/// $s(M)$ is the number of steps $M$ takes on a blank tape.
 ///
 /// - $\mathrm{BB}(0) = 0$: with no states, the machine starts in the halt state.
 /// - Saturates at [`u64::MAX`] for $n \ge 6$.
