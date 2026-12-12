@@ -2603,6 +2603,16 @@ fn chgm_sum_dd<const CERTIFY: bool>(
     )
 }
 
+/// Horner sum of 2F0(d, 1 - a; ; 1/x) truncated to `terms` terms (DLMF 13.7.2).
+fn chgm_asymptotic_sum(d: Dd, a: Dd, x: f64, terms: u32) -> Dd {
+    let inv_x = Dd::ONE / x;
+    (1..terms).rev().fold(Dd::ONE, |s, k| {
+        let k = f64::from(k);
+        let inv_kx = div_dd_one_correction::<true>(inv_x, Dd::new(k));
+        Dd::ONE + (d + (k - 1.0)) * (k - a) * inv_kx * s
+    })
+}
+
 /// Dominant endpoint of M(a, b, x) for 128 <= x <= MAXLOG and regular b.
 /// Returns None if the parameter or rounding checks fail.
 fn chgm_large_x_asymptotic(a: Dd, b: Dd, x: f64) -> Option<f64> {
@@ -2634,12 +2644,7 @@ fn chgm_large_x_asymptotic(a: Dd, b: Dd, x: f64) -> Option<f64> {
         return None;
     }
     let lg = ln_abs_gamma_ratio_dd([b], [a])?;
-    let inv_x = Dd::ONE / x;
-    let sum = (1..32).rev().fold(Dd::ONE, |s, k| {
-        let k = f64::from(k);
-        let inv_kx = div_dd_one_correction::<true>(inv_x, Dd::new(k));
-        Dd::ONE + (d + (k - 1.0)) * (k - a) * inv_kx * s
-    });
+    let sum = chgm_asymptotic_sum(d, a, x, 32);
     // Include 2^-512 in the prefactor before exponentiating near MAXLOG.
     let l = lg - d * ln_dd(x) + x - LOG2 * f64::from(LOG2_SCALE);
     let value = l.exp() * sum;
@@ -2842,8 +2847,8 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
     let bound = |v| remainder_bound(r, b, a * q.hi, c64(v, 0.0), z);
     let remainder = bound(x)?;
 
-    // Unlike in xsf, allow initial growth in DLMF 13.7.2 for long Kummer sums (above sqrt(MAX)
-    // before scaling). Keep -a within the term budget and both log-gammas in Stirling. For
+    // Unlike in xsf, sum DLMF 13.7.2 at the original parameters. Allow initial growth for long
+    // Kummer sums (above sqrt(MAX) before scaling) with both log-gammas in Stirling. For
     // -a <= k < 64 the ratios are below 1/3 and nu sigma <= 1/sqrt(7), favoring rapid decay.
     let growing = a < 0.0
         && -a < f64::from(HYP1F1_ASYMPTOTIC_MAX_TERMS)
@@ -2893,12 +2898,7 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
     let (hg, err_y) = if growing {
         // Unlike in xsf, replay the sum by Horner in double-double to avoid amplifying
         // roundoff in the first terms. The binary64 roundoff bound covers this replay too.
-        let inv_z = Dd::ONE / z;
-        let sum = (1..terms).rev().fold(Dd::ONE, |s, n| {
-            let n = f64::from(n);
-            let inv = div_dd_one_correction::<true>(inv_z, Dd::new(n));
-            Dd::ONE + (Dd::new(a) + (n - 1.0)) * (-q + n) * inv * s
-        });
+        let sum = chgm_asymptotic_sum(Dd::new(a), q, z, terms);
         (exp_rounded_times(l, sum), err_l + U)
     } else {
         Scaled::new(sign_b * sign_q * s, 0, err_l)?
