@@ -1828,13 +1828,16 @@ fn test_hyp1f1_complex_large_a_negative_b() {
                 (1500.0, -500.5, c64(-1540.0, 1e-10)),
                 [6.784_542_615_978_268e140, -2.524_189_701_874_795_3e130],
             ),
+            // The grid and tail together leave 53 bits in the imaginary part.
+            (
+                (1500.0, -500.5, c64(-1540.0, 3e-42)),
+                [6.784_542_615_978_268e140, -7.572_569_105_624_386e98],
+            ),
         ],
     );
     // Arb gives Im M = 4.9272e-367.
     let tiny = (200.0, -1.5, c64(-220.0, DENORM_MIN));
     xsref::assert_close(hyp1f1_complex(tiny), c64(3.262_789_882_746_353e-44, 0.0), 0.0, tiny);
-    // The capped grid cannot resolve Im M = -2.5242e-110 (Arb).
-    xsref::assert_nan(hyp1f1_parts, &[(1500.0, -500.5, c64(-1540.0, 1e-250))]);
 }
 
 #[test]

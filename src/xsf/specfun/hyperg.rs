@@ -1725,14 +1725,17 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         (re, im) = (real / &den + &one, imag / den);
     }
     // For negative b there is no final rotation. Resolve both components on the grid.
-    let bits = if negative_b {
-        re.bits().min(im.bits())
+    let (bits, error_bits) = if negative_b {
+        // Shifting then dividing by an integer loses < 1 unit per component. In units
+        // of 2^(growth-prec), the grid costs < sqrt(2)*n/2^padding <= sqrt(2)/4.
+        // The stopping test adds at most 1/2 for the tail, leaving room for log roundoff.
+        (re.bits().min(im.bits()), growth)
     } else {
-        re.bits().max(im.bits())
+        (re.bits().max(im.bits()), growth + 1)
     };
     let bits = i32::try_from(bits).ok()?;
-    // The total error is <= 2^(1+growth-prec), the magnitude >= 2^(bits-1-prec).
-    if capped && bits - growth - 2 < SIGNIFICAND_BITS {
+    // The total error is <= 2^(error_bits-prec), the magnitude >= 2^(bits-1-prec).
+    if capped && bits - error_bits - 1 < SIGNIFICAND_BITS {
         return None;
     }
     let sum = |shift| Some(c64(fixed::to_f64(&re, shift)?, fixed::to_f64(&im, shift)?));
@@ -5254,9 +5257,22 @@ fn chgus_near_1(x: f64, a: f64, e: f64, id: &mut i32) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::{
-        C64, ComplexDd, Dd, MAXLOG, c64, cchg_im_taylor, cchg_series_dd, chgm_large_x_asymptotic,
-        chgm_neg_x_asymptotic, chgu, chguit, chgus, hyp1f1_sum, kummer_ratio_dd, pow2,
+        C64, ComplexDd, Dd, FixedTarget, MAXLOG, c64, cchg_fixed, cchg_im_taylor, cchg_series_dd,
+        chgm_large_x_asymptotic, chgm_neg_x_asymptotic, chgu, chguit, chgus, hyp1f1_sum,
+        kummer_ratio_dd, pow2,
     };
+
+    #[test]
+    fn test_cchg_fixed_unresolved_component() {
+        // Arb gives Im M = -2.5242e-110 and 1.6256e-110, both below the capped grid error.
+        let z = c64(-1540.0, 1e-250);
+        let target = FixedTarget::Fallback {
+            previous_zero: false,
+        };
+        for a in [1500.0, 1500.5] {
+            assert!(cchg_fixed(a, -500.5, z, z.norm(), target).is_none());
+        }
+    }
 
     /// Whether the relative error is within the estimated digits
     fn digits_ok(u: f64, expected: f64, id: i32) -> bool {
