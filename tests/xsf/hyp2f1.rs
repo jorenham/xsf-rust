@@ -987,7 +987,7 @@ fn test_hyp2f1_c64_negative_c_retries() {
 }
 
 #[test]
-fn test_hyp2f1_c64_cancelled_euler_series() {
+fn test_hyp2f1_c64_large_uppers_negative_c() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
         hyp2f1_parts,
@@ -1031,6 +1031,11 @@ fn test_hyp2f1_c64_cancelled_euler_series() {
             ),
         ],
     );
+}
+
+#[test]
+fn test_hyp2f1_c64_cancelled_euler_series() {
+    // Arb at the exact binary64 inputs.
     xsref::assert_cases(
         both_orders(hyp2f1_complex),
         1e-14,

@@ -142,7 +142,7 @@ impl TaylorStep {
 
 // Sum past the largest Maclaurin term. Return the sum and its error in units of epsilon.
 fn maclaurin([a, b, c]: [f64; 3], start: C64) -> Option<(C64, f64)> {
-    // Unlike in xsf, seed on either side of zero. Term magnitudes depend on the radius.
+    // The peak depends on the seed radius because term magnitudes use |x|^k.
     let head = (max_term_index(a, b, c, start.re.abs()) + 1.0).max(2.0);
     if !(head <= HYP2F1_MAXITER as f64) {
         return None;
@@ -245,9 +245,9 @@ fn hyp2f1_continued(
 
 /// Continue from a real seed in the same half-plane along the segment to z.
 #[cold]
-fn large_uppers(params @ [a, b, c]: [f64; 3], z: C64, old: C64) -> Option<Estimate> {
+fn continue_large_uppers(params @ [a, b, c]: [f64; 3], z: C64, old: C64) -> Option<Estimate> {
     let ab = a * b;
-    // Keep the segment away from zero and a b |x| comparable to the first denominator.
+    // Choose ab |x| = 1 - c and keep the segment away from zero.
     let start = maclaurin_seed(params, (1.0 - c).copysign(z.re) / ab, ab)?;
     let path = |p: C64| {
         // The chord can follow a decaying solution. Limit |kappa h| to 2 for at most exp(4)
@@ -473,10 +473,16 @@ pub(super) fn check(params @ [a, b, c]: [f64; 3], z: C64, old: Estimate) -> Opti
     // As in the upper recurrence, model growth by exp(p |w|). Require both the series at zero
     // and the connection at one (exponent c - a - b) to risk cancellation beyond 1/epsilon.
     let m = a.min(b);
-    let large = |p: f64, w: C64| p * w.norm_sqr().sqrt() > -f64::EPSILON.ln();
-    let cancels = || large(m, z) && large(a + b - c, 1.0 - z);
-    if c < 0.0 && m > 1.0 - c && !z.is_real() && z.norm_sqr() < 1.0 && cancels() {
-        return large_uppers(params, z, result);
+    let r2 = z.norm_sqr();
+    let large = |p: f64, radius_sq: f64| p * radius_sq.sqrt() > -f64::EPSILON.ln();
+    if c < 0.0
+        && m > 1.0 - c
+        && !z.is_real()
+        && r2 < 1.0
+        && large(m, r2)
+        && large(a + b - c, (1.0 - z).norm_sqr())
+    {
+        return continue_large_uppers(params, z, result);
     }
     if c < 0.0 && m < c && a.max(b) > 0.0 && !z.is_real() {
         let tolerance = SQRT_EPSILON * min_component_abs(result);
