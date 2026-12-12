@@ -1089,6 +1089,20 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
             if (2.0..=f64::from(MAX_TERMS)).contains(&steps)
                 && !(cancellation <= CCHG_CANCELLATION_LIMIT * steps)
             {
+                // Unlike in xsf, sum DLMF 13.2.2 in fixed point when both seeds risk severe
+                // cancellation. At -x the saddle estimate n(n + b) = -x(c + n) gives
+                // -Re n = (x + b)/2. Require this to reach -log(eps) and 2c - b - x >= 0.
+                let saddle = (z.re + b) * 0.5;
+                let previous_zero = chg == C64::ZERO;
+                let target = FixedTarget::Fallback { previous_zero };
+                if reflected
+                    && b < 0.0
+                    && z.re >= y
+                    && (CCHG_ASYMPTOTIC_MIN_RADIUS..=c).contains(&saddle)
+                    && let Some(s) = cchg_fixed(original_a, b, original_z, r, target)
+                {
+                    return s;
+                }
                 let [y0, y1] =
                     [steps, steps - 1.0].map(|k| cchg_impl(original_a + sign * k, b, original_z));
                 let s = cchg_forward_a(c - steps + 1.0, b, -z, y0, y1, steps as i32);
@@ -1626,9 +1640,10 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         (a, z, C64::ZERO)
     };
     let r = r * BOUND_SLACK;
-    // max(1, |a|) gives a decreasing upper bound on the term ratios.
+    // max(1, |a|) gives a decreasing ratio bound once b + j - 1 > 0. For b < 0 the
+    // caller requires r >= -b, so the bound is at least 1 before then.
     let a_bound = a.abs().max(1.0);
-    let ratio = |j| kummer_term(r, a_bound, b, j);
+    let ratio = |j| kummer_term(r, a_bound, b, j).abs();
     let terminates = is_nonpos_int(a) && -a < f64::from(MAX_TERMS);
     if !terminates && ratio(MAX_TERMS + 1) >= 1.0 {
         return None;
@@ -1665,7 +1680,7 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         let q = ratio(n);
         // For tiny b, take logs before dividing if the first ratio overflows.
         let log_ratio = if n == 1 && q.is_infinite() {
-            (r * a_bound).log2() - b.log2()
+            (r * a_bound).log2() - b.abs().log2()
         } else {
             q.log2()
         };
