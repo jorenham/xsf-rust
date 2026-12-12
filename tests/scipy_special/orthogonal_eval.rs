@@ -313,6 +313,9 @@ fn test_eval_jacobi_complex_ulps_from_minus_one() {
             ((50.75, -1.5, 0.0, exact), c64(-6.482_448_890_776_023, 0.707_106_781_188_149_2)),
         ],
     );
+    // Pfaff fails only at the residual check.
+    let expected = c64(1.912_759_452_706_384e281, 0.0);
+    assert_close(eval_jacobi(2.25, 0.25, 19.0, exact), expected, 4e-13, exact);
 }
 
 #[test]

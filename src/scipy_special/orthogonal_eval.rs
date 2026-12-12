@@ -451,8 +451,8 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(a: f64, b: f64, c: f64, x: Z, w: Z) -
             })
             .or_else(|| x.hyp2f1_left_pfaff(a, b, c))
     };
-    // Unlike in xsf, prefer Pfaff near divergence, including for recurrence seeds. If its power
-    // underflows, let the degree recurrence take precedence over the series at the rounded w.
+    // Unlike in xsf, prefer Pfaff near divergence, including for recurrence seeds. If it
+    // fails, let the degree recurrence take precedence over the series at the rounded w.
     if w.as_f64().is_none()
         && w.as_real()
             .is_some_and(|r| r != 1.0 && hyp2f1_near_divergence(a, b, c, r))
@@ -607,9 +607,11 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
             0.0
         } else if g0.is_finite() && g1.is_finite() {
             let (p, q, r) = pqr(v + 2.0);
-            let residual = ((p * g1 - g0 * q) / r - g(v + 2.0)?).norm() * r.abs()
-                / ((p * g1).norm() + (g0 * q).norm());
-            2.0 * residual
+            g(v + 2.0).map_or(f64::INFINITY, |g2| {
+                let residual = ((p * g1 - g0 * q) / r - g2).norm() * r.abs()
+                    / ((p * g1).norm() + (g0 * q).norm());
+                2.0 * residual
+            })
         } else {
             return None;
         };
