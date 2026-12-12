@@ -61,7 +61,8 @@ impl PolylogArg for Complex<f64> {
 /// # See also
 /// - [`zeta`](crate::zeta): Hurwitz zeta function, reducing to $\zeta(s)$ at $q = 1$
 /// - [`spence`](crate::spence): Dilogarithm $\mathrm{Li}_2(1-z)$
-/// - [`fermi_dirac`](crate::fermi_dirac): Complete Fermi-Dirac integral $-\mathrm{Li}_{j+1}(-e^x)$
+/// - [`fermi_dirac_integral`](crate::fermi_dirac_integral): Complete Fermi-Dirac integral
+///   $-\mathrm{Li}_{j+1}(-e^x)$
 #[must_use]
 #[inline]
 pub fn polylog<T: PolylogArg>(s: f64, z: T) -> T {

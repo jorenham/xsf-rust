@@ -1,7 +1,7 @@
 use core::f64::consts::PI;
 
 use num_complex::{Complex, c64};
-use xsf::{fermi_dirac, polylog, spence, zeta};
+use xsf::{fermi_dirac_integral, polylog, spence, zeta};
 
 #[test]
 fn polylog_identities() {
@@ -22,7 +22,7 @@ fn polylog_identities() {
         assert_eq!(polylog(s, 1.0).to_bits(), zeta(s, 1.0).to_bits());
     }
     for x in [-10.0_f64, -0.5, 0.0, 1.5, 6.0, 50.0, 690.0] {
-        let expected = fermi_dirac(0.5, x);
+        let expected = fermi_dirac_integral(0.5, x);
         assert!(expected.is_finite(), "{x}: {expected}");
         xsref::assert_close(-polylog(1.5, -x.exp()), expected, 1e-14, x);
     }

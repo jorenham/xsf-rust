@@ -857,7 +857,7 @@ pub fn zetac(x: f64) -> f64 {
 /// # See also
 /// - [`riemann_zeta`]: Riemann zeta function $\zeta(z)$
 /// - [`polylog`](crate::polylog): Polylogarithm, with $\eta(s) = -\mathrm{Li}_s(-1)$
-/// - [`fermi_dirac`](crate::fermi_dirac): Complete Fermi-Dirac integral, with
+/// - [`fermi_dirac_integral`](crate::fermi_dirac_integral): Complete Fermi-Dirac integral, with
 ///   $F_j(0) = \eta(j + 1)$
 #[doc(alias = "alternating_zeta")]
 #[must_use]

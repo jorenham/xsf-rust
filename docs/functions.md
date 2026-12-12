@@ -152,7 +152,7 @@ The right column lists `xsf` functions and the left links to their SciPy counter
 | [`fdtrc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fdtrc.html)                                   | `fdtrc`                                             |
 | [`fdtri`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fdtri.html)                                   | `fdtri`                                             |
 | [`fdtridfd`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fdtridfd.html)                             | `fdtridfd`                                          |
-|                                                                                                                            | `fermi_dirac`                                       |
+|                                                                                                                            | `fermi_dirac_integral`                              |
 |                                                                                                                            | `fibonacci`                                         |
 | [`fresnel`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnel.html)                               | `fresnel`                                           |
 | [`fresnel_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnel_zeros.html)                   | `fresnel_zeros`                                     |
