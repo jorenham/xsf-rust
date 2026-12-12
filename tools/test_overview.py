@@ -127,10 +127,11 @@ class TestOverview(unittest.TestCase):
 
     def test_aliases(self) -> None:
         root = self.fixture(
-            '#[doc(alias = "p", alias = "q")]\n#[inline]\npub fn f() {}\n'
+            '#[doc(alias = "p", alias = "q")]\n#[doc(alias = "r")]\n#[inline]\npub fn f() {}\n'
+            '#[doc(alias = "q")]\npub fn g() {}\n'
         ).parent
         (root / "fixture").rename(root / "lib.rs")
-        self.assertEqual(o.aliases(root), {"p": "f", "q": "f"})
+        self.assertEqual(o.aliases(root), {"p": "f", "r": "f"})
 
     def test_marks(self) -> None:
         self.assertIn("❗", o.cell(o.BAD))

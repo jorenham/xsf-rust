@@ -25,7 +25,7 @@ NAME = r"(\w+)((?:\[\d+\]|\.\d+)?)"
 COUNT = r"\d{1,3}(?:,\d{3})*"
 MARK = r"[*†‡§‖¶]+"
 NUMBER = r"\d+(?:\.\d*)?(?:e[+-]\d+)?"
-ALIAS = r"#\[doc\(alias = ([^\]]+)\)\]\s*(?:#\[[^\]]*\]\s*)*pub fn (\w+)"
+ITEM = r"((?:#\[[^\]]*\]\s*)+)pub fn (\w+)"
 
 
 class Source:
@@ -110,12 +110,13 @@ def rustdoc(path: Path) -> dict[str, str]:
 
 
 def aliases(root: Path) -> dict[str, str]:
-    """Map each `#[doc(alias)]` name under root to its function."""
-    result: dict[str, str] = {}
-    for path in sorted(root.rglob("*.rs")):
-        for names, name in re.findall(ALIAS, path.read_text()):
-            result.update(dict.fromkeys(re.findall(r'"(\w+)"', names), name))
-    return result
+    """Map each `#[doc(alias)]` name under root that names one function to it."""
+    targets: dict[str, set[str]] = defaultdict(set)
+    for path in root.rglob("*.rs"):
+        for attributes, name in re.findall(ITEM, path.read_text()):
+            for alias in re.findall(r'alias = "(\w+)"', attributes):
+                targets[alias].add(name)
+    return {alias: names.pop() for alias, names in targets.items() if len(names) == 1}
 
 
 class Row(NamedTuple):
