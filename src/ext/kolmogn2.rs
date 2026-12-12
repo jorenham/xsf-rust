@@ -218,13 +218,14 @@ fn approximate_tail(m: i64, n: i64, a: i64, b: i64, k: i64, z: f64, sf: bool) ->
         let central = corrected_limiting_tail(m, n, k, lcm, false);
         direct(combine_overlapping_tails(p, central, CDF_OVERLAP_START), false)
     } else if z > FIRST_CROSSING_OVERLAP_START {
-        let p = first_crossing_survival(m, n, a, b, k);
-        if z >= FIRST_CROSSING_CUTOFF {
-            direct(p, true)
+        let crossing = first_crossing_survival(m, n, a, b, k);
+        let p = if z >= FIRST_CROSSING_CUTOFF {
+            crossing
         } else {
             let central = corrected_limiting_tail(m, n, k, lcm, true);
-            direct(combine_overlapping_tails(p, central, SURVIVAL_OVERLAP_START), true)
-        }
+            combine_overlapping_tails(crossing, central, SURVIVAL_OVERLAP_START)
+        };
+        direct(p, true)
     } else {
         corrected_limiting_tail(m, n, k, lcm, sf)
     }
