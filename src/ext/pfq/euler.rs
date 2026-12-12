@@ -64,6 +64,7 @@ pub(super) fn exact_prefix(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let (p, q, _) = fixed::pair(-z, 1.0);
     let (a, one, _) = fixed::pair(a1, 1.0);
     let divisor = (&p + q) * &one;
+    let pairs: Vec<_> = euler.pairs().map(|(&u, &b)| fixed::pair(u, b)).collect();
     let mut state = vec![BigInt::ZERO; b.len()];
     let (mut sum, mut den, mut x) = (BigInt::ZERO, BigInt::ONE, BigInt::ONE);
     let mut y = None;
@@ -72,9 +73,8 @@ pub(super) fn exact_prefix(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         let mut scale = &divisor * (k + 1);
         let r = (&a + &one * k) * &p;
         // Clear k + b in each forward_step increment before applying the weight ratio.
-        for (i, (&u, &b)) in euler.pairs().enumerate() {
-            let (u, b, shift) = fixed::pair(u, b);
-            let next = ((take(&mut state[i]) * k) << shift) + (u - &b) * &x;
+        for (i, (u, b, shift)) in pairs.iter().enumerate() {
+            let next = ((take(&mut state[i]) * k) << shift) + (u - b) * &x;
             let factor = b + (BigInt::from(k) << shift);
             scale *= &factor;
             for d in &mut state {
