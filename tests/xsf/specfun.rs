@@ -1703,6 +1703,7 @@ fn test_hyp1f1_complex_taylor_cancellation() {
 }
 
 #[test]
+#[expect(clippy::excessive_precision, reason = "17-digit Arb references")]
 fn test_hyp1f1_complex_taylor_retry() {
     // Arb, where neither Taylor nor the eight-term asymptotic expansion is accurate.
     xsref::assert_cases(
@@ -1722,7 +1723,12 @@ fn test_hyp1f1_complex_taylor_retry() {
                 (74.6, 75.5, -164.0, 65.26),
                 [-6.907_502_756_982_276e-60, -2.438_148_553_002_614_6e-62],
             ),
-            ((130.6, 131.8, -0.001, 160.0), [-0.163_248_673_421_008, 0.556_051_461_756_77]),
+            ((130.6, 131.8, -0.001, 160.0), [-0.163_248_673_421_007_98, 0.556_051_461_756_769_99]),
+            // The real part is too small to resolve after double-double rotation.
+            (
+                (139.8, 140.1, -187.3, -80.745_241_791_543_92),
+                [4.584_161_150_233_840_4e-97, 5.100_409_742_853_873_2e-82],
+            ),
         ],
     );
 }

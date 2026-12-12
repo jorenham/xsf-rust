@@ -821,7 +821,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
         }
         // Unlike in xsf, try double-double Taylor and Laguerre series in the band.
         let trial = if band && laguerre {
-            cchg_band_taylor(original_a, b, original_z, r)
+            cchg_taylor_dd::<false>(original_a, b, original_z, r)
                 .or_else(|| cchg_laguerre(original_a, b, original_z))
         } else if (CCHG_ASYMPTOTIC_MIN_RADIUS..=f64::MAX).contains(&r) {
             // Unlike in xsf, try a bounded expansion at the original parameters before forming
@@ -1532,19 +1532,20 @@ fn cchg_laguerre(a: f64, b: f64, z: C64) -> Option<C64> {
     None
 }
 
-fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
+fn cchg_taylor_dd<const RETRY: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     // Limit exp(r) in the Taylor majorant to 1/ε before the Pochhammer weights.
-    if r >= -f64::EPSILON.ln() {
+    // On retry the weights for b - a < 2 can offset larger radii.
+    if !RETRY && r >= -f64::EPSILON.ln() {
         return None;
     }
     // Reflection for a > b reduces both the term sizes and the final scale.
-    let (a, z, lift) = if z.re < 0.0 && a > b {
+    let (a, z, lift) = if RETRY || z.re < 0.0 && a > b {
         let amp = Dd::new(z.re).exp();
         (b - Dd::new(a), -z, Some((ComplexDd::cis(z.im).scale(amp), amp.hi)))
     } else {
         (Dd::new(a), z, None)
     };
-    // The caller ensures b >= 1, so (a+n)/(b+n) tends monotonically to 1.
+    // In the band b >= 1, so (a+n)/(b+n) tends monotonically to 1. On retry 0 < a < b.
     let rate = BOUND_SLACK * r * (a.hi.abs() / b).max(1.0);
     // Distance from the double-double value to the nearest binary64 rounding midpoint.
     let margin = |part: Dd| {
@@ -1947,8 +1948,8 @@ impl Term for ComplexDd {
 
 /// `M(a, b, z)` for `0 < a < b` and `Re z < 0` from `asymptotic ≈ M(b - a, b, -z)` with an error
 /// estimate, replacing each component of `asymptotic e^z` by the Taylor expansion about `Re z`
-/// where the two differ by more than twice its error estimate. Retry in fixed point on excessive
-/// cancellation. `None` if the expansion does not apply or no finite result is available.
+/// where the two differ by more than twice its error estimate. Retry at higher precision on
+/// excessive cancellation. `None` if the expansion does not apply or no finite result is available.
 fn cchg_im_taylor(a: f64, b: f64, z: C64, asymptotic_error: f64, asymptotic: C64) -> Option<C64> {
     // DLMF 13.3.16 and 13.2.39 give e^-x Σ_k (i y)^k (a)_k / (k! (b)_k) F_k,
     // where F_k = M(b - a, b + k, x) is positive and decreases with k.
@@ -2006,10 +2007,14 @@ fn cchg_im_taylor(a: f64, b: f64, z: C64, asymptotic_error: f64, asymptotic: C64
     }
     sum.im *= y;
     mass.im *= abs_y;
-    // Unlike in xsf, retry the unreflected series in fixed point on severe Taylor cancellation.
-    // Target a subnormal unit since the size of the result is unknown.
+    // Unlike in xsf, retry severe cancellation in double-double, then unreflected in fixed point.
     if mass.l1_norm() > CCHG_CANCELLATION_LIMIT * sum.l1_norm() {
-        cchg_fixed(a, b, z, z.norm(), FixedTarget::Refine(f64::MIN_POSITIVE))
+        let r = z.norm();
+        cchg_taylor_dd::<true>(a, b, z, r).or_else(|| {
+            // Allow a component as small as one rounding unit of the reflected constant term.
+            let magnitude = (z.re.exp() * MACHEP).max(f64::MIN_POSITIVE);
+            cchg_fixed(a, b, z, r, FixedTarget::Refine(magnitude))
+        })
     } else {
         let (scale, old) = (z.re.exp(), asymptotic * z.exp());
         let rel_roundoff = roundoff(n, last);
