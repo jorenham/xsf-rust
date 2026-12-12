@@ -2525,11 +2525,11 @@ fn gengegenbauer_point<N: Into<f64> + Copy, Z>(z: Z, n: N, p: f64, q: f64, norm:
 where
     Z: sealed::OrthoPolyArg + PolyArg<N, Output = Z>,
 {
-    let t = z.as_f64();
     // The Jacobi error comparison precedes the rounding of this independent normalization.
     let g = z.shifted_jacobi::<false>(n, p - q, q - 1.0) / norm;
     let n = n.into();
     let settled = g.is_finite() && norm.is_finite();
+    let t = if settled { z.as_f64() } else { z.as_real() };
     // Unlike in xsf, retry a nonfinite quotient or normalization with a scaled recurrence, and
     // try it near the zeros of the normalization, where the Jacobi evaluations can fail.
     let t = t.filter(|_| {
