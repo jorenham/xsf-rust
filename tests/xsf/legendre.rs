@@ -125,6 +125,25 @@ fn test_sph_legendre_p_scaled_diagonal() {
 }
 
 #[test]
+fn test_sph_legendre_p_complex_diagonal_underflow() {
+    // Arb at the exact binary64 angles, with one |sin(theta)| factor for odd orders.
+    xsref::assert_cases(
+        |(n, m, z)| parts([xsf::sph_legendre_p(n, m, z)]),
+        1e-13,
+        &[
+            ((2, 1, c64(0.0, DENORM_MIN)), [-DENORM_MIN, 0.0]),
+            ((193, -82, c64(-1.047e-4, 0.0)), [2.497_292_865_450_273_2e-287, 0.0]),
+            ((193, 82, c64(0.0, 1e-4)), [-5.778_864_922_950_085e-289, 0.0]),
+            (
+                (200, 82, c64(1e-4, 1e-20)),
+                [1.308_945_117_952_000_7e-287, 1.073_334_966_810_981_3e-301],
+            ),
+            ((200, 91, c64(1e-4, 0.0)), [-4.0 * DENORM_MIN, 0.0]),
+        ],
+    );
+}
+
+#[test]
 fn test_sph_legendre_p_c64() {
     let indices = [(0, 0), (1, 0), (1, 1)];
     xsref::assert_close_atol(
@@ -153,6 +172,15 @@ fn test_sph_legendre_p_all_f64() {
         degree_one_grid(&xsf::sph_legendre_p_all(1, 1, 0.0)),
         [[0.282_094_791_773_878_14, 0.0, 0.0], [0.488_602_511_902_919_87, 0.0, 0.0]]
     );
+}
+
+#[test]
+fn test_sph_legendre_p_all_complex_diagonal_underflow() {
+    // Arb with one |sin(theta)| factor.
+    let z = c64(1e-4, 1e-5);
+    let expected = c64(2.886_596_306_947_901_5e-293, -8.744_320_109_530_668e-293);
+    let all = xsf::sph_legendre_p_all(193, 83, z);
+    xsref::assert_close([all[(193, 83)], all[(193, -83)]], [expected, -expected], 1e-13, z);
 }
 
 #[test]

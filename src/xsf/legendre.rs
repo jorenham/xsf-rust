@@ -809,21 +809,28 @@ fn sph_legendre_p_for_each_m_abs_m<T: Num>(m: i32, theta: T, mut f: impl FnMut(i
     let mut sine_exponent = None;
     let mut res = [T::from(0.0); 2];
 
-    // Unlike in xsf, keep the scale of small real diagonal seeds through the degree recurrence.
+    // Unlike in xsf, keep the scale of small diagonal seeds through the degree recurrence.
     // The normalized diagonal (DLMF 14.7.10 and 14.30.1) has magnitude at least
     // |sin(θ)|^|m| / √(4π).
-    if !T::COMPLEX && m != i32::MIN && m != 0 {
-        let sin = theta_sin.real();
+    if m != i32::MIN && m != 0 {
+        // The larger component gives a lower bound on the magnitude.
+        let sin = theta_sin.real().abs().max(theta_sin.imag().abs());
         // For a subnormal sine the exponent field is zero, which also takes this path.
         let exponent = i64::from(((sin.to_bits() >> 52) & 0x7ff) as u16) - 1023;
         let order = m.unsigned_abs();
-        if exponent * i64::from(order) < -i64::from(SPECFUN_BIG_LOG2)
-            && sin != 0.0
-            && sin.abs().log2() * f64::from(order) < -f64::from(SPECFUN_BIG_LOG2)
-        {
-            let (mantissa, exponent) = frexp_f64(sin);
-            theta_sin = T::from(mantissa);
-            sine_exponent = Some(i64::from(exponent));
+        if exponent * i64::from(order) < -i64::from(SPECFUN_BIG_LOG2) {
+            let sin = theta_sin.abs();
+            // Limit complex rescaling to powers that lose at least half their bits to underflow.
+            let limit = if T::COMPLEX {
+                f64::from(f64::MIN_EXP - 1) - f64::from(f64::MANTISSA_DIGITS / 2)
+            } else {
+                -f64::from(SPECFUN_BIG_LOG2)
+            };
+            if sin != 0.0 && sin.log2() * f64::from(order) < limit {
+                let (_, exponent) = frexp_f64(sin);
+                theta_sin = theta_sin.ldexp(-exponent);
+                sine_exponent = Some(i64::from(exponent));
+            }
         }
     }
 
