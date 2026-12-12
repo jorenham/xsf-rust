@@ -207,7 +207,9 @@ impl Residues {
         }
         // DLMF 16.11.2: the inverse series argument is (-1)^(p + q + 1) / z.
         let divisor = neg_one_pow(a.len() + b.len() + 1) * z;
+        let continuation = a.len() == b.len() + 1;
         let (mut t, mut order) = (Dd::new(Self::SCALE), self.order);
+        let mut bound_only = false;
         Some((0_u32..).map(f64::from).map_while(move |n| {
             is_normal(t).then_some(())?;
             let value = match order {
@@ -219,21 +221,35 @@ impl Residues {
             // growth_bound per step, independently of cancellation in u.
             let scale = t.abs_up();
             let bound = (scale * size).next_up();
-            let item = (value, bound, scale * err + Dd::EPSILON * bound);
+            let item = if bound_only {
+                (Dd::ZERO, bound, bound)
+            } else {
+                (value, bound, scale * err + Dd::EPSILON * bound)
+            };
+            // In DLMF 16.8.8, t can underflow before the geometric tail bound applies. As in
+            // pfq_terms_of, follow a bound through any regrowth and charge it to the error.
+            let mut bound_underflow = |t: Dd| {
+                if continuation && t.hi.abs() < Dd::MIN_POSITIVE {
+                    bound_only = true;
+                    Dd::new(Dd::MIN_POSITIVE)
+                } else {
+                    t
+                }
+            };
             let factors = zip(&self.up, repeat(1)).chain(zip(&self.low, repeat(-1)));
             for (&param, power) in factors {
                 let x = param + n;
                 if x == 0.0 {
                     (t, order) = (-t, order - power);
                 } else {
-                    t = if power > 0 { t * x } else { t / x };
+                    t = bound_underflow(if power > 0 { t * x } else { t / x });
                     is_normal(t).then_some(())?;
                     let r = f64::from(power) / x;
                     u = u - r;
                     size = (size + r.abs_up()).next_up();
                 }
             }
-            t = t / divisor;
+            t = bound_underflow(t / divisor);
             Some(item)
         }))
     }
