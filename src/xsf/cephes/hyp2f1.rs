@@ -1883,6 +1883,7 @@ fn hyp2f1_reciprocal_without_pfaff(
 }
 
 /// Pfaff's series (DLMF 15.8.1) with power parameter u and positive c.
+/// The uppers satisfy u >= v > 0 with c > v, or u <= v < 0.
 #[cold]
 fn pfaff_dd(u: f64, v: f64, c: f64, x: f64) -> Option<f64> {
     let s = Dd::ONE - x;
@@ -1905,20 +1906,27 @@ fn pfaff_dd(u: f64, v: f64, c: f64, x: f64) -> Option<f64> {
         let num = t * w * ((Dd::new(u) + k) * (r + k));
         t = num.div_corrected((Dd::new(c) + k) * Dd::new(k + 1.0));
         sum = sum + t;
-        // Allow 16 roundings per term, weighted by sum j q^j <= 1/(1 - q)^2 for ratio bound q.
+        if u > 0.0 && !sum.is_finite() {
+            return None;
+        }
+        // Heuristic margin of 16 roundings per term, weighted by sum j q^j <= 1/(1 - q)^2.
         if k + 1.0 >= start && t.hi.abs() * (16.0 * bound * bound) < sum.hi.abs() {
             break;
         }
     }
     let (mut term, mut tail) = (t.hi, 0.0);
-    let converged = indices.any(|k| {
+    for k in indices {
         term *= (u + k) * (r.hi + k) * w.hi / ((c + k) * (k + 1.0));
         tail += term;
-        term.abs() * bound <= MACHEP * tail.abs()
-    });
+        if term.abs() * bound <= MACHEP * tail.abs() {
+            break;
+        }
+    }
     let y = sum + tail;
     if u > 0.0 {
-        (converged && y.is_finite()).then(|| exp_rounded_times(ln_dd(s) * -u, y))
+        // At the iteration limit the geometric remainder need only be small relative to y.
+        (y.is_finite() && term * bound <= MACHEP * y.hi)
+            .then(|| exp_rounded_times(ln_dd(s) * -u, y))
     } else {
         // Correct the power for rounding in 1 - x.
         Some(((y - u * (s.lo / s.hi) * y.hi) * Dd::new(s.hi.powf(-u))).hi)
@@ -1972,19 +1980,19 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         }
     }
 
-    // Unlike in xsf, use positive Pfaff terms (DLMF 15.8.1) near integer gaps to avoid
-    // cancellation in the 1/x limit. Budget s terms per natural log unit of decay to MACHEP
-    // and leave exponent headroom for c and 1/c in the term update.
+    // Unlike in xsf, sum Pfaff's series in DD before recurrence near integer gaps, using the
+    // larger upper as the power parameter so c - v stays positive (DLMF 15.8.1).
+    // Heuristically budget s terms per natural log unit of decay and leave room for c and 1/c.
+    let v = a.min(b);
     if outer
         && call.regime_recur
         && x < -1.0
-        && a > 0.0
-        && b > 0.0
-        && c > a.min(b)
+        && v > 0.0
+        && c > v
         && near_int(b - a)
         && s * -MACHEP.ln() < HYP2F1_MAXITER as f64
         && (1.0 / HYP2F1_SCALE..=HYP2F1_SCALE).contains(&c)
-        && let Some(y) = pfaff_dd(a.max(b), a.min(b), c, x)
+        && let Some(y) = pfaff_dd(a.max(b), v, c, x)
     {
         return y;
     }
