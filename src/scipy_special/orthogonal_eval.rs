@@ -887,7 +887,8 @@ fn jacobi_cut(n: f64, a: f64, b: f64) -> Option<f64> {
 }
 
 trait Jacobi: sealed::OrthoPolyArg {
-    /// Corresponds to `xsf::detail::eval_jacobi`
+    /// Corresponds to `xsf::detail::eval_jacobi`; `lo` is the argument residual for the scaled
+    /// retry
     #[inline]
     fn jacobi<const CONNECT: bool>(self, n: f64, a: f64, b: f64, lo: f64) -> Self {
         let z = self.into();
