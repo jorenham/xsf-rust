@@ -9,15 +9,17 @@ Usage (from the repository root; or `just stale-rows`):
 Check the head page against the checked-out specs for missing or obsolete domain keys.
 Ignore footnote marks and text. For affected functions (see `affected.py`), compare the
 unchanged rows using both dump programs on the same inputs from `accuracy.py`. A row is
-stale if the renderings differ on this machine with the same references and comparisons.
+stale if the renderings differ on this machine with the same references and comparisons,
+except for a single rounding step in `same` alone, which can depend on the C++ build.
 
 The references that are not cached in `.cache/refs/` are computed for at most `--budget` seconds;
 the domains left without them are reported as unchecked. (Those of some sections, e.g. the
 spheroidal wave functions, take far longer than the default.) `--jobs` worker processes sample
 and evaluate the inputs, a domain at a time, and compute the references.
 
-Prints a line `docs/accuracy.md:<line>: ...` per stale row and a line per unchecked domain.
-Exits with 1 if a row is stale, else with 3 if a domain is unchecked.
+Prints `docs/accuracy.md:<line>: ...` per stale row, `docs/accuracy.md:<line>: warning: ...`
+per single-step change and `unchecked: ...` per unchecked domain. Exits with 1 for stale rows,
+else 3 for unchecked domains, else 0 (including warnings alone).
 """
 
 import argparse
@@ -28,6 +30,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from pathlib import Path
 from typing import Final
 
@@ -61,6 +64,17 @@ def rows(page: str, unique: bool = True) -> dict[Key, tuple[int, str]]:
                 )
             out[k] = (no, FOOTNOTE.sub("", line))
     return out
+
+
+def same_warning(base: str, head: str) -> str | None:
+    """Warn only if the final percentage alone moves by one displayed unit."""
+    left, _, a = base.removesuffix("</td></tr>").rpartition(">")
+    right, _, b = head.removesuffix("</td></tr>").rpartition(">")
+    if left == right and a.endswith("%") and b.endswith("%"):
+        unit = Decimal(10) ** -accuracy.SAME_DIGITS
+        if abs(Decimal(a[:-1]) - Decimal(b[:-1])) == unit:
+            return f"warning: same changed from {a} to {b}"
+    return None
 
 
 def read_file(rev: str | None, path: str) -> str:
@@ -186,11 +200,17 @@ def main() -> None:
     for exe in exes:
         outs = shared | accuracy.outputs(checked, {"rust": [str(exe), "xsf"]})
         pair.append(rows(accuracy.render(accuracy.results(checked, outs, refs), ver)))
-    stale = [
-        (new[k][0], job.spec.name)
-        for job in checked
-        if pair[0][k := key(job.spec, job.di)][1] != pair[1][k][1]
-    ]
+    stale = []
+    for job in checked:
+        k = key(job.spec, job.di)
+        base, head = pair[0][k][1], pair[1][k][1]
+        no, name = new[k][0], job.spec.name
+        if warning := same_warning(base, head):
+            print(
+                f"{PAGE}:{no}: {warning}, check locally with `just accuracy --only {name}`"
+            )
+        elif base != head:
+            stale.append((no, name))
 
     for no, name in sorted(stale):
         print(

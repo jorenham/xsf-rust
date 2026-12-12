@@ -70,6 +70,7 @@ ROOT: Final = HERE.parent.parent
 CACHE: Final = HERE / ".cache"
 
 REPORT_DPS: Final = 30
+SAME_DIGITS: Final = 1  # decimal places in the percentage
 DBL_MIN: Final = 2.2250738585072014e-308
 DBL_MAX: Final = sys.float_info.max
 SUBNORMAL_STEP: Final = math.ulp(0.0)
@@ -835,10 +836,12 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
                 row += [fmt(s[0], s[2]), fmt(s[1])]
             if r.same is None:
                 row.append(NA)
+            elif r.same == 1:
+                row.append("100%")
             else:
-                row.append(
-                    "100%" if r.same == 1 else f"{math.floor(1000 * r.same) / 10:.1f}%"
-                )
+                scale = 10**SAME_DIGITS
+                pct = math.floor(100 * scale * r.same) / scale
+                row.append(f"{pct:.{SAME_DIGITS}f}%")
             rows.append(row)
         # the second column: xsf, or SciPy or NumPy where xsf lacks the function
         used = {r.second for r in sec}
