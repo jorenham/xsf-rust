@@ -2376,14 +2376,16 @@ fn test_hyppfq_paired_residues() {
 
 #[test]
 fn test_hyppfq_cancelling_cosines() {
-    // Arb at 1200 bits gives 0.154322006938332273 and 5.85505164029727764e-12.
+    // Arb references at 1200 bits.
     xsref::assert_cases(
         hyppfq_at,
         1e-13,
         &[
             ((&[], &[30.0, 7.0], -5e4), 0.154_322_006_938_332_28),
             ((&[30.0], &[50.0, 50.0, 20.0], -1e5), 5.855_051_640_297_277_6e-12),
+            // A nonzero algebraic term at 20.5.
             ((&[30.0], &[50.0, 50.0, 20.5], -1e5), 4.728_779_679_383_94e-12),
+            // Signed overflow at the smallest subnormal lower parameter.
             ((&[], &[30.0, DENORM_MIN], -5e4), f64::NEG_INFINITY),
         ],
     );

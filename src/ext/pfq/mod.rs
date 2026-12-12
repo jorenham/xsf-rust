@@ -567,7 +567,7 @@ fn pfq_entire_with_exp(
     } else {
         asymptotic().or_better(series)
     };
-    // last, as it is the slowest
+    // Try double-double only if neither ordinary estimate passes the accuracy check.
     result.or_better(|| {
         if retry_cos && a.len() <= 1 && b.len() == a.len() + 2 && z < 0.0 {
             asymptotic::retry_cos(a, b, z, &mut retry)
