@@ -883,10 +883,21 @@ pub trait PolyArg<N>: sealed::PointInput {
 // Legendre
 //
 
-/// Whether the second upper parameter n + a + b + 1 terminates the series (DLMF 18.5.7).
-fn jacobi_terminates(n: f64, a: f64, b: f64) -> bool {
+/// Fractional Jacobi value on the real cut, or `None` to evaluate a terminating series.
+fn jacobi_cut(n: f64, a: f64, b: f64) -> Option<f64> {
     // Sum just the fractions so a large integer cannot absorb a tiny n.
-    n + a + b < 0.0 && (Dd::new(n.fract()) + a.fract() + b.fract()).is_integer()
+    let terminates = n + a + b < 0.0 && (Dd::new(n.fract()) + a.fract() + b.fract()).is_integer();
+    let c = a + 1.0;
+    if !terminates {
+        Some(f64::NAN)
+    } else if c.abs() < HYP2F1_EPS && EXACT_N_MINUS_1.contains(&n) && n + b == -c {
+        // Here n + b is exact by Sterbenz's lemma.
+        // Unlike in xsf, evaluate the terminating constant through the endpoint Gamma ratio
+        // (DLMF 18.5.7). xsf uses the binomial times hyp2f1.
+        Some(jacobi_fractional_endpoint(n, a).unwrap_or_else(|| jacobi_binom(n, a)))
+    } else {
+        None
+    }
 }
 
 trait Jacobi: sealed::OrthoPolyArg {
@@ -1127,8 +1138,10 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     #[inline]
     fn eval_jacobi(self, n: f64, a: f64, b: f64) -> Self {
         // Unlike in xsf, return NaN on the real cut unless the series terminates.
-        if self.on_cut(n, -1.0) && !jacobi_terminates(n, a, b) {
-            return Self::from(f64::NAN);
+        if self.on_cut(n, -1.0)
+            && let Some(y) = jacobi_cut(n, a, b)
+        {
+            return Self::from(y);
         }
         // Unlike in xsf, try a lower-parameter Pfaff recurrence for -2 < α < -1.
         let x = self.as_f64().filter(|x| {
@@ -1201,8 +1214,8 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     fn shifted_jacobi<const CHECKED: bool>(self, n: f64, a: f64, b: f64) -> Self {
         // Unlike in xsf, check the Jacobi cut before shifting the argument.
         let on_cut = CHECKED && self.on_cut(n, 0.0);
-        if on_cut && !jacobi_terminates(n, a, b) {
-            return Self::from(f64::NAN);
+        if on_cut && let Some(y) = jacobi_cut(n, a, b) {
+            return Self::from(y);
         }
         // (complex z on the real axis only for fractional degrees: integer ones keep the complex
         // path, whose near-pole checks come after the endpoint)
