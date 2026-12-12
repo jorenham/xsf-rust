@@ -637,7 +637,10 @@ fn hyp2f2_estimate(a1: f64, a2: f64, b1: f64, b2: f64, z: f64) -> Option<Estimat
                     pfq_entire(&[a0], &[b0], z, series_first)
                 }
             },
-            None => pfq_entire(&a, &b, z, series_first),
+            None => pfq_entire(&a, &b, z, series_first).or_better(|| {
+                (z > 0.0 && first_zero(&a).is_infinite()).then_some(())?;
+                fixed_endpoint::estimate(&descending(a), &descending(b), z)
+            }),
         }
     }
 }
