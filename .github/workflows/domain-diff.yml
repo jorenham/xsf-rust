@@ -182,5 +182,5 @@ jobs:
             --jq '.jobs[] | select(.name | startswith("Timing shard ")) | "\(.conclusion) \(.name)"')
           echo "$shards"
           total=$(head -1 <<< "$shards" | sed 's|.*/||')
-          [ "$(grep -cx "success Timing shard [0-9]*/$total" <<< "$shards")" = "$total" ]
-          [ "$(wc -l <<< "$shards")" = "$total" ]
+          [[ $total =~ ^[1-9][0-9]*$ ]]
+          [ "$(sort <<< "$shards")" = "$(seq -f "success Timing shard %g/$total" "$total" | sort)" ]
