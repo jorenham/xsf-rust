@@ -24,7 +24,7 @@ use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_sum,
 };
-use crate::xsf::cephes::rgamma;
+use crate::xsf::cephes::{LGAM_STIRLING_MIN, rgamma};
 use crate::xsf::cexpm1;
 use crate::xsf::complex::Num;
 use crate::xsf::phase::{Quadrant, reduce_radians_dd};
@@ -2842,19 +2842,30 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
     let bound = |v| remainder_bound(r, b, a * q.hi, c64(v, 0.0), z);
     let remainder = bound(x)?;
 
+    // Unlike in xsf, allow initial growth in DLMF 13.7.2 for long Kummer sums (above sqrt(MAX)
+    // before scaling). Keep -a within the term budget and both log-gammas in Stirling. For
+    // -a <= k < 64 the ratios are below 1/3 and nu sigma <= 1/sqrt(7), favoring rapid decay.
+    let growing = a < 0.0
+        && -a < f64::from(HYP1F1_ASYMPTOTIC_MAX_TERMS)
+        && b >= LGAM_STIRLING_MIN
+        && z > MAXLOG / 2.0
+        && err_gb <= HYP1F1_ASYMPTOTIC_TOL
+        && z >= 3.0 * r
+        && a * (-q + 1.0).hi / z > 1.0;
+
     // The terms, each with at most 7 roundings per step (`fc` is within `u (1 + 3u)`, as the
     // double-double plus binary64 sum errs by at most `2u^2` relative to its result), so that
     // `|t_k| <= |t^_k| / (1 - gamma_7k)`, and the error bound `err_s` of their sum `s`.
     let gamma_7 = |k: u32| 7.0 * f64::from(k) * U / (1.0 - 7.0 * f64::from(k) * U);
     let (mut t, mut tail, mut err_s) = (1.0_f64, 0.0_f64, 0.0);
-    let (s, err_r) = 'series: {
+    let (s, err_r, terms) = 'series: {
         for n in 1..=HYP1F1_ASYMPTOTIC_MAX_TERMS {
             let k = f64::from(n - 1);
             let (fa, fc) = (a + k, (-q + (k + 1.0)).hi);
             let t_n = t * (fa * fc / ((k + 1.0) * z));
             // the series ends at an exact zero, but an underflow loses the relative error bound
             let underflow = t_n.abs() < f64::MIN_POSITIVE && (t_n != 0.0 || fa != 0.0 && fc != 0.0);
-            if (underflow && n != 1) || t_n.abs() > t.abs() {
+            if (underflow && n != 1) || (!growing && t_n.abs() > t.abs()) {
                 break 'series None;
             }
             let g = gamma_7(n);
@@ -2864,7 +2875,7 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
             let err_r = remainder(f64::from(n)) * omitted / (1.0 - g);
             // (leaving most of the tolerance to the roundings)
             if err_r <= HYP1F1_ASYMPTOTIC_TOL * s.abs() / 8.0 {
-                break 'series Some((s, err_r));
+                break 'series Some((s, err_r, n));
             }
             tail += t_n;
             err_s += g / (1.0 - g) * t_n.abs() + U * tail.abs();
@@ -2879,9 +2890,21 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
     let l = ln_gb - ln_gq - ln_z * a;
     let err_l =
         err_gb + err_gq + 4.0 * U * U * (ln_gb.hi.abs() + ln_gq.hi.abs() + l.hi.abs() + 1.0);
-    let (hg, err_y) = Scaled::new(sign_b * sign_q * s, 0, err_l)?
-        .with_l(l)
-        .to_f64();
+    let (hg, err_y) = if growing {
+        // Unlike in xsf, replay the sum by Horner in double-double to avoid amplifying
+        // roundoff in the first terms. The binary64 roundoff bound covers this replay too.
+        let inv_z = Dd::ONE / z;
+        let sum = (1..terms).rev().fold(Dd::ONE, |s, n| {
+            let n = f64::from(n);
+            let inv = div_dd_one_correction::<true>(inv_z, Dd::new(n));
+            Dd::ONE + (Dd::new(a) + (n - 1.0)) * (-q + n) * inv * s
+        });
+        (exp_rounded_times(l, sum), err_l + U)
+    } else {
+        Scaled::new(sign_b * sign_q * s, 0, err_l)?
+            .with_l(l)
+            .to_f64()
+    };
     if !(hg.is_finite() && hg.abs() >= f64::MIN_POSITIVE && err_y <= 1e-10) {
         return None;
     }
