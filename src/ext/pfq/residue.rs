@@ -226,8 +226,9 @@ impl Residues {
             } else {
                 (value, bound, scale * err + Dd::EPSILON * bound)
             };
-            // In DLMF 16.8.8, t can underflow before the geometric tail bound applies. As in
-            // pfq_terms_of, follow a bound through any regrowth and charge it to the error.
+            // The weight can underflow before the geometric tail bound applies. Track a clamped
+            // majorant through regrowth and charge omitted residues to the error. The emitted
+            // bounds can then jump, but the tail ratio still holds from the current majorant.
             let mut bound_underflow = |t: Dd| {
                 if continuation && t.hi.abs() < Dd::MIN_POSITIVE {
                     bound_only = true;
