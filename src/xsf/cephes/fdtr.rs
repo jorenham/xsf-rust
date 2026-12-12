@@ -262,7 +262,7 @@ fn fdtr_betainc(p: f64, q: f64, x: f64, y: f64, lambda: Option<f64>) -> f64 {
     if q < q0 && y > 0.0 {
         q / q0 * ((p + q0) / (p + q)) * betainc_xy(0.5 * p, 0.5 * q0, x, y)
     } else {
-        betainc_xy_lambda(0.5 * p, 0.5 * q, x, y, lambda)
+        betainc_xy_lambda(0.5 * p, 0.5 * q, x, y, lambda, false)
     }
 }
 
