@@ -1573,6 +1573,13 @@ Intervals at or above 2x: 68, at or below 0.5x: 157.
 | `fermi_dirac_integral` | j ∈ [−5, 10]<br>x ∈ [−50, 50] | 128 | 7,570 |
 | `fermi_dirac_integral` | j ∈ [−5, 10]<br>x ∈ ±⁠[10⁻⁸, 10³⁰] (log) | 128 | 991 |
 
+## Bernoulli and Euler numbers and polynomials
+
+| function | domain | inputs | xsf-rust (ns) | xsf (ns) | ratio | ± |
+| --- | --- | ---: | ---: | ---: | ---: | :--- |
+| `bernoulli` | n ∈ {0, …, 499} | 128 | **186** | 274 | 0.679x | 0.007 |
+| `euler` | n ∈ {0, …, 499} | 128 | **19,800** | 20,400 | 0.971x | 0.001 |
+
 ## Zeta functions
 
 | function | domain | inputs | xsf-rust (ns) | xsf (ns) | ratio | ± |
@@ -1680,8 +1687,6 @@ Intervals at or above 2x: 68, at or below 0.5x: 157.
 | `log1mexp` | x ∈ −⁠[10⁻³⁰⁰, 10³⁰⁰] (log) | 128 | **18.3** | 19.3 | 0.949x | 0.002 |
 | `log1mexp#f32` | x ∈ [−20, 0] | 128 | 56.8 | **17.0** | ❗3.34x | 0.01 |
 | `log1mexp#f32` | x ∈ −⁠[1.401e-45, 3.403e38] (log) | 134 | 20.8 | **20.0** | 1.04x | 0.01 |
-| `bernoulli` | n ∈ {0, …, 499} | 128 | **186** | 274 | 0.679x | 0.007 |
-| `euler` | n ∈ {0, …, 499} | 128 | **19,800** | 20,400 | 0.971x | 0.001 |
 
 ## Convenience functions
 
