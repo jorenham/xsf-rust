@@ -1,6 +1,7 @@
 mod ansari;
 mod appell;
 mod assoc_jacobi;
+mod barnes_g;
 mod clausen;
 mod cvm_2samp;
 mod hahn;

@@ -206,6 +206,8 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         // gamma and related
         ("gamma", &[x]) => xsf::gamma(x),
         ("gammaln", &[x]) => xsf::gammaln(x),
+        ("barnes_g", &[x]) => xsf::barnes_g(x),
+        ("log_barnes_g", &[x]) => xsf::log_barnes_g(x),
         ("rgamma", &[x]) => xsf::rgamma(x),
         ("digamma", &[x]) => xsf::digamma(x),
         ("ln_sub_digamma", &[x]) => xsf::ln_sub_digamma(x),

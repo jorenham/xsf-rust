@@ -8225,6 +8225,26 @@ add(
     cpp=False,
     note="arb",
 )
+add(
+    "barnes_g",
+    "x",
+    lambda x: _arb("barnes_g", x),
+    D(U(-20, 20), n=2000),
+    D(LU(1e-3, 100), n=2000),
+    D(LU(1e-3, 100, -1), n=2000),
+    cpp=False,
+    note="arb",
+)
+add(
+    "log_barnes_g",
+    "x",
+    lambda x: _arb("log_barnes_g", x),
+    D(U(-20, 20), n=2000),
+    D(LU(1e-3, 1e300), n=2000),
+    D(LU(1e-3, 100, -1), n=2000),
+    cpp=False,
+    note="arb zeros",
+)
 
 section("Error function and Fresnel integrals")
 add("erf", "x", r_erf, D(U(-6, 6)), D(LU(1e-300, 10, 0)))
@@ -10512,6 +10532,8 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "pow_falling_ln": _arb_pow_falling_ln,
     "eval_zernike_radial": _arb_zernike_radial,
     "gamma": lambda x: x.gamma(),
+    "barnes_g": lambda x: flint.acb(x).barnes_g().real,
+    "log_barnes_g": lambda x: flint.acb(x).log_barnes_g().real,
     "rgamma": lambda x: x.rgamma(),
     "digamma": lambda x: x.digamma(),
     "ln_sub_digamma": _arb_ln_sub_digamma,

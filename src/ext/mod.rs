@@ -4,6 +4,7 @@
 mod ansari;
 mod appell;
 mod assoc_jacobi;
+mod barnes_g;
 mod clausen;
 mod cvm_2samp;
 pub(crate) mod fixed;
@@ -32,6 +33,7 @@ pub(crate) mod tridiag;
 pub use ansari::{ansari, ansaric};
 pub use appell::appell_f1;
 pub use assoc_jacobi::eval_assoc_jacobi;
+pub use barnes_g::{barnes_g, log_barnes_g};
 pub use clausen::clausen;
 pub use cvm_2samp::{cdf_cvm_2samp, sf_cvm_2samp};
 pub use hahn::eval_hahn;

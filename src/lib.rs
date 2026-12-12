@@ -252,6 +252,8 @@
 //! | [`gammaln`]        | Log-gamma function, $\ln\abs{\Gamma(z)}$                          |
 //! | [`loggamma`]       | Principal branch of $\ln \Gamma(z)$                               |
 //! | [`gammasgn`]       | Sign of [`gamma`], $\sgn(\Gamma(z))$                              |
+//! | [`barnes_g`]       | Barnes G-function, $G(x)$                                         |
+//! | [`log_barnes_g`]   | Logarithm of the absolute Barnes G-function, $\ln\abs{G(x)}$      |
 //! | [`beta`]           | Beta function, $\B(a,b) = {\Gamma(a)\Gamma(b) \over \Gamma(a+b)}$ |
 //! | [`betaln`]         | Log-Beta function, $\ln\abs{\B(a,b)}$                             |
 //! | [`multibetaln`]    | Log of the multivariate Beta function                             |
