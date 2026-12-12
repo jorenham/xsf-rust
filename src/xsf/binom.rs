@@ -27,7 +27,7 @@ const BINOM_ASYMP_MAX: f64 = f64::MAX * (1.0 - 16.0 * f64::EPSILON);
 ///
 /// $$
 /// \begin{align*}
-/// \binom{n}{k}
+/// {n \choose k}
 /// &= {\Gamma(n+1) \over \Gamma(k+1) \\ \Gamma(n-k+1) } \\\\
 /// &= {1 \over (n+1) \\ \Beta(k+1,\\, n-k+1)}
 /// \end{align*}
@@ -37,7 +37,7 @@ const BINOM_ASYMP_MAX: f64 = f64::MAX * (1.0 - 16.0 * f64::EPSILON);
 /// ([`beta`](crate::beta)).
 ///
 /// For a negative integer $n$ and an integer $k \ge 0$, this is the polynomial
-/// $n (n - 1) \cdots (n - k + 1) / k! = (-1)^k \binom{k - n - 1}{k}$ ([DLMF 1.2.6]). For a
+/// $n (n - 1) \cdots (n - k + 1) / k! = (-1)^k {k - n - 1 \choose k}$ ([DLMF 1.2.6]). For a
 /// negative integer $n$ and any other $k$, the result is NaN.
 ///
 /// Corresponds to [`scipy.special.binom`][binom], which is NaN for every negative integer $n$.
@@ -59,7 +59,7 @@ pub fn binom(n: f64, k: f64) -> f64 {
     xsf_binom(n, k)
 }
 
-/// Logarithm of the absolute value of [`binom`], $\ln\abs{\binom n k}$
+/// Logarithm of the absolute value of [`binom`], $\ln\abs{n \choose k}$
 ///
 /// # See also
 /// - [`binom`]: Binomial coefficient
