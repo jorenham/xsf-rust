@@ -179,7 +179,8 @@ impl Residues {
         }
     }
 
-    /// Scale the binary64 normal floor to the double-double normal floor.
+    /// Let paired weights decay to the binary64 normal floor before reaching the double-double
+    /// cutoff.
     pub(super) const SCALE: f64 = Dd::MIN_POSITIVE / f64::MIN_POSITIVE;
 
     /// Simple and double residues of a pair in DLMF 16.8.8, with the linear coefficient of
