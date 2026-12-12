@@ -194,16 +194,15 @@ fn positive_real_axis(v: f64, z: Complex<f64>) -> Option<f64> {
     (z.im == 0.0 && in_range && v.abs() <= AMOS_MAX_ORDER).then_some(x)
 }
 
-/// Real J and Y for oscillatory arguments and the turning region of AMOS's uniform expansion.
+/// Real (J_v(x), Y_v(x)) where the oscillatory or turning-point expansion applies.
 // Unlike in xsf, use the real expansions with a double-double phase on the axes.
 #[inline]
 fn oscillatory_jy(v: f64, x: f64) -> Option<(f64, f64)> {
     let order = v.abs();
     let largest = order.max(x);
-    // In this region binu uses the uniform expansion for 2x < v^2 above fnul.
-    // Include one turning-point width below the order (DLMF 10.19.8) for adjacent orders.
+    // Approximate binu's uniform dispatch for 2x < v^2 above fnul. Include one turning-point width
+    // below the order (DLMF 10.19.8) for adjacent orders.
     if x + x < v * v
-        && x > 0.0
         && largest > amos::MACH.4
         && largest <= AMOS_MAX_ORDER
         && (order - x).powi(3) <= order
@@ -1602,8 +1601,8 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
             (re, im)
         }));
     }
-    // Unlike in xsf, avoid unk2 on the real axis (DLMF 10.4.3, 10.11.5). Include the adjacent
-    // order below fnul for the first derivative (DLMF 10.6.1).
+    // Unlike in xsf, avoid unk2 on the real axis (DLMF 10.4.3, 10.11.5). Include the adjacent order
+    // below fnul for the first derivative (DLMF 10.6.1).
     if kode == 1
         && z.is_real()
         && v + 1.0 > amos::MACH.4
