@@ -530,6 +530,7 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("hyp1f1", &[a, b, x]) => xsf::hyp1f1(a, b, x),
         ("hypu", &[a, b, x]) => xsf::hypu(a, b, x),
         ("hyp2f1", &[a, b, c, x]) => xsf::hyp2f1(a, b, c, x),
+        ("appell_f1", &[a, b1, b2, c, x, y]) => xsf::appell_f1(a, b1, b2, c, x, y).unwrap_or(f64::NAN),
         ("hyp3f2", &[a1, a2, a3, b1, b2, z]) => xsf::hyp3f2(a1, a2, a3, b1, b2, z),
         ("hyp2f2", &[a1, a2, b1, b2, z]) => xsf::hyp2f2(a1, a2, b1, b2, z),
         ("hyp1f2", &[a, b1, b2, z]) => xsf::hyp1f2(a, b1, b2, z),
