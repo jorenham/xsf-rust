@@ -10,7 +10,7 @@ use crate::ext::polylog_exp;
 ///        = \mathrm{Li}_{j+1}(e^x),
 /// $$
 ///
-/// where $\mathrm{Li}_s$ is the polylogarithm.
+/// where $\mathrm{Li}_s$ is the [polylogarithm](crate::polylog).
 ///
 /// - For $x < 0$, the polylogarithm gives the continuation to $j \le -1$.
 /// - At $x = -\infty$ the result is $0$. At $x = 0$ and $j > 0$ it is $\zeta(j+1)$.
