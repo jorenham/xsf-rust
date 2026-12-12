@@ -2167,7 +2167,27 @@ fn test_hyppfq_bessel_product() {
         ],
     );
 
-    assert_eq!(hyppfq([47.5, 48.0], [47.0, 49.0, 95.0_f64.next_up()], z), None);
+    // One ulp off the product identity, the fixed-point series rounds to the Arb reference.
+    xsref::assert_cases(
+        hyppfq_at,
+        0.0,
+        &[((&[47.5, 48.0], &[47.0, 49.0, 95.0_f64.next_up()], z), 2.238_751_067_328_892_2e-10)],
+    );
+}
+
+#[test]
+fn test_hyppfq_2f3_fixed() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        hyppfq_at,
+        0.0,
+        &[
+            ((&[-91.7, 61.7], &[15.2, 11.9, 60.5], 46900.0), 1.576_859_023_792_787_2e99),
+            ((&[12.0, 9.0], &[-49.3, 32.6, 33.7], -2725.0), -28_399.717_261_866_29),
+            ((&[0.1, 1.75], &[1e-308, 3.5, 5.25], -50.0), -7.919_634_841_598_858e306),
+            ((&[500.0, 500.5], &[501.0, 503.0, 502.0], -1e5), -3.282_613_935_723_769e-117),
+        ],
+    );
 }
 
 #[test]

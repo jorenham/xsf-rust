@@ -1,5 +1,5 @@
 //! Enclose a cancelling series when double-double precision is exhausted.
-use core::iter::{once, zip};
+use core::iter::zip;
 
 use num_bigint::{BigInt, Sign};
 use num_traits::{One, Signed};
@@ -82,7 +82,7 @@ fn tail_model(a: &[BigInt], b: &[BigInt]) -> Option<impl Fn(u32, i32) -> Option<
     })
 }
 
-/// Fixed-point series for p = q + 1 at -1 < z <= 1 or p = q. Sort descending off unity.
+/// Fixed-point series for p = q + 1 at -1 < z <= 1 or p <= q. Sort descending off unity.
 #[cold]
 pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     // Charge ratio construction and term steps across all grids. The ratio degree
@@ -95,20 +95,28 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let (u, v, shift) = pair(z, 1.0);
     let mut product_bits = shift as u64;
     let (mut num, mut den) = (vec![u], vec![v]);
-    for (&x, y) in zip(a, b.iter().copied().chain(once(1.0))) {
-        let (x, y, e) = pair(x, y);
+    let entire = a.len() <= b.len();
+    let lower = b.iter().copied().chain((!entire).then_some(1.0));
+    for (i, y) in lower.enumerate() {
+        let (x, y, e) = pair(a.get(i).copied().unwrap_or(1.0), y);
         let d = BigInt::one() << e;
         // Each coefficient fits within the product of the linear factors' one-norms.
         product_bits += x.bits().max(y.bits()).max(d.bits()) + 1;
-        remaining = remaining.checked_sub(product_bits * num.len() as u64)?;
-        mul_linear(&mut num, &x, &d);
+        remaining = remaining.checked_sub(product_bits * den.len() as u64)?;
+        if i < a.len() {
+            mul_linear(&mut num, &x, &d);
+        } else {
+            // An unpaired b_j + k contributes only its dyadic scale to A(k) (DLMF 16.2.1).
+            for c in &mut num {
+                *c <<= e;
+            }
+        }
         mul_linear(&mut den, &y, &d);
     }
-    let entire = a.len() == b.len();
     let ratio = |n: u32| {
         let rho = pfq_ratio_bound(a, b, z, f64::from(n));
         if entire {
-            // Require at least one bit of decay per term for the shorter p = q budget.
+            // Require at least one bit of decay per term for the shorter entire-series budget.
             (rho <= 0.5).then_some(0.5)
         } else {
             (rho < 1.0).then_some(rho)
@@ -141,7 +149,7 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
                 Some((BigInt::ZERO, one))
             } else {
                 let (r, d, _) = pair(rho, 1.0);
-                // Round up on the grid, exactly 2 for the 2F2 bound.
+                // Round up on the grid, exactly 2 for the entire-series bound.
                 Some((one, ((&d << bits) - 1) / (d - r) + 1))
             }
         }
