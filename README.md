@@ -6,6 +6,7 @@
 
 - docs (release): [docs.rs/xsf](https://docs.rs/xsf/)
 - docs (dev): [jorenham.github.io/xsf-rust](https://jorenham.github.io/xsf-rust/xsf/)
+- function overview (dev): [jorenham.github.io/xsf-rust/overview](https://jorenham.github.io/xsf-rust/overview/)
 - crate: [crates.io/crates/xsf](https://crates.io/crates/xsf)
 - xsf (C++): [scipy/xsf](https://github.com/scipy/xsf/)
 

@@ -1,0 +1,316 @@
+"""Build the function overview after cargo doc --no-deps --all-features."""
+
+import argparse
+import math
+import os
+import re
+import statistics
+import tomllib
+from collections import defaultdict
+from collections.abc import Iterator
+from html import unescape
+from pathlib import Path
+from typing import NamedTuple, Never
+
+from jinja2 import StrictUndefined, Template
+
+from check_functions import INDEX, TABLE
+
+ACCURACY = Path("docs/accuracy.md")
+PERFORMANCE = Path("docs/performance.md")
+TEMPLATE = Template(
+    Path(__file__).with_suffix(".jinja").read_text(),
+    autoescape=True,
+    trim_blocks=True,
+    lstrip_blocks=True,
+    undefined=StrictUndefined,
+)
+OUTPUT = INDEX.parents[1] / "overview/index.html"
+BAD = 1e-6
+SLOW = 2
+FAST = 1 / SLOW
+NAME = r"(\w+)((?:\[\d+\]|\.\d+)?)"
+COUNT = r"\d{1,3}(?:,\d{3})*"
+MARK = r"[*†‡§‖¶]+"
+NUMBER = r"\d+(?:\.\d*)?(?:e[+-]\d+)?"
+ITEM = r"((?:#\[[^\]]*\]\s*)+)pub fn (\w+)"
+
+
+class Source:
+    """Consume every nonblank table line, retaining its location for diagnostics."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.lines = path.read_text().splitlines()
+        self.rows = ((i, s) for i, s in enumerate(self.lines, 1) if s)
+        self.advance()
+
+    def advance(self) -> None:
+        self.number, self.line = next(self.rows, (len(self.lines) + 1, ""))
+
+    def fail(self, reason: str) -> Never:
+        raise ValueError(f"{self.path}:{self.number}: {reason}: {self.line[:100]}")
+
+    def take(self, pattern: str) -> tuple[str, ...]:
+        if not (match := re.fullmatch(pattern, self.line)):
+            self.fail("unexpected format")
+        self.advance()
+        return match.groups("")
+
+    def tables(self) -> Iterator[int]:
+        self.take("# .+")
+        while self.line and not self.line.startswith(("#", "|", "<")):
+            self.advance()
+        end = ("## Not covered", "## Method")
+        if self.line in end:
+            self.fail("no tables")
+        while self.line not in end:
+            self.take("###? .+")
+            if not self.line.startswith("### "):
+                yield self.number
+
+
+def functions(path: Path) -> dict[str, list[tuple[str, str]]]:
+    src = Source(path)
+    while src.line and "|" not in src.line:
+        src.advance()
+    # The optional third column names the SciPy backend.
+    src.take(r"\| +SciPy +\| +`\w+` +\|(?: +SciPy backend +\|)?")
+    src.take(r"\| +-+ +\| +-+ +\|(?: +-+ +\|)?")
+    result: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    while src.line:
+        scipy, url, names = src.take(
+            r"\| +(?:\[`([\w.]+)`\]\((https://[^ )]+)\))? *\| +"
+            r"(`\w+!?`(?:, `\w+!?`)*)? *\|(?:[^|]*\|)?"
+        )
+        for name in re.findall(r"`(\w+)`", names):  # omit macros
+            links = result[name]
+            if scipy:
+                links.append((url, scipy))
+    return result
+
+
+def rustdoc(path: Path) -> dict[str, str]:
+    text = path.read_text()
+    items = re.search(r'<h2 id="functions"[^>]*>.*?</h2><dl class="item-table">', text)
+    if not items:
+        raise ValueError(f"{path}:1: missing rustdoc functions")
+    pos = items.end()
+    result: dict[str, str] = {}
+    entry = re.compile(
+        r'<dt><a class="fn" href="fn\.(\w+)\.html"[^>]*>[^<]*(?:<wbr>[^<]*)*</a>'
+        r"</dt><dd>((?:(?!</?dt>).)+?)</dd>",
+        re.DOTALL,
+    )
+    while not text.startswith("</dl>", pos):
+        if not (item := entry.match(text, pos)):
+            line = text.count("\n", 0, pos) + 1
+            raise ValueError(f"{path}:{line}: unexpected rustdoc entry")
+        name, summary = item.groups()
+        plain = unescape(re.sub("<[^>]+>", "", summary))
+        result[name] = " ".join(plain.split())
+        pos = item.end()
+    return result
+
+
+def aliases(root: Path) -> dict[str, str]:
+    """Map each `#[doc(alias)]` name under root that names one function to it."""
+    targets: dict[str, set[str]] = defaultdict(set)
+    for path in root.rglob("*.rs"):
+        for attributes, name in re.findall(ITEM, path.read_text()):
+            for alias in re.findall(r'alias = "(\w+)"', attributes):
+                targets[alias].add(name)
+    return {alias: names.pop() for alias, names in targets.items() if len(names) == 1}
+
+
+class Row(NamedTuple):
+    label: str
+    domain: str
+    cells: list[str]
+    values: list[float | None]
+
+    def formatted(self) -> Iterator[tuple[str, bool]]:
+        for cell in self.cells:
+            bold = cell.startswith("**") or "<b>" in cell
+            yield re.sub("<[^>]+>", "", cell).strip("*"), bold
+
+
+def error_value(cell: str) -> float | None:
+    text = re.sub("<[^>]+>|❗|—", "", cell)
+    return math.inf if "∞" in text else float(text) if text else None
+
+
+def accuracy(src: Source) -> dict[str, list[Row]]:
+    result: dict[str, list[Row]] = defaultdict(list)
+    for start in src.tables():
+        src.take("<table>")
+        src.take("<thead>")
+        refs, std = src.take(
+            '<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th>'
+            '<th rowspan="2">N</th><th colspan="2">xsf-rust</th>'
+            '<th colspan="2">((?:xsf|SciPy|NumPy)(?: / (?:SciPy|NumPy))*)</th>'
+            '(<th colspan="2">std</th>)?<th rowspan="2">same</th></tr>'
+        )
+        src.take("<tr>" + "<th>peak</th><th>gmean</th>" * (3 if std else 2) + "</tr>")
+        src.take("</thead>")
+        src.take("<tbody>")
+        td = '</td><td align="right" nowrap>'
+        samp = rf"<samp>(?:{NUMBER}|∞\s\(\d+\))</samp>"
+        err = rf"❗?(?:{samp}|<b>{samp}</b>)"
+        # Some f32 rows omit the empty std pair.
+        pair = (td + f"(?:{err})?") * 2 if std else ""
+        pattern = (
+            rf"<tr><td><code>{NAME}</code>( \(f32\))?(?:<sup>({MARK})</sup>)?"
+            rf"</td><td>((?:[^<]|<br>|<\s)+){td}({COUNT})"
+            rf"{td}({err}){td}({err})?{td}({err}|—){td}({err}|—)?"
+        )
+        end = td + r"(—|100%|\d{1,2}\.\d+%)</td></tr>"
+        rows: list[tuple[int, tuple[str, ...]]] = []
+        while not rows or src.line != "</tbody>":
+            extra = f"(?:{pair})?" if std and " (f32)" in src.line else pair
+            rows.append((src.number, src.take(pattern + extra + end)))
+        src.take("</tbody>")
+        src.take("</table>")
+        notes: dict[str, str] = {}
+        symbols: set[str] = set()
+        while src.line.startswith("<sup>"):
+            mark, note = src.take(rf"<sup>({MARK})</sup> (.+)")
+            symbols.update(mark)
+            if m := re.match(r"The second column is (SciPy|NumPy)[.,]", note):
+                notes[mark] = m[1]
+        if set(refs.split(" / ")) - {"xsf"} != set(notes.values()):
+            raise ValueError(
+                f"{src.path}:{start}: comparison footnotes disagree with header"
+            )
+        for line, fields in rows:
+            name, suffix, precision, marks, domain, n, *errors, same = fields
+            ref = next((v for k, v in notes.items() if marks.endswith(k)), "xsf")
+            if errors[2] == "—":
+                ref = "—"
+            if set(marks) - symbols or (ref != "—" and ref not in refs):
+                raise ValueError(f"{src.path}:{line}: inconsistent footnotes")
+            label = name + suffix + precision
+            values = [error_value(cell) for cell in errors]
+            cells = [n, *errors[:2], ref, *errors[2:], same]
+            result[name].append(Row(label, unescape(domain), cells, values))
+    return result
+
+
+def performance(src: Source) -> dict[str, list[Row]]:
+    result: dict[str, list[Row]] = defaultdict(list)
+    for _ in src.tables():
+        (column,) = src.take(
+            r"\| function \| domain \| inputs \| xsf-rust \(ns\) \|"
+            r"(?: (xsf|scipy) \(ns\) \| ratio \| ± \|)?"
+        )
+        src.take(
+            r"\| --- \| --- \| ---: \| ---: \|"
+            + (r" ---: \| ---: \| :--- \|" if column else "")
+        )
+        decimal = rf"{COUNT}(?:\.\d+)?"
+        ns = rf"(—|{decimal}|\*\*{decimal}\*\*)"
+        pattern = rf"\| `{NAME}(#\w+)?` \| ((?:[^|\\]|\\\|)+) \| ({COUNT}) \| {ns} \|"
+        if column:
+            pattern += rf" {ns}(‡?) \| (?:— \| —|([⚡❗]?{NUMBER}x) \| ({NUMBER})) \|"
+        while True:
+            name, suffix, spec, domain, inputs, rust, *rest = src.take(pattern)
+            time, mark, ratio, radius = rest or ["—", "", "", ""]
+            ref = "SciPy/NumPy" if column == "scipy" or mark else "xsf"
+            value = float(ratio.lstrip("⚡❗")[:-1]) if ratio else None
+            domain = unescape(domain.replace(r"\|", "|"))
+            if time == "—":
+                ref = "—"
+            cells = [inputs, rust, ref, time, ratio or "—", radius or "—"]
+            result[name].append(Row(name + suffix + spec, domain, cells, [value]))
+            if src.line.startswith("#"):
+                break
+    return result
+
+
+def aggregate(rows: list[Row], index: int, *, peak: bool = False) -> float | None:
+    values = [v for r in rows if (v := r.values[index]) is not None]
+    if not values:
+        return None
+    if peak:
+        return max(values)
+    return 0 if 0 in values else statistics.geometric_mean(values)
+
+
+def metrics(errors: list[Row], times: list[Row]) -> Iterator[tuple[str, str]]:
+    for i in range(4):
+        value = aggregate(errors, i, peak=i % 2 == 0)
+        if value is None:
+            yield "", ""
+        elif math.isinf(value):
+            yield "Infinity", "❗∞"
+        else:
+            yield str(value), ("❗" if value >= BAD else "") + f"{value:.2g}"
+    ratio = aggregate(times, 0)
+    if ratio is None:
+        yield "", ""
+    else:
+        mark = "❗" if ratio >= SLOW else "⚡" if ratio <= FAST else ""
+        yield str(ratio), f"{mark}{ratio:.3g}x"
+
+
+def versions(src: Source, *names: str) -> tuple[str, str, str]:
+    intro, _, method = "\n".join(src.lines).partition("## Method")
+    intro = intro.partition("\n## ")[0]
+    commit = re.search(r"commit \[`([a-f0-9]+)`\]\((https://[^)]+)\)", intro)
+    if not commit:
+        raise ValueError(f"{src.path}:1: missing xsf commit in introduction")
+    parts: list[str] = []
+    for name in names:
+        pattern = rf"{name} `?(\d+\.\d+\.\d+[\w-]*)"
+        if not (version := re.search(pattern, intro) or re.search(pattern, method)):
+            raise ValueError(f"{src.path}:1: missing {name} version")
+        parts.append(f"{name} {version[1]}")
+    return commit[2], commit[1], " · ".join(parts)
+
+
+def build(output: Path) -> None:
+    public = rustdoc(INDEX)
+    scipy = functions(TABLE)
+    if not public or public.keys() != scipy.keys():
+        raise ValueError(f"{TABLE}:1: rustdoc mismatch: {public.keys() ^ scipy.keys()}")
+    acc, perf = Source(ACCURACY), Source(PERFORMANCE)
+    errors, times = accuracy(acc), performance(perf)
+    alias = aliases(Path("src"))
+    for src, data in ((acc, errors), (perf, times)):
+        for key in data.keys() - public.keys():
+            if alias.get(key) in public:
+                data[alias[key]] += data.pop(key)
+        matched = data.keys() & public.keys()
+        missing = sorted(data.keys() - public.keys())
+        print(f"{src.path}: {len(matched)} functions, unmatched {missing}")
+    doc = os.path.relpath(INDEX.parent, output.parent)
+    repo = tomllib.loads(Path("Cargo.toml").read_text())["package"]["repository"]
+    page = TEMPLATE.render(
+        docs=doc,
+        katex=Path("katex.html").read_text(),
+        reports=repo + "/blob/HEAD/docs",
+        versions={
+            "Accuracy": versions(acc, "xsf-rust", "SciPy", "NumPy", "mpmath"),
+            "Timing": versions(perf, "SciPy", "NumPy"),
+        },
+        bad=f"{BAD:g}",
+        fast=FAST,
+        slow=SLOW,
+        public=sorted(public.items()),
+        scipy=scipy,
+        errors=errors,
+        times=times,
+        metrics=metrics,
+    )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(page)
+    print(f"{output}: {len(public)} functions, {output.stat().st_size:,} bytes")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", nargs="?", type=Path, default=OUTPUT)
+    try:
+        build(parser.parse_args().output)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
