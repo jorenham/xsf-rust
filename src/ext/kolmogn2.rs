@@ -2,7 +2,7 @@ use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI};
 
 use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_PI, SQRT_TAU, gcd, mul_exp, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
-use crate::{binomln, comb, kolmogc, kolmogorov, pow_rising, sinpi};
+use crate::{binomln, comb, kolmogc, kolmogorov, nchypergeom_fisher_sf, pow_rising, sinpi};
 
 /// Hard limit on hypergeometric terms and state setup in one rank pass.
 const RANK_KERNEL_WORK_LIMIT: i64 = 1 << 19;
@@ -22,8 +22,10 @@ const REFLECTION_RATE_CORRECTION: f64 = 1.0 / 4.0;
 const CDF_OVERLAP_START: f64 = pow2(-7);
 /// Join the two upper-tail estimates inside z=2 to 3.
 const SURVIVAL_OVERLAP_START: f64 = pow2(-16);
-/// Hard limit on diagonal setup and band updates in one pass.
+/// Work budget for the diagonal pass through the CDF/SF switch.
 const DIAGONAL_WORK_LIMIT: i64 = 3 << 20;
+/// At four times the switch width, the leading SF is 2*exp(-16) < SURVIVAL_OVERLAP_START.
+const UPPER_DIAGONAL_WORK_LIMIT: i64 = 4 * DIAGONAL_WORK_LIMIT;
 /// Largest power-of-two budget below 13.5 ms at the measured 1.24 ns per cell.
 const LOWER_DIAGONAL_WORK_LIMIT: i64 = 1 << 23;
 /// The narrow-band setup takes 13 ns, about ten cell updates per diagonal.
@@ -117,6 +119,11 @@ fn empirical_distance_tail(m: i32, n: i32, x: f64, sf: bool) -> f64 {
     let first_tail = || {
         // The count at each rank is forced except for one tie per period when a+b is even.
         let ties = if (a + b) % 2 == 0 { g } else { 0 };
+        // Choosing one rank from each of n disjoint pairs gives at least 2^n paths.
+        // Skip the binomial when the first CDF is below half a subnormal.
+        if n - ties > i64::from(-MIN_SUBNORMAL_EXP) {
+            return f64::from(sf);
+        }
         let log_cdf = ties as f64 * LN_2 - binomln(total as f64, n as f64);
         if sf { -log_cdf.exp_m1() } else { log_cdf.exp() }
     };
@@ -153,8 +160,23 @@ fn empirical_distance_tail(m: i32, n: i32, x: f64, sf: bool) -> f64 {
         diagonal_cutoff(DIAGONAL_WORK_LIMIT, DIAGONAL_SETUP_COST)
     };
     let r = if full { 0 } else { rank_cutoff(n, a, b) };
-    let cut = d.max(r);
     let seam = (FRAC_1_SQRT_2 / ne * lcm as f64).ceil() as i64 - 2;
+    // Extend only a diagonal band that reaches the switch. Count crossings with their actual
+    // overshoot without increasing the cost of the CDF pass.
+    let extend = !full && d >= seam.max(r);
+    let cut = if extend {
+        diagonal_cutoff(UPPER_DIAGONAL_WORK_LIMIT, DIAGONAL_SETUP_COST)
+    } else {
+        d.max(r)
+    };
+    // Paths outside the band at the middle rank have already crossed. Use just one side of
+    // that hypergeometric tail to leave rounding margin when skipping a redundant bound.
+    let mid_tail = |k| {
+        let mid = total / 2;
+        let (_, hi) = rank_count_bounds(m, n, a + b, b, k, mid);
+        nchypergeom_fisher_sf(hi as f64, total as f64, n as f64, mid as f64, 1.0)
+    };
+    let joined = |p: f64, bound| if sf { p.min(bound) } else { p.max(bound) };
     let exact = |k| {
         // Use the same recurrence through the last exact lattice point.
         if r > d {
@@ -167,20 +189,22 @@ fn empirical_distance_tail(m: i32, n: i32, x: f64, sf: bool) -> f64 {
         // Both recurrences are ordered. Cap the direct SF at the CDF complement on the
         // previous lattice point so roundoff cannot reverse the switch.
         let p = diagonal_path_tail(m, n, a, b, k, true);
-        let bound = diagonal_path_tail(m, n, a, b, seam.max(first), false);
-        if sf {
-            p.min(1.0 - bound)
+        if extend && p < mid_tail(seam) {
+            direct(p, true)
         } else {
-            (1.0 - p).max(bound)
+            let bound = diagonal_path_tail(m, n, a, b, seam.max(first), false);
+            joined(direct(p, true), direct(bound, false))
         }
     };
     if k <= cut {
-        return exact(k);
+        // A quarter of the spacing below one leaves a factor of two for crossing error.
+        let check_cdf = extend && !sf && k > d && z >= FIRST_CROSSING_CUTOFF;
+        let saturated = check_cdf && first_crossing_survival(m, n, a, b, k) < f64::EPSILON / 8.0;
+        return if saturated { 1.0 } else { exact(k) };
     }
-    // Reserve the larger single-pass budget for the narrow-strip CDF.
+    // Reserve a separate single-pass budget for the narrow-strip CDF.
     let narrow = diagonal_cutoff(LOWER_DIAGONAL_WORK_LIMIT, LOWER_DIAGONAL_SETUP_COST)
         .min((NARROW_STRIP_CUTOFF / ne * lcm as f64) as i64 - 1);
-    let joined = |p: f64, bound| if sf { p.min(bound) } else { p.max(bound) };
     let lower = |k| {
         let p = direct(diagonal_path_tail(m, n, a, b, k, false), false);
         if r > d && r >= first {
@@ -198,7 +222,7 @@ fn empirical_distance_tail(m: i32, n: i32, x: f64, sf: bool) -> f64 {
     }
     let last = cut.max(narrow).max(first);
     let p = approximate_tail(m, n, a, b, k, last, z, sf);
-    if p == f64::from(!sf) {
+    if p == f64::from(!sf) || (extend && direct(p, true) < mid_tail(cut)) {
         return p;
     }
     // Floor the approximate CDF at the last exact CDF and cap its complement.
@@ -631,7 +655,9 @@ fn diagonal_path_tail(m: i64, n: i64, a: i64, b: i64, k: i64, sf: bool) -> f64 {
         let parents = row[lo..=hi].iter().zip(&row[lo + 1..=hi + 1]);
         for (j, (out, (&left, &right))) in (lo..).zip(next[lo + 1..=hi + 1].iter_mut().zip(parents))
         {
-            let count = j as f64;
+            // j <= n fits in i32, allowing packed conversion to f64.
+            #[allow(clippy::cast_possible_wrap)]
+            let count = f64::from(j as i32);
             let p = (count * left + (total - count) * right) * inv;
             *out = if p < MIN_DIAGONAL_VALUE {
                 0.0
