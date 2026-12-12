@@ -2115,6 +2115,35 @@ fn test_hyp1f1_complex_large_b() {
 
 #[test]
 fn test_hyp1f1_complex_reflected_polynomial() {
+    // Arb at the binary64 inputs. Rounding b - a can make the reflected series terminate.
+    let b = (-5.0_f64).next_down();
+    xsref::assert_cases(
+        hyp1f1_parts,
+        1e-14,
+        &[
+            ((1e-15, b, c64(-3.0, 0.0)), [1.094_483_203_115_470_3, 0.0]),
+            ((1e-12, -5.0 - 1e-12, c64(-3.0, 0.0)), [1.083_910_482_341_612, 0.0]),
+            // (past the reach of the reflected series)
+            ((1e-15, b, c64(-5000.0, 0.0)), [2.125_899_906_842_609_4, 0.0]),
+            ((1e-15, b, c64(-3.0, 1e-308)), [1.094_483_203_115_470_3, -1.135_118_926_656_25e-309]),
+            (
+                (-1e-15, (-5.0_f64).next_up(), c64(-3.0, 1.0)),
+                [1.054_478_609_628_131_3, -0.115_878_846_698_048_68],
+            ),
+            (
+                (50.0, -1e-300, c64(-150.0, 1.0)),
+                [4.720_096_576_471_31e267, 8.605_779_426_094_256e267],
+            ),
+        ],
+    );
+    let linear = (1e-16, (-1.0_f64).next_up(), c64(-50.0, 1.0));
+    xsref::assert_close(
+        hyp1f1_parts(linear),
+        [0.099_280_074_525_900_79, 2.143_530_890_886_624_6e-19],
+        1e-13,
+        linear,
+    );
+
     // Arb references for jorenham/xsf-rust#3769: a - b = n > 0. In xsf, the first four err by 88,
     // 3.5e7, 0.92 and NaN.
     xsref::assert_cases(
@@ -2155,6 +2184,11 @@ fn test_hyp1f1_complex_pole_polynomial() {
         hyp1f1_complex,
         1e-15,
         &[
+            // The limit in b at z = 0.
+            ((0.5, -3.0, c64(0.0, 0.0)), c64(1.0, 0.0)),
+            ((-6.0, -3.0, c64(0.0, 0.0)), c64(1.0, 0.0)),
+            ((0.5, 0.0, c64(-0.0, -0.0)), c64(1.0, 0.0)),
+            ((f64::INFINITY, -3.0, c64(0.0, 0.0)), c64(1.0, 0.0)),
             ((-1.0, -10.0, c64(1.0, 1.0)), c64(1.1, 0.1)),
             ((-2.0, -3.0, c64(1.0, 1.0)), c64(5.0 / 3.0, 1.0)),
             ((-3.0, -3.0, c64(0.5, 0.5)), c64(35.0 / 24.0, 19.0 / 24.0)),
