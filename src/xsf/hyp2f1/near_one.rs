@@ -394,10 +394,19 @@ pub(super) fn hyp2f1_transform1_limit_dd([a, b, c]: [f64; 3], m: f64, z: C64) ->
     Some(Estimate { error, ..limit }).filter(Estimate::accurate)
 }
 
-/// The 1 - z connection at or near the integer balance `m`, with paired tails or as its
-/// logarithmic limit, if accurate
-pub(super) fn near_integer_check(params @ [a, b, c]: [f64; 3], m: f64, z: C64) -> Option<Estimate> {
-    near_integer_connection(a, b, c, 1.0 - z).or_else(|| hyp2f1_transform1_limit_dd(params, m, z))
+/// The 1 - z connection at or near the integer balance `m`, with paired tails or as its logarithmic
+/// limit, if accurate
+pub(super) fn near_integer_check(
+    params @ [a, b, c]: [f64; 3],
+    m: f64,
+    z: C64,
+    kept: Option<C64>,
+) -> Option<Estimate> {
+    near_integer_connection(a, b, c, 1.0 - z).or_else(|| {
+        // Unlike in xsf, replace a kept sum only if the limit resolves the offset uncertainty.
+        hyp2f1_transform1_limit_dd(params, m, z)
+            .filter(|limit| kept.is_none_or(|v| limit.keep_if_close(v) != v))
+    })
 }
 
 // A heuristic for the relative derivative of the terms of the limit in the balance, from their

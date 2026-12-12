@@ -2717,12 +2717,32 @@ fn test_hyp2f1_c64_integer_balance_right_of_one() {
         ),
         ((56.1, -63.9, -5.8, c64(1.2, 0.1)), [5.080_902_838_523_197e31, 1.035_441_738_270_277e31]),
     ];
+    // Arb at the exact binary64 inputs, with c - a - b within 2e-14 of 5 and -4
+    let offset = [
+        (
+            (12.9, -32.3, -14.4, c64(1.6, 0.1)),
+            [2.799_105_593_427_491_4e22, -4.486_835_515_958_652_6e22],
+        ),
+        (
+            (18.7, -93.6, -78.9, c64(1.5, 0.0)),
+            [-1.156_322_759_871_186_7e50, -3.558_795_521_716_821e50],
+        ),
+    ];
     for f in [hyp2f1_parts, hyp2f1_conj_parts] {
         xsref::assert_cases(f, 2e-15, &cases);
         xsref::assert_cases(swapped(f), 2e-15, &cases);
         xsref::assert_cases(f, 5e-14, &near);
         xsref::assert_cases(swapped(f), 5e-14, &near);
+        xsref::assert_cases(f, 5e-15, &offset);
+        xsref::assert_cases(swapped(f), 5e-15, &offset);
     }
+    // Arb at the exact binary64 inputs. The logarithmic limit misses the offset from +/-1.
+    let input = (-39.3, 16.5, -21.8 + 3e-12, c64(1.5, 0.8));
+    let expected = c64(-2.232_536_547_291_685_6e31, 1.292_525_922_012_624e32);
+    xsref::assert_close(hyp2f1_complex(input), expected, 1e-11, input);
+    let input = (-47.8, 12.4, -36.4 - 1e-13, c64(1.96, -0.0));
+    let expected = c64(-1.811_433_291_821_416_8e35, 1.316_083_323_153_029_4e35);
+    xsref::assert_close(hyp2f1_complex(input), expected, 2e-13, input);
 }
 
 #[test]
