@@ -54,7 +54,7 @@ pub fn eval_euler(n: u32, x: f64) -> f64 {
     polynomial(n, x, true)
 }
 
-// For |x| >= 4n the tail after k = 16 is O((4 pi)^-17) times |x|^n (DLMF 24.8.1, 24.8.5).
+/// For |x| >= 4n the tail after k = 16 is O((4 pi)^-17) times |x|^n (DLMF 24.8.1, 24.8.5).
 const DEGREE: u32 = 16;
 
 /// Expansion at zero (DLMF 24.2.5, 24.4.22), factoring out x^n for large arguments.
