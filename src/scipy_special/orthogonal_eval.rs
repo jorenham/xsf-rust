@@ -2453,7 +2453,7 @@ impl<Z: sealed::RealPointInput> PolyArg<i32> for Z {
 ///
 /// $$
 /// P_n^{(\alpha, \beta)}(z) =
-///   \binom{n + \alpha}{n} \\,
+///   {n + \alpha \choose n} \\,
 ///   \hyp{2}{1}{-n,\enspace n+1+\alpha+\beta}{1+\alpha}{-{z-1 \over 2}}
 /// $$
 ///
@@ -2550,7 +2550,7 @@ pub fn eval_sh_jacobi<N, Z: PolyArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z:
 /// # Definition
 ///
 /// $$
-/// G_n^{(p,q)}(z) = \binom{2n + p - 1}{n}^{-1} P_n^{(p-q,\,q-1)}(2z - 1)
+/// G_n^{(p,q)}(z) = {2n + p - 1 \choose n}^{-1} P_n^{(p-q,\,q-1)}(2z - 1)
 /// $$
 ///
 /// See <https://mathworld.wolfram.com/JacobiPolynomial.html>, eq. 1.
@@ -3251,7 +3251,7 @@ fn gegenbauer_hyp2f1_origin<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -
 ///
 /// $$
 /// C_n^{(\alpha)}(z) =
-///     \binom{n+2\alpha-1}{n}\\,
+///     {n+2\alpha-1 \choose n}\\,
 ///     \hyp{2}{1}{-n,\enspace n+2\alpha}{{1 \over 2}+\alpha}{-{z-1 \over 2}}
 /// $$
 ///
@@ -3805,7 +3805,7 @@ fn genlaguerre_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
 /// The generalized Laguerre polynomials can be defined via the confluent hypergeometric function
 /// $_1F_1$ as
 ///
-/// $$ L_n^{(\alpha)}(z) = \binom{n+\alpha}{n} \\, \hyp 1 1 {-n} {1+\alpha} z $$
+/// $$ L_n^{(\alpha)}(z) = {n+\alpha \choose n} \\, \hyp 1 1 {-n} {1+\alpha} z $$
 ///
 /// When $n$ is an integer the result is a polynomial of degree $n$, see
 /// [DLMF 18.5.12](https://dlmf.nist.gov/18.5.E12). The Laguerre polynomials, $L_n = L_n^{(0)}$,
