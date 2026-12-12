@@ -196,9 +196,9 @@ fn hyp2f1_nonterminating(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C6
         return c64(four_gammas(c, c - a - b, c - a, c - b), 0.0);
     }
     // Unlike in xsf, check a lossy result against other series forms for c < 0.
-    let check_forms = |series| negative_c::check_forms(params, z, series);
+    let check_forms = |series| negative_c::check_forms(params, z, series, false);
     if z_abs < 0.9 && z.re >= 0.0 {
-        return check_forms(maclaurin::hyp2f1_maclaurin(params, z, z_abs));
+        return maclaurin::hyp2f1_maclaurin(params, z, z_abs);
     }
     if lopez_sum.is_some() || lopez_temme() {
         // López-Temme covers the points near exp(±iπ/3) missed by the standard transforms [5].

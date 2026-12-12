@@ -10,7 +10,7 @@ use super::series::{
 };
 use super::{
     C64, CERT_FLOOR, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, UNIT_ROUNDOFF, c64,
-    lopez_temme, mod_upper,
+    centered, lopez_temme, mod_upper,
 };
 use crate::ext::HYP2F1_RECUR_TOL;
 use crate::sinpi;
@@ -295,7 +295,12 @@ pub(super) fn bounded_pfaff([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
 
 /// Check a `lossy` value for c < 0 and |z| < 1 with the Gauss series and its Euler and Pfaff
 /// transforms (DLMF 15.8.1)
-pub(super) fn check_forms([a, b, c]: [f64; 3], z: C64, (value, lossy): (C64, bool)) -> C64 {
+pub(super) fn check_forms(
+    params @ [a, b, c]: [f64; 3],
+    z: C64,
+    (value, lossy): (C64, bool),
+    unusable_direct: bool,
+) -> C64 {
     if !(lossy && c < 0.0 && z.norm_sqr() < 1.0) {
         return value;
     }
@@ -326,7 +331,12 @@ pub(super) fn check_forms([a, b, c]: [f64; 3], z: C64, (value, lossy): (C64, boo
             best = Some(form);
         }
     }
-    best.map_or(value, |form| form.keep_if_close(value))
+    // Unlike in xsf, try centered beta moments if no form resolves the direct sum.
+    match best {
+        Some(form) => form.keep_if_close(value),
+        None if unusable_direct => centered::retry_centered(params, z, value),
+        None => value,
+    }
 }
 
 pub(super) fn euler_series([a, b, c]: [f64; 3], z: C64, prefactor: C64) -> C64 {

@@ -98,13 +98,18 @@ fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cance
 
 /// F(a, b; c; z) in the Maclaurin region: the Gauss series (DLMF 15.2.1), after the Euler
 /// transformation (DLMF 15.8.1) where it applies.
-/// Also report whether it is lossy.
-pub(super) fn hyp2f1_maclaurin(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> (C64, bool) {
+pub(super) fn hyp2f1_maclaurin(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {
     // Zhang and Jin's Euler heuristic [1] compares signed values, so both magnitudes
     // can grow and cost precision (for example a = 0.375, b = 0.25, c = -0.6875).
     if c - a < a && c - b < b {
-        return euler_maclaurin(params, z, z_abs);
+        negative_c::check_forms(params, z, euler_maclaurin(params, z, z_abs), false)
+    } else {
+        direct_maclaurin(params, z)
     }
+}
+
+/// Direct Gauss series with cancellation checks.
+fn direct_maclaurin(params @ [a, b, c]: [f64; 3], z: C64) -> C64 {
     let mut series = hypergeometric_series(a, b, c, z, 0.0);
     // Unlike in xsf, retry a lossy negative-c result with Pfaff in a negative upper parameter.
     if c < 0.0 {
@@ -119,7 +124,9 @@ pub(super) fn hyp2f1_maclaurin(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64)
         true,
     )
     .value;
-    (value, series.is_continued())
+    // Unlike in xsf, retry only if the unusable direct sum survives the 1 - z check.
+    let unusable_direct = !series.is_usable() && value == series.value;
+    negative_c::check_forms(params, z, (value, series.is_continued()), unusable_direct)
 }
 
 fn euler_maclaurin(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> (C64, bool) {
