@@ -1882,7 +1882,7 @@ fn hyp2f1_reciprocal_without_pfaff(
     prefer_recur(sum, saved)
 }
 
-/// Pfaff's series (DLMF 15.8.1) with power parameter u and positive c.
+/// Pfaff's series (DLMF 15.8.1) with power parameter u, positive c and x < 0.
 /// The uppers satisfy u >= v > 0 with c > v, or u <= v < 0.
 #[cold]
 fn pfaff_dd(u: f64, v: f64, c: f64, x: f64) -> Option<f64> {
