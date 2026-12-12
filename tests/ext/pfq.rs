@@ -1400,6 +1400,8 @@ fn test_hyp2f0() {
             ([1.5, 2.5], 0.5),
             ([f64::NAN, 2.5], -0.5),
             ([1.5, 2.5], f64::NAN),
+            // The paired residues lose all but three digits (Arb: 3.124_617_678_948_732e-297).
+            ([170.0, 170.0], -0.75),
         ],
     );
     let expected = hyp2f0(1.5, 2.5, -0.75);

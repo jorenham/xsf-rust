@@ -54,23 +54,25 @@ pub(super) fn continuation_classes(a: &[f64], b: &[f64], z: f64) -> Option<Estim
 /// Retry paired residues in the Borel sum (DLMF 16.5.1) or the expansion at negative infinity.
 pub(super) fn paired_residues(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let (p, q) = (a.len(), b.len());
-    (z < 0.0 && z.is_finite() && (p > q + 1 || p == q || (p, q) == (2, 3))).then_some(())?;
+    let with_exp = p == q || (p, q) == (2, 3);
+    (z < 0.0 && z.is_finite() && (p > q + 1 || with_exp)).then_some(())?;
     (0..p).any(|j| !singleton(a, j)).then_some(())?;
-    // Unlike in xsf, retry the integer-gap classes in double-double.
     let mut terms = pfq_alg(a, b, z, Alg::Paired)?;
     // Charge the entire subdominant exponential for p = q (DLMF 16.11.7), but add the
     // oscillatory part for 2F3 (DLMF 16.11.8).
-    let exp = || pfq_exp(a, b, z, &mut []);
-    let other = if p == q {
-        Some(exp()?)
+    let exp = if with_exp {
+        Some(pfq_exp(a, b, z, &mut [])?)
     } else {
-        if p < q {
-            terms.push(exp()?);
-        }
+        None
+    };
+    let other = if p == q {
+        exp
+    } else {
+        terms.extend(exp);
         None
     };
     let y = Estimate::scaled(add_exp_dd(terms)?, other);
-    y.y.is_normal().then_some(y)
+    (y.y.is_normal() && y.is_accurate()).then_some(y)
 }
 
 /// The analytic continuation to `z < -1` (DLMF 16.8.8) and an estimate of its relative error
