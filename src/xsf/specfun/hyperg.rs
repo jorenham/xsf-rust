@@ -665,28 +665,38 @@ pub(crate) fn hyp1f1_near_axis_im(a: f64, b: f64, z: C64, m: C64) -> C64 {
 /// Kummer's M with real parameters and a complex argument.
 pub(crate) fn cchg(a: f64, b: f64, z: C64) -> C64 {
     let chg = cchg_impl(a, b, z);
-    // Unlike in xsf, retry DLMF 13.2.39 with the exact b - a if rounding it distorts
-    // a numerator factor near a pole of b (as in chgm_neg_b).
-    if z.re < 0.0 && b < 0.0 && b != b.trunc()
-        && let ak = Dd::new(b) - a
-        && rounding_ratio(ak) > REPLAY_TOL
-        && let r = z.norm()
-        // The geometric tail bound needs b + n >= |z|.
-        && r <= b + f64::from(CCHG_DD_SERIES_TERMS)
-        && let Ok((s, err)) = hyp1f1_sum_impl::<_, false, false>(
-            ak.hi, b, r,
-            |t: ComplexDd, n| t.scale(kummer_ratio_dd(ak, b, n)).mul_components(-z.re, -z.im),
-            ComplexDd::cis(z.im), z.re, None, CCHG_DD_SERIES_TERMS,
-        )
-        && let mag = s.norm()
-        && mag.is_normal()
-        && err <= SQRT_EPSILON * mag
-        && cchg_series_replaces(chg, (s.to_c64(), err + SKIP_RECURRENCE_TOL * mag))
-    {
-        s.to_c64()
-    } else {
-        chg
+    // Unlike in xsf, retry DLMF 13.2.39 if rounding b - a distorts a numerator factor.
+    cchg_reflected_retry(a, b, z, chg).unwrap_or(chg)
+}
+
+/// Retry the reflected series with the exact `b - a`, as in `chgm_neg_b`.
+fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
+    if !(z.re < 0.0 && b < 0.0 && b != b.trunc()) {
+        return None;
     }
+    let ak = Dd::new(b) - a;
+    if !(rounding_ratio(ak) > REPLAY_TOL) {
+        return None;
+    }
+    // The geometric tail bound needs b + n >= |z|.
+    let r = z.norm();
+    let limit = CCHG_DD_SERIES_TERMS;
+    if !(r <= b + f64::from(limit)) {
+        return None;
+    }
+    let next = |t: ComplexDd, n| {
+        t.scale(kummer_ratio_dd(ak, b, n))
+            .mul_components(-z.re, -z.im)
+    };
+    let phase = ComplexDd::cis(z.im);
+    let (sum, err) =
+        hyp1f1_sum_impl::<_, false, false>(ak.hi, b, r, next, phase, z.re, None, limit).ok()?;
+    let s = sum.to_c64();
+    let mag = s.norm();
+    (mag.is_normal()
+        && err <= SQRT_EPSILON * mag
+        && cchg_series_replaces(chg, (s, err + SKIP_RECURRENCE_TOL * mag)))
+    .then_some(s)
 }
 
 /// Complex Kummer series, transformations and recurrences.
@@ -711,7 +721,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
     // NOTE: uninitialized in C++, but always written before it is read (the `n` loop below
     // runs at least once).
     let mut chg = C64::ZERO;
-    // Unlike in xsf, take the limit in b at z = 0 even at a pole (DLMF 13.2.2).
+    // Unlike in xsf, check a = 0 and z = 0 before the poles of b (DLMF 13.2.2).
     if a == 0.0 || z == C64::ZERO {
         return C64::ONE;
     }
