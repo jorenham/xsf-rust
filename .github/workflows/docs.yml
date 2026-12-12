@@ -28,6 +28,8 @@ jobs:
         env:
           RUSTDOCFLAGS: --html-in-header katex.html
 
+      - run: python3 tools/overview.py
+
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: target/doc

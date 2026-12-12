@@ -1,0 +1,342 @@
+"""Build the function overview after cargo doc --no-deps --all-features."""
+
+import argparse
+import math
+import os
+import re
+import statistics
+import tomllib
+from collections import defaultdict
+from collections.abc import Iterator
+from html import escape, unescape
+from pathlib import Path
+from string import Template
+from typing import NamedTuple, Never
+
+from check_functions import INDEX, TABLE
+
+ACCURACY = Path("docs/accuracy.md")
+PERFORMANCE = Path("docs/performance.md")
+OUTPUT = INDEX.parents[1] / "overview/index.html"
+BAD = 1e-6
+SLOW = 2
+FAST = 1 / SLOW
+NAME = r"(\w+)((?:\[\d+\]|\.\d+)?)"
+COUNT = r"\d{1,3}(?:,\d{3})*"
+MARK = r"[*†‡§‖¶]+"
+NUMBER = r"\d+(?:\.\d*)?(?:e[+-]\d+)?"
+
+
+class Source:
+    """Consume every nonblank table line, retaining its location for diagnostics."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.lines = path.read_text().splitlines()
+        self.rows = ((i, s) for i, s in enumerate(self.lines, 1) if s)
+        self.advance()
+
+    def advance(self) -> None:
+        self.number, self.line = next(self.rows, (len(self.lines) + 1, ""))
+
+    def fail(self, reason: str) -> Never:
+        raise ValueError(f"{self.path}:{self.number}: {reason}: {self.line[:100]}")
+
+    def take(self, pattern: str) -> tuple[str, ...]:
+        if not (match := re.fullmatch(pattern, self.line)):
+            self.fail("unexpected format")
+        self.advance()
+        return match.groups("")
+
+    def tables(self) -> Iterator[int]:
+        self.take("# .+")
+        while self.line and not self.line.startswith(("#", "|", "<")):
+            self.advance()
+        end = ("## Not covered", "## Method")
+        if self.line in end:
+            self.fail("no tables")
+        while self.line not in end:
+            self.take("###? .+")
+            if not self.line.startswith("### "):
+                yield self.number
+
+
+def link(url: str, text: str) -> str:
+    return f'<a href="{escape(url)}">{escape(text)}</a>'
+
+
+def functions(path: Path) -> dict[str, list[str]]:
+    src = Source(path)
+    while src.line and "|" not in src.line:
+        src.advance()
+    # The optional third column names the SciPy backend.
+    src.take(r"\| +SciPy +\| +`\w+` +\|(?: +SciPy backend +\|)?")
+    src.take(r"\| +-+ +\| +-+ +\|(?: +-+ +\|)?")
+    result: dict[str, list[str]] = defaultdict(list)
+    while src.line:
+        scipy, url, names = src.take(
+            r"\| +(?:\[`([\w.]+)`\]\((https://[^ )]+)\))? *\| +"
+            r"(`\w+!?`(?:, `\w+!?`)*)? *\|(?:[^|]*\|)?"
+        )
+        for name in re.findall(r"`(\w+)`", names):  # omit macros
+            links = result[name]
+            if scipy:
+                links.append(link(url, scipy))
+    return result
+
+
+def rustdoc(path: Path) -> dict[str, str]:
+    text = path.read_text()
+    items = re.search(r'<h2 id="functions"[^>]*>.*?</h2><dl class="item-table">', text)
+    if not items:
+        raise ValueError(f"{path}:1: missing rustdoc functions")
+    pos = items.end()
+    result: dict[str, str] = {}
+    entry = re.compile(
+        r'<dt><a class="fn" href="fn\.(\w+)\.html"[^>]*>[^<]*(?:<wbr>[^<]*)*</a>'
+        r"</dt><dd>((?:(?!</?dt>).)+?)</dd>",
+        re.DOTALL,
+    )
+    while not text.startswith("</dl>", pos):
+        if not (item := entry.match(text, pos)):
+            line = text.count("\n", 0, pos) + 1
+            raise ValueError(f"{path}:{line}: unexpected rustdoc entry")
+        name, summary = item.groups()
+        plain = unescape(re.sub("<[^>]+>", "", summary))
+        result[name] = escape(" ".join(plain.split()))
+        pos = item.end()
+    return result
+
+
+class Row(NamedTuple):
+    html: str
+    values: list[float | None]
+
+
+def row(label: str, domain: str, *cells: str) -> str:
+    domain = escape(unescape(domain.replace(r"\|", "|"))).replace("&lt;br&gt;", "<br>")
+    return "<tr><td>" + "</td><td>".join((label, domain, *cells)) + "</td></tr>"
+
+
+def accuracy(src: Source) -> dict[str, list[Row]]:
+    result: dict[str, list[Row]] = defaultdict(list)
+    for start in src.tables():
+        src.take("<table>")
+        src.take("<thead>")
+        refs, std = src.take(
+            '<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th>'
+            '<th rowspan="2">N</th><th colspan="2">xsf-rust</th>'
+            '<th colspan="2">((?:xsf|SciPy|NumPy)(?: / (?:SciPy|NumPy))*)</th>'
+            '(<th colspan="2">std</th>)?<th rowspan="2">same</th></tr>'
+        )
+        src.take("<tr>" + "<th>peak</th><th>gmean</th>" * (3 if std else 2) + "</tr>")
+        src.take("</thead>")
+        src.take("<tbody>")
+        td = '</td><td align="right" nowrap>'
+        samp = rf"<samp>(?:{NUMBER}|∞\s\(\d+\))</samp>"
+        err = rf"❗?(?:{samp}|<b>{samp}</b>)"
+        # Some f32 rows omit the empty std pair.
+        pair = (td + f"(?:{err})?") * 2 if std else ""
+        pattern = (
+            rf"<tr><td><code>{NAME}</code>( \(f32\))?(?:<sup>({MARK})</sup>)?"
+            rf"</td><td>((?:[^<]|<br>|<\s)+){td}({COUNT})"
+            rf"{td}({err}){td}({err})?{td}({err}|—){td}({err}|—)?"
+        )
+        end = td + r"(—|100%|\d{1,2}\.\d+%)</td></tr>"
+        rows: list[tuple[int, tuple[str, ...]]] = []
+        while not rows or src.line != "</tbody>":
+            extra = f"(?:{pair})?" if std and " (f32)" in src.line else pair
+            rows.append((src.number, src.take(pattern + extra + end)))
+        src.take("</tbody>")
+        src.take("</table>")
+        notes: dict[str, str] = {}
+        symbols: set[str] = set()
+        while src.line.startswith("<sup>"):
+            mark, note = src.take(rf"<sup>({MARK})</sup> (.+)")
+            symbols.update(mark)
+            if m := re.match(r"The second column is (SciPy|NumPy)[.,]", note):
+                notes[mark] = m[1]
+        if set(refs.split(" / ")) - {"xsf"} != set(notes.values()):
+            raise ValueError(
+                f"{src.path}:{start}: comparison footnotes disagree with header"
+            )
+        for line, fields in rows:
+            name, suffix, precision, marks, domain, n, *errors, same = fields
+            ref = next((v for k, v in notes.items() if marks.endswith(k)), "xsf")
+            if errors[2] == "—":
+                ref = "—"
+            if set(marks) - symbols or (ref != "—" and ref not in refs):
+                raise ValueError(f"{src.path}:{line}: inconsistent footnotes")
+            label = name + suffix + precision
+            values: list[float | None] = []
+            for cell in errors:
+                value = re.sub("<[^>]+>|❗|—", "", cell)
+                values.append(
+                    math.inf if "∞" in value else float(value) if value else None
+                )
+            html = row(label, domain, n, *errors[:2], ref, *errors[2:], same)
+            result[name].append(Row(html, values))
+    return result
+
+
+def performance(src: Source) -> dict[str, list[Row]]:
+    result: dict[str, list[Row]] = defaultdict(list)
+    for _ in src.tables():
+        (column,) = src.take(
+            r"\| function \| domain \| inputs \| xsf-rust \(ns\) \|"
+            r"(?: (xsf|scipy) \(ns\) \| ratio \| ± \|)?"
+        )
+        src.take(
+            r"\| --- \| --- \| ---: \| ---: \|"
+            + (r" ---: \| ---: \| :--- \|" if column else "")
+        )
+        decimal = rf"{COUNT}(?:\.\d+)?"
+        ns = rf"(—|{decimal}|\*\*{decimal}\*\*)"
+        pattern = rf"\| `{NAME}(#\w+)?` \| ((?:[^|\\]|\\\|)+) \| ({COUNT}) \| {ns} \|"
+        if column:
+            pattern += rf" {ns}(‡?) \| (?:— \| —|([⚡❗]?{NUMBER}x) \| ({NUMBER})) \|"
+        while True:
+            name, suffix, spec, domain, inputs, rust, *rest = src.take(pattern)
+            time, mark, ratio, radius = rest or ["—", "", "", ""]
+            ref = "SciPy/NumPy" if column == "scipy" or mark else "xsf"
+            value = float(ratio.lstrip("⚡❗")[:-1]) if ratio else None
+            html = row(
+                name + suffix + spec,
+                domain,
+                inputs,
+                rust,
+                ref if time != "—" else "—",
+                time,
+                ratio or "—",
+                radius or "—",
+            )
+            result[name].append(
+                Row(re.sub(r"\*\*([\d.,]+)\*\*", r"<b>\1</b>", html), [value])
+            )
+            if src.line.startswith("#"):
+                break
+    return result
+
+
+def aggregate(rows: list[Row], index: int, *, peak: bool = False) -> float | None:
+    values = [v for r in rows if (v := r.values[index]) is not None]
+    if not values:
+        return None
+    if peak:
+        return max(values)
+    return 0 if 0 in values else statistics.geometric_mean(values)
+
+
+def cell(value: float | None, *, ratio: bool = False) -> str:
+    if value is None:
+        return "<td></td>"
+    if ratio:
+        mark = "❗" if value >= SLOW else "⚡" if value <= FAST else ""
+        text = f"{value:.3g}x"
+    else:
+        mark = "❗" if value >= BAD else ""
+        text = "∞" if math.isinf(value) else f"{value:.2g}"
+    key = "Infinity" if math.isinf(value) else value
+    return f'<td data-sort="{key}">{mark}{text}</td>'
+
+
+def details(title: str, headers: str, rows: list[Row]) -> str:
+    if not rows:
+        return ""
+    head = "</th><th>".join(headers.split("|"))
+    return (
+        f'<div tabindex="0"><table><caption>{title}</caption>'
+        f"<thead><tr><th>{head}</th></tr></thead><tbody>"
+        + "".join(r.html for r in rows)
+        + "</tbody></table></div>"
+    )
+
+
+def function(
+    name: str,
+    doc: str,
+    summary: str,
+    scipy: list[str],
+    acc: list[Row],
+    times: list[Row],
+) -> str:
+    errors = "".join(cell(aggregate(acc, i, peak=i % 2 == 0)) for i in range(4))
+    ratio = cell(aggregate(times, 0), ratio=True)
+    data = details(
+        "Accuracy",
+        "Output|Domain|N|Rust peak|Rust gmean|Reference|Ref peak|Ref gmean|Same",
+        acc,
+    )
+    data += details(
+        "Time per call",
+        "Spec|Domain|Inputs|Rust (ns)|Reference|Ref (ns)|Ratio|±",
+        times,
+    )
+    toggle = extra = ""
+    if data:
+        toggle = (
+            f'<button aria-expanded="false" aria-label="Domains for {name}"></button>'
+        )
+        extra = f'<tr hidden><td colspan="7">{data}</td></tr>'
+    return (
+        f'<tbody><tr><td data-sort="{name}">{toggle}{link(f"{doc}/fn.{name}.html", name)}'
+        f"<small>{summary}</small></td><td>{', '.join(scipy)}</td>"
+        f"{errors}{ratio}</tr>{extra}</tbody>\n"
+    )
+
+
+def versions(src: Source, *names: str) -> str:
+    intro, _, method = "\n".join(src.lines).partition("## Method")
+    intro = intro.partition("\n## ")[0]
+    commit = re.search(r"commit \[`([a-f0-9]+)`\]\((https://[^)]+)\)", intro)
+    if not commit:
+        raise ValueError(f"{src.path}:1: missing xsf commit in introduction")
+    parts = ["xsf " + link(commit[2], commit[1])]
+    for name in names:
+        pattern = rf"{name} `?(\d+\.\d+\.\d+[\w-]*)"
+        if not (version := re.search(pattern, intro) or re.search(pattern, method)):
+            raise ValueError(f"{src.path}:1: missing {name} version")
+        parts.append(f"{name} {version[1]}")
+    return " · ".join(parts)
+
+
+def build(output: Path) -> None:
+    public = rustdoc(INDEX)
+    scipy = functions(TABLE)
+    if not public or public.keys() != scipy.keys():
+        raise ValueError(f"{TABLE}:1: rustdoc mismatch: {public.keys() ^ scipy.keys()}")
+    acc, perf = Source(ACCURACY), Source(PERFORMANCE)
+    errors, times = accuracy(acc), performance(perf)
+    for src, data in ((acc, errors), (perf, times)):
+        matched = data.keys() & public.keys()
+        missing = sorted(data.keys() - public.keys())
+        print(f"{src.path}: {len(matched)} functions, unmatched {missing}")
+    doc = os.path.relpath(INDEX.parent, output.parent)
+    repo = tomllib.loads(Path("Cargo.toml").read_text())["package"]["repository"]
+    page = Template(Path(__file__).with_suffix(".html").read_text()).substitute(
+        docs=escape(doc),
+        katex=Path("katex.html").read_text(),
+        reports=escape(repo + "/blob/HEAD/docs"),
+        accuracy=versions(acc, "xsf-rust", "SciPy", "NumPy", "mpmath"),
+        performance=versions(perf, "SciPy", "NumPy"),
+        bad=f"{BAD:g}",
+        fast=FAST,
+        slow=SLOW,
+        count=len(public),
+        rows="".join(
+            function(name, doc, public[name], scipy[name], errors[name], times[name])
+            for name in sorted(public)
+        ),
+    )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(page)
+    print(f"{output}: {len(public)} functions, {output.stat().st_size:,} bytes")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", nargs="?", type=Path, default=OUTPUT)
+    try:
+        build(parser.parse_args().output)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error

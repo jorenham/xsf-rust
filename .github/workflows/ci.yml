@@ -42,6 +42,7 @@ jobs:
         run: |
           cargo doc --no-deps --all-features
           python3 tools/check_functions.py
+          python3 tools/overview.py "$RUNNER_TEMP/overview.html"
           cargo doc --no-deps --all-features --document-private-items
 
       - name: rustfmt Check
