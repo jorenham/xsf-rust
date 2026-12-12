@@ -160,7 +160,7 @@ impl BesselArg for Complex<f64> {
     }
     #[inline]
     fn bessel_i(self, v: f64) -> Self {
-        self.via(|z| cyl_bessel_i_amos(v, z, true))
+        self.via(|z| imaginary_axis_i(v, z).unwrap_or_else(|| cyl_bessel_i_amos(v, z, true)))
     }
     #[inline]
     fn bessel_i_xsf(self, v: f64) -> Self {
@@ -168,7 +168,7 @@ impl BesselArg for Complex<f64> {
     }
     #[inline]
     fn bessel_ie(self, v: f64) -> Self {
-        self.via(|z| cyl_bessel_ie_amos(v, z, true))
+        self.via(|z| imaginary_axis_i(v, z).unwrap_or_else(|| cyl_bessel_ie_amos(v, z, true)))
     }
     #[inline]
     fn bessel_k(self, v: f64) -> Self {
@@ -192,6 +192,37 @@ fn positive_real_axis(v: f64, z: Complex<f64>) -> Option<f64> {
     let x = z.re;
     let in_range = (f64::MIN_POSITIVE..=AMOS_MAX_ORDER).contains(&x);
     (z.im == 0.0 && in_range && v.abs() <= AMOS_MAX_ORDER).then_some(x)
+}
+
+/// Real J and Y for oscillatory arguments and the turning region of AMOS's uniform expansion.
+// Unlike in xsf, use the real expansions with a double-double phase on the axes.
+#[inline]
+fn oscillatory_jy(v: f64, x: f64) -> Option<(f64, f64)> {
+    let order = v.abs();
+    let largest = order.max(x);
+    // In this region binu uses the uniform expansion for 2x < v^2 above fnul.
+    // Include one turning-point width below the order (DLMF 10.19.8) for adjacent orders.
+    if x + x < v * v
+        && x > 0.0
+        && largest > amos::MACH.4
+        && largest <= AMOS_MAX_ORDER
+        && (order - x).powi(3) <= order
+    {
+        bessel_jy_large_order(v, x)
+    } else {
+        None
+    }
+}
+
+/// Unlike in xsf, rotate real J for both scalings of I on the imaginary axis (DLMF 10.27.6).
+#[inline]
+fn imaginary_axis_i(v: f64, z: C64) -> Option<C64> {
+    if z.re == 0.0 {
+        let (j, _) = oscillatory_jy(v, z.im.abs())?;
+        Some(rotate(c64(j, 0.0), z.im.signum() * v / 2.0))
+    } else {
+        None
+    }
 }
 
 // Translated from `xsf/cpu/bessel.h` (scipy/xsf@088d793)
@@ -1571,6 +1602,15 @@ fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f64) -> C64 
             (re, im)
         }));
     }
+    // Unlike in xsf, avoid unk2 on the real axis (DLMF 10.4.3, 10.11.5). Include the adjacent
+    // order below fnul for the first derivative (DLMF 10.6.1).
+    if kode == 1
+        && z.is_real()
+        && v + 1.0 > amos::MACH.4
+        && let Some((j, y)) = oscillatory_jy(v, x)
+    {
+        return h(j, y);
+    }
     let axis = hankel_axis_coefficients(v, z, kode, m, sign < 0);
     let jy = axis.and_then(|_| bessel_jy_large_order(v, x));
     if let (Some(coeffs), Some(jy)) = (axis, jy)
@@ -1795,6 +1835,12 @@ pub(crate) fn cyl_bessel_j_c64(v: f64, z: C64) -> C64 {
 fn cyl_bessel_j_kode(mut v: f64, z: C64, kode: i32) -> C64 {
     let mut sign = 1;
 
+    // Unlike in xsf, continue real J to the upper lip for either imaginary zero (DLMF 10.11.1).
+    if z.is_real()
+        && let Some((j, _)) = oscillatory_jy(v, -z.re)
+    {
+        return rotate(c64(j, 0.0), v);
+    }
     if v.is_nan() || z.is_nan() {
         return C64::NAN;
     }
@@ -2348,6 +2394,13 @@ fn cyl_bessel_y_kode(mut v: f64, z: C64, kode: i32) -> C64 {
     let mut sign = 1;
     let mut cy_y = C64::NAN;
 
+    // Unlike in xsf, continue real Y to the upper lip for either imaginary zero (DLMF 10.11.2).
+    if z.is_real()
+        && let Some((j, y)) = oscillatory_jy(v, -z.re)
+    {
+        let c = cephes_cospi(v);
+        return c64(c * y, 2.0 * c * j - cephes_sinpi(v) * y);
+    }
     if v.is_nan() || z.is_nan() {
         return cy_y;
     }
