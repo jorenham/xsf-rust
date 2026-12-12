@@ -43,9 +43,8 @@ pub(super) fn continuation_classes(a: &[f64], b: &[f64], z: f64) -> Option<Estim
         .and_then(normal_estimate)
         .or_better(|| {
             // Round once after restoring the scale of the double-double sum.
-            let terms = pfq_alg(a, b, z, Alg::Paired)?;
-            let (m, l, err) = sum_exp_in(terms, Dd::exp, Dd::EPSILON)?;
-            (m.hi.is_finite() && m.hi != 0.0).then_some(())?;
+            let (m, l, err) = sum_exp_in(pfq_alg(a, b, z, Alg::Paired)?, Dd::exp, Dd::EPSILON)?;
+            (m.is_finite() && m.hi != 0.0).then_some(())?;
             let y = exp_rounded_times(l, m);
             y.is_normal()
                 .then(|| Estimate::new(y, err / m.hi.abs() + f64::EPSILON))
@@ -617,17 +616,17 @@ fn pfq_class_term(
     let mut scratch = BoundScratch::new(up.len(), low.len());
     let bound =
         |n| scratch.ratio_bound(&up, &low, recip_up(z), n) * Residues::growth_bound(&up, &low, n);
+    let factors = up.len() + low.len();
     let (sum, err) = if mode == Alg::Paired {
-        // Keep both coefficients of each double pole through the final retry.
         let series = residues.paired(a, b, z)?;
         // Shift, scale, reciprocal and weight update per factor, then division by z.
-        let rounds = (4 * (up.len() + low.len()) + 1) as f64;
+        let rounds = (4 * factors + 1) as f64;
         let (sum, err) = convergent_sum(series, settled, Dd::EPSILON, rounds, 0.0, bound);
         (sum / Residues::SCALE, err / Residues::SCALE)
-    } else if mode == Alg::Dd {
+    } else if mode == Alg::DdClasses {
         // Half an eps each for forming and multiplying or dividing by each factor, rounding
         // 1 / z, scaling by it and multiplying by the weight.
-        let rounds = (up.len() + low.len() + 2) as f64;
+        let rounds = (factors + 2) as f64;
         let mut weight_err = 0.0;
         let series = residues.with_weight_error(&mut weight_err);
         let (sum, err) = pfq_alg_sum(series, settled, 0, z, rounds, 0.0, bound);
@@ -699,8 +698,7 @@ fn pfq_alg_with_cache(
     cache: LogGammaCache<'_>,
 ) -> Option<Vec<Scaled>> {
     let (mode, class_mode) = match mode {
-        Alg::DdClasses => (Alg::Dd, Alg::Dd),
-        Alg::Paired => (Alg::Dd, Alg::Paired),
+        Alg::DdClasses | Alg::Paired => (Alg::Dd, mode),
         Alg::Dd => (Alg::Dd, Alg::Value),
         _ => (mode, mode),
     };

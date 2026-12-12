@@ -55,10 +55,9 @@ pub(super) fn digamma_regular(g: Dd) -> Option<(Dd, f64)> {
     let x = g + n;
     // DLMF 5.11.2 and 5.11(ii): multiply the log-Gamma term k by -(2k - 1) / x.
     let w = Dd::ONE / (x * x);
-    let corr = STIRLING_DD
-        .iter()
-        .enumerate()
-        .fold(Dd::ZERO, |s, (i, &c)| s * w + c * (2 * (STIRLING_DD.len() - i) - 1) as f64);
+    let terms = STIRLING_DD.len();
+    let coeffs = (1..=terms).rev().zip(&STIRLING_DD);
+    let corr = coeffs.fold(Dd::ZERO, |s, (k, &c)| s * w + c * (2 * k - 1) as f64);
     let mut v = ln_dd(x) - 0.5 / x - w * corr;
     let mut size = 1.0 + v.abs_up();
     // DLMF 5.5.2: a zero denominator contributes only the singular term.
@@ -71,8 +70,8 @@ pub(super) fn digamma_regular(g: Dd) -> Option<(Dd, f64)> {
         }
     }
     // Three operations per shift and Horner step, plus x, w, log and the final combination.
-    let rounds = 3.0 * (n + STIRLING_DD.len() as f64) + 8.0;
-    let rest = (2 * STIRLING_DD.len() + 1) as f64 * STIRLING_DD_REST / PFQ_GAMMA_MAX;
+    let rounds = 3.0 * (n + terms as f64) + 8.0;
+    let rest = (2 * terms + 1) as f64 * STIRLING_DD_REST / PFQ_GAMMA_MAX;
     size.is_finite()
         .then_some((v, rest + rounds * Dd::EPSILON * size))
 }
@@ -240,7 +239,7 @@ pub(super) fn gamma_alg_term(
     terms: &mut Vec<Scaled>,
     cache: LogGammaCache<'_>,
 ) -> Option<()> {
-    let dd = matches!(mode, Alg::Dd | Alg::Paired);
+    let dd = matches!(mode, Alg::Dd | Alg::DdClasses | Alg::Paired);
     let sizes = mode == Alg::Sizes;
     err.is_finite().then_some(())?;
     let rel = err / sum.hi.abs();

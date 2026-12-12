@@ -179,7 +179,7 @@ impl Residues {
         }
     }
 
-    /// Give the low word the same room for decay as a binary64 term.
+    /// Scale the binary64 normal floor to the double-double normal floor.
     pub(super) const SCALE: f64 = Dd::MIN_POSITIVE / f64::MIN_POSITIVE;
 
     /// Simple and double residues of a pair in DLMF 16.8.8, with the linear coefficient of
@@ -205,7 +205,7 @@ impl Residues {
             err += e + Dd::EPSILON * size;
         }
         let (mut t, mut order) = (Dd::new(Self::SCALE), self.order);
-        Some((0_u32..).map_while(move |k| {
+        Some((0_u32..).map(f64::from).map_while(move |n| {
             is_normal(t).then_some(())?;
             let value = match order {
                 2 => t * u,
@@ -217,7 +217,6 @@ impl Residues {
             let scale = t.abs_up();
             let bound = (scale * size).next_up();
             let item = (value, bound, scale * err + Dd::EPSILON * bound);
-            let n = f64::from(k);
             let factors = zip(&self.up, repeat(1)).chain(zip(&self.low, repeat(-1)));
             for (&param, power) in factors {
                 let x = param + n;
