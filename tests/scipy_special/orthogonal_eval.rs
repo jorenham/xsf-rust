@@ -3351,6 +3351,7 @@ fn test_eval_jacobi_alpha_lt_minus_one() {
         ((600, -944.5, -37.5, -1.001), -3.968_485_123_154_607e-61),
         ((600, -944.5, -256.5, -1.001), 1.031_549_904_543_841_2e-179),
         ((963, -998.5, -292.3, -1.001), -1.035_887_413_479_281_2e-258),
+        // Keep alpha nonintegral at these degrees for prefactor overflow and a reflected beta pole.
         ((800, -1200.5, 300.0, -1.125), 1.160_362_301_341_493_7e270),
         ((1100, -1101.5, -2.0, -1.001), 4.243_035_957_294_176_3e-7),
     ];
@@ -3539,6 +3540,10 @@ fn test_eval_sh_jacobi() {
             ((20.0, (-7.0_f64).next_up(), (-15.0_f64).next_down(), 0.2), -5.455_909_555_481_37e-21),
         ],
     );
+    // Arb at the exact 2x - 1 for the scaled retry.
+    let cases = [((600, -944.5, -37.5, -0.0005), -3.968_485_123_156_1e-61)];
+    xsref::assert_cases(|(n, a, b, x)| eval_sh_jacobi(n, a, b, x), 1e-14, &cases);
+    xsref::assert_cases(|(n, a, b, x)| sh_jacobi((f64::from(n), a, b, x)), 1e-14, &cases);
     // Above the degree cap of the checked product, and 2x - 1 rounds to -1.
     assert_nan(sh_jacobi, &[(1_000_001.0, -1_000_002.0, -1.0, 1e-17)]);
 }
