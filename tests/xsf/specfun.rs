@@ -1703,6 +1703,38 @@ fn test_hyp1f1_complex_taylor_cancellation() {
 }
 
 #[test]
+#[expect(clippy::excessive_precision, reason = "17-digit Arb references")]
+fn test_hyp1f1_complex_taylor_retry() {
+    // Arb, where neither Taylor nor the eight-term asymptotic expansion is accurate.
+    xsref::assert_cases(
+        |(a, b, x, y)| hyp1f1_parts((a, b, c64(x, y))),
+        2e-15,
+        &[
+            (
+                (130.6, 131.8, -174.0, -102.0),
+                [2.011_825_272_424_652_3e-76, 2.637_123_694_647_079_4e-76],
+            ),
+            (
+                (139.8, 140.1, -187.3, -82.96),
+                [4.051_352_729_155_743_5e-82, -3.062_662_445_234_812e-82],
+            ),
+            ((20.0, 21.5, -42.0, 20.0), [-3.435_029_003_993_09e-15, 2.811_555_710_998_721e-15]),
+            (
+                (74.6, 75.5, -164.0, 65.26),
+                [-6.907_502_756_982_276e-60, -2.438_148_553_002_614_6e-62],
+            ),
+            ((130.6, 131.8, -0.001, 160.0), [-0.163_248_673_421_007_98, 0.556_051_461_756_769_99]),
+        ],
+    );
+
+    // The tiny real part needs the extra fixed-point precision to match rounded Arb.
+    let input = (139.8, 140.1, c64(-187.3, -80.745_241_791_543_92));
+    let [re, im] = hyp1f1_parts(input);
+    xsref::assert_close(re, 4.584_161_150_233_84e-97, 0.0, input);
+    xsref::assert_close(im, 5.100_409_742_853_873_4e-82, 2e-15, input);
+}
+
+#[test]
 fn test_hyp1f1_complex_negative_b_recurrence() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
