@@ -1069,6 +1069,7 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         })
         // Retry the integer-gap continuation last to preserve earlier accepted results.
         .or_better(|| asymptotic::continuation_classes(&a, &b, z))
+        .or_better(|| asymptotic::paired_residues(&a, &b, z))
     }
 }
 

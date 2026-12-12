@@ -183,8 +183,8 @@ impl Residues {
     /// cutoff.
     pub(super) const SCALE: f64 = Dd::MIN_POSITIVE / f64::MIN_POSITIVE;
 
-    /// Simple and double residues of a pair in DLMF 16.8.8, with the linear coefficient of
-    /// `u` given by the logarithmic derivative of the regular factors in DLMF 16.5.1.
+    /// Simple and double residues of a pair in DLMF 16.8.8 and 16.11.2. The linear coefficient of
+    /// `u` is the logarithmic derivative of the regular factors in DLMF 16.5.1.
     pub(super) fn paired(
         self,
         a: &[f64],
@@ -205,6 +205,8 @@ impl Residues {
             size = (size + v.abs_up() + e).next_up();
             err += e + Dd::EPSILON * size;
         }
+        // DLMF 16.11.2: the inverse series argument is (-1)^(p + q + 1) / z.
+        let divisor = neg_one_pow(a.len() + b.len() + 1) * z;
         let (mut t, mut order) = (Dd::new(Self::SCALE), self.order);
         Some((0_u32..).map(f64::from).map_while(move |n| {
             is_normal(t).then_some(())?;
@@ -231,7 +233,7 @@ impl Residues {
                     size = (size + r.abs_up()).next_up();
                 }
             }
-            t = t / z;
+            t = t / divisor;
             Some(item)
         }))
     }
