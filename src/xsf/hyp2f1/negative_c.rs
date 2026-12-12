@@ -10,7 +10,7 @@ use super::series::{
 };
 use super::{
     C64, CERT_FLOOR, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, UNIT_ROUNDOFF, c64,
-    centered, lopez_temme, mod_upper,
+    centered, continuation, lopez_temme, mod_upper,
 };
 use crate::ext::HYP2F1_RECUR_TOL;
 use crate::sinpi;
@@ -345,6 +345,12 @@ pub(super) fn euler_series([a, b, c]: [f64; 3], z: C64, prefactor: C64) -> C64 {
     let value = prefactor * sum;
     if 8.0 * UNIT_ROUNDOFF * stats.count * stats.mass <= HYP2F1_RECUR_TOL * sum.l1_norm() {
         return value;
+    }
+    // Unlike in xsf, try Taylor continuation when cancellation alone exceeds the tolerance.
+    if !(f64::EPSILON * stats.mass <= HYP2F1_RECUR_TOL * sum.l1_norm())
+        && let Some(check) = continuation::check([a, b, c], z, value.into())
+    {
+        return check.value;
     }
     let current = certified_c_down(a, b, c, z, value).unwrap_or(value);
     // Keep a current component if it agrees with the connection within twice the estimated error.
