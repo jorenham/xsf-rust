@@ -66,6 +66,7 @@ pub(super) fn exact_prefix(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let divisor = (&p + q) * &one;
     let mut state = vec![BigInt::ZERO; b.len()];
     let (mut sum, mut den, mut x) = (BigInt::ZERO, BigInt::ONE, BigInt::ONE);
+    let mut y = None;
     for k in 0..n {
         sum += &x;
         let mut scale = &divisor * (k + 1);
@@ -102,12 +103,12 @@ pub(super) fn exact_prefix(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         }
         // Two rounded mantissas and one division.
         let v = Scaled::new(m / fixed::to_f64(&den, d)?, s - d, err + 2.0 * f64::EPSILON)?;
-        let y = Estimate::scaled_certain(v.with_l(-a1 * ln_dd(Dd::ONE - z)));
-        if k + 1 == n || y.is_some_and(|v| v.y.abs() * (1.0 - v.err) > f64::MIN_POSITIVE) {
-            return y.filter(|v| v.y.is_normal());
+        y = Estimate::scaled_certain(v.with_l(-a1 * ln_dd(Dd::ONE - z)));
+        if y.is_some_and(|v| v.y.abs() * (1.0 - v.err) > f64::MIN_POSITIVE) {
+            break;
         }
     }
-    None
+    y.filter(|v| v.y.is_normal())
 }
 
 #[cold]
