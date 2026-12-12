@@ -103,7 +103,7 @@ pub(super) fn centered_series(
 #[cold]
 pub(super) fn retry_centered([a, b, c]: [f64; 3], z: C64, value: C64) -> C64 {
     let (lo, hi) = (a.min(b), a.max(b));
-    // Unlike in xsf, allow either sign of the balance if both means lie in (0, 1).
+    // Unlike in xsf, retry for negative upper parameters whose means a/c, b/c lie in (0, 1).
     // Then k > -c puts both upper parameters past their zeros for the tail bound.
     if !(c < lo && hi < 0.0) {
         return value;
