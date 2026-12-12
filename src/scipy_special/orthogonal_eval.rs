@@ -26,7 +26,9 @@ use crate::xsf::cephes::hyp2f1::{
     HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1, near_pole, near_poly,
 };
 use crate::xsf::cephes::poch;
-use crate::xsf::{Real, hyp2f1_continued_c64, kahan_step, sinpi, sinpi_sub, xsf_binom};
+use crate::xsf::{
+    Real, hyp2f1_continued_c64, hyp2f1_near_divergence, kahan_step, sinpi, sinpi_sub, xsf_binom,
+};
 
 /// The degrees `n` with an exact `n - 1`
 const EXACT_N_MINUS_1: core::ops::RangeInclusive<f64> = 1.0..=2.0 / f64::EPSILON;
@@ -434,11 +436,13 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(x: Z, n: f64, b: f64, c: f64, lam: 
         Some(_) => None,
         None => hyp2f1_continued_c64(-n, b, c, w.into()),
     };
-    jacobi_hyp2f1_recurrence(x, nu, lam, c, &mut series, continued).unwrap_or_else(series)
+    jacobi_hyp2f1_recurrence(x, nu, lam, c, &mut series, continued)
+        .or_else(series)
+        .unwrap_or_else(|| crate::hyp2f1(-n, b, c, w))
 }
 
-/// `2F1(a, b; c; (1 - x) / 2)`, given its rounded argument `w`
-fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(a: f64, b: f64, c: f64, x: Z, w: Z) -> Z {
+/// `2F1(a, b; c; (1 - x) / 2)`, or `None` to defer the series at `w` to the degree recurrence.
+fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(a: f64, b: f64, c: f64, x: Z, w: Z) -> Option<Z> {
     let pfaff = || {
         x.as_real()
             .filter(|&x| -1.0 < x && x < -0.5)
@@ -447,19 +451,28 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(a: f64, b: f64, c: f64, x: Z, w: Z) -
             })
             .or_else(|| x.hyp2f1_left_pfaff(a, b, c))
     };
+    // Unlike in xsf, prefer Pfaff near divergence, including for recurrence seeds. If it
+    // fails, let the degree recurrence take precedence over the series at the rounded w.
+    if w.as_f64().is_none()
+        && w.as_real()
+            .is_some_and(|r| r != 1.0 && hyp2f1_near_divergence(a, b, c, r))
+        && ![a, b, c, c - a, c - b].into_iter().any(is_nonpos_int)
+    {
+        return pfaff();
+    }
     // Unlike in xsf, when `(1 - x) / 2` rounds, use Pfaff (DLMF 15.8.1) in the exact
     // `t = (1 + x) / 2`, as the 2F1's part `t^(c - a - b)` (DLMF 15.8.4) amplifies that rounding
     // for non-integer `a`.
     let pfaff_first = two_sum(0.5, -0.5 * x.re()).1 != 0.0 && a.fract() != 0.0;
     if pfaff_first && let Some(y) = pfaff() {
-        return y;
+        return Some(y);
     }
     let y = crate::hyp2f1(a, b, c, w);
     // Unlike in xsf, retry a nonfinite 2F1 with Pfaff.
     if y.is_finite() || pfaff_first {
-        y
+        Some(y)
     } else {
-        pfaff().unwrap_or(y)
+        pfaff().or(Some(y))
     }
 }
 
@@ -537,7 +550,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     n: f64,
     lam: f64,
     c: f64,
-    mut series: impl FnMut() -> Z,
+    mut series: impl FnMut() -> Option<Z>,
     continued: impl FnOnce() -> Option<(num_complex::Complex64, f64)>,
 ) -> Option<Z> {
     if !(n > 2.0 && n < MAX_RECURRENCE_DEGREE && n.fract() != 0.0) {
@@ -553,7 +566,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         let slack = 4.0 * f64::EPSILON;
         // at `x = -1`, `hyp2f1` uses Gauss's sum (DLMF 15.4.20)
         let valid = c > -slack && lam + 1.0 - c > -slack && (x + 1.0).norm() > 0.0;
-        valid && (series_loss(x, n) > ln_tol || !series().is_finite())
+        valid && (series_loss(x, n) > ln_tol || series().is_none_or(|y| !y.is_finite()))
     };
     if !eligible {
         return None;
@@ -572,7 +585,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         {
             return Some(Z::from(rec));
         }
-        let series = series();
+        let series = series()?;
         let better = !series.is_finite() || (Z::from(rec) - series).norm() > error;
         return better.then(|| Z::from(rec));
     }
@@ -589,14 +602,16 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     let (g0, g1, seed_error) = if let Some(seeds) = jacobi_complex_seeds(w, v, lam, c) {
         seeds
     } else {
-        let (g0, g1) = (g(v), g(v + 1.0));
+        let (g0, g1) = (g(v)?, g(v + 1.0)?);
         let error = if segment {
             0.0
         } else if g0.is_finite() && g1.is_finite() {
             let (p, q, r) = pqr(v + 2.0);
-            let residual = ((p * g1 - g0 * q) / r - g(v + 2.0)).norm() * r.abs()
-                / ((p * g1).norm() + (g0 * q).norm());
-            2.0 * residual
+            g(v + 2.0).map_or(f64::INFINITY, |g2| {
+                let residual = ((p * g1 - g0 * q) / r - g2).norm() * r.abs()
+                    / ((p * g1).norm() + (g0 * q).norm());
+                2.0 * residual
+            })
         } else {
             return None;
         };
@@ -670,10 +685,9 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     if estimate <= limit {
         return Some(rec);
     }
-    let series = series();
-    if !series.is_finite() {
+    let Some(series) = series().filter(sealed::OrthoPolyArg::is_finite) else {
         return Some(rec);
-    }
+    };
     let gap = (rec - series).norm();
     let disagrees = gap > estimate.min(tol * growth);
     let better = match estimate.is_finite().then(continued).flatten() {

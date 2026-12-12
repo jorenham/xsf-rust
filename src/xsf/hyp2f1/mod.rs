@@ -111,6 +111,11 @@ pub(crate) fn hyp2f1_cut_limit(a: f64, b: f64, c: f64, x: f64) -> bool {
         || integer_distance(if x < 1.1 { c - a - b } else { a - b }) < HYP2F1_EPS
 }
 
+/// The real neighborhood where xsf assumes divergence for nonterminating series.
+pub(crate) fn hyp2f1_near_divergence(a: f64, b: f64, c: f64, x: f64) -> bool {
+    (1.0 - x).abs() < HYP2F1_EPS && c - a - b <= 0.0
+}
+
 fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     if a.is_nan() || b.is_nan() || c.is_nan() || z.is_nan() {
         return C64::NAN;
@@ -187,8 +192,15 @@ fn hyp2f1_nonterminating(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C6
     if euler() {
         return polynomial::euler(a, b, c, z, z_abs);
     }
-    // TODO: Check for overflow near one. The Fortran test uses a fixed tolerance.
-    if (1.0 - z.re).abs() < HYP2F1_EPS && z.is_real() && c - a - b <= 0.0 {
+    // Unlike in xsf, resolve small balances with the 1 - z connection off z = 1.
+    // At zero balance the divergence is only logarithmic (DLMF 15.4.21).
+    if z.is_real() && hyp2f1_near_divergence(a, b, c, z.re) {
+        if z.re != 1.0 && near_one::small_balance(a, b, c).is_some() {
+            let value = near_one::hyp2f1_near_one_checked(params, z, z_abs);
+            if value.is_finite() {
+                return value;
+            }
+        }
         return C64::INFINITY;
     }
     // Gauss's Summation Theorem for z = 1; c - a - b > 0 (DLMF 15.4.20).
