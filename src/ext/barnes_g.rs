@@ -15,7 +15,7 @@ use crate::{bernoulli, clausen, gamma, lgam1p, rgamma, sinpi};
 /// G(1) = 1, \qquad G(x+1) = \Gamma(x) G(x),
 /// $$
 ///
-/// where $x \notin \{0, -1, -2, \ldots\}$ and $\Gamma$ is the gamma function.
+/// where $x \notin \\{0, -1, -2, \ldots\\}$ and $\Gamma$ is the gamma function.
 /// See <https://dlmf.nist.gov/5.17>.
 ///
 /// - At $x = -n$ for $n = 0, 1, \ldots$, the zero has order $n+1$.
@@ -63,7 +63,11 @@ pub fn barnes_g(x: f64) -> f64 {
         // For nonintegers x <= -43, spacing >= 2^-47 gives |sin(pi x)| >= 2^-46,
         // forcing overflow by https://dlmf.nist.gov/5.17.E4.
         // Odd-order zeros at the nonpositive even integers, https://dlmf.nist.gov/5.17.E3.
-        let g = log_barnes_g(x).exp();
+        let g = if x.is_finite() {
+            f64::INFINITY
+        } else {
+            f64::NAN
+        };
         if -x % 4.0 < 2.0 { -g } else { g }
     }
 }
@@ -76,7 +80,7 @@ pub fn barnes_g(x: f64) -> f64 {
 /// L(x) = \ln\abs{G(x)}, \qquad L(x+1) = L(x) + \ln\abs{\Gamma(x)},
 /// $$
 ///
-/// where $x \notin \{0, -1, -2, \ldots\}$, $G$ is the [Barnes G-function](barnes_g) and
+/// where $x \notin \\{0, -1, -2, \ldots\\}$, $G$ is the [Barnes G-function](barnes_g) and
 /// $\Gamma$ is the gamma function.
 ///
 /// - At nonpositive integers the result is $-\infty$.
