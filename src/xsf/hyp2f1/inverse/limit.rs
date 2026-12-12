@@ -388,7 +388,7 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> C64 {
             .map(|(sum, _)| sum)
             .or_else(|| {
                 let m = (Dd::new(c) - a - b).hi.round();
-                (m != 0.0).then(|| near_one::near_integer_check(params, m, z))?
+                (m != 0.0).then(|| near_one::near_integer_check(params, m, z, None))?
             })
     {
         // Keep the real part of the limit where its estimate is more accurate.
