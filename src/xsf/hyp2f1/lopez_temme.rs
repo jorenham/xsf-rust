@@ -3,8 +3,8 @@
 use super::estimate::USABLE_ERROR;
 use super::series::{hypergeometric_series_generator, series_eval};
 use super::{
-    C64, Cancelled, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_RETRY_MAXITER, continuation, negative_c,
-    pfaff,
+    C64, Cancelled, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_RETRY_MAXITER, continuation, near_one,
+    negative_c, pfaff,
 };
 
 pub(super) fn lopez_temme_series_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> C64 {
@@ -244,6 +244,12 @@ pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f6
     };
     // Unlike in xsf, retry a nonfinite Lopez-Temme result, or one past the continuation threshold.
     if selected.is_continued() || !value.is_finite() {
+        // Unlike in xsf, check exact zero balance outside the Gauss disk.
+        if z_abs >= 1.0
+            && let Some(check) = near_one::zero_balance_check(params, z, value)
+        {
+            return (check, false);
+        }
         let value = negative_c::retry_connection(params, z, z_abs, value);
         // Unlike in xsf, try bounded Pfaff once if the connection leaves a nonfinite result.
         if !value.is_finite() && can_try_pfaff && series.is_accurate() {
