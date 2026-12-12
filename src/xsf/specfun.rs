@@ -141,8 +141,7 @@ pub fn bernoulli<const N: usize>() -> [f64; N] {
 
 /// Euler numbers $E_0, \ldots, E_{N-1}$
 ///
-/// Corresponds to [`scipy.special.euler`][scipy] in SciPy, and uses a translation of
-/// `xsf::specfun::eulerb`.
+/// Corresponds to [`scipy.special.euler`][scipy] in SciPy.
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.euler.html
 ///
