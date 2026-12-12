@@ -25,8 +25,8 @@ import mpmath as mp
 import numpy as np
 import specs
 from matplotlib import colormaps
-from matplotlib.colors import BoundaryNorm, ListedColormap, Normalize
-from matplotlib.patches import Patch
+from matplotlib.colors import BoundaryNorm, Normalize
+from matplotlib.patches import Patch, Rectangle
 
 import accuracy
 
@@ -75,9 +75,11 @@ K_MAX: Final = 3
 # the domain index in the cache file names of the references, without and with a_2 = a_1 + k
 MAP_DOMAINS: Final = {False: 100, True: 101}
 EPS: Final = 2.0**-52
-NONE_COLOR: Final = "0.8"
-NOREF_COLOR: Final = "tan"
-NAN_COLOR: Final = "magenta"
+# Patterns distinguish these cells from solid color bins even in grayscale.
+NONE: Final = {"facecolor": "0.8", "hatch": "----", "hatchcolor": "0.2"}
+NOREF: Final = {"facecolor": "white", "hatch": "xxxx", "hatchcolor": "black"}
+NAN: Final = {"facecolor": "magenta", "hatch": r"\\\\", "hatchcolor": "black"}
+UNSAMPLED: Final = {"facecolor": "0.95", "hatch": "////", "hatchcolor": "0.7"}
 
 type Grid = np.ndarray[tuple[int, int], np.dtype[np.float64]]
 type Mask = np.ndarray[tuple[int, int], np.dtype[np.bool_]]
@@ -166,7 +168,7 @@ def plot(
         sharey=True,
         layout="constrained",
     )
-    keys = [(NONE_COLOR, "None"), ("white", "complex")]
+    keys = [(NONE, "None"), ({"facecolor": "white"}, "complex")]
     if none:
         fig.suptitle(f"hyppfq: share of None{title}")
         norm, cmap, label = Normalize(0, 1), colormaps["Reds"], "share of None"
@@ -174,7 +176,7 @@ def plot(
         fig.suptitle(f"hyppfq: gmean of the relative error{title}")
         norm = BoundaryNorm(levels, len(levels) - 1)
         cmap, label = colormaps["viridis"].resampled(len(levels) - 1), "eps"
-        keys.insert(1, (NOREF_COLOR, "no reference"))
+        keys.insert(1, (NOREF, "no reference"))
     # the columns of each image, and its x range: the bins of z, then each single point z
     xs = [X_MAX + (k + 1) * POINT_GAP + k * POINT_WIDTH for k in range(len(POINT_ZS))]
     blocks = [
@@ -190,43 +192,29 @@ def plot(
         ax.set_title(f"{p}F{q}")
         if (p, q) not in panels:
             # (unless it is a polynomial)
-            ax.set_facecolor(NONE_COLOR)
+            ax.patch.set(**NONE)
             ax.text(0, (S_MIN + S_MAX) / 2, "None", ha="center", va="center")
             continue
         err_all, share_all, nans = panels[p, q]
         # (under the images: what they leave blank right of the grid, such as for p != q + 1)
-        ax.axvspan(
-            X_MAX,
-            xs[-1] + POINT_WIDTH,
-            facecolor="0.95",
-            edgecolor="0.7",
-            hatch="////",
-            lw=0,
-            zorder=-1,
-        )
+        ax.axvspan(X_MAX, xs[-1] + POINT_WIDTH, lw=0, zorder=-1, **UNSAMPLED)
         for cols, x0, x1 in blocks:
             kw = {"extent": (x0, x1, S_MIN, S_MAX), "origin": "lower", "aspect": "auto"}
             err, share = err_all[:, cols], share_all[:, cols]
             if none:
+                overlays = ()
                 im = ax.imshow(share, cmap=cmap, norm=norm, **kw)
             else:
-                for color, mask in [
-                    (NONE_COLOR, share == 1),
-                    (NOREF_COLOR, np.isnan(err) & (share < 1)),
-                ]:
-                    ax.imshow(
-                        np.where(mask, 1.0, np.nan), cmap=ListedColormap([color]), **kw
-                    )
+                overlays = ((NONE, share == 1), (NOREF, np.isnan(err) & (share < 1)))
                 # (saturated at the outer levels)
                 im = ax.imshow(
                     np.clip(err, levels[0], levels[-1]), cmap=cmap, norm=norm, **kw
                 )
-            if nans[:, cols].any():
-                ax.imshow(
-                    np.where(nans[:, cols], 1.0, np.nan),
-                    cmap=ListedColormap([NAN_COLOR]),
-                    **kw,
-                )
+            dx, dy = (x1 - x0) / share.shape[1], (S_MAX - S_MIN) / S_BINS
+            for style, mask in (*overlays, (NAN, nans[:, cols])):
+                for j, i in np.argwhere(mask):
+                    xy = (x0 + i * dx, S_MIN + j * dy)
+                    ax.add_patch(Rectangle(xy, dx, dy, lw=0)).set(**style)
         ax.set_xlim(-X_MAX, xs[-1] + POINT_WIDTH)
     ticks = [-X_MAX, Z_MIN, 0, -Z_MIN, X_MAX]
     labels = [
@@ -254,11 +242,9 @@ def plot(
     if not none:
         bar.set_ticks(levels, labels=[f"{v:.0f}" for v in levels])
     if any(nans.any() for _, _, nans in panels.values()):
-        keys.append((NAN_COLOR, "Some(NaN)"))
-    handles = [Patch(facecolor=c, edgecolor="0.5", label=t) for c, t in keys]
-    handles.append(
-        Patch(facecolor="0.95", edgecolor="0.7", hatch="////", label="not sampled")
-    )
+        keys.append((NAN, "Some(NaN)"))
+    keys.append((UNSAMPLED, "not sampled"))
+    handles = [Patch(edgecolor="0.5", label=t, **style) for style, t in keys]
     fig.legend(handles=handles, loc="outside lower center", ncols=len(handles))
     fig.savefig(path, metadata={"Date": None})
 

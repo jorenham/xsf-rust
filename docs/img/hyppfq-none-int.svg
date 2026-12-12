@@ -3572,7 +3572,7 @@ L 324.633594 679.797656
 L 324.633594 672.797656 
 L 304.633594 672.797656 
 z
-" style="fill: #cccccc; stroke: #808080; stroke-linejoin: miter"/>
+" style="fill: url(#hb974c82065); stroke: #808080; stroke-linejoin: miter"/>
    </g>
    <g id="text_81">
     <!-- None -->
@@ -3684,7 +3684,7 @@ L 489.105469 679.797656
 L 489.105469 672.797656 
 L 469.105469 672.797656 
 z
-" style="fill: url(#h16a1f258f0); stroke: #b2b2b2; stroke-linejoin: miter"/>
+" style="fill: url(#h16a1f258f0); stroke: #808080; stroke-linejoin: miter"/>
    </g>
    <g id="text_83">
     <!-- not sampled -->
@@ -3857,6 +3857,58 @@ L 105 33
 M 36 108 
 L 108 36 
 " style="fill: #b2b2b2; stroke: #b2b2b2; stroke-width: 1.0; stroke-linecap: butt; stroke-linejoin: miter"/>
+  </pattern>
+  <pattern id="hb974c82065" patternUnits="userSpaceOnUse" x="0" y="0" width="72" height="72">
+   <rect x="0" y="0" width="73" height="73" fill="#cccccc"/>
+   <path d="M 0 70.5 
+L 72 70.5 
+M 0 67.5 
+L 72 67.5 
+M 0 64.5 
+L 72 64.5 
+M 0 61.5 
+L 72 61.5 
+M 0 58.5 
+L 72 58.5 
+M 0 55.5 
+L 72 55.5 
+M 0 52.5 
+L 72 52.5 
+M 0 49.5 
+L 72 49.5 
+M 0 46.5 
+L 72 46.5 
+M 0 43.5 
+L 72 43.5 
+M 0 40.5 
+L 72 40.5 
+M 0 37.5 
+L 72 37.5 
+M 0 34.5 
+L 72 34.5 
+M 0 31.5 
+L 72 31.5 
+M 0 28.5 
+L 72 28.5 
+M 0 25.5 
+L 72 25.5 
+M 0 22.5 
+L 72 22.5 
+M 0 19.5 
+L 72 19.5 
+M 0 16.5 
+L 72 16.5 
+M 0 13.5 
+L 72 13.5 
+M 0 10.5 
+L 72 10.5 
+M 0 7.5 
+L 72 7.5 
+M 0 4.5 
+L 72 4.5 
+M 0 1.5 
+L 72 1.5 
+" style="fill: #333333; stroke: #333333; stroke-width: 1.0; stroke-linecap: butt; stroke-linejoin: miter"/>
   </pattern>
  </defs>
 </svg>
