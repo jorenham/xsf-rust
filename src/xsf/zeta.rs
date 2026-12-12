@@ -6,23 +6,25 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_8, LN_2, PI, TAU};
+use std::f64::consts::{FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, LN_2, PI, TAU};
 
-use crate::ext::ln_dd;
+use crate::ext::{exp_rounded_times, ln_dd, ln_gamma_stirling};
 use crate::utils::{
     DENORM_MIN, EGAMMA, LN_PI, LN_TAU, MIN_SUBNORMAL_EXP, neg_if_odd, neg_one_pow, pow2,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::LGAM_STIRLING_MIN;
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_2_PI_DD, FRAC_PI_2_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64,
+    DoubleDouble as Dd, FRAC_2_PI_DD, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64,
+    ldexp_f64,
 };
 use crate::xsf::cephes::polevl::polevl;
-use crate::xsf::gamma::cgamma;
+use crate::xsf::gamma::{cgamma, gamma};
 use crate::xsf::log::clog1p;
 use crate::xsf::loggamma::{STIRLING_COEFFS, cloggamma};
 use crate::xsf::phase::{Quadrant, trig_series};
 use crate::xsf::tools::kahan_step;
+use crate::xsf::trig::cospi;
 
 /// `std::pow(x, z)` for real `x > 0` and complex `z`, as in libstdc++
 fn rpow(x: f64, z: C64) -> C64 {
@@ -900,5 +902,71 @@ pub fn dirichlet_eta(s: f64) -> f64 {
         } else {
             -(-d * LN_2).exp_m1()
         }
+    }
+}
+
+/// Dirichlet beta function $\beta(s)$ for real $s$
+///
+/// # Definition
+///
+/// $$ \beta(s) = \sum_{n=0}^\infty \frac{(-1)^n}{(2n+1)^s}, \qquad s > 0, $$
+///
+/// where $\beta$ is the Dirichlet $L$-function of the nonprincipal character modulo 4 [^DLMF].
+///
+/// - Analytic continuation extends $\beta$ to all real $s$.
+/// - $\beta(0) = 1/2$, $\beta(1) = \pi/4$, and $\beta(2)$ is Catalan's constant.
+/// - $+\infty$ gives 1. $-\infty$ and NaN give NaN.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.15.E1>.
+///
+/// # See also
+/// - [`dirichlet_eta`]: Dirichlet eta function $\eta(s)$
+/// - [`zeta`]: Hurwitz zeta function $\zeta(s, q)$
+/// - [`polylog`](crate::polylog): Polylogarithm, with $\beta(s) = \mathrm{Im}\,\mathrm{Li}_s(i)$
+#[must_use]
+pub fn dirichlet_beta(s: f64) -> f64 {
+    if s.is_nan() || s == f64::NEG_INFINITY {
+        f64::NAN
+    } else if 1.0 + s == 1.0 {
+        // DLMF 25.15.3 with 25.11.13 and 25.11.18
+        // beta(0) = 1/2 and beta'(0) = log(Gamma(1/4) / (2 Gamma(3/4))) < 1/2.
+        0.5
+    } else if s < 0.0 {
+        // DLMF 25.15.5 with G(chi) = 2i and t = 1 - s gives
+        // beta(s) = cos(pi s/2) (2/pi)^t Gamma(t) beta(t).
+        let c = cospi(0.5 * s);
+        if c == 0.0 {
+            // DLMF 25.15.8
+            0.0
+        } else if s <= -256.0 {
+            // For t >= 257, (2/pi)^t Gamma(t) > 2^1400 and nonzero |c| > 2^-53.
+            // DLMF 5.11.1
+            f64::INFINITY.copysign(c)
+        } else {
+            let t = 1.0 - s;
+            let factor = c * dirichlet_beta(t);
+            if t < LGAM_STIRLING_MIN {
+                factor * FRAC_2_PI.powf(t) * gamma(t)
+            } else {
+                // Include the cosine before rounding to avoid overflow next to a zero.
+                let t = Dd::ONE - s;
+                exp_rounded_times(ln_gamma_stirling(t) + t * (LOG2 - LN_PI_DD), Dd::new(factor))
+            }
+        }
+    } else if s == 1.0 {
+        // arctan(1), DLMF 4.24.3
+        FRAC_PI_4
+    } else if s >= 35.0 {
+        // First integer with 3^-s < 2^-54, half the gap below 1. DLMF 25.15.1
+        1.0
+    } else {
+        // Borwein's weights decrease, so the first omitted term bounds the alternating tail.
+        // Keep odd bases through about 2^(54/s), at least 3 and 5 to resolve rounding near 1.
+        let limit = (f64::from(f64::MANTISSA_DIGITS + 1) / s.max(1.0)).exp2();
+        let n = ((limit - 1.0) * 0.5) as usize;
+        let terms = ZETA_BORWEIN_COEFF.iter().enumerate().skip(1).take(n.max(2));
+        1.0 - terms
+            .rev()
+            .fold(0.0, |sum, (k, c)| (1.0 - c) * ((2 * k + 1) as f64).powf(-s) - sum)
     }
 }

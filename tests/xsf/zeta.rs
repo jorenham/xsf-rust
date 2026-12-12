@@ -72,6 +72,54 @@ fn test_dirichlet_eta_limits() {
 }
 
 #[test]
+fn test_dirichlet_beta() {
+    use std::f64::consts::FRAC_PI_4;
+
+    use xsf::dirichlet_beta;
+
+    // Arb at the exact binary64 inputs.
+    const CATALAN: f64 = 0.915_965_594_177_219;
+    xsref::assert_cases(
+        dirichlet_beta,
+        2e-15,
+        &[
+            ((-193.0_f64).next_down(), -2.743_441_268_032_299e307),
+            (-187.2, 1.553_762_916_899_304_4e308),
+            (-12.0, 1_351_382.5),
+            (-2.5, -0.474_776_053_276_489_75),
+            (-2.0, -0.5),
+            (-1.001, -0.000_583_156_874_275_654_7),
+            (0.5, 0.667_691_457_189_609_2),
+            (1.001, 0.785_590_987_659_196_2),
+            (2.0, CATALAN),
+        ],
+    );
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        dirichlet_beta,
+        0.0,
+        &[
+            (-f64::MAX, inf),
+            (-258.0, -inf),
+            (-257.0, 0.0),
+            (-190.0, -inf),
+            (-187.3, inf),
+            (-1.0, 0.0),
+            (-5e-324, 0.5),
+            (-0.0, 0.5),
+            (0.0, 0.5),
+            (5e-324, 0.5),
+            (1.0, FRAC_PI_4),
+            (23.4, 0.999_999_999_993_155_3),
+            (34.0, 1.0_f64.next_down()),
+            (35.0, 1.0),
+            (inf, 1.0),
+        ],
+    );
+    xsref::assert_nan(dirichlet_beta, &[-inf, f64::NAN]);
+}
+
+#[test]
 fn test_real_zeta_near_trivial_zeros() {
     // Arb references at the exact binary64 inputs, with 2000 bits of precision.
     xsref::assert_cases(

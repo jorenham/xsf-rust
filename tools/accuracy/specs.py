@@ -874,6 +874,10 @@ def r_dirichlet_eta(s):
     return _arb("dirichlet_eta", s)
 
 
+def r_dirichlet_beta(s):
+    return _arb("dirichlet_beta", s)
+
+
 def r_zetac(x):
     # zeta(x) - 1 ~ 2^-x for large x: add enough digits to resolve it
     with wdps(xd(x) + (int(x * 0.302) if x > 0 else 0)):
@@ -9691,17 +9695,21 @@ add(
     complex=True,
 )
 add("zetac", "x", r_zetac, D(U(-20, 20)), D(LU(1e-300, 1e3, 0)), note="zeros")
-add(
-    "dirichlet_eta",
-    "s",
-    r_dirichlet_eta,
-    D(U(-20, 20)),
-    D(Offset(1, LU(2.0**-53, 1), -1)),
-    D(Offset(1, LU(2.0**-52, 1))),
-    D(LU(20, 1e3)),
-    cpp=False,
-    note="arb",
-)
+for name, ref in [
+    ("dirichlet_eta", r_dirichlet_eta),
+    ("dirichlet_beta", r_dirichlet_beta),
+]:
+    add(
+        name,
+        "s",
+        ref,
+        D(U(-20, 20)),
+        D(Offset(1, LU(2.0**-53, 1), -1)),
+        D(Offset(1, LU(2.0**-52, 1))),
+        D(LU(20, 1e3)),
+        cpp=False,
+        note="arb",
+    )
 add(
     "lerch_phi",
     "z s a",
@@ -10529,6 +10537,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "zeta": lambda x, q: x.zeta(q),
     "riemann_zeta": lambda x: x.zeta(),
     "dirichlet_eta": lambda s: flint.acb(s).dirichlet_eta().real,
+    "dirichlet_beta": lambda s: flint.dirichlet_char(4, 3).l(s).real,
     "lerch_phi": lambda z, s, a: flint.acb(z).lerch_phi(s, a).real,
     "elliprc": flint.acb.elliptic_rc,
     "elliprd": flint.acb.elliptic_rd,
