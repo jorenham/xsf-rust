@@ -535,8 +535,9 @@ impl DoubleDouble {
         ATAN_EIGHTHS[j as usize] + (r + correction)
     }
 
+    /// Quotient with one residual correction.
     #[inline]
-    fn div_corrected(self, rhs: Self) -> Self {
+    pub(super) fn div_corrected(self, rhs: Self) -> Self {
         let q = self.hi / rhs.hi;
         let (p, err) = two_prod(q, rhs.hi);
         Self::new(q) + ((self.hi - p) + (self.lo - err - q * rhs.lo)) / rhs.hi
