@@ -17,7 +17,7 @@ use crate::ext::hyp2f1_recur::{exp_rounded_times, sum_exp_in};
 use crate::utils::{EPSILON_SQ, is_nonpos_int, neg_if_odd, neg_one_pow};
 use crate::xsf::Real;
 use crate::xsf::cephes::dd_real::{FRAC_2_PI_DD, LN_SQRT_2PI_DD, frexp_f64};
-use crate::xsf::{cospi, sinpi};
+use crate::xsf::{cospi, reflection_cos_sin, sinpi};
 
 /// Whether `a[j]` contributes a simple pole outside all integer-gap classes.
 fn singleton(a: &[f64], j: usize) -> bool {
@@ -916,6 +916,16 @@ fn cos_sin_pi_div(k: usize) -> (Dd, Dd) {
     }
 }
 
+/// Class sums and the single possible algebraic term of 0F2 or 1F3.
+#[derive(Default)]
+pub(super) struct CosRetry {
+    classes: Option<Vec<ExpClass>>,
+    alg: Option<Scaled>,
+}
+
+/// A residue class and its lookahead term.
+type ExpClass = (AsymptoticSum<Dd>, Option<(Dd, f64)>);
+
 /// The sum of the two exponential parts of `pfq_exp` for `z < 0` and `p < q`, which have
 /// `x e^(+-pi i / kappa)` as `x` (DLMF 16.11.8, 16.11.9), relative to
 /// `e^(x cos(pi / kappa))`:
@@ -935,6 +945,7 @@ fn pfq_exp_cos(
     nu: Dd,
     nu_err: f64,
     x_rel: f64,
+    retry: &mut CosRetry,
 ) -> ((f64, f64), Dd) {
     let mut terms = terms.fuse();
     let kf = kappa as f64;
@@ -945,30 +956,34 @@ fn pfq_exp_cos(
     let t = turns - 2.0 * (0.5 * turns.hi).round();
     let dtheta =
         4.0 * EPSILON_SQ * (x + PI * nu.hi.abs()) + (x * sin.hi).abs() * x_rel + PI * nu_err / kf;
-    // single pass over `terms`: each residue class `k = r mod kappa` tracks its own
-    // `AsymptoticSum` state in double-double, with a `kappa`-term lookahead window
-    let state = AsymptoticSum::<Dd>::new(settled / kf, x / kf, Dd::EPSILON);
-    let mut classes: Vec<_> = (0..kappa).map(|_| (state, terms.next())).collect();
-    for j in 0..PFQ_MAXITER {
-        let (nf, sign) = (f64::from(j), if j % 2 == 0 { 1.0 } else { -1.0 });
-        let mut active = false;
-        for (cls, slot) in &mut classes {
-            let raw = core::mem::replace(slot, terms.next());
-            if !cls.done {
-                if let Some(term @ (v, v_err)) = raw {
-                    let next = slot.map_or(0.0, Term::bound);
-                    active |= cls
-                        .step(nf, v * sign, term.bound(), v_err, next, |_| 0.0)
-                        .is_continue();
-                } else {
-                    cls.done = true;
+    let dd = retry.classes.is_some();
+    let classes = retry.classes.get_or_insert_with(|| {
+        // single pass over `terms`: each residue class `k = r mod kappa` tracks its own
+        // `AsymptoticSum` state in double-double, with a `kappa`-term lookahead window
+        let state = AsymptoticSum::<Dd>::new(settled / kf, x / kf, Dd::EPSILON);
+        let mut classes: Vec<_> = (0..kappa).map(|_| (state, terms.next())).collect();
+        for j in 0..PFQ_MAXITER {
+            let (nf, sign) = (f64::from(j), if j % 2 == 0 { 1.0 } else { -1.0 });
+            let mut active = false;
+            for (cls, slot) in &mut classes {
+                let raw = core::mem::replace(slot, terms.next());
+                if !cls.done {
+                    if let Some(term @ (v, v_err)) = raw {
+                        let next = slot.map_or(0.0, Term::bound);
+                        active |= cls
+                            .step(nf, v * sign, term.bound(), v_err, next, |_| 0.0)
+                            .is_continue();
+                    } else {
+                        cls.done = true;
+                    }
                 }
             }
+            if !active {
+                break;
+            }
         }
-        if !active {
-            break;
-        }
-    }
+        classes
+    });
     let (cos0, sin0) = if kappa == 2 {
         (cospi(t.hi), sinpi(t.hi))
     } else {
@@ -980,7 +995,12 @@ fn pfq_exp_cos(
             .enumerate()
             .fold((Dd::ZERO, 0.0, 0.0), |(sum, err, size), (r, (cls, _))| {
                 let (s, s_err) = cls.best;
-                let (c, u_err) = if kappa == 2 {
+                let (c, u_err) = if dd {
+                    // Allow three operations per Horner step (13 steps), plus angle reduction,
+                    // argument formation and the product, rounded up to a power of two.
+                    let u = t - Dd::new(r as f64) / kf;
+                    (reflection_cos_sin(2.0 * u).0, 64.0 * Dd::EPSILON)
+                } else if kappa == 2 {
                     let c = if r == 0 {
                         Dd::new(cos0) - Dd::new(PI) * t.lo * sin0
                     } else {
@@ -992,7 +1012,8 @@ fn pfq_exp_cos(
                     (Dd::new(cospi(u)) - Dd::new(PI) * t.lo * sinpi(u), 2.0 * f64::EPSILON)
                 };
                 let c_err = dtheta + u_err;
-                let rounding = c_err * s.hi.abs() + 3.0 * f64::EPSILON * (s.hi * c.hi).abs();
+                let eps = if dd { Dd::EPSILON } else { f64::EPSILON };
+                let rounding = c_err * s.hi.abs() + 3.0 * eps * (s.hi * c.hi).abs();
                 (
                     sum + s * c,
                     err + s_err * (c.hi.abs() + c_err) + rounding,
@@ -1002,6 +1023,7 @@ fn pfq_exp_cos(
     // the other exponentials of DLMF 16.11.9, with x e^(±3 π i / κ), relative to these
     let next = 2.0 * (x * (cospi(3.0 / kf) - cos.hi)).exp();
     let others = if kappa == 2 { 0.0 } else { next };
+    let err = err + if dd { f64::EPSILON * sum.hi.abs() } else { 0.0 };
     ((2.0 * sum.hi, 2.0 * (err + others * size)), cos)
 }
 
@@ -1017,7 +1039,13 @@ fn pfq_exp_cos(
 /// with `kappa = q - p + 1` and `x = kappa z^(1 / kappa)`, which is real for `z > 0` or
 /// `p = q`. Otherwise, it is the sum of the two parts with
 /// `x = kappa |z|^(1 / kappa) e^(+-pi i / kappa)`.
-fn pfq_exp(a: &[f64], b: &[f64], z: f64, cache: LogGammaCache<'_>) -> Option<Scaled> {
+fn pfq_exp(
+    a: &[f64],
+    b: &[f64],
+    z: f64,
+    cache: LogGammaCache<'_>,
+    retry: &mut CosRetry,
+) -> Option<Scaled> {
     let kappa = b.len() + 1 - a.len();
     let x_rel = pfq_exp_x_rel(kappa);
     if !x_rel.is_finite() {
@@ -1043,7 +1071,7 @@ fn pfq_exp(a: &[f64], b: &[f64], z: f64, cache: LogGammaCache<'_>) -> Option<Sca
         let others = if kappa == 1 { 0.0 } else { next };
         ((sum.hi, err + (others + f64::EPSILON) * sum.hi.abs()), Dd::ONE)
     } else {
-        pfq_exp_cos(terms, settled, kappa, root, nu, nu_err, x_rel)
+        pfq_exp_cos(terms, settled, kappa, root, nu, nu_err, x_rel, retry)
     };
     // (2 π)^((1 - κ) / 2) κ^(-1/2) |z|^(ν / κ) e^x
     let ln_power = nu / kf * ln_dd(z.abs()) - ln_dd(kf) * 0.5;
@@ -1065,6 +1093,7 @@ pub(super) fn pfq_asymptotic(
     b: &[f64],
     z: f64,
     exp_cache: Option<&OnceCell<Option<Scaled>>>,
+    retry: &mut CosRetry,
 ) -> Option<Estimate> {
     let kappa = b.len() + 1 - a.len();
     // A 2F2 evaluation reuses the same Gamma arguments across the algebraic and exponential terms.
@@ -1077,7 +1106,8 @@ pub(super) fn pfq_asymptotic(
     };
     let mode = if z > 0.0 { Alg::Sizes } else { Alg::Value };
     let alg = pfq_alg_with_cache(a, b, z, mode, cache)?;
-    let mut exponential = || pfq_exp(a, b, z, cache);
+    retry.alg = alg.first().copied();
+    let mut exponential = || pfq_exp(a, b, z, cache, retry);
     let exp = match exp_cache {
         Some(cell) => *cell.get_or_init(exponential),
         None => exponential(),
@@ -1132,8 +1162,16 @@ pub(super) fn hyp1f2_asymptotic_dd(
         return None;
     }
     let alg = pfq_alg(&[a], b, z, Alg::Dd)?.into_iter().next()?;
-    let exp = (*exp.get_or_init(|| pfq_exp(&[a], b, z, &mut [])))?;
+    let exp = (*exp.get_or_init(|| pfq_exp(&[a], b, z, &mut [], &mut CosRetry::default())))?;
     Estimate::scaled_certain(add_exp_dd([alg, exp])?)
+}
+
+/// Reuse the three class sums for 0F2 and 1F3 with double-double cosine weights.
+#[cold]
+pub(super) fn retry_cos(a: &[f64], b: &[f64], z: f64, retry: &mut CosRetry) -> Option<Estimate> {
+    retry.classes.as_ref()?;
+    let exp = pfq_exp(a, b, z, &mut [], retry)?;
+    Estimate::scaled_certain(add_exp_dd(retry.alg.into_iter().chain([exp]))?)
 }
 
 /// pFq for `p = q` and `z < 0` by the algebraic part of `pfq_asymptotic` in double-double, where
@@ -1143,7 +1181,7 @@ pub(super) fn pfq_asymptotic_dd(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
         return None;
     }
     let alg = pfq_alg_dd(a, b, z)?;
-    Some(Estimate::scaled(alg, Some(pfq_exp(a, b, z, &mut [])?)))
+    Some(Estimate::scaled(alg, Some(pfq_exp(a, b, z, &mut [], &mut CosRetry::default())?)))
 }
 
 #[cfg(test)]
@@ -1196,7 +1234,9 @@ mod tests {
         // expansion is accurate or `None` (Arb reference)
         let c = 1.0 + pow2(-10);
         let (b, z) = ([c, c, 11.25], 21.25);
-        let accurate = |a: &[f64; 3]| pfq_asymptotic(a, &b, z, None).and_then(Estimate::accurate);
+        let accurate = |a: &[f64; 3]| {
+            pfq_asymptotic(a, &b, z, None, &mut CosRetry::default()).and_then(Estimate::accurate)
+        };
         assert_eq!(accurate(&[1.0, 1.0, 10.5]), None);
         let near = accurate(&[1.0, 1.0 + pow2(-20), 10.5]);
         let expected = 739_413_030.005_544_4;
@@ -1215,8 +1255,14 @@ mod tests {
         // changes much with a_i: accurate or `None` (Arb reference)
         let t = -pow2(-40);
         let (root, root_2) = (f64::EPSILON.sqrt(), (2.0 * f64::EPSILON).sqrt());
-        let y = pfq_asymptotic(&[t; 3], &[t - 1.0, t + root, t + root_2], 30.0, None)
-            .and_then(Estimate::accurate);
+        let y = pfq_asymptotic(
+            &[t; 3],
+            &[t - 1.0, t + root, t + root_2],
+            30.0,
+            None,
+            &mut CosRetry::default(),
+        )
+        .and_then(Estimate::accurate);
         let expected = -816_436.169_307_593_7_f64;
         assert!(y.is_none_or(|y| (y - expected).abs() <= 1e-13 * expected.abs()));
     }
@@ -1320,8 +1366,16 @@ mod tests {
             }
             next
         });
-        let ((sum, err), cos) =
-            pfq_exp_cos(seq.map(|v| (Dd::new(v), 0.0)), 0.0, 2, Dd::new(100.0), Dd::ZERO, 0.0, 0.0);
+        let ((sum, err), cos) = pfq_exp_cos(
+            seq.map(|v| (Dd::new(v), 0.0)),
+            0.0,
+            2,
+            Dd::new(100.0),
+            Dd::ZERO,
+            0.0,
+            0.0,
+            &mut CosRetry::default(),
+        );
         assert_eq!(cos, Dd::ZERO);
         // class 0 exact alternating sum is 1.0 - 0.0 + 0.25 = 1.25; must not stop at the 0.0
         let expected = 2.0 * 1.25 * 200.0_f64.cos() + 2.0 * 0.5 * 200.0_f64.sin();
@@ -1341,6 +1395,7 @@ mod tests {
             nu_int,
             0.0,
             0.0,
+            &mut CosRetry::default(),
         );
         let exp_int = 2.0 * PI * lo;
         assert!(
@@ -1356,6 +1411,7 @@ mod tests {
             nu_half,
             0.0,
             0.0,
+            &mut CosRetry::default(),
         );
         let exp_half = -2.0 * PI * lo;
         assert!(
@@ -1408,6 +1464,7 @@ mod tests {
             nu_int,
             0.0,
             0.0,
+            &mut CosRetry::default(),
         );
         assert!(err_cos_unc >= 1.0, "{err_cos_unc}");
         // `x_rel` propagates into `pfq_exp_cos` phase error budget for kappa = 3
@@ -1422,6 +1479,7 @@ mod tests {
             Dd::new(-2.0),
             0.0,
             1e-29,
+            &mut CosRetry::default(),
         );
         // 2 * |x * sin(π / 3)| * 1e-29 ~ 0.257
         assert!(err_phase >= 0.25, "{err_phase}");
@@ -1431,8 +1489,16 @@ mod tests {
         let nu_quad = (Dd::new(5.0 / 6.0) - root * 3.0 * sin3 * (FRAC_2_PI_DD * 0.5)) * 3.0;
         let mut quad_terms = [(Dd::ZERO, 0.0); 9];
         quad_terms[1] = (Dd::ZERO, 1.0);
-        let ((_, err_quad), _) =
-            pfq_exp_cos(quad_terms.into_iter(), 0.0, 3, root, nu_quad, 1e-6, 0.0);
+        let ((_, err_quad), _) = pfq_exp_cos(
+            quad_terms.into_iter(),
+            0.0,
+            3,
+            root,
+            nu_quad,
+            1e-6,
+            0.0,
+            &mut CosRetry::default(),
+        );
         // 2 * s_err (>= 1) * (PI * 1e-6 / 3) ~ 2.09e-6
         assert!(err_quad >= 2e-6, "{err_quad:e}");
         // pre-cancellation rounding in `nu - k + g_i` (DLMF 13.7.1: 1F1(2^-60; 2^60; 2^60))

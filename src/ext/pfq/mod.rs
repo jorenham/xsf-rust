@@ -542,7 +542,7 @@ fn pfq_real(a: &mut [f64], b: &mut [f64], z: f64) -> Option<Estimate> {
 
 /// `pFq` for `p <= q` by series and asymptotic expansion, trying `series` first when `series_first`
 fn pfq_entire(a: &[f64], b: &[f64], z: f64, series_first: bool) -> Option<Estimate> {
-    pfq_entire_with_exp(a, b, z, series_first, None)
+    pfq_entire_with_exp(a, b, z, series_first, None, false)
 }
 
 fn pfq_entire_with_exp(
@@ -551,6 +551,7 @@ fn pfq_entire_with_exp(
     z: f64,
     series_first: bool,
     exp_cache: Option<&OnceCell<Option<Scaled>>>,
+    retry_cos: bool,
 ) -> Option<Estimate> {
     let Some(degree) = pfq_degree(a, b) else {
         return Some(Estimate::exact(f64::INFINITY));
@@ -559,14 +560,21 @@ fn pfq_entire_with_exp(
     if degree.is_finite() {
         return series();
     }
-    let asymptotic = || asymptotic::pfq_asymptotic(a, b, z, exp_cache);
+    let mut retry = asymptotic::CosRetry::default();
+    let mut asymptotic = || asymptotic::pfq_asymptotic(a, b, z, exp_cache, &mut retry);
     let result = if series_first {
         series().or_better(asymptotic)
     } else {
         asymptotic().or_better(series)
     };
-    // last, as it is the slowest (and applies to `p = q`, `z <= 0` only)
-    result.or_better(|| asymptotic::pfq_asymptotic_dd(a, b, z))
+    // last, as it is the slowest
+    result.or_better(|| {
+        if retry_cos && a.len() <= 1 && b.len() == a.len() + 2 && z < 0.0 {
+            asymptotic::retry_cos(a, b, z, &mut retry)
+        } else {
+            asymptotic::pfq_asymptotic_dd(a, b, z)
+        }
+    })
 }
 
 /// Generalized hypergeometric function $_2F_2$ for real arguments
@@ -738,7 +746,7 @@ fn hyp1f2_estimate(a: f64, b1: f64, b2: f64, z: f64) -> Option<Estimate> {
             pfq_entire(&[], &[b[1 - j]], z, series_first)
         } else {
             let exp = OnceCell::new();
-            pfq_entire_with_exp(&[a], &b, z, series_first, Some(&exp))
+            pfq_entire_with_exp(&[a], &b, z, series_first, Some(&exp), false)
                 .or_better(|| {
                     // DLMF 16.12.1, for the exact parameters in either order.
                     let (b, low) = two_sum(a, 0.5);
@@ -947,11 +955,16 @@ fn pfq_limit(a: &[f64], b: &[f64], z: f64, degree: f64) -> Option<f64> {
 /// [^3]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/16.18.E1>
 #[must_use]
 pub fn hyppfq(a: impl AsRef<[f64]>, b: impl AsRef<[f64]>, z: f64) -> Option<f64> {
-    pfq_estimate(a.as_ref(), b.as_ref(), z)?.accurate()
+    pfq_estimate_impl(a.as_ref(), b.as_ref(), z, true)?.accurate()
 }
 
 /// `hyppfq` and an estimate of its relative error, or `None` where it has no method
 fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    pfq_estimate_impl(a, b, z, false)
+}
+
+/// Only `hyppfq` needs the cosine retry. Keep the trusted estimate for `hyp0f2`.
+fn pfq_estimate_impl(a: &[f64], b: &[f64], z: f64, retry_cos: bool) -> Option<Estimate> {
     let exact = |y| Some(Estimate::exact(y));
     if a.iter().chain(b).chain([&z]).any(|v| v.is_nan()) {
         return exact(f64::NAN);
@@ -1017,7 +1030,7 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
                     return None;
                 }
                 // As in 2F2 with a canceled parameter, try the large-argument expansion.
-                asymptotic::pfq_asymptotic(&a, &b, z, None)
+                asymptotic::pfq_asymptotic(&a, &b, z, None, &mut asymptotic::CosRetry::default())
                     .filter(|v| v.y.is_finite() && v.is_accurate())
             } else {
                 None
@@ -1042,7 +1055,8 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             let kappa = (b.len() + 1 - a.len()) as f64;
             let x = kappa * z.abs().powf(1.0 / kappa);
             let cancellation = x * (1.0 - cospi(1.0 / kappa).max(0.0));
-            pfq_entire(&a, &b, z, z > 0.0 || cancellation < PFQ_ASYMPTOTIC_FIRST).or_better(|| {
+            let series_first = z > 0.0 || cancellation < PFQ_ASYMPTOTIC_FIRST;
+            pfq_entire_with_exp(&a, &b, z, series_first, None, retry_cos).or_better(|| {
                 match (a.as_slice(), b.as_slice()) {
                     (&[a1, a2], &[b1, b2, b3]) => hyp2f3_bessel_product([a1, a2], [b1, b2, b3], z),
                     (&[], &[_, _, _]) if [0.25, 0.5, 0.75].iter().all(|v| b.contains(v)) => {
