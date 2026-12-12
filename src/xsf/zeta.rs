@@ -911,12 +911,13 @@ pub fn dirichlet_eta(s: f64) -> f64 {
 ///
 /// $$ \beta(s) = \sum_{n=0}^\infty \frac{(-1)^n}{(2n+1)^s}, \qquad s > 0, $$
 ///
-/// where $\beta$ is the Dirichlet $L$-function of the nonprincipal character modulo 4.
-/// See <https://dlmf.nist.gov/25.15.E1>.
+/// where $\beta$ is the Dirichlet $L$-function of the nonprincipal character modulo 4 [^DLMF].
 ///
 /// - Analytic continuation extends $\beta$ to all real $s$.
 /// - $\beta(0) = 1/2$, $\beta(1) = \pi/4$, and $\beta(2)$ is Catalan's constant.
 /// - $+\infty$ gives 1. $-\infty$ and NaN give NaN.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.15.E1>.
 ///
 /// # See also
 /// - [`dirichlet_eta`]: Dirichlet eta function $\eta(s)$
