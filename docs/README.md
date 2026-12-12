@@ -6,7 +6,6 @@
 | [`accuracy.md`](accuracy.md)       | Relative errors versus mpmath           |
 | [`performance.md`](performance.md) | Time per call versus xsf                |
 | [`hyppfq.md`](hyppfq.md)           | Where `hyppfq` works and how accurately |
-| [`scipy.md`](scipy.md)             | SciPy functions not computed by xsf     |
 
 ## Tools
 

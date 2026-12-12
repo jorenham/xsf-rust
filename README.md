@@ -26,4 +26,3 @@ information.
 | [accuracy](https://github.com/jorenham/xsf-rust/blob/master/docs/accuracy.md)       | Relative errors versus mpmath           |
 | [performance](https://github.com/jorenham/xsf-rust/blob/master/docs/performance.md) | Time per call versus xsf                |
 | [hyppfq](https://github.com/jorenham/xsf-rust/blob/master/docs/hyppfq.md)           | Where `hyppfq` works and how accurately |
-| [scipy](https://github.com/jorenham/xsf-rust/blob/master/docs/scipy.md)             | SciPy functions not computed by xsf     |
