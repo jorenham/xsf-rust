@@ -124,7 +124,7 @@ fn pfq_ratio_bound_full(a: &[f64], b: &[f64], z: f64, n: f64) -> f64 {
 /// Bound on `|t_{m+1} / t_m|` for all `m >= n` (if all `a_i + n` and `b_j + n` are positive,
 /// except that for `a.len() > b.len() + 1` the unpaired `a_i + m` are taken at `m = n` and grow),
 /// for descending `a` and `b` without the `1` of `n!`, which is inserted in descending order
-fn pfq_ratio_bound(a: &[f64], b: &[f64], z: f64, n: f64) -> f64 {
+pub(super) fn pfq_ratio_bound(a: &[f64], b: &[f64], z: f64, n: f64) -> f64 {
     pfq_ratio_bound_iter(a, with_one(b), b.len() + 1, z, n)
 }
 
@@ -528,7 +528,7 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             })
         })
         .or_else(|| super::hyp3f2::thomae_twice_at_one(a, b, z))
-        .or_else(|| super::fixed_endpoint::estimate(a, b));
+        .or_else(|| super::fixed_endpoint::estimate(a, b, z));
     }
     // Two dyadic prefixes must reach the quadratic scale of the gamma-ratio corrections.
     let start = a.iter().chain(b).fold(s * s + 1.0, |v, x| v + x * x);

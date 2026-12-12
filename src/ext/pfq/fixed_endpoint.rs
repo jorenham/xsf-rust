@@ -1,10 +1,11 @@
-//! Enclose the unity series when cancellation exhausts double-double precision.
+//! Enclose the unity series or positive-argument 2F2 when cancellation exhausts double-double.
 use core::iter::{once, zip};
 
 use num_bigint::{BigInt, Sign};
 use num_traits::{One, Signed};
 
-use super::{Estimate, PFQ_DD_MAXITER, hyp3f2_endpoint::N, pfq_settled, series::UNITY_LAST_PREFIX};
+use super::series::{UNITY_LAST_PREFIX, pfq_ratio_bound};
+use super::{Estimate, PFQ_DD_MAXITER, hyp3f2_endpoint::N, pfq_settled};
 use crate::ext::fixed::{pair, to_f64};
 use crate::utils::MIN_SUBNORMAL_EXP;
 
@@ -81,8 +82,9 @@ fn tail_model(a: &[BigInt], b: &[BigInt]) -> Option<impl Fn(u32, i32) -> Option<
     })
 }
 
+/// Fixed-point series for p = q + 1 at unity or sorted 2F2 at positive z.
 #[cold]
-pub(super) fn estimate(a: &[f64], b: &[f64]) -> Option<Estimate> {
+pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     // Charge ratio construction and term steps across all grids. The ratio degree
     // bounds the tail fit, and the degree and check count bound the coefficient shifts.
     const MAX_BIT_STEPS: u64 = 1 << 26;
@@ -91,7 +93,8 @@ pub(super) fn estimate(a: &[f64], b: &[f64]) -> Option<Estimate> {
     let mut remaining = MAX_BIT_STEPS;
     let mut product_bits = 0;
     // The exact ratio A(k)/B(k), with a common dyadic scale in each pair.
-    let (mut num, mut den) = (vec![BigInt::one()], vec![BigInt::one()]);
+    let (u, v, _) = pair(z, 1.0);
+    let (mut num, mut den) = (vec![u], vec![v]);
     for (&x, y) in zip(a, b.iter().copied().chain(once(1.0))) {
         let (x, y, e) = pair(x, y);
         let d = BigInt::one() << e;
@@ -101,7 +104,25 @@ pub(super) fn estimate(a: &[f64], b: &[f64]) -> Option<Estimate> {
         mul_linear(&mut num, &x, &d);
         mul_linear(&mut den, &y, &d);
     }
-    let tail = tail_model(&num, &den)?;
+    // After settlement the terms of 2F2 have one sign. Ratios <= 1/2 give 1 <= tail/t_n <= 2.
+    let geometric = |n: u32| pfq_ratio_bound(a, b, z, f64::from(n)) <= 0.5;
+    let (model, last) = if a.len() == b.len() {
+        // Last dyadic prefix within the double-double term budget.
+        let last = 1 << PFQ_DD_MAXITER.ilog2();
+        (settled <= last && geometric(last)).then_some(())?;
+        // The factorial has no matching numerator factor (DLMF 16.2.1).
+        mul_linear(&mut den, &BigInt::one(), &BigInt::one());
+        (None, last)
+    } else {
+        (Some(tail_model(&num, &den)?), UNITY_LAST_PREFIX)
+    };
+    let tail = |n, bits: i32| {
+        if let Some(model) = &model {
+            model(n, bits)
+        } else {
+            geometric(n).then(|| (BigInt::one() << bits, BigInt::one() << (bits + 1)))
+        }
+    };
     let max_bits = f64::MANTISSA_DIGITS.cast_signed() - MIN_SUBNORMAL_EXP;
     let mut bits = FIT_BITS.cast_signed();
     'precision: loop {
@@ -110,7 +131,7 @@ pub(super) fn estimate(a: &[f64], b: &[f64]) -> Option<Estimate> {
         let (mut sum_lo, mut sum_hi) = (BigInt::ZERO, BigInt::ZERO);
         // At the tail check, [sum_lo, sum_hi] encloses the prefix before t_n
         // and [term_lo, term_hi] encloses t_n.
-        for n in 1..=UNITY_LAST_PREFIX {
+        for n in 1..=last {
             sum_lo += &term_lo;
             sum_hi += &term_hi;
             let (u, v) = (eval_at(&num, n - 1), eval_at(&den, n - 1));

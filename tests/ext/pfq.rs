@@ -825,6 +825,31 @@ fn test_hyp2f2_series() {
 }
 
 #[test]
+fn test_hyppfq_2f2_fixed() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        |input @ (a, b, z)| {
+            let y = hyp2f2_at(input);
+            assert_eq!(hyppfq(a, b, z), Some(y));
+            y
+        },
+        0.0,
+        &[
+            (([-68.1, 24.2], [41.7, 44.4], 173.0), -1.263_065_528_403_967_8e-12),
+            (([-43.3, -41.3], [-51.4, 51.2], 85.8), 7.320_736_220_945_275e-12),
+            (([-68.1, 24.2], [41.7, -0.999], 173.0), -2.111_388_785_620_807_6e32),
+            (([-68.1, 0.1], [1e-308, 44.4], 10.0), -7.160_184_695_019_155e306),
+            (([-910.5, 24.2], [250.0, 700.0], 1024.0), 9.371_080_953_734_735e-21),
+        ],
+    );
+    // At the last prefix the ratio bound exceeds 1/2 or the terms still change sign.
+    assert_eq!(hyppfq([-910.5, 24.2], [250.0, 700.0], 1025.0), None);
+    assert_eq!(hyppfq([-2048.5, 24.2], [41.7, 44.4], 173.0), None);
+    // The subnormal denominator gives an overflowing result (Arb 3.766e335).
+    assert_eq!(hyppfq([-68.1, 24.2], [1e-310, 44.4], 173.0), None);
+}
+
+#[test]
 fn test_hyp2f2_asymptotic_errors() {
     // two one-term algebraic series, whose phases make them add (Arb reference)
     let (a, c) = (-2.0 + 49.0 * 2f64.powi(-52), -1.0 - 2f64.powi(-51));
