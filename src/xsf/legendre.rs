@@ -813,8 +813,8 @@ fn sph_legendre_p_for_each_m_abs_m<T: Num>(m: i32, theta: T, mut f: impl FnMut(i
     // The normalized diagonal (DLMF 14.7.10 and 14.30.1) has magnitude at least
     // |sin(θ)|^|m| / √(4π).
     if m != i32::MIN && m != 0 {
-        // The real part alone gives a lower bound on the magnitude.
-        let sin = theta_sin.real();
+        // The larger component gives a lower bound on the magnitude.
+        let sin = theta_sin.real().abs().max(theta_sin.imag().abs());
         // For a subnormal sine the exponent field is zero, which also takes this path.
         let exponent = i64::from(((sin.to_bits() >> 52) & 0x7ff) as u16) - 1023;
         let order = m.unsigned_abs();
