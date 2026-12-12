@@ -9605,7 +9605,7 @@ add(
 for f, r in [("exp1", mp.e1), ("expi", mp.ei)]:
     add(f"{f}#c", "re im", _c(r), CZ, complex=True)
 
-section("Fermi-Dirac integrals")
+section("Fermi-Dirac and Bose-Einstein integrals")
 
 
 def fermi_dirac_domain(x: Dist) -> Domain:
@@ -9626,6 +9626,17 @@ add(
     fermi_dirac_domain(LU(1e-8, 700, 0)),
     D(U(-5, 10), U(-50, 50)),
     D(U(-5, 10), LU(1e-8, 1e30, 0)),
+    cpp=False,
+    note="arb",
+)
+
+add(
+    "bose_einstein",
+    "j x",
+    lambda j, x: _arb("bose_einstein", j, x),
+    D(U(-0.9, 5), LU(1e-15, 1, -1), n=2000),
+    D(U(-0.9, 5), U(-50, 0), n=2000),
+    D(U(-0.9, 5), U(-750, -50), n=2000),
     cpp=False,
     note="arb",
 )
@@ -10485,6 +10496,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "scaled_expn": lambda nu, x: x * x.exp() * x.expint(nu),
     "fermi_dirac_integral": lambda j, x: -(-x.exp()).polylog(j + 1),
     "clausen": _arb_clausen,
+    "bose_einstein": lambda j, x: flint.acb(x.exp()).polylog(j + 1).real,
     "polylog": lambda s, x: x.polylog(s),
     "binomln": _arb_binomln,
     "multibetaln": _arb_multibetaln,
