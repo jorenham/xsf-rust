@@ -3876,14 +3876,17 @@ fn test_hyp2f1_f64_recurrence_in_a() {
             ((9.25, -1e-13, -3.25, 0.04), [1.000_000_000_000_01; 2]),
         ],
     );
-    // Cancellation in the defining sum favors the recurrence (Arb).
-    let input = (
-        2.370_820_968_029_301_3,
-        0.117_879_764_652_865_32,
-        -0.197_410_076_410_552_1,
-        0.298_721_471_568_483_3,
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        4e-15,
+        &[
+            // Cancellation in the defining sum favors the recurrence (Arb).
+            ((2.4, 0.1129, -0.21, 0.31), [0.015_907_795_071_090_736; 2]),
+            ((2.271, 0.881, -0.000_566_3, 0.000_276), [0.024_056_727_241_801_423; 2]),
+            // The first term is below rounding, but later terms grow (Arb).
+            ((9.0, 5e-17, -5.25, 0.9), [35.923_860_560_295_246; 2]),
+        ],
     );
-    xsref::assert_close(both_orders(hyp2f1)(input), [0.016_000_000_000_480_898; 2], 4e-15, input);
     xsref::assert_cases(
         hyp2f1,
         1e-13,

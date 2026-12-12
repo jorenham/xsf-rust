@@ -81,15 +81,14 @@ fn check_series(y: f64, series: (f64, f64, f64), limit: f64) -> Option<(f64, f64
 fn check_direct(a: f64, b: f64, c: f64, x: f64, y: f64, err: f64) -> Option<(f64, f64, f64)> {
     let upper = if b.abs() > a.abs() { b } else { a };
     // Unlike in xsf, check for amplified seed errors below the usual threshold when the
-    // first nonconstant term is no larger than the constant term.
+    // first nonconstant term is at least MACHEP in magnitude and no larger than one.
     if c < 0.0
         && x > 0.0
         && (HYP2F1_SERIES_MAX_LOSS..HYP2F1_ETHRESH).contains(&err)
-        && (a * b * x).abs() <= c.abs()
-        && use_recurrence(upper, c, false)
+        && (MACHEP..=1.0).contains(&(a * b * x / c).abs())
+        && recurrence_eligible(upper, c, false)
         && !(near_neg_int(a) || near_neg_int(b))
     {
-        // Weigh every term by its index to account for cancellation near a zero.
         check_series(y, sum_2f1::<true>(a, b, c, x, true), HYP2F1_SERIES_MAX_LOSS)
     } else {
         None
@@ -208,8 +207,8 @@ fn hys2f1_large_upper(upper: f64, c: f64) -> bool {
     upper.abs() > c.abs() + 1.0
 }
 
-/// Whether to apply the recurrence in `a` after ordering the upper parameters.
-fn use_recurrence(a: f64, c: f64, prefer_recurrence: bool) -> bool {
+/// Whether the ordered upper parameters allow the recurrence in `a`.
+fn recurrence_eligible(a: f64, c: f64, prefer_recurrence: bool) -> bool {
     (hys2f1_large_upper(a, c) || prefer_recurrence) && (c - a).abs() > 2.0 && a.abs() > 2.0
 }
 
@@ -229,7 +228,7 @@ fn hys2f1_impl(mut a: f64, mut b: f64, c: f64, x: f64, prefer_series: bool) -> (
     }
     let prefer_recurrence = near_nonpositive && a.abs() != b.abs();
 
-    if use_recurrence(a, c, prefer_recurrence) {
+    if recurrence_eligible(a, c, prefer_recurrence) {
         /* |a| >> |c| implies that large cancellation error is to be expected.
          *
          * We try to reduce it with the recurrence relations
@@ -253,22 +252,21 @@ fn hys2f1_series(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
     if c == 0.0 {
         return (f64::INFINITY, 1.0, 1.0);
     }
-    let weigh = near_pole(c);
     // Unlike in xsf, if c < 0 is not an integer (even if near one), don't stop before the terms
     // have passed k = -c and stopped growing, since they can be tiny before and huge after it.
     // If x < 0, continue through the jump only within the iteration limit, and retry the plain
     // series if the loss estimate is too large.
     if c < 0.0 && c.fract() != 0.0 && (x > 0.0 || -c < HYP2F1_MAXITER as f64) {
-        let series = sum_2f1::<true>(a, b, c, x, weigh);
+        let series = sum_2f1::<true>(a, b, c, x, false);
         if x > 0.0 || series.1 <= HYP2F1_ETHRESH {
             return series;
         }
     }
-    sum_2f1::<false>(a, b, c, x, weigh)
+    sum_2f1::<false>(a, b, c, x, false)
 }
 
 /// Sum the defining series with optional index weighting in the loss estimate.
-fn sum_2f1<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64, weigh: bool) -> (f64, f64, f64) {
+fn sum_2f1<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64, check: bool) -> (f64, f64, f64) {
     let (mut sum, mut term, mut max_term) = (1.0, 1.0, 0.0);
     // up to `HYP2F1_MAXITER` terms before and after k = -c
     let maxiter = HYP2F1_MAXITER as i32 * if POLE_AHEAD { 2 } else { 1 };
@@ -280,6 +278,7 @@ fn sum_2f1<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64, weigh: bool) 
     // ratios, and a term after the pole can be the largest (times MACHEP to avoid overflow).
     // Otherwise, for x < 0, it adds the weighted terms past where the plain series stops to the
     // largest one.
+    let weigh = check || near_pole(c);
     let (mut weighted, mut continued) = (0.0, false);
     // The series index stays exact at the iteration limit.
     let mut k = 0.0;
@@ -333,7 +332,14 @@ fn sum_2f1<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64, weigh: bool) 
             if i == maxiter {
                 break;
             }
-            let lost = weighted + if weigh { 0.0 } else { MACHEP * max_term };
+            // The cross-check counts two products and a division per ratio, even for abx/c.
+            let lost = if check {
+                3.0 * weighted
+            } else if weigh {
+                weighted
+            } else {
+                weighted + MACHEP * max_term
+            };
             let loss = lost / sum.abs() + MACHEP * f64::from(i + 1 - skipped);
             return (sum, loss, loss);
         }
