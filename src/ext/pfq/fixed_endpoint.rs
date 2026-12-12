@@ -152,8 +152,8 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
                 let lower = &sum_lo + ((&term_lo * lo_factor) >> bits);
                 let upper = &sum_hi + ((&term_hi * hi_factor) >> bits) + 1;
                 let y = to_f64(&lower, bits)?;
-                if y.is_normal() && y == to_f64(&upper, bits)? {
-                    return Some(Estimate::new(y, f64::EPSILON));
+                if (y.is_normal() || y.is_infinite()) && y == to_f64(&upper, bits)? {
+                    return y.is_normal().then(|| Estimate::new(y, f64::EPSILON));
                 }
                 // Refine the grid once prefix uncertainty dominates the tail multiplier's width.
                 let size = term_lo.abs().max(term_hi.abs());
