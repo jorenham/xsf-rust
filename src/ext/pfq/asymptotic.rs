@@ -935,8 +935,8 @@ type ExpClass = (AsymptoticSum<Dd>, Option<(Dd, f64)>);
 /// theta = x sin(pi / kappa) + pi nu / kappa
 /// ```
 ///
-/// with its absolute error, and `cos(pi / kappa)`, where `terms` are the `t_k = c_k x^-k`
-/// and `root` is `|z|^(1 / kappa)`.
+/// with its absolute error, and `cos(pi / kappa)`, where `terms` builds the `t_k = c_k x^-k`
+/// when no class sums are cached, and `root` is `|z|^(1 / kappa)`.
 fn pfq_exp_cos<I: Iterator<Item = (Dd, f64)>>(
     terms: impl FnOnce() -> I,
     settled: f64,
