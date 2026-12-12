@@ -5,7 +5,7 @@ use crate::utils::{EGAMMA, LN_SQRT_TAU};
 use crate::xsf::cephes::ZETA;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::polevl::polevl;
-use crate::{bernoulli, clausen, lgam1p, sinpi};
+use crate::{bernoulli, clausen, gamma, lgam1p, rgamma, sinpi};
 
 /// Barnes G-function of a real argument.
 ///
@@ -15,7 +15,8 @@ use crate::{bernoulli, clausen, lgam1p, sinpi};
 /// G(1) = 1, \qquad G(x+1) = \Gamma(x) G(x),
 /// $$
 ///
-/// where $\Gamma$ is the gamma function. See <https://dlmf.nist.gov/5.17>.
+/// where $x \notin \{0, -1, -2, \ldots\}$ and $\Gamma$ is the gamma function.
+/// See <https://dlmf.nist.gov/5.17>.
 ///
 /// - At $x = -n$ for $n = 0, 1, \ldots$, the zero has order $n+1$.
 /// - For integers $n \ge 1$, $G(n+2) = 1! \cdot 2! \cdots n!$.
@@ -24,7 +25,7 @@ use crate::{bernoulli, clausen, lgam1p, sinpi};
 ///
 /// # See also
 /// - [`log_barnes_g`]: Natural logarithm of the absolute value.
-/// - [`gamma`](crate::gamma): Gamma function.
+/// - [`gamma`]: Gamma function.
 #[must_use]
 pub fn barnes_g(x: f64) -> f64 {
     if x.abs() <= 0.5 {
@@ -33,15 +34,37 @@ pub fn barnes_g(x: f64) -> f64 {
     } else if x < 0.0 && x.fract() == 0.0 {
         // Zeros of the product in https://dlmf.nist.gov/5.17.E3.
         0.0
-    } else if (1.0..=28.0).contains(&x) && x.fract() == 0.0 {
+    } else if x >= 29.0 {
         // G(28) < f64::MAX < G(29) by https://dlmf.nist.gov/5.17.E2.
+        f64::INFINITY
+    } else if x.fract() == 0.0 {
+        // Round the superfactorial once, https://dlmf.nist.gov/5.17.E2.
         let (g, _) =
             (1..x as u32).fold((Dd::ONE, Dd::ONE), |(g, fact), k| (g * fact, fact * f64::from(k)));
         g.hi
+    } else if (0.5..5.5).contains(&x) {
+        // Compare log rounding with n - 1 product steps. First log G(n) > n - 1 at n = 6.
+        log_g1p(x - 1.0).exp()
+    } else if x > -43.0 {
+        // Shift G(1 + h) by Gamma or its reciprocal using https://dlmf.nist.gov/5.17.E1
+        // and https://dlmf.nist.gov/5.5.E1.
+        let n = x.round() as i32;
+        let h = x - f64::from(n);
+        let g = log_g_series(h).exp();
+        let (step, fact) = if x < 0.0 {
+            (-1.0, h * rgamma(1.0 + h))
+        } else {
+            (1.0, gamma(1.0 + h))
+        };
+        (1..=(n - 1).abs())
+            .fold((g, fact), |(g, fact), k| (g * fact, fact * (h + step * f64::from(k))))
+            .0
     } else {
+        // For nonintegers x <= -43, spacing >= 2^-47 gives |sin(pi x)| >= 2^-46,
+        // forcing overflow by https://dlmf.nist.gov/5.17.E4.
         // Odd-order zeros at the nonpositive even integers, https://dlmf.nist.gov/5.17.E3.
         let g = log_barnes_g(x).exp();
-        if x < 0.0 && -x % 4.0 < 2.0 { -g } else { g }
+        if -x % 4.0 < 2.0 { -g } else { g }
     }
 }
 
@@ -53,7 +76,8 @@ pub fn barnes_g(x: f64) -> f64 {
 /// L(x) = \ln\abs{G(x)}, \qquad L(x+1) = L(x) + \ln\abs{\Gamma(x)},
 /// $$
 ///
-/// where $G$ is the [Barnes G-function](barnes_g) and $\Gamma$ is the gamma function.
+/// where $x \notin \{0, -1, -2, \ldots\}$, $G$ is the [Barnes G-function](barnes_g) and
+/// $\Gamma$ is the gamma function.
 ///
 /// - At nonpositive integers the result is $-\infty$.
 /// - Overflow and $+\infty$ give $+\infty$.
@@ -82,18 +106,23 @@ pub fn log_barnes_g(x: f64) -> f64 {
     }
 }
 
+/// Log G(1 + h) for |h| <= 1/2.
+fn log_g_series(h: f64) -> f64 {
+    // Expand https://dlmf.nist.gov/5.17.E3 at 1. Each extra power halves the tail for |h| <= 1/2.
+    const N: usize = f64::MANTISSA_DIGITS as usize;
+    static SERIES: LazyLock<[f64; N]> =
+        LazyLock::new(|| core::array::from_fn(|i| ZETA[N - 1 - i] / (N + 2 - i) as f64));
+    let p = h * polevl(-h, &*SERIES) - 0.5 * (1.0 + EGAMMA);
+    h * (LN_SQRT_TAU - 0.5 + h * p)
+}
+
 /// Log G(1 + z) for z >= -1/2.
 fn log_g1p(z: f64) -> f64 {
     if z < 8.0 {
-        // Expand https://dlmf.nist.gov/5.17.E3 at 1. Each extra power halves the tail
-        // for |h| <= 1/2. Shift up by https://dlmf.nist.gov/5.17.E1 to avoid cancellation.
-        const N: usize = f64::MANTISSA_DIGITS as usize;
-        static SERIES: LazyLock<[f64; N]> =
-            LazyLock::new(|| core::array::from_fn(|i| ZETA[N - 1 - i] / (N + 2 - i) as f64));
+        // Shift up by https://dlmf.nist.gov/5.17.E1 to avoid cancellation.
         let n = z.round() as u32;
         let h = z - f64::from(n);
-        let p = h * polevl(-h, &*SERIES) - 0.5 * (1.0 + EGAMMA);
-        let g = h * (LN_SQRT_TAU - 0.5 + h * p);
+        let g = log_g_series(h);
         if n == 0 {
             g
         } else {

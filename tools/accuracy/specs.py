@@ -8243,7 +8243,7 @@ add(
     D(LU(1e-3, 1e300), n=2000),
     D(LU(1e-3, 100, -1), n=2000),
     cpp=False,
-    note="arb zeros",
+    note="arb zeros_c",
 )
 
 section("Error function and Fresnel integrals")
