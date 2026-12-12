@@ -2,6 +2,7 @@
 
 use core::ops::{Add, Div, Mul, Range};
 
+use super::min_component_abs;
 use super::power::{self, ScaledC64};
 use super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF};
 use crate::utils::{DENORM_MIN, pow2};
@@ -43,6 +44,42 @@ where
     M: Mul<f64, Output = M> + Div<f64, Output = M> + Mul<C64, Output = M>,
 {
     term * (a + k).into() * (b + k).into() / ((k + 1.0) * (c + k).into()) * z
+}
+
+/// Truncate the large-c expansion (DLMF 15.12.2) no later than its least term for |z| > 1.
+pub(super) fn large_c(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option<Estimate> {
+    // In the beta integral (DLMF 15.6.1), the binomial tail divided by its first term is
+    // F(1, n + p; n + 1; t z), p = min(a, b). Euler's transform (DLMF 15.8.1) for p > 1
+    // bounds it by d^(-p), d <= |1 - t z|. For p <= 1 the integral gives 1/d directly.
+    let d = if z.re > 0.0 { z.im.abs() / z_abs } else { 1.0 };
+    let tol = f64::EPSILON * (SERIES_ROUNDOFF * d.powf(a.min(b).max(1.0))).min(1.0);
+    // Leave room for the products in next_term and exclude the cut.
+    (c < HALF_EXPONENT_RANGE.end && tol > 0.0).then_some(())?;
+    let real = z.is_real();
+    let mut terms = hypergeometric_series_generator(params, z);
+    let mut sum = terms();
+    let (mut previous, mut mass) = (f64::INFINITY, 1.0);
+    for k in 1..=HYP2F1_MAXITER {
+        let term = terms();
+        let norm = term.norm();
+        if norm >= previous {
+            break;
+        }
+        previous = norm;
+        let scale = if real {
+            sum.re.abs()
+        } else {
+            min_component_abs(sum)
+        };
+        // Account for underflow in the division before multiplication by z.
+        if norm.max(f64::MIN_POSITIVE * z_abs) < tol * scale {
+            let error = SERIES_ROUNDOFF * f64::EPSILON * k as f64 * mass;
+            return Some(Estimate { value: sum, error });
+        }
+        sum += term;
+        mass += norm;
+    }
+    None
 }
 
 // Weight the two Gauss series separately. The inverse connection also inspects the

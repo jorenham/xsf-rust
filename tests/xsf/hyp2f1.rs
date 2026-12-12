@@ -7232,6 +7232,36 @@ fn test_hyp2f1_c64_inverse_scaled_pfaff() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_large_c() {
+    // Arb at the binary64 inputs. Check both components, including near the cut.
+    xsref::assert_cases(
+        hyp2f1_parts,
+        3e-15,
+        &[
+            (
+                (46.2, 0.985, 9000.0, c64(-66.0, -7.0)),
+                [0.750_691_882_700_117_4, -0.019_686_983_686_187_865],
+            ),
+            (
+                (25.0, 10.0, 9000.0, c64(40.0, 10.0)),
+                [3.153_800_686_643_623, 1.090_663_297_291_442_3],
+            ),
+            (
+                (25.0, 1.5, 9000.0, c64(20.0, 1e-12)),
+                [1.089_804_061_198_501_2, 4.838_090_796_983_612e-15],
+            ),
+            ((25.0, 1.5, 9000.0, c64(-20.0, 0.0)), [0.922_290_883_874_250_6, 0.0]),
+            (
+                (1.5, 1.5, 9000.0, c64(20.0, 5.0)),
+                [1.005_032_806_624_119, 0.001_267_593_860_044_870_6],
+            ),
+            // The terms start growing before the expansion resolves the result.
+            ((2.0, 1.0, 10.0, c64(2.0, 1.0)), [1.297_220_037_924_460_5, 0.646_970_020_142_383_4]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_lossy() {
     // Arb at the binary64 inputs, where the kept 1/z sum cancels (#3372), on the cut in one part.
     xsref::assert_cases(
