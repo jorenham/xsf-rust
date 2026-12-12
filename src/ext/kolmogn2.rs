@@ -232,13 +232,13 @@ fn approximate_tail(m: i64, n: i64, a: i64, b: i64, k: i64, z: f64, sf: bool) ->
         // Remove the skew term to leave the mean exterior height for the ballot formula.
         let height = panel_mean.then(|| (w - (1.0 - 2.0 * p) / 6.0) * (a + b) as f64);
         let crossing = first_crossing_survival(m, n, a, b, k, excess, height);
-        let p = if crossing_only {
+        let survival = if crossing_only {
             crossing
         } else {
             let central = corrected_limiting_tail(m, n, w, true);
             combine_overlapping_tails(crossing, central, SURVIVAL_OVERLAP_START)
         };
-        direct(p, true)
+        direct(survival, true)
     } else {
         corrected_limiting_tail(m, n, w, sf)
     }
