@@ -3304,6 +3304,18 @@ fn test_eval_jacobi_alpha_lt_minus_one() {
             ((199.25, -2.0 + f64::EPSILON, 50.0, -0.9), 1.004_323_627_289_928_4e31),
         ],
     );
+    let cases = [
+        ((1342, -1431.8, 42.33, -1.033), -1.935_035_964_229_109e69),
+        ((1101, -1650.0, -2.5, -1.033), -75.645_476_676_034_05),
+        ((1100, -1650.5, -0.5, -2.0), 3.602_810_576_699_827_6e143),
+        ((1100, -1101.5, DENORM_MIN, -1.001), 0.704_222_270_931_818_8),
+        ((1140, -1140.25, -399.5, -2.101), -2.032_703_023_500_565_2e-105),
+    ];
+    xsref::assert_cases(|(n, a, b, x)| eval_jacobi(n, a, b, x), 1e-14, &cases);
+    xsref::assert_cases(|(n, a, b, x)| eval_jacobi(f64::from(n), a, b, x), 1e-14, &cases);
+    // A subnormal endpoint factor in the unreflected recurrence keeps enough digits here.
+    let case = ((1066, -399.5, -1_064.999_999_999_999_8, 2.194), -3.945_833_885_533_055e-97);
+    xsref::assert_cases(|(n, a, b, x)| eval_jacobi(n, a, b, x), 1e-14, &[case]);
 }
 
 #[test]

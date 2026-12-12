@@ -1060,8 +1060,16 @@ trait Jacobi: sealed::OrthoPolyArg {
         }?;
         // Past the product's degree cap, a complex input continues to the other evaluators.
         let return_nan = int_below && (self.as_f64().is_some() || n <= HYP2F1_RECUR_MAXITER);
-        jacobi_near_int_alpha(n, a, b, w(x))
+        let w = w(x);
+        jacobi_near_int_alpha(n, a, b, w)
             .map(|(y, _)| Self::from(y))
+            .or_else(|| {
+                if !return_nan || n > MAX_RECURRENCE_DEGREE {
+                    return None;
+                }
+                let z = Dd::ONE - w * 2.0;
+                jacobi_left_retry(n as i32, a, b, z.hi, z.lo).map(Self::from)
+            })
             .or_else(|| return_nan.then(|| *self * f64::NAN))
     }
 
@@ -1809,7 +1817,7 @@ fn replay_jacobi_l(n: i32, alpha: f64, beta: f64, x: f64, lo: f64, p_abs: f64) -
     if x == 0.0 && alpha == beta && n % 2 == 1 {
         return Some(0.0);
     }
-    let value = eval_jacobi_l_dd(n, alpha, beta, x, lo);
+    let value = eval_jacobi_l_dd::<false>(n, alpha, beta, x, lo);
     value.is_finite().then_some(value)
 }
 
@@ -1860,8 +1868,8 @@ fn endpoint_growth(n: i32, e: f64) -> f64 {
 }
 
 /// The recurrence of `eval_jacobi_l` in double-double, for real x, `n >= 1` and `alpha != -1`,
-/// rounded to `f64`
-fn eval_jacobi_l_dd(n: i32, alpha: f64, beta: f64, x: f64, lo: f64) -> f64 {
+/// rounded to `f64`, or NaN once the endpoint binomial is nonfinite or, with `NORMAL`, subnormal
+fn eval_jacobi_l_dd<const NORMAL: bool>(n: i32, alpha: f64, beta: f64, x: f64, lo: f64) -> f64 {
     let (a1, b) = (Dd::new(alpha) + 1.0, Dd::new(beta));
     let (ab2, xm1) = (a1 + (b + 1.0), Dd::new(x) - 1.0 + lo);
     let mut d = xm1 * ab2 / (a1 * 2.0);
@@ -1882,6 +1890,10 @@ fn eval_jacobi_l_dd(n: i32, alpha: f64, beta: f64, x: f64, lo: f64) -> f64 {
             / ((a1 + k) * (ab2 + (k - 1.0)) * t * 2.0);
         p = p + d;
         binom = binom * (a1 + k) / (k + 1.0);
+        // Unlike in xsf, stop once the endpoint factor is unusable.
+        if !binom.is_finite() || NORMAL && binom.hi.is_subnormal() {
+            return f64::NAN;
+        }
     }
     f64::from(p * binom)
 }
@@ -1896,8 +1908,26 @@ fn try_jacobi_recurrence(n: f64, a: f64, b: f64, x: f64, lo: f64) -> Option<f64>
         && n.fract() == 0.0
         && (1.0..=MAX_RECURRENCE_DEGREE).contains(&n)
         && (-n..0.0).contains(&(n + a + b + 1.0)))
-    .then(|| eval_jacobi_l_dd(k, a, b, x, lo))?;
-    agrees_with_dd(eval_jacobi_l::<_, false>(k, a, b, x, lo), p_dd).then_some(p_dd)
+    .then(|| eval_jacobi_l_dd::<false>(k, a, b, x, lo))?;
+    if p_dd.is_finite() {
+        agrees_with_dd(eval_jacobi_l::<_, false>(k, a, b, x, lo), p_dd).then_some(p_dd)
+    } else {
+        jacobi_left_retry(k, a, b, x, lo)
+    }
+}
+
+/// Retry from the opposite endpoint if both reflected recurrences agree, excluding the poles at
+/// negative integer β.
+fn jacobi_left_retry(n: i32, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
+    let nf = f64::from(n);
+    if !(x < -1.0 && a < -nf && !is_neg_int(b) && (-nf..0.0).contains(&(nf + a + b + 1.0))) {
+        return None;
+    }
+    // Unlike in xsf, reflect (DLMF Table 18.6.1) when the running binomial becomes nonfinite.
+    // The reflected recurrence can also lose digits, so require agreement to the 2F1 tolerance.
+    let p = eval_jacobi_l::<_, false>(n, b, a, -x, -lo);
+    let v = eval_jacobi_l_dd::<true>(n, b, a, -x, -lo);
+    ((p - v).abs() < HYP2F1_ETHRESH * v.abs()).then_some(neg_one_pow(n) * v)
 }
 
 /// Whether the error of the double-double repeat `v` of `u`, about `EPSILON |u - v|`, is below
@@ -1949,10 +1979,15 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
         // no p_dd for α = -1
         f64::NAN
     } else {
-        eval_jacobi_l_dd(n, alpha, beta, x, lo)
+        eval_jacobi_l_dd::<false>(n, alpha, beta, x, lo)
     };
     if agrees_with_dd(p, p_dd) {
         return p_dd;
+    }
+    if !p_dd.is_finite()
+        && let Some(y) = jacobi_left_retry(n, alpha, beta, x, lo)
+    {
+        return y;
     }
     // Unlike in xsf, use the 2F1 where those are nonfinite or cancel. For an integer
     // α = -l with 1 ≤ l ≤ n, the terms below l of DLMF 18.5.7 vanish, so it is
