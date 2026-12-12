@@ -28,7 +28,13 @@ jobs:
         env:
           RUSTDOCFLAGS: --html-in-header katex.html
 
-      - run: python3 tools/overview.py
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+
+      - run: uv run --project tools --only-group overview tools/overview.py
+        env:
+          UV_LOCKED: 1
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

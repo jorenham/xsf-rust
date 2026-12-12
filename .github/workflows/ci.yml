@@ -36,13 +36,18 @@ jobs:
       - name: clippy
         run: cargo clippy --all-targets --all-features
 
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+
       - name: rustdoc
         env:
+          UV_LOCKED: 1
           RUSTDOCFLAGS: -D warnings
         run: |
           cargo doc --no-deps --all-features
           python3 tools/check_functions.py
-          python3 tools/overview.py "$RUNNER_TEMP/overview.html"
+          uv run --project tools --only-group overview tools/overview.py "$RUNNER_TEMP/overview.html"
           cargo doc --no-deps --all-features --document-private-items
 
       - name: rustfmt Check

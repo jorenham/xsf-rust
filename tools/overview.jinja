@@ -1,0 +1,224 @@
+{% macro details(title, headers, rows) %}
+  {% if rows %}
+    <table>
+      <caption>{{ title }}</caption>
+      <thead>
+        <tr>{% for header in headers.split("|") %}<th>{{ header }}</th>{% endfor %}</tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td>{{ row.label }}</td>
+            <td>{{ row.domain.split("<br>")|join("<br>"|safe) }}</td>
+            {% for text, bold in row.formatted() -%}
+              <td>{% if bold %}<b>{{ text }}</b>{% else %}{{ text }}{% endif %}</td>
+            {%- endfor %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+{% endmacro %}
+{% set accuracy = "Output|Domain|N|Rust peak|Rust gmean|Reference|Ref peak|Ref gmean|Same" %}
+{% set timing = "Spec|Domain|Inputs|Rust (ns)|Reference|Ref (ns)|Ratio|±" %}
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Function overview · xsf-rust</title>
+    {{ katex|safe }}
+    <style>
+    :root {
+      color-scheme: light dark;
+    }
+    body {
+      max-width: 90rem;
+      margin: auto;
+      padding: 1rem;
+      font: 1rem/1.5 system-ui, sans-serif;
+    }
+    small {
+      display: block;
+    }
+    input {
+      width: min(24rem, 100%);
+      padding: 0.5rem;
+      font: inherit;
+    }
+    .scroll {
+      overflow: auto;
+      margin-top: 1rem;
+      max-height: 85vh;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+      font-variant-numeric: tabular-nums;
+    }
+    #overview > thead {
+      position: sticky;
+      top: 0;
+      background: Canvas;
+      z-index: 1;
+    }
+    td, th {
+      padding: 0.5rem;
+      border-bottom: 1px solid GrayText;
+      text-align: left;
+    }
+    td:nth-child(n+3), th:nth-child(n+3) {
+      text-align: right;
+      white-space: nowrap;
+    }
+    td small {
+      min-width: 16rem;
+    }
+    button {
+      cursor: pointer;
+      font: inherit;
+    }
+    th button::after {
+      content: " ↕";
+    }
+    [aria-sort="ascending"] button::after {
+      content: " ↑";
+    }
+    [aria-sort="descending"] button::after {
+      content: " ↓";
+    }
+    [aria-expanded]::after {
+      content: "▸";
+    }
+    [aria-expanded="true"]::after {
+      content: "▾";
+    }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <strong>xsf-rust</strong>
+      <a href="{{ docs }}/index.html">Crate docs</a>
+      <a href="{{ reports }}/functions.md">Functions</a>
+      <a href="{{ reports }}/accuracy.md">Accuracy</a>
+      <a href="{{ reports }}/performance.md">Performance</a>
+    </nav>
+    <h1>Function overview</h1>
+    <p>
+      Errors follow the <a href="{{ reports }}/accuracy.md">accuracy report</a>, mostly relative
+      error. Peak is the largest error across domains. Gmean combines domain geometric means with
+      equal weight. Same is the share of bit-identical results. Time ratio is the geometric mean of
+      xsf-rust time divided by reference time. The reference is xsf, SciPy or NumPy. Blanks indicate
+      missing data.
+    </p>
+    <p>
+      ❗ Error ≥ {{ bad }} or time ≥ {{ slow }}x · ⚡ Time ≤ {{ fast }}x · ∞ (k) counts infinite
+      errors.
+    </p>
+    {% for title, (url, commit, tools) in versions.items() %}
+      <small>{{ title }} · xsf <a href="{{ url }}">{{ commit }}</a> · {{ tools }}</small>
+    {% endfor %}
+    <p>
+      <input
+        type="search"
+        aria-label="Filter"
+        placeholder="Filter by function, summary or SciPy name"
+      >
+      <output aria-live="polite">{{ public|length }} functions</output>
+    </p>
+    <div class="scroll" tabindex="0">
+      <table id="overview" aria-label="Functions">
+        <thead>
+          <tr>
+            <th aria-sort="ascending"><button>Function</button></th>
+            <th><button>SciPy</button></th>
+            <th><button>Rust peak</button></th>
+            <th><button>Rust gmean</button></th>
+            <th><button>Ref peak</button></th>
+            <th><button>Ref gmean</button></th>
+            <th><button>Time ratio</button></th>
+          </tr>
+        </thead>
+        {% for name, summary in public %}
+          {% set acc, perf = errors[name], times[name] %}
+          <tbody>
+            <tr>
+              <td data-sort="{{ name }}">
+                {% if acc or perf %}
+                  <button aria-expanded="false" aria-label="Domains for {{ name }}"></button>
+                {% endif %}
+                <a href="{{ docs }}/fn.{{ name }}.html">{{ name }}</a>
+                <small>{{ summary }}</small>
+              </td>
+              <td>
+                {% for url, label in scipy[name] %}
+                  <a href="{{ url }}">{{ label }}</a>{% if not loop.last %},{% endif %}
+                {% endfor %}
+              </td>
+              {% for value, text in metrics(acc, perf) %}
+                <td data-sort="{{ value }}">{{ text }}</td>
+              {% endfor %}
+            </tr>
+            {% if acc or perf %}
+              <tr hidden>
+                <td colspan="7">
+                  {{ details("Accuracy", accuracy, acc) }}
+                  {{ details("Time per call", timing, perf) }}
+                </td>
+              </tr>
+            {% endif %}
+          </tbody>
+        {% endfor %}
+      </table>
+    </div>
+    <script>
+    const table = document.querySelector("#overview")
+    const rows = Array.from(table.tBodies)
+    const heads = Array.from(table.tHead.rows[0].cells)
+    const filter = document.querySelector("input")
+    const count = document.querySelector("output")
+    const text = new Map()
+    for (const body of rows) {
+      const cells = body.rows[0].cells
+      const fields = cells[0].textContent + " " + cells[1].textContent
+      text.set(body, fields.replace(/\s+/g, " ").toLowerCase())
+      const toggle = cells[0].querySelector("button")
+      if (toggle) {
+        toggle.onclick = () => {
+          const details = body.rows[1]
+          details.hidden = !details.hidden
+          toggle.setAttribute("aria-expanded", !details.hidden)
+        }
+      }
+    }
+    filter.oninput = () => {
+      const query = filter.value.trim().toLowerCase()
+      let visible = 0
+      for (const body of rows) {
+        body.hidden = !text.get(body).includes(query)
+        if (!body.hidden) visible++
+      }
+      count.textContent = visible + " of " + rows.length + " functions"
+    }
+    heads.forEach((head, i) => {
+      head.firstElementChild.onclick = () => {
+        const desc = head.getAttribute("aria-sort") === "ascending"
+        for (const th of heads) th.removeAttribute("aria-sort")
+        head.setAttribute("aria-sort", desc ? "descending" : "ascending")
+        function key(body) {
+          const cell = body.rows[0].cells[i]
+          return cell.dataset.sort ?? cell.textContent.trim()
+        }
+        rows.sort((a, b) => {
+          const x = key(a), y = key(b)
+          if (!x || !y) return Number(!x) - Number(!y)
+          const diff = i < 2 ? x.localeCompare(y) : Number(x) - Number(y)
+          return desc ? -diff : diff
+        })
+        table.append(...rows)
+      }
+    })
+    </script>
+  </body>
+</html>

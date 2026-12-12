@@ -8,10 +8,11 @@ import statistics
 import tomllib
 from collections import defaultdict
 from collections.abc import Iterator
-from html import escape, unescape
+from html import unescape
 from pathlib import Path
-from string import Template
 from typing import NamedTuple, Never
+
+from jinja2 import StrictUndefined, Template
 
 from check_functions import INDEX, TABLE
 
@@ -62,18 +63,14 @@ class Source:
                 yield self.number
 
 
-def link(url: str, text: str) -> str:
-    return f'<a href="{escape(url)}">{escape(text)}</a>'
-
-
-def functions(path: Path) -> dict[str, list[str]]:
+def functions(path: Path) -> dict[str, list[tuple[str, str]]]:
     src = Source(path)
     while src.line and "|" not in src.line:
         src.advance()
     # The optional third column names the SciPy backend.
     src.take(r"\| +SciPy +\| +`\w+` +\|(?: +SciPy backend +\|)?")
     src.take(r"\| +-+ +\| +-+ +\|(?: +-+ +\|)?")
-    result: dict[str, list[str]] = defaultdict(list)
+    result: dict[str, list[tuple[str, str]]] = defaultdict(list)
     while src.line:
         scipy, url, names = src.take(
             r"\| +(?:\[`([\w.]+)`\]\((https://[^ )]+)\))? *\| +"
@@ -82,7 +79,7 @@ def functions(path: Path) -> dict[str, list[str]]:
         for name in re.findall(r"`(\w+)`", names):  # omit macros
             links = result[name]
             if scipy:
-                links.append(link(url, scipy))
+                links.append((url, scipy))
     return result
 
 
@@ -104,7 +101,7 @@ def rustdoc(path: Path) -> dict[str, str]:
             raise ValueError(f"{path}:{line}: unexpected rustdoc entry")
         name, summary = item.groups()
         plain = unescape(re.sub("<[^>]+>", "", summary))
-        result[name] = escape(" ".join(plain.split()))
+        result[name] = " ".join(plain.split())
         pos = item.end()
     return result
 
@@ -120,13 +117,20 @@ def aliases(root: Path) -> dict[str, str]:
 
 
 class Row(NamedTuple):
-    html: str
+    label: str
+    domain: str
+    cells: list[str]
     values: list[float | None]
 
+    def formatted(self) -> Iterator[tuple[str, bool]]:
+        for cell in self.cells:
+            bold = cell.startswith("**") or "<b>" in cell
+            yield re.sub("<[^>]+>", "", cell).strip("*"), bold
 
-def row(label: str, domain: str, *cells: str) -> str:
-    domain = escape(unescape(domain.replace(r"\|", "|"))).replace("&lt;br&gt;", "<br>")
-    return "<tr><td>" + "</td><td>".join((label, domain, *cells)) + "</td></tr>"
+
+def error_value(cell: str) -> float | None:
+    text = re.sub("<[^>]+>|❗|—", "", cell)
+    return math.inf if "∞" in text else float(text) if text else None
 
 
 def accuracy(src: Source) -> dict[str, list[Row]]:
@@ -179,14 +183,9 @@ def accuracy(src: Source) -> dict[str, list[Row]]:
             if set(marks) - symbols or (ref != "—" and ref not in refs):
                 raise ValueError(f"{src.path}:{line}: inconsistent footnotes")
             label = name + suffix + precision
-            values: list[float | None] = []
-            for cell in errors:
-                value = re.sub("<[^>]+>|❗|—", "", cell)
-                values.append(
-                    math.inf if "∞" in value else float(value) if value else None
-                )
-            html = row(label, domain, n, *errors[:2], ref, *errors[2:], same)
-            result[name].append(Row(html, values))
+            values = [error_value(cell) for cell in errors]
+            cells = [n, *errors[:2], ref, *errors[2:], same]
+            result[name].append(Row(label, unescape(domain), cells, values))
     return result
 
 
@@ -211,19 +210,11 @@ def performance(src: Source) -> dict[str, list[Row]]:
             time, mark, ratio, radius = rest or ["—", "", "", ""]
             ref = "SciPy/NumPy" if column == "scipy" or mark else "xsf"
             value = float(ratio.lstrip("⚡❗")[:-1]) if ratio else None
-            html = row(
-                name + suffix + spec,
-                domain,
-                inputs,
-                rust,
-                ref if time != "—" else "—",
-                time,
-                ratio or "—",
-                radius or "—",
-            )
-            result[name].append(
-                Row(re.sub(r"\*\*([\d.,]+)\*\*", r"<b>\1</b>", html), [value])
-            )
+            domain = unescape(domain.replace(r"\|", "|"))
+            if time == "—":
+                ref = "—"
+            cells = [inputs, rust, ref, time, ratio or "—", radius or "—"]
+            result[name].append(Row(name + suffix + spec, domain, cells, [value]))
             if src.line.startswith("#"):
                 break
     return result
@@ -238,77 +229,36 @@ def aggregate(rows: list[Row], index: int, *, peak: bool = False) -> float | Non
     return 0 if 0 in values else statistics.geometric_mean(values)
 
 
-def cell(value: float | None, *, ratio: bool = False) -> str:
-    if value is None:
-        return "<td></td>"
-    if ratio:
-        mark = "❗" if value >= SLOW else "⚡" if value <= FAST else ""
-        text = f"{value:.3g}x"
+def metrics(errors: list[Row], times: list[Row]) -> Iterator[tuple[str, str]]:
+    for i in range(4):
+        value = aggregate(errors, i, peak=i % 2 == 0)
+        if value is None:
+            yield "", ""
+        elif math.isinf(value):
+            yield "Infinity", "❗∞"
+        else:
+            yield str(value), ("❗" if value >= BAD else "") + f"{value:.2g}"
+    ratio = aggregate(times, 0)
+    if ratio is None:
+        yield "", ""
     else:
-        mark = "❗" if value >= BAD else ""
-        text = "∞" if math.isinf(value) else f"{value:.2g}"
-    key = "Infinity" if math.isinf(value) else value
-    return f'<td data-sort="{key}">{mark}{text}</td>'
+        mark = "❗" if ratio >= SLOW else "⚡" if ratio <= FAST else ""
+        yield str(ratio), f"{mark}{ratio:.3g}x"
 
 
-def details(title: str, headers: str, rows: list[Row]) -> str:
-    if not rows:
-        return ""
-    head = "</th><th>".join(headers.split("|"))
-    return (
-        f'<div tabindex="0"><table><caption>{title}</caption>'
-        f"<thead><tr><th>{head}</th></tr></thead><tbody>"
-        + "".join(r.html for r in rows)
-        + "</tbody></table></div>"
-    )
-
-
-def function(
-    name: str,
-    doc: str,
-    summary: str,
-    scipy: list[str],
-    acc: list[Row],
-    times: list[Row],
-) -> str:
-    errors = "".join(cell(aggregate(acc, i, peak=i % 2 == 0)) for i in range(4))
-    ratio = cell(aggregate(times, 0), ratio=True)
-    data = details(
-        "Accuracy",
-        "Output|Domain|N|Rust peak|Rust gmean|Reference|Ref peak|Ref gmean|Same",
-        acc,
-    )
-    data += details(
-        "Time per call",
-        "Spec|Domain|Inputs|Rust (ns)|Reference|Ref (ns)|Ratio|±",
-        times,
-    )
-    toggle = extra = ""
-    if data:
-        toggle = (
-            f'<button aria-expanded="false" aria-label="Domains for {name}"></button>'
-        )
-        extra = f'<tr hidden><td colspan="7">{data}</td></tr>'
-    return (
-        f'<tbody><tr><td data-sort="{name}">{toggle}{link(f"{doc}/fn.{name}.html", name)}'
-        f"<small>{summary}</small></td><td>{', '.join(scipy)}</td>"
-        f"{errors}{ratio}</tr>{extra}</tbody>\n"
-    )
-
-
-def versions(src: Source, *names: str) -> str:
+def versions(src: Source, *names: str) -> tuple[str, str, str]:
     intro, _, method = "\n".join(src.lines).partition("## Method")
     intro = intro.partition("\n## ")[0]
     commit = re.search(r"commit \[`([a-f0-9]+)`\]\((https://[^)]+)\)", intro)
     if not commit:
         raise ValueError(f"{src.path}:1: missing xsf commit in introduction")
-    parts = ["xsf " + link(commit[2], commit[1])]
+    parts: list[str] = []
     for name in names:
         pattern = rf"{name} `?(\d+\.\d+\.\d+[\w-]*)"
         if not (version := re.search(pattern, intro) or re.search(pattern, method)):
             raise ValueError(f"{src.path}:1: missing {name} version")
         parts.append(f"{name} {version[1]}")
-    return " · ".join(parts)
+    return commit[2], commit[1], " · ".join(parts)
 
 
 def build(output: Path) -> None:
@@ -319,30 +269,38 @@ def build(output: Path) -> None:
     acc, perf = Source(ACCURACY), Source(PERFORMANCE)
     errors, times = accuracy(acc), performance(perf)
     alias = aliases(Path("src"))
-    for data in (errors, times):
+    for src, data in ((acc, errors), (perf, times)):
         for key in data.keys() - public.keys():
             if alias.get(key) in public:
                 data[alias[key]] += data.pop(key)
-    for src, data in ((acc, errors), (perf, times)):
         matched = data.keys() & public.keys()
         missing = sorted(data.keys() - public.keys())
         print(f"{src.path}: {len(matched)} functions, unmatched {missing}")
     doc = os.path.relpath(INDEX.parent, output.parent)
     repo = tomllib.loads(Path("Cargo.toml").read_text())["package"]["repository"]
-    page = Template(Path(__file__).with_suffix(".html").read_text()).substitute(
-        docs=escape(doc),
+    template = Template(
+        Path(__file__).with_suffix(".jinja").read_text(),
+        autoescape=True,
+        trim_blocks=True,
+        lstrip_blocks=True,
+        undefined=StrictUndefined,
+    )
+    page = template.render(
+        docs=doc,
         katex=Path("katex.html").read_text(),
-        reports=escape(repo + "/blob/HEAD/docs"),
-        accuracy=versions(acc, "xsf-rust", "SciPy", "NumPy", "mpmath"),
-        performance=versions(perf, "SciPy", "NumPy"),
+        reports=repo + "/blob/HEAD/docs",
+        versions={
+            "Accuracy": versions(acc, "xsf-rust", "SciPy", "NumPy", "mpmath"),
+            "Timing": versions(perf, "SciPy", "NumPy"),
+        },
         bad=f"{BAD:g}",
         fast=FAST,
         slow=SLOW,
-        count=len(public),
-        rows="".join(
-            function(name, doc, public[name], scipy[name], errors[name], times[name])
-            for name in sorted(public)
-        ),
+        public=sorted(public.items()),
+        scipy=scipy,
+        errors=errors,
+        times=times,
+        metrics=metrics,
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(page)
