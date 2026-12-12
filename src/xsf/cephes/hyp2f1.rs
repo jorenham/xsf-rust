@@ -2054,7 +2054,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     if outer
         && x < -1.0
         && c >= 1.0 / HYP2F1_SCALE
-        && saved.is_some_and(|(y, _)| y * HYP2F1_PFAFF_MAX_LOSS != 0.0)
+        && saved.is_some_and(|(y, _)| y * HYP2F1_SERIES_MAX_LOSS != 0.0)
         && near_int(b - a)
     {
         let (p, c) = (Dd::new(a.max(b)), Dd::new(c));
