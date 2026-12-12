@@ -909,39 +909,37 @@ pub fn dirichlet_eta(s: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// For $s > 0$,
+/// $$ \beta(s) = \sum_{n=0}^\infty \frac{(-1)^n}{(2n+1)^s}, \qquad s > 0, $$
 ///
-/// $$ \beta(s) = \sum_{n=0}^\infty \frac{(-1)^n}{(2n+1)^s}, $$
+/// where $\beta$ is the Dirichlet $L$-function of the nonprincipal character modulo 4.
+/// See <https://dlmf.nist.gov/25.15.E1>.
 ///
-/// where $\beta$ is the Dirichlet $L$-function of the nonprincipal character modulo 4 [^DLMF].
-/// It extends analytically to all real $s$, with $\beta(0) = 1/2$, $\beta(1) = \pi/4$
-/// and $\beta(2)$ equal to Catalan's constant.
-///
-/// Returns 1 for $+\infty$ and NaN for $-\infty$ or NaN.
-///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.15.E1>.
+/// - Analytic continuation extends $\beta$ to all real $s$.
+/// - $\beta(0) = 1/2$, $\beta(1) = \pi/4$, and $\beta(2)$ is Catalan's constant.
+/// - $+\infty$ gives 1. $-\infty$ and NaN give NaN.
 ///
 /// # See also
 /// - [`dirichlet_eta`]: Dirichlet eta function $\eta(s)$
 /// - [`zeta`]: Hurwitz zeta function $\zeta(s, q)$
+/// - [`polylog`](crate::polylog): Polylogarithm, with $\beta(s) = \mathrm{Im}\,\mathrm{Li}_s(i)$
 #[must_use]
 pub fn dirichlet_beta(s: f64) -> f64 {
     if s.is_nan() || s == f64::NEG_INFINITY {
         f64::NAN
     } else if 1.0 + s == 1.0 {
-        // https://dlmf.nist.gov/25.15.E3 with https://dlmf.nist.gov/25.11.E13 and 25.11.18
+        // DLMF 25.15.3 with 25.11.13 and 25.11.18
         // beta(0) = 1/2 and beta'(0) = log(Gamma(1/4) / (2 Gamma(3/4))) < 1/2.
         0.5
     } else if s < 0.0 {
-        // https://dlmf.nist.gov/25.15.E5 with G(chi) = 2i and t = 1 - s gives
+        // DLMF 25.15.5 with G(chi) = 2i and t = 1 - s gives
         // beta(s) = cos(pi s/2) (2/pi)^t Gamma(t) beta(t).
         let c = cospi(0.5 * s);
         if c == 0.0 {
-            // https://dlmf.nist.gov/25.15.E8
+            // DLMF 25.15.8
             0.0
         } else if s <= -256.0 {
             // For t >= 257, (2/pi)^t Gamma(t) > 2^1400 and nonzero |c| > 2^-53.
-            // https://dlmf.nist.gov/5.11.E1
+            // DLMF 5.11.1
             f64::INFINITY.copysign(c)
         } else {
             let t = 1.0 - s;
@@ -955,10 +953,10 @@ pub fn dirichlet_beta(s: f64) -> f64 {
             }
         }
     } else if s == 1.0 {
-        // arctan(1), https://dlmf.nist.gov/4.24.E3
+        // arctan(1), DLMF 4.24.3
         FRAC_PI_4
     } else if s >= 35.0 {
-        // First integer with 3^-s < 2^-54, half the gap below 1. https://dlmf.nist.gov/25.15.E1
+        // First integer with 3^-s < 2^-54, half the gap below 1. DLMF 25.15.1
         1.0
     } else {
         // Borwein's weights decrease, so the first omitted term bounds the alternating tail.
