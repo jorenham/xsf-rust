@@ -150,7 +150,7 @@ jobs:
           key: ${{ steps.key.outputs.key }}
 
   timing-shard:
-    name: Timing shard ${{ matrix.shard }}/${{ strategy.job-total }}
+    name: &timing-title Timing shard ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-latest
     timeout-minutes: 10 # under twice the longest recent run
     permissions: *diff-permissions
@@ -160,7 +160,7 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     env:
       PHASE: timing
-      TITLE: Timing shard ${{ matrix.shard }}/${{ strategy.job-total }}
+      TITLE: *timing-title
       SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
     steps: *diff-steps
 
@@ -173,14 +173,14 @@ jobs:
     permissions:
       actions: read # the conclusions of the shards
     steps:
-      # (not `needs.timing-shard.result`, which is `success` when a shard never got a runner,
-      # https://github.com/orgs/community/discussions/211624; the latest attempt of each job)
+      # A matrix can report success when a shard never got a runner, so this checks that every
+      # shard of the latest attempt succeeded (https://github.com/orgs/community/discussions/211624).
       - env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN: ${{ github.run_id }}
         run: |
-          conclusions=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/jobs" \
-            --jq '.jobs[] | select(.name | startswith("Timing shard ")) | .conclusion')
-          echo "$conclusions"
-          [ -n "$conclusions" ] && ! grep -vqx success <<< "$conclusions"
+          shards=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" \
+            --jq '.jobs[] | select(.name | startswith("Timing shard ")) | "\(.conclusion) \(.name)"')
+          echo "$shards"
+          total=$(head -1 <<< "$shards" | sed 's|.*/||')
+          [ "$(grep -cx "success Timing shard [0-9]*/$total" <<< "$shards")" = "$total" ]
+          [ "$(wc -l <<< "$shards")" = "$total" ]
