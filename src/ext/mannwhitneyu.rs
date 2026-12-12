@@ -69,7 +69,7 @@ fn short_tail(m: u64, n: u64, k: u64, complement: bool) -> f64 {
     let tail = approx_tail(m, n, k, var12);
     let p = if complement { 1.0 - tail } else { tail };
     if let Some(last) = limit {
-        // Chernoff bound from coth(x) - 1/x <= x/3 (https://dlmf.nist.gov/4.36.E3).
+        // Chernoff bound from coth(x) - 1/x <= x/3 (DLMF 4.36.3).
         let d = (m * n - 2 * last) as f64 / 2.0;
         if tail < (-6.0 * d * d / var12).exp() {
             let anchor = exact(last);

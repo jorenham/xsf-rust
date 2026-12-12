@@ -1508,7 +1508,7 @@ fn rj_unscaled<T: Num>(
         ellint_rj_updt!();
         // `w2 = s^2 + delta 4^-m` (of the next step) as `w r d beta / (d + r 4^-m)^2`, without
         // cancellation, from `d^2 + delta 4^-3m = 2 d beta` with `beta = sqrt(p) (p + lam)`
-        // (https://dlmf.nist.gov/19.26.E23), where `p + lam = 4 p'`
+        // (DLMF 19.26.23), where `p + lam = 4 p'`
         wr = wm * rm;
         w2 = wr * (dm / den) * (prm * pm * 4.0 / den);
         rc_sum = before.map(|sum| sum + step_rc_term(dm, d4m * 4.0, prm, pm * 4.0));

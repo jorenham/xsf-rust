@@ -57,8 +57,8 @@ pub(crate) fn cpbdn(n: i32, z: C64, cpb: &mut [C64], cpd: &mut [C64]) {
 
         if x < 0.0 {
             // Unlike in xsf, D_{-k}(z) = (-1)^k D_{-k}(-z) + √(2π) f_{k-1} with
-            // f_j = i^j D_j(iz) / j! (https://dlmf.nist.gov/12.2.E19), instead of the forward
-            // recurrence from D_0 and D_{-1}, which is unstable where D_{-k}(z) decays in k
+            // f_j = i^j D_j(iz) / j! (DLMF 12.2.19), instead of the forward recurrence from D_0
+            // and D_{-1}, which is unstable where D_{-k}(z) decays in k
             pbdn_neg(-z, ca0, cpb);
 
             // f_{k-2} and f_{k-1}, from f_{-1} = 0 and f_0 = exp(z^2/4)

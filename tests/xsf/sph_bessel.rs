@@ -739,8 +739,7 @@ fn test_sph_bessel_kn_prime() {
 #[test]
 fn test_sph_bessel_prime_n_max() {
     let n = i64::MAX;
-    // y_n(1) overflows to -inf for huge n (https://dlmf.nist.gov/10.19.E2); n is odd, so
-    // y_n'(-x) = -y_n'(x)
+    // y_n(1) overflows to -inf for huge n (DLMF 10.19.2); n is odd, so y_n'(-x) = -y_n'(x)
     xsref::assert_close(xsf::sph_bessel_y_prime(n, 1.0), f64::INFINITY, 0.0, (n, 1.0));
     xsref::assert_close(xsf::sph_bessel_y_prime(n, -1.0), f64::NEG_INFINITY, 0.0, (n, -1.0));
     // k_n'(x) < 0 for x > 0, so k_n'(inf) = -0, as for small n
