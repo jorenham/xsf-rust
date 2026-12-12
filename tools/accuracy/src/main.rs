@@ -257,7 +257,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("struve_h", &[v, x]) => xsf::struve_h(v, x),
         ("struve_l", &[v, x]) => xsf::struve_l(v, x),
         // Fermi-Dirac integrals
-        ("fermi_dirac", &[j, x]) => xsf::fermi_dirac(j, x),
+        ("fermi_dirac_integral", &[j, x]) => xsf::fermi_dirac_integral(j, x),
         // zeta functions
         ("zeta", &[x, q]) => xsf::zeta(x, q),
         ("riemann_zeta", &[x]) => xsf::riemann_zeta(x),

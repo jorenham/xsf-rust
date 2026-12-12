@@ -21,7 +21,7 @@ use crate::ext::polylog_neg_exp;
 /// # See also
 /// - [`polylog`](crate::polylog): Polylogarithm $\mathrm{Li}_s(z)$
 #[must_use]
-pub fn fermi_dirac(j: f64, x: f64) -> f64 {
+pub fn fermi_dirac_integral(j: f64, x: f64) -> f64 {
     match j {
         -0.5 => half_integer::<0>(x),
         0.5 => half_integer::<1>(x),

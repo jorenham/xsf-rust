@@ -1568,10 +1568,10 @@ Intervals at or above 2x: 68, at or below 0.5x: 157.
 
 | function | domain | inputs | xsf-rust (ns) |
 | --- | --- | ---: | ---: |
-| `fermi_dirac` | j ∈ {−1/2, 1/2, 3/2}<br>x ∈ [−50, 50] | 128 | 21.2 |
-| `fermi_dirac` | j ∈ {−1/2, 1/2, 3/2}<br>x ∈ ±⁠[10⁻⁸, 700] (log) | 128 | 21.1 |
-| `fermi_dirac` | j ∈ [−5, 10]<br>x ∈ [−50, 50] | 128 | 7,570 |
-| `fermi_dirac` | j ∈ [−5, 10]<br>x ∈ ±⁠[10⁻⁸, 10³⁰] (log) | 128 | 991 |
+| `fermi_dirac_integral` | j ∈ {−1/2, 1/2, 3/2}<br>x ∈ [−50, 50] | 128 | 21.2 |
+| `fermi_dirac_integral` | j ∈ {−1/2, 1/2, 3/2}<br>x ∈ ±⁠[10⁻⁸, 700] (log) | 128 | 21.1 |
+| `fermi_dirac_integral` | j ∈ [−5, 10]<br>x ∈ [−50, 50] | 128 | 7,570 |
+| `fermi_dirac_integral` | j ∈ [−5, 10]<br>x ∈ ±⁠[10⁻⁸, 10³⁰] (log) | 128 | 991 |
 
 ## Zeta functions
 

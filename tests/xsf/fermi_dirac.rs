@@ -1,14 +1,14 @@
 use crate::DENORM_MIN;
 
-fn fermi_dirac((j, x): (f64, f64)) -> f64 {
-    xsf::fermi_dirac(j, x)
+fn fermi_dirac_integral((j, x): (f64, f64)) -> f64 {
+    xsf::fermi_dirac_integral(j, x)
 }
 
 #[test]
 fn test_fermi_dirac_arb() {
     // Arb at the exact f64 inputs, in order -1/2, 1/2, 3/2.
     xsref::assert_cases(
-        |x| [-0.5, 0.5, 1.5].map(|j| xsf::fermi_dirac(j, x)),
+        |x| [-0.5, 0.5, 1.5].map(|j| xsf::fermi_dirac_integral(j, x)),
         5e-16,
         &[
             (-50.0, [1.928_749_847_963_917_8e-22; 3]),
@@ -40,9 +40,9 @@ fn test_fermi_dirac_arb() {
 fn test_fermi_dirac_limits() {
     let inf = f64::INFINITY;
     for j in [-0.5, 0.5, 1.5] {
-        xsref::assert_nan(fermi_dirac, &[(j, f64::NAN)]);
+        xsref::assert_nan(fermi_dirac_integral, &[(j, f64::NAN)]);
         xsref::assert_cases(
-            fermi_dirac,
+            fermi_dirac_integral,
             0.0,
             &[
                 ((j, inf), inf),
@@ -56,7 +56,7 @@ fn test_fermi_dirac_limits() {
         );
     }
     xsref::assert_cases(
-        fermi_dirac,
+        fermi_dirac_integral,
         5e-16,
         &[
             ((-0.5, 1e300), 1.128_379_167_095_512_7e150),
@@ -64,7 +64,11 @@ fn test_fermi_dirac_limits() {
             ((1.5, 3.239e123), 1.796_599_033_098_731_8e308),
         ],
     );
-    xsref::assert_cases(fermi_dirac, 0.0, &[((0.5, 3.851e205), inf), ((1.5, 3.240e123), inf)]);
+    xsref::assert_cases(
+        fermi_dirac_integral,
+        0.0,
+        &[((0.5, 3.851e205), inf), ((1.5, 3.240e123), inf)],
+    );
 }
 
 #[test]
@@ -78,19 +82,19 @@ fn test_fermi_dirac_identities() {
         };
         let expected = [softplus, logistic, w / (1.0 + w).powi(2)];
         assert!(!expected.iter().any(|e| e.is_nan()), "{x}: {expected:?}");
-        let actual = [0.0, -1.0, -2.0].map(|j| xsf::fermi_dirac(j, x));
+        let actual = [0.0, -1.0, -2.0].map(|j| xsf::fermi_dirac_integral(j, x));
         xsref::assert_close(actual, expected, 5e-16, x);
     }
     // F_{-3} vanishes at zero and has derivative -1/8 there.
     let x = [-1e-12, 0.0, 1e-12];
-    let actual = x.map(|x| xsf::fermi_dirac(-3.0, x));
+    let actual = x.map(|x| xsf::fermi_dirac_integral(-3.0, x));
     xsref::assert_close_atol(actual, [1.25e-13, 0.0, -1.25e-13], 0.0, 2e-16, (-3.0, x));
 }
 
 #[test]
 fn test_fermi_dirac_general_arb() {
     xsref::assert_cases(
-        fermi_dirac,
+        fermi_dirac_integral,
         8e-15,
         &[
             ((-4.25, -3.0), 0.030_086_626_689_609_135),
@@ -105,7 +109,7 @@ fn test_fermi_dirac_general_arb() {
     );
     // Although exp(-750) rounds to zero, the second term is representable.
     xsref::assert_cases(
-        fermi_dirac,
+        fermi_dirac_integral,
         5e-13,
         &[
             ((-1200.0, -750.0), -3.113_450_362_834_565_4e-291),
@@ -118,16 +122,16 @@ fn test_fermi_dirac_general_arb() {
 fn test_fermi_dirac_general_limits() {
     let (inf, nan) = (f64::INFINITY, f64::NAN);
     for j in [-4.25, -2.0, -1.0, -0.75, 0.0, 2.25] {
-        xsref::assert_nan(fermi_dirac, &[(j, nan)]);
+        xsref::assert_nan(fermi_dirac_integral, &[(j, nan)]);
         xsref::assert_cases(
-            fermi_dirac,
+            fermi_dirac_integral,
             0.0,
             &[((j, -inf), 0.0), ((j, -740.0), 85.0 * DENORM_MIN)],
         );
     }
-    assert_eq!([-4.25, -2.0].map(|j| xsf::fermi_dirac(j, inf)), [0.0; 2]);
+    assert_eq!([-4.25, -2.0].map(|j| xsf::fermi_dirac_integral(j, inf)), [0.0; 2]);
     xsref::assert_cases(
-        fermi_dirac,
+        fermi_dirac_integral,
         0.0,
         &[
             ((-1.0, inf), 1.0),
@@ -139,11 +143,11 @@ fn test_fermi_dirac_general_limits() {
             ((-400.25, 4.001), inf),
         ],
     );
-    xsref::assert_nan(fermi_dirac, &[(nan, 0.0), (-inf, 0.0), (inf, 0.0)]);
+    xsref::assert_nan(fermi_dirac_integral, &[(nan, 0.0), (-inf, 0.0), (inf, 0.0)]);
     let expected = 1.103_262_651_320_837_2 * f64::MAX.powf(0.25);
     assert!(expected.is_finite());
     xsref::assert_cases(
-        fermi_dirac,
+        fermi_dirac_integral,
         8e-16,
         &[((-0.75, f64::MAX), expected), ((1.0, 1.8e154), 1.62e308)],
     );

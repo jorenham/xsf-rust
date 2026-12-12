@@ -9619,9 +9619,9 @@ def fermi_dirac_domain(x: Dist) -> Domain:
 
 
 add(
-    "fermi_dirac",
+    "fermi_dirac_integral",
     "j x",
-    lambda j, x: _arb("fermi_dirac", j, x),
+    lambda j, x: _arb("fermi_dirac_integral", j, x),
     fermi_dirac_domain(U(-50, 50)),
     fermi_dirac_domain(LU(1e-8, 700, 0)),
     D(U(-5, 10), U(-50, 50)),
@@ -10483,7 +10483,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "log_betaincc": lambda a, b, x: _arb_log_betainc(a, b, x, upper=True),
     "expn#real": lambda nu, x: x.expint(nu),
     "scaled_expn": lambda nu, x: x * x.exp() * x.expint(nu),
-    "fermi_dirac": lambda j, x: -(-x.exp()).polylog(j + 1),
+    "fermi_dirac_integral": lambda j, x: -(-x.exp()).polylog(j + 1),
     "clausen": _arb_clausen,
     "polylog": lambda s, x: x.polylog(s),
     "binomln": _arb_binomln,
