@@ -73,16 +73,24 @@ fn polynomial_recurrence(n: u64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
 // Unlike in xsf, check a large upper parameter by its recurrence (DLMF 15.5.11), as Cephes
 // `hyp2f1ra` does for real z. By default, seed it with the Gauss series in z or, if smaller,
 // z / (z - 1), as Cephes `hyp2f1` does for z < -0.5.
-pub(super) fn upper_recurrence([a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option<Estimate> {
+pub(super) fn upper_recurrence(
+    [a, b, c]: [f64; 3],
+    z: C64,
+    z_abs: f64,
+    value: C64,
+) -> Option<Estimate> {
     let (a, b) = if b.abs() > a.abs() { (b, a) } else { (a, b) };
     // As a heuristic, the terms grow like |a x|^k / k!, so they may cancel beyond
     // `HYP2F1_ETHRESH` when e^|a x| does, and the series is practical for |x| < 0.9.
     // Sampled cases with c > 0 and a b < 0 showed no improvements.
     let cancels = |x_abs: f64| a.abs() * x_abs > (HYP2F1_ETHRESH / f64::EPSILON).ln();
-    // Unlike in xsf, check cancelling transforms with the Gauss series past the lower pole.
-    let past_pole = a < c && c < 0.0 && 0.0 < b && b <= 1.0;
+    // Unlike in xsf, retry with the Gauss sum, degree recurrence and DD connection.
+    // Subnormal factors can lose precision before division in the first term.
+    let past_pole = a < c && c <= -f64::MIN_POSITIVE && (f64::MIN_POSITIVE..=1.0).contains(&b);
+    // Keep a finite linear Euler polynomial (DLMF 15.8.1).
+    let linear = || two_sum(c, -b) == (-1.0, 0.0) && value.is_finite();
     let near_circle = (0.9..1.0).contains(&z_abs) && !z.is_real();
-    if past_pole && near_circle && cancels(z_abs) && -a < HYP2F1_MAXITER as f64 {
+    if past_pole && near_circle && cancels(z_abs) && -a < HYP2F1_MAXITER as f64 && !linear() {
         let seed = |t| near_one::gauss_dd(b, t, c, z);
         let usable = |f: &Estimate| f.accurate() && f.error < min_component_abs(f.value);
         let recur = || {

@@ -448,9 +448,9 @@ fn offset_sum_dd(p: Dd, q: Dd, c: Dd, w: C64, limit: u64) -> Option<(Cancelled, 
 }
 
 /// Gauss series past the lower pole (DLMF 15.2.1).
+/// For a <= 1 and b <= c, allow twice the centered budget for the slow tail near |z| = 1.
 pub(super) fn gauss_dd(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     let [p, q, d] = [a, b, c].map(Dd::new);
-    // Double the centered budget for the slow tail at a = 1 near the unit circle.
     let (sum, relative) = offset_sum_dd(p, q, d, z, 4 * HYP2F1_MAXITER)?;
     let value = sum.value;
     let error = (relative + f64::EPSILON) * value.norm();
