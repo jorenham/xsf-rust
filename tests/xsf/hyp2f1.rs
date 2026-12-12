@@ -636,6 +636,35 @@ fn test_hyp2f1_c64_zero_balance_in_disk() {
 }
 
 #[test]
+fn test_hyp2f1_c64_near_zero_balance_in_annulus() {
+    // Arb at the binary64 inputs.
+    xsref::assert_cases(
+        both_orders(hyp2f1_complex),
+        1e-14,
+        &[
+            (
+                (-80.5, -0.25, -80.75, c64(0.75, -0.7)),
+                [c64(0.883_060_343_958_382_6, 0.281_804_069_805_982_6); 2],
+            ),
+            (
+                (-88.5, -0.25, -88.75, c64(0.75, -0.7)),
+                [c64(0.882_374_596_510_432_6, 0.281_386_828_628_737_1); 2],
+            ),
+            // The double-double check rejects a subnormal gamma ratio.
+            (
+                (-514.6875, -514.6875, -1029.375, c64(1.0, 8e-5)),
+                [c64(4.729_817_068_926_829_5e-307, 1.011_303_860_809_965_3e-307); 2],
+            ),
+            // One ulp above zero balance, use the scaled connection.
+            (
+                (-2.5, -10.25, (-12.75_f64).next_up(), c64(1.05, 0.01)),
+                [c64(0.003_131_604_676_472_328, -0.000_686_857_677_747_255_3); 2],
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_c64_zero_balance_negative_parameters() {
     // Arb at the exact binary64 inputs, using the upper lip for real z > 1.
     let (a, b, c) = (-31.996_093_75, -19.000_000_016_726_645, -50.996_093_766_726_645);
