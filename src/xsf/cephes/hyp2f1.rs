@@ -265,8 +265,15 @@ fn hys2f1_series(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
     sum_2f1::<false>(a, b, c, x, false)
 }
 
-/// Sum the defining series with optional index weighting in the loss estimate.
-fn sum_2f1<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64, check: bool) -> (f64, f64, f64) {
+/// Sum the defining series. For a `cross_check`, the loss estimate weighs each term by its index
+/// and allows three roundings per term ratio.
+fn sum_2f1<const POLE_AHEAD: bool>(
+    a: f64,
+    b: f64,
+    c: f64,
+    x: f64,
+    cross_check: bool,
+) -> (f64, f64, f64) {
     let (mut sum, mut term, mut max_term) = (1.0, 1.0, 0.0);
     // up to `HYP2F1_MAXITER` terms before and after k = -c
     let maxiter = HYP2F1_MAXITER as i32 * if POLE_AHEAD { 2 } else { 1 };
@@ -278,7 +285,7 @@ fn sum_2f1<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64, check: bool) 
     // ratios, and a term after the pole can be the largest (times MACHEP to avoid overflow).
     // Otherwise, for x < 0, it adds the weighted terms past where the plain series stops to the
     // largest one.
-    let weigh = check || near_pole(c);
+    let weigh = cross_check || near_pole(c);
     let (mut weighted, mut continued) = (0.0, false);
     // The series index stays exact at the iteration limit.
     let mut k = 0.0;
@@ -332,8 +339,9 @@ fn sum_2f1<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64, check: bool) 
             if i == maxiter {
                 break;
             }
-            // The cross-check counts two products and a division per ratio, even for abx/c.
-            let lost = if check {
+            // Allow three roundings per ratio, as for the two products and the division of the
+            // first one.
+            let lost = if cross_check {
                 3.0 * weighted
             } else if weigh {
                 weighted
