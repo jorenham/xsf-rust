@@ -7,6 +7,9 @@
 | [`performance.md`](performance.md) | Time per call versus xsf                |
 | [`hyppfq.md`](hyppfq.md)           | Where `hyppfq` works and how accurately |
 
+The [function overview](https://jorenham.github.io/xsf-rust/overview/) combines the first three per
+function.
+
 ## Tools
 
 | `just` recipe | does                                                                                                 |
