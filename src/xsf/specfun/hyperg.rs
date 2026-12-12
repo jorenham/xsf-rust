@@ -3074,7 +3074,8 @@ fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, mode: Tricomi) -> Option<f64> {
         }
         if 3.0 * largest * p <= f64::EPSILON * abs_sum {
             // Unlike in xsf, decline the complex retry if rounding t or summing can cost half
-            // the digits. Near a zero, t J'_(b-1)(t) is about -t J_b(t) (DLMF 10.6.2).
+            // the digits.
+            // Near a zero, t J'_(b-1)(t) is about -t J_b(t) (DLMF 10.6.2).
             if matches!(mode, Tricomi::CheckProjection)
                 && sum.abs() < SQRT_EPSILON * abs_sum.max(t * jb.abs())
             {
