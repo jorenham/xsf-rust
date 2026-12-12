@@ -905,6 +905,9 @@ pub(super) fn incbet_xy_with_norm(
 }
 
 /// The incomplete beta integral before the final complement in `incbet_xy`.
+///
+/// `direct` enables the deep-tail retry for direct `betainc`, `betaincc` and `log_betainc` calls;
+/// it makes some `fdtr` and `betainccinv` results worse.
 pub(crate) fn incbet_tail<const LOG: bool>(
     aa: f64,
     bb: f64,
@@ -1066,6 +1069,7 @@ pub(crate) fn incbet_tail<const LOG: bool>(
             && (LGAM_STIRLING_MIN..=INCBET_DEEP_TAIL_MIN).contains(&lo)
             && sum < MACHEP.recip()
             && let Some(p) = incbet_deep_tail(a, b, x, xc, incbet_lambda(a, b, x, xc))
+            && p >= f64::MIN_POSITIVE
         {
             break 'done p;
         }
