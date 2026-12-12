@@ -77,7 +77,7 @@ pub fn polylog<T: PolylogArg>(s: f64, z: T) -> T {
 pub(crate) fn polylog_exp(j: f64, x: f64) -> f64 {
     let s = j + 1.0;
     if x == 0.0 {
-        // At z = 1 use zeta(1 + j), https://dlmf.nist.gov/25.12.E10.
+        // At z = 1 use zeta(1 + j), DLMF 25.12.10.
         if j <= 0.5 {
             j.recip() + regular_zeta(j)
         } else {
@@ -85,10 +85,10 @@ pub(crate) fn polylog_exp(j: f64, x: f64) -> f64 {
         }
     } else if x - s * LN_2 <= LOG_ROUNDOFF_LIMIT {
         // The tail is at most three times the second term (geometric for s < 2, integral test
-        // otherwise), https://dlmf.nist.gov/25.12.E10.
+        // otherwise), DLMF 25.12.10.
         x.exp()
     } else if s == 1.0 {
-        // Sum z^k/k as -ln(1 - z), https://dlmf.nist.gov/25.12.E10.
+        // Sum z^k/k as -ln(1 - z), DLMF 25.12.10.
         -log1mexp(x)
     } else if x <= -LN_2 {
         // At tiny fugacity scale if exp(x) underflows or t_3 / t_2 exceeds the power series bound.
@@ -101,7 +101,7 @@ pub(crate) fn polylog_exp(j: f64, x: f64) -> f64 {
     } else if s < -1.0 {
         pole_sum(s, x.into(), false).re
     } else {
-        // Use ln(z) = x directly, including the integer limit of https://dlmf.nist.gov/25.12.E12.
+        // Use ln(z) = x directly, including the integer limit of DLMF 25.12.12.
         log_series(s, x.into()).re
     }
 }
