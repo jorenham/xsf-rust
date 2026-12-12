@@ -30,8 +30,8 @@ use crate::xsf::hyp2f1_cut_limit;
 pub(crate) const HYP2F1_EPS: f64 = 1.0e-13;
 
 pub(crate) const HYP2F1_ETHRESH: f64 = 1.0e-12;
-// Require 100 times less estimated loss when using a single Pfaff sum.
-const HYP2F1_PFAFF_MAX_LOSS: f64 = 0.01 * HYP2F1_ETHRESH;
+// Require 100 times less estimated loss for a single Pfaff sum or a recurrence cross-check.
+const HYP2F1_SERIES_MAX_LOSS: f64 = 0.01 * HYP2F1_ETHRESH;
 /// The largest heuristic error estimate with which the 1/x transformation (DLMF 15.8.2) replaces
 /// an accurate series of the Pfaff transformations, as that is often more accurate than its own
 /// estimate (empirical)
@@ -65,12 +65,34 @@ fn hys2f1_series_checked(
     (y, loss, err): (f64, f64, f64),
 ) -> Option<(f64, f64, f64)> {
     if loss < HYP2F1_ETHRESH && err >= HYP2F1_ETHRESH && !(near_neg_int(a) || near_neg_int(b)) {
-        let series = hys2f1_series(a, b, c, x);
-        if series.1 < HYP2F1_ETHRESH && (y - series.0).abs() > 2.0 * series.1 * series.0.abs() {
-            return Some(series);
-        }
+        check_series(y, hys2f1_series(a, b, c, x), HYP2F1_ETHRESH)
+    } else {
+        None
     }
-    None
+}
+
+/// Prefer the direct sum if the discrepancy exceeds twice its estimated error.
+fn check_series(y: f64, series: (f64, f64, f64), limit: f64) -> Option<(f64, f64, f64)> {
+    let (sum, loss, _) = series;
+    (loss < limit && (y - sum).abs() > 2.0 * loss * sum.abs()).then_some(series)
+}
+
+/// Check the defining series without changing the choice of Pfaff or connection formula.
+fn check_direct(a: f64, b: f64, c: f64, x: f64, y: f64, err: f64) -> Option<(f64, f64, f64)> {
+    let upper = if b.abs() > a.abs() { b } else { a };
+    // Unlike in xsf, check for amplified seed errors below the usual threshold when the
+    // first nonconstant term is at least MACHEP in magnitude and no larger than one.
+    if c < 0.0
+        && x > 0.0
+        && (HYP2F1_SERIES_MAX_LOSS..HYP2F1_ETHRESH).contains(&err)
+        && (MACHEP..=1.0).contains(&(a * b * x / c).abs())
+        && recurrence_eligible(upper, c, false)
+        && !(near_neg_int(a) || near_neg_int(b))
+    {
+        check_series(y, sum_2f1::<true>(a, b, c, x, true), HYP2F1_SERIES_MAX_LOSS)
+    } else {
+        None
+    }
 }
 
 fn hys2f1_checked(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
@@ -185,6 +207,11 @@ fn hys2f1_large_upper(upper: f64, c: f64) -> bool {
     upper.abs() > c.abs() + 1.0
 }
 
+/// Whether the ordered upper parameters allow the recurrence in `a`.
+fn recurrence_eligible(a: f64, c: f64, prefer_recurrence: bool) -> bool {
+    (hys2f1_large_upper(a, c) || prefer_recurrence) && (c - a).abs() > 2.0 && a.abs() > 2.0
+}
+
 /// `hys2f1`, where `prefer_series` is whether to prefer the power series to the recurrence in `a`
 /// if its first term is below rounding
 fn hys2f1_impl(mut a: f64, mut b: f64, c: f64, x: f64, prefer_series: bool) -> (f64, f64, f64) {
@@ -201,7 +228,7 @@ fn hys2f1_impl(mut a: f64, mut b: f64, c: f64, x: f64, prefer_series: bool) -> (
     }
     let prefer_recurrence = near_nonpositive && a.abs() != b.abs();
 
-    if (hys2f1_large_upper(a, c) || prefer_recurrence) && (c - a).abs() > 2.0 && a.abs() > 2.0 {
+    if recurrence_eligible(a, c, prefer_recurrence) {
         /* |a| >> |c| implies that large cancellation error is to be expected.
          *
          * We try to reduce it with the recurrence relations
@@ -230,27 +257,36 @@ fn hys2f1_series(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
     // If x < 0, continue through the jump only within the iteration limit, and retry the plain
     // series if the loss estimate is too large.
     if c < 0.0 && c.fract() != 0.0 && (x > 0.0 || -c < HYP2F1_MAXITER as f64) {
-        let series = hys2f1_series_impl::<true>(a, b, c, x);
+        let series = sum_2f1::<true>(a, b, c, x, false);
         if x > 0.0 || series.1 <= HYP2F1_ETHRESH {
             return series;
         }
     }
-    hys2f1_series_impl::<false>(a, b, c, x)
+    sum_2f1::<false>(a, b, c, x, false)
 }
 
-fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
+/// Sum the defining series. For a `cross_check`, the loss estimate weighs each term by its index
+/// and allows three roundings per term ratio.
+fn sum_2f1<const POLE_AHEAD: bool>(
+    a: f64,
+    b: f64,
+    c: f64,
+    x: f64,
+    cross_check: bool,
+) -> (f64, f64, f64) {
     let (mut sum, mut term, mut max_term) = (1.0, 1.0, 0.0);
     // up to `HYP2F1_MAXITER` terms before and after k = -c
     let maxiter = HYP2F1_MAXITER as i32 * if POLE_AHEAD { 2 } else { 1 };
     // the terms are scaled by `HYP2F1_SCALE^n_scaled` so that they don't underflow, and are only
     // summed (and counted in `loss`) if `n_scaled == 0`, as they are negligible otherwise
     let (mut n_scaled, mut skipped) = (0, 0);
-    // Unlike in xsf, for c `near_pole`, `loss` weighs each term by its index instead of counting
-    // the largest one once, as its rounding accumulates over the term ratios, and a term after
-    // the pole can be the largest (times MACHEP before summing, so that it doesn't overflow).
+    // Unlike in xsf, near a pole or for a direct cross-check, weigh each term by its index in
+    // `loss` instead of counting the largest one once, as its rounding accumulates over the term
+    // ratios, and a term after the pole can be the largest (times MACHEP to avoid overflow).
     // Otherwise, for x < 0, it adds the weighted terms past where the plain series stops to the
     // largest one.
-    let (weigh, mut weighted, mut continued) = (near_pole(c), 0.0, false);
+    let weigh = cross_check || near_pole(c);
+    let (mut weighted, mut continued) = (0.0, false);
     // The series index stays exact at the iteration limit.
     let mut k = 0.0;
     for i in 0..=maxiter {
@@ -303,7 +339,15 @@ fn hys2f1_series_impl<const POLE_AHEAD: bool>(a: f64, b: f64, c: f64, x: f64) ->
             if i == maxiter {
                 break;
             }
-            let lost = weighted + if weigh { 0.0 } else { MACHEP * max_term };
+            // Allow three roundings per ratio, as for the two products and the division of the
+            // first one.
+            let lost = if cross_check {
+                3.0 * weighted
+            } else if weigh {
+                weighted
+            } else {
+                weighted + MACHEP * max_term
+            };
             let loss = lost / sum.abs() + MACHEP * f64::from(i + 1 - skipped);
             return (sum, loss, loss);
         }
@@ -394,7 +438,8 @@ fn hyt2f1(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
 
     // Use defining power series if no special cases
     // Unlike in xsf (scipy/xsf#371), check the recurrence in `a` here too
-    hys2f1_checked(a, b, c, x)
+    let original @ (y, _, err) = hys2f1_checked(a, b, c, x);
+    check_direct(a, b, c, x, y, err).unwrap_or(original)
 }
 
 /// Two-term connection at 1 - x (DLMF 15.8.4, AMS55 15.3.6).
@@ -1485,7 +1530,7 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
                 && !near_neg_int(complement)
             {
                 let (y, loss, _) = hys2f1_series(upper, complement, c, x / (x - 1.0));
-                if loss < HYP2F1_PFAFF_MAX_LOSS {
+                if loss < HYP2F1_SERIES_MAX_LOSS {
                     let y = (1.0 - x).powf(-upper) * y;
                     if y.is_normal() {
                         return Some(y);
@@ -1514,7 +1559,7 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
                 && err < hyt2f1(c - a, c - b, c, x).1
         };
         if err < HYP2F1_ETHRESH || euler_worse() {
-            return Some(y);
+            return Some(check_direct(a, b, c, x, y, err).map_or(y, |series| series.0));
         }
     }
     None

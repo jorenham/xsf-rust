@@ -342,6 +342,8 @@ fn test_hyp2f1_pfaff_negative_uppers() {
             ((-4.25, -3.25, 6.9, -5.6), [2.476_106_691_597_542_5; 2]),
             ((-7.5, -7.5, 1e-150, -8.0), [3.380_846_609_228_561e157; 2]),
             ((-9.5, -9.5, 9.5, -8.99), [-28_848.126_683_913_38; 2]),
+            // One direct Pfaff sum for c < 0 and -1 < x < 0.
+            ((-0.05, -0.75, -1.94, -0.236), [1.004_386_686_642_613_6; 2]),
         ],
     );
 }
@@ -3863,6 +3865,30 @@ fn test_hyp2f1_f64_c_minus_a_minus_b_le_minus_1() {
 
 #[test]
 fn test_hyp2f1_f64_recurrence_in_a() {
+    // Amplified seed errors for negative c (Arb).
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        5e-16,
+        &[
+            ((9.25, -3.5, -3.25, 0.04), [1.509_869_543_605_962_6; 2]),
+            ((6.25, -4.5, -2.25, 0.005), [1.066_097_951_828_049_8; 2]),
+            ((6.131, -4.065, -5.001, 0.005_665), [1.028_673_044_749_412_6; 2]),
+            ((-6.7, -1.7, -3.2, 0.0066), [0.976_649_101_595_213_1; 2]),
+            // Equality at the strict near-integer cutoff for b.
+            ((9.25, -1e-13, -3.25, 0.04), [1.000_000_000_000_01; 2]),
+        ],
+    );
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        4e-15,
+        &[
+            // Cancellation in the defining sum favors the recurrence (Arb).
+            ((2.4, 0.1129, -0.21, 0.31), [0.015_907_795_071_090_736; 2]),
+            ((2.271, 0.881, -0.000_566_3, 0.000_276), [0.024_056_727_241_801_423; 2]),
+            // The first term is below rounding, but later terms grow (Arb).
+            ((9.0, 5e-17, -5.25, 0.9), [35.923_860_560_295_246; 2]),
+        ],
+    );
     xsref::assert_cases(
         hyp2f1,
         1e-13,
