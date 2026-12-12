@@ -591,7 +591,7 @@ fn expn_series(nu: f64, x: f64) -> f64 {
     const LAST: u32 = 20;
     let order = nu.round();
     let pole = (order - 1.0) as u32;
-    // Outside the fold, so that LLVM inlines all of its terms.
+    // Keep the pole helper out of the fold to encourage inlining.
     let pole_term = if pole <= LAST {
         expint_series_pole(pole, order - nu, x)
     } else {
