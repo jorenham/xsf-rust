@@ -734,7 +734,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
             && b > 0.0
             && z.is_real()
             && z.re > 0.0
-            && let Some(hg) = cchg_long_polynomial(a, b, z.re)
+            && let Some(hg) = cchg_long_polynomial_retry(a, b, z.re)
         {
             return c64(hg, 0.0);
         }
@@ -1244,15 +1244,15 @@ fn cchg_terminating<const TRACK_MASS: bool>(a: f64, b: f64, z: C64, degree: i32)
     (sum, mass)
 }
 
-/// Double-double or Tricomi retry if the alternating polynomial cancels or fails to converge.
+/// Double-double or Tricomi retry if the bounded diagnostic sum cancels or fails to converge.
 #[cold]
-fn cchg_long_polynomial(a: f64, b: f64, x: f64) -> Option<f64> {
+fn cchg_long_polynomial_retry(a: f64, b: f64, x: f64) -> Option<f64> {
     let sum = chgm_sum(a, b, x, x, CCHG_SEED_TERMS).continue_value()?;
     // An overflow alone need not mean cancellation. Keep a usable scaled small-b sum.
     if !sum.hg.is_finite() && hyp1f1_small_b(a, b, c64(x, 0.0), C64::NAN).is_finite() {
         None
     } else {
-        chgm_fallback(a, a, a, b, x, x, sum.hg, &sum)
+        chgm_fallback(a, a, a, b, x, x, sum.hg, &sum, Tricomi::CheckProjection)
     }
 }
 
@@ -2960,6 +2960,13 @@ fn tricomi_bessel_batch(b: f64, t: f64) -> Option<[C64; TRICOMI_BESSEL_BATCH as 
     (ierr == 0 && nz == 0).then_some(js)
 }
 
+#[derive(Clone, Copy)]
+enum Tricomi {
+    Standard,
+    CorrectPhase,
+    CheckProjection,
+}
+
 /// `e^(x0/2 - x/2) M(a, b, x)` for `b, x > 0` and `c = b - 2a > 0` from Tricomi's expansion
 /// `Gamma(b) e^(x0/2) (t/2)^(1-b) sum_n B_n J_(b-1+n)(t)` (DLMF 13.11.3, 13.11.4), with
 /// `t = sqrt(2 c x)`, `B_n = A_n w^n` and `w = sqrt(x / (2c))`. If `b > t` and
@@ -2970,8 +2977,9 @@ fn tricomi_bessel_batch(b: f64, t: f64) -> Option<[C64; TRICOMI_BESSEL_BATCH as 
 /// `|B_(n+1)| <= q max(|B_n|, |B_(n-1)|, |B_(n-2)|)`, so as `|J_v|, |0F1| <= 1` (DLMF 10.14.1,
 /// 10.14.4), the rest after `B_n` is at most `3 p_n` times that maximum, and `sum |B_n| < 5`.
 /// `None` if `q > 1/2`, after 500 terms, if underflowing terms aren't negligible, or if the result
-/// isn't finite.
-fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, correct_phase: bool) -> Option<f64> {
+/// isn't finite. The complex retry also declines a poorly resolved projection.
+fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, mode: Tricomi) -> Option<f64> {
+    let correct_phase = matches!(mode, Tricomi::CorrectPhase);
     let c = b - 2.0 * a;
     let w2 = x / (2.0 * c);
     let cw3 = c * w2 * w2.sqrt();
@@ -3065,6 +3073,13 @@ fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, correct_phase: bool) -> Option<
             return None;
         }
         if 3.0 * largest * p <= f64::EPSILON * abs_sum {
+            // Unlike in xsf, decline the complex retry if rounding t or summing can cost half
+            // the digits. Near a zero, t J'_(b-1)(t) is about -t J_b(t) (DLMF 10.6.2).
+            if matches!(mode, Tricomi::CheckProjection)
+                && sum.abs() < SQRT_EPSILON * abs_sum.max(t * jb.abs())
+            {
+                return None;
+            }
             // the terms that underflow add less than `5 MIN_POSITIVE`, i.e. `5 EPSILON abs_sum`
             if abs_sum < f64::MIN_POSITIVE / f64::EPSILON {
                 return None;
@@ -3306,6 +3321,7 @@ fn chgm_fallback(
     x0: f64,
     hg: f64,
     sum: &KummerSum,
+    tricomi: Tricomi,
 ) -> Option<f64> {
     // Term roundoff scale of 4 eps and a 1e-13 relative error target.
     const REPLAY_CANCELLATION: f64 = REPLAY_TOL / (4.0 * f64::EPSILON);
@@ -3360,7 +3376,7 @@ fn chgm_fallback(
     }
     // Tricomi's expansion if the series cancels by over 1e3 or doesn't converge.
     if cancellation > 1e3
-        && let Some(hg) = chgm_tricomi(a, b, x, x0, false)
+        && let Some(hg) = chgm_tricomi(a, b, x, x0, tricomi)
     {
         return Some(hg);
     }
@@ -3418,7 +3434,7 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
         && (0.5..=8.0).contains(&b)
         && -a * x > b
     {
-        chgm_tricomi(a, b, x, x, true)
+        chgm_tricomi(a, b, x, x, Tricomi::CorrectPhase)
     } else {
         None
     }
@@ -3662,7 +3678,7 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
             }
             // Unlike in xsf (scipy/xsf#365), a sum that cancels or doesn't converge is replaced
             // if another method applies
-            if let Some(hg) = chgm_fallback(a, a0, a1, b, x, x0, hg, &sum) {
+            if let Some(hg) = chgm_fallback(a, a0, a1, b, x, x0, hg, &sum, Tricomi::Standard) {
                 return hg;
             }
         } else {
