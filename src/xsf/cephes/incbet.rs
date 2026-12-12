@@ -883,7 +883,7 @@ pub(super) fn incbet(aa: f64, bb: f64, xx: f64) -> f64 {
 /// Unlike in xsf (scipy/xsf#358), `yy` is passed, which is exact also if `xx` is rounded (e.g. in
 /// `fdtr`).
 pub(super) fn incbet_xy(aa: f64, bb: f64, xx: f64, yy: f64, lambda: Option<f64>) -> f64 {
-    incbet_xy_with_norm(aa, bb, xx, yy, lambda, &mut IncbetNorm::default())
+    incbet_xy_with_norm(aa, bb, xx, yy, lambda, &mut IncbetNorm::default(), true)
 }
 
 /// Incomplete beta integral with reusable normalization for the same shapes.
@@ -896,14 +896,18 @@ pub(super) fn incbet_xy_with_norm(
     yy: f64,
     lambda: Option<f64>,
     norm: &mut IncbetNorm,
+    direct: bool,
 ) -> f64 {
-    let (t, flag) = incbet_tail::<false>(aa, bb, xx, yy, lambda, norm);
+    let (t, flag) = incbet_tail::<false>(aa, bb, xx, yy, lambda, norm, direct);
     // Unlike in xsf, `1 - t` is not clamped to `1 - MACHEP` if `t <= MACHEP`, so that `incbi` can
     // tell `x` far past the root of `I_x(a, b) = 1 - MACHEP` from the root.
     if flag { 1.0 - t } else { t }
 }
 
 /// The incomplete beta integral before the final complement in `incbet_xy`.
+///
+/// `direct` enables the deep-tail retry for direct `betainc`, `betaincc` and `log_betainc` calls;
+/// it makes some `fdtr` and `betainccinv` results worse.
 pub(crate) fn incbet_tail<const LOG: bool>(
     aa: f64,
     bb: f64,
@@ -911,6 +915,7 @@ pub(crate) fn incbet_tail<const LOG: bool>(
     yy: f64,
     lambda: Option<f64>,
     norm: &mut IncbetNorm,
+    direct: bool,
 ) -> (f64, bool) {
     let mut flag = false;
 
@@ -1056,6 +1061,17 @@ pub(crate) fn incbet_tail<const LOG: bool>(
             break 'done t;
         }
         let y = incbet_cf_log(a, b, x, xc, Some((y, t)), norm).0 + (w / a).ln();
+        // Unlike in xsf, retry direct normal tails with a compensated prefactor when
+        // log(I) < -512, where the spacing reaches 2^-43.
+        if direct
+            && (!flag || LOG)
+            && (f64::MIN_POSITIVE.ln()..-512.0).contains(&y)
+            && (LGAM_STIRLING_MIN..=INCBET_DEEP_TAIL_MIN).contains(&lo)
+            && sum < MACHEP.recip()
+            && let Some(p) = incbet_deep_tail(a, b, x, xc, incbet_lambda(a, b, x, xc))
+        {
+            break 'done p.max(f64::MIN_POSITIVE);
+        }
         if y < MINLOG { 0.0 } else { y.exp() }
     };
 
@@ -1151,16 +1167,23 @@ pub(crate) fn incbet_cf_factor(a: f64, b: f64, x: f64, y: f64) -> (f64, bool) {
 #[must_use]
 pub fn betainc(a: f64, b: f64, x: f64) -> f64 {
     // Cephes `incbet` (SciPy wraps Boost `ibeta`)
-    betainc_xy(a, b, x, 1.0 - x)
+    betainc_xy_lambda(a, b, x, 1.0 - x, None, true)
 }
 
 /// `betainc(a, b, x)`, given `y = 1 - x`, which is exact also if `x` is rounded
 pub(crate) fn betainc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
-    betainc_xy_lambda(a, b, x, y, None)
+    betainc_xy_lambda(a, b, x, y, None, false)
 }
 
 /// `betainc_xy(a, b, x, y)`, given `lambda = a y - b x` if known (see `incbet_xy`)
-pub(crate) fn betainc_xy_lambda(a: f64, b: f64, x: f64, y: f64, lambda: Option<f64>) -> f64 {
+pub(crate) fn betainc_xy_lambda(
+    a: f64,
+    b: f64,
+    x: f64,
+    y: f64,
+    lambda: Option<f64>,
+    direct: bool,
+) -> f64 {
     // For complements, x can round to 1 even when y is negative.
     if (a < 0.0 || b < 0.0 || y < 0.0 || !(0.0..=1.0).contains(&x))
         || (a.is_nan() || b.is_nan())
@@ -1173,7 +1196,7 @@ pub(crate) fn betainc_xy_lambda(a: f64, b: f64, x: f64, y: f64, lambda: Option<f
     } else if a.is_infinite() || b == 0.0 {
         if y > 0.0 { 0.0 } else { 1.0 }
     } else {
-        incbet_xy(a, b, x, y, lambda)
+        incbet_xy_with_norm(a, b, x, y, lambda, &mut IncbetNorm::default(), direct)
     }
 }
 
@@ -1205,5 +1228,5 @@ pub(crate) fn betainc_xy_lambda(a: f64, b: f64, x: f64, y: f64, lambda: Option<f
 #[must_use]
 pub fn betaincc(a: f64, b: f64, x: f64) -> f64 {
     // Cephes `incbet` for `I_{1-x}(b, a)`, given `x` and `1 - x` (SciPy wraps Boost `ibetac`).
-    betainc_xy(b, a, 1.0 - x, x)
+    betainc_xy_lambda(b, a, 1.0 - x, x, None, true)
 }
