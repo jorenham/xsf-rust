@@ -983,3 +983,17 @@ fn retry_rounded_limit([a, b, c]: [f64; 3], z: C64, m: f64, value: C64) -> C64 {
         .filter(|f| (f.value - value).norm() > f.error + HYP2F1_ETHRESH * value.norm())
         .map_or(value, |f| f.value)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejected_retry_keeps_finite_sum() {
+        let params = [-61.5, -60.5, (-2.0_f64).next_down()];
+        let z = c64(0.6, 0.68);
+        // Near the gamma pole the retry fails its accuracy check. The settled call skips it.
+        let limit = |settled| hyp2f1_transform1_limiting_case(params, z, settled, None, c64);
+        assert_eq!(limit(false).series.value, limit(true).series.value);
+    }
+}
