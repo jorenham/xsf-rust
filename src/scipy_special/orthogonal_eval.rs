@@ -1048,9 +1048,10 @@ trait Jacobi: sealed::OrthoPolyArg {
         let g = self.hyp2f1_sh(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym);
         // Unlike in xsf, retry with combined scales if either factor is nonfinite or the 2F1
         // loses precision to underflow.
+        let nonfinite = !d.is_finite() || !g.is_finite();
         if let Some(x) = self.as_f64()
-            && (!d.is_finite() || !g.is_finite() || g.norm() < DENORM_MIN / HYP2F1_ETHRESH)
-            && let Some(y) = jacobi_scaled_retry(n, a, b, x, lo)
+            && (nonfinite || g.norm() < DENORM_MIN / HYP2F1_ETHRESH)
+            && let Some(y) = jacobi_scaled_retry(n, a, b, x, lo, nonfinite)
         {
             return Self::from(y);
         }
@@ -1932,11 +1933,46 @@ fn jacobi_recurrence_region(n: f64, a: f64, b: f64, x: f64) -> bool {
         && (-n..0.0).contains(&(n + a + b + 1.0))
 }
 
-/// Recover a normal value at `x + lo` from the scaled product of DLMF 18.5.7.
-fn jacobi_scaled_retry(n: f64, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
-    if a < -n && jacobi_recurrence_region(n, a, b, x) {
-        let (y, _) = jacobi_near_int_alpha(n, a, b, ((Dd::ONE - x) - lo) * 0.5)?;
+/// The coefficient of t^n in (1 + u t)^(n + a) (1 + v t)^(n + b) (DLMF 18.5.8), if normal.
+/// Differentiate the product and clear both linear denominators to advance its coefficients.
+fn jacobi_coefficient<T: Real>(n: f64, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
+    let [one, half, a, b, x, lo] = [1.0, 0.5, a, b, x, lo].map(T::from_f64);
+    let (u, v) = ((x + one + lo) * half, (x - one + lo) * half);
+    let (mut prev, mut next, mut exponent) = (T::from_f64(0.0), one, 0);
+    for i in 0..n as u32 {
+        let k = f64::from(i);
+        let m = T::from_f64(n - k);
+        let p = (m + a) * u + (m + b) * v;
+        let q = (T::from_f64(2.0 * n + 1.0 - k) + a + b) * u * v;
+        (prev, next) = (next, (p * next + q * prev) / T::from_f64(k + 1.0));
+        let e = frexp_f64(next.to_f64()).1;
+        let scale = T::from_f64(ldexp_f64(1.0, -e));
+        (prev, next, exponent) = (prev * scale, next * scale, exponent + e);
+    }
+    let y = ldexp_f64(next.to_f64(), exponent);
+    y.is_normal().then_some(y)
+}
+
+/// Recover a normal value at `x + lo` from the scaled product of DLMF 18.5.7 or its binomial sum.
+fn jacobi_scaled_retry(
+    n: f64,
+    a: f64,
+    b: f64,
+    x: f64,
+    lo: f64,
+    coefficient_retry: bool,
+) -> Option<f64> {
+    if !(a < -n && jacobi_recurrence_region(n, a, b, x)) {
+        None
+    } else if let Some((y, _)) = jacobi_near_int_alpha(n, a, b, ((Dd::ONE - x) - lo) * 0.5) {
         y.is_normal().then_some(y)
+    } else if coefficient_retry && (n + b + 1.0) * (x + 1.0) + (n + a + 1.0) * (x - 1.0) >= 0.0 {
+        // Unlike in xsf, retry a nonfinite factor or recurrence zero by coefficient recurrence.
+        // In exact arithmetic, for k <= 2n + a + b + 1, p <= 0 and q >= 0 so the alternating
+        // coefficients add in phase.
+        let p = jacobi_coefficient::<f64>(n, a, b, x, lo)?;
+        let v = jacobi_coefficient::<Dd>(n, a, b, x, lo)?;
+        ((p - v).abs() < HYP2F1_ETHRESH * v.abs()).then_some(v)
     } else {
         None
     }
@@ -2080,7 +2116,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     // for x >= -1 (below, it can cancel, see `try_jacobi_recurrence`).
     if p == 0.0 && (p_dd.is_finite() || x < -1.0) && !agrees_with_dd(f, p_dd) {
         // Unlike in xsf, retry a recurrence zero with the checked scaled product.
-        return jacobi_scaled_retry(f64::from(n), alpha, beta, x, lo).unwrap_or(p);
+        return jacobi_scaled_retry(f64::from(n), alpha, beta, x, lo, true).unwrap_or(p);
     }
     [f, p_dd, p]
         .into_iter()
