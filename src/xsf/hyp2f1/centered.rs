@@ -102,10 +102,12 @@ pub(super) fn centered_series(
 
 #[cold]
 pub(super) fn retry_centered([a, b, c]: [f64; 3], z: C64, value: C64) -> C64 {
-    if !(a < 0.0 && b < 0.0 && c < a + b) {
+    let (lo, hi) = (a.min(b), a.max(b));
+    // Unlike in xsf, allow either sign of the balance if both means lie in (0, 1).
+    // Then k > -c puts both upper parameters past their zeros for the tail bound.
+    if !(c < lo && hi < 0.0) {
         return value;
     }
-    let (lo, hi) = (a.min(b), a.max(b));
     let orders = [(lo, hi), (hi, lo)];
     let order_count = if lo == hi { 1 } else { 2 };
     [[0.5; 2], [hi / c, lo / c], [1.0; 2]]
