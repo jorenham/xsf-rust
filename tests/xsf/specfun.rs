@@ -3560,11 +3560,21 @@ fn test_euler() {
     assert_eq!(xsf::euler::<1>(), [1.0]);
     assert_eq!(xsf::euler::<2>(), [1.0, 0.0]);
     // E_4, E_10, E_19, E_20 (mpmath `eulernum`)
-    let e = xsf::euler::<21>();
+    let e = xsf::euler::<191>();
     xsref::assert_cases(
         |n: usize| e[n],
-        5e-15,
-        &[(4, 5.0), (10, -50_521.0), (19, 0.0), (20, 370_371_188_237_525.0)],
+        0.0,
+        &[
+            (4, 5.0),
+            (10, -50_521.0),
+            (19, 0.0),
+            (20, 370_371_188_237_525.0),
+            // Arb at the finite limit and beyond.
+            (186, -3.245_547_458_389_247e306),
+            (188, f64::INFINITY),
+            (189, 0.0),
+            (190, f64::NEG_INFINITY),
+        ],
     );
 }
 
