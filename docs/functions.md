@@ -48,7 +48,7 @@ The right column lists `xsf` functions and the left links to their SciPy counter
 | [`binom`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.binom.html)                                   | `binom`                                             |
 |                                                                                                                            | `binomln`                                           |
 |                                                                                                                            | `bivariate_normal_cdf`                              |
-|                                                                                                                            | `bivariate_t_cdf`                                   |
+| [`multivariate_t.cdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.multivariate_t.html)               | `bivariate_t_cdf`                                   |
 | [`boxcox`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.boxcox.html)                                 | `boxcox`                                            |
 | [`boxcox1p`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.boxcox1p.html)                             | `boxcox1p`                                          |
 | [`btdtria`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.btdtria.html)                               | `btdtria`                                           |
@@ -439,7 +439,7 @@ The right column lists `xsf` functions and the left links to their SciPy counter
 | [`tandg`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.tandg.html)                                   | `tandg`                                             |
 | [`tklmbda`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.tklmbda.html)                               | `tukeylambdacdf`                                    |
 |                                                                                                                            | `trivariate_normal_cdf`                             |
-|                                                                                                                            | `trivariate_t_cdf`                                  |
+| [`multivariate_t.cdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.multivariate_t.html)               | `trivariate_t_cdf`                                  |
 | [`voigt_profile`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.voigt_profile.html)                   | `voigt_profile`                                     |
 | [`vonmises.cdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.vonmises.html)                           | `von_mises_cdf`                                     |
 |                                                                                                                            | `wilcoxon_cdf`                                      |
