@@ -152,6 +152,14 @@ mod sealed {
         /// `Some(x)` if `Self` is `f64`
         fn as_f64(&self) -> Option<f64>;
 
+        /// Whether a real argument lies on the open cut for a fractional degree.
+        #[inline]
+        fn on_cut(&self, n: f64, left: f64) -> bool {
+            // Check before the shift can round to the endpoint or hyp2f1 can treat a
+            // near-integer upper parameter as terminating (DLMF 15.2.3).
+            self.as_f64().is_some_and(|x| x < left) && n.fract() != 0.0
+        }
+
         /// `Some(x)` if `x` is real
         fn as_real(&self) -> Option<f64>;
 
@@ -846,6 +854,12 @@ pub trait PolyArg<N>: sealed::PointInput {
 // Legendre
 //
 
+/// Whether the second upper parameter n + a + b + 1 terminates the series (DLMF 18.5.7).
+fn jacobi_terminates(n: f64, a: f64, b: f64) -> bool {
+    // Sum just the fractions so a large integer cannot absorb a tiny n.
+    n + a + b < 0.0 && (Dd::new(n.fract()) + a.fract() + b.fract()).is_integer()
+}
+
 trait Jacobi: sealed::OrthoPolyArg {
     /// Corresponds to `xsf::detail::eval_jacobi`
     #[inline]
@@ -1080,6 +1094,10 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn eval_jacobi(self, n: f64, a: f64, b: f64) -> Self {
+        // Unlike in xsf, return NaN on the real cut unless the series terminates.
+        if self.on_cut(n, -1.0) && !jacobi_terminates(n, a, b) {
+            return Self::from(f64::NAN);
+        }
         // Unlike in xsf, try a lower-parameter Pfaff recurrence for -2 < α < -1.
         let x = self.as_f64().filter(|x| {
             -2.0 < a
@@ -1122,7 +1140,14 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         // Unlike in xsf, also for complex z on the real axis, use the real fractional degrees.
         p.filter(sealed::OrthoPolyArg::is_finite)
             .or_else(|| legendre_fractional(n, Dd::new(self.as_real()?)).map(Self::from))
-            .unwrap_or_else(|| self.hyp2f1_sh(n, n + 1.0, 1.0, 1.0, true))
+            .unwrap_or_else(|| {
+                // Unlike in xsf, return NaN on the real cut for noninteger degrees.
+                if self.on_cut(n, -1.0) {
+                    Self::from(f64::NAN)
+                } else {
+                    self.hyp2f1_sh(n, n + 1.0, 1.0, 1.0, true)
+                }
+            })
     }
 
     #[inline]
@@ -1132,11 +1157,21 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn gengegenbauer(self, n: f64, p: f64, q: f64, norm: f64) -> Self {
-        gengegenbauer_point(self, n, p, q, norm)
+        // Unlike in xsf, return NaN on the cut even at (n + p)_n = 0 (DLMF 5.2.5).
+        if self.on_cut(n, 0.0) {
+            Self::from(f64::NAN)
+        } else {
+            gengegenbauer_point(self, n, p, q, norm)
+        }
     }
 
     #[inline]
     fn shifted_jacobi<const CHECKED: bool>(self, n: f64, a: f64, b: f64) -> Self {
+        // Unlike in xsf, check the Jacobi cut before shifting the argument.
+        let on_cut = CHECKED && self.on_cut(n, 0.0);
+        if on_cut && !jacobi_terminates(n, a, b) {
+            return Self::from(f64::NAN);
+        }
         // (complex z on the real axis only for fractional degrees: integer ones keep the complex
         // path, whose near-pole checks come after the endpoint)
         let t = self
@@ -1195,7 +1230,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
                     .map_or_else(|| z.jacobi::<false>(n, a, b), Self::from);
             }
         }
-        if CHECKED {
+        if CHECKED && !on_cut {
             z.eval_jacobi(n, a, b)
         } else {
             z.jacobi::<true>(n, a, b)
@@ -1219,7 +1254,12 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         {
             return Self::from(t.eval_sh_legendre(n));
         }
-        (self * 2.0 - 1.0).eval_legendre(n)
+        // Unlike in xsf, check the real cut before shifting the argument.
+        if self.on_cut(n, 0.0) {
+            Self::from(f64::NAN)
+        } else {
+            (self * 2.0 - 1.0).eval_legendre(n)
+        }
     }
 
     #[inline]
@@ -2295,6 +2335,8 @@ impl<Z: sealed::RealPointInput> PolyArg<i32> for Z {
 /// When $n$ is a nonnegative integer the result is a polynomial of degree at most $n$.
 /// See [DLMF 18.5.7](https://dlmf.nist.gov/18.5.E7).
 ///
+/// - NaN for `f64` $z < -1$ and noninteger $n$, unless $n+\alpha+\beta+1$ is a nonpositive integer
+///
 /// # See also
 /// - [`eval_legendre`]: Evaluate Legendre polynomials, $P_n$
 /// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $_2F_1$
@@ -2323,6 +2365,8 @@ pub fn eval_jacobi<N, Z: PolyArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z::Ou
 /// When $n$ is an integer the result is a polynomial of degree $n$.
 /// See [DLMF 18.5.7](https://dlmf.nist.gov/18.5.E7).
 ///
+/// - NaN for `f64` $z < -1$ and noninteger $n$
+///
 /// # Examples
 ///
 /// ```
@@ -2350,6 +2394,8 @@ pub fn eval_legendre<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
 /// # Definition
 ///
 /// $$ P_n^{*(\alpha,\beta)}(z) = P_n^{(\alpha,\beta)}(2z - 1) $$
+///
+/// - NaN for `f64` $z < 0$ and noninteger $n$, unless $n+\alpha+\beta+1$ is a nonpositive integer
 ///
 /// # Notes
 ///
@@ -2383,6 +2429,8 @@ pub fn eval_sh_jacobi<N, Z: PolyArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z:
 /// $$
 ///
 /// See <https://mathworld.wolfram.com/JacobiPolynomial.html>, eq. 1.
+///
+/// - NaN for `f64` $z < 0$ and noninteger $n$
 ///
 /// # See also
 /// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha, \beta)}$
@@ -2495,6 +2543,8 @@ fn gengegenbauer_monic<T: Real>(n: f64, p: f64, q: f64, t: f64) -> (T, i32) {
 /// # Definition
 ///
 /// $$ P_n^*(z) = P_n(2z - 1) $$
+///
+/// - NaN for `f64` $z < 0$ and noninteger $n$
 ///
 /// # See also
 /// - [`eval_legendre`]: Evaluate Legendre polynomials, $P_n$
@@ -2716,6 +2766,14 @@ fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
 
 /// `gegenbauer` without the `eval_gegenbauer_l` dispatch for integer degrees and real x
 fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
+    // Unlike in xsf, return NaN on the cut except for integral alpha <= 0 (DLMF 18.5.9).
+    if z.on_cut(n, -1.0) {
+        return if is_nonpos_int(alpha) && alpha.is_finite() && n.is_finite() && z.is_finite() {
+            Z::ZERO
+        } else {
+            Z::from(f64::NAN)
+        };
+    }
     // Unlike in xsf, complex x with n = α = 0 gives 0, like `eval_gegenbauer_l`, instead
     // of the NaN of the Gamma ratio below (inf / inf).
     if n == 0.0 && alpha == 0.0 && !z.is_nan() {
@@ -3076,6 +3134,8 @@ fn gegenbauer_hyp2f1_origin<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -
 /// See [DLMF 18.5.9](https://dlmf.nist.gov/18.5.E9). At $\alpha = -{1 \over 2}, -{3 \over 2},
 /// \ldots$, it is the limit in $\alpha$.
 ///
+/// - NaN for `f64` $z < -1$ and noninteger $n$, but $0$ for finite $z$ and $\alpha=0, -1, \ldots$
+///
 /// # See also
 /// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha, \beta)}$
 /// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $_2F_1$
@@ -3101,6 +3161,10 @@ fn chebyshev<const SECOND: bool, const SHIFTED: bool, Z: sealed::OrthoPolyArg>(n
         && let Some(value) = z.chebyshev_fractional::<SECOND, SHIFTED>(n)
     {
         return value;
+    }
+    // Unlike in xsf, check the real cut before shifting the argument.
+    if z.on_cut(n, if SHIFTED { 0.0 } else { -1.0 }) {
+        return Z::from(f64::NAN);
     }
     let x = if SHIFTED { z * 2.0 - 1.0 } else { z };
     if SECOND {
@@ -3329,6 +3393,8 @@ fn chebyshev_batch<const SECOND: bool, B: PointBuffer>(n: i32, points: &mut B) {
 /// When $n$ is an integer the result is an orthogonal polynomial of degree $\abs n$.
 /// See [DLMF 15.9.5](https://dlmf.nist.gov/15.9.E5).
 ///
+/// - NaN for `f64` $z < -1$ and noninteger $n$
+///
 /// # See also
 /// - [`eval_chebyshev_u`]: Evaluate Chebyshev polynomials of the second kind, $U_n$
 /// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $_2F_1$
@@ -3357,6 +3423,8 @@ pub fn eval_chebyshev_t<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
 /// When $n$ is an integer the result is an orthogonal polynomial of degree $\abs n$.
 /// See [DLMF 15.9.6](https://dlmf.nist.gov/15.9.E6).
 ///
+/// - NaN for `f64` $z < -1$ and noninteger $n$
+///
 /// # See also
 /// - [`eval_chebyshev_t`]: Evaluate Chebyshev polynomials of the first kind, $T_n$
 /// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $_2F_1$
@@ -3379,6 +3447,8 @@ pub fn eval_chebyshev_u<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
 ///
 /// $$ C_n(z) = 2 T_n(z / 2) $$
 ///
+/// - NaN for `f64` $z < -2$ and noninteger $n$
+///
 /// # See also
 /// - [`eval_chebyshev_t`]: Evaluate Chebyshev polynomials of the first kind, $T_n$
 #[doc(alias = "eval_chebyc")]
@@ -3399,6 +3469,8 @@ pub fn eval_chebyshev_c<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
 /// # Definition
 ///
 /// $$ S_n(z) = U_n(z / 2) $$
+///
+/// - NaN for `f64` $z < -2$ and noninteger $n$
 ///
 /// # See also
 /// - [`eval_chebyshev_u`]: Evaluate Chebyshev polynomials of the second kind, $U_n$
@@ -3421,6 +3493,8 @@ pub fn eval_chebyshev_s<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
 ///
 /// $$ T_n^*(z) = T_n(2z - 1) $$
 ///
+/// - NaN for `f64` $z < 0$ and noninteger $n$
+///
 /// # See also
 /// - [`eval_chebyshev_t`]: Evaluate Chebyshev polynomials of the first kind, $T_n$
 #[doc(alias = "eval_sh_chebyt")]
@@ -3441,6 +3515,8 @@ pub fn eval_sh_chebyshev_t<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
 /// # Definition
 ///
 /// $$ U_n^*(z) = U_n(2z - 1) $$
+///
+/// - NaN for `f64` $z < 0$ and noninteger $n$
 ///
 /// # See also
 /// - [`eval_chebyshev_u`]: Evaluate Chebyshev polynomials of the second kind, $U_n$
