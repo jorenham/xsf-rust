@@ -61,7 +61,7 @@ pub(super) fn paired_residues(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> 
     // Charge the entire subdominant exponential for p = q (DLMF 16.11.7), but add the
     // oscillatory part for 2F3 (DLMF 16.11.8).
     let exp = if with_exp {
-        Some(pfq_exp(a, b, z, &mut [])?)
+        Some(pfq_exp(a, b, z, &mut [], &mut CosRetry::default())?)
     } else {
         None
     };
