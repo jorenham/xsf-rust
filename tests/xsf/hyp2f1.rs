@@ -306,6 +306,30 @@ fn test_hyp2f1_rounded_complement_near_pole() {
 }
 
 #[test]
+fn test_hyp2f1_pfaff_positive_terms() {
+    // Arb at the exact binary64 inputs. The last two cases cover subnormal output and
+    // the fallback when the term ratio bound needs more than the iteration budget.
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        5e-16,
+        &[
+            ((1.5, 1.5, 60.0, -30.0), [0.512_227_575_743_816_4; 2]),
+            ((1.5, 2.5, 35.0, -20.0), [0.325_733_755_023_555_34; 2]),
+            ((4.1875, 3.1875, 34.0, -38.0), [0.010_761_329_790_879_666; 2]),
+            ((1.5, 1.501, 60.0, -30.0), [0.512_028_462_409_791_9; 2]),
+            ((20.0, 21.0, 20.5, -3.0), [4.706_292_050_402_395e-13; 2]),
+            ((5e-324, 0.001, 2.0, -20.0), [1.0; 2]),
+            ((75.0, 76.0, 10_000.0, -60.0), [1.517_394_065_143_709_6e-11; 2]),
+            ((310.0, 311.0, 310.5, -10.0), [5e-324; 2]),
+            ((310.0, 311.0, 310.5, -20.0), [0.0; 2]),
+        ],
+    );
+    // The DD numerator overflows, so the recurrence supplies the result.
+    let input = (500.0, 500.0, 10_000.0, -9.0);
+    xsref::assert_close(hyp2f1(input), 2.167_919_439_982_201_2e-72, 2e-14, input);
+}
+
+#[test]
 fn test_hyp2f1_pfaff_negative_uppers() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
