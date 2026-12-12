@@ -478,14 +478,14 @@
 //! | [`bernoulli`]   | Bernoulli numbers $B_0,\dotsc,B_{N-1}$                       |
 //! | [`binom`]       | Binomial coefficient $\binom{n}{k}$ for real input           |
 //! | [`binomln`]     | Logarithm of the absolute binomial coefficient               |
-//! | [`clausen`]     | Clausen function $\mathrm{Cl}_n(x)$                          |
+//! | [`clausen`]     | Clausen function $\Cl_n(x)$                                  |
 //! | [`diric`]       | Periodic sinc function, also called the Dirichlet kernel     |
 //! | [`euler`]       | Euler numbers $E_0,\dotsc,E_{N-1}$                           |
 //! | [`sici`]        | Sine and cosine integrals $\Si(z)$ and $\Ci(z)$              |
 //! | [`shichi`]      | Hyperbolic sine and cosine integrals $\Shi(z)$ and $\Chi(z)$ |
 //! | [`softmax`]     | Softmax function                                             |
 //! | [`log_softmax`] | Logarithm of the softmax function                            |
-//! | [`polylog`]     | Polylogarithm $\mathrm{Li}_s(z)$                             |
+//! | [`polylog`]     | Polylogarithm $\Li_s(z)$                                     |
 //! | [`spence`]      | Spence's function, also known as the dilogarithm             |
 //! | [`softplus`]    | $\ln(1 + e^x)$                                               |
 //! | [`log1mexp`]    | $\ln(1 - e^x)$                                               |

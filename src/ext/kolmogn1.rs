@@ -11,7 +11,7 @@ mod tail;
 ///
 /// # Definition
 ///
-/// $$ P(D_n \le x), \qquad D_n = \sup_t \left|\hat F_n(t) - F(t)\right| $$
+/// $$ P(D_n \le x), \qquad D_n = \sup_t \abs{\hat F_n(t) - F(t)} $$
 ///
 /// where $\hat F_n$ is the empirical CDF of $n$ draws from a continuous CDF $F$ [^SL].
 ///
@@ -35,7 +35,7 @@ pub fn kolmogn1(n: i32, x: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// $$ P(D_n > x), \qquad D_n = \sup_t \left|\hat F_n(t) - F(t)\right| $$
+/// $$ P(D_n > x), \qquad D_n = \sup_t \abs{\hat F_n(t) - F(t)} $$
 ///
 /// where $\hat F_n$ is the empirical CDF of $n$ draws from a continuous CDF $F$ [^SL].
 ///

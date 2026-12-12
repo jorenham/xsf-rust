@@ -46,7 +46,7 @@ const LOG_HALF_ULP_BELOW_ONE: f64 = -(f64::MANTISSA_DIGITS as f64 + 1.0) * LN_2;
 ///
 /// # Definition
 ///
-/// $$ P(D_{m,n} \le x), \qquad D_{m,n} = \sup_t \left|\hat F_m(t) - \hat G_n(t)\right| $$
+/// $$ P(D_{m,n} \le x), \qquad D_{m,n} = \sup_t \abs{\hat F_m(t) - \hat G_n(t)} $$
 ///
 /// where the empirical CDFs use $m$ and $n$ independent draws from one continuous law [^Hodges].
 ///
@@ -71,7 +71,7 @@ pub fn kolmogn2(m: i32, n: i32, x: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// $$ P(D_{m,n} > x), \qquad D_{m,n} = \sup_t \left|\hat F_m(t) - \hat G_n(t)\right| $$
+/// $$ P(D_{m,n} > x), \qquad D_{m,n} = \sup_t \abs{\hat F_m(t) - \hat G_n(t)} $$
 ///
 /// where the empirical CDFs use $m$ and $n$ independent draws from one continuous law [^Hodges].
 ///

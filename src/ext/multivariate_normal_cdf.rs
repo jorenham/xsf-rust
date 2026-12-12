@@ -80,7 +80,7 @@ const STANDARD_ERROR_MULTIPLIER: f64 = 3.0;
 /// $$
 /// P(\mathrm{lower} \le X \le \mathrm{upper})
 /// = \int_{[\mathrm{lower},\,\mathrm{upper}]}
-/// \frac{\exp(-x^\mathsf{T}\Sigma^{-1}x/2)}{(2\pi)^{n/2}\sqrt{\det\Sigma}}\,\mathrm{d}x
+/// \frac{\exp(-x^\mathsf{T}\Sigma^{-1}x/2)}{(2\pi)^{n/2}\sqrt{\det\Sigma}}\dd x
 /// $$
 ///
 /// where $X$ is an $n$-dimensional centered normal vector with covariance $\Sigma$ [^Genz].
