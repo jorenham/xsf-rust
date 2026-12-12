@@ -61,7 +61,7 @@ pub(super) fn paired_residues(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> 
     // Charge the entire subdominant exponential for p = q (DLMF 16.11.7), but add the
     // oscillatory part for 2F3 (DLMF 16.11.8).
     let exp = if with_exp {
-        Some(pfq_exp(a, b, z, &mut [], &mut CosRetry::default())?)
+        Some(pfq_exp(a, b, z, &mut [], false)?)
     } else {
         None
     };
@@ -916,16 +916,6 @@ fn cos_sin_pi_div(k: usize) -> (Dd, Dd) {
     }
 }
 
-/// Class sums and the single possible algebraic term of 0F2 or 1F3.
-#[derive(Default)]
-pub(super) struct CosRetry {
-    classes: Option<Vec<ExpClass>>,
-    alg: Option<Scaled>,
-}
-
-/// A residue class and its lookahead term.
-type ExpClass = (AsymptoticSum<Dd>, Option<(Dd, f64)>);
-
 /// The sum of the two exponential parts of `pfq_exp` for `z < 0` and `p < q`, which have
 /// `x e^(+-pi i / kappa)` as `x` (DLMF 16.11.8, 16.11.9), relative to
 /// `e^(x cos(pi / kappa))`:
@@ -935,18 +925,19 @@ type ExpClass = (AsymptoticSum<Dd>, Option<(Dd, f64)>);
 /// theta = x sin(pi / kappa) + pi nu / kappa
 /// ```
 ///
-/// with its absolute error, and `cos(pi / kappa)`, where `terms` builds the `t_k = c_k x^-k`
-/// when no class sums are cached, and `root` is `|z|^(1 / kappa)`.
-fn pfq_exp_cos<I: Iterator<Item = (Dd, f64)>>(
-    terms: impl FnOnce() -> I,
+/// with its absolute error, and `cos(pi / kappa)`, where `terms` are the `t_k = c_k x^-k`,
+/// `root` is `|z|^(1 / kappa)`, and `dd` selects double-double cosine weights.
+fn pfq_exp_cos(
+    terms: impl Iterator<Item = (Dd, f64)>,
     settled: f64,
     kappa: usize,
     root: Dd,
     nu: Dd,
     nu_err: f64,
     x_rel: f64,
-    retry: &mut CosRetry,
+    dd: bool,
 ) -> ((f64, f64), Dd) {
+    let mut terms = terms.fuse();
     let kf = kappa as f64;
     let x = kf * root.hi;
     let (cos, sin) = cos_sin_pi_div(kappa);
@@ -955,35 +946,30 @@ fn pfq_exp_cos<I: Iterator<Item = (Dd, f64)>>(
     let t = turns - 2.0 * (0.5 * turns.hi).round();
     let dtheta =
         4.0 * EPSILON_SQ * (x + PI * nu.hi.abs()) + (x * sin.hi).abs() * x_rel + PI * nu_err / kf;
-    let dd = retry.classes.is_some();
-    let classes = retry.classes.get_or_insert_with(|| {
-        let mut terms = terms().fuse();
-        // single pass over `terms`: each residue class `k = r mod kappa` tracks its own
-        // `AsymptoticSum` state in double-double, with a `kappa`-term lookahead window
-        let state = AsymptoticSum::<Dd>::new(settled / kf, x / kf, Dd::EPSILON);
-        let mut classes: Vec<_> = (0..kappa).map(|_| (state, terms.next())).collect();
-        for j in 0..PFQ_MAXITER {
-            let (nf, sign) = (f64::from(j), if j % 2 == 0 { 1.0 } else { -1.0 });
-            let mut active = false;
-            for (cls, slot) in &mut classes {
-                let raw = core::mem::replace(slot, terms.next());
-                if !cls.done {
-                    if let Some(term @ (v, v_err)) = raw {
-                        let next = slot.map_or(0.0, Term::bound);
-                        active |= cls
-                            .step(nf, v * sign, term.bound(), v_err, next, |_| 0.0)
-                            .is_continue();
-                    } else {
-                        cls.done = true;
-                    }
+    // single pass over `terms`: each residue class `k = r mod kappa` tracks its own
+    // `AsymptoticSum` state in double-double, with a `kappa`-term lookahead window
+    let state = AsymptoticSum::<Dd>::new(settled / kf, x / kf, Dd::EPSILON);
+    let mut classes: Vec<_> = (0..kappa).map(|_| (state, terms.next())).collect();
+    for j in 0..PFQ_MAXITER {
+        let (nf, sign) = (f64::from(j), if j % 2 == 0 { 1.0 } else { -1.0 });
+        let mut active = false;
+        for (cls, slot) in &mut classes {
+            let raw = core::mem::replace(slot, terms.next());
+            if !cls.done {
+                if let Some(term @ (v, v_err)) = raw {
+                    let next = slot.map_or(0.0, Term::bound);
+                    active |= cls
+                        .step(nf, v * sign, term.bound(), v_err, next, |_| 0.0)
+                        .is_continue();
+                } else {
+                    cls.done = true;
                 }
             }
-            if !active {
-                break;
-            }
         }
-        classes
-    });
+        if !active {
+            break;
+        }
+    }
     let (cos0, sin0) = if kappa == 2 {
         (cospi(t.hi), sinpi(t.hi))
     } else {
@@ -1038,13 +1024,7 @@ fn pfq_exp_cos<I: Iterator<Item = (Dd, f64)>>(
 /// with `kappa = q - p + 1` and `x = kappa z^(1 / kappa)`, which is real for `z > 0` or
 /// `p = q`. Otherwise, it is the sum of the two parts with
 /// `x = kappa |z|^(1 / kappa) e^(+-pi i / kappa)`.
-fn pfq_exp(
-    a: &[f64],
-    b: &[f64],
-    z: f64,
-    cache: LogGammaCache<'_>,
-    retry: &mut CosRetry,
-) -> Option<Scaled> {
+fn pfq_exp(a: &[f64], b: &[f64], z: f64, cache: LogGammaCache<'_>, dd: bool) -> Option<Scaled> {
     let kappa = b.len() + 1 - a.len();
     let x_rel = pfq_exp_x_rel(kappa);
     if !x_rel.is_finite() {
@@ -1061,16 +1041,16 @@ fn pfq_exp(
     // (the factors of the last coefficient are negative from here on)
     let beta = b.iter().fold(0.0_f64, |m, bj| m.max(kf * (bj - 1.0)));
     let settled = (nu.hi + b.len() as f64 + beta).max(0.0);
-    let terms = || pfq_exp_terms(a, b, nu, nu_err, x_dd, x_rel);
+    let terms = pfq_exp_terms(a, b, nu, nu_err, x_dd, x_rel);
     let (series, growth) = if real {
-        let (sum, err) = asymptotic_sum_tol(terms(), settled, x, f64::EPSILON, |_| 0.0);
+        let (sum, err) = asymptotic_sum_tol(terms, settled, x, f64::EPSILON, |_| 0.0);
         // the other exponentials of DLMF 16.11.8 and 16.11.9, with x e^(±2 π i / κ),
         // relative to this one
         let next = 2.0 * (x * (cospi(2.0 / kf) - 1.0)).exp();
         let others = if kappa == 1 { 0.0 } else { next };
         ((sum.hi, err + (others + f64::EPSILON) * sum.hi.abs()), Dd::ONE)
     } else {
-        pfq_exp_cos(terms, settled, kappa, root, nu, nu_err, x_rel, retry)
+        pfq_exp_cos(terms, settled, kappa, root, nu, nu_err, x_rel, dd)
     };
     // (2 π)^((1 - κ) / 2) κ^(-1/2) |z|^(ν / κ) e^x
     let ln_power = nu / kf * ln_dd(z.abs()) - ln_dd(kf) * 0.5;
@@ -1092,7 +1072,6 @@ pub(super) fn pfq_asymptotic(
     b: &[f64],
     z: f64,
     exp_cache: Option<&OnceCell<Option<Scaled>>>,
-    retry: &mut CosRetry,
 ) -> Option<Estimate> {
     let kappa = b.len() + 1 - a.len();
     // A 2F2 evaluation reuses the same Gamma arguments across the algebraic and exponential terms.
@@ -1105,8 +1084,7 @@ pub(super) fn pfq_asymptotic(
     };
     let mode = if z > 0.0 { Alg::Sizes } else { Alg::Value };
     let alg = pfq_alg_with_cache(a, b, z, mode, cache)?;
-    retry.alg = alg.first().copied();
-    let mut exponential = || pfq_exp(a, b, z, cache, retry);
+    let mut exponential = || pfq_exp(a, b, z, cache, false);
     let exp = match exp_cache {
         Some(cell) => *cell.get_or_init(exponential),
         None => exponential(),
@@ -1161,16 +1139,16 @@ pub(super) fn hyp1f2_asymptotic_dd(
         return None;
     }
     let alg = pfq_alg(&[a], b, z, Alg::Dd)?.into_iter().next()?;
-    let exp = (*exp.get_or_init(|| pfq_exp(&[a], b, z, &mut [], &mut CosRetry::default())))?;
+    let exp = (*exp.get_or_init(|| pfq_exp(&[a], b, z, &mut [], false)))?;
     Estimate::scaled_certain(add_exp_dd([alg, exp])?)
 }
 
-/// Reuse the three class sums for 0F2 and 1F3 with double-double cosine weights.
+/// Retry 0F2 and 1F3 with double-double cosine weights.
 #[cold]
-pub(super) fn retry_cos(a: &[f64], b: &[f64], z: f64, retry: &mut CosRetry) -> Option<Estimate> {
-    retry.classes.as_ref()?;
-    let exp = pfq_exp(a, b, z, &mut [], retry)?;
-    Estimate::scaled_certain(add_exp_dd(retry.alg.into_iter().chain([exp]))?)
+pub(super) fn retry_cos(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    let alg = pfq_alg(a, b, z, Alg::Value)?;
+    let exp = pfq_exp(a, b, z, &mut [], true)?;
+    Estimate::scaled_certain(add_exp_dd(alg.into_iter().chain([exp]))?)
 }
 
 /// pFq for `p = q` and `z < 0` by the algebraic part of `pfq_asymptotic` in double-double, where
@@ -1180,7 +1158,7 @@ pub(super) fn pfq_asymptotic_dd(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
         return None;
     }
     let alg = pfq_alg_dd(a, b, z)?;
-    Some(Estimate::scaled(alg, Some(pfq_exp(a, b, z, &mut [], &mut CosRetry::default())?)))
+    Some(Estimate::scaled(alg, Some(pfq_exp(a, b, z, &mut [], false)?)))
 }
 
 #[cfg(test)]
@@ -1233,9 +1211,7 @@ mod tests {
         // expansion is accurate or `None` (Arb reference)
         let c = 1.0 + pow2(-10);
         let (b, z) = ([c, c, 11.25], 21.25);
-        let accurate = |a: &[f64; 3]| {
-            pfq_asymptotic(a, &b, z, None, &mut CosRetry::default()).and_then(Estimate::accurate)
-        };
+        let accurate = |a: &[f64; 3]| pfq_asymptotic(a, &b, z, None).and_then(Estimate::accurate);
         assert_eq!(accurate(&[1.0, 1.0, 10.5]), None);
         let near = accurate(&[1.0, 1.0 + pow2(-20), 10.5]);
         let expected = 739_413_030.005_544_4;
@@ -1254,14 +1230,8 @@ mod tests {
         // changes much with a_i: accurate or `None` (Arb reference)
         let t = -pow2(-40);
         let (root, root_2) = (f64::EPSILON.sqrt(), (2.0 * f64::EPSILON).sqrt());
-        let y = pfq_asymptotic(
-            &[t; 3],
-            &[t - 1.0, t + root, t + root_2],
-            30.0,
-            None,
-            &mut CosRetry::default(),
-        )
-        .and_then(Estimate::accurate);
+        let y = pfq_asymptotic(&[t; 3], &[t - 1.0, t + root, t + root_2], 30.0, None)
+            .and_then(Estimate::accurate);
         let expected = -816_436.169_307_593_7_f64;
         assert!(y.is_none_or(|y| (y - expected).abs() <= 1e-13 * expected.abs()));
     }
@@ -1352,18 +1322,6 @@ mod tests {
 
     #[test]
     fn test_pfq_exp_cos_single_pass() {
-        /// Sum synthetic terms with no settling delay or retry.
-        fn cos_sum(
-            terms: impl Iterator<Item = (Dd, f64)>,
-            kappa: usize,
-            root: Dd,
-            nu: Dd,
-            nu_err: f64,
-            x_rel: f64,
-        ) -> ((f64, f64), Dd) {
-            pfq_exp_cos(|| terms, 0.0, kappa, root, nu, nu_err, x_rel, &mut CosRetry::default())
-        }
-
         // kappa = 2: class 0 has a zero followed by a nonzero `k + kappa` lookahead term,
         // while class 1 decays and stops independently; nu = 0 gives phase theta = 200 rad
         // and cos(pi / 2) = 0; verify the underlying iterator is never polled past its first None
@@ -1377,15 +1335,16 @@ mod tests {
             }
             next
         });
+        let terms = seq.map(|v| (Dd::new(v), 0.0));
         let ((sum, err), cos) =
-            cos_sum(seq.map(|v| (Dd::new(v), 0.0)), 2, Dd::new(100.0), Dd::ZERO, 0.0, 0.0);
+            pfq_exp_cos(terms, 0.0, 2, Dd::new(100.0), Dd::ZERO, 0.0, 0.0, false);
         assert_eq!(cos, Dd::ZERO);
         // class 0 exact alternating sum is 1.0 - 0.0 + 0.25 = 1.25; must not stop at the 0.0
         let expected = 2.0 * 1.25 * 200.0_f64.cos() + 2.0 * 0.5 * 200.0_f64.sin();
         assert!((sum - expected).abs() <= err && err <= 1e-10, "{sum} vs {expected} (err {err})");
         // both classes run out of terms before converging
         let terms = [1.0, 1.0, 0.5, 0.5].into_iter().map(|v| (Dd::new(v), 0.0));
-        let ((sum, err), _) = cos_sum(terms, 2, Dd::new(100.0), Dd::ZERO, 0.0, 0.0);
+        let ((sum, err), _) = pfq_exp_cos(terms, 0.0, 2, Dd::new(100.0), Dd::ZERO, 0.0, 0.0, false);
         let expected = 200.0_f64.cos() + 200.0_f64.sin();
         assert!(
             (sum - expected).abs() <= err && err.is_finite(),
@@ -1398,13 +1357,15 @@ mod tests {
         let lo = base.lo;
         assert!(lo.abs() > 1e-18);
         let nu_int = Dd::new(2.0 * (64.0 - base.hi));
-        let ((sum_int, err_int), _) = cos_sum(
+        let ((sum_int, err_int), _) = pfq_exp_cos(
             [0.0, 1.0, 0.0, 0.0].into_iter().map(|v| (Dd::new(v), 0.0)),
+            0.0,
             2,
             root,
             nu_int,
             0.0,
             0.0,
+            false,
         );
         let exp_int = 2.0 * PI * lo;
         assert!(
@@ -1412,13 +1373,15 @@ mod tests {
             "{sum_int} vs {exp_int} (err {err_int})"
         );
         let nu_half = Dd::new(2.0 * (64.5 - base.hi));
-        let ((sum_half, err_half), _) = cos_sum(
+        let ((sum_half, err_half), _) = pfq_exp_cos(
             [1.0, 0.0, 0.0, 0.0].into_iter().map(|v| (Dd::new(v), 0.0)),
+            0.0,
             2,
             root,
             nu_half,
             0.0,
             0.0,
+            false,
         );
         let exp_half = -2.0 * PI * lo;
         assert!(
@@ -1453,7 +1416,7 @@ mod tests {
             |_| 0.0,
         );
         assert!(err_unc >= 1.0, "{err_unc}");
-        let ((_, err_cos_unc), _) = cos_sum(
+        let ((_, err_cos_unc), _) = pfq_exp_cos(
             [
                 (Dd::ONE, 0.0),
                 (Dd::ZERO, 0.0),
@@ -1465,24 +1428,28 @@ mod tests {
                 (Dd::ZERO, 0.0),
             ]
             .into_iter(),
+            0.0,
             2,
             root,
             nu_int,
             0.0,
             0.0,
+            false,
         );
         assert!(err_cos_unc >= 1.0, "{err_cos_unc}");
         // `x_rel` propagates into `pfq_exp_cos` phase error budget for kappa = 3
         let root_276 = root_dd(pow2(276), 3);
-        let ((_, err_phase), _) = cos_sum(
+        let ((_, err_phase), _) = pfq_exp_cos(
             [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
                 .into_iter()
                 .map(|v| (Dd::new(v), 0.0)),
+            0.0,
             3,
             root_276,
             Dd::new(-2.0),
             0.0,
             1e-29,
+            false,
         );
         // 2 * |x * sin(π / 3)| * 1e-29 ~ 0.257
         assert!(err_phase >= 0.25, "{err_phase}");
@@ -1492,7 +1459,8 @@ mod tests {
         let nu_quad = (Dd::new(5.0 / 6.0) - root * 3.0 * sin3 * (FRAC_2_PI_DD * 0.5)) * 3.0;
         let mut quad_terms = [(Dd::ZERO, 0.0); 9];
         quad_terms[1] = (Dd::ZERO, 1.0);
-        let ((_, err_quad), _) = cos_sum(quad_terms.into_iter(), 3, root, nu_quad, 1e-6, 0.0);
+        let ((_, err_quad), _) =
+            pfq_exp_cos(quad_terms.into_iter(), 0.0, 3, root, nu_quad, 1e-6, 0.0, false);
         // 2 * s_err (>= 1) * (PI * 1e-6 / 3) ~ 2.09e-6
         assert!(err_quad >= 2e-6, "{err_quad:e}");
         // pre-cancellation rounding in `nu - k + g_i` (DLMF 13.7.1: 1F1(2^-60; 2^60; 2^60))
