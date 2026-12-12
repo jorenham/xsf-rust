@@ -13,7 +13,8 @@ use super::{
     SeriesReal, add_exp, add_exp_dd, dd_hi_up, first_zero, first_zero_dd, is_normal, is_pole,
     ldexp_i64, ln_dd, positive_from, recip_up, root_dd, skip, sort_descending_dd, sum_dd,
 };
-use crate::utils::{EPSILON_SQ, is_nonpos_int, neg_one_pow};
+use crate::ext::hyp2f1_recur::{exp_rounded_times, sum_exp_in};
+use crate::utils::{EPSILON_SQ, is_nonpos_int, neg_if_odd, neg_one_pow};
 use crate::xsf::Real;
 use crate::xsf::cephes::dd_real::{FRAC_2_PI_DD, LN_SQRT_2PI_DD, frexp_f64};
 use crate::xsf::{cospi, sinpi};
@@ -37,7 +38,17 @@ pub(super) fn continuation_classes(a: &[f64], b: &[f64], z: f64) -> Option<Estim
     (1..a.len())
         .any(|j| singleton(a, j) != first)
         .then_some(())?;
-    normal_estimate(add_exp_dd(pfq_alg(a, b, z, Alg::DdClasses)?)?)
+    pfq_alg(a, b, z, Alg::DdClasses)
+        .and_then(add_exp_dd)
+        .and_then(normal_estimate)
+        .or_better(|| {
+            // Round once after restoring the scale of the double-double sum.
+            let (m, l, err) = sum_exp_in(pfq_alg(a, b, z, Alg::Paired)?, Dd::exp, Dd::EPSILON)?;
+            (m.is_finite() && m.hi != 0.0).then_some(())?;
+            let y = exp_rounded_times(l, m);
+            y.is_normal()
+                .then(|| Estimate::new(y, err / m.hi.abs() + f64::EPSILON))
+        })
 }
 
 /// The analytic continuation to `z < -1` (DLMF 16.8.8) and an estimate of its relative error
@@ -277,7 +288,7 @@ fn convergent_sum<T: Term>(
                 ControlFlow::Break((next, f64::INFINITY))
             } else {
                 let bound = term.bound();
-                let term_gen = n * step_roundings * eps * bound;
+                let term_gen = n * step_roundings * eps * bound + term.error();
                 let abs_sum = abs_sum + bound;
                 let gen_err = gen_err + term_gen;
                 // geometric bound on the remaining terms for a bound `rho` on their ratios,
@@ -605,31 +616,39 @@ fn pfq_class_term(
     let mut scratch = BoundScratch::new(up.len(), low.len());
     let bound =
         |n| scratch.ratio_bound(&up, &low, recip_up(z), n) * Residues::growth_bound(&up, &low, n);
-    let (sum, err) = if mode == Alg::Dd {
+    let factors = up.len() + low.len();
+    let (sum, err) = if mode == Alg::Paired {
+        let series = residues.paired(a, b, z)?;
+        // Shift, scale, reciprocal and weight update per factor, then division by z.
+        let rounds = (4 * factors + 1) as f64;
+        let (sum, err) = convergent_sum(series, settled, Dd::EPSILON, rounds, 0.0, bound);
+        (sum / Residues::SCALE, err / Residues::SCALE)
+    } else if mode == Alg::DdClasses {
         // Half an eps each for forming and multiplying or dividing by each factor, rounding
         // 1 / z, scaling by it and multiplying by the weight.
-        let rounds = (up.len() + low.len() + 2) as f64;
+        let rounds = (factors + 2) as f64;
         let mut weight_err = 0.0;
         let series = residues.with_weight_error(&mut weight_err);
         let (sum, err) = pfq_alg_sum(series, settled, 0, z, rounds, 0.0, bound);
-        (sum, err + weight_err)
+        (Dd::new(sum), err + weight_err)
     } else {
         let series = residues.map(|(t, size)| (if sizes { size } else { t }, size));
         let kappa = (b.len() + 1).saturating_sub(a.len());
-        pfq_alg_sum(series, settled, kappa, z, 0.0, 0.0, bound)
+        let (sum, err) = pfq_alg_sum(series, settled, kappa, z, 0.0, 0.0, bound);
+        (Dd::new(sum), err)
     };
-    if (sum, err) != (0.0, 0.0) {
+    if (sum, err) != (Dd::ZERO, 0.0) {
         let bs = b.iter().copied().map(Dd::new);
         let args = bs.clone().map(|bj| bj - am);
         let poles = args.clone().filter(is_pole);
-        let sign = neg_one_pow(poles.clone().filter(|g| g.hi % 2.0 != 0.0).count());
+        let odd = poles.clone().filter(|g| g.hi % 2.0 != 0.0).count();
         // (Γ(a_i - a_m) has the residue 1 for a_i = a_m)
         let num = bs
             .chain(diffs.filter(|d| d.hi != 0.0))
             .chain(poles.map(|g| -g + 1.0));
         let den = others.chain(args.filter(|g| !is_pole(g)));
         let l = -ln_dd(z.abs()) * am;
-        gamma_alg_term(num, den, (Dd::new(sign * sum), err), l, mode, terms, cache)?;
+        gamma_alg_term(num, den, (neg_if_odd(odd, sum), err), l, mode, terms, cache)?;
     }
     Some(())
 }
@@ -645,6 +664,8 @@ pub(super) enum Alg {
     Dd,
     /// Double-double Gamma products also for classes with integer differences
     DdClasses,
+    /// Double-double Gamma products and residues for pairs
+    Paired,
 }
 
 /// The non-vanishing terms of the algebraic part of the asymptotic expansion of pFq for `p <= q`
@@ -677,7 +698,7 @@ fn pfq_alg_with_cache(
     cache: LogGammaCache<'_>,
 ) -> Option<Vec<Scaled>> {
     let (mode, class_mode) = match mode {
-        Alg::DdClasses => (Alg::Dd, Alg::Dd),
+        Alg::DdClasses | Alg::Paired => (Alg::Dd, mode),
         Alg::Dd => (Alg::Dd, Alg::Value),
         _ => (mode, mode),
     };

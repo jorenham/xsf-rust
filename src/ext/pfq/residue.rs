@@ -20,7 +20,9 @@
 use core::f64::consts::PI;
 use core::iter::{from_fn, once, repeat, zip};
 
-use super::Dd;
+use super::asymptotic::Term;
+use super::gamma::digamma_regular;
+use super::{Dd, SeriesReal, is_normal, ln_dd};
 use crate::utils::neg_one_pow;
 use crate::xsf::cephes::psi;
 use crate::zeta;
@@ -87,6 +89,23 @@ pub(super) fn series_params(a: &[f64], b: &[f64], m: usize) -> [Vec<Dd>; 2] {
         .collect();
     let low = a.iter().map(|&ai| (am - ai) + 1.0).collect();
     [up, low]
+}
+
+/// A residue, the majorant for the geometric tail and the seed's absolute error contribution.
+impl Term for (Dd, f64, f64) {
+    type Value = Dd;
+
+    fn value(self) -> Dd {
+        self.0
+    }
+
+    fn bound(self) -> f64 {
+        self.1
+    }
+
+    fn error(self) -> f64 {
+        self.2
+    }
 }
 
 /// The residues of the class of `a_m` at `s = -a_m - n` for `n = 0, 1, ...`, without the factor
@@ -158,6 +177,63 @@ impl Residues {
             order,
             u,
         }
+    }
+
+    /// Let paired weights decay to the binary64 normal floor before reaching the double-double
+    /// cutoff.
+    pub(super) const SCALE: f64 = Dd::MIN_POSITIVE / f64::MIN_POSITIVE;
+
+    /// Simple and double residues of a pair in DLMF 16.8.8, with the linear coefficient of
+    /// `u` given by the logarithmic derivative of the regular factors in DLMF 16.5.1.
+    pub(super) fn paired(
+        self,
+        a: &[f64],
+        b: &[f64],
+        z: f64,
+    ) -> Option<impl Iterator<Item = (Dd, f64, f64)>> {
+        (self.u[0].len() == 2).then_some(())?;
+        let am = self.up[0];
+        let mut u = ln_dd(-z);
+        let mut size = 1.0 + u.abs_up();
+        let mut err = Dd::EPSILON * size;
+        let gammas = once((am, -1.0))
+            .chain(a.iter().map(|&x| (x - am, 1.0)))
+            .chain(b.iter().map(|&x| (x - am, -1.0)));
+        for (x, sign) in gammas {
+            let (v, e) = digamma_regular(x)?;
+            u = u + sign * v;
+            size = (size + v.abs_up() + e).next_up();
+            err += e + Dd::EPSILON * size;
+        }
+        let (mut t, mut order) = (Dd::new(Self::SCALE), self.order);
+        Some((0_u32..).map(f64::from).map_while(move |n| {
+            is_normal(t).then_some(())?;
+            let value = match order {
+                2 => t * u,
+                1 => t,
+                _ => Dd::ZERO,
+            };
+            // The majorant includes 1 even when the weight vanishes. It grows by at most
+            // growth_bound per step, independently of cancellation in u.
+            let scale = t.abs_up();
+            let bound = (scale * size).next_up();
+            let item = (value, bound, scale * err + Dd::EPSILON * bound);
+            let factors = zip(&self.up, repeat(1)).chain(zip(&self.low, repeat(-1)));
+            for (&param, power) in factors {
+                let x = param + n;
+                if x == 0.0 {
+                    (t, order) = (-t, order - power);
+                } else {
+                    t = if power > 0 { t * x } else { t / x };
+                    is_normal(t).then_some(())?;
+                    let r = f64::from(power) / x;
+                    u = u - r;
+                    size = (size + r.abs_up()).next_up();
+                }
+            }
+            t = t / z;
+            Some(item)
+        }))
     }
 
     /// Accumulate absolute weight errors and include them in the geometric tail bound.

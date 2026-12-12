@@ -1205,6 +1205,18 @@ pub(crate) fn add_exp_in<T: Real>(
     exp: impl Fn(Dd) -> T,
     eps: f64,
 ) -> Option<Scaled> {
+    let (m, lmax, err_abs) = sum_exp_in(terms, exp, eps)?;
+    // (and 1 eps for the sum, as an `f64`)
+    let m = m.to_f64();
+    Some(Scaled::new(m, 0, err_abs / m.abs() + MACHEP)?.with_l(lmax))
+}
+
+/// Mantissa, log scale and absolute mantissa error before rounding the sum to binary64.
+pub(super) fn sum_exp_in<T: Real>(
+    terms: impl IntoIterator<Item = Scaled, IntoIter: Clone>,
+    exp: impl Fn(Dd) -> T,
+    eps: f64,
+) -> Option<(T, Dd, f64)> {
     // normalize each value and error independently into `l` so neither a subnormal value nor a
     // tiny value with a large relative error can underflow and discard its uncertainty
     let terms = terms.into_iter().map(|y| {
@@ -1261,9 +1273,7 @@ pub(crate) fn add_exp_in<T: Real>(
             };
             (m + t, err_abs + err)
         });
-    // (and 1 eps for the sum, as an `f64`)
-    let m = m.to_f64();
-    Some(Scaled::new(m, 0, err_abs / m.abs() + MACHEP)?.with_l(lmax))
+    Some((m, lmax, err_abs))
 }
 
 /// `hyp2f1_recip` if `m = b - a = n + eps >= 0` is within `HYP2F1_RECUR_NEAR_INT` of an integer

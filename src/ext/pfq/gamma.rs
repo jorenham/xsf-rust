@@ -48,6 +48,34 @@ fn ln_gamma_stirling(g: Dd) -> (Dd, f64, f64) {
     (v, 1.0, STIRLING_DD_REST + Dd::EPSILON * v.hi.abs())
 }
 
+/// Digamma with the singular term omitted at a pole, and its absolute error.
+pub(super) fn digamma_regular(g: Dd) -> Option<(Dd, f64)> {
+    (g.hi > PFQ_GAMMA_DD_MIN).then_some(())?;
+    let n = ((PFQ_GAMMA_MAX - g.hi).floor() + 1.0).max(0.0);
+    let x = g + n;
+    // DLMF 5.11.2 and 5.11(ii): multiply the log-Gamma term k by -(2k - 1) / x.
+    let w = Dd::ONE / (x * x);
+    let terms = STIRLING_DD.len();
+    let coeffs = (1..=terms).rev().zip(&STIRLING_DD);
+    let corr = coeffs.fold(Dd::ZERO, |s, (k, &c)| s * w + c * (2 * k - 1) as f64);
+    let mut v = ln_dd(x) - 0.5 / x - w * corr;
+    let mut size = 1.0 + v.abs_up();
+    // DLMF 5.5.2: a zero denominator contributes only the singular term.
+    for k in 0..n as u32 {
+        let d = g + f64::from(k);
+        if d != 0.0 {
+            let r = Dd::ONE / d;
+            v = v - r;
+            size += r.abs_up();
+        }
+    }
+    // Three operations per shift and Horner step, plus x, w, log and the final combination.
+    let rounds = 3.0 * (n + terms as f64) + 8.0;
+    let rest = (2 * terms + 1) as f64 * STIRLING_DD_REST / PFQ_GAMMA_MAX;
+    size.is_finite()
+        .then_some((v, rest + rounds * Dd::EPSILON * size))
+}
+
 /// `y` times `v`, with the low part of the mantissa in the logarithm
 fn mul_dd(mut y: Scaled, v: Dd) -> Scaled {
     let p = v * y.m;
@@ -211,7 +239,7 @@ pub(super) fn gamma_alg_term(
     terms: &mut Vec<Scaled>,
     cache: LogGammaCache<'_>,
 ) -> Option<()> {
-    let dd = mode == Alg::Dd;
+    let dd = matches!(mode, Alg::Dd | Alg::DdClasses | Alg::Paired);
     let sizes = mode == Alg::Sizes;
     err.is_finite().then_some(())?;
     let rel = err / sum.hi.abs();
