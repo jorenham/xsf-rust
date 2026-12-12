@@ -3313,6 +3313,9 @@ fn test_eval_jacobi_alpha_lt_minus_one() {
     ];
     xsref::assert_cases(|(n, a, b, x)| eval_jacobi(n, a, b, x), 1e-14, &cases);
     xsref::assert_cases(|(n, a, b, x)| eval_jacobi(f64::from(n), a, b, x), 1e-14, &cases);
+    // A subnormal endpoint factor in the unreflected recurrence keeps enough digits here.
+    let case = ((1066, -399.5, -1_064.999_999_999_999_8, 2.194), -3.945_833_885_533_055e-97);
+    xsref::assert_cases(|(n, a, b, x)| eval_jacobi(n, a, b, x), 1e-14, &[case]);
 }
 
 #[test]
