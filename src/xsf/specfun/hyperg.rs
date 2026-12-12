@@ -1947,8 +1947,8 @@ impl Term for ComplexDd {
 
 /// `M(a, b, z)` for `0 < a < b` and `Re z < 0` from `asymptotic ≈ M(b - a, b, -z)` with an error
 /// estimate, replacing each component of `asymptotic e^z` by the Taylor expansion about `Re z`
-/// where the two differ by more than twice its error estimate. `None` if the expansion does not
-/// apply or the result is not finite.
+/// where the two differ by more than twice its error estimate. Retry in fixed point on excessive
+/// cancellation. `None` if the expansion does not apply or no finite result is available.
 fn cchg_im_taylor(a: f64, b: f64, z: C64, asymptotic_error: f64, asymptotic: C64) -> Option<C64> {
     // DLMF 13.3.16 and 13.2.39 give e^-x Σ_k (i y)^k (a)_k / (k! (b)_k) F_k,
     // where F_k = M(b - a, b + k, x) is positive and decreases with k.
@@ -2004,6 +2004,13 @@ fn cchg_im_taylor(a: f64, b: f64, z: C64, asymptotic_error: f64, asymptotic: C64
         mass = c64(f + w * (y2 * mass.im), w * mass.re);
         tail *= abs_y * w;
     }
+    sum.im *= y;
+    mass.im *= abs_y;
+    // Unlike in xsf, retry if Taylor cancellation leaves the asymptotic value unchecked.
+    // Sum DLMF 13.2.2 without rotation, targeting a subnormal unit since the size is unknown.
+    if mass.l1_norm() > CCHG_CANCELLATION_LIMIT * sum.l1_norm() {
+        return cchg_fixed(a, b, z, z.norm(), FixedTarget::Refine(f64::MIN_POSITIVE));
+    }
     let (scale, old) = (z.re.exp(), asymptotic * z.exp());
     let rel_roundoff = roundoff(n, last);
     let refine = |value: f64, mass: f64, old: f64| {
@@ -2015,7 +2022,7 @@ fn cchg_im_taylor(a: f64, b: f64, z: C64, asymptotic_error: f64, asymptotic: C64
             old
         }
     };
-    let result = c64(refine(sum.re, mass.re, old.re), refine(y * sum.im, abs_y * mass.im, old.im));
+    let result = c64(refine(sum.re, mass.re, old.re), refine(sum.im, mass.im, old.im));
     result.is_finite().then_some(result)
 }
 

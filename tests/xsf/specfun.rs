@@ -1703,6 +1703,31 @@ fn test_hyp1f1_complex_taylor_cancellation() {
 }
 
 #[test]
+fn test_hyp1f1_complex_taylor_retry() {
+    // Arb, where neither Taylor nor the eight-term asymptotic expansion is accurate.
+    xsref::assert_cases(
+        |(a, b, x, y)| hyp1f1_parts((a, b, c64(x, y))),
+        2e-15,
+        &[
+            (
+                (130.6, 131.8, -174.0, -102.0),
+                [2.011_825_272_424_652_3e-76, 2.637_123_694_647_079_4e-76],
+            ),
+            (
+                (139.8, 140.1, -187.3, -82.96),
+                [4.051_352_729_155_743_5e-82, -3.062_662_445_234_812e-82],
+            ),
+            ((20.0, 21.5, -42.0, 20.0), [-3.435_029_003_993_09e-15, 2.811_555_710_998_721e-15]),
+            (
+                (74.6, 75.5, -164.0, 65.26),
+                [-6.907_502_756_982_276e-60, -2.438_148_553_002_614_6e-62],
+            ),
+            ((130.6, 131.8, -5e-324, 160.0), [-0.163_413_909_125_401_69, 0.556_604_992_831_090_3]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_complex_negative_b_recurrence() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
