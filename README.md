@@ -20,8 +20,10 @@ information.
 
 ## Docs
 
-- [`functions.md`](https://github.com/jorenham/xsf-rust/blob/master/docs/functions.md) — public `xsf` functions and their SciPy counterparts
-- [`accuracy.md`](https://github.com/jorenham/xsf-rust/blob/master/docs/accuracy.md) — relative errors versus mpmath, next to xsf (or SciPy or NumPy) and the Rust std
-- [`hyppfq.md`](https://github.com/jorenham/xsf-rust/blob/master/docs/hyppfq.md) — where `hyppfq` returns `None`, and its errors elsewhere, for $`p \le 4`$, $`q \le 3`$, and $`p = q + 1 \le 8`$
-- [`performance.md`](https://github.com/jorenham/xsf-rust/blob/master/docs/performance.md) — time per call of xsf-rust and xsf over the accuracy domains
-- [`scipy.md`](https://github.com/jorenham/xsf-rust/blob/master/docs/scipy.md) — the `scipy.special` functions that SciPy computes partly or entirely without xsf
+| Page                                                                                | Contents                                |
+| ----------------------------------------------------------------------------------- | --------------------------------------- |
+| [functions](https://github.com/jorenham/xsf-rust/blob/master/docs/functions.md)     | Functions and their SciPy counterparts  |
+| [accuracy](https://github.com/jorenham/xsf-rust/blob/master/docs/accuracy.md)       | Relative errors versus mpmath           |
+| [performance](https://github.com/jorenham/xsf-rust/blob/master/docs/performance.md) | Time per call versus xsf                |
+| [hyppfq](https://github.com/jorenham/xsf-rust/blob/master/docs/hyppfq.md)           | Where `hyppfq` works and how accurately |
+| [scipy](https://github.com/jorenham/xsf-rust/blob/master/docs/scipy.md)             | SciPy functions not computed by xsf     |
