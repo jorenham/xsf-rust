@@ -92,7 +92,7 @@ pub fn comb_rep<N: Unsigned + Clone + Ord + CheckedMul>(n: N, k: N) -> N {
 ///
 /// # Definition
 ///
-/// $$ C_n = \frac{1}{n+1}\binom{2n}{n} $$
+/// $$ C_n = \frac{1}{n+1}{2n \choose n} $$
 ///
 /// See [OEIS A000108](https://oeis.org/A000108).
 ///

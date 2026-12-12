@@ -7,10 +7,10 @@ use crate::ext::polylog_exp;
 ///
 /// $$
 /// G_j(x) = \frac{1}{\Gamma(j+1)} \int_0^\infty \frac{t^j}{e^{t-x}-1}\,\dd t
-///        = \mathrm{Li}_{j+1}(e^x),
+///        = \Li_{j+1}(e^x),
 /// $$
 ///
-/// where $\mathrm{Li}_s$ is the [polylogarithm](crate::polylog).
+/// where $\Li_s$ is the [polylogarithm](crate::polylog).
 ///
 /// - For $x < 0$, the polylogarithm gives the continuation to $j \le -1$.
 /// - At $x = -\infty$ the result is $0$. At $x = 0$ and $j > 0$ it is $\zeta(j+1)$.
@@ -21,7 +21,7 @@ use crate::ext::polylog_exp;
 ///
 /// # See also
 /// - [`fermi_dirac_integral`](crate::fermi_dirac_integral): Complete Fermi-Dirac integral $F_j(x)$
-/// - [`polylog`](crate::polylog): Polylogarithm $\mathrm{Li}_s(z)$
+/// - [`polylog`](crate::polylog): Polylogarithm $\Li_s(z)$
 #[must_use]
 pub fn bose_einstein_integral(j: f64, x: f64) -> f64 {
     if j.is_finite() && (x < 0.0 || x == 0.0 && j > 0.0) {

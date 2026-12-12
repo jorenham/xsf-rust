@@ -217,7 +217,7 @@ pub(super) fn fisher(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probab
 ///
 /// # Definition
 ///
-/// $$ p_X(x) \propto \binom{n}{x}\binom{M-n}{N-x}\omega^x $$
+/// $$ p_X(x) \propto {n \choose x}{M-n \choose N-x}\omega^x $$
 ///
 /// for $N$ (`draws`) draws from $M$ (`m`) items, $n$ of them red, with odds ratio
 /// $\omega$ (`odds`).

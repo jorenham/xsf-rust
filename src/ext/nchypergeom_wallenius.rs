@@ -326,7 +326,7 @@ fn wallenius(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probability) -
 /// # Definition
 ///
 /// $$
-/// p_X(x) = \binom{n}{x}\binom{M-n}{N-x}
+/// p_X(x) = {n \choose x}{M-n \choose N-x}
 /// \int\_0^1 (1-t^{\omega/D})^x (1-t^{1/D})^{N-x}\,dt
 /// $$
 ///
