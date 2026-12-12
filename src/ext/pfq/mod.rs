@@ -792,8 +792,6 @@ fn hyp1f2_estimate(a: f64, b1: f64, b2: f64, z: f64) -> Option<Estimate> {
 /// Where its internal error estimate says that none of its digits are correct:
 ///
 /// - for most $z < -10^{40}$;
-/// - for some large parameters, e.g. in random samples, for about 7% of $-10^8 < z < 0$ if
-///   $\abs{b_1}, \abs{b_2} \le 100$;
 /// - near a zero;
 /// - for some infinite arguments, as for [`hyppfq`].
 ///
