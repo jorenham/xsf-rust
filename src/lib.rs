@@ -439,8 +439,8 @@
 //!
 //! # Fermi-Dirac integrals
 //!
-//! | Function        | Description                            |
-//! | --------------- | -------------------------------------- |
+//! | Function                 | Description                            |
+//! | ------------------------ | -------------------------------------- |
 //! | [`fermi_dirac_integral`] | Complete Fermi-Dirac integral $F_j(x)$ |
 //!
 //! # Zeta functions
