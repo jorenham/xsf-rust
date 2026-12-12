@@ -792,8 +792,6 @@ fn hyp1f2_estimate(a: f64, b1: f64, b2: f64, z: f64) -> Option<Estimate> {
 /// Where its internal error estimate says that none of its digits are correct:
 ///
 /// - for most $z < -10^{40}$;
-/// - for some large parameters, e.g. in random samples, for about 7% of $-10^8 < z < 0$ if
-///   $\abs{b_1}, \abs{b_2} \le 100$;
 /// - near a zero;
 /// - for some infinite arguments, as for [`hyppfq`].
 ///
@@ -1075,10 +1073,10 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         .or_better(|| asymptotic::paired_residues(&a, &b, z))
         .or_better(|| borel::hyp3f0_direct(&a, &b, z))
         .or_better(|| {
-            // The series can cancel beyond double-double before the inverse expansion is accurate.
+            // The series can cancel past double-double before the asymptotic expansion is accurate.
             // Positive 2F2 already retries in hyp2f2_estimate.
             let shape = (a.len(), b.len());
-            let retry = matches!(shape, (2 | 3, 3)) || (z < 0.0 && shape == (2, 2));
+            let retry = matches!(shape, (0, 2) | (1..=3, 3)) || (z < 0.0 && shape == (2, 2));
             (retry && z.is_finite()).then_some(())?;
             fixed_endpoint::estimate(&descending(a), &descending(b), z)
         })
