@@ -169,6 +169,19 @@ fn test_beta_negint_huge() {
 }
 
 #[test]
+fn test_betaln_lgam_overflow_boundary() {
+    // Arb
+    xsref::assert_cases(
+        betaln,
+        3e-16,
+        &[
+            ((3e306, 2.557e305), -8.959_261_775_594_425e305),
+            ((f64::MAX, 2.557e305), -1.932_103_894_953_471_5e306),
+        ],
+    );
+}
+
+#[test]
 fn test_betaln_both_large() {
     // unlike in xsf, without the cancellation in lgam(a) + lgam(b) - lgam(a + b) (mpmath)
     xsref::assert_cases(

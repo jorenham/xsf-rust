@@ -9,6 +9,7 @@ use super::incbet::{INCBET_TINY, IncbetNorm, betainc_xy, incbet_lnpow, incbet_xy
 use crate::expit;
 use crate::utils::DENORM_MIN;
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
+use crate::xsf::cephes::gamma::MAXLGM;
 use crate::xsf::cephes::{lbeta, lgam, ndtri};
 
 /// The `goto` labels in `incbi`
@@ -242,7 +243,12 @@ pub(super) fn incbi(aa: f64, bb: f64, yy0: f64) -> (f64, f64) {
                     break 'newt Label::Done;
                 }
                 nflg = true;
-                lgm = lgam(a + b) - lgam(a) - lgam(b);
+                // Unlike in xsf, keep the x ln(x) limit local to the Newton normalization.
+                // Beyond it, cancellation in the derivative can stop interval halving too early.
+                let lgam_capped = |x| {
+                    if x > MAXLGM { f64::INFINITY } else { lgam(x) }
+                };
+                lgm = lgam_capped(a + b) - lgam_capped(a) - lgam_capped(b);
 
                 for i in 0..8 {
                     /* Compute the function at this point. */

@@ -434,6 +434,20 @@ fn test_gammaln_near_zeros() {
 }
 
 #[test]
+fn test_gammaln_overflow_boundary() {
+    // Arb on both sides of the overflow threshold.
+    xsref::assert_cases(
+        xsf::gammaln,
+        f64::EPSILON,
+        &[
+            (2.5599e305, 1.797_634_536_347_38e308),
+            (2.56e305, f64::INFINITY),
+            (-2.56e305, f64::INFINITY),
+        ],
+    );
+}
+
+#[test]
 fn test_gammaln_subnormal() {
     xsref::assert_cases(
         |x: f64| [xsf::gammaln(x), xsf::gammaln(-x)],
