@@ -884,8 +884,9 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> NearOne 
 }
 
 pub(super) fn hyp2f1_near_one_checked(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {
-    // Unlike in xsf, bound F below by F(n, n, 2n, z) by termwise monotonicity (DLMF 15.2.1).
-    // Its first log term exceeds 2^7 * 4^n here and the rest are positive (DLMF 15.8.10).
+    // Unlike in xsf, return infinity just below one when F(n, n, 2n, z) proves overflow.
+    // Termwise monotonicity (DLMF 15.2.1) gives this lower bound. Its first log term exceeds
+    // 2^7 * 4^n here and the rest are positive (DLMF 15.8.10).
     const N: f64 = (f64::MAX_EXP - 7) as f64 / 2.0;
     let w = 1.0 - z;
     let below_one = w.is_real() && 0.0 < w.re && w.re < HYP2F1_EPS;

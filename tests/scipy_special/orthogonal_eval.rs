@@ -276,6 +276,11 @@ fn test_eval_legendre_complex_ulps_from_minus_one() {
     let expected = c64(-10.403_292_973_287_927, 1.000_000_000_000_002);
     let z = c64(-1.000_000_000_000_000_4, 0.0);
     assert_close(eval_legendre(2.5, z), expected, 1e-15, z);
+
+    // Arb where the shift rounds and the Pfaff power underflows.
+    let z = c64(-1.0 - 3.0 * f64::EPSILON, 0.0);
+    let expected = c64(-1.498_067_516_528_347, 0.309_016_994_376_427_4);
+    assert_close(eval_legendre(120.1, z), expected, 2e-13, z);
 }
 
 #[test]
@@ -293,6 +298,19 @@ fn test_eval_jacobi_complex_ulps_from_minus_one() {
                 (2.5, 0.5, 0.25, c64(-1.000_000_000_000_000_4, 0.0)),
                 c64(-4_839.814_156_843_755, 4_841.282_469_388_496),
             ),
+        ],
+    );
+    // Arb where the Pfaff power underflows, with a rounded shift and an exact shift.
+    // The last case has no degree recurrence.
+    let rounded = c64(-1.0 - 3.0 * f64::EPSILON, 0.0);
+    let exact = c64(-1.0 - 8.0 * f64::EPSILON, 0.0);
+    xsref::assert_cases(
+        |(n, a, b, z)| eval_jacobi(n, a, b, z),
+        7e-14,
+        &[
+            ((50.75, 0.25, 0.125, rounded), c64(-80.603_352_447_576_53, 34.106_568_022_105_606)),
+            ((60.2, 6.0, 0.1, exact), c64(-31.439_924_608_456_188, 11.563_686_254_813_225)),
+            ((50.75, -1.5, 0.0, exact), c64(-6.482_448_890_776_023, 0.707_106_781_188_149_2)),
         ],
     );
 }
