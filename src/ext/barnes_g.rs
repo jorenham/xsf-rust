@@ -12,7 +12,10 @@ use crate::{bernoulli, clausen, gamma, lgam1p, rgamma, sinpi};
 /// # Definition
 ///
 /// $$
-/// G(1) = 1, \qquad G(x+1) = \Gamma(x) G(x),
+/// G(x) = \begin{cases}
+/// 1 & x = 1, \\\\
+/// \Gamma(x-1) G(x-1) & \text{otherwise},
+/// \end{cases}
 /// $$
 ///
 /// where $x \notin \\{0, -1, -2, \ldots\\}$ and $\Gamma$ is the gamma function [^DLMF].
@@ -77,7 +80,10 @@ pub fn barnes_g(x: f64) -> f64 {
 /// # Definition
 ///
 /// $$
-/// L(x) = \ln\abs{G(x)}, \qquad L(x+1) = L(x) + \ln\abs{\Gamma(x)},
+/// L(x) = \ln\abs{G(x)} = \begin{cases}
+/// 0 & x = 1, \\\\
+/// L(x-1) + \ln\abs{\Gamma(x-1)} & \text{otherwise},
+/// \end{cases}
 /// $$
 ///
 /// where $x \notin \\{0, -1, -2, \ldots\\}$, $G$ is the [Barnes G-function](barnes_g) and
