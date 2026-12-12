@@ -1,9 +1,10 @@
 # Functions
 
-The `xsf` functions and their SciPy counterparts, if any. The backend column shows what SciPy
-[v1.18.1](https://github.com/scipy/scipy/tree/v1.18.1/scipy/special) uses instead of xsf
-[`f7b85f5`](https://github.com/scipy/xsf/tree/f7b85f505a94fd398024478d2e747b01dd2d7a6d);
-blank means xsf.
+The `xsf` functions and their SciPy counterparts, if any. For the 123 of the 337 `scipy.special`
+functions that SciPy [v1.18.1](https://github.com/scipy/scipy/tree/v1.18.1/scipy/special) computes
+partly or entirely without xsf
+[`f7b85f5`](https://github.com/scipy/xsf/tree/f7b85f505a94fd398024478d2e747b01dd2d7a6d), the backend
+column shows what it uses instead.
 
 | SciPy                                                                                                                      | `xsf`                                               | SciPy backend          |
 | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ---------------------- |
