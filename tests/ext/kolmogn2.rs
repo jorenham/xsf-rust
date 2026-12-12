@@ -194,23 +194,42 @@ fn large_tail_and_size_transitions() {
     );
     xsref::assert_cases(two_sample_sf, 5e-4, &[((20_011, 1024, 0.25), 4.259_693_018_894_027e-54)]);
 
-    // Path counts where the approximate tails are blended with the central estimate, which
-    // alone is off by 5.2e-4 (SF) and 2.1e-3 (CDF).
+    // Path count in the first-crossing blend.
     xsref::assert_cases(
         two_sample_sf,
         5e-4,
         &[((151_202, 270_658, 0.007_594), 2.747_834_352_910_163_3e-5)],
     );
-    xsref::assert_cases(
-        two_sample_cdf,
-        2e-4,
-        &[((106_426, 234_151, 0.0016), 0.008_161_988_957_341_194)],
-    );
-    // Path count past the blend with the strip estimate, where the central one is returned
-    // alone (#3846).
-    xsref::assert_cases(
-        two_sample_cdf,
-        2e-3,
-        &[((106_426, 234_151, 0.001_847), 0.036_298_679_635_983_9)],
-    );
+}
+
+// First lattice point past the exact strip.
+const FIRST_APPROX: (i32, i32, f64) = (24_013, 12_000, 1_610_695.0 / (24_013.0 * 12_000.0));
+
+#[test]
+fn cdf_boundary_shift() {
+    // Arb path counts at the handoff, in the strip blend and past it.
+    for (input, expected, rtol) in [
+        (FIRST_APPROX, 0.037_646_33, 7e-6),
+        // Nearly equal sizes keep the fit without computing the mean.
+        ((10_001, 10_000, 0.021), 0.976_192_1, 1e-5),
+        // Strip and central estimates for #3846.
+        ((106_426, 234_151, 0.0016), 0.008_161_989, 2e-7),
+        ((106_426, 234_151, 0.001_847), 0.036_298_68, 2e-5),
+    ] {
+        xsref::assert_close(two_sample_cdf(input), expected, rtol, input);
+    }
+}
+
+#[test]
+fn sf_boundary_shift() {
+    // Arb path counts at the handoff, in the central region and at the upper join.
+    for (input, expected, rtol) in [
+        (FIRST_APPROX, 0.962_353_67, 3e-7),
+        ((10_000, 7200, 0.024), 0.015_746_422, 2e-7),
+        ((10_000, 7200, 0.0308), 0.000_690_77, 7e-4),
+        // The fit is more accurate near 3:2. Removing the harmonic guard fails here.
+        ((9998, 6665, 0.030_53), 0.001_128_3, 7e-4),
+    ] {
+        xsref::assert_close(two_sample_sf(input), expected, rtol, input);
+    }
 }

@@ -16,6 +16,8 @@ const NARROW_STRIP_CUTOFF: f64 = 0.5;
 const FIRST_CROSSING_CUTOFF: f64 = 3.0;
 /// Smallest z for the upper-tail overlap with the central estimate.
 const FIRST_CROSSING_OVERLAP_START: f64 = 2.0;
+/// The equal-sample reflection exponent uses ne - 1/4 at order d^2.
+const REFLECTION_RATE_CORRECTION: f64 = 1.0 / 4.0;
 /// Wide enough to join the two lower-tail estimates inside z=0.35 to 0.5.
 const CDF_OVERLAP_START: f64 = pow2(-7);
 /// Join the two upper-tail estimates inside z=2 to 3.
@@ -194,7 +196,8 @@ fn empirical_distance_tail(m: i32, n: i32, x: f64, sf: bool) -> f64 {
     if k == first {
         return first_tail();
     }
-    let p = approximate_tail(m, n, a, b, k, z, sf);
+    let last = cut.max(narrow).max(first);
+    let p = approximate_tail(m, n, a, b, k, last, z, sf);
     if p == f64::from(!sf) {
         return p;
     }
@@ -210,24 +213,63 @@ fn empirical_distance_tail(m: i32, n: i32, x: f64, sf: bool) -> f64 {
 }
 
 /// Use the strip and crossing estimates for the extreme tails of the limiting distribution.
-fn approximate_tail(m: i64, n: i64, a: i64, b: i64, k: i64, z: f64, sf: bool) -> f64 {
+/// Inline to reuse the effective sample size and its square root from the caller.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+fn approximate_tail(m: i64, n: i64, a: i64, b: i64, k: i64, last: i64, z: f64, sf: bool) -> f64 {
+    /// Fitted boundary shift for equal samples, in effective-size units.
+    const BALANCED_BOUNDARY_SHIFT: f64 = 1.0 / 4.0;
+    /// Reciprocal of the shift difference between the equal-sample and one-sample limits, 1/4-1/6.
+    const INV_SHIFT_SPAN: f64 = 12.0;
+
     let direct = |p, is_sf| if is_sf == sf { p } else { 1.0 - p };
     let lcm = a * n;
-    if z < NARROW_STRIP_CUTOFF {
-        let p = strip_eigenmode_cdf(m, n, a, b, k);
-        let central = corrected_limiting_tail(m, n, k, lcm, false);
-        direct(combine_overlapping_tails(p, central, CDF_OVERLAP_START), false)
-    } else if z > FIRST_CROSSING_OVERLAP_START {
+    let total = m + n;
+    let ne = (m * n) as f64 / total as f64;
+    // The square-root shift was fitted to path counts at z from 0.35 to 5 and size ratios 1 to 25.
+    let gap = m - n;
+    let fit = BALANCED_BOUNDARY_SHIFT - (gap as f64 / m as f64).sqrt() / INV_SHIFT_SPAN;
+    // The reflection effect at z = 2 can mask corrections below 1/(4*sqrt(ne)).
+    // Since the mean is at most 1/4, beating that scale requires gap*n > (12/4)^2 * total.
+    let mut shift = fit;
+    if z < NARROW_STRIP_CUTOFF || (z <= FIRST_CROSSING_OVERLAP_START && gap * n > 9 * total) {
+        let p = n as f64 / total as f64;
+        let mean = mean_boundary_shift(a, b, p);
+        let correction = mean - fit;
+        let root = ne.sqrt();
+        if correction * root > REFLECTION_RATE_CORRECTION {
+            // The r-th rounding harmonic makes d cycles across the ranks. Keep the fit if
+            // its O(1/(r*d)) average can mask the correction. Constant modes are in the mean.
+            let limit = (1.0 / correction) as i64;
+            if (1..=limit).all(|r| {
+                let rem = r * n % total;
+                let d = rem.min(total - rem);
+                d == 0 || r * d > limit
+            }) {
+                // Taper over one lattice period at each end to keep both joins monotone.
+                let lower = (k - last) as f64 / (a + b) as f64;
+                let upper = (FIRST_CROSSING_OVERLAP_START - z) * root;
+                shift += correction * lower.min(upper).min(1.0);
+            }
+        }
+        if z < NARROW_STRIP_CUTOFF {
+            let w = (k as f64 + 0.5) / (a + b) as f64 + mean;
+            let p = strip_eigenmode_cdf(ne, p, w);
+            let central = corrected_limiting_tail(m, n, k, lcm, ne, shift, false);
+            return direct(combine_overlapping_tails(p, central, CDF_OVERLAP_START), false);
+        }
+    }
+    if z > FIRST_CROSSING_OVERLAP_START {
         let crossing = first_crossing_survival(m, n, a, b, k);
         let p = if z >= FIRST_CROSSING_CUTOFF {
             crossing
         } else {
-            let central = corrected_limiting_tail(m, n, k, lcm, true);
+            let central = corrected_limiting_tail(m, n, k, lcm, ne, fit, true);
             combine_overlapping_tails(crossing, central, SURVIVAL_OVERLAP_START)
         };
         direct(p, true)
     } else {
-        corrected_limiting_tail(m, n, k, lcm, sf)
+        corrected_limiting_tail(m, n, k, lcm, ne, shift, sf)
     }
 }
 
@@ -429,16 +471,12 @@ fn first_crossing_survival(m: i64, n: i64, a: i64, b: i64, k: i64) -> f64 {
 }
 
 /// Approximate the narrow-strip CDF by the leading eigenmode of the killed walk.
-fn strip_eigenmode_cdf(m: i64, n: i64, a: i64, b: i64, k: i64) -> f64 {
+fn strip_eigenmode_cdf(ne: f64, p: f64, w: f64) -> f64 {
     /// Quartic log-sinc denominator after factoring out pq*(1-pq), with q = 1-p.
     const QUARTIC_DENOMINATOR: f64 = 180.0 / 5.0;
     /// Sextic log-sinc denominator after factoring out pq*(1-pq)^2, with q = 1-p.
     const SEXTIC_DENOMINATOR: f64 = 2835.0 / 7.0;
 
-    let total = (m + n) as f64;
-    let p = n as f64 / total;
-    let ne = (m * n) as f64 / total;
-    let w = (k as f64 + 0.5) / (a + b) as f64 + mean_boundary_shift(a, b, p);
     // Expand log(sinc(θ)) - p*log(sinc(p*θ)) - q*log(sinc(q*θ)), with q = 1-p.
     let theta2 = (PI / (2.0 * w)).powi(2);
     let t = (1.0 - p * (1.0 - p)) * theta2;
@@ -480,19 +518,9 @@ fn mean_boundary_shift(a: i64, b: i64, p: f64) -> f64 {
 }
 
 /// Correct the limiting distribution for lattice overshoot and the finite-sample crossing rate.
-fn corrected_limiting_tail(m: i64, n: i64, k: i64, lcm: i64, sf: bool) -> f64 {
-    /// Fitted boundary shift for equal samples, in effective-size units.
-    const BALANCED_BOUNDARY_SHIFT: f64 = 1.0 / 4.0;
-    /// Reciprocal of the shift difference between the equal-sample and one-sample limits, 1/4-1/6.
-    const BOUNDARY_SHIFT_SPAN_DENOMINATOR: f64 = 12.0;
-    /// The equal-sample reflection exponent uses ne - 1/4 at order d^2.
-    const REFLECTION_RATE_CORRECTION: f64 = 1.0 / 4.0;
-
+fn corrected_limiting_tail(m: i64, n: i64, k: i64, lcm: i64, ne: f64, shift: f64, sf: bool) -> f64 {
     let total = (m + n) as f64;
-    let ne = (m * n) as f64 / total;
-    // The square-root shift was fitted to path counts at z from 0.35 to 5 and size ratios 1 to 25.
     let gap = (m - n) as f64;
-    let shift = BALANCED_BOUNDARY_SHIFT - (gap / m as f64).sqrt() / BOUNDARY_SHIFT_SPAN_DENOMINATOR;
     let off = 0.5 + lcm as f64 / ne * shift;
     let d = (k as f64 + off) / lcm as f64;
     let delta = (2 * n) as f64 / total * d;
