@@ -79,20 +79,30 @@ const FOURIER: u32 = 20;
 
 /// Sum the Fourier series by Clenshaw recurrence (<https://dlmf.nist.gov/3.11.E15>).
 fn fourier(n: u32, x: f64) -> f64 {
-    // The tail of k^(1-n) beyond m is at most m^(2-n)/(n-2). Keep it below 2^(-n-53) to resolve
-    // the second harmonic near cos(x) = 0 and use |sin(k x)| <= k |sin(x)|.
-    let m = (2.0 * (f64::from(f64::MANTISSA_DIGITS) / f64::from(n - 2)).exp2()).ceil() as u32;
     let (sin, cos) = x.sin_cos();
-    let (mut a, mut b) = (0.0, 0.0);
-    for k in (2..=m).rev() {
-        (a, b) = (f64::from(k).powf(-f64::from(n)) + (2.0 * cos * a - b), a);
-    }
-    let first = 1.0 + (2.0 * cos * a - b);
+    let (first, a) = fourier_coefficients(f64::from(n), cos, false);
     if n.is_multiple_of(2) {
         sin * first
     } else {
         cos * first - a
     }
+}
+
+/// Clenshaw coefficients (u_1, u_2) for weights 1/k^n, optionally on odd harmonics only.
+pub(super) fn fourier_coefficients(n: f64, cos: f64, odd: bool) -> (f64, f64) {
+    // The tail of k^(1-n) beyond m is at most m^(2-n)/(n-2). Keep it below 2^(-n-53) to resolve
+    // the second harmonic near cos(x) = 0 and use |sin(k x)| <= k |sin(x)|.
+    let m = (2.0 * (f64::from(f64::MANTISSA_DIGITS) / (n - 2.0)).exp2()).ceil() as u32;
+    let (mut a, mut b) = (0.0, 0.0);
+    for k in (2..=m).rev() {
+        let c = if odd && k.is_multiple_of(2) {
+            0.0
+        } else {
+            f64::from(k).powf(-n)
+        };
+        (a, b) = (c + (2.0 * cos * a - b), a);
+    }
+    (1.0 + (2.0 * cos * a - b), a)
 }
 
 // At |h| <= pi/2 the squared ratios to the convergence radii 2 pi and pi are <= 1/4.

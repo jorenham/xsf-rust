@@ -587,6 +587,8 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
         ("eval_sh_chebyshev_t_l", &[n, x]) => xsf::eval_sh_chebyshev_t(n as i32, x),
         ("eval_sh_chebyshev_u", &[n, x]) => xsf::eval_sh_chebyshev_u(n, x),
         ("eval_sh_chebyshev_u_l", &[n, x]) => xsf::eval_sh_chebyshev_u(n as i32, x),
+        ("eval_bernoulli", &[n, x]) => xsf::eval_bernoulli(n as u32, x),
+        ("eval_euler", &[n, x]) => xsf::eval_euler(n as u32, x),
         ("eval_legendre", &[n, x]) => xsf::eval_legendre(n, x),
         ("eval_legendre_l", &[n, x]) => xsf::eval_legendre(n as i32, x),
         ("eval_zernike_radial", &[n, m, rho]) => xsf::eval_zernike_radial(n as i32, m as i32, rho),

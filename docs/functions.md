@@ -126,10 +126,12 @@ column shows what it uses instead.
 | [`erfinv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfinv.html)                                 | `erfinv`                                            | Boost                  |
 | [`euler`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.euler.html)                                   | `euler`                                             |                        |
 |                                                                                                                            | `eval_assoc_jacobi`                                 |                        |
+|                                                                                                                            | `eval_bernoulli`                                    |                        |
 | [`eval_chebyc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_chebyc.html)                       | `eval_chebyshev_c`                                  | Cython                 |
 | [`eval_chebys`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_chebys.html)                       | `eval_chebyshev_s`                                  | Cython                 |
 | [`eval_chebyt`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_chebyt.html)                       | `eval_chebyshev_t`                                  | Cython                 |
 | [`eval_chebyu`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_chebyu.html)                       | `eval_chebyshev_u`                                  | Cython                 |
+|                                                                                                                            | `eval_euler`                                        |                        |
 | [`eval_gegenbauer`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_gegenbauer.html)               | `eval_gegenbauer`                                   | Cython                 |
 | [`eval_genlaguerre`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_genlaguerre.html)             | `eval_genlaguerre`                                  | Cython                 |
 |                                                                                                                            | `eval_hahn`                                         |                        |

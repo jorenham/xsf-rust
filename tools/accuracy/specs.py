@@ -10024,6 +10024,20 @@ add(
 )
 for f, r in [("bernoulli", r_bernoulli), ("euler", r_euler)]:
     add(f, "n", r, each_k(ZEROS_N - 1, 0), note="numbers")
+for f, r in [
+    ("eval_bernoulli", lambda n, x: _arb("eval_bernoulli", n, x)),
+    ("eval_euler", lambda n, x: _arb("eval_euler", n, x)),
+]:
+    add(
+        f,
+        "n x",
+        r,
+        D(Int(0, 50), U(-10, 10), n=2000),
+        D(ILU(1, 1000), U(0, 1), n=2000),
+        D(Int(1, 50), LU(10, 1e12, 0), n=2000),
+        cpp=False,
+        note="arb",
+    )
 
 section("Convenience functions")
 add("cbrt", "x", r_cbrt, D(LU(1e-300, 1e300, 0)), std=True)
@@ -10487,6 +10501,12 @@ NOT_COVERED = """\
 BY_NAME: Final = {s.name: s for s in SPECS}
 
 
+def _arb_eval_euler(n, x):
+    # https://dlmf.nist.gov/24.4.E22
+    m = int(n.unique_fmpz()) + 1
+    return 2 * (x.bernoulli_poly(m) - (1 << m) * (x / 2).bernoulli_poly(m)) / m
+
+
 def _arb_clausen(n, x):
     order = int(n.unique_fmpz())
     y = flint.acb(0, x).exp().polylog(order)
@@ -10525,6 +10545,8 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "fermi_dirac_integral": lambda j, x: -(-x.exp()).polylog(j + 1),
     "clausen": _arb_clausen,
     "bose_einstein_integral": lambda j, x: flint.acb(x.exp()).polylog(j + 1).real,
+    "eval_bernoulli": lambda n, x: x.bernoulli_poly(int(n.unique_fmpz())),
+    "eval_euler": _arb_eval_euler,
     "polylog": lambda s, x: x.polylog(s),
     "binomln": _arb_binomln,
     "multibetaln": _arb_multibetaln,

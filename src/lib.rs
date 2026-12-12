@@ -483,6 +483,8 @@
 //! | [`clausen`]     | Clausen function $\Cl_n(x)$                                  |
 //! | [`diric`]       | Periodic sinc function, also called the Dirichlet kernel     |
 //! | [`euler`]       | Euler numbers $E_0,\dotsc,E_{N-1}$                           |
+//! | [`eval_bernoulli`] | Bernoulli polynomial $B_n(x)$                            |
+//! | [`eval_euler`]  | Euler polynomial $E_n(x)$                                    |
 //! | [`sici`]        | Sine and cosine integrals $\Si(z)$ and $\Ci(z)$              |
 //! | [`shichi`]      | Hyperbolic sine and cosine integrals $\Shi(z)$ and $\Chi(z)$ |
 //! | [`softmax`]     | Softmax function                                             |
