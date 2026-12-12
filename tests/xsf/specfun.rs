@@ -2495,6 +2495,26 @@ fn test_hyp1f1_long_laguerre() {
 }
 
 #[test]
+fn test_hyp1f1_complex_long_laguerre() {
+    // Arb (jorenham/xsf-rust#3659), beyond the Laguerre recurrence cap
+    xsref::assert_cases(
+        hyp1f1_parts,
+        2e-14,
+        &[
+            ((-1e7, 1.5, c64(0.001, 0.0)), [-0.004_368_651_834_651_179, 0.0]),
+            ((-1e7, 0.1, c64(1e-5, 0.0)), [-2.968_958_469_437_492_6, 0.0]),
+            ((-1e7, 50.0, c64(0.001, -0.0)), [-3.013_612_916_464_516e-37, 0.0]),
+            ((-1.001e6, 1e-304, c64(0.001, 0.0)), [1.041_381_038_261_569e304, 0.0]),
+            ((-1.001e6, 375.0, c64(1.0, 0.0)), [-7.4e-323, 0.0]),
+            ((-1.001e6, 400.0, c64(1.0, 0.0)), [0.0, 0.0]),
+        ],
+    );
+    // Rounding the log scale for subnormal b can cost 1.1e-13.
+    let tiny = (-1.001e6, 5e-324, c64(5e-324, 0.0));
+    xsref::assert_close(hyp1f1_parts(tiny), [-1_000_999.0, 0.0], 2e-13, tiny);
+}
+
+#[test]
 fn test_hyp1f1_complex_neg_int_a() {
     // Arb (jorenham/xsf-rust#3678); in xsf the first three are -1.1e20, -2.1e124 and NaN
     xsref::assert_cases(

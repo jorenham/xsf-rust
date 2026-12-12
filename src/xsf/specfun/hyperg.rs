@@ -729,6 +729,15 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 _ => {},
             }
         }
+        // Unlike in xsf, beyond the Laguerre recurrence cap try the real series fallbacks.
+        if a < -MAX_SERIES_ITERATIONS
+            && b > 0.0
+            && z.is_real()
+            && z.re > 0.0
+            && let Some(hg) = cchg_long_polynomial(a, b, z.re)
+        {
+            return c64(hg, 0.0);
+        }
         // Unlike in xsf, for b > 0 and m > 3 (up to cubics, the sum is accurate away from the
         // roots) use the Laguerre recurrence of `chgm_poly` where the second term outgrows the
         // first, (m - 1) |z|_inf > 2 (b + 1), unless the terms c_j (-z)^j, c_j > 0, have phases
@@ -1233,6 +1242,18 @@ fn cchg_terminating<const TRACK_MASS: bool>(a: f64, b: f64, z: C64, degree: i32)
         }
     }
     (sum, mass)
+}
+
+/// Double-double or Tricomi retry if the alternating polynomial cancels or fails to converge.
+#[cold]
+fn cchg_long_polynomial(a: f64, b: f64, x: f64) -> Option<f64> {
+    let sum = chgm_sum(a, b, x, x, CCHG_SEED_TERMS).continue_value()?;
+    // An overflow alone need not mean cancellation. Keep a usable scaled small-b sum.
+    if !sum.hg.is_finite() && hyp1f1_small_b(a, b, c64(x, 0.0), C64::NAN).is_finite() {
+        None
+    } else {
+        chgm_fallback(a, a, a, b, x, x, sum.hg, &sum)
+    }
 }
 
 fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
