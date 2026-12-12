@@ -1901,6 +1901,16 @@ fn test_eval_jacobi_alpha_near_minus_one() {
 }
 
 #[test]
+fn test_eval_genlaguerre_noninteger_degree() {
+    // Arb at the exact f64 inputs.
+    xsref::assert_cases(
+        |(n, a, x)| eval_genlaguerre(n, a, x),
+        1e-15,
+        &[((98.6, 0.1, 0.0), 1.664_519_089_126_392_3), ((22.3, 12.0, 1.0), 90_705_301.586_398_7)],
+    );
+}
+
+#[test]
 fn test_eval_genlaguerre_alpha_near_minus_one() {
     // `binom(n + alpha, n)` lost the digits of `alpha + 1` (mpmath)
     xsref::assert_cases(
