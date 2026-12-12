@@ -1882,6 +1882,38 @@ fn hyp2f1_reciprocal_without_pfaff(
     prefer_recur(sum, saved)
 }
 
+/// Pfaff's series (DLMF 15.8.1) for small negative uppers and positive c, with w < 0.9.
+#[cold]
+fn pfaff_negative_uppers(a: f64, b: f64, c: f64, x: f64) -> f64 {
+    let (u, v) = (a.min(b), a.max(b));
+    let s = Dd::ONE - x;
+    let w = Dd::new(-x).div_corrected(s);
+    let r = Dd::new(c) - v;
+    let (mut t, mut sum) = (Dd::ONE, Dd::ONE);
+    let mut indices = (0..HYP2F1_MAXITER as u32).map(f64::from);
+    for k in &mut indices {
+        let num = t * w * ((Dd::new(u) + k) * (r + k));
+        t = num.div_corrected((Dd::new(c) + k) * Dd::new(k + 1.0));
+        sum = sum + t;
+        // For k >= -u, (k + u) (k + c - v) <= (k + 1) (k + c), so the ratio is at most w.
+        // Allow 16 roundings per tail term, weighted by sum j w^j <= 1 / (1 - w)^2 = s^2.
+        if k + 1.0 >= -u && t.hi.abs() * (16.0 * s.hi * s.hi) < sum.hi.abs() {
+            break;
+        }
+    }
+    let (mut term, mut tail) = (t.hi, 0.0);
+    for k in indices {
+        term *= (u + k) * (r.hi + k) * w.hi / ((c + k) * (k + 1.0));
+        tail += term;
+        if term.abs() * s.hi <= MACHEP * tail.abs() {
+            break;
+        }
+    }
+    // Correct the power for rounding in 1 - x.
+    let y = sum + tail;
+    ((y - u * (s.lo / s.hi) * y.hi) * Dd::new(s.hi.powf(-u))).hi
+}
+
 /// `hyp2f1` for the `call`, bypassing its special cases at x = 1 (but not the Gauss sum there)
 fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     let Call { outer, .. } = call;
@@ -2188,7 +2220,13 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     }
 
     let abs_diff = (b - a).abs();
-    if x < -2.0 && (abs_diff - abs_diff.round()).abs() > HYP2F1_EPS {
+    let gap = (abs_diff - abs_diff.round()).abs();
+    // Unlike in xsf, bypass the recurrence when both Pfaff forms can amplify seed errors
+    // (c - a and c - b more than two steps from c). Leave room for the factor 1/c.
+    let pfaff = x < -0.5 && gap <= HYP2F1_EPS && a < -2.0 && b < -2.0;
+    if pfaff && outer && !call.regime_recur && c >= 1.0 / HYP2F1_SCALE {
+        return pfaff_negative_uppers(a, b, c, x);
+    } else if x < -2.0 && gap > HYP2F1_EPS {
         return hyp2f1_reciprocal(a, b, c, x, call, saved);
     } else if x < -1.0 || lost && near(x, -1.0) {
         // Unlike in xsf (scipy/xsf#470), also near x = -1 if `a` or `b` is lost (see
