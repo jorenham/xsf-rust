@@ -306,6 +306,26 @@ fn test_hyp2f1_rounded_complement_near_pole() {
 }
 
 #[test]
+fn test_hyp2f1_pfaff_positive_terms() {
+    // Arb at the exact binary64 inputs. The last two cases cover subnormal output and
+    // the fallback when the term ratio bound needs more than the iteration budget.
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        5e-16,
+        &[
+            ((1.5, 1.5, 60.0, -30.0), [0.512_227_575_743_816_4; 2]),
+            ((1.5, 2.5, 35.0, -20.0), [0.325_733_755_023_555_34; 2]),
+            ((4.188, 3.188, 34.0, -38.0), [0.010_750_940_544_961_262; 2]),
+            ((1.5, 1.501, 60.0, -30.0), [0.512_028_462_409_791_9; 2]),
+            ((20.0, 21.0, 20.5, -3.0), [4.706_292_050_402_395e-13; 2]),
+            ((5e-324, 0.001, 2.0, -20.0), [1.0; 2]),
+            ((310.0, 311.0, 310.5, -10.0), [5e-324; 2]),
+            ((310.0, 311.0, 310.5, -20.0), [0.0; 2]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_pfaff_negative_uppers() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
