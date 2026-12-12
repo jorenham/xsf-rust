@@ -17,7 +17,7 @@ use crate::ext::hyp2f1_recur::{exp_rounded_times, sum_exp_in};
 use crate::utils::{EPSILON_SQ, is_nonpos_int, neg_if_odd, neg_one_pow};
 use crate::xsf::Real;
 use crate::xsf::cephes::dd_real::{FRAC_2_PI_DD, LN_SQRT_2PI_DD, frexp_f64};
-use crate::xsf::{cospi, sinpi};
+use crate::xsf::{cospi, reflection_cos_sin, sinpi};
 
 /// Whether `a[j]` contributes a simple pole outside all integer-gap classes.
 fn singleton(a: &[f64], j: usize) -> bool {
@@ -61,7 +61,7 @@ pub(super) fn paired_residues(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> 
     // Charge the entire subdominant exponential for p = q (DLMF 16.11.7), but add the
     // oscillatory part for 2F3 (DLMF 16.11.8).
     let exp = if with_exp {
-        Some(pfq_exp(a, b, z, &mut [])?)
+        Some(pfq_exp(a, b, z, &mut [], false)?)
     } else {
         None
     };
@@ -925,8 +925,8 @@ fn cos_sin_pi_div(k: usize) -> (Dd, Dd) {
 /// theta = x sin(pi / kappa) + pi nu / kappa
 /// ```
 ///
-/// with its absolute error, and `cos(pi / kappa)`, where `terms` are the `t_k = c_k x^-k`
-/// and `root` is `|z|^(1 / kappa)`.
+/// with its absolute error, and `cos(pi / kappa)`, where `terms` are the `t_k = c_k x^-k`,
+/// `root` is `|z|^(1 / kappa)`, and `dd` selects double-double cosine weights.
 fn pfq_exp_cos(
     terms: impl Iterator<Item = (Dd, f64)>,
     settled: f64,
@@ -935,6 +935,7 @@ fn pfq_exp_cos(
     nu: Dd,
     nu_err: f64,
     x_rel: f64,
+    dd: bool,
 ) -> ((f64, f64), Dd) {
     let mut terms = terms.fuse();
     let kf = kappa as f64;
@@ -980,7 +981,11 @@ fn pfq_exp_cos(
             .enumerate()
             .fold((Dd::ZERO, 0.0, 0.0), |(sum, err, size), (r, (cls, _))| {
                 let (s, s_err) = cls.best;
-                let (c, u_err) = if kappa == 2 {
+                let (c, u_err) = if dd {
+                    // Allow for angle reduction, up to 13 Horner steps and the omitted tail.
+                    let u = t - Dd::new(r as f64) / kf;
+                    (reflection_cos_sin(2.0 * u).0, 64.0 * Dd::EPSILON)
+                } else if kappa == 2 {
                     let c = if r == 0 {
                         Dd::new(cos0) - Dd::new(PI) * t.lo * sin0
                     } else {
@@ -992,7 +997,8 @@ fn pfq_exp_cos(
                     (Dd::new(cospi(u)) - Dd::new(PI) * t.lo * sinpi(u), 2.0 * f64::EPSILON)
                 };
                 let c_err = dtheta + u_err;
-                let rounding = c_err * s.hi.abs() + 3.0 * f64::EPSILON * (s.hi * c.hi).abs();
+                let eps = if dd { Dd::EPSILON } else { f64::EPSILON };
+                let rounding = c_err * s.hi.abs() + 3.0 * eps * (s.hi * c.hi).abs();
                 (
                     sum + s * c,
                     err + s_err * (c.hi.abs() + c_err) + rounding,
@@ -1002,6 +1008,7 @@ fn pfq_exp_cos(
     // the other exponentials of DLMF 16.11.9, with x e^(±3 π i / κ), relative to these
     let next = 2.0 * (x * (cospi(3.0 / kf) - cos.hi)).exp();
     let others = if kappa == 2 { 0.0 } else { next };
+    let err = err + if dd { f64::EPSILON * sum.hi.abs() } else { 0.0 };
     ((2.0 * sum.hi, 2.0 * (err + others * size)), cos)
 }
 
@@ -1017,7 +1024,7 @@ fn pfq_exp_cos(
 /// with `kappa = q - p + 1` and `x = kappa z^(1 / kappa)`, which is real for `z > 0` or
 /// `p = q`. Otherwise, it is the sum of the two parts with
 /// `x = kappa |z|^(1 / kappa) e^(+-pi i / kappa)`.
-fn pfq_exp(a: &[f64], b: &[f64], z: f64, cache: LogGammaCache<'_>) -> Option<Scaled> {
+fn pfq_exp(a: &[f64], b: &[f64], z: f64, cache: LogGammaCache<'_>, dd: bool) -> Option<Scaled> {
     let kappa = b.len() + 1 - a.len();
     let x_rel = pfq_exp_x_rel(kappa);
     if !x_rel.is_finite() {
@@ -1043,7 +1050,7 @@ fn pfq_exp(a: &[f64], b: &[f64], z: f64, cache: LogGammaCache<'_>) -> Option<Sca
         let others = if kappa == 1 { 0.0 } else { next };
         ((sum.hi, err + (others + f64::EPSILON) * sum.hi.abs()), Dd::ONE)
     } else {
-        pfq_exp_cos(terms, settled, kappa, root, nu, nu_err, x_rel)
+        pfq_exp_cos(terms, settled, kappa, root, nu, nu_err, x_rel, dd)
     };
     // (2 π)^((1 - κ) / 2) κ^(-1/2) |z|^(ν / κ) e^x
     let ln_power = nu / kf * ln_dd(z.abs()) - ln_dd(kf) * 0.5;
@@ -1077,7 +1084,7 @@ pub(super) fn pfq_asymptotic(
     };
     let mode = if z > 0.0 { Alg::Sizes } else { Alg::Value };
     let alg = pfq_alg_with_cache(a, b, z, mode, cache)?;
-    let mut exponential = || pfq_exp(a, b, z, cache);
+    let mut exponential = || pfq_exp(a, b, z, cache, false);
     let exp = match exp_cache {
         Some(cell) => *cell.get_or_init(exponential),
         None => exponential(),
@@ -1132,8 +1139,16 @@ pub(super) fn hyp1f2_asymptotic_dd(
         return None;
     }
     let alg = pfq_alg(&[a], b, z, Alg::Dd)?.into_iter().next()?;
-    let exp = (*exp.get_or_init(|| pfq_exp(&[a], b, z, &mut [])))?;
+    let exp = (*exp.get_or_init(|| pfq_exp(&[a], b, z, &mut [], false)))?;
     Estimate::scaled_certain(add_exp_dd([alg, exp])?)
+}
+
+/// Retry 0F2 and 1F3 with double-double cosine weights.
+#[cold]
+pub(super) fn retry_cos(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    let alg = pfq_alg(a, b, z, Alg::Value)?;
+    let exp = pfq_exp(a, b, z, &mut [], true)?;
+    Estimate::scaled_certain(add_exp_dd(alg.into_iter().chain([exp]))?)
 }
 
 /// pFq for `p = q` and `z < 0` by the algebraic part of `pfq_asymptotic` in double-double, where
@@ -1143,7 +1158,7 @@ pub(super) fn pfq_asymptotic_dd(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
         return None;
     }
     let alg = pfq_alg_dd(a, b, z)?;
-    Some(Estimate::scaled(alg, Some(pfq_exp(a, b, z, &mut [])?)))
+    Some(Estimate::scaled(alg, Some(pfq_exp(a, b, z, &mut [], false)?)))
 }
 
 #[cfg(test)]
@@ -1320,12 +1335,21 @@ mod tests {
             }
             next
         });
+        let terms = seq.map(|v| (Dd::new(v), 0.0));
         let ((sum, err), cos) =
-            pfq_exp_cos(seq.map(|v| (Dd::new(v), 0.0)), 0.0, 2, Dd::new(100.0), Dd::ZERO, 0.0, 0.0);
+            pfq_exp_cos(terms, 0.0, 2, Dd::new(100.0), Dd::ZERO, 0.0, 0.0, false);
         assert_eq!(cos, Dd::ZERO);
         // class 0 exact alternating sum is 1.0 - 0.0 + 0.25 = 1.25; must not stop at the 0.0
         let expected = 2.0 * 1.25 * 200.0_f64.cos() + 2.0 * 0.5 * 200.0_f64.sin();
         assert!((sum - expected).abs() <= err && err <= 1e-10, "{sum} vs {expected} (err {err})");
+        // both classes run out of terms before converging
+        let terms = [1.0, 1.0, 0.5, 0.5].into_iter().map(|v| (Dd::new(v), 0.0));
+        let ((sum, err), _) = pfq_exp_cos(terms, 0.0, 2, Dd::new(100.0), Dd::ZERO, 0.0, 0.0, false);
+        let expected = 200.0_f64.cos() + 200.0_f64.sin();
+        assert!(
+            (sum - expected).abs() <= err && err.is_finite(),
+            "{sum} vs {expected} (err {err})"
+        );
         // phase with integer and half-integer hi word and nonzero lo word preserves both
         // `-PI * t.lo * sin0` and `+PI * t.lo * cos0` corrections (omitting them would give 0)
         let root = Dd::new(100.0);
@@ -1341,6 +1365,7 @@ mod tests {
             nu_int,
             0.0,
             0.0,
+            false,
         );
         let exp_int = 2.0 * PI * lo;
         assert!(
@@ -1356,6 +1381,7 @@ mod tests {
             nu_half,
             0.0,
             0.0,
+            false,
         );
         let exp_half = -2.0 * PI * lo;
         assert!(
@@ -1408,6 +1434,7 @@ mod tests {
             nu_int,
             0.0,
             0.0,
+            false,
         );
         assert!(err_cos_unc >= 1.0, "{err_cos_unc}");
         // `x_rel` propagates into `pfq_exp_cos` phase error budget for kappa = 3
@@ -1422,6 +1449,7 @@ mod tests {
             Dd::new(-2.0),
             0.0,
             1e-29,
+            false,
         );
         // 2 * |x * sin(π / 3)| * 1e-29 ~ 0.257
         assert!(err_phase >= 0.25, "{err_phase}");
@@ -1432,7 +1460,7 @@ mod tests {
         let mut quad_terms = [(Dd::ZERO, 0.0); 9];
         quad_terms[1] = (Dd::ZERO, 1.0);
         let ((_, err_quad), _) =
-            pfq_exp_cos(quad_terms.into_iter(), 0.0, 3, root, nu_quad, 1e-6, 0.0);
+            pfq_exp_cos(quad_terms.into_iter(), 0.0, 3, root, nu_quad, 1e-6, 0.0, false);
         // 2 * s_err (>= 1) * (PI * 1e-6 / 3) ~ 2.09e-6
         assert!(err_quad >= 2e-6, "{err_quad:e}");
         // pre-cancellation rounding in `nu - k + g_i` (DLMF 13.7.1: 1F1(2^-60; 2^60; 2^60))

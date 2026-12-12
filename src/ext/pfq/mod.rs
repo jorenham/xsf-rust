@@ -1044,6 +1044,9 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             let cancellation = x * (1.0 - cospi(1.0 / kappa).max(0.0));
             pfq_entire(&a, &b, z, z > 0.0 || cancellation < PFQ_ASYMPTOTIC_FIRST).or_better(|| {
                 match (a.as_slice(), b.as_slice()) {
+                    (&[], &[_, _]) | (&[_], &[_, _, _]) if z < 0.0 && degree.is_infinite() => {
+                        asymptotic::retry_cos(&a, &b, z)
+                    },
                     (&[a1, a2], &[b1, b2, b3]) => hyp2f3_bessel_product([a1, a2], [b1, b2, b3], z),
                     (&[], &[_, _, _]) if [0.25, 0.5, 0.75].iter().all(|v| b.contains(v)) => {
                         hyp0f3_quarter_parameters(z)
