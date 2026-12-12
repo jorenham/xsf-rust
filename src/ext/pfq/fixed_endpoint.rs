@@ -1,11 +1,11 @@
-//! Enclose the unity series or positive-argument 2F2 when cancellation exhausts double-double.
+//! Enclose a cancelling series when double-double precision is exhausted.
 use core::iter::{once, zip};
 
 use num_bigint::{BigInt, Sign};
 use num_traits::{One, Signed};
 
 use super::series::{UNITY_LAST_PREFIX, pfq_ratio_bound};
-use super::{Estimate, PFQ_DD_MAXITER, hyp3f2_endpoint::N, pfq_settled};
+use super::{Estimate, PFQ_DD_MAXITER, PFQ_MAXITER, hyp3f2_endpoint::N, pfq_settled};
 use crate::ext::fixed::{pair, to_f64};
 use crate::utils::MIN_SUBNORMAL_EXP;
 
@@ -82,7 +82,7 @@ fn tail_model(a: &[BigInt], b: &[BigInt]) -> Option<impl Fn(u32, i32) -> Option<
     })
 }
 
-/// Fixed-point series for p = q + 1 at unity or sorted 2F2 at positive z.
+/// Fixed-point series for p = q + 1 at -1 < z <= 1 or 2F2 at positive z. Sort descending off unity.
 #[cold]
 pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     // Charge ratio construction and term steps across all grids. The ratio degree
@@ -91,9 +91,9 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let settled = pfq_settled(a, b).ceil().max(1.0) as u32;
     (settled <= PFQ_DD_MAXITER).then_some(())?;
     let mut remaining = MAX_BIT_STEPS;
-    let mut product_bits = 0;
     // The exact ratio A(k)/B(k), with a common dyadic scale in each pair.
-    let (u, v, _) = pair(z, 1.0);
+    let (u, v, shift) = pair(z, 1.0);
+    let mut product_bits = shift as u64;
     let (mut num, mut den) = (vec![u], vec![v]);
     for (&x, y) in zip(a, b.iter().copied().chain(once(1.0))) {
         let (x, y, e) = pair(x, y);
@@ -104,23 +104,46 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         mul_linear(&mut num, &x, &d);
         mul_linear(&mut den, &y, &d);
     }
-    // After settlement the terms of 2F2 have one sign. Ratios <= 1/2 give 1 <= tail/t_n <= 2.
-    let geometric = |n: u32| pfq_ratio_bound(a, b, z, f64::from(n)) <= 0.5;
-    let (model, last) = if a.len() == b.len() {
+    let entire = a.len() == b.len();
+    let ratio = |n: u32| {
+        let rho = pfq_ratio_bound(a, b, z, f64::from(n));
+        if entire {
+            // Require at least one bit of decay per term for the shorter 2F2 budget.
+            (rho <= 0.5).then_some(0.5)
+        } else {
+            (rho < 1.0).then_some(rho)
+        }
+    };
+    let (model, last) = if entire {
         // Last dyadic prefix within the double-double term budget.
         let last = 1 << PFQ_DD_MAXITER.ilog2();
-        (settled <= last && geometric(last)).then_some(())?;
+        (settled <= last).then_some(())?;
+        ratio(last)?;
         // The factorial has no matching numerator factor (DLMF 16.2.1).
         mul_linear(&mut den, &BigInt::one(), &BigInt::one());
         (None, last)
-    } else {
+    } else if z == 1.0 {
         (Some(tail_model(&num, &den)?), UNITY_LAST_PREFIX)
+    } else {
+        // Require decay by the midpoint of the double-double budget or settlement, if later.
+        ratio(settled.max(PFQ_DD_MAXITER / 2))?;
+        (None, 1 << PFQ_MAXITER.ilog2())
     };
     let tail = |n, bits: i32| {
         if let Some(model) = &model {
             model(n, bits)
         } else {
-            geometric(n).then(|| (BigInt::one() << bits, BigInt::one() << (bits + 1)))
+            // After settlement, tail/t_n lies in [0, 1] for decreasing alternating terms
+            // or [1, 1/(1-rho)] for positive ratios (DLMF 16.2.1).
+            let rho = ratio(n)?;
+            let one = BigInt::one() << bits;
+            if z < 0.0 {
+                Some((BigInt::ZERO, one))
+            } else {
+                let (r, d, _) = pair(rho, 1.0);
+                // Round up on the grid, exactly 2 for the 2F2 bound.
+                Some((one, ((&d << bits) - 1) / (d - r) + 1))
+            }
         }
     };
     let max_bits = f64::MANTISSA_DIGITS.cast_signed() - MIN_SUBNORMAL_EXP;

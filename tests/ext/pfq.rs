@@ -2724,6 +2724,47 @@ fn test_hyppfq_hyper_bcc() {
 }
 
 #[test]
+fn test_hyppfq_disk_fixed() {
+    // Arb at the exact binary64 inputs. The largest term exceeds the sum by up to 6e90.
+    xsref::assert_cases(
+        hyppfq_at,
+        0.0,
+        &[
+            ((&[36.6, -29.5, 61.4], &[-76.7, -52.3], -0.398), -126_262.179_682_892_72),
+            ((&[28.8, 13.6, 20.4, 32.1], &[1.19, -24.3, 23.4], -0.211), -22_573_755_390.252_52),
+            (
+                (&[34.25, 36.25, -57.8, 83.6], &[12.7, 63.9, 59.2], 0.216),
+                1.917_977_062_919_285_4e-10,
+            ),
+            (
+                (&[34.25, 36.25, -57.8, 83.6], &[12.7, 63.9, 59.2], 0.968),
+                -1.758_509_993_322_405_4e-25,
+            ),
+            (
+                (&[34.25, 36.25, -57.8, 83.6], &[2e-310, 63.9, 59.2], 0.216),
+                1.029_479_201_199_461_7e308,
+            ),
+            (
+                (&[9.375, 10.375, -3.1, -2.9, 6.7, 7.5], &[-6.9, -6.6, -7.8, 7.7, -7.9], -0.77),
+                -829_432_404_002.849_2,
+            ),
+            (
+                (&[9.0, 4.25, 12.0], &[3.25, 11.0], (-0.5_f64).next_down()),
+                -2.773_504_163_444_308_5e-18,
+            ),
+        ],
+    );
+
+    // The fixed-point retry requires a normal result. Arb gives zero, a subnormal,
+    // a value below half a subnormal unit and an overflow, respectively.
+    assert_eq!(hyppfq([9.0, 4.25, 12.0], [3.25, 11.0], -0.5), None);
+    for a in [1800.0, 1900.0] {
+        assert_eq!(hyppfq([a, 4.25, 0.5], [3.25, -0.5], -0.5), None);
+    }
+    assert_eq!(hyppfq([34.25, 36.25, -57.8, 83.6], [1e-310, 63.9, 59.2], 0.216), None);
+}
+
+#[test]
 fn test_hyppfq_unity_fixed() {
     // The absolute term mass exceeds the result by a factor of 2.5e18.
     let y = xsf::hyppfq([-48.4, -0.00408, -0.597], [0.0197, -4.88], 1.0);

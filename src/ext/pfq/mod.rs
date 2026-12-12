@@ -1063,6 +1063,10 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         y.or_better(|| {
             series::pfq_endpoint(&a, &b, z).or_else(|| euler::estimate(&mut a, &mut b, z))
         })
+        .or_better(|| {
+            (a.len() >= 3 && a.len() == b.len() + 1 && z.abs() < 1.0).then_some(())?;
+            fixed_endpoint::estimate(&descending(a), &descending(b), z)
+        })
     }
 }
 
