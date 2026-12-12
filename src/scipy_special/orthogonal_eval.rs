@@ -139,7 +139,7 @@ mod sealed {
         + num_traits::One
         + Into<num_complex::Complex64>
         + From<f64>
-        + Clone
+        + Copy
     {
         const ZERO: Self;
 
@@ -165,7 +165,7 @@ mod sealed {
         fn ldexp(self, e: i32) -> Self;
 
         fn chebyshev_fractional<const SECOND: bool, const SHIFTED: bool>(
-            &self,
+            self,
             n: f64,
         ) -> Option<Self>;
 
@@ -179,17 +179,7 @@ mod sealed {
 
         /// `hyp2f1_sh` by the recurrence of the integer degrees of the Gegenbauer case, if it
         /// is used for `Self` and those parameters, and finite
-        #[inline]
-        fn hyp2f1_sh_recurrence(
-            &self,
-            _n: f64,
-            _b: f64,
-            _c: f64,
-            _lam: f64,
-            _sym: bool,
-        ) -> Option<Self> {
-            None
-        }
+        fn hyp2f1_sh_recurrence(self, n: f64, b: f64, c: f64, lam: f64, sym: bool) -> Option<Self>;
 
         /// `hyp2f1_sh` without `hyp2f1_sh_recurrence`
         fn hyp2f1_sh_series(self, n: f64, b: f64, c: f64, lam: f64) -> Self;
@@ -197,7 +187,7 @@ mod sealed {
         /// `2F1(a, b; c; (1 - x) / 2)` by Pfaff's transformation (DLMF 15.8.1) in the exact
         /// `t = (1 + x) / 2`, for complex x near -1 where that is more accurate
         #[inline]
-        fn hyp2f1_left_pfaff(&self, _a: f64, _b: f64, _c: f64) -> Option<Self> {
+        fn hyp2f1_left_pfaff(self, _a: f64, _b: f64, _c: f64) -> Option<Self> {
             None
         }
     }
@@ -247,16 +237,16 @@ mod sealed {
 
         #[inline]
         fn chebyshev_fractional<const SECOND: bool, const SHIFTED: bool>(
-            &self,
+            self,
             n: f64,
         ) -> Option<Self> {
             let interior = if SHIFTED {
-                0.0 < *self && *self < 1.0
+                0.0 < self && self < 1.0
             } else {
                 self.abs() < 1.0
             };
             interior.then(|| {
-                super::chebyshev_fractional::<SECOND>(n, chebyshev_abscissa::<SHIFTED>(*self))
+                super::chebyshev_fractional::<SECOND>(n, chebyshev_abscissa::<SHIFTED>(self))
             })
         }
 
@@ -266,14 +256,7 @@ mod sealed {
         }
 
         #[inline]
-        fn hyp2f1_sh_recurrence(
-            &self,
-            n: f64,
-            b: f64,
-            c: f64,
-            lam: f64,
-            sym: bool,
-        ) -> Option<Self> {
+        fn hyp2f1_sh_recurrence(self, n: f64, b: f64, c: f64, lam: f64, sym: bool) -> Option<Self> {
             // Unlike in xsf, odd integer degrees of the Gegenbauer case use the three-term
             // recurrence near the origin (as for complex z), where the series cancels
             // catastrophically to their small values (the even ones don't vanish there).
@@ -284,7 +267,7 @@ mod sealed {
             super::int_degree(nu, 0.0, 0.0)
                 .filter(|&nu| nu % 2 == 1 && sym && c > 0.0 && lam.is_finite())
                 .filter(|&n| super::near_origin(n.into(), self.abs()))
-                .map(|n| super::gegenbauer_hyp2f1_origin(n, 0.5 * lam, *self))
+                .map(|n| super::gegenbauer_hyp2f1_origin(n, 0.5 * lam, self))
                 .filter(OrthoPolyArg::is_finite)
         }
     }
@@ -334,14 +317,14 @@ mod sealed {
 
         #[inline]
         fn chebyshev_fractional<const SECOND: bool, const SHIFTED: bool>(
-            &self,
+            self,
             n: f64,
         ) -> Option<Self> {
             // Unlike in xsf, use the real forms on the interior real axis.
             self.as_real()
                 .and_then(|x| x.chebyshev_fractional::<SECOND, SHIFTED>(n))
                 .map(Self::from)
-                .or_else(|| super::chebyshev_fractional_complex::<SECOND, SHIFTED>(n, *self))
+                .or_else(|| super::chebyshev_fractional_complex::<SECOND, SHIFTED>(n, self))
         }
 
         #[inline]
@@ -364,7 +347,7 @@ mod sealed {
         }
 
         #[inline]
-        fn hyp2f1_left_pfaff(&self, a: f64, b: f64, c: f64) -> Option<Self> {
+        fn hyp2f1_left_pfaff(self, a: f64, b: f64, c: f64) -> Option<Self> {
             // `1 + Re x` is exact by Sterbenz's lemma, and `|1 - 1/t| > 3` for `|t| < 1/4`
             let t = (self + 1.0) * 0.5;
             let r = t.norm();
@@ -379,14 +362,7 @@ mod sealed {
         }
 
         #[inline]
-        fn hyp2f1_sh_recurrence(
-            &self,
-            n: f64,
-            b: f64,
-            c: f64,
-            lam: f64,
-            sym: bool,
-        ) -> Option<Self> {
+        fn hyp2f1_sh_recurrence(self, n: f64, b: f64, c: f64, lam: f64, sym: bool) -> Option<Self> {
             // Unlike in xsf, integer degrees of the Gegenbauer case `lam + 1 = 2c` use the
             // recurrence of `eval_gegenbauer`, since the complex series cancels catastrophically
             // for large degrees. Its `alpha = lam / 2` keeps the digits of a small `c`, which
@@ -401,7 +377,7 @@ mod sealed {
             let p = super::int_degree(nu, 0.0, 0.0)
                 .filter(|_| sym && c > 0.0)
                 .map(|n| {
-                    let z = if self.re < 0.0 { -*self } else { *self };
+                    let z = if self.re < 0.0 { -self } else { self };
                     let mut p = if super::near_origin(n.into(), z.norm()) {
                         super::gegenbauer_hyp2f1_origin(n, 0.5 * lam, z)
                     } else if c == 1.0 {
@@ -438,7 +414,7 @@ fn symmetric_degree(n: f64, b: f64, lam: f64, rtol: f64) -> f64 {
 }
 
 /// `hyp2f1_sh` without `hyp2f1_sh_recurrence`
-fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg + Copy>(x: Z, n: f64, b: f64, c: f64, lam: f64) -> Z {
+fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(x: Z, n: f64, b: f64, c: f64, lam: f64) -> Z {
     // Unlike in xsf, try the recurrence in the degree where the hypergeometric series cancels
     // catastrophically for large non-integer degrees.
     let nu = n.max(-b); // the 2F1 is symmetric in n and -n - lam
@@ -454,7 +430,7 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg + Copy>(x: Z, n: f64, b: f64, c: f64
 }
 
 /// `2F1(a, b; c; (1 - x) / 2)`, given its rounded argument `w`
-fn hyp2f1_shifted<Z: sealed::OrthoPolyArg + Copy>(a: f64, b: f64, c: f64, x: Z, w: Z) -> Z {
+fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(a: f64, b: f64, c: f64, x: Z, w: Z) -> Z {
     let pfaff = || {
         x.as_real()
             .filter(|&x| -1.0 < x && x < -0.5)
@@ -493,7 +469,7 @@ fn hyp2f1_left_pfaff_real(a: f64, c_minus_b: Dd, c: Dd, t: f64) -> Option<f64> {
 /// `G_n = 2F1(-n, n + lam; c; (1 - x) / 2)`: the terms add up to about `xi(1 + |1 - x|)^n`, and
 /// `G_n` is about `|xi(x)|^n`, with `xi(x) = exp(acosh(x))`, so that `ln |xi(x)|` is the `acosh`
 /// of `(|x + 1| + |x - 1|) / 2`.
-fn series_loss<Z: sealed::OrthoPolyArg + Copy>(x: Z, n: f64) -> f64 {
+fn series_loss<Z: sealed::OrthoPolyArg>(x: Z, n: f64) -> f64 {
     let (xp1, xm1) = ((x + 1.0).norm(), (x - 1.0).norm());
     n * ((1.0 + xm1).acosh() - (0.5 * (xp1 + xm1)).acosh())
 }
@@ -548,7 +524,7 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 ///   which can exceed those in the starting values). Within `HYP2F1_EPS` of an integer degree, it
 ///   adds `HYP2F1_ETHRESH |G_n|`, as the starting values, with `a` near a nonpositive integer, can
 ///   share a relative error of up to about `HYP2F1_ETHRESH` that the residual doesn't show.
-fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
+fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     x: Z,
     n: f64,
     lam: f64,
@@ -704,7 +680,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
 }
 
 /// The first two normalized Jacobi seeds and their estimated relative error for non-real `w`.
-fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg + Copy>(
+fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg>(
     w: Z,
     v: f64,
     lam: f64,
@@ -790,12 +766,7 @@ fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg + Copy>(
 
 /// `(p, q, r)` of the recurrence `G_v = (p G_{v-1} - q G_{v-2}) / r` of `jacobi_hyp2f1_recurrence`,
 /// and a bound of the sum of the absolute values of the terms of `p` for `|x| <= 1`
-fn jacobi_pqr<Z: sealed::OrthoPolyArg + Copy>(
-    x: Z,
-    v: f64,
-    lam: f64,
-    c: f64,
-) -> (Z, f64, f64, f64) {
+fn jacobi_pqr<Z: sealed::OrthoPolyArg>(x: Z, v: f64, lam: f64, c: f64) -> (Z, f64, f64, f64) {
     let (alpha, beta, ab) = (c - 1.0, lam - c, lam - 1.0);
     let t = 2.0 * v + ab;
     let (tt, ab_term) = (t * (t - 2.0), (alpha - beta) * ab);
@@ -879,7 +850,7 @@ trait Jacobi: sealed::OrthoPolyArg {
     /// Corresponds to `xsf::detail::eval_jacobi`
     #[inline]
     fn jacobi<const CONNECT: bool>(self, n: f64, a: f64, b: f64) -> Self {
-        let z = self.clone().into();
+        let z = self.into();
         let endpoint = z.im == 0.0 && is_jacobi_endpoint(z.re) && a.is_finite() && b.is_finite();
         // Unlike in xsf, integer degrees with `alpha, beta > -1` use the recurrence of the integer
         // degrees, since the series cancels catastrophically for large degrees, unless the
@@ -887,7 +858,7 @@ trait Jacobi: sealed::OrthoPolyArg {
         let degree = int_degree(n, a, b).filter(|_| !endpoint);
         let tried = degree.is_some();
         if let Some(n) = degree
-            && let Some(p) = eval_jacobi_l_reflected::<_, true>(n, a, b, self.clone(), 0.0)
+            && let Some(p) = eval_jacobi_l_reflected::<_, true>(n, a, b, self, 0.0)
         {
             return p;
         }
@@ -897,7 +868,7 @@ trait Jacobi: sealed::OrthoPolyArg {
             } else if n == 1.0 {
                 return (self - 1.0) * (0.5 * (1.0 + b));
             } else if n > 1.0 {
-                let p = self.clone().jacobi::<CONNECT>(n - 1.0, 1.0, b);
+                let p = self.jacobi::<CONNECT>(n - 1.0, 1.0, b);
                 return (self - 1.0) * ((n + b) / (2.0 * n)) * p;
             }
         }
@@ -931,7 +902,7 @@ trait Jacobi: sealed::OrthoPolyArg {
             let d = n + c;
             let child = |n, a| match connect(n, a) {
                 Some((p, _)) => (Self::from(p), true),
-                None => (self.clone().jacobi::<false>(n, a, b), false),
+                None => (self.jacobi::<false>(n, a, b), false),
             };
             let (p, p_connected) = child(n, c);
             let (q, q_connected) = child(n - 1.0, c + 1.0);
@@ -952,7 +923,7 @@ trait Jacobi: sealed::OrthoPolyArg {
             if b.fract() == 0.0 && (n + a + 1.0..=n).contains(&-b) {
                 return if self.is_nan() { self } else { Self::ZERO };
             }
-            let w = (self.clone() - 1.0) * 0.5;
+            let w = (self - 1.0) * 0.5;
             return Self::endpoint_power(self.jacobi::<CONNECT>(n + a, -a, b), w, n, -a, b);
         }
         // Unlike in xsf, where the binomial is NaN for an integer α < -n, use the checked product
@@ -975,8 +946,8 @@ trait Jacobi: sealed::OrthoPolyArg {
             n,
             a,
             b,
-            || (self.clone() + 1.0) * 0.5,
-            |n, a, b| self.clone().jacobi::<true>(n, a, b),
+            || (self + 1.0) * 0.5,
+            |n, a, b| self.jacobi::<true>(n, a, b),
         ) {
             return p;
         }
@@ -1033,10 +1004,7 @@ trait Jacobi: sealed::OrthoPolyArg {
         let exact_lam = self.as_f64().is_none() || two_sum(a + b, 1.0).1 == 0.0;
         // Unlike in xsf, use the symmetric recurrence only for finite parameters.
         let sym = a == b && a.is_finite() && !(tried && a == 0.0) && exact_lam;
-        let p = self
-            .clone()
-            .hyp2f1_sh(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym)
-            * d;
+        let p = self.hyp2f1_sh(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym) * d;
         // Unlike in xsf, retry a non-finite result by reflection (DLMF Table 18.6.1) when c = α + 1
         // is near a pole, unless c = β + 1 is too.
         if !p.is_finite()
@@ -1069,7 +1037,7 @@ trait Jacobi: sealed::OrthoPolyArg {
         let return_nan = int_below && (self.as_f64().is_some() || n <= HYP2F1_RECUR_MAXITER);
         jacobi_near_int_alpha(n, a, b, w(x))
             .map(|(y, _)| Self::from(y))
-            .or_else(|| return_nan.then(|| self.clone() * f64::NAN))
+            .or_else(|| return_nan.then(|| *self * f64::NAN))
     }
 
     /// `P_n^(α, -l)` for an integer `α < -n` and `1 <= l <= n` as `binom(n + α, l) / binom(n, l)
@@ -1098,7 +1066,7 @@ trait Jacobi: sealed::OrthoPolyArg {
             (p.ldexp(-e), e)
         };
         let (p, e) = jacobi_endpoint_factors(n as i32, l as i32, c).fold(split(p), |(p, e), r| {
-            let (p, k) = split(p * (w.clone() * r));
+            let (p, k) = split(p * (w * r));
             (p, e + k)
         });
         p.ldexp(e)
@@ -1176,11 +1144,11 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             .or_else(|| self.as_real().filter(|_| n.fract() != 0.0));
         // Unlike in xsf, integer degrees keep the rounding error of Re(2z - 1) in the recurrence.
         let lo = two_sum(2.0 * self.re(), -1.0).1;
-        let z = self.clone() * 2.0 - 1.0;
+        let z = self * 2.0 - 1.0;
         if lo != 0.0
             && lo.is_finite()
-            && let Some(p) = int_degree(n, a, b)
-                .and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, z.clone(), lo))
+            && let Some(p) =
+                int_degree(n, a, b).and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, z, lo))
         {
             return p;
         }
@@ -1202,8 +1170,8 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
                         n,
                         a,
                         b,
-                        || self.clone(),
-                        |n, a, b| self.clone().shifted_jacobi::<true>(n, a, b),
+                        || self,
+                        |n, a, b| self.shifted_jacobi::<true>(n, a, b),
                     )
                 })
             {
@@ -1357,7 +1325,7 @@ fn jacobi_left_zero<Z: sealed::OrthoPolyArg>(
     let degree = int_degree(n, -b, a)?;
     let l = -b as i32;
     let m = degree - l;
-    let t = (x.clone() + 1.0) * 0.5;
+    let t = (*x + 1.0) * 0.5;
     let distance = t.norm();
     let top = n + a + 1.0;
     let c = 1.0 - b;
@@ -1368,7 +1336,7 @@ fn jacobi_left_zero<Z: sealed::OrthoPolyArg>(
     if !(error <= SQRT_EPSILON) {
         return None;
     }
-    let power = num_traits::pow(-t.clone(), l as usize);
+    let power = num_traits::pow(-t, l as usize);
     let power_magnitude = power.norm();
     if !power_magnitude.is_normal() {
         return None;
@@ -1398,7 +1366,7 @@ fn jacobi_left_zero<Z: sealed::OrthoPolyArg>(
     } else {
         2.0 * relative_error
     };
-    let discrepancy = (value.clone() - result.clone()).norm();
+    let discrepancy = (*value - result).norm();
     (!value.is_finite() || discrepancy / magnitude > threshold).then_some(result)
 }
 
@@ -1629,7 +1597,7 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     // Unlike in xsf, evaluate the real-axis quadratic before its cubic recurrence overflows.
     if n == 2
         && has_large_jacobi_parameter(alpha, beta)
-        && let Some(v) = jacobi_large_quadratic(alpha, beta, x.clone().into())
+        && let Some(v) = jacobi_large_quadratic(alpha, beta, x.into())
     {
         return Some(Z::ZERO + v);
     }
@@ -1639,7 +1607,7 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
         && x.norm() < ORIGIN_RADIUS
     {
         // Unlike in xsf, recur in x itself near the origin, where x - 1 rounds x away.
-        let (y, prev) = jacobi_three_term(n, alpha, beta, &(x.clone() + lo));
+        let (y, prev) = jacobi_three_term(n, alpha, beta, &(x + lo));
         // Replay, reflected as below, by a bound on the last increment of `eval_jacobi_l` (up to
         // its binomial factor), but not for odd symmetric polynomials below EPSILON, where the
         // replay loses more of x than this recurrence.
@@ -1670,7 +1638,7 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
 /// `alpha, beta > -1`, and `P_{n-1}^(alpha, beta)(z)`
 fn jacobi_three_term<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, beta: f64, z: &Z) -> (Z, Z) {
     let ab2 = (alpha + 1.0) + (beta + 1.0);
-    let (mut p0, mut p1) = (Z::one(), (z.clone() * ab2 + (alpha - beta)) * 0.5);
+    let (mut p0, mut p1) = (Z::one(), (*z * ab2 + (alpha - beta)) * 0.5);
     for k in 1..n {
         let k = f64::from(k);
         // 2k + α + β, and the coefficients divided early, so that they don't overflow
@@ -1679,7 +1647,7 @@ fn jacobi_three_term<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, beta: f64, z: 
         let a = (s + 1.0) / r2 * ((s + 2.0) / r1);
         let b = (alpha - beta) / r1 * ((alpha + beta) / r2) * ((s + 1.0) / s);
         let c = (k + alpha) / r2 * ((k + beta) / r1) * ((s + 2.0) / s * 2.0);
-        let p2 = (z.clone() * a + b) * p1.clone() - p0 * c;
+        let p2 = (*z * a + b) * p1 - p0 * c;
         (p0, p1) = (p1, p2);
     }
     (p1, p0)
@@ -1697,7 +1665,7 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     // for alpha and beta near -1.
     let ab2 = (alpha + 1.0) + (beta + 1.0);
     // Unlike in xsf, keep the residual of a rounded argument, which survives the reflection.
-    let xm1 = x.clone() - 1.0 + lo;
+    let xm1 = x - 1.0 + lo;
     if n == 0 {
         Z::ZERO + 1.0
     } else if n == 1 {
@@ -1708,8 +1676,8 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
         let n = f64::from(n);
         xm1 * ((n + beta) / (2.0 * n)) * x.eval_jacobi(n - 1.0, 1.0, beta)
     } else {
-        let mut d = xm1.clone() * ab2 / (2.0 * (alpha + 1.0));
-        let mut p = d.clone() + 1.0;
+        let mut d = xm1 * ab2 / (2.0 * (alpha + 1.0));
+        let mut p = d + 1.0;
         // Unlike in xsf, `binom(n + alpha, n)` is the product of `(k + alpha) / k` for
         // `alpha > -1`, without the rounding of `n + alpha` in `jacobi_binom`, which costs up to
         // about `ln(n) ulp(n)` (relative), e.g. for the weights of `roots_jacobi`.
@@ -1717,21 +1685,19 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
         // Unlike in xsf, take p_2 from DLMF 18.5.7 where the first step of the recurrence cancels.
         let first = i32::from(first_step_cancels(alpha, beta));
         if first == 1 {
-            let h = xm1.clone() * 0.5;
-            let p2 = h.clone()
-                * ((ab2 + 1.0) / (alpha + 1.0))
-                * (h * ((ab2 + 2.0) / (alpha + 2.0)) + 2.0)
-                + 1.0;
+            let h = xm1 * 0.5;
+            let p2 =
+                h * ((ab2 + 1.0) / (alpha + 1.0)) * (h * ((ab2 + 2.0) / (alpha + 2.0)) + 2.0) + 1.0;
             // p2 - p ~ p2 ~ h² at nonfinite p ~ h
-            d = p2.clone() - if p.norm().is_finite() { p } else { Z::ZERO };
+            d = p2 - if p.norm().is_finite() { p } else { Z::ZERO };
             p = p2;
             binom *= 0.5 * (alpha + 2.0);
         }
         for kk in first..n - 1 {
             let k = f64::from(kk) + 1.0;
             let (a, b, denom) = jacobi_coefficients(k, alpha, beta, ab2);
-            d = (xm1.clone() * a * p.clone() + d * b) / denom;
-            p = p + d.clone();
+            d = (xm1 * a * p + d * b) / denom;
+            p = p + d;
             binom *= (k + 1.0 + alpha) / (k + 1.0);
         }
         if REPLAY {
@@ -2682,7 +2648,7 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     {
         return Z::from(y);
     }
-    let y = gegenbauer_from_hyp2f1(n, alpha, z.clone());
+    let y = gegenbauer_from_hyp2f1(n, alpha, z);
     // Unlike in xsf, recur in the degree for complex z and alpha < -1/2, where c = alpha + 1/2 < 0
     // makes the Jacobi recurrence of `hyp2f1_sh` generally unavailable and the 2F1 can cancel.
     gegenbauer_degree_recurrence(n, alpha, z, &y).unwrap_or(y)
@@ -2706,18 +2672,18 @@ fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
         && steps >= 3.0;
     let ln_tol = (HYP2F1_ETHRESH / f64::EPSILON).ln();
     if !(eligible && {
-        let x: num_complex::Complex64 = z.clone().into();
+        let x: num_complex::Complex64 = z.into();
         series_loss(x, n).min(series_loss(-x, n)) > ln_tol
     }) {
         return None;
     }
     let k1 = n - (steps - 1.0);
     let [g0, g1, g2] =
-        [n - steps, k1, n - (steps - 2.0)].map(|k| gegenbauer_from_hyp2f1(k, alpha, z.clone()));
+        [n - steps, k1, n - (steps - 2.0)].map(|k| gegenbauer_from_hyp2f1(k, alpha, z));
     let z2 = z * 2.0;
-    let pqr = |k: f64| (z2.clone() * (k + alpha), k + alpha2 - 1.0, k + 1.0);
+    let pqr = |k: f64| (z2 * (k + alpha), k + alpha2 - 1.0, k + 1.0);
     let (p1, q1, r1) = pqr(k1);
-    let (pg1, qg0) = (p1.clone() * g1.clone(), g0.clone() * q1);
+    let (pg1, qg0) = (p1 * g1, g0 * q1);
     let denom = pg1.norm() + qg0.norm();
     let residual = 2.0 * ((pg1 - qg0) / r1 - g2).norm() * r1;
     let seed_error = residual / denom;
@@ -2726,11 +2692,11 @@ fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
     }
     let (one, zero) = (Z::one(), Z::ZERO);
     // the solution from (g0, g1), and those with starting values (1, 0) and (0, 1)
-    let start = [(g0.clone(), g1.clone()), (one.clone(), zero.clone()), (zero, one)];
+    let start = [(g0, g1), (one, zero), (zero, one)];
     // `n - j` is exact for integer `0 <= j <= n`
     let [(_, y), (_, y10), (_, y01)] = (1..steps as u32).rev().fold(start, |sols, j| {
         let (p, q, r) = pqr(n - f64::from(j));
-        sols.map(|(c0, c1)| (c1.clone(), (p.clone() * c1 - c0 * q) / r))
+        sols.map(|(c0, c1)| (c1, (p * c1 - c0 * q) / r))
     });
     // the residual weighs g1 by p1 = O(z), so for odd k1, where C_k1 vanishes at the origin, it
     // estimates the error of g1 only as |residual / p1|, with the residual at least its rounding
@@ -2745,10 +2711,7 @@ fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
     // ~8 roundings per step, amplified as the seeds
     let pole_error = f64::EPSILON / (c - c.round()).abs();
     let error = (seed_error + pole_error + 8.0 * steps * f64::EPSILON) * growth + g1_error;
-    (y.is_finite()
-        && error < 0.5 * y.norm()
-        && !((y.clone() - series.clone()).norm() <= 2.0 * error))
-        .then_some(y)
+    (y.is_finite() && error < 0.5 * y.norm() && !((y - *series).norm() <= 2.0 * error)).then_some(y)
 }
 
 /// `gegenbauer` without the `eval_gegenbauer_l` dispatch for integer degrees and real x
@@ -2788,9 +2751,9 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
             _ if k as f64 > MAX_RECURRENCE_DEGREE => Z::ZERO * f64::NAN,
             _ => {
                 let p = if origin {
-                    gegenbauer_hyp2f1_origin(k as i32, alpha, z.clone())
+                    gegenbauer_hyp2f1_origin(k as i32, alpha, z)
                 } else {
-                    gegenbauer_hyp2f1_l(k, alpha, z.clone())
+                    gegenbauer_hyp2f1_l(k, alpha, z)
                 };
                 p * crate::binom(k as f64 + 2.0 * alpha - 1.0, k as f64)
             },
@@ -2802,15 +2765,13 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
         // 4w (1 - w)) in two halves, the first times the binomial, as g can be large where the
         // power underflows
         let (u, g) = if int_n && n >= 2.0 * h {
-            let g = z
-                .clone()
-                .hyp2f1_sh(n - 2.0 * h, n + 1.0, h + 1.0, 2.0 * h + 1.0, true);
-            ((Z::one() - z.clone()) * (z.clone() + 1.0), g)
+            let g = z.hyp2f1_sh(n - 2.0 * h, n + 1.0, h + 1.0, 2.0 * h + 1.0, true);
+            ((Z::one() - z) * (z + 1.0), g)
         } else {
-            let g = z.clone().hyp2f1_sh(n - h, n - h + 1.0, h + 1.0, 1.0, false);
-            ((Z::one() - z.clone()) * 2.0, g)
+            let g = z.hyp2f1_sh(n - h, n - h + 1.0, h + 1.0, 1.0, false);
+            ((Z::one() - z) * 2.0, g)
         };
-        let half = num_traits::pow(u.clone(), h as usize / 2) * crate::binom(h - 0.5, h);
+        let half = num_traits::pow(u, h as usize / 2) * crate::binom(h - 0.5, h);
         let f = g * half * num_traits::pow(u, h as usize - h as usize / 2);
         let reflected = (2.0 * h - 1.0 - n) as i64;
         return if int_n { f - low(reflected) } else { f };
@@ -2853,7 +2814,7 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
     // Unlike in xsf, scale a finite 2F1 by 2 alpha first for subnormal prefactors.
     if n > 0.0 && alpha2 != 0.0 && alpha < 0.25 && d.abs() < f64::MIN_POSITIVE {
         let inv_beta = 1.0 / (b * crate::beta(alpha2 + 1.0, n));
-        let y = g.clone() * alpha2 * (inv_beta / n);
+        let y = g * alpha2 * (inv_beta / n);
         if inv_beta.is_normal() && y.is_finite() {
             return y;
         }
@@ -3027,8 +2988,8 @@ fn gegenbauer_near_minus_half(n: i64, alpha: f64, x: f64) -> f64 {
 /// `C_n^(alpha)(x) / binom(n + 2 alpha - 1, n)` by the recurrence of `eval_gegenbauer_l`, for
 /// `n >= 1`, i.e. `2F1(-n, n + 2 alpha; alpha + 1/2; (1 - x) / 2)`
 pub(super) fn gegenbauer_hyp2f1_l<Z: sealed::OrthoPolyArg>(n: i64, alpha: f64, x: Z) -> Z {
-    let xm1 = x.clone() - 1.0;
-    gegenbauer_difference(1..n, alpha, &xm1, xm1.clone(), x)
+    let xm1 = x - 1.0;
+    gegenbauer_difference(1..n, alpha, &xm1, xm1, x)
 }
 
 #[inline]
@@ -3041,8 +3002,8 @@ fn gegenbauer_difference<Z: sealed::OrthoPolyArg>(
 ) -> Z {
     for k in ks {
         let (a, b) = gegenbauer_coefficients(k as f64, alpha);
-        d = xm1.clone() * a * p.clone() + d * b;
-        p = p + d.clone();
+        d = *xm1 * a * p + d * b;
+        p = p + d;
     }
     p
 }
@@ -3063,10 +3024,10 @@ fn gegenbauer_three_term<Z: sealed::OrthoPolyArg>(k: i64, alpha: f64, z: Z) -> Z
         _ if k as f64 > MAX_RECURRENCE_DEGREE => Z::ZERO * f64::NAN,
         _ => {
             let z2 = z * 2.0;
-            let (mut c0, mut c1) = (Z::one(), z2.clone() * alpha);
+            let (mut c0, mut c1) = (Z::one(), z2 * alpha);
             for j in 1..k {
                 let j = j as f64;
-                let c2 = z2.clone() * ((j + alpha) / (j + 1.0)) * c1.clone()
+                let c2 = z2 * ((j + alpha) / (j + 1.0)) * c1
                     - c0 * (((j - 1.0) + 2.0 * alpha) / (j + 1.0));
                 (c0, c1) = (c1, c2);
             }
@@ -3082,11 +3043,11 @@ fn gegenbauer_three_term<Z: sealed::OrthoPolyArg>(k: i64, alpha: f64, z: Z) -> Z
 // cold: used only near the origin, so it stays out of the callers' common paths
 #[cold]
 fn gegenbauer_hyp2f1_origin<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> Z {
-    let (mut g0, mut g1) = (Z::ZERO + 1.0, x.clone());
+    let (mut g0, mut g1) = (Z::ZERO + 1.0, x);
     let x2 = x * 2.0;
     for k in 1..n {
         let k = f64::from(k);
-        let g2 = (x2.clone() * (k + alpha) * g1.clone() - g0 * k) / (k + 2.0 * alpha);
+        let g2 = (x2 * (k + alpha) * g1 - g0 * k) / (k + 2.0 * alpha);
         (g0, g1) = (g1, g2);
     }
     g1
@@ -3544,7 +3505,7 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     // since the complex series cancels catastrophically for large degrees.
     let l = int_degree(n, alpha, 0.0)
         .filter(|_| z.as_f64().is_none())
-        .map(|n| eval_genlaguerre_l(n, alpha, z.clone()));
+        .map(|n| eval_genlaguerre_l(n, alpha, z));
     if let Some(l) = l.filter(sealed::OrthoPolyArg::is_finite) {
         return l;
     }
@@ -3581,12 +3542,12 @@ fn eval_genlaguerre_l<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> Z {
         return -x + (alpha + 1.0);
     }
 
-    let mut d = -x.clone() / (alpha + 1.0);
-    let mut p = d.clone() + 1.0;
+    let mut d = -x / (alpha + 1.0);
+    let mut p = d + 1.0;
     for k in 1..n {
         let (denom, ratio) = laguerre_coefficients(k, alpha);
-        d = -x.clone() / denom * p.clone() + d * ratio;
-        p = p + d.clone();
+        d = -x / denom * p + d * ratio;
+        p = p + d;
     }
     p * binom_alpha(f64::from(n), alpha)
 }
