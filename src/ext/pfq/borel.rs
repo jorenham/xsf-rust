@@ -1,17 +1,20 @@
 //! Divergent `p > q + 1` Borel summation and `2F0` evaluation via `hypu`.
 
 use core::cell::OnceCell;
+use core::f64::consts::LN_2;
 use core::iter::{once, successors};
 
 use super::asymptotic::{Alg, asymptotic_sum, pfq_alg, pfq_alg_dd};
 use super::series::{pfq_terms, pfq_weniger_dd};
 use super::{
     Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_INACCURATE, PFQ_TOL, SeriesReal, add_exp,
-    ldexp_i64, pfq_settled,
+    descending, ldexp_i64, pfq_settled, quad,
 };
+use crate::ext::quadpack::REL_ROUNDOFF_FLOOR;
 use crate::utils::{SQRT_EPSILON, is_nonpos_int, pow2};
 use crate::xsf::cephes::dd_real::{frexp_f64, two_prod, two_sum};
 use crate::xsf::xsf_hypu_digits;
+use crate::{bessel_k, gamma};
 
 /// Digits of U beyond those of `PFQ_TOL` that `chgu` must estimate for the Borel sum of 2F0 to be
 /// taken before the other methods, as these are often more accurate (measured)
@@ -70,7 +73,7 @@ pub(super) fn hyp3f0_near_coincident(a: &[f64], b: &[f64], z: f64) -> Option<Est
 // unit-scale Gamma variables X and Y with shapes b and c, respectively.
 #[cold]
 pub(super) fn hyp3f0_gamma_product(upper: &[f64], lower: &[f64], z: f64) -> Option<Estimate> {
-    let [c, b, a] = super::descending(<[f64; 3]>::try_from(upper).ok()?);
+    let [c, b, a] = descending(<[f64; 3]>::try_from(upper).ok()?);
     let s = b + c;
     // The density of 2 sqrt(XY) vanishes at zero for b >= 1. Keep its power and
     // gamma factors well within binary64 range on the finite integration interval.
@@ -80,7 +83,7 @@ pub(super) fn hyp3f0_gamma_product(upper: &[f64], lower: &[f64], z: f64) -> Opti
     let root = (-z).sqrt() / 2.0;
     // U ≤ X+Y ~ Gamma(s), and E[exp((X+Y)/2)] = 2^s. At this endpoint
     // Markov's inequality bounds the omitted probability by less than epsilon^2.
-    let end = 2.0 * core::f64::consts::LN_2 * (s + 106.0);
+    let end = 2.0 * LN_2 * (s + 106.0);
     // U = 2 √(XY) has density 2 (u/2)^(b+c-1) K_(b-c)(u)/(Γ(b) Γ(c)).
     // root*u = sinh(w) resolves the scale of (1+(root*u)^2)^(-a).
     let hi = (root * end).asinh();
@@ -94,16 +97,56 @@ pub(super) fn hyp3f0_gamma_product(upper: &[f64], lower: &[f64], z: f64) -> Opti
         let k = if b == c {
             crate::bessel_k0(u)
         } else {
-            crate::bessel_k(c - b, u)
+            bessel_k(c - b, u)
         };
         (u / 2.0).powf(s - 1.0) * k * w.cosh().powf(1.0 - 2.0 * a)
     };
-    let (sum, error) = crate::ext::quadpack::quad(f, 0.0, hi, 0.0, PFQ_TOL / 4.0);
-    let norm = 2.0 / (root * crate::gamma(b) * crate::gamma(c));
+    let (sum, error) = quad(f, 0.0, hi, 0.0, PFQ_TOL / 4.0);
+    let norm = 2.0 / (root * gamma(b) * gamma(c));
     let value = norm * sum;
     let tail = f64::EPSILON.powi(2) * hi.cosh().powf(-2.0 * a);
     let result = Estimate::absolute((value, norm * error + tail + rounding * value));
     ((f64::MIN_POSITIVE..=1.0).contains(&value) && result.is_accurate()).then_some(result)
+}
+
+/// Gamma product in x = sqrt(XY) for comparable shapes (DLMF 16.5.1 and 10.43.19).
+#[cold]
+pub(super) fn hyp3f0_direct(upper: &[f64], lower: &[f64], z: f64) -> Option<Estimate> {
+    let [a, b, c] = descending(<[f64; 3]>::try_from(upper).ok()?);
+    // Put the largest shape in the kernel. Keep the density allowance of hyp3f0_gamma_product,
+    // with half an epsilon for rounding the kernel base.
+    let s = b + c;
+    let rounding = f64::EPSILON * (64.0 + 3.0 * s + 0.5 * a);
+    let tol = PFQ_TOL - rounding;
+    // Keep b - c exact and the kernel scale at least one. The quadrature floor and a >= s/2
+    // imply s < 104, so x^(s - 1) stays in range up to exp(5).
+    let comparable = c >= 1.0 && a <= 2.0 * c;
+    if !(lower.is_empty() && (-1.0..0.0).contains(&z) && comparable && tol >= REL_ROUNDOFF_FLOOR) {
+        return None;
+    }
+    // Split the power to avoid rounding b + c - 1.
+    let f = |x: f64| {
+        let kernel = (Dd::ONE - Dd::new(z) * x * x).hi.powf(-a);
+        x.powf(b) * x.powf(c - 1.0) * bessel_k(b - c, 2.0 * x) * kernel
+    };
+    // As above, the tail probability is below epsilon^2, so the decreasing kernel loses at
+    // most that fraction of the integral.
+    let end = LN_2 * (s + 106.0);
+    let (sum, error) = quad(f, 0.0, end, 0.0, tol.min(PFQ_TOL / 4.0));
+    // Both rules can miss the peak. Check on a uniform log(x) grid by the trapezoidal rule.
+    // Shifting by i*pi/6 costs at most sec(pi/6)^(s + a) in L1 (DLMF 10.32.9). With s + a < 193,
+    // 20 steps per unit give relative aliasing <= 2 sec(pi/6)^193 / (exp(20*pi^2/3) - 1) < eps.
+    // exp(5) exceeds end. Below one, x f(x) <= exp(2) 2^a x^(2c - 1) f(1) (DLMF 10.32.9),
+    // so another 40/c log units reduce the tail bound by a factor <= exp(-40).
+    let steps = 20.0;
+    let start = (-steps * (5.0 + 40.0 / c)).floor() as i32;
+    let check = (start..=(5.0 * steps) as i32).fold(Dd::ZERO, |acc, i| {
+        let x = (f64::from(i) / steps).exp();
+        acc + x * f(x)
+    });
+    let y = 4.0 * sum / (gamma(b) * gamma(c));
+    ((f64::MIN_POSITIVE..=1.0).contains(&y) && (check.hi / steps - sum).abs() <= error)
+        .then(|| Estimate::new(y, error / sum + rounding))
 }
 
 /// Cached evaluation of the Borel sum `x^a1 U(a1, a1 - a2 + 1, x)` for `2F0(a1, a2;; -1/x)`,

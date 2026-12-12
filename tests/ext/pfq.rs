@@ -1814,6 +1814,11 @@ fn test_hyppfq_borel() {
         // Independent Mellin–Barnes references for the binary64 arguments.
         (&[4.5; 3], &[], -0.109_739_368_998_628_25, 0.033_217_978_788_527_204),
         (&[9.5; 3], &[], -0.011_663_507_799_970_841, 0.007_625_171_720_296_611),
+        // Arb at the binary64 inputs, including double and triple poles of the integrand.
+        (&[33.1, 43.0, 31.2], &[], -0.055, 1.076_759_374_097_060_1e-44),
+        (&[33.0, 35.0, 39.1], &[], -0.04, 6.604_172_402_762_85e-42),
+        (&[43.5, 45.5, 60.7], &[], -0.0017, 7.159_257_146_338_268e-24),
+        (&[40.0; 3], &[], -1.0, 1.065_646_782_380_263e-97),
         (&[3.5, 4.5, 5.5], &[], -0.1, 0.045_307_283_322_987_085),
         (&[1.5, -2.25, 0.75], &[], -0.05, 1.144_479_810_161_067_8),
         (&[0.3, 1.7, 0.6], &[], -2.5, 0.790_728_400_803_319_9),
@@ -1837,6 +1842,11 @@ fn test_hyppfq_borel() {
     ] {
         let actual = hyppfq(a, b, z).unwrap_or(f64::NAN);
         xsref::assert_close(actual, expected, 1e-14, (a, b, z));
+    }
+    // The Gauss and Kronrod rules can agree while missing the peak (Arb).
+    let (a, z) = ([43.0, 33.1, 31.2], -0.046_030_303_535_567_14);
+    if let Some(actual) = hyppfq(a, [], z) {
+        xsref::assert_close(actual, 1.140_014_064_215_115_9e-42, 1e-13, (a, z));
     }
     // complex for z > 0, as for 2F0
     assert_eq!(hyppfq([1.0, 2.0, 3.0], [], 0.01), None);

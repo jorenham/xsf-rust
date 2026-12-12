@@ -1070,6 +1070,7 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         // Retry the integer-gap continuation last to preserve earlier accepted results.
         .or_better(|| asymptotic::continuation_classes(&a, &b, z))
         .or_better(|| asymptotic::paired_residues(&a, &b, z))
+        .or_better(|| borel::hyp3f0_direct(&a, &b, z))
         .or_better(|| {
             // The series can cancel beyond double-double before the inverse expansion is accurate.
             // Positive 2F2 already retries in hyp2f2_estimate.
