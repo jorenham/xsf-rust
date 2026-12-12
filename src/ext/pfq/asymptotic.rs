@@ -18,6 +18,27 @@ use crate::xsf::Real;
 use crate::xsf::cephes::dd_real::{FRAC_2_PI_DD, LN_SQRT_2PI_DD, frexp_f64};
 use crate::xsf::{cospi, sinpi};
 
+/// Whether `a[j]` contributes a simple pole outside all integer-gap classes.
+fn singleton(a: &[f64], j: usize) -> bool {
+    skip(a, j).all(|ak| !(Dd::new(ak) - a[j]).is_integer())
+}
+
+/// A normal continuation result and its relative error.
+fn normal_estimate(s: Scaled) -> Option<Estimate> {
+    let (y, err) = s.to_f64();
+    y.is_normal().then(|| Estimate::new(y, err))
+}
+
+/// Retry DLMF 16.8.8 with double-double Gamma products for the integer-gap classes too.
+pub(super) fn continuation_classes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    (z < -1.0 && z.is_finite() && a.len() == b.len() + 1).then_some(())?;
+    let first = singleton(a, 0);
+    (1..a.len())
+        .any(|j| singleton(a, j) != first)
+        .then_some(())?;
+    normal_estimate(add_exp_dd(pfq_alg(a, b, z, Alg::DdClasses)?)?)
+}
+
 /// The analytic continuation to `z < -1` (DLMF 16.8.8) and an estimate of its relative error
 /// (which may exceed `PFQ_TOL`), or `None` if evaluation fails or the result is not normal
 ///
@@ -26,17 +47,11 @@ use crate::xsf::{cospi, sinpi};
 /// integer-difference class. It can still return `Some` when neither method meets `PFQ_TOL`, so
 /// callers must check the returned error bound.
 pub(super) fn pfq_continuation(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
-    let to_est = |s: Scaled| {
-        let (y, err) = s.to_f64();
-        y.is_normal().then(|| Estimate::new(y, err))
-    };
     let best = pfq_alg(a, b, z, Alg::Value)
         .and_then(add_exp)
-        .and_then(to_est);
-    let has_singleton =
-        zip(a, 0..).any(|(&aj, j)| skip(a, j).all(|ak| !(Dd::new(ak) - aj).is_integer()));
-    if has_singleton {
-        best.or_better(|| pfq_alg_dd(a, b, z).and_then(to_est))
+        .and_then(normal_estimate);
+    if (0..a.len()).any(|j| singleton(a, j)) {
+        best.or_better(|| pfq_alg_dd(a, b, z).and_then(normal_estimate))
     } else {
         best
     }
@@ -561,10 +576,11 @@ fn pfq_class_term(
     b: &[f64],
     m: usize,
     z: f64,
-    sizes: bool,
+    mode: Alg,
     terms: &mut Vec<Scaled>,
     cache: LogGammaCache<'_>,
 ) -> Option<()> {
+    let sizes = mode == Alg::Sizes;
     let am = a[m];
     let others = skip(a, m).map(Dd::new);
     let diffs = others.clone().map(|ai| ai - am);
@@ -603,7 +619,6 @@ fn pfq_class_term(
             .chain(poles.map(|g| -g + 1.0));
         let den = others.chain(args.filter(|g| !is_pole(g)));
         let l = -ln_dd(z.abs()) * am;
-        let mode = if sizes { Alg::Sizes } else { Alg::Value };
         gamma_alg_term(num, den, (Dd::new(sign * sum), err), l, mode, terms, cache)?;
     }
     Some(())
@@ -618,6 +633,8 @@ pub(super) enum Alg {
     Sizes,
     /// Its value, with its series and its factor in double-double
     Dd,
+    /// Double-double Gamma products also for classes with integer differences
+    DdClasses,
 }
 
 /// The non-vanishing terms of the algebraic part of the asymptotic expansion of pFq for `p <= q`
@@ -649,6 +666,11 @@ fn pfq_alg_with_cache(
     mode: Alg,
     cache: LogGammaCache<'_>,
 ) -> Option<Vec<Scaled>> {
+    let (mode, class_mode) = match mode {
+        Alg::DdClasses => (Alg::Dd, Alg::Dd),
+        Alg::Dd => (Alg::Dd, Alg::Value),
+        _ => (mode, mode),
+    };
     let sizes = mode == Alg::Sizes;
     let ln_z = ln_dd(z.abs());
     let bs = b.iter().copied().map(Dd::new);
@@ -657,7 +679,7 @@ fn pfq_alg_with_cache(
         let others = skip(a, m).map(Dd::new);
         let diffs = others.clone().map(|ai| ai - am);
         if diffs.clone().any(Dd::is_integer) {
-            pfq_class_term(a, b, m, z, sizes, &mut terms, cache)?;
+            pfq_class_term(a, b, m, z, class_mode, &mut terms, cache)?;
         } else {
             let num = bs.clone().chain(diffs);
             let den = others.chain(bs.clone().map(|bj| bj - am));
