@@ -785,7 +785,11 @@ fn lambertw_f64(z: f64, k: isize) -> f64 {
         // The correction rounds away throughout these intervals.
         for &(zmax, p, q) in &K0_SQRT {
             if z < zmax {
-                return ratevl((z + EXPN1).sqrt(), p, q);
+                // Unlike in xsf, specialize ratevl for equal degrees and sqrt(z + 1/e) > 1.
+                // Keeping only the reciprocal path avoids a false dependency in x86 sqrtsd.
+                let y = (z + EXPN1).sqrt().recip();
+                let eval = |c: &[f64; 8]| c.iter().rev().copied().reduce(|a, b| a * y + b).unwrap();
+                return eval(p) / eval(q);
             }
         }
         if z < 1.412_707_514_527_465_2e104 {
