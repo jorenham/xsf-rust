@@ -30,8 +30,8 @@ use crate::xsf::hyp2f1_cut_limit;
 pub(crate) const HYP2F1_EPS: f64 = 1.0e-13;
 
 pub(crate) const HYP2F1_ETHRESH: f64 = 1.0e-12;
-// Require 100 times less estimated loss when using a single Pfaff sum.
-const HYP2F1_PFAFF_MAX_LOSS: f64 = 0.01 * HYP2F1_ETHRESH;
+// Require 100 times less estimated loss for a single Pfaff sum or a recurrence cross-check.
+const HYP2F1_SERIES_MAX_LOSS: f64 = 0.01 * HYP2F1_ETHRESH;
 /// The largest heuristic error estimate with which the 1/x transformation (DLMF 15.8.2) replaces
 /// an accurate series of the Pfaff transformations, as that is often more accurate than its own
 /// estimate (empirical)
@@ -64,13 +64,38 @@ fn hys2f1_series_checked(
     x: f64,
     (y, loss, err): (f64, f64, f64),
 ) -> Option<(f64, f64, f64)> {
-    if loss < HYP2F1_ETHRESH && err >= HYP2F1_ETHRESH && !(near_neg_int(a) || near_neg_int(b)) {
+    if loss < HYP2F1_ETHRESH && err >= HYP2F1_ETHRESH {
+        check_series(a, b, c, x, y, HYP2F1_ETHRESH)
+    } else {
+        None
+    }
+}
+
+/// Prefer the direct sum if the discrepancy exceeds twice its estimated error.
+fn check_series(a: f64, b: f64, c: f64, x: f64, y: f64, limit: f64) -> Option<(f64, f64, f64)> {
+    if !(near_neg_int(a) || near_neg_int(b)) {
         let series = hys2f1_series(a, b, c, x);
-        if series.1 < HYP2F1_ETHRESH && (y - series.0).abs() > 2.0 * series.1 * series.0.abs() {
+        if series.1 < limit && (y - series.0).abs() > 2.0 * series.1 * series.0.abs() {
             return Some(series);
         }
     }
     None
+}
+
+/// Check the defining series without changing the choice of Pfaff or connection formula.
+fn check_direct(a: f64, b: f64, c: f64, x: f64, y: f64, err: f64) -> Option<(f64, f64, f64)> {
+    // Unlike in xsf, check for amplified seed errors below the usual threshold when the
+    // first nonconstant term is no larger than the constant term.
+    if c < 0.0
+        && x > 0.0
+        && (HYP2F1_SERIES_MAX_LOSS..HYP2F1_ETHRESH).contains(&err)
+        && hys2f1_large_upper(a.abs().max(b.abs()), c)
+        && (a * b * x).abs() <= c.abs()
+    {
+        check_series(a, b, c, x, y, HYP2F1_SERIES_MAX_LOSS)
+    } else {
+        None
+    }
 }
 
 fn hys2f1_checked(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
@@ -394,7 +419,8 @@ fn hyt2f1(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
 
     // Use defining power series if no special cases
     // Unlike in xsf (scipy/xsf#371), check the recurrence in `a` here too
-    hys2f1_checked(a, b, c, x)
+    let original @ (y, _, err) = hys2f1_checked(a, b, c, x);
+    check_direct(a, b, c, x, y, err).unwrap_or(original)
 }
 
 /// Two-term connection at 1 - x (DLMF 15.8.4, AMS55 15.3.6).
@@ -1485,7 +1511,7 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
                 && !near_neg_int(complement)
             {
                 let (y, loss, _) = hys2f1_series(upper, complement, c, x / (x - 1.0));
-                if loss < HYP2F1_PFAFF_MAX_LOSS {
+                if loss < HYP2F1_SERIES_MAX_LOSS {
                     let y = (1.0 - x).powf(-upper) * y;
                     if y.is_normal() {
                         return Some(y);
@@ -1514,7 +1540,7 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
                 && err < hyt2f1(c - a, c - b, c, x).1
         };
         if err < HYP2F1_ETHRESH || euler_worse() {
-            return Some(y);
+            return Some(check_direct(a, b, c, x, y, err).map_or(y, |series| series.0));
         }
     }
     None
