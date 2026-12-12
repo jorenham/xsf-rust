@@ -216,17 +216,18 @@ fn approximate_tail(m: i64, n: i64, a: i64, b: i64, k: i64, z: f64, sf: bool) ->
     if z < NARROW_STRIP_CUTOFF {
         let p = strip_eigenmode_cdf(m, n, a, b, k);
         let central = corrected_limiting_tail(m, n, k, lcm, false);
-        return direct(combine_overlapping_tails(p, central, CDF_OVERLAP_START), false);
-    }
-    if z > FIRST_CROSSING_OVERLAP_START {
+        direct(combine_overlapping_tails(p, central, CDF_OVERLAP_START), false)
+    } else if z > FIRST_CROSSING_OVERLAP_START {
         let p = first_crossing_survival(m, n, a, b, k);
         if z >= FIRST_CROSSING_CUTOFF {
-            return direct(p, true);
+            direct(p, true)
+        } else {
+            let central = corrected_limiting_tail(m, n, k, lcm, true);
+            direct(combine_overlapping_tails(p, central, SURVIVAL_OVERLAP_START), true)
         }
-        let central = corrected_limiting_tail(m, n, k, lcm, true);
-        return direct(combine_overlapping_tails(p, central, SURVIVAL_OVERLAP_START), true);
+    } else {
+        corrected_limiting_tail(m, n, k, lcm, sf)
     }
-    corrected_limiting_tail(m, n, k, lcm, sf)
 }
 
 /// Divide integer path counts after selecting the requested tail.
@@ -457,19 +458,20 @@ fn mean_boundary_shift(a: i64, b: i64, p: f64) -> f64 {
         return (1.0 + p) / 6.0;
     }
     let v = p * (1.0 - p);
-    // E[M_K] sums v*P(Bin(r-1,p)=floor(r*p)) over r=1..K.
-    let accumulate = |(mean, mass), r| {
-        let j = r * b / (a + b);
-        let ratio = if (r + 1) * b / (a + b) == j {
-            r as f64 * (1.0 - p) / (r - j) as f64
-        } else {
-            r as f64 * p / (j + 1) as f64
-        };
-        (mean + v * mass, mass * ratio)
+    let period = a + b;
+    // E[M_K] sums v*P(Bin(r-1,p)=floor(r*p)) over r=1..K. Track j = floor(r*b/(a+b)) through
+    // its remainder to avoid integer division.
+    let accumulate = |(mean, mass, j, rem): (f64, f64, i64, i64), r: i64| {
+        let up = rem + b >= period;
+        let (weight, count) = if up { (p, j + 1) } else { (1.0 - p, r - j) };
+        let ratio = r as f64 * weight / count as f64;
+        let rem = rem + b - if up { period } else { 0 };
+        (mean + v * mass, mass * ratio, j + i64::from(up), rem)
     };
-    let (short_mean, mass) = (1..=BOUNDARY_SHIFT_RANKS).fold((0.0, 1.0), accumulate);
-    let (long_mean, _) = (BOUNDARY_SHIFT_RANKS + 1..=EXTRAPOLATION_FACTOR * BOUNDARY_SHIFT_RANKS)
-        .fold((short_mean, mass), accumulate);
+    let short = (1..=BOUNDARY_SHIFT_RANKS).fold((0.0, 1.0, 0, b), accumulate);
+    let (long_mean, ..) = (BOUNDARY_SHIFT_RANKS + 1..=EXTRAPOLATION_FACTOR * BOUNDARY_SHIFT_RANKS)
+        .fold(short, accumulate);
+    let short_mean = short.0;
     // Extrapolate √(2*K*v/π) - E[M_K] to cancel the leading error.
     let root = (2.0 * BOUNDARY_SHIFT_RANKS as f64 * v / PI).sqrt();
     let scale = (EXTRAPOLATION_FACTOR as f64).sqrt();
