@@ -119,7 +119,7 @@ pub(super) fn hyp3f0_direct(upper: &[f64], lower: &[f64], z: f64) -> Option<Esti
     let rounding = f64::EPSILON * (64.0 + 3.0 * s + 0.5 * a);
     let tol = PFQ_TOL - rounding;
     // Keep b - c exact and the kernel scale at least one. The quadrature floor and a >= s/2
-    // imply s < 104, so x < 146 and x^(s - 1) stays in range at the upper endpoint.
+    // imply s < 104, so x^(s - 1) stays in range up to exp(5).
     let comparable = c >= 1.0 && a <= 2.0 * c;
     if !(lower.is_empty() && (-1.0..0.0).contains(&z) && comparable && tol >= REL_ROUNDOFF_FLOOR) {
         return None;
@@ -133,9 +133,19 @@ pub(super) fn hyp3f0_direct(upper: &[f64], lower: &[f64], z: f64) -> Option<Esti
     // most that fraction of the integral.
     let end = LN_2 * (s + 106.0);
     let (sum, error) = quad(f, 0.0, end, 0.0, tol.min(PFQ_TOL / 4.0));
+    // Both rules can miss the peak. Check on a uniform log(x) grid by the trapezoidal rule.
+    // Shifting by i*pi/6 costs at most sec(pi/6)^(s + a) in L1 (DLMF 10.32.9). With s + a < 193,
+    // 20 steps per unit give relative aliasing <= 2 sec(pi/6)^193 / (exp(20*pi^2/3) - 1) < eps.
+    // exp(5) exceeds end. Below one, x f(x) <= exp(2) 2^a x^(2c - 1) f(1) (DLMF 10.32.9),
+    // so another 40/c log units reduce the tail bound by a factor <= exp(-40).
+    let steps = 20.0;
+    let start = (-steps * (5.0 + 40.0 / c)).floor() as i32;
+    let check = (start..=(5.0 * steps) as i32).fold(Dd::ZERO, |acc, i| {
+        let x = (f64::from(i) / steps).exp();
+        acc + x * f(x)
+    });
     let y = 4.0 * sum / (gamma(b) * gamma(c));
-    (f64::MIN_POSITIVE..=1.0)
-        .contains(&y)
+    ((f64::MIN_POSITIVE..=1.0).contains(&y) && (check.hi / steps - sum).abs() <= error)
         .then(|| Estimate::new(y, error / sum + rounding))
 }
 
