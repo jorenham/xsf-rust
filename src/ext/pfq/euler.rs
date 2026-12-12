@@ -1,6 +1,11 @@
 //! Euler's expansion in w = z/(z-1), derived from the hypergeometric ODE (DLMF 16.8.3).
 
+use core::mem::take;
+
+use num_bigint::{BigInt, BigUint};
+
 use super::{Dd, Estimate, PFQ_DD_MAXITER, SeriesReal, ln_dd, pfq_settled, sort_descending};
+use crate::ext::{Scaled, fixed};
 
 // Cover up to 8 operations per bound update, with a factor of two for outward rounding.
 const PAD: f64 = 1.0 + 16.0 * f64::EPSILON;
@@ -43,6 +48,67 @@ pub(super) fn estimate(a: &mut [f64], b: &mut [f64], z: f64) -> Option<Estimate>
     // The absolute majorant of the first two scaled terms is (1-z)^(-a1) times
     // 1+w(|a1|+|prod a/prod b|). It decreases with a1 since -ln(1-w) > w.
     sum::<f64>(a, b, z, settled, limit).or_else(|| sum::<Dd>(a, b, z, settled, limit))
+}
+
+/// Retry the Euler prefix with a shared exact denominator.
+#[cold]
+pub(super) fn exact_prefix(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    (z < -1.0 && z.is_finite() && matches!((a.len(), b.len()), (3, 2) | (4, 3))).then_some(())?;
+    let n = PFQ_DD_MAXITER / (2 * b.len() as u32);
+    let settled = pfq_settled(a, b);
+    (f64::from(n) > settled + 1.0).then_some(())?;
+    let (&a1, u) = a.split_first()?;
+    let w = -z / (1.0 - z);
+    let euler = Euler { a1, u, b, w };
+    euler.tail_bound(f64::from(n), 1.0)?;
+    let (p, q, _) = fixed::pair(-z, 1.0);
+    let (a, one, _) = fixed::pair(a1, 1.0);
+    let divisor = (&p + q) * &one;
+    let pairs: Vec<_> = euler.pairs().map(|(&u, &b)| fixed::pair(u, b)).collect();
+    let mut state = vec![BigInt::ZERO; b.len()];
+    let (mut sum, mut den, mut x) = (BigInt::ZERO, BigInt::ONE, BigInt::ONE);
+    let mut y = None;
+    for k in 0..n {
+        sum += &x;
+        let mut scale = &divisor * (k + 1);
+        let r = (&a + &one * k) * &p;
+        // Clear k + b in each forward_step increment before applying the weight ratio.
+        for (i, (u, b, shift)) in pairs.iter().enumerate() {
+            let next = ((take(&mut state[i]) * k) << shift) + (u - b) * &x;
+            let factor = b + (BigInt::from(k) << shift);
+            scale *= &factor;
+            for d in &mut state {
+                *d *= &factor;
+            }
+            if i + 1 < state.len() {
+                x = x * factor + &next;
+            }
+            state[i] = next * &r;
+        }
+        x = -state.iter().sum::<BigInt>();
+        den *= &scale;
+        sum *= scale;
+        if f64::from(k) <= settled {
+            continue;
+        }
+        let Some(tail) = euler.tail_bound(f64::from(k + 1), 1.0) else {
+            continue;
+        };
+        let (s, d) = (sum.bits() as i32, den.bits() as i32);
+        let m = fixed::to_f64(&sum, s)?;
+        let norm = state.iter().map(BigInt::magnitude).sum::<BigUint>().into();
+        let err = tail * fixed::to_f64(&norm, s)? / m.abs() * PAD;
+        if k + 1 < n && !(err < f64::EPSILON) {
+            continue;
+        }
+        // Two rounded mantissas and one division.
+        let v = Scaled::new(m / fixed::to_f64(&den, d)?, s - d, err + 2.0 * f64::EPSILON)?;
+        y = Estimate::scaled_certain(v.with_l(-a1 * ln_dd(Dd::ONE - z)));
+        if y.is_some_and(|v| v.y.abs() * (1.0 - v.err) > f64::MIN_POSITIVE) {
+            break;
+        }
+    }
+    y.filter(|v| v.y.is_normal())
 }
 
 #[cold]
