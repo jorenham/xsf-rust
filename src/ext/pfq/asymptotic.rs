@@ -29,7 +29,8 @@ fn normal_estimate(s: Scaled) -> Option<Estimate> {
     y.is_normal().then(|| Estimate::new(y, err))
 }
 
-/// Retry DLMF 16.8.8 with double-double Gamma products for the integer-gap classes too.
+/// Retry the integer-gap limit of DLMF 16.8.8 with double-double Gamma products for mixed
+/// singleton and integer-gap classes.
 pub(super) fn continuation_classes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     (z < -1.0 && z.is_finite() && a.len() == b.len() + 1).then_some(())?;
     let first = singleton(a, 0);
@@ -47,14 +48,13 @@ pub(super) fn continuation_classes(a: &[f64], b: &[f64], z: f64) -> Option<Estim
 /// integer-difference class. It can still return `Some` when neither method meets `PFQ_TOL`, so
 /// callers must check the returned error bound.
 pub(super) fn pfq_continuation(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
-    let best = pfq_alg(a, b, z, Alg::Value)
+    pfq_alg(a, b, z, Alg::Value)
         .and_then(add_exp)
-        .and_then(normal_estimate);
-    if (0..a.len()).any(|j| singleton(a, j)) {
-        best.or_better(|| pfq_alg_dd(a, b, z).and_then(normal_estimate))
-    } else {
-        best
-    }
+        .and_then(normal_estimate)
+        .or_better(|| {
+            (0..a.len()).any(|j| singleton(a, j)).then_some(())?;
+            normal_estimate(pfq_alg_dd(a, b, z)?)
+        })
 }
 
 /// A term of a series with a bound on its size
@@ -605,9 +605,19 @@ fn pfq_class_term(
     let mut scratch = BoundScratch::new(up.len(), low.len());
     let bound =
         |n| scratch.ratio_bound(&up, &low, recip_up(z), n) * Residues::growth_bound(&up, &low, n);
-    let series = residues.map(|(t, size)| (if sizes { size } else { t }, size));
-    let kappa = (b.len() + 1).saturating_sub(a.len());
-    let (sum, err) = pfq_alg_sum(series, settled, kappa, z, 0.0, 0.0, bound);
+    let (sum, err) = if mode == Alg::Dd {
+        // Half an eps each for forming and multiplying or dividing by each factor, rounding
+        // 1 / z, scaling by it and multiplying by the weight.
+        let rounds = (up.len() + low.len() + 2) as f64;
+        let mut weight_err = 0.0;
+        let series = residues.with_weight_error(&mut weight_err);
+        let (sum, err) = pfq_alg_sum(series, settled, 0, z, rounds, 0.0, bound);
+        (sum, err + weight_err)
+    } else {
+        let series = residues.map(|(t, size)| (if sizes { size } else { t }, size));
+        let kappa = (b.len() + 1).saturating_sub(a.len());
+        pfq_alg_sum(series, settled, kappa, z, 0.0, 0.0, bound)
+    };
     if (sum, err) != (0.0, 0.0) {
         let bs = b.iter().copied().map(Dd::new);
         let args = bs.clone().map(|bj| bj - am);

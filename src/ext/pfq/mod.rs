@@ -1067,7 +1067,7 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             (a.len() >= 3 && a.len() == b.len() + 1 && z.abs() < 1.0).then_some(())?;
             fixed_endpoint::estimate(&descending(a.clone()), &descending(b.clone()), z)
         })
-        // Unlike in xsf, retry the integer-gap continuation after all other methods decline.
+        // Retry the integer-gap continuation last to preserve earlier accepted results.
         .or_better(|| asymptotic::continuation_classes(&a, &b, z))
     }
 }

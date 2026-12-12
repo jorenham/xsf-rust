@@ -2402,7 +2402,7 @@ fn test_hyppfq_continuation() {
             // the b_j - a_i are integers too
             ((&[5.0, 5.0, 3.0, 3.0], &[1.0, 4.0, 2.0], -8.5), -4.548_075_461_510_543e-6),
             ((&[5.0, 2.0, 5.0, 5.0], &[1.0, 4.0, 4.0], -6e10), -3.215_020_574_792_095_3e-55),
-            // two a_i of three differ from another by integers
+            // mixed singleton and integer-gap classes
             ((&[0.25, 1.25, 3.25, 0.75], &[2.0, 1.5, 0.375], -1e3), 0.077_230_437_610_217_39),
             ((&[0.25, 2.25, 0.4, 0.2], &[-0.09, 0.09, -0.1], -1e5), -0.200_407_818_366_898_08),
             // boundary around z = -1, near/exact integer diffs, and genuine b_j = 1 with tiny a_j
@@ -2629,6 +2629,35 @@ fn test_hyppfq_none() {
     // the sum cancels too much
     assert_eq!(hyppfq([-60.0, 0.5, 0.5], [1.5, 1.5, 1.5], 200.0), None);
     assert_eq!(hyppfq([0.5, 1.5], [], 0.5), None);
+    // The residue recurrence and its initial weight can each exhaust the tolerance (Arb).
+    let a = [
+        1.25,
+        2.25,
+        3.690_000_000_000_002_6,
+        3.560_000_000_000_001_4,
+        3.430_000_000_000_006,
+        3.310_000_000_000_002,
+        3.180_000_000_000_001,
+        2.249_500_000_000_006,
+    ];
+    let b = [
+        0.25,
+        3.25,
+        -0.449_999_999_999_999_07,
+        -0.514_999_999_999_999_5,
+        -0.574_999_999_999_999_1,
+        -0.599_999_999_999_998_5,
+        -0.639_999_999_999_999_5,
+    ];
+    let repeated = [1.0, 1.0, 1.00085, 1.53, 1.625, 1.7, 1.8, 1.9];
+    for (a, b, z, expected) in [
+        (a, b, -999_999.999_999_999_3, -5.406_464_514_231_134e-12),
+        (repeated, [0.555_555_555_555_577_8; 7], -1e46, -8.934_753_042_447_736e-45),
+    ] {
+        if let Some(actual) = hyppfq(a, b, z) {
+            xsref::assert_close(actual, expected, 1e-13, (a, b, z));
+        }
+    }
 }
 
 #[test]

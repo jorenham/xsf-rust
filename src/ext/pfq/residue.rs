@@ -18,7 +18,7 @@
 //! of the logarithms of the Gamma functions.
 
 use core::f64::consts::PI;
-use core::iter::{once, repeat, zip};
+use core::iter::{from_fn, once, repeat, zip};
 
 use super::Dd;
 use crate::utils::neg_one_pow;
@@ -158,6 +158,26 @@ impl Residues {
             order,
             u,
         }
+    }
+
+    /// Accumulate absolute weight errors and include them in the geometric tail bound.
+    pub(super) fn with_weight_error(mut self, err: &mut f64) -> impl Iterator<Item = (f64, f64)> {
+        let factors = (self.up.len() + self.low.len()) as f64;
+        from_fn(move || {
+            let degree = f64::from((self.order - 1).max(0));
+            let n = self.n;
+            let scale = self.term.abs();
+            let (t, size) = self.next()?;
+            // Each degree can carry one Taylor coefficient. Allow 4 eps per ln_gamma_coef
+            // (also absolute near zeros), the coefficient and pole sums and exp_series products.
+            let seed = 4.0 * (size + factors * scale) + (factors + degree + 2.0) * size;
+            // Per degree and step, at most one addition per factor plus a shifted reciprocal,
+            // product and addition in mul_linear. The constant coefficient stays exact.
+            let step = 0.5 * (factors + 4.0) * size;
+            let error = degree * f64::EPSILON * (seed + n * step);
+            *err += error;
+            Some((t, size + error))
+        })
     }
 
     /// The parameters `up` and `low` in double-double, in descending order for ratio bounds
