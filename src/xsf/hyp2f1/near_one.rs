@@ -31,7 +31,7 @@ use crate::xsf::cephes::{gamma, poch, rgamma};
 use crate::xsf::complex::cpow_integral;
 use crate::xsf::specfun::ComplexDd;
 use crate::xsf::tools::Real;
-use crate::{cospi, digamma, sinpi};
+use crate::{cospi, digamma, sinpi, trigamma};
 
 fn hyp2f1_transform1_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> (C64, C64) {
     let w = 1.0 - z;
@@ -375,11 +375,11 @@ pub(super) fn retry_near_balance(
 pub(super) fn hyp2f1_transform1_limit_dd([a, b, c]: [f64; 3], m: f64, z: C64) -> Option<Estimate> {
     // Unlike in xsf, screen the logarithmic fallback by its estimated offset error. The limit is
     // Γ(c) times the regularized F(a, b; a + b + m; z), so the sum does not amplify it.
-    let offset = f64::from(Dd::new(c) - a - b - m).abs();
+    let offset = f64::from(Dd::new(c) - a - b - m);
     let relative_offset_error = if offset == 0.0 {
         0.0
     } else {
-        offset * limit_sensitivity([a, b, c], z)
+        offset.abs() * limit_sensitivity([a, b, c], z)
     };
     (relative_offset_error < SQRT_EPSILON).then_some(())?;
     // Gamma(c) / (Gamma(a) Gamma(b)), with a + m and b + m for m < 0
@@ -391,28 +391,112 @@ pub(super) fn hyp2f1_transform1_limit_dd([a, b, c]: [f64; 3], m: f64, z: C64) ->
     let limit = hyp2f1_transform1_limiting_case([a, b, c], z, true, bound, ComplexDd);
     let limit = Estimate::from(limit);
     let error = limit.error + relative_offset_error * limit.value.norm();
-    Some(Estimate { error, ..limit }).filter(Estimate::accurate)
+    // Unlike in xsf, correct an accurate limit to first order in the offset where that leaves a
+    // smaller estimated error: the square of the offset error and the rounding of the derivative.
+    let corrected = (offset != 0.0 && limit.accurate()).then(|| {
+        let (derivative, rounding) = limit_offset_derivative([a, b, c], m, z, ratio, limit.value);
+        let value = limit.value + derivative * offset;
+        let second_order = relative_offset_error * relative_offset_error * value.norm();
+        let error = limit.error + offset.abs() * rounding + second_order;
+        Estimate { value, error }
+    });
+    let estimate = corrected
+        .filter(|e| e.error < error)
+        .unwrap_or(Estimate { error, ..limit });
+    Some(estimate).filter(Estimate::accurate)
 }
 
 /// The 1 - z connection at or near the integer balance `m`, with paired tails or as its logarithmic
-/// limit, if accurate
+/// limit, whichever is accurate with the smaller estimated error
 pub(super) fn near_integer_check(
     params @ [a, b, c]: [f64; 3],
     m: f64,
     z: C64,
     kept: Option<C64>,
 ) -> Option<Estimate> {
-    near_integer_connection(a, b, c, 1.0 - z).or_else(|| {
-        // Unlike in xsf, replace a kept sum only if the limit resolves the offset uncertainty.
-        hyp2f1_transform1_limit_dd(params, m, z)
-            .filter(|limit| kept.is_none_or(|v| limit.keep_if_close(v) != v))
-    })
+    // Unlike in xsf, also try the limit if the paired tails are accurate, but let it replace a
+    // kept sum only if it resolves the offset uncertainty.
+    let connection = near_integer_connection(a, b, c, 1.0 - z);
+    let limit = hyp2f1_transform1_limit_dd(params, m, z)
+        .filter(|limit| kept.is_none_or(|v| limit.keep_if_close(v) != v));
+    connection
+        .into_iter()
+        .chain(limit)
+        .min_by(|x, y| x.relative_error().total_cmp(&y.relative_error()))
 }
 
 // A heuristic for the relative derivative of the terms of the limit in the balance, from their
 // logarithm and digammas (DLMF 15.8.10)
 fn limit_sensitivity([a, b, c]: [f64; 3], z: C64) -> f64 {
     (1.0 - z).ln().norm() + [a, b, c].map(|x| digamma(x).abs()).iter().sum::<f64>()
+}
+
+/// Γ(c) times the derivative in c of the regularized F(a, b; c; z) at c = a + b + m, given the
+/// gamma ratio of `limit_gamma_ratio` and the limit, and an estimated bound of its rounding error.
+///
+/// For c = a + b + m + δ, the 1 - z connection (DLMF 15.8.4) is π / sin(π δ) times a difference
+/// whose head terms have a factor 1 / Γ(-j - δ) and whose tail terms pair as e^φ - e^χ, with φ and
+/// χ zero at δ = 0. Its terms of second order in δ reweight those of the limit (DLMF 15.8.10).
+fn limit_offset_derivative(
+    [a, b, c]: [f64; 3],
+    m: f64,
+    z: C64,
+    ratio: f64,
+    limit: C64,
+) -> (C64, f64) {
+    let (w, n) = (1.0 - z, m.abs());
+    let log = w.ln();
+    // 1 / (Γ(a + m + δ) Γ(b + m + δ)) is common to both series.
+    let shift = digamma(a + m) + digamma(b + m);
+    // 1 / Γ(-j - δ) gives a head term the weight ψ(j + 1), for m < 0 with that of w^δ and of the
+    // upper parameters a + m + δ and b + m + δ.
+    let (head_params, head_scale) = if m > 0.0 {
+        ([a, b, 1.0 - m], c64(four_gammas(n, c, a + m, b + m), 0.0))
+    } else {
+        ([a + m, b + m, 1.0 + m], w.powf(m) * four_gammas(n, c, a, b))
+    };
+    let mut terms = hypergeometric_series_generator(head_params, w);
+    let (mut head, mut mass) = (C64::ZERO, 0.0);
+    for k in 0..n as u64 {
+        let k = k as f64;
+        let pole = digamma(n - k);
+        let weight = if m > 0.0 {
+            c64(pole, 0.0)
+        } else {
+            log + (digamma(a + m + k) + digamma(b + m + k) - pole)
+        };
+        let term = head_scale * terms() * weight;
+        mass += (k + 1.0) * term.norm();
+        head += term;
+    }
+    // A tail term with the bracket v - u of the limit, for u the digamma of e^φ, gets the weight
+    // ((v - u) (v + u) + v' + u') / 2, for the trigammas v' and u' of the same terms.
+    let (parameters @ [p, q, _], u, power) = if m > 0.0 {
+        ([a + m, b + m, n], 3, w.powf(m))
+    } else {
+        ([a, b, n], 2, C64::ONE)
+    };
+    let prefactor = neg_one_pow(m + 1.0) * ratio * power;
+    let (mut tail_terms, _, _) = hyp2f1_transform1_limit_series_generator(parameters, w, c64);
+    let start = [p, q, 1.0 + n, 1.0];
+    let mut t = start.map(trigamma);
+    let tail = series_eval_settled(HYP2F1_MAXITER, |k| {
+        let (_, factor, d) = tail_terms();
+        let bracket = log + (d[0] + d[1] - d[2] - d[3]);
+        let trigammas = t[0] + t[1] - t[2] - t[3] + 2.0 * t[u];
+        let term = factor * (bracket * (bracket + 2.0 * d[u]) + trigammas) * 0.5;
+        // (with the rounding of the factor, digammas and trigammas of each term, as in the limit)
+        let scale = log.norm() + d.iter().map(|x| x.abs()).sum::<f64>();
+        let magnitude = scale * scale + t.iter().map(|x| x.abs()).sum::<f64>();
+        mass += (k + 1.0) * (prefactor * factor).norm() * magnitude;
+        // Use trigamma(x + 1) = trigamma(x) - 1/x^2.
+        for (t, x) in t.iter_mut().zip(start) {
+            *t -= (x + k).powi(-2);
+        }
+        (term, true)
+    });
+    let value = head + prefactor * tail.value - limit * shift;
+    (value, f64::EPSILON * SERIES_ROUNDOFF * (mass + (limit * shift).norm()))
 }
 
 /// The gamma coefficients of the 1 - z connection (DLMF 15.8.4), retaining pole offsets.
