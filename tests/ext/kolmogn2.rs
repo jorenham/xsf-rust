@@ -202,6 +202,35 @@ fn large_tail_and_size_transitions() {
     );
 }
 
+#[test]
+fn cdf_wide_band() {
+    // Arb path counts past the central band and up to saturation.
+    xsref::assert_cases(
+        two_sample_cdf,
+        1e-14,
+        &[
+            ((10_400, 9900, 0.018), 0.926_463_391_903_710_8),
+            ((10_400, 8800, 0.0514), 0.999_999_999_978_252_6),
+        ],
+    );
+    assert_eq!(kolmogn2(10_386, 8764, 0.063_26), 1.0_f64.next_down());
+    assert_eq!(kolmogn2(10_400, 8800, 0.066), 1.0);
+}
+
+#[test]
+fn sf_wide_band() {
+    // Arb path counts for nearly equal sizes, a short lattice period and a subnormal tail.
+    xsref::assert_cases(
+        two_sample_sf,
+        1e-14,
+        &[
+            ((10_000, 9999, 0.05), 2.614_608_400_705_712_5e-11),
+            ((10_400, 8800, 0.0514), 2.174_739_345_651_890_5e-11),
+            ((3000, 2999, 0.48), 1.401_719_653_73e-313),
+        ],
+    );
+}
+
 // First lattice point past the exact strip.
 const FIRST_APPROX: (i32, i32, f64) = (24_013, 12_000, 1_610_695.0 / (24_013.0 * 12_000.0));
 
@@ -227,6 +256,9 @@ fn sf_boundary_shift() {
         (FIRST_APPROX, 0.962_353_67, 3e-7),
         ((10_000, 7200, 0.024), 0.015_746_422, 2e-7),
         ((10_000, 7200, 0.0308), 0.000_690_77, 7e-4),
+        // Adjacent lattice points straddling the midpoint shortcut past the cutoff.
+        ((15_100, 10_830, 674_064.0 / 16_353_300.0), 9.469_797_4e-10, 3.4e-3),
+        ((15_100, 10_830, 674_065.0 / 16_353_300.0), 9.469_194_5e-10, 3.4e-3),
         // The fit is more accurate near 3:2. Removing the harmonic guard fails here.
         ((9998, 6665, 0.030_53), 0.001_128_3, 7e-4),
     ] {
