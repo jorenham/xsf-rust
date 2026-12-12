@@ -1072,8 +1072,9 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         .or_better(|| asymptotic::paired_residues(&a, &b, z))
         .or_better(|| {
             // The series can cancel beyond double-double before the inverse expansion is accurate.
-            let entire = matches!((a.len(), b.len()), (2, 2) | (3, 3));
-            (entire && z < 0.0 && z.is_finite()).then_some(())?;
+            let shape = (a.len(), b.len());
+            let retry = shape == (2, 3) || (z < 0.0 && matches!(shape, (2, 2) | (3, 3)));
+            (retry && z.is_finite()).then_some(())?;
             fixed_endpoint::estimate(&descending(a), &descending(b), z)
         })
     }
