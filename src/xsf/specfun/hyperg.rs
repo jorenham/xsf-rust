@@ -2006,24 +2006,25 @@ fn cchg_im_taylor(a: f64, b: f64, z: C64, asymptotic_error: f64, asymptotic: C64
     }
     sum.im *= y;
     mass.im *= abs_y;
-    // Unlike in xsf, retry if Taylor cancellation leaves the asymptotic value unchecked.
-    // Sum DLMF 13.2.2 without rotation, targeting a subnormal unit since the size is unknown.
+    // Unlike in xsf, retry the unreflected series in fixed point on severe Taylor cancellation.
+    // Target a subnormal unit since the size of the result is unknown.
     if mass.l1_norm() > CCHG_CANCELLATION_LIMIT * sum.l1_norm() {
-        return cchg_fixed(a, b, z, z.norm(), FixedTarget::Refine(f64::MIN_POSITIVE));
+        cchg_fixed(a, b, z, z.norm(), FixedTarget::Refine(f64::MIN_POSITIVE))
+    } else {
+        let (scale, old) = (z.re.exp(), asymptotic * z.exp());
+        let rel_roundoff = roundoff(n, last);
+        let refine = |value: f64, mass: f64, old: f64| {
+            let value = value * scale;
+            let error = (rel_roundoff * mass + tail) * scale;
+            if (value - old).abs() > 2.0 * error {
+                value
+            } else {
+                old
+            }
+        };
+        let result = c64(refine(sum.re, mass.re, old.re), refine(sum.im, mass.im, old.im));
+        result.is_finite().then_some(result)
     }
-    let (scale, old) = (z.re.exp(), asymptotic * z.exp());
-    let rel_roundoff = roundoff(n, last);
-    let refine = |value: f64, mass: f64, old: f64| {
-        let value = value * scale;
-        let error = (rel_roundoff * mass + tail) * scale;
-        if (value - old).abs() > 2.0 * error {
-            value
-        } else {
-            old
-        }
-    };
-    let result = c64(refine(sum.re, mass.re, old.re), refine(sum.im, mass.im, old.im));
-    result.is_finite().then_some(result)
 }
 
 /// DLMF 13.2.2 for 0 < a < b. Factor a/b out of the nonconstant terms, and Im z out
