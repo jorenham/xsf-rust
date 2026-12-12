@@ -587,12 +587,19 @@ fn expn_large_shape(nu: f64, x: f64) -> f64 {
 
 fn expn_series(nu: f64, x: f64) -> f64 {
     // DLMF 8.19.8 and 8.19.10. Combine the gamma pole with the nearest series term.
-    // For x <= 1, the terms beyond k = 20 (including the combined pole) are negligible.
+    // For x <= 1, the terms beyond k = LAST (including the combined pole) are negligible.
+    const LAST: u32 = 20;
     let order = nu.round();
     let pole = (order - 1.0) as u32;
-    (0..=20).rev().fold(0.0, |sum, k| {
+    // Outside the fold, so that LLVM inlines all of its terms.
+    let pole_term = if pole <= LAST {
+        expint_series_pole(pole, order - nu, x)
+    } else {
+        0.0
+    };
+    (0..=LAST).rev().fold(0.0, |sum, k| {
         let coefficient = if k == pole {
-            expint_series_pole(k, order - nu, x)
+            pole_term
         } else {
             (nu - f64::from(k + 1)).recip()
         };
