@@ -920,10 +920,9 @@ pub(super) fn hyp2f1_near_one_checked(params @ [a, b, c]: [f64; 3], z: C64, z_ab
         value =
             near_integer_connection(a, b, c, w).map_or(value, |s| s.keep_close_components(value));
     }
-    // Unlike in xsf, check a lossy sum that continuation did not replace componentwise with
-    // the scaled 1 - z connection in the Pfaff and Euler forms of its series.
+    // Unlike in xsf, check a lossy sum with the scaled 1 - z connection or, for exact c = a + b,
+    // the double-double zero-balance limit (DLMF 15.8.10).
     if selected.check_offset {
-        // Unlike in xsf, check a cancelling zero-balance limit (DLMF 15.8.10) in double-double.
         let check = if a < 0.0 && b < 0.0 && Dd::new(c) - a == b {
             hyp2f1_transform1_limit_dd(params, 0.0, z)
         } else {
