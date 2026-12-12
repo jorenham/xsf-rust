@@ -247,7 +247,7 @@ const GAMMA_C: [f64; 6] = [
     -2_018_891.414_335_327_7,
 ];
 
-const MAXLGM: f64 = 2.556_348e305;
+pub(super) const MAXLGM: f64 = 2.556_348e305;
 
 /* In xsf, optimizations for this function are disabled for GCC on 32-bit systems, since they can
  * degrade its precision. Rust never reassociates or contracts floating point operations. */
@@ -352,7 +352,8 @@ pub(crate) fn lgam_sgn(mut x: f64) -> (f64, i32) {
     }
 
     if x > MAXLGM {
-        return (f64::from(sign) * f64::INFINITY, sign);
+        // Unlike in xsf, factor out x before x ln(x) overflows (DLMF 5.11.1).
+        return (x * (x.ln() - 1.0), sign);
     }
 
     if x >= 1000.0 {
@@ -426,8 +427,7 @@ fn stirling_corr_step(x: f64) -> f64 {
 /// The cosecant reflection formula is employed for arguments
 /// less than -33.
 ///
-/// Arguments greater than MAXLGM return INFINITY and an error
-/// message.  MAXLGM = 2.556348e305 for IEEE arithmetic.
+/// Arguments whose result overflows return INFINITY.
 ///
 /// ACCURACY:
 ///

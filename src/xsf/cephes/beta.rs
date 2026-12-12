@@ -100,14 +100,19 @@ pub(super) fn lgam_stirling_ratio(x: f64, m: f64, y: f64, dy: f64) -> f64 {
 /// arguments is reflected.
 fn lbeta_ratio(a: f64, b: f64) -> Option<(f64, f64)> {
     if a > 0.0 && b.abs() < STIRLING_RATIO * a {
-        let (y, sign) = lgam_sgn(b);
         // Keep the normalization of the noncentral t series where lgam(b) uses Stirling.
         let ratio = if b >= LGAM_STIRLING_MIN {
             lgam_ratio(a, b)
         } else {
             beta_lgam_ratio(a, b)
         };
-        Some((y - ratio, f64::from(sign)))
+        if ratio == f64::INFINITY {
+            // Unlike in xsf, combine Stirling terms if the log ratio overflows (DLMF 5.11.1).
+            Some((lbeta_stirling(a, b), 1.0))
+        } else {
+            let (y, sign) = lgam_sgn(b);
+            Some((y - ratio, f64::from(sign)))
+        }
     } else if lbeta_reflects_a(a, b) {
         // Gamma(a) / Gamma(a + b) = sin(pi (a + b)) / sin(pi a) Gamma(1 - a - b) / Gamma(1 - a)
         // `sinpi_sub` avoids the rounding error of a + b

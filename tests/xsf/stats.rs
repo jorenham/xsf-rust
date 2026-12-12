@@ -1392,6 +1392,13 @@ fn test_fdtri_small_p_large_dfn() {
 }
 
 #[test]
+fn test_fdtri_lgam_overflow_boundary() {
+    // At equal degrees of freedom d, the variance is about 4/d. Both quantiles round to 1.
+    let d = 2.557e305;
+    xsref::assert_cases(fdtri, 1e-14, &[((d, d, 0.1), 1.0), ((d, d, 0.9), 1.0)]);
+}
+
+#[test]
 fn test_fdtri_huge_dfn() {
     // reference values from Arb; here `w = dfn x / (dfd + dfn x)` is close to 1
     xsref::assert_cases(

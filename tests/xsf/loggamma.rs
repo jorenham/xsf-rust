@@ -48,6 +48,12 @@ fn test_loggamma_c64_taylor_cutoff() {
 }
 
 #[test]
+fn test_loggamma_f64_overflow_boundary() {
+    // Arb
+    xsref::assert_cases(xsf::loggamma, f64::EPSILON, &[(2.55635e305, 1.795_138_077_913_508_1e308)]);
+}
+
+#[test]
 fn test_loggamma_c64_stirling_overflow() {
     let x = 8.988_465_674_311_05e307;
     for y in [x, -x] {
