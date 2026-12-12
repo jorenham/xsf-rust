@@ -201,8 +201,8 @@ pub(crate) fn eulerb(n: i32, en: &mut [f64]) {
 
     en[0] = 1.0;
     en[2] = -1.0;
-    // Unlike in xsf, use a table through the last finite even Euler number.
-    // E_188 overflows to +inf and signs alternate (DLMF 24.2.7).
+    // Unlike in xsf, use a table through the last finite even Euler number. E_188 overflows to +inf
+    // and signs alternate (DLMF 24.2.7).
     let overflow = [f64::INFINITY, f64::NEG_INFINITY];
     let values = E4_TO_E186.iter().chain(overflow.iter().cycle());
     for (m, &value) in (4..=n).step_by(2).zip(values) {

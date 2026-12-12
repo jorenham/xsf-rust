@@ -104,8 +104,8 @@ struct Series {
     factorial: f64,
 }
 
-// Integer limit of DLMF 25.12.12. At k = n - 1 the poles combine
-// to give H_k - log|h|. At pi the coefficients use -eta, DLMF 25.2.3.
+// Integer limit of DLMF 25.12.12. At k = n - 1 the poles combine to give H_k - log|h|. At pi the
+// coefficients use -eta, DLMF 25.2.3.
 static SERIES: LazyLock<[Series; FOURIER as usize - 2]> = LazyLock::new(|| {
     let bern = bernoulli::<{ 2 * TERMS }>();
     core::array::from_fn(|i| {
