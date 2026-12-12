@@ -142,7 +142,8 @@ impl TaylorStep {
 
 // Sum past the largest Maclaurin term. Return the sum and its error in units of epsilon.
 fn maclaurin([a, b, c]: [f64; 3], start: C64) -> Option<(C64, f64)> {
-    let head = (max_term_index(a, b, c, start.re) + 1.0).max(2.0);
+    // The peak depends on the seed radius because term magnitudes use |x|^k.
+    let head = (max_term_index(a, b, c, start.re.abs()) + 1.0).max(2.0);
     if !(head <= HYP2F1_MAXITER as f64) {
         return None;
     }
@@ -240,6 +241,26 @@ fn hyp2f1_continued(
         }
     };
     taylor_path(params, z, power, start, end, arc, reference, terms)
+}
+
+/// Continue from a real seed in the same half-plane along the segment to z.
+#[cold]
+fn continue_large_uppers(params @ [a, b, c]: [f64; 3], z: C64, old: C64) -> Option<Estimate> {
+    let ab = a * b;
+    // Target ab |x| = 1 - c and keep the segment away from zero.
+    let start = maclaurin_seed(params, (1.0 - c).copysign(z.re) / ab, ab)?;
+    let path = |p: C64| {
+        // The chord can follow a decaying solution. Limit |kappa h| to 2 for at most exp(4)
+        // cancellation in the local exponential model.
+        let h = step_length(params, p, p.norm().min((p - 1.0).norm())) * (2.0 / TAYLOR_STEP_PHASE);
+        let d = z - p;
+        let fraction = h / d.norm();
+        if fraction < 1.0 { p + fraction * d } else { z }
+    };
+    let terms = INVERSE_TAYLOR_MAX_TERMS;
+    let (f, _) = taylor_path(params, z, None, start, f64::NEG_INFINITY, path, Some(old), terms)?;
+    let accurate = f.value.is_finite() && f.error < SQRT_EPSILON * min_component_abs(f.value);
+    (accurate && (!old.is_finite() || (f.value - old).norm() > 2.0 * f.error)).then_some(f)
 }
 
 /// The Taylor step from p, given the distance to the nearest singular point
@@ -448,7 +469,22 @@ fn mixed_second_solution(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
 /// Beyond the cut, preserve a close component when the continuation cannot resolve it.
 pub(super) fn check(params @ [a, b, c]: [f64; 3], z: C64, old: Estimate) -> Option<Estimate> {
     let result = old.value;
-    if c < 0.0 && a.min(b) < c && a.max(b) > 0.0 && !z.is_real() {
+    // Unlike in xsf, continue cancelling sums for large positive uppers and negative c.
+    // As in the upper recurrence, model growth by exp(p |w|). Require both the series at zero
+    // and the connection at one (exponent c - a - b) to risk cancellation beyond 1/epsilon.
+    let m = a.min(b);
+    let r2 = z.norm_sqr();
+    let large = |p: f64, radius_sq: f64| p * radius_sq.sqrt() > -f64::EPSILON.ln();
+    if c < 0.0
+        && m > 1.0 - c
+        && !z.is_real()
+        && r2 < 1.0
+        && large(m, r2)
+        && large(a + b - c, (1.0 - z).norm_sqr())
+    {
+        return continue_large_uppers(params, z, result);
+    }
+    if c < 0.0 && m < c && a.max(b) > 0.0 && !z.is_real() {
         let tolerance = SQRT_EPSILON * min_component_abs(result);
         if result.is_finite() && 0.0 < old.error && old.error <= tolerance {
             return None;
