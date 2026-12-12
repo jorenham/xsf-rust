@@ -152,7 +152,7 @@ pub(crate) use trig::sinpi_sub;
 pub use trig::{cosdg, cosm1, cospi, cotdg, radian, sindg, sinpi, tandg};
 pub use trigamma::trigamma;
 pub use wright_bessel::{log_wright_bessel, wright_bessel};
-pub use zeta::{dirichlet_eta, riemann_zeta, zeta, zetac};
+pub use zeta::{dirichlet_beta, dirichlet_eta, riemann_zeta, zeta, zetac};
 
 pub(crate) use airy::airy_ai_zeros_vec;
 pub(crate) use binom::xsf_binom;
