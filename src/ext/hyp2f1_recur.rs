@@ -630,8 +630,6 @@ fn recur_down(n: f64, y_n: Scaled, y_n1: Scaled, coefs: impl Fn(f64) -> Coefs) -
 /// `2F1(-n, n + alpha + beta + 1; alpha + 1; (1-x)/2)` and its estimated relative error.
 /// Requires fractional `1 <= n < HYP2F1_MAXITER`, `-2 < alpha < -1`, `beta > -1` and `|x| < 1`.
 pub(crate) fn jacobi_pfaff(n: f64, alpha: f64, beta: f64, x: f64, old: f64) -> Option<(f64, f64)> {
-    // Estimated roundoff per double-double term ratio or lowering step.
-    const ROUND: f64 = 32.0 * EPSILON_SQ;
     let shift = n.floor();
     let frac = n - shift;
     let c = Dd::new(alpha + 1.0);
@@ -652,6 +650,19 @@ pub(crate) fn jacobi_pfaff(n: f64, alpha: f64, beta: f64, x: f64, old: f64) -> O
     if g.is_normal() && err <= HYP2F1_ETHRESH && (old.is_nan() || difference > 2.0 * err) {
         return Some((g, err));
     }
+    let (y, error) = jacobi_pfaff_dd(Dd::new(n), p, c, Dd::new(beta), w)?;
+    (error <= SQRT_EPSILON).then_some((y.hi, error))
+}
+
+/// Returns `F(-n, p; c; w)` and its estimated relative error by lowering c with
+/// `beta = p - c - n` (DLMF 15.5.18 after 15.8.1).
+/// Requires `1 <= n < HYP2F1_MAXITER`, `c + floor(n) > 0`, `p > -1` and `0 < w < 1`.
+/// Each lowering step requires `c + j != 0` for integer `0 <= j < floor(n)`.
+pub(crate) fn jacobi_pfaff_dd(n: Dd, p: Dd, c: Dd, beta: Dd, w: Dd) -> Option<(Dd, f64)> {
+    // Estimated roundoff per double-double term ratio or lowering step.
+    const ROUND: f64 = 32.0 * EPSILON_SQ;
+    let shift = n.floor().hi;
+    let (frac, start) = (n - shift, c + shift);
     // Form the lower seed from the start seed and its first moment.
     let next_c = start - 1.0;
     let offset = Dd::ONE - w * p / next_c;
@@ -688,8 +699,7 @@ pub(crate) fn jacobi_pfaff(n: f64, alpha: f64, beta: f64, x: f64, old: f64) -> O
                 let degree = n - j;
                 let scale = div(w, next_c);
                 let current_term = scale * (p + degree) * y;
-                let upper_term =
-                    div(scale * (Dd::new(degree) + beta) * degree * upper, next_c + 1.0);
+                let upper_term = div(scale * (degree + beta) * degree * upper, next_c + 1.0);
                 let local = ROUND * (y.hi.abs() + current_term.hi.abs() + upper_term.hi.abs())
                     + f64::MIN_POSITIVE;
                 (upper, y) = (y, y - current_term - upper_term);
@@ -699,7 +709,7 @@ pub(crate) fn jacobi_pfaff(n: f64, alpha: f64, beta: f64, x: f64, old: f64) -> O
             }
             // Allow for rounding the result and the binary64 arithmetic of the estimate.
             let error = 2.0 * relative + MACHEP;
-            return (y.hi.is_normal() && error <= SQRT_EPSILON).then_some((y.hi, error));
+            return y.hi.is_normal().then_some((y, error));
         }
     }
     None

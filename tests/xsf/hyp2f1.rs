@@ -349,6 +349,22 @@ fn test_hyp2f1_pfaff_negative_uppers() {
 }
 
 #[test]
+fn test_hyp2f1_pfaff_lower_c() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        5e-16,
+        &[
+            ((53.4, 61.4, 15.92, -47.8), [-1.559_975_674_192_471e-112; 2]),
+            ((30.8, 44.8, 3.37, -19.0), [-1.493_025_212_978_103_3e-54; 2]),
+            ((108.4, 127.4, 78.57, -33.36), [6.180_718_152_344_971e-214; 2]),
+            ((123.5, 131.5, 1e-20, -11.67), [5.665_232_371_893_881e-123; 2]),
+            ((173.7, 194.7, 159.19, -31.21), [-8.351_079_260_823_07e-310; 2]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_pfaff_inexact_upper_near_pole() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(

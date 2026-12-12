@@ -18,7 +18,7 @@ use core::{f64::consts::LN_2, iter};
 use crate::ext::{
     DD_ROUNDING, HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp,
     exp_rounded, exp_rounded_times, fold_exp, hyp2f1_poly_dd, hyp2f1_poly_dd_with_tail,
-    hyp2f1_recur, hyp2f1_recur_impl, ln_dd, ln_gamma_stirling, mul_gamma_ratio,
+    hyp2f1_recur, hyp2f1_recur_impl, jacobi_pfaff_dd, ln_dd, ln_gamma_stirling, mul_gamma_ratio,
     mul_gamma_ratio_subnormal_den, poly_dd,
 };
 use crate::utils::{is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
@@ -2047,6 +2047,25 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     let saved = recur_first(a, b, c, x, call, outer).map(Scaled::to_f64);
     if let Some((y, _)) = saved.filter(is_accurate) {
         return y;
+    }
+    // Unlike in xsf, after rejecting a recurrence result near integral gaps, lower c in
+    // double-double on the Pfaff series (DLMF 15.8.1).
+    // Leave room for 1/c and skip results too small to resolve the Pfaff tolerance.
+    if outer
+        && x < -1.0
+        && c >= 1.0 / HYP2F1_SCALE
+        && saved.is_some_and(|(y, _)| y * HYP2F1_PFAFF_MAX_LOSS != 0.0)
+        && near_int(b - a)
+    {
+        let (p, c) = (Dd::new(a.max(b)), Dd::new(c));
+        let n = v - c;
+        let s = Dd::ONE - x;
+        if (Dd::ONE..Dd::new(HYP2F1_MAXITER as f64)).contains(&n)
+            && let Some((y, err)) = jacobi_pfaff_dd(n, p, c, p - v, Dd::new(-x) / s)
+            && err <= HYP2F1_RECUR_TOL
+        {
+            return exp_rounded_times(-p * ln_dd(s), y);
+        }
     }
     // Unlike in xsf, try the Pfaff series (DLMF 15.8.1) if c minus the upper parameter `u`
     // nearest to c is exact, the other isn't a polynomial degree, and the first 53 term ratios are
