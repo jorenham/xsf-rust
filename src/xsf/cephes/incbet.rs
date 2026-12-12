@@ -1069,9 +1069,8 @@ pub(crate) fn incbet_tail<const LOG: bool>(
             && (LGAM_STIRLING_MIN..=INCBET_DEEP_TAIL_MIN).contains(&lo)
             && sum < MACHEP.recip()
             && let Some(p) = incbet_deep_tail(a, b, x, xc, incbet_lambda(a, b, x, xc))
-            && p >= f64::MIN_POSITIVE
         {
-            break 'done p;
+            break 'done p.max(f64::MIN_POSITIVE);
         }
         if y < MINLOG { 0.0 } else { y.exp() }
     };
