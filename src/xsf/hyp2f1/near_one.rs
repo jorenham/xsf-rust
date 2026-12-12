@@ -5,16 +5,14 @@ use core::iter;
 use core::ops::{Add, Mul};
 
 use super::centered::{centered_series, gauss_pole_retry};
-use super::estimate::{
-    Bounded, CONTINUED_ROUNDOFF, USABLE_ERROR, cancellation, keep_close_component, separated,
-};
+use super::estimate::{Bounded, CONTINUED_ROUNDOFF, USABLE_ERROR, keep_close_component, separated};
 use super::gamma_ratio::{
     four_gammas, four_gammas_estimate, in_direct_gamma_range, pole_rounding, scaled_gamma_ratio,
 };
 use super::paired::{TailBound, digamma_integral, hyp2f1_paired, paired_log_ratio};
 use super::power::{self, ScaledC64, ldexp_sat, rounding_loss};
 use super::series::{
-    HALF_EXPONENT_RANGE, connection_terms, geometric_tail, growth_bounds,
+    HALF_EXPONENT_RANGE, TermMass, connection_terms, geometric_tail, growth_bounds,
     hypergeometric_series_generator, scaled_series_generator, series_eval,
     series_eval_cancellation, series_eval_conditioned, series_eval_finite,
     series_eval_maclaurin_retry, series_eval_pairs, series_eval_settled, weighted,
@@ -131,8 +129,16 @@ fn hyp2f1_transform1_limiting_case<
     } else {
         w.powf(m)
     };
-    let finite_sum = |terms, (gamma, rel_error): (f64, f64), scale: f64| {
-        let n = m.abs();
+    let n = m.abs();
+    let mut retry = None;
+    let mut finite_sum = |terms, (gamma, rel_error): (f64, f64), scale: C64| {
+        // Unlike in xsf, track the finite sum's term mass in the initial limit.
+        if !settled && n <= SERIES_RETRY_MAXITER as f64 {
+            let mut mass = TermMass::default();
+            let sum = series_eval_finite(mass.measure(terms), n as u64);
+            retry = Some((scale, scale.norm() * mass.mass, rel_error));
+            return (sum, 0.0);
+        }
         if bound.is_none() {
             return (series_eval_finite(terms, n as u64), 0.0);
         }
@@ -140,19 +146,19 @@ fn hyp2f1_transform1_limiting_case<
         let sum = series_eval_finite(weighted(terms, &mut weight), n as u64);
         let rounding = rel_error + f64::EPSILON * SERIES_ROUNDOFF * n;
         let error = if gamma.is_normal() {
-            scale * weight * rounding
+            scale.norm() * weight * rounding
         } else {
             f64::INFINITY
         };
         (sum, error)
     };
-    let (mut result, finite_error, prefactor, parameters) = if m >= 0.0 {
+    let (finite, finite_error, prefactor, parameters) = if m >= 0.0 {
         let (finite, error) = if m == 0.0 {
             (C64::ZERO, 0.0)
         } else {
             let terms = hypergeometric_series_generator([a, b, 1.0 - m], w);
             let gammas @ (gamma, _) = four_gammas_estimate(m, c, a + m, b + m);
-            let (sum, error) = finite_sum(terms, gammas, gamma.abs());
+            let (sum, error) = finite_sum(terms, gammas, c64(gamma, 0.0));
             (C64::ZERO + sum * gamma, error)
         };
         (finite, error, power * coefficient, [a + m, b + m, m])
@@ -160,7 +166,7 @@ fn hyp2f1_transform1_limiting_case<
         let gammas @ (gamma, _) = four_gammas_estimate(-m, c, a, b);
         let scale = power * gamma;
         let terms = hypergeometric_series_generator([a + m, b + m, 1.0 + m], w);
-        let (sum, error) = finite_sum(terms, gammas, scale.norm());
+        let (sum, error) = finite_sum(terms, gammas, scale);
         (scale * sum, error, c64(coefficient, 0.0), [a, b, -m])
     };
     let (mut terms, psi, log) = hyp2f1_transform1_limit_series_generator(parameters, w, complex);
@@ -199,19 +205,42 @@ fn hyp2f1_transform1_limiting_case<
     } else {
         (series_eval_cancellation(|| terms().0.into(), HYP2F1_EPS).sum, 0.0)
     };
-    let abs_sum = result.norm() + prefactor.norm() * series.value.norm() * series.cancellation;
-    result += prefactor * series.value;
-    let lost = cancellation(abs_sum, result);
-    // Unlike in xsf, a cancelled or scaled ratio gives NaN if the sum loses 2/3 of the digits.
-    if prefactor_error.is_some() && eps * lost >= f64::EPSILON.cbrt() {
-        result = C64::NAN;
+    let tail_abs = prefactor.norm() * series.value.norm() * series.cancellation;
+    let abs_sum = finite.norm() + tail_abs;
+    let tail = prefactor * series.value;
+    let mut series = Cancelled::from_sum(finite + tail, abs_sum);
+    // Unlike in xsf, retry the finite sum in double-double if its roundoff dominates by
+    // half a significand.
+    if let Some((scale, finite_abs, rel_error)) = retry
+        && SQRT_EPSILON * finite_abs > abs_sum
+        // Screen for loss of the tail's imaginary phase.
+        && (w.im * rgamma(n + 1.0)).is_normal()
+    {
+        let [p, q] = [a, b].map(|x| Dd::new(x) + m.min(0.0));
+        let mut term = ComplexDd(Dd::ONE, Dd::ZERO);
+        let sum = (1..n as u64).fold(term, |sum, k| {
+            let k = k as f64;
+            let ratio = (p + (k - 1.0)) * (q + (k - 1.0)) / (k * (k - n));
+            term = term * ComplexDd(ratio * w.re, ratio * w.im);
+            sum + term
+        });
+        let head = scale * C64::from(sum);
+        // Allow 64 eps^2 per term for the complex recurrence, in units of eps.
+        let weight = head.norm() * (1.0 + rel_error / f64::EPSILON)
+            + 64.0 * f64::EPSILON * finite_abs
+            + tail_abs;
+        let candidate = Cancelled::from_sum(head + tail, weight);
+        if candidate.is_accurate() {
+            series = candidate;
+        }
     }
-    let series = Cancelled {
-        value: result,
-        cancellation: lost,
-    };
-    let error = eps * lost * result.norm() * roundoff_terms
-        + prefactor_error.unwrap_or(0.0) * result.norm()
+    // Unlike in xsf, a cancelled or scaled ratio gives NaN if the sum loses 2/3 of the digits.
+    if prefactor_error.is_some() && eps * series.cancellation >= f64::EPSILON.cbrt() {
+        series.value = C64::NAN;
+    }
+    let norm = series.value.norm();
+    let error = eps * series.cancellation * norm * roundoff_terms
+        + prefactor_error.unwrap_or(0.0) * norm
         + series_error
         + finite_error;
     Bounded { series, error }
@@ -953,4 +982,18 @@ fn retry_rounded_limit([a, b, c]: [f64; 3], z: C64, m: f64, value: C64) -> C64 {
     continuation::check([a, b, c], z, value.into())
         .filter(|f| (f.value - value).norm() > f.error + HYP2F1_ETHRESH * value.norm())
         .map_or(value, |f| f.value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejected_retry_keeps_finite_sum() {
+        let params = [-61.5, -60.5, (-2.0_f64).next_down()];
+        let z = c64(0.6, 0.68);
+        // Near the gamma pole the retry fails its accuracy check. The settled call skips it.
+        let limit = |settled| hyp2f1_transform1_limiting_case(params, z, settled, None, c64);
+        assert_eq!(limit(false).series.value, limit(true).series.value);
+    }
 }
