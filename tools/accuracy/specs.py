@@ -9665,6 +9665,24 @@ add(
     note="arb",
 )
 
+section("Bernoulli and Euler numbers and polynomials")
+for f, r in [("bernoulli", r_bernoulli), ("euler", r_euler)]:
+    add(f, "n", r, each_k(ZEROS_N - 1, 0), note="numbers")
+for f, r in [
+    ("eval_bernoulli", lambda n, x: _arb("eval_bernoulli", n, x)),
+    ("eval_euler", lambda n, x: _arb("eval_euler", n, x)),
+]:
+    add(
+        f,
+        "n x",
+        r,
+        D(Int(0, 50), U(-10, 10), n=2000),
+        D(ILU(1, 1000), U(0, 1), n=2000),
+        D(Int(1, 50), LU(10, 1e12, 0), n=2000),
+        cpp=False,
+        note="arb",
+    )
+
 section("Zeta functions")
 add(
     "zeta",
@@ -10022,23 +10040,6 @@ add(
     D(LU(1e-300, 1e300, -1)),
     f32_edges=(*NEG_EXP_TAIL_F32, (-F32_TINY,)),
 )
-for f, r in [("bernoulli", r_bernoulli), ("euler", r_euler)]:
-    add(f, "n", r, each_k(ZEROS_N - 1, 0), note="numbers")
-for f, r in [
-    ("eval_bernoulli", lambda n, x: _arb("eval_bernoulli", n, x)),
-    ("eval_euler", lambda n, x: _arb("eval_euler", n, x)),
-]:
-    add(
-        f,
-        "n x",
-        r,
-        D(Int(0, 50), U(-10, 10), n=2000),
-        D(ILU(1, 1000), U(0, 1), n=2000),
-        D(Int(1, 50), LU(10, 1e12, 0), n=2000),
-        cpp=False,
-        note="arb",
-    )
-
 section("Convenience functions")
 add("cbrt", "x", r_cbrt, D(LU(1e-300, 1e300, 0)), std=True)
 add("exp10", "x", r_exp10, D(U(-1, 1)), D(U(-307, 308)))
