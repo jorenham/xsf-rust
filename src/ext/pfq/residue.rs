@@ -227,8 +227,8 @@ impl Residues {
                 (value, bound, scale * err + Dd::EPSILON * bound)
             };
             // The weight can underflow before the tail bound applies. Track a clamped
-            // majorant through regrowth and charge omitted residues to the error. The emitted
-            // bounds can then jump, but the tail ratio still holds from the current majorant.
+            // majorant through regrowth and charge each omitted residue to the error. The emitted
+            // bounds can then jump; later tail checks start from the current majorant.
             let mut bound_underflow = |t: Dd| {
                 if clamp && t.hi.abs() < Dd::MIN_POSITIVE {
                     bound_only = true;
