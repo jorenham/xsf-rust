@@ -662,7 +662,35 @@ pub(crate) fn hyp1f1_near_axis_im(a: f64, b: f64, z: C64, m: C64) -> C64 {
     }
 }
 
-pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
+/// Kummer's M with real parameters and a complex argument.
+pub(crate) fn cchg(a: f64, b: f64, z: C64) -> C64 {
+    let chg = cchg_impl(a, b, z);
+    // Unlike in xsf, retry DLMF 13.2.39 with the exact b - a if rounding it distorts
+    // a numerator factor near a pole of b (as in chgm_neg_b).
+    if z.re < 0.0 && b < 0.0 && b != b.trunc()
+        && let ak = Dd::new(b) - a
+        && rounding_ratio(ak) > REPLAY_TOL
+        && let r = z.norm()
+        // The geometric tail bound needs b + n >= |z|.
+        && r <= b + f64::from(CCHG_DD_SERIES_TERMS)
+        && let Ok((s, err)) = hyp1f1_sum_impl::<_, false, false>(
+            ak.hi, b, r,
+            |t: ComplexDd, n| t.scale(kummer_ratio_dd(ak, b, n)).mul_components(-z.re, -z.im),
+            ComplexDd::cis(z.im), z.re, None, CCHG_DD_SERIES_TERMS,
+        )
+        && let mag = s.norm()
+        && mag.is_normal()
+        && err <= SQRT_EPSILON * mag
+        && cchg_series_replaces(chg, (s.to_c64(), err + SKIP_RECURRENCE_TOL * mag))
+    {
+        s.to_c64()
+    } else {
+        chg
+    }
+}
+
+/// Complex Kummer series, transformations and recurrences.
+fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
     // ===================================================
     // Purpose: Compute confluent hypergeometric function
     //          M(a,b,z) with real parameters a, b and a
@@ -683,13 +711,14 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
     // NOTE: uninitialized in C++, but always written before it is read (the `n` loop below
     // runs at least once).
     let mut chg = C64::ZERO;
+    // Unlike in xsf, take the limit in b at z = 0 even at a pole (DLMF 13.2.2).
+    if a == 0.0 || z == C64::ZERO {
+        return C64::ONE;
+    }
     // `int_x86` maps |b| >= 2^31 to INT_MIN, which wraps on negation and catches b = -2^31.
     if b == f64::from(int_x86(b.abs()).wrapping_neg()) {
         // Unlike in xsf, return infinity directly at these poles.
         return C64::INFINITY;
-    }
-    if (a == 0.0) || (z == C64::ZERO) {
-        return C64::ONE;
     }
     if a == -1.0 {
         return 1.0 - z / b;
@@ -1051,7 +1080,7 @@ pub(crate) fn cchg(mut a: f64, b: f64, mut z: C64) -> C64 {
                 && !(cancellation <= CCHG_CANCELLATION_LIMIT * steps)
             {
                 let [y0, y1] =
-                    [steps, steps - 1.0].map(|k| cchg(original_a + sign * k, b, original_z));
+                    [steps, steps - 1.0].map(|k| cchg_impl(original_a + sign * k, b, original_z));
                 let s = cchg_forward_a(c - steps + 1.0, b, -z, y0, y1, steps as i32);
                 if s.is_finite() && !((s - chg).norm() > 2.0 * error) {
                     chg = s;
@@ -1163,8 +1192,8 @@ fn cchg_series_replaces(chg: C64, (sum, err): (C64, f64)) -> bool {
 
 /// The ratio `(a + n) / ((b + n) (n + 1))` of the coefficients of `z^(n + 1)` and `z^n` in DLMF
 /// 13.2.2
-fn kummer_ratio_dd(a: f64, b: f64, n: f64) -> Dd {
-    (Dd::new(a) + n) / ((Dd::new(b) + n) * (n + 1.0))
+fn kummer_ratio_dd(a: impl Into<Dd>, b: f64, n: f64) -> Dd {
+    (a.into() + n) / ((Dd::new(b) + n) * (n + 1.0))
 }
 
 /// `M(a + n - 1, b, z)` from `y0 = M(a - 1, b, z)` and `y1 = M(a, b, z)` by DLMF 13.3.1
@@ -1180,6 +1209,13 @@ fn cchg_forward_a(mut a: f64, b: f64, z: C64, mut y0: C64, mut y1: C64, n: i32) 
 pub(crate) struct ComplexDd(pub(crate) Dd, pub(crate) Dd);
 
 impl ComplexDd {
+    /// Unit phase for a finite angle in radians.
+    fn cis(theta: f64) -> Self {
+        let (y, quadrant) = reduce_radians_dd(theta);
+        let (cos, sin) = Quadrant::from_index(quadrant as u64).cos_sin_dd(y);
+        Self(cos, sin)
+    }
+
     pub(crate) fn ldexp(self, exponent: i32) -> Self {
         Self(self.0.ldexp(exponent), self.1.ldexp(exponent))
     }
@@ -1493,10 +1529,8 @@ fn cchg_band_taylor(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     }
     // Reflection for a > b reduces both the term sizes and the final scale.
     let (a, z, lift) = if z.re < 0.0 && a > b {
-        let (y, quadrant) = reduce_radians_dd(z.im);
-        let (cos, sin) = Quadrant::from_index(quadrant as u64).cos_sin_dd(y);
         let amp = Dd::new(z.re).exp();
-        (b - Dd::new(a), -z, Some((ComplexDd(cos, sin).scale(amp), amp.hi)))
+        (b - Dd::new(a), -z, Some((ComplexDd::cis(z.im).scale(amp), amp.hi)))
     } else {
         (Dd::new(a), z, None)
     };
