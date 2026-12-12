@@ -247,7 +247,7 @@ fn hyp2f1_continued(
 #[cold]
 fn continue_large_uppers(params @ [a, b, c]: [f64; 3], z: C64, old: C64) -> Option<Estimate> {
     let ab = a * b;
-    // Choose ab |x| = 1 - c and keep the segment away from zero.
+    // Target ab |x| = 1 - c and keep the segment away from zero.
     let start = maclaurin_seed(params, (1.0 - c).copysign(z.re) / ab, ab)?;
     let path = |p: C64| {
         // The chord can follow a decaying solution. Limit |kappa h| to 2 for at most exp(4)
