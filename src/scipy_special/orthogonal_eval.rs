@@ -3648,9 +3648,9 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
         return l;
     }
 
-    // Unlike in xsf, keep alpha + 1 in the beta product (DLMF 5.12.1).
+    // Unlike in xsf, use the beta prefactor for these positive shapes too (DLMF 5.12.1).
     let b = alpha + 1.0;
-    let d = if n >= 1.0 && n.fract() != 0.0 && alpha > 0.0 && n + b < MAXGAM {
+    let d = if n >= 1.0 && n.fract() != 0.0 && b > 1.0 && n + b < MAXGAM {
         1.0 / n / crate::beta(b, n)
     } else {
         binom_alpha(n, alpha)
