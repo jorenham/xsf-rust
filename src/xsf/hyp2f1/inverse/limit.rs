@@ -396,13 +396,19 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> C64 {
         let re = if keep { value.re } else { check.value.re };
         return c64(re, check.value.im);
     }
+    let check_limit = !(selected.relative_error() <= CONTINUED_ROUNDOFF);
     // Unlike in xsf, retry an inaccurate limit with the Euler limit even if c - a or c - b rounds.
     let (value, cancellation) = if !accurate
         && let Some(retry) = hyp2f1_inverse_euler_limit(params, m, z, false)
         && retry.is_accurate()
     {
         (retry.value, retry.cancellation)
-    } else if !(selected.relative_error() <= CONTINUED_ROUNDOFF)
+    } else if check_limit && z.re <= 1.0
+        // Unlike in xsf, also check a lossy 1/z limit at exact balance to the left of the cut.
+        && let Some(check) = near_one::zero_balance_check(params, z, value)
+    {
+        return check;
+    } else if check_limit
         // Unlike in xsf, retry a lossy or unusable 1/z limit from near 1.
         && let Some(check) = near_one_check(params, z)
         && check.accurate()

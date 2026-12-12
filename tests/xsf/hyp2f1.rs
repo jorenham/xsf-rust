@@ -724,6 +724,33 @@ fn test_hyp2f1_c64_near_zero_balance_in_annulus() {
 }
 
 #[test]
+fn test_hyp2f1_c64_zero_balance_cancellation() {
+    // Arb at the exact binary64 inputs with c = a + b.
+    xsref::assert_cases(
+        both_orders(hyp2f1_complex),
+        1e-14,
+        &[
+            (
+                (-88.5, -0.25, -88.75, c64(0.58, 0.77)),
+                [c64(0.933_125_435_244_199, -0.255_393_034_455_176_8); 2],
+            ),
+            (
+                (-55.5, -0.25, -55.75, c64(0.6, 0.9)),
+                [c64(0.949_162_601_028_720_5, -0.320_247_664_042_789_5); 2],
+            ),
+            (
+                (-20.25, -31.5, -51.75, c64(0.77, 0.87)),
+                [c64(-0.019_517_709_520_726_068, 0.001_722_364_351_203_485); 2],
+            ),
+            (
+                (-60.25, -90.25, -150.5, c64(1.0, -0.5)),
+                [c64(-1.765_187_460_109_837_5e-15, 4.967_913_347_645_219e-16); 2],
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_c64_zero_balance_negative_parameters() {
     // Arb at the exact binary64 inputs, using the upper lip for real z > 1.
     let (a, b, c) = (-31.996_093_75, -19.000_000_016_726_645, -50.996_093_766_726_645);

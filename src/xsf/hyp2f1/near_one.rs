@@ -12,14 +12,14 @@ use super::gamma_ratio::{
 use super::paired::{TailBound, digamma_integral, hyp2f1_paired, paired_log_ratio};
 use super::power::{self, ScaledC64, ldexp_sat, rounding_loss};
 use super::series::{
-    HALF_EXPONENT_RANGE, TermMass, connection_terms, geometric_tail, growth_bounds,
+    HALF_EXPONENT_RANGE, TermMass, connection_terms, gauss_form, geometric_tail, growth_bounds,
     hypergeometric_series_generator, scaled_series_generator, series_eval,
     series_eval_cancellation, series_eval_conditioned, series_eval_finite,
     series_eval_maclaurin_retry, series_eval_pairs, series_eval_settled, weighted,
 };
 use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, SERIES_RETRY_MAXITER,
-    SERIES_ROUNDOFF, beta_endpoints, c64, continuation, negative_c,
+    SERIES_ROUNDOFF, beta_endpoints, c64, continuation, min_component_abs, negative_c,
 };
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio};
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON, neg_one_pow};
@@ -921,6 +921,12 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> NearOne 
     result
 }
 
+/// Check a lossy sum at exact zero balance by the logarithmic limit (DLMF 15.8.10).
+pub(super) fn zero_balance_check(params @ [a, b, c]: [f64; 3], z: C64, value: C64) -> Option<C64> {
+    (a < 0.0 && b < 0.0 && Dd::new(c) - a == b && (1.0 - z).norm() < 1.0).then_some(())?;
+    hyp2f1_transform1_limit_dd(params, 0.0, z).map(|s| s.keep_close_components(value))
+}
+
 pub(super) fn hyp2f1_near_one_checked(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {
     // Unlike in xsf, return infinity just below one when F(n, n, 2n, z) proves overflow.
     // Termwise monotonicity (DLMF 15.2.1) gives this lower bound. Its first log term exceeds
@@ -962,7 +968,11 @@ pub(super) fn hyp2f1_near_one_checked(params @ [a, b, c]: [f64; 3], z: C64, z_ab
     // the double-double zero-balance limit (DLMF 15.8.10).
     if selected.check_offset {
         let check = if a < 0.0 && b < 0.0 && Dd::new(c) - a == b {
-            hyp2f1_transform1_limit_dd(params, 0.0, z)
+            // Unlike in xsf, try Gauss (DLMF 15.2.1) if the limit fails, checking both parts.
+            hyp2f1_transform1_limit_dd(params, 0.0, z).or_else(|| {
+                gauss_form(params, z, z, 0.0, 0.0)
+                    .filter(|s| s.error <= SQRT_EPSILON * min_component_abs(s.value))
+            })
         } else {
             offset_connection::<false>(params, w, true).map(|(check, _)| check)
         };

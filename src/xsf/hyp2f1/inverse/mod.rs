@@ -360,15 +360,17 @@ fn inverse_offset_check(
         .or_else(|| {
             // Unlike in xsf, retry an inaccurate 1/z sum with the paired 1 - z series or its
             // logarithmic limit (DLMF 15.8.10). Near a nonzero integer balance, also retry a
-            // kept sum that may miss HYP2F1_ETHRESH.
+            // kept sum that may miss HYP2F1_ETHRESH. Include exact zero balance for negative
+            // upper parameters to the left of the cut.
             let d = Dd::new(c) - a - b;
             let m = d.hi.round();
-            let lossy = m != 0.0 && kept_value && kept.exceeds_endpoint_tolerance();
+            let zero = d == 0.0 && a < 0.0 && b < 0.0 && z.re <= 1.0;
+            let lossy = (m != 0.0 || zero) && kept_value && kept.exceeds_endpoint_tolerance();
             (inaccurate || lossy).then_some(())?;
             let check = if m == 0.0 && d != m {
                 near_one::paired_near_balance(a, b, c, w)
             } else {
-                let kept = (!inaccurate && d != m).then_some(value);
+                let kept = (!inaccurate && (d != m || zero)).then_some(value);
                 near_one::near_integer_check(params, m, z, kept)
             }?;
             Some((check, [check.error; 2]))
