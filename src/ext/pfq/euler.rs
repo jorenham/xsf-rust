@@ -2,8 +2,7 @@
 
 use core::mem::take;
 
-use num_bigint::BigInt;
-use num_traits::Signed;
+use num_bigint::{BigInt, BigUint};
 
 use super::{Dd, Estimate, PFQ_DD_MAXITER, SeriesReal, ln_dd, pfq_settled, sort_descending};
 use crate::ext::{Scaled, fixed};
@@ -96,7 +95,7 @@ pub(super) fn exact_prefix(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         };
         let (s, d) = (sum.bits() as i32, den.bits() as i32);
         let m = fixed::to_f64(&sum, s)?;
-        let norm = state.iter().map(Signed::abs).sum::<BigInt>();
+        let norm = state.iter().map(BigInt::magnitude).sum::<BigUint>().into();
         let err = tail * fixed::to_f64(&norm, s)? / m.abs() * PAD;
         if k + 1 < n && !(err < f64::EPSILON) {
             continue;
@@ -104,7 +103,7 @@ pub(super) fn exact_prefix(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         // Two rounded mantissas and one division.
         let v = Scaled::new(m / fixed::to_f64(&den, d)?, s - d, err + 2.0 * f64::EPSILON)?;
         let y = Estimate::scaled_certain(v.with_l(-a1 * ln_dd(Dd::ONE - z)));
-        if k + 1 == n || y.is_some_and(|v| v.y.abs() * (1.0 - v.err) >= f64::MIN_POSITIVE) {
+        if k + 1 == n || y.is_some_and(|v| v.y.abs() * (1.0 - v.err) > f64::MIN_POSITIVE) {
             return y.filter(|v| v.y.is_normal());
         }
     }
