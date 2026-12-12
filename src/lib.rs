@@ -446,6 +446,15 @@
 //! | [`fermi_dirac_integral`]   | Complete Fermi-Dirac integral $F_j(x)$   |
 //! | [`bose_einstein_integral`] | Complete Bose-Einstein integral $G_j(x)$ |
 //!
+//! # Bernoulli and Euler numbers and polynomials
+//!
+//! | Function           | Description                            |
+//! | ------------------ | -------------------------------------- |
+//! | [`bernoulli`]      | Bernoulli numbers $B_0,\dotsc,B_{N-1}$ |
+//! | [`eval_bernoulli`] | Bernoulli polynomial $B_n(x)$          |
+//! | [`euler`]          | Euler numbers $E_0,\dotsc,E_{N-1}$     |
+//! | [`eval_euler`]     | Euler polynomial $E_n(x)$              |
+//!
 //! # Zeta functions
 //!
 //! | Function           | Description                                                |
@@ -477,12 +486,10 @@
 //! | Function        | Description                                                  |
 //! | --------------- | ------------------------------------------------------------ |
 //! | [`agm`]         | Arithmetic-geometric mean of two scalars                     |
-//! | [`bernoulli`]   | Bernoulli numbers $B_0,\dotsc,B_{N-1}$                       |
 //! | [`binom`]       | Binomial coefficient ${n \choose k}$ for real input          |
 //! | [`binomln`]     | Logarithm of the absolute binomial coefficient               |
 //! | [`clausen`]     | Clausen function $\Cl_n(x)$                                  |
 //! | [`diric`]       | Periodic sinc function, also called the Dirichlet kernel     |
-//! | [`euler`]       | Euler numbers $E_0,\dotsc,E_{N-1}$                           |
 //! | [`sici`]        | Sine and cosine integrals $\Si(z)$ and $\Ci(z)$              |
 //! | [`shichi`]      | Hyperbolic sine and cosine integrals $\Shi(z)$ and $\Chi(z)$ |
 //! | [`softmax`]     | Softmax function                                             |
