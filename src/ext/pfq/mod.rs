@@ -1072,8 +1072,9 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         .or_better(|| asymptotic::paired_residues(&a, &b, z))
         .or_better(|| {
             // The series can cancel beyond double-double before the inverse expansion is accurate.
+            // Positive 2F2 already retries in hyp2f2_estimate.
             let shape = (a.len(), b.len());
-            let retry = shape == (2, 3) || (z < 0.0 && matches!(shape, (2, 2) | (3, 3)));
+            let retry = matches!(shape, (2 | 3, 3)) || (z < 0.0 && shape == (2, 2));
             (retry && z.is_finite()).then_some(())?;
             fixed_endpoint::estimate(&descending(a), &descending(b), z)
         })

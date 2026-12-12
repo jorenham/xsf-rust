@@ -207,7 +207,7 @@ impl Residues {
         }
         // DLMF 16.11.2: the inverse series argument is (-1)^(p + q + 1) / z.
         let divisor = neg_one_pow(a.len() + b.len() + 1) * z;
-        let continuation = a.len() == b.len() + 1;
+        let clamp = a.len() == b.len() + 1 || matches!((a.len(), b.len()), (2, 2) | (3, 3));
         let (mut t, mut order) = (Dd::new(Self::SCALE), self.order);
         let mut bound_only = false;
         Some((0_u32..).map(f64::from).map_while(move |n| {
@@ -226,11 +226,11 @@ impl Residues {
             } else {
                 (value, bound, scale * err + Dd::EPSILON * bound)
             };
-            // The weight can underflow before the geometric tail bound applies. Track a clamped
-            // majorant through regrowth and charge omitted residues to the error. The emitted
-            // bounds can then jump, but the tail ratio still holds from the current majorant.
+            // The weight can underflow before the tail bound applies. Track a clamped
+            // majorant through regrowth and charge each omitted residue to the error. The emitted
+            // bounds can then jump; later tail checks start from the current majorant.
             let mut bound_underflow = |t: Dd| {
-                if continuation && t.hi.abs() < Dd::MIN_POSITIVE {
+                if clamp && t.hi.abs() < Dd::MIN_POSITIVE {
                     bound_only = true;
                     Dd::new(Dd::MIN_POSITIVE)
                 } else {
