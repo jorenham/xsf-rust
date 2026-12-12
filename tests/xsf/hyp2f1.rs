@@ -3488,6 +3488,12 @@ fn test_hyp2f1_c64_gauss_series_past_pole() {
             c64(3.368_530_644_118_777e-127, -3.337_904_146_218_647_5e-127),
             3e-14,
         ),
+        // c - b rounds to -1, but the series does not terminate.
+        (
+            (-10.5, 0.5_f64.next_up(), -0.5, c64(0.95, 0.01)),
+            c64(-3.054_419_937_243_383_7e-12, -1.007_089_727_381_244_6e-11),
+            1e-13,
+        ),
     ] {
         xsref::assert_close(hyp2f1_complex(input), expected, rtol, input);
     }
