@@ -44,6 +44,114 @@ fn test_eval_zernike_radial_seed_underflow() {
     assert!((actual - expected).abs() < 2e-14, "got {actual:e}");
 }
 
+// Arb gives a nonzero imaginary part on the cut, even where the shift rounds to the endpoint.
+#[test]
+fn test_eval_legendre_real_cut() {
+    assert_nan(
+        |(n, x)| eval_legendre(n, x),
+        &[
+            (2.2e-14, -1.008),
+            (0.001, -1.0 - f64::EPSILON),
+            (1.0_f64.next_down(), -2.0),
+            (DENORM_MIN, -2.0),
+        ],
+    );
+}
+
+#[test]
+fn test_eval_sh_legendre_real_cut() {
+    assert_nan(|(n, x)| eval_sh_legendre(n, x), &[(1e-14, -0.005), (0.001, -1e-20)]);
+}
+
+#[test]
+fn test_eval_chebyshev_t_real_cut() {
+    assert_nan(|(n, x)| eval_chebyshev_t(n, x), &[(-1e-15, -1.5)]);
+}
+
+#[test]
+fn test_eval_chebyshev_u_real_cut() {
+    assert_nan(|(n, x)| eval_chebyshev_u(n, x), &[(3e-15, -1.15)]);
+}
+
+#[test]
+fn test_eval_chebyshev_c_real_cut() {
+    assert_nan(|(n, x)| eval_chebyshev_c(n, x), &[(-1e-15, -3.0)]);
+}
+
+#[test]
+fn test_eval_chebyshev_s_real_cut() {
+    assert_nan(|(n, x)| eval_chebyshev_s(n, x), &[(3e-15, -2.3)]);
+}
+
+#[test]
+fn test_eval_sh_chebyshev_t_real_cut() {
+    assert_nan(|(n, x)| eval_sh_chebyshev_t(n, x), &[(0.3, -1e-20)]);
+}
+
+#[test]
+fn test_eval_sh_chebyshev_u_real_cut() {
+    assert_nan(|(n, x)| eval_sh_chebyshev_u(n, x), &[(3e-15, -0.07), (0.3, -1e-20)]);
+}
+
+// Arb, with alpha = -1 + e and beta = -n - e, so the second upper parameter is zero.
+const JACOBI_CUT_CONSTANTS: [(f64, f64); 3] = [
+    (0.0, 0.0),
+    (f64::EPSILON, 1.480_297_366_166_875_6e-16),
+    (2.0 * f64::EPSILON, 2.960_594_732_333_751_6e-16),
+];
+
+#[test]
+fn test_eval_jacobi_real_cut() {
+    assert_nan(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        &[(0.5, 0.0, -0.5, -1.0 - f64::EPSILON), (0.5, 1e-20, -1.5, -2.0)],
+    );
+    xsref::assert_cases(
+        |e| eval_jacobi(1.5, -1.0 + e, -1.5 - e, -1.0 - f64::EPSILON),
+        f64::EPSILON,
+        &JACOBI_CUT_CONSTANTS,
+    );
+    assert_close(eval_jacobi(0.5, 0.0, -1.5, -2.0), 1.0, 0.0, "terminating Jacobi");
+}
+
+#[test]
+fn test_eval_sh_jacobi_real_cut() {
+    assert_nan(
+        |(n, a, b, x)| eval_sh_jacobi(n, a, b, x),
+        &[(0.5, 0.0, -0.5, -1e-20), (1e-20, 1.0, -1e16, -1e-20)],
+    );
+    xsref::assert_cases(
+        |e| eval_sh_jacobi(1.5, -1.0 + e, -1.5 - e, -0.5 * f64::EPSILON),
+        f64::EPSILON,
+        &JACOBI_CUT_CONSTANTS,
+    );
+    assert_close(eval_sh_jacobi(0.5, 0.0, -1.5, -2.0), 1.0, 0.0, "terminating Jacobi");
+    assert_close(eval_sh_jacobi(1.5, -1.0, -2.5, -0.5), 1.5, 0.0, "linear Jacobi");
+}
+
+#[test]
+fn test_eval_gegenbauer_real_cut() {
+    assert_nan(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        &[(0.5, 0.25, -1.0 - f64::EPSILON), (1e-20, -0.5, -1.5)],
+    );
+    // Arb, with a vanishing prefactor.
+    let inputs = [(0.5, 0.0, -1.5), (1e-15, -1.0, -1.5)];
+    assert_close(inputs.map(|(n, a, x)| eval_gegenbauer(n, a, x)), [0.0; 2], 0.0, inputs);
+}
+
+#[test]
+fn test_eval_gengegenbauer_real_cut() {
+    assert_nan(
+        |(n, p, q, x)| eval_gengegenbauer(n, p, q, x),
+        &[
+            (0.5, 1.5, 0.75, -1e-20),
+            (0.25, (-1.25_f64).next_up(), 1.5, -0.5),
+            (-0.5, 0.5, 0.25, -0.5),
+        ],
+    );
+}
+
 #[test]
 fn test_eval_legendre_fractional_real() {
     // Arb at the exact binary64 inputs.
@@ -1129,14 +1237,13 @@ fn test_eval_real_degree_recurrence_rounding() {
             c64(0.440_496_638_670_150_8, 4.564_544_621_096_426_7e-7),
         )],
     );
-    // (the real part)
+    // Arb gives |Im P| = 3.26e-14 on the cut. Check the real part via the complex overload.
+    let input = (119.999_999_999_999_99, -0.99, -0.01, -1.000_000_000_000_000_2);
+    assert_nan(|(n, a, b, x)| eval_jacobi(n, a, b, x), &[input]);
     xsref::assert_cases(
-        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        |(n, a, b, x)| eval_jacobi(n, a, b, c64(x, 0.0)).re,
         1e-13,
-        &[(
-            (119.999_999_999_999_99, -0.99, -0.01, -1.000_000_000_000_000_2),
-            0.947_649_170_967_141,
-        )],
+        &[(input, 0.947_649_170_967_141)],
     );
     let jacobi = |(n, a, b, z)| eval_jacobi(n, a, b, z);
     xsref::assert_cases(
