@@ -1896,7 +1896,7 @@ fn pfaff_negative_uppers(a: f64, b: f64, c: f64, x: f64) -> f64 {
         t = num.div_corrected((Dd::new(c) + k) * Dd::new(k + 1.0));
         sum = sum + t;
         // For k >= -u, (k + u) (k + c - v) <= (k + 1) (k + c), so the ratio is at most w.
-        // Allow 16 roundings per tail term, weighted by sum j w^j <= 1 / (1 - w)^2 = s^2.
+        // Heuristic margin of 16 roundings per term, weighted by sum j w^j <= 1 / (1 - w)^2 = s^2.
         if k + 1.0 >= -u && t.hi.abs() * (16.0 * s.hi * s.hi) < sum.hi.abs() {
             break;
         }
@@ -2221,8 +2221,9 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
 
     let abs_diff = (b - a).abs();
     let gap = (abs_diff - abs_diff.round()).abs();
-    // Unlike in xsf, bypass the recurrence when both Pfaff forms can amplify seed errors
-    // (c - a and c - b more than two steps from c). Leave room for the factor 1/c.
+    // Unlike in xsf, sum Pfaff's series directly, with the more negative upper as the power
+    // parameter, instead of seeding `hyp2f1ra`, whose recurrence amplifies the seed errors here.
+    // The lower bound on c leaves room for the factor 1/c.
     let pfaff = x < -0.5 && gap <= HYP2F1_EPS && a < -2.0 && b < -2.0;
     if pfaff && outer && !call.regime_recur && c >= 1.0 / HYP2F1_SCALE {
         return pfaff_negative_uppers(a, b, c, x);
