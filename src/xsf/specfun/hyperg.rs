@@ -2588,39 +2588,58 @@ fn chgm_sum_dd<const CERTIFY: bool>(
     )
 }
 
-/// Dominant endpoint of M(a, b, x) for a < b and MAXLOG/2 < x <= MAXLOG.
+/// Dominant endpoint of M(a, b, x) for 128 <= x <= MAXLOG and regular b.
+/// Returns None if the parameter or rounding checks fail.
 fn chgm_large_x_asymptotic(a: Dd, b: Dd, x: f64) -> Option<f64> {
     let d = b - a;
     // Unlike in xsf, sum 32 terms at the original a with a truncation bound, instead of
     // nine-term sums at shifted a and a recurrence back.
-    // The terms integrate the binomial series of (1-t/x)_+^(a-1) against Gamma(d, 1)
+    // The guard x >= 8 * (|d| + 16) requires x >= 8 * 16 = 128. The factor 8 bounds
+    // (|d| + 16)/x by 1/8, and 16 rounds up the mean shift 15.5 of the 32 factors.
+
+    // For 2 <= a < b the terms integrate the binomial series of (1-t/x)_+^(a-1) against Gamma(d, 1)
     // (DLMF 13.4.1). Its absolute coefficients sum to at most 2^ceil(a-1), so on either
     // side of t=x the error is <= 2^16 (t/x)^32, whose integral is <= 2^16 ((d+15.5)/x)^32
     // <= 2^-80 by AM-GM.
-    if !(2.0..=17.0).contains(&a.hi) || d.hi + 16.0 > x / 8.0 {
+
+    // Otherwise DLMF 13.7.5 bounds the dominant remainder R3 by the first omitted term
+    // in magnitude times a factor < 2^23 (sigma < 0.134, rho/x < 2.2). For a < 2,
+    // rho/x < 0.319 gives a factor < 2^9. By AM-GM |(d)_32|/x^32 <= 2^-96.
+    // Also |(1-a)_32|/32! <= 1/32 for a >= 2, <= 33 otherwise.
+
+    // In DLMF 13.2.41 the other endpoint is suppressed by exp(-x) x^(d-a) |Gamma(a)/Gamma(d)|.
+    // With |a| >= eps, |Gamma(a)| < 2^54 and x^d/|Gamma(d)| <= 2 x^(x/8-16).
+    // Thus even with the R1 bound (< 2^11 at n = 1 including the leading term), this costs
+    // < 2^66 exp(-123) since (x/8 - 15) log(x) - x <= -123. Keep |b| >= eps for scaling.
+    if !(a.hi > -1.0
+        && a.hi <= 17.0
+        && a.hi.abs().min(b.hi.abs()) >= f64::EPSILON
+        && d.hi.abs() + 16.0 <= x / 8.0)
+    {
         return None;
     }
     let lg = ln_abs_gamma_ratio_dd([b], [a])?;
     let inv_x = Dd::ONE / x;
     let sum = (1..32).rev().fold(Dd::ONE, |s, k| {
         let k = f64::from(k);
-        Dd::ONE + s * (d + (k - 1.0)) * (k - a) * inv_x / k
+        let inv_kx = div_dd_one_correction::<true>(inv_x, Dd::new(k));
+        Dd::ONE + (d + (k - 1.0)) * (k - a) * inv_kx * s
     });
     // Include 2^-512 in the prefactor before exponentiating near MAXLOG.
     let l = lg - d * ln_dd(x) + x - LOG2 * f64::from(LOG2_SCALE);
     let value = l.exp() * sum;
-    // Jensen gives sum + remainder >= (1-d/x)^(a-1) > 1/10, so the truncation is below
+    // For 2 <= a < b Jensen gives sum + remainder >= (1-d/x)^(a-1) > 1/10. Else sum >= 1/2
+    // since after the initial positive terms the ratios are below 1/3. The truncation is below
     // 2^-76 relative; 2^-74 also covers DD roundoff. Defer to the series at a midpoint.
     let error = value.hi * pow2(-74);
-    ((value - error).hi == (value + error).hi).then_some(value.hi * SCALE)
+    // Gamma(a) has the sign of a for a > -1 (DLMF 5.5.1).
+    ((value - error).hi == (value + error).hi)
+        .then_some(value.hi.copysign(a.hi) * SCALE * gammasgn(b.hi))
 }
 
 #[cold]
 fn chgm_large_x_series(a: f64, b: f64, x: f64) -> Option<f64> {
     let (a, b) = (Dd::new(a), Dd::new(b));
-    if let Some(value) = chgm_large_x_asymptotic(a, b, x) {
-        return Some(value);
-    }
     let next_term = |t, n| t * (a + n) * x / ((b + n) * (n + 1.0));
     // Scale exactly to leave room for the weighted absolute sum and the term products.
     let (sum, err) =
@@ -3498,14 +3517,15 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
 ///    For non-integer `b - a < 0`, `30 + |b| < -x0 < 100000`, or `b > 0` and `0 < -x0` if rounding
 ///    `b - a` errs by more than a rounding: the series of DLMF 13.2.39 in double-double with the
 ///    exact `b - a`, if its error bound is below `eps` (no issue).
-/// 3. Non-integer `b < 0`: `chgm_neg_b`, if that is accurate (scipy/xsf#365).
+/// 3. For `128 <= x0 <= MAXLOG` try the bounded endpoint expansion. Non-integer `b < 0`:
+///    `chgm_neg_b`, if that is accurate (scipy/xsf#365).
 /// 4. `a = -n >= -10^6`, `b > 0`, `x0 < -n`: `chgm_poly` (#2251).
 /// 5. `a = -n >= -10^6`, `b > 0`, `n x > b`: `chgm_poly`, if finite (scipy/xsf#365). For
 ///    `x0 <= -700`, a rounded `b - a` needs an estimated relative error of at most `sqrt(eps)`,
 ///    and beyond the Laguerre root bound, `4n + 2b < -x0 < inf`, an exact one: a signed zero if a
 ///    bound on `|e^x0 M|` underflows, else the scaled polynomial.
 /// 6. For `MAXLOG/2 < x0` and `0 < b < x0`, try the scaled double-double series if
-///    `2 <= a <= b` and `x0 <= MAXLOG` (after the bounded endpoint expansion) or if `a < -1` is
+///    `2 <= a <= b` and `x0 <= MAXLOG` or if `a < -1` is
 ///    non-integer and `x0 > 2(b - 2a)`, past `MAXLOG` only if the log of the leading term of DLMF
 ///    13.7.2 is at most `MAXLOG`. Accept a normal result with estimated relative error at most
 ///    `eps`; otherwise try the ordinary series for `a >= 2`, `b > 0`, or `a > -1`, `x > 30 + |b|`
@@ -3583,6 +3603,12 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
     {
         return hg;
     }
+    // Unlike in xsf, try the bounded dominant expansion once x/8 can reach |b-a| + 16.
+    if (128.0..=MAXLOG).contains(&x)
+        && let Some(hg) = chgm_large_x_asymptotic(Dd::new(a), Dd::new(b), x)
+    {
+        return hg;
+    }
     // Unlike in xsf (scipy/xsf#365), non-integer b < 0 has its own methods (see `chgm_neg_b`)
     if neg_b && a.is_finite() && x.is_finite() {
         let root = -b;
@@ -3648,8 +3674,7 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
             }
         }
     }
-    // Unlike in xsf, try the bounded dominant expansion, then a scaled double-double series,
-    // for large positive x.
+    // Unlike in xsf, try a scaled double-double series for large positive x.
     if x0 > MAXLOG / 2.0
         && 0.0 < b
         && b < x0
@@ -5212,6 +5237,7 @@ mod tests {
     fn test_chgm_large_x_asymptotic() {
         // Rounded Arb values, including a terminating expansion near overflow.
         for (a, b, x, expected) in [
+            (-0.5, -0.5000000000000001, 128.0, 3.887_708_405_994_597e55),
             (5.5, 14.5, 420.0, 2.494_005_415_645_719_5e167),
             (8.25, 18.5, 490.0, 2.607_859_909_865_259e196),
             (2.0, 2.01, 709.7, 1.556_420_863_055_339e308),
