@@ -50,16 +50,9 @@ pub fn clausen(n: u32, x: f64) -> f64 {
         let (r, q) = reduce_radians_dd(x);
         // Keep the distance to the nearest multiple of pi, including near the sine zeros.
         let (h, at_pi) = match q {
-            0 => (r.hi, false),
-            2 => (r.hi, true),
-            _ => {
-                let offset = if q == 1 { FRAC_PI_2_DD } else { -FRAC_PI_2_DD };
-                if r.hi * offset.hi < 0.0 {
-                    ((r + offset).hi, false)
-                } else {
-                    ((r - offset).hi, true)
-                }
-            },
+            0 | 2 => (r.hi, q == 2),
+            _ if r.hi < 0.0 => ((r + FRAC_PI_2_DD).hi, q == 3),
+            _ => ((r - FRAC_PI_2_DD).hi, q == 1),
         };
         let series = &SERIES[n as usize - 2];
         let z = -h * h;
