@@ -1539,6 +1539,7 @@ fn cchg_taylor_dd<const RETRY: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C
         return None;
     }
     // Reflection for a > b reduces both the term sizes and the final scale.
+    // RETRY forces reflection to use the numerator b - a < 2.
     let (a, z, lift) = if RETRY || z.re < 0.0 && a > b {
         let amp = Dd::new(z.re).exp();
         (b - Dd::new(a), -z, Some((ComplexDd::cis(z.im).scale(amp), amp.hi)))
@@ -2011,7 +2012,8 @@ fn cchg_im_taylor(a: f64, b: f64, z: C64, asymptotic_error: f64, asymptotic: C64
     if mass.l1_norm() > CCHG_CANCELLATION_LIMIT * sum.l1_norm() {
         let r = z.norm();
         cchg_taylor_dd::<true>(a, b, z, r).or_else(|| {
-            // Allow a component as small as one rounding unit of the reflected constant term.
+            // Heuristic absolute scale: the extra 106 bits give headroom, but no componentwise
+            // guarantee.
             let magnitude = (z.re.exp() * MACHEP).max(f64::MIN_POSITIVE);
             cchg_fixed(a, b, z, r, FixedTarget::Refine(magnitude))
         })

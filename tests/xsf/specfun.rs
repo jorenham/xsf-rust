@@ -1724,13 +1724,14 @@ fn test_hyp1f1_complex_taylor_retry() {
                 [-6.907_502_756_982_276e-60, -2.438_148_553_002_614_6e-62],
             ),
             ((130.6, 131.8, -0.001, 160.0), [-0.163_248_673_421_007_98, 0.556_051_461_756_769_99]),
-            // The real part is too small to resolve after double-double rotation.
-            (
-                (139.8, 140.1, -187.3, -80.745_241_791_543_92),
-                [4.584_161_150_233_840_4e-97, 5.100_409_742_853_873_2e-82],
-            ),
         ],
     );
+
+    // The tiny real part needs the extra fixed-point precision to match rounded Arb.
+    let input = (139.8, 140.1, c64(-187.3, -80.745_241_791_543_92));
+    let [re, im] = hyp1f1_parts(input);
+    xsref::assert_close(re, 4.584_161_150_233_84e-97, 0.0, input);
+    xsref::assert_close(im, 5.100_409_742_853_873_4e-82, 2e-15, input);
 }
 
 #[test]
