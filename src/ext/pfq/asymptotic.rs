@@ -9,7 +9,7 @@ use super::gamma::{LogGammaCache, gamma_alg_term, gamma_series};
 use super::residue::{self, Residues};
 use super::series::{BoundScratch, pfq_terms_of};
 use super::{
-    Dd, Estimate, OrBetter, PFQ_MAX_UNCHECKED, PFQ_MAXITER, PFQ_MODERATE, Scaled, Scratch,
+    Dd, Estimate, OrBetter, PFQ_MAX_UNCHECKED, PFQ_MAXITER, PFQ_MODERATE, PFQ_TOL, Scaled, Scratch,
     SeriesReal, add_exp, add_exp_dd, dd_hi_up, first_zero, first_zero_dd, is_normal, is_pole,
     ldexp_i64, ln_dd, positive_from, recip_up, root_dd, skip, sort_descending_dd, sum_dd,
 };
@@ -936,7 +936,7 @@ fn pfq_exp_cos(
     nu_err: f64,
     x_rel: f64,
     dd: bool,
-) -> ((f64, f64), Dd) {
+) -> ((Dd, f64), Dd) {
     let mut terms = terms.fuse();
     let kf = kappa as f64;
     let x = kf * root.hi;
@@ -1008,8 +1008,10 @@ fn pfq_exp_cos(
     // the other exponentials of DLMF 16.11.9, with x e^(±3 π i / κ), relative to these
     let next = 2.0 * (x * (cospi(3.0 / kf) - cos.hi)).exp();
     let others = if kappa == 2 { 0.0 } else { next };
-    let err = err + if dd { f64::EPSILON * sum.hi.abs() } else { 0.0 };
-    ((2.0 * sum.hi, 2.0 * (err + others * size)), cos)
+    // Only the 1F2 retry keeps the low word through the Gamma product.
+    let rounding = f64::EPSILON * sum.hi.abs();
+    let err = err + if dd && kappa != 2 { rounding } else { 0.0 };
+    ((sum.ldexp(1), 2.0 * (err + others * size)), cos)
 }
 
 /// The exponential part of the asymptotic expansion of pFq for `p <= q` (DLMF 16.11.1),
@@ -1048,7 +1050,7 @@ fn pfq_exp(a: &[f64], b: &[f64], z: f64, cache: LogGammaCache<'_>, dd: bool) -> 
         // relative to this one
         let next = 2.0 * (x * (cospi(2.0 / kf) - 1.0)).exp();
         let others = if kappa == 1 { 0.0 } else { next };
-        ((sum.hi, err + (others + f64::EPSILON) * sum.hi.abs()), Dd::ONE)
+        ((sum, err + (others + f64::EPSILON) * sum.hi.abs()), Dd::ONE)
     } else {
         pfq_exp_cos(terms, settled, kappa, root, nu, nu_err, x_rel, dd)
     };
@@ -1057,7 +1059,8 @@ fn pfq_exp(a: &[f64], b: &[f64], z: f64, cache: LogGammaCache<'_>, dd: bool) -> 
     let l = ln_power - LN_SQRT_2PI_DD * (kf - 1.0) + root * kf * growth;
     let num = b.iter().copied().map(Dd::new);
     let den = a.iter().copied().map(Dd::new);
-    gamma_series(num, den, series, l, cache)
+    let (sum, err) = series;
+    gamma_series(num, den, (sum, err / sum.hi.abs()), l, cache, dd && kappa == 2)
 }
 
 /// pFq for `p <= q` by its asymptotic expansion (DLMF 16.11.7 to 16.11.9)
@@ -1140,7 +1143,15 @@ pub(super) fn hyp1f2_asymptotic_dd(
     }
     let alg = pfq_alg(&[a], b, z, Alg::Dd)?.into_iter().next()?;
     let exp = (*exp.get_or_init(|| pfq_exp(&[a], b, z, &mut [], false)))?;
-    Estimate::scaled_certain(add_exp_dd([alg, exp])?)
+    let combine = |exp| Estimate::scaled_certain(add_exp_dd([alg, exp])?);
+    let sum = combine(exp)?;
+    // Retry the oscillatory part of DLMF 16.11.8 when two accurate parts cancel.
+    let cancel = alg.m.signum() != exp.m.signum() && alg.err <= PFQ_TOL && exp.err <= PFQ_TOL;
+    if cancel && !sum.is_accurate() {
+        combine(pfq_exp(&[a], b, z, &mut [], true)?)
+    } else {
+        Some(sum)
+    }
 }
 
 /// Retry 0F2 and 1F3 with double-double cosine weights.
@@ -1338,6 +1349,7 @@ mod tests {
         let terms = seq.map(|v| (Dd::new(v), 0.0));
         let ((sum, err), cos) =
             pfq_exp_cos(terms, 0.0, 2, Dd::new(100.0), Dd::ZERO, 0.0, 0.0, false);
+        let sum = sum.hi;
         assert_eq!(cos, Dd::ZERO);
         // class 0 exact alternating sum is 1.0 - 0.0 + 0.25 = 1.25; must not stop at the 0.0
         let expected = 2.0 * 1.25 * 200.0_f64.cos() + 2.0 * 0.5 * 200.0_f64.sin();
@@ -1345,6 +1357,7 @@ mod tests {
         // both classes run out of terms before converging
         let terms = [1.0, 1.0, 0.5, 0.5].into_iter().map(|v| (Dd::new(v), 0.0));
         let ((sum, err), _) = pfq_exp_cos(terms, 0.0, 2, Dd::new(100.0), Dd::ZERO, 0.0, 0.0, false);
+        let sum = sum.hi;
         let expected = 200.0_f64.cos() + 200.0_f64.sin();
         assert!(
             (sum - expected).abs() <= err && err.is_finite(),
@@ -1367,6 +1380,7 @@ mod tests {
             0.0,
             false,
         );
+        let sum_int = sum_int.hi;
         let exp_int = 2.0 * PI * lo;
         assert!(
             (sum_int - exp_int).abs() <= err_int && (sum_int / exp_int - 1.0).abs() <= 1e-12,
@@ -1383,6 +1397,7 @@ mod tests {
             0.0,
             false,
         );
+        let sum_half = sum_half.hi;
         let exp_half = -2.0 * PI * lo;
         assert!(
             (sum_half - exp_half).abs() <= err_half && (sum_half / exp_half - 1.0).abs() <= 1e-12,

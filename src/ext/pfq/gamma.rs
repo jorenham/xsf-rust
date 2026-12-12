@@ -212,16 +212,22 @@ pub(crate) fn ln_abs_gamma_ratio_dd(
         .then(|| scaled_ratio.l + ln_dd(scaled_ratio.m.abs()) + LOG2 * f64::from(scaled_ratio.e))
 }
 
-/// `exp(l) sum` times `Gamma(num_0) ... / (Gamma(den_0) ...)`, where `err` is the absolute
+/// `exp(l) sum` times `Gamma(num_0) ... / (Gamma(den_0) ...)`, where `rel` is the relative
 /// error of `sum`
 pub(super) fn gamma_series(
     num: impl IntoIterator<Item = Dd>,
     den: impl IntoIterator<Item = Dd>,
-    (sum, err): (f64, f64),
+    (sum, rel): (Dd, f64),
     l: Dd,
     cache: LogGammaCache<'_>,
+    dd: bool,
 ) -> Option<Scaled> {
-    mul_gammas_in(num, den, Scaled::new(sum, 0, err / sum.abs())?.with_l(l), false, cache)
+    let y = if dd {
+        mul_dd(Scaled::new(1.0, 0, rel)?.with_l(l), sum)
+    } else {
+        Scaled::new(sum.hi, 0, rel)?.with_l(l)
+    };
+    mul_gammas_in(num, den, y, dd, cache)
 }
 
 /// Appends `exp(l) sum` times `Gamma(num_0) ... / (Gamma(den_0) ...)` to `terms` for a term of
@@ -244,18 +250,15 @@ pub(super) fn gamma_alg_term(
     err.is_finite().then_some(())?;
     let rel = err / sum.hi.abs();
     let error_only = sum.hi == 0.0 || !rel.is_finite();
-    let base = if error_only {
+    let mut term = if error_only {
         let abs_err = err + sum.hi.abs();
         if abs_err == 0.0 {
             return Some(());
         }
-        Scaled::new(abs_err, 0, 0.0)?.with_l(l)
-    } else if dd {
-        mul_dd(Scaled::new(1.0, 0, rel)?.with_l(l), sum)
+        mul_gammas_in(num, den, Scaled::new(abs_err, 0, 0.0)?.with_l(l), dd, cache)?
     } else {
-        Scaled::new(sum.hi, 0, rel)?.with_l(l)
+        gamma_series(num, den, (sum, rel), l, cache, dd)?
     };
-    let mut term = mul_gammas_in(num, den, base, dd, cache)?;
     if sizes {
         term.m = term.m.abs();
     } else if error_only {
