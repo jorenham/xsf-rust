@@ -29,16 +29,16 @@ use crate::{bernoulli, clausen, gamma, lgam1p, rgamma, sinpi};
 #[must_use]
 pub fn barnes_g(x: f64) -> f64 {
     if x.abs() <= 0.5 {
-        // G(x) = x G(1 + x)/Gamma(1 + x), https://dlmf.nist.gov/5.17.E1.
+        // G(x) = x G(1 + x)/Gamma(1 + x), DLMF 5.17.1.
         x * (log_g1p(x) - lgam1p(x)).exp()
     } else if x < 0.0 && x.fract() == 0.0 {
-        // Zeros of the product in https://dlmf.nist.gov/5.17.E3.
+        // Zeros of the product in DLMF 5.17.3.
         0.0
     } else if x >= 29.0 {
-        // G(28) < f64::MAX < G(29) by https://dlmf.nist.gov/5.17.E2.
+        // G(28) < f64::MAX < G(29) by DLMF 5.17.2.
         f64::INFINITY
     } else if x.fract() == 0.0 {
-        // Round the superfactorial once, https://dlmf.nist.gov/5.17.E2.
+        // Round the superfactorial once, DLMF 5.17.2.
         let (g, _) =
             (1..x as u32).fold((Dd::ONE, Dd::ONE), |(g, fact), k| (g * fact, fact * f64::from(k)));
         g.hi
@@ -46,8 +46,7 @@ pub fn barnes_g(x: f64) -> f64 {
         // Compare log rounding with n - 1 product steps. First log G(n) > n - 1 at n = 6.
         log_g1p(x - 1.0).exp()
     } else if x > -43.0 {
-        // Shift G(1 + h) by Gamma or its reciprocal using https://dlmf.nist.gov/5.17.E1
-        // and https://dlmf.nist.gov/5.5.E1.
+        // Shift G(1 + h) by Gamma or its reciprocal using DLMF 5.17.1 and 5.5.1.
         let n = x.round() as i32;
         let h = x - f64::from(n);
         let g = log_g_series(h).exp();
@@ -61,8 +60,8 @@ pub fn barnes_g(x: f64) -> f64 {
             .0
     } else {
         // For nonintegers x <= -43, spacing >= 2^-47 gives |sin(pi x)| >= 2^-46,
-        // forcing overflow by https://dlmf.nist.gov/5.17.E4.
-        // Odd-order zeros at the nonpositive even integers, https://dlmf.nist.gov/5.17.E3.
+        // forcing overflow by DLMF 5.17.4.
+        // Odd-order zeros at the nonpositive even integers, DLMF 5.17.3.
         let g = if x.is_finite() {
             f64::INFINITY
         } else {
@@ -95,11 +94,10 @@ pub fn log_barnes_g(x: f64) -> f64 {
     if x.abs() <= 0.5 {
         x.abs().ln() + (log_g1p(x) - lgam1p(x))
     } else if x < 0.0 && x.fract() == 0.0 {
-        // Zeros of the product in https://dlmf.nist.gov/5.17.E3.
+        // Zeros of the product in DLMF 5.17.3.
         f64::NEG_INFINITY
     } else if x < 0.0 {
-        // Reflect https://dlmf.nist.gov/5.17.E4 using https://dlmf.nist.gov/5.5.E3
-        // and https://dlmf.nist.gov/25.12.E9. Reduce before multiplying by 2 pi.
+        // Reflect DLMF 5.17.4 using 5.5.3 and 25.12.9. Reduce before multiplying by 2 pi.
         let z = 1.0 - x;
         let r = x.round() - x;
         log_g1p(z) + z * (sinpi(r).abs() / PI).ln() + clausen(2, TAU * r) / TAU
@@ -112,7 +110,7 @@ pub fn log_barnes_g(x: f64) -> f64 {
 
 /// Log G(1 + h) for |h| <= 1/2.
 fn log_g_series(h: f64) -> f64 {
-    // Expand https://dlmf.nist.gov/5.17.E3 at 1. Each extra power halves the tail for |h| <= 1/2.
+    // Expand DLMF 5.17.3 at 1. Each extra power halves the tail for |h| <= 1/2.
     const N: usize = f64::MANTISSA_DIGITS as usize;
     static SERIES: LazyLock<[f64; N]> =
         LazyLock::new(|| core::array::from_fn(|i| ZETA[N - 1 - i] / (N + 2 - i) as f64));
@@ -123,7 +121,7 @@ fn log_g_series(h: f64) -> f64 {
 /// Log G(1 + z) for z >= -1/2.
 fn log_g1p(z: f64) -> f64 {
     if z < 8.0 {
-        // Shift up by https://dlmf.nist.gov/5.17.E1 to avoid cancellation.
+        // Shift up by DLMF 5.17.1 to avoid cancellation.
         let n = z.round() as u32;
         let h = z - f64::from(n);
         let g = log_g_series(h);
@@ -135,9 +133,9 @@ fn log_g1p(z: f64) -> f64 {
             })
         }
     } else {
-        // https://dlmf.nist.gov/5.17.E5 with https://dlmf.nist.gov/5.11.E1.
+        // DLMF 5.17.5 with 5.11.1.
         // At z >= 8 the first omitted term B_20/(18 * 20 * z^18) is below 9e-17.
-        const ZETA_PRIME_NEG_ONE: f64 = -0.165_421_143_700_450_94; // https://dlmf.nist.gov/5.17.E7
+        const ZETA_PRIME_NEG_ONE: f64 = -0.165_421_143_700_450_94; // DLMF 5.17.7
         const TERMS: usize = 8;
         let b = bernoulli::<{ 2 * TERMS + 3 }>();
         let t = 1.0 / (z * z);
