@@ -179,17 +179,7 @@ mod sealed {
 
         /// `hyp2f1_sh` by the recurrence of the integer degrees of the Gegenbauer case, if it
         /// is used for `Self` and those parameters, and finite
-        #[inline]
-        fn hyp2f1_sh_recurrence(
-            self,
-            _n: f64,
-            _b: f64,
-            _c: f64,
-            _lam: f64,
-            _sym: bool,
-        ) -> Option<Self> {
-            None
-        }
+        fn hyp2f1_sh_recurrence(self, n: f64, b: f64, c: f64, lam: f64, sym: bool) -> Option<Self>;
 
         /// `hyp2f1_sh` without `hyp2f1_sh_recurrence`
         fn hyp2f1_sh_series(self, n: f64, b: f64, c: f64, lam: f64) -> Self;
