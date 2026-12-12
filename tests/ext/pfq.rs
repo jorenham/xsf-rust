@@ -2895,6 +2895,25 @@ fn test_hyppfq_hyper_bcc() {
 }
 
 #[test]
+fn test_hyppfq_exact_euler_prefix() {
+    // Arb at the binary64 inputs, including integer upper gaps and a subnormal lower.
+    xsref::assert_cases(
+        hyppfq_at,
+        1e-13,
+        &[
+            ((&[14.5, 13.3, 36.3], &[-14.6, 21.5], -1.92), 0.179_898_312_633_945_46),
+            ((&[14.5, 13.3, 36.3], &[1e-310, 21.5], -1.92), 1.563_434_133_049_705_2e301),
+            ((&[-61.5, -60.5, -54.9], &[-60.03, 48.34], -1.47), 0.000_507_346_118_236_955),
+            ((&[37.5, 39.5, 2.4, 18.0], &[2.38, 0.31, 15.5], -2.54), 2.953_175_923_390_772e-11),
+            (
+                (&[13.86, 16.61, -0.485, 2.636], &[0.3412, -11.05, 3.587], -2.436),
+                -80.265_586_964_032_05,
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyppfq_disk_fixed() {
     // Arb at the exact binary64 inputs. The largest term exceeds the sum by up to 6e90.
     xsref::assert_cases(

@@ -1,6 +1,10 @@
 //! Euler's expansion in w = z/(z-1), derived from the hypergeometric ODE (DLMF 16.8.3).
 
+use num_bigint::BigInt;
+use num_traits::Signed;
+
 use super::{Dd, Estimate, PFQ_DD_MAXITER, SeriesReal, ln_dd, pfq_settled, sort_descending};
+use crate::ext::{Scaled, fixed};
 
 // Cover up to 8 operations per bound update, with a factor of two for outward rounding.
 const PAD: f64 = 1.0 + 16.0 * f64::EPSILON;
@@ -43,6 +47,53 @@ pub(super) fn estimate(a: &mut [f64], b: &mut [f64], z: f64) -> Option<Estimate>
     // The absolute majorant of the first two scaled terms is (1-z)^(-a1) times
     // 1+w(|a1|+|prod a/prod b|). It decreases with a1 since -ln(1-w) > w.
     sum::<f64>(a, b, z, settled, limit).or_else(|| sum::<Dd>(a, b, z, settled, limit))
+}
+
+/// Retry the Euler prefix with a shared exact denominator (DLMF 16.8.3).
+#[cold]
+pub(super) fn exact_prefix(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    (z < -1.0 && z.is_finite() && matches!((a.len(), b.len()), (3, 2) | (4, 3))).then_some(())?;
+    let n = PFQ_DD_MAXITER / (2 * b.len() as u32);
+    (f64::from(n) > pfq_settled(a, b) + 1.0).then_some(())?;
+    let (&a1, u) = a.split_first()?;
+    let w = -z / (1.0 - z);
+    let euler = Euler { a1, u, b, w };
+    let tail = euler.tail_bound(f64::from(n), 1.0)?;
+    let (p, q, _) = fixed::pair(-z, 1.0);
+    let (a, one, _) = fixed::pair(a1, 1.0);
+    let divisor = (&p + q) * &one;
+    let mut state = vec![BigInt::ZERO; b.len()];
+    let (mut sum, mut den, mut x) = (BigInt::ZERO, BigInt::from(1), BigInt::from(1));
+    for k in 0..n {
+        sum += &x;
+        let mut scale = &divisor * (k + 1);
+        // Clear k + b in each forward_step increment before applying the weight ratio.
+        for (i, (&u, &b)) in euler.pairs().enumerate() {
+            let (u, b, shift) = fixed::pair(u, b);
+            let delta = (u - &b) * &x - &state[i] * &b;
+            let factor = b + (BigInt::from(k) << shift);
+            scale *= &factor;
+            for d in &mut state {
+                *d *= &factor;
+            }
+            state[i] += delta;
+            x = x * factor + &state[i];
+        }
+        let r = (&a + &one * k) * &p;
+        x = state.iter_mut().fold(BigInt::ZERO, |x, d| {
+            *d *= &r;
+            x - &*d
+        });
+        den *= &scale;
+        sum *= scale;
+    }
+    let (s, d) = (sum.bits() as i32, den.bits() as i32);
+    let m = fixed::to_f64(&sum, s)?;
+    let norm = state.iter().map(Signed::abs).sum::<BigInt>();
+    let err = tail * fixed::to_f64(&norm, s)? / m.abs() * PAD;
+    // Two rounded mantissas and one division.
+    let v = Scaled::new(m / fixed::to_f64(&den, d)?, s - d, err + 2.0 * f64::EPSILON)?;
+    Estimate::scaled_certain(v.with_l(-a1 * ln_dd(Dd::ONE - z))).filter(|y| y.y.is_normal())
 }
 
 #[cold]
