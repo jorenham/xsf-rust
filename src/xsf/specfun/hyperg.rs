@@ -1089,16 +1089,18 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
             if (2.0..=f64::from(MAX_TERMS)).contains(&steps)
                 && !(cancellation <= CCHG_CANCELLATION_LIMIT * steps)
             {
-                // Unlike in xsf, sum DLMF 13.2.2 in fixed point when both seeds risk severe
-                // cancellation. At -x the saddle estimate n(n + b) = -x(c + n) gives
-                // -Re n = (x + b)/2. Require this to reach -log(eps) and 2c - b - x >= 0.
+                // Unlike in xsf, retry the defining series at the original arguments
+                // in fixed point.
+                // In the oscillatory region both reflected seeds can lose all digits.
                 let saddle = (z.re + b) * 0.5;
-                let previous_zero = chg == C64::ZERO;
-                let target = FixedTarget::Fallback { previous_zero };
+                let target = FixedTarget::Fallback {
+                    previous_zero: chg == C64::ZERO,
+                };
                 if reflected
                     && b < 0.0
                     && z.re >= y
-                    && (CCHG_ASYMPTOTIC_MIN_RADIUS..=c).contains(&saddle)
+                    && saddle >= CCHG_ASYMPTOTIC_MIN_RADIUS
+                    && 2.0 * saddle * saddle <= c * z.re
                     && let Some(s) = cchg_fixed(original_a, b, original_z, r, target)
                 {
                     return s;
@@ -1665,6 +1667,10 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         },
     };
     let target_bits = target_bits - SIGNIFICAND_BITS;
+    let negative_b = b < 0.0;
+    // Keep guard bits for the sign of a component proportional to a tiny Im z.
+    let im_exp = if negative_b { frexp_f64(z.im).1 } else { 0 };
+    let goal = target_bits + im_exp.min(0);
     let (mut log_term, mut peak) = (0.0, 0.0_f64);
     let mut prefix_work = 0.0_f64;
     let (n, prec, growth) = (1..=MAX_TERMS).find_map(|n| {
@@ -1673,7 +1679,7 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         let peak_bits = peak.ceil() as i32;
         let growth = peak_bits + padding;
         let remaining = budget - prefix_work.ceil() as i32;
-        let prec = (growth - target_bits).max(0).min(remaining / n - padding);
+        let prec = (growth - goal).max(0).min(remaining / n - padding);
         if prec < 0 || (refine && growth - prec > target_bits) {
             return Some(None);
         }
@@ -1718,7 +1724,13 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         let imag = ((&re * &y + &im * &x) * &ar) >> z_shift;
         (re, im) = (real / &den + &one, imag / den);
     }
-    let bits = i32::try_from(re.bits().max(im.bits())).ok()?;
+    // For negative b there is no final rotation. Resolve both components on the grid.
+    let bits = if negative_b {
+        re.bits().min(im.bits())
+    } else {
+        re.bits().max(im.bits())
+    };
+    let bits = i32::try_from(bits).ok()?;
     // The total error is <= 2^(1+growth-prec), the magnitude >= 2^(bits-1-prec).
     if capped && bits - growth - 2 < SIGNIFICAND_BITS {
         return None;
