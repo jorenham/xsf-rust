@@ -157,3 +157,25 @@ def test_bad_accuracy(tmp_path: Path, old: str, new: str, line: int) -> None:
 def test_bad_performance(tmp_path: Path, old: str, line: int) -> None:
     with pytest.raises(ValueError, match=f"fixture:{line}:"):
         o.performance(o.Source(fixture(tmp_path, PERFORMANCE.replace(old, "?"))))
+
+
+def test_render() -> None:
+    row = o.Row("f[0]", "x < 1<br>y", ["**1**", "<b>2</b>"], [None] * 4)
+    page = o.TEMPLATE.render(
+        docs="docs",
+        katex="",
+        reports="reports",
+        versions={},
+        bad="1e-06",
+        fast=o.FAST,
+        slow=o.SLOW,
+        public=[("f", "<i>")],
+        scipy={"f": []},
+        errors={"f": [row]},
+        times={"f": []},
+        metrics=o.metrics,
+    )
+    assert "<small>&lt;i&gt;</small>" in page
+    assert "<td>x &lt; 1<br>y</td>" in page
+    assert "<td><b>1</b></td><td><b>2</b></td>" in page
+    assert '<td data-sort="" data-label="Time ratio"></td>' in page

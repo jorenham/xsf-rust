@@ -21,6 +21,7 @@
 {% endmacro %}
 {% set accuracy = "Output|Domain|N|Rust peak|Rust gmean|Reference|Ref peak|Ref gmean|Same" %}
 {% set timing = "Spec|Domain|Inputs|Rust (ns)|Reference|Ref (ns)|Ratio|±" %}
+{% set labels = ["Rust peak", "Rust gmean", "Ref peak", "Ref gmean", "Time ratio"] %}
 <!DOCTYPE html>
 <html lang="en">
   <head>
@@ -94,6 +95,33 @@
     [aria-expanded="true"]::after {
       content: "▾";
     }
+    @media (max-width: 64rem) {
+      #overview, #overview > *, #overview > tbody > tr, #overview > tbody > tr > td {
+        display: block;
+      }
+      #overview > thead {
+        position: static;
+      }
+      #overview > thead > tr, #overview > tbody > tr:first-child {
+        display: flex;
+        flex-wrap: wrap;
+      }
+      #overview > tbody > tr > td, #overview > thead > tr > th {
+        flex: auto;
+        text-align: left;
+      }
+      #overview > tbody > tr > td:nth-child(-n+2) {
+        width: 100%;
+      }
+      #overview > tbody > tr > td:empty, #overview [hidden] {
+        display: none;
+      }
+      td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        font-size: 0.8rem;
+      }
+    }
     </style>
   </head>
   <body>
@@ -133,11 +161,9 @@
           <tr>
             <th aria-sort="ascending"><button>Function</button></th>
             <th><button>SciPy</button></th>
-            <th><button>Rust peak</button></th>
-            <th><button>Rust gmean</button></th>
-            <th><button>Ref peak</button></th>
-            <th><button>Ref gmean</button></th>
-            <th><button>Time ratio</button></th>
+            {% for label in labels %}
+              <th><button>{{ label }}</button></th>
+            {% endfor %}
           </tr>
         </thead>
         {% for name, summary in public %}
@@ -157,7 +183,7 @@
                 {% endfor %}
               </td>
               {% for value, text in metrics(acc, perf) %}
-                <td data-sort="{{ value }}">{{ text }}</td>
+                <td data-sort="{{ value }}" data-label="{{ labels[loop.index0] }}">{{ text }}</td>
               {% endfor %}
             </tr>
             {% if acc or perf %}

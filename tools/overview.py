@@ -18,6 +18,13 @@ from check_functions import INDEX, TABLE
 
 ACCURACY = Path("docs/accuracy.md")
 PERFORMANCE = Path("docs/performance.md")
+TEMPLATE = Template(
+    Path(__file__).with_suffix(".jinja").read_text(),
+    autoescape=True,
+    trim_blocks=True,
+    lstrip_blocks=True,
+    undefined=StrictUndefined,
+)
 OUTPUT = INDEX.parents[1] / "overview/index.html"
 BAD = 1e-6
 SLOW = 2
@@ -278,14 +285,7 @@ def build(output: Path) -> None:
         print(f"{src.path}: {len(matched)} functions, unmatched {missing}")
     doc = os.path.relpath(INDEX.parent, output.parent)
     repo = tomllib.loads(Path("Cargo.toml").read_text())["package"]["repository"]
-    template = Template(
-        Path(__file__).with_suffix(".jinja").read_text(),
-        autoescape=True,
-        trim_blocks=True,
-        lstrip_blocks=True,
-        undefined=StrictUndefined,
-    )
-    page = template.render(
+    page = TEMPLATE.render(
         docs=doc,
         katex=Path("katex.html").read_text(),
         reports=repo + "/blob/HEAD/docs",
