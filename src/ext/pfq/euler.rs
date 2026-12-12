@@ -215,7 +215,7 @@ impl<T: SeriesReal + Default> Euler<'_, T> {
     fn tail_bound(&self, n: f64, norm: f64, tight: bool) -> Option<f64> {
         let max_ratio = self.w.to_f64() * 1.0_f64.max(((self.a1 + n) / (n + 1.0)).abs()) * PAD;
         let rho = self.pairs().fold(max_ratio, |t, (&u, &b)| {
-            // For a tighter bound, replace each |d_old| by max(|d|, |d-d_old|).
+            // For a tighter bound, replace each |d_old| + |d-d_old| by max(|d|, |d-d_old|).
             // In (k+b)(d-d_old) = -u*d_old + (u-b)(x+d_old), x+d_old sums only other
             // entries' increments or negatives. Their columns grow by 1+|u-b|/(k+b),
             // this one by max(|u|, |k+b-u|)/(k+b).
