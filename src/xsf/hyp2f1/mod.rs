@@ -226,6 +226,15 @@ fn hyp2f1_nonterminating(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C6
         return near_one::hyp2f1_near_one_checked(params, z, z_abs);
     }
     let value = inverse::hyp2f1_inverse(params, z, z_abs);
+    // Unlike in xsf, check the 1/z connection against the large-c expansion (DLMF 15.12.2).
+    // A second term ratio below one allows initial growth but only one later turning point.
+    if a < c
+        && 2.0 * c > z_abs * (a + 1.0) * (b + 1.0)
+        && positive_beta_parameters(a, b, c)
+        && let Some(check) = series::large_c(params, z, z_abs)
+    {
+        return check.keep_if_close(value);
+    }
     // Unlike in xsf, check the result with the centered Pfaff series.
     centered::retry_rounded_pole(params, z, value)
 }
