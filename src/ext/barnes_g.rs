@@ -7,7 +7,7 @@ use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::polevl::polevl;
 use crate::{bernoulli, clausen, gamma, lgam1p, rgamma, sinpi};
 
-/// Barnes G-function of a real argument.
+/// Barnes G-function $G(x)$ for real $x$
 ///
 /// # Definition
 ///
@@ -15,17 +15,18 @@ use crate::{bernoulli, clausen, gamma, lgam1p, rgamma, sinpi};
 /// G(1) = 1, \qquad G(x+1) = \Gamma(x) G(x),
 /// $$
 ///
-/// where $x \notin \\{0, -1, -2, \ldots\\}$ and $\Gamma$ is the gamma function.
-/// See <https://dlmf.nist.gov/5.17>.
+/// where $x \notin \\{0, -1, -2, \ldots\\}$ and $\Gamma$ is the gamma function [^DLMF].
 ///
 /// - At $x = -n$ for $n = 0, 1, \ldots$, the zero has order $n+1$.
 /// - For integers $n \ge 1$, $G(n+2) = 1! \cdot 2! \cdots n!$.
 /// - Overflow gives signed infinity. The value at $+\infty$ is $+\infty$.
 /// - NaN and $-\infty$ give NaN.
 ///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.17.E1>.
+///
 /// # See also
-/// - [`log_barnes_g`]: Natural logarithm of the absolute value.
-/// - [`gamma`]: Gamma function.
+/// - [`log_barnes_g`]: Natural logarithm of $\abs{G(x)}$
+/// - [`gamma`]: Gamma function $\Gamma(x)$
 #[must_use]
 pub fn barnes_g(x: f64) -> f64 {
     if x.abs() <= 0.5 {
@@ -71,7 +72,7 @@ pub fn barnes_g(x: f64) -> f64 {
     }
 }
 
-/// Natural logarithm of the absolute value of the Barnes G-function.
+/// Natural logarithm $\ln\abs{G(x)}$ of the Barnes G-function for real $x$
 ///
 /// # Definition
 ///
@@ -87,8 +88,8 @@ pub fn barnes_g(x: f64) -> f64 {
 /// - NaN and $-\infty$ give NaN.
 ///
 /// # See also
-/// - [`barnes_g`]: Barnes G-function.
-/// - [`gammaln`](crate::gammaln): Natural logarithm of the absolute gamma function.
+/// - [`barnes_g`]: Barnes G-function $G(x)$
+/// - [`gammaln`](crate::gammaln): Natural logarithm of $\abs{\Gamma(x)}$
 #[must_use]
 pub fn log_barnes_g(x: f64) -> f64 {
     if x.abs() <= 0.5 {
