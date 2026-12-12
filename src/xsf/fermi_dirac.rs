@@ -5,7 +5,7 @@ use crate::ext::polylog_neg_exp;
 /// Complete Fermi-Dirac integral, $F_j(x)$
 ///
 /// # Definition
-/// For real $j$ and $x$, $F_j(x) = -\mathrm{Li}_{j+1}(-e^x)$, where $\mathrm{Li}_s$ is the
+/// For real $j$ and $x$, $F_j(x) = -\Li_{j+1}(-e^x)$, where $\Li_s$ is the
 /// polylogarithm. For $j > -1$ this is the normalized integral [^DLMF]:
 ///
 /// $$
@@ -19,7 +19,7 @@ use crate::ext::polylog_neg_exp;
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.12.E14>.
 ///
 /// # See also
-/// - [`polylog`](crate::polylog): Polylogarithm $\mathrm{Li}_s(z)$
+/// - [`polylog`](crate::polylog): Polylogarithm $\Li_s(z)$
 #[must_use]
 pub fn fermi_dirac_integral(j: f64, x: f64) -> f64 {
     match j {

@@ -39,13 +39,13 @@ impl PolylogArg for Complex<f64> {
     }
 }
 
-/// Polylogarithm $\mathrm{Li}_s(z)$ of real order $s$
+/// Polylogarithm $\Li_s(z)$ of real order $s$
 ///
 /// # Definition
 ///
 /// For $|z| < 1$ [^DLMF],
 ///
-/// $$ \mathrm{Li}_s(z) = \sum_{k=1}^\infty \frac{z^k}{k^s}. $$
+/// $$ \Li_s(z) = \sum_{k=1}^\infty \frac{z^k}{k^s}. $$
 ///
 /// Elsewhere the function is defined by analytic continuation. Complex arguments use the
 /// principal branch, with values on the cut $[1, \infty)$ taken from the upper half-plane.
@@ -60,9 +60,9 @@ impl PolylogArg for Complex<f64> {
 ///
 /// # See also
 /// - [`zeta`](crate::zeta): Hurwitz zeta function, reducing to $\zeta(s)$ at $q = 1$
-/// - [`spence`](crate::spence): Dilogarithm $\mathrm{Li}_2(1-z)$
+/// - [`spence`](crate::spence): Dilogarithm $\Li_2(1-z)$
 /// - [`fermi_dirac_integral`](crate::fermi_dirac_integral): Complete Fermi-Dirac integral
-///   $-\mathrm{Li}_{j+1}(-e^x)$
+///   $-\Li_{j+1}(-e^x)$
 #[must_use]
 #[inline]
 pub fn polylog<T: PolylogArg>(s: f64, z: T) -> T {

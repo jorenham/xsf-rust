@@ -7,12 +7,12 @@ use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::reduce_radians_dd;
 use crate::{bernoulli, dirichlet_eta, gen_harmonic, riemann_zeta};
 
-/// Clausen function $\mathrm{Cl}_n(x)$ of positive integer order.
+/// Clausen function $\Cl_n(x)$ of positive integer order.
 ///
 /// # Definition
 ///
 /// $$
-/// \mathrm{Cl}_n(x) = \begin{cases}
+/// \Cl_n(x) = \begin{cases}
 /// \displaystyle\sum\_{k=1}^\infty \frac{\sin(kx)}{k^n} & n \text{ even}, \\\\
 /// \displaystyle\sum\_{k=1}^\infty \frac{\cos(kx)}{k^n} & n \text{ odd},
 /// \end{cases}
@@ -21,15 +21,15 @@ use crate::{bernoulli, dirichlet_eta, gen_harmonic, riemann_zeta};
 /// where $n \ge 1$ and $x$ is a real angle in radians.
 ///
 /// - The period is $2\pi$. The function is odd in $x$ for even $n$ and even for odd $n$.
-/// - $\mathrm{Cl}_1(x) = -\ln|2\sin(x/2)|$ is $+\infty$ at multiples of $2\pi$.
+/// - $\Cl_1(x) = -\ln|2\sin(x/2)|$ is $+\infty$ at multiples of $2\pi$.
 /// - A NaN or infinite `x` gives NaN.
 ///
 /// # Panics
 /// - Panics if `n` is zero.
 ///
 /// # See also
-/// - [`polylog`](crate::polylog): Polylogarithm $\mathrm{Li}_n(e^{ix})$, whose imaginary part
-///   for even $n$ or real part for odd $n$ gives $\mathrm{Cl}_n(x)$.
+/// - [`polylog`](crate::polylog): Polylogarithm $\Li_n(e^{ix})$, whose imaginary part
+///   for even $n$ or real part for odd $n$ gives $\Cl_n(x)$.
 #[must_use]
 pub fn clausen(n: u32, x: f64) -> f64 {
     assert!(n != 0, "clausen: n must be a positive integer, got n = 0");
