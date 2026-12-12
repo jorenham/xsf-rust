@@ -115,6 +115,13 @@ fn test_eval_jacobi_real_cut() {
 }
 
 #[test]
+fn test_eval_jacobi_constant_on_cut() {
+    // Arb, with a zero second upper parameter.
+    assert_close(eval_jacobi(1.5, -1.0, -1.5, -2.0), 0.0, 0.0, "zero at alpha = -1");
+    assert_close(eval_sh_jacobi(1.5, -1.0, -1.5, -0.5), 0.0, 0.0, "shifted zero at alpha = -1");
+}
+
+#[test]
 fn test_eval_sh_jacobi_real_cut() {
     assert_nan(
         |(n, a, b, x)| eval_sh_jacobi(n, a, b, x),
