@@ -2589,17 +2589,24 @@ fn chgm_sum_dd<const CERTIFY: bool>(
 }
 
 /// Dominant endpoint of M(a, b, x) for 128 <= x <= MAXLOG and regular b.
+/// Returns None if the parameter or rounding checks fail.
 fn chgm_large_x_asymptotic(a: Dd, b: Dd, x: f64) -> Option<f64> {
     let d = b - a;
     // Unlike in xsf, sum 32 terms at the original a with a truncation bound, instead of
     // nine-term sums at shifted a and a recurrence back.
+    // The guard x >= 8 * (|d| + 16) requires x >= 8 * 16 = 128. The factor 8 bounds
+    // (|d| + 16)/x by 1/8, and 16 rounds up the mean shift 15.5 of the 32 factors.
+
     // For 2 <= a < b the terms integrate the binomial series of (1-t/x)_+^(a-1) against Gamma(d, 1)
     // (DLMF 13.4.1). Its absolute coefficients sum to at most 2^ceil(a-1), so on either
     // side of t=x the error is <= 2^16 (t/x)^32, whose integral is <= 2^16 ((d+15.5)/x)^32
     // <= 2^-80 by AM-GM.
-    // Otherwise DLMF 13.7.5 (R3) multiplies the first omitted term by < 2^23
-    // (sigma < 0.134, rho/x < 2.2), or < 2^9 for a < 2. By AM-GM |(d)_32|/x^32 <= 2^-96
-    // and |(1-a)_32|/32! <= 1/32 for a >= 2, <= 33 otherwise.
+
+    // Otherwise DLMF 13.7.5 bounds the dominant remainder R3 by the first omitted term
+    // in magnitude times a factor < 2^23 (sigma < 0.134, rho/x < 2.2). For a < 2,
+    // rho/x < 0.319 gives a factor < 2^9. By AM-GM |(d)_32|/x^32 <= 2^-96.
+    // Also |(1-a)_32|/32! <= 1/32 for a >= 2, <= 33 otherwise.
+
     // In DLMF 13.2.41 the other endpoint is suppressed by exp(-x) x^(d-a) |Gamma(a)/Gamma(d)|.
     // With |a| >= eps, |Gamma(a)| < 2^54 and x^d/|Gamma(d)| <= 2 x^(x/8-16).
     // Thus even with the R1 bound (< 2^11 at n = 1 including the leading term), this costs
@@ -5230,6 +5237,7 @@ mod tests {
     fn test_chgm_large_x_asymptotic() {
         // Rounded Arb values, including a terminating expansion near overflow.
         for (a, b, x, expected) in [
+            (-0.5, -0.5000000000000001, 128.0, 3.887_708_405_994_597e55),
             (5.5, 14.5, 420.0, 2.494_005_415_645_719_5e167),
             (8.25, 18.5, 490.0, 2.607_859_909_865_259e196),
             (2.0, 2.01, 709.7, 1.556_420_863_055_339e308),
