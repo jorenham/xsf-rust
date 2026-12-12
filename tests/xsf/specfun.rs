@@ -1786,6 +1786,58 @@ fn test_hyp1f1_complex_large_a_negative_b() {
         5e-16,
         &[((1e9, -0.5, c64(0.0, 1e-10)), c64(1.019_995_555_669_590_8, -0.199_555_580_950_803_56))],
     );
+    // Arb at the exact binary64 inputs. Both reflected seeds lose digits (jorenham/xsf-rust#3901).
+    xsref::assert_cases(
+        hyp1f1_parts,
+        5e-16,
+        &[
+            (
+                (499.0, -2.5, c64(-520.0, 30.0)),
+                [-9.960_720_473_326_645e-96, -4.399_746_080_553_120_4e-95],
+            ),
+            (
+                (400.0, -2.5, c64(-420.0, 25.0)),
+                [1.618_681_550_318_499_4e-75, 1.817_833_766_968_63e-76],
+            ),
+            (
+                (200.0, -1.5, c64(-220.0, 10.0)),
+                [1.839_903_811_985_125e-40, 1.060_148_876_136_041_5e-41],
+            ),
+            // The saddle's real part exceeds a in magnitude.
+            (
+                (248.0, -2.5, c64(-500.0, 10.0)),
+                [3.195_100_456_478_703e-100, 4.412_188_969_871_279e-100],
+            ),
+            // Terminating reflection.
+            (
+                (100.5, -2.5, c64(-120.5, -10.0)),
+                [-5.955_840_853_763_871_6e-18, -5.836_137_242_368_819e-19],
+            ),
+            // Overflowing first ratio.
+            (
+                (499.0, -DENORM_MIN, c64(-520.0, DENORM_MIN)),
+                [-2.997_281_633_473_650_5e211, -1.001_484_249_042_400_2e-113],
+            ),
+            // Signed infinities at the inclusive |Re z| = |Im z| boundary.
+            ((499.0, -DENORM_MIN, c64(-220.0, 220.0)), [f64::INFINITY, f64::NEG_INFINITY]),
+            // Subnormal components and complete underflow.
+            ((1000.0, -2.5, c64(-1500.0, 1.0)), [-2.213_756e-317, -2.194_244e-318]),
+            ((1000.0, -2.5, c64(-1550.0, 1.0)), [0.0, 0.0]),
+            // The capped grid resolves both components.
+            (
+                (1500.0, -500.5, c64(-1540.0, 1e-10)),
+                [6.784_542_615_978_268e140, -2.524_189_701_874_795_3e130],
+            ),
+            // The grid and tail together leave 53 bits in the imaginary part.
+            (
+                (1500.0, -500.5, c64(-1540.0, 3e-42)),
+                [6.784_542_615_978_268e140, -7.572_569_105_624_386e98],
+            ),
+        ],
+    );
+    // Arb gives Im M = 4.9272e-367.
+    let tiny = (200.0, -1.5, c64(-220.0, DENORM_MIN));
+    xsref::assert_close(hyp1f1_complex(tiny), c64(3.262_789_882_746_353e-44, 0.0), 0.0, tiny);
 }
 
 #[test]

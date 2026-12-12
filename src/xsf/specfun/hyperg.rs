@@ -1089,6 +1089,22 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
             if (2.0..=f64::from(MAX_TERMS)).contains(&steps)
                 && !(cancellation <= CCHG_CANCELLATION_LIMIT * steps)
             {
+                // Unlike in xsf, retry the defining series at the original arguments
+                // in fixed point.
+                // In the oscillatory region both reflected seeds can lose all digits.
+                let saddle = (z.re + b) * 0.5;
+                let target = FixedTarget::Fallback {
+                    previous_zero: chg == C64::ZERO,
+                };
+                if reflected
+                    && b < 0.0
+                    && z.re >= y
+                    && saddle >= CCHG_ASYMPTOTIC_MIN_RADIUS
+                    && 2.0 * saddle * saddle <= c * z.re
+                    && let Some(s) = cchg_fixed(original_a, b, original_z, r, target)
+                {
+                    return s;
+                }
                 let [y0, y1] =
                     [steps, steps - 1.0].map(|k| cchg_impl(original_a + sign * k, b, original_z));
                 let s = cchg_forward_a(c - steps + 1.0, b, -z, y0, y1, steps as i32);
@@ -1626,9 +1642,10 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         (a, z, C64::ZERO)
     };
     let r = r * BOUND_SLACK;
-    // max(1, |a|) gives a decreasing upper bound on the term ratios.
+    // max(1, |a|) gives a decreasing ratio bound once b + j - 1 > 0. For b < 0 the
+    // caller requires r >= -b, so the bound is at least 1 before then.
     let a_bound = a.abs().max(1.0);
-    let ratio = |j| kummer_term(r, a_bound, b, j);
+    let ratio = |j| kummer_term(r, a_bound, b, j).abs();
     let terminates = is_nonpos_int(a) && -a < f64::from(MAX_TERMS);
     if !terminates && ratio(MAX_TERMS + 1) >= 1.0 {
         return None;
@@ -1650,6 +1667,10 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         },
     };
     let target_bits = target_bits - SIGNIFICAND_BITS;
+    let negative_b = b < 0.0;
+    // Keep guard bits for the sign of a component proportional to a tiny Im z.
+    let im_exp = if negative_b { frexp_f64(z.im).1 } else { 0 };
+    let goal = target_bits + im_exp.min(0);
     let (mut log_term, mut peak) = (0.0, 0.0_f64);
     let mut prefix_work = 0.0_f64;
     let (n, prec, growth) = (1..=MAX_TERMS).find_map(|n| {
@@ -1658,14 +1679,14 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         let peak_bits = peak.ceil() as i32;
         let growth = peak_bits + padding;
         let remaining = budget - prefix_work.ceil() as i32;
-        let prec = (growth - target_bits).max(0).min(remaining / n - padding);
+        let prec = (growth - goal).max(0).min(remaining / n - padding);
         if prec < 0 || (refine && growth - prec > target_bits) {
             return Some(None);
         }
         let q = ratio(n);
         // For tiny b, take logs before dividing if the first ratio overflows.
         let log_ratio = if n == 1 && q.is_infinite() {
-            (r * a_bound).log2() - b.log2()
+            (r * a_bound).log2() - b.abs().log2()
         } else {
             q.log2()
         };
@@ -1703,9 +1724,18 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         let imag = ((&re * &y + &im * &x) * &ar) >> z_shift;
         (re, im) = (real / &den + &one, imag / den);
     }
-    let bits = i32::try_from(re.bits().max(im.bits())).ok()?;
-    // The total error is <= 2^(1+growth-prec), the magnitude >= 2^(bits-1-prec).
-    if capped && bits - growth - 2 < SIGNIFICAND_BITS {
+    // For negative b there is no final rotation. Resolve both components on the grid.
+    let (bits, error_bits) = if negative_b {
+        // Shifting then dividing by an integer loses < 1 unit per component. In units
+        // of 2^(growth-prec), the grid costs < sqrt(2)*n/2^padding <= sqrt(2)/4.
+        // The stopping test adds at most 1/2 for the tail, leaving room for log roundoff.
+        (re.bits().min(im.bits()), growth)
+    } else {
+        (re.bits().max(im.bits()), growth + 1)
+    };
+    let bits = i32::try_from(bits).ok()?;
+    // The total error is <= 2^(error_bits-prec), the magnitude >= 2^(bits-1-prec).
+    if capped && bits - error_bits - 1 < SIGNIFICAND_BITS {
         return None;
     }
     let sum = |shift| Some(c64(fixed::to_f64(&re, shift)?, fixed::to_f64(&im, shift)?));
@@ -5227,9 +5257,20 @@ fn chgus_near_1(x: f64, a: f64, e: f64, id: &mut i32) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::{
-        C64, ComplexDd, Dd, MAXLOG, c64, cchg_im_taylor, cchg_series_dd, chgm_large_x_asymptotic,
-        chgm_neg_x_asymptotic, chgu, chguit, chgus, hyp1f1_sum, kummer_ratio_dd, pow2,
+        C64, ComplexDd, Dd, FixedTarget, MAXLOG, c64, cchg_fixed, cchg_im_taylor, cchg_series_dd,
+        chgm_large_x_asymptotic, chgm_neg_x_asymptotic, chgu, chguit, chgus, hyp1f1_sum,
+        kummer_ratio_dd, pow2,
     };
+
+    #[test]
+    fn test_cchg_fixed_unresolved_component() {
+        // Arb gives Im M = 1.6256e-110, below the capped grid error.
+        let z = c64(-1540.0, 1e-250);
+        let target = FixedTarget::Fallback {
+            previous_zero: false,
+        };
+        assert!(cchg_fixed(1500.5, -500.5, z, z.norm(), target).is_none());
+    }
 
     /// Whether the relative error is within the estimated digits
     fn digits_ok(u: f64, expected: f64, id: i32) -> bool {
