@@ -1064,7 +1064,9 @@ trait Jacobi: sealed::OrthoPolyArg {
         jacobi_near_int_alpha(n, a, b, w)
             .map(|(y, _)| Self::from(y))
             .or_else(|| {
-                (return_nan && n <= MAX_RECURRENCE_DEGREE).then_some(())?;
+                if !return_nan || n > MAX_RECURRENCE_DEGREE {
+                    return None;
+                }
                 let z = Dd::ONE - w * 2.0;
                 jacobi_left_retry(n as i32, a, b, z.hi, z.lo).map(Self::from)
             })
@@ -1888,8 +1890,8 @@ fn eval_jacobi_l_dd(n: i32, alpha: f64, beta: f64, x: f64, lo: f64) -> f64 {
             / ((a1 + k) * (ab2 + (k - 1.0)) * t * 2.0);
         p = p + d;
         binom = binom * (a1 + k) / (k + 1.0);
-        // Unlike in xsf, stop once the endpoint factor has overflowed.
-        if !binom.is_finite() {
+        // Unlike in xsf, stop once the endpoint factor is nonfinite or loses digits to underflow.
+        if !binom.hi.is_normal() && binom.hi != 0.0 {
             return f64::NAN;
         }
     }
@@ -1914,12 +1916,14 @@ fn try_jacobi_recurrence(n: f64, a: f64, b: f64, x: f64, lo: f64) -> Option<f64>
     }
 }
 
-/// Retry with the binomial at the opposite endpoint, avoiding poles of the reflected recurrence.
+/// Retry from the opposite endpoint if both reflected recurrences agree, excluding the poles at
+/// negative integer β.
 fn jacobi_left_retry(n: i32, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
     let nf = f64::from(n);
-    (x < -1.0 && a < -nf && !is_neg_int(b) && (-nf..0.0).contains(&(nf + a + b + 1.0)))
-        .then_some(())?;
-    // Unlike in xsf, reflect (DLMF Table 18.6.1) when the running binomial can overflow.
+    if !(x < -1.0 && a < -nf && !is_neg_int(b) && (-nf..0.0).contains(&(nf + a + b + 1.0))) {
+        return None;
+    }
+    // Unlike in xsf, reflect (DLMF Table 18.6.1) when the running binomial becomes nonfinite.
     // The reflected recurrence can also lose digits, so require agreement to the 2F1 tolerance.
     let p = eval_jacobi_l::<_, false>(n, b, a, -x, -lo);
     let v = eval_jacobi_l_dd(n, b, a, -x, -lo);
