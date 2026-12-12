@@ -45,7 +45,7 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64) -> C64 {
     let Some((n, other)) = degree_and_other(a, b) else {
         return C64::NAN;
     };
-    let sum = evaluate(a, b, c, z, n, other);
+    let sum = evaluate(a, b, c, z, n, other, true);
     // Unlike in xsf, recur in the degree when the polynomial estimate is inaccurate.
     if sum.accurate() {
         sum.value
@@ -167,7 +167,7 @@ fn degree_recurrence(
 
 // The polynomial and the estimated absolute error of an origin or Pfaff sum (zero for other
 // forms).
-fn evaluate(a: f64, b: f64, c: f64, z: C64, n: u64, other: f64) -> Estimate {
+fn evaluate(a: f64, b: f64, c: f64, z: C64, n: u64, other: f64, accept_zero: bool) -> Estimate {
     // Unlike in xsf, evaluate the uniform beta-binomial polynomial as a geometric sum.
     if other == 1.0 && c == 2.0 && z.is_finite() {
         let mean = uniform_beta_binomial(n + 1, z);
@@ -182,18 +182,24 @@ fn evaluate(a: f64, b: f64, c: f64, z: C64, n: u64, other: f64) -> Estimate {
         && let Some((y, interval)) = hyp2f1_poly_dd(a, b, c, z.re).and_then(dd_candidate)
     {
         if let Some([lo, hi]) = interval {
-            let sum = series(a, b, c, z, n, other).value;
+            let sum = series(a, b, c, z, n, other, accept_zero).value;
             if sum.is_real() && (lo.min(hi)..=lo.max(hi)).contains(&sum.re) {
                 return Estimate::from(sum);
             }
         }
         return Estimate::from(c64(y, 0.0));
     }
-    series(a, b, c, z, n, other)
+    series(a, b, c, z, n, other, accept_zero)
+}
+
+/// Whether to accept a centered sum whose value and error both round to zero.
+fn rounded_zero(sum: &Estimate, accept_zero: bool) -> bool {
+    // Unlike in xsf, accept underflow only without an Euler prefactor that could amplify the sum.
+    accept_zero && sum.value == C64::ZERO && sum.error == 0.0
 }
 
 // The series as in `evaluate`, with `other` the upper parameter that is not `-n`.
-fn series(a: f64, b: f64, c: f64, z: C64, n: u64, other: f64) -> Estimate {
+fn series(a: f64, b: f64, c: f64, z: C64, n: u64, other: f64, accept_zero: bool) -> Estimate {
     // Unlike in xsf, try alternate forms when the origin sum cancels: the centered polynomial for
     // a positive beta or finite population, else the Pfaff transformation and then the centered
     // polynomial.
@@ -205,7 +211,7 @@ fn series(a: f64, b: f64, c: f64, z: C64, n: u64, other: f64) -> Estimate {
         && z.linf_norm() <= pow2(256);
     let origin = estimated_sum(a, b, c, n, z, 0.0);
     let estimate = if (finite_population || positive_beta) && centerable {
-        Estimate::from(population(origin, other, c, n, z))
+        Estimate::from(population(origin, other, c, n, z, accept_zero))
     } else if n == 1 || one_sign(other, c, n, z) || origin.accurate() {
         // A linear sum preserves exact roots. Terms of one sign cannot cancel.
         origin
@@ -214,7 +220,7 @@ fn series(a: f64, b: f64, c: f64, z: C64, n: u64, other: f64) -> Estimate {
         let pfaff = join([re, im]);
         (centerable && !pfaff.accurate())
             .then(|| centered(n, other, c, z))
-            .filter(Estimate::resolved)
+            .filter(|sum| sum.resolved() || rounded_zero(sum, accept_zero))
             .map_or(pfaff, |Estimate { value, error }| {
                 join([refine(re, value.re, error), refine(im, value.im, error)])
             })
@@ -430,8 +436,9 @@ fn euler_polynomial(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
         .unwrap_or_else(|| w.powf(c - a - b));
 
     // Unlike in xsf, sum the polynomial like a directly terminating one.
-    let estimate = degree_and_other(c - a, c - b)
-        .map_or(Estimate::from(C64::NAN), |(n, other)| evaluate(c - a, c - b, c, z, n, other));
+    let estimate = degree_and_other(c - a, c - b).map_or(Estimate::from(C64::NAN), |(n, other)| {
+        evaluate(c - a, c - b, c, z, n, other, false)
+    });
     // Unlike in xsf, keep a small other parameter that c - other loses.
     let estimate = complement(other, c, max_degree as u64, z, estimate);
     let polynomial = estimate.value;
@@ -596,7 +603,7 @@ fn rounding_change(p: f64, rounding: f64, n: u64) -> f64 {
 
 /// Compare the origin and centered sums by their estimated absolute rounding errors.
 #[cold]
-fn population(origin: Estimate, other: f64, c: f64, n: u64, z: C64) -> C64 {
+fn population(origin: Estimate, other: f64, c: f64, n: u64, z: C64, accept_zero: bool) -> C64 {
     if origin.accurate() {
         return origin.value;
     }
@@ -604,6 +611,9 @@ fn population(origin: Estimate, other: f64, c: f64, n: u64, z: C64) -> C64 {
     let centered = estimate.value;
     if !centered.is_finite() {
         return origin.value;
+    }
+    if rounded_zero(&estimate, accept_zero) {
+        return centered;
     }
     if c > 0.0 {
         return select_positive_beta(origin.value, &estimate, n, z);

@@ -6019,6 +6019,22 @@ fn test_hyp2f1_f64_x_gt_1_integer_exponent_symmetric() {
 }
 
 #[test]
+fn test_hyp2f1_c64_centered_underflow() {
+    // Arb at the binary64 inputs: both components round to zero, positive in the first case.
+    xsref::assert_cases(hyp2f1_parts, 0.0, &[((-1.04e6, 3.0, 1.0, c64(0.5, 0.0)), [0.0; 2])]);
+    for (a, b, c, z) in [
+        (-150.0, 3.0, 1.0, c64(0.999, 0.001)),
+        (-1094.0, 3.0, 1.0, c64(0.5, -0.001)),
+        (-0.5, -2000.0, -2.5, c64(1.25, 0.125)),
+        (-2000.0, -2000.0, -2002.0, c64(0.5, 0.1)),
+        (-1100.0, 1100.0, 1101.0, c64(1.0, DENORM_MIN)),
+        (-1100.0, 1100.0, 1102.0, c64(1.25, -0.0)),
+    ] {
+        assert_eq!(xsf::hyp2f1(a, b, c, z), c64(0.0, 0.0), "{a}, {b}, {c}, {z}");
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_centered_population_polynomial() {
     // Pearson, Olver and Porter, Table A.2 case 16, with an off-axis ordinate.
     let z = c64(core::f64::consts::FRAC_1_SQRT_2, 0.01);
