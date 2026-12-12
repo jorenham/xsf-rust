@@ -909,11 +909,11 @@ pub fn dirichlet_eta(s: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// For $s > 0$ [^DLMF],
+/// For $s > 0$,
 ///
 /// $$ \beta(s) = \sum_{n=0}^\infty \frac{(-1)^n}{(2n+1)^s}, $$
 ///
-/// where $\beta$ is the Dirichlet $L$-function of the nonprincipal character modulo 4.
+/// where $\beta$ is the Dirichlet $L$-function of the nonprincipal character modulo 4 [^DLMF].
 /// It extends analytically to all real $s$, with $\beta(0) = 1/2$, $\beta(1) = \pi/4$
 /// and $\beta(2)$ equal to Catalan's constant.
 ///
@@ -962,7 +962,7 @@ pub fn dirichlet_beta(s: f64) -> f64 {
         1.0
     } else {
         // Borwein's weights decrease, so the first omitted term bounds the alternating tail.
-        // Keep odd bases through 2^(54/s), at least 3 and 5 to resolve rounding near 1.
+        // Keep odd bases through about 2^(54/s), at least 3 and 5 to resolve rounding near 1.
         let limit = (f64::from(f64::MANTISSA_DIGITS + 1) / s.max(1.0)).exp2();
         let n = ((limit - 1.0) * 0.5) as usize;
         let terms = ZETA_BORWEIN_COEFF.iter().enumerate().skip(1).take(n.max(2));
