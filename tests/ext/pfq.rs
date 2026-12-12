@@ -2915,6 +2915,9 @@ fn test_hyppfq_exact_euler_prefix() {
             ),
         ],
     );
+
+    // Arb gives -2^1024 to 53 bits. The error interval straddles overflow through the last term.
+    assert_eq!(hyppfq([24.0, 19.0, 1.0], [18.0, DENORM_MIN], -3.0), None);
 }
 
 #[test]
