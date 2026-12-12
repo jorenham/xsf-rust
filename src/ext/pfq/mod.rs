@@ -947,16 +947,11 @@ fn pfq_limit(a: &[f64], b: &[f64], z: f64, degree: f64) -> Option<f64> {
 /// [^3]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/16.18.E1>
 #[must_use]
 pub fn hyppfq(a: impl AsRef<[f64]>, b: impl AsRef<[f64]>, z: f64) -> Option<f64> {
-    pfq_estimate_impl(a.as_ref(), b.as_ref(), z, true)?.accurate()
+    pfq_estimate(a.as_ref(), b.as_ref(), z)?.accurate()
 }
 
 /// `hyppfq` and an estimate of its relative error, or `None` where it has no method
 fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
-    pfq_estimate_impl(a, b, z, false)
-}
-
-/// Only `hyppfq` needs the cosine retry. Keep the trusted estimate for `hyp0f2`.
-fn pfq_estimate_impl(a: &[f64], b: &[f64], z: f64, retry_cos: bool) -> Option<Estimate> {
     let exact = |y| Some(Estimate::exact(y));
     if a.iter().chain(b).chain([&z]).any(|v| v.is_nan()) {
         return exact(f64::NAN);
@@ -1049,9 +1044,7 @@ fn pfq_estimate_impl(a: &[f64], b: &[f64], z: f64, retry_cos: bool) -> Option<Es
             let cancellation = x * (1.0 - cospi(1.0 / kappa).max(0.0));
             pfq_entire(&a, &b, z, z > 0.0 || cancellation < PFQ_ASYMPTOTIC_FIRST).or_better(|| {
                 match (a.as_slice(), b.as_slice()) {
-                    (&[], &[_, _]) | (&[_], &[_, _, _])
-                        if retry_cos && z < 0.0 && degree.is_infinite() =>
-                    {
+                    (&[], &[_, _]) | (&[_], &[_, _, _]) if z < 0.0 && degree.is_infinite() => {
                         asymptotic::retry_cos(&a, &b, z)
                     },
                     (&[a1, a2], &[b1, b2, b3]) => hyp2f3_bessel_product([a1, a2], [b1, b2, b3], z),
