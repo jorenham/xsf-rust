@@ -96,20 +96,45 @@ pub(super) fn pole_rounding(p: f64) -> f64 {
     }
 }
 
+/// The Lanczos formula absorbs the largest magnitude. Preserve the order of ties.
+fn ordered_args([u, v, w, x]: [f64; 4]) -> [f64; 4] {
+    let order = |a: f64, b: f64| if b.abs() > a.abs() { (b, a) } else { (a, b) };
+    let (u, v) = order(u, v);
+    let (w, x) = order(w, x);
+    [u, v, w, x]
+}
+
+/// Direct factors of the four-gamma ratio.
+fn gamma_products([u, v, w, x]: [f64; 4]) -> (f64, f64) {
+    (gamma(u) * gamma(v), rgamma(w) * rgamma(x))
+}
+
+/// One epsilon per recurrence step or unit of the exponent.
+fn gamma_roundoff(args: [f64; 4]) -> f64 {
+    f64::EPSILON * args.map(|t| t.abs() + 1.0).iter().sum::<f64>()
+}
+
+/// Direct ratio and relative roundoff bound when all three products are normal.
+pub(super) fn direct_four_gammas(args: [f64; 4]) -> Option<(f64, f64)> {
+    in_direct_gamma_range(args).then_some(())?;
+    let args = ordered_args(args);
+    let (num, reciprocal) = gamma_products(args);
+    let result = num * reciprocal;
+    (num.is_normal() && reciprocal.is_normal() && result.is_normal())
+        .then(|| (result, gamma_roundoff(args)))
+}
+
 /// `four_gammas`, and an estimated bound of its relative error: eps per unit of each argument (the
 /// rounding of a recurrence or of the exponent of a power), with the rounding of pi t in the sine
 /// of each argument t < 1/2 that the Lanczos approximation reflects, or that of the logarithms
 //
 // Unlike in xsf, also estimate the error.
 pub(super) fn four_gammas_estimate(u: f64, v: f64, w: f64, x: f64) -> (f64, f64) {
-    // The Lanczos formula absorbs the largest magnitude. Preserve the order of ties.
-    let order = |a: f64, b: f64| if b.abs() > a.abs() { (b, a) } else { (a, b) };
-    let (u, v) = order(u, v);
-    let (w, x) = order(w, x);
-    let args = [u, v, w, x];
-    let powers = f64::EPSILON * args.map(|t| t.abs() + 1.0).iter().sum::<f64>();
+    let args @ [u, v, w, x] = ordered_args([u, v, w, x]);
+    let powers = gamma_roundoff(args);
     if in_direct_gamma_range(args) {
-        let result = gamma(u) * gamma(v) * (rgamma(w) * rgamma(x));
+        let (num, reciprocal) = gamma_products(args);
+        let result = num * reciprocal;
         if result.is_finite() && result != 0.0 {
             return (result, powers);
         }

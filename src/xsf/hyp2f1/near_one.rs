@@ -9,7 +9,8 @@ use super::estimate::{
     Bounded, CONTINUED_ROUNDOFF, USABLE_ERROR, cancellation, keep_close_component, separated,
 };
 use super::gamma_ratio::{
-    four_gammas, four_gammas_estimate, in_direct_gamma_range, pole_rounding, scaled_gamma_ratio,
+    direct_four_gammas, four_gammas, four_gammas_estimate, in_direct_gamma_range, pole_rounding,
+    scaled_gamma_ratio,
 };
 use super::paired::{TailBound, digamma_integral, hyp2f1_paired, paired_log_ratio};
 use super::power::{self, ScaledC64, ldexp_sat, rounding_loss};
@@ -393,13 +394,15 @@ pub(super) fn hyp2f1_transform1_limit_dd([a, b, c]: [f64; 3], m: f64, z: C64) ->
     let (ratio, error) = scaled_gamma_ratio([c.into()], [p, q])
         .map(Scaled::to_f64)
         .filter(|(ratio, _)| ratio.is_normal())?;
-    // Unlike in xsf, scale the finite head at nonzero offsets outside the direct gamma range.
+    // Unlike in xsf, scale the offset head unless all direct products are normal.
     // The Lanczos ratio assumes equal argument sums, which differ by the offset here.
     let [u, v] = [a, b].map(|x| Dd::new(x) + m.max(0.0));
     let head = if m == 0.0 {
         (0.0, 0.0)
-    } else if offset == 0.0 || in_direct_gamma_range([m, c, u.hi, v.hi]) {
+    } else if offset == 0.0 {
         four_gammas_estimate(m.abs(), c, u.hi, v.hi)
+    } else if let Some(direct) = direct_four_gammas([m.abs(), c, u.hi, v.hi]) {
+        direct
     } else {
         scaled_gamma_ratio([m.abs().into(), c.into()], [u, v])?.to_f64()
     };
@@ -511,7 +514,7 @@ fn limit_offset_derivative(
         let scale = log.norm() + d.iter().map(|x| x.abs()).sum::<f64>();
         let magnitude = scale * scale + t.iter().map(|x| x.abs()).sum::<f64>();
         mass += (k + 1.0) * (prefactor * factor).norm() * magnitude;
-        // Use trigamma(x + 1) = trigamma(x) - 1/x^2 (DLMF 5.15.1).
+        // Use trigamma(x + 1) = trigamma(x) - 1/x^2 (DLMF 5.15.5).
         for (t, x) in t.iter_mut().zip(start) {
             *t -= (x + k).powi(-2);
         }

@@ -2756,13 +2756,13 @@ fn test_hyp2f1_c64_integer_balance_right_of_one() {
         xsref::assert_cases(f, 5e-15, &offset);
         xsref::assert_cases(swapped(f), 5e-15, &offset);
     }
-    // Arb at the exact binary64 inputs, with both signs of the offset near -5 and 7.
+    // Arb at the exact binary64 inputs, with both signs of the offset near -5, 7 and 100.
     xsref::assert_cases(
         hyp2f1_complex,
         3e-15,
         &[
             (
-                (-2.3, -98.4, -105.699_999_999_8, c64(1.11, 0.02)),
+                (-2.3, -98.4, -105.7 + 2e-10, c64(1.11, 0.02)),
                 c64(3.598_038_234_241_913e-4, 3.083_944_708_616_702e-4),
             ),
             (
@@ -2770,8 +2770,18 @@ fn test_hyp2f1_c64_integer_balance_right_of_one() {
                 c64(-1.856_752_941_185_440_5e-4, -1.846_184_084_447_057_6e-4),
             ),
             (
-                (-10.2, -98.3, -101.500_000_000_2, c64(1.15, -0.0)),
+                (-10.2, -98.3, -101.5 - 2e-10, c64(1.15, -0.0)),
                 c64(-1.176_047_281_909_661_8e-10, -3.688_872_010_505_659e-11),
+            ),
+            // The numerator overflows even though all four arguments are in range.
+            (
+                (-0.55, -0.55, 98.9 + 1e-10, c64(1.54, 0.0)),
+                c64(1.004_717_745_846_547_5, 1.175_941_794_711_298_8e-50),
+            ),
+            // The reciprocal product is subnormal with a finite numerator.
+            (
+                (-0.925, -0.925, 98.15 - 1e-10, c64(1.54, 0.04)),
+                c64(1.013_425_576_848_488_8, 3.487_317_098_360_333e-4),
             ),
         ],
     );
