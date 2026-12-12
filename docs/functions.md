@@ -88,6 +88,7 @@ The right column lists `xsf` functions and the left links to their SciPy counter
 |                                                                                                                            | `jacobi_theta`                                      |
 |                                                                                                                            | `ln_sub_digamma`                                    |
 | [`digammainv`](https://scipy.github.io/devdocs/reference/generated/scipy.special.digammainv.html)                          | `digammainv`                                        |
+|                                                                                                                            | `dirichlet_beta`                                    |
 |                                                                                                                            | `dirichlet_eta`                                     |
 | [`diric`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.diric.html)                                   | `diric`                                             |
 | [`ellip_harm`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellip_harm.html)                         | `ellip_harm`                                        |
