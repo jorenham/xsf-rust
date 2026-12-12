@@ -256,8 +256,9 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("bessel_k", &[v, x]) => xsf::bessel_k(v, x),
         ("struve_h", &[v, x]) => xsf::struve_h(v, x),
         ("struve_l", &[v, x]) => xsf::struve_l(v, x),
-        // Fermi-Dirac integrals
+        // Fermi-Dirac and Bose-Einstein integrals
         ("fermi_dirac_integral", &[j, x]) => xsf::fermi_dirac_integral(j, x),
+        ("bose_einstein_integral", &[j, x]) => xsf::bose_einstein_integral(j, x),
         // zeta functions
         ("zeta", &[x, q]) => xsf::zeta(x, q),
         ("riemann_zeta", &[x]) => xsf::riemann_zeta(x),

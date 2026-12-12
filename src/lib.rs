@@ -437,11 +437,12 @@
 //! | [`scaled_exp1`] | Scaled exponential integral $x e^x E_1(x)$               |
 //! | [`scaled_expn`] | Scaled generalized exponential integral $x e^x E_\nu(x)$ |
 //!
-//! # Fermi-Dirac integrals
+//! # Fermi-Dirac and Bose-Einstein integrals
 //!
-//! | Function                 | Description                            |
-//! | ------------------------ | -------------------------------------- |
-//! | [`fermi_dirac_integral`] | Complete Fermi-Dirac integral $F_j(x)$ |
+//! | Function                   | Description                              |
+//! | -------------------------- | ---------------------------------------- |
+//! | [`fermi_dirac_integral`]   | Complete Fermi-Dirac integral $F_j(x)$   |
+//! | [`bose_einstein_integral`] | Complete Bose-Einstein integral $G_j(x)$ |
 //!
 //! # Zeta functions
 //!

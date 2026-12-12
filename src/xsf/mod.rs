@@ -17,6 +17,7 @@ mod amos;
 pub(crate) mod bessel;
 mod beta;
 mod binom;
+mod bose_einstein;
 pub(crate) mod c64;
 mod cdflib;
 pub(crate) mod cephes;
@@ -76,6 +77,7 @@ pub use bessel::{
 };
 pub use beta::{beta, betaln, multibetaln};
 pub use binom::{binom, binomln};
+pub use bose_einstein::bose_einstein_integral;
 pub use cdflib::{gdtria, gdtrib, gdtrix};
 // `cephes` is `pub(crate)`, so newer rustdoc versions list these as re-exports otherwise
 #[doc(inline)]

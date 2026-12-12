@@ -9,13 +9,17 @@ use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::{lgam_sgn, lgam1p, rgamma};
 use crate::xsf::kahan_step;
 use crate::xsf::log::clog1p;
-use crate::{cospi, expit, gamma, gammaln, gen_harmonic, riemann_zeta, sinpi, softplus, zetac};
+use crate::{
+    cospi, expit, gamma, gammaln, gen_harmonic, log1mexp, riemann_zeta, sinpi, softplus, zetac,
+};
 
 // Measured: use faster direct powers at moderate orders and scale before range loss.
 const MIN_DIRECT_ORDER: f64 = -32.0;
 // Keep the log series within hypot(4, π), below its convergence radius of 2*π.
 // Measured: 3.5 sends costly calls to inversion, 4.5 lengthens the log series.
 const LOG_SERIES_MAX_RE: f64 = 4.0;
+// exp(-40) < EPSILON/50, leaving room below roundoff.
+const LOG_ROUNDOFF_LIMIT: f64 = -40.0;
 
 /// Argument type for [`polylog`].
 pub trait PolylogArg: crate::sealed::Sealed {
@@ -69,12 +73,41 @@ pub fn polylog<T: PolylogArg>(s: f64, z: T) -> T {
     z.polylog(s)
 }
 
+/// Evaluate `Li_{j+1}(exp(x))` for nonpositive x, retaining j near the zeta pole.
+pub(crate) fn polylog_exp(j: f64, x: f64) -> f64 {
+    let s = j + 1.0;
+    if x == 0.0 {
+        // At z = 1 use zeta(1 + j), DLMF 25.12.10.
+        if j <= 0.5 {
+            j.recip() + regular_zeta(j)
+        } else {
+            riemann_zeta(s)
+        }
+    } else if x - s * LN_2 <= LOG_ROUNDOFF_LIMIT {
+        // The tail is at most three times the second term (geometric for s < 2, integral test
+        // otherwise), DLMF 25.12.10.
+        x.exp()
+    } else if s == 1.0 {
+        // Sum z^k/k as -ln(1 - z), DLMF 25.12.10.
+        -log1mexp(x)
+    } else if x <= -LN_2 {
+        // At tiny fugacity scale if exp(x) underflows or t_3 / t_2 exceeds the power series bound.
+        let log_ratio = x - s * 0.5_f64.ln_1p();
+        if x < LOG_ROUNDOFF_LIMIT && (x < f64::MIN_POSITIVE.ln() || log_ratio > -LN_2) {
+            scaled_negative_series(s, x, 1.0)
+        } else {
+            polylog(s, x.exp())
+        }
+    } else if s < -1.0 {
+        pole_sum(s, x.into(), false).re
+    } else {
+        // Use ln(z) = x directly, including the integer limit of DLMF 25.12.12.
+        log_series(s, x.into()).re
+    }
+}
+
 /// Evaluate the real polylogarithm at `-exp(x)` from its log magnitude.
 pub(crate) fn polylog_neg_exp(s: f64, x: f64) -> f64 {
-    // exp(-40) < EPSILON/50, leaving room below roundoff.
-    const LOG_ROUNDOFF_LIMIT: f64 = -40.0;
-    // Keep the peak index below |x| on this path and cap the backward sum at 31 terms.
-    const MAX_SERIES_PEAK: u32 = 32;
     // A degree d with 4 * 2^(-d) < EPSILON, including the 2*ζ(d) coefficient bound.
     const UNSHIFTED_EM_BOUND_DEGREE: f64 = 64.0;
 
@@ -96,12 +129,7 @@ pub(crate) fn polylog_neg_exp(s: f64, x: f64) -> f64 {
     }
     // Tiny fugacity can coexist with large later terms at orders that need scaling.
     if x < LOG_ROUNDOFF_LIMIT && s < MIN_DIRECT_ORDER {
-        // The peak follows the last magnitude ratio exp(x - s*log1p(1/k)) of at least one.
-        let peak = ((x / s).exp_m1().recip() as u32).saturating_add(1);
-        if peak <= MAX_SERIES_PEAK {
-            return scaled_negative_series(s, x, peak);
-        }
-        return pole_sum(s, c64(x, PI), true).re;
+        return scaled_negative_series(s, x, -1.0);
     }
     if x <= LOG_SERIES_MAX_RE {
         return cpolylog(s, (-x.exp()).into()).re;
@@ -144,17 +172,26 @@ pub(crate) fn polylog_neg_exp(s: f64, x: f64) -> f64 {
     }
 }
 
-fn scaled_negative_series(s: f64, x: f64, peak: u32) -> f64 {
+/// Sum around the largest term at negative orders and tiny fugacity.
+fn scaled_negative_series(s: f64, x: f64, sign: f64) -> f64 {
+    // Keep the peak index below |x| on this path and cap the backward sum at 31 terms.
+    const MAX_SERIES_PEAK: u32 = 32;
+    // The peak follows the last magnitude ratio exp(x - s*log1p(1/k)) of at least one.
+    let peak = ((x / s).exp_m1().recip() as u32).saturating_add(1);
+    if peak > MAX_SERIES_PEAK {
+        let negative = sign < 0.0;
+        return pole_sum(s, c64(x, if negative { PI } else { 0.0 }), negative).re;
+    }
     let ratio = |k| (-s).mul_add((1.0 / f64::from(k)).ln_1p(), x);
     let (mut sum, mut err) = (1.0, 0.0);
     let mut term = 1.0;
     for k in (1..peak).rev() {
-        term *= -(-ratio(k)).exp();
+        term *= sign * (-ratio(k)).exp();
         kahan_step(&mut sum, &mut err, term);
     }
     term = 1.0;
     for k in peak.. {
-        term *= -ratio(k).exp();
+        term *= sign * ratio(k).exp();
         kahan_step(&mut sum, &mut err, term);
         if term.abs() <= f64::EPSILON * sum.abs() {
             break;
@@ -163,7 +200,7 @@ fn scaled_negative_series(s: f64, x: f64, peak: u32) -> f64 {
     let k = f64::from(peak);
     // Split the peak magnitude exp(k*x - s*ln(k)) so the sum can absorb one factor first.
     let scale = ((-s / k).mul_add(k.ln(), x) * (0.5 * k)).exp();
-    let sign = if peak.is_multiple_of(2) { 1.0 } else { -1.0 };
+    let sign = if peak.is_multiple_of(2) { 1.0 } else { sign };
     ((sign * sum) * scale) * scale
 }
 
@@ -330,8 +367,12 @@ fn pole_limit(n: u32, d: f64, log_mu: C64) -> C64 {
     let w = d * log_mu + log_gamma;
     let (sin, cos) = w.im.sin_cos();
     let expm1 = c64(w.re.exp_m1() * cos - 2.0 * (0.5 * w.im).sin().powi(2), w.re.exp() * sin);
-    let regular = STIELTJES.iter().rfold(0.0_f64, |p, &a| p.mul_add(d, a));
-    regular - expm1 / d
+    regular_zeta(d) - expm1 / d
+}
+
+/// Regular part of `zeta(1 + d)` for `|d| <= 1/2`, <https://dlmf.nist.gov/25.2.E4>.
+fn regular_zeta(d: f64) -> f64 {
+    STIELTJES.iter().rfold(0.0_f64, |p, &a| p.mul_add(d, a))
 }
 
 /// Coefficients `(-1)^n gamma_n / n!` in the Laurent series <https://dlmf.nist.gov/25.2.E4>.

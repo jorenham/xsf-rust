@@ -3,6 +3,7 @@ mod alg;
 mod bessel;
 mod beta;
 mod binom;
+mod bose_einstein;
 mod cdflib;
 mod cephes;
 mod cosine;
