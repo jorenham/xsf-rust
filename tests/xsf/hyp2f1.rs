@@ -6528,6 +6528,32 @@ fn test_hyp2f1_c64_negative_lower_parameter_c_down() {
 }
 
 #[test]
+fn test_hyp2f1_c64_negative_lower_parameter_upper_recurrence() {
+    // Arb at the exact binary64 inputs, via DLMF 15.10.17.
+    let cases = [
+        (
+            (-42.1, -97.7, -914.8, c64(0.15, -0.87)),
+            [-0.441_895_885_437_036_56, -0.484_701_579_278_650_43],
+        ),
+        (
+            (-40.25, -5.25, -900.5, c64(0.5, -0.8)),
+            [0.875_009_767_168_759_9, 0.170_424_600_732_917_96],
+        ),
+        (
+            (-40.25, -5.25, -700.5, c64(0.55, 0.75)),
+            [0.826_321_474_465_085_9, -0.197_149_293_562_562_56],
+        ),
+        (
+            (-40.25, -5.25, -900.25, c64(0.5, -0.7)),
+            [0.878_014_201_220_577_8, 0.149_259_318_233_232_57],
+        ),
+        ((-40.25, -5.25, -900.5, c64(0.5, 0.0)), [0.887_985_120_145_898_4, 0.0]),
+    ];
+    xsref::assert_cases(unsigned_zeros(hyp2f1_parts), 5e-14, &cases);
+    xsref::assert_cases(unsigned_zeros(swapped(hyp2f1_parts)), 5e-14, &cases);
+}
+
+#[test]
 fn test_hyp2f1_c64_negative_lower_parameter_connection() {
     // Arb at the exact binary64 inputs. The power z^(1-c) amplifies rounding for large -c.
     for (input, expected, rtol) in [

@@ -6,7 +6,7 @@ use super::series::{
     HYP2F1_MAX_FIXED_TERMS, TermMass, gauss_form, hypergeometric_series_generator,
     series_eval_settled,
 };
-use super::{C64, Estimate, c64, min_component_abs};
+use super::{C64, Estimate, HYP2F1_MAXITER, c64, min_component_abs, negative_c};
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, chu_vandermonde, fold_exp, hyp2f1_poly_dd,
     ln_dd,
@@ -74,11 +74,30 @@ fn polynomial_recurrence(n: u64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
 // `hyp2f1ra` does for real z. Its seeds use the Gauss series in z, or in z / (z - 1) if that is
 // smaller, as Cephes `hyp2f1` does for z < -0.5.
 pub(super) fn upper_recurrence([a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option<Estimate> {
+    let first = a;
     let (a, b) = if b.abs() > a.abs() { (b, a) } else { (a, b) };
     // As a heuristic, the terms grow like |a x|^k / k!, so they may cancel beyond
     // `HYP2F1_ETHRESH` when e^|a x| does, and the series is practical for |x| < 0.9.
     // Sampled cases with c > 0 and a b < 0 showed no improvements.
-    let cancels = |x_abs: f64| a.abs() * x_abs > (HYP2F1_ETHRESH / f64::EPSILON).ln();
+    let threshold = (HYP2F1_ETHRESH / f64::EPSILON).ln();
+    let cancels = |x_abs: f64| a.abs() * x_abs > threshold;
+    // Unlike in xsf, seed the recurrence (DLMF 15.5.11) with the negative-c connection.
+    // Near a = 0 its series cancel less and admit tighter bounds on the omitted terms.
+    // Rounding a up keeps both seeds negative and c below the sum of their upper parameters.
+    let connection = a < 0.0 && b < 0.0 && c < a + b && z_abs < 1.0 && z.re >= 0.0;
+    // The connection's first upper parameter controls the binomial factor in the series
+    // at 1 - z. A terminating Euler transform skips that connection.
+    let needs_check =
+        || first.abs() * (1.0 - z).norm() > threshold || is_neg_int(c - a) || is_neg_int(c - b);
+    if connection && cancels(z_abs) && -a < HYP2F1_MAXITER as f64 && needs_check() {
+        let n = a.ceil();
+        let t = a - n;
+        let seed = |x| negative_c::connection_estimate([x, b, c], z, z_abs);
+        let seeds = [seed(t)?, seed(t - 1.0)?];
+        // A tiny b can lose the entire imaginary part to cancellation.
+        return degree_recurrence(b, c, z, t, n, seeds)
+            .filter(|f| f.accurate() && (z.is_real() || f.error < min_component_abs(f.value)));
+    }
     let large = a.abs() > c.abs() + 1.0 && a.abs() < HYP2F1_MAX_FIXED_TERMS as f64;
     if !(large && cancels(0.9) && (c < 0.0 || a * b > 0.0)) {
         return None;
