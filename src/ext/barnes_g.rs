@@ -21,7 +21,8 @@ use crate::{bernoulli, clausen, gamma, lgam1p, rgamma, sinpi};
 /// where $x \notin \\{0, -1, -2, \ldots\\}$ and $\Gamma$ is the gamma function [^DLMF].
 ///
 /// - At $x = -n$ for $n = 0, 1, \ldots$, the zero has order $n+1$.
-/// - For integers $n \ge 1$, $G(n+2) = 1! \cdot 2! \cdots n!$.
+/// - For integers $n \ge 0$, $G(n+2) = \mathrm{sf}(n)$ is the
+///   [superfactorial](crate::superfactorial).
 /// - Overflow gives signed infinity. The value at $+\infty$ is $+\infty$.
 /// - NaN and $-\infty$ give NaN.
 ///
