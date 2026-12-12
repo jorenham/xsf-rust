@@ -41,6 +41,7 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: |
           cargo doc --no-deps --all-features
+          python3 tools/check_functions.py
           cargo doc --no-deps --all-features --document-private-items
 
       - name: rustfmt Check
