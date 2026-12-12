@@ -165,7 +165,7 @@ mod sealed {
         fn ldexp(self, e: i32) -> Self;
 
         fn chebyshev_fractional<const SECOND: bool, const SHIFTED: bool>(
-            &self,
+            self,
             n: f64,
         ) -> Option<Self>;
 
@@ -247,16 +247,16 @@ mod sealed {
 
         #[inline]
         fn chebyshev_fractional<const SECOND: bool, const SHIFTED: bool>(
-            &self,
+            self,
             n: f64,
         ) -> Option<Self> {
             let interior = if SHIFTED {
-                0.0 < *self && *self < 1.0
+                0.0 < self && self < 1.0
             } else {
                 self.abs() < 1.0
             };
             interior.then(|| {
-                super::chebyshev_fractional::<SECOND>(n, chebyshev_abscissa::<SHIFTED>(*self))
+                super::chebyshev_fractional::<SECOND>(n, chebyshev_abscissa::<SHIFTED>(self))
             })
         }
 
@@ -327,14 +327,14 @@ mod sealed {
 
         #[inline]
         fn chebyshev_fractional<const SECOND: bool, const SHIFTED: bool>(
-            &self,
+            self,
             n: f64,
         ) -> Option<Self> {
             // Unlike in xsf, use the real forms on the interior real axis.
             self.as_real()
                 .and_then(|x| x.chebyshev_fractional::<SECOND, SHIFTED>(n))
                 .map(Self::from)
-                .or_else(|| super::chebyshev_fractional_complex::<SECOND, SHIFTED>(n, *self))
+                .or_else(|| super::chebyshev_fractional_complex::<SECOND, SHIFTED>(n, self))
         }
 
         #[inline]
@@ -424,7 +424,7 @@ fn symmetric_degree(n: f64, b: f64, lam: f64, rtol: f64) -> f64 {
 }
 
 /// `hyp2f1_sh` without `hyp2f1_sh_recurrence`
-fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg + Copy>(x: Z, n: f64, b: f64, c: f64, lam: f64) -> Z {
+fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(x: Z, n: f64, b: f64, c: f64, lam: f64) -> Z {
     // Unlike in xsf, try the recurrence in the degree where the hypergeometric series cancels
     // catastrophically for large non-integer degrees.
     let nu = n.max(-b); // the 2F1 is symmetric in n and -n - lam
@@ -440,7 +440,7 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg + Copy>(x: Z, n: f64, b: f64, c: f64
 }
 
 /// `2F1(a, b; c; (1 - x) / 2)`, given its rounded argument `w`
-fn hyp2f1_shifted<Z: sealed::OrthoPolyArg + Copy>(a: f64, b: f64, c: f64, x: Z, w: Z) -> Z {
+fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(a: f64, b: f64, c: f64, x: Z, w: Z) -> Z {
     let pfaff = || {
         x.as_real()
             .filter(|&x| -1.0 < x && x < -0.5)
@@ -479,7 +479,7 @@ fn hyp2f1_left_pfaff_real(a: f64, c_minus_b: Dd, c: Dd, t: f64) -> Option<f64> {
 /// `G_n = 2F1(-n, n + lam; c; (1 - x) / 2)`: the terms add up to about `xi(1 + |1 - x|)^n`, and
 /// `G_n` is about `|xi(x)|^n`, with `xi(x) = exp(acosh(x))`, so that `ln |xi(x)|` is the `acosh`
 /// of `(|x + 1| + |x - 1|) / 2`.
-fn series_loss<Z: sealed::OrthoPolyArg + Copy>(x: Z, n: f64) -> f64 {
+fn series_loss<Z: sealed::OrthoPolyArg>(x: Z, n: f64) -> f64 {
     let (xp1, xm1) = ((x + 1.0).norm(), (x - 1.0).norm());
     n * ((1.0 + xm1).acosh() - (0.5 * (xp1 + xm1)).acosh())
 }
@@ -534,7 +534,7 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 ///   which can exceed those in the starting values). Within `HYP2F1_EPS` of an integer degree, it
 ///   adds `HYP2F1_ETHRESH |G_n|`, as the starting values, with `a` near a nonpositive integer, can
 ///   share a relative error of up to about `HYP2F1_ETHRESH` that the residual doesn't show.
-fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
+fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     x: Z,
     n: f64,
     lam: f64,
@@ -690,7 +690,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg + Copy>(
 }
 
 /// The first two normalized Jacobi seeds and their estimated relative error for non-real `w`.
-fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg + Copy>(
+fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg>(
     w: Z,
     v: f64,
     lam: f64,
@@ -776,12 +776,7 @@ fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg + Copy>(
 
 /// `(p, q, r)` of the recurrence `G_v = (p G_{v-1} - q G_{v-2}) / r` of `jacobi_hyp2f1_recurrence`,
 /// and a bound of the sum of the absolute values of the terms of `p` for `|x| <= 1`
-fn jacobi_pqr<Z: sealed::OrthoPolyArg + Copy>(
-    x: Z,
-    v: f64,
-    lam: f64,
-    c: f64,
-) -> (Z, f64, f64, f64) {
+fn jacobi_pqr<Z: sealed::OrthoPolyArg>(x: Z, v: f64, lam: f64, c: f64) -> (Z, f64, f64, f64) {
     let (alpha, beta, ab) = (c - 1.0, lam - c, lam - 1.0);
     let t = 2.0 * v + ab;
     let (tt, ab_term) = (t * (t - 2.0), (alpha - beta) * ab);
