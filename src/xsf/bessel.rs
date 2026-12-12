@@ -627,14 +627,62 @@ fn cyl_bessel_ke_c64(v: f64, z: C64) -> C64 {
     cyl_bessel_k_kode(v, z, 2)
 }
 
+/// `K_v(x)`, or `exp(x) K_v(x)` if `SCALED`, for `x > 0`. Not inlined, to keep its stack frame
+/// off the underflow path of `cyl_bessel_k_f64`.
+#[inline(never)]
+fn real_k_positive<const SCALED: bool>(v: f64, x: f64) -> f64 {
+    let order = v.abs();
+    // Unlike in xsf, split the Debye exponential for large real arguments.
+    // With q = m * 2^j and |log2(m)| <= 1/2, m^order stays normal for order/2 <= 1022.
+    let max_order = 2.0 * f64::from(1 - f64::MIN_EXP);
+    let (.., rl, _) = amos::MACH;
+    if order <= max_order && x >= rl && amos::k_uses_uniform(x, order, order) {
+        real_k_debye(order, x, if SCALED { x } else { 0.0 })
+    } else {
+        let f = if SCALED {
+            cyl_bessel_ke_c64
+        } else {
+            cyl_bessel_k_c64
+        };
+        cyl_bessel_overflow(f, 1.0, order, x, f(v, c64(x, 0.0)).re)
+    }
+}
+
+/// At q = (r + v) / x, rounding q affects v log(q) - x (q + 1/q)/2 only to second order.
+/// Use the same q in both terms (DLMF 10.32.9, 10.41.4, 10.41.7).
+fn real_k_debye(v: f64, x: f64, shift: f64) -> f64 {
+    let r2 = Dd::new(v) * v + Dd::new(x) * x;
+    let r = r2.hi.sqrt();
+    let q = (r + v) / x;
+    let b = x / q;
+    let ratio = Dd::new(b) + (-b).mul_add(q, x) / q;
+    let h = (Dd::new(x) * q + ratio).mul_pwr2(0.5);
+    let (m, j) = frexp_f64(q);
+    let (m, j) = if m < FRAC_1_SQRT_2 {
+        (m * 2.0, j - 1)
+    } else {
+        (m, j)
+    };
+    let exponent = LOG2 * f64::from(j) * v - h + shift;
+    let k = (exponent.hi / LN_2).round();
+    let (p, e) = frexp_f64(m.powf(v));
+    let factor = Dd::new(p) * (exponent - LOG2 * k).hi.exp();
+    let (_, tail) = ikv_asymptotic_uniform_sums_from(v, v / r, 0.0);
+    // One Newton correction for the prefactor w, with w^4 r^2 = (pi/2)^2.
+    let w = (FRAC_PI_2 / r).sqrt();
+    let w2 = Dd::new(w) * w;
+    let corr = (FRAC_PI_2_DD * FRAC_PI_2_DD - w2 * w2 * r2).hi / (PI * PI);
+    let value = factor * w * (Dd::ONE + (tail + corr));
+    value.ldexp_rounded(k as i32 + e)
+}
+
 pub(crate) fn cyl_bessel_ke_f64(v: f64, x: f64) -> f64 {
     if x < 0.0 {
         f64::NAN
     } else if x == 0.0 {
         f64::INFINITY
     } else {
-        let ke = cyl_bessel_ke_c64(v, c64(x, 0.0)).re;
-        cyl_bessel_overflow(cyl_bessel_ke_c64, 1.0, v.abs(), x, ke)
+        real_k_positive::<true>(v, x)
     }
 }
 
@@ -992,8 +1040,7 @@ pub(crate) fn cyl_bessel_k_f64(v: f64, z: f64) -> f64 {
     } else if real_k_underflows(v, z) {
         0.0
     } else {
-        let k = cyl_bessel_k_c64(v, c64(z, 0.0)).re;
-        cyl_bessel_overflow(cyl_bessel_k_c64, 1.0, v.abs(), z, k)
+        real_k_positive::<false>(v, z)
     }
 }
 
