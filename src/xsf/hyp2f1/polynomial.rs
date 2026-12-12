@@ -6,7 +6,7 @@ use super::series::{
     HYP2F1_MAX_FIXED_TERMS, TermMass, gauss_form, hypergeometric_series_generator,
     series_eval_settled,
 };
-use super::{C64, Estimate, c64, min_component_abs};
+use super::{C64, Estimate, HYP2F1_MAXITER, c64, min_component_abs, negative_c};
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, chu_vandermonde, fold_exp, hyp2f1_poly_dd,
     ln_dd,
@@ -71,43 +71,59 @@ fn polynomial_recurrence(n: u64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
 }
 
 // Unlike in xsf, check a large upper parameter by its recurrence (DLMF 15.5.11), as Cephes
-// `hyp2f1ra` does for real z. Its seeds use the Gauss series in z, or in z / (z - 1) if that is
-// smaller, as Cephes `hyp2f1` does for z < -0.5.
+// `hyp2f1ra` does for real z. By default, seed it with the Gauss series in z or, if smaller,
+// z / (z - 1), as Cephes `hyp2f1` does for z < -0.5.
 pub(super) fn upper_recurrence([a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option<Estimate> {
     let (a, b) = if b.abs() > a.abs() { (b, a) } else { (a, b) };
     // As a heuristic, the terms grow like |a x|^k / k!, so they may cancel beyond
     // `HYP2F1_ETHRESH` when e^|a x| does, and the series is practical for |x| < 0.9.
     // Sampled cases with c > 0 and a b < 0 showed no improvements.
     let cancels = |x_abs: f64| a.abs() * x_abs > (HYP2F1_ETHRESH / f64::EPSILON).ln();
-    let large = a.abs() > c.abs() + 1.0 && a.abs() < HYP2F1_MAX_FIXED_TERMS as f64;
-    if !(large && cancels(0.9) && (c < 0.0 || a * b > 0.0)) {
-        return None;
-    }
-    let w = z / (z - 1.0);
-    let w_abs = w.norm();
-    let pfaff = w_abs < z_abs;
-    let x_abs = if pfaff { w_abs } else { z_abs };
-    if !(x_abs < 0.9 && cancels(x_abs)) {
-        return None;
-    }
-    let rounding = difference_rounding(c, b);
-    let seed = |t| {
-        // F(0, b; c; z) = 1 exactly; the conditioned series rejects its zero terms.
-        if t == 0.0 {
-            Some(C64::ONE.into())
-        } else if pfaff {
-            gauss_form([t, c - b, c], z, w, t, rounding)
-        } else {
-            gauss_form([t, b, c], z, z, 0.0, 0.0)
+    // Unlike in xsf, seed the recurrence (DLMF 15.5.11) with the negative-c connection.
+    // Near a = 0 its series cancel less and admit tighter bounds on the omitted terms.
+    let connection = a < 0.0 && b < 0.0 && c < a + b && z_abs < 1.0 && z.re >= 0.0;
+    // Check for cancellation at 1 - z in either upper order, or a terminating Euler transform.
+    let needs_check = || cancels((1.0 - z).norm()) || is_neg_int(c - a) || is_neg_int(c - b);
+    if connection && cancels(z_abs) && -a < HYP2F1_MAXITER as f64 && needs_check() {
+        // The dispatcher excludes integral uppers, so -1 < t < 0. The cancellation gate
+        // implies a < t - 1, keeping c below the sum of the upper parameters in both seeds.
+        let n = a.ceil();
+        let t = a - n;
+        let seed = |x| negative_c::connection_estimate([x, b, c], z, z_abs);
+        let seeds = [seed(t)?, seed(t - 1.0)?];
+        // A tiny b can lose the entire imaginary part to cancellation.
+        degree_recurrence(b, c, z, t, n, seeds)
+            .filter(|f| f.accurate() && (z.is_real() || f.error < min_component_abs(f.value)))
+    } else {
+        let large = a.abs() > c.abs() + 1.0 && a.abs() < HYP2F1_MAX_FIXED_TERMS as f64;
+        if !(large && cancels(0.9) && (c < 0.0 || a * b > 0.0)) {
+            return None;
         }
-    };
-    // As in Cephes, start next to c if a is beyond it, else next to zero, so that no step crosses
-    // either.
-    let beyond = if c < 0.0 { a <= c } else { a >= c };
-    let n = if beyond { (a - c).round() } else { a.round() };
-    let t = a - n;
-    let seeds = [seed(t)?, seed(t + n.signum())?];
-    degree_recurrence(b, c, z, t, n, seeds).filter(Estimate::resolved)
+        let w = z / (z - 1.0);
+        let w_abs = w.norm();
+        let pfaff = w_abs < z_abs;
+        let x_abs = if pfaff { w_abs } else { z_abs };
+        if !(x_abs < 0.9 && cancels(x_abs)) {
+            return None;
+        }
+        let rounding = difference_rounding(c, b);
+        let seed = |t| {
+            // F(0, b; c; z) = 1 exactly; the conditioned series rejects its zero terms.
+            if t == 0.0 {
+                Some(C64::ONE.into())
+            } else if pfaff {
+                gauss_form([t, c - b, c], z, w, t, rounding)
+            } else {
+                gauss_form([t, b, c], z, z, 0.0, 0.0)
+            }
+        };
+        // As in Cephes, start next to c if a is beyond it, else next to zero, to cross neither.
+        let beyond = if c < 0.0 { a <= c } else { a >= c };
+        let n = if beyond { (a - c).round() } else { a.round() };
+        let t = a - n;
+        let seeds = [seed(t)?, seed(t + n.signum())?];
+        degree_recurrence(b, c, z, t, n, seeds).filter(Estimate::resolved)
+    }
 }
 
 /// F(t + n, b; c; z) for an integer n != 0 from F(t) and F(t + sign(n)) by DLMF 15.5.11, with an
