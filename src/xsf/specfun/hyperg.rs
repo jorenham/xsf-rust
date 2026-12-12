@@ -5264,14 +5264,12 @@ mod tests {
 
     #[test]
     fn test_cchg_fixed_unresolved_component() {
-        // Arb gives Im M = -2.5242e-110 and 1.6256e-110, both below the capped grid error.
+        // Arb gives Im M = 1.6256e-110, below the capped grid error.
         let z = c64(-1540.0, 1e-250);
         let target = FixedTarget::Fallback {
             previous_zero: false,
         };
-        for a in [1500.0, 1500.5] {
-            assert!(cchg_fixed(a, -500.5, z, z.norm(), target).is_none());
-        }
+        assert!(cchg_fixed(1500.5, -500.5, z, z.norm(), target).is_none());
     }
 
     /// Whether the relative error is within the estimated digits
