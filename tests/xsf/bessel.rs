@@ -1922,6 +1922,17 @@ fn test_bessel_k_normal_near_underflow() {
 
 #[test]
 fn test_bessel_k_large_order_near_underflow() {
+    // Arb: K_v(x) and exp(x) K_v(x).
+    xsref::assert_cases(
+        |(v, x)| [xsf::bessel_k(v, x), xsf::bessel_ke(v, x)],
+        1e-15,
+        &[
+            ((978.0, 797.5), [1.357_546_992_558_191_4e-111, 3.038_114_866_214_813_6e235]),
+            ((1046.0, 706.6), [1.275_845_611_759_836_7e-12, 9.512_157_597_236_185e294]),
+            ((-200.5, 734.0), [5.078_280_078_792_37e-309, 3.005_151_467_864_270_4e10]),
+            ((2044.0, 1380.0), [3.972_272_846_562_972e-22, f64::INFINITY]),
+        ],
+    );
     // Arb: besselk(v, x), where e^x K_v(x) overflows
     xsref::assert_cases(
         |(v, x)| xsf::bessel_k(v, x),

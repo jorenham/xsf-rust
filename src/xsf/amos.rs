@@ -2699,7 +2699,7 @@ fn binu_uses_large_argument(az: f64, dfnu: f64, rl: f64) -> bool {
 }
 
 /// Whether `besh` and `besk` use the uniform expansions for the orders `fnu` to `fn_`.
-fn k_uses_uniform(az: f64, fnu: f64, fn_: f64) -> bool {
+pub(super) fn k_uses_uniform(az: f64, fnu: f64, fn_: f64) -> bool {
     let (.., rl, fnul) = MACH;
     // Unlike in xsf, use bknu where binu uses its large-argument expansion, as the uniform
     // expansions lose about eps |z| there.
