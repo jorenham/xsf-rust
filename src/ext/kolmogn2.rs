@@ -122,10 +122,11 @@ fn empirical_distance_tail(m: i32, n: i32, x: f64, sf: bool) -> f64 {
         // Choosing one rank from each of n disjoint pairs gives at least 2^n paths.
         // Skip the binomial when the first CDF is below half a subnormal.
         if n - ties > i64::from(-MIN_SUBNORMAL_EXP) {
-            return f64::from(sf);
+            f64::from(sf)
+        } else {
+            let log_cdf = ties as f64 * LN_2 - binomln(total as f64, n as f64);
+            if sf { -log_cdf.exp_m1() } else { log_cdf.exp() }
         }
-        let log_cdf = ties as f64 * LN_2 - binomln(total as f64, n as f64);
-        if sf { -log_cdf.exp_m1() } else { log_cdf.exp() }
     };
     let h = k + 1;
     let ne = ((m * n) as f64 / total as f64).sqrt();
@@ -197,7 +198,7 @@ fn empirical_distance_tail(m: i32, n: i32, x: f64, sf: bool) -> f64 {
         }
     };
     if k <= cut {
-        // A quarter of the spacing below one leaves a factor of two for crossing error.
+        // The factor of two below the rounding midpoint is an empirical margin.
         let check_cdf = extend && !sf && k > d && z >= FIRST_CROSSING_CUTOFF;
         let saturated = check_cdf && first_crossing_survival(m, n, a, b, k) < f64::EPSILON / 8.0;
         return if saturated { 1.0 } else { exact(k) };
