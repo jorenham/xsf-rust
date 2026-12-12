@@ -6,7 +6,7 @@ use super::series::{
     HYP2F1_MAX_FIXED_TERMS, TermMass, gauss_form, hypergeometric_series_generator,
     series_eval_settled,
 };
-use super::{C64, Estimate, HYP2F1_MAXITER, c64, min_component_abs, negative_c};
+use super::{C64, Estimate, HYP2F1_MAXITER, c64, min_component_abs, near_one, negative_c};
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, chu_vandermonde, fold_exp, hyp2f1_poly_dd,
     ln_dd,
@@ -79,6 +79,33 @@ pub(super) fn upper_recurrence([a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Optio
     // `HYP2F1_ETHRESH` when e^|a x| does, and the series is practical for |x| < 0.9.
     // Sampled cases with c > 0 and a b < 0 showed no improvements.
     let cancels = |x_abs: f64| a.abs() * x_abs > (HYP2F1_ETHRESH / f64::EPSILON).ln();
+    // Unlike in xsf, check cancelling transforms with the Gauss series past the lower pole.
+    let past_pole = a < c && c < 0.0 && 0.0 < b && b <= 1.0;
+    let near_circle = (0.9..1.0).contains(&z_abs) && !z.is_real();
+    if past_pole && near_circle && cancels(z_abs) && -a < HYP2F1_MAXITER as f64 {
+        let seed = |t| near_one::gauss_dd(b, t, c, z);
+        let usable = |f: &Estimate| f.accurate() && f.error < min_component_abs(f.value);
+        let recur = || {
+            // Halve the gap to c to reduce cancellation in the seeds (DLMF 15.5.11).
+            let n = ((a - c) * 0.5).ceil();
+            (n < -1.0).then_some(())?;
+            let t = a - n;
+            degree_recurrence(b, c, z, t, n, [seed(t)?, seed(t - 1.0)?])
+        };
+        let connection = || {
+            // Only compare the 1 - z connection (DLMF 15.8.4) beyond the target tolerance.
+            let (mut f, _) = near_one::offset_connection::<true>([a, b, c], 1.0 - z, true)?;
+            f.error = f.error.max(HYP2F1_ETHRESH * f.value.norm());
+            Some(f)
+        };
+        if let Some(check) = seed(a)
+            .filter(usable)
+            .or_else(|| recur().filter(usable))
+            .or_else(|| connection().filter(usable))
+        {
+            return Some(check);
+        }
+    }
     // Unlike in xsf, seed the recurrence (DLMF 15.5.11) with the negative-c connection.
     // Near a = 0 its series cancel less and admit tighter bounds on the omitted terms.
     let connection = a < 0.0 && b < 0.0 && c < a + b && z_abs < 1.0 && z.re >= 0.0;
