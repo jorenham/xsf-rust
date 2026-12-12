@@ -1,6 +1,8 @@
 //! Translated into pure Rust from `xsf/convex_analysis.h` (scipy/xsf@abb6966). Original author:
 //! argriffing.
 
+use core::hint::select_unpredictable;
+
 /// Elementwise function for computing the entropy
 ///
 /// $$
@@ -205,11 +207,8 @@ pub fn huber(delta: f64, r: f64) -> f64 {
         f64::INFINITY
     } else {
         let r_abs = r.abs();
-        if r_abs <= delta {
-            0.5 * r * r
-        } else {
-            delta * (r_abs - 0.5 * delta)
-        }
+        // Unlike in xsf, avoid a hard-to-predict branch for mixed residuals.
+        select_unpredictable(r_abs <= delta, 0.5 * r * r, delta * (r_abs - 0.5 * delta))
     }
 }
 
