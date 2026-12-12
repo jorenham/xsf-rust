@@ -25,6 +25,7 @@ NAME = r"(\w+)((?:\[\d+\]|\.\d+)?)"
 COUNT = r"\d{1,3}(?:,\d{3})*"
 MARK = r"[*†‡§‖¶]+"
 NUMBER = r"\d+(?:\.\d*)?(?:e[+-]\d+)?"
+ALIAS = r"#\[doc\(alias = ([^\]]+)\)\]\s*(?:#\[[^\]]*\]\s*)*pub fn (\w+)"
 
 
 class Source:
@@ -105,6 +106,15 @@ def rustdoc(path: Path) -> dict[str, str]:
         plain = unescape(re.sub("<[^>]+>", "", summary))
         result[name] = escape(" ".join(plain.split()))
         pos = item.end()
+    return result
+
+
+def aliases(root: Path) -> dict[str, str]:
+    """Map each `#[doc(alias)]` name under root to its function."""
+    result: dict[str, str] = {}
+    for path in sorted(root.rglob("*.rs")):
+        for names, name in re.findall(ALIAS, path.read_text()):
+            result.update(dict.fromkeys(re.findall(r'"(\w+)"', names), name))
     return result
 
 
@@ -307,6 +317,11 @@ def build(output: Path) -> None:
         raise ValueError(f"{TABLE}:1: rustdoc mismatch: {public.keys() ^ scipy.keys()}")
     acc, perf = Source(ACCURACY), Source(PERFORMANCE)
     errors, times = accuracy(acc), performance(perf)
+    alias = aliases(Path("src"))
+    for data in (errors, times):
+        for key in data.keys() - public.keys():
+            if alias.get(key) in public:
+                data[alias[key]] += data.pop(key)
     for src, data in ((acc, errors), (perf, times)):
         matched = data.keys() & public.keys()
         missing = sorted(data.keys() - public.keys())

@@ -67,10 +67,11 @@
     </nav>
     <h1>Function overview</h1>
     <p>
-      Relative error vs mpmath. Peak is the largest error across domains. Gmean combines domain
-      geometric means with equal weight. Same is the share of bit-identical results. Time ratio is
-      the geometric mean of xsf-rust time divided by reference time. The reference is xsf, SciPy or
-      NumPy. Blanks indicate missing data.
+      Errors follow the <a href="$reports/accuracy.md">accuracy report</a>, mostly relative error.
+      Peak is the largest error across domains. Gmean combines domain geometric means with equal
+      weight. Same is the share of bit-identical results. Time ratio is the geometric mean of
+      xsf-rust time divided by reference time. The reference is xsf, SciPy or NumPy. Blanks indicate
+      missing data.
     </p>
     <p>❗ Error ≥ $bad or time ≥ ${slow}x · ⚡ Time ≤ ${fast}x · ∞ (k) counts infinite errors.</p>
     <small>Accuracy · $accuracy</small>
@@ -103,8 +104,11 @@
     const heads = Array.from(table.tHead.rows[0].cells)
     const filter = document.querySelector("input")
     const count = document.querySelector("output")
+    const text = new Map()
     for (const body of rows) {
       const cells = body.rows[0].cells
+      const fields = [...cells[0].children, cells[1]].map((e) => e.textContent)
+      text.set(body, fields.join(" ").toLowerCase())
       heads.forEach((head, i) => {
         if (i) cells[i].dataset.label = head.textContent
       })
@@ -121,7 +125,7 @@
       const query = filter.value.trim().toLowerCase()
       let visible = 0
       for (const body of rows) {
-        body.hidden = !body.rows[0].textContent.toLowerCase().includes(query)
+        body.hidden = !text.get(body).includes(query)
         if (!body.hidden) visible++
       }
       count.textContent = visible + " of " + rows.length + " functions"

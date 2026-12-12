@@ -121,7 +121,16 @@ class TestOverview(unittest.TestCase):
         self.assertIsNone(o.aggregate(rows, 2, peak=True))
         self.assertEqual(o.aggregate(rows, 3), 0)
         self.assertIsNone(o.aggregate([], 0))
+
+    def test_blank_cells(self) -> None:
         self.assertIn("<td></td>" * 6, o.function("f", ".", "summary", [], [], []))
+
+    def test_aliases(self) -> None:
+        root = self.fixture(
+            '#[doc(alias = "p", alias = "q")]\n#[inline]\npub fn f() {}\n'
+        ).parent
+        (root / "fixture").rename(root / "lib.rs")
+        self.assertEqual(o.aliases(root), {"p": "f", "q": "f"})
 
     def test_marks(self) -> None:
         self.assertIn("❗", o.cell(o.BAD))
