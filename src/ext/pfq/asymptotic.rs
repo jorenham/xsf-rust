@@ -1059,7 +1059,8 @@ fn pfq_exp(a: &[f64], b: &[f64], z: f64, cache: LogGammaCache<'_>, dd: bool) -> 
     let l = ln_power - LN_SQRT_2PI_DD * (kf - 1.0) + root * kf * growth;
     let num = b.iter().copied().map(Dd::new);
     let den = a.iter().copied().map(Dd::new);
-    gamma_series(num, den, series, l, cache, dd && kappa == 2)
+    let (sum, err) = series;
+    gamma_series(num, den, (sum, err / sum.hi.abs()), l, cache, dd && kappa == 2)
 }
 
 /// pFq for `p <= q` by its asymptotic expansion (DLMF 16.11.7 to 16.11.9)
@@ -1144,7 +1145,7 @@ pub(super) fn hyp1f2_asymptotic_dd(
     let exp = (*exp.get_or_init(|| pfq_exp(&[a], b, z, &mut [], false)))?;
     let combine = |exp| Estimate::scaled_certain(add_exp_dd([alg, exp])?);
     let sum = combine(exp)?;
-    // Unlike in xsf, retry the oscillatory part of DLMF 16.11.8 when two accurate parts cancel.
+    // Retry the oscillatory part of DLMF 16.11.8 when two accurate parts cancel.
     let cancel = alg.m.signum() != exp.m.signum() && alg.err <= PFQ_TOL && exp.err <= PFQ_TOL;
     if cancel && !sum.is_accurate() {
         combine(pfq_exp(&[a], b, z, &mut [], true)?)

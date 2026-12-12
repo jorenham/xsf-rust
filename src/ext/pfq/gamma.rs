@@ -212,17 +212,16 @@ pub(crate) fn ln_abs_gamma_ratio_dd(
         .then(|| scaled_ratio.l + ln_dd(scaled_ratio.m.abs()) + LOG2 * f64::from(scaled_ratio.e))
 }
 
-/// `exp(l) sum` times `Gamma(num_0) ... / (Gamma(den_0) ...)`, where `err` is the absolute
+/// `exp(l) sum` times `Gamma(num_0) ... / (Gamma(den_0) ...)`, where `rel` is the relative
 /// error of `sum`
 pub(super) fn gamma_series(
     num: impl IntoIterator<Item = Dd>,
     den: impl IntoIterator<Item = Dd>,
-    (sum, err): (Dd, f64),
+    (sum, rel): (Dd, f64),
     l: Dd,
     cache: LogGammaCache<'_>,
     dd: bool,
 ) -> Option<Scaled> {
-    let rel = err / sum.hi.abs();
     let y = if dd {
         mul_dd(Scaled::new(1.0, 0, rel)?.with_l(l), sum)
     } else {
@@ -258,7 +257,7 @@ pub(super) fn gamma_alg_term(
         }
         mul_gammas_in(num, den, Scaled::new(abs_err, 0, 0.0)?.with_l(l), dd, cache)?
     } else {
-        gamma_series(num, den, (sum, err), l, cache, dd)?
+        gamma_series(num, den, (sum, rel), l, cache, dd)?
     };
     if sizes {
         term.m = term.m.abs();
