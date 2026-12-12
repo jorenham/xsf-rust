@@ -9631,9 +9631,9 @@ add(
 )
 
 add(
-    "bose_einstein",
+    "bose_einstein_integral",
     "j x",
-    lambda j, x: _arb("bose_einstein", j, x),
+    lambda j, x: _arb("bose_einstein_integral", j, x),
     D(U(-0.9, 5), LU(1e-15, 1, -1), n=2000),
     D(U(-0.9, 5), U(-50, 0), n=2000),
     D(U(-0.9, 5), U(-750, -50), n=2000),
@@ -10496,7 +10496,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "scaled_expn": lambda nu, x: x * x.exp() * x.expint(nu),
     "fermi_dirac_integral": lambda j, x: -(-x.exp()).polylog(j + 1),
     "clausen": _arb_clausen,
-    "bose_einstein": lambda j, x: flint.acb(x.exp()).polylog(j + 1).real,
+    "bose_einstein_integral": lambda j, x: flint.acb(x.exp()).polylog(j + 1).real,
     "polylog": lambda s, x: x.polylog(s),
     "binomln": _arb_binomln,
     "multibetaln": _arb_multibetaln,

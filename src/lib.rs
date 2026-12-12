@@ -439,10 +439,10 @@
 //!
 //! # Fermi-Dirac and Bose-Einstein integrals
 //!
-//! | Function                 | Description                              |
-//! | ------------------------ | ---------------------------------------- |
-//! | [`fermi_dirac_integral`] | Complete Fermi-Dirac integral $F_j(x)$   |
-//! | [`bose_einstein`]        | Complete Bose-Einstein integral $G_j(x)$ |
+//! | Function                   | Description                              |
+//! | -------------------------- | ---------------------------------------- |
+//! | [`fermi_dirac_integral`]   | Complete Fermi-Dirac integral $F_j(x)$   |
+//! | [`bose_einstein_integral`] | Complete Bose-Einstein integral $G_j(x)$ |
 //!
 //! # Zeta functions
 //!

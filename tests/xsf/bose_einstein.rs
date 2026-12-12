@@ -2,7 +2,7 @@ use crate::DENORM_MIN;
 
 #[test]
 fn test_bose_einstein() {
-    let g = |(j, x)| xsf::bose_einstein(j, x);
+    let g = |(j, x)| xsf::bose_einstein_integral(j, x);
     let (inf, nan) = (f64::INFINITY, f64::NAN);
     // Arb polylog at exp(x), with the exponential evaluated in Arb.
     xsref::assert_cases(

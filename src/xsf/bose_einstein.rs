@@ -20,10 +20,10 @@ use crate::ext::polylog_exp;
 /// and <https://dlmf.nist.gov/25.12.E16>.
 ///
 /// # See also
-/// - [`fermi_dirac`](crate::fermi_dirac): Complete Fermi-Dirac integral $F_j(x)$
+/// - [`fermi_dirac_integral`](crate::fermi_dirac_integral): Complete Fermi-Dirac integral $F_j(x)$
 /// - [`polylog`](crate::polylog): Polylogarithm $\mathrm{Li}_s(z)$
 #[must_use]
-pub fn bose_einstein(j: f64, x: f64) -> f64 {
+pub fn bose_einstein_integral(j: f64, x: f64) -> f64 {
     if j.is_finite() && (x < 0.0 || x == 0.0 && j > 0.0) {
         polylog_exp(j, x)
     } else {

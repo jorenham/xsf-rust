@@ -77,7 +77,7 @@ pub use bessel::{
 };
 pub use beta::{beta, betaln, multibetaln};
 pub use binom::{binom, binomln};
-pub use bose_einstein::bose_einstein;
+pub use bose_einstein::bose_einstein_integral;
 pub use cdflib::{gdtria, gdtrib, gdtrix};
 // `cephes` is `pub(crate)`, so newer rustdoc versions list these as re-exports otherwise
 #[doc(inline)]
