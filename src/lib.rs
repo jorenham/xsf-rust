@@ -476,6 +476,7 @@
 //! | [`bernoulli`]   | Bernoulli numbers $B_0,\dotsc,B_{N-1}$                       |
 //! | [`binom`]       | Binomial coefficient $\binom{n}{k}$ for real input           |
 //! | [`binomln`]     | Logarithm of the absolute binomial coefficient               |
+//! | [`clausen`]     | Clausen function $\mathrm{Cl}_n(x)$                          |
 //! | [`diric`]       | Periodic sinc function, also called the Dirichlet kernel     |
 //! | [`euler`]       | Euler numbers $E_0,\dotsc,E_{N-1}$                           |
 //! | [`sici`]        | Sine and cosine integrals $\Si(z)$ and $\Ci(z)$              |

@@ -1,6 +1,7 @@
 mod ansari;
 mod appell;
 mod assoc_jacobi;
+mod clausen;
 mod cvm_2samp;
 mod hahn;
 mod jacobi_theta;

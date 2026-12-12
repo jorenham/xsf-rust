@@ -367,6 +367,7 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("cotdg", &[x]) => xsf::cotdg(x),
         ("radian", &[d, m, s]) => xsf::radian(d, m, s),
         ("sinc", &[x]) => xsf::sinc(x),
+        ("clausen", &[n, x]) => xsf::clausen(n as u32, x),
         ("diric", &[n, x]) => xsf::diric(n as u32, x),
         ("agm", &[a, b]) => xsf::agm(a, b),
         // exponential and logarithmic functions
