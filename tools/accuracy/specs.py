@@ -9894,6 +9894,15 @@ add(
     ),
     cpp=False,
 )
+add(
+    "clausen",
+    "n x",
+    lambda n, x: _arb("clausen", n, x),
+    *(D(U(n, n), U(-math.tau, math.tau), n=2000) for n in (1, 2, 3, 4, 5, 10, 20)),
+    D(Int(1, 32), LU(1e2, 1e300, 0), n=2000),
+    cpp=False,
+    note="arb zeros_c",
+)
 add("diric", "n x", r_diric, D(Int(1, 20), U(-10, 10)), cpp=False, note="zeros_c")
 add("sici.0", "x", r_si, D(U(-30, 30)), D(LU(1e-300, 1e300, 0)))
 add("sici.1", "x", r_ci, D(U(-30, 30)), D(LU(1e-300, 1e300, 0)), note="zeros_c")
@@ -10439,6 +10448,12 @@ NOT_COVERED = """\
 BY_NAME: Final = {s.name: s for s in SPECS}
 
 
+def _arb_clausen(n, x):
+    order = int(n.unique_fmpz())
+    y = flint.acb(0, x).exp().polylog(order)
+    return y.real if order % 2 else y.imag
+
+
 def _arb_polylog_complex(s, re, im):
     z = flint.acb(re.real, im.real)
     y = z.polylog(s)
@@ -10469,6 +10484,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "expn#real": lambda nu, x: x.expint(nu),
     "scaled_expn": lambda nu, x: x * x.exp() * x.expint(nu),
     "fermi_dirac": lambda j, x: -(-x.exp()).polylog(j + 1),
+    "clausen": _arb_clausen,
     "polylog": lambda s, x: x.polylog(s),
     "binomln": _arb_binomln,
     "multibetaln": _arb_multibetaln,
