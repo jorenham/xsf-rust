@@ -5,9 +5,7 @@ use core::iter;
 use core::ops::{Add, Mul};
 
 use super::centered::{centered_series, gauss_pole_retry};
-use super::estimate::{
-    Bounded, CONTINUED_ROUNDOFF, USABLE_ERROR, cancellation, keep_close_component, separated,
-};
+use super::estimate::{Bounded, CONTINUED_ROUNDOFF, USABLE_ERROR, keep_close_component, separated};
 use super::gamma_ratio::{
     four_gammas, four_gammas_estimate, in_direct_gamma_range, pole_rounding, scaled_gamma_ratio,
 };
@@ -134,11 +132,11 @@ fn hyp2f1_transform1_limiting_case<
     let n = m.abs();
     let mut retry = None;
     let mut finite_sum = |terms, (gamma, rel_error): (f64, f64), scale: C64| {
-        // Unlike in xsf, measure cancellation in the finite sum of the initial limit.
+        // Unlike in xsf, track the finite sum's term mass in the initial limit.
         if !settled && n <= SERIES_RETRY_MAXITER as f64 {
             let mut mass = TermMass::default();
             let sum = series_eval_finite(mass.measure(terms), n as u64);
-            retry = Some((scale, scale.norm() * mass.mass));
+            retry = Some((scale, scale.norm() * mass.mass, rel_error));
             return (sum, 0.0);
         }
         if bound.is_none() {
@@ -154,7 +152,7 @@ fn hyp2f1_transform1_limiting_case<
         };
         (sum, error)
     };
-    let (mut result, finite_error, prefactor, parameters) = if m >= 0.0 {
+    let (finite, finite_error, prefactor, parameters) = if m >= 0.0 {
         let (finite, error) = if m == 0.0 {
             (C64::ZERO, 0.0)
         } else {
@@ -208,14 +206,14 @@ fn hyp2f1_transform1_limiting_case<
         (series_eval_cancellation(|| terms().0.into(), HYP2F1_EPS).sum, 0.0)
     };
     let tail_abs = prefactor.norm() * series.value.norm() * series.cancellation;
-    let abs_sum = result.norm() + tail_abs;
+    let abs_sum = finite.norm() + tail_abs;
     let tail = prefactor * series.value;
-    result += tail;
-    let mut lost = cancellation(abs_sum, result);
-    // Unlike in xsf, retry in double-double if the finite sum dominates the roundoff by
-    // half a significand. The tail seed must retain the phase of w (DLMF 15.8.10).
-    if let Some((scale, finite_abs)) = retry
+    let mut series = Cancelled::from_sum(finite + tail, abs_sum);
+    // Unlike in xsf, retry the finite sum in double-double if its roundoff dominates by
+    // half a significand (DLMF 15.8.10).
+    if let Some((scale, finite_abs, rel_error)) = retry
         && SQRT_EPSILON * finite_abs > abs_sum
+        // Screen for underflow of Im(w) / n! in the tail seed.
         && (w.im * rgamma(n + 1.0)).is_normal()
     {
         let [p, q] = [a, b].map(|x| Dd::new(x) + m.min(0.0));
@@ -227,24 +225,22 @@ fn hyp2f1_transform1_limiting_case<
             sum + term
         });
         let head = scale * C64::from(sum);
-        // Charge the same 64 eps^2 per term as offset_sum_dd, in units of eps.
-        let weight = head.norm() + 64.0 * f64::EPSILON * finite_abs + tail_abs;
-        let check = Cancelled::from_sum(head + tail, weight);
-        if check.is_accurate() {
-            result = check.value;
-            lost = check.cancellation;
+        // Allow 64 eps^2 per term for the complex recurrence, in units of eps.
+        let weight = head.norm() * (1.0 + rel_error / f64::EPSILON)
+            + 64.0 * f64::EPSILON * finite_abs
+            + tail_abs;
+        let candidate = Cancelled::from_sum(head + tail, weight);
+        if candidate.is_accurate() {
+            series = candidate;
         }
     }
     // Unlike in xsf, a cancelled or scaled ratio gives NaN if the sum loses 2/3 of the digits.
-    if prefactor_error.is_some() && eps * lost >= f64::EPSILON.cbrt() {
-        result = C64::NAN;
+    if prefactor_error.is_some() && eps * series.cancellation >= f64::EPSILON.cbrt() {
+        series.value = C64::NAN;
     }
-    let series = Cancelled {
-        value: result,
-        cancellation: lost,
-    };
-    let error = eps * lost * result.norm() * roundoff_terms
-        + prefactor_error.unwrap_or(0.0) * result.norm()
+    let norm = series.value.norm();
+    let error = eps * series.cancellation * norm * roundoff_terms
+        + prefactor_error.unwrap_or(0.0) * norm
         + series_error
         + finite_error;
     Bounded { series, error }
