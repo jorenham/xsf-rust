@@ -51,6 +51,28 @@ pub(super) fn continuation_classes(a: &[f64], b: &[f64], z: f64) -> Option<Estim
         })
 }
 
+/// Retry paired residues in the Borel sum (DLMF 16.5.1) or the expansion at negative infinity.
+pub(super) fn paired_residues(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    let (p, q) = (a.len(), b.len());
+    (z < 0.0 && z.is_finite() && (p > q + 1 || p == q || (p, q) == (2, 3))).then_some(())?;
+    (0..p).any(|j| !singleton(a, j)).then_some(())?;
+    // Unlike in xsf, retry the integer-gap classes in double-double.
+    let mut terms = pfq_alg(a, b, z, Alg::Paired)?;
+    // Charge the entire subdominant exponential for p = q (DLMF 16.11.7), but add the
+    // oscillatory part for 2F3 (DLMF 16.11.8).
+    let exp = || pfq_exp(a, b, z, &mut []);
+    let other = if p == q {
+        Some(exp()?)
+    } else {
+        if p < q {
+            terms.push(exp()?);
+        }
+        None
+    };
+    let y = Estimate::scaled(add_exp_dd(terms)?, other);
+    y.y.is_normal().then_some(y)
+}
+
 /// The analytic continuation to `z < -1` (DLMF 16.8.8) and an estimate of its relative error
 /// (which may exceed `PFQ_TOL`), or `None` if evaluation fails or the result is not normal
 ///
@@ -621,7 +643,21 @@ fn pfq_class_term(
         let series = residues.paired(a, b, z)?;
         // Shift, scale, reciprocal and weight update per factor, then division by z.
         let rounds = (4 * factors + 1) as f64;
-        let (sum, err) = convergent_sum(series, settled, Dd::EPSILON, rounds, 0.0, bound);
+        let (sum, err) = if up.len() <= low.len() {
+            convergent_sum(series, settled, Dd::EPSILON, rounds, 0.0, bound)
+        } else {
+            // As in pfq_alg_series_dd, charge generation error on each term and its bound.
+            let series = zip(series, (0_u32..).map(f64::from)).map(|((v, size, e), n)| {
+                let err = n * rounds * Dd::EPSILON * size + e;
+                (v, (size + err).next_up(), err)
+            });
+            let scale = if a.len() == b.len() { -z } else { (-z).sqrt() };
+            let growth = |n| {
+                scratch.regrowth_bound(&up, &low, recip_up(z), n)
+                    * Residues::growth_bound(&up, &low, n)
+            };
+            asymptotic_sum(series, settled, scale, growth)
+        };
         (sum / Residues::SCALE, err / Residues::SCALE)
     } else if mode == Alg::DdClasses {
         // Half an eps each for forming and multiplying or dividing by each factor, rounding

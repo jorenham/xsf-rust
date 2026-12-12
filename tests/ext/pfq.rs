@@ -1426,6 +1426,15 @@ fn test_hyp2f0() {
         ),
     ];
     xsref::assert_cases(hyp2f0_and_hyppfq, 1e-14, &cases);
+    // Arb at integer upper gaps.
+    xsref::assert_cases(
+        hyp2f0_and_hyppfq,
+        1e-15,
+        &[
+            (([8.75, 8.75], -4.0), 2.064_831_236_761_556_5e-11),
+            (([30.5, 33.5], -7.0), 4.951_922_803_869_434e-63),
+        ],
+    );
     // the result is subnormal (Arb: 2.792_686_307e-324), or underflows (Arb: 2.002_611_525e-334)
     assert!(hyp2f0(20.5, 200.5, -3.2e13).is_nan());
     assert_eq!(hyppfq([20.5, 200.5], [], -3.2e13), None);
@@ -2298,6 +2307,23 @@ fn test_hyppfq_asymptotic() {
             ((&a_neg, &b, 800.0), f64::NEG_INFINITY),
             ((&[], &[0.25, 1.75], 1e9), f64::INFINITY),
             ((&[-0.5, 1.25], &b, 1e7), f64::NEG_INFINITY),
+        ],
+    );
+}
+
+#[test]
+fn test_hyppfq_paired_residues() {
+    // Arb at integer upper gaps, including a reciprocal Gamma zero at the last pair.
+    xsref::assert_cases(
+        hyppfq_at,
+        1e-13,
+        &[
+            ((&[26.0, 24.0, 42.4], &[], -0.58), 6.467_230_752_485_562e-56),
+            ((&[27.0, 28.0, 16.4], &[18.3], -0.4), 9.104_015_148_847_484e-21),
+            ((&[-1.625, 1.375], &[60.7, -48.2], -399.0), 0.728_874_609_714_975),
+            ((&[-5.25, -5.25, 6.68], &[5.73, 7.07, 4.58], -172.0), 24_040.007_224_455_13),
+            ((&[4.0, 7.0], &[25.0, 0.28, 20.0], -2600.0), 6.817_403_113_238_901e-5),
+            ((&[22.0, 21.0], &[20.0, 50.0, 60.0], -2e4), -1.941_085_548_823_617_4e-25),
         ],
     );
 }
