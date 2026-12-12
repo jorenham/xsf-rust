@@ -1383,6 +1383,14 @@ mod tests {
         // class 0 exact alternating sum is 1.0 - 0.0 + 0.25 = 1.25; must not stop at the 0.0
         let expected = 2.0 * 1.25 * 200.0_f64.cos() + 2.0 * 0.5 * 200.0_f64.sin();
         assert!((sum - expected).abs() <= err && err <= 1e-10, "{sum} vs {expected} (err {err})");
+        // both classes run out of terms before converging; the bound still holds
+        let terms = [1.0, 1.0, 0.5, 0.5].into_iter().map(|v| (Dd::new(v), 0.0));
+        let ((sum, err), _) = cos_sum(terms, 2, Dd::new(100.0), Dd::ZERO, 0.0, 0.0);
+        let expected = 200.0_f64.cos() + 200.0_f64.sin();
+        assert!(
+            (sum - expected).abs() <= err && err.is_finite(),
+            "{sum} vs {expected} (err {err})"
+        );
         // phase with integer and half-integer hi word and nonzero lo word preserves both
         // `-PI * t.lo * sin0` and `+PI * t.lo * cos0` corrections (omitting them would give 0)
         let root = Dd::new(100.0);
