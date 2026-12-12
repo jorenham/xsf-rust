@@ -4958,6 +4958,36 @@ fn test_hyp2f1_f64_recur_fallback() {
 }
 
 #[test]
+fn test_hyp2f1_c64_real_neighbors_of_one() {
+    // Arb at the exact binary64 inputs, conjugated for the upper lip.
+    let below = c64(1.0_f64.next_down(), 0.0);
+    let above = 1.0_f64.next_up();
+    xsref::assert_cases(
+        hyp2f1_parts,
+        6e-15,
+        &[
+            ((-1.313, 2.313, 1.0, below), [8.551_340_315_428_199, 0.0]),
+            ((0.5, 0.5, below.re, below), [12.576_229_208_701_164, 0.0]),
+            ((0.25, 0.5, 0.625, below), [165.295_244_317_223_25, 0.0]),
+            ((0.5, 0.5, 1.0, c64(above, 0.0)), [12.355_593_608_548_489, 1.0]),
+            ((0.5, 0.5, 1.0, c64(above, -0.0)), [12.355_593_608_548_489, -1.0]),
+            ((1e-310, 1e-310, 2e-310, below), [1.0, 0.0]),
+            ((508.5, 508.5, 1017.0, below), [f64::INFINITY, 0.0]),
+            ((510.0, 510.0, 1020.0, below), [f64::INFINITY, 0.0]),
+        ],
+    );
+    // Arb near the two ends of the binary64 exponent range.
+    xsref::assert_cases(
+        |a| hyp2f1_parts((a, a, 2.0 * a, below)),
+        2e-12,
+        &[
+            (-515.4, [-2.071_613_625_956_502_7e-308, 0.0]),
+            (508.4, [1.797_679_583_786_922_3e308, 0.0]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_gauss_sum_at_1() {
     // The excess c - a - b is positive in every case. The fourth c - a rounds to -1.
     // References: Arb on the exact binary64 arguments.

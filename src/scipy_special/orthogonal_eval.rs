@@ -26,7 +26,9 @@ use crate::xsf::cephes::hyp2f1::{
     HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1, near_pole, near_poly,
 };
 use crate::xsf::cephes::poch;
-use crate::xsf::{Real, hyp2f1_continued_c64, kahan_step, sinpi, sinpi_sub, xsf_binom};
+use crate::xsf::{
+    Real, hyp2f1_continued_c64, hyp2f1_near_divergence, kahan_step, sinpi, sinpi_sub, xsf_binom,
+};
 
 /// The degrees `n` with an exact `n - 1`
 const EXACT_N_MINUS_1: core::ops::RangeInclusive<f64> = 1.0..=2.0 / f64::EPSILON;
@@ -450,7 +452,12 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(a: f64, b: f64, c: f64, x: Z, w: Z) -
     // Unlike in xsf, when `(1 - x) / 2` rounds, use Pfaff (DLMF 15.8.1) in the exact
     // `t = (1 + x) / 2`, as the 2F1's part `t^(c - a - b)` (DLMF 15.8.4) amplifies that rounding
     // for non-integer `a`.
-    let pfaff_first = two_sum(0.5, -0.5 * x.re()).1 != 0.0 && a.fract() != 0.0;
+    // Unlike in xsf, prefer Pfaff near divergence too, including for the recurrence seeds.
+    let near = w.as_f64().is_none()
+        && w.as_real()
+            .is_some_and(|r| hyp2f1_near_divergence(a, b, c, r))
+        && ![a, b, c, c - a, c - b].into_iter().any(is_nonpos_int);
+    let pfaff_first = near || (two_sum(0.5, -0.5 * x.re()).1 != 0.0 && a.fract() != 0.0);
     if pfaff_first && let Some(y) = pfaff() {
         return y;
     }
