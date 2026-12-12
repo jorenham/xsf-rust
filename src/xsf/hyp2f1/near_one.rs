@@ -210,10 +210,10 @@ fn hyp2f1_transform1_limiting_case<
     let tail = prefactor * series.value;
     let mut series = Cancelled::from_sum(finite + tail, abs_sum);
     // Unlike in xsf, retry the finite sum in double-double if its roundoff dominates by
-    // half a significand (DLMF 15.8.10).
+    // half a significand.
     if let Some((scale, finite_abs, rel_error)) = retry
         && SQRT_EPSILON * finite_abs > abs_sum
-        // Screen for underflow of Im(w) / n! in the tail seed.
+        // Screen for loss of the tail's imaginary phase.
         && (w.im * rgamma(n + 1.0)).is_normal()
     {
         let [p, q] = [a, b].map(|x| Dd::new(x) + m.min(0.0));
