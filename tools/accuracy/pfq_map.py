@@ -18,7 +18,7 @@ import itertools
 import math
 import random
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import matplotlib.pyplot as plt
 import mpmath as mp
@@ -158,8 +158,10 @@ def plot(
     levels: list[float],
 ) -> None:
     """A panel per p and q in `rows`: the share of `None`, or the gmean of the error.
-    A bin without inputs is blank: there it is complex. The narrow columns at the right are the
-    single points z = -1 and z = 1, for p = q + 1; the rest of that space is hatched."""
+    A bin without inputs is blank: there it is complex. The error map hatches the bins where all
+    results are `None` or no reference exists, and both maps hatch bins with a `Some(NaN)`. The
+    narrow columns at the right are the single points z = -1 and z = 1, for p = q + 1; the rest of
+    that space is hatched."""
     fig, axes = plt.subplots(
         len(rows),
         Q_MAX + 1,
@@ -168,7 +170,10 @@ def plot(
         sharey=True,
         layout="constrained",
     )
-    keys = [(NONE, "None"), ({"facecolor": "white"}, "complex")]
+    keys: list[tuple[dict[str, Any], str]] = [
+        (NONE, "None"),
+        ({"facecolor": "white"}, "complex"),
+    ]
     if none:
         fig.suptitle(f"hyppfq: share of None{title}")
         norm, cmap, label = Normalize(0, 1), colormaps["Reds"], "share of None"
@@ -200,18 +205,21 @@ def plot(
         ax.axvspan(X_MAX, xs[-1] + POINT_WIDTH, lw=0, zorder=-1, **UNSAMPLED)
         for cols, x0, x1 in blocks:
             kw = {"extent": (x0, x1, S_MIN, S_MAX), "origin": "lower", "aspect": "auto"}
-            err, share = err_all[:, cols], share_all[:, cols]
+            err, share, nan = err_all[:, cols], share_all[:, cols], nans[:, cols]
             if none:
                 overlays = ()
                 im = ax.imshow(share, cmap=cmap, norm=norm, **kw)
             else:
-                overlays = ((NONE, share == 1), (NOREF, np.isnan(err) & (share < 1)))
+                overlays = (
+                    (NONE, share == 1),
+                    (NOREF, np.isnan(err) & (share < 1) & ~nan),
+                )
                 # (saturated at the outer levels)
                 im = ax.imshow(
                     np.clip(err, levels[0], levels[-1]), cmap=cmap, norm=norm, **kw
                 )
             dx, dy = (x1 - x0) / share.shape[1], (S_MAX - S_MIN) / S_BINS
-            for style, mask in (*overlays, (NAN, nans[:, cols])):
+            for style, mask in (*overlays, (NAN, nan)):
                 for j, i in np.argwhere(mask):
                     xy = (x0 + i * dx, S_MIN + j * dy)
                     ax.add_patch(Rectangle(xy, dx, dy, lw=0)).set(**style)
