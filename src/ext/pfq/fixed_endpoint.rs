@@ -82,7 +82,7 @@ fn tail_model(a: &[BigInt], b: &[BigInt]) -> Option<impl Fn(u32, i32) -> Option<
     })
 }
 
-/// Fixed-point series for p = q + 1 at -1 < z <= 1 or 2F2 at positive z. Sort descending off unity.
+/// Fixed-point series for p = q + 1 at -1 < z <= 1 or p = q. Sort descending off unity.
 #[cold]
 pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     // Charge ratio construction and term steps across all grids. The ratio degree
@@ -108,7 +108,7 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let ratio = |n: u32| {
         let rho = pfq_ratio_bound(a, b, z, f64::from(n));
         if entire {
-            // Require at least one bit of decay per term for the shorter 2F2 budget.
+            // Require at least one bit of decay per term for the shorter p = q budget.
             (rho <= 0.5).then_some(0.5)
         } else {
             (rho < 1.0).then_some(rho)
