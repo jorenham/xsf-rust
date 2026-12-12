@@ -49,6 +49,7 @@ The right column lists `xsf` functions and the left links to their SciPy counter
 |                                                                                                                            | `binomln`                                           |
 |                                                                                                                            | `bivariate_normal_cdf`                              |
 | [`multivariate_t.cdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.multivariate_t.html)               | `bivariate_t_cdf`                                   |
+|                                                                                                                            | `bose_einstein`                                     |
 | [`boxcox`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.boxcox.html)                                 | `boxcox`                                            |
 | [`boxcox1p`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.boxcox1p.html)                             | `boxcox1p`                                          |
 | [`btdtria`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.btdtria.html)                               | `btdtria`                                           |
