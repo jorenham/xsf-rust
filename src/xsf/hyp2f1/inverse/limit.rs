@@ -404,7 +404,7 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> C64 {
     {
         (retry.value, retry.cancellation)
     } else if check_limit && z.re <= 1.0
-        // Unlike in xsf, also check a lossy 1/z limit at exact balance to the left of the cut.
+        // Unlike in xsf, also check a lossy 1/z limit at exact zero balance for Re z <= 1.
         && let Some(check) = near_one::zero_balance_check(params, z, value)
     {
         return check;

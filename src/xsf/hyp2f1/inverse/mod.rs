@@ -359,9 +359,8 @@ fn inverse_offset_check(
         })
         .or_else(|| {
             // Unlike in xsf, retry an inaccurate 1/z sum with the paired 1 - z series or its
-            // logarithmic limit (DLMF 15.8.10). Near a nonzero integer balance, also retry a
-            // kept sum that may miss HYP2F1_ETHRESH. Include exact zero balance for negative
-            // upper parameters to the left of the cut.
+            // logarithmic limit (DLMF 15.8.10). Also retry a lossy kept sum near a nonzero
+            // integer balance, or at exact zero balance with a, b < 0 and Re z <= 1.
             let d = Dd::new(c) - a - b;
             let m = d.hi.round();
             let zero = d == 0.0 && a < 0.0 && b < 0.0 && z.re <= 1.0;
