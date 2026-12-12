@@ -2003,20 +2003,20 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     if let Some((y, _)) = saved.filter(is_accurate) {
         return y;
     }
-    // Unlike in xsf, retry a failed recurrence near integral gaps by lowering c in double-double
-    // on the Pfaff series (DLMF 15.8.1). Leave room for 1/c in the unscaled sum and skip
-    // results too small to resolve the Pfaff tolerance.
+    // Unlike in xsf, after rejecting a recurrence result near integral gaps, lower c in
+    // double-double on the Pfaff series (DLMF 15.8.1).
+    // Leave room for 1/c and skip results too small to resolve the Pfaff tolerance.
     if outer
         && x < -1.0
         && c >= 1.0 / HYP2F1_SCALE
         && saved.is_some_and(|(y, _)| y * HYP2F1_PFAFF_MAX_LOSS != 0.0)
         && near_int(b - a)
     {
-        let (p, q, c) = (Dd::new(a.max(b)), a.min(b), Dd::new(c));
-        let n = q - c;
+        let (p, c) = (Dd::new(a.max(b)), Dd::new(c));
+        let n = v - c;
         let s = Dd::ONE - x;
         if (Dd::ONE..Dd::new(HYP2F1_MAXITER as f64)).contains(&n)
-            && let Some((y, err)) = jacobi_pfaff_dd(n, p, c, p - q, Dd::new(-x) / s)
+            && let Some((y, err)) = jacobi_pfaff_dd(n, p, c, p - v, Dd::new(-x) / s)
             && err <= HYP2F1_RECUR_TOL
         {
             return exp_rounded_times(-p * ln_dd(s), y);

@@ -654,8 +654,10 @@ pub(crate) fn jacobi_pfaff(n: f64, alpha: f64, beta: f64, x: f64, old: f64) -> O
     (error <= SQRT_EPSILON).then_some((y.hi, error))
 }
 
-/// `F(-n, p; c; w)` with `beta = p - c - n` by lowering c (DLMF 15.5.18 after 15.8.1).
+/// Returns `F(-n, p; c; w)` and its estimated relative error by lowering c with
+/// `beta = p - c - n` (DLMF 15.5.18 after 15.8.1).
 /// Requires `1 <= n < HYP2F1_MAXITER`, `c + floor(n) > 0`, `p > -1` and `0 < w < 1`.
+/// Each lowering step requires `c + j != 0` for integer `0 <= j < floor(n)`.
 pub(crate) fn jacobi_pfaff_dd(n: Dd, p: Dd, c: Dd, beta: Dd, w: Dd) -> Option<(Dd, f64)> {
     // Estimated roundoff per double-double term ratio or lowering step.
     const ROUND: f64 = 32.0 * EPSILON_SQ;
