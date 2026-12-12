@@ -38,6 +38,19 @@ class TestStaleRows(unittest.TestCase):
             },
         )
 
+    def test_same_warning(self) -> None:
+        unit = 10**-accuracy.SAME_DIGITS
+        base = "<tr><td>1e-16</td><td>100%</td></tr>"
+        one = base.replace("100%", f"{100 - unit}%")
+        two = base.replace("100%", f"{100 - 2 * unit}%")
+        self.assertEqual(
+            stale_rows.same_warning(base, one),
+            f"warning: same changed from 100% to {100 - unit}%",
+        )
+        self.assertIsNone(stale_rows.same_warning(base, two))
+        self.assertIsNone(stale_rows.same_warning(base, base.replace("1e", "2e")))
+        self.assertIsNone(stale_rows.same_warning(base, one.replace("1e", "2e")))
+
     def test_duplicate_key(self) -> None:
         with self.assertRaisesRegex(ValueError, "duplicate row .*lines 2 and 3"):
             stale_rows.rows(PAGE.replace(" (f32)", ""))
