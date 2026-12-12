@@ -104,11 +104,6 @@ fn ordered_args([u, v, w, x]: [f64; 4]) -> [f64; 4] {
     [u, v, w, x]
 }
 
-/// Direct factors of the four-gamma ratio.
-fn gamma_products([u, v, w, x]: [f64; 4]) -> (f64, f64) {
-    (gamma(u) * gamma(v), rgamma(w) * rgamma(x))
-}
-
 /// One epsilon per recurrence step or unit of the exponent.
 fn gamma_roundoff(args: [f64; 4]) -> f64 {
     f64::EPSILON * args.map(|t| t.abs() + 1.0).iter().sum::<f64>()
@@ -117,8 +112,8 @@ fn gamma_roundoff(args: [f64; 4]) -> f64 {
 /// Direct ratio and relative roundoff bound when all three products are normal.
 pub(super) fn direct_four_gammas(args: [f64; 4]) -> Option<(f64, f64)> {
     in_direct_gamma_range(args).then_some(())?;
-    let args = ordered_args(args);
-    let (num, reciprocal) = gamma_products(args);
+    let args @ [u, v, w, x] = ordered_args(args);
+    let (num, reciprocal) = (gamma(u) * gamma(v), rgamma(w) * rgamma(x));
     let result = num * reciprocal;
     (num.is_normal() && reciprocal.is_normal() && result.is_normal())
         .then(|| (result, gamma_roundoff(args)))
@@ -133,8 +128,7 @@ pub(super) fn four_gammas_estimate(u: f64, v: f64, w: f64, x: f64) -> (f64, f64)
     let args @ [u, v, w, x] = ordered_args([u, v, w, x]);
     let powers = gamma_roundoff(args);
     if in_direct_gamma_range(args) {
-        let (num, reciprocal) = gamma_products(args);
-        let result = num * reciprocal;
+        let result = gamma(u) * gamma(v) * (rgamma(w) * rgamma(x));
         if result.is_finite() && result != 0.0 {
             return (result, powers);
         }

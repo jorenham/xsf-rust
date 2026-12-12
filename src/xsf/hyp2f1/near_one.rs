@@ -84,6 +84,9 @@ struct LimitRatios {
     tail: (f64, f64),
 }
 
+// Term roundoff and, for the double-double retry, the gamma ratios.
+type LimitBound = (f64, Option<LimitRatios>);
+
 // Γ(c) / (Γ(a) Γ(b)), with the upper parameters shifted by m for a negative balance.
 fn limit_gamma_ratio(
     [a, b, c]: [f64; 3],
@@ -121,7 +124,7 @@ fn hyp2f1_transform1_limiting_case<
     [a, b, c]: [f64; 3],
     z: C64,
     settled: bool,
-    bound: Option<(f64, Option<LimitRatios>)>,
+    bound: Option<LimitBound>,
     complex: impl Fn(T, T) -> Z,
 ) -> Bounded {
     let (eps, ratios) = bound.unwrap_or((f64::EPSILON, None));
