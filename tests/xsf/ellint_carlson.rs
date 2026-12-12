@@ -553,7 +553,7 @@ fn test_elliprj_nearly_imaginary_p() {
     );
 
     // a wide span with a tiny `Re p > 0` (Wolfram, Arb, mpmath, and the integral of
-    // https://dlmf.nist.gov/19.16.E2)
+    // DLMF 19.16.2)
     xsref::assert_cases(
         |(x, y, z, p)| xsf::elliprj(x, y, z, p),
         1e-15,

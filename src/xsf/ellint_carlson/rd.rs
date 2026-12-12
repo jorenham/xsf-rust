@@ -51,7 +51,7 @@ pub(super) fn rd<T: Num>(x: T, y: T, z: T, rerr: f64) -> (ExitStatus, T) {
 
     // Unlike in xsf (scipy/xsf#376), if a tiny argument prevents the downscaling of a huge one, a
     // duplication step first raises the tiny one, with
-    // R_D(x, y, z) = R_D(x', y', z') / 4 + 3 / (4 sqrt(z) z') (https://dlmf.nist.gov/19.26.E20)
+    // R_D(x, y, z) = R_D(x', y', z') / 4 + 3 / (4 sqrt(z) z') (DLMF 19.26.20)
     if common::needs_duplication(&[x, y, z], f64::MIN_POSITIVE) {
         let ([x, y, z], [_, _, sz]) = common::duplicate([x, y, z]);
         let (status, res) = rd(x, y, z, rerr);

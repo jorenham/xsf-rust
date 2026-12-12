@@ -37,7 +37,7 @@ pub fn clausen(n: u32, x: f64) -> f64 {
     if !x.is_finite() {
         f64::NAN
     } else if n == 1 {
-        // Differentiate https://dlmf.nist.gov/25.12.E9. Avoid underflow in x/2.
+        // Differentiate DLMF 25.12.9. Avoid underflow in x/2.
         let chord = if x.abs() < 2.0 * f64::MIN_POSITIVE {
             x
         } else {
@@ -59,7 +59,7 @@ pub fn clausen(n: u32, x: f64) -> f64 {
         let value = if at_pi {
             polevl(z, &series.pi)
         } else if h == 0.0 {
-            // The constant term at zero, https://dlmf.nist.gov/25.12.E10.
+            // The constant term at zero, DLMF 25.12.10.
             series.zero[TERMS - 1]
         } else {
             let i = TERMS - (n as usize).div_ceil(2);
@@ -104,8 +104,8 @@ struct Series {
     factorial: f64,
 }
 
-// Integer limit of https://dlmf.nist.gov/25.12.E12. At k = n - 1 the poles combine
-// to give H_k - log|h|. At pi the coefficients use -eta, https://dlmf.nist.gov/25.2.E3.
+// Integer limit of DLMF 25.12.12. At k = n - 1 the poles combine
+// to give H_k - log|h|. At pi the coefficients use -eta, DLMF 25.2.3.
 static SERIES: LazyLock<[Series; FOURIER as usize - 2]> = LazyLock::new(|| {
     let bern = bernoulli::<{ 2 * TERMS }>();
     core::array::from_fn(|i| {
@@ -128,7 +128,7 @@ static SERIES: LazyLock<[Series; FOURIER as usize - 2]> = LazyLock::new(|| {
                     (gen_harmonic(k as u64, 1.0), -LN_2)
                 },
                 Ordering::Greater => {
-                    // zeta(1 - m) = -B_m/m, https://dlmf.nist.gov/25.6.E3.
+                    // zeta(1 - m) = -B_m/m, DLMF 25.6.3.
                     let m = k + 1 - n;
                     let zeta = -bern[m] / m as f64;
                     (zeta, ((1_u64 << m) - 1) as f64 * zeta)
