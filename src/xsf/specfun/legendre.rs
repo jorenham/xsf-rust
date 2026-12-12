@@ -36,31 +36,7 @@ pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
         pd[k as usize] = 0.0;
     }
 
-    if x.abs() == 1.0 {
-        for k in 0..=n {
-            if m == 0 {
-                pm[k as usize] = 1.0;
-                pd[k as usize] = 0.5 * f64::from(k) * (f64::from(k) + 1.0);
-                if x < 0.0 {
-                    pm[k as usize] *= neg_one_pow(k);
-                    pd[k as usize] *= neg_one_pow(k + 1);
-                }
-            } else if m == 1 {
-                pd[k as usize] = SPECFUN_INF;
-            } else if m == 2 {
-                pd[k as usize] = -0.25
-                    * (f64::from(k) + 2.0)
-                    * (f64::from(k) + 1.0)
-                    * f64::from(k)
-                    * (f64::from(k) - 1.0);
-                if x < 0.0 {
-                    pd[k as usize] *= neg_one_pow(k + 1);
-                }
-            }
-        }
-        return;
-    }
-
+    // Unlike in xsf, omit the endpoints and the Ferrers phase since rmn2sp only passes x > 1.
     let x0 = (1.0 - x * x).abs();
     let mut pm0 = 1.0;
     let mut pmk = pm0;
@@ -84,12 +60,6 @@ pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
         pd[k as usize] = (f64::from(k) * x * pm[k as usize]
             - f64::from(k + m) * pm[(k - 1) as usize])
             / (x * x - 1.0);
-    }
-    // no Ferrers phase (-1)^m (DLMF 14.6.1) for x > 1 (DLMF 14.6.3)
-    let coef = if m % 2 == 0 || x > 1.0 { 1.0 } else { -1.0 };
-    for k in 1..=n {
-        pm[k as usize] *= coef;
-        pd[k as usize] *= coef;
     }
 }
 

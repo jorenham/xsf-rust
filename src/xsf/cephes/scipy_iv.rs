@@ -66,43 +66,6 @@ const IKV_UNIFORM_DD_MAX: f64 = 2.0 * MAXLOG;
 const V_ETA_APPROX_ERR: f64 = 32.0 * MACHEP;
 
 /*
- * Compute Iv from (AMS5 9.7.1), asymptotic expansion for large |z|
- * Iv ~ exp(x)/sqrt(2 pi x) ( 1 + (4*v*v-1)/8x + (4*v*v-1)(4*v*v-9)/8x/2! + ...)
- */
-fn iv_asymptotic(v: f64, x: f64) -> f64 {
-    let mut term;
-    let mut factor;
-
-    let prefactor = x.exp() / (TAU * x).sqrt();
-
-    // Unlike in xsf, also for the NaN of inf / inf, where 2π x overflows.
-    if !prefactor.is_finite() {
-        return f64::INFINITY;
-    }
-
-    let mu = 4.0 * v * v;
-    let mut sum = 1.0;
-    term = 1.0;
-    let mut k: i32 = 1;
-
-    loop {
-        factor = (mu - f64::from((2 * k - 1) * (2 * k - 1))) / (8.0 * x) / f64::from(k);
-        if k > 100 {
-            /* didn't converge */
-            break;
-        }
-        term *= -factor;
-        sum += term;
-        k += 1;
-        // `do { ... } while (std::abs(term) > MACHEP * std::abs(sum))`
-        if !(term.abs() > MACHEP * sum.abs()) {
-            break;
-        }
-    }
-    sum * prefactor
-}
-
-/*
 * Uniform asymptotic expansion factors, (AMS5 9.3.9; AMS5 9.3.10)
 *
 * Computed with:
@@ -446,69 +409,19 @@ fn CF2_ik(v: f64, x: f64) -> (f64, f64) {
     (Kv, Kv1)
 }
 
-/* Flags for what to compute */
-const IKV_TEMME_NEED_I: i32 = 0x1;
-const IKV_TEMME_NEED_K: i32 = 0x2;
-
-/*
- * Compute I(v, x) and K(v, x) simultaneously by Temme's method, see
- * Temme, Journal of Computational Physics, vol 19, 324 (1975)
- */
-fn ikv_temme(mut v: f64, x: f64, Iv_p: Option<&mut f64>, Kv_p: Option<&mut f64>) {
+/// Compute I(v, x) and K(v, x) simultaneously by Temme's method, see
+/// Temme, Journal of Computational Physics, vol 19, 324 (1975)
+// Unlike in xsf, specialize for x > 0 and return only I.
+fn ikv_temme(mut v: f64, x: f64) -> f64 {
     /* Kv1 = K_(v+1), fv = I_(v+1) / I_v */
     /* Ku1 = K_(u+1), fu = I_(u+1) / I_u */
-    let mut Iv;
-    let Kv;
-    let mut reflect = false;
-
-    let mut kind = 0;
-    if Iv_p.is_some() {
-        kind |= IKV_TEMME_NEED_I;
-    }
-    if Kv_p.is_some() {
-        kind |= IKV_TEMME_NEED_K;
-    }
-
-    if v < 0.0 {
-        reflect = true;
+    let reflect = v < 0.0;
+    if reflect {
         v = -v; /* v is non-negative from here */
-        kind |= IKV_TEMME_NEED_K;
     }
     let n = v.round() as u32;
     let u = v - f64::from(n); /* -1/2 <= u < 1/2 */
 
-    if x < 0.0 {
-        if let Some(Iv_p) = Iv_p {
-            *Iv_p = f64::NAN;
-        }
-        if let Some(Kv_p) = Kv_p {
-            *Kv_p = f64::NAN;
-        }
-        return;
-    }
-    if x == 0.0 {
-        Iv = if v == 0.0 { 1.0 } else { 0.0 };
-        if kind & IKV_TEMME_NEED_K != 0 {
-            Kv = f64::INFINITY;
-        } else {
-            Kv = f64::NAN; /* any value will do */
-        }
-
-        if reflect && (kind & IKV_TEMME_NEED_I != 0) {
-            let z = u + f64::from(n % 2);
-
-            Iv = if sinpi(z) == 0.0 { Iv } else { f64::INFINITY };
-        }
-
-        if let Some(Iv_p) = Iv_p {
-            *Iv_p = Iv;
-        }
-        if let Some(Kv_p) = Kv_p {
-            *Kv_p = Kv;
-        }
-        return;
-    }
-    /* x is positive until reflection */
     let W = 1.0 / x; /* Wronskian */
     let (Ku, Ku1) = if x <= 2.0 {
         /* x in (0, 2] */
@@ -525,54 +438,29 @@ fn ikv_temme(mut v: f64, x: f64, Iv_p: Option<&mut f64>, Kv_p: Option<&mut f64>)
         prev = current;
         current = next;
     }
-    Kv = prev;
+    let Kv = prev;
     let Kv1 = current;
-    if kind & IKV_TEMME_NEED_I != 0 {
-        let mut lim = (4.0 * v * v + 10.0) / (8.0 * x);
+    let mut lim = (4.0 * v * v + 10.0) / (8.0 * x);
 
-        lim *= lim;
-        lim *= lim;
-        lim /= 24.0;
-        if (lim < MACHEP * 10.0) && (x > 100.0) {
-            /*
-             * x is huge compared to v, CF1 may be very slow
-             * to converge so use asymptotic expansion for large
-             * x case instead.  Note that the asymptotic expansion
-             * isn't very accurate - so it's deliberately very hard
-             * to get here - probably we're going to overflow:
-             */
-            Iv = iv_asymptotic(v, x);
-        } else {
-            let fv = CF1_ik(v, x); /* continued fraction CF1_ik */
-            Iv = W / (Kv * fv + Kv1); /* Wronskian relation */
-        }
+    lim *= lim;
+    lim *= lim;
+    lim /= 24.0;
+    let Iv = if (lim < MACHEP * 10.0) && (x > 100.0) {
+        // Unlike in xsf, skip iv_asymptotic (AMS5 9.7.1). Even at v = 0,
+        // x > 10 / (8 * (240 * MACHEP)^(1/4)) > 3000, so exp(x) overflows.
+        f64::INFINITY
     } else {
-        Iv = f64::NAN; /* any value will do */
-    }
+        let fv = CF1_ik(v, x); /* continued fraction CF1_ik */
+        W / (Kv * fv + Kv1) /* Wronskian relation */
+    };
 
-    if reflect {
+    // Unlike in xsf, without the K term if I overflowed: it vanishes for large x, and
+    // `CF2_ik` is NaN for x >= 2^1023.
+    if reflect && !Iv.is_infinite() {
         let z = u + f64::from(n % 2);
-
-        if let Some(Iv_p) = Iv_p {
-            /* reflection formula */
-            // Unlike in xsf, without the K term if I overflowed: it vanishes for large x, and
-            // `CF2_ik` is NaN for x >= 2^1023.
-            *Iv_p = if Iv.is_infinite() {
-                Iv
-            } else {
-                Iv + FRAC_2_PI * sinpi(z) * Kv
-            };
-        }
-        if let Some(Kv_p) = Kv_p {
-            *Kv_p = Kv;
-        }
+        Iv + FRAC_2_PI * sinpi(z) * Kv /* reflection formula */
     } else {
-        if let Some(Iv_p) = Iv_p {
-            *Iv_p = Iv;
-        }
-        if let Some(Kv_p) = Kv_p {
-            *Kv_p = Kv;
-        }
+        Iv
     }
 }
 
@@ -646,7 +534,7 @@ pub(crate) fn iv(mut v: f64, x: f64) -> f64 {
         res = (0.5 * ax).powf(v) * rgamma(v + 1.0);
     } else {
         /* Otherwise: Temme's method */
-        ikv_temme(v, ax, Some(&mut res), None);
+        res = ikv_temme(v, ax);
         // Unlike in xsf (scipy/xsf#403), the power series is used if Temme's method returned 0 or
         // inf (only possible for small x).
         if ((res == 0.0 && v >= 0.0) || res.is_infinite()) && ax < 1.0 {
