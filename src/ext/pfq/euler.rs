@@ -60,7 +60,9 @@ pub(super) fn exact_prefix(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let (&a1, u) = a.split_first()?;
     let w = -z / (1.0 - z);
     let euler = Euler { a1, u, b, w };
-    euler.tail_bound(f64::from(n), 1.0)?;
+    // Keep early stops when the ordinary bound contracts. At the limit use the tighter bound.
+    euler.tail_bound(f64::from(n), 1.0, true)?;
+    let tight = euler.tail_bound(f64::from(n), 1.0, false).is_none();
     let (p, q, _) = fixed::pair(-z, 1.0);
     let (a, one, _) = fixed::pair(a1, 1.0);
     let divisor = (&p + q) * &one;
@@ -91,7 +93,7 @@ pub(super) fn exact_prefix(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         if f64::from(k) <= settled {
             continue;
         }
-        let Some(tail) = euler.tail_bound(f64::from(k + 1), 1.0) else {
+        let Some(tail) = euler.tail_bound(f64::from(k + 1), 1.0, tight || k + 1 == n) else {
             continue;
         };
         let (s, d) = (sum.bits() as i32, den.bits() as i32);
@@ -143,7 +145,7 @@ fn sum<T: SeriesReal + Default>(
         if k <= settled || norm > tail_tol {
             continue;
         }
-        let Some(tail) = euler.tail_bound(k + 1.0, norm) else {
+        let Some(tail) = euler.tail_bound(k + 1.0, norm, false) else {
             continue;
         };
         if tail > tail_tol {
@@ -210,11 +212,17 @@ impl<T: SeriesReal + Default> Euler<'_, T> {
 
     // In the unscaled step, |x| <= ||d_old||_1 + sum of the increments |d-d_old|
     // already made. Each factor grows that bound by at most 1+(|u-b|+|b|)/(k+b).
-    fn tail_bound(&self, n: f64, norm: f64) -> Option<f64> {
+    fn tail_bound(&self, n: f64, norm: f64, tight: bool) -> Option<f64> {
         let max_ratio = self.w.to_f64() * 1.0_f64.max(((self.a1 + n) / (n + 1.0)).abs()) * PAD;
-        let rho = self
-            .pairs()
-            .fold(max_ratio, |t, (&u, &b)| t * (1.0 + ((u - b).abs() + b.abs()) / (n + b)) * PAD);
+        let rho = self.pairs().fold(max_ratio, |t, (&u, &b)| {
+            // For a tighter bound, replace each |d_old| + |d-d_old| by max(|d|, |d-d_old|).
+            // In (k+b)(d-d_old) = -u*d_old + (u-b)(x+d_old), x+d_old sums only other
+            // entries' increments or negatives. Their columns grow by 1+|u-b|/(k+b),
+            // this one by max(|u|, |k+b-u|)/(k+b).
+            let h = (u - b).abs();
+            let growth = if tight { h.max(-u) } else { h + b.abs() };
+            t * (1.0 + growth / (n + b)) * PAD
+        });
         if rho >= 1.0 {
             return None;
         }
