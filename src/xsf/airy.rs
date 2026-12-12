@@ -348,8 +348,8 @@ fn airy_cephes(x: f64) -> ([f64; 4], Option<ReducedPhase>) {
 
 /// Airy functions and derivatives
 ///
-/// The Airy functions $\Ai(z)$ and $\Bi(z)$ are linearly independent solutions to
-/// the differential equation $y\'\'(z) - z y(z) = 0$,  Airy equation or Stokes equation.
+/// The Airy functions $\Ai(z)$ and $\Bi(z)$ are linearly independent solutions to the differential
+/// equation $y\'\'(z) - z y(z) = 0$, Airy equation or Stokes equation.
 ///
 /// This corresponds to [`scipy.special.airy`][airy] in SciPy.
 ///
@@ -376,8 +376,8 @@ pub fn airy<T: AiryArg>(z: T) -> [T; 4] {
 
 /// Exponentially scaled Airy functions and derivatives
 ///
-/// This scales $\Ai$ and $\Ai\'$ by a factor $\exp(\tfrac{2}{3} z^{3/2})$, and
-/// $\Bi$ and $\Bi\'$ by $\exp(-\tfrac{2}{3} \abs{\mathrm{Re}(z^{3/2})})$.
+/// This scales $\Ai$ and $\Ai\'$ by a factor $\exp(\tfrac{2}{3} z^{3/2})$, and $\Bi$ and $\Bi\'$ by
+/// $\exp(-\tfrac{2}{3} \abs{\mathrm{Re}(z^{3/2})})$.
 ///
 /// This corresponds to [`scipy.special.airye`][airye] in SciPy.
 ///
@@ -537,8 +537,7 @@ fn itairy_impl(x: f64) -> [f64; 4] {
 
 /// Integrals of Airy functions
 ///
-/// Calculates the integrals of $\Ai(t)$, $\Bi(t)$, $\Ai(-t)$, and
-/// $\Bi(-t)$ for $t$ from 0 to $x$.
+/// Calculates the integrals of $\Ai(t)$, $\Bi(t)$, $\Ai(-t)$, and $\Bi(-t)$ for $t$ from 0 to $x$.
 ///
 /// For negative `x`, the integrals run from 0 down to `x`.
 ///
@@ -753,10 +752,8 @@ pub(crate) fn airy_ai_zeros_vec(nt: usize) -> Vec<f64> {
 ///
 /// - Roots $x_k$ s.t. $\Ai(x_k) = 0$
 /// - Roots $x\'_k$ s.t. $\Ai\'(x\'_k) = 0$
-/// - Critical points $\Ai(x\'_k)$, i.e. the values of $\Ai$ where its
-///   $\Ai\'$ is zero
-/// - Slopes $\Ai\'(x_k)$ at roots $x_k$, i.e. the values of $\Ai\'$ where
-///   $\Ai$ is zero
+/// - Critical points $\Ai(x\'_k)$, i.e. the values of $\Ai$ where its $\Ai\'$ is zero
+/// - Slopes $\Ai\'(x_k)$ at roots $x_k$, i.e. the values of $\Ai\'$ where $\Ai$ is zero
 ///
 /// # See also
 /// - [`airy_bi_zeros`]: Zeros of $\Bi$ and $\Bi\'$
@@ -777,10 +774,8 @@ pub fn airy_ai_zeros<const NT: usize>() -> [[f64; NT]; 4] {
 ///
 /// - Roots $x_k$ s.t. $\Bi(x_k) = 0$
 /// - Roots $x\'_k$ s.t. $\Bi\'(x\'_k) = 0$
-/// - Critical points $\Bi(x\'_k)$, i.e. the values of $\Bi$ where its
-///   $\Bi\'$ is zero
-/// - Slopes $\Bi\'(x_k)$ at roots $x_k$, i.e. the values of $\Bi\'$ where
-///   $\Bi$ is zero
+/// - Critical points $\Bi(x\'_k)$, i.e. the values of $\Bi$ where its $\Bi\'$ is zero
+/// - Slopes $\Bi\'(x_k)$ at roots $x_k$, i.e. the values of $\Bi\'$ where $\Bi$ is zero
 ///
 /// # See also
 /// - [`airy_ai_zeros`]: Zeros of $\Ai$ and $\Ai\'$

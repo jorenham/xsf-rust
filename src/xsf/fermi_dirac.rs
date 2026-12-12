@@ -5,8 +5,8 @@ use crate::ext::polylog_neg_exp;
 /// Complete Fermi-Dirac integral, $F_j(x)$
 ///
 /// # Definition
-/// For real $j$ and $x$, $F_j(x) = -\Li_{j+1}(-e^x)$, where $\Li_s$ is the
-/// polylogarithm. For $j > -1$ this is the normalized integral [^DLMF]:
+/// For real $j$ and $x$, $F_j(x) = -\Li_{j+1}(-e^x)$, where $\Li_s$ is the polylogarithm. For
+/// $j > -1$ this is the normalized integral [^DLMF]:
 ///
 /// $$
 /// F_j(x) = \frac{1}{\Gamma(j+1)} \int_0^\infty \frac{t^j}{e^{t-x}+1}\,\dd t.

@@ -28,8 +28,8 @@ use crate::{bernoulli, dirichlet_eta, gen_harmonic, riemann_zeta};
 /// - Panics if `n` is zero.
 ///
 /// # See also
-/// - [`polylog`](crate::polylog): Polylogarithm $\Li_n(e^{ix})$, whose imaginary part
-///   for even $n$ or real part for odd $n$ gives $\Cl_n(x)$.
+/// - [`polylog`](crate::polylog): Polylogarithm $\Li_n(e^{ix})$, whose imaginary part for even $n$
+///   or real part for odd $n$ gives $\Cl_n(x)$.
 #[must_use]
 pub fn clausen(n: u32, x: f64) -> f64 {
     assert!(n != 0, "clausen: n must be a positive integer, got n = 0");
