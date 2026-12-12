@@ -155,7 +155,8 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     }
     let params = [a, b, c];
     let value = hyp2f1_nonterminating(params, z, z_abs);
-    polynomial::upper_recurrence(params, z, z_abs).map_or(value, |check| check.keep_if_close(value))
+    polynomial::upper_recurrence(params, z, z_abs, value)
+        .map_or(value, |check| check.keep_if_close(value))
 }
 
 fn hyp2f1_nonterminating(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {

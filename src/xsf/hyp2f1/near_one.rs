@@ -427,14 +427,14 @@ fn offset_gammas([a, b, c]: [Dd; 3], d: Dd, roundoff: f64) -> Option<[Scaled; 2]
 }
 
 // Unlike in xsf, sum a cancelled connection series in double-double past both upper zeros.
-fn offset_sum_dd(p: Dd, q: Dd, c: Dd, w: C64) -> Option<(Cancelled, f64)> {
+fn offset_sum_dd(p: Dd, q: Dd, c: Dd, w: C64, limit: u64) -> Option<(Cancelled, f64)> {
     let radius = w.norm() * OUTWARD;
     // Once p+k, q+k and c+k are positive, all later term ratios are at most radius.
     (radius < 1.0 && p <= 1.0 && q <= c).then_some(())?;
     let mut term = ComplexDd(Dd::ONE, Dd::ZERO);
     let crossing = (-p.hi).max(-q.hi).max(-c.hi);
     let mut underflow = false;
-    let sum = series_eval_settled(SERIES_RETRY_MAXITER, |k| {
+    let sum = series_eval_settled(limit, |k| {
         let current = term;
         let ratio = (p + k) * (q + k) / ((c + k) * (1.0 + k));
         term = term * ComplexDd(ratio * w.re, ratio * w.im);
@@ -443,9 +443,18 @@ fn offset_sum_dd(p: Dd, q: Dd, c: Dd, w: C64) -> Option<(Cancelled, f64)> {
     });
     (!underflow).then_some(())?;
     let tail = C64::from(term).norm().max(f64::MIN_POSITIVE) / (1.0 - radius);
-    let error = 64.0 * EPSILON_SQ * SERIES_RETRY_MAXITER as f64 * sum.cancellation
-        + tail / sum.value.norm();
+    let error = 64.0 * EPSILON_SQ * limit as f64 * sum.cancellation + tail / sum.value.norm();
     Some((sum, error))
+}
+
+/// Gauss series past the lower pole (DLMF 15.2.1).
+/// For a <= 1 and b <= c, allow twice the centered budget for the slow tail near |z| = 1.
+pub(super) fn gauss_dd(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
+    let [p, q, d] = [a, b, c].map(Dd::new);
+    let (sum, relative) = offset_sum_dd(p, q, d, z, 4 * HYP2F1_MAXITER)?;
+    let value = sum.value;
+    let error = (relative + f64::EPSILON) * value.norm();
+    error.is_finite().then_some(Estimate { value, error })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -477,7 +486,7 @@ pub(super) fn offset_series<const DD: bool>(
     let s = ((q + k).hi.abs() / (1.0 - d + k).hi).max(1.0);
     (!bound_tail || w.norm() * OUTWARD * r * s <= 0.5).then_some(())?;
     let (sum, rounding) = if DD {
-        offset_sum_dd(p, q, 1.0 - d, w)?
+        offset_sum_dd(p, q, 1.0 - d, w, SERIES_RETRY_MAXITER)?
     } else {
         let terms = || scaled_series_generator::<false, _, _>([p, q, 1.0 - d], w, 1.0);
         let mut rest = terms();
