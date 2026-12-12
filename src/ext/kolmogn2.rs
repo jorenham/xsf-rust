@@ -28,8 +28,6 @@ const LOWER_DIAGONAL_WORK_LIMIT: i64 = 1 << 23;
 const LOWER_DIAGONAL_SETUP_COST: i64 = 10;
 /// Midpoint panels resolve the O(1/z) relative peak width even near f64 underflow at z near 19.
 const FIRST_CROSSING_PANELS: i64 = 4096;
-/// Bound the number of paired rank weights to the length of one shift pass.
-const TAIL_RANK_LIMIT: i64 = 1 << 14;
 /// Keep small probabilities normal until the final rounding.
 const PATH_PROBABILITY_SCALE: f64 = pow2(f64::MAX_EXP / 2);
 /// Quarter of the least subnormal on the scaled row, leaving room for accumulated roundoff.
@@ -214,60 +212,25 @@ fn empirical_distance_tail(m: i32, n: i32, x: f64, sf: bool) -> f64 {
 /// Use the strip and crossing estimates for the extreme tails of the limiting distribution.
 fn approximate_tail(m: i64, n: i64, a: i64, b: i64, k: i64, z: f64, sf: bool) -> f64 {
     let direct = |p, is_sf| if is_sf == sf { p } else { 1.0 - p };
-    let p = n as f64 / (m + n) as f64;
-    let crossing_only = z >= FIRST_CROSSING_CUTOFF;
-    let (shift, excess) = mean_boundary_shift(a, b, p, crossing_only);
-    let within_budget = (m + n) / 2 <= TAIL_RANK_LIMIT;
-    let panel_mean = within_budget && n > FIRST_CROSSING_PANELS && excess > 0.0;
-    let w = if panel_mean || (within_budget && !crossing_only) {
-        rank_half_width(m, n, a + b, b, k)
-    } else {
-        (k as f64 + 0.5) / (a + b) as f64
-    } + shift;
+    let lcm = a * n;
+    let mean = || mean_boundary_shift(a, b, n as f64 / (m + n) as f64);
     if z < NARROW_STRIP_CUTOFF {
+        let shift = mean();
+        let w = (k as f64 + 0.5) / (a + b) as f64 + shift;
         let p = strip_eigenmode_cdf(m, n, w);
-        let central = corrected_limiting_tail(m, n, w, false);
+        let central = corrected_limiting_tail(m, n, k, lcm, Some(shift), false);
         direct(combine_overlapping_tails(p, central, CDF_OVERLAP_START), false)
     } else if z > FIRST_CROSSING_OVERLAP_START {
-        // Remove the skew term to leave the mean exterior height for the ballot formula.
-        let height = panel_mean.then(|| (w - (1.0 - 2.0 * p) / 6.0) * (a + b) as f64);
-        let crossing = first_crossing_survival(m, n, a, b, k, excess, height);
-        let survival = if crossing_only {
+        let crossing = first_crossing_survival(m, n, a, b, k);
+        let p = if z >= FIRST_CROSSING_CUTOFF {
             crossing
         } else {
-            let central = corrected_limiting_tail(m, n, w, true);
+            let central = corrected_limiting_tail(m, n, k, lcm, None, true);
             combine_overlapping_tails(crossing, central, SURVIVAL_OVERLAP_START)
         };
-        direct(survival, true)
+        direct(p, true)
     } else {
-        corrected_limiting_tail(m, n, w, sf)
-    }
-}
-
-/// Average half the number of admissible lattice levels at the rank of the bridge maximum.
-fn rank_half_width(m: i64, n: i64, period: i64, b: i64, k: i64) -> f64 {
-    let total = m + n;
-    // Freeze the weights within each period to keep the width monotone.
-    let whole = (k / period) as f64;
-    let z2 = (whole + 0.5).powi(2) * total as f64 / (m * n) as f64;
-    // Below z² = 3 max(t(1-t)) the one-sided density peaks off center and misses
-    // the opposite wall. Keep the uniform rank average there.
-    if z2 < 3.0 / 4.0 {
-        (k as f64 + 0.5) / period as f64
-    } else {
-        let rem = k % period;
-        let (sum, norm, _) = (1..=total / 2).fold((0.0, 0.0, 0), |(sum, norm, residue), r| {
-            // Pair opposite ranks. Scale the product of first-passage densities by exp(2*z²).
-            let t = r as f64 / total as f64;
-            let v = t * (1.0 - t);
-            let weight = (-0.5 * z2 * (1.0 / v - 4.0)).exp() / (v * v.sqrt());
-            let weight = if 2 * r == total { weight / 2.0 } else { weight };
-            let next = residue + b;
-            let residue = if next >= period { next - period } else { next };
-            let extra = u8::from(residue <= rem) + u8::from(period - residue <= rem);
-            (sum + weight * f64::from(extra), norm + weight, residue)
-        });
-        whole + sum / (2.0 * norm)
+        corrected_limiting_tail(m, n, k, lcm, Some(mean()), sf)
     }
 }
 
@@ -438,20 +401,9 @@ fn rank_count_tail(m: i64, n: i64, a: i64, b: i64, k: i64, upper: bool, sf: bool
 }
 
 /// Approximate survival by doubling the one-sided first-crossing mass.
-fn first_crossing_survival(
-    m: i64,
-    n: i64,
-    a: i64,
-    b: i64,
-    k: i64,
-    excess: f64,
-    mean_height: Option<f64>,
-) -> f64 {
+fn first_crossing_survival(m: i64, n: i64, a: i64, b: i64, k: i64) -> f64 {
     let last = n - k / a - 1;
     let total = binomln((m + n) as f64, n as f64);
-    // Uniform overshoot gives the skip-free shift (1+p)/6. Removing its excess from
-    // the width changes -2*ne*d^2 by 4*d*excess to first order, with d = height/lcm.
-    let slope = 4.0 * excess / (a * n) as f64;
     // A stride sharing a factor with b repeatedly samples the same subset of boundary residues.
     let mut step = (n + FIRST_CROSSING_PANELS - 1) / FIRST_CROSSING_PANELS;
     while gcd(step, b) != 1 {
@@ -467,22 +419,14 @@ fn first_crossing_survival(
         if j > last {
             break;
         }
-        // Even coprime strides can nearly repeat a residue. Evaluate panels at the mean
-        // crossing height when rank weights are available, keeping the lattice support.
-        let (i, height, correction) = if let Some(h) = mean_height {
-            let height = h.min((b * m - a * j) as f64);
-            (((a * j) as f64 + height) / b as f64, height, 0.0)
-        } else {
-            let i = (a * j + k) / b + 1;
-            let height = (b * i - a * j) as f64;
-            // The all-up path at j=0 already has the exact ballot factor.
-            (i as f64, height, if j == 0 { 0.0 } else { slope * height })
-        };
-        let log_mass = binomln(i + j as f64, j as f64)
-            + binomln(m as f64 - i + (n - j) as f64, (n - j) as f64)
+        // Keep the first exterior lattice point and use its cyclic ballot factor. The factor is
+        // exact for unit upward steps and averages the final-step overshoot otherwise.
+        let i = (a * j + k) / b + 1;
+        let log_mass = binomln((i + j) as f64, j as f64)
+            + binomln((m - i + n - j) as f64, (n - j) as f64)
             - total;
-        let ballot = height / (b as f64 * (i + j as f64));
-        sum += count as f64 * ballot * (log_mass + log_scale + correction).exp();
+        let ballot = (b * i - a * j) as f64 / (b as f64 * (i + j) as f64);
+        sum += count as f64 * ballot * (log_mass + log_scale).exp();
     }
     2.0 * sum / PATH_PROBABILITY_SCALE
 }
@@ -504,18 +448,17 @@ fn strip_eigenmode_cdf(m: i64, n: i64, w: f64) -> f64 {
     mul_exp(SQRT_TAU * ne.sqrt() / w, -rate)
 }
 
-/// Estimate the mean boundary shift and the excess of the skip-free shift over it.
-fn mean_boundary_shift(a: i64, b: i64, p: f64, crossing_only: bool) -> (f64, f64) {
-    /// Sample several thousand ranks to resolve the fractional parts of r*p.
-    const RANKS: i64 = 4096;
-    /// Quadrupling the rank count halves the leading inverse-square-root error.
-    const FACTOR: i64 = 4;
-    /// At smaller p the upward ladder height is at most p and the skip-free error is O(p^2).
+/// Estimate the mean boundary shift from Spitzer's identity for the walk maximum.
+fn mean_boundary_shift(a: i64, b: i64, p: f64) -> f64 {
+    /// At smaller p the upward ladder height is at most p; using its skip-free limit costs O(p).
     const SKIP_FREE_FRACTION_CUTOFF: f64 = 1.0 / 1024.0;
-    // Unit upward jumps give mean overshoot p/2 and skew correction (1-2*p)/6.
-    let skip_free = (1.0 + p) / 6.0;
+    /// Sample several thousand ranks to resolve the fractional parts of r*p.
+    const BOUNDARY_SHIFT_RANKS: i64 = 4096;
+    /// Four times as many ranks halves the leading inverse-square-root error.
+    const EXTRAPOLATION_FACTOR: i64 = 4;
     if b == 1 || p < SKIP_FREE_FRACTION_CUTOFF {
-        return (skip_free, 0.0);
+        // Unit upward jumps give mean overshoot p/2 and skew correction (1-2*p)/6.
+        return (1.0 + p) / 6.0;
     }
     let v = p * (1.0 - p);
     let period = a + b;
@@ -528,37 +471,53 @@ fn mean_boundary_shift(a: i64, b: i64, p: f64, crossing_only: bool) -> (f64, f64
         let rem = rem + b - if up { period } else { 0 };
         (mean + v * mass, mass * ratio, j + i64::from(up), rem)
     };
-    // Extrapolate √(2*K*v/π) - E[M_K] on two successive pairs of checkpoints.
-    let early = (1..=RANKS / FACTOR).fold((0.0, 1.0, 0, b), accumulate);
-    let short = (RANKS / FACTOR + 1..=RANKS).fold(early, accumulate);
-    let scale = (FACTOR as f64).sqrt();
-    let extrapolate = |lo, hi| (scale * hi - lo) / (scale - 1.0);
-    let root = (2.0 * RANKS as f64 * v / PI).sqrt();
-    let coarse = extrapolate(root / scale - early.0, root - short.0);
-    // Ladder height H <= p equals p on an initial up step (probability q = 1-p).
-    // Hence the excess E[H*(p-H)] / (2*E[H]) is at most (p^3/4) / (2*q*p).
-    let bound = p * p / (8.0 * (1.0 - p));
-    // Agreement within the fine excess requires a coarse excess in (0, 2*bound).
-    if crossing_only && (coarse >= skip_free || skip_free - coarse >= 2.0 * bound) {
-        (skip_free, 0.0)
-    } else {
-        let (long, ..) = (RANKS + 1..=FACTOR * RANKS).fold(short, accumulate);
-        let shift = extrapolate(root - short.0, scale * root - long);
-        let excess = skip_free - shift;
-        let resolved = (shift - coarse).abs() < excess && excess <= bound;
-        (shift, if resolved { excess } else { 0.0 })
-    }
+    let short = (1..=BOUNDARY_SHIFT_RANKS).fold((0.0, 1.0, 0, b), accumulate);
+    let (long_mean, ..) = (BOUNDARY_SHIFT_RANKS + 1..=EXTRAPOLATION_FACTOR * BOUNDARY_SHIFT_RANKS)
+        .fold(short, accumulate);
+    let short_mean = short.0;
+    // Extrapolate √(2*K*v/π) - E[M_K] to cancel the leading error.
+    let root = (2.0 * BOUNDARY_SHIFT_RANKS as f64 * v / PI).sqrt();
+    let scale = (EXTRAPOLATION_FACTOR as f64).sqrt();
+    (scale * (scale * root - long_mean) - (root - short_mean)) / (scale - 1.0)
 }
 
 /// Correct the limiting distribution for lattice overshoot and the finite-sample crossing rate.
-fn corrected_limiting_tail(m: i64, n: i64, half_width: f64, sf: bool) -> f64 {
+fn corrected_limiting_tail(m: i64, n: i64, k: i64, lcm: i64, mean: Option<f64>, sf: bool) -> f64 {
+    /// Fitted boundary shift for equal samples, in effective-size units.
+    const BALANCED_BOUNDARY_SHIFT: f64 = 1.0 / 4.0;
+    /// Reciprocal of the shift difference between the equal-sample and one-sample limits, 1/4-1/6.
+    const BOUNDARY_SHIFT_SPAN_DENOMINATOR: f64 = 12.0;
     /// The equal-sample reflection exponent uses ne - 1/4 at order d^2.
     const REFLECTION_RATE_CORRECTION: f64 = 1.0 / 4.0;
 
     let total = (m + n) as f64;
     let ne = (m * n) as f64 / total;
+    // The square-root shift was fitted to path counts at z from 0.35 to 5 and size ratios 1 to 25.
     let gap = (m - n) as f64;
-    let d = half_width / ne;
+    let fit = BALANCED_BOUNDARY_SHIFT - (gap / m as f64).sqrt() / BOUNDARY_SHIFT_SPAN_DENOMINATOR;
+    let correction = mean.unwrap_or(fit) - fit;
+    let root = ne.sqrt();
+    // At z = 2 the reflection term changes the width by 1/(4*sqrt(ne)) to first order.
+    // The r-th harmonic of lattice rounding has size O(1/r) and makes d cycles across the
+    // ranks. Keep the fit if its O(1/(r*d)) average can mask the correction. A constant
+    // harmonic (d = 0) is already in the uniform lattice average.
+    let mixed = || {
+        let limit = (1.0 / correction) as i64;
+        (1..=limit).all(|r| {
+            let rem = r * n % (m + n);
+            let d = rem.min(m + n - rem);
+            d == 0 || r * d > limit
+        })
+    };
+    let shift = if correction * root > REFLECTION_RATE_CORRECTION && mixed() {
+        // Return to the fit over one lattice period to keep the upper join monotone.
+        let z = (k + 1) as f64 / lcm as f64 * root;
+        fit + correction * ((FIRST_CROSSING_OVERLAP_START - z) * root).min(1.0)
+    } else {
+        fit
+    };
+    let off = 0.5 + lcm as f64 / ne * shift;
+    let d = (k as f64 + off) / lcm as f64;
     let delta = (2 * n) as f64 / total * d;
     let q = gap / total * d;
 

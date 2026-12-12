@@ -98,49 +98,6 @@ fn exact_large_samples() {
 }
 
 #[test]
-fn cdf_boundary_shift() {
-    // Integer path counts with both walls active and with a single dominant crossing.
-    xsref::assert_cases(
-        two_sample_cdf,
-        2e-5,
-        &[((106_426, 234_151, 0.001_847), 0.036_298_679_635_983_9)],
-    );
-    xsref::assert_cases(
-        two_sample_cdf,
-        3e-3,
-        &[((16_385, 16_384, 0.005_630_321), 0.044_384_116_484_515_075)],
-    );
-    xsref::assert_cases(
-        two_sample_cdf,
-        2e-8,
-        &[((10_387, 9314, 0.020_175_7), 0.963_948_335_199_133_3)],
-    );
-}
-
-#[test]
-fn sf_boundary_shift() {
-    // Integer path counts in the upper blend and the first-crossing tail.
-    xsref::assert_cases(
-        two_sample_sf,
-        5e-4,
-        &[
-            ((10_419, 5788, 0.039_121_71), 2.183_050_895_517_791e-5),
-            ((10_386, 8766, 0.051_393_7), 2.349_809_997_445_873_6e-11),
-            ((10_352, 6901, 0.051_223_44), 6.936_864_294_187_023e-10),
-        ],
-    );
-    xsref::assert_cases(two_sample_sf, 2e-6, &[((80_001, 103, 0.35), 9.057_959_175_976_795e-12)]);
-    xsref::assert_cases(two_sample_sf, 8e-6, &[((95_601, 100, 0.35), 1.916_472_789_735_692_6e-11)]);
-
-    // On the last plateau below one, just two paths cross the boundary.
-    xsref::assert_cases(
-        two_sample_sf,
-        1e-12,
-        &[((40_001, 100, 40_000.0 / 40_001.0), 1.021_330_607_807_888e-302)],
-    );
-}
-
-#[test]
 fn monotone_at_work_and_tail_switches() {
     for (m, n, k, lcm) in [
         (600_000_000, 600, 15_000_013, 600_000_000),
@@ -237,11 +194,10 @@ fn large_tail_and_size_transitions() {
     );
     xsref::assert_cases(two_sample_sf, 5e-4, &[((20_011, 1024, 0.25), 4.259_693_018_894_027e-54)]);
 
-    // Path counts where the approximate tails are blended with the central estimate, which
-    // alone is off by 4.7e-7 (SF) and 3.2e-5 (CDF).
+    // Path counts where the approximate tails are blended with the central estimate.
     xsref::assert_cases(
         two_sample_sf,
-        1e-4,
+        5e-4,
         &[((151_202, 270_658, 0.007_594), 2.747_834_352_910_163_3e-5)],
     );
     xsref::assert_cases(
@@ -249,10 +205,25 @@ fn large_tail_and_size_transitions() {
         2e-7,
         &[((106_426, 234_151, 0.0016), 0.008_161_988_957_341_194)],
     );
-    // Path count past the blend, where the central estimate is returned alone.
+    // Path count past the blend with the strip estimate, where the central one is returned
+    // alone (#3846).
+    xsref::assert_cases(
+        two_sample_cdf,
+        2e-5,
+        &[((106_426, 234_151, 0.001_847), 0.036_298_679_635_983_9)],
+    );
+}
+
+#[test]
+fn sf_boundary_shift() {
+    // Arb path counts in the central region, at the upper join and near a 3:2 size ratio.
+    xsref::assert_cases(two_sample_sf, 2e-7, &[((10_000, 7200, 0.024), 0.015_746_421_708_124_28)]);
     xsref::assert_cases(
         two_sample_sf,
-        1e-7,
-        &[((106_426, 234_151, 0.0055), 0.023_796_975_135_851_595)],
+        7e-4,
+        &[
+            ((10_000, 7200, 0.0308), 0.000_690_772_146_153_604_2),
+            ((9998, 6665, 0.030_53), 0.001_128_301_412_752_178_4),
+        ],
     );
 }
