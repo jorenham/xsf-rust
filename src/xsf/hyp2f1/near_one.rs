@@ -76,8 +76,12 @@ fn hyp2f1_transform1_limit_series_generator<T: Real, Z: Copy + Mul<Output = Z>>(
     (next, [psi[0], psi[1]], log)
 }
 
-// Term roundoff and, for the double-double retry, the scaled gamma ratio and its relative error.
-type LimitBound = (f64, Option<(f64, f64)>);
+/// Gamma ratios and their relative errors for the double-double retry.
+#[derive(Clone, Copy)]
+struct LimitRatios {
+    head: (f64, f64),
+    tail: (f64, f64),
+}
 
 // Γ(c) / (Γ(a) Γ(b)), with the upper parameters shifted by m for a negative balance.
 fn limit_gamma_ratio(
@@ -116,12 +120,12 @@ fn hyp2f1_transform1_limiting_case<
     [a, b, c]: [f64; 3],
     z: C64,
     settled: bool,
-    bound: Option<LimitBound>,
+    bound: Option<(f64, Option<LimitRatios>)>,
     complex: impl Fn(T, T) -> Z,
 ) -> Bounded {
-    let (eps, scaled_ratio) = bound.unwrap_or((f64::EPSILON, None));
+    let (eps, ratios) = bound.unwrap_or((f64::EPSILON, None));
     let m = (c - a - b).round();
-    let (ratio, prefactor_error) = limit_gamma_ratio([a, b, c], m, scaled_ratio);
+    let (ratio, prefactor_error) = limit_gamma_ratio([a, b, c], m, ratios.map(|r| r.tail));
     let coefficient = neg_one_pow(m + 1.0) * ratio;
     let w = 1.0 - z;
     // Unlike in xsf, a bounded sum takes w^m with `cpow_integral` and bounds the rounding of the
@@ -146,18 +150,20 @@ fn hyp2f1_transform1_limiting_case<
         };
         (sum, error)
     };
+    let head_ratio =
+        |p, q| ratios.map_or_else(|| four_gammas_estimate(m.abs(), c, p, q), |r| r.head);
     let (mut result, finite_error, prefactor, parameters) = if m >= 0.0 {
         let (finite, error) = if m == 0.0 {
             (C64::ZERO, 0.0)
         } else {
             let terms = hypergeometric_series_generator([a, b, 1.0 - m], w);
-            let gammas @ (gamma, _) = four_gammas_estimate(m, c, a + m, b + m);
+            let gammas @ (gamma, _) = head_ratio(a + m, b + m);
             let (sum, error) = finite_sum(terms, gammas, gamma.abs());
             (C64::ZERO + sum * gamma, error)
         };
         (finite, error, power * coefficient, [a + m, b + m, m])
     } else {
-        let gammas @ (gamma, _) = four_gammas_estimate(-m, c, a, b);
+        let gammas @ (gamma, _) = head_ratio(a, b);
         let scale = power * gamma;
         let terms = hypergeometric_series_generator([a + m, b + m, 1.0 + m], w);
         let (sum, error) = finite_sum(terms, gammas, scale.norm());
@@ -167,7 +173,7 @@ fn hyp2f1_transform1_limiting_case<
     let mut roundoff_terms = HYP2F1_MAXITER as f64;
     let (series, series_error) = if bound.is_some() {
         let (radius, log_norm) = (w.norm(), log.norm());
-        let seed_error = scaled_ratio.map(|_| {
+        let seed_error = ratios.map(|_| {
             let psi_scale = psi[0].abs() + psi[1].abs() + 2.0 * (-a.min(b)).ln_1p();
             16.0 * f64::EPSILON * (psi_scale + log_norm + 1.0)
         });
@@ -387,14 +393,28 @@ pub(super) fn hyp2f1_transform1_limit_dd([a, b, c]: [f64; 3], m: f64, z: C64) ->
     let (ratio, error) = scaled_gamma_ratio([c.into()], [p, q])
         .map(Scaled::to_f64)
         .filter(|(ratio, _)| ratio.is_normal())?;
-    let bound = Some((64.0 * EPSILON_SQ, Some((ratio, error + 2.0 * f64::EPSILON))));
+    // Unlike in xsf, scale the finite head at nonzero offsets outside the direct gamma range.
+    // The Lanczos ratio assumes equal argument sums, which differ by the offset here.
+    let [u, v] = [a, b].map(|x| Dd::new(x) + m.max(0.0));
+    let head = if m == 0.0 {
+        (0.0, 0.0)
+    } else if offset == 0.0 || in_direct_gamma_range([m, c, u.hi, v.hi]) {
+        four_gammas_estimate(m.abs(), c, u.hi, v.hi)
+    } else {
+        scaled_gamma_ratio([m.abs().into(), c.into()], [u, v])?.to_f64()
+    };
+    let ratios = LimitRatios {
+        head,
+        tail: (ratio, error + 2.0 * f64::EPSILON),
+    };
+    let bound = Some((64.0 * EPSILON_SQ, Some(ratios)));
     let limit = hyp2f1_transform1_limiting_case([a, b, c], z, true, bound, ComplexDd);
     let limit = Estimate::from(limit);
     let error = limit.error + relative_offset_error * limit.value.norm();
     // Unlike in xsf, correct an accurate limit to first order in the offset where that leaves a
     // smaller estimated error: the square of the offset error and the rounding of the derivative.
     let corrected = (offset != 0.0 && limit.accurate()).then(|| {
-        let (derivative, rounding) = limit_offset_derivative([a, b, c], m, z, ratio, limit.value);
+        let (derivative, rounding) = limit_offset_derivative([a, b], m, z, ratios, limit.value);
         let value = limit.value + derivative * offset;
         let second_order = relative_offset_error * relative_offset_error * value.norm();
         let error = limit.error + offset.abs() * rounding + second_order;
@@ -432,28 +452,29 @@ fn limit_sensitivity([a, b, c]: [f64; 3], z: C64) -> f64 {
 }
 
 /// Γ(c) times the derivative in c of the regularized F(a, b; c; z) at c = a + b + m, given the
-/// gamma ratio of `limit_gamma_ratio` and the limit, and an estimated bound of its rounding error.
+/// gamma ratios and the limit, and an estimated bound of its rounding error.
 ///
-/// For c = a + b + m + δ, the 1 - z connection (DLMF 15.8.4) is π / sin(π δ) times a difference
-/// whose head terms have a factor 1 / Γ(-j - δ) and whose tail terms pair as e^φ - e^χ, with φ and
-/// χ zero at δ = 0. Its terms of second order in δ reweight those of the limit (DLMF 15.8.10).
+/// For c = a + b + m + delta, the 1 - z connection (DLMF 15.8.4) is pi / sin(pi delta) times
+/// a difference whose tail terms pair as exp(phi) - exp(chi). Both exponents vanish at zero
+/// offset. The second-order terms reweight the logarithmic limit (DLMF 15.8.10), with Euler's
+/// transform (DLMF 15.8.1) for m < 0.
 fn limit_offset_derivative(
-    [a, b, c]: [f64; 3],
+    [a, b]: [f64; 2],
     m: f64,
     z: C64,
-    ratio: f64,
+    ratios: LimitRatios,
     limit: C64,
 ) -> (C64, f64) {
     let (w, n) = (1.0 - z, m.abs());
     let log = w.ln();
     // 1 / (Γ(a + m + δ) Γ(b + m + δ)) is common to both series.
     let shift = digamma(a + m) + digamma(b + m);
-    // 1 / Γ(-j - δ) gives a head term the weight ψ(j + 1), for m < 0 with that of w^δ and of the
-    // upper parameters a + m + δ and b + m + δ.
+    // For m > 0, 1 / Gamma(-j - delta) gives the weight psi(j + 1). For m < 0,
+    // 1 / Gamma(-j + delta) negates it, and w^delta and the shifted upper parameters contribute.
     let (head_params, head_scale) = if m > 0.0 {
-        ([a, b, 1.0 - m], c64(four_gammas(n, c, a + m, b + m), 0.0))
+        ([a, b, 1.0 - m], c64(ratios.head.0, 0.0))
     } else {
-        ([a + m, b + m, 1.0 + m], w.powf(m) * four_gammas(n, c, a, b))
+        ([a + m, b + m, 1.0 + m], w.powf(m) * ratios.head.0)
     };
     let mut terms = hypergeometric_series_generator(head_params, w);
     let (mut head, mut mass) = (C64::ZERO, 0.0);
@@ -469,6 +490,7 @@ fn limit_offset_derivative(
         mass += (k + 1.0) * term.norm();
         head += term;
     }
+    let head_error = ratios.head.1 * head.norm();
     // A tail term with the bracket v - u of the limit, for u the digamma of e^φ, gets the weight
     // ((v - u) (v + u) + v' + u') / 2, for the trigammas v' and u' of the same terms.
     let (parameters @ [p, q, _], u, power) = if m > 0.0 {
@@ -476,7 +498,7 @@ fn limit_offset_derivative(
     } else {
         ([a, b, n], 2, C64::ONE)
     };
-    let prefactor = neg_one_pow(m + 1.0) * ratio * power;
+    let prefactor = neg_one_pow(m + 1.0) * ratios.tail.0 * power;
     let (mut tail_terms, _, _) = hyp2f1_transform1_limit_series_generator(parameters, w, c64);
     let start = [p, q, 1.0 + n, 1.0];
     let mut t = start.map(trigamma);
@@ -489,14 +511,14 @@ fn limit_offset_derivative(
         let scale = log.norm() + d.iter().map(|x| x.abs()).sum::<f64>();
         let magnitude = scale * scale + t.iter().map(|x| x.abs()).sum::<f64>();
         mass += (k + 1.0) * (prefactor * factor).norm() * magnitude;
-        // Use trigamma(x + 1) = trigamma(x) - 1/x^2.
+        // Use trigamma(x + 1) = trigamma(x) - 1/x^2 (DLMF 5.15.1).
         for (t, x) in t.iter_mut().zip(start) {
             *t -= (x + k).powi(-2);
         }
         (term, true)
     });
     let value = head + prefactor * tail.value - limit * shift;
-    (value, f64::EPSILON * SERIES_ROUNDOFF * (mass + (limit * shift).norm()))
+    (value, head_error + f64::EPSILON * SERIES_ROUNDOFF * (mass + (limit * shift).norm()))
 }
 
 /// The gamma coefficients of the 1 - z connection (DLMF 15.8.4), retaining pole offsets.

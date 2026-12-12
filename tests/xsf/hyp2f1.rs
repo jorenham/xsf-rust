@@ -2756,6 +2756,25 @@ fn test_hyp2f1_c64_integer_balance_right_of_one() {
         xsref::assert_cases(f, 5e-15, &offset);
         xsref::assert_cases(swapped(f), 5e-15, &offset);
     }
+    // Arb at the exact binary64 inputs, with both signs of the offset near -5 and 7.
+    xsref::assert_cases(
+        hyp2f1_complex,
+        3e-15,
+        &[
+            (
+                (-2.3, -98.4, -105.699_999_999_8, c64(1.11, 0.02)),
+                c64(3.598_038_234_241_913e-4, 3.083_944_708_616_702e-4),
+            ),
+            (
+                (-2.3, -98.4, -105.7, c64(1.1, 5e-324)),
+                c64(-1.856_752_941_185_440_5e-4, -1.846_184_084_447_057_6e-4),
+            ),
+            (
+                (-10.2, -98.3, -101.500_000_000_2, c64(1.15, -0.0)),
+                c64(-1.176_047_281_909_661_8e-10, -3.688_872_010_505_659e-11),
+            ),
+        ],
+    );
     // Arb at the exact binary64 inputs. The logarithmic limit misses the offset from +/-1.
     let input = (-39.3, 16.5, -21.8 + 3e-12, c64(1.5, 0.8));
     let expected = c64(-2.232_536_547_291_685_6e31, 1.292_525_922_012_624e32);
