@@ -1267,6 +1267,22 @@ fn test_hyp1f2_double_double_algebraic() {
 }
 
 #[test]
+fn test_hyp1f2_oscillatory_cancellation() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        hyp1f2_and_hyppfq,
+        1e-15,
+        &[
+            ((-0.4123, [-0.7266, -0.02171], -1288.0), 3.691_685_224_744_978_7),
+            ((-0.2, [-0.12, -0.001], -1124.0), 2.760_537_331_877_911_6),
+            ((-0.2, [-0.116, 1e-310], -3994.0), -1.344_952_526_153_958_5e308),
+            ((-0.1, [-0.002, 0.2], -1213.0), 1.432_257_852_316_454_2),
+            ((0.4, [0.7, 0.9], -3886.0), -0.000_127_623_708_245_066_1),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f2_exact_square() {
     // Square reduction at exact parameters (Arb).
     xsref::assert_cases(
