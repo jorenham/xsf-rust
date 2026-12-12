@@ -306,6 +306,23 @@ fn test_hyp2f1_rounded_complement_near_pole() {
 }
 
 #[test]
+fn test_hyp2f1_pfaff_negative_uppers() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        5e-16,
+        &[
+            ((-7.5, -7.5, 6.5, -8.0), [118.577_729_024_983_33; 2]),
+            ((-7.5, -7.5, 7.5, -7.0), [-523.746_806_812_347_8; 2]),
+            ((-6.25, -8.25, 7.5, -0.8), [0.089_417_730_877_978_02; 2]),
+            ((-4.25, -3.25, 6.9, -5.6), [2.476_106_691_597_542_5; 2]),
+            ((-7.5, -7.5, 1e-150, -8.0), [3.380_846_609_228_561e157; 2]),
+            ((-9.5, -9.5, 9.5, -8.99), [-28_848.126_683_913_38; 2]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_pfaff_inexact_upper_near_pole() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
