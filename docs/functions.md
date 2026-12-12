@@ -18,6 +18,7 @@ column shows what it uses instead.
 | [`assoc_laguerre`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_laguerre.html)                 | `eval_genlaguerre`                                  | Python                 |
 | [`assoc_legendre_p`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_legendre_p.html)             | `assoc_legendre_p`, `assoc_legendre_p_norm`         |                        |
 | [`assoc_legendre_p_all`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_legendre_p_all.html)     | `assoc_legendre_p_all`, `assoc_legendre_p_norm_all` |                        |
+|                                                                                                                            | `barnes_g`                                          |                        |
 | [`bdtr`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.bdtr.html)                                     | `bdtr`                                              |                        |
 | [`bdtrc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.bdtrc.html)                                   | `bdtrc`                                             |                        |
 | [`bdtri`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.bdtri.html)                                   | `bdtri`                                             |                        |
@@ -279,6 +280,7 @@ column shows what it uses instead.
 | [`lmbda`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lmbda.html)                                   | `jahnke_emden_lambda`                               |                        |
 | [`log1p`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.log1p.html)                                   | `log1p`                                             |                        |
 |                                                                                                                            | `log1pmx`                                           |                        |
+|                                                                                                                            | `log_barnes_g`                                      |                        |
 |                                                                                                                            | `log_betainc`                                       |                        |
 |                                                                                                                            | `log_betaincc`                                      |                        |
 | [`log_expit`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.log_expit.html)                           | `log_expit`                                         |                        |
