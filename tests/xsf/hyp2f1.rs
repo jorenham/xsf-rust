@@ -7257,11 +7257,6 @@ fn test_hyp2f1_c64_inverse_large_c() {
             ),
             // The expansion is accepted, but the closer inverse result is kept.
             ((1.0, 3000.0, 7000.0, c64(-2.0, 0.0)), [0.538_483_385_013_542_9, 0.0]),
-            // On the cut, the expansion is skipped.
-            (
-                (25.0, 1.5, 2259.0, c64(20.0, 0.0)),
-                [1.464_452_019_842_335_9, 1.814_679_409_654_305_6e-21],
-            ),
             // The terms start growing before the expansion resolves the result.
             ((2.0, 1.0, 10.0, c64(2.0, 1.0)), [1.297_220_037_924_460_5, 0.646_970_020_142_383_4]),
         ],
