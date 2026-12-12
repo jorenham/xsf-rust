@@ -1070,6 +1070,12 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         // Retry the integer-gap continuation last to preserve earlier accepted results.
         .or_better(|| asymptotic::continuation_classes(&a, &b, z))
         .or_better(|| asymptotic::paired_residues(&a, &b, z))
+        .or_better(|| {
+            // The series can cancel beyond double-double before the inverse expansion is accurate.
+            let entire = matches!((a.len(), b.len()), (2, 2) | (3, 3));
+            (entire && z < 0.0 && z.is_finite()).then_some(())?;
+            fixed_endpoint::estimate(&descending(a), &descending(b), z)
+        })
     }
 }
 

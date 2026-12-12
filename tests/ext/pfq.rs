@@ -1090,11 +1090,12 @@ fn test_hyp2f2_asymptotic_double_double() {
 
 #[test]
 fn test_hyp2f2_inaccurate() {
-    // the series cancels, and |z| is too small for the asymptotic expansion: about 8 digits, too
-    // few for `hyppfq` (Arb reference)
+    // The series cancels, and |z| is too small for the asymptotic expansion. Only hyppfq
+    // retries in fixed point (Arb reference).
     let (a, b, z) = ([2.5, 3.25], [-0.5, 1.75], -40.0);
-    xsref::assert_cases(hyp2f2_at, 1e-7, &[((a, b, z), 2.190_480_405_532_719e-4)]);
-    assert_eq!(hyppfq(a, b, z), None);
+    let expected = 2.190_480_405_532_719e-4;
+    xsref::assert_cases(hyp2f2_at, 1e-7, &[((a, b, z), expected)]);
+    xsref::assert_close(hyppfq(a, b, z).unwrap(), expected, 0.0, (a, b, z));
     // e^z times a polynomial, where the algebraic part vanishes
     assert!(hyp2f2(2.0, 3.0, 1.0, 1.0, -100.0).is_nan());
     // an error of 0.499 of the result, which is twice the exact one (Arb: -503_991_821.928_347)
@@ -2125,6 +2126,12 @@ fn test_hyppfq_series() {
                 -12.406_169_497_317_718,
             ),
             ((&[1.5, 2.25, 0.75], &[3.5, 4.75, 1.25], -28.0), 0.252_024_878_533_297_47),
+            // Arb for negative z, with and without integer upper differences.
+            ((&[12.5, 12.5], &[0.5, 20.0], -40.0), -2.919_112_000_828_301_7e-7),
+            ((&[0.625, 3.625, 0.028], &[0.76, 0.74, 0.39], -35.0), 0.795_224_794_100_631),
+            ((&[0.11, 1.2, 0.54], &[-1.7, -1.4, 1.9], -34.0), 0.978_693_352_917_356),
+            ((&[12.5, 12.5], &[1e-314, 20.0], -40.0), -1.024_060_342_443_558_9e308),
+            ((&[12.5, 12.5], &[1.79e308, 20.0], -40.0), 1.0),
             // terms below half an ulp of the sum, whose roundings add up
             ((&[2.17e-24, 2.0, 5.0, 12.0], &[1.0, 3.0, 10.0], 0.9978), 1.000_000_000_000_773_6),
             ((&[3.35e-17, 2.5, 2.5], &[0.5, 3.5], 0.999), 1.000_000_000_000_111_3),
@@ -2373,11 +2380,12 @@ fn test_hyppfq_asymptotic_double_double() {
     let (a, b) = ([2.0_f64.powi(-60), 0.125, 0.25], [-79.5, -144.25, -239.5]);
     assert_eq!(hyppfq(a, b, -1732.0), None);
     // (and here they grow from the fourth one on, long before n = |z|)
+    // Fixed-point series, Arb references.
     let (a, b) = ([2.0_f64.powi(-70), -19.75, -29.625], [1.0, -219.75, -229.625]);
-    assert_eq!(hyppfq(a, b, -100.0), None);
+    xsref::assert_close(hyppfq(a, b, -100.0).unwrap(), 1.0, 0.0, (a, b));
     // (the parameters of the series are positive from n = 2^60 on)
     let (a, b) = ([0.5, 2.0_f64.powi(60)], [2.0_f64.powi(54), 1.25]);
-    assert_eq!(hyppfq(a, b, -1.75), None);
+    xsref::assert_close(hyppfq(a, b, -1.75).unwrap(), 0.069_970_798_907_626_03, 0.0, (a, b));
 }
 
 #[test]
