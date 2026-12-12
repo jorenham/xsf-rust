@@ -16,7 +16,8 @@ use crate::ext::{
     legendre_series, ln_abs_gamma_ratio_dd, ln_dd,
 };
 use crate::utils::{
-    EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, is_neg_int, is_nonpos_int, neg_one_pow, pow2,
+    DENORM_MIN, EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, is_neg_int, is_nonpos_int, neg_one_pow,
+    pow2,
 };
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
@@ -1043,7 +1044,16 @@ trait Jacobi: sealed::OrthoPolyArg {
         let exact_lam = self.as_f64().is_none() || two_sum(a + b, 1.0).1 == 0.0;
         // Unlike in xsf, use the symmetric recurrence only for finite parameters.
         let sym = a == b && a.is_finite() && !(tried && a == 0.0) && exact_lam;
-        let p = self.hyp2f1_sh(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym) * d;
+        let g = self.hyp2f1_sh(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym);
+        // Unlike in xsf, combine the scales if a factor overflows or one subnormal ulp of the
+        // 2F1 exceeds its relative error threshold.
+        if let Some(x) = self.as_f64()
+            && (!d.is_finite() || !g.is_finite() || g.norm() < DENORM_MIN / HYP2F1_ETHRESH)
+            && let Some(y) = jacobi_scaled_retry(n, a, b, x, 0.0)
+        {
+            return Self::from(y);
+        }
+        let p = g * d;
         // Unlike in xsf, retry a non-finite result by reflection (DLMF Table 18.6.1) when c = α + 1
         // is near a pole, unless c = β + 1 is too.
         if !p.is_finite()
@@ -1912,17 +1922,32 @@ fn eval_jacobi_l_dd<const NORMAL: bool>(n: i32, alpha: f64, beta: f64, x: f64, l
     f64::from(p * binom)
 }
 
+/// Integer degrees on the left exterior where the terminating 2F1 can cancel.
+fn jacobi_recurrence_region(n: f64, a: f64, b: f64, x: f64) -> bool {
+    x < -1.0
+        && a < -1.0
+        && n.fract() == 0.0
+        && (1.0..=MAX_RECURRENCE_DEGREE).contains(&n)
+        && (-n..0.0).contains(&(n + a + b + 1.0))
+}
+
+/// Recover a normal result from the scaled product of DLMF 18.5.7.
+fn jacobi_scaled_retry(n: f64, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
+    if a < -n && jacobi_recurrence_region(n, a, b, x) {
+        let (y, _) = jacobi_near_int_alpha(n, a, b, ((Dd::ONE - x) - lo) * 0.5)?;
+        y.is_normal().then_some(y)
+    } else {
+        None
+    }
+}
+
 /// `P_n^(α, β)(x + lo)` by the recurrence of `eval_jacobi_l_real`, if its double-double repeat
 /// agrees, for an integer `n`, `x < -1`, `α < -1` and `-n <= n + α + β + 1 < 0`, where the 2F1
 /// in (1 - x)/2 > 1 can cancel
 fn try_jacobi_recurrence(n: f64, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
     let k = n as i32;
-    let p_dd = (x < -1.0
-        && a < -1.0
-        && n.fract() == 0.0
-        && (1.0..=MAX_RECURRENCE_DEGREE).contains(&n)
-        && (-n..0.0).contains(&(n + a + b + 1.0)))
-    .then(|| eval_jacobi_l_dd::<false>(k, a, b, x, lo))?;
+    let p_dd =
+        jacobi_recurrence_region(n, a, b, x).then(|| eval_jacobi_l_dd::<false>(k, a, b, x, lo))?;
     if p_dd.is_finite() {
         agrees_with_dd(eval_jacobi_l::<_, false>(k, a, b, x, lo), p_dd).then_some(p_dd)
     } else {
@@ -2053,7 +2078,8 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     // Unlike in xsf, where `p_dd` is nonfinite, that zero can be an underflow, so use the 2F1
     // for x >= -1 (below, it can cancel, see `try_jacobi_recurrence`).
     if p == 0.0 && (p_dd.is_finite() || x < -1.0) && !agrees_with_dd(f, p_dd) {
-        return p;
+        // Unlike in xsf, check for underflow of the normalized recurrence before keeping a zero.
+        return jacobi_scaled_retry(f64::from(n), alpha, beta, x, lo).unwrap_or(p);
     }
     [f, p_dd, p]
         .into_iter()
