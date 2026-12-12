@@ -1954,14 +1954,22 @@ fn jacobi_coefficient<T: Real>(n: f64, a: f64, b: f64, x: f64, lo: f64) -> Optio
 }
 
 /// Recover a normal value at `x + lo` from the scaled product of DLMF 18.5.7 or its binomial sum.
-fn jacobi_scaled_retry(n: f64, a: f64, b: f64, x: f64, lo: f64, failed: bool) -> Option<f64> {
+fn jacobi_scaled_retry(
+    n: f64,
+    a: f64,
+    b: f64,
+    x: f64,
+    lo: f64,
+    coefficient_retry: bool,
+) -> Option<f64> {
     if !(a < -n && jacobi_recurrence_region(n, a, b, x)) {
         None
     } else if let Some((y, _)) = jacobi_near_int_alpha(n, a, b, ((Dd::ONE - x) - lo) * 0.5) {
         y.is_normal().then_some(y)
-    } else if failed && (n + b + 1.0) * (x + 1.0) + (n + a + 1.0) * (x - 1.0) >= 0.0 {
+    } else if coefficient_retry && (n + b + 1.0) * (x + 1.0) + (n + a + 1.0) * (x - 1.0) >= 0.0 {
         // Unlike in xsf, retry a nonfinite factor or recurrence zero by coefficient recurrence.
-        // For k <= 2n + a + b + 1, p <= 0 and q >= 0 so the alternating coefficients add in phase.
+        // In exact arithmetic, for k <= 2n + a + b + 1, p <= 0 and q >= 0 so the alternating
+        // coefficients add in phase.
         let p = jacobi_coefficient::<f64>(n, a, b, x, lo)?;
         let v = jacobi_coefficient::<Dd>(n, a, b, x, lo)?;
         ((p - v).abs() < HYP2F1_ETHRESH * v.abs()).then_some(v)
