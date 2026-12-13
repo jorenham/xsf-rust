@@ -4010,6 +4010,20 @@ fn test_hyp2f1_f64_c_minus_a_minus_b_le_minus_1() {
 }
 
 #[test]
+fn test_hyp2f1_f64_series_cancellation() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        5e-14,
+        &[
+            ((-9.4, 9.5, 7.7, 0.82), [2.454_606_808_699_79e-6; 2]),
+            ((-8.2, -9.6, -9.9, 0.88), [-0.000_314_486_984_891_118_8; 2]),
+            ((-7.82, -7.83, 7.92, -0.994), [-0.001_586_452_336_881_853_5; 2]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_f64_recurrence_in_a() {
     // Amplified seed errors for negative c (Arb).
     xsref::assert_cases(
