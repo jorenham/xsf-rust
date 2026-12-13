@@ -235,7 +235,7 @@ def performance(src: Source, errors: dict[str, list[Row]]) -> dict[str, list[Row
                 if key not in peaks:
                     raise ValueError(f"{src.path}:{line}: no accuracy row for {key}")
                 if (peak := peaks[key]) is None or peak >= BAD:
-                    ratio += "†"
+                    ratio = "†" + ratio
                 else:
                     value = float(ratio.lstrip("⚡❗")[:-1])
             if time == "—":

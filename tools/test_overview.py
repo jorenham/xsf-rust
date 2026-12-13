@@ -129,7 +129,7 @@ def test_excluded_ratio(tmp_path: Path, peak: float | None) -> None:
     ]
     times = o.performance(o.Source(fixture(tmp_path, text)), {"f": errors})["f"]
     assert list(o.metrics(errors, times))[-1][1] == "⚡0.01x"
-    assert [row.cells[4] for row in times] == ["⚡0.0100x", "❗4.00x†", "—"]
+    assert [row.cells[4] for row in times] == ["⚡0.0100x", "†❗4.00x", "—"]
 
 
 def test_unmatched_ratio(tmp_path: Path) -> None:
