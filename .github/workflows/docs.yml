@@ -24,7 +24,7 @@ jobs:
         with:
           toolchain: nightly # like docs.rs
 
-      - run: cargo doc --no-deps --all-features
+      - run: cargo doc --no-deps --all-features -Zrustdoc-map
         env:
           RUSTDOCFLAGS: --html-in-header katex.html
 

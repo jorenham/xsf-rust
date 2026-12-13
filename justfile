@@ -62,4 +62,4 @@ lint-py:
     uv run pyrefly check
 
 doc *args:
-    RUSTDOCFLAGS="--html-in-header katex.html" cargo +nightly doc --all-features --no-deps {{ args }}
+    RUSTDOCFLAGS="--html-in-header katex.html" cargo +nightly doc --all-features --no-deps -Zrustdoc-map {{ args }}
