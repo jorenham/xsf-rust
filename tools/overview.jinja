@@ -21,7 +21,7 @@
 {% endmacro %}
 {% set accuracy = "Output|Domain|N|Rust peak|Rust gmean|Reference|Ref peak|Ref gmean|Same" %}
 {% set timing = "Spec|Domain|Inputs|Rust (ns)|Reference|Ref (ns)|Ratio|±" %}
-{% set labels = ["Rust peak", "Rust gmean", "Ref peak", "Ref gmean", "Time ratio"] %}
+{% set labels = ["Rust gmean", "Rust failures", "Ref gmean", "Ref failures", "Time ratio"] %}
 <!DOCTYPE html>
 <html lang="en">
   <head>
@@ -221,16 +221,18 @@
     </nav>
     <h1>Function overview</h1>
     <p>
-      Errors follow the <a href="{{ reports }}/accuracy.md">accuracy report</a>. Peak is the largest
-      error across domains. ↓n counts severe subnormal misses across all domains. Gmean combines
-      domain geometric means with equal weight. Same is the share of bit-identical results. Time
-      ratio is the geometric mean of xsf-rust time divided by reference time. The reference is xsf,
-      SciPy or NumPy. Blanks indicate missing data.
+      Errors follow the <a href="{{ reports }}/accuracy.md">accuracy report</a>. Gmean combines
+      domain geometric means with equal weight. The failures columns show totals across domains for
+      infinite errors ∞ (k) and severe subnormal misses ↓n. Zero counts are omitted. Same is the
+      share of bit-identical results.
     </p>
     <p>
-      ❗ Error ≥ {{ bad }} or time ≥ {{ slow }}x · ⚡ Time ≤ {{ fast }}x · ∞ (k) counts infinite
-      errors across all domains. ∅ excludes a ratio from the mean when the reference peak is missing
-      or ≥ {{ bad }}.
+      Time ratio is the geometric mean of xsf-rust time divided by reference time. The reference is
+      xsf, SciPy or NumPy. ∅ excludes a domain’s ratio from the mean when its reference peak is
+      missing or ≥ {{ bad }}. Blank means and ratios indicate missing data.
+    </p>
+    <p>
+      ❗ Error ≥ {{ bad }} or time ≥ {{ slow }}x · ⚡ Time ≤ {{ fast }}x
     </p>
     {% for title, (url, commit, tools) in versions.items() %}
       <small>{{ title }} · xsf <a href="{{ url }}">{{ commit }}</a> · {{ tools }}</small>

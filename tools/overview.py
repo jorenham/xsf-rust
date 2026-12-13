@@ -155,10 +155,6 @@ def counts(errors: list[str], pattern: str) -> tuple[int, int]:
     return count(errors[0]), count(errors[2])
 
 
-def with_count(text: str, n: int) -> str:
-    return spaced(f"{text} ↓{n}" if n else text)
-
-
 def spaced(text: str) -> str:
     """Separate the leading marks of `text` from the rest by a no-break space."""
     rest = text.lstrip("∅❗⚡")
@@ -224,7 +220,7 @@ def accuracy(src: Source) -> dict[str, list[Row]]:
             if set(marks) - symbols or (ref != "—" and ref not in refs):
                 raise ValueError(f"{src.path}:{line}: inconsistent footnotes")
             label = name + suffix + precision
-            values = [error_value(cell) for cell in errors]
+            values = [error_value(errors[i]) for i in (1, 3, 2)]  # gmeans, ref peak
             cells = [n, *errors[:2], ref, *errors[2:], same]
             misses = counts(errors, r"↓(\d+)")
             infinite = counts(errors, r"∞\s\((\d+)\)")
@@ -277,30 +273,29 @@ def performance(src: Source, errors: dict[str, list[Row]]) -> dict[str, list[Row
     return result
 
 
-def aggregate(rows: list[Row], index: int, *, peak: bool = False) -> float | None:
+def aggregate(rows: list[Row], index: int) -> float | None:
     values = [v for r in rows if (v := r.values[index]) is not None]
     if not values:
         return None
-    if peak:
-        return max(values)
     return 0 if 0 in values else statistics.geometric_mean(values)
 
 
 def metrics(errors: list[Row], times: list[Row]) -> Iterator[tuple[str, str]]:
-    for i in range(4):
-        peak = i % 2 == 0
-        value = aggregate(errors, i, peak=peak)
-        n = sum(r.misses[i // 2] for r in errors) if peak else 0
+    for side in range(2):
+        value = aggregate(errors, side)
         if value is None:
             yield "", ""
-        elif math.isinf(value):
-            k = sum(r.infinite[i // 2] for r in errors)
-            yield "Infinity", with_count(f"❗∞ ({k})", n)
         else:
-            yield (
-                str(value),
-                with_count(("❗" if value >= BAD else "") + f"{value:.2g}", n),
-            )
+            mark = "❗" if value >= BAD else ""
+            yield str(value), spaced(f"{mark}{value:.2g}")
+
+        k = sum(r.infinite[side] for r in errors)
+        n = sum(r.misses[side] for r in errors)
+        infinite = f"❗∞ ({k})" if k else ""
+        misses = f"↓{n}" if n else ""
+        # Sort by k, then n: n / (n + 1) < 1 increases with n.
+        yield str(k + n / (n + 1)), spaced(f"{infinite} {misses}".strip())
+
     ratio = aggregate(times, 0)
     if ratio is None:
         yield "", ""
