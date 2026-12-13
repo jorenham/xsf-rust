@@ -915,16 +915,23 @@ fn loses_alpha_offset(n: f64, a: Dd, b: Dd, x: Option<f64>, lo: f64, monic: bool
     }
     let (top, err) = two_sum(n, a.hi);
     let (sum, rem) = two_sum(top, b.hi);
+    let (upper, tail) = two_sum(sum, 1.0);
+    let upper_err = err + rem + b.lo + tail;
+    let c = a.hi + 1.0;
+    let (c_minus_upper, low) = two_sum(c, -upper);
     // Competing poles of Γ(n + a + 1) and Γ(2n + p) can cancel the rounding error.
     // The upper parameter sum + 1 must also resolve its distance to termination.
-    let loses = |x: f64, e: f64| x <= -0.5 && e.abs() > HYP2F1_RECUR_TOL * (x - x.round()).abs();
-    loses(a.hi, err)
-        && !loses(top, err)
-        && !loses(sum, err + rem + b.lo)
+    // The first upper -n is exact and c + n is covered by the top check.
+    // Pfaff retains the low word of c - upper, but the Euler and connection formulas can drop it.
+    let loses = |x: f64, e: f64| x < 0.5 && e.abs() > HYP2F1_RECUR_TOL * (x - x.round()).abs();
+    loses(c, err)
+        && !loses(top + 1.0, err)
+        && !loses(upper, upper_err)
+        && !loses(c_minus_upper, upper_err.abs().max((low - upper_err).abs()))
         && (!monic || {
             let p = (a + b + 1.0).hi;
             let u = 2.0 * n + p - 1.0;
-            !loses(u, (Dd::new(2.0 * n) + p - 1.0 - u).hi)
+            !loses(u + 1.0, (Dd::new(2.0 * n) + p - 1.0 - u).hi)
         })
 }
 

@@ -601,6 +601,10 @@ fn test_jacobi_fractional_degree_near_negative_integer_alpha() {
     assert!(eval_jacobi(12.5, a, -10.5, (-1.0_f64).next_up()).abs() < 1e-100);
     // One step lower in beta the parameter doubles, making the correction worse than zero.
     assert_eq!(eval_jacobi(12.5, a, (-10.5_f64).next_down(), 2.0), 0.0);
+    // Rounding the upper parameter to one perturbs c - upper away from its exact value -3.
+    assert!(eval_jacobi(12.5, a, -9.5, (-1.0_f64).next_up()).abs() < 1e-100);
+    // Here c - upper rounds back to -9, but Pfaff retains the spurious offset (Arb -1.72e-55).
+    assert_eq!(eval_jacobi(12.5, a, -3.5, (-1.0_f64).next_up()), 0.0);
 }
 
 #[test]
