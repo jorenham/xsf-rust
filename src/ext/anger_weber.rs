@@ -43,7 +43,7 @@ pub fn anger_j(v: f64, x: f64) -> f64 {
             let d = v - m;
             let f = |t: f64| 2.0 * (0.5 * d * t).sin() * ((m + 0.5 * d) * t - x * t.sin()).sin();
             bessel_j(m, x) - direct_quad(-v, x, 2.0 * (0.5 * PI * d.abs()).sin(), f)
-        } else if x <= 1.0 || (v < 0.0 && -v > SERIES_RATIO * x) {
+        } else if x <= 1.0 || (v < 0.0 && -v / x > SERIES_RATIO) {
             // DLMF 11.10.8 Maclaurin series.
             let u = 0.5 * v.abs();
             cospi(0.5 * v) * series_sum(u, x, 1.0) + sinpi(0.5 * v) * series_sum(u, x, 1.5)
@@ -84,7 +84,7 @@ pub fn weber_e(v: f64, x: f64) -> f64 {
         let val = if in_wedge(av, x, 1.0, || if v < 0.0 { cospi(v).abs() } else { 1.0 }) {
             // DLMF 11.10.2 direct integral where Bessel and series both cancel.
             direct_quad(av, x, 1.0, |t| (v * t - x * t.sin()).sin())
-        } else if x <= 1.0 || av > SERIES_RATIO * x {
+        } else if x <= 1.0 || av / x > SERIES_RATIO {
             // DLMF 11.10.9 Maclaurin series.
             let u = 0.5 * av;
             sinpi(0.5 * v) * series_sum(u, x, 1.0) - cospi(0.5 * v) * series_sum(u, x, 1.5)
@@ -108,8 +108,8 @@ fn nonfinite(v: f64, x: f64) -> f64 {
 }
 
 /// True in the turning-point wedge where both DLMF 11.10.15/16 and the Maclaurin series cancel
-/// worse than the direct integral's phase-rounding error; `scale` multiplies the direct integrand
-/// and `peak_scale()` the cancelling `A_{-|v|}` term.
+/// worse than the direct integral's phase-rounding error; `scale` estimates the direct integrand's
+/// amplitude and `peak_scale()` the magnitude of the coefficient of `A_{-|v|}`.
 fn in_wedge(av: f64, x: f64, scale: f64, peak_scale: impl FnOnce() -> f64) -> bool {
     av > x && x > 1.0 && {
         let r = av / x;
