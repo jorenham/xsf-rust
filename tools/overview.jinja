@@ -1,7 +1,7 @@
 {% set notes = {
   "bad": "Error ≥ %s or time ratio ≥ %s×" % (bad, slow),
   "fast": "Time ratio ≤ %s×" % fast,
-  "none": "no reference",
+  "none": "not compared",
 } %}
 {% macro marked(mark) %}{% if mark %} class="{{ mark }}" title="{{ notes[mark] }}"{% endif %}{% endmacro %}
 {% macro bolded(text, bold) %}{% if bold %}<b>{{ styled(text) }}</b>{% else %}{{ styled(text) }}{% endif %}{% endmacro %}
@@ -192,14 +192,14 @@
       text-align: right;
       white-space: nowrap;
     }
-    #overview td[data-label$="failures"], td[colspan] td:nth-child(n+3) {
+    #overview td[data-label$="failures"], .domains td:nth-child(n+3) {
       white-space: pre;
     }
     #overview > thead th, #overview > tbody > tr > td {
       text-align: right;
       white-space: nowrap;
     }
-    #overview .text, #overview td[colspan] {
+    #overview .text, #overview .domains {
       text-align: left;
       white-space: normal;
     }
@@ -258,10 +258,10 @@
     [aria-expanded="true"]::after {
       content: "▾";
     }
-    td[colspan] {
+    .domains {
       padding: 0 0.75rem 1rem 2.25rem;
     }
-    td[colspan] table {
+    .domains table {
       display: block;
       overflow-x: auto;
       margin-top: 0.75rem;
@@ -272,7 +272,7 @@
       font-weight: 600;
       text-align: left;
     }
-    td[colspan] td, td[colspan] th {
+    .domains td, .domains th {
       padding: 0.25rem 0.75rem;
       border-bottom: 1px solid var(--line);
     }
@@ -349,7 +349,9 @@
         <dt>∅</dt>
         <dd>Ratio excluded from the mean: reference peak missing or ≥ {{ bad }}</dd>
         <dt><span class="tag">xsf-rust only</span></dt>
-        <dd>No comparison; its reference columns show <span{{ marked("none") }}>—</span></dd>
+        <dd>No reference to compare with</dd>
+        <dt{{ marked("none") }}>—</dt>
+        <dd>{{ notes.none|capitalize }}</dd>
         <dt>Blank</dt>
         <dd>Missing data or zero count</dd>
       </dl>
@@ -392,8 +394,9 @@
               <a href="{{ docs }}/fn.{{ name }}.html">{{ name }}</a>
               <small>{{ summary }}</small>
             </td>
+            {% set split = labels.index("Ref gmean") %}
             {% for value, text, bold, mark in metrics(acc, perf) %}
-              {% if labels[loop.index0] == "Ref gmean" %}
+              {% if loop.index0 == split %}
                 {% if references[name] %}
                   <td class="text" data-label="Reference">
                     {% for url, label in references[name] %}
@@ -402,17 +405,21 @@
                     {% endfor %}
                   </td>
                 {% else %}
-                  <td class="text" data-sort="" data-label="Reference"><span class="tag">xsf-rust only</span></td>
+                  <td class="text" colspan="{{ labels|length - split + 1 }}" data-sort="" data-label="Reference">
+                    <span class="tag">xsf-rust only</span>
+                  </td>
                 {% endif %}
               {% endif %}
-              <td data-sort="{{ value }}" data-label="{{ labels[loop.index0] }}"{{ marked(mark) }}>
-                {{- bolded(text, bold) -}}
-              </td>
+              {% if references[name] or loop.index0 < split %}
+                <td data-sort="{{ value }}" data-label="{{ labels[loop.index0] }}"{{ marked(mark) }}>
+                  {{- bolded(text, bold) -}}
+                </td>
+              {% endif %}
             {% endfor %}
           </tr>
           {% if acc or perf %}
             <tr hidden>
-              <td colspan="{{ labels|length + 2 }}">
+              <td class="domains" colspan="{{ labels|length + 2 }}">
                 {{ details("Accuracy", accuracy, acc) }}
                 {{ details("Time per call", timing, perf) }}
               </td>
@@ -481,7 +488,7 @@
         head.setAttribute("aria-sort", desc ? "descending" : "ascending")
         function key(body) {
           const cell = body.rows[0].cells[i]
-          return cell.dataset.sort ?? cell.textContent.trim()
+          return cell ? cell.dataset.sort ?? cell.textContent.trim() : ""
         }
         rows.sort((a, b) => {
           const x = key(a), y = key(b)

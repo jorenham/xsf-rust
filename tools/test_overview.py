@@ -315,10 +315,10 @@ def test_render() -> None:
         bad="1e-06",
         fast=o.FAST,
         slow=o.SLOW,
-        public=[("f", "<i>"), ("g", "")],
-        references={"f": [("u", "a"), ("", "xsf::f")], "g": []},
-        errors={"f": [row], "g": []},
-        times={"f": [], "g": []},
+        public=[("f", "<i>"), ("g", ""), ("h", "")],
+        references={"f": [("u", "a"), ("", "xsf::f")], "g": [], "h": [("v", "h")]},
+        errors={"f": [row], "g": [], "h": []},
+        times={"f": [], "g": [], "h": []},
         metrics=o.metrics,
         styled=o.styled,
     )
@@ -330,11 +330,10 @@ def test_render() -> None:
     assert '<dt class="bad" title="Error ≥ 1e-06 or time ratio ≥ 2×">' in page
     assert '<tbody id="f">' in page
     assert '<a href="u">a</a>, <span class="none">xsf::f</span>' in page
+    g = page[page.index('<tbody id="g">') : page.index('<tbody id="h">')]
+    assert '<td class="text" colspan="4" data-sort="" data-label="Reference">' in g
+    assert 'data-label="Ref gmean"' not in g
     assert (
-        '<td class="text" data-sort="" data-label="Reference"><span class="tag">xsf-rust only</span></td>'
-        in page
-    )
-    assert (
-        '<td data-sort="" data-label="Time ratio" class="none" title="no reference">'
+        '<td data-sort="" data-label="Time ratio" class="none" title="not compared">'
         "—</td>"
     ) in page
