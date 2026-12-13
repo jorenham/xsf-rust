@@ -8470,7 +8470,14 @@ for f in ["sph_harm_y", "sph_harm_y_all"]:
         complex=True,
         note=legendre_note(f),
     )
-add("pmv", "m v x", r_pmv, D(Int(0, 10), U(-50, 50), U(-1, 1), n=5000), note="zeros_c")
+add(
+    "pmv",
+    "m v x",
+    r_pmv,
+    D(Int(0, 10), U(-50, 50), U(-1, 1), n=5000),
+    D(Int(-12, -1), U(171, 10000), U(-1, 1), n=5000),
+    note="zeros_c",
+)
 for i, r in enumerate([r_legendre_q, r_legendre_qp]):
     add(
         f"legendre_q_all.{i}",

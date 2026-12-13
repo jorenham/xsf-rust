@@ -4,7 +4,7 @@
 use core::f64::consts::PI;
 
 use super::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, gamma2, psi_spec, specfun_convinf};
-use crate::ext::{exp_rounded, ln_dd, ln_gamma};
+use crate::ext::{HYP2F1_RECUR_TOL, exp_rounded, hyp2f1_recur, ln_dd, ln_gamma};
 use crate::utils::{EPSILON_SQ, MIN_SUBNORMAL_EXP, neg_one_pow};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod};
 use crate::xsf::tools::int_x86;
@@ -124,9 +124,35 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     {
         return value;
     }
+    let order = f64::from(mx);
+    // Unlike in xsf, evaluate the negative order directly when Γ(v + |m| + 1) overflows
+    // (170! is the largest finite factorial).
+    let sum = vx + order;
+    if m < 0 && nv >= 0 && x.abs() <= 1.0 && sum > 170.0 && gamma2(sum + 1.0).is_infinite() {
+        if v0 == 0.0 {
+            return crate::assoc_legendre_p(nv, m, x);
+        }
+        if x == 1.0 {
+            return 0.0;
+        }
+        // DLMF 14.3.1. Keep the power and factorial in the scale of the hypergeometric sum.
+        let ratio = (Dd::ONE - x) / (Dd::ONE + x);
+        // Pfaff (DLMF 15.8.1) avoids relative error up to ε/(1+x) in 1 - (1-x)/2 near -1.
+        // Use the same rounded ratio in the transformed power and the sum.
+        let (b, z, shift) = if x < LPMV0_NEAR_X {
+            (Dd::new(order) - vx, -ratio.hi, ln_dd(Dd::ONE + ratio.hi) * vx)
+        } else {
+            (Dd::ONE + vx, 0.5 * (1.0 - x), Dd::ZERO)
+        };
+        let power = ln_dd(ratio) * (0.5 * order);
+        let factorial = ln_gamma(order + 1.0).expect("positive integer").0;
+        return hyp2f1_recur(-vx, b, order + 1.0, z)
+            .map(|y| y.mul_exp(power - factorial - shift).to_f64())
+            .filter(|&(_, err)| err <= HYP2F1_RECUR_TOL)
+            .map_or(f64::NAN, |(value, _)| value);
+    }
     // Unlike in xsf, factor the first quadratic and cubic above the diagonal
     // from the Ferrers Rodrigues formula (DLMF 14.7.10).
-    let order = f64::from(mx);
     let excess = vx - order;
     let cubic = excess == 3.0 && !linear_seed;
     if (excess == 2.0 || cubic) && (0..MIN_SCALED_ORDER).contains(&m) && x.abs() < 1.0 {
