@@ -1699,7 +1699,8 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
         // heavy as `|t|^-df`
         let x_max = f64::MAX.asinh();
         let x0 = (nc + crate::ndtri(p)).asinh();
-        // Use cumtnc away from the root if the first unit step stays on nc's side of zero.
+        // Unlike in SciPy, use cumtnc away from the root if the first unit step stays on nc's
+        // side of zero.
         // Check the sign again as the bracket expands. Require a nonzero Poisson mode and
         // λ/256 <= 1/4 as in nct_series. Limit cancellation in 1 - ccum to a quarter of
         // the bits at the root and amplification by df or 1/df to half the bits.
@@ -1711,7 +1712,7 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
             let t = x.sinh();
             if coarse && t * nc > 0.0 {
                 let residual = cumtnc(t, df, nc) - p;
-                // Recompute with the accurate CDF for the last half of the bits.
+                // Recompute with the accurate CDF when the absolute residual is small.
                 if residual.abs() > SQRT_EPSILON {
                     return residual;
                 }

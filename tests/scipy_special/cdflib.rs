@@ -984,7 +984,8 @@ fn test_nctdtrit() {
     // Heavy-tail quantiles rounded from Arb enclosures of the roots.
     xsref::assert_cases(nctdtrit, 0.0, &[((0.0625, -4.0, 0.375), -5_893_917.397_223_783)]);
     xsref::assert_cases(nctdtrit, 0.0, &[((0.01563, 4.0, 0.3), 3_691_210_256.474_251_3)]);
-    // Arb roots for both signs of nc, including the coarse search boundary at p = 2^-13.
+    // Arb roots on the coarse search path: a positive trial, a reflected upper tail, and the
+    // inclusive boundary p = 2^-13 for negative nc.
     xsref::assert_cases(
         nctdtrit,
         1e-15,
