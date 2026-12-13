@@ -11,6 +11,7 @@ where SciPy has the same function, with the same definition and argument convent
 | `perm`                       | 0 for `k > n`, not the falling factorial     |
 """
 
+import math
 import warnings
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
@@ -21,6 +22,16 @@ import numpy as np
 import scipy
 import scipy.special as sp
 import scipy.stats as st
+import specs
+from scipy._lib._array_api import array_namespace
+from scipy.stats._hypotests import (
+    _pval_cvm_2samp_asymptotic,  # pyrefly: ignore [missing-module-attribute]
+    _pval_cvm_2samp_exact,  # pyrefly: ignore [missing-module-attribute]
+)
+from scipy.stats._mannwhitneyu import _MWU  # pyrefly: ignore [missing-module-attribute]
+from scipy.stats._morestats import _ABW  # pyrefly: ignore [missing-module-attribute]
+from scipy.stats._mstats_basic import _kendall_p_exact  # pyrefly: ignore [missing-module-attribute]
+from scipy.stats._stats_py import _ks_2samp_prob  # pyrefly: ignore [missing-module-attribute]
 
 type Args = tuple[float, ...]
 type Values = Sequence[object] | np.ndarray
@@ -69,16 +80,21 @@ class ColumnCall:
     f: Callable[..., np.ndarray]
     ints: Sequence[int]
     f32: bool = False
+    pairs: Sequence[int] = ()
 
     def __call__(self, args: list[Args]) -> np.ndarray:
-        return self.f(*columns(args, self.ints, f32=self.f32))
+        return self.f(*columns(args, self.ints, self.pairs, f32=self.f32))
 
 
 def cols(
-    f: Callable[..., np.ndarray], ints: Sequence[int] = (), *, f32: bool = False
+    f: Callable[..., np.ndarray],
+    ints: Sequence[int] = (),
+    *,
+    f32: bool = False,
+    pairs: Sequence[int] = (),
 ) -> ColumnCall:
     """`f` of the argument columns, with those at `ints` as integers."""
-    return ColumnCall(f, ints, f32)
+    return ColumnCall(f, ints, f32, pairs)
 
 
 def each(f: Callable[..., object]) -> Callable[[list[Args]], Values]:
@@ -107,7 +123,6 @@ def multivariate_cdf(
     ar1: bool = False,
 ) -> np.ndarray:
     """Centered normal or Student t vectors on the equicorrelated and AR(1) box domains."""
-    rng = np.random.default_rng(0)
     p = np.empty(len(n))
     for i, (d, x, r) in enumerate(zip(n, h, rho, strict=True)):
         lower = None
@@ -123,12 +138,159 @@ def multivariate_cdf(
             np.fill_diagonal(cov, 1.0)
             upper = np.full(d, x)
         if df is None:
-            p[i] = st.multivariate_normal.cdf(upper, cov=cov, rng=rng)
+            p[i] = st.multivariate_normal.cdf(upper, cov=cov, rng=0)
         else:
             p[i] = st.multivariate_t.cdf(
-                upper, shape=cov, df=df[i], lower_limit=lower, random_state=rng
+                upper, shape=cov, df=df[i], lower_limit=lower, random_state=0
             )
     return p
+
+
+def kolmogn2(
+    m: np.ndarray, n: np.ndarray, x: np.ndarray, *, sf: bool = False
+) -> np.ndarray:
+    # SciPy's inclusive tail at the next lattice point gives the strict SF.
+    # Let ks_2samp handle failed exact calculations rather than using a rejected probability.
+    inside = x < 1
+    d = [
+        (specs.rounded_lattice_floor(t, int(lcm)) + 1) / lcm
+        for t, lcm in zip(x[inside], np.lcm(m[inside], n[inside]), strict=True)
+    ]
+    upper = np.zeros_like(x)
+    upper[inside] = _ks_2samp_prob(d, m[inside], n[inside], "exact", None, "two-sided")
+    return upper if sf else 1 - upper
+
+
+def kendalltau(n: np.ndarray, d: np.ndarray, *, upper: bool = False) -> np.ndarray:
+    def tail(n: int, d: float) -> float:
+        degree = n * (n - 1) // 2
+        k = degree - math.ceil(d) if upper else math.floor(d)
+        if k < 0:
+            return 0.0
+        if k >= degree:
+            return 1.0
+        return float(_kendall_p_exact(n, degree - k, "greater"))
+
+    return np.fromiter(
+        (tail(int(a), k) for a, k in zip(n, d, strict=True)), dtype=float, count=len(d)
+    )
+
+
+def kendalltau_normal(n: np.ndarray, d: np.ndarray, *, upper: bool) -> np.ndarray:
+    # SciPy's tie-free asymptotic p-value, in discordant-pair units.
+    degree = n * (n - 1) // 2
+    k = degree - np.ceil(d) if upper else np.floor(d)
+    sigma = np.sqrt(n * (n - 1) * (2 * n + 5) / 72)
+    return np.where(
+        k < 0, 0.0, np.where(k >= degree, 1.0, sp.ndtr((k - degree / 2) / sigma))
+    )
+
+
+def ansari(
+    m: np.ndarray, n: np.ndarray, w: np.ndarray, *, upper: bool = False
+) -> np.ndarray:
+    def exact(a: np.ndarray, b: np.ndarray, k: np.ndarray) -> np.ndarray:
+        # Build a fresh distribution for each input, as in the Rust calls.
+        tail = _ABW.sf if upper else _ABW.cdf
+        return np.fromiter(
+            (
+                tail(_ABW(), int(x) + upper, i, j)
+                for i, j, x in zip(a, b, k, strict=True)
+            ),
+            dtype=float,
+            count=len(k),
+        )
+
+    k = np.floor(w)
+    lo, hi = specs.ansari_support(m, n)
+    below = k < lo
+    inside = ~(below | (k >= hi))
+    p = np.where(below, float(upper), float(not upper))
+    small = (m < 55) & (n < 55)
+    mask = inside & small
+    if np.any(mask):
+        p[mask] = exact(m[mask], n[mask], k[mask])
+    mask = inside & ~small
+    if not np.any(mask):
+        return p
+
+    # SciPy's untied asymptotic kernel, with the cutoff at the lattice midpoint.
+    m, n, k = m[mask], n[mask], k[mask]
+    total = m + n
+    s = total.astype(float)
+    odd = total % 2
+    mu = m * (s + 2.0 + odd / s) / 4.0
+    var = np.where(
+        odd,
+        (s + 1.0) * (1.0 + 3.0 / (s * s)),
+        (s + 2.0) * (s - 2.0) / (s - 1.0),
+    ) * (m.astype(float) * n / 48.0)
+    z = (k + 0.5 - mu) / np.sqrt(var)
+    p[mask] = sp.ndtr(-z if upper else z)
+    return p
+
+
+def cvm_2samp(
+    m: np.ndarray, n: np.ndarray, u: np.ndarray, *, sf: bool = False
+) -> np.ndarray:
+    if np.all((np.minimum(m, n) >= 64) | (np.maximum(m, n) > 200)):
+        # On the large-size and unbalanced domains SciPy's exact table exceeds the timing budget.
+        a, b = m.astype(float), n.astype(float)
+        p, s = a * b, a + b
+        t = (u / p - (4 * p - 1) / 6) / s
+        q = _pval_cvm_2samp_asymptotic(t, s, a, b, p, xp=array_namespace(t))
+    else:
+        # SciPy floors the transformed threshold. Pass the next U lattice point
+        # so the inclusive comparison implements a strict SF even in a gap.
+        g = np.gcd(m, n)
+        stride = np.where((m + n) // g % 2 == 0, 2 * g, g)
+        top = (m * n) ** 2
+        k = np.floor(u) + 1
+        k += (top - k) % stride
+        q = _pval_cvm_2samp_exact(k, m, n)
+    return q if sf else 1 - q
+
+
+def mannwhitneyu(
+    m: np.ndarray, n: np.ndarray, u: np.ndarray, *, upper: bool = False
+) -> np.ndarray:
+    # Each input builds its own distribution, as in the Rust calls.
+    return np.fromiter(
+        (
+            _MWU(a, b).sf(np.asarray(math.ceil(k) if upper else a * b - math.floor(k)))
+            for a, b, k in zip(m, n, u, strict=True)
+        ),
+        dtype=float,
+        count=len(u),
+    )
+
+
+# SciPy accepts real df, although scipy-stubs types it as int.
+def bivariate_t_cdf(h: float, k: float, r: float, nu: float) -> object:
+    return st.multivariate_t.cdf(  # pyrefly: ignore [no-matching-overload]
+        [h, k], shape=[[1, r], [r, 1]], df=nu, allow_singular=True, random_state=0
+    )
+
+
+def trivariate_t_cdf(
+    h: float, k: float, l: float, a: float, b: float, c: float, nu: float
+) -> object:
+    return st.multivariate_t.cdf(  # pyrefly: ignore [no-matching-overload]
+        [h, k, l],
+        shape=[[1, a, b], [a, 1, c], [b, c, 1]],
+        df=nu,
+        allow_singular=True,
+        random_state=0,
+    )
+
+
+def zeta(z: np.ndarray, q: np.ndarray) -> np.ndarray:
+    # SciPy's two-argument zeta returns NaN for nonreal z.
+    riemann = q == 1
+    result = np.empty_like(z)
+    result[riemann] = sp.zeta(z[riemann])
+    result[~riemann] = sp.zeta(z[~riemann], q[~riemann])
+    return result
 
 
 def roots(
@@ -171,6 +333,23 @@ FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
         for name, rule in ROOTS.items()
         for i in range(2)
     },
+    "ansari": (cols(ansari, (0, 1)), OWN),
+    "ansaric": (cols(partial(ansari, upper=True), (0, 1)), OWN),
+    "bivariate_t_cdf": (each(bivariate_t_cdf), OWN),
+    "trivariate_t_cdf": (each(trivariate_t_cdf), OWN),
+    "cdf_cvm_2samp": (cols(cvm_2samp, (0, 1)), OWN),
+    "sf_cvm_2samp": (cols(partial(cvm_2samp, sf=True), (0, 1)), OWN),
+    "hyp0f0": (cols(np.exp), NUMPY),
+    "hyp0f0#c": (cols(np.exp, pairs=(0,)), NUMPY),
+    "kendalltau": (cols(kendalltau, (0,)), OWN),
+    "kendalltauc": (cols(partial(kendalltau, upper=True), (0,)), OWN),
+    "kendalltau#normal": (cols(partial(kendalltau_normal, upper=False), (0,)), OWN),
+    "kendalltauc#normal": (cols(partial(kendalltau_normal, upper=True), (0,)), OWN),
+    "kolmogn2": (cols(kolmogn2, (0, 1)), OWN),
+    "kolmogn2c": (cols(partial(kolmogn2, sf=True), (0, 1)), OWN),
+    "mannwhitneyu": (cols(mannwhitneyu, (0, 1)), OWN),
+    "mannwhitneyuc": (cols(partial(mannwhitneyu, upper=True), (0, 1)), OWN),
+    "zeta#c": (cols(zeta, pairs=(0,)), XSF),
     "kolmogn1": (cols(lambda n, x: st.kstwo.cdf(x, n), ints=(0,)), OWN),
     "kolmogn1c": (cols(lambda n, x: st.kstwo.sf(x, n), ints=(0,)), OWN),
     "ellip_harm": (cols(sp.ellip_harm, ints=(2, 3)), OWN),
@@ -245,11 +424,15 @@ FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
 }
 
 
-def evaluate(name: str, args: list[Args]) -> list[complex]:
+def adapter(name: str, note: str) -> Callable[[list[Args]], Values]:
+    return FUNCS[f"{name}#normal" if note == "kt_arb" else name][0]
+
+
+def evaluate(name: str, args: list[Args], note: str = "") -> list[complex]:
     """The SciPy (or NumPy) results of the spec `name` (a key of `FUNCS`)."""
     # like the other implementations, without warnings (e.g. of `quad` in `ellip_harm_2`)
     with np.errstate(all="ignore"), warnings.catch_warnings(action="ignore"):
-        ys = FUNCS[name][0](args)
+        ys = adapter(name, note)(args)
     return [
         complex(y) if isinstance(y, complex) else float(y)
         for y in np.asarray(ys).tolist()
