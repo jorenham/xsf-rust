@@ -16,8 +16,6 @@ const SERIES_RATIO: f64 = 1.345_556_939_983_632_4;
 /// where $\nu$ is the real order and $x$ is the real argument [^DLMF].
 ///
 /// - For integer order $\nu = n$, $\mathbf{J}_n(x) = J_n(x)$ ([`bessel_j`]).
-/// - NaN inputs return NaN.
-/// - For some large finite orders and arguments, the function returns NaN.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/11.10.E1>.
 ///
@@ -63,8 +61,6 @@ pub fn anger_j(v: f64, x: f64) -> f64 {
 /// where $\nu$ is the real order and $x$ is the real argument [^DLMF].
 ///
 /// - For order $\nu = 0$, $\mathbf{E}_0(x) = -H_0(x)$ ([`struve_h`](crate::struve_h)).
-/// - NaN inputs return NaN.
-/// - For some large finite orders and arguments, the function returns NaN.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/11.10.E2>.
 ///
