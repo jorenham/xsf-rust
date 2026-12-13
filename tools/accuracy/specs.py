@@ -8745,6 +8745,7 @@ def cpoly(
     dists: list[Dist],
     int_n: int = 50,
     cpp: bool = True,
+    extra: tuple[Domain, ...] = (),
 ) -> None:
     """`poly` for complex z, with an integer-valued and a real `f64` degree; `dists` ends with
     the distributions of Re z and Im z."""
@@ -8754,6 +8755,7 @@ def cpoly(
         ref,
         D(Int(0, int_n), *dists, n=5000),
         D(U(0, int_n), *dists, n=5000),
+        *extra,
         cpp=cpp,
         complex=True,
         note="zeros_c poly_c",
@@ -8762,7 +8764,11 @@ def cpoly(
 
 # Im z in +-1/2 the width of the real domain of Re z
 cpoly(
-    "eval_jacobi", "n alpha beta", c_jacobi, [U(-1, 10), U(-1, 10), U(-1, 1), U(-1, 1)]
+    "eval_jacobi",
+    "n alpha beta",
+    c_jacobi,
+    [U(-1, 10), U(-1, 10), U(-1, 1), U(-1, 1)],
+    extra=(D(U(1, 50), JACOBI_NONCLASSICAL, U(-0.9, 5), U(-1, 1), U(-1, 1), n=5000),),
 )
 cpoly(
     "eval_sh_jacobi",
