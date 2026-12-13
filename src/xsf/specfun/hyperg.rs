@@ -5226,6 +5226,16 @@ mod tests {
     }
 
     #[test]
+    fn test_hyp1f1_sum_overflow() {
+        // The terms of a negative-b trial overflow.
+        let grow = |t: f64, _| t * 1e300;
+        assert!(hyp1f1_sum::<_, true>(1.0, -0.5, 1e300, grow, 1.0, 0.0, None).is_none());
+        // The sum overflows before the factor `e^-1000` is applied in full.
+        let same = |t: f64, _| t;
+        assert!(hyp1f1_sum::<_, false>(1.0, 1.0, 1.0, same, f64::MAX, -1000.0, None).is_none());
+    }
+
+    #[test]
     fn test_chgm_large_x_asymptotic() {
         // Rounded Arb values, including a terminating expansion near overflow.
         for (a, b, x, expected) in [
@@ -5240,7 +5250,7 @@ mod tests {
     }
 
     #[test]
-    fn test_hyp1f1_neg_x_series_bits() {
+    fn test_hyp1f1_checked_series_bits() {
         let eps = f64::EPSILON;
         let tiny = f64::MIN_POSITIVE;
         for (a, b, x, bits) in [
