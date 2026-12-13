@@ -175,8 +175,9 @@ def counts(errors: list[str], pattern: str) -> tuple[int, int]:
 
 
 def styled(text: str) -> Markup:
-    """Escape `text`, then set e-notation exponents and time units apart."""
+    """Escape `text`, then set exponents, count symbols and time units apart."""
     html = re.sub(r"(\d)e([-+]?)(\d+)", exponent, str(escape(text)))
+    html = re.sub("([∞↓×])", r'<span class="sym">\1</span>', html)
     return Markup(
         re.sub(rf" ({'|'.join(UNITS)})$", r'&nbsp;<span class="unit">\1</span>', html)
     )
@@ -352,8 +353,10 @@ def metrics(
             yield str(value), scientific(value), bold, "bad" if value >= BAD else ""
 
         k, n = counts[side]
-        infinite = f"{k:,}∞" if k else ""
-        misses = f"{n:,}↓" if n else ""
+        # Where the other side has a nonzero count, show zero, if measured.
+        pad = value is not None
+        infinite = f"{k:,}∞" if k or pad and any(k for k, _ in counts) else ""
+        misses = f"{n:,}↓" if n or pad and any(n for _, n in counts) else ""
         text = f"{infinite}\n{misses}".strip()
         fewer = compared and keys[side] < keys[1 - side]
         yield str(keys[side]), text, fewer, ""
