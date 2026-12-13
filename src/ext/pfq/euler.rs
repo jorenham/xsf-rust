@@ -5,9 +5,13 @@ use core::mem::take;
 use num_bigint::{BigInt, BigUint};
 
 use super::{
-    Dd, Estimate, OrBetter, PFQ_DD_MAXITER, SeriesReal, ln_dd, pfq_settled, sort_descending,
+    Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_TOL, SeriesReal, ln_dd, pfq_settled,
+    sort_descending,
 };
 use crate::ext::{Scaled, fixed};
+
+// Limit the quadratic retry to 1 KiB of binary64 balls and eight column steps per term.
+const MAX_COLUMNS: usize = 8;
 
 // Cover up to 8 operations per bound update, with a factor of two for outward rounding.
 const PAD: f64 = 1.0 + 16.0 * f64::EPSILON;
@@ -32,7 +36,12 @@ impl<T: SeriesReal> Ball<T> {
 }
 
 #[cold]
-pub(super) fn estimate(a: &mut [f64], b: &mut [f64], z: f64) -> Option<Estimate> {
+pub(super) fn estimate(
+    a: &mut [f64],
+    b: &mut [f64],
+    z: f64,
+    prefix: &mut Option<usize>,
+) -> Option<Estimate> {
     // The padded geometric tail ratio is at least w * PAD.
     if !(1.0 / (1.0 - PAD)..=-0.5).contains(&z) || b.is_empty() || a.len() != b.len() + 1 {
         return None;
@@ -49,7 +58,8 @@ pub(super) fn estimate(a: &mut [f64], b: &mut [f64], z: f64) -> Option<Estimate>
     sort_descending(b);
     // The absolute majorant of the first two scaled terms is (1-z)^(-a1) times
     // 1+w(|a1|+|prod a/prod b|). It decreases with a1 since -ln(1-w) > w.
-    sum::<f64>(a, b, z, settled, limit).or_else(|| sum::<Dd>(a, b, z, settled, limit))
+    sum::<f64>(a, b, z, settled, limit, prefix)
+        .or_else(|| sum::<Dd>(a, b, z, settled, limit, prefix))
 }
 
 /// Retry the Euler prefix with a shared exact denominator.
@@ -151,6 +161,7 @@ fn sum<T: SeriesReal + Default>(
     z: f64,
     settled: f64,
     limit: usize,
+    prefix: &mut Option<usize>,
 ) -> Option<Estimate> {
     let (&a1, u) = a.split_first()?;
     let real = T::from_f64;
@@ -183,14 +194,71 @@ fn sum<T: SeriesReal + Default>(
             continue;
         }
         let (value, error) = euler.backward_sum(&history, tail);
-        let m = value.to_f64();
-        m.is_normal().then_some(())?;
-        let y = crate::ext::exp_rounded_times(-a1 * ln_dd(Dd::ONE - z), Dd::new(m));
-        // Allow one epsilon each for rounding the sum and applying the prefactor.
-        let y = Estimate::rounded(y, error / m.abs() + 2.0 * f64::EPSILON);
-        return (y.is_accurate() && y.y.mul_add(y.err, y.y).is_finite()).then_some(y);
+        let (y, err) = scaled(a1, z, value.to_f64(), error)?;
+        // Retry a rejected double-double bound with signed error columns.
+        // Save the prefix length until the other continuation methods have declined.
+        if T::EPSILON == Dd::EPSILON && err > PFQ_TOL && b.len() <= MAX_COLUMNS {
+            *prefix = Some(history.len());
+        }
+        return checked(y, err);
     }
     None
+}
+
+fn scaled(a1: f64, z: f64, m: f64, error: f64) -> Option<(f64, f64)> {
+    m.is_normal().then_some(())?;
+    let y = crate::ext::exp_rounded_times(-a1 * ln_dd(Dd::ONE - z), Dd::new(m));
+    // Allow one epsilon each for rounding the sum and applying the prefactor.
+    Some((y, error / m.abs() + 2.0 * f64::EPSILON))
+}
+
+fn checked(y: f64, err: f64) -> Option<Estimate> {
+    let y = Estimate::rounded(y, err);
+    (y.is_accurate() && y.y.mul_add(y.err, y.y).is_finite()).then_some(y)
+}
+
+/// Tighten the bound on the same prefix. Only the error depends on the forward magnitudes.
+#[cold]
+#[inline(never)]
+pub(super) fn columns(a: &[f64], b: &[f64], z: f64, n: usize) -> Option<Estimate> {
+    let (&a1, u) = a.split_first()?;
+    let q = b.len();
+    let w = Dd::new(-z) / (Dd::ONE - z);
+    let euler = Euler { a1, u, b, w };
+    let map = Euler {
+        a1,
+        u,
+        b,
+        w: f64::from(w),
+    };
+    let mut state = vec![Ball::default(); q];
+    let mut history = vec![0.0; n];
+    history[0] = euler.forward_step(0.0, &mut state, |_| {});
+    // For k > 0 the step is linear. Keep each incoming radius signed for two steps
+    // to capture cancellation between its direct contribution and its share of x.
+    for (i, block) in history[1..].chunks_mut(2).enumerate() {
+        let mut columns = [[Ball::default(); MAX_COLUMNS]; MAX_COLUMNS];
+        for (j, d) in state.iter_mut().enumerate() {
+            columns[j][j].0 = take(&mut d.1);
+        }
+        for (j, mag) in block.iter_mut().enumerate() {
+            let k = (2 * i + j + 1) as f64;
+            *mag = euler.forward_step(k, &mut state, |_| {});
+            for col in &mut columns[..q] {
+                *mag = (*mag + map.forward_step(k, &mut col[..q], |_| {})).next_up();
+            }
+        }
+        for col in &columns[..q] {
+            for (d, c) in state.iter_mut().zip(col) {
+                d.1 = (d.1 + c.size()).next_up();
+            }
+        }
+    }
+    let norm = state.iter().fold(0.0, |s, d| (s + d.size()).next_up());
+    let tail = euler.tail_bound(n as f64, norm, false)?;
+    let (value, error) = euler.backward_sum(&history, tail);
+    let (y, err) = scaled(a1, z, f64::from(value), error)?;
+    checked(y, err)
 }
 
 struct Euler<'a, T> {
