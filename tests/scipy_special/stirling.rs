@@ -31,6 +31,28 @@ fn test_stirling2() {
 }
 
 #[test]
+fn test_stirling2_intermediate_overflow() {
+    assert_eq!(xsf::stirling2::<u64>(30, 28), 86_275);
+    assert_eq!(xsf::stirling2::<u16>(15, 13), 4_550);
+}
+
+#[test]
+#[should_panic(expected = "stirling2 overflow")]
+fn test_stirling2_result_overflow() {
+    let _ = xsf::stirling2::<u8>(10, 5);
+}
+
+#[test]
+fn test_stirling2_near_diagonal() {
+    for n in 3..=60 {
+        for k in n - 3..=n {
+            let expected = u64::try_from(xsf::stirling2::<BigUint>(n, k)).unwrap();
+            assert_eq!(xsf::stirling2::<u64>(n, k), expected, "S({n}, {k})");
+        }
+    }
+}
+
+#[test]
 fn test_stirling2_k2_large_n() {
     assert_eq!(xsf::stirling2::<u64>(33, 2), (1 << 32) - 1);
     assert_eq!(xsf::stirling2::<u128>(129, 2), u128::MAX);
