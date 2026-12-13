@@ -424,6 +424,20 @@ fn test_stdtri_halley() {
 }
 
 #[test]
+fn test_stdtri_newton_tail() {
+    // Arb at the inverse sensitivity and Cornish-Fisher boundaries, and in the upper tail.
+    xsref::assert_cases(
+        stdtri,
+        3e-16,
+        &[
+            ((32.0, 0.000_424_613_415_409_59), -3.681_424_397_220_137_5),
+            ((100.0, 7.619_853_024_160_502e-24), -13.155_976_626_460_31),
+            ((1000.0, 0.999_999), 4.781_608_620_452_438),
+        ],
+    );
+}
+
+#[test]
 fn test_stdtri_small_nu() {
     // Arb references at the exact f64 inputs.
     xsref::assert_cases(
