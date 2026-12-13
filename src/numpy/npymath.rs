@@ -9,7 +9,7 @@ pub trait LogAddExpArg: crate::sealed::Sealed {
 }
 
 impl LogAddExpArg for f32 {
-    /// `npy_logaddexp(x, 0)` in `f64`, without merging the widened `x` into a busy register
+    /// `npy_logaddexp(x, 0)` in `f64`, via `log_expit` to avoid a false dependency in widening `x`
     #[inline]
     fn softplus(self) -> Self {
         -crate::log_expit(-f64::from(self)) as f32
