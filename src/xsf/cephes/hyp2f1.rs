@@ -2492,14 +2492,15 @@ fn hypok(
     b: f64,
     c: f64,
     x: f64,
-    retry_polynomial: bool,
+    outer: bool,
     saved: Option<(f64, f64)>,
     neg @ [neg_int_a, neg_int_b]: [bool; 2],
 ) -> f64 {
     let (y, err, err_full) = hyt2f1(a, b, c, x);
     let polynomial = neg_int_a || neg_int_b;
 
-    if retry_polynomial && saved.is_none() && polynomial {
+    let retry = outer && saved.is_none();
+    if retry && polynomial {
         let degree = |p: f64| if is_nonpos_int(p) { -p } else { f64::INFINITY };
         let (na, nb) = (degree(a), degree(b));
         let (n, other) = if na <= nb { (na, b) } else { (nb, a) };
@@ -2527,7 +2528,7 @@ fn hypok(
             !(err_full <= bound)
         } || less_accurate(y, alt, bound))
     {
-        if retry_polynomial
+        if outer
             && compare_absolute
             && let Some(poly @ (p, _)) = hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64)
             && p.is_normal()
@@ -2546,8 +2547,16 @@ fn hypok(
     // be accurate.
     let no_digit = |e| (HYP2F1_LOST..1.0).contains(&e);
     let wrong = beyond_one && !compare_absolute;
-    if y.is_finite() && (no_digit(err) && no_digit(err_full) || wrong) {
+    let y = if y.is_finite() && (no_digit(err) && no_digit(err_full) || wrong) {
         f64::NAN
+    } else {
+        y
+    };
+
+    // Unlike in xsf, cross-check a lossy sum at moderate parameters, where the scaled
+    // recurrence usually hasn't run yet.
+    if err_full >= HYP2F1_ETHRESH && retry && !polynomial && !is_large(a, b, c) {
+        prefer_recur(y, hyp2f1_recur(a, b, c, x).map(Scaled::to_f64))
     } else {
         y
     }
