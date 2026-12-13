@@ -330,7 +330,7 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
     // Unlike in xsf, use i_n' = i_{n+1} + n i_n / x (DLMF 10.51.5) if this overflows, with
     // ln(I_(n+1/2)(|x|)) for n i_n / x if only i_n(x) overflows. As i_n' / i_n > 1 - 3 / (2|x|)
     // (from Amos 1974), i_n' overflows where the Debye estimate of i_n does.
-    if f_n.is_infinite() && sph_bessel_i_ln_lead(half(n), abs_x) > MAXLOG + 1.0 {
+    if f_n.is_infinite() && sph_bessel_i_overflows(half(n), abs_x) {
         return nf / x * f_n;
     }
     let f_p = f(n.saturating_add(1), x);
@@ -900,10 +900,15 @@ fn sph_bessel_i_f64(n: i64, x: f64) -> f64 {
         sph_bessel_tiny(n, x, 1.0)
     } else {
         let (v, c) = (half(n), (FRAC_PI_2 / x).sqrt());
+        // Unlike in xsf, skip I for clear overflow. Only test the Debye term early away from
+        // cancellation: v η = x - integral_0^v asinh(s/x) ds >= x - v^2/(2x) (DLMF 10.41.7).
+        if x * (x - MAXLOG) > 0.5 * v * v && sph_bessel_i_overflows(v, x) {
+            return f64::INFINITY;
+        }
         let out = c * crate::bessel_i(v, x);
         // Unlike in xsf, use ln(I_(n+1/2)(x)) where AMOS overflows before i_n(x) does.
         // The leading Debye term skips the true overflow of i_n(x).
-        if out.is_finite() || sph_bessel_i_ln_lead(v, x) > MAXLOG + 1.0 {
+        if out.is_finite() || sph_bessel_i_overflows(v, x) {
             out
         } else {
             mul_exp(c, crate::bessel_i_ln(v, x))
@@ -911,11 +916,11 @@ fn sph_bessel_i_f64(n: i64, x: f64) -> f64 {
     }
 }
 
-/// The leading Debye term (DLMF 10.41.3) of `ln i_n(x)` for `v = n + 1/2` and `x > 0`, whose
-/// corrections (DLMF 10.41.10) stay far below 1
-fn sph_bessel_i_ln_lead(v: f64, x: f64) -> f64 {
+/// Whether the leading Debye term (DLMF 10.41.3) of `ln i_n(x)` for `v = n + 1/2` and `x > 0`
+/// exceeds `MAXLOG + 1`, as its corrections (DLMF 10.41.10) stay far below 1
+fn sph_bessel_i_overflows(v: f64, x: f64) -> bool {
     let p = v.hypot(x);
-    p + v * (x / (v + p)).ln() - 0.5 * (4.0 * p * x).ln()
+    p + v * (x / (v + p)).ln() - 0.5 * (4.0 * p * x).ln() > MAXLOG + 1.0
 }
 
 fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
