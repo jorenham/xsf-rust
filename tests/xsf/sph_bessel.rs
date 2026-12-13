@@ -567,7 +567,8 @@ fn test_sph_bessel_i_exact() {
     xsref::assert_close(i, 2.538_725_097_693_781_4e307, 1e-13, 1300.0);
     assert_eq!(xsf::sph_bessel_i(2001, -2001.0), f64::NEG_INFINITY);
 
-    // At huge orders cancellation in the leading Debye term can suggest spurious overflow.
+    // At huge orders cancellation in the leading Debye term can suggest spurious overflow:
+    // the term is about -170 at 60 digits, but +980 in f64.
     let i = xsf::sph_bessel_i(7_521_876_959_479_731_200, 4_985_074_456_049_422_336.0_f64);
     assert!(i.is_finite());
 }
