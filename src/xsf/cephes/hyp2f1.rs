@@ -2492,14 +2492,14 @@ fn hypok(
     b: f64,
     c: f64,
     x: f64,
-    outer: bool,
+    allow_retry: bool,
     saved: Option<(f64, f64)>,
     neg @ [neg_int_a, neg_int_b]: [bool; 2],
 ) -> f64 {
     let (y, err, err_full) = hyt2f1(a, b, c, x);
     let polynomial = neg_int_a || neg_int_b;
 
-    let retry = outer && saved.is_none();
+    let retry = allow_retry && saved.is_none();
     if retry && polynomial {
         let degree = |p: f64| if is_nonpos_int(p) { -p } else { f64::INFINITY };
         let (na, nb) = (degree(a), degree(b));
@@ -2528,7 +2528,7 @@ fn hypok(
             !(err_full <= bound)
         } || less_accurate(y, alt, bound))
     {
-        if outer
+        if allow_retry
             && compare_absolute
             && let Some(poly @ (p, _)) = hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64)
             && p.is_normal()
@@ -2553,10 +2553,11 @@ fn hypok(
         y
     };
 
-    // Unlike in xsf, cross-check a lossy sum at moderate parameters, where the scaled
-    // recurrence usually hasn't run yet.
+    // Unlike in xsf, cross-check a lossy sum at moderate parameters with the scaled recurrence,
+    // which must be accurate to replace a rejected sum.
     if err_full >= HYP2F1_ETHRESH && retry && !polynomial && !is_large(a, b, c) {
-        prefer_recur(y, hyp2f1_recur(a, b, c, x).map(Scaled::to_f64))
+        let alt = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
+        prefer_recur(y, alt.filter(|alt| y.is_finite() || is_accurate(alt)))
     } else {
         y
     }
