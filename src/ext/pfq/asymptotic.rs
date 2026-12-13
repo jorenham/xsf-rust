@@ -90,18 +90,9 @@ fn fixed_inverse_series(a: &[f64], b: &[f64], m: usize, z: f64) -> Option<(Dd, f
     // The shifted factors are at most 2 * STEPS + 1 on the 2^-64 grid, hence exact in Dd.
     let [up, low] = residue::series_params(a, b, m);
     let mut bound = BoundScratch::new(up.len(), low.len());
-    let (mut den, mut num, _) = fixed::pair(z, 1.0);
-    // Strip powers of two common to every shift of a factor and fold them into 1/z.
-    let factor = |x: Dd| {
-        let u = (x.hi * pow2(GRID)) as i128 + (x.lo * pow2(GRID)) as i128;
-        (u, u.trailing_zeros().cast_signed().min(GRID))
-    };
-    let factors: Vec<_> = zip(&up, &low)
-        .map(|(&u, &v)| (factor(u), factor(v)))
-        .collect();
-    let shift: i32 = factors.iter().map(|&((_, i), (_, j))| i - j).sum();
-    num <<= shift.max(0);
-    den <<= (-shift).max(0);
+    let (den, num, _) = fixed::pair(z, 1.0);
+    let grid = |x: Dd| (x.hi * pow2(GRID)) as i128 + (x.lo * pow2(GRID)) as i128;
+    let factors: Vec<_> = zip(&up, &low).map(|(&u, &v)| (grid(u), grid(v))).collect();
     let (mut term, mut sum) = (BigInt::ONE << SERIES_BITS, BigInt::ZERO);
     let (mut p, mut q) = (BigInt::ZERO, BigInt::ZERO);
     let (mut radius, mut error) = (0.0, 0.0);
@@ -112,9 +103,9 @@ fn fixed_inverse_series(a: &[f64], b: &[f64], m: usize, z: f64) -> Option<(Dd, f
         q.clone_from(&den);
         let mut ratio = 1.0 / z.abs();
         let k = i128::from(n - 1) << GRID;
-        for &((u, i), (v, j)) in &factors {
-            p *= (u + k) >> i;
-            q *= (v + k) >> j;
+        for &(u, v) in &factors {
+            p *= u + k;
+            q *= v + k;
             ratio *= ((u + k) as f64 / (v + k) as f64).abs();
         }
         term = term * &p / &q;
