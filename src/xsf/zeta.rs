@@ -920,6 +920,7 @@ pub fn dirichlet_eta(s: f64) -> f64 {
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.15.E1>.
 ///
 /// # See also
+/// - [`dirichlet_l`](crate::dirichlet_l): Dirichlet $L$-function $L(s, \chi)$
 /// - [`dirichlet_eta`]: Dirichlet eta function $\eta(s)$
 /// - [`zeta`]: Hurwitz zeta function $\zeta(s, q)$
 /// - [`polylog`](crate::polylog): Polylogarithm, with $\beta(s) = \mathrm{Im}\,\Li_s(i)$

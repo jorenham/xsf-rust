@@ -1,0 +1,103 @@
+use num_complex::Complex;
+
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::{cospi, polylog, riemann_zeta, sinpi, zeta};
+
+/// Coefficient type for [`dirichlet_l`].
+pub trait DirichletLArg: crate::sealed::Sealed + Sized {
+    /// Evaluate the Dirichlet $L$-function at $s$.
+    fn dirichlet_l(s: f64, chi: &[Self]) -> Self;
+}
+
+impl DirichletLArg for f64 {
+    fn dirichlet_l(s: f64, chi: &[Self]) -> Self {
+        series(s, chi.len(), |a| chi[a])
+    }
+}
+
+impl DirichletLArg for Complex<f64> {
+    fn dirichlet_l(s: f64, chi: &[Self]) -> Self {
+        let re = series(s, chi.len(), |a| chi[a].re);
+        let im = series(s, chi.len(), |a| chi[a].im);
+        Self::new(re, im)
+    }
+}
+
+/// Dirichlet $L$-function $L(s, \chi)$ for real $s$ and real or complex coefficients
+///
+/// # Definition
+///
+/// $$ L(s, \chi) = \sum_{n=1}^\infty \frac{\chi(n)}{n^s}, \qquad s > 1, $$
+///
+/// where `chi` gives one period $\chi(0), \ldots, \chi(k-1)$ of a Dirichlet character [^DLMF]
+/// or any periodic sequence.
+///
+/// - Analytic continuation extends $L$ to all real $s$ except for a possible pole at $s = 1$.
+/// - The residue at $s = 1$ is the mean of `chi`. If the mean is zero, $L(1, \chi)$ is finite.
+/// - NaN $s$ gives NaN.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.15.E1>.
+///
+/// # Panics
+///
+/// Panics if `chi` is empty.
+///
+/// # See also
+/// - [`dirichlet_beta`](crate::dirichlet_beta): Dirichlet beta function $\beta(s)$
+/// - [`dirichlet_eta`](crate::dirichlet_eta): Dirichlet eta function $\eta(s)$
+/// - [`zeta`]: Hurwitz zeta function $\zeta(s, q)$
+/// - [`polylog`]: Polylogarithm $\Li_s(z)$
+#[must_use]
+pub fn dirichlet_l<T: DirichletLArg>(s: f64, chi: &[T]) -> T {
+    assert!(!chi.is_empty(), "chi must not be empty");
+    T::dirichlet_l(s, chi)
+}
+
+/// One real component of the periodic series.
+fn series(s: f64, k: usize, chi: impl Fn(usize) -> f64) -> f64 {
+    let n = k as f64;
+    if s == 0.0 {
+        // DLMF 25.11.13. Pair opposite residues to preserve trivial zeros.
+        return (1..k.div_ceil(2))
+            .fold(-0.5 * chi(0), |sum, a| sum + (chi(a) - chi(k - a)) * (0.5 - a as f64 / n));
+    }
+    if s >= 2.0 {
+        // DLMF 25.15.3 and 25.11.3. Split off a^-s to avoid overflow in (a/k)^-s.
+        // At s >= 2 the tail is smaller than the first term in each residue class.
+        let scale = n.powf(-s);
+        return (1..=k).fold(0.0, |sum, a| {
+            let x = a as f64;
+            sum + chi(a % k) * (x.powf(-s) + scale * zeta(s, 1.0 + x / n))
+        });
+    }
+
+    // Fourier inversion (DLMF 25.12.10). Pair frequencies j and k-j and residues a and k-a.
+    // A rounding residual in the constant term would introduce a spurious pole at s = 1.
+    let total = (0..k).fold(Dd::ZERO, |sum, a| sum + chi(a)).hi;
+    let mut sum = 0.0;
+    if total != 0.0 || s.is_nan() {
+        sum = total * riemann_zeta(s) / n;
+    }
+    let angle = |a: u64| 2.0 * (a % k as u64) as f64 / n;
+    for j in 1..=k / 2 {
+        // Subtract the constant chi(0) from the cosine sum at nonzero frequencies.
+        let (mut cosine, mut sine) = (0.0, 0.0);
+        for a in 1..=k / 2 {
+            let x = angle(a as u64 * j as u64);
+            let other = if a == k - a { chi(0) } else { chi(k - a) };
+            cosine += ((chi(a) - chi(0)) + (other - chi(0))) * cospi(x);
+            sine += (chi(a) - other) * sinpi(x);
+        }
+        let x = angle(j as u64);
+        let li = polylog(s, Complex::new(cospi(x), sinpi(x)));
+        let weight = if 2 * j == k { 1.0 } else { 2.0 } / n;
+        // At negative integer orders, inversion makes one component exactly zero.
+        if cosine != 0.0 && (s > 0.0 || s % 2.0 != 0.0) {
+            sum += weight * cosine * li.re;
+        }
+        if sine != 0.0 && s % 2.0 != -1.0 {
+            sum += weight * sine * li.im;
+        }
+    }
+    sum
+}

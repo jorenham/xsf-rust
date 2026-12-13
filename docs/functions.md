@@ -96,6 +96,7 @@ column shows what it uses instead.
 | [`digammainv`](https://scipy.github.io/devdocs/reference/generated/scipy.special.digammainv.html)                          | `digammainv`                                        |                        |
 |                                                                                                                            | `dirichlet_beta`                                    |                        |
 |                                                                                                                            | `dirichlet_eta`                                     |                        |
+|                                                                                                                            | `dirichlet_l`                                       |                        |
 | [`diric`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.diric.html)                                   | `diric`                                             | Python                 |
 | [`ellip_harm`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellip_harm.html)                         | `ellip_harm`                                        | Cython                 |
 | [`ellip_harm_2`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellip_harm_2.html)                     | `ellip_harm_2`                                      | Cython                 |
