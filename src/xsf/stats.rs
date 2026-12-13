@@ -213,6 +213,12 @@ fn log_ndtr_c64(mut z: C64) -> C64 {
 #[must_use]
 #[inline]
 pub fn stdtr(nu: f64, x: f64) -> f64 {
+    stdtr_impl(nu, x, stdtri_density_at_zero)
+}
+
+/// Allow Newton to reuse the density at zero across CDF and derivative evaluations.
+#[inline]
+fn stdtr_impl(nu: f64, x: f64, density: impl FnOnce(f64) -> Dd) -> f64 {
     if nu <= 0.0 || nu.is_nan() {
         f64::NAN
     } else if x == 0.0 {
@@ -262,7 +268,7 @@ pub fn stdtr(nu: f64, x: f64) -> f64 {
                 let s = incbet_pseries_sum(0.5, a, t2 / sum.hi);
                 let root = w.sqrt();
                 let dr = (nu - sum * (Dd::new(root) * root)).hi / (2.0 * nu);
-                let center = stdtri_density_at_zero(a) * x * (Dd::new(root) + root * dr);
+                let center = density(a) * x * (Dd::new(root) + root * dr);
                 return (center * (Dd::ONE + 0.5 * s) + 0.5).hi;
             }
             if let Some(loss) = stdtri_fraction_rest(a, nu / t2, 1, a.recip(), 1.0) {
@@ -273,7 +279,7 @@ pub fn stdtr(nu: f64, x: f64) -> f64 {
                     // The remaining factor is below pdf(0) < 0.4 even after power rounding.
                     return 0.0;
                 }
-                let norm = stdtri_density_at_zero(a) * (Dd::ONE - loss);
+                let norm = density(a) * (Dd::ONE - loss);
                 let tail = norm * power_over_t;
                 let dw = (nu - sum * w).hi / nu;
                 if tail.hi < f64::MIN_POSITIVE {
@@ -434,9 +440,11 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
     } else if nu == 2.0 {
         // (p - 1/2) sqrt(2 / (p (1 - p))), rearranged so that it doesn't overflow for tiny p
         (2.0 * p - 1.0) / (2.0 * p * (1.0 - p)).sqrt()
-    } else if nu > STDTRI_NEWTON_NU {
-        // With a = ν / 2, I_w(a, 1/2) ≤ w^a / √(1 - w) puts the beta root w above 1/8 even
-        // for the smallest positive q, so t is finite and Newton can start at Cornish-Fisher.
+    } else if nu > STDTRI_NEWTON_NU || stdtri_newton_tail(nu, q) {
+        // For ν > STDTRI_NEWTON_NU and a = ν / 2, I_w(a, 1/2) ≤ w^a / √(1 - w) puts the beta
+        // root w above 1/8 even for the smallest positive q, so t is finite and Newton can
+        // start at Cornish-Fisher.
+        // For smaller ν, stdtri_newton_tail bounds the seed and the inverse sensitivity.
         let t = stdtri_newton(nu, q, None);
         if p < 0.5 { -t } else { t }
     } else {
@@ -493,6 +501,17 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
             t = stdtri_newton(nu, q, Some(t));
         }
         if p < 0.5 { -t } else { t }
+    }
+}
+
+/// When the lower tail of `stdtr` suffices for Newton from the normal quantile z.
+fn stdtri_newton_tail(nu: f64, q: f64) -> bool {
+    // Keep z²/ν ≤ 1 in Cornish-Fisher. Integrating pdf(u) u/t above t ≥ |z| gives
+    // t pdf(t)/Q(t) ≥ (ν-1) z²/(ν+z²). Require three bits of attenuation for power,
+    // quotient and CDF rounding. With z² ≤ ν this requires ν ≥ 17.
+    nu >= 17.0 && {
+        let z2 = ndtri(q).powi(2);
+        z2 <= nu && (nu - 1.0) * z2 >= 8.0 * (nu + z2)
     }
 }
 
@@ -838,7 +857,14 @@ fn stdtri_newton(nu: f64, q: f64, start: Option<f64>) -> f64 {
     if err <= tol * t {
         return t;
     }
-    let c = nu.sqrt() * crate::beta(a, 0.5);
+    let pdf0 = LazyCell::new(|| stdtri_density_at_zero(a));
+    // Both are 1 / pdf(0). The tail start shares pdf(0) with `stdtr`, the other starts keep
+    // the beta form they were measured with.
+    let c = if nu <= STDTRI_NEWTON_NU && start.is_none() {
+        pdf0.hi.recip()
+    } else {
+        nu.sqrt() * crate::beta(a, 0.5)
+    };
     for _ in 0..20 {
         let (ln_fq, f_pdf) = if subnormal && nu <= 3e5 {
             // A subnormal `stdtr` has too few digits, so use ln(stdtr(ν, -t)) =
@@ -851,7 +877,7 @@ fn stdtri_newton(nu: f64, q: f64, start: Option<f64>) -> f64 {
             let ln_f = (s / (nu.sqrt() * c)).ln() - a * r.ln_1p();
             (ln_f - q.ln(), s / (nu * w).sqrt())
         } else {
-            let f = stdtr(nu, -t);
+            let f = stdtr_impl(nu, -t, |_| *pdf0);
             let pdf = stdtri_density_factor(a, t * t / nu) / c;
             ((f / q).ln(), f / pdf)
         };
