@@ -117,13 +117,14 @@ pub(super) fn exact_prefix(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             // Sum as many more terms without growing the exact denominator. Accumulate the
             // correction separately to avoid rounding the prefix at each step.
             y = y.or_better(|| {
-                let mut balls = state
+                let balls: Option<Vec<_>> = state
                     .iter()
                     .map(|x| {
                         fixed::to_f64(x, s)
                             .map(|v| Ball(v, v.abs() * f64::EPSILON + f64::MIN_POSITIVE))
                     })
-                    .collect::<Option<Vec<_>>>()?;
+                    .collect();
+                let mut balls = balls?;
                 let mut correction = Ball::default();
                 for j in n..2 * n {
                     euler.forward_step(f64::from(j), &mut balls, |x| {
