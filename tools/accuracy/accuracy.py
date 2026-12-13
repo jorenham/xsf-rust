@@ -699,6 +699,7 @@ or NumPy {numpy} takes its place.
 - **peak**: the largest error; **gmean**: the geometric mean of the finite errors, each at least
   $`2^{{-53}}`$ for f64 or $`2^{{-24}}`$ for f32 (0 if all are 0)
 - **\u221e (k)**: $`k`$ infinite errors, e.g. NaN, or a spurious overflow
+- **↓n**: $`n`$ inputs where a severe subnormal miss occurs (see [Method](#method))
 - **bold**: the smallest peak or gmean of a row (unless all are equal at the displayed precision)
 - **\u2757**: an error of {bad} or more, or infinite errors
 - **\u2014**: in neither xsf nor SciPy (with the same definition); footnotes mark the rows with
@@ -728,7 +729,7 @@ METHOD: Final = """\
   Matching infinities score zero.
   If either component of the rounded complex reference is infinite, the error is the larger
   of the two component errors, each scored by the real-valued rules above.
-- A peak superscript counts inputs where both magnitudes are below $`N_{{\\min}}`$, the larger
+- A severe subnormal miss occurs when both magnitudes are below $`N_{{\\min}}`$, the larger
   exceeds twice the smaller (using unrounded $`f`$), and $`y`$ differs from correctly rounded
   $`f`$. Either complex component can trigger the count, once per input.
 - **same** is rounded down, and counts any two NaNs as equal.
@@ -809,7 +810,7 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
                     row += [NA, NA] if impl == "cpp" else ["", ""]
                 else:
                     peak, mean, ninf, misses = s
-                    count = f"<sup>{misses}</sup>" if misses else ""
+                    count = f" ↓{misses}" if misses else ""
                     row += [fmt(peak, ninf) + count, fmt(mean)]
             if r.same is None:
                 row.append(NA)

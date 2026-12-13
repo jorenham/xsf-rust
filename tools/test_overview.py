@@ -26,7 +26,13 @@ ACCURACY = """\
 
 ERRORS = {
     "f": [
-        o.Row("f.0", "|z|", [], [math.inf, 0, math.nextafter(o.BAD, 0), 0]),
+        o.Row(
+            "f.0",
+            "|z|",
+            [],
+            [math.inf, 0, math.nextafter(o.BAD, 0), 0],
+            infinite=(3, 0),
+        ),
         o.Row("f.1", "x", [], [0, 0, 0, 0]),
     ]
 }
@@ -86,6 +92,7 @@ def test_rustdoc(tmp_path: Path) -> None:
 def test_accuracy(tmp_path: Path) -> None:
     (row,) = o.accuracy(o.Source(fixture(tmp_path, ACCURACY)))["f"]
     assert row.values == [math.inf, 0, 2e-12, 1e-13]
+    assert next(o.metrics([row], [])) == ("Infinity", "❗\N{NO-BREAK SPACE}∞ (3)")
     assert row.label == "f[0]"
     assert row.domain == "x < 1<br>y"
     assert list(row.formatted())[1:3] == [
@@ -97,15 +104,16 @@ def test_accuracy(tmp_path: Path) -> None:
 
 
 def test_peak_counts(tmp_path: Path) -> None:
-    text = ACCURACY.replace("(3)</samp>", "(3)</samp><sup>2</sup>").replace(
-        "<samp>2.0e-12</samp>", "<b><samp>2.0e-12</samp><sup>7</sup></b>"
+    text = ACCURACY.replace("(3)</samp>", "(3)</samp> ↓2").replace(
+        "<samp>2.0e-12</samp>", "<b><samp>2.0e-12</samp> ↓7</b>"
     )
     (row,) = o.accuracy(o.Source(fixture(tmp_path, text)))["f"]
     assert row.values == [math.inf, 0, 2e-12, 1e-13]
-    assert list(row.formatted())[4] == ("2.0e-12<sup>7</sup>", True)
-    peak, _, comparison, _, _ = o.metrics([row, row], [])
-    assert peak == ("Infinity", "❗\N{NO-BREAK SPACE}∞<sup>4</sup>")
-    assert comparison == ("2e-12", "2e-12<sup>14</sup>")
+    assert list(row.formatted())[4] == ("2.0e-12 ↓7", True)
+    other = row._replace(domain="x ≥ 1", infinite=(5, 0))
+    peak, _, comparison, _, _ = o.metrics([row, other], [])
+    assert peak == ("Infinity", "❗\N{NO-BREAK SPACE}∞ (8) ↓4")
+    assert comparison == ("2e-12", "2e-12 ↓14")
 
 
 def test_f32_without_std_cells(tmp_path: Path) -> None:
@@ -170,11 +178,11 @@ def test_metrics() -> None:
 
 @pytest.mark.parametrize(("ratio", "mark"), [(o.FAST, "⚡"), (o.SLOW, "❗")])
 def test_marks(ratio: float, mark: str) -> None:
-    row = o.Row("", "", [], [o.BAD, 0, math.inf, None])
+    row = o.Row("", "", [], [o.BAD, 0, math.inf, None], infinite=(0, 5))
     time = o.Row("", "", [], [ratio])
     peak, _, infinite, _, speed = o.metrics([row], [time])
     assert peak[1].startswith("❗")
-    assert infinite == ("Infinity", "❗\N{NO-BREAK SPACE}∞")
+    assert infinite == ("Infinity", "❗\N{NO-BREAK SPACE}∞ (5)")
     assert speed[1].startswith(mark)
 
 

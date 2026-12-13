@@ -174,8 +174,8 @@ def test_complex_miss_count() -> None:
     page = accuracy.render(
         [result], dict.fromkeys(["crate", "rustc", "gxx", "mpmath", "platform"], "test")
     )
-    assert "</samp><sup>2</sup>" in page
-    assert "</samp><sup>1</sup>" in page
+    assert "</samp> ↓2" in page
+    assert "</samp> ↓1" in page
     assert "❗" not in page.partition("<tbody>")[2].partition("</tbody>")[0]
 
 

@@ -222,14 +222,15 @@
     <h1>Function overview</h1>
     <p>
       Errors follow the <a href="{{ reports }}/accuracy.md">accuracy report</a>. Peak is the largest
-      error across domains. Its superscript sums severe subnormal misses across those domains. Gmean
-      combines domain geometric means with equal weight. Same is the share of bit-identical results.
-      Time ratio is the geometric mean of xsf-rust time divided by reference time. The reference is
-      xsf, SciPy or NumPy. Blanks indicate missing data.
+      error across domains. ↓n counts severe subnormal misses across all domains. Gmean combines
+      domain geometric means with equal weight. Same is the share of bit-identical results. Time
+      ratio is the geometric mean of xsf-rust time divided by reference time. The reference is xsf,
+      SciPy or NumPy. Blanks indicate missing data.
     </p>
     <p>
       ❗ Error ≥ {{ bad }} or time ≥ {{ slow }}x · ⚡ Time ≤ {{ fast }}x · ∞ (k) counts infinite
-      errors. ∅ excludes a ratio from the mean when the reference peak is missing or ≥ {{ bad }}.
+      errors across all domains. ∅ excludes a ratio from the mean when the reference peak is missing
+      or ≥ {{ bad }}.
     </p>
     {% for title, (url, commit, tools) in versions.items() %}
       <small>{{ title }} · xsf <a href="{{ url }}">{{ commit }}</a> · {{ tools }}</small>

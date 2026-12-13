@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import NamedTuple, Never
 
 from jinja2 import StrictUndefined, Template
-from markupsafe import Markup
 
 from check_functions import INDEX, TABLE
 
@@ -34,8 +33,7 @@ NAME = r"(\w+)((?:\[\d+\]|\.\d+)?)"
 COUNT = r"\d{1,3}(?:,\d{3})*"
 MARK = r"[*†‡§‖¶]+"
 NUMBER = r"\d+(?:\.\d*)?(?:e[+-]\d+)?"
-MISSES = r"<sup>[1-9]\d*</sup>"
-PEAK_COLUMNS = (1, 4)  # Rust, comparison
+MISSES = r" ↓[1-9]\d*"
 ITEM = r"((?:#\[[^\]]*\]\s*)+)pub fn (\w+)"
 ZERO_FAMILIES = {
     "fresnel_zeros.0": "fresnel_s_zeros",
@@ -140,22 +138,25 @@ class Row(NamedTuple):
     cells: list[str]
     values: list[float | None]
     misses: tuple[int, int] = (0, 0)
+    infinite: tuple[int, int] = (0, 0)
 
     def formatted(self) -> Iterator[tuple[str, bool]]:
-        counts = dict(zip(PEAK_COLUMNS, self.misses))
-        for i, cell in enumerate(self.cells):
+        for cell in self.cells:
             bold = cell.startswith("**") or "<b>" in cell
-            text = re.sub(rf"{MISSES}|<[^>]+>", "", cell).strip("*")
-            yield with_count(text, counts.get(i, 0)), bold
+            yield spaced(re.sub(r"<[^>]+>", "", cell).strip("*")), bold
 
 
-def count(cell: str) -> int:
-    return int(re.sub("<[^>]+>", "", m[0])) if (m := re.search(MISSES, cell)) else 0
+def counts(errors: list[str], pattern: str) -> tuple[int, int]:
+    """Counts for the Rust and comparison peaks."""
+
+    def count(cell: str) -> int:
+        return int(m[1]) if (m := re.search(pattern, cell)) else 0
+
+    return count(errors[0]), count(errors[2])
 
 
 def with_count(text: str, n: int) -> str:
-    text = spaced(text)
-    return Markup("{}<sup>{}</sup>").format(text, n) if n else text
+    return spaced(f"{text} ↓{n}" if n else text)
 
 
 def spaced(text: str) -> str:
@@ -225,8 +226,11 @@ def accuracy(src: Source) -> dict[str, list[Row]]:
             label = name + suffix + precision
             values = [error_value(cell) for cell in errors]
             cells = [n, *errors[:2], ref, *errors[2:], same]
-            misses = count(errors[0]), count(errors[2])
-            result[name].append(Row(label, unescape(domain), cells, values, misses))
+            misses = counts(errors, r"↓(\d+)")
+            infinite = counts(errors, r"∞\s\((\d+)\)")
+            result[name].append(
+                Row(label, unescape(domain), cells, values, misses, infinite)
+            )
     return result
 
 
@@ -290,7 +294,8 @@ def metrics(errors: list[Row], times: list[Row]) -> Iterator[tuple[str, str]]:
         if value is None:
             yield "", ""
         elif math.isinf(value):
-            yield "Infinity", with_count("❗∞", n)
+            k = sum(r.infinite[i // 2] for r in errors)
+            yield "Infinity", with_count(f"❗∞ ({k})", n)
         else:
             yield (
                 str(value),

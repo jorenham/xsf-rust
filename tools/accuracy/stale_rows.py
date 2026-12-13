@@ -46,7 +46,7 @@ SPECS: Final = "tools/accuracy/specs.py"
 BUDGET: Final = 45.0
 UNCHECKED: Final = 3
 ROW: Final = re.compile(r"<tr><td>(.*?)</td><td>(.*?)</td>")
-FOOTNOTE: Final = re.compile(r"<sup>[^\d<]+</sup>")
+FOOTNOTE: Final = re.compile(r"<sup>.*?</sup>")
 
 type Key = tuple[str, str]  # the function and domain cells, without footnote marks
 

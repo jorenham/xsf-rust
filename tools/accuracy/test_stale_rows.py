@@ -39,9 +39,9 @@ class TestStaleRows(unittest.TestCase):
         )
 
     def test_peak_count(self) -> None:
-        page = PAGE.replace("2,000", "2,000</td><td><samp>0</samp><sup>1</sup>")
+        page = PAGE.replace("2,000", "2,000</td><td><samp>0</samp> ↓1")
         self.assertIn(
-            "<sup>1</sup>",
+            " ↓1",
             stale_rows.rows(page)[("<code>logit</code> (f32)", "p ∈ [0, 1]")][1],
         )
 
