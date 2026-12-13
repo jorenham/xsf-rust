@@ -114,12 +114,34 @@
       font-size: 0.8rem;
       white-space: nowrap;
     }
+    .legend {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
+      gap: 0.5rem 2rem;
+      padding: 0.75rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: 0.5rem;
+    }
+    .legend h2 {
+      grid-column: 1 / -1;
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.75rem;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
     dl {
       display: grid;
       grid-template-columns: max-content 1fr;
+      align-content: start;
       gap: 0.25rem 1rem;
-      max-width: 75ch;
+      margin: 0;
       color: var(--muted);
+    }
+    footer {
+      margin-top: 2rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--line);
     }
     dt {
       text-align: right;
@@ -298,38 +320,40 @@
       <a href="{{ reports }}/performance.md">Performance</a>
     </nav>
     <h1>Function overview</h1>
-    <dl aria-label="Legend">
-      <dt>Reference</dt>
-      <dd>The SciPy function, else what the Ref and ratio columns compare with</dd>
-      <dt>Gmean</dt>
-      <dd>
-        Geometric mean of the domain gmeans in the
-        <a href="{{ reports }}/accuracy.md">accuracy report</a>
-      </dd>
-      <dt>k∞ n↓</dt>
-      <dd>Infinite errors and severe subnormal misses across domains</dd>
-      <dt>Rust time</dt>
-      <dd>Geometric mean of the xsf-rust time per call across domains</dd>
-      <dt>Time ratio</dt>
-      <dd>Geometric mean of xsf-rust time / xsf, SciPy or NumPy time</dd>
-      <dt>∅</dt>
-      <dd>Ratio excluded from the mean: reference peak missing or ≥ {{ bad }}</dd>
-      <dt><b>Bold</b></dt>
-      <dd>The smaller gmean or failure count; Rust time when faster than the reference</dd>
-      <dt>Same</dt>
-      <dd>Share of bit-identical results</dd>
-      <dt{{ marked("bad") }}>{{ bad }} · {{ slow }}×</dt>
-      <dd>{{ notes.bad }}</dd>
-      <dt{{ marked("fast") }}>{{ fast }}×</dt>
-      <dd>{{ notes.fast }}</dd>
-      <dt><span class="tag">xsf-rust only</span></dt>
-      <dd>No comparison; its reference columns show <span{{ marked("none") }}>—</span></dd>
-      <dt>Blank</dt>
-      <dd>Missing data or zero count</dd>
-    </dl>
-    {% for title, (url, commit, tools) in versions.items() %}
-      <small>{{ title }} · xsf <a href="{{ url }}">{{ commit }}</a> · {{ tools }}</small>
-    {% endfor %}
+    <section class="legend" aria-labelledby="legend">
+      <h2 id="legend">Legend</h2>
+      <dl>
+        <dt>Name</dt>
+        <dd>The SciPy function, else what the reference columns compare with</dd>
+        <dt>Gmean</dt>
+        <dd>
+          Geometric mean of the domain gmeans in the
+          <a href="{{ reports }}/accuracy.md">accuracy report</a>
+        </dd>
+        <dt>k∞ n↓</dt>
+        <dd>Infinite errors and severe subnormal misses across domains</dd>
+        <dt>Time</dt>
+        <dd>Geometric mean of the xsf-rust time per call across domains</dd>
+        <dt>Time ratio</dt>
+        <dd>Geometric mean of xsf-rust time / xsf, SciPy or NumPy time</dd>
+        <dt>Same</dt>
+        <dd>Share of bit-identical results</dd>
+      </dl>
+      <dl>
+        <dt><b>Bold</b></dt>
+        <dd>The smaller gmean or failure count; Rust time when faster than the reference</dd>
+        <dt{{ marked("bad") }}>{{ bad }} · {{ slow }}×</dt>
+        <dd>{{ notes.bad }}</dd>
+        <dt{{ marked("fast") }}>{{ fast }}×</dt>
+        <dd>{{ notes.fast }}</dd>
+        <dt>∅</dt>
+        <dd>Ratio excluded from the mean: reference peak missing or ≥ {{ bad }}</dd>
+        <dt><span class="tag">xsf-rust only</span></dt>
+        <dd>No comparison; its reference columns show <span{{ marked("none") }}>—</span></dd>
+        <dt>Blank</dt>
+        <dd>Missing data or zero count</dd>
+      </dl>
+    </section>
     <p>
       <input
         type="search"
@@ -397,6 +421,11 @@
         </tbody>
       {% endfor %}
     </table>
+    <footer>
+      {% for title, (url, commit, tools) in versions.items() %}
+        <small>{{ title }} · xsf <a href="{{ url }}">{{ commit }}</a> · {{ tools }}</small>
+      {% endfor %}
+    </footer>
     <script>
     const table = document.querySelector("#overview")
     const rows = Array.from(table.tBodies)
