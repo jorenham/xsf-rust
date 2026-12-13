@@ -205,6 +205,7 @@ fn sum<T: SeriesReal + Default>(
     None
 }
 
+/// Apply the prefactor (1-z)^(-a1) and return the relative error before output rounding.
 fn scaled(a1: f64, z: f64, m: f64, error: f64) -> Option<(f64, f64)> {
     m.is_normal().then_some(())?;
     let y = crate::ext::exp_rounded_times(-a1 * ln_dd(Dd::ONE - z), Dd::new(m));
@@ -212,6 +213,7 @@ fn scaled(a1: f64, z: f64, m: f64, error: f64) -> Option<(f64, f64)> {
     Some((y, error / m.abs() + 2.0 * f64::EPSILON))
 }
 
+/// Round, then accept within the tolerance if the upper bound stays finite.
 fn checked(y: f64, err: f64) -> Option<Estimate> {
     let y = Estimate::rounded(y, err);
     (y.is_accurate() && y.y.mul_add(y.err, y.y).is_finite()).then_some(y)
