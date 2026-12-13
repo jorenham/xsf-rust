@@ -871,6 +871,37 @@ pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
         }
     }
 
+    // Unlike in xsf, sum a terminating series by Horner's rule first, if its rounding bound
+    // shows little cancellation. Degree one and q = c keep their special values. Parameters
+    // and x outside [EPSILON, 1 / EPSILON] keep the existing paths, so that the unit shifts
+    // stay resolved and the term ratios normal.
+    if c > 0.0 && x < 1.0 && (a <= -2.0 || b <= -2.0) {
+        let (n, q) = polynomial_degree(a, b);
+        // Per level, two rounded shifts, four operations in the ratio, a product and a sum.
+        // Round up to nine to cover higher orders and the rounding of the bound.
+        let round = 9.0 * MACHEP * n;
+        if n >= 2.0
+            && round <= HYP2F1_ETHRESH
+            && q != c
+            && [q.abs(), c, x.abs()]
+                .into_iter()
+                .all(|v| (f64::EPSILON..=1.0 / f64::EPSILON).contains(&v))
+        {
+            let (mut sum, mut mass) = (1.0, 1.0);
+            for k in (0..n as u32).rev().map(f64::from) {
+                let r = (k - n) * (q + k) * x / ((c + k) * (k + 1.0));
+                sum = 1.0 + r * sum;
+                mass = 1.0 + r.abs() * mass;
+            }
+            // The relative error grows with mass / |sum|. Spend at most half the bits
+            // between round and the tolerance on cancellation, by squaring that ratio
+            // (finite, as mass is at most HYP2F1_SCALE).
+            if mass <= HYP2F1_SCALE && round * mass * mass <= HYP2F1_ETHRESH * sum * sum {
+                return sum;
+            }
+        }
+    }
+
     let y = hyp2f1_impl(a, b, c, x, Call::outermost(a, b, c, x));
     // Unlike in xsf, retry a nonfinite result with the scaled recurrence when the Pfaff argument
     // rounds to 1.
@@ -884,6 +915,13 @@ pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
     } else {
         y
     }
+}
+
+/// Degree and other upper parameter, taking the shorter polynomial if both terminate.
+fn polynomial_degree(a: f64, b: f64) -> (f64, f64) {
+    let degree = |p: f64| if is_nonpos_int(p) { -p } else { f64::INFINITY };
+    let (na, nb) = (degree(a), degree(b));
+    if na <= nb { (na, b) } else { (nb, a) }
 }
 
 /// Whether Jensen's inequality on the Euler integral, `2F1 >= (1 - x b / c)^-a`, shows overflow
@@ -2501,9 +2539,7 @@ fn hypok(
 
     let retry = allow_retry && saved.is_none();
     if retry && polynomial {
-        let degree = |p: f64| if is_nonpos_int(p) { -p } else { f64::INFINITY };
-        let (na, nb) = (degree(a), degree(b));
-        let (n, other) = if na <= nb { (na, b) } else { (nb, a) };
+        let (n, other) = polynomial_degree(a, b);
         // Unlike in xsf, retry in scaled double-double for low degrees or suspected loss.
         if (!(y.is_finite() && err_full <= HYP2F1_ETHRESH)
             || n < HYP2F1_RECUR_MIN
