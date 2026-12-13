@@ -373,7 +373,7 @@
                 {% if references[name] %}
                   <td class="text" data-label="Reference">
                     {% for url, label in references[name] %}
-                      {% if url %}<a href="{{ url }}">{{ label }}</a>{% else %}{{ label }}{% endif %}
+                      {% if url %}<a href="{{ url }}">{{ label }}</a>{% else %}<span class="none">{{ label }}</span>{% endif %}
                       {%- if not loop.last %}, {% endif %}
                     {% endfor %}
                   </td>

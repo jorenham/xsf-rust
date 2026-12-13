@@ -329,7 +329,7 @@ def test_render() -> None:
     assert '<td data-sort="" data-label="Time ratio"></td>' in page
     assert '<dt class="bad" title="Error ≥ 1e-06 or time ratio ≥ 2×">' in page
     assert '<tbody id="f">' in page
-    assert '<a href="u">a</a>, xsf::f' in page
+    assert '<a href="u">a</a>, <span class="none">xsf::f</span>' in page
     assert (
         '<td class="text" data-sort="" data-label="Reference"><span class="tag">xsf-rust only</span></td>'
         in page
