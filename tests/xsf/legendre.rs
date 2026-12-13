@@ -306,6 +306,22 @@ fn test_assoc_legendre_p_ferrers_negative_order() {
 }
 
 #[test]
+fn test_assoc_legendre_p_large_negative_order_ratio() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        assoc_legendre_p_real_degree,
+        5e-14,
+        &[
+            ((132.0, -101, -0.55), 8.779_944_244_395_376e-211),
+            ((132.5, -101, -0.55), 5.201_198_245_428_782e-211),
+            ((167.7, -3, 0.5), 7.392_532_985_669_58e-9),
+            ((200.5, -3, -1.0 + 0.5 * f64::EPSILON), 23_346_806_942.068_13),
+            ((200.5, -3, 1.0), 0.0),
+        ],
+    );
+}
+
+#[test]
 fn test_assoc_legendre_p_zero_and_infinity() {
     // P_n^m(0) = 0 for odd n + m (DLMF 14.5.1), also where the diagonal (-1)^m (2m-1)!! overflows;
     // and P_n has a positive leading coefficient (DLMF 18.5.16)
