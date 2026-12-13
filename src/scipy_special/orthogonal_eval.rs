@@ -907,6 +907,18 @@ trait Jacobi: sealed::OrthoPolyArg {
     /// The coefficient retry also uses the low words of both shapes.
     #[inline]
     fn jacobi<const CONNECT: bool>(self, n: f64, alpha: Dd, beta: Dd, lo: f64) -> Self {
+        self.jacobi_at::<CONNECT>(n, alpha, beta, lo, false)
+    }
+
+    #[inline]
+    fn jacobi_at<const CONNECT: bool>(
+        self,
+        n: f64,
+        alpha: Dd,
+        beta: Dd,
+        lo: f64,
+        monic: bool,
+    ) -> Self {
         let (a, b) = (alpha.hi, beta.hi);
         let z = self.into();
         let endpoint = z.im == 0.0 && is_jacobi_endpoint(z.re) && a.is_finite() && b.is_finite();
@@ -1023,17 +1035,23 @@ trait Jacobi: sealed::OrthoPolyArg {
         // Unlike in xsf, use the binomial at the negative integer top.
         let d = if is_int_alpha_below_n(n, a) {
             jacobi_int_binom(n, a)
-        } else if negative_c
-            || a < -2.0
-                && alpha.lo == 0.0
-                && self
-                    .as_f64()
-                    .is_some_and(|x| lo.abs() < HYP2F1_RECUR_TOL * (1.0 + x))
-                && loses_alpha_offset(n, a)
-        {
+        } else if negative_c {
             // Unlike in xsf, keep the distance to poles of Gamma(alpha + 1) for complex x.
-            // Also below the real Pfaff region for exact alpha and a resolved distance to x = -1.
             binom_alpha(n, a)
+        } else if let Some((x, err)) = jacobi_offset(n, alpha, beta, self, lo, monic) {
+            // Unlike in xsf, also keep the pole offset below the real Pfaff region. If the
+            // second upper parameter rounds to zero, try Pfaff with c - upper = -n - beta.
+            if n + a + b == -1.0 && err + two_sum(n + a, b).1 + beta.lo != 0.0 {
+                if x < 1.0
+                    && let Some(g) =
+                        hyp2f1_left_pfaff_real(-n, -beta - n, alpha + 1.0, x.midpoint(1.0))
+                {
+                    return Self::from(g * binom_alpha(n, a));
+                }
+                jacobi_binom(n, a)
+            } else {
+                binom_alpha(n, a)
+            }
         } else {
             jacobi_binom(n, a)
         };
@@ -1280,6 +1298,10 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     #[inline]
     fn shifted_jacobi<const CHECKED: bool>(self, n: f64, shapes: [(f64, f64); 2]) -> Self {
         let [(a, da), (b, db)] = shapes;
+        let alpha = Dd { hi: a, lo: da };
+        let beta = Dd { hi: b, lo: db };
+        // Only generalized Gegenbauer has its own normalization and checks the cut itself.
+        let monic = !CHECKED;
         // Unlike in xsf, check the Jacobi cut before shifting the argument.
         let on_cut = CHECKED && self.on_cut(n, 0.0);
         if on_cut && let Some(y) = jacobi_cut(n, a, b) {
@@ -1339,17 +1361,16 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             // After an inexact shift, use the fallback without a connection at the rounded point.
             if let Some(x) = z.as_f64() {
                 // Unlike in xsf, keep the low word of 2t - 1 for the recurrence and scaled retry.
-                // Keep that of alpha too, for the binomial near a pole.
-                let alpha = Dd { hi: a, lo: da };
+                // Keep both shape residuals too, for the binomial near a pole.
                 return try_jacobi_recurrence(n, a, b, x, lo)
-                    .map_or_else(|| z.jacobi::<false>(n, alpha, b.into(), lo), Self::from);
+                    .map_or_else(|| z.jacobi_at::<false>(n, alpha, beta, lo, monic), Self::from);
             }
         }
         // Unlike in xsf, bypass eval_jacobi for integer degrees to retain the low word of 2z - 1.
         if CHECKED && !on_cut && n.fract() != 0.0 {
             z.eval_jacobi(n, a, b)
         } else {
-            z.jacobi::<true>(n, Dd { hi: a, lo: da }, Dd { hi: b, lo: db }, lo)
+            z.jacobi_at::<true>(n, alpha, beta, lo, monic)
         }
     }
 
@@ -3743,24 +3764,43 @@ pub fn eval_sh_chebyshev_u<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
     z.eval_sh_chebyshev::<true>(n)
 }
 
-///////////////////////////////
-// Generalized Laguerre
-// Laguerre
-//
-
-/// Whether rounding `n + a` in `jacobi_binom` perturbs the distance to a pole of Γ(a + 1)
-/// beyond the relative tolerance of the 2F1. Exclude competing poles of Γ(n + a + 1),
-/// where the two rounding errors can cancel.
-fn loses_alpha_offset(n: f64, a: f64) -> bool {
-    let (top, lo) = two_sum(n, a);
-    let loses_digits = |x: f64| lo.abs() > HYP2F1_RECUR_TOL * (x - x.round()).abs();
+/// Real argument and residual of `n + a` when rounding it in `jacobi_binom` perturbs the
+/// distance to a pole of Γ(a + 1) beyond the relative tolerance of the 2F1.
+#[inline]
+fn jacobi_offset(
+    n: f64,
+    alpha: Dd,
+    beta: Dd,
+    z: impl sealed::OrthoPolyArg,
+    lo: f64,
+    monic: bool,
+) -> Option<(f64, f64)> {
+    let a = alpha.hi;
+    if !(a < -2.0 && alpha.lo == 0.0) {
+        return None;
+    }
+    // Since 2t = (1 + x) + lo, |lo| / (1 + x) measures relative uncertainty in the complement.
+    let x = z
+        .as_f64()
+        .filter(|x| lo.abs() < HYP2F1_RECUR_TOL * (1.0 + x))?;
     // Keep B(a + 1, n) in the direct Gamma range, away from overflow of the beta factor.
-    (1.0..MAXGAM).contains(&n)
-        && a > -MAXGAM
-        && n.fract() != 0.0
-        && !is_neg_int(a)
-        && loses_digits(a)
-        && (top > -0.5 || !loses_digits(top))
+    if !((1.0..MAXGAM).contains(&n) && a > -MAXGAM && n.fract() != 0.0 && !is_neg_int(a)) {
+        return None;
+    }
+    let (top, err) = two_sum(n, a);
+    let loses = |x: f64, e: f64| e.abs() > HYP2F1_RECUR_TOL * (x - x.round()).abs();
+    // A competing pole of Γ(n + a + 1) or Γ(2n + p) can cancel the rounding error.
+    if !loses(a, err) || top <= -0.5 && loses(top, err) {
+        return None;
+    }
+    if monic {
+        let p = (alpha + beta + 1.0).hi;
+        let u = 2.0 * n + p - 1.0;
+        if u <= -0.5 && loses(u, (Dd::new(2.0 * n) + p - 1.0 - u).hi) {
+            return None;
+        }
+    }
+    Some((x, err))
 }
 
 /// `binom(n + alpha, n)`, for `eval_jacobi`
@@ -3801,6 +3841,11 @@ fn binom_alpha(n: f64, alpha: f64) -> f64 {
     }
     xsf_binom(n + alpha, n)
 }
+
+///////////////////////////////
+// Generalized Laguerre
+// Laguerre
+//
 
 /// Corresponds to `xsf::detail::eval_genlaguerre` in `xsf/cpu/orthogonal_eval.h`
 #[inline]

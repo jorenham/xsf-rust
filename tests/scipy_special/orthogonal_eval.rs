@@ -579,15 +579,35 @@ fn test_jacobi_fractional_degree_near_negative_integer_alpha() {
             eval_jacobi(6.1, -54.0 + 4e-12, 0.25, -0.97),
             eval_sh_jacobi(42.5, -4.0 - 1e-12, 0.625, 0.1),
             eval_gengegenbauer(42.5, -3.0 - 1e-12, 1.0, 0.1),
+            // The normalization also loses a pole offset in 2n + p - 1.
+            eval_gengegenbauer(1.500_000_000_000_000_4, -13.999_999_999_999_998, 1.0, 0.875),
+            // The second upper parameter is 2^-50, even though n + alpha + beta rounds to -1.
+            eval_jacobi(12.5, -2.999_999_999_999_999, -10.5, -0.999_999_999_999_999_9),
+            eval_jacobi(12.5, -2.999_999_999_999_999, -10.5, 1.0),
         ],
         [
             -0.024_993_592_626_953_616,
             -0.003_570_617_956_237_847,
             -0.092_854_057_634_008_46,
             2.796_816_888_484_225_7e-25,
+            -4.651_374_844_385_547e-29,
+            1.751_069_470_434_926_4e-187,
+            1.176_882_378_070_560_8e-18,
         ],
         5e-14,
         "fractional degree near a pole of Gamma(alpha + 1)",
+    );
+}
+
+#[test]
+fn test_gengegenbauer_inexact_alpha_near_pole() {
+    // Both p - q and 2t - 1 round. Check the existing path for inexact alpha against its
+    // previous result, since the pole correction assumes an exact shape.
+    assert_close(
+        eval_gengegenbauer(42.5, -3.0 - 1e-12, 1.000_000_000_000_000_2, 0.1),
+        2.801_784_591_660_860_4e-25,
+        5e-14,
+        "inexact p - q",
     );
 }
 
