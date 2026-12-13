@@ -922,7 +922,7 @@ fn loses_alpha_offset(n: f64, a: Dd, b: Dd, x: Option<f64>, lo: f64, monic: bool
     // Competing poles of Γ(n + a + 1) and Γ(2n + p) can cancel the rounding error.
     // The upper parameter sum + 1 must also resolve its distance to termination.
     // The first upper -n is exact and c + n is covered by the top check.
-    // Pfaff retains the low word of c - upper, but the Euler and connection formulas can drop it.
+    // Pfaff can retain the low word of c - upper, while Euler and connection formulas can drop it.
     let loses = |x: f64, e: f64| x < 0.5 && e.abs() > HYP2F1_RECUR_TOL * (x - x.round()).abs();
     loses(c, err)
         && !loses(top + 1.0, err)
