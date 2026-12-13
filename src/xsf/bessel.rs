@@ -2101,8 +2101,31 @@ pub(crate) fn cyl_bessel_j_f64(v: f64, x: f64) -> f64 {
     real_bessel_j_override(v, x).unwrap_or_else(|| cyl_bessel_j_amos(v, x))
 }
 
+/// Bitwise equal to two scalar calls at v and v + 1.
+pub(crate) fn cyl_bessel_j_pair_f64(v: f64, x: f64) -> (f64, f64) {
+    let w = v + 1.0;
+    // Both mlri calls need the same fractional order and start index (no ratio search).
+    let miller = |u| {
+        amos::i_sequence_method(x, u) == amos::IMethod::MillerSeries
+            && real_bessel_j_override(u, x).is_none()
+    };
+    if v >= 0.0 && w - 1.0 == v && w.floor() < x.floor() && miller(v) && miller(w) {
+        let mut pair = [C64::NAN; 2];
+        amos::besi(c64(0.0, -x), v, 1, 2, &mut pair, &mut 0);
+        // Rotate each order by its own phase, as the scalar calls do (ZBESJ rotates by i).
+        let j = |u, i: C64| real_bessel_j_result(u, x, i * amos::besj_phase(u));
+        (j(v, pair[0]), j(w, pair[1]))
+    } else {
+        (cyl_bessel_j_f64(v, x), cyl_bessel_j_f64(w, x))
+    }
+}
+
 fn cyl_bessel_j_amos(v: f64, x: f64) -> f64 {
-    let res = cyl_bessel_j_c64(v, c64(x, 0.0));
+    real_bessel_j_result(v, x, cyl_bessel_j_c64(v, c64(x, 0.0)))
+}
+
+/// Retry an exceptional real AMOS result with Cephes.
+fn real_bessel_j_result(v: f64, x: f64, res: C64) -> f64 {
     // Unlike in xsf (scipy/xsf#402), also if AMOS underflowed.
     if !res.re.is_finite() || amos_underflow(res.re, v, x) {
         /* AMOS returned NaN or inf, possibly due to overflow */
@@ -4274,4 +4297,21 @@ pub fn jahnke_emden_lambda<V: Into<f64>>(v: V, x: f64) -> (Vec<f64>, Vec<f64>) {
     vl.resize(n + 1, f64::NAN);
     dl.resize(n + 1, f64::NAN);
     (vl, dl)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn j_pair_matches_scalar() {
+        let (.., rl, _) = amos::MACH;
+        for v in [-0.5, 0.0, 0.1, 0.25, 0.75, 4.5, 10.0] {
+            for x in [3.0, 5.0, 5.906_142_698_842_492, 12.3, rl.next_down(), rl] {
+                let (j, next) = cyl_bessel_j_pair_f64(v, x);
+                assert_eq!(j.to_bits(), cyl_bessel_j_f64(v, x).to_bits());
+                assert_eq!(next.to_bits(), cyl_bessel_j_f64(v + 1.0, x).to_bits());
+            }
+        }
+    }
 }
