@@ -7,6 +7,7 @@
 //! where the CDF is smallest or largest is returned, instead of a root where the CDF underflows
 //! or rounds to it.
 
+use core::cell::OnceCell;
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 
 use crate::ext::quadpack::quad_unimodal;
@@ -680,7 +681,14 @@ fn poisson_sf(nc: f64, sf: impl Fn(f64) -> f64) -> f64 {
     sum
 }
 
-fn chn_residual(x: f64, df: f64, nch: &Nch, p: f64, ln_norm: Option<f64>) -> f64 {
+fn chn_residual(
+    x: f64,
+    df: f64,
+    nch: &Nch,
+    p: f64,
+    ln_norm: Option<f64>,
+    cache: &[OnceCell<f64>],
+) -> f64 {
     let q = 1.0 - p;
     if q >= SF_SWITCH || poisson_shift_lost(df, nch.nc) {
         return cumchn_with_norm::<false>(x, df, nch, ln_norm).0 - p;
@@ -690,7 +698,12 @@ fn chn_residual(x: f64, df: f64, nch: &Nch, p: f64, ln_norm: Option<f64>) -> f64
         let a = df / 2.0;
         -(a * (x.ln() - LN_2) - crate::xsf::lgam1p(a) - nch.nc / 2.0).exp_m1()
     } else {
-        poisson_sf(nch.nc, |j| crate::chdtrc(df + 2.0 * j, x))
+        poisson_sf(nch.nc, |j| {
+            let sf = || crate::chdtrc(df + 2.0 * j, x);
+            cache
+                .get(j as usize)
+                .map_or_else(sf, |entry| *entry.get_or_init(sf))
+        })
     };
     q - sf
 }
@@ -798,7 +811,7 @@ pub fn chndtri(p: f64, df: f64, nc: f64) -> f64 {
         };
         // Unlike in cdflib, cache the fixed-shape log prefactor across CDF evaluations.
         let ln_norm = (nc >= 2.0 * f64::MIN_POSITIVE).then(|| ln_igam_fac_norm(a + center));
-        let residual = |x| chn_residual(x, df, &nch, p, ln_norm);
+        let residual = |x| chn_residual(x, df, &nch, p, ln_norm, &[]);
         // Unlike in cdflib, try bracketed Newton before the existing solver.
         if let Some(ln_norm) = ln_norm
             && (MIN_P..MAX_P).contains(&p)
@@ -893,7 +906,7 @@ pub fn chndtridf(x: f64, p: f64, nc: f64) -> f64 {
     // the CDF decreases in df
     limit_if_p_is_0_or_1(p, false).unwrap_or_else(|| {
         let nch = Nch::new(nc);
-        find_df_root(|df| chn_residual(x, df, &nch, p, None), false)
+        find_df_root(|df| chn_residual(x, df, &nch, p, None, &[]), false)
     })
 }
 
@@ -913,7 +926,10 @@ pub fn chndtrinc(x: f64, df: f64, p: f64) -> f64 {
     }
     // the CDF decreases in nc, from chdtr(df, x) at nc = 0
     limit_if_p_is_0_or_1(p, false).unwrap_or_else(|| {
-        let func = |nc| chn_residual(x, df, &Nch::new(nc), p, None);
+        // Unlike in cdflib, reuse the central tails across trials, as x and df are fixed. The 80
+        // slots cover nc <= 8, the first right bracket, by the bound in `poisson_shift_lost`.
+        let cache = [const { OnceCell::new() }; 80];
+        let func = |nc| chn_residual(x, df, &Nch::new(nc), p, None, &cache);
         find_positive_root(func, f64::MIN_POSITIVE, NC_MAX, false)
     })
 }
