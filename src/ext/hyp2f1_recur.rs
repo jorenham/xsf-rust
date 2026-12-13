@@ -37,6 +37,8 @@
 //!
 //! 4. For `x < -1`, first try the 1/x transformation (DLMF 15.8.2), as `w` is near 1 for large
 //!    `|x|`, where the series take about `|p| |x|` terms.
+//!    - Defer it to step 5 if the positive Pfaff series has `w <= |1/x|` and the nonterminating
+//!      reciprocal series is expected to lose too much to cancellation.
 //!    - Its two `F(..; 1/x)` are computed as above, with `w = 1 / (1 - x)`.
 //!    - If `b - a` is not an integer and `a` or `c - b` is a non-positive integer, the term of `b`
 //!      is 0 (at a pole of its Gamma factors), which leaves that of `a`: for `a = -n`, the
@@ -1727,7 +1729,13 @@ fn hyp2f1_recur_dd(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd) -> Option<Scaled> {
     // the 1/x transformation (step 4), or the 1/t transformation (step 5)
     let try_recip = || recip_of_x(a, b, c, x, ln_1mx, false);
     // For x < -1 or x >= 0.9, first try that, as its series are much shorter if w is near 1.
-    let recip_first = !(-1.0..HYP2F1_RECUR_NEAR1).contains(&x);
+    // For terms starting like (-r)^k/k!, expect cancellation of exp(2r) unless terminating.
+    let recip_first = if x < -1.0 && w.hi <= -1.0 / x && c.hi > 0.0 && b.hi < 0.0 && a.hi > 1.0 {
+        let r = -b.hi * (a.hi - c.hi) / ((a.hi - b.hi - 1.0) * (1.0 - x));
+        2.0 * r <= (HYP2F1_ETHRESH / MACHEP).ln() || a.is_integer() || (c - b).is_integer()
+    } else {
+        !(-1.0..HYP2F1_RECUR_NEAR1).contains(&x)
+    };
     let recip = recip_first.then(try_recip).flatten();
     if err_of(recip) <= HYP2F1_ETHRESH {
         return recip;
