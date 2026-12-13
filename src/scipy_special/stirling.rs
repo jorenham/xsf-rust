@@ -1,5 +1,7 @@
+use core::mem;
+
 use num_bigint::BigUint;
-use num_traits::{CheckedAdd, CheckedMul, Unsigned};
+use num_traits::Unsigned;
 
 pub trait Stirling2Output: crate::sealed::Sealed {
     fn stirling2(n: u32, k: u32) -> Self;
@@ -13,6 +15,10 @@ macro_rules! impl_stirling2_exact {
                 stirling2_exact(n, k, |n| {
                     let shift = (u128::BITS + 1).checked_sub(n).unwrap();
                     Self::try_from(u128::MAX >> shift).ok().unwrap()
+                }, |factor, cell, prev| {
+                    factor.checked_mul(cell)
+                        .and_then(|product| product.checked_add(*prev))
+                        .expect("stirling2 overflow")
                 })
             }
         }
@@ -24,7 +30,12 @@ impl_stirling2_exact!(u8, u16, u32, u64, u128, usize);
 impl Stirling2Output for BigUint {
     #[inline]
     fn stirling2(n: u32, k: u32) -> Self {
-        stirling2_exact(n, k, |n| (Self::ONE << (n - 1)) - Self::ONE)
+        stirling2_exact(
+            n,
+            k,
+            |n| (Self::ONE << (n - 1)) - Self::ONE,
+            |factor, cell, prev| factor * cell + prev,
+        )
     }
 }
 
@@ -85,10 +96,11 @@ pub fn stirling2<T: Stirling2Output>(n: u32, k: u32) -> T {
 }
 
 #[inline]
-fn stirling2_exact<T: Unsigned + CheckedAdd + CheckedMul + Clone + TryFrom<u128>>(
+fn stirling2_exact<T: Unsigned + Clone + TryFrom<u128>>(
     n: u32,
     k: u32,
     two_blocks: impl FnOnce(u32) -> T,
+    update: impl Fn(T, T, &T) -> T,
 ) -> T {
     if n == k || (n > 0 && k == 1) {
         return T::one();
@@ -111,10 +123,8 @@ fn stirling2_exact<T: Unsigned + CheckedAdd + CheckedMul + Clone + TryFrom<u128>
         // S(i + 1, j + 1) can contribute to S(n, k) only if i - j <= n - k.
         for j in (i.saturating_sub(deficit).max(1)..i.min(k)).rev() {
             let factor = T::try_from((j + 1) as u128).ok().unwrap();
-            n_row[j] = factor
-                .checked_mul(&n_row[j])
-                .and_then(|product| product.checked_add(&n_row[j - 1]))
-                .expect("stirling2 overflow");
+            let cell = mem::replace(&mut n_row[j], T::zero());
+            n_row[j] = update(factor, cell, &n_row[j - 1]);
         }
     }
     n_row.pop().unwrap()
