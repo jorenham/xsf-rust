@@ -12,7 +12,9 @@ use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 
 use crate::ext::quadpack::quad_unimodal;
 use crate::ext::{exp_rounded, ln_abs_gamma_ratio_dd, ln_dd};
-use crate::utils::{DENORM_MIN, EPSILON_SQ, SQRT_FRAC_2_PI, SQRT_PI, exp_remainder_coeffs, pow2};
+use crate::utils::{
+    DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI, exp_remainder_coeffs, pow2,
+};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_2_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
 };
@@ -1695,9 +1697,27 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
     } else {
         // Unlike in SciPy, bracketed, with Chandrupatla in `asinh(t)`, as the tails can be as
         // heavy as `|t|^-df`
-        let func = |x: f64| nctdtr(df, nc, x.sinh()) - p;
         let x_max = f64::MAX.asinh();
         let x0 = (nc + crate::ndtri(p)).asinh();
+        // Use cumtnc away from the root if the first unit step stays on nc's side of zero.
+        // Check the sign again as the bracket expands. Require a nonzero Poisson mode and
+        // λ/256 <= 1/4 as in nct_series. Limit cancellation in 1 - ccum to a quarter of
+        // the bits at the root and amplification by df or 1/df to half the bits.
+        let coarse = p >= SF_SWITCH
+            && (1.0..=64.0).contains(&(0.5 * nc * nc))
+            && (SQRT_EPSILON..=SQRT_EPSILON.recip()).contains(&df)
+            && x0 * nc.signum() > 1.0;
+        let func = |x: f64| {
+            let t = x.sinh();
+            if coarse && t * nc > 0.0 {
+                let residual = cumtnc(t, df, nc) - p;
+                // Recompute with the accurate CDF for the last half of the bits.
+                if residual.abs() > SQRT_EPSILON {
+                    return residual;
+                }
+            }
+            nctdtr(df, nc, t) - p
+        };
         let (xl, xr, f_xl, f_xr, bracket_status) =
             bracket_root_for_cdf_inversion(func, x0, -x_max, x_max, -1.0, 1.0, 2.0, 2.0, true, 64);
         // relative and absolute, as the rounding of `nctdtr` can jump at `t = 0`
