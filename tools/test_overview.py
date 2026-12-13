@@ -334,8 +334,12 @@ def test_render() -> None:
     assert '<tbody id="f">' in page
     assert '<a href="u">a</a>,<span class="none">xsf::f</span>' in page
     g = page[page.index('<tbody id="g">') : page.index('<tbody id="h">')]
-    assert '<td class="pill" colspan="4" data-sort="" data-label="Reference">' in g
-    assert g.count("<td") == 3
+    assert '<td data-sort="" data-label="Reference"></td>' in g
+    assert g.count("<td") == 4
+    assert (
+        '<td class="pill" colspan="3" data-sort=""><span class="tag">xsf-rust only</span></td>'
+        in g
+    )
     assert (
         '<td class="pill" colspan="3" data-sort=""><span class="tag">not measured</span></td>'
         in g

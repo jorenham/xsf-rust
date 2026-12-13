@@ -407,18 +407,13 @@
                       {% endfor %}
                     </td>
                   {% else %}
-                    <td
-                      class="pill"
-                      colspan="{{ labels|length - split + 1 }}"
-                      data-sort=""
-                      data-label="Reference"
-                    >
-                      <span class="tag">xsf-rust only</span>
-                    </td>
+                    <td data-sort="" data-label="Reference"></td>
                   {% endif %}
-                  {% if references[name] and mark == "none" %}
+                  {% if not references[name] or mark == "none" %}
                     <td class="pill" colspan="{{ labels|length - split }}" data-sort="">
-                      <span class="tag">not compared</span>
+                      <span class="tag">{{
+                        "not compared" if references[name] else "xsf-rust only"
+                      }}</span>
                     </td>
                   {% endif %}
                 {% endif %}
