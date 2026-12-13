@@ -1,6 +1,7 @@
 #![allow(clippy::cast_possible_wrap)]
 
 use core::ops::{Add, Mul};
+use std::sync::LazyLock;
 
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, LN_2, PI, TAU};
 
@@ -3330,18 +3331,28 @@ fn itika(x: f64, compute_k0: bool) -> (f64, f64) {
     let mut ti;
     let mut tk = 0.0;
     let mut r;
-    let x2;
 
     if x == 0.0 {
         return (0.0, 0.0);
     } else if x < 40.0 {
         // Unlike in xsf (scipy/xsf#379), the series of `ti` is used for x < 40 (instead of 20)
-        x2 = x * x;
+        // Unlike in xsf, tabulate 1 / (4^k k!^2 (2k+1)) and advance x^(2k) without division.
+        // The largest power is bounded by 40^100 < 2^533.
+        const COEF: [f64; 50] = {
+            let mut a = [0.0; 50];
+            let (mut k, mut denom) = (1, 1.0);
+            while k <= a.len() {
+                denom *= (4 * k * k) as f64;
+                a[k - 1] = 1.0 / (denom * (2 * k + 1) as f64);
+                k += 1;
+            }
+            a
+        };
         ti = 1.0;
-        r = 1.0;
-        for k in 1..=50 {
-            r = 0.25 * r * (f64::from(2 * k) - 1.0) / (f64::from(2 * k) + 1.0) / f64::from(k * k)
-                * x2;
+        let mut power = 1.0;
+        for &a in &COEF {
+            power = power * x * x;
+            r = a * power;
             ti += r;
             // Unlike in xsf (scipy/xsf#379), stop at machine epsilon instead of 1e-12, which loses
             // up to 2e-13. Scaling the positive, normal sum by epsilon is exact.
@@ -3351,7 +3362,6 @@ fn itika(x: f64, compute_k0: bool) -> (f64, f64) {
         }
         ti *= x;
     } else {
-        x2 = 0.0;
         ti = 1.0;
         r = 1.0;
         for k in 1..=28 {
@@ -3374,6 +3384,7 @@ fn itika(x: f64, compute_k0: bool) -> (f64, f64) {
     }
 
     if x < 0.5 {
+        let x2 = x * x;
         let e0 = el + (x / 2.0).ln();
         let mut b1 = 1.0 - e0;
         let mut b2 = 0.0;
@@ -3398,7 +3409,16 @@ fn itika(x: f64, compute_k0: bool) -> (f64, f64) {
         // π/2 and the tail int_x^inf K0 = int_0^inf exp(-x cosh(u)) / cosh(u) du (DLMF 10.32.9)
         // evaluated by quadrature.
         // The xsf series runs up to x = 12, where its asymptotic expansion takes over.
-        let tail = trapezoid_cosh::<true>(x, |_, c| (-x * c).exp() / (1.0 + c)) * (-x).exp();
+        let h = PI * PI / (x + 45.0);
+        let v = (0.5 * h).sinh();
+        let twice_cosh_h_m1 = 4.0 * v * v;
+        let (mut cosh_m1, mut delta) = (0.0, 0.5 * twice_cosh_h_m1);
+        let tail = trapezoid_cosh(h, 1.0, |_| {
+            // Advance cosh(j h) - 1 by the addition formula with positive steps.
+            cosh_m1 += delta;
+            delta += twice_cosh_h_m1 * (1.0 + cosh_m1);
+            (-x * cosh_m1).exp() / (1.0 + cosh_m1)
+        }) * (-x).exp();
         tk = FRAC_PI_2 + (FRAC_PI_2_DD.lo - tail);
     } else {
         tk = 1.0;
@@ -3413,36 +3433,19 @@ fn itika(x: f64, compute_k0: bool) -> (f64, f64) {
     (ti, tk)
 }
 
-/// `h * (f(0, 0) / 2 + sum_j f(j h, c_j))` for `j >= 1` and `c_j = cosh(j h) - 1`, i.e. the
-/// trapezoidal rule for `int_0^inf f(u, cosh(u) - 1) du`. The integrands decay like
-/// `exp(-x (cosh(u) - 1))` on the real axis and have their nearest singularities at `u = +-i pi/2`.
+/// `h * (f(0) / 2 + sum_j t_j)` for `j = 1, ..., 40` and `t_j = term(j) = f(j h)`, i.e. the
+/// trapezoidal rule for `int_0^inf f(u) du`, stopped once a term drops below `1e-17` of the sum.
+/// The integrands decay like `exp(-x (cosh(u) - 1))` on the real axis and have their nearest
+/// singularities at `u = +-i pi/2`.
 ///
-/// The exponential factor grows to `exp(x)` at the singularities, so the step
-/// `h = pi^2 / (x + 45)` sets the relative mesh error scale to `exp(x - pi^2 / h) = exp(-45)`
+/// The exponential factor grows to `exp(x)` at the singularities, so a step
+/// `h <= pi^2 / (x + 45)` sets the relative mesh error scale to `exp(x - pi^2 / h) <= exp(-45)`
 /// times an integrand-dependent prefactor.
-fn trapezoid_cosh<const RECURRENCE: bool>(x: f64, f: impl Fn(f64, f64) -> f64) -> f64 {
-    let h = PI * PI / (x + 45.0);
-    let mut s = 0.5 * f(0.0, 0.0);
+fn trapezoid_cosh(h: f64, f0: f64, mut term: impl FnMut(usize) -> f64) -> f64 {
+    let mut s = 0.5 * f0;
     let mut error = 0.0;
-    let twice_cosh_h_m1 = if RECURRENCE {
-        let v = (0.5 * h).sinh();
-        4.0 * v * v
-    } else {
-        0.0
-    };
-    let (mut cosh_m1, mut delta) = (0.0, 0.5 * twice_cosh_h_m1);
     for j in 1..=40 {
-        let u = h * f64::from(j);
-        let c = if RECURRENCE {
-            // Advance cosh(j h) - 1 by the addition formula with positive steps.
-            cosh_m1 += delta;
-            delta += twice_cosh_h_m1 * (1.0 + cosh_m1);
-            cosh_m1
-        } else {
-            let v = (0.5 * u).sinh();
-            2.0 * v * v
-        };
-        let t = f(u, c);
+        let t = term(j);
         // Sum the quadrature terms with compensation.
         let y = t - error;
         let next = s + y;
@@ -3697,7 +3700,20 @@ fn ittika(x: f64, compute_k0: bool) -> (f64, f64) {
     } else if x < 40.0 {
         // Unlike in xsf (scipy/xsf#379), apply the trapezoidal rule to int_0^inf u tanh(u)
         // exp(-x cosh(u)) du, from int_0^inf E1(x cosh(u)) du by parts (DLMF 10.32.9).
-        trapezoid_cosh::<false>(x, |u, c| (u * u.tanh()) * (-x * c).exp()) * (-x).exp()
+        // Unlike in xsf, cache the nodes and weights. The coarsest dyadic step satisfying
+        // h <= pi^2 / (40 + 45) and cosh(41 h) - 1 > 40 gives exact j h.
+        const H: f64 = 7.0 / 64.0;
+        static NODES: LazyLock<[(f64, f64); 40]> = LazyLock::new(|| {
+            core::array::from_fn(|i| {
+                let u = (i + 1) as f64 * H;
+                let v = (0.5 * u).sinh();
+                (2.0 * v * v, u * u.tanh())
+            })
+        });
+        trapezoid_cosh(H, 0.0, |j| {
+            let (cosh_m1, weight) = NODES[j - 1];
+            weight * (-x * cosh_m1).exp()
+        }) * (-x).exp()
     } else {
         let mut ttk_ = 1.0;
         r = 1.0;
