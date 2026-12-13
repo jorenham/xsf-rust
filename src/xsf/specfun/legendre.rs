@@ -125,8 +125,11 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         return value;
     }
     let order = f64::from(mx);
-    // Unlike in xsf, evaluate the negative order directly when Γ(v + |m| + 1) overflows.
-    let overflow = m < 0 && nv >= 0 && x.abs() <= 1.0 && gamma2(vx + order + 1.0).is_infinite();
+    // Unlike in xsf, evaluate the negative order directly when Γ(v + |m| + 1) overflows
+    // (170! is the largest finite factorial).
+    let sum = vx + order;
+    let overflow =
+        m < 0 && nv >= 0 && x.abs() <= 1.0 && sum > 170.0 && gamma2(sum + 1.0).is_infinite();
     if overflow {
         if v0 == 0.0 {
             return crate::assoc_legendre_p(nv, m, x);
