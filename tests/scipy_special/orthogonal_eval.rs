@@ -717,6 +717,14 @@ fn test_sh_jacobi_integer_degree_negative_alpha() {
 }
 
 #[test]
+fn test_gengegenbauer_complex_inexact_shapes() {
+    // At n = 1 and p = 0 the polynomial is z - q, even when q - 1 rounds (#3980).
+    let q = -1.0 - f64::EPSILON;
+    let z = c64(-1.0 - 5.0 * f64::EPSILON, 2.0_f64.powi(-42));
+    assert_eq!(eval_gengegenbauer(1.0, 0.0, q, z), z - q);
+}
+
+#[test]
 fn test_gengegenbauer_integer_degree_negative_alpha() {
     // Arb, through DLMF 18.5.8, at α = p - q.
     xsref::assert_cases(

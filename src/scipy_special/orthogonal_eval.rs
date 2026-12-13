@@ -855,7 +855,8 @@ pub trait PolyArg<N>: sealed::PointInput {
     fn eval_sh_jacobi(self, n: N, alpha: f64, beta: f64) -> Self::Output;
 
     #[doc(hidden)]
-    fn shifted_jacobi<const CHECKED: bool>(self, n: N, a: f64, b: f64) -> Self::Output {
+    fn shifted_jacobi<const CHECKED: bool>(self, n: N, shapes: [(f64, f64); 2]) -> Self::Output {
+        let [(a, _), (b, _)] = shapes;
         self.eval_sh_jacobi(n, a, b)
     }
 
@@ -902,10 +903,11 @@ fn jacobi_cut(n: f64, a: f64, b: f64) -> Option<f64> {
 }
 
 trait Jacobi: sealed::OrthoPolyArg {
-    /// Corresponds to `xsf::detail::eval_jacobi`; `lo` is the argument residual for the scaled
-    /// retry
+    /// Corresponds to `xsf::detail::eval_jacobi`. The scaled retry uses the argument residual `lo`.
+    /// The coefficient retry also uses the low words of both shapes.
     #[inline]
-    fn jacobi<const CONNECT: bool>(self, n: f64, a: f64, b: f64, lo: f64) -> Self {
+    fn jacobi<const CONNECT: bool>(self, n: f64, alpha: Dd, beta: Dd, lo: f64) -> Self {
+        let (a, b) = (alpha.hi, beta.hi);
         let z = self.into();
         let endpoint = z.im == 0.0 && is_jacobi_endpoint(z.re) && a.is_finite() && b.is_finite();
         // Unlike in xsf, integer degrees with `alpha, beta > -1` use the recurrence of the integer
@@ -924,7 +926,7 @@ trait Jacobi: sealed::OrthoPolyArg {
             } else if n == 1.0 {
                 return (self - 1.0) * (0.5 * (1.0 + b));
             } else if n > 1.0 {
-                let p = self.jacobi::<CONNECT>(n - 1.0, 1.0, b, lo);
+                let p = self.jacobi::<CONNECT>(n - 1.0, Dd::ONE, beta, lo);
                 return (self - 1.0) * ((n + b) / (2.0 * n)) * p;
             }
         }
@@ -965,7 +967,7 @@ trait Jacobi: sealed::OrthoPolyArg {
             let d = n + c;
             let child = |n, a| match connect(n, a) {
                 Some((p, _)) => (Self::from(p), true),
-                None => (self.jacobi::<false>(n, a, b, lo), false),
+                None => (self.jacobi::<false>(n, Dd { hi: a, ..alpha }, beta, lo), false),
             };
             let (p, p_connected) = child(n, c);
             let (q, q_connected) = child(n - 1.0, c + 1.0);
@@ -990,7 +992,8 @@ trait Jacobi: sealed::OrthoPolyArg {
                 return if self.is_nan() { self } else { Self::ZERO };
             }
             let w = (self - 1.0) * 0.5;
-            return Self::endpoint_power(self.jacobi::<CONNECT>(n + a, -a, b, lo), w, n, -a, b);
+            let p = self.jacobi::<CONNECT>(n + a, -alpha, beta, lo);
+            return Self::endpoint_power(p, w, n, -a, b);
         }
         // Unlike in xsf, where the binomial is NaN for an integer α < -n, use the checked product
         // of `jacobi_near_int_alpha` there on the real axis, and near an integer α < -1 for real
@@ -1013,7 +1016,7 @@ trait Jacobi: sealed::OrthoPolyArg {
             a,
             b,
             || (self + 1.0) * 0.5,
-            |n, a, b| self.jacobi::<true>(n, a, b, lo),
+            |n| self.jacobi::<true>(n, alpha, -beta, lo),
         ) {
             return p;
         }
@@ -1090,14 +1093,7 @@ trait Jacobi: sealed::OrthoPolyArg {
         if check
             && !is_classical(a, b)
             && int_degree(n, 0.0, 0.0).is_some()
-            && let Some((r, i)) = jacobi_coefficient::<f64>(n, a, b, [z.re, lo, z.im])
-            && !((p - r - (self - z.re) * i).norm() <= HYP2F1_ETHRESH * r.abs())
-            && let Some((u, v)) = jacobi_coefficient::<Dd>(n, a, b, [z.re, lo, z.im])
-            && agrees_with_dd(r, u)
-            && (z.im == 0.0 || agrees_with_dd(i, v))
-            && let y = (self - z.re) * v + u
-            && y.is_finite()
-            && !((p - y).norm() <= HYP2F1_ETHRESH * y.norm())
+            && let Some(y) = self.coefficient_retry(n, alpha, beta, lo, p)
         {
             return y;
         }
@@ -1109,7 +1105,7 @@ trait Jacobi: sealed::OrthoPolyArg {
             && near_pole(a + 1.0)
             && !near_pole(b + 1.0)
         {
-            return (self * -1.0).jacobi::<CONNECT>(n, b, a, -lo) * neg_one_pow(n);
+            return (self * -1.0).jacobi::<CONNECT>(n, beta, alpha, -lo) * neg_one_pow(n);
         }
         // Unlike in xsf, factor the left endpoint zero if the original evaluation loses digits.
         if b <= -1.0
@@ -1119,6 +1115,23 @@ trait Jacobi: sealed::OrthoPolyArg {
             return p;
         }
         p
+    }
+
+    /// Retry a discrepant complex Jacobi value, checking both coefficient components in Dd.
+    fn coefficient_retry(self, n: f64, a: Dd, b: Dd, lo: f64, p: Self) -> Option<Self> {
+        let z = self.into();
+        let arg = [z.re, lo, z.im];
+        let iy = self - z.re;
+        let (r, i) = jacobi_coefficient(n, a.hi, b.hi, arg)?;
+        if (p - r - iy * i).norm() <= HYP2F1_ETHRESH * r.abs() {
+            return None;
+        }
+        let (u, v) = jacobi_coefficient(n, a, b, arg)?;
+        if !agrees_with_dd(r, u) || z.im != 0.0 && !agrees_with_dd(i, v) {
+            return None;
+        }
+        let y = iy * v + u;
+        (y.is_finite() && !((p - y).norm() <= HYP2F1_ETHRESH * y.norm())).then_some(y)
     }
 
     #[inline]
@@ -1145,19 +1158,19 @@ trait Jacobi: sealed::OrthoPolyArg {
     }
 
     /// `P_n^(α, -l)` for an integer `α < -n` and `1 <= l <= n` as `binom(n + α, l) / binom(n, l)
-    /// w^l P_{n-l}^(α, l)`, given `w = (x + 1) / 2` and `p(n - l, α, l)` at the same `x` (DLMF
-    /// 18.5.8 and Table 18.6.1), if finite
+    /// w^l P_{n-l}^(α, l)`, given `w = (x + 1) / 2` and `p(n - l) = P_{n-l}^(α, l)` at the same
+    /// `x` (DLMF 18.5.8 and Table 18.6.1), if finite
     fn int_alpha_left_zero(
         n: f64,
         a: f64,
         b: f64,
         w: impl FnOnce() -> Self,
-        p: impl FnOnce(f64, f64, f64) -> Self,
+        p: impl FnOnce(f64) -> Self,
     ) -> Option<Self> {
         let zero =
             is_int_alpha_below_n(n, a) && n <= MAX_RECURRENCE_DEGREE && is_neg_int(b) && -b <= n;
         let w = zero.then(w).filter(|w| w.norm() < LEFT_ZERO_RADIUS)?;
-        Some(Self::endpoint_power(p(n + b, a, -b), w, n, -b, a)).filter(Self::is_finite)
+        Some(Self::endpoint_power(p(n + b), w, n, -b, a)).filter(Self::is_finite)
     }
 
     /// `p w^l` times [`jacobi_endpoint_ratio`]`(n, l, c)`
@@ -1201,7 +1214,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
                 && n.fract() != 0.0
         });
         if let Some(x) = x {
-            let old = x.jacobi::<true>(n, a, b, 0.0);
+            let old = x.jacobi::<true>(n, a.into(), b.into(), 0.0);
             let candidate =
                 jacobi_left_connection::<true>(n, a, b, x.midpoint(1.0)).or_else(|| {
                     let (g, err) = crate::ext::jacobi_pfaff(n, a, b, x, old / binom_alpha(n, a))?;
@@ -1216,7 +1229,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             }
             return Self::from(old);
         }
-        self.jacobi::<true>(n, a, b, 0.0)
+        self.jacobi::<true>(n, a.into(), b.into(), 0.0)
     }
 
     /// Corresponds to `xsf::detail::eval_legendre`
@@ -1245,7 +1258,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn eval_sh_jacobi(self, n: f64, a: f64, b: f64) -> Self {
-        self.shifted_jacobi::<true>(n, a, b)
+        self.shifted_jacobi::<true>(n, [(a, 0.0), (b, 0.0)])
     }
 
     #[inline]
@@ -1259,7 +1272,8 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     }
 
     #[inline]
-    fn shifted_jacobi<const CHECKED: bool>(self, n: f64, a: f64, b: f64) -> Self {
+    fn shifted_jacobi<const CHECKED: bool>(self, n: f64, shapes: [(f64, f64); 2]) -> Self {
+        let [(a, da), (b, db)] = shapes;
         // Unlike in xsf, check the Jacobi cut before shifting the argument.
         let on_cut = CHECKED && self.on_cut(n, 0.0);
         if on_cut && let Some(y) = jacobi_cut(n, a, b) {
@@ -1299,7 +1313,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
                         a,
                         b,
                         || self,
-                        |n, a, b| self.shifted_jacobi::<true>(n, a, b),
+                        |n| self.shifted_jacobi::<true>(n, [(a, da), (-b, -db)]),
                     )
                 })
             {
@@ -1320,13 +1334,14 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             if let Some(x) = z.as_f64() {
                 // Unlike in xsf, keep the low word of 2t - 1 for the recurrence and scaled retry.
                 return try_jacobi_recurrence(n, a, b, x, lo)
-                    .map_or_else(|| z.jacobi::<false>(n, a, b, lo), Self::from);
+                    .map_or_else(|| z.jacobi::<false>(n, a.into(), b.into(), lo), Self::from);
             }
         }
+        // Unlike in xsf, bypass eval_jacobi for integer degrees to retain the low word of 2z - 1.
         if CHECKED && !on_cut && n.fract() != 0.0 {
             z.eval_jacobi(n, a, b)
         } else {
-            z.jacobi::<true>(n, a, b, lo)
+            z.jacobi::<true>(n, Dd { hi: a, lo: da }, Dd { hi: b, lo: db }, lo)
         }
     }
 
@@ -1982,8 +1997,8 @@ fn jacobi_recurrence_region(n: f64, a: f64, b: f64, x: f64) -> bool {
 /// The coefficient of t^n in (1 + u t)^(n + a) (1 + v t)^(n + b) (DLMF 18.5.8), if normal.
 /// Differentiate the product and clear both linear denominators to advance its coefficients.
 /// For complex arguments carry the imaginary part divided by y, even for subnormal y.
-fn jacobi_coefficient<T: Real>(n: f64, a: f64, b: f64, [x, lo, y]: [f64; 3]) -> Option<(f64, f64)> {
-    let [one, half, a, b, x, lo] = [1.0, 0.5, a, b, x, lo].map(T::from_f64);
+fn jacobi_coefficient<T: Real>(n: f64, a: T, b: T, [x, lo, y]: [f64; 3]) -> Option<(f64, f64)> {
+    let [one, half, x, lo] = [1.0, 0.5, x, lo].map(T::from_f64);
     let (u, v) = ((x + one + lo) * half, (x - one + lo) * half);
     let (mut prev, mut next, mut exponent) = (T::from_f64(0.0), one, 0);
     let (mut prev_im, mut im) = (prev, prev);
@@ -2027,7 +2042,7 @@ fn jacobi_scaled_retry(
         // In exact arithmetic, for k <= 2n + a + b + 1, p <= 0 and q >= 0 so the alternating
         // coefficients add in phase.
         let (p, _) = jacobi_coefficient::<f64>(n, a, b, [x, lo, 0.0])?;
-        let (v, _) = jacobi_coefficient::<Dd>(n, a, b, [x, lo, 0.0])?;
+        let (v, _) = jacobi_coefficient::<Dd>(n, a.into(), b.into(), [x, lo, 0.0])?;
         ((p - v).abs() < HYP2F1_ETHRESH * v.abs()).then_some(v)
     } else {
         None
@@ -2163,7 +2178,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
             [p_dd, p].into_iter().find(|&v| within(v)).unwrap_or(y)
         })
     } else {
-        x.jacobi::<true>(f64::from(n), alpha, beta, lo)
+        x.jacobi::<true>(f64::from(n), alpha.into(), beta.into(), lo)
     };
     // At a root, the 2F1 can be NaN or noise where `p` is an exact zero, so keep that zero
     // unless the 2F1 is close to `p_dd`. Where the 2F1 is nonfinite, use a finite `p_dd` or
@@ -2658,8 +2673,10 @@ fn gengegenbauer_point<N: Into<f64> + Copy, Z>(z: Z, n: N, p: f64, q: f64, norm:
 where
     Z: sealed::OrthoPolyArg + PolyArg<N, Output = Z>,
 {
+    // Unlike in xsf, keep both shape residuals for the double-double coefficient retry.
+    let shapes = [two_sum(p, -q), two_sum(q, -1.0)];
     // The Jacobi error comparison precedes the rounding of this independent normalization.
-    let g = z.shifted_jacobi::<false>(n, p - q, q - 1.0) / norm;
+    let g = z.shifted_jacobi::<false>(n, shapes) / norm;
     let n = n.into();
     let settled = g.is_finite() && norm.is_finite();
     let t = if settled { z.as_f64() } else { z.as_real() };
@@ -2885,10 +2902,11 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     gegenbauer_degree_recurrence(n, alpha, z, &y).unwrap_or(y)
 }
 
-/// `C_n^(alpha)(z)` for complex `z`, `alpha < -1/2` and non-integer `2 alpha`, by the
-/// degree recurrence (DLMF 18.9.1) from the first `k0` on the `n - j` ladder with
-/// `k0 + 2 alpha > 1`, when the 2F1 cancels and the recurrence is well conditioned.
-/// For integer degrees with `n - 1 <= -alpha`, start at zero instead.
+/// `C_n^(alpha)(z)` for complex `z` by the degree recurrence (DLMF 18.9.1) in two regions:
+/// - For integer `n >= 1` and noninteger `alpha <= 1 - n`, start at zero off the imaginary axis
+///   when the argument sensitivity is small.
+/// - For `alpha < -1/2` and noninteger `2 alpha`, start at the first `k0` on the `n - j` ladder
+///   with `k0 + 2 alpha > 1` when the 2F1 cancels and the recurrence is well conditioned.
 fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
     n: f64,
     alpha: f64,
