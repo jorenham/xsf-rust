@@ -3312,8 +3312,9 @@ fn test_eval_jacobi_complex_alpha_lt_minus_one() {
 
 #[test]
 fn test_eval_jacobi_complex_alpha_lt_minus_one_overflow() {
-    // |P| ~ |(1 + z) / 2|^(-50) overflows next to z = -1
-    assert!(eval_jacobi(2.5, -1.5, 50.0, c64(-1.0, 1e-8)).re.is_infinite());
+    // |P| ~ |(1 + z) / 2|^(-50) overflows next to z = -1 (in an argument that rounding decides)
+    let y = eval_jacobi(2.5, -1.5, 50.0, c64(-1.0, 1e-8));
+    assert_eq!(y.norm(), f64::INFINITY);
 }
 
 #[test]
