@@ -203,9 +203,9 @@ def scientific(value: float) -> str:
 
 
 def duration(ns: float) -> str:
-    """Format a time in nanoseconds with three significant digits."""
+    """Format a time in nanoseconds with three significant digits, below 100 units."""
     value, unit = float(f"{ns:.3g}"), 0
-    while value >= 1000 and unit + 1 < len(UNITS):
+    while value >= 100 and unit + 1 < len(UNITS):
         value, unit = value / 1000, unit + 1
     return f"{fixed(value)} {UNITS[unit]}"
 
