@@ -4097,30 +4097,33 @@ fn rcty(x: f64, ry: &mut [f64], dy: &mut [f64]) {
         return;
     }
     ry[1] = ry[0] / x - dy[0];
-    dy[1] = mul_div_add(-1.0, ry[1], x, ry[0]);
 
     let mut rf0 = ry[0];
     let mut rf1 = ry[1];
     // Unlike in xsf, compute derivatives within the forward recurrence.
-    let mut terms = (2..=n).zip(ry.iter_mut().zip(dy).skip(2));
+    // Pair R_k with D_{k-1} so neither division depends on the other.
+    let mut terms = (2..=n).zip(ry[2..].iter_mut().zip(&mut dy[1..]));
     for (k, (r, d)) in terms.by_ref() {
         let k = f64::from(k);
         let rf2 = mul_div_add(2.0 * k - 1.0, rf1, x, -rf0);
         *r = rf2;
-        *d = mul_div_add(-k, rf2, x, rf1);
+        *d = mul_div_add(1.0 - k, rf1, x, rf0);
         (rf0, rf1) = (rf1, rf2);
         if rf2.abs() == f64::INFINITY {
-            break;
+            // Unlike in xsf, fill both overflow tails in one pass using only the sign of x.
+            // In the tail D_{k-1} and R_k have opposite signs.
+            let sign = 1.0_f64.copysign(x);
+            for (_, (r, d)) in terms {
+                rf1 *= sign;
+                *r = rf1;
+                *d = -rf1;
+            }
+            dy[n as usize] = -rf1 * sign;
+            return;
         }
     }
 
-    // Unlike in xsf, fill both overflow tails in one pass using only the sign of x.
-    let sign = 1.0_f64.copysign(x);
-    for (_, (r, d)) in terms {
-        rf1 *= sign;
-        *r = rf1;
-        *d = -rf1 * sign;
-    }
+    dy[n as usize] = mul_div_add(-f64::from(n), rf1, x, rf0);
 }
 
 /// Compute Riccati-Bessel function of the first kind and derivatives for the first $N$ orders
