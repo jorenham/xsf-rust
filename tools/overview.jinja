@@ -33,6 +33,18 @@
 {% endmacro %}
 {% set accuracy = "Output|Domain|N|Rust peak|Rust gmean|Reference|Ref peak|Ref gmean|Same" %}
 {% set timing = "Spec|Domain|Inputs|Rust (ns)|Reference|Ref (ns)|Ratio|±" %}
+{% set failures = "k∞ infinite errors and n↓ severe subnormal misses across domains" %}
+{%
+  set columns = [
+    ("Gmean", "Geometric mean of the xsf-rust domain gmeans in the accuracy report"),
+    ("Failures", "xsf-rust: " ~ failures),
+    ("Time", "Geometric mean of the xsf-rust time per call across domains"),
+    ("Name", "The SciPy function, else what the reference columns compare with"),
+    ("Gmean", "Geometric mean of the reference domain gmeans in the accuracy report"),
+    ("Failures", "Reference: " ~ failures),
+    ("Time ratio", "Geometric mean of xsf-rust time / xsf, SciPy or NumPy time"),
+  ]
+%}
 {%
   set labels = ["Rust gmean", "Rust failures", "Rust time", "Ref gmean", "Ref failures", "Time ratio"]
 %}
@@ -123,7 +135,7 @@
     }
     .legend {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
       gap: 1rem 2.5rem;
       padding: 0 1.25rem 1rem;
       border: 1px solid var(--line);
@@ -219,11 +231,18 @@
     #overview .pill {
       text-align: center;
     }
+    #overview th[title] > button {
+      text-decoration: underline dotted var(--muted);
+      text-underline-offset: 0.25em;
+    }
     #overview th[colspan] {
       border-bottom: 1px solid var(--line);
       text-align: center;
     }
-    #overview th[colspan] + th[colspan] {
+    #overview th[colspan] + th[colspan],
+    #overview > thead > tr + tr > th:is(:nth-last-child(4), :last-child),
+    #overview td[data-label="Reference"],
+    #overview > tbody > tr:first-child > td:last-child {
       border-left: 1px solid var(--line);
     }
     td:first-child > a {
@@ -314,25 +333,7 @@
     <section class="legend" aria-labelledby="legend">
       <h2 id="legend">Legend</h2>
       <div>
-        <h3>Columns</h3>
-        <dl>
-          <dt>Gmean</dt>
-          <dd>
-            Geometric mean of the domain gmeans in the
-            <a href="{{ reports }}/accuracy.md">accuracy report</a>
-          </dd>
-          <dt>Failures</dt>
-          <dd>k∞ infinite errors and n↓ severe subnormal misses across domains</dd>
-          <dt>Time</dt>
-          <dd>Geometric mean of the xsf-rust time per call across domains</dd>
-          <dt>Name</dt>
-          <dd>The SciPy function, else what the reference columns compare with</dd>
-          <dt>Time ratio</dt>
-          <dd>Geometric mean of xsf-rust time / xsf, SciPy or NumPy time</dd>
-        </dl>
-      </div>
-      <div>
-        <h3>Marks</h3>
+        <h3>Highlights</h3>
         <dl>
           <dt><b>Bold</b></dt>
           <dd>The smaller gmean or failure count; Rust time when faster than the reference</dd>
@@ -342,6 +343,11 @@
           <dd>Time ratio ≥ {{ slow }}×</dd>
           <dt class="fast">{{ fast }}×</dt>
           <dd>Time ratio ≤ {{ fast }}×</dd>
+        </dl>
+      </div>
+      <div>
+        <h3>Missing and excluded</h3>
+        <dl>
           <dt>∅</dt>
           <dd>Ratio excluded from the mean: reference peak missing or ≥ {{ bad }}</dd>
           <dt><span class="tag">not compared</span></dt>
@@ -368,11 +374,13 @@
             <th colspan="1">Rust / ref</th>
           </tr>
           <tr>
-            <th class="text" aria-sort="ascending"><button>Function</button></th>
-            {%
-              for label in ["Gmean", "Failures", "Time", "Name", "Gmean", "Failures", "Time ratio"]
-            %}
-              <th {% if label == "Name" %}class="text"{% endif %}><button>{{ label }}</button></th>
+            <th class="text" aria-sort="ascending" title="Click ▸ for the domains">
+              <button>Function</button>
+            </th>
+            {% for label, tip in columns %}
+              <th {% if label == "Name" %}class="text"{% endif %} title="{{ tip }}">
+                <button>{{ label }}</button>
+              </th>
             {% endfor %}
           </tr>
         </thead>
@@ -410,11 +418,12 @@
                     <td data-sort="" data-label="Reference"></td>
                   {% endif %}
                   {% if not references[name] or mark == "none" %}
-                    <td class="pill" colspan="{{ labels|length - split }}" data-sort="">
+                    <td class="pill" colspan="{{ labels|length - split - 1 }}" data-sort="">
                       <span class="tag">{{
                         "not compared" if references[name] else "xsf-rust only"
                       }}</span>
                     </td>
+                    <td data-sort=""></td>
                   {% endif %}
                 {% endif %}
                 {% set rust = loop.index0 < split %}

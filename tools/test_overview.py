@@ -331,20 +331,21 @@ def test_render() -> None:
     assert '<td data-sort="0.0"></td>' in page
     assert '<td data-sort=""></td>' in page
     assert '<dt class="bad">1e-06</dt>' in page
+    assert '<th title="Reference: k∞ infinite errors' in page
     assert '<tbody id="f">' in page
     assert '<a href="u">a</a>,<span class="none">xsf::f</span>' in page
     g = page[page.index('<tbody id="g">') : page.index('<tbody id="h">')]
     assert '<td data-sort="" data-label="Reference"></td>' in g
-    assert g.count("<td") == 4
+    assert g.count("<td") == 5
     assert (
-        '<td class="pill" colspan="3" data-sort=""><span class="tag">xsf-rust only</span></td>'
-        in g
-    )
+        '<td class="pill" colspan="2" data-sort=""><span class="tag">xsf-rust only</span></td>'
+        '<td data-sort=""></td>'
+    ) in g
     assert (
         '<td class="pill" colspan="3" data-sort=""><span class="tag">not measured</span></td>'
         in g
     )
     assert (
-        '<td class="pill" colspan="3" data-sort=""><span class="tag">not compared</span></td>'
-        in page
+        '<td class="pill" colspan="2" data-sort=""><span class="tag">not compared</span></td>'
+        '<td data-sort=""></td>' in page
     )
