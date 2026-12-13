@@ -44,6 +44,14 @@ fn test_dirichlet_l() {
         ],
     );
     xsref::assert_close(dirichlet_l(800.0, &chi5).im, 2.0_f64.powi(-800), 2e-15, 800.0);
+
+    // The real part repeats every 2 terms, the imaginary part every 10 (Arb for the real part).
+    let tiny = c64(0.0, 2.0_f64.powi(-65));
+    let mut chi: Vec<_> = (0..20)
+        .map(|a| c64(if a % 2 == 0 { 1.0 } else { -1.0 }, 0.0))
+        .collect();
+    (chi[1], chi[11]) = (chi[1] + tiny, chi[11] + tiny);
+    xsref::assert_close(dirichlet_l(-19.0, &chi).re, 27_741_322.625, 2e-15, -19.0);
 }
 
 #[test]

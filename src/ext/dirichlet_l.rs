@@ -11,16 +11,18 @@ pub trait DirichletLArg: crate::sealed::Sealed + Sized {
 
 impl DirichletLArg for f64 {
     fn dirichlet_l(s: f64, chi: &[Self]) -> Self {
-        series(s, period(chi), |a| chi[a])
+        series(s, &chi[..period(chi)])
     }
 }
 
 impl DirichletLArg for Complex<f64> {
     fn dirichlet_l(s: f64, chi: &[Self]) -> Self {
-        let k = period(chi);
-        let re = series(s, k, |a| chi[a].re);
-        let im = series(s, k, |a| chi[a].im);
-        Self::new(re, im)
+        // Each component has its own shortest period.
+        let component = |part: fn(&Self) -> f64| {
+            let values: Vec<f64> = chi.iter().map(part).collect();
+            f64::dirichlet_l(s, &values)
+        };
+        Self::new(component(|c| c.re), component(|c| c.im))
     }
 }
 
@@ -55,7 +57,7 @@ pub fn dirichlet_l<T: DirichletLArg>(s: f64, chi: &[T]) -> T {
 }
 
 /// Shortest exact period, to avoid roundoff in redundant Fourier modes.
-fn period<T: PartialEq>(chi: &[T]) -> usize {
+fn period(chi: &[f64]) -> usize {
     let k = chi.len();
     (1..=k / 2)
         .find(|&p| k.is_multiple_of(p) && chi[p..] == chi[..k - p])
@@ -76,12 +78,13 @@ fn expansion_sum(values: impl Iterator<Item = f64>) -> f64 {
 }
 
 /// One real component of the periodic series.
-fn series(s: f64, k: usize, chi: impl Fn(usize) -> f64) -> f64 {
+fn series(s: f64, chi: &[f64]) -> f64 {
+    let k = chi.len();
     let n = k as f64;
     if s == 0.0 {
         // DLMF 25.11.13. Pair opposite residues to preserve trivial zeros.
         return (1..=k / 2)
-            .fold(-0.5 * chi(0), |sum, a| sum + (chi(a) - chi(k - a)) * (0.5 - a as f64 / n));
+            .fold(-0.5 * chi[0], |sum, a| sum + (chi[a] - chi[k - a]) * (0.5 - a as f64 / n));
     }
     if s >= 2.0 {
         // DLMF 25.15.3 and 25.11.3. Split off a^-s to avoid overflow in (a/k)^-s.
@@ -89,13 +92,13 @@ fn series(s: f64, k: usize, chi: impl Fn(usize) -> f64) -> f64 {
         let scale = n.powf(-s);
         return (1..=k).fold(0.0, |sum, a| {
             let x = a as f64;
-            sum + chi(a % k) * (x.powf(-s) + scale * zeta(s, 1.0 + x / n))
+            sum + chi[a % k] * (x.powf(-s) + scale * zeta(s, 1.0 + x / n))
         });
     }
 
     // Fourier inversion (DLMF 25.12.10). Pair frequencies j and k-j and residues a and k-a.
     // A rounding residual in the constant term would introduce a spurious pole at s = 1.
-    let total = expansion_sum((0..k).map(&chi));
+    let total = expansion_sum(chi.iter().copied());
     let mut sum = 0.0;
     if total != 0.0 || s.is_nan() {
         sum = total * riemann_zeta(s) / n;
@@ -106,9 +109,9 @@ fn series(s: f64, k: usize, chi: impl Fn(usize) -> f64) -> f64 {
         let (mut cosine, mut sine) = (0.0, 0.0);
         for a in 1..=k / 2 {
             let x = angle(a as u64 * j as u64);
-            let other = if a == k - a { chi(0) } else { chi(k - a) };
-            cosine += ((chi(a) - chi(0)) + (other - chi(0))) * cospi(x);
-            sine += (chi(a) - other) * sinpi(x);
+            let other = if a == k - a { chi[0] } else { chi[k - a] };
+            cosine += ((chi[a] - chi[0]) + (other - chi[0])) * cospi(x);
+            sine += (chi[a] - other) * sinpi(x);
         }
         let x = angle(j as u64);
         let li = polylog(s, Complex::new(cospi(x), sinpi(x)));
