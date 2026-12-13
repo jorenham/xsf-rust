@@ -33,7 +33,7 @@ SLOW = 2
 FAST = 1 / SLOW
 MARKS = {"❗": "bad", "⚡": "fast"}
 UNITS = ("ns", "µs", "ms", "s")
-UNCOMPARED = ("", "—", False, "none")
+UNCOMPARED = ("", "", False, "none")
 MISSING = ("", "", False, "")
 NAME = r"(\w+)((?:\[\d+\]|\.\d+)?)"
 COUNT = r"\d{1,3}(?:,\d{3})*"
@@ -175,8 +175,9 @@ def counts(errors: list[str], pattern: str) -> tuple[int, int]:
 
 
 def styled(text: str) -> Markup:
-    """Escape `text`, set exponents, symbols and units apart, and pad zeros."""
-    html = re.sub(r"(\d)e([-+]?)(\d+)", exponent, str(escape(text)))
+    """Escape and break `text`, set exponents, symbols and units apart, pad zeros."""
+    html = str(escape(text)).replace("\n", "<br>")
+    html = re.sub(r"(\d)e([-+]?)(\d+)", exponent, html)
     html = re.sub("([∞↓×])", r'<span class="sym">\1</span>', html)
     # Align an exact zero with the leading digit of e-notation values.
     html = re.sub(

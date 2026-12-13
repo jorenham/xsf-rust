@@ -1,6 +1,7 @@
 """Fixtures for the checked-in report formats and the rustdoc index."""
 
 import math
+import re
 from pathlib import Path
 
 import pytest
@@ -153,10 +154,9 @@ def test_performance(tmp_path: Path) -> None:
     assert o.aggregate(timing["f"], 0) == pytest.approx(0.2)
     assert o.aggregate(timing["f"], 1) == pytest.approx((23 * 20 * 20) ** (1 / 3))
     assert o.aggregate(timing["g"], 0) is None
-    assert [text for _, text, _, _ in o.metrics([], timing["g"])][2::3] == [
-        "11.0 ns",
-        "—",
-    ]
+    metrics = list(o.metrics([], timing["g"]))
+    assert metrics[2][1] == "11.0 ns"
+    assert metrics[5] == o.UNCOMPARED
 
 
 @pytest.mark.parametrize(
@@ -243,6 +243,7 @@ def test_styled() -> None:
     assert o.styled("SciPy") == "SciPy"
     assert o.styled("0").startswith('0<span class="pad">')
     assert o.styled("10") == "10"
+    assert o.styled("\n2↓") == '<br>2<span class="sym">↓</span>'
 
 
 def test_references(tmp_path: Path) -> None:
@@ -322,20 +323,24 @@ def test_render() -> None:
         metrics=o.metrics,
         styled=o.styled,
     )
+    # dprint lays out the template, so compare without the whitespace around tags.
+    page = re.sub(r"\s*([<>])\s*", r"\1", " ".join(page.split()))
     assert "<small>&lt;i&gt;</small>" in page
     assert "<td>x &lt; 1<br>y</td>" in page
     assert "<td><b>1</b></td><td><b>2</b></td>" in page
-    assert '<td data-sort="0.0" data-label="Rust failures"></td>' in page
-    assert '<td data-sort="" data-label="Time ratio"></td>' in page
-    assert '<dt class="bad" title="Error ≥ 1e-06 or time ratio ≥ 2×">' in page
+    assert '<td data-sort="0.0"></td>' in page
+    assert '<td data-sort=""></td>' in page
+    assert '<dt class="bad">1e-06</dt>' in page
     assert '<tbody id="f">' in page
-    assert '<a href="u">a</a>, <span class="none">xsf::f</span>' in page
+    assert '<a href="u">a</a>,<span class="none">xsf::f</span>' in page
     g = page[page.index('<tbody id="g">') : page.index('<tbody id="h">')]
-    assert '<td class="text" colspan="4" data-sort="" data-label="Reference">' in g
-    assert 'data-label="Ref gmean"' not in g
-    assert '<td class="text none" colspan="3" data-sort="">not measured</td>' in g
-    assert 'data-label="Rust gmean"' not in g
+    assert '<td class="pill" colspan="4" data-sort="" data-label="Reference">' in g
+    assert g.count("<td") == 3
     assert (
-        '<td data-sort="" data-label="Time ratio" class="none" title="not compared">'
-        "—</td>"
-    ) in page
+        '<td class="pill" colspan="3" data-sort=""><span class="tag">not measured</span></td>'
+        in g
+    )
+    assert (
+        '<td class="pill" colspan="3" data-sort=""><span class="tag">not compared</span></td>'
+        in page
+    )
