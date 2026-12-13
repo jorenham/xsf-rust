@@ -121,7 +121,7 @@
     unused_assignments
 )]
 
-use core::f64::consts::{LN_2, LN_10};
+use core::f64::consts::{FRAC_PI_2, LN_2, LN_10};
 
 use crate::utils::{SQRT_3, neg_if_odd};
 use crate::xsf::c64::{C64, c64};
@@ -1851,6 +1851,13 @@ pub(crate) fn besi(z: C64, fnu: f64, kode: i32, n: i32, cy: &mut [C64], ierr: &m
     nz
 }
 
+/// Scalar rotation from I to J in the upper half-plane (DLMF 10.27.6).
+pub(super) fn besj_phase(fnu: f64) -> C64 {
+    let inuh = fnu as i64 / 2;
+    let arg = (fnu - (2 * inuh) as f64) * FRAC_PI_2;
+    neg_if_odd(inuh, C64::cis(arg))
+}
+
 pub(crate) fn besj(z: C64, fnu: f64, kode: i32, n: i32, cy: &mut [C64], ierr: &mut i32) -> i32 {
     //***BEGIN PROLOGUE  ZBESJ
     //***DATE WRITTEN   830501   (YYMMDD)
@@ -2001,7 +2008,6 @@ pub(crate) fn besj(z: C64, fnu: f64, kode: i32, n: i32, cy: &mut [C64], ierr: &m
     let mut aa: f64;
     let mut bb: f64;
     let mut nz: i32;
-    let hpi = 1.570796326794896619;
 
     *ierr = 0;
     nz = 0;
@@ -2044,14 +2050,7 @@ pub(crate) fn besj(z: C64, fnu: f64, kode: i32, n: i32, cy: &mut [C64], ierr: &m
     // WHEN FNU IS LARGE
     //
     ci.im = 1.0;
-    let inu = fnu as i64;
-    let inuh = inu / 2;
-    let ir = inu - 2 * inuh;
-    let arg = (fnu - (inu - ir) as f64) * hpi;
-    let r1 = arg.cos();
-    let r2 = arg.sin();
-    let mut csgn = c64(r1, r2);
-    csgn = neg_if_odd(inuh, csgn);
+    let mut csgn = besj_phase(fnu);
     //
     // ZN IS IN THE RIGHT HALF PLANE
     //

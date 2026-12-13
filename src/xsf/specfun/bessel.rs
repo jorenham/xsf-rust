@@ -7,7 +7,7 @@ use core::f64::consts::{FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, PI};
 
 use super::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, deflated_newton_step};
 use crate::utils::neg_one_pow;
-use crate::xsf::bessel::{cyl_bessel_j_c64, cyl_bessel_j_f64, cyl_bessel_y_c64};
+use crate::xsf::bessel::{cyl_bessel_j_c64, cyl_bessel_j_pair_f64, cyl_bessel_y_c64};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{frexp_f64, ldexp_f64};
 
@@ -1042,8 +1042,8 @@ pub(crate) fn lamv(v: f64, x: f64, vm: &mut f64, vl: &mut [f64], dl: &mut [f64])
 
     // Unlike in xsf, these are not the asymptotic expansions of `J_v0(x)` and `J_{v0+1}(x)`
     // (DLMF 10.17.3), whose 8 to 11 terms lose up to 1e-11
-    let bjv0 = cyl_bessel_j_f64(v0, x);
-    let bjv1 = cyl_bessel_j_f64(v0 + 1.0, x);
+    // Share the Miller recurrence when both seeds use it.
+    let (bjv0, bjv1) = cyl_bessel_j_pair_f64(v0, x);
 
     let mut ga;
     if v0 == 0.0 {
