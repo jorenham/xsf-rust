@@ -24,6 +24,13 @@ ACCURACY = """\
 ## Method
 """
 
+ERRORS = {
+    "f": [
+        o.Row("f.0", "|z|", [], [math.inf, 0, math.nextafter(o.BAD, 0), 0]),
+        o.Row("f.1", "x", [], [0, 0, 0, 0]),
+    ]
+}
+
 PERFORMANCE = r"""# Performance
 ## Example
 | function | domain | inputs | xsf-rust (ns) | xsf (ns) | ratio | ± |
@@ -100,7 +107,7 @@ def test_f32_without_std_cells(tmp_path: Path) -> None:
 
 
 def test_performance(tmp_path: Path) -> None:
-    timing = o.performance(o.Source(fixture(tmp_path, PERFORMANCE)))
+    timing = o.performance(o.Source(fixture(tmp_path, PERFORMANCE)), ERRORS)
     row, _, _ = timing["f"]
     assert row.label == "f.0#c"
     assert row.domain == "|z|"
@@ -109,6 +116,26 @@ def test_performance(tmp_path: Path) -> None:
     assert row.cells[-1] == "0.0001"
     assert o.aggregate(timing["f"], 0) == pytest.approx(0.2)
     assert o.aggregate(timing["g"], 0) is None
+
+
+@pytest.mark.parametrize(
+    "peak", [o.BAD, math.nextafter(o.BAD, math.inf), math.inf, None]
+)
+def test_excluded_ratio(tmp_path: Path, peak: float | None) -> None:
+    text = PERFORMANCE.replace("f.1` | x", "f.1#f32` | x<br>SciPy normal approximation")
+    errors = [
+        ERRORS["f"][0],
+        o.Row("f.1 (f32)", "x", [], [0, 0, peak, 0]),
+    ]
+    times = o.performance(o.Source(fixture(tmp_path, text)), {"f": errors})["f"]
+    assert list(o.metrics(errors, times))[-1][1] == "⚡0.01x"
+    assert [row.cells[4] for row in times] == ["⚡0.0100x", "❗4.00x†", "—"]
+
+
+def test_unmatched_ratio(tmp_path: Path) -> None:
+    text = PERFORMANCE.replace("0.0001 |", "0.0001 |\n")
+    with pytest.raises(ValueError, match="fixture:5: no accuracy row"):
+        o.performance(o.Source(fixture(tmp_path, text)), {})
 
 
 def test_metrics() -> None:
@@ -156,7 +183,10 @@ def test_bad_accuracy(tmp_path: Path, old: str, new: str, line: int) -> None:
 @pytest.mark.parametrize(("old", "line"), [("❗4.00x", 6), ("ratio", 3)])
 def test_bad_performance(tmp_path: Path, old: str, line: int) -> None:
     with pytest.raises(ValueError, match=f"fixture:{line}:"):
-        o.performance(o.Source(fixture(tmp_path, PERFORMANCE.replace(old, "?"))))
+        o.performance(
+            o.Source(fixture(tmp_path, PERFORMANCE.replace(old, "?"))),
+            ERRORS,
+        )
 
 
 def test_render() -> None:
