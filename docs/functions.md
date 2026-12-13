@@ -13,8 +13,8 @@ column shows what it uses instead.
 | [`airy`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.airy.html)                                     | `airy`                                              |                        |
 | [`airye`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.airye.html)                                   | `airy_scaled`                                       |                        |
 |                                                                                                                            | `anger_j`                                           |                        |
-|                                                                                                                            | `ansari`                                            |                        |
-|                                                                                                                            | `ansaric`                                           |                        |
+| [`ansari`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ansari.html)                                   | `ansari`                                            |                        |
+| [`ansari`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ansari.html)                                   | `ansaric`                                           |                        |
 |                                                                                                                            | `appell_f1`                                         |                        |
 | [`assoc_laguerre`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_laguerre.html)                 | `eval_genlaguerre`                                  | Python                 |
 | [`assoc_legendre_p`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_legendre_p.html)             | `assoc_legendre_p`, `assoc_legendre_p_norm`         |                        |
@@ -64,7 +64,7 @@ column shows what it uses instead.
 |                                                                                                                            | `catalan`                                           |                        |
 | [`cbrt`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.cbrt.html)                                     | `cbrt`                                              |                        |
 |                                                                                                                            | `cdf_cvm`                                           |                        |
-|                                                                                                                            | `cdf_cvm_2samp`                                     |                        |
+| [`cramervonmises_2samp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.cramervonmises_2samp.html)       | `cdf_cvm_2samp`                                     |                        |
 |                                                                                                                            | `cdf_cvm_inf`                                       |                        |
 | [`chdtr`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.chdtr.html)                                   | `chdtr`                                             |                        |
 | [`chdtrc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.chdtrc.html)                                 | `chdtrc`                                            |                        |
@@ -253,8 +253,8 @@ column shows what it uses instead.
 | [`keip_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.keip_zeros.html)                         | `keip_zeros`                                        |                        |
 | [`kelvin`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kelvin.html)                                 | `kelvin`                                            |                        |
 | [`kelvin_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kelvin_zeros.html)                     | `kelvin_zeros`                                      |                        |
-|                                                                                                                            | `kendalltau`                                        |                        |
-|                                                                                                                            | `kendalltauc`                                       |                        |
+| [`kendalltau`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kendalltau.html)                           | `kendalltau`                                        |                        |
+| [`kendalltau`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kendalltau.html)                           | `kendalltauc`                                       |                        |
 | [`ker`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ker.html)                                       | `ker`                                               |                        |
 | [`ker_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ker_zeros.html)                           | `ker_zeros`                                         |                        |
 | [`kerp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kerp.html)                                     | `kerp`                                              |                        |
@@ -264,10 +264,10 @@ column shows what it uses instead.
 |                                                                                                                            | `kolmogc`                                           |                        |
 |                                                                                                                            | `kolmogci`                                          |                        |
 | [`kolmogi`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kolmogi.html)                               | `kolmogi`                                           |                        |
-|                                                                                                                            | `kolmogn1`                                          |                        |
-|                                                                                                                            | `kolmogn1c`                                         |                        |
-|                                                                                                                            | `kolmogn2`                                          |                        |
-|                                                                                                                            | `kolmogn2c`                                         |                        |
+| [`kstwo.cdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kstwo.html)                                 | `kolmogn1`                                          |                        |
+| [`kstwo.sf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kstwo.html)                                  | `kolmogn1c`                                         |                        |
+| [`ks_2samp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ks_2samp.html)                               | `kolmogn2`                                          |                        |
+| [`ks_2samp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ks_2samp.html)                               | `kolmogn2c`                                         |                        |
 | [`kolmogorov`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kolmogorov.html)                         | `kolmogorov`                                        |                        |
 |                                                                                                                            | `kolmogp`                                           |                        |
 | [`kv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kv.html)                                         | `bessel_k`                                          |                        |
@@ -301,8 +301,8 @@ column shows what it uses instead.
 | [`lqmn`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lqmn.html)                                     | `assoc_legendre_q_all`                              |                        |
 | [`lqn`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lqn.html)                                       | `legendre_q_all`                                    |                        |
 |                                                                                                                            | `lucas`                                             |                        |
-|                                                                                                                            | `mannwhitneyu`                                      |                        |
-|                                                                                                                            | `mannwhitneyuc`                                     |                        |
+| [`mannwhitneyu`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.mannwhitneyu.html)                       | `mannwhitneyu`                                      |                        |
+| [`mannwhitneyu`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.mannwhitneyu.html)                       | `mannwhitneyuc`                                     |                        |
 | [`mathieu_a`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_a.html)                           | `mathieu_a`                                         |                        |
 | [`mathieu_b`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_b.html)                           | `mathieu_b`                                         |                        |
 | [`mathieu_ce`](https://scipy.github.io/devdocs/reference/generated/scipy.special.mathieu_ce.html)                          | `mathieu_ce`                                        |                        |
@@ -415,7 +415,7 @@ column shows what it uses instead.
 |                                                                                                                            | `scaled_exp1`                                       |                        |
 |                                                                                                                            | `scaled_expn`                                       |                        |
 | [`seterr`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.seterr.html)                                 |                                                     |                        |
-|                                                                                                                            | `sf_cvm_2samp`                                      |                        |
+| [`cramervonmises_2samp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.cramervonmises_2samp.html)       | `sf_cvm_2samp`                                      |                        |
 | [`sh_chebyt`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sh_chebyt.html)                           |                                                     | Python                 |
 | [`sh_chebyu`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sh_chebyu.html)                           |                                                     | Python                 |
 | [`sh_jacobi`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sh_jacobi.html)                           |                                                     | Python                 |
