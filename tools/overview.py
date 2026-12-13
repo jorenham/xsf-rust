@@ -35,7 +35,7 @@ COUNT = r"\d{1,3}(?:,\d{3})*"
 MARK = r"[*†‡§‖¶]+"
 NUMBER = r"\d+(?:\.\d*)?(?:e[+-]\d+)?"
 MISSES = r"<sup>[1-9]\d*</sup>"
-PEAK_COLUMNS = (1, 4, 6)  # Rust, comparison, optional std
+PEAK_COLUMNS = (1, 4)  # Rust, comparison
 ITEM = r"((?:#\[[^\]]*\]\s*)+)pub fn (\w+)"
 ZERO_FAMILIES = {
     "fresnel_zeros.0": "fresnel_s_zeros",
@@ -139,7 +139,7 @@ class Row(NamedTuple):
     domain: str
     cells: list[str]
     values: list[float | None]
-    misses: tuple[int, ...] = (0, 0)
+    misses: tuple[int, int] = (0, 0)
 
     def formatted(self) -> Iterator[tuple[str, bool]]:
         counts = dict(zip(PEAK_COLUMNS, self.misses))
@@ -225,7 +225,7 @@ def accuracy(src: Source) -> dict[str, list[Row]]:
             label = name + suffix + precision
             values = [error_value(cell) for cell in errors]
             cells = [n, *errors[:2], ref, *errors[2:], same]
-            misses = tuple(map(count, errors[::2]))
+            misses = count(errors[0]), count(errors[2])
             result[name].append(Row(label, unescape(domain), cells, values, misses))
     return result
 
