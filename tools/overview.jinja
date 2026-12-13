@@ -1,3 +1,10 @@
+{% set notes = {
+  "bad": "Error ≥ %s or time ratio ≥ %s×" % (bad, slow),
+  "fast": "Time ratio ≤ %s×" % fast,
+  "none": "no reference",
+} %}
+{% macro marked(mark) %}{% if mark %} class="{{ mark }}" title="{{ notes[mark] }}"{% endif %}{% endmacro %}
+{% macro bolded(text, bold) %}{% if bold %}<b>{{ text }}</b>{% else %}{{ text }}{% endif %}{% endmacro %}
 {% macro details(title, headers, rows) %}
   {% if rows %}
     <table>
@@ -10,8 +17,8 @@
           <tr>
             <td>{{ row.label }}</td>
             <td>{{ row.domain.split("<br>")|join("<br>"|safe) }}</td>
-            {% for text, bold in row.formatted() -%}
-              <td>{% if bold %}<b>{{ text }}</b>{% else %}{{ text }}{% endif %}</td>
+            {% for text, bold, mark in row.formatted() -%}
+              <td{{ marked(mark) }}>{{ bolded(text, bold) }}</td>
             {%- endfor %}
           </tr>
         {% endfor %}
@@ -21,7 +28,7 @@
 {% endmacro %}
 {% set accuracy = "Output|Domain|N|Rust peak|Rust gmean|Reference|Ref peak|Ref gmean|Same" %}
 {% set timing = "Spec|Domain|Inputs|Rust (ns)|Reference|Ref (ns)|Ratio|±" %}
-{% set labels = ["Rust gmean", "Rust failures", "Ref gmean", "Ref failures", "Time ratio"] %}
+{% set labels = ["Rust gmean", "Rust failures", "Ref gmean", "Ref failures", "Rust time", "Time ratio"] %}
 <!DOCTYPE html>
 <html lang="en">
   <head>
@@ -38,6 +45,8 @@
       --line: light-dark(#e3e7eb, #262c36);
       --soft: light-dark(#f6f8fa, #161b22);
       --accent: light-dark(#0969da, #58a6ff);
+      --bad: light-dark(#cf222e, #ff7b72);
+      --fast: light-dark(#1a7f37, #3fb950);
     }
     body {
       max-width: 90rem;
@@ -72,6 +81,37 @@
     p {
       max-width: 75ch;
       color: var(--muted);
+    }
+    .bad {
+      color: var(--bad);
+    }
+    .fast {
+      color: var(--fast);
+    }
+    .none {
+      color: var(--muted);
+    }
+    .tag {
+      padding: 0 0.5rem;
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      background: var(--soft);
+      color: var(--muted);
+      font-size: 0.8rem;
+      white-space: nowrap;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 0.25rem 1rem;
+      max-width: 75ch;
+      color: var(--muted);
+    }
+    dt {
+      text-align: right;
+    }
+    dd {
+      margin: 0;
     }
     small {
       display: block;
@@ -115,6 +155,9 @@
     td:nth-child(n+3), th:nth-child(n+3) {
       text-align: right;
       white-space: nowrap;
+    }
+    td[data-label$="failures"] {
+      white-space: pre;
     }
     td:first-child > a {
       font: 600 0.9rem ui-monospace, monospace;
@@ -220,20 +263,35 @@
       <a href="{{ reports }}/performance.md">Performance</a>
     </nav>
     <h1>Function overview</h1>
-    <p>
-      Errors follow the <a href="{{ reports }}/accuracy.md">accuracy report</a>. Gmean combines
-      domain geometric means with equal weight. The failures columns show totals across domains for
-      infinite errors ∞ (k) and severe subnormal misses ↓n. Zero counts are omitted. Same is the
-      share of bit-identical results.
-    </p>
-    <p>
-      Time ratio is the geometric mean of xsf-rust time divided by reference time. The reference is
-      xsf, SciPy or NumPy. ∅ excludes a domain’s ratio from the mean when its reference peak is
-      missing or ≥ {{ bad }}. Blank means and ratios indicate missing data.
-    </p>
-    <p>
-      ❗ Error ≥ {{ bad }} or time ≥ {{ slow }}x · ⚡ Time ≤ {{ fast }}x
-    </p>
+    <dl aria-label="Legend">
+      <dt>Reference</dt>
+      <dd>The SciPy function, else what the Ref and ratio columns compare with</dd>
+      <dt>Gmean</dt>
+      <dd>
+        Geometric mean of the domain gmeans in the
+        <a href="{{ reports }}/accuracy.md">accuracy report</a>
+      </dd>
+      <dt>k∞ n↓</dt>
+      <dd>Infinite errors and severe subnormal misses across domains</dd>
+      <dt>Rust time</dt>
+      <dd>Geometric mean of the xsf-rust time per call across domains</dd>
+      <dt>Time ratio</dt>
+      <dd>Geometric mean of xsf-rust time ÷ xsf, SciPy or NumPy time</dd>
+      <dt>∅</dt>
+      <dd>Ratio excluded from the mean: reference peak missing or ≥ {{ bad }}</dd>
+      <dt><b>Bold</b></dt>
+      <dd>The smaller gmean; Rust time when faster than the reference</dd>
+      <dt>Same</dt>
+      <dd>Share of bit-identical results</dd>
+      <dt{{ marked("bad") }}>{{ bad }} · {{ slow }}×</dt>
+      <dd>{{ notes.bad }}</dd>
+      <dt{{ marked("fast") }}>{{ fast }}×</dt>
+      <dd>{{ notes.fast }}</dd>
+      <dt><span class="tag">xsf-rust only</span></dt>
+      <dd>No comparison; its reference columns show <span{{ marked("none") }}>—</span></dd>
+      <dt>Blank</dt>
+      <dd>Missing data or zero count</dd>
+    </dl>
     {% for title, (url, commit, tools) in versions.items() %}
       <small>{{ title }} · xsf <a href="{{ url }}">{{ commit }}</a> · {{ tools }}</small>
     {% endfor %}
@@ -249,7 +307,7 @@
       <thead>
         <tr>
           <th aria-sort="ascending"><button>Function</button></th>
-          <th><button>SciPy</button></th>
+          <th><button>Reference</button></th>
           {% for label in labels %}
             <th><button>{{ label }}</button></th>
           {% endfor %}
@@ -266,18 +324,25 @@
               <a href="{{ docs }}/fn.{{ name }}.html">{{ name }}</a>
               <small>{{ summary }}</small>
             </td>
-            <td>
-              {% for url, label in scipy[name] %}
-                <a href="{{ url }}">{{ label }}</a>{% if not loop.last %},{% endif %}
-              {% endfor %}
-            </td>
-            {% for value, text in metrics(acc, perf) %}
-              <td data-sort="{{ value }}" data-label="{{ labels[loop.index0] }}">{{ text }}</td>
+            {% if references[name] %}
+              <td>
+                {% for url, label in references[name] %}
+                  {% if url %}<a href="{{ url }}">{{ label }}</a>{% else %}{{ label }}{% endif %}
+                  {%- if not loop.last %},{% endif %}
+                {% endfor %}
+              </td>
+            {% else %}
+              <td data-sort=""><span class="tag">xsf-rust only</span></td>
+            {% endif %}
+            {% for value, text, bold, mark in metrics(acc, perf) %}
+              <td data-sort="{{ value }}" data-label="{{ labels[loop.index0] }}"{{ marked(mark) }}>
+                {{- bolded(text, bold) -}}
+              </td>
             {% endfor %}
           </tr>
           {% if acc or perf %}
             <tr hidden>
-              <td colspan="7">
+              <td colspan="{{ labels|length + 2 }}">
                 {{ details("Accuracy", accuracy, acc) }}
                 {{ details("Time per call", timing, perf) }}
               </td>
