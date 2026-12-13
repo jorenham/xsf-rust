@@ -984,6 +984,8 @@ fn test_gengegenbauer() {
             ((100.0, 9e4, 1.0, 0.7), 2.760_017_509_797_780_4e-16),
             // Near p = -1 the first monic step cancels terms of order 1/(p + 1)^2 even in Dd.
             ((520.0, -1.0 - f64::EPSILON, 0.5, 2.1), 2.183_986_757_860_676e100),
+            // Here the normalized coefficients disagree and the monic retry runs.
+            ((12.0, -11.001, 0.5, 2.1), 4.330_508_020_021_434),
             // just above half the smallest subnormal
             ((5.0, -(2.0_f64.powi(500)), 0.0, 2.0_f64.powi(-215)), 5e-324),
         ],
