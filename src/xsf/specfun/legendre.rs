@@ -128,9 +128,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     // Unlike in xsf, evaluate the negative order directly when Γ(v + |m| + 1) overflows
     // (170! is the largest finite factorial).
     let sum = vx + order;
-    let overflow =
-        m < 0 && nv >= 0 && x.abs() <= 1.0 && sum > 170.0 && gamma2(sum + 1.0).is_infinite();
-    if overflow {
+    if m < 0 && nv >= 0 && x.abs() <= 1.0 && sum > 170.0 && gamma2(sum + 1.0).is_infinite() {
         if v0 == 0.0 {
             return crate::assoc_legendre_p(nv, m, x);
         }
@@ -138,14 +136,23 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
             return 0.0;
         }
         // DLMF 14.3.1. Keep the power and factorial in the scale of the hypergeometric sum.
-        if let Some(y) = hyp2f1_recur(-vx, Dd::ONE + vx, order + 1.0, 0.5 * (1.0 - x)) {
-            let power = ln_dd((Dd::ONE - x) / (Dd::ONE + x)) * (0.5 * order);
+        let ratio = (Dd::ONE - x) / (Dd::ONE + x);
+        // Pfaff (DLMF 15.8.1) avoids relative error up to ε/(1+x) in 1 - (1-x)/2 near -1.
+        // Use the same rounded ratio in the transformed power and the sum.
+        let (b, z, shift) = if x < LPMV0_NEAR_X {
+            (Dd::new(order) - vx, -ratio.hi, ln_dd(Dd::ONE + ratio.hi) * vx)
+        } else {
+            (Dd::ONE + vx, 0.5 * (1.0 - x), Dd::ZERO)
+        };
+        if let Some(y) = hyp2f1_recur(-vx, b, order + 1.0, z) {
+            let power = ln_dd(ratio) * (0.5 * order);
             let factorial = ln_gamma(order + 1.0).expect("positive integer").0;
-            let (value, err) = y.mul_exp(power - factorial).to_f64();
+            let (value, err) = y.mul_exp(power - factorial - shift).to_f64();
             if err <= HYP2F1_RECUR_TOL {
                 return value;
             }
         }
+        return f64::NAN;
     }
     // Unlike in xsf, factor the first quadratic and cubic above the diagonal
     // from the Ferrers Rodrigues formula (DLMF 14.7.10).
@@ -194,14 +201,6 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
                 // Unlike in xsf, try the endpoint series at the requested degree.
                 let endpoint = lpmv0::<true>(vx, mx, x, false, false);
                 if endpoint.is_finite() && (neg_m == 0 || endpoint.abs() < SPECFUN_INF) {
-                    // Unlike in xsf, divide out the factors of the ratio in DLMF 14.9.3
-                    // when the endpoint series succeeds but the denominator overflows.
-                    if overflow {
-                        return (0..mx).fold(endpoint, |p, j| {
-                            let j = f64::from(j);
-                            p / ((j - vx) * (j + vx + 1.0))
-                        });
-                    }
                     return lpmv_finish(endpoint, neg_m, mx, vx);
                 }
             }
