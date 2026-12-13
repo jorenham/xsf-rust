@@ -2677,7 +2677,7 @@ where
     let g = z.shifted_jacobi::<false>(n, shapes) / norm;
     let n = n.into();
     let settled = g.is_finite() && norm.is_finite();
-    let t = if settled { z.as_f64() } else { z.as_real() };
+    let t = if settled { z.as_f64() } else { Some(z.re()) };
     // Unlike in xsf, retry a nonfinite quotient or normalization with a scaled recurrence, and
     // try it near the zeros of the normalization, where the Jacobi evaluations can fail.
     let t = t.filter(|_| {
@@ -2688,8 +2688,20 @@ where
             && (1.0..=MAX_RECURRENCE_DEGREE).contains(&n)
     });
     let Some(t) = t else { return g };
-    let ((u, eu), (v, ev)) =
-        (gengegenbauer_monic::<f64>(n, p, q, t), gengegenbauer_monic::<Dd>(n, p, q, t));
+    // Unlike in xsf, retry off the real axis too, checking both components separately.
+    let y = z.into().im;
+    let (u, ui, eu) = gengegenbauer_monic::<f64>(n, p, q, t, y);
+    let (v, vi, ev) = gengegenbauer_monic::<Dd>(n, p, q, t, y);
+    if y != 0.0 {
+        // For equal shapes one component vanishes by parity at Re z = 1/2 (DLMF Table 18.6.1).
+        let sym = t == 0.5 && shapes[0] == shapes[1];
+        let agrees = |a, b| agrees_with_dd(ldexp_f64(a, eu - ev), b) || sym && a == 0.0 && b == 0.0;
+        if !(agrees(u, v.hi) && agrees(ui, vi.hi)) {
+            return g;
+        }
+        let e = frexp_f64(y).1;
+        return ((z - t).ldexp(-e) * vi.hi).ldexp(ev + e) + v.ldexp_rounded(ev);
+    }
     // The error of `v` is about `EPSILON |u - v|`, as in `eval_jacobi_l_real`. To replace a
     // finite `g`, it must stay below `EPSILON |v|`.
     let tolerance = if settled {
@@ -2705,12 +2717,15 @@ where
     }
 }
 
-/// G_n^{(p,q)}(t) for an integer `n >= 1` by the monic form of the Jacobi recurrence
+/// G_n^{(p,q)}(t + iy) for an integer `n >= 1` by the monic form of the Jacobi recurrence
 /// (DLMF 18.9.2), in `T`, as a value and a binary exponent
-fn gengegenbauer_monic<T: Real>(n: f64, p: f64, q: f64, t: f64) -> (T, i32) {
+fn gengegenbauer_monic<T: Real>(n: f64, p: f64, q: f64, t: f64, y: f64) -> (T, T, i32) {
     let [one, two, p, q, t] = [1.0, 2.0, p, q, t].map(T::from_f64);
     let (a, b) = (p - q, q - one);
     let (mut prev, mut next, mut exponent) = (one, t - q / (p + one), 0);
+    // As in jacobi_coefficient, factor out y from the imaginary part, even for subnormal y.
+    let (complex, y) = (y != 0.0, T::from_f64(y));
+    let (mut prev_im, mut im) = (T::from_f64(0.0), one);
     for i in 1..n as u32 {
         let k = T::from_f64(f64::from(i));
         let s = k + k + a + b;
@@ -2718,13 +2733,22 @@ fn gengegenbauer_monic<T: Real>(n: f64, p: f64, q: f64, t: f64) -> (T, i32) {
         // (the last ratio is 1 at k = 1, also as a + b -> -1)
         let last = if i == 1 { one } else { (k + a + b) / (s - one) };
         let c = k / s * ((k + a) / (s + one)) * ((k + b) / s) * last;
-        (prev, next) = (next, (t - center) * next - c * prev);
+        let x = t - center;
+        (prev, next) = (next, x * next - c * prev);
+        if complex {
+            next = next - y * (y * im);
+            (prev_im, im) = (im, x * im + prev - c * prev_im);
+        }
         // (the values can pass far below the result, and the low words of `Dd` need normal ones)
-        let e = frexp_f64(next.to_f64()).1;
+        let (re, im_abs) = (next.to_f64(), im.abs().to_f64());
+        let e = frexp_f64(if complex { re.abs().max(im_abs) } else { re }).1;
         let scale = T::from_f64(ldexp_f64(1.0, -e));
         (prev, next, exponent) = (prev * scale, next * scale, exponent + e);
+        if complex {
+            (prev_im, im) = (prev_im * scale, im * scale);
+        }
     }
-    (next, exponent)
+    (next, im, exponent)
 }
 
 /// Evaluate shifted Legendre polynomial $P_n^*$ at a point.

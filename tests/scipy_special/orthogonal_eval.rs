@@ -717,6 +717,35 @@ fn test_sh_jacobi_integer_degree_negative_alpha() {
 }
 
 #[test]
+fn test_gengegenbauer_complex_overflow() {
+    // Arb at the binary64 inputs. The Jacobi polynomial, the binomial, or both overflow.
+    xsref::assert_cases(
+        |(n, p, q, z)| {
+            let y = eval_gengegenbauer(n, p, q, z);
+            [y.re, y.im]
+        },
+        1e-14,
+        &[
+            ((510.0, 2.0, 1.0, c64(1.6, 0.03)), [-814_885_641.724_975_2, 90_648_222.913_351_37]),
+            (
+                (520.0, 1.0, 1.0, c64(1.25, -0.01)),
+                [-2.265_041_667_200_013e-96, -2.914_557_579_805_939_3e-97],
+            ),
+            (
+                (550.0, 1.0, 1.0, c64(1.75, 0.125)),
+                [-4.601_476_094_479_536_4e44, -5.605_695_203_511_454e42],
+            ),
+            (
+                (520.0, 1.0, 1.0, c64(1.75, DENORM_MIN)),
+                [5.938_298_545_002_745_5e40, 1.331_564_763_571_401e-280],
+            ),
+            ((521.0, 1.0, 1.0, c64(0.5, 1.0)), [0.0, 9_175_699_463_560.758]),
+        ],
+    );
+    assert_nan(|z| eval_gengegenbauer(2.0, 1.0, 1.0, z), &[c64(f64::NAN, 1.0)]);
+}
+
+#[test]
 fn test_gengegenbauer_complex_inexact_shapes() {
     // At n = 1 and p = 0 the polynomial is z - q, even when q - 1 rounds (#3980).
     let q = -1.0 - f64::EPSILON;
