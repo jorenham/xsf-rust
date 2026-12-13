@@ -88,7 +88,10 @@ def test_accuracy(tmp_path: Path) -> None:
     assert row.values == [math.inf, 0, 2e-12, 1e-13]
     assert row.label == "f[0]"
     assert row.domain == "x < 1<br>y"
-    assert list(row.formatted())[1:3] == [("❗∞ (3)", False), ("0", True)]
+    assert list(row.formatted())[1:3] == [
+        ("❗\N{NO-BREAK SPACE}∞ (3)", False),
+        ("0", True),
+    ]
     assert row.cells[3] == "SciPy"
     assert row.cells[-1] == "85.0%"
 
@@ -128,10 +131,10 @@ def test_excluded_ratio(tmp_path: Path, peak: float | None) -> None:
         o.Row("f.1 (f32)", "x", [], [0, 0, peak, 0]),
     ]
     times = o.performance(o.Source(fixture(tmp_path, text)), {"f": errors})["f"]
-    assert list(o.metrics(errors, times))[-1][1] == "⚡0.01x"
+    assert list(o.metrics(errors, times))[-1][1] == "⚡\N{NO-BREAK SPACE}0.01x"
     assert [row.cells[4] for row in times] == [
         "⚡0.0100x",
-        "∅\N{NO-BREAK SPACE}❗4.00x",
+        "∅❗4.00x",
         "—",
     ]
 
@@ -144,7 +147,13 @@ def test_unmatched_ratio(tmp_path: Path) -> None:
 
 def test_metrics() -> None:
     rows = [o.Row("", "", [], [7, 4, None, 0]), o.Row("", "", [], [5, 1, None, 3])]
-    assert [text for _, text in o.metrics(rows, [])] == ["❗7", "❗2", "", "0", ""]
+    assert [text for _, text in o.metrics(rows, [])] == [
+        "❗\N{NO-BREAK SPACE}7",
+        "❗\N{NO-BREAK SPACE}2",
+        "",
+        "0",
+        "",
+    ]
 
 
 @pytest.mark.parametrize(("ratio", "mark"), [(o.FAST, "⚡"), (o.SLOW, "❗")])
@@ -153,7 +162,7 @@ def test_marks(ratio: float, mark: str) -> None:
     time = o.Row("", "", [], [ratio])
     peak, _, infinite, _, speed = o.metrics([row], [time])
     assert peak[1].startswith("❗")
-    assert infinite == ("Infinity", "❗∞")
+    assert infinite == ("Infinity", "❗\N{NO-BREAK SPACE}∞")
     assert speed[1].startswith(mark)
 
 
