@@ -239,6 +239,8 @@ def test_styled() -> None:
     assert o.styled("3∞") == '3<span class="sym">∞</span>'
     assert o.styled("1.26×") == '1.26<span class="sym">×</span>'
     assert o.styled("SciPy") == "SciPy"
+    assert o.styled("0").startswith('0<span class="pad">')
+    assert o.styled("10") == "10"
 
 
 def test_references(tmp_path: Path) -> None:

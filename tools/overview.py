@@ -175,9 +175,13 @@ def counts(errors: list[str], pattern: str) -> tuple[int, int]:
 
 
 def styled(text: str) -> Markup:
-    """Escape `text`, then set exponents, count symbols and time units apart."""
+    """Escape `text`, set exponents, symbols and units apart, and pad zeros."""
     html = re.sub(r"(\d)e([-+]?)(\d+)", exponent, str(escape(text)))
     html = re.sub("([∞↓×])", r'<span class="sym">\1</span>', html)
+    # Align an exact zero with the leading digit of e-notation values.
+    html = re.sub(
+        "^0$", '0<span class="pad">.0<span class="exp">e−16</span></span>', html
+    )
     return Markup(
         re.sub(rf" ({'|'.join(UNITS)})$", r'&nbsp;<span class="unit">\1</span>', html)
     )
