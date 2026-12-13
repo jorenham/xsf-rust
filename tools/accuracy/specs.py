@@ -9762,6 +9762,22 @@ for name, ref in [
         cpp=False,
         note="arb",
     )
+for modulus, name, reference in [
+    (3, "dirichlet_l", lambda s, k: _arb("dirichlet_l", s, k)),
+    (5, "dirichlet_l#c", lambda s, k: _acb(ARB["dirichlet_l#c"], s, k)),
+]:
+    add(
+        name,
+        "s k",
+        reference,
+        D(U(-20, 20), U(modulus, modulus), n=2000),
+        D(Offset(1, LU(2.0**-52, 1), -1), U(modulus, modulus), n=2000),
+        D(Offset(1, LU(2.0**-52, 1)), U(modulus, modulus), n=2000),
+        D(LU(20, 1e3), U(modulus, modulus), n=2000),
+        complex=modulus == 5,
+        cpp=False,
+        note="arb",
+    )
 add(
     "lerch_phi",
     "z s a",
@@ -10600,6 +10616,8 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "riemann_zeta": lambda x: x.zeta(),
     "dirichlet_eta": lambda s: flint.acb(s).dirichlet_eta().real,
     "dirichlet_beta": lambda s: flint.dirichlet_char(4, 3).l(s).real,
+    "dirichlet_l": lambda s, k: flint.dirichlet_char(3, 2).l(s).real,
+    "dirichlet_l#c": lambda s, k: flint.dirichlet_char(5, 2).l(s),
     "lerch_phi": lambda z, s, a: flint.acb(z).lerch_phi(s, a).real,
     "elliprc": flint.acb.elliptic_rc,
     "elliprd": flint.acb.elliptic_rd,
