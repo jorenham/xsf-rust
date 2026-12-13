@@ -47,7 +47,8 @@ pub fn anger_j(v: f64, x: f64) -> f64 {
             bessel_j(m, x) - direct_quad(av, x, 2.0 * (PI * hd.abs()).sin(), f)
         } else if x <= 1.0 || (v < 0.0 && av / x > SERIES_RATIO) {
             // DLMF 11.10.8 Maclaurin series.
-            cospi(0.5 * v) * series_sum(av, x, 1.0) + sinpi(0.5 * v) * series_sum(av, x, 1.5)
+            let hv = 0.5 * v;
+            cospi(hv) * series_sum(av, x, 1.0) + sinpi(hv) * series_sum(av, x, 1.5)
         } else {
             // DLMF 11.10.15.
             bessel_j(v, x) + sv * anger_a(v, x)
@@ -85,7 +86,8 @@ pub fn weber_e(v: f64, x: f64) -> f64 {
             direct_quad(av, x, 1.0, |t| (v * t - x * t.sin()).sin())
         } else if x <= 1.0 || av / x > SERIES_RATIO {
             // DLMF 11.10.9 Maclaurin series.
-            sinpi(0.5 * v) * series_sum(av, x, 1.0) - cospi(0.5 * v) * series_sum(av, x, 1.5)
+            let hv = 0.5 * v;
+            sinpi(hv) * series_sum(av, x, 1.0) - cospi(hv) * series_sum(av, x, 1.5)
         } else {
             // DLMF 11.10.16. Skip A_v when cos(pi*v) == 0 (half-integer order).
             let cv = cospi(v);
@@ -179,14 +181,15 @@ fn series_sum(av: f64, x: f64, a: f64) -> f64 {
         step(t0, a, f64::INFINITY, true)
     } else {
         let m = n + a;
+        let (mp, mm) = (m + u, m - u);
         // Below subnormal rgamma (~171.35) and Gamma overflow (MAXGAM ~ 171.62).
         let tn = neg_if_odd(
             n,
-            if m + u <= 170.0 {
+            if mp <= 170.0 {
                 let p = hx.powi(n as i32);
-                (p * rgamma(m + u)) * (p * rgamma(m - u))
+                (p * rgamma(mp)) * (p * rgamma(mm))
             } else {
-                (2.0 * n * hx.ln() - gammaln(m + u) - gammaln(m - u)).exp()
+                (2.0 * n * hx.ln() - gammaln(mp) - gammaln(mm)).exp()
             },
         );
         step(t0, a, m - 1.0, tn == 0.0 || !tn.is_finite()) + step(tn, m, f64::INFINITY, true)
