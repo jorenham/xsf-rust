@@ -1730,14 +1730,8 @@ fn hyp2f1_recur_dd(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd) -> Option<Scaled> {
     // the 1/x transformation (step 4), or the 1/t transformation (step 5)
     let try_recip = || recip_of_x(a, b, c, x, ln_1mx, false);
     // For x < -1 or x >= 0.9, first try that, as its series are much shorter if w is near 1.
-    // The reciprocal b series starts like (-r)^k/k!, suggesting exp(2r) cancellation. Keep
-    // reciprocal priority when its other form terminates, or would if it lost the low word of a.
-    let recip_first = if x < -1.0 && w.hi <= -1.0 / x && c.hi > 0.0 && b.hi < 0.0 && a.hi > 1.0 {
-        let r = -b.hi * (a.hi - c.hi) / ((a.hi - b.hi - 1.0) * (1.0 - x));
-        2.0 * r <= (HYP2F1_ETHRESH / MACHEP).ln() || a.hi.fract() == 0.0 || (c - b).is_integer()
-    } else {
-        !(-1.0..HYP2F1_RECUR_NEAR1).contains(&x)
-    };
+    let recip_first =
+        !(-1.0..HYP2F1_RECUR_NEAR1).contains(&x) && !pfaff_before_recip(a, b, c, x, w);
     let recip = recip_first.then(try_recip).flatten();
     if err_of(recip) <= HYP2F1_ETHRESH {
         return recip;
@@ -1749,6 +1743,21 @@ fn hyp2f1_recur_dd(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd) -> Option<Scaled> {
     } else {
         best
     }
+}
+
+/// Whether, at `x < -1`, the Pfaff series (positive terms, `w <= |1/x|`) should come before the
+/// 1/x transformation, because its nonterminating `b` series would cancel too much
+fn pfaff_before_recip(a: Dd, b: Dd, c: Dd, x: f64, w: Dd) -> bool {
+    let positive_pfaff = x < -1.0 && w.hi <= -1.0 / x && c.hi > 0.0 && b.hi < 0.0 && a.hi > 1.0;
+    if !positive_pfaff {
+        return false;
+    }
+    // The reciprocal b series starts like (-r)^k/k!, suggesting exp(2r) cancellation.
+    let r = -b.hi * (a.hi - c.hi) / ((a.hi - b.hi - 1.0) * (1.0 - x));
+    let cancels = 2.0 * r > (HYP2F1_ETHRESH / MACHEP).ln();
+    // Keep reciprocal priority when its other form terminates, or would if `a` lost its low word.
+    let terminates = a.hi.fract() == 0.0 || (c - b).is_integer();
+    cancels && !terminates
 }
 
 /// `(r, e + k)` with `exp(l) = 2^k exp(r)` and `|r| <= ln(2) / 2`
