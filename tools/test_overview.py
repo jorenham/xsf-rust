@@ -96,6 +96,18 @@ def test_accuracy(tmp_path: Path) -> None:
     assert row.cells[-1] == "85.0%"
 
 
+def test_peak_counts(tmp_path: Path) -> None:
+    text = ACCURACY.replace("(3)</samp>", "(3)</samp><sup>2</sup>").replace(
+        "<samp>2.0e-12</samp>", "<b><samp>2.0e-12</samp><sup>7</sup></b>"
+    )
+    (row,) = o.accuracy(o.Source(fixture(tmp_path, text)))["f"]
+    assert row.values == [math.inf, 0, 2e-12, 1e-13]
+    assert list(row.formatted())[4] == ("2.0e-12<sup>7</sup>", True)
+    peak, _, comparison, _, _ = o.metrics([row, row], [])
+    assert peak == ("Infinity", "❗\N{NO-BREAK SPACE}∞<sup>4</sup>")
+    assert comparison == ("2e-12", "2e-12<sup>14</sup>")
+
+
 def test_f32_without_std_cells(tmp_path: Path) -> None:
     text = (
         ACCURACY.replace("SciPy", "NumPy")

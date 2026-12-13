@@ -221,8 +221,9 @@
     </nav>
     <h1>Function overview</h1>
     <p>
-      Errors follow the <a href="{{ reports }}/accuracy.md">accuracy report</a>, mostly relative
-      error. Peak is the largest error across domains. Gmean combines domain geometric means with
+      Errors follow the <a href="{{ reports }}/accuracy.md">accuracy report</a>.
+      Peak is the largest error across domains. Its superscript sums severe subnormal misses
+      across those domains. Gmean combines domain geometric means with
       equal weight. Same is the share of bit-identical results. Time ratio is the geometric mean of
       xsf-rust time divided by reference time. The reference is xsf, SciPy or NumPy. Blanks indicate
       missing data.

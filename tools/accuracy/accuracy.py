@@ -50,7 +50,7 @@ import zlib
 from collections import Counter, defaultdict
 from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass
-from decimal import Decimal
+from fractions import Fraction
 from operator import itemgetter
 from pathlib import Path
 from types import CodeType
@@ -60,7 +60,7 @@ import flint
 import mpmath as mp
 import scipy_funcs
 import specs
-from binary32 import F32_EPS, F32_MIN, F32_TINY, as_f32, nearest_f32
+from binary32 import F32_EPS, F32_MIN, as_f32, nearest_f32
 
 XSF_COMMIT: Final = "92888e60c07b78ee6c6709b1d50a4f6079abf43d"
 XSF_URL: Final = f"https://codeload.github.com/scipy/xsf/tar.gz/{XSF_COMMIT}"
@@ -83,7 +83,7 @@ type Args = tuple[float, ...]
 type DumpValue = complex | Literal["None"]
 # [value, scale or None], where the value is [real, imaginary] for a complex function
 type Ref = list[str | list[str] | None]
-type Stats = tuple[float, float | None, int]
+type Stats = tuple[float, float | None, int, int]
 
 
 class Job(NamedTuple):
@@ -507,44 +507,13 @@ def arb_check(jobs: list[Job], refs: list[list[Ref | str]], nproc: int) -> None:
     (CACHE / "arb_check.txt").write_text("".join(f"{line}\n" for line in lines))
 
 
-def _midpoint_neighbor(
-    value: str, rounded: float, normal: float, step: float
-) -> float | None:
-    """The other possible rounding of a real reference near a subnormal midpoint."""
-    # (far below the first midpoint, `Decimal` can fail on the exponent)
-    if abs(mp.mpf(value)) < mp.mpf(step) / 4:
-        return None
-    decimal = Decimal(value)
-    # The cache keeps 30 significant digits but omits trailing zeros.
-    digits = max(30, len(decimal.as_tuple().digits))
-    with mp.workdps(digits + 10):
-        r = mp.mpf(value)
-        delta = r - rounded
-        half_unit = mp.mpf(10) ** (decimal.adjusted() - digits + 1) / 2
-        if abs(abs(delta) - mp.mpf(step) / 2) > half_unit:
-            return None
-    other = rounded + (step if delta > 0 else -step)
-    return other if abs(other) <= normal else None
-
-
-def _subnormal_error(
-    y: complex, rounded: mp.mpf | mp.mpc, normal: float, step: float
-) -> float:
-    magnitude = abs(rounded)
-    distance = abs(y - rounded)
-    # Nonzero real values within one subnormal step have the same sign.
-    if isinstance(y, float) and y and magnitude and distance <= step:
-        return float(distance / normal)
-    return float(distance / max(magnitude, step))
-
-
 def error(
     y: complex, ref: Ref, *, f32: bool = False, componentwise: bool = False
 ) -> float:
-    """Relative error (see Method in docs/accuracy.md), of each part if `componentwise`."""
+    """Normalized relative error, of each part if `componentwise`."""
     value, scale = ref
     assert not isinstance(scale, list)
-    normal, step = (F32_MIN, F32_TINY) if f32 else (DBL_MIN, SUBNORMAL_STEP)
+    normal = F32_MIN if f32 else DBL_MIN
     if isinstance(value, list):
         assert not f32
         y, r, f = complex(y), mp.mpc(*value), complex(*map(float, value))
@@ -562,30 +531,33 @@ def error(
             return math.inf
         if math.isinf(f):
             return 0.0 if y == f else math.inf
-        if (
-            abs(f) <= normal
-            and (other := _midpoint_neighbor(value, f, normal, step)) is not None
-        ):
-            if (
-                y == 0.0
-                and 0.0 in (f, other)
-                and math.copysign(1, y) != math.copysign(1, f)
-            ):
-                return 1.0
-            return min(
-                _subnormal_error(y, mp.mpf(f), normal, step),
-                _subnormal_error(y, mp.mpf(other), normal, step),
-            )
         r = f if f32 else mp.mpf(value)
-    # mpmath keeps the magnitude of a complex f64 from overflowing.
-    rounded = mp.mpmathify(f)
-    if abs(rounded) < normal:
-        return _subnormal_error(y, rounded, normal, step)
     d = abs(y - r)
-    e = d / abs(r)
+    e = d / max(abs(r), normal)
     if scale is not None:
         e = min(e, d / mp.mpf(scale))
     return float(e)
+
+
+def subnormal_miss(y: complex, ref: Ref, *, f32: bool = False) -> bool:
+    """Count an input once if either part misses by more than a factor of two."""
+    value = ref[0]
+    if isinstance(value, list):
+        re, im = value
+        return subnormal_miss(y.real, [re, None]) or subnormal_miss(y.imag, [im, None])
+    assert isinstance(y, float) and isinstance(value, str)
+    normal = F32_MIN if f32 else DBL_MIN
+    if not abs(y) < normal:
+        return False
+    rounded = nearest_f32(value) if f32 else float(value)
+    if y == rounded or not abs(rounded) <= normal:
+        return False
+    # Far below the first midpoint, any nonzero y qualifies. Avoid a Fraction with
+    # an enormous denominator there, but compare exactly at both strict boundaries.
+    if abs(mp.mpf(value)) < mp.mpf(SUBNORMAL_STEP) / 4:
+        return True
+    f = abs(Fraction(value))
+    return f < normal and (abs(y) > 2 * f or f > 2 * abs(y))
 
 
 # the unit roundoff, the smallest error the geometric mean counts, so that a few exact results do
@@ -593,8 +565,10 @@ def error(
 GMEAN_FLOOR: Final = 2.0**-53
 
 
-def stats(errs: list[float], floor: float = GMEAN_FLOOR) -> Stats | None:
-    """(peak, geometric mean, number of infinite errors); the mean is over the finite errors."""
+def stats(
+    errs: list[float], floor: float = GMEAN_FLOOR, misses: int = 0
+) -> Stats | None:
+    """Peak, geometric mean of finite errors, number of infinite errors and subnormal misses."""
     if not errs:
         return None
     fin = [e for e in errs if math.isfinite(e)]
@@ -605,7 +579,7 @@ def stats(errs: list[float], floor: float = GMEAN_FLOOR) -> Stats | None:
         else 0.0
     )
     nbad = len(errs) - len(fin)
-    return (math.inf if nbad else peak), (gmean if fin else None), nbad
+    return (math.inf if nbad else peak), (gmean if fin else None), nbad, misses
 
 
 def bits(x: complex) -> tuple[bytes | str, ...]:
@@ -654,7 +628,7 @@ def _err_key(cell: str) -> tuple[float, int] | None:
     """Sort key of a formatted error, or None for "\u2014" and empty cells."""
     if not cell.startswith("<samp>"):
         return None
-    s = cell.removeprefix("<samp>").removesuffix("</samp>")
+    s = cell.removeprefix("<samp>").partition("</samp>")[0]
     if s.startswith("\u221e"):
         return (math.inf, int(s.partition("(")[2].rstrip(")")))
     return (float(s), 0)
@@ -746,19 +720,17 @@ METHOD: Final = """\
 - The reference $`f`$ is computed with mpmath {mpmath} at 50 or more digits, for the exact
   input, or with an alternative formula where mpmath is inaccurate (see
   `tools/accuracy/specs.py`).
-- The error of $`y`$ is $`\\lvert y - f\\rvert / \\lvert f\\rvert`$ (of the complex values, for complex functions). Where
-  a function oscillates, it is the smaller of that and $`\\lvert y - f\\rvert / A`$, with the local
-  amplitude $`A`$ given below the table. For f32, round the reference to f32 before scoring.
-  If the rounded magnitude is below the smallest normal ($`2^{{-1022}}`$ for f64 or
-  $`2^{{-126}}`$ for f32), divide the distance to the rounded reference by its magnitude,
-  with a floor of one subnormal step ($`2^{{-1074}}`$ for f64 or $`2^{{-149}}`$ for f32).
-  For real, nonzero values of the same sign within one step, divide by the smallest normal.
-  At a real rounding midpoint below the smallest normal, use the smaller error against either
-  neighbor if the midpoint is within half a unit of the reference's last significant digit.
-  A zero result with the wrong sign scores 1 at a midpoint next to zero.
+- The normalized relative error is $`\\lvert y-f\\rvert / \\max(\\lvert f\\rvert, N_{{\\min}})`$,
+  using the modulus for complex values. The smallest normal $`N_{{\\min}}`$ is
+  $`2^{{-1022}}`$ for f64 or $`2^{{-126}}`$ for f32.
+  For f32, round the reference to f32 before scoring. Where a function oscillates, take the
+  smaller of this error and $`\\lvert y-f\\rvert / A`$ for the local amplitude $`A`$ below the table.
   Matching infinities score zero.
   If either component of the rounded complex reference is infinite, the error is the larger
   of the two component errors, each scored by the real-valued rules above.
+- A peak superscript counts inputs where both magnitudes are below $`N_{{\\min}}`$, the larger
+  exceeds twice the smaller (using unrounded $`f`$), and $`y`$ differs from correctly rounded
+  $`f`$. Either complex component can trigger the count, once per input.
 - **same** is rounded down, and counts any two NaNs as equal.
 - Built on {platform}: xsf-rust with `{rustc}` (release profile), xsf with `{gxx}`
   (`{cxxflags}`, as in SciPy's wheels).
@@ -834,8 +806,11 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
                     "scipy" if impl == "cpp" and "scipy" in r.stats else impl
                 )
                 if s is None:
-                    s = (NA, NA, 0) if impl == "cpp" else (None, None, 0)
-                row += [fmt(s[0], s[2]), fmt(s[1])]
+                    row += [NA, NA] if impl == "cpp" else ["", ""]
+                else:
+                    peak, mean, ninf, misses = s
+                    count = f"<sup>{misses}</sup>" if misses else ""
+                    row += [fmt(peak, ninf) + count, fmt(mean)]
             if r.same is None:
                 row.append(NA)
             elif r.same == 1:
@@ -888,7 +863,9 @@ def results(
                 for i, r in ok.items()
             ]
             st[impl] = stats(
-                [e for e, _ in errs], F32_EPS / 2 if spec.f32 else GMEAN_FLOOR
+                [e for e, _ in errs],
+                F32_EPS / 2 if spec.f32 else GMEAN_FLOOR,
+                sum(subnormal_miss(y[i], r, f32=spec.f32) for i, r in ok.items()),
             )
             if worst is not None:
                 for e, i in sorted(errs, reverse=True)[:3]:

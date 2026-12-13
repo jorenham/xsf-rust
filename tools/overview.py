@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import NamedTuple, Never
 
 from jinja2 import StrictUndefined, Template
+from markupsafe import Markup
 
 from check_functions import INDEX, TABLE
 
@@ -33,6 +34,8 @@ NAME = r"(\w+)((?:\[\d+\]|\.\d+)?)"
 COUNT = r"\d{1,3}(?:,\d{3})*"
 MARK = r"[*†‡§‖¶]+"
 NUMBER = r"\d+(?:\.\d*)?(?:e[+-]\d+)?"
+MISSES = r"<sup>[1-9]\d*</sup>"
+PEAK_COLUMNS = (1, 4, 6)  # Rust, comparison, optional std
 ITEM = r"((?:#\[[^\]]*\]\s*)+)pub fn (\w+)"
 ZERO_FAMILIES = {
     "fresnel_zeros.0": "fresnel_s_zeros",
@@ -136,11 +139,23 @@ class Row(NamedTuple):
     domain: str
     cells: list[str]
     values: list[float | None]
+    misses: tuple[int, ...] = (0, 0)
 
     def formatted(self) -> Iterator[tuple[str, bool]]:
-        for cell in self.cells:
+        counts = dict(zip(PEAK_COLUMNS, self.misses))
+        for i, cell in enumerate(self.cells):
             bold = cell.startswith("**") or "<b>" in cell
-            yield spaced(re.sub("<[^>]+>", "", cell).strip("*")), bold
+            text = re.sub(rf"{MISSES}|<[^>]+>", "", cell).strip("*")
+            yield with_count(text, counts.get(i, 0)), bold
+
+
+def count(cell: str) -> int:
+    return int(re.sub("<[^>]+>", "", m[0])) if (m := re.search(MISSES, cell)) else 0
+
+
+def with_count(text: str, n: int) -> str:
+    text = spaced(text)
+    return Markup("{}<sup>{}</sup>").format(text, n) if n else text
 
 
 def spaced(text: str) -> str:
@@ -152,7 +167,7 @@ def spaced(text: str) -> str:
 
 
 def error_value(cell: str) -> float | None:
-    text = re.sub("<[^>]+>|❗|—", "", cell)
+    text = re.sub(rf"{MISSES}|<[^>]+>|❗|—", "", cell)
     return math.inf if "∞" in text else float(text) if text else None
 
 
@@ -172,13 +187,15 @@ def accuracy(src: Source) -> dict[str, list[Row]]:
         src.take("<tbody>")
         td = '</td><td align="right" nowrap>'
         samp = rf"<samp>(?:{NUMBER}|∞\s\(\d+\))</samp>"
+        measured = rf"{samp}(?:{MISSES})?"
+        peak = rf"❗?(?:{measured}|<b>{measured}</b>)"
         err = rf"❗?(?:{samp}|<b>{samp}</b>)"
         # Some f32 rows omit the empty std pair.
-        pair = (td + f"(?:{err})?") * 2 if std else ""
+        pair = f"{td}(?:{peak})?{td}(?:{err})?" if std else ""
         pattern = (
             rf"<tr><td><code>{NAME}</code>( \(f32\))?(?:<sup>({MARK})</sup>)?"
             rf"</td><td>((?:[^<]|<br>|<\s)+){td}({COUNT})"
-            rf"{td}({err}){td}({err})?{td}({err}|—){td}({err}|—)?"
+            rf"{td}({peak}){td}({err})?{td}({peak}|—){td}({err}|—)?"
         )
         end = td + r"(—|100%|\d{1,2}\.\d+%)</td></tr>"
         rows: list[tuple[int, tuple[str, ...]]] = []
@@ -208,7 +225,8 @@ def accuracy(src: Source) -> dict[str, list[Row]]:
             label = name + suffix + precision
             values = [error_value(cell) for cell in errors]
             cells = [n, *errors[:2], ref, *errors[2:], same]
-            result[name].append(Row(label, unescape(domain), cells, values))
+            misses = tuple(map(count, errors[::2]))
+            result[name].append(Row(label, unescape(domain), cells, values, misses))
     return result
 
 
@@ -266,13 +284,18 @@ def aggregate(rows: list[Row], index: int, *, peak: bool = False) -> float | Non
 
 def metrics(errors: list[Row], times: list[Row]) -> Iterator[tuple[str, str]]:
     for i in range(4):
-        value = aggregate(errors, i, peak=i % 2 == 0)
+        peak = i % 2 == 0
+        value = aggregate(errors, i, peak=peak)
+        n = sum(r.misses[i // 2] for r in errors) if peak else 0
         if value is None:
             yield "", ""
         elif math.isinf(value):
-            yield "Infinity", spaced("❗∞")
+            yield "Infinity", with_count("❗∞", n)
         else:
-            yield str(value), spaced(("❗" if value >= BAD else "") + f"{value:.2g}")
+            yield (
+                str(value),
+                with_count(("❗" if value >= BAD else "") + f"{value:.2g}", n),
+            )
     ratio = aggregate(times, 0)
     if ratio is None:
         yield "", ""

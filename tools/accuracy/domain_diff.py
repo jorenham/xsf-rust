@@ -17,8 +17,8 @@ Both revisions are evaluated with the dump programs of `fuzz_diff.py`. The refer
 most `--max-refs` of the other inputs that need a reference, are cached by input in
 `.cache/domain-diff/`. Above that limit, the sample keeps the inputs with the smallest hashes of the
 domain seed and the input's index within that domain. An input in the sample got better or worse if
-`fuzz_diff.verdict` says so and one of its errors is at least `ACCURATE`, or if a signed zero
-changed in otherwise equal results and only one matches the reference's zeros and signs. The
+`fuzz_diff.verdict` says so and one of its errors is at least `ACCURATE`, or if only one
+otherwise accurate result matches the reference's zeros and underflow behavior. The
 "better" column also counts NaN to `None` changes. The peak errors are those of the sample. The
 table has a row per domain, and `.cache/domain-diff.tsv` has the inputs that got worse, fail, panic,
 change between `None` and NaN, or whose reference failed.
@@ -694,14 +694,15 @@ def compare(
         kinds: dict[int, str] = {}
         for i, e in sampled.items():
             x, y = b[i], h[i]
+            kind = fuzz_diff.verdict(*e, f32=spec.f32)
             if (
                 isinstance(x, complex | float)
                 and isinstance(y, complex | float)
-                and x == y
+                and (x == y or kind == "both right" or max(e) < ACCURATE)
             ):
                 kinds[i] = fuzz_diff.zero_verdict(x, y, known[i], f32=spec.f32)
             elif max(e) >= ACCURATE:
-                kinds[i] = fuzz_diff.verdict(*e, f32=spec.f32)
+                kinds[i] = kind
         better = sum(k == "improved" for k in kinds.values())
         worse_ids = [i for i, k in kinds.items() if k == "regressed"]
         worse = len(worse_ids)
