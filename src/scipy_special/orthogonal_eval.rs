@@ -1126,10 +1126,8 @@ trait Jacobi: sealed::OrthoPolyArg {
         if (p - r - iy * i).norm() <= HYP2F1_ETHRESH * r.abs() {
             return None;
         }
-        let (u, v) = jacobi_coefficient(n, a, b, arg)?;
-        if !agrees_with_dd(r, u) || z.im != 0.0 && !agrees_with_dd(i, v) {
-            return None;
-        }
+        let (u, v) = jacobi_coefficient(n, a, b, arg)
+            .filter(|&(u, v)| agrees_with_dd(r, u) && (z.im == 0.0 || agrees_with_dd(i, v)))?;
         let y = iy * v + u;
         (y.is_finite() && !((p - y).norm() <= HYP2F1_ETHRESH * y.norm())).then_some(y)
     }
