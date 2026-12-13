@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import NamedTuple, Never
 
 from jinja2 import StrictUndefined, Template
+from markupsafe import Markup, escape
 
 from check_functions import INDEX, TABLE
 
@@ -152,6 +153,7 @@ class Row(NamedTuple):
             text = re.sub(r"<[^>]+>", "", cell).strip("*")
             text = re.sub(r"∞\s\((\d+)\)|↓(\d+)", symbol_last, text)
             text = re.sub(r"(\d)x$", r"\1×", text)
+            text = re.sub(r" (?=[\d,]+[∞↓])", "\n", text)
             mark = next((m for m in MARKS if m in text), "")
             text = text.replace(mark, "").replace("∅", "∅\N{NO-BREAK SPACE}")
             yield text, bold, MARKS.get(mark, "")
@@ -172,12 +174,35 @@ def counts(errors: list[str], pattern: str) -> tuple[int, int]:
     return count(errors[0]), count(errors[2])
 
 
+def styled(text: str) -> Markup:
+    """Escape `text`, then set e-notation exponents and time units apart."""
+    html = re.sub(r"(\d)e([-+]?)(\d+)", exponent, str(escape(text)))
+    return Markup(
+        re.sub(rf" ({'|'.join(UNITS)})$", r'&nbsp;<span class="unit">\1</span>', html)
+    )
+
+
+def exponent(match: re.Match[str]) -> str:
+    digit, sign, power = match.groups()
+    return f'{digit}<span class="exp">e{sign.replace("-", "−")}{power}</span>'
+
+
+def fixed(value: float) -> str:
+    """Format `value` with three significant digits, trailing zeros included."""
+    return f"{value:#.3g}".removesuffix(".")
+
+
+def scientific(value: float) -> str:
+    """Format a nonzero `value` in e notation with two significant digits."""
+    return f"{value:.1e}" if value else "0"
+
+
 def duration(ns: float) -> str:
     """Format a time in nanoseconds with three significant digits."""
     value, unit = float(f"{ns:.3g}"), 0
     while value >= 1000 and unit + 1 < len(UNITS):
         value, unit = value / 1000, unit + 1
-    return f"{value:.3g} {UNITS[unit]}"
+    return f"{fixed(value)} {UNITS[unit]}"
 
 
 def error_value(cell: str) -> float | None:
@@ -307,16 +332,18 @@ def metrics(
     means = [aggregate(errors, side) for side in range(2)]
     known = [m for m in means if m is not None]
     # Bold the smaller gmean, unless both are equal at the displayed precision.
-    contested = len({f"{m:.2g}" for m in known}) == len(means)
+    contested = len({scientific(m) for m in known}) == len(means)
+    ns, ratio = aggregate(times, 1), aggregate(times, 0)
+    shown = None if ratio is None else fixed(ratio)
     for side, value in enumerate(means):
         if side and not compared:
-            yield from (UNCOMPARED, UNCOMPARED)
-            continue
+            yield from [UNCOMPARED] * 3
+            break
         if value is None:
             yield MISSING
         else:
             bold = contested and value == min(known)
-            yield str(value), f"{value:.2g}", bold, "bad" if value >= BAD else ""
+            yield str(value), scientific(value), bold, "bad" if value >= BAD else ""
 
         k = sum(r.infinite[side] for r in errors)
         n = sum(r.misses[side] for r in errors)
@@ -326,16 +353,15 @@ def metrics(
         text = f"{infinite}\n{misses}".strip()
         yield str(k + n / (n + 1)), text, False, "bad" if k else ""
 
-    ns, ratio = aggregate(times, 1), aggregate(times, 0)
-    shown = None if ratio is None else f"{ratio:.3g}"
-    # Bold the faster time, like the bold ns in the performance report.
-    faster = shown is not None and float(shown) < 1
-    yield MISSING if ns is None else (str(ns), duration(ns), faster, "")
-    if ratio is None:
-        yield MISSING if compared else UNCOMPARED
-    else:
-        mark = "bad" if ratio >= SLOW else "fast" if ratio <= FAST else ""
-        yield str(ratio), f"{shown}×", False, mark
+        if not side:
+            # Bold the faster time, like the bold ns in the performance report.
+            faster = shown is not None and float(shown) < 1
+            yield MISSING if ns is None else (str(ns), duration(ns), faster, "")
+        elif ratio is None:
+            yield MISSING
+        else:
+            mark = "bad" if ratio >= SLOW else "fast" if ratio <= FAST else ""
+            yield str(ratio), f"{shown}×", False, mark
 
 
 def versions(src: Source, *names: str) -> tuple[str, str, str]:
@@ -425,6 +451,7 @@ def build(output: Path) -> None:
         errors=errors,
         times=times,
         metrics=metrics,
+        styled=styled,
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(page)
