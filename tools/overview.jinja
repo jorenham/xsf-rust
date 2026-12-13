@@ -352,6 +352,8 @@
         <dd>No reference to compare with</dd>
         <dt{{ marked("none") }}>—</dt>
         <dd>{{ notes.none|capitalize }}</dd>
+        <dt class="none">not measured</dt>
+        <dd>Not in the accuracy and performance reports</dd>
         <dt>Blank</dt>
         <dd>Missing data or zero count</dd>
       </dl>
@@ -396,6 +398,9 @@
             </td>
             {% set split = labels.index("Ref gmean") %}
             {% for value, text, bold, mark in metrics(acc, perf) %}
+              {% if loop.first and not (acc or perf) %}
+                <td class="text none" colspan="{{ split }}" data-sort="">not measured</td>
+              {% endif %}
               {% if loop.index0 == split %}
                 {% if references[name] %}
                   <td class="text" data-label="Reference">
@@ -410,7 +415,7 @@
                   </td>
                 {% endif %}
               {% endif %}
-              {% if references[name] or loop.index0 < split %}
+              {% if (acc or perf or loop.index0 >= split) and (references[name] or loop.index0 < split) %}
                 <td data-sort="{{ value }}" data-label="{{ labels[loop.index0] }}"{{ marked(mark) }}>
                   {{- bolded(text, bold) -}}
                 </td>
@@ -487,8 +492,10 @@
         for (const th of heads) th.removeAttribute("aria-sort")
         head.setAttribute("aria-sort", desc ? "descending" : "ascending")
         function key(body) {
-          const cell = body.rows[0].cells[i]
-          return cell ? cell.dataset.sort ?? cell.textContent.trim() : ""
+          // The cell in column i, counting the columns that spanned cells cover
+          let column = 0
+          const cell = Array.from(body.rows[0].cells).find(c => (column += c.colSpan) > i)
+          return cell.dataset.sort ?? cell.textContent.trim()
         }
         rows.sort((a, b) => {
           const x = key(a), y = key(b)

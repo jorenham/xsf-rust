@@ -333,6 +333,8 @@ def test_render() -> None:
     g = page[page.index('<tbody id="g">') : page.index('<tbody id="h">')]
     assert '<td class="text" colspan="4" data-sort="" data-label="Reference">' in g
     assert 'data-label="Ref gmean"' not in g
+    assert '<td class="text none" colspan="3" data-sort="">not measured</td>' in g
+    assert 'data-label="Rust gmean"' not in g
     assert (
         '<td data-sort="" data-label="Time ratio" class="none" title="not compared">'
         "—</td>"
