@@ -3479,13 +3479,13 @@ fn test_jahnke_emden_lambda_series_cancellation() {
 
 #[test]
 fn test_jahnke_emden_lambda_large_x_seeds() {
-    // Arb; xsf starts the recurrences from the asymptotic expansions of `J_v0(x)` and
-    // `J_{v0+1}(x)`, which lose up to about 4e-8 here
+    // Arb; for x > 12, xsf starts the recurrences from the asymptotic expansions of `J_v0(x)`
+    // and `J_{v0+1}(x)`, which lose up to about 4e-8 here
     xsref::assert_cases(
         jahnke_emden_lambda_last,
         1e-14,
         &[
-            // Arb. The first Miller seed can round to zero near this root of J_{1/4}.
+            // The first Miller seed can round to zero near this root of `J_{1/4}`
             (
                 (2.25, 5.906_142_698_842_492),
                 [-0.031_029_979_884_547_105, -0.049_664_676_701_023_23],
