@@ -140,7 +140,15 @@ class Row(NamedTuple):
     def formatted(self) -> Iterator[tuple[str, bool]]:
         for cell in self.cells:
             bold = cell.startswith("**") or "<b>" in cell
-            yield re.sub("<[^>]+>", "", cell).strip("*"), bold
+            yield spaced(re.sub("<[^>]+>", "", cell).strip("*")), bold
+
+
+def spaced(text: str) -> str:
+    """Separate the leading marks of `text` from the rest by a no-break space."""
+    rest = text.lstrip("∅❗⚡")
+    if rest == text:
+        return text
+    return text.removesuffix(rest) + "\N{NO-BREAK SPACE}" + rest
 
 
 def error_value(cell: str) -> float | None:
@@ -235,7 +243,7 @@ def performance(src: Source, errors: dict[str, list[Row]]) -> dict[str, list[Row
                 if key not in peaks:
                     raise ValueError(f"{src.path}:{line}: no accuracy row for {key}")
                 if (peak := peaks[key]) is None or peak >= BAD:
-                    ratio = "⊘" + ratio
+                    ratio = "∅" + ratio
                 else:
                     value = float(ratio.lstrip("⚡❗")[:-1])
             if time == "—":
@@ -262,15 +270,15 @@ def metrics(errors: list[Row], times: list[Row]) -> Iterator[tuple[str, str]]:
         if value is None:
             yield "", ""
         elif math.isinf(value):
-            yield "Infinity", "❗∞"
+            yield "Infinity", spaced("❗∞")
         else:
-            yield str(value), ("❗" if value >= BAD else "") + f"{value:.2g}"
+            yield str(value), spaced(("❗" if value >= BAD else "") + f"{value:.2g}")
     ratio = aggregate(times, 0)
     if ratio is None:
         yield "", ""
     else:
         mark = "❗" if ratio >= SLOW else "⚡" if ratio <= FAST else ""
-        yield str(ratio), f"{mark}{ratio:.3g}x"
+        yield str(ratio), spaced(f"{mark}{ratio:.3g}x")
 
 
 def versions(src: Source, *names: str) -> tuple[str, str, str]:
