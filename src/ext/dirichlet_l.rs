@@ -1,6 +1,6 @@
 use num_complex::Complex;
 
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::dd_real::two_sum;
 use crate::{cospi, polylog, riemann_zeta, sinpi, zeta};
 
 /// Coefficient type for [`dirichlet_l`].
@@ -11,14 +11,15 @@ pub trait DirichletLArg: crate::sealed::Sealed + Sized {
 
 impl DirichletLArg for f64 {
     fn dirichlet_l(s: f64, chi: &[Self]) -> Self {
-        series(s, chi.len(), |a| chi[a])
+        series(s, period(chi), |a| chi[a])
     }
 }
 
 impl DirichletLArg for Complex<f64> {
     fn dirichlet_l(s: f64, chi: &[Self]) -> Self {
-        let re = series(s, chi.len(), |a| chi[a].re);
-        let im = series(s, chi.len(), |a| chi[a].im);
+        let k = period(chi);
+        let re = series(s, k, |a| chi[a].re);
+        let im = series(s, k, |a| chi[a].im);
         Self::new(re, im)
     }
 }
@@ -53,12 +54,33 @@ pub fn dirichlet_l<T: DirichletLArg>(s: f64, chi: &[T]) -> T {
     T::dirichlet_l(s, chi)
 }
 
+/// Shortest exact period, to avoid roundoff in redundant Fourier modes.
+fn period<T: PartialEq>(chi: &[T]) -> usize {
+    let k = chi.len();
+    (1..=k / 2)
+        .find(|&p| k.is_multiple_of(p) && chi[p..] == chi[..k - p])
+        .unwrap_or(k)
+}
+
+/// Accumulate an exact expansion so cancellation leaves zero exactly.
+fn expansion_sum(values: impl Iterator<Item = f64>) -> f64 {
+    let mut partials = Vec::new();
+    for mut x in values {
+        partials.retain_mut(|y| {
+            (x, *y) = two_sum(x, *y);
+            *y != 0.0
+        });
+        partials.push(x);
+    }
+    partials.into_iter().sum()
+}
+
 /// One real component of the periodic series.
 fn series(s: f64, k: usize, chi: impl Fn(usize) -> f64) -> f64 {
     let n = k as f64;
     if s == 0.0 {
         // DLMF 25.11.13. Pair opposite residues to preserve trivial zeros.
-        return (1..k.div_ceil(2))
+        return (1..=k / 2)
             .fold(-0.5 * chi(0), |sum, a| sum + (chi(a) - chi(k - a)) * (0.5 - a as f64 / n));
     }
     if s >= 2.0 {
@@ -73,7 +95,7 @@ fn series(s: f64, k: usize, chi: impl Fn(usize) -> f64) -> f64 {
 
     // Fourier inversion (DLMF 25.12.10). Pair frequencies j and k-j and residues a and k-a.
     // A rounding residual in the constant term would introduce a spurious pole at s = 1.
-    let total = (0..k).fold(Dd::ZERO, |sum, a| sum + chi(a)).hi;
+    let total = expansion_sum((0..k).map(&chi));
     let mut sum = 0.0;
     if total != 0.0 || s.is_nan() {
         sum = total * riemann_zeta(s) / n;
