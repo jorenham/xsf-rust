@@ -113,13 +113,14 @@ fn nonfinite(v: f64, x: f64) -> f64 {
 fn in_wedge(av: f64, x: f64, scale: f64, peak_scale: impl FnOnce() -> f64) -> bool {
     av > x && x > 1.0 && {
         let r = av / x;
+        let rp = r + 1.0;
         if r > SERIES_RATIO {
-            x * (r.hypot(1.0) - r * r.asinh()) > x.ln() + (r + 1.0).ln() + scale.ln()
+            x * (r.hypot(1.0) - r * r.asinh()) > x.ln() + rp.ln() + scale.ln()
         } else {
             // Balance anger_a's Gaussian peak * exponent rounding against direct_quad's phase walk.
-            let (rt, s) = (r * r.acosh(), ((r - 1.0) * (r + 1.0)).sqrt());
+            let (rt, s) = (r * r.acosh(), ((r - 1.0) * rp).sqrt());
             x * (rt - s) + rt.ln() + (peak_scale() / scale).ln()
-                > 0.5 * (FRAC_PI_CUBED_4 * s * (r + 1.0)).ln()
+                > 0.5 * (FRAC_PI_CUBED_4 * s * rp).ln()
         }
     }
 }
