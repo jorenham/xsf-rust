@@ -152,6 +152,20 @@ fn hahn_q_n_centered(n: u32, alpha: f64, beta: f64, big_n: f64, x: f64) -> f64 {
     // ab2 <= N bounds the cleared coefficients by 2N(3N)^3, below 2^SHAPE_EXP for u32 N.
     // Use the divided coefficients when an endpoint is closer than the midpoint.
     if ab2 > big_n || dx.abs() > x.min(big_n - x) {
+        // For A, C ~ N/4 the degree recurrence has cos(theta) ~ 1 - 2x/N. Near x = 0, rounding
+        // A + C - x at each step excites sin(k theta)/sin(theta), of size up to about
+        // min(n, sqrt(N/x)/2). Use the same amplification threshold as for the last step.
+        //
+        // Limit growth in the alternating part of the 3F2. For 1 <= k < x,
+        // |t_{k+1}/t_k| <= z/(k(k+1)), z = n(n+x+alpha+beta+1)x/N. At z <= 16,
+        // sum_{j>=0} z^j/(j!(j+1)!) < 100 in units of |t_1|. The tail has one sign.
+        let nf = f64::from(n);
+        if nf > 1.0 / DEGREE_RETRY_TOL
+            && 4.0 * x <= big_n * DEGREE_RETRY_TOL.powi(2)
+            && nf * (nf + x - 1.0 + ab2) * x <= 16.0 * big_n
+        {
+            return hahn_q_sum::<false>(n, a1, b1, big_n, x, 1.0).0;
+        }
         return hahn_q_n::<_, false>(n, a1, b1, big_n, x, 0.0).0;
     }
     let half_diff = 0.5 * (alpha - beta);
@@ -284,6 +298,8 @@ fn hahn_q_x_retry(
 
 /// `t0 Q_n(x)` for `x < 1` by its 3F2 sum (DLMF 18.20.5), whose terms after the first all have the
 /// sign of `-t0 x`
+///
+/// Also used for `x >= 1` when [`hahn_q_n_centered`] limits the growth of the alternating terms.
 ///
 /// `SCALED` keeps the terms at most 1 in magnitude, and returns the sum as `(s, e)` for `s 2^e`;
 /// unscaled, `e = 0`.
