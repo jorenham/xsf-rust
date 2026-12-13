@@ -38,6 +38,13 @@ class TestStaleRows(unittest.TestCase):
             },
         )
 
+    def test_peak_count(self) -> None:
+        page = PAGE.replace("2,000", "2,000</td><td><samp>0</samp> ↓1")
+        self.assertIn(
+            " ↓1",
+            stale_rows.rows(page)[("<code>logit</code> (f32)", "p ∈ [0, 1]")][1],
+        )
+
     def test_same_warning(self) -> None:
         unit = 10**-accuracy.SAME_DIGITS
         base = "<tr><td>1e-16</td><td>100%</td></tr>"

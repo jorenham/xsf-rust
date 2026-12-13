@@ -44,6 +44,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal, localcontext
 from multiprocessing.pool import Pool
 from pathlib import Path
 from typing import Final, TypeGuard
@@ -51,7 +52,7 @@ from typing import Final, TypeGuard
 import flint
 import mpmath as mp
 import specs
-from binary32 import F32_EPS, F32_MIN, nearest_f32
+from binary32 import F32_EPS, F32_MIN, F32_TINY, nearest_f32
 
 import accuracy
 from accuracy import DBL_MAX, DBL_MIN
@@ -71,7 +72,7 @@ F64_EXPS: Final = range(
     sys.float_info.min_exp - sys.float_info.mant_dig, sys.float_info.max_exp + 1
 )
 # replaces a zero argument, for the side of a branch cut or the sign of a zero result
-TINY: Final = math.ulp(0.0)
+TINY: Final = accuracy.SUBNORMAL_STEP
 # the offsets of a zero part of a complex argument: each the square of the last, so that one is
 # also small next to a tiny other part
 SIDES: Final = tuple(mp.mpf(TINY) ** 2**k for k in range(3))
@@ -507,18 +508,37 @@ def verdict(eb: float, eh: float, *, f32: bool = False) -> str:
     return "both wrong" if min(eb, eh) > floor else "both right"
 
 
-def _zeros(z: complex, r: accuracy.Ref, *, f32: bool) -> bool:
-    """Whether `z` and the rounded reference have the same parts below the smallest normal,
-    with matching signs there. A reference part that is exactly 0 has an unknown sign."""
-    normal = F32_MIN if f32 else DBL_MIN
-    rounded = nearest_f32 if f32 else float
-    z, fs = complex(z), map(rounded, _values(r))
-    return all(
-        p == 0
-        or (abs(u) >= normal and abs(f) >= normal)
-        or (abs(u) < normal and abs(f) < normal and math.copysign(1, u) == mp.sign(p))
-        for u, f, p in zip((z.real, z.imag), fs, _mpfs(r))
-    )
+def _zero_midpoint(value: str, step: float) -> bool:
+    """Whether the first rounding midpoint could have produced the cached decimal."""
+    # Far below the first midpoint, Decimal can fail on the exponent.
+    if abs(mp.mpf(value)) < mp.mpf(step) / 4:
+        return False
+    decimal = Decimal(value).copy_abs()
+    # The cache keeps 30 significant digits but omits trailing zeros.
+    with localcontext() as ctx:
+        ctx.prec = max(accuracy.REPORT_DPS, len(decimal.as_tuple().digits))
+        return decimal == Decimal(step) / 2
+
+
+def _zero_errors(z: complex, r: accuracy.Ref, *, f32: bool) -> tuple[bool, bool, bool]:
+    """Compare zeros and signs before severe misses. An exact zero has unknown sign."""
+    normal, step = (F32_MIN, F32_TINY) if f32 else (DBL_MIN, TINY)
+    parts = _mpfs(r)
+    if not any(parts):
+        return z != 0, False, False
+    wrong_zero = wrong_sign = miss = False
+    for u, value, p in zip((z.real, z.imag), _values(r), parts):
+        f = nearest_f32(value) if f32 else float(value)
+        if not p or (abs(u) >= normal and abs(f) >= normal):
+            continue
+        wrong_sign |= math.copysign(1, u) != mp.sign(p)
+        if (u == 0) != (f == 0):
+            wrong_zero |= abs(u or f) != step or not _zero_midpoint(value, step)
+        else:
+            miss |= (
+                not f32 and (abs(u) < normal) != (abs(f) < normal)
+            ) or accuracy.subnormal_miss(u, [value, None], f32=f32)
+    return wrong_zero, wrong_sign, miss
 
 
 def none_nan_verdict(x: Value, y: Value) -> str | None:
@@ -534,12 +554,11 @@ def show_value(y: Value) -> str:
 
 
 def zero_verdict(x: complex, y: complex, r: accuracy.Ref, *, f32: bool = False) -> str:
-    """Break a tie in favor of the result that has the reference's zeros and signs (for f32,
-    only between two zeros: other f32 results are judged numerically)."""
-    if f32 and (x or y):
-        return "both right"
-    if (zx := _zeros(x, r, f32=f32)) != _zeros(y, r, f32=f32):
-        return "regressed" if zx else "improved"
+    """Break a tie in favor of the result with the reference's zeros and signs."""
+    base = _zero_errors(x, r, f32=f32)
+    head = _zero_errors(y, r, f32=f32)
+    if base != head:
+        return "regressed" if base < head else "improved"
     return "both right"
 
 
@@ -553,7 +572,7 @@ def judge(
 ) -> tuple[str, float, float]:
     """The kind (see `KINDS`) of the results of the base and the head, with their errors; a
     panic counts as a NaN, which is right only for `REJECTED`. If both are right, but only one
-    has the zeros of the reference (see `_zeros`), the other is wrong. A change between
+    has the zeros of the reference (see `_zero_errors`), the other is wrong. A change between
     `None` and a returned NaN has a verdict without a reference."""
     if kind := none_nan_verdict(x, y):
         return kind, math.inf, math.inf

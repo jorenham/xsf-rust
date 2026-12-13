@@ -16,7 +16,7 @@ ACCURACY = """\
 <tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
 </thead>
 <tbody>
-<tr><td><code>f[0]</code><sup>*†</sup></td><td>x &lt; 1<br>y</td><td align="right" nowrap>1,000</td><td align="right" nowrap>❗<samp>∞ (3)</samp></td><td align="right" nowrap><b><samp>0</samp></b></td><td align="right" nowrap><samp>2.0e-12</samp></td><td align="right" nowrap><samp>1.0e-13</samp></td><td align="right" nowrap>85.0%</td></tr>
+<tr><td><code>f[0]</code><sup>*†</sup></td><td>x &lt; 1<br>y</td><td align="right" nowrap>1,000</td><td align="right" nowrap>❗<samp>∞ (3)</samp></td><td align="right" nowrap><b><samp>1e-16</samp></b></td><td align="right" nowrap><samp>2.0e-12</samp></td><td align="right" nowrap><samp>1.0e-13</samp></td><td align="right" nowrap>85.0%</td></tr>
 </tbody>
 </table>
 <sup>*</sup> Some other note.
@@ -26,8 +26,14 @@ ACCURACY = """\
 
 ERRORS = {
     "f": [
-        o.Row("f.0", "|z|", [], [math.inf, 0, math.nextafter(o.BAD, 0), 0]),
-        o.Row("f.1", "x", [], [0, 0, 0, 0]),
+        o.Row(
+            "f.0",
+            "|z|",
+            [],
+            [0, 0, math.nextafter(o.BAD, 0)],
+            infinite=(3, 0),
+        ),
+        o.Row("f.1", "x", [], [0, 0, 0]),
     ]
 }
 
@@ -85,15 +91,41 @@ def test_rustdoc(tmp_path: Path) -> None:
 
 def test_accuracy(tmp_path: Path) -> None:
     (row,) = o.accuracy(o.Source(fixture(tmp_path, ACCURACY)))["f"]
-    assert row.values == [math.inf, 0, 2e-12, 1e-13]
+    assert row.values == [1e-16, 1e-13, 2e-12]
+    mean, failures, _, clean, _ = o.metrics([row], [])
+    assert mean[1] == "1e-16"
+    assert failures[1] == "❗\N{NO-BREAK SPACE}∞ (3)"
+    assert clean == ("0.0", "")
     assert row.label == "f[0]"
     assert row.domain == "x < 1<br>y"
     assert list(row.formatted())[1:3] == [
         ("❗\N{NO-BREAK SPACE}∞ (3)", False),
-        ("0", True),
+        ("1e-16", True),
     ]
     assert row.cells[3] == "SciPy"
     assert row.cells[-1] == "85.0%"
+
+
+def test_failure_counts(tmp_path: Path) -> None:
+    text = ACCURACY.replace("(3)</samp>", "(3)</samp> ↓2").replace(
+        "<samp>2.0e-12</samp>", "<b><samp>2.0e-12</samp> ↓7</b>"
+    )
+    (row,) = o.accuracy(o.Source(fixture(tmp_path, text)))["f"]
+    assert row.values == [1e-16, 1e-13, 2e-12]
+    assert list(row.formatted())[4] == ("2.0e-12 ↓7", True)
+    other = row._replace(domain="x ≥ 1", infinite=(5, 0), misses=(4, 3))
+    _, rust, _, ref, _ = o.metrics([row, other], [])
+    assert rust[1] == "❗\N{NO-BREAK SPACE}∞ (8) ↓6"
+    assert ref[1] == "↓10"
+
+
+def test_failure_sort() -> None:
+    def key(k: int, n: int) -> float:
+        row = o.Row("", "", [], [0, 0, 0], misses=(n, 0), infinite=(k, 0))
+        _, failures, *_ = o.metrics([row], [])
+        return float(failures[0])
+
+    assert key(0, 0) < key(0, 10**6) < key(1, 0) < key(1, 1) < key(2, 0)
 
 
 def test_f32_without_std_cells(tmp_path: Path) -> None:
@@ -128,7 +160,7 @@ def test_excluded_ratio(tmp_path: Path, peak: float | None) -> None:
     text = PERFORMANCE.replace("f.1` | x", "f.1#f32` | x<br>SciPy normal approximation")
     errors = [
         ERRORS["f"][0],
-        o.Row("f.1 (f32)", "x", [], [0, 0, peak, 0]),
+        o.Row("f.1 (f32)", "x", [], [0, 0, peak]),
     ]
     times = o.performance(o.Source(fixture(tmp_path, text)), {"f": errors})["f"]
     assert list(o.metrics(errors, times))[-1][1] == "⚡\N{NO-BREAK SPACE}0.01x"
@@ -146,23 +178,23 @@ def test_unmatched_ratio(tmp_path: Path) -> None:
 
 
 def test_metrics() -> None:
-    rows = [o.Row("", "", [], [7, 4, None, 0]), o.Row("", "", [], [5, 1, None, 3])]
+    rows = [o.Row("", "", [], [4, 0, None]), o.Row("", "", [], [1, 3, None])]
     assert [text for _, text in o.metrics(rows, [])] == [
-        "❗\N{NO-BREAK SPACE}7",
         "❗\N{NO-BREAK SPACE}2",
         "",
         "0",
+        "",
         "",
     ]
 
 
 @pytest.mark.parametrize(("ratio", "mark"), [(o.FAST, "⚡"), (o.SLOW, "❗")])
 def test_marks(ratio: float, mark: str) -> None:
-    row = o.Row("", "", [], [o.BAD, 0, math.inf, None])
+    row = o.Row("", "", [], [o.BAD, None, math.inf], infinite=(0, 5))
     time = o.Row("", "", [], [ratio])
-    peak, _, infinite, _, speed = o.metrics([row], [time])
-    assert peak[1].startswith("❗")
-    assert infinite == ("Infinity", "❗\N{NO-BREAK SPACE}∞")
+    mean, _, _, infinite, speed = o.metrics([row], [time])
+    assert mean[1].startswith("❗")
+    assert infinite[1] == "❗\N{NO-BREAK SPACE}∞ (5)"
     assert speed[1].startswith(mark)
 
 
@@ -203,7 +235,7 @@ def test_bad_performance(tmp_path: Path, old: str, line: int) -> None:
 
 
 def test_render() -> None:
-    row = o.Row("f[0]", "x < 1<br>y", ["**1**", "<b>2</b>"], [None] * 4)
+    row = o.Row("f[0]", "x < 1<br>y", ["**1**", "<b>2</b>"], [None] * 3)
     page = o.TEMPLATE.render(
         docs="docs",
         katex="",
@@ -221,5 +253,6 @@ def test_render() -> None:
     assert "<small>&lt;i&gt;</small>" in page
     assert "<td>x &lt; 1<br>y</td>" in page
     assert "<td><b>1</b></td><td><b>2</b></td>" in page
+    assert '<td data-sort="0.0" data-label="Rust failures"></td>' in page
     assert '<td data-sort="" data-label="Time ratio"></td>' in page
     assert '<tbody id="f">' in page

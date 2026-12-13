@@ -28,7 +28,15 @@ from binary32 import F32_EPS, F32_MAX, F32_MIN, F32_TINY, nearest_f32
 from fuzz_diff import Line, Value
 
 import accuracy
-from accuracy import Job, Ref, compute_refs, error, ref_task
+from accuracy import (
+    SUBNORMAL_STEP,
+    Job,
+    Ref,
+    compute_refs,
+    error,
+    ref_task,
+    subnormal_miss,
+)
 
 # a dump program that echoes the argument of each line, writes them as it ends or panics on
 # `panic` (as a buffer that is flushed as it unwinds), fails on `unknown`, dies by a signal on
@@ -50,6 +58,7 @@ done
 printf %s "$out"
 """
 PFQ_ARGS: Final = (0.5, 0.5, -1.0)
+HALF_STEP_ERROR: Final = SUBNORMAL_STEP / accuracy.DBL_MIN / 2
 
 
 def pfq_dump(path: Path, result: str, *, other: str = "1") -> Path:
@@ -73,16 +82,101 @@ def kind(line: Line, base: Value, head: Value) -> str:
 
 
 def test_subnormal_error() -> None:
-    step = math.ulp(0.0)
-    assert error(step, ["4e-324", None]) == 0.0
-    assert error(0.0, ["4e-324", None]) == 1.0
-    assert error(-step, ["4e-324", None]) == 2.0
-    assert error(10 * step, ["4e-324", None]) == 9.0
-    assert error(2 * step, ["4e-324", None]) == math.ulp(1.0)
-    assert error(4 * step, ["1e-323", None]) == 1.0
-    assert error(0.0, ["2e-324", None]) == 0.0
-    assert error(step, ["2e-324", None]) == 1.0
-    assert error(complex(step, -step), [["4e-324", "-4e-324"], None]) == 0.0
+    step = SUBNORMAL_STEP
+    for y, value in [
+        (step, "4e-324"),
+        (0.0, "4e-324"),
+        (-step, "4e-324"),
+        (10 * step, "4e-324"),
+        (2 * step, "4e-324"),
+        (4 * step, "1e-323"),
+        (0.0, "2e-324"),
+        (step, "2e-324"),
+    ]:
+        expected = abs(Decimal(y) - Decimal(value)) / Decimal(DBL_MIN)
+        with mp.workdps(accuracy.REPORT_DPS):
+            assert error(y, [value, None]) == float(expected)
+
+
+def test_complex_subnormal_error() -> None:
+    y = complex(SUBNORMAL_STEP, -SUBNORMAL_STEP)
+    ref: Ref = [["4e-324", "-4e-324"], None]
+    part = error(y.real, ["4e-324", None])
+    assert error(y, ref, componentwise=True) == part
+    assert math.isclose(error(y, ref), math.sqrt(2) * part, rel_tol=math.ulp(1.0))
+
+
+def test_normalization_boundary() -> None:
+    with mp.workdps(accuracy.REPORT_DPS):
+        for f in (SUB, DBL_MIN, math.nextafter(DBL_MIN, math.inf)):
+            assert error(0.0, [str(Decimal(f)), None]) == min(f / DBL_MIN, 1)
+
+
+def test_subnormal_miss_ratio() -> None:
+    y = DBL_MIN / 4
+    for f in (y / 2, 2 * y):
+        assert not subnormal_miss(y, [str(Decimal(f)), None])
+    assert subnormal_miss(y, [str(Decimal(math.nextafter(y / 2, 0))), None])
+    assert subnormal_miss(-y, [str(Decimal(math.nextafter(2 * y, DBL_MIN))), None])
+    # A rounded reference of two steps would hide which side of the ratio we are on.
+    assert subnormal_miss(SUBNORMAL_STEP, ["1e-323", None])
+    assert not subnormal_miss(SUBNORMAL_STEP, ["9e-324", None])
+
+
+def test_subnormal_miss_boundary() -> None:
+    assert not subnormal_miss(DBL_MIN, ["0", None])
+    assert not subnormal_miss(0.0, [str(Decimal(DBL_MIN)), None])
+    assert subnormal_miss(SUB, ["0", None])
+    assert subnormal_miss(0.0, [str(Decimal(SUB)), None])
+
+
+def test_subnormal_miss_rounding() -> None:
+    assert not subnormal_miss(-0.0, ["-2e-324", None])
+    assert subnormal_miss(-0.0, ["-4e-324", None])
+    assert subnormal_miss(SUBNORMAL_STEP, ["2e-324", None])
+    assert not subnormal_miss(SUBNORMAL_STEP, ["4e-324", None])
+    assert subnormal_miss(SUBNORMAL_STEP, ["1e-100000000000000000000", None])
+
+
+def test_f32_subnormal_miss() -> None:
+    half = F32_TINY / 2
+    assert not subnormal_miss(0.0, [str(Decimal(half)), None], f32=True)
+    assert not subnormal_miss(F32_TINY, [str(Decimal(half)), None], f32=True)
+    assert subnormal_miss(F32_TINY, [str(Decimal(half / 2)), None], f32=True)
+    assert subnormal_miss(0.0, [str(Decimal(F32_MIN - half)), None], f32=True)
+    assert not subnormal_miss(0.0, [str(Decimal(F32_MIN)), None], f32=True)
+
+
+def test_complex_underflow_verdict() -> None:
+    for sign in (-1.0, 1.0):
+        y = complex(1, sign * SUBNORMAL_STEP)
+        zero = complex(1, sign * 0.0)
+        ref: Ref = [["1", str(Decimal(y.imag))], None]
+        assert fd.judge(y, zero, ref)[0] == "regressed"
+        assert fd.judge(zero, y, ref)[0] == "improved"
+        assert fd.judge(y, complex(1, 3 * y.imag), ref)[0] == "regressed"
+
+
+def test_spurious_subnormal_verdict() -> None:
+    assert fd.judge(0.0, SUBNORMAL_STEP, ["2e-324", None])[0] == "regressed"
+    assert fd.judge(0.0, F32_TINY, ["1e-46", None], f32=True)[0] == "regressed"
+
+
+def test_complex_miss_count() -> None:
+    job = accuracy.make_job(specs.BY_NAME["bessel_j#c"], 0, 3)
+    refs: list[Ref | str] = [
+        [["1", "4e-324"], None],
+        [["4e-324", "-4e-324"], None],
+        [["0", "0"], None],
+    ]
+    outputs = {"rust": [1 + 0j, 0j, 0j], "cpp": [complex(1, SUBNORMAL_STEP), 0j, 0j]}
+    [result] = accuracy.results([job], outputs, [refs])
+    page = accuracy.render(
+        [result], dict.fromkeys(["crate", "rustc", "gxx", "mpmath", "platform"], "test")
+    )
+    assert "</samp> ↓2" in page
+    assert "</samp> ↓1" in page
+    assert "❗" not in page.partition("<tbody>")[2].partition("</tbody>")[0]
 
 
 def test_bdtrc_subnormal_tie() -> None:
@@ -90,8 +184,9 @@ def test_bdtrc_subnormal_tie() -> None:
     ref = ref_task(("bdtrc", (4.0, 5.0, 5 * 2.0**-215)))
     assert isinstance(ref, list)
     step = math.ulp(0.0)
-    assert error(1562 * step, ref) == error(1563 * step, ref) == 0.0
-    assert error(0.0, ref) == 1.0
+    assert error(1562 * step, ref) == error(1563 * step, ref) == HALF_STEP_ERROR
+    assert error(0.0, ref) == 1562.5 * math.ulp(1.0)
+    assert fd.judge(1562 * step, 1563 * step, ref)[0] == "both right"
 
 
 def test_componentwise_error() -> None:
@@ -119,14 +214,16 @@ def test_zero_subnormal_rounding() -> None:
     ref = ref_task(("log1pmx", (-(2.0**-537),)))
     assert isinstance(ref, list) and isinstance(ref[0], str)
     assert repr(float(ref[0])) == "-0.0"
-    assert error(-step, ref) == error(-0.0, ref) == 0.0
-    assert error(0.0, ref) == 1.0
+    assert error(-step, ref) == error(-0.0, ref) == HALF_STEP_ERROR
+    assert error(0.0, ref) == error(-0.0, ref)
+    assert fd.judge(-step, -0.0, ref)[0] == "both right"
+    assert fd.judge(-step, 0.0, ref)[0] == "regressed"
 
     # The cached decimal is 1.89 units in its last digit past the midpoint.
     ref = ref_task(("xlog1py", (2.0**-979, -(2.0**-96))))
     assert isinstance(ref, list)
-    assert error(-step, ref) == 0.0
-    assert error(-0.0, ref) == 1.0
+    assert error(-step, ref) == error(-0.0, ref) == HALF_STEP_ERROR
+    assert fd.judge(-step, -0.0, ref)[0] == "regressed"
 
     ref = ref_task(("expit", (-1e20,)))
     assert isinstance(ref, list)
@@ -163,17 +260,37 @@ def domain_row(line: Line, base: complex, head: complex, ref: Ref | str) -> list
     return cmp.rows[0]
 
 
+def test_lost_subnormal_after_severe_miss() -> None:
+    ref: Ref = ["1e-323", None]
+    assert fd.judge(SUBNORMAL_STEP, 0.0, ref)[0] == "regressed"
+    assert fd.judge(0.0, SUBNORMAL_STEP, ref)[0] == "improved"
+    row = domain_row(("sinpi", (SUBNORMAL_STEP,)), SUBNORMAL_STEP, 0.0, ref)
+    assert row[3:5] == ["0", "1"]
+
+
+def test_sign_of_lost_subnormal() -> None:
+    assert fd.judge(0.0, -0.0, ["4e-324", None])[0] == "regressed"
+
+
+def test_domain_diff_lost_subnormal() -> None:
+    y = 3 * SUBNORMAL_STEP
+    row = domain_row(("sinpi", (SUBNORMAL_STEP,)), y, 0.0, [str(Decimal(y)), None])
+    assert row[3:5] == ["0", "1"]
+    # Three steps cost three epsilons, below the large-error threshold (e).
+    assert row[9] == ""
+
+
 def test_domain_diff_signed_zero() -> None:
     cases = [
-        (("sinpi", (-0.0,)), -0.0, 0.0, "0.0e+00 -> 0.0e+00"),
-        (("log1pmx", (-(2.0**-537),)), -math.ulp(0.0), 0.0, "0.0e+00 -> 1.0e+00"),
+        (("sinpi", (-0.0,)), -0.0, 0.0, "4.5e-17 -> 4.5e-17"),
+        (("log1pmx", (-(2.0**-537),)), -math.ulp(0.0), 0.0, "1.1e-16 -> 1.1e-16"),
         (
             ("lambertw#c", (1.0, -0.0)),
             complex(0.56714329041, -0.0),
             complex(0.56714329041, 0.0),
             "3.8e-13 -> 3.8e-13",
         ),
-        (("expit#f32", (-103.0,)), F32_TINY, 0.0, "0.0e+00 -> 1.0e+00"),
+        (("expit#f32", (-103.0,)), F32_TINY, 0.0, f"0.0e+00 -> {F32_EPS:.1e}"),
         (("log1mexp#f32", (-104.0,)), -0.0, 0.0, "0.0e+00 -> 0.0e+00"),
         (("log_expit#f32", (104.0,)), -0.0, 0.0, "0.0e+00 -> 0.0e+00"),
     ]
@@ -386,18 +503,19 @@ def test_f32_references_and_scoring() -> None:
 
     subnormal: Ref = ["1e-45", None]
     assert error(F32_TINY, subnormal, f32=True) == 0.0
-    assert error(-F32_TINY, subnormal, f32=True) == 2.0
+    assert error(-F32_TINY, subnormal, f32=True) == 2 * F32_EPS
     assert error(2 * F32_TINY, subnormal, f32=True) == F32_EPS
 
     # A cached decimal for -2^-150 can round to either neighbor.
     subnormal_midpoint: Ref = ["-7.00649232162408535461864791645e-46", None]
-    assert error(-0.0, subnormal_midpoint, f32=True) == 0.0
+    assert error(-0.0, subnormal_midpoint, f32=True) == F32_EPS
     assert error(-F32_TINY, subnormal_midpoint, f32=True) == 0.0
+    assert fd.judge(-0.0, -F32_TINY, subnormal_midpoint, f32=True)[0] == "both right"
 
 
 def test_f32_underflow_verdicts() -> None:
     r = fd.ref(("expit#f32", (-103.0,)))
-    assert fd.judge(F32_TINY, 0.0, r, f32=True) == ("regressed", 0.0, 1.0)
+    assert fd.judge(F32_TINY, 0.0, r, f32=True) == ("regressed", 0.0, F32_EPS)
     r = fd.ref(("log1mexp#f32", (-104.0,)))
     assert fd.judge(-0.0, 0.0, r, f32=True) == ("regressed", 0.0, 0.0)
 
@@ -406,14 +524,14 @@ def test_f32_normal_boundary_verdicts() -> None:
     line = ("exprel#f32", (-1 / F32_MIN,))
     midpoint: Ref = [str(Decimal(F32_MIN - F32_TINY / 2)), None]
     largest_subnormal = F32_MIN - F32_TINY
-    for ref, head_error in ((midpoint, 0.0), (fd.ref(line), F32_EPS)):
+    for ref in (midpoint, fd.ref(line)):
         assert fd.judge(F32_MIN, largest_subnormal, ref, f32=True) == (
             "both right",
             0.0,
-            head_error,
+            F32_EPS,
         )
         row = domain_row(line, F32_MIN, largest_subnormal, ref)
-        assert row[2:6] == ["1 / 1", "0", "0", f"0.0e+00 -> {head_error:.1e}"], row
+        assert row[2:6] == ["1 / 1", "0", "0", f"0.0e+00 -> {F32_EPS:.1e}"], row
     # Zero and the smallest subnormal are both right at the midpoint 2^-150.
     for sign in (1.0, -1.0):
         tie: Ref = [str(Decimal(sign * F32_TINY / 2)), None]

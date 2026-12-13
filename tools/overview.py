@@ -33,6 +33,7 @@ NAME = r"(\w+)((?:\[\d+\]|\.\d+)?)"
 COUNT = r"\d{1,3}(?:,\d{3})*"
 MARK = r"[*†‡§‖¶]+"
 NUMBER = r"\d+(?:\.\d*)?(?:e[+-]\d+)?"
+MISSES = r" ↓[1-9]\d*"
 ITEM = r"((?:#\[[^\]]*\]\s*)+)pub fn (\w+)"
 ZERO_FAMILIES = {
     "fresnel_zeros.0": "fresnel_s_zeros",
@@ -136,11 +137,22 @@ class Row(NamedTuple):
     domain: str
     cells: list[str]
     values: list[float | None]
+    misses: tuple[int, int] = (0, 0)
+    infinite: tuple[int, int] = (0, 0)
 
     def formatted(self) -> Iterator[tuple[str, bool]]:
         for cell in self.cells:
             bold = cell.startswith("**") or "<b>" in cell
-            yield spaced(re.sub("<[^>]+>", "", cell).strip("*")), bold
+            yield spaced(re.sub(r"<[^>]+>", "", cell).strip("*")), bold
+
+
+def counts(errors: list[str], pattern: str) -> tuple[int, int]:
+    """Counts for the Rust and comparison peaks."""
+
+    def count(cell: str) -> int:
+        return int(m[1]) if (m := re.search(pattern, cell)) else 0
+
+    return count(errors[0]), count(errors[2])
 
 
 def spaced(text: str) -> str:
@@ -152,7 +164,7 @@ def spaced(text: str) -> str:
 
 
 def error_value(cell: str) -> float | None:
-    text = re.sub("<[^>]+>|❗|—", "", cell)
+    text = re.sub(rf"{MISSES}|<[^>]+>|❗|—", "", cell)
     return math.inf if "∞" in text else float(text) if text else None
 
 
@@ -172,13 +184,15 @@ def accuracy(src: Source) -> dict[str, list[Row]]:
         src.take("<tbody>")
         td = '</td><td align="right" nowrap>'
         samp = rf"<samp>(?:{NUMBER}|∞\s\(\d+\))</samp>"
+        measured = rf"{samp}(?:{MISSES})?"
+        peak = rf"❗?(?:{measured}|<b>{measured}</b>)"
         err = rf"❗?(?:{samp}|<b>{samp}</b>)"
         # Some f32 rows omit the empty std pair.
-        pair = (td + f"(?:{err})?") * 2 if std else ""
+        pair = f"{td}(?:{peak})?{td}(?:{err})?" if std else ""
         pattern = (
             rf"<tr><td><code>{NAME}</code>( \(f32\))?(?:<sup>({MARK})</sup>)?"
             rf"</td><td>((?:[^<]|<br>|<\s)+){td}({COUNT})"
-            rf"{td}({err}){td}({err})?{td}({err}|—){td}({err}|—)?"
+            rf"{td}({peak}){td}({err})?{td}({peak}|—){td}({err}|—)?"
         )
         end = td + r"(—|100%|\d{1,2}\.\d+%)</td></tr>"
         rows: list[tuple[int, tuple[str, ...]]] = []
@@ -206,9 +220,13 @@ def accuracy(src: Source) -> dict[str, list[Row]]:
             if set(marks) - symbols or (ref != "—" and ref not in refs):
                 raise ValueError(f"{src.path}:{line}: inconsistent footnotes")
             label = name + suffix + precision
-            values = [error_value(cell) for cell in errors]
+            values = [error_value(errors[i]) for i in (1, 3, 2)]  # gmeans, ref peak
             cells = [n, *errors[:2], ref, *errors[2:], same]
-            result[name].append(Row(label, unescape(domain), cells, values))
+            misses = counts(errors, r"↓(\d+)")
+            infinite = counts(errors, r"∞\s\((\d+)\)")
+            result[name].append(
+                Row(label, unescape(domain), cells, values, misses, infinite)
+            )
     return result
 
 
@@ -255,24 +273,29 @@ def performance(src: Source, errors: dict[str, list[Row]]) -> dict[str, list[Row
     return result
 
 
-def aggregate(rows: list[Row], index: int, *, peak: bool = False) -> float | None:
+def aggregate(rows: list[Row], index: int) -> float | None:
     values = [v for r in rows if (v := r.values[index]) is not None]
     if not values:
         return None
-    if peak:
-        return max(values)
     return 0 if 0 in values else statistics.geometric_mean(values)
 
 
 def metrics(errors: list[Row], times: list[Row]) -> Iterator[tuple[str, str]]:
-    for i in range(4):
-        value = aggregate(errors, i, peak=i % 2 == 0)
+    for side in range(2):
+        value = aggregate(errors, side)
         if value is None:
             yield "", ""
-        elif math.isinf(value):
-            yield "Infinity", spaced("❗∞")
         else:
-            yield str(value), spaced(("❗" if value >= BAD else "") + f"{value:.2g}")
+            mark = "❗" if value >= BAD else ""
+            yield str(value), spaced(f"{mark}{value:.2g}")
+
+        k = sum(r.infinite[side] for r in errors)
+        n = sum(r.misses[side] for r in errors)
+        infinite = f"❗∞ ({k})" if k else ""
+        misses = f"↓{n}" if n else ""
+        # Sort by k, then n: n / (n + 1) < 1 increases with n.
+        yield str(k + n / (n + 1)), spaced(f"{infinite} {misses}".strip())
+
     ratio = aggregate(times, 0)
     if ratio is None:
         yield "", ""
