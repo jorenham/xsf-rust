@@ -1731,7 +1731,7 @@ fn hyp2f1_recur_dd(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd) -> Option<Scaled> {
     let try_recip = || recip_of_x(a, b, c, x, ln_1mx, false);
     // For x < -1 or x >= 0.9, first try that, as its series are much shorter if w is near 1.
     // The reciprocal b series starts like (-r)^k/k!, suggesting exp(2r) cancellation. Keep
-    // reciprocal priority when its other form terminates, where it rounds `a` to `a.hi`.
+    // reciprocal priority when its other form terminates, or would if it lost the low word of a.
     let recip_first = if x < -1.0 && w.hi <= -1.0 / x && c.hi > 0.0 && b.hi < 0.0 && a.hi > 1.0 {
         let r = -b.hi * (a.hi - c.hi) / ((a.hi - b.hi - 1.0) * (1.0 - x));
         2.0 * r <= (HYP2F1_ETHRESH / MACHEP).ln() || a.hi.fract() == 0.0 || (c - b).is_integer()
