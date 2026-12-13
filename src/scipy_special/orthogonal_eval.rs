@@ -2047,7 +2047,16 @@ fn jacobi_recurrence_region(n: f64, a: f64, b: f64, x: f64) -> bool {
 /// The coefficient of t^n in (1 + u t)^(n + a) (1 + v t)^(n + b) (DLMF 18.5.8), if normal.
 /// Differentiate the product and clear both linear denominators to advance its coefficients.
 /// For complex arguments carry the imaginary part divided by y, even for subnormal y.
-fn jacobi_coefficient<T: Real>(n: f64, a: T, b: T, [x, lo, y]: [f64; 3]) -> Option<(f64, f64)> {
+fn jacobi_coefficient<T: Real>(n: f64, a: T, b: T, arg: [f64; 3]) -> Option<(f64, f64)> {
+    let (next, im, exponent) = scaled_coeff::<_, false>(n, a, b, arg);
+    let y = ldexp_f64(next.to_f64(), exponent);
+    let im = ldexp_f64(im.to_f64(), exponent);
+    y.is_normal().then_some((y, im))
+}
+
+/// Jacobi coefficient and binary exponent, optionally divided by binom(2n + a + b, k) at step k.
+fn scaled_coeff<T: Real, const MONIC: bool>(n: f64, a: T, b: T, arg: [f64; 3]) -> (T, T, i32) {
+    let [x, lo, y] = arg;
     let [one, half, x, lo] = [1.0, 0.5, x, lo].map(T::from_f64);
     let (u, v) = ((x + one + lo) * half, (x - one + lo) * half);
     let (mut prev, mut next, mut exponent) = (T::from_f64(0.0), one, 0);
@@ -2059,9 +2068,10 @@ fn jacobi_coefficient<T: Real>(n: f64, a: T, b: T, [x, lo, y]: [f64; 3]) -> Opti
         let m = T::from_f64(n - k);
         let p = (m + a) * u + (m + b) * v;
         let t = T::from_f64(2.0 * n + 1.0 - k) + a + b;
+        let d = T::from_f64(k + 1.0);
+        let (t, d) = if MONIC { (d - one, t - one) } else { (t, d) };
         let q = t * u * v - t * yy * half * half;
         let (pi, qi) = ((m + a + m + b) * dy, t * (x + lo) * dy);
-        let d = T::from_f64(k + 1.0);
         let re = (p * next + q * prev - yy * (pi * im + qi * prev_im)) / d;
         let ni = (p * im + q * prev_im + pi * next + qi * prev) / d;
         let e = frexp_f64(re.to_f64().abs().max(ni.to_f64().abs())).1;
@@ -2069,9 +2079,7 @@ fn jacobi_coefficient<T: Real>(n: f64, a: T, b: T, [x, lo, y]: [f64; 3]) -> Opti
         (prev, next, exponent) = (next * scale, re * scale, exponent + e);
         (prev_im, im) = (im * scale, ni * scale);
     }
-    let y = ldexp_f64(next.to_f64(), exponent);
-    let im = ldexp_f64(im.to_f64(), exponent);
-    y.is_normal().then_some((y, im))
+    (next, im, exponent)
 }
 
 /// Recover a normal value at `x + lo` from the scaled product of DLMF 18.5.7 or its binomial sum.
@@ -2747,8 +2755,20 @@ where
     // (s = 0 needs odd j; even j, with simple poles only, is excluded too, conservatively.)
     let eq = shapes[0] == shapes[1];
     let j = -p.round();
-    if y != 0.0 && !eq && (1.0..n).contains(&j) && HYP2F1_ETHRESH * (p + j).powi(2) <= EPSILON_SQ {
-        return g;
+    // On the real axis switch as soon as the f64 comparison can lose the requested accuracy.
+    let eps = if y == 0.0 { f64::EPSILON } else { EPSILON_SQ };
+    if !eq && (1.0..n).contains(&j) && HYP2F1_ETHRESH * (p + j).powi(2) <= eps {
+        if y != 0.0 {
+            return g;
+        }
+        // Unlike in xsf, normalize each coefficient so the last divisor is n + p, away from 0.
+        let [a, b] = shapes.map(|(hi, lo)| Dd { hi, lo });
+        let (x, lo) = two_sum(2.0 * t, -1.0);
+        let (u, _, eu) = scaled_coeff::<_, true>(n, a.hi, b.hi, [x, lo, 0.0]);
+        let (v, _, ev) = scaled_coeff::<_, true>(n, a, b, [x, lo, 0.0]);
+        if (ldexp_f64(u, eu - ev) - v.hi).abs() < HYP2F1_ETHRESH * v.hi.abs() {
+            return Z::from_parts(v.ldexp_rounded(ev), 0.0);
+        }
     }
     let (u, ui, eu) = gengegenbauer_monic::<f64>(n, p, q, t, y);
     let (v, vi, ev) = gengegenbauer_monic::<Dd>(n, p, q, t, y);
