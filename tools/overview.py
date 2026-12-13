@@ -357,11 +357,10 @@ def metrics(
             yield str(value), scientific(value), bold, "bad" if value >= BAD else ""
 
         k, n = counts[side]
-        # Where the other side has a nonzero count, show zero, if measured.
-        pad = value is not None
-        infinite = f"{k:,}∞" if k or pad and any(k for k, _ in counts) else ""
-        misses = f"{n:,}↓" if n or pad and any(n for _, n in counts) else ""
-        text = f"{infinite}\n{misses}".strip()
+        infinite = f"{k:,}∞" if k else ""
+        misses = f"{n:,}↓" if n else ""
+        # Keep ↓ on the second line wherever a side shows ∞.
+        text = f"{infinite}\n{misses}".rstrip() if any(k for k, _ in counts) else misses
         fewer = compared and keys[side] < keys[1 - side]
         yield str(keys[side]), text, fewer, ""
 

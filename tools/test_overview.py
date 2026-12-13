@@ -95,7 +95,7 @@ def test_accuracy(tmp_path: Path) -> None:
     mean, failures, _, _, clean, _ = o.metrics([row], [])
     assert mean[1:] == ("1.0e-16", True, "")
     assert failures[1:] == ("3∞", False, "")
-    assert clean == ("0.0", "0∞", True, "")
+    assert clean == ("0.0", "", True, "")
     assert row.label == "f[0]"
     assert row.domain == "x < 1<br>y"
     assert list(row.formatted())[1:3] == [
@@ -116,7 +116,7 @@ def test_failure_counts(tmp_path: Path) -> None:
     other = row._replace(domain="x ≥ 1", infinite=(5000, 0), misses=(4, 3))
     _, rust, _, _, ref, _ = o.metrics([row, other], [])
     assert rust[1:] == ("5,003∞\n6↓", False, "")
-    assert ref[1:] == ("0∞\n7,003↓", True, "")
+    assert ref[1:] == ("\n7,003↓", True, "")
 
 
 def test_failure_sort() -> None:
