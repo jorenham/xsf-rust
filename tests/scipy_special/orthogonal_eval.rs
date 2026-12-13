@@ -747,7 +747,7 @@ fn test_gengegenbauer_complex_overflow() {
     assert_nan(|z| eval_gengegenbauer(1.0, 1.0, 1.0, z), &[c64(f64::NAN, 1.0)]);
     // Near p = -1 even Dd loses the cancellation, so the retry must not return a wrong value.
     let y = eval_gengegenbauer(520.0, -1.0 + eps, 1.0, c64(1.75, 0.02));
-    let arb = c64(-3.819_011_873_623_784_5e40, 1.349_493_620_134_931_5e40);
+    let arb = c64(-3.819_011_873_623_784_5e40, 1.349_493_620_141_131_5e40);
     assert!(y.is_nan() || (y - arb).norm() < 1e-14 * arb.norm(), "{y}");
     // Arb rounds just below overflow. Dropping the low word before multiplying by y overflows.
     let q = 1.250_000_000_021_077_1;

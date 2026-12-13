@@ -2701,6 +2701,7 @@ where
     let y = z.into().im;
     // At removable poles p = -j the worst cancellation is of order 1/(p+j)^2 (s = 0), hidden
     // if the f64 terms round alike. For equal shapes k + a = k + b = s/2 cancels both divisors.
+    // (s = 0 needs odd j; even j, with simple poles only, is excluded too, conservatively.)
     let eq = shapes[0] == shapes[1];
     let j = -p.round();
     if y != 0.0 && !eq && (1.0..n).contains(&j) && HYP2F1_ETHRESH * (p + j).powi(2) <= EPSILON_SQ {
