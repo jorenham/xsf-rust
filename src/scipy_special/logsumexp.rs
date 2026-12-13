@@ -1,5 +1,7 @@
 //! Translated from `scipy/special/_logsumexp.py`
 
+use crate::xsf::kahan_step;
+
 const NINF: f64 = f64::NEG_INFINITY;
 
 /// Return the maximum value in a slice of f64, propagating NaNs
@@ -43,14 +45,17 @@ pub fn logsumexp(xs: impl AsRef<[f64]>) -> f64 {
         return x_max;
     }
 
-    // for precision, these terms are separated out of the main sum.
-    let m: f64 = xs
-        .iter()
-        .fold(0.0, |acc, &x| if x == x_max { acc + 1.0 } else { acc });
-    let xs = xs.iter().map(|&x| if x == x_max { NINF } else { x });
+    // for precision, the maximum terms are separated out of the main sum.
+    let (mut m, mut s, mut comp) = (0.0, 0.0, 0.0);
 
-    // Shift, exponentiate, and sum
-    let s = xs.map(|x| (x - x_max).exp()).sum::<f64>();
+    // Shift, exponentiate, and sum; unlike in SciPy (pairwise), with Kahan summation
+    for &x in xs {
+        if x == x_max {
+            m += 1.0;
+        } else {
+            kahan_step(&mut s, &mut comp, (x - x_max).exp());
+        }
+    }
 
     // Take log and undo shift
     (s / m).ln_1p() + m.ln() + x_max
@@ -83,8 +88,13 @@ pub fn softmax(xs: impl AsRef<[f64]>) -> Vec<f64> {
     let xs = xs.as_ref();
     let x_max = fmax(xs);
     let exs0 = xs.iter().map(|&x| (x - x_max).exp()).collect::<Vec<f64>>();
-    let s = exs0.iter().sum::<f64>().recip();
-    exs0.iter().map(|ex| ex * s).collect()
+    // Unlike in SciPy (pairwise), use Kahan summation
+    let (mut s, mut comp) = (0.0, 0.0);
+    for &ex in &exs0 {
+        kahan_step(&mut s, &mut comp, ex);
+    }
+    let s = s.recip();
+    exs0.into_iter().map(|ex| ex * s).collect()
 }
 
 /// Compute the logarithm of the [`softmax`] function
