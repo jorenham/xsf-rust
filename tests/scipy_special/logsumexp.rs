@@ -70,7 +70,7 @@ fn test_softmax_small_terms() {
     let mut xs = vec![-37.0; 65_536];
     xs[0] = 0.0;
     // Arb, with s = 65535 exp(-37)
-    let log_sum = 5.592_132_761_515_738e-12;
+    let log_sum = 5.592_132_761_515_737e-12;
     xsref::assert_close(xsf::softmax(&xs)[0], 0.999_999_999_994_407_9, 1e-15, "1/(1+s)");
     xsref::assert_close(xsf::logsumexp(&xs), log_sum, 1e-15, "log(1+s)");
     xsref::assert_close(xsf::log_softmax(&xs)[0], -log_sum, 1e-15, "-log(1+s)");

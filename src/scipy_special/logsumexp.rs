@@ -45,10 +45,10 @@ pub fn logsumexp(xs: impl AsRef<[f64]>) -> f64 {
         return x_max;
     }
 
-    // for precision, these terms are separated out of the main sum.
+    // for precision, the maximum terms are separated out of the main sum.
     let (mut m, mut s, mut comp) = (0.0, 0.0, 0.0);
 
-    // Shift, exponentiate, and sum; unlike in SciPy, Kahan summation keeps the small terms
+    // Shift, exponentiate, and sum; unlike in SciPy (pairwise), with Kahan summation
     for &x in xs {
         if x == x_max {
             m += 1.0;
@@ -88,7 +88,7 @@ pub fn softmax(xs: impl AsRef<[f64]>) -> Vec<f64> {
     let xs = xs.as_ref();
     let x_max = fmax(xs);
     let exs0 = xs.iter().map(|&x| (x - x_max).exp()).collect::<Vec<f64>>();
-    // Unlike in SciPy, Kahan summation keeps the small terms
+    // Unlike in SciPy (pairwise), use Kahan summation
     let (mut s, mut comp) = (0.0, 0.0);
     for &ex in &exs0 {
         kahan_step(&mut s, &mut comp, ex);
