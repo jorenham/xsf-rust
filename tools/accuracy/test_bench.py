@@ -12,12 +12,47 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import bench
+import numpy as np
 import pytest
+import scipy.special as sp
+import scipy_funcs
 import specs
 
 import accuracy
 
 SIGNALS = signal.SIGTERM, signal.SIGINT
+
+
+def test_roots() -> None:
+    n = np.array([3, 3, 2, 3])
+    k = np.array([1, 2, 2, 3])
+    alpha = np.array([0.5, -0.5, 0.5, 0.5])
+    expected = [
+        sp.roots_genlaguerre(3, 0.5)[0][0],
+        sp.roots_genlaguerre(3, -0.5)[0][1],
+        sp.roots_genlaguerre(2, 0.5)[0][1],
+        sp.roots_genlaguerre(3, 0.5)[0][2],
+    ]
+    np.testing.assert_array_equal(
+        scipy_funcs.roots(sp.roots_genlaguerre, 0, n, k, alpha), expected
+    )
+
+
+def test_roots_weights() -> None:
+    spec = specs.BY_NAME["roots_gengegenbauer.1"]
+    adapter, note = scipy_funcs.FUNCS[spec.name]
+    assert note == scipy_funcs.OWN
+    assert bench.scipy_call(spec, spec.domains[0], len(spec.args)) is adapter
+    assert scipy_funcs.evaluate(spec.name, [(3, 2, 1.5, 0.5)]) == [
+        sp.roots_sh_jacobi(3, 1.5, 0.5)[1][1]
+    ]
+
+
+def test_roots_without_scipy() -> None:
+    for name in ("sh_jacobi", "legendre_lobatto", "legendre_radau"):
+        spec = specs.BY_NAME[f"roots_{name}.0"]
+        assert spec.name not in scipy_funcs.FUNCS
+        assert bench.scipy_call(spec, spec.domains[0], len(spec.args)) is None
 
 
 @pytest.fixture
