@@ -333,6 +333,12 @@ def metrics(
     known = [m for m in means if m is not None]
     # Bold the smaller gmean, unless both are equal at the displayed precision.
     contested = len({scientific(m) for m in known}) == len(means)
+    counts = [
+        (sum(r.infinite[side] for r in errors), sum(r.misses[side] for r in errors))
+        for side in range(2)
+    ]
+    # Sort by k, then n: n / (n + 1) < 1 increases with n.
+    keys = [k + n / (n + 1) for k, n in counts]
     ns, ratio = aggregate(times, 1), aggregate(times, 0)
     shown = None if ratio is None else fixed(ratio)
     for side, value in enumerate(means):
@@ -345,13 +351,12 @@ def metrics(
             bold = contested and value == min(known)
             yield str(value), scientific(value), bold, "bad" if value >= BAD else ""
 
-        k = sum(r.infinite[side] for r in errors)
-        n = sum(r.misses[side] for r in errors)
+        k, n = counts[side]
         infinite = f"{k:,}∞" if k else ""
         misses = f"{n:,}↓" if n else ""
-        # Sort by k, then n: n / (n + 1) < 1 increases with n.
         text = f"{infinite}\n{misses}".strip()
-        yield str(k + n / (n + 1)), text, False, "bad" if k else ""
+        fewer = compared and keys[side] < keys[1 - side]
+        yield str(keys[side]), text, fewer, ""
 
         if not side:
             # Bold the faster time, like the bold ns in the performance report.

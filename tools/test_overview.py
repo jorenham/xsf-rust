@@ -94,8 +94,8 @@ def test_accuracy(tmp_path: Path) -> None:
     assert row.values == [1e-16, 1e-13, 2e-12]
     mean, failures, _, _, clean, _ = o.metrics([row], [])
     assert mean[1:] == ("1.0e-16", True, "")
-    assert failures[1:] == ("3∞", False, "bad")
-    assert clean == ("0.0", "", False, "")
+    assert failures[1:] == ("3∞", False, "")
+    assert clean == ("0.0", "", True, "")
     assert row.label == "f[0]"
     assert row.domain == "x < 1<br>y"
     assert list(row.formatted())[1:3] == [
@@ -115,8 +115,8 @@ def test_failure_counts(tmp_path: Path) -> None:
     assert list(row.formatted())[4] == ("2.0e-12\n7,000↓", True, "")
     other = row._replace(domain="x ≥ 1", infinite=(5000, 0), misses=(4, 3))
     _, rust, _, _, ref, _ = o.metrics([row, other], [])
-    assert rust[1:] == ("5,003∞\n6↓", False, "bad")
-    assert ref[1:] == ("7,003↓", False, "")
+    assert rust[1:] == ("5,003∞\n6↓", False, "")
+    assert ref[1:] == ("7,003↓", True, "")
 
 
 def test_failure_sort() -> None:
@@ -203,7 +203,7 @@ def test_marks(ratio: float, mark: str) -> None:
     time = o.Row("", "", [], [ratio, 1])
     mean, _, rust, _, infinite, speed = o.metrics([row], [time])
     assert mean[2:] == (False, "bad")
-    assert infinite[1:] == ("5∞", False, "bad")
+    assert infinite[1:] == ("5∞", False, "")
     assert rust[2] == (ratio < 1)
     assert speed[3] == mark
 
