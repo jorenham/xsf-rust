@@ -3,13 +3,17 @@
 use core::f64::consts::{LN_2, LOG2_E};
 
 pub trait LogAddExpArg: crate::sealed::Sealed {
-    const ZERO: Self;
+    fn softplus(self) -> Self;
     fn npy_logaddexp(self, other: Self) -> Self;
     fn npy_logaddexp2(self, other: Self) -> Self;
 }
 
 impl LogAddExpArg for f32 {
-    const ZERO: Self = 0.0;
+    /// `npy_logaddexp(x, 0)` in `f64`, via `log_expit` to avoid a false dependency in widening `x`
+    #[inline]
+    fn softplus(self) -> Self {
+        -crate::log_expit(-f64::from(self)) as f32
+    }
 
     #[inline]
     fn npy_logaddexp(self, other: Self) -> Self {
@@ -23,7 +27,10 @@ impl LogAddExpArg for f32 {
 }
 
 impl LogAddExpArg for f64 {
-    const ZERO: Self = 0.0;
+    #[inline]
+    fn softplus(self) -> Self {
+        self.npy_logaddexp(0.0)
+    }
 
     #[inline]
     fn npy_logaddexp(self, other: Self) -> Self {
