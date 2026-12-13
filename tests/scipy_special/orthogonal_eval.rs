@@ -3311,6 +3311,12 @@ fn test_eval_jacobi_complex_alpha_lt_minus_one() {
 }
 
 #[test]
+fn test_eval_jacobi_complex_alpha_lt_minus_one_overflow() {
+    // |P| ~ |(1 + z) / 2|^(-50) overflows next to z = -1
+    assert!(eval_jacobi(2.5, -1.5, 50.0, c64(-1.0, 1e-8)).re.is_infinite());
+}
+
+#[test]
 fn test_eval_jacobi_alpha_lt_minus_one_int_n_plus_beta() {
     // for a non-integer degree with an integer `n + beta`, alpha < -1 and 0 < beta < 1, these were
     // -2.77e8, -3.43e-3, 1.25e6 and 59.7 (Arb, Wolfram)
