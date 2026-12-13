@@ -16,7 +16,6 @@ import fcntl
 import math
 import os
 import platform
-import re
 import signal
 import subprocess
 import sys
@@ -26,8 +25,6 @@ from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, Decimal
-from functools import partial
-from itertools import pairwise
 from pathlib import Path
 from statistics import median
 from typing import Final
@@ -49,16 +46,6 @@ from domain_diff import (
     sample,
 )
 from scipy import special as sp
-from scipy import stats as st
-from scipy._lib._array_api import array_namespace
-from scipy.stats._hypotests import (
-    _pval_cvm_2samp_asymptotic,  # pyrefly: ignore [missing-module-attribute]
-    _pval_cvm_2samp_exact,  # pyrefly: ignore [missing-module-attribute]
-)
-from scipy.stats._mannwhitneyu import _MWU  # pyrefly: ignore [missing-module-attribute]
-from scipy.stats._morestats import _ABW  # pyrefly: ignore [missing-module-attribute]
-from scipy.stats._mstats_basic import _kendall_p_exact  # pyrefly: ignore [missing-module-attribute]
-from scipy.stats._stats_py import _attempt_exact_2kssamp  # pyrefly: ignore [missing-module-attribute]
 
 import accuracy
 
@@ -70,297 +57,6 @@ PROBE_SECONDS: Final = MIN_SECONDS / REPEATS
 SCIPY_BATCH_POINTS: Final = 2**10
 # Each multivariate CDF input runs its own integration.
 SCIPY_MULTIVARIATE_BATCH_POINTS: Final = 1
-SCIPY_ALIASES: Final = {
-    "airy_integrals": "itairy",
-    "airy_scaled": "airye",
-    "bessel_i": "iv",
-    "bessel_i0": "i0",
-    "bessel_i0e": "i0e",
-    "bessel_i1": "i1",
-    "bessel_i1e": "i1e",
-    "bessel_ie": "ive",
-    "bessel_j": "jv",
-    "bessel_j0": "j0",
-    "bessel_j1": "j1",
-    "bessel_je": "jve",
-    "bessel_k": "kv",
-    "bessel_k0": "k0",
-    "bessel_k0e": "k0e",
-    "bessel_k1": "k1",
-    "bessel_k1e": "k1e",
-    "bessel_ke": "kve",
-    "bessel_y": "yv",
-    "bessel_y0": "y0",
-    "bessel_y1": "y1",
-    "bessel_ye": "yve",
-    "eval_chebyshev_c": "eval_chebyc",
-    "eval_chebyshev_s": "eval_chebys",
-    "eval_chebyshev_t": "eval_chebyt",
-    "eval_chebyshev_u": "eval_chebyu",
-    "eval_gengegenbauer": "eval_sh_jacobi",
-    # SciPy's Hermite ufuncs take integer degrees.
-    "eval_hermite_h_l": "eval_hermite",
-    "eval_hermite_he_l": "eval_hermitenorm",
-    "eval_sh_chebyshev_t": "eval_sh_chebyt",
-    "eval_sh_chebyshev_u": "eval_sh_chebyu",
-    "hankel_1": "hankel1",
-    "hankel_1e": "hankel1e",
-    "hankel_2": "hankel2",
-    "hankel_2e": "hankel2e",
-    "hypu": "hyperu",
-    "it1i0k0": "iti0k0",
-    "it1j0y0": "itj0y0",
-    "legendre_p#c": "eval_legendre",
-    "modified_fresnel_minus": "modfresnelm",
-    "modified_fresnel_plus": "modfresnelp",
-    "oblate_aswfa": "obl_ang1_cv",
-    "oblate_aswfa_nocv": "obl_ang1",
-    "oblate_radial1": "obl_rad1_cv",
-    "oblate_radial1_nocv": "obl_rad1",
-    "oblate_radial2": "obl_rad2_cv",
-    "oblate_radial2_nocv": "obl_rad2",
-    "oblate_segv": "obl_cv",
-    "pmv": "lpmv",
-    "pow_rising": "poch",
-    "prolate_aswfa": "pro_ang1_cv",
-    "prolate_aswfa_nocv": "pro_ang1",
-    "prolate_radial1": "pro_rad1_cv",
-    "prolate_radial1_nocv": "pro_rad1",
-    "prolate_radial2": "pro_rad2_cv",
-    "prolate_radial2_nocv": "pro_rad2",
-    "prolate_segv": "pro_cv",
-    "riemann_zeta": "zeta",
-    "struve_h": "struve",
-    "struve_l": "modstruve",
-    "tukeylambdacdf": "tklmbda",
-}
-SCIPY_EXCLUDED_SPECS: Final = {
-    # SciPy's shifted Jacobi uses different parameters and normalization.
-    "eval_sh_jacobi",
-    "eval_sh_jacobi#c",
-    # SciPy's corresponding wrappers only accept real inputs.
-    "ellipj.0#c",
-    "ellipj.1#c",
-    "ellipj.2#c",
-    "ellipj.3#c",
-    "sph_legendre_p#c",
-    "trigamma#c",
-    # SciPy's two-argument zeta returns NaN for nonreal z.
-    "zeta#c",
-}
-
-
-def kolmogp(x: np.ndarray) -> object:
-    return -st.kstwobign.pdf(x)
-
-
-def kolmogn2(
-    m: np.ndarray, n: np.ndarray, x: np.ndarray, *, sf: bool = False
-) -> object:
-    def exact_two_sample_tail(a: int, b: int, d: float) -> float:
-        g = math.gcd(a, b)
-        lcm = a // g * b
-        h = specs.rounded_lattice_floor(d, lcm) + 1
-        upper = (
-            _attempt_exact_2kssamp(a, b, g, h / lcm, "two-sided")[2]
-            if h <= lcm
-            else 0.0
-        )
-        return upper if sf else 1 - upper
-
-    return np.fromiter(
-        (
-            exact_two_sample_tail(int(a), int(b), float(d))
-            for a, b, d in zip(m, n, x, strict=True)
-        ),
-        dtype=float,
-        count=len(x),
-    )
-
-
-def kendalltau(n: np.ndarray, d: np.ndarray, *, upper: bool = False) -> np.ndarray:
-    def tail(n: int, d: float) -> float:
-        degree = n * (n - 1) // 2
-        k = degree - math.ceil(d) if upper else math.floor(d)
-        if k < 0:
-            return 0.0
-        if k >= degree:
-            return 1.0
-        return float(_kendall_p_exact(n, degree - k, "greater"))
-
-    return np.fromiter(
-        (tail(int(a), k) for a, k in zip(n, d, strict=True)), dtype=float, count=len(d)
-    )
-
-
-def kendalltau_normal(n: np.ndarray, d: np.ndarray, *, upper: bool) -> np.ndarray:
-    # SciPy's tie-free asymptotic p-value, in discordant-pair units.
-    degree = n * (n - 1) // 2
-    k = degree - np.ceil(d) if upper else np.floor(d)
-    sigma = np.sqrt(n * (n - 1) * (2 * n + 5) / 72)
-    return np.where(
-        k < 0, 0.0, np.where(k >= degree, 1.0, sp.ndtr((k - degree / 2) / sigma))
-    )
-
-
-def ansari(
-    m: np.ndarray, n: np.ndarray, w: np.ndarray, *, upper: bool = False
-) -> np.ndarray:
-    def exact(a: np.ndarray, b: np.ndarray, k: np.ndarray) -> np.ndarray:
-        # Build a fresh distribution for each input, as in the Rust calls.
-        tail = _ABW.sf if upper else _ABW.cdf
-        return np.fromiter(
-            (
-                tail(_ABW(), int(x) + upper, i, j)
-                for i, j, x in zip(a, b, k, strict=True)
-            ),
-            dtype=float,
-            count=len(k),
-        )
-
-    k = np.floor(w)
-    lo, hi = specs.ansari_support(m, n)
-    below = k < lo
-    inside = ~(below | (k >= hi))
-    p = np.where(below, float(upper), float(not upper))
-    small = (m < 55) & (n < 55)
-    mask = inside & small
-    if np.any(mask):
-        p[mask] = exact(m[mask], n[mask], k[mask])
-    mask = inside & ~small
-    if not np.any(mask):
-        return p
-
-    # SciPy's untied asymptotic kernel, with the cutoff at the lattice midpoint.
-    m, n, k = m[mask], n[mask], k[mask]
-    total = m + n
-    s = total.astype(float)
-    odd = total % 2
-    mu = m * (s + 2.0 + odd / s) / 4.0
-    var = np.where(
-        odd,
-        (s + 1.0) * (1.0 + 3.0 / (s * s)),
-        (s + 2.0) * (s - 2.0) / (s - 1.0),
-    ) * (m.astype(float) * n / 48.0)
-    z = (k + 0.5 - mu) / np.sqrt(var)
-    p[mask] = sp.ndtr(-z if upper else z)
-    return p
-
-
-def cvm_2samp(
-    m: np.ndarray, n: np.ndarray, u: np.ndarray, *, sf: bool = False
-) -> np.ndarray:
-    if np.all((np.minimum(m, n) >= 64) | (np.maximum(m, n) > 200)):
-        # On the large-size and unbalanced domains SciPy's exact table exceeds the timing budget.
-        a, b = m.astype(float), n.astype(float)
-        p, s = a * b, a + b
-        t = (u / p - (4 * p - 1) / 6) / s
-        q = _pval_cvm_2samp_asymptotic(t, s, a, b, p, xp=array_namespace(t))
-    else:
-        # SciPy floors the transformed threshold. Pass the next U lattice point
-        # so the inclusive comparison implements a strict SF even in a gap.
-        g = np.gcd(m, n)
-        stride = np.where((m + n) // g % 2 == 0, 2 * g, g)
-        top = (m * n) ** 2
-        k = np.floor(u) + 1
-        k += (top - k) % stride
-        q = _pval_cvm_2samp_exact(k, m, n)
-    return q if sf else 1 - q
-
-
-def mannwhitneyu(
-    m: np.ndarray, n: np.ndarray, u: np.ndarray, *, upper: bool = False
-) -> np.ndarray:
-    # Each input builds its own distribution, as in the Rust calls.
-    return np.fromiter(
-        (
-            _MWU(a, b).sf(np.asarray(math.ceil(k) if upper else a * b - math.floor(k)))
-            for a, b, k in zip(m, n, u, strict=True)
-        ),
-        dtype=float,
-        count=len(u),
-    )
-
-
-# SciPy accepts real df, although scipy-stubs types it as int.
-def bivariate_t_cdf(h: float, k: float, r: float, nu: float) -> object:
-    return st.multivariate_t.cdf(  # pyrefly: ignore [no-matching-overload]
-        [h, k], shape=[[1, r], [r, 1]], df=nu, allow_singular=True
-    )
-
-
-def trivariate_t_cdf(
-    h: float, k: float, l: float, a: float, b: float, c: float, nu: float
-) -> object:
-    return st.multivariate_t.cdf(  # pyrefly: ignore [no-matching-overload]
-        [h, k, l], shape=[[1, a, b], [a, 1, c], [b, c, 1]], df=nu, allow_singular=True
-    )
-
-
-def smirnovc(n: np.ndarray, x: np.ndarray) -> object:
-    return st.ksone.cdf(x, n)
-
-
-def smirnovci(n: np.ndarray, p: np.ndarray) -> object:
-    return st.ksone.ppf(p, n)
-
-
-def smirnovp(n: np.ndarray, x: np.ndarray) -> object:
-    return -st.ksone.pdf(x, n)
-
-
-def von_mises_cdf(k: np.ndarray, x: np.ndarray) -> object:
-    return st.vonmises.cdf(x, k)
-
-
-SCIPY_WRAPPERS: Final[dict[str, Callable[..., object]]] = {
-    "ansari": scipy_funcs.cols(ansari, (0, 1)),
-    "ansaric": scipy_funcs.cols(partial(ansari, upper=True), (0, 1)),
-    "assoc_legendre_p": sp.assoc_legendre_p,
-    "assoc_legendre_p_norm": partial(sp.assoc_legendre_p, norm=True),
-    "bivariate_t_cdf": np.vectorize(bivariate_t_cdf, otypes=[float]),
-    "cdf_cvm_2samp": scipy_funcs.cols(cvm_2samp, (0, 1)),
-    "cosine_cdf": st.cosine.cdf,
-    "cosine_invcdf": st.cosine.ppf,
-    "genhyperbolic_logpdf": st.genhyperbolic.logpdf,
-    "genhyperbolic_pdf": st.genhyperbolic.pdf,
-    "geninvgauss_logpdf": st.geninvgauss.logpdf,
-    "geninvgauss_pdf": st.geninvgauss.pdf,
-    "hyp0f0": np.exp,
-    "kendalltau": scipy_funcs.cols(kendalltau, (0,)),
-    "kendalltauc": scipy_funcs.cols(partial(kendalltau, upper=True), (0,)),
-    "kolmogc": st.kstwobign.cdf,
-    "kolmogci": st.kstwobign.ppf,
-    "kolmogp": kolmogp,
-    "kolmogn2": kolmogn2,
-    "kolmogn2c": partial(kolmogn2, sf=True),
-    "lambertw": sp.lambertw,
-    "legendre_p": sp.legendre_p,
-    "mannwhitneyu": scipy_funcs.cols(mannwhitneyu, (0, 1)),
-    "mannwhitneyuc": scipy_funcs.cols(partial(mannwhitneyu, upper=True), (0, 1)),
-    "sf_cvm_2samp": scipy_funcs.cols(partial(cvm_2samp, sf=True), (0, 1)),
-    "smirnovc": smirnovc,
-    "smirnovci": smirnovci,
-    "smirnovp": smirnovp,
-    "sph_bessel_i": sp.spherical_in,
-    "sph_bessel_i_prime": partial(sp.spherical_in, derivative=True),
-    "sph_bessel_j": sp.spherical_jn,
-    "sph_bessel_j_prime": partial(sp.spherical_jn, derivative=True),
-    "sph_bessel_k": sp.spherical_kn,
-    "sph_bessel_k_prime": partial(sp.spherical_kn, derivative=True),
-    "sph_bessel_y": sp.spherical_yn,
-    "sph_bessel_y_prime": partial(sp.spherical_yn, derivative=True),
-    "sph_harm_y": sp.sph_harm_y,
-    "sph_legendre_p": sp.sph_legendre_p,
-    "stirling2": sp.stirling2,
-    "trigamma": partial(sp.polygamma, 1),  # polygamma of order one
-    "trivariate_t_cdf": np.vectorize(trivariate_t_cdf, otypes=[float]),
-    "von_mises_cdf": von_mises_cdf,
-    "zeta": sp.zeta,
-}
-# SciPy returns NaN for pbwa outside its supported argument range.
-SCIPY_UNIFORM_LIMITS: Final = {"pbwa": 5}
-SCIPY_OUTPUT_SUFFIX: Final = re.compile(r"(?:\[([0-9]+)\]|\.([0-9]+))$")
 NS_PER_SECOND: Final = 10**9  # nanoseconds in one second
 SLOW_RATIO: Final = 2.0
 FAST_MARK: Final = "\u26a1"  # high voltage, a yellow emoji
@@ -715,50 +411,11 @@ def repetitions(command: list[str], inp: str) -> int:
 
 
 def scipy_call(
-    spec: specs.Spec, dom: specs.Domain, arity: int
-) -> Callable[..., object] | None:
-    name = spec.func
-    if (
-        spec.name in SCIPY_EXCLUDED_SPECS
-        or name.startswith("_")
-        or spec.name not in (name, f"{name}#c")
-        and spec.name not in scipy_funcs.FUNCS
-    ):
+    spec: specs.Spec, dom: specs.Domain
+) -> Callable[[list[accuracy.Args]], scipy_funcs.Values] | None:
+    if spec.name not in scipy_funcs.FUNCS:
         return None
-    if dom.note == "kt_arb":
-        return scipy_funcs.cols(
-            partial(kendalltau_normal, upper=name == "kendalltauc"), (0,)
-        )
-    if entry := scipy_funcs.FUNCS.get(spec.name):
-        # The remaining accuracy adapters call SciPy separately for each input.
-        adapter, _ = entry
-        calls = (scipy_funcs.ColumnCall, scipy_funcs.ScalarLastCall)
-        return adapter if isinstance(adapter, calls) else None
-    output = None
-    if match := SCIPY_OUTPUT_SUFFIX.search(name):
-        output = int(match[1] or match[2])
-        name = name[: match.start()]
-    if (limit := SCIPY_UNIFORM_LIMITS.get(name)) is not None and (
-        dom.sampler is not None
-        or any(
-            not isinstance(dist, specs.U) or not -limit <= dist.lo <= dist.hi <= limit
-            for dist in dom.dists
-        )
-    ):
-        return None
-    target = (
-        SCIPY_ALIASES.get(dom.call)
-        or SCIPY_ALIASES.get(spec.name)
-        or SCIPY_ALIASES.get(name, name)
-    )
-    if f := SCIPY_WRAPPERS.get(target):
-        return f
-    f = getattr(sp, target, None)
-    if not isinstance(f, np.ufunc) or f.nin != arity:
-        return None
-    if f.nout == 1:
-        return f if output is None else None
-    return f if output is not None and output < f.nout else None
+    return scipy_funcs.adapter(spec.name, dom.note)
 
 
 class ScipyCallError(RuntimeError):
@@ -845,27 +502,19 @@ def time_scipy(
 def scipy_timing(
     spec: specs.Spec, dom: specs.Domain, xs: list[accuracy.Args], desc: str
 ) -> Timing | None:
-    pairs = {
-        i
-        for i, pair in enumerate(pairwise(spec.args))
-        if pair in specs.COMPLEX_ARG_PAIRS
-    }
-    if (f := scipy_call(spec, dom, len(spec.args) - len(pairs))) is None:
+    if (adapter := scipy_call(spec, dom)) is None:
         return None
-    ints = {
-        i
-        for i, dist in enumerate(dom.dists)
-        if isinstance(dist, (specs.Int, specs.ILU))
-    }
-    if dom.call.endswith("_l"):
-        ints.add(0)
-    if isinstance(f, scipy_funcs.ColumnCall):
-        ints.update(f.ints)
     # grouped by the scalar last argument
-    grouped = isinstance(f, scipy_funcs.ScalarLastCall)
-    if isinstance(f, (scipy_funcs.ColumnCall, scipy_funcs.ScalarLastCall)):
-        f = f.f
-    cols = scipy_funcs.columns(xs, ints, pairs, f32=spec.f32)
+    grouped = isinstance(adapter, scipy_funcs.ScalarLastCall)
+    if isinstance(adapter, (scipy_funcs.ColumnCall, scipy_funcs.ScalarLastCall)):
+        f = adapter.f
+        ints = () if grouped else adapter.ints
+        cols = scipy_funcs.columns(xs, ints, adapter.pairs, f32=spec.f32)
+    else:
+        # The remaining accuracy adapters call SciPy separately for each input.
+        # Keep variable-length arguments together when batching and tiling.
+        f = adapter
+        cols = (np.fromiter(xs, dtype=object),)
     batch_points = (
         SCIPY_MULTIVARIATE_BATCH_POINTS
         if spec.func in {"multivariate_normal_cdf", "multivariate_t_cdf"}

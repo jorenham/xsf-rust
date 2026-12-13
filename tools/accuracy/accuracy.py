@@ -456,7 +456,9 @@ def outputs(jobs: list[Job], cmds: dict[str, list[str]]) -> dict[str, list[compl
             y
             for job in jobs
             if has(job, "scipy")
-            for y in scipy_funcs.evaluate(job.spec.name, job.args)
+            for y in scipy_funcs.evaluate(
+                job.spec.name, job.args, job.spec.domains[job.di].note
+            )
         ]
     return out
 

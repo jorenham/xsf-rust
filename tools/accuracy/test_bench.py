@@ -42,7 +42,7 @@ def test_roots_weights() -> None:
     spec = specs.BY_NAME["roots_gengegenbauer.1"]
     adapter, note = scipy_funcs.FUNCS[spec.name]
     assert note == scipy_funcs.OWN
-    assert bench.scipy_call(spec, spec.domains[0], len(spec.args)) is adapter
+    assert bench.scipy_call(spec, spec.domains[0]) is adapter
     assert scipy_funcs.evaluate(spec.name, [(3, 2, 1.5, 0.5)]) == [
         sp.roots_sh_jacobi(3, 1.5, 0.5)[1][1]
     ]
@@ -52,7 +52,37 @@ def test_roots_without_scipy() -> None:
     for name in ("sh_jacobi", "legendre_lobatto", "legendre_radau"):
         spec = specs.BY_NAME[f"roots_{name}.0"]
         assert spec.name not in scipy_funcs.FUNCS
-        assert bench.scipy_call(spec, spec.domains[0], len(spec.args)) is None
+        assert bench.scipy_call(spec, spec.domains[0]) is None
+
+
+def test_scipy_comparators() -> None:
+    for spec in specs.SPECS:
+        for i, dom in enumerate(spec.domains):
+            job = accuracy.Job(spec, i, [])
+            timed = bench.scipy_call(spec, dom) is not None
+            assert timed == accuracy.has(job, "scipy"), (spec.name, i)
+
+
+def test_zeta_complex() -> None:
+    values = scipy_funcs.evaluate("zeta#c", [(2, 1, 1), (2, 0, 3)])
+    assert values == [sp.zeta(2 + 1j), sp.zeta(2, 3)]
+
+
+def test_kolmogn2_lattice() -> None:
+    # At d = 1/5 the exact kernel can report a failed probability above one.
+    args: list[accuracy.Args] = [(5, 5, 0.1), (5, 5, 0.2), (5, 5, 1.0)]
+    assert scipy_funcs.evaluate("kolmogn2", args) == pytest.approx([0, 32 / 252, 1])
+    assert scipy_funcs.evaluate("kolmogn2c", args) == pytest.approx([1, 220 / 252, 0])
+
+
+def test_scipy_variable_length(monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = specs.BY_NAME["logsumexp"]
+    xs: list[accuracy.Args] = [(1.0,), (1.0, 2.0)]
+    timer = Mock()
+    monkeypatch.setattr(bench, "time_scipy", timer)
+    bench.scipy_timing(spec, spec.domains[0], xs, "")
+    f, cols, *_ = timer.call_args.args
+    assert f(*cols) == scipy_funcs.evaluate(spec.name, xs)
 
 
 @pytest.fixture

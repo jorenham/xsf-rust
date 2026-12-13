@@ -7459,6 +7459,7 @@ for f, r in [("ansari", r_ansari), ("ansaric", r_ansaric)]:
             )
         ),
         cpp=False,
+        note="ansari",
     )
 
 section("Mann-Whitney U", 3)
@@ -10287,7 +10288,8 @@ NOTES = {
         "or diagonal recurrence. The diagonal cutoff depends on the sample sizes and threshold."
     ),
     "kt_int": "The reference uses exact integer counts divided by the factorial.",
-    "kt_arb": "Arb reference from Fourier inversion of the lattice characteristic function.",
+    "kt_arb": "Arb reference from Fourier inversion of the lattice characteristic function. SciPy uses a normal approximation.",
+    "ansari": "The SciPy comparison uses the exact distribution when both samples have fewer than 55 observations and a normal approximation with continuity correction otherwise.",
     "mwu_int": (
         "The reference uses exact integer counts divided by the binomial coefficient. "
         "Large samples use an approximation; with sample sizes through 200, the sampled peak "
@@ -10386,14 +10388,16 @@ NOTES |= {
     "binom_dist": r"$`\sigma^2 = np(1 - p)`$.",
     "cvm_rank": (
         "The finite-sample reference counts pooled rank orders with integer polynomials. "
-        "Moderate sample pairs are (2, 200), (4, 200), (16, 19), (20, 20), (25, 26), and (32, 32)."
+        "Moderate sample pairs are (2, 200), (4, 200), (16, 19), (20, 20), (25, 26), and (32, 32). "
+        "The SciPy comparison uses the exact distribution for the small and moderate sizes "
+        "and the asymptotic approximation for the remaining sizes."
     ),
-    "cvm_limit": "The large-sample reference evaluates the limiting Bessel series at the uncorrected statistic in 50-decimal arithmetic.",
+    "cvm_limit": "The large-sample reference evaluates the limiting Bessel series at the uncorrected statistic in 50-decimal arithmetic. SciPy uses its asymptotic approximation.",
     "cvm": (
         "Reference: the approximation for finite $`n`$ that it computes, eq. 1.8 of Cs\u00f6rg\u0151 and "
         "Faraway (1996), so this is the error of its evaluation, not of the approximation."
     ),
-    "tqmc": "The accuracy comparison omits SciPy's randomized quasi-Monte Carlo result.",
+    "tqmc": "SciPy uses randomized quasi-Monte Carlo integration with a fixed seed.",
     "tvn": "With `epsi` = $`10^{-14}`$, its lower bound.",
     "mvn": (
         r"Unit variances, common correlation $`\rho`$, and equal upper limits $`h`$. "
