@@ -23,8 +23,7 @@ import accuracy
 SIGNALS = signal.SIGTERM, signal.SIGINT
 
 
-def test_roots_batch() -> None:
-    rule = Mock(wraps=sp.roots_genlaguerre)
+def test_roots() -> None:
     n = np.array([3, 3, 2, 3])
     k = np.array([1, 2, 2, 3])
     alpha = np.array([0.5, -0.5, 0.5, 0.5])
@@ -34,9 +33,9 @@ def test_roots_batch() -> None:
         sp.roots_genlaguerre(2, 0.5)[0][1],
         sp.roots_genlaguerre(3, 0.5)[0][2],
     ]
-    for batch in (1, 2):
-        np.testing.assert_array_equal(scipy_funcs.roots(rule, 0, n, k, alpha), expected)
-        assert rule.call_count == 3 * batch
+    np.testing.assert_array_equal(
+        scipy_funcs.roots(sp.roots_genlaguerre, 0, n, k, alpha), expected
+    )
 
 
 def test_roots_weights() -> None:

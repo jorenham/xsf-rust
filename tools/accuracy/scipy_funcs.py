@@ -14,7 +14,7 @@ where SciPy has the same function, with the same definition and argument convent
 import warnings
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from functools import cache, partial
+from functools import partial
 from typing import Final
 
 import numpy as np
@@ -138,10 +138,9 @@ def roots(
     k: np.ndarray,
     *params: np.ndarray,
 ) -> np.ndarray:
-    """Select one-based node or weight k, computing each rule once per batch."""
-    compute = cache(rule)
+    """Select one-based node or weight k of each rule."""
     return np.array(
-        [compute(m, *p)[output][j - 1] for m, j, *p in zip(n, k, *params, strict=True)]
+        [rule(m, *p)[output][j - 1] for m, j, *p in zip(n, k, *params, strict=True)]
     )
 
 
