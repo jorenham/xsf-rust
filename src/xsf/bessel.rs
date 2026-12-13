@@ -3700,8 +3700,8 @@ fn ittika(x: f64, compute_k0: bool) -> (f64, f64) {
     } else if x < 40.0 {
         // Unlike in xsf (scipy/xsf#379), apply the trapezoidal rule to int_0^inf u tanh(u)
         // exp(-x cosh(u)) du, from int_0^inf E1(x cosh(u)) du by parts (DLMF 10.32.9).
-        // Unlike in xsf, cache the nodes and weights. The coarsest dyadic step satisfying
-        // h <= pi^2 / (40 + 45) and cosh(41 h) - 1 > 40 gives exact j h.
+        // Unlike in xsf, cache the nodes and weights. Use the smallest dyadic denominator
+        // satisfying h <= pi^2 / (40 + 45) and cosh(41 h) - 1 > 40, so j h is exact.
         const H: f64 = 7.0 / 64.0;
         static NODES: LazyLock<[(f64, f64); 40]> = LazyLock::new(|| {
             core::array::from_fn(|i| {
