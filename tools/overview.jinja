@@ -165,7 +165,7 @@
       text-align: right;
       white-space: nowrap;
     }
-    td[data-label$="failures"], td[colspan] td:nth-child(n+3) {
+    #overview td[data-label$="failures"], td[colspan] td:nth-child(n+3) {
       white-space: pre;
     }
     #overview > thead th, #overview > tbody > tr > td {
@@ -175,6 +175,9 @@
     #overview .text, #overview td[colspan] {
       text-align: left;
       white-space: normal;
+    }
+    .group {
+      display: none;
     }
     #overview th[colspan] {
       border-bottom: 1px solid var(--line);
@@ -267,6 +270,9 @@
       #overview th[colspan] {
         display: none;
       }
+      #overview .group {
+        display: inline;
+      }
       #overview > tbody > tr > td:empty, #overview [hidden] {
         display: none;
       }
@@ -335,8 +341,13 @@
           <th colspan="4">Reference</th>
         </tr>
         <tr>
-          {% for label in ["Gmean", "Failures", "Time", "Name", "Gmean", "Failures", "Time ratio"] %}
-            <th{% if label == "Name" %} class="text"{% endif %}><button>{{ label }}</button></th>
+          {% for group, label in [
+            ("Rust", "Gmean"), ("Rust", "Failures"), ("Rust", "Time"),
+            ("Ref", "Name"), ("Ref", "Gmean"), ("Ref", "Failures"), ("", "Time ratio"),
+          ] %}
+            <th{% if label == "Name" %} class="text"{% endif %}>
+              <button>{% if group %}<span class="group">{{ group }} </span>{% endif %}{{ label }}</button>
+            </th>
           {% endfor %}
         </tr>
       </thead>
