@@ -301,7 +301,9 @@
           expand(body, open)
           const hash = "#" + body.id
           if (open) history.replaceState(null, "", hash)
-          else if (location.hash === hash) history.replaceState(null, "", location.pathname)
+          else if (location.hash === hash) {
+            history.replaceState(null, "", location.pathname + location.search)
+          }
         }
       }
     }
@@ -310,14 +312,16 @@
       body.rows[0].cells[0].querySelector("button").setAttribute("aria-expanded", open)
     }
     function openHash() {
-      const body = document.getElementById(decodeURIComponent(location.hash.slice(1)))
-      if (body?.tagName === "TBODY" && body.rows[1]) {
-        expand(body, true)
-        body.scrollIntoView()
+      const body = document.getElementById(location.hash.slice(1))
+      if (body?.tagName !== "TBODY" || !body.rows[1]) return
+      if (body.hidden) {
+        filter.value = ""
+        filter.oninput()
       }
+      expand(body, true)
+      body.scrollIntoView()
+      scrollBy(0, -table.tHead.offsetHeight)
     }
-    openHash()
-    addEventListener("hashchange", openHash)
     filter.oninput = () => {
       const query = filter.value.trim().toLowerCase()
       let visible = 0
@@ -345,6 +349,8 @@
         table.append(...rows)
       }
     })
+    openHash()
+    addEventListener("hashchange", openHash)
     </script>
   </body>
 </html>
