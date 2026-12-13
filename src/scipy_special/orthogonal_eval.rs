@@ -522,8 +522,8 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 ///   `HYP2F1_ETHRESH / EPSILON`, and if `x != -1`. There, `alpha, beta > -1` is checked as
 ///   `c, lam + 1 - c > -4 EPSILON`, which keeps the digits of a small `beta + 1` and admits the
 ///   rounding of `c` and `lam`, and `alpha, beta` a few ulps below -1 (the recurrence is
-///   continuous in `alpha` and `beta`). For complex arguments and negative nonintegral `c`,
-///   shorten the recurrence from `m = floor(n)` to keep its denominators positive.
+///   continuous in `alpha` and `beta`). `m` is `floor(n)`, or `floor(n + min(c, lam))` for
+///   complex arguments and negative nonintegral `c`, to keep the denominators positive.
 /// - Otherwise, the recurrence replaces `series` if that isn't finite, or if they differ by
 ///   more than `min(estimate, tol * growth)`, where `tol * growth` estimates the effect of relative
 ///   errors `tol` in the two starting values.
@@ -538,7 +538,7 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 ///   relative residual at `G_{n - m + 2}` for seeds from `hyp2f1`, which can lose accuracy
 ///   for nearly degenerate parameters. `tol` is 1 if the seed error exceeds `2 SQRT_EPSILON`, or if
 ///   the recurrence is unstable (`growth * SQRT_EPSILON > |G_n|`, an amplification beyond
-///   `1 / SQRT_EPSILON`).
+///   `1 / SQRT_EPSILON`). With the shorter `m`, the recurrence then gives `None` instead.
 /// - `estimate` is infinite on `-1 < x < 1` or if `tol = 1`. Otherwise it is twice the estimated
 ///   error of the recurrence: that of the relative seed error in the starting values, and of twice
 ///   `HIDDEN_START_ERROR` beyond a shared one (by `growth - |G_n|`), plus that of a rounding error
@@ -564,7 +564,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     let ln_tol = (HYP2F1_ETHRESH / f64::EPSILON).ln();
     let slack = 4.0 * f64::EPSILON;
     // Unlike in xsf, for complex x and negative nonintegral c, start at v = n - m with
-    // v + c, v + lam >= 0 so the denominators in jacobi_pqr are positive from v + 2 on.
+    // v + c, v + lam >= 0 up to rounding, so the denominators in jacobi_pqr are positive.
     let shifted = c <= -slack && !is_neg_int(c) && x.as_f64().is_none();
     let m = if shifted {
         (n + c.min(lam)).floor()
@@ -952,9 +952,8 @@ trait Jacobi: sealed::OrthoPolyArg {
         }
         let negative_c =
             a < -1.0 && n > -a && !is_neg_int(a) && n.fract() != 0.0 && self.as_f64().is_none();
-        // Unlike in xsf (scipy/xsf#457), shift alpha up (DLMF 18.5.7 term by term) near -1
-        // and where the left endpoint factor |(1 + z)/2|^(-beta) can amplify seed errors
-        // beyond the tolerance (DLMF 15.8.4).
+        // Unlike in xsf (scipy/xsf#457), shift alpha up (DLMF 18.5.7) near -1, and for complex
+        // z where |(1 + z) / 2|^(-beta) amplifies seed errors (DLMF 15.8.4).
         let shift = negative_c
             && a > -2.0
             && n > 2.0
