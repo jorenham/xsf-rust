@@ -144,15 +144,12 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         } else {
             (Dd::ONE + vx, 0.5 * (1.0 - x), Dd::ZERO)
         };
-        if let Some(y) = hyp2f1_recur(-vx, b, order + 1.0, z) {
-            let power = ln_dd(ratio) * (0.5 * order);
-            let factorial = ln_gamma(order + 1.0).expect("positive integer").0;
-            let (value, err) = y.mul_exp(power - factorial - shift).to_f64();
-            if err <= HYP2F1_RECUR_TOL {
-                return value;
-            }
-        }
-        return f64::NAN;
+        let power = ln_dd(ratio) * (0.5 * order);
+        let factorial = ln_gamma(order + 1.0).expect("positive integer").0;
+        return hyp2f1_recur(-vx, b, order + 1.0, z)
+            .map(|y| y.mul_exp(power - factorial - shift).to_f64())
+            .filter(|&(_, err)| err <= HYP2F1_RECUR_TOL)
+            .map_or(f64::NAN, |(value, _)| value);
     }
     // Unlike in xsf, factor the first quadratic and cubic above the diagonal
     // from the Ferrers Rodrigues formula (DLMF 14.7.10).
