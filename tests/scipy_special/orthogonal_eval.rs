@@ -722,6 +722,15 @@ fn test_gengegenbauer_complex_inexact_shapes() {
     let q = -1.0 - f64::EPSILON;
     let z = c64(-1.0 - 5.0 * f64::EPSILON, 2.0_f64.powi(-42));
     assert_eq!(eval_gengegenbauer(1.0, 0.0, q, z), z - q);
+    // Arb at n = 2, where p - q rounds.
+    let y = eval_gengegenbauer(2.0, -2.0 - 2.0 * f64::EPSILON, 0.1, c64(1e8, 1e7));
+    assert_close_atol(
+        [y.re, y.im],
+        [9_652_301_800_494_622.6, 1_999_999_978_000_000.0],
+        1e-14,
+        0.0,
+        "generalized Gegenbauer with an inexact p - q",
+    );
 }
 
 #[test]
