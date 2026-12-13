@@ -63,8 +63,9 @@ const STEPS: i32 = SERIES_BITS + 2 * GRID;
 /// Retry DLMF 16.8.8 when cancellation exhausts double-double precision within a singleton.
 #[cold]
 pub(super) fn continuation_fixed(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
-    // At least one grid unit in 1/z. For the cheaper 3F2 path require enough asymptotic
-    // decay to cover twice the grid precision in STEPS (3^2 > 2^3).
+    // At least one grid unit in 1/z and one bit of asymptotic decay per step (|z| >= 2).
+    // The stricter 3F2 limit is for speed: at z <= -2 it rarely recovers more but makes
+    // `hyp3f2` a quarter slower on log-uniform parameters.
     let limit = match (a.len(), b.len()) {
         (3, 2) => -3.0,
         (4, 3) => -2.0,

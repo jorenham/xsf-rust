@@ -319,7 +319,7 @@ fn test_hyp3f2_continuation() {
             // the factors of each coefficient underflow or overflow, unlike their product
             (([80.25, 120.5, 160.75], [150.125, 140.5], -1000.0), 1.689_865_300_058_061_6e-236),
             // Cancellation within the inverse series (Arb).
-            (([59.6, 34.7, 47.2], [0.375, -74.5], -3.97), -1_223_532_510_192_620.0),
+            (([59.6, 34.7, 47.2], [0.375, -74.5], -3.55), -1.935_427_718_239_657e17),
         ],
     );
     // integer a_i - a_j, where it is a limit; Arb references, as the sum of the residues of the
