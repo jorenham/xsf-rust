@@ -9,6 +9,7 @@
 #![allow(clippy::needless_late_init)]
 
 use core::f64::consts::{FRAC_2_PI, FRAC_PI_2, PI, TAU};
+use core::hint::black_box;
 
 use crate::xsf::bessel::{IT0_ASYMP, bessel_j_miller, itj0y0_asymp};
 use crate::xsf::cephes;
@@ -24,7 +25,8 @@ fn itsh0_neumann(x: f64) -> (f64, f64) {
         if k % 2 == 1 {
             to += j;
             so += (2.0 * to - j) / (n * n);
-            se += te / n;
+            // An opaque divisor keeps LLVM from also computing this division on even steps.
+            se += te / black_box(n);
         }
     });
     (4.0 * FRAC_2_PI * se / norm, 2.0 * FRAC_2_PI * so / norm)
