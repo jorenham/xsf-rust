@@ -43,20 +43,25 @@ fn test_anger_j() {
             ((200.5, 1.0), 0.001_579_701_475_315_772),
             ((1000.5, 1.0), 0.000_317_833_136_162_664_6),
             ((1e308, 1.0), 0.0),
+            ((1e308, 100.0), 0.0),
             ((f64::INFINITY, 1.0), 0.0),
             ((1.0, f64::INFINITY), 0.0),
         ],
     );
-    // Turning-point wedge (mpmath angerj at dps = 60).
-    xsref::assert_close(
-        anger_j(-262.5, 195.0),
-        0.004_718_711_995_031_963_5,
+    // Turning-point wedge, near-integer subtraction, and lower/upper lips (mpmath angerj dps = 60).
+    xsref::assert_cases(
+        |(v, x)| anger_j(v, x),
         1e-12,
-        (-262.5, 195.0),
+        &[
+            ((-262.5, 195.0), 0.004_718_711_995_031_963_5),
+            ((-262.000_001, 195.0), 1.493_511_592_028_951_2e-8),
+            ((-900.3, 862.5), 0.006_955_501_923_314_094),
+            ((-600.000_001, 400.0), 5.000_250_093_805_567e-9),
+        ],
     );
     xsref::assert_nan(
         |(v, x)| anger_j(v, x),
-        &[(f64::NAN, 1.0), (1.0, f64::NAN), (f64::INFINITY, f64::INFINITY)],
+        &[(f64::NAN, 1.0), (1.0, f64::NAN), (f64::INFINITY, f64::INFINITY), (-100_000.5, 75_000.0)],
     );
 }
 
@@ -93,14 +98,22 @@ fn test_weber_e() {
             ((200.5, 1.0), 0.001_595_538_477_561_393_7),
             ((1000.5, 1.0), 0.000_318_469_121_063_110_37),
             ((1e308, 1.0), 0.0),
+            ((1e308, 100.0), 0.0),
             ((f64::INFINITY, 1.0), 0.0),
             ((1.0, f64::INFINITY), 0.0),
         ],
     );
-    // Turning-point wedge (mpmath webere at dps = 60).
-    xsref::assert_close(weber_e(262.5, 195.0), 0.004_718_711_995_031_963_5, 1e-12, (262.5, 195.0));
+    // Turning-point wedge and lower lip (mpmath webere at dps = 60).
+    xsref::assert_cases(
+        |(v, x)| weber_e(v, x),
+        1e-12,
+        &[
+            ((262.5, 195.0), 0.004_718_711_995_031_963_5),
+            ((-900.3, 862.5), 0.004_855_110_111_928_525),
+        ],
+    );
     xsref::assert_nan(
         |(v, x)| weber_e(v, x),
-        &[(f64::NAN, 1.0), (1.0, f64::NAN), (f64::INFINITY, f64::INFINITY)],
+        &[(f64::NAN, 1.0), (1.0, f64::NAN), (f64::INFINITY, f64::INFINITY), (1.25e20, 1e20)],
     );
 }

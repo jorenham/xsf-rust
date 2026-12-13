@@ -36,13 +36,12 @@ pub fn anger_j(v: f64, x: f64) -> f64 {
         if sv == 0.0 {
             // DLMF 11.10.15 at integer order: J_n(x) matches bessel_j(n, x) exactly.
             bessel_j(v, x)
-        } else if v < 0.0 && in_wedge(-v, x) {
+        } else if v < 0.0 && in_wedge(-v, x, sv.abs()) {
             // DLMF 11.10.1 minus J_m(x) to preserve accuracy near integer orders.
             let m = v.round();
             let d = v - m;
-            let amp = 2.0 * (0.5 * PI * d.abs()).sin();
             let f = |t: f64| 2.0 * (0.5 * d * t).sin() * ((m + 0.5 * d) * t - x * t.sin()).sin();
-            bessel_j(m, x) - direct_quad(-v, x, amp, f)
+            bessel_j(m, x) - direct_quad(-v, x, 2.0 * (0.5 * PI * d.abs()).sin(), f)
         } else if x <= 1.0 || (v < 0.0 && -v > SERIES_RATIO * x) {
             // DLMF 11.10.8 Maclaurin series.
             let u = 0.5 * v.abs();
@@ -80,7 +79,7 @@ pub fn weber_e(v: f64, x: f64) -> f64 {
         // DLMF 11.10.12: E_v(-x) = -E_{-v}(x).
         let (v, x, sign) = if x < 0.0 { (-v, -x, -1.0) } else { (v, x, 1.0) };
         let av = v.abs();
-        let val = if in_wedge(av, x) {
+        let val = if in_wedge(av, x, 1.0) {
             // DLMF 11.10.2 direct integral where Bessel and series both cancel.
             direct_quad(av, x, 1.0, |t| (v * t - x * t.sin()).sin())
         } else if x <= 1.0 || av > SERIES_RATIO * x {
@@ -90,8 +89,7 @@ pub fn weber_e(v: f64, x: f64) -> f64 {
         } else {
             // DLMF 11.10.16. Skip A_v when cos(pi*v) == 0 (half-integer order).
             let cv = cospi(v);
-            let term_v = if cv == 0.0 { 0.0 } else { cv * anger_a(v, x) };
-            -bessel_y(v, x) - term_v - anger_a(-v, x)
+            -bessel_y(v, x) - if cv == 0.0 { 0.0 } else { cv * anger_a(v, x) } - anger_a(-v, x)
         };
         sign * val
     }
@@ -100,50 +98,50 @@ pub fn weber_e(v: f64, x: f64) -> f64 {
 /// Non-finite inputs: NaN or (inf, inf) -> NaN; one infinite argument -> 0 (Riemann-Lebesgue /
 /// DLMF 11.11.1-2).
 fn nonfinite(v: f64, x: f64) -> f64 {
-    if v.is_infinite() != x.is_infinite() && !v.is_nan() && !x.is_nan() {
-        0.0
-    } else {
-        f64::NAN
-    }
+    let one_inf = v.is_infinite() != x.is_infinite() && !(v + x).is_nan();
+    if one_inf { 0.0 } else { f64::NAN }
 }
 
 /// True in the turning-point wedge where both DLMF 11.10.15/16 and the Maclaurin series cancel
-/// worse than the direct integral's `O(|v| + x)` conditioning.
-fn in_wedge(av: f64, x: f64) -> bool {
+/// worse than the direct integral's phase-rounding error.
+fn in_wedge(av: f64, x: f64, scale: f64) -> bool {
     av > x && x > 1.0 && {
         let r = av / x;
-        let c = if r > SERIES_RATIO {
-            r.hypot(1.0) - r * r.asinh()
+        if r > SERIES_RATIO {
+            x * (r.hypot(1.0) - r * r.asinh()) > x.ln() + (r + 1.0).ln() + scale.ln()
         } else {
-            r * r.acosh() - ((r - 1.0) * (r + 1.0)).sqrt()
-        };
-        x * c > (av + x).ln()
+            // Balance anger_a's Gaussian peak * exponent rounding against direct_quad's phase walk.
+            let (rt, s) = (r * r.acosh(), ((r - 1.0) * (r + 1.0)).sqrt());
+            x * (rt - s) + rt.ln() > 0.5 * (0.25 * PI * PI * PI * s * (r + 1.0)).ln()
+        }
     }
 }
 
-/// Direct quadrature of an oscillatory integrand of amplitude `amp` over `[0, pi]`.
+/// Direct quadrature of an oscillatory integrand over `[0, pi]` (<= 1 cycle per chunk); returns
+/// NaN once `(|v| + x)^(3/2) * eps > sqrt(eps)`.
 fn direct_quad(av: f64, x: f64, amp: f64, f: impl Fn(f64) -> f64) -> f64 {
-    // At most one cycle per chunk so `quad` converges in ~1 panel in O(|v| + x).
-    let n = ((av + x) / 2.0).ceil() as usize;
-    let nf = n as f64;
-    let epsabs = 2.0 * REL_ROUNDOFF_FLOOR * amp * (PI / nf);
-    let piece =
-        |k: usize| quad(&f, PI * (k as f64 / nf), PI * ((k + 1) as f64 / nf), epsabs, 0.0).0;
-    FRAC_1_PI * (0..n).map(piece).sum::<f64>()
+    let s = av + x;
+    if s * s * s * f64::EPSILON > 1.0 {
+        f64::NAN
+    } else {
+        let n = (0.5 * s).ceil() as usize;
+        let (nf, epsabs) = (n as f64, 2.0 * REL_ROUNDOFF_FLOOR * amp * (PI / n as f64));
+        let piece = |k| quad(&f, PI * (k as f64 / nf), PI * ((k + 1) as f64 / nf), epsabs, 0.0).0;
+        FRAC_1_PI * (0..n).map(piece).sum::<f64>()
+    }
 }
 
 /// Associated Anger-Weber function `A_v(x) = (1/pi) int_0^inf exp(-v*t - x*sinh(t)) dt` for
 /// `x > 0` (DLMF 11.10.4).
 fn anger_a(v: f64, x: f64) -> f64 {
-    let cubic = (6.0 / x).cbrt();
     let (mode, width) = if v < -x {
         let curv = (-v - x).sqrt() * (-v + x).sqrt();
-        ((-v / x).acosh(), curv.sqrt().recip().min(cubic))
+        ((-v / x).acosh(), curv.sqrt().recip())
     } else {
-        (0.0, (1.0 / (v + x)).min(cubic))
+        (0.0, 1.0 / (v + x))
     };
-    let f = |t: f64| (-v * t - x * t.sinh()).exp();
-    FRAC_1_PI * quad_unimodal(f, 0.0, f64::INFINITY, mode, width, 2.0 * REL_ROUNDOFF_FLOOR)
+    let (w, f) = (width.min((6.0 / x).cbrt()), |t: f64| (-v * t - x * t.sinh()).exp());
+    FRAC_1_PI * quad_unimodal(f, 0.0, f64::INFINITY, mode, w, 2.0 * REL_ROUNDOFF_FLOOR)
 }
 
 /// One series of DLMF 11.10.10-11 for `u = |v|/2 >= 0` and `a` in `{1.0, 1.5}`.
@@ -155,8 +153,8 @@ fn series_sum(u: f64, x: f64, a: f64) -> f64 {
         (sinc(0.5 - u) / (0.5 + u), hx)
     };
     let step = |mut t: f64, mut m: f64, limit: f64, stop_early: bool| {
-        let mut s = t;
-        while m < limit && t != 0.0 {
+        let mut s = if t.is_finite() { t } else { 0.0 };
+        while m < limit && t != 0.0 && t.is_finite() {
             let r = -hx2 / ((m - u) * (m + u));
             t *= r;
             s += t;
@@ -173,13 +171,15 @@ fn series_sum(u: f64, x: f64, a: f64) -> f64 {
         step(t0, a, f64::INFINITY, true)
     } else {
         let sign = if n % 2.0 == 0.0 { 1.0 } else { -1.0 };
+        // Below subnormal rgamma (~171.35) and Gamma overflow (MAXGAM ~ 171.62).
         let tn = if n + a + u <= 170.0 {
             let p = hx.powi(n as i32);
             sign * (p * rgamma(n + a + u)) * (p * rgamma(n + a - u))
         } else {
             sign * (2.0 * n * hx.ln() - gammaln(n + a + u) - gammaln(n + a - u)).exp()
         };
-        step(t0, a, n + a - 1.0, tn == 0.0) + step(tn, n + a, f64::INFINITY, true)
+        step(t0, a, n + a - 1.0, tn == 0.0 || !tn.is_finite())
+            + step(tn, n + a, f64::INFINITY, true)
     };
     pref * sum
 }
