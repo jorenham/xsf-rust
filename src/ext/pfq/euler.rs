@@ -4,7 +4,9 @@ use core::mem::take;
 
 use num_bigint::{BigInt, BigUint};
 
-use super::{Dd, Estimate, PFQ_DD_MAXITER, SeriesReal, ln_dd, pfq_settled, sort_descending};
+use super::{
+    Dd, Estimate, OrBetter, PFQ_DD_MAXITER, SeriesReal, ln_dd, pfq_settled, sort_descending,
+};
 use crate::ext::{Scaled, fixed};
 
 // Cover up to 8 operations per bound update, with a factor of two for outward rounding.
@@ -103,9 +105,38 @@ pub(super) fn exact_prefix(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         if k + 1 < n && !(err < f64::EPSILON) {
             continue;
         }
-        // Two rounded mantissas and one division.
-        let v = Scaled::new(m / fixed::to_f64(&den, d)?, s - d, err + 2.0 * f64::EPSILON)?;
-        y = Estimate::scaled_certain(v.with_l(-a1 * ln_dd(Dd::ONE - z)));
+        let divisor = fixed::to_f64(&den, d)?;
+        let l = -a1 * ln_dd(Dd::ONE - z);
+        let scaled = |m, err| {
+            // Two rounded mantissas and one division.
+            let v = Scaled::new(m / divisor, s - d, err + 2.0 * f64::EPSILON)?;
+            Estimate::scaled_certain(v.with_l(l))
+        };
+        y = scaled(m, err);
+        if k + 1 == n {
+            // Sum as many more terms without growing the exact denominator. Accumulate the
+            // correction separately to avoid rounding the prefix at each step.
+            y = y.or_better(|| {
+                let balls: Option<Vec<_>> = state
+                    .iter()
+                    .map(|x| {
+                        fixed::to_f64(x, s)
+                            .map(|v| Ball(v, v.abs() * f64::EPSILON + f64::MIN_POSITIVE))
+                    })
+                    .collect();
+                let mut balls = balls?;
+                let mut correction = Ball::default();
+                for j in n..2 * n {
+                    euler.forward_step(f64::from(j), &mut balls, |x| {
+                        correction = correction.add_scaled(1.0, x);
+                    });
+                }
+                let norm = balls.iter().map(|x| x.size()).sum::<f64>() * PAD;
+                let tail = euler.tail_bound(f64::from(2 * n), norm, true)?;
+                let Ball(value, error) = Ball(m, 0.0).add_scaled(1.0, correction);
+                scaled(value, (error + tail) / value.abs() * PAD)
+            });
+        }
         if y.is_some_and(|v| v.y.abs() * (1.0 - v.err) > f64::MIN_POSITIVE) {
             break;
         }
@@ -129,7 +160,7 @@ fn sum<T: SeriesReal + Default>(
     let (mut history, mut partial_sum) = (Vec::new(), 0.0);
     for k in 0..limit {
         let k = k as f64;
-        let mag = euler.forward_step(k, &mut state, &mut partial_sum);
+        let mag = euler.forward_step(k, &mut state, |x| partial_sum += x.0.to_f64());
         history.push(mag);
         let norm =
             state.iter().map(|d| d.size()).sum::<f64>() * (1.0 + b.len() as f64 * f64::EPSILON);
@@ -190,12 +221,12 @@ impl<T: SeriesReal + Default> Euler<'_, T> {
     // and its increment d, (k+b_i)d = k d_old + (u_i-b_i)x, and f_{k+1} = -sum d.
     // We include the weight (a1)_k w^k/k! in the states.
     #[inline]
-    fn forward_step(&self, k: f64, state: &mut [Ball<T>], partial_sum: &mut f64) -> f64 {
+    fn forward_step(&self, k: f64, state: &mut [Ball<T>], add: impl FnOnce(Ball<T>)) -> f64 {
         let real = T::from_f64;
         let zero = Ball::default();
         let mut x = state.iter().fold(zero, |s, &d| s.add_scaled(real(1.0), d));
         x.0 = if k == 0.0 { real(1.0) } else { -x.0 };
-        *partial_sum += x.0.to_f64();
+        add(x);
         let mut mag = x.size();
         let r = self.ratio(k);
         for ((&u, &b), d) in self.pairs().zip(state) {
