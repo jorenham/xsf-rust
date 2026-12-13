@@ -2198,6 +2198,27 @@ fn test_hyppfq_series() {
 }
 
 #[test]
+fn test_hyppfq_bring_radical() {
+    // The real root of x^5 + x + a = 0 is -a 4F3(1/5, 2/5, 3/5, 4/5; 1/2, 3/4, 5/4; -3125 a^4/256)
+    // (Glasser), here with the rounded parameters. Past a = 4 / 5^(5/4) the argument is below -1.
+    let bring = |a: f64| {
+        let z = -3125.0 / 256.0 * a.powi(4);
+        -a * hyppfq([0.2, 0.4, 0.6, 0.8], [0.5, 0.75, 1.25], z).unwrap()
+    };
+    xsref::assert_cases(
+        bring,
+        1e-15,
+        &[
+            (0.5, -0.475_652_743_539_604_8),
+            (1.0, -0.754_877_666_246_692_7),
+            (2.0, -1.0),
+            (5.0, -1.299_152_792_190_219_3),
+            (100.0, -2.499_203_570_440_938_5),
+        ],
+    );
+}
+
+#[test]
 fn test_hyppfq_bessel_product() {
     // Arb at z = -(48 * 0.9)^2 and the exact binary64 parameters.
     let z = -1_866.240_000_000_000_2;
