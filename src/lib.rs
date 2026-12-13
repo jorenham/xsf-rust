@@ -108,6 +108,8 @@
 //! | [`itstruve0`]    | Integral of the Struve function of order 0, $H_0(x)$          |
 //! | [`it2struve0`]   | Integral related to the Struve function of order 0            |
 //! | [`itmodstruve0`] | Integral of the modified Struve function of order 0, $L_0(x)$ |
+//! | [`anger_j`]      | Anger function $\mathbf{J}_{\nu}(x)$                          |
+//! | [`weber_e`]      | Weber function $\mathbf{E}_{\nu}(x)$                          |
 //!
 //! # Continuous distributions
 //!

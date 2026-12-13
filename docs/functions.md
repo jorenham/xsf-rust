@@ -12,6 +12,7 @@ column shows what it uses instead.
 | [`ai_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ai_zeros.html)                             | `airy_ai_zeros`                                     |                        |
 | [`airy`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.airy.html)                                     | `airy`                                              |                        |
 | [`airye`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.airye.html)                                   | `airy_scaled`                                       |                        |
+|                                                                                                                            | `anger_j`                                           |                        |
 |                                                                                                                            | `ansari`                                            |                        |
 |                                                                                                                            | `ansaric`                                           |                        |
 |                                                                                                                            | `appell_f1`                                         |                        |
@@ -453,6 +454,7 @@ column shows what it uses instead.
 | [`multivariate_t.cdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.multivariate_t.html)               | `trivariate_t_cdf`                                  |                        |
 | [`voigt_profile`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.voigt_profile.html)                   | `voigt_profile`                                     |                        |
 | [`vonmises.cdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.vonmises.html)                           | `von_mises_cdf`                                     |                        |
+|                                                                                                                            | `weber_e`                                           |                        |
 |                                                                                                                            | `wilcoxon_cdf`                                      |                        |
 |                                                                                                                            | `wilcoxon_cdf_all`                                  |                        |
 |                                                                                                                            | `wilcoxon_pmf`                                      |                        |

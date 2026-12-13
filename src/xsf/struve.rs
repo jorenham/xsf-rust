@@ -278,6 +278,8 @@ pub fn itmodstruve0(mut x: f64) -> f64 {
 /// - [`struve_l`]: Struve $L_v$ function
 /// - [`itstruve0`]: Integral of $H_0$
 /// - [`it2struve0`]: Integral related to $H_0$
+/// - [`anger_j`](crate::anger_j): Anger function $\mathbf{J}_\nu(x)$
+/// - [`weber_e`](crate::weber_e): Weber function $\mathbf{E}_\nu(x)$
 #[doc(alias = "struve")]
 #[must_use]
 #[inline]
