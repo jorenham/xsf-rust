@@ -441,8 +441,9 @@ pub fn stdtri(nu: f64, p: f64) -> f64 {
         // (p - 1/2) sqrt(2 / (p (1 - p))), rearranged so that it doesn't overflow for tiny p
         (2.0 * p - 1.0) / (2.0 * p * (1.0 - p)).sqrt()
     } else if nu > STDTRI_NEWTON_NU || stdtri_newton_tail(nu, q) {
-        // With a = ν / 2, I_w(a, 1/2) ≤ w^a / √(1 - w) puts the beta root w above 1/8 even
-        // for the smallest positive q, so t is finite and Newton can start at Cornish-Fisher.
+        // For ν > STDTRI_NEWTON_NU and a = ν / 2, I_w(a, 1/2) ≤ w^a / √(1 - w) puts the beta
+        // root w above 1/8 even for the smallest positive q, so t is finite and Newton can
+        // start at Cornish-Fisher.
         // For smaller ν, stdtri_newton_tail bounds the seed and the inverse sensitivity.
         let t = stdtri_newton(nu, q, None);
         if p < 0.5 { -t } else { t }
@@ -857,6 +858,8 @@ fn stdtri_newton(nu: f64, q: f64, start: Option<f64>) -> f64 {
         return t;
     }
     let pdf0 = LazyCell::new(|| stdtri_density_at_zero(a));
+    // Both are 1 / pdf(0). The tail start shares pdf(0) with `stdtr`, the other starts keep
+    // the beta form they were measured with.
     let c = if nu <= STDTRI_NEWTON_NU && start.is_none() {
         pdf0.hi.recip()
     } else {
