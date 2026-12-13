@@ -5,6 +5,8 @@ use core::f64::consts::{PI, TAU};
 use core::iter::{from_fn, once, successors, zip};
 use core::ops::ControlFlow;
 
+use num_bigint::BigInt;
+
 use super::gamma::{LogGammaCache, gamma_alg_term, gamma_series};
 use super::residue::{self, Residues};
 use super::series::{BoundScratch, pfq_terms_of};
@@ -13,8 +15,9 @@ use super::{
     SeriesReal, add_exp, add_exp_dd, dd_hi_up, first_zero, first_zero_dd, is_normal, is_pole,
     ldexp_i64, ln_dd, positive_from, recip_up, root_dd, skip, sort_descending_dd, sum_dd,
 };
+use crate::ext::fixed;
 use crate::ext::hyp2f1_recur::{exp_rounded_times, sum_exp_in};
-use crate::utils::{EPSILON_SQ, is_nonpos_int, neg_if_odd, neg_one_pow};
+use crate::utils::{EPSILON_SQ, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::Real;
 use crate::xsf::cephes::dd_real::{FRAC_2_PI_DD, LN_SQRT_2PI_DD, frexp_f64};
 use crate::xsf::{cospi, reflection_cos_sin, sinpi};
@@ -49,6 +52,77 @@ pub(super) fn continuation_classes(a: &[f64], b: &[f64], z: f64) -> Option<Estim
             y.is_normal()
                 .then(|| Estimate::new(y, err / m.hi.abs() + f64::EPSILON))
         })
+}
+
+// One 64-bit limb for parameter fractions, six for cancellation in the series.
+const GRID: i32 = 64;
+const SERIES_BITS: i32 = 6 * GRID;
+// At one bit of asymptotic decay per step, allow two more limbs for initial growth.
+const STEPS: i32 = SERIES_BITS + 2 * GRID;
+
+/// Retry DLMF 16.8.8 when cancellation exhausts double-double precision within a singleton.
+#[cold]
+pub(super) fn continuation_fixed(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    // At least one grid unit in 1/z and one bit of asymptotic decay per step (|z| >= 2).
+    // The stricter 3F2 limit is for speed: at z <= -2 it rarely recovers more but makes
+    // `hyp3f2` a quarter slower on log-uniform parameters.
+    let limit = match (a.len(), b.len()) {
+        (3, 2) => -3.0,
+        (4, 3) => -2.0,
+        _ => return None,
+    };
+    (-pow2(SERIES_BITS)..=limit).contains(&z).then_some(())?;
+    // With |x| <= STEPS/2 every 1 + x - y + STEPS is positive.
+    let fits = |&x: &f64| {
+        x.abs() <= f64::from(STEPS / 2) && (x * pow2(GRID)).fract() == 0.0 && !is_nonpos_int(x)
+    };
+    a.iter().chain(b).all(fits).then_some(())?;
+    (0..a.len())
+        .all(|j| singleton(a, j) && !b.contains(&a[j]))
+        .then_some(())?;
+    normal_estimate(add_exp_dd(pfq_alg(a, b, z, Alg::Fixed)?)?)
+}
+
+/// Sum the inverse series in units of 2^-SERIES_BITS, with one truncation per term.
+fn fixed_inverse_series(a: &[f64], b: &[f64], m: usize, z: f64) -> Option<(Dd, f64)> {
+    // Fewer than 32 roundings at half an eps each (four per pair, 1/z and radius updates).
+    const PAD: f64 = 1.0 + 32.0 * f64::EPSILON;
+    // The shifted factors are at most 2 * STEPS + 1 on the 2^-64 grid, hence exact in Dd.
+    let [up, low] = residue::series_params(a, b, m);
+    let mut bound = BoundScratch::new(up.len(), low.len());
+    let (den, num, _) = fixed::pair(z, 1.0);
+    let grid = |x: Dd| (x.hi * pow2(GRID)) as i128 + (x.lo * pow2(GRID)) as i128;
+    let factors: Vec<_> = zip(&up, &low).map(|(&u, &v)| (grid(u), grid(v))).collect();
+    let (mut term, mut sum) = (BigInt::ONE << SERIES_BITS, BigInt::ZERO);
+    let (mut p, mut q) = (BigInt::ZERO, BigInt::ZERO);
+    let (mut radius, mut error) = (0.0, 0.0);
+    for n in 1..=STEPS {
+        sum += &term;
+        error = (error + radius) * PAD;
+        p.clone_from(&num);
+        q.clone_from(&den);
+        let mut ratio = 1.0 / z.abs();
+        let k = i128::from(n - 1) << GRID;
+        for &(u, v) in &factors {
+            p *= u + k;
+            q *= v + k;
+            ratio *= ((u + k) as f64 / (v + k) as f64).abs();
+        }
+        term = term * &p / &q;
+        // Division truncates toward zero by less than one grid unit.
+        radius = (1.0 + radius * ratio) * PAD;
+        // Check at binary64 precision or at the cap. Once the factors are positive and
+        // every later ratio is below one, the alternating tail is bounded by this term.
+        if (term.bits() + u64::from(f64::MANTISSA_DIGITS) <= sum.bits() || n == STEPS)
+            && bound.ratio_bound(&up, &low, recip_up(z), f64::from(n)) < 1.0
+        {
+            let y = fixed::to_f64(&sum, SERIES_BITS)?;
+            let tail = fixed::to_f64(&term, SERIES_BITS)?.abs();
+            let err = (error + radius) * pow2(-SERIES_BITS) + tail + y.abs() * f64::EPSILON;
+            return y.is_normal().then(|| (Dd::new(y), err * PAD));
+        }
+    }
+    None
 }
 
 /// Retry paired residues in the Borel sum (DLMF 16.5.1) or the expansion at negative infinity.
@@ -704,6 +778,8 @@ pub(super) enum Alg {
     DdClasses,
     /// Double-double Gamma products and residues for pairs
     Paired,
+    /// Fixed-point singleton series with double-double Gamma products
+    Fixed,
 }
 
 /// The non-vanishing terms of the algebraic part of the asymptotic expansion of pFq for `p <= q`
@@ -736,7 +812,7 @@ fn pfq_alg_with_cache(
     cache: LogGammaCache<'_>,
 ) -> Option<Vec<Scaled>> {
     let (mode, class_mode) = match mode {
-        Alg::DdClasses | Alg::Paired => (Alg::Dd, mode),
+        Alg::DdClasses | Alg::Paired | Alg::Fixed => (Alg::Dd, mode),
         Alg::Dd => (Alg::Dd, Alg::Value),
         _ => (mode, mode),
     };
@@ -754,7 +830,9 @@ fn pfq_alg_with_cache(
             let den = others.chain(bs.clone().map(|bj| bj - am));
             if !den.clone().any(|g| is_pole(&g)) {
                 let l = -ln_z * am;
-                let (sum, err) = if mode == Alg::Dd {
+                let (sum, err) = if class_mode == Alg::Fixed {
+                    fixed_inverse_series(a, b, m, z)?
+                } else if mode == Alg::Dd {
                     pfq_alg_series_dd(a, b, m, z)
                 } else {
                     let (sum, err) = pfq_alg_series(a, b, m, z, sizes);

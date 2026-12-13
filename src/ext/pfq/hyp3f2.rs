@@ -61,10 +61,12 @@ use crate::xsf::cephes::dd_real::{frexp_f64, two_sum};
 /// - [`hyp1f1`](crate::hyp1f1): Kummer's confluent hypergeometric function, $\hyp 1 1 a b z$
 #[must_use]
 pub fn hyp3f2(a1: f64, a2: f64, a3: f64, b1: f64, b2: f64, z: f64) -> f64 {
-    Estimate::or_nan(
-        estimate(a1, a2, a3, b1, b2, z)
-            .or_else(|| thomae_twice_at_one(&[a1, a2, a3], &[b1, b2], z)),
-    )
+    let (a, b) = ([a1, a2, a3], [b1, b2]);
+    estimate(a1, a2, a3, b1, b2, z)
+        .or_else(|| thomae_twice_at_one(&a, &b, z))
+        .and_then(Estimate::trusted)
+        .or_else(|| super::asymptotic::continuation_fixed(&a, &b, z)?.accurate())
+        .unwrap_or(f64::NAN)
 }
 
 /// `hyp3f2` and an estimate of its relative error
