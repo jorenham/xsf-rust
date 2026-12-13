@@ -311,6 +311,12 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
     })
 }
 
+/// Break the conversion's false dependency on the previous call's return register.
+#[allow(clippy::cast_possible_truncation)]
+fn f32_arg(x: f64) -> f32 {
+    black_box(x as f32)
+}
+
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -379,14 +385,14 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("logit", &[p]) => xsf::logit(p),
         ("log_expit", &[x]) => xsf::log_expit(x),
         // in f32, for the f32 test tables
-        ("expit_f32", &[x]) => xsf::expit(x as f32).into(),
-        ("logit_f32", &[p]) => xsf::logit(p as f32).into(),
-        ("log_expit_f32", &[x]) => xsf::log_expit(x as f32).into(),
-        ("exprel_f32", &[x]) => xsf::exprel(x as f32).into(),
-        ("log1mexp_f32", &[x]) => xsf::log1mexp(x as f32).into(),
-        ("softplus_f32", &[x]) => xsf::softplus(x as f32).into(),
-        ("logaddexp_f32", &[x, y]) => xsf::logaddexp(x as f32, y as f32).into(),
-        ("logaddexp2_f32", &[x, y]) => xsf::logaddexp2(x as f32, y as f32).into(),
+        ("expit_f32", &[x]) => xsf::expit(f32_arg(x)).into(),
+        ("logit_f32", &[p]) => xsf::logit(f32_arg(p)).into(),
+        ("log_expit_f32", &[x]) => xsf::log_expit(f32_arg(x)).into(),
+        ("exprel_f32", &[x]) => xsf::exprel(f32_arg(x)).into(),
+        ("log1mexp_f32", &[x]) => xsf::log1mexp(f32_arg(x)).into(),
+        ("softplus_f32", &[x]) => xsf::softplus(f32_arg(x)).into(),
+        ("logaddexp_f32", &[x, y]) => xsf::logaddexp(f32_arg(x), f32_arg(y)).into(),
+        ("logaddexp2_f32", &[x, y]) => xsf::logaddexp2(f32_arg(x), f32_arg(y)).into(),
         ("exprel", &[x]) => xsf::exprel(x),
         ("log1mexp", &[x]) => xsf::log1mexp(x),
         ("log1pmx", &[x]) => xsf::log1pmx(x),
