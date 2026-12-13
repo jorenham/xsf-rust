@@ -325,6 +325,9 @@ fn test_assoc_legendre_p_large_negative_order_ratio() {
         1e-11,
         &[((5371.0, -3, 0.999_999_694_031_632_8), 2.802_835_013_009_883e-12)],
     );
+    // NaN rather than an inaccurate value; Arb -5.116_654_313_796_771e-14.
+    let p = xsf::assoc_legendre_p(9999.5, -3, -0.9999);
+    assert!(p.is_nan() || (p / -5.116_654_313_796_771e-14 - 1.0).abs() < 1e-11, "{p}");
 }
 
 #[test]
