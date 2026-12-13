@@ -204,7 +204,8 @@ def accuracy(src: Source) -> dict[str, list[Row]]:
     return result
 
 
-def performance(src: Source) -> dict[str, list[Row]]:
+def performance(src: Source, errors: dict[str, list[Row]]) -> dict[str, list[Row]]:
+    peaks = {(r.label, r.domain): r.values[2] for rows in errors.values() for r in rows}
     result: dict[str, list[Row]] = defaultdict(list)
     for _ in src.tables():
         (column,) = src.take(
@@ -221,11 +222,22 @@ def performance(src: Source) -> dict[str, list[Row]]:
         if column:
             pattern += rf" {ns}(‡?) \| (?:— \| —|([⚡❗]?{NUMBER}x) \| ({NUMBER})) \|"
         while True:
+            line = src.number
             name, suffix, spec, domain, inputs, rust, *rest = src.take(pattern)
             time, mark, ratio, radius = rest or ["—", "", "", ""]
             ref = "SciPy/NumPy" if column == "scipy" or mark else "xsf"
-            value = float(ratio.lstrip("⚡❗")[:-1]) if ratio else None
+            value = None
             domain = unescape(domain.replace(r"\|", "|"))
+            if ratio:
+                label = name + suffix + (" (f32)" if spec == "#f32" else "")
+                # bench.py appends the comparison method to the measured domain.
+                key = label, domain.removesuffix("<br>SciPy normal approximation")
+                if key not in peaks:
+                    raise ValueError(f"{src.path}:{line}: no accuracy row for {key}")
+                if (peak := peaks[key]) is None or peak >= BAD:
+                    ratio = "⊘" + ratio
+                else:
+                    value = float(ratio.lstrip("⚡❗")[:-1])
             if time == "—":
                 ref = "—"
             cells = [inputs, rust, ref, time, ratio or "—", radius or "—"]
@@ -290,7 +302,8 @@ def build(output: Path) -> None:
     if not public or public.keys() != scipy.keys():
         raise ValueError(f"{TABLE}:1: rustdoc mismatch: {public.keys() ^ scipy.keys()}")
     acc, perf = Source(ACCURACY), Source(PERFORMANCE)
-    errors, times = accuracy(acc), performance(perf)
+    errors = accuracy(acc)
+    times = performance(perf, errors)
     alias = aliases(Path("src"))
     for src, data in ((acc, errors), (perf, times)):
         link_zeros(data)

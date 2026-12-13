@@ -229,7 +229,7 @@
     </p>
     <p>
       ❗ Error ≥ {{ bad }} or time ≥ {{ slow }}x · ⚡ Time ≤ {{ fast }}x · ∞ (k) counts infinite
-      errors.
+      errors. ⊘ excludes a ratio from the mean when the reference peak is missing or ≥ {{ bad }}.
     </p>
     {% for title, (url, commit, tools) in versions.items() %}
       <small>{{ title }} · xsf <a href="{{ url }}">{{ commit }}</a> · {{ tools }}</small>
