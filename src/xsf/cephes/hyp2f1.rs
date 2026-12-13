@@ -871,10 +871,10 @@ pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
         }
     }
 
-    // Unlike in xsf, sum a terminating series by Horner's rule first, if its rounding bound
-    // shows little cancellation. Degree one and q = c keep their special values. Parameters
-    // and x outside [EPSILON, 1 / EPSILON] keep the existing paths, so that the unit shifts
-    // stay resolved and the term ratios normal.
+    // Unlike in xsf, try Horner's rule first for terminating series with little cancellation.
+    // Degree one and q = c keep their special values. |q|, c or |x| outside
+    // [EPSILON, 1 / EPSILON] keep the existing paths, so that the unit shifts stay resolved and
+    // the term ratios normal.
     if c > 0.0 && x < 1.0 && (a <= -2.0 || b <= -2.0) {
         let (n, q) = polynomial_degree(a, b);
         // Per level, two rounded shifts, four operations in the ratio, a product and a sum.

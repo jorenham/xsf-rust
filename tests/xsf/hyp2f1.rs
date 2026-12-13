@@ -94,7 +94,8 @@ fn test_hyp2f1_huge_upper_near_negative_pole() {
 
 #[test]
 fn test_hyp2f1_f64_horner() {
-    // Arb at the exact f64 inputs. The last two sums cancel too much for Horner's rule.
+    // Arb at the exact f64 inputs. Horner's rule takes the first two. It must reject the
+    // degree-7 sum, which cancels too much, and the exact root.
     xsref::assert_cases(
         both_orders(hyp2f1),
         2e-15,

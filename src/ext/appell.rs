@@ -272,8 +272,7 @@ fn series<const N: usize>(
             return Some((1.0, EPSILON_SQ));
         };
         let (a, c) = (a + n, c + n);
-        if n > 0.0
-            && let Some((degree, q)) = gauss_degree(a, b)
+        if let Some((degree, q)) = gauss_degree(a, b)
             && let Some(p) = gauss_polynomial(degree, q, c, Dd::new(y), (y, 0.0))
         {
             // Weight the polynomial's absolute error in the outer sum.
