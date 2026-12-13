@@ -1023,8 +1023,16 @@ trait Jacobi: sealed::OrthoPolyArg {
         // Unlike in xsf, use the binomial at the negative integer top.
         let d = if is_int_alpha_below_n(n, a) {
             jacobi_int_binom(n, a)
-        } else if negative_c {
+        } else if negative_c
+            || a < -2.0
+                && alpha.lo == 0.0
+                && self
+                    .as_f64()
+                    .is_some_and(|x| lo.abs() < HYP2F1_RECUR_TOL * (1.0 + x))
+                && loses_alpha_offset(n, a)
+        {
             // Unlike in xsf, keep the distance to poles of Gamma(alpha + 1) for complex x.
+            // Also below the real Pfaff region for exact alpha and a resolved distance to x = -1.
             binom_alpha(n, a)
         } else {
             jacobi_binom(n, a)
@@ -1331,8 +1339,10 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             // After an inexact shift, use the fallback without a connection at the rounded point.
             if let Some(x) = z.as_f64() {
                 // Unlike in xsf, keep the low word of 2t - 1 for the recurrence and scaled retry.
+                // Keep that of alpha too, for the binomial near a pole.
+                let alpha = Dd { hi: a, lo: da };
                 return try_jacobi_recurrence(n, a, b, x, lo)
-                    .map_or_else(|| z.jacobi::<false>(n, a.into(), b.into(), lo), Self::from);
+                    .map_or_else(|| z.jacobi::<false>(n, alpha, b.into(), lo), Self::from);
             }
         }
         // Unlike in xsf, bypass eval_jacobi for integer degrees to retain the low word of 2z - 1.
@@ -3737,6 +3747,21 @@ pub fn eval_sh_chebyshev_u<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
 // Generalized Laguerre
 // Laguerre
 //
+
+/// Whether rounding `n + a` in `jacobi_binom` perturbs the distance to a pole of Γ(a + 1)
+/// beyond the relative tolerance of the 2F1. Exclude competing poles of Γ(n + a + 1),
+/// where the two rounding errors can cancel.
+fn loses_alpha_offset(n: f64, a: f64) -> bool {
+    let (top, lo) = two_sum(n, a);
+    let loses_digits = |x: f64| lo.abs() > HYP2F1_RECUR_TOL * (x - x.round()).abs();
+    // Keep B(a + 1, n) in the direct Gamma range, away from overflow of the beta factor.
+    (1.0..MAXGAM).contains(&n)
+        && a > -MAXGAM
+        && n.fract() != 0.0
+        && !is_neg_int(a)
+        && loses_digits(a)
+        && (top > -0.5 || !loses_digits(top))
+}
 
 /// `binom(n + alpha, n)`, for `eval_jacobi`
 ///

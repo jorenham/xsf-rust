@@ -571,6 +571,27 @@ fn test_jacobi_complex_integer_degree_negative_parameters() {
 }
 
 #[test]
+fn test_jacobi_fractional_degree_near_negative_integer_alpha() {
+    // Arb at the exact binary64 inputs, including a pole offset lost entirely in n + alpha.
+    assert_close(
+        [
+            eval_jacobi(20.5, -4.0 + 1e-15, 0.0, 0.0),
+            eval_jacobi(6.1, -54.0 + 4e-12, 0.25, -0.97),
+            eval_sh_jacobi(42.5, -4.0 - 1e-12, 0.625, 0.1),
+            eval_gengegenbauer(42.5, -3.0 - 1e-12, 1.0, 0.1),
+        ],
+        [
+            -0.024_993_592_626_953_616,
+            -0.003_570_617_956_237_847,
+            -0.092_854_057_634_008_46,
+            2.796_816_888_484_225_7e-25,
+        ],
+        5e-14,
+        "fractional degree near a pole of Gamma(alpha + 1)",
+    );
+}
+
+#[test]
 fn test_jacobi_integer_degree_near_negative_integer_alpha() {
     let ulp = 2.0_f64.powi(-50);
     let (n, b, x) = (20, 1.0, 0.9585);
