@@ -17,6 +17,7 @@ const SERIES_RATIO: f64 = 1.345_556_939_983_632_4;
 ///
 /// - For integer order $\nu = n$, $\mathbf{J}_n(x) = J_n(x)$ ([`bessel_j`]).
 /// - NaN inputs return NaN.
+/// - For some large finite orders and arguments, the function returns NaN.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/11.10.E1>.
 ///
@@ -36,7 +37,7 @@ pub fn anger_j(v: f64, x: f64) -> f64 {
         if sv == 0.0 {
             // DLMF 11.10.15 at integer order: J_n(x) matches bessel_j(n, x) exactly.
             bessel_j(v, x)
-        } else if v < 0.0 && in_wedge(-v, x, sv.abs()) {
+        } else if v < 0.0 && in_wedge(-v, x, sv.abs(), || sv.abs()) {
             // DLMF 11.10.1 minus J_m(x) to preserve accuracy near integer orders.
             let m = v.round();
             let d = v - m;
@@ -63,6 +64,7 @@ pub fn anger_j(v: f64, x: f64) -> f64 {
 ///
 /// - For order $\nu = 0$, $\mathbf{E}_0(x) = -H_0(x)$ ([`struve_h`](crate::struve_h)).
 /// - NaN inputs return NaN.
+/// - For some large finite orders and arguments, the function returns NaN.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/11.10.E2>.
 ///
@@ -79,7 +81,7 @@ pub fn weber_e(v: f64, x: f64) -> f64 {
         // DLMF 11.10.12: E_v(-x) = -E_{-v}(x).
         let (v, x, sign) = if x < 0.0 { (-v, -x, -1.0) } else { (v, x, 1.0) };
         let av = v.abs();
-        let val = if in_wedge(av, x, 1.0) {
+        let val = if in_wedge(av, x, 1.0, || if v < 0.0 { cospi(v).abs() } else { 1.0 }) {
             // DLMF 11.10.2 direct integral where Bessel and series both cancel.
             direct_quad(av, x, 1.0, |t| (v * t - x * t.sin()).sin())
         } else if x <= 1.0 || av > SERIES_RATIO * x {
@@ -98,13 +100,17 @@ pub fn weber_e(v: f64, x: f64) -> f64 {
 /// Non-finite inputs: NaN or (inf, inf) -> NaN; one infinite argument -> 0 (Riemann-Lebesgue /
 /// DLMF 11.11.1-2).
 fn nonfinite(v: f64, x: f64) -> f64 {
-    let one_inf = v.is_infinite() != x.is_infinite() && !(v + x).is_nan();
-    if one_inf { 0.0 } else { f64::NAN }
+    if v.is_infinite() != x.is_infinite() && !v.is_nan() && !x.is_nan() {
+        0.0
+    } else {
+        f64::NAN
+    }
 }
 
 /// True in the turning-point wedge where both DLMF 11.10.15/16 and the Maclaurin series cancel
-/// worse than the direct integral's phase-rounding error.
-fn in_wedge(av: f64, x: f64, scale: f64) -> bool {
+/// worse than the direct integral's phase-rounding error; `scale` multiplies the direct integrand
+/// and `peak_scale()` the cancelling `A_{-|v|}` term.
+fn in_wedge(av: f64, x: f64, scale: f64, peak_scale: impl FnOnce() -> f64) -> bool {
     av > x && x > 1.0 && {
         let r = av / x;
         if r > SERIES_RATIO {
@@ -112,7 +118,8 @@ fn in_wedge(av: f64, x: f64, scale: f64) -> bool {
         } else {
             // Balance anger_a's Gaussian peak * exponent rounding against direct_quad's phase walk.
             let (rt, s) = (r * r.acosh(), ((r - 1.0) * (r + 1.0)).sqrt());
-            x * (rt - s) + rt.ln() > 0.5 * (0.25 * PI * PI * PI * s * (r + 1.0)).ln()
+            x * (rt - s) + rt.ln() + (peak_scale() / scale).ln()
+                > 0.5 * (0.25 * PI * PI * PI * s * (r + 1.0)).ln()
         }
     }
 }
@@ -125,7 +132,8 @@ fn direct_quad(av: f64, x: f64, amp: f64, f: impl Fn(f64) -> f64) -> f64 {
         f64::NAN
     } else {
         let n = (0.5 * s).ceil() as usize;
-        let (nf, epsabs) = (n as f64, 2.0 * REL_ROUNDOFF_FLOOR * amp * (PI / n as f64));
+        let nf = n as f64;
+        let epsabs = 2.0 * REL_ROUNDOFF_FLOOR * amp * (PI / nf);
         let piece = |k| quad(&f, PI * (k as f64 / nf), PI * ((k + 1) as f64 / nf), epsabs, 0.0).0;
         FRAC_1_PI * (0..n).map(piece).sum::<f64>()
     }
