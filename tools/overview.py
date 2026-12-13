@@ -34,6 +34,14 @@ COUNT = r"\d{1,3}(?:,\d{3})*"
 MARK = r"[*†‡§‖¶]+"
 NUMBER = r"\d+(?:\.\d*)?(?:e[+-]\d+)?"
 ITEM = r"((?:#\[[^\]]*\]\s*)+)pub fn (\w+)"
+ZERO_FAMILIES = {
+    "fresnel_zeros.0": "fresnel_s_zeros",
+    "fresnel_zeros.1": "fresnel_c_zeros",
+    **{
+        f"{f}_zeros": "kelvin_zeros"
+        for f in ("ber", "bei", "ker", "kei", "berp", "beip", "kerp", "keip")
+    },
+}
 
 
 class Source:
@@ -268,6 +276,14 @@ def versions(src: Source, *names: str) -> tuple[str, str, str]:
     return commit[2], commit[1], " · ".join(parts)
 
 
+def link_zeros(data: dict[str, list[Row]]) -> None:
+    """Share measured rows with wrappers, retaining each family's label."""
+    for label, wrapper in ZERO_FAMILIES.items():
+        for row in data.get(label.partition(".")[0], ()):
+            if row.label == label:
+                data.setdefault(wrapper, []).append(row)
+
+
 def build(output: Path) -> None:
     public = rustdoc(INDEX)
     scipy = functions(TABLE)
@@ -277,6 +293,7 @@ def build(output: Path) -> None:
     errors, times = accuracy(acc), performance(perf)
     alias = aliases(Path("src"))
     for src, data in ((acc, errors), (perf, times)):
+        link_zeros(data)
         for key in data.keys() - public.keys():
             if alias.get(key) in public:
                 data[alias[key]] += data.pop(key)

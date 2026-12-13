@@ -14,7 +14,7 @@ where SciPy has the same function, with the same definition and argument convent
 import warnings
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from functools import partial
+from functools import cache, partial
 from typing import Final
 
 import numpy as np
@@ -131,8 +131,47 @@ def multivariate_cdf(
     return p
 
 
+def roots(
+    rule: Callable[..., tuple[np.ndarray, np.ndarray]],
+    output: int,
+    n: np.ndarray,
+    k: np.ndarray,
+    *params: np.ndarray,
+) -> np.ndarray:
+    """Select one-based node or weight k, computing each rule once per batch."""
+    compute = cache(rule)
+    return np.array(
+        [compute(m, *p)[output][j - 1] for m, j, *p in zip(n, k, *params, strict=True)]
+    )
+
+
+# SciPy's shifted Jacobi takes p, q (our generalized Gegenbauer), not alpha, beta.
+ROOTS: Final = {
+    "jacobi": sp.roots_jacobi,
+    "gengegenbauer": sp.roots_sh_jacobi,
+    "legendre": sp.roots_legendre,
+    "sh_legendre": sp.roots_sh_legendre,
+    "chebyshev_t": sp.roots_chebyt,
+    "chebyshev_u": sp.roots_chebyu,
+    "chebyshev_c": sp.roots_chebyc,
+    "chebyshev_s": sp.roots_chebys,
+    "sh_chebyshev_t": sp.roots_sh_chebyt,
+    "sh_chebyshev_u": sp.roots_sh_chebyu,
+    "gegenbauer": sp.roots_gegenbauer,
+    "genlaguerre": sp.roots_genlaguerre,
+    "laguerre": sp.roots_laguerre,
+    "hermite_h": sp.roots_hermite,
+    "hermite_he": sp.roots_hermitenorm,
+}
+
+
 # by spec name: the SciPy (or NumPy) version, and the key of its footnote
 FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
+    **{
+        f"roots_{name}.{i}": (cols(partial(roots, rule, i), ints=(0, 1)), OWN)
+        for name, rule in ROOTS.items()
+        for i in range(2)
+    },
     "kolmogn1": (cols(lambda n, x: st.kstwo.cdf(x, n), ints=(0,)), OWN),
     "kolmogn1c": (cols(lambda n, x: st.kstwo.sf(x, n), ints=(0,)), OWN),
     "ellip_harm": (cols(sp.ellip_harm, ints=(2, 3)), OWN),

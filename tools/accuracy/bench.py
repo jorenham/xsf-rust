@@ -406,6 +406,8 @@ METHOD: Final = """\
   duration and uses the best of {repeats} separate runs. Every call, including grouped and
   non-ufunc calls, repeats inputs where the probe allows, in batches of up to {batch:,}.
   Input arrays are prepared before timing.
+  For quadrature, SciPy computes each distinct rule once per batch and selects the
+  requested nodes or weights. These batches use the original inputs without tiling.
 - Each timing's relative spread across repeats is the median run time divided by the
   minimum, minus one.
   The typical spread is the median across all timings. The ratio's ± radius covers the range
@@ -871,6 +873,9 @@ def scipy_timing(
         if spec.func in {"multivariate_normal_cdf", "multivariate_t_cdf"}
         else SCIPY_BATCH_POINTS
     )
+    if spec.func.startswith("roots_"):
+        # Tiling would turn every repeated rule into a cache hit.
+        batch_points = min(batch_points, len(xs))
     with np.errstate(all="ignore"), warnings.catch_warnings(action="ignore"):
         try:
             # Time the full call regardless of the requested output.
