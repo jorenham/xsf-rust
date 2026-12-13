@@ -169,6 +169,11 @@ mod sealed {
         /// The real part
         fn re(&self) -> f64;
 
+        /// Assemble independently scaled components.
+        fn from_parts(re: f64, _im: f64) -> Self {
+            Self::from(re)
+        }
+
         /// Multiply by the positive coefficient `1 + a` without rounding the coefficient.
         fn scale_by_one_plus(self, a: f64) -> Self;
 
@@ -314,6 +319,10 @@ mod sealed {
         #[inline]
         fn re(&self) -> f64 {
             self.re
+        }
+
+        fn from_parts(re: f64, im: f64) -> Self {
+            Self::new(re, im)
         }
 
         #[inline]
@@ -2690,17 +2699,24 @@ where
     let Some(t) = t else { return g };
     // Unlike in xsf, retry off the real axis too, checking both components separately.
     let y = z.into().im;
+    // At removable poles p = -j the worst cancellation is of order 1/(p+j)^2 (s = 0), hidden
+    // if the f64 terms round alike. For equal shapes k + a = k + b = s/2 cancels both divisors.
+    let eq = shapes[0] == shapes[1];
+    let j = -p.round();
+    if y != 0.0 && !eq && (1.0..n).contains(&j) && HYP2F1_ETHRESH * (p + j).powi(2) <= EPSILON_SQ {
+        return g;
+    }
     let (u, ui, eu) = gengegenbauer_monic::<f64>(n, p, q, t, y);
     let (v, vi, ev) = gengegenbauer_monic::<Dd>(n, p, q, t, y);
     if y != 0.0 {
         // For equal shapes one component vanishes by parity at Re z = 1/2 (DLMF Table 18.6.1).
-        let sym = t == 0.5 && shapes[0] == shapes[1];
+        let sym = t == 0.5 && eq;
         let agrees = |a, b| agrees_with_dd(ldexp_f64(a, eu - ev), b) || sym && a == 0.0 && b == 0.0;
         if !(agrees(u, v.hi) && agrees(ui, vi.hi)) {
             return g;
         }
-        let e = frexp_f64(y).1;
-        return ((z - t).ldexp(-e) * vi.hi).ldexp(ev + e) + v.ldexp_rounded(ev);
+        let (m, e) = frexp_f64(y);
+        return Z::from_parts(v.ldexp_rounded(ev), (vi * m).ldexp_rounded(ev + e));
     }
     // The error of `v` is about `EPSILON |u - v|`, as in `eval_jacobi_l_real`. To replace a
     // finite `g`, it must stay below `EPSILON |v|`.
@@ -2718,7 +2734,8 @@ where
 }
 
 /// G_n^{(p,q)}(t + iy) for an integer `n >= 1` by the monic form of the Jacobi recurrence
-/// (DLMF 18.9.2), in `T`, as a value and a binary exponent
+/// (DLMF 18.9.2), in `T`, as `(Re G, Im G / y, e)` with both components scaled by `2^-e`.
+/// The second component is unused when `y == 0`.
 fn gengegenbauer_monic<T: Real>(n: f64, p: f64, q: f64, t: f64, y: f64) -> (T, T, i32) {
     let [one, two, p, q, t] = [1.0, 2.0, p, q, t].map(T::from_f64);
     let (a, b) = (p - q, q - one);

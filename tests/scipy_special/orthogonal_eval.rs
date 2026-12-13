@@ -718,6 +718,7 @@ fn test_sh_jacobi_integer_degree_negative_alpha() {
 
 #[test]
 fn test_gengegenbauer_complex_overflow() {
+    let eps = f64::EPSILON;
     // Arb at the binary64 inputs. The Jacobi polynomial, the binomial, or both overflow.
     xsref::assert_cases(
         |(n, p, q, z)| {
@@ -740,9 +741,18 @@ fn test_gengegenbauer_complex_overflow() {
                 [5.938_298_545_002_745_5e40, 1.331_564_763_571_401e-280],
             ),
             ((521.0, 1.0, 1.0, c64(0.5, 1.0)), [0.0, 9_175_699_463_560.758]),
+            ((520.0, -1.0 + 2.0 * eps, eps, c64(0.5, 1.0)), [9_148_133_525_708.682, 0.0]),
         ],
     );
-    assert_nan(|z| eval_gengegenbauer(2.0, 1.0, 1.0, z), &[c64(f64::NAN, 1.0)]);
+    assert_nan(|z| eval_gengegenbauer(1.0, 1.0, 1.0, z), &[c64(f64::NAN, 1.0)]);
+    // Near p = -1 even Dd loses the cancellation, so the retry must not return a wrong value.
+    let y = eval_gengegenbauer(520.0, -1.0 + eps, 1.0, c64(1.75, 0.02));
+    let arb = c64(-3.819_011_873_623_784_5e40, 1.349_493_620_134_931_5e40);
+    assert!(y.is_nan() || (y - arb).norm() < 1e-14 * arb.norm(), "{y}");
+    // Arb rounds just below overflow. Dropping the low word before multiplying by y overflows.
+    let q = 1.250_000_000_021_077_1;
+    let z = c64(0.5, 3.889_367_251_184_694_4);
+    assert_eq!(eval_gengegenbauer(521.0, 2.0 * q - 1.0, q, z), c64(0.0, f64::MAX));
 }
 
 #[test]
