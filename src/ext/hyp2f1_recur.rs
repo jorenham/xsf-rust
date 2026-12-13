@@ -37,6 +37,9 @@
 //!
 //! 4. For `x < -1`, first try the 1/x transformation (DLMF 15.8.2), as `w` is near 1 for large
 //!    `|x|`, where the series take about `|p| |x|` terms.
+//!    - If the Pfaff series has positive terms and `w <= |1/x|`, while the nonterminating
+//!      reciprocal series is expected to cancel too much, the 4 combinations come first instead,
+//!      and the 1/x transformation follows only if their error bounds exceed `HYP2F1_RECUR_TOL`.
 //!    - Its two `F(..; 1/x)` are computed as above, with `w = 1 / (1 - x)`.
 //!    - If `b - a` is not an integer and `a` or `c - b` is a non-positive integer, the term of `b`
 //!      is 0 (at a pole of its Gamma factors), which leaves that of `a`: for `a = -n`, the
@@ -1727,7 +1730,8 @@ fn hyp2f1_recur_dd(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd) -> Option<Scaled> {
     // the 1/x transformation (step 4), or the 1/t transformation (step 5)
     let try_recip = || recip_of_x(a, b, c, x, ln_1mx, false);
     // For x < -1 or x >= 0.9, first try that, as its series are much shorter if w is near 1.
-    let recip_first = !(-1.0..HYP2F1_RECUR_NEAR1).contains(&x);
+    let recip_first =
+        !(-1.0..HYP2F1_RECUR_NEAR1).contains(&x) && !pfaff_before_recip(a, b, c, x, w);
     let recip = recip_first.then(try_recip).flatten();
     if err_of(recip) <= HYP2F1_ETHRESH {
         return recip;
@@ -1739,6 +1743,21 @@ fn hyp2f1_recur_dd(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd) -> Option<Scaled> {
     } else {
         best
     }
+}
+
+/// Whether, at `x < -1`, the Pfaff series (positive terms, `w <= |1/x|`) should come before the
+/// 1/x transformation, because its nonterminating `b` series would cancel too much
+fn pfaff_before_recip(a: Dd, b: Dd, c: Dd, x: f64, w: Dd) -> bool {
+    let positive_pfaff = x < -1.0 && w.hi <= -1.0 / x && c.hi > 0.0 && b.hi < 0.0 && a.hi > 1.0;
+    if !positive_pfaff {
+        return false;
+    }
+    // The reciprocal b series starts like (-r)^k/k!, suggesting exp(2r) cancellation.
+    let r = -b.hi * (a.hi - c.hi) / ((a.hi - b.hi - 1.0) * (1.0 - x));
+    let cancels = 2.0 * r > (HYP2F1_ETHRESH / MACHEP).ln();
+    // Keep reciprocal priority when its other form terminates, or would if `a` lost its low word.
+    let terminates = a.hi.fract() == 0.0 || (c - b).is_integer();
+    cancels && !terminates
 }
 
 /// `(r, e + k)` with `exp(l) = 2^k exp(r)` and `|r| <= ln(2) / 2`
