@@ -318,6 +318,8 @@ fn test_hyp3f2_continuation() {
             (([2.5, 0.25, 1.125], [1.5, 4.25], -3.0), 0.822_861_429_867_887_1),
             // the factors of each coefficient underflow or overflow, unlike their product
             (([80.25, 120.5, 160.75], [150.125, 140.5], -1000.0), 1.689_865_300_058_061_6e-236),
+            // Cancellation within the inverse series (Arb).
+            (([59.6, 34.7, 47.2], [0.375, -74.5], -3.97), -1_223_532_510_192_620.0),
         ],
     );
     // integer a_i - a_j, where it is a limit; Arb references, as the sum of the residues of the
@@ -2506,6 +2508,9 @@ fn test_hyppfq_continuation() {
                 (&[0.5, 1.25, 2.75, 3.375, 0.125, 1.0625], &[3.25, 4.75, 1.75, 2.5, 0.375], -7.5),
                 0.888_755_695_438_054,
             ),
+            // Cancellation within the inverse series (Arb).
+            ((&[-0.00628, 20.5, 21.4], &[5.81, -67.3], -6.0), 0.996_629_464_547_377_8),
+            ((&[1.36, 83.9, -0.121, 82.5], &[-30.1, -53.1, 0.741], -9.9), 0.085_813_921_782_724_35),
             // Euler reexpansion at z = -1 (#3528, #3529), r_hyppfq and Arb references.
             ((&[8.219, 8.2, 8.834], &[-6.442, -6.885], -1.0), 435_581_576.744_077),
             (
@@ -2603,6 +2608,10 @@ fn test_hyppfq_continuation() {
     xsref::assert_cases(hyppfq_at, 1e-13, &[((&a[..], &b[..], -1.0), -32.128_086_374_212_98)]);
     // At the Euler work limit, the geometric tail ratio is still above one.
     assert_eq!(hyppfq([1.0; 3], [-10.5; 2], -100.0), None);
+    // At the inverse series work limit the terms are still growing or the prefix overflows.
+    let (a, b) = ([200.0, 200.1, 200.2], [-190.5, -190.2]);
+    assert_eq!(hyppfq(a, b, -3.0), None);
+    assert_eq!(hyppfq(a, b, -5.0), None);
 }
 
 #[test]
