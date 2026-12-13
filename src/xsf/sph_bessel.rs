@@ -900,6 +900,11 @@ fn sph_bessel_i_f64(n: i64, x: f64) -> f64 {
         sph_bessel_tiny(n, x, 1.0)
     } else {
         let (v, c) = (half(n), (FRAC_PI_2 / x).sqrt());
+        // Unlike in xsf, skip I for clear overflow. Only test the Debye term early away from
+        // cancellation: v η = x - integral_0^v asinh(s/x) ds >= x - v^2/(2x) (DLMF 10.41.7).
+        if x * (x - MAXLOG) > 0.5 * v * v && sph_bessel_i_ln_lead(v, x) > MAXLOG + 1.0 {
+            return f64::INFINITY;
+        }
         let out = c * crate::bessel_i(v, x);
         // Unlike in xsf, use ln(I_(n+1/2)(x)) where AMOS overflows before i_n(x) does.
         // The leading Debye term skips the true overflow of i_n(x).
