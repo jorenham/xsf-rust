@@ -179,3 +179,4 @@ def test_render() -> None:
     assert "<td>x &lt; 1<br>y</td>" in page
     assert "<td><b>1</b></td><td><b>2</b></td>" in page
     assert '<td data-sort="" data-label="Time ratio"></td>' in page
+    assert '<tbody id="f">' in page

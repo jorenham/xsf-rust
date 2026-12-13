@@ -254,7 +254,7 @@
       </thead>
       {% for name, summary in public %}
         {% set acc, perf = errors[name], times[name] %}
-        <tbody>
+        <tbody id="{{ name }}">
           <tr>
             <td data-sort="{{ name }}">
               {% if acc or perf %}
@@ -297,12 +297,27 @@
       const toggle = cells[0].querySelector("button")
       if (toggle) {
         toggle.onclick = () => {
-          const details = body.rows[1]
-          details.hidden = !details.hidden
-          toggle.setAttribute("aria-expanded", !details.hidden)
+          const open = body.rows[1].hidden
+          expand(body, open)
+          const hash = "#" + body.id
+          if (open) history.replaceState(null, "", hash)
+          else if (location.hash === hash) history.replaceState(null, "", location.pathname)
         }
       }
     }
+    function expand(body, open) {
+      body.rows[1].hidden = !open
+      body.rows[0].cells[0].querySelector("button").setAttribute("aria-expanded", open)
+    }
+    function openHash() {
+      const body = document.getElementById(decodeURIComponent(location.hash.slice(1)))
+      if (body?.tagName === "TBODY" && body.rows[1]) {
+        expand(body, true)
+        body.scrollIntoView()
+      }
+    }
+    openHash()
+    addEventListener("hashchange", openHash)
     filter.oninput = () => {
       const query = filter.value.trim().toLowerCase()
       let visible = 0
