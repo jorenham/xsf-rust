@@ -123,7 +123,6 @@ def multivariate_cdf(
     ar1: bool = False,
 ) -> np.ndarray:
     """Centered normal or Student t vectors on the equicorrelated and AR(1) box domains."""
-    rng = np.random.default_rng(0)
     p = np.empty(len(n))
     for i, (d, x, r) in enumerate(zip(n, h, rho, strict=True)):
         lower = None
@@ -139,10 +138,10 @@ def multivariate_cdf(
             np.fill_diagonal(cov, 1.0)
             upper = np.full(d, x)
         if df is None:
-            p[i] = st.multivariate_normal.cdf(upper, cov=cov, rng=rng)
+            p[i] = st.multivariate_normal.cdf(upper, cov=cov, rng=0)
         else:
             p[i] = st.multivariate_t.cdf(
-                upper, shape=cov, df=df[i], lower_limit=lower, random_state=rng
+                upper, shape=cov, df=df[i], lower_limit=lower, random_state=0
             )
     return p
 

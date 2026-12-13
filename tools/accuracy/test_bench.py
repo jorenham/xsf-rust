@@ -63,6 +63,15 @@ def test_scipy_comparators() -> None:
             assert timed == accuracy.has(job, "scipy"), (spec.name, i)
 
 
+def test_kendalltau_normal() -> None:
+    # Only the last domain (n >= 1000) is compared with SciPy's normal approximation.
+    for name in ("kendalltau", "kendalltauc"):
+        spec = specs.BY_NAME[name]
+        normal = scipy_funcs.FUNCS[f"{name}#normal"][0]
+        calls = [bench.scipy_call(spec, dom) for dom in spec.domains]
+        assert [call is normal for call in calls] == [False] * (len(calls) - 1) + [True]
+
+
 def test_zeta_complex() -> None:
     values = scipy_funcs.evaluate("zeta#c", [(2, 1, 1), (2, 0, 3)])
     assert values == [sp.zeta(2 + 1j), sp.zeta(2, 3)]
