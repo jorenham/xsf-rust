@@ -505,13 +505,13 @@ const MAX_RECURRENCE_DEGREE: f64 = 1e5;
 /// times `EPSILON` that keeps `hyp2f1` at three inputs the recurrence amplifies by 2e4 to 2e6.
 const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 
-/// `G_n = 2F1(-n, n + lam; c; (1 - x) / 2)` by forward recurrence in `n` from `n - floor(n)`, or
+/// `G_n = 2F1(-n, n + lam; c; (1 - x) / 2)` by forward recurrence in `n` from `n - m`, or
 /// `None` if that isn't estimated to be more accurate than `series` (`G_n` itself), which
 /// `continued` may give by another method, with an estimated error.
 ///
 /// - With `alpha = c - 1` and `beta = lam - c`, this is the Jacobi recurrence (DLMF 18.9.2) of
 ///   `binom(n + alpha, n) G_n`, also for non-integer `n` (as a contiguous relation of 2F1).
-/// - It needs `alpha, beta > -1` (positive denominators), `n > 2` (at least one step), and
+/// - It needs positive denominators, `m >= 2` (at least one step), and
 ///   `n < MAX_RECURRENCE_DEGREE` (to bound its cost).
 /// - For real `-1 < x < 1`, where `G_n` oscillates, it is always tried, first from seeds with an
 ///   error estimate `e < |G_n|` (see `jacobi_segment_recurrence`). It replaces `series` if that
@@ -522,7 +522,8 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 ///   `HYP2F1_ETHRESH / EPSILON`, and if `x != -1`. There, `alpha, beta > -1` is checked as
 ///   `c, lam + 1 - c > -4 EPSILON`, which keeps the digits of a small `beta + 1` and admits the
 ///   rounding of `c` and `lam`, and `alpha, beta` a few ulps below -1 (the recurrence is
-///   continuous in `alpha` and `beta`).
+///   continuous in `alpha` and `beta`). For complex arguments and negative nonintegral `c`,
+///   shorten the recurrence from `m = floor(n)` to keep its denominators positive.
 /// - Otherwise, the recurrence replaces `series` if that isn't finite, or if they differ by
 ///   more than `min(estimate, tol * growth)`, where `tol * growth` estimates the effect of relative
 ///   errors `tol` in the two starting values.
@@ -533,8 +534,8 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 ///   difference above `2 B` keeps `series`, where `B = error + |value - series|` estimates the
 ///   error of `series`: if `B` bounds it, the recurrence is off by more than `B`.
 /// - `tol` is `HYP2F1_ETHRESH`. Off `-1 < x < 1`, it is `max(HYP2F1_ETHRESH, seed_error)` plus
-///   `floor(n) EPSILON` for the rounding in the steps. The seed error is relative, twice the
-///   relative residual at `G_{n - floor(n) + 2}` for seeds from `hyp2f1`, which can lose accuracy
+///   `m EPSILON` for the rounding in the steps. The seed error is relative, twice the
+///   relative residual at `G_{n - m + 2}` for seeds from `hyp2f1`, which can lose accuracy
 ///   for nearly degenerate parameters. `tol` is 1 if the seed error exceeds `2 SQRT_EPSILON`, or if
 ///   the recurrence is unstable (`growth * SQRT_EPSILON > |G_n|`, an amplification beyond
 ///   `1 / SQRT_EPSILON`).
@@ -561,13 +562,23 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     let segment_x = x.as_f64().filter(|x| x.abs() < 1.0);
     let segment = segment_x.is_some();
     let ln_tol = (HYP2F1_ETHRESH / f64::EPSILON).ln();
+    let slack = 4.0 * f64::EPSILON;
+    // Unlike in xsf, for complex x and negative nonintegral c, start at v = n - m with
+    // v + c, v + lam >= 0 so the denominators in jacobi_pqr are positive from v + 2 on.
+    let shifted = c <= -slack && !is_neg_int(c) && x.as_f64().is_none();
+    let m = if shifted {
+        (n + c.min(lam)).floor()
+    } else {
+        n.floor()
+    };
     let eligible = if segment {
         c > 0.0 && beta > -1.0
     } else {
-        let slack = 4.0 * f64::EPSILON;
         // at `x = -1`, `hyp2f1` uses Gauss's sum (DLMF 15.4.20)
-        let valid = c > -slack && lam + 1.0 - c > -slack && (x + 1.0).norm() > 0.0;
-        valid && (series_loss(x, n) > ln_tol || series().is_none_or(|y| !y.is_finite()))
+        let valid = shifted && m >= 2.0 || c > -slack && lam + 1.0 - c > -slack;
+        valid
+            && (x + 1.0).norm() > 0.0
+            && (series_loss(x, n) > ln_tol || series().is_none_or(|y| !y.is_finite()))
     };
     if !eligible {
         return None;
@@ -597,7 +608,6 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     // `lam` is passed separately, so that `c - a - b` is the same as in the caller's 2F1
     let g = |v: f64| hyp2f1_shifted(-v, v + lam, c, x, w);
     // `n - j` is exact for integer `0 <= j <= n`
-    let m = n.floor();
     let v = n - m;
     // Unlike in xsf, try a shared series for the two complex seeds.
     let (g0, g1, seed_error) = if let Some(seeds) = jacobi_complex_seeds(w, v, lam, c) {
@@ -637,6 +647,11 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     let rec_norm = rec.norm();
     let stable = growth * SQRT_EPSILON <= rec_norm;
     let trusted = stable && seed_error <= 2.0 * SQRT_EPSILON;
+    // Unlike in xsf, reject an unstable recurrence or inconsistent seeds after shifting.
+    // At large negative c the seeds themselves can lose all precision.
+    if shifted && !trusted {
+        return None;
+    }
     let tol = if trusted {
         seed_error.max(HYP2F1_ETHRESH) + if segment { 0.0 } else { m * f64::EPSILON }
     } else {
@@ -935,10 +950,18 @@ trait Jacobi: sealed::OrthoPolyArg {
         if let Some((p, _)) = connect(n, a) {
             return Self::from(p);
         }
-        // Unlike in xsf (scipy/xsf#457), if `|alpha + 1| < HYP2F1_EPS` (where the real `hyp2f1`
-        // loses precision), α is shifted up by a relation that follows from DLMF 18.5.7 term by
-        // term.
-        if (a + 1.0).abs() < HYP2F1_EPS && EXACT_N_MINUS_1.contains(&n) {
+        let negative_c =
+            a < -1.0 && n > -a && !is_neg_int(a) && n.fract() != 0.0 && self.as_f64().is_none();
+        // Unlike in xsf (scipy/xsf#457), shift alpha up (DLMF 18.5.7 term by term) near -1
+        // and where the left endpoint factor |(1 + z)/2|^(-beta) can amplify seed errors
+        // beyond the tolerance (DLMF 15.8.4).
+        let shift = negative_c
+            && a > -2.0
+            && n > 2.0
+            && z.im != 0.0
+            && b > 0.0
+            && -b * (0.5 * (z + 1.0).norm()).ln() > (HYP2F1_ETHRESH / f64::EPSILON).ln();
+        if ((a + 1.0).abs() < HYP2F1_EPS || shift) && EXACT_N_MINUS_1.contains(&n) {
             let c = a + 1.0;
             let d = n + c;
             let child = |n, a| match connect(n, a) {
@@ -948,13 +971,16 @@ trait Jacobi: sealed::OrthoPolyArg {
             let (p, p_connected) = child(n, c);
             let (q, q_connected) = child(n - 1.0, c + 1.0);
             let (x, e) = (self - 1.0, 0.5 * (n + b));
-            return if p_connected || q_connected {
+            let y = if p_connected || q_connected {
                 // Scale before multiplying a near-overflow connected child.
                 p * (c / d) + q * (x * (e / d))
             } else {
                 // Multiply by q first, so a huge complex x cannot make 0 * inf.
                 (p * c + q * x * e) / d
             };
+            if !shift || y.is_finite() {
+                return y;
+            }
         }
         // Unlike in xsf, for an integer α = -l with 2 <= l <= n, where the binomial vanishes at a
         // pole of the 2F1, use the factorization of `eval_jacobi_l_real`:
@@ -995,6 +1021,9 @@ trait Jacobi: sealed::OrthoPolyArg {
         // Unlike in xsf, use the binomial at the negative integer top.
         let d = if is_int_alpha_below_n(n, a) {
             jacobi_int_binom(n, a)
+        } else if negative_c {
+            // Unlike in xsf, keep the distance to poles of Gamma(alpha + 1) for complex x.
+            binom_alpha(n, a)
         } else {
             jacobi_binom(n, a)
         };
@@ -1145,8 +1174,9 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         {
             return Self::from(y);
         }
-        // Unlike in xsf, try a lower-parameter Pfaff recurrence for -2 < α < -1.
-        let x = self.as_f64().filter(|x| {
+        // Unlike in xsf, try a lower-parameter Pfaff recurrence for -2 < α < -1, also for
+        // complex arguments on the real axis.
+        let x = self.as_real().filter(|x| {
             -2.0 < a
                 && a < -1.0
                 && b > -1.0
@@ -2825,7 +2855,7 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     }
     let y = gegenbauer_from_hyp2f1(n, alpha, z);
     // Unlike in xsf, recur in the degree for complex z and alpha < -1/2, where c = alpha + 1/2 < 0
-    // makes the Jacobi recurrence of `hyp2f1_sh` generally unavailable and the 2F1 can cancel.
+    // can make the 2F1 cancel even after trying the Jacobi recurrence of `hyp2f1_sh`.
     gegenbauer_degree_recurrence(n, alpha, z, &y).unwrap_or(y)
 }
 

@@ -3287,6 +3287,30 @@ fn test_eval_jacobi_alpha_m1() {
 }
 
 #[test]
+fn test_eval_jacobi_complex_alpha_lt_minus_one() {
+    // Arb at the binary64 inputs.
+    xsref::assert_cases(
+        |(n, a, b, z)| eval_jacobi(n, a, b, z),
+        1e-13,
+        &[
+            ((40.5, -1.5, 0.25, c64(-0.5, 0.0)), c64(-0.032_478_187_562_859_57, 0.0)),
+            (
+                (45.5, -1.5, 1.25, c64(-0.25, 0.25)),
+                c64(-8_547.812_858_245_035, 3_170.608_022_530_809),
+            ),
+            (
+                (45.5, -1.5, 8.25, c64(-0.75, 0.01)),
+                c64(804.137_626_704_058_1, 255.821_830_714_871_45),
+            ),
+            (
+                (40.5, -3.25, -1.25, c64(-0.5, 0.1)),
+                c64(-1.295_413_592_808_135, -0.731_412_217_367_126_1),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_eval_jacobi_alpha_lt_minus_one_int_n_plus_beta() {
     // for a non-integer degree with an integer `n + beta`, alpha < -1 and 0 < beta < 1, these were
     // -2.77e8, -3.43e-3, 1.25e6 and 59.7 (Arb, Wolfram)

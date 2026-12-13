@@ -17,8 +17,8 @@ so compare ratios.
   at the displayed precision.
 - **—** indicates an unavailable timing or ratio.
 
-Of 1,455 domains, 952 compared against xsf and 152 against SciPy/NumPy.
-Intervals at or above 2x: 69, at or below 0.5x: 160.
+Of 1,456 domains, 953 compared against xsf and 152 against SciPy/NumPy.
+Intervals at or above 2x: 70, at or below 0.5x: 160.
 
 ## Airy functions
 
@@ -1145,6 +1145,7 @@ Intervals at or above 2x: 69, at or below 0.5x: 160.
 | `eval_jacobi` | n ∈ {1, …, 50}<br>α ∈ [−0.9, 5]<br>β ∈ [−1.999, −1.001]<br>x ∈ [−1, 1] | 128 | 567 | **296** | 1.92x | 0.01 |
 | `eval_jacobi#c` | n ∈ {0, …, 50}<br>α, β ∈ [−1, 10]<br>Re z, Im z ∈ [−1, 1] | 128 | **333** | 576 | 0.578x | 0.003 |
 | `eval_jacobi#c` | n ∈ [0, 50]<br>α, β ∈ [−1, 10]<br>Re z, Im z ∈ [−1, 1] | 128 | 11,400 | **1,810** | ❗6.28x | 0.03 |
+| `eval_jacobi#c` | n ∈ [1, 50]<br>α ∈ [−1.999, −1.001]<br>β ∈ [−0.9, 5]<br>Re z, Im z ∈ [−1, 1] | 128 | 9,320 | **1,750** | ❗5.32x | 0.03 |
 | `eval_jacobi#batch` | n ∈ {3, …, 50}<br>α, β ∈ [−0.5, 2]<br>x ∈ ([−1, 1] ∪ {−1, 1, 1.25})ᴸ<br>L ∈ {3, 4, 5, 128} (array / slice) | 128 | 5,440 | — | — | — |
 | `eval_sh_jacobi` | n ∈ {0, …, 50}<br>α, β ∈ [−1, 10]<br>x ∈ [0, 1] | 128 | 304 | — | — | — |
 | `eval_sh_jacobi` | n ∈ [0, 50]<br>α, β ∈ [−1, 10]<br>x ∈ [0, 1] | 128 | 4,050 | — | — | — |
