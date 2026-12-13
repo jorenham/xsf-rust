@@ -32,68 +32,155 @@
     <style>
     :root {
       color-scheme: light dark;
+      --bg: light-dark(#fff, #0f1117);
+      --fg: light-dark(#1f2328, #e6edf3);
+      --muted: light-dark(#59636e, #8b949e);
+      --line: light-dark(#e3e7eb, #262c36);
+      --soft: light-dark(#f6f8fa, #161b22);
+      --accent: light-dark(#0969da, #58a6ff);
     }
     body {
       max-width: 90rem;
       margin: auto;
-      padding: 1rem;
-      font: 1rem/1.5 system-ui, sans-serif;
+      padding: 1.5rem 1rem 4rem;
+      background: var(--bg);
+      color: var(--fg);
+      font: 0.95rem/1.5 system-ui, sans-serif;
+    }
+    a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem 1.25rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid var(--line);
+    }
+    nav strong {
+      margin-right: auto;
+    }
+    h1 {
+      margin: 1.5rem 0 0.5rem;
+      font-size: 1.75rem;
+      letter-spacing: -0.02em;
+    }
+    p {
+      max-width: 75ch;
+      color: var(--muted);
     }
     small {
       display: block;
+      color: var(--muted);
     }
     input {
-      width: min(24rem, 100%);
-      padding: 0.5rem;
+      width: min(28rem, 100%);
+      padding: 0.5rem 0.75rem;
+      border: 1px solid var(--line);
+      border-radius: 0.5rem;
+      background: var(--soft);
+      color: inherit;
       font: inherit;
     }
-    .scroll {
-      overflow: auto;
-      margin-top: 1rem;
-      max-height: 85vh;
+    output {
+      margin-left: 0.75rem;
+      color: var(--muted);
     }
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.9rem;
       font-variant-numeric: tabular-nums;
     }
     #overview > thead {
       position: sticky;
       top: 0;
-      background: Canvas;
       z-index: 1;
+      background: var(--bg);
+    }
+    #overview > tbody {
+      border-top: 1px solid var(--line);
+    }
+    #overview > tbody:hover {
+      background: var(--soft);
     }
     td, th {
-      padding: 0.5rem;
-      border-bottom: 1px solid GrayText;
+      padding: 0.5rem 0.75rem;
       text-align: left;
+      vertical-align: top;
     }
     td:nth-child(n+3), th:nth-child(n+3) {
       text-align: right;
       white-space: nowrap;
     }
+    td:first-child > a {
+      font: 600 0.9rem ui-monospace, monospace;
+    }
+    td:first-child > a:first-child {
+      margin-left: 1.5rem;
+    }
     td small {
       min-width: 16rem;
     }
     button {
-      cursor: pointer;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
       font: inherit;
+      cursor: pointer;
+    }
+    th button {
+      color: var(--muted);
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    th button:hover, [aria-sort] button {
+      color: var(--fg);
     }
     th button::after {
       content: " ↕";
+      opacity: 0.4;
     }
     [aria-sort="ascending"] button::after {
       content: " ↑";
+      opacity: 1;
     }
     [aria-sort="descending"] button::after {
       content: " ↓";
+      opacity: 1;
+    }
+    [aria-expanded] {
+      width: 1.5rem;
+      color: var(--muted);
+      text-align: left;
     }
     [aria-expanded]::after {
       content: "▸";
     }
     [aria-expanded="true"]::after {
       content: "▾";
+    }
+    td[colspan] {
+      padding: 0 0.75rem 1rem 2.25rem;
+    }
+    td[colspan] table {
+      display: block;
+      overflow-x: auto;
+      margin-top: 0.75rem;
+      font-size: 0.8rem;
+    }
+    caption {
+      padding-bottom: 0.25rem;
+      font-weight: 600;
+      text-align: left;
+    }
+    td[colspan] td, td[colspan] th {
+      padding: 0.25rem 0.75rem;
+      border-bottom: 1px solid var(--line);
     }
     @media (max-width: 64rem) {
       #overview, #overview > *, #overview > tbody > tr, #overview > tbody > tr > td {
@@ -155,49 +242,47 @@
       >
       <output aria-live="polite">{{ public|length }} functions</output>
     </p>
-    <div class="scroll" tabindex="0">
-      <table id="overview" aria-label="Functions">
-        <thead>
+    <table id="overview" aria-label="Functions">
+      <thead>
+        <tr>
+          <th aria-sort="ascending"><button>Function</button></th>
+          <th><button>SciPy</button></th>
+          {% for label in labels %}
+            <th><button>{{ label }}</button></th>
+          {% endfor %}
+        </tr>
+      </thead>
+      {% for name, summary in public %}
+        {% set acc, perf = errors[name], times[name] %}
+        <tbody>
           <tr>
-            <th aria-sort="ascending"><button>Function</button></th>
-            <th><button>SciPy</button></th>
-            {% for label in labels %}
-              <th><button>{{ label }}</button></th>
+            <td data-sort="{{ name }}">
+              {% if acc or perf %}
+                <button aria-expanded="false" aria-label="Domains for {{ name }}"></button>
+              {% endif %}
+              <a href="{{ docs }}/fn.{{ name }}.html">{{ name }}</a>
+              <small>{{ summary }}</small>
+            </td>
+            <td>
+              {% for url, label in scipy[name] %}
+                <a href="{{ url }}">{{ label }}</a>{% if not loop.last %},{% endif %}
+              {% endfor %}
+            </td>
+            {% for value, text in metrics(acc, perf) %}
+              <td data-sort="{{ value }}" data-label="{{ labels[loop.index0] }}">{{ text }}</td>
             {% endfor %}
           </tr>
-        </thead>
-        {% for name, summary in public %}
-          {% set acc, perf = errors[name], times[name] %}
-          <tbody>
-            <tr>
-              <td data-sort="{{ name }}">
-                {% if acc or perf %}
-                  <button aria-expanded="false" aria-label="Domains for {{ name }}"></button>
-                {% endif %}
-                <a href="{{ docs }}/fn.{{ name }}.html">{{ name }}</a>
-                <small>{{ summary }}</small>
+          {% if acc or perf %}
+            <tr hidden>
+              <td colspan="7">
+                {{ details("Accuracy", accuracy, acc) }}
+                {{ details("Time per call", timing, perf) }}
               </td>
-              <td>
-                {% for url, label in scipy[name] %}
-                  <a href="{{ url }}">{{ label }}</a>{% if not loop.last %},{% endif %}
-                {% endfor %}
-              </td>
-              {% for value, text in metrics(acc, perf) %}
-                <td data-sort="{{ value }}" data-label="{{ labels[loop.index0] }}">{{ text }}</td>
-              {% endfor %}
             </tr>
-            {% if acc or perf %}
-              <tr hidden>
-                <td colspan="7">
-                  {{ details("Accuracy", accuracy, acc) }}
-                  {{ details("Time per call", timing, perf) }}
-                </td>
-              </tr>
-            {% endif %}
-          </tbody>
-        {% endfor %}
-      </table>
-    </div>
+          {% endif %}
+        </tbody>
+      {% endfor %}
+    </table>
     <script>
     const table = document.querySelector("#overview")
     const rows = Array.from(table.tBodies)
