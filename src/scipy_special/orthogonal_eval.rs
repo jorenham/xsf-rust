@@ -2728,7 +2728,7 @@ where
     };
     let u = ldexp_f64(u, eu - ev);
     if (u - v.hi).abs() * f64::EPSILON < tolerance * u.abs().min(v.hi.abs()) {
-        Z::from(v.ldexp_rounded(ev))
+        Z::from_parts(v.ldexp_rounded(ev), 0.0)
     } else {
         g
     }
