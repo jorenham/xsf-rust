@@ -1,7 +1,5 @@
-use core::mem;
-
 use num_bigint::BigUint;
-use num_traits::{NumRef, Unsigned};
+use num_traits::{CheckedAdd, CheckedMul, Unsigned};
 
 pub trait Stirling2Output: crate::sealed::Sealed {
     fn stirling2(n: u32, k: u32) -> Self;
@@ -87,7 +85,7 @@ pub fn stirling2<T: Stirling2Output>(n: u32, k: u32) -> T {
 }
 
 #[inline]
-fn stirling2_exact<T: Unsigned + NumRef + Clone + TryFrom<u128>>(
+fn stirling2_exact<T: Unsigned + CheckedAdd + CheckedMul + Clone + TryFrom<u128>>(
     n: u32,
     k: u32,
     two_blocks: impl FnOnce(u32) -> T,
@@ -106,12 +104,17 @@ fn stirling2_exact<T: Unsigned + NumRef + Clone + TryFrom<u128>>(
             .unwrap();
     }
 
+    let deficit = (n - k) as usize;
     let k = k as usize;
     let mut n_row = vec![T::one(); k];
     for i in 2..n as usize {
-        for j in (1..i.min(k)).rev() {
+        // S(i + 1, j + 1) can contribute to S(n, k) only if i - j <= n - k.
+        for j in (i.saturating_sub(deficit).max(1)..i.min(k)).rev() {
             let factor = T::try_from((j + 1) as u128).ok().unwrap();
-            n_row[j] = factor * mem::replace(&mut n_row[j], T::zero()) + &n_row[j - 1];
+            n_row[j] = factor
+                .checked_mul(&n_row[j])
+                .and_then(|product| product.checked_add(&n_row[j - 1]))
+                .expect("stirling2 overflow");
         }
     }
     n_row.pop().unwrap()
