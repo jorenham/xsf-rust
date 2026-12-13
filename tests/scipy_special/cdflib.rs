@@ -421,10 +421,14 @@ fn test_chndtri_chndtridf_chndtrinc() {
         ],
     );
     // Arb inverse at the largest probability below one.
+    // At x = 250 the Poisson sum extends beyond the cached conditional tails.
     xsref::assert_cases(
         chndtrinc,
         1e-13,
-        &[((75.0, 2.0, 1.0_f64.next_down()), 0.049_267_522_833_252_3)],
+        &[
+            ((75.0, 2.0, 1.0_f64.next_down()), 0.049_267_522_833_252_3),
+            ((250.0, 2.0, 1.0_f64.next_down()), 57.109_419_346_673_58),
+        ],
     );
     let df = 2.0_f64.powi(89);
     assert!(xsf::chndtrinc(df + 2.0_f64.powi(47), df, 0.999_968_328_758_166_7).is_finite());
