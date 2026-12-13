@@ -1084,6 +1084,23 @@ trait Jacobi: sealed::OrthoPolyArg {
             return Self::from(y);
         }
         let p = g * d;
+        // Unlike in xsf, check cancellation by the coefficient recurrence of DLMF 18.5.8.
+        // Leave nonfinite real-axis values to the scaled retries, including gengegenbauer_point.
+        let check = self.as_f64().is_none() && (z.im != 0.0 || p.is_finite());
+        if check
+            && !is_classical(a, b)
+            && int_degree(n, 0.0, 0.0).is_some()
+            && let Some((r, i)) = jacobi_coefficient::<f64>(n, a, b, [z.re, lo, z.im])
+            && !((p - r - (self - z.re) * i).norm() <= HYP2F1_ETHRESH * r.abs())
+            && let Some((u, v)) = jacobi_coefficient::<Dd>(n, a, b, [z.re, lo, z.im])
+            && agrees_with_dd(r, u)
+            && (z.im == 0.0 || agrees_with_dd(i, v))
+            && let y = (self - z.re) * v + u
+            && y.is_finite()
+            && !((p - y).norm() <= HYP2F1_ETHRESH * y.norm())
+        {
+            return y;
+        }
         // Unlike in xsf, retry a non-finite result by reflection (DLMF Table 18.6.1) when c = α + 1
         // is near a pole, unless c = β + 1 is too.
         if !p.is_finite()
@@ -1306,10 +1323,10 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
                     .map_or_else(|| z.jacobi::<false>(n, a, b, lo), Self::from);
             }
         }
-        if CHECKED && !on_cut {
+        if CHECKED && !on_cut && n.fract() != 0.0 {
             z.eval_jacobi(n, a, b)
         } else {
-            z.jacobi::<true>(n, a, b, 0.0)
+            z.jacobi::<true>(n, a, b, lo)
         }
     }
 
@@ -1964,22 +1981,32 @@ fn jacobi_recurrence_region(n: f64, a: f64, b: f64, x: f64) -> bool {
 
 /// The coefficient of t^n in (1 + u t)^(n + a) (1 + v t)^(n + b) (DLMF 18.5.8), if normal.
 /// Differentiate the product and clear both linear denominators to advance its coefficients.
-fn jacobi_coefficient<T: Real>(n: f64, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
+/// For complex arguments carry the imaginary part divided by y, even for subnormal y.
+fn jacobi_coefficient<T: Real>(n: f64, a: f64, b: f64, [x, lo, y]: [f64; 3]) -> Option<(f64, f64)> {
     let [one, half, a, b, x, lo] = [1.0, 0.5, a, b, x, lo].map(T::from_f64);
     let (u, v) = ((x + one + lo) * half, (x - one + lo) * half);
     let (mut prev, mut next, mut exponent) = (T::from_f64(0.0), one, 0);
+    let (mut prev_im, mut im) = (prev, prev);
+    let dy = if y == 0.0 { T::from_f64(0.0) } else { half };
+    let yy = T::from_f64(y) * T::from_f64(y);
     for i in 0..n as u32 {
         let k = f64::from(i);
         let m = T::from_f64(n - k);
         let p = (m + a) * u + (m + b) * v;
-        let q = (T::from_f64(2.0 * n + 1.0 - k) + a + b) * u * v;
-        (prev, next) = (next, (p * next + q * prev) / T::from_f64(k + 1.0));
-        let e = frexp_f64(next.to_f64()).1;
+        let t = T::from_f64(2.0 * n + 1.0 - k) + a + b;
+        let q = t * u * v - t * yy * half * half;
+        let (pi, qi) = ((m + a + m + b) * dy, t * (x + lo) * dy);
+        let d = T::from_f64(k + 1.0);
+        let re = (p * next + q * prev - yy * (pi * im + qi * prev_im)) / d;
+        let ni = (p * im + q * prev_im + pi * next + qi * prev) / d;
+        let e = frexp_f64(re.to_f64().abs().max(ni.to_f64().abs())).1;
         let scale = T::from_f64(ldexp_f64(1.0, -e));
-        (prev, next, exponent) = (prev * scale, next * scale, exponent + e);
+        (prev, next, exponent) = (next * scale, re * scale, exponent + e);
+        (prev_im, im) = (im * scale, ni * scale);
     }
     let y = ldexp_f64(next.to_f64(), exponent);
-    y.is_normal().then_some(y)
+    let im = ldexp_f64(im.to_f64(), exponent);
+    y.is_normal().then_some((y, im))
 }
 
 /// Recover a normal value at `x + lo` from the scaled product of DLMF 18.5.7 or its binomial sum.
@@ -1999,8 +2026,8 @@ fn jacobi_scaled_retry(
         // Unlike in xsf, retry a nonfinite factor or recurrence zero by coefficient recurrence.
         // In exact arithmetic, for k <= 2n + a + b + 1, p <= 0 and q >= 0 so the alternating
         // coefficients add in phase.
-        let p = jacobi_coefficient::<f64>(n, a, b, x, lo)?;
-        let v = jacobi_coefficient::<Dd>(n, a, b, x, lo)?;
+        let (p, _) = jacobi_coefficient::<f64>(n, a, b, [x, lo, 0.0])?;
+        let (v, _) = jacobi_coefficient::<Dd>(n, a, b, [x, lo, 0.0])?;
         ((p - v).abs() < HYP2F1_ETHRESH * v.abs()).then_some(v)
     } else {
         None
@@ -2861,12 +2888,22 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
 /// `C_n^(alpha)(z)` for complex `z`, `alpha < -1/2` and non-integer `2 alpha`, by the
 /// degree recurrence (DLMF 18.9.1) from the first `k0` on the `n - j` ladder with
 /// `k0 + 2 alpha > 1`, when the 2F1 cancels and the recurrence is well conditioned.
+/// For integer degrees with `n - 1 <= -alpha`, start at zero instead.
 fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
     n: f64,
     alpha: f64,
     z: Z,
     series: &Z,
 ) -> Option<Z> {
+    // Unlike in xsf, before k + alpha changes sign the zeros are imaginary (DLMF 18.9.1
+    // at i x). Each linear factor amplifies relative errors by at most |z| / |Re z|.
+    let low = alpha <= 1.0 - n && alpha.fract() < 0.0 && z.as_real().is_none();
+    let stable = low && n * (f64::EPSILON / HYP2F1_ETHRESH) * z.into().l1_norm() < z.re().abs();
+    if stable && int_degree(n, 0.0, 0.0).is_some() {
+        let p = gegenbauer_three_term(n as i64, alpha, z);
+        let close = (p - *series).norm() <= HYP2F1_ETHRESH * p.norm();
+        return (p.is_finite() && !close).then_some(p);
+    }
     let alpha2 = 2.0 * alpha;
     let steps = (n + alpha2 - 1.0).ceil() - 1.0;
     let eligible = z.as_f64().is_none()

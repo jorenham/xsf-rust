@@ -543,6 +543,34 @@ fn test_jacobi_real_polynomial_negative_alpha() {
 }
 
 #[test]
+fn test_jacobi_complex_integer_degree_negative_parameters() {
+    // Arb at the exact binary64 inputs (#3980). Check the small components separately.
+    let p = eval_jacobi(83.0, -765.7, -122.9, c64(-0.809, -0.0));
+    let q = eval_sh_jacobi(79.0, -39.99, 2.0, c64(0.68, 0.01));
+    let s = eval_sh_jacobi(15.0, 0.0, -1.0 - 1e-14, c64(1e-14, 1e-15));
+    let c = eval_gegenbauer(63.0, -88.1, c64(-0.064, -4e-7));
+    let near_zero = eval_gegenbauer(2.0, -1.2, c64(0.0, 2.5_f64.sqrt()));
+    assert_close_atol(
+        [p.re, p.im, q.re, q.im, s.re, s.im, c.re, c.im, near_zero.re, near_zero.im],
+        [
+            -667_416_034_393_165.0,
+            0.0,
+            6.580_801_897_974_128e-11,
+            -2.111_498_264_390_604_2e-11,
+            1.506_661_338_146_037_8e-13,
+            1.499_999_999_996_590_5e-14,
+            7.546_701_177_694_913e25,
+            2.404_179_568_046_55e21,
+            1.216_554_858_565_853e-16,
+            0.0,
+        ],
+        1e-14,
+        0.0,
+        "Jacobi and Gegenbauer with negative parameters",
+    );
+}
+
+#[test]
 fn test_jacobi_integer_degree_near_negative_integer_alpha() {
     let ulp = 2.0_f64.powi(-50);
     let (n, b, x) = (20, 1.0, 0.9585);
