@@ -911,11 +911,49 @@ fn jacobi_cut(n: f64, a: f64, b: f64) -> Option<f64> {
     }
 }
 
+/// Does rounding n + a lose the offset from a pole of Γ(a + 1) beyond the 2F1 tolerance?
+#[inline]
+fn loses_alpha_offset(n: f64, a: Dd, b: Dd, x: Option<f64>, lo: f64, monic: bool) -> bool {
+    // Require an exact alpha and a resolved complement 2t = 1 + x + lo.
+    if !(a.hi < -2.0 && a.lo == 0.0 && x.is_some_and(|x| lo.abs() < HYP2F1_RECUR_TOL * (1.0 + x))) {
+        return false;
+    }
+    // Keep B(a + 1, n) in the direct Gamma range.
+    if !((1.0..MAXGAM).contains(&n) && a.hi > -MAXGAM && n.fract() != 0.0 && !is_neg_int(a.hi)) {
+        return false;
+    }
+    let (top, err) = two_sum(n, a.hi);
+    let (sum, rem) = two_sum(top, b.hi);
+    let (upper, tail) = two_sum(sum, 1.0);
+    let upper_err = err + rem + b.lo + tail;
+    let c = a.hi + 1.0;
+    let (c_minus_upper, low) = two_sum(c, -upper);
+    // Competing poles of Γ(n + a + 1) and Γ(2n + p) can cancel the rounding error.
+    // The upper parameter sum + 1 must also resolve its distance to termination.
+    // The first upper -n is exact and c + n is covered by the top check.
+    // Pfaff can retain the low word of c - upper, while Euler and connection formulas can drop it.
+    let loses = |x: f64, e: f64| x < 0.5 && e.abs() > HYP2F1_RECUR_TOL * (x - x.round()).abs();
+    loses(c, err)
+        && !loses(top + 1.0, err)
+        && !loses(upper, upper_err)
+        && !loses(c_minus_upper, upper_err.abs().max((low - upper_err).abs()))
+        && (!monic || {
+            let p = (a + b + 1.0).hi;
+            let u = 2.0 * n + p - 1.0;
+            !loses(u + 1.0, (Dd::new(2.0 * n) + p - 1.0 - u).hi)
+        })
+}
+
 trait Jacobi: sealed::OrthoPolyArg {
     /// Corresponds to `xsf::detail::eval_jacobi`. The scaled retry uses the argument residual `lo`.
     /// The coefficient retry also uses the low words of both shapes.
     #[inline]
     fn jacobi<const CONNECT: bool>(self, n: f64, alpha: Dd, beta: Dd, lo: f64) -> Self {
+        self.eval::<CONNECT>(n, alpha, beta, lo, false)
+    }
+
+    #[inline]
+    fn eval<const CONNECT: bool>(self, n: f64, alpha: Dd, beta: Dd, lo: f64, monic: bool) -> Self {
         let (a, b) = (alpha.hi, beta.hi);
         let z = self.into();
         let endpoint = z.im == 0.0 && is_jacobi_endpoint(z.re) && a.is_finite() && b.is_finite();
@@ -1032,8 +1070,9 @@ trait Jacobi: sealed::OrthoPolyArg {
         // Unlike in xsf, use the binomial at the negative integer top.
         let d = if is_int_alpha_below_n(n, a) {
             jacobi_int_binom(n, a)
-        } else if negative_c {
+        } else if negative_c || loses_alpha_offset(n, alpha, beta, self.as_f64(), lo, monic) {
             // Unlike in xsf, keep the distance to poles of Gamma(alpha + 1) for complex x.
+            // Also do so below the real Pfaff region when rounding n + alpha loses it.
             binom_alpha(n, a)
         } else {
             jacobi_binom(n, a)
@@ -1281,6 +1320,10 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     #[inline]
     fn shifted_jacobi<const CHECKED: bool>(self, n: f64, shapes: [(f64, f64); 2]) -> Self {
         let [(a, da), (b, db)] = shapes;
+        let alpha = Dd { hi: a, lo: da };
+        let beta = Dd { hi: b, lo: db };
+        // Only generalized Gegenbauer checks the cut itself and divides by a normalization.
+        let monic = !CHECKED;
         // Unlike in xsf, check the Jacobi cut before shifting the argument.
         let on_cut = CHECKED && self.on_cut(n, 0.0);
         if on_cut && let Some(y) = jacobi_cut(n, a, b) {
@@ -1341,14 +1384,14 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             if let Some(x) = z.as_f64() {
                 // Unlike in xsf, keep the low word of 2t - 1 for the recurrence and scaled retry.
                 return try_jacobi_recurrence(n, a, b, x, lo)
-                    .map_or_else(|| z.jacobi::<false>(n, a.into(), b.into(), lo), Self::from);
+                    .map_or_else(|| z.eval::<false>(n, alpha, beta, lo, monic), Self::from);
             }
         }
         // Unlike in xsf, bypass eval_jacobi for integer degrees to retain the low word of 2z - 1.
         if CHECKED && !on_cut && n.fract() != 0.0 {
             z.eval_jacobi(n, a, b)
         } else {
-            z.jacobi::<true>(n, Dd { hi: a, lo: da }, Dd { hi: b, lo: db }, lo)
+            z.eval::<true>(n, alpha, beta, lo, monic)
         }
     }
 

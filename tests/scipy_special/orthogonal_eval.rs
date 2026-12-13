@@ -571,6 +571,55 @@ fn test_jacobi_complex_integer_degree_negative_parameters() {
 }
 
 #[test]
+fn test_jacobi_fractional_degree_near_negative_integer_alpha() {
+    // Arb at the exact binary64 inputs, including a pole offset lost entirely in n + alpha.
+    assert_close(
+        [
+            eval_jacobi(20.5, -4.0 + 1e-15, 0.0, 0.0),
+            eval_jacobi(6.1, -54.0 + 4e-12, 0.25, -0.97),
+            eval_sh_jacobi(42.5, -4.0 - 1e-12, 0.625, 0.1),
+            eval_gengegenbauer(42.5, -3.0 - 1e-12, 1.0, 0.1),
+            // Both alpha and n + alpha lose a pole offset. Keep the endpoint retry.
+            eval_jacobi(1.0_f64.next_up(), (-4.0_f64).next_up(), 0.25, 1.0),
+            // The normalization also loses a pole offset in 2n + p - 1.
+            eval_gengegenbauer(1.500_000_000_000_000_4, -13.999_999_999_999_998, 1.0, 0.875),
+        ],
+        [
+            -0.024_993_592_626_953_616,
+            -0.003_570_617_956_237_847,
+            -0.092_854_057_634_008_46,
+            2.796_816_888_484_225_7e-25,
+            -2.0,
+            -4.651_374_844_385_547e-29,
+        ],
+        5e-14,
+        "fractional degree near a pole of Gamma(alpha + 1)",
+    );
+
+    // Rounding the second upper parameter to zero would give 1.18e-18 instead of 1.75e-187.
+    let a = -2.999_999_999_999_999;
+    assert!(eval_jacobi(12.5, a, -10.5, (-1.0_f64).next_up()).abs() < 1e-100);
+    // One step lower in beta the parameter doubles, making the correction worse than zero.
+    assert_eq!(eval_jacobi(12.5, a, (-10.5_f64).next_down(), 2.0), 0.0);
+    // Rounding the upper parameter to one perturbs c - upper away from its exact value -3.
+    assert!(eval_jacobi(12.5, a, -9.5, (-1.0_f64).next_up()).abs() < 1e-100);
+    // Here c - upper rounds back to -9, but Pfaff retains the spurious offset (Arb -1.72e-55).
+    assert_eq!(eval_jacobi(12.5, a, -3.5, (-1.0_f64).next_up()), 0.0);
+}
+
+#[test]
+fn test_gengegenbauer_inexact_alpha_near_pole() {
+    // Both p - q and 2t - 1 round. Check the existing path for inexact alpha against its
+    // previous result, since the pole correction assumes an exact shape.
+    assert_close(
+        eval_gengegenbauer(42.5, -3.0 - 1e-12, 1.000_000_000_000_000_2, 0.1),
+        2.801_784_591_660_860_4e-25,
+        5e-14,
+        "inexact p - q",
+    );
+}
+
+#[test]
 fn test_jacobi_integer_degree_near_negative_integer_alpha() {
     let ulp = 2.0_f64.powi(-50);
     let (n, b, x) = (20, 1.0, 0.9585);
