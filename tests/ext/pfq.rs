@@ -2963,6 +2963,28 @@ fn test_hyppfq_euler_tail() {
 }
 
 #[test]
+fn test_hyppfq_euler_correction() {
+    // Arb at the binary64 inputs. The tail contracts but exceeds tolerance at the exact prefix.
+    xsref::assert_cases(
+        hyppfq_at,
+        1e-13,
+        &[
+            ((&[14.5, 13.3, 36.3], &[-14.6, 21.5], -8.0), -4.550_893_616_445_482e-9),
+            ((&[197.5, 4.673, 0.624], &[-0.01, -34.15], -2.48), 3.059_576_109_111_260_3),
+            (
+                (&[0.0221, -0.276, 0.00503, 99.2], &[-35.4, -8.94, -0.00515], -2.23),
+                1.353_713_621_507_119_3,
+            ),
+            ((&[12.4, 13.4, 51.5, 0.7], &[-2.92, -0.0988, 0.00257], -3.41), 1.366_385_155_161_353),
+            (
+                (&[-0.0502, -0.115, 61.4, 0.00466], &[1e-310, -34.8, -8.23], -3.47),
+                3.418_941_905_639_661_5e306,
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyppfq_disk_fixed() {
     // Arb at the exact binary64 inputs. The largest term exceeds the sum by up to 6e90.
     xsref::assert_cases(
