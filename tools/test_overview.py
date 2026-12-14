@@ -93,10 +93,10 @@ def test_rustdoc(tmp_path: Path) -> None:
 def test_accuracy(tmp_path: Path) -> None:
     (row,) = o.accuracy(o.Source(fixture(tmp_path, ACCURACY)))["f"]
     assert row.values == [1e-16, 1e-13, 2e-12]
-    mean, _, failures, _, clean, _ = o.metrics([row], [])
-    assert mean[1:] == ("1.0e-16", True, "")
-    assert failures[1:] == ("3∞", False, "")
-    assert clean == ("0.0", "", True, "")
+    summary = o.metrics([row], [])
+    assert summary["Rust gmean"][1:] == ("1.0e-16", True, "")
+    assert summary["Rust failures"].text == "3∞"
+    assert summary["Ref failures"] == ("0.0", "", True, "")
     assert row.label == "f[0]"
     assert row.domain == "x < 1<br>y"
     assert list(row.formatted())[1:3] == [
@@ -115,16 +115,15 @@ def test_failure_counts(tmp_path: Path) -> None:
     assert row.values == [1e-16, 1e-13, 2e-12]
     assert list(row.formatted())[4] == ("2.0e-12\n7,000↓", True, "")
     other = row._replace(domain="x ≥ 1", infinite=(5000, 0), misses=(4, 3))
-    _, _, rust, _, ref, _ = o.metrics([row, other], [])
-    assert rust[1:] == ("5,003∞\n6↓", False, "")
-    assert ref[1:] == ("\n7,003↓", True, "")
+    summary = o.metrics([row, other], [])
+    assert summary["Rust failures"][1:] == ("5,003∞\n6↓", False, "")
+    assert summary["Ref failures"][1:] == ("\n7,003↓", True, "")
 
 
 def test_failure_sort() -> None:
     def key(k: int, n: int) -> float:
         row = o.Row("", "", [], [0, 0, 0], misses=(n, 0), infinite=(k, 0))
-        _, _, failures, *_ = o.metrics([row], [])
-        return float(failures[0])
+        return float(o.metrics([row], [])["Rust failures"].key)
 
     assert key(0, 0) < key(0, 10**6) < key(1, 0) < key(1, 1) < key(2, 0)
 
@@ -154,9 +153,9 @@ def test_performance(tmp_path: Path) -> None:
     assert o.aggregate(timing["f"], 0) == pytest.approx(0.2)
     assert o.aggregate(timing["f"], 1) == pytest.approx((23 * 20 * 20) ** (1 / 3))
     assert o.aggregate(timing["g"], 0) is None
-    metrics = list(o.metrics([], timing["g"]))
-    assert metrics[1][1] == "11.0 ns"
-    assert metrics[2] == metrics[5] == o.MISSING
+    summary = o.metrics([], timing["g"])
+    assert summary["Rust time"].text == "11.0 ns"
+    assert summary["Rust failures"] == summary["Time ratio"] == o.MISSING
 
 
 @pytest.mark.parametrize(
@@ -169,7 +168,7 @@ def test_excluded_ratio(tmp_path: Path, peak: float | None) -> None:
         o.Row("f.1 (f32)", "x", [], [0, 0, peak]),
     ]
     times = o.performance(o.Source(fixture(tmp_path, text)), {"f": errors})["f"]
-    assert list(o.metrics(errors, times))[-1][1:] == ("0.0100×", False, "fast")
+    assert o.metrics(errors, times)["Time ratio"][1:] == ("0.0100×", False, "fast")
     assert [row.cells[4] for row in times] == [
         "⚡0.0100x",
         "∅❗4.00x",
@@ -189,21 +188,24 @@ def test_metrics() -> None:
         o.Row("", "", [], [4, 0, None], ref="xsf"),
         o.Row("", "", [], [1, 3, None], ref="xsf"),
     ]
-    summary = list(o.metrics(rows, []))
-    assert [text for _, text, _, _ in summary] == ["2.0e+00", "", "", "0", "", ""]
-    assert [bold for _, _, bold, _ in summary] == [False] * 3 + [True, False, False]
+    summary = o.metrics(rows, [])
+    assert [cell.text for cell in summary.values()] == ["2.0e+00", "", "", "0", "", ""]
+    assert [column for column, cell in summary.items() if cell.bold] == ["Ref gmean"]
     tie = [o.Row("", "", [], [1.001e-16, 1.002e-16, None], ref="xsf")]
-    assert [bold for _, _, bold, _ in o.metrics(tie, [])][::3] == [False, False]
+    assert not any(cell.bold for cell in o.metrics(tie, []).values())
     # The domain without a reference raises the Rust gmean and failures, but the bold
     # compares only the first domain.
     partial = [
         o.Row("", "", [], [1e-16, 2e-16, None], infinite=(0, 1), ref="xsf"),
         o.Row("", "", [], [1e-10, None, None], infinite=(2, 0)),
     ]
-    bolds = [bold for _, _, bold, _ in o.metrics(partial, [])]
-    assert bolds == [True, False, True, False, False, False]
-    uncompared = list(o.metrics([o.Row("", "", [], [4, None, None])], []))
-    assert uncompared[3:] == [o.MISSING] * 3
+    summary = o.metrics(partial, [])
+    assert [column for column, cell in summary.items() if cell.bold] == [
+        "Rust gmean",
+        "Rust failures",
+    ]
+    uncompared = o.metrics([o.Row("", "", [], [4, None, None])], [])
+    assert list(uncompared.values())[3:] == [o.MISSING] * 3
 
 
 @pytest.mark.parametrize(
@@ -212,19 +214,19 @@ def test_metrics() -> None:
 def test_marks(ratio: float, mark: str) -> None:
     row = o.Row("", "", [], [o.BAD, None, math.inf], infinite=(0, 5), ref="xsf")
     time = o.Row("", "", [], [ratio, 1])
-    mean, rust, _, _, infinite, speed = o.metrics([row], [time])
-    assert mean[2:] == (False, "bad")
-    assert infinite[1:] == ("5∞", False, "")
-    assert rust[2] == (ratio < 1)
-    assert speed[3] == mark
+    summary = o.metrics([row], [time])
+    assert summary["Rust gmean"][2:] == (False, "bad")
+    assert summary["Ref failures"][1:] == ("5∞", False, "")
+    assert summary["Rust time"].bold == (ratio < 1)
+    assert summary["Time ratio"].mark == mark
 
 
 def test_rust_time_bold_at_displayed_ratio() -> None:
     # 0.999 and 1.001 average to just below 1 but display as 1×.
     times = [o.Row("", "", [], [ratio, 1], ref="xsf") for ratio in (0.999, 1.001)]
-    _, rust, *_, speed = o.metrics([], times)
-    assert speed[1] == "1.00×"
-    assert not rust[2]
+    summary = o.metrics([], times)
+    assert summary["Time ratio"].text == "1.00×"
+    assert not summary["Rust time"].bold
 
 
 @pytest.mark.parametrize(

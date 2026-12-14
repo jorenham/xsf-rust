@@ -33,7 +33,6 @@ SLOW = 2
 FAST = 1 / SLOW
 MARKS = {"❗": "bad", "⚡": "fast"}
 UNITS = ("ns", "µs", "ms", "s")
-MISSING = ("", "", False, "")
 NAME = r"(\w+)((?:\[\d+\]|\.\d+)?)"
 COUNT = r"\d{1,3}(?:,\d{3})*"
 MARK = r"[*†‡§‖¶]+"
@@ -156,6 +155,18 @@ class Row(NamedTuple):
             mark = next((m for m in MARKS if m in text), "")
             text = text.replace(mark, "").replace("∅", "∅\N{NO-BREAK SPACE}")
             yield text, bold, MARKS.get(mark, "")
+
+
+class Cell(NamedTuple):
+    """A summary cell: sort key, text, boldness and mark class."""
+
+    key: str = ""
+    text: str = ""
+    bold: bool = False
+    mark: str = ""
+
+
+MISSING = Cell()
 
 
 def symbol_last(match: re.Match[str]) -> str:
@@ -329,59 +340,64 @@ def aggregate(rows: list[Row], index: int) -> float | None:
     return 0 if 0 in values else statistics.geometric_mean(values)
 
 
-def metrics(
-    errors: list[Row], times: list[Row]
-) -> Iterator[tuple[str, str, bool, str]]:
-    """Sort key, text, boldness and mark class of each summary column."""
-    compared = any(r.ref != "—" for r in errors + times)
-    means = [aggregate(errors, side) for side in range(2)]
-    # Bold the smaller gmean over the domains where both sides have one, unless both are equal
-    # at the displayed precision.
+def metrics(errors: list[Row], times: list[Row]) -> dict[str, Cell]:
+    """The summary cells of a function by column."""
+    # Bold compares the sides on the domains both cover.
     shared = [r for r in errors if None not in r.values[:2]]
-    paired = [m for side in range(2) if (m := aggregate(shared, side)) is not None]
-    contested = len({scientific(m) for m in paired}) == len(means)
+    paired = [aggregate(shared, side) for side in range(2)]
+
+    def gmean(side: int) -> Cell:
+        if (value := aggregate(errors, side)) is None:
+            return MISSING
+        # Bold the smaller, unless both are equal at the displayed precision.
+        ours, theirs = paired[side], paired[1 - side]
+        better = (
+            ours is not None
+            and theirs is not None
+            and scientific(ours) != scientific(theirs)
+            and ours < theirs
+        )
+        return Cell(
+            str(value), scientific(value), better, "bad" if value >= BAD else ""
+        )
 
     def tally(rows: list[Row], side: int) -> tuple[int, int]:
         return sum(r.infinite[side] for r in rows), sum(r.misses[side] for r in rows)
 
     counts = [tally(errors, side) for side in range(2)]
-    # Sort by k, then n: n / (n + 1) < 1 increases with n.
-    keys = [k + n / (n + 1) for k, n in counts]
-    # Bold the fewer failures over the domains with a reference.
     referenced = [r for r in errors if r.ref != "—"]
     covered = [tally(referenced, side) for side in range(2)]
-    ns, ratio = aggregate(times, 1), aggregate(times, 0)
-    shown = None if ratio is None else fixed(ratio)
-    for side, value in enumerate(means):
-        if side and not compared:
-            yield from [MISSING] * 3
-            break
-        if value is None:
-            yield MISSING
-        else:
-            bold = contested and paired[side] == min(paired)
-            yield str(value), scientific(value), bold, "bad" if value >= BAD else ""
 
-        if not side:
-            # Bold the faster time, like the bold ns in the performance report.
-            faster = shown is not None and float(shown) < 1
-            yield MISSING if ns is None else (str(ns), duration(ns), faster, "")
-
+    def failures(side: int) -> Cell:
+        if not errors:
+            return MISSING
         k, n = counts[side]
         infinite = f"{k:,}∞" if k else ""
         misses = f"{n:,}↓" if n else ""
         # Keep ↓ on the second line wherever a side shows ∞.
         text = f"{infinite}\n{misses}".rstrip() if any(k for k, _ in counts) else misses
-        fewer = compared and covered[side] < covered[1 - side]
-        yield (str(keys[side]), text, fewer, "") if errors else MISSING
+        # Sort by k, then n: n / (n + 1) < 1 increases with n.
+        return Cell(str(k + n / (n + 1)), text, covered[side] < covered[1 - side])
 
-        if not side:
-            continue
-        if ratio is None:
-            yield MISSING
-        else:
-            mark = "bad" if ratio >= SLOW else "fast" if ratio <= FAST else ""
-            yield str(ratio), f"{shown}×", False, mark
+    ns, ratio = aggregate(times, 1), aggregate(times, 0)
+    shown = None if ratio is None else fixed(ratio)
+    # Bold the faster time, like the bold ns in the performance report.
+    faster = shown is not None and float(shown) < 1
+    time = MISSING if ns is None else Cell(str(ns), duration(ns), faster)
+    rust = {"Rust gmean": gmean(0), "Rust time": time, "Rust failures": failures(0)}
+    if all(r.ref == "—" for r in errors + times):
+        return rust | dict.fromkeys(
+            ["Ref gmean", "Ref failures", "Time ratio"], MISSING
+        )
+    speed = MISSING
+    if ratio is not None:
+        mark = "bad" if ratio >= SLOW else "fast" if ratio <= FAST else ""
+        speed = Cell(str(ratio), f"{shown}×", mark=mark)
+    return rust | {
+        "Ref gmean": gmean(1),
+        "Ref failures": failures(1),
+        "Time ratio": speed,
+    }
 
 
 def versions(src: Source, *names: str) -> tuple[str, str, str]:

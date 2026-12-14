@@ -48,9 +48,6 @@
     ("Time ratio", "Geometric mean of the time ratio across domains"),
   ]
 %}
-{%
-  set labels = ["Rust gmean", "Rust time", "Rust failures", "Ref gmean", "Ref failures", "Time ratio"]
-%}
 <!DOCTYPE html>
 <html lang="en">
   <head>
@@ -370,9 +367,8 @@
                 <a href="{{ docs }}/fn.{{ name }}.html">{{ name }}</a>
                 <small>{{ summary }}</small>
               </td>
-              {% set split = labels.index("Ref gmean") %}
-              {% for value, text, bold, mark in metrics(acc, perf) %}
-                {% if loop.index0 == split %}
+              {% for column, (key, text, bold, mark) in metrics(acc, perf).items() %}
+                {% if column == "Ref gmean" %}
                   <td class="text" data-label="Reference">
                     {% for url, label in references[name] %}
                       {% if url %}
@@ -384,12 +380,12 @@
                     {% endfor %}
                   </td>
                 {% endif %}
-                <td data-sort="{{ value }}" {{- marked(mark) }}>{{ bolded(text, bold) }}</td>
+                <td data-sort="{{ key }}" {{- marked(mark) }}>{{ bolded(text, bold) }}</td>
               {% endfor %}
             </tr>
             {% if acc or perf %}
               <tr hidden>
-                <td class="domains" colspan="{{ labels|length + 2 }}">
+                <td class="domains" colspan="{{ columns|length + 1 }}">
                   {{ details("Accuracy", accuracy, acc) }}
                   {{ details("Time per call", timing, perf) }}
                 </td>
