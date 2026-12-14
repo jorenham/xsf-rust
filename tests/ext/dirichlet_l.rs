@@ -31,6 +31,7 @@ fn test_dirichlet_l() {
     );
     xsref::assert_nan(|s| dirichlet_l(s, &[0.0]), &[f64::NAN]);
     xsref::assert_nan(|x| dirichlet_l(0.0, &[0.0, x]), &[f64::NAN]);
+    xsref::assert_nan(|s| dirichlet_l(s, &[0.0]), &[c64(f64::NAN, 1.0)]);
 
     let i = c64(0.0, 1.0);
     let chi5 = [c64(0.0, 0.0), c64(1.0, 0.0), i, -i, c64(-1.0, 0.0)];

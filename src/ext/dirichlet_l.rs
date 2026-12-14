@@ -61,8 +61,9 @@ impl<T: DirichletLArg<Output = T>> DirichletLArg<Complex64> for T {
             // Sum the common pole exactly before adding the regular parts.
             let re = expansion_sum((0..k).map(|a| c(a).re));
             let im = expansion_sum((0..k).map(|a| c(a).im));
-            let sum = terms.fold(C64::ZERO, |v, (x, c)| v + c * hurwitz_regular(z, x / n));
-            return (scale * c64(re, im) / d + scale * sum).into();
+            let sum =
+                terms.fold(C64::ZERO, |v, (x, c)| v + c * (scale * hurwitz_regular(z, x / n)));
+            return (scale * c64(re, im) / d + sum).into();
         }
         let hurwitz = |q| scale * C64::from(zeta(s, q));
         let sum = terms.fold(C64::ZERO, |sum, (x, c)| {
