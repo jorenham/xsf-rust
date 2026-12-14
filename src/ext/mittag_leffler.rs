@@ -6,7 +6,9 @@ use num_complex::Complex;
 use crate::ext::ln_dd;
 use crate::utils::is_nonpos_int;
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64};
+use crate::xsf::cephes::dd_real::{
+    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_prod_split, two_sum,
+};
 use crate::xsf::cephes::{consts::MAXGAM, psi};
 use crate::xsf::complex::{Num, cpow_integral};
 use crate::xsf::{cexpm1, sinpi_sub};
@@ -61,7 +63,9 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
         return Some(C64::NAN);
     }
     // Specializations of the defining series (DLMF 10.46.E3, 7.6.E1).
-    if let Some(v) = ((a, b) == (2.0, 1.0)).then(|| cos_sqrt(z)).flatten() {
+    if (a, b) == (2.0, 1.0)
+        && let Some(v) = cos_sqrt(z)
+    {
         return Some(v);
     }
     let r = z.norm();
@@ -127,11 +131,17 @@ fn checked(value: C64, error: C64) -> Option<C64> {
 /// v / Gamma(x). Above MAXGAM, shift down enough factors of at least two to bring every nonzero
 /// subnormal coefficient into the normal range before division.
 fn mul_rgamma(v: C64, x: f64) -> C64 {
+    let (c, d) = rgamma_split(x);
+    v * c / d
+}
+
+/// 1 / Gamma(x) = c / d, where d = 1 up to MAXGAM.
+fn rgamma_split(x: f64) -> (f64, f64) {
     if x > MAXGAM {
         let n = f64::from(f64::MANTISSA_DIGITS);
-        v * rgamma(x - n) / pow_rising(x - n, n)
+        (rgamma(x - n), pow_rising(x - n, n))
     } else {
-        v * rgamma(x)
+        (rgamma(x), 1.0)
     }
 }
 
@@ -142,23 +152,35 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     const MAX_TERMS: u32 = (TOL / f64::EPSILON) as u32;
     // Outside the unit disk, the terms can grow. They shrink once x - 1 > r^(1/a).
     (r <= 1.0 || a.mul_add(f64::from(MAX_TERMS), b) > 1.0 + r.powf(1.0 / a)).then_some(())?;
-    let first = if b >= 2.0 { 1.0 } else { rgamma(b) };
-    let (mut term, mut power) = (C64::from(first), C64::ONE);
-    // Running error bounds of the term and the power. Each partial sum rounds once.
-    let mut error = (abs(term) * f64::EPSILON, first.abs() * f64::EPSILON);
-    let mut power_error = (C64::ZERO, 0.0);
-    let (mut sum, mut sum_error) = (term, error.0);
+    // Outside the unit disk, the terms from x >= 2 on follow by recurrence, scaled by Gamma(b).
+    let recur = |x: f64| r > 1.0 && x >= 2.0;
     // Scale z up by an exact 2^-e so that its powers cannot underflow, and each product back by
     // 2^(e k).
     let e = frexp_f64(r).1.min(0);
     let unit = z.ldexp(-e);
-    let unit_norm = unit.norm();
+    let mut power = (C64::ONE, C64::ZERO);
+    // Each term carries an error bound, componentwise and of the modulus. The power z^k adds less
+    // than 3 (k - 1) eps^2 |t| to each component that does not vanish for a real z, and the
+    // compensated sum adds gamma_n^2 |t| < TOL^2 |t| per component (Ogita, Rump and Oishi 2005,
+    // Proposition 4.5).
+    let bounded = |(term, relative): (C64, f64), steps: f64| {
+        let drift = 3.0 * steps * f64::EPSILON.powi(2) * term.l1_norm();
+        let parts =
+            abs(term) * (relative + TOL * TOL) + c64(drift, if z.is_real() { 0.0 } else { drift });
+        (term, (parts, parts.l1_norm()))
+    };
+    let (mut term, mut error) = if recur(b) {
+        (C64::ONE, (C64::ZERO, 0.0))
+    } else {
+        bounded(power_term(power, rgamma_split(b), 0), 0.0)
+    };
+    let (mut sum, mut sum_lo, mut sum_error) = (term, C64::ZERO, error.0);
     let mut x = b;
     for k in (1..=MAX_TERMS).map(f64::from) {
         let exponent = e * k as i32;
         let prev = x;
         x = a.mul_add(k, b);
-        term = if prev >= 2.0 {
+        (term, error) = if recur(prev) {
             let (d, product) = (pow_rising(prev, a), term * z);
             let next = product / d;
             // The divisor and the quotient round once each. An overflowed divisor loses the
@@ -169,48 +191,37 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
                 abs_mul(abs(term), z) / f64::MAX
             };
             let divisor = d.min(f64::MAX);
-            error = carry(error, (z / divisor, r / divisor), rounding);
-            next
+            (next, carry(error, (z / divisor, r / divisor), rounding))
         } else {
-            let product = power * unit;
-            // The first power is exact.
-            let rounding = if k > 1.0 {
-                mul_rounding(power, unit, product)
-            } else {
-                C64::ZERO
-            };
-            power_error = carry(power_error, (unit, unit_norm), rounding);
-            power = product;
-            let term = if x > -0.5 {
-                mul_rgamma(power, x)
+            power = mul_dd(power, unit);
+            let coefficient = if x > -0.5 {
+                rgamma_split(x)
             } else {
                 // Reflection (DLMF 5.5.E3) needs the residual near poles and at large negative x.
                 let d = (Dd::new(a) * k + b).lo;
                 if x >= -MAXGAM {
                     let g = gamma(-x) * (1.0 - d * psi(-x));
-                    power * (g * (-x * sinpi_sub(x, -d) / PI))
+                    (g * (-x * sinpi_sub(x, -d) / PI), 1.0)
                 } else {
                     // Below -MAXGAM, only coefficients next to poles are finite.
-                    (d == 0.0).then(|| mul_rgamma(power, x))?
+                    (d == 0.0).then(|| rgamma_split(x))?
                 }
-            }
-            .ldexp(exponent);
-            // The coefficient is real.
-            let gain = term.l1_norm() / power.l1_norm();
-            error = carry(power_error, (C64::from(gain), gain), abs(term) * f64::EPSILON);
-            term
+            };
+            bounded(power_term(power, coefficient, exponent), k - 1.0)
         };
         // Outside the unit disk, the terms can overflow before they shrink.
         term.is_finite().then_some(())?;
-        sum += term;
-        sum_error += error.0 + abs(sum) * (0.5 * f64::EPSILON);
+        // Compensated summation (ibid., Algorithm 4.4).
+        let (re, im) = (two_sum(sum.re, term.re), two_sum(sum.im, term.im));
+        (sum, sum_lo) = (c64(re.0, im.0), sum_lo + c64(re.1, im.1));
+        sum_error += error.0;
         let last = k == f64::from(MAX_TERMS);
         // Later terms shrink by at least `ratio` per step relative to `bound`.
         let (bound, ratio) = if x >= 2.0 && (last || term.norm() <= f64::EPSILON * sum.norm()) {
             (term.norm() + error.1, r / (x - 1.0).powf(a))
         } else if x <= -3.0 {
             // Reflection bounds all later |rgamma| by Gamma(1 - x) / π.
-            ((power.norm() * gamma(1.0 - x) / PI).ldexp(exponent), r)
+            ((power.0.norm() * gamma(1.0 - x) / PI).ldexp(exponent), r)
         } else {
             continue;
         };
@@ -221,11 +232,28 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
         let converged =
             tail <= f64::EPSILON * sum.re.abs() && im_tail <= f64::EPSILON * sum.im.abs();
         if ratio < 1.0 && (converged || last) {
-            return checked(sum, sum_error + c64(tail, im_tail))
-                .map(|s| if b >= 2.0 { mul_rgamma(s, b) } else { s });
+            // The compensated sum rounds once more.
+            let value = sum + sum_lo;
+            return checked(value, sum_error + c64(tail, im_tail) + abs(value) * f64::EPSILON)
+                .map(|s| if recur(b) { mul_rgamma(s, b) } else { s });
         }
     }
     None
+}
+
+/// The term p 2^exponent c / d for the double-double power p, and its relative error bound per
+/// component.
+fn power_term((hi, lo): (C64, C64), (c, d): (f64, f64), exponent: i32) -> (C64, f64) {
+    // The coefficient is real, so each component rounds once in the product. Its exponent applies
+    // afterwards, so that the exact product cannot overflow.
+    let (m, shift) = frexp_f64(c);
+    let round = |hi: f64, lo: f64| {
+        let (p, e) = two_prod_split(hi, m);
+        p + (e + lo * m)
+    };
+    let term = c64(round(hi.re, lo.re), round(hi.im, lo.im)).ldexp(exponent + shift) / d;
+    // The coefficient and the product contribute up to eps/2 each, and a divisor up to eps.
+    (term, if d == 1.0 { 1.0 } else { 2.0 } * f64::EPSILON)
 }
 
 /// Garrappa (2015), section 3, in sqrt(s) coordinates: the trapezoid sum along the contour plus the
@@ -374,6 +402,21 @@ fn ln_dd_c64(v: C64) -> (Dd, Dd) {
     let e = frexp_f64(v.re.abs().max(v.im.abs())).1;
     let (re, im) = (Dd::new(v.re).ldexp(-e), Dd::new(v.im).ldexp(-e));
     (ln_dd(re * re + im * im).mul_pwr2(0.5) + LOG2 * f64::from(e), im.atan2(re))
+}
+
+/// The double-double product (hi + lo) w, exact for hi + lo = 1. Each component errs by less than
+/// 12 u^2 |hi| |w| = 3 eps^2 |hi| |w|.
+fn mul_dd((hi, lo): (C64, C64), w: C64) -> (C64, C64) {
+    // a b + c d + lo with exact products and their sum.
+    let dot = |a: f64, b: f64, c: f64, d: f64, lo: f64| {
+        let (p, e) = two_prod_split(a, b);
+        let (q, f) = two_prod_split(c, d);
+        let (s, g) = two_sum(p, q);
+        two_sum(s, g + e + f + lo)
+    };
+    let re = dot(hi.re, w.re, -hi.im, w.im, lo.re * w.re - lo.im * w.im);
+    let im = dot(hi.re, w.im, hi.im, w.re, lo.re * w.im + lo.im * w.re);
+    (c64(re.0, im.0), c64(re.1, im.1))
 }
 
 /// Componentwise |v|.
