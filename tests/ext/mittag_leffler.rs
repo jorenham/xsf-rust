@@ -2,7 +2,6 @@ use num_complex::c64;
 use xsf::{erfcx, hyp0f0, mittag_leffler};
 
 #[test]
-#[expect(clippy::too_many_lines, reason = "one row per reference")]
 fn test_mittag_leffler() {
     // Arb series at the exact binary64 inputs, including zero coefficients at Gamma poles.
     let real = |(a, b, x)| mittag_leffler(a, b, x).unwrap();
@@ -44,14 +43,6 @@ fn test_mittag_leffler() {
             ((3.7, -4.8, c64(-20.0, 9.0)), c64(189.422_411_568_190_7, -201.616_798_928_257_23)),
         ],
     );
-    let z = c64(-1.0, 1e-14);
-    xsref::assert_close(
-        mittag_leffler(0.4, 1.5, z).unwrap().im,
-        2.929_194_738_493_848e-15,
-        1e-14,
-        z,
-    );
-
     for x in [-8.0_f64, 0.0, 1.5] {
         xsref::assert_close(mittag_leffler(2.0, 1.0, -x * x).unwrap(), x.cos(), 2e-15, x);
         let z = c64(x, 0.5);
@@ -78,6 +69,7 @@ fn test_mittag_leffler() {
     xsref::assert_close(tiny * 1e300, 8.062_899_209_274_4e-310 * 1e300, 1e-14, tiny);
     for (a, b, z, expected) in [
         (1.3, -170.5, c64(0.75, 0.4), 8.928_529_484_674_001e303),
+        (0.4, 1.5, c64(-1.0, 1e-14), 2.929_194_738_493_848e-15),
         (0.2, -0.25, c64(-1.0, 1e-14), -5.624_068_834_240_823e-16),
         (0.5, -3.5, c64(1e-8, 1e-8), -2.115_710_938_304_086_2e-16),
         (2.5, -2.5, c64(0.0, 1e-8), -4.166_666_666_666_667e-26),

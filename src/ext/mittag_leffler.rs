@@ -215,7 +215,7 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     let extent = (c * c + (n * h).powi(2)).max(1.0 / (c * c));
     let power = |b: f64| a.max((a - b).abs());
     let fits = |b: f64| power(b) * extent.ln() <= loss / 2.0;
-    // E(a, b, z) = 1/Gamma(b) + z E(a, a + b, z) lowers the power a - b for b < 0.
+    // E(a, b, z) = 1/Gamma(b) + z E(a, a + b, z) (DLMF 10.46.3) lowers the power a - b for b < 0.
     let raise = b < 0.0 && !fits(b);
     let (b, offset) = if raise { (a + b, rgamma(b)) } else { (b, 0.0) };
     fits(b).then_some(())?;
