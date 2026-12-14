@@ -276,7 +276,7 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
         sum /= z;
     }
     if raise {
-        // The estimate already bounds the rounding of the product. Add one rounding of the offset.
+        // The slack in the estimate covers the rounding of the product. Add that of the offset.
         scale = times_unit(scale) * radius + c64(offset.abs(), 0.0);
         sum = sum * z + offset;
     }
