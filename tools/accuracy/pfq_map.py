@@ -136,28 +136,40 @@ def inputs(
     return out
 
 
+def errors(
+    ys: list[accuracy.DumpValue], refs: list[accuracy.Ref | str]
+) -> list[float | None]:
+    """The error of each result that is not `None` and has a reference, else None."""
+    return [
+        None
+        if y == accuracy.UNSUPPORTED or isinstance(ref, str)
+        else accuracy.error(y, ref)
+        for y, ref in zip(ys, refs, strict=True)
+    ]
+
+
 def grids(
     pts: list[tuple[int, int, accuracy.Args]],
     ys: list[accuracy.DumpValue],
-    refs: list[accuracy.Ref | str],
+    errs: list[float | None],
 ) -> Panel:
     """The geometric mean of the errors in eps of each bin, as in `accuracy.stats` (NaN where it
     has no inputs, all are `None`, or the others have no reference or an infinite error), and the
     share of `None` (NaN where it has no inputs), and the bins containing `Some(NaN)`."""
-    errs: dict[tuple[int, int], list[float]] = {}
+    bins: dict[tuple[int, int], list[float]] = {}
     nones: dict[tuple[int, int], list[bool]] = {}
     nans = np.zeros((S_BINS, NCOLS), dtype=np.bool_)
-    for (i, j, _), y, ref in zip(pts, ys, refs, strict=True):
+    for (i, j, _), y, e in zip(pts, ys, errs, strict=True):
         nones.setdefault((i, j), []).append(y == accuracy.UNSUPPORTED)
         if y == accuracy.UNSUPPORTED:
             continue
         if math.isnan(y.real):
             nans[j, i] = True
-        elif not isinstance(ref, str):
-            errs.setdefault((i, j), []).append(accuracy.error(y, ref))
+        elif e is not None:
+            bins.setdefault((i, j), []).append(e)
     err = np.full((S_BINS, NCOLS), np.nan)
     none = np.full((S_BINS, NCOLS), np.nan)
-    for (i, j), es in errs.items():
+    for (i, j), es in bins.items():
         stats = accuracy.stats(es)
         if stats and stats[1] is not None:
             err[j, i] = stats[1] / EPS
@@ -166,15 +178,11 @@ def grids(
     return err, none, nans
 
 
-def summary(ys: list[accuracy.DumpValue], refs: list[accuracy.Ref | str]) -> list[str]:
+def summary(ys: list[accuracy.DumpValue], errs: list[float | None]) -> list[str]:
     """The number of inputs and of `None`, and the peak and gmean of the errors of the other
     results that have a reference, as in `docs/accuracy.md`."""
-    errs = [
-        accuracy.error(y, ref)
-        for y, ref in zip(ys, refs, strict=True)
-        if y != accuracy.UNSUPPORTED and not isinstance(ref, str)
-    ]
-    peak, gmean, ninf, _ = accuracy.stats(errs) or (None, None, 0, 0)
+    found = [e for e in errs if e is not None]
+    peak, gmean, ninf, _ = accuracy.stats(found) or (None, None, 0, 0)
     nones = ys.count(accuracy.UNSUPPORTED)
     return [
         f"{len(ys):,}",
@@ -353,11 +361,9 @@ def main() -> None:
     ]
     refs = accuracy.compute_refs(jobs, not opts.no_cache, opts.jobs)
     outs = {key: list(itertools.islice(ys, len(xs))) for key, xs in pts.items()}
-    panels = {
-        key: grids(xs, outs[key], rs)
-        for (key, xs), rs in zip(pts.items(), refs, strict=True)
-    }
-    sums = {key: summary(outs[key], rs) for key, rs in zip(pts, refs, strict=True)}
+    errs = {key: errors(outs[key], rs) for key, rs in zip(pts, refs, strict=True)}
+    panels = {key: grids(xs, outs[key], errs[key]) for key, xs in pts.items()}
+    sums = {key: summary(outs[key], errs[key]) for key in pts}
     # the color levels of the error in eps: powers of 4 up to the largest bin of all maps, but at
     # most 2^52, where no digits are left
     top = min(
