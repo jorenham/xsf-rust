@@ -66,8 +66,8 @@ pub(crate) enum Status {
     Ok,
     NoMemory,
     Other,
-    /// Unlike in xsf, the errors of the outputs can exceed rounding, e.g. as a series failed its
-    /// stopping test or `jynb` did not compute its orders, with their estimated relative errors.
+    /// Unlike in xsf, the outputs can err beyond rounding, e.g. as a series failed its stopping
+    /// test or `jynb` did not compute its orders. Holds their estimated relative errors.
     Inexact([f64; 2]),
 }
 
