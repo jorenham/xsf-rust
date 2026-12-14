@@ -482,7 +482,8 @@ pub(crate) fn legendre_seed(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
     Some((p, MACHEP * (7.0 * mass + p.abs()) + term.abs() * tail_factor))
 }
 
-/// The nonincreasing bound on Jacobi term modulus ratios at `k >= 1`, if below one at `terms`.
+/// For `2F1(-u, b; c; r)` with `-1 < u < 2` and `b > -1`, the nonincreasing bound on the term
+/// modulus ratios at `k >= 1`, if below one at `terms`.
 #[inline]
 pub(crate) fn jacobi_tail_ratio(r: f64, b: f64, c: f64, terms: u32) -> Option<impl Fn(f64) -> f64> {
     let excess = (b - c).max(0.0);
@@ -493,9 +494,9 @@ pub(crate) fn jacobi_tail_ratio(r: f64, b: f64, c: f64, terms: u32) -> Option<im
     Some(rho)
 }
 
-/// `2F1(-u, b; c; w)` for `-1 < u < 2`, `b > -1`, `c > 0` and `0 < w < 1`, and an estimate of its
-/// absolute error, or `None` if the accumulated roundoff of the terms exceeds `HYP2F1_ETHRESH`
-/// times their absolute sum so far, or if it needs more terms than the series of `hyp2f1`.
+/// `2F1(-u, b; c; w)` for `u > -1`, `c > 0` and `0 < w < 1`, and an estimate of its absolute error,
+/// or `None` if the accumulated roundoff of the terms exceeds `HYP2F1_ETHRESH` times their absolute
+/// sum so far, or if it needs more terms than the series of `hyp2f1`.
 pub(crate) fn jacobi_seed(u: f64, b: Dd, c: f64, w: Dd) -> Option<(f64, f64)> {
     let z = w.hi;
     let terms = HYP2F1_MAXITER as u32;
@@ -512,15 +513,17 @@ pub(crate) fn jacobi_seed(u: f64, b: Dd, c: f64, w: Dd) -> Option<(f64, f64)> {
         size += term.abs();
         // Nine roundings per term, plus one for higher orders.
         let bound = 10.0 * MACHEP * mass;
-        if !(bound <= HYP2F1_ETHRESH * size) {
+        if !(bound <= HYP2F1_ETHRESH * size && size.is_finite()) {
             return None;
         }
-        // For rho < 1, rho >= z keeps the tail bound at least |term| * z.
-        let tol = MACHEP * mass;
+        // For the exterior Pfaff sum the mass grows with the degree. Keep the tail tolerance
+        // relative to the unweighted sum of magnitudes there.
+        let tol = MACHEP * if u >= 2.0 { size } else { mass };
         if term.abs() * z > tol {
             continue;
         }
-        let rho = rho(k);
+        // For j >= k, |j - u| / (j + 1) <= max(1, u/k - 1), and similarly for negative b.
+        let rho = rho(k) * (u / k - 1.0).max(1.0) * (-b.hi / k - 1.0).max(1.0);
         let tail = term.abs() * rho / (1.0 - rho);
         if rho < 1.0 && tail <= tol {
             // w.lo corrects the argument to first order.
