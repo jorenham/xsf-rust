@@ -28,10 +28,11 @@ use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64,
 };
 use crate::xsf::complex::Num;
-use crate::xsf::digamma::negative_real_psi_sign;
+use crate::xsf::digamma::{negative_real_psi_sign, reflection_margin};
 use crate::xsf::gamma::cgamma;
 use crate::xsf::phase::{Quadrant, reduce_radians_dd};
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
+use crate::xsf::zeta::reflection_cos_sin;
 
 use core::f64::consts::{FRAC_PI_2, PI, TAU};
 use num_complex::Complex;
@@ -316,9 +317,11 @@ fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
 // for x < 0 (DLMF 5.2.2).
 fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     // ψ'(x) < π²/sin²(πx) ≤ (π/(2d))² for the distance d from x to the nearest pole, and likewise
-    // for the higher derivatives. With t = |y| max(|ψ(x)|, π/(2d)), the error of the first-order
-    // term is then below t² in Re and t³ in Im, relative to Γ(x). So both parts are within ε/4
-    // where t³ ≤ ε/4 |yψ(x)|, which needs t ≤ √(ε/4) = 2^-27.
+    // |ψ⁽ⁿ⁾(x)|/n! < (π/(2d))ⁿ⁺¹ for the higher Taylor coefficients (DLMF 5.15.1).
+    //
+    // With t = |y| max(|ψ(x)|, π/(2d)), the error of the first-order term is then below t² in Re
+    // and t³ in Im, relative to Γ(x). So both parts are within ε/4 where t³ ≤ ε/4 |yψ(x)|, which
+    // needs t ≤ √(ε/4) = 2^-27.
     const SQRT_QUARTER_EPS: f64 = pow2(-27);
     let (x, height) = (z.re, z.im.abs());
     let pole_term = height * FRAC_PI_2 / (x - x.round()).abs();
@@ -330,12 +333,20 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     // series for ln Γ(1 - x) (DLMF 5.11.2)
     let (log_abs, _, log_w) = stirling_dd(c64(-x, 0.0), true);
     let rw2 = (x * x).recip();
-    let dtail = STIRLING_COEFFS[2..]
+    let coeffs = &STIRLING_COEFFS[2..];
+    let dtail = coeffs
         .iter()
-        .zip((1..12).rev().step_by(2))
-        .fold(0.0, |s, (c, k)| (s - f64::from(k) * c) * rw2);
+        .zip((1..2 * coeffs.len()).rev().step_by(2))
+        .fold(0.0, |s, (c, k)| (s - k as f64 * c) * rw2);
     let (sin, pi) = (cephes_sinpi(x), FRAC_PI_2_DD.mul_pwr2(2.0));
     let psi = log_w - pi * (cephes_cospi(x) / sin) + (dtail - 0.5 / x);
+    // Near the zeros of ψ, where its terms cancel, take them in double-double.
+    let psi = if psi.hi.abs() > reflection_margin(log_w.hi) {
+        psi
+    } else {
+        let (cos, sin) = reflection_cos_sin(Dd::new(2.0 * x));
+        log_w - pi * (cos / sin) - Dd::new(0.5) / x + dtail
+    };
     // 1/Γ(x + iy) ≈ (1/Γ(x)) (1 - iyψ(x))
     let phase = (psi * if reciprocal { -z.im } else { z.im }).hi;
     if phase.abs().max(pole_term).powi(3) > f64::EPSILON / 4.0 * phase.abs() {
@@ -350,7 +361,7 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     (re.is_normal() && phase.is_normal()).then(|| c64(re, re * phase))
 }
 
-// log Γ(z), or log Γ(z + 1) if `plus_one`, and ln |z|
+// log Γ(z), or log Γ(z + 1) if `plus_one`. Unlike in xsf, also return ln |z|.
 fn stirling_dd(z: C64, plus_one: bool) -> (Dd, Dd, Dd) {
     let (x, y) = (Dd::new(z.re), Dd::new(z.im));
     let log_r = ln_dd(x * x + y * y).mul_pwr2(0.5);

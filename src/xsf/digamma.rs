@@ -104,9 +104,12 @@ fn digamma_asymptotic_series(z: C64) -> C64 {
 // The real-axis derivatives of gamma and reciprocal gamma depend on this sign.
 pub(super) fn negative_real_psi_sign(x: f64) -> Option<bool> {
     let psi = crate::xsf::cephes::psi(x);
-    // Near a zero of ψ its reflection terms (of order log(1 − x)) nearly cancel.
-    let sign_margin = 32.0 * f64::EPSILON * (1.0 + (-x).ln_1p());
-    (psi.abs() > sign_margin).then(|| psi.is_sign_negative())
+    (psi.abs() > reflection_margin((-x).ln_1p())).then(|| psi.is_sign_negative())
+}
+
+// Near a zero of ψ its reflection terms (of order log(1 − x)) nearly cancel.
+pub(super) fn reflection_margin(log_terms: f64) -> f64 {
+    32.0 * f64::EPSILON * (1.0 + log_terms)
 }
 
 /// `xsf::digamma` for real `z`

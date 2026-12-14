@@ -273,6 +273,15 @@ fn test_rgamma_c64_near_negative_real_axis() {
         1e-14,
         &[(c64(-21.75, 1e-9), [1.163_194_907_939_008_2e20, 4_555_828_527.283_256])],
     );
+    // Im/Re is subnormal
+    xsref::assert_cases(
+        rgamma,
+        1e-13,
+        &[(
+            c64(-21.75, f64::MIN_POSITIVE),
+            [1.163_194_907_939_008_2e20, 1.013_705_495_989_933_8e-289],
+        )],
+    );
 }
 
 #[test]
