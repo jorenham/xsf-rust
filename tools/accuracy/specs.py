@@ -6231,7 +6231,7 @@ def lommel_domain(region: str) -> Domain:
     return D(
         sampler=sample,
         n=1000,
-        label=f"n in {{-3,...,6,10,25,50}}, z in [1e-3, 1e3] (log), {region}",
+        label=f"n in {{-3,...,6,10,25,50}}, {args} in [1e-3, 1e3] (log), {region}",
         pretty=nobreak("n", IN, "{−3, …, 6, 10, 25, 50}")
         + f", {nobreak(args, IN, LU(1e-3, 1e3).pretty())} (log), "
         + region.replace("<=", "≤"),

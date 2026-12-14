@@ -64,8 +64,9 @@ fn lommel(n: i32, w: f64, z: f64, v: bool) -> f64 {
         x + ((x - z) * (x + z)).sqrt()
     };
     // DLMF 10.12.1 at t = i w/z splits into the two series at orders n and 2-n.
-    // Keep the direct tail while its weights a/d(k) are decreasing.
-    let reflect = a.abs() > d(n);
+    // For n < 0 the head weights grow by |b|/d(k) and can peak well before -n.
+    // Reflect when the complementary tail already decreases at 2-n.
+    let reflect = a.abs() > d(n) || (n < 0 && b.abs() <= d(2 - n));
     let (n, a, b) = if reflect { (2 - n, b, a) } else { (n, a, b) };
     // Miller recurrence with Horner sums for positive and negative orders (DLMF 10.4.1).
     let (mut j, mut next) = (1.0, 0.0);
