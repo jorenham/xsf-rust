@@ -451,7 +451,7 @@ fn right_pfaff(u: f64, lam: f64, c: f64, x: f64) -> Option<f64> {
 
 /// `hyp2f1_sh` without `hyp2f1_sh_recurrence`
 fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(x: Z, n: f64, b: f64, c: f64, lam: f64) -> Z {
-    // Unlike in xsf, use the shorter Pfaff sum for real x > 1, with (x - 1)/(x + 1) <= 3/4.
+    // Unlike in xsf, sum Pfaff's series directly with compensation for real 1 < x <= 7.
     if let Some(r) = x.as_f64()
         && r > 1.0
         && r <= 7.0
