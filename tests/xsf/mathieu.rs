@@ -335,6 +335,7 @@ fn test_mathieu_mod_second_kind_negative_x() {
 
 #[test]
 fn test_mathieu_mod2_small_q() {
+    // references: `_mathieu_radial` in tools/accuracy/specs.py at 50 digits
     xsref::assert_cases(
         mathieu_modcem2,
         1e-14,
@@ -367,6 +368,7 @@ fn test_mathieu_coef() {
     xsref::assert_close([norm_a, norm_b], [1.0, 1.0], 1e-15, "q = 1");
 
     // q = 1e-8: the coefficients below the dominant one, about q^2/192 and q^2/384 at the first
+    // (references: `_mathieu_coef` in tools/accuracy/specs.py at 50 digits)
     let a = xsf::mathieu_even_coef(4, 1e-8).unwrap();
     let b = xsf::mathieu_odd_coef(5, 1e-8).unwrap();
     xsref::assert_close(
