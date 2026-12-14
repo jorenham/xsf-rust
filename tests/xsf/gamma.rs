@@ -70,6 +70,25 @@ fn test_gamma_c64_real_axis() {
 }
 
 #[test]
+fn test_gamma_c64_near_negative_real_axis() {
+    // Arb
+    xsref::assert_cases(
+        gamma_parts,
+        4.0 * f64::EPSILON,
+        &[
+            (c64(-21.75, 1e-30), [8.597_011_499_748_026e-21, -3.367_149_389_377_138_6e-52]),
+            (c64(-100.3, -1e-100), [-1.043_143_249_578_308_8e-158, 7.193_143_577_199_239e-258]),
+        ],
+    );
+    // Near a zero of the digamma function, where the imaginary part cancels
+    xsref::assert_cases(
+        gamma_parts,
+        1e-14,
+        &[(c64(-21.75, 1e-9), [8.597_011_499_748_026e-21, -3.367_149_389_377_136_7e-31])],
+    );
+}
+
+#[test]
 fn test_gamma_c64_log_overflow() {
     // Gamma underflows or overflows, and the imaginary part of its logarithm overflows.
     let y = 8.988_465_674_311_05e307;

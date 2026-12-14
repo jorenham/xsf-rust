@@ -31,8 +31,9 @@ use crate::xsf::complex::Num;
 use crate::xsf::digamma::negative_real_psi_sign;
 use crate::xsf::gamma::cgamma;
 use crate::xsf::phase::{Quadrant, reduce_radians_dd};
+use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
-use core::f64::consts::{PI, TAU};
+use core::f64::consts::{FRAC_PI_2, PI, TAU};
 use num_complex::Complex;
 
 const LOGGAMMA_SMALLX: f64 = 7.0;
@@ -269,6 +270,9 @@ fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
     // Unlike in xsf, which exponentiates the branch-adjusted loggamma (reflected only for
     // |Im z| <= 7), reflect near the negative real axis directly (DLMF 5.5.3).
     let reflect = z.re < 0.0 && z.im.abs() < MIN_HEIGHT;
+    if reflect && let Some(w) = gamma_first_order(z, reciprocal) {
+        return w;
+    }
     let w = if reflect { -z } else { z };
     if !w.is_finite() || w.linf_norm() > MAX_COORDINATE {
         return ordinary(z);
@@ -277,7 +281,7 @@ fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
     if ((w.re - 0.5) * logw.re - w.im * logw.im - w.re).abs() > LOG_MAGNITUDE_CUTOFF {
         return ordinary(z);
     }
-    let (log_abs, phase) = stirling_dd(w, reflect);
+    let (log_abs, phase, _) = stirling_dd(w, reflect);
     let (log_abs, phase, turns) = if reflect {
         // Γ(z) = π / (i^k g Γ(1 - z)) with i^k g = sin(πz) and |arg g| ≤ π/4
         let sin = z.sinpi();
@@ -308,8 +312,46 @@ fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
     c64(re, im)
 }
 
-// log Γ(z), or log Γ(z + 1) if `plus_one`
-fn stirling_dd(z: C64, plus_one: bool) -> (Dd, Dd) {
+// Unlike in xsf, which exponentiates log Γ(z), Γ(x + iy) ≈ Γ(x) (1 + iyψ(x)) to first order in y,
+// for x < 0 (DLMF 5.2.2).
+fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
+    // ψ'(x) < π²/sin²(πx) ≤ (π/(2d))² for the distance d from x to the nearest pole, and likewise
+    // for the higher derivatives. With t = |y| max(|ψ(x)|, π/(2d)), the error of the first-order
+    // term is then below t² in Re and t³ in Im, relative to Γ(x). So both parts are within ε/4
+    // where t³ ≤ ε/4 |yψ(x)|, which needs t ≤ √(ε/4) = 2^-27.
+    const SQRT_QUARTER_EPS: f64 = pow2(-27);
+    let (x, height) = (z.re, z.im.abs());
+    let pole_term = height * FRAC_PI_2 / (x - x.round()).abs();
+    // (with Γ(1 - x) finite)
+    if !(x > 1.0 - MAXGAM && pole_term <= SQRT_QUARTER_EPS) {
+        return None;
+    }
+    // ψ(x) = ψ(1 - x) - π cot(πx) (DLMF 5.5.4), with ψ(1 - x) from the derivative of Stirling's
+    // series for ln Γ(1 - x) (DLMF 5.11.2)
+    let (log_abs, _, log_w) = stirling_dd(c64(-x, 0.0), true);
+    let rw2 = (x * x).recip();
+    let dtail = STIRLING_COEFFS[2..]
+        .iter()
+        .zip((1..12).rev().step_by(2))
+        .fold(0.0, |s, (c, k)| (s - f64::from(k) * c) * rw2);
+    let (sin, pi) = (cephes_sinpi(x), FRAC_PI_2_DD.mul_pwr2(2.0));
+    let psi = log_w - pi * (cephes_cospi(x) / sin) + (dtail - 0.5 / x);
+    // 1/Γ(x + iy) ≈ (1/Γ(x)) (1 - iyψ(x))
+    let phase = (psi * if reciprocal { -z.im } else { z.im }).hi;
+    if phase.abs().max(pole_term).powi(3) > f64::EPSILON / 4.0 * phase.abs() {
+        return None;
+    }
+    // Γ(x) = π / (sin(πx) Γ(1 - x)) (DLMF 5.5.3)
+    let re = if reciprocal {
+        exp_rounded_times(log_abs, Dd::new(sin) / pi)
+    } else {
+        exp_rounded_times(-log_abs, pi / sin)
+    };
+    (re.is_normal() && phase.is_normal()).then(|| c64(re, re * phase))
+}
+
+// log Γ(z), or log Γ(z + 1) if `plus_one`, and ln |z|
+fn stirling_dd(z: C64, plus_one: bool) -> (Dd, Dd, Dd) {
     let (x, y) = (Dd::new(z.re), Dd::new(z.im));
     let log_r = ln_dd(x * x + y * y).mul_pwr2(0.5);
     let arg = y.atan2_stirling(x);
@@ -320,7 +362,7 @@ fn stirling_dd(z: C64, plus_one: bool) -> (Dd, Dd) {
     let xm = x + if plus_one { 0.5 } else { -0.5 };
     let log_abs = Dd::dot([(xm, log_r), (-y, arg), (-x, Dd::ONE)]) + LN_SQRT_2PI_DD + tail.re;
     let phase = Dd::dot([(y, log_r - 1.0), (xm, arg)]) + tail.im;
-    (log_abs, phase)
+    (log_abs, phase, log_r)
 }
 
 fn exp_stirling(log_abs: Dd, phase: Dd) -> C64 {
