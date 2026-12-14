@@ -571,21 +571,39 @@ fn test_mathieu_mod1_large_order_before_turning_point() {
 
 #[test]
 fn test_mathieu_mod1_before_turning_point() {
-    // jorenham/xsf-rust#4058; Bessel products shifted to the largest Fourier coefficient
+    // jorenham/xsf-rust#4058; references: `_mathieu_radial` in tools/accuracy/specs.py at 50 digits
+    //
+    // Bessel products shifted to the largest Fourier coefficient
     xsref::assert_cases(
         mathieu_modcem1,
         1e-14,
-        &[
-            ((30, 3.5, 1.8), (5.040_822_411_078_509_4e-11, 1.404_428_502_798_225e-9)),
-            ((4, 1e-8, 1.0), (1.422_303_788_452_803_7e-17, 5.685_399_384_865_433e-17)),
-        ],
+        &[((30, 3.5, 1.8), (5.040_822_411_078_509_4e-11, 1.404_428_502_798_225e-9))],
     );
     xsref::assert_cases(
         mathieu_modsem1,
         1e-14,
-        &[
-            ((26, 0.6, 2.9), (4.016_400_842_555_596e-6, 8.857_515_080_316_528e-5)),
-            ((3, 1e-8, 2.0), (8.404_714_603_814_265e-12, 2.521_445_308_148_825_8e-11)),
-        ],
+        &[((26, 0.6, 2.9), (4.016_400_842_555_596e-6, 8.857_515_080_316_528e-5))],
+    );
+    // The origin continuation
+    xsref::assert_cases(
+        mathieu_modcem1,
+        1e-14,
+        &[((4, 1e-8, 1.0), (1.422_303_788_452_803_7e-17, 5.685_399_384_865_433e-17))],
+    );
+    xsref::assert_cases(
+        mathieu_modsem1,
+        1e-14,
+        &[((3, 1e-8, 2.0), (8.404_714_603_814_265e-12, 2.521_445_308_148_825_8e-11))],
+    );
+    // Negative arguments, by parity
+    xsref::assert_cases(
+        mathieu_modcem1,
+        1e-13,
+        &[((100, 1.0, -4.65), (0.140_677_886_105_766_38, 0.956_270_683_933_354_9))],
+    );
+    xsref::assert_cases(
+        mathieu_modsem1,
+        1e-13,
+        &[((100, 40.0, -2.8), (-0.144_023_071_881_133_76, -0.260_828_853_107_790_99))],
     );
 }

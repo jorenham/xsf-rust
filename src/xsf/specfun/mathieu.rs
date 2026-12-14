@@ -853,6 +853,17 @@ pub(crate) fn mtu0(kf: i32, m: i32, q: f64, xr: f64, csf: &mut f64, csd: &mut f6
     Status::Ok
 }
 
+/// Whether `first_kind_near_origin` reaches `x`, and if so, whether by its Taylor series.
+fn origin_step(m: i32, q: f64, a: f64, x: f64) -> Option<bool> {
+    // Stay away from a turning point and keep the Taylor step small.
+    let taylor = a.sqrt() * x.abs() <= 1.0 / 64.0;
+    (q <= 3.0 * f64::from(m)
+        && a >= 1.0
+        && a - 2.0 * q >= a / 32.0
+        && (taylor || 2.0 * q * (2.0 * x).cosh() < a))
+        .then_some(taylor)
+}
+
 fn first_kind_near_origin(
     kd: i32,
     m: i32,
@@ -861,16 +872,7 @@ fn first_kind_near_origin(
     x: f64,
     fg: &[f64],
 ) -> Option<[(f64, f64); 2]> {
-    let w = a - 2.0 * q;
-    // Stay away from a turning point and keep the Taylor step small.
-    let taylor = a.sqrt() * x.abs() <= 1.0 / 64.0;
-    if !(q <= 3.0 * f64::from(m)
-        && a >= 1.0
-        && w >= a / 32.0
-        && (taylor || 2.0 * q * (2.0 * x).cosh() < a))
-    {
-        return None;
-    }
+    let taylor = origin_step(m, q, a, x)?;
     // The small-q coefficients are anchored at the dominant harmonic.
     // Otherwise an O(q²) pivot can spoil the Fourier normalization.
     let pivot = match (kd, m) {
@@ -942,7 +944,7 @@ fn first_kind_near_origin(
     let p1 = -4.0 * q;
     let p2 = p1 / 3.0;
     let p3 = 2.0 * p2 / 15.0;
-    let potential = [w, p1, p2, p3, p3 / 14.0];
+    let potential = [a - 2.0 * q, p1, p2, p3, p3 / 14.0];
     let mut coeff = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
     let mut diff = [0.0; 5];
     for (i, d) in diff.iter_mut().enumerate().rev() {
@@ -1124,11 +1126,11 @@ pub(crate) fn mtu12(
     // instead.
     let (v1, v2) = (u1 * u1, u2 * u2);
     let gap = a - (v1 + v2);
-    let near_turning_point = x >= 0.0 && gap.powi(3) <= (2.0 * (v2 - v1)).powi(2);
+    let near_turning_point = gap.powi(3) <= (2.0 * (v2 - v1)).powi(2);
     let shift = if a > 2.0 * q
         && q > 1.0e-7
         && v1.max(v2) * f64::EPSILON < 1.0
-        && (kc == 1 || near_turning_point)
+        && (kc == 1 || (near_turning_point && x >= 0.0))
     {
         radial_shift(fg, u1.min(u2))
     } else {
@@ -1138,8 +1140,9 @@ pub(crate) fn mtu12(
     let (mut nm1, mut nm2) = (0, 0);
     jynb(n, u1, &mut nm1, &mut bj1, &mut dj1, &mut by1, &mut dy1);
     jynb(n, u2, &mut nm2, &mut bj2, &mut dj2, &mut by2, &mut dy2);
-    // `jynb` leaves the orders above `nm`, where |J| is below 1e-200, at 0, which can be the main
-    // terms of the shifted sums deeper below the turning point.
+    // Unlike in xsf, which ignores `nm`, drop the shift where `jynb` leaves the orders above `nm`,
+    // where |J| is below 1e-200, at 0: deeper below the turning point, they can be the main terms
+    // of the shifted sums.
     let shift = if !near_turning_point && nm1.min(nm2) < n {
         0
     } else {
@@ -1238,6 +1241,9 @@ pub(crate) fn mtu12(
         *d1r *= q.sqrt() / fg[0];
         if kc == 1 {
             // Unlike in xsf, switch to the origin continuation where it is better conditioned.
+            if origin_step(m, q, a, x).is_none() {
+                return Status::Ok;
+            }
             let conds = {
                 let (mut abs_value, mut abs_derivative) = (0.0, 0.0);
                 for (n, &c) in fg.iter().enumerate() {
