@@ -1279,6 +1279,12 @@ fn test_bessel_k_huge_order_overflow() {
 
 #[test]
 fn test_bessel_k_complex_near_overflow() {
+    // Arb gives -1.05e385 + 1.24e385i and -5.83e408 - 1.85e411i after scaling.
+    let inf = f64::INFINITY;
+    let z = c64(60.0, 15.0);
+    assert_eq!(xsf::bessel_k(500.0, z), c64(-inf, inf));
+    assert_eq!(xsf::bessel_ke(500.0, z), c64(-inf, -inf));
+
     // Arb
     xsref::assert_cases(
         |(v, z)| xsf::bessel_ke(v, z),
