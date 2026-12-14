@@ -3,7 +3,7 @@ use core::iter::once;
 
 use num_complex::Complex;
 
-use crate::ext::ln_dd;
+use crate::ext::{exp_rounded_times, ln_dd, scaled_gamma_ratio_dd};
 use crate::utils::{DENORM_MIN, is_nonpos_int};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{
@@ -68,6 +68,16 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
         return Some(v);
     }
     let r = z.norm();
+    let integrate = || contour::<false>(a, b, z, r);
+    let sum = || series::<false>(a, b, z, r);
+    let retry = || {
+        (b < 0.0).then_some(())?;
+        if r <= 1.0 {
+            series::<true>(a, b, z, r)
+        } else {
+            contour::<true>(a, b, z, r)
+        }
+    };
     let value = match (a, b) {
         // Off the real axis, erfcx has no componentwise error bound.
         (0.5, 1.0) if z.is_real() => erfcx(Complex::from(-z)).into(),
@@ -89,15 +99,15 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
             let error = abs_mul(p_error, e) + mul_rounding(p, e, product);
             checked(product, error)
                 .map(|v| v * h * h)
-                .or_else(|| contour(a, b, z, r))?
+                .or_else(integrate)?
         },
-        _ if r <= 1.0 => series(a, b, z, r).or_else(|| contour(a, b, z, r))?,
+        _ if r <= 1.0 => sum().or_else(integrate).or_else(retry)?,
         // Every term ratio is at most r / Gamma(1 + a) <= sqrt(eps/2) by log convexity.
         _ if a > MAXGAM - 1.0 => {
             (z.is_real() && b >= 1.0 && r <= (0.5 * f64::EPSILON).sqrt() * f64::MAX)
                 .then(|| mul_rgamma(C64::ONE, b) + mul_rgamma(z, a + b))?
         },
-        _ => contour(a, b, z, r).or_else(|| series(a, b, z, r))?,
+        _ => integrate().or_else(sum).or_else(retry)?,
     };
     value.is_finite().then_some(value)
 }
@@ -149,7 +159,7 @@ fn rgamma_split(x: f64) -> (f64, f64, f64) {
 }
 
 /// The defining series. For x >= 2, Gamma(x + a) / Gamma(x) >= (x - 1)^a by log convexity.
-fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
+fn series<const RETRY: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     // Keeps the recurrence rounding k eps within TOL.
     const MAX_TERMS: u32 = (TOL / f64::EPSILON) as u32;
     // The terms shrink once x - 1 > r^(1/a).
@@ -169,6 +179,7 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             + underflow;
         (term, (parts, parts.l1_norm()))
     };
+    let coefficient = coefficient::<RETRY>;
     let first = coefficient(b, 0.0)?;
     let (mut term, mut error) = if recur(b) {
         (C64::ONE, (C64::ZERO, 0.0))
@@ -251,7 +262,16 @@ fn rising_error(x: f64, m: f64, q: f64) -> f64 {
 /// 1 / Gamma(x + d) = c (1 - t) / q to first order in d (DLMF 5.2.2; |t| < 1e-13 where c != 0),
 /// with q = 1 up to MAXGAM, and the relative error bound of c / q.
 #[inline]
-fn coefficient(x: f64, d: f64) -> Option<(f64, f64, f64, f64)> {
+fn coefficient<const RETRY: bool>(x: f64, d: f64) -> Option<(f64, f64, f64, f64)> {
+    if RETRY {
+        (x.abs() <= MAXGAM).then_some(())?;
+        let g = scaled_gamma_ratio_dd([], [Dd { hi: x, lo: d }])?;
+        // exp_rounded_times adds one rounding to the double-double Gamma ratio.
+        let c = exp_rounded_times(g.l, Dd::new(g.m)).ldexp(g.e);
+        return c
+            .is_normal()
+            .then_some((c, 0.0, 1.0, g.err + 0.5 * f64::EPSILON));
+    }
     let t = |y: f64| if d == 0.0 { 0.0 } else { d * psi(y) };
     if (-MAXGAM..=-0.5).contains(&x) {
         // Reflection (DLMF 5.5.E3), omitting d from -x. Near a pole, s and the three product
@@ -298,7 +318,7 @@ fn power_term(
 
 /// Garrappa (2015), section 3, in sqrt(s) coordinates: the trapezoid sum plus the residues of the
 /// poles right of the contour.
-fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
+fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     // E(a, 0, z) = z E(a, a, z) removes the vanishing leading inverse power.
     let shift = b == a && radius > 1.0;
     let b = if shift { 0.0 } else { b };
@@ -307,13 +327,15 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     let rho = radius.powf(1.0 / a);
     (a <= MAXGAM && rho.is_finite()).then_some(())?;
     let poles = poles(a, z, rho);
-    let (n, c, h) = strip(&poles, loss);
+    // A retry limits exp(c^2) to sqrt(2) instead of 8, to reduce cancellation for b < 0.
+    let growth = if RETRY { 0.5 } else { 3.0 };
+    let (n, c, h) = strip(&poles, loss, (growth * LN_2).sqrt());
     // c^2 <= |s| <= c^2 + (nh)^2. The powers may grow by one precision.
     let extent = (c * c + (n * h).powi(2)).max(1.0 / (c * c));
     let power = |b: f64| a.max((a - b).abs());
     let fits = |b: f64| power(b) * extent.ln() <= loss / 2.0;
     // E(a, b, z) = 1/Gamma(b) + z E(a, a + b, z) (DLMF 10.46.3) lowers a - b for b < 0.
-    let raise = b < 0.0 && !fits(b);
+    let raise = !RETRY && b < 0.0 && !fits(b);
     let (b, offset) = if raise { (a + b, rgamma(b)) } else { (b, 0.0) };
     fits(b).then_some(())?;
     let (mut sum, mut scale) = trapezoid(a, b, z, (n, c, h), power(b));
@@ -353,11 +375,10 @@ fn poles(a: f64, z: C64, rho: f64) -> Vec<(f64, f64)> {
     poles
 }
 
-/// The last index n, abscissa c and step h of the nodes w = c + i h k, with exp(c^2) <= 8, that
-/// keep the edge errors exp(x^2 - 2π |x - c| / h) of the strip and the tail exp(c^2 - (nh)^2)
-/// within exp(-loss) (Garrappa 2015, section 3).
-fn strip(poles: &[(f64, f64)], loss: f64) -> (f64, f64, f64) {
-    let cap = (3.0 * LN_2).sqrt();
+/// The last index n, abscissa c and step h of the nodes w = c + i h k, with c <= cap, that keep the
+/// edge errors exp(x^2 - 2π |x - c| / h) of the strip and the tail exp(c^2 - (nh)^2) within
+/// exp(-loss) (Garrappa 2015, section 3).
+fn strip(poles: &[(f64, f64)], loss: f64, cap: f64) -> (f64, f64, f64) {
     let edges = || poles.iter().map(|p| p.0);
     // Strips between consecutive poles, up to the first that reaches cap.
     let lefts = once(0.0).chain(edges().take_while(|&x| x < cap));
@@ -437,6 +458,7 @@ fn ln_dd_c64(v: C64) -> (Dd, Dd) {
 
 /// The double-double product (hi + lo) w, exact for hi + lo = 1, errs by less than 3 eps^2 |hi| |w|
 /// per component.
+#[inline]
 fn mul_dd((hi, lo): (C64, C64), w: C64) -> (C64, C64) {
     let dot = |a: f64, b: f64, c: f64, d: f64, lo: f64| {
         let (p, e) = two_prod_split(a, b);
