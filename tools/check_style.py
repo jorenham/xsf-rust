@@ -39,9 +39,11 @@ CODE_SPAN = re.compile(r"`[^`]*`")
 TABLE_ROW = re.compile(r"\s*//[/!]? \|")
 # a full-line comment: indentation and marker, and its text
 COMMENT = re.compile(r"(\s*//[/!]?)(?: (.*))?$")
-# text that starts a new block rather than continuing a paragraph: a list item, table row,
-# heading, quote, link or footnote definition, display math or code fence
-BLOCK_START = re.compile(r">|[-*+|#]\s|\d+[.)]\s|\[[^\]]*\]:|\$\$|```")
+# text that starts a new block rather than continuing a paragraph: a quote, heading, list item,
+# table row, link or footnote definition, heading underline, display math or code fence
+BLOCK_START = re.compile(
+    r">+(?:\s|$)|#{1,6}\s|[-*+]\s|\||\d+[.)]\s|\[[^\]]*\]:|(?:-+|=+)\s*$|\$\$|```"
+)
 FN = re.compile(r"^(\s*)(?:pub(?:\([^)]*\))? )?(?:const )?(?:unsafe )?fn (\w+)")
 RETURN = re.compile(r"\breturn\b")
 ASSERT = re.compile(r"\bassert!\(")
@@ -86,15 +88,11 @@ def comment_findings(text: str) -> Iterator[str]:
 def is_fence(text: str) -> bool:
     """Whether comment text opens or closes a code block or display math."""
     text = text.strip()
-    return (
-        text.startswith("```")
-        or text == "$$"
-        or text.startswith("$$") != text.endswith("$$")
-    )
+    return text.startswith("```") or text.count("$$") % 2 == 1
 
 
 def wrap_finding(lines: list[str], i: int) -> str | None:
-    """A finding if comment line `i` ends early, before a paragraph that continues on `i + 1`."""
+    """A finding if the first word on line `i + 1` fits on line `i` of the same paragraph."""
     if i + 1 >= len(lines):
         return None
     this, after = COMMENT.match(lines[i]), COMMENT.match(lines[i + 1])
@@ -105,7 +103,8 @@ def wrap_finding(lines: list[str], i: int) -> str | None:
         text[0].isspace() or BLOCK_START.match(text) for text in (this[2], after[2])
     ):
         return None
-    if this[2].rstrip().endswith(("$$", "\\")):
+    # display math or a hard line break
+    if this[2].endswith("  ") or this[2].rstrip().endswith(("$$", "\\")):
         return None
     # inside a code block or display math of this comment
     fences, k = 0, i

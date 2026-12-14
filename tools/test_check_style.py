@@ -99,10 +99,14 @@ class Style(unittest.TestCase):
             (GUARDED.replace("    x\n", "    g(x, '{')\n"), GUARD),
             ("assert!(f::<1>(x).is_nan());", "use `xsref::assert_nan`"),
             ("// a\n// b", WRAP),
+            ("// a\n// >= b", "wraps early: '>=' from the next line fits"),
         ]
         for content, message in cases:
             with self.subTest(content):
                 self.assertEqual(findings(content), [f"{TEST}:1: {message}"])
+        # display math that opens and closes on one line
+        wrap = "wraps early: 'c' from the next line fits"
+        self.assertEqual(findings("/// $$a$$.\n/// b\n/// c"), [f"{TEST}:2: {wrap}"])
 
     def test_no_findings(self) -> None:
         cases = [
@@ -111,8 +115,8 @@ class Style(unittest.TestCase):
             'assert!(f(x) > 0.0, "{} is NaN: {}", x, y.is_nan());',
             "assert!(!f(x).is_nan());",
             "assert!(x.is_nan() == e);",
-            # the next line does not continue the paragraph
             "// " + "x" * (c.MAX_COLUMNS - 3) + "\n// b",
+            # the next line does not continue the paragraph
             "// a\n/// b",
             "// a\n//\n// b",
             "// a:\n// - b",
@@ -120,6 +124,12 @@ class Style(unittest.TestCase):
             "/// a\n/// [b]: https://b.org",
             "/// $$\n/// a\n/// b\n/// $$",
             "/// ```\n/// a\n/// b\n/// ```",
+            "/// ## a\n/// b",
+            "/// a\n/// ===",
+            "/// |a|b|\n/// |-|-|",
+            "/// > a\n/// > b",
+            "// >>> a\n// b",
+            "/// a  \n/// b",
             # a brace in a string literal, before a `return`
             GUARDED.replace(
                 "    x\n", '    let y = 2.0 * x;\n    let s = "}";\n    return y;\n'
