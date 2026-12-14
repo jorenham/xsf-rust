@@ -6,6 +6,7 @@ mod barnes_g;
 mod bernoulli_poly;
 mod clausen;
 mod cvm_2samp;
+mod dedekind_eta;
 mod dirichlet_l;
 mod hahn;
 mod jacobi_theta;
