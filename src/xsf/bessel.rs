@@ -172,7 +172,7 @@ impl BesselArg for Complex<f64> {
     #[inline]
     fn bessel_k(self, v: f64) -> Self {
         self.via(|z| {
-            let k = cyl_bessel_k_c64(v, z);
+            let k = cyl_bessel_k_kode::<true>(v, z, 1);
             // Unlike in xsf, return signed overflow when both components can be resolved.
             if k.re.is_nan() && k.im.is_nan() {
                 return bessel_small_argument_overflow(v.abs(), z, 1.0).unwrap_or(k);
@@ -625,7 +625,7 @@ fn bessel_k_ln_integral(v: f64, x: f64) -> f64 {
 }
 
 fn cyl_bessel_ke_c64(v: f64, z: C64) -> C64 {
-    cyl_bessel_k_kode(v, z, 2)
+    cyl_bessel_k_kode::<true>(v, z, 2)
 }
 
 /// `K_v(x)`, or `exp(x) K_v(x)` if `SCALED`, for `x > 0`. Not inlined, to keep its stack frame
@@ -976,12 +976,13 @@ fn cyl_bessel_i_amos(mut v: f64, z: C64, by_part: bool) -> C64 {
 }
 
 pub(crate) fn cyl_bessel_k_c64(v: f64, z: C64) -> C64 {
-    cyl_bessel_k_kode(v, z, 1)
+    // Spherical K has its own recovery after multiplying by sqrt(pi / (2z)).
+    cyl_bessel_k_kode::<false>(v, z, 1)
 }
 
 /// Unlike in xsf, `K_v` and `e^z K_v` share this implementation (xsf duplicates it), with
 /// `kode = 2` for exponential scaling.
-fn cyl_bessel_k_kode(mut v: f64, z: C64, kode: i32) -> C64 {
+fn cyl_bessel_k_kode<const RECOVER: bool>(mut v: f64, z: C64, kode: i32) -> C64 {
     if v.is_nan() || z.is_nan() {
         return C64::NAN;
     }
@@ -999,6 +1000,8 @@ fn cyl_bessel_k_kode(mut v: f64, z: C64, kode: i32) -> C64 {
     if overflowed_real(ierr, z) {
         /* overflow */
         cy = C64::INFINITY;
+    } else if RECOVER && ierr == 2 {
+        return recover_bessel_k(v, z, kode).unwrap_or(cy);
     }
     // AMOS flushes K to zero near Re(z) = 700, also where K is normal. Scale K exp(z) by
     // exp(-z) in two steps.
@@ -1006,7 +1009,7 @@ fn cyl_bessel_k_kode(mut v: f64, z: C64, kode: i32) -> C64 {
     // Rotate first, use componentwise mul_exp with its log fallback, and use the uniform expansion
     // for real z if the scaled result overflows.
     if kode == 1 && cy == C64::ZERO {
-        let w = cyl_bessel_k_kode(v, z, 2) * C64::cis(z.im).conj();
+        let w = cyl_bessel_k_kode::<false>(v, z, 2) * C64::cis(z.im).conj();
         if w.is_finite() {
             cy = c64(mul_exp(w.re, -z.re), mul_exp(w.im, -z.re));
         } else if z.is_real() {
@@ -1015,6 +1018,31 @@ fn cyl_bessel_k_kode(mut v: f64, z: C64, kode: i32) -> C64 {
     }
 
     cy
+}
+
+// Unlike in xsf, check for signed overflow before recurring from lower orders near the limit.
+#[cold]
+fn recover_bessel_k(v: f64, z: C64, kode: i32) -> Option<C64> {
+    // For |arg z| <= pi/4, Re(1 + (z/v)^2) >= 1 keeps the Debye expansion away from its turning
+    // points. Project the prefactor there before applying the large exponential.
+    // Allow for roundoff in the phase when testing the smaller component for overflow.
+    if (amos::MACH.4..=AMOS_MAX_ORDER.sqrt()).contains(&v)
+        && z.im.abs() <= z.re
+        && z.re >= v * f64::MIN_POSITIVE
+        && let Some((factor, mut exponent)) = amos::debye_parts(v, z, 2)
+    {
+        if kode == 2 {
+            exponent += z;
+        }
+        let p = factor * C64::cis(exponent.im);
+        let error = AMOS_ERROR_UNITS * f64::EPSILON * v.max(z.norm()) * factor.norm();
+        let min = p.re.abs().min(p.im.abs()) - error;
+        if min > 0.0 && exponent.re + min.ln() > MAXLOG {
+            return Some(p * f64::INFINITY);
+        }
+    }
+    let k = |nu: f64| amos1(amos::besk, z, nu.abs(), kode).0;
+    scaled_bessel_from_lower_orders(v, z, 1.0, k)
 }
 
 /* AMOS rejects orders above 0.5 / tol (~2e15). For real z = x > 0, check if K_v(x)
@@ -1083,7 +1111,8 @@ fn cyl_bessel_ye_c64(v: f64, z: C64) -> C64 {
         |kode| cyl_bessel_y_kode(v, z, kode),
         || {
             // From the AMOS cutoff of e^-2|Im z| on, a seed can lack its damped Hankel term.
-            let lower = || scaled_bessel_from_lower_orders(v, z, |nu| cyl_bessel_y_kode(nu, z, 2));
+            let lower =
+                || scaled_bessel_from_lower_orders(v, z, -1.0, |nu| cyl_bessel_y_kode(nu, z, 2));
             scaled_bessel_y_on_imaginary_axis(v, z)
                 .or_else(|| scaled_bessel_from_k(v, z, 0))
                 .or_else(|| (2.0 * z.im.abs() < amos::MACH.1).then(lower).flatten())
@@ -1159,11 +1188,12 @@ fn scaled_bessel(
 /// nominal error (see `besh`), with a margin over the measured 7.3
 const AMOS_ERROR_UNITS: f64 = 16.0;
 
-// Unlike in xsf, recur from lower orders where AMOS fails (DLMF 10.6.1), in units of a power of
-// two so that each component overflows separately. Keep a component only if the estimated seed
-// error, carried through the recurrence, leaves about eight digits or decides its overflow.
+// Unlike in xsf, recur from lower orders where AMOS fails, with f_(v+1) = 2v/z f_v + c f_(v-1)
+// (c = -1 for J, Y, and H, DLMF 10.6.1; c = 1 for K, DLMF 10.29.1), in units of a power of two so
+// that each component overflows separately. Keep a component only if the estimated seed error,
+// carried through the recurrence, leaves about eight digits or decides its overflow.
 #[cold]
-fn scaled_bessel_from_lower_orders(v: f64, z: C64, f: impl Fn(f64) -> C64) -> Option<C64> {
+fn scaled_bessel_from_lower_orders(v: f64, z: C64, c: f64, f: impl Fn(f64) -> C64) -> Option<C64> {
     let d = v.signum();
     let h = |k: u8| f(v - f64::from(k) * d);
     let (k, mut f1) = OVERFLOW_SEEDS
@@ -1180,9 +1210,9 @@ fn scaled_bessel_from_lower_orders(v: f64, z: C64, f: impl Fn(f64) -> C64) -> Op
     let error = f64::EPSILON * AMOS_ERROR_UNITS * v.abs().max(z.norm()).max(10.0);
     let (mut e0, mut e1) = (error * f0.norm(), error * f1.norm());
     for j in (1..=k).rev() {
-        let c = 2.0 * (v - f64::from(j) * d) / z;
-        (f0, f1) = (f1, c * f1 - f0);
-        (e0, e1) = (e1, c.norm() * e1 + e0);
+        let q = 2.0 * (v - f64::from(j) * d) / z;
+        (f0, f1) = (f1, q * f1 + c * f0);
+        (e0, e1) = (e1, q.norm() * e1 + e0);
     }
     let resolved = |x: f64| {
         let (lo, hi) = (ldexp_f64(x.abs() - e1, e), ldexp_f64(x.abs() + e1, e));
@@ -1230,8 +1260,8 @@ fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
         c64(sign * z.im, -sign * z.re),
         |kode| cyl_hankel_c64(v, z, kode, m, v.abs()),
         || {
-            let lower =
-                || scaled_bessel_from_lower_orders(v, z, |nu| cyl_hankel_c64(nu, z, 2, m, v.abs()));
+            let hankel = |nu| cyl_hankel_c64(nu, z, 2, m, v.abs());
+            let lower = || scaled_bessel_from_lower_orders(v, z, -1.0, hankel);
             if sign * z.im < 0.0 {
                 // Unlike in xsf, recover a failed damped Hankel value on the imaginary axis.
                 damped_hankel_on_imaginary_axis(v, z)
