@@ -61,21 +61,33 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
         return Some(C64::NAN);
     }
     // Specializations of the defining series (DLMF 10.46.E3, 7.6.E1).
+    if let Some(v) = ((a, b) == (2.0, 1.0)).then(|| cos_sqrt(z)).flatten() {
+        return Some(v);
+    }
     let r = z.norm();
     let value = match (a, b) {
-        (0.5, 1.0) => erfcx(Complex::from(-z)).into(),
+        // Off the real axis, erfcx has no componentwise error bound.
+        (0.5, 1.0) if z.is_real() => erfcx(Complex::from(-z)).into(),
         (1.0, 1.0) => z.exp(),
-        // Rounding sqrt(-z) shifts the phase by up to eps |z|^(1/2), with a second-order relative
-        // error up to eps^2 |z| / 2.
-        (2.0, 1.0) => (r * f64::EPSILON.powi(2) <= 2.0 * TOL).then(|| (-z).sqrt().cos())?,
         _ if !r.is_finite() => return None,
         _ if r == 0.0 => mul_rgamma(C64::ONE, b),
         (1.0, _) if is_nonpos_int(b) => {
             // Apply the phase before the two half-exponentials to retain small components.
             let (e, h) = (C64::cis(z.im), (0.5 * z.re).exp());
             let p = cpow_integral(z, Dd::new(1.0) - b);
-            // Conjugating p exchanges sums and differences in each product component.
-            checked(p * e, p.conj() * e * f64::EPSILON)? * h * h
+            // The power has a relative error of n eps in its modulus, or eps on the axes where |z|
+            // is exact, and n θ eps in its angle, where n = |1 - b| and the angle θ to the nearest
+            // axis is at most tan θ = min(|x|, |y|) / max(|x|, |y|).
+            let n = (1.0 - b).abs();
+            let (small, large) = (z.re.abs().min(z.im.abs()), z.re.abs().max(z.im.abs()));
+            let modulus = if small == 0.0 { 1.0 } else { n };
+            let turned = p.norm() * n * (small / large) * f64::EPSILON;
+            let p_error = abs(p) * (modulus * f64::EPSILON) + c64(turned, turned);
+            let product = p * e;
+            let error = abs_mul(p_error, e) + mul_rounding(p, e, product);
+            checked(product, error)
+                .map(|v| v * h * h)
+                .or_else(|| contour(a, b, z, r))?
         },
         _ if r <= 1.0 => series(a, b, z, r).or_else(|| contour(a, b, z, r))?,
         // Log convexity bounds every ratio by r / Gamma(1 + a) <= sqrt(eps/2). Only the linear
@@ -90,6 +102,20 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
 }
 
 const TOL: f64 = 1e-13;
+
+/// cos(sqrt(-z)) where its error bound allows.
+fn cos_sqrt(z: C64) -> Option<C64> {
+    let w = (-z).sqrt();
+    let v = w.cos();
+    // Rounding sqrt(-z) shifts the phase by up to eps |w| = eps |z|^(1/2), which moves each
+    // component by up to eps |w| |sin w| <= eps |w| (1 + |cos w|^2)^(1/2), with a second-order
+    // relative error up to eps^2 |z| / 2. On the real axis, cos w is real. Each component of cos w
+    // rounds twice.
+    let shift = f64::EPSILON * w.norm();
+    let moved = shift * v.norm().hypot(1.0) + v.norm() * shift * shift / 2.0;
+    let error = c64(moved, if z.is_real() { 0.0 } else { moved });
+    checked(v, error + abs(v) * (2.0 * f64::EPSILON))
+}
 
 /// Reject a value whose componentwise error estimate exceeds the relative error budget.
 fn checked(value: C64, error: C64) -> Option<C64> {
