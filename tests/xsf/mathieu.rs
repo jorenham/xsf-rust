@@ -361,6 +361,8 @@ fn test_mathieu_mod_second_kind_negative_x() {
         1e-13,
         &[
             ((30, 2.57, -2.85), (-2.562_550_814_781_889e67, 3.444_775_652_436_838_5e68)),
+            // The higher harmonics need no correction for either output.
+            ((2, 0.25, -1.25), (-48.681_906_852_572_47, 70.612_512_001_894_91)),
             // the series converges
             ((12, 2.0, -1.95), (-1.512_251_295_935_060_5e18, 1.133_088_891_276_951e19)),
             // the first kind has terms with an overflowing cosh
