@@ -205,7 +205,8 @@ def test_metrics() -> None:
         "Rust failures",
     ]
     uncompared = o.metrics([o.Row("", "", [], [4, None, None])], [])
-    assert list(uncompared.values())[3:] == [o.MISSING] * 3
+    for column in ("Ref gmean", "Ref failures", "Time ratio"):
+        assert uncompared[column] == o.MISSING
 
 
 @pytest.mark.parametrize(
