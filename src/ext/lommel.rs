@@ -11,7 +11,7 @@ use crate::{gamma, hyp1f2, hyppfq};
 /// A particular solution of $x^2 y'' + x y' + (x^2 - \nu^2)y = x^{\mu+1}$, given by [^DLMF]
 ///
 /// $$ s_{\mu,\nu}(x) = \frac{x^{\mu+1}}{4ab}
-/// {}_1F_2(1; a+1, b+1; -x^2/4), $$
+/// \hyp 1 2 1 {a+1\enspace b+1} {-x^2/4}, $$
 ///
 /// where $a = (\mu - \nu + 1)/2$ and $b = (\mu + \nu + 1)/2$.
 ///
@@ -21,7 +21,7 @@ use crate::{gamma, hyp1f2, hyppfq};
 ///
 /// # See also
 /// - [`lommel_s2`]: Lommel function $S_{\mu,\nu}(x)$
-/// - [`hyp1f2`]: Generalized hypergeometric function
+/// - [`hyp1f2`]: Generalized hypergeometric function, $\hyp 1 2 a {b_1\enspace b_2} z$
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, 11.9.3.
 #[must_use]
