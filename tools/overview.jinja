@@ -33,18 +33,19 @@
 {% endmacro %}
 {% set accuracy = "Output|Domain|N|Rust peak|Rust gmean|Reference|Ref peak|Ref gmean|Same" %}
 {% set timing = "Spec|Domain|Inputs|Rust (ns)|Reference|Ref (ns)|Ratio|±" %}
+{% set gmean = "Geometric mean of the domain gmeans in the accuracy report" %}
 {%
   set failures = "Inputs with an infinite error (∞) or a severe subnormal miss (↓), over all domains"
 %}
 {%
   set columns = [
-    ("Gmean", "Geometric mean of the xsf-rust domain gmeans in the accuracy report"),
-    ("Time", "Geometric mean of the xsf-rust time per call across domains"),
+    ("Gmean", gmean),
+    ("Time", "Geometric mean of the time per call across domains"),
     ("Failures", failures),
-    ("Name", "The SciPy function, else what the reference columns compare with"),
-    ("Gmean", "Geometric mean of the reference domain gmeans in the accuracy report"),
+    ("Name", "The SciPy function, else what these columns compare with"),
+    ("Gmean", gmean),
     ("Failures", failures),
-    ("Time ratio", "Geometric mean of xsf-rust time / xsf, SciPy or NumPy time"),
+    ("Time ratio", "Geometric mean of the time ratio across domains"),
   ]
 %}
 {%
