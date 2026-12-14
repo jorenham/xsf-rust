@@ -81,7 +81,7 @@ MAP_DOMAINS: Final = {False: 100, True: 101}
 EPS: Final = 2.0**-52
 # Patterns distinguish these cells from solid color bins even in grayscale.
 # the bins without inputs, where it is complex, in both maps
-COMPLEX: Final = {"facecolor": "0.85", "hatch": ".", "hatchcolor": "0.3"}
+COMPLEX: Final = {"facecolor": "0.85", "hatch": "..", "hatchcolor": "0.3"}
 NONE: Final = {"facecolor": "white", "hatch": "----", "hatchcolor": "black"}
 NOREF: Final = {"facecolor": "white", "hatch": "xxxx", "hatchcolor": "black"}
 NAN: Final = {"facecolor": "magenta", "hatch": r"\\\\", "hatchcolor": "black"}
