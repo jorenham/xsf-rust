@@ -10875,13 +10875,9 @@ NOTES |= {
     "mathieu_mod": (
         r"For $`2 q \cosh 2x > a`$, with $`a`$ the characteristic value: "
         r"$`A = \sqrt{M^{(1)}(x)^2 + M^{(2)}(x)^2}`$ for the first and second kind $`M^{(j)}`$ "
-        r"(or their derivatives). For $`q \le 10^{-7}`$, the results are infinite for "
-        r"$`m \ge 4`$ (`modcem`) or $`m \ge 5`$ (`modsem`)."
+        r"(or their derivatives)."
     ),
-    "mathieu_coef": (
-        r"Coefficient $`k`$ of the output. For $`q \le 10^{-7}`$, only the largest coefficient "
-        "and the two next to it are nonzero."
-    ),
+    "mathieu_coef": r"Coefficient $`k`$ of the output.",
     "sw_seq": r"Mode $`n`$ of the output for the modes $`m, \ldots, 20`$.",
     "sw_cv": "With the characteristic value `cv` rounded to the nearest f64.",
     "sw_ang": (

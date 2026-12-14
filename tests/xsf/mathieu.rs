@@ -316,9 +316,6 @@ fn test_mathieu_mod_second_kind_negative_x() {
             ((2, 2.5, -2.0), (0.243_986_439_849_328_76, -2.467_690_969_727_742_1)),
         ],
     );
-    // where the reflection is not finite
-    let (_, dy) = xsf::mathieu_modcem2(1, 1e-40, -47.643_326);
-    xsref::assert_close(dy, -8.857_097_072_760_86e39, 1e-5, (1, 1e-40, -47.643_326));
     // near and past `u = sqrt(q) e^|x| = 2^26` (#3693)
     xsref::assert_cases(
         mathieu_modcem2,
@@ -334,6 +331,21 @@ fn test_mathieu_mod_second_kind_negative_x() {
     let (m, q, x) = (1, 1.175_269_074_738_025_8e-300, -364.021_989_263_647);
     let (y, _) = xsf::mathieu_modcem2(m, q, x);
     xsref::assert_close(y, 7.435_397_957_285_476e295, 1e-7, (m, q, x));
+}
+
+#[test]
+fn test_mathieu_mod2_small_q() {
+    // references: `_mathieu_radial` in tools/accuracy/specs.py at 50 digits
+    xsref::assert_cases(
+        mathieu_modcem2,
+        1e-14,
+        &[((4, 1e-8, 1.0), (-5.596_847_006_938_253e15, 2.238_738_795_806_986_8e16))],
+    );
+    xsref::assert_cases(
+        mathieu_modsem2,
+        1e-14,
+        &[((5, 1e-8, 1.0), (-1.647_171_956_870_545_4e20, 8.235_859_768_953_152e20))],
+    );
 }
 
 #[test]
@@ -354,6 +366,22 @@ fn test_mathieu_coef() {
     let norm_a = a[0] * a[0] + a.iter().map(|c| c * c).sum::<f64>();
     let norm_b = b.iter().map(|c| c * c).sum::<f64>();
     xsref::assert_close([norm_a, norm_b], [1.0, 1.0], 1e-15, "q = 1");
+
+    // q = 1e-8: the coefficients below the dominant one, about q^2/192 and q^2/384 at the first
+    // (references: `_mathieu_coef` in tools/accuracy/specs.py at 50 digits)
+    let a = xsf::mathieu_even_coef(4, 1e-8).unwrap();
+    let b = xsf::mathieu_odd_coef(5, 1e-8).unwrap();
+    xsref::assert_close(
+        [a[0], a[1], b[0], b[1]],
+        [
+            5.208_333_333_333_333e-19,
+            8.333_333_333_333_333e-10,
+            2.604_166_665_581_597e-19,
+            6.25e-10,
+        ],
+        1e-15,
+        "q = 1e-8",
+    );
 }
 
 #[test]

@@ -6,8 +6,6 @@
 
 #![allow(clippy::let_and_return)]
 
-use core::f64::consts::SQRT_2;
-
 use super::{Status, jynb, try_zeroed};
 use crate::utils::{SQRT_EPSILON, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::polevl::polevl;
@@ -456,7 +454,6 @@ pub(crate) fn fcoef(kd: i32, m: i32, q: f64, a: f64, fc: &mut [f64]) {
     //                 KD=4 case
     // =====================================================
 
-    let mut jm = 0;
     let mut kb: i32;
     let mut f1: f64;
     let mut s: f64;
@@ -471,61 +468,11 @@ pub(crate) fn fcoef(kd: i32, m: i32, q: f64, a: f64, fc: &mut [f64]) {
 
     fc.fill(0.0);
 
-    let qm: f64 = if q.abs() <= 1.0e-7 {
-        // Expansion up to order Q^1 (Abramowitz & Stegun 20.2.27-28)
-        if kd == 1 {
-            jm = m / 2 + 1;
-        } else if (kd == 2) || (kd == 3) {
-            jm = (m - 1) / 2 + 1;
-        } else if kd == 4 {
-            jm = m / 2;
-        }
+    let qm = qm(q);
 
-        if jm as usize >= fc.len() {
-            fc.fill(f64::NAN);
-            return;
-        }
-        // Proceed using the simplest expansion
-        // NOTE: the `fc[jm - 2]` writes below index out of bounds (C++ UB; panics here) for
-        // invalid (kd, m) combinations, e.g. kd == 4 with m == 3, or a negative m.
-        if kd == 1 || kd == 2 {
-            if m == 0 {
-                fc[0] = 1.0 / SQRT_2;
-                fc[1] = -q / (2.0 * SQRT_2);
-            } else if m == 1 {
-                fc[0] = 1.0;
-                fc[1] = -q / 8.0;
-            } else if m == 2 {
-                fc[0] = q / 4.0;
-                fc[1] = 1.0;
-                fc[2] = -q / 12.0;
-            } else {
-                fc[(jm - 1) as usize] = 1.0;
-                fc[jm as usize] = -q / (4.0 * f64::from(m + 1));
-                fc[(jm - 2) as usize] = q / (4.0 * f64::from(m - 1));
-            }
-        } else if kd == 3 || kd == 4 {
-            if m == 1 {
-                fc[0] = 1.0;
-                fc[1] = -q / 8.0;
-            } else if m == 2 {
-                fc[0] = 1.0;
-                fc[1] = -q / 12.0;
-            } else {
-                fc[(jm - 1) as usize] = 1.0;
-                fc[jm as usize] = -q / (4.0 * f64::from(m + 1));
-                fc[(jm - 2) as usize] = q / (4.0 * f64::from(m - 1));
-            }
-        }
-        return;
-    } else {
-        qm(q)
-    };
-
-    // NOTE: if `qm` is NaN (q < -1e-7 or q NaN) or +inf (q == +inf), the C++ `(int)` cast is UB
-    // (x86-64 yields INT_MIN, after which `fc[km - 1]` is out of bounds); `as i32` gives 0
-    // (-> out-of-bounds panic below) resp. i32::MAX (-> the NaN branch below). For finite
-    // q > 1e-7, qm >= 7.5.
+    // NOTE: if `qm` is NaN (q < 0 or q NaN) or +inf (q == +inf), the C++ `(int)` cast is UB (x86-64
+    // yields INT_MIN, after which `fc[km - 1]` is out of bounds); `as i32` gives 0 (a panic below)
+    // resp. i32::MAX (the NaN branch below). For finite q >= 0, qm >= 7.5.
     let km = (qm + 0.5 * f64::from(m)) as i32;
 
     if km as usize >= fc.len() {
@@ -534,29 +481,46 @@ pub(crate) fn fcoef(kd: i32, m: i32, q: f64, a: f64, fc: &mut [f64]) {
         return;
     }
 
-    // Unlike in xsf, anchor the low modes at their dominant harmonic at small q.
-    // This rewrites the Fourier recurrences and normalization (DLMF 28.4.5–12)
-    // to avoid dividing a rounded difference of characteristic values by q.
-    if (1..=2).contains(&m) && q > 0.0 && q <= LOW_MODE_SMALL_Q {
+    // Unlike in xsf, at small q, anchor the coefficients at the dominant harmonic m and solve the
+    // Fourier recurrences (DLMF 28.4.5-8) by continued fractions in their stable directions. xsf
+    // takes the first-order expansion (A&S 20.2.27-28) for q <= 1e-7. Above it, for m = 1, 2, its
+    // recurrence divides by a difference that cancels at small q.
+    let small_q = if (1..=2).contains(&m) {
+        LOW_MODE_SMALL_Q
+    } else {
+        1.0e-7
+    };
+    if q <= small_q {
         let f = &mut fc[..km as usize];
-        let even_cos = kd == 1;
-        let anchor = usize::from(even_cos);
-        let denominator = |j| {
-            let h = f64::from(m) + 2.0 * (j - anchor) as f64;
+        let p = ((m - kd / 2) / 2) as usize;
+        let gap = |j: usize| {
+            let h = f64::from(2 * j as u32) + f64::from(kd / 2);
             a - h * h
         };
-        let mut ratio = q / denominator(f.len());
-        for j in (anchor + 1..f.len()).rev() {
-            ratio = q / (denominator(j) - q * ratio);
+        // A_0 counts twice in the row of A_2 (DLMF 28.4.5) and in the normalization (28.4.9).
+        let weight = |j| if kd == 1 && j == 0 { 2.0 } else { 1.0 };
+        let mut ratio = q / gap(f.len());
+        for j in (p + 1..f.len()).rev() {
+            ratio = weight(j - 1) * q / (gap(j) - q * ratio);
             f[j] = ratio;
         }
-        f[anchor] = 1.0;
-        let mut norm = 1.0;
-        if even_cos {
-            f[0] = q / a;
-            norm += 2.0 * f[0] * f[0];
+        // The rows of A_1 and B_1 start with (a - 1 - q) A_1 and (a - 1 + q) B_1 (DLMF 28.4.6-7).
+        let mut coupling = if kd == 2 || kd == 3 {
+            neg_one_pow(kd) * q
+        } else {
+            0.0
+        };
+        for j in 0..p {
+            f[j] = q / (gap(j) - coupling);
+            coupling = weight(j) * q * f[j];
         }
-        for j in anchor + 1..f.len() {
+        f[p] = 1.0;
+        let mut norm = weight(p);
+        for j in (0..p).rev() {
+            f[j] *= f[j + 1];
+            norm += weight(j) * f[j] * f[j];
+        }
+        for j in p + 1..f.len() {
             f[j] *= f[j - 1];
             norm += f[j] * f[j];
         }
@@ -898,13 +862,11 @@ fn first_kind_near_origin(
     fg: &[f64],
 ) -> Option<(f64, f64)> {
     let w = a - 2.0 * q;
-    // Use the low-q characteristic solver above fcoef's linear approximation.
     // Stay away from a turning point and keep the Taylor step small.
     let taylor = a.sqrt() * x.abs() <= 1.0 / 64.0;
     // The unnormalized origin value or slope is proportional to fg[0]^2.
     let tiny_origin = fg[0].abs() < f64::MIN_POSITIVE.sqrt();
-    if !(q > 1.0e-7
-        && q <= 3.0 * f64::from(m)
+    if !(q <= 3.0 * f64::from(m)
         && a >= 1.0
         && w >= a / 32.0
         && (taylor || (tiny_origin && 2.0 * q * (2.0 * x).cosh() < a)))
