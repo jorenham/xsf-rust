@@ -1049,31 +1049,26 @@ pub(crate) fn mtu12(
     // Rust's `as i32` saturates (NaN -> 0), so a huge qm returns NaNs (km >= 251), whereas g++ on
     // x86-64 gives km = INT_MIN (then jynb(INT_MIN + 1, ...)).
     let km = (qm + 0.5 * f64::from(m)) as i32;
-    if km >= 251 {
-        *f1r = f64::NAN;
-        *d1r = f64::NAN;
-        *f2r = f64::NAN;
-        *d2r = f64::NAN;
-        return None;
-    }
 
-    // allocate memory after a possible NAN return
-    let fg = try_zeroed(251);
-    // Unlike in xsf, allow Bessel orders up to two Fourier indices plus their offset.
-    let [bj1, dj1, bj2, dj2, by1, dy1, by2, dy2] =
-        core::array::from_fn(|_| try_zeroed(2 * km as usize + 2));
-
-    let (
+    // Unlike in xsf, a huge km and an allocation failure share one NaN return. Allow Bessel orders
+    // up to two Fourier indices plus their offset.
+    let arrays = (km < 251).then(|| {
+        let bessel: [_; 8] = core::array::from_fn(|_| try_zeroed(2 * km as usize + 2));
+        (try_zeroed(251), bessel)
+    });
+    let Some((
         Some(mut fg),
-        Some(mut bj1),
-        Some(mut dj1),
-        Some(mut bj2),
-        Some(mut dj2),
-        Some(mut by1),
-        Some(mut dy1),
-        Some(mut by2),
-        Some(mut dy2),
-    ) = (fg, bj1, dj1, bj2, dj2, by1, dy1, by2, dy2)
+        [
+            Some(mut bj1),
+            Some(mut dj1),
+            Some(mut bj2),
+            Some(mut dj2),
+            Some(mut by1),
+            Some(mut dy1),
+            Some(mut by2),
+            Some(mut dy2),
+        ],
+    )) = arrays
     else {
         *f1r = f64::NAN;
         *d1r = f64::NAN;
@@ -1494,5 +1489,13 @@ mod tests {
         // more than `MAX_EXTRA_TERMS` extra terms, or none
         assert_eq!(depth(1, 500_000_000, 6e18), None);
         assert_eq!(depth(1, 2, 1.0), None);
+    }
+
+    #[test]
+    fn mtu12_huge_q() {
+        let mut out = [0.0; 4];
+        let [f1r, d1r, f2r, d2r] = &mut out;
+        assert!(mtu12(1, 2, 1, 1e10, 1.0, f1r, d1r, f2r, d2r).is_none());
+        assert!(out.iter().all(|v| v.is_nan()));
     }
 }
