@@ -70,13 +70,10 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
     let r = z.norm();
     let integrate = || contour::<false>(a, b, z, r);
     let sum = || series::<false>(a, b, z, r);
-    let retry = || {
+    let retry = || contour::<true>(a, b, z, r);
+    let retry_series = || {
         (b < 0.0).then_some(())?;
-        if r <= 1.0 {
-            series::<true>(a, b, z, r)
-        } else {
-            contour::<true>(a, b, z, r)
-        }
+        series::<true>(a, b, z, r)
     };
     let value = match (a, b) {
         // Off the real axis, erfcx has no componentwise error bound.
@@ -99,9 +96,13 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
             let error = abs_mul(p_error, e) + mul_rounding(p, e, product);
             checked(product, error)
                 .map(|v| v * h * h)
-                .or_else(integrate)?
+                .or_else(integrate)
+                .or_else(retry)?
         },
-        _ if r <= 1.0 => sum().or_else(integrate).or_else(retry)?,
+        _ if r <= 1.0 => sum()
+            .or_else(integrate)
+            .or_else(retry_series)
+            .or_else(retry)?,
         // Every term ratio is at most r / Gamma(1 + a) <= sqrt(eps/2) by log convexity.
         _ if a > MAXGAM - 1.0 => {
             (z.is_real() && b >= 1.0 && r <= (0.5 * f64::EPSILON).sqrt() * f64::MAX)
@@ -210,9 +211,7 @@ fn series<const RETRY: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             bounded(power_term(power, coefficient(x.hi, x.lo)?, exponent), k - 1.0)
         };
         term.is_finite().then_some(())?;
-        // Compensated summation (ibid., Algorithm 4.4).
-        let (re, im) = (two_sum(sum.re, term.re), two_sum(sum.im, term.im));
-        (sum, sum_lo) = (c64(re.0, im.0), sum_lo + c64(re.1, im.1));
+        (sum, sum_lo) = add_term(sum, sum_lo, term);
         sum_error += error.0;
         let last = k == f64::from(MAX_TERMS);
         // Later terms shrink by at least `ratio` per step relative to `bound`.
@@ -327,35 +326,51 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64
     let rho = radius.powf(1.0 / a);
     (a <= MAXGAM && rho.is_finite()).then_some(())?;
     let poles = poles(a, z, rho);
-    // A retry limits exp(c^2) to sqrt(2) instead of 8, to reduce cancellation for b < 0.
-    let growth = if RETRY { 0.5 } else { 3.0 };
-    let (n, c, h) = strip(&poles, loss, (growth * LN_2).sqrt());
+    // On retry, aim for 2 |a - b| c <= 1 to reduce phase cancellation, with 1 / cap^2 <= loss.
+    let cap = if RETRY {
+        (0.5 / (a - b).abs().max(1.0)).max(1.0 / loss.sqrt())
+    } else {
+        (3.0 * LN_2).sqrt()
+    };
+    let (n, c, h) = strip(&poles, loss, cap);
     // c^2 <= |s| <= c^2 + (nh)^2. The powers may grow by one precision.
     let extent = (c * c + (n * h).powi(2)).max(1.0 / (c * c));
-    let power = |b: f64| a.max((a - b).abs());
-    let fits = |b: f64| power(b) * extent.ln() <= loss / 2.0;
-    // E(a, b, z) = 1/Gamma(b) + z E(a, a + b, z) (DLMF 10.46.3) lowers a - b for b < 0.
+    let fits = |b: f64| a.max((a - b).abs()) * extent.ln() <= loss / 2.0;
+    // E(a, b, z) = 1/Gamma(b) + z E(a, a + b, z) (DLMF 10.46.3) lowers a - b for b < 0. The retry
+    // avoids cancellation between the offset and the scaled integral.
     let raise = !RETRY && b < 0.0 && !fits(b);
-    let (b, offset) = if raise { (a + b, rgamma(b)) } else { (b, 0.0) };
-    fits(b).then_some(())?;
-    let (mut sum, mut scale) = trapezoid(a, b, z, (n, c, h), power(b));
+    let offset = if raise { rgamma(b) } else { 0.0 };
+    let b = if raise { Dd::new(a) + b } else { Dd::new(b) };
+    fits(b.hi).then_some(())?;
+    let (mut sum, mut scale) = trapezoid::<RETRY>(a, a - b, z, (n, c, h));
     let log_z = ln_dd_c64(z);
-    for (_, t) in poles.into_iter().filter(|p| p.0 > c) {
+    // Conjugate residues add exactly on the real axis. Each addition to sum rounds once.
+    let real = z.is_real();
+    for (_, t) in poles
+        .into_iter()
+        .filter(|p| p.0 > c && (!real || p.1 >= 0.0))
+    {
         let (term, weight) = residue(a, b, rho, log_z, t);
-        sum += term;
-        scale += weight;
+        let count = if real && t > 0.0 { 2.0 } else { 1.0 };
+        sum += term * count;
+        scale += weight * count + abs(sum) * 0.5;
     }
-    if z.is_real() {
+    if real {
         sum.im = 0.0;
         scale.im = 0.0;
     }
-    let unit = z / radius;
     // Undo the step of the recurrence, if any.
     let (sum, scale) = if shift {
-        (sum / z, abs_mul(scale, unit) / radius)
+        // Smith division rounds the ratio, two products, two sums and the quotient.
+        let value = sum / z;
+        let rounding = 3.0 * value.l1_norm();
+        let error = c64(rounding, if real { 0.0 } else { rounding });
+        (value, abs_mul(scale, z / radius) / radius + error)
     } else if raise {
-        // The estimate's slack covers the product rounding, not the offset.
-        (sum * z + offset, abs_mul(scale, unit) * radius + c64(offset.abs(), 0.0))
+        let product = sum * z;
+        let value = product + offset;
+        let rounding = mul_rounding(sum, z, product) / f64::EPSILON + abs(value) * 0.5;
+        (value, abs_mul(scale, z) + rounding + c64(offset.abs() * COEFFICIENT_ERROR, 0.0))
     } else {
         (sum, scale)
     };
@@ -394,24 +409,39 @@ fn strip(poles: &[(f64, f64)], loss: f64, cap: f64) -> (f64, f64, f64) {
     (n.ceil(), c, h)
 }
 
-/// The trapezoid sum over the nodes and its error scale. `power` bounds the exponents of s.
-fn trapezoid(a: f64, b: f64, z: C64, (n, c, h): (f64, f64, f64), power: f64) -> (C64, C64) {
+/// Compensated sum (Ogita, Rump and Oishi 2005, Algorithm 4.4).
+#[inline]
+fn add_term(sum: C64, lo: C64, term: C64) -> (C64, C64) {
+    let (re, im) = (two_sum(sum.re, term.re), two_sum(sum.im, term.im));
+    (c64(re.0, im.0), lo + c64(re.1, im.1))
+}
+
+/// The trapezoid sum and its componentwise error bound in eps.
+fn trapezoid<const RETRY: bool>(
+    a: f64,
+    power: Dd,
+    z: C64,
+    (n, c, h): (f64, f64, f64),
+) -> (C64, C64) {
+    let Dd { hi: p, lo: dp } = power;
     // Pair conjugate nodes, factoring Im z out of F(z) - F(conj(z)).
-    let (mut sum, mut scale) = (C64::ZERO, C64::ZERO);
-    // Near z = 1, use (s^a - 1) - (z - 1), which at most triples the error bound away from s^a = 1.
+    let (mut sum, mut lo, mut scale) = (C64::ZERO, C64::ZERO, C64::ZERO);
+    // Near z = 1, (s^a - 1) - (z - 1) reduces cancellation.
     let near_one = (z - 1.0).norm() <= 0.5;
     let shifted = if near_one { z - 1.0 } else { z };
     for k in 0..=n as i32 {
         let w = c64(c, h * f64::from(k));
         let s = w * w;
-        let log_s = s.ln();
-        let num = w * (s + log_s * (a - b)).exp();
+        let modulus = w.norm_sqr();
+        let log_s = c64(modulus.ln(), 2.0 * (w.im / c).atan());
+        let num = w * (s + log_s * p).exp();
         let den = if near_one {
             cexpm1(log_s * a)
         } else {
             (log_s * a).exp()
         };
-        let f = num / (den - shifted);
+        let d = den - shifted;
+        let f = num / d;
         let (g, im) = if z.is_real() {
             (f, C64::ZERO)
         } else {
@@ -419,15 +449,40 @@ fn trapezoid(a: f64, b: f64, z: C64, (n, c, h): (f64, f64, f64), power: f64) -> 
             (num / d, f * z.im / d)
         };
         let weight = if k == 0 { 0.5 } else { 1.0 };
-        sum += c64(f.re + g.re, 2.0 * im.re) * weight;
-        scale += c64(f.l1_norm() + g.l1_norm(), 2.0 * im.l1_norm()) * weight;
+        (sum, lo) = add_term(sum, lo, c64(f.re + g.re, 2.0 * im.re) * weight);
+        // In eps, w, |w|^2 and Im w / c add 1 + 1 + 0.5 to log(s). One-ulp libm and the product by
+        // p add 1.5 |log(s)| before scaling by |p|.
+        let l = log_s.norm_sqr().sqrt();
+        let log_error = 2.5 + 1.5 * l;
+        // w^2 adds 2 |s|, the final sum adds half its modulus and dp adds |dp log(s)| / eps.
+        let exponent =
+            2.5 * modulus + p.abs() * (log_error + 0.5 * l) + dp.abs() / f64::EPSILON * l;
+        // The denominator amplifies the error of exp(a log(s)) by |s^a| / |s^a - z|.
+        let distance = d.re.abs().max((den.im.abs() - shifted.im.abs()).abs());
+        let size = den.l1_norm();
+        // In units of |den| eps, cexpm1 adds 3 + 2 * 7.5 in Re and 3 in Im (norm < 19).
+        // |cosm1| <= 2 |den| and cos - 1 loses at most a factor 7 where cos <= 7/8.
+        let divisor = if near_one {
+            ((size + 1.0) * a * log_error + 19.0 * size) / distance
+        } else {
+            (a * log_error + 2.5) * size / distance
+        };
+        // w, exp, product, subtraction, Smith division and pairing add 0.5+2.5+1.5+0.5+3+0.5 eps.
+        // The imaginary part has a second subtraction and division and one more product.
+        let error = exponent + 8.5 + divisor;
+        let norm = |v: C64| if RETRY { v.norm() } else { v.l1_norm() };
+        let parts = c64((norm(f) + norm(g)) * error, 2.0 * norm(im) * (error + 4.0 + divisor));
+        scale += parts * weight;
     }
-    // A relative perturbation of s enters s^p multiplied by p.
-    (sum * (h / PI), scale * ((1.0 + power) * (h / PI)))
+    // The sum adds gamma_n^2 <= (n eps)^2 times the absolute sum (Ogita et al., Prop. 4.5).
+    let value = sum + lo;
+    // The final addition, PI, division and product round once each.
+    let error = scale * (1.0 + n * n * f64::EPSILON) + abs(value) * 2.0;
+    (value * (h / PI), error * (h / PI))
 }
 
 /// The residue at the pole s = ρ e^(iπt) and its componentwise error bound in eps.
-fn residue(a: f64, b: f64, rho: f64, log_z: (Dd, Dd), t: f64) -> (C64, C64) {
+fn residue(a: f64, b: Dd, rho: f64, log_z: (Dd, Dd), t: f64) -> (C64, C64) {
     let s = c64(cospi(t), sinpi(t)) * rho;
     // ln s = (ln z + 2πij) / a. Correct fl(s) by the residual ln s - ln(fl(s)).
     let j = (0.5 * (a * t - log_z.1.hi / PI)).round();
