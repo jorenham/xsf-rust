@@ -58,4 +58,5 @@ fn test_lommel_v() {
         |(n, w, z)| lommel_v(n, w, z).unwrap(),
         &[(0, 0.0, 0.0), (1, -0.0, 1.0), (2, f64::INFINITY, 0.0), (0, 1.0, f64::NAN)],
     );
+    assert_eq!(lommel_v(0, f64::MIN_POSITIVE, 4.0), None);
 }
