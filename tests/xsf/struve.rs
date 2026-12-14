@@ -142,6 +142,19 @@ fn test_struve_h_l_large_order() {
 }
 
 #[test]
+fn test_struve_h_turning_point() {
+    // Arb via the hypergeometric series (DLMF 11.2.1)
+    xsref::assert_cases(
+        struve_h,
+        1e-15,
+        &[
+            ((1640.0, 1629.0), 1.593_742_970_459_715e210),
+            ((2343.0, 2342.0), 1.225_919_005_466_829e308),
+        ],
+    );
+}
+
+#[test]
 fn test_struve_l_large_z_iv() {
     // the large-z expansion, where `iv` of large order was the largest error (Arb)
     xsref::assert_cases(
