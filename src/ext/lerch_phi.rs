@@ -3,7 +3,7 @@ use std::ops::{Mul, Sub};
 
 use crate::ext::ln_dd;
 use crate::xsf::cephes::ZETA_A;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_sum};
 use crate::xsf::{ZETA_BORWEIN_COEFF, kahan_step};
 use crate::{comb, dirichlet_eta, scaled_expn, zeta};
 
@@ -89,7 +89,7 @@ pub fn lerch_phi(z: f64, s: f64, a: f64) -> f64 {
         if p > 0.0
             && (!term.is_finite() || weight.abs() < f64::MIN_POSITIVE || growing && lo != 0.0)
         {
-            let log = ln_dd(z.abs()) * n + ln_dd(Dd { hi: x, lo }) * p;
+            let log = ln_dd(z.abs()) * n + ln_dd(dd(x, lo)) * p;
             term = (log.hi.exp() * log.lo.exp()).copysign(weight);
         }
         abs_sum += term.abs();

@@ -410,7 +410,7 @@ impl DoubleDouble {
             (hi, lo) = quick_two_sum(hi, lo);
         }
 
-        Self { hi, lo }
+        dd(hi, lo)
     }
 
     #[inline]
@@ -437,7 +437,7 @@ impl DoubleDouble {
             low += t + (e + (x.hi * y.lo + x.lo * y.hi));
         }
         let (hi, lo) = two_sum(sum, low);
-        Self { hi, lo }
+        dd(hi, lo)
     }
 
     #[inline]
@@ -797,7 +797,7 @@ mod tests {
             (1.0, 1e3, 9.999_996_666_668_666e-4, 9.354_834_016_115_978e-20),
             (7.0, 10.0, 0.610_725_964_389_208_6, 5.222_355_941_934_75e-17),
         ] {
-            let err = atan(p, q) - DoubleDouble { hi, lo };
+            let err = atan(p, q) - dd(hi, lo);
             assert!(err.hi.abs() <= pow2(-104) * hi);
         }
     }

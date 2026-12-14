@@ -279,7 +279,7 @@ const MIDDLE: Center =
 const RIGHT: Center = {
     let hi = 1.0 - LEFT.cdf.hi;
     let lo = ((1.0 - hi) - LEFT.cdf.hi) - LEFT.cdf.lo;
-    Center::new(1.0, Dd { hi, lo }, LEFT.density)
+    Center::new(1.0, dd(hi, lo), LEFT.density)
 };
 
 fn ndtr_central(a: f64) -> f64 {

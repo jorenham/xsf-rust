@@ -16,7 +16,7 @@ use crate::utils::{
     DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI, exp_remainder_coeffs, pow2,
 };
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_2_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
+    DoubleDouble as Dd, FRAC_2_PI_DD, LN_SQRT_2PI_DD, LOG2, dd, frexp_f64, ldexp_f64, two_sum,
 };
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
@@ -1571,10 +1571,7 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
     // Correct each f64 reciprocal with its fused residual.
     let reciprocal = |x: f64| {
         let hi = x.recip();
-        Dd {
-            hi,
-            lo: (-x).mul_add(hi, 1.0) * hi,
-        }
+        dd(hi, (-x).mul_add(hi, 1.0) * hi)
     };
 
     for i in 1..=MAX_TERMS {

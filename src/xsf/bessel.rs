@@ -1878,7 +1878,7 @@ fn bessel_jy_debye(order: f64, x: f64) -> (f64, f64) {
         // ξ - arg(S) = x - shift, as w = x - |v| u
         let shift = angle * v + FRAC_PI_2_DD.mul_pwr2(0.5) + correction;
         let (hi, lo) = two_sum(x, -shift.hi);
-        let (sin, cos) = Dd { hi, lo }.sin_cos();
+        let (sin, cos) = dd(hi, lo).sin_cos();
         let (sin_lo, cos_lo) = shift.lo.sin_cos();
         (cos * cos_lo + sin * sin_lo, sin * cos_lo - cos * sin_lo)
     };

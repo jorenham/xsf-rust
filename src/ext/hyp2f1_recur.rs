@@ -954,10 +954,7 @@ const fn ln_dd_recip(k: i64) -> Dd {
     const SCALE: i64 = 1 << 56;
     let hi = 1.0 / k as f64;
     let rem = SCALE - (hi * SCALE as f64) as i64 * k;
-    Dd {
-        hi,
-        lo: (rem as f64 / SCALE as f64) / k as f64,
-    }
+    dd(hi, (rem as f64 / SCALE as f64) / k as f64)
 }
 
 // DLMF 5.11.1 for g >= LGAM_STIRLING_MIN.
@@ -1923,7 +1920,7 @@ mod tests {
         assert!((ln_dd(x) - expected).abs().hi <= pow2(-175));
 
         for lo in [-DENORM_MIN, DENORM_MIN] {
-            assert_eq!(ln_dd(Dd { hi: 1.0, lo }), Dd::new(lo));
+            assert_eq!(ln_dd(dd(1.0, lo)), Dd::new(lo));
         }
     }
 
@@ -1948,7 +1945,7 @@ mod tests {
     #[test]
     fn test_ln_gamma_non_finite() {
         for (hi, lo) in [(1.0, f64::NAN), (1.0, f64::INFINITY), (f64::NAN, 0.0)] {
-            assert!(ln_gamma(Dd { hi, lo }).is_none(), "{hi:e} + {lo:e}");
+            assert!(ln_gamma(dd(hi, lo)).is_none(), "{hi:e} + {lo:e}");
         }
     }
 

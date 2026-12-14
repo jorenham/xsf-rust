@@ -193,10 +193,10 @@ fn pow_rising_ln_finite(x: Dd, d: f64) -> f64 {
         return pow_rising_ln_large(x.hi, d);
     }
     let y = if x.lo == 0.0 {
-        Dd { hi, lo }
+        dd(hi, lo)
     } else {
         let (hi, lo) = quick_two_sum(hi, lo + x.lo);
-        Dd { hi, lo }
+        dd(hi, lo)
     };
     let x_pole = x.hi <= 0.0 && x.is_integer();
     let y_pole = y.hi <= 0.0 && y.is_integer();
@@ -374,5 +374,5 @@ pub fn pow_falling_ln(x: f64, m: f64) -> f64 {
     }
 
     let (hi, lo) = two_sum(x, 1.0);
-    0.0 - pow_rising_ln_finite(Dd { hi, lo }, -m)
+    0.0 - pow_rising_ln_finite(dd(hi, lo), -m)
 }
