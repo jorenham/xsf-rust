@@ -335,9 +335,11 @@ def metrics(
     """Sort key, text, boldness and mark class of each summary column."""
     compared = any(r.ref != "—" for r in errors + times)
     means = [aggregate(errors, side) for side in range(2)]
-    known = [m for m in means if m is not None]
-    # Bold the smaller gmean, unless both are equal at the displayed precision.
-    contested = len({scientific(m) for m in known}) == len(means)
+    # Bold the smaller gmean over the domains both sides cover, unless both are equal at the
+    # displayed precision.
+    shared = [r for r in errors if None not in r.values[:2]]
+    paired = [m for side in range(2) if (m := aggregate(shared, side)) is not None]
+    contested = len({scientific(m) for m in paired}) == len(means)
     counts = [
         (sum(r.infinite[side] for r in errors), sum(r.misses[side] for r in errors))
         for side in range(2)
@@ -353,7 +355,7 @@ def metrics(
         if value is None:
             yield MISSING
         else:
-            bold = contested and value == min(known)
+            bold = contested and paired[side] == min(paired)
             yield str(value), scientific(value), bold, "bad" if value >= BAD else ""
 
         if not side:
