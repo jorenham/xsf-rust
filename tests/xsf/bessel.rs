@@ -1278,6 +1278,36 @@ fn test_bessel_k_huge_order_overflow() {
 }
 
 #[test]
+fn test_bessel_k_complex_near_overflow() {
+    // Arb
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_ke(v, z),
+        1e-12,
+        &[
+            ((397.6, c64(55.92, -5.355)), c64(1.023_431_152_336_467e305, 1.482_633_659_115_43e307)),
+            (
+                (327.6, c64(-26.74, 9.199)),
+                c64(7.802_371_304_823_132e291, -2.908_318_685_710_128_7e289),
+            ),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_k(v, z),
+        1e-12,
+        &[
+            (
+                (103.9, c64(0.07248, 0.03656)),
+                c64(-1.857_027_075_780_093_3e307, 1.185_677_867_570_854_4e308),
+            ),
+            (
+                (740.1, c64(-39.42, 208.9)),
+                c64(1.403_881_126_450_104_6e307, -8.870_495_269_929_01e306),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_bessel_jyi_near_overflow() {
     // mpmath: bessely(v, x), besselj(v, x), and besseli(v, x) * exp(-x)
     xsref::assert_cases(
