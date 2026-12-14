@@ -4912,9 +4912,9 @@ def _mathieu_all_terms(odd: int, kind: int, derivative: bool) -> Floor:
     """A floor at the inputs where `mtu12` (src/xsf/specfun/mathieu.rs) adds the terms of the
     Bessel product series after the first negligible one, unlike xsf, and where the truncation
     error of xsf happens to cancel its rounding errors."""
-    inputs = {(0, 1, False): {(2.0, 1000.9, 1.0)}}.get((odd, kind, derivative), set())
+    selected = (odd, kind, derivative) == (0, 1, False)
     return Floor(
-        lambda a: a in inputs,
+        lambda a: selected and a == (2.0, 1000.9, 1.0),
         2e-15,
         "unlike xsf, `mtu12` adds all `km` terms, so the series rounds differently",
     )

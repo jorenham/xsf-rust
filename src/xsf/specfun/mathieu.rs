@@ -1195,7 +1195,8 @@ pub(crate) fn mtu12(
         return Status::Ok;
     }
     // Unlike in xsf, the four series below sum all km terms rather than stop at the first
-    // negligible one: a product of Bessel functions can nearly vanish before the largest terms.
+    // negligible term from the fifth on: a product of Bessel functions can nearly vanish before the
+    // largest terms.
     if kc != 2 {
         *f1r = 0.0;
         for k in 1..=km {
