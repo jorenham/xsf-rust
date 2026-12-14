@@ -134,20 +134,17 @@
       white-space: nowrap;
     }
     .legend {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
-      gap: 1rem 2.5rem;
-      padding: 0 1.25rem 1rem;
-      border: 1px solid var(--line);
-      border-radius: 0.5rem;
-      background: var(--soft);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem 3rem;
+    }
+    .legend > div {
+      flex: 0 1 26rem;
     }
     .legend h2 {
-      grid-column: 1 / -1;
-      margin: 0 -1.25rem;
-      padding: 0.6rem 1.25rem;
-      border-bottom: 1px solid var(--line);
-      font-size: 1rem;
+      flex-basis: 100%;
+      margin: 0;
+      font-size: 1.1rem;
     }
     .legend h3 {
       margin: 0 0 0.5rem;
