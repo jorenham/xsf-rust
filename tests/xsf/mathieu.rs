@@ -345,10 +345,27 @@ fn test_mathieu_mod_second_kind_negative_x() {
         1e-6,
         &[((1, 1.0, -20.0), (5.977_901_728_792_128e-5, 25_874.944_095_068_52))],
     );
+    // below the turning point (#4073); 50 digits from `_mathieu_radial` in tools/accuracy/specs.py
+    xsref::assert_cases(
+        mathieu_modcem2,
+        1e-13,
+        &[
+            ((30, 2.57, -2.85), (-2.562_550_814_781_889e67, 3.444_775_652_436_838_5e68)),
+            // the series converges, so it is kept
+            ((12, 2.0, -1.95), (-1.512_251_295_935_061e18, 1.133_088_891_276_951e19)),
+        ],
+    );
+    xsref::assert_cases(
+        mathieu_modsem2,
+        1e-13,
+        &[((25, 0.834, -2.96), (-3.656_061_070_455_533e62, 6.644_533_955_590_122e63))],
+    );
     // reflection overflows, so the series is kept
     let (m, q, x) = (1, 1.175_269_074_738_025_8e-300, -364.021_989_263_647);
     let (y, _) = xsf::mathieu_modcem2(m, q, x);
     xsref::assert_close(y, 7.435_397_957_285_476e295, 1e-7, (m, q, x));
+    // q = 0 keeps the series and its sentinel
+    assert_eq!(xsf::mathieu_modcem2(1, 0.0, -2.0), (-1e300, 0.0));
 }
 
 #[test]

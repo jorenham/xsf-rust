@@ -1287,8 +1287,15 @@ pub(crate) fn mtu12(
         }
     }
 
+    // Unlike in xsf, report whether the second kind meets xsf's stopping test at its last two terms
+    // with a nonzero coefficient (for kd > 1, `fcoef` leaves the top one zero). One term can nearly
+    // vanish at a zero of J_k(u1), but J_k and J_(k+1) have none in common (DLMF 10.5.4), and
+    // Y_k(u2) has none at these orders k > u2 for x <= 0 (DLMF 10.21.3).
+    let eps = 1.0e-14;
+    let mut last = [[0.0; 2]; 2];
     *f2r = 0.0;
     for k in 1..=km {
+        let w1 = *f2r;
         let k_ = k as usize;
         if kd == 1 {
             *f2r += neg_one_pow(ic + k) * fg[k_ - 1] * bj1[k_ - 1] * by2[k_ - 1];
@@ -1301,11 +1308,17 @@ pub(crate) fn mtu12(
                 * fg[k_ - 1]
                 * (bj1[k_ - 1] * by2[k_ + 1] - bj1[k_ + 1] * by2[k_ - 1]);
         }
+        if fg[k_ - 1] != 0.0 {
+            last[0] = [last[0][1], *f2r - w1];
+        }
     }
+    let converged = |[a, b]: [f64; 2], sum: f64| a.abs().max(b.abs()) < sum.abs() * eps;
+    let f2_converged = converged(last[0], *f2r);
     *f2r /= fg[0];
 
     *d2r = 0.0;
     for k in 1..=km {
+        let w2 = *d2r;
         let k_ = k as usize;
         if kd == 1 {
             *d2r += neg_one_pow(ic + k)
@@ -1322,9 +1335,17 @@ pub(crate) fn mtu12(
                 * (c2 * (bj1[k_ - 1] * dy2[k_ + 1] - bj1[k_ + 1] * dy2[k_ - 1])
                     - c1 * (dj1[k_ - 1] * by2[k_ + 1] - dj1[k_ + 1] * by2[k_ - 1]));
         }
+        if fg[k_ - 1] != 0.0 {
+            last[1] = [last[1][1], *d2r - w2];
+        }
     }
+    let d2_converged = converged(last[1], *d2r);
     *d2r = *d2r * q.sqrt() / fg[0];
-    Status::Ok
+    if f2_converged && d2_converged {
+        Status::Ok
+    } else {
+        Status::Unconverged
+    }
 }
 
 /// The maximum number of secant iterations of `refine`

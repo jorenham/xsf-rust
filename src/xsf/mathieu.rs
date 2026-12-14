@@ -154,18 +154,35 @@ fn mathieu_mod(kf: i32, kc: i32, m: u32, q: f64, x: f64) -> (f64, f64) {
     }
     let int_m = m as i32;
     // Unlike in xsf, reflect the second kind at `x < -1` where possible, as the series in
-    // `Y_n(sqrt(q) exp(x))` loses accuracy fast as `x` decreases.
-    if kc == 2
-        && x < -1.0
-        && let Some(pair) = mathieu_mod2_reflected(kf, int_m, q, -x)
-    {
+    // `Y_n(sqrt(q) exp(x))` loses accuracy fast as `x` decreases. Before the turning point, where
+    // the first kind is less accurate, reflect only if that series does not converge.
+    let reflect = kc == 2 && x < -1.0 && q > 0.0;
+    let past = reflect && past_turning_point(kf, int_m, q, -x);
+    let reflected = || mathieu_mod2_reflected(kf, int_m, q, -x, past);
+    if past && let Some(pair) = reflected() {
         return pair;
     }
     let status = mtu12(kf, kc, int_m, q, x, &mut f1r, &mut d1r, &mut f2r, &mut d2r);
-    if status != Status::Ok {
+    if reflect
+        && !past
+        && status == Status::Unconverged
+        && let Some(pair) = reflected()
+    {
+        return pair;
+    }
+    if matches!(status, Status::NoMemory | Status::Other) {
         return (f64::NAN, f64::NAN);
     }
     if kc == 1 { (f1r, d1r) } else { (f2r, d2r) }
+}
+
+/// Whether `x` lies past the turning point `2 q cosh(2x) = a` of the modified Mathieu functions of
+/// order `m` (`kf` as in `mathieu_mod`)
+fn past_turning_point(kf: i32, m: i32, q: f64, x: f64) -> bool {
+    let u = q.sqrt() * x.exp();
+    let cva = if kf == 1 { cem_cva } else { sem_cva };
+    // `2 q cosh(2x) = u^2 + (q / u)^2`; if `u^2` overflows, it passes the gate for finite `a`
+    u * u + (q / u).powi(2) > cva(f64::from(m), q)
 }
 
 /// The second kind `Y2` (`kf` as in `mathieu_mod`) and its derivative at `-x`, for `x > 1`.
@@ -173,15 +190,8 @@ fn mathieu_mod(kf: i32, kc: i32, m: u32, q: f64, x: f64) -> (f64, f64) {
 /// The first kind `Y1` is even (`kf = 1`) or odd (`kf = 2`) (DLMF 28.22.1-2), so
 /// `Y2(-x) = alpha Y1(x) - s Y2(x)`, with `s = 1` or `-1` from the Wronskian
 /// `W{Y1, Y2} = 2/pi` (DLMF 28.20.21), which at `x = 0` also gives `alpha = pi Y2(0) Y2'(0)`.
-/// `Some` only past the turning point `2 q cosh(2x) = a` (before it, `Y1` is inaccurate) and
-/// when both outputs are finite.
-fn mathieu_mod2_reflected(kf: i32, m: i32, q: f64, x: f64) -> Option<(f64, f64)> {
-    let u = q.sqrt() * x.exp();
-    let cva = if kf == 1 { cem_cva } else { sem_cva };
-    // `2 q cosh(2x) = u^2 + (q / u)^2`; if `u^2` overflows, it passes the gate for finite `a`
-    if !(u * u + (q / u).powi(2) > cva(f64::from(m), q)) {
-        return None;
-    }
+/// `past` tells whether `x` lies past the turning point. `Some` only when both outputs are finite.
+fn mathieu_mod2_reflected(kf: i32, m: i32, q: f64, x: f64, past: bool) -> Option<(f64, f64)> {
     // `mtu12` sets all outputs to NaN on failure
     let at = |kc, x| {
         let (mut f1r, mut d1r, mut f2r, mut d2r) = (0.0, 0.0, 0.0, 0.0);
@@ -191,7 +201,15 @@ fn mathieu_mod2_reflected(kf: i32, m: i32, q: f64, x: f64) -> Option<(f64, f64)>
     let (_, _, f2r, d2r) = at(2, 0.0);
     let alpha = PI * f2r * d2r;
     let s = if kf == 1 { 1.0 } else { -1.0 };
-    let (f1r, d1r, f2r, d2r) = at(3, x);
+    // Before the turning point, the first kind needs a call of its own, as `mtu12` continues it
+    // from the origin only for kc = 1.
+    let (f1r, d1r, f2r, d2r) = if past {
+        at(3, x)
+    } else {
+        let (f1r, d1r, _, _) = at(1, x);
+        let (_, _, f2r, d2r) = at(2, x);
+        (f1r, d1r, f2r, d2r)
+    };
     let (y, dy) = (alpha * f1r - s * f2r, s * d2r - alpha * d1r);
     (y.is_finite() && dy.is_finite()).then_some((y, dy))
 }
