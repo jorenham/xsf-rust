@@ -2206,9 +2206,10 @@ fn nct_residual(t: f64, df: f64, nc: f64, p: f64) -> f64 {
     // Unlike in xsf, reflect the upper tail near p = 1.
     if 1.0 - p < SF_SWITCH {
         (1.0 - p) - nctdtr(df, -nc, -t)
-    } else if t < -f64::EPSILON && nc > 0.0 {
+    } else if nc > 0.0 && (t < -f64::EPSILON || (t > f64::EPSILON && p < SQRT_EPSILON)) {
         // Unlike in cdflib, use `nctdtr` where the series of `cumtnc` cancels, but not for
-        // `|t| <= EPSILON`, which `cumtnc` treats as 0.
+        // `|t| <= EPSILON`, which `cumtnc` treats as 0. For t > 0 that is below p = sqrt(eps),
+        // where `1 - ccum` can lose more than half the bits at the root.
         nctdtr(df, nc, t) - p
     } else {
         cumtnc(t, df, nc) - p

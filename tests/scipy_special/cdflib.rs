@@ -1065,6 +1065,21 @@ fn test_nctdtridf() {
 }
 
 #[test]
+fn test_nctdtridf_small_lower_tail() {
+    // Roots checked with the Arb CDF in tools/accuracy/specs.py. Starting at df = 1
+    // selects the rising crossing below F(1) and the falling crossing above it.
+    xsref::assert_cases(
+        nctdtridf,
+        1e-12,
+        &[
+            ((1e-17, 9.0, 0.4), 5.501_162_557_462_191e-19),
+            ((1e-16, 9.0, 0.4), 0.878_970_788_935_126_7),
+            ((1e-16, 8.6, 0.38), 5.716_101_704_805_781e-18),
+        ],
+    );
+}
+
+#[test]
 fn test_nctdtrinc() {
     // `test_nctdtrinc_gh19896` in scipy/special/tests/test_cdflib.py
     xsref::assert_cases(
