@@ -340,7 +340,7 @@ def main() -> None:
     )
     ap.add_argument("--no-cache", action="store_true", help="recompute all references")
     ap.add_argument("--jobs", type=int, default=8, help="reference worker processes")
-    ap.add_argument("--per-bin", type=int, default=4, help="random inputs per bin")
+    ap.add_argument("--per-bin", type=int, default=16, help="random inputs per bin")
     opts = ap.parse_args()
     mp.mp.dps = 30
     # the figure pairs: with a_2 = a_1 + k or not, the file and title suffixes, and the least p
