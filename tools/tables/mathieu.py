@@ -96,7 +96,7 @@ def radial(
             return res
         # The series is accurate relative to the scale. Where the value is much smaller (as
         # for large q at x = 0), more digits make it accurate relative to itself.
-        extra = max(int(mp.log10(res[1] / abs(res[0]))), 0)
+        extra = max(int(mp.log10(res[1] / mp.fabs(res[0]))), 0)
         if extra:
             with specs.wdps(extra + 5):
                 res = specs._mathieu_radial(odd, k, m, q, x, d)
@@ -107,29 +107,12 @@ def radial(
         flip = derivative != bool(odd)
         if kind == 1 and flip and x == 0:
             return mp.mpf(0)
-        if x >= 0:
+        if kind == 2 or x >= 0:
             return at(kind, derivative, m, q, x)
-        if kind == 1:
-            res = at(1, derivative, m, q, -x)
-            if not flip:
-                return res
-            return (-res[0], res[1]) if isinstance(res, tuple) else -res
-        # Mc2(-z) is a combination of the solutions Mc1(z) and Mc2(z) of the same equation,
-        # with the coefficient of Mc2 from the Wronskian (DLMF 28.20.22), and that of Mc1 from
-        # z = 0. The series of Mc2 does not converge for large negative x, where Y_n(u) has a
-        # tiny u.
-        sign = 1 - 2 * odd
-        c0 = value(at(2, bool(odd), m, q, mp.mpf(0)))
-        s0 = value(at(1, bool(odd), m, q, mp.mpf(0)))
-        a = (2 - 4 * odd) * c0 / s0
-        y1 = value(at(1, derivative, m, q, -x))
-        y2 = at(2, derivative, m, q, -x)
-        y = a * y1 - sign * value(y2)
-        y = -y if derivative else y
-        if isinstance(y2, tuple):
-            # the modulus of the first and second kind, where they oscillate
-            return y, mp.hypot(-y1 if flip else y1, y)
-        return y
+        res = at(1, derivative, m, q, -x)
+        if not flip:
+            return res
+        return (-res[0], res[1]) if isinstance(res, tuple) else -res
 
     return reference
 
