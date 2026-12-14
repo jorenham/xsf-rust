@@ -1,7 +1,7 @@
 use core::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use crate::utils::pow2;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, INV_FACT};
 
 mod airy;
 
@@ -206,10 +206,10 @@ pub(super) fn cos_dd(theta: f64) -> Dd {
 pub(super) fn trig_series(square: Dd, odd: i32) -> Dd {
     // At |x| <= 2^-13, the first omitted cosine term x^8 / 8! is below 2^-119.
     let terms = if square.hi.abs() <= pow2(-26) { 3 } else { 13 };
-    (1..=terms).rev().fold(Dd::ONE, |sum, k| {
-        let j = 2 * k + odd;
-        Dd::ONE + sum * square / f64::from(j * (j - 1))
-    })
+    let coeff = |k: usize| INV_FACT[2 * k + odd as usize];
+    (0..terms)
+        .rev()
+        .fold(coeff(terms), |sum, k| coeff(k) + sum * square)
 }
 
 // The first three words are below the quadrant, with a high word for alignment.
