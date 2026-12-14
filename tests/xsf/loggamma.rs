@@ -256,6 +256,35 @@ fn test_rgamma_c64_near_nonpositive_integer() {
 }
 
 #[test]
+fn test_rgamma_c64_near_negative_real_axis() {
+    let rgamma = |z| parts(xsf::rgamma(z));
+    // Arb
+    xsref::assert_cases(
+        rgamma,
+        4.0 * f64::EPSILON,
+        &[
+            (c64(-21.75, 1e-30), [1.163_194_907_939_008_2e20, 4.555_828_527_283_258e-12]),
+            (c64(-100.3, -1e-100), [-9.586_411_074_454_544e157, -6.610_446_961_764_841e58]),
+        ],
+    );
+    // Near a zero of the digamma function, where the imaginary part cancels
+    xsref::assert_cases(
+        rgamma,
+        1e-14,
+        &[(c64(-21.75, 1e-9), [1.163_194_907_939_008_2e20, 4_555_828_527.283_256])],
+    );
+    // Im/Re is subnormal
+    xsref::assert_cases(
+        rgamma,
+        1e-13,
+        &[(
+            c64(-21.75, f64::MIN_POSITIVE),
+            [1.163_194_907_939_008_2e20, 1.013_705_495_989_933_8e-289],
+        )],
+    );
+}
+
+#[test]
 fn test_loggamma_special_values() {
     xsref::assert_cases(
         xsf::loggamma,
