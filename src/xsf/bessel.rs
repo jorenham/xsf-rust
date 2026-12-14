@@ -1296,13 +1296,12 @@ fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
     if let Some(value) = scaled_hankel_axis(v, z, m) {
         return value;
     }
-    let x = z.re.abs();
     scaled_bessel(
         z,
         c64(sign * z.im, -sign * z.re),
-        |kode| cyl_hankel_c64(v, z, kode, m, v.abs(), oscillatory_cutoff(x, (v, 0))),
+        |kode| cyl_hankel_c64(v, z, kode, m, v.abs(), false),
         || {
-            let hankel = |nu| cyl_hankel_c64(nu, z, 2, m, v.abs(), oscillatory_cutoff(x, (nu, 0)));
+            let hankel = |nu| cyl_hankel_c64(nu, z, 2, m, v.abs(), false);
             let lower = || scaled_bessel_from_lower_orders(v, z, -1.0, hankel);
             if sign * z.im < 0.0 {
                 // Unlike in xsf, recover a failed damped Hankel value on the imaginary axis.
