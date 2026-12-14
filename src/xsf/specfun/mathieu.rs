@@ -1029,8 +1029,6 @@ pub(crate) fn mtu12(
     //          derivatives
     // ==============================================================
 
-    let eps = 1.0e-14;
-
     let qm = qm(q);
 
     // NOTE: `(int)` is UB in C++ if `qm + 0.5 * m` is out of the int range or NaN (e.g. q >~ 7e7).
@@ -1196,9 +1194,8 @@ pub(crate) fn mtu12(
         }
         return Status::Ok;
     }
-    let mut w1 = 0.0;
-    let mut w2 = 0.0;
-
+    // Unlike in xsf, the four series below sum all km terms rather than stop at the first
+    // negligible one: a product of Bessel functions can nearly vanish before the largest terms.
     if kc != 2 {
         *f1r = 0.0;
         for k in 1..=km {
@@ -1214,11 +1211,6 @@ pub(crate) fn mtu12(
                     * fg[k_ - 1]
                     * (bj1[k_ - 1] * bj2[k_ + 1] - bj1[k_ + 1] * bj2[k_ - 1]);
             }
-
-            if k >= 5 && (*f1r - w1).abs() < f1r.abs() * eps {
-                break;
-            }
-            w1 = *f1r;
         }
 
         let value_sum = *f1r;
@@ -1242,11 +1234,6 @@ pub(crate) fn mtu12(
                     * (c2 * (bj1[k_ - 1] * dj2[k_ + 1] - bj1[k_ + 1] * dj2[k_ - 1])
                         - c1 * (dj1[k_ - 1] * bj2[k_ + 1] - dj1[k_ + 1] * bj2[k_ - 1]));
             }
-
-            if k >= 5 && (*d1r - w2).abs() < d1r.abs() * eps {
-                break;
-            }
-            w2 = *d1r;
         }
         let derivative_sum = *d1r;
         *d1r *= q.sqrt() / fg[0];
@@ -1313,11 +1300,6 @@ pub(crate) fn mtu12(
                 * fg[k_ - 1]
                 * (bj1[k_ - 1] * by2[k_ + 1] - bj1[k_ + 1] * by2[k_ - 1]);
         }
-
-        if k >= 5 && (*f2r - w1).abs() < f2r.abs() * eps {
-            break;
-        }
-        w1 = *f2r;
     }
     *f2r /= fg[0];
 
@@ -1339,11 +1321,6 @@ pub(crate) fn mtu12(
                 * (c2 * (bj1[k_ - 1] * dy2[k_ + 1] - bj1[k_ + 1] * dy2[k_ - 1])
                     - c1 * (dj1[k_ - 1] * by2[k_ + 1] - dj1[k_ + 1] * by2[k_ - 1]));
         }
-
-        if k >= 5 && (*d2r - w2).abs() < d2r.abs() * eps {
-            break;
-        }
-        w2 = *d2r;
     }
     *d2r = *d2r * q.sqrt() / fg[0];
     Status::Ok

@@ -4908,6 +4908,18 @@ def _mathieu_long_cvf(odd: int, kind: int, derivative: bool) -> Floor:
     )
 
 
+def _mathieu_all_terms(odd: int, kind: int, derivative: bool) -> Floor:
+    """A floor at the inputs where `mtu12` (src/xsf/specfun/mathieu.rs) adds the terms of the
+    Bessel product series after the first negligible one, unlike xsf, and where the truncation
+    error of xsf happens to cancel its rounding errors."""
+    inputs = {(0, 1, False): {(2.0, 1000.9, 1.0)}}.get((odd, kind, derivative), set())
+    return Floor(
+        lambda a: a in inputs,
+        2e-15,
+        "unlike xsf, `mtu12` adds all `km` terms, so the series rounds differently",
+    )
+
+
 MATHIEU_NEGATIVE_Q: Final = Rule(lambda a: a[1] < 0, math.nan, "q must be nonnegative")
 
 
@@ -4967,7 +4979,10 @@ def _mathieu_radial1(odd: int) -> Entry:
                         else ()
                     ),
                 ),
-                floors=(_mathieu_long_cvf(odd, 1, derivative),),
+                floors=(
+                    _mathieu_long_cvf(odd, 1, derivative),
+                    _mathieu_all_terms(odd, 1, derivative),
+                ),
             )
             for derivative in (False, True)
         ),
