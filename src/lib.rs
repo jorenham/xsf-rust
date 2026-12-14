@@ -100,7 +100,7 @@
 //! | [`riccati_j`] | Riccati-Bessel function of the first kind and its derivative  |
 //! | [`riccati_y`] | Riccati-Bessel function of the second kind and its derivative |
 //!
-//! # Struve functions
+//! # Struve and related functions
 //!
 //! | Function         | Description                                                   |
 //! | ---------------- | ------------------------------------------------------------- |
