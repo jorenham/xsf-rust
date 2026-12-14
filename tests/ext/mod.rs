@@ -17,6 +17,7 @@ mod lerch_phi;
 mod log_betainc;
 mod lommel;
 mod mannwhitneyu;
+mod mittag_leffler;
 mod multivariate_normal_cdf;
 mod multivariate_t;
 mod multivariate_t_cdf;
