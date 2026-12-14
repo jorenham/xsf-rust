@@ -128,7 +128,7 @@ fn checked(value: C64, error: C64) -> Option<C64> {
         .then_some(value)
 }
 
-/// v / Gamma(x), with a subnormal 1 / Gamma(x) split into a normal c / q.
+/// v / Gamma(x). Above MAXGAM, split 1 / Gamma(x) into c / q to delay underflow.
 fn mul_rgamma(v: C64, x: f64) -> C64 {
     let (c, q, _) = rgamma_split(x);
     v * c / q
@@ -353,9 +353,9 @@ fn poles(a: f64, z: C64, rho: f64) -> Vec<(f64, f64)> {
     poles
 }
 
-/// The last index n, abscissa c and step h of the nodes w = c + i h k, with exp(c^2) <= 8, that set
-/// the edge errors exp(x^2 - 2π |x - c| / h) of the strip and the tail exp(c^2 - (nh)^2) to
-/// exp(-loss) (Garrappa 2015, section 3).
+/// The last index n, abscissa c and step h of the nodes w = c + i h k, with exp(c^2) <= 8, that
+/// keep the edge errors exp(x^2 - 2π |x - c| / h) of the strip and the tail exp(c^2 - (nh)^2)
+/// within exp(-loss) (Garrappa 2015, section 3).
 fn strip(poles: &[(f64, f64)], loss: f64) -> (f64, f64, f64) {
     let cap = (3.0 * LN_2).sqrt();
     let edges = || poles.iter().map(|p| p.0);
