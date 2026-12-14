@@ -60,13 +60,15 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
     let value = match (a, b) {
         (0.5, 1.0) => erfcx(Complex::from(-z)).into(),
         (1.0, 1.0) => z.exp(),
-        (2.0, 1.0) => (-z).sqrt().cos(),
+        // Rounding sqrt(-z) shifts the phase by up to eps |z|^(1/2), with a second-order relative
+        // error up to eps^2 |z| / 2.
+        (2.0, 1.0) => (r * f64::EPSILON.powi(2) <= 2.0 * TOL).then(|| (-z).sqrt().cos())?,
         _ if !r.is_finite() => return None,
         _ if r == 0.0 => mul_rgamma(C64::ONE, b),
         (1.0, _) if is_nonpos_int(b) => {
             // Apply the phase before the two half-exponentials to retain small components.
             let (e, h) = (C64::cis(z.im), (0.5 * z.re).exp());
-            let p = cpow_integral(z, (1.0 - b).into());
+            let p = cpow_integral(z, Dd::new(1.0) - b);
             // Conjugating p exchanges sums and differences in each product component.
             checked(p * e, p.conj() * e)? * h * h
         },
@@ -117,32 +119,45 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             term * z / pow_rising(prev, a)
         } else {
             power *= z;
-            if (-MAXGAM..=-1.0).contains(&x) {
+            if x > -0.5 {
+                mul_rgamma(power, x)
+            } else {
                 // Reflection (DLMF 5.5.E3) needs the residual near poles and at large negative x.
                 let d = (Dd::new(a) * k + b).lo;
-                let g = gamma(-x) * (1.0 - d * psi(-x));
-                power * (g * (-x * sinpi_sub(x, -d) / PI))
-            } else {
-                mul_rgamma(power, x)
+                if x >= -MAXGAM {
+                    let g = gamma(-x) * (1.0 - d * psi(-x));
+                    power * (g * (-x * sinpi_sub(x, -d) / PI))
+                } else {
+                    // Below -MAXGAM, only coefficients next to poles are finite.
+                    (d == 0.0).then(|| mul_rgamma(power, x))?
+                }
             }
         };
         sum += term;
         scale += c64(term.re.abs(), term.im.abs());
-        let target = f64::EPSILON * sum.norm();
-        let done = if x >= 2.0 && term.norm() <= target {
-            let q = r / (x - 1.0).powf(a);
-            term.norm() * q <= (1.0 - q) * target
+        // Later terms shrink by at least `ratio` per step relative to `bound`.
+        let (bound, ratio) = if x >= 2.0 && term.norm() <= f64::EPSILON * sum.norm() {
+            (term.norm(), r / (x - 1.0).powf(a))
+        } else if x <= -3.0 {
+            // Reflection bounds all later |rgamma| by Gamma(1 - x) / π.
+            (power.norm() * gamma(1.0 - x) / PI, r)
         } else {
-            // Reflection bounds all later |rgamma| by Gamma(1 - x) / π for x <= -3.
-            x <= -3.0 && r < 1.0 && power.norm() * gamma(1.0 - x) * r <= PI * (1.0 - r) * target
+            continue;
         };
-        if done {
+        let tail = bound * ratio / (1.0 - ratio);
+        // |Im z^j| <= j |Im z| r^(j-1), and the sum over j > k of j ratio^(j-k) is
+        // (k + 1 / (1 - ratio)) ratio / (1 - ratio).
+        let im_tail = tail * (z.im.abs() / r * (k + 1.0 / (1.0 - ratio))).min(1.0);
+        if ratio < 1.0
+            && tail <= f64::EPSILON * sum.re.abs()
+            && im_tail <= f64::EPSILON * sum.im.abs()
+        {
             return checked(sum, scale)
                 .map(|s| if b >= 2.0 { mul_rgamma(s, b) } else { s })
                 .or_else(|| contour(a, b, z, r));
         }
     }
-    None
+    contour(a, b, z, r)
 }
 
 /// Garrappa (2015), section 3, in sqrt(s) coordinates. Match the error of each strip edge x = l, r,
@@ -154,7 +169,10 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     let b = if shift { 0.0 } else { b };
     let cap = (3.0 * LN_2).sqrt();
     let loss = -2.0 * f64::EPSILON.ln();
-    let rho = radius.powf(1.0 / a);
+    let inv = 1.0 / a;
+    let rho = radius.powf(inv);
+    // Correct the rounding of 1/a, which |ln rho| amplifies.
+    let rho = rho.mul_add(a.mul_add(-inv, 1.0) * rho.ln(), rho);
     (a <= MAXGAM && rho.is_finite()).then_some(())?;
     let arg = z.im.atan2(z.re) / PI;
     let m = (a / 2.0).ceil() as i32;
