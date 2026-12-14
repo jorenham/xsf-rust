@@ -8,6 +8,7 @@
 
 use super::{Status, jynb, try_zeroed};
 use crate::utils::{SQRT_EPSILON, neg_if_odd, neg_one_pow, pow2};
+use crate::xsf::cephes::lgam;
 use crate::xsf::cephes::polevl::polevl;
 
 /// The `cv0` polynomials in `q` (highest degree first), as `(m, kd, q_max, coefficients)`
@@ -1126,39 +1127,56 @@ pub(crate) fn mtu12(
         }
     };
 
+    let sign = neg_one_pow(kf - 1);
+    // The values and derivatives with their condition estimates
+    let sum = |shift: usize, b: &[f64], db: &[f64]| {
+        // DLMF 28.24.2 halves the products for s = 0.
+        let eps_s = if shift + offset == 0 { 2.0 } else { 1.0 };
+        let scale = neg_one_pow(ic - 1) / (eps_s * fg[shift]);
+        let (mut y, mut dy, mut ay, mut ady) = (0.0, 0.0, 0.0, 0.0);
+        for (k, &c) in fg.iter().enumerate() {
+            let lo = k.abs_diff(shift);
+            let hi = k + shift + offset;
+            let cross = |p: &[f64], q: &[f64]| {
+                let a = p[lo] * q[hi];
+                let b = p[hi] * q[lo];
+                (a + sign * b, a.abs() + b.abs())
+            };
+            // J_(-n) = (-1)^n J_n, and likewise for Y and their derivatives.
+            let t = neg_if_odd(k.max(shift), scale * c);
+            let (v, av) = cross(&bj1, b);
+            let (d2, ad2) = cross(&bj1, db);
+            let (d1, ad1) = cross(&dj1, b);
+            y += t * v;
+            dy += t * (u2 * d2 - u1 * d1);
+            ay += t.abs() * av;
+            ady += t.abs() * (u2 * ad2 + u1 * ad1);
+        }
+        [(y, ay / y.abs()), (dy, ady / dy.abs())]
+    };
+    let shift = shift as usize;
+    let first = (shift != 0 && kc != 2).then(|| sum(shift, &bj2, &dj2));
+    // DLMF 10.14.4 and 10.6.1 bound the orders k > nm > t/2 that `jynb` zeroes: |J_k(t)| and
+    // |J_k'(t)| are at most (t/2)^nm / nm!. Their partners are at most 1 (DLMF 10.14.1), and so are
+    // the coefficients relative to the largest one, which the shift divides by.
+    let zeroed = |t: f64, nm: i32| {
+        let k = f64::from(nm);
+        if nm < n {
+            (k * (0.5 * t).ln() - lgam(k + 1.0)).exp()
+        } else {
+            0.0
+        }
+    };
+    let first_kept = first.is_some_and(|[(y, _), (dy, _)]| {
+        let bound = 2.0 * f64::from(km) * zeroed(u1, nm1).max(zeroed(u2, nm2));
+        bound <= f64::EPSILON * y.abs() && (u1 + u2) * bound <= f64::EPSILON * dy.abs()
+    });
+
     // Unlike in xsf, drop the shift well below the turning point if `jynb` truncated the orders,
-    // for the second kind only those of Y: the J orders that `jynb` zeroes are below 10^-200.
-    if shift != 0 && (near_turning_point || nm2 >= n && (kc == 2 || nm1 >= n)) {
-        let sign = neg_one_pow(kf - 1);
-        // The values and derivatives with their condition estimates
-        let sum = |shift: usize, b: &[f64], db: &[f64]| {
-            // DLMF 28.24.2 halves the products for s = 0.
-            let eps_s = if shift + offset == 0 { 2.0 } else { 1.0 };
-            let scale = neg_one_pow(ic - 1) / (eps_s * fg[shift]);
-            let (mut y, mut dy, mut ay, mut ady) = (0.0, 0.0, 0.0, 0.0);
-            for (k, &c) in fg.iter().enumerate() {
-                let lo = k.abs_diff(shift);
-                let hi = k + shift + offset;
-                let cross = |p: &[f64], q: &[f64]| {
-                    let a = p[lo] * q[hi];
-                    let b = p[hi] * q[lo];
-                    (a + sign * b, a.abs() + b.abs())
-                };
-                // J_(-n) = (-1)^n J_n, and likewise for Y and their derivatives.
-                let t = neg_if_odd(k.max(shift), scale * c);
-                let (v, av) = cross(&bj1, b);
-                let (d2, ad2) = cross(&bj1, db);
-                let (d1, ad1) = cross(&dj1, b);
-                y += t * v;
-                dy += t * (u2 * d2 - u1 * d1);
-                ay += t.abs() * av;
-                ady += t.abs() * (u2 * ad2 + u1 * ad1);
-            }
-            [(y, ay / y.abs()), (dy, ady / dy.abs())]
-        };
-        let shift = shift as usize;
-        if kc != 2 {
-            let [(mut y, cond), (mut dy, d_cond)] = sum(shift, &bj2, &dj2);
+    // for the second kind only those of Y: the J orders that `jynb` zeroes are below 10^-200. For
+    // the first kind, drop it only if the zeroed orders can exceed its rounding error.
+    if shift != 0 && (near_turning_point || (kc == 2 || first_kept) && (kc == 1 || nm2 >= n)) {
+        if let Some([(mut y, cond), (mut dy, d_cond)]) = first {
             if try_origin {
                 prefer_origin([&mut y, &mut dy], [cond, d_cond]);
             }
