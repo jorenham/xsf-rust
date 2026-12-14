@@ -1244,7 +1244,11 @@ pub(crate) fn mtu12(
             if origin_step(m, q, a, x).is_none() {
                 return Status::Ok;
             }
-            let conds = {
+            // Unlike in xsf, discard the condition estimate where `jynb` left orders the sums reach
+            // (up to km - 1 + offset) at 0, since the zeroed terms can dominate.
+            let conds = if nm1.min(nm2) < km - 1 + kd / 2 {
+                [f64::INFINITY; 2]
+            } else {
                 let (mut abs_value, mut abs_derivative) = (0.0, 0.0);
                 for (n, &c) in fg.iter().enumerate() {
                     let j = n + offset;

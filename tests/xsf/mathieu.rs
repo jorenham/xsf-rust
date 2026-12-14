@@ -567,6 +567,12 @@ fn test_mathieu_mod1_large_order_before_turning_point() {
         5e-14,
         &[((309, 875.0, -0.25), (-8.062_252_517_602_887_1e-243, 2.465_449_803_700_293_4e-240))],
     );
+    // Outside the spec domain (m > 30, see jorenham/xsf-rust#4068); references: `_mathieu_radial`
+    // in tools/accuracy/specs.py at 50 digits
+    let (input, expected) =
+        ((143, 0.669, 3.1), (1.440_211_733_215_494_6e-111, 2.042_952_250_603_844_6e-109));
+    xsref::assert_cases(mathieu_modcem1, 1e-11, &[(input, expected)]);
+    xsref::assert_cases(mathieu_modsem1, 1e-11, &[(input, expected)]);
 }
 
 #[test]
