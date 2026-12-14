@@ -47,6 +47,8 @@ jobs:
         run: |
           cargo doc --no-deps --all-features
           python3 tools/check_functions.py
+          npm ci --prefix tools/katex --ignore-scripts --no-audit --no-fund
+          node tools/katex/check.js katex.html target/doc/xsf
           uv run --project tools --only-group overview tools/overview.py "$RUNNER_TEMP/overview.html"
           cargo doc --no-deps --all-features --document-private-items
 
