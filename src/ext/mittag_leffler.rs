@@ -344,8 +344,11 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64
     // E(a, b, z) = 1/Gamma(b) + z E(a, a + b, z) (DLMF 10.46.3) lowers a - b for b < 0. The retry
     // avoids cancellation between the offset and the scaled integral.
     let raise = !RETRY && b < 0.0 && !fits(b);
-    let offset = if raise { rgamma(b) } else { 0.0 };
-    let b = if raise { Dd::new(a) + b } else { Dd::new(b) };
+    let (b, offset) = if raise {
+        (Dd::new(a) + b, rgamma(b))
+    } else {
+        (Dd::new(b), 0.0)
+    };
     fits(b.hi).then_some(())?;
     let (mut sum, mut scale) = trapezoid::<RETRY>(a, a - b, z, (n, c, h));
     let log_z = ln_dd_c64(z);
@@ -366,11 +369,13 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64
     }
     // Undo the step of the recurrence, if any.
     let (sum, scale) = if shift {
-        // Smith division rounds the ratio, two products, two sums and the quotient.
         let value = sum / z;
-        let rounding = 3.0 * value.l1_norm();
-        let error = c64(rounding, if real { 0.0 } else { rounding });
-        (value, abs_mul(scale, z / radius) / radius + error)
+        // The relative error check can underflow for subnormal components.
+        (value.re.is_normal() && (real || value.im.is_normal())).then_some(())?;
+        // Smith division costs 1 eps on the numerator products (ratio and product) and 2 eps on
+        // each result (numerator sum, denominator and quotient).
+        let error = abs_mul(scale + abs(sum), z / radius) / radius + 2.0 * abs(value);
+        (value, error)
     } else if raise {
         let product = sum * z;
         let value = product + offset;
@@ -395,8 +400,9 @@ fn poles(a: f64, z: C64, rho: f64) -> Vec<(f64, f64)> {
     poles
 }
 
-/// The last index n, abscissa c and step h of the nodes w = c + i h k, with start < c <= cap, that
-/// keep the strip and tail errors within exp(-loss) (Garrappa 2015, section 3).
+/// The last index n, abscissa c and step h for w = c + i h k, with start < c <= cap. The strip and
+/// tail exponential factors are at most exp(-loss) (Garrappa 2015, section 3). The tail also has
+/// algebraic factors.
 fn strip(poles: &[(f64, f64)], loss: f64, start: f64, cap: f64) -> (f64, f64, f64) {
     let edges = || poles.iter().map(|p| p.0).filter(|&x| x > start);
     // Strips between consecutive poles, up to the first that reaches cap.
@@ -454,13 +460,14 @@ fn trapezoid<const RETRY: bool>(
         };
         let weight = if k == 0 { 0.5 } else { 1.0 };
         (sum, lo) = add_term(sum, lo, c64(f.re + g.re, 2.0 * im.re) * weight);
-        // The error of p log(s) in eps per |p|, from the node and one-ulp log and atan.
+        // For L = log(s), p L costs |p| (2.5 + 1.5 |L|) eps from w, log, atan and scaling.
         let l = log_s.norm_sqr().sqrt();
         let log_error = 2.5 + 1.5 * l;
         // Propagate the errors in w², p log(s) and the omitted low part of a - b.
         let exponent =
             2.5 * modulus + p.abs() * (log_error + 0.5 * l) + dp.abs() / f64::EPSILON * l;
-        // Use the nearer denominator for both terms. Near one, cexpm1 uses cosm1.
+        // Use the nearer denominator for both terms. In eps, exp costs 1 + 1 + 0.5 and cexpm1 costs
+        // sqrt(18² + 3²) < 19 for its real and imaginary parts together.
         let distance = d.re.abs().max((den.im.abs() - shifted.im.abs()).abs());
         let size = den.l1_norm();
         let divisor = if near_one {
@@ -468,8 +475,8 @@ fn trapezoid<const RETRY: bool>(
         } else {
             (a * log_error + 2.5) * size / distance
         };
-        // f and g share the numerator, whose error (w, exp, product, pairing: 5 eps) scales with
-        // |f + g|. Each subtraction and Smith division adds 3.5 eps.
+        // The shared numerator and pairing cost 0.5 + 2.5 + 1.5 + 0.5 eps on |f + g|. Each quotient
+        // adds 0.5 + 3 eps for subtraction and Smith division.
         let common = exponent + 5.0;
         let quotient = divisor + 3.5;
         let norm = |v: C64| if RETRY { v.norm() } else { v.l1_norm() };
@@ -497,10 +504,14 @@ fn residue(a: f64, b: Dd, rho: f64, log_z: (Dd, Dd), t: f64) -> (C64, C64) {
     let (re, im) = (c * log.0 + s.re + ds.re, c * log.1 + s.im + ds.im);
     let (head, tail) = (c64(re.hi, im.hi).exp(), c64(re.lo, im.lo).exp());
     let term = head * tail / a;
-    // For the residual Δ, the exponent errs by eps^2 (|c| + 2ρ)(|ln s| + 2) from double-double, by
-    // 2 eps ρ |Δ| from ds, and by the ρ |Δ|^2 that ds omits.
+    // The error eps² (|ln z|₁ + 2) in ln z scales by (s + c) / a. Since |ln z|₁ / a <= |ln s|₁,
+    // only the absolute part grows for a < 1. The error in ln(fl(s)) scales by s.
+    let l = log.0.hi.abs() + log.1.hi.abs();
+    let log_error = f64::EPSILON * l + 2.0 * f64::EPSILON / a.min(1.0);
+    // For residual Δ, ds adds 2 eps ρ |Δ| from rounding and omits at most ρ |Δ|².
     let size = residual.norm();
-    let shift = f64::EPSILON * (c.hi.abs() + 2.0 * rho) * (log.0.hi.abs() + log.1.hi.abs() + 2.0)
+    let shift = (c.hi.abs() + rho) * log_error
+        + rho * f64::EPSILON * (l + 2.0)
         + rho * size * (size / f64::EPSILON + 2.0);
     // Both exponentials, their phases, the product and the quotient round.
     let (rounding, moved) = (abs_mul(abs(head), tail) * (5.0 / a), term.l1_norm() * shift);
