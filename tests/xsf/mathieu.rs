@@ -400,7 +400,8 @@ fn test_mathieu_mod_second_kind_negative_x() {
         4e-13,
         &[((19, 5.47, -1.956), (-3.292_885_368_219_928e28, 3.449_842_890_771_571_6e29))],
     );
-    // likewise at the turning point, where the first kind is not continued from the origin
+    // at the turning point, where the first kind is not continued from the origin (with q = 29 it
+    // would be)
     xsref::assert_cases(
         mathieu_modsem2,
         1e-12,
