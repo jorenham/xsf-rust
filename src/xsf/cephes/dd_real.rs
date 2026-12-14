@@ -591,8 +591,13 @@ impl DoubleDouble {
     };
 }
 
+// Unlike in xsf, include 1/0! through 1/27! to share the table with the phase series.
+/// 1/n! rounded to binary64, then the exact residual rounded to binary64.
 #[rustfmt::skip]
-const INV_FACT: [DoubleDouble; 15] = [
+pub(crate) const INV_FACT: [DoubleDouble; 28] = [
+    DoubleDouble::ONE,
+    DoubleDouble::ONE,
+    DoubleDouble::new(0.5),
     DoubleDouble { hi: 1.666_666_666_666_666_6e-1, lo: 9.251_858_538_542_97e-18 },
     DoubleDouble { hi: 4.166_666_666_666_666_4e-2, lo: 2.312_964_634_635_742_7e-18 },
     DoubleDouble { hi: 8.333_333_333_333_333e-3, lo: 1.156_482_317_317_871_4e-19 },
@@ -608,6 +613,16 @@ const INV_FACT: [DoubleDouble; 15] = [
     DoubleDouble { hi: 7.647_163_731_819_816e-13, lo: 7.038_728_777_334_53e-30 },
     DoubleDouble { hi: 4.779_477_332_387_385e-14, lo: 4.399_205_485_834_081e-31 },
     DoubleDouble { hi: 2.811_457_254_345_520_6e-15, lo: 1.650_884_273_086_143_3e-31 },
+    DoubleDouble { hi: 1.561_920_696_858_622_5e-16, lo: 1.191_067_966_027_375_4e-32 },
+    DoubleDouble { hi: 8.220_635_246_624_33e-18, lo: 2.214_189_411_960_426_5e-34 },
+    DoubleDouble { hi: 4.110_317_623_312_165e-19, lo: 1.441_297_337_865_952_7e-36 },
+    DoubleDouble { hi: 1.957_294_106_339_126_3e-20, lo: -1.364_350_383_008_790_8e-36 },
+    DoubleDouble { hi: 8.896_791_392_450_574e-22, lo: -7.911_402_614_872_376e-38 },
+    DoubleDouble { hi: 3.868_170_170_630_684e-23, lo: -8.843_177_655_482_344e-40 },
+    DoubleDouble { hi: 1.611_737_571_096_118_4e-24, lo: -3.684_657_356_450_976_6e-41 },
+    DoubleDouble { hi: 6.446_950_284_384_474e-26, lo: -1.933_040_423_370_346_5e-42 },
+    DoubleDouble { hi: 2.479_596_263_224_797_6e-27, lo: -1.295_373_096_476_522_9e-43 },
+    DoubleDouble { hi: 9.183_689_863_795_546e-29, lo: 1.430_315_039_678_732_2e-45 },
 ];
 
 // Math constants
@@ -701,12 +716,13 @@ impl DoubleDouble {
         let mut p = r.square();
         let mut s = r + p.mul_pwr2(0.5);
         p = p * r;
-        let mut t = p * INV_FACT[0];
+        let inv_fact = &INV_FACT[3..];
+        let mut t = p * inv_fact[0];
         loop {
             s = s + t;
             p = p * r;
             i += 1;
-            t = p * INV_FACT[i];
+            t = p * inv_fact[i];
             if !(f64::from(t).abs() > INV_K * EPS && i < 5) {
                 break;
             }
