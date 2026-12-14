@@ -4,7 +4,7 @@ use core::iter::once;
 use num_complex::Complex;
 
 use crate::ext::ln_dd;
-use crate::utils::is_nonpos_int;
+use crate::utils::{DENORM_MIN, is_nonpos_int};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_prod_split, two_sum,
@@ -146,7 +146,8 @@ fn rgamma_split(x: f64) -> (f64, f64, f64) {
     let error = COEFFICIENT_ERROR * f64::EPSILON;
     if x > MAXGAM {
         let n = f64::from(f64::MANTISSA_DIGITS);
-        let (y, q) = (x - n, pow_rising(x - n, n));
+        let y = x - n;
+        let q = pow_rising(y, n);
         // The division rounds once more.
         (rgamma(y), q, error + rising_error(y, n, q) + 0.5 * f64::EPSILON)
     } else {
@@ -187,20 +188,20 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
         bounded(power_term(power, first, 0), 0.0)
     };
     let (mut sum, mut sum_lo, mut sum_error) = (term, C64::ZERO, error.0);
-    // The exact a k + b = x + d.
-    let (mut x, mut d) = (b, 0.0);
+    // a k + b = x.hi + x.lo in double-double precision.
+    let mut x = Dd::new(b);
     for k in (1..=MAX_TERMS).map(f64::from) {
         let exponent = e * k as i32;
-        let prev = (x, d);
-        Dd { hi: x, lo: d } = Dd::new(a) * k + b;
-        (term, error) = if recur(prev.0) {
-            let (q, product) = (pow_rising(prev.0, a), term * z);
+        let Dd { hi: prev, lo: d } = x;
+        x = Dd::new(a) * k + b;
+        (term, error) = if recur(prev) {
+            let (q, product) = (pow_rising(prev, a), term * z);
             let next = product / q;
-            // The divisor and the quotient round once each. The divisor also errs by d (psi(x) -
-            // psi(prev)) <= |d| a psi'(prev) < |d| a / (prev - 1) for the residual d of prev. An
-            // overflowed divisor loses the quotient, which is below |term z| / MAX.
+            // For the residual d of prev, the divisor also errs by d (psi(x) - psi(prev)) <=
+            // |d| a psi'(prev) < |d| a / (prev - 1) (DLMF 5.15.1). An overflowed divisor loses the
+            // quotient, which is below |term z| / MAX.
             let rounding = if q.is_finite() {
-                let divisor = rising_error(prev.0, a, q) + prev.1.abs() * a / (prev.0 - 1.0);
+                let divisor = rising_error(prev, a, q) + d.abs() * a / (prev - 1.0);
                 mul_rounding(term, z, product) / q + abs(next) * (f64::EPSILON + divisor)
             } else {
                 abs_mul(abs(term), z) / f64::MAX
@@ -209,7 +210,7 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             (next, carry(error, (z / divisor, r / divisor), rounding))
         } else {
             power = mul_dd(power, unit);
-            bounded(power_term(power, coefficient(x, d)?, exponent), k - 1.0)
+            bounded(power_term(power, coefficient(x.hi, x.lo)?, exponent), k - 1.0)
         };
         // Outside the unit disk, the terms can overflow before they shrink.
         term.is_finite().then_some(())?;
@@ -219,11 +220,11 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
         sum_error += error.0;
         let last = k == f64::from(MAX_TERMS);
         // Later terms shrink by at least `ratio` per step relative to `bound`.
-        let (bound, ratio) = if x >= 2.0 && (last || term.norm() <= f64::EPSILON * sum.norm()) {
-            (term.norm() + error.1, r / (x - 1.0).powf(a))
-        } else if x <= -3.0 {
+        let (bound, ratio) = if x.hi >= 2.0 && (last || term.norm() <= f64::EPSILON * sum.norm()) {
+            (term.norm() + error.1, r / (x.hi - 1.0).powf(a))
+        } else if x.hi <= -3.0 {
             // Reflection bounds all later |rgamma| by Gamma(1 - x) / π.
-            ((power.0.norm() * gamma(1.0 - x) / PI).ldexp(exponent), r)
+            ((power.0.norm() * gamma(1.0 - x.hi) / PI).ldexp(exponent), r)
         } else {
             continue;
         };
@@ -234,11 +235,20 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
         let converged =
             tail <= f64::EPSILON * sum.re.abs() && im_tail <= f64::EPSILON * sum.im.abs();
         if ratio < 1.0 && (converged || last) {
-            // The compensated sum rounds once more, and the scaling by 1 / Gamma(b) adds its error
-            // and a product.
+            // The compensated sum rounds once more, and the scaling by 1 / Gamma(b) = c / q adds
+            // its error and a product. A subnormal c rounds by up to DENORM_MIN / 2. Where Gamma
+            // overflows, c vanishes and 1 / Gamma(b) < MIN_POSITIVE / q, so that zero holds only
+            // for a sum this scales to zero.
             let (c, _, q, scale) = first;
-            let relative = f64::EPSILON + if recur(b) { scale + f64::EPSILON } else { 0.0 };
             let value = sum + sum_lo;
+            let relative = f64::EPSILON
+                + if !recur(b) {
+                    0.0
+                } else if c == 0.0 {
+                    (value.l1_norm() / q * f64::MIN_POSITIVE == 0.0).then_some(0.0)?
+                } else {
+                    scale + f64::EPSILON + DENORM_MIN / (2.0 * c.abs())
+                };
             return checked(value, sum_error + c64(tail, im_tail) + abs(value) * relative)
                 .map(|s| if recur(b) { s * c / q } else { s });
         }
@@ -255,16 +265,26 @@ fn rising_error(x: f64, m: f64, q: f64) -> f64 {
     (steps + RISING_STEP_ERROR * m.fract().ceil()) * f64::EPSILON
 }
 
-/// 1 / Gamma(x + d) = c (1 - t) / q to first order in |d| <= ulp(x) / 2, where q = 1 up to MAXGAM,
-/// and the relative error bound of c / q. Wherever c is nonzero, |x| < 2 MAXGAM and |t| < 1e-13, so
-/// that the remainder below t^2 + d^2 |psi'| and the error of psi in t are negligible.
+/// 1 / Gamma(x + d) = c (1 - t) / q to first order in |d| <= ulp(x) / 2 (DLMF 5.2.2), where q = 1
+/// up to MAXGAM, and the relative error bound of c / q. Wherever c is nonzero, |x| < 2 MAXGAM and
+/// |t| < 1e-13, so that the remainder below t^2 + d^2 |psi'| and the error of psi in t are
+/// negligible.
+#[inline]
 fn coefficient(x: f64, d: f64) -> Option<(f64, f64, f64, f64)> {
     let t = |y: f64| if d == 0.0 { 0.0 } else { d * psi(y) };
     if (-MAXGAM..=-0.5).contains(&x) {
         // Reflection (DLMF 5.5.E3) needs the residual near poles and at large negative x. The
-        // product rounds three times, and omits d from -x.
-        let c = gamma(-x) * (-x * sinpi_sub(x, -d) / PI);
-        Some((c, t(-x), 1.0, COEFFICIENT_ERROR * f64::EPSILON))
+        // product rounds three times, and omits d from -x. Near a pole, where x is an integer and
+        // Gamma(-x) >= 1, the sine s and each of the three roundings from it on can lose up to
+        // DENORM_MIN / 2 to underflow.
+        let s = sinpi_sub(x, -d);
+        let f = -x * s / PI;
+        let underflow = if s == 0.0 || (s.is_normal() && f.is_normal()) {
+            0.0
+        } else {
+            DENORM_MIN / (2.0 * s.abs()) + 1.5 * (DENORM_MIN / f.abs())
+        };
+        Some((gamma(-x) * f, t(-x), 1.0, COEFFICIENT_ERROR * f64::EPSILON + underflow))
     } else {
         // Below -MAXGAM, only coefficients next to poles are finite.
         (x > -0.5 || d == 0.0).then(|| {
@@ -293,11 +313,7 @@ fn power_term(
     let term = c64(scale(round(hi.re, lo.re)), scale(round(hi.im, lo.im)));
     let underflow = |v: f64| {
         let tiny = v != 0.0 && m != 0.0 && v.abs() < 4.0 * f64::MIN_POSITIVE / f64::EPSILON;
-        if tiny {
-            scale(13.0 * f64::MIN_POSITIVE * f64::EPSILON)
-        } else {
-            0.0
-        }
+        if tiny { scale(13.0 * DENORM_MIN) } else { 0.0 }
     };
     // The product adds up to eps/2 to the error of the coefficient.
     (term, error + 0.5 * f64::EPSILON, c64(underflow(hi.re), underflow(hi.im)))

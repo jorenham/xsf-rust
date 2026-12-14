@@ -74,6 +74,7 @@ fn test_mittag_leffler() {
                 (0.01, 128.0, c64(-0.41, 0.87)),
                 [1.761_292_159_083_434e-214, 1.049_770_599_573_189_7e-214],
             ),
+            // Positive control for the subnormal Im z below.
             (
                 (100.5, -201.0, c64(0.5, 1e-300)),
                 [-1.490_894_739_153_900_6e158, -2.981_789_478_307_801_2e-142],
@@ -137,13 +138,18 @@ fn test_mittag_leffler() {
         (1.0001, -173.0, 0.5),
         (9.0, 0.0003, -12.03),
         (12.0, -1e-8, 0.402),
+        (5.0, 225.0, 1e15),
+        (5e-324, -170.0, 0.001),
     ] {
         assert_eq!(mittag_leffler(a, b, x), None, "{a} {b} {x}");
     }
     assert_eq!(mittag_leffler(10.0, 1.0, 1e30), None);
+    // Arb 3.2e-465.
+    assert_eq!(mittag_leffler(3.0, 250.6, 1e8), Some(0.0));
     for (a, b, z) in [
         (0.703, -4.311, c64(-441.5, -2.971)),
         (0.38, -1.1, c64(-0.63, 0.57)),
+        // Unlike 1e-300 above, a subnormal Im z loses precision in the powers.
         (100.5, -201.0, c64(0.5, 1e-315)),
         (1.0, 0.0, c64(-1.0, 1e-14)),
         (2.0, 1.0, c64(-2e10, 1.0)),
