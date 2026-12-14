@@ -297,6 +297,24 @@ fn test_mathieu_modcem1_large_x() {
 }
 
 #[test]
+fn test_mathieu_modcem1_vanishing_term() {
+    // The sixth term of the derivative series nearly vanishes, and in the second case the fifth and
+    // sixth terms of the value series, at zeros of J_4(u_1) and J_5(u_2). 50 digits from
+    // `_mathieu_radial` in tools/accuracy/specs.py.
+    xsref::assert_cases(
+        mathieu_modcem1,
+        1e-13,
+        &[
+            ((12, 2.0, 1.949_636_167_397_524), (0.060_461_940_719_541_66, 0.453_266_165_833_248_5)),
+            (
+                (0, 66.561_022_854_212_28, 0.072_446_402_416_475_68),
+                (0.082_659_000_847_776_01, -2.896_580_993_238_883_6),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_mathieu_mod_second_kind_negative_x() {
     // jorenham/xsf-rust#1742; references at 30 digits from
     // `Mc2(-x) = alpha Mc1(x) - Mc2(x)` and `Ms2(-x) = alpha Ms1(x) + Ms2(x)`
