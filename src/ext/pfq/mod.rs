@@ -316,7 +316,7 @@ fn pfq_degree(a: &[f64], b: &[f64]) -> Option<f64> {
 }
 
 /// Whether `v` is a pole of the Gamma function
-fn is_pole(v: &Dd) -> bool {
+pub(crate) fn is_pole(v: &Dd) -> bool {
     v.hi <= 0.0 && v.is_integer()
 }
 
