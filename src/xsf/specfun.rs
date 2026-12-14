@@ -64,7 +64,7 @@ pub(crate) enum Status {
     Ok,
     NoMemory,
     Other,
-    /// Unlike in xsf, a series did not converge within its terms, so the outputs are partial sums.
+    /// Unlike in xsf, a series failed its stopping test.
     Unconverged,
 }
 

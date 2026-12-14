@@ -352,13 +352,25 @@ fn test_mathieu_mod_second_kind_negative_x() {
         &[
             ((30, 2.57, -2.85), (-2.562_550_814_781_889e67, 3.444_775_652_436_838_5e68)),
             // the series converges, so it is kept
-            ((12, 2.0, -1.95), (-1.512_251_295_935_061e18, 1.133_088_891_276_951e19)),
+            ((12, 2.0, -1.95), (-1.512_251_295_935_060_5e18, 1.133_088_891_276_951e19)),
         ],
+    );
+    // the series lacks the Y orders of its last terms
+    xsref::assert_cases(
+        mathieu_modcem2,
+        1e-12,
+        &[((18, 1e-13, -17.8), (-5.668_482_397_676_055e273, 4.521_845_300_859_16e274))],
     );
     xsref::assert_cases(
         mathieu_modsem2,
         1e-13,
         &[((25, 0.834, -2.96), (-3.656_061_070_455_533e62, 6.644_533_955_590_122e63))],
+    );
+    // the series converges at its last term, so it is kept
+    xsref::assert_cases(
+        mathieu_modsem2,
+        1e-14,
+        &[((17, 8.16, -1.64), (-7.269_189_948_176_482e20, 6.940_821_143_290_984e21))],
     );
     // reflection overflows, so the series is kept
     let (m, q, x) = (1, 1.175_269_074_738_025_8e-300, -364.021_989_263_647);

@@ -1022,6 +1022,9 @@ pub(crate) fn mtu12(
     //              when km (see the code) is too big.  km is a
     //              function of q and m.  The output values will be
     //              set to nan.
+    //          Status::Unconverged
+    //              Unlike in xsf, the series of the second kind
+    //              failed its stopping test.
     // Routines called:
     //      (1) CVA2 for computing the characteristic values
     //      (2) FCOEF for computing expansion coefficients
@@ -1287,11 +1290,15 @@ pub(crate) fn mtu12(
         }
     }
 
-    // Unlike in xsf, report whether the second kind meets xsf's stopping test at its last two terms
-    // with a nonzero coefficient (for kd > 1, `fcoef` leaves the top one zero). One term can nearly
-    // vanish at a zero of J_k(u1), but J_k and J_(k+1) have none in common (DLMF 10.5.4), and
+    // Unlike in xsf, report whether the second kind meets xsf's stopping test at its last term with
+    // a nonzero coefficient (for kd > 1, `fcoef` can leave the top one zero), and whether `jynb`
+    // computed the Y orders of that term. If its lowest order k is below u1, the term can nearly
+    // vanish at a zero of J_k(u1) or J_k'(u1) (j_k,1 > k and j'_k,1 >= k, DLMF 10.21.3), so the
+    // term before it must meet the test too: J_k and J_(k+1) have no zero in common (DLMF 10.5.4).
     // Y_k(u2) has none at these orders k > u2 for x <= 0 (DLMF 10.21.3).
     let eps = 1.0e-14;
+    let top = fg.iter().rposition(|&c| c != 0.0).unwrap_or(0);
+    let (computed, penultimate) = (top + offset <= nm2 as usize, (top as f64) < u1);
     let mut last = [[0.0; 2]; 2];
     *f2r = 0.0;
     for k in 1..=km {
@@ -1312,7 +1319,9 @@ pub(crate) fn mtu12(
             last[0] = [last[0][1], *f2r - w1];
         }
     }
-    let converged = |[a, b]: [f64; 2], sum: f64| a.abs().max(b.abs()) < sum.abs() * eps;
+    let converged = |[a, b]: [f64; 2], sum: f64| {
+        computed && b.abs().max(if penultimate { a.abs() } else { 0.0 }) < sum.abs() * eps
+    };
     let f2_converged = converged(last[0], *f2r);
     *f2r /= fg[0];
 
