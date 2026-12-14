@@ -447,7 +447,7 @@ Intervals at or above 2x: 70, at or below 0.5x: 160.
 | `riccati_y.1` | n ∈ {0, …, 100}<br>x ∈ [0, 50] | 128 | 1,190 | **566** | ❗2.11x | 0.01 |
 | `riccati_y.1` | n ∈ {0, …, 100}<br>x ∈ [10⁻³⁰⁰, 10⁴] (log) | 128 | **334** | 354 | 0.944x | 0.001 |
 
-## Struve functions
+## Struve and related functions
 
 | function | domain | inputs | xsf-rust (ns) | xsf (ns) | ratio | ± |
 | --- | --- | ---: | ---: | ---: | ---: | :--- |

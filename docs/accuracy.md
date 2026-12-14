@@ -577,7 +577,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 <sup>*</sup> Order $`n`$ of the output for the orders $`0, \ldots, 100`$ (`N = 101`). For $`x > n + 1/2`$: $`A = \sqrt{\pi x/2}\,\sqrt{J_{n+1/2}(x)^2 + Y_{n+1/2}(x)^2}`$.
 
-## Struve functions
+## Struve and related functions
 
 <table>
 <thead>

@@ -3004,7 +3004,7 @@ impl BesselZerosOrder for f64 {
 /// First `N` positive zeros of $J_v(x)$, $J_v\'(x)$, $Y_v(x)$, and $Y_v\'(x)$
 ///
 /// # Definition
-/// Returns the zeros $j_{v,k}$, $j\'_{v,k}$, $y_{v,k}$, and $y\'_{v,k}$ for $k = 1, \dots, N$,
+/// Returns the zeros $j_{v,k}$, $j\'\_{v,k}$, $y_{v,k}$, and $y\'\_{v,k}$ for $k = 1, \dots, N$,
 /// one function per row, in ascending order [^DLMF]. The zero of $J_0\'(x)$ at $x = 0$ is not
 /// included. Zeros that cannot be computed are NaN, as are all zeros for negative or
 /// non-finite $v$.

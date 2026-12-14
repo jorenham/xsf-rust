@@ -6238,7 +6238,7 @@ for f, r, rp in [("j", r_riccati_j, r_riccati_jp), ("y", r_riccati_y, r_riccati_
             note="riccati",
         )
 
-section("Struve functions")
+section("Struve and related functions")
 add(
     "struve_h",
     "v x",
